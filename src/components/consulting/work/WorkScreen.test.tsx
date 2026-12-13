@@ -296,6 +296,12 @@ describe('의원 정보와 비용', () => {
     fireEvent.click(button('지우기', ask))
     await waitFor(() => expect(deleteCost).toHaveBeenCalledExactlyOnceWith('a', '2026-10'))
   })
+  it('AC-13217.8: 처음 적는 비용은 다 찬 지난달부터로 열려 지난달 셈에 바로 들어간다', async () => {
+    await open()
+    see('의원 정보와 비용')
+    fireEvent.click(button('비용 적기'))
+    expect(within(screen.getByRole('dialog', { name: '비용 적기' })).getByLabelText<HTMLInputElement>('시작하는 달').value).toBe('2026-11')
+  })
   it('AC-13217.8: 비용이 다음 줄까지 이어진다는 것과, 직원 탭 급여가 있으면 인건비가 거기서 잡힌다는 것을 알린다', async () => {
     await open()
     see('의원 정보와 비용')

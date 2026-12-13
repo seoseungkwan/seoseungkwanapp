@@ -30,7 +30,8 @@ export function CostPanel({ clinic }: { clinic: Clinic }) {
   const { ask, confirm } = useConfirm()
   const costs = notes.costs.filter((c) => c.id === clinic.id).sort((a, b) => b.month.localeCompare(a.month))
   const add = () => {
-    let month = monthOf(today)
+    // 처음 적는 비용은 다 찬 지난달부터(지난달 손익에 바로 들어가게), 바뀐 비용은 이번 달부터
+    let month = costs.length === 0 ? lastWholeMonth(today) : monthOf(today)
     while (costs.some((c) => c.month === month)) month = addMonths(month, 1)
     const before = costAt(costs, month)
     setOpen({ row: before ? { ...before, month, note: null } : emptyCost(clinic.id, month), old: false, carried: before !== null })

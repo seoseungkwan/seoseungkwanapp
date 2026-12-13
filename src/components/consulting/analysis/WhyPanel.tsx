@@ -43,7 +43,7 @@ export function WhyPanel({ input, now, prev, sums, same }: Props) {
             </div>
             <div className="min-w-0">
               {result.sentences.length === 0 ? (
-                <p className="text-body text-st-ink-2">네 가지가 거의 그대로예요. 매출도 거의 같아요.</p>
+                <p className="text-body text-st-ink-2">{result.holes === null ? '네 가지가 거의 그대로예요. 매출도 거의 같아요.' : '숫자가 있는 날끼리 보면 하루 신환 · 재진 · 1회 진료비가 거의 그대로예요.'}</p>
               ) : (
                 <ul className={`${LIST} text-body text-st-ink`}>
                   {result.sentences.map((line) => (
@@ -66,6 +66,7 @@ export function WhyPanel({ input, now, prev, sums, same }: Props) {
           <Notes
             lines={[
               sumLine(result.total, result.dropped, sums),
+              result.holes,
               result.note,
               same && '이 나눔은 맞춘 값이 아니라 실제 매출로 해요. 문 연 날 수의 몫이 따로 나오기 때문이에요.',
             ]}

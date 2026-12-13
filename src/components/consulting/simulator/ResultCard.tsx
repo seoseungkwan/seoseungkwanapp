@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { Viz } from '@/components/stats/board/viz/Viz'
+import { josa } from '@/lib/calendar/josa'
 import { leverOf, type LeverValues } from '@/lib/consulting/levers'
 import { wonShort } from '@/lib/consulting/metrics'
 import { CASE_NAMES, type CaseId, type CaseRates, type CaseResult, type SimResult } from '@/lib/consulting/simulate'
@@ -87,8 +88,8 @@ export function ResultCard({ result, cases, onCases, levers }: { result: SimResu
       </div>
       <ul className="list-none mt-4 grid gap-1 text-small text-st-ink-2">
         {invest > 0 ? <li>처음 드는 돈은 {wonShort(invest)}이에요.</li> : null}
-        {missing.length > 0 ? <li>{missing.join(' · ')}을 몰라서 비용과 이익을 비워 뒀어요. 위 [지금]에서 넣을 수 있어요. 지금과의 차이는 그대로 볼 수 있어요.</li> : null}
-        {unknown.length > 0 ? <li>{unknown.join(' · ')}은 지금 값을 몰라 얼마가 바뀌는지 셈하지 못했어요.</li> : null}
+        {missing.length > 0 ? <li>{`${missing.join(' · ')}${josa(missing.at(-1)!, '을/를')} 몰라서 비용과 이익을 비워 뒀어요. 위 [지금]에서 넣을 수 있어요. 지금과의 차이는 그대로 볼 수 있어요.`}</li> : null}
+        {unknown.length > 0 ? <li>{`${unknown.join(' · ')}${josa(unknown.at(-1)!, '은/는')} 지금 값을 몰라 얼마가 바뀌는지 셈하지 못했어요.`}</li> : null}
         {idle.length > 0 ? <li>늘어날 환자를 적지 않은 가정({idle.join(' · ')})은 비용만 늘려요. 사람이나 방을 늘린다고 환자가 저절로 는다고 보지 않아요.</li> : null}
         <li>세금 · 대출 원금 · 할부 이자는 넣지 않았어요.</li>
       </ul>

@@ -4,7 +4,7 @@ import { ds } from '@/components/ui/classes'
 import type { Scope, TalkNotes } from '@/lib/consulting/meeting'
 import { Panel, Segment, SubTitle } from '../parts/cards'
 import { AreaField } from '../parts/fields'
-import type { Deck, Draft } from './useDeck'
+import { withTalk, type Deck, type Draft } from './useDeck'
 
 // 발표 준비 칸(AC-13213.1 · AC-13213.3): 원장님 고르기와 빼기 · 치료 고르기 · 저절로 적은 말 고치기와 빼기
 
@@ -58,8 +58,13 @@ function Checks({ items, picked, onToggle }: { items: ReadonlyMap<string, string
   )
 }
 
-export function TalkPanel({ deck: { talk, draft }, change }: Props) {
-  const set = (patch: Partial<TalkNotes>) => change({ talk: { ...talk, ...patch } })
+/** 고친 글과 답은 기간마다 따로다: 안 보이는 것이 사라진 것이 아님을 알린다 */
+export const TalkElsewhere = ({ deck: { talkElsewhere } }: { deck: Pick<Deck, 'talkElsewhere'> }) =>
+  talkElsewhere.length === 0 ? null : <p className="mb-4 text-small text-st-ink-2">다른 기간에서 고친 글과 답이 따로 있어요: {talkElsewhere.join(' · ')}. 그 기간으로 바꾸면 다시 나와요.</p>
+
+export function TalkPanel({ deck, change }: Props) {
+  const { talk, draft, talkAt } = deck
+  const set = (patch: Partial<TalkNotes>) => change(withTalk(deck, { ...talk, ...patch }))
   const edit = (list: readonly string[], at: number, text: string) => list.map((one, i) => (i === at ? text : one))
   const drop = (list: readonly string[], at: number) => list.filter((_, i) => i !== at)
   // 질문을 빼면 그 답도 같은 자리에서 뺀다
@@ -89,13 +94,14 @@ export function TalkPanel({ deck: { talk, draft }, change }: Props) {
       title="발표에 넣을 말"
       desc="숫자를 보고 저절로 적었어요. 고치거나 빼 주세요"
       action={
-        draft.talk ? (
-          <button type="button" onClick={() => change({ talk: null })} className={ds.button.ghostSmall}>
+        draft.talks[talkAt] ? (
+          <button type="button" onClick={() => change(withTalk(deck, null))} className={ds.button.ghostSmall}>
             처음 글로
           </button>
         ) : undefined
       }
     >
+      <TalkElsewhere deck={deck} />
       {group('핵심 문제', '문제', talk.issues, ISSUE_MAX, (issues) => set({ issues }), (i) => set({ issues: drop(talk.issues, i) }))}
       {group('여쭤볼 질문', '질문', talk.asks, ASK_MAX, (asks) => set({ asks }), (i) => set({ asks: drop(talk.asks, i), answers: drop(padded, i) }))}
       {group('개선 제안', '제안', talk.tips, TIP_MAX, (tips) => set({ tips }), (i) => set({ tips: drop(talk.tips, i) }))}

@@ -1,9 +1,10 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { quickRanges } from '@/lib/consulting/period'
 import { healthOf } from '@/lib/consulting/signals'
+import { lastVisitOf } from '@/lib/consulting/timeline'
 import type { ConsultRead } from '@/lib/storage/consulting'
 import type { ReportDraft, ScenarioDraft } from '@/lib/storage/consultingNotes'
 import type { Clinic, ClinicFacts, ClinicInfo, ClinicInput, ClinicSeries, Compare, ConsultFile, ConsultNotes, CostRow, Health, MonthBoard, Saving, TaskDraft, VisitDraft } from '@/types/consulting'
@@ -61,8 +62,10 @@ export type Consulting = {
   give: (hand: Handoff | null) => void
   memory: Map<string, Promise<unknown>>
   /** 화면을 옮겨도 남는 적던 글(useKept) */
-  kept: Map<string, unknown>
+  kept: Kept
 }
+
+type Kept = { values: Map<string, unknown>; listeners: Set<() => void> }
 
 const Context = createContext<Consulting | null>(null)
 
@@ -122,7 +125,7 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
   const [period, setPeriod] = useState<Period>(() => ({ range: quickRanges(today).find((q) => q.id === 'd30')!.range, compare: { kind: 'prev' } }))
   const [long, setLong] = useState<ById<LongState>>({})
   const [memory] = useState(() => new Map<string, Promise<unknown>>())
-  const [kept] = useState(() => new Map<string, unknown>())
+  const [kept] = useState((): Kept => ({ values: new Map(), listeners: new Set() }))
 
   const alive = useRef(true)
   const version = useRef(0) // 저장할 때마다 오른다: 저장보다 먼저 떠난 읽기 답이 새 목록을 덮지 않게
@@ -256,8 +259,7 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
     for (const input of Object.values(inputs)) {
       const { id } = input.clinic
       const overdue = book.tasks.filter((t) => t.clinicId === id && t.priority === 'high' && t.status !== 'done' && t.status !== 'dropped' && t.due !== null && t.due < today).length
-      const days = book.visits.filter((v) => v.clinicId === id && v.status === 'done' && v.day <= today).map((v) => v.day)
-      out[id] = healthOf(input, { overdue, lastVisit: days.sort().at(-1) ?? null })
+      out[id] = healthOf(input, { overdue, lastVisit: lastVisitOf(book.visits, id, today)?.day ?? null })
     }
     return out
   }, [inputs, book.tasks, book.visits, today])
@@ -289,14 +291,31 @@ export function useLong(id: string | null): LongState {
   return (id === null ? undefined : long[id]) ?? 'loading'
 }
 
-/** 적던 것을 틀이 떠 있는 동안 기억하는 상태: 다른 컨설팅 화면에 다녀와도 남고, 새로 고치면 사라진다 */
+/** 적던 것을 틀이 떠 있는 동안 기억하는 상태: 다른 컨설팅 화면에 다녀와도 남고, 새로 고치면 사라진다.
+ *  부품이 아니라 틀이 쥐므로, 저장하는 사이 화면을 옮겨도 늦게 온 결과(번호)가 남고 돌아온 화면에도 보인다 */
 export function useKept<T>(key: string, first: () => T): [T, Dispatch<SetStateAction<T>>] {
-  const { kept } = useConsulting()
-  const [value, setValue] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : first()))
-  useEffect(() => {
-    kept.set(key, value)
-  }, [kept, key, value])
-  return [value, setValue]
+  const { values, listeners } = useConsulting().kept
+  const [start] = useState(first)
+  const read = () => (values.has(key) ? (values.get(key) as T) : start)
+  const listen = useCallback(
+    (told: () => void) => {
+      listeners.add(told)
+      return () => void listeners.delete(told)
+    },
+    [listeners],
+  )
+  const value = useSyncExternalStore(listen, read, read)
+  const set: Dispatch<SetStateAction<T>> = (next) => {
+    values.set(key, typeof next === 'function' ? (next as (old: T) => T)(read()) : next)
+    for (const told of [...listeners]) told()
+  }
+  return [value, set]
+}
+
+/** 적어 둔 기록(방문 · 과제 · 비용)을 읽었는가. 못 읽은 것을 '없음 · 모름'이라 하지 않으려고 본다 */
+export function useNotesState(): 'loading' | 'failed' | 'ready' {
+  const { notes, reading } = useConsulting()
+  return notes !== EMPTY_NOTES ? 'ready' : reading.notes ? 'loading' : 'failed'
 }
 
 export type Asked<T> = ({ state: 'loading'; value: null } | { state: 'failed'; value: null } | { state: 'ready'; value: T }) & { retry: () => void }

@@ -38,6 +38,8 @@ export function FlowPanel({ input, range, same, long, onRetry }: Props) {
   const { points } = flow
   const lead = same ? '하루 평균 ' : ''
   const ids = same ? (['revenuePerDay', 'visitsPerDay'] as const) : (['revenue', 'visits'] as const)
+  /** 숫자가 빠진 칸의 합은 작년과 견주지 않는다(하루 평균으로 맞추면 견준다) */
+  const holeIn = (p: (typeof points)[number]) => !same && p.now.missing + p.past.missing > 0
   const chart = (title: string, key: 'revenue' | 'visits') => {
     const of = (value: number | null) => (key === 'revenue' ? toMan(value) : value)
     const past = points.map((p) => of(p.past[key]))
@@ -79,10 +81,10 @@ export function FlowPanel({ input, range, same, long, onRetry }: Props) {
               p.name,
               fmtMetric(ids[0], p.now.revenue),
               fmtMetric(ids[0], p.past.revenue),
-              <ChangeText key="won" change={changeOf(ids[0], p.now.revenue, p.past.revenue)} />,
+              <ChangeText key="won" change={holeIn(p) ? null : changeOf(ids[0], p.now.revenue, p.past.revenue)} />,
               fmtMetric(ids[1], p.now.visits),
               fmtMetric(ids[1], p.past.visits),
-              <ChangeText key="people" change={changeOf(ids[1], p.now.visits, p.past.visits)} />,
+              <ChangeText key="people" change={holeIn(p) ? null : changeOf(ids[1], p.now.visits, p.past.visits)} />,
               `${p.now.openDays}일`,
             ],
           }))}

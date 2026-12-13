@@ -13,13 +13,13 @@ import { Panel, Segment } from '../parts/cards'
 import { useSave } from '../parts/fields'
 import { ClinicGate, Loading, LoadState, Retry } from '../parts/LoadState'
 import { ClinicPicker, PickSelect } from '../parts/pickers'
-import { useAsked, useConsulting, useLong } from '../provider'
+import { useAsked, useConsulting, useKept, useLong, useNotesState } from '../provider'
 import { ReportPaper, type EditItem } from './ReportPaper'
 import { SavedReports } from './SavedReports'
 import { usePolish, type PolishNote } from './usePolish'
 
 // 컨설팅 › AI 보고서(specs/consulting REQ-13219, design.md §14). 의원과 달을 고르면 규칙이 바로 다 채운 보고서가 나온다(AI 없이).
-// 고치던 글은 의원 · 달 · 종류마다 이 화면이 떠 있는 동안 남고, [저장]을 눌러야 서버에 그때 숫자 그대로 남는다.
+// 고치던 글은 의원 · 달 · 종류마다 컨설팅 탭이 떠 있는 동안 남고, [저장]을 눌러야 서버에 그때 숫자 그대로 남는다.
 // [AI로 다듬기](REQ-13220)는 글만 바꿔 끼우고, 안 되어도 규칙이 쓴 보고서는 그대로 쓸 수 있다
 
 const MONTHS_BACK = 12
@@ -42,16 +42,17 @@ export function ReportScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) *
 }
 
 function Reports({ input, month, audience }: { input: ClinicInput; month: string; audience: ReportAudience }) {
-  const { inputs, notes, store, save } = useConsulting()
+  const { clinics, inputs, notes, store, save } = useConsulting()
+  const book = useNotesState()
   const { busy, error, save: run, clear } = useSave()
-  const [edited, setEdited] = useState<Record<string, ReportBody>>({})
+  const [edited, setEdited] = useKept<Record<string, ReportBody>>(`report|${input.clinic.id}`, () => ({}))
   const [editing, setEditing] = useState(false)
   const [opened, setOpened] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null) // 저장한 달 · 종류
   // 작년 같은 달까지 견주려면 처음 읽은 430일보다 길어야 할 때가 있다
   const yoy = compareRangeOf(monthRange(month), { kind: 'yoy' }, input.today)
   const long = useLong(yoy.from < input.series.from ? input.clinic.id : null)
-  const made = useMemo(() => buildReport({ input, others: Object.values(inputs), tasks: notes.tasks, month, audience }), [input, inputs, notes.tasks, month, audience])
+  const made = useMemo(() => buildReport({ input, others: Object.values(inputs), tasks: notes.tasks, month, audience, clinics }), [input, inputs, notes.tasks, month, audience, clinics])
   const key = `${month}|${audience}`
   const draft = edited[key] ?? made
   const old = useAsked<SavedReport>(opened === null ? null : `report|${opened}`, () => store.report(opened!))
@@ -59,7 +60,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
 
   const change = (next: ReportBody) => {
     setEdited((all) => ({ ...all, [key]: next }))
-    setSaved(false)
+    setSaved(null)
     clear()
   }
   const edit: EditItem = (sectionId, itemId, patch) =>
@@ -73,10 +74,13 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
     key, made, edited,
     onApply: (at, next) => {
       setEdited((all) => ({ ...all, [at]: next }))
-      setSaved(false)
+      setSaved(null)
     },
   })
-  const keep = async () => setSaved(await run(() => save.report({ clinicId: input.clinic.id, month, audience, title: draft.title, ai: draft.ai, body: draft })))
+  const keep = async () => {
+    const ok = await run(() => save.report({ clinicId: input.clinic.id, month, audience, title: draft.title, ai: draft.ai, body: draft }))
+    setSaved(ok ? key : null)
+  }
   const print = () => {
     if (shown === null) return
     flushSync(() => setEditing(false))
@@ -84,7 +88,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
   }
   const reset = () => {
     setEdited((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)))
-    setSaved(false)
+    setSaved(null)
     ai.forget()
   }
   return (
@@ -104,7 +108,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
                   처음 글로
                 </button>
               ) : null}
-              <button type="button" aria-busy={busy || undefined} onClick={() => void keep()} className={`${ds.button.secondary} ml-auto`}>
+              <button type="button" aria-busy={busy || undefined} disabled={book !== 'ready'} onClick={() => void keep()} className={`${ds.button.secondary} ml-auto`}>
                 저장
               </button>
             </>
@@ -118,7 +122,12 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
           </button>
         </div>
         {opened === null ? <AiStatus running={ai.running} note={ai.note} /> : null}
-        {saved && opened === null ? (
+        {book !== 'ready' && opened === null ? (
+          <p role="status" className="text-small text-st-ink-2">
+            {book === 'loading' ? '적어 둔 과제를 불러오는 중이에요. 다 읽으면 보고서에 들어가고 저장할 수 있어요.' : '적어 둔 과제를 읽지 못해 보고서에 빠져 있어요. 다시 불러온 뒤에 저장할 수 있어요.'}
+          </p>
+        ) : null}
+        {saved === key && opened === null ? (
           <p role="status" className="text-small text-st-ink-2">
             저장했어요
           </p>
@@ -143,7 +152,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
         <Panel title="읽는 법">
           <ul className="grid list-disc gap-2 pl-5 text-small text-st-ink-2">
             <li>글 아래 ‘근거’ 번호를 보고서 끝의 표에서 찾을 수 있어요.</li>
-            <li>원장님용에는 다른 의원 이름과 줄어든 금액 추정, 예상 질문이 들어가지 않아요.</li>
+            <li>원장님용에는 다른 의원 이름과 문제마다 적은 금액 추정, 예상 질문이 들어가지 않아요. 매출이 달라진 까닭의 금액은 추정이라고 적혀 들어가요.</li>
             <li>[AI로 다듬기]는 글만 매끄럽게 바꿔요. 숫자와 직접 고친 글은 그대로 두고, [처음 글로]를 누르면 되돌아가요.</li>
             <li>[PDF로 저장]을 누르면 인쇄 창이 열려요. 대상을 ‘PDF로 저장’으로 골라 주세요.</li>
           </ul>

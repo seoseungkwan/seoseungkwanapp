@@ -8,13 +8,15 @@ import type { TaskCategory, Visit } from '@/types/consulting'
 import { Empty, Panel, SubTitle } from '../parts/cards'
 import { AreaField, DateField, SelectField, TextField, textProblem, useSave } from '../parts/fields'
 import { GoLink } from '../parts/GoLink'
-import { useConsulting } from '../provider'
+import { useConsulting, useKept } from '../provider'
 import { newTask, newVisit } from '../work/drafts'
 import { blank } from '../work/form'
-import { draftOfVisit, type Deck, type Draft, type Plan } from './useDeck'
+import { Dialog } from '../parts/Dialog'
+import { TalkElsewhere } from './TalkEditor'
+import { contentOf, draftOfVisit, isDirty, withTalk, type Deck, type Draft, type Plan } from './useDeck'
 
 // 미팅 적기(AC-13213.5): 답 · 나눈 이야기 · 요청 · 정한 일. 저장하면 방문 기록 하나(고른 조건과 함께)와 과제들이 된다.
-// 기록 → 과제 차례로 저장하고 번호를 쥐고 있어, 가운데서 실패한 뒤 다시 눌러도 둘이 되지 않는다. 여기 글은 발표 화면에 나오지 않는다
+// 기록 → 과제 차례로 저장하고 번호를 틀(useKept)이 쥐고 있어, 가운데서 실패한 뒤 다시 누르거나 저장하는 사이 다른 화면에 다녀와도 둘이 되지 않는다. 여기 글은 발표 화면에 나오지 않는다
 
 const CATEGORIES = (Object.entries(CATEGORY_NAMES) as [TaskCategory, string][]).map(([id, name]) => ({ id, name }))
 const PLAN_MAX = 10
@@ -25,10 +27,13 @@ type Props = { deck: Deck; change: (patch: Partial<Draft> | ((now: Draft) => Par
 
 export function RecordView({ deck, change, reset, onOpened }: Props) {
   const { draft, talk, input, today, doctors } = deck
-  const { save: book, period } = useConsulting()
+  const { save: book, period, setPeriod } = useConsulting()
   const { busy, error, save, clear } = useSave()
   const [tried, setTried] = useState(false)
   const [done, setDone] = useState<number | null>(null) // 방금 저장한 과제 수
+  const [sending, setSending] = useKept<boolean>(`meeting-sending|${input.clinic.id}`, () => false)
+  const [leave, setLeave] = useState<{ name: string; go: () => void } | null>(null) // 저장 안 한 글을 버리고 할 일
+  const unless = (name: string, go: () => void) => (isDirty(draft) ? setLeave({ name, go }) : go())
   const set = (patch: Partial<Draft>) => {
     setDone(null)
     clear()
@@ -40,8 +45,10 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
   const wrong = early !== null || next !== null || [draft.attendee, draft.summary, draft.requests, ...talk.issues, ...talk.asks, ...talk.answers, ...talk.tips, ...draft.plans.flatMap((p) => [p.title, p.owner])].some((t) => textProblem(t ?? '') !== null)
   const submit = async () => {
     setTried(true)
-    if (wrong) return
+    if (wrong || sending) return
     let made = 0
+    const content = contentOf(draft)
+    setSending(true)
     const ok = await save(async () => {
       const row = await book.visit({
         ...newVisit({ clinicId: input.clinic.id, kind: 'meeting', status: 'done', day: draft.day, nextDay: draft.nextDay }, today),
@@ -56,7 +63,10 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
         change((now) => ({ plans: now.plans.map((p) => (p === plan || (p.id === undefined && p.title === plan.title && p.due === plan.due) ? { ...p, id: task.id } : p)) }))
       }
     })
-    if (ok) setDone(made)
+    setSending(false)
+    if (!ok) return
+    change({ mark: content })
+    setDone(made)
   }
   const setPlan = (at: number, patch: Partial<Plan>) => set({ plans: draft.plans.map((p, i) => (i === at ? { ...p, ...patch } : p)) })
   const addPlan = (title = '') => set({ plans: [...draft.plans, { title, owner: '', due: null, category: 'other' }] })
@@ -65,6 +75,7 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
   return (
     <div className="grid grid-cols-2 items-start gap-4">
       <Panel title="미팅에서 나눈 것" desc="여기 적은 글은 발표 화면과 PDF에 나오지 않아요">
+        <TalkElsewhere deck={deck} />
         <div className="grid gap-4">
           <div className="grid grid-cols-2 gap-4">
             <DateField label="미팅한 날" value={draft.day} max={today} onChange={(day) => set({ day: day ?? today })} error={tried ? early : null} />
@@ -73,7 +84,7 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
           <TextField label="만난 분" value={draft.attendee} max={60} placeholder="원장님, 실장님" onChange={(attendee) => set({ attendee })} help="역할만 적어요. 환자 이름 · 연락처는 적지 않아요" />
           {talk.asks.map((ask, i) =>
             ask.trim() ? (
-              <AreaField key={i} label={ask} hint="답" value={talk.answers[i] ?? ''} max={1000} rows={2} onChange={(answer) => set({ talk: { ...talk, answers: talk.asks.map((_, n) => (n === i ? answer : (talk.answers[n] ?? ''))) } })} />
+              <AreaField key={i} label={ask} hint="답" value={talk.answers[i] ?? ''} max={1000} rows={2} onChange={(answer) => set(withTalk(deck, { ...talk, answers: talk.asks.map((_, n) => (n === i ? answer : (talk.answers[n] ?? ''))) }))} />
             ) : null,
           )}
           <AreaField label="나눈 이야기" value={draft.summary} max={4000} rows={5} onChange={(summary) => set({ summary })} />
@@ -127,11 +138,11 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
           {error}
           {tried && wrong ? <p className="text-small text-st-ink-2">빨간 글이 있는 칸을 고쳐 주세요.</p> : null}
           <div className="flex items-center gap-3">
-            <button type="button" aria-busy={busy || undefined} onClick={() => void submit()} className={ds.button.primary}>
+            <button type="button" aria-busy={busy || sending || undefined} onClick={() => void submit()} className={ds.button.primary}>
               {draft.visitId ? '고친 기록 저장' : '기록 저장'}
             </button>
             {draft.visitId ? (
-              <button type="button" disabled={busy} onClick={() => reset()} className={ds.button.ghost}>
+              <button type="button" disabled={busy || sending} onClick={() => unless('새 미팅 적기', () => reset())} className={ds.button.ghost}>
                 새 미팅
               </button>
             ) : null}
@@ -147,19 +158,50 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
         </div>
         <PastMeetings
           deck={deck}
-          onOpen={(visit) => {
-            onOpened()
-            reset({ draft: draftOfVisit(visit, today, restoreMeeting(visit.state!)) })
-          }}
+          busy={busy || sending}
+          onOpen={(visit) =>
+            unless('지난 미팅 열기', () => {
+              const back = restoreMeeting(visit.state!)
+              setPeriod(back.period)
+              onOpened()
+              reset({ draft: draftOfVisit(visit, today, back) })
+            })
+          }
         />
+        {leave ? (
+          <Dialog
+            title="저장하지 않은 글이 있어요"
+            width="md"
+            onClose={() => setLeave(null)}
+            footer={
+              <>
+                <button type="button" onClick={() => setLeave(null)} className={ds.button.secondary}>
+                  그대로 두기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeave(null)
+                    leave.go()
+                  }}
+                  className={ds.button.danger}
+                >
+                  {leave.name}
+                </button>
+              </>
+            }
+          >
+            <p className="text-body text-ink-2">지금 적던 미팅 글은 사라져요. 남기려면 [그대로 두기]를 누르고 먼저 저장해 주세요.</p>
+          </Dialog>
+        ) : null}
       </div>
     </div>
   )
 }
 
 /** 지난 미팅: 고른 기간 · 원장님 · 치료와 적은 것을 그대로 다시 연다 */
-function PastMeetings({ deck: { input, today, draft }, onOpen }: { deck: Deck; onOpen: (visit: Visit) => void }) {
-  const { notes, setPeriod } = useConsulting()
+function PastMeetings({ deck: { input, today, draft }, busy, onOpen }: { deck: Deck; busy: boolean; onOpen: (visit: Visit) => void }) {
+  const { notes } = useConsulting()
   const list = notes.visits.filter((v) => v.clinicId === input.clinic.id && v.state !== null && v.status === 'done').sort((a, b) => (a.day < b.day ? 1 : -1)).slice(0, PAST)
   return (
     <Panel title="지난 미팅">
@@ -181,10 +223,8 @@ function PastMeetings({ deck: { input, today, draft }, onOpen }: { deck: Deck; o
                 <button
                   type="button"
                   aria-label={`${dayText(v.day, today)} 미팅 열기`}
-                  onClick={() => {
-                    setPeriod(restoreMeeting(v.state!).period)
-                    onOpen(v)
-                  }}
+                  disabled={busy}
+                  onClick={() => onOpen(v)}
                   className={ds.button.secondarySmall}
                 >
                   열기

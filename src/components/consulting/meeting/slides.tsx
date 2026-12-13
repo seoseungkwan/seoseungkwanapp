@@ -69,13 +69,13 @@ function WhySlide({ deck: { parts, nowText, prevText } }: { deck: Deck }) {
     )
   }
   return (
-    <Slide title="매출이 왜 달라졌나요" desc={`${prevText}에서 ${nowText}${josa(nowText, '로/으로')} ${gapWon(parts.total)}`}>
+    <Slide title="매출이 왜 달라졌나요" desc={parts.holes === null ? `${prevText}에서 ${nowText}${josa(nowText, '로/으로')} ${gapWon(parts.total)}` : '숫자가 있는 날만 더해 견줬어요'}>
       <div className="grid gap-5">
         <Viz viz={{ kind: 'waterfall', steps: [{ label: '견준 때', value: parts.used.prev.revenue }, ...parts.parts.map((p) => ({ label: p.name, value: p.won })), { label: '이번', value: parts.used.now.revenue }] }} size="M" ctx={PLAIN} mode="stats" readOnly />
         <div className="min-w-0">
           <BasisTag basis="estimate" />
           {parts.sentences.length === 0 ? (
-            <p className="mt-2 text-body text-st-ink-2">매출을 바꾼 네 가지가 거의 그대로예요.</p>
+            <p className="mt-2 text-body text-st-ink-2">{parts.holes === null ? '매출을 바꾼 네 가지가 거의 그대로예요.' : '숫자가 있는 날끼리 보면 하루 신환 · 재진 · 1회 진료비가 거의 그대로예요.'}</p>
           ) : (
             <ul className={`mt-2 ${LIST} text-body text-st-ink`}>
               {parts.sentences.map((line) => (
@@ -83,6 +83,7 @@ function WhySlide({ deck: { parts, nowText, prevText } }: { deck: Deck }) {
               ))}
             </ul>
           )}
+          {parts.holes === null ? null : <p className="mt-3 text-small text-st-ink-2">{parts.holes}</p>}
           <p className="mt-3 text-caption text-st-muted">{parts.note}</p>
         </div>
       </div>

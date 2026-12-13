@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testClinic, TEST_GROUPS, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
 import { groupKey } from '@/components/stats/treatmentView'
@@ -127,6 +128,18 @@ describe('발표 준비와 발표 화면', () => {
     fireEvent.keyDown(show, { key: 'ArrowRight' })
     expect(within(show).getByRole('region', { name: '하루 평균 매출 자세히' })).toBeTruthy()
   })
+  it('AC-13205.3: 견준 때 숫자가 빠졌으면 매출 증감 대신 빠진 날을 적는다', async () => {
+    const before = addMonths(LAST, -1)
+    const hole = (id: string, from: string) => ({ ...series(id, from), days: series(id, from).days.filter((d) => d.day < `${before}-01` || d.day > `${before}-15`) })
+    render(
+      <ConsultingProvider today={TEST_TODAY} store={fakeStore({ clinics: [ME, OTHER], today: TEST_TODAY, series: hole, months, over: { cards: cards.cards, board: cards.board } })}>
+        <MeetingScreen today={TEST_TODAY} />
+      </ConsultingProvider>,
+    )
+    const numbers = await lastMonth()
+    expect(numbers.textContent).toMatch(/숫자가 빠진 날이 견준 때 \d+일/)
+    expect((await slide('매출이 왜 달라졌나요')).textContent).toContain('숫자가 안 들어온 날')
+  })
   it('AC-13213.3: 문제 셋까지와 질문 · 제안이 저절로 적히고 고치거나 뺄 수 있다', async () => {
     draw()
     await lastMonth()
@@ -198,6 +211,72 @@ describe('미팅 적기', () => {
     fireEvent.click(screen.getByRole('button', { name: '고친 기록 저장' }))
     await waitFor(() => expect(saveVisit).toHaveBeenCalledTimes(3))
     expect(saveTask).toHaveBeenCalledTimes(2)
+  })
+  it('AC-13213.5: 저장하는 사이 다른 화면에 다녀와도 기록이 둘이 되지 않는다', async () => {
+    let finish: (visit: Visit) => void = () => undefined
+    const saveVisit = vi.fn((d: VisitDraft) => new Promise<Visit>((resolve) => (finish = () => resolve(makeVisit({ ...d, id: d.id ?? 'v9' })))))
+    const Pages = () => {
+      const [on, setOn] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setOn((v) => !v)}>
+            옮기기
+          </button>
+          {on ? <MeetingScreen today={TEST_TODAY} /> : null}
+        </>
+      )
+    }
+    render(
+      <ConsultingProvider today={TEST_TODAY} store={fakeStore({ clinics: [ME, OTHER], today: TEST_TODAY, series, months, over: { cards: cards.cards, board: cards.board, saveVisit } })}>
+        <Pages />
+      </ConsultingProvider>,
+    )
+    await lastMonth()
+    click('미팅 적기')
+    click('기록 저장')
+    await waitFor(() => expect(saveVisit).toHaveBeenCalledTimes(1))
+    click('옮기기')
+    click('옮기기')
+    // 아직 저장하는 중이면 다시 눌러도 보내지 않는다
+    click('기록 저장')
+    expect(saveVisit).toHaveBeenCalledTimes(1)
+    await act(async () => finish(makeVisit()))
+    fireEvent.click(await screen.findByRole('button', { name: '고친 기록 저장' }))
+    await waitFor(() => expect(saveVisit).toHaveBeenCalledTimes(2))
+    expect(saveVisit.mock.calls.map(([d]) => d.id)).toEqual([undefined, 'v9'])
+  })
+  it('AC-13213.3: 고친 발표 글은 기간마다 따로라 다른 기간 숫자 옆에 나오지 않고, 돌아오면 남아 있다', async () => {
+    draw()
+    await lastMonth()
+    fireEvent.change(screen.getByRole('textbox', { name: /^문제 1/ }), { target: { value: '지난달에만 맞는 말' } })
+    expect((await slide('함께 볼 핵심 문제')).textContent).toContain('지난달에만 맞는 말')
+    fireEvent.click(screen.getByRole('button', { name: '최근 30일' }))
+    await waitFor(() => expect(document.body.textContent).not.toContain('지난달에만 맞는 말'))
+    expect(screen.getByText(/다른 기간에서 고친 글/)).toBeTruthy()
+    await lastMonth()
+    expect((await slide('함께 볼 핵심 문제')).textContent).toContain('지난달에만 맞는 말')
+  })
+  it('AC-13213.4: 숫자를 못 읽은 의원의 이름도 발표 화면에서 가린다', async () => {
+    render(
+      <ConsultingProvider today={TEST_TODAY} store={fakeStore({ clinics: [ME, OTHER], today: TEST_TODAY, series, months, broken: [OTHER.id], over: { cards: cards.cards, board: cards.board } })}>
+        <MeetingScreen today={TEST_TODAY} />
+      </ConsultingProvider>,
+    )
+    await lastMonth()
+    fireEvent.change(screen.getByRole('textbox', { name: /^문제 1/ }), { target: { value: '다라통증의학과보다 적어요' } })
+    expect((await slide('함께 볼 핵심 문제')).textContent).toContain('다른 의원보다 적어요')
+  })
+  it('AC-13213.5: 적던 미팅이 있으면 지난 미팅을 열기 전에 묻는다', async () => {
+    const state: MeetingState = { v: 1, from: `${LAST}-01`, to: `${LAST}-28`, compare: 'prev', doctors: [], skipped: [], rx: [], issues: ['그때 문제'], answers: [], tips: [] }
+    draw({ visits: [makeVisit({ id: 'v1', clinicId: ME.id, kind: 'meeting', title: '지난 경영 미팅', day: addDays(TEST_TODAY, -20), summary: '그때 이야기', state })] })
+    await lastMonth()
+    click('미팅 적기')
+    const story = () => screen.getByRole('textbox', { name: /^나눈 이야기/ }) as HTMLTextAreaElement
+    fireEvent.change(story(), { target: { value: '아직 저장 안 한 글' } })
+    click(/미팅 열기$/)
+    expect(story().value).toBe('아직 저장 안 한 글')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '지난 미팅 열기' }))
+    await waitFor(() => expect(story().value).toBe('그때 이야기'))
   })
   it('AC-13213.5: 개인정보 모양이 있으면 저장하지 않는다', async () => {
     const saveVisit = vi.fn()

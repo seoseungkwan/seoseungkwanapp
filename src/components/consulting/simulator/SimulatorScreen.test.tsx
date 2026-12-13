@@ -97,7 +97,42 @@ describe('경영 시뮬레이터', () => {
     expect((await line('한 달 비용'))[0]).toContain('7,100만 원')
     fireEvent.click(within(now).getByRole('button', { name: /비용으로 저장/ }))
     await waitFor(() => expect(saveCost).toHaveBeenCalledTimes(1))
-    expect(saveCost.mock.calls[0]![0]).toMatchObject({ id: 'a', month: '2026-12', rent: 10_000_000, mgmt: 1_000_000, staffPay: 25_000_000 })
+    expect(saveCost.mock.calls[0]![0]).toMatchObject({ id: 'a', month: '2026-11', rent: 10_000_000, mgmt: 1_000_000, staffPay: 25_000_000 })
+  })
+  it('AC-13215.5: 비용을 처음 저장한 뒤에도 이익이 그대로 보인다(모름으로 돌아가지 않는다)', async () => {
+    const server: CostRow[] = []
+    const saveCost = vi.fn(async (row: CostRow) => {
+      server.push(row)
+      return row
+    })
+    draw({}, { saveCost, notes: async () => ({ ...NO_NOTES, costs: [...server] }) })
+    const now = await region('지금')
+    for (const name of ['월세', '관리비', '이자', '리스', '재료비', '외주비', '그 밖의 비용', '원장님 급여', '직원 급여']) fireEvent.change(await within(now).findByLabelText(name), { target: { value: '1000000' } })
+    const profit = (await line('한 달 이익'))[0]
+    expect(profit).not.toBe('–')
+    fireEvent.click(within(now).getByRole('button', { name: /비용으로 저장/ }))
+    await waitFor(() => expect(within(now).queryByRole('button', { name: /비용으로 저장/ })).toBeNull())
+    expect((await line('한 달 이익'))[0]).toBe(profit)
+  })
+  it.each([['읽는 중', () => new Promise<ConsultNotes>(() => undefined), /비용을 불러오는 중/], ['못 읽음', () => Promise.reject(new Error('끊김')), /비용을 읽지 못했어요/]])(
+    'AC-13215.5, AC-13209.2: 적어 둔 비용을 %s이면 모름이라 하지 않고 넣거나 저장하게 하지 않는다',
+    async (_name, notes, text) => {
+      draw({}, { notes })
+      const now = await region('지금')
+      await waitFor(() => expect(now.textContent).toMatch(text))
+      expect(now.textContent).not.toContain('모름')
+      expect(within(now).queryByLabelText('월세')).toBeNull()
+      expect(within(now).queryByRole('button', { name: /비용으로 저장/ })).toBeNull()
+    },
+  )
+  it('AC-13215.5: 직원 탭 급여에 회사 부담금이 없으면 빠졌다고 말한다', async () => {
+    render(
+      <ConsultingProvider today={TODAY} store={fakeStore({ clinics: [A], today: TODAY, series, facts: (id) => makeFacts({ id, pay: ['2026-10', '2026-11'].map((month) => ({ month, staff: 25_000_000, employer: null, byJob: {} })) }), notes: { ...NO_NOTES, costs: [COST] } })}>
+        <SimulatorScreen today={TODAY} />
+      </ConsultingProvider>,
+    )
+    const now = await region('지금')
+    await waitFor(() => expect(now.textContent).toContain('회사 부담금이 빠져 있어요'))
   })
   it('AC-13215.6: 이름을 붙여 저장하고, 저장한 것을 네 개까지 나란히 견주고 다시 열 수 있다', async () => {
     // 저장한 뒤 틀이 기록을 한 번 더 읽으므로 가짜 서버도 저장한 것을 기억한다

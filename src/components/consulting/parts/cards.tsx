@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { longDate } from '@/components/stats/sections/parts'
 import { ds } from '@/components/ui/classes'
-import { changeOf, fmtMetric, METRICS, metricOf, oneText, wonShort, type Change } from '@/lib/consulting/metrics'
+import { fairChange, fmtMetric, METRICS, metricOf, oneText, unfair, wonShort, type Change } from '@/lib/consulting/metrics'
 import { STATUS_NAMES } from '@/lib/consulting/signals'
 import type { Basis, ClinicInput, HealthStatus, MetricId, Signal, SignalLevel } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
@@ -133,6 +133,7 @@ export function MetricKpi({ id, input, range, prev, label }: { id: MetricId; inp
   const now = metricOf(id, input, range)
   const before = prev ? metricOf(id, input, prev) : null
   const had = before !== null && before.value !== null
+  const gap = before === null ? null : unfair(id, now, before)
   return (
     <Kpi
       label={label ?? metric.name}
@@ -140,8 +141,8 @@ export function MetricKpi({ id, input, range, prev, label }: { id: MetricId; inp
       value={now.value === null ? null : fmtMetric(id, now.value)}
       why={now.value === null ? now.why : undefined}
       basis={now.value === null ? undefined : now.basis}
-      change={had ? changeOf(id, now.value, before.value) : null}
-      sub={[had ? `견준 값 ${fmtMetric(id, before.value)}` : null, now.value !== null && now.missing > 0 ? `숫자가 빠진 날 ${now.missing}일` : null].filter(Boolean).join(' · ') || undefined}
+      change={before === null ? null : fairChange(id, now, before)}
+      sub={[had ? `견준 값 ${fmtMetric(id, before.value)}` : null, gap ?? (now.value !== null && now.missing > 0 ? `숫자가 빠진 날 ${now.missing}일` : null)].filter(Boolean).join(' · ') || undefined}
     />
   )
 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
+import { dayText, koreaDay } from '@/lib/consulting/timeline'
 import type { SavedReport } from '@/types/consulting'
 import { Empty, Panel } from '../parts/cards'
 import { Dialog } from '../parts/Dialog'
@@ -11,7 +12,7 @@ import { useConsulting } from '../provider'
 // 저장한 보고서(AC-13219.3): 그때 숫자 그대로. 몸은 열 때 읽는다
 
 type Head = Omit<SavedReport, 'body'>
-const dayOf = (at: string) => `${Number(at.slice(5, 7))}월 ${Number(at.slice(8, 10))}일`
+const dayOf = (at: string) => dayText(koreaDay(at))
 
 export function SavedReports({ clinicId, opened, onOpen }: { clinicId: string; opened: string | null; onOpen: (id: string | null) => void }) {
   const { notes, notesFailed } = useConsulting()

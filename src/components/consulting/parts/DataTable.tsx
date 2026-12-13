@@ -21,8 +21,8 @@ export function DataTable({ caption, head, rows, empty, wrapText = false }: { ca
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {heads.map((h) => (
-              <th key={h.name} scope="col" aria-sort={h.sort ? (h.sort.on ? SORT_NAME[h.sort.on] : 'none') : undefined} className={`${TH} ${h.num ? 'text-right' : 'text-left'}`}>
+            {heads.map((h, i) => (
+              <th key={`${i}-${h.name}`} scope="col" aria-sort={h.sort ? (h.sort.on ? SORT_NAME[h.sort.on] : 'none') : undefined} className={`${TH} ${h.num ? 'text-right' : 'text-left'}`}>
                 {h.hidden ? (
                   <span className="sr-only">{h.name}</span>
                 ) : h.sort ? (
@@ -43,7 +43,7 @@ export function DataTable({ caption, head, rows, empty, wrapText = false }: { ca
           {rows.map((row) => (
             <tr key={row.key} aria-selected={row.picked} onClick={row.onPick} className={`last:*:border-b-0 ${row.picked ? 'bg-accent-soft' : 'hover:bg-st-canvas'} ${row.onPick ? 'cursor-pointer' : ''}`}>
               {row.cells.map((cell, i) => (
-                <td key={heads[i]?.name ?? i} className={`${TD} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2' : 'whitespace-nowrap'}`}>
+                <td key={i} className={`${TD} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2' : 'whitespace-nowrap'}`}>
                   {cell}
                 </td>
               ))}

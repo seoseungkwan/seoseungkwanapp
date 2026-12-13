@@ -5,9 +5,9 @@ import { ds } from '@/components/ui/classes'
 import { addMonths, monthRange } from '@/lib/analytics/dates'
 import { exactText } from '@/lib/consulting/benchmark'
 import { doctorTable, type DoctorCell, type Scope } from '@/lib/consulting/meeting'
-import { changeOf, lastWholeMonth, METRICS, metricOf } from '@/lib/consulting/metrics'
+import { changeOf, fairChange, isTotal, lastWholeMonth, METRICS, metricOf, unfair, type Change } from '@/lib/consulting/metrics'
 import { compareRangeOf, rangeText } from '@/lib/consulting/period'
-import type { ClinicInput, MetricId } from '@/types/consulting'
+import type { ClinicInput, MetricId, Value } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { BasisTag, ChangeText } from '../parts/cards'
 import { DataTable } from '../parts/DataTable'
@@ -47,19 +47,20 @@ const chartOf = (id: MetricId, value: number | null) => (value === null ? null :
 const chartUnit = (id: MetricId) => (METRICS[id].unit === '원' && id !== 'perVisit' ? '만원' : METRICS[id].unit)
 const show = (id: MetricId, value: number | null) => (value === null ? '–' : exactText(id, value))
 
-type Picked = { id: MetricId; name: string; value: number | null; before: number | null; why?: string; basis?: 'actual' | 'adjusted' | 'estimate' }
+type Picked = { id: MetricId; name: string; value: number | null; before: number | null; change: Change | null; /** 견주지 않은 까닭 */ gap?: string | null; why?: string; basis?: 'actual' | 'adjusted' | 'estimate' }
 
 export function NumbersSlide({ deck, onLook }: { deck: Deck; onLook: (metric: MetricId | null) => void }) {
   const { draft, input, now, prev, months } = deck
   const scoped = draft.scope.mode !== 'all' && draft.scope.keys.length > 0
   const side = scoped && !('why' in months) ? months : null
   const cells: Picked[] = side
-    ? PART.map((id) => ({ id, name: PLAIN_PART[id] ?? METRICS[id].name, value: cellValue(side.doctors.total.now, id), before: cellValue(side.doctors.total.prev, id), why: id === 'revisit30' ? '30일이 지난 신환이 10명은 있어야 세요' : '금액을 모르는 원장님이 있어요', basis: 'actual' }))
+    ? PART.map((id) => [id, cellValue(side.doctors.total.now, id), cellValue(side.doctors.total.prev, id)] as const).map(([id, value, before]) => ({ id, name: PLAIN_PART[id] ?? METRICS[id].name, value, before, change: changeOf(id, value, before), why: id === 'revisit30' ? '30일이 지난 신환이 10명은 있어야 세요' : '금액을 모르는 원장님이 있어요', basis: 'actual' }))
     : WHOLE.map((id) => {
         const [a, b] = [metricOf(id, input, now), metricOf(id, input, prev)]
-        return { id, name: METRICS[id].name, value: a.value, before: b.value, ...(a.value === null ? { why: a.why } : { basis: a.basis }) }
+        return { id, name: METRICS[id].name, value: a.value, before: b.value, change: fairChange(id, a, b), gap: isTotal(id) ? null : unfair(id, a, b), ...(a.value === null ? { why: a.why } : { basis: a.basis }) }
       })
   const open = cells.find((c) => c.id === draft.look.metric)
+  const holes = side ? null : unfair('revenue', metricOf('revenue', input, now), metricOf('revenue', input, prev))
   return (
     <Slide
       title="핵심 숫자"
@@ -70,6 +71,7 @@ export function NumbersSlide({ deck, onLook }: { deck: Deck; onLook: (metric: Me
           <NumberCell key={c.id} cell={c} open={open?.id === c.id} onToggle={() => onLook(open?.id === c.id ? null : c.id)} />
         ))}
       </div>
+      {holes ? <p className="mt-4 text-small text-st-ink-2">{holes}. 하루 평균으로 견준 것을 봐 주세요.</p> : null}
       {open ? side ? <PartDetail deck={deck} side={side} open={open} /> : <WholeDetail input={input} now={now} prev={prev} open={open} /> : <p data-board-noprint className="mt-4 text-caption text-st-muted">숫자를 누르면 열두 달 흐름과 표가 열려요</p>}
     </Slide>
   )
@@ -90,9 +92,9 @@ function NumberCell({ cell, open, onToggle }: { cell: Picked; open: boolean; onT
       </div>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
         <span className="text-st-22 leading-8 font-semibold text-st-ink tabular-nums">{show(cell.id, cell.value)}</span>
-        <ChangeText change={changeOf(cell.id, cell.value, cell.before)} className="text-small font-semibold" />
+        <ChangeText change={cell.change} className="text-small font-semibold" />
       </p>
-      <p className="text-caption text-st-muted">{cell.value === null ? cell.why : cell.before === null ? '견준 때 숫자가 없어요' : `견준 때 ${show(cell.id, cell.before)}`}</p>
+      <p className="text-caption text-st-muted">{cell.value === null ? cell.why : cell.before === null ? '견준 때 숫자가 없어요' : `견준 때 ${show(cell.id, cell.before)}${cell.gap ? ` · ${cell.gap}` : ''}`}</p>
       <button type="button" aria-label={`${cell.name} 자세히`} aria-expanded={open} onClick={onToggle} className={`absolute inset-0 cursor-pointer rounded-st-sm ${ds.focusRing}`} />
     </div>
   )
@@ -102,18 +104,18 @@ const lastMonths = (today: string) => Array.from({ length: MONTHS }, (_, i) => a
 
 function WholeDetail({ input, now, prev, open }: { input: ClinicInput; now: DateRange; prev: DateRange; open: Picked }) {
   const months = lastMonths(input.today)
-  const at = (range: DateRange) => (range.from < input.series.from ? null : metricOf(open.id, input, range).value)
+  const at = (range: DateRange): Value => (range.from < input.series.from ? { value: null, why: '' } : metricOf(open.id, input, range))
   const yoy = compareRangeOf(now, { kind: 'yoy' }, input.today)
   const lines: [string, DateRange][] = [['이번', now], ['견준 때', prev], ...(yoy.from === prev.from && yoy.to === prev.to ? [] : ([['작년 같은 때', yoy]] as [string, DateRange][]))]
   return (
     <Detail name={open.name} plain={METRICS[open.id].plain}>
-      <MonthBars title={`${open.name} 열두 달`} months={months} values={months.map((m) => chartOf(open.id, at(monthRange(m))))} unit={chartUnit(open.id)} />
+      <MonthBars title={`${open.name} 열두 달`} months={months} values={months.map((m) => chartOf(open.id, at(monthRange(m)).value))} unit={chartUnit(open.id)} />
       <DataTable
         caption={`${open.name} 견주기`}
         head={['때', '기간', { name: open.name, num: true }, { name: '이번과의 차이', num: true }]}
         rows={lines.map(([name, range]) => {
           const value = at(range)
-          return { key: name, cells: [name, rangeText(range), show(open.id, value), name === '이번' ? '' : <ChangeText key="c" change={changeOf(open.id, open.value, value)} />] }
+          return { key: name, cells: [name, rangeText(range), show(open.id, value.value), name === '이번' ? '' : <ChangeText key="c" change={fairChange(open.id, at(now), value)} />] }
         })}
       />
     </Detail>

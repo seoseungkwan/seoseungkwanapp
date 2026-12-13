@@ -1,5 +1,6 @@
 import { addDays, addMonths, compareYmd, diffDays, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { HOLIDAYS } from '@/lib/analytics/holidays'
+import { josa } from '@/lib/calendar/josa'
 import type { ClinicInput, CostKey, DayRow } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { costAt, laborOfMonth, wonShort } from './metrics'
@@ -245,7 +246,7 @@ export function nextMonthRisk(input: ClinicInput): Risk | Why {
   if (goal) judge(goal, 0.9, 0.75, `목표 ${wonShort(goal)}의 ${cut((revenue.mid / goal) * 100)}%로 예상돼요`)
   if (cost.ready) judge(cost.known, 1.05, 1, `한 달 비용 ${wonShort(cost.known)}과 거의 같거나 적어요`)
   else notes.push('비용을 넣으면 볼 수 있어요')
-  if (cost.ready && cost.missing.length > 0) notes.push(`${cost.missing.join(' · ')}은 몰라서 빼고 봤어요`)
+  if (cost.ready && cost.missing.length > 0) notes.push(`${cost.missing.join(' · ')}${josa(cost.missing.at(-1)!, '은/는')} 몰라서 빼고 봤어요`)
   if (lastYear) judge(lastYear, 0.9, 0.8, `작년 같은 달 ${wonShort(lastYear)}보다 ${cut((1 - revenue.mid / lastYear) * 100)}% 적어요`)
   return { month, level: points >= 2 ? 'high' : points === 1 ? 'mid' : 'low', reasons, notes, revenue, goal, breakeven: cost.ready ? cost.known : null, lastYear }
 }

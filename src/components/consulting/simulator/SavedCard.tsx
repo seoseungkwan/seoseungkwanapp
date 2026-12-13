@@ -5,6 +5,7 @@ import { ds } from '@/components/ui/classes'
 import { leverOf } from '@/lib/consulting/levers'
 import { wonShort } from '@/lib/consulting/metrics'
 import { parseScenario, savedResult, scenarioOf, type Baseline, type ScenarioState } from '@/lib/consulting/simulate'
+import { dayText, koreaDay } from '@/lib/consulting/timeline'
 import type { SavedScenario } from '@/types/consulting'
 import { Empty, Panel } from '../parts/cards'
 import { DataTable } from '../parts/DataTable'
@@ -18,7 +19,7 @@ import { Gap, paybackText } from './ResultCard'
 const MOST = 4
 const NAME_MAX = 60
 const won = (v: number | null) => (v === null ? '–' : wonShort(v))
-const dayOf = (at: string) => `${Number(at.slice(5, 7))}월 ${Number(at.slice(8, 10))}일`
+const dayOf = (at: string) => dayText(koreaDay(at))
 
 function leversText(one: SavedScenario): string {
   const levers = parseScenario(one.body)?.levers ?? {}
