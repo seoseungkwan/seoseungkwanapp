@@ -9,6 +9,7 @@ import {
   comparePeriod,
   compareRange,
   compareWant,
+  goalMonth,
   isLate,
   isMonthsLate,
   isOldMonth,
@@ -18,6 +19,7 @@ import {
   spanDates,
   spanText,
   ytdClosed,
+  type AnySpan,
   type Span,
 } from './period'
 
@@ -240,5 +242,37 @@ describe('AC-12518.1 카드 작은 글에 넣는 달 이름', () => {
     const names = SIX.map((span) => noteWords(span, TODAY).prevName)
     expect(names).toEqual(['앞 달', '지난 7일', '지난 30일', '지난 90일', '작년 같은 때', '작년 같은 때'])
     for (const name of names) expect(html).toContain(`prev: '${name}'`)
+  })
+})
+
+describe('AC-13502.1 직접 적은 날짜(MediAi 통계 묻기만 쓴다)', () => {
+  const range = (from: string, to: string): AnySpan => ({ kind: 'range', from, to })
+  const RANGES = [range('2026-12-11', '2026-12-11'), range('2026-11-30', '2026-12-06'), range('2025-10-01', '2025-10-31'), range('2025-01-01', '2025-12-31')]
+
+  it('AC-13502.1: 통계 탭 직접 고르기와 같은 기간이고, 그 날짜의 저장본은 없다', () => {
+    for (const span of RANGES) {
+      if (span.kind !== 'range') continue
+      const pick = { key: 'custom', from: span.from, to: span.to } as const
+      expect(comparePeriod(span, TODAY), span.from).toEqual(boardPeriod(pick, { today: TODAY, savedAt: TODAY }))
+      expect(comparePeriod(span, TODAY).range, span.from).toEqual({ from: span.from, to: span.to })
+      expect(compareWant(span, TODAY), span.from).toEqual({ kind: 'custom' })
+    }
+  })
+
+  it('AC-13502.1: 매출을 세는 범위도 적은 날짜 그대로이고 작년 같은 날이 있다', () => {
+    const { range: sales, lastDay } = compareRange(range('2026-11-30', '2026-12-06'), TODAY)
+    expect(sales.current).toMatchObject({ from: '2026-11-30', to: '2026-12-06' })
+    expect(sales.previous).toMatchObject({ from: '2026-11-23', to: '2026-11-29' })
+    expect(sales.lastYear).toMatchObject({ from: '2025-11-30', to: '2025-12-06' })
+    expect(sales.grain).toBe('day')
+    expect(lastDay).toBe('2026-12-06')
+  })
+
+  it('AC-13502.1: 옛 달이 아니고, 목표 달은 딱 끝난 한 달일 때만 그 달이다', () => {
+    for (const span of RANGES) expect(isOldMonth(span, TODAY)).toBe(false)
+    expect(goalMonth(range('2025-10-01', '2025-10-31'), TODAY)).toBe('2025-10')
+    expect(goalMonth(range('2026-11-30', '2026-12-06'), TODAY)).toBe('2026-12')
+    expect(noteWords(range('2026-11-30', '2026-12-06'), TODAY)).toEqual({ last: '11월', before: '10월', goal: '이번 달', prevName: '바로 전 7일' })
+    expect(spanDates(range('2026-11-30', '2026-12-06'), TODAY)).toBe('11월 30일 – 12월 6일')
   })
 })

@@ -3,7 +3,7 @@ import { addDays, addMonths, diffDays, monthOf } from '@/lib/analytics/dates'
 import { COMPARE_ROW_KINDS, SNAPSHOT_PART_NAMES } from '@/lib/storage/compareRows'
 import { ADMIN_ROW_KINDS } from '@/lib/storage/adminRows'
 import type { BoardTabId } from '@/types/statsBoard'
-import { comparePeriod, compareRange, type Span } from './period'
+import { comparePeriod, compareRange, type AnySpan, type Span } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 
 // 의원 비교 '통계 나란히 보기' — 탭마다 읽을 것 목록(spec compare-all design.md §5). 네트워크 없는 순수 함수다
@@ -282,6 +282,64 @@ describe('AC-12507.1 의사랑 의원은 저장본 · 처방 줄을 부르지 �
       const left = stepsOf(steps, 'uisarang')
       expect(left.filter((step) => step.fn === 'snapshot' || step.kind === 'rx_codes' || step.kind === 'day_groups')).toEqual([])
       expect(left).toEqual(steps.filter((step) => step.fn !== 'snapshot' && step.kind !== 'rx_codes' && step.kind !== 'day_groups'))
+    }
+  })
+})
+
+describe('AC-13502.4 작년과 견줄 때만 작년 쪽 날을 더 읽는다', () => {
+  const range = (from: string, to: string): AnySpan => ({ kind: 'range', from, to })
+  const extra = (tab: BoardTabId, span: AnySpan, today: string) => {
+    const plain = new Set(comparePlan(tab, span, today).map((step) => step.id))
+    return comparePlan(tab, span, today, { yoy: true })
+      .filter((step) => !plain.has(step.id))
+      .map((step) => step.id)
+  }
+
+  it('AC-13502.4: 주지 않으면 지금과 똑같다(의원 비교 화면)', () => {
+    for (const today of DAYS) {
+      for (const span of spansOn(today)) {
+        for (const tab of TABS) expect(comparePlan(tab, span, today, {}), `${today} ${tab}`).toEqual(comparePlan(tab, span, today))
+      }
+    }
+  })
+
+  it('AC-13502.4: 작년 쪽이 읽은 날(작년 1월 1일 ~)안이면 더 읽지 않는다', () => {
+    for (const tab of TABS) for (const span of [M11, month('2026-12'), month('2026-01'), range('2026-11-30', '2026-12-06'), { kind: 'ytd' } as const]) expect(extra(tab, span, TODAY), tab).toEqual([])
+  })
+
+  it('AC-13502.4: 1월 · 2월이나 옛 달이면 읽지 않은 작년 쪽 날만 날 숫자 · 매출로 더 읽는다', () => {
+    const both = (from: string, to: string) => [`compare|day_lite|${from}|${to}`, `admin_rows|sales_days|${from}|${to}`]
+    expect(extra('revenue', month('2026-12'), '2027-01-15')).toEqual(both('2025-12-01', '2025-12-31'))
+    expect(extra('patients', month('2026-06'), '2027-02-10')).toEqual(both('2025-06-01', '2025-06-30'))
+    expect(extra('revenue', range('2026-12-21', '2026-12-27'), '2027-02-10')).toEqual(both('2025-12-21', '2025-12-27'))
+    expect(extra('revenue', range('2025-11-01', '2025-11-30'), TODAY)).toEqual(both('2024-11-01', '2024-11-30'))
+    // 작년 1월 1일을 걸치면 그 앞만
+    expect(extra('revenue', range('2026-12-17', '2027-01-14'), '2027-01-15')).toEqual(both('2025-12-17', '2025-12-31'))
+    // 앞 기간(2024-12-29 ~ 2025-06-30)이 이미 읽은 날은 뺀다
+    expect(extra('revenue', range('2025-07-01', '2025-12-31'), TODAY)).toEqual(both('2024-07-01', '2024-12-28'))
+  })
+
+  it('AC-13502.4: 운영 탭은 c77이 이미 읽은 재작년 12월 날 숫자를 두 번 읽지 않는다', () => {
+    expect(extra('ops', month('2026-12'), '2027-01-15')).toEqual(['admin_rows|sales_days|2025-12-01|2025-12-31'])
+  })
+
+  it('AC-13502.4: 작년 쪽 날을 빠짐없이 한 번씩만 읽고 함수 한도를 넘지 않는다(모든 탭 · 기간 · 날)', () => {
+    for (const today of DAYS) {
+      const yesterday = addDays(today, -1)
+      for (const span of [...spansOn(today), range(yesterday, yesterday), range(addDays(today, -40), yesterday), range(addDays(today, -400), addDays(today, -36))]) {
+        const { yoy } = comparePeriod(span, today)
+        for (const tab of TABS) {
+          const steps = comparePlan(tab, span, today, { yoy: true }).filter(dayStep)
+          expect(new Set(steps.map((step) => step.id)).size, `${today} ${tab}`).toBe(steps.length)
+          for (const kind of ['day_lite', 'sales_days']) {
+            const read = kindIn(steps, kind)
+            for (const step of read) expect(diffDays(step.from, step.to), step.id).toBeLessThan(kind === 'day_lite' ? 800 : 400)
+            if (yoy === null) continue
+            for (let day = yoy.from; day <= yoy.to && day < today; day = addDays(day, 9)) expect(read.filter((step) => step.from <= day && day <= step.to).length, `${today} ${tab} ${kind} ${day}`).toBe(1)
+            expect(read.filter((step) => step.from <= yoy.to && yoy.to <= step.to).length, `${today} ${tab} ${kind} ${yoy.to}`).toBe(1)
+          }
+        }
+      }
     }
   })
 })
