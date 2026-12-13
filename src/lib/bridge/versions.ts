@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.23.0'
+export const LATEST_HELPER = '0.24.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -90,6 +90,11 @@ export const ERP_HELPER = '0.22.0'
  * 솔라피 채널 · 문구 잇기와 시험 카톡만 ask를 부르지 않고 도우미 업데이트 안내를 보인다. 다른 것은 막지 않는다(MIN_HELPER · KAKAO_HELPER는 그대로)
  */
 export const TALK_HELPER = '0.23.0'
+/**
+ * 청구 파일 찾기 · 하나 읽기(sam.latest, spec sam-check REQ-13007)를 아는 도우미. 이보다 낮으면 SAM점검은 부르지 않고 파일을 직접 올리는 자리만 보인다.
+ * 명령 이름은 처음부터 명령 표에 있어 크롬 확장은 새 판이 없다. 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const SAM_HELPER = '0.24.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

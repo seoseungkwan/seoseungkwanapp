@@ -1,6 +1,7 @@
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { checkSam } from '@/lib/precheck/sam/check'
 import { samWorkbook } from '@/lib/precheck/sam/excel'
+import { readFolder, readPicked } from '@/lib/precheck/sam/folder'
 import { findNeeds } from '@/lib/precheck/sam/needs'
 import { readNotice } from '@/lib/precheck/sam/notice'
 import { parseSam } from '@/lib/precheck/sam/parse'
@@ -18,7 +19,11 @@ class Refused extends Error {
   }
 }
 
-export function createSamJobs(load: typeof loadTables = loadTables): (request: SamRequest) => Promise<SamReply> {
+/** take = 통로로 온 답 여럿을 차례대로(samPort). 못 받으면 null */
+export function createSamJobs(
+  load: typeof loadTables = loadTables,
+  take: (streams: string[]) => Promise<unknown[] | null> = async () => null,
+): (request: SamRequest) => Promise<SamReply> {
   let files: SamFile[] = []
   let result: SamResult | null = null
   let notice: Uint8Array | null = null
@@ -35,13 +40,23 @@ export function createSamJobs(load: typeof loadTables = loadTables): (request: S
     return { result: next, bad }
   }
 
+  const checkBytes = (list: Uint8Array[], options: SamOptions) => {
+    const read = list.map(parseSam)
+    const good = read.filter((file) => file !== null)
+    if (!good.length) throw new Refused('E-SAM-NOT-CLAIM')
+    return check(good, options, read.flatMap((file, index) => (file ? [] : [index])))
+  }
+  /** 도우미 답을 검사해 낸다. 하나라도 안 왔거나 모양이 틀리면 거절 */
+  async function replies<T>(streams: string[], read: (json: unknown) => T | null): Promise<T[]> {
+    const list = (await take(streams))?.map(read)
+    if (!list?.every((item) => item !== null)) throw new Refused('E-BRIDGE-BAD-REPLY')
+    return list
+  }
+
   async function run(request: SamRequest): Promise<SamAnswers[keyof SamAnswers]> {
-    if (request.kind === 'check') {
-      const read = request.files.map((bytes) => parseSam(new Uint8Array(bytes)))
-      const good = read.filter((file) => file !== null)
-      if (!good.length) throw new Refused('E-SAM-NOT-CLAIM')
-      return check(good, request.options, read.flatMap((file, index) => (file ? [] : [index])))
-    }
+    if (request.kind === 'check') return checkBytes(request.files.map((bytes) => new Uint8Array(bytes)), request.options)
+    if (request.kind === 'found') return checkBytes(await replies(request.streams, readPicked), request.options)
+    if (request.kind === 'folder') return (await replies([request.stream], readFolder))[0]
     if (request.kind === 'recheck') {
       if (!files.length) throw new Refused('E-SAM-FAILED')
       return check(files, request.options, [])

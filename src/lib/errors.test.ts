@@ -232,6 +232,7 @@ const ALL_CODES = [
   'E-SAM-NOT-CLAIM',
   'E-SAM-TOO-BIG',
   'E-SAM-FAILED',
+  'E-SAM-GONE',
   'E-SAM-NOTICE',
   'E-SAM-SETTINGS',
   'E-KAKAO-NOKEY',
@@ -2622,8 +2623,8 @@ describe('AC-13001.3 MediAi 오류 번호 다섯', () => {
 })
 
 describe('SAM점검 오류 번호(specs/sam-check)', () => {
-  it('AC-13001.3 · AC-13004.3: E-SAM- 번호는 이 다섯이고 무엇이 · 어떻게 고치나가 있다', () => {
-    const codes = ['E-SAM-FAILED', 'E-SAM-NOT-CLAIM', 'E-SAM-NOTICE', 'E-SAM-SETTINGS', 'E-SAM-TOO-BIG']
+  it('AC-13001.3 · AC-13004.3 · AC-13007.3: E-SAM- 번호는 이 여섯이고 무엇이 · 어떻게 고치나가 있다', () => {
+    const codes = ['E-SAM-FAILED', 'E-SAM-GONE', 'E-SAM-NOT-CLAIM', 'E-SAM-NOTICE', 'E-SAM-SETTINGS', 'E-SAM-TOO-BIG']
     expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-SAM-')).sort()).toEqual(codes)
     for (const code of codes) expect(isErrorCode(code) && errorInfo(code).what && errorInfo(code).fix).toBeTruthy()
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)

@@ -22,6 +22,25 @@ describe('SAM점검 Worker가 하는 일', () => {
     expect(await jobs({ id: 2, kind: 'check', files: [new ArrayBuffer(0)], options: OPTIONS })).toEqual({ id: 2, ok: false, code: 'E-SAM-NOT-CLAIM' })
   })
 
+  it('AC-13007.5: 도우미가 찾은 목록을 검사해 낸다. 모양이 틀리거나 다 오지 않으면 번호만 낸다', async () => {
+    const answers: Record<string, unknown> = { list: { v: 1, found: true, files: [], locked: [] }, bad: { v: 1 } }
+    const jobs = createSamJobs(undefined, async (ids) => (ids.every((id) => id in answers) ? ids.map((id) => answers[id]) : null))
+    expect(await jobs({ id: 1, kind: 'folder', stream: 'list' })).toEqual({ id: 1, ok: true, value: { found: true, files: [], locked: [] } })
+    expect(await jobs({ id: 2, kind: 'folder', stream: 'bad' })).toEqual({ id: 2, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    expect(await jobs({ id: 3, kind: 'folder', stream: 'lost' })).toEqual({ id: 3, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+  })
+
+  it('AC-13007.5: 목록에서 고른 파일은 올린 파일과 똑같이 점검한다', async () => {
+    const asReply = (bytes: Uint8Array) => ({ v: 1, data: Buffer.from(bytes).toString('base64') })
+    const answers: Record<string, unknown> = { a: asReply(new TextEncoder().encode('아무 글')), b: asReply(fakeSam([claim])), bad: { v: 1 } }
+    const jobs = createSamJobs(undefined, async (ids) => ids.map((id) => answers[id]))
+    const uploaded = await createSamJobs()({ id: 1, kind: 'check', files: [buffer(new TextEncoder().encode('아무 글')), buffer(fakeSam([claim]))], options: OPTIONS })
+    expect(await jobs({ id: 1, kind: 'found', streams: ['a', 'b'], options: OPTIONS })).toEqual(uploaded)
+    expect(await jobs({ id: 2, kind: 'found', streams: ['a'], options: OPTIONS })).toEqual({ id: 2, ok: false, code: 'E-SAM-NOT-CLAIM' })
+    expect(await jobs({ id: 3, kind: 'found', streams: ['b', 'bad'], options: OPTIONS })).toEqual({ id: 3, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    expect(await jobs({ id: 4, kind: 'excel' })).toMatchObject({ ok: true })
+  })
+
   it('AC-13005.8: 짝을 바꾸면 파일을 다시 올리지 않고 다시 점검한다. 잘못 올린 파일 때문에 앞 결과가 사라지지 않는다', async () => {
     const jobs = createSamJobs()
     await jobs({ id: 1, kind: 'check', files: [buffer(fakeSam([claim]))], options: OPTIONS })

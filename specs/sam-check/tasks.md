@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다.
 
-Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-6 → TASK-7 → TASK-8
+Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-6 → TASK-7 → TASK-8 / Phase 3 — TASK-9 → TASK-10 → TASK-11
 
 ## TASK-1: 청구 파일 읽기
 - REQ: REQ-13001
@@ -59,4 +59,25 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 - AC: AC-13006.5, AC-13006.6, AC-13006.7, AC-13005.8
 - Files: src/components/claim/sam/*, src/components/claim/rows/SamClaims.tsx
 - Tests: src/components/claim/sam/SamScreen.test.tsx, src/components/claim/rows/SamClaims.test.tsx, src/components/claim/sam/view.test.ts, src/components/claim/sam/SamPairs.test.tsx
+- TDD: required
+
+## TASK-9: 도우미 — 청구 파일 찾기와 읽기
+- REQ: REQ-13007
+- AC: AC-13007.1, AC-13007.2, AC-13007.3, AC-13007.4, AC-13007.9
+- Files: helper/src/Precheck.Core/Sam/*, helper/src/Precheck.Helper/Program.cs, helper/Directory.Build.props, src/lib/bridge/commands.json, src/lib/bridge/versions.ts, src/types/bridge.ts, public/helper-update/latest.json
+- Tests: helper/tests/sam-folder.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Sam/*, helper/tests/Precheck.Core.Tests/Protocol/CommandTable.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts
+- TDD: required
+
+## TASK-10: 통로와 Worker — 찾은 목록 받기 · 고른 파일 점검
+- REQ: REQ-13007
+- AC: AC-13007.5
+- Files: src/types/sam.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/precheck/sam/folder.ts, src/workers/samPort.ts, src/workers/sam.worker.ts, src/workers/samJobs.ts, src/workers/samClient.ts
+- Tests: src/lib/precheck/sam/folder.test.ts, src/workers/samPort.test.ts, src/workers/samJobs.test.ts, src/workers/samClient.test.ts, src/lib/errors.test.ts
+- TDD: required
+
+## TASK-11: 화면 — 이 컴퓨터의 청구 파일
+- REQ: REQ-13007
+- AC: AC-13007.6, AC-13007.7, AC-13007.8
+- Files: src/components/claim/sam/*, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, CLAUDE.md, docs/mockups/sam-check/*
+- Tests: src/components/claim/sam/SamFolder.test.tsx, src/components/claim/sam/samLane.test.ts, src/components/claim/sam/SamScreen.test.tsx, src/components/claim/sam/view.test.ts
 - TDD: required

@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveFile } from '@/components/patients/saveFile'
 import { todayInKorea } from '@/lib/analytics/dates'
+import { BridgeError } from '@/lib/bridge/protocol'
+import { isErrorCode } from '@/lib/errors'
 import { toCuts } from '@/lib/precheck/sam/pairs'
 import { readRuleSettings } from '@/lib/storage/claimSettings'
 import { readRuleUpdates } from '@/lib/storage/ruleChanges'
 import { mergeCuts, readSamSettings, saveSamSettings } from '@/lib/storage/samSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ErrorCode } from '@/types/errors'
-import type { NoticePick, NoticeResult, SamNeed, SamOptions, SamResult, SamSettings } from '@/types/sam'
-import { createSamClient, SamError, type SamClient } from '@/workers/samClient'
+import type { NoticePick, NoticeResult, SamChecked, SamFound, SamNeed, SamOptions, SamResult, SamSettings } from '@/types/sam'
+import { createSamClient, MAX_FILES, SamError, type SamClient } from '@/workers/samClient'
+import { useSamFolder } from './useSamFolder'
 
 // SAM점검 화면의 상태(specs/sam-check design.md 2절). 파일에서 읽은 것은 Worker 메모리와 이 화면 상태에만 있고 화면을 떠나면 사라진다.
 // 서버와 오가는 것은 점검 규칙 설정 읽기와 병원 설정(짝 · 깎인 처방) 읽기 · 저장뿐이다(이름 · 번호 · 진료일 없음, ADR-081)
@@ -19,7 +22,7 @@ type Rules = Pick<SamOptions, 'settings' | 'updates'>
 type Loaded = { rules: Rules | null; own: SamSettings | null }
 const BASIC: Rules = { settings: { off: [], on: [], grade: [] }, updates: [] }
 const EMPTY: SamSettings = { pairs: [], cuts: [] }
-const codeOf = (error: unknown): ErrorCode => (error instanceof SamError ? error.code : 'E-SAM-FAILED')
+const codeOf = (error: unknown): ErrorCode => ((error instanceof SamError || error instanceof BridgeError) && isErrorCode(error.code) ? error.code : 'E-SAM-FAILED')
 
 async function readRules(): Promise<Rules | null> {
   try {
@@ -43,13 +46,12 @@ export type Sam = ReturnType<typeof useSam>
 export function useSam() {
   const client = useRef<SamClient | null>(null)
   const worker = () => (client.current ??= createSamClient())
-  useEffect(
-    () => () => {
-      client.current?.close()
-      client.current = null
-    },
-    [],
-  )
+  useEffect(() => {
+    const mine = (client.current = createSamClient())
+    // 떠난 뒤에 늦게 온 일은 닫힌 이 client로 가서 Worker도 도우미도 열지 못한다
+    return () => mine.close()
+  }, [])
+  const { folder, find, ask } = useSamFolder(worker)
 
   // ── 설정 ──
   /** null = 아직 읽는 중이거나 못 읽음(ownCode로 가른다) */
@@ -100,13 +102,35 @@ export function useSam() {
       setBusy(null)
     }
   }
+  /** 도우미가 찾은 목록에서 골라 점검했다: [다른 파일 고르기]가 목록으로 돌아간다 */
+  const [fromFolder, setFromFolder] = useState(false)
+  const show = ({ result: next, bad: skipped }: SamChecked, names: string[], found: boolean) => {
+    setResult(next)
+    setBad(skipped.map((index) => names[index]))
+    setDone(new Set())
+    setFromFolder(found)
+  }
   const check = (files: File[]) =>
+    run('check', async () => show(await worker().check(files, await optionsNow()), files.map((file) => file.name), false))
+  const checkFound = (files: SamFound[]) =>
     run('check', async () => {
-      const checked = await worker().check(files, await optionsNow())
-      setResult(checked.result)
-      setBad(checked.bad.map((index) => files[index].name))
-      setDone(new Set())
+      if (files.length > MAX_FILES) throw new SamError('E-SAM-TOO-BIG')
+      const options = await optionsNow()
+      const checked = await ask(async (stream) => {
+        const streams: string[] = []
+        for (const file of files) streams.push(await stream(file.id))
+        return worker().checkFound(streams, options)
+      })
+      if (checked) show(checked, files.map((file) => `${file.kind} 파일`), true)
     })
+  const findAgain = () => {
+    setCode(null)
+    return find()
+  }
+  const backToFolder = () => {
+    setResult(null)
+    return findAgain()
+  }
   /** 짝 · 깎인 처방이 바뀌면 올려 둔 파일로 다시 점검한다 */
   const recheck = () =>
     run('check', async () => {
@@ -183,14 +207,15 @@ export function useSam() {
 
   /** 청구 파일과 통보서를 모두 비운다. Worker를 끝내 읽은 명세서가 메모리에서 바로 사라진다 */
   const clear = () => {
-    client.current?.close()
+    worker().reset()
     setResult(null)
     setBad([])
     setDone(new Set())
     setCode(null)
     setNotice(null)
     setNoticeCode(null)
+    void find()
   }
 
-  return { own, ownCode, saving, save, reload, busy, code, result, bad, basic, done, toggleDone, check, excel, clear, needs, needsCode, findNeeds, notice, noticeCode, noticeBusy, kept, readNotice, keepNotice }
+  return { folder, find: findAgain, checkFound, fromFolder, backToFolder, own, ownCode, saving, save, reload, busy, code, result, bad, basic, done, toggleDone, check, excel, clear, needs, needsCode, findNeeds, notice, noticeCode, noticeBusy, kept, readNotice, keepNotice }
 }

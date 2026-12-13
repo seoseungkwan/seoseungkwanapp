@@ -10,10 +10,11 @@ import type { SamResult } from '@/types/sam'
 import { SamClaims } from '../rows/SamClaims'
 import { SamGroups } from '../rows/SamGroups'
 import { DropZone } from './DropZone'
+import { SamFinding, SamFolder } from './SamFolder'
 import type { Sam } from './useSam'
-import { ALL, shownGroups, summaryOf, type SamFilter } from './view'
+import { ALL, NO_LIST, shownGroups, summaryOf, type SamFilter } from './view'
 
-// '청구 파일' 칸(AC-13005.2~13005.6): 올리기 전 = 차례와 놓는 자리, 점검 뒤 = 파일 줄 · 숫자 넷 · 거르기 · 까닭 묶음과 명세서
+// '청구 파일' 칸(AC-13005.2~13005.6): 올리기 전 = 이 컴퓨터의 청구 파일(도우미, AC-13007.6)이나 놓는 자리, 점검 뒤 = 파일 줄 · 숫자 넷 · 거르기 · 까닭 묶음과 명세서
 
 const LABEL = '청구 파일 넣기'
 const STEPS = [
@@ -24,10 +25,29 @@ const STEPS = [
 const count = (value: number) => value.toLocaleString('ko-KR')
 
 export function SamFiles({ sam }: { sam: Sam }) {
+  const { folder } = sam
   if (sam.result) return <Checked sam={sam} result={sam.result} />
   return (
     <div className="flex flex-col gap-4">
       {sam.code && <ErrorCard code={sam.code} />}
+      {folder.state === 'wait' && <SamFinding sam={sam} />}
+      {folder.state === 'ready' && <SamFolder sam={sam} view={folder.view} />}
+      {folder.state === 'miss' && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="text-body text-ink-2">{NO_LIST[folder.why]}</p>
+          <button type="button" className={ds.button.secondarySmall} disabled={sam.busy !== null} onClick={() => void sam.find()}>
+            다시 찾기
+          </button>
+        </div>
+      )}
+      {(folder.state === 'miss' || folder.state === 'off') && <Upload sam={sam} />}
+    </div>
+  )
+}
+
+function Upload({ sam }: { sam: Sam }) {
+  return (
+    <>
       <DropZone
         label={LABEL}
         accept=""
@@ -47,7 +67,7 @@ export function SamFiles({ sam }: { sam: Sam }) {
         </ol>
       </DropZone>
       <p className="text-small text-muted">이미 보낸 달의 파일로 먼저 해 볼 수 있어요. 보낸 파일은 보통 C:\HIRA\DDMD\sam\in\backup 폴더에 남아 있어요.</p>
-    </div>
+    </>
   )
 }
 
@@ -149,7 +169,7 @@ function FileBar({ sam, result }: { sam: Sam; result: SamResult }) {
           <Icon name="download" className="shrink-0" />
           엑셀 받기
         </button>
-        <button type="button" className={ds.button.secondarySmall} disabled={off} onClick={openPicker}>
+        <button type="button" className={ds.button.secondarySmall} disabled={off} onClick={sam.fromFolder ? () => void sam.backToFolder() : openPicker}>
           다른 파일 고르기
         </button>
         <button type="button" className={ds.button.secondarySmall} disabled={off} onClick={sam.clear}>

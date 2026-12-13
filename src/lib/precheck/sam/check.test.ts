@@ -182,6 +182,13 @@ describe('청구 파일 점검', () => {
     expect(['G530', 'G632', 'M961', 'G905'].map((dx) => caught(slow, dx))).toEqual(['', '', 'drug:pregabalin_cr', 'drug:pregabalin_cr'])
   })
 
+  it('AC-13006.1 리마프로스트는 허리 협착증만 맞는 것으로 본다. 목 · 등 협착증은 걸린다', () => {
+    const caught = (dx: string) => group(check([person({ out: [{ code: drugCode(/^limaprost/i) }], dx: [[dx, '1']] })]), 'drug:limaprost') !== undefined
+    expect(['M4806', 'M4807', 'M4805', 'M9933', 'M9953'].filter(caught)).toEqual([])
+    const bad = ['M4802', 'M4804', 'M9931', 'M5456', 'M5116', 'M5446', 'I731']
+    expect(bad.filter(caught)).toEqual(bad)
+  })
+
   it('AC-13006.1 전액 본인부담으로 낸 원외처방은 걸지 않는다', () => {
     const code = drugCode(/^celecoxib 0\.2g$/i)
     const result = check([person({ out: [{ code, pay: 'U' }], dx: [['M5456', '1']] }), person({ out: [{ code }], dx: [['M5456', '1']] })])

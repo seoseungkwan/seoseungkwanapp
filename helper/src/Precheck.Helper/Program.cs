@@ -8,6 +8,7 @@ using Precheck.Core.Input;
 using Precheck.Core.Protocol;
 using Precheck.Core.Revenue;
 using Precheck.Core.Revisit;
+using Precheck.Core.Sam;
 using Precheck.Core.Sheet;
 using Precheck.Helper.Commands;
 using Precheck.Helper.Serve;
@@ -21,7 +22,7 @@ namespace Precheck.Helper;
 /// - 네이티브 모드: 크롬이 켜고 첫 인자로 호출 origin을 넘긴다. 표준 입력·출력으로 메시지 틀을 주고받는다(MessageLoop). 표준 출력에는 메시지 틀만 나간다 (AC-001.1·AC-001.3·AC-001.6).
 /// - 창구 모드(--serve): 윈도 로그인 때 켜져 127.0.0.1 창구에서 웹과 바로 잇는다(Serve/ServeHost, AC-10801·AC-10802).
 /// - ERP 창 맡기 모드(--erp): erp.open이 이 exe를 따로 켜, 우리가 켠 ERP 창의 관을 쥐고 창이 닫힐 때까지 산다(Precheck.Windows/Erp/ErpWindowHost, AC-11416). 웹과는 말하지 않는다.
-/// 명령 처리기: hello, 비트 명령, stats.rows, revenue.days, contact.targets(patients TASK-9, kind kakao는 카톡알림 kakao-alimtalk TASK-9), store.*, bit.input(TASK-35), 수납 구글 시트 sheet.*(google-link TASK-10), 리비짓 넣기 revisit.*(revisit-sync TASK-9), ERP 마감 closing.*(erp-tab TASK-2), ERP 창 열기 erp.open(erp-tab TASK-11). 다른 명령은 뒤 TASK가 붙인다
+/// 명령 처리기: hello, 비트 명령, stats.rows, revenue.days, contact.targets(patients TASK-9, kind kakao는 카톡알림 kakao-alimtalk TASK-9), store.*, bit.input(TASK-35), 수납 구글 시트 sheet.*(google-link TASK-10), 리비짓 넣기 revisit.*(revisit-sync TASK-9), ERP 마감 closing.*(erp-tab TASK-2), ERP 창 열기 erp.open(erp-tab TASK-11), 청구 파일 찾기 sam.latest(sam-check TASK-9). 다른 명령은 뒤 TASK가 붙인다
 /// (비트를 읽는 명령은 처음에 Commands/RequireHospital로 등록 병원을 다시 확인한다). 네이티브 · 창구 모드는 bit.input 말고 같은 표·같은 처리기(NewDispatcher)를 쓴다.
 /// </summary>
 internal static class Program
@@ -43,6 +44,7 @@ internal static class Program
         RevisitCommands.Register(dispatcher, RevisitHelperServices.Create());
         ClosingCommands.Register(dispatcher, HelperServices.Create());
         ErpCommands.Register(dispatcher, ErpHelperServices.Create());
+        SamCommands.Register(dispatcher, SamFolder.Roots);
         return dispatcher;
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SamClaimView, SamGroup, SamResult } from '@/types/sam'
-import { ALL, readPair, shownGroups, summaryOf } from './view'
+import type { SamClaimView, SamFound, SamGroup, SamResult } from '@/types/sam'
+import { ALL, folderGroups, madeAt, monthName, readPair, shownGroups, summaryOf } from './view'
 
 const claim = (key: string, name: string, kind: SamClaimView['kind']): SamClaimView => ({
   key,
@@ -54,5 +54,23 @@ describe('SAM점검 보기 셈', () => {
     expect(readPair('부목', 'S82', 'need')).toBe('code')
     expect(readPair('T6154', '', 'need')).toBe('dx')
     expect(readPair('T6154', 'S82 골절', 'need')).toBe('dx')
+  })
+
+  it('AC-13007.6: 찾은 파일을 안 보낸 것 → 보낸 것 → 보관된 것으로 묶고, 잠긴 파일은 보낸 것 사이에 때 차례로 낀다', () => {
+    const file = (id: string, place: SamFound['place'], at: string): SamFound => ({ id, place, kind: '건강보험', month: '202612', claims: 1, at })
+    const files = [file('n', 'new', '2026-12-12T09:41'), file('s1', 'sent', '2026-12-02T09:52'), file('k', 'kept', '2026-12-01T09:00'), file('s2', 'sent', '2026-11-02T09:52')]
+    expect(folderGroups({ found: true, files, locked: ['2026-12-01T10:00'] }).map(({ title, status, rows }) => [title, status, rows.map((row) => row.file?.id ?? '잠김')])).toEqual([
+      ['아직 안 보낸 파일', '보내기 전', ['n']],
+      ['보낸 파일', '보냄', ['s1', '잠김', 's2']],
+      ['보관된 파일', '보관됨', ['k']],
+    ])
+    expect(folderGroups({ found: true, files: [], locked: [] })).toEqual([])
+  })
+
+  it('AC-13007.6: 만든 때는 오늘 · 올해 · 지난해를 다르게, 진료한 달은 모르면 -로 적는다', () => {
+    expect(madeAt('2026-12-12T09:41', '2026-12-12')).toBe('오늘 09:41')
+    expect(madeAt('2026-12-02T09:05', '2026-12-12')).toBe('12월 2일 09:05')
+    expect(madeAt('2025-12-02T09:05', '2026-12-12')).toBe('2025년 12월 2일 09:05')
+    expect([monthName('202601'), monthName(null)]).toEqual(['2026년 1월', '-'])
   })
 })
