@@ -3,7 +3,7 @@ import { ds } from '@/components/ui/classes'
 
 // 코드 설정 화면이 함께 쓰는 모양(승인 시안 docs/mockups/erp-tab/index.html의 sset · srow · band · tbtn · sbtn). PC 화면만
 
-/** 글자 단추(+ 코드 넣기 · 자세한 규칙 열기) */
+/** 글자 단추(+ 코드 넣기 · + 규칙 넣기) */
 export const TEXT_BUTTON = `inline-flex h-7 cursor-pointer items-center gap-1 rounded-control px-1 text-small font-medium whitespace-nowrap text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
 /** 줄 안 작은 단추(넣기 · 빼기) */
 export const SMALL_BUTTON = `h-6.5 cursor-pointer rounded-control border border-line-strong bg-surface px-2 text-caption font-medium whitespace-nowrap text-accent-strong transition not-disabled:hover:bg-canvas disabled:cursor-default disabled:border-line disabled:bg-canvas disabled:text-muted ${ds.focusRing}`
@@ -78,10 +78,10 @@ export function Row({ label, name, where, children }: { label: string; name: str
   )
 }
 
-/** 줄 안에 코드 줄이 여럿일 때 이름표 칸(건수로 셀 코드 · 앞글자 …) */
-export function Captioned({ name, line, children }: { name: string; line?: string; children: ReactNode }) {
+/** 줄 안에 코드 줄이 여럿일 때 이름표 칸(건수로 셀 코드 · 읽지 않을 처방 …). label을 주면 화면 읽기에 묶음으로 알린다 */
+export function Captioned({ name, label, line, children }: { name: string; label?: string; line?: string; children: ReactNode }) {
   return (
-    <div data-line={line} className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1">
+    <div data-line={line} role={label === undefined ? undefined : 'group'} aria-label={label} className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1">
       <span className="pt-1 text-small font-medium whitespace-nowrap text-ink-2">{name}</span>
       <div className="grid min-w-0 gap-1.5">{children}</div>
     </div>

@@ -8,7 +8,6 @@ export type SectionRow = { key: GroupKey; where: string }
 export type Section = { title: string; about: string; rows: readonly SectionRow[] }
 
 const ETC_WHERE = '업무일지 2 이 이름 줄의 건수 · 매출'
-/** [자세한 규칙 열기]를 다는 묶음 */
 export const TREATMENT_TITLE = '치료별 건수 · 매출'
 
 const TREATMENT_ROWS: readonly SectionRow[] = [

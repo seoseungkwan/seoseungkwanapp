@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyBitSettings, emptyUisSettings } from '@/lib/erp/settings'
 import type { UisCodeRow } from '@/lib/erp/uisDay'
 import { ErpStorageError } from '@/lib/storage/erpSettings'
-import { GROUP_KEYS, GROUP_NAMES } from '@/types/closing'
+import { EXCLUDE_KEYS, GROUP_KEYS, GROUP_NAMES } from '@/types/closing'
 import { UIS_COUNT_KEYS, UIS_SALES_KEYS, type BitErpSettings, type UisErpSettings } from '@/types/erp'
 import { SettingsPanel } from './SettingsPanel'
 import type { BitCatalog, BitCatalogList } from './useBitCatalog'
@@ -98,7 +98,7 @@ describe('AC-11413.1 비트 코드 설정', () => {
     expect(titles()).toEqual(['치료별 건수 · 매출', '진료 · 치료현황만', '운영 지표', '환자현황', '예약', '씨암 · SONO를 같이 받은 진료'])
     const rows = screen.getAllByRole('group').map((row) => row.getAttribute('aria-label'))
     const reservations = ['주사', '경과', '도수', '충격파', '진료예약', '기타(수액,드레싱등)'].map((name) => `예약 ${name}`)
-    expect(rows).toEqual([...GROUP_KEYS.map((key) => GROUP_NAMES[key]), ...reservations])
+    expect(rows.filter((name) => !/ (매출로 셀 코드|매출 앞글자|읽지 않을 처방)$/.test(name!))).toEqual([...GROUP_KEYS.map((key) => GROUP_NAMES[key]), ...reservations])
     // 묶음 설명 · 줄 아래 쓰는 칸 글은 시안 파일에 글자 그대로 있다(예약 줄은 시안이 이름을 끼워 만든다)
     const words = [...container.querySelectorAll('[data-text="about"], [data-text="where"]')].map((el) => el.textContent!)
     expect(words).toHaveLength(6 + 19 + 6)
@@ -114,7 +114,8 @@ describe('AC-11413.1 비트 코드 설정', () => {
     bit()
     expect(screen.getByText('처음 한 번 코드를 골라 주세요')).toBeTruthy()
     expect(screen.getByText('처방 코드는 병원마다 달라서 처음에는 비어 있어요. 고르지 않으면 치료별 줄이 비어 나와요.')).toBeTruthy()
-    expect(screen.getAllByText('고르지 않았어요')).toHaveLength(19 + 6)
+    // 코드 19줄 · 예약 6줄 · 씨암과 SONO의 매출 두 줄씩
+    expect(screen.getAllByText('고르지 않았어요')).toHaveLength(19 + 6 + 4)
     expect(screen.getAllByPlaceholderText('예: 크라이오').map((input) => (input as HTMLInputElement).value)).toEqual(['', '', '', ''])
   })
 
@@ -373,18 +374,38 @@ describe('AC-11413.3 저장', () => {
   })
 })
 
-describe('AC-11413.5 비트 화면 안의 자세한 규칙', () => {
-  it('AC-11413.5: 치료별 건수 · 매출 묶음 끝에 있고, 찾기는 closing.findCodes 답으로 한다', async () => {
-    const find = vi.fn(async () => ({ codes: [{ code: 'LA358', name: '지어낸 시술' }] }))
+describe('AC-11413.5 코드 줄 바로 밑에 늘 보이는 규칙', () => {
+  it('AC-11413.5: 누르지 않아도 건수를 세는 17줄(주사 · 물리치료내원 빼고)에 읽지 않을 처방이, 씨암 · SONO에는 그 위에 매출 두 줄이 있다', () => {
+    bit({ picks: { carm: ['CA101'] } })
+    expect(screen.queryByRole('button', { name: /자세한 규칙/ })).toBeNull()
+    const inside = (name: string) => group(name).queryAllByRole('group').map((row) => row.getAttribute('aria-label'))
+    for (const key of GROUP_KEYS) {
+      const name = GROUP_NAMES[key]
+      const amounts = key === 'carm' || key === 'sono' ? [`${name} 매출로 셀 코드`, `${name} 매출 앞글자`] : []
+      expect(inside(name), name).toEqual([...amounts, ...(EXCLUDE_KEYS.includes(key) ? [`${name} 읽지 않을 처방`] : [])])
+    }
+    expect(EXCLUDE_KEYS).toHaveLength(17)
+    expect(screen.getByText(/^줄마다 '읽지 않을 처방'을 넣을 수 있어요\./)).toBeTruthy()
+    expect(group('씨암').getByRole('button', { name: '씨암 규칙 넣기' })).toBeTruthy()
+  })
+
+  it('AC-11413.3·AC-11413.5: 찾기는 closing.findCodes 답으로 하고, 앞글자에 드는 1년 코드로 만든 규칙까지 저장된다', async () => {
+    const find = vi.fn(async (text: string) => ({ codes: [{ code: 'LA358', name: '지어낸 시술' }].filter(({ code }) => code.startsWith(text)) }))
     const save = saver()
-    const { user } = bit({ picks: { carm: ['CA101'] } }, { catalog: catalogOf(READY, { find }), save })
-    await user.click(within(screen.getByRole('region', { name: '치료별 건수 · 매출' })).getByRole('button', { name: '자세한 규칙 열기' }))
-    const row = group('씨암 매출로 셀 코드')
-    await user.click(row.getByRole('button', { name: '씨암 매출로 셀 코드 넣기' }))
+    const start = { picks: { carm: ['CA101'] }, amounts: { carm: { prefixes: ['CR'], codes: [] }, sono: { prefixes: [], codes: [] } } }
+    const { user } = bit(start, { catalog: catalogOf(READY, { find }), save })
+    const row = group('씨암 읽지 않을 처방')
+    await user.click(row.getByRole('button', { name: '씨암 규칙 넣기' }))
+    await user.selectOptions(row.getByRole('combobox', { name: '이 처방' }), 'CR101')
     await user.type(row.getByRole('searchbox'), 'LA')
     await user.click(await row.findByRole('button', { name: 'LA358 넣기' }))
     expect(find).toHaveBeenCalledWith('LA')
     await user.click(saveButton())
-    expect(save.mock.calls[0]![0].amounts.carm).toEqual({ prefixes: [], codes: ['LA358'] })
+    expect(save.mock.calls[0]![0].excludes).toEqual({ carm: [{ code: 'CR101', with: ['LA358'], all: false }] })
+  })
+
+  it('AC-11413.2: 의사랑은 하루 합계 엑셀이라 같은 진료를 알 수 없어 읽지 않을 처방이 없다', () => {
+    uis()
+    expect(screen.queryByText(/읽지 않을 처방/)).toBeNull()
   })
 })

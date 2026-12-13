@@ -6,18 +6,18 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { MAX_CODES, MAX_ETC_NAME, bitProblems, readBitSettings, readUisSettings, uisProblems } from '@/lib/erp/settings'
 import type { UisCodeRow } from '@/lib/erp/uisDay'
-import { GROUP_NAMES, RSV_NAMES, RSV_ROWS, type EtcKey, type GroupKey, type RsvRow } from '@/types/closing'
+import { EXCLUDE_KEYS, GROUP_NAMES, RSV_NAMES, RSV_ROWS, type EtcKey, type GroupKey, type RsvRow } from '@/types/closing'
 import type { BitErpSettings, SettingProblem, UisErpSettings } from '@/types/erp'
-import { Advanced } from './Advanced'
 import { CodeLine, type FindRow, type FindSource } from './CodeLine'
-import { Band, Captioned, Row, Rows, SectionBox, SMALL_FIELD } from './parts'
+import { ABOUT, Band, Captioned, Row, Rows, SectionBox, SMALL_FIELD } from './parts'
+import { AmountLines, EXCLUDE_LEAD, ExcludeLines } from './Rules'
 import { lineOf, OVERLAP, RESERVATION, SECTIONS_BIT, SECTIONS_UIS, TREATMENT_TITLE, UIS_LINE_NAMES, uisLines } from './sections'
 import { amountTail, bitSourceLine, FIRST_TIME, leadText, OLD_HELPER, qtyTail, SAVE, UIS_TYPE_NOTE, uisSourceLine, visitsTail, withoutList } from './texts'
 import type { BitCatalog, BitCatalogList } from './useBitCatalog'
 import { useDraft } from './useDraft'
 
 // ERP 마감 탭 [코드 설정](specs/erp-tab REQ-11413, 승인 시안 docs/mockups/erp-tab/index.html settings).
-// 비트 = 묶음 넷 · 예약 · 씨암 · SONO 같이 받은 진료(자세한 규칙은 펴서), 의사랑 = 묶음 넷에 건수 · 매출 코드 따로.
+// 비트 = 묶음 넷(코드 줄 밑에 매출로 셀 코드 · 읽지 않을 처방) · 예약 · 씨암 · SONO 같이 받은 진료, 의사랑 = 묶음 넷에 건수 · 매출 코드 따로.
 // 저장한 값 읽기 · 저장 · 도우미 · 나갈 때 묻기는 묶는 화면이 한다: 저장은 onSave(되면 saved와 firstTime을 새 값으로 바꿔 준다), 바뀜은 onDirty.
 // PC 화면만(폰 전용 모양 없음)
 
@@ -65,8 +65,10 @@ function BitSettings({ saved, firstTime, catalog, onSave, onDirty }: BitProps) {
   const codes: FindSource = list.phase === 'ready' ? { kind: 'list', rows: codeRows ?? [] } : withoutList(list, 'code')
   const memos: FindSource = list.phase === 'ready' ? { kind: 'list', rows: list.kinds.map(({ kind, name }) => ({ value: kind, name, tail: '' })) } : withoutList(list, 'memo')
   const memoName = (memo: string) => (list.phase === 'ready' ? (list.kinds.find(({ kind }) => kind === memo)?.name ?? null) : null)
-  // 자세한 규칙은 비트에 등록된 코드 전부에서 찾는다. 목록을 받는 동안은 도우미가 바빠 기다린다
+  // 코드 줄 밑 규칙은 비트에 등록된 코드 전부에서 찾는다. 목록을 받는 동안은 도우미가 바빠 기다린다
   const registered: FindSource = find === null || list.phase === 'finding' || list.phase === 'loading' ? codes : { kind: 'ask', ask: find, backup: codeRows }
+  const listed = useMemo(() => codeRows?.map(({ value }) => value) ?? [], [codeRows])
+  const rules = { settings: draft, onChange: change, source: registered, nameOf, line, onLine: setLine }
 
   const pick = (key: GroupKey, next: string[]) => change({ ...draft, picks: { ...draft.picks, [key]: next } })
   const reserve = (row: RsvRow, next: string[]) => change({ ...draft, reservations: { ...draft.reservations, [row]: next } })
@@ -75,15 +77,17 @@ function BitSettings({ saved, firstTime, catalog, onSave, onDirty }: BitProps) {
     <Frame emr="bit" firstTime={firstTime} source={<BitSource list={list} onRetry={catalog.retry} />} form={form}>
       {SECTIONS_BIT.map(({ title, about, rows }) => (
         <SectionBox key={title} title={title} about={about}>
+          {title === TREATMENT_TITLE && <p className={ABOUT}>{EXCLUDE_LEAD}</p>}
           <Rows>
             {rows.map(({ key, where }) => (
               <Row key={key} label={GROUP_NAMES[key]} name={GROUP_NAMES[key]} where={where}>
                 {isEtc(key) && <EtcName value={draft.etcNames[key]} problems={textsOf(problems, key)} onChange={(name) => change({ ...draft, etcNames: { ...draft.etcNames, [key]: name } })} />}
                 <CodeLine what="code" label={GROUP_NAMES[key]} values={draft.picks[key] ?? []} nameOf={nameOf} source={codes} max={MAX_CODES} onChange={(next) => pick(key, next)} {...at(lineOf.bit(key))} />
+                {(key === 'carm' || key === 'sono') && <AmountLines group={key} {...rules} />}
+                {EXCLUDE_KEYS.includes(key) && <ExcludeLines group={key} listed={listed} {...rules} />}
               </Row>
             ))}
           </Rows>
-          {title === TREATMENT_TITLE && <Advanced settings={draft} onChange={change} source={registered} nameOf={nameOf} line={line} onLine={setLine} />}
         </SectionBox>
       ))}
       <SectionBox title={RESERVATION.title} about={RESERVATION.about}>

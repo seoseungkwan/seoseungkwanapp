@@ -103,22 +103,37 @@ function cleanNames(raw: unknown): Record<EtcKey, string> {
 
 const isAmountKey = (key: GroupKey): key is AmountKey => (AMOUNT_KEYS as readonly GroupKey[]).includes(key)
 
-/** 그 줄의 '이 처방'으로 고를 수 있는 코드: 고른 코드, 씨암 · SONO는 이어서 매출 코드 */
-export function ruleCodes(s: Pick<BitErpSettings, 'picks' | 'amounts'>, key: GroupKey): string[] {
-  return cleanList([...(s.picks[key] ?? []), ...(isAmountKey(key) ? s.amounts[key].codes : [])], cleanCode)
+type Counted = Pick<BitErpSettings, 'picks' | 'amounts'>
+
+/** 씨암 · SONO 매출 앞글자에 드는 코드인가: 앞글자 바로 뒤가 숫자(도우미 ClosingDay의 Counts와 같다) */
+function hasPrefix(s: Counted, key: GroupKey, code: string): boolean {
+  if (!isAmountKey(key)) return false
+  return s.amounts[key].prefixes.some((prefix) => sameKey(code).startsWith(sameKey(prefix)) && /^[0-9]/.test(code.slice(prefix.length)))
+}
+
+/**
+ * 그 줄의 '이 처방'으로 고를 수 있는 코드: 고른 코드, 씨암 · SONO는 이어서 매출 코드와 매출 앞글자에 드는 코드.
+ * 앞글자에 드는 코드는 설정에 글자로 없어 listed(지난 1년 목록)에서 찾는다
+ */
+export function ruleCodes(s: Counted, key: GroupKey, listed: readonly string[] = []): string[] {
+  return cleanList([...(s.picks[key] ?? []), ...(isAmountKey(key) ? s.amounts[key].codes : []), ...listed.filter((code) => hasPrefix(s, key, code))], cleanCode)
+}
+
+/** 그 줄에서 세는 코드라 규칙을 둘 수 있나(목록이 없어도 안다) */
+export function canRule(s: Counted, key: GroupKey, code: string): boolean {
+  return ruleCodes(s, key).some((one) => sameKey(one) === sameKey(code)) || hasPrefix(s, key, code)
 }
 
 const ruleKey = (rule: ExcludeRule) => JSON.stringify([sameKey(rule.code), rule.all, rule.with.map(sameKey).sort()])
 
-/** 한 줄의 규칙. 그 줄에 없는 코드 · 같이 있을 처방이 없는 것 · 똑같은 규칙은 버린다 */
-function cleanRules(raw: unknown, codes: readonly string[]): ExcludeRule[] {
-  const allowed = new Set(codes.map(sameKey))
+/** 한 줄의 규칙. 그 줄에서 세지 않는 코드 · 같이 있을 처방이 없는 것 · 똑같은 규칙은 버린다 */
+function cleanRules(raw: unknown, s: Counted, key: GroupKey): ExcludeRule[] {
   const seen = new Set<string>()
   const out: ExcludeRule[] = []
   for (const item of listOf(raw)) {
     if (!isRec(item) || typeof item.code !== 'string') continue
     const code = cleanCode(item.code)
-    if (code === null || !allowed.has(sameKey(code))) continue
+    if (code === null || !canRule(s, key, code)) continue
     const rule = { code, with: cleanList(item.with, cleanCode, MAX_WITH, code), all: item.all === true }
     if (rule.with.length === 0 || seen.has(ruleKey(rule)) || out.length >= MAX_RULES) continue
     seen.add(ruleKey(rule))
@@ -143,7 +158,7 @@ export function readBitSettings(raw: unknown): BitErpSettings {
     s.amounts[key] = { prefixes: cleanList(rule.prefixes, cleanPrefix, MAX_PREFIXES), codes: cleanList(rule.codes, cleanCode, MAX_CODES) }
   }
   for (const key of EXCLUDE_KEYS) {
-    const rules = cleanRules(recOf(raw.excludes)[key], ruleCodes(s, key))
+    const rules = cleanRules(recOf(raw.excludes)[key], s, key)
     if (rules.length > 0) s.excludes[key] = rules
   }
   if (isOverlap(raw.overlap)) s.overlap = raw.overlap
@@ -169,7 +184,7 @@ export function toGroups(s: BitErpSettings): ClosingDayArgs['groups'] {
     const codes = [...(s.picks[key] ?? [])]
     if (codes.length === 0) return []
     const amount = isAmountKey(key) ? s.amounts[key] : null
-    const exclude = cleanRules(s.excludes[key], ruleCodes(s, key))
+    const exclude = cleanRules(s.excludes[key], s, key)
     return [{
       key,
       codes,
