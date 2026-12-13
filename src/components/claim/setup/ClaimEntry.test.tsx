@@ -248,3 +248,15 @@ describe('AC-10813.2 확장 없는 PC의 청구 Worker 통로', () => {
     expect(loopback.query).not.toHaveBeenCalled()
   })
 })
+
+describe('AC-13005.1 청구 안쪽 메뉴', () => {
+  it.each(['ready', 'connecting', 'busy', 'no-extension'])('AC-13005.1: %s일 때도 청구메모 · SAM점검 메뉴가 있다', (state) => {
+    mocks.useBridge.mockReturnValue(bridge(null, state))
+    render(<ClaimEntry />)
+    const nav = screen.getByRole('navigation', { name: '청구 안 메뉴' })
+    expect([...nav.querySelectorAll('a')].map((link) => [link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
+      ['/claim', 'page'],
+      ['/claim/sam', null],
+    ])
+  })
+})

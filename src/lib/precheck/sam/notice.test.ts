@@ -23,8 +23,8 @@ const ROWS: Cell[][] = [
   ['00004', '가상환자04', 'S934', 'AA254', 13000, 0, ''],
   ['합계', '', '', '', 53000, 40000, ''],
 ]
-const ok = (result: NoticeResult) => {
-  if (result.state !== 'ok') throw new Error('칸을 못 찾았다')
+const ok = (result: NoticeResult | null) => {
+  if (result?.state !== 'ok') throw new Error('칸을 못 찾았다')
   return result
 }
 

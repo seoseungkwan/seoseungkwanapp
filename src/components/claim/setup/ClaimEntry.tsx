@@ -10,6 +10,7 @@ import { ds } from '@/components/ui/classes'
 import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
+import { ClaimNav } from '../ClaimNav'
 import { ClaimScreen } from '../ClaimScreen'
 import { OutsideCounts } from '../OutsideCounts'
 import { useBridge } from '../useBridge'
@@ -24,6 +25,7 @@ import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
 // claim-learn(REQ-9313·REQ-9315): 옮길 때 까닭을 주소에 싣고(?from=claim&why=…, 연결 화면이 띠로 보인다), 연결을 확인하는 동안 제목 아래 한 줄을 보인다.
 // 청구 화면이 일하는 중(불러오기·비트 메모 읽기·입력)이라고 알린 동안 도우미가 사라지면 옮기지 않고 청구 화면을 그대로 둔다:
 // 청구 화면이 그 자리에 E-HELPER-STOPPED 안내를 보이고, [다시 불러오기]는 reconnect로 다시 붙은 뒤 불러온다. 다시 붙으면(ready) 평소대로 돌아간다
+// 청구 안쪽 메뉴(sam-check AC-13005.1): 어느 모양이든 청구메모 · SAM점검(/claim/sam, 도우미 없이 됨)이 보인다
 // 확장 없이 바로 잇기(spec helper-direct AC-10813.2): 확장이 없고 허용을 물을 길이 있는 PC는 크롬 허용(granted·옛 크롬 unknown)을 물은 뒤
 // Worker를 만든다(prompt·denied면 지금처럼 Worker 없음). 묻는 동안은 통로를 열지 않고 '확인하는 중' 모양만 그린다 — Worker 없이 열었다가
 // Worker를 받아 다시 열면 도우미 창구가 두 번째 연결을 바쁨으로 닫기 때문이다. 확장 PC·서버·보는 중은 지금처럼 그 자리에서 정한다
@@ -100,6 +102,7 @@ export function ClaimEntry() {
     return (
       <div className={frameClass}>
         <h1 className={titleClass}>청구</h1>
+        <ClaimNav current="/claim" />
         {checkingLine}
       </div>
     )
@@ -153,11 +156,18 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     if (toSetup && !working && !keep) router.replace(claimSetupHref(whyOf(state)))
   }, [toSetup, working, keep, state, router])
 
-  if (state === 'no-extension') return <ClaimOffline />
+  if (state === 'no-extension')
+    return (
+      <div className={frameClass}>
+        <ClaimNav current="/claim" />
+        <ClaimOffline />
+      </div>
+    )
 
   return (
     <div className={frameClass}>
       <h1 className={titleClass}>청구</h1>
+      <ClaimNav current="/claim" />
       {/* 연결을 확인하는 동안(AC-9313.2). 붙잡아 둔 청구 화면이 있으면 그 화면이 알린다 */}
       {state === 'connecting' && helloError === null && !keep && checkingLine}
       {/* helperVersion: [뒤에 붙이기]는 도우미 판이 APPEND_HELPER 이상일 때만 보인다(clinic-profile AC-6611.1). 판을 모르면 숨긴다 */}

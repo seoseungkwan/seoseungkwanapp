@@ -43,6 +43,6 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 ## TASK-6: 화면
 - REQ: REQ-13005
 - AC: AC-13005.1, AC-13005.2, AC-13005.3, AC-13005.4, AC-13005.5, AC-13005.6, AC-13005.7, AC-13005.8, AC-13005.9
-- Files: src/app/(app)/claim/sam/page.tsx, src/app/(app)/claim/page.tsx, src/components/claim/ClaimNav.tsx, src/components/claim/sam/*, src/components/claim/rows/SamGroups.tsx, src/components/claim/rows/SamClaims.tsx, src/components/claim/rows/NoticeRows.tsx, src/components/claim/setup/ClaimEntry.tsx, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, CLAUDE.md
-- Tests: src/app/(app)/claim/sam/page.test.tsx, src/app/(app)/claim/page.test.tsx, src/components/claim/ClaimNav.test.tsx, src/components/claim/sam/SamScreen.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/rows/SamClaims.test.tsx
+- Files: src/app/(app)/claim/sam/page.tsx, src/app/(app)/claim/page.tsx, src/components/claim/ClaimNav.tsx, src/components/claim/sam/*, src/components/claim/rows/SamGroups.tsx, src/components/claim/rows/SamClaims.tsx, src/components/claim/rows/NoticeRows.tsx, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/SetupAlert.tsx, src/components/erp/uis/useFileDrop.ts, src/lib/storage/samSettings.ts, src/lib/precheck/sam/check.ts, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, CLAUDE.md
+- Tests: src/app/(app)/claim/sam/page.test.tsx, src/app/(app)/claim/page.test.tsx, src/components/claim/ClaimNav.test.tsx, src/components/claim/sam/SamScreen.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/rows/SamClaims.test.tsx, src/components/claim/sam/view.test.ts, src/components/claim/setup/SetupAlert.test.tsx
 - TDD: required

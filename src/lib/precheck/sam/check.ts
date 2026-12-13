@@ -106,7 +106,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     if (misses.length) {
       const sites = unique(misses.map((code) => siteOf(code)!.site)).join(' · ')
       add(
-        { id: 'SITE', title: '부목 · 석고붕대 부위에 맞는 상병이 없음', message: '처방한 부위의 상병이 주상병 · 부상병 어디에도 없습니다. 빠진 상병을 넣거나 부목 부위 코드를 확인하세요.', basis: own('처방 이름의 부위와 상병 부위를 맞춰 본 표(심평원 목록이 아님)') },
+        { id: 'SITE', title: '부목 · 석고붕대 부위에 맞는 상병이 없음', message: '처방한 부위의 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병을 넣거나 처방한 부위 코드를 확인해 주세요.', basis: own('처방 이름의 부위와 상병 부위를 맞춰 본 표(심평원 목록이 아님)') },
         claim,
         { grade: '알림', detail: `${misses.join('·')} ${sites} · 상병 ${dxText}`, codes: misses },
       )
@@ -121,7 +121,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     for (const need of missingNeeds(sam.pairs, codes, claim.dx)) {
       const name = nameOf(need.code)
       add(
-        { id: `NEED:${need.code}`, title: `${need.code}${name ? ` ${name}` : ''}에 있어야 할 상병이 없음`, message: `우리 병원 기준으로 이 처방에는 ${need.dx.join(' · ')} 가운데 하나가 있어야 합니다. 상병을 넣거나 처방을 확인하세요.`, basis: own('우리 병원이 더한 짝') },
+        { id: `NEED:${need.code}`, title: `${need.code}${name ? ` ${name}` : ''}에 있어야 할 상병이 없음`, message: `우리 의원 기준으로 이 처방에는 ${need.dx.join(' · ')} 가운데 하나가 있어야 해요. 상병을 넣거나 처방을 확인해 주세요.`, basis: own('우리 의원이 더한 짝') },
         claim,
         { grade: '확인필요', detail: `상병 ${dxText || '없음'}`, codes: codes.filter((code) => codeFits(code, need.code)) },
       )
@@ -134,7 +134,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
       const known = same.filter((cut) => cut.dx3)
       const reasons = unique((known.length ? known : same).map((cut) => `${cut.dx3 ? `${cut.dx3} · ` : ''}${cut.reason || '까닭 안 적힘'} · ${cut.n}건`))
       add(
-        { id: `CUT:${code}`, title: `${code}${name ? ` ${name}` : ''} — 지난 통보서에서 깎인 처방`, message: '같은 처방이 지난 심사에서 깎였습니다. 깎인 까닭을 보고 이번에도 같은지 확인하세요.', basis: own('우리 병원 심사 통보서') },
+        { id: `CUT:${code}`, title: `${code}${name ? ` ${name}` : ''} — 지난 통보서에서 깎인 처방`, message: '같은 처방이 지난 심사에서 깎였어요. 깎인 까닭을 보고 이번에도 같은지 확인해 주세요.', basis: own('우리 의원 심사 통보서') },
         claim,
         { grade: known.length ? '알림' : '참고', detail: `지난번: ${reasons.join(' / ')}`, codes: codes.filter((item) => codeFits(item, code)) },
       )
@@ -148,6 +148,8 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
   const groups = new Map<string, Draft>()
   const views: SamResult['claims'] = {}
   const all: SamClaim[] = []
+  // 올린 파일 안 차례. 다시 점검해도 같은 명세서는 같은 열쇠라 화면의 [확인함]이 남는다
+  const order = new Map(files.flatMap((file) => file.claims).map((claim, index) => [claim, index + 1]))
   let repeated = 0
   let rules = { used: 0, skipped: 0 }
 
@@ -155,10 +157,8 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
   for (const car of [false, true]) {
     const part = files.filter((file) => (file.kind === '자동차보험') === car)
     if (!part.length) continue
-    const keys = new Map<SamClaim, string>()
     const add: Add = (group, claim, hit) => {
-      const key = keys.get(claim) ?? `${car ? 'c' : 'h'}${keys.size + 1}`
-      keys.set(claim, key)
+      const key = `n${order.get(claim)}`
       views[key] ??= {
         key,
         no: claim.no,

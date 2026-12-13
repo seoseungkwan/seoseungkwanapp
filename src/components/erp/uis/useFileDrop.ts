@@ -6,9 +6,10 @@ const ACCEPT = '.xls,.xlsx,.csv'
 
 /**
  * 엑셀을 끌어다 놓기 · 고르기(대시보드 의사랑 올리기 칸 UisUpload와 같은 길). 막힌 동안(off)에는 받지 않는다.
- * 고르기 창은 누를 때 만든다(화면 안에 파일 칸을 두지 않음)
+ * 고르기 창은 누를 때 만든다(화면 안에 파일 칸을 두지 않음).
+ * accept = 고르기 창에 보일 확장자. 빈 글이면 가리지 않는다(SAM점검 청구 파일)
  */
-export function useFileDrop(off: boolean, onFiles: (files: File[]) => void) {
+export function useFileDrop(off: boolean, onFiles: (files: File[]) => void, accept = ACCEPT) {
   const [dragging, setDragging] = useState(false)
   const latest = useRef({ off, onFiles })
   useEffect(() => {
@@ -26,7 +27,7 @@ export function useFileDrop(off: boolean, onFiles: (files: File[]) => void) {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
-    input.accept = ACCEPT
+    input.accept = accept
     input.addEventListener(
       'change',
       () => {

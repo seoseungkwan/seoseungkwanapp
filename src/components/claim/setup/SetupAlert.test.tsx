@@ -70,6 +70,11 @@ describe('AC-9313.1 청구에서 옴', () => {
     expect(claimSetupHref(why)).toBe(`/claim/setup?from=claim&why=${why}`)
   })
 
+  it('AC-13005.1: 청구에서 옴 띠에 연결 없이 되는 SAM점검으로 가는 글이 있다', () => {
+    render(<ClaimReasonBand why="no-helper" />)
+    expect(screen.getByRole('link', { name: 'SAM점검은 연결 없이 열 수 있어요' }).getAttribute('href')).toBe('/claim/sam')
+  })
+
   it('AC-9313.1·AC-9313.4: 주소의 from·why는 정해진 값만 받는다(다른 값은 없음과 같다)', () => {
     for (const why of Object.keys(CLAIM_WHY)) expect(readSetupFrom(`?from=claim&why=${why}`)).toEqual({ from: 'claim', why })
     expect(readSetupFrom('?why=no-helper&from=claim')).toEqual({ from: 'claim', why: 'no-helper' })

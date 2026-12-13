@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { OtherTabsLine } from '@/components/shell/OtherTabsLine'
@@ -37,9 +38,16 @@ export function readSetupFrom(search: string): SetupFrom {
   return from === 'claim' && isClaimWhy(why) ? { from: 'claim', why } : null
 }
 
-/** '청구에서 옴' 띠(AC-9313.1, 시안 band warn): 연결 화면 맨 위 노란 한 줄 */
+/** '청구에서 옴' 띠(AC-9313.1, 시안 band warn): 연결 화면 맨 위 노란 한 줄. 연결 없이 되는 SAM점검으로 가는 글이 뒤에 붙는다(sam-check AC-13005.1) */
 export function ClaimReasonBand({ why }: { why: ClaimWhy }) {
-  return <p className="rounded-control bg-warning-soft px-4 py-3 text-body text-ink">청구 점검을 하려면 이 PC 연결을 먼저 마쳐야 해요. ({CLAIM_WHY[why]})</p>
+  return (
+    <p className="rounded-control bg-warning-soft px-4 py-3 text-body text-ink">
+      청구 점검을 하려면 이 PC 연결을 먼저 마쳐야 해요. ({CLAIM_WHY[why]}){' '}
+      <Link href="/claim/sam" className={ds.textButton}>
+        SAM점검은 연결 없이 열 수 있어요
+      </Link>
+    </p>
+  )
 }
 
 /**

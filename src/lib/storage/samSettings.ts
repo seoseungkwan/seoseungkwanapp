@@ -20,20 +20,21 @@ const COLUMNS = 'pairs, cuts, updated_at'
 const MAX_PAIRS = 300
 const MAX_CUTS = 800
 const TRIES = 3
-const CODE = /^(?:[A-Z]{1,2}\d{3,8}[A-Z0-9]{0,3}|\d{9})$/
-const DX = /^[A-Z]\d{1,5}$/
+/** 처방 코드 · 상병 코드 모양. 화면의 짝 더하기도 같은 것을 쓴다 */
+export const SAM_CODE = /^(?:[A-Z]{1,2}\d{3,8}[A-Z0-9]{0,3}|\d{9})$/
+export const SAM_DX = /^[A-Z]\d{1,5}$/
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
 function cleanPair(value: unknown): SamPair[] {
-  if (!isRecord(value) || typeof value.code !== 'string' || !CODE.test(value.code) || (value.mode !== 'need' && value.mode !== 'ok') || !Array.isArray(value.dx)) return []
-  const dx = value.dx.filter((item): item is string => typeof item === 'string' && DX.test(item)).slice(0, 60)
+  if (!isRecord(value) || typeof value.code !== 'string' || !SAM_CODE.test(value.code) || (value.mode !== 'need' && value.mode !== 'ok') || !Array.isArray(value.dx)) return []
+  const dx = value.dx.filter((item): item is string => typeof item === 'string' && SAM_DX.test(item)).slice(0, 60)
   return dx.length ? [{ code: value.code, dx, mode: value.mode }] : []
 }
 function cleanCut(value: unknown): SamCut[] {
-  if (!isRecord(value) || typeof value.code !== 'string' || !CODE.test(value.code) || typeof value.reason !== 'string' || typeof value.dx3 !== 'string') return []
-  if ((value.dx3 && !DX.test(value.dx3)) || !count(value.n) || !count(value.amt) || typeof value.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value.day)) return []
+  if (!isRecord(value) || typeof value.code !== 'string' || !SAM_CODE.test(value.code) || typeof value.reason !== 'string' || typeof value.dx3 !== 'string') return []
+  if ((value.dx3 && !SAM_DX.test(value.dx3)) || !count(value.n) || !count(value.amt) || typeof value.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value.day)) return []
   return [{ code: value.code, reason: safeReason(value.reason.slice(0, 80)), dx3: value.dx3, n: value.n, amt: value.amt, day: value.day }]
 }
 const listOf = <T,>(value: unknown, clean: (item: unknown) => T[], max: number): T[] => (Array.isArray(value) ? value.flatMap(clean).slice(0, max) : [])
