@@ -151,3 +151,12 @@
 - Tests: src/components/shell/erpTab.test.tsx, src/components/shell/tabAccess.test.ts, src/components/shell/scheduleTab.test.tsx, src/components/shell/hiddenTabs.test.tsx, src/components/shell/shell.test.tsx, src/components/shell/viewPaths.test.ts, src/components/shell/TabGate.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/app/(app)/layout.test.tsx, src/app/(app)/tabFrame.test.tsx, src/app/(app)/settings/page.test.tsx
 - TDD: required
 - 메모: design.md '탭' 절. 동작을 바꾸는 코드는 `TAB_ACCESS_MENU` 하나이고 나머지는 머리 주석 맞추기다. SQL · 도우미 · 새 화면 글 없음. 개수가 13으로 박힌 시험은 14로 고친다. 경로 13개를 글자로 박은 시험(`hiddenTabs` · `erpTab` · `scheduleTab` · `layout`)은 저절로 실패하지 않아도 목록에 `/erp`를 넣고 '모두 숨김'의 기대값에서 ERP 마감을 뺀다. 데스크 앱 틀 + 숨김 `/erp` + 주소 `/erp`(AC-11409.2) 시험을 더한다. `erp/page.tsx`는 머리 주석만, 시안 `notes.md`는 '관리자만 보는 탭' 줄만 고친다.
+
+## TASK-15: '읽지 않을 처방'을 코드 줄 바로 밑에 늘 보이기
+- Phase: 7
+- AC: AC-11404.1, AC-11404.2, AC-11413.1, AC-11413.3, AC-11413.5, AC-11413.6, AC-11413.7
+- REQ: REQ-11404, REQ-11413
+- Files: src/components/erp/settings/*.ts, src/components/erp/settings/*.tsx, src/lib/erp/settings.ts, docs/mockups/erp-tab/notes.md
+- Tests: src/components/erp/settings/Rules.test.tsx, src/components/erp/settings/SettingsPanel.test.tsx, src/lib/erp/settings.test.ts
+- TDD: required
+- 메모: design.md 10절 4번. `Advanced.tsx`를 `Rules.tsx`로 바꾼다(매출 줄 · 읽지 않을 처방 줄 부품 둘). 저장 모양 · DB · 도우미(`closing.day` exclude)는 그대로다 — 셈은 이미 되고 화면에서 숨어 있던 것만 꺼낸다. 앞글자에 드는 코드 규칙만 `readBitSettings` · `toGroups`가 더 받는다.
