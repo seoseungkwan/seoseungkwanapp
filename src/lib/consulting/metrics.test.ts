@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { METRIC_IDS } from '@/types/consulting'
 import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
-import { changeOf, costAt, doctorCount, fmtMetric, laborOfMonth, METRICS, metricOf, wonShort } from './metrics'
-import { makeFacts, makeInput, makeMonth, makeSeries } from './fixtures'
+import { changeOf, costAt, costMonth, doctorCount, fairChange, fmtMetric, laborOfMonth, METRICS, metricOf, unfair, wonShort } from './metrics'
+import { makeCost, makeFacts, makeInput, makeMonth, makeSeries } from './fixtures'
 
 const NOV = { from: '2026-11-01', to: '2026-11-30' }
 const value = (v: ReturnType<typeof metricOf>) => v.value
@@ -17,6 +17,32 @@ describe('지표(metrics)', () => {
       expect(METRICS[id].name.length).toBeGreaterThan(1)
       expect(METRICS[id].plain).toMatch(/요$/)
     }
+  })
+  it('AC-13205.3: 빠진 날이 있으면 합계의 증감은 말하지 않고 까닭을 주며, 하루 평균은 그대로 견준다', () => {
+    const OCT = { from: '2026-10-01', to: '2026-10-31' }
+    const hole = makeInput({ series: { ...series, days: series.days.filter((d) => d.day > '2026-10-15') }, today: '2026-12-31' })
+    const both = (id: Parameters<typeof metricOf>[0], i = hole) => [metricOf(id, i, NOV), metricOf(id, i, OCT)] as const
+    for (const id of ['revenue', 'visits', 'fresh', 'back', 'openDays'] as const) {
+      expect(fairChange(id, ...both(id)), id).toBeNull()
+      expect(unfair(id, ...both(id))).toContain('빠진 날')
+      expect(unfair(id, ...both(id, input))).toBeNull()
+    }
+    expect(fairChange('revenuePerDay', ...both('revenuePerDay'))).toMatchObject({ value: 0 })
+    expect(fairChange('revenue', ...both('revenue', input))).not.toBeNull()
+  })
+  it('AC-13205.1: 회사 부담금이 든 달과 안 든 달의 인건비율은 견주지 않는다', () => {
+    const OCT = { from: '2026-10-01', to: '2026-10-31' }
+    const pay = (before: number | null) => makeInput({ series, today: '2026-12-31', facts: makeFacts({ pay: [{ month: '2026-10', staff: 30_000_000, employer: before, byJob: {} }, { month: '2026-11', staff: 30_000_000, employer: 3_000_000, byJob: {} }] }) })
+    const both = (i: ReturnType<typeof pay>) => [metricOf('laborRatio', i, NOV), metricOf('laborRatio', i, OCT)] as const
+    expect(unfair('laborRatio', ...both(pay(null)))).toContain('회사 부담금')
+    expect(unfair('laborRatio', ...both(pay(3_000_000)))).toBeNull()
+  })
+  it('AC-13217.8: 비용을 적는 첫 달은 다 찬 지난달이고, 더 새 줄이 있으면 그 줄의 달이다', () => {
+    const row = (month: string) => makeCost(month)
+    expect(costMonth([], '2026-12-13')).toBe('2026-11')
+    expect(costMonth([row('2026-08')], '2026-12-13')).toBe('2026-11')
+    expect(costMonth([row('2026-12')], '2026-12-13')).toBe('2026-12')
+    expect(costMonth([row('2027-02')], '2026-12-13')).toBe('2026-11')
   })
   it('AC-13205.1: 매출·내원·1회 진료비·신환 비율', () => {
     expect(open).toBe(25) // 11월 월~토, 공휴일 없음
@@ -69,7 +95,7 @@ describe('지표(metrics)', () => {
     expect(value(metricOf('revenuePerStaff', i, NOV))).toBe(62_500_000) // 정규·계약 재직 두 명
     expect(value(metricOf('revenuePerDoctor', i, NOV))).toBe(62_500_000)
     const typed = makeInput({ series, today: '2026-12-31', costs: [{ id: 'c1', month: '2026-09', note: null, rent: null, mgmt: null, interest: null, lease: null, material: null, outsourcing: null, other: null, doctorPay: null, staffPay: 20_000_000 }] })
-    expect(laborOfMonth(typed, '2026-11')).toEqual({ won: 20_000_000, from: 'typed' })
+    expect(laborOfMonth(typed, '2026-11')).toEqual({ won: 20_000_000, from: 'typed', burden: false })
     expect(laborOfMonth(typed, '2026-08')).toBeNull()
     expect(metricOf('laborRatio', input, NOV)).toMatchObject({ value: null })
     expect(metricOf('laborCost', i, { from: '2026-11-05', to: '2026-11-20' })).toMatchObject({ value: null })

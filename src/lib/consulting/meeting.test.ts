@@ -30,6 +30,11 @@ describe('미팅에 쓸 말', () => {
     expect(talk.asks).toEqual(['여쭤볼 것 1', '여쭤볼 것 3', '여쭤볼 것 4'])
     expect(talk.tips).toEqual(['몰리는 시간의 접수 · 안내 순서를 바꾸고 비는 시간의 예약 자리를 열어요'])
   })
+  it('AC-13213.3, AC-13205.3: 빠진 날 때문에 매출이 준 것을 문제로 적지 않는다', () => {
+    const one = input({}, 1)
+    const hole = { ...one, series: { ...one.series, days: one.series.days.filter((d) => d.day < '2026-11-10') } }
+    expect(talkOf([], decompose(hole, NOW, PREV)).issues).toEqual([])
+  })
   it('AC-13213.3: 신호가 모자라면 매출을 줄인 까닭으로 채우고, 아무것도 없으면 물어볼 말만 남긴다', () => {
     const one = input()
     const talk = talkOf([], decompose(one, NOW, PREV))

@@ -6,7 +6,7 @@ import { HOLIDAYS } from '@/lib/analytics/holidays'
 import type { ClinicInput, DayRow, Health, HealthStatus, Signal, SignalKind, SignalLevel } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { monthlyCost } from './forecast'
-import { laborOfMonth, oneText, wonShort } from './metrics'
+import { oneText, wonShort } from './metrics'
 import { expectedOpen, isOpenRow, sumOf, type Sum } from './period'
 
 // 이상 신호와 의원 상태(spec consulting REQ-13207, design.md §7).
@@ -188,9 +188,9 @@ function fourWeeks(input: ClinicInput, { recent, prior }: Windows, out: Found): 
 
   freshStreak(input, recent, perVisit, monthly(now), out)
 
-  // 문 연 날: 두 기간의 공휴일 수 차이를 뺀다. 숫자가 빠진 날이 있으면 쉰 날인지 알 수 없어 보지 않는다
-  const holidaysIn = (range: DateRange) => eachDay(range).filter((d) => holidays.has(d) && input.facts?.hours[weekdayOf(d) - 1] != null).length
-  const fewer = before.openDays + holidaysIn(prior) - (now.openDays + holidaysIn(recent))
+  // 문 연 날: 쉰 공휴일 수의 차이를 뺀다(공휴일에 열었으면 이미 문 연 날이다). 숫자가 빠진 날이 있으면 쉰 날인지 알 수 없어 보지 않는다
+  const shut = (range: DateRange, opened: readonly DayRow[]) => eachDay(range).filter((d) => holidays.has(d) && input.facts?.hours[weekdayOf(d) - 1] != null && !opened.some((r) => r.day === d)).length
+  const fewer = before.openDays + shut(prior, rows.before) - (now.openDays + shut(recent, rows.now))
   if (now.openDays > 0 && before.openDays > 0 && now.missing === 0 && before.missing === 0 && fewer >= 2)
     push(out, {
       kind: 'days', level: fewer >= 4 ? 'danger' : 'watch', title: '문 연 날이 줄었어요', since: recent.from,
@@ -375,15 +375,20 @@ function treatments(input: ClinicInput, out: Found): void {
 function labor(input: ClinicInput, out: Found): void {
   const month = monthOf(input.today)
   const line = Array.from({ length: 8 }, (_, i) => addMonths(month, i - 8)).flatMap((m) => {
-    const cost = laborOfMonth(input, m)
+    const pay = input.facts?.pay.find((p) => p.month === m && p.staff > 0)
     const sum = sumOf(input.series, monthRange(m), input.facts, input.today)
-    if (cost === null || cost.from !== 'paid' || !sum.revenue || sum.missing > 3 || sum.revenueDays < 15) return []
-    return [{ month: m, cost: cost.won, revenue: sum.revenue }]
+    if (pay === undefined || !sum.revenue || sum.missing > 3 || sum.revenueDays < 15) return []
+    return [{ month: m, pay, revenue: sum.revenue }]
   })
-  const now = line[line.length - 1]
-  if (!now) return
-  const before = line.filter((l) => l.month < now.month && l.month >= addMonths(now.month, -3))
-  if (before.length < 2) return
+  const newest = line[line.length - 1]
+  if (!newest) return
+  const seen = line.filter((l) => l.month >= addMonths(newest.month, -3))
+  if (seen.length < 3) return
+  // 회사 부담금을 적은 달과 안 적은 달이 섞이면 모두 빼고 견준다
+  const burdens = seen.filter((l) => l.pay.employer !== null).length
+  const whole = burdens === seen.length
+  const costs = seen.map(({ month: at, pay, revenue }) => ({ month: at, revenue, cost: pay.staff + (whole ? (pay.employer ?? 0) : 0) }))
+  const [now, before] = [costs[costs.length - 1]!, costs.slice(0, -1)]
   const p = (now.cost / now.revenue) * 100
   const q = (before.reduce((s, l) => s + l.cost, 0) / before.reduce((s, l) => s + l.revenue, 0)) * 100
   if (p - q < 3) return
@@ -391,7 +396,7 @@ function labor(input: ClinicInput, out: Found): void {
     kind: 'labor', level: p - q >= 5 ? 'danger' : 'watch', title: '인건비율이 올랐어요', since: `${now.month}-01`,
     detail: `앞 ${before.length}달 ${oneText(q)}%에서 ${monthName(now.month)} ${oneText(p)}%가 됐어요.`,
     evidence: [
-      { label: `${monthName(now.month)} 인건비 ÷ 매출`, value: `${wonShort(now.cost)} ÷ ${wonShort(now.revenue)}` },
+      { label: `${monthName(now.month)} 인건비${burdens > 0 && !whole ? '(회사 부담금 빼고)' : ''} ÷ 매출`, value: `${wonShort(now.cost)} ÷ ${wonShort(now.revenue)}` },
       { label: `앞 ${before.length}달 평균`, value: `${oneText(q)}%` },
     ],
     rule: '마지막 달 인건비율이 앞 석 달보다 3%p 넘게 오르면 주의, 5%p 넘게 오르면 위험이에요',

@@ -36,6 +36,23 @@ describe('지금 값(baseline)', () => {
     expect(simulate(typed, {}).missing).toEqual([])
     expect(simulate(typed, {}).now.profit).toBe(b.revenue - 9)
   })
+  it('AC-13215.5: 비용을 이번 달에 처음 적었어도 지금 값으로 쓴다(저장하자마자 모름으로 돌아가지 않는다)', () => {
+    const b = baselineOf({ ...input, costs: [{ ...costs[0]!, month: '2026-12' }] })
+    if ('why' in b) throw new Error(b.why)
+    expect(b.costs.rent).toEqual({ won: 8_000_000, from: 'typed' })
+    expect(simulate(b, {}).missing).toEqual([])
+  })
+  it('AC-13215.5: 회사 부담금을 안 적은 급여는 빠졌다고 알리고, 적은 달이 있으면 그 달들로만 평균을 낸다', () => {
+    const pay = (employers: (number | null)[]) => makeFacts({ pay: ['2026-09', '2026-10', '2026-11'].map((month, i) => ({ month, staff: 30_000_000, employer: employers[i]!, byJob: {} })) })
+    const of = (employers: (number | null)[]) => {
+      const b = baselineOf({ ...input, facts: pay(employers) })
+      if ('why' in b) throw new Error(b.why)
+      return b
+    }
+    expect(of([null, null, null])).toMatchObject({ labor: { won: 30_000_000, from: 'actual' }, noBurden: true })
+    expect(of([null, null, 3_000_000])).toMatchObject({ labor: { won: 33_000_000, from: 'actual' }, noBurden: false })
+    expect(withTyped(of([null, null, null]), { staffPay: 33_000_000 }).noBurden).toBe(false)
+  })
   it('AC-13215.1: 매출과 내원이 두 달보다 적으면 까닭을 준다', () => {
     expect(baselineOf(makeInput({ series: makeSeries({ from: '2026-12-01', to: '2026-12-12', day: () => ({ visits: 1, fresh: 1, revenue: 1 }) }), today: TODAY }))).toMatchObject({ why: expect.stringMatching(/달/) })
   })

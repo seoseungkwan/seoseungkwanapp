@@ -1,11 +1,12 @@
 import type { ClinicInput, DayRow, MonthBoard } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { oneText, wonShort } from './metrics'
-import { isOpenRow } from './period'
+import { isOpenRow, sumOf } from './period'
 
 // 매출이 왜 달라졌나(spec consulting REQ-13206, design.md §6).
 // 매출 = 문 연 날 × (하루 신환 + 하루 재진) × 1회 진료비. 네 요인을 차례 없이 공평하게 나눈다(샤플리 값 = 모든 차례의 평균).
-// 몫은 원으로 버리고 남는 몇 원은 가장 큰 몫에 더해 합이 실제 차이와 같게 한다
+// 몫은 원으로 버리고 남는 몇 원은 가장 큰 몫에 더해 합이 실제 차이와 같게 한다.
+// 숫자가 안 들어온 날은 쉰 날인지 알 수 없다 → 그런 날이 있으면 날 수 몫을 '문 연 날이 달라졌다'고 말하지 않는다(AC-13205.3)
 
 export type PartId = 'days' | 'fresh' | 'back' | 'fee'
 export type Part = { id: PartId; name: string; won: number; from: number; to: number }
@@ -15,6 +16,8 @@ export type Decomposition = {
   parts: Part[]
   used: { now: Used; prev: Used }
   dropped: { now: number; prev: number } // 매출·내원·신환 가운데 모르는 것이 있어 뺀 날
+  missing: { now: number; prev: number } // 문 여는 날인데 숫자가 안 들어온 날
+  holes: string | null // 안 들어온 날이 있을 때 함께 적을 글
   sentences: string[]
   note: string
 }
@@ -67,6 +70,9 @@ function usedOf(rows: readonly DayRow[]): { used: Used; dropped: number } {
   return { used, dropped }
 }
 
+const holesText = ({ now, prev }: Decomposition['missing']) =>
+  now + prev === 0 ? null : `숫자가 안 들어온 날이 ${[now > 0 ? `이번 ${now}일` : null, prev > 0 ? `견준 때 ${prev}일` : null].filter(Boolean).join(' · ')} 있어요. 문을 열었는지 알 수 없어 날 수의 몫은 까닭으로 보지 않았어요.`
+
 export function decompose(input: ClinicInput, now: DateRange, prev: DateRange): Decomposition | Why {
   const a = usedOf(rowsIn(input, now))
   const b = usedOf(rowsIn(input, prev))
@@ -76,8 +82,14 @@ export function decompose(input: ClinicInput, now: DateRange, prev: DateRange): 
   const [x, y] = [factors(a.used), factors(b.used)]
   const total = a.used.revenue - b.used.revenue
   const won = settle(shapley(x, y, ([d, f, r, p]) => d * (f + r) * p), total)
-  const parts = (['days', 'fresh', 'back', 'fee'] as const).map((id, i): Part => ({ id, name: NAMES[id], won: won[i], from: y[i], to: x[i] }))
-  return { total, parts, used: { now: a.used, prev: b.used }, dropped: { now: a.dropped, prev: b.dropped }, sentences: parts.flatMap(sentenceOf), note: NOTE }
+  const missingIn = (range: DateRange) => sumOf(input.series, range, input.facts, input.today).missing
+  const missing = { now: missingIn(now), prev: missingIn(prev) }
+  const holes = holesText(missing)
+  const parts = (['days', 'fresh', 'back', 'fee'] as const).map((id, i): Part => ({ id, name: id === 'days' && holes ? '숫자가 있는 날 수' : NAMES[id], won: won[i], from: y[i], to: x[i] }))
+  return {
+    total, parts, used: { now: a.used, prev: b.used }, dropped: { now: a.dropped, prev: b.dropped }, missing, holes,
+    sentences: parts.filter((p) => p.id !== 'days' || holes === null).flatMap(sentenceOf), note: NOTE,
+  }
 }
 
 const SMALL_WON = 10_000 // 만 원 아래 몫은 문장으로 쓰지 않는다
@@ -91,6 +103,9 @@ function sentenceOf({ id, won, from, to }: Part): string[] {
   // 0.1명 아래 차이는 '조금'(0명 줄어 …가 되지 않게)
   return [`${NAMES[id]}이 하루 ${oneText(gap) === '0' ? '조금' : `${oneText(gap)}명`} ${to > from ? '늘어' : '줄어'} ${money}`]
 }
+
+/** 그 몫을 말로 적은 문장(작거나 말할 수 없으면 없음) */
+export const sentenceFor = ({ sentences }: Pick<Decomposition, 'sentences'>, part: Part): string | undefined => sentences.find((s) => s.startsWith(part.id === 'days' ? NAMES.days.slice(0, 5) : part.name))
 
 // ── 더 깊이: 급여·비급여 · 원장님별 · 치료별 ─────────────────
 

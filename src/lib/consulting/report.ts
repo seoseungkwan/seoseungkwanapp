@@ -1,10 +1,10 @@
 import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
-import type { Basis, ClinicInput, ConsultTask, MetricId, ReportAudience, ReportBody, ReportEvidence, ReportItem, ReportSection, Signal } from '@/types/consulting'
+import type { Basis, Clinic, ClinicInput, ConsultTask, MetricId, ReportAudience, ReportBody, ReportEvidence, ReportItem, ReportSection, Signal } from '@/types/consulting'
 import { benchmark, exactText, nameMask, ownerBenchmark, type Benchmark } from './benchmark'
-import { decompose, type Decomposition } from './decompose'
+import { decompose, sentenceFor, type Decomposition } from './decompose'
 import { monthlyCost, nextMonthRisk, type Why } from './forecast'
-import { changeOf, METRICS, metricOf, oneText, wonShort } from './metrics'
+import { changeOf, isTotal, METRICS, metricOf, oneText, unfair, wonShort } from './metrics'
 import { outcomeOf, VERDICT_NAMES } from './outcome'
 import { compareRangeOf, sumOf } from './period'
 import { ACTIONS, roadmapOf, WEAK_ACTIONS, type RoadStep } from './roadmap'
@@ -21,6 +21,8 @@ export type ReportArgs = {
   tasks: readonly ConsultTask[]
   month: string
   audience: ReportAudience
+  /** 승인된 의원 모두: 숫자를 못 읽은 의원의 이름도 원장님용에서 가린다 */
+  clinics?: readonly Clinic[]
 }
 
 const KPIS: readonly MetricId[] = ['revenue', 'revenuePerDay', 'openDays', 'visitsPerDay', 'freshPerDay', 'backPerDay', 'perVisit', 'revisit30', 'noshowRate', 'laborRatio']
@@ -121,8 +123,15 @@ function kpis({ args: { input, month }, book }: Draft): ReportItem[] {
     const value = exactText(id, now.value)
     const refs = [book.add(`${monthName(month)} ${name}`, value, now.basis, now.missing > 0 ? `숫자가 빠진 날 ${now.missing}일` : undefined)]
     const against = [[`${monthName(monthOf(prev!.from))}`, prev!], [`작년 ${monthName(month)}`, yoy!]] as const
+    // 이번 달에 빠진 날이 있으면 합계는 어느 때와도 견주지 않는다
+    if (isTotal(id) && now.missing > 0) return [{ id: `kpi:${id}`, text: `${name} ${value}`, sub: `숫자가 안 들어온 날이 ${now.missing}일 있어 합계는 견주지 않았어요`, refs }]
     const subs = against.flatMap(([when, at]) => {
       const before = metricOf(id, input, at)
+      if (before.value !== null && unfair(id, now, before) !== null) {
+        const days = before.missing
+        refs.push(book.add(`${when} ${name}`, exactText(id, before.value), before.basis, days > 0 ? `숫자가 빠진 날 ${days}일` : '회사 부담금이 든 것이 달라요'))
+        return [isTotal(id) && days > 0 ? `${when}은 숫자가 안 들어온 날이 ${days}일 있어 합계로 견주지 않았어요` : `${when}과는 회사 부담금이 든 것이 달라 견주지 않았어요`]
+      }
       const text = before.value === null ? null : changeText(id, now.value, before.value)
       if (before.value === null || text === null) return []
       const same = text.endsWith('같아요')
@@ -140,15 +149,17 @@ function causes({ args: { month }, book, parts }: Draft): ReportItem[] {
   const order = [...parts.parts].sort((a, b) => Math.abs(b.won) - Math.abs(a.won))
   const total = book.add(`${before}과 ${monthName(month)} 매출 차이(견준 날만)`, wonShort(parts.total), 'actual')
   const items = order.flatMap((p): ReportItem[] => {
-    const text = parts.sentences.find((s) => s.startsWith(p.id === 'days' ? '문 연 날' : p.name))
+    const text = sentenceFor(parts, p)
     if (text === undefined) return []
     const unit = p.id === 'days' ? (n: number) => `${n}일` : p.id === 'fee' ? (n: number) => exactText('perVisit', n) : (n: number) => `하루 ${oneText(n)}명`
     const refs = [total, book.add(`${p.name} ${before} → ${monthName(month)}`, `${unit(p.from)} → ${unit(p.to)}`, 'actual'), book.add(`${p.name} 때문에 달라진 매출`, wonShort(p.won), 'estimate')]
     return [book.cover({ id: `cause:${p.id}`, text, refs }, `${p.name}에서 셈한 값`, 'estimate')]
   })
-  if (items.length === 0) return [{ id: 'cause:same', text: `${before}과 매출이 거의 같아서 나눠 볼 만큼 달라진 것이 없어요`, refs: [total] }]
-  items[0] = { ...items[0]!, sub: '가장 크게 바꾼 것으로 추정돼요' }
-  return [...items, { id: 'cause:note', text: parts.note.replace(/\.$/, ''), refs: [] }]
+  // 숫자가 안 들어온 날이 있으면 무엇을 말할 수 없는지 먼저 적는다
+  const holes: ReportItem[] = parts.holes === null ? [] : [book.cover({ id: 'cause:holes', text: parts.holes.replace(/\.$/, ''), refs: [] }, '숫자가 안 들어온 날', 'actual')]
+  if (items.length === 0) return [{ id: 'cause:same', text: holes.length > 0 ? `숫자가 있는 날끼리 보면 ${before}과 하루 신환 · 재진 · 1회 진료비가 거의 같아요` : `${before}과 매출이 거의 같아서 나눠 볼 만큼 달라진 것이 없어요`, refs: [total] }, ...holes]
+  items[0] = { ...items[0]!, sub: holes.length > 0 ? '날 수를 빼면 가장 크게 바꾼 것으로 추정돼요' : '가장 크게 바꾼 것으로 추정돼요' }
+  return [...items, ...holes, { id: 'cause:note', text: parts.note.replace(/\.$/, ''), refs: [] }]
 }
 
 type Problem = { id: string; text: string; sub: string; refs: string[]; basis: Basis; signal: Signal | null; check: string; act: string | null; won: number | null; hard: boolean }
@@ -192,7 +203,7 @@ function summary(draft: Draft, problems: readonly Problem[], why: readonly Repor
   if (!revenue) return [{ id: 'sum:none', text: `${monthName(month)} 매출 숫자가 아직 없어요. 그 의원에서 매출 탭을 한 번 열면 들어와요`, refs: [book.add('보는 달', monthName(month))] }]
   const items: ReportItem[] = [{ id: 'sum:revenue', text: `${monthName(month)} ${revenue.text}이에요`, ...(revenue.sub ? { sub: revenue.sub } : {}), refs: revenue.refs }]
   if (perDay) items.push({ id: 'sum:perDay', text: `문 연 날 하루로 치면 ${perDay.text.replace('하루 평균 매출 ', '')}이에요`, ...(perDay.sub ? { sub: perDay.sub } : {}), refs: perDay.refs })
-  if (!failed(parts) && why[0] && why[0].id !== 'cause:same') items.push({ id: 'sum:cause', text: `매출을 가장 크게 바꾼 것은 이거예요: ${why[0].text}`, refs: why[0].refs })
+  if (!failed(parts) && parts.holes === null && why[0] && why[0].id !== 'cause:same') items.push({ id: 'sum:cause', text: `매출을 가장 크게 바꾼 것은 이거예요: ${why[0].text}`, refs: why[0].refs })
   const first = problems[0]
   items.push(
     first
@@ -279,10 +290,10 @@ function peers({ bench, internal, book }: Draft): ReportItem[] {
 
 /** 부장용: 원장님이 물으실 만한 것과 숫자로 할 수 있는 답 */
 function questions(draft: Draft, problems: readonly Problem[], why: readonly ReportItem[], around: readonly ReportItem[]): ReportItem[] {
-  const { args: { input, month }, book, bench } = draft
+  const { args: { input, month }, book, bench, parts } = draft
   const join = (items: readonly ReportItem[]) => ({ text: items.map((i) => `${i.text}.`).join(' '), refs: [...new Set(items.flatMap((i) => i.refs))] })
   const out: ReportItem[] = []
-  const cause = join(why.filter((i) => i.id !== 'cause:note').slice(0, 2))
+  const cause = join(why.filter((i) => i.id !== 'cause:note').slice(0, failed(parts) || parts.holes === null ? 2 : 3))
   out.push({ id: 'q:why', text: '이번 달 매출은 왜 이렇게 나왔나요?', sub: cause.text, refs: cause.refs })
   const next = monthName(addMonths(month, 1))
   const risk = nextMonthRisk(inputAt(input, monthRange(month).to))
@@ -324,13 +335,14 @@ export function buildReport(args: ReportArgs): ReportBody {
   const around = others.filter((o) => o.clinic.id !== input.clinic.id)
   const bench = benchmark(ended, [ended, ...around.map((o) => inputAt(o, after))])
   const { signals } = signalsOf(ended)
+  const unread = (args.clinics ?? []).filter((c) => c.id !== input.clinic.id && !around.some((o) => o.clinic.id === c.id)).map((clinic) => ({ clinic, facts: null, months: [] }))
   const tasks = args.tasks.filter((t) => t.clinicId === input.clinic.id)
   const range = monthRange(month)
   const draft: Draft = {
     args: { ...args, others: around }, book: bookOf(), internal, ended, signals, bench, tasks,
     parts: decompose(input, range, compareRangeOf(range, { kind: 'prev' }, input.today)),
     steps: roadmapOf({ signals, bench: failed(bench) ? null : bench.core, tasks, today: ended.today }).columns[0]!.steps,
-    hide: internal ? (text) => text : nameMask(around, '다른 의원'),
+    hide: internal ? (text) => text : nameMask([...around, ...unread], '다른 의원'),
   }
   const problems = problemsOf(draft)
   const kpi = kpis(draft)

@@ -248,8 +248,8 @@ export type MetricId = (typeof METRIC_IDS)[number]
 
 /** 화면 꼬리표: 실제 · 보정(조건을 맞춤) · 추정 */
 export type Basis = 'actual' | 'adjusted' | 'estimate'
-/** 비율 지표의 value는 % 숫자(45.5), 금액은 원, 사람은 명. days = 셈에 쓴 날, missing = 숫자가 빠진 날 */
-export type Value = { value: number; basis: Basis; days: number; missing: number } | { value: null; why: string }
+/** 비율 지표의 value는 % 숫자(45.5), 금액은 원, 사람은 명. days = 셈에 쓴 날, missing = 숫자가 빠진 날, burden = 인건비에 회사 부담금이 들었나(달마다 다르면 mixed) */
+export type Value = { value: number; basis: Basis; days: number; missing: number; burden?: 'in' | 'out' | 'mixed' } | { value: null; why: string }
 
 export type Compare = { kind: 'prev' } | { kind: 'yoy' } | { kind: 'custom'; range: DateRange }
 export type TimeUnit = 'day' | 'week' | 'month' | 'year'

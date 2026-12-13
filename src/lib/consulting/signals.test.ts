@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
-import { weekStartOf } from '@/lib/analytics/dates'
+import { weekdayOf, weekStartOf } from '@/lib/analytics/dates'
+import { HOLIDAYS } from '@/lib/analytics/holidays'
 import type { FreshCounts } from '@/lib/analytics/board/retention'
 import type { ClinicInput } from '@/types/consulting'
 import { commonProblems, healthOf, rankClinics, signalsOf } from './signals'
@@ -30,6 +31,22 @@ describe('이상 신호(signals)', () => {
   it('AC-13207.1: 매출 −15%는 위험, 내원 −12%도 위험', () => {
     expect(kinds(input((d) => after(d, { revenue: 4_000_000 })))).toContain('revenue:danger')
     expect(kinds(input((d) => after(d, { visits: 85 })))).toContain('visits:danger')
+  })
+  it('AC-13207.1: 공휴일에도 여는 의원은 문 연 날이 같으면 줄었다고 하지 않는다', () => {
+    const i = input(() => base)
+    const row = i.series.days[0]!
+    const days = [...i.series.days, ...HOLIDAYS.filter((d) => d > '2026-06-01' && d < TODAY && weekdayOf(d) < 7).map((day) => ({ ...row, day }))].sort((a, b) => (a.day < b.day ? -1 : 1))
+    expect(HOLIDAYS.filter((d) => d >= '2026-10-05' && d < RECENT && weekdayOf(d) < 7).length).toBeGreaterThan(0)
+    expect(find({ ...i, series: { ...i.series, days } }, 'days')).toBeUndefined()
+    // 앞 4주 공휴일에 두 번 열고 이번에 이틀 쉬었으면 그대로 센다
+    expect(find({ ...i, series: { ...i.series, covers: [{ from: '2026-06-01', to: '2026-11-29' }], days: i.series.days.filter((d) => d.day !== '2026-11-10' && d.day !== '2026-11-11' && d.day !== '2026-11-12') } }, 'days')).toBeDefined()
+  })
+  it('AC-13207.1: 마지막 달에만 회사 부담금을 적었다고 인건비율이 올랐다고 하지 않는다', () => {
+    const pay = (last: number | null, staff = 26_000_000) => makeFacts({ pay: ['2026-07', '2026-08', '2026-09', '2026-10'].map((month) => ({ month, staff: month === '2026-10' ? staff : 26_000_000, employer: month === '2026-10' ? last : null, byJob: {} })) })
+    expect(find(input(() => base, { facts: pay(8_000_000) }), 'labor')).toBeUndefined()
+    const real = find(input(() => base, { facts: pay(8_000_000, 36_000_000) }), 'labor')
+    expect(real?.evidence[0]!.label).toContain('회사 부담금 빼고')
+    expect(real?.evidence[0]!.value).toContain('3,600만 원')
   })
   it('AC-13207.2: 신환이 3주 이어 줄면 신호가 나온다', () => {
     const week: Record<string, number> = { '2026-11-02': 20, '2026-11-09': 17, '2026-11-16': 14, '2026-11-23': 11 }

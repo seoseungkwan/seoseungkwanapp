@@ -97,6 +97,21 @@ describe('보고서 짓기(buildReport)', () => {
     expect(part(r, 'summary').items[0]!.text).toMatch(/아직/)
     expect(part(r, 'past').items[0]!.text).toContain('아직')
   })
+  it('AC-13205.3, AC-13206.3: 앞 달 숫자가 빠졌으면 늘었다고 쓰지 않고 빠진 날을 적는다', () => {
+    const flat = clinic('a', '가나정형외과', 1)
+    const hole = { ...flat, series: { ...flat.series, days: flat.series.days.filter((d) => d.day < '2026-10-01' || d.day > '2026-10-15') } }
+    const r = made('owner', { input: hole })
+    const revenue = part(r, 'kpi').items.find((i) => i.id === 'kpi:revenue')!
+    expect(revenue.sub).toContain('숫자가 안 들어온 날')
+    expect(textOf(r)).not.toMatch(/10월보다 \d+% 늘었어요|문 연 날이 \d+일 늘어|11일 많아요/)
+    expect(part(r, 'causes').items.some((i) => i.text.includes('숫자가 안 들어온 날'))).toBe(true)
+    for (const item of r.sections.flatMap((s) => s.items)) expect([item.text, strayNumbers(item, r.evidence).join()]).toEqual([item.text, ''])
+  })
+  it('AC-13219.2: 숫자를 못 읽은 의원의 이름도 원장님용에서 가린다', () => {
+    const r = made('owner', { tasks: [makeTask({ id: 't5', clinicId: 'a', title: '하하의원처럼 안내 문자 보내기', due: '2026-12-20' })], clinics: [{ id: 'z', name: '하하의원', own: false, region: '부산' }] })
+    expect(JSON.stringify(r)).not.toContain('하하의원')
+    expect(part(r, 'plan').items.some((i) => i.text.startsWith('다른 의원처럼'))).toBe(true)
+  })
   it('AC-13219.4: 열두 달 흐름 숫자가 함께 있고 모르는 달은 비운다', () => {
     const r = made('owner')
     expect(r.trend).toHaveLength(12)

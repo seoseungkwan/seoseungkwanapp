@@ -3,7 +3,7 @@ import type { PatientsTotals } from '@/lib/analytics/board/patients'
 import type { RevenueTotals } from '@/lib/analytics/board/revenue'
 import type { ClinicInput, Compare, MeetingState, MonthBoard, MonthDoctor, Signal } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
-import type { Decomposition, Why } from './decompose'
+import { sentenceFor, type Decomposition, type Why } from './decompose'
 import { sumOf } from './period'
 import { ACTIONS } from './roadmap'
 import { adjust, adjustDays, cellsFrom, daySideOf, hourCells, weekdayCells, type Adjusted, type CellSide, type DaysMeasure, type Dim, type MeasureId } from './standardize'
@@ -38,13 +38,10 @@ export function splitIssue(text: string): { title: string; detail: string | null
 /** 급한 신호 셋까지. 모자라면 매출을 줄인 까닭(큰 것부터)으로 채운다. 부장이 고치고 뺄 첫 글이다 */
 export function talkOf(signals: readonly Signal[], parts: Decomposition | Why): Talk {
   const top = signals.filter((s) => s.kind !== 'stale').slice(0, ISSUES)
-  const down = failed(parts) ? [] : [...parts.parts].filter((p) => p.won < 0).sort((a, b) => a.won - b.won)
+  const down = failed(parts) ? [] : parts.parts.filter((p) => p.won < 0 && sentenceFor(parts, p) !== undefined).sort((a, b) => a.won - b.won)
   const causes = failed(parts)
     ? []
-    : down.slice(0, ISSUES - top.length).flatMap((p) => {
-        const text = parts.sentences.find((s) => s.startsWith(p.id === 'days' ? '문 연 날' : p.name))
-        return text === undefined ? [] : [{ id: p.id, text: `${text.replace(/\.$/, '')}${JOIN}견준 때와 나눠 본 추정이에요` }]
-      })
+    : down.slice(0, ISSUES - top.length).map((p) => ({ id: p.id, text: `${sentenceFor(parts, p)!.replace(/\.$/, '')}${JOIN}견준 때와 나눠 본 추정이에요` }))
   const asks = [...signals.filter((s) => s.kind !== 'stale').slice(0, ISSUES + 1).map((s) => s.ask), ...causes.map((c) => PART_ASKS[c.id])]
   return {
     issues: [...top.map((s) => `${s.title}${JOIN}${s.detail.replace(/\.$/, '')}`), ...causes.map((c) => c.text)],

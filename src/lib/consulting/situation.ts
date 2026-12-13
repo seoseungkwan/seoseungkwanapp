@@ -1,8 +1,9 @@
 import { addDays, diffDays } from '@/lib/analytics/dates'
 import type { Clinic, ClinicInput, ConsultTask, Health, HealthStatus, MetricId, Signal, SignalKind, TaskCategory, TaskDraft, Value, Visit } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
-import { changeOf, metricOf, type Change } from './metrics'
+import { changeOf, fairChange, isTotal, metricOf, type Change } from './metrics'
 import { sumOf, type Sum } from './period'
+import { lastVisitOf, nextStands } from './timeline'
 
 // 종합상황실 셈(spec consulting REQ-13210): 맨 위 숫자 · 의원 표 · 오늘 할 일 · 신호에서 과제 첫 값. 최근 4주 = 어제까지 28일, 견줄 때 = 그 앞 28일
 
@@ -35,6 +36,8 @@ const pairSums = (input: ClinicInput, today: string): Pair => {
   return { now: sumOf(input.series, now, input.facts, today), prev: sumOf(input.series, prev, input.facts, today) }
 }
 const isWhole = ({ now, prev }: Pair) => [now, prev].every((s) => s.openDays > 0 && s.missing <= MISSING_OK)
+/** 며칠 숫자가 빠졌으면 앞 4주 합을 이번 문 연 날 수에 맞춘다(빠진 날만큼 준 것처럼 보이지 않게) */
+const fitOf = ({ now, prev }: Pair) => (now.missing + prev.missing === 0 || prev.openDays === 0 ? 1 : now.openDays / prev.openDays)
 
 // ── 맨 위 숫자 ────────────────────────────────────────────
 
@@ -59,7 +62,7 @@ export function summaryOf({ today, clinics, inputs, health, tasks }: SituationIn
     const known = pairs.filter((p) => p.now[key] !== null && p.prev[key] !== null)
     if (known.length === 0) return null
     const now = known.reduce((s, p) => s + p.now[key]!, 0)
-    const prev = known.reduce((s, p) => s + p.prev[key]!, 0)
+    const prev = Math.trunc(known.reduce((s, p) => s + p.prev[key]! * fitOf(p), 0))
     return { now, prev, change: changeOf(key, now, prev) }
   }
   return {
@@ -87,10 +90,6 @@ export type ClinicRow = {
 }
 const NO_CELL: Cell = { value: null, change: null, why: '숫자를 아직 읽지 못했어요' }
 
-/** 실제로 다녀오거나 통화한 마지막 날 */
-export const lastVisitOf = (visits: readonly Visit[], clinicId: string, today: string): string | null =>
-  visits.filter((v) => v.clinicId === clinicId && v.status === 'done' && v.day <= today).reduce<string | null>((last, v) => (last === null || v.day > last ? v.day : last), null)
-
 export function clinicRows({ today, clinics, inputs, health, tasks, visits }: SituationInput): ClinicRow[] {
   const weeks = fourWeeks(today)
   return clinics.map((clinic) => {
@@ -103,7 +102,7 @@ export function clinicRows({ today, clinics, inputs, health, tasks, visits }: Si
       if (now.value === null) return { value: null, change: null, why: now.why }
       // 빈 날이 많으면 합은 보이되 증감은 말하지 않는다
       const prev = whole ? metricOf(id, input, weeks.prev, pair.prev).value : null
-      return { value: now.value, change: changeOf(id, now.value, prev), why: null }
+      return { value: now.value, change: changeOf(id, now.value, prev === null ? null : prev * (isTotal(id) ? fitOf(pair) : 1)), why: null }
     }
     return {
       clinic, status: health[clinic.id]?.status ?? 'none', score: health[clinic.id]?.score ?? 0,
@@ -111,7 +110,7 @@ export function clinicRows({ today, clinics, inputs, health, tasks, visits }: Si
       // 30일 재방문은 30일이 지난 신환만 세므로 그 앞 4주를 본다
       revisit30: input ? revisitCell(input, today) : NO_CELL,
       laborRatio: input ? laborCell(input, today) : NO_CELL,
-      top: health[clinic.id]?.signals[0] ?? null, lastVisit: lastVisitOf(visits, clinic.id, today),
+      top: health[clinic.id]?.signals[0] ?? null, lastVisit: lastVisitOf(visits, clinic.id, today)?.day ?? null,
       openTasks: tasks.filter((t) => t.clinicId === clinic.id && isOpenTask(t)).length,
     }
   })
@@ -131,7 +130,7 @@ function laborCell(input: ClinicInput, today: string): Cell {
   const last = month(addDays(first, -1))
   const now = metricOf('laborRatio', input, last)
   if (now.value === null) return { value: null, change: null, why: now.why }
-  return { value: now.value, change: changeOf('laborRatio', now.value, metricOf('laborRatio', input, month(addDays(last.from, -1))).value), why: null }
+  return { value: now.value, change: fairChange('laborRatio', now, metricOf('laborRatio', input, month(addDays(last.from, -1)))), why: null }
 }
 
 export type SortKey = 'status' | 'name' | 'revenue' | 'visits' | 'fresh' | 'back' | 'revisit30' | 'laborRatio' | 'lastVisit' | 'openTasks'
@@ -161,15 +160,12 @@ export type TodayItem = { id: string; kind: TodayKind; clinicId: string; title: 
 
 const dayName = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`
 
-/** 앞으로 갈 날: 예정으로 적은 방문 + 끝난 방문에 적은 다음 예정(그 뒤에 다녀왔거나 예정을 따로 적었으면 뺌) */
+/** 앞으로 갈 날: 예정으로 적은 방문 + 끝난 방문에 적은 다음 예정(그 뒤에 다녀왔거나 예정을 따로 적었으면 뺌. 전화는 예정을 채우지 않는다 = 업무관리 달력과 같은 규칙) */
 export function plannedVisits(visits: readonly Visit[]): { visit: Visit; day: string }[] {
   const out: { visit: Visit; day: string }[] = []
   for (const v of visits) {
     if (v.status === 'planned') out.push({ visit: v, day: v.day })
-    else if (v.status === 'done' && v.nextDay !== null) {
-      const covered = visits.some((o) => o.id !== v.id && o.clinicId === v.clinicId && o.status !== 'canceled' && o.day > v.day)
-      if (!covered) out.push({ visit: v, day: v.nextDay })
-    }
+    else if (v.status === 'done' && v.nextDay !== null && nextStands(v, visits)) out.push({ visit: v, day: v.nextDay })
   }
   return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
 }
@@ -190,7 +186,7 @@ export function todayList({ today, clinics, tasks, visits }: SituationInput): To
   // 기록을 한 번이라도 적기 시작한 뒤에만 '안 간 의원'을 말한다
   const away = (mine.length === 0 ? [] : clinics).flatMap((c): TodayItem[] => {
     if (plannedVisits(mine).some((p) => p.visit.clinicId === c.id && p.day >= today)) return []
-    const last = lastVisitOf(mine, c.id, today)
+    const last = lastVisitOf(mine, c.id, today)?.day ?? null
     const days = last === null ? null : diffDays(last, today)
     if (days !== null && days <= AWAY_DAYS) return []
     return [{ id: `away-${c.id}`, kind: 'away', clinicId: c.id, title: '방문할 때가 됐어요', text: days === null ? '컨설팅 기록이 아직 없어요' : `마지막 컨설팅 뒤 ${days}일 지났어요`, hand: null, day: last }]

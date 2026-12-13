@@ -29,6 +29,19 @@ describe('매출 변화 나눠 보기(decompose)', () => {
     expect(b[0]).toBeCloseTo(a[2], 6)
     expect(b[1]).toBeCloseTo(a[3], 6)
   })
+  it('AC-13205.3, AC-13206.3: 숫자가 안 들어온 날을 쉰 날로 보고 매출 까닭을 지어내지 않는다', () => {
+    // 하루 매출은 늘 같은데 10월 1~15일 숫자만 없다
+    const out = decompose(make((d) => (d <= '2026-10-15' ? null : { visits: 100, fresh: 10, revenue: 5_000_000 })), NOW, PREV)
+    if ('why' in out) throw new Error(out.why)
+    expect(out.missing.now).toBe(0)
+    expect(out.missing.prev).toBeGreaterThan(8)
+    expect(out.sentences).toEqual([])
+    expect(out.parts[0]!.name).toBe('숫자가 있는 날 수')
+    expect(out.holes).toContain(`${out.missing.prev}일`)
+    expect(out.parts.reduce((s, p) => s + p.won, 0)).toBe(out.total)
+    const whole = decompose(make(() => ({ visits: 100, fresh: 10, revenue: 5_000_000 })), NOW, PREV)
+    expect(whole).toMatchObject({ holes: null, missing: { now: 0, prev: 0 } })
+  })
   it('AC-13206.1: 한 요인만 바뀌면 그 몫에만 금액이 있다', () => {
     const out = decompose(make((d) => ({ visits: d < NOW.from ? 100 : 90, fresh: d < NOW.from ? 20 : 10, revenue: (d < NOW.from ? 100 : 90) * 50_000 })), NOW, PREV)
     if ('why' in out) throw new Error(out.why)

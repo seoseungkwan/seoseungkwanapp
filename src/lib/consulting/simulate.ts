@@ -25,6 +25,7 @@ export type Baseline = {
   freshPerMonth: number
   perFresh: number // 신환 한 분의 매출: 첫 방문 + 30일 안에 한 번 더(다시 온 비율만큼)
   labor: Known // 직원 급여 + 회사 부담금
+  noBurden: boolean // 직원 탭 급여에 회사 부담금이 없어 labor가 실제보다 작다
   costs: Record<Exclude<CostKey, 'staffPay'>, Known>
   varRate: number // 매출에 따라 느는 몫 = 재료비 ÷ 매출
 }
@@ -47,15 +48,18 @@ export function baselineOf(input: ClinicInput): Baseline | Why {
   const openDays = add((m) => m.sum.openDays)
   const cohort = { n: add((m) => m.sum.cohort[30].n), back: add((m) => m.sum.cohort[30].back) }
   const perVisit = add((m) => m.sum.pair.revenue) / add((m) => m.sum.pair.visits)
-  const last = months[n - 1].month
 
   const paid = months.flatMap((m) => {
     const cost = laborOfMonth(input, m.month)
-    return cost?.from === 'paid' ? [cost.won] : []
+    return cost?.from === 'paid' ? [cost] : []
   })
-  const typedLabor = costAt(input.costs, last)?.staffPay ?? null
-  const labor: Known = paid.length > 0 ? { won: Math.trunc(paid.reduce((s, w) => s + w, 0) / paid.length), from: 'actual' } : typedLabor !== null ? { won: typedLabor, from: 'typed' } : { won: null, from: 'missing' }
-  const row = costAt(input.costs, last)
+  // 회사 부담금을 적은 달이 있으면 그 달들만(섞으면 모자라게 나온다)
+  const full = paid.filter((c) => c.burden)
+  const used = full.length > 0 ? full : paid
+  // 비용은 지금 쓰는 값: 이번 달에 처음 적었어도 쓴다
+  const row = costAt(input.costs, now)
+  const typedLabor = row?.staffPay ?? null
+  const labor: Known = used.length > 0 ? { won: Math.trunc(used.reduce((s, c) => s + c.won, 0) / used.length), from: 'actual' } : typedLabor !== null ? { won: typedLabor, from: 'typed' } : { won: null, from: 'missing' }
   const costs = Object.fromEntries(OTHER.map((key) => [key, row?.[key] == null ? { won: null, from: 'missing' } : { won: row[key], from: 'typed' }])) as Baseline['costs']
   const perMonth = Math.trunc(revenue / n)
   return {
@@ -69,6 +73,7 @@ export function baselineOf(input: ClinicInput): Baseline | Why {
     freshPerMonth: add((m) => m.sum.fresh ?? 0) / n,
     perFresh: perVisit * (1 + (cohort.n > 0 ? cohort.back / cohort.n : 0)),
     labor,
+    noBurden: paid.length > 0 && full.length === 0,
     costs,
     varRate: rateOf(costs.material.won, perMonth),
   }
@@ -80,7 +85,7 @@ export type Typed = Partial<Record<CostKey, number>>
 export function withTyped(b: Baseline, typed: Typed): Baseline {
   const costs = { ...b.costs }
   for (const key of OTHER) if (typed[key] !== undefined) costs[key] = { won: typed[key], from: 'typed' }
-  return { ...b, costs, labor: typed.staffPay === undefined ? b.labor : { won: typed.staffPay, from: 'typed' }, varRate: rateOf(costs.material.won, b.revenue) }
+  return { ...b, costs, labor: typed.staffPay === undefined ? b.labor : { won: typed.staffPay, from: 'typed' }, noBurden: b.noBurden && typed.staffPay === undefined, varRate: rateOf(costs.material.won, b.revenue) }
 }
 
 // ── 가정 하나가 바꾸는 것 ─────────────────────────────────────

@@ -3,7 +3,7 @@ import { HOLIDAYS } from '@/lib/analytics/holidays'
 import type { ClinicInput, CostKey, DayRow } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { costAt, laborOfMonth, wonShort } from './metrics'
-import { isOpenRow, sumOf } from './period'
+import { isHole, isOpenRow, knownDays, sumOf } from './period'
 
 // 앞으로 예상(spec consulting REQ-13208, design.md §8). 모두 추정이다.
 // 하루 예상 = 지난 8주 같은 요일 가운데값 × 최근 흐름 × 작년 이맘때 흐름(둘 다 절반만 반영, 15% 넘게는 안 봄)
@@ -51,17 +51,18 @@ const span = (days: readonly DayRow[], { from, to }: DateRange) => days.filter((
 
 type Profile = { open: Set<number>; mid: Record<Key, Map<number, number>>; noise: Record<Key, number[]>; rows: DayRow[] }
 
-/** 요일마다 문 여는지(절반 넘게 열었는지)와 가운데값 · 그 값에서 벗어난 정도(비율) */
+/** 요일마다 문 여는지(아는 날의 절반 넘게 열었는지)와 가운데값 · 그 값에서 벗어난 정도(비율). 숫자가 안 들어온 날은 쉰 날로 세지 않는다 */
 function profileOf(input: ClinicInput, range: DateRange): Profile {
   const closed = new Set(input.facts?.closedDates ?? [])
   const usual = (day: string) => !holidays.has(day) && !closed.has(day)
   const first = input.series.days[0]?.day ?? range.to
   const rows = span(input.series.days, range).filter((r) => usual(r.day))
+  const known = knownDays(input.series.days)
   const open = new Set<number>()
   const mid: Profile['mid'] = { visits: new Map(), fresh: new Map(), revenue: new Map() }
   const noise: Profile['noise'] = { visits: [], fresh: [], revenue: [] }
   for (let weekday = 1; weekday <= 7; weekday++) {
-    const possible = eachDay({ from: first > range.from ? first : range.from, to: range.to }).filter((d) => weekdayOf(d) === weekday && usual(d)).length
+    const possible = eachDay({ from: first > range.from ? first : range.from, to: range.to }).filter((d) => weekdayOf(d) === weekday && usual(d) && !isHole(input.series, known, d, input.facts)).length
     const mine = rows.filter((r) => weekdayOf(r.day) === weekday)
     if (possible === 0 || mine.length * 2 < possible) continue
     open.add(weekday)

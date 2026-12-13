@@ -191,21 +191,22 @@ function kindsOf(series: ClinicSeries, range: DateRange, today: string): KindSum
   return [...kinds.values()].sort((a, b) => b.n - a.n)
 }
 
+/** 문 여는 날인데 숫자가 안 들어온 날인가. 불러온 기간 안인데 줄이 없으면 쉰 날이다 */
+export const isHole = (series: Pick<ClinicSeries, 'covers'>, known: ReadonlySet<string>, day: string, rule: OpenRule | null): boolean =>
+  !known.has(day) && expectedOpen(day, rule) && !series.covers.some((c) => c.from <= day && day <= c.to)
+
+/** 내원이나 매출을 아는 날 */
+export const knownDays = (rows: readonly DayRow[]): ReadonlySet<string> => new Set(rows.filter((r) => r.visits !== null || r.revenue !== null).map((r) => r.day))
+
 export function sumOf(series: ClinicSeries, range: DateRange, rule: OpenRule | null, today: string): Sum {
   const sum: Sum = {
     range, openDays: 0, missing: 0, roughDays: 0, visits: null, visitDays: 0, fresh: null, freshDays: 0, back: null, revenue: null, revenueDays: 0,
     pair: { days: 0, visits: 0, revenue: 0 }, split: null, cohort: { 7: emptyCohort(), 14: emptyCohort(), 30: emptyCohort() }, sunap: null,
     kinds: kindsOf(series, range, today),
   }
-  const known = new Set<string>()
-  for (const row of within(series.days, range)) {
-    if (row.visits !== null || row.revenue !== null) known.add(row.day)
-    addRow(sum, row, today)
-  }
-  for (const day of eachDay(range)) {
-    if (known.has(day) || compareYmd(day, today) >= 0 || !expectedOpen(day, rule)) continue
-    // 불러온 기간 안인데 줄이 없으면 쉰 날이다
-    if (!series.covers.some((c) => c.from <= day && day <= c.to)) sum.missing++
-  }
+  const rows = within(series.days, range)
+  for (const row of rows) addRow(sum, row, today)
+  const known = knownDays(rows)
+  for (const day of eachDay(range)) if (compareYmd(day, today) < 0 && isHole(series, known, day, rule)) sum.missing++
   return sum
 }

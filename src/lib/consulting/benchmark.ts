@@ -166,7 +166,7 @@ function laborBasis({ input, range }: Side): 'with' | 'without' | 'mixed' {
   const kinds = new Set(
     wholeMonths(range).flatMap((month) => {
       const cost = laborOfMonth(input, month)
-      return cost === null ? [] : [cost.from === 'paid' && input.facts?.pay.find((p) => p.month === month)?.employer != null ? ('with' as const) : ('without' as const)]
+      return cost === null ? [] : [cost.burden ? ('with' as const) : ('without' as const)]
     }),
   )
   return kinds.size === 1 ? [...kinds][0] : 'mixed'
@@ -468,7 +468,7 @@ export function clinicMask(all: readonly Pick<ClinicInput, 'clinic'>[], as: stri
 }
 
 /** 글에서 의원 이름(clinicMask)과 원장님 이름을 지운다 */
-export function nameMask(all: readonly ClinicInput[], clinicAs = ''): (text: string) => string {
+export function nameMask(all: readonly Pick<ClinicInput, 'clinic' | 'facts' | 'months'>[], clinicAs = ''): (text: string) => string {
   const people = all.flatMap(({ facts, months }) => [...(facts?.doctors ?? []), ...months.flatMap((m) => m.doctors)].map((d) => d.name.replace(/\s/g, ''))).filter((n) => n.length >= 2)
   const clinics = clinicMask(all, clinicAs)
   const doctors = swap(longFirst(people).map((w) => new RegExp(`${spaced(w)}\\s*(?:원장님|원장)?`, 'g')), '원장님')

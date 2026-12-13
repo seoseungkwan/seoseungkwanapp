@@ -30,6 +30,14 @@ describe('앞으로 예상(forecast)', () => {
     const days = [...open.days, ...HOLIDAYS.filter((d) => d > '2026-06-01' && d < TODAY && weekdayOf(d) < 7).map((day) => ({ ...row, day }))].sort((a, b) => (a.day < b.day ? -1 : 1))
     expect(christmas(makeInput({ series: { ...open, days }, today: TODAY }))).toBe(80)
   })
+  it('AC-13208.1: 한 달쯤 숫자가 안 들어와도 그 요일을 쉬는 날로 보지 않는다', () => {
+    const whole = ready(forecast(makeInput({ series: flat(), today: TODAY }), 30)).total.revenue.mid
+    const cut = { ...flat(), days: flat().days.filter((d) => d.day < '2026-10-26') }
+    expect(ready(forecast(makeInput({ series: cut, today: TODAY }), 30)).total.revenue.mid).toBe(whole)
+    // 일요일에 한 번 열었다고 일요일마다 여는 것은 아니다
+    const sunday = { ...flat(), days: [...flat().days, { ...flat().days[0]!, day: '2026-11-08' }].sort((a, b) => (a.day < b.day ? -1 : 1)) }
+    expect(ready(forecast(makeInput({ series: sunday, today: TODAY }), 30)).days.find((d) => d.day === '2026-11-22')?.visits).toBe(0)
+  })
   it('AC-13208.1: 범위가 낮게 ≤ 예상 ≤ 높게이고 흔들림이 크면 넓어진다', () => {
     let i = 0
     const noisy = makeSeries({ from: '2026-06-01', to: '2026-11-15', day: () => ({ visits: 50 + ((i++ * 7919) % 81), fresh: 10, revenue: 4_000_000 }) })

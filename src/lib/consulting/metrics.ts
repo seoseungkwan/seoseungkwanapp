@@ -83,6 +83,21 @@ export function changeOf(id: MetricId, now: number | null, prev: number | null):
   return { kind: unit === '%' ? 'point' : 'rate', value, good: better === null || value === 0 ? null : value > 0 === (better === 'up') }
 }
 
+/** 합이라 숫자가 빠진 날만큼 작아지거나 흔들리는 지표 */
+const TOTALS: ReadonlySet<MetricId> = new Set(['revenue', 'visits', 'fresh', 'back', 'openDays', 'laborRatio', 'revenuePerStaff', 'revenuePerDoctor', 'adPerFresh'])
+export const isTotal = (id: MetricId): boolean => TOTALS.has(id)
+
+/** 두 값을 그대로 견주면 안 되는 까닭. null = 견줘도 된다(AC-13205.3) */
+export function unfair(id: MetricId, now: Value, before: Value): string | null {
+  if (now.value === null || before.value === null) return null
+  if (isTotal(id) && now.missing + before.missing > 0)
+    return `숫자가 빠진 날이 ${[now.missing > 0 ? `이번 ${now.missing}일` : null, before.missing > 0 ? `견준 때 ${before.missing}일` : null].filter(Boolean).join(' · ')} 있어 합계는 견주지 않았어요`
+  if ((now.burden !== undefined || before.burden !== undefined) && (now.burden !== before.burden || now.burden === 'mixed')) return '회사 부담금이 든 달과 안 든 달이 섞여 견주지 않았어요'
+  return null
+}
+/** 그대로 견줘도 되는 때만 바뀐 정도 */
+export const fairChange = (id: MetricId, now: Value, before: Value): Change | null => (unfair(id, now, before) === null ? changeOf(id, now.value, before.value) : null)
+
 // ── 달 단위 자료 ──────────────────────────────────────────
 
 /** 그 달에 쓰는 비용 줄: 그 달이거나 그 앞 가장 가까운 줄 */
@@ -92,12 +107,18 @@ export function costAt(costs: readonly CostRow[], month: string): CostRow | null
   return found
 }
 
-/** 한 달 인건비. paid = 직원 탭 급여(+회사 부담금), typed = 적어 넣은 비용 */
-export function laborOfMonth(input: Pick<ClinicInput, 'facts' | 'costs'>, month: string): { won: number; from: 'paid' | 'typed' } | null {
+/** 비용을 새로 적을 때의 달: 다 찬 지난달부터 쓰게(그래야 지금 보는 지난달 셈에 바로 들어간다). 이번 달 줄이 이미 있으면 그 줄을 고친다 */
+export function costMonth(costs: readonly CostRow[], today: string): string {
+  const [last, newest] = [lastWholeMonth(today), costAt(costs, monthOf(today))]
+  return newest !== null && newest.month > last ? newest.month : last
+}
+
+/** 한 달 인건비. paid = 직원 탭 급여(+회사 부담금), typed = 적어 넣은 비용. burden = 회사 부담금이 들어 있음을 아는가 */
+export function laborOfMonth(input: Pick<ClinicInput, 'facts' | 'costs'>, month: string): { won: number; from: 'paid' | 'typed'; burden: boolean } | null {
   const pay = input.facts?.pay.find((p) => p.month === month)
-  if (pay && pay.staff > 0) return { won: pay.staff + (pay.employer ?? 0), from: 'paid' }
+  if (pay && pay.staff > 0) return { won: pay.staff + (pay.employer ?? 0), from: 'paid', burden: pay.employer !== null }
   const typed = costAt(input.costs, month)?.staffPay ?? null
-  return typed === null ? null : { won: typed, from: 'typed' }
+  return typed === null ? null : { won: typed, from: 'typed', burden: false }
 }
 
 /** 그 날 일하던 정규·계약 직원 수. 직원 탭에 사람이 없으면 null */
@@ -221,6 +242,7 @@ function monthly(id: MonthlyId, input: ClinicInput, range: DateRange): Value {
   const months = wholeMonths(range)
   if (months.length === 0) return no(WHOLE)
   const all = { top: 0, under: 0, days: 0, missing: 0, months: 0 }
+  const burdens = new Set<boolean>()
   for (const month of months) {
     const sum = sumOf(input.series, monthRange(month), input.facts, input.today)
     const pair = monthPair(id, input, month, sum)
@@ -230,9 +252,11 @@ function monthly(id: MonthlyId, input: ClinicInput, range: DateRange): Value {
     all.days += sum.openDays
     all.missing += sum.missing
     all.months++
+    if (id === 'laborCost' || id === 'laborRatio') burdens.add(laborOfMonth(input, month)!.burden)
   }
+  const burden = burdens.size === 0 ? {} : { burden: burdens.size > 1 ? ('mixed' as const) : burdens.has(true) ? ('in' as const) : ('out' as const) }
   if (all.months === 0) return no(NO_MONTHLY[id])
-  if (id === 'laborCost') return got(all.top, all.days, all.missing)
-  if (id === 'laborRatio') return got((all.top / all.under) * 100, all.days, all.missing)
+  if (id === 'laborCost') return { ...got(all.top, all.days, all.missing), ...burden }
+  if (id === 'laborRatio') return { ...got((all.top / all.under) * 100, all.days, all.missing), ...burden }
   return got(Math.trunc(all.top / all.under), all.days, all.missing)
 }

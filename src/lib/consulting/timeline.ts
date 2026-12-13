@@ -58,7 +58,7 @@ const isMeeting = (visit: Visit) => visit.kind !== 'call'
 const NEAR_DAYS = 3 // 정한 날보다 이만큼 먼저 다녀와도 그 방문으로 본다
 
 /** 방문에 적은 '다음 방문 예정'이 아직 살아 있는가. 그 뒤에 잡거나 다녀온 방문, 또는 더 새로 정한 다음 방문이 있으면 채워진 것이다 */
-function nextStands(visit: Visit, visits: readonly Visit[]): boolean {
+export function nextStands(visit: Visit, visits: readonly Visit[]): boolean {
   const { nextDay } = visit
   if (nextDay === null || visit.status === 'canceled') return false
   const near = addDays(nextDay, -NEAR_DAYS)

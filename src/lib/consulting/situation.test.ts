@@ -36,6 +36,13 @@ const all = (over: Partial<SituationInput> = {}): SituationInput => ({
 })
 
 describe('맨 위 숫자(summaryOf)', () => {
+  it('AC-13205.3: 며칠 숫자가 빠진 의원의 4주 증감은 하루 평균으로 맞춰 견준다', () => {
+    const flat = input(A, 100, 100)
+    const days = flat.series.days.filter((d) => d.day < '2026-12-10')
+    const one = all({ clinics: [A], inputs: { a: { ...flat, series: { ...flat.series, days } } } })
+    expect(summaryOf(one).revenue?.change?.value).toBeCloseTo(0, 6)
+    expect(clinicRows(one)[0]!.revenue.change?.value).toBeCloseTo(0, 6)
+  })
   it('AC-13210.1: 의원 수·상태별 수·4주 매출과 증감·신환·재진·열린 과제·늦은 과제', () => {
     const s = summaryOf(all({ tasks: [task({ id: '1', due: '2026-12-12' }), task({ id: '2', status: 'doing', due: '2026-12-13' }), task({ id: '3', status: 'done' }), task({ id: '4', status: 'dropped', due: '2026-12-01' })] }))
     expect(s.total).toBe(3)
@@ -105,6 +112,14 @@ describe('오늘 할 일(todayList)', () => {
   it('AC-13210.4: 다음 방문을 적은 뒤 이미 다녀왔으면 예정으로 다시 나오지 않는다', () => {
     const list = todayList(all({ visits: [visit({ id: 'v1', day: '2026-12-01', nextDay: '2026-12-14' }), visit({ id: 'v2', day: '2026-12-12' })] }))
     expect(list.filter((l) => l.kind === 'visitSoon')).toEqual([])
+  })
+  it('AC-13210.4: 전화는 다음 방문을 채우거나 마지막 방문이 되지 않는다', () => {
+    const call = (day: string) => visit({ id: 'call', kind: 'call', day, createdAt: '2026-12-05T00:00:00Z' })
+    const soon = todayList(all({ visits: [visit({ id: 'v1', day: '2026-12-01', nextDay: '2026-12-15' }), call('2026-12-05')] }))
+    expect(soon.find((i) => i.clinicId === 'a')).toMatchObject({ kind: 'visitSoon', day: '2026-12-15' })
+    const visits = [visit({ id: 'v1', day: '2026-09-01' }), call('2026-12-01')]
+    expect(todayList(all({ visits })).find((i) => i.clinicId === 'a')).toMatchObject({ kind: 'away', day: '2026-09-01' })
+    expect(clinicRows(all({ visits }))[0]!.lastVisit).toBe('2026-09-01')
   })
   it('AC-13210.4: 한 번도 간 적 없는 의원은 안 간 날을 지어내지 않고 기록이 없다고 한다', () => {
     const list = todayList(all({ visits: [visit({ clinicId: 'a', day: '2026-12-01' }), visit({ id: 'v2', clinicId: 'b', day: '2026-12-01' })] }))
