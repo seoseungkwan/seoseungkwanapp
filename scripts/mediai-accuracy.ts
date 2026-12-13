@@ -284,7 +284,8 @@ async function fromFile(path: string, out: string) {
       ...real,
       embed: async (texts: readonly string[]) => {
         const made = await real.embed(texts)
-        qvec = unpackVec(packVec(made[0]))
+        // 질문 값은 맨 처음 한 번이다. 그 뒤는 문장들의 값
+        qvec ??= unpackVec(packVec(made[0]))
         return made
       },
     }
@@ -330,9 +331,9 @@ async function main() {
     let fed = 0
     const ai = {
       ...real,
-      chat: async (messages: readonly ChatMessage[]) => {
+      chat: async (messages: readonly ChatMessage[], shape?: 'reply' | 'same') => {
         fed = messages.findLast((m) => m.content.startsWith('<메뉴얼>'))?.content.length ?? 0
-        const reply = await real.chat(messages)
+        const reply = await real.chat(messages, shape)
         raw.push(reply)
         return reply
       },

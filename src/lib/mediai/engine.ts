@@ -62,20 +62,24 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   if (!reply.found) return NONE
   const cites = citesOf(reply.answer, picked)
   const source = sourceOf(reply.line, picked)
-  // 질문과 가장 가까운 문장을 두고 다른 문장으로 답했거나 값을 물었는데 값이 없으면, 다른 이야기일 수 있다. 한 번 되묻는다
-  if (source && ((closest.length > 0 && !source.quotes.includes(closest[0])) || noPrice(question, reply.answer))) {
-    const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line)]
-    if (!readSame(await ai.chat(again, 'same'))) return { kind: 'check', answer: '', cites: [source] }
+  // 질문과 가장 가까운 문장을 두고 다른 문장으로 답했거나(원문에 없는 문장을 적었어도) 값을 물었는데 값이 없으면, 다른 이야기일 수 있다. 한 번 되묻는다
+  if ((closest.length > 0 && !source?.quotes.includes(closest[0])) || noPrice(question, reply.answer)) {
+    const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line || reply.answer)]
+    // 되묻다 AI가 멈췄으면 답을 처음부터 다시 만들지 않는다
+    if (!(await ai.chat(again, 'same').then(readSame, () => false))) return { kind: 'check', answer: '', cites: source ? [source] : cites }
   }
   if (strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked)) return { kind: 'check', answer: '', cites }
   // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
-  if (flippedNot(reply.answer, picked) || lostNot(reply.answer, source?.quotes ?? []))
+  // (바꿔 옮겼으면 답과 가장 겹치는 문장에 견준다)
+  if (flippedNot(reply.answer, picked) || lostNot(reply.answer, (source ?? cites[0])?.quotes ?? []))
     return source ? { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${source.quotes.join(' ')}”`, cites: [source] } : { kind: 'check', answer: '', cites }
   // 작은 모델이 빠뜨린 조건은 다시 묻지 않고 원문을 그대로 덧붙인다
-  const missed = missedLine(reply.answer, picked)
+  // AI에게 줄만 골라 준 꼭지는 원래 글에서 본다(골라낸 줄끼리는 이어진 글이 아니다)
+  const whole = picked.map((p) => withoutOrders(sections.find((s) => s.id === p.id) ?? p))
+  const missed = missedLine(reply.answer, whole)
   const full = `${reply.answer}\n메뉴얼에는 이 말도 있어요: “${missed}”`
   if (missed === null || full.length > ANSWER_MAX) return { kind: 'answer', answer: reply.answer, cites }
-  return { kind: 'answer', answer: full, cites: citesOf(full, picked) }
+  return { kind: 'answer', answer: full, cites: citesOf(full, whole) }
 }
 
 class AiError extends Error {}

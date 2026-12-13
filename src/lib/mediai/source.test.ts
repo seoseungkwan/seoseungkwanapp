@@ -15,7 +15,8 @@ function words(file: string): { names: Set<string>; texts: string[] } {
   const names = new Set<string>()
   const texts: string[] = []
   const walk = (node: ts.Node) => {
-    if (ts.isIdentifier(node)) names.add(node.text)
+    // pdf.js가 정한 이름의 칸(read/pdf.ts의 fetch = 늘 거절)은 부르는 것이 아니다. 부르는 곳(x.fetch · fetch())은 그대로 센다
+    if (ts.isIdentifier(node) && !(ts.isClassElement(node.parent) && node.parent.name === node)) names.add(node.text)
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) texts.push(node.text)
     ts.forEachChild(node, walk)
   }

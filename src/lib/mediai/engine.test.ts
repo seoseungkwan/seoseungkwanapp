@@ -25,7 +25,9 @@ function fakeAi(over: Partial<Ollama> = {}) {
     },
     chat: async (messages, shape) => {
       asked.push([...messages])
-      return over.chat ? over.chat(messages, shape) : reply('진단서는 2만 원이에요.')
+      // 되묻기를 따로 정하지 않은 시험에서는 늘 맞다고 한다
+      if (shape === 'same' && (over.chat?.length ?? 0) < 2) return '{"same": true}'
+      return over.chat ? over.chat(messages, shape) : reply('진단서는 2만 원이에요.', true, '진단서는 2만 원이다.')
     },
     ...(over.ready ? { ready: over.ready } : {}),
   }
@@ -126,6 +128,45 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
     const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": false}' : reply('35분쯤 걸려요.', true, line)) })
     expect(await answerOne('물리치료 얼마예요', book, ai)).toEqual({ kind: 'check', answer: '', cites: [{ id: 'paper', quotes: [line] }] })
     expect(asked).toHaveLength(2)
+  })
+
+  it('AC-13003.3: AI가 옮긴 문장이 원문에 없으면 가장 가까운 문장으로 답했는지 알 수 없으니 되묻는다', async () => {
+    const asking = async (same: boolean, line: string) => {
+      const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? JSON.stringify({ same }) : reply('건물 지하 2층에 대요.', true, line)) })
+      return { got: await answerOne('주차 자리 어디예요', [BOOK[1]], ai), times: asked.length }
+    }
+    for (const line of ['', '주차장은 옥상이다.']) {
+      expect(await asking(false, line)).toMatchObject({ got: { kind: 'check', answer: '', cites: [{ id: 'park' }] }, times: 2 })
+      expect(await asking(true, line)).toMatchObject({ got: { kind: 'answer' }, times: 2 })
+    }
+  })
+
+  it('AC-13003.3: 원문을 바꿔 옮기며 뒤집은 답도 보내지 않는다', async () => {
+    const book = [{ ...BOOK[0], title: '산재 환자', body: '산재 환자는 도수치료를 받지 않는다.' }]
+    const { ai } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : reply('산재 환자는 도수치료를 받아요.', true, '산재 환자도 도수치료를 받는다.')) })
+    expect(await answerOne('산재 환자 도수 돼요', book, ai)).toMatchObject({ kind: 'check', answer: '', cites: [{ id: 'paper' }] })
+  })
+
+  it('AC-13003.3: 되묻다가 AI가 멈추면 이미 나온 답을 다시 만들지 않고 확인 필요로 보낸다', async () => {
+    const { ai, asked } = fakeAi({
+      embed: twoLines,
+      chat: async (_, shape) => (shape === 'same' ? Promise.reject(new Error('느림')) : reply('가족관계증명서를 봐요.', true, other)),
+    })
+    expect(await answerOne('진단서 받으러 왔어요', proxy, ai)).toMatchObject({ kind: 'check', answer: '', cites: [{ id: 'paper', quotes: [other] }] })
+    expect(asked).toHaveLength(2)
+  })
+
+  it('AC-13003.4: 줄만 골라 준 꼭지도 원래 글에서 바로 다음 조건을 찾아 덧붙인다', async () => {
+    // 첫 꼭지보다 멀어 질문과 겹치는 줄만 AI에게 간다
+    const book = [
+      { ...BOOK[0], title: '골밀도 검사 하는 날', body: '골밀도 검사는 화요일에 한다.' },
+      { ...BOOK[1], title: '값', body: '골밀도 검사 값은 4만 5천 원이다. 다만 산재 환자에게는 돈을 받지 않는다. 우산은 접수대에서 빌려준다.', vec: unpackVec(packVec([0.55, 0.83, 0, 0, 0, 0, 0, 0])) },
+    ]
+    const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : reply('골밀도 검사 값은 4만 5천 원이에요.', true, '골밀도 검사 값은 4만 5천 원이다.')) })
+    const got = await answerOne('골밀도 검사 값 얼마예요', book, ai)
+    expect(asked[0].at(-1)!.content).toContain('골밀도 검사 값은 4만 5천 원이다.')
+    expect(asked[0].at(-1)!.content).not.toContain('산재 환자')
+    expect(got.answer).toBe('골밀도 검사 값은 4만 5천 원이에요.\n메뉴얼에는 이 말도 있어요: “다만 산재 환자에게는 돈을 받지 않는다.”')
   })
 
   it('AC-13003.3: 답이 빠뜨린 조건은 원문 문장을 그대로 덧붙이고 근거에도 넣는다', async () => {
@@ -409,7 +450,7 @@ describe('startEngine: AI 컴퓨터 되풀이', () => {
       ai: {
         chat: async (messages) => {
           if (messages.some((m) => m.content.includes('독이 든'))) throw new Error('꺼짐')
-          return reply('진단서는 2만 원이에요.')
+          return reply('진단서는 2만 원이에요.', true, '진단서는 2만 원이다.')
         },
       },
     })

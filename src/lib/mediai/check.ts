@@ -200,14 +200,20 @@ export function mixedRows(answer: string, question: string, picked: readonly Ind
 
 // ── 뒤집힌 말 ────────────────────────────────────────
 
-const NOT = /(?:안|못)\s|않|말[고아]|마세|마요|없|금지/
+/** 하지 말라는 말. '동안'의 안은 아니다 */
+const NOT = /(?<![가-힣])(?:안|못)(?:\s|[되돼된될하해한])|않|말[고아]|마세|마요|없|금지/
+/** 하지 말라는 말이 아니라 조건인 말: 없으면 · 않으면 · 예약 없이 · 열이 안 내리면 */
+const WHEN_NOT = /(?:없|않)으면|못하면|없이|없을\s때\S*|(?<![가-힣])(?:안|못)\s[가-힣]+면(?![가-힣])/g
 
-/** 보내 → 보내 · 보낸(다), 빌려주 → 빌려주 · 빌려준(다) · 빌려줘 */
+/** 보내 → 보내 · 보낸(다), 빌려주 → 빌려주 · 빌려준(다) · 빌려줘, 마시 → 마시 · 마신(다) · 마셔 */
 function formsOf(word: string): string[] {
-  const last = word.charCodeAt(word.length - 1)
+  const last = word.charCodeAt(word.length - 1) - 0xac00
   const head = word.slice(0, -1)
-  const open = (last - 0xac00) % 28 === 0
-  return [word, ...(open ? [head + String.fromCharCode(last + 4)] : []), ...(word.endsWith('주') ? [`${head}줘`] : [])]
+  const open = last % 28 === 0
+  const at = (code: number) => head + String.fromCharCode(0xac00 + code)
+  // 받침 없이 ㅣ로 끝나면 ㅕ로 바뀐다(한 소리 = 가운뎃소리 21개 × 받침 28개)
+  const bent = open && Math.floor(last / 28) % 21 === 20 ? [at(last - 14 * 28)] : []
+  return [word, ...(open ? [at(last + 4)] : []), ...bent, ...(word.endsWith('주') ? [`${head}줘`] : [])]
 }
 
 /** 원문은 '막아서지 말고'인데 답은 '막아서'라고 한 것처럼, 하지 말라는 일을 하라고 뒤집었나 */
@@ -219,8 +225,8 @@ export function flippedNot(answer: string, picked: readonly IndexedSection[]): b
   return [...banned].some((word) => !answer.includes(`${word}지`) && told(answer, word) && !told(source, word))
 }
 
-/** 옮긴 문장은 '막지 말고' · '받지 않는다'인데 답에는 안 · 않 · 없이 하나도 없나('없으면' · '안 되면' 같은 조건은 세지 않는다) */
-export const lostNot = (answer: string, lines: readonly string[]) => lines.some((l) => FORBIDS.test(l)) && !NOT.test(answer)
+/** 옮긴 문장은 '막지 말고' · '받지 않는다'인데 답에는 안 · 않 · 없이 하나도 없나(두 쪽 모두 '없으면' · '안 되면' 같은 조건은 세지 않는다) */
+export const lostNot = (answer: string, lines: readonly string[]) => lines.some((l) => FORBIDS.test(l)) && !NOT.test(answer.replace(WHEN_NOT, ' '))
 const FORBIDS = /지\s?(?:말|않)고|(?:지\s?(?:않|못|말)\S*|없다|없어요|안 (?:된다|돼요)|금지\S*)[\s.]*$/
 
 /** 얼마냐고 물었는데 답에 돈 이야기가 없나 */
