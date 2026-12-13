@@ -32,7 +32,7 @@ type Priced = {
 }
 
 /** '머리글: 값, 머리글: 값' · '이름 / 값' 줄의 칸들. 표 줄이 아니면 null */
-function cellsOf(line: string): Cell[] | null {
+export function cellsOf(line: string): Cell[] | null {
   const cells = line.split(/,\s(?=[^:,]{1,30}:\s)/).map((part) => /^([^:]{1,30}):\s(.+)$/.exec(part.trim()))
   if (cells.length > 1 && cells.every((c) => c !== null)) return cells.map((c) => ({ head: c![1].trim(), text: c![2].trim() }))
   const parts = line.split(' / ').map((p) => p.trim()).filter(Boolean)

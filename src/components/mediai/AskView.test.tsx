@@ -249,6 +249,21 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     await put('독감 주사 값?')
     expect(flow().textContent).toBe(`독감 주사 값?독감 주사 가격은 4만 원이에요.찾은 곳 가짜 비급여표.xlsx > 예방 주사근거 ${FLU}`)
     expect(marks()).toEqual([FLU])
+    expect(paper().textContent).toContain(FLU)
+    expect(paper().textContent).not.toContain('폐렴')
+  })
+
+  it('AC-13005.8: 표가 여러 꼭지로 나뉘어 있어도 근거 줄과 표 이름 · 글만 보이고 다른 줄은 보이지 않는다', async () => {
+    const FLU = '항목: 독감 주사, 가격: 4만 원'
+    const doc = { docId: 'd3', docName: '가짜 비급여표.xlsx', title: '예방 주사' }
+    sections.mockResolvedValue([
+      { ...doc, id: 'p1', body: '2026년 주사 가격\n항목: 폐렴 주사, 가격: 13만 원' },
+      { ...doc, id: 'p2', body: `2026년 주사 가격\n항목: 대상포진 주사, 가격: 18만 원\n${FLU}\n주사는 2층에서 맞는다.` },
+    ])
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '독감 주사 가격은 4만 원이에요.', cites: [{ id: 'p2', quotes: [FLU] }] }))
+    await show()
+    await put('독감 주사 값?')
+    expect(paper().querySelector('[data-body]')!.textContent).toBe(`2026년 주사 가격\n${FLU}\n주사는 2층에서 맞는다.`)
   })
 
   it('AC-13005.8: 물은 항목의 가격이 없으면 그 글을 그대로 보이고 담당자에게 남길 수 있다', async () => {

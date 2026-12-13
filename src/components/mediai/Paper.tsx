@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef } from 'react'
 import { look } from '@/components/library/look'
+import { cellsOf } from '@/lib/mediai/price'
 import type { Cite, Section } from '@/types/mediai'
 import { AGAIN, ASK, READ_FAILED } from './texts'
 
@@ -34,7 +35,21 @@ export function papersOf(sections: readonly Section[], cites: readonly Cite[]): 
     paper.parts[at - from].quotes.push(...quotes)
     papers.set(key, paper)
   }
-  return [...papers.values()]
+  return [...papers.values()].map(onlyRow)
+}
+
+/** 근거가 표의 줄이면 같은 꼭지의 다른 표 줄은 뺀다(독감 값 옆에 폐렴 값이 보이지 않게) */
+function onlyRow(paper: Paper): Paper {
+  const rowsOf = (body: string) => body.split('\n').filter((line) => cellsOf(line) !== null)
+  const cited = ({ body, quotes }: Paper['parts'][number]) => rowsOf(body).filter((row) => quotes.some((q) => q !== '' && (row.includes(q) || q.includes(row))))
+  if (paper.parts.every((part) => cited(part).length === 0)) return paper
+  const parts = paper.parts.flatMap((part) => {
+    const rows = rowsOf(part.body)
+    const keep = cited(part)
+    if (rows.length > 0 && keep.length === 0 && part.quotes.length === 0) return []
+    return [{ ...part, body: part.body.split('\n').filter((line) => !rows.includes(line) || keep.includes(line)).join('\n') }]
+  })
+  return { ...paper, parts }
 }
 
 /** 본문을 칠할 글과 아닌 글로 차례대로 나눈다. 겹치는 자리는 하나로 잇는다 */
