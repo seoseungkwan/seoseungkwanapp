@@ -10,6 +10,10 @@ const KINDS: Record<string, SamKind> = { H010: '건강보험', H011: '의료급�
 const POS: Record<string, SamDx['pos']> = { B1: '주', B2: '부', B3: '배제' }
 /** 사람 줄에서 수진자 이름이 시작하는 자리(20바이트). 바로 뒤 13바이트가 주민번호다 */
 const NAME_AT: Record<SamKind, number> = { 건강보험: 105, 의료급여: 105, 자동차보험: 99 }
+/** 머리줄에서 명세서 수가 끝나는 자리(오른쪽 맞춤). 실제 파일 아홉 개에서 읽은 수와 같았다 */
+const SAID_END: Record<SamKind, number> = { 건강보험: 47, 의료급여: 47, 자동차보험: 49 }
+/** 원외처방 줄의 본인부담 글자: U 전액 · V 보훈 전액 · W 비급여. 나머지(빈칸 · A · B · D · E · F)는 급여다 */
+const SELF_PAY = /^[UVW]/
 const CODE = /^(?:[A-Z]{1,2}\d{3,}[A-Z0-9]*|\d{9})$/
 const PERSON = /[^\d\x20][^\d]{19}\d{13}/
 
@@ -42,7 +46,8 @@ export function parseSam(bytes: Uint8Array): SamFile | null {
   const korean = new TextDecoder('euc-kr')
   const claims = new Map<string, SamClaim>()
 
-  for (const line of splitLines(bytes).slice(1)) {
+  const [first, ...lines] = splitLines(bytes)
+  for (const line of lines) {
     const text = ascii(line)
     const key = text.slice(0, 15)
     if (line.length < 20 || !/^\d{15}$/.test(key)) continue
@@ -73,14 +78,15 @@ export function parseSam(bytes: Uint8Array): SamFile | null {
       const [, qty, count, , amt] = text.slice(35, 110).trim().split(/\s+/).map(Number)
       claim.items.push({ code, qty: round4((qty / 100) * count) || 0, amt: amt || 0, full: type[1] === 'U', out: false })
     } else if (type === 'D2') {
-      // … + 코드 9자리 + 1회 투약량(1/10000) + 1일 횟수 + 일수
-      const found = /(\d{9})\s+(\d{4,})\s+(\d+)\s+(\d+)\D*$/.exec(text.slice(17, 80))
-      if (found) claim.items.push({ code: found[1], qty: round4((Number(found[2]) / 10_000) * Number(found[3])), amt: 0, full: false, out: true })
+      // … + 코드 9자리 + 1회 투약량(1/10000) + 1일 횟수 + 일수 + 본인부담 글자
+      const found = /(\d{9})\s+(\d{4,})\s+(\d+)\s+(\d+)(\D*)$/.exec(text.slice(17, 80))
+      if (found) claim.items.push({ code: found[1], qty: round4((Number(found[2]) / 10_000) * Number(found[3])), amt: 0, full: SELF_PAY.test(found[5]), out: true })
     } else if (type[0] === 'E') {
       const memo = /^\s*\d*([A-Z]{2}\d{3})([\s\S]*)$/.exec(korean.decode(line.subarray(17)))
       if (memo) claim.memos.push(`${memo[1]} ${memo[2].trim()}`.trim())
     }
   }
   const list = [...claims.values()].filter((claim) => claim.date && (claim.items.length > 0 || claim.dx.length > 0))
-  return list.length ? { kind, institution: head[3], claims: list } : null
+  const said = /\s(\d{1,6})$/.exec(ascii(first.subarray(0, SAID_END[kind])))
+  return list.length ? { kind, institution: head[3], claims: list, ...(said ? { said: Number(said[1]) } : {}) } : null
 }

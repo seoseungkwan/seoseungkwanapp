@@ -10,7 +10,7 @@
 - `lib/precheck/sam/rules.ts` `samRules(file): {file, used, skipped}`. 돌릴 수 있는 규칙만 남긴 규칙표. 부위를 따지는 규칙 번호 집합도 준다.
 - `lib/precheck/sam/pairs.ts`: 병원 짝과 깎인 처방.
 - `lib/precheck/sam/sites.ts`: 부위 맞춤표(`SITE_PAIRS`: 부목 · 석고붕대 · 엑스레이 · 견인)와 상병 앞자리 → 부위.
-- `lib/precheck/data/dxNeeds.json`: 약 상병표(성분 정규식 · 쓰임 · 상병 앞자리 · 고시 · 허가사항 주소)와 상병 이름(통계청 분류 이름). 공개 자료만 담는다.
+- `lib/precheck/sam/dxNeeds.json`: 약 상병표(성분 정규식 · 쓰임 · 상병 앞자리 · 고시 · 허가사항 주소)와 상병 이름(통계청 분류 이름). 공개 자료만 담는다.
 - `lib/precheck/sam/needs.ts` `samNeeds(tables, car)`: 처방마다 있어야 할 상병(`SamNeed`) 한 곳. 급여기준(점검 규칙 `required_dx` · `dx_site_match`) · 허가사항(약 상병표) · 부위 맞춤 · 갈래 맞춤을 합쳐 점검 · 파일의 처방 목록 · 찾기가 같이 쓴다.
 - `lib/precheck/sam/check.ts` `checkSam(files, tables, settings, sam): SamResult`. 기존 `runRules`를 그대로 부른 뒤 짝 · 깎인 처방을 더하고 묶고 줄 세운다.
 - `lib/precheck/sam/notice.ts` `readNotice(bytes, pick?, claims)`: `xlsx`로 첫 자료 시트를 읽어 머리글을 찾는다.

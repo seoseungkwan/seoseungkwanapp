@@ -22,7 +22,8 @@ export type SamClaim = {
   items: SamItem[]
   memos: string[]
 }
-export type SamFile = { kind: SamKind; institution: string; claims: SamClaim[] }
+/** said = 머리줄에 적힌 명세서 수(못 읽으면 없음). 파일이 잘렸는지 본다 */
+export type SamFile = { kind: SamKind; institution: string; claims: SamClaim[]; said?: number }
 
 /** 병원이 더한 처방-상병 짝. need = 이 상병이 있어야 함, ok = 이 상병이면 괜찮음 */
 export type SamPair = { code: string; dx: string[]; mode: 'need' | 'ok' }
@@ -31,7 +32,8 @@ export type SamCut = { code: string; reason: string; dx3: string; n: number; amt
 export type SamSettings = { pairs: SamPair[]; cuts: SamCut[] }
 
 // ── 화면으로 보내는 보기 모양 ─────────────
-export type SamFileView = { kind: SamKind; claims: number; from: string; to: string }
+/** said = 파일에 적힌 명세서 수. 읽은 수(claims)보다 클 때만 있다 */
+export type SamFileView = { kind: SamKind; claims: number; from: string; to: string; said?: number }
 export type SamClaimView = {
   key: string
   no: string
@@ -53,7 +55,9 @@ export type SamNeed = {
   also?: { code: string; name: string }[]
   /** 청구할 때 알아 둘 한 줄(약만) */
   tip?: string
-  from: '급여기준' | '허가사항' | '부위' | '갈래'
+  /** 급여기준이 허가보다 좁은 약. use · dx는 급여되는 것만 있다 */
+  narrow?: true
+  from: '급여기준' | '허가사항' | '부위' | '갈래' | '우리 의원 짝'
   basis: Basis[]
 }
 /** 올린 파일에 나온 처방 하나. n = 나온 줄 수, needs가 비면 있어야 할 상병이 아직 정해지지 않은 처방이다 */

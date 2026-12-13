@@ -11,7 +11,7 @@ import type { Sam } from './useSam'
 // 처방마다 있어야 할 상병(specs/sam-check AC-13006.6 · AC-13006.7): 찾기와 올린 파일에 나온 처방. 환자 정보는 없다
 
 const STEP = 10
-const FROM: Record<SamNeed['from'], string> = { 급여기준: '심평원 급여기준', 허가사항: '식약처 허가사항', 부위: '처방 부위로 맞춘 표', 갈래: '처방 이름으로 맞춘 표' }
+const FROM: Record<SamNeed['from'], string> = { 급여기준: '심평원 급여기준', 허가사항: '식약처 허가사항', 부위: '처방 부위로 맞춘 표', 갈래: '처방 이름으로 맞춘 표', '우리 의원 짝': '우리 의원이 더한 짝' }
 const isWebLink = (url: string | undefined): url is string => url !== undefined && /^https?:\/\//.test(url)
 
 export function FindNeeds({ sam }: { sam: Sam }) {

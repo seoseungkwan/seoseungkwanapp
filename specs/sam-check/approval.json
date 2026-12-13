@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "sam-check",
-  "approved_at": "2026-12-13T04:44:15Z",
+  "approved_at": "2026-12-13T05:28:40Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "85f0d9beb33f68dfeb49aa12f0d657ed790cb9313a1434f02db4b6fbbe86de82",
+  "spec_sha256": "ce7605a5300ec404b40c6bbda66133b2e52c491c150f00619626d68c2b304e05",
   "scope": [
     ".gitignore",
     "CLAUDE.md",
@@ -33,9 +33,9 @@
     "src/components/erp/uis/useFileDrop.ts",
     "src/lib/errors.test.ts",
     "src/lib/errors.ts",
-    "src/lib/precheck/data/dxNeeds.json",
     "src/lib/precheck/sam/check.test.ts",
     "src/lib/precheck/sam/check.ts",
+    "src/lib/precheck/sam/dxNeeds.json",
     "src/lib/precheck/sam/excel.test.ts",
     "src/lib/precheck/sam/excel.ts",
     "src/lib/precheck/sam/month.test.ts",

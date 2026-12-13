@@ -3,7 +3,7 @@ import type { SamResult } from '@/types/sam'
 
 // 걸린 명세서 엑셀(AC-13005.6) [환자 자료 구역]. Worker 안에서 만들어 바이트만 화면에 넘기고 이 PC에 내려받는다. 글자는 수식이 되지 않는다(aoa_to_sheet)
 
-const HEAD = ['등급', '까닭', '보험', '명세서', '이름', '진료일', '상병', '걸린처방', '금액', '내용', '있어야할상병', '고치는법']
+const HEAD = ['등급', '까닭', '보험', '명세서', '이름', '진료일', '상병', '걸린처방', '금액', '내용', '있어야할상병(실제로 있을 때만)', '고치는법']
 const WIDTH = [10, 40, 12, 9, 12, 12, 24, 24, 11, 50, 50, 70]
 
 export function samWorkbook(result: SamResult): ArrayBuffer {

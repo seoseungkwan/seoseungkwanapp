@@ -128,6 +128,14 @@ function FileBar({ sam, result }: { sam: Sam; result: SamResult }) {
             {file.kind} {count(file.claims)}건 · 진료일 {file.from} ~ {file.to}
           </li>
         ))}
+        {result.files.map(
+          (file, index) =>
+            file.said !== undefined && (
+              <li key={`said-${index}`} className="text-warning">
+                {file.kind} 파일에는 명세서 {count(file.said)}건이라고 적혀 있는데 {count(file.claims)}건만 읽었어요. 파일을 다시 만들어 올려 주세요.
+              </li>
+            ),
+        )}
         {sam.bad.length > 0 && <li className="text-warning">청구 파일이 아니어서 뺐어요: {sam.bad.join(', ')}</li>}
       </ul>
       {sam.busy === 'check' && (

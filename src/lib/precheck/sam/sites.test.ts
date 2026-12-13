@@ -41,6 +41,11 @@ describe('부위가 이름에 있는 처방의 부위 맞춤', () => {
       expect([look(code, ok), look(code, bad)], `${code} ${ok} ${bad}`).toEqual(['맞음', '알림'])
   })
 
+  it('AC-13006.2 가슴 통증으로 찍은 갈비뼈 엑스레이는 맞는 것으로 본다', () => {
+    for (const ok of ['R071', 'R073', 'R074', 'S223', 'M940']) expect(look('G3501', ok), ok).toBe('맞음')
+    expect(look('G3501', 'M170')).toBe('알림')
+  })
+
   it('AC-13006.2 엑스레이 · 견인: 찍은 부위의 상병이 있어야 한다(장수 · 산정코드와 상관없음)', () => {
     for (const [code, ok, bad] of [
       ['G4104', 'M542', 'M5456'],

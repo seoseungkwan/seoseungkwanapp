@@ -1,4 +1,4 @@
-import dxNeeds from '@/lib/precheck/data/dxNeeds.json'
+import dxNeeds from './dxNeeds.json'
 import { createRun, type Run } from '@/lib/precheck/rules/run'
 import type { RuleParams, Target } from '@/lib/precheck/rules/types'
 import type { Basis, RuleDef, Tables } from '@/types/precheck'
@@ -13,7 +13,7 @@ import { SITE_PAIRS, siteMiss, siteOf, sitesOf, type SitePair } from './sites'
 // 점검(check.ts) · 파일의 처방 목록 · 찾기가 같은 표를 쓴다
 
 type Notice = { title: string; number: string; effective: string; url: string }
-type Drug = { key: string; match: string; ko: string; group: string; use: string; dx: string[]; show: string[]; notice: Notice | null; source: { title: string; url: string }; tip: string }
+type Drug = { key: string; match: string; ko: string; group: string; use: string; dx: string[]; show: string[]; notice: Notice | null; source: { title: string; url: string }; tip: string; narrow?: boolean }
 const TABLE = dxNeeds as { names: Record<string, string>; drugs: Drug[] }
 
 /** 상병 앞자리 → 보여 줄 코드와 이름 */
@@ -31,6 +31,7 @@ const DRUGS = TABLE.drugs.map((drug) => {
   const also = dxList(drug.dx.filter((code) => !drug.show.includes(code)))
   if (also.length) need.also = also
   if (drug.tip) need.tip = drug.tip
+  if (drug.narrow) need.narrow = true
   return { match: new RegExp(drug.match), prefixes: drug.dx, need }
 })
 type DrugNeed = (typeof DRUGS)[number]
@@ -113,14 +114,32 @@ export function needMiss(code: string, ingredient: string, dx: readonly SamDx[])
 
 type Line = Parameters<Run['matchTarget']>[0]
 export type Needs = ReturnType<typeof samNeeds>
-/** tables.rules는 돌릴 규칙만 남긴 표(samRules)다 */
-export function samNeeds(tables: Tables) {
+/** 우리 의원이 더한 짝도 같은 모양으로 낸다. 화면이 '실제로 있는 상병일 때만'을 함께 보인다 */
+export const pairNeed = (code: string, name: string, dx: readonly string[]): SamNeed => ({
+  id: `NEED:${code}`,
+  name: name || code,
+  kind: '우리 의원 짝',
+  use: '우리 의원 기준으로 이 상병이 있어야 해요',
+  dx: dx.map((item) => ({ code: item, name: dxName(item) })),
+  from: '우리 의원 짝',
+  basis: own('우리 의원이 더한 짝'),
+})
+
+/** tables.rules는 돌릴 규칙만 남긴 표(samRules)다. car = 자동차보험: 건강보험 급여 얘기를 빼고 본다 */
+export function samNeeds(tables: Tables, car = false) {
   const rules = tables.rules.rules.map(ruleNeed).filter((item) => item !== null)
   // 고시로 바뀐 규칙은 같은 번호가 여러 판이다. 뒤의 것이 새 판이다
   const byRule = new Map(rules.map(({ need }) => [need.id.slice(5), need]))
   const ingredientOf = (code: string) => (Object.hasOwn(tables.drugInfo.map, code) ? String(tables.drugInfo.map[code][2] ?? '') : '')
   return {
-    ingredientOf,
+    /** 명세서의 처방 하나가 어긋났는가 */
+    miss(code: string, dx: readonly SamDx[]): NeedMiss | null {
+      const found = needMiss(code, ingredientOf(code), dx)
+      if (!found || !car) return found
+      if (found.need.narrow) return null
+      const { tip, ...need } = found.need
+      return tip ? { ...found, need: { ...need, id: `${need.id}:car`, name: `${need.name}(자동차보험)` } } : found
+    },
     ofRule: (id: string) => byRule.get(id),
     /** 처방 한 줄에 있어야 할 상병들(급여기준 먼저) */
     of(run: Run, line: Line, code: string): SamNeed[] {

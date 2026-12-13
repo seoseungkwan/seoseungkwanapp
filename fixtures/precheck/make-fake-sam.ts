@@ -6,7 +6,7 @@ export type FakeClaim = {
   date: string // YYYYMMDD
   dx: [code: string, pos: '1' | '2' | '3'][]
   items: { code: string; price?: number; qty?: number; cnt?: number; days?: number; hang?: string }[]
-  out?: { code: string; qty?: number; cnt?: number; days?: number }[]
+  out?: { code: string; qty?: number; cnt?: number; days?: number; pay?: string }[]
   memos?: string[]
 }
 type Form = 'H010' | 'H011' | 'C010'
@@ -33,10 +33,10 @@ const left = (text: string, width: number) => {
 }
 const right = (value: string | number, width: number) => left(String(value).padStart(width), width)
 
-export function fakeSam(claims: FakeClaim[], form: Form = 'H010', opts: { billNo?: string; newline?: string } = {}): Uint8Array {
+export function fakeSam(claims: FakeClaim[], form: Form = 'H010', opts: { billNo?: string; newline?: string; said?: number } = {}): Uint8Array {
   const bill = opts.billNo ?? '2026120001'
   const car = form === 'C010'
-  const lines: number[][] = [left(`${bill}${form}999999992026 11`, 300)]
+  const lines: number[][] = [[...left(`${bill}${form}999999992026 11`, car ? 41 : 39), ...right(opts.said ?? claims.length, 8), ...left('', 250)]]
   claims.forEach((claim, i) => {
     const key = `${bill}${String(i + 1).padStart(5, '0')}`
     const put = (type: string, ...parts: number[][]) => lines.push([...left(key + type, 17), ...parts.flat()])
@@ -51,7 +51,7 @@ export function fakeSam(claims: FakeClaim[], form: Form = 'H010', opts: { billNo
       const body = [left(item.code, 10), right(Math.round(price * 100), 10), right(Math.round(qty * 100), 7), right(cnt, 3), right(days * 10000, 9), right(amt, 10), right(n + 1, 10)]
       put(`C${hang[0]}`, left(`${hang[1] ?? ' '}01   1${/^\d{9}$/.test(item.code) ? '3' : '1'}`, 8), ...body, left('', car ? 17 : 118))
     })
-    ;(claim.out ?? []).forEach((item, n) => put('D2', left('202612130001', 12), right(n + 1, 3), left('     03', 7), left(item.code, 9), right(Math.round((item.qty ?? 1) * 10000), 9), right(item.cnt ?? 1, 2), right(item.days ?? 3, 3), left('', 1)))
+    ;(claim.out ?? []).forEach((item, n) => put('D2', left('202612130001', 12), right(n + 1, 3), left('     03', 7), left(item.code, 9), right(Math.round((item.qty ?? 1) * 10000), 9), right(item.cnt ?? 1, 2), right(item.days ?? 3, 3), left(item.pay ?? '', 1)))
     ;(claim.memos ?? []).forEach((memo) => put('E1', left('', 17), left('MX999', 5), euckr(memo)))
   })
   const eol = euckr(opts.newline ?? '\r\n')

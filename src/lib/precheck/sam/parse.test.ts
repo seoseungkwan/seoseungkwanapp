@@ -43,6 +43,19 @@ describe('청구 파일 읽기', () => {
     expect(file.claims[0].items.filter((item) => item.full).map((item) => item.code)).toEqual(['MM070'])
   })
 
+  it('AC-13001.2 원외처방 줄은 본인부담 글자가 U · V · W면 full이다', () => {
+    const out = (['', 'B', 'U', 'V', 'W'] as const).map((pay, i) => ({ code: `66950203${i}`, pay }))
+    const file = parseSam(fakeSam([{ ...claim, items: [], out }]))!
+    expect(file.claims[0].items.map((item) => item.full)).toEqual([false, false, true, true, true])
+  })
+
+  it('AC-13001.6 머리줄에 적힌 명세서 수를 읽는다(자동차보험도)', () => {
+    for (const form of ['H010', 'H011', 'C010'] as const) {
+      expect(parseSam(fakeSam([claim, claim], form))).toMatchObject({ said: 2 })
+      expect(parseSam(fakeSam([claim], form, { said: 1550 }))).toMatchObject({ said: 1550 })
+    }
+  })
+
   it('AC-13001.3 청구 파일이 아니면 null이다', () => {
     for (const bytes of [new Uint8Array(), new TextEncoder().encode('이름,금액\r\n가,1\r\n'), new Uint8Array([0x50, 0x4b, 3, 4]), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), fakeSam([])]) expect(parseSam(bytes)).toBeNull()
   })

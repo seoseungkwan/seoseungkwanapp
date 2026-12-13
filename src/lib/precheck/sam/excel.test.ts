@@ -17,7 +17,7 @@ describe('걸린 명세서 엑셀', () => {
   it('AC-13005.6 걸린 줄마다 한 줄이고 수식으로 읽히지 않는다', () => {
     const sheet = read(samWorkbook(result), { type: 'array' })
     const rows = utils.sheet_to_json<Record<string, unknown>>(sheet.Sheets[sheet.SheetNames[0]])
-    expect(rows).toEqual([{ 등급: '확인 필요', 까닭: '레이저 + TENS', 보험: '건강보험', 명세서: '00007', 이름: '=가상환자01', 진료일: '2026-12-07', 상병: 'M170 · M5456', 걸린처방: 'MM085 · MM080', 금액: 5000, 내용: 'MM085 + MM080', 있어야할상병: 'M54 등통증 · M17 무릎관절증', 고치는법: '고치세요' }])
+    expect(rows).toEqual([{ 등급: '확인 필요', 까닭: '레이저 + TENS', 보험: '건강보험', 명세서: '00007', 이름: '=가상환자01', 진료일: '2026-12-07', 상병: 'M170 · M5456', 걸린처방: 'MM085 · MM080', 금액: 5000, 내용: 'MM085 + MM080', '있어야할상병(실제로 있을 때만)': 'M54 등통증 · M17 무릎관절증', 고치는법: '고치세요' }])
     expect(sheet.Sheets[sheet.SheetNames[0]].E2.f).toBeUndefined()
   })
 })

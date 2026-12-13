@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import dxNeeds from '@/lib/precheck/data/dxNeeds.json'
+import dxNeeds from './dxNeeds.json'
 import { loadTables } from '@/workers/precheck/tables'
 import type { Tables } from '@/types/precheck'
 import type { SamDx } from '@/types/sam'

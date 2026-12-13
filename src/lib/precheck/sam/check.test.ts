@@ -76,6 +76,10 @@ describe('청구 파일 점검', () => {
     const result = check([person({ items }), person({ items, dx: [['M512', '1']] })], sam)
     expect(group(result, 'NEED:MM301')).toMatchObject({ grade: '확인필요', amt: 8000 })
     expect(group(result, 'NEED:MM301')!.hits).toHaveLength(1)
+    // 있어야 할 상병을 실어야 화면이 '실제로 있는 상병일 때만'을 함께 보인다. 넣으라고 권하지 않는다
+    expect(group(result, 'NEED:MM301')!.need!.dx.map((item) => item.code)).toEqual(['M50', 'M51'])
+    expect(group(result, 'NEED:MM301')!.need!.dx.every((item) => item.name)).toBe(true)
+    expect(group(result, 'NEED:MM301')!.message).not.toMatch(/넣/)
   })
 
   it("AC-13002.4 병원이 더한 '이 상병이면 괜찮음': 그 처방의 상병 알림만 빠진다", () => {
@@ -148,6 +152,37 @@ describe('청구 파일 점검', () => {
   it('AC-13006.1 맞는 상병이 배제된 상병으로만 들어 있으면 그 까닭을 함께 적는다', () => {
     const result = check([person({ items: [{ code: '669502030', price: 0 }], dx: [['M170', '1'], ['K219', '3']] })])
     expect(group(result, 'drug:rabeprazole')!.hits[0].detail).toContain('맞는 상병(K219)이 배제된 상병으로만 들어 있어요')
+  })
+
+  const drugCode = (pattern: RegExp) => Object.entries(tables.drugInfo.map).find(([, info]) => pattern.test(String(info[2])))![0]
+
+  it('AC-13006.1 급여기준이 허가보다 좁은 약은 급여되는 쓰임만 보이고 전액 본인부담인지 묻는다', () => {
+    const items = [{ code: drugCode(/^celecoxib 0\.2g$/i), price: 0 }]
+    const hit = group(check([person({ items, dx: [['S134', '1']] })]), 'drug:celecoxib')!
+    expect(hit.title).toContain('급여기준에 맞는 상병이 없음')
+    expect(hit.message).toContain('전액 본인부담')
+    expect(hit.message).not.toMatch(/수술|월경통/)
+  })
+
+  it('AC-13006.1 전액 본인부담으로 낸 원외처방은 걸지 않는다', () => {
+    const code = drugCode(/^celecoxib 0\.2g$/i)
+    const result = check([person({ out: [{ code, pay: 'U' }], dx: [['M5456', '1']] }), person({ out: [{ code }], dx: [['M5456', '1']] })])
+    expect(group(result, 'drug:celecoxib')!.hits).toHaveLength(1)
+  })
+
+  it('AC-13006.1 자동차보험에서는 급여기준이 좁은 약을 보지 않고 급여 안내 글을 뺀다', () => {
+    const items = [{ code: drugCode(/^celecoxib 0\.2g$/i), price: 0 }, { code: '669502030', price: 0 }]
+    const car = check([person({ items, dx: [['S134', '1']] })], NONE, 'C010')
+    expect(car.groups.filter((item) => item.id.startsWith('drug:celecoxib'))).toEqual([])
+    const hit = car.groups.find((item) => item.id.startsWith('drug:rabeprazole'))!
+    expect(hit.need!.tip).toBeUndefined()
+    expect(group(check([person({ items, dx: [['S134', '1']] })]), 'drug:rabeprazole')!.need!.tip).toBeTruthy()
+  })
+
+  it('AC-13001.6 머리줄의 명세서 수보다 적게 읽혔으면 그 수를 함께 낸다', () => {
+    const cut = parseSam(fakeSam([person({})], 'H010', { said: 1550 }))!
+    expect(checkSam([cut], tables, NO_SETTINGS, NONE).files[0]).toMatchObject({ claims: 1, said: 1550 })
+    expect(check([person({})]).files[0].said).toBeUndefined()
   })
 
   it("AC-13006.2 엑스레이: 다른 부위 상병뿐이면 '알림', 부위를 모르는 상병이 섞이면 '참고'", () => {

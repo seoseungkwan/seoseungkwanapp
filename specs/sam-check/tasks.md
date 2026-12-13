@@ -7,7 +7,7 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 
 ## TASK-1: 청구 파일 읽기
 - REQ: REQ-13001
-- AC: AC-13001.1, AC-13001.2, AC-13001.3, AC-13001.4, AC-13001.5
+- AC: AC-13001.1, AC-13001.2, AC-13001.3, AC-13001.4, AC-13001.5, AC-13001.6
 - Files: src/types/sam.ts, src/lib/precheck/sam/parse.ts, src/lib/precheck/sam/month.ts, fixtures/precheck/make-fake-sam.ts, .gitignore
 - Tests: src/lib/precheck/sam/parse.test.ts, src/lib/precheck/sam/month.test.ts
 - TDD: required
@@ -50,7 +50,7 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 ## TASK-7: 처방마다 있어야 할 상병 — 표와 점검
 - REQ: REQ-13006, REQ-13002
 - AC: AC-13006.1, AC-13006.2, AC-13006.3, AC-13006.4, AC-13006.5, AC-13006.6, AC-13006.7, AC-13002.3
-- Files: src/lib/precheck/data/dxNeeds.json, src/lib/precheck/sam/needs.ts, src/lib/precheck/sam/sites.ts, src/lib/precheck/sam/pairs.ts, src/lib/precheck/sam/rules.ts, src/lib/precheck/sam/check.ts, src/lib/precheck/sam/excel.ts, src/types/sam.ts, src/workers/samJobs.ts, src/workers/samClient.ts
+- Files: src/lib/precheck/sam/dxNeeds.json, src/lib/precheck/sam/needs.ts, src/lib/precheck/sam/sites.ts, src/lib/precheck/sam/pairs.ts, src/lib/precheck/sam/rules.ts, src/lib/precheck/sam/check.ts, src/lib/precheck/sam/excel.ts, src/types/sam.ts, src/workers/samJobs.ts, src/workers/samClient.ts
 - Tests: src/lib/precheck/sam/needs.test.ts, src/lib/precheck/sam/sites.test.ts, src/lib/precheck/sam/pairs.test.ts, src/lib/precheck/sam/rules.test.ts, src/lib/precheck/sam/check.test.ts, src/lib/precheck/sam/excel.test.ts, src/workers/samJobs.test.ts, src/workers/samClient.test.ts
 - TDD: required
 

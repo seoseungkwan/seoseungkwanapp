@@ -109,6 +109,11 @@ describe('SAM점검 화면', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('E-SAM-NOT-CLAIM')
   })
 
+  it('AC-13001.6: 파일에 적힌 명세서 수보다 적게 읽혔으면 두 수를 알린다', async () => {
+    await check([asFile(fakeSam([claim('가상환자01')], 'H010', { said: 1550 }), 'H010.GHP')])
+    expect(screen.getByText(/1,550건이라고 적혀 있는데 1건만 읽었어요/)).toBeTruthy()
+  })
+
   it('AC-13005.4: [확인함]을 누르면 그 묶음의 남은 수가 준다', async () => {
     const user = userEvent.setup()
     await check()

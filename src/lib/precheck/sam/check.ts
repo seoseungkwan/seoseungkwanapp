@@ -4,7 +4,7 @@ import type { RuleParams, Target } from '@/lib/precheck/rules/types'
 import type { Basis, Finding, Grade, RuleDef, RuleSettings, Tables } from '@/types/precheck'
 import type { SamClaim, SamFile, SamGroup, SamHit, SamKind, SamResult, SamSeen, SamSettings } from '@/types/sam'
 import { toClaimMonth } from './month'
-import { countSeen, dxName, needMiss, samNeeds } from './needs'
+import { countSeen, dxName, pairNeed, samNeeds, type NeedMiss } from './needs'
 import { codeFits, isOkPair, missingNeeds, pastCuts } from './pairs'
 import { needsSite, samNames, samRules } from './rules'
 
@@ -44,7 +44,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
   const rules = samRules(tables.rules, car)
   const ruleTables: Tables = { ...tables, rules: rules.file }
   const run = createRun(month, ruleTables)
-  const needs = samNeeds(ruleTables)
+  const needs = samNeeds(ruleTables, car)
   const siteKnown = month.visits.map((visit) => {
     const { sites, joints, levels } = run.C.parseChart(visit.lines.join('\n'))
     return sites.size + joints.size + levels.size > 0
@@ -112,10 +112,10 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     claim.items.forEach((item, i) => countSeen(seen, item.code, nameOf(item.code), () => needs.of(run, lines[i], item.code)))
 
     // 처방별 상병(REQ-13006). 같은 표에 걸린 처방은 한 줄로 모은다. 전액 본인부담 줄은 심사 대상이 아니라 뺀다
-    const misses = new Map<string, NonNullable<ReturnType<typeof needMiss>> & { codes: string[] }>()
+    const misses = new Map<string, NeedMiss & { codes: string[] }>()
     for (const code of unique(claim.items.filter((item) => !item.full).map((item) => item.code))) {
       if (ruled.get(index)?.includes(code) || isOkPair(sam.pairs, code, claim.dx)) continue
-      const miss = needMiss(code, needs.ingredientOf(code), claim.dx)
+      const miss = needs.miss(code, claim.dx)
       if (!miss) continue
       const known = misses.get(miss.need.id)
       if (known) known.codes.push(code)
@@ -126,10 +126,12 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
       add(
         {
           id: need.id,
-          title: drug ? `${need.name} — 쓰임에 맞는 상병이 없음` : `${need.name}에 맞는 상병이 없음`,
-          message: drug
-            ? `이 약의 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`
-            : `${need.use}. 주상병 · 부상병 어디에도 없으니 빠진 상병이 있는지, 처방 코드가 맞는지 확인해 주세요.`,
+          title: drug ? `${need.name} — ${need.narrow ? '급여기준' : '쓰임'}에 맞는 상병이 없음` : `${need.name}에 맞는 상병이 없음`,
+          message: need.narrow
+            ? `급여되는 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 전액 본인부담으로 할 처방인지 확인해 주세요.`
+            : drug
+              ? `이 약의 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`
+              : `${need.use}. 주상병 · 부상병 어디에도 없으니 빠진 상병이 있는지, 처방 코드가 맞는지 확인해 주세요.`,
           basis: need.basis,
           need,
         },
@@ -147,7 +149,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     for (const need of missingNeeds(sam.pairs, codes, claim.dx)) {
       const name = nameOf(need.code)
       add(
-        { id: `NEED:${need.code}`, title: `${need.code}${name ? ` ${name}` : ''}에 있어야 할 상병이 없음`, message: `우리 의원 기준으로 이 처방에는 ${need.dx.join(' · ')} 가운데 하나가 있어야 해요. 상병을 넣거나 처방을 확인해 주세요.`, basis: own('우리 의원이 더한 짝') },
+        { id: `NEED:${need.code}`, title: `${need.code}${name ? ` ${name}` : ''}에 있어야 할 상병이 없음`, message: `우리 의원 기준으로 이 처방에는 ${need.dx.join(' · ')} 가운데 하나가 있어야 해요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`, basis: own('우리 의원이 더한 짝'), need: pairNeed(need.code, name, need.dx) },
         claim,
         { grade: '확인필요', detail: `상병 ${dxText || '없음'}`, codes: codes.filter((code) => codeFits(code, need.code)) },
       )
@@ -212,7 +214,8 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
   return {
     files: files.map((file) => {
       const dates = file.claims.map((claim) => claim.date).sort()
-      return { kind: file.kind, claims: file.claims.length, from: dates[0], to: dates[dates.length - 1] }
+      const short = file.said !== undefined && file.said > file.claims.length
+      return { kind: file.kind, claims: file.claims.length, from: dates[0], to: dates[dates.length - 1], ...(short ? { said: file.said } : {}) }
     }),
     kinds: KINDS.flatMap((kind) => {
       const list = all.filter((claim) => claim.kind === kind)
