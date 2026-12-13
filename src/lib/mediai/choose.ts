@@ -1,7 +1,7 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { IndexedSection, Verdict } from '@/types/mediai'
 import { askedItem, bodiesIn, bothWithout, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
-import { amountsOf, askAgain, bodiesOf, countedIn, notFound, takenOut, tellUnits } from './price'
+import { amountsOf, askAgain, bodiesOf, countedIn, notFound, restOf, takenOut, tellUnits } from './price'
 import { rankOf } from './rank'
 import { MONEY, pricedOf, type Priced } from './units'
 
@@ -66,7 +66,9 @@ function narrowed(choice: Choice, says: (word: string) => boolean, asked: string
   if (units.length < 2) return choice
   const words = units.map(({ row, own }) => {
     const text = row ? [...row.more.map((c) => c.text), row.head].join(' | ') : own
-    return unique([...nounsOf(text), ...(text.match(/(?<![가-힣])(?:특대|대형|중형|소형)(?![가-힣])/g) ?? [])])
+    // '보증금'은 일을 적은 말이라 이름으로 안 세지만, 열 이름 그대로 물었으면 그 열이다
+    const head = row && [...row.head].length >= 2 && !PLAIN_HEAD.test(row.head) ? [row.head] : []
+    return unique([...head, ...nounsOf(text), ...(text.match(/(?<![가-힣])(?:특대|대형|중형|소형)(?![가-힣])/g) ?? [])])
   })
   const sure = (w: string) => says(w) && !new RegExp(`${plainOf(w).replace(/[^\p{L}\p{N}]/gu, '')}[가-힣]{0,2}(?:안|없|빼|말|못)`, 'u').test(asked)
   const hits = words.map((own) => own.filter((w) => sure(w) && !words.every((o) => o.includes(w))).length)
@@ -131,7 +133,7 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
   }
   /** 다른 항목과 함께 받을 때의 금액인가. 함께 받는다고 물었을 때만 그 값이다 */
   const bundled = ({ own, row, quotes }: Priced) =>
-    !BOTH.test(asked) && !/같이|함께|묶|세트|\+/.test(asked) && (row ? /\S\s?\+\s?\S/.test(row.name) : /[가-힣]{2,}(?:이랑|와|과|랑)\s?(?:[가-힣]{2,}(?:을|를)?\s?)?(?:같이|함께)/.test(`${own} | ${quotes[quotes.length - 1]}`))
+    !BOTH.test(asked) && !/같이|함께|묶|세트|패키지|\+/.test(asked) && (row ? /\S\s?\+\s?\S/.test(row.name) : /[가-힣]{2,}(?:이랑|와|과|랑)\s?(?:[가-힣]{2,}(?:을|를)?\s?)?(?:같이|함께)/.test(`${own} | ${quotes[quotes.length - 1]}`))
   /** 질문의 조건 · 일과 같은 자리인가. 근거에 안 적힌 조건(토요일 · 취소)을 물었어도 그 값을 말하지 않는다 */
   const fits = (unit: Priced) => {
     const { told, before, around } = unit
@@ -145,14 +147,21 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
   const says = (word: string) => [word, bare(word)].some((w) => plain.includes(plainOf(w)) || missing([w], asked).length === 0)
   const together = BOTH.test(asked)
   /**
-   * 이 자리의 이름으로 칠 수 있는 제목. 줄이나 문장에 이름이 없으면(40분 · 초진) 제목이 이름이고,
-   * 이름이 있는데 묻지 않은 것이면(제목 '보호자 침대', 글 '이불은 하루 3천 원') 제목이 물은 이름이어도 다른 항목이다
+   * 이 자리의 이름으로 칠 수 있는 제목. 줄이나 문장에 이름이 없으면(40분 · 초진) 제목이 이름이다.
+   * 이름이 있는데 묻지 않은 것이면, 물은 이름이 같은 꼭지의 다른 글에도 적혀 있을 때(제목 '보호자 침대', 글 '침대는 무료다. 이불은 하루 3천 원이다')
+   * 이 줄은 물은 것이 아니다. 제목에만 있으면(제목 '연골 주사', 줄 '제품: 시노비안') 물은 것의 제품 · 사람 이름이다
    */
-  const titlesOf = ({ own, around }: Priced) => {
+  const titlesOf = (unit: Priced) => {
+    const { own, around } = unit
     const titles = around.split(/ > | \| /)
     const names = namesOf(own)
+    const others = restOf(unit)
+    const apart = (n: string) => !isBroad(n) && says(n) && missing([bare(n)], others).length === 0
+    // 'MRI 판독'을 물었는데 글이 'MRI는 40만 원이다. 판독은 3만 원이다'면 MRI 값은 판독 값이 아니다
+    const last = named.at(-1)
+    if (last !== undefined && named.some((n) => missing([bare(n)], own).length === 0) && missing([bare(last)], own).length > 0 && apart(last)) return titles.filter((t) => missing([bare(last)], t).length > 0)
     if (names.length === 0) return titles
-    if (!names.some(says)) return []
+    if (!names.some(says)) return titles.filter((t) => !isMany(t) && !nounsOf(t).some(apart))
     // 늘어놓은 제목에서는 이 자리의 이름이 든 토막만. 없으면 다른 자리의 이름이 든 토막을 뺀 것(상급 병실 · 보호자 침대 ← 1인실)
     const has = (part: string, list: readonly string[]) => list.some((n) => missing([bare(n)], part).length === 0)
     const rest = unique(every.filter((o) => o.around === around && o.own !== own).flatMap((o) => namesOf(o.own)))

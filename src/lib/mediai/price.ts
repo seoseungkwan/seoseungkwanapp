@@ -89,18 +89,32 @@ const hasOwn = (question: string, unit: Priced, all: readonly Priced[]) => {
   const same = (o: Priced) => (mine ? missing(names, o.told).length === 0 || nounsOf(kept(o.own)).every((n) => names.some((name) => plainOf(name).startsWith(plainOf(n).replace(/[은는]$/, '')))) : missing(names, whole(o)).length <= missing(names, whole(unit)).length)
   return all.some((o) => o !== unit && o.section.id === unit.section.id && (bothWithout(question, scope(o)).length > 0 || maybeWithout(question, o.told)) && same(o))
 }
+/** 같은 꼭지에서 이 자리를 뺀 나머지 글. 열 이름(병실: 2인실)은 그 이름을 따로 말한 것이 아니라 뺀다 */
+export const restOf = ({ quotes, section }: Priced) => quotes.reduce((text, quote) => text.replace(quote, ' '), section.body).replace(/(^|,\s)[^:,\n]{1,30}:\s/gm, '$1')
+const ACTS = [/취소|노쇼/, /변경|바[꾸꿔꿀뀌껴]|미루|미뤄/, /환불/, /재발급|다시\s?떼/, /분실|잃어/]
+/** 물은 일(취소)이 제목에만 있고 이 줄은 항목만 말하는데(도수는 9만 원이다) 그 일은 다른 글에 따로 적혀 있나 */
+const toldApart = (question: string, unit: Priced) => {
+  const acts = ACTS.filter((act) => act.test(question))
+  // '취소는 아니고 시간만 바꾸겠대'처럼 여럿이 나오면 하나라도 이 줄의 일이면 된다
+  return acts.some((act) => act.test(restOf(unit))) && !acts.some((act) => act.test(unit.told)) && nounsOf(unit.own).some((n) => missing([n], question).length === 0)
+}
+/** 물은 것이 아닌 자리인가. 뺀 것을 물었는데 넣은 값이거나(조영제 없이), 물은 일의 이야기가 다른 글에 있다 */
 export const takenOut = (question: string, unit: Priced, all: readonly Priced[]): boolean =>
   hasOwn(question, unit, all) ||
+  toldApart(question, unit) ||
   unlike(question, unit.told) ||
   (unlike(question, unit.around) && !all.some((o) => o.section.id === unit.section.id && withoutIn(question).some((w) => missing([w], o.own).length === 0)))
 /** 글에서 앞 마디가 말한 몸 이름. 이 마디가 스스로 몸을 말하거나 '도수치료는'처럼 새로 말을 꺼내지 않았을 때만 */
 const STARTS = /(?<!것|거|경우|때)(?:은|는)(?:\s|$)/
 export const bodiesOf = ({ own, before, around, row }: Priced): string[] => [bodiesIn(own), row || STARTS.test(own) ? [] : bodiesIn(before), bodiesIn(around)].find((b) => b.length > 0) ?? []
 
-/** 자리 하나를 질문과 견준다. 'near'는 이름만 닿는 것, null은 남의 것 */
 /** 제목 · 표 이름 가운데 빌려 온 말이 든 토막 */
 const partsWith = (around: string, words: readonly string[]) => around.split(/ \| | > /).filter((part) => words.some((w) => missing([w], part).length === 0)).join(' | ')
 
+/** 항목 값과 따로 받는 돈 */
+const APART_FEE = /^(?:배송|택배|등기|우편|예약금|보증금|위약금|수수|판독|상담)/
+
+/** 자리 하나를 질문과 견준다. 'near'는 이름만 닿는 것, null은 남의 것 */
 function fit(unit: Priced, asked: Asked, all: readonly Priced[], year: number): Fit | 'near' | null {
   const { names, kind } = asked
   const no = touches(unit, names) ? 'near' : null
@@ -111,6 +125,10 @@ function fit(unit: Priced, asked: Asked, all: readonly Priced[], year: number): 
   const anywhere = lost.length > 0 && lost.length < names.length && lost.every((n) => bodiesIn(n).join('') === plainOf(n)) && bodiesOf(unit).length === 0 && !/주사|보조기|수술|깁스|기브스/.test(`${unit.own} ${names.join(' ')} ${plainOf(unit.own)}`)
   if (anywhere) lost = []
   if (missing(lost, unit.around).length > 0) return no
+  // 물은 일(판독 · 예약금 · 상담)이 이 줄에는 없고 제목에만 있다. 그 이야기가 같은 꼭지의 다른 글에 따로 있거나
+  // 배송비 · 예약금처럼 따로 받는 돈의 이름이면, 이 줄이 적은 것(MRI · 도수)의 값은 물은 것이 아니다
+  const last = names.at(-1)
+  if (last !== undefined && lost.includes(last) && lost.length < names.length && (missing([last], restOf(unit)).length === 0 || APART_FEE.test(last))) return 'near'
   // 목 보조기 ↔ 손목 보조기: 글자가 들어 있어도 몸 이름이 다르면 다른 항목이다
   const bodies = bodiesIn(names.join(' | '))
   const here = bodiesIn(unit.own)
