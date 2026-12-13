@@ -1,5 +1,5 @@
 import type { ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
-import { citesOf, flippedNot, lostNot, missedLine, mixedRows, noPrice, sourceOf, strayNumbers } from './check'
+import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
 import type { Ollama } from './ollama'
 import { callsAi, messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
@@ -62,12 +62,10 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   if (!reply.found) return NONE
   const cites = citesOf(reply.answer, picked)
   const source = sourceOf(reply.line, picked)
-  // 질문과 가장 가까운 문장을 두고 다른 문장으로 답했거나(원문에 없는 문장을 적었어도) 값을 물었는데 값이 없으면, 다른 이야기일 수 있다. 한 번 되묻는다
-  if ((closest.length > 0 && !source?.quotes.includes(closest[0])) || noPrice(question, reply.answer)) {
-    const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line || reply.answer)]
-    // 되묻다 AI가 멈췄으면 답을 처음부터 다시 만들지 않는다
-    if (!(await ai.chat(again, 'same').then(readSame, () => false))) return { kind: 'check', answer: '', cites: source ? [source] : cites }
-  }
+  // 작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것(독감 주사 → 폐렴 주사)으로 답하는 일이 있다. 고른 문장이 물은 일이 맞는지 늘 한 번 되묻는다
+  const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line || reply.answer)]
+  // 되묻다 AI가 멈췄으면 답을 처음부터 다시 만들지 않는다
+  if (!(await ai.chat(again, 'same').then(readSame, () => false))) return { kind: 'check', answer: '', cites: source ? [source] : cites }
   if (strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked)) return { kind: 'check', answer: '', cites }
   // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
   // (바꿔 옮겼으면 답과 가장 겹치는 문장에 견준다)

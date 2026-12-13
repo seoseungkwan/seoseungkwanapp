@@ -104,10 +104,11 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
     return { got: await answerOne('진단서 받으러 왔어요', proxy, ai), asked }
   }
 
-  it('AC-13003.3: 가장 가까운 문장으로 답했으면 되묻지 않고, 다른 문장으로 답했으면 앞 대화에 이어 한 번 되묻는다', async () => {
+  it('AC-13003.3: 가장 가까운 문장으로 답했어도 앞 대화에 이어 늘 한 번 되묻는다', async () => {
+    // '독감 주사 얼마예요'에 폐렴 주사 값으로 답하는 일은 그 문장이 가장 가까워서 생긴다
     const top = await run('본인이 오면 신분증을 본다.', false)
-    expect(top.got.kind).toBe('answer')
-    expect(top.asked).toHaveLength(1)
+    expect(top.got).toEqual({ kind: 'check', answer: '', cites: [{ id: 'paper', quotes: ['본인이 오면 신분증을 본다.'] }] })
+    expect(top.asked).toHaveLength(2)
     const yes = await run(other, true)
     expect(yes.got).toMatchObject({ kind: 'answer', answer: '가족이 오면 가족관계증명서를 봐요.' })
     expect(yes.asked).toHaveLength(2)
@@ -122,15 +123,7 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
     expect(no.asked).toHaveLength(2)
   })
 
-  it('AC-13003.3: 값을 물었는데 값이 없는 답이면 가장 가까운 문장으로 답했어도 한 번 되묻는다', async () => {
-    const line = '물리치료는 35분쯤 걸린다.'
-    const book = [{ ...BOOK[0], title: '물리치료', body: line }]
-    const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": false}' : reply('35분쯤 걸려요.', true, line)) })
-    expect(await answerOne('물리치료 얼마예요', book, ai)).toEqual({ kind: 'check', answer: '', cites: [{ id: 'paper', quotes: [line] }] })
-    expect(asked).toHaveLength(2)
-  })
-
-  it('AC-13003.3: AI가 옮긴 문장이 원문에 없으면 가장 가까운 문장으로 답했는지 알 수 없으니 되묻는다', async () => {
+  it('AC-13003.3: AI가 옮긴 문장이 원문에 없어도 되묻는다', async () => {
     const asking = async (same: boolean, line: string) => {
       const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? JSON.stringify({ same }) : reply('건물 지하 2층에 대요.', true, line)) })
       return { got: await answerOne('주차 자리 어디예요', [BOOK[1]], ai), times: asked.length }
@@ -457,7 +450,7 @@ describe('startEngine: AI 컴퓨터 되풀이', () => {
     r.server.queue.push(ask('bad', '독이 든 진단서'), ask('good'))
     await go(30_000)
     expect(r.answers.map((a) => a.id)).toEqual(['good'])
-    expect(r.asked.length).toBeLessThanOrEqual(3)
+    expect(r.asked.filter((ms) => ms.some((m) => m.content.includes('독이 든'))).length).toBeLessThanOrEqual(2)
     r.stop()
   })
 
@@ -497,7 +490,8 @@ describe('startEngine: AI 컴퓨터 되풀이', () => {
     expect(r.last().status).toBe('no-login')
     await go(5_000)
     expect(r.answers.map((a) => a.id)).toEqual(['q1'])
-    expect(r.asked).toHaveLength(1)
+    // 답 한 번과 되묻기 한 번뿐이다
+    expect(r.asked).toHaveLength(2)
     expect(r.last().status).toBe('on')
     r.stop()
   })

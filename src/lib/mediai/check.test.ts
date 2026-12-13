@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { citesOf, flippedNot, lostNot, missedLine, mixedRows, noPrice, sourceOf, strayNumbers } from './check'
+import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
 
 // 답 검사: 메뉴얼에 없는 숫자 막기 · 근거 문장 고르기 (spec mediai design.md 5절)
 
@@ -166,21 +166,6 @@ describe('AC-13003.3 lostNot: 옮긴 문장의 하지 말라는 말이 사라진
     expect(lostNot('모바일 신분증으로 확인해요.', ['신분증이 없으면 모바일 신분증으로 확인한다.'])).toBe(false)
     expect(lostNot('하늘전산에 전화해요.', ['그래도 안 되면 하늘전산에 전화한다.'])).toBe(false)
     expect(lostNot('15분쯤 걸려요.', ['검사는 15분쯤 걸리고 굶지 않아도 된다.'])).toBe(false)
-  })
-})
-
-describe('AC-13003.3 noPrice: 값을 물었는데 값이 없는 답', () => {
-  it('AC-13003.3: 얼마냐고 물었는데 돈 이야기가 없으면 잡는다', () => {
-    expect(noPrice('물리치료 한번에 얼마예요', '물리치료는 35분쯤 걸려요.')).toBe(true)
-    expect(noPrice('원두 얼마 주고 사요', '원두는 실장이 주문해요.')).toBe(true)
-  })
-
-  it('AC-13003.3: 돈 이야기가 있거나 얼마나 걸리는지를 물었으면 괜찮다', () => {
-    expect(noPrice('진단서 얼마예요', '2만 원이에요.')).toBe(false)
-    expect(noPrice('안 왔는데 얼마 받아요', '치료비를 모두 받아요.')).toBe(false)
-    expect(noPrice('처방전 다시 뽑으면 얼마예요', '무료로 뽑아 드려요.')).toBe(false)
-    expect(noPrice('수액은 얼마나 걸려요', '1시간쯤 걸려요.')).toBe(false)
-    expect(noPrice('얼마 만에 다시 와요', '일주일 뒤에 와요.')).toBe(false)
   })
 })
 

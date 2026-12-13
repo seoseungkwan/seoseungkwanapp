@@ -229,9 +229,6 @@ export function flippedNot(answer: string, picked: readonly IndexedSection[]): b
 export const lostNot = (answer: string, lines: readonly string[]) => lines.some((l) => FORBIDS.test(l)) && !NOT.test(answer.replace(WHEN_NOT, ' '))
 const FORBIDS = /지\s?(?:말|않)고|(?:지\s?(?:않|못|말)\S*|없다|없어요|안 (?:된다|돼요)|금지\S*)[\s.]*$/
 
-/** 얼마냐고 물었는데 답에 돈 이야기가 없나 */
-export const noPrice = (question: string, answer: string) => /얼마(?!나|\s?(?:만에|동안|뒤|전))/.test(question) && !/[\d십백천만]\s?원|무료|공짜|값|돈|비용|비를|비는|수가|%/.test(answer)
-
 // ── 옮긴 문장 ────────────────────────────────────────
 
 /** AI가 옮겼다는 글의 이만큼이 원문 문장에 있으면 그 문장이다(띄어쓰기를 조금 바꾸는 일이 있다) */
