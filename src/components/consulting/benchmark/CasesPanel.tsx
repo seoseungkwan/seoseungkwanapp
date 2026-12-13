@@ -32,7 +32,7 @@ export function CasesPanel({ cases, owner = false }: { cases: readonly SharedCas
           }
         />
       ) : (
-        <ul>
+        <ul className="list-none">
           {cases.map((c, i) => (
             <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
               <span className={VERDICT[c.verdict].look}>{VERDICT[c.verdict].name}</span>

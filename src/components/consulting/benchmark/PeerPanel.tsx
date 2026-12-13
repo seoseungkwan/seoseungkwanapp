@@ -18,7 +18,8 @@ type Props = { name: string; bench: Benchmark; ages: Ages; onAges: () => void; n
 export function PeerPanel({ name, bench: { core, named }, ages, onAges, nameOf }: Props) {
   const { peers, out } = named
   const known = TRAITS.filter(([id]) => peers.some((p) => p.items.some((i) => i.id === id)))
-  const unknown = TRAITS.filter(([id]) => !known.some(([k]) => k === id)).map(([, label]) => label)
+  // 나이 구성을 모른다는 글은 core.notes에 따로 있다
+  const unknown = TRAITS.filter(([id]) => id !== 'ages' && !known.some(([k]) => k === id)).map(([, label]) => label)
   const mine = (id: TraitId) => peers.flatMap((p) => p.items.find((i) => i.id === id)?.mine ?? [])[0] ?? '모름'
   const lines = [
     peers.length > 0 && unknown.length > 0 ? `모르는 항목(${unknown.join(' · ')})은 빼고 골랐어요.` : null,
@@ -75,7 +76,7 @@ export function PeerPanel({ name, bench: { core, named }, ages, onAges, nameOf }
       {out.length > 0 ? (
         <div className="mt-4 border-t border-st-line pt-4">
           <p className="text-small font-semibold text-st-ink">고를 때 빠진 의원 {out.length}곳</p>
-          <ul className="mt-2 grid gap-1 text-small text-st-ink-2">
+          <ul className="mt-2 grid list-none gap-1 text-small text-st-ink-2">
             {out.map((o) => (
               <li key={o.id}>
                 {o.name} · {o.why}

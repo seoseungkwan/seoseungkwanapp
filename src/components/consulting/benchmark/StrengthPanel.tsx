@@ -41,7 +41,7 @@ function Column({ title, tag, none, rows, children }: { title: string; tag?: Rea
         <SubTitle>{title}</SubTitle>
         {rows.length > 0 ? tag : null}
       </div>
-      <ul aria-label={title} className="text-small text-st-ink-2">
+      <ul aria-label={title} className="list-none text-small text-st-ink-2">
         {rows.length === 0 ? <li className="text-st-muted">{none}</li> : rows.map((r) => <li key={r.id} className={ITEM}>{children(r)}</li>)}
       </ul>
     </div>

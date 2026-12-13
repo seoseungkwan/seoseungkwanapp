@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { longDate } from '@/components/stats/sections/parts'
 import { ds } from '@/components/ui/classes'
 import type { BenchCore } from '@/lib/consulting/benchmark'
 import { wonShort } from '@/lib/consulting/metrics'
@@ -9,7 +10,7 @@ import { LevelBadge, Panel, SubTitle } from '../parts/cards'
 import { GoLink } from '../parts/GoLink'
 import { Loading } from '../parts/LoadState'
 import { useConsulting } from '../provider'
-import { CATEGORY_NAMES, dayText } from './names'
+import { CATEGORY_NAMES } from './names'
 
 // 30 · 60 · 90일 개선 로드맵(AC-13221.4): 이상 신호 · 약한 지표 · 남은 과제를 세 칸에. [과제로]는 새 과제의 첫 값만 넘기고 저장은 업무관리에서 사람이 한다
 
@@ -33,7 +34,7 @@ export function RoadmapPanel({ clinicId, bench }: { clinicId: string; bench: Ben
               <div key={c.days} className="min-w-0">
                 <div className="mb-3 flex items-baseline gap-2">
                   <SubTitle>{c.name}</SubTitle>
-                  <span className="text-small text-st-muted">{dayText(c.until)}까지</span>
+                  <span className="text-small text-st-muted">{longDate(c.until)}까지</span>
                 </div>
                 <Steps name={c.name} steps={c.steps} clinicId={clinicId} />
               </div>
@@ -62,7 +63,7 @@ export function RoadmapPanel({ clinicId, bench }: { clinicId: string; bench: Ben
 
 function Steps({ name, steps, clinicId }: { name: string; steps: readonly RoadStep[]; clinicId: string }) {
   return (
-    <ul aria-label={name}>
+    <ul aria-label={name} className="list-none">
       {steps.length === 0 ? <li className="text-small text-st-muted">이 칸에 할 일이 없어요</li> : null}
       {steps.map((step) => (
         <li key={step.id} className="border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">

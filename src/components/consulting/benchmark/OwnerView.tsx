@@ -37,7 +37,7 @@ function Texts({ title, none, list }: { title: string; none: string; list: reado
   return (
     <div className="min-w-0">
       <SubTitle>{title}</SubTitle>
-      <ul className="mt-2 grid gap-2 text-body text-st-ink-2">{list.length === 0 ? <li className="text-st-muted">{none}</li> : list.map((text) => <li key={text}>{text}</li>)}</ul>
+      <ul className="mt-2 grid list-none gap-2 text-body text-st-ink-2">{list.length === 0 ? <li className="text-st-muted">{none}</li> : list.map((text) => <li key={text}>{text}</li>)}</ul>
     </div>
   )
 }

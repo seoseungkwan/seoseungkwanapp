@@ -84,7 +84,8 @@ describe('비슷한 의원', () => {
     expect(near.textContent).toContain('1억') // 한 달 매출 값
     expect(near.textContent).toMatch(/비슷해요|거의 같아요/)
     expect(peers.textContent).toMatch(/모르는 항목.*상권.*빼고/)
-    expect(peers.textContent).toContain('나이 구성은 몰라서 빼고 골랐어요')
+    expect(peers.textContent!.match(/나이 구성은 몰라서 빼고 골랐어요/g)).toHaveLength(1)
+    expect(peers.textContent).not.toMatch(/모르는 항목[^.]*나이/) // 같은 말을 두 번 하지 않는다
   })
   it('AC-13216.1: [나이 구성까지 넣기]를 누르면 의원마다 저장본의 나이대를 읽어 함께 견준다. 못 읽은 의원은 말한다', async () => {
     const board = vi.fn(async (id: string) => {
@@ -124,6 +125,13 @@ describe('지표마다 자리', () => {
     expect(cells[5]).toContain('7곳 중 7번째')
     expect(rowOf(table, '하루 평균 매출').textContent).toContain('약점')
     expect(within(rowOf(table, '하루 평균 매출')).getByTestId('spot').getAttribute('style')).toContain('0%') // 맨 뒤 = 왼쪽 끝
+  })
+  it('AC-13216.2: 값이 같은 의원이 있으면 공동 자리라고 하고 점을 그 가운데에 둔다', async () => {
+    draw()
+    await ready()
+    const row = rowOf(await panel('지표마다 견주기'), '문 연 날')
+    expect(row.textContent).toContain('7곳 중 공동 1번째')
+    expect(within(row).getByTestId('spot').style.left).toBe('50%')
   })
   it('AC-13216.2: 지표를 누르면 의원마다 값이 좋은 차례로 나오고 이 의원 자리가 그 안에 있다', async () => {
     draw()

@@ -9,14 +9,14 @@ import { DataTable } from '../parts/DataTable'
 
 // 지표마다 이 의원 · 전체 평균 · 비슷한 의원 평균 · 상위 25% · 자리(AC-13216.2)와, 견줄 수 없는 지표의 까닭(AC-13216.3). 이름을 누르면 의원마다 값
 
-/** 줄 위의 점 하나: 왼쪽 끝 = 맨 뒤, 오른쪽 끝 = 맨 앞. 옆 칸에 '몇 곳 중 몇 번째' 글이 늘 있어 그림은 꾸밈이다 */
-function Spot({ rank, of }: { rank: number; of: number }) {
+/** 줄 위의 점 하나: 왼쪽 끝 = 맨 뒤, 오른쪽 끝 = 맨 앞. 값이 같은 의원(ties)이 있으면 그 자리들의 가운데. 옆 칸에 '몇 곳 중 몇 번째' 글이 늘 있어 그림은 꾸밈이다 */
+function Spot({ rank, ties, of }: { rank: number; ties: number; of: number }) {
   const at = (place: number) => `${of > 1 ? ((of - place) / (of - 1)) * 100 : 50}%`
   return (
     <span aria-hidden="true" className="relative mx-2 block h-4 w-32">
       <span className="absolute inset-x-0 top-1/2 h-px bg-line-strong" />
       {of <= 30 ? Array.from({ length: of }, (_, i) => <span key={i} className="absolute top-1/2 h-1.5 w-px -translate-x-1/2 -translate-y-1/2 bg-line-strong" style={{ left: at(i + 1) }} />) : null}
-      <span data-testid="spot" className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent" style={{ left: at(rank) }} />
+      <span data-testid="spot" className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent" style={{ left: at(rank + ties / 2) }} />
     </span>
   )
 }
@@ -37,6 +37,7 @@ export function MetricPanel({ name, bench: { core, named } }: { name: string; be
   const [open, setOpen] = useState<string | null>(null)
   const rows = core.rows.filter((r) => r.why === null)
   const picked = rows.find((r) => r.id === open)
+  const tiesOf = (r: BenchRow) => (named.values[r.id] ?? []).filter((v) => v.value === r.mine).length
   return (
     <>
       <Panel title="지표마다 견주기" desc={`${core.rangeText} · 평균에는 이 의원이 들어가지 않아요 · 지표 이름을 누르면 의원마다 값이 나와요`}>
@@ -65,10 +66,13 @@ export function MetricPanel({ name, bench: { core, named } }: { name: string; be
                   shownOf(r.metric, r.top25)
                 ),
                 <span key="rank" className="inline-flex flex-col items-end leading-tight">
-                  <span>{r.of}곳 중 {r.rank}번째</span>
+                  <span>
+                    {r.of}곳 중 {tiesOf(r) > 0 ? '공동 ' : ''}
+                    {r.rank}번째
+                  </span>
                   <span className="text-caption text-st-muted">{r.better === null ? '큰 쪽부터' : r.better === 'down' ? '낮은 쪽부터' : '높은 쪽부터'}</span>
                 </span>,
-                <Spot key="spot" rank={r.rank!} of={r.of} />,
+                <Spot key="spot" rank={r.rank!} ties={tiesOf(r)} of={r.of} />,
               ],
             }))}
           />
@@ -115,7 +119,7 @@ function Detail({ name, row, named }: { name: string; row: BenchRow; named: Benc
       {skipped.length > 0 ? (
         <div className="text-small text-st-ink-2">
           <p className="font-semibold text-st-ink">견주지 않은 의원 {skipped.length}곳</p>
-          <ul className="mt-1 grid gap-1">
+          <ul className="mt-1 grid list-none gap-1">
             {skipped.map((s) => (
               <li key={s.id}>
                 {s.name} · {s.why}
