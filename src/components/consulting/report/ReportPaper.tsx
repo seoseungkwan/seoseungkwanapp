@@ -23,7 +23,7 @@ export function ReportPaper({ report, editing = false, onEdit }: { report: Repor
   const owner = report.audience === 'owner'
   return (
     <div data-board-preview className="rounded-st bg-surface shadow-st-card">
-      <article aria-label={report.title} className="mx-auto max-w-198 px-10 py-10">
+      <article aria-label={report.title} className="mx-auto max-w-198 p-8">
         <header className="break-after-page border-b border-st-line pb-8">
           <p className="text-small font-medium text-st-muted">{owner ? '의원 경영 보고서' : '부장용 · 원장님께 그대로 드리지 않아요'}</p>
           <h1 className="mt-2 text-st-22 leading-9 font-semibold text-st-ink">{report.title}</h1>
