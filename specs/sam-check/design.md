@@ -1,0 +1,29 @@
+# 설계: 청구 탭 SAM점검 (sam-check)
+
+## 1. 흐름
+파일 고르기(화면) → 바이트만 Worker(`workers/sam.worker.ts`) → `lib/precheck/sam` 읽기 · 점검 → 보기 모양(`types/sam.ts`)만 화면으로. 네트워크는 화면이 Supabase에서 규칙 설정 · 병원 설정을 읽고 쓰는 것뿐이고 환자 글자는 가지 않는다(ADR-081).
+
+## 2. 구성 요소
+- `types/sam.ts`: 화면과 Worker가 함께 쓰는 모양. `SamPair {code, dx[], mode: 'need'|'ok'}` · `SamCut {code, reason, dx3, n, amt, day}` · `SamSettings {pairs, cuts}` · `SamResult` · `NoticeResult`.
+- `lib/precheck/sam/parse.ts` `parseSam(bytes): SamFile | null`. 줄 = 번호 15바이트 + 종류 2바이트. A 이름 · 주민번호(이름 20바이트 + 숫자 13자리 모양을 찾음, 건강보험 · 자동차보험 자리가 다름), B1 주 · B2 부 · B3 배제(코드 17~23, 날짜 27~35), C 처방(항 16~18, 코드 25~35, 단가 · 일투 · 횟수 · 일수 · 금액), D2 원외처방, E1 · E2 특정내역.
+- `lib/precheck/sam/month.ts` `toClaimMonth(files): {month, claims}`. 명세서마다 `Visit` 하나. `chart`는 사람 차례 번호(주민번호 · 이름은 밖으로 안 나감). 처방 목록(catalog)은 파일에 나온 코드로 만들고, 사전에 빌린 이름이 다른 병원 것이 되지 않게 규칙표 코드 묶음 · 약제급여목록 이름만 쓴다.
+- `lib/precheck/sam/rules.ts` `samRules(file): {file, used, skipped}`. 돌릴 수 있는 규칙만 남긴 규칙표. 부위를 따지는 규칙 번호 집합도 준다.
+- `lib/precheck/sam/pairs.ts`: 부위 맞춤표(`SITE_PAIRS`)와 `siteFinding` · `pairFindings` · `cutFindings`.
+- `lib/precheck/sam/check.ts` `checkSam(files, tables, settings, sam): SamResult`. 기존 `runRules`를 그대로 부른 뒤 짝 · 깎인 처방을 더하고 묶고 줄 세운다.
+- `lib/precheck/sam/notice.ts` `readNotice(bytes, pick?, claims)`: `xlsx`로 첫 자료 시트를 읽어 머리글을 찾는다.
+- `lib/precheck/sam/excel.ts`: 결과 → 엑셀 바이트.
+- `workers/sam.worker.ts` · `workers/samClient.ts`: 일 종류 `check` · `recheck` · `notice` · `excel`. 파일에서 읽은 명세서는 Worker 메모리에만 있고 [비우기]나 화면을 떠나 탭을 닫으면 사라진다. 60초 안에 답이 없으면 `E-SAM-FAILED`.
+- `lib/storage/samSettings.ts`: `readSamSettings` · `saveSamSettings(sb, change)`(updated_at 견주기, 부딪히면 한 번 다시).
+- 화면: `app/(app)/claim/sam/page.tsx` → `components/claim/sam/SamScreen.tsx`(상태 · 저장), `SamUpload` · `SamNotice` · `SamPairs`, 환자 줄은 `components/claim/rows/SamGroups.tsx` · `SamClaims.tsx` · `NoticeRows.tsx`(울타리). `components/claim/ClaimNav.tsx` = 안쪽 메뉴(청구메모 · SAM점검).
+
+## 3. 돌리지 않는 규칙
+차트 글이 없으면 '없음'으로 걸리는 것: `documentation` · `imaging_count` · `prerequisite` 종류, 차트 부위 · 낱말을 보는 `dx_site_match`(mode가 `chart_`로 시작), `VF-01`(진찰 기록) · `CL-15`(차트 기록 없음), 사유 · 기록으로만 풀리는 `drug_requirement`의 `require_any`. 나머지 자동 · 이력 규칙은 돈다.
+
+## 4. DB
+`sam_check_settings(hospital_id pk, pairs jsonb 배열, cuts jsonb 배열, updated_at)`. RLS: 승인된 내 병원 줄만(모두), 보는 중에는 쓰기 없음(restrictive). 글자 합 200,000바이트까지. 표만 더하므로 옛 사이트와 같이 돈다.
+
+## 5. 결정과 위험
+- 과거 기록으로 상병 짝을 배우지 않는다(사용자). 부위 맞춤표는 심평원 목록이 아니라 부위로 만든 표라 '알림'이다.
+- 깎인 처방은 상병까지 같을 때만 '알림'이다. 상병을 모르면 '참고'로 낮춰 물리치료 같은 흔한 처방이 목록을 덮지 않게 한다.
+- 통보서 모양이 다를 수 있어 칸 고르기를 둔다.
+- 자동차보험은 건강보험 규칙 가운데 같은 자료로 판정되는 것만 돈다.
