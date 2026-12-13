@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeCost, makeFacts, makeInput, makeSeries } from './fixtures'
 import { LEVERS, LEVER_GROUPS, type LeverValues } from './levers'
-import { baselineOf, DEFAULT_CASES, parseScenario, scenarioOf, simulate, withTyped, type Baseline } from './simulate'
+import { baselineOf, DEFAULT_CASES, parseScenario, savedResult, scenarioOf, simulate, withTyped, type Baseline } from './simulate'
 
 const TODAY = '2026-12-13'
 const series = makeSeries({ from: '2026-08-01', to: '2026-12-12', day: () => ({ visits: 100, fresh: 10, revenue: 5_000_000 }) })
@@ -126,5 +126,18 @@ describe('시나리오 저장 모양', () => {
     expect(parseScenario({ v: 1, levers: { nope: { a: 1 }, deskHire: { count: 999, pay: 'x', visits: 2 } }, cases: {}, typed: { rent: -1 } })).toEqual({ levers: { deskHire: { visits: 2 } }, cases: DEFAULT_CASES, typed: {} })
     expect(parseScenario(null)).toBeNull()
     expect(saved.result).toMatchObject({ v: 1 })
+  })
+})
+
+describe('저장한 결과 다시 읽기(savedResult)', () => {
+  it('AC-13215.6: 저장한 날의 결과를 그대로 읽고, 모양이 아니면 없음이다', () => {
+    const b = ready()
+    const { result } = scenarioOf({ levers: { rent: { won: 1_000_000 } }, cases: DEFAULT_CASES, typed: {}, baseline: b })
+    const saved = savedResult(JSON.parse(JSON.stringify(result)))
+    expect(saved?.now.revenue).toBe(b.revenue)
+    expect(saved?.cases.base.delta.cost).toBe(1_000_000)
+    expect(savedResult({})).toBeNull()
+    expect(savedResult({ ...result, cases: { base: 1 } })).toBeNull()
+    expect(savedResult({ ...result, now: { revenue: '많음' } })).toBeNull()
   })
 })

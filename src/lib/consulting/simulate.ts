@@ -231,3 +231,19 @@ export function parseScenario(body: unknown): ScenarioState | null {
   for (const key of COST_KEYS) if (num(raw[key], 0, 10_000_000_000)) typed[key] = raw[key]
   return { levers, cases, typed }
 }
+
+const MONEY_KEYS = ['revenue', 'cost', 'profit', 'breakevenRevenue', 'breakevenVisitsPerDay'] as const
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const numberOrNull = (v: unknown): v is number | null => v === null || isNumber(v)
+const isMoney = (v: unknown): v is Money => isRecord(v) && isNumber(v.revenue) && MONEY_KEYS.every((k) => numberOrNull(v[k]))
+const isCase = (v: unknown): v is CaseResult =>
+  isRecord(v) && isMoney(v) && numberOrNull(v.needVisits) && numberOrNull(v.paybackMonths) && isRecord(v.delta) && isNumber(v.delta.revenue) && numberOrNull(v.delta.cost) && numberOrNull(v.delta.profit)
+
+/** 저장한 날의 결과(나란히 견줄 때 그대로 보인다). 모양이 아니면 null */
+export type SavedResult = Pick<SimResult, 'now' | 'cases' | 'invest'> & { months: string[] }
+export function savedResult(result: unknown): SavedResult | null {
+  if (!isRecord(result) || result.v !== 1 || !isMoney(result.now) || !isNumber(result.invest) || !isRecord(result.cases)) return null
+  const { good, base, bad } = result.cases
+  if (!isCase(good) || !isCase(base) || !isCase(bad)) return null
+  return { now: result.now, invest: result.invest, cases: { good, base, bad }, months: Array.isArray(result.months) ? result.months.filter((m): m is string => typeof m === 'string') : [] }
+}
