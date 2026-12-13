@@ -80,3 +80,13 @@ export function makeInput(patch: Partial<ClinicInput> & { series: ClinicSeries }
     ...patch,
   }
 }
+
+type Task = import('@/types/consulting').ConsultTask
+/** 과제 한 줄(아직 안 끝난 보통 과제가 기본) */
+export function makeTask(patch: Partial<Task> = {}): Task {
+  return {
+    id: 't1', clinicId: 'c1', visitId: null, kind: 'task', category: 'other', title: '할 일', detail: null, owner: null, priority: 'mid', due: null,
+    status: 'open', doneOn: null, metric: null, target: null, startedOn: null, verdict: null, verdictNote: null, shared: false,
+    createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', ...patch,
+  }
+}
