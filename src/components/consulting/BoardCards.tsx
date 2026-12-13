@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { comparePeriod, type Span } from '@/components/admin/compare/stats/period'
+import { rxKeyOf } from '@/components/stats/board/GroupBlock'
 import { itemById } from '@/components/stats/board/registry'
 import { pack, type PackKind } from '@/components/stats/board/pack'
 import { makeRenderCard } from '@/components/stats/board/renderCard'
@@ -9,7 +10,7 @@ import { addDays, addMonths, monthOf } from '@/lib/analytics/dates'
 import { rangeText } from '@/lib/consulting/period'
 import type { Clinic } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
-import type { BoardCtx, BoardItem, BoardTabId, ItemId } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardTabId, ItemId, RxPick } from '@/types/statsBoard'
 import { Loading, Retry } from './parts/LoadState'
 import { useConsulting } from './provider'
 import { MONTHLY_CARDS, useClinicBoard } from './useClinicBoard'
@@ -44,9 +45,13 @@ type Props = {
   span?: Span
   /** 원장님 한 분(통계 저장본의 원장님 코드) */
   doc?: string | null
+  /** 치료 묶음 하나로 거르기. 거를 수 없는 카드는 통계 탭처럼 흐리게 그린다 */
+  rx?: RxPick
 }
 
-export function BoardCards({ clinic, tab, ids, span, doc = null }: Props) {
+const ALL_RX: RxPick = { kind: 'all' }
+
+export function BoardCards({ clinic, tab, ids, span, doc = null, rx = ALL_RX }: Props) {
   const { today, period } = useConsulting()
   const [toast, setToast] = useState<string | null>(null)
   const picked = useMemo(() => (span ? { span, exact: true } : spanFor(period.range, today)), [span, period.range, today])
@@ -56,7 +61,7 @@ export function BoardCards({ clinic, tab, ids, span, doc = null }: Props) {
   const data = state?.kind === 'ready' ? state.data : null
   const source = state?.kind === 'ready' ? state.saved : null
   const renderCard = useMemo(() => (data === null ? null : makeRenderCard({ data, items: [], readOnly: true, onToast: setToast })), [data])
-  const ctx = useMemo((): BoardCtx => ({ doc, rx: { kind: 'all' }, cmp: period.compare.kind === 'yoy' ? 'yoy' : 'prev' }), [doc, period.compare.kind])
+  const ctx = useMemo((): BoardCtx => ({ doc, rx, cmp: period.compare.kind === 'yoy' ? 'yoy' : 'prev' }), [doc, rx, period.compare.kind])
 
   const all = ids.map(itemById).filter((item): item is BoardItem => item !== undefined)
   const items = doc === null ? all : all.filter((item) => !MONTHLY_CARDS.includes(item.id))
@@ -80,7 +85,7 @@ export function BoardCards({ clinic, tab, ids, span, doc = null }: Props) {
       {pack(items).map((row) => (
         <div key={row.items.map((item) => item.id).join()} className={`grid gap-4 ${ROW_COLS[row.kind]}`}>
           {row.items.map((item) => (
-            <div key={`${item.id}|${doc ?? ''}|${ctx.cmp}`} className="grid min-w-0">
+            <div key={`${item.id}|${doc ?? ''}|${ctx.cmp}|${rxKeyOf(rx)}`} className="grid min-w-0">
               {renderCard(item, ctx, 'stats')}
             </div>
           ))}

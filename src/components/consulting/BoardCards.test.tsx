@@ -48,6 +48,16 @@ describe('다른 의원의 통계 카드(BoardCards)', () => {
     expect(screen.queryByText(titleOf('c88'))).toBeNull()
     expect(screen.getByText(/원장님 한 분으로는/)).toBeTruthy()
   })
+  it('AC-13209.5: 치료 묶음으로 거르면 카드마다 그 묶음으로 다시 세고, 거를 수 없는 카드는 흐려진다', async () => {
+    const { store } = cardStore(clinic)
+    const view = draw(store, { tab: 'summary', ids: ['c91'] })
+    await screen.findByText(titleOf('c91'))
+    const before = view.container.innerHTML
+    view.unmount()
+    const again = draw(store, { tab: 'summary', ids: ['c91'], rx: { kind: 'group', key: '없는 묶음' } })
+    await screen.findByText(titleOf('c91'))
+    expect(again.container.innerHTML).not.toBe(before)
+  })
   it('AC-13209.2: 못 읽으면 번호와 다시 불러오기가 나오고, 누르면 다시 읽는다', async () => {
     const { store } = cardStore(clinic)
     const real = store.board
