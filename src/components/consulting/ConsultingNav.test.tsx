@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BADGE_CLASS } from '@/components/shell/NoticeBadge'
 import { ConsultingFrame } from './ConsultingFrame'
 import { CONSULTING_PAGES, ConsultingNav, consultingPageOf } from './ConsultingNav'
+import { fakeStore } from './testStore'
 
 // 컨설팅 왼쪽 메뉴와 틀 (consulting REQ-13201 AC-13201.3, design.md '화면의 자리'). 지금 칸은 주소(usePathname)로 고른다.
 // jsdom은 CSS를 계산하지 않는다 → 동작·역할은 Testing Library로, 모양은 정해 둔 클래스가 있는지로 본다
@@ -105,7 +106,7 @@ describe('AC-13201.3 ConsultingFrame — 왼쪽 메뉴 + 제목 + 본문', () =>
   it.each(ITEMS)('AC-13201.3: %s(%s) — 메뉴 다음에 h1 하나(지금 화면 이름)와 본문이 온다. 넓은 화면(data-wide-page)이고 통계 화면 바탕이다', (label, href) => {
     pathname.mockReturnValue(href)
     const { container } = render(
-      <ConsultingFrame>
+      <ConsultingFrame today="2026-12-13" store={fakeStore({ clinics: [], today: '2026-12-13', series: () => { throw new Error('안 부름') }, hold: true })}>
         <p>본문</p>
       </ConsultingFrame>,
     )

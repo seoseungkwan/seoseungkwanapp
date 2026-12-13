@@ -10,9 +10,11 @@ import { BenchmarkScreen } from '@/components/consulting/benchmark/BenchmarkScre
 import { JourneyScreen } from '@/components/consulting/journey/JourneyScreen'
 import { MeetingScreen } from '@/components/consulting/meeting/MeetingScreen'
 import { OutcomeScreen } from '@/components/consulting/outcome/OutcomeScreen'
+import { ConsultingProvider } from '@/components/consulting/provider'
 import { ReportScreen } from '@/components/consulting/report/ReportScreen'
 import { SimulatorScreen } from '@/components/consulting/simulator/SimulatorScreen'
 import { SituationScreen } from '@/components/consulting/situation/SituationScreen'
+import { fakeStore } from '@/components/consulting/testStore'
 import { WorkScreen } from '@/components/consulting/work/WorkScreen'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { guardPage } from '@/lib/auth/guard.server'
@@ -120,7 +122,12 @@ describe('AC-13201.2·AC-13201.3 컨설팅 페이지 아홉 — 문지기 먼저
   })
 
   it.each(PAGES)('AC-13201.3: %s(%s) — 화면 뼈대는 제목(h1)을 또 그리지 않고 기다림을 화면 읽기에 알린다(aria-busy)', async (_path, _title, page) => {
-    const { container } = render(await page.default())
+    // 자료는 틀(ConsultingFrame → ConsultingProvider)이 읽는다 → 끝나지 않는 읽기를 끼워 첫 그림을 본다
+    const { container } = render(
+      <ConsultingProvider today={todayInKorea()} store={fakeStore({ clinics: [], today: todayInKorea(), series: () => { throw new Error('안 부름') }, over: { clinics: () => new Promise(() => undefined) } })}>
+        {await page.default()}
+      </ConsultingProvider>,
+    )
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
     expect(container.querySelector('[aria-busy="true"]')).toBeTruthy()
   })
