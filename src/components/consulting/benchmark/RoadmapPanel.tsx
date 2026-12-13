@@ -10,7 +10,7 @@ import { LevelBadge, Panel, SubTitle } from '../parts/cards'
 import { GoLink } from '../parts/GoLink'
 import { Loading } from '../parts/LoadState'
 import { useConsulting } from '../provider'
-import { CATEGORY_NAMES } from './names'
+import { CATEGORY_NAMES } from '@/lib/consulting/timeline'
 
 // 30 · 60 · 90일 개선 로드맵(AC-13221.4): 이상 신호 · 약한 지표 · 남은 과제를 세 칸에. [과제로]는 새 과제의 첫 값만 넘기고 저장은 업무관리에서 사람이 한다
 

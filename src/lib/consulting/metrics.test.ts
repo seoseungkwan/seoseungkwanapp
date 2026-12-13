@@ -87,6 +87,8 @@ describe('지표(metrics)', () => {
     expect(wonShort(9_999)).toBe('9,999원')
     expect(fmtMetric('revisit30', 45.69)).toBe('45.6%')
     expect(fmtMetric('visitsPerDay', 101.97)).toBe('101.9명')
+    expect(fmtMetric('perVisit', 48_512.7)).toBe('48,512원') // 만 원으로 자르면 4만 원이 돼 차이가 안 보인다
+    expect(fmtMetric('adPerFresh', 123_456)).toBe('123,456원')
     expect(fmtMetric('revenue', null)).toBe('–')
   })
   it('AC-13205.2: 바뀐 정도 — 비율 지표는 %p, 나머지는 %', () => {

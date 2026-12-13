@@ -62,10 +62,14 @@ export function oneText(n: number): string {
   return n < 0 && tenth > 0 ? `${MINUS}${text}` : text
 }
 
+/** 한 사람 · 한 번에 드는 금액. 만 원으로 자르면 차이가 사라져 원까지 적는다 */
+const EACH: ReadonlySet<MetricId> = new Set(['perVisit', 'adPerFresh'])
+
 export function fmtMetric(id: MetricId, value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '–'
   const { unit } = METRICS[id]
-  return unit === '원' ? wonShort(value) : `${oneText(value)}${unit}`
+  if (unit !== '원') return `${oneText(value)}${unit}`
+  return EACH.has(id) ? `${oneText(Math.trunc(value))}원` : wonShort(value)
 }
 
 /** 바뀐 정도: 비율 지표는 %p(point), 나머지는 %(rate). good = 좋은 쪽이면 true, 좋고 나쁨이 없는 지표나 그대로면 null */

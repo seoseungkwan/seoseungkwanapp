@@ -6,7 +6,7 @@ import type { Sum } from '@/lib/consulting/period'
 import type { ClinicInput, MetricId } from '@/types/consulting'
 import { Kpi, KpiRow, Panel } from '../parts/cards'
 import { sameDays } from './calc'
-import { fullWon, Notes } from './common'
+import { Notes } from './common'
 
 // 한눈에(AC-13211.1): 매출 · 문 연 날 · 하루 평균 내원 · 1회 진료비 · 신환 · 재진을 견준 때와 함께.
 // 하루 평균으로 맞추면 매출 · 신환 · 재진을 '하루 평균 × 견준 때의 문 연 날'로 바꿔 쉬는 날 수가 다른 것을 지운다(보정).
@@ -14,7 +14,6 @@ import { fullWon, Notes } from './common'
 
 const IDS = ['revenue', 'openDays', 'visitsPerDay', 'perVisit', 'fresh', 'back'] as const
 const isAdded = (id: MetricId): id is 'revenue' | 'fresh' | 'back' => id === 'revenue' || id === 'fresh' || id === 'back'
-const textOf = (id: MetricId, value: number) => (id === 'perVisit' ? fullWon(value) : fmtMetric(id, value))
 
 type Props = { input: ClinicInput; now: Sum; prev: Sum | null; prevWhy: string | null; same: boolean; label: string }
 
@@ -26,7 +25,7 @@ export function GlancePanel({ input, now, prev, prevWhy, same, label }: Props) {
     const before = past === null || past.value === null ? null : past.value
     const common = { label: metric.name, help: metric.plain }
     if (real.value === null) return <Kpi key={id} {...common} value={null} why={real.why} />
-    const was = before === null ? null : `견준 값 ${textOf(id, before)}`
+    const was = before === null ? null : `견준 값 ${fmtMetric(id, before)}`
     if (same && isAdded(id)) {
       const fitted = sameDays(id, now, prev)
       if (fitted === null) return <Kpi key={id} {...common} value={null} why="견줄 때의 문 연 날을 몰라서 맞출 수 없어요" />
@@ -34,14 +33,14 @@ export function GlancePanel({ input, now, prev, prevWhy, same, label }: Props) {
         <Kpi
           key={id}
           {...common}
-          value={textOf(id, fitted.value)}
+          value={fmtMetric(id, fitted.value)}
           basis="adjusted"
           change={changeOf(id, fitted.value, before)}
-          sub={[was, `문 연 날 ${fitted.days}일로 맞춤`, `실제 ${textOf(id, real.value)}`].filter(Boolean).join(' · ')}
+          sub={[was, `문 연 날 ${fitted.days}일로 맞춤`, `실제 ${fmtMetric(id, real.value)}`].filter(Boolean).join(' · ')}
         />
       )
     }
-    return <Kpi key={id} {...common} value={textOf(id, real.value)} basis="actual" change={changeOf(id, real.value, before)} sub={was ?? undefined} />
+    return <Kpi key={id} {...common} value={fmtMetric(id, real.value)} basis="actual" change={changeOf(id, real.value, before)} sub={was ?? undefined} />
   }
   return (
     <Panel title="한눈에" desc={label}>

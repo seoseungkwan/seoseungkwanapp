@@ -6,7 +6,7 @@ import { Empty, Panel } from '../parts/cards'
 import { GoLink } from '../parts/GoLink'
 import { Loading, Retry } from '../parts/LoadState'
 import { useConsulting } from '../provider'
-import { CATEGORY_NAMES } from './names'
+import { CATEGORY_NAMES } from '@/lib/consulting/timeline'
 
 // 성공 사례(AC-13216.5): 이름을 지운 줄만 받는다 — 여기에는 어느 의원 일인지 알 길이 없다
 
