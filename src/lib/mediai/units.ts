@@ -1,5 +1,5 @@
 import type { IndexedSection } from '@/types/mediai'
-import { bodiesIn, nounsOf } from './item'
+import { bodiesIn, missing, nounsOf, withoutIn } from './item'
 import { callsAi, withoutOrders } from './prompt'
 import { CAPTIONS, isCaption, sentences } from './text'
 
@@ -17,9 +17,9 @@ const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|
 /** 뒤 칸의 이름을 묶는 칸(구분: 호흡기 | 백신: 독감) */
 const GROUP_HEAD = /구분|분류|갈래|부문|계열|종류/
 const SIDE_HEAD = /걸리|담당|위치|자리|준비|보관|장소|기간|회차/
-const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|타수|차수|회차|적용|시행|용량|용법|무게|길이|높이|세기|강도|온도|점수|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
+const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|수$|^회차$|^차수|적용일|적용\s?(?:시작|날|기간)|시행일|^용량|용법|권장|샷|무게|길이|높이|세기|강도|온도|점수|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
 /** 금액 열과 나란히 있어도 금액을 적는 열 */
-const PRICED_BY = /평일|주중|주말|토|일요|공휴|휴일|야간|오전|오후|초진|재진|급여|보험|묶음|패키지|권|\d\s?(?:회|번|분)|한\s?번|한쪽|양쪽|어른|성인|어린이|소아|학생|추가|할인|본인|환자|직원|작년|올해|20\d\d|[옛새]/
+const PRICED_BY = /평일|주중|주말|토요|^토$|일요|공휴|휴일|야간|오전|오후|초진|재진|급여|보험|묶음|패키지|권$|\d\s?(?:회|번|분|차|단계|부위|장)|첫|한\s?번|한쪽|양쪽|양측|편측|원장|실장|치료사|재발급|사본|대용량|소용량|어른|성인|어린이|소아|학생|추가|할인|본인|환자|직원|작년|올해|20\d\d|[옛새]/
 const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
 const THOUSANDS = /\d,\d{3}/
 /** 2026.10.01 · 2026.10 */
@@ -125,7 +125,7 @@ function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], 
 /** '맞고,' · '5만 원이고' · 쉼표에서 나눈 마디. 모두 원문에 그대로 있는 글이다 */
 const clausesOf = (sentence: string) =>
   sentence
-    .split(/(?<=[가-힣](?:고|며|지만|는데|은데|인데)),?\s+|(?<!\d),\s+|(?<=원),\s*/)
+    .split(/(?<=[가-힣](?:고|며|지만|는데|은데|인데))(?<![빼말]고),?\s+|(?<!\d),\s+|(?<=원),\s*/)
     .map((c) => c.trim())
     .filter(Boolean)
 
@@ -146,6 +146,16 @@ const TAKEN = /(?:[\p{L}\p{N}]+\s)?[\p{L}\p{N}]+(?:을|를)\s(?:빼고|떼고|�
  * what이 없는 마디는 앞에서 이어받지만 how는 그 마디만의 것이다
  */
 function topicOf(clause: string): { what: string; how: string } {
+  const found = topicIn(clause)
+  // '초음파 없이 하면 8만 원'은 무엇의 값인지 말하지 않았다. 뺀 말 앞의 이름(증식치료에서 초음파 빼고)이나 앞 문장의 이름을 쓴다
+  const money = MONEY.exec(clause)
+  const said = money ? clause.slice(0, money.index) : clause
+  const gone = withoutIn(said).join(' | ')
+  if (gone === '' || missing(nounsOf(found.what), gone).length > 0) return found
+  const names = said.split(/\s+/).filter((w) => missing(nounsOf(w), gone).length > 0)
+  return { what: names.join(' '), how: `${gone} 없이 ${found.how}`.trim() }
+}
+function topicIn(clause: string): { what: string; how: string } {
   const money = MONEY.exec(clause)
   const words = (money ? clause.slice(0, money.index) : clause).replace(TAKEN, ' ').replace(/\s(?:약|총|각각?|대략|보통)\s*$/, '').split(/\s+/).filter(Boolean)
   const how = (w: string) => /(?:로|으로)$/.test(w) || ACTS.test(w)
@@ -164,6 +174,8 @@ function topicOf(clause: string): { what: string; how: string } {
 }
 /** 몸마다 값이 다른 것. '손목 통깁스는 5만 원이고 반깁스는 3만 원'의 반깁스는 손목의 것이다 */
 const BODILY = /깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct/i
+/** 깁스 종류만 말했나. 보조기 수선 · 초음파 사진 출력은 딴 물건이다 */
+const sameThing = (what: string) => nounsOf(what.replace(/[통반]?(?:깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct)/gi, ' ')).length === 0 && !/수선|수리|출력|복사|사진|cd|제거|대여|교체/i.test(what)
 /** 무엇의 값인지 이름이 있나 */
 const speaks = ({ what }: { what: string }) => nounsOf(what).length > 0
 
@@ -189,7 +201,7 @@ function pricedText(section: IndexedSection, lines: readonly string[]): Priced[]
         what = clausesOf(lines[first]).map(topicOf).reverse().find(speaks)?.what ?? ''
       }
       const kind = BODILY.exec(what)?.[0].toLowerCase()
-      const same = kind === undefined || bodiesIn(what).length > 0 ? undefined : whats.slice(0, i).reverse().find((w) => w.toLowerCase().includes(kind) && bodiesIn(w).length > 0)
+      const same = kind === undefined || !sameThing(what) || bodiesIn(what).length > 0 ? undefined : whats.slice(0, i).reverse().find((w) => w.toLowerCase().includes(kind) && bodiesIn(w).length > 0)
       if (same !== undefined) {
         what = `${bodiesIn(same).join(' ')} ${what}`
         quotes.splice(0, quotes.length, line)

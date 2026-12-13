@@ -1,6 +1,6 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { IndexedSection, Verdict } from '@/types/mediai'
-import { askedItem, bodiesIn, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
+import { askedItem, bodiesIn, bothWithout, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
 import { askAgain, bodiesOf, countedIn, notFound, takenOut, tellUnits } from './price'
 import { rankOf } from './rank'
 import { MONEY, pricedOf, type Priced } from './units'
@@ -74,6 +74,10 @@ function narrowed(choice: Choice, says: (word: string) => boolean, asked: string
   return most === 0 ? choice : { ...choice, units: units.filter((_, i) => hits[i] === most) }
 }
 
+/** 서로 바꿔 부르지 않는 물건 · 촬영 */
+const THINGS = [/보조기|아대/, /깁스|기브스/, /엑스레이|x-?ray/i, /초음파/, /mri|엠알아이/i, /(?<![a-z])ct(?![a-z])|씨티/i]
+const thingsIn = (text: string) => THINGS.filter((t) => t.test(text))
+
 /** 물은 이름 바로 앞에 이 항목에 없는 이름 말이 붙어 있나(휠체어를 골랐는데 질문은 '전동 휠체어') */
 function ledByOther(asked: string, nouns: readonly string[], item: string): boolean {
   const words = asked.split(/[^\p{L}\p{N}-]+/u).filter(Boolean)
@@ -108,15 +112,24 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
   const said = kindsIn(called).length > 0 ? kindsIn(called) : [askedItem(question).kind].filter(Boolean)
   // '어깨 치료'의 치료는 무엇이든 될 수 있다. '대상포진 치료'는 주사가 아니다
   const kinds = said.join() === '치료' && nounsOf(called || asked).every((n) => isBroad(n) || bodiesIn(n).join('') === plainOf(n)) ? [] : said
+  /** 물은 물건이 하나이고 이 자리의 물건도 하나인데 서로 다른가(발목 보조기 ↔ 발목 엑스레이) */
+  const things = thingsIn(called || asked)
+  const otherThing = ({ own, around }: Priced) => {
+    const here = thingsIn(own).length > 0 ? thingsIn(own) : thingsIn(around)
+    return things.length === 1 && here.length === 1 && things[0] !== here[0]
+  }
   const otherKind = ({ own, around }: Priced) => {
     if (kinds.length === 0 || (kinds.join() === '검사' && /초음파|엑스레이|mri|ct|골밀도/.test(plainOf(`${called} ${asked}`)))) return false
     const here = kindOf(own) || (kindsIn(around).find((k) => kinds.includes(k)) ?? kindOf(around))
-    return here === '' ? kinds.join() === '검사' : !kinds.includes(here)
+    if (here === '') return kinds.join() === '검사' && !/검진|건강/.test(around)
+    // '프롤로 치료' ← 관절 주사 표의 프롤로. 예방 접종 표의 대상포진은 치료가 아니다
+    if (kinds.join() === '치료' && here === '주사' && kindOf(own) === '' && !/접종|백신|예방/.test(around)) return false
+    return !kinds.includes(here)
   }
   const fits = (unit: Priced) => {
     const { told, before, around } = unit
     const here = bodiesOf(unit)
-    if (takenOut(question, unit, every) || otherKind(unit)) return false
+    if (takenOut(question, unit, every) || otherKind(unit) || otherThing(unit)) return false
     if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return false
     const times = matchTimes(asked, [told, before, around], year)
     return matchEvents(asked, told, `${before} | ${around}`) !== 'other' && times !== 'other' && times !== 'lacks' && !otherCount(asked, countedIn(unit))
@@ -134,7 +147,9 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
   const touches = (choice: Choice) => {
     const { own, around, quotes, row } = choice.units[0]
     const item = [own, around.split(/ > | \| /).pop(), ...(row ? [] : quotes)].join(' | ')
-    const nouns = unique([...nounsOf(item).map(plainOf), ...(row ? wordsOf(choice).filter((w) => !COMMON.test(w)) : [])]).filter((n) => !isBroad(n) && says(n))
+    // '조영제 없이'로 물었고 이 항목도 조영제 없이면 그 말이 겹친 것이다
+    const cut = bothWithout(question, item)
+    const nouns = unique([...nounsOf(item).map(plainOf), ...(row ? wordsOf(choice).filter((w) => !COMMON.test(w)) : [])]).filter((n) => !isBroad(n) && (says(n) || (cut.length > 0 && missing([n], cut.join(' | ')).length === 0)))
     const exact = wordsOf(choice).every((w) => TELLING.test(plainOf(w)) && says(w))
     return (nouns.length > 0 || exact) && !ledByOther(asked, nouns, `${item} | ${around}`) && !lacks(together ? picked : [choice])
   }

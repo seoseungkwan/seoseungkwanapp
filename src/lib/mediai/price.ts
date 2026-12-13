@@ -2,7 +2,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
 import type { Cite, IndexedSection, Verdict } from '@/types/mediai'
 import { numbersIn } from './check'
-import { askedItem, asksMore, asksPrice, bodiesIn, countUp, extraOf, isBroad, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
+import { askedItem, asksMore, asksPrice, bodiesIn, bothWithout, countUp, extraOf, isBroad, kept, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
 import { withoutOrders } from './prompt'
 import { sentences } from './text'
 import { MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
@@ -77,11 +77,19 @@ const isRule = ({ told, quotes, row }: Priced, counts: readonly string[]) => {
 }
 
 /** 빼고 물은 말이 이 자리에 있나(조영제 없이 ↔ MRI(조영제)). 제목의 말은 같은 꼭지의 줄들이 그 말로 갈리지 않을 때만 본다 */
+/** 물은 것과 똑같이 뺀 값이 같은 꼭지에 따로 적혀 있으면(초음파 없이 하면 8만 원) 보통 값은 물은 것이 아니다 */
+const hasOwn = (question: string, unit: Priced, all: readonly Priced[]) => {
+  if (withoutIn(question).length === 0 || bothWithout(question, unit.told).length > 0) return false
+  const names = nounsOf(kept(question))
+  return all.some((o) => o.section.id === unit.section.id && bothWithout(question, o.told).length > 0 && missing(names, `${o.told} | ${o.around}`).length <= missing(names, `${unit.told} | ${unit.around}`).length)
+}
 export const takenOut = (question: string, unit: Priced, all: readonly Priced[]): boolean =>
+  hasOwn(question, unit, all) ||
   unlike(question, unit.told) ||
   (unlike(question, unit.around) && !all.some((o) => o.section.id === unit.section.id && withoutIn(question).some((w) => missing([w], o.own).length === 0)))
-/** 글에서 앞 마디가 말한 몸 이름. 이 마디가 스스로 몸을 말하지 않을 때만 */
-export const bodiesOf = ({ own, before, around, row }: Priced): string[] => [bodiesIn(own), row ? [] : bodiesIn(before), bodiesIn(around)].find((b) => b.length > 0) ?? []
+/** 글에서 앞 마디가 말한 몸 이름. 이 마디가 스스로 몸을 말하거나 '도수치료는'처럼 새로 말을 꺼내지 않았을 때만 */
+const STARTS = /(?<!것|거|경우|때)(?:은|는)(?:\s|$)/
+export const bodiesOf = ({ own, before, around, row }: Priced): string[] => [bodiesIn(own), row || STARTS.test(own) ? [] : bodiesIn(before), bodiesIn(around)].find((b) => b.length > 0) ?? []
 
 /** 자리 하나를 질문과 견준다. 'near'는 이름만 닿는 것, null은 남의 것 */
 /** 제목 · 표 이름 가운데 빌려 온 말이 든 토막 */
@@ -113,7 +121,9 @@ function fit(unit: Priced, asked: Asked, all: readonly Priced[], year: number): 
   const nouns = nounsOf(unwrapped(unit.row ? `${nameOf(unit, names)} ${head.replace(PRICE_HEAD, ' ')}` : unit.own))
   // 체성분 검사(인바디): 괄호 안이 딴 이름이면 그 이름으로 물은 것도 이 항목이다. 부위를 적은 괄호는 아니다
   const called = (unit.row ? nameOf(unit, names) : '').match(BRACKETS)?.some((b) => bodiesIn(b).length === 0 && plainOf(b).replaceAll('|', '') === names.map(plainOf).join(''))
-  let extra = called ? [] : extraOf(nouns, asked)
+  // '초음파 없이 하면'의 초음파는 물을 때도 뺀 말이다
+  const cut = bothWithout(asked.question, unit.told)
+  let extra = called ? [] : extraOf(nouns, asked).filter((n) => cut.length === 0 || missing([n], cut.join(' | ')).length > 0)
   // 고관절 초음파 ↔ 초음파 사진 출력
   if (anywhere && extra.length > 0) return no
   const siblings = all.filter((o) => o !== unit && o.section.title === unit.section.title && o.quotes[o.quotes.length - 1] !== unit.quotes[unit.quotes.length - 1])
@@ -174,7 +184,7 @@ function look(question: Asked, names: readonly string[], all: readonly Priced[],
 
   // 괄호 속 설명이 갈리면(단단한 것 · 부드러운 것) 물은 것만 남기고, 안 밝혔으면 되묻는다
   const inside = (u: Priced) => [...insideOf(`${nameOf(u, asked.names)} ${headOf(u)}`), ...(u.row?.more ?? []).filter((c) => c.head !== '' && !SIDE_HEAD.test(c.head)).flatMap((c) => nounsOf(c.text))]
-  const hit = units.filter((u) => extraOf(inside(u), asked).length < inside(u).length)
+  const hit = units.filter((u) => bothWithout(asked.question, u.told).length > 0 || extraOf(inside(u), asked).length < inside(u).length)
   if (hit.length > 0) return { asked, exact: hit, close, near }
   const split = new Set(units.map((u) => inside(u).map(plainOf).join())).size > 1
   const kinds = asked.kind === '' && new Set(units.map((u) => kindOf(u.own)).filter(Boolean)).size > 1

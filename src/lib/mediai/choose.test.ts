@@ -34,6 +34,23 @@ describe('AC-13003.7 tellChoice: 검토에서 나온 틀린 고르기', () => {
     expect(picked('조영제 없이 무릎 MRI 찍는 분인데 얼마예요', ['무릎'], SCAN, '무릎 MRI').verdict.answer).not.toContain('440,000')
   })
 
+  it('AC-13003.7: 조영제 없는 값이 따로 있으면 바르게 고른 것은 말하고 보통 값을 고른 것은 말하지 않는다', () => {
+    const scan = sec('MRI 값', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제 없이), 금액: 400,000원')
+    const q = '조영제 없이 MRI 찍으시면 얼마예요'
+    expect(picked(q, ['조영제'], scan, '조영제 없이 MRI').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('400,000원') })
+    const all = list(q, scan)
+    expect(tellChoice(q, all.filter((c) => !c.label.includes('조영제')), all, 'MRI').verdict.answer).not.toContain('450,000')
+  })
+
+  it('AC-13003.7: 검진 표의 소변 · 혈액형을 검사로, 관절 주사 표의 프롤로를 치료로 물어도 말하고, 다른 물건은 말하지 않는다', () => {
+    const tests = sec('검진', '항목: 혈액형, 금액: 10,000원\n항목: 소변, 금액: 5,000원')
+    expect(picked('혈액형 검사 받으시면 얼마예요', ['혈액형'], tests, '혈액형 검사').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('10,000원') })
+    const joint = sec('관절 주사', '항목: 프롤로, 금액: 50,000원\n항목: 히알루론산, 금액: 60,000원')
+    expect(picked('프롤로 치료 받으시면 얼마예요', ['프롤로'], joint, '프롤로 치료').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('50,000원') })
+    const foot = sec('엑스레이', '발목 엑스레이는 1만 원이다.')
+    expect(picked('발목 보조기 차시는 분 얼마예요', ['발목'], foot, '발목 보조기').verdict.answer).not.toContain('1만 원')
+  })
+
   it('AC-13003.7: 검사를 물었는데 주사 값을 · 치료비를 물었는데 주사 값을 골랐으면 말하지 않는다', () => {
     const shots = sec('예방접종 값', '항목: 독감, 금액: 40,000원\n항목: 대상포진, 금액: 180,000원')
     expect(picked('열이 나는데 독감 검사 얼마예요', ['독감'], shots, '독감 검사')).toMatchObject({ verdict: { kind: 'none' }, own: [] })

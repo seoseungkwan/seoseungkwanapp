@@ -270,8 +270,15 @@ const INSTEAD = /(?:\S+\s)?(?:(?:주사|치료|검사|초음파|진단서|보조
 /** '조영제 없이' · '수면 안 하고' · '깔창 말고'. '파상풍 안 맞으신 분'은 파상풍을 물은 것이다 */
 const WITHOUT =
   /([\p{L}\p{N}]+?)(?:\s?(?:주사|치료|검사))?(?:은|는|을|를|이|가|도)?\s?(?:없이|없는|없으면|미포함|불포함|제외|뺀(?![가-힣])|빼고|빼구|빼면|말고|말구|아니고|아니구|안\s?(?:넣|들어|섞)|안\s?쓰(?:고|구|는|면)|안\s?하(?:고|구|는|면)|안\s?(?:맞|찍|받)(?:고|구)(?!\s?싶))/gu
+/** 비수면은 수면 없이다 */
+const spelled = (text: string) => text.normalize('NFKC').replace(/비(수면)/g, '$1 없이')
 /** 빼고 물은 항목 말. 예약 없이처럼 항목이 아닌 말은 빼고 */
-export const withoutIn = (text: string): string[] => [...text.normalize('NFKC').matchAll(WITHOUT)].flatMap((m) => nounsOf(m[1]))
+export const withoutIn = (text: string): string[] => [...spelled(text).matchAll(WITHOUT)].flatMap((m) => nounsOf(m[1]))
+/** 질문과 근거가 똑같이 뺀 말 */
+export const bothWithout = (question: string, text: string): string[] => {
+  const left = withoutIn(text).join(' | ')
+  return withoutIn(question).filter((w) => missing([w], left).length === 0)
+}
 /** '조영제 없이'를 뺀 글 */
 const putAside = (text: string) => text.replace(WITHOUT, (all, word: string) => (nounsOf(word).length > 0 ? ' ' : all))
 /** '묶음 말고' · '취소는 아니고' · '조영제 없이'를 뺀 글 */
@@ -281,8 +288,7 @@ export const kept = (question: string) => putAside(question.normalize('NFKC').re
 const sidesOf = (text: string) => [...text.normalize('NFKC').matchAll(/(\p{L}{2,}?)\s?(전|후|뒤)(?=에|의|[^\p{L}]|$)/gu)].map((m) => ({ of: plainOf(m[1]), late: m[2] !== '전' }))
 /** 빼고 물은 말이 근거에 있나, 근거가 뺀 말을 질문이 넣었나, 같은 일의 전과 후가 다른가 */
 export function unlike(asked: string, told: string): boolean {
-  // 비수면은 수면 없이다
-  const [question, text] = [asked, told].map((t) => t.normalize('NFKC').replace(/비(수면)/g, '$1 없이'))
+  const [question, text] = [spelled(asked), spelled(told)]
   if (withoutIn(question).some((w) => missing([w], putAside(text)).length === 0)) return true
   if (withoutIn(text).some((w) => missing([w], kept(question)).length === 0)) return true
   const here = sidesOf(text)

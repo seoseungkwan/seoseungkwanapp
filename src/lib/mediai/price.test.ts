@@ -53,6 +53,52 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     expect(priceFallback('조영제 없이 MRI 얼마예요', [sec('영상', '항목: MRI(조영제), 금액: 600,000원')]).answer).not.toContain('600,000')
   })
 
+  it('AC-13003.7: 뺀 값이 따로 적혀 있으면 보통 값이 아니라 그 값이다', () => {
+    const nerve = sec('신경차단술', '신경차단술은 12만 원이다. 초음파 없이 하면 8만 원이다.')
+    const cast = sec('깁스 값', '깁스는 10만 원이다. 방수 없이 하면 7만 원이다.')
+    const scan = sec('MRI 값', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제 없이), 금액: 400,000원')
+    const scope = sec('위내시경', '항목: 위내시경, 금액: 120,000원\n항목: 위내시경(비수면), 금액: 60,000원')
+    const check = sec('건강검진', '항목: 기본 검진, 금액: 50,000원\n항목: 기본 검진(심전도 빼고), 금액: 40,000원')
+    const mixed = sec('증식치료', '항목: 증식치료, 금액: 90,000원\n증식치료에서 초음파 빼고 하면 60,000원이다.')
+    for (const [q, book, want, not] of [
+      ['초음파 없이 신경차단술 얼마', nerve, '8만 원', '12만 원이다.”'],
+      ['방수 없이 깁스 얼마', cast, '7만 원', '10만 원이다.”'],
+      ['조영제 없이 MRI 얼마', scan, '400,000원', '450,000'],
+      ['수면 없이 위내시경 얼마', scope, '60,000원', '120,000'],
+      ['기본 검진 심전도 없이 얼마', check, '40,000원', '50,000'],
+      ['초음파 빼고 증식치료 얼마', mixed, '60,000원', '90,000'],
+    ] as const) {
+      const got = ask(q, book)
+      expect(got, q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(want) })
+      expect(got?.answer, q).not.toContain(not)
+    }
+    expect(ask('신경차단술 얼마', nerve)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('12만 원') })
+    expect(ask('MRI 얼마', scan)?.answer ?? '').not.toContain('400,000원이에요')
+  })
+
+  it('AC-13003.7: 금액 열과 나란한 값 열(재발급 · 양측 · 원장 · 1회차 · 보험적용 · 대용량)을 읽고, 발수 · 샷수에는 원을 붙이지 않는다', () => {
+    for (const [q, line, want] of [
+      ['자세교정 1회차 얼마', '항목: 자세교정, 1회차: 90,000, 2회차: 80,000', '90,000원'],
+      ['마늘주사 대용량 얼마', '수액: 마늘주사, 대용량: 60,000, 소용량: 40,000', '60,000원'],
+      ['물리치료 보험 적용 얼마', '항목: 물리치료, 보험적용: 8,000, 비보험: 30,000', '8,000원'],
+      ['진단서 재발급 얼마', '서류: 진단서, 금액: 20,000, 재발급: 1,000', '1,000원'],
+      ['프롤로 양측 얼마', '항목: 프롤로, 금액: 50,000, 양측: 90,000', '90,000원'],
+    ] as const) expect(ask(q, sec('값', `(단위: 원)\n${line}`)), q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(want) })
+    for (const line of ['부위: 어깨, 권장 발수: 2,000, 금액: 70,000', '부위: 어깨, 샷수: 1,500, 1회: 70,000, 10회: 450,000'])
+      expect(ask('어깨 충격파 얼마', sec('충격파', line))?.answer ?? '', line).not.toMatch(/(?:2,000|1,500)원/)
+  })
+
+  it('AC-13003.7: 무엇은으로 새로 말한 마디는 앞 마디의 몸 이름을 쓰지 않는다', () => {
+    const book = sec('주사와 치료', '허리 주사는 15만 원이고 도수치료는 9만 원이다.')
+    expect(ask('어깨 도수치료 얼마', book)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('도수치료는 9만 원') })
+    expect(ask('어깨 주사 얼마', book)?.answer ?? '').not.toContain('만 원')
+  })
+
+  it('AC-13003.7: 앞 마디의 몸 이름은 같은 물건일 때만 이어받는다(보조기 수선 · 사진 출력은 아니다)', () => {
+    expect(ask('보조기 수선 얼마', sec('기구 값', '무릎 보조기는 9만 원이고 보조기 수선은 1만 원이다.'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('보조기 수선은 1만 원') })
+    expect(ask('초음파 사진 출력 얼마', sec('초음파', '어깨 초음파는 8만 원이고 초음파 사진 출력은 5천 원이다.'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('5천 원') })
+  })
+
   it('AC-13003.7: 수술 전 검사를 물었는데 수술 후 검사 값만 있으면 말하지 않는다', () => {
     const after = sec('검사비', '항목: 수술 후 검사, 금액: 50,000원')
     expect(ask('수술 전 검사 얼마', after)?.answer ?? '').not.toContain('50,000')
