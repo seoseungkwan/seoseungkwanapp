@@ -3,9 +3,11 @@ import { ds } from '@/components/ui/classes'
 import {
   BUSY_DAYS,
   BUSY_HOURS,
+  EXAMPLE_LABEL,
   INJECTION_PREV_SHARE,
   NEW_PATIENTS,
   PATIENT_TOP,
+  PERIOD,
   REVENUE,
   REVENUE_SPLIT,
   REVENUE_TOP,
@@ -28,6 +30,8 @@ import {
   pointChip,
   returning,
   rxShare,
+  signedRate,
+  visitHeadline,
   type Chip,
 } from './data'
 
@@ -38,19 +42,31 @@ import {
 // 색은 토큰 클래스만(svg는 currentColor). 그림(svg)은 모두 aria-hidden.
 // 시안과 다른 점(앱 규칙): 그래프 글 11px → caption 12px, 단위 15px → lead 16px, 굵기 700 → 600(앱 글꼴은 400·500·600),
 // 흐린 글자(faint) → muted(글자 대비), 그림자 고리 → outline, 선 그래프 아래 그라데이션 → 옅은 면, 휴진 빗금 → svg 선
+// login-report(REQ-13103): 1장은 큰 문장이 먼저이고, 장마다 작은 머리 글 오른쪽에 '예시 데이터' 칩이 있다. 방향 글(늘었어요·줄었어요)도 자료에서 정한다
 
 const N = SLIDE_NAMES.length
-const PERIOD = '2026년 11월'
 const COMPARE = `${PERIOD} · 10월과 비교`
 const two = (n: number) => n.toFixed(2)
 // 움직임 값(--h·--w·--p·--a·--d)만 담은 style
 const vars = (values: Record<string, string>) => values as CSSProperties
 
+const grew = (now: number, prev: number) => (now >= prev ? '늘었어요' : '줄었어요')
+
+// 작은 머리 글 + 오른쪽 '예시 데이터' 칩(장마다)
+function Eyebrow({ children }: { children: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-caption text-muted">{children}</p>
+      <span className={ds.chip.accent}>{EXAMPLE_LABEL}</span>
+    </div>
+  )
+}
+
 // ── 장 머리: 작은 머리 글 · 제목 · 큰 숫자 줄 · 아래 글
 function Head({ eyebrow, title, children, note }: { eyebrow: string; title: string; children: ReactNode; note?: string }) {
   return (
     <div>
-      <p className="text-caption text-muted">{eyebrow}</p>
+      <Eyebrow>{eyebrow}</Eyebrow>
       <p className="mt-0.5 text-body font-semibold text-ink-2">{title}</p>
       {children}
       {note !== undefined && <p className="mt-0.5 text-small text-muted">{note}</p>}
@@ -313,15 +329,25 @@ function Chart({ children }: { children: ReactNode }) {
 
 const VISIT_PREV = VISITS[LAST - 1]
 const REVENUE_PREV = REVENUE[NOW - 1]
-const INJECTION_UP = RX_SHARES[1]! - INJECTION_PREV_SHARE
+const INJECTION_NOW = RX_SHARES[1]!
 
-// 1장: 내원 환자
+// 1장: 내원 환자 — 큰 문장이 먼저, 수와 전월 대비는 그 아래 한 줄(login-report AC-13103.1)
 function VisitsSlide() {
   return (
     <>
-      <Head eyebrow={COMPARE} title="내원 환자" note={`10월 ${fmt(VISIT_PREV)}명보다 ${fmt(VISITS[LAST] - VISIT_PREV)}명 더 왔어요`}>
-        <Big to={VISITS[LAST]} unit="명" chip={<DeltaChip chip={deltaChip(VISITS[LAST], VISIT_PREV)} />} />
-      </Head>
+      <div>
+        <Eyebrow>{COMPARE}</Eyebrow>
+        <p className="mt-1 text-display-m font-semibold text-ink">{visitHeadline(VISITS[LAST], VISIT_PREV)}</p>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-small text-muted">
+          <span>내원 환자</span>
+          <span className="text-title font-semibold text-ink">
+            <span data-to={VISITS[LAST]}>{fmt(VISITS[LAST])}</span>명
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>전월 대비</span>
+          <span className={`text-title font-semibold ${VISITS[LAST] >= VISIT_PREV ? 'text-positive' : 'text-negative'}`}>{signedRate(VISITS[LAST], VISIT_PREV)}</span>
+        </div>
+      </div>
       <Chart>
         <VisitsLine />
       </Chart>
@@ -375,7 +401,7 @@ function PatientsSlide() {
 function RevenueSlide() {
   return (
     <>
-      <Head eyebrow={COMPARE} title="매출" note={`10월 ${fmt(REVENUE_PREV)}만 원보다 ${fmt(REVENUE_NOW - REVENUE_PREV)}만 원 늘었어요`}>
+      <Head eyebrow={COMPARE} title="매출" note={`10월 ${fmt(REVENUE_PREV)}만 원보다 ${fmt(Math.abs(REVENUE_NOW - REVENUE_PREV))}만 원 ${grew(REVENUE_NOW, REVENUE_PREV)}`}>
         <Big to={REVENUE_NOW} unit="만 원" chip={<DeltaChip chip={deltaChip(REVENUE_NOW, REVENUE_PREV)} />} />
       </Head>
       <Chart>
@@ -403,7 +429,7 @@ function RevenueSlide() {
 function RxSlide() {
   return (
     <>
-      <Head eyebrow={`${PERIOD} · 처방 ${fmt(RX_TOTAL)}건`} title="처방 비중" note={`${RX[0].name}가 가장 많고, ${RX[1].name}는 10월보다 ${INJECTION_UP}%p 늘었어요`}>
+      <Head eyebrow={`${PERIOD} · 처방 ${fmt(RX_TOTAL)}건`} title="처방 비중" note={`${RX[0].name}가 가장 많고, ${RX[1].name}는 10월보다 ${Math.abs(INJECTION_NOW - INJECTION_PREV_SHARE)}%p ${grew(INJECTION_NOW, INJECTION_PREV_SHARE)}`}>
         <Big to={RX_SHARES[0]!} unit="%" chip={<span className={`${ds.chip.accent} ml-1 self-center`}>{RX[0].name}</span>} />
       </Head>
       <Chart>
