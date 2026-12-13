@@ -110,9 +110,11 @@ function hospitalLines(rows: NumberRows, ask: Ask, today: string): string[] {
 /** 모든 병원: 날짜는 첫 줄에 한 번, 병원마다 한 줄. 자료가 있는 병원에 똑같이 붙는 글은 맨 끝에 한 번만 */
 function tellEvery(list: readonly { name: string; parts: readonly Part[] }[], range: DateRange, today: string): string {
   const rows = list.map(({ name, parts }) => ({ name, lines: [...new Set(parts.flatMap(({ lines }) => lines))], notes: [...new Set(parts.flatMap(({ notes }) => notes))], none: parts.every(({ none }) => none) }))
-  const known = rows.filter(({ none }) => !none)
+  const known = rows.filter(({ lines, none }) => !none && lines.length > 0)
   const shared = known.length > 1 ? known[0]!.notes.filter((note) => known.every(({ notes }) => notes.includes(note))) : []
   const line = ({ name, lines, notes }: (typeof rows)[number]) => {
+    // 금액을 하나도 모르면 값 자리에 그 까닭을 적는다
+    if (lines.length === 0) return `· ${name}: ${notes.join(' ')}`
     const own = notes.filter((note) => !shared.includes(note))
     return `· ${name}: ${lines.join(' / ')}${own.length > 0 ? ` (${own.join(' ')})` : ''}`
   }

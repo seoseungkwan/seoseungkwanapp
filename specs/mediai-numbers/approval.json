@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mediai-numbers",
-  "approved_at": "2026-12-13T23:13:32Z",
+  "approved_at": "2026-12-13T23:34:27Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "c694bd4cb48561c9c47e897d61d97fbbc01983c34bea15771d61ba491b461214",
+  "spec_sha256": "53f96605ced5194da7a59114742e5d982acfced920689235df0a345eb1b9a9a2",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
