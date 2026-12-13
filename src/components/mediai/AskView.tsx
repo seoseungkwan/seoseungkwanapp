@@ -31,11 +31,11 @@ function answerOf(talk: Talk): string {
   }
 }
 
-export function AskView({ isAdmin, onPower }: { isAdmin: boolean; onPower(on: boolean): void }) {
+export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; hospitalName: string | null; onPower(on: boolean): void }) {
   const id = useId()
   const flow = useRef<HTMLDivElement>(null)
   const tops = useRows(topTitles)
-  const { box, setBox, isPrivate, talk, ask, readPapers } = useAsk(onPower)
+  const { box, setBox, isPrivate, talk, ask, readPapers } = useAsk({ isAdmin, hospitalName }, onPower)
   const found = talk && Array.isArray(talk.paper) ? talk.paper : []
 
   const question = talk?.question
@@ -109,6 +109,11 @@ export function AskView({ isAdmin, onPower }: { isAdmin: boolean; onPower(on: bo
                       ))}
                   </div>
                 ))}
+                {talk.found && (
+                  <p className="mt-5 text-small text-muted">
+                    찾은 곳 <span className="font-medium text-accent">{talk.found}</span>
+                  </p>
+                )}
                 {talk.step === 'none' && talk.id && <Leave key={talk.id} id={talk.id} question={talk.question} />}
               </>
             )}

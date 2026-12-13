@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHiddenTabs } from '@/components/shell/role'
+import { todayInKorea } from '@/lib/analytics/dates'
+import { listViewHospitals } from '@/lib/auth/adminView'
 import { asksPrice } from '@/lib/mediai/item'
+import { readNumbers } from '@/lib/mediai/numbers/read'
+import { tellNumbers } from '@/lib/mediai/numbers/tell'
+import type { AskHospital } from '@/lib/mediai/numbers/types'
 import { priceAnswer, priceFallback } from '@/lib/mediai/price'
 import { findByWords } from '@/lib/mediai/rank'
 import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/storage/mediai'
+import { loadNumbers } from '@/lib/storage/mediaiNumbers'
 import { privacyProblem } from '@/lib/worklog/notes'
 import type { Cite, Section } from '@/types/mediai'
 import { papersOf, type PaperState } from './Paper'
-import { ASK, errorLine } from './texts'
+import { ASK, errorLine, NUMBERS_FAILED } from './texts'
 
 // 묻고 기다리고 보이기(specs/mediai REQ-13005, design.md 7절 useAsk).
 // 물으면 1.5초마다 답을 보고, AI 컴퓨터가 꺼졌거나 정한 시간 안에 답이 없으면 질문을 거두고 글자로 찾은 원문을 보인다.
 // 새로 묻거나 화면을 떠나면 차례(turn)가 늘어 늦게 온 것은 모두 버리고, 기다리던 질문은 서버에서도 거둔다.
+// 병원 숫자를 물은 글은 보내지 않고 여기서 저장된 숫자를 읽어 답한다(specs/mediai-numbers REQ-13404).
 // 질문 · 답 · 원문은 이 화면의 메모리에만 있다
 
 const LOOK_EVERY = 1500
@@ -33,6 +41,8 @@ export type Talk = {
   /** 남기기에 쓸 질문 번호(none) */
   id: string | null
   paper: PaperState
+  /** 메뉴얼이 아닌 찾은 곳(병원 숫자 답) */
+  found: string | null
 }
 
 const LATE = Symbol('late')
@@ -51,7 +61,9 @@ const quietDrop = (id: string) => void dropQuestion(id).catch(() => {})
 /** 글자나 숫자가 든 두 글자부터 물을 수 있다(DB도 같다) */
 const askable = (text: string) => Array.from(text).length >= 2 && /[\p{L}\p{N}]/u.test(text)
 
-export function useAsk(onPower: (on: boolean) => void) {
+type Who = { isAdmin: boolean; /** 원장의 자기 병원 */ hospitalName: string | null }
+
+export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) => void) {
   const [box, setBoxText] = useState('')
   const [isPrivate, setPrivate] = useState(false)
   const [talk, setTalk] = useState<Talk | null>(null)
@@ -61,6 +73,9 @@ export function useAsk(onPower: (on: boolean) => void) {
   const book = useRef<{ at: number; list: Promise<Section[]> } | null>(null)
   /** 보이는 답의 근거(원문을 다시 불러올 때 쓴다) */
   const cited = useRef<readonly Cite[]>([])
+  const numbersHidden = useHiddenTabs().includes('/stats')
+  /** 숫자를 물을 수 있는 병원들. 관리자는 승인된 병원 모두(못 읽었으면 null), 원장은 자기 병원 */
+  const clinics = useRef<Promise<AskHospital[] | null>>(Promise.resolve(null))
 
   const stopWaiting = useCallback(() => {
     if (waiting.current?.id) quietDrop(waiting.current.id)
@@ -73,6 +88,17 @@ export function useAsk(onPower: (on: boolean) => void) {
     },
     [stopWaiting],
   )
+
+  const readClinics = useCallback(() => {
+    clinics.current = isAdmin
+      ? listViewHospitals().then(
+          (rows) => rows.map(({ hospitalId, name, mine }) => ({ id: hospitalId, name, mine })),
+          () => null,
+        )
+      : Promise.resolve(hospitalName === null ? [] : [{ id: null, name: hospitalName, mine: true }])
+    return clinics.current
+  }, [isAdmin, hospitalName])
+  useEffect(() => void readClinics(), [readClinics])
 
   function setBox(text: string) {
     setBoxText(text)
@@ -106,6 +132,24 @@ export function useAsk(onPower: (on: boolean) => void) {
     if (mine === turn.current) setTalk((now) => now && { ...now, paper })
   }
 
+  /** 병원 숫자를 물은 글이면 그 답, 아니면 null */
+  async function numbersFor(question: string): Promise<Pick<Talk, 'step' | 'text'> & Partial<Talk> | null> {
+    let list = await within(clinics.current, STUCK_MS)
+    if (list === null) list = await within(readClinics(), STUCK_MS)
+    const today = todayInKorea()
+    const read = readNumbers(question, { today, hospitals: list === LATE ? [] : (list ?? []) })
+    if (read === null) return null
+    if (numbersHidden) return { step: 'ask', text: ASK.numbersHidden }
+    if (list === null || list === LATE) return { step: 'failed', text: NUMBERS_FAILED }
+    if (read.kind === 'say') return { step: 'ask', text: read.text }
+    const rows = await within(
+      loadNumbers(read).catch(() => null),
+      STUCK_MS,
+    )
+    if (rows === null || rows === LATE) return { step: 'failed', text: NUMBERS_FAILED }
+    return { step: 'answer', text: tellNumbers(read, rows, today), found: ASK.numbersFrom }
+  }
+
   async function ask(text: string, top: string | null) {
     const question = text.trim()
     if (!askable(question)) return
@@ -120,7 +164,7 @@ export function useAsk(onPower: (on: boolean) => void) {
     const mine = ++turn.current
     const now = { question, id: null as string | null }
     waiting.current = now
-    const base: Talk = { question, top, step: 'wait', text: '', ahead: 0, id: null, paper: 'blank' }
+    const base: Talk = { question, top, step: 'wait', text: '', ahead: 0, id: null, paper: 'blank', found: null }
     const show = (next: Partial<Talk>) => setTalk({ ...base, ...next })
     /** 답 없이 끝남. 비어 있는 입력칸에 질문을 되돌려 다시 누를 수 있게 한다 */
     const fail = (reason: string) => {
@@ -128,7 +172,19 @@ export function useAsk(onPower: (on: boolean) => void) {
       show({ step: 'failed', text: reason })
       if (top === null) setBoxText((typed) => (typed.trim() === '' ? question : typed))
     }
+    const clearBox = () => setBoxText((typed) => (typed.trim() === question ? '' : typed))
     show({})
+
+    if (top === null) {
+      const told = await numbersFor(question)
+      if (mine !== turn.current) return
+      if (told?.step === 'failed') return fail(told.text)
+      if (told) {
+        waiting.current = null
+        clearBox()
+        return show(told)
+      }
+    }
 
     const sending = askQuestion(question, top !== null)
     const sent = await within(
@@ -148,7 +204,7 @@ export function useAsk(onPower: (on: boolean) => void) {
     const { id, ahead } = sent.value
     now.id = id
     if (ahead > 0) show({ ahead })
-    setBoxText((typed) => (typed.trim() === question ? '' : typed))
+    clearBox()
 
     const until = Date.now() + (ahead > 0 ? WAIT_BEHIND_MS : WAIT_MS)
     while (Date.now() < until) {

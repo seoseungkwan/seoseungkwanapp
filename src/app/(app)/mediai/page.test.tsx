@@ -44,8 +44,8 @@ describe('/mediai 페이지', () => {
     expect(SOURCE).not.toMatch(/NotReadyScreen|notReadyFeature/)
   })
 
-  it('AC-13006.1: 승인된 병원 줄이 있는 관리자만 isAdmin 참이고 다른 값은 넘기지 않는다', async () => {
-    expect(await propsFor({ email: 'admin@example.com', hospital: HOSPITAL, isAdmin: true })).toEqual({ isAdmin: true })
+  it('AC-13006.1 · AC-13404.1: 승인된 병원 줄이 있는 관리자만 isAdmin 참이고, 그 밖에는 자기 병원 이름만 넘긴다', async () => {
+    expect(await propsFor({ email: 'admin@example.com', hospital: HOSPITAL, isAdmin: true })).toEqual({ isAdmin: true, hospitalName: HOSPITAL.name })
     expect(SOURCE).not.toMatch(/guardPage|supabase|hospitalId/)
   })
 
@@ -53,6 +53,10 @@ describe('/mediai 페이지', () => {
     ['관리자가 아닌 원장', { email: 'owner@example.com', hospital: HOSPITAL, isAdmin: false }],
     ['승인 전 병원의 관리자 줄', { email: 'admin@example.com', hospital: { ...HOSPITAL, status: 'pending' }, isAdmin: true }],
   ])('AC-13006.1: %s는 isAdmin 거짓이다', async (_who, me) => {
-    expect(await propsFor(me)).toEqual({ isAdmin: false })
+    expect(await propsFor(me)).toEqual({ isAdmin: false, hospitalName: HOSPITAL.name })
+  })
+
+  it('AC-13404.1: 병원 줄이 없으면 이름은 null이다', async () => {
+    expect(await propsFor({ email: 'admin@example.com', hospital: null, isAdmin: true })).toEqual({ isAdmin: false, hospitalName: null })
   })
 })

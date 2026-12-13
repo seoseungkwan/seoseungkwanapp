@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HiddenTabsProvider } from '@/components/shell/role'
+import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
+import type { Ask, AskHospital, NumberRows } from '@/lib/mediai/numbers/types'
 import { ask, dropQuestion, leaveQuestion, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
+import { loadNumbers } from '@/lib/storage/mediaiNumbers'
+import { StorageError } from '@/lib/storage/stats'
 import type { Mine, Section, TopTitle, Verdict } from '@/types/mediai'
 import { AskView } from './AskView'
 
@@ -17,6 +22,8 @@ vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
   topTitles: vi.fn(),
   listSections: vi.fn(),
 }))
+vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn() }))
+vi.mock('@/lib/storage/mediaiNumbers', () => ({ loadNumbers: vi.fn() }))
 
 const DOC = { docId: 'd1', docName: '데스크 업무 메뉴얼.hwp' }
 const REFUND: Section = { ...DOC, id: 's1', title: '수납과 환불', body: '환불은 카드로 결제했으면 같은 카드로 취소한다.\n5만 원이 넘으면 실장 확인을 받고 한다.' }
@@ -46,6 +53,22 @@ const send = vi.mocked(ask)
 const mine = vi.mocked(readMine)
 const sections = vi.mocked(listSections)
 const onPower = vi.fn()
+const clinics = vi.mocked(listViewHospitals)
+const numbers = vi.mocked(loadNumbers)
+
+// 병원 숫자 묻기(specs/mediai-numbers REQ-13404). 병원과 숫자는 지어낸 것이고 오늘은 2026-12-13이다
+const clinic = (hospitalId: string, name: string, own: boolean): ViewHospital => ({ hospitalId, name, address: null, regionSet: false, region: null, mine: own })
+const CLINICS = [clinic('h-a', '하이튼튼의원', true), clinic('h-b', '물금바른의원', false)]
+const OWN: AskHospital = { id: null, name: '하이튼튼의원', mine: true }
+const DAY = '2026-12-12'
+const ROWS: NumberRows = {
+  stats: { days: [{ day: DAY, partial: false, totals: { patients: 87, newPatients: 9, first90: 4, returning: 74, unknown: 0 } }], covered: [] },
+  sales: null,
+}
+const asked = (hospital: AskHospital, metrics: Ask['metrics']): Ask => ({ kind: 'ask', hospitals: [hospital], range: { from: DAY, to: DAY }, metrics })
+const Q_NEW = '어제 신환 몇 명'
+const WHERE = '찾은 곳 통계에 저장된 숫자'
+const NUMBERS_FAILED = '저장된 통계를 읽지 못했어요. 잠시 뒤 [다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.'
 
 const waiting = (ahead = 0, on = true): Mine => ({ state: 'wait', verdict: null, ahead, on })
 const done = (verdict: Verdict): Mine => ({ state: 'done', verdict, ahead: 0, on: true })
@@ -69,8 +92,12 @@ const papers = () => within(paper()).getAllByRole('heading', { level: 3 }).map((
 const marks = () => Array.from(paper().querySelectorAll('mark')).map((m) => m.textContent)
 const button = (name: string) => screen.getByRole('button', { name })
 
-async function show(isAdmin = false) {
-  const view = render(<AskView isAdmin={isAdmin} onPower={onPower} />)
+async function show(isAdmin = false, hidden: readonly '/stats'[] = []) {
+  const view = render(
+    <HiddenTabsProvider hidden={hidden}>
+      <AskView isAdmin={isAdmin} hospitalName="하이튼튼의원" onPower={onPower} />
+    </HiddenTabsProvider>,
+  )
   await flush()
   return view
 }
@@ -88,6 +115,8 @@ beforeEach(() => {
   mine.mockResolvedValue(waiting())
   vi.mocked(dropQuestion).mockResolvedValue(undefined)
   vi.mocked(leaveQuestion).mockResolvedValue(undefined)
+  clinics.mockResolvedValue(CLINICS)
+  numbers.mockImplementation(async ({ hospitals }) => new Map(hospitals.map((hospital) => [hospital, ROWS])))
 })
 afterEach(() => {
   cleanup()
@@ -102,7 +131,7 @@ describe('AC-13005.1: 세 칸', () => {
     expect(TOP.map(({ title }) => button(title).getAttribute('aria-pressed'))).toEqual(['false', 'false'])
     expect(box().placeholder).toBe('궁금한 것을 적어 주세요')
     expect(button('물어보기').getAttribute('type')).toBe('submit')
-    expect(screen.getByText('답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.')).toBeTruthy()
+    expect(screen.getByText('병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요. 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.')).toBeTruthy()
     expect(within(paper()).getByText('물어보면 여기에 메뉴얼 원문이 보여요.')).toBeTruthy()
     expect(flow().textContent).toBe('')
     expect(sections).not.toHaveBeenCalled() // 원문은 처음 필요할 때 받는다
@@ -566,5 +595,136 @@ describe('AC-13005.7: 새로 묻거나 떠나기', () => {
     await put(Q)
     unmount()
     expect(dropQuestion).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-13404: 병원 숫자 묻기', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-13T03:00:00Z'))
+  })
+
+  it('AC-13404.1: 질문을 보내지 않고 저장된 숫자로 바로 답하며 원문 칸은 비고 남기기 단추가 없다', async () => {
+    await show()
+    await put(`  ${Q_NEW}  `)
+    expect(numbers.mock.calls).toEqual([[asked(OWN, ['new'])]])
+    expect(flow().textContent).toBe(`${Q_NEW}하이튼튼의원 · 12월 12일 토요일\n신환 9명${WHERE}`)
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+    expect(box().value).toBe('')
+    for (const call of [send, mine, sections, clinics, onPower]) expect(call).not.toHaveBeenCalled()
+    await wait(100_000)
+    expect(numbers).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13404.1: 관리자는 병원 목록을 화면을 열 때 한 번 읽고 적은 병원의 숫자를 본다', async () => {
+    await show(true)
+    expect(clinics).toHaveBeenCalledTimes(1)
+    await put('물금 어제 환자 몇 명 왔어')
+    await put('어제 재진 몇 명')
+    expect(numbers.mock.calls).toEqual([[asked({ id: 'h-b', name: '물금바른의원', mine: false }, ['visits'])], [asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['returning'])]])
+    expect(flow().textContent).toBe(`어제 재진 몇 명하이튼튼의원 · 12월 12일 토요일\n재진 74건${WHERE}`)
+    expect(clinics).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13404.1: 정해 둔 글로 답할 때는 숫자를 읽지 않고 찾은 곳도 없다', async () => {
+    await show()
+    await put('환자 몇 명 왔어?')
+    expect(flow().textContent).toBe('환자 몇 명 왔어?언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
+    await put('물금 어제 환자 몇 명 왔어')
+    expect(flow().textContent).toContain('‘물금’은 아직 답하지 못해요.')
+    expect(numbers).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('AC-13404.2: 통계 탭이 숨겨졌으면 숫자를 읽지 않고 볼 수 없다고 하며, 메뉴얼 질문은 그대로 묻는다', async () => {
+    await show(false, ['/stats'])
+    for (const text of [Q_NEW, '환자 몇 명 왔어?']) {
+      await put(text)
+      expect(flow().textContent).toBe(`${text}병원 숫자는 관리자만 물어볼 수 있어요.`)
+    }
+    expect(numbers).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    await put(Q)
+    expect(send.mock.calls).toEqual([[Q, false]])
+  })
+
+  it('AC-13404.3: 못 불러오면 오류 글을 보이고 질문을 되돌리며 저절로 다시 부르지 않는다', async () => {
+    numbers.mockRejectedValueOnce(new StorageError('E-STATS-READ-FAILED'))
+    await show()
+    await put(Q_NEW)
+    expect(flow().textContent).toBe(`${Q_NEW}${NUMBERS_FAILED}`)
+    expect(box().value).toBe(Q_NEW)
+    await wait(100_000)
+    expect(numbers).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.submit(box().form!)
+    await flush()
+    expect(flow().textContent).toContain('신환 9명')
+  })
+
+  it('AC-13404.3: 30초 동안 답이 없으면 실패로 보고, 기다리는 중에는 같은 질문을 또 읽지 않는다', async () => {
+    numbers.mockReturnValue(new Promise(() => {}))
+    await show()
+    await put(Q_NEW)
+    expect(flow().textContent).toBe(`${Q_NEW}${LOOKING}`)
+    await put(Q_NEW)
+    expect(numbers).toHaveBeenCalledTimes(1)
+    await wait(30_000)
+    expect(flow().textContent).toBe(`${Q_NEW}${NUMBERS_FAILED}`)
+  })
+
+  it('AC-13404.3: 기다리는 중 새로 묻거나 떠나면 늦은 답은 버린다', async () => {
+    const late = deferred<Map<AskHospital, NumberRows>>()
+    numbers.mockReturnValueOnce(late.promise)
+    const { unmount } = await show()
+    await put(Q_NEW)
+    await put('어제 재진 몇 명')
+    const shown = flow().textContent
+    expect(shown).toContain('재진 74건')
+    late.resolve(new Map([[OWN, ROWS]]))
+    await flush()
+    expect(flow().textContent).toBe(shown)
+
+    const gone = deferred<Map<AskHospital, NumberRows>>()
+    numbers.mockReturnValueOnce(gone.promise)
+    await put(Q_NEW)
+    unmount()
+    gone.resolve(new Map())
+    await flush()
+    expect(dropQuestion).not.toHaveBeenCalled()
+  })
+
+  it('AC-13404.3: 병원 목록을 못 읽었으면 물을 때 한 번 더 읽고, 그래도 안 되면 실패 글이다', async () => {
+    clinics.mockRejectedValueOnce(new Error('목록'))
+    await show(true)
+    await put('물금 어제 환자 몇 명 왔어')
+    expect(clinics).toHaveBeenCalledTimes(2)
+    expect(flow().textContent).toContain('물금바른의원 · 12월 12일 토요일')
+    cleanup()
+
+    clinics.mockReset().mockRejectedValue(new Error('목록'))
+    numbers.mockClear()
+    await show(true)
+    await put('물금 어제 환자 몇 명 왔어')
+    expect(flow().textContent).toBe(`물금 어제 환자 몇 명 왔어${NUMBERS_FAILED}`)
+    expect(numbers).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    await put(Q)
+    expect(send.mock.calls).toEqual([[Q, false]]) // 메뉴얼은 병원 목록 없이도 묻는다
+  })
+
+  it('AC-13404.4: 숫자 질문이 아닌 글과 자주 묻는 것은 지금처럼 AI 컴퓨터로 가고, 개인정보 모양은 먼저 막는다', async () => {
+    vi.mocked(topTitles).mockResolvedValue([{ id: 's1', title: Q_NEW }])
+    await show()
+    await put('토요일 환자 몇 명까지 받아요')
+    fireEvent.click(button(Q_NEW))
+    await flush()
+    expect(send.mock.calls).toEqual([
+      ['토요일 환자 몇 명까지 받아요', false],
+      [Q_NEW, true],
+    ])
+    await put('010-0000-0000 어제 신환 몇 명')
+    expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
+    expect(numbers).not.toHaveBeenCalled()
   })
 })

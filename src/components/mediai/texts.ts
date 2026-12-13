@@ -1,27 +1,30 @@
 import { errorInfo } from '@/lib/errors'
 import type { ReadProblem } from '@/lib/mediai/read/types'
 import { MediaiError, type MediaiErrorCode } from '@/lib/storage/mediai'
+import type { ErrorCode } from '@/types/errors'
 
-// MediAi 탭의 화면 글 한 곳(specs/mediai requirements.md '화면 글자'). 글을 바꾸려면 명세부터 바꾼다.
+// MediAi 탭의 화면 글 한 곳(specs/mediai · specs/mediai-numbers requirements.md '화면 글자'). 글을 바꾸려면 명세부터 바꾼다.
 // 저장 · 묻기 실패 글은 lib/errors.ts의 '무엇이 · 어떻게'를 한 줄로 이은 것이다
 
 /** 답이 나오기까지 걸리는 시간(초). 정확도 시험(design.md 8절)에서 잰 값으로 바꾼다 */
 export const ANSWER_SECONDS = 20
 
-const line = (code: MediaiErrorCode) => {
+const line = (code: ErrorCode) => {
   const { what, fix } = errorInfo(code)
   return `${what}. ${fix}`
 }
 /** 저장 함수가 던진 오류 → 화면 글. 모르는 오류는 기본 번호의 글 */
 export const errorLine = (error: unknown, fallback: MediaiErrorCode) => line(error instanceof MediaiError ? error.code : fallback)
 
+/** 병원 숫자를 못 읽음 */
+export const NUMBERS_FAILED = line('E-STATS-READ-FAILED')
 export const READ_FAILED = `${errorInfo('E-MEDIAI-READ').what}.`
 export const AGAIN = '다시 불러오기'
 export const READING = '읽는 중이에요'
 export const NO_DOCS = '아직 넣은 메뉴얼이 없어요.'
 
 export const ASK = {
-  hint: `답이 나오기까지 ${ANSWER_SECONDS}초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.`,
+  hint: `병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요. 답이 나오기까지 ${ANSWER_SECONDS}초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.`,
   looking: (ahead: number) => (ahead > 0 ? `답을 찾고 있어요. 앞에 ${ahead}명이 기다리고 있어요.` : '답을 찾고 있어요.'),
   none: '메뉴얼에 없어요. 담당자에게 확인해 주세요.',
   willAnswer: '답이 적히면 다음부터 AI가 답해요.',
@@ -33,6 +36,8 @@ export const ASK = {
   stopped: '다른 곳에서 새로 물어서 이 질문은 멈췄어요. 다시 물어봐 주세요.',
   paperBefore: '물어보면 여기에 메뉴얼 원문이 보여요.',
   paperNone: '맞는 내용을 찾지 못했어요.',
+  numbersFrom: '통계에 저장된 숫자',
+  numbersHidden: '병원 숫자는 관리자만 물어볼 수 있어요.',
   putFirst: ' 메뉴얼 관리에서 넣어 주세요.',
 } as const
 

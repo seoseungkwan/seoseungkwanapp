@@ -21,7 +21,7 @@ const VIEWS = [
   { view: 'book', name: '메뉴얼 관리' },
 ] as const
 
-export function MediaiScreen({ isAdmin }: { isAdmin: boolean }) {
+export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hospitalName: string | null }) {
   const [view, setView] = useState<'ask' | 'book'>('ask')
   const [on, setOn] = useState<boolean | null>(null)
 
@@ -70,7 +70,7 @@ export function MediaiScreen({ isAdmin }: { isAdmin: boolean }) {
         <p className="ml-auto text-small text-muted">{on === null ? '' : on ? 'AI 컴퓨터가 켜져 있어요' : 'AI 컴퓨터가 꺼져 있어요'}</p>
       </div>
       <div className={fullLine} />
-      {isAdmin && view === 'book' ? <BookView /> : <AskView isAdmin={isAdmin} onPower={setOn} />}
+      {isAdmin && view === 'book' ? <BookView /> : <AskView isAdmin={isAdmin} hospitalName={hospitalName} onPower={setOn} />}
     </div>
   )
 }
