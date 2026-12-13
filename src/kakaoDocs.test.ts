@@ -99,3 +99,23 @@ describe('AC-11320.3: CLAUDE.md 아키텍처 규칙의 예외 (ADR-075) 줄', ()
     expect(designClaudeLine()).not.toContain('CRITICAL')
   })
 })
+
+describe('AC-11320.3: docs/ADR.md ADR-080(4차 — 시험 알림톡)', () => {
+  const ADR_080 = '### ADR-080: '
+  const design = () => {
+    const body = read(DESIGN)
+    return body.slice(body.indexOf(ADR_080), body.indexOf('\n## 9. 기본값')).trim()
+  }
+
+  it('AC-11320.3: ADR-080 제목은 하나고 design.md 글이 글자 그대로 들어 있으며 ADR-075보다 뒤다', () => {
+    const doc = read('docs/ADR.md')
+    expect(design().startsWith(ADR_080)).toBe(true)
+    expect(adrNumbers(doc).filter((no) => no === '080')).toHaveLength(1)
+    expect(doc).toContain(`\n\n${design()}\n`)
+    expect(doc.indexOf(ADR_080)).toBeGreaterThan(doc.indexOf(ADR_START))
+  })
+
+  it.each(['시험 번호뿐', '하루 10건', '문구 번호와 빈칸 값만', '환자에게 보내기는 여전히 없다'])('AC-11320.3: ADR-080 글에 %s가 있다', (word) => {
+    expect(design()).toContain(word)
+  })
+})

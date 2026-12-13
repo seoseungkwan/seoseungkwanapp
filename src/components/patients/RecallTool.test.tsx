@@ -991,6 +991,8 @@ const KAKAO: KakaoSetup = {
     seenAt: null,
     pausedDay: null,
     resumedDay: null,
+    channelId: null,
+    channelName: null,
   },
   templates: [...KAKAO_TEMPLATES],
   clinic: { name: '가나정형외과의원', tel: '0510000000' },

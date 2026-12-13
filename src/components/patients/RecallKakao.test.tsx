@@ -57,6 +57,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const KAKAO: KakaoSetup = { settings: SETTINGS, templates: [...DEFAULT_TEMPLATES], clinic: { name: '가나정형외과의원', tel: '0510000000' } }
 const rc = (name: string, chart: string, due: string, over: Partial<RecallRow> = {}): RecallRow => ({

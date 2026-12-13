@@ -77,7 +77,7 @@ public sealed class KakaoWindowResult
 
     public string? Secret { get; set; }
 
-    /// <summary>보내는 번호(숫자만, 솔라피에 등록한 발신번호).</summary>
+    /// <summary>보내는 번호(숫자만, 솔라피에 등록한 발신번호). 빈 글이면 카톡만 보내는 열쇠.</summary>
     public string? Sender { get; set; }
 
     /// <summary>시험 번호(숫자만, 휴대폰). 시험판의 받는 번호는 이것 하나뿐이다.</summary>

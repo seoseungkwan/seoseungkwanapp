@@ -38,11 +38,13 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const LOADED: KakaoLoaded = { settings: SETTINGS, templates: [...DEFAULT_TEMPLATES], due: [], until: '2026-12-21', done: 0, usual: null, now: new Date('2026-12-14T14:20:00+09:00'), version: 1 }
 const refresh = vi.fn(async () => {})
 const look = vi.fn()
-const HELPER: KakaoHelper = { bit: true, link: null, phones: null, ask: vi.fn(), look }
+const HELPER: KakaoHelper = { bit: true, talk: true, link: null, phones: null, ask: vi.fn(), look }
 const LINK: KakaoBridge = { state: 'ready', hello: null, stream: vi.fn() }
 const WORKER = { fake: 'patients worker' } as unknown as KakaoWorkerHandle
 

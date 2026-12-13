@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.22.0'
+export const LATEST_HELPER = '0.23.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -85,6 +85,11 @@ export const KAKAO_HELPER = '0.21.0'
  * 명령을 부르지 않고 도우미 업데이트 안내를 보인다. 다른 것은 막지 않는다(MIN_HELPER는 그대로).
  */
 export const ERP_HELPER = '0.22.0'
+/**
+ * 시험 카톡(contact.targets kind 'kakao'의 ask talks · talk)과 카톡만 보내는 열쇠(spec kakao-alimtalk REQ-11325 · AC-11323.2)를 아는 도우미. 이보다 낮으면
+ * 솔라피 채널 · 문구 잇기와 시험 카톡만 ask를 부르지 않고 도우미 업데이트 안내를 보인다. 다른 것은 막지 않는다(MIN_HELPER · KAKAO_HELPER는 그대로)
+ */
+export const TALK_HELPER = '0.23.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

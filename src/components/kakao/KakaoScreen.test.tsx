@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
@@ -40,6 +40,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const DUE: KakaoMsg[] = [
   {
@@ -66,7 +68,7 @@ const refresh = vi.fn(async () => {})
 const setSettings = vi.fn()
 const putTemplate = vi.fn()
 const look = vi.fn()
-const HELPER: KakaoHelper = { bit: true, link: null, phones: null, ask: vi.fn(), look }
+const HELPER: KakaoHelper = { bit: true, talk: true, link: null, phones: null, ask: vi.fn(), look }
 const WORKER = { fake: 'worker' } as unknown as Worker
 
 function given(over: Partial<KakaoData> = {}, settings: Partial<KakaoSettings> = {}) {
@@ -217,7 +219,7 @@ describe('AC-11301.2 판이 받는 값', () => {
   })
 
   it('AC-11322.1 · AC-11322.2: 원장의 saveBody는 그 문구의 글만 바꿔 저장하고 저장된 값을 화면에 둔다. 데스크는 없다', async () => {
-    const before = { id: 'pre', name: '예약 전날 안내', body: '옛 글', solapiId: 'KA01', builtin: true, sort: 1 }
+    const before = { id: 'pre', name: '예약 전날 안내', body: '옛 글', solapiId: null, talk: null, builtin: true, sort: 1 }
     const after = { ...before, body: '새 글' }
     vi.mocked(saveKakaoBody).mockResolvedValueOnce(after)
     draw('wait')
@@ -236,11 +238,33 @@ describe('AC-11301.2 판이 받는 값', () => {
   })
 
   it('AC-11301.2: 문구 · 설정 — 저장한 값을 화면에 바로 쓰는 길을 받는다', () => {
+    const solapi = expect.objectContaining({ who: 'other', status: 'idle', channels: [], templates: [] })
     draw('tmpl')
-    expect(propsOf('TemplatePane')).toEqual({ settings: SETTINGS, templates: LOADED.templates, now: NOW, clinic, onTemplate: putTemplate, onSettings: setSettings })
+    expect(propsOf('TemplatePane')).toEqual({ settings: SETTINGS, templates: LOADED.templates, now: NOW, clinic, solapi, onTemplate: putTemplate, onSettings: setSettings })
     cleanup()
     draw('set')
-    expect(propsOf('SettingsPane')).toEqual({ settings: SETTINGS, clinic, helper: HELPER, onSettings: setSettings, refresh })
+    expect(propsOf('SettingsPane')).toEqual({ settings: SETTINGS, clinic, helper: HELPER, solapi, templates: LOADED.templates, tmplHref: '/kakao?s=tmpl', onSettings: setSettings, refresh })
+  })
+
+  it('AC-11323.3: 솔라피 채널 · 문구는 보내는 PC에서 문구 · 설정 탭을 처음 열 때 한 번만 읽어 두 판이 같이 쓴다', async () => {
+    const pc = '00112233445566aa'
+    const ask = vi.fn(async () => ({ ok: true, reply: { do: 'talks', code: null, channels: [], templates: [] } }))
+    const sender = { ...HELPER, ask: ask as unknown as KakaoHelper['ask'], link: { linked: true, pcTag: pc, sender: null, test: '010-****-0000', sentToday: 0 } }
+    vi.mocked(useKakaoHelper).mockReturnValue(sender)
+    given({}, { pcTag: pc })
+    const view = draw('wait')
+    expect(ask).not.toHaveBeenCalled()
+    const go = (tab: KakaoTab) =>
+      view.rerender(
+        <RoleProvider desk={false}>
+          <KakaoScreen tab={tab} />
+        </RoleProvider>,
+      )
+    go('set')
+    await waitFor(() => expect(propsOf('SettingsPane')).toMatchObject({ solapi: { who: 'me', status: 'ready' } }))
+    go('tmpl')
+    expect(propsOf('TemplatePane')).toMatchObject({ solapi: { who: 'me', status: 'ready' } })
+    expect(ask.mock.calls).toEqual([[{ do: 'talks' }]])
   })
 
   it('AC-11302.6: 보낼 줄의 가린 번호를 도우미에 찾아 달라고 한다. 병원 정보에 전화가 없으면 전화는 null이다(AC-11305.4 빈 글)', () => {

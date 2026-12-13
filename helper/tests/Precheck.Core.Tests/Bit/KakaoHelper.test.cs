@@ -111,8 +111,8 @@ public class KakaoHelperTests
         public List<JsonElement> Ask(string ask) => Send("{\"kind\":\"kakao\"" + Period + ",\"ask\":" + ask + "}");
     }
 
-    [Fact(DisplayName = "AC-11315.1 contact.targets {kind:kakao, ask}는 새 명령 이름 없이 embedded 표로 돌고, 여섯 일의 답 {v:1, kind:'kakao', do, …}이 조각(chunk … end)으로 나간다")]
-    public void SixAsksAnswerInChunks()
+    [Fact(DisplayName = "AC-11315.1 contact.targets {kind:kakao, ask}는 새 명령 이름 없이 embedded 표로 돌고, 여덟 일의 답 {v:1, kind:'kakao', do, …}이 조각(chunk … end)으로 나간다")]
+    public void AsksAnswerInChunks()
     {
         using var rig = new KakaoRig().Person("900001", "박가상", "01077778888");
         var program = new ProgramLike(rig.Bit.Services, rig.Services);
@@ -124,6 +124,8 @@ public class KakaoHelperTests
             ("keep", "{\"do\":\"keep\",\"appt\":\"" + KakaoFake.Appt + "\",\"phone\":\"01055556666\"}"),
             ("people", "{\"do\":\"people\",\"charts\":[\"900001\"],\"appts\":[\"" + KakaoFake.Appt + "\"]}"),
             ("send", "{\"do\":\"send\",\"id\":\"" + KakaoFake.Id + "\",\"text\":\"{환자명}님, 가상의원이에요.\",\"chart\":\"900001\"}"),
+            ("talks", "{\"do\":\"talks\"}"),
+            ("talk", KakaoRig.TalkAsk(KakaoFake.IdOf(1), who: ",\"chart\":\"900001\"")),
         };
         foreach (var (what, ask) in asks)
         {
@@ -133,8 +135,8 @@ public class KakaoHelperTests
             Assert.Equal(what, answer.GetProperty("do").GetString());
         }
         Assert.Contains(KakaoSql.PeopleSql, rig.Bit.Session.Sqls);
-        Assert.Single(rig.Solapi.Posts);
-        Assert.Equal(KakaoFake.Test, rig.Posted.GetProperty("to").GetString());
+        Assert.Equal(2, rig.Solapi.Posts.Count);
+        Assert.All(rig.Solapi.Posts, post => Assert.Equal(KakaoFake.Test, Json.Parse(post.Body!).GetProperty("messages")[0].GetProperty("to").GetString()));
     }
 
     [Theory(DisplayName = "AC-11315.2 kind kakao에 ask가 없거나, 다른 kind에 ask가 오거나, ask 안쪽 칸이 틀리면 E-HELPER-BAD-MESSAGE 하나뿐이고 비트·솔라피·창을 건드리지 않는다")]

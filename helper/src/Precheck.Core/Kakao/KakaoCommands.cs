@@ -10,7 +10,7 @@ using Precheck.Core.Revisit;
 namespace Precheck.Core.Kakao;
 
 /// <summary>
-/// 카톡알림 여섯 일(spec kakao-alimtalk REQ-11313~11315, design.md 3-5). contact.targets kind `kakao`(TASK-6)가 Run을 부르고
+/// 카톡알림 여덟 일(spec kakao-alimtalk REQ-11313~11315·11325, design.md 3-5·3-8). contact.targets kind `kakao`(TASK-6)가 Run을 부르고
 /// 받은 JSON 글을 조각(Chunker.Send)으로 답한다. 답에는 가린 번호·이름(people)·숫자·번호(code)뿐이고 열쇠·전체 전화번호는 없다.
 /// 틀린 ask는 E-HELPER-BAD-MESSAGE, 비트·저장 오류는 지금 번호 그대로 던지고, 열쇠·돈·한도 거절은 code 칸으로 준다.
 /// </summary>
@@ -30,6 +30,7 @@ public static class KakaoCommands
             case KakaoAsk.Ping: return Ping(services);
             case KakaoAsk.People: return People(services, read);
             case KakaoAsk.Keep: return Keep(services, read);
+            case KakaoAsk.Talks: return Talks(services);
             default: return Send(services, read);
         }
     }
@@ -80,7 +81,8 @@ public static class KakaoCommands
         w.WriteBoolean("linked", key != null);
         if (saved.HasValue) w.WriteBoolean("saved", saved.Value);
         w.WriteString("pcTag", key?.PcTag);
-        w.WriteString("sender", key == null ? null : KakaoPhones.Mask(key.Sender));
+        // 카톡만 보내는 열쇠는 보내는 번호가 비어 있다
+        w.WriteString("sender", key == null || key.Sender == "" ? null : KakaoPhones.Mask(key.Sender));
         w.WriteString("test", key == null ? null : KakaoPhones.Mask(key.Test));
         w.WriteNumber("sentToday", KakaoSend.CountToday(services));
     }
@@ -165,12 +167,54 @@ public static class KakaoCommands
         return Reply(KakaoAsk.Keep, w => w.WriteBoolean("ok", ok));
     }
 
-    // ── 시험 문자 ───────────────────────────────────────────────
+    // ── 솔라피 채널 · 문구 ───────────────────────────────────────
+
+    /// <summary>저장된 열쇠로 채널과 문구를 읽기만 한다. 열쇠가 없거나 둘 중 하나라도 못 읽으면 code와 빈 목록 둘.</summary>
+    private static string Talks(KakaoServices services)
+    {
+        IReadOnlyList<SolapiChannel> channels = new SolapiChannel[0];
+        IReadOnlyList<SolapiTemplate> templates = new SolapiTemplate[0];
+        string? code = null;
+        try
+        {
+            var key = services.Keys.Load() ?? throw new KakaoException(KakaoErrors.NoKey);
+            var found = services.Api.Channels(key.Credentials);
+            templates = services.Api.Templates(key.Credentials);
+            channels = found;
+        }
+        catch (KakaoException e)
+        {
+            code = e.Code;
+        }
+        return Reply(KakaoAsk.Talks, w =>
+        {
+            w.WriteString("code", code);
+            w.WriteStartArray("channels");
+            foreach (var channel in channels) Row(w, channel.Id, channel.Name, channel.SearchId);
+            w.WriteEndArray();
+            w.WriteStartArray("templates");
+            foreach (var template in templates)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", template.Id);
+                w.WriteString("channel", template.Channel);
+                w.WriteString("name", template.Name);
+                w.WriteString("state", template.State);
+                w.WriteString("content", template.Content);
+                w.WriteString("title", template.Title);
+                w.WriteString("sub", template.Sub);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        });
+    }
+
+    // ── 시험 문자 · 시험 카톡 ────────────────────────────────────
 
     private static string Send(KakaoServices services, KakaoAsk ask)
     {
         var result = KakaoSend.Run(services, ask);
-        return Reply(KakaoAsk.Send, w =>
+        return Reply(ask.Do, w =>
         {
             w.WriteBoolean("sent", result.Sent);
             w.WriteBoolean("arrived", result.Arrived);

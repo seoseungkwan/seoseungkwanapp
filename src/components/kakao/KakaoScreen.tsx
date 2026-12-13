@@ -16,6 +16,7 @@ import { WaitPane } from './panes/WaitPane'
 import type { SaveBody } from './TalkPreview'
 import { useKakao, type KakaoData, type KakaoLoaded } from './useKakao'
 import { useKakaoHelper, useKakaoWorker, type KakaoHelper, type KakaoWorkerHandle } from './useKakaoHelper'
+import { useSolapi } from './useSolapi'
 
 // 카톡알림 화면 틀(spec kakao-alimtalk REQ-11301 · AC-11303.1, 시안 docs/mockups/kakao-alimtalk ?s=wait|log|tmpl|set).
 // 제목 · 안 탭(주소 ?s=) · 시험 중 띠 · 시작 안내 · 읽기를 맡고, 판 넷(panes/*)에 값만 준다. 데스크는 앞 두 탭만이다.
@@ -129,12 +130,14 @@ function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProp
   const { name, profile } = useClinicProfile()
   const clinic = { name, tel: profile.phone }
   const { look } = helper
+  // 솔라피 채널 · 문구는 설정 · 문구 탭을 처음 열 때 보내는 PC에서 한 번 읽고 둘이 같이 쓴다
+  const solapi = useSolapi({ helper, settings, open: tab === 'tmpl' || tab === 'set', onSettings: setSettings })
   const saveBody: SaveBody = async (template, body) => putTemplate(await saveKakaoBody(template.id, body))
   // 보낼 줄의 가린 번호를 비트 PC 도우미에 찾아 달라고 한다(이미 물은 것은 빼고, 비트 PC가 아니면 아무것도 안 함)
   useEffect(() => look(due), [look, due])
 
-  if (tab === 'tmpl') return <TemplatePane settings={settings} templates={templates} now={now} clinic={clinic} onTemplate={putTemplate} onSettings={setSettings} />
-  if (tab === 'set') return <SettingsPane settings={settings} clinic={clinic} helper={helper} onSettings={setSettings} refresh={refresh} />
+  if (tab === 'tmpl') return <TemplatePane settings={settings} templates={templates} now={now} clinic={clinic} solapi={solapi} onTemplate={putTemplate} onSettings={setSettings} />
+  if (tab === 'set') return <SettingsPane settings={settings} clinic={clinic} helper={helper} solapi={solapi} templates={templates} tmplHref={hrefOf('tmpl')} onSettings={setSettings} refresh={refresh} />
   return (
     <>
       <TestStrip mode={settings.mode} setHref={desk ? null : hrefOf('set')} />

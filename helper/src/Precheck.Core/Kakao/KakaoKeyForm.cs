@@ -14,18 +14,18 @@ public static class KakaoPrompt
     // 허용 IP·권한: https://solapi.com/developers/api/authority · https://solapi.com/updates/updates-202611 (2026-12-12 확인)
     public const string Intro =
         "솔라피의 API Key 화면에서 만든 열쇠 두 개와 보내는 번호 · 시험 번호를 넣어 주세요. 열쇠는 이 PC에만 잠가 두고 웹앱 · 서버로 보내지 않아요.\n"
-        + "열쇠를 만들 때 허용 IP에 이 의원 인터넷 주소를 꼭 넣어 주세요. 안 넣으면 솔라피가 문자를 막아요.";
+        + "카톡만 보낼 열쇠면 보내는 번호를 비워 두세요. 문자까지 보낼 열쇠면 허용 IP에 이 PC 인터넷 주소를 꼭 넣어 주세요.";
 
     public const string ApiKeyLabel = "API Key (열쇠)";
     public const string SecretLabel = "API Secret (비밀 열쇠 · 가려서 보여요)";
-    public const string SenderLabel = "보내는 번호 (솔라피에 등록한 발신번호)";
+    public const string SenderLabel = "보내는 번호 (문자까지 보낼 때만)";
     public const string TestLabel = "시험 번호 (휴대폰 · 시험 문자는 이 번호로만 가요)";
     public const string TestButton = "시험";
     public const string SaveButton = "저장";
     public const string CancelButton = "취소";
 
     public const string Untested = "아직 시험하지 않았어요. 시험이 되어야 저장할 수 있어요.";
-    public const string Incomplete = "✗ 칸 네 개를 모두 바르게 채워 주세요. 시험 번호는 010으로 시작하는 휴대폰이어야 해요.";
+    public const string Incomplete = "✗ 칸을 바르게 채워 주세요. 시험 번호는 010으로 시작하는 휴대폰이어야 해요. 보내는 번호만 비워 둘 수 있어요.";
     public const string Testing = "시험 중…";
     public const string Note = "시험은 솔라피에 남은 돈을 읽어 보기만 해요. 문자는 보내지 않아요. 10분 동안 아무것도 안 하면 창이 저절로 닫혀요.";
 
@@ -53,7 +53,7 @@ public static class KakaoPrompt
 }
 
 /// <summary>
-/// 열쇠 넣기 창의 칸 논리(spec kakao-alimtalk AC-11313.1): API 열쇠·비밀 열쇠·보내는 번호·시험 번호(휴대폰 꼴만) 칸, [시험](남은 돈 읽기), [저장](시험 전 막힘).
+/// 열쇠 넣기 창의 칸 논리(spec kakao-alimtalk AC-11313.1·11323.2): API 열쇠·비밀 열쇠·보내는 번호(비우면 카톡만)·시험 번호(휴대폰 꼴만) 칸, [시험](남은 돈 읽기), [저장](시험 전 막힘).
 /// 칸 값을 바꾸면 시험 결과가 지워져 [저장]이 다시 막힌다. 붙여 넣은 값의 앞뒤 빈칸·줄바꿈과 번호의 줄표·빈칸은 뺀다.
 /// </summary>
 public sealed class KakaoKeyForm
@@ -75,7 +75,7 @@ public sealed class KakaoKeyForm
 
     public string StatusLine => refused ? KakaoPrompt.Incomplete : KakaoPrompt.TestLine(Result);
 
-    public bool CanTest => SolapiAuth.IsKeyText(ApiKey, MaxKey) && SolapiAuth.IsKeyText(Secret, MaxKey) && KakaoPhones.IsSender(Sender) && KakaoPhones.IsMobile(Test);
+    public bool CanTest => SolapiAuth.IsKeyText(ApiKey, MaxKey) && SolapiAuth.IsKeyText(Secret, MaxKey) && KakaoPhones.IsSenderOrNone(Sender) && KakaoPhones.IsMobile(Test);
 
     public bool CanSave => Result != null && Result.Ok && Result.At.HasValue && CanTest;
 

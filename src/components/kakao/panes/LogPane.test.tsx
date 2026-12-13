@@ -49,6 +49,7 @@ const PHONES = phonesOf(
 const look = vi.fn()
 const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
   bit: true,
+  talk: true,
   link: { linked: true, pcTag: '00112233445566aa', sender: '051-***-0000', test: '010-****-0000', sentToday: 1 },
   phones: PHONES,
   ask: vi.fn(),
@@ -133,6 +134,14 @@ describe('AC-11304.2 요약 줄', () => {
     expect([...screen.getByText(/쓴 돈/).querySelectorAll('b')].map((b) => b.textContent)).toEqual(['기록만 2건', '45원'])
     fireEvent.click(screen.getByRole('button', { name: '실패만' }))
     expect(summary()).toBe(line)
+  })
+})
+
+describe('AC-11326.3 카톡으로 간 줄', () => {
+  it('AC-11326.3: 요약에 시험 카톡을 따로 세고 13원을 쓴 돈에 더한다', async () => {
+    vi.mocked(listKakaoLog).mockResolvedValue([...LOG, msg('f', { state: 'arrived', type: 'ATA' }), msg('g', { state: 'sent', type: 'ATA', stage: 'test', chart: null, name: null })])
+    await draw()
+    expect(summary()).toBe('이번 주 기록만 2건 · 시험 카톡 2건 · 시험 문자 1건 · 실패 1건 · 취소 1건 · 쓴 돈 71원 (부가세 별도)')
   })
 })
 

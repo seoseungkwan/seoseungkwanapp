@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
-import type { KakaoSettings } from '@/types/kakao'
+import type { KakaoSettings, KakaoTalkLink } from '@/types/kakao'
 import {
   addLate,
   addOne,
   afterSave,
   claim,
+  claimTalk,
   KakaoStorageError,
   linkPc,
   listDayPeople,
@@ -16,6 +17,7 @@ import {
   report,
   resume,
   saveKakaoBody,
+  saveKakaoChannel,
   saveKakaoSettings,
   saveKakaoTemplate,
   skip,
@@ -92,6 +94,9 @@ const ID = '00000000-0000-4000-8000-000000000a01'
 const ID2 = '00000000-0000-4000-8000-000000000a02'
 const APPT = '00000000-0000-4000-8000-000000000b01'
 const PC = '0123456789abcdef'
+const CHANNEL = 'KA01PF_fake'
+const SOLAPI = 'KA01TP_fake'
+const TALK: KakaoTalkLink = { channelId: CHANNEL, vars: { 이름: '환자명' }, title: '내원 예정일 안내', sub: null }
 
 const SETTINGS_ROW = {
   enabled: true,
@@ -105,6 +110,8 @@ const SETTINGS_ROW = {
   seen_at: '2026-12-14T05:00:00.123456+00:00',
   paused_day: null,
   resumed_day: '2026-12-13',
+  channel_id: null,
+  channel_name: null,
 }
 // to_jsonb(k)로 오는 함수 답에는 화면이 안 쓰는 칸도 있다
 const SETTINGS_JSON = { ...SETTINGS_ROW, hospital_id: ID2, plan_failed_at: null, replanned_at: null, created_at: '2026-12-12T00:00:00+00:00' }
@@ -120,8 +127,10 @@ const SETTINGS: KakaoSettings = {
   seenAt: '2026-12-14T05:00:00.123456+00:00',
   pausedDay: null,
   resumedDay: '2026-12-13',
+  channelId: null,
+  channelName: null,
 }
-const templateRow = (t: (typeof DEFAULT_TEMPLATES)[number]) => ({ id: t.id, name: t.name, body: t.body, solapi_id: t.solapiId, builtin: t.builtin, sort: t.sort })
+const templateRow = (t: (typeof DEFAULT_TEMPLATES)[number]) => ({ id: t.id, name: t.name, body: t.body, solapi_id: t.solapiId, talk: t.talk, builtin: t.builtin, sort: t.sort })
 
 const MSG_ROW = {
   id: ID,
@@ -162,16 +171,16 @@ const MSG = {
 const MSG_COLUMNS = 'id,person,chart,name,day,stage,start_min,kinds,template,appt_id,due_at,state,why,msg_type,code,done_at'
 
 describe('읽기', () => {
-  it('AC-11319.3: loadKakao는 설정 열한 칸 · 문구 여섯 칸만 읽고 병원 id · 전화 칸을 묻지 않는다', async () => {
+  it('AC-11319.3: loadKakao는 설정 열세 칸 · 문구 일곱 칸만 읽고 병원 id · 전화 칸을 묻지 않는다', async () => {
     const sent = server([SETTINGS_ROW], DEFAULT_TEMPLATES.map(templateRow))
     expect(await loadKakao()).toEqual({ settings: SETTINGS, templates: DEFAULT_TEMPLATES })
     expect(sent.map(({ method, path, query }) => ({ method, path, query }))).toEqual([
       {
         method: 'GET',
         path: 'kakao_settings',
-        query: { select: ['enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day'] },
+        query: { select: ['enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day,channel_id,channel_name'] },
       },
-      { method: 'GET', path: 'kakao_templates', query: { select: ['id,name,body,solapi_id,builtin,sort'], order: ['sort.asc,id.asc'] } },
+      { method: 'GET', path: 'kakao_templates', query: { select: ['id,name,body,solapi_id,talk,builtin,sort'], order: ['sort.asc,id.asc'] } },
     ])
   })
 
@@ -182,12 +191,27 @@ describe('읽기', () => {
   })
 
   it('AC-11307.3: 틀린 설정 줄은 안 켠 의원처럼 보이지 않게 failed, 종류 칸의 틀린 값은 DB처럼 처음 문구로 읽는다', async () => {
-    for (const bad of [{ mode: 'live' }, { pre_at: '25:00:00' }, { day_limit: '300' }, { pc_tag: 'x' }, { kind_map: [] }, { paused_day: '어제' }]) {
+    for (const bad of [{ mode: 'live' }, { pre_at: '25:00:00' }, { day_limit: '300' }, { pc_tag: 'x' }, { kind_map: [] }, { paused_day: '어제' }, { channel_id: 'KA 01' }, { channel_name: 1 }]) {
       server([{ ...SETTINGS_ROW, ...bad }])
       await caught(loadKakao)
     }
     server([{ ...SETTINGS_ROW, kind_map: { dosu: { pre: 'BAD ID' }, inj: 'x', shock: { pre: null, day: 'abc' } } }], [])
     expect((await loadKakao())?.settings.kindMap).toEqual({ dosu: { pre: 'pre', day: 'day' }, inj: { pre: 'pre', day: 'day' }, shock: { pre: null, day: 'abc' } })
+  })
+
+  it('AC-11324.6: 이은 문구는 채널 · 빈칸 짝 · 제목 둘을 새로 만들어 주고, 짝이 안 맞는 줄은 뺀다', async () => {
+    const row = { ...templateRow(DEFAULT_TEMPLATES[1]!), solapi_id: SOLAPI, talk: TALK }
+    server([SETTINGS_ROW], [
+      row,
+      { ...row, id: 'a1', talk: null },
+      { ...row, id: 'a2', solapi_id: null },
+      { ...row, id: 'a3', talk: { ...TALK, vars: { 이름: '생년월일' } } },
+      { ...row, id: 'a4', talk: { ...TALK, vars: ['환자명'] } },
+      { ...row, id: 'a5', talk: { ...TALK, channelId: 1 } },
+      { ...row, id: 'a6', talk: { ...TALK, title: 1 } },
+      { ...row, id: 'a7', talk: 'x' },
+    ])
+    expect((await loadKakao())?.templates).toEqual([{ ...DEFAULT_TEMPLATES[1], solapiId: SOLAPI, talk: TALK }])
   })
 
   it('AC-11302.5: listKakaoDue는 오늘부터 그날까지 대기 · 보내는 중 · 보내지 않기 줄을 이른 차례로 읽고 틀린 줄은 뺀다', async () => {
@@ -326,27 +350,29 @@ describe('설정 · 문구 저장', () => {
     await caught(() => saveKakaoSettings({ mode: 'rec' }))
   })
 
-  it('AC-11319.3: 문구는 넣기와 고치기를 따로 부른다 — 고치기 몸통에 id가 없고 칸은 넷뿐이다', async () => {
-    const draft = { name: ' 휴진 안내 ', body: '{환자명}님, 안내예요', solapiId: ' ', sort: 5 }
-    const saved = { id: 'abc', name: '휴진 안내', body: draft.body, solapi_id: null, builtin: false, sort: 5 }
+  it('AC-11319.3: 문구는 넣기와 고치기를 따로 부른다 — 고치기 몸통에 id가 없고 칸은 다섯뿐이다', async () => {
+    const draft = { name: ' 휴진 안내 ', body: '{환자명}님, 안내예요', solapiId: ' ', talk: null, sort: 5 }
+    const saved = { id: 'abc', name: '휴진 안내', body: draft.body, solapi_id: null, talk: null, builtin: false, sort: 5 }
     const sent = server([saved])
-    const result = { id: 'abc', name: '휴진 안내', body: draft.body, solapiId: null, builtin: false, sort: 5 }
+    const result = { id: 'abc', name: '휴진 안내', body: draft.body, solapiId: null, talk: null, builtin: false, sort: 5 }
     expect(await saveKakaoTemplate({ id: null, ...draft, phone: '01012345678' } as never)).toEqual(result)
-    expect(await saveKakaoTemplate({ id: 'abc', ...draft, solapiId: 'KA01TP' })).toEqual(result)
+    const typed = { ...TALK, vars: { 이름: '환자명' }, phone: '01012345678' } as KakaoTalkLink
+    expect(await saveKakaoTemplate({ id: 'abc', ...draft, solapiId: SOLAPI, talk: typed })).toEqual(result)
     expect(sent[0]).toMatchObject({ method: 'POST', path: 'kakao_templates' })
-    expect(sent[0]?.body).toEqual({ id: expect.stringMatching(/^[a-z0-9]{1,20}$/), name: '휴진 안내', body: draft.body, solapi_id: null, sort: 5 })
+    expect(sent[0]?.body).toEqual({ id: expect.stringMatching(/^[a-z0-9]{1,20}$/), name: '휴진 안내', body: draft.body, solapi_id: null, talk: null, sort: 5 })
     expect(sent[1]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.abc'] } })
-    expect(sent[1]?.body).toEqual({ name: '휴진 안내', body: draft.body, solapi_id: 'KA01TP', sort: 5 })
+    // AC-11324.6: 솔라피 문구 번호 · 채널 번호 · 빈칸 짝 · 제목 둘 · 우리 칸으로 바꾼 글만 남는다
+    expect(sent[1]?.body).toEqual({ name: '휴진 안내', body: draft.body, solapi_id: SOLAPI, talk: TALK, sort: 5 })
     // 있는 문구를 덮는 방식(upsert)이 아니다
     expect(sent[0]?.query.on_conflict).toBeUndefined()
   })
 
   it('AC-11322.2: 미리 보기의 [문구 고치기]는 글 칸만 보낸다 — 그 사이 다른 PC가 바꾼 이름 · 솔라피 번호 · 차례를 덮지 않는다', async () => {
-    const row = { id: 'pre', name: '다른 PC가 바꾼 이름', body: '{환자명}님 내일 오세요', solapi_id: 'KA02', builtin: true, sort: 1 }
+    const row = { id: 'pre', name: '다른 PC가 바꾼 이름', body: '{환자명}님 내일 오세요', solapi_id: null, talk: null, builtin: true, sort: 1 }
     const sent = server([row])
-    expect(await saveKakaoBody('pre', row.body)).toEqual({ id: 'pre', name: row.name, body: row.body, solapiId: 'KA02', builtin: true, sort: 1 })
+    expect(await saveKakaoBody('pre', row.body)).toEqual({ id: 'pre', name: row.name, body: row.body, solapiId: null, talk: null, builtin: true, sort: 1 })
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.pre'] } })
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.pre'], talk: ['is.null'] } }) // 그 사이 이은 문구의 글은 덮지 않는다(AC-11324.5)
     expect(sent[0]?.body).toEqual({ body: row.body })
     const none = server([])
     await caught(() => saveKakaoBody('pre', '글')) // 그 사이 지워진 문구
@@ -357,11 +383,47 @@ describe('설정 · 문구 저장', () => {
 
   it('AC-11305.3: 이름 · 글 한도, 모르는 칸이 있는 문구는 보내지 않는다', async () => {
     const sent = server([])
-    const ok = { id: null, name: '이름', body: '글', solapiId: null, sort: 5 }
-    for (const bad of [{ name: '' }, { name: '가'.repeat(21) }, { body: '' }, { body: '가'.repeat(1_001) }, { body: '{주민번호}' }, { solapiId: 'K'.repeat(61) }, { sort: -1 }, { sort: 1_000 }, { id: 'BAD ID' }]) {
+    const ok = { id: null, name: '이름', body: '글', solapiId: null, talk: null, sort: 5 }
+    for (const bad of [{ name: '' }, { name: '가'.repeat(21) }, { body: '' }, { body: '가'.repeat(1_001) }, { body: '{주민번호}' }, { solapiId: 'K'.repeat(61), talk: TALK }, { sort: -1 }, { sort: 1_000 }, { id: 'BAD ID' }]) {
       await caught(() => saveKakaoTemplate({ ...ok, ...bad }))
     }
     expect(sent).toHaveLength(0)
+  })
+
+  it('AC-11324.6: 솔라피 번호만 · 이음만 · 틀린 짝 · 짝이 덜 맞아 빈칸이 남은 글은 보내지 않는다', async () => {
+    const sent = server([])
+    const ok = { id: 'pre', name: '이름', body: '{환자명}님', solapiId: SOLAPI, talk: TALK, sort: 5 }
+    const bads: unknown[] = [
+      { talk: null },
+      { talk: undefined },
+      { solapiId: null },
+      { solapiId: '문구 번호' },
+      { talk: { ...TALK, channelId: '채널' } },
+      { talk: { ...TALK, vars: { 이름: '생년월일' } } },
+      { talk: { ...TALK, vars: { 이름: undefined } } },
+      { talk: { ...TALK, title: 1 } },
+      { body: '{환자명}님 #{예약일시}에 오세요' },
+    ]
+    // 마지막 것은 '예약일시'가 우리 칸과 이름이 같아 문구 검사만으로는 안 걸린다
+    for (const bad of bads) await caught(() => saveKakaoTemplate({ ...ok, ...(bad as object) }))
+    expect(sent).toHaveLength(0)
+  })
+
+  it('AC-11323.3: saveKakaoChannel은 채널 번호 · 이름 두 칸만 고친다. 이름은 40자까지 자르고, null이면 둘 다 비운다', async () => {
+    const sent = server([{ ...SETTINGS_ROW, channel_id: CHANNEL, channel_name: '가짜의원' }])
+    expect(await saveKakaoChannel({ id: CHANNEL, name: ' 가짜의원 ', searchId: '@가짜', phone: '01012345678' } as never)).toEqual({ ...SETTINGS, channelId: CHANNEL, channelName: '가짜의원' })
+    await saveKakaoChannel({ id: CHANNEL, name: '가'.repeat(60) })
+    await saveKakaoChannel(null)
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_settings', query: { enabled: ['is.true'] } })
+    expect(sent.map(({ body }) => body)).toEqual([
+      { channel_id: CHANNEL, channel_name: '가짜의원' },
+      { channel_id: CHANNEL, channel_name: '가'.repeat(40) },
+      { channel_id: null, channel_name: null },
+    ])
+    for (const bad of [{ id: '채널', name: '가' }, { id: '', name: '가' }, { id: 'K'.repeat(65), name: '가' }, { id: CHANNEL, name: ' ' }]) await caught(() => saveKakaoChannel(bad))
+    expect(sent).toHaveLength(3)
+    server([])
+    await caught(() => saveKakaoChannel(null))
   })
 })
 
@@ -484,11 +546,11 @@ describe('AC-11321.5 정기 주사에서 고른 분 보낼 줄 만들기', () =>
 })
 
 describe('시험 문자 차지 · 적기', () => {
-  const CLAIMED = { ...MSG_ROW, state: 'going', mode: 'me', due_day: '2026-12-14', claimed_at: '2026-12-14T11:00:01+00:00', created_at: '2026-12-13T00:00:00+00:00', body: '{환자명}님' }
+  const CLAIMED = { ...MSG_ROW, state: 'going', mode: 'me', due_day: '2026-12-14', claimed_at: '2026-12-14T11:00:01+00:00', created_at: '2026-12-13T00:00:00+00:00', body: '{환자명}님', solapi_id: null, talk: null }
 
   it('AC-11312.1: claim은 차지한 줄과 문구 글을 주고, 줄 것이 없으면 null이다', async () => {
     const sent = server(CLAIMED, { ...CLAIMED, person: 't:000000000000', chart: null, name: null, stage: 'test', start_min: null, kinds: null, appt_id: null }, null)
-    expect(await claim(PC)).toEqual({ msg: { ...MSG, state: 'going' }, body: '{환자명}님' })
+    expect(await claim(PC)).toEqual({ msg: { ...MSG, state: 'going' }, body: '{환자명}님', solapiId: null, talk: null })
     expect((await claim(PC, true))?.msg).toMatchObject({ stage: 'test', name: null, chart: null })
     expect(await claim(PC)).toBeNull()
     expect(sent.map(({ path, body }) => [path, body])).toEqual([
@@ -498,6 +560,35 @@ describe('시험 문자 차지 · 적기', () => {
     ])
     server({ ...CLAIMED, body: undefined })
     await caught(() => claim(PC))
+  })
+
+  it('AC-11327.3: 이은 문구의 줄은 솔라피 문구 번호 · 이음을 함께 준다. 둘이 안 맞으면 failed다', async () => {
+    server({ ...CLAIMED, solapi_id: SOLAPI, talk: TALK })
+    expect(await claim(PC)).toEqual({ msg: { ...MSG, state: 'going' }, body: '{환자명}님', solapiId: SOLAPI, talk: TALK })
+    for (const bad of [{ talk: TALK }, { solapi_id: SOLAPI }, { solapi_id: SOLAPI, talk: { ...TALK, vars: null } }]) {
+      server({ ...CLAIMED, ...bad })
+      await caught(() => claim(PC))
+    }
+  })
+
+  it('AC-11327.3: claimTalk은 PC 표시 · 문구 id만 보내 그 문구의 시험 줄을 차지한다. 줄 것이 없으면 null이다', async () => {
+    const sent = server({ ...CLAIMED, stage: 'test', template: 'fu', solapi_id: SOLAPI, talk: TALK }, null)
+    expect(await claimTalk(PC, 'fu')).toMatchObject({ msg: { stage: 'test', template: 'fu' }, solapiId: SOLAPI, talk: TALK })
+    expect(await claimTalk(PC, 'fu')).toBeNull()
+    expect(sent.map(({ path, body }) => [path, body])).toEqual(Array.from({ length: 2 }, () => ['rpc/kakao_claim_talk', { p_pc: PC, p_template: 'fu' }]))
+    await caught(() => claimTalk('01012345678', 'fu'))
+    await caught(() => claimTalk(PC, 'BAD ID'))
+    expect(sent).toHaveLength(2)
+    server(DENIED)
+    await caught(() => claimTalk(PC, 'fu'))
+  })
+
+  it('AC-11326.3: 카톡으로 보낸 결과(ATA)를 적고 기록에서 읽는다', async () => {
+    const sent = server(true)
+    expect(await report(ID, PC, { sent: true, arrived: true, type: 'ATA', code: null })).toBe(true)
+    expect(sent[0]?.body).toEqual({ p_id: ID, p_pc: PC, p_arrived: true, p_type: 'ATA', p_code: null })
+    server([{ ...MSG_ROW, state: 'arrived', msg_type: 'ATA', done_at: MSG_ROW.due_at }])
+    expect((await listKakaoLog('2026-12-14', '2026-12-14')).map((m) => m.type)).toEqual(['ATA'])
   })
 
   it('AC-11312.2: report는 안 보냈으면(sent 거짓) 문자 종류를 null로 준다 — 보내는 중 끊김이 확인 못 함이 되게', async () => {

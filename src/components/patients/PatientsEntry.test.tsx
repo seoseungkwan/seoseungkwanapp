@@ -889,7 +889,7 @@ describe('PatientsEntry: 카톡알림 도구 (spec kakao-alimtalk AC-11301.1·AC
     vi.mocked(useKakao).mockReturnValue({
       status: 'ready',
       data: {
-        settings: { enabled: true, mode: 'rec', preAt: '20:00', dayAt: '08:00', confirmDefault: true, dayLimit: 300, kindMap: {}, pcTag: null, seenAt: null, pausedDay: null, resumedDay: null },
+        settings: { enabled: true, mode: 'rec', preAt: '20:00', dayAt: '08:00', confirmDefault: true, dayLimit: 300, kindMap: {}, pcTag: null, seenAt: null, pausedDay: null, resumedDay: null, channelId: null, channelName: null },
         templates: [...DEFAULT_TEMPLATES],
         due: [],
         until: '2026-12-21',

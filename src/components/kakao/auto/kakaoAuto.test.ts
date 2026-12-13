@@ -20,7 +20,7 @@ import {
   type KakaoAutoLocks,
 } from './autoLoop'
 
-// 저절로 보내기 차례(spec kakao-alimtalk REQ-11311 · REQ-11312, design.md 3-4, TASK-15).
+// 저절로 보내기 차례(spec kakao-alimtalk REQ-11311 · REQ-11312 · AC-11326.2, design.md 3-4, TASK-15 · TASK-28).
 // 가짜 시계 · 가짜 저장 층 · 가짜 도우미에 진짜 통로 차례(bitLane)를 잇는다. 이름 · 차트번호 · 꼬리표 · 병원은 모두 지어낸 것이다.
 // 부품(KakaoAuto)이 진짜 것에 잇는 것은 AutoMount.test.tsx가 본다
 
@@ -40,11 +40,15 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const BODY = '{환자명}님, {병원명}입니다. {예약일시} {진료항목} {병원전화}'
 const idOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
 const row = (n: number, over: Partial<KakaoMsg> = {}): KakaoClaim => ({
   body: BODY,
+  solapiId: null,
+  talk: null,
   msg: {
     id: idOf(n),
     person: `c:10${n}`,
@@ -66,6 +70,9 @@ const row = (n: number, over: Partial<KakaoMsg> = {}): KakaoClaim => ({
   },
 })
 const SENT = { do: 'send', sent: true, arrived: true, type: 'SMS', code: null } as const
+/** 솔라피 문구와 이은 문구의 줄(지어낸 번호) */
+const talkRow = (n: number): KakaoClaim => ({ ...row(n), solapiId: 'KA01TP_fake', talk: { channelId: 'KA01PF_fake', vars: { 이름: '환자명', 전화: '병원전화' }, title: null, sub: null } })
+const TALKED = { do: 'talk', sent: true, arrived: true, type: 'ATA', code: null } as const
 
 /** 나란히 도는 탭이 같이 보는 브라우저 잠금 */
 function fakeLocks(): KakaoAutoLocks {
@@ -96,12 +103,13 @@ function fake({ settings = {}, rows = [], tag = PC, state = 'ready', version = '
   const server = { settings: settings === null ? null : { ...SETTINGS, ...settings }, rows: [...rows] }
   const helper = { tag, state, version }
   const log: string[] = []
-  const send = vi.fn(async (ask: Extract<KakaoAsk, { do: 'send' }>): Promise<unknown> => (void ask, { ok: true, reply: SENT }))
+  const send = vi.fn(async (ask: Extract<KakaoAsk, { do: 'send' | 'talk' }>): Promise<unknown> => ({ ok: true, reply: ask.do === 'talk' ? TALKED : SENT }))
   const lane: KakaoAutoLane = {
     hello: vi.fn(async () => ({ state: helper.state, helperVersion: helper.version, helperUpdateAvailable: false })),
     ask: vi.fn(async (ask: KakaoAsk) => {
-      log.push(ask.do === 'send' ? `send ${ask.id.at(-1)}` : ask.do)
-      if (ask.do === 'send') return send(ask)
+      const out = ask.do === 'send' || ask.do === 'talk'
+      log.push(out ? `${ask.do} ${ask.id.at(-1)}` : ask.do)
+      if (out) return send(ask)
       return { ok: true, reply: { do: 'status', linked: helper.tag !== null, pcTag: helper.tag, sender: '051-***-0000', test: '010-****-0000', sentToday: 0 } }
     }) as unknown as KakaoAutoLane['ask'],
     close: vi.fn(() => void log.push('close')),
@@ -112,6 +120,7 @@ function fake({ settings = {}, rows = [], tag = PC, state = 'ready', version = '
     canConnect: vi.fn(() => true),
     tick: vi.fn(async (pc: string | null) => (void log.push(`tick ${pc === null ? '-' : 'pc'}`), server.settings)),
     hasDue: vi.fn(async () => server.rows.length > 0),
+    hasTalk: vi.fn(async () => server.rows.some(({ talk }) => talk !== null)),
     clinic: vi.fn(async () => CLINIC),
     claim: vi.fn(async () => {
       const taken = server.rows.shift() ?? null
@@ -483,6 +492,78 @@ describe('AC-11312.3 차지 → 보내기 → 적기', () => {
     expect(log).toEqual(['tick -', 'open', 'status', 'claim 1', 'send 1', 'report 1', 'close'])
     expect(bit.enterScreen(() => {})).toBe(true)
     expect(bit.wantsLane()).toBe(false)
+  })
+})
+
+describe('AC-11326.2 이은 문구는 카톡으로', () => {
+  it('AC-11326.2: 이은 문구의 줄은 talk(문구 번호 + 빈칸 값), 아니면 문자(send)로 보내고 답 그대로 적는다', async () => {
+    const { deps, log, send } = fake({ rows: [talkRow(1), row(2)], version: '0.23.0' })
+    start(deps)
+    await pass(START_MS)
+    expect(log).toEqual(['tick -', 'open', 'status', 'claim 1', 'talk 1', 'report 1', 'claim 2', 'send 2', 'report 2', 'claim -', 'close', 'tick pc'])
+    expect(send.mock.calls[0]![0]).toEqual({
+      do: 'talk',
+      id: idOf(1),
+      channel: 'KA01PF_fake',
+      template: 'KA01TP_fake',
+      vars: [
+        ['이름', '{환자명}'],
+        ['전화', '051-000-0000'],
+      ],
+      name: '김하늘',
+    })
+    expect(deps.report.mock.calls).toEqual([
+      [idOf(1), PC, { sent: true, arrived: true, type: 'ATA', code: null }],
+      [idOf(2), PC, { sent: true, arrived: true, type: 'SMS', code: null }],
+    ])
+    // 도우미가 카톡을 알면 문구를 따로 읽어 보지 않는다
+    expect(deps.hasTalk).not.toHaveBeenCalled()
+  })
+
+  it('AC-11326.2: 도우미가 0.23.0보다 낮은데 이은 문구가 하나라도 있으면 아무 줄도 차지하지 않고 10분 쉰다. 보내는 PC 소식은 그대로 알린다', async () => {
+    const { deps, log, helper, send } = fake({ rows: [row(1), talkRow(2)], version: '0.22.0' })
+    start(deps)
+    await pass(START_MS)
+    expect(log).toEqual(['tick -', 'open', 'status', 'close', 'tick pc'])
+    await pass(PROBE_MS - TURN_MS)
+    expect(deps.open).toHaveBeenCalledTimes(1)
+    expect(deps.claim).not.toHaveBeenCalled()
+    expect(deps.tick.mock.calls.slice(1).every(([pc]) => pc === PC)).toBe(true)
+    // 도우미가 스스로 새 판으로 바뀌면 다음 차례에 이어서 보낸다
+    helper.version = '0.23.0'
+    await pass(TURN_MS)
+    expect(send.mock.calls.map(([ask]) => [ask.do, ask.id])).toEqual([
+      ['send', idOf(1)],
+      ['talk', idOf(2)],
+    ])
+  })
+
+  it('AC-11326.2: 낮은 도우미로 쉬는 동안에는 쉬는 화면에 비켜 달라고 하지 않는다', async () => {
+    const { deps, bit } = fake({ rows: [talkRow(1)], version: '0.22.0' })
+    start(deps)
+    await pass(START_MS)
+    bit.enterScreen(() => {})
+    await pass(PROBE_MS - TURN_MS)
+    expect(bit.wantsLane()).toBe(false)
+  })
+
+  it('AC-11326.2: 낮은 도우미에서 문구를 못 읽으면 이었는지 몰라 차지하지 않는다', async () => {
+    const { deps, lane } = fake({ rows: [row(1)], version: '0.22.0', over: { hasTalk: async () => Promise.reject(new Error('x')) } })
+    start(deps)
+    await pass(START_MS + TICK_MS)
+    expect(deps.claim).not.toHaveBeenCalled()
+    expect(lane.close).toHaveBeenCalled()
+  })
+
+  it('AC-11326.2: 카톡만 보내는 열쇠라 도우미가 안 이은 문구를 거절하면(E-KAKAO-TEMPLATE) 그 번호를 적고 다음 줄로 간다', async () => {
+    const { deps, send } = fake({ rows: [row(1), talkRow(2)], version: '0.23.0' })
+    send.mockResolvedValueOnce({ ok: true, reply: { do: 'send', sent: false, arrived: false, type: null, code: 'E-KAKAO-TEMPLATE' } })
+    start(deps)
+    await pass(START_MS)
+    expect(deps.report.mock.calls).toEqual([
+      [idOf(1), PC, { sent: false, arrived: false, type: null, code: 'E-KAKAO-TEMPLATE' }],
+      [idOf(2), PC, { sent: true, arrived: true, type: 'ATA', code: null }],
+    ])
   })
 })
 

@@ -243,7 +243,7 @@ public sealed class KakaoKeyDialog : Form
 
     public Button Reveal { get; }
 
-    /// <summary>보내는 번호 칸(솔라피에 등록한 발신번호).</summary>
+    /// <summary>보내는 번호 칸(솔라피에 등록한 발신번호). 비우면 카톡만 보내는 열쇠다.</summary>
     public TextBox SenderBox { get; }
 
     /// <summary>시험 번호 칸(휴대폰). 시험 문자의 받는 번호는 이것 하나뿐이다.</summary>

@@ -8,11 +8,13 @@ import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { loadCalendarSettings } from '@/lib/storage/calendar'
 import { saveKakaoSettings, saveKakaoTemplate } from '@/lib/storage/kakao'
 import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
-import type { KakaoSettings, KakaoTemplate } from '@/types/kakao'
+import { nestedBoxes } from '@/testing/boxes'
+import type { KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
+import type { Solapi } from '../useSolapi'
 import { TemplatePane } from './TemplatePane'
 
-// 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · AC-11306.1, 시안 docs/mockups/kakao-alimtalk ?s=tmpl, TASK-12).
-// 저장 층 · 예약 설정 읽기는 흉내 낸다. 이름 · 전화 · 병원 이름은 모두 지어낸 것이다
+// 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · AC-11306.1 · REQ-11324, 시안 docs/mockups/kakao-alimtalk ?s=tmpl|kat|katno, TASK-12 · TASK-29).
+// 저장 층 · 예약 설정 읽기 · 솔라피 읽기(useSolapi)는 흉내 낸다. 이름 · 전화 · 병원 이름 · 솔라피 문구는 모두 지어낸 것이다
 
 vi.mock('@/lib/storage/kakao', () => ({ KAKAO_TEMPLATES_MAX: 20, saveKakaoTemplate: vi.fn(), saveKakaoSettings: vi.fn() }))
 vi.mock('@/lib/storage/calendar', () => ({ loadCalendarSettings: vi.fn() }))
@@ -29,18 +31,51 @@ const SETTINGS: KakaoSettings = {
   confirmDefault: true,
   dayLimit: 300,
   kindMap: {},
-  pcTag: null,
+  pcTag: '00112233445566aa',
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: 'KA01PF1',
+  channelName: '가나정형외과의원',
 }
-const MORE: KakaoTemplate = { id: 'more1', name: '도수 전날 안내', body: '{환자명}님 내일 도수예요.', solapiId: 'KA01', builtin: false, sort: 5 }
+const MORE: KakaoTemplate = { id: 'more1', name: '도수 전날 안내', body: '{환자명}님 내일 도수예요.', solapiId: null, talk: null, builtin: false, sort: 5 }
+
+const solapiOf = (over: Partial<SolapiTemplate> = {}): SolapiTemplate => ({
+  id: 'KA01TP1',
+  channelId: 'KA01PF1',
+  name: '내원 예정일 안내',
+  state: 'ok',
+  content: '안녕하세요 #{환자명}님, ○○정형외과의원입니다.\n\n▶ 예정일: #{예약일시}\n\n감사합니다.',
+  title: '내원 예정일 안내',
+  sub: '○○정형외과의원',
+  ...over,
+})
+const OK = solapiOf()
+/** 빈칸 이름이 우리 칸과 다른 글. 작은 제목에만 있는 빈칸도 있다 */
+const ODD = solapiOf({ id: 'KA01TP2', name: '다른 이름 안내', content: '#{이름}님 #{예약일시}에 오세요.', title: '#{이름}님 안내', sub: '#{병원}' })
+const PLAIN = solapiOf({ id: 'KA01TP3', name: '빈칸 없는 안내', content: '안녕하세요 김하늘님, 12월 2일은 내원 예정일입니다.', title: null, sub: null })
+const WAIT = solapiOf({ id: 'KA01TP4', name: '예약 전날 안내', state: 'wait' })
+const ALL = [OK, ODD, PLAIN, WAIT, solapiOf({ id: 'KA01TP5', name: '돌려받은 글', state: 'reject' }), solapiOf({ id: 'KA01TP6', name: '그림 글', state: 'off' })]
+
+const reload = vi.fn()
+const CHANNEL = { id: 'KA01PF1', name: '가나정형외과의원', searchId: '@gana' }
+const READY: Solapi = { who: 'me', status: 'ready', code: null, channels: [CHANNEL], templates: [OK], picking: false, pickFailed: false, reload, pick: vi.fn() }
+/** 솔라피를 아직 · 못 읽음 */
+const CANT = { status: 'idle', channels: [], templates: [] } as const
+/** OK에 이어 둔 진료 예정일 안내 */
+const LINKED: KakaoTemplate = {
+  ...DEFAULT_TEMPLATES.find(({ id }) => id === 'fu')!,
+  body: '안녕하세요 {환자명}님, ○○정형외과의원입니다.\n\n▶ 예정일: {예약일시}\n\n감사합니다.',
+  solapiId: OK.id,
+  talk: { channelId: OK.channelId, vars: { 환자명: '환자명', 예약일시: '예약일시' }, title: OK.title, sub: OK.sub },
+}
+const withFu = (fu: KakaoTemplate) => DEFAULT_TEMPLATES.map((one) => (one.id === 'fu' ? fu : one))
 
 const onTemplate = vi.fn()
 const onSettings = vi.fn()
 
 /** 화면(KakaoScreen)처럼 저장한 값을 다시 내려 준다 */
-function Host({ templates, settings }: { templates: KakaoTemplate[]; settings: KakaoSettings }) {
+function Host({ templates, settings, solapi }: { templates: KakaoTemplate[]; settings: KakaoSettings; solapi: Solapi }) {
   const [list, setList] = useState(templates)
   const [now, setNow] = useState(settings)
   return (
@@ -49,6 +84,7 @@ function Host({ templates, settings }: { templates: KakaoTemplate[]; settings: K
       settings={now}
       clinic={CLINIC}
       now={NOW}
+      solapi={solapi}
       onTemplate={(next) => {
         onTemplate(next)
         setList((before) => [...before.filter(({ id }) => id !== next.id), next].sort((a, b) => a.sort - b.sort))
@@ -61,8 +97,12 @@ function Host({ templates, settings }: { templates: KakaoTemplate[]; settings: K
   )
 }
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
-async function draw({ templates = [...DEFAULT_TEMPLATES], settings = {} }: { templates?: KakaoTemplate[]; settings?: Partial<KakaoSettings> } = {}) {
-  const view = render(<Host templates={templates} settings={{ ...SETTINGS, ...settings }} />)
+type Given = { templates?: KakaoTemplate[]; settings?: Partial<KakaoSettings>; solapi?: Partial<Solapi> }
+const host = ({ templates = [...DEFAULT_TEMPLATES], settings = {}, solapi = {} }: Given = {}) => (
+  <Host templates={templates} settings={{ ...SETTINGS, ...settings }} solapi={{ ...READY, ...solapi }} />
+)
+async function draw(given?: Given) {
+  const view = render(host(given))
   await settle()
   return view
 }
@@ -70,7 +110,21 @@ const list = () => screen.getByRole('group', { name: '문구 목록' })
 const item = (name: string) => within(list()).getByRole('button', { name: new RegExp(`^${name}`) })
 const nameBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: '이름' })
 const bodyBox = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: '문구' })
-const solapiBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: /솔라피 문구 번호/ })
+const solapiPick = () => screen.getByRole<HTMLSelectElement>('combobox', { name: '솔라피 문구' })
+const slotPick = (blank: string) => screen.getByRole<HTMLSelectElement>('combobox', { name: `${blank}에 넣을 것` })
+const choose = (box: HTMLSelectElement, value: string) => fireEvent.change(box, { target: { value } })
+const shownOf = (box: HTMLSelectElement) => box.selectedOptions[0]?.textContent
+const READ_ONLY = '심사를 통과한 글이라 여기서는 고칠 수 없어요'
+/** 읽기만 되는 솔라피 글 */
+const readOnly = () => screen.getByRole('group', { name: new RegExp(READ_ONLY) }).lastElementChild!
+const blankTable = () => screen.queryByRole('table', { name: /빈칸에 들어갈 것/ })
+/** 줄마다 [빈칸, 고른 칸, 예시] */
+const blankRows = () =>
+  within(blankTable()!)
+    .getAllByRole('row')
+    .map((row) => [row.firstElementChild!.textContent, shownOf(within(row).getByRole('combobox')), row.lastElementChild!.textContent])
+const bubble = () => screen.getByText('알림톡 도착').parentElement!
+const savedCall = () => vi.mocked(saveKakaoTemplate).mock.calls[0]![0]
 const press = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name }))
   await settle()
@@ -120,7 +174,7 @@ describe('AC-11305.1 문구 목록', () => {
 })
 
 describe('AC-11305.2 고치기', () => {
-  it('AC-11305.2: 처음에는 시안처럼 예약 전날 안내가 골라져 있고, 이름 · 문구 · 칸 다섯 칩 · 솔라피 문구 번호(비움) · [저장] · 미리 보기가 있다', async () => {
+  it('AC-11305.2: 처음에는 시안처럼 예약 전날 안내가 골라져 있고, 이름 · 솔라피 문구(잇지 않음) · 문구 · 칸 다섯 칩 · [저장] · 미리 보기가 있다', async () => {
     await draw()
     expect(item('예약 전날 안내').getAttribute('aria-pressed')).toBe('true')
     expect(nameBox().value).toBe('예약 전날 안내')
@@ -132,8 +186,7 @@ describe('AC-11305.2 고치기', () => {
       '{진료항목}',
       '{병원전화}',
     ])
-    expect(solapiBox().value).toBe('')
-    expect(solapiBox().placeholder).toBe('지금은 비워 두세요')
+    expect(shownOf(solapiPick())).toBe('잇지 않음')
     expect(screen.getByText('이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요')).toBeTruthy()
     expect(screen.getByText('이렇게 보여요')).toBeTruthy()
   })
@@ -169,10 +222,9 @@ describe('AC-11305.2 고치기', () => {
     await draw()
     type(nameBox(), '전날 알림')
     type(bodyBox(), '{환자명}님 내일 오세요.')
-    type(solapiBox(), 'KA01TP')
     await press('저장')
-    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'pre', name: '전날 알림', body: '{환자명}님 내일 오세요.', solapiId: 'KA01TP', sort: 1 })
-    expect(onTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'pre', name: '전날 알림', body: '{환자명}님 내일 오세요.', solapiId: 'KA01TP', sort: 1, builtin: true })
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'pre', name: '전날 알림', body: '{환자명}님 내일 오세요.', solapiId: null, talk: null, sort: 1 })
+    expect(onTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'pre', name: '전날 알림', body: '{환자명}님 내일 오세요.', solapiId: null, talk: null, sort: 1, builtin: true })
     expect(screen.getByRole('status').textContent).toBe('저장했어요')
     expect(item('전날 알림').getAttribute('aria-pressed')).toBe('true')
   })
@@ -208,7 +260,7 @@ describe('AC-11305.2 고치기', () => {
     type(nameBox(), '도수 전날')
     type(bodyBox(), '{환자명}님')
     await press('저장')
-    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: null, name: '도수 전날', body: '{환자명}님', solapiId: null, sort: 5 })
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: null, name: '도수 전날', body: '{환자명}님', solapiId: null, talk: null, sort: 5 })
     expect(item('도수 전날').getAttribute('aria-pressed')).toBe('true')
     expect(nameBox().value).toBe('도수 전날')
   })
@@ -240,6 +292,288 @@ describe('AC-11305.3 저장 전 검사', () => {
     expect(saveKakaoTemplate).not.toHaveBeenCalled()
     type(bodyBox(), '고친 글')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('AC-11324.1 솔라피 문구 고르기', () => {
+  it('AC-11324.1: 고른 채널의 문구가 이름 — 통과 · 심사 중 · 반려 · 쓸 수 없음으로 나오고 통과와 잇지 않음만 고를 수 있다. 손으로 적는 번호 칸은 없다', async () => {
+    await draw({ solapi: { templates: ALL } })
+    expect([...solapiPick().options].map((o) => [o.textContent, o.disabled])).toEqual([
+      ['내원 예정일 안내 — 통과', false],
+      ['다른 이름 안내 — 통과', false],
+      ['빈칸 없는 안내 — 통과', false],
+      ['예약 전날 안내 — 심사 중', true],
+      ['돌려받은 글 — 반려', true],
+      ['그림 글 — 쓸 수 없음', true],
+      ['잇지 않음', false],
+    ])
+    expect(shownOf(solapiPick())).toBe('잇지 않음')
+    expect(screen.getAllByRole('textbox')).toHaveLength(2)
+    expect(screen.queryByText(/솔라피 문구 번호/)).toBeNull()
+    for (const { id, state } of ALL) if (state !== 'ok') choose(solapiPick(), id)
+    expect(shownOf(solapiPick())).toBe('잇지 않음')
+    expect(bodyBox().value).toBe(DEFAULT_TEMPLATES[1]!.body)
+  })
+
+  it('AC-11324.1: [다시 찾기]는 솔라피를 다시 읽고, 읽는 동안에는 다시 부르지 않는다', async () => {
+    const view = await draw()
+    await press('다시 찾기')
+    expect(reload).toHaveBeenCalledTimes(1)
+    view.rerender(host({ solapi: { ...CANT, status: 'reading' } }))
+    expect(screen.getByRole('button', { name: '다시 찾기' }).getAttribute('aria-busy')).toBe('true')
+    await press('다시 찾기')
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(solapiPick().disabled).toBe(true)
+    expect(screen.getByRole('status').textContent).toBe('솔라피 문구를 찾는 중이에요')
+  })
+
+  it.each([
+    ['낮은 도우미', { ...CANT, who: 'old' }, {}, '도우미 0.23.0 이상이면 쓸 수 있어요'],
+    ['보내는 PC가 아님', { ...CANT, who: 'other' }, {}, '보내는 PC에서 고를 수 있어요'],
+    ['열쇠를 아직 안 넣음', { ...CANT, who: 'other' }, { pcTag: null }, '설정에서 솔라피를 연결하면 고를 수 있어요'],
+  ] as const)('AC-11324.1: 솔라피를 읽을 수 없는 기기(%s)는 까닭을 보이고 고르기가 잠기며 [다시 찾기]가 없다. 글은 그대로 고칠 수 있다', async (_, solapi, settings, why) => {
+    await draw({ solapi, settings })
+    expect(screen.getByText(why)).toBeTruthy()
+    expect(solapiPick().disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: '다시 찾기' })).toBeNull()
+    type(bodyBox(), '새 글')
+    await press('저장')
+    expect(savedCall()).toMatchObject({ body: '새 글', solapiId: null, talk: null })
+  })
+
+  it('AC-11324.1: 읽기가 실패하면 오류 카드와 [다시 찾기]가 있다', async () => {
+    await draw({ solapi: { ...CANT, status: 'failed', code: 'E-KAKAO-KEY' } })
+    expect(screen.getByRole('alert').textContent).toContain('E-KAKAO-KEY')
+    await press('다시 찾기')
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['이어 둔 채널이 없음', { channels: [], templates: [] }, {}, '솔라피에 이어 둔 채널이 없어요'],
+    ['채널을 아직 안 고름', { channels: [CHANNEL, { ...CHANNEL, id: 'KA01PF2' }], templates: [] }, { channelId: null }, '설정에서 카톡 채널을 먼저 골라 주세요'],
+    ['올린 문구가 없음', { templates: [] }, {}, '이 채널에 올린 솔라피 문구가 아직 없어요'],
+  ] as const)('AC-11324.1: 읽었는데 고를 것이 없으면(%s) 까닭을 보인다', async (_, solapi, settings, why) => {
+    await draw({ solapi, settings })
+    expect(screen.getByText(why)).toBeTruthy()
+    expect([...solapiPick().options].map((o) => o.textContent)).toEqual(['잇지 않음'])
+  })
+})
+
+describe('AC-11324.2 통과한 문구를 고르면', () => {
+  it('AC-11324.2: 글은 솔라피 글 그대로 읽기만이고, 이름이 같은 빈칸은 저절로 맞아 예시가 보인다. 글은 시안 글 그대로다', async () => {
+    const { container } = await draw()
+    fireEvent.click(item('진료 예정일 안내'))
+    choose(solapiPick(), OK.id)
+    expect(shownOf(solapiPick())).toBe('내원 예정일 안내 — 통과')
+    expect(screen.queryByRole('textbox', { name: '문구' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '{환자명}' })).toBeNull()
+    expect(readOnly().textContent).toBe(OK.content)
+    expect([...readOnly().children].map((chip) => chip.textContent)).toEqual(['#{환자명}', '#{예약일시}'])
+    expect(blankRows()).toEqual([
+      ['#{환자명}', '환자 이름', '김하늘'],
+      ['#{예약일시}', '예약 날짜와 시간', '12월 15일 (화)'],
+    ])
+    expect([...slotPick('환자명').options].filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(['환자 이름', '병원 이름', '예약 날짜와 시간', '진료 항목', '병원 전화'])
+    const words = ['솔라피에 올린 글을 저절로 찾아와요', READ_ONLY, '빈칸에 들어갈 것', '이름이 같으면 저절로 맞춰요', '글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요']
+    for (const text of words) {
+      expect(MOCKUP, text).toContain(text)
+      expect(container.textContent, text).toContain(text)
+    }
+    expect(screen.queryByText('이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요')).toBeNull()
+    expect(screen.queryByText(/이 글에는 빈칸이 없어/)).toBeNull()
+    expect(nestedBoxes(container)).toEqual([])
+    expect(saveKakaoTemplate).not.toHaveBeenCalled()
+  })
+
+  it('AC-11324.2: 이름이 다른 빈칸은 고르세요이고, 다 맞추기 전에는 저장하지 않고 까닭을 보인다. 제목에만 있는 빈칸도 함께 맞춘다', async () => {
+    await draw({ solapi: { templates: [ODD] } })
+    choose(solapiPick(), ODD.id)
+    expect(blankRows()).toEqual([
+      ['#{이름}', '고르세요', ''],
+      ['#{예약일시}', '예약 날짜와 시간', '12월 15일 (화) 10:00'],
+      ['#{병원}', '고르세요', ''],
+    ])
+    expect(bubble().textContent).toContain('#{이름}님 12월 15일 (화) 10:00에 오세요.')
+    await press('저장')
+    expect(screen.getByRole('alert').textContent).toBe('빈칸에 들어갈 것을 모두 골라 주세요: #{이름} #{병원}')
+    choose(slotPick('이름'), '환자명')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await press('저장')
+    expect(screen.getByRole('alert').textContent).toBe('빈칸에 들어갈 것을 모두 골라 주세요: #{병원}')
+    expect(saveKakaoTemplate).not.toHaveBeenCalled()
+    choose(slotPick('병원'), '병원명')
+    expect(bubble().textContent).toBe('알림톡 도착가나정형외과의원김하늘님 안내김하늘님 12월 15일 (화) 10:00에 오세요.')
+    await press('저장')
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({
+      id: 'pre',
+      name: '예약 전날 안내',
+      body: '{환자명}님 {예약일시}에 오세요.',
+      solapiId: ODD.id,
+      talk: { channelId: ODD.channelId, vars: { 이름: '환자명', 예약일시: '예약일시', 병원: '병원명' }, title: '#{이름}님 안내', sub: '#{병원}' },
+      sort: 1,
+    })
+  })
+
+  it('AC-11324.2: 병원 전화를 모르면 예시도 실제로 나가는 글(병원 전화)이다', async () => {
+    const call = solapiOf({ content: '문의 #{병원전화}', title: null, sub: null })
+    render(<TemplatePane templates={[...DEFAULT_TEMPLATES]} settings={SETTINGS} clinic={{ ...CLINIC, tel: null }} now={NOW} solapi={{ ...READY, templates: [call] }} onTemplate={onTemplate} onSettings={onSettings} />)
+    await settle()
+    choose(solapiPick(), call.id)
+    expect(blankRows()).toEqual([['#{병원전화}', '병원 전화', '병원 전화']])
+    expect(bubble().textContent).toBe('알림톡 도착문의 병원 전화')
+  })
+
+  it('AC-11324.2: 솔라피 글에 # 없이 적은 {환자명}이 있으면 저장하지 않고 까닭을 보인다(카톡에는 그 글자 그대로 나간다)', async () => {
+    await draw({ solapi: { templates: [solapiOf({ content: '{환자명}님 #{예약일시}' })] } })
+    choose(solapiPick(), OK.id)
+    await press('저장')
+    expect(screen.getByRole('alert').textContent).toBe('솔라피 글에 # 없이 적은 칸이 있어 채워지지 않아요: {환자명}')
+    expect(saveKakaoTemplate).not.toHaveBeenCalled()
+  })
+
+  it('AC-11324.2 · AC-11324.5: 글 · 제목 · 빈칸 이름은 글자로만 그린다(HTML로 풀지 않음)', async () => {
+    const { container } = await draw({ solapi: { templates: [solapiOf({ content: '<b>굵게</b> #{<i>칸</i>}', title: '<u>제목</u>', sub: '<s>작은</s>' })] } })
+    choose(solapiPick(), OK.id)
+    expect(readOnly().textContent).toBe('<b>굵게</b> #{<i>칸</i>}')
+    expect(bubble().textContent).toContain('<s>작은</s><u>제목</u><b>굵게</b>')
+    expect(container.querySelector('b, i, u, s')).toBeNull()
+  })
+
+  it('AC-11324.2: 고르던 것은 다른 문구를 보고 와도 남고, 문구끼리 섞이지 않는다', async () => {
+    await draw({ solapi: { templates: [ODD] } })
+    choose(solapiPick(), ODD.id)
+    choose(slotPick('이름'), '환자명')
+    fireEvent.click(item('예약 당일 안내'))
+    expect(shownOf(solapiPick())).toBe('잇지 않음')
+    expect(bodyBox().value).toBe(DEFAULT_TEMPLATES[2]!.body)
+    fireEvent.click(item('예약 전날 안내'))
+    expect([shownOf(solapiPick()), shownOf(slotPick('이름')), shownOf(slotPick('병원'))]).toEqual(['다른 이름 안내 — 통과', '환자 이름', '고르세요'])
+  })
+})
+
+describe('AC-11324.3 빈칸이 없는 글', () => {
+  it('AC-11324.3: 환자에게 쓸 수 없다는 시안 글이 나오고 표는 없다. 저장은 되고 목록 표시는 빈칸 없음이다', async () => {
+    const { container } = await draw({ solapi: { templates: [PLAIN] } })
+    choose(solapiPick(), PLAIN.id)
+    const box = screen.getByText('이 글에는 빈칸이 없어 환자에게 쓸 수 없어요').closest('div')!.textContent!
+    expect(box).toBe(
+      '이 글에는 빈칸이 없어 환자에게 쓸 수 없어요모든 분께 같은 이름 · 같은 날짜로 나가요. 솔라피에서 이름 자리는 #{환자명}, 날짜 자리는 #{예약일시}로 바꿔 새로 등록해 주세요. 내 번호로 시험하는 것은 이대로도 돼요.',
+    )
+    expect(MOCKUP.replace(/<[^>]+>/g, '')).toContain(box)
+    expect(blankTable()).toBeNull()
+    expect(readOnly().textContent).toBe(PLAIN.content)
+    expect(nestedBoxes(container)).toEqual([])
+    await press('저장')
+    expect(savedCall()).toMatchObject({ body: PLAIN.content, solapiId: PLAIN.id, talk: { channelId: PLAIN.channelId, vars: {}, title: null, sub: null } })
+    expect(within(item('예약 전날 안내')).getByText('빈칸 없음')).toBeTruthy()
+  })
+})
+
+describe('AC-11324.4 문구 목록 표시', () => {
+  it('AC-11324.4: 이은 문구는 카톡 가능, 같은 이름이 심사 중이면 심사 중, 그 밖은 심사 전이다. 칩 글은 시안 글이다', async () => {
+    await draw({ templates: withFu(LINKED), solapi: { templates: ALL } })
+    const chips = within(list()).getAllByRole('button').map((one) => one.querySelector('span > span')!.textContent)
+    expect(chips).toEqual(['심사 전', '심사 중', '심사 전', '심사 전', '심사 전', '카톡 가능'])
+    for (const chip of [...chips, '빈칸 없음']) expect(MOCKUP).toContain(`'${chip}'`)
+  })
+})
+
+describe('AC-11324.5 이은 문구의 미리 보기', () => {
+  it('AC-11324.5: 작은 제목과 강조 제목이 말풍선 위에 있고 글은 채운 솔라피 글이다', async () => {
+    await draw({ templates: withFu(LINKED) })
+    fireEvent.click(item('진료 예정일 안내'))
+    expect(bubble().textContent).toBe('알림톡 도착○○정형외과의원내원 예정일 안내안녕하세요 김하늘님, ○○정형외과의원입니다.\n\n▶ 예정일: 12월 15일 (화)\n\n감사합니다.')
+    expect([...bubble().querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['김하늘', '12월 15일 (화)'])
+  })
+})
+
+describe('AC-11324.6 저장하는 것', () => {
+  it('AC-11324.6: 솔라피 문구 번호 · 채널 번호 · 빈칸 짝 · 제목 둘 · 우리 칸으로 바꾼 글만 보낸다', async () => {
+    await draw()
+    fireEvent.click(item('진료 예정일 안내'))
+    choose(solapiPick(), OK.id)
+    await press('저장')
+    const { body, solapiId, talk } = LINKED
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'fu', name: '진료 예정일 안내', body, solapiId, talk, sort: 4 })
+    expect(screen.getByRole('status').textContent).toBe('저장했어요')
+    expect(within(item('진료 예정일 안내')).getByText('카톡 가능')).toBeTruthy()
+    expect(shownOf(solapiPick())).toBe('내원 예정일 안내 — 통과')
+  })
+
+  it('AC-11324.6: 잇지 않음으로 돌아가면 적던 글을 다시 고칠 수 있고, 저장하면 번호와 이음이 둘 다 빈다', async () => {
+    await draw({ templates: withFu(LINKED) })
+    type(bodyBox(), '적던 글')
+    choose(solapiPick(), OK.id)
+    choose(solapiPick(), '')
+    expect(bodyBox().value).toBe('적던 글')
+    fireEvent.click(item('진료 예정일 안내'))
+    choose(solapiPick(), '')
+    expect(bodyBox().value).toBe(LINKED.body)
+    type(bodyBox(), '{환자명}님 새 글')
+    await press('저장')
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'fu', name: '진료 예정일 안내', body: '{환자명}님 새 글', solapiId: null, talk: null, sort: 4 })
+    expect(shownOf(solapiPick())).toBe('잇지 않음')
+  })
+
+  /** ODD에 이어 둔 문구. DB(jsonb)는 짝의 차례를 지키지 않는다 */
+  const CUSTOM: KakaoTemplate = {
+    ...LINKED,
+    body: '{환자명}님 {예약일시}에 오세요.',
+    solapiId: ODD.id,
+    talk: { channelId: ODD.channelId, vars: { 병원: '병원명', 이름: '환자명', 예약일시: '예약일시' }, title: ODD.title, sub: ODD.sub },
+  }
+  it.each([
+    ['보내는 PC가 아니', { ...CANT, who: 'other' }, '이어 둔 솔라피 문구'],
+    ['도우미가 낮', { ...CANT, who: 'old' }, '이어 둔 솔라피 문구'],
+    ['아직 읽는 중이', { ...CANT, status: 'reading' }, '이어 둔 솔라피 문구'],
+    ['읽기가 실패했', { ...CANT, status: 'failed', code: 'E-KAKAO-NET' }, '이어 둔 솔라피 문구'],
+    ['그 번호가 목록에 없', { templates: [OK] }, '이어 둔 솔라피 문구 — 목록에 없음'],
+  ] as const)('AC-11324.6: %s어도 이어 둔 것이 보이고, 이름만 고쳐 저장하면 이음이 그대로 남는다', async (_, solapi, label) => {
+    await draw({ templates: withFu(CUSTOM), solapi })
+    fireEvent.click(item('진료 예정일 안내'))
+    expect(solapiPick().value).toBe(ODD.id)
+    expect(shownOf(solapiPick())).toBe(label)
+    expect(readOnly().textContent).toBe(ODD.content)
+    expect(blankRows().map((row) => row.slice(0, 2))).toEqual([
+      ['#{이름}', '환자 이름'],
+      ['#{예약일시}', '예약 날짜와 시간'],
+      ['#{병원}', '병원 이름'],
+    ])
+    for (const blank of ['이름', '예약일시', '병원']) expect(slotPick(blank).disabled).toBe(true)
+    type(nameBox(), '새 이름')
+    await press('저장')
+    const { body, solapiId, talk } = CUSTOM
+    expect(saveKakaoTemplate).toHaveBeenCalledExactlyOnceWith({ id: 'fu', name: '새 이름', body, solapiId, talk, sort: 4 })
+    expect(within(item('새 이름')).getByText('카톡 가능')).toBeTruthy()
+  })
+
+  it('AC-11324.6: 읽는 동안 이름을 고치기 시작해도 저장된 짝 그대로이고, 다 읽으면 짝을 바꿀 수 있다. 다시 찾는 동안에도 고르던 것이 남는다', async () => {
+    const templates = withFu(CUSTOM)
+    const view = await draw({ templates, solapi: { ...CANT, status: 'reading' } })
+    fireEvent.click(item('진료 예정일 안내'))
+    type(nameBox(), '새 이름')
+    view.rerender(host({ templates, solapi: { templates: [ODD] } }))
+    expect(nameBox().value).toBe('새 이름')
+    expect(shownOf(solapiPick())).toBe('다른 이름 안내 — 통과')
+    expect(shownOf(slotPick('병원'))).toBe('병원 이름')
+    choose(slotPick('병원'), '병원전화')
+    view.rerender(host({ templates, solapi: { ...CANT, status: 'reading' } }))
+    expect(shownOf(slotPick('병원'))).toBe('병원 전화')
+    view.rerender(host({ templates, solapi: { templates: [ODD] } }))
+    await press('저장')
+    expect(savedCall()).toMatchObject({ name: '새 이름', solapiId: ODD.id, talk: { vars: { 이름: '환자명', 예약일시: '예약일시', 병원: '병원전화' } } })
+  })
+
+  it('AC-11324.6: 두 빈칸에 같은 칸을 넣은 문구도 저장된 짝이 모두 보이고, 그중 하나만 바꿀 수 있다', async () => {
+    const twice = solapiOf({ content: '#{이름}님(#{성함})', title: null, sub: null })
+    const templates = withFu({ ...LINKED, body: '{환자명}님({환자명})', talk: { channelId: twice.channelId, vars: { 이름: '환자명', 성함: '환자명' }, title: null, sub: null } })
+    const view = await draw({ templates, solapi: { ...CANT, who: 'other' } })
+    fireEvent.click(item('진료 예정일 안내'))
+    expect(blankRows().map((row) => row[0])).toEqual(['#{이름}', '#{성함}'])
+    view.rerender(host({ templates, solapi: { templates: [twice] } }))
+    choose(slotPick('성함'), '병원명')
+    await press('저장')
+    expect(savedCall()).toMatchObject({ body: '{환자명}님({병원명})', talk: { vars: { 이름: '환자명', 성함: '병원명' } } })
   })
 })
 

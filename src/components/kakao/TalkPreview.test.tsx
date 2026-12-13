@@ -13,7 +13,14 @@ import { TalkPreview, type SaveBody } from './TalkPreview'
 
 const MOCKUP = readFileSync(join(process.cwd(), 'docs/mockups/kakao-alimtalk/index.html'), 'utf8')
 const of = (id: string): KakaoTemplate => DEFAULT_TEMPLATES.find((t) => t.id === id)!
-const LATE: KakaoTemplate = { ...of('late'), solapiId: 'KA01', sort: 3 }
+const LATE: KakaoTemplate = of('late')
+/** 통과한 솔라피 문구와 이은 문구(제목에도 빈칸이 있다) */
+const LINKED: KakaoTemplate = {
+  ...LATE,
+  body: '{환자명}님 {진료항목} 예정일이에요. 문의 {병원전화}',
+  solapiId: 'KA01TP1',
+  talk: { channelId: 'KA01PF1', vars: { 이름: '환자명', 항목: '진료항목', 전화: '병원전화', 날짜: '예약일시' }, title: '#{날짜} 내원 안내', sub: '○○의원 <b>안내</b>' },
+}
 const valuesOf = (name: string) => templateValues({ name, hospital: '가나정형외과의원', tel: '0510000000', day: '2026-10-08', start: null, kinds: null })
 const HELP = '누르면 글에 들어가고, 보낼 때 저절로 채워져요. 저장하면 다음부터 모든 분께 이 글로 나가요.'
 
@@ -73,6 +80,35 @@ describe('AC-11322.1 열기', () => {
     render(<TalkPreview title="문지호님께 갈 카톡" clinic="가나정형외과의원" template={LATE} values={valuesOf('문지호')} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(bubble()).toContain('안녕하세요 문지호님')
+  })
+})
+
+describe('AC-11324.5 이은 문구', () => {
+  it('AC-11324.5: 작은 제목 · 강조 제목이 말풍선 위에 채운 글로 있고 [문구 고치기]가 없다. 글은 글자로만 그린다', () => {
+    const { container } = render(preview(LINKED))
+    expect(bubble()).toBe('알림톡 도착○○의원 <b>안내</b>10월 8일 (목) 내원 안내문지호님 진료 예정일이에요. 문의 051-000-0000')
+    expect([...container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['10월 8일 (목)', '문지호', '진료', '051-000-0000'])
+    expect(container.querySelector('b')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('AC-11324.5 · AC-11326.2: 빈 종류 · 빈 병원 전화는 실제로 나가는 카톡처럼 진료 · 병원 전화로 보인다. 안 이은 문구(문자)는 빈 글 그대로다', () => {
+    const values = { ...valuesOf('문지호'), 병원전화: '' }
+    const draw = (template: KakaoTemplate) => <TalkPreview title="문지호님께 갈 카톡" clinic="가나정형외과의원" template={template} values={values} />
+    const { rerender } = render(draw(LINKED))
+    expect(bubble()).toContain('문지호님 진료 예정일이에요. 문의 병원 전화')
+    rerender(draw({ ...LINKED, solapiId: null, talk: null }))
+    expect(bubble()).toBe('알림톡 도착문지호님  예정일이에요. 문의 ')
+  })
+
+  it('AC-11324.5: 고치는 사이 솔라피 문구와 이어지면 고치던 칸이 닫히고 이은 글이 보인다', () => {
+    const { rerender } = render(preview())
+    fireEvent.click(button('문구 고치기'))
+    type('고치던 글')
+    rerender(preview(LINKED))
+    expect(closed()).toBe(true)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(bubble()).toContain('문지호님 진료 예정일이에요.')
   })
 })
 

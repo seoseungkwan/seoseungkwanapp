@@ -239,6 +239,8 @@ const ALL_CODES = [
   'E-KAKAO-AGAIN',
   'E-KAKAO-READ',
   'E-KAKAO-SAVE',
+  'E-KAKAO-TALK',
+  'E-KAKAO-TEMPLATE',
   'E-ERP-SETTINGS-READ',
   'E-ERP-SETTINGS-SAVE',
   'E-ERP-NO-BROWSER',
@@ -2527,6 +2529,8 @@ describe('AC-11320.2 카톡알림 오류 번호 열', () => {
       'E-KAKAO-AGAIN',
       'E-KAKAO-READ',
       'E-KAKAO-SAVE',
+      'E-KAKAO-TALK',
+      'E-KAKAO-TEMPLATE',
     ])
   })
 

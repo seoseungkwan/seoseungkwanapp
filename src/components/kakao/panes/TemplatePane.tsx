@@ -3,17 +3,23 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { checkTemplate, fillTemplate, templateWhen } from '@/lib/kakao/template'
+import { talkValues, templateMark, type TemplateMark } from '@/lib/kakao/talk'
+import { checkTemplate, templateWhen } from '@/lib/kakao/template'
 import { KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
-import type { KakaoSettings, KakaoTemplate } from '@/types/kakao'
+import type { KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
 import { BodyEditor } from '../BodyEditor'
-import { TalkBubble } from '../TalkBubble'
+import { bubbleOf, TalkBubble } from '../TalkBubble'
+import type { Solapi } from '../useSolapi'
 import { KindWords } from './settings/KindWords'
 import { sampleValues } from './settings/model'
 import { HINT, INPUT, KEY, SaveNote, Why } from './settings/ui'
+import { checkLink, linkDraft, linkTo, savedLink, type Link } from './template/link'
+import { LinkedBody } from './template/LinkedBody'
+import { SolapiPick } from './template/SolapiPick'
 
-// 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · REQ-11306, 시안 ?s=tmpl, 원장만). 제목 · 안 탭은 KakaoScreen이 그린다.
-// 고치던 글은 문구마다 따로 들고 있다(다른 문구를 보고 와도, 1분마다 다시 읽어도 안 없어짐). 저장하면 저장된 값으로 바뀐다.
+// 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · REQ-11306 · REQ-11324, 시안 ?s=tmpl|kat|katno, 원장만). 제목 · 안 탭은 KakaoScreen이 그린다.
+// 고친 칸은 문구마다 따로 들고 있고 안 고친 칸은 저장된 값을 따라간다(다른 문구를 보고 와도, 1분마다 다시 읽어도 안 없어짐). 저장하면 저장된 값으로 바뀐다.
+// 통과한 솔라피 문구를 고르면 글은 읽기만이고 빈칸마다 우리 칸을 맞춘다(template/*). 잇지 않으면 전처럼 글을 적는다.
 // 미리 보기는 적는 대로 시안 예시 값으로 채운다. 아래 '진료 종류마다 보낼 문구'는 settings/KindWords
 export type TemplatePaneProps = {
   /** sort 차례 */
@@ -23,29 +29,43 @@ export type TemplatePaneProps = {
   /** '이렇게 보여요' 예시의 {병원명} · {병원전화} */
   clinic: { name: string; tel: string | null }
   now: Date
+  /** 고른 채널의 솔라피 문구(보내는 PC에서만 읽음) */
+  solapi: Solapi
   onTemplate(next: KakaoTemplate): void
   onSettings(next: KakaoSettings): void
 }
 
-type Draft = { name: string; body: string; solapiId: string }
-const EMPTY: Draft = { name: '', body: '', solapiId: '' }
+/** link = 고른 솔라피 문구(null = 잇지 않음). 있으면 글은 body가 아니라 그 글이다 */
+type Draft = { name: string; body: string; link: Link | null }
+const EMPTY: Draft = { name: '', body: '', link: null }
 /** 아직 저장하지 않은 새 문구의 자리(문구 id는 소문자 · 숫자뿐이라 겹치지 않는다) */
 const NEW = '+'
 const FIRST = 'pre'
 const SORT_MAX = 999
 
+const MARK: Record<TemplateMark, { text: string; chip: string }> = {
+  ok: { text: '카톡 가능', chip: ds.chip.positive },
+  noblank: { text: '빈칸 없음', chip: ds.chip.negative },
+  wait: { text: '심사 중', chip: ds.chip.warning },
+  none: { text: '심사 전', chip: ds.chip.neutral },
+}
+
 const ITEM = 'grid w-full cursor-pointer gap-0.5 px-4 py-2 text-left transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 
-export function TemplatePane({ templates, settings, clinic, now, onTemplate, onSettings }: TemplatePaneProps) {
+export function TemplatePane({ templates, settings, clinic, now, solapi, onTemplate, onSettings }: TemplatePaneProps) {
   const [picked, setPicked] = useState(FIRST)
-  /** 고치는 중인 글(null = 저장해서 비움) */
-  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft | null>>>({})
+  /** 문구마다 고친 칸만(저장하면 비운다) */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Partial<Draft>>>>({})
   const [note, setNote] = useState<{ why: string } | 'busy' | 'done' | 'failed' | null>(null)
   const busy = useRef(false)
 
   const saved = picked === NEW ? null : (templates.find(({ id }) => id === picked) ?? templates[0] ?? null)
   const key = saved?.id ?? NEW
-  const draft = drafts[key] ?? (saved === null ? EMPTY : { name: saved.name, body: saved.body, solapiId: saved.solapiId ?? '' })
+  const draft: Draft = { ...(saved === null ? EMPTY : { name: saved.name, body: saved.body, link: savedLink(saved, solapi.templates) }), ...drafts[key] }
+  const { link } = draft
+  /** 저장할 글 · 이음이자 미리 보기 */
+  const written = link === null ? { body: draft.body, solapiId: null, talk: null } : linkDraft(link)
+  const values = sampleValues(key, clinic, todayInKorea(now))
   const full = templates.length >= KAKAO_TEMPLATES_MAX
 
   const open = (id: string) => {
@@ -55,21 +75,26 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
   }
   const change = (patch: Partial<Draft>) => {
     if (busy.current) return
-    setDrafts((before) => ({ ...before, [key]: { ...draft, ...patch } }))
+    setDrafts((before) => ({ ...before, [key]: { ...before[key], ...patch } }))
     setNote(null)
+  }
+
+  const pick = (next: SolapiTemplate | null) => {
+    // 저장된 문구를 다시 고르면 저장된 짝도 돌아온다
+    change({ link: next && linkTo(next, next.id === saved?.solapiId ? saved.talk?.vars : undefined) })
   }
 
   const save = async () => {
     if (busy.current) return
-    const why = checkTemplate(draft)
+    const why = (link && checkLink(link)) ?? checkTemplate({ name: draft.name, body: written.body })
     if (why !== null) return setNote({ why })
     busy.current = true
     setNote('busy')
     try {
       const sort = saved?.sort ?? Math.min(SORT_MAX, Math.max(-1, ...templates.map((one) => one.sort)) + 1)
-      const next = await saveKakaoTemplate({ id: saved?.id ?? null, name: draft.name, body: draft.body, solapiId: draft.solapiId.trim() || null, sort })
+      const next = await saveKakaoTemplate({ id: saved?.id ?? null, name: draft.name, ...written, sort })
       onTemplate(next)
-      setDrafts((before) => ({ ...before, [key]: null }))
+      setDrafts((before) => ({ ...before, [key]: {} }))
       setPicked(next.id)
       setNote('done')
     } catch {
@@ -84,13 +109,15 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
       <div className="grid grid-cols-[300px_minmax(0,1fr)_300px] items-start gap-6">
         <div className="grid gap-3">
           <div role="group" aria-label="문구 목록" className="divide-y divide-line overflow-clip rounded-float border border-line">
-            {templates.map(({ id, name }) => {
+            {templates.map((one) => {
+              const { id, name } = one
               const when = templateWhen(id, settings)
+              const mark = MARK[templateMark(one, solapi.templates)]
               return (
                 <button key={id} type="button" aria-pressed={id === key} className={`${ITEM} ${id === key ? 'bg-accent-soft' : 'hover:bg-canvas'}`} onClick={() => open(id)}>
                   <span className="flex items-center justify-between gap-2 text-body font-semibold text-ink">
                     {name}
-                    <span className={ds.chip.neutral}>심사 전</span>
+                    <span className={mark.chip}>{mark.text}</span>
                   </span>
                   {when !== '' && <span className={HINT}>{when}</span>}
                 </button>
@@ -107,44 +134,40 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
             <span className={KEY}>이름</span>
             <input type="text" autoComplete="off" className={INPUT} value={draft.name} onChange={(event) => change({ name: event.target.value })} />
           </label>
-          <BodyEditor
-            key={key}
-            title="문구"
-            slotTitle={
-              <>
-                넣을 수 있는 칸 <small className={`${HINT} font-normal`}>누르면 글에 들어가요</small>
-              </>
-            }
-            body={draft.body}
-            height="h-62!"
-            locked={note === 'busy'}
-            onBody={(body) => change({ body })}
-          />
-          <label className="grid gap-1.5">
-            <span className={KEY}>
-              솔라피 문구 번호 <small className={`${HINT} font-normal`}>카카오 심사를 통과한 뒤 붙여 넣어요</small>
-            </span>
-            <input
-              type="text"
-              autoComplete="off"
-              maxLength={60}
-              placeholder="지금은 비워 두세요"
-              className={INPUT}
-              value={draft.solapiId}
-              onChange={(event) => change({ solapiId: event.target.value })}
+          <SolapiPick solapi={solapi} settings={settings} picked={link?.id ?? null} onPick={pick} />
+          {link === null ? (
+            <BodyEditor
+              key={key}
+              title="문구"
+              slotTitle={
+                <>
+                  넣을 수 있는 칸 <small className={`${HINT} font-normal`}>누르면 글에 들어가요</small>
+                </>
+              }
+              body={draft.body}
+              height="h-62!"
+              locked={note === 'busy'}
+              onBody={(body) => change({ body })}
             />
-          </label>
+          ) : (
+            <LinkedBody
+              link={link}
+              values={talkValues(values)}
+              locked={!solapi.templates.some(({ id }) => id === link.id)}
+              onSlot={(blank, slot) => change({ link: { ...link, vars: { ...link.vars, [blank]: slot } } })}
+            />
+          )}
           {note !== null && typeof note === 'object' && <Why>{note.why}</Why>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <button type="button" aria-busy={note === 'busy' || undefined} className={ds.button.primary} onClick={() => void save()}>
               저장
             </button>
             {note === 'done' && <SaveNote state="done" />}
-            <span className={HINT}>이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요</span>
+            <span className={HINT}>{link === null ? '이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요' : '글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요'}</span>
           </div>
           {note === 'failed' && <ErrorCard code="E-KAKAO-SAVE" />}
         </div>
-        <TalkBubble title="이렇게 보여요" clinic={clinic.name} parts={fillTemplate(draft.body, sampleValues(key, clinic, todayInKorea(now)))} />
+        <TalkBubble title="이렇게 보여요" clinic={clinic.name} {...bubbleOf(written, values)} />
       </div>
       <KindWords templates={templates} settings={settings} onSettings={onSettings} />
     </div>

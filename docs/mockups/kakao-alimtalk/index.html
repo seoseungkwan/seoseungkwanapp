@@ -342,6 +342,19 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .pbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--canvas); }
 .pbar .sp { flex: 1; }
 .psend { display: grid; grid-template-columns: minmax(0, 1fr) 300px 300px; gap: 24px; align-items: start; }
+.ksteps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-control); }
+.kstep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 56px; padding: 10px 14px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.kstep + .kstep { border-top: 1px solid var(--line); }
+.kn { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--canvas); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.kstep.on .kn { border-color: transparent; background: var(--positive-soft); color: var(--positive); }
+.kn .ic { width: 14px; height: 14px; }
+.kstk { width: 92px; white-space: nowrap; font-weight: 600; color: var(--ink); }
+.kb { flex: 1; min-width: 0; }
+.kb b { font-weight: 600; color: var(--ink); }
+.kro { white-space: pre-wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--canvas); font-size: 14px; line-height: 22px; color: var(--ink); }
+.ktitle { display: grid; gap: 2px; padding: 12px 12px 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); background: #fff; }
+.ktitle span { font-size: 12px; line-height: 18px; color: var(--muted); }
+.ktitle b { font-size: 16px; line-height: 22px; font-weight: 600; }
 .tk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tk-ed { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-float); }
 .tk-ed textarea { width: 100%; }
@@ -461,6 +474,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 
   var STATES = [
     ['환자 › 카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['waitday', '보낼 카톡 · 다른 날'], ['waitnone', '보낼 카톡 · 예약 없는 날'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
+    ['진짜 카톡 잇기 (4차)', [['ka0', '설정 · 처음'], ['ka', '설정 · 이어짐'], ['kat', '문구 · 통과한 글'], ['katno', '문구 · 빈칸 없는 글']]],
     ['예약 탭', [['add', '예약 더하기'], ['addnew', '예약 더하기 · 신환']]],
     ['환자 탭', [['fu', 'F/U 명단'], ['recall', '정기 주사 명단'], ['lapsed', '장기 미방문 명단']]],
     ['정기 주사 (3차)', [['pick', '처음 화면'], ['pickon', '세 분 고름'], ['picksend', '카톡 보내기 누름'], ['pickedit', '문구 고치기 누름'], ['pickdone', '완료 누른 뒤']]]
@@ -596,6 +610,48 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
       '<div class="privacy">' + ic('lock') + '<span>환자 휴대폰 번호는 <b>웹앱 서버에 저장하지 않아요</b>. 접수 PC 도우미가 비트에서 찾아 솔라피로 바로 보내요. 비트에는 아무것도 쓰지 않아요.</span></div>');
   }
 
+  /* ---------- 4차: 진짜 카톡 잇기 (내 번호로만) ---------- */
+  function step(n, ok, k, body, act) {
+    return '<li class="kstep' + (ok ? ' on' : '') + '"><span class="kn">' + (ok ? ic('ok') : n) + '</span><b class="kstk">' + k + '</b><div class="kb">' + body + '</div>' + (act || '') + '</li>';
+  }
+  function ka(on) {
+    var M = [
+      ['rec', '기록만 남기기', '아무에게도 보내지 않아요. 누구에게 언제 나갈지 기록만 남겨요.'],
+      ['me', '내 번호로만 보내기', '환자 대신 아래 시험 번호로 카톡이 와요. 하루 10건까지.'],
+      ['live', '환자에게 보내기', '내 번호로 카톡을 받아 보고, 리비짓을 끄는 날을 정한 뒤에 열어요.']
+    ], cur = on ? 'me' : 'rec';
+    return page('set',
+      '<section class="panel new"><h2>솔라피 연결</h2><p class="panel-d">솔라피는 병원 대신 카톡과 문자를 보내 주는 회사예요. 세 가지를 차례로 이으면 이 웹앱에서 카톡이 나가요.</p><ol class="ksteps">' +
+      step(1, on, '열쇠', on ? '<b>이 PC</b>에서 보내요 <span class="hint">카톡만 보내는 열쇠</span>' : '솔라피에서 만든 열쇠 두 개를 이 PC 도우미 창에 넣어요', on ? btn('btn-sec btn-sm', '연결 시험') + btn('btn-sec btn-sm', '열쇠 바꾸기') : btn('btn-pri btn-sm', '열쇠 넣기')) +
+      step(2, on, '카톡 채널', on ? '<select class="inp" aria-label="카톡 채널" style="width:260px"><option>○○정형외과의원</option></select>' : '열쇠를 넣으면 솔라피에 이어 둔 채널을 저절로 찾아와요') +
+      step(3, on, '통과한 문구', on ? '<b>1개</b> 쓰는 중 <span class="hint">심사 중 1개</span>' : '카카오 심사를 통과한 글을 문구 탭에서 골라요', on ? btn('btn-sec btn-sm', '문구 고르기', '', ' data-go="kat"') : '') +
+      '</ol><p class="hint">열쇠는 이 PC의 도우미 창에서만 넣고 이 PC에만 있어요. 웹앱 서버에는 올라가지 않아요.</p></section>' +
+      '<section class="panel"><h2>보내기 방식</h2><div class="rad">' + M.map(function (m) {
+        return '<button type="button" aria-pressed="' + (m[0] === cur) + '"' + (m[0] === 'live' ? ' aria-disabled="true" style="opacity:.65;cursor:not-allowed"' : '') + '><b>' + m[1] + (m[0] === 'live' ? ' ' + chip('n', '잠김') : '') + '</b><span>' + m[2] + '</span></button>';
+      }).join('') + '</div>' + (on ? '<div class="inrow new"><span class="fld-k">시험 번호</span><input class="inp" style="width:160px" value="010-****-0000" readonly><span class="fld-k" style="margin-left:8px">문구</span><select class="inp" aria-label="시험할 문구" style="width:200px"><option>진료 예정일 안내</option></select>' + btn('btn-pri', '시험 카톡 보내기') + '</div><p class="inrow panel-d new">' + chip('g', '카톡 도착') + '<span>14:20 · 13원 · 내 휴대폰에서 확인해 보세요</span></p>' : '') + '</section>' +
+      '<section class="panel"><h2>보낼 시간</h2><div class="inrow"><span class="fld-k">전날</span><input class="inp tm" value="20:00"><span class="fld-k" style="margin-left:12px">당일</span><input class="inp tm" value="08:00"><span class="hint">한국 시간이에요. 바꾸면 그 뒤에 새로 넣는 예약부터 써요.</span></div>' + ck('예약을 넣을 때 ‘확정 안내’를 처음부터 켜 두기', true) + '<div>' + btn('btn-pri', '저장') + '</div></section>' +
+      '<section class="panel"><h2>안전장치</h2><div class="inrow"><span class="panel-d">하루</span><input class="inp num" value="300"><span class="panel-d">건을 넘으면 멈추고 알려 주기</span></div><div class="inrow">' + ck('카톡이 실패하면 문자로 대신 보내기', true) + '<span class="hint">‘환자에게 보내기’가 열린 뒤에 쓰여요.</span></div></section>' +
+      '<div class="privacy">' + ic('lock') + '<span>환자 휴대폰 번호는 <b>웹앱 서버에 저장하지 않아요</b>. 접수 PC 도우미가 비트에서 찾아 솔라피로 바로 보내요. 비트에는 아무것도 쓰지 않아요.</span></div>');
+  }
+  function kat(no) {
+    var st = { ok: ['n', '심사 전'], pre: ['w', '심사 중'], fu: no ? ['r', '빈칸 없음'] : ['g', '카톡 가능'] };
+    var okText = '안녕하세요 #{환자명}님, ○○정형외과의원입니다.\n\n내원 예정일을 알려 드립니다.\n\n▶ 예정일: #{예약일시}\n\n변경이나 문의는 051-000-0000으로 전화 주세요.\n\n감사합니다.';
+    var noText = '안녕하세요 김하늘님, ○○정형외과의원입니다.\n\n12월 2일은 내원 예정일입니다.\n\n문의사항은 전화로 연락 주시기 바랍니다.\n○○정형외과의원 051-000-0000\n\n감사합니다.';
+    var text = no ? noText : okText;
+    var seen = esc(text).replace('#{환자명}', '<mark>김하늘</mark>').replace('#{예약일시}', '<mark>12월 15일 (화)</mark>');
+    return page('tmpl', '<div class="two"><div style="display:grid;gap:12px"><div class="tl">' + TM.map(function (x) {
+      var c = st[x.id] || st.ok;
+      return '<button type="button" aria-pressed="' + (x.id === 'fu') + '"><span class="tl-n">' + x.name + chip(c[0], c[1]) + '</span><span class="tl-s">' + x.when + '</span></button>';
+    }).join('') + '</div>' + btn('btn-sec', '문구 더하기', 'plus') + '</div>' +
+      '<div style="display:grid;gap:14px"><label class="fld"><span class="fld-k">이름</span><input class="inp" value="진료 예정일 안내"></label>' +
+      '<div class="fld new"><span class="fld-k">솔라피 문구<small>솔라피에 올린 글을 저절로 찾아와요</small></span><div class="inrow"><select class="inp" aria-label="솔라피 문구" style="flex:1"><option>내원 예정일 안내 — 통과</option><option disabled>예약 전날 안내 — 심사 중</option><option>잇지 않음</option></select>' + btn('btn-sec', '다시 찾기') + '</div></div>' +
+      (no ? '<div class="errbox new"><div class="eh">' + ic('warn') + '<b>이 글에는 빈칸이 없어 환자에게 쓸 수 없어요</b></div><p>모든 분께 같은 이름 · 같은 날짜로 나가요. 솔라피에서 이름 자리는 <b>#{환자명}</b>, 날짜 자리는 <b>#{예약일시}</b>로 바꿔 새로 등록해 주세요. 내 번호로 시험하는 것은 이대로도 돼요.</p></div>' : '') +
+      '<div class="fld new"><span class="fld-k">문구<small>심사를 통과한 글이라 여기서는 고칠 수 없어요</small></span><div class="kro">' + esc(text).replace(/(#\{.+?\})/g, '<span class="chip chip-a">$1</span>') + '</div></div>' +
+      (no ? '' : '<div class="fld new"><span class="fld-k">빈칸에 들어갈 것<small>이름이 같으면 저절로 맞춰요</small></span><div class="tbw"><table class="tb"><tbody><tr><td><span class="chip chip-a">#{환자명}</span></td><td style="padding:6px 12px"><select class="inp" aria-label="환자명에 넣을 것" style="width:100%"><option>환자 이름</option></select></td><td class="sub">김하늘</td></tr><tr><td><span class="chip chip-a">#{예약일시}</span></td><td style="padding:6px 12px"><select class="inp" aria-label="예약일시에 넣을 것" style="width:100%"><option>예약 날짜와 시간</option></select></td><td class="sub">12월 15일 (화)</td></tr></tbody></table></div></div>') +
+      '<div class="foot-a">' + btn('btn-pri', '저장') + '<span class="hint">글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요</span></div></div>' +
+      '<div class="talk"><p class="talk-h">이렇게 보여요</p><div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="ktitle"><span>' + HOSP + '</span><b>내원 예정일 안내</b></div><div class="bub-b">' + seen + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div></div>');
+  }
+
   /* ---------- 예약 더하기 ---------- */
   function add(isNew) {
     var v = isNew ? { name: '강민재', time: '15:00', chart: '' } : { name: '김하늘', time: '10:00', chart: '1042' };
@@ -705,7 +761,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     }).join('');
     var s = S.s, p = /^add/.test(s) ? 'calendar' : (/^(fu|recall|lapsed|pick.*)$/.test(s) ? 'patients' : 'patients?tool=kakao');
     $('url').innerHTML = 'n-medi.vercel.app/<b>' + p + '</b>';
-    $('app').innerHTML = s === 'log' ? log() : s === 'tmpl' ? tmpl() : s === 'set' ? set() : s === 'add' ? add(false) : s === 'addnew' ? add(true) : /^pick/.test(s) ? pick() : p === 'patients' ? patients() : wait();
+    $('app').innerHTML = s === 'log' ? log() : s === 'tmpl' ? tmpl() : s === 'set' ? set() : s === 'ka0' ? ka(false) : s === 'ka' ? ka(true) : s === 'kat' ? kat(false) : s === 'katno' ? kat(true) : s === 'add' ? add(false) : s === 'addnew' ? add(true) : /^pick/.test(s) ? pick() : p === 'patients' ? patients() : wait();
   }
   document.addEventListener('click', function (e) {
     var eb = e.target.closest('[data-e]');
