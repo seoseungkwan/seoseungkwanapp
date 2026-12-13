@@ -1046,6 +1046,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '파일을 붙이지 못했어요',
     fix: '인터넷 연결을 확인하고 파일을 다시 골라 주세요. 빈 파일은 붙일 수 없어요. 계속되면 오류 번호와 함께 알려 주세요.',
   },
+  // 보고서 [AI로 다듬기]: E-AI-FAILED · E-AI-BUSY 대신 보인다(그 문구는 다른 화면의 단추를 가리킨다)
+  'E-CONSULT-AI': {
+    what: 'AI가 글을 다듬지 못했어요',
+    fix: '보고서는 그대로라 지금 글로도 저장하고 PDF로 낼 수 있어요. 1~2분 뒤 [AI로 다듬기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
   'E-CONSULT-DOWNLOAD': {
     what: '파일을 열거나 받지 못했어요',
     fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',

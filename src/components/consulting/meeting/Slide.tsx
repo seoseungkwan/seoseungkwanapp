@@ -9,7 +9,7 @@ export type SlideDef = { id: string; name: string; node: ReactNode }
 
 export function Slide({ title, desc, children }: { title: string; desc?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} data-board-card className="min-w-0 rounded-st bg-surface px-8 py-7 shadow-st-card">
+    <section aria-label={title} data-board-card className="min-w-0 rounded-st bg-surface p-8 shadow-st-card">
       <h2 className="text-st-22 leading-8 font-semibold text-st-ink">{title}</h2>
       {desc ? <p className="mt-1 text-small text-st-muted">{desc}</p> : null}
       <div className="mt-5">{children}</div>

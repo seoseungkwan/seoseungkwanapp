@@ -261,6 +261,7 @@ const ALL_CODES = [
   'E-CONSULT-FILE-SIZE',
   'E-CONSULT-FILE',
   'E-CONSULT-DOWNLOAD',
+  'E-CONSULT-AI',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -1832,7 +1833,7 @@ const LIBRARY = {
   },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-8104.1 자료실 오류 번호 일곱', () => {
+describe('AC-8104.1 자료실 오류 번호 여덟', () => {
   it.each(Object.keys(LIBRARY) as Array<keyof typeof LIBRARY>)(
     "AC-8104.1: %s는 번호가 있고 무엇이·어떻게 고치나가 requirements.md '시안에 없어 이 명세가 정한 글' 표 글자 그대로다",
     (code) => {
@@ -2561,7 +2562,7 @@ describe('AC-11320.2 카톡알림 오류 번호 열', () => {
   })
 })
 
-// spec erp-tab(ERP 마감 탭) 오류 번호 일곱. 글은 design.md 8절 표 그대로.
+// spec erp-tab(ERP 마감 탭) 오류 번호 여덟. 글은 design.md 8절 표 그대로.
 // 설정 읽기 · 저장(lib/storage/erpSettings.ts, AC-11403.5), 도우미 erp.open 번호 넷(AC-11414.3 · AC-11415.3 · AC-11416.2 · AC-11416.5), closing.day 오늘 뒤 날짜(AC-11401.2)
 const ERP = {
   'E-ERP-SETTINGS-READ': { what: 'ERP 코드 설정을 읽지 못했어요', fix: '인터넷 연결을 확인하고 다시 시도해 주세요.' },
@@ -2573,7 +2574,7 @@ const ERP = {
   'E-CLOSING-FUTURE-DATE': { what: '오늘 뒤 날짜는 셀 수 없어요', fix: '이 PC 날짜가 맞는지 확인하고 오늘까지만 골라 주세요.' },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-11403.5 ERP 마감 탭 오류 번호 일곱', () => {
+describe('AC-11403.5 ERP 마감 탭 오류 번호 여덟', () => {
   it.each(Object.keys(ERP) as Array<keyof typeof ERP>)('AC-11403.5: %s는 번호가 있고 무엇이 · 어떻게 고치나가 design.md 8절 글자 그대로다', (code) => {
     expect(isErrorCode(code), code).toBe(true)
     expect(ALL_CODES, code).toContain(code)
@@ -2629,26 +2630,30 @@ const CONSULT = {
     what: '파일을 붙이지 못했어요',
     fix: '인터넷 연결을 확인하고 파일을 다시 골라 주세요. 빈 파일은 붙일 수 없어요. 계속되면 오류 번호와 함께 알려 주세요.',
   },
+  'E-CONSULT-AI': {
+    what: 'AI가 글을 다듬지 못했어요',
+    fix: '보고서는 그대로라 지금 글로도 저장하고 PDF로 낼 수 있어요. 1~2분 뒤 [AI로 다듬기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
   'E-CONSULT-DOWNLOAD': {
     what: '파일을 열거나 받지 못했어요',
     fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
   },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-13204.1 · AC-13204.3 · AC-13204.4 · AC-13204.5 컨설팅 탭 오류 번호 일곱', () => {
+describe('AC-13204.1 · AC-13204.3 · AC-13204.4 · AC-13204.5 컨설팅 탭 오류 번호 여덟', () => {
   it.each(Object.keys(CONSULT) as Array<keyof typeof CONSULT>)('AC-13204.3: %s는 번호가 있고 무엇이 · 어떻게 고치나가 정한 글 그대로다', (code) => {
     expect(isErrorCode(code), code).toBe(true)
     expect(ALL_CODES, code).toContain(code)
     expect(errorInfo(code)).toEqual(CONSULT[code])
   })
 
-  it('AC-13204.3: E-CONSULT- 번호는 이 일곱뿐이고, 그 밖 번호 수는 그대로다', () => {
+  it('AC-13204.3: E-CONSULT- 번호는 이 여덟뿐이고, 그 밖 번호 수는 그대로다', () => {
     expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-CONSULT-')).sort()).toEqual(Object.keys(CONSULT).sort())
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
 
   // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
-  it('AC-13204.3: 일곱 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+  it('AC-13204.3: 여덟 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(CONSULT)) expect(union).toContain(`'${code}'`)

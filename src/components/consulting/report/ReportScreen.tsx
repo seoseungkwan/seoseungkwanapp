@@ -12,7 +12,7 @@ import type { ClinicInput, ReportAudience, ReportBody, SavedReport } from '@/typ
 import { Panel, Segment } from '../parts/cards'
 import { useSave } from '../parts/fields'
 import { ClinicGate, Loading, LoadState, Retry } from '../parts/LoadState'
-import { ClinicPicker } from '../parts/pickers'
+import { ClinicPicker, PickSelect } from '../parts/pickers'
 import { useAsked, useConsulting, useLong } from '../provider'
 import { ReportPaper, type EditItem } from './ReportPaper'
 import { SavedReports } from './SavedReports'
@@ -33,13 +33,7 @@ export function ReportScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) *
     <LoadState>
       <div className="flex flex-wrap items-center gap-3">
         <ClinicPicker />
-        <select aria-label="보고서 달" value={month} onChange={(e) => setMonth(e.target.value)} className={`${ds.input} w-40 cursor-pointer`}>
-          {months.map((m, i) => (
-            <option key={m} value={m}>
-              {m.slice(0, 4)}년 {Number(m.slice(5))}월{i === 0 ? '(어제까지)' : ''}
-            </option>
-          ))}
-        </select>
+        <PickSelect label="보고서 달" value={month} options={months.map((m, i) => ({ id: m, name: `${m.slice(0, 4)}년 ${Number(m.slice(5))}월${i === 0 ? '(어제까지)' : ''}` }))} onPick={setMonth} />
         <Segment label="누구에게" options={AUDIENCES} value={audience} onPick={setAudience} />
       </div>
       <ClinicGate>{(input) => <Reports key={input.clinic.id} input={input} month={month} audience={audience} />}</ClinicGate>
@@ -168,12 +162,7 @@ function AiStatus({ running, note }: { running: string | null; note: PolishNote 
       </p>
     )
   if (note !== null && note.code !== null)
-    return (
-      <div className="flex flex-col gap-2">
-        <ErrorCard code={note.code} />
-        <p className="text-small text-st-ink-2">보고서는 그대로예요. 지금 글로도 저장하고 PDF로 낼 수 있어요. 다시 해 보려면 위 [AI로 다듬기]를 눌러 주세요.</p>
-      </div>
-    )
+    return <ErrorCard code={note.code === 'E-AI-FAILED' || note.code === 'E-AI-BUSY' ? 'E-CONSULT-AI' : note.code} />
   if (note !== null)
     return (
       <p role="status" className="text-small text-st-ink-2">

@@ -37,7 +37,7 @@ function StepItem({ step, first, worst }: { step: Step; first: boolean; worst: b
         <span className="text-st-22 leading-8 font-semibold text-st-ink tabular-nums">{first ? people(step.n) : percent(step.rate)}</span>
         {step.change === null ? null : <ChangeText change={{ value: step.change, kind: 'point', good: step.counted ? step.change > 0 : null }} className="text-small font-semibold" />}
       </p>
-      <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-st-canvas">
+      <span aria-hidden="true" className="mt-2 block h-2 overflow-clip rounded-full bg-st-canvas">
         <i className={`block h-full ${worst ? 'bg-negative' : 'bg-accent'}`} style={{ width: `${Math.min(100, step.rate ?? 100)}%` }} />
       </span>
       <p className="mt-2 text-small text-st-ink">{step.text}</p>

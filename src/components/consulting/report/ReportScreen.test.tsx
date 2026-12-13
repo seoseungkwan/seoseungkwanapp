@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -9,6 +9,8 @@ import { ConsultingProvider } from '../provider'
 import type { ConsultingStore } from '../store'
 import { fakeStore, makeTask, NO_NOTES } from '../testStore'
 import { ReportScreen } from './ReportScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 보고서 화면(spec consulting REQ-13219). 숫자는 지어낸 것이다
 
@@ -186,8 +188,8 @@ describe('AI로 다듬기', () => {
     const before = doc.textContent
     fireEvent.click(button())
     await give({ status: 502, body: { code: 'E-AI-FAILED' } })
-    expect(screen.getByRole('alert').textContent).toContain('E-AI-FAILED')
-    expect(screen.getByText(/보고서는 그대로예요/).textContent).toContain('[AI로 다듬기]')
+    expect(screen.getByRole('alert').textContent).toContain('E-CONSULT-AI')
+    expect(screen.getByText(/보고서는 그대로라/).textContent).toContain('[AI로 다듬기]')
     expect(doc.textContent).toBe(before)
     fireEvent.click(screen.getByRole('button', { name: '저장' }))
     await waitFor(() => expect(saveReport).toHaveBeenCalledTimes(1))

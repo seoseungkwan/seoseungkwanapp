@@ -45,10 +45,10 @@ function Cover({ deck: { input, nowText, prevText, draft, doctors, treatments, t
     ['만든 날', dayText(today, '')],
   ]
   return (
-    <section aria-label="표지" data-board-card className="min-w-0 rounded-st bg-surface px-8 py-10 shadow-st-card">
+    <section aria-label="표지" data-board-card className="min-w-0 rounded-st bg-surface p-8 shadow-st-card">
       <p className="text-body font-medium text-st-muted">경영 미팅</p>
-      <h2 className="mt-1 text-st-34 leading-tight font-semibold text-st-ink">{input.clinic.name}</h2>
-      <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-3">
+      <h2 className="mt-1 text-st-34 font-semibold text-st-ink">{input.clinic.name}</h2>
+      <dl className="mt-6 flex flex-wrap gap-x-8 gap-y-3">
         {lines.map(([name, value]) => (
           <div key={name}>
             <dt className="text-small text-st-muted">{name}</dt>
