@@ -36,7 +36,7 @@ describe('AC-13003.7 agreeOn: 따로 읽은 둘이 같은 금액일 때만 답�
   }
 
   it('AC-13003.7: 금액이 같으면 그 금액이 든 자리만 조건 이름을 붙여 말한다', () => {
-    const { verdict, own } = both('목에다 놓는 신경차단 그거 외래 처치실에서 하믄 얼마라예? 허리 말고예', ['경추'], [124000], NERVE)
+    const { verdict, own } = both('경추 신경차단 그거 외래 처치실에서 하믄 얼마라예? 요추 말고예', ['경추'], [124000], NERVE)
     expect(verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('124,000원'), cites: [{ id: NERVE.id }] })
     expect(verdict.answer).toContain('경추 신경차단술')
     expect(verdict.answer).not.toMatch(/113,000|166,000|178,000/)
@@ -68,6 +68,16 @@ describe('AC-13003.7 agreeOn: 따로 읽은 둘이 같은 금액일 때만 답�
     const named = both('경추 신경차단 맞으면 얼마냐고 하시는데요', ['경추', '요추'], [124000, 178000], NERVE).verdict
     expect(named).toMatchObject({ kind: 'answer', answer: expect.stringContaining('178,000원') })
     expect(named.answer).not.toMatch(/113,000|166,000/)
+  })
+
+  it('AC-13003.8: 둘 다 하나만 짚었어도 이름이 닮은 다른 항목과 질문의 말로 가를 수 없으면 금액 없이 되묻는다', () => {
+    for (const q of ['신경차단 맞으면 얼마냐고 전화로 물어보시는데요', '허리 쪽 신경차단 외래 처치실에서 맞으시면 얼마예요']) {
+      const { verdict, own } = both(q, ['경추'], [124000], NERVE)
+      expect(verdict.kind, q).not.toBe('answer')
+      expect(verdict.answer, q).not.toMatch(MONEY)
+      expect(own, q).toEqual([])
+    }
+    expect(both('소견서 떼러 오셨는데 얼마예요', ['국문'], [12000], PAPER).verdict).toMatchObject({ kind: 'ask', answer: expect.stringMatching(/국문 소견서[\s\S]*영문 소견서/), cites: [] })
   })
 
   it('AC-13003.7: 여럿을 골랐어도 질문이 하나만 말했으면 그것만 말한다', () => {

@@ -172,6 +172,10 @@ export function agreeOn(question: string, picked: readonly Choice[], all: readon
   // 견주는 것은 고른 항목 전체다. 글을 읽은 쪽이 옛 값과 새 값을 함께 말했어도 질문에 맞는 자리만 보인다
   const there = picked.flatMap((c) => c.units).flatMap(amountsOf)
   const own = said.length > 0 && said.every((n) => there.includes(n)) && left.some((c) => c.units.some(isHit)) ? settled(left, isHit, says) : []
+  // 한 항목으로 좁혀졌는데 이름이 닮은 다른 항목과 가를 말이 질문에 없으면(소견서 ← 국문 · 영문 소견서) 되묻는다
+  const mine = picked.filter((c) => c.units.some((u) => own.includes(u)))
+  const alone = mine.length === 1 ? tellChoice(question, mine, all, called).verdict : null
+  if (alone?.kind === 'ask') return { verdict: alone, own: [] }
   if (own.length > 0) return { verdict: tellUnits(question, own, called), own }
   const { verdict, own: near } = tellChoice(question, picked, all, called)
   return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [] }
