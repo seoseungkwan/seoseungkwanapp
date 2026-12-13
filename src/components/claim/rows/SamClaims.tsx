@@ -112,7 +112,7 @@ export function SamClaims({ group, claims, done, onDone }: Props) {
 
 function BasisLines({ basis }: { basis: readonly Basis[] }) {
   return (
-    <ul aria-label="근거" className="flex flex-col gap-0.5 text-small text-muted">
+    <ul aria-label="근거" className="list-none flex flex-col gap-0.5 text-small text-muted">
       {basis.map((item) => (
         <li key={`${item.doc}|${item.number}`} className="flex flex-wrap items-center gap-x-2">
           <span>
@@ -141,7 +141,7 @@ function ClaimDetail({ claim, hit }: { claim: SamClaimView; hit: SamHit }) {
       <p className="text-ink-2">
         {claim.kind} · 명세서 번호 {claim.no}
       </p>
-      <ul aria-label="상병" className="flex flex-wrap gap-x-4 gap-y-1">
+      <ul aria-label="상병" className="list-none flex flex-wrap gap-x-4 gap-y-1">
         {claim.dx.map((item, index) => (
           <li key={index}>
             <span className="text-muted">{POS[item.pos]}</span> <span className="font-semibold">{item.code}</span> {item.name}
@@ -177,7 +177,7 @@ function ClaimDetail({ claim, hit }: { claim: SamClaimView; hit: SamHit }) {
       {claim.memos.length > 0 && (
         <div>
           <p className="text-muted">특정내역</p>
-          <ul className="flex flex-col gap-0.5">
+          <ul className="list-none flex flex-col gap-0.5">
             {claim.memos.map((memo, index) => (
               <li key={index}>{memo}</li>
             ))}

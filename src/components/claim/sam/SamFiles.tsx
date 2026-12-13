@@ -37,7 +37,7 @@ export function SamFiles({ sam }: { sam: Sam }) {
         pickText="청구 파일 고르기"
         onFiles={(files) => void sam.check(files)}
       >
-        <ol className="flex flex-col gap-1.5 text-body text-ink">
+        <ol className="list-none flex flex-col gap-1.5 text-body text-ink">
           {STEPS.map((step, index) => (
             <li key={step} className="flex gap-2">
               <span className="shrink-0 font-semibold text-accent-strong">{index + 1}</span>
@@ -121,7 +121,7 @@ function FileBar({ sam, result }: { sam: Sam; result: SamResult }) {
   const { dragging, zone, openPicker } = useFileDrop(off, (files) => void sam.check(files), '')
   return (
     <section aria-label={LABEL} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control px-4 py-3 ${dragging ? 'bg-accent-soft' : 'bg-canvas'}`} {...zone}>
-      <ul className="flex min-w-0 flex-1 flex-col gap-0.5 text-small text-ink-2">
+      <ul className="list-none flex min-w-0 flex-1 flex-col gap-0.5 text-small text-ink-2">
         {result.files.map((file, index) => (
           <li key={index} className="flex items-center gap-1.5">
             <Icon name="check" size={12} className="shrink-0 text-positive" />

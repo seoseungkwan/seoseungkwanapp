@@ -64,13 +64,20 @@ const KINDS: Kind[] = [
 const kindOf = (code: string) => KINDS.find((item) => item.codes.some((prefix) => code.startsWith(prefix))) ?? null
 
 // ── 급여기준: 점검 규칙표 ─────────────
+/** 규칙 제목은 '무엇이 틀렸나'라서, 찾기 표에서 부를 처방 이름을 따로 둔다 */
+const RULE_NAME: Record<string, string> = {
+  'LA-26': '뇌신경 차단술(LA232 등)', 'LA-28': '신경차단술 — 부위', 'LA-29': '신경차단술 — 통증 상병', 'IJ-13': '스테로이드 관절 · 건초 주사', 'IJ-14': '건초내주사(KK062)',
+  'IJ-17': '관절강내주사(KK090)', 'HY-01': '히알루론산 20 · 25mg 주사', 'HY-03': '1회용 히알루론산 주사', 'HY-16': 'PN · 콜라겐 주사', 'AG-05': '관절조영(HA280)', 'HD-01': '수압팽창술(MM410)',
+  'PH-11': '전기자극치료(MM060)', 'PH-13': '이온삼투요법', 'TP-05': '통증유발점 주사(TPI)', 'MN-05': '도수치료', 'ES-02': '체외충격파', 'MR-06': '관절 MRI', 'BM-07': '골밀도검사(처음)',
+  'DR-14': '위장약 — 소염진통제와 함께 쓸 때', 'OP-01': '골다공증 치료제', 'OP-07': '칼슘 · 에스트로겐(골다공증)', 'VD-01': '비타민D 검사',
+}
 type Evidence = { dx_prefixes?: string[]; fracture_dx_prefixes?: string[] }
 function ruleNeed(rule: RuleDef): { target: Target; need: SamNeed } | null {
   const p = (rule.params ?? {}) as RuleParams & { target?: Target; dx_prefixes?: string[]; any_evidence?: Evidence; match?: string }
   const dx = p.dx_prefixes ?? p.any_evidence?.dx_prefixes ?? p.any_evidence?.fracture_dx_prefixes ?? []
   const site = rule.type === 'dx_site_match' && p.match === 'any_overlap'
   if (!p.target || !(site || (rule.type === 'required_dx' && dx.length))) return null
-  return { target: p.target, need: { id: `rule:${rule.id}`, name: rule.title, kind: '급여기준', use: site ? '시술한 부위와 같은 부위의 상병이 있어야 해요' : rule.message, dx: dxList(dx), from: '급여기준', basis: rule.basis } }
+  return { target: p.target, need: { id: `rule:${rule.id}`, name: RULE_NAME[rule.id] ?? rule.title, kind: '급여기준', use: site ? '시술한 부위와 같은 부위의 상병이 있어야 해요' : rule.message, dx: dxList(dx), from: '급여기준', basis: rule.basis } }
 }
 
 /** 명세서 한 장에서 처방 하나가 어긋났는가. sure가 아니면 부위를 알 수 없는 상병이 섞여 있다 */

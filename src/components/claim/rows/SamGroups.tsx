@@ -24,7 +24,7 @@ export function SamGroups({ groups, picked, done, onPick }: Props) {
         <h2 className={ds.panelTitle}>걸린 까닭</h2>
         <span className={ds.count}>{groups.length}가지</span>
       </div>
-      <ul className="mt-3 flex flex-col">
+      <ul className="list-none mt-3 flex flex-col">
         {groups.map((group) => {
           const on = group.id === picked
           return (

@@ -10,7 +10,7 @@ import type { Sam } from './useSam'
 
 // 처방마다 있어야 할 상병(specs/sam-check AC-13006.6 · AC-13006.7): 찾기와 올린 파일에 나온 처방. 환자 정보는 없다
 
-const STEP = 30
+const STEP = 10
 const FROM: Record<SamNeed['from'], string> = { 급여기준: '심평원 급여기준', 허가사항: '식약처 허가사항', 부위: '처방 부위로 맞춘 표', 갈래: '처방 이름으로 맞춘 표' }
 const isWebLink = (url: string | undefined): url is string => url !== undefined && /^https?:\/\//.test(url)
 
@@ -54,8 +54,8 @@ export function FindNeeds({ sam }: { sam: Sam }) {
         <Table heads={['처방', '있어야 할 상병', '쓰임', '근거']} empty={needs ? '정해진 상병이 없어요. 아래 우리 의원 짝에 더하면 점검해요.' : '불러오고 있어요.'}>
           {list.slice(0, limit).map((need) => (
             <tr key={need.id} className={ds.table.row}>
-              <td className="min-w-44 border-b border-line px-3 py-2 font-medium text-ink">{need.name}</td>
-              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} /> : '따로 정해진 코드는 없어요'}</td>
+              <td className="min-w-44 border-b border-line py-2 pr-3 pl-5 font-medium text-ink">{need.name}</td>
+              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} /> : '시술한 부위와 같은 부위의 상병'}</td>
               <td className={`${longCell} min-w-56`}>{need.use}</td>
               <td className={`${longCell} min-w-44`}>
                 <span className="block">{FROM[need.from]}</span>

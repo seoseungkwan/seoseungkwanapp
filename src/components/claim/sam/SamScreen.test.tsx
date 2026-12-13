@@ -137,6 +137,8 @@ describe('SAM점검 화면', () => {
     const user = userEvent.setup()
     await check()
     await user.click(screen.getByRole('button', { name: '처방별 상병' }))
+    await user.type(await screen.findByRole('textbox', { name: '처방 코드나 이름' }), 't6154')
+    await user.click(screen.getByRole('button', { name: '찾기' }))
     expect(await screen.findByText('단하지 부목 · 석고붕대')).toBeTruthy()
     await user.type(screen.getByRole('textbox', { name: '처방 코드' }), 'mm085')
     await user.click(screen.getByRole('button', { name: '더하기' }))
