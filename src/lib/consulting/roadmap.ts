@@ -1,5 +1,5 @@
 import { addDays, compareYmd, diffDays } from '@/lib/analytics/dates'
-import { particle } from '@/lib/contacts/korean'
+import { josa } from '@/lib/calendar/josa'
 import type { ConsultTask, MetricId, Signal, SignalKind, SignalLevel, TaskCategory, TaskDraft, TaskPriority } from '@/types/consulting'
 import type { BenchCore } from './benchmark'
 
@@ -187,7 +187,7 @@ export function roadmapOf({ signals, bench, tasks, today }: RoadInput): Roadmap 
     const owner = about === null ? undefined : open.find((t) => t.status !== 'hold' && topic(t.metric) === about && !OWN_TITLES.has(t.title))
     if (owner) {
       if (level !== null && levels.get(owner.id) !== 'danger') levels.set(owner.id, level)
-      notes.push(`‘${name}’${particle(name, '은/는')} 이미 하고 있는 과제 ‘${owner.title}’${particle(owner.title, '이/가')} 있어 새로 넣지 않았어요`)
+      notes.push(`‘${name}’${josa(name, '은/는')} 이미 하고 있는 과제 ‘${owner.title}’${josa(owner.title, '이/가')} 있어 새로 넣지 않았어요`)
     } else {
       for (const t of open) if (mine.has(t.title) && level !== null) levels.set(t.id, level)
       fresh.push(...steps.filter((s) => !known.has(s.title)))

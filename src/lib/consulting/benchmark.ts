@@ -151,7 +151,7 @@ const LABOR: ReadonlySet<MetricId> = new Set<MetricId>(['laborCost', 'laborRatio
 const BIT_ONLY: ReadonlySet<MetricId> = new Set<MetricId>(['revisit7', 'revisit14', 'revisit30', 'rsvFresh', 'blockRate', 'ptRate'])
 
 /** 비율이 몇 명 · 몇 건에서 나왔는지와 그 하한. 사람 수로 나누는 비율만 */
-function sampleOf(id: MetricId, { cohort, sunap, kinds }: Sum): { n: number; min: number; unit: string } | null {
+export function sampleOf(id: MetricId, { cohort, sunap, kinds }: Sum): { n: number; min: number; unit: string } | null {
   if (id === 'revisit7' || id === 'revisit14' || id === 'revisit30') return { n: cohort[id === 'revisit7' ? 7 : id === 'revisit14' ? 14 : 30].n, min: 30, unit: '신환이' }
   if (id === 'rsvFresh') return { n: sunap?.fresh ?? 0, min: 20, unit: '신환이' }
   if (id === 'noshowRate' || id === 'cancelRate') return { n: kinds.reduce((s, k) => s + k.n, 0), min: 30, unit: '예약이' }
