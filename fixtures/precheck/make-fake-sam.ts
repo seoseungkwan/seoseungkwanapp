@@ -36,7 +36,9 @@ const right = (value: string | number, width: number) => left(String(value).padS
 export function fakeSam(claims: FakeClaim[], form: Form = 'H010', opts: { billNo?: string; newline?: string; said?: number } = {}): Uint8Array {
   const bill = opts.billNo ?? '2026120001'
   const car = form === 'C010'
-  const lines: number[][] = [[...left(`${bill}${form}999999992026 11`, car ? 41 : 39), ...right(opts.said ?? claims.length, 8), ...left('', 250)]]
+  // 머리줄 자리는 실제 파일과 같다: 앞 6칸(자동차보험 8칸) · 청구번호 10 · 서식 4 · 기관기호 8 · 7칸 · 진료 연월 6 · 명세서 수 6
+  const head = `${car ? '020020  ' : '090090'}${bill}${form}9999999914 01 2${claims[0]?.date.slice(0, 6) ?? '202612'}`
+  const lines: number[][] = [[...left(head, car ? 43 : 41), ...right(opts.said ?? claims.length, 6), ...left('', 250)]]
   claims.forEach((claim, i) => {
     const key = `${bill}${String(i + 1).padStart(5, '0')}`
     const put = (type: string, ...parts: number[][]) => lines.push([...left(key + type, 17), ...parts.flat()])
