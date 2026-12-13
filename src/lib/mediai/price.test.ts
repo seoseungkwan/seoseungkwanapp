@@ -38,6 +38,46 @@ describe('AC-13003.8 세 상황', () => {
   })
 })
 
+// 2026-12-13 독립 검토에서 실제로 나온 틀린 답들
+describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
+  it('AC-13003.7: 없이 물었으면 넣은 것의 값을 말하지 않는다', () => {
+    const scan = sec('영상', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제), 금액: 600,000원')
+    expect(ask('조영제 없이 MRI 얼마예요', scan)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('450,000원') })
+    expect(ask('조영제 없이 MRI 얼마예요', scan)?.answer).not.toContain('600,000')
+    const scope = sec('내시경', '항목: 위내시경, 금액: 60,000원\n항목: 수면 위내시경, 금액: 120,000원')
+    expect(ask('수면 없이 위내시경 얼마', scope)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('60,000원') })
+    expect(ask('수면 없이 위내시경 얼마', scope)?.answer).not.toContain('120,000')
+    expect(ask('수면 위내시경 얼마', scope)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('120,000원') })
+    const hand = sec('도수', '항목: 도수치료, 금액: 90,000원\n항목: 도수치료(주차 포함), 금액: 95,000원')
+    expect(ask('도수치료 주차 없이 얼마', hand)?.answer ?? '').not.toContain('95,000')
+    expect(priceFallback('조영제 없이 MRI 얼마예요', [sec('영상', '항목: MRI(조영제), 금액: 600,000원')]).answer).not.toContain('600,000')
+  })
+
+  it('AC-13003.7: 수술 전 검사를 물었는데 수술 후 검사 값만 있으면 말하지 않는다', () => {
+    const after = sec('검사비', '항목: 수술 후 검사, 금액: 50,000원')
+    expect(ask('수술 전 검사 얼마', after)?.answer ?? '').not.toContain('50,000')
+    expect(ask('수술 후 검사 얼마', after)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('50,000원') })
+  })
+
+  it('AC-13003.7: 글에서 앞 마디의 몸 이름을 이어받은 값은 그 몸의 값이고, 보일 때 그 이름이 보인다', () => {
+    const cast = sec('깁스', '손목 통깁스는 5만 원이고 반깁스는 3만 원이다. 발목 통깁스는 7만 원이다.')
+    expect(ask('발목 반깁스 얼마', cast)?.answer ?? '').not.toMatch(/만 원/)
+    expect(ask('무릎 통깁스 얼마', cast)?.answer ?? '').not.toMatch(/만 원/)
+    expect(ask('발목 통깁스 얼마', cast)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('발목 통깁스는 7만 원') })
+    expect(ask('손목 반깁스 얼마', cast)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('손목 통깁스는 5만 원이고 반깁스는 3만 원') })
+  })
+
+  it('AC-13003.7: 비급여 값표를 두고 보험 · 급여 값을 물으면 말하지 않는다', () => {
+    const own = sec('비급여 가격표', '항목: 허리 주사, 금액: 150,000원')
+    for (const q of ['허리 주사 보험 얼마', '허리 주사 급여 얼마', '허리 주사 보험 되면 얼마']) expect(ask(q, own)?.answer ?? '', q).not.toContain('150,000')
+    for (const q of ['허리 주사 얼마', '허리 주사 비급여 얼마']) expect(ask(q, own), q).toMatchObject({ kind: 'answer', answer: expect.stringContaining('150,000원') })
+  })
+
+  it('AC-13003.7: 원인데로 이어진 금액도 읽는다', () => {
+    expect(ask('파상풍 얼마', sec('접종', '파상풍은 4만 5천 원인데 10년마다 맞는다.'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('4만 5천 원') })
+  })
+})
+
 describe('AC-13003.7 같은 근거', () => {
   it('AC-13003.7: 흔한 이름도 바로 그 이름의 값이 적혀 있으면 되묻지 않는다', () => {
     expect(ask('진단서 얼마예요', sec('서류 발급', '진단서는 2만 원이다. 진료확인서는 3천 원이다.'))).toMatchObject({ kind: 'answer', cites: [{ quotes: ['진단서는 2만 원이다.'] }] })

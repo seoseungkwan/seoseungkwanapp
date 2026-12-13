@@ -1,5 +1,5 @@
 import type { IndexedSection } from '@/types/mediai'
-import { nounsOf } from './item'
+import { bodiesIn, nounsOf } from './item'
 import { callsAi, withoutOrders } from './prompt'
 import { CAPTIONS, isCaption, sentences } from './text'
 
@@ -7,7 +7,7 @@ import { CAPTIONS, isCaption, sentences } from './text'
 // 표는 금액 칸 하나, 글은 금액이 든 마디 하나가 자리 하나다. 마디가 무엇의 값인지 스스로 말하지 않을 때만 앞 마디 · 앞 문장에서 가져온다
 
 /** 금액. '사원증'의 사원은 아니다. '돈을 받지 않는다'도 값이다 */
-export const MONEY = /(?:\d[\d,.]*\s?[십백천만]*(?:\s?\d[\d,.]*\s?[십백천만]*)*|(?<![가-힣])(?=[일이삼사오육칠팔구]*[십백천만])[일이삼사오육칠팔구십백천만]+)\s?원(?![가-힣]*(?:장|무|내|래|인))|무료|공짜|(?:돈|값|비용|요금|금액)(?:을|은|도)?\s(?:따로\s|더\s)?(?:받지\s?않|안\s?받)/
+export const MONEY = /(?:\d[\d,.]*\s?[십백천만]*(?:\s?\d[\d,.]*\s?[십백천만]*)*|(?<![가-힣])(?=[일이삼사오육칠팔구]*[십백천만])[일이삼사오육칠팔구십백천만]+)\s?원(?![가-힣]*(?:장|무|내|래|인(?!데)))|무료|공짜|(?:돈|값|비용|요금|금액)(?:을|은|도)?\s(?:따로\s|더\s)?(?:받지\s?않|안\s?받)/
 export const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|원\)?$|금$|비$|(?<!치|진|재|의|자)료$/
 const PRICE_ONLY = /^(?:가격|값|비용|금액|요금|단가|수가)$/
 const NOTE_HEAD = /비고|참고|설명|메모|주의|안내|특이|알아|유의|기타|챙길/
@@ -17,9 +17,13 @@ const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|
 /** 뒤 칸의 이름을 묶는 칸(구분: 호흡기 | 백신: 독감) */
 const GROUP_HEAD = /구분|분류|갈래|부문|계열|종류/
 const SIDE_HEAD = /걸리|담당|위치|자리|준비|보관|장소|기간|회차/
-const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
+const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|타수|차수|회차|적용|시행|용량|용법|무게|길이|높이|세기|강도|온도|점수|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
+/** 금액 열과 나란히 있어도 금액을 적는 열 */
+const PRICED_BY = /평일|주중|주말|토|일요|공휴|휴일|야간|오전|오후|초진|재진|급여|보험|묶음|패키지|권|\d\s?(?:회|번|분)|한\s?번|한쪽|양쪽|어른|성인|어린이|소아|학생|추가|할인|본인|환자|직원|작년|올해|20\d\d|[옛새]/
 const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
 const THOUSANDS = /\d,\d{3}/
+/** 2026.10.01 · 2026.10 */
+const DATED = /^20\d\d\.\s?\d{1,2}(?:\.|$)/
 const UNIT = /단위\s*[:：]?\s*([십백천만]?\s?원)/
 /** 열 이름 끝에 적은 단위: 값(만 원) */
 const HEAD_UNIT = /\(([십백천만]?\s?원)\)/
@@ -62,12 +66,14 @@ export function listedOf(line: string): Cell[] | null {
 }
 
 /** 단위만 따로 적은 표의 숫자에 단위를 붙인다. 금액 칸이 아니면 null. heads는 다른 줄에 1,100처럼 금액을 적은 열(그 열의 800도 금액이다) */
-function valueOf(cell: Cell, caption: string, heads: ReadonlySet<string>): string | null {
+function valueOf(cell: Cell, caption: string, heads: ReadonlySet<string>, led: boolean): string | null {
   if (cell.text === '-' || cell.text === '') return null
   if (MONEY.test(cell.text)) return cell.text
   const unit = (UNIT.exec(cell.head) ?? HEAD_UNIT.exec(cell.head) ?? UNIT.exec(caption))?.[1].replace(/\s/g, '')
   const priced = PRICE_HEAD.test(cell.head)
-  if (BARE.test(cell.text) && (priced || (unit && !COUNT_HEAD.test(cell.head)) || THOUSANDS.test(cell.text) || (heads.has(cell.head) && !COUNT_HEAD.test(cell.head)))) {
+  // 금액 열이 따로 있는 줄에서는 평일 · 10회처럼 값을 가르는 열만 금액이다
+  const other = !priced && cell.head !== '' && (COUNT_HEAD.test(cell.head) || (led && !PRICED_BY.test(cell.head)))
+  if (BARE.test(cell.text) && !DATED.test(cell.text) && !other && (priced || unit || THOUSANDS.test(cell.text) || heads.has(cell.head))) {
     return unit === undefined || unit === '원' ? `${cell.text}원` : unit === '만원' ? `${cell.text}만 원` : `${cell.text.replace(/\d[\d,.]*/g, (n) => (Number(n.replaceAll(',', '')) * TIMES[unit]).toLocaleString('en'))}원`
   }
   // 금액 칸에 '전화 문의'처럼 글로 적은 것도 그 항목의 답이다
@@ -92,7 +98,8 @@ function setsOf(cells: readonly Cell[], values: readonly (string | null)[]): num
 
 function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], caption: string, unit: string, heads: ReadonlySet<string>): Priced[] {
   const around = [section.title, caption.replace(/\([^)]*단위[^)]*\)/g, '')].filter(Boolean).join(' | ')
-  const found = all.map((c) => (isNote(c) ? null : valueOf(c, `${caption} | ${unit}`, heads)))
+  const led = all.some((c) => PRICE_HEAD.test(c.head) && /\d/.test(c.text))
+  const found = all.map((c) => (isNote(c) ? null : valueOf(c, `${caption} | ${unit}`, heads, led)))
   return setsOf(all, found).flatMap((set): Priced[] => {
     const cells = set.map((i) => all[i])
     const values = set.map((i) => found[i])
@@ -155,6 +162,8 @@ function topicOf(clause: string): { what: string; how: string } {
   const said = words.filter((w) => !OBLIQUE.test(w) || ACTS.test(w))
   return { what: said.filter((w) => !how(w)).join(' '), how: said.filter(how).join(' ') }
 }
+/** 몸마다 값이 다른 것. '손목 통깁스는 5만 원이고 반깁스는 3만 원'의 반깁스는 손목의 것이다 */
+const BODILY = /깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct/i
 /** 무엇의 값인지 이름이 있나 */
 const speaks = ({ what }: { what: string }) => nounsOf(what).length > 0
 
@@ -178,6 +187,12 @@ function pricedText(section: IndexedSection, lines: readonly string[]): Priced[]
         quotes.unshift(lines[first])
         before.unshift(lines[first])
         what = clausesOf(lines[first]).map(topicOf).reverse().find(speaks)?.what ?? ''
+      }
+      const kind = BODILY.exec(what)?.[0].toLowerCase()
+      const same = kind === undefined || bodiesIn(what).length > 0 ? undefined : whats.slice(0, i).reverse().find((w) => w.toLowerCase().includes(kind) && bodiesIn(w).length > 0)
+      if (same !== undefined) {
+        what = `${bodiesIn(same).join(' ')} ${what}`
+        quotes.splice(0, quotes.length, line)
       }
       const own = `${what} ${topics[i].how}`.trim()
       return [{ section, quotes, own, told: `${own} ${clause}`, before: before.join(' '), around: section.title, value: clause }]

@@ -1,7 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { askedItem, asksAlso, asksMore, asksPrice, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide } from './item'
+import { askedItem, asksAlso, asksMore, asksPrice, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide, unlike, withoutIn } from './item'
 
 // 질문이 묻는 항목 · 조건 · 일과 짝말 (spec mediai design.md 5절)
+
+describe('AC-13003.7 withoutIn · unlike: 빼고 물은 것은 물은 이름이 아니다', () => {
+  it('AC-13003.7: 없이 · 안 넣고 · 말고 앞의 말을 짚고, 예약 없이 온 · 아직 안 맞은 것은 아니다', () => {
+    expect(withoutIn('조영제 없이 MRI 얼마예요')).toEqual(['조영제'])
+    expect(withoutIn('조영제 안 쓰는 MRI')).toEqual(['조영제'])
+    expect(withoutIn('수면 안 하고 위내시경')).toEqual(['수면'])
+    expect(withoutIn('깔창 말고 보조기')).toEqual(['깔창'])
+    expect(withoutIn('조영제는 빼고')).toEqual(['조영제'])
+    expect(withoutIn('예약 없이 온 도수 환자')).toEqual([])
+    expect(withoutIn('파상풍 아직 안 맞았는데 얼마')).toEqual([])
+    expect(withoutIn('파상풍 안 맞으신 분 얼마')).toEqual([])
+  })
+  it('AC-13003.7: 한쪽은 빼고 한쪽은 넣은 것 · 전과 후가 다른 것은 어긋난다', () => {
+    expect(unlike('조영제 없이 MRI 얼마', 'MRI(조영제)')).toBe(true)
+    expect(unlike('조영제 없이 MRI 얼마', 'MRI | 조영제 없이')).toBe(false)
+    expect(unlike('조영제 넣고 MRI 얼마', 'MRI | 조영제 없이')).toBe(true)
+    expect(unlike('MRI 얼마', 'MRI | 조영제 없이')).toBe(false)
+    expect(unlike('수면 없이 위내시경', '비수면 위내시경')).toBe(false)
+    expect(unlike('비수면 위내시경', '수면 위내시경')).toBe(true)
+    expect(unlike('수면 위내시경', '비수면 위내시경')).toBe(true)
+    expect(unlike('수술 전 검사 얼마', '수술 후 검사')).toBe(true)
+    expect(unlike('수술전 검사 얼마', '수술 뒤 검사')).toBe(true)
+    expect(unlike('수술 전 검사 얼마', '수술 전 검사')).toBe(false)
+    expect(unlike('수술 전 검사 얼마', '수술 검사')).toBe(false)
+  })
+  it('AC-13003.7: 지팡이 · 백일해는 통째로 이름이다', () => {
+    expect(nounsOf('지팡이 얼마')).toEqual(['지팡이'])
+    expect(nounsOf('파상풍 백일해 얼마')).toEqual(['파상풍', '백일해'])
+  })
+})
 
 describe('AC-13003.7 asksPrice: 가격을 묻는 질문인가', () => {
   it.each([

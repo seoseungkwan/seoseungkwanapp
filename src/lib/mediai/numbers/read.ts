@@ -100,6 +100,8 @@ const NOISE = new RegExp(`^(?:${ALONE}|(?:${NOUN})${JOSA}?|${DID}|${IS})$`)
 const TAIL = new RegExp(`^(?:날(?:에|은)?|${JOSA}?요?|에(?:${ALONE})|${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})?)$`)
 const VERB = new RegExp(`^${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})$`)
 const OURS = /(?:우리|저희|내)\s?(?:병원|의원)|본원/g
+/** '하이튼튼이랑 우리 병원' · '우리 병원하고 양산'. 이름과 이어 물은 우리 병원은 함께 센다 */
+const OURS_TOO = /(?:이랑|랑|하고|와|과|및|[,·&+])\s?(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)|(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)(?:은|는|이)?(?:이랑|랑|하고|와|과|\s?및|\s?[,·&+])/
 /** 병원마다 · 모두를 묻는 말은 자기 병원 숫자로 답하지 않는다 */
 const EVERY = /(?:전체|모든|각)\s?(?:병원|의원)|(?:병원|의원)\s?별/g
 /** 세는 말로 끝난 말(초음파 건수) */
@@ -180,6 +182,7 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
 
   const unknown: Word[] = Array.from(rest.matchAll(EVERY), (m) => ({ at: m.index, word: m[0] }))
   const every = take(EVERY)
+  const together = OURS_TOO.test(rest)
   const ours = take(OURS)
   const goes = take(HOW_GOES)
   const tells = take(TELL)
@@ -211,7 +214,8 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
   unknown.sort((a, b) => a.at - b.at)
 
   const wholes = wholeNames(hospitals, rest)
-  const named = namedIn(hospitals, unknown, wholes)
+  const found = namedIn(hospitals, unknown, wholes)
+  const named = found.length > 0 && together ? hospitals.filter((one) => one.mine || found.includes(one)) : found
   const asking = named.length > 0 ? named : hospitals.filter(({ mine }) => mine)
   const left = unknown.filter((one) => {
     const { word } = one

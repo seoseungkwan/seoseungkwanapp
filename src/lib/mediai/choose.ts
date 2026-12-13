@@ -1,7 +1,7 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { IndexedSection, Verdict } from '@/types/mediai'
-import { bodiesIn, isBroad, kept, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
-import { askAgain, countedIn, notFound, tellUnits } from './price'
+import { askedItem, bodiesIn, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
+import { askAgain, bodiesOf, countedIn, notFound, takenOut, tellUnits } from './price'
 import { rankOf } from './rank'
 import { MONEY, pricedOf, type Priced } from './units'
 
@@ -103,9 +103,20 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
 
   const together = BOTH.test(asked)
   const bodies = bodiesIn(asked)
+  const every = all.flatMap((c) => c.units)
+  /** 물은 갈래(주사 · 치료 · 검사). 독감 검사에 독감 주사 값을 말하지 않는다 */
+  const said = kindsIn(called).length > 0 ? kindsIn(called) : [askedItem(question).kind].filter(Boolean)
+  // '어깨 치료'의 치료는 무엇이든 될 수 있다. '대상포진 치료'는 주사가 아니다
+  const kinds = said.join() === '치료' && nounsOf(called || asked).every((n) => isBroad(n) || bodiesIn(n).join('') === plainOf(n)) ? [] : said
+  const otherKind = ({ own, around }: Priced) => {
+    if (kinds.length === 0 || (kinds.join() === '검사' && /초음파|엑스레이|mri|ct|골밀도/.test(plainOf(`${called} ${asked}`)))) return false
+    const here = kindOf(own) || (kindsIn(around).find((k) => kinds.includes(k)) ?? kindOf(around))
+    return here === '' ? kinds.join() === '검사' : !kinds.includes(here)
+  }
   const fits = (unit: Priced) => {
-    const { own, told, before, around } = unit
-    const here = bodiesIn(own).length > 0 ? bodiesIn(own) : bodiesIn(around)
+    const { told, before, around } = unit
+    const here = bodiesOf(unit)
+    if (takenOut(question, unit, every) || otherKind(unit)) return false
     if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return false
     const times = matchTimes(asked, [told, before, around], year)
     return matchEvents(asked, told, `${before} | ${around}`) !== 'other' && times !== 'other' && times !== 'lacks' && !otherCount(asked, countedIn(unit))

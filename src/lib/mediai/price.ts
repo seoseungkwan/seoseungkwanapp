@@ -2,7 +2,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
 import type { Cite, IndexedSection, Verdict } from '@/types/mediai'
 import { numbersIn } from './check'
-import { askedItem, asksMore, asksPrice, bodiesIn, countUp, extraOf, isBroad, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, type Asked } from './item'
+import { askedItem, asksMore, asksPrice, bodiesIn, countUp, extraOf, isBroad, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
 import { withoutOrders } from './prompt'
 import { sentences } from './text'
 import { MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
@@ -76,6 +76,13 @@ const isRule = ({ told, quotes, row }: Priced, counts: readonly string[]) => {
   return /까지|부터|넘|마다|이상|초과|뒤로|당\s/.test(text) || here.some((m) => m.to === Infinity) || new Set(text.match(/\d+(?:분|시간)에/g) ?? []).size === 1
 }
 
+/** 빼고 물은 말이 이 자리에 있나(조영제 없이 ↔ MRI(조영제)). 제목의 말은 같은 꼭지의 줄들이 그 말로 갈리지 않을 때만 본다 */
+export const takenOut = (question: string, unit: Priced, all: readonly Priced[]): boolean =>
+  unlike(question, unit.told) ||
+  (unlike(question, unit.around) && !all.some((o) => o.section.id === unit.section.id && withoutIn(question).some((w) => missing([w], o.own).length === 0)))
+/** 글에서 앞 마디가 말한 몸 이름. 이 마디가 스스로 몸을 말하지 않을 때만 */
+export const bodiesOf = ({ own, before, around, row }: Priced): string[] => [bodiesIn(own), row ? [] : bodiesIn(before), bodiesIn(around)].find((b) => b.length > 0) ?? []
+
 /** 자리 하나를 질문과 견준다. 'near'는 이름만 닿는 것, null은 남의 것 */
 /** 제목 · 표 이름 가운데 빌려 온 말이 든 토막 */
 const partsWith = (around: string, words: readonly string[]) => around.split(/ \| | > /).filter((part) => words.some((w) => missing([w], part).length === 0)).join(' | ')
@@ -83,10 +90,11 @@ const partsWith = (around: string, words: readonly string[]) => around.split(/ \
 function fit(unit: Priced, asked: Asked, all: readonly Priced[], year: number): Fit | 'near' | null {
   const { names, kind } = asked
   const no = touches(unit, names) ? 'near' : null
+  if (takenOut(asked.question, unit, all)) return no
   // 글은 금액 뒤에 적힌 말도 그 마디의 것이다(4만 원 안에서 케이크를 산다)
   let lost = missing(names, unit.row ? unit.own : `${unit.own} | ${unit.value}`)
   // 어깨 충격파 ↔ 충격파: 자리를 나눠 적지 않은 치료 · 촬영은 그 값이 어깨 값이다
-  const anywhere = lost.length > 0 && lost.length < names.length && lost.every((n) => bodiesIn(n).join('') === plainOf(n)) && bodiesIn(`${unit.own} | ${unit.around}`).length === 0 && !/주사|보조기|수술|깁스/.test(plainOf(`${unit.own} ${names.join(' ')}`))
+  const anywhere = lost.length > 0 && lost.length < names.length && lost.every((n) => bodiesIn(n).join('') === plainOf(n)) && bodiesOf(unit).length === 0 && !/주사|보조기|수술|깁스|기브스/.test(`${unit.own} ${names.join(' ')} ${plainOf(unit.own)}`)
   if (anywhere) lost = []
   if (missing(lost, unit.around).length > 0) return no
   // 목 보조기 ↔ 손목 보조기: 글자가 들어 있어도 몸 이름이 다르면 다른 항목이다

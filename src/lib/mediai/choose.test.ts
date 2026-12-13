@@ -24,6 +24,35 @@ const picked = (q: string, words: string[], ...rest: (IndexedSection | string)[]
 }
 const MONEY = /\d[\d,]*\s?[천만]?\s?원|무료/
 
+// 2026-12-13 독립 검토: AI가 이렇게 골랐을 때 코드가 막지 못하던 것들
+describe('AC-13003.7 tellChoice: 검토에서 나온 틀린 고르기', () => {
+  it('AC-13003.7: 조영제 없는 MRI를 물었는데 조영제 줄을 골랐으면 그 값을 말하지 않는다', () => {
+    const scan = sec('영상 검사', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제), 금액: 600,000원')
+    for (const q of ['조영제 없는 MRI 찍으러 오셨는데 얼마예요', '조영제 안 쓰는 MRI는 얼마 받나요', '조영제 말고 그냥 MRI 얼마예요'])
+      expect(picked(q, ['조영제'], scan, 'MRI').verdict.answer, q).not.toContain('600,000')
+    expect(picked('조영제 없이 무릎 MRI 찍는 분인데 얼마예요', ['무릎'], SCAN, '무릎 MRI').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('330,000원') })
+    expect(picked('조영제 없이 무릎 MRI 찍는 분인데 얼마예요', ['무릎'], SCAN, '무릎 MRI').verdict.answer).not.toContain('440,000')
+  })
+
+  it('AC-13003.7: 검사를 물었는데 주사 값을 · 치료비를 물었는데 주사 값을 골랐으면 말하지 않는다', () => {
+    const shots = sec('예방접종 값', '항목: 독감, 금액: 40,000원\n항목: 대상포진, 금액: 180,000원')
+    expect(picked('열이 나는데 독감 검사 얼마예요', ['독감'], shots, '독감 검사')).toMatchObject({ verdict: { kind: 'none' }, own: [] })
+    expect(picked('대상포진 치료비 얼마예요 하고 전화 왔어요', ['대상포진'], shots, '대상포진 치료비')).toMatchObject({ verdict: { kind: 'none' }, own: [] })
+    expect(picked('독감 주사 맞으러 오신 분 얼마예요', ['독감'], shots, '독감 주사').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('40,000원') })
+  })
+
+  it('AC-13003.7: 타수 · 차수 · 적용일처럼 금액이 아닌 칸에 원을 붙이지 않는다', () => {
+    const wave = sec('충격파', '부위: 어깨, 타수: 2,000, 금액: 70,000원')
+    const told = picked('어깨 아파서 오셨는데 충격파 치면 얼마예요', ['어깨'], wave, '어깨 충격파').verdict
+    expect(told).toMatchObject({ kind: 'answer', answer: expect.stringContaining('70,000원') })
+    expect(told.answer).not.toContain('2,000원')
+    const dated = sec('접종비', '(단위: 원)\n백신: 독감, 차수: 1, 적용일: 2026.10.01, 금액: 40,000')
+    const flu = picked('독감 주사 맞으러 오신 분 얼마예요', ['독감'], dated, '독감 주사').verdict
+    expect(flu).toMatchObject({ kind: 'answer', answer: expect.stringContaining('40,000원') })
+    expect(flu.answer).not.toMatch(/01원|1원/)
+  })
+})
+
 describe('AC-13003.7 choicesFor: AI에게 보일 항목 이름', () => {
   it('AC-13003.7: 같은 표의 같은 이름은 한 항목이고 갈래는 괄호에 적으며 금액은 어디에도 없다', () => {
     const got = list('도수 얼마', HAND, MOVE, SCAN).map((c) => c.label)

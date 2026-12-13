@@ -294,6 +294,14 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     expect(paper().querySelector('[data-body]')!.textContent).toBe(`2026년 주사 가격\n${FLU}\n주사는 2층에서 맞는다.`)
   })
 
+  it('AC-13005.8: 이름과 금액만 적은 줄(손목 보조기 30,000원)도 다른 줄은 보이지 않는다', async () => {
+    sections.mockResolvedValue([{ id: 'p1', docId: 'd3', docName: '가짜 보조기.hwp', title: '보조기', body: '허리 보조기 120,000원\n- 목 보조기: 60,000원\n손목 보조기 30,000원\n2층에서 준다.' }])
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '손목 보조기: 30,000원', cites: [{ id: 'p1', quotes: ['손목 보조기 30,000원'] }] }))
+    await show()
+    await put('손목 보조기 얼마')
+    expect(paper().querySelector('[data-body]')!.textContent).toBe('손목 보조기 30,000원\n2층에서 준다.')
+  })
+
   it('AC-13005.8: 물은 항목의 가격이 없으면 그 글을 그대로 보이고 담당자에게 남길 수 있다', async () => {
     const text = '현재 매뉴얼에서 독감 주사 가격을 확인하지 못했습니다.'
     mine.mockResolvedValue(done({ kind: 'none', answer: text, cites: [] }))

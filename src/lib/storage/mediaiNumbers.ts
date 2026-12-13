@@ -13,7 +13,7 @@ import { readAllPages, readCoverage } from './stats'
 
 // MediAi에서 물은 병원 숫자 읽기(spec mediai-numbers REQ-13402). 나가는 것은 날짜 둘과 병원 id뿐이고 질문 글은 보내지 않는다.
 // 원장(id null)은 자기 병원 줄을 RLS로, 관리자는 승인된 병원 줄을 admin_rows로 읽는다. 이름 · 차트번호 · 처방 줄은 받지 않는다.
-// 물은 것만 읽고, 하나라도 못 읽거나 줄 모양이 틀리면 반쪽 숫자 대신 E-STATS-READ-FAILED 하나다(원래 오류는 버린다)
+// 물은 것만 읽고, 하나라도 못 읽거나 줄 모양이 틀리면 반쪽 숫자 대신 E-MEDIAI-NUMBERS 하나다(원래 오류는 버린다)
 
 type Row = Record<string, unknown>
 type Wants = { stats: boolean; sales: boolean }

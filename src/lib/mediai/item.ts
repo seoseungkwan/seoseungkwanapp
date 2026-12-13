@@ -149,7 +149,7 @@ const CONNECTS = /(?:면|고|서|데|니까|지만|다가|대|대요|래|라고|
 /** 'X하면' · 'X받는데'의 X는 항목일 수 있다 */
 const DOING = /^(.{2,}?)(?:하|해|했|한|할|받|되|돼|됐|된|될|시키|시켜|맞|찍|떼|끊)(?:$|[가-힣]{0,3}(?:면|고|는|은|데|서|요|나|지|도|야|던|기|려|러|며|까|대|래|때|음|을|거|게)(?:요|는|도|은)?$)/
 /** 토씨처럼 끝나지만 이름인 말 */
-const WHOLE = /(?:어린이|엑스레이|강도|밀도|농도|온도|각도|나이|아이|종이|휴가|평가|수가|결과|효과|[내외치안]과|식대|처치|와이파이|프롤로|비만|회의|강의)$/
+const WHOLE = /(?:어린이|지팡이|백일해|[걸잡막]이|엑스레이|강도|밀도|농도|온도|각도|나이|아이|종이|휴가|평가|수가|결과|효과|[내외치안]과|식대|처치|와이파이|프롤로|비만|회의|강의)$/
 const PARTICLE = /(?:이랑|에서는|에게|한테|에서|에는|에도|으로|부터|까지|마다|보다|이나|짜리는|짜리|꺼는|거는|하고|이요|엔|은|는|이|가|을|를|도|의|에|로|와|과|랑|만|꺼|거|요)$/
 /** 한 글자 몸 이름. 뒤의 말에 붙여 본다(목 보조기) */
 const ONE_BODY = /^[목손발팔귀코눈배등]$/
@@ -167,6 +167,8 @@ const BROAD = /^(?:초음파|엑스레이|mri|ct|진단서|증명서|확인서|�
 const KIND = /주사|치료|검사/g
 const KIND_END = /(?:주사|치료|검사)(?:비|료)?$/
 
+/** 글에 든 갈래 모두 */
+export const kindsIn = (text: string): string[] => [...new Set(plainOf(text).match(KIND) ?? [])]
 /** 글에서 맨 뒤의 갈래(주사 · 치료 · 검사). 독감 '검사'는 독감 '주사'가 아니다 */
 export const kindOf = (text: string): string => plainOf(text).match(KIND)?.pop() ?? ''
 const ONE = /^1(?:회|번|차례|장|개|통|부위|군데|곳|명|부|주|일|달|쌍|켤레|쪽|인)?$/
@@ -222,6 +224,7 @@ function pieceOf(token: string, known: (word: string) => boolean, body = ''): Pi
   const one = /^([밥약침뜸팩컵옷뼈뇌간폐점혹피털])(?:은|는|이|가|을|도)?$/.exec(word)
   if (one) return { as: 'name', shown: one[1], name: one[1], kind: '', ends: false, known: known(one[1]) }
   if (ASKING.test(word)) return { as: CONNECTS.test(word) ? 'break' : 'verb' }
+  if (/백일해$/.test(bareOf(word))) return named(bareOf(word), known(bareOf(word)))
   const doing = DOING.exec(word)
   if (doing && !NOISE.has(doing[1]) && (known(doing[1]) || KIND_END.test(plainOf(doing[1])))) return named(doing[1], true, CONNECTS.test(word))
   if (SHORT_VERB.test(word) && !NOT_VERB.test(word)) return { as: CONNECTS.test(word) ? 'break' : 'verb' }
@@ -253,6 +256,8 @@ export type Asked = {
   shown: string
   /** '말고' 앞의 말을 뺀 질문 */
   text: string
+  /** 적은 그대로의 질문 */
+  question: string
   /** 이름과 조건만 적었나(사정 · 부탁 같은 움직임 말이 없다) */
   bare: boolean
 }
@@ -260,12 +265,33 @@ export type Asked = {
 const TOKENS = /[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu
 const INSTEAD = /(?:\S+\s)?(?:(?:주사|치료|검사|초음파|진단서|보조기)\S{0,2}|바꾸는\s?거|옮기는\s?거)\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)|\S+\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)/g
 
-/** '묶음 말고' · '취소는 아니고'를 뺀 글 */
-export const kept = (question: string) => question.normalize('NFKC').replace(INSTEAD, ' ')
+// ── 빼고 물은 것 ──────────────────────────────────────
+
+/** '조영제 없이' · '수면 안 하고' · '깔창 말고'. '파상풍 안 맞으신 분'은 파상풍을 물은 것이다 */
+const WITHOUT =
+  /([\p{L}\p{N}]+?)(?:\s?(?:주사|치료|검사))?(?:은|는|을|를|이|가|도)?\s?(?:없이|없는|없으면|미포함|불포함|제외|뺀(?![가-힣])|빼고|빼구|빼면|말고|말구|아니고|아니구|안\s?(?:넣|들어|섞)|안\s?쓰(?:고|구|는|면)|안\s?하(?:고|구|는|면)|안\s?(?:맞|찍|받)(?:고|구)(?!\s?싶))/gu
+/** 빼고 물은 항목 말. 예약 없이처럼 항목이 아닌 말은 빼고 */
+export const withoutIn = (text: string): string[] => [...text.normalize('NFKC').matchAll(WITHOUT)].flatMap((m) => nounsOf(m[1]))
+/** '조영제 없이'를 뺀 글 */
+const putAside = (text: string) => text.replace(WITHOUT, (all, word: string) => (nounsOf(word).length > 0 ? ' ' : all))
+/** '묶음 말고' · '취소는 아니고' · '조영제 없이'를 뺀 글 */
+export const kept = (question: string) => putAside(question.normalize('NFKC').replace(INSTEAD, ' '))
+
+/** 수술 전 · 수술 후. 같은 말 뒤의 전 · 후를 모은다 */
+const sidesOf = (text: string) => [...text.normalize('NFKC').matchAll(/(\p{L}{2,}?)\s?(전|후|뒤)(?=에|의|[^\p{L}]|$)/gu)].map((m) => ({ of: plainOf(m[1]), late: m[2] !== '전' }))
+/** 빼고 물은 말이 근거에 있나, 근거가 뺀 말을 질문이 넣었나, 같은 일의 전과 후가 다른가 */
+export function unlike(asked: string, told: string): boolean {
+  // 비수면은 수면 없이다
+  const [question, text] = [asked, told].map((t) => t.normalize('NFKC').replace(/비(수면)/g, '$1 없이'))
+  if (withoutIn(question).some((w) => missing([w], putAside(text)).length === 0)) return true
+  if (withoutIn(text).some((w) => missing([w], kept(question)).length === 0)) return true
+  const here = sidesOf(text)
+  return sidesOf(question).some((q) => here.some((h) => h.of === q.of) && !here.some((h) => h.of === q.of && h.late === q.late))
+}
 
 /** 질문에서 물은 항목을 고른다. 움직임 말로 이어진 앞 사정은 따로 둔다 */
 export function askedItem(question: string, known: (word: string) => boolean = () => false): Asked {
-  const text = countUp(question.normalize('NFKC')).replace(INSTEAD, ' ')
+  const text = countUp(kept(question))
   const clauses: Piece[][] = [[]]
   let price = -1
   let body = ''
@@ -299,6 +325,7 @@ export function askedItem(question: string, known: (word: string) => boolean = (
     hints: all.flatMap((p) => (p.as === 'hint' ? [p.shown] : [])),
     shown: main.flatMap(said).filter(Boolean).join(' '),
     text,
+    question,
     bare: clauses.length === 1 && all.every((p) => p.as !== 'verb' && p.as !== 'break'),
   }
 }
@@ -368,6 +395,11 @@ const TIMES: Side[][] = [
   [{ is: /(?<![가-힣])큰|대형/, free: true }, { is: /중형|중간\s?(?:것|거|크기)/, free: true }, { is: /작은|소형/, free: true }],
   [{ is: /단단|딱딱/, free: true }, { is: /부드러|말랑/, free: true }],
   [{ is: /두꺼운|두툼/, free: true }, { is: /얇은/, free: true }],
+  [
+    { is: /비급여|비보험|무보험/, free: true },
+    // '실비 보험 되나요' · '보험사에 낸다'는 급여 값을 묻는 말이 아니다
+    { is: /(?<!비)급여(?!일|\s?명세)|건강\s?보험|(?<![가-힣]|(?:실비|실손|개인)\s?)보험(?:\s?(?:적용|되면|되는(?!지)|돼서|으로|로(?![가-힣])|가격|값|얼마|비용)|\s*(?:[|:)]|$))/, free: true },
+  ],
 ]
 const OLD = /작년|지난\s?해|옛날|옛\s|예전|(?<![가-힣])구\s?(?:가격|값|단가|요금)|종전|(?:이전|기존)\s?(?:가격|값|단가|요금)|(?:인상|변경|개정|바뀌기|오르기)\s?전|월(?:\s?\d+일)?\s?까지|까지\s?(?:받던|쓰던|적용)|받던/
 const NEW = /올해|금년|현재|지금|요즘|요새|새\s?(?:가격|값|단가|요금)|(?<![가-힣])신\s?(?:가격|값|단가|요금)|현행|(?:인상|변경|개정)\s?(?:후|뒤|가격|값|된)|바뀐\s?(?:가격|값)|월(?:\s?\d+일)?\s?부터/

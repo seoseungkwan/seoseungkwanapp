@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef } from 'react'
 import { look } from '@/components/library/look'
-import { cellsOf } from '@/lib/mediai/units'
+import { cellsOf, listedOf } from '@/lib/mediai/units'
 import type { Cite, Section } from '@/types/mediai'
 import { AGAIN, ASK, READ_FAILED } from './texts'
 
@@ -40,7 +40,7 @@ export function papersOf(sections: readonly Section[], cites: readonly Cite[]): 
 
 /** 근거가 표의 줄이면 같은 꼭지의 다른 표 줄은 뺀다(독감 값 옆에 폐렴 값이 보이지 않게) */
 function onlyRow(paper: Paper): Paper {
-  const rowsOf = (body: string) => body.split('\n').filter((line) => cellsOf(line) !== null)
+  const rowsOf = (body: string) => body.split('\n').filter((line) => (cellsOf(line) ?? listedOf(line)) !== null)
   const cited = ({ body, quotes }: Paper['parts'][number]) => rowsOf(body).filter((row) => quotes.some((q) => q !== '' && (row.includes(q) || q.includes(row))))
   if (paper.parts.every((part) => cited(part).length === 0)) return paper
   const parts = paper.parts.flatMap((part) => {
