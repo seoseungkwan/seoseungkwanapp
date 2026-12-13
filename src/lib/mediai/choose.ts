@@ -1,7 +1,7 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { IndexedSection, Verdict } from '@/types/mediai'
 import { askedItem, bodiesIn, bothWithout, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
-import { amountsOf, askAgain, bodiesOf, countedIn, notFound, restOf, takenOut, tellUnits } from './price'
+import { APART_FEE, amountsOf, askAgain, bodiesOf, countedIn, notFound, restOf, takenOut, tellUnits } from './price'
 import { rankOf } from './rank'
 import { MONEY, pricedOf, type Priced } from './units'
 
@@ -159,7 +159,7 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
     const apart = (n: string) => !isBroad(n) && says(n) && missing([bare(n)], others).length === 0
     // 'MRI 판독'을 물었는데 글이 'MRI는 40만 원이다. 판독은 3만 원이다'면 MRI 값은 판독 값이 아니다
     const last = named.at(-1)
-    if (last !== undefined && named.some((n) => missing([bare(n)], own).length === 0) && missing([bare(last)], own).length > 0 && apart(last)) return titles.filter((t) => missing([bare(last)], t).length > 0)
+    if (last !== undefined && APART_FEE.test(last) && named.some((n) => missing([bare(n)], own).length === 0) && missing([bare(last)], own).length > 0 && apart(last)) return titles.filter((t) => missing([bare(last)], t).length > 0)
     if (names.length === 0) return titles
     if (!names.some(says)) return titles.filter((t) => !isMany(t) && !nounsOf(t).some(apart))
     // 늘어놓은 제목에서는 이 자리의 이름이 든 토막만. 없으면 다른 자리의 이름이 든 토막을 뺀 것(상급 병실 · 보호자 침대 ← 1인실)
@@ -241,6 +241,10 @@ export function agreeOn(question: string, picked: readonly Choice[], all: readon
   const mine = picked.filter((c) => c.units.some((u) => own.includes(u)))
   const alone = mine.length === 1 ? tellChoice(question, mine, all, called, heard).verdict : null
   if (alone?.kind === 'ask') return { verdict: alone, own: [], open }
+  // 같은 줄의 다른 열 이름도 질문에 나오면(하루만 쓰신다던 분이 한 주로) 어느 열을 물었는지 모른다
+  const column = (u: Priced) => u.row !== undefined && [...u.row.head].length >= 2 && !PLAIN_HEAD.test(u.row.head) && says(u.row.head)
+  const torn = own.some((u) => column(u) && mine.some((c) => c.units.some((o) => column(o) && !own.includes(o) && o.quotes[0] === u.quotes[0])))
+  if (torn) return { verdict: askAgain(question, mine.flatMap((c) => c.units), called), own: [], open }
   if (own.length > 0) return { verdict: tellUnits(question, own, called), own, open }
   const { verdict, own: near } = tellChoice(question, picked, all, called, heard)
   return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [], open }
