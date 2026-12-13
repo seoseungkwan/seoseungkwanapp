@@ -45,6 +45,11 @@ describe('AC-13003.7 tellChoice: 검토에서 나온 틀린 고르기', () => {
   it('AC-13003.7: 검진 표의 소변 · 혈액형을 검사로, 관절 주사 표의 프롤로를 치료로 물어도 말하고, 다른 물건은 말하지 않는다', () => {
     const tests = sec('검진', '항목: 혈액형, 금액: 10,000원\n항목: 소변, 금액: 5,000원')
     expect(picked('혈액형 검사 받으시면 얼마예요', ['혈액형'], tests, '혈액형 검사').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('10,000원') })
+    const both = sec('건강검진 · 예방접종', '항목: 혈액형, 금액: 10,000원\n항목: 간염, 금액: 30,000원')
+    expect(picked('혈액형 검사 하시면 얼마예요', ['혈액형'], both, '혈액형 검사').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('10,000원') })
+    expect(picked('간염 검사 하시면 얼마예요', ['간염'], both, '간염 검사')).toMatchObject({ own: [] })
+    const plain = sec('주사 값', '항목: 대상포진, 금액: 180,000원\n항목: 독감, 금액: 40,000원')
+    expect(picked('대상포진 치료 받으시면 얼마예요', ['대상포진'], plain, '대상포진 치료')).toMatchObject({ own: [] })
     const joint = sec('관절 주사', '항목: 프롤로, 금액: 50,000원\n항목: 히알루론산, 금액: 60,000원')
     expect(picked('프롤로 치료 받으시면 얼마예요', ['프롤로'], joint, '프롤로 치료').verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('50,000원') })
     const foot = sec('엑스레이', '발목 엑스레이는 1만 원이다.')

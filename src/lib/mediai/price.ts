@@ -2,7 +2,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
 import type { Cite, IndexedSection, Verdict } from '@/types/mediai'
 import { numbersIn } from './check'
-import { askedItem, asksMore, asksPrice, bodiesIn, bothWithout, countUp, extraOf, isBroad, kept, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
+import { askedItem, asksMore, asksPrice, bodiesIn, bothWithout, countUp, extraOf, isBroad, kept, kindOf, matchEvents, matchTimes, maybeWithout, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
 import { withoutOrders } from './prompt'
 import { sentences } from './text'
 import { MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
@@ -79,9 +79,15 @@ const isRule = ({ told, quotes, row }: Priced, counts: readonly string[]) => {
 /** 빼고 물은 말이 이 자리에 있나(조영제 없이 ↔ MRI(조영제)). 제목의 말은 같은 꼭지의 줄들이 그 말로 갈리지 않을 때만 본다 */
 /** 물은 것과 똑같이 뺀 값이 같은 꼭지에 따로 적혀 있으면(초음파 없이 하면 8만 원) 보통 값은 물은 것이 아니다 */
 const hasOwn = (question: string, unit: Priced, all: readonly Priced[]) => {
-  if (withoutIn(question).length === 0 || bothWithout(question, unit.told).length > 0) return false
+  // '수면 없이 하면 위내시경은 6만 원이고 대장내시경은 10만 원'의 뒤 마디도 수면 없는 값이다
+  const scope = ({ told, before, row }: Priced) => (row ? told : `${told} | ${before}`)
+  if (withoutIn(question).length === 0 || bothWithout(question, scope(unit)).length > 0) return false
   const names = nounsOf(kept(question))
-  return all.some((o) => o.section.id === unit.section.id && bothWithout(question, o.told).length > 0 && missing(names, `${o.told} | ${o.around}`).length <= missing(names, `${unit.told} | ${unit.around}`).length)
+  const whole = (u: Priced) => `${u.told} | ${u.around}`
+  // 이 줄이 물은 이름을 스스로 가졌으면 상대도 스스로 가져야 같은 항목이다(제목 'MRI · CT 값')
+  const mine = missing(names, unit.told).length === 0
+  const same = (o: Priced) => (mine ? missing(names, o.told).length === 0 || nounsOf(kept(o.own)).every((n) => names.some((name) => plainOf(name).startsWith(plainOf(n).replace(/[은는]$/, '')))) : missing(names, whole(o)).length <= missing(names, whole(unit)).length)
+  return all.some((o) => o !== unit && o.section.id === unit.section.id && (bothWithout(question, scope(o)).length > 0 || maybeWithout(question, o.told)) && same(o))
 }
 export const takenOut = (question: string, unit: Priced, all: readonly Priced[]): boolean =>
   hasOwn(question, unit, all) ||

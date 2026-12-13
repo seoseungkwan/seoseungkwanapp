@@ -269,11 +269,19 @@ const INSTEAD = /(?:\S+\s)?(?:(?:주사|치료|검사|초음파|진단서|보조
 
 /** '조영제 없이' · '수면 안 하고' · '깔창 말고'. '파상풍 안 맞으신 분'은 파상풍을 물은 것이다 */
 const WITHOUT =
-  /([\p{L}\p{N}]+?)(?:\s?(?:주사|치료|검사))?(?:은|는|을|를|이|가|도)?\s?(?:없이|없는|없으면|미포함|불포함|제외|뺀(?![가-힣])|빼고|빼구|빼면|말고|말구|아니고|아니구|안\s?(?:넣|들어|섞)|안\s?쓰(?:고|구|는|면)|안\s?하(?:고|구|는|면)|안\s?(?:맞|찍|받)(?:고|구)(?!\s?싶))/gu
+  /([\p{L}\p{N}]+?)(?:\s?(?:주사|치료|검사))?(?:은|는|을|를|이|가|도)?\s?(?:없이|없는|없으면|없음|미포함|불포함|미사용|미시행|제외|뺀(?![가-힣])|빼고|빼구|빼면|말고|말구|아니고|아니구|안\s?(?:넣|들어|섞|함|씀)|안\s?쓰(?:고|구|는|면)|안\s?하(?:고|구|는|면)|안\s?(?:맞|찍|받)(?:고|구)(?!\s?싶))/gu
 /** 비수면은 수면 없이다 */
-const spelled = (text: string) => text.normalize('NFKC').replace(/비(수면)/g, '$1 없이')
+const spelled = (text: string) => text.normalize('NFKC').replace(/비(수면|조영제)/g, '$1 없이')
 /** 빼고 물은 항목 말. 예약 없이처럼 항목이 아닌 말은 빼고 */
 export const withoutIn = (text: string): string[] => [...spelled(text).matchAll(WITHOUT)].flatMap((m) => nounsOf(m[1]))
+/** 질문이 뺀 말 바로 뒤에 코드가 모르는 말로라도 뺐다고 적었나(조영제 불필요 · 조영제 X) */
+export const maybeWithout = (question: string, text: string): boolean =>
+  withoutIn(question).some((w) => {
+    const word = plainOf(w)
+    const where = plainOf(text)
+    for (let at = where.indexOf(word); at >= 0; at = where.indexOf(word, at + 1)) if (/^.{0,3}(?:없|안|않|미|빼|뺀|제외|불|無|x|×|no)/i.test(where.slice(at + word.length))) return true
+    return false
+  })
 /** 질문과 근거가 똑같이 뺀 말 */
 export const bothWithout = (question: string, text: string): string[] => {
   const left = withoutIn(text).join(' | ')

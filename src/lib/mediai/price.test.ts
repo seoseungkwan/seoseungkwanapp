@@ -67,11 +67,26 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
       ['수면 없이 위내시경 얼마', scope, '60,000원', '120,000'],
       ['기본 검진 심전도 없이 얼마', check, '40,000원', '50,000'],
       ['초음파 빼고 증식치료 얼마', mixed, '60,000원', '90,000'],
+      ['조영제 없이 MRI 얼마', sec('MRI 값', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제 없음), 금액: 400,000원'), '400,000원', '450,000'],
+      ['조영제 없이 CT 얼마', sec('CT 값', '항목: CT, 금액: 120,000원\n항목: CT(조영제 미사용), 금액: 100,000원'), '100,000원', '120,000'],
+      ['수면 없이 위내시경 얼마', sec('내시경', '항목: 위내시경, 금액: 120,000원\n항목: 위내시경(수면 안 함), 금액: 60,000원'), '60,000원', '120,000'],
+      ['조영제 없이 MRI 얼마', sec('MRI 값', '항목: MRI, 조영제 있음: 450,000원, 조영제 없음: 400,000원'), '400,000원', '450,000'],
+      // 한 제목에 두 항목이 있으면 다른 항목의 뺀 값은 상관없다
+      ['조영제 없이 CT 얼마', sec('MRI · CT 값', '항목: MRI, 금액: 450,000원\n항목: MRI(조영제 없이), 금액: 400,000원\n항목: CT, 금액: 120,000원'), '120,000원', '400,000'],
+      ['온열 없이 충격파 얼마', sec('도수와 충격파', '도수치료는 10만 원이다. 온열 없이 하면 8만 원이다. 충격파는 7만 원이다.'), '7만 원', '8만 원'],
     ] as const) {
       const got = ask(q, book)
       expect(got, q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(want) })
       expect(got?.answer, q).not.toContain(not)
     }
+    const both = sec('내시경 값', '위내시경은 12만 원이고 대장내시경은 17만 원이다. 수면 없이 하면 위내시경은 6만 원이고 대장내시경은 10만 원이다.')
+    expect(ask('수면 없이 대장내시경 얼마', both)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('10만 원') })
+    expect(ask('수면 없이 대장내시경 얼마', both)?.answer).not.toContain('17만')
+    const brief = sec('내시경', '위내시경은 12만 원이고 대장내시경은 17만 원이다. 수면 없이 하면 위는 6만 원이고 대장은 10만 원이다.')
+    for (const q of ['수면 없이 위내시경 얼마', '수면 없이 대장내시경 얼마']) expect(ask(q, brief)?.answer ?? '', q).not.toMatch(/12만|17만/)
+    // 코드가 모르는 말로 뺐어도 보통 값을 말하지 않는다
+    for (const how of ['조영제 안들어감', '조영제 미포함분', '조영제 불필요', '조영제 X'])
+      expect(ask('조영제 없이 MRI 얼마', sec('MRI 값', `항목: MRI, 금액: 450,000원\n항목: MRI(${how}), 금액: 400,000원`))?.answer ?? '', how).not.toContain('450,000')
     expect(ask('신경차단술 얼마', nerve)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('12만 원') })
     expect(ask('MRI 얼마', scan)?.answer ?? '').not.toContain('400,000원이에요')
   })
@@ -86,6 +101,22 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     ] as const) expect(ask(q, sec('값', `(단위: 원)\n${line}`)), q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(want) })
     for (const line of ['부위: 어깨, 권장 발수: 2,000, 금액: 70,000', '부위: 어깨, 샷수: 1,500, 1회: 70,000, 10회: 450,000'])
       expect(ask('어깨 충격파 얼마', sec('충격파', line))?.answer ?? '', line).not.toMatch(/(?:2,000|1,500)원/)
+  })
+
+  it('AC-13003.7: 무엇은 무엇 없이 얼마 모양의 글도 그 항목의 값으로 읽는다', () => {
+    for (const [q, text, want] of [
+      ['도수치료 얼마', '도수치료는 예약 없이 9만 원이다.', '9만 원'],
+      ['파스 얼마', '파스는 처방전 없이 5천 원이다.', '5천 원'],
+      ['진단서 얼마', '진단서는 재진료 없이 2만 원이다.', '2만 원'],
+      ['초음파 없이 충격파 얼마', '충격파는 초음파 없이 7만 원이고 초음파 보면서 하면 9만 원이다.', '7만 원'],
+    ] as const) expect(ask(q, sec('안내', text)), q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(want) })
+  })
+
+  it('AC-13003.7: 1회 용량 · 적립 · 정원 칸에는 원이 붙지 않고 특수 칸의 값은 읽는다', () => {
+    const drip = ask('포도당 얼마', sec('수액', '(단위: 원)\n수액: 포도당, 1회 용량: 1,000, 1회 적립: 1,500, 정원: 2,000, 금액: 30,000'))
+    expect(drip).toMatchObject({ kind: 'answer', answer: expect.stringContaining('30,000원') })
+    expect(drip?.answer).not.toMatch(/(?:1,000|1,500|2,000)원/)
+    expect(ask('고주파 특수 얼마', sec('고주파', '항목: 고주파, 일반: 300,000, 특수: 500,000'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('500,000원') })
   })
 
   it('AC-13003.7: 무엇은으로 새로 말한 마디는 앞 마디의 몸 이름을 쓰지 않는다', () => {

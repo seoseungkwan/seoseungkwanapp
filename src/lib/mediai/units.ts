@@ -8,7 +8,7 @@ import { CAPTIONS, isCaption, sentences } from './text'
 
 /** 금액. '사원증'의 사원은 아니다. '돈을 받지 않는다'도 값이다 */
 export const MONEY = /(?:\d[\d,.]*\s?[십백천만]*(?:\s?\d[\d,.]*\s?[십백천만]*)*|(?<![가-힣])(?=[일이삼사오육칠팔구]*[십백천만])[일이삼사오육칠팔구십백천만]+)\s?원(?![가-힣]*(?:장|무|내|래|인(?!데)))|무료|공짜|(?:돈|값|비용|요금|금액)(?:을|은|도)?\s(?:따로\s|더\s)?(?:받지\s?않|안\s?받)/
-export const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|원\)?$|금$|비$|(?<!치|진|재|의|자)료$/
+export const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|(?<![정인의병회])원\)?$|금$|비$|(?<!치|진|재|의|자)료$/
 const PRICE_ONLY = /^(?:가격|값|비용|금액|요금|단가|수가)$/
 const NOTE_HEAD = /비고|참고|설명|메모|주의|안내|특이|알아|유의|기타|챙길/
 /** '독감과 같이 맞아도 된다'처럼 풀어 적은 칸은 이름이 아니라 비고다 */
@@ -17,7 +17,7 @@ const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|
 /** 뒤 칸의 이름을 묶는 칸(구분: 호흡기 | 백신: 독감) */
 const GROUP_HEAD = /구분|분류|갈래|부문|계열|종류/
 const SIDE_HEAD = /걸리|담당|위치|자리|준비|보관|장소|기간|회차/
-const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|수$|^회차$|^차수|적용일|적용\s?(?:시작|날|기간)|시행일|^용량|용법|권장|샷|무게|길이|높이|세기|강도|온도|점수|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
+const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|(?<!특)수$|수\s?\((?:명|장|회|개)\)|정원|적립|주입량|^회차$|^차수|적용일|적용\s?(?:시작|날|기간)|시행일|(?<![대중소])용량|용법|권장|샷|무게|길이|높이|세기|강도|온도|점수|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
 /** 금액 열과 나란히 있어도 금액을 적는 열 */
 const PRICED_BY = /평일|주중|주말|토요|^토$|일요|공휴|휴일|야간|오전|오후|초진|재진|급여|보험|묶음|패키지|권$|\d\s?(?:회|번|분|차|단계|부위|장)|첫|한\s?번|한쪽|양쪽|양측|편측|원장|실장|치료사|재발급|사본|대용량|소용량|어른|성인|어린이|소아|학생|추가|할인|본인|환자|직원|작년|올해|20\d\d|[옛새]/
 const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
@@ -159,6 +159,8 @@ function topicIn(clause: string): { what: string; how: string } {
   const money = MONEY.exec(clause)
   const words = (money ? clause.slice(0, money.index) : clause).replace(TAKEN, ' ').replace(/\s(?:약|총|각각?|대략|보통)\s*$/, '').split(/\s+/).filter(Boolean)
   const how = (w: string) => /(?:로|으로)$/.test(w) || ACTS.test(w)
+  // '예약 없이 9만 원'의 없이만 남기면 이름을 뺀 말이 된다
+  const hung = (w: string) => /^(?:없이|없는|없으면|빼고|빼면|제외|말고)$/.test(w)
   const at = (test: (w: string) => boolean) => words.flatMap((w, i) => (test(w) ? [i] : [])).reverse()
   for (const end of [...at((w) => MARKED.test(w) && !NOT_MARKED.test(w)), ...at((w) => /[\p{L}\p{N})](?:이|가)$/u.test(w))]) {
     let from = end
@@ -167,7 +169,7 @@ function topicIn(clause: string): { what: string; how: string } {
     const what = words.slice(from, end + 1).join(' ')
     if (nounsOf(what).length === 0) continue
     const rest = words.slice(end + 1)
-    return { what, how: rest.filter((w, i) => how(w) || (i === rest.length - 1 && !OBLIQUE.test(w))).join(' ') }
+    return { what, how: rest.filter((w, i) => !hung(w) && (how(w) || (i === rest.length - 1 && !OBLIQUE.test(w)))).join(' ') }
   }
   const said = words.filter((w) => !OBLIQUE.test(w) || ACTS.test(w))
   return { what: said.filter((w) => !how(w)).join(' '), how: said.filter(how).join(' ') }
@@ -175,7 +177,7 @@ function topicIn(clause: string): { what: string; how: string } {
 /** 몸마다 값이 다른 것. '손목 통깁스는 5만 원이고 반깁스는 3만 원'의 반깁스는 손목의 것이다 */
 const BODILY = /깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct/i
 /** 깁스 종류만 말했나. 보조기 수선 · 초음파 사진 출력은 딴 물건이다 */
-const sameThing = (what: string) => nounsOf(what.replace(/[통반]?(?:깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct)/gi, ' ')).length === 0 && !/수선|수리|출력|복사|사진|cd|제거|대여|교체/i.test(what)
+const sameThing = (what: string) => nounsOf(what.replace(/(?:방수\s?)?[통반]?(?:깁스|기브스|보조기|아대|엑스레이|초음파|mri|ct)/gi, ' ')).length === 0 && !/수선|수리|출력|복사|사진|cd|제거|대여|교체/i.test(what)
 /** 무엇의 값인지 이름이 있나 */
 const speaks = ({ what }: { what: string }) => nounsOf(what).length > 0
 

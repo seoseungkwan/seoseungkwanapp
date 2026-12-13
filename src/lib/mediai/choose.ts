@@ -74,6 +74,8 @@ function narrowed(choice: Choice, says: (word: string) => boolean, asked: string
   return most === 0 ? choice : { ...choice, units: units.filter((_, i) => hits[i] === most) }
 }
 
+/** 병 이름이지만 값표에서는 예방 주사인 것 */
+const VACCINE = /독감|인플루엔자|대상포진|폐렴|파상풍|간염|백일해|자궁경부|장티푸스|코로나|수두|홍역/
 /** 서로 바꿔 부르지 않는 물건 · 촬영 */
 const THINGS = [/보조기|아대/, /깁스|기브스/, /엑스레이|x-?ray/i, /초음파/, /mri|엠알아이/i, /(?<![a-z])ct(?![a-z])|씨티/i]
 const thingsIn = (text: string) => THINGS.filter((t) => t.test(text))
@@ -121,9 +123,10 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
   const otherKind = ({ own, around }: Priced) => {
     if (kinds.length === 0 || (kinds.join() === '검사' && /초음파|엑스레이|mri|ct|골밀도/.test(plainOf(`${called} ${asked}`)))) return false
     const here = kindOf(own) || (kindsIn(around).find((k) => kinds.includes(k)) ?? kindOf(around))
-    if (here === '') return kinds.join() === '검사' && !/검진|건강/.test(around)
+    if (kinds.join() === '검사' && kindOf(own) === '' && /검진|건강/.test(around)) return VACCINE.test(own)
+    if (here === '') return kinds.join() === '검사'
     // '프롤로 치료' ← 관절 주사 표의 프롤로. 예방 접종 표의 대상포진은 치료가 아니다
-    if (kinds.join() === '치료' && here === '주사' && kindOf(own) === '' && !/접종|백신|예방/.test(around)) return false
+    if (kinds.join() === '치료' && here === '주사' && kindOf(own) === '' && !/접종|백신|예방/.test(around) && !VACCINE.test(own)) return false
     return !kinds.includes(here)
   }
   const fits = (unit: Priced) => {
