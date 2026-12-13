@@ -1,9 +1,10 @@
 import type { ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
-import { citesOf, strayNumbers } from './check'
+import { citesOf, flippedNot, lostNot, missedLine, mixedRows, noPrice, sourceOf, strayNumbers } from './check'
 import type { Ollama } from './ollama'
-import { messagesOf, readReply, withoutOrders } from './prompt'
+import { callsAi, messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
-import { packVec, unpackVec } from './vec'
+import { sentences } from './text'
+import { near, packVec, unpackVec } from './vec'
 
 // AI 컴퓨터가 하는 일: 질문 하나 답하기 · 질문 가져오기 되풀이 (spec mediai design.md 5절, REQ-13003 · REQ-13004, ADR-079).
 // 질문 · 답 · 메뉴얼 글은 어디에도 남기지 않고, 오류는 종류(status)만 화면에 준다
@@ -17,8 +18,25 @@ const FAILS = 3
 /** 물은 사람은 170초면 떠난다(AC-13005.5). 이보다 오래된 질문은 놓는다 */
 const HOLD_MS = 180_000
 const AI_TRIES = 2
+/** 서버가 받는 답 길이 */
+const ANSWER_MAX = 1000
 
 const NONE: Verdict = { kind: 'none', answer: '', cites: [] }
+
+const NEAR = 3
+
+/** 준 글에서 질문과 뜻이 가장 가까운 문장들. 뜻을 못 재면 빈 목록 */
+async function nearLines(qvec: Int8Array | null, picked: readonly IndexedSection[], ai: Ollama): Promise<string[]> {
+  if (qvec === null) return []
+  const lines = picked.flatMap((s) => sentences(s.body).filter((l) => !callsAi(l)).map((text) => ({ text, from: `${s.title}: ${text}` })))
+  const vecs = await ai.embed(lines.map((l) => l.from)).catch(() => null)
+  if (vecs === null || vecs.length !== lines.length) return []
+  return lines
+    .map(({ text }, at) => ({ text, close: near(qvec, unpackVec(packVec(vecs[at]))) }))
+    .sort((a, b) => b.close - a.close)
+    .slice(0, NEAR)
+    .map((l) => l.text)
+}
 
 /** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict> {
@@ -30,16 +48,34 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   const picked = pick(question, qvec, sections).map(withoutOrders)
   if (picked.length === 0) return NONE
 
-  const messages = messagesOf(question, picked)
-  const reply =
-    readReply(await ai.chat(messages)) ??
+  const closest = await nearLines(qvec, picked, ai)
+  const messages = messagesOf(question, picked, closest)
+  let raw = await ai.chat(messages)
+  let reply = readReply(raw)
+  if (!reply) {
     // 같은 글을 또 주면 같은 답이 나온다. 모양을 다시 일러 준다
-    readReply(await ai.chat([...messages, { role: 'user', content: '정해 둔 모양으로 짧게 다시 써라.' }]))
+    messages.push({ role: 'user', content: '정해 둔 모양으로 짧게 다시 써라.' })
+    raw = await ai.chat(messages)
+    reply = readReply(raw)
+  }
   if (!reply) return { kind: 'check', answer: '', cites: citesOf(question, picked) }
   if (!reply.found) return NONE
   const cites = citesOf(reply.answer, picked)
-  if (strayNumbers(reply.answer, question, picked).length > 0) return { kind: 'check', answer: '', cites }
-  return { kind: 'answer', answer: reply.answer, cites }
+  const source = sourceOf(reply.line, picked)
+  // 질문과 가장 가까운 문장을 두고 다른 문장으로 답했거나 값을 물었는데 값이 없으면, 다른 이야기일 수 있다. 한 번 되묻는다
+  if (source && ((closest.length > 0 && !source.quotes.includes(closest[0])) || noPrice(question, reply.answer))) {
+    const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line)]
+    if (!readSame(await ai.chat(again, 'same'))) return { kind: 'check', answer: '', cites: [source] }
+  }
+  if (strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked)) return { kind: 'check', answer: '', cites }
+  // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
+  if (flippedNot(reply.answer, picked) || lostNot(reply.answer, source?.quotes ?? []))
+    return source ? { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${source.quotes.join(' ')}”`, cites: [source] } : { kind: 'check', answer: '', cites }
+  // 작은 모델이 빠뜨린 조건은 다시 묻지 않고 원문을 그대로 덧붙인다
+  const missed = missedLine(reply.answer, picked)
+  const full = `${reply.answer}\n메뉴얼에는 이 말도 있어요: “${missed}”`
+  if (missed === null || full.length > ANSWER_MAX) return { kind: 'answer', answer: reply.answer, cites }
+  return { kind: 'answer', answer: full, cites: citesOf(full, picked) }
 }
 
 class AiError extends Error {}

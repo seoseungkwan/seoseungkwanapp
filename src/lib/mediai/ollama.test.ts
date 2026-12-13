@@ -46,7 +46,13 @@ describe('AC-13003.2 이 컴퓨터의 AI만 부른다', () => {
       options: { temperature: 0, num_ctx: 4096, num_predict: 300 },
       messages,
     })
-    expect(calls[0].body.format).toMatchObject({ type: 'object', required: ['found', 'answer'] })
+    expect(calls[0].body.format).toMatchObject({ type: 'object', required: ['line', 'found', 'answer'] })
+  })
+
+  it('AC-13003.3: 되물을 때는 맞다 · 아니다만 쓰는 모양으로 묶는다', async () => {
+    const { ai, calls } = fake(() => ({ json: { message: { content: '{"same":true}' } } }))
+    expect(await ai.chat([{ role: 'user', content: '맞나요' }], 'same')).toBe('{"same":true}')
+    expect(calls[0].body.format).toEqual({ type: 'object', properties: { same: { type: 'boolean' } }, required: ['same'] })
   })
 
   it('AC-13003.2: 찾기 값은 bge-m3로 만들고 개수와 모양이 맞을 때만 준다', async () => {

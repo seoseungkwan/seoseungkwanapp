@@ -88,6 +88,31 @@ describe('AC-13003.1 pick: AI에게 줄 꼭지 고르기', () => {
     expect(FEED_LIMIT).toBe(1000)
   })
 
+  // 첫 축과 이만큼 가까운 벡터
+  const close = (cos: number) => unpackVec(packVec([cos, Math.sqrt(1 - cos * cos), 0, 0, 0, 0, 0, 0]))
+  const bone: IndexedSection = { id: 'bone', title: '골밀도 검사', body: '골밀도 검사는 15분쯤 걸린다. 굶지 않아도 된다.', vec: close(1) }
+  const price: IndexedSection = {
+    id: 'price',
+    title: '가격표',
+    body: '항목: 목발 한 쌍, 가격: 2만 원\n항목: 골밀도 검사, 가격: 4만 5천 원\n항목: 팔걸이, 가격: 8천 원',
+    vec: close(0.5),
+  }
+  const others = indexed().map((s) => ({ ...s, vec: axis(7) }))
+
+  it('AC-13003.1: 맨 앞만큼 가깝지 않아도 물은 말이 그대로 있는 줄은 그 줄만 원문 그대로 준다', () => {
+    const got = pick('골밀도 검사 얼마나 걸리고 얼마예요', axis(0), [...others, price, bone])
+    expect(got.map((s) => s.id)).toEqual(['bone', 'price'])
+    expect(got[0]).toBe(bone)
+    expect(got[1]).toEqual({ ...price, body: '항목: 골밀도 검사, 가격: 4만 5천 원' })
+  })
+
+  it('AC-13003.1: 맨 앞과 비슷하게 가까운 꼭지는 통째로 주고, 멀고 겹치는 줄도 없는 꼭지는 주지 않는다', () => {
+    const near: IndexedSection = { id: 'near', title: '골밀도 검사 준비', body: '골밀도 검사 전에는 단추가 있는 옷을 갈아입는다. 주머니를 비운다.', vec: close(0.95) }
+    const far: IndexedSection = { id: 'far', title: '유니폼', body: '유니폼은 두 벌을 준다.', vec: close(0.6) }
+    const got = pick('골밀도 검사 얼마나 걸려요', axis(0), [...others, far, near, bone])
+    expect(got).toEqual([bone, near])
+  })
+
   it('AC-13003.1: 첫 꼭지는 1,000자를 넘어도 통째로 준다', () => {
     const body = '충격파 치료 안내 글이다. '.repeat(80).slice(0, 1000)
     const got = pick('충격파 치료 안내', null, [
@@ -96,5 +121,19 @@ describe('AC-13003.1 pick: AI에게 줄 꼭지 고르기', () => {
     ])
     expect(got.map((s) => s.id)).toEqual(['big'])
     expect(got[0].body).toBe(body)
+  })
+
+  it('AC-13003.1: 뜻이 또렷하게 가까운 꼭지가 없으면(바꿔 말한 질문) 뜻이 가까운 차례로 더 준다', () => {
+    const at = (id: string, cos: number): IndexedSection => ({ id, title: `${id} 안내`, body: `${id} 글이다.`, vec: close(cos) })
+    const asked = '페이스메이커 넣었는데 해도 되나요'
+    const book = [at('a', 0.31), at('b', 0.43), at('c', 0.36), at('d', 0.2), at('e', 0.4), at('f', 0.34)]
+    expect(pick(asked, axis(0), book).map((s) => s.id)).toEqual(['b', 'e', 'c', 'f'])
+    expect(pick(asked, axis(0), [at('d', 0.2)])).toEqual([])
+    expect(pick(asked, axis(0), [at('z', 0.8), ...book]).map((s) => s.id)).toEqual(['z'])
+  })
+
+  it('AC-13003.1: 더 줄 때도 1,000자를 넘기지 않는다', () => {
+    const at = (id: string, cos: number, size: number): IndexedSection => ({ id, title: id, body: '가'.repeat(size), vec: close(cos) })
+    expect(pick('페이스메이커', axis(0), [at('a', 0.5, 600), at('b', 0.45, 500), at('c', 0.4, 300)]).map((s) => s.id)).toEqual(['a', 'c'])
   })
 })
