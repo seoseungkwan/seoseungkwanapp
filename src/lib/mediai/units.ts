@@ -20,7 +20,11 @@ const SIDE_HEAD = /걸리|담당|위치|자리|준비|보관|장소|기간|회�
 const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
 const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
 const THOUSANDS = /\d,\d{3}/
-const UNIT = /단위\s*[:：]?\s*([천만]?\s?원)/
+const UNIT = /단위\s*[:：]?\s*([십백천만]?\s?원)/
+/** 열 이름 끝에 적은 단위: 값(만 원) */
+const HEAD_UNIT = /\(([십백천만]?\s?원)\)/
+/** '116'(천 원)은 116,000원으로 읽어 보인다 */
+const TIMES: Record<string, number> = { 십원: 10, 백원: 100, 천원: 1000 }
 
 export type Cell = { head: string; text: string }
 /** 금액 자리 하나 */
@@ -61,11 +65,10 @@ export function listedOf(line: string): Cell[] | null {
 function valueOf(cell: Cell, caption: string, heads: ReadonlySet<string>): string | null {
   if (cell.text === '-' || cell.text === '') return null
   if (MONEY.test(cell.text)) return cell.text
-  const unit = (UNIT.exec(cell.head) ?? /\((천원|만원|원)\)/.exec(cell.head) ?? UNIT.exec(caption))?.[1].replace(/\s/g, '')
+  const unit = (UNIT.exec(cell.head) ?? HEAD_UNIT.exec(cell.head) ?? UNIT.exec(caption))?.[1].replace(/\s/g, '')
   const priced = PRICE_HEAD.test(cell.head)
   if (BARE.test(cell.text) && (priced || (unit && !COUNT_HEAD.test(cell.head)) || THOUSANDS.test(cell.text) || (heads.has(cell.head) && !COUNT_HEAD.test(cell.head)))) {
-    if (unit === undefined || unit === '원') return `${cell.text}원`
-    return unit === '만원' ? `${cell.text}만 원` : `${cell.text}천 원`
+    return unit === undefined || unit === '원' ? `${cell.text}원` : unit === '만원' ? `${cell.text}만 원` : `${cell.text.replace(/\d[\d,.]*/g, (n) => (Number(n.replaceAll(',', '')) * TIMES[unit]).toLocaleString('en'))}원`
   }
   // 금액 칸에 '전화 문의'처럼 글로 적은 것도 그 항목의 답이다
   return priced && !/\d/.test(cell.text) ? cell.text : null
@@ -100,7 +103,7 @@ function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], 
     return cells.flatMap((cell, i): Priced[] => {
       const value = values[i]
       if (value === null || i === 0) return []
-      const head = cell.head.replace(/\((?:단위[^)]*|천원|만원|원)\)/g, '').trim()
+      const head = cell.head.replace(/\((?:단위[^)]*|[십백천만]?\s?원)\)/g, '').trim()
       const own = [...keys.map((k) => k.text), head].join(' | ')
       // 첫 칸이 '가격'이고 열 이름이 항목인 표는 열 이름이 항목이다
       const name = items.length > 0 ? items.map((k) => k.text).join(' ') : head

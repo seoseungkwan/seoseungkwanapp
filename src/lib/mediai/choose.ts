@@ -1,0 +1,172 @@
+import { todayInKorea } from '@/lib/analytics/dates'
+import type { IndexedSection, Verdict } from '@/types/mediai'
+import { bodiesIn, isBroad, kept, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
+import { askAgain, countedIn, notFound, tellUnits } from './price'
+import { rankOf } from './rank'
+import { MONEY, pricedOf, type Priced } from './units'
+
+// 사정이 섞인 가격 질문: 로컬 AI가 금액을 가린 항목 이름에서 고르고, 고른 것을 코드가 다시 본 뒤 금액을 읽는다
+// (spec mediai design.md 5절, AC-13003.7 · AC-13003.8). 말을 알아듣는 일은 AI가, 금액과 어긋남을 보는 일은 코드가 한다
+
+/** 값이 든 꼭지 수와 항목 수. 늘리면 AI가 읽는 시간이 길어진다(1초에 45토큰쯤) */
+const HOMES = 4
+const CHOICES = 22
+const LABEL_MAX = 160
+const KINDS_MAX = 6
+
+/** 같은 표의 같은 이름이면 한 항목. 갈래(평일 · 토요일)는 이름 뒤 괄호에 함께 적는다 */
+export type Choice = { label: string; units: Priced[] }
+
+const ALL_MONEY = new RegExp(MONEY.source, 'g')
+const PLAIN_HEAD = /^(?:값|가격|금액|비용|요금|수수료|단가|받는\s?돈)$/
+const unique = <T>(list: readonly T[]) => [...new Set(list)]
+
+function groupsOf(units: readonly Priced[]): Choice[] {
+  const by = new Map<string, Priced[]>()
+  for (const unit of units) {
+    const key = keyOf({ label: '', units: [unit] })
+    by.set(key, [...(by.get(key) ?? []), unit])
+  }
+  return [...by.values()].map((group) => {
+    const [{ around, quotes, row }] = group
+    const name = row ? row.name : quotes.join(' ').replace(ALL_MONEY, '○원')
+    const kinds = unique(group.flatMap((u) => (u.row ? [...u.row.more.map((c) => c.text), u.row.head] : []))).filter((k) => k !== '' && !PLAIN_HEAD.test(k))
+    const label = `${around.split(/ > | \| /).pop()}: ${name}${kinds.length > 0 ? ` (${kinds.slice(0, KINDS_MAX).join(', ')})` : ''}`
+    return { label: label.replace(ALL_MONEY, '○원').slice(0, LABEL_MAX), units: group }
+  })
+}
+
+/** AI에게 보일 항목들. 금액이 든 꼭지만 놓고 질문에 가까운 차례로 고른다 */
+export function choicesFor(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): Choice[] {
+  const all = pricedOf(sections)
+  const priced = new Set(all.map((u) => u.section.id))
+  const out: Choice[] = []
+  for (const { section } of rankOf(question, qvec, sections.filter((s) => priced.has(s.id))).slice(0, HOMES)) {
+    const more = groupsOf(all.filter((u) => u.section.id === section.id))
+    if (out.length === 0 || out.length + more.length <= CHOICES) out.push(...more)
+  }
+  return out
+}
+
+/** 이름의 낱말. 도수 '기본' · '집중'처럼 흔한 말도 항목을 가른다 */
+const wordsOf = ({ units: [{ row, own }] }: Choice) => unique((row ? row.name : own).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '' && !PLAIN_HEAD.test(w)))
+const placeOf = ({ units: [{ around }] }: Choice) => unique(around.split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length >= 2 && !PLAIN_HEAD.test(w)))
+const keyOf = ({ units: [{ around, row, quotes }] }: Choice) => (row ? `${around}|${row.name}` : quotes.join(' '))
+/** 해 · 때를 뺀 표 이름과 항목 이름 */
+const timeless = (choice: Choice) => plainOf(keyOf(choice).replace(/(?:20)?\d\d\s?년(?:도)?|20\d\d|\d{1,2}월(?:\s?\d{1,2}일)?(?:부터|까지)?|작년|지난해|올해|내년|예전|이전|현재|지금|바뀌기\s?전|바뀐\s?뒤|[옛새]/g, '')).replace(/[^\p{L}\p{N}|]/gu, '')
+/** 이름에 있어도 무엇인지 말해 주지 않는 말 */
+const COMMON = /^(?:환자|주사|치료|검사|.)$|\d|평일|주말|요일|오전|오후|저녁|야간/u
+/** 흔한 말이지만 무엇을 받는지 정하는 말. 물은 것에 있으면 고른 항목에도 있어야 한다 */
+const TELLING = /^(?:초음파|엑스레이|mri|ct|진단서|확인서|소견서|수액|깁스)$/
+const BOTH = /이랑|랑\s|하고\s|[와과]\s|,\s|\s및\s/
+
+/** 갈래를 가르는 이름 말이 질문에 있으면 그 갈래만. '조영제 안 넣고'처럼 아니라는 말이 붙었으면 좁히지 않는다 */
+function narrowed(choice: Choice, says: (word: string) => boolean, asked: string): Choice {
+  const { units } = choice
+  if (units.length < 2) return choice
+  const words = units.map(({ row, own }) => {
+    const text = row ? [...row.more.map((c) => c.text), row.head].join(' | ') : own
+    return unique([...nounsOf(text), ...(text.match(/(?<![가-힣])(?:특대|대형|중형|소형)(?![가-힣])/g) ?? [])])
+  })
+  const sure = (w: string) => says(w) && !new RegExp(`${plainOf(w).replace(/[^\p{L}\p{N}]/gu, '')}[가-힣]{0,2}(?:안|없|빼|말|못)`, 'u').test(asked)
+  const hits = words.map((own) => own.filter((w) => sure(w) && !words.every((o) => o.includes(w))).length)
+  const most = Math.max(...hits)
+  return most === 0 ? choice : { ...choice, units: units.filter((_, i) => hits[i] === most) }
+}
+
+/** 물은 이름 바로 앞에 이 항목에 없는 이름 말이 붙어 있나(휠체어를 골랐는데 질문은 '전동 휠체어') */
+function ledByOther(asked: string, nouns: readonly string[], item: string): boolean {
+  const words = asked.split(/[^\p{L}\p{N}-]+/u).filter(Boolean)
+  return words.some((word, at) => {
+    const noun = nouns.find((n) => plainOf(word).includes(n))
+    if (noun === undefined) return false
+    const plain = plainOf(word)
+    const head = plain.slice(0, plain.indexOf(noun))
+    const before = [...head].length >= 2 ? [head] : head === '' && at > 0 ? nounsOf(words[at - 1]).filter((n) => plainOf(words[at - 1]) === plainOf(n) && !/(?:분|님|명|들)$/.test(n)) : []
+    return before.some((b) => !isBroad(b) && missing([b], item).length > 0)
+  })
+}
+
+/** AI가 고른 항목을 코드가 다시 보고 답으로. own은 답에 쓴 금액 자리(없으면 빈 목록), called는 AI가 적은 물은 것의 이름 */
+export function tellChoice(question: string, picked: readonly Choice[], all: readonly Choice[], called = ''): { verdict: Verdict; own: Priced[] } {
+  if (picked.length === 0) return { verdict: notFound(question, [], called), own: [] }
+  const asked = kept(question)
+  const plain = plainOf(asked)
+  const year = Number(todayInKorea().slice(0, 4))
+  const says = (word: string) => plain.includes(plainOf(word)) || missing([word], asked).length === 0
+  const same = (a: string) => (b: string) => plainOf(a) === plainOf(b)
+  const back = (choices: readonly Choice[]) => ({ verdict: askAgain(question, unique([...choices, ...choices.flatMap(kin)]).flatMap((c) => c.units), called), own: [] })
+  const tell = (choices: readonly Choice[]) => {
+    const own = choices.flatMap((c) => c.units)
+    return { verdict: tellUnits(question, own, called), own }
+  }
+
+  const together = BOTH.test(asked)
+  const bodies = bodiesIn(asked)
+  const fits = (unit: Priced) => {
+    const { own, told, before, around } = unit
+    const here = bodiesIn(own).length > 0 ? bodiesIn(own) : bodiesIn(around)
+    if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return false
+    const times = matchTimes(asked, [told, before, around], year)
+    return matchEvents(asked, told, `${before} | ${around}`) !== 'other' && times !== 'other' && times !== 'lacks' && !otherCount(asked, countedIn(unit))
+  }
+  /** AI가 적은 물은 것의 이름 말. '2천타 치는 것'의 '치는'은 이름이 아니다 */
+  const named = nounsOf(called).filter((n) => (!isBroad(n) || TELLING.test(plainOf(n))) && !/[는은던]$/.test(n))
+  const lacks = (choices: readonly Choice[]) => {
+    const item = choices.flatMap((c) => c.units).map((u) => `${u.own} | ${u.around} | ${u.quotes.join(' ')}`).join(' | ')
+    const pieces = item.split(/[^\p{L}\p{N}]+/u)
+    // '피검사'는 '피 · 소변 검사'처럼 나눠 적힌 것과도 같다
+    const split = (word: string) => [...word].some((_, i) => i > 0 && /^(?:주사|치료|검사)$/.test(word.slice(i)) && pieces.includes(word.slice(0, i)) && missing([word.slice(i)], item).length === 0)
+    return missing(named, item).some((word) => !split(word))
+  }
+  /** 물은 말과 이름이 하나는 겹쳐야 한다. 흔한 말(주사 · 보조기)만 같은 것은 다른 항목이다 */
+  const touches = (choice: Choice) => {
+    const { own, around, quotes, row } = choice.units[0]
+    const item = [own, around.split(/ > | \| /).pop(), ...(row ? [] : quotes)].join(' | ')
+    const nouns = unique([...nounsOf(item).map(plainOf), ...(row ? wordsOf(choice).filter((w) => !COMMON.test(w)) : [])]).filter((n) => !isBroad(n) && says(n))
+    const exact = wordsOf(choice).every((w) => TELLING.test(plainOf(w)) && says(w))
+    return (nouns.length > 0 || exact) && !ledByOther(asked, nouns, `${item} | ${around}`) && !lacks(together ? picked : [choice])
+  }
+  /** 이름의 낱말을 나눠 가졌고 질문의 조건에도 맞는 다른 항목(국문 소견서 ↔ 영문 소견서) */
+  const kin = (one: Choice) => {
+    const mine = wordsOf(one)
+    return all
+      .filter((o) => one.units[0].row && o.units[0].row && keyOf(o) !== keyOf(one) && wordsOf(o).some((w) => mine.some(same(w))))
+      .flatMap((o) => (o.units.some(fits) ? [{ ...o, units: o.units.filter(fits) }] : []))
+  }
+  let left = picked.flatMap((c) => {
+    const units = c.units.filter(fits)
+    return units.length > 0 && touches(c) ? [narrowed({ ...c, units }, says, plain)] : []
+  })
+  if (left.length === 0) {
+    // '소견서'처럼 흔한 말로만 물어 정할 수 없는 것은 되묻고, 물은 이름이 고른 것에 없거나 조건이 어긋난 것은 못 찾은 것이다
+    const items = picked.flatMap((c) => c.units).map((u) => `${u.own} | ${u.around} | ${u.row ? '' : u.quotes.join(' ')}`).join(' | ')
+    const vague = picked.some((c) => c.units.some(fits)) && (called === '' ? nounsOf(asked).every(isBroad) : missing(nounsOf(called), items).length === 0)
+    return vague ? back(picked) : { verdict: notFound(question, picked.flatMap((c) => c.units), called), own: [] }
+  }
+
+  // 한 꼭지의 이어진 문장(10시까지는 무료, 그 뒤에는 얼마)은 함께 보인다
+  const oneText = left.every((c) => !c.units[0].row && c.units[0].section.id === left[0].units[0].section.id)
+  if (left.length > 1 && oneText) return tell(left)
+  if (left.length > 1) {
+    // 이름에 물은 말이 든 것만 남긴다. 둘을 함께 물었으면 나란히 답한다
+    const words = left.map(wordsOf)
+    const hits = words.map((own) => own.filter((w) => [...w].length >= 2 && says(w) && !words.every((o) => o.some((x) => plainOf(x) === plainOf(w)))).length)
+    if (together && hits.filter((h) => h > 0).length > 1) return tell(left.filter((_, i) => hits[i] > 0))
+    const most = Math.max(...hits)
+    if (most > 0) left = left.filter((_, i) => hits[i] === most)
+    if (left.length > 1) return back(left)
+  }
+  const [one] = left
+  // 이름이 닮은 다른 항목이 있는데 물은 말로 가를 수 없으면 되묻는다
+  const twins = kin(one).filter((o) => {
+    // '소견서'를 물었고 바로 그 이름을 골랐으면, 묻지 않은 말이 더 붙은 '영문 소견서'와 헷갈린 것이 아니다
+    const more = wordsOf(o).filter((w) => !wordsOf(one).some(same(w)))
+    if (more.length > 0 && wordsOf(one).every((w) => wordsOf(o).some(same(w)))) return more.some(says)
+    const theirs = [...wordsOf(o), ...placeOf(o)]
+    return ![...wordsOf(one), ...placeOf(one)].filter((w) => !theirs.some(same(w))).some(says)
+  })
+  // 해나 때만 다른 표의 같은 이름이면 표 이름을 붙여 함께 보인다
+  const when = twins.every((o) => timeless(o) === timeless(one))
+  return when ? tell([one, ...twins.map((o) => narrowed(o, says, plain))]) : back([one])
+}

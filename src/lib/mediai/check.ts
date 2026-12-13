@@ -290,3 +290,10 @@ export function missedLine(answer: string, picked: readonly IndexedSection[]): s
   const said = (line: Map<string, number>) => share(line, whole) >= SAID * weigh(line.keys())
   return lines.find((line, at) => at > 0 && FOLLOWS.test(line) && !callsAi(line) && used(made[at - 1]) && !said(made[at])) ?? null
 }
+
+const BLAME = /틀렸|틀린|틀려요|잘못\s?(?:알|아|들)/
+/** 작은 모델이 '늦게 연다는 말은 틀렸어요'처럼 물은 사람의 말을 틀렸다고 지어 덧붙인 문장을 뺀다. 메뉴얼에 그런 말이 있으면 그대로 둔다 */
+export function withoutBlame(answer: string, picked: readonly IndexedSection[]): string {
+  if (!BLAME.test(answer) || picked.some((s) => BLAME.test(s.body))) return answer
+  return sentences(answer).filter((s) => BLAME.test(s)).reduce((left, s) => left.replace(s, ''), answer).trim()
+}

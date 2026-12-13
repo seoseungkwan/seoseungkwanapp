@@ -83,36 +83,37 @@ export const sameOf = (question: string, line: string): ChatMessage => ({
   content: `네가 고른 문장이 맞는지 따져 본다.\n질문: ${plain(question)}\n고른 문장: ${plain(line)}\n고른 문장이 질문에서 물은 바로 그 일을 정해 둔 것이면 same을 true로, 다른 서류 · 다른 물건 · 다른 치료 · 다른 시각 · 다른 사람의 이야기면 false로 한다.`,
 })
 
-const PICK_NAME = `병원 직원이 값을 물었다. 무엇의 값을 묻는지 이름만 뽑아라.
-- 질문에 있는 말만 쓴다. 다른 이름으로 바꾸거나 없는 말을 더하지 않는다.
-- 종류를 가르는 말은 이름에 남긴다: 부위(어깨), 종류(집중형, 영문), 시간과 횟수(50분, 10회), 요일(토요일), 취소, 변경.
-- 환자 사정, 부탁하는 말, 이유, 물어보는 말은 뺀다.
-- 아닌 것이라고 한 말(말고, 아니고)은 뺀다.
-- 값을 묻는 것이 둘이면 둘로 나눈다. 하나에 여러 말이 붙은 것은 나누지 않는다.
-예) 손목이 아프다고 오신 분인데 체외충격파 한번 받으면 얼마에요 → {"items":["체외충격파 한번"]}
-예) 보호자가 전화해서 진단서 영어로 된 거 얼마냐는데요 → {"items":["진단서 영어로 된 거"]}
-예) 토욜에 물리치료랑 주사 얼마 → {"items":["토욜 물리치료","토욜 주사"]}
-예) 주사 얼마예요 → {"items":["주사"]}`
+const CHOOSE = `병원 직원이 값을 물었다. 목록은 병원 메뉴얼에 값이 적힌 항목들이다. 금액은 ○원으로 가렸다.
+asked: 무엇의 값을 묻는지 짧게 적는다.
+picks: 목록에서 그 항목의 번호를 적는다.
+- 말이 달라도 같은 것이면 고른다(엠알아이 = MRI, 옮기다 = 변경, 떼다 = 발급).
+- 비슷해도 다른 것이면 고르지 않는다(독감 주사와 폐렴 주사, 취소와 변경, 첫 발급과 재발급, 무릎과 발목, 사는 것과 빌리는 것).
+- 질문만으로 하나로 정할 수 없으면 맞을 수 있는 항목을 모두 고른다.
+- 맞는 항목이 없으면 빈 목록을 낸다. 비슷한 것을 대신 고르지 않는다.`
 
-/** 값을 물은 항목 이름만 뽑게 하는 글. 메뉴얼의 줄은 보이지 않는다(닮은 줄에 끌려가지 않게) */
-export const itemsOf = (question: string): ChatMessage[] => [
-  { role: 'system', content: PICK_NAME },
-  { role: 'user', content: `질문: ${plain(question)}` },
+/** 값을 물은 항목을 금액을 가린 이름 목록에서 번호로 고르게 하는 글 */
+export const choiceOf = (question: string, labels: readonly string[]): ChatMessage[] => [
+  { role: 'system', content: CHOOSE },
+  { role: 'user', content: `목록:\n${labels.map((l, i) => `${i + 1}. ${plain(l)}`).join('\n')}\n\n질문: ${plain(question)}` },
 ]
 
-/** 이름 하나의 낱말 수. 넘으면 이름이 아니라 질문을 옮겨 적은 것이다 */
-const NAME_WORDS = 7
-/** 뽑은 이름들. 질문에 없는 말이 든 이름은 버린다 */
-export function readItems(raw: string, question: string): string[] {
-  let items: unknown
+/** 답 글에 쓸 이름의 글자 수. 넘으면 이름이 아니라 질문을 옮겨 적은 것이다 */
+const NAME_MAX = 16
+const PRICE_TAIL = /(?:^|의\s*|\s+)(?:값|가격|금액|비용|요금|단가)(?:을|를)?\s*(?:묻\S*)?[.]?$/
+/** 고른 번호를 목록의 자리(0부터)로. 목록 밖 번호와 깨진 답은 버리고, 질문에 없는 말로 지은 이름은 쓰지 않는다 */
+export function readChoice(raw: string, count: number, question: string): { asked: string; picks: number[] } {
+  let data: unknown
   try {
-    items = (JSON.parse(raw) as { items?: unknown }).items
+    data = JSON.parse(raw)
   } catch {
-    return []
+    data = null
   }
-  if (!Array.isArray(items)) return []
-  const found = items.flatMap((item) => (typeof item === 'string' && item.trim().split(/\s+/).length <= NAME_WORDS ? [wordsIn(item, question)] : []))
-  return [...new Set(found.filter((item) => item !== null))]
+  const { asked, picks } = (typeof data === 'object' && data !== null ? data : {}) as { asked?: unknown; picks?: unknown }
+  const name = typeof asked === 'string' ? (wordsIn(asked.trim().replace(PRICE_TAIL, ''), question) ?? '') : ''
+  return {
+    asked: [...name].length <= NAME_MAX ? name : '',
+    picks: Array.isArray(picks) ? [...new Set(picks.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= count))].map((n) => n - 1) : [],
+  }
 }
 
 /** 되물은 답. 깨졌으면 아니라고 본다 */

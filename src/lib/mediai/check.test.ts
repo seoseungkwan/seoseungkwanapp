@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
+import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
 
 // 답 검사: 메뉴얼에 없는 숫자 막기 · 근거 문장 고르기 (spec mediai design.md 5절)
 
 const sec = (body: string, id = 's1', title = '안내'): IndexedSection => ({ id, title, body, vec: null })
 const stray = (answer: string, body: string, question = '물음') => strayNumbers(answer, question, [sec(body)])
+
+describe('AC-13003.2 withoutBlame: 메뉴얼에 없는데 물은 사람이 틀렸다고 한 문장', () => {
+  const book = [sec('목요일은 오전 10시 30분에 진료를 시작한다.')]
+  it('AC-13003.2: 그 문장만 빼고, 메뉴얼에 적힌 말이면 그대로 둔다', () => {
+    expect(withoutBlame('목요일은 10시 30분에 시작해요. 늦게 연다는 말은 틀렸어요.', book)).toBe('목요일은 10시 30분에 시작해요.')
+    expect(withoutBlame('늦게 연다고 아신 건 잘못 알고 계신 거예요.', book)).toBe('')
+    expect(withoutBlame('주민번호가 틀렸으면 다시 적어요.', [sec('주민번호가 틀렸으면 다시 적는다.')])).toBe('주민번호가 틀렸으면 다시 적어요.')
+    expect(withoutBlame('목요일은 10시 30분에 시작해요.\n점심은 1시예요.', book)).toBe('목요일은 10시 30분에 시작해요.\n점심은 1시예요.')
+  })
+})
 
 describe('AC-13003.3 strayNumbers: 꼭지에도 질문에도 없는 숫자', () => {
   it('AC-13003.3: 숫자는 있지만 단위가 바뀐 시각 · 날은 없는 숫자로 본다', () => {

@@ -12,7 +12,7 @@ const COUNTED = new RegExp(`(?<![가-힣])(${NATIVE})(?:\\s?(번|회|차례|시�
 /** 1:1 · 2대1. 시각(1:10)은 아니다 */
 const ONE_TO_ONE = /(?<![\d:])([1-4])\s?[:：대]\s?1(?![\d:])/g
 /** '열 번' → '10번', '1:1' → '일대일' */
-export const countUp = (text: string) => text.replace(COUNTED, (_, n: string, a?: string, b?: string) => `${COUNT[n]}${a ?? b}`).replace(ONE_TO_ONE, (_, n: string) => `${' 일이삼사'[Number(n)]}대일`)
+export const countUp = (text: string) => text.replace(/(?<![가-힣])반\s?년/g, '6개월').replace(COUNTED, (_, n: string, a?: string, b?: string) => `${COUNT[n]}${a ?? b}`).replace(ONE_TO_ONE, (_, n: string) => `${' 일이삼사'[Number(n)]}대일`)
 
 /** 누구나 같은 것으로 아는 말. 왼쪽 말로 맞춘다 */
 const SAME: [to: string, from: RegExp][] = [
@@ -100,7 +100,7 @@ const feeless = (word: string) => {
   return name !== undefined && !NOT_FEE.test(name + end) ? name : word
 }
 // '얼마나 걸려요' · '얼마 만에'는 시간이다
-const HOW_MUCH = /얼마(?!\s?(?:만에|동안|뒤|전|지나|안))(?!나)|얼마나\s?(?:해|하|들|드|내|낼|받|나와|나오|비싸|줘|주)|얼만(?!큼)|몇\s?(?:만|천|백)\s?원?|몇\s?원|(?:무료|공짜|유료)(?:예요|에요|인가|인지|야|죠|지요|\s?맞|\s?[?]|$)|돈\s?(?:을\s?)?(?:받|내야|드|들)|본인\s?부담금|위약금|보증금|위로금/
+const HOW_MUCH = /얼마(?!\s?(?:만에|동안|뒤|전|지나|안(?!내)))(?!나)|얼마나\s?(?:해|하|들|드|내|낼|받|나와|나오|비싸|줘|주)|얼만(?!큼)|몇\s?(?:만|천|백)\s?원?|몇\s?원|(?:무료|공짜|유료)(?:예요|에요|인가|인지|야|죠|지요|\s?맞|\s?[?]|$)|돈\s?(?:을\s?)?(?:받|내야|드|들)|본인\s?부담금|위약금|보증금|위로금/
 const PRICE_WORD = new RegExp(`(?:${PRICE})|(?:치료|검사|주차|진료|입원|수술|시술|접종|주사|촬영|발급|재료|대여|배송)(?:비|료)(?![가-힣]*\\s?보험)`)
 // '금액이 다르게 나왔대요' · '치료비 카드로 나눠 내도 돼요' · '비용 처리 어떻게 해요'는 가격을 묻는 것이 아니다
 const NOT_PRICE = /카드|현금|계좌|나눠|분할|할부|다르|잘못|틀리|안\s?맞|처리|영수|환불해|돌려|왜|차이|설명해|[해내아어여줘와워]도\s?(?:돼|되|괜찮)|(?:받|내|적|쓰|올리|고치)(?:나요|아요|어요|는지|는\s?법)|어떻게\s?(?:내|받|적|쓰|처리)/
@@ -113,7 +113,7 @@ export function asksPrice(question: string): boolean {
 const ALSO_ASKS = /며칠|언제|어디|누가|누구|몇\s?(?:시|번|명|개|장|일|주|살|세|달|회|분)|필요|순서|얼마나\s?(?:걸|기다|자주|오래|있)|얼마\s?만에|왜|차이|달라(?:요|지|[?]|$)|다른가/
 /** 값 말고 다른 것도 분명히 묻나. 뒤에 붙인 사정(지금 전화 와있어요)은 묻는 것이 아니다 */
 export const asksAlso = (question: string): boolean =>
-  ALSO_ASKS.test(question) || (question.match(/[^?]+(?=[?])/g) ?? []).some((one) => !asksPrice(one) && nounsOf(one).length > 0)
+  ALSO_ASKS.test(question) || (question.match(/[^?]+(?=[?])/g) ?? []).some((one) => !asksPrice(one) && !/(?:받|내)[가-힣]{0,2}\s?(?:거|것|게)?\s?(?:맞|되|돼)[가-힣]*\s*$/.test(one) && nounsOf(one).length > 0)
 
 /** 값과 함께 다른 것(며칠 · 어디 · 몇 명)도 묻나 */
 export function asksMore(question: string): boolean {
@@ -128,11 +128,12 @@ export function asksMore(question: string): boolean {
 const NOISE = new Set(
   ('그냥 오늘 내일 어제 이번 저번 다음 좀 다 전부 총 모두 대략 정도 쯤 보통 원래 혹시 그럼 그러면 근데 그런데 그리고 또 다시 더 각각 둘 둘다 하나 얼른 빨리 빨리좀 바로 만약 딱 막 꼭 제일 아무 이러면 그러니까 이제 ' +
     '저기요 저기 여기 거기 이거 그거 저거 이건 그건 거 것 걸 건 게 수 때 뭐 뭐지 무슨 어떤 어느 우리 저희 제가 내가 저 나 님 씨 요 네 ' +
+    '아예 진짜 정말 방금 아까 다들 무조건 약간 대충 아마 계속 일단 당장 직접 요새 역시 완전 실제로 항상 늘 자주 가끔 잠깐 잠시 갑자기 급하게 어차피 아무튼 그래서 혹시나 이왕 겨우 벌써 아직 이미 정확히 정확하게 대체 도대체 지난번 지난번에 나중 나중에 ' +
     '미리 같이 따로 대신 없이 넘게 하루 매달 매월 어떻게 전 후 뒤 앞 안 밖 중 차 곳 똑같은걸로 똑같은 새로 새 ' +
     '메뉴얼 매뉴얼 기준 원 만원 천원 돈 안내 문의 질문 결제 수납 청구 확인 설명 궁금 인당 장당 개당 번당 회당 건강보험 부위 부탁 예방 발급 예약 시간 이용 사용 부담금 본인부담금 본인부담 연락 병원 의원 종류 항목 관련 안내문 가격표 표 이름').split(' '),
 )
 /** 사람을 부르는 말. 뒤에 토씨나 '인데'가 붙어도 항목이 아니다 */
-const PERSON = /^(?:환자|손님|분|사람|본인|직원|거|것|원장님?|선생님?|실장님?|팀장님?|데스크|창구|전화|보호자|엄마|아빠|어머니|아버지|친구|담당자)(?:분|들|님)*(?:인데|이신데|이라서?|이라고|이랑|에게|한테|께서|께|이|가|은|는|을|를|도|로|으로|요)+$|^(?:환자|손님|환자분|손님분|본인|전화)$/
+const PERSON = /^(?:환자|손님|분|사람|본인|직원|거|것|원장님?|선생님?|실장님?|팀장님?|데스크|창구|전화|보호자|엄마|아빠|어머니|아버지|어머|아버|아저씨|아주머니|남편|아내|가족|친구|담당자|그|저|이)(?:분|들|님)*(?:인데|이신데|이라서?|이라고|이랑|에게|한테|께서|께|이|가|은|는|을|를|도|로|으로|요)+$|^(?:환자|손님|환자분|손님분|본인|전화)$/
 /** 어디 · 언제처럼 묻는 말 */
 const WHICH = /^(?:어디|언제|누가|누구|며칠|왜|어떻|어떡|어때|무엇|뭘|뭔|얼마)/
 /** 부탁하거나 묻는 움직임 말 */
@@ -302,8 +303,6 @@ export function askedItem(question: string, known: (word: string) => boolean = (
   }
 }
 
-/** 빈칸을 달리 적어도 질문에서 그 글을 찾는 식 */
-const loose = (text: string) => new RegExp([...text.replace(/\s+/g, '')].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&')).join('\\s*'), 'u')
 /** 로컬 AI가 뽑은 이름에서 질문에 있는 말만. 질문에 없는 이름을 지어냈으면 null */
 export function wordsIn(item: string, question: string): string | null {
   const where = plainOf(question).replaceAll('|', '')
@@ -315,32 +314,6 @@ export function wordsIn(item: string, question: string): string | null {
   }
   return words.length > 0 ? words.join(' ') : null
 }
-/** 질문에서 그 이름에 빈칸만 두고 붙은 이름 말을 채운다(깁스 ← 깁스 신발 · 교통사고 도수치료). AI가 종류를 빠뜨려도 다른 항목의 값으로 답하지 않게 */
-export function widened(item: string, question: string, known: (word: string) => boolean): string {
-  const at = loose(item).exec(question)
-  if (!at) return item
-  const bare = (word: string) => {
-    const piece = pieceOf(word, known)
-    return piece.as === 'name' ? (bareOf(word) === word ? 'on' : 'end') : ''
-  }
-  let [left, right] = [at.index, at.index + at[0].length]
-  while (!/[은는이가을를도만로에]$/.test(question.slice(left, right)) || WHOLE.test(question.slice(left, right))) {
-    const next = /^\s+([\p{L}\p{N}]+)/u.exec(question.slice(right))
-    const how = next ? bare(next[1]) : ''
-    if (how === '') break
-    right += next![0].length
-    if (how === 'end') break
-  }
-  for (;;) {
-    const before = /([\p{L}\p{N}]+)\s+$/u.exec(question.slice(0, left))
-    if (!before || bare(before[1]) !== 'on') break
-    left -= before[0].length
-  }
-  return question.slice(left, right).trim()
-}
-/** 질문에서 그 이름을 뺀 글 */
-export const without = (question: string, item: string) => question.replace(loose(item), ' ')
-
 // ── 항목 이름의 생김새 ─────────────────────────────────
 
 /** 이름에 붙는 조건 · 흔한 말. 이것만 다르면 같은 항목이다 */
@@ -385,7 +358,7 @@ const CHILD = /어린이|소아|아동|초등학생|초등생|(?<![가-힣])(?:�
 /** free면 근거에 그 말이 없어도 된다(평일 · 어른은 보통 값이다) */
 type Side = { is: RegExp; free?: boolean }
 const TIMES: Side[][] = [
-  [{ is: /평일|주중|월\s?[~∼-]\s?금/, free: true }, { is: SAT }, { is: SUN }],
+  [{ is: /평일|주중|월\s?[~∼-]\s?금|[월화수목금](?:요일|욜)/, free: true }, { is: SAT }, { is: SUN }],
   [{ is: /어른|성인/, free: true }, { is: CHILD }, { is: /청소년|중학생|고등학생/ }],
   [{ is: /초진|처음\s?(?:온|오|이)|첫\s?(?:방문|진료)/ }, { is: /재진|두\s?번째/ }],
   [{ is: /처음|(?<![가-힣])첨(?![가-힣])|첫\s?(?:번|장|회)/, free: true }, { is: /(?:두|세|[23])\s?번째|(?<![가-힣])또(?![가-힣])|다시|재발급|한\s?번\s?더|다음\s?장/, free: true }],
@@ -404,13 +377,13 @@ const sidesIn = (dim: readonly Side[], text: string) => dim.filter((s) => s.is.t
 function ageOf(text: string, year: number): 'old' | 'new' | '' {
   const [old, now] = [OLD.test(text), NEW.test(text)]
   if (old !== now) return old ? 'old' : 'new'
-  const years = [...text.matchAll(/(?<!\d)(?:20)?(2\d)\s?년/g)].map((m) => 2000 + Number(m[1]))
+  const years = [...text.matchAll(/(?<!\d)(?:20)?(2\d)\s?년|(?<![\d,.])20(2\d)(?![\d,.]|\s?(?:원|타|회|번|분))/g)].map((m) => 2000 + Number(m[1] ?? m[2]))
   if (old || years.length === 0) return ''
   return Math.max(...years) < year ? 'old' : Math.min(...years) >= year ? 'new' : ''
 }
 
 const MEASURE =
-  /(\d+)(?:\s?[~∼-]\s?(\d+))?\s?(분|시간|회|번(?!째)|차례|개월|달|주(?!사|차)|일|장|개|통|부위|군데|곳|명|cc|ml|mg|cm|켤레|쌍|단계|급|가(?!지)|호|차(?!트))(?:짜리|권)?\s?(부터|이상|초과|넘|까지|이하|미만|에(?=\s?(?:약\s)?[\d일이삼사오육칠팔구백천만])|당|마다)?/g
+  /(\d+)(?:\s?[~∼-]\s?(\d+))?\s?(분|시간|회|번(?!째)|차례|개월|달|주(?!사|차)|일|장|개|통|부위|군데|곳|명|cc|ml|mg|cm|켤레|쌍|단계|급|가(?!지)|호|차(?!트))(?:짜리|권)?\s?(부터|이상|초과|넘|까지|이하|미만|에(?=\s?(?:약\s)?[\d일이삼사오육칠팔구백천만])(?!\s?\d+\s?(?:회|번))|당|마다)?/g
 const UNITS: Record<string, string> = { 시간: '분', 번: '회', 차례: '회', 군데: '부위', 곳: '부위', 달: '개월' }
 /** 글에 든 셈의 폭: 60분 → 60~60, 6장부터 → 6~, 5장까지 → ~5 */
 export const measuresIn = (text: string) =>
@@ -481,7 +454,7 @@ const EVENTS: Event[] = [
   { is: /위약금|벌금/, ask: /위약금|벌금/, kin: /취소|노쇼|(?<![가-힣])안\s?(?:오|왔|온)|연락\s?없이|당일/ },
   { is: /재발급|다시\s?(?:떼|뽑|발급|만들)/, ask: /재발급|다시\s?(?:떼|뽑|발급|만들)|똑같은|1장\s?더/, kin: /분실|잃어|다음\s?장|(?:2|두)\s?(?:번째\s)?장/ },
   { is: /분실|잃어버/, ask: /분실|잃어버/, kin: /재발급|다시/ },
-  { is: /(?:예약|시간|날짜|일정)\S*\s?(?:변경|바꾸|바꿔|옮기|미루)|변경(?:하면|할\s?때|\s?수수료|\s?비용)|(?:당일|전날)\s?변경/, ask: /(?:예약|시간|날짜|일정)\S*\s?(?:변경|바꾸|바꿔|옮기|미루)|변경(?:하|할|해|\s?수수료|\s?비용)/, kin: /변경|바꾸/ },
+  { is: /(?:예약|시간|날짜|일정)\S*\s?(?:변경|바꾸|바꿔|바꿀|옮기|옮겨|옮길|미루|미뤄|미룰)|(?:옮김|미룸)\s?(?:비|값)|변경(?:하면|할\s?때|\s?수수료|\s?비용)|(?:당일|전날)\s?변경/, ask: /(?:예약|시간|날짜|일정)\S*\s?(?:변경|바꾸|바꿔|바꿀|바꾼)|옮기|옮겨|옮길|옮긴|옮김|미루|미뤄|미룰|미룬|변경(?:하|할|해|\s?수수료|\s?비용)/, kin: /변경|바꾸/ },
   { is: /지각|늦으면|늦게\s?(?:오|온)/, ask: /지각/ },
   { is: /파손|깨뜨|망가/, ask: /파손|망가/ },
   { is: /환불|돌려\s?(?:준다|드린다|주는)/, ask: /환불|돌려\s?(?:받|줘)/, kin: /해지|환불|돌려/ },
@@ -490,7 +463,7 @@ const EVENTS: Event[] = [
   { is: /더\s?(?:받|낸|내야)|추가(?:로|되|된|금)|추가\s?(?:비용|요금)/, ask: /추가/, kin: /넘|초과|더/ },
   { is: /지원금|지원액|보조금/, ask: /지원금|지원액|보조금/, kin: /지원/ },
   { is: /인센티브|수당/, ask: /인센티브|수당/ },
-  { is: /대여|빌려|빌릴|빌리|렌탈/, ask: /대여|빌려|빌릴|빌리|렌탈/, mild: true },
+  { is: /(?<![싶한된할될는은던난간온신인운란])대여|빌려|빌릴|빌리|렌탈/, ask: /(?<![싶한된할될는은던난간온신인운란])대여|빌려|빌릴|빌리|렌탈/, mild: true },
   { is: /보증금/, ask: /보증금/, kin: /대여|빌/, mild: true },
   { is: /택배|우편|등기/, ask: /택배|우편|등기/ },
   { is: /직원(?:은|의|용|\s|$)/, ask: /직원|식구/, mild: true },

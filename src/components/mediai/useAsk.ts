@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { asksPrice } from '@/lib/mediai/item'
-import { priceAnswer, priceFallback } from '@/lib/mediai/price'
+import { isPlainAsk, priceAnswer, priceFallback } from '@/lib/mediai/price'
 import { findByWords } from '@/lib/mediai/rank'
 import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/storage/mediai'
 import { privacyProblem } from '@/lib/worklog/notes'
@@ -187,10 +187,10 @@ export function useAsk(onPower: (on: boolean) => void) {
       return
     }
     if (mine !== turn.current) return
-    // 가격은 AI 없이도 코드가 읽는다. 글자로 찾은 원문에는 다른 항목의 금액이 섞여 있을 수 있다
+    // 짧은 가격 질문은 AI 없이도 코드가 읽고, 사정이 섞인 질문은 금액 없이 이름만 보인다. 글자로 찾은 원문에는 다른 항목의 금액이 섞여 있을 수 있다
     if (asksPrice(question)) {
       const book = list.map((section) => ({ ...section, vec: null }))
-      const { kind, answer, cites } = priceAnswer(question, book) ?? priceFallback(question, book)
+      const { kind, answer, cites } = (isPlainAsk(question, book) ? priceAnswer(question, book) : null) ?? priceFallback(question, book)
       return show({ step: kind, text: answer, paper: kind === 'ask' ? 'blank' : papersOf(list, cites) })
     }
     const found = findByWords(question, list).map((section) => ({ id: section.id, quotes: [] }))

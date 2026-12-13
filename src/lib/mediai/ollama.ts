@@ -16,9 +16,13 @@ const REPLY_SHAPE = {
 }
 /** 고른 문장이 맞나 되물을 때의 모양(prompt.ts readSame) */
 const SAME_SHAPE = { type: 'object', properties: { same: { type: 'boolean' } }, required: ['same'] }
-/** 값을 물은 항목 이름을 뽑을 때의 모양(prompt.ts readItems) */
-const ITEMS_SHAPE = { type: 'object', properties: { items: { type: 'array', items: { type: 'string' }, maxItems: 3 } }, required: ['items'] }
-const SHAPES = { reply: REPLY_SHAPE, same: SAME_SHAPE, items: ITEMS_SHAPE }
+/** 금액을 가린 항목 이름에서 번호를 고를 때의 모양(prompt.ts readChoice) */
+const CHOICE_SHAPE = {
+  type: 'object',
+  properties: { asked: { type: 'string', maxLength: 40 }, picks: { type: 'array', items: { type: 'integer' }, maxItems: 5 } },
+  required: ['asked', 'picks'],
+}
+const SHAPES = { reply: REPLY_SHAPE, same: SAME_SHAPE, choice: CHOICE_SHAPE }
 const LOOK_MS = 5_000
 /** 모델이 처음 올라오는 30초쯤을 더한 한도 */
 const WORK_MS = 120_000

@@ -114,19 +114,23 @@ function lineShares(asked: Asked, body: string): { text: string; share: number }
   })
 }
 
-/** AI에게 줄 꼭지: 뜻 + 글자 차례로 4개 · 1,000자까지. 모두 멀면 빈 목록.
- *  맨 앞과 비슷하게 가까운 꼭지만 통째로 주고, 나머지는 질문과 겹치는 줄만 준다(읽는 시간이 답 시간의 반이 넘는다) */
-export function pick(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): IndexedSection[] {
+/** 뜻 + 글자 점수 차례. 찾기 값이 아직 없는 꼭지는 글자만으로 본다 */
+export function rankOf(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): { section: IndexedSection; score: number }[] {
   const words = new Map(wordRank(question, sections).map((r) => [r.id, part(r.score, 0, WORDS_FULL)]))
-  const asked = askedOf(question, sections)
-  const scored = sections
+  return sections
     .map((section) => {
       const word = words.get(section.id) ?? 0
-      // 찾기 값이 아직 없는 꼭지는 글자만으로 본다
       const usable = qvec !== null && section.vec !== null && section.vec.length === qvec.length
       return { section, score: usable ? MEANING * part(near(qvec, section.vec!), FAR, CLOSE) + (1 - MEANING) * word : word }
     })
     .sort((a, b) => b.score - a.score)
+}
+
+/** AI에게 줄 꼭지: 뜻 + 글자 차례로 4개 · 1,000자까지. 모두 멀면 빈 목록.
+ *  맨 앞과 비슷하게 가까운 꼭지만 통째로 주고, 나머지는 질문과 겹치는 줄만 준다(읽는 시간이 답 시간의 반이 넘는다) */
+export function pick(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): IndexedSection[] {
+  const asked = askedOf(question, sections)
+  const scored = rankOf(question, qvec, sections)
   const top = scored[0]?.score ?? 0
   const picked: IndexedSection[] = []
   let size = 0

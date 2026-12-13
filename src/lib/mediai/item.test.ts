@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askedItem, asksMore, asksPrice, extraOf, matchEvents, matchTimes, missing, nounsOf, otherSide } from './item'
+import { askedItem, asksAlso, asksMore, asksPrice, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide } from './item'
 
 // 질문이 묻는 항목 · 조건 · 일과 짝말 (spec mediai design.md 5절)
 
@@ -108,6 +108,44 @@ describe('AC-13003.7 matchTimes · matchEvents: 조건과 일', () => {
     ['독감 주사 얼마', '독감 주사 지원금 2만 원', 'other'],
   ])('AC-13003.7: %s ↔ %s → %s', (q, own, out) => {
     expect(matchEvents(q, own, '')).toBe(out)
+  })
+})
+
+describe('AC-13003.7 처음 보는 말투(닮은 항목 시험 3차)', () => {
+  it('AC-13003.7: 받는 게 맞냐고 덧붙인 것은 다른 것을 묻는 게 아니다', () => {
+    expect(asksAlso('스타킹 취소해달래요 배송비 받는거 맞죠? 얼마')).toBe(false)
+    expect(asksAlso('소견서 떼면 돈 받아도 되죠? 얼마예요')).toBe(false)
+    expect(asksAlso('소견서 바로 떼 드릴 수 있죠? 얼마예요')).toBe(true)
+  })
+
+  it('AC-13003.7: 힘주는 말 · 때를 이르는 말 · 사람을 가리키는 말은 항목 이름이 아니다', () => {
+    for (const w of ['아예', '진짜', '방금', '일단', '갑자기', '나중에', '그분이', '어머님이', '아까']) expect(nounsOf(w), w).toEqual([])
+    expect(nounsOf('아예 도수 취소')).toContain('도수')
+  })
+
+  it('AC-13003.7: 얼마 안내드려요도 값을 묻는 말이다', () => {
+    expect(asksPrice('로봇 보행 토욜꺼 예약하셨는데 얼마 안내드려요?')).toBe(true)
+    expect(asksPrice('다친 지 얼마 안 됐는데 사진 찍어요?')).toBe(false)
+  })
+
+  it('AC-13003.7: 맞고싶대여의 대여는 빌리는 일이 아니다', () => {
+    for (const q of ['글루타치온 맞고싶대여 얼마', '독감도 맞는대여 얼마예요', '내일 온대여 얼마 받아요']) expect(matchEvents(q, '글루타치온 링거 | 7만 원', '링거 값'), q).toBe('ok')
+    for (const q of ['휠체어 대여 얼마', '휠체어대여 얼마', '목발 대여료 얼마']) expect(matchEvents(q, '휠체어 사는 값 | 7만 원', ''), q).toBe('other')
+  })
+
+  it('AC-13003.7: 열 이름에 해만 적은 값(2025 · 2026)도 옛 값 · 새 값이다', () => {
+    expect(matchTimes('작년에 상품권 얼마였어요', ['생일 상품권 | 2025 | 32,100원'], 2026)).toBe('told')
+    expect(matchTimes('작년에 상품권 얼마였어요', ['생일 상품권 | 2026 | 35,000원'], 2026)).toBe('other')
+    expect(matchTimes('상품권 올해 얼마예요', ['생일 상품권 | 2025 | 32,100원'], 2026)).toBe('other')
+    // 금액이 해처럼 생겨도 해가 아니다
+    expect(matchTimes('작년에 볼펜 얼마였어요', ['볼펜 | 2025원'], 2026)).toBe('lacks')
+  })
+
+  it('AC-13003.7: 화요일은 평일이고 반년은 6개월이다', () => {
+    expect(matchTimes('화요일에 도수 얼마예요', ['도수 | 토요일 | 9만 원'], 2026)).toBe('other')
+    expect(matchTimes('화욜에 도수 얼마예요', ['도수 | 평일 | 8만 원'], 2026)).toBe('told')
+    expect(otherCount('반년에 한번 맞는 주사 얼마', '6개월에 한 번 맞는 것')).toBe(false)
+    expect(otherCount('반년에 한번 맞는 주사 얼마', '한 달에 한 번 맞는 것')).toBe(true)
   })
 })
 

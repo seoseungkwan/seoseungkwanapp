@@ -155,7 +155,7 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
       { ...BOOK[0], title: '골밀도 검사 하는 날', body: '골밀도 검사는 화요일에 한다.' },
       { ...BOOK[1], title: '값', body: '골밀도 검사 값은 4만 5천 원이다. 다만 산재 환자에게는 돈을 받지 않는다. 우산은 접수대에서 빌려준다.', vec: unpackVec(packVec([0.55, 0.83, 0, 0, 0, 0, 0, 0])) },
     ]
-    const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : reply('골밀도 검사 값은 4만 5천 원이에요.', true, '골밀도 검사 값은 4만 5천 원이다.')) })
+    const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : shape === 'choice' ? '{"asked":"골밀도 검사","picks":[1]}' : reply('골밀도 검사 값은 4만 5천 원이에요.', true, '골밀도 검사 값은 4만 5천 원이다.')) })
     const got = await answerOne('골밀도 검사 값 누가 내요', book, ai)
     const sent = asked.map((m) => m.at(-1)!.content).find((c) => c.includes('<메뉴얼>'))!
     expect(sent).toContain('골밀도 검사 값은 4만 5천 원이다.')
@@ -269,10 +269,27 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
   const FLU = { ...BOOK[0], id: 'flu', title: '독감 주사', body: '독감 주사는 4만 원이에요.' }
   const none = (item: string) => ({ kind: 'none', answer: `현재 매뉴얼에서 ${item} 가격을 확인하지 못했습니다.`, cites: [] })
 
-  it('AC-13003.8: 독감 값이 없으면 AI를 부르지 않고 없다고 하며 폐렴 금액은 어디에도 없다', async () => {
-    const { ai, asked } = fakeAi({ chat: async () => reply('65세부터는 무료예요. 그보다 젊은 분은 13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.') })
+  /** 금액을 가린 이름 목록에서 그 말이 든 항목을 고르는 가짜 AI */
+  const chooser = (word: string, then = () => reply('', false, '')) =>
+    fakeAi({
+      chat: async (messages, shape) => {
+        if (shape !== 'choice') return then()
+        const lines = messages[messages.length - 1].content.split('\n').filter((l) => /^\d+\. /.test(l))
+        return JSON.stringify({ asked: '독감 주사', picks: word === '' ? [] : lines.flatMap((l, i) => (l.includes(word) ? [i + 1] : [])) })
+      },
+    })
+
+  it('AC-13003.8: 독감 값이 없으면 없다고 하며 폐렴 금액은 어디에도 없다', async () => {
+    const { ai, asked } = chooser('')
     expect(await answerOne('독감주사 얼마에요', [LUNG], ai)).toEqual(none('독감주사'))
-    expect(asked).toHaveLength(0)
+    // 금액을 가린 이름 목록으로 한 번만 묻는다
+    expect(asked).toHaveLength(1)
+    expect(JSON.stringify(asked)).not.toContain('13만')
+    // AI가 폐렴을 골라도 물은 말과 안 겹쳐 금액을 말하지 않는다
+    expect(await answerOne('독감주사 얼마에요', [LUNG], chooser('13').ai)).toMatchObject({ kind: 'none', cites: [] })
+    const fooled = await answerOne('독감주사 얼마에요', [LUNG], fakeAi({ chat: async () => '{"asked":"독감주사","picks":[1,2,3]}' }).ai)
+    expect(fooled).toMatchObject({ kind: 'none', cites: [] })
+    expect(JSON.stringify(fooled)).not.toContain('13만')
   })
 
   it('AC-13003.8: 독감 값이 있으면 그 줄만 보인다', async () => {
@@ -285,41 +302,45 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     expect(asked).toHaveLength(0)
   })
 
-  it('AC-13003.7: 사정이 섞인 질문은 AI가 이름만 뽑고, 줄과 금액은 코드가 읽는다', async () => {
-    const names = (items: string[]) => fakeAi({ chat: async (_, shape) => (shape === 'items' ? JSON.stringify({ items }) : reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.')) })
+  it('AC-13003.7: 사정이 섞인 질문은 AI가 금액을 가린 이름에서 고르기만 하고, 금액은 코드가 읽는다', async () => {
     const q = '열나서 오신 분이 독감 주사 맞고 싶다는데 얼마 받으면 되나요 보험사 낸대요'
-    const there = names(['독감 주사'])
+    const there = chooser('독감 주사')
     expect(await answerOne(q, [LUNG, FLU], there.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu', quotes: ['독감 주사는 4만 원이에요.'] }] })
-    const gone = names(['독감 주사'])
-    expect(await answerOne(q, [LUNG], gone.ai)).toEqual(none('독감 주사'))
-    // AI에게 메뉴얼의 줄이나 금액은 보여 주지 않고 한 번만 부른다
-    expect(gone.asked).toHaveLength(1)
-    expect(JSON.stringify(gone.asked)).not.toContain('13만')
-    // 질문에 없는 이름을 지어내면 쓰지 않는다
-    expect(JSON.stringify(await answerOne(q, [LUNG], names(['폐렴 주사']).ai))).not.toContain('13만')
+    expect(there.asked).toHaveLength(1)
+    expect(JSON.stringify(there.asked)).not.toMatch(/13만|4만/)
+    expect(await answerOne(q, [LUNG], chooser('').ai)).toEqual(none('독감 주사'))
+    // 폐렴을 골라도 독감 주사 값이라고 하지 않는다
+    expect(JSON.stringify(await answerOne(q, [LUNG], chooser('○원').ai))).not.toContain('13만')
   })
 
-  it('AC-13003.7: 사정이 섞인 질문은 코드가 값을 찾아도 AI가 뽑은 이름으로 한 번 더 보고, 어긋나면 금액을 말하지 않는다', async () => {
+  it('AC-13003.7: 고르다 AI가 멈췄으면 금액 없이 찾은 이름만 보내고, 답이 깨졌으면 금액을 말하지 않는다', async () => {
     const q = '독감 주사 맞으러 왔다는데 얼마예요'
-    const pick = (items: string[]) => fakeAi({ chat: async (_, shape) => (shape === 'items' ? JSON.stringify({ items }) : reply('', false, '')) })
-    const same = pick(['독감 주사'])
-    expect(await answerOne(q, [LUNG, FLU], same.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu' }] })
-    expect(same.asked).toHaveLength(1)
-    // 로컬 AI가 이름을 못 뽑아도(깨진 답) 코드가 읽은 답은 그대로다
-    const broken = fakeAi({ chat: async () => '{"it' })
-    expect(await answerOne(q, [LUNG, FLU], broken.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu' }] })
+    const dead = fakeAi({ chat: async () => Promise.reject(new Error('멈춤')) })
+    const alone = await answerOne(q, [LUNG, FLU], dead.ai)
+    expect(alone).toMatchObject({ kind: 'ask', answer: expect.stringContaining('독감 주사'), cites: [] })
+    expect(alone.answer).not.toMatch(/만 원/)
+    expect(await answerOne(q, [LUNG], dead.ai)).toMatchObject({ kind: 'none', cites: [] })
+    expect(await answerOne(q, [LUNG, FLU], fakeAi({ chat: async () => '{"it' }).ai)).toMatchObject({ kind: 'none', cites: [] })
+  })
+
+  it('AC-13003.8: 금액 없이 값을 어떻게 말할지 정해 둔 문장은 그대로 보인다', async () => {
+    const book = [{ ...BOOK[0], title: '자동차 사고', body: '합의금 얼마냐고 물으면 모른다고 하고 안내지를 준다.' }, LUNG]
+    const got = await answerOne('합의금 얼마예요', book, chooser('').ai)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('모른다고 하고 안내지를 준다') })
+    // 사정이 섞여 있어도 같다
+    expect(await answerOne('교통사고 환자인데 합의금 얼마냐고 물으시는데요', book, chooser('').ai)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('모른다고 하고 안내지를 준다') })
   })
 
   it('AC-13003.7: 사정을 길게 적어 AI가 답해도 다른 항목의 금액이면 보내지 않고, 그 꼭지도 근거로 보이지 않는다', async () => {
-    const wrong = () => fakeAi({ chat: async () => reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.') }).ai
+    const wrong = () => chooser('', () => reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.')).ai
     expect(await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG], wrong())).toEqual(none('독감 주사'))
-    const no = fakeAi({ chat: async () => reply('', false) })
+    const no = chooser('')
     expect(await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG], no.ai)).toEqual(none('독감 주사'))
     expect(no.asked.length).toBeGreaterThan(0)
   })
 
   it('AC-13003.8: AI가 다른 항목의 금액을 말했고 물은 항목의 값이 메뉴얼에 있으면 코드가 읽은 값으로 답한다', async () => {
-    const wrong = fakeAi({ chat: async () => reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.') })
+    const wrong = chooser('독감 주사', () => reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.'))
     const got = await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG, FLU], wrong.ai)
     expect(got).toMatchObject({ kind: 'answer', cites: [{ id: 'flu', quotes: ['독감 주사는 4만 원이에요.'] }] })
     expect(JSON.stringify(got)).not.toContain('13만')
@@ -327,8 +348,8 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
 
   it('AC-13003.8: AI 답이 깨졌거나 믿을 수 없을 때도 가격 질문에는 다른 항목의 금액이 근거로 보이지 않는다', async () => {
     const q = '독감 주사 며칠 전에 말해야 하고 얼마예요'
-    expect(await answerOne(q, [LUNG], fakeAi({ chat: async () => '깨진 글' }).ai)).toEqual(none('독감 주사'))
-    expect(await answerOne(q, [LUNG], fakeAi({ chat: async () => reply('사흘 전에 말해야 해요.', true, '주사가 떨어질 때가 있으니 전화로 물어보시라고 해 주세요.') }).ai)).toEqual(none('독감 주사'))
+    expect(await answerOne(q, [LUNG], chooser('', () => '깨진 글').ai)).toEqual(none('독감 주사'))
+    expect(await answerOne(q, [LUNG], chooser('', () => reply('사흘 전에 말해야 해요.', true, '주사가 떨어질 때가 있으니 전화로 물어보시라고 해 주세요.')).ai)).toEqual(none('독감 주사'))
   })
 
   it('AC-13003.7: 값을 묻지 않은 질문의 답에도 물은 말이 없는 줄의 금액은 보내지 않는다', async () => {

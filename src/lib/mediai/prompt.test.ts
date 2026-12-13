@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { itemsOf, messagesOf, readItems, readReply, readSame, sameOf, withoutOrders } from './prompt'
+import { choiceOf, messagesOf, readChoice, readReply, readSame, sameOf, withoutOrders } from './prompt'
 
 // 지시 글과 AI 답 읽기 (spec mediai design.md 5절)
 
@@ -142,24 +142,33 @@ describe('AC-13003.3 sameOf · readSame: 고른 문장이 질문에 맞나 되�
   })
 })
 
-describe('AC-13003.7 itemsOf · readItems: 값을 물은 항목 이름 뽑기', () => {
-  it('AC-13003.7: 이름만 뽑으라는 짧은 글과 질문만 주고, 질문의 꺾쇠는 다른 글자로 바꾼다', () => {
-    const [rules, asked] = itemsOf('독감 <주사> 얼마')
-    expect(rules).toMatchObject({ role: 'system', content: expect.stringContaining('이름만 뽑아라') })
-    expect(asked).toEqual({ role: 'user', content: '질문: 독감 〈주사〉 얼마' })
+describe('AC-13003.7 choiceOf · readChoice: 금액을 가린 항목 이름에서 고르기', () => {
+  it('AC-13003.7: 번호를 붙인 이름 목록과 질문만 주고, 꺾쇠는 다른 글자로 바꾼다', () => {
+    const [rules, asked] = choiceOf('독감 <주사> 얼마', ['접종비: 독감', '접종비: 폐렴 <13가>'])
+    expect(rules).toMatchObject({ role: 'system', content: expect.stringContaining('번호') })
+    expect(rules.content).toContain('빈 목록')
+    expect(asked).toEqual({ role: 'user', content: '목록:\n1. 접종비: 독감\n2. 접종비: 폐렴 〈13가〉\n\n질문: 독감 〈주사〉 얼마' })
+    // 지시 글은 늘 같아야 로컬 AI가 앞부분을 다시 읽지 않는다
+    expect(choiceOf('도수 얼마', ['도수'])[0]).toEqual(rules)
   })
 
-  it('AC-13003.7: 질문에 있는 말로 된 이름만 받고, 지어낸 이름 · 깨진 답은 버린다', () => {
-    const q = '외국인 환자분이 진료확인서 영어로 된거 달라는데 얼마에요'
-    expect(readItems('{"items":["진료확인서 영어로 된거"]}', q)).toEqual(['진료확인서 영어로 된거'])
-    expect(readItems('{"items":["도수 70 분짜리"]}', '평일에 도수 70분짜리 받으면 얼마')).toEqual(['도수 70분짜리'])
-    expect(readItems('{"items":["도수 30 분 짜리 한번"]}', '도수 30분짜리 한번 받고 싶대요 얼마')).toEqual(['도수 30분짜리 한번'])
-    expect(readItems('{"items":["폐렴 주사"]}', '독감 주사 얼마')).toEqual([])
-    expect(readItems('{"items":["독감 주사","폐렴 주사"]}', '독감 주사 얼마')).toEqual(['독감 주사'])
-    // 잃어버렸다 → 재발급처럼 일의 이름만 바꿔 적은 것은 그 말만 뺀다
-    expect(readItems('{"items":["통원확인서 재발급"]}', '통원확인서 잃어버렸대요 얼마')).toEqual(['통원확인서'])
-    // 질문을 통째로 옮겨 적은 것은 이름이 아니다
-    expect(readItems('{"items":["수술날짜 한번 미룬분인데 또 미루고싶대요 취소는 아니구요 돈 내셔야 되나요"]}', '수술날짜 한번 미룬분인데 또 미루고싶대요. 취소는 아니구요 돈 내셔야 되나요 얼마?')).toEqual([])
-    for (const raw of ['', '{"items', '{"items":"독감"}', '{"items":[""]}']) expect(readItems(raw, q)).toEqual([])
+  it('AC-13003.7: 목록에 있는 번호만 자리로 바꿔 받고, 되풀이와 깨진 답은 버린다', () => {
+    const q = '독감 주사 맞고 싶다는데 얼마'
+    expect(readChoice('{"asked":"독감 주사","picks":[2,1,2]}', 3, q)).toEqual({ asked: '독감 주사', picks: [1, 0] })
+    expect(readChoice('{"asked":"독감 주사","picks":[0,4,-1,1.5,"2"]}', 3, q)).toEqual({ asked: '독감 주사', picks: [] })
+    expect(readChoice('{"asked":"독감 주사","picks":[]}', 3, q)).toEqual({ asked: '독감 주사', picks: [] })
+    for (const raw of ['', '{"asked":"독', '[1]', 'null', '{"picks":1}']) expect(readChoice(raw, 3, q)).toEqual({ asked: '', picks: [] })
+  })
+
+  it('AC-13003.7: 이름 뒤에 붙인 값 말은 떼고 이름만 쓴다', () => {
+    const q = '할아버지 한분 폐렴주사 맞고 가신다는데 얼마 받으면 되나요'
+    for (const asked of ['폐렴 주사의 값', '폐렴 주사의 값을 묻는다.', '폐렴 주사 비용', '폐렴 주사 가격을 묻습니다']) expect(readChoice(JSON.stringify({ asked, picks: [] }), 3, q).asked, asked).toBe('폐렴 주사')
+    expect(readChoice('{"asked":"값을 묻는다.","picks":[]}', 3, q).asked).toBe('')
+  })
+
+  it('AC-13003.7: 질문에 없는 말로 지어낸 이름은 답 글에 쓰지 않는다', () => {
+    expect(readChoice('{"asked":"폐렴 주사","picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', picks: [0] })
+    expect(readChoice('{"asked":7,"picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', picks: [0] })
+    expect(readChoice(JSON.stringify({ asked: '독감 주사 맞고 싶다는데 열도 나고 기침도 해서', picks: [1] }), 3, '독감 주사 맞고 싶다는데 열도 나고 기침도 해서 얼마').asked).toBe('')
   })
 })

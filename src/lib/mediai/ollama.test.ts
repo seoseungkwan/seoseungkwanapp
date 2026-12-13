@@ -56,9 +56,9 @@ describe('AC-13003.2 이 컴퓨터의 AI만 부른다', () => {
   })
 
   it('AC-13003.7: 항목 이름을 뽑을 때는 이름 목록만 쓰는 모양으로 묶는다', async () => {
-    const { ai, calls } = fake(() => ({ json: { message: { content: '{"items":["독감 주사"]}' } } }))
-    expect(await ai.chat([{ role: 'user', content: '뽑아라' }], 'items')).toBe('{"items":["독감 주사"]}')
-    expect(calls[0].body.format).toEqual({ type: 'object', properties: { items: { type: 'array', items: { type: 'string' }, maxItems: 3 } }, required: ['items'] })
+    const { ai, calls } = fake(() => ({ json: { message: { content: '{"asked":"독감 주사","picks":[1]}' } } }))
+    expect(await ai.chat([{ role: 'user', content: '골라라' }], 'choice')).toBe('{"asked":"독감 주사","picks":[1]}')
+    expect(calls[0].body.format).toEqual({ type: 'object', properties: { asked: { type: 'string', maxLength: 40 }, picks: { type: 'array', items: { type: 'integer' }, maxItems: 5 } }, required: ['asked', 'picks'] })
   })
 
   it('AC-13003.2: 찾기 값은 bge-m3로 만들고 개수와 모양이 맞을 때만 준다', async () => {
