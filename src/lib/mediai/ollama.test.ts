@@ -46,7 +46,7 @@ describe('AC-13003.2 이 컴퓨터의 AI만 부른다', () => {
       options: { temperature: 0, num_ctx: 4096, num_predict: 300 },
       messages,
     })
-    expect(calls[0].body.format).toMatchObject({ type: 'object', required: ['found', 'answer'] })
+    expect(calls[0].body.format).toMatchObject({ type: 'object', required: ['ask', 'found', 'answer'] })
   })
 
   it('AC-13003.2: 찾기 값은 bge-m3로 만들고 개수와 모양이 맞을 때만 준다', async () => {

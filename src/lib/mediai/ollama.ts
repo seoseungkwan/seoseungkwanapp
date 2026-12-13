@@ -11,8 +11,8 @@ const OPTIONS = { temperature: 0, num_ctx: 4096, num_predict: 300 }
 /** 답 모양을 로컬 AI가 어기지 못하게 묶는다(prompt.ts readReply와 같은 모양) */
 const REPLY_SHAPE = {
   type: 'object',
-  properties: { found: { type: 'boolean' }, answer: { type: 'string' } },
-  required: ['found', 'answer'],
+  properties: { ask: { type: 'string' }, found: { type: 'boolean' }, answer: { type: 'string' } },
+  required: ['ask', 'found', 'answer'],
 }
 const LOOK_MS = 5_000
 /** 모델이 처음 올라오는 30초쯤을 더한 한도 */

@@ -1,5 +1,5 @@
 import type { ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
-import { citesOf, strayNumbers } from './check'
+import { citesOf, flippedNot, missedLines, mixedRows, strayNumbers } from './check'
 import type { Ollama } from './ollama'
 import { messagesOf, readReply, withoutOrders } from './prompt'
 import { pick } from './rank'
@@ -17,6 +17,8 @@ const FAILS = 3
 /** 물은 사람은 170초면 떠난다(AC-13005.5). 이보다 오래된 질문은 놓는다 */
 const HOLD_MS = 180_000
 const AI_TRIES = 2
+/** 서버가 받는 답 길이 */
+const ANSWER_MAX = 1000
 
 const NONE: Verdict = { kind: 'none', answer: '', cites: [] }
 
@@ -38,8 +40,13 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   if (!reply) return { kind: 'check', answer: '', cites: citesOf(question, picked) }
   if (!reply.found) return NONE
   const cites = citesOf(reply.answer, picked)
-  if (strayNumbers(reply.answer, question, picked).length > 0) return { kind: 'check', answer: '', cites }
-  return { kind: 'answer', answer: reply.answer, cites }
+  const wrong = strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked) || flippedNot(reply.answer, picked)
+  if (wrong) return { kind: 'check', answer: '', cites }
+  // 작은 모델이 빠뜨린 조건은 다시 묻지 않고 원문을 그대로 덧붙인다
+  const missed = missedLines(reply.answer, question, picked, sections)
+  const full = `${reply.answer}\n메뉴얼에는 이 말도 있어요: “${missed.join(' ')}”`
+  if (missed.length === 0 || full.length > ANSWER_MAX) return { kind: 'answer', answer: reply.answer, cites }
+  return { kind: 'answer', answer: full, cites: citesOf(full, picked) }
 }
 
 class AiError extends Error {}

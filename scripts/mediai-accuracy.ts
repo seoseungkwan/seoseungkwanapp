@@ -9,9 +9,10 @@ import { findByWords, pick, wordRank } from '../src/lib/mediai/rank'
 import { near, packVec, unpackVec } from '../src/lib/mediai/vec'
 
 // MediAi 정확도 · 속도 시험 (spec mediai AC-13003.6). 이 PC의 진짜 Ollama로 돌린다.
-//   npx tsx scripts/mediai-accuracy.ts A          다듬기용 20개(지시 글 · 바닥 값을 고칠 때 쓴다)
-//   npx tsx scripts/mediai-accuracy.ts B          마지막 20개(한 번만 돌린다)
+//   npx tsx scripts/mediai-accuracy.ts A          1차 다듬기용 20개
+//   npx tsx scripts/mediai-accuracy.ts B          1차 마지막 20개(1차에 한 번 돌렸고, 그 뒤로는 A와 같이 다듬기용이다)
 //   npx tsx scripts/mediai-accuracy.ts C          다듬을 때 덤으로 본 것(40개에 세지 않는다)
+//   npx tsx scripts/mediai-accuracy.ts 질문.json [답.json]   남이 만든 질문 파일로 돌려 답을 JSON으로 쓴다
 //   npx tsx scripts/mediai-accuracy.ts A --find   AI에게 묻지 않고 찾은 꼭지만 본다
 // 판정은 사람이 답을 읽고 specs/mediai/accuracy.md에 적는다. 메뉴얼 · 질문 · 전화번호 · 사람은 모두 지어낸 것이다
 
@@ -244,12 +245,13 @@ const QUESTIONS: Question[] = [
 
 // ── 돌리기 ───────────────────────────────────────────────
 
-async function indexed(): Promise<IndexedSection[]> {
+async function indexed(more: readonly { title: string; body: string }[] = []): Promise<IndexedSection[]> {
   const ai = ollama()
-  const sections = BOOK.map(([title, body], i) => ({ id: `s${i + 1}`, title, body, vec: null as Int8Array | null }))
+  const book = [...BOOK, ...more.map((s): [string, string] => [s.title, s.body])]
+  const sections = book.map(([title, body], i) => ({ id: `s${i + 1}`, title, body, vec: null as Int8Array | null }))
   const long = sections.filter((s) => s.body.length > 500)
   if (long.length > 0) throw new Error(`500자를 넘는 꼭지: ${long.map((s) => `${s.title} ${s.body.length}`).join(', ')}`)
-  const key = createHash('sha256').update(JSON.stringify(BOOK)).digest('hex').slice(0, 16)
+  const key = createHash('sha256').update(JSON.stringify(book)).digest('hex').slice(0, 16)
   const file = join(tmpdir(), `mediai-accuracy-${key}.json`)
   let vecs: string[]
   if (existsSync(file)) vecs = JSON.parse(readFileSync(file, 'utf8')) as string[]
@@ -265,8 +267,42 @@ async function indexed(): Promise<IndexedSection[]> {
   return sections.map((s, i) => ({ ...s, vec: unpackVec(vecs[i]) }))
 }
 
+type Outside = { sections?: { title: string; body: string }[]; questions: { id: string; kind: string; q: string }[] }
+type Row = { id: string; q: string; verdict: { kind: string; answer: string; cites: { title: string; quotes: string[] }[] }; picked: string[]; seconds: number }
+
+/** 남이 만든 질문 파일로 돌린다. 하나 답할 때마다 적고, 끊기면 적힌 다음 질문부터 잇는다(같은 질문을 두 번 묻지 않는다) */
+async function fromFile(path: string, out: string) {
+  const outside = JSON.parse(readFileSync(path, 'utf8')) as Outside
+  const real = ollama()
+  const sections = await indexed(outside.sections)
+  if (!(await real.ready())) throw new Error(NO_AI)
+  const titleOf = (id: string) => sections.find((s) => s.id === id)?.title ?? ''
+  const rows = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as Row[]) : []
+  for (const { id, q } of outside.questions.filter((asked) => !rows.some((row) => row.id === asked.id))) {
+    let qvec: Int8Array | null = null
+    const ai = {
+      ...real,
+      embed: async (texts: readonly string[]) => {
+        const made = await real.embed(texts)
+        qvec = unpackVec(packVec(made[0]))
+        return made
+      },
+    }
+    const started = Date.now()
+    const got = await answerOne(q, sections, ai)
+    const seconds = Math.round((Date.now() - started) / 100) / 10
+    const cites = got.cites.map((c) => ({ title: titleOf(c.id), quotes: c.quotes }))
+    rows.push({ id, q, verdict: { kind: got.kind, answer: got.answer, cites }, picked: pick(q, qvec, sections).map((s) => s.title), seconds })
+    writeFileSync(out, JSON.stringify(rows, null, 2))
+    console.log(`${rows.length}/${outside.questions.length} ${id} ${seconds.toFixed(1)}초`)
+  }
+}
+
+const NO_AI = '이 컴퓨터에 Ollama가 켜져 있고 qwen3.5:4b · bge-m3가 있어야 한다'
+
 async function main() {
   const part = process.argv[2]
+  if (part?.endsWith('.json')) return fromFile(part, process.argv[3] ?? part.replace(/\.json$/, '-answers.json'))
   const questions = QUESTIONS.filter((q) => q.id.startsWith(part ?? '?'))
   if (questions.length === 0) throw new Error('A · B · C 가운데 하나를 적는다(예: npx tsx scripts/mediai-accuracy.ts A)')
   const real = ollama()
@@ -287,7 +323,7 @@ async function main() {
     return
   }
 
-  if (!(await real.ready())) throw new Error('이 컴퓨터에 Ollama가 켜져 있고 qwen3.5:4b · bge-m3가 있어야 한다')
+  if (!(await real.ready())) throw new Error(NO_AI)
   const times: number[] = []
   for (const q of questions) {
     const raw: string[] = []

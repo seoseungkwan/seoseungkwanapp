@@ -1,4 +1,5 @@
 import type { Cite, IndexedSection } from '@/types/mediai'
+import { askedOf, lineShares } from './rank'
 import { grams, sentences } from './text'
 
 // AI 답 검사: 메뉴얼에도 질문에도 없는 숫자 찾기 · 근거 문장 고르기 (spec mediai design.md 5절)
@@ -109,6 +110,13 @@ export function strayNumbers(answer: string, question: string, picked: readonly 
 
 // ── 근거 ─────────────────────────────────────────────
 
+/** 여러 글에 흔한 글자 묶음일수록 가볍게 재는 저울 */
+const weigher = (groups: readonly Map<string, number>[]) => {
+  const common = new Map<string, number>()
+  for (const group of groups) for (const g of group.keys()) common.set(g, (common.get(g) ?? 0) + 1)
+  return (list: Iterable<string>) => [...list].reduce((n, g) => n + 1 / (common.get(g) ?? 1), 0)
+}
+
 const QUOTES = 3
 /** 문장의 이만큼이 답에 있거나, 답의 이만큼이 그 문장에 있으면 근거 문장이다 */
 const QUOTE_FLOOR = 0.4
@@ -119,10 +127,9 @@ const SECOND = 0.3
 export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[] {
   if (picked.length === 0) return []
   const pieces = picked.map((s) => ({ id: s.id, whole: grams(`${s.title}\n${s.body}`), lines: sentences(s.body).map((text) => ({ text, grams: grams(text) })) }))
-  // 여러 문장에 흔한 글자 묶음은 가볍게 본다
-  const common = new Map<string, number>()
-  for (const line of pieces.flatMap((p) => p.lines)) for (const g of line.grams.keys()) common.set(g, (common.get(g) ?? 0) + 1)
-  const weigh = (list: Iterable<string>) => [...list].reduce((n, g) => n + 1 / (common.get(g) ?? 1), 0)
+  // 여러 문장에 흔한 글자 묶음은 가볍게 본다. 꼭지를 고를 때는 여러 꼭지에 흔한 것만 가볍게 본다(표는 줄마다 같은 머리글이 되풀이된다)
+  const lineWeigh = weigher(pieces.flatMap((p) => p.lines.map((l) => l.grams)))
+  const pageWeigh = weigher(pieces.map((p) => p.whole))
   type Piece = (typeof pieces)[number]
 
   /** 답 글 하나와 겹치는 문장들, 많이 겹치는 차례 */
@@ -130,8 +137,8 @@ export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite
     const wanted = new Set(grams(text).keys())
     return piece.lines
       .map((line, at) => {
-        const same = weigh([...line.grams.keys()].filter((g) => wanted.has(g)))
-        return { at, text: line.text, score: same ? Math.max(same / weigh(line.grams.keys()), same / weigh(wanted)) : 0 }
+        const same = lineWeigh([...line.grams.keys()].filter((g) => wanted.has(g)))
+        return { at, text: line.text, score: same ? Math.max(same / lineWeigh(line.grams.keys()), same / lineWeigh(wanted)) : 0 }
       })
       .filter((l) => l.score > 0)
       .sort((a, b) => b.score - a.score)
@@ -144,16 +151,114 @@ export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite
     return { id: piece.id, quotes: chosen.sort(([a], [b]) => a - b).map(([, text]) => text) }
   }
   const best = (left: Set<string>, from: readonly Piece[]) =>
-    from.map((piece) => ({ piece, share: weigh([...left].filter((g) => piece.whole.has(g))) / (weigh(left) || 1) })).sort((a, b) => b.share - a.share)[0]
+    from.map((piece) => ({ piece, share: pageWeigh([...left].filter((g) => piece.whole.has(g))) / (pageWeigh(left) || 1) })).sort((a, b) => b.share - a.share)[0]
 
   const asked = new Set(grams(answer).keys())
   const first = best(asked, pieces).piece
   const cites = [citeOf(first)]
   const rest = new Set([...asked].filter((g) => !first.whole.has(g)))
   const others = pieces.filter((p) => p !== first)
-  if (others.length > 0 && weigh(rest) >= SECOND * weigh(asked)) {
+  if (others.length > 0 && pageWeigh(rest) >= SECOND * pageWeigh(asked)) {
     const second = best(rest, others)
     if (second.share >= 0.5) cites.push(citeOf(second.piece))
   }
   return cites
+}
+
+// ── 표 줄 섞기 ───────────────────────────────────────
+
+type TableRow = { key: Map<string, number>; labels: string[]; values: Set<number> }
+
+/** '머리글: 값, 머리글: 값' 꼴 줄(파일의 표를 이렇게 나눠 둔다) */
+function rowOf(line: string): TableRow | null {
+  const cells = line.split(/,\s(?=[^:,]{1,30}:\s)/).map((cell) => /^([^:]{1,30}):\s(.+)$/.exec(cell.trim()))
+  if (cells.length < 2 || cells.some((c) => c === null)) return null
+  return { key: grams(cells[0]![2]), labels: cells.map((c) => c![1].trim()), values: new Set(mentions(line).flatMap((m) => m.values)) }
+}
+
+/** 답이 표의 서로 다른 줄에서 온 숫자나 머리글을 한 이야기로 섞었나 */
+export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean {
+  const lines = picked.flatMap((s) => sentences(s.body))
+  const rows = lines.map(rowOf).filter((r) => r !== null)
+  if (rows.length < 2) return false
+  const plain = new Set([question, ...picked.map((s) => s.title), ...lines.filter((l) => !rowOf(l))].flatMap((t) => mentions(t).flatMap((m) => m.values)))
+  const asked = mentions(answer).filter((m) => !m.soft && !m.values.some((v) => plain.has(v)))
+  if (asked.length === 0) return false
+  const has = (row: TableRow, m: Mention) => m.values.some((v) => row.values.has(v))
+  // 질문이나 답이 이름을 부른 줄(그 줄 첫 칸에만 있는 글자 묶음)
+  const said = new Set(grams(`${question} ${answer}`).keys())
+  const often = new Map<string, number>()
+  for (const row of rows) for (const g of row.key.keys()) often.set(g, (often.get(g) ?? 0) + 1)
+  const named = rows.filter((row) => [...row.key.keys()].some((g) => often.get(g) === 1 && said.has(g)))
+  const whole = rows.filter((row) => asked.every((m) => has(row, m)))
+  const from = whole.length > 0 ? whole : named
+  if (!asked.every((m) => from.some((row) => has(row, m)))) return true
+  const allowed = new Set(from.flatMap((row) => row.labels))
+  const others = [...new Set(rows.flatMap((row) => row.labels))].filter((label) => !allowed.has(label))
+  return others.some((label) => answer.includes(label) && !question.includes(label))
+}
+
+// ── 뒤집힌 말 ────────────────────────────────────────
+
+const NOT = /(?:안|못)\s|않|말[고아]|마세|마요|없|금지/
+
+/** 보내 → 보내 · 보낸(다), 빌려주 → 빌려주 · 빌려준(다) · 빌려줘 */
+function formsOf(word: string): string[] {
+  const last = word.charCodeAt(word.length - 1)
+  const head = word.slice(0, -1)
+  const open = (last - 0xac00) % 28 === 0
+  return [word, ...(open ? [head + String.fromCharCode(last + 4)] : []), ...(word.endsWith('주') ? [`${head}줘`] : [])]
+}
+
+/** 원문은 '막아서지 말고'인데 답은 '막아서'라고 한 것처럼, 하지 말라는 일을 하라고 뒤집었나 */
+export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean {
+  const source = picked.map((s) => s.body).join('\n')
+  const banned = new Set([...source.matchAll(/([가-힣]{2,})지\s(?:말|않|못)/g)].map((m) => m[1]))
+  // 그 말 바로 뒤에 '안 · 않 · 말고'가 없으면 하라는 말이다
+  const told = (text: string, word: string) => formsOf(word).some((form) => text.split(form).slice(1).some((after) => !NOT.test(after.slice(0, 8))))
+  return [...banned].some((word) => !answer.includes(`${word}지`) && told(answer, word) && !told(source, word))
+}
+
+// ── 빠뜨린 것 ────────────────────────────────────────
+
+/** 답이 기댄 문장 바로 옆에서 조건 · 기한 · 예외를 잇는 문장 */
+const FOLLOWS = /^(?:그래도|그때|둘 다|다만|단,)|면\s/
+/** 며칠 안에 하라는 기한은 바로 뒤 문장이면 질문과 겹치지 않아도 잇는다 */
+const DEADLINE = /(?:일|주|개월|달|하루|이틀|사흘)\s안에/
+
+const MISSED = 2
+/** 답이 문장의 이만큼을 썼거나 답 한 문장의 이만큼이 그 문장에서 왔으면 기댄 문장이다 */
+const USED = 0.4
+/** 옆 문장은 질문과 이만큼 겹칠 때만 잇는다 */
+const BESIDE = 0.12
+
+/** 문장이 맨 앞에서 밝힌 것('도수치료는 …'). 이것이 빠지면 모두에게 맞는 말로 읽힌다 */
+const aboutOf = (line: string) => /^([가-힣]{3,})(?:은|는)\s/.exec(line)?.[1] ?? ''
+
+/** 답이 기댄 원문 문장의 숫자나 맨 앞에 밝힌 것을 빠뜨렸거나, 바로 옆의 조건을 빠뜨렸으면 그 원문 문장들(2개까지) */
+export function missedLines(answer: string, question: string, picked: readonly IndexedSection[], sections: readonly IndexedSection[]): string[] {
+  if (picked.length === 0) return []
+  const home = picked.find((s) => s.id === citesOf(answer, picked)[0]?.id)
+  if (!home) return []
+  const lines = sentences(home.body)
+  if (lines.some((l) => rowOf(l))) return []
+  const made = lines.map((l) => grams(l))
+  const weigh = weigher(made)
+  const used = new Set<number>()
+  for (const part of sentences(answer).flatMap((s) => s.split(/(?<=[고며서면]),\s/)).map((s) => grams(s))) {
+    made.forEach((line, at) => {
+      const same = weigh([...line.keys()].filter((g) => part.has(g)))
+      if (same >= USED * Math.min(weigh(part.keys()), weigh(line.keys())) && same > 0) used.add(at)
+    })
+  }
+  if (used.size === 0) return []
+  const said = mentions(`${question} ${answer}`).flatMap((m) => m.values)
+  const told = `${home.title} ${question} ${answer}`
+  const dropped = [...used].filter((at) => !told.includes(aboutOf(lines[at])) || mentions(lines[at]).some((m) => !m.soft && !m.values.some((v) => said.includes(v))))
+  const near = lineShares(askedOf(question, sections), home.body)
+  const next = Math.max(...used) + 1
+  const beside = [next, Math.min(...used) - 1].filter(
+    (at) => lines[at] !== undefined && ((at === next && DEADLINE.test(lines[at])) || ((FOLLOWS.test(lines[at]) || DEADLINE.test(lines[at])) && near[at].share >= BESIDE)),
+  )
+  return [...new Set([...dropped, ...beside])].slice(0, MISSED).sort((a, b) => a - b).map((at) => lines[at])
 }

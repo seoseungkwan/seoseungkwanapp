@@ -1,5 +1,5 @@
 import type { IndexedSection, Section } from '@/types/mediai'
-import { grams } from './text'
+import { grams, sentences } from './text'
 import { near } from './vec'
 
 // 질문에 맞는 꼭지 고르기: 뜻 가까움(bge-m3) + 글자 겹침 (spec mediai design.md 5절).
@@ -29,8 +29,12 @@ const MEANING = 0.65
 const WORDS_FULL = 0.45
 /** 맨 앞 꼭지가 이보다 낮으면 모두 먼 것 */
 const FLOOR = 0.15
-/** 맨 앞 꼭지의 이만큼도 안 되는 꼭지는 주지 않는다(읽는 시간이 는다) */
+/** 맨 앞 꼭지의 이만큼이면 통째로 준다 */
+const WHOLE = 0.8
+/** 그보다 먼 꼭지는 질문과 이만큼 겹치는 줄만 준다. NEXT보다도 멀면 더 많이 겹쳐야 한다 */
 const NEXT = 0.55
+const LINE = 0.25
+const LINE_ALONE = 0.5
 
 /** 어느 질문에나 붙는 물음말. 찾을 때는 뺀다 */
 const ASKING =
@@ -49,15 +53,27 @@ function docOf(section: { title: string; body: string }): Doc {
   return doc
 }
 
+type Asked = { gram: string; has: number; rare: number }[]
+
+/** 질문의 글자 묶음과 드문 정도. 드문 말일수록 무겁다 */
+export function askedOf(question: string, sections: readonly { title: string; body: string }[]): Asked {
+  const all = sections.map(docOf)
+  return [...grams(question.normalize('NFKC').replace(ASKING, ' ')).keys()].map((gram) => {
+    const has = all.filter((d) => d.tf.has(gram)).length
+    return { gram, has, rare: Math.log(1 + (all.length - has + 0.5) / (has + 0.5)) }
+  })
+}
+
+const mostOf = (asked: Asked) => asked.reduce((sum, w) => sum + w.rare * (w.has ? 1 : UNKNOWN), 0)
+
 /** 글자 겹침 차례(겹친 것만). 점수는 0~1 */
 export function wordRank(question: string, sections: readonly { id: string; title: string; body: string }[]): { id: string; score: number }[] {
-  const asked = [...grams(question.normalize('NFKC').replace(ASKING, ' ')).keys()]
-  if (asked.length === 0 || sections.length === 0) return []
+  if (sections.length === 0) return []
+  const weights = askedOf(question, sections)
+  if (weights.length === 0) return []
   const all = sections.map((s) => ({ id: s.id, ...docOf(s) }))
   const average = all.reduce((sum, d) => sum + d.size, 0) / all.length || 1
-  const rare = (has: number) => Math.log(1 + (all.length - has + 0.5) / (has + 0.5))
-  const weights = asked.map((gram) => ({ gram, has: all.filter((d) => d.tf.has(gram)).length })).map(({ gram, has }) => ({ gram, has, rare: rare(has) }))
-  const most = weights.reduce((sum, w) => sum + w.rare * (w.has ? 1 : UNKNOWN), 0)
+  const most = mostOf(weights)
   return all
     .map((d) => {
       const room = FULL * (1 - BY_LENGTH + (BY_LENGTH * d.size) / average)
@@ -85,9 +101,20 @@ export function findByWords(question: string, sections: readonly Section[]): Sec
 
 const part = (value: number, from: number, to: number) => Math.min(1, Math.max(0, (value - from) / (to - from)))
 
-/** AI에게 줄 꼭지: 뜻 + 글자 차례로 4개 · 1,000자까지. 모두 멀면 빈 목록 */
+/** 줄마다 질문과 겹치는 몫(0~1) */
+export function lineShares(asked: Asked, body: string): { text: string; share: number }[] {
+  const all = mostOf(asked) || 1
+  return sentences(body).map((text) => {
+    const has = grams(text)
+    return { text, share: asked.reduce((sum, w) => (has.has(w.gram) ? sum + w.rare : sum), 0) / all }
+  })
+}
+
+/** AI에게 줄 꼭지: 뜻 + 글자 차례로 4개 · 1,000자까지. 모두 멀면 빈 목록.
+ *  맨 앞과 비슷하게 가까운 꼭지만 통째로 주고, 나머지는 질문과 겹치는 줄만 준다(읽는 시간이 답 시간의 반이 넘는다) */
 export function pick(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): IndexedSection[] {
   const words = new Map(wordRank(question, sections).map((r) => [r.id, part(r.score, 0, WORDS_FULL)]))
+  const asked = askedOf(question, sections)
   const scored = sections
     .map((section) => {
       const word = words.get(section.id) ?? 0
@@ -96,14 +123,21 @@ export function pick(question: string, qvec: Int8Array | null, sections: readonl
       return { section, score: usable ? MEANING * part(near(qvec, section.vec!), FAR, CLOSE) + (1 - MEANING) * word : word }
     })
     .sort((a, b) => b.score - a.score)
-  const floor = Math.max(FLOOR, (scored[0]?.score ?? 0) * NEXT)
+  const top = scored[0]?.score ?? 0
+  if (top < FLOOR) return []
   const picked: IndexedSection[] = []
   let size = 0
   for (const { section, score } of scored) {
-    if (score < floor || picked.length === FEED_COUNT) break
-    const more = section.title.length + section.body.length
+    if (picked.length === FEED_COUNT) break
+    let body = section.body
+    if (score < top * WHOLE) {
+      const lines = lineShares(asked, section.body).filter((l) => l.share >= (score < top * NEXT ? LINE_ALONE : LINE))
+      if (lines.length === 0) continue
+      body = lines.map((l) => l.text).join('\n')
+    }
+    const more = section.title.length + body.length
     if (picked.length > 0 && size + more > FEED_LIMIT) continue
-    picked.push(section)
+    picked.push(body === section.body ? section : { ...section, body })
     size += more
   }
   return picked
