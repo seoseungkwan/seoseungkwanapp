@@ -28,7 +28,7 @@
 
 ## TASK-5: 모든 병원을 한 번에 · 오타 고쳐 읽기
 - Phase: 4
-- AC: AC-13401.5, AC-13401.9, AC-13401.10, AC-13403.5, AC-13403.6
+- AC: AC-13401.5, AC-13401.9, AC-13401.10, AC-13403.5, AC-13403.6, AC-13403.7
 - REQ: REQ-13401, REQ-13403
 - Files: src/lib/mediai/numbers/typos.ts, src/lib/mediai/numbers/typos.test.ts, src/lib/mediai/numbers/types.ts, src/lib/mediai/numbers/read.ts, src/lib/mediai/numbers/read.test.ts, src/lib/mediai/numbers/tell.ts, src/lib/mediai/numbers/tell.test.ts
 - Tests: src/lib/mediai/numbers/typos.test.ts, src/lib/mediai/numbers/read.test.ts, src/lib/mediai/numbers/tell.test.ts

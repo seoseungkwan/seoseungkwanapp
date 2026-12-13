@@ -1,7 +1,7 @@
 import { particle } from '@/lib/contacts/korean'
 import { findDays, hideAll, type DayProblem } from './days'
 import type { AskHospital, Heard, Metric, NumberAsk } from './types'
-import { fromKeys, KNOWN, mend, namesOf, type Word } from './typos'
+import { fromKeys, mend, namesOf, type Word } from './typos'
 
 // 질문이 병원 숫자를 묻는 글인지 읽는다(spec mediai-numbers REQ-13401, design.md 3절). 순수 함수이고 AI를 부르지 않는다.
 // 날짜 · 무엇 · 묻는 말을 차례로 '|'로 가리고, 남은 낱말이 군말도 병원 이름도 아니면 못 알아들은 말이다.
@@ -181,13 +181,13 @@ const MENDS = 3
 export function readNumbers(question: string, known: Known): NumberAsk | null {
   const first = readPlain(question, known)
   if (!first.lost) return first.read
-  const words = [...KNOWN, ...namesOf(known.hospitals)]
+  const names = namesOf(known.hospitals)
   const typed = /[가-힣]/.test(question) ? null : fromKeys(question.trim())
   let now = typed === null ? first : readPlain(typed, known)
   const heard: Heard[] = []
   for (let i = 0; i <= MENDS; i++) {
     if (now.read?.kind === 'ask' && now !== first) return { ...now.read, heard: typed === null ? heard : [{ from: '', to: now.text }] }
-    const next = mend(now.text, now.left, words)
+    const next = mend(now.text, now.left, names)
     if (next === null) break
     heard.push(...next.heard)
     now = readPlain(next.text, known)

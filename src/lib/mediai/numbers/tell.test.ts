@@ -220,6 +220,22 @@ describe('AC-13403.5: 모든 병원', () => {
   })
 })
 
+describe('AC-13403.7: 값을 말할 수 없는 병원', () => {
+  it('AC-13403.7: 금액을 모르는 병원은 값 자리에 그 까닭을 적는다', () => {
+    const list: AskHospital[] = [
+      { id: 'a', name: '물금 가의원', mine: false },
+      { id: 'b', name: '물금 나의원', mine: false },
+    ]
+    const unsure = { unconfirmed: true, insurer: null, cash: null }
+    const range = span('2026-12-03')
+    const rows = (second: RevenueDayRow) => new Map<AskHospital, NumberRows>([[list[0]!, { stats: null, sales: [sale('2026-12-03', null, unsure)] }], [list[1]!, { stats: null, sales: [second] }]])
+    const told = (second: RevenueDayRow) => tellNumbers({ kind: 'ask', every: true, hospitals: list, metrics: ['revenue'], range }, rows(second), TODAY).split('\n')
+    const why = '금액을 확인하지 못한 1일은 뺐어요: 12월 3일'
+    expect(told(sale('2026-12-03', 5000))).toEqual(['모든 병원 · 12월 3일 목요일', `· 물금 가의원: ${why}`, '· 물금 나의원: 매출 5,000원'])
+    expect(told(sale('2026-12-03', null, unsure))).toEqual(['모든 병원 · 12월 3일 목요일', `· 물금 가의원: ${why}`, `· 물금 나의원: ${why}`])
+  })
+})
+
 describe('AC-13403.6: 오타를 고쳐 읽은 답', () => {
   const D3 = span('2026-12-03')
   const told = (heard: Heard[]) => tellNumbers({ kind: 'ask', hospitals: [H], metrics: ['new'], range: D3, heard }, new Map([[H, { ...stats([day('2026-12-03', 87, 9, 4)], D3), sales: null }]]), TODAY).split('\n')

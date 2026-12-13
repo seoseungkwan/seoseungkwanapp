@@ -372,6 +372,15 @@ describe('AC-13401.10: 처음 보는 오타도 고쳐 읽고 무엇으로 보았
     expect(owner(text)).toEqual({ ...ask([MINE], metrics, from, to), ...heard(...pairs) })
   })
 
+  it.each<[string, Metric[]]>([
+    ['어제 신한은 몇 명', ['new']],
+    ['신한이랑 재진 어제 몇 명', ['new', 'returning']],
+    ['어제 신한', ['new']],
+    ['어제 우리 병언 매출', ['revenue']],
+  ])('AC-13401.10: 세는 말이 이어지면 고쳐 읽는다 — %s', (text, metrics) => {
+    expect(owner(text)).toMatchObject({ kind: 'ask', metrics, heard: [{}] })
+  })
+
   it('AC-13401.10: 병원 이름과 병원 묶음 말의 오타', () => {
     expect(admin('12월 3일 하이튼튠 환자 몇 명')).toEqual({ ...ask([A], ['visits'], '2026-12-03'), ...heard(['하이튼튠', '하이튼튼']) })
     expect(admin('물금바룬 어제 매출')).toEqual({ ...ask([B], ['revenue'], '2026-12-12'), ...heard(['물금바룬', '물금바른']) })
@@ -386,6 +395,73 @@ describe('AC-13401.10: 처음 보는 오타도 고쳐 읽고 무엇으로 보았
   it('AC-13401.10: 그대로 알아들은 글에는 고친 말을 붙이지 않는다', () => {
     for (const text of ['어제 신환 몇 명', '어재 환자 몆 명 왓어', '지난달 메출']) expect(owner(text)).not.toHaveProperty('heard')
   })
+
+  // 목록에 없는 병원 이름은 아는 말과 자모 하나 차이인 것이 많다(노원 · 예원 · 해진). 자기 병원이나 모든 병원 숫자로 바꿔 답하면 안 된다
+  it.each([
+    '노원의원 어제 환자 몇 명 왔어',
+    '해원의원 어제 매출 얼마야',
+    '예원 어제 매출 얼마야',
+    '예원 정형외과 어제 환자 몇 명',
+    '명원 어제 매출',
+    '평원 의원 어제 매출',
+    '신한의원 어제 매출',
+    '신화 어제 매출 얼마야',
+    '해진의원 어제 환자 몇 명',
+    '호진 어제 환자 몇 명',
+    '곽병원 어제 매출 얼마',
+    '강병원 어제 매출 얼마',
+    '모은의원 어제 매출 얼마',
+    '어제 태원 환자 몇 명',
+    '어제 채원 환자 몇 명',
+    '어제 민규 환자 몇 명',
+    '어제 신한 매출 얼마야',
+    '어제 대출액 얼마야',
+    '어제 배출액 얼마야',
+    '그게 매출 얼마야',
+    '그게 환자 몇 명이야',
+    '어케 환자 몇 명이야',
+    '올해 월마다 매출 알려줘',
+    '올해 월마다 신환 몇 명',
+    '이번달 일마다 환자 몇 명 왔어',
+    '신한은 어제 매출 얼마',
+    '신화만 어제 매출 알려줘',
+    '신한이랑 어제 매출 얼마',
+    '신화, 어제 매출 얼마',
+    '재민은 어제 환자 몇 명',
+    '우리 명원의원 어제 매출',
+    '어제 맹출 환자 몇 명',
+    // 두 말에 똑같이 가까우면 고르지 않는다(초진 · 재진, 어제 · 그제)
+    '그제 조진 몇 명',
+    '어제 채진 몇 명',
+    '으제 환자 몇 명 왔어',
+  ])('AC-13401.10: 다른 이름이나 뜻이 있는 말로 숫자를 답하지 않는다 — %s', (text) => {
+    expect(owner(text)?.kind).not.toBe('ask')
+    expect(admin(text)?.kind).not.toBe('ask')
+  })
+
+  it('AC-13401.10: 아는 말과 자모 하나 다른 어떤 이름도 병원 자리에 있으면 숫자를 답하지 않는다', () => {
+    const jamo = { first: 'ᄀᄁᄂᄃᄄᄅᄆᄇᄈᄉᄊᄋᄌᄍᄎᄏᄐᄑᄒ', last: ['', ...Array.from('ᆨᆫᆮᆯᆷᆸᆺᆼᆽᆾᆿᇀᇁᇂ')] }
+    const vowels = Array.from({ length: 21 }, (_, i) => String.fromCharCode(0x1161 + i))
+    const near = (word: string) =>
+      Array.from(word).flatMap((letter, at) => {
+        const [a, b, c = ''] = Array.from(letter.normalize('NFD'))
+        const others = [...Array.from(jamo.first, (x) => x + b + c), ...vowels.map((x) => a + x + c), ...jamo.last.map((x) => a! + b + x)]
+        return others.map((one) => word.slice(0, at) + one.normalize('NFC') + word.slice(at + 1)).filter((one) => one !== word)
+      })
+    const stolen: string[] = []
+    const look = (text: string, read = owner(text)) => {
+      if (read?.kind === 'ask' && read.heard) stolen.push(text)
+    }
+    for (const word of ['신환', '초진', '재진', '환자', '매출', '내원', '방문', '접수', '신규', '병원', '의원', '모든', '어제', '오늘', '작년', '올해', '최근']) {
+      for (const name of new Set(near(word))) {
+        look(`${name}의원 어제 매출 얼마야`)
+        look(`${name} 정형외과 어제 매출 얼마야`)
+      }
+    }
+    for (const name of new Set(near('각'))) if (name !== '전') look(`${name}병원 어제 매출 얼마야`, admin(`${name}병원 어제 매출 얼마야`))
+    for (const word of ['신환', '초진', '재진', '내원', '방문', '접수', '신규', '병원', '의원', '모든']) for (const name of new Set(near(word))) for (const tail of ['', '은', '만', '이랑', ',']) look(`${name}${tail} 어제 매출 얼마야`)
+    expect(stolen).toEqual([])
+  }, 60_000)
 
   it('AC-13401.10: 고쳐 읽어도 다 알아듣지 못하면 처음 읽은 그대로다', () => {
     expect(owner('어제 신한 도수 몇 명')).toEqual(cannot('‘신한 도수’는'))
