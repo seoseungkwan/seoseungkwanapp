@@ -146,7 +146,7 @@ export function Detail({ name, plain, children }: { name: string; plain?: string
   return (
     <section aria-label={`${name} 자세히`} className="mt-5 border-t border-st-line pt-5">
       {plain ? <p className="mb-3 text-small text-st-ink-2">{plain}</p> : null}
-      <div className="grid grid-cols-2 items-start gap-x-8 gap-y-4">{children}</div>
+      <div className="grid gap-5">{children}</div>
     </section>
   )
 }

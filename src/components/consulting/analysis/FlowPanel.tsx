@@ -46,7 +46,7 @@ export function FlowPanel({ input, range, same, long, onRetry }: Props) {
       <div className="min-w-0">
         <SubTitle>{title}</SubTitle>
         <div className="mt-2">
-          <Viz viz={{ kind: 'lines', labels: points.map((p) => p.label), series, unit: key === 'revenue' ? '만원' : '명' }} size="M" ctx={PLAIN} mode="stats" readOnly />
+          <Viz viz={{ kind: 'lines', labels: points.map((p) => p.label), series, unit: key === 'revenue' ? '만원' : '명' }} size="M" ctx={PLAIN} mode="stats" readOnly narrow />
         </div>
       </div>
     )

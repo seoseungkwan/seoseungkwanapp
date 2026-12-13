@@ -3,7 +3,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { comparePeriod, type Span } from '@/components/admin/compare/stats/period'
 import type { BoardData } from '@/components/stats/board/collect'
-import { ds } from '@/components/ui/classes'
 import { josa } from '@/lib/calendar/josa'
 import { compareSame, pickMeasure, SAME_DIMS, type SameAsk, type SameMeasure, type SameParts } from '@/lib/consulting/meeting'
 import { oneText } from '@/lib/consulting/metrics'
@@ -15,6 +14,7 @@ import { LIST } from '../analysis/common'
 import { BasisTag, ChangeText, Segment } from '../parts/cards'
 import { DataTable } from '../parts/DataTable'
 import { Loading, Retry } from '../parts/LoadState'
+import { PickSelect } from '../parts/pickers'
 import { useClinicBoard } from '../useClinicBoard'
 import { Slide } from './Slide'
 import type { Deck, Look } from './useDeck'
@@ -37,15 +37,7 @@ export function SameSlide({ deck, onSame }: { deck: Deck; onSame: (same: Same) =
   const b = people.find((p) => p.key === raw.b && p.key !== a?.key) ?? people.find((p) => p.key !== a?.key)
   const measure = pickMeasure(kind, raw.dim, raw.measure)
   const set = (patch: Partial<Same>) => onSame({ ...raw, kind, measure, ...patch })
-  const select = (label: string, value: string, options: readonly { id: string; name: string }[], onPick: (id: string) => void) => (
-    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value)} className={`${ds.input} w-44 cursor-pointer`}>
-      {options.map((o) => (
-        <option key={o.id} value={o.id}>
-          {o.name}
-        </option>
-      ))}
-    </select>
-  )
+  const select = (label: string, value: string, options: readonly { id: string; name: string }[], onPick: (id: string) => void) => <PickSelect label={label} value={value} options={options} onPick={onPick} />
   const names = people.map((p) => ({ id: p.key, name: `${p.name} 원장님` }))
   const result = (ask: SameAsk) => <Result ask={ask} dim={raw.dim} measure={measure} fitted={raw.fitted} />
   return (
@@ -77,6 +69,8 @@ export function SameSlide({ deck, onSame }: { deck: Deck; onSame: (same: Same) =
   )
 }
 
+/** 화면 글에서 0으로 보이는 차이 */
+const isFlat = (gap: NonNullable<Adjusted['moved']>) => oneText(Math.abs(gap.value)) === '0'
 const NONE: SameParts = { patients: null, revenue: null, arrivals: null }
 const Dated = ({ text, children }: { text: string; children: ReactNode }) => (
   <>
@@ -139,7 +133,7 @@ function Result({ ask, dim, measure, fitted }: { ask: SameAsk; dim: Dim; measure
           </p>
           {fitted ? (
             <p className="text-small text-st-muted">
-              맞추니 {out.a.name} 값이 <Gap gap={out.moved} /> 달라졌어요
+              {out.moved === null || isFlat(out.moved) ? `맞춰도 ${out.a.name} 값이 거의 그대로예요` : <>맞추니 {out.a.name} 값이 <Gap gap={out.moved} /> 달라졌어요</>}
             </p>
           ) : null}
         </div>

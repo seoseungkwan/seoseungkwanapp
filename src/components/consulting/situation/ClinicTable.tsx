@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { fmtMetric } from '@/lib/consulting/metrics'
 import { clinicRows, sortRows, type Cell, type SituationInput, type SortKey } from '@/lib/consulting/situation'
 import type { MetricId } from '@/types/consulting'
-import { ChangeText, LevelBadge, Panel, StatusBadge } from '../parts/cards'
+import { ChangeText, Panel, StatusBadge } from '../parts/cards'
 import { DataTable, type Head } from '../parts/DataTable'
 import { GoLink } from '../parts/GoLink'
 
@@ -12,7 +12,7 @@ import { GoLink } from '../parts/GoLink'
 
 const COLUMNS: readonly { key: SortKey | null; name: string; num?: boolean }[] = [
   { key: 'name', name: '의원' }, { key: 'status', name: '상태' }, { key: 'revenue', name: '매출', num: true }, { key: 'visits', name: '내원', num: true }, { key: 'fresh', name: '신환', num: true },
-  { key: 'back', name: '재진', num: true }, { key: 'revisit30', name: '30일 재방문율', num: true }, { key: 'laborRatio', name: '인건비율', num: true }, { key: null, name: '가장 큰 신호' },
+  { key: 'back', name: '재진', num: true }, { key: 'revisit30', name: '재방문율', num: true }, { key: 'laborRatio', name: '인건비율', num: true }, { key: null, name: '가장 큰 신호' },
   { key: 'lastVisit', name: '마지막 컨설팅', num: true }, { key: 'openTasks', name: '열린 과제', num: true },
 ]
 
@@ -35,7 +35,7 @@ export function ClinicTable({ data, noted }: { data: SituationInput; noted: bool
     sort: key === null ? undefined : { on: sort.key === key ? sort.way : null, onSort: () => setSort((now) => ({ key, way: now.key === key ? (now.way === 'down' ? 'up' : 'down') : key === 'name' ? 'up' : 'down' })) },
   }))
   return (
-    <Panel title="의원 전체" desc="최근 4주 합계와 그 앞 4주 견줌 · 재방문율은 30일이 다 지난 신환 · 인건비율은 마지막으로 끝난 달">
+    <Panel title="의원 전체" desc="최근 4주 합계와 그 앞 4주 견줌 · 재방문율은 30일이 다 지난 신환이 30일 안에 다시 온 비율 · 인건비율은 마지막으로 끝난 달">
       <DataTable
         caption="의원 전체"
         head={head}
@@ -55,10 +55,7 @@ export function ClinicTable({ data, noted }: { data: SituationInput; noted: bool
             r.top === null ? (
               <span key="top" className="text-st-muted">없음</span>
             ) : (
-              <span key="top" className="flex items-center gap-2">
-                <LevelBadge level={r.top.level} />
-                {r.top.title}
-              </span>
+              r.top.title
             ),
             !noted ? '–' : r.lastVisit === null ? <span key="last" className="text-st-muted">기록 없음</span> : `${Number(r.lastVisit.slice(5, 7))}월 ${Number(r.lastVisit.slice(8))}일`,
             noted ? `${r.openTasks}건` : '–',

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeCost, makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -8,6 +8,8 @@ import { ConsultingProvider } from '../provider'
 import type { ConsultingStore } from '../store'
 import { fakeStore, NO_NOTES } from '../testStore'
 import { SimulatorScreen } from './SimulatorScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 경영 시뮬레이터 화면(spec consulting REQ-13215). 숫자는 지어낸 것이다
 

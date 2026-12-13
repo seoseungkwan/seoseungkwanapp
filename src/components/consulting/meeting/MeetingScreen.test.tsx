@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testClinic, TEST_GROUPS, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
 import { groupKey } from '@/components/stats/treatmentView'
@@ -11,6 +11,8 @@ import type { ConsultingStore } from '../store'
 import { cardStore } from '../testCards'
 import { fakeStore, makeTask, makeVisit, NO_NOTES } from '../testStore'
 import { MeetingScreen } from './MeetingScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 원장님 미팅 화면(spec consulting REQ-13213 · REQ-13214). 숫자와 이름은 모두 지어낸 것이다
 

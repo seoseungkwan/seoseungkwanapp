@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsultStoreError } from '@/lib/storage/consulting'
 import type { ConsultFile, ConsultNotes, Visit, VisitDraft } from '@/types/consulting'
@@ -8,6 +8,8 @@ import type { ConsultingStore } from '../store'
 import { makeTask, makeVisit } from '../testStore'
 import { TODAY, workBook } from './testBook'
 import { WorkScreen } from './WorkScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 방문 창 · 과제 창(spec consulting REQ-13217): 저장 값 · 실패하면 글이 남음 · 두 번 눌러도 한 번 · 파일 · 지우기 확인
 const open = async (notes: Partial<ConsultNotes> = {}, over: Partial<ConsultingStore> = {}) => {

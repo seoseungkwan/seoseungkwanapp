@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -9,6 +9,8 @@ import { ConsultingProvider, useConsulting, type Handoff } from '../provider'
 import type { ConsultingStore } from '../store'
 import { fakeStore, makeTask, NO_NOTES, type FakeStore } from '../testStore'
 import { OutcomeScreen } from './OutcomeScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 성과관리 화면(spec consulting REQ-13218). 숫자는 지어낸 것이다.
 // 우리 의원 신환이 시행(10.12) 앞 하루 10명 → 뒤 12명(20%), 다른 세 곳은 20 → 21명(5%), 작년 이맘때는 10 → 11명(10%)

@@ -25,7 +25,7 @@ export function MoneyPanel({ input }: { input: ClinicInput }) {
       <div className="min-w-0">
         <SubTitle>{title}</SubTitle>
         <div className="mt-2">
-          <Viz viz={{ kind: 'lines', labels: rows.map((r) => `${Number(r.month.slice(5))}월`), series: [{ name: title, values }], unit }} size="M" ctx={PLAIN} mode="stats" readOnly />
+          <Viz viz={{ kind: 'lines', labels: rows.map((r) => `${Number(r.month.slice(5))}월`), series: [{ name: title, values }], unit }} size="M" ctx={PLAIN} mode="stats" readOnly narrow />
         </div>
       </div>
     )

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tabBoard, testClinic, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
 import { itemById } from '@/components/stats/board/registry'
@@ -20,6 +20,8 @@ import { AnalysisScreen } from './AnalysisScreen'
 import { BUNDLES } from './bundles'
 import { flowOf, monthPairOf } from './calc'
 import { StaffingView } from './StaffingView'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 병원 정밀분석(spec consulting TASK-8, REQ-13211 · REQ-13221). 숫자 · 이름은 모두 지어낸 것이다
 

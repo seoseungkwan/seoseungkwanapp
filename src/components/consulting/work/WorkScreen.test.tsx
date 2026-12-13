@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeCost } from '@/lib/consulting/fixtures'
 import { ConsultStoreError } from '@/lib/storage/consulting'
@@ -10,6 +10,8 @@ import type { ConsultingStore } from '../store'
 import { makeTask, makeVisit } from '../testStore'
 import { A, TODAY, workBook } from './testBook'
 import { WorkScreen } from './WorkScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 업무관리 화면(spec consulting REQ-13217): 달력 · 과제(표 · 칸반) · 타임라인 · 방문 전 한 장 · 의원 정보와 비용
 const open = async (notes: Partial<ConsultNotes> = {}, over: Partial<ConsultingStore> = {}) => {

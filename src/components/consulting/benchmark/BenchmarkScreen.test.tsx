@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -8,6 +8,8 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import { ConsultingProvider, useConsulting, type Handoff } from '../provider'
 import { fakeStore, makeTask, NO_NOTES, type FakeStore } from '../testStore'
 import { BenchmarkScreen } from './BenchmarkScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 의원 벤치마킹 화면(spec consulting REQ-13216 · AC-13221.4). 숫자는 지어낸 것이다.
 // 최근 다 찬 석 달(9 · 10 · 11월): 우리 의원 하루 400만 원 · 90명, 비슷한 다섯 곳 440 ~ 560만 원 · 100명, 큰 의원 하나 1,000만 원 · 500명

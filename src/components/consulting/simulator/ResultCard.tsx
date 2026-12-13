@@ -69,7 +69,7 @@ export function ResultCard({ result, cases, onCases, levers }: { result: SimResu
       {now.cost === null ? null : (
         <div className="mt-4">
           <Viz
-            viz={{ kind: 'pair', rows: [{ name: '지금 이익', value: Math.max(0, now.profit ?? 0), text: won(now.profit) }, ...CASES.map((id) => ({ name: `${CASE_NAMES[id]} 이익`, value: Math.max(0, result.cases[id].profit ?? 0), text: won(result.cases[id].profit) }))] }}
+            viz={{ kind: 'pair', rows: [{ name: '지금 이익', value: Math.max(0, now.profit ?? 0), text: won(now.profit) }, { name: '기본 경우 이익', value: Math.max(0, result.cases.base.profit ?? 0), text: won(result.cases.base.profit) }] }}
             size="M"
             ctx={CTX}
             mode="stats"

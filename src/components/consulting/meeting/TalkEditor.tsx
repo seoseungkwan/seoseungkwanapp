@@ -26,16 +26,20 @@ export function ScopePanel({ deck: { draft, doctors, treatments }, change }: Pro
       {doctors.size > 1 ? (
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-small font-semibold text-st-ink">원장님</legend>
-          <Segment label="원장님 고르는 법" options={MODES} value={scope.mode} onPick={(mode) => setScope({ mode, keys: mode === 'all' ? [] : scope.keys })} />
+          <div>
+            <Segment label="원장님 고르는 법" options={MODES} value={scope.mode} onPick={(mode) => setScope({ mode, keys: mode === 'all' ? [] : scope.keys })} />
+          </div>
           {scope.mode === 'all' ? null : <Checks items={doctors} picked={scope.keys} onToggle={(key) => setScope({ ...scope, keys: toggle(scope.keys, key) })} />}
           {scope.mode !== 'all' && scope.keys.length === 0 ? <p className={ds.help}>한 분 이상 골라 주세요. 그때까지는 모두 보여요.</p> : null}
         </fieldset>
       ) : null}
       {treatments.size > 0 ? (
-        <fieldset className={doctors.size > 1 ? 'mt-5 border-t border-st-line pt-5' : ''}>
-          <legend className="float-left mb-2 w-full text-small font-semibold text-st-ink">치료 묶음 {rx.length === 0 ? '(모두)' : `(${rx.length}개)`}</legend>
-          <Checks items={treatments} picked={rx} onToggle={(key) => change({ rx: toggle(rx, key) })} />
-        </fieldset>
+        <div className={doctors.size > 1 ? 'mt-5 border-t border-st-line pt-5' : ''}>
+          <fieldset>
+            <legend className="mb-2 text-small font-semibold text-st-ink">치료 묶음 {rx.length === 0 ? '(모두)' : `(${rx.length}개)`}</legend>
+            <Checks items={treatments} picked={rx} onToggle={(key) => change({ rx: toggle(rx, key) })} />
+          </fieldset>
+        </div>
       ) : null}
     </Panel>
   )

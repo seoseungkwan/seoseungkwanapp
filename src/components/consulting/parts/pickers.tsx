@@ -43,8 +43,8 @@ export function ClinicPicker() {
   const badge = (id: string) => (failed.includes(id) ? <span className={ds.chip.negative}>못 읽음</span> : health[id] ? <StatusBadge status={health[id].status} /> : null)
   return (
     <div ref={box} className="relative" onKeyDown={(e) => e.key === 'Escape' && open && close()}>
-      <button ref={button} type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((now) => !now)} className={`${ds.button.secondary} min-w-56 justify-between`}>
-        <span className="flex items-center gap-2">
+      <button ref={button} type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((now) => !now)} className={`${ds.button.secondary} min-w-56`}>
+        <span className="flex flex-1 items-center gap-2">
           <span className="font-semibold">{picked.name}</span>
           {badge(picked.id)}
         </span>
@@ -85,6 +85,19 @@ const COMPARES = [
   { id: 'yoy', name: '작년 같은 때와' },
   { id: 'custom', name: '직접 고른 때와' },
 ] as const
+
+/** 화면 위 줄에 두는 고르기 칸(글 폭만큼) */
+export function PickSelect({ label, value, options, onPick }: { label: string; value: string; options: readonly { id: string; name: string }[]; onPick: (id: string) => void }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value)} className={`${DATE} max-w-60 cursor-pointer`}>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.name}
+        </option>
+      ))}
+    </select>
+  )
+}
 
 const DATE = 'h-9 rounded-control border border-line-strong bg-surface px-2 text-small text-ink tabular-nums not-disabled:hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none'
 

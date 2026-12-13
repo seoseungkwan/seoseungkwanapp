@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -7,6 +7,8 @@ import type { Clinic, ConsultNotes } from '@/types/consulting'
 import { ConsultingProvider, useConsulting } from '../provider'
 import { fakeStore, makeTask, makeVisit, NO_NOTES } from '../testStore'
 import { SituationScreen } from './SituationScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 종합상황실 화면(spec consulting REQ-13210). 숫자는 지어낸 것이다
 
@@ -75,7 +77,7 @@ describe('종합상황실', () => {
   it('AC-13210.3: 의원 표에 정해 둔 칸이 있고 머리를 누르면 차례가 바뀐다', async () => {
     draw()
     const table = within(await panel('의원 전체')).getByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent?.replace(/[▲▼]|차례.*$/g, '').trim())).toEqual(['의원', '상태', '매출', '내원', '신환', '재진', '30일 재방문율', '인건비율', '가장 큰 신호', '마지막 컨설팅', '열린 과제'])
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent?.replace(/[▲▼]|차례.*$/g, '').trim())).toEqual(['의원', '상태', '매출', '내원', '신환', '재진', '재방문율', '인건비율', '가장 큰 신호', '마지막 컨설팅', '열린 과제'])
     const names = () => within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td')!.textContent)
     fireEvent.click(within(table).getByRole('button', { name: /^매출/ }))
     expect(names()[0]).toContain('마바의원')

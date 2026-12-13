@@ -2,14 +2,13 @@
 
 import { useMemo, useState } from 'react'
 import { comparePeriod } from '@/components/admin/compare/stats/period'
-import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import { doctorNames, journeyOf } from '@/lib/consulting/journey'
 import { rangeText } from '@/lib/consulting/period'
 import type { ClinicInput } from '@/types/consulting'
 import { spanFor } from '../BoardCards'
 import { ClinicGate, Loading, LoadState, Retry } from '../parts/LoadState'
-import { ClinicPicker, PeriodPicker } from '../parts/pickers'
+import { ClinicPicker, PeriodPicker, PickSelect } from '../parts/pickers'
 import { useAsked, useConsulting, useLong } from '../provider'
 import { useClinicBoard } from '../useClinicBoard'
 import { BlockCard } from './BlockCard'
@@ -36,14 +35,7 @@ export function JourneyScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) 
         <ClinicPicker />
         <PeriodPicker compare={false} />
         {doctors.length > 1 ? (
-          <select aria-label="원장님" value={chosen} onChange={(e) => setDoctor(e.target.value)} className={`${ds.input} w-40 cursor-pointer`}>
-            <option value="">모든 원장님</option>
-            {doctors.map(([key, name]) => (
-              <option key={key} value={key}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <PickSelect label="원장님" value={chosen} options={[{ id: '', name: '모든 원장님' }, ...doctors.map(([key, name]) => ({ id: key, name }))]} onPick={setDoctor} />
         ) : null}
       </div>
       <ClinicGate>{(input) => <Journeys key={input.clinic.id} input={input} today={today} doctor={chosen || null} />}</ClinicGate>

@@ -21,7 +21,7 @@ export function CheckCard({ clinicId, checks, caveats }: { clinicId: string; che
       </ul>
       <div className="mt-4 border-t border-st-line pt-4">
         <SubTitle>이 숫자를 읽을 때</SubTitle>
-        <ul className="list-none mt-2 grid list-disc gap-1 pl-5 text-small text-st-ink-2">
+        <ul className="mt-2 grid list-disc gap-1 pl-5 text-small text-st-ink-2">
           {caveats.map((text) => (
             <li key={text}>{text}.</li>
           ))}

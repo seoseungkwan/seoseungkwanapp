@@ -70,7 +70,7 @@ function WhySlide({ deck: { parts, nowText, prevText } }: { deck: Deck }) {
   }
   return (
     <Slide title="매출이 왜 달라졌나요" desc={`${prevText}에서 ${nowText}${josa(nowText, '로/으로')} ${gapWon(parts.total)}`}>
-      <div className="grid grid-cols-2 items-start gap-x-8">
+      <div className="grid gap-5">
         <Viz viz={{ kind: 'waterfall', steps: [{ label: '견준 때', value: parts.used.prev.revenue }, ...parts.parts.map((p) => ({ label: p.name, value: p.won })), { label: '이번', value: parts.used.now.revenue }] }} size="M" ctx={PLAIN} mode="stats" readOnly />
         <div className="min-w-0">
           <BasisTag basis="estimate" />

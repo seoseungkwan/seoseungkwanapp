@@ -55,7 +55,7 @@ export function SavedCard({ clinicId, state, baseline, onOpen }: { clinicId: str
         <div className="min-w-0 flex-1">
           <TextField label="시나리오 이름" value={name} onChange={setName} max={NAME_MAX} placeholder="예: 방사선사 한 명 채용" />
         </div>
-        <button type="submit" aria-busy={busy || undefined} disabled={trimmed === '' || textProblem(name) !== null} className={`${ds.button.primary} mt-6`}>
+        <button type="submit" aria-busy={busy || undefined} disabled={trimmed === '' || textProblem(name) !== null} className={`${ds.button.primary} mt-7 h-11`}>
           저장
         </button>
       </form>

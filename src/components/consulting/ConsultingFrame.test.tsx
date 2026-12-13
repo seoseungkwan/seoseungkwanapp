@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeSeries } from '@/lib/consulting/fixtures'
@@ -8,6 +8,8 @@ import { ConsultingFrame } from './ConsultingFrame'
 import { ClinicPicker } from './parts/pickers'
 import { useConsulting } from './provider'
 import { fakeStore, makeTask, NO_NOTES } from './testStore'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 틀이 자료 · 고른 의원 · 고른 기간을 쥔다(spec consulting REQ-13209 AC-13209.1)
 

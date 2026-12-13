@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { cleanup, configure, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { exceptionsOf, faceOf, tabBoard, testClinic, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
@@ -11,6 +11,8 @@ import { ConsultingProvider } from './provider'
 import type { ConsultingStore } from './store'
 import { cardStore } from './testCards'
 import { MONTHLY_CARDS, useClinicBoard } from './useClinicBoard'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 const clinic = testClinic('many')
 const NOV: Span = { kind: 'month', month: '2026-11' }

@@ -15,7 +15,7 @@ import { CommonProblems } from './CommonProblems'
 import { TodayCard } from './TodayCard'
 import { Urgent } from './Urgent'
 
-// 컨설팅 › 종합상황실(specs/consulting REQ-13210, design.md §16): 맨 위 숫자 → 먼저 볼 의원 · 오늘 할 일 → 의원 전체 표 → 함께 나타난 문제 → 앞으로.
+// 컨설팅 › 종합상황실(specs/consulting REQ-13210, design.md §16): 맨 위 숫자 → 먼저 볼 의원 · 함께 나타난 문제 · 오늘 할 일 → 의원 전체 표 → 앞으로.
 // 셈은 lib/consulting/situation.ts가 하고 여기는 그리기만 한다. 제목(h1)과 왼쪽 메뉴는 ConsultingFrame이 그린다
 
 export function SituationScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) */ today: string }) {
@@ -49,13 +49,13 @@ function Situation({ today }: { today: string }) {
         </KpiRow>
       </Panel>
       <div className="grid grid-cols-3 items-start gap-4">
-        <div className="col-span-2 min-w-0">
+        <div className="col-span-2 flex min-w-0 flex-col gap-4">
           <Urgent />
+          <CommonProblems />
         </div>
         <TodayCard data={data} noted={noted} why={why} />
       </div>
       <ClinicTable data={data} noted={noted} />
-      <CommonProblems />
       <Ahead />
     </>
   )

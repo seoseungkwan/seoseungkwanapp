@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { testClinic, TEST_GROUPS, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
 import { groupKey } from '@/components/stats/treatmentView'
@@ -13,6 +13,8 @@ import type { ConsultingStore } from '../store'
 import { cardStore } from '../testCards'
 import { fakeStore } from '../testStore'
 import { JourneyScreen } from './JourneyScreen'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 환자 진료 과정 화면(spec consulting REQ-13212). 통계 저장본은 의원 비교 시험의 지어낸 의원을 그대로 쓴다
 

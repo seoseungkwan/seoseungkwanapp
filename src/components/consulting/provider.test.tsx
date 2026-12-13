@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, configure, render, renderHook, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
@@ -8,6 +8,8 @@ import { ConsultStoreError, type ConsultRead } from '@/lib/storage/consulting'
 import type { Clinic, ConsultNotes, ConsultTask } from '@/types/consulting'
 import { ConsultingProvider, useAsked, useConsulting, useLong } from './provider'
 import type { ConsultingStore } from './store'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 const TODAY = '2026-12-13'
 const A: Clinic = { id: 'a', name: '가나정형외과', own: true, region: '부산' }

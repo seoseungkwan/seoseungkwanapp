@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, configure, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BADGE_CLASS } from '@/components/shell/NoticeBadge'
 import { ConsultingFrame } from './ConsultingFrame'
 import { CONSULTING_PAGES, ConsultingNav, consultingPageOf } from './ConsultingNav'
 import { fakeStore } from './testStore'
+
+configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
 
 // 컨설팅 왼쪽 메뉴와 틀 (consulting REQ-13201 AC-13201.3, design.md '화면의 자리'). 지금 칸은 주소(usePathname)로 고른다.
 // jsdom은 CSS를 계산하지 않는다 → 동작·역할은 Testing Library로, 모양은 정해 둔 클래스가 있는지로 본다

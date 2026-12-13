@@ -49,6 +49,7 @@ export function StagePanel({ input }: { input: ClinicInput }) {
                   ctx={PLAIN}
                   mode="stats"
                   readOnly
+                  narrow
                 />
               </div>
             </>
