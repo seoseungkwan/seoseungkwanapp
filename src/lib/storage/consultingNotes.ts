@@ -250,14 +250,21 @@ function evidenceOf(value: unknown): ReportEvidence | null {
   return { id: value.id, label: value.label, value: value.value, basis: value.basis, ...(isText(value.note) ? { note: value.note } : {}) }
 }
 
+function trendOf(value: unknown): NonNullable<ReportBody['trend']>[number] | null {
+  if (!isRecord(value) || !isMonthText(value.month)) return null
+  const numberOrNull = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isFinite(v))
+  return numberOrNull(value.revenue) && numberOrNull(value.visits) ? { month: value.month, revenue: value.revenue, visits: value.visits } : null
+}
+
 /** 보고서 몸: 정해 둔 칸만 든 새 값. 하나라도 틀리면 null(반쪽 보고서를 보이지 않는다). 보낼 때도 같은 검사를 쓴다 */
 function reportBodyOf(value: unknown): ReportBody | null {
   if (!isRecord(value) || value.v !== 1 || !isText(value.title) || !isText(value.clinicName) || !isMonthText(value.month)) return null
   if (!isOneOf(AUDIENCES, value.audience) || !isDay(value.madeOn) || typeof value.ai !== 'boolean') return null
   const sections = listOf(value.sections, sectionOf)
   const evidence = listOf(value.evidence, evidenceOf)
-  if (sections === null || evidence === null) return null
-  return { v: 1, title: value.title, clinicName: value.clinicName, month: value.month, audience: value.audience, madeOn: value.madeOn, sections, evidence, ai: value.ai }
+  const trend = value.trend === undefined ? undefined : listOf(value.trend, trendOf)
+  if (sections === null || evidence === null || trend === null) return null
+  return { v: 1, title: value.title, clinicName: value.clinicName, month: value.month, audience: value.audience, madeOn: value.madeOn, sections, evidence, ...(trend ? { trend } : {}), ai: value.ai }
 }
 
 function reportOf(row: unknown): SavedReport | null {

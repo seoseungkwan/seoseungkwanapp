@@ -146,6 +146,7 @@ const body: ReportBody = {
   madeOn: '2026-12-13',
   sections: [{ id: 's1', title: '요약', kind: 'summary', items: [{ id: 'i1', text: '매출이 줄었어요', refs: ['E1'] }, { id: 'i2', text: '신환이 줄었어요', sub: '3주 이어', refs: [] }] }],
   evidence: [{ id: 'E1', label: '하루 평균 매출', value: '3,214,000원', basis: 'actual' }],
+  trend: [{ month: '2026-10', revenue: null, visits: null }, { month: '2026-11', revenue: 80_000_000, visits: 2000 }],
   ai: false,
 }
 const reportHeadRow = { id: R1, hospital_id: H1, month: '2026-11', audience: 'owner', title: '11월 보고서', ai: false, created_at: AT }

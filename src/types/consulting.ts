@@ -231,6 +231,8 @@ export type ReportBody = {
   madeOn: string
   sections: ReportSection[]
   evidence: ReportEvidence[]
+  /** 그 달까지 열두 달 흐름(그림). 모르는 달은 null */
+  trend?: { month: string; revenue: number | null; visits: number | null }[]
   ai: boolean
 }
 

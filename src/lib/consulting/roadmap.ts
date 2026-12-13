@@ -20,7 +20,7 @@ type Action = { category: TaskCategory; metric: MetricId | null; check: string; 
 export const ACTIONS: Record<SignalKind, Action> = {
   stale: { category: 'other', metric: null, check: '비트 컴퓨터에서 웹앱을 한 번 열어 숫자가 다시 올라오는지 봐요' },
   revenue: {
-    category: 'revenue', metric: 'revenuePerDay', check: '‘왜 달라졌나요’에서 날 수 · 신환 · 재진 · 1회 진료비 가운데 가장 큰 까닭을 찾아요',
+    category: 'revenue', metric: 'revenuePerDay', check: '매출을 날 수 · 신환 · 재진 · 1회 진료비로 나눠 가장 크게 바꾼 것을 찾아요',
     act: '가장 큰 까닭 하나를 골라 바꿀 일과 담당자를 정하고 시작해요', review: '하루 평균 매출을 시행 전후로 견줘 보고 이어 갈지 정해요',
   },
   visits: {

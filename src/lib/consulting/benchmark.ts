@@ -452,7 +452,7 @@ const SURNAME = /(^|[^가-힣])[김이박최정강조윤장임한오서신권황
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** 글에서 지울 낱말 찾기: 의원 이름 전체와 앞부분(‘가나정형외과의원’ → ‘가나’ + 뒤 낱말), 원장님 이름. 낱말 사이 빈칸은 있어도 없어도 같다 */
-function maskOf(all: readonly ClinicInput[]): (text: string) => string {
+export function nameMask(all: readonly ClinicInput[], clinicAs = ''): (text: string) => string {
   const spaced = (word: string) => [...word.replace(/\s/g, '')].map(escape).join('\\s*')
   const clinics = all.flatMap(({ clinic }) => {
     const full = clinic.name.replace(/\s/g, '')
@@ -465,7 +465,7 @@ function maskOf(all: readonly ClinicInput[]): (text: string) => string {
   const peopleWords = longFirst(people).map((w) => new RegExp(`${spaced(w)}\\s*(?:원장님|원장)?`, 'g'))
   return (text) => {
     let out = text
-    for (const re of clinicWords) out = out.replace(re, '')
+    for (const re of clinicWords) out = out.replace(re, clinicAs)
     for (const re of peopleWords) out = out.replace(re, '원장님')
     return out.replace(SURNAME, '$1$2').replace(/\s+/g, ' ').trim()
   }
@@ -473,7 +473,7 @@ function maskOf(all: readonly ClinicInput[]): (text: string) => string {
 
 /** 관리자가 '이름 없이 보기'로 정한 성공 · 일부 성공 과제. 비슷한 의원 것만, 제목만 이름을 지워 준다(자세한 글 · 결과 메모 · 담당자는 넣지 않는다) */
 export function sharedCases(tasks: readonly ConsultTask[], all: readonly ClinicInput[], peers: readonly { id: string }[]): SharedCase[] {
-  const mask = maskOf(all)
+  const mask = nameMask(all)
   const near = new Set(peers.map((p) => p.id))
   return tasks.flatMap((t): SharedCase[] => {
     if (!t.shared || !near.has(t.clinicId) || (t.verdict !== 'success' && t.verdict !== 'partial')) return []
