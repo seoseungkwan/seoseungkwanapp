@@ -918,6 +918,26 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   },
   // 카톡알림(specs/kakao-alimtalk design.md 7절 표 글자 그대로, 끝 마침표 없음 — 기록의 설명이 '{무엇이}. {어떻게}'로 잇는다).
   // READ · SAVE 말고는 비트 PC 도우미가 답의 code로 주는 번호(통로 오류가 아님)이고 kakao_msgs.code에 남는다. READ는 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
+  'E-SAM-NOT-CLAIM': {
+    what: '청구 파일(SAM)이 아니에요',
+    fix: '청구 프로그램이 심평원에 보내려고 만든 건강보험 · 의료급여 · 자동차보험 청구 파일을 골라 주세요. 압축 파일이면 먼저 풀어 주세요.',
+  },
+  'E-SAM-TOO-BIG': {
+    what: '파일이 너무 크거나 많아요',
+    fix: '한 번에 12개까지, 파일 하나는 32MB까지 올릴 수 있어요. 나눠서 올려 주세요.',
+  },
+  'E-SAM-FAILED': {
+    what: '점검을 끝내지 못했어요',
+    fix: '파일을 다시 골라 주세요. 계속되면 이 화면을 새로 고친(F5) 뒤 해 주세요.',
+  },
+  'E-SAM-NOTICE': {
+    what: '통보서를 읽지 못했어요',
+    fix: '요양기관업무포털에서 받은 심사 결과를 엑셀이나 CSV로 저장해 올려 주세요.',
+  },
+  'E-SAM-SETTINGS': {
+    what: '더한 짝과 깎인 처방을 읽거나 저장하지 못했어요',
+    fix: '잠시 뒤 다시 해 주세요. 점검 결과는 그대로 볼 수 있어요.',
+  },
   'E-KAKAO-NOKEY': {
     what: '이 PC에 솔라피 열쇠가 없어요',
     fix: '카톡알림 › 설정에서 [열쇠 넣기]를 눌러 주세요',

@@ -77,3 +77,8 @@ export function pastCuts(cuts: readonly SamCut[], codes: readonly string[], dx: 
   const main = dx.find((item) => item.pos === '주')?.code ?? ''
   return cuts.filter((cut) => codes.some((code) => codeFits(code, cut.code)) && (!cut.dx3 || main.startsWith(cut.dx3)))
 }
+
+const PRIVATE = /\d{6}\s*-?\s*[1-8]\d{6}|01\d[\s-]?\d{3,4}[\s-]?\d{4}|\S+@\S+\.\S+|\d{7,}/
+const REASON_WORD = /착오|기준|초과|횟수|산정|누락|중복|상병|범위|불인|인정|조정|급여|검사|투여|약제|재료|행위|증빙|사유|기타|과다|불일치/
+/** 까닭 칸을 잘못 골라 사람 이름이 들어올 수 있다: 한글 두세 자에서 다섯 자뿐이고 심사 낱말이 없으면 이름으로 보고 비운다 */
+export const safeReason = (reason: string) => (PRIVATE.test(reason) || (/^[가-힣]{2,5}\d{0,2}$/.test(reason) && !REASON_WORD.test(reason)) ? '' : reason)

@@ -23,7 +23,7 @@
 - 자동차보험은 건강보험과 따로 한 번 더 돌린다(`insurance_types` · U항 · 비급여 · 초진 규칙을 빼고 `PH-02`를 켠 규칙표).
 
 ## 4. DB
-`sam_check_settings(hospital_id pk, pairs jsonb 배열, cuts jsonb 배열, updated_at)`. RLS: 승인된 내 병원 줄만(모두), 보는 중에는 쓰기 없음(restrictive). 글자 합 200,000바이트까지. 표만 더하므로 옛 사이트와 같이 돈다.
+`sam_check_settings(hospital_id pk, pairs jsonb 배열, cuts jsonb 배열, updated_at)`. RLS: 승인된 내 병원 줄만(모두), 보는 중에는 쓰기 없음(restrictive). 글자 합 400,000바이트까지(앱은 짝 300개 · 깎인 처방 800개까지만 둔다). 표만 더하므로 옛 사이트와 같이 돈다.
 
 ## 5. 결정과 위험
 - 과거 기록으로 상병 짝을 배우지 않는다(사용자). 부위 맞춤표는 심평원 목록이 아니라 부위로 만든 표라 '알림'이다.

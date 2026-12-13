@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx'
 import type { NoticeCols, NoticeColumn, NoticePick, NoticeResult, NoticeRow, SamClaim, SamCut } from '@/types/sam'
+import { safeReason } from './pairs'
 
 // 심사 통보서(엑셀 · CSV) 읽기(REQ-13003) [환자 자료 구역]. 파일마다 칸 이름이 달라 머리글에서 찾고, 못 찾으면 사람이 고른다.
 // 이름 · 번호는 청구 파일의 같은 명세서를 찾고 화면에 보이는 데만 쓴다. 저장할 것(toCuts)에는 없다
@@ -108,11 +109,6 @@ export function readNotice(bytes: Uint8Array, pick: NoticePick | null, claims: r
   }
   return { state: 'ok', rows: [...groups.values()].sort((a, b) => b.amt - a.amt || a.code.localeCompare(b.code)), lines, amt: total }
 }
-
-const PRIVATE = /\d{6}\s*-?\s*[1-8]\d{6}|01\d[\s-]?\d{3,4}[\s-]?\d{4}|\S+@\S+\.\S+|\d{7,}/
-const REASON_WORD = /착오|기준|초과|횟수|산정|누락|중복|상병|범위|불인|인정|조정|급여|검사|투여|약제|재료|행위|증빙|사유|기타|과다|불일치/
-/** 까닭 칸을 잘못 골라 사람 이름이 들어올 수 있다: 한글 두세 자에서 다섯 자뿐이고 심사 낱말이 없으면 이름으로 보고 비운다 */
-const safeReason = (reason: string) => (PRIVATE.test(reason) || (/^[가-힣]{2,5}\d{0,2}$/.test(reason) && !REASON_WORD.test(reason)) ? '' : reason)
 
 /** [다음 점검에 넣기]로 저장할 것. 이름 · 번호 · 날짜는 싣지 않는다. 까닭을 비워 같아진 줄은 하나로 합친다 */
 export function toCuts(rows: readonly NoticeRow[], day: string): SamCut[] {
