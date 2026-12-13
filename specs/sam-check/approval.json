@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "sam-check",
-  "approved_at": "2026-12-13T04:10:08Z",
+  "approved_at": "2026-12-13T04:25:26Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "ecd692e75e1d15e870deda0fd3005d09001c478e1d9fc18776ab0a4c65be793b",
+  "spec_sha256": "0ea564eeaa7749fe3c3a08773a42efac4db9f6a7508715e09619f2fce93b33cd",
   "scope": [
     ".gitignore",
     "CLAUDE.md",
