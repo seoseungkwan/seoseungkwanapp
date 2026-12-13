@@ -80,9 +80,12 @@ export const VIEW_READ_RPCS: readonly string[] = [
 const WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 const READONLY_BODY = '{"code":"E-VIEW-READONLY"}'
 
-/** 관리자 화면(/admin과 그 아래). components/shell/viewPaths.ts의 isAdminScreen과 같은 규칙(같은 Phase라 서로 부르지 않는다) */
+// 관리자 화면: 의원과 상관없는 /admin과 컨설팅(/consulting, specs/consulting AC-13201.4)
+const ADMIN_SCREENS = ['/admin', '/consulting']
+
+/** 관리자 화면(/admin·/consulting과 그 아래). components/shell/viewPaths.ts의 isAdminScreen과 같은 규칙(같은 Phase라 서로 부르지 않는다) */
 function isAdminScreen(path: string): boolean {
-  return path === '/admin' || path.startsWith('/admin/')
+  return ADMIN_SCREENS.some((base) => path === base || path.startsWith(`${base}/`))
 }
 
 /** 요청을 보낼 때의 지금 페이지가 관리자 화면인가(문서 밖 = 아님) */

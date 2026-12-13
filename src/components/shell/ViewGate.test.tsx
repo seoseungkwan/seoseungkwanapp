@@ -45,7 +45,7 @@ describe('AC-8006.3 ViewGate — 예약·환자·청구 주소는 대시보드�
     },
   )
 
-  it.each(['/dashboard', '/stats', '/claims', '/calendars', '/patient', '/sunap', '/settings', '/staff', '/location', '/admin', '/admin/compare'])(
+  it.each(['/dashboard', '/stats', '/claims', '/calendars', '/patient', '/sunap', '/settings', '/staff', '/location', '/admin', '/admin/compare', '/consulting', '/consulting/work'])(
     'AC-8006.3: %s이면 본문을 그리고 돌려보내지 않는다',
     (path) => {
       pathname.mockReturnValue(path)
@@ -74,7 +74,7 @@ describe('AC-8006.2 ViewGate — 본문은 ViewingProvider 안, 관리자 화면
     expect(screen.getByTestId('probe').textContent).toBe('다라 정형외과의원|읽기만')
   })
 
-  it.each(['/admin', '/admin/compare'])('AC-8006.2: 관리자 화면 %s에서는 viewing={null} — 보는 의원 없음·읽기만 아님', (path) => {
+  it.each(['/admin', '/admin/compare', '/consulting', '/consulting/work'])('AC-8006.2·AC-13201.4: 관리자 화면 %s에서는 viewing={null} — 보는 의원 없음·읽기만 아님', (path) => {
     pathname.mockReturnValue(path)
     gate()
     expect(screen.getByTestId('probe').textContent).toBe('없음|쓰기')

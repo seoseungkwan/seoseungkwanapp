@@ -21,6 +21,7 @@ import * as menuModule from './menu'
 import {
   ADMIN_LINK,
   ANNOUNCE_TAB,
+  CONSULTING_TAB,
   DESK_HOME,
   DESK_MENU,
   DESK_TABS,
@@ -138,6 +139,11 @@ const ERP_PATH = ['ERP 마감', '/erp'] as const
 const ANNOUNCE_PATH = ['공지사항', '/announce'] as const
 const STRIP = [...OWNER_PRIMARY, SCHEDULE_PATH[0], ERP_PATH[0], ANNOUNCE_PATH[0]]
 const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS.filter(([label]) => OWNER_PRIMARY.includes(label)), SCHEDULE_PATH, ERP_PATH, ANNOUNCE_PATH]
+// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝([더보기] 왼쪽)에 컨설팅(MENU 밖 CONSULTING_TAB)이 하나 더 있다 — 열둘
+const CONSULTING_PATH = ['컨설팅', '/consulting'] as const
+const ADMIN_STRIP = [...STRIP, CONSULTING_PATH[0]]
+const ADMIN_STRIP_PATHS: readonly (readonly [string, string])[] = [...STRIP_PATHS, CONSULTING_PATH]
+const stripFor = (isAdmin: boolean) => (isAdmin ? ADMIN_STRIP : STRIP)
 // [더보기] 판(원장): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB, library AC-8108.2, 시안 ?s=menu) — 일곱
 const LIBRARY_PATH = ['자료실', '/library'] as const
 const PANEL_PATHS: readonly (readonly [string, string])[] = MORE_PATHS.flatMap((p) => (p[0] === '설정' ? [LIBRARY_PATH, p] : [p]))
@@ -407,15 +413,15 @@ describe('TabBar', () => {
     expect(within(nav()).getAllByRole('link')).toEqual(links)
   })
 
-  // 관리자 값은 [더보기] 판의 입지 분석에만 쓴다(location AC-7901.1). 탭 띠에는 관리자 탭이 없다
-  it('AC-303.4·AC-2702.1·AC-7901.1: 관리자여도 탭 줄에 [관리자] 링크와 세로 구분선이 없다 — TabBar는 값 없이도 그린다(관리자 값은 [더보기] 판의 입지 분석에만 쓴다)', () => {
+  // 관리자 값은 탭 띠 맨 끝의 컨설팅(consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(location AC-7901.1)
+  it('AC-303.4·AC-2702.1·AC-7901.1·AC-13201.1: 관리자여도 탭 줄에 [관리자] 링크와 세로 구분선이 없다 — TabBar는 값 없이도 그린다(관리자면 탭 띠 맨 끝에 컨설팅 하나만 더 있다)', () => {
     expect(TabBar.length).toBe(0)
-    for (const ui of [<TabBar key="no" />, <TabBar key="admin" isAdmin />]) {
-      render(ui)
+    for (const isAdmin of [false, true]) {
+      render(isAdmin ? <TabBar isAdmin /> : <TabBar />)
       expect(within(nav()).queryByText('관리자')).toBeNull()
       expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
       expect(nav().querySelectorAll('[aria-hidden="true"].w-px')).toHaveLength(0)
-      expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
+      expect(tabItems().map((el) => el.textContent)).toEqual(stripFor(isAdmin))
       cleanup()
     }
   })
@@ -1743,13 +1749,13 @@ describe('AppShell', () => {
     expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
   })
 
-  it('AC-303.4·AC-304.1·AC-2702.1: 관리자여도 탭 줄에 [관리자]·구분선이 없고(링크는 주요 메뉴 넷뿐), 계정 메뉴를 열면 첫 항목이 [가입 승인] /admin이다', async () => {
+  it('AC-303.4·AC-304.1·AC-2702.1: 관리자여도 탭 줄에 [관리자]·구분선이 없고(링크는 원장 띠에 맨 끝 컨설팅 하나만 더, consulting AC-13201.1), 계정 메뉴를 열면 첫 항목이 [가입 승인] /admin이다', async () => {
     const user = userEvent.setup()
     shell(true)
     expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
     expect(within(nav()).queryByText('관리자')).toBeNull()
     expect(nav().querySelectorAll('[aria-hidden="true"].w-px')).toHaveLength(0)
-    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(STRIP)
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(ADMIN_STRIP)
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: new RegExp(EMAIL) }))
     const items = within(screen.getByRole('menu', { name: '계정' })).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual(['가입 승인', '로그아웃'])
@@ -2043,9 +2049,9 @@ describe('AppShell 인쇄', () => {
 // (다른 탭에서 넘어가면 지도가 막히고, /location에서 떠나면 넓은 CSP가 남는다) → 입지 분석으로 가는 링크와 /location 화면 안의 셸 링크는
 // 평범한 <a>다(브라우저가 새 문서를 받아 그 주소의 머리를 쓴다)
 describe('입지 분석 탭 (location REQ-7901)', () => {
-  // 관리자 [더보기] 판 차례: 원장 판(MORE_MENU + 설정 앞 자료실, library AC-8108.2)의 주소록 다음에 입지 분석
+  // 관리자 [더보기] 판 차례: 원장 판(MORE_MENU + 설정 앞 자료실, library AC-8108.2)의 주소록 다음에 입지 분석·컨설팅(consulting AC-13201.1)
   const AT = PANEL_PATHS.findIndex(([label]) => label === '주소록') + 1
-  const ADMIN_MORE_PATHS = [...PANEL_PATHS.slice(0, AT), ['입지 분석', '/location'] as const, ...PANEL_PATHS.slice(AT)]
+  const ADMIN_MORE_PATHS = [...PANEL_PATHS.slice(0, AT), ['입지 분석', '/location'] as const, CONSULTING_PATH, ...PANEL_PATHS.slice(AT)]
   const panelLinks = () => within(within(panel() as HTMLElement).getByRole('list')).getAllByRole('link')
   const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
   const locationLink = () => (panel() as HTMLElement).querySelector<HTMLAnchorElement>('a[href="/location"]')
@@ -2107,10 +2113,10 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     for (const path of ['/locations', '/location-x', '/locationx']) expect(currentMenuLabel(path), path).toBeNull()
   })
 
-  it('AC-7901.1·AC-8108.2·AC-2759.2: 관리자면 [더보기] 판이 여덟 — 주소록 다음·자료실 앞에 입지 분석(/location), 머리 "다른 메뉴 8개"·준비 중 수 그대로. 입지 분석 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 여덟·공지사항)', async () => {
+  it('AC-7901.1·AC-8108.2·AC-2759.2·AC-13201.1: 관리자면 [더보기] 판이 아홉 — 주소록 다음에 입지 분석(/location)·컨설팅(/consulting), 그다음 자료실, 머리 "다른 메뉴 9개"·준비 중 수 그대로. 그 두 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 원장 띠 + 맨 끝 컨설팅이다', async () => {
     const user = userEvent.setup()
     render(<TabBar isAdmin />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
+    expect(tabItems().map((el) => el.textContent)).toEqual(ADMIN_STRIP)
     expect(moreButton().textContent).toBe('더보기')
     await user.click(moreButton())
     expect(Array.from(panelHead().children).map((s) => s.textContent)).toEqual(
@@ -2118,7 +2124,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
         ? [`다른 메뉴 ${ADMIN_MORE_PATHS.length}개`]
         : [`다른 메뉴 ${ADMIN_MORE_PATHS.length}개`, `준비 중 ${NOT_READY_FEATURES.length}개`],
     )
-    expect(panelHead().textContent).toContain('다른 메뉴 8개')
+    expect(panelHead().textContent).toContain('다른 메뉴 9개')
     expect(within(panel() as HTMLElement).queryAllByText('준비 중')).toHaveLength(NOT_READY_FEATURES.length)
     const links = panelLinks()
     expect(links.map((a) => [a.firstElementChild?.textContent, a.getAttribute('href')])).toEqual(ADMIN_MORE_PATHS)
@@ -2134,8 +2140,11 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     expect(within(panel() as HTMLElement).getByRole('link', { name: '입지 분석 관리자만' })).toBe(location)
     hasAll(location, 'flex h-11 items-center no-underline text-ink font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
     expect(location.hasAttribute('aria-current')).toBe(false)
-    // 다른 칸에는 "관리자만" 칩이 없다
-    for (const a of links.filter((x) => x !== location)) expect(a.textContent, a.getAttribute('href') ?? '').not.toContain('관리자만')
+    // 바로 다음 컨설팅에도 같은 칩이 있고(consulting AC-13201.1), 다른 칸에는 "관리자만" 칩이 없다
+    const consulting = links[AT + 1] as HTMLElement
+    expect(consulting.getAttribute('href')).toBe('/consulting')
+    expect(consulting.lastElementChild?.textContent).toBe('관리자만')
+    for (const a of links.filter((x) => x !== location && x !== consulting)) expect(a.textContent, a.getAttribute('href') ?? '').not.toContain('관리자만')
   })
 
   it('AC-7901.1·AC-8108.2: 관리자가 아닌 원장(isAdmin 없음·거짓)의 [더보기] 판에는 입지 분석이 없다("다른 메뉴 7개" — 자료실은 있다). 데스크는 관리자 값이 참이어도 [더보기]·입지 분석이 없다', async () => {
@@ -2176,8 +2185,8 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
   it('AC-7901.1: 다른 탭(/dashboard)에서 [더보기] 판의 입지 분석은 평범한 <a href="/location"> — 누르면 Next가 이 창 안에서 옮기지 않고 브라우저가 새 문서를 받는다(그 문서의 카카오 CSP를 쓴다). 탭 띠·판의 다른 링크는 지금처럼 Next가 옮긴다', async () => {
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
-    // 시험이 둘을 가려 낸다: Next 길잡이가 있으면 <Link>는 이 창 안에서 옮긴다. 탭 띠 끝 공지사항(AC-2759.2)도 같다
-    for (const [label, href] of STRIP_PATHS) {
+    // 시험이 둘을 가려 낸다: Next 길잡이가 있으면 <Link>는 이 창 안에서 옮긴다. 탭 띠 끝 공지사항(AC-2759.2)·컨설팅(consulting AC-13201.1)도 같다
+    for (const [label, href] of ADMIN_STRIP_PATHS) {
       const link = within(strip()).getByRole('link', { name: label })
       expect(link.getAttribute('href')).toBe(href)
       expect(await press(user, link), label).toBe('next')
@@ -2193,11 +2202,11 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     }
   })
 
-  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열하나(일정·ERP 마감·공지사항 포함, schedule AC-10111.2·erp-tab AC-11409.1)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
+  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열둘(일정·ERP 마감·공지사항·컨설팅 포함, schedule AC-10111.2·erp-tab AC-11409.1·consulting AC-13201.1)·[더보기] 판 아홉(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
-    for (const [label, href] of STRIP_PATHS) {
+    for (const [label, href] of ADMIN_STRIP_PATHS) {
       const link = within(strip()).getByRole('link', { name: label })
       expect(link.getAttribute('href')).toBe(href)
       expect(await press(user, link), label).toBe('document')
@@ -2322,7 +2331,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
 describe('자료실 탭 (library REQ-8108)', () => {
   // 시안 OWNER_MORE·ADMIN_MORE 그대로
   const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
-  const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
+  const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정'] // 컨설팅은 consulting AC-13201.1
   const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
   const panelList = () => within(panel() as HTMLElement).getByRole('list')
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
@@ -2362,12 +2371,12 @@ describe('자료실 탭 (library REQ-8108)', () => {
     expect(link.hasAttribute('aria-current')).toBe(false)
   })
 
-  it('AC-8108.2: 관리자 [더보기] 판은 여덟 — 입지 분석 다음·설정 앞에 자료실, 머리 "다른 메뉴 8개". 자료실 칸에는 "관리자만" 칩이 없다', async () => {
+  it('AC-8108.2·AC-13201.1: 관리자 [더보기] 판은 아홉 — 입지 분석·컨설팅 다음·설정 앞에 자료실, 머리 "다른 메뉴 9개". 자료실 칸에는 "관리자만" 칩이 없다', async () => {
     const user = userEvent.setup()
     render(<TabBar isAdmin />)
     await user.click(moreButton())
     expect(panelLabels()).toEqual(ADMIN_MORE)
-    expect(panelHead().firstElementChild?.textContent).toBe('다른 메뉴 8개')
+    expect(panelHead().firstElementChild?.textContent).toBe('다른 메뉴 9개')
     const link = libraryLink() as HTMLAnchorElement
     expect(link.children).toHaveLength(1)
     expect(link.textContent).toBe('자료실')
@@ -2450,7 +2459,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
 // [더보기] 판·대시보드 목차·준비 중·'관리자만 보는 탭' 목록은 그대로이고, 데스크 탭 띠(넷)에는 없다. 안 읽은 수는 announceLive를 듣는 AnnounceBadge. 시안 docs/mockups/announce ?s=tabs·view
 describe('공지사항 탭 (announce REQ-2759)', () => {
   const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
-  const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
+  const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정'] // 컨설팅은 consulting AC-13201.1
   const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
   const panelList = () => within(panel() as HTMLElement).getByRole('list')
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
@@ -2479,12 +2488,13 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     for (const path of ['/announce', '/announce/x']) expect(isDeskPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
+  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고(관리자는 그 뒤에 컨설팅 하나 더, AC-13201.1) 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
+    expect(tabItems().map((el) => el.textContent)).toEqual(stripFor(isAdmin))
     const row = strip().firstElementChild as HTMLElement
     const link = announceLink()
-    expect(row.lastElementChild).toBe(link)
+    expect(row.children[STRIP.length - 1]).toBe(link)
+    expect(link.nextElementSibling?.textContent ?? null).toBe(isAdmin ? '컨설팅' : null)
     // schedule AC-10111.2·erp-tab AC-11409.1: 예약과 공지사항 사이에 일정·ERP 마감이 끼어 공지사항 바로 앞은 ERP 마감이다
     expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'ERP 마감' }))
     expect(link.getAttribute('href')).toBe('/announce')
@@ -2609,8 +2619,121 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     )
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('공지사항 본문')
     expect(router.replace).not.toHaveBeenCalled()
-    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(STRIP)
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(stripFor(isAdmin))
     expect(announceLink().getAttribute('aria-current')).toBe('page')
+  })
+})
+
+// ── consulting REQ-13201: 컨설팅 탭(관리자만). MENU 밖 상수 CONSULTING_TAB 하나를 관리자 탭 띠 맨 끝(공지사항 다음, [더보기] 왼쪽)과
+// 관리자 [더보기] 판의 입지 분석 다음에 둔다. 띠에 늘 보이는 탭이라 [더보기] 단추 글자는 컨설팅으로 바뀌지 않는다. 데스크·관리자 아닌 원장에게는 없다
+describe('컨설팅 탭 (consulting REQ-13201)', () => {
+  const stripLink = () => within(strip()).getByRole('link', { name: '컨설팅' })
+  const panelLink = () => (panel() as HTMLElement).querySelector<HTMLAnchorElement>('a[href="/consulting"]')
+
+  it("AC-13201.1: CONSULTING_TAB = { label: '컨설팅', path: '/consulting', href: '/consulting', ready: true, primary: false } 하나이고 다른 목록(MENU·주요·[더보기]·데스크·관리자만 보는 탭) 밖이다. 데스크 주소가 아니다", () => {
+    expect(CONSULTING_TAB).toEqual({ label: '컨설팅', path: '/consulting', href: '/consulting', ready: true, primary: false })
+    for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS, TAB_ACCESS_MENU]) {
+      expect(list.map((m) => m.label as string)).not.toContain('컨설팅')
+      expect(list.map((m) => m.path as string)).not.toContain('/consulting')
+    }
+    for (const path of ['/consulting', '/consulting/work']) expect(isDeskPath(path), path).toBe(false)
+  })
+
+  it("AC-13201.1: 지금 탭 — /consulting과 그 아래 화면은 '컨설팅'이고 /consultings·/consulting-x는 아니다", () => {
+    for (const path of ['/consulting', '/consulting/analysis', '/consulting/report']) expect(currentMenuLabel(path), path).toBe('컨설팅')
+    for (const path of ['/consultings', '/consulting-x', '/consult']) expect(currentMenuLabel(path), path).toBeNull()
+  })
+
+  it('AC-13201.1: 관리자면 탭 띠 맨 끝(공지사항 다음, [더보기] 바로 왼쪽)에 컨설팅(/consulting)이 다른 탭과 같은 기본 모양으로 있다', () => {
+    render(<TabBar isAdmin />)
+    const link = stripLink()
+    expect(link.getAttribute('href')).toBe('/consulting')
+    expect((strip().firstElementChild as HTMLElement).lastElementChild).toBe(link)
+    expect(strip().nextElementSibling).toBe(moreWrap())
+    expect(classesOf(link)).toEqual(classesOf(within(strip()).getByRole('link', { name: '청구' })))
+    expect(link.hasAttribute('aria-current')).toBe(false)
+  })
+
+  it('AC-13201.1: 관리자 [더보기] 판의 입지 분석 다음·자료실 앞에도 중립 칩 "관리자만"과 함께 있다', async () => {
+    const user = userEvent.setup()
+    render(<TabBar isAdmin />)
+    await user.click(moreButton())
+    const link = within(panel() as HTMLElement).getByRole('link', { name: '컨설팅 관리자만' })
+    expect(link).toBe(panelLink())
+    hasAll(link.lastElementChild as HTMLElement, ds.chip.neutral)
+    const hrefs = within(panel() as HTMLElement).getAllByRole('link').map((a) => a.getAttribute('href'))
+    expect(hrefs.slice(hrefs.indexOf('/consulting') - 1, hrefs.indexOf('/consulting') + 2)).toEqual(['/location', '/consulting', '/library'])
+  })
+
+  it.each(['/consulting', '/consulting/meeting'])('AC-13201.1: 관리자가 %s에 있으면 탭 띠의 컨설팅이 지금 탭이고 [더보기] 단추는 "더보기"·기본 모양 그대로다(판을 열면 그 칸도 지금 화면으로 표시)', async (path) => {
+    pathname.mockReturnValue(path)
+    const user = userEvent.setup()
+    render(<TabBar isAdmin />)
+    expect(stripLink().getAttribute('aria-current')).toBe('page')
+    hasAll(stripLink(), CURRENT_LOOK)
+    expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
+    expect(moreButton().textContent).toBe('더보기')
+    hasAll(moreButton(), IDLE_LOOK)
+    await user.click(moreButton())
+    expect(panelLink()?.getAttribute('aria-current')).toBe('page')
+    expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(1)
+  })
+
+  it('AC-13201.1: 탭 띠에서든 [더보기] 판에서든 컨설팅을 누르면 탭 띠의 컨설팅이 누른 탭이 되고 불러오기 줄이 찬다. [더보기] 단추는 그대로다', async () => {
+    const stop = (e: MouseEvent) => e.preventDefault()
+    document.addEventListener('click', stop)
+    try {
+      for (const from of ['strip', 'panel']) {
+        const user = userEvent.setup()
+        render(<TabBar isAdmin />)
+        if (from === 'panel') {
+          await user.click(moreButton())
+          await user.click(panelLink() as HTMLAnchorElement)
+          expect(panel()).toBeNull()
+        } else await user.click(stripLink())
+        expect(stripLink().getAttribute('data-pending'), from).toBe('true')
+        hasAll(stripLink(), CURRENT_LOOK)
+        expect(moreButton().textContent, from).toBe('더보기')
+        expect(moreButton().hasAttribute('data-pending'), from).toBe(false)
+        hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+        cleanup()
+      }
+    } finally {
+      document.removeEventListener('click', stop)
+    }
+  })
+
+  it('AC-13201.2: 관리자 아닌 원장의 탭 띠·[더보기] 판, 데스크(관리자 값이 참이어도)의 탭 띠에는 컨설팅이 없다', async () => {
+    const user = userEvent.setup()
+    for (const path of ['/dashboard', '/consulting']) {
+      pathname.mockReturnValue(path)
+      render(<TabBar />)
+      expect(tabItems().map((el) => el.textContent), path).toEqual(STRIP)
+      await user.click(moreButton())
+      expect(nav().textContent, path).not.toContain('컨설팅')
+      expect(nav().querySelector('a[href="/consulting"]'), path).toBeNull()
+      cleanup()
+      render(<TabBar desk isAdmin />)
+      expect(nav().textContent, path).not.toContain('컨설팅')
+      expect(nav().querySelectorAll('[aria-current]'), path).toHaveLength(0)
+      cleanup()
+    }
+  })
+
+  it('AC-13201.4: 관리자가 다른 의원을 보는 중에도 앱 틀 탭 띠 맨 끝에 컨설팅이 있고, /consulting에서는 보는 중 띠 없이 본문을 그린다', () => {
+    const viewing = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+    for (const path of ['/dashboard', '/consulting', '/consulting/work']) {
+      pathname.mockReturnValue(path)
+      render(
+        <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin viewing={viewing}>
+          <p>본문</p>
+        </AppShell>,
+      )
+      expect(tabItems().at(-1)?.textContent, path).toBe('컨설팅')
+      expect(document.querySelector('[data-view-band]') === null, path).toBe(path !== '/dashboard')
+      expect(within(screen.getByRole('main')).getByText('본문')).toBeTruthy()
+      cleanup()
+    }
   })
 })
 

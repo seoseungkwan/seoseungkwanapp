@@ -290,8 +290,8 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: /manager@example\.com/ }))
     const item = screen.getByRole('menuitem', { name: '가입 승인' })
     expect(item.getAttribute('href')).toBe('/admin')
-    // schedule AC-10111.2: 일정도 남는다(ERP 마감은 빠진다, erp-tab AC-11409.4)
-    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
+    // schedule AC-10111.2: 일정도 남는다(ERP 마감은 빠진다, erp-tab AC-11409.4). 관리자의 컨설팅은 숨김 목록 밖이라 늘 맨 끝에 있다(consulting AC-13201.1)
+    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항', '컨설팅'])
   })
 })
 

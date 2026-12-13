@@ -12,7 +12,7 @@ import { DASHBOARD_FEATURES, type FeatureStatus } from '@/components/dashboard/b
 import { BitDashboard } from '@/components/dashboard/live/BitDashboard'
 import { AppShell } from '@/components/shell/AppShell'
 import { PREVIEW_TABS } from '@/components/preview/sample'
-import { ANNOUNCE_TAB, DESK_TABS, LIBRARY_TAB, LOCATION_TAB, MENU, MORE_MENU, PRIMARY_MENU, TAB_ACCESS_MENU } from '@/components/shell/menu'
+import { ANNOUNCE_TAB, CONSULTING_TAB, DESK_TABS, LIBRARY_TAB, LOCATION_TAB, MENU, MORE_MENU, PRIMARY_MENU, TAB_ACCESS_MENU } from '@/components/shell/menu'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { decideRoute } from '@/lib/auth/gate'
 import DashboardPage from './dashboard/page'
@@ -496,7 +496,7 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
     expect(MORE_MENU.filter((m) => !m.ready)).toHaveLength(NOT_READY_FEATURES.length)
   })
 
-  it('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자 앱 틀 — 탭 띠 맨 끝(일정·ERP 마감 다음)에 공지사항 링크(/announce)가 있고, /announce에서는 그 탭이 지금 탭이며 [더보기] 단추는 "더보기" 그대로다(판 머리 수는 원장 7·관리자 8 그대로)', () => {
+  it('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자 앱 틀 — 탭 띠의 일정·ERP 마감 다음에 공지사항 링크(/announce)가 있고(관리자는 그 뒤 맨 끝에 컨설팅 하나 더, AC-13201.1), /announce에서는 그 탭이 지금 탭이며 [더보기] 단추는 "더보기" 그대로다(판 머리 수는 원장 7·관리자 9)', () => {
     const shellAs = (isAdmin: boolean) =>
       renderToStaticMarkup(
         <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={isAdmin}>
@@ -510,8 +510,8 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
         const html = shellAs(isAdmin)
         const strip = stripOf(html)
         // schedule AC-10111.2·erp-tab AC-11409.1: 예약 다음·공지사항 앞에 일정·ERP 마감이 낀다(공지사항은 그대로 맨 끝). 카톡알림은 환자 탭 안이다(kakao-alimtalk AC-11301.1)
-        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항'])
-        expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(['공지사항', '/announce'])
+        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항', ...(isAdmin ? ['컨설팅'] : [])])
+        expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(isAdmin ? ['컨설팅', '/consulting'] : ['공지사항', '/announce'])
         expect(plain(html), `${path} ${isAdmin}`).toContain('더보기')
         expect(plain(html), `${path} ${isAdmin}`).not.toContain('더보기 · 공지사항')
         const current = /<a\b[^>]*aria-current="page"[^>]*>\s*<span data-label="([^"]+)"/.exec(html)?.[1]
@@ -528,6 +528,49 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
       expect(decideRoute({ path, signedIn: true, hospital: 'pending', isAdmin: false }), path).toBe('/pending')
       expect(decideRoute({ path, signedIn: false, hospital: 'unknown', isAdmin: false }), path).toBe('/login')
     }
+  })
+})
+
+// specs/consulting REQ-13201: 컨설팅은 관리자만 보는 탭이라 MENU 밖 상수 CONSULTING_TAB 하나다 — 관리자 탭 띠 맨 끝과 관리자 [더보기] 판에만 있고,
+// 세 곳(menu · features · notReady)과 '관리자만 보는 탭' 목록·미리보기 탭·데스크 탭 띠는 그대로다. 주소 아홉은 페이지마다 문지기가 먼저다
+describe('컨설팅 탭 — 관리자만, 목차·준비 중·관리자만 보는 탭 목록 그대로 (consulting REQ-13201)', () => {
+  const PATHS = ['', '/analysis', '/meeting', '/journey', '/simulator', '/benchmark', '/work', '/outcome', '/report'].map((p) => `/consulting${p}`)
+
+  it('AC-13201.1: CONSULTING_TAB은 MENU 밖이라 MENU 15개·목차·준비 중·관리자만 보는 탭 14개·미리보기 탭·데스크 탭 띠 어디에도 컨설팅·/consulting이 없다', () => {
+    expect(CONSULTING_TAB).toMatchObject({ label: '컨설팅', path: '/consulting', href: '/consulting', ready: true, primary: false })
+    expect(MENU).toHaveLength(15)
+    expect(TAB_ACCESS_MENU).toHaveLength(14)
+    for (const list of [MENU, MORE_MENU, PRIMARY_MENU, TAB_ACCESS_MENU, DESK_TABS]) expect(list).not.toContain(CONSULTING_TAB)
+    expect(DASHBOARD_FEATURES.map((f) => f.href as string)).not.toContain('/consulting')
+    expect(NOT_READY_FEATURES.map((f) => f.path as string)).not.toContain('/consulting')
+    expect([...PREVIEW_TABS] as string[]).not.toContain('컨설팅')
+  })
+
+  it('AC-13201.1·AC-13201.2: 관리자 앱 틀은 어느 화면이든 탭 띠 맨 끝에 컨설팅이 있고, 관리자 아닌 원장 앱 틀에는 글자도 링크도 없다. 컨설팅 화면에서도 [더보기] 단추는 "더보기" 그대로다', () => {
+    const shellAs = (isAdmin: boolean) =>
+      renderToStaticMarkup(
+        <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={isAdmin}>
+          <p>본문</p>
+        </AppShell>,
+      )
+    for (const path of ['/dashboard', '/consulting', '/consulting/work']) {
+      pathname.mockReturnValue(path)
+      const admin = shellAs(true)
+      expect([...admin.matchAll(/<span data-label="([^"]+)"/g)].at(-1)?.[1], path).toBe('컨설팅')
+      expect(plain(admin), path).not.toContain('더보기 ·')
+      expect(/<a\b[^>]*aria-current="page"[^>]*>\s*<span data-label="([^"]+)"/.exec(admin)?.[1], path).toBe(path === '/dashboard' ? '대시보드' : '컨설팅')
+      const owner = shellAs(false)
+      expect(owner, path).not.toContain('컨설팅')
+      expect(owner, path).not.toContain('/consulting')
+    }
+  })
+
+  it.each(PATHS)('AC-13201.3: %s — 자기 페이지가 있고, 그리기 전에 guardPage(그 주소)를 먼저 부른다', (path) => {
+    const source = read(pageFile(path))
+    const guard = source.indexOf(`await guardPage('${path}')`)
+    expect(guard).toBeGreaterThan(-1)
+    expect(source.indexOf('return <', guard)).toBeGreaterThan(guard)
+    expect(source.slice(0, guard)).not.toMatch(/return </)
   })
 })
 
