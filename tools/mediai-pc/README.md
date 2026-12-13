@@ -19,7 +19,7 @@ MediAi 탭의 물음에 답하는 AI를 우리 컴퓨터 한 대에서 켜는 �
 
 ## 컴퓨터에서 바뀌는 것
 관리자 권한을 쓰지 않고 이 윈도우 사용자의 것만 바꿉니다.
-- 환경 변수 `OLLAMA_ORIGINS`에 `https://seoseungkwanapp.vercel.app`을 더합니다(있던 값은 그대로). Ollama가 우리 사이트의 물음을 받게 하는 값입니다.
+- 환경 변수 `OLLAMA_ORIGINS`에 `https://n-medi.vercel.app`을 더합니다(있던 값은 그대로). Ollama가 우리 사이트의 물음을 받게 하는 값입니다.
 - 환경 변수 `LLAMA_ARG_CACHE_RAM`을 `0`으로 정합니다(정해 둔 값이 있으면 그대로). 질문할 때마다 앞 글을 메모리에 쌓아 컴퓨터가 느려지는 것을 막습니다. 답은 그대로입니다.
 - 두 값 가운데 하나라도 바뀐 때만 Ollama를 한 번 다시 켭니다.
 - Ollama에 모델 `qwen3.5:4b`와 `bge-m3`를 받습니다.

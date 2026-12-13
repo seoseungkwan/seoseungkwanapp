@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest'
 const DIR = join(process.cwd(), 'tools/mediai-pc')
 const CMD = 'AI컴퓨터-켜기.cmd'
 const PS1 = join(DIR, 'start.ps1')
-const SITE = 'https://seoseungkwanapp.vercel.app'
+// 사이트의 정식 주소(commands.json origin). 로그인이 이 주소에 저장되므로 AI 컴퓨터 창도 같은 주소로 연다. 옛 주소로 열면 로그인한 뒤에도 로그인 화면이 나온다(2026-12-14)
+const SITE = (JSON.parse(readFileSync('src/lib/bridge/commands.json', 'utf8')) as { origin: string }).origin
 const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
@@ -243,7 +244,7 @@ describe('AC-13004.6 start.ps1 — 사람이 읽는 글', () => {
 describe('AC-13004.6 README.md', () => {
   it('AC-13004.6: 켜는 법 · 로그인한 뒤 한 번 더 · 이 기기 연결 허용 · 바뀌는 것 · 되돌리는 법을 적는다', () => {
     const text = readme()
-    for (const word of [CMD, 'ollama.com/download', 'MediAi 켜기', '로그인', '한 번 더', '허용', 'OLLAMA_ORIGINS', 'LLAMA_ARG_CACHE_RAM', '%LOCALAPPDATA%\\MediAi', '되돌리']) expect(text, word).toContain(word)
+    for (const word of [CMD, 'ollama.com/download', 'MediAi 켜기', '로그인', '한 번 더', '허용', 'OLLAMA_ORIGINS', SITE, 'LLAMA_ARG_CACHE_RAM', '%LOCALAPPDATA%\\MediAi', '되돌리']) expect(text, word).toContain(word)
   })
 
   it.each(['컴퓨터에서 바뀌는 것', '되돌리는 법'])("AC-13004.6: '%s'에 환경 변수 둘을 모두 적는다", (title) => {
