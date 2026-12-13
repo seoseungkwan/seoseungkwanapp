@@ -178,13 +178,31 @@ export function askedItem(question: string): Asked {
 // ── 항목 이름의 생김새 ─────────────────────────────────
 
 /** 여러 항목이 함께 쓰는 말. 이것만 같으면 같은 항목이 아니다 */
-const COMMON = '주사|치료|검사|진단서|증명서|확인서|소견서|서류|보조기|촬영|사진|수술|시술|수액|깁스|처방|상담|약|재료|기구|용품|제품|항목|종류|비급여'
+const COMMON = '주사|치료|검사|초음파|엑스레이|mri|ct|진단서|증명서|확인서|소견서|서류|보조기|촬영|사진|수술|시술|수액|깁스|처방|상담|약|재료|기구|용품|제품|항목|종류|비급여'
 const COMMON_END = new RegExp(`(?:${COMMON})(?:비|료)?$`)
 /** 항목 말에서 흔한 말을 뺀 나머지: 독감주사 → 독감, 주사 → 빈 글 */
 export function specificOf(word: string): string {
   const rest = plainOf(word).replace(COMMON_END, '')
   return [...rest].length >= 2 ? rest : ''
 }
+
+const KINDS = /주사|검사|치료|진단서|증명서|확인서|소견서|보조기|수술|시술|수액|깁스|초음파|엑스레이|mri|ct/g
+/** 글에 나온 갈래 말(주사 · 검사 · 초음파 …). '독감 검사'는 '독감 주사'가 아니다 */
+export const kindsIn = (text: string): string[] => plainOf(text).match(KINDS) ?? []
+
+// 값이 아니라 무슨 일이 생겼을 때 받는 돈을 적은 말
+const EVENTS: [name: string, pattern: RegExp][] = [
+  ['취소', /취소/],
+  ['노쇼', /노쇼|(?<![가-힣])안\s?(?:오|왔|온)|오지\s?않|연락\s?없이/],
+  ['분실', /분실|잃어버/],
+  ['지각', /지각|늦으면|늦게/],
+  ['파손', /파손|깨지|깨뜨|망가|부러|찢/],
+  ['환불', /환불/],
+  ['할인', /할인|깎아/],
+  ['추가', /더\s?(?:받|낸|내야)|추가(?:로|되|된|금)|추가\s?(?:비용|요금)/],
+]
+/** 문장에 적힌 일(취소 · 잃어버림 …) 가운데 질문에 없는 것이 있나. '도수치료 얼마'에 위약금 문장으로 답하지 않는다 */
+export const otherEvent = (question: string, text: string): boolean => EVENTS.some(([, pattern]) => pattern.test(text) && !pattern.test(question))
 
 /** 나이 · 요일 · 시간 · 횟수 · 옛 값처럼 같은 항목의 조건을 적은 말 */
 const CONDITION =
@@ -199,7 +217,9 @@ export function extraOf(name: string, words: readonly string[]): string[] {
     if (CONDITION.test(token) || CONDITION.test(word) || CONDITION.test(plainOf(word))) return false
     if (BODY.test(token)) return !asked.includes(token)
     const own = specificOf(word)
-    return own !== '' && !within(own, asked) && !asked.includes(own)
+    // '폐렴'으로 물은 '폐렴구균' · '비타민'으로 물은 '비타민D'는 같은 이름이다
+    const called = words.some((w) => specificOf(w) !== '' && own.startsWith(specificOf(w)) && own.length - specificOf(w).length <= 2)
+    return own !== '' && !called && !within(own, asked) && !asked.includes(own)
   })
 }
 

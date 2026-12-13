@@ -68,7 +68,7 @@ mediai_note_save(p_id uuid, p_body text) → void        -- boss, 옛 꼭지 gon
 앞 파일은 2026-12-13 운영에 들어갔으므로 고치지 않고 새 파일로 덧댄다. 아직 사이트에 올리기 전이라 질문 줄은 없다.
 - `kind`에 `ask`를 더한다(검사 조건을 넓힘).
 - 질문 글이 꼭 필요한 곳은 둘뿐이다: AI 컴퓨터가 가져가 답할 때까지, [담당자에게 남기기]. 그래서 `mediai_answer` · `mediai_drop`이 그 자리에서 `text`를 비우고, `mediai_leave(p_id, p_text)`가 글을 다시 받는다(길이 · 주민번호 모양 검사는 `mediai_ask`와 같은 함수 하나로).
-- `mediai_tidy()`: 남기지 않은 줄 가운데 만든 지 5분이 지난 `text`, 답한 지 5분이 지난 `answer`를 비운다. `mediai_next`(3초마다)와 `mediai_ask`가 부른다. AI 컴퓨터가 꺼진 동안 화면을 갑자기 닫은 질문 한 줄은 다음 부름 때까지 남는다.
+- `mediai_tidy()`: 남기지 않은 줄 가운데 만든 지 5분이 지난 줄의 `text` · `answer` · 근거 문장(`quotes`)을 비우고 `wiped_at`을 적는다(꼭지 id는 자주 묻는 것 셈에 쓰므로 둔다). `mediai_next`(3초마다)와 `mediai_ask`가 부른다. AI 컴퓨터가 꺼진 동안 화면을 갑자기 닫은 질문 한 줄은 다음 부름 때까지 남는다.
 
 ## 3. 모양 (`src/types/mediai.ts`)
 TASK-0이 아래 그대로 만든다. 다른 TASK는 고치지 않는다.
@@ -136,13 +136,18 @@ export function mixedRows(answer: string, question: string, picked: readonly Ind
 export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean; export const lostNot: (answer: string, lines: readonly string[]) => boolean   // 뒤집힌 말
 export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
 // item.ts
-export type Asked = { words: string[]; shown: string }                                       // 질문의 항목 말(같은 말로 맞춤) · 화면에 쓸 글
-export const asksPrice: (question: string) => boolean; export function askedItem(question: string): Asked
+export type Asked = { words: string[]; shown: string; asides: string[]; simple: boolean }     // 질문의 항목 말 · 화면에 쓸 글 · 사정을 적은 말 · 항목과 값만 있는 질문인가
+export function asksPrice(question: string): boolean; export const asksMore: (question: string) => boolean; export function askedItem(question: string): Asked
+export function plainOf(text: string): string                                                // 같은 말을 하나로 맞춘 글
+export function specificOf(word: string): string; export const kindsIn: (text: string) => string[]   // 독감주사 → 독감 · 갈래 말(주사 · 검사 …)
+export const otherEvent: (question: string, text: string) => boolean                         // 질문에 없는 취소 · 잃어버림 같은 일의 돈인가
+export function extraOf(name: string, words: readonly string[]): string[]                    // 이름에서 질문에 없는 말(조건 빼고)
 export function missing(words: readonly string[], text: string): string[]                    // text에 없는 항목 말
 export function otherSide(question: string, text: string): boolean                           // 짝말의 다른 쪽만 있나
 // price.ts
 export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null   // null = 가격 질문이 아니거나 AI에게 물어야 함
-export function pricedElsewhere(question: string, answer: string, cite: Cite, sections: readonly IndexedSection[]): boolean   // 금액을 말했는데 근거에 물은 항목이 없나
+export const noPrice: (question: string) => Verdict                                            // '현재 매뉴얼에서 … 확인하지 못했습니다.'
+export function ownPrice(question: string, answer: string, cites: readonly Cite[], sections: readonly IndexedSection[]): Cite[] | null   // AI가 말한 금액이 물은 항목의 줄에 있으면 그 줄만, 아니면 null
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
 export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[], shape?: 'reply' | 'same'): Promise<string> }

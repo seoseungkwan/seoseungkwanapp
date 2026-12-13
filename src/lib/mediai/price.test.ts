@@ -111,6 +111,39 @@ describe('AC-13003.7 같은 근거', () => {
   })
 })
 
+describe('AC-13003.7 닮았지만 다른 줄', () => {
+  const none = (q: string, ...book: IndexedSection[]) => expect(ask(q, ...book), q).toMatchObject({ kind: 'none', cites: [] })
+
+  it('AC-13003.7: 이름이 같아도 갈래(주사 · 검사)가 다르면 다른 항목이다', () => {
+    none('독감 검사 얼마예요', sec('예방 주사 가격', FLU))
+    none('독감 주사 얼마예요', sec('검사 비용', '독감 검사는 3만 원이다.'))
+    expect(ask('독감 주사 얼마예요', sec('예방접종 가격', '이름: 독감, 가격: 4만 원\n이름: 폐렴, 가격: 13만 원'))).toMatchObject({ kind: 'answer', answer: '독감 가격은 4만 원이에요.' })
+  })
+
+  it('AC-13003.7: 취소 · 잃어버림처럼 일이 생겼을 때 받는 돈은 그 항목의 가격이 아니다', () => {
+    none('도수치료 얼마예요', sec('도수치료 예약', '도수치료를 당일에 취소하면 위약금 2만 원을 받는다.'))
+    none('환자카드 얼마예요', sec('환자카드', '환자카드를 잃어버리면 3천 원을 받는다.'))
+    expect(ask('도수치료 취소 위약금 얼마예요', sec('도수치료 예약', '도수치료를 당일에 취소하면 위약금 2만 원을 받는다.'))).toMatchObject({ kind: 'answer' })
+  })
+
+  it('AC-13003.8: 묶음 칸이 있는 표에서도 항목 칸의 이름으로 답하고, 묶음 이름만 물으면 되묻는다', () => {
+    const book = sec('비급여 가격표', '(단위: 원)\n구분: 예방접종, 항목: 독감(4가), 금액: 40,000\n구분: 예방접종, 항목: 폐렴구균 13가, 금액: 130,000\n구분: 영양주사, 항목: 마늘주사, 금액: 50,000')
+    expect(ask('독감 주사 값?', book)).toMatchObject({ kind: 'answer', answer: '독감(4가) 금액은 40,000원이에요.' })
+    expect(ask('마늘주사 얼마', book)).toMatchObject({ kind: 'answer', answer: '마늘주사 금액은 50,000원이에요.' })
+    expect(ask('예방접종 얼마예요', book)).toMatchObject({ kind: 'ask' })
+    none('태반주사 얼마', book)
+  })
+
+  it('AC-13003.8: 진단서 종류가 여럿이면 일반 진단서로 어림하지 않고, 글로 적은 종류도 모두 되묻는다', () => {
+    expect(ask('진단서 얼마예요', sec('서류', '서류: 일반 진단서, 값: 2만 원\n서류: 상해 진단서, 값: 10만 원'))).toMatchObject({ kind: 'ask', answer: expect.stringContaining('일반 진단서, 상해 진단서') })
+    expect(ask('초음파 얼마예요', sec('초음파', '어깨 초음파는 5만 원, 무릎 초음파는 6만 원이다.'))).toEqual({
+      kind: 'ask',
+      answer: '어떤 초음파인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: 어깨 초음파, 무릎 초음파',
+      cites: [],
+    })
+  })
+})
+
 describe('AC-13003.7 ownPrice: AI가 말한 금액이 물은 항목의 줄에 있나', () => {
   const SO = '항목: 소견서, 가격: 8천 원, 걸리는 날: 바로'
   const EN = '항목: 영어 진단서, 가격: 2만 5천 원, 걸리는 날: 3일'
