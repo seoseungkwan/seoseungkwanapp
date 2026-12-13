@@ -1833,7 +1833,7 @@ const LIBRARY = {
   },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-8104.1 자료실 오류 번호 여덟', () => {
+describe('AC-8104.1 자료실 오류 번호 일곱', () => {
   it.each(Object.keys(LIBRARY) as Array<keyof typeof LIBRARY>)(
     "AC-8104.1: %s는 번호가 있고 무엇이·어떻게 고치나가 requirements.md '시안에 없어 이 명세가 정한 글' 표 글자 그대로다",
     (code) => {
@@ -2562,7 +2562,7 @@ describe('AC-11320.2 카톡알림 오류 번호 열', () => {
   })
 })
 
-// spec erp-tab(ERP 마감 탭) 오류 번호 여덟. 글은 design.md 8절 표 그대로.
+// spec erp-tab(ERP 마감 탭) 오류 번호 일곱. 글은 design.md 8절 표 그대로.
 // 설정 읽기 · 저장(lib/storage/erpSettings.ts, AC-11403.5), 도우미 erp.open 번호 넷(AC-11414.3 · AC-11415.3 · AC-11416.2 · AC-11416.5), closing.day 오늘 뒤 날짜(AC-11401.2)
 const ERP = {
   'E-ERP-SETTINGS-READ': { what: 'ERP 코드 설정을 읽지 못했어요', fix: '인터넷 연결을 확인하고 다시 시도해 주세요.' },
@@ -2574,7 +2574,7 @@ const ERP = {
   'E-CLOSING-FUTURE-DATE': { what: '오늘 뒤 날짜는 셀 수 없어요', fix: '이 PC 날짜가 맞는지 확인하고 오늘까지만 골라 주세요.' },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-11403.5 ERP 마감 탭 오류 번호 여덟', () => {
+describe('AC-11403.5 ERP 마감 탭 오류 번호 일곱', () => {
   it.each(Object.keys(ERP) as Array<keyof typeof ERP>)('AC-11403.5: %s는 번호가 있고 무엇이 · 어떻게 고치나가 design.md 8절 글자 그대로다', (code) => {
     expect(isErrorCode(code), code).toBe(true)
     expect(ALL_CODES, code).toContain(code)

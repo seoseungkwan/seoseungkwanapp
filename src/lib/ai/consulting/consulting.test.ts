@@ -36,6 +36,15 @@ describe('보낼 글(polishInput)', () => {
     expect(sent).toContain('[원장님 1] 신환 재방문율이 떨어졌어요')
     expect(input.data.lines.every((l, i) => l.id === `L${i + 1}`)).toBe(true)
   })
+  it.each([['도수', '김실장 도수'], ['김실장 도수', '도수']])('AC-13220.2: 한 예약 종류 이름이 다른 이름의 뒷부분이어도(%s · %s) 긴 이름의 앞부분이 남지 않는다', (...kinds) => {
+    const args = namedArgs()
+    args.input.series.appts = args.input.series.appts.flatMap((a) => kinds.map((kind, i) => ({ ...a, kindId: `k${i}`, kind })))
+    const report = buildReport({ ...args, month: MONTH, audience: 'internal' })
+    expect(report.sections.find((s) => s.kind === 'problems')!.items.filter((i) => i.text.includes('도수 안 온 예약'))).toHaveLength(2)
+    const sent = JSON.stringify(polishInput(report, [args.input, ...args.others])!.data)
+    expect(sent).toContain('[예약 종류 2]')
+    expect(sent).not.toMatch(/김실장|도수/)
+  })
   it('AC-13220.2: 과제에서 온 줄 · 지난 과제 · 견준 의원 이름 줄은 아예 보내지 않고, 로드맵이 쓴 할 일은 보낸다', () => {
     const keys = [...inputOf().lines.values()].map((l) => l.key)
     expect(keys.filter((k) => /^past:|^plan:t\d|^peer:who|^kpi:/.test(k))).toEqual([])

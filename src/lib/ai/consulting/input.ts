@@ -54,6 +54,7 @@ function aliasesOf(report: ReportBody): { names: Alias[]; swap: Swap; swapLabel:
     if (item.text.startsWith(shown)) titles.push([item.text, token + item.text.slice(shown.length)])
     for (const ref of item.refs) heads.set(ref, [subject, token])
   }
+  titles.sort(([a], [b]) => b.length - a.length) // 긴 제목부터: '도수'를 먼저 바꾸면 '김실장 도수'의 앞부분이 남는다
   const swap: Swap = (text) => titles.reduce((out, [title, masked]) => out.split(title).join(masked), text)
   return {
     names,
