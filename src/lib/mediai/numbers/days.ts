@@ -135,6 +135,8 @@ export function findDays(question: string, today: string): { days: DateRange | D
     .replace(/(?<![\d/])(\d{1,2})\/(\d{1,2})\s?[~-]\s?(\d{1,2})(?![\d/.]|\s?[월일])/g, '$1/$2~$1/$3')
   const units = unitsOf(text, today).map((unit) => withWeekday(unit, text))
   const found: (DateRange | 'bad' | 'future')[] = []
+  /** 따로 떨어져 적은 끝(이번 달 매출 어제까지) */
+  const ends: (string | undefined)[] = []
   let rest = text
   for (let i = 0; i < units.length; i++) {
     const { at, end, read } = units[i]!
@@ -153,7 +155,8 @@ export function findDays(question: string, today: string): { days: DateRange | D
     }
     const after = text.slice(end)
     if (UNTIL.test(after)) {
-      rest = hide(rest, at, end + UNTIL.exec(after)![0].length) // 언제부터인지 모른다
+      ends.push(first?.to)
+      rest = hide(rest, at, end + UNTIL.exec(after)![0].length)
       continue
     }
     const since = /^\s?부터/.exec(after)?.[0].length ?? 0
@@ -163,7 +166,11 @@ export function findDays(question: string, today: string): { days: DateRange | D
   }
 
   if (found.length === 0) return { days: null, text, rest: hideAll(rest, VAGUE) }
-  return { days: pick(found, today), text, rest }
+  const days = pick(found, today)
+  if (ends.length === 0 || typeof days === 'string') return { days, text, rest }
+  // 끝만 적은 글은 언제부터인지 몰라 날짜가 아니지만(위), 기간을 함께 적었고 그 안의 날이면 거기까지다
+  const [to] = ends
+  return { days: ends.length === 1 && to !== undefined && days.from <= to && to <= days.to ? { from: days.from, to } : 'many', text, rest }
 }
 
 /** 찾은 기간들 → 기간 하나나 답할 수 없는 까닭. 오늘이 든 기간은 오늘까지만 */
