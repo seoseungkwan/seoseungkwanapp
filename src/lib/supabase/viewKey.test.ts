@@ -426,12 +426,12 @@ describe('AC-8004.3 readOnlyFetch — 보는 중 쓰기 거르기', () => {
   })
 })
 
-describe('AC-8004.3 readOnlyFetch — 관리자 화면(/admin과 그 아래)에서는 거르지 않는다', () => {
+describe('AC-8004.3·AC-13201.4 readOnlyFetch — 관리자 화면(/admin·/consulting과 그 아래)에서는 거르지 않는다', () => {
   // viewPaths.ts의 isAdminScreen과 같은 주소 표(AC-8007.3)
-  const ADMIN = ['/admin', '/admin/compare', '/admin/x']
-  const NOT_ADMIN = ['/administrator', '/location', '/dashboard', '/', '/claim/admin']
+  const ADMIN = ['/admin', '/admin/compare', '/admin/x', '/consulting', '/consulting/work', '/consulting/report']
+  const NOT_ADMIN = ['/administrator', '/consultings', '/consulting-x', '/claim/consulting', '/location', '/dashboard', '/', '/claim/admin']
 
-  it.each(ADMIN)('AC-8004.3: 지금 페이지가 %s이면 막을 요청도 모두 그대로 보낸다', async (pathname) => {
+  it.each(ADMIN)('AC-8004.3·AC-13201.4: 지금 페이지가 %s이면 막을 요청도 모두 그대로 보낸다', async (pathname) => {
     vi.stubGlobal('location', { pathname })
     for (const [method, path] of BLOCK) {
       const base = fakeBase()

@@ -12,7 +12,7 @@ import type { Viewing } from './viewing'
 // 다른 의원 보는 중 맨 위 띠 (admin-view REQ-8006 AC-8006.2·AC-8006.5·AC-8006.7, design.md '앱 틀'·'화면 글자', 시안 .band '모양 결정').
 // 위에 붙는 묶음(AppShell sticky)의 맨 위. 44px · warning-soft 바탕 + 아래 1px line · 눈 아이콘 warning · 의원 이름 600 · '읽기만' 600 warning ·
 // 안내 small ink-2 · 오른쪽 [내 의원으로](ds.button.secondarySmall). 안쪽은 위쪽 띠와 같은 1280 폭·좌우 24px(넓은 화면이면 함께 풀린다).
-// 관리자 화면(/admin과 그 아래)에서는 그리지 않는다(보기 상태는 남아 다른 탭으로 가면 다시 보인다).
+// 관리자 화면(/admin·/consulting과 그 아래)에서는 그리지 않는다(보기 상태는 남아 다른 탭으로 가면 다시 보인다).
 // data-view-band: 띠가 있을 때만 붙는 자리를 띠만큼 내리는 표시(AppShell 본문 scroll-margin 102 → 147px)
 
 const TEXT = {

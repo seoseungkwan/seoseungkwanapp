@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, typ
 import { fillStatus } from '@/lib/gsheet/status'
 import { AnnounceBadge } from './AnnounceBadge'
 import { LoadBar } from './LoadBar'
-import { ANNOUNCE_TAB, DESK_TABS, ERP_TAB, LIBRARY_TAB, LOCATION_TAB, MENU, PRIMARY_MENU, SCHEDULE_TAB, currentMenuLabel, type MenuPath } from './menu'
+import { ANNOUNCE_TAB, CONSULTING_TAB, DESK_TABS, ERP_TAB, LIBRARY_TAB, LOCATION_TAB, MENU, PRIMARY_MENU, SCHEDULE_TAB, currentMenuLabel, type MenuPath } from './menu'
 import { MoreMenu, ShellLink } from './MoreMenu'
 import { NoticeBadge } from './NoticeBadge'
 
@@ -17,11 +17,11 @@ import { NoticeBadge } from './NoticeBadge'
 // 모두 자기 주소로 가는 링크다. 화면이 아직 없는 기능은 [더보기] 판에 있고, 준비 중임은 판의 칩과 그 주소의 준비 중 화면이 알린다.
 // 1024px 미만은 탭 띠만 옆으로 밀린다(얇은 스크롤바·줄바꿈 없음, [더보기] 글자가 길어 넘칠 때). 띠 끝 흐림은 넣지 않는다(UI_GUIDE '탭 줄', 시안의 끝 흐림과 다르다)
 // 원장·관리자 탭 띠 = 주요 메뉴 여덟(끝이 예약), 그다음의 일정(SCHEDULE_TAB, specs/schedule AC-10111.2), 그다음 ERP 마감(ERP_TAB, specs/erp-tab AC-11409.1),
-// 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열하나.
+// 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열하나. 관리자는 그다음 맨 끝에 컨설팅(CONSULTING_TAB, specs/consulting AC-13201.1) — 열둘.
 // 주요 메뉴 가운데 카톡알림은 환자 탭 도구 줄에 있어 여기에는 없다(specs/kakao-alimtalk AC-11301.1).
 // 공지사항 옆에는 안 읽은 수(AnnounceBadge). 일정·ERP 마감에는 붙는 것이 없다.
 // 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 [더보기]가 없다(공지사항·숫자 없음, AC-2759.4).
-// 관리자 값(isAdmin)은 [더보기] 판의 입지 분석에만 쓴다(specs/location AC-7901.1). 탭 띠에는 관리자 탭이 없다(데스크는 [더보기]가 없어 늘 없음).
+// 관리자 값(isAdmin)은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(specs/location AC-7901.1). 데스크에게는 관리자 값이 참이어도 둘 다 없다.
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3): 숨긴 탭은 탭 띠와 [더보기] 판에서 뺀다. 없거나 비면 지금 그대로다. 자료실·공지사항은 늘 보이는 탭이라 빼지 않는다
 // (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·일정·ERP 마감도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정은 관리자만 보는 탭 목록 밖이라
 // 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠지고, ERP 마감은 목록에 들어 관리자만 보는 숨김으로도 빠진다 → 둘 다 NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/erp-tab AC-11409.3·AC-11409.4)
@@ -128,10 +128,12 @@ function revealInStrip(strip: HTMLElement | null, item: Element | null | undefin
 // 새 탭·새 창으로 여는 누름(보조키·왼쪽 아닌 단추)은 이 창의 경로를 바꾸지 않는다 → 누른 탭으로 정하지 않는다
 const opensElsewhere = (e: MouseEvent) => e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
 
-// 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석, 모두의 자료실, 원장·관리자의 일정·ERP 마감·공지사항
-const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB]
+// 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석·컨설팅, 모두의 자료실, 원장·관리자의 일정·ERP 마감·공지사항
+const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB, CONSULTING_TAB]
 // 원장·관리자 탭 띠: 주요 메뉴(환자 탭 안에 있는 카톡알림은 그릴 때 뺀다, kakao-alimtalk AC-11301.1) + 그다음 일정(AC-10111.2) + ERP 마감(erp-tab AC-11409.1) + 맨 끝 공지사항(AC-2759.2)
 const OWNER_TABS = [...PRIMARY_MENU, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB]
+// 관리자 탭 띠: 원장 탭 띠 + 맨 끝 컨설팅(specs/consulting AC-13201.1). 컨설팅은 숨김 목록(TAB_ACCESS_MENU·VIEW_HIDDEN_TABS) 밖이라 관리자에게 늘 보인다
+const ADMIN_TABS = [...OWNER_TABS, CONSULTING_TAB]
 // 숨김(hidden)에서 빼지 않는 늘 보이는 탭
 const NEVER_HIDDEN = [LIBRARY_TAB, ANNOUNCE_TAB]
 
@@ -146,7 +148,7 @@ export function TabBar({
   hidden?: readonly MenuPath[]
 } = {}) {
   const pathname = usePathname()
-  const tabs = (desk ? DESK_TABS : OWNER_TABS).filter((item) => NEVER_HIDDEN.includes(item) || (!hidden.includes(item.path) && (desk || item.path !== '/kakao')))
+  const tabs = (desk ? DESK_TABS : isAdmin ? ADMIN_TABS : OWNER_TABS).filter((item) => NEVER_HIDDEN.includes(item) || (!hidden.includes(item.path) && (desk || item.path !== '/kakao')))
   const stripRef = useRef<HTMLDivElement>(null)
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)
@@ -193,7 +195,7 @@ export function TabBar({
     <nav aria-label="메뉴" className="relative flex border-b border-line bg-surface">
       {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 본문과 같은 1280 폭 가운데. position이 없어 폰 판의 기준은 nav 그대로다 */}
       <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none">
-        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + ERP 마감 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-11409.1·AC-2759.2). 1024px 미만은 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
+        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + ERP 마감 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-11409.1·AC-2759.2), 관리자는 + 컨설팅(AC-13201.1). 1024px 미만은 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
         <div ref={stripRef} className="min-w-0 flex-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]">
           {/* 탭 줄 하나(감싸개를 더하지 않는다). 1024px 이상은 위쪽 띠 안쪽과 같은 1280 폭·좌우 24px로 가운데에 놓인다.
               첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다(모든 폭, 시안의 폰 줄도 글자 16px로 맞음) */}

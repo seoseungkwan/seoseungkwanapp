@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import { LIBRARY_TAB, LOCATION_TAB, MORE_MENU, isUnder, type MenuItem, type MenuLabel, type MenuPath } from './menu'
+import { CONSULTING_TAB, LIBRARY_TAB, LOCATION_TAB, MORE_MENU, isUnder, type MenuItem, type MenuLabel, type MenuPath } from './menu'
 
 // [더보기] (dashboard-ux REQ-2702 AC-2702.1~2702.5, design.md §3, 시안 docs/mockups/dashboard-ux .more·.morewrap·.morepanel).
 // 탭 띠 오른쪽(띠 밖)에 모든 폭에서 보이는 단추. 누르면 주요 메뉴 여섯 밖의 나머지(MORE_MENU, MENU 차례 — 설정 앞에 자료실)를 판으로 펼친다.
@@ -15,7 +15,8 @@ import { LIBRARY_TAB, LOCATION_TAB, MORE_MENU, isUnder, type MenuItem, type Menu
 // 판은 열릴 때만 그린다: 나타날 때만 흐림 → 보임(starting:, 기본 transition 150ms)이고 닫으면 바로 사라진다. 꺾쇠는 열린 동안 180° 돈다.
 // 닫힘: 단추 다시 누름 · Esc(초점은 단추로) · 판 안 링크 누름 · 판 밖 누름 · 경로 바뀜. 열 때 초점은 단추에 남는다(펼침 단추)
 // 관리자(isAdmin)면 판에 입지 분석(LOCATION_TAB)을 주소록 다음·설정 앞에 끼우고 이름 뒤에 중립 칩 '관리자만'을 붙인다(specs/location AC-7901.1, 시안 menu)
-// 자료실(LIBRARY_TAB)은 원장·관리자 판 모두 설정 바로 앞(관리자는 입지 분석 다음)에 끼우고 칩이 없다(specs/library AC-8108.2, 시안 docs/mockups/library ?s=menu)
+// 그다음에 같은 칩의 컨설팅(CONSULTING_TAB, specs/consulting AC-13201.1). 컨설팅은 관리자 탭 띠 맨 끝에도 늘 있어 단추는 '더보기 · 컨설팅'으로 바뀌지 않고 누른 표시(data-pending)도 붙지 않는다 — 탭 띠가 보인다
+// 자료실(LIBRARY_TAB)은 원장·관리자 판 모두 설정 바로 앞(관리자는 입지 분석·컨설팅 다음)에 끼우고 칩이 없다(specs/library AC-8108.2, 시안 docs/mockups/library ?s=menu)
 
 // 셸 링크 하나(탭 띠·[더보기] 판이 같이 쓴다, specs/location AC-7901.1). /location만 자기 CSP(카카오 origin, next.config.ts)를 쓴다.
 // Next <Link>는 문서를 새로 받지 않고 옮겨 첫 문서의 CSP가 그대로 남는다 — 다른 탭에서 넘어가면 지도가 막히고, /location에서 떠나면 넓은 CSP가 남는다.
@@ -39,10 +40,12 @@ const withLibrary = (items: readonly MenuItem[]): readonly MenuItem[] =>
   items.flatMap((item) => (item.path === '/settings' ? [LIBRARY_TAB, item] : [item]))
 // 원장 판: MORE_MENU 차례 + 설정 앞 자료실
 const OWNER_MORE: readonly MenuItem[] = withLibrary(MORE_MENU)
-// 관리자 판: 원장 판의 주소록 다음에 입지 분석을 끼운다
-const ADMIN_MORE: readonly MenuItem[] = withLibrary(MORE_MENU.flatMap((item) => (item.path === '/contacts' ? [item, LOCATION_TAB] : [item])))
+// 관리자만 보는 칸: 주소록 다음의 입지 분석·컨설팅. 이름 뒤에 중립 칩 '관리자만'
+const ADMIN_ONLY: readonly MenuItem[] = [LOCATION_TAB, CONSULTING_TAB]
+// 관리자 판: 원장 판의 주소록 다음에 입지 분석·컨설팅을 끼운다
+const ADMIN_MORE: readonly MenuItem[] = withLibrary(MORE_MENU.flatMap((item) => (item.path === '/contacts' ? [item, ...ADMIN_ONLY] : [item])))
 
-// 머리 글자의 숫자는 판에 보이는 항목(MORE_MENU에 자료실 — 관리자는 입지 분석도 — 을 더한 목록에서 숨긴 탭을 뺀 것)에서 센다(탭이 화면을 가지면 menu.ts의 ready만 바꾼다).
+// 머리 글자의 숫자는 판에 보이는 항목(MORE_MENU에 자료실 — 관리자는 입지 분석·컨설팅도 — 을 더한 목록에서 숨긴 탭을 뺀 것)에서 센다(탭이 화면을 가지면 menu.ts의 ready만 바꾼다).
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3)은 판 목록·수·지금 항목에서 빠진다. 자료실은 늘 보이는 탭이라 숨김 거르기가 빼지 않는다(AC-8108.2).
 // 판에는 늘 자료실·설정이 있어 비지 않는다
 
@@ -69,7 +72,8 @@ const itemIdle = `${itemBase} font-medium text-ink`
 // 지금 항목: accent-strong 600 + 왼쪽 2px accent 막대(20px, 안쪽 여백만큼 왼쪽으로 당긴다)
 const itemCurrent = `${itemBase} font-semibold text-accent-strong before:-ml-1 before:h-5 before:w-0.5 before:shrink-0 before:bg-accent`
 
-const inMore = (items: readonly MenuItem[], label: MenuLabel | null) => items.find((m) => m.label === label) ?? null
+// 단추가 이름을 보일 판 항목. 탭 띠에도 있는 컨설팅은 뺀다(지금 탭 모양이 둘이 되지 않게)
+const inMore = (items: readonly MenuItem[], label: MenuLabel | null) => items.find((m) => m !== CONSULTING_TAB && m.label === label) ?? null
 
 export function MoreMenu({
   pathname,
@@ -90,12 +94,12 @@ export function MoreMenu({
   pending: MenuLabel | null
   /** 판 링크 누름 — TabBar가 누른 탭을 정한다 */
   onPress: (e: MouseEvent<HTMLAnchorElement>, href: string) => void
-  /** 관리자 계정(입지 분석 칸을 더한다). 없으면 거짓 */
+  /** 관리자 계정(입지 분석·컨설팅 칸을 더한다). 없으면 거짓 */
   isAdmin?: boolean
   /** 숨긴 탭(multi-admin). 없으면 빈 목록 = 지금 그대로 */
   hidden?: readonly MenuPath[]
 }) {
-  // 판에 보이는 항목(MORE_MENU 차례 + 설정 앞 자료실, 관리자는 주소록 다음에 입지 분석)과 머리 숫자
+  // 판에 보이는 항목(MORE_MENU 차례 + 설정 앞 자료실, 관리자는 주소록 다음에 입지 분석·컨설팅)과 머리 숫자
   const items = (isAdmin ? ADMIN_MORE : OWNER_MORE).filter((item) => item === LIBRARY_TAB || !hidden.includes(item.path))
   const others = items.length
   const notReady = items.filter((m) => !m.ready).length
@@ -168,7 +172,7 @@ export function MoreMenu({
                       <span className={ds.chip.neutral}>준비 중</span>
                     </>
                   )}
-                  {item === LOCATION_TAB && (
+                  {ADMIN_ONLY.includes(item) && (
                     <>
                       {' '}
                       <span className={ds.chip.neutral}>관리자만</span>

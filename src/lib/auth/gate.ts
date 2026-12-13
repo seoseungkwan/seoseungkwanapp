@@ -14,8 +14,8 @@ export function isPublicPath(path: string): boolean {
   return PUBLIC_PATHS.has(path)
 }
 
-// 관리자만 여는 화면: 가입 승인(/admin)과 입지 분석(/location, specs/location AC-7901.2). 그 주소와 그 아래만(비슷한 이름은 아니다)
-const ADMIN_PATHS = ['/admin', '/location']
+// 관리자만 여는 화면: 가입 승인(/admin)과 입지 분석(/location, specs/location AC-7901.2), 컨설팅(/consulting 아홉 주소, specs/consulting AC-13201.2). 그 주소와 그 아래만(비슷한 이름은 아니다)
+const ADMIN_PATHS = ['/admin', '/location', '/consulting']
 
 function isAdminPath(path: string): boolean {
   return ADMIN_PATHS.some((base) => path === base || path.startsWith(`${base}/`))

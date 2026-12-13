@@ -202,6 +202,29 @@ describe('decideRoute() — 입지 분석 /location (location AC-7901.2)', () =>
   })
 })
 
+// specs/consulting REQ-13201: 컨설팅(/consulting과 그 아래 아홉 주소)도 /admin과 같이 관리자 경로다
+describe('decideRoute() — 컨설팅 /consulting (consulting AC-13201.2)', () => {
+  const PATHS = ['', '/analysis', '/meeting', '/journey', '/simulator', '/benchmark', '/work', '/outcome', '/report'].map((p) => `/consulting${p}`)
+
+  it.each(PATHS)('AC-13201.2: %s — 관리자만 연다. 관리자 아닌 원장·데스크·대기·거절·병원 없음·로그인 안 함은 /admin과 똑같이 보낸다', (path) => {
+    expect(decideRoute(signedIn(path, 'approved', true))).toBeNull()
+    expect(decideRoute(signedIn(path, 'approved', false))).toBe('/dashboard')
+    for (const isAdmin of [true, false]) {
+      expect(decideRoute(signedIn(path, 'desk', isAdmin))).toBe('/sunap')
+      expect(decideRoute(signedIn(path, 'pending', isAdmin))).toBe('/pending')
+      for (const hospital of ALL_STATES) {
+        expect(decideRoute(signedIn(path, hospital, isAdmin)), hospital).toBe(decideRoute(signedIn('/admin', hospital, isAdmin)))
+        expect(decideRoute({ path, signedIn: false, hospital, isAdmin }), hospital).toBe('/login')
+      }
+    }
+    expect(isPublicPath(path)).toBe(false)
+  })
+
+  it.each(['/consultings', '/consulting-x', '/consult', '/api/ai/consulting'])('AC-13201.2: %s 같은 이름·서버 경로는 관리자 화면 경로로 보지 않는다', (path) => {
+    expect(decideRoute(signedIn(path, 'approved', false))).toBeNull()
+  })
+})
+
 // middleware는 DB를 읽지 않으므로 병원 상태를 'unknown'으로 넘긴다
 describe("decideRoute() — 병원 상태 'unknown'(middleware)", () => {
   it('AC-002.4: 로그인한 사람이 /login을 열면 /dashboard로 보낸다', () => {

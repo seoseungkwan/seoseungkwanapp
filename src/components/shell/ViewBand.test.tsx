@@ -89,13 +89,13 @@ describe('AC-8006.2 ViewBand — 글·차례', () => {
     expect(root.textContent).toBe('다라 정형외과의원 보는 중 · 읽기만· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요내 의원으로')
   })
 
-  it.each(['/admin', '/admin/compare'])('AC-8006.2: 관리자 화면 %s에서는 띠를 그리지 않는다', (path) => {
+  it.each(['/admin', '/admin/compare', '/consulting', '/consulting/meeting'])('AC-8006.2·AC-13201.4: 관리자 화면 %s에서는 띠를 그리지 않는다', (path) => {
     pathname.mockReturnValue(path)
     const { container } = render(<ViewBand viewing={VIEWING} />)
     expect(container.innerHTML).toBe('')
   })
 
-  it.each(['/dashboard', '/stats', '/settings', '/administrator', '/location'])('AC-8006.2: 관리자 화면 밖 %s에서는 띠가 있다', (path) => {
+  it.each(['/dashboard', '/stats', '/settings', '/administrator', '/consultings', '/location'])('AC-8006.2: 관리자 화면 밖 %s에서는 띠가 있다', (path) => {
     pathname.mockReturnValue(path)
     render(<ViewBand viewing={VIEWING} />)
     expect(band()).toBeTruthy()

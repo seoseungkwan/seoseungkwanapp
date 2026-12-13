@@ -48,6 +48,7 @@ const APP_DIRS = [
   'src/components/revenue', // revenue TASK-9 (AC-009.5)
   'src/components/stats', // stats TASK-13 (AC-513.9)
   'src/components/worklog', // worklog TASK-7 (AC-007.3)
+  'src/components/consulting', // consulting TASK-3 (AC-13222.1)
   'src/app/login',
   'src/app/(onboarding)',
   'src/app/(app)',
@@ -718,7 +719,8 @@ const RULE_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = { [LOAD_BAR
 // 규칙 예외(first90 REQ-4416 AC-4416.2, design.md 5-2, UI_GUIDE '통계 화면(first90)'): 통계 화면 파일만 아래 클래스를 쓴다.
 // 파일: src/components/stats/**·src/components/revenue/**(시험 빼고)와 통계 화면 차트 넷(범례 포함). 굵기 600 넘음·그라데이션·animate-*·transition-*은 여기서도 잡는다(AC-4416.3)
 // admin-view: 의원 비교(src/components/admin/compare/**)는 통계 카드를 의원마다 나란히 그려 승인된 시안대로 같은 통계 토큰(카드 모서리·그림자·알약)을 쓴다
-const STATS_SCREEN_DIRS = ['src/components/stats/', 'src/components/revenue/', 'src/components/admin/compare/']
+// consulting: 컨설팅 화면(src/components/consulting/**)도 통계 카드를 그대로 쓰고 회색 바탕 + 흰 카드라 같은 통계 토큰을 쓴다(AC-13222.1)
+const STATS_SCREEN_DIRS = ['src/components/stats/', 'src/components/revenue/', 'src/components/admin/compare/', 'src/components/consulting/']
 const STATS_SCREEN_CHARTS = ['src/components/charts/DonutChart.tsx', 'src/components/charts/StackedBarChart.tsx', 'src/components/charts/InlineBar.tsx', 'src/components/charts/ChartLegend.tsx']
 const isStatsScreenFile = (file: string) =>
   !/\.test\.tsx?$/.test(file) && (STATS_SCREEN_DIRS.some((dir) => file.startsWith(dir)) || STATS_SCREEN_CHARTS.includes(file))
@@ -1047,6 +1049,17 @@ describe('AC-4416.2·AC-4416.3: 규칙 — 통계 화면 예외는 정한 파일
     }
     // 차트 셋은 실제로 있고 검사 목록에 든다
     for (const file of STATS_SCREEN_CHARTS) expect(ruleFiles(), file).toContain(file)
+  })
+
+  it('AC-13222.1·AC-4416.2: 컨설팅 화면(src/components/consulting/**)은 모양 검사 목록에 들고 통계 화면 토큰을 쓸 수 있다 — 금지 클래스는 그대로 잡고, 시험 파일·비슷한 이름 폴더·페이지 파일은 예외가 아니다', () => {
+    expect(APP_DIRS).toContain('src/components/consulting')
+    for (const file of ['src/components/consulting/ConsultingNav.tsx', 'src/components/consulting/ConsultingFrame.tsx', 'src/components/consulting/situation/SituationScreen.tsx']) {
+      expect(ruleFiles(), file).toContain(file)
+      expect(isStatsScreenFile(file), file).toBe(true)
+      expect(fileBreaksIn(file, STATS_ALLOWED_SAMPLE.join(' ')), file).toEqual([])
+      for (const bad of ['rounded-lg', 'shadow-md', 'font-bold', 'p-2.5', 'animate-pulse', 'overflow-hidden']) expect(fileBreaksIn(file, bad).length, `${file}: ${bad}`).toBeGreaterThan(0)
+    }
+    for (const file of ['src/components/consulting/ConsultingNav.test.tsx', 'src/components/consultingx/A.tsx', 'src/app/(app)/consulting/page.tsx']) expect(isStatsScreenFile(file), file).toBe(false)
   })
 
   it('AC-4416.2: 예외 파일에서는 허용 클래스(st 토큰·움직임 이름 일곱·경계 넷·rounded-full)가 통과한다', () => {

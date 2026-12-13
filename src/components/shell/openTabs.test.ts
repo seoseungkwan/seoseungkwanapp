@@ -70,6 +70,20 @@ describe('AC-9313.5 askOpenTabs', () => {
     expect(done).toHaveBeenCalledExactlyOnceWith(['자료실'])
   })
 
+  it('AC-13201.1: 다른 창이 컨설팅 화면이면 그 이름도 받고, 컨설팅 화면인 창은 그 이름으로 답한다', () => {
+    const { tab } = otherTab(here('컨설팅'))
+    const done = vi.fn()
+    askOpenTabs(done)
+    vi.advanceTimersByTime(300)
+    expect(done).toHaveBeenCalledExactlyOnceWith(['컨설팅'])
+    tab.close()
+    const off = answerOpenTabs(() => '컨설팅')
+    const mine = channels.at(-1)!
+    new FakeBroadcastChannel(OPEN_TABS_CHANNEL).postMessage({ type: 'who', id: 'tab-c' })
+    expect(mine.posted).toEqual([{ type: 'here', id: 'tab-c', label: '컨설팅' }])
+    off()
+  })
+
   it('AC-9313.5: 0.3초가 지난 뒤 온 답은 버리고 채널을 닫는다', () => {
     const late = new FakeBroadcastChannel(OPEN_TABS_CHANNEL)
     const done = vi.fn()

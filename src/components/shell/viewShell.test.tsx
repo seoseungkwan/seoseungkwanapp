@@ -33,7 +33,8 @@ const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
 // schedule AC-10111.2·AC-10111.4: 예약 다음·공지사항 앞에 일정이 끼고, 보는 중에는 일정도 빠진다(VIEW_HIDDEN_TABS 끝 /schedule) — 보는 중 띠는 그대로
 // erp-tab AC-11409.1·AC-11409.3: 일정 다음에 ERP 마감이 끼고, 보는 중에는 ERP 마감도 빠진다(VIEW_HIDDEN_TABS 끝 /erp) — 보는 중 띠는 그대로
 const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항']
-const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
+// consulting AC-13201.1: 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(보는 의원과 상관없는 관리자 화면)
+const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
 
 let cookie = ''
 let writes: string[] = []
@@ -109,7 +110,7 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
     expect(within(screen.getByRole('main')).getByTestId('probe').textContent).toBe('다라 정형외과의원|읽기만')
   })
 
-  it.each(['/admin', '/admin/compare'])('AC-8006.2: 관리자 화면 %s에서는 띠가 없고 본문은 읽기만이 아니다', (path) => {
+  it.each(['/admin', '/admin/compare', '/consulting', '/consulting/work'])('AC-8006.2·AC-13201.4: 관리자 화면 %s에서는 띠가 없고 본문은 읽기만이 아니다', (path) => {
     pathname.mockReturnValue(path)
     render(shell({ viewing: VIEWING }))
     expect(band()).toBeNull()
@@ -143,7 +144,7 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
 })
 
 describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환자·청구 빼기', () => {
-  it('AC-8006.3·AC-2759.2: 보는 중 탭 띠에 청구·환자·예약이 없다(차례는 그대로, 공지사항은 수납일지 다음 맨 끝)', () => {
+  it('AC-8006.3·AC-2759.2: 보는 중 탭 띠에 청구·환자·예약이 없다(차례는 그대로, 공지사항은 수납일지 다음, 맨 끝은 관리자의 컨설팅)', () => {
     render(shell({ viewing: VIEWING }))
     expect(tabs()).toEqual(VIEW_TABS)
   })
@@ -175,18 +176,18 @@ describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환�
 
   it('AC-8006.3·AC-2759.2: 관리자만 보는 탭 숨김(hiddenTabs)과 함께 빼도 둘 다 빠진다(공지사항은 남는다)', () => {
     render(shell({ viewing: VIEWING, hiddenTabs: ['/sunap'] }))
-    expect(tabs()).toEqual(['대시보드', '통계', '고시·공지', '업무일지', '공지사항'])
+    expect(tabs()).toEqual(['대시보드', '통계', '고시·공지', '업무일지', '공지사항', '컨설팅'])
   })
 })
 
 // 자료실(library AC-8108.4)은 보는 중에도 [더보기]에 있고 /library는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
 describe('AC-8108.4 AppShell viewing — 자료실은 그대로', () => {
-  it('AC-8108.4: 보는 중 [더보기] 판에 자료실(/library)이 입지 분석 다음·설정 앞에 있다', async () => {
+  it('AC-8108.4: 보는 중 [더보기] 판에 자료실(/library)이 입지 분석·컨설팅 다음·설정 앞에 있다', async () => {
     const user = userEvent.setup()
     render(shell({ viewing: VIEWING }))
     await user.click(within(nav()).getByRole('button', { name: /더보기/ }))
     const panelLinks = Array.from(nav().querySelectorAll('ul a'))
-    expect(panelLinks.map((a) => a.firstElementChild?.textContent)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정'])
+    expect(panelLinks.map((a) => a.firstElementChild?.textContent)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정'])
     expect(nav().querySelector('a[href="/library"]')?.textContent).toBe('자료실')
   })
 
@@ -202,7 +203,7 @@ describe('AC-8108.4 AppShell viewing — 자료실은 그대로', () => {
 
 // 공지사항(announce AC-2759.2)은 보는 중에도 탭 띠 맨 끝(수납일지 다음)에 있고 /announce는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
 describe('AC-2759.2 AppShell viewing — 공지사항 탭은 그대로', () => {
-  it.each(['/announce', '/announce/x'])('AC-2759.2: 보는 중 %s은 돌려보내지 않고 본문(읽기만)을 그린다. 탭 띠 끝 공지사항이 지금 탭이고 [더보기]는 "더보기"다', (path) => {
+  it.each(['/announce', '/announce/x'])('AC-2759.2: 보는 중 %s은 돌려보내지 않고 본문(읽기만)을 그린다. 탭 띠의 공지사항이 지금 탭이고 [더보기]는 "더보기"다', (path) => {
     pathname.mockReturnValue(path)
     render(shell({ viewing: VIEWING }))
     expect(within(screen.getByRole('main')).getByTestId('probe').textContent).toBe('다라 정형외과의원|읽기만')
