@@ -123,5 +123,8 @@ export type ErrorCode =
   // ERP 마감 탭(specs/erp-tab design.md 8절): 코드 설정 읽기 · 저장 · 도우미 erp.open(크롬·엣지 없음 · 채우는 중 · 창 못 엶 · 쪽지 모양) · closing.day 오늘 뒤 날짜
   | 'E-ERP-SETTINGS-READ' | 'E-ERP-SETTINGS-SAVE' | 'E-ERP-NO-BROWSER' | 'E-ERP-BUSY' | 'E-ERP-OPEN' | 'E-ERP-JOB'
   | 'E-CLOSING-FUTURE-DATE'
+  // 컨설팅 탭(specs/consulting REQ-13204): 읽기 · 저장 · 지우기 · 개인정보 모양 · 파일 크기 · 붙이기 · 열기와 받기
+  | 'E-CONSULT-READ' | 'E-CONSULT-SAVE' | 'E-CONSULT-DELETE' | 'E-CONSULT-PRIVACY'
+  | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD'
 
 export type ErrorInfo = { what: string; fix: string }

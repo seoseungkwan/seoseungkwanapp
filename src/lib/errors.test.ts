@@ -254,6 +254,13 @@ const ALL_CODES = [
   'E-ERP-OPEN',
   'E-ERP-JOB',
   'E-CLOSING-FUTURE-DATE',
+  'E-CONSULT-READ',
+  'E-CONSULT-SAVE',
+  'E-CONSULT-DELETE',
+  'E-CONSULT-PRIVACY',
+  'E-CONSULT-FILE-SIZE',
+  'E-CONSULT-FILE',
+  'E-CONSULT-DOWNLOAD',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2593,5 +2600,57 @@ describe('SAM점검 오류 번호(specs/sam-check)', () => {
     expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-SAM-')).sort()).toEqual(codes)
     for (const code of codes) expect(isErrorCode(code) && errorInfo(code).what && errorInfo(code).fix).toBeTruthy()
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+})
+
+// 컨설팅 탭(specs/consulting REQ-13204, design.md §4). 읽기 lib/storage/consulting.ts · 기록 consultingNotes.ts · 파일 consultingFiles.ts가 이 번호만 준다
+const CONSULT = {
+  'E-CONSULT-READ': {
+    what: '컨설팅 자료를 읽지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-SAVE': {
+    what: '저장하지 못했어요',
+    fix: '적은 글은 그대로 있어요. 인터넷 연결을 확인하고 [저장]을 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-DELETE': {
+    what: '지우지 못했어요',
+    fix: '화면을 새로 고쳐(F5) 아직 남아 있는지 본 뒤 [지우기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-PRIVACY': {
+    what: '환자 이름이나 전화번호 같은 개인정보는 적지 않아요',
+    fix: '전화번호 · 주민번호 · 메일 주소를 지우고 다시 저장해 주세요. 적은 글은 그대로 있어요.',
+  },
+  'E-CONSULT-FILE-SIZE': {
+    what: '파일이 너무 커요',
+    fix: '한 파일에 20MB까지 붙일 수 있어요. 나눠서 압축하거나 더 작은 파일을 골라 주세요.',
+  },
+  'E-CONSULT-FILE': {
+    what: '파일을 붙이지 못했어요',
+    fix: '인터넷 연결을 확인하고 파일을 다시 골라 주세요. 빈 파일은 붙일 수 없어요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-DOWNLOAD': {
+    what: '파일을 열거나 받지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-13204.1 · AC-13204.3 · AC-13204.4 · AC-13204.5 컨설팅 탭 오류 번호 일곱', () => {
+  it.each(Object.keys(CONSULT) as Array<keyof typeof CONSULT>)('AC-13204.3: %s는 번호가 있고 무엇이 · 어떻게 고치나가 정한 글 그대로다', (code) => {
+    expect(isErrorCode(code), code).toBe(true)
+    expect(ALL_CODES, code).toContain(code)
+    expect(errorInfo(code)).toEqual(CONSULT[code])
+  })
+
+  it('AC-13204.3: E-CONSULT- 번호는 이 일곱뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-CONSULT-')).sort()).toEqual(Object.keys(CONSULT).sort())
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-13204.3: 일곱 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(CONSULT)) expect(union).toContain(`'${code}'`)
   })
 })
