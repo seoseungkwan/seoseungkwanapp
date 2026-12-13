@@ -43,22 +43,27 @@ export type SamClaimView = {
 }
 /** 걸린 명세서 하나. codes = 걸린 처방 줄의 코드 */
 export type SamHit = { claim: string; detail: string; codes: string[]; amt: number; grade: Grade }
+/** 까닭 하나. id: 규칙 번호 · `SITE`(부위 맞춤) · `NEED:코드`(병원 짝) · `CUT:코드`(깎인 처방) */
 export type SamGroup = { id: string; title: string; grade: Grade; message: string; basis: Basis[]; amt: number; hits: SamHit[] }
 export type SamResult = {
   files: SamFileView[]
+  /** 보험 종류마다 명세서 수와 처방 금액 합(한 번만 센 것) */
+  kinds: { kind: SamKind; claims: number; amt: number }[]
   /** 명세서 열쇠 → 명세서. 걸린 명세서만 싣는다 */
   claims: Record<string, SamClaimView>
   groups: SamGroup[]
-  totals: { claims: number; amt: number; high: number; mid: number; low: number; hitAmt: number }
   rules: { used: number; skipped: number }
-  /** 같은 명세서라 한 번만 센 수 */
+  /** 똑같은 명세서라 한 번만 센 수 */
   repeated: number
 }
 
 /** 통보서 칸. code · amt는 꼭 있어야 한다 */
 export type NoticeColumn = 'code' | 'amt' | 'reason' | 'name' | 'no' | 'dx'
-export type NoticePick = { header: number; cols: Partial<Record<NoticeColumn, number>> }
-export type NoticeRow = { code: string; codeName: string; reason: string; dx3: string; n: number; amt: number }
+export type NoticeCols = Partial<Record<NoticeColumn, number>>
+/** 사람이 고른 칸. sheet · header는 0부터 센 시트 · 머리글 줄 */
+export type NoticePick = { sheet: number; header: number; cols: NoticeCols }
+/** 처방 · 까닭 · 주상병 앞 세 자리마다 한 줄. who는 화면에만 보이고 저장하지 않는다 */
+export type NoticeRow = { code: string; codeName: string; reason: string; dx3: string; n: number; amt: number; who: { no: string; name: string }[] }
 export type NoticeResult =
-  | { state: 'ok'; rows: NoticeRow[]; lines: number; amt: number; matched: number }
-  | { state: 'pick'; header: number; heads: string[]; found: NoticePick['cols'] }
+  | { state: 'ok'; rows: NoticeRow[]; lines: number; amt: number }
+  | { state: 'pick'; sheet: number; header: number; heads: string[]; found: NoticeCols }

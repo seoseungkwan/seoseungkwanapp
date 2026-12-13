@@ -1,0 +1,155 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { fakeSam, type FakeClaim } from '../../../../fixtures/precheck/make-fake-sam'
+import { NO_SETTINGS } from '@/lib/precheck/rules/engine'
+import { loadTables } from '@/workers/precheck/tables'
+import type { RuleSettings, Tables } from '@/types/precheck'
+import type { SamResult, SamSettings } from '@/types/sam'
+import { checkSam } from './check'
+import { parseSam } from './parse'
+
+let tables: Tables
+beforeAll(async () => {
+  const loaded = await loadTables()
+  if (!loaded.ok) throw new Error('표를 못 불렀다')
+  tables = loaded.value
+})
+const NONE: SamSettings = { pairs: [], cuts: [] }
+const read = (claims: FakeClaim[], form: 'H010' | 'H011' | 'C010' = 'H010', billNo?: string) => parseSam(fakeSam(claims, form, { billNo }))!
+const check = (claims: FakeClaim[], sam: SamSettings = NONE, form: 'H010' | 'C010' = 'H010', settings: RuleSettings = NO_SETTINGS) => checkSam([read(claims, form)], tables, settings, sam)
+const group = (result: SamResult, id: string) => result.groups.find((item) => item.id === id)
+let count = 0
+const person = (over: Partial<FakeClaim>): FakeClaim => {
+  count++
+  return { name: `가상환자${String(count).padStart(2, '0')}`, rrn: `900101${1000000 + count}`, date: '20261207', dx: [['M170', '1']], items: [{ code: 'AA254', price: 13000 }], ...over }
+}
+const KNEE = { items: [{ code: 'KK090', price: 12000 }, { code: 'LA274', price: 30000 }] }
+
+describe('청구 파일 점검', () => {
+  it('AC-13002.1 진찰료만 있는 깨끗한 명세서는 걸리지 않는다(차트 글이 없다고 걸지 않음)', () => {
+    const result = check([person({})])
+    expect(result.groups).toEqual([])
+    expect(result.claims).toEqual({})
+    expect(result.kinds).toEqual([{ kind: '건강보험', claims: 1, amt: 13000 }])
+    expect(result.rules.used).toBeGreaterThan(100)
+    expect(result.rules.skipped).toBeGreaterThan(10)
+  })
+
+  it("AC-13002.2 부위 글이 없으면 '알림'까지만이고 같은 부위인지 확인하라고 붙인다", () => {
+    const hit = group(check([person(KNEE)]), 'LA-23')!
+    expect(hit.grade).toBe('알림')
+    expect(hit.hits[0].detail).toContain('같은 부위인지 확인하세요')
+  })
+
+  it('AC-13002.2 특정내역에 부위가 있으면 규칙표 등급 그대로다', () => {
+    const hit = group(check([person({ ...KNEE, memos: ['우측 무릎 관절강내 주사, 우측 무릎 통증으로 차단'] })]), 'LA-23')!
+    expect(hit.grade).toBe('확인필요')
+    expect(hit.hits[0].detail).not.toContain('같은 부위인지')
+  })
+
+  it('AC-13005.3 걸린 글의 부위는 우리말이고 차트 대신 특정내역이라고 쓴다', () => {
+    const hit = group(check([person({ items: [{ code: 'C8140010', price: 30000 }], memos: ['우측 무릎 aspiration'] })]), 'IJ-09')!
+    expect(hit.hits[0].detail).toContain('특정내역 무릎')
+    expect(hit.hits[0].detail).not.toMatch(/knee|차트/)
+  })
+
+  it('AC-13002.9 U항으로 옮기라는 규칙은 규칙표 등급 그대로이고, 이미 U항인 줄은 걸리지 않는다', () => {
+    const both = [{ code: 'MM085', price: 5000 }, { code: 'MM080', price: 4000 }]
+    const hit = group(check([person({ items: both })]), 'PH-07')!
+    expect(hit.grade).toBe('확인필요')
+    expect(JSON.stringify(hit)).not.toContain('U항 처리 확인')
+    expect(hit.amt).toBe(9000)
+    expect(group(check([person({ items: [both[0], { ...both[1], hang: 'U' }] })]), 'PH-07')).toBeUndefined()
+  })
+
+  it("AC-13002.3 단하지 부목에 어깨 상병뿐이면 '알림'으로 걸린다", () => {
+    const result = check([person({ dx: [['M750', '1']], items: [{ code: 'T6154', price: 25000 }] }), person({ dx: [['S934', '1']], items: [{ code: 'T6154', price: 25000 }] })])
+    const hit = group(result, 'SITE')!
+    expect(hit).toMatchObject({ grade: '알림', amt: 25000 })
+    expect(hit.hits).toHaveLength(1)
+    expect(hit.hits[0]).toMatchObject({ codes: ['T6154'], amt: 25000 })
+    expect(hit.hits[0].detail).toContain('단하지')
+  })
+
+  it("AC-13002.4 병원이 더한 짝: 상병이 없으면 '확인 필요', 있으면 안 걸린다", () => {
+    const sam: SamSettings = { pairs: [{ code: 'MM301', dx: ['M50', 'M51'], mode: 'need' }], cuts: [] }
+    const items = [{ code: 'MM301', price: 8000 }]
+    const result = check([person({ items }), person({ items, dx: [['M512', '1']] })], sam)
+    expect(group(result, 'NEED:MM301')).toMatchObject({ grade: '확인필요', amt: 8000 })
+    expect(group(result, 'NEED:MM301')!.hits).toHaveLength(1)
+  })
+
+  it("AC-13002.4 병원이 더한 '이 상병이면 괜찮음': 그 처방의 상병 알림만 빠진다", () => {
+    const claims = [person({ dx: [['M750', '1']], items: [{ code: 'T6154', price: 25000 }, { code: 'MM085', price: 5000 }, { code: 'MM080', price: 4000 }] })]
+    const ok = check(claims, { pairs: [{ code: 'T6154', dx: ['M75'], mode: 'ok' }], cuts: [] })
+    expect(group(ok, 'SITE')).toBeUndefined()
+    expect(group(ok, 'PH-07')).toBeDefined()
+    expect(group(check(claims, { pairs: [{ code: 'T6154', dx: ['M17'], mode: 'ok' }], cuts: [] }), 'SITE')).toBeDefined()
+  })
+
+  it('AC-13002.5 깎인 처방: 주상병까지 같으면 알림, 상병을 모르면 참고, 다르면 안 걸린다', () => {
+    const items = [{ code: 'MM302', price: 11000 }]
+    const cut = (dx3: string) => check([person({ items })], { pairs: [], cuts: [{ code: 'MM302', reason: '의학적 타당성', dx3, n: 3, amt: 33000, day: '2026-12-01' }] })
+    expect(group(cut('M17'), 'CUT:MM302')).toMatchObject({ grade: '알림', amt: 11000 })
+    expect(group(cut('M17'), 'CUT:MM302')!.hits[0].detail).toContain('의학적 타당성')
+    expect(group(cut(''), 'CUT:MM302')).toMatchObject({ grade: '참고' })
+    expect(group(cut('M54'), 'CUT:MM302')).toBeUndefined()
+  })
+
+  it('AC-13002.6 등급 차례, 같은 등급이면 금액이 큰 묶음 먼저. 묶음 안도 큰 금액 먼저', () => {
+    const result = check(
+      [
+        person({ items: [{ code: 'MM085', price: 1000 }, { code: 'MM080', price: 1000 }] }),
+        person({ items: [{ code: 'MM085', price: 2000 }, { code: 'MM080', price: 2000 }] }),
+        person({ items: [{ code: 'MM301', price: 90000 }] }),
+        person({ dx: [['M750', '1']], items: [{ code: 'T6154', price: 500000 }] }),
+      ],
+      { pairs: [{ code: 'MM301', dx: ['M50'], mode: 'need' }], cuts: [] },
+    )
+    expect(result.groups.map((item) => item.id)).toEqual(['NEED:MM301', 'PH-07', 'SITE'])
+    expect(group(result, 'PH-07')!.hits.map((hit) => hit.amt)).toEqual([4000, 2000])
+  })
+
+  it('AC-13002.7 설정에서 끈 규칙은 안 돌고 바꾼 등급은 그대로 쓴다', () => {
+    const claims = [person({ items: [{ code: 'MM085', price: 1000 }, { code: 'MM080', price: 1000 }] })]
+    expect(group(check(claims, NONE, 'H010', { off: ['PH-07'], on: [], grade: {} }), 'PH-07')).toBeUndefined()
+    expect(group(check(claims, NONE, 'H010', { off: [], on: [], grade: { 'PH-07': '참고' } }), 'PH-07')!.grade).toBe('참고')
+    expect(group(check([person(KNEE)], NONE, 'H010', { off: [], on: [], grade: { 'LA-23': '확인필요' } }), 'LA-23')!.grade).toBe('확인필요')
+  })
+
+  it('AC-13002.8 자동차보험: U항 규칙은 안 돌고 같은 부위 주사 + 물리치료 규칙이 돈다', () => {
+    const items = [{ code: 'KK090', price: 12000 }, { code: 'MM085', price: 5000 }, { code: 'MM080', price: 4000 }, { code: 'MM010', price: 900 }]
+    const car = check([person({ items })], NONE, 'C010')
+    expect(group(car, 'PH-07')).toBeUndefined()
+    expect(group(car, 'PH-01')).toBeUndefined()
+    expect(group(car, 'PH-02')).toMatchObject({ grade: '알림' })
+    expect(car.claims[car.groups[0].hits[0].claim].kind).toBe('자동차보험')
+  })
+
+  it('AC-13002.8 자동차보험의 지난 기록은 건강보험 간격 규칙에 섞이지 않는다', () => {
+    const injected = { items: [{ code: 'KK090', price: 12000 }, { code: '643300300', price: 900 }], memos: ['우측 무릎 트리암 주사'] }
+    const steroid = [...Object.entries(tables.drugInfo.map)].find(([code, info]) => /triamcinolone/i.test(String(info[2])) && /BIJ$/.test(String(info[1])) && code)![0]
+    injected.items[1].code = steroid
+    const same = { ...person({}), ...injected }
+    const before = { ...same, date: '20261201' }
+    expect(group(checkSam([read([same]), read([before], 'H010', '2026110001')], tables, NO_SETTINGS, NONE), 'IJ-01')).toBeDefined()
+    expect(group(checkSam([read([same]), read([before], 'C010')], tables, NO_SETTINGS, NONE), 'IJ-01')).toBeUndefined()
+  })
+
+  it('AC-13002.10 부목에 야간 · 공휴 가산 산정코드가 붙으면 걸린다', () => {
+    const result = check([person({ dx: [['S934', '1']], items: [{ code: 'T6154010', price: 37000 }] }), person({ dx: [['S934', '1']], items: [{ code: 'T6154030', price: 30000 }] })])
+    expect(group(result, 'CL-05')).toMatchObject({ grade: '확인필요', amt: 37000 })
+    expect(group(check([person({ dx: [['S934', '1']], items: [{ code: 'T6154050' }] })], NONE, 'H010', { off: ['CL-05'], on: [], grade: {} }), 'CL-05')).toBeUndefined()
+  })
+
+  it('AC-13001.4 결과에 주민번호가 없다', () => {
+    expect(JSON.stringify(check([person({ ...KNEE, rrn: '9001011234567' })]))).not.toContain('9001011234567')
+  })
+
+  it('AC-13001.5 같은 명세서는 한 번만 세고 그 수를 낸다', () => {
+    const one = person(KNEE)
+    const result = checkSam([read([one]), read([one], 'H010', '2026120077')], tables, NO_SETTINGS, NONE)
+    expect(result.repeated).toBe(1)
+    expect(result.kinds[0].claims).toBe(1)
+    expect(result.files).toHaveLength(2)
+  })
+})
