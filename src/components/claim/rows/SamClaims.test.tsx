@@ -73,11 +73,13 @@ describe('SAM점검 명세서 표', () => {
   })
 
   it('AC-13006.5: 상병 때문에 걸린 묶음은 있어야 할 상병을 코드와 이름으로 보이고, 실제로 있는 상병일 때만 넣으라고 알린다', () => {
-    const need = { id: 'drug:x', name: '가상 약', kind: '위장약', use: '위궤양', from: '허가사항' as const, basis: [], dx: [{ code: 'K25', name: '위궤양' }] }
+    const need = { id: 'drug:x', name: '가상 약', kind: '위장약', use: '위궤양', from: '허가사항' as const, basis: [], dx: [{ code: 'K25', name: '위궤양' }], also: [{ code: 'K28', name: '위공장궤양' }], tip: '위염만 있으면 허가 밖이에요' }
     const { rerender } = render(<SamClaims group={{ ...group, need }} claims={claims} done={new Set()} onDone={vi.fn()} />)
     expect(screen.getByRole('heading', { name: /있어야 할 상병/ })).toBeTruthy()
     expect(screen.getByText('K25')).toBeTruthy()
     expect(screen.getByText(/실제로 있는 상병일 때만/)).toBeTruthy()
+    expect(screen.getByText('위염만 있으면 허가 밖이에요')).toBeTruthy()
+    expect(within(screen.getByText('이 밖에 맞는 상병 1가지').closest('details')!).getByText('K28')).toBeTruthy()
     rerender(<SamClaims group={group} claims={claims} done={new Set()} onDone={vi.fn()} />)
     expect(screen.queryByRole('heading', { name: /있어야 할 상병/ })).toBeNull()
   })

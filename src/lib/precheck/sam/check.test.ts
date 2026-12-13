@@ -142,6 +142,12 @@ describe('청구 파일 점검', () => {
     expect(hit).toMatchObject({ grade: '알림', need: { from: '허가사항' } })
     expect(hit.hits).toHaveLength(1)
     expect(hit.need!.dx.map((item) => item.code)).toContain('K21')
+    expect(hit.hits[0].detail).not.toContain('배제된')
+  })
+
+  it('AC-13006.1 맞는 상병이 배제된 상병으로만 들어 있으면 그 까닭을 함께 적는다', () => {
+    const result = check([person({ items: [{ code: '669502030', price: 0 }], dx: [['M170', '1'], ['K219', '3']] })])
+    expect(group(result, 'drug:rabeprazole')!.hits[0].detail).toContain('맞는 상병(K219)이 배제된 상병으로만 들어 있어요')
   })
 
   it("AC-13006.2 엑스레이: 다른 부위 상병뿐이면 '알림', 부위를 모르는 상병이 섞이면 '참고'", () => {

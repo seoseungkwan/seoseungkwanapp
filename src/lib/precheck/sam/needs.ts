@@ -6,14 +6,14 @@ import type { SamDx, SamNeed, SamSeen } from '@/types/sam'
 import { toClaimMonth } from './month'
 import { hasDx } from './pairs'
 import { samNames, samRules } from './rules'
-import { SITE_PAIRS, siteMiss, siteOf, type SitePair } from './sites'
+import { SITE_PAIRS, siteMiss, siteOf, sitesOf, type SitePair } from './sites'
 
 // 처방마다 있어야 할 상병(REQ-13006) 한 곳 [환자 자료 구역]. 네 군데서 모은다:
 // 급여기준 = 점검 규칙표의 상병 규칙 · 허가사항 = 약 상병표(dxNeeds.json) · 부위 = sites.ts · 갈래 = 아래 KINDS
 // 점검(check.ts) · 파일의 처방 목록 · 찾기가 같은 표를 쓴다
 
 type Notice = { title: string; number: string; effective: string; url: string }
-type Drug = { key: string; match: string; ko: string; group: string; use: string; dx: string[]; notice: Notice | null; source: { title: string; url: string }; note: string }
+type Drug = { key: string; match: string; ko: string; group: string; use: string; dx: string[]; show: string[]; notice: Notice | null; source: { title: string; url: string }; tip: string }
 const TABLE = dxNeeds as { names: Record<string, string>; drugs: Drug[] }
 
 /** 상병 앞자리 → 보여 줄 코드와 이름 */
@@ -27,12 +27,23 @@ const DRUGS = TABLE.drugs.map((drug) => {
   const basis: Basis[] = []
   if (drug.notice) basis.push({ doc: drug.notice.title, number: drug.notice.number, effective: drug.notice.effective, url: drug.notice.url })
   basis.push({ doc: drug.source.title, number: '식약처 허가사항', url: drug.source.url })
-  const need: SamNeed = { id: `drug:${drug.key}`, name: drug.ko, kind: drug.group, use: [drug.use, drug.note].filter(Boolean).join(' · '), dx: dxList(drug.dx), from: '허가사항', basis }
+  const need: SamNeed = { id: `drug:${drug.key}`, name: drug.ko, kind: drug.group, use: drug.use, dx: dxList(drug.show), from: '허가사항', basis }
+  const also = dxList(drug.dx.filter((code) => !drug.show.includes(code)))
+  if (also.length) need.also = also
+  if (drug.tip) need.tip = drug.tip
   return { match: new RegExp(drug.match), prefixes: drug.dx, need }
 })
 type DrugNeed = (typeof DRUGS)[number]
+/** 같은 약이 수백 번 나와서 찾은 것을 적어 둔다(성분 글만, 환자 값 없음) */
+const drugByIngredient = new Map<string, DrugNeed | null>()
 /** 주성분 글 → 약 상병표 줄. 복합제가 앞에 있어 먼저 맞는 것이 이긴다 */
-export const drugOf = (ingredient: string): DrugNeed | null => DRUGS.find((drug) => drug.match.test(ingredient.toLowerCase())) ?? null
+export function drugOf(ingredient: string): DrugNeed | null {
+  const known = drugByIngredient.get(ingredient)
+  if (known !== undefined) return known
+  const drug = DRUGS.find((item) => item.match.test(ingredient.toLowerCase())) ?? null
+  drugByIngredient.set(ingredient, drug)
+  return drug
+}
 
 // ── 부위 · 갈래: 처방 이름 ─────────────
 const SITE_BASIS = own('처방 이름의 부위와 상병의 부위를 맞춘 표(심평원 목록이 아님)')
@@ -56,6 +67,11 @@ const KINDS: Kind[] = [
     'M S T G5 G8 I6',
   ),
   kind('wound', 'M0111 M0121', '상처 처치(단순 · 염증성)', '상처나 염증 상병이 있어야 해요', 'S T L A B C D E1 I7 I8 K6 M0 M65 M70 M71 M72 M86 N6 Q R02 Z4 Z98', 'S T L I83 E11'),
+  // 창상봉합술(자2) 코드는 보건복지부 고시 제2021-277호 목록: S002 · S003 · S0040과 앞 글자 SA · SB · SC
+  kind('suture', 'S002 S003 S0040 SA02 SA03 SA040 SB02 SB03 SB040 SC02 SC03 SC040', '창상봉합술', '찢어지거나 벌어진 상처 상병이 있어야 해요', 'S T L A4 B C D E1 I7 I8 M6 M7 M8 Q Z4 Z98', 'S01 S51 S61 S71 S81 S91 T81'),
+  kind('foreign', 'M0031', '피부 · 피하조직 · 근육내 이물제거술', '이물이나 상처 상병이 있어야 해요', 'S T L M6 M7 Z4', 'M795 S61 S81 S91 L92'),
+  kind('xr-head', 'G11 G20', '머리 · 광대뼈 엑스레이', '머리를 다쳤거나 머리 쪽 증상 상병이 있어야 해요', 'S0 T0 T14 T90 G4 G5 R4 R5 H8 H9 I6 C D F0 J3 K0 M530 M95 Q67', 'S00 S01 S02 S06 S09 R51 R42 G44'),
+  kind('xr-jaw', 'G16', '측두하악관절 엑스레이', '턱관절 상병이 있어야 해요', 'K0 S0 T0 G5 G4 R5 M0 M1 M2', 'K076 S03 S02'),
   kind('reduce-rib', 'N0531', '늑골골절 정복술', '갈비뼈 골절 상병이 있어야 해요', 'S22'),
   kind('reduce-arm', 'N0643', '아래팔 골절 정복술', '아래팔 골절 상병이 있어야 해요', 'S52 M80 M84', 'S52 M84'),
   kind('reduce-carpal', 'N0644', '손목뼈 · 발목뼈 골절 정복술', '손목뼈나 발목뼈 골절 상병이 있어야 해요', 'S62 S92 M80 M84', 'S62 S92 M84'),
@@ -81,14 +97,18 @@ function ruleNeed(rule: RuleDef): { target: Target; need: SamNeed } | null {
 }
 
 /** 명세서 한 장에서 처방 하나가 어긋났는가. sure가 아니면 부위를 알 수 없는 상병이 섞여 있다 */
-export type NeedMiss = { need: SamNeed; sure: boolean; site: string }
+/** ruledOut: 맞는 상병인데 '배제된 상병'으로만 들어 있는 코드 */
+export type NeedMiss = { need: SamNeed; sure: boolean; site: string; ruledOut: string[] }
 /** 표(급여기준 빼고)에서 있어야 할 상병이 하나도 없으면 그 줄. 급여기준은 규칙 엔진이 본다 */
 export function needMiss(code: string, ingredient: string, dx: readonly SamDx[]): NeedMiss | null {
   if (!dx.some((item) => item.pos !== '배제')) return null
+  const ruledOut = (fits: (code: string) => boolean) => dx.filter((item) => item.pos === '배제' && fits(item.code)).map((item) => item.code)
   const site = siteMiss(code, dx)
-  if (site) return { need: SITES.get(site.pair)!, sure: site.sure, site: site.pair.site }
+  if (site) return { need: SITES.get(site.pair)!, sure: site.sure, site: site.pair.site, ruledOut: ruledOut((item) => !!sitesOf(item)?.some((name) => site.pair.fits.includes(name))) }
   const found = /^\d{9}$/.test(code) ? drugOf(ingredient) : kindOf(code)
-  return found && found.prefixes.length > 0 && !hasDx(dx, found.prefixes) ? { need: found.need, sure: true, site: '' } : null
+  return found && found.prefixes.length > 0 && !hasDx(dx, found.prefixes) 
+    ? { need: found.need, sure: true, site: '', ruledOut: ruledOut((item) => found.prefixes.some((prefix) => item.startsWith(prefix))) }
+    : null
 }
 
 type Line = Parameters<Run['matchTarget']>[0]
@@ -139,5 +159,5 @@ export function findNeeds(tables: Tables, query: string): SamNeed[] {
     if (found.length) return found
   }
   const word = plain(query)
-  return needs.all.filter((need) => !word || plain([need.name, need.kind, need.use, need.id.replace(/^\w+:/, ''), ...need.dx.map((item) => item.code + item.name)].join('|')).includes(word))
+  return needs.all.filter((need) => !word || plain([need.name, need.kind, need.use, need.tip ?? '', need.id.replace(/^\w+:/, ''), ...need.dx.map((item) => item.code + item.name)].join('|')).includes(word))
 }

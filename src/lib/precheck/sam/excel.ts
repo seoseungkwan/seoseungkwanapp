@@ -21,7 +21,7 @@ export function samWorkbook(result: SamResult): ArrayBuffer {
         hit.codes.join(' · '),
         hit.amt,
         hit.detail,
-        group.need?.dx.map((dx) => `${dx.code} ${dx.name}`.trim()).join(' · ') ?? '',
+        group.need ? group.need.dx.map((dx) => `${dx.code} ${dx.name}`.trim()).join(' · ') + (group.need.also ? ' 등' : '') : '',
         group.message,
       ]
     }),

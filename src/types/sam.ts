@@ -49,6 +49,10 @@ export type SamNeed = {
   kind: string
   use: string
   dx: { code: string; name: string }[]
+  /** dx에 다 못 보인, 이 밖에 맞는 상병(약만) */
+  also?: { code: string; name: string }[]
+  /** 청구할 때 알아 둘 한 줄(약만) */
+  tip?: string
   from: '급여기준' | '허가사항' | '부위' | '갈래'
   basis: Basis[]
 }

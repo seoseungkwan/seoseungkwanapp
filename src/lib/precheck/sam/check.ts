@@ -121,7 +121,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
       if (known) known.codes.push(code)
       else misses.set(miss.need.id, { ...miss, codes: [code] })
     }
-    for (const { need, sure, site, codes: missed } of misses.values()) {
+    for (const { need, sure, site, ruledOut, codes: missed } of misses.values()) {
       const drug = need.from === '허가사항'
       add(
         {
@@ -134,7 +134,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
           need,
         },
         claim,
-        { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure ? '' : '부위를 알 수 없는 상병이 섞여 있어요'].filter(Boolean).join(' · '), codes: missed },
+        { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure ? '' : '부위를 알 수 없는 상병이 섞여 있어요', ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : ''].filter(Boolean).join(' · '), codes: missed },
       )
     }
 

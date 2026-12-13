@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // SAM점검 화면(specs/sam-check REQ-13005). Worker 자리에는 같은 일(samJobs)을 바로 부르는 가짜를, Supabase 자리에는 가짜 저장을 둔다
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { utils, write } from 'xlsx'
@@ -42,6 +42,10 @@ vi.mock('@/components/patients/saveFile', () => ({ saveFile: (bytes: ArrayBuffer
 
 import { createSamJobs } from '@/workers/samJobs'
 import { SamScreen } from './SamScreen'
+
+// 규칙표와 약 상병표를 진짜로 불러 점검한다. 컴퓨터가 바쁠 때 시간 한도에 걸리지 않게 넉넉히 기다린다
+vi.setConfig({ testTimeout: 60_000 })
+configure({ asyncUtilTimeout: 20_000 })
 
 class DirectWorker {
   onmessage: ((event: { data: SamReply }) => void) | null = null

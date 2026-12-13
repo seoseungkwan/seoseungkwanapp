@@ -30,6 +30,13 @@ describe('약 상병표', () => {
     expect(needMiss('123456789', 'rabeprazole sodium 10mg', [{ code: 'M170', pos: '배제' }])).toBeNull()
   })
 
+  it('AC-13006.1 맞는 상병이 배제된 상병으로만 있으면 걸리고 그 코드를 함께 알린다', () => {
+    const only = [{ code: 'M170', pos: '주' }, { code: 'K219', pos: '배제' }] satisfies SamDx[]
+    expect(needMiss('123456789', 'rabeprazole sodium 10mg', only)).toMatchObject({ need: { id: 'drug:rabeprazole' }, ruledOut: ['K219'] })
+    expect(needMiss('123456789', 'rabeprazole sodium 10mg', dx('M170'))?.ruledOut).toEqual([])
+    expect(needMiss('G7201', '', [{ code: 'M751', pos: '주' }, { code: 'M170', pos: '배제' }])?.ruledOut).toEqual(['M170'])
+  })
+
   it('AC-13006.1 복합제는 낱낱 성분보다 먼저 맞는다', () => {
     const names = dxNeeds.drugs.map((drug) => drug.key)
     expect(new Set(names).size).toBe(names.length)
@@ -65,6 +72,14 @@ describe('갈래가 이름에 있는 처방', () => {
     expect(id('N0643080', 'S5250')).toBeNull()
     expect(id('M0111', 'M170')).toBe('kind:wound')
     expect(id('M0111', 'S610')).toBeNull()
+    expect(id('SB021', 'M5456')).toBe('kind:suture')
+    expect(id('SC032020', 'S610')).toBeNull()
+    expect(id('S0021', 'D170')).toBeNull()
+    expect(id('M0031', 'K219')).toBe('kind:foreign')
+    expect(id('M0031', 'M7957')).toBeNull()
+    expect(id('G1104', 'M170')).toBe('kind:xr-head')
+    expect([id('G1104', 'S060'), id('G1104', 'R51'), id('G2002', 'S024'), id('G1601', 'K076')]).toEqual([null, null, null, null])
+    expect(id('G1601', 'S934')).toBe('kind:xr-jaw')
   })
 })
 
@@ -87,11 +102,26 @@ describe('처방별 상병 찾기', () => {
     expect(ids('').length).toBeGreaterThan(100)
   })
 
+  it('AC-13006.5 약은 많이 쓰는 상병을 먼저 보이고, 나머지 맞는 상병은 따로 둔다. 겹치지 않고 모두 그 약에 맞는다', () => {
+    const drug = dxNeeds.drugs.find((item) => item.key === 'rabeprazole')!
+    const need = drugOf('rabeprazole sodium 10mg')!.need
+    expect(need.dx.map((item) => item.code)).toEqual(drug.show)
+    expect(need.dx.length).toBeLessThanOrEqual(8)
+    expect(need.also!.map((item) => item.code)).toContain('K28')
+    for (const item of dxNeeds.drugs) {
+      if (item.dx.length) expect(item.show.length, item.key).toBeGreaterThan(0)
+      for (const code of item.show) expect(item.dx.some((prefix) => code.startsWith(prefix)), `${item.key} ${code}`).toBe(true)
+      expect(item.tip.length, item.key).toBeLessThanOrEqual(70)
+      // 상병을 넣으라고 권하는 말(없는 병을 적게 만든다)도 막는다
+      expect(item.tip, item.key).not.toMatch(/니다|안전해요|상병.*넣/)
+    }
+  })
+
   it('AC-13006.5 모든 줄에 상병이나 쓰임 글, 근거가 있고 상병마다 이름이 있다', () => {
     for (const need of findNeeds(tables, '')) {
       expect(need.use || need.dx.length, need.id).toBeTruthy()
       expect(need.basis.length, need.id).toBeGreaterThan(0)
-      for (const item of need.dx) expect(item.name, `${need.id} ${item.code}`).toBeTruthy()
+      for (const item of [...need.dx, ...(need.also ?? [])]) expect(item.name, `${need.id} ${item.code}`).toBeTruthy()
     }
   })
 })

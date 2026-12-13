@@ -35,8 +35,9 @@ export function SamClaims({ group, claims, done, onDone }: Props) {
           <div className="rounded-control bg-canvas px-4 py-3 text-body text-ink-2">
             <h3 className="font-medium text-ink">있어야 할 상병 (이 가운데 하나)</h3>
             <div className="mt-1">
-              <DxNames dx={group.need.dx} />
+              <DxNames dx={group.need.dx} also={group.need.also} />
             </div>
+            {group.need.tip && <p className="mt-2 text-ink">{group.need.tip}</p>}
             <p className="mt-2 text-small text-muted">환자에게 실제로 있는 상병일 때만 넣어 주세요.</p>
           </div>
         )}

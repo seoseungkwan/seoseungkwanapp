@@ -55,8 +55,11 @@ export function FindNeeds({ sam }: { sam: Sam }) {
           {list.slice(0, limit).map((need) => (
             <tr key={need.id} className={ds.table.row}>
               <td className="min-w-44 border-b border-line py-2 pr-3 pl-5 font-medium text-ink">{need.name}</td>
-              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} /> : '시술한 부위와 같은 부위의 상병'}</td>
-              <td className={`${longCell} min-w-56`}>{need.use}</td>
+              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} also={need.also} /> : '시술한 부위와 같은 부위의 상병'}</td>
+              <td className={`${longCell} min-w-56`}>
+                {need.use}
+                {need.tip && <span className="mt-1 block text-ink">{need.tip}</span>}
+              </td>
               <td className={`${longCell} min-w-44`}>
                 <span className="block">{FROM[need.from]}</span>
                 {need.basis.map((item) =>
