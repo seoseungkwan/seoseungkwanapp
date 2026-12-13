@@ -261,7 +261,7 @@ describe('AC-11327.1 칸 · 두 번 실행 · 있던 줄', SLOW, () => {
     expect(TOP).not.toMatch(/calendar_appts|drop\s+(table|column)|delete\s+from|truncate|\bdo\s+''/i)
   })
 
-  it('AC-11327.1: 두 번 돌려도 그대로고, 바뀌는 것은 새 칸 셋 · 검사 · 함수 셋 · 칸 권한뿐이다(예약 표 · 트리거 · 정책 · 찾아보기 그대로)', () => {
+  it('AC-11327.1: 두 번 돌려도 그대로고, 바뀌는 것은 새 칸 셋 · 검사 · 함수 넷 · 칸 권한뿐이다(예약 표 · 트리거 · 정책 · 찾아보기 그대로)', () => {
     expect(second).toEqual(first)
     expect(changed('columns')).toEqual(['kakao_settings/channel_id', 'kakao_settings/channel_name', 'kakao_templates/talk'])
     expect(changed('constraints')).toEqual([
@@ -271,7 +271,7 @@ describe('AC-11327.1 칸 · 두 번 실행 · 있던 줄', SLOW, () => {
       'kakao_templates/kakao_templates_talk_pair',
       'kakao_templates/kakao_templates_talk_shape',
     ])
-    expect(changed('functions')).toEqual(['kakao_claim(text,boolean)', 'kakao_claim_talk(text,text)', 'kakao_report(uuid,text,boolean,text,text)'])
+    expect(changed('functions')).toEqual(['kakao_claim(text,boolean)', 'kakao_claim_talk(text,text)', 'kakao_report(uuid,text,boolean,text,text)', 'kakao_settle(uuid)'])
     expect(changed('access')).toEqual(['kakao_settings', 'kakao_templates'])
     for (const part of ['indexes', 'policies', 'triggers'] as const) expect(changed(part), part).toEqual([])
     expect(first.columns.filter((c) => /^(channel_id|channel_name|talk)$/.test(String(c.column_name)) && String(c.table_name).startsWith('kakao_')).map((c) => [c.data_type, c.is_nullable])).toEqual([
