@@ -201,6 +201,8 @@ function overlapsOf(task: ConsultTask, input: ClinicInput, { before, after }: Wi
 
 const isPoint = (metric: MetricId) => METRICS[metric].unit === '%'
 const SMALL = { rate: 3, point: 1 } // 이보다 작은 차이는 '거의 같다'고 적는다
+/** 뺀 뒤 남은 차이가 좋아졌다 · 나빠졌다고 말하기에는 너무 작은지 */
+export const isSmall = (metric: MetricId, net: number) => Math.abs(net) < (isPoint(metric) ? SMALL.point : SMALL.rate)
 const gapText = (metric: MetricId, value: number) => `${oneText(Math.abs(value))}${isPoint(metric) ? '%p' : '%'}`
 const verb = (metric: MetricId, up: boolean) => (isPoint(metric) ? (up ? '높아졌어요' : '낮아졌어요') : up ? '늘었어요' : '줄었어요')
 const moved = (metric: MetricId, value: number) => (oneText(value) === '0' ? '거의 그대로예요' : `${gapText(metric, value)} ${verb(metric, value > 0)}`)
@@ -224,8 +226,7 @@ function sentencesOf(o: Omit<OutcomeDone, 'sentences'>): string[] {
   if (net.minus === null) out.push('견줄 다른 의원도 작년 숫자도 없어 아무것도 빼지 않은 값이에요.')
   else {
     const what = net.minus === 'peers' ? '다른 의원들의 변화를' : '작년 이맘때 변화를'
-    const small = Math.abs(net.value) < (isPoint(metric) ? SMALL.point : SMALL.rate)
-    out.push(small ? `${what} 빼면 거의 차이가 없어요.` : `${what} 빼면 ${gapText(metric, net.value)} ${leftover(metric, change.value, net.value)}.`)
+    out.push(isSmall(metric, net.value) ? `${what} 빼면 거의 차이가 없어요.` : `${what} 빼면 ${gapText(metric, net.value)} ${leftover(metric, change.value, net.value)}.`)
   }
   if (overlaps.length > 0) out.push(`이 기간에 함께 달라진 것: ${overlaps.map((x) => x.text).join(' · ')}.`)
   return [...out, LAST]
