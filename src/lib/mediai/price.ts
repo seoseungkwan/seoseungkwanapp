@@ -5,7 +5,7 @@ import { numbersIn } from './check'
 import { askedItem, asksMore, asksPrice, bodiesIn, bothWithout, countUp, extraOf, isBroad, kept, kindOf, matchEvents, matchTimes, maybeWithout, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, unlike, withoutIn, type Asked } from './item'
 import { withoutOrders } from './prompt'
 import { sentences } from './text'
-import { MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
+import { cellsOf, MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
 
 // 가격 질문은 AI보다 코드가 먼저 본다 (spec mediai design.md 5절, AC-13003.7 · AC-13003.8).
 // 물은 말이 모두 근거에 있고, 근거 이름에 묻지 않은 말이 없고, 조건 · 일이 맞을 때만 값을 말한다.
@@ -373,7 +373,7 @@ const TAIL = /보조기|진단서|확인서|증명서|소견서|초음파|주사
 /** '한 번에 얼마고 12번 끊으면 얼마' */
 const TWICE = /^(.*얼마)(?:이?고|이?며)[,\s]+(.*얼마.*)$/
 /** 뒤쪽이 앞에 말한 항목의 셈만 바꾼 물음인가(12번 끊으면 얼마) */
-const MORE = /^\s*(?:\d+|한|두|세|네|다섯|열)\s?(?:번|회|장|개|통|시간|분)[을를씩]?\s(?:더\s)?(?:끊|떼|하|맞|받|쓰|사)[가-힣]{0,3}\s얼마[가-힣]*[?]?\s*$/
+const MORE = /^\s*(?:\d+|한|두|세|네|다섯|열)\s?(?:번|회|장|개|통|시간|분)[을를씩]?\s(?:더\s)?(?:끊|떼|하|맞|받|쓰)[가-힣]{0,3}\s얼마[가-힣]*[?]?\s*$/
 /** leans = 항목을 적지 않아 앞에서 물은 항목을 이어받은 물음 */
 type Part = { text: string; leans?: true }
 /** 항목 이름이 든 글인가 */
@@ -447,12 +447,17 @@ function spoken({ names, kind }: Asked, sections: readonly IndexedSection[]): Ve
 export const saysNoAmount = (verdict: Verdict): boolean => verdict.kind === 'answer' && amountsIn(verdict.answer).length === 0
 
 /** 이름에 붙여 적은 조건이나 일('어린이독감' · '진단서재발급') */
-const GLUED = /어린이|소아|아동|유아|청소년|성인|어른|노인|평일|주말|요일|야간|휴일|수면|조영|취소|변경|환불|발급|분실|예약|대여|작년|올해|내년|옛/
-/** 조건 없이 항목 이름 하나만 적은 글인가(횟수 · 분은 있어도 된다) */
+const GLUED = /직원|가족|보호자|원장|어린이|소아|아동|유아|청소년|성인|어른|노인|임산부|평일|주말|요일|토욜|일욜|야간|저녁|밤|휴일|초진|재진|양쪽|한쪽|보험|수면|조영|취소|변경|환불|발급|분실|예약|대여|작년|올해|내년|옛/
+/** 항목 이름 하나만 적은 글인가(횟수 · 분은 있어도 된다) */
 function lone(text: string, known: (word: string) => boolean): boolean {
-  const { bare, names, asides, kind, hints, counts, shown } = askedItem(text, known)
-  if (!bare || names.length !== 1 || asides.length + hints.length > 0 || kind !== '' || shown.split(' ').length > 1 + counts.length) return false
-  return !isBroad(names[0]) && nounsOf(names[0]).length > 0 && bodiesIn(shown).length === 0 && !APART_FEE.test(names[0]) && !GLUED.test(shown)
+  const { bare, names, kind, shown } = askedItem(text, known)
+  const words = (countUp(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !/^(?:\d|얼마)/.test(w))
+  return bare && words.length === 1 && names.length === 1 && kind === '' && !isBroad(names[0]) && nounsOf(names[0]).length > 0 && bodiesIn(shown).length === 0 && !APART_FEE.test(names[0]) && !GLUED.test(words[0])
+}
+/** 어느 표의 줄인가(꼭지 · 소제목 · 열 이름). 열 이름이 적힌 표의 줄이 아니면 빈 글 */
+function tableOf({ section, around, quotes, row }: Priced): string {
+  const cells = row && quotes.length === 1 ? cellsOf(quotes[0]) : null
+  return cells && cells.every((c) => c.head !== '') ? [section.id, around, ...cells.map((c) => c.head)].join('|') : ''
 }
 /** 이름과 조건만 적은 짧은 질문인가. 이런 질문은 코드가 읽은 것을 그대로 믿고 AI를 부르지 않는다 */
 export function isPlainAsk(question: string, sections: readonly IndexedSection[]): boolean {
@@ -460,10 +465,12 @@ export function isPlainAsk(question: string, sections: readonly IndexedSection[]
   const text = question.normalize('NFKC')
   const twice = TWICE.exec(text)
   if (!twice) return askedItem(question, known).bare
-  // '한 번에 얼마고 12번 끊으면 얼마' · '파라핀은 얼마고 자기장은 얼마'. 앞에 적은 요일 · 나이 · 부위 · 일은 뒤쪽이 이어받는지 코드가 모르고,
-  // 다른 꼭지의 값은 조건이 다를 수 있다. 그래서 이름만 적었고 답이 한 꼭지에서 나올 때만 그대로 믿는다
+  // '한 번에 얼마고 12번 끊으면 얼마' · '파라핀은 얼마고 자기장은 얼마'. 앞에 적은 요일 · 나이 · 사람 · 일을 뒤쪽이 이어받는지,
+  // 뒤에 적은 수선비가 어느 항목의 것인지 코드는 모른다. 이름만 적었고 둘 다 같은 표의 줄일 때만 그대로 믿는다
   if (JOIN_ANY.test(text) || kept(text) !== text || withoutIn(text).length > 0 || !lone(twice[1], known) || !(MORE.test(twice[2]) || lone(twice[2], known))) return false
-  return priceAnswer(question, sections)?.cites.length === 1
+  const found = partsOf(question, sections).map((part) => find(part, sections).exact)
+  const tables = unique(found.flat().map(tableOf))
+  return found.every((units) => units.length > 0) && tables.length === 1 && tables[0] !== ''
 }
 
 /** AI 없이 답하는 가격 질문의 글. 짧은 질문은 코드가 읽은 값 그대로, 사정이 섞인 질문은 물은 것을 잘못 짚을 수 있어 금액 없이 찾은 이름만 보인다(AC-13003.8) */
