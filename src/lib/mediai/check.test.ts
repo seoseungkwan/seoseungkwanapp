@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
+import { citesOf, flippedNot, foreignLetters, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
 
 // 답 검사: 메뉴얼에 없는 숫자 막기 · 근거 문장 고르기 (spec mediai design.md 5절)
 
@@ -131,6 +131,18 @@ describe('AC-13003.3 mixedRows: 표의 다른 줄을 한 이야기로 섞은 답
     const text = sec('골밀도 검사는 15분쯤 걸린다.', 'bone', '골밀도 검사')
     expect(mixedRows('15분쯤 걸리고 손목 보조기는 2만 5천 원이에요.', '손목 보조기 얼마예요', [text, price])).toBe(false)
     expect(mixedRows('두 시간은 무료예요.', '주차 얼마예요', [sec('2시간은 무료다. 넘으면 10분에 500원이다.')])).toBe(false)
+  })
+})
+
+describe('AC-13003.3 foreignLetters: 메뉴얼에 없는 한자 · 일본 글자가 섞인 답', () => {
+  it('AC-13003.3: 섞인 글자를 잡고, 한글 · 영어 · 숫자 · 기호는 잡지 않는다', () => {
+    expect(foreignLetters('목요일 야간은 오후 7시 40分到예요.', '목요일 몇 시까지', [sec('목요일은 오후 7시 40분까지 받는다.')])).toBe(true)
+    expect(foreignLetters('カード로 내면 돼요.', '물음', [sec('카드로 낸다.')])).toBe(true)
+    expect(foreignLetters('MRI는 7층이에요 → 25㎎ · 37℃ · ½.', '물음', [sec('검사실은 7층이다.')])).toBe(false)
+  })
+  it('AC-13003.3: 메뉴얼이나 질문에 있는 글자면 괜찮다', () => {
+    expect(foreignLetters('前 병원 기록을 받아요.', '물음', [sec('前 병원 기록을 받는다.')])).toBe(false)
+    expect(foreignLetters('金씨 성은 김으로 적어요.', '金씨는 어떻게 적어요', [sec('성은 한글로 적는다.')])).toBe(false)
   })
 })
 

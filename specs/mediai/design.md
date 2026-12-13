@@ -135,6 +135,7 @@ export function strayNumbers(answer: string, question: string, picked: readonly 
 export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[]   // 1~2개, quotes는 원문 문장 그대로
 export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite | null                         // AI가 옮긴 문장의 원문
 export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean        // 표의 다른 줄을 섞었나
+export const foreignLetters: (answer: string, question: string, picked: readonly IndexedSection[]) => boolean   // 메뉴얼에 없는 한자 · 일본 글자
 export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean; export const lostNot: (answer: string, lines: readonly string[]) => boolean   // 뒤집힌 말
 export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
 // item.ts — 질문이 묻는 항목 · 조건 · 일을 말로 가른다
@@ -192,6 +193,7 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
   - 가격을 묻지 않은 질문의 답에 금액이 있으면 그 금액 줄에 물은 말이 하나는 있어야 한다.
   - 표 줄은 금액 칸을 코드가 읽어 그대로 적고(비고 칸도 함께), 문장은 고쳐 쓰지 않고 따옴표로 보인다.
 - 짝말 검사(`item.ts` `otherSide`): 질문에 든 짝말이 AI가 기댄 문장에 없고 그 짝의 다른 쪽이 있으면 `check`.
+- 작은 모델이 `오후 7시 40分`처럼 중국 · 일본 글자를 섞는 일이 있다. 한자 · 가나 · 키릴 · 태국 · 아랍 글자가 답에 있는데 질문에도 뽑힌 꼭지에도 없으면(`foreignLetters`) 뒤집힌 답처럼 원문으로 바꾼다.
 - 뒤집힘 검사는 답에서 `없으면 · 않으면 · 없이 · 안 내리면` 같은 조건을 빼고 '안 · 못 · 않 · 없'을 찾는다. `동안`의 안은 세지 않는다.
 - 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답이나 찾기 값이 모양 문제로 거절되면(SQL 22023) 다시 보내도 같으므로 저장 함수가 보낸 것으로 쳐서 같은 것을 되풀이하지 않는다(물은 사람에게는 AC-13005.5 길로 원문이 보인다). 인터넷이 끊긴 것은 다시 보낸다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
 

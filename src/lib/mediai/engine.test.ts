@@ -81,6 +81,16 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
     })
   })
 
+  // 2026-12-13 실제로 나온 답: '목요일 야간은 오후 7시 40分到예요.'
+  it('AC-13003.3: 메뉴얼에 없는 한자가 섞인 답은 원문 그대로 바꾼다', async () => {
+    const line = '목요일 야간 접수는 오후 7시 40분까지 받는다.'
+    const book = [{ ...BOOK[0], title: '목요일 야간', body: line }]
+    const mixed = fakeAi({ chat: async () => reply('목요일 야간은 오후 7시 40分到예요.', true, line) })
+    expect(await answerOne('목요일은 접수 몇시까지 받아요', book, mixed.ai)).toMatchObject({ kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${line}”` })
+    const lost = fakeAi({ chat: async () => reply('목요일 야간은 오후 7시 40分到예요.') })
+    expect(await answerOne('목요일은 접수 몇시까지 받아요', book, lost.ai)).toMatchObject({ kind: 'check', answer: '' })
+  })
+
   // 첫 문장(본인)이 질문과 뜻이 더 가깝다
   const proxy = [{ ...BOOK[0], title: '서류 대신 받기', body: '본인이 오면 신분증을 본다. 가족이 오면 가족관계증명서를 본다.' }]
   const twoLines = async (texts: readonly string[]) => texts.map((t) => axis(t.includes('가족이 오면') ? 3 : 0))

@@ -1,5 +1,5 @@
 import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
-import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
+import { citesOf, flippedNot, foreignLetters, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
 import { choicesFor, tellChoice } from './choose'
 import { asksAlso, asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
@@ -101,7 +101,8 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   if (otherSide(question, leaned)) return hold(cites)
   // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
   // (바꿔 옮겼으면 답과 가장 겹치는 문장에 견준다)
-  if (flippedNot(reply.answer, picked) || lostNot(reply.answer, (source ?? cites[0])?.quotes ?? []))
+  // 한자 · 일본 글자가 섞인 답도 원문으로 바꾼다
+  if (foreignLetters(reply.answer, question, picked) || flippedNot(reply.answer, picked) || lostNot(reply.answer, (source ?? cites[0])?.quotes ?? []))
     return source ? { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${source.quotes.join(' ')}”`, cites: [source] } : hold(cites)
   // 작은 모델이 빠뜨린 조건은 다시 묻지 않고 원문을 그대로 덧붙인다
   // AI에게 줄만 골라 준 꼭지는 원래 글에서 본다(골라낸 줄끼리는 이어진 글이 아니다)

@@ -116,6 +116,12 @@ export function strayNumbers(answer: string, question: string, picked: readonly 
     .map(([raw]) => raw)
   return [...missing, ...turned]
 }
+const FOREIGN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Arabic}]/gu
+/** 질문에도 꼭지에도 없는 한자 · 일본 글자 들이 섞였나. 작은 모델이 '40分到'처럼 쓰는 일이 있다 */
+export function foreignLetters(answer: string, question: string, picked: readonly IndexedSection[]): boolean {
+  const known = [question, ...picked.flatMap((s) => [s.title, s.body])].join('\n')
+  return (answer.match(FOREIGN) ?? []).some((letter) => !known.includes(letter))
+}
 /** 12:25 → 12시 25분, 두 시 → 2시 */
 const clocked = (text: string) =>
   text
