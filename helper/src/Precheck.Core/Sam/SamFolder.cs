@@ -46,7 +46,7 @@ public static class SamFolder
     public static string List(IReadOnlyList<string> roots)
     {
         var present = Present(roots);
-        var found = Find(present);
+        var found = Newest(Fresh(present), MaxNew).Concat(Newest(Rest(present), MaxSent)).ToList();
         var locked = present.SelectMany(Locked).OrderByDescending(at => at).Take(MaxLocked);
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -76,17 +76,19 @@ public static class SamFolder
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    /// <summary>목록에 있는 번호의 파일 하나. 부를 때마다 다시 찾아 그 안에서만 고른다.</summary>
+    /// <summary>번호의 파일 하나. 부를 때마다 폴더를 다시 훑어 그 안에서만 고르고, 청구 파일 머리가 아니면 주지 않는다.</summary>
     public static string Read(IReadOnlyList<string> roots, string id)
     {
-        var file = Find(Present(roots)).FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal));
+        var present = Present(roots);
+        var file = Fresh(present).Concat(Rest(present)).Select(item => item.File).FirstOrDefault(item => string.Equals(IdOf(item), id, StringComparison.Ordinal));
         if (file == null) throw new HelperException(Gone);
         try
         {
-            using var stream = Open(file.Path);
+            using var stream = Open(file.FullName);
             if (stream.Length > MaxBytes) throw new HelperException(TooBig);
             using var copy = new MemoryStream((int)stream.Length);
             stream.CopyTo(copy);
+            if (!HeadOf(copy.GetBuffer(), (int)Math.Min(copy.Length, HeadBytes)).Success) throw new HelperException(Gone);
             return "{\"v\":1,\"data\":\"" + Convert.ToBase64String(copy.GetBuffer(), 0, (int)copy.Length) + "\"}";
         }
         catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException)
@@ -99,13 +101,12 @@ public static class SamFolder
         }
     }
 
-    private static List<Found> Find(IReadOnlyList<DirectoryInfo> roots)
-    {
-        var fresh = roots.SelectMany(root => Files(root, 0)).Select(file => (file, "new"));
-        var rest = roots.SelectMany(root => Files(Child(root, "backup"), 2).Select(file => (file, "sent"))
-            .Concat(Files(Child(root, "SAMbackup"), 2).Select(file => (file, "kept"))));
-        return Newest(fresh, MaxNew).Concat(Newest(rest, MaxSent)).ToList();
-    }
+    /// <summary>송신 프로그램에 올려 둔 파일(아직 안 보냄)</summary>
+    private static IEnumerable<(FileInfo File, string Place)> Fresh(IEnumerable<DirectoryInfo> roots) => roots.SelectMany(root => Files(root, 0)).Select(file => (file, "new"));
+
+    /// <summary>보낸 파일과 보관된 파일</summary>
+    private static IEnumerable<(FileInfo File, string Place)> Rest(IEnumerable<DirectoryInfo> roots) => roots.SelectMany(root =>
+        Files(Child(root, "backup"), 2).Select(file => (file, "sent")).Concat(Files(Child(root, "SAMbackup"), 2).Select(file => (file, "kept"))));
 
     /// <summary>새것부터 머리를 읽어 청구 파일만 max개까지. 나머지 파일은 열지 않는다.</summary>
     private static IEnumerable<Found> Newest(IEnumerable<(FileInfo File, string Place)> files, int max) => files
@@ -158,24 +159,30 @@ public static class SamFolder
 
     private static FileStream Open(string path) => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
+    private static Match HeadOf(byte[] bytes, int length) => Head.Match(Encoding.ASCII.GetString(bytes, 0, length));
+
+    /// <summary>파일 번호: 전체 주소의 지문 앞 16자. 주소는 웹에 주지 않는다</summary>
+    private static string IdOf(FileInfo file)
+    {
+        using var sha = SHA256.Create();
+        return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(file.FullName.ToUpperInvariant())).Take(8).Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
+    }
+
     private static string Stamp(DateTime at) => at.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
 
     private sealed class Found
     {
         private Found(FileInfo file, string place, Match head)
         {
-            Path = file.FullName;
+            Id = IdOf(file);
             At = file.LastWriteTime;
             Place = place;
             Form = head.Groups[1].Value;
             Month = head.Groups[2].Success ? head.Groups[2].Value : null;
             Claims = head.Groups[3].Success ? int.Parse(head.Groups[3].Value, CultureInfo.InvariantCulture) : (int?)null;
-            using var sha = SHA256.Create();
-            Id = string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(Path.ToUpperInvariant())).Take(8).Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
         }
 
         public string Id { get; }
-        public string Path { get; }
         public DateTime At { get; }
         public string Place { get; }
         public string Form { get; }
@@ -190,7 +197,7 @@ public static class SamFolder
                 var bytes = new byte[HeadBytes];
                 int length;
                 using (var stream = Open(file.FullName)) length = stream.Read(bytes, 0, bytes.Length);
-                var head = Head.Match(Encoding.ASCII.GetString(bytes, 0, length));
+                var head = HeadOf(bytes, length);
                 return head.Success ? new Found(file, place, head) : null;
             }
             catch (Exception e) when (IsFileError(e))

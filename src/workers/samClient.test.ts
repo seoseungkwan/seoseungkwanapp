@@ -60,6 +60,22 @@ describe('SAM점검 Worker 입구', () => {
     expect([bad, good]).toEqual(['E-SAM-FAILED', 'ok'])
   })
 
+  it('AC-13005.9 · AC-13007.8: 비우면(reset) 다음에 새 Worker를 만들고, 화면을 떠나 닫으면(close) 늦은 일이 와도 다시 만들지 않는다', async () => {
+    const { worker, make } = fakeWorker((request) => ({ id: request.id, ok: true, value: null }))
+    const create = vi.fn(make)
+    const client = createSamClient(create)
+    client.handle()
+    client.reset()
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    await client.recheck(OPTIONS)
+    expect(create).toHaveBeenCalledTimes(2)
+    const reading = codeOf(client.check([file('a')], OPTIONS)) // 파일을 읽는 사이에 떠난다
+    client.close()
+    expect(await reading).toBe('E-SAM-FAILED')
+    expect(() => client.handle()).toThrow(SamError)
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
   it('AC-13005.9: 60초 안에 답이 없거나 Worker가 멈추면 끝내고, 다음에는 새로 만든다', async () => {
     vi.useFakeTimers()
     const { worker, make } = fakeWorker(() => null)

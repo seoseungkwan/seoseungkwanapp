@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
 
 const helper = vi.hoisted(() => ({ open: vi.fn() }))
@@ -25,6 +25,7 @@ const laneIsFree = () => {
   return free !== null
 }
 beforeEach(() => helper.open.mockReset())
+afterEach(() => vi.useRealTimers())
 
 describe('SAM점검이 도우미에 묻는 길', () => {
   it('AC-13007.5 · AC-13007.8: 조각은 점검 Worker로 가게 열고, 일이 끝날 때까지 쥐었다가 바로 닫는다', async () => {
@@ -79,5 +80,17 @@ describe('SAM점검이 도우미에 묻는 길', () => {
     early.abort()
     expect(await whyOf(asked)).toBe('none')
     expect(helper.open).not.toHaveBeenCalled()
+  })
+
+  it('AC-13007.7: 도우미가 60초 동안 답이 없으면 통로를 닫고 닿지 않는 것으로 친다', async () => {
+    vi.useFakeTimers()
+    const made = lane()
+    let cut: (error: Error) => void = () => undefined
+    made.stream.mockReturnValue(new Promise((_, reject) => (cut = reject)))
+    made.close.mockImplementation(() => cut(new BridgeError('E-BRIDGE-DISCONNECTED')))
+    const asked = whyOf(askHelper(worker, go().signal, (stream) => stream()))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await asked).toBe('none')
+    expect(laneIsFree()).toBe(true)
   })
 })

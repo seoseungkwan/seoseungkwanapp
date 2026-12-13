@@ -193,7 +193,7 @@ public sealed class SamFolderTests : IDisposable
         Assert.Equal(Noon, File.GetLastWriteTime(path));
     }
 
-    [Fact(DisplayName = "AC-13007.3 목록에 없는 번호 · 옮겨진 파일은 E-SAM-GONE, 못 읽으면 E-SAM-FAILED, 32MB를 넘으면 E-SAM-TOO-BIG")]
+    [Fact(DisplayName = "AC-13007.3 목록에 없는 번호 · 옮겨진 파일 · 청구 파일이 아니게 된 파일은 E-SAM-GONE, 32MB를 넘으면 E-SAM-TOO-BIG")]
     public void Refuses()
     {
         var path = Put("2026120001.GHP", Claim("H010", "202612", 3));
@@ -203,8 +203,20 @@ public sealed class SamFolderTests : IDisposable
         using (var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) file.SetLength(SamFolder.MaxBytes + 1);
         Assert.Equal("E-SAM-TOO-BIG", ErrorOf(Send("{\"pick\":\"" + id + "\"}")));
 
+        File.WriteAllText(path, "다른 글");
+        Assert.Equal("E-SAM-GONE", ErrorOf(Send("{\"pick\":\"" + id + "\"}")));
+
         File.Delete(path);
         Assert.Equal("E-SAM-GONE", ErrorOf(Send("{\"pick\":\"" + id + "\"}")));
+    }
+
+    [Fact(DisplayName = "AC-13007.3 다른 프로그램이 혼자 쥐고 있어 못 읽으면 E-SAM-FAILED다(자리에 없는 것과 다르다)")]
+    public void HeldByOther()
+    {
+        var path = Put("2026120001.GHP", Claim("H010", "202612", 3));
+        var id = IdOf();
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Equal("E-SAM-FAILED", ErrorOf(Send("{\"pick\":\"" + id + "\"}")));
+        Assert.Equal("end", Send("{\"pick\":\"" + id + "\"}").Last().GetProperty("type").GetString());
     }
 
     [Theory(DisplayName = "AC-13007.3 웹이 주소를 줄 길이 없다: 모르는 칸 · 번호 모양이 아닌 pick은 E-HELPER-BAD-MESSAGE")]

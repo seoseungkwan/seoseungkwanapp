@@ -46,13 +46,11 @@ export type Sam = ReturnType<typeof useSam>
 export function useSam() {
   const client = useRef<SamClient | null>(null)
   const worker = () => (client.current ??= createSamClient())
-  useEffect(
-    () => () => {
-      client.current?.close()
-      client.current = null
-    },
-    [],
-  )
+  useEffect(() => {
+    const mine = (client.current = createSamClient())
+    // 떠난 뒤에 늦게 온 일은 닫힌 이 client로 가서 Worker도 도우미도 열지 못한다
+    return () => mine.close()
+  }, [])
   const { folder, find, ask } = useSamFolder(worker)
 
   // ── 설정 ──
@@ -209,7 +207,7 @@ export function useSam() {
 
   /** 청구 파일과 통보서를 모두 비운다. Worker를 끝내 읽은 명세서가 메모리에서 바로 사라진다 */
   const clear = () => {
-    client.current?.close()
+    worker().reset()
     setResult(null)
     setBad([])
     setDone(new Set())

@@ -12,6 +12,8 @@ const store = vi.hoisted(() => ({
   samFail: false,
   rulesFail: false,
   saved: [] as SamSettings[],
+  /** 있으면 병원 설정 읽기가 이것을 기다린다 */
+  hold: null as Promise<void> | null,
   files: [] as { name: string; size: number }[],
 }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
@@ -27,6 +29,7 @@ vi.mock('@/lib/storage/samSettings', async (original) => {
   return {
     ...real,
     readSamSettings: async () => {
+      await store.hold
       if (store.samFail) throw new real.SamSettingsError()
       return store.sam
     },
@@ -39,12 +42,13 @@ vi.mock('@/lib/storage/samSettings', async (original) => {
   }
 })
 // 도우미 자리: 보통은 도우미 없는 PC다. folder를 주면 그 목록으로, pick을 주면 그 파일로 답한다(번호가 곧 답의 열쇠)
-const helper = vi.hoisted(() => ({ why: 'none' as string | null, replies: {} as Record<string, unknown>, asked: [] as (string | undefined)[], fail: null as string | null }))
+const helper = vi.hoisted(() => ({ why: 'none' as string | null, replies: {} as Record<string, unknown>, asked: [] as (string | undefined)[], fail: null as string | null, signal: null as AbortSignal | null }))
 vi.mock('./samLane', async (original) => {
   const real = await original<typeof import('./samLane')>()
   return {
     ...real,
-    askHelper: async (_worker: Worker, _signal: AbortSignal, job: (stream: (pick?: string) => Promise<string>) => Promise<unknown>) => {
+    askHelper: async (_worker: Worker, signal: AbortSignal, job: (stream: (pick?: string) => Promise<string>) => Promise<unknown>) => {
+      helper.signal = signal
       if (helper.why) throw new real.LaneMiss(helper.why as 'none')
       return job(async (pick) => {
         helper.asked.push(pick)
@@ -67,6 +71,10 @@ vi.setConfig({ testTimeout: 60_000 })
 configure({ asyncUtilTimeout: 20_000 })
 
 class DirectWorker {
+  static made = 0
+  constructor() {
+    DirectWorker.made++
+  }
   onmessage: ((event: { data: SamReply }) => void) | null = null
   onerror = null
   onmessageerror = null
@@ -93,9 +101,10 @@ const groups = () => within(screen.getByRole('region', { name: '걸린 까닭' }
 
 beforeEach(() => {
   vi.stubGlobal('Worker', DirectWorker)
-  Object.assign(helper, { why: 'none', replies: {}, asked: [], fail: null })
+  Object.assign(helper, { why: 'none', replies: {}, asked: [], fail: null, signal: null })
+  DirectWorker.made = 0
   viewing.on = false
-  Object.assign(store, { sam: { pairs: [], cuts: [] }, samFail: false, rulesFail: false, saved: [], files: [] })
+  Object.assign(store, { sam: { pairs: [], cuts: [] }, samFail: false, rulesFail: false, saved: [], files: [], hold: null })
 })
 afterEach(() => {
   cleanup()
@@ -349,6 +358,22 @@ describe('SAM점검 — 이 컴퓨터의 청구 파일', () => {
     expect(await screen.findByRole('region', { name: '청구 파일 넣기' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '다시 찾기' })).toBeNull()
     expect(helper.asked).toEqual([])
+  })
+
+  it('AC-13007.8 · AC-13005.9: 화면을 떠나면 묻던 것을 멈추고, 설정을 읽는 사이에 떠났어도 도우미를 부르거나 Worker를 새로 만들지 않는다', async () => {
+    const user = userEvent.setup()
+    withFolder()
+    let release = () => undefined as void
+    store.hold = new Promise((resolve) => (release = resolve))
+    const { unmount } = render(<SamScreen />)
+    await user.click(await checkButton())
+    expect(helper.signal?.aborted).toBe(false)
+    unmount()
+    expect(helper.signal?.aborted).toBe(true)
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(helper.asked).toEqual([undefined])
+    expect(DirectWorker.made).toBe(1)
   })
 
   it('AC-13007.7: 점검하려는데 도우미가 사라지면 파일 놓는 자리로 바뀐다', async () => {

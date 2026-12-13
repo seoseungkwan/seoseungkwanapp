@@ -2,7 +2,7 @@ import type { ErrorCode } from '@/types/errors'
 import type { NoticePick, SamAnswers, SamAsk, SamOptions, SamReply } from '@/types/sam'
 
 // 화면이 SAM점검 Worker를 부르는 유일한 입구(specs/sam-check design.md 2절). 파일은 바이트만 옮겨 준다(이름은 보내지 않는다).
-// Worker는 처음 부를 때 만들고 화면을 떠날 때 닫는다(close). 멈추면 끝내고 다음에 새로 만든다
+// Worker는 처음 부를 때 만들고, 멈추거나 비우면(reset) 끝내 다음에 새로 만든다. 화면을 떠나 닫으면(close) 늦게 온 일이 있어도 다시 만들지 않는다
 
 const TIMEOUT_MS = 60_000
 export const MAX_FILES = 12
@@ -22,6 +22,7 @@ export type SamClient = ReturnType<typeof createSamClient>
 
 export function createSamClient(create: () => Worker = createSamWorker) {
   let worker: Worker | null = null
+  let closed = false
   let count = 0
   const waiting = new Map<number, Waiting>()
 
@@ -31,6 +32,7 @@ export function createSamClient(create: () => Worker = createSamWorker) {
     for (const call of [...waiting.values()]) call.fail('E-SAM-FAILED')
   }
   function open(): Worker {
+    if (closed) throw new SamError('E-SAM-FAILED')
     if (worker) return worker
     worker = create()
     worker.onmessage = (event: MessageEvent<SamReply>) => {
@@ -93,6 +95,10 @@ export function createSamClient(create: () => Worker = createSamWorker) {
     },
     excel: () => ask<'excel'>({ kind: 'excel' }),
     clear: () => ask<'clear'>({ kind: 'clear' }),
-    close: stop,
+    reset: stop,
+    close() {
+      closed = true
+      stop()
+    },
   }
 }

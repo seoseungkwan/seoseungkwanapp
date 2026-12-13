@@ -25,6 +25,9 @@ const WHY = new Map<string, LaneWhy>([
   ['E-EXT-OLD', 'old'],
 ])
 
+/** 도우미가 이만큼 답이 없으면 닫는다(화면이 '점검하는 중'에 갇히지 않게) */
+const WAIT_MS = 60_000
+
 /** pick이 없으면 목록, 있으면 그 번호의 파일. 돌려주는 글은 그 답의 번호다 */
 export type AskSam = (pick?: string) => Promise<string>
 
@@ -38,6 +41,7 @@ export async function askHelper<T>(worker: Worker, signal: AbortSignal, job: (as
     turn.release()
   }
   signal.addEventListener('abort', leave, { once: true })
+  const timer = setTimeout(leave, WAIT_MS)
   try {
     await turn.ready
     if (signal.aborted) throw new LaneMiss('none')
@@ -51,6 +55,7 @@ export async function askHelper<T>(worker: Worker, signal: AbortSignal, job: (as
     const why = error instanceof BridgeError ? WHY.get(error.code) : undefined
     throw why ? new LaneMiss(why) : error
   } finally {
+    clearTimeout(timer)
     signal.removeEventListener('abort', leave)
     leave()
   }
