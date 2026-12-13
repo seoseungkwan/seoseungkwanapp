@@ -22,11 +22,16 @@ import {
   busyAt,
   busyLabel,
   deltaChip,
+  directorReport,
   fmt,
   isClosed,
   pointChip,
   returning,
   rxShare,
+  signedCount,
+  signedPoint,
+  signedRate,
+  visitHeadline,
 } from './data'
 
 // 로그인 오른쪽 '숫자로 보는 우리 의원' 예시 자료 (login-numbers REQ-9803 AC-9803.2, design.md '파일').
@@ -130,5 +135,67 @@ describe('AC-9803.2: 장 이름·시간·숫자 글', () => {
 
   it('AC-9803.2: 숫자 글은 세 자리마다 쉼표다', () => {
     expect([fmt(0), fmt(96), fmt(1284), fmt(3912), fmt(8420)]).toEqual(['0', '96', '1,284', '3,912', '8,420'])
+  })
+})
+
+describe('AC-13103.3: 문장의 수와 방향 글은 같은 자료에서 나온다 (login-report)', () => {
+  it('AC-13103.3: 부호 붙은 글 — +87명·−4명, +7.3%, +2.1%p (빼기는 앱과 같은 U+2212)', () => {
+    expect(signedCount(VISITS[11], VISITS[10])).toBe('+87명')
+    expect(signedCount(NEW_PATIENTS[5], NEW_PATIENTS[4])).toBe('\u22124명')
+    expect(signedCount(3200, 1000)).toBe('+2,200명')
+    expect(signedRate(VISITS[11], VISITS[10])).toBe('+7.3%')
+    expect(signedRate(96, 100)).toBe('\u22124.0%')
+    expect(signedPoint(REVISIT.now, REVISIT.prev)).toBe('+2.1%p')
+    expect(signedPoint(65.9, 68)).toBe('\u22122.1%p')
+  })
+
+  it('AC-13103.3: 첫 장 문장 — 늘면 "더", 줄면 "덜"이고 수는 두 달의 차이다', () => {
+    expect(visitHeadline(VISITS[11], VISITS[10])).toBe('이번 달, 87명이 더 찾았어요.')
+    expect(visitHeadline(1100, 1197)).toBe('이번 달, 97명이 덜 찾았어요.')
+  })
+})
+
+describe('AC-13104.3: 원장님 보고 예시의 글은 통계 장과 같은 예시 자료에서 계산한다 (login-report)', () => {
+  it('AC-13104.1·AC-13104.3: 제목·기간·두 문장·보고 포인트', () => {
+    const report = directorReport()
+    expect(report.title).toBe('2026년 11월 의원 운영 보고')
+    expect(report.period).toBe('2026년 11월 1일 – 11월 30일')
+    expect(report.summary).toEqual([
+      '11월 내원 환자는 1,284명으로 전월보다 87명 늘었습니다.',
+      '한 달 내 재방문율은 68.0%로 전월보다 2.1%p 높아졌습니다.',
+    ])
+    expect(report.point).toBe('전체 내원은 늘었지만 신환은 4명 줄었습니다.')
+  })
+
+  it('AC-13104.2·AC-13104.3: 비교표 — 달 이름과 세 줄(이름 · 10월 · 11월 · 전월 대비 · 방향)', () => {
+    const report = directorReport()
+    expect(report.months).toEqual(['10월', '11월'])
+    expect(report.rows).toEqual([
+      { name: '내원 환자', prev: '1,197명', now: '1,284명', change: '+87명', up: true },
+      { name: '신환', prev: '100명', now: '96명', change: '\u22124명', up: false },
+      { name: '한 달 내 재방문율', prev: '65.9%', now: '68.0%', change: '+2.1%p', up: true },
+    ])
+  })
+
+  it('AC-13104.3: 자료가 줄면 문장·표·보고 포인트의 방향이 함께 바뀐다', () => {
+    const down = directorReport({ visits: { now: 1100, prev: 1197 }, newPatients: { now: 110, prev: 100 }, revisit: { now: 60, prev: 65.9 } })
+    expect(down.summary).toEqual([
+      '11월 내원 환자는 1,100명으로 전월보다 97명 줄었습니다.',
+      '한 달 내 재방문율은 60.0%로 전월보다 5.9%p 낮아졌습니다.',
+    ])
+    expect(down.rows.map((r) => [r.change, r.up])).toEqual([
+      ['\u221297명', false],
+      ['+10명', true],
+      ['\u22125.9%p', false],
+    ])
+    expect(down.point).toBe('전체 내원은 줄었지만 신환은 10명 늘었습니다.')
+    const both = directorReport({ visits: { now: 1284, prev: 1197 }, newPatients: { now: 110, prev: 100 }, revisit: { now: 68, prev: 65.9 } })
+    expect(both.point).toBe('전체 내원이 늘었고 신환도 10명 늘었습니다.')
+  })
+
+  it('AC-13104.3: 원인을 짐작하는 말이 없다', () => {
+    const report = directorReport()
+    const text = [report.title, report.period, ...report.summary, report.point].join(' ')
+    expect(text).not.toMatch(/때문|덕분|영향|원인|것으로 보/)
   })
 })

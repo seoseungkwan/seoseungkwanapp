@@ -76,42 +76,32 @@ const styleProps = (el: Element) =>
     .map((decl) => decl.split(':')[0]!.trim())
     .filter(Boolean)
 
-describe('AC-9802.1: 상자와 머리 줄', () => {
-  it('AC-9802.1: 상자는 surface·1px line·4px이고 role="region"·aria-roledescription="슬라이드쇼"·aria-label="숫자로 보는 우리 의원"이다', () => {
+describe('AC-9802.1·AC-13103.2: 슬라이드쇼 구역과 예시 데이터 표시 (login-report가 머리 줄을 뺐다)', () => {
+  it('AC-9802.1: role="region"·aria-roledescription="슬라이드쇼"·aria-label="숫자로 보는 우리 의원"이고, 상자 테두리와 머리 줄(로고·이름)은 없다(LoginPreview의 탭 상자가 가진다)', () => {
     render(<NumbersShow />)
     const box = region()
     expect(box.getAttribute('aria-roledescription')).toBe('슬라이드쇼')
-    hasAll(box, 'rounded-control border border-line bg-surface overflow-clip')
+    expect(tokens(box)).not.toContain('border')
+    expect(box.querySelector('svg[viewBox="0 0 30 30"]')).toBeNull()
+    expect(nestedBoxes(document.body)).toEqual([])
   })
 
-  it('AC-9802.1: 맨 위 줄 — 로고(18px) · "숫자로 보는 우리 의원"(small semibold) 왼쪽, "예시 숫자" 칩(ds.chip.accent) 오른쪽', () => {
-    render(<NumbersShow />)
-    const box = region()
-    const head = box.firstElementChild as HTMLElement
-    const logo = head.querySelector('svg[viewBox="0 0 30 30"]') as SVGElement
-    expect(logo.getAttribute('width')).toBe('18')
-    expect(logo.getAttribute('aria-hidden')).toBe('true')
-    const title = within(head).getByText('숫자로 보는 우리 의원')
-    hasAll(title, 'text-small font-semibold')
-    expect(title.contains(logo)).toBe(true)
-    const chip = within(head).getByText('예시 숫자')
-    hasAll(chip, ds.chip.accent)
-    expect(isBefore(logo, chip)).toBe(true)
-    hasAll(head, 'flex h-11 items-center justify-between border-b border-line px-4')
-    expect(within(box).getAllByText('예시 숫자')).toHaveLength(1)
-  })
-
-  it('AC-9802.1: 상자 안에 상자(네 변 테두리)가 없다', () => {
-    const { container } = render(<NumbersShow />)
-    expect(nestedBoxes(container)).toEqual([])
+  it('AC-13103.2: 장마다 "예시 데이터" 칩(ds.chip.accent)이 하나씩 있고 옛 "예시 숫자"는 없다', () => {
+    const all = slides(staticShow())
+    expect(all).toHaveLength(6)
+    for (const slide of all) {
+      const chips = within(slide).getAllByText('예시 데이터')
+      expect(chips, slide.getAttribute('aria-label')!).toHaveLength(1)
+      hasAll(chips[0]!, ds.chip.accent)
+    }
+    expect(document.body.textContent).not.toContain('예시 숫자')
   })
 })
 
 describe('AC-9802.2: 진행 칸 없음(2판)', () => {
-  it('AC-9802.2: 머리 바로 다음이 장 칸이고, 진행 칸(n장: 이름 단추·남은 시간 칸)이 없다', () => {
+  it('AC-9802.2: 맨 위가 장 칸이고, 진행 칸(n장: 이름 단추·남은 시간 칸)이 없다', () => {
     render(<NumbersShow />)
-    const head = region().firstElementChild as HTMLElement
-    expect(head.nextElementSibling).toBe(slides()[0]!.parentElement)
+    expect(region().firstElementChild).toBe(slides()[0]!.parentElement)
     NAMES.forEach((name, i) => expect(screen.queryByRole('button', { name: `${i + 1}장: ${name}` })).toBeNull())
     expect(region().querySelector('[aria-current]')).toBeNull()
     expect(within(region()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['앞 장', '멈추기', '다음 장'])
@@ -156,23 +146,26 @@ describe('AC-9803.1: 여섯 장의 글과 숫자(시안 그대로)', () => {
     for (const text of texts) expect(within(slide).getAllByText(text).length, text).toBeGreaterThan(0)
   }
 
-  it('AC-9803.1: 1장 — 머리 글·제목·1,284 명 ▲ 7.3%·비교 문장, 기준선 1,000·1,150·1,300, 12달(12월~11월), 끝 점 글 "11월 1,284명"', () => {
+  it('AC-13103.1: 1장 — 작은 머리 글 → 큰 문장 "이번 달, 87명이 더 찾았어요." → 내원 환자 1,284명 · 전월 대비 +7.3% → 12달 선 그래프', () => {
     const [one] = slides(staticShow())
-    textsIn(one!, ['2026년 11월 · 10월과 비교', '내원 환자', '1,284', '명', '▲ 7.3%', '10월 1,197명보다 87명 더 왔어요', '1,000', '1,150', '1,300', '11월 1,284명'])
+    textsIn(one!, ['2026년 11월 · 10월과 비교', '이번 달, 87명이 더 찾았어요.', '내원 환자', '1,284', '전월 대비', '+7.3%', '1,000', '1,150', '1,300', '11월 1,284명'])
     for (const month of ['12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월']) expect(within(one!).getAllByText(month), month).toHaveLength(1)
-    hasAll(within(one!).getByText('▲ 7.3%'), ds.chip.positive)
-    expect(one!.querySelectorAll('svg.ln-line path')).toHaveLength(2)
+    const order = ['2026년 11월 · 10월과 비교', '이번 달, 87명이 더 찾았어요.', '내원 환자', '1,284', '+7.3%'].map((t) => within(one!).getByText(t))
+    for (let i = 1; i < order.length; i++) expect(isBefore(order[i - 1]!, order[i]!), String(i)).toBe(true)
+    const chart = one!.querySelector('svg.ln-line')!
+    expect(isBefore(order.at(-1)!, chart)).toBe(true)
+    expect(chart.querySelectorAll('path')).toHaveLength(2)
+    expect(within(one!).getByText('내원 환자').parentElement!.textContent).toBe('내원 환자1,284명·전월 대비+7.3%')
   })
 
-  it('AC-9803.1: 1장 글자 — 작은 머리 caption muted, 제목 body semibold ink-2, 큰 숫자 display-m, 단위 lead semibold ink-2(시안 15px → 16px), 아래 글 small muted, 그래프 글 caption(시안 11px → 12px)', () => {
+  it('AC-13103.1: 1장 글자 — 문장이 가장 크고(display-m 600), 수와 증감은 title 600, 증감은 오름 색, 나머지는 small muted', () => {
     const [one] = slides(staticShow())
     hasAll(within(one!).getByText('2026년 11월 · 10월과 비교'), 'text-caption text-muted')
-    hasAll(within(one!).getByText('내원 환자'), 'text-body font-semibold text-ink-2')
-    hasAll(within(one!).getByText('1,284'), 'text-display-m font-semibold')
-    hasAll(within(one!).getByText('명'), 'text-lead font-semibold text-ink-2')
-    hasAll(within(one!).getByText('10월 1,197명보다 87명 더 왔어요'), 'text-small text-muted')
+    hasAll(within(one!).getByText('이번 달, 87명이 더 찾았어요.'), 'text-display-m font-semibold text-ink')
+    hasAll(within(one!).getByText('1,284').parentElement!, 'text-title font-semibold')
+    hasAll(within(one!).getByText('+7.3%'), 'text-title font-semibold text-positive')
+    hasAll(within(one!).getByText('전월 대비').parentElement!, 'text-small text-muted')
     hasAll(within(one!).getByText('1,000'), 'text-caption text-muted')
-    hasAll(within(one!).getByText('12월'), 'text-caption')
     hasAll(within(one!).getByText('11월'), 'font-semibold text-accent')
   })
 
@@ -251,7 +244,7 @@ describe('AC-9803.3: 장·그림의 화면 읽기', () => {
   it('AC-9803.3: 그림(svg)은 모두 aria-hidden이다', () => {
     render(<NumbersShow />)
     const svgs = [...region().querySelectorAll('svg')]
-    expect(svgs.length).toBeGreaterThan(10)
+    expect(svgs.length).toBeGreaterThan(9) // 머리 줄 로고는 login-report가 뺐다
     for (const svg of svgs) expect(svg.getAttribute('aria-hidden')).toBe('true')
   })
 
@@ -279,7 +272,7 @@ describe('AC-9803.3: 장·그림의 화면 읽기', () => {
   })
 })
 
-describe('AC-9804.1: 저절로 넘어가기', () => {
+describe('AC-9804.1·AC-13103.4: 저절로 넘어가기', () => {
   it('AC-9804.1: 화면이 뜨면 1장이고 4초 뒤 2장이다', () => {
     render(<NumbersShow />)
     expect(asked).toContain(REDUCE)
@@ -302,7 +295,7 @@ describe('AC-9804.1: 저절로 넘어가기', () => {
   })
 })
 
-describe('AC-9804.2: 단추로 넘기기', () => {
+describe('AC-9804.2·AC-13103.4: 단추로 넘기기', () => {
   it('AC-9804.2: [다음 장]은 다음 장으로 가고 4초를 처음부터 다시 센다', () => {
     render(<NumbersShow />)
     tick(3000)
@@ -343,7 +336,7 @@ describe('AC-9804.2: 단추로 넘기기', () => {
   })
 })
 
-describe('AC-9804.3: 멈추기', () => {
+describe('AC-9804.3·AC-13103.4: 멈추기', () => {
   it('AC-9804.3: [멈추기]를 누르면 넘어가지 않고 이름이 "다시 재생"이 되며, 다시 누르면 "멈추기"로 돌아와 남은 시간부터 이어서 넘어간다', () => {
     render(<NumbersShow />)
     tick(2000)
@@ -373,7 +366,7 @@ describe('AC-9804.3: 멈추기', () => {
   })
 })
 
-describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', () => {
+describe('AC-9804.4·AC-13103.4: 마우스·키보드 초점·가려진 탭이면 멈춤', () => {
   it('AC-9804.4: 마우스가 상자 위에 있으면 넘어가지 않고, 벗어나면 남은 시간부터 이어 간다', () => {
     render(<NumbersShow />)
     tick(2000)
@@ -581,5 +574,40 @@ describe('AC-9805.2: 움직임은 이름(ln-*)과 값만, CSS가 한다', () => 
     const root = staticShow()
     const motion = /^(?:transition|animation|opacity|transform|translate|scale|rotate|clip-path)/
     for (const el of root.querySelectorAll('[style]')) expect(styleProps(el).filter((p) => motion.test(p)), el.outerHTML.slice(0, 80)).toEqual([])
+  })
+})
+
+describe('AC-13102.3: active가 거짓이면(원장님 보고 예시를 보는 동안) 넘어가지 않는다 (login-report)', () => {
+  it('AC-13102.3: 2장에서 2초 본 뒤 끄면 오래 지나도 2장이고, 다시 켜면 남은 2초 뒤 3장이다', () => {
+    const { rerender } = render(<NumbersShow active />)
+    goTo(2)
+    tick(2000)
+    rerender(<NumbersShow active={false} />)
+    tick(60000)
+    expect(current()).toBe(1)
+    rerender(<NumbersShow active />)
+    tick(1900)
+    expect(current()).toBe(1)
+    tick(200)
+    expect(current()).toBe(2)
+  })
+
+  it('AC-13102.3: 숨기 전 올려 둔 마우스·초점 표시가 남아 멈춘 채 돌아오지 않는다', () => {
+    const { rerender } = render(<NumbersShow active />)
+    fireEvent.mouseEnter(region())
+    rerender(<NumbersShow active={false} />)
+    rerender(<NumbersShow active />)
+    tick(4100)
+    expect(current()).toBe(1)
+  })
+
+  it('AC-13102.3: [멈추기]를 눌러 뒀으면 돌아와도 멈춰 있다', () => {
+    const { rerender } = render(<NumbersShow active />)
+    fireEvent.click(screen.getByRole('button', { name: '멈추기' }))
+    rerender(<NumbersShow active={false} />)
+    rerender(<NumbersShow active />)
+    tick(20000)
+    expect(current()).toBe(0)
+    expect(screen.getByRole('button', { name: '다시 재생' })).toBeTruthy()
   })
 })

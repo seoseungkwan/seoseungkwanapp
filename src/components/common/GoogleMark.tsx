@@ -1,9 +1,10 @@
 // 구글 G 마크 (b2b-redesign REQ-214 AC-214.4, design.md '인증 화면'). 그림은 승인 시안 docs/mockups/b2b-redesign/parts.mjs의 gmark 그대로다.
-// 구글 상표 네 색이라 토큰이 아니다 — 상표 색은 이 파일에만 둔다(AC-202.3). 흰 사각형 없이 [구글로 시작하기] 단추 안에 바로 놓는다.
+// 구글 상표 네 색이라 토큰이 아니다 — 상표 색은 이 파일에만 둔다(AC-202.3). 흰 단추에는 사각형 없이 바로 놓고,
+// 파란 단추(PC 로그인, login-report AC-13101.2)에서는 네 색이 보이게 className으로 흰 칸을 준다.
 // 늘 꾸밈이다(aria-hidden). 단추 이름은 옆 글자가 준다. 크기는 size가 너비·높이이고 viewBox는 48×48 그대로다
-export function GoogleMark({ size }: { size: number }) {
+export function GoogleMark({ size, className }: { size: number; className?: string }) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 48 48">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 48 48" className={className}>
       <path
         fill="#EA4335"
         d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"

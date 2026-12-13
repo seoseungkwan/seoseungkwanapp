@@ -23,9 +23,15 @@ function useUserAgent(): string | null {
 
 // 로그인 폼(목업 로그인·로그인 실패, b2b-redesign REQ-214 AC-214.1·AC-214.2, ui-90 AC-419.2). 짜임은 승인 시안 docs/mockups/b2b-redesign/screens.mjs의 loginForm,
 // 문구는 ui-90 시안 docs/mockups/ui-90/entry/screens.mjs의 loginForm 글자 그대로다.
-// 상자(카드) 없이 h1 → 설명 → (오류 카드) → [구글로 시작하기] → 안내 줄 → 승인 안내를 <section aria-labelledby> 하나에 둔다.
-// 소개 문장·미리보기는 LoginAside, 소개 줄은 AuthFrame 왼쪽 아래에 있다. 파일럿 LoginCard 이식.
+// 상자(카드) 없이 h1 → 설명 → (오류 카드) → [구글로 시작하기] → 안내 줄 → 승인 안내를 <section aria-label> 하나에 둔다.
+// 미리보기는 LoginAside, 소개 줄은 AuthFrame 왼쪽 아래에 있다. 파일럿 LoginCard 이식.
+// 1024px 이상(PC)은 login-report(REQ-13101)의 글과 크기다: 두 줄 제목 → 보고 설명 → 파란 48px 단추 → 승인 안내 → 개인정보 안내.
+// 폭마다 다른 글은 둘 다 그리고 lg:hidden·max-lg:hidden으로 하나만 보인다(폭을 재지 않아 첫 화면이 흔들리지 않는다). 로그인 단추는 하나다
 // failed = 구글에서 돌아왔는데 세션을 못 만듦(/login?error=1 → E-AUTH-CALLBACK). 로그인 시작이 실패하면 같은 자리에 E-AUTH-START
+// PC 단추 모양: ds.button.googleLarge 위에 1024px 이상만 덧칠한다(누름·기다림·막힘·초점은 ds 그대로)
+const GOOGLE_PC =
+  'lg:h-12 lg:border-transparent lg:bg-accent lg:text-lead lg:text-surface lg:not-disabled:not-aria-disabled:hover:bg-accent-strong'
+
 export function LoginCard({ failed }: { failed: boolean }) {
   const userAgent = useUserAgent()
   // 구글로 넘어가는 동안: 단추는 막힘(disabled)이 아니라 기다림(aria-busy + "구글로 넘어가는 중…")이다(UI_GUIDE '단추' 기다림)
@@ -68,33 +74,42 @@ export function LoginCard({ failed }: { failed: boolean }) {
   const label = busy ? '구글로 넘어가는 중…' : code === null ? '구글로 시작하기' : '다시 구글로 시작하기'
 
   return (
-    <section aria-labelledby="login-title" className="flex min-w-0 flex-col">
-      <h1 id="login-title" className="text-heading-m font-semibold text-ink md:text-heading">
-        로그인
+    <section aria-label="로그인" className="flex min-w-0 flex-col">
+      <h1 className="text-heading-m font-semibold text-ink md:text-heading lg:text-display">
+        <span className="lg:hidden">로그인</span>
+        <span className="max-lg:hidden">
+          <span className="block">오늘의 마감과</span> <span className="block">내일의 예약까지.</span>
+        </span>
       </h1>
-      <p className="mt-2 text-body text-ink-2">구글 계정으로 로그인해요. 처음이면 가입 신청으로 이어져요.</p>
+      <p className="mt-2 text-body text-ink-2 lg:hidden">구글 계정으로 로그인해요. 처음이면 가입 신청으로 이어져요.</p>
+      <p className="mt-4 text-lead text-ink-2 max-lg:hidden">
+        <span className="block">환자 수와 재방문 흐름을 원장님께 한 장으로 보고하세요.</span>{' '}
+        <span className="block">확인한 청구메모는 차트에 바로 입력할 수 있어요.</span>
+      </p>
       {code !== null && (
         <div className="mt-6">
           <ErrorCard code={code} />
         </div>
       )}
       {userAgent === null ? (
-        // 브라우저를 알기 전(서버에서 그릴 때) 단추 자리(44px). 화면이 뜰 때 아래가 밀리지 않게
-        <div aria-hidden="true" className="mt-6 h-11" />
+        // 브라우저를 알기 전(서버에서 그릴 때) 단추 자리(44px, PC 48px). 화면이 뜰 때 아래가 밀리지 않게
+        <div aria-hidden="true" className="mt-6 h-11 lg:h-12" />
       ) : isInAppBrowser(userAgent) ? (
         <OpenInBrowser />
       ) : (
         <button
           type="button"
-          className={`${ds.button.googleLarge} mt-6 w-full`}
+          className={`${ds.button.googleLarge} ${GOOGLE_PC} mt-6 w-full`}
           aria-busy={busy || undefined}
           onClick={() => void signIn()}
         >
-          {/* 구글 G는 흰 사각형 없이 단추 안에 바로 둔다(상표 색은 GoogleMark에만). 기다리는 동안은 글자만 바뀐다 */}
-          <GoogleMark size={18} />
+          {/* 구글 G는 흰 단추 안에 바로 두고, 파란 단추(PC)에서만 흰 칸 28px 안에 둔다(상표 색은 GoogleMark에만). 기다리는 동안은 글자만 바뀐다 */}
+          <GoogleMark size={18} className="lg:size-7 lg:rounded-control lg:bg-surface lg:p-1" />
           <span>{label}</span>
         </button>
       )}
+      {/* PC는 승인 안내가 단추 바로 아래다 */}
+      <p className="mt-3 text-small text-muted max-lg:hidden">처음 가입하면 관리자 승인 후 이용할 수 있어요.</p>
       <div className="mt-6 flex items-start gap-3 border-t border-line pt-6">
         <Icon name="shield" size={16} className="mt-0.5 shrink-0 text-muted" />
         <div className="flex min-w-0 flex-col">
@@ -103,7 +118,7 @@ export function LoginCard({ failed }: { failed: boolean }) {
         </div>
       </div>
       {/* 승인 안내는 small(13px) muted(시안 t-small) */}
-      <p className="mt-4 text-small text-muted">처음 가입하면 관리자가 승인한 뒤부터 쓸 수 있어요.</p>
+      <p className="mt-4 text-small text-muted lg:hidden">처음 가입하면 관리자가 승인한 뒤부터 쓸 수 있어요.</p>
     </section>
   )
 }
