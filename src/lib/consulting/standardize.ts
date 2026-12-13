@@ -58,10 +58,10 @@ type Why = { why: string }
 
 const tidy = (x: number) => Math.round(x * 1e6) / 1e6 // 같은 값이 소수 끝에서 어긋나 1원 모자라 보이지 않게
 type AnyMeasure = MeasureId | DaysMeasure
-const nameOf = (m: AnyMeasure) => (m === 'perPatient' ? '환자 1명당 매출' : METRICS[m].name)
+export const measureName = (m: AnyMeasure) => (m === 'perPatient' ? '환자 1명당 매출' : METRICS[m].name)
 const unitOf = (m: AnyMeasure) => (m === 'perPatient' ? '원' : METRICS[m].unit)
 const TOTALS: ReadonlySet<AnyMeasure> = new Set<AnyMeasure>(['revenue', 'visits', 'fresh', 'back']) // 합계는 사람을 쪼개지 않는다(1,813.6명 → 1,813명)
-const textOf = (m: AnyMeasure, value: number) => exactText(m === 'perPatient' ? 'perVisit' : m, TOTALS.has(m) ? Math.trunc(value) : value)
+export const measureText = (m: AnyMeasure, value: number) => exactText(m === 'perPatient' ? 'perVisit' : m, TOTALS.has(m) ? Math.trunc(value) : value)
 
 function gapOf(m: AnyMeasure, now: number, base: number): Gap | null {
   if (unitOf(m) === '%') return { kind: 'point', value: tidy(now - base) }
@@ -81,13 +81,13 @@ const ONE_BY_ONE = '조건은 하나씩만 맞춰요. 두 조건을 한꺼번에
 const DOCTORS = '맡은 환자가 서로 달라 생기는 차이를 줄여 본 숫자예요. 진료를 평가하는 숫자가 아니에요.'
 
 function rawSentence(m: AnyMeasure, a: Adjusted['a'], b: Adjusted['b'], gap: Gap | null): string {
-  const [name, left, right] = [nameOf(m), textOf(m, a.raw), textOf(m, b.raw)]
+  const [name, left, right] = [measureName(m), measureText(m, a.raw), measureText(m, b.raw)]
   const diff = gapText(m, gap)
   return `실제 ${name}${josa(name, '은/는')} ${a.name} ${left}, ${b.name} ${right}${diff ? `${josa(right, '로/으로')} ${a.name} 쪽이 ${diff}.` : `${josa(right, '로/으로')} 거의 같아요.`}`
 }
 
 function fitSentence(m: AnyMeasure, how: string, a: Adjusted['a'], b: Adjusted['b'], gap: Gap | null): string {
-  const [left, right] = [textOf(m, a.adj), textOf(m, b.kept)]
+  const [left, right] = [measureText(m, a.adj), measureText(m, b.kept)]
   const diff = gapText(m, gap)
   return `${how} 맞추면 ${a.name}${josa(a.name, '은/는')} ${left}${josa(left, '로/으로')}, ${b.name}(${right})${diff ? `보다 ${diff}.` : `${josa(b.name, '와/과')} 거의 같아요.`}`
 }
@@ -104,7 +104,7 @@ export function adjust(dim: Exclude<Dim, 'days'>, measure: MeasureId, a: CellSid
   const live = [a, b].map((s) => s.cells.filter((c) => c.n > 0))
   for (const [i, s] of [a, b].entries()) {
     if (live[i].length === 0) return { why: `${s.name}의 ${word}별 자료가 없어요` }
-    if (live[i].every((c) => c.hit === null)) return { why: `${s.name}의 ${nameOf(measure)}${josa(nameOf(measure), '을/를')} 몰라서 맞출 수 없어요` }
+    if (live[i].every((c) => c.hit === null)) return { why: `${s.name}의 ${measureName(measure)}${josa(measureName(measure), '을/를')} 몰라서 맞출 수 없어요` }
   }
   const total = [a, b].map((s, i) => Math.max(s.whole?.n ?? 0, add(live[i].map((c) => c.n))))
   const raw = [a, b].map((s, i) => {
@@ -133,8 +133,8 @@ export function adjust(dim: Exclude<Dim, 'days'>, measure: MeasureId, a: CellSid
   const sentences = [rawSentence(measure, sideA, sideB, gaps.gapRaw)]
   if (covered < 100) {
     const dropped = rows.filter((r) => !r.used).map((r) => r.label)
-    const left = textOf(measure, sideB.kept)
-    sentences.push(`양쪽에 다 있고 표본이 넉넉한 칸만 썼어요. ${oneText(tidy(100 - covered))}%는 빼고 셌어요(${dropped.length > 0 ? dropped.join(' · ') : '수가 적어 나뉘지 않은 몫'}). 쓴 칸만 다시 세면 ${a.name} ${textOf(measure, sideA.kept)}, ${b.name} ${left}${left.endsWith('%') ? '예요' : '이에요'}.`)
+    const left = measureText(measure, sideB.kept)
+    sentences.push(`양쪽에 다 있고 표본이 넉넉한 칸만 썼어요. ${oneText(tidy(100 - covered))}%는 빼고 셌어요(${dropped.length > 0 ? dropped.join(' · ') : '수가 적어 나뉘지 않은 몫'}). 쓴 칸만 다시 세면 ${a.name} ${measureText(measure, sideA.kept)}, ${b.name} ${left}${left.endsWith('%') ? '예요' : '이에요'}.`)
   }
   const same = used.every(([x, y]) => Math.abs(x.n / nA - y.n / nB) < 1e-9)
   const leftGap = gapText(measure, gaps.gapAdj)
@@ -155,7 +155,7 @@ export function daySideOf(name: string, measure: DaysMeasure, sum: Sum): DaySide
 
 /** 하루 평균 × 비교 쪽 날 수. 숫자를 모르는 날은 양쪽 다 세지 않는다 */
 export function adjustDays(measure: DaysMeasure, a: DaySide, b: DaySide, { doctors = false }: { doctors?: boolean } = {}): Adjusted | Why {
-  const name = nameOf(measure)
+  const name = measureName(measure)
   const object = `${name}${josa(name, '을/를')}`
   for (const s of [a, b]) {
     if (s.total === null) return { why: `${s.name}의 ${object} 몰라서 맞출 수 없어요` }

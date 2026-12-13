@@ -155,9 +155,10 @@ function stateOf(value: unknown): MeetingState | null {
   const rx = listOf(value.rx, textOf)
   const issues = listOf(value.issues, textOf)
   const answers = listOf(value.answers, answerOf)
-  if (doctors === null || skipped === null || rx === null || issues === null || answers === null) return null
+  const tips = value.tips === undefined ? undefined : listOf(value.tips, textOf)
+  if (doctors === null || skipped === null || rx === null || issues === null || answers === null || tips === null) return null
   const custom = { ...(isDay(customFrom) ? { customFrom } : {}), ...(isDay(customTo) ? { customTo } : {}) }
-  return { v: 1, from: value.from, to: value.to, compare: value.compare, ...custom, doctors, skipped, rx, issues, answers }
+  return { v: 1, from: value.from, to: value.to, compare: value.compare, ...custom, doctors, skipped, rx, issues, answers, ...(tips ? { tips } : {}) }
 }
 
 function visitOf(row: unknown): Visit | null {
@@ -327,6 +328,7 @@ function stateBody(value: MeetingState | null): MeetingState | null {
   if (state === null) throw cannotSave('미팅 상태 모양')
   for (const issue of state.issues) freeText('issues', issue)
   for (const { ask, answer } of state.answers) freeText('answers', `${ask}\n${answer}`)
+  for (const tip of state.tips ?? []) freeText('tips', tip)
   return state
 }
 

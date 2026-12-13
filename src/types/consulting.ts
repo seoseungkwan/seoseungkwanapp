@@ -140,6 +140,7 @@ export type MeetingState = {
   rx: string[] // 묶음 열쇠. 빈 목록 = 모두
   issues: string[] // 다룬 문제 글
   answers: { ask: string; answer: string }[]
+  tips?: string[] // 개선 제안 글
 }
 export type Visit = {
   id: string

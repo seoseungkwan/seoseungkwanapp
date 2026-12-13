@@ -86,7 +86,12 @@ const exactMonths = (range: DateRange): string[] | null => {
   return months.length > 0 && range.from === `${months[0]}-01` && range.to === monthRange(months[months.length - 1]).to ? months : null
 }
 
-/** 금액과 건수만 더한다(사람 수는 같은 분이 겹쳐 더하지 않는다 — 이 화면은 금액만 쓴다) */
+/** 더할 수 있는 것(금액 · 내원 · 신환 · 날 · 30일 무리)만 더한다. 환자 수는 달끼리 같은 분이 겹쳐 첫 달 값 그대로 둔다 — 쓰지 않는다 */
+function mergeDoctor(a: MonthDoctor, b: MonthDoctor): MonthDoctor {
+  const won = (x: number | null, y: number | null) => (x === null || y === null ? null : x + y) // 모르는 달이 섞이면 합도 모른다
+  const revisit = a.revisit && b.revisit ? { n: a.revisit.n + b.revisit.n, d7: a.revisit.d7 + b.revisit.d7, d14: a.revisit.d14 + b.revisit.d14, d30: a.revisit.d30 + b.revisit.d30, later: a.revisit.later + b.revisit.later } : (a.revisit ?? b.revisit)
+  return { ...a, name: b.name, visits: a.visits + b.visits, fresh: a.fresh + b.fresh, days: a.days + b.days, amount: won(a.amount, b.amount), nonPay: won(a.nonPay, b.nonPay), revisit }
+}
 function mergeMonths(boards: readonly MonthBoard[]): MonthBoard {
   const doctors = new Map<string, MonthDoctor>()
   const mix: MonthBoard['mix'] = {}
@@ -94,7 +99,7 @@ function mergeMonths(boards: readonly MonthBoard[]): MonthBoard {
     for (const d of board.doctors) {
       const key = d.key ?? `n:${d.name}`
       const one = doctors.get(key)
-      doctors.set(key, one ? { ...one, amount: one.amount === null && d.amount === null ? null : (one.amount ?? 0) + (d.amount ?? 0) } : d)
+      doctors.set(key, one ? mergeDoctor(one, d) : d)
     }
     for (const [key, [visits, won]] of Object.entries(board.mix)) mix[key] = [(mix[key]?.[0] ?? 0) + visits, (mix[key]?.[1] ?? 0) + won]
   }

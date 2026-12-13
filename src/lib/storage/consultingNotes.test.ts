@@ -112,6 +112,7 @@ const state: MeetingState = {
   skipped: [],
   rx: ['t0123456789abcdef'],
   issues: ['신환이 줄었어요'],
+  tips: ['접수 순서를 바꿔요'],
   answers: [{ ask: '휴무가 있었나요?', answer: '사흘 쉼' }],
 }
 const visitRow = { id: V1, hospital_id: H1, kind: 'meeting', status: 'done', day: '2026-12-10', next_day: '2026-12-24', title: '12월 미팅', attendee: '원장님', summary: '신환 이야기', requests: null, state, created_at: AT }
@@ -370,6 +371,7 @@ describe('AC-13204.4 자유 글 칸의 개인정보 모양', () => {
     ['방문 만난 사람', 'attendee', (client) => saveVisit(client, { ...visitDraft, attendee: PHONE })],
     ['방문 내용', 'summary', (client) => saveVisit(client, { ...visitDraft, summary: PHONE })],
     ['방문 요청', 'requests', (client) => saveVisit(client, { ...visitDraft, id: V1, requests: PHONE })],
+    ['개선 제안', 'tips', (client) => saveVisit(client, { ...visitDraft, state: { ...state, tips: [PHONE] } })],
     ['다룬 문제', 'issues', (client) => saveVisit(client, { ...visitDraft, state: { ...state, issues: [PHONE] } })],
     ['질문의 답', 'answers', (client) => saveVisit(client, { ...visitDraft, state: { ...state, answers: [{ ask: '왜요?', answer: PHONE }] } })],
     ['과제 제목', 'title', (client) => saveTask(client, { ...taskDraft, title: PHONE })],

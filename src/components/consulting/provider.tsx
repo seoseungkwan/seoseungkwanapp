@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { quickRanges } from '@/lib/consulting/period'
 import { healthOf } from '@/lib/consulting/signals'
@@ -60,6 +60,8 @@ export type Consulting = {
   handoff: Handoff | null
   give: (hand: Handoff | null) => void
   memory: Map<string, Promise<unknown>>
+  /** 화면을 옮겨도 남는 적던 글(useKept) */
+  kept: Map<string, unknown>
 }
 
 const Context = createContext<Consulting | null>(null)
@@ -120,6 +122,7 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
   const [period, setPeriod] = useState<Period>(() => ({ range: quickRanges(today).find((q) => q.id === 'd30')!.range, compare: { kind: 'prev' } }))
   const [long, setLong] = useState<ById<LongState>>({})
   const [memory] = useState(() => new Map<string, Promise<unknown>>())
+  const [kept] = useState(() => new Map<string, unknown>())
 
   const alive = useRef(true)
   const version = useRef(0) // 저장할 때마다 오른다: 저장보다 먼저 떠난 읽기 답이 새 목록을 덮지 않게
@@ -269,7 +272,7 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
 
   const value: Consulting = {
     today, store, status, clinics: list, inputs, health, reading, failed, monthsFailed, notesFailed, retry, notes: book,
-    picked, pick: setPickedId, period, setPeriod, long, needLong, save, badge, handoff, give, memory,
+    picked, pick: setPickedId, period, setPeriod, long, needLong, save, badge, handoff, give, memory, kept,
   }
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
@@ -284,6 +287,16 @@ export function useLong(id: string | null): LongState {
     if (id !== null && known && long[id] === undefined) needLong(id)
   }, [id, known, long, needLong])
   return (id === null ? undefined : long[id]) ?? 'loading'
+}
+
+/** 적던 것을 틀이 떠 있는 동안 기억하는 상태: 다른 컨설팅 화면에 다녀와도 남고, 새로 고치면 사라진다 */
+export function useKept<T>(key: string, first: () => T): [T, Dispatch<SetStateAction<T>>] {
+  const { kept } = useConsulting()
+  const [value, setValue] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : first()))
+  useEffect(() => {
+    kept.set(key, value)
+  }, [kept, key, value])
+  return [value, setValue]
 }
 
 export type Asked<T> = ({ state: 'loading'; value: null } | { state: 'failed'; value: null } | { state: 'ready'; value: T }) & { retry: () => void }

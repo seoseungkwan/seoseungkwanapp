@@ -451,24 +451,27 @@ const KIND_TAIL = new RegExp(`(?:${KINDS})+$`)
 const SURNAME = /(^|[^가-힣])[김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국] ?(원장)/g
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** 글에서 지울 낱말 찾기: 의원 이름 전체와 앞부분(‘가나정형외과의원’ → ‘가나’ + 뒤 낱말), 원장님 이름. 낱말 사이 빈칸은 있어도 없어도 같다 */
-export function nameMask(all: readonly ClinicInput[], clinicAs = ''): (text: string) => string {
-  const spaced = (word: string) => [...word.replace(/\s/g, '')].map(escape).join('\\s*')
-  const clinics = all.flatMap(({ clinic }) => {
+const spaced = (word: string) => [...word.replace(/\s/g, '')].map(escape).join('\\s*')
+const longFirst = (words: string[]) => [...new Set(words)].sort((a, b) => b.length - a.length)
+const swap = (words: readonly RegExp[], as: string) => (text: string) => words.reduce((out, re) => out.replace(re, as), text)
+
+/** 의원 이름 전체와 앞부분(‘가나정형외과의원’ → ‘가나’ + 뒤 낱말)을 as로. 낱말 사이 빈칸은 있어도 없어도 같다.
+ *  앞부분만 쓴 글은 낱말이 거기서 시작할 때만 가린다(‘이다라 원장님’이 ‘다라의원’ 때문에 깨지지 않게) */
+export function clinicMask(all: readonly Pick<ClinicInput, 'clinic'>[], as: string): (text: string) => string {
+  const cores = all.flatMap(({ clinic }) => {
     const full = clinic.name.replace(/\s/g, '')
     const core = full.replace(KIND_TAIL, '')
     return core.length >= 2 ? [core] : full.length >= 2 ? [full] : []
   })
+  return swap(longFirst(cores).map((w) => new RegExp(`${spaced(w)}\\s*(?:${KINDS})+|(?<![가-힣])${spaced(w)}`, 'g')), as)
+}
+
+/** 글에서 의원 이름(clinicMask)과 원장님 이름을 지운다 */
+export function nameMask(all: readonly ClinicInput[], clinicAs = ''): (text: string) => string {
   const people = all.flatMap(({ facts, months }) => [...(facts?.doctors ?? []), ...months.flatMap((m) => m.doctors)].map((d) => d.name.replace(/\s/g, ''))).filter((n) => n.length >= 2)
-  const longFirst = (words: string[]) => [...new Set(words)].sort((a, b) => b.length - a.length)
-  const clinicWords = longFirst(clinics).map((w) => new RegExp(`${spaced(w)}\\s*(?:${KINDS})*`, 'g'))
-  const peopleWords = longFirst(people).map((w) => new RegExp(`${spaced(w)}\\s*(?:원장님|원장)?`, 'g'))
-  return (text) => {
-    let out = text
-    for (const re of clinicWords) out = out.replace(re, clinicAs)
-    for (const re of peopleWords) out = out.replace(re, '원장님')
-    return out.replace(SURNAME, '$1$2').replace(/\s+/g, ' ').trim()
-  }
+  const clinics = clinicMask(all, clinicAs)
+  const doctors = swap(longFirst(people).map((w) => new RegExp(`${spaced(w)}\\s*(?:원장님|원장)?`, 'g')), '원장님')
+  return (text) => doctors(clinics(text)).replace(SURNAME, '$1$2').replace(/\s+/g, ' ').trim()
 }
 
 /** 관리자가 '이름 없이 보기'로 정한 성공 · 일부 성공 과제. 비슷한 의원 것만, 제목만 이름을 지워 준다(자세한 글 · 결과 메모 · 담당자는 넣지 않는다) */
