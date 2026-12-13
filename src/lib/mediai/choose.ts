@@ -93,11 +93,16 @@ function ledByOther(asked: string, nouns: readonly string[], item: string): bool
   })
 }
 
-/** '도수치료' → 도수 */
-const bare = (name: string) => name.replace(/(?<=..)(?:치료|주사|검사)$/, '')
+/** '도수치료' → 도수, '신경차단술' → 신경차단 */
+const bare = (name: string) => name.replace(/(?<=..)(?:치료|주사|검사|(?<!수)술)$/, '')
 /** '독감 · 폐렴 주사'처럼 여럿을 늘어놓은 제목은 그 줄이 무엇인지 말해 주지 않는다 */
-const MANY = /\S\s?[·,/&]\s?\S|(?<=[가-힣]{2})(?<!내|외|치|안|정신|소아)[와과]\s?(?=[가-힣])|\S\s(?:및|하고)\s\S|[가-힣]{2}이랑\s/
-const titleOf = (around: string) => around.split(/ > | \| /).filter((t) => !MANY.test(t))
+const MANY = /\S\s?[·,/&+]\s?\S|[\p{L}\p{N}]와\s|(?<=[가-힣]{2})(?<!학|내|외|치|안|신|년|인|부|기|후|방)과\s|\S(?:하고|이나|이랑|랑)\s|\s및\s/u
+const MANY_AT = /\s?[·,/&+]\s?|와\s|과\s|하고\s|이나\s|이랑\s|랑\s|\s및\s/
+/** 줄이나 문장에 적힌 항목 이름. 옮김비처럼 일을 적은 말은 이름이 아니다 */
+const namesOf = (own: string) => nounsOf(own).map(plainOf).filter((n) => !isBroad(n) && !/^(?:옮김|미룸|바꿈|미루|바꾸|옮기)|(?:면|지|게)$/.test(n))
+/** 표는 줄 이름의 낱말, 글은 마디에 적힌 이름 */
+const calledOf = (choice: Choice) => (choice.units[0].row ? wordsOf(choice) : namesOf(choice.units[0].own))
+const isMany = (title: string) => MANY.test(title) || new Set(title.match(new RegExp(VACCINE.source, 'g'))).size > 1
 
 /** 질문과 금액 자리를 견주는 잣대들. called는 답에 쓸 수 있는 물은 것의 이름, heard는 AI가 적은 그대로 */
 function rulesOf(question: string, all: readonly Choice[], called: string, heard = called) {
@@ -124,22 +129,44 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
     if (kinds.join() === '치료' && here === '주사' && kindOf(own) === '' && !/접종|백신|예방/.test(around) && !VACCINE.test(own)) return false
     return !kinds.includes(here)
   }
+  /** 다른 항목과 함께 받을 때의 금액인가. 함께 받는다고 물었을 때만 그 값이다 */
+  const bundled = ({ own, row, quotes }: Priced) =>
+    !BOTH.test(asked) && !/같이|함께|묶|세트|\+/.test(asked) && (row ? /\S\s?\+\s?\S/.test(row.name) : /[가-힣]{2,}(?:이랑|와|과|랑)\s?(?:[가-힣]{2,}(?:을|를)?\s?)?(?:같이|함께)/.test(`${own} | ${quotes[quotes.length - 1]}`))
   /** 질문의 조건 · 일과 같은 자리인가. 근거에 안 적힌 조건(토요일 · 취소)을 물었어도 그 값을 말하지 않는다 */
   const fits = (unit: Priced) => {
     const { told, before, around } = unit
     const here = bodiesOf(unit)
-    if (takenOut(question, unit, every) || otherKind(unit) || otherThing(unit)) return false
+    if (bundled(unit) || takenOut(question, unit, every) || otherKind(unit) || otherThing(unit)) return false
     if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return false
     const times = matchTimes(asked, [told, before, around], year)
     return matchEvents(asked, told, `${before} | ${around}`) !== 'other' && times !== 'other' && times !== 'lacks' && !otherCount(asked, countedIn(unit))
   }
   const plain = plainOf(asked)
-  const says = (word: string) => plain.includes(plainOf(word)) || missing([word], asked).length === 0
+  const says = (word: string) => [word, bare(word)].some((w) => plain.includes(plainOf(w)) || missing([w], asked).length === 0)
   const together = BOTH.test(asked)
+  /**
+   * 이 자리의 이름으로 칠 수 있는 제목. 줄이나 문장에 이름이 없으면(40분 · 초진) 제목이 이름이고,
+   * 이름이 있는데 묻지 않은 것이면(제목 '보호자 침대', 글 '이불은 하루 3천 원') 제목이 물은 이름이어도 다른 항목이다
+   */
+  const titlesOf = ({ own, around }: Priced) => {
+    const titles = around.split(/ > | \| /)
+    const names = namesOf(own)
+    if (names.length === 0) return titles
+    if (!names.some(says)) return []
+    // 늘어놓은 제목에서는 이 자리의 이름이 든 토막만. 없으면 다른 자리의 이름이 든 토막을 뺀 것(상급 병실 · 보호자 침대 ← 1인실)
+    const has = (part: string, list: readonly string[]) => list.some((n) => missing([bare(n)], part).length === 0)
+    const rest = unique(every.filter((o) => o.around === around && o.own !== own).flatMap((o) => namesOf(o.own)))
+    return titles.flatMap((title) => {
+      if (!isMany(title)) return [title]
+      const parts = title.split(new RegExp(MANY_AT.source, 'u'))
+      const mine = parts.filter((p) => has(p, names))
+      return mine.length > 0 ? mine : parts.filter((p) => !has(p, rest))
+    })
+  }
   /** AI가 적은 물은 것의 이름 말. '2천타 치는 것'의 '치는'은 이름이 아니다 */
   const heardOf = nounsOf(heard)
     // 질문의 '도수'를 '도수치료'로 다듬어 적는다. 질문에 없는 말은 보지 않는다
-    .map((n) => (says(n) ? n : bare(n)))
+    .map((n) => (missing([n], asked).length === 0 ? n : bare(n)))
     .filter((n) => says(n) && (!isBroad(n) || TELLING.test(plainOf(n))) && !/[는은던]$/.test(n))
   // AI가 이름을 못 적었으면 질문에서 주사 · 치료 · 검사 바로 앞에 적힌 마지막 이름을 쓴다(독감 나으신 분이 폐렴 주사 → 폐렴)
   const [, led = ''] = [...asked.matchAll(/(?<![가-힣])([가-힣]{2,}?)\s?(?:주사|치료|검사|접종|백신)(?!실)/g)].pop() ?? []
@@ -148,22 +175,26 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
   const { names, asides } = askedItem(question)
   const main = names.filter((n) => !isBroad(n) && !/[신던는은면러서만야때]$/.test(n))
   const onlyAside = (item: string) => named.length === 0 && main.length > 0 && asides.some((n) => !isBroad(n) && missing([n], item).length === 0) && main.every((n) => missing([n], item).length > 0)
+  /** AI가 이름을 못 적었는데 질문에 다른 항목의 이름이 또 있으면(독감 맞으신 분이 폐렴도) 어느 쪽인지 모른다 */
+  const others = unique([...(asked.match(new RegExp(VACCINE.source, 'g')) ?? []), ...all.flatMap(calledOf).filter((w) => [...w].length >= 2 && !COMMON.test(w) && !isBroad(w)).map(bare)]).filter(says)
+  const rival = (item: string) => heardOf.length === 0 && !together && missing(others, item).length > 0
   /** '도수와 같이 받으면 충격파는 5만 원'의 도수는 그 금액의 항목이 아니다 */
-  const alone = (text: string) => (/같이|함께/.test(asked) ? text : text.replace(/[가-힣]{2,}(?:이랑|와|과|랑)\s?(?:같이|함께)/g, ''))
+  const alone = (text: string) => (/같이|함께/.test(asked) ? text : text.replace(/[가-힣]{2,}(?:이랑|와|과|랑)\s?(?:[가-힣]{2,}(?:을|를)?\s?)?(?:같이|함께)/g, ''))
   const lacks = (choices: readonly Choice[]) => {
     // 비고에 적힌 다른 항목 이름(폐렴 주사와 같은 날 맞아도 됨)은 이 줄의 이름이 아니다
-    const item = choices.flatMap((c) => c.units).map((u) => [alone(u.own), ...titleOf(u.around), ...(u.row ? [] : u.quotes.map(alone))].join(' | ')).join(' | ')
+    const item = choices.flatMap((c) => c.units).map((u) => [alone(u.own), ...titlesOf(u), ...(u.row ? [] : u.quotes.map(alone))].join(' | ')).join(' | ')
     // '피검사'는 '피 · 소변 검사'처럼 나눠 적힌 제목과도 같다
     const whole = `${item} | ${choices.map((c) => c.units[0].around).join(' | ')}`
     const pieces = whole.split(/[^\p{L}\p{N}]+/u)
     const split = (word: string) => [...word].some((_, i) => i > 0 && /^(?:주사|치료|검사)$/.test(word.slice(i)) && pieces.includes(word.slice(0, i)) && missing([word.slice(i)], whole).length === 0)
-    return onlyAside(item) || missing(named, item).some((word) => !split(word))
+    return onlyAside(item) || rival(item) || missing(named, item).some((word) => !split(word))
   }
   /** 물은 말과 이름이 하나는 겹쳐야 한다. 흔한 말(주사 · 보조기)만 같은 것은 다른 항목이다 */
   const touches = (choice: Choice, picked: readonly Choice[]) => {
     const { around, quotes, row } = choice.units[0]
+    const titles = titlesOf(choice.units[0])
     // 열 이름이 항목인 표('평일 한 번' 줄의 감압 치료)는 남은 자리의 이름을 다 본다
-    const item = [...choice.units.map((u) => u.own), ...titleOf(around).slice(-1), ...(row ? [] : quotes)].join(' | ')
+    const item = [...choice.units.map((u) => u.own), ...titles.slice(-1), ...(row ? [] : quotes)].join(' | ')
     // '조영제 없이'로 물었고 이 항목도 조영제 없이면 그 말이 겹친 것이다
     const cut = bothWithout(question, item)
     const nouns = unique([...nounsOf(item).map(plainOf), ...(row ? wordsOf(choice).filter((w) => !COMMON.test(w)) : [])]).filter((n) => !isBroad(n) && (says(n) || (cut.length > 0 && missing([n], cut.join(' | ')).length === 0)))
@@ -189,9 +220,9 @@ export function agreeOn(question: string, picked: readonly Choice[], all: readon
   const { says, fitting } = rulesOf(question, all, called, heard)
   const isHit = (u: Priced) => amountsOf(u).some((n) => said.includes(n))
   // 고른 줄의 이름은 질문에 없는데 같은 표 옆줄의 이름이 있으면(휠체어를 전동으로 ← 수동) 잘못 고른 것이다
-  const beside = (c: Choice) => all.filter((o) => c.units[0].row && o.units[0].row && o.units[0].around === c.units[0].around && keyOf(o) !== keyOf(c))
-  const named = (c: Choice) => wordsOf(c).some((w) => says(w) || says(bare(w))) || c.units.some((u) => nounsOf([u.row?.head ?? '', ...(u.row?.more ?? []).map((m) => m.text)].join(' | ')).some(says))
-  const swapped = (c: Choice) => !named(c) && beside(c).some((o) => wordsOf(o).some((w) => [...w].length >= 2 && says(w)))
+  const beside = (c: Choice) => all.filter((o) => !c.units[0].row === !o.units[0].row && o.units[0].around === c.units[0].around && keyOf(o) !== keyOf(c))
+  const named = (c: Choice) => calledOf(c).some(says) || (!c.units[0].row && calledOf(c).length === 0) || c.units.some((u) => nounsOf([u.row?.head ?? '', ...(u.row?.more ?? []).map((m) => m.text)].join(' | ')).some(says))
+  const swapped = (c: Choice) => !named(c) && beside(c).some((o) => calledOf(o).some((w) => [...w].length >= 2 && says(w)))
   const left = fitting(picked).filter((c) => !swapped(c))
   // 견주는 것은 고른 항목 전체다. 글을 읽은 쪽이 옛 값과 새 값을 함께 말했어도 질문에 맞는 자리만 보인다
   const there = picked.flatMap((c) => c.units).flatMap(amountsOf)

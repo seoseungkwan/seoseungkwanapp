@@ -146,6 +146,11 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     expect(ask('독감 주사 얼마', shots)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('40,000원') })
     expect(ask('폐렴 주사 얼마', shots)?.answer).toMatch(/^폐렴.*130,000원/)
     expect(ask('진단서 얼마', sec('서류', '비고: 원장님 도장 필요, 서류: 진단서, 값: 20,000원'))?.answer).toMatch(/20,000원[\s\S]*원장님 도장 필요/)
+    // 보증금을 물었으면 사는 값이 아니다. 빌리는 값만 있는 표에서 사는 값을 물으면 못 찾은 것이다
+    const deposit = sec('보증금', '휠체어를 빌려 가면 보증금 3만 원을 받는다. 휠체어 구입은 25만 원이다.')
+    expect(ask('휠체어 보증금 얼마', deposit)?.answer).toContain('3만 원')
+    expect(ask('휠체어 보증금 얼마', deposit)?.answer).not.toContain('25만')
+    expect(ask('목발 구입 얼마', sec('물품 대여', '물건: 목발, 금액: 5,000원\n물건: 휠체어, 금액: 10,000원'))?.answer).not.toContain('5,000')
     // 열 이름에 안내 · 기타가 섞였을 뿐인 첫 칸은 줄 이름이다
     const guide = sec('도수 · 충격파 안내', '안내 항목: 도수치료, 금액: 90,000원\n안내 항목: 충격파, 금액: 70,000원')
     expect(ask('도수 얼마', guide)?.answer).toContain('90,000원')

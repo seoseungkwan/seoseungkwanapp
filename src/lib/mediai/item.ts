@@ -560,20 +560,23 @@ const EITHER: [RegExp, RegExp][] = [
   [/생백신/, /사백신/],
   [/수동/, /전동/],
   [/국산/, /수입/],
-  [/대여|빌려|빌릴|빌리|렌탈/, /구매|구입|(?<![가-힣])(?:사\s?(?:가|갈|간|기|시)|사고\s?싶|살\s?(?:때|수|거))/],
+  [/대여|빌려|빌릴|빌리|렌탈|보증금/, /구매|구입|(?<![가-힣])(?:사\s?(?:가|갈|간|기|시)|사고\s?싶|살\s?(?:때|수|거))/],
 ]
 /** 근거의 일이 질문과 맞나. other = 묻지 않은 일의 돈이거나 물은 일이 근거에 없음 */
 export function matchEvents(question: string, own: string, around: string): 'ok' | 'mild' | 'other' {
   let mild = false
   const q = countUp(question)
   for (const [a, b] of EITHER) {
-    if (a.test(q) !== b.test(q) && a.test(own) !== b.test(own) && a.test(q) !== a.test(own)) return 'other'
+    // 줄에 없으면 제목을 본다(제목 '물품 대여', 줄 '목발')
+    const here = a.test(own) || b.test(own) ? own : around
+    if (a.test(q) !== b.test(q) && a.test(here) !== b.test(here) && a.test(q) !== a.test(here)) return 'other'
   }
   for (const e of EVENTS) {
     const told = e.is.test(own)
     if (told && !e.ask.test(q) && !e.kin?.test(q)) {
       if (!e.mild) return 'other'
-      mild = true
+      // '휠체어를 빌려 가면 보증금 3만 원'은 보증금을 물은 바로 그 값이다
+      mild ||= !/보증금/.test(q) || !/보증금/.test(own)
     }
     if (e.ask.test(q) && !told && !e.is.test(around) && !e.kin?.test(`${own} ${around}`)) return 'other'
   }
