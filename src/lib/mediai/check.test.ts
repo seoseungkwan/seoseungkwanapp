@@ -8,6 +8,13 @@ const sec = (body: string, id = 's1', title = '안내'): IndexedSection => ({ id
 const stray = (answer: string, body: string, question = '물음') => strayNumbers(answer, question, [sec(body)])
 
 describe('AC-13003.3 strayNumbers: 꼭지에도 질문에도 없는 숫자', () => {
+  it('AC-13003.3: 숫자는 있지만 단위가 바뀐 시각 · 날은 없는 숫자로 본다', () => {
+    const body = '토요일 접종 마감은 오후 12시 25분이다. 두 달 뒤에 온다. 3일 안에 말한다.'
+    expect(stray('토요일은 오후 12시 25시까지 오시면 돼요.', body)).toEqual(['25시'])
+    expect(stray('오후 12시 25분까지 오세요. 2개월 뒤에 오세요. 3일 안에 말해요.', body)).toEqual([])
+    expect(stray('3시간 안에 말해요.', body)).toEqual(['3시간'])
+  })
+
   it('AC-13003.3: 꼭지에 없는 숫자를 잡아 준다', () => {
     expect(stray('진단서는 3만 원이에요.', '진단서는 2만 원이다.')).toEqual(['3만'])
     expect(stray('전화는 02-555-0199예요.', '전화는 02-555-0100이다.')).toEqual(['0199'])

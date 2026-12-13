@@ -157,8 +157,9 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
     ]
     const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : reply('골밀도 검사 값은 4만 5천 원이에요.', true, '골밀도 검사 값은 4만 5천 원이다.')) })
     const got = await answerOne('골밀도 검사 값 누가 내요', book, ai)
-    expect(asked[0].at(-1)!.content).toContain('골밀도 검사 값은 4만 5천 원이다.')
-    expect(asked[0].at(-1)!.content).not.toContain('산재 환자')
+    const sent = asked.map((m) => m.at(-1)!.content).find((c) => c.includes('<메뉴얼>'))!
+    expect(sent).toContain('골밀도 검사 값은 4만 5천 원이다.')
+    expect(sent).not.toContain('산재 환자')
     expect(got.answer).toBe('골밀도 검사 값은 4만 5천 원이에요.\n메뉴얼에는 이 말도 있어요: “다만 산재 환자에게는 돈을 받지 않는다.”')
   })
 
@@ -282,6 +283,31 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     const { ai, asked } = fakeAi()
     expect(await answerOne('주사 얼마예요?', [LUNG, FLU], ai)).toMatchObject({ kind: 'ask', cites: [] })
     expect(asked).toHaveLength(0)
+  })
+
+  it('AC-13003.7: 사정이 섞인 질문은 AI가 이름만 뽑고, 줄과 금액은 코드가 읽는다', async () => {
+    const names = (items: string[]) => fakeAi({ chat: async (_, shape) => (shape === 'items' ? JSON.stringify({ items }) : reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.')) })
+    const q = '열나서 오신 분이 독감 주사 맞고 싶다는데 얼마 받으면 되나요 보험사 낸대요'
+    const there = names(['독감 주사'])
+    expect(await answerOne(q, [LUNG, FLU], there.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu', quotes: ['독감 주사는 4만 원이에요.'] }] })
+    const gone = names(['독감 주사'])
+    expect(await answerOne(q, [LUNG], gone.ai)).toEqual(none('독감 주사'))
+    // AI에게 메뉴얼의 줄이나 금액은 보여 주지 않고 한 번만 부른다
+    expect(gone.asked).toHaveLength(1)
+    expect(JSON.stringify(gone.asked)).not.toContain('13만')
+    // 질문에 없는 이름을 지어내면 쓰지 않는다
+    expect(JSON.stringify(await answerOne(q, [LUNG], names(['폐렴 주사']).ai))).not.toContain('13만')
+  })
+
+  it('AC-13003.7: 사정이 섞인 질문은 코드가 값을 찾아도 AI가 뽑은 이름으로 한 번 더 보고, 어긋나면 금액을 말하지 않는다', async () => {
+    const q = '독감 주사 맞으러 왔다는데 얼마예요'
+    const pick = (items: string[]) => fakeAi({ chat: async (_, shape) => (shape === 'items' ? JSON.stringify({ items }) : reply('', false, '')) })
+    const same = pick(['독감 주사'])
+    expect(await answerOne(q, [LUNG, FLU], same.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu' }] })
+    expect(same.asked).toHaveLength(1)
+    // 로컬 AI가 이름을 못 뽑아도(깨진 답) 코드가 읽은 답은 그대로다
+    const broken = fakeAi({ chat: async () => '{"it' })
+    expect(await answerOne(q, [LUNG, FLU], broken.ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu' }] })
   })
 
   it('AC-13003.7: 사정을 길게 적어 AI가 답해도 다른 항목의 금액이면 보내지 않고, 그 꼭지도 근거로 보이지 않는다', async () => {

@@ -1,4 +1,5 @@
 import type { ChatMessage, IndexedSection } from '@/types/mediai'
+import { wordsIn } from './item'
 import { sentences } from './text'
 
 // AI에게 주는 지시 글과 AI 답 읽기 (spec mediai design.md 5절).
@@ -81,6 +82,38 @@ export const sameOf = (question: string, line: string): ChatMessage => ({
   role: 'user',
   content: `네가 고른 문장이 맞는지 따져 본다.\n질문: ${plain(question)}\n고른 문장: ${plain(line)}\n고른 문장이 질문에서 물은 바로 그 일을 정해 둔 것이면 same을 true로, 다른 서류 · 다른 물건 · 다른 치료 · 다른 시각 · 다른 사람의 이야기면 false로 한다.`,
 })
+
+const PICK_NAME = `병원 직원이 값을 물었다. 무엇의 값을 묻는지 이름만 뽑아라.
+- 질문에 있는 말만 쓴다. 다른 이름으로 바꾸거나 없는 말을 더하지 않는다.
+- 종류를 가르는 말은 이름에 남긴다: 부위(어깨), 종류(집중형, 영문), 시간과 횟수(50분, 10회), 요일(토요일), 취소, 변경.
+- 환자 사정, 부탁하는 말, 이유, 물어보는 말은 뺀다.
+- 아닌 것이라고 한 말(말고, 아니고)은 뺀다.
+- 값을 묻는 것이 둘이면 둘로 나눈다. 하나에 여러 말이 붙은 것은 나누지 않는다.
+예) 손목이 아프다고 오신 분인데 체외충격파 한번 받으면 얼마에요 → {"items":["체외충격파 한번"]}
+예) 보호자가 전화해서 진단서 영어로 된 거 얼마냐는데요 → {"items":["진단서 영어로 된 거"]}
+예) 토욜에 물리치료랑 주사 얼마 → {"items":["토욜 물리치료","토욜 주사"]}
+예) 주사 얼마예요 → {"items":["주사"]}`
+
+/** 값을 물은 항목 이름만 뽑게 하는 글. 메뉴얼의 줄은 보이지 않는다(닮은 줄에 끌려가지 않게) */
+export const itemsOf = (question: string): ChatMessage[] => [
+  { role: 'system', content: PICK_NAME },
+  { role: 'user', content: `질문: ${plain(question)}` },
+]
+
+/** 이름 하나의 낱말 수. 넘으면 이름이 아니라 질문을 옮겨 적은 것이다 */
+const NAME_WORDS = 7
+/** 뽑은 이름들. 질문에 없는 말이 든 이름은 버린다 */
+export function readItems(raw: string, question: string): string[] {
+  let items: unknown
+  try {
+    items = (JSON.parse(raw) as { items?: unknown }).items
+  } catch {
+    return []
+  }
+  if (!Array.isArray(items)) return []
+  const found = items.flatMap((item) => (typeof item === 'string' && item.trim().split(/\s+/).length <= NAME_WORDS ? [wordsIn(item, question)] : []))
+  return [...new Set(found.filter((item) => item !== null))]
+}
 
 /** 되물은 답. 깨졌으면 아니라고 본다 */
 export const readSame = (raw: string) => /"same":\s*true/.test(raw)

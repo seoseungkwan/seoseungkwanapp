@@ -55,6 +55,12 @@ describe('AC-13003.2 이 컴퓨터의 AI만 부른다', () => {
     expect(calls[0].body.format).toEqual({ type: 'object', properties: { same: { type: 'boolean' } }, required: ['same'] })
   })
 
+  it('AC-13003.7: 항목 이름을 뽑을 때는 이름 목록만 쓰는 모양으로 묶는다', async () => {
+    const { ai, calls } = fake(() => ({ json: { message: { content: '{"items":["독감 주사"]}' } } }))
+    expect(await ai.chat([{ role: 'user', content: '뽑아라' }], 'items')).toBe('{"items":["독감 주사"]}')
+    expect(calls[0].body.format).toEqual({ type: 'object', properties: { items: { type: 'array', items: { type: 'string' }, maxItems: 3 } }, required: ['items'] })
+  })
+
   it('AC-13003.2: 찾기 값은 bge-m3로 만들고 개수와 모양이 맞을 때만 준다', async () => {
     const ok = fake(() => ({ json: { embeddings: [[0.1, 0.2], [0.3, 0.4]] } }))
     expect(await ok.ai.embed(['가', '나'])).toEqual([[0.1, 0.2], [0.3, 0.4]])

@@ -2,8 +2,8 @@ import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '
 import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
 import { asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
-import { ownPrice, priceAnswer, priceFallback } from './price'
-import { callsAi, messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
+import { isPlainAsk, ownPrice, priceAnswer, priceFallback, priceOf, settle } from './price'
+import { callsAi, itemsOf, messagesOf, readItems, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
 import { sentences } from './text'
 import { near, packVec, unpackVec } from './vec'
@@ -42,12 +42,16 @@ async function nearLines(qvec: Int8Array | null, picked: readonly IndexedSection
 
 /** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict> {
-  // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 표와 문장을 코드가 먼저 읽고, 글을 이해해야 하는 질문만 AI에게 묻는다
+  // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 줄을 맞추고 금액을 읽는 것은 늘 코드다
   const read = priceAnswer(question, sections)
-  if (read) return read
+  if (read && isPlainAsk(question, sections)) return read
   const price = asksPrice(question)
+  // 사정이나 부탁이 섞인 질문에서는 AI가 항목 이름만 뽑는다(작은 모델은 닮은 줄을 보이면 맞다고 하는 일이 있어 줄은 안 보인다)
+  const items = price ? await ai.chat(itemsOf(question), 'items').then((raw) => readItems(raw, question), () => []) : []
+  const said = settle(read, priceOf(question, items, sections))
+  if (said) return said
   // 가격 질문에는 AI 답을 못 보내도 다른 항목의 금액이 보이지 않게, 코드가 읽은 값이나 '확인하지 못했습니다'를 준다
-  const none = price ? priceFallback(question, sections) : NONE
+  const none = price ? priceFallback(question, sections, items) : NONE
   // 물은 글의 찾기 값을 못 만들면 글자로만 찾는다
   const qvec = await ai.embed([question]).then(
     ([v]) => unpackVec(packVec(v)),
@@ -70,7 +74,7 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   if (!reply) return hold(citesOf(question, picked))
   if (!reply.found) return none
   const source = sourceOf(reply.line, picked)
-  const cites = ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections)
+  const cites = ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections, items)
   // 말한 금액이 물은 항목의 줄에 없다(독감 주사를 물었는데 폐렴 주사 값)
   // 값을 물은 것이 아니면 그 문장을 짚지 않고 꼭지만 보인다
   if (cites === null) return hold(citesOf(question, picked).map(({ id }) => ({ id, quotes: [] })))
@@ -92,7 +96,7 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   const missed = missedLine(reply.answer, whole)
   const full = `${reply.answer}\n메뉴얼에는 이 말도 있어요: “${missed}”`
   if (missed === null || full.length > ANSWER_MAX) return { kind: 'answer', answer: reply.answer, cites }
-  const all = ownPrice(question, full, citesOf(full, whole), sections)
+  const all = ownPrice(question, full, citesOf(full, whole), sections, items)
   return all === null ? { kind: 'answer', answer: reply.answer, cites } : { kind: 'answer', answer: full, cites: all }
 }
 

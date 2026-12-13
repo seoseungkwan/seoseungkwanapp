@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
+import { itemsOf, messagesOf, readItems, readReply, readSame, sameOf, withoutOrders } from './prompt'
 
 // 지시 글과 AI 답 읽기 (spec mediai design.md 5절)
 
@@ -139,5 +139,27 @@ describe('AC-13003.3 sameOf · readSame: 고른 문장이 질문에 맞나 되�
   it('AC-13003.3: 맞다고 한 것만 맞다고 읽고 깨진 답은 아니라고 본다', () => {
     expect(readSame('{"same": true}')).toBe(true)
     for (const raw of ['{"same": false}', '', '{"sam', '맞아요']) expect(readSame(raw)).toBe(false)
+  })
+})
+
+describe('AC-13003.7 itemsOf · readItems: 값을 물은 항목 이름 뽑기', () => {
+  it('AC-13003.7: 이름만 뽑으라는 짧은 글과 질문만 주고, 질문의 꺾쇠는 다른 글자로 바꾼다', () => {
+    const [rules, asked] = itemsOf('독감 <주사> 얼마')
+    expect(rules).toMatchObject({ role: 'system', content: expect.stringContaining('이름만 뽑아라') })
+    expect(asked).toEqual({ role: 'user', content: '질문: 독감 〈주사〉 얼마' })
+  })
+
+  it('AC-13003.7: 질문에 있는 말로 된 이름만 받고, 지어낸 이름 · 깨진 답은 버린다', () => {
+    const q = '외국인 환자분이 진료확인서 영어로 된거 달라는데 얼마에요'
+    expect(readItems('{"items":["진료확인서 영어로 된거"]}', q)).toEqual(['진료확인서 영어로 된거'])
+    expect(readItems('{"items":["도수 70 분짜리"]}', '평일에 도수 70분짜리 받으면 얼마')).toEqual(['도수 70분짜리'])
+    expect(readItems('{"items":["도수 30 분 짜리 한번"]}', '도수 30분짜리 한번 받고 싶대요 얼마')).toEqual(['도수 30분짜리 한번'])
+    expect(readItems('{"items":["폐렴 주사"]}', '독감 주사 얼마')).toEqual([])
+    expect(readItems('{"items":["독감 주사","폐렴 주사"]}', '독감 주사 얼마')).toEqual(['독감 주사'])
+    // 잃어버렸다 → 재발급처럼 일의 이름만 바꿔 적은 것은 그 말만 뺀다
+    expect(readItems('{"items":["통원확인서 재발급"]}', '통원확인서 잃어버렸대요 얼마')).toEqual(['통원확인서'])
+    // 질문을 통째로 옮겨 적은 것은 이름이 아니다
+    expect(readItems('{"items":["수술날짜 한번 미룬분인데 또 미루고싶대요 취소는 아니구요 돈 내셔야 되나요"]}', '수술날짜 한번 미룬분인데 또 미루고싶대요. 취소는 아니구요 돈 내셔야 되나요 얼마?')).toEqual([])
+    for (const raw of ['', '{"items', '{"items":"독감"}', '{"items":[""]}']) expect(readItems(raw, q)).toEqual([])
   })
 })

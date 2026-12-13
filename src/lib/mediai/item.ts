@@ -9,8 +9,10 @@ const COUNT: Record<string, string> = {
 }
 const NATIVE = Object.keys(COUNT).sort((a, b) => b.length - a.length).join('|')
 const COUNTED = new RegExp(`(?<![가-힣])(${NATIVE})(?:\\s?(번|회|차례|시간|부위|군데|장|개|달|곳)|\\s(통|주|명|대|부|켤레|쌍|쪽))(?![가-힣]*째)`, 'g')
-/** '열 번' → '10번' */
-export const countUp = (text: string) => text.replace(COUNTED, (_, n: string, a?: string, b?: string) => `${COUNT[n]}${a ?? b}`)
+/** 1:1 · 2대1. 시각(1:10)은 아니다 */
+const ONE_TO_ONE = /(?<![\d:])([1-4])\s?[:：대]\s?1(?![\d:])/g
+/** '열 번' → '10번', '1:1' → '일대일' */
+export const countUp = (text: string) => text.replace(COUNTED, (_, n: string, a?: string, b?: string) => `${COUNT[n]}${a ?? b}`).replace(ONE_TO_ONE, (_, n: string) => `${' 일이삼사'[Number(n)]}대일`)
 
 /** 누구나 같은 것으로 아는 말. 왼쪽 말로 맞춘다 */
 const SAME: [to: string, from: RegExp][] = [
@@ -38,6 +40,7 @@ const SAME: [to: string, from: RegExp][] = [
   ['양쪽', /양측|양\s쪽/g],
   ['한쪽', /편측|한\s쪽|(?<!\d)1쪽/g],
   ['식대', /점심값|밥값|식비/g],
+  ['처음', /(?<![가-힣])첨(?![가-힣])/g],
   ['조부모', /할아버지|할머니/g],
 ]
 
@@ -107,9 +110,14 @@ export function asksPrice(question: string): boolean {
   return HOW_MUCH.test(q) || (PRICE_WORD.test(q) && !NOT_PRICE.test(q))
 }
 
+const ALSO_ASKS = /며칠|언제|어디|누가|누구|몇\s?(?:시|번|명|개|장|일|주|살|세|달|회|분)|필요|순서|얼마나\s?(?:걸|기다|자주|오래|있)|얼마\s?만에|왜|차이|달라(?:요|지|[?]|$)|다른가/
+/** 값 말고 다른 것도 분명히 묻나. 뒤에 붙인 사정(지금 전화 와있어요)은 묻는 것이 아니다 */
+export const asksAlso = (question: string): boolean =>
+  ALSO_ASKS.test(question) || (question.match(/[^?]+(?=[?])/g) ?? []).some((one) => !asksPrice(one) && nounsOf(one).length > 0)
+
 /** 값과 함께 다른 것(며칠 · 어디 · 몇 명)도 묻나 */
 export function asksMore(question: string): boolean {
-  if (/며칠|언제|어디|누가|누구|몇\s?(?:시|번|명|개|장|일|주|살|세|달|회|분)|필요|순서|얼마나\s?(?:걸|기다|자주|오래|있)|얼마\s?만에|왜|차이|달라(?:요|지|[?]|$)|다른가/.test(question)) return true
+  if (ALSO_ASKS.test(question)) return true
   const after = /[?]\s*(\S[^?]*)$/.exec(question.trim())?.[1] ?? ''
   return (after.match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !NOISE.has(w) && !NOISE.has(w.replace(/요$/, '')) && !PERSON.test(w) && !ASKING.test(w) && !new RegExp(`^(?:${PRICE}|얼마)`).test(w))
 }
@@ -130,12 +138,12 @@ const WHICH = /^(?:어디|언제|누가|누구|며칠|왜|어떻|어떡|어때|�
 /** 부탁하거나 묻는 움직임 말 */
 const ASKING = /^(?:알려|알고|알 |물어|궁금|얘기|말해|말씀|확인|가르쳐|부탁|설명|보여|찾아|계산)(?!서)|^(?:냐고|라고|달라고|달래|달라는데|해달래|해달라고|해줘|해달라는데)$/
 /** '찍으면' · '맞고' · '사도' · '뗄'처럼 한 글자 줄기의 움직임 말 */
-const SHORT_VERB = /^(?:찍|맞|받|내|떼|뗀|뗄|땔|뽑|끊|끈(?=[을다])|사|산|살|팔|판|하|한|할|해|되|된|될|돼|됐|오|온|올|왔|가|간|갈|갔|주|준|줄|줘|쓰|쓴|쓸|써|묶|보|본|볼|봐|놓|놔|빼|뺀|넣|낀|끼|차|찬|찰|신|앉|눕|걸리|걸려|나오|나와|나온|들|드는|들어|있|없|남|넘|빌리|빌려|싶|타|탈|탄)(?:$|(?:으시|시|으|었|았|였|겠|으려|려)?(?:면|고|도|나|지|러|는|은|던|을|자|게|아|어|음|서|데|대|래|요|까|니|려|며|죠|야|다|거|것|건|걸)(?:요|도|서|는|은)?(?:거|것|게|건|걸|분)?$)/
+const SHORT_VERB = /^(?:찍|맞|받|내|떼|뗀|뗄|땔|뽑|끊|끈(?=[을다])|사|산|살|팔|판|하|한|할|해|되|된|될|돼|됐|오|온|올|왔|가|간|갈|갔|주|준|줄|줘|쓰|쓴|쓸|써|묶|보|본|볼|봐|놓|놔|빼|뺀|넣|낀|끼|차|찬|찰|신|앉|눕|재(?!고)|잰|잴|걸리|걸려|나오|나와|나온|들|드는|들어|있|없|남|넘|빌리|빌려|싶|타|탈|탄)(?:$|(?:으시|시|으|었|았|였|겠|으려|려)?(?:면|고|도|나|지|러|는|은|던|을|자|게|아|어|음|서|데|대|래|요|까|니|려|며|죠|야|다|거|것|건|걸)(?:요|도|서|는|은)?(?:거|것|게|건|걸|분)?$)|^(?:떼|뽑아|받아|가져|찍어|맞고|써|빌려|사)(?:간|갈|온|올|둔|준)/
 /** 움직임 말처럼 생겼지만 이름인 말 */
 const NOT_VERB = /^(?:남자|사고|신고|보고|보도)/
 /** 움직임 말의 끝 */
 const VERBAL =
-  /(?:는데|은데|인데|던데|한데|대요|래요|나요|까요|지요|죠|세요|예요|에요|이야|어요|아요|여요|해요|돼요|네요|려면|려고|으면|하면|되면|지만|니까|거든|다고|라고|냐고|다가|어서|아서|해서|와서|려서|져서|느라|싶\S*|야(?:돼|되|하|해)\S*|[가-힣](?:달래|달라|달란)\S*|[가-힣](?:보고|보면|보려|본다)\S*|[치하되]다|다친|다쳐\S*|는지|은지|인지|을지|할지|[된한친온간난]지|[된한란간온난인]대|[셨었았했됐왔갔났]\S*|[하되시]고|(?:하|되|받|시키|걸리|나오|있|없|맞|쓰|주|보|드|먹|찍|떼|넘|남|묶|히)(?:는|던)(?:거|것|게|건|걸|분)?)$/
+  /(?:[는은던된한할](?:건데|거라|거고|거면)|는데|은데|인데|던데|한데|대요|래요|나요|까요|지요|죠|세요|예요|에요|이야|어요|아요|여요|해요|돼요|네요|려면|려고|으면|하면|되면|지만|니까|거든|다고|라고|냐고|다가|어서|아서|해서|와서|려서|져서|느라|싶\S*|야(?:돼|되|하|해)\S*|[가-힣](?:달래|달라|달란)\S*|[가-힣](?:보고|보면|보려|본다)\S*|[치하되]다|[가-힣](?:드리|드려|드릴|드린)\S*|다친|다쳐\S*|는지|은지|인지|을지|할지|[된한친온간난]지|[된한란간온난인]대|[셨었았했됐왔갔났]\S*|[하되시]고|(?:하|되|받|시키|걸리|나오|있|없|맞|쓰|주|보|드|먹|찍|떼|넘|남|묶|히)(?:는|던)(?:거|것|게|건|걸|분)?)$/
 const CONNECTS = /(?:면|고|서|데|니까|지만|다가|대|대요|래|라고|다고|냐고|려고|러|며|느라)(?:요|도|는)?$/
 /** 'X하면' · 'X받는데'의 X는 항목일 수 있다 */
 const DOING = /^(.{2,}?)(?:하|해|했|한|할|받|되|돼|됐|된|될|시키|시켜|맞|찍|떼|끊)(?:$|[가-힣]{0,3}(?:면|고|는|은|데|서|요|나|지|도|야|던|기|려|러|며|까|대|래|때|음|을|거|게)(?:요|는|도|은)?$)/
@@ -244,10 +252,15 @@ export type Asked = {
   shown: string
   /** '말고' 앞의 말을 뺀 질문 */
   text: string
+  /** 이름과 조건만 적었나(사정 · 부탁 같은 움직임 말이 없다) */
+  bare: boolean
 }
 
 const TOKENS = /[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu
-const INSTEAD = /(?:\S+\s)?(?:주사|치료|검사|초음파|진단서|보조기)\S{0,2}\s?(?:말고|말구|빼고|아니고|아니라)(?=[\s.,]|$)|\S+\s?(?:말고|말구|빼고|아니고|아니라)(?=[\s.,]|$)/g
+const INSTEAD = /(?:\S+\s)?(?:(?:주사|치료|검사|초음파|진단서|보조기)\S{0,2}|바꾸는\s?거|옮기는\s?거)\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)|\S+\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)/g
+
+/** '묶음 말고' · '취소는 아니고'를 뺀 글 */
+export const kept = (question: string) => question.normalize('NFKC').replace(INSTEAD, ' ')
 
 /** 질문에서 물은 항목을 고른다. 움직임 말로 이어진 앞 사정은 따로 둔다 */
 export function askedItem(question: string, known: (word: string) => boolean = () => false): Asked {
@@ -285,15 +298,55 @@ export function askedItem(question: string, known: (word: string) => boolean = (
     hints: all.flatMap((p) => (p.as === 'hint' ? [p.shown] : [])),
     shown: main.flatMap(said).filter(Boolean).join(' '),
     text,
+    bare: clauses.length === 1 && all.every((p) => p.as !== 'verb' && p.as !== 'break'),
   }
 }
+
+/** 빈칸을 달리 적어도 질문에서 그 글을 찾는 식 */
+const loose = (text: string) => new RegExp([...text.replace(/\s+/g, '')].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&')).join('\\s*'), 'u')
+/** 로컬 AI가 뽑은 이름에서 질문에 있는 말만. 질문에 없는 이름을 지어냈으면 null */
+export function wordsIn(item: string, question: string): string | null {
+  const where = plainOf(question).replaceAll('|', '')
+  const words: string[] = []
+  for (const word of item.normalize('NFKC').replace(/(\d)\s+(?=분|시간|회|번|부위|군데|장|개|일|달|주)/g, '$1').replace(/(\d\S*)\s+(?=짜리|권(?:\s|$))/g, '$1').split(/\s+/).filter(Boolean)) {
+    const plain = plainOf(word).replaceAll('|', '')
+    if (plain !== '' && where.includes(plain)) words.push(word)
+    else if (plain !== '' && !EVENT_WORD.test(word) && !SHORT_VERB.test(word) && !VERBAL.test(word)) return null
+  }
+  return words.length > 0 ? words.join(' ') : null
+}
+/** 질문에서 그 이름에 빈칸만 두고 붙은 이름 말을 채운다(깁스 ← 깁스 신발 · 교통사고 도수치료). AI가 종류를 빠뜨려도 다른 항목의 값으로 답하지 않게 */
+export function widened(item: string, question: string, known: (word: string) => boolean): string {
+  const at = loose(item).exec(question)
+  if (!at) return item
+  const bare = (word: string) => {
+    const piece = pieceOf(word, known)
+    return piece.as === 'name' ? (bareOf(word) === word ? 'on' : 'end') : ''
+  }
+  let [left, right] = [at.index, at.index + at[0].length]
+  while (!/[은는이가을를도만로에]$/.test(question.slice(left, right)) || WHOLE.test(question.slice(left, right))) {
+    const next = /^\s+([\p{L}\p{N}]+)/u.exec(question.slice(right))
+    const how = next ? bare(next[1]) : ''
+    if (how === '') break
+    right += next![0].length
+    if (how === 'end') break
+  }
+  for (;;) {
+    const before = /([\p{L}\p{N}]+)\s+$/u.exec(question.slice(0, left))
+    if (!before || bare(before[1]) !== 'on') break
+    left -= before[0].length
+  }
+  return question.slice(left, right).trim()
+}
+/** 질문에서 그 이름을 뺀 글 */
+export const without = (question: string, item: string) => question.replace(loose(item), ' ')
 
 // ── 항목 이름의 생김새 ─────────────────────────────────
 
 /** 이름에 붙는 조건 · 흔한 말. 이것만 다르면 같은 항목이다 */
 const CONDITION =
-  /^(?:평일|주중|주말|토요일|일요일|공휴일|휴일|야간|저녁|오전|오후|어른|어린이|청소년|노인|학생|초진|재진|첫|추가|보험|비보험|기존|종전|이전|신규|현행|변경|인상|개정|할인|정가|일반|기본|이상|미만|초과|이하|부터|까지|기준|적용|전|후|뒤|때|당|묶음|패키지|회권|전체|공통|뒤로|이후|다음|처음|나머지|초과분|이용|본인|부담|부담금|환자|병원|무료|유료|지난해|올해|구|신|한쪽|양쪽|당일|대형|중형|소형|특대|대|중|소|[smlx]+|하루|매달|매월|최대|최소|나이|세|분)(?:용|의|에|은|는|이|가)?$/
-const PLAIN_NAME = /^(?:총무|실장|팀장|파트장|행정팀장|원장|간호사|진료|운영|규정|방법|절차|정리|목록|관리|및|등|또는|비급여|급여|판매|구입|구매|받기|받는|방법|값|나라|지원|우리|무엇|얼마|가격|비용|금액|요금|단가|것|곳|수)$/
+  /^(?:평일|주중|주말|토요일|일요일|공휴일|휴일|야간|저녁|오전|오후|어른|어린이|청소년|노인|학생|초진|재진|첫|추가|보험|비보험|기존|종전|이전|신규|현행|변경|인상|개정|할인|정가|일반|기본|이상|미만|초과|이하|부터|까지|기준|적용|전|후|뒤|때|당|묶음|패키지|회권|전체|공통|뒤로|이후|다음|처음|나머지|초과분|이용|본인|부담|부담금|환자|병원|무료|유료|지난해|올해|구|신|한쪽|양쪽|당일|대형|중형|소형|특대|대|중|소|[smlx]+|하루|매달|매월|최대|최소|나이|세|분|신속|간이)(?:용|의|에|은|는|이|가)?$/
+const PLAIN_NAME = /^(?:총무|실장|팀장|파트장|행정팀장|원장|간호사|진료|운영|규정|방법|절차|정리|목록|관리|및|등|또는|비급여|급여|판매|구입|구매|떼기|뽑기|찍기|맞기|받기|받는|방법|값|나라|지원|우리|무엇|얼마|가격|비용|금액|요금|단가|것|곳|수)$/
 
 /** 이름 글에 든 항목 말들(조건 · 흔한 말 · 움직임 말 빼고). own은 견줄 말, 주사처럼 흔한 말뿐이면 뺀다 */
 export function nounsOf(text: string): string[] {
@@ -335,6 +388,7 @@ const TIMES: Side[][] = [
   [{ is: /평일|주중|월\s?[~∼-]\s?금/, free: true }, { is: SAT }, { is: SUN }],
   [{ is: /어른|성인/, free: true }, { is: CHILD }, { is: /청소년|중학생|고등학생/ }],
   [{ is: /초진|처음\s?(?:온|오|이)|첫\s?(?:방문|진료)/ }, { is: /재진|두\s?번째/ }],
+  [{ is: /처음|(?<![가-힣])첨(?![가-힣])|첫\s?(?:번|장|회)/, free: true }, { is: /(?:두|세|[23])\s?번째|(?<![가-힣])또(?![가-힣])|다시|재발급|한\s?번\s?더|다음\s?장/, free: true }],
   [{ is: /한\s?쪽|편측/, free: true }, { is: /양\s?쪽|양측/ }],
   [{ is: /야간|저녁|밤에/ }],
   [{ is: /(?<![가-힣])긴\s?(?:것|거|걸|타입|형)|(?<![가-힣])롱/, free: true }, { is: /짧은|숏/, free: true }],

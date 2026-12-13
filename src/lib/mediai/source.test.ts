@@ -92,7 +92,7 @@ describe('AC-13003.10 닮은 항목 시험 기록', () => {
   const rows = () =>
     readFileSync(path, 'utf8')
       .split('\n')
-      .map((line) => /^\| (u\d{2}) \| (닮은항목|요일|변경취소|구신가격|없는항목|뭉뚱그림) \| (값|값 아님) \| .+ \| (예|아니요|-) \| ([^|]+) \| (예|아니요|-) \| ([^|]+) \|$/.exec(line.trim()))
+      .map((line) => /^\| (w\d{2}) \| (닮은항목|요일|변경취소|구신가격|없는항목|뭉뚱그림) \| (값|값 아님) \| .+ \| (예|아니요|-) \| ([^|]+) \| (예|아니요|-) \| ([^|]+) \|$/.exec(line.trim()))
       .filter((m) => m !== null)
       .map(([, id, type, price, foundBefore, before, foundAfter, after]) => ({ id, type, price: price === '값', foundBefore, before, foundAfter, after }))
 

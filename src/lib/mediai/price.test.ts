@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { ownPrice, priceAnswer, priceFallback } from './price'
+import { isPlainAsk, ownPrice, priceAnswer, priceFallback, priceOf, settle } from './price'
 
 // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 (spec mediai design.md 5절, 2026-12-13 독감 주사 값 → 폐렴 주사 값 오류)
 
@@ -449,5 +449,166 @@ describe('AC-13003.7 하나 빼기 시험에서 나온 것(2026-12-13): 이름�
   it('AC-13003.7: 비고에 적힌 다른 항목 이름으로 그 줄을 고르지 않는다', () => {
     none('독감 얼마예요', '품목: 폐렴, 가격: 13만 원, 알아 둘 것: 독감과 같이 맞아도 된다')
     none('독감 주사 얼마예요', '품목: 폐렴 주사, 가격: 13만 원, 놓는 곳: 독감 주사와 같은 팔에 놓지 않는다')
+  })
+})
+
+// 닮은 항목 시험 2차(2026-12-13)에서 나온 것: 처음 보는 말투를 규칙으로 풀다 절반을 보류했다.
+// 항목 이름은 로컬 AI가 뽑고, 줄 맞추기와 금액 읽기는 코드가 한다
+describe('AC-13003.7 AI가 뽑은 이름으로 줄 맞추기', () => {
+  const VACCINE = sec('백신 요금', '구분: 호흡기, 백신: 독감, 1회 요금: 42,500, 비고: 10월부터 놓는다\n구분: 호흡기, 백신: 폐렴구균 13가, 1회 요금: 133,000\n구분: 파상풍, 백신: 파상풍(Td), 1회 요금: 36,500\n구분: 파상풍, 백신: 파상풍 · 백일해(Tdap), 1회 요금: 56,500')
+  const WAVE = sec('충격파 요금(작년)', '부위: 어깨, 집중형 한 번: 79,000원, 확산형 한 번: 52,000원\n부위: 무릎, 집중형 한 번: 81,000원, 확산형 한 번: 54,000원')
+  const HAND = sec('도수치료 요금', '도수치료 요금 (단위: 천원)\n시간: 50분, 평일: 103, 토요일: 116\n시간: 70분, 평일: 138, 토요일: 155')
+
+  it('AC-13003.7: 사정이 긴 질문도 뽑은 이름으로 그 줄을 찾는다', () => {
+    expect(priceOf('작년에 어깨 집중형 충격파 한번에 얼마 받았었죠? 보험사에서 물어봐서요', ['작년 어깨 집중형 충격파 한번'], [WAVE])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('79,000원') })
+    expect(priceOf('소견서 첨 떼는건데 얼마', ['소견서 첨'], [sec('서류', '서류: 소견서, 처음: 11,900원')])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('11,900원') })
+  })
+
+  it('AC-13003.8: 뽑은 이름이 메뉴얼에 없으면 닮은 줄이 있어도 금액을 말하지 않는다', () => {
+    const got = priceOf('열나는 손님이 독감 주사 맞고 싶다는데 얼마예요', ['독감 주사'], [sec('예방 주사 가격', [LUNG, ZOSTER].join('\n'))])
+    expect(got).toEqual({ kind: 'none', answer: '현재 매뉴얼에서 독감 주사 가격을 확인하지 못했습니다.', cites: [] })
+  })
+
+  it('AC-13003.7: 조건은 AI가 빠뜨려도 질문 전체에서 본다', () => {
+    const got = priceOf('토욜에 도수 50분 받고 싶다고 하시는데 얼마에요', ['도수 50분'], [HAND])
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('116천 원') })
+    expect(got!.answer).not.toContain('103')
+    const other = priceOf('도수 40분 하고 싶대요 얼마에요', ['도수'], [HAND])
+    expect(other).toMatchObject({ kind: 'none', cites: [] })
+    expect(other!.answer).not.toMatch(/103|138/)
+  })
+
+  it('AC-13003.7: 이름에 붙은 말을 AI가 빠뜨리면 질문에서 채운다', () => {
+    const cast = sec('깁스', '품목: 깁스, 금액: 3만 원\n품목: 깁스 신발, 금액: 1만 5천 원')
+    expect(priceOf('다리 다친 분이 깁스 신발 달라는데 얼마예요', ['깁스'], [cast])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('1만 5천') })
+    const none = priceOf('다리 다친 분이 깁스 커버 달라는데 얼마예요', ['깁스'], [cast])
+    expect(none!.answer).not.toMatch(/3만|1만/)
+  })
+
+  it('AC-13003.7: 이름 옆의 움직임 말은 이름에 붙이지 않는다', () => {
+    const book = sec('서류', '서류: 통원확인서, 다시 떼기: 800원')
+    expect(priceOf('저번에 떼간 통원확인서 잃어버려서 다시 뽑아달래 얼마받아', ['통원확인서'], [book])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('800원') })
+    const visit = sec('방문 주사', '품목: 방문 주사, 토요일: 59,500원')
+    expect(priceOf('집에 가서 주사 놔드리기로 했는데 얼마예요', ['주사'], [visit])!.answer).not.toContain('놔드리')
+  })
+
+  it('AC-13003.7: 두 말이 한 이름이면 나누지 않고, 이름이 둘이면 하나씩 답한다', () => {
+    const one = priceOf('손주 본다고 파상풍이랑 백일해 같이 된 주사 맞겠대요 얼마에요', ['파상풍이랑 백일해 같이 된 주사'], [VACCINE])
+    expect(one).toMatchObject({ kind: 'answer', answer: expect.stringContaining('56,500원') })
+    expect(one!.answer).not.toContain('36,500')
+    expect(ask('파상풍이랑 백일해 같이 된 주사 얼마에요', VACCINE)!.answer).not.toContain('36,500')
+    const two = priceOf('어머님이 독감이랑 파상풍 주사 맞고 싶다는데 얼마에요', ['독감', '파상풍 주사'], [VACCINE])
+    expect(two!.answer).toContain('42,500원')
+  })
+
+  it('AC-13003.7: 이름에 기호가 있어도 질문에서 그 이름을 찾는다', () => {
+    const film = sec('영상 출력', '품목: X-ray 필름, 금액: 7,300원')
+    for (const name of ['X-ray 필름', 'X-ray (필름)', 'X-ray 필름+CD?'])
+      expect(() => priceOf('환자분이 X-ray 필름 달라는데 얼마예요', [name], [film])).not.toThrow()
+    expect(priceOf('환자분이 X-ray 필름 달라는데 얼마예요', ['X-ray 필름'], [film])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('7,300원') })
+  })
+
+  it('AC-13003.7: 조건만 뽑은 것은 이름으로 치지 않고 나머지 이름으로 찾는다', () => {
+    const got = priceOf('평일에 도수 70분짜리 받으면 얼마인가요?', ['평일', '도수 70분짜리'], [HAND])
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('138천 원') })
+    expect(got!.answer).not.toMatch(/103|116|155/)
+    expect(priceOf('평일에 받으면 얼마인가요', ['평일'], [HAND])).toBeNull()
+  })
+
+  it('AC-13003.9: 처음 하는 일의 값으로 두 번째를 답하지 않는다', () => {
+    const book = sec('수술 날짜 바꾸기', '수술 날짜를 처음 바꾸는 것은 돈을 받지 않는다. 두 번째 바꾸는 것부터는 3만 3천 원을 받는다.')
+    const got = priceOf('수술 날짜 바꾼 분인데 또 바꾸고 싶대요 얼마 받아요', ['수술 날짜'], [book])
+    expect(got?.answer ?? '').not.toContain('처음 바꾸는 것은 돈을 받지 않는다.”')
+  })
+
+  it('AC-13003.8: 금액 없이 그 값을 어떻게 말할지 적은 문장이 있으면 그 문장을 보인다', () => {
+    const book = sec('자동차 사고', '합의금이 얼마가 맞냐고 물으면 모른다고 하고 안내지를 준다. 폐렴 주사는 9만 원이다.')
+    const got = priceOf('교통사고 환자가 합의금 얼마가 맞냐고 묻는데 뭐라고 해요', ['합의금'], [book])
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('모른다고 하고 안내지를 준다') })
+    expect(got!.answer).not.toContain('9만')
+    expect(priceOf('독감 주사 맞고 싶다는데 얼마예요', ['독감 주사'], [sec('독감', '독감 주사는 10월부터 놓는다. 폐렴 주사 값은 원장님이 정한다.')])).toMatchObject({ kind: 'none' })
+  })
+
+  it('AC-13003.7: 뽑은 이름이 없으면 AI가 글을 읽게 넘긴다', () => {
+    expect(priceOf('거동이 안 되는 분인데 얼마 받아요', [], [VACCINE])).toBeNull()
+    expect(priceOf('독감 주사 며칠 전에 말해야 하고 얼마예요', ['독감 주사'], [VACCINE])).toBeNull()
+  })
+
+  it('AC-13003.7: 이름과 조건만 적은 짧은 질문은 AI 없이 코드가 읽은 것을 믿는다', () => {
+    expect(isPlainAsk('독감 주사 값?', [VACCINE])).toBe(true)
+    expect(isPlainAsk('토욜 도수 50분 얼마임', [HAND])).toBe(true)
+    expect(isPlainAsk('소견서 첨 떼는건데 얼마', [VACCINE])).toBe(false)
+    expect(isPlainAsk('독감 예방접종 얼마에요? 지금 전화 와있어요', [VACCINE])).toBe(false)
+  })
+})
+
+describe('AC-13003.7 표에서 무엇이 이름인가', () => {
+  it('AC-13003.7: 묶음 칸 다음 칸이 이름이다(구분 | 백신)', () => {
+    const book = sec('백신 요금', '구분: 호흡기, 백신: 독감, 1회 요금: 42,500, 비고: 10월부터 놓는다\n구분: 호흡기, 백신: 폐렴구균 13가, 1회 요금: 133,000')
+    expect(ask('독감 예방접종 얼마에요', book)).toMatchObject({ kind: 'answer', answer: expect.stringMatching(/^독감 1회 요금은 42,500원/) })
+  })
+
+  it('AC-13003.7: 단위를 적은 표 이름은 금액이 아니고, 금액에는 그 단위를 붙인다', () => {
+    const book = sec('도수치료 요금', '도수치료 요금 (단위: 천원)\n시간: 50분, 평일: 103, 토요일: 116')
+    expect(ask('토욜 도수 50분 얼마임', book)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('116천 원') })
+    expect(ask('도수 20분 얼마', book)!.answer).not.toContain('단위')
+  })
+
+  it('AC-13003.7: 괄호 안이 딴 이름이면 그 이름으로 물어도 같은 항목이고, 부위나 종류면 아니다', () => {
+    expect(ask('인바디 얼마에요', sec('검사', '검사: 체성분 검사(인바디), 요금: 9,400원'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('9,400원') })
+    expect(ask('손목 얼마에요', sec('검사', '검사: 골밀도 검사(손목), 요금: 23,500원'))!.answer).not.toContain('23,500')
+  })
+
+  it('AC-13003.7: 쉼표 없는 작은 금액도 같은 열의 금액이고, 표 앞 설명에 적은 단위를 쓴다', () => {
+    const row = '서류: 진료확인서, 발급: 3,100, 재발급: 1,100\n서류: 통원확인서, 발급: 2,700, 재발급: 800'
+    for (const body of [row, `(단위: 원) 발급은 처음 떼는 값이다.\n${row}`]) {
+      const got = ask('통원확인서 재발급 얼마', sec('서류 떼는 값', body))
+      expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('800원') })
+      expect(got!.answer).not.toContain('2,700')
+    }
+    // 번호 · 시간 칸의 숫자는 금액이 아니다
+    expect(ask('통원확인서 얼마', sec('서류', '서류: 통원확인서, 번호: 12, 발급: 2,700'))!.answer).not.toContain('12원')
+  })
+
+  it('AC-13003.7: 그 뒤의 돈을 적은 다음 문장도 함께 보인다(앞 문장만 보이면 안 받는다고 읽힌다)', () => {
+    const got = ask('도수 취소 얼마 받아요', sec('도수 예약 취소', '도수 취소는 전날 오후 5시까지 돈을 받지 않는다. 그 뒤에 취소하면 취소 수수료 1만 8천 원을 받는다.'))
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('1만 8천 원') })
+  })
+
+  it('AC-13003.7: 일대일은 1:1과 같은 말이고 1:1과 2:1은 다른 항목이다', () => {
+    const book = sec('운동치료', '수업: 1:1 운동치료, 한 번: 83,000원\n수업: 2:1 운동치료, 한 번: 55,000원')
+    const got = ask('일대일 운동 얼마예요?', book)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('83,000원') })
+    expect(got!.answer).not.toContain('55,000')
+  })
+})
+
+describe('AC-13003.7 settle: 통째로 읽은 답과 이름으로 찾은 답 견주기', () => {
+  const told = (answer: string, id = 's') => ({ kind: 'answer' as const, answer, cites: [{ id, quotes: [answer] }] })
+  const none = { kind: 'none' as const, answer: '현재 매뉴얼에서 독감 가격을 확인하지 못했습니다.', cites: [] }
+
+  it('AC-13003.7: 같으면 그 답, 한쪽이 더 넓으면 좁은 쪽이다', () => {
+    expect(settle(told('독감: 4만 원'), told('독감 가격은 4만 원이에요.'))).toEqual(told('독감: 4만 원'))
+    expect(settle(told('파상풍: 3만 원\n백일해: 5만 원'), told('백일해: 5만 원'))).toEqual(told('백일해: 5만 원'))
+    expect(settle(told('백일해: 5만 원'), told('파상풍: 3만 원\n백일해: 5만 원'))).toEqual(told('백일해: 5만 원'))
+  })
+
+  it('AC-13003.7: 어긋나면 금액을 말하지 않는다', () => {
+    expect(settle(told('독감: 4만 원'), told('폐렴: 13만 원'))).toEqual({ kind: 'none', answer: '현재 매뉴얼에서 물어보신 가격을 확인하지 못했습니다.', cites: [] })
+    expect(settle(told('폐렴: 13만 원'), none)).toEqual(none)
+  })
+
+  it('AC-13003.7: 한쪽만 있으면 그것이다', () => {
+    expect(settle(none, told('독감: 4만 원'))).toEqual(told('독감: 4만 원'))
+    expect(settle(told('독감: 4만 원'), null)).toEqual(told('독감: 4만 원'))
+    expect(settle(null, none)).toEqual(none)
+    expect(settle(null, null)).toBeNull()
+  })
+
+  it('AC-13003.7: 말고 앞의 말은 이름에 붙이지 않고, 70분 짜리처럼 떨어진 말도 붙여 읽는다', () => {
+    const wave = sec('충격파 요금', '부위: 어깨, 한 번: 60,000원\n부위: 무릎, 한 번: 70,000원')
+    expect(priceOf('묶음 말고 어깨 충격파 딱 한번만 해보고 싶다는데 얼마에요', ['어깨 충격파'], [wave])).toMatchObject({ kind: 'answer', answer: expect.stringContaining('60,000원') })
+    // 값을 두 번 물으면 이름으로 줄이지 않고 통째로 읽은 답을 쓴다
+    expect(priceOf('도수 30분 한번에 얼마고 12번 끊으면 얼마에요', ['도수 30분'], [wave])).toBeNull()
   })
 })

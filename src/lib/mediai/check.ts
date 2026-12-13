@@ -106,10 +106,22 @@ export function strayNumbers(answer: string, question: string, picked: readonly 
   const source = [question, ...picked.flatMap((s) => [s.title, s.body])]
   const known = new Set(source.flatMap((text) => mentions(text).flatMap((m) => m.values)))
   const numbered = answer.replace(/^\s*\d{1,2}[.)]\s/gm, '')
-  return mentions(numbered)
+  const missing = mentions(numbered)
     .filter((m) => !m.soft && !m.values.some((v) => known.has(v)))
     .map((m) => m.raw)
+  // 12시 25분을 '12시 25시'로 적는 일이 있다. 그 숫자가 다른 단위로만 적혀 있으면 없는 시각이다
+  const told = source.map(clocked).join('\n')
+  const turned = [...numbered.matchAll(/(?<!\d)(\d+)\s?(시간|시|분)(?!의)/g)]
+    .filter(([, n, unit]) => new RegExp(`(?<![\\d,.])${n}\\s?(?:시간|시|분|일|개월|달|주|회|번)`).test(told) && !new RegExp(`(?<![\\d,.])${n}\\s?${unit}${unit === '시' ? '(?!간)' : ''}`).test(told))
+    .map(([raw]) => raw)
+  return [...missing, ...turned]
 }
+/** 12:25 → 12시 25분, 두 시 → 2시 */
+const clocked = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/(\d{1,2}):(\d{2})/g, (_, h: string, m: string) => `${Number(h)}시 ${Number(m)}분`)
+    .replace(new RegExp(`(?<![가-힣])(${Object.keys(NATIVE).sort((a, b) => b.length - a.length).join('|')})\\s?(?=시|분)`, 'g'), (_, n: string) => String(NATIVE[n]))
 
 // ── 근거 ─────────────────────────────────────────────
 

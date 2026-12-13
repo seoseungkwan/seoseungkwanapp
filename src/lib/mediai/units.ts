@@ -14,8 +14,12 @@ const NOTE_HEAD = /비고|참고|설명|메모|주의|안내|특이|알아|유�
 /** '독감과 같이 맞아도 된다'처럼 풀어 적은 칸은 이름이 아니라 비고다 */
 const isNote = ({ head, text }: Cell) => NOTE_HEAD.test(head) || (text.length > 8 && /\s/.test(text) && /(?:다|요|함|됨|음)\.?$/.test(text))
 const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|세부|치료|검사|주사|서류|시술|물품|대상|규격|재질|부위|방법|모양|형태|모델/
+/** 뒤 칸의 이름을 묶는 칸(구분: 호흡기 | 백신: 독감) */
+const GROUP_HEAD = /구분|분류|갈래|부문|계열|종류/
+const SIDE_HEAD = /걸리|담당|위치|자리|준비|보관|장소|기간|회차/
 const COUNT_HEAD = /번호|코드|전화|날|횟수|나이|수량|연령|순번|^no|소요|기간|일수|^(?:분|시간|회|매|장|층|개|장수|매수|개수|인원|부위|시간\(분\))$/i
 const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
+const THOUSANDS = /\d,\d{3}/
 const UNIT = /단위\s*[:：]?\s*([천만]?\s?원)/
 
 export type Cell = { head: string; text: string }
@@ -53,13 +57,13 @@ export function listedOf(line: string): Cell[] | null {
   return [{ head: '', text: found[1].trim() }, { head: '', text: found[2].trim() }]
 }
 
-/** 단위만 따로 적은 표의 숫자에 단위를 붙인다. 금액 칸이 아니면 null */
-function valueOf(cell: Cell, caption: string): string | null {
+/** 단위만 따로 적은 표의 숫자에 단위를 붙인다. 금액 칸이 아니면 null. heads는 다른 줄에 1,100처럼 금액을 적은 열(그 열의 800도 금액이다) */
+function valueOf(cell: Cell, caption: string, heads: ReadonlySet<string>): string | null {
   if (cell.text === '-' || cell.text === '') return null
   if (MONEY.test(cell.text)) return cell.text
   const unit = (UNIT.exec(cell.head) ?? /\((천원|만원|원)\)/.exec(cell.head) ?? UNIT.exec(caption))?.[1].replace(/\s/g, '')
   const priced = PRICE_HEAD.test(cell.head)
-  if (BARE.test(cell.text) && (priced || (unit && !COUNT_HEAD.test(cell.head)) || /\d,\d{3}/.test(cell.text))) {
+  if (BARE.test(cell.text) && (priced || (unit && !COUNT_HEAD.test(cell.head)) || THOUSANDS.test(cell.text) || (heads.has(cell.head) && !COUNT_HEAD.test(cell.head)))) {
     if (unit === undefined || unit === '원') return `${cell.text}원`
     return unit === '만원' ? `${cell.text}만 원` : `${cell.text}천 원`
   }
@@ -83,15 +87,16 @@ function setsOf(cells: readonly Cell[], values: readonly (string | null)[]): num
   return sets
 }
 
-function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], caption: string): Priced[] {
+function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], caption: string, unit: string, heads: ReadonlySet<string>): Priced[] {
   const around = [section.title, caption.replace(/\([^)]*단위[^)]*\)/g, '')].filter(Boolean).join(' | ')
-  const found = all.map((c) => (isNote(c) ? null : valueOf(c, caption)))
+  const found = all.map((c) => (isNote(c) ? null : valueOf(c, `${caption} | ${unit}`, heads)))
   return setsOf(all, found).flatMap((set): Priced[] => {
     const cells = set.map((i) => all[i])
     const values = set.map((i) => found[i])
     const keys = cells.filter((c, i) => values[i] === null && !isNote(c))
     const notes = cells.filter((c, i) => values[i] === null && isNote(c))
-    const items = keys.filter((k, at) => !PRICE_ONLY.test(k.text) && (at === 0 || ITEM_HEAD.test(k.head)))
+    const led = keys.length > 1 && GROUP_HEAD.test(keys[0].head) && !COUNT_HEAD.test(keys[1].head) && !SIDE_HEAD.test(keys[1].head)
+    const items = keys.filter((k, at) => !PRICE_ONLY.test(k.text) && (at === 0 || ITEM_HEAD.test(k.head) || (led && at === 1)))
     return cells.flatMap((cell, i): Priced[] => {
       const value = values[i]
       if (value === null || i === 0) return []
@@ -152,7 +157,8 @@ const speaks = ({ what }: { what: string }) => nounsOf(what).length > 0
 
 function pricedText(section: IndexedSection, lines: readonly string[]): Priced[] {
   return lines.flatMap((line, at): Priced[] => {
-    if (callsAi(line) || !MONEY.test(line)) return []
+    // '도수치료 요금 (단위: 천원)'의 원은 금액이 아니다
+    if (callsAi(line) || !MONEY.test(line.replace(/\([^)]*단위[^)]*\)/g, ''))) return []
     const clauses = clausesOf(line)
     const topics = clauses.map(topicOf)
     /** 마디마다 무엇의 값인지. 없으면 앞 마디의 것 */
@@ -184,21 +190,26 @@ export function pricedOf(sections: readonly IndexedSection[]): Priced[] {
   const all = sections.map(withoutOrders).flatMap((section) => {
     const out: Priced[] = []
     let captions: string[] = []
+    /** 표 앞에 '(단위: 원) 발급은 …'처럼 설명과 함께 적은 단위 */
+    let unit = ''
+    const body = section.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    const heads = new Set(body.flatMap((l) => (cellsOf(l) ?? []).filter((c) => c.head !== '' && BARE.test(c.text) && THOUSANDS.test(c.text)).map((c) => c.head)))
     let inTable = false
     let text: string[] = []
     const flush = () => {
       out.push(...pricedText(section, text))
       text = []
     }
-    for (const line of section.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    for (const line of body) {
       const cells = cellsOf(line) ?? listedOf(line)
       if (cells) {
         flush()
         inTable = true
-        out.push(...pricedRow(section, line, cells, captions.join(' | ')))
+        out.push(...pricedRow(section, line, cells, captions.join(' | '), unit, heads))
         continue
       }
       if (inTable) captions = []
+      unit = UNIT.exec(line)?.[0] ?? (inTable ? '' : unit)
       inTable = false
       captions = isCaption(line) ? [...captions, line].slice(-CAPTIONS) : []
       // '독감: 데스크에 문의'는 혼자 서는 줄이다. 다음 줄과 잇지 않는다

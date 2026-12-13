@@ -128,8 +128,9 @@ export function messagesOf(question: string, picked: readonly IndexedSection[], 
 export function readReply(raw: string): { found: boolean; answer: string; line: string } | null   // 깨진 답이면 null. line = AI가 옮겼다는 메뉴얼 문장
 export function withoutOrders(section: IndexedSection): IndexedSection; export const callsAi: (sentence: string) => boolean       // AI에게 시키는 문장 · 숨긴 글 빼기
 export const sameOf: (question: string, line: string) => ChatMessage; export const readSame: (raw: string) => boolean             // 고른 문장이 맞나 되묻기
+export const itemsOf: (question: string) => ChatMessage[]; export function readItems(raw: string, question: string): string[]     // 값을 물은 항목 이름 뽑기(3개까지, 질문에 없는 말이 든 것은 버림)
 // check.ts
-export function strayNumbers(answer: string, question: string, picked: readonly IndexedSection[]): string[]
+export function strayNumbers(answer: string, question: string, picked: readonly IndexedSection[]): string[]   // 없는 숫자, 단위만 바뀐 시각(12시 25분 → 25시)
 export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[]   // 1~2개, quotes는 원문 문장 그대로
 export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite | null                         // AI가 옮긴 문장의 원문
 export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean        // 표의 다른 줄을 섞었나
@@ -146,13 +147,17 @@ export function missing(words: readonly string[], text: string): string[]       
 export function matchTimes(question: string, near: readonly string[], year: number): 'other' | 'lacks' | 'told' | 'ok'   // 요일 · 나이 · 초/재진 · 한쪽/양쪽 · 야간 · 옛/새 값
 export function matchEvents(question: string, own: string, around: string): 'ok' | 'mild' | 'other'                      // 취소 · 재발급 · 할인 · 지원금 · 대여 …
 export const bodiesIn: (text: string) => string[]; export function otherSide(question: string, text: string): boolean      // 몸 이름 · 짝말의 다른 쪽만 있나
+export const countUp: (text: string) => string; export const measuresIn: (text: string) => { unit: string; from: number; to: number }[]   // '두 부위' → '2부위' · 셈의 폭(6장부터 → 6~)
+export const otherCount: (question: string, text: string) => boolean; export const otherShape: (question: string, text: string) => boolean   // 같은 단위의 다른 셈 · 긴 ↔ 짧은
 // units.ts — 메뉴얼에서 금액이 든 자리를 모두 '무엇의 값인가'와 함께 읽는다
 export type Priced = { section: IndexedSection; quotes: string[]; own: string; told: string; before: string; around: string; value: string; row?: { name: string; group: string; head: string; more: Cell[]; notes: Cell[] } }
 export function cellsOf(line: string): Cell[] | null; export function pricedOf(sections: readonly IndexedSection[]): Priced[]
 // price.ts
 export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null   // null = 가격 질문이 아니거나 AI에게 물어야 함
-export const priceFallback: (question: string, sections: readonly IndexedSection[]) => Verdict       // AI 답을 보낼 수 없는 가격 질문의 답
-export function ownPrice(question: string, answer: string, cites: readonly Cite[], sections: readonly IndexedSection[]): Cite[] | null   // AI가 말한 금액이 물은 항목의 줄에 있으면 그 줄만, 아니면 null
+export function isPlainAsk(question: string, sections: readonly IndexedSection[]): boolean           // 이름과 조건만 적은 짧은 질문(코드가 읽은 것을 그대로 믿는다)
+export function priceOf(question: string, items: readonly string[], sections: readonly IndexedSection[]): Verdict | null   // AI가 뽑은 이름으로 줄을 맞춰 읽는다. null = AI가 글을 읽어야 함
+export const priceFallback: (question: string, sections: readonly IndexedSection[], items?: readonly string[]) => Verdict       // AI 답을 보낼 수 없는 가격 질문의 답
+export function ownPrice(question: string, answer: string, cites: readonly Cite[], sections: readonly IndexedSection[], items?: readonly string[]): Cite[] | null   // AI가 말한 금액이 물은 항목의 줄에 있으면 그 줄만, 아니면 null
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
 export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[], shape?: 'reply' | 'same'): Promise<string> }
@@ -166,12 +171,18 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
 - 되묻기: 답할 때마다 고른 문장이 물은 일이 맞는지 앞 대화에 이어 한 번 되묻는다(작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것으로 답하는 일이 있다. 이어 물어서 몇 초만 더 걸린다). 아니라고 하거나 되묻다 AI가 멈추면 `check`.
-- 가격 질문(`item.ts` · `units.ts` · `price.ts`): AI를 부르기 전에 코드가 먼저 본다. **물은 말이 모두 근거에 있고, 근거 이름에 묻지 않은 말이 없고, 조건 · 일이 맞을 때만** 값을 말한다. 하나라도 어긋나면 금액 없이 되묻거나 확인하지 못했다고 한다.
+- 가격 질문(`item.ts` · `units.ts` · `price.ts`) 차례: ① 이름과 조건만 적은 짧은 질문(`isPlainAsk`)이면 코드가 그대로 읽은 답 · 되묻기 · 못 찾음(AI 안 부름) ② 사정이나 부탁이 섞인 질문이면 로컬 AI가 **항목 이름만** 질문에서 뽑고(`itemsOf`, 줄도 금액도 보여 주지 않는다) 코드가 그 이름으로 줄을 맞춘다 ③ 코드가 질문을 통째로 읽은 답과 이름으로 찾은 답을 견준다(`settle`): 한쪽 금액이 다른 쪽 안에 들면 좁은 쪽, 어긋나면 금액 없이 '확인하지 못했습니다' ④ 이름을 못 뽑았거나 다른 것도 함께 물었거나 글이 여러 꼭지에 흩어졌으면 AI가 글을 읽고 코드가 금액을 검사한다. 사정을 말로 푸는 일은 규칙으로 안 된다(닮은 항목 시험 2차에서 처음 보는 말투의 절반을 보류했다). 작은 모델은 이름은 잘 뽑지만 없는 항목에 닮은 줄을 맞다고 하므로, 줄을 맞추는 일은 맡기지 않는다.
+  - AI가 뽑은 이름은 질문에 있는 말이어야 하고, 질문에서 그 이름에 빈칸만 두고 붙은 이름 말(`깁스` ← `깁스 신발`)을 AI가 빠뜨렸으면 코드가 채운다. 요일 · 나이 · 셈 · 취소 같은 조건은 AI가 빠뜨려도 되게 질문 전체에서 코드가 본다.
+  - 맞추는 법: **물은 말이 모두 근거에 있고, 근거 이름에 묻지 않은 말이 없고, 조건 · 일이 맞을 때만** 값을 말한다. 하나라도 어긋나면 금액 없이 되묻거나 확인하지 못했다고 한다.
   - 질문 읽기(`item.ts`): 낱말마다 값 말 · 부탁 · 사람 · 움직임 말 · 셈(60분) · 조건(토요일 · 어린이) · 일(취소 · 재발급) · 항목으로 가른다. 어느 것인지 모르는 말은 항목으로 남긴다(버리면 다른 항목의 값으로 답한다). 같은 말 표(독감=인플루엔자, 엑스레이=X-ray …)로 하나로 맞춘다. 움직임 말로 이어진 앞 사정(`허리 아파서 온 분인데`)은 따로 두고, 사정의 말까지 맞는 자리가 있으면 그것을 먼저 쓴다.
   - 금액 자리(`units.ts`): 표는 금액 칸 하나, 글은 금액이 든 마디 하나가 자리 하나다. 표 자리는 항목 칸 · 묶음 칸 · 열 이름 · 단위 · 나머지 칸 · 비고를 함께 갖고, 옆으로 되풀이되는 표와 줄 가격표도 읽는다. 글의 마디는 `무엇은`을 이름으로 갖고, 스스로 말하지 않을 때만 앞 마디나 앞 문장 둘까지에서 이름을 가져온다. 한 문장에 두 항목이 있으면 그 마디만 근거다.
   - 견주기(`price.ts` `fit`): 붙은 낱말(`독감주사`)은 두 글자 넘는 조각으로 나눠 모두 있어야 한다. 이름이 제목에만 있으면 같은 제목의 다른 줄이 그 이름을 따로 갖지 않을 때만 그 줄의 것이다. 갈래(주사 · 검사 · 치료)가 다르면 이름이 같아도 다른 항목이다.
+  - 이름이 닿아도 다른 줄로 보는 것: 몸 이름이 다름(목 ↔ 손목), 셈이 다름(`otherCount` — 한 부위 ↔ 두 부위, 13가 ↔ 23가, 한 번 ↔ 12회권), 모양이 다름(`otherShape` — 긴 ↔ 짧은, 단단한 ↔ 부드러운), 직원 값 ↔ 환자 값, 시간을 바꾸거나 취소할 때의 값 ↔ 보통 값. 종류 칸(`밴드형` · `어깨`)만 닿으면 어느 품목인지 되묻는다. `맞춤` · `일반`처럼 꾸미는 말만 남으면 그 이름을 붙여 답한다.
+  - 물은 양(3시간 · 12장)이 줄 이름에 없으면, 같은 단위로 적힌 규칙(`30분마다` · `1장에` · `2시간까지`)이 있을 때만 그 규칙을 그대로 보인다. 곱하거나 더해서 새 금액을 만들지 않는다.
+  - `받지 않는다` · `무료`도 값이다. 다만 조건이 붙은 문장(`산재 환자에게는 받지 않는다`)은 값 뒤에 함께 보인다.
+  - `한 번에 얼마고 12번 끊으면 얼마`처럼 둘째 물음에 항목 말이 없으면 앞 항목을 이어받는다. 이어받은 물음의 값을 못 찾으면 AI에게 넘긴다.
   - 맞은 자리가 여럿이면 조건을 붙여 6개까지 함께 보이고, 넘거나 종류가 갈리면 `ask`. 맞은 자리가 없고 묻지 않은 말이 남는 것만 있으면 `ask`, 그것도 없으면 `none`.
-  - AI에게 가는 가격 질문은 셋뿐이다: 다른 것(며칠 · 언제 · 어디)도 함께 물음 · 항목 말이 없음(`안 왔는데 얼마 받아요`) · 맞은 글이 여러 꼭지에 흩어짐. 그 답의 금액이 물은 항목의 자리에 없거나(`ownPrice`가 null) 다른 검사에 걸리거나 AI가 못 찾았다고 하면 `priceFallback`의 답을 보낸다.
+  - AI가 글을 읽어 답하는 가격 질문(④)은 셋뿐이다: 다른 것(며칠 · 언제 · 어디)도 함께 물음 · 항목 말이 없음(`안 왔는데 얼마 받아요`) · 맞은 글이 여러 꼭지에 흩어짐. 그 답의 금액이 물은 항목의 자리에 없거나(`ownPrice`가 null) 다른 검사에 걸리거나 AI가 못 찾았다고 하면 `priceFallback`의 답을 보낸다.
   - 가격을 묻지 않은 질문의 답에 금액이 있으면 그 금액 줄에 물은 말이 하나는 있어야 한다.
   - 표 줄은 금액 칸을 코드가 읽어 그대로 적고(비고 칸도 함께), 문장은 고쳐 쓰지 않고 따옴표로 보인다.
 - 짝말 검사(`item.ts` `otherSide`): 질문에 든 짝말이 AI가 기댄 문장에 없고 그 짝의 다른 쪽이 있으면 `check`.
