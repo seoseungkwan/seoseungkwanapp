@@ -13,6 +13,7 @@ import { ClinicGate, LoadState } from './LoadState'
 import { DataTable } from './DataTable'
 import { NumberField, TextField, useSave } from './fields'
 import { Dialog } from './Dialog'
+import { GoLink } from './GoLink'
 import { ClinicPicker, PeriodPicker } from './pickers'
 
 const TODAY = '2026-12-13'
@@ -181,5 +182,28 @@ describe('적는 칸 · 창', () => {
     rerender(<Dialog title="과제 적기" onClose={close} busy><p>몸</p></Dialog>)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(close).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('다른 화면으로 넘기기', () => {
+  it('AC-13210.4: 누르면 그 의원을 고르고 볼 과제 · 적을 과제를 함께 넘긴다. 받은 쪽은 한 번만 쓴다', async () => {
+    function Take() {
+      const { picked, handoff, give } = useConsulting()
+      return <button type="button" onClick={() => give(null)}>{`${picked?.name} ${handoff?.task ?? '없음'}`}</button>
+    }
+    render(
+      <ConsultingProvider today={TODAY} store={fakeStore({ clinics: [A, B], today: TODAY, series: seriesOf })}>
+        <GoLink href="/consulting/work" clinicId="b" hand={{ task: 't9' }}>과제 보기</GoLink>
+        <Take />
+      </ConsultingProvider>,
+    )
+    await screen.findByText('가나정형외과 없음')
+    const link = screen.getByRole('link', { name: '과제 보기' })
+    expect(link.getAttribute('href')).toBe('/consulting/work')
+    link.addEventListener('click', (e) => e.preventDefault())
+    fireEvent.click(link)
+    const take = screen.getByRole('button', { name: '다라통증의학과 t9' })
+    fireEvent.click(take)
+    expect(screen.getByRole('button', { name: '다라통증의학과 없음' })).toBeTruthy()
   })
 })

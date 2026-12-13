@@ -27,6 +27,8 @@ type ById<T> = Readonly<Record<string, T>>
 type Held = { series: ById<ClinicSeries>; facts: ById<ClinicFacts>; months: ById<MonthBoard[]> }
 export type Period = { range: DateRange; compare: Compare }
 export type LongState = 'loading' | 'ready' | 'failed'
+/** 다른 화면에 넘기는 것: 볼 과제 · 볼 방문 · 새로 적을 과제의 첫 값. 받은 화면이 쓰고 give(null)로 비운다 */
+export type Handoff = { task?: string; visit?: string; draft?: Partial<TaskDraft> & Pick<TaskDraft, 'clinicId' | 'title'> }
 type Status = 'loading' | 'ready' | 'failed' | 'missing'
 
 export type Consulting = {
@@ -55,6 +57,8 @@ export type Consulting = {
   needLong: (id: string) => void
   save: ReturnType<typeof makeSave>
   badge: ConsultingBadge
+  handoff: Handoff | null
+  give: (hand: Handoff | null) => void
   memory: Map<string, Promise<unknown>>
 }
 
@@ -260,11 +264,12 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
     const n = book.tasks.filter((t) => t.status !== 'done' && t.status !== 'dropped' && t.due !== null && t.due <= last).length
     return n > 0 ? { '/consulting/work': n } : {}
   }, [book.tasks, today])
+  const [handoff, give] = useState<Handoff | null>(null)
   const picked = list.find((c) => c.id === pickedId) ?? list.find((c) => c.own) ?? list[0] ?? null
 
   const value: Consulting = {
     today, store, status, clinics: list, inputs, health, reading, failed, monthsFailed, notesFailed, retry, notes: book,
-    picked, pick: setPickedId, period, setPeriod, long, needLong, save, badge, memory,
+    picked, pick: setPickedId, period, setPeriod, long, needLong, save, badge, handoff, give, memory,
   }
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
