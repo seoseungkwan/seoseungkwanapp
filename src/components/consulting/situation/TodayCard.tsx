@@ -36,7 +36,7 @@ export function TodayCard({ data, noted, why }: { data: SituationInput; noted: b
       ) : (
         <>
           {list.length === 0 ? <Empty title="오늘 할 일이 없어요" text="업무관리에서 방문 예정이나 과제 기한을 적으면 여기에 나와요." /> : null}
-          <ul>
+          <ul className="list-none">
             {list.slice(0, MOST).map((item) => (
               <li key={item.id} className="border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
                 <p className="flex items-center gap-2 text-small text-st-muted">
@@ -56,7 +56,7 @@ export function TodayCard({ data, noted, why }: { data: SituationInput; noted: b
           {rest.length > 0 ? (
             <div className="mt-4 border-t border-st-line pt-4">
               <p className="text-small font-semibold text-st-ink">기한이 남은 과제 {rest.length}건</p>
-              <ul className="mt-2 grid gap-2">
+              <ul className="list-none mt-2 grid gap-2">
                 {rest.slice(0, 5).map((t) => (
                   <li key={t.id} className="text-small text-st-ink-2">
                     <GoLink href="/consulting/work" clinicId={t.clinicId} hand={{ task: t.id }} look="row">

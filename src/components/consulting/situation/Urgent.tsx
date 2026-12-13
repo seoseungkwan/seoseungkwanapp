@@ -20,7 +20,7 @@ export function Urgent() {
       {list.length === 0 ? (
         <Empty title="지금 급한 의원이 없어요" text="정해 둔 기준을 넘은 의원이 없어요. 아래 표에서 의원마다 숫자를 볼 수 있어요." />
       ) : (
-        <ol>
+        <ol className="list-none">
           {list.map((h, i) => {
             const clinic = clinics.find((c) => c.id === h.id)!
             const top = h.signals[0]!

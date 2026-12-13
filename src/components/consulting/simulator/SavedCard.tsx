@@ -65,7 +65,7 @@ export function SavedCard({ clinicId, state, baseline, onOpen }: { clinicId: str
           <Empty title={notesFailed ? '저장한 시나리오를 읽지 못했어요' : '저장한 시나리오가 없어요'} text={notesFailed ? '위의 [다시 불러오기]를 눌러 주세요.' : '가정을 켜고 이름을 붙여 저장하면 여기에 모여요.'} />
         </div>
       ) : (
-        <ul className="mt-4">
+        <ul className="list-none mt-4">
           {list.map((one) => {
             const on = picked.includes(one.id)
             return (

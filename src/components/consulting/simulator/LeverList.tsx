@@ -35,7 +35,7 @@ export function LeverList({ levers, onSet, onClear }: { levers: LeverValues; onS
         {LEVER_GROUPS.map((group) => (
           <div key={group.id}>
             <SubTitle>{group.name}</SubTitle>
-            <ul className="mt-1">
+            <ul className="list-none mt-1">
               {LEVERS.filter((l) => l.group === group.id).map((lever) => (
                 <LeverItem key={lever.id} lever={lever} values={levers[lever.id] ?? null} onToggle={() => toggle(lever)} onChange={(values) => onSet(lever.id, values)} />
               ))}

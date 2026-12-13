@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addDays } from '@/lib/analytics/dates'
+import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
+import { buildReport } from '@/lib/consulting/report'
+import type { Clinic, ConsultNotes, ReportBody, SavedReport } from '@/types/consulting'
+import { ConsultingProvider } from '../provider'
+import type { ConsultingStore } from '../store'
+import { fakeStore, makeTask, NO_NOTES } from '../testStore'
+import { ReportScreen } from './ReportScreen'
+
+// 보고서 화면(spec consulting REQ-13219). 숫자는 지어낸 것이다
+
+const TODAY = '2026-12-13'
+const CLINICS: Clinic[] = ['가나정형외과', '다라의원', '마바의원', '사아의원', '자차의원'].map((name, i) => ({ id: 'abcde'[i]!, name, own: i === 0, region: '부산' }))
+const series = (id: string, from: string) => {
+  const size = { a: 1, b: 1.1, c: 0.9, d: 1.05, e: 0.95 }[id] ?? 1
+  return makeSeries({ id, from, to: addDays(TODAY, -1), day: (d) => ({ visits: Math.round(100 * size * (id === 'a' && d >= '2026-11-01' ? 0.7 : 1)), fresh: 10, revenue: 5_000_000 * size * (id === 'a' && d >= '2026-11-01' ? 0.7 : 1), cohort: 10, back7: 3, back14: 4, back30: 6 }) })
+}
+type Saved = Parameters<ConsultingStore['saveReport']>[0]
+const draw = (notes: Partial<ConsultNotes> = {}, over: Partial<ConsultingStore> = {}) =>
+  render(
+    <ConsultingProvider today={TODAY} store={fakeStore({ clinics: CLINICS, today: TODAY, series, facts: (id) => makeFacts({ id }), notes: { ...NO_NOTES, tasks: [makeTask({ title: '안내 문자 보내기', due: '2026-12-20' })], ...notes }, over })}>
+      <ReportScreen today={TODAY} />
+    </ConsultingProvider>,
+  )
+const paper = () => screen.findByRole('article', { name: /경영 보고서/ })
+
+beforeEach(() => {
+  vi.stubGlobal('print', vi.fn())
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('보고서', () => {
+  it('AC-13219.1: 의원과 지난달이 골라져 있고 AI 없이 보고서가 바로 채워진다', async () => {
+    draw()
+    const doc = await paper()
+    expect(doc.textContent).toContain('가나정형외과 2026년 11월 경영 보고서')
+    for (const name of ['핵심 요약', '11월 숫자', '중요한 문제', '매출이 달라진 까닭(추정)', '더 확인할 것', '개선 방법(급한 차례)', '12월에 할 일', '지난 과제', '근거 숫자']) expect(within(doc).getByRole('heading', { name })).toBeTruthy()
+    expect(doc.textContent).toContain('안내 문자 보내기')
+    fireEvent.change(screen.getByLabelText('보고서 달'), { target: { value: '2026-10' } })
+    expect((await paper()).textContent).toContain('2026년 10월 경영 보고서')
+  })
+  it('AC-13219.2: 원장님용으로 바꾸면 다른 의원 이름과 예상 질문이 사라진다', async () => {
+    draw()
+    const doc = await paper()
+    expect(doc.textContent).toContain('다라의원')
+    expect(within(doc).getByRole('heading', { name: '원장님 예상 질문과 답' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '원장님용' }))
+    const owner = await paper()
+    for (const name of ['다라의원', '마바의원', '부장용', '예상 질문']) expect(owner.textContent).not.toContain(name)
+  })
+  it('AC-13219.3: 글을 고치고 줄을 뺀 뒤 저장하면 고친 그대로 남고, 근거에 없는 숫자를 적으면 알려 준다', async () => {
+    const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
+    draw({}, { saveReport })
+    await paper()
+    fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
+    const first = screen.getByLabelText('핵심 요약 1번째 글')
+    fireEvent.change(first, { target: { value: '11월은 공사 때문에 환자분이 적었어요. 88% 회복했어요' } })
+    expect(screen.getByText(/근거 표에 없는 숫자/).textContent).toContain('88')
+    fireEvent.change(first, { target: { value: '11월은 공사 때문에 환자분이 적었어요' } })
+    expect(screen.queryByText(/근거 표에 없는 숫자/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '핵심 요약 2번째 줄 빼기' }))
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(saveReport).toHaveBeenCalledTimes(1))
+    const sent = saveReport.mock.calls[0]![0]
+    expect(sent).toMatchObject({ clinicId: 'a', month: '2026-11', audience: 'internal', ai: false, title: '가나정형외과 2026년 11월 경영 보고서' })
+    const summary = sent.body.sections.find((s) => s.id === 'summary')!
+    expect(summary.items[0]!.text).toBe('11월은 공사 때문에 환자분이 적었어요')
+    expect(summary.items.some((i) => i.id === 'sum:perDay')).toBe(false)
+    expect(await screen.findByText('저장했어요')).toBeTruthy()
+  })
+  it('AC-13219.3: 저장한 보고서는 그때 숫자 그대로 다시 열리고 지울 수 있다', async () => {
+    const old: ReportBody = { ...buildReport({ input: { clinic: CLINICS[0]!, series: series('a', '2025-10-01'), facts: null, months: [], info: null, costs: [], today: TODAY }, others: [], tasks: [], month: '2026-09', audience: 'owner' }), title: '그때 보고서' }
+    const head = { id: 'r1', clinicId: 'a', month: '2026-09', audience: 'owner' as const, title: '그때 보고서', ai: false, createdAt: '2026-10-02T01:00:00Z' }
+    const deleteReport = vi.fn(async () => {})
+    const report = vi.fn(async () => ({ ...head, body: { ...old, sections: [{ id: 'summary', kind: 'summary' as const, title: '핵심 요약', items: [{ id: 'x', text: '그때 적은 글', refs: [] }] }] } }))
+    draw({ reports: [head, { ...head, id: 'r2', clinicId: 'b', title: '남의 보고서' }] }, { report, deleteReport })
+    await paper()
+    const saved = screen.getByRole('region', { name: '저장한 보고서' })
+    expect(saved.textContent).not.toContain('남의 보고서')
+    fireEvent.click(within(saved).getByRole('button', { name: /그때 보고서 열기/ }))
+    expect(await screen.findByText('그때 적은 글')).toBeTruthy()
+    expect(report).toHaveBeenCalledWith('r1')
+    fireEvent.click(screen.getByRole('button', { name: '새로 만든 것 보기' }))
+    expect(screen.queryByText('그때 적은 글')).toBeNull()
+    fireEvent.click(within(saved).getByRole('button', { name: /그때 보고서 지우기/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '지우기' }))
+    await waitFor(() => expect(deleteReport).toHaveBeenCalledWith('r1'))
+  })
+  it('AC-13219.4: [PDF로 저장]은 보고서만 담은 A4 인쇄 창을 열고, 줄과 그림이 쪽 사이에서 잘리지 않게 표시한다', async () => {
+    let seen = ''
+    vi.stubGlobal('print', vi.fn(() => (seen = `${document.title}|${document.body.className}`)))
+    draw()
+    const doc = await paper()
+    expect(doc.closest('[data-board-preview]')).toBeTruthy()
+    expect(doc.querySelectorAll('[data-board-card]').length).toBeGreaterThan(8)
+    expect(doc.querySelector('.break-after-page')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
+    fireEvent.click(screen.getByRole('button', { name: 'PDF로 저장' }))
+    await waitFor(() => expect(seen).toContain('board-print'))
+    expect(seen).toContain('가나정형외과 2026년 11월 경영 보고서')
+    expect(screen.queryByLabelText('핵심 요약 1번째 글')).toBeNull()
+  })
+})

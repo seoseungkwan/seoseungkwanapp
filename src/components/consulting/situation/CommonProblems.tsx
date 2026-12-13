@@ -16,7 +16,7 @@ export function CommonProblems() {
       {list.length === 0 ? (
         <Empty title="함께 나타난 문제가 없어요" text="같은 신호가 두 곳 넘게, 숫자가 있는 의원의 30% 넘게 나오면 여기에 묶여요." />
       ) : (
-        <ul>
+        <ul className="list-none">
           {list.map((p) => (
             <li key={p.kind} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
               <span className="text-body font-semibold text-st-ink">{p.title}</span>

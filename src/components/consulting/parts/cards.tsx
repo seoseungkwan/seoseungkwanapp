@@ -182,18 +182,21 @@ export function SignalItem({ signal, clinic, actions, open: startOpen = false }:
         </span>
       </div>
       <p className="mt-1 text-body text-st-ink-2">{signal.detail}</p>
-      <div id={id} hidden={!open} className="mt-3 grid grid-cols-2 gap-x-8 gap-y-3 border-t border-st-line pt-3">
-        <div className="min-w-0">
-          <Evidence rows={signal.evidence} />
-          <p className="mt-2 text-caption text-st-muted">기준: {signal.rule}</p>
-          {signal.won !== null && signal.won > 0 ? <p className="text-caption text-st-muted">금액은 지금 흐름이 한 달 이어질 때의 추정이에요.</p> : null}
+      {/* hidden과 grid를 한 칸에 두면 grid가 이겨 늘 펼쳐진다 → 감추는 칸은 바깥에 따로 */}
+      <div id={id} hidden={!open}>
+        <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-3 border-t border-st-line pt-3">
+          <div className="min-w-0">
+            <Evidence rows={signal.evidence} />
+            <p className="mt-2 text-caption text-st-muted">기준: {signal.rule}</p>
+            {signal.won !== null && signal.won > 0 ? <p className="text-caption text-st-muted">금액은 지금 흐름이 한 달 이어질 때의 추정이에요.</p> : null}
+          </div>
+          <dl className="min-w-0 text-small text-st-ink-2">
+            <dt className="font-semibold text-st-ink">여쭤볼 것</dt>
+            <dd>{signal.ask}</dd>
+            <dt className="mt-2 font-semibold text-st-ink">먼저 해 볼 것</dt>
+            <dd>{signal.tip}</dd>
+          </dl>
         </div>
-        <dl className="min-w-0 text-small text-st-ink-2">
-          <dt className="font-semibold text-st-ink">여쭤볼 것</dt>
-          <dd>{signal.ask}</dd>
-          <dt className="mt-2 font-semibold text-st-ink">먼저 해 볼 것</dt>
-          <dd>{signal.tip}</dd>
-        </dl>
       </div>
     </article>
   )

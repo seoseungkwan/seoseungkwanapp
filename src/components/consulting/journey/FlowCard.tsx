@@ -9,7 +9,7 @@ export function FlowCard({ funnel }: { funnel: Journey['funnel'] }) {
   if (missing(funnel)) return <Panel title="신환이 어디서 끊기나요"><WhyLine>{funnel.why}</WhyLine></Panel>
   return (
     <Panel title="신환이 어디서 끊기나요" desc={funnel.worst?.text}>
-      <ol className="grid grid-cols-4 gap-x-8">
+      <ol className="list-none grid grid-cols-4 gap-x-8">
         {funnel.steps.map((step, i) => (
           <StepItem key={step.id} step={step} first={i === 0} worst={funnel.worst?.id === step.id} />
         ))}

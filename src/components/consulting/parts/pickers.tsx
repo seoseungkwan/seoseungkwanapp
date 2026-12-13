@@ -64,7 +64,7 @@ export function ClinicPicker() {
             }}
             className={ds.input}
           />
-          <ul role="listbox" id={listId} aria-label="의원" className="mt-2 max-h-80 overflow-y-auto">
+          <ul role="listbox" id={listId} aria-label="의원" className="mt-2 list-none max-h-80 overflow-y-auto">
             {shown.map((c) => (
               <li key={c.id} role="option" aria-selected={c.id === picked.id} tabIndex={0} onClick={() => choose(c.id)} onKeyDown={(e) => e.key === 'Enter' && choose(c.id)} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-control px-3 text-body hover:bg-canvas ${ds.focusRing} ${c.id === picked.id ? 'font-semibold text-accent-strong' : 'text-ink'}`}>
                 <span className="min-w-0 flex-1">{c.name}</span>

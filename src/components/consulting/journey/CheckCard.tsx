@@ -9,7 +9,7 @@ const TITLE_MAX = 80 // consulting_tasks.title
 export function CheckCard({ clinicId, checks, caveats }: { clinicId: string; checks: Journey['checks']; caveats: Journey['caveats'] }) {
   return (
     <Panel title="확인해 볼 것" desc="숫자로 알 수 있는 데까지만 적었어요">
-      <ul>
+      <ul className="list-none">
         {checks.map((text) => (
           <li key={text} className="flex items-center gap-4 border-b border-st-line py-3 last:border-b-0">
             <span className="min-w-0 flex-1 text-body text-st-ink">{text}</span>
@@ -21,7 +21,7 @@ export function CheckCard({ clinicId, checks, caveats }: { clinicId: string; che
       </ul>
       <div className="mt-4 border-t border-st-line pt-4">
         <SubTitle>이 숫자를 읽을 때</SubTitle>
-        <ul className="mt-2 grid list-disc gap-1 pl-5 text-small text-st-ink-2">
+        <ul className="list-none mt-2 grid list-disc gap-1 pl-5 text-small text-st-ink-2">
           {caveats.map((text) => (
             <li key={text}>{text}.</li>
           ))}

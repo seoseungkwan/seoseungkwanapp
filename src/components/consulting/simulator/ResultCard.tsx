@@ -85,7 +85,7 @@ export function ResultCard({ result, cases, onCases, levers }: { result: SimResu
           ))}
         </div>
       </div>
-      <ul className="mt-4 grid gap-1 text-small text-st-ink-2">
+      <ul className="list-none mt-4 grid gap-1 text-small text-st-ink-2">
         {invest > 0 ? <li>처음 드는 돈은 {wonShort(invest)}이에요.</li> : null}
         {missing.length > 0 ? <li>{missing.join(' · ')}을 몰라서 비용과 이익을 비워 뒀어요. 위 [지금]에서 넣을 수 있어요. 지금과의 차이는 그대로 볼 수 있어요.</li> : null}
         {unknown.length > 0 ? <li>{unknown.join(' · ')}은 지금 값을 몰라 얼마가 바뀌는지 셈하지 못했어요.</li> : null}
