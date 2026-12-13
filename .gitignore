@@ -77,3 +77,8 @@ public/board-viewer.js
 
 # npm run ai:try 결과(가짜 숫자 리포트)
 .ai-try/
+
+# 실제 청구 파일(SAM) — 환자 자료라 커밋하지 않는다(sam-check). 시험은 fixtures/precheck/make-fake-sam.ts가 만든 가짜만
+*.[gG][hH][pP]
+*.[cC][aA][rR]
+*.[sS][aA][mM]
