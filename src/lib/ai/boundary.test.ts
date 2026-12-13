@@ -316,3 +316,25 @@ describe('AC-513.3 src/lib/ai/ 시험 아닌 파일은 순수 함수만이다', 
     expect(impureLibAi(sources)).toEqual([])
   })
 })
+
+// 컨설팅 보고서 다듬기(spec consulting REQ-13220): 브라우저는 부르기만 하고, 시키는 말 · 이름 지우기 · 답 검사는 서버에서만 돈다
+describe('AC-13220.1 컨설팅 보고서 다듬기의 울타리', () => {
+  const sources = readRepoSources(root)
+  const at = (dir: string) => sources.filter((s) => s.path.startsWith(dir) && !/\.test\.tsx?$/.test(s.path))
+
+  it('AC-13220.1 서버 파일은 첫 줄이 server-only이고, 순수 파일은 네트워크 · DB · SDK를 쓰지 않는다', () => {
+    expect(at('src/app/api/ai/consulting/').map((s) => s.path)).toEqual(expect.arrayContaining(['src/app/api/ai/consulting/generate.ts', 'src/app/api/ai/consulting/load.ts', 'src/app/api/ai/consulting/route.ts']))
+    expect(missingServerOnly(at('src/app/api/ai/consulting/'))).toEqual([])
+    expect(at('src/lib/ai/consulting/').map((s) => s.path)).toEqual(expect.arrayContaining(['src/lib/ai/consulting/input.ts', 'src/lib/ai/consulting/output.ts', 'src/lib/ai/consulting/prompt.ts', 'src/lib/ai/consulting/apply.ts']))
+    expect(impureLibAi(at('src/lib/ai/consulting/'))).toEqual([])
+  })
+  it('AC-13220.1 화면은 다듬기 서버 모듈(시키는 말 · 보낼 글 · 답 검사)을 실어 가지 않는다', () => {
+    const serverSide = /^@\/lib\/ai\/consulting\/(?:input|output|prompt|fixture)$|^@\/app\/api\//
+    const bad = at('src/components/').filter((s) => moduleSpecifiers(s.text).some((spec) => serverSide.test(spec)))
+    expect(bad.map((s) => s.path)).toEqual([])
+  })
+  it('AC-13220.4 다듬기 경로의 console은 경로와 번호를 남기는 한 줄뿐이다', () => {
+    const lines = [...at('src/app/api/ai/consulting/'), ...at('src/lib/ai/consulting/'), ...at('src/components/consulting/report/')].flatMap((s) => splitLines(stripComments(s.text)).filter((l) => /\bconsole\b/.test(l)))
+    expect(lines.map((l) => l.trim())).toEqual(["console.error('[api/ai/consulting]', code)"])
+  })
+})

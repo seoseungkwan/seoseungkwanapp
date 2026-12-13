@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
@@ -105,5 +105,104 @@ describe('보고서', () => {
     await waitFor(() => expect(seen).toContain('board-print'))
     expect(seen).toContain('가나정형외과 2026년 11월 경영 보고서')
     expect(screen.queryByLabelText('핵심 요약 1번째 글')).toBeNull()
+  })
+})
+
+describe('AI로 다듬기', () => {
+  type Reply = { status?: number; body?: unknown }
+  /** 답을 시험이 정한 때에 주는 가짜 경로 */
+  const server = () => {
+    const waiting: ((reply: Reply) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((done) => waiting.push(({ status = 200, body }) => done(new Response(JSON.stringify(body), { status }))))))
+    return { sent: () => vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)) as unknown), give: async (reply: Reply) => act(async () => waiting.shift()!(reply)) }
+  }
+  const button = () => screen.getByRole('button', { name: /^(AI로 다듬기|다듬는 중이에요)$/ })
+  const ANSWER = { items: [{ id: 'sum:revenue', text: '11월 매출을 살펴봤어요' }, { id: 'sum:perDay', text: '문 연 날로 나눠도 흐름이 같아요' }, { id: 'no:line', text: '모르는 줄이에요' }], questions: ['진료 시간이 달라졌나요?'] }
+
+  it('AC-13220.1: 의원 · 달 · 종류만 보내고, 도는 동안 다시 눌러도 한 번만 부른다', async () => {
+    const { sent, give } = server()
+    draw()
+    await paper()
+    expect(screen.getByText(/의원 이름 · 원장님 이름 · 적은 메모는 보내지 않아요/)).toBeTruthy()
+    fireEvent.click(button())
+    expect(button().getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(button())
+    expect(sent()).toEqual([{ hospitalId: 'a', month: '2026-11', audience: 'internal' }])
+    await give({ body: ANSWER })
+    expect(button().getAttribute('aria-busy')).toBeNull()
+  })
+  it('AC-13220.3: 글만 바뀌고 저장하면 AI 표시가 남으며, [처음 글로]로 되돌린다', async () => {
+    const { give } = server()
+    const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
+    draw({}, { saveReport })
+    const doc = await paper()
+    const before = within(doc).getByRole('table').textContent
+    fireEvent.click(button())
+    await give({ body: ANSWER })
+    expect(doc.textContent).toContain('11월 매출을 살펴봤어요')
+    expect(doc.textContent).not.toContain('모르는 줄')
+    expect(within(doc).getByRole('table').textContent).toBe(before)
+    expect(screen.getByText(/2줄을 다듬었어요/)).toBeTruthy()
+    expect(screen.getByRole('region', { name: '여쭤볼 만한 것' }).textContent).toContain('진료 시간이 달라졌나요?')
+    expect(doc.textContent).not.toContain('진료 시간이 달라졌나요?')
+    expect(saveReport).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(saveReport).toHaveBeenCalledTimes(1))
+    expect(saveReport.mock.calls[0]![0]).toMatchObject({ ai: true, body: { ai: true } })
+    fireEvent.click(screen.getByRole('button', { name: '처음 글로' }))
+    expect(doc.textContent).not.toContain('11월 매출을 살펴봤어요')
+    expect(screen.queryByText(/다듬었어요/)).toBeNull()
+  })
+  it('AC-13220.3: 사람이 고친 글은 기다리는 동안 고친 것까지 덮지 않는다', async () => {
+    const { give } = server()
+    draw()
+    const doc = await paper()
+    fireEvent.click(button())
+    fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
+    fireEvent.change(screen.getByLabelText('핵심 요약 1번째 글'), { target: { value: '내가 고친 첫 줄이에요' } })
+    await give({ body: ANSWER })
+    fireEvent.click(screen.getByRole('button', { name: '다 고쳤어요' }))
+    expect(doc.textContent).toContain('내가 고친 첫 줄이에요')
+    expect(doc.textContent).toContain('문 연 날로 나눠도 흐름이 같아요')
+    expect(screen.getByText(/직접 고친 1줄은 그대로 뒀어요/)).toBeTruthy()
+  })
+  it('AC-13220.1: 기다리는 동안 달을 바꿔도 물어본 달의 보고서에만 끼운다', async () => {
+    const { give } = server()
+    draw()
+    await paper()
+    fireEvent.click(button())
+    fireEvent.change(screen.getByLabelText('보고서 달'), { target: { value: '2026-10' } })
+    await give({ body: ANSWER })
+    expect((await paper()).textContent).not.toContain('11월 매출을 살펴봤어요')
+    expect(screen.queryByText(/다듬었어요/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('보고서 달'), { target: { value: '2026-11' } })
+    expect((await paper()).textContent).toContain('11월 매출을 살펴봤어요')
+  })
+  it('AC-13220.4: 실패하면 번호 카드와 다음에 할 일이 나오고 보고서는 그대로 저장할 수 있다', async () => {
+    const { give } = server()
+    const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
+    draw({}, { saveReport })
+    const doc = await paper()
+    const before = doc.textContent
+    fireEvent.click(button())
+    await give({ status: 502, body: { code: 'E-AI-FAILED' } })
+    expect(screen.getByRole('alert').textContent).toContain('E-AI-FAILED')
+    expect(screen.getByText(/보고서는 그대로예요/).textContent).toContain('[AI로 다듬기]')
+    expect(doc.textContent).toBe(before)
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(saveReport).toHaveBeenCalledTimes(1))
+    expect(saveReport.mock.calls[0]![0].ai).toBe(false)
+    fireEvent.click(button())
+    expect(screen.queryByRole('alert')).toBeNull()
+    await give({ body: ANSWER })
+    expect(doc.textContent).toContain('11월 매출을 살펴봤어요')
+  })
+  it('AC-13220.3: 답은 글자로만 그린다', async () => {
+    const { give } = server()
+    draw()
+    const doc = await paper()
+    fireEvent.click(button())
+    await give({ body: { items: [{ id: 'sum:revenue', text: '11월 &lt;b&gt;매출&lt;/b&gt;이에요' }], questions: [] } })
+    expect(doc.querySelector('b')).toBeNull()
   })
 })
