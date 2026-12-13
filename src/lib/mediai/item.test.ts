@@ -1,7 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { askedItem, asksAlso, asksMore, asksPrice, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide, unlike, withoutIn } from './item'
+import { askedItem, asksAlso, asksMore, asksPrice, daysIn, extraEvent, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide, unlike, withoutIn } from './item'
 
 // 질문이 묻는 항목 · 조건 · 일과 짝말 (spec mediai design.md 5절)
+
+describe('AC-13003.7 daysIn · extraEvent: 요일 묶음과 묻지 않은 일', () => {
+  it('AC-13003.7: 범위 · 나열 · 붙여 쓴 요일을 모두 읽고, 금일 · 수일 · 3일 · 목 보조기는 요일이 아니다', () => {
+    const read = (text: string) => [...daysIn(text)].sort().map((d) => '일월화수목금토'[d]).join('')
+    for (const [text, want] of [
+      ['일 ~ 목 밤', '일월화수목'], ['금 · 토 밤', '금토'], ['월~금', '월화수목금'], ['금요일 ~ 일요일', '일금토'], ['평일 한 번', '월화수목금'], ['주말', '일토'], ['공휴일', '일'],
+      ['월화수 3일 계실 분', '월화수'], ['화목에 오시는', '화목'], ['수욜에 함', '수'], ['월 / 수 / 금', '월수금'], ['토 · 일', '일토'],
+      ['금일 접수', ''], ['수일 안에', ''], ['3일 ~ 5일', ''], ['10월 ~ 12월', ''], ['목 보조기', ''], ['수금 담당', ''], ['월 2회', ''],
+    ] as const) expect(read(text), text).toBe(want)
+  })
+
+  it('AC-13003.7: 요일이 하나도 안 겹치면 다른 값이고, 안 적혀 있으면 평일만 보통 값이다', () => {
+    expect(matchTimes('2인실 수요일 밤', ['2인실 | 금 · 토 밤', '', ''], 2026)).toBe('other')
+    expect(matchTimes('2인실 수요일 밤', ['2인실 | 일 ~ 목 밤', '', ''], 2026)).toBe('told')
+    expect(matchTimes('월화수 계실 분', ['1인실 | 일 ~ 목 밤', '', ''], 2026)).toBe('told')
+    expect(matchTimes('금요일에', ['평일', '', ''], 2026)).toBe('told')
+    expect(matchTimes('수요일에', ['도수치료', '', ''], 2026)).toBe('ok')
+    expect(matchTimes('토요일에', ['도수치료', '', ''], 2026)).toBe('lacks')
+  })
+
+  it('AC-13003.7: 근거만 재발급 · 할인의 돈이면 짚고, 질문의 일이 근거에 없는 것은 짚지 않는다', () => {
+    expect(extraEvent('진단서 얼마', '진단서 재발급')).toBe(true)
+    expect(extraEvent('진단서 재발급 얼마', '진단서 재발급')).toBe(false)
+    expect(extraEvent('취소하면 얼마', '진단서')).toBe(false)
+  })
+})
 
 describe('AC-13003.7 withoutIn · unlike: 빼고 물은 것은 물은 이름이 아니다', () => {
   it('AC-13003.7: 없이 · 안 넣고 · 말고 앞의 말을 짚고, 예약 없이 온 · 아직 안 맞은 것은 아니다', () => {

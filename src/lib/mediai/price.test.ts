@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
 import { isPlainAsk, ownPrice, priceAnswer, priceFallback } from './price'
+import { pricedOf } from './units'
 
 // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 (spec mediai design.md 5절, 2026-12-13 독감 주사 값 → 폐렴 주사 값 오류)
 
@@ -117,6 +118,33 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     expect(drip).toMatchObject({ kind: 'answer', answer: expect.stringContaining('30,000원') })
     expect(drip?.answer).not.toMatch(/(?:1,000|1,500|2,000)원/)
     expect(ask('고주파 특수 얼마', sec('고주파', '항목: 고주파, 일반: 300,000, 특수: 500,000'))).toMatchObject({ kind: 'answer', answer: expect.stringContaining('500,000원') })
+  })
+
+  it('AC-13003.7: 표의 방향과 줄 이름이 어떻든 금액마다 줄 이름과 열 이름이 함께 붙는다', () => {
+    const rows = ['평일 한 번', '평일 열 번 묶음', '토요일에 받으시면 더함', '재료비 포함', '처음 오신 분 상담 필요', '2026년 1 ~ 6월', '60분', '두 부위 한꺼번에 다']
+    const cols = ['감압 치료', '전신 냉각', '2025년', '1 ~ 5회', '직원', '6세 ~ 12세']
+    for (const first of ['언제', '항목', '구분', '치료', '기간', '']) {
+      const cells = rows.flatMap((r, i) => cols.map((c, j) => ({ r, c, won: `${(i + 1) * 10 + j},300` })))
+      const body = rows.map((r) => [...(first === '' ? [] : [`${first}: ${r}`]), ...cells.filter((x) => x.r === r).map((x) => `${x.c}: ${x.won}`)].join(', ')).join('\n')
+      const units = pricedOf([sec('요금', body)])
+      for (const { r, c, won } of cells) {
+        const here = units.filter((u) => u.value === `${won}원`)
+        expect(here, `${first} ${r} ${c}`).toHaveLength(1)
+        expect(here[0].own, `${first} ${r} ${c}`).toContain(c)
+        if (first !== '') expect(here[0].own, `${first} ${r} ${c}`).toContain(r)
+        expect(here[0].row?.notes ?? [], `${first} ${r} ${c}`).toEqual([])
+      }
+    }
+  })
+
+  it('AC-13003.7: 1종 ↔ 2종 · 1인실 ↔ 2인실은 다른 항목이다', () => {
+    const job = sec('적성검사', '검사: 운전적성검사 1종, 값: 15,700원\n검사: 운전적성검사 2종, 값: 10,900원')
+    expect(ask('운전적성검사 2종 값?', job)?.answer).toBe('운전적성검사 2종 값은 10,900원이에요.')
+    const room = sec('병실료', '병실: 1인실, 일 ~ 목 밤: 168,000원, 금 · 토 밤: 201,000원\n병실: 2인실, 일 ~ 목 밤: 87,500원, 금 · 토 밤: 101,000원')
+    for (const [q, want, not] of [['1인실 일 ~ 목 밤 얼마', '168,000원', '87,500'], ['2인실 토요일 밤 얼마', '101,000원', '201,000'], ['2인실 수요일 밤 얼마', '87,500원', '168,000']] as const) {
+      expect(ask(q, room)?.answer ?? '', q).toContain(want)
+      expect(ask(q, room)?.answer, q).not.toContain(not)
+    }
   })
 
   it('AC-13003.7: 무엇은으로 새로 말한 마디는 앞 마디의 몸 이름을 쓰지 않는다', () => {

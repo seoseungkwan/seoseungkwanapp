@@ -156,9 +156,9 @@ const ONE_BODY = /^[목손발팔귀코눈배등]$/
 const BODY = /손목|발목|손가락|발가락|팔꿈치|발꿈치|발바닥|뒤꿈치|고관절|무릎|어깨|허리|골반|척추|종아리|허벅지|다리|(?<![가-힣])(?:목(?!발|욕|록|적|요)|손(?!님|실|해|상|꼽)|팔(?!월)|발(?!급|표|병|송|열))(?=보조|보호|깁스|수술|주사|엑스|사진|초음파|치료|\||$)/g
 /** 나이 · 돈 · 시각은 항목이 아니다 */
 const NOT_COUNT = /^(?:만)?\d[\d,.]*\s?(?:세|살|원|만|천|시(?!간)|대(?!상)|%|퍼센트)/
-const COUNT_WORD = /^(\d+(?:\.\d+)?)(분|시간|회|번|차례|개월|달|주|일|년|월|장|개|통|부위|군데|곳|명|부|cc|ml|mg|cm|kg|km|켤레|쌍|단계|급|가|호|차|인|쪽)?(?:짜리|권|까지|부터|이상|이하|미만|초과|당|에|씩|만|은|는|을|를|이|가|도|정도|쯤|의)*/
+const COUNT_WORD = /^(\d+(?:\.\d+)?)(분|시간|회|번|차례|개월|달|주|일|년|월|장|개|통|부위|군데|곳|명|부|cc|ml|mg|cm|kg|km|켤레|쌍|단계|급|가|호|차|인(?!실|용)|쪽)?(?:짜리|권|까지|부터|이상|이하|미만|초과|당|에|씩|만|은|는|을|를|이|가|도|정도|쯤|의)*/
 /** 요일 · 나이 · 옛 값처럼 같은 항목의 조건을 부르는 말 */
-const WHEN = /^(?:평일|주중|토요일|토욜|일요일|일욜|주말|공휴일|휴일|빨간날|야간|저녁|밤|오전|오후|어른|성인|어린이|소아|아동|청소년|초등학생|중학생|고등학생|학생|애기?|애들|아기|아이|초진|재진|작년|지난해|재작년|올해|금년|옛날|예전|기존|현재|지금|요즘|요새|한쪽|양쪽|양측|편측|보험|비보험|무보험|비급여|급여|당일)(?:날|때|에는|에도|에|엔|은|는|이|가|도|으로|로|용|의|만|꺼|거)*$/
+const WHEN = /^(?:평일|주중|[월화수목금](?:요일|욜)|토요일|토욜|일요일|일욜|주말|공휴일|휴일|빨간날|야간|저녁|밤|오전|오후|어른|성인|어린이|소아|아동|청소년|초등학생|중학생|고등학생|학생|애기?|애들|아기|아이|초진|재진|작년|지난해|재작년|올해|금년|옛날|예전|기존|현재|지금|요즘|요새|한쪽|양쪽|양측|편측|보험|비보험|무보험|비급여|급여|당일)(?:날|때|에는|에도|에|엔|은|는|이|가|도|으로|로|용|의|만|꺼|거)*$/
 /** '재진환자' · '어린이독감'처럼 앞에 붙은 조건 */
 const WHEN_HEAD = /^(평일|토요일|토욜|일요일|주말|공휴일|야간|어른|성인|어린이|소아|청소년|초진|재진|양쪽|한쪽|작년|올해)(?!용|날|때|에|은|는|이|가|도|로|의|만)(.+)$/
 const WHEN_NOISE = /^(?:당일|오전|오후|보험|지금|현재|요즘|요새|급여)/
@@ -209,7 +209,11 @@ function pieceOf(token: string, known: (word: string) => boolean, body = ''): Pi
   const count = COUNT_WORD.exec(word)
   if (count) {
     const rest = word.slice(count[0].length)
-    if ([...rest].length >= 2) return pieceOf(rest, known)
+    if ([...rest].length >= 2) {
+      const piece = pieceOf(rest, known)
+      // '2인실'을 '인실'로 적지 않는다
+      return piece.as === 'name' ? { ...piece, shown: word } : piece
+    }
     return { as: 'count', shown: `${count[1]}${count[2] ?? ''}`, count: `${count[1]}${count[2] ?? ''}` }
   }
   if (WHEN.test(word)) return WHEN_NOISE.test(word) ? { as: 'skip' } : { as: 'when', shown: bareOf(word) }
@@ -262,6 +266,12 @@ export type Asked = {
   bare: boolean
 }
 
+const WEEK = '일월화수목금토'
+const DAY = `[${WEEK}]`
+const RANGE = new RegExp(`(?<![가-힣\\d])(${DAY})(?:요일|욜)?\\s?[~∼-]\\s?(${DAY})(?:요일|욜)?(?![가-힣])`, 'gu')
+const LISTED = new RegExp(`(?<![가-힣\\d])${DAY}(?:\\s?[·,/]\\s?${DAY})+(?![가-힣])`, 'gu')
+/** '일 ~ 목' · '금 · 토'를 뺀 글. '목 밤'의 목은 몸이 아니다 */
+const dayless = (text: string) => text.replace(RANGE, ' ').replace(LISTED, ' ')
 const TOKENS = /[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu
 const INSTEAD = /(?:\S+\s)?(?:(?:주사|치료|검사|초음파|진단서|보조기)\S{0,2}|바꾸는\s?거|옮기는\s?거)\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)|\S+\s?(?:말고|말구|빼고|아니고|아니구|아니라)요?(?=[\s.,]|$)/g
 
@@ -309,7 +319,7 @@ export function askedItem(question: string, known: (word: string) => boolean = (
   const clauses: Piece[][] = [[]]
   let price = -1
   let body = ''
-  for (const token of text.match(TOKENS) ?? []) {
+  for (const token of dayless(text).match(TOKENS) ?? []) {
     if (ONE_BODY.test(token)) {
       body = token
       continue
@@ -365,7 +375,7 @@ const PLAIN_NAME = /^(?:총무|실장|팀장|파트장|행정팀장|원장|간�
 /** 이름 글에 든 항목 말들(조건 · 흔한 말 · 움직임 말 빼고). own은 견줄 말, 주사처럼 흔한 말뿐이면 뺀다 */
 export function nounsOf(text: string): string[] {
   let body = ''
-  return (countUp(text.normalize('NFKC')).match(TOKENS) ?? []).flatMap((token) => {
+  return (dayless(countUp(text.normalize('NFKC'))).match(TOKENS) ?? []).flatMap((token) => {
     if (ONE_BODY.test(token)) {
       body = token
       return []
@@ -399,7 +409,6 @@ const CHILD = /어린이|소아|아동|초등학생|초등생|(?<![가-힣])(?:�
 /** free면 근거에 그 말이 없어도 된다(평일 · 어른은 보통 값이다) */
 type Side = { is: RegExp; free?: boolean }
 const TIMES: Side[][] = [
-  [{ is: /평일|주중|월\s?[~∼-]\s?금|[월화수목금](?:요일|욜)/, free: true }, { is: SAT }, { is: SUN }],
   [{ is: /어른|성인/, free: true }, { is: CHILD }, { is: /청소년|중학생|고등학생/ }],
   [{ is: /초진|처음\s?(?:온|오|이)|첫\s?(?:방문|진료)/ }, { is: /재진|두\s?번째/ }],
   [{ is: /처음|(?<![가-힣])첨(?![가-힣])|첫\s?(?:번|장|회)/, free: true }, { is: /(?:두|세|[23])\s?번째|(?<![가-힣])또(?![가-힣])|다시|재발급|한\s?번\s?더|다음\s?장/, free: true }],
@@ -418,6 +427,23 @@ const TIMES: Side[][] = [
 const OLD = /작년|지난\s?해|옛날|옛\s|예전|(?<![가-힣])구\s?(?:가격|값|단가|요금)|종전|(?:이전|기존)\s?(?:가격|값|단가|요금)|(?:인상|변경|개정|바뀌기|오르기)\s?전|월(?:\s?\d+일)?\s?까지|까지\s?(?:받던|쓰던|적용)|받던/
 const NEW = /올해|금년|현재|지금|요즘|요새|새\s?(?:가격|값|단가|요금)|(?<![가-힣])신\s?(?:가격|값|단가|요금)|현행|(?:인상|변경|개정)\s?(?:후|뒤|가격|값|된)|바뀐\s?(?:가격|값)|월(?:\s?\d+일)?\s?부터/
 
+/** 글에 든 요일들(일요일 0). '일 ~ 목' · '금 · 토' · '월화수' · 평일 · 주말. 공휴일은 일요일로 본다. 금일 · 수일은 요일이 아니다 */
+export function daysIn(text: string): Set<number> {
+  const days = new Set<number>()
+  const add = (letters: string) => [...letters].forEach((d) => WEEK.includes(d) && days.add(WEEK.indexOf(d)))
+  if (/평일|주중/.test(text)) add('월화수목금')
+  if (SAT.test(text)) add('토')
+  if (SUN.test(text)) add('일')
+  for (const [, from, to] of text.matchAll(RANGE)) for (let at = WEEK.indexOf(from); ; at = (at + 1) % 7) {
+    days.add(at)
+    if (at === WEEK.indexOf(to)) break
+  }
+  for (const [list] of text.matchAll(LISTED)) add(list)
+  for (const [, day] of text.matchAll(/([월화수목금])(?:요일|욜)/g)) add(day)
+  for (const [run] of text.matchAll(/(?<![가-힣])월?화?수?목?금?(?:토일?)?(?=$|[^가-힣]|에|로|은|는|이|가|만|도|날)/g)) if (run.length > 1 && !/^(?:수금|월수)$/.test(run)) add(run)
+  return days
+}
+
 const sidesIn = (dim: readonly Side[], text: string) => dim.filter((s) => s.is.test(text))
 /** 옛 값인가 새 값인가. 둘 다이거나 모르면 빈 글 */
 function ageOf(text: string, year: number): 'old' | 'new' | '' {
@@ -429,7 +455,7 @@ function ageOf(text: string, year: number): 'old' | 'new' | '' {
 }
 
 const MEASURE =
-  /(\d+)(?:\s?[~∼-]\s?(\d+))?\s?(분|시간|회|번(?!째)|차례|개월|달|주(?!사|차)|일|장|개|통|부위|군데|곳|명|cc|ml|mg|cm|켤레|쌍|단계|급|가(?!지)|호|차(?!트))(?:짜리|권)?\s?(부터|이상|초과|넘|까지|이하|미만|에(?=\s?(?:약\s)?[\d일이삼사오육칠팔구백천만])(?!\s?\d+\s?(?:회|번))|당|마다)?/g
+  /(\d+)(?:\s?[~∼-]\s?(\d+))?\s?(분|시간|회|번(?!째)|차례|개월|달|주(?!사|차)|일|장|개|통|부위|군데|곳|명|cc|ml|mg|cm|켤레|쌍|단계|급|가(?!지)|호|종(?!류|목|합)|인실|인용|차(?!트))(?:짜리|권)?\s?(부터|이상|초과|넘|까지|이하|미만|에(?=\s?(?:약\s)?[\d일이삼사오육칠팔구백천만])(?!\s?\d+\s?(?:회|번))|당|마다)?/g
 const UNITS: Record<string, string> = { 시간: '분', 번: '회', 차례: '회', 군데: '부위', 곳: '부위', 달: '개월' }
 /** 글에 든 셈의 폭: 60분 → 60~60, 6장부터 → 6~, 5장까지 → ~5 */
 export const measuresIn = (text: string) =>
@@ -461,6 +487,15 @@ export function otherCount(question: string, own: string): boolean {
 /** 물은 조건과 근거의 조건. near는 가까운 글부터(마디 → 앞 마디 → 제목)이고, 조건을 적은 첫 글을 본다. other = 다른 쪽의 값, lacks = 근거에 그 조건이 안 적힘, told = 바로 그 조건 */
 export function matchTimes(question: string, near: readonly string[], year: number): 'other' | 'lacks' | 'told' | 'ok' {
   let told = false
+  const days = daysIn(question)
+  if (days.size > 0) {
+    const here = near.map(daysIn).find((d) => d.size > 0)
+    if (here === undefined) {
+      // 평일은 보통 값이다
+      if ([...days].every((d) => d === 0 || d === 6)) return 'lacks'
+    } else if (![...days].some((d) => here.has(d))) return 'other'
+    else told = true
+  }
   for (const dim of TIMES) {
     const asked = sidesIn(dim, question)
     if (asked.length === 0) continue
@@ -519,6 +554,11 @@ const EVENT_WORD = /^(?:취소|노쇼|분실|잃어|지각|파손|망가|환불|
 
 const EVENT_NAME = /^(?:취소|노쇼|분실|환불|할인|추가|재발급|변경|대여|보증금|위약금|지원금|해지)(?=$|은|는|이|가|을|를|도|로|비|료)/
 
+/** 근거가 묻지 않은 일의 돈인가(재발급 · 취소 · 할인) */
+export const extraEvent = (question: string, own: string): boolean => {
+  const q = countUp(question)
+  return EVENTS.some((e) => !e.mild && e.is.test(own) && !e.ask.test(q) && !e.kin?.test(q))
+}
 /** 근거의 일이 질문과 맞나. other = 묻지 않은 일의 돈이거나 물은 일이 근거에 없음 */
 export function matchEvents(question: string, own: string, around: string): 'ok' | 'mild' | 'other' {
   let mild = false

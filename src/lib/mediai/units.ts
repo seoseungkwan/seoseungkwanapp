@@ -8,11 +8,11 @@ import { CAPTIONS, isCaption, sentences } from './text'
 
 /** 금액. '사원증'의 사원은 아니다. '돈을 받지 않는다'도 값이다 */
 export const MONEY = /(?:\d[\d,.]*\s?[십백천만]*(?:\s?\d[\d,.]*\s?[십백천만]*)*|(?<![가-힣])(?=[일이삼사오육칠팔구]*[십백천만])[일이삼사오육칠팔구십백천만]+)\s?원(?![가-힣]*(?:장|무|내|래|인(?!데)))|무료|공짜|(?:돈|값|비용|요금|금액)(?:을|은|도)?\s(?:따로\s|더\s)?(?:받지\s?않|안\s?받)/
-export const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|(?<![정인의병회])원\)?$|금$|비$|(?<!치|진|재|의|자)료$/
+export const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|(?<![정인의병회직])원\)?$|금$|비$|(?<!치|진|재|의|자)료$/
 const PRICE_ONLY = /^(?:가격|값|비용|금액|요금|단가|수가)$/
 const NOTE_HEAD = /비고|참고|설명|메모|주의|안내|특이|알아|유의|기타|챙길/
 /** '독감과 같이 맞아도 된다'처럼 풀어 적은 칸은 이름이 아니라 비고다 */
-const isNote = ({ head, text }: Cell) => NOTE_HEAD.test(head) || (text.length > 8 && /\s/.test(text) && /(?:다|요|함|됨|음)\.?$/.test(text))
+const isNote = ({ head, text }: Cell) => NOTE_HEAD.test(head) || (text.length > 8 && /\s/.test(text) && /(?:다|요|(?<!포)함|됨|(?<!묶)음)\.?$/.test(text))
 const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|세부|치료|검사|주사|서류|시술|물품|대상|규격|재질|부위|방법|모양|형태|모델/
 /** 뒤 칸의 이름을 묶는 칸(구분: 호흡기 | 백신: 독감) */
 const GROUP_HEAD = /구분|분류|갈래|부문|계열|종류/
@@ -99,17 +99,19 @@ function setsOf(cells: readonly Cell[], values: readonly (string | null)[]): num
 function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], caption: string, unit: string, heads: ReadonlySet<string>): Priced[] {
   const around = [section.title, caption.replace(/\([^)]*단위[^)]*\)/g, '')].filter(Boolean).join(' | ')
   const led = all.some((c) => PRICE_HEAD.test(c.head) && /\d/.test(c.text))
-  const found = all.map((c) => (isNote(c) ? null : valueOf(c, `${caption} | ${unit}`, heads, led)))
+  // 줄의 첫 칸은 줄 이름이다. 비고로 보면 열 이름만 남아 같은 열의 다른 줄과 섞인다('평일 열 번 묶음')
+  const note = (c: Cell) => c !== all[0] && isNote(c)
+  const found = all.map((c) => (note(c) ? null : valueOf(c, `${caption} | ${unit}`, heads, led)))
   return setsOf(all, found).flatMap((set): Priced[] => {
     const cells = set.map((i) => all[i])
     const values = set.map((i) => found[i])
-    const keys = cells.filter((c, i) => values[i] === null && !isNote(c))
-    const notes = cells.filter((c, i) => values[i] === null && isNote(c))
+    const keys = cells.filter((c, i) => values[i] === null && !note(c))
+    const notes = cells.filter((c, i) => values[i] === null && note(c))
     const led = keys.length > 1 && GROUP_HEAD.test(keys[0].head) && !COUNT_HEAD.test(keys[1].head) && !SIDE_HEAD.test(keys[1].head)
     const items = keys.filter((k, at) => !PRICE_ONLY.test(k.text) && (at === 0 || ITEM_HEAD.test(k.head) || (led && at === 1)))
     return cells.flatMap((cell, i): Priced[] => {
       const value = values[i]
-      if (value === null || i === 0) return []
+      if (value === null || (i === 0 && cell.head === '')) return []
       const head = cell.head.replace(/\((?:단위[^)]*|[십백천만]?\s?원)\)/g, '').trim()
       const own = [...keys.map((k) => k.text), head].join(' | ')
       // 첫 칸이 '가격'이고 열 이름이 항목인 표는 열 이름이 항목이다

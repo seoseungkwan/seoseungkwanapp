@@ -98,8 +98,8 @@
 - Phase: 3
 - AC: AC-13003.7, AC-13003.8, AC-13003.9, AC-13003.10
 - REQ: REQ-13003
-- Files: src/lib/mediai/item.ts, src/lib/mediai/item.test.ts, src/lib/mediai/units.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts, src/lib/mediai/choose.ts, src/lib/mediai/choose.test.ts, src/lib/mediai/rank.ts, src/lib/mediai/rank.test.ts, src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/check.ts, src/lib/mediai/check.test.ts, src/lib/mediai/prompt.ts, src/lib/mediai/prompt.test.ts, src/lib/mediai/ollama.ts, src/lib/mediai/ollama.test.ts, src/lib/mediai/source.test.ts, specs/mediai/accuracy.md, specs/mediai/similar.md
-- Tests: src/lib/mediai/item.test.ts, src/lib/mediai/price.test.ts, src/lib/mediai/choose.test.ts, src/lib/mediai/rank.test.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/prompt.test.ts, src/lib/mediai/ollama.test.ts, src/lib/mediai/check.test.ts, src/lib/mediai/source.test.ts
+- Files: src/lib/mediai/item.ts, src/lib/mediai/item.test.ts, src/lib/mediai/units.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts, src/lib/mediai/choose.ts, src/lib/mediai/choose.test.ts, src/lib/mediai/rank.ts, src/lib/mediai/rank.test.ts, src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/check.ts, src/lib/mediai/check.test.ts, src/lib/mediai/prompt.ts, src/lib/mediai/prompt.test.ts, src/lib/mediai/ollama.ts, src/lib/mediai/ollama.test.ts, src/lib/mediai/source.test.ts, specs/mediai/accuracy.md, specs/mediai/similar.md, src/lib/mediai/read/table.ts, src/lib/mediai/read/read.test.ts
+- Tests: src/lib/mediai/item.test.ts, src/lib/mediai/price.test.ts, src/lib/mediai/choose.test.ts, src/lib/mediai/rank.test.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/prompt.test.ts, src/lib/mediai/ollama.test.ts, src/lib/mediai/check.test.ts, src/lib/mediai/source.test.ts, src/lib/mediai/read/read.test.ts
 - TDD: required — design.md 5절. 닮은 항목 시험은 코드를 짜지 않은 쪽이 문제와 잣대를 먼저 만들고 매긴다.
 
 ## TASK-11: 되묻는 글 · 찾은 곳에 메뉴얼 이름

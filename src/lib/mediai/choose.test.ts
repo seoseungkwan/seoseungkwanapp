@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { choicesFor, tellChoice, type Choice } from './choose'
+import { agreeOn, choicesFor, tellChoice, type Choice } from './choose'
 
 // 사정이 섞인 가격 질문: AI는 금액을 가린 항목 이름에서 고르기만 하고, 코드가 다시 보고 금액을 읽는다
 // (spec mediai design.md 5절, 닮은 항목 시험 3차 2026-12-13)
@@ -23,6 +23,73 @@ const picked = (q: string, words: string[], ...rest: (IndexedSection | string)[]
   return tellChoice(q, chosen, all, rest.find((r): r is string => typeof r === 'string'))
 }
 const MONEY = /\d[\d,]*\s?[천만]?\s?원|무료/
+
+// 2026-12-13 네 번째 닮은 항목 시험: 고른 것 하나만 믿으면 새 시험지마다 틀렸다. 글을 따로 읽은 쪽과 금액이 같을 때만 말한다
+describe('AC-13003.7 agreeOn: 따로 읽은 둘이 같은 금액일 때만 답한다', () => {
+  const MACHINE = sec('기계 치료 요금', '언제: 평일 한 번, 고압산소 60분: 74,500, 감압 치료: 43,300, 전신 냉각: 35,300\n언제: 토요일 한 번, 고압산소 60분: 86,500, 감압 치료: 49,800, 전신 냉각: 40,700\n언제: 평일 열 번 묶음, 고압산소 60분: 670,000, 감압 치료: 387,000, 전신 냉각: 315,000')
+  const NERVE = sec('신경 시술 요금', '시술: 경추 신경차단술, 외래 처치실: 124,000원, 수술실: 178,000원\n시술: 요추 신경차단술, 외래 처치실: 113,000원, 수술실: 166,000원')
+  const both = (q: string, words: string[], said: number[], ...rest: (IndexedSection | string)[]) => {
+    const all = list(q, ...rest.filter((r): r is IndexedSection => typeof r !== 'string'))
+    const chosen = words.map((w) => all.find((c) => c.label.includes(w))!)
+    expect(chosen.every(Boolean), words.join()).toBe(true)
+    return agreeOn(q, chosen, all, said, rest.find((r): r is string => typeof r === 'string'))
+  }
+
+  it('AC-13003.7: 금액이 같으면 그 금액이 든 자리만 조건 이름을 붙여 말한다', () => {
+    const { verdict, own } = both('목에다 놓는 신경차단 그거 외래 처치실에서 하믄 얼마라예? 허리 말고예', ['경추'], [124000], NERVE)
+    expect(verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('124,000원'), cites: [{ id: NERVE.id }] })
+    expect(verdict.answer).toContain('경추 신경차단술')
+    expect(verdict.answer).not.toMatch(/113,000|166,000|178,000/)
+    expect(own.map((u) => u.value)).toEqual(['124,000원'])
+  })
+
+  it('AC-13003.7: 금액이 다르거나 글을 읽은 쪽이 못 찾았으면 어느 쪽 금액도 말하지 않는다', () => {
+    const q = '감압치료 수욜에 함 받아보고 싶다카네요 묶음 안하고 딱 한번만이요 얼마'
+    for (const said of [[49800], [], [43300, 49800]]) {
+      const { verdict, own } = both(q, ['평일 한 번'], said, MACHINE)
+      expect(verdict.kind).not.toBe('answer')
+      expect(verdict.answer).not.toMatch(MONEY)
+      expect(verdict.cites).toEqual([])
+      expect(own).toEqual([])
+    }
+    expect(both(q, ['평일 한 번'], [43300], MACHINE).verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('43,300원') })
+    const deposit = [sec('입원 약속 > 입원 보증금', '입원을 약속할 때 22만원을 맡긴다. 퇴원할 때 병원비에서 뺀다.'), sec('입원 약속 > 입원 취소', '입원을 아예 안 하겠다고 하면 보증금에서 뺀다. 하루 전까지 말하면 48,800원, 들어오기로 한 그날 말하면 97,000원을 뺀다.')]
+    expect(both('오늘 입원 예정이던분 방금 전화왔는데 그냥 안하신대요 보증금에서 얼마 빼고 돌려드려요?', ['맡긴다'], [97000], ...deposit, '입원 보증금').verdict.answer).not.toMatch(MONEY)
+  })
+
+  it('AC-13003.7: 여럿을 골랐는데 일부에만 그 금액이 있으면, 조건만 다른 것은 함께 보이고 다른 항목이면 되묻는다', () => {
+    const cold = both('전신냉각 한번 해보신다는데 얼마에요', ['평일 한 번', '토요일 한 번'], [35300], MACHINE).verdict
+    expect(cold).toMatchObject({ kind: 'answer', answer: expect.stringMatching(/평일 한 번[\s\S]*35,300원[\s\S]*토요일 한 번[\s\S]*40,700원/) })
+    expect(cold.answer).not.toMatch(/43,300|74,500|315,000/)
+    const vague = both('신경차단 맞으면 얼마냐고 전화로 물어보시는데요', ['경추', '요추'], [124000, 178000], NERVE).verdict
+    expect(vague).toMatchObject({ kind: 'ask', cites: [] })
+    expect(vague.answer).not.toMatch(MONEY)
+    // 그 항목만의 이름이 질문에 있으면 그것만
+    const named = both('경추 신경차단 맞으면 얼마냐고 하시는데요', ['경추', '요추'], [124000, 178000], NERVE).verdict
+    expect(named).toMatchObject({ kind: 'answer', answer: expect.stringContaining('178,000원') })
+    expect(named.answer).not.toMatch(/113,000|166,000/)
+  })
+
+  it('AC-13003.7: 비고 칸에 적힌 옛 값도 같은 자리의 금액으로 본다', () => {
+    const shop = sec('병동에서 파는 것', '물건: 세면도구 세트, 지금 값: 9,700원, 적어 둘 것: 10월 전에는 8,200원이었다')
+    expect(both('세면도구세트 9월에 사가신분이 영수증 다시 끊어달래요 그때 얼마였지', ['세면도구'], [8200], shop).verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('8,200원') })
+  })
+
+  it('AC-13003.7: 둘이 같아도 질문과 어긋나는 자리의 금액은 말하지 않고, 조건이 안 적힌 것은 어긋난 것이 아니다', () => {
+    for (const [q, word, said, book] of [
+      ['독감 검사 받으러 오셨는데 얼마예요', '독감', 41000, VACCINE],
+      ['조영제 없이 무릎 MRI 찍는 분인데 얼마예요', '무릎', 440000, SCAN],
+      ['손목 반깁스 하신 분 얼마 받아요', '발목', 60000, sec('깁스 값', '부위: 손목, 반깁스: 40,000원\n부위: 발목, 반깁스: 60,000원')],
+      ['토요일에 도수 기본 받으시면 얼마예요', '도수 기본', 84000, HAND],
+      ['진단서 떼러 오셨는데 얼마예요', '재발급', 1000, sec('서류', '서류: 진단서 재발급, 값: 1,000원\n서류: 진단서, 값: 20,000원')],
+    ] as const) {
+      const { verdict } = both(q, [word], [said], book)
+      expect(verdict.kind, q).not.toBe('answer')
+      expect(verdict.answer, q).not.toMatch(MONEY)
+    }
+    expect(both('팔꿈치 특대 아대 토요일에 사러 오신대요 얼마예요', ['특대'], [18000], ARM).verdict).toMatchObject({ kind: 'answer', answer: expect.stringContaining('18,000원') })
+  })
+})
 
 // 2026-12-13 독립 검토: AI가 이렇게 골랐을 때 코드가 막지 못하던 것들
 describe('AC-13003.7 tellChoice: 검토에서 나온 틀린 고르기', () => {

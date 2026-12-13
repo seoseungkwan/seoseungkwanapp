@@ -1,9 +1,9 @@
 import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
 import { citesOf, flippedNot, foreignLetters, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
-import { choicesFor, tellChoice } from './choose'
+import { agreeOn, choicesFor, type Choice } from './choose'
 import { asksAlso, asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
-import { isPlainAsk, ownPrice, priceAnswer, priceFallback, saysNoAmount } from './price'
+import { amountsIn, isPlainAsk, ownPrice, priceAnswer, priceFallback, saysNoAmount } from './price'
 import { callsAi, choiceOf, messagesOf, readChoice, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
 import { sentences } from './text'
@@ -41,19 +41,20 @@ async function nearLines(qvec: Int8Array | null, picked: readonly IndexedSection
     .map((l) => l.text)
 }
 
-/** 로컬 AI가 금액을 가린 항목 이름에서 고르고, 코드가 다시 보고 금액을 읽는다. AI가 멈췄으면 코드가 찾은 것만 */
-async function priceByAi(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[], ai: Ollama): Promise<ReturnType<typeof tellChoice>> {
+type Chosen = { picked: Choice[]; all: Choice[]; asked: string }
+/** 로컬 AI가 금액을 가린 항목 이름에서 고른 것. AI가 멈췄으면 null */
+async function chooseByAi(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[], ai: Ollama): Promise<Chosen | null> {
   const all = choicesFor(question, qvec, sections)
-  if (all.length === 0) return tellChoice(question, [], all)
+  if (all.length === 0) return { picked: [], all, asked: '' }
   const raw = await ai.chat(choiceOf(question, all.map((c) => c.label)), 'choice').catch(() => null)
-  if (raw === null) return { verdict: priceFallback(question, sections), own: [] }
+  if (raw === null) return null
   const { asked, picks } = readChoice(raw, all.length, question)
-  return tellChoice(question, picks.map((i) => all[i]), all, asked)
+  return { picked: picks.map((i) => all[i]), all, asked }
 }
 
 /** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict> {
-  // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 줄을 맞추고 금액을 읽는 것은 늘 코드다
+  // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 이름만 적은 짧은 질문은 코드가 줄을 찾는다
   const read = priceAnswer(question, sections)
   if (read && read.kind !== 'none' && isPlainAsk(question, sections)) return read
   // 물은 글의 찾기 값을 못 만들면 글자로만 찾는다
@@ -62,12 +63,16 @@ export async function answerOne(question: string, sections: readonly IndexedSect
     () => null,
   )
   const price = asksPrice(question)
-  const told = price ? await priceByAi(question, qvec, sections, ai) : null
+  const chosen = price ? await chooseByAi(question, qvec, sections, ai) : null
+  /** 고른 항목을 글을 읽은 AI가 말한 금액과 맞댄다 */
+  const agree = (said: readonly number[]) => (chosen === null ? null : agreeOn(question, chosen.picked, chosen.all, said, chosen.asked))
+  const doubt = agree([])?.verdict ?? (price ? priceFallback(question, sections) : NONE)
   // 맞는 항목이 없으면, 금액 없이 값을 어떻게 말할지 정해 둔 문장이나 물은 이름이 그대로 든 코드의 글을 쓴다
   const kept = read !== null && (saysNoAmount(read) || isPlainAsk(question, sections)) ? read : null
-  const none = told === null ? NONE : told.verdict.kind === 'none' ? (kept ?? told.verdict) : told.verdict
-  // 며칠 · 어디 같은 다른 것도 함께 물었을 때만 AI가 글을 읽는다
-  if (told !== null && !asksAlso(question)) return none
+  const none = price && doubt.kind === 'none' ? (kept ?? doubt) : doubt
+  /** 값만 물었나. 며칠 · 어디 같은 다른 것도 함께 물었으면 AI가 쓴 글로 답한다 */
+  const only = price && !asksAlso(question)
+  if (price && (chosen === null || (only && chosen.picked.length === 0))) return none
   const picked = pick(question, qvec, sections).map(withoutOrders)
   if (picked.length === 0) return none
 
@@ -87,7 +92,9 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   reply = { ...reply, answer: withoutBlame(reply.answer, picked) }
   if (reply.answer === '') return hold(citesOf(question, picked))
   const source = sourceOf(reply.line, picked)
-  const cites = ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections, told?.own)
+  const told = agree(amountsIn(reply.answer))
+  if (only && told?.verdict.kind !== 'answer') return none
+  const cites = only ? citesOf(reply.answer, picked) : ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections, told?.own)
   // 말한 금액이 물은 항목의 줄에 없다(독감 주사를 물었는데 폐렴 주사 값)
   // 값을 물은 것이 아니면 그 문장을 짚지 않고 꼭지만 보인다
   if (cites === null) return hold(citesOf(question, picked).map(({ id }) => ({ id, quotes: [] })))
@@ -99,6 +106,8 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   // 토요일을 물었는데 평일만, 취소를 물었는데 변경만 적힌 문장에 기댄 답은 보내지 않는다
   const leaned = [...(source ? [source] : []), ...cites].flatMap((c) => [picked.find((s) => s.id === c.id)?.title ?? '', ...c.quotes]).join('\n')
   if (otherSide(question, leaned)) return hold(cites)
+  // 둘이 같은 금액을 말했다. 금액은 AI의 글이 아니라 코드가 그 자리에서 읽은 것을 보인다
+  if (only && told) return told.verdict
   // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
   // (바꿔 옮겼으면 답과 가장 겹치는 문장에 견준다)
   // 한자 · 일본 글자가 섞인 답도 원문으로 바꾼다

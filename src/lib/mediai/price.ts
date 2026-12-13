@@ -441,9 +441,11 @@ export function priceFallback(question: string, sections: readonly IndexedSectio
   return { kind: 'ask', answer: `사정은 빼고 이름만 짧게 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: ${names.join(', ')}`, cites: [] }
 }
 
+/** 자리에 적힌 금액들. 비고 칸의 옛 값('10월 전에는 8,200원')도 */
+export const amountsOf = ({ value, row }: Priced): number[] => amountsIn([value, ...(row?.notes ?? []).map((n) => n.text)].join(' | '))
 /** 글에 든 금액들(무료는 0). '130,000이에요'처럼 원을 빼고 적은 것도 센다 */
 const LOOSE = new RegExp(`${MONEY.source}|\\d{1,3}(?:,\\d{3})+|\\d[\\d.]*\\s?만(?:\\s?\\d[\\d,.]*\\s?천?)?(?=이|은|을|에|\\s|$)`, 'g')
-const amountsIn = (text: string) => [...text.matchAll(LOOSE)].flatMap(([m]) => (/받/.test(m) ? [] : /무료|공짜/.test(m) ? [0] : numbersIn(m).slice(0, 1)))
+export const amountsIn = (text: string) => [...text.matchAll(LOOSE)].flatMap(([m]) => (/받/.test(m) ? [] : /무료|공짜/.test(m) ? [0] : numbersIn(m).slice(0, 1)))
 
 /**
  * AI가 말한 금액의 근거 줄. 금액마다 물은 항목의 자리(own은 로컬 AI가 고르고 코드가 다시 본 것)에 있어야 하고, 하나라도 아니면 null(다른 항목의 값일 수 있다).

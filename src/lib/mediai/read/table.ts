@@ -20,6 +20,9 @@ const HEAD_WORD =
 // 머리글이 아니라 값인 글: 시각 · 전화 · 금액 · 양
 const VALUE = /\d\s*[:,.~-]\s*\d|^\d+\s*(원|만\s*원|천\s*원|분|%|mg|cc|ml)?$/i
 const YEAR = /^(19|20)\d\d$/
+// 때 · 횟수 · 양의 범위를 적은 열 이름('2026년 1 ~ 6월' · '10 ~ 20회')과 그 아래의 금액
+const SPAN = /\d\s*[~∼–-]\s*\d+\s*(?:년|월|일|회|번|분|시간|주|개|명|세|살|장|층|박|단계|km|kg|cm|cc|ml|mg|샷|부위)/i
+const AMOUNT = /^(?:약\s?)?\d{1,3}(?:,\d{3})+(?:\s?원)?$|^\d[\d,.]*\s?[십백천만]*\s?원$/
 
 /** 칸 속 조각들 → 글 한 줄. 표 안의 표는 줄마다 괄호로 묶는다 */
 export const flat = (blocks: readonly Block[]): string =>
@@ -41,15 +44,16 @@ function isHead(first: readonly Filled[], next: readonly Filled[], firstIsHead: 
   const tall = most(first.map((c) => c.rows))
   if (tall > 1 && !first.some((c) => c.cols > 1 && c.rows < tall)) return false
   const texts = first.map((c) => c.text)
-  if (texts.some((t) => VALUE.test(t) && !YEAR.test(t))) return false
+  const below = first.map((c) => next.find((n) => n.col <= c.col && c.col < n.col + n.cols))
+  if (texts.some((t, i) => VALUE.test(t) && !YEAR.test(t) && !(SPAN.test(t) && AMOUNT.test(below[i]?.text ?? '')))) return false
   if (firstIsHead) return true
   // 맨 왼쪽 칸은 비어 있어도 된다
   if (texts.some((t, i) => (t === '' && i > 0) || t.length > HEAD_MAX || /[.。?!]$/.test(t)) || unique(texts).length < 2) return false
-  const below = first.map((c) => next.find((n) => n.col <= c.col && c.col < n.col + n.cols)?.look ?? '')
+  const under = below.map((c) => c?.look ?? '')
   const looks = first.map((c) => c.look ?? '')
-  if (looks.every((look, i) => look !== '' && look !== below[i])) return true
+  if (looks.every((look, i) => look !== '' && look !== under[i])) return true
   // 이름 칸만 칠한 표(아래 줄도 같은 자리가 칠해짐)는 '이름 | 값' 표다
-  if (new Set(looks).size > 1 && looks.every((look, i) => look === below[i])) return false
+  if (new Set(looks).size > 1 && looks.every((look, i) => look === under[i])) return false
   return first.length > 2 || tall > 1 || HEAD_WORD.test(texts[texts.length - 1])
 }
 
