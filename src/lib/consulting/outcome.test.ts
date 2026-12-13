@@ -49,6 +49,20 @@ describe('시행 전후(outcome)', () => {
     expect(o).toMatchObject({ state: 'early', label: '아직 일러요', days: 7 })
     expect(JSON.stringify(o)).not.toMatch(/change|effect/)
   })
+  it('AC-13218.1 · AC-13205.3: 숫자가 빠진 날이 있으면 문 연 날 · 인건비율처럼 합으로 세는 지표는 견주지 않고 까닭을 준다', () => {
+    const holed = makeInput({ series: makeSeries({ from: '2025-06-01', to: '2026-12-12', day: (d) => (d >= '2026-09-01' && d <= '2026-09-12' ? null : base) }), today: TODAY })
+    expect(run(task({ metric: 'openDays' }), holed)).toMatchObject({ state: 'none', why: expect.stringMatching(/숫자가 빠진 날이 견준 때 \d+일/) })
+    expect(run(task({ metric: 'fresh' }), holed).state).toBe('done') // 하루 평균은 견준다
+    // 다른 의원 쪽이 빠졌으면 그 의원만 뺀다
+    const rest = [...others(3, 10.5), { ...holed, clinic: { ...holed.clinic, id: 'hole' } }]
+    expect(done(run(task({ metric: 'openDays' }), clinic('c1'), rest)).peers?.n).toBe(3)
+  })
+  it('AC-13218.1 · AC-13212.3: 회사 부담금이 든 달과 안 든 달의 인건비는 견주지 않는다', () => {
+    const pay = (after: number | null) => ['2026-08', '2026-09', '2026-10', '2026-11'].map((month) => ({ month, staff: 20_000_000, employer: month >= '2026-10' ? after : null, byJob: {} }))
+    const of = (after: number | null) => run(task({ metric: 'laborCost', startedOn: '2026-10-01' }), clinic('c1', {}, { facts: makeFacts({ pay: pay(after) }) }))
+    expect(of(2_000_000)).toMatchObject({ state: 'none', why: expect.stringMatching(/회사 부담금/) })
+    expect(of(null).state).toBe('done')
+  })
   it('AC-13218.1: 30일이 안 지난 신환은 재방문율에 넣지 않는다', () => {
     expect(run(task({ metric: 'revisit30', startedOn: '2026-11-10' }), clinic('c1', { back30: 9 }))).toMatchObject({ state: 'early', label: '아직 일러요' })
     const o = done(run(task({ metric: 'revisit30' }), clinic('c1', { back30: 6 })))

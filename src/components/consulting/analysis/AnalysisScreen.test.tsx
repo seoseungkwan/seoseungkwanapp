@@ -122,6 +122,12 @@ describe('병원 정밀분석 — 한눈에', () => {
     const late = (from: string) => (id: string, first: string) => makeSeries({ id, from: first, to: addDays(TODAY, -1), day: (d) => (d < from ? null : dayOf(d)) })
     await open({ series: late('2026-10-19') })
     expect(part('한눈에').textContent).toMatch(/견줄 기간에 숫자가 빠진 날이 \d+일/)
+    // 빠진 날이 있는 합계(매출 · 문 연 날 · 신환 · 재진)는 늘었다고 하지 않고, 하루 평균은 그대로 견준다
+    const cards = part('한눈에')
+    expect(within(cards).queryAllByText(/▲/)).toHaveLength(0)
+    expect(cards.textContent).toContain('▼ 4.7%') // 하루 100명 ÷ 105명
+    fireEvent.click(screen.getByRole('button', { name: '하루 평균으로 맞춤' }))
+    expect(part('한눈에').textContent).toContain('▼ 10.7%') // 하루 500만 ÷ 560만
     cleanup()
     await open({ series: late('2026-11-01') })
     const text = part('한눈에').textContent!

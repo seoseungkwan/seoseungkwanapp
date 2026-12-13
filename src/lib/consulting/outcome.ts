@@ -1,10 +1,10 @@
 import { addDays, addMonths, compareYmd, diffDays, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { HOLIDAYS } from '@/lib/analytics/holidays'
 import { josa } from '@/lib/calendar/josa'
-import type { Basis, ClinicInput, ConsultTask, MetricId, Saving, TaskVerdict } from '@/types/consulting'
+import type { Basis, ClinicInput, ConsultTask, MetricId, Saving, TaskVerdict, Value } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { exactText, median, sampleOf } from './benchmark'
-import { changeOf, lastWholeMonth, METRICS, metricOf, oneText, wholeMonths, type Change } from './metrics'
+import { changeOf, lastWholeMonth, METRICS, metricOf, oneText, unfair, wholeMonths, type Change } from './metrics'
 import { monthsBetween, sumOf, type Sum } from './period'
 
 // 과제 시행 전후(spec consulting REQ-13218, design.md §13). 시행 앞 8주와 뒤 8주(어제까지)를 하루 평균으로 견준다.
@@ -72,7 +72,8 @@ function windowsOf(metric: MetricId, startedOn: string, today: string): Windows 
   return { kind: 'weeks', before: { from: addDays(startedOn, -WINDOW), to: addDays(startedOn, -1) }, after: { from: startedOn, to: compareYmd(end, yesterday) < 0 ? end : yesterday } }
 }
 
-type Measured = { value: number; days: number } | { value: null; days: number; why: string }
+/** raw = 센 그대로(빠진 날 · 회사 부담금이 섞였는지 견줄 때 본다) */
+type Measured = { value: number; days: number; raw: Value } | { value: null; days: number; why: string }
 
 /** 창 하나의 값. 숫자가 든 날이 열흘, 비율은 신환 · 예약이 스무 명은 있어야 값으로 친다 */
 function measure(metric: MetricId, input: ClinicInput, range: DateRange): Measured {
@@ -83,7 +84,10 @@ function measure(metric: MetricId, input: ClinicInput, range: DateRange): Measur
       return v.value === null ? [] : [v]
     })
     if (months.length === 0) return { value: null, days: 0, why: '급여를 적은 달이 없어요' }
-    return { value: Math.trunc(months.reduce((s, v) => s + v.value, 0) / months.length), days: months.reduce((s, v) => s + v.days, 0) }
+    const value = Math.trunc(months.reduce((s, v) => s + v.value, 0) / months.length)
+    const days = months.reduce((s, v) => s + v.days, 0)
+    const burdens = new Set(months.map((v) => v.burden))
+    return { value, days, raw: { value, basis: months[0].basis, days, missing: 0, burden: burdens.size > 1 ? 'mixed' : months[0].burden } }
   }
   const sum = sumOf(input.series, range, input.facts, input.today)
   const v = metricOf(metric, input, range, sum)
@@ -92,11 +96,13 @@ function measure(metric: MetricId, input: ClinicInput, range: DateRange): Measur
   const sample = sampleOf(metric, sum)
   if (sample !== null && sample.n < MIN_SAMPLE) return { value: null, days: v.days, why: `${sample.unit} ${sample.n}${sample.unit === '예약이' ? '건' : '명'}뿐이에요(${MIN_SAMPLE}${sample.unit === '예약이' ? '건' : '명'}은 있어야 견줘요)` }
   // 문 연 날은 창 길이가 다르므로 4주에 며칠꼴로 바꾼다
-  return { value: metric === 'openDays' ? (v.value / daysIn(range)) * 28 : v.value, days: v.days }
+  return { value: metric === 'openDays' ? (v.value / daysIn(range)) * 28 : v.value, days: v.days, raw: v }
 }
 
 function changeIn(metric: MetricId, input: ClinicInput, { before, after }: Windows): number | null {
-  return changeOf(metric, measure(metric, input, after).value, measure(metric, input, before).value)?.value ?? null
+  const [b, a] = [measure(metric, input, after), measure(metric, input, before)]
+  if (b.value === null || a.value === null || unfair(metric, b.raw, a.raw) !== null) return null
+  return changeOf(metric, b.value, a.value)?.value ?? null
 }
 
 // ── 목표 · 추정 금액 ──────────────────────────────────────────
@@ -251,6 +257,8 @@ export function outcomeOf({ task, input, others = [], tasks = [] }: { task: Cons
     if (compareYmd(ends, input.today) < 0) return none(`시행 뒤 숫자가 모자라요: ${b.why}`)
     return { state: 'early', label: '아직 일러요', why: RIPE[metric] === undefined ? b.why : `${b.why}. 처음 온 날부터 ${RIPE[metric]}일이 지난 분만 세요`, days: b.days, windows }
   }
+  const gap = unfair(metric, b.raw, a.raw)
+  if (gap !== null) return none(gap)
   const change = changeOf(metric, b.value, a.value)
   if (change === null) return none('시행 전 값이 0이라 얼마나 달라졌는지 비율로 말할 수 없어요')
 

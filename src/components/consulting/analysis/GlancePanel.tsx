@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { changeOf, fmtMetric, METRICS, metricOf } from '@/lib/consulting/metrics'
+import { changeOf, fairChange, fmtMetric, METRICS, metricOf } from '@/lib/consulting/metrics'
 import type { Sum } from '@/lib/consulting/period'
 import type { ClinicInput, MetricId } from '@/types/consulting'
 import { Kpi, KpiRow, Panel } from '../parts/cards'
@@ -40,7 +40,7 @@ export function GlancePanel({ input, now, prev, prevWhy, same, label }: Props) {
         />
       )
     }
-    return <Kpi key={id} {...common} value={fmtMetric(id, real.value)} basis="actual" change={changeOf(id, real.value, before)} sub={was ?? undefined} />
+    return <Kpi key={id} {...common} value={fmtMetric(id, real.value)} basis="actual" change={past === null ? null : fairChange(id, real, past)} sub={was ?? undefined} />
   }
   return (
     <Panel title="한눈에" desc={label}>
@@ -49,7 +49,8 @@ export function GlancePanel({ input, now, prev, prevWhy, same, label }: Props) {
         lines={[
           prevWhy,
           now.missing > 0 && `이 기간에 숫자가 빠진 날이 ${now.missing}일 있어요. 그만큼 매출과 내원이 낮게 보여요.`,
-          prev !== null && prev.missing > 0 && `견줄 기간에 숫자가 빠진 날이 ${prev.missing}일 있어요.${same ? '' : ' ‘하루 평균으로 맞춤’으로 견주는 것이 더 맞아요.'}`,
+          prev !== null && prev.missing > 0 && `견줄 기간에 숫자가 빠진 날이 ${prev.missing}일 있어요.`,
+          !same && prev !== null && now.missing + prev.missing > 0 && '빠진 날이 있어 매출 · 문 연 날 · 신환 · 재진의 합계는 견주지 않았어요. ‘하루 평균으로 맞춤’을 누르면 견줄 수 있어요.',
           now.roughDays > 0 && `매출 가운데 ${now.roughDays}일은 참고 금액이에요. 미납과 할인을 빼지 못한 값이에요.`,
           same && '맞춘 값은 하루 평균에 견준 때의 문 연 날 수를 곱한 값이에요. 문 연 날 · 하루 평균 내원 · 1회 진료비는 맞추지 않아도 그대로 견줄 수 있어요.',
         ]}
