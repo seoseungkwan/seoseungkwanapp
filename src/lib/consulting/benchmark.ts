@@ -257,7 +257,8 @@ const TIE = 0.03 // 평균과 3% 안쪽(비율은 1%p)이면 거의 같다고 �
 const TIE_POINT = 1
 /** 지표 글. 백만 원 아래 금액(1회 진료비 · 광고비)은 원까지 적는다 — 만 원으로 자르면 4만 4천 원과 4만 9천 원이 같아 보인다 */
 export const exactText = (metric: MetricId, value: number): string => (METRICS[metric].unit === '원' && Math.abs(value) < 1_000_000 ? `${oneText(Math.trunc(value))}원` : fmtMetric(metric, value))
-const shownOf = (metric: MetricId | null, value: number) => (metric === null ? `${oneText(value)}%` : exactText(metric, value))
+/** 견주기 표의 값 글. metric null = 치료별 비율 */
+export const shownOf = (metric: MetricId | null, value: number) => (metric === null ? `${oneText(value)}%` : exactText(metric, value))
 const isPercent = (metric: MetricId | null) => metric === null || METRICS[metric].unit === '%'
 
 function compareText(metric: MetricId | null, name: string, mine: number, peer: Stat): string {
