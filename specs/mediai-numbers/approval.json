@@ -1,12 +1,11 @@
 {
   "status": "approved",
   "feature": "mediai-numbers",
-  "approved_at": "2026-12-13T09:37:40Z",
+  "approved_at": "2026-12-13T10:03:35Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "c55c335aad77fb3b24c2d0223e5ba1e67ff6924d5141a970f7d37f9638fa78b8",
+  "spec_sha256": "d977b19d851e147a1dd8bfee0f4b39a2d3aa5534956e49940f25430c122c9fda",
   "scope": [
-    "CLAUDE.md",
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
     "src/app/(app)/mediai/page.test.tsx",
@@ -18,6 +17,8 @@
     "src/components/mediai/source.test.ts",
     "src/components/mediai/texts.ts",
     "src/components/mediai/useAsk.ts",
+    "src/lib/errors.test.ts",
+    "src/lib/errors.ts",
     "src/lib/mediai/numbers/days.test.ts",
     "src/lib/mediai/numbers/days.ts",
     "src/lib/mediai/numbers/read.test.ts",
@@ -26,6 +27,7 @@
     "src/lib/mediai/numbers/tell.ts",
     "src/lib/mediai/numbers/types.ts",
     "src/lib/storage/mediaiNumbers.test.ts",
-    "src/lib/storage/mediaiNumbers.ts"
+    "src/lib/storage/mediaiNumbers.ts",
+    "src/types/errors.ts"
   ]
 }

@@ -2,7 +2,7 @@ import { addDays, addMonths, addMonthsToDay, diffDays, isMonth, isYmd, monthOf, 
 import type { DateRange } from '@/types/dates'
 
 // 질문에서 날짜 말을 찾아 기간 하나로 읽는다(spec mediai-numbers AC-13401.2 · AC-13401.3, design.md 3절). 날짜 셈은 lib/analytics/dates.ts만 쓴다.
-// 찾은 말은 같은 길이의 '|'로 가려 돌려준다 → 남은 글을 read.ts가 읽는다. 애매한 때(지난 금요일 · 요즘)는 날짜로 읽지 않는다
+// 찾은 말은 같은 길이의 '|'로 가려 돌려준다 → 남은 글을 read.ts가 읽는다. 애매한 때(한 달 전 · 이번 금요일 · 요즘)는 날짜로 읽지 않는다
 
 /** 없는 날짜 · 아직 오지 않은 날 · 1년을 넘음 · 기간이 둘 이상 */
 export type DayProblem = 'bad' | 'future' | 'long' | 'many'
@@ -12,12 +12,15 @@ const hide = (text: string, at: number, end: number) => text.slice(0, at) + '|'.
 /** 찾은 말을 가린다 */
 export const hideAll = (text: string, words: RegExp) => text.replace(words, (word) => '|'.repeat(word.length))
 
-/** 글에서 찾은 날짜 말 하나. from은 '~부터' 뒤에 온 말을 읽을 때 앞 말의 첫날이다. null = 없는 날짜 */
-type Unit = { at: number; end: number; read(from?: string): DateRange | null }
+/** 글에서 찾은 날짜 말 하나. from은 '~부터' 뒤에 온 말을 읽을 때 앞 말의 첫날이다. null = 없는 날짜. weekday = 요일로 적음 */
+type Unit = { at: number; end: number; weekday?: boolean; read(from?: string): DateRange | null }
 
 const one = (day: string): DateRange => ({ from: day, to: day })
 const two = (n: number) => String(n).padStart(2, '0')
 const fullYear = (text: string) => (text.length === 2 ? 2000 + Number(text) : Number(text))
+
+/** 월요일 1 ~ 일요일 7(weekdayOf와 같다) */
+const numberOf = (weekday: string) => '월화수목금토일'.indexOf(weekday) + 1
 
 /** 해 · 달 · 날 가운데 적은 것만으로 읽는다. 해가 없으면 오늘이거나 지난 가장 가까운 해(from이 있으면 그 뒤 가장 가까운 때) */
 function calendar(today: string, year: number | null, month: number | null, day: number | null, from?: string): DateRange | null {
@@ -47,7 +50,7 @@ const YEAR = String.raw`(?:(?<y>(?:19|20)?\d{2})\s?년도?|(?<ry>재작년|작�
 const MONTH = String.raw`(?:(?<last>지난\s?)?(?<m>\d{1,2})\s?월달?|(?<rm>(?:지지난|저저번|지난|저번|이번|다음)\s?달|이달|금월|전월))`
 // 90일(초진)은 날짜가 아니다. 3일치 · 3일 안에 · 3일째도 아니다
 const DAY = String.raw`(?<d>(?!90)\d{1,2})\s?일`
-const SPAN_WORD = /^\s?(?:간|동안|치|째|차|이내|내(?!원)|안|마다|정도|평균|씩|뒤|후|전(?!체|부)|연속|이상|만에)/
+const SPAN_WORD = /^\s?(?:간|동안|치|분(?![가-힣])|째|차|이내|내(?!원)|안|마다|정도|평균|씩|뒤|후|전(?!체|부)|연속|이상|만에)/
 const YEARS: Record<string, number> = { 재작년: -2, 작년: -1, 지난해: -1, 올해: 0, 금년: 0, 내년: 1 }
 const BEFORE: [RegExp, number][] = [
   [/^(?:지지난|저저번)/, -2],
@@ -55,11 +58,11 @@ const BEFORE: [RegExp, number][] = [
   [/^다음/, 1],
 ]
 const beforeOf = (word: string) => BEFORE.find(([head]) => head.test(word))?.[1] ?? 0
-const COUNT: Record<string, number> = { 일: 1, 한: 1, 두: 2, 세: 3 }
+const COUNT: Record<string, number> = { 일: 1, 한: 1, 두: 2, 이: 2, 세: 3, 석: 3, 삼: 3, 네: 4, 넉: 4 }
 const AGO: [RegExp, number][] = [
-  [/그끄저께|그끄제|그그저께|사흘\s?전/g, 3],
-  [/엊그저께|엊그제|그저께|그제|이틀\s?전/g, 2],
-  [/어제|어저께|하루\s?전(?!체|부)/g, 1],
+  [/그끄저께|그끄제|그그저께|사흘\s?전(?!체|부(?!터))/g, 3],
+  [/엊그저께|엊그제|그저께|그제|이틀\s?전(?!체|부(?!터))/g, 2],
+  [/어제|어저께|하루\s?전(?!체|부(?!터))/g, 1],
   [/오늘|금일/g, 0],
   [/내일/g, -1],
   [/모레/g, -2],
@@ -87,7 +90,16 @@ function unitsOf(question: string, today: string): Unit[] {
     const from = m[3] === '일' ? addDays(today, -n) : m[3]!.startsWith('주') ? addDays(today, -7 * n) : addMonthsToDay(today, m[3] === '년' ? -12 * n : -n)
     return () => ({ from, to: addDays(today, -1) })
   })
-  find(/(?<![\d])(\d{1,3})\s?일\s?전(?!체|부)/g, (m) => () => one(addDays(today, -Number(m[1]))))
+  // '12월 3일 전'은 3일 전이 아니다
+  find(/(?<!\d|월\s?)(\d{1,3})\s?일\s?전(?!체|부(?!터))/g, (m) => () => one(addDays(today, -Number(m[1]))))
+  // 2주 전 · 두 달 전 · 2년 전은 그 주 · 그달 · 그해다. 하나(한 달 전)이거나 '2주 전부터'면 하루인지 기간인지 모른다
+  find(/(?:(?<!\d)(\d{1,2})|(?<![가-힣])([한두세석네넉이삼]))\s?(주일?|달|개월|년)\s?전(?!체|부|\s?까지|\s?에서)/g, (m) => {
+    const n = Number(m[1] ?? COUNT[m[2]!])
+    if (n < 2) return null
+    if (m[3]!.startsWith('주')) return () => weekRange(addDays(weekStartOf(today), -7 * n))
+    return () => (m[3] === '년' ? calendar(today, Number(today.slice(0, 4)) - n, null, null) : monthRange(addMonths(monthOf(today), -n)))
+  })
+  find(/(?<!지|저)(?:지난|저번)\s?([월화수목금토일])(?:요일|욜)/g, (m) => () => one(addDays(today, -((weekdayOf(today) - numberOf(m[1]!) + 7) % 7 || 7))))
   find(new RegExp(`(?<![\\d.])(?:${YEAR}(?:의)?)?(?:\\s?${MONTH})?(?:\\s?${DAY})?`, 'g'), (m) => {
     const { y, ry, last, m: month, rm, d } = m.groups!
     const bare = y === undefined && ry === undefined && month === undefined && rm === undefined
@@ -108,23 +120,43 @@ function unitsOf(question: string, today: string): Unit[] {
   return units.sort((a, b) => a.at - b.at)
 }
 
-const WEEKDAY = /^\s?(?:([월화수목금토일])(?:요일|욜)|\(\s?([월화수목금토일])(?:요일)?\s?\))/
+const WEEKDAY = /^\s?(?:([월화수목금토일])(?:요일|욜|(?=\s?(?:부터|에서|[~-])\s?[월화수목금토일](?:요일|욜|\s?까지|[^가-힣]|$)))|\(\s?([월화수목금토일])(?:요일)?\s?\))/
+/** 요일로 적은 하루 뒤의 '부터 수요일까지' · '~금' */
+const TO_WEEKDAY = /^\s?(?:부터\s?[~-]?|에서|[~-])\s?([월화수목금토일])(?:요일|욜|(?=\s?까지|[^가-힣]|$))(?:\s?까지)?/
 /** 날짜 말 뒤에 붙은 요일: 주면 그 요일을 고르고, 하루면 맞는지 본다. 달 · 해의 요일(12월 토요일)은 읽지 않는다 */
 function withWeekday(unit: Unit, text: string): Unit {
   const m = WEEKDAY.exec(text.slice(unit.end))
   const span = unit.read()
   if (m === null || span === null) return unit
-  const n = '월화수목금토일'.indexOf((m[1] ?? m[2])!)
+  const n = numberOf((m[1] ?? m[2])!)
   const end = unit.end + m[0].length
-  if (span.from === span.to) return { ...unit, end, read: (from) => (weekdayOf(unit.read(from)?.from ?? span.from) === n + 1 ? unit.read(from) : null) }
-  return diffDays(span.from, span.to) === 6 && weekdayOf(span.from) === 1 && /주$/.test(text.slice(unit.at, unit.end)) ? { ...unit, end, read: () => one(addDays(span.from, n)) } : unit
+  if (span.from === span.to) return { ...unit, end, weekday: true, read: (from) => (weekdayOf(unit.read(from)?.from ?? span.from) === n ? unit.read(from) : null) }
+  return /주일?(?:\s?전)?$/.test(text.slice(unit.at, unit.end)) && weekdayOf(span.from) === 1 ? { ...unit, end, weekday: true, read: () => one(addDays(span.from, n - 1)) } : unit
+}
+
+const WHOLE = String.raw`(?:\s?(?:동안|내내)|간|치(?!료))?`
+const DAY_LONG = /^\s?하루(?!\s?평균)(?:\s?(?:동안|종일|내내)|치(?!료))?/
+const WEEK_LONG = new RegExp(String.raw`^\s?(?:한\s?주(?!사)|[1일]\s?주일?(?!사))${WHOLE}`)
+const MONTH_LONG = new RegExp(String.raw`^\s?(?:한\s?달|[1일한]\s?개월)${WHOLE}`)
+const YEAR_LONG = new RegExp(String.raw`^\s?(?:한\s?해|[1일]\s?년)${WHOLE}`)
+const LONG = /^\s?(?:동안|내내|(?:간|치|분)(?![가-힣]))/
+const PART = /^\s?(?:치|분)(?![가-힣])/
+/** 날짜 말의 길이를 되풀이한 말까지 그 말이다(작년 한 해 동안 · 지난달 한 달간 · 어제 하루). 길이가 다르면 아니다 */
+function withLength(unit: Unit, text: string): Unit {
+  const span = unit.read()
+  if (span === null) return unit
+  const days = diffDays(span.from, span.to) + 1
+  const same = days === 1 ? DAY_LONG : days === 7 ? WEEK_LONG : days >= 28 && days <= 31 ? MONTH_LONG : days === 365 || days === 366 ? YEAR_LONG : null
+  const after = text.slice(unit.end)
+  const m = same?.exec(after) ?? (days > 1 ? LONG : PART).exec(after)
+  return m === null ? unit : { ...unit, end: unit.end + m[0].length }
 }
 
 const JOIN = /^\s?(?:(?:부터|에서)\s?[~-]?|[~-])\s?$/
 const UNTIL = /^\s?까지/
 const TILL_NOW = /^\s?(?:(?:들어서?\s?)?(?:지금|현재|여태)까지|들어서?(?![오온와왔가간갔야요도]))/
 // 날짜로 읽지 않는 때 말. 날짜가 따로 없을 때만 가린다(12월 토요일이면 못 알아들은 말로 남는다)
-const VAGUE = /(?:(?:지지난|지난|저번|이번|다음)\s?(?:주\s?)?)?(?:[월화수목금토일](?:요일|욜)|주말|평일)|최근|요즘|요새|그동안|지난\s?\d+\s?일|(?:일주일|\d+\s?일|한\s?달|한\s?주)\s?(?:동안|간)/g
+const VAGUE = /(?:일주일|[1한]\s?(?:주일?|달|개월)|[1일]\s?년)\s?전(?!체|부)|(?:(?:지지난|지난|저번|이번|다음)\s?(?:주\s?)?)?(?:[월화수목금토일](?:요일|욜)|주말|평일)|최근|요즘|요새|그동안|지난\s?\d+\s?일|(?:일주일|\d+\s?일|한\s?달|한\s?주)\s?(?:동안|간)/g
 
 /** days: 기간 하나, 답할 수 없는 까닭, 또는 null(날짜가 없음). rest: text에서 날짜 말을 같은 길이의 '|'로 가린 글 */
 export function findDays(question: string, today: string): { days: DateRange | DayProblem | null; text: string; rest: string } {
@@ -133,22 +165,31 @@ export function findDays(question: string, today: string): { days: DateRange | D
     .replace(/[〜∼–—]/g, '~')
     .replace(/(?<![\d/])(\d{1,2})\s?[~-]\s?(\d{1,2})\s?(일|월)/g, '$1$3~$2$3')
     .replace(/(?<![\d/])(\d{1,2})\/(\d{1,2})\s?[~-]\s?(\d{1,2})(?![\d/.]|\s?[월일])/g, '$1/$2~$1/$3')
-  const units = unitsOf(text, today).map((unit) => withWeekday(unit, text))
+  const units = unitsOf(text, today).map((unit) => withLength(withWeekday(unit, text), text))
   const found: (DateRange | 'bad' | 'future')[] = []
   /** 따로 떨어져 적은 끝(이번 달 매출 어제까지) */
   const ends: (string | undefined)[] = []
   let rest = text
   for (let i = 0; i < units.length; i++) {
-    const { at, end, read } = units[i]!
+    const { at, end, weekday, read } = units[i]!
     const next = units[i + 1]
     const between = next === undefined ? '' : text.slice(end, next.at)
     const first = read()
+    const close = (last: DateRange | null) => {
+      const late = last !== null && last.to > today && monthOf(last.to) !== monthOf(today)
+      found.push(first === null || last === null ? 'bad' : late ? 'future' : { from: first.from, to: last.to })
+    }
+    // '지난주 월요일부터 수요일까지': 첫 요일 뒤에 처음 오는 그 요일까지
+    const toWeekday = weekday ? TO_WEEKDAY.exec(text.slice(end)) : null
+    if (toWeekday !== null) {
+      close(first && one(addDays(first.from, (numberOf(toWeekday[1]!) - weekdayOf(first.from) + 7) % 7 || 7)))
+      rest = hide(rest, at, end + toWeekday[0].length)
+      continue
+    }
     const until = next === undefined ? null : UNTIL.exec(text.slice(next.end))
     // '1일부터 5일까지' · '이번 달 어제까지'
     if (next !== undefined && (JOIN.test(between) || (between.trim() === '' && until !== null))) {
-      const last = first && next.read(first.from)
-      const late = last !== null && last.to > today && monthOf(last.to) !== monthOf(today)
-      found.push(first === null || last === null ? 'bad' : late ? 'future' : { from: first.from, to: last.to })
+      close(first && next.read(first.from))
       rest = hide(rest, at, next.end + (until?.[0].length ?? 0))
       i += 1
       continue

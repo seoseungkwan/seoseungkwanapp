@@ -121,8 +121,8 @@ describe('AC-13402.2: 물은 것만 읽고 모양이 틀리면 실패다', () =>
   ]
   it.each(BAD_DAYS)('AC-13402.2: 날 합계 줄이 틀리면(%s) 반쪽 숫자 대신 실패다', async (_why, bad) => {
     const good = { ...DAY, day: '2026-12-02' }
-    await expect(loadNumbers(ask([OWN], ['visits']), fake({ stats_days: [good, bad] }))).rejects.toMatchObject({ code: 'E-STATS-READ-FAILED' })
-    await expect(loadNumbers(ask([A], ['visits']), fake({ stats_day_totals: [named('h-a', good), named('h-a', bad)] }))).rejects.toMatchObject({ code: 'E-STATS-READ-FAILED' })
+    await expect(loadNumbers(ask([OWN], ['visits']), fake({ stats_days: [good, bad] }))).rejects.toMatchObject({ code: 'E-MEDIAI-NUMBERS' })
+    await expect(loadNumbers(ask([A], ['visits']), fake({ stats_day_totals: [named('h-a', good), named('h-a', bad)] }))).rejects.toMatchObject({ code: 'E-MEDIAI-NUMBERS' })
   })
   it.each([
     ['금액이 글자', { ...DB_SALE, total: '4512300' }],
@@ -130,17 +130,17 @@ describe('AC-13402.2: 물은 것만 읽고 모양이 틀리면 실패다', () =>
     ['표시가 빠짐', { ...DB_SALE, unconfirmed: null }],
     ['날짜 아님', { ...DB_SALE, day: null }],
   ])('AC-13402.2: 매출 줄이 틀리면(%s) 실패다', async (_why, bad) => {
-    await expect(loadNumbers(ask([OWN], ['revenue']), fake({ sales_days: [bad] }))).rejects.toMatchObject({ code: 'E-STATS-READ-FAILED' })
-    await expect(loadNumbers(ask([A], ['revenue']), fake({ sales_days: [named('h-a', bad)] }))).rejects.toMatchObject({ code: 'E-STATS-READ-FAILED' })
+    await expect(loadNumbers(ask([OWN], ['revenue']), fake({ sales_days: [bad] }))).rejects.toMatchObject({ code: 'E-MEDIAI-NUMBERS' })
+    await expect(loadNumbers(ask([A], ['revenue']), fake({ sales_days: [named('h-a', bad)] }))).rejects.toMatchObject({ code: 'E-MEDIAI-NUMBERS' })
   })
   it('AC-13402.2: 덮은 기간 줄이 틀려도 실패다', async () => {
-    await expect(loadNumbers(ask([A], ['visits']), fake({ stats_coverage: [named('h-a', { from_day: '2026-12-01', to_day: null })] }))).rejects.toMatchObject({ code: 'E-STATS-READ-FAILED' })
+    await expect(loadNumbers(ask([A], ['visits']), fake({ stats_coverage: [named('h-a', { from_day: '2026-12-01', to_day: null })] }))).rejects.toMatchObject({ code: 'E-MEDIAI-NUMBERS' })
   })
   it('AC-13402.2: 하나라도 못 읽으면 실패이고 원래 오류는 옮기지 않는다', async () => {
     const secret = new Error('서버 속 글')
     for (const [hospital, table] of [[OWN, 'stats_days'], [OWN, 'stats_coverage'], [OWN, 'sales_days'], [A, 'stats_day_totals'], [A, 'stats_coverage'], [A, 'sales_days']] as const) {
       const error = await loadNumbers(ask([hospital], ['visits', 'revenue']), fake({ [table]: secret })).catch((e: unknown) => e)
-      expect(error).toMatchObject({ name: 'StorageError', code: 'E-STATS-READ-FAILED' })
+      expect(error).toMatchObject({ name: 'MediaiError', code: 'E-MEDIAI-NUMBERS' })
       expect((error as Error).cause).toBeUndefined()
       expect((error as Error).message).not.toContain('서버 속 글')
     }

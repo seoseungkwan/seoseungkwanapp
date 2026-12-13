@@ -6,7 +6,6 @@ import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
 import type { Ask, AskHospital, NumberRows } from '@/lib/mediai/numbers/types'
 import { ask, dropQuestion, leaveQuestion, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
 import { loadNumbers } from '@/lib/storage/mediaiNumbers'
-import { StorageError } from '@/lib/storage/stats'
 import type { Mine, Section, TopTitle, Verdict } from '@/types/mediai'
 import { AskView } from './AskView'
 
@@ -68,7 +67,7 @@ const ROWS: NumberRows = {
 const asked = (hospital: AskHospital, metrics: Ask['metrics']): Ask => ({ kind: 'ask', hospitals: [hospital], range: { from: DAY, to: DAY }, metrics })
 const Q_NEW = '어제 신환 몇 명'
 const WHERE = '찾은 곳 통계에 저장된 숫자'
-const NUMBERS_FAILED = '저장된 통계를 읽지 못했어요. 잠시 뒤 [다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.'
+const NUMBERS_FAILED = '숫자를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
 
 const waiting = (ahead = 0, on = true): Mine => ({ state: 'wait', verdict: null, ahead, on })
 const done = (verdict: Verdict): Mine => ({ state: 'done', verdict, ahead: 0, on: true })
@@ -649,7 +648,7 @@ describe('AC-13404: 병원 숫자 묻기', () => {
   })
 
   it('AC-13404.3: 못 불러오면 오류 글을 보이고 질문을 되돌리며 저절로 다시 부르지 않는다', async () => {
-    numbers.mockRejectedValueOnce(new StorageError('E-STATS-READ-FAILED'))
+    numbers.mockRejectedValueOnce(new MediaiError('E-MEDIAI-NUMBERS'))
     await show()
     await put(Q_NEW)
     expect(flow().textContent).toBe(`${Q_NEW}${NUMBERS_FAILED}`)

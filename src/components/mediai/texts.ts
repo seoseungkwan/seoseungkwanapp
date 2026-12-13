@@ -17,7 +17,7 @@ const line = (code: ErrorCode) => {
 export const errorLine = (error: unknown, fallback: MediaiErrorCode) => line(error instanceof MediaiError ? error.code : fallback)
 
 /** 병원 숫자를 못 읽음 */
-export const NUMBERS_FAILED = line('E-STATS-READ-FAILED')
+export const NUMBERS_FAILED = line('E-MEDIAI-NUMBERS')
 export const READ_FAILED = `${errorInfo('E-MEDIAI-READ').what}.`
 export const AGAIN = '다시 불러오기'
 export const READING = '읽는 중이에요'

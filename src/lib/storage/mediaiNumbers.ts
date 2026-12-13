@@ -7,8 +7,9 @@ import type { Totals } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import { REVENUE_DAY_KEYS, type RevenueDayRow } from '@/types/revenue'
 import { readAdminRows, type AdminRowKind } from './adminRows'
+import { MediaiError } from './mediai'
 import { createRevenueStore } from './revenue'
-import { readAllPages, readCoverage, StorageError } from './stats'
+import { readAllPages, readCoverage } from './stats'
 
 // MediAi에서 물은 병원 숫자 읽기(spec mediai-numbers REQ-13402). 나가는 것은 날짜 둘과 병원 id뿐이고 질문 글은 보내지 않는다.
 // 원장(id null)은 자기 병원 줄을 RLS로, 관리자는 승인된 병원 줄을 admin_rows로 읽는다. 이름 · 차트번호 · 처방 줄은 받지 않는다.
@@ -86,6 +87,6 @@ export async function loadNumbers({ hospitals, range, metrics }: Ask, deps?: { c
     const admin = ids.length > 0 ? await readAdmin(client, ids, range, wants) : null
     return new Map(hospitals.map((hospital) => [hospital, (hospital.id === null ? own : admin?.(hospital.id)) ?? { stats: null, sales: null }]))
   } catch {
-    throw new StorageError('E-STATS-READ-FAILED')
+    throw new MediaiError('E-MEDIAI-NUMBERS')
   }
 }
