@@ -3,13 +3,14 @@ import { createRun, type Run } from '@/lib/precheck/rules/run'
 import type { RuleParams, Target } from '@/lib/precheck/rules/types'
 import type { Basis, RuleDef, Tables } from '@/types/precheck'
 import type { SamDx, SamNeed, SamSeen } from '@/types/sam'
+import { EXAMS } from './exams'
 import { toClaimMonth } from './month'
 import { hasDx } from './pairs'
 import { samNames, samRules } from './rules'
-import { SITE_PAIRS, siteMiss, siteOf, sitesOf, type SitePair } from './sites'
+import { SITE_PAIRS, siteFits, siteMiss, siteOf, type SitePair } from './sites'
 
 // 처방마다 있어야 할 상병(REQ-13006) 한 곳 [환자 자료 구역]. 네 군데서 모은다:
-// 급여기준 = 점검 규칙표의 상병 규칙 · 허가사항 = 약 상병표(dxNeeds.json) · 부위 = sites.ts · 갈래 = 아래 KINDS
+// 급여기준 = 점검 규칙표의 상병 규칙 · 허가사항 = 약 상병표(dxNeeds.json) · 부위 = sites.ts · 갈래 = 아래 KINDS와 exams.ts(검사 · 영상)
 // 점검(check.ts) · 파일의 처방 목록 · 찾기가 같은 표를 쓴다
 
 type Notice = { title: string; number: string; effective: string; url: string }
@@ -49,14 +50,16 @@ export function drugOf(ingredient: string): DrugNeed | null {
 // ── 부위 · 갈래: 처방 이름 ─────────────
 const SITE_BASIS = own('처방 이름의 부위와 상병의 부위를 맞춘 표(심평원 목록이 아님)')
 const SITES = new Map<SitePair, SamNeed>(
-  SITE_PAIRS.map((pair) => [pair, { id: `site:${pair.id}`, name: pair.name, kind: '부위', use: `${pair.site} 부위의 상병이 있어야 해요`, dx: dxList(pair.dx), from: '부위', basis: SITE_BASIS }]),
+  SITE_PAIRS.map((pair) => [pair, { id: `site:${pair.id}`, name: pair.name, kind: '부위', use: `${pair.site} 부위의 상병이 있어야 해요`, dx: dxList(pair.dx), from: '부위', basis: pair.gosi ? [pair.gosi, ...SITE_BASIS] : SITE_BASIS }]),
 )
 
-type Kind = { codes: string[]; prefixes: string[]; need: SamNeed }
+/** soft = 고시에 상병이 없고 쓰임이 넓어 '참고'로 낮춰 알리는 검사 */
+type Kind = { codes: string[]; prefixes: string[]; need: SamNeed; soft?: true }
+const KIND_BASIS = own('처방 이름에 맞춘 표(심평원 목록이 아님)')
 const kind = (id: string, codes: string, name: string, use: string, dx: string, shown = dx): Kind => ({
   codes: codes.split(' '),
   prefixes: dx.split(' '),
-  need: { id: `kind:${id}`, name, kind: '갈래', use, dx: dxList(shown.split(' ')), from: '갈래', basis: own('처방 이름에 맞춘 표(심평원 목록이 아님)') },
+  need: { id: `kind:${id}`, name, kind: '갈래', use, dx: dxList(shown.split(' ')), from: '갈래', basis: KIND_BASIS },
 })
 const KINDS: Kind[] = [
   kind(
@@ -77,6 +80,12 @@ const KINDS: Kind[] = [
   kind('reduce-arm', 'N0643', '아래팔 골절 정복술', '아래팔 골절 상병이 있어야 해요', 'S52 M80 M84', 'S52 M84'),
   kind('reduce-carpal', 'N0644', '손목뼈 · 발목뼈 골절 정복술', '손목뼈나 발목뼈 골절 상병이 있어야 해요', 'S62 S92 M80 M84', 'S62 S92 M84'),
   kind('reduce-digit', 'N0645', '손 · 발 뼈 골절 정복술', '손이나 발 골절 상병이 있어야 해요', 'S62 S92 M80 M84', 'S62 S92 M84'),
+  ...EXAMS.map(({ id, codes, name, use, prefixes, shown, gosi }): Kind => {
+    const need: SamNeed = { id: `kind:${id}`, name, kind: '검사 · 영상', use, dx: dxList(shown), from: gosi ? '급여기준' : '갈래', basis: gosi ? [gosi] : KIND_BASIS }
+    const also = dxList(prefixes.filter((prefix) => !shown.includes(prefix)))
+    if (also.length) need.also = also
+    return { codes, prefixes, need, ...(gosi ? {} : { soft: true }) }
+  }),
 ]
 const kindOf = (code: string) => KINDS.find((item) => item.codes.some((prefix) => code.startsWith(prefix))) ?? null
 
@@ -97,7 +106,7 @@ function ruleNeed(rule: RuleDef): { target: Target; need: SamNeed } | null {
   return { target: p.target, need: { id: `rule:${rule.id}`, name: RULE_NAME[rule.id] ?? rule.title, kind: '급여기준', use: site ? '시술한 부위와 같은 부위의 상병이 있어야 해요' : rule.message, dx: dxList(dx), from: '급여기준', basis: rule.basis } }
 }
 
-/** 명세서 한 장에서 처방 하나가 어긋났는가. sure가 아니면 부위를 알 수 없는 상병이 섞여 있다 */
+/** 명세서 한 장에서 처방 하나가 어긋났는가. sure가 아니면 부위를 알 수 없는 상병이 섞여 있거나(site 있음) 쓰임이 넓은 검사다 */
 /** ruledOut: 맞는 상병인데 '배제된 상병'으로만 들어 있는 코드 */
 export type NeedMiss = { need: SamNeed; sure: boolean; site: string; ruledOut: string[] }
 /** 표(급여기준 빼고)에서 있어야 할 상병이 하나도 없으면 그 줄. 급여기준은 규칙 엔진이 본다 */
@@ -105,10 +114,10 @@ export function needMiss(code: string, ingredient: string, dx: readonly SamDx[])
   if (!dx.some((item) => item.pos !== '배제')) return null
   const ruledOut = (fits: (code: string) => boolean) => dx.filter((item) => item.pos === '배제' && fits(item.code)).map((item) => item.code)
   const site = siteMiss(code, dx)
-  if (site) return { need: SITES.get(site.pair)!, sure: site.sure, site: site.pair.site, ruledOut: ruledOut((item) => !!sitesOf(item)?.some((name) => site.pair.fits.includes(name))) }
-  const found = /^\d{9}$/.test(code) ? drugOf(ingredient) : kindOf(code)
-  return found && found.prefixes.length > 0 && !hasDx(dx, found.prefixes) 
-    ? { need: found.need, sure: true, site: '', ruledOut: ruledOut((item) => found.prefixes.some((prefix) => item.startsWith(prefix))) }
+  if (site) return { need: SITES.get(site.pair)!, sure: site.sure, site: site.pair.site, ruledOut: ruledOut((item) => siteFits(site.pair, item) === true) }
+  const found: Omit<Kind, 'codes'> | null = /^\d{9}$/.test(code) ? drugOf(ingredient) : kindOf(code)
+  return found && found.prefixes.length > 0 && !hasDx(dx, found.prefixes)
+    ? { need: found.need, sure: !found.soft, site: '', ruledOut: ruledOut((item) => found.prefixes.some((prefix) => item.startsWith(prefix))) }
     : null
 }
 

@@ -4,6 +4,7 @@ import type { RuleParams, Target } from '@/lib/precheck/rules/types'
 import type { Basis, Finding, Grade, RuleDef, RuleSettings, Tables } from '@/types/precheck'
 import type { SamClaim, SamFile, SamGroup, SamHit, SamKind, SamResult, SamSeen, SamSettings } from '@/types/sam'
 import { toClaimMonth } from './month'
+import { ownUltrasound } from './exams'
 import { countSeen, dxName, pairNeed, samNeeds, type NeedMiss } from './needs'
 import { codeFits, isOkPair, missingNeeds, pastCuts } from './pairs'
 import { needsSite, samNames, samRules } from './rules'
@@ -94,6 +95,11 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     const rule = ruleOf(finding)
     if (!rule) continue
     const hit = polish(finding, rule, index)
+    if (rule.id === 'US-01' && hit.codes.some(ownUltrasound)) {
+      hit.codes = hit.codes.filter((code) => !ownUltrasound(code))
+      if (!hit.codes.length) continue
+      hit.detail = `${hit.codes.join('·')} · ${finding.message}`
+    }
     if (DX_RULES.includes(rule.type) && hit.codes.length) {
       ruled.set(index, [...(ruled.get(index) ?? []), ...hit.codes])
       hit.codes = hit.codes.filter((code) => !isOkPair(sam.pairs, code, claim.dx))
@@ -136,7 +142,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
           need,
         },
         claim,
-        { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure ? '' : '부위를 알 수 없는 상병이 섞여 있어요', ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : ''].filter(Boolean).join(' · '), codes: missed },
+        { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure || !site ? '' : '부위를 알 수 없는 상병이 섞여 있어요', ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : ''].filter(Boolean).join(' · '), codes: missed },
       )
     }
 

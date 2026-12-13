@@ -235,8 +235,41 @@ describe('청구 파일 점검', () => {
     const result = check([person({ items: [{ code: 'AA254', price: 1 }, { code: 'G7204', price: 1 }, { code: 'D0113004Z', price: 1 }] }), person({ items: [{ code: 'G7204', price: 1 }] })])
     expect(result.seen.map((item) => [item.code, item.n, item.needs.map((need) => need.id)])).toEqual([
       ['G7204', 2, ['site:xr-knee']],
-      ['D0113004Z', 1, []],
+      ['D0113004Z', 1, ['kind:lab-crp']],
     ])
+  })
+
+  it("AC-13006.8 고시가 쓰임을 정한 검사는 '알림', AC-13006.10 고시에 없는 검사는 '참고'로 걸리고 부위 글을 붙이지 않는다", () => {
+    const result = check([person({ dx: [['K219', '1']], items: [{ code: 'D3065004Z', price: 6000 }, { code: 'D2310004Z', price: 1500 }, { code: 'D0002014Z', price: 1000 }] })])
+    expect(result.groups.map((item) => [item.id, item.grade])).toEqual([
+      ['kind:lab-a1c', '알림'],
+      ['kind:lab-uric', '참고'],
+    ])
+    expect(group(result, 'kind:lab-a1c')).toMatchObject({ title: '당화혈색소(HbA1c) · 프락토자민 검사에 맞는 상병이 없음', amt: 6000, basis: [{ number: '보건복지부 고시 제2020-279호' }] })
+    expect(JSON.stringify(result.groups)).not.toContain('부위를 알 수 없는')
+  })
+
+  it('AC-13006.12 관절 MRI는 점검 규칙으로 걸고 상병표로 또 걸지 않는다. 고시의 무릎 손상 · 암은 맞는 것으로 본다', () => {
+    const mri = (code: string, dx: string) => check([person({ dx: [[dx, '1']], items: [{ code, price: 200000 }] })]).groups.map((item) => [item.id, item.grade])
+    expect(mri('HE120006', 'M170')).toEqual([['MR-06', '확인필요']])
+    expect(mri('HE115', 'M751')).toEqual([['MR-06', '확인필요']])
+    for (const ok of ['S8352', 'S830', 'S833', 'M234', 'C402', 'C492', 'C795', 'M8696']) expect(mri('HE120006', ok), ok).toEqual([])
+    // 무릎 상병으로 어깨를 찍었으면 부위가 다르다고 알린다
+    expect(mri('HE115', 'S8352')).toEqual([['site:mr-shoulder', '알림']])
+    expect(mri('HI111', 'M5126')).toEqual([])
+    // 자동차보험은 건강보험 급여 얘기를 빼고 부위만 본다
+    expect(check([person({ dx: [['S8352', '1']], items: [{ code: 'HE115', price: 200000 }] })], NONE, 'C010').groups.map((item) => item.id)).toEqual(['site:mr-shoulder'])
+  })
+
+  it("AC-13006.13 급여 고시가 따로 있는 초음파는 '근골격 초음파는 비급여'로 알리지 않는다", () => {
+    const us = (code: string, dx: string) => check([person({ dx: [[dx, '1']], items: [{ code, price: 60000 }] })]).groups.map((item) => item.id)
+    expect(us('EB422', 'S2231')).toEqual([])
+    expect(us('EB441', 'K760')).toEqual([])
+    expect(us('EB422', 'M170')).toEqual(['kind:us-chest'])
+    expect(us('EB466', 'M751')).toEqual(['US-01'])
+    const both = group(check([person({ dx: [['S2231', '1'], ['M751', '2']], items: [{ code: 'EB422', price: 60000 }, { code: 'EB466', price: 50000 }] })]), 'US-01')!
+    expect([both.hits[0].codes, both.amt]).toEqual([['EB466'], 50000])
+    expect(both.hits[0].detail).not.toContain('EB422')
   })
 
   it('AC-13002.10 부목에 야간 · 공휴 가산 산정코드가 붙으면 걸린다', () => {

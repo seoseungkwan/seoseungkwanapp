@@ -33,6 +33,13 @@ describe('청구 파일에 돌릴 규칙 고르기', () => {
     expect(JSON.stringify(tables.rules)).toBe(before)
   })
 
+  it('AC-13006.12 관절 MRI 규칙에 고시에 있는 무릎 손상 · 암 상병을 더하고, 원래 규칙표는 그대로다', () => {
+    const before = JSON.stringify(tables.rules)
+    const rule = samRules(structuredClone(tables.rules), false).file.rules.find((item) => item.id === 'MR-06')!
+    expect((rule.params as { dx_prefixes: string[] }).dx_prefixes).toEqual(expect.arrayContaining(['M86', 'S83', 'M234', 'C40', 'C41', 'C49', 'C795']))
+    expect(JSON.stringify(tables.rules)).toBe(before)
+  })
+
   it('AC-13002.8 자동차보험은 U항 · 비급여 · 초진 규칙을 빼고 PH-02를 돌린다', () => {
     const car = ids(true)
     for (const id of ['PH-01', 'PH-07', 'US-01', 'VF-02', 'HY-12']) expect(car.has(id), id).toBe(false)
@@ -54,5 +61,11 @@ describe('청구 파일에 돌릴 규칙 고르기', () => {
     expect(nameOf('G5105')).toBe('골반 5매 이상')
     expect(nameOf('620500010')).toBe('nifedipine 40mg')
     expect(nameOf('ZZ999')).toBe('')
+    expect(nameOf('G2101')).toBe('흉부 1매')
+    // 검사 · 영상 이름은 상병표에서 온다. 규칙표에 '명칭 확인 필요'로 적힌 코드도 제 이름으로 보인다
+    expect(nameOf('EB422')).toBe('초음파 — 흉부(갈비뼈 · 흉막)')
+    expect(nameOf('HE120006')).toBe('MRI — 무릎(슬관절)')
+    expect(nameOf('D0002014Z')).toBe('일반혈액(CBC)')
+    expect(nameOf('D2310004Z')).toBe('요산')
   })
 })

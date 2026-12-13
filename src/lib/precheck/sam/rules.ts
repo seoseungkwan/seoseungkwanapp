@@ -2,6 +2,7 @@ import { statusesOf } from '@/lib/precheck/rules/status'
 import { compiled } from '@/lib/precheck/rules/compile'
 import type { RuleParams } from '@/lib/precheck/rules/types'
 import type { RuleDef, RulesFile, Tables } from '@/types/precheck'
+import { EXAMS } from './exams'
 import { SITE_PAIRS } from './sites'
 
 // 청구 파일만으로 판정되는 규칙 고르기(REQ-13002, design.md 3절) [환자 자료 구역].
@@ -11,6 +12,8 @@ const CHART_TYPES: readonly string[] = ['documentation', 'prerequisite']
 const CHART_RULES: readonly string[] = ['XR-01', 'VF-01', 'CL-15']
 /** 조건 가운데 차트 기록을 보는 칸만 뗀다 */
 const CHART_PARAMS: Record<string, string> = { 'AG-06': 'also_require_chart_regex_key', 'TP-08': 'secondary' }
+/** 고시에는 있는데 규칙표의 상병 목록에 빠진 것(AC-13006.12): 고시 제2022-51호의 무릎 관절 · 인대 손상(탈구 포함)과 유리체, 뼈 · 연조직의 암, 결핵 */
+const MORE_DX: Record<string, string[]> = { 'MR-06': ['S83', 'M234', 'C40', 'C41', 'C49', 'C795', 'C798', 'A180'] }
 /** 자동차보험에는 없는 고치는 법 */
 const HEALTH_ONLY = /U항|100\/100|비급여/
 
@@ -46,9 +49,11 @@ function pick(file: RulesFile, car: boolean): SamRules {
     .filter((rule) => !CHART_TYPES.includes(rule.type) && !CHART_RULES.includes(rule.id) && !(rule.type === 'drug_requirement' && paramsOf(rule).require_any))
     .map((rule) => {
       const drop = CHART_PARAMS[rule.id]
-      if (!drop) return rule
-      const params = { ...rule.params }
-      delete params[drop]
+      const more = MORE_DX[rule.id]
+      if (!drop && !more) return rule
+      const params = { ...rule.params } as Record<string, unknown>
+      if (drop) delete params[drop]
+      if (more && Array.isArray(params.dx_prefixes)) params.dx_prefixes = [...params.dx_prefixes, ...more]
       return { ...rule, params }
     })
   // 고시로 바뀐 규칙은 같은 번호가 여러 판이다(ruleUpdates). 수는 번호로 센다
@@ -68,7 +73,7 @@ export function needsSite(rule: RuleDef): boolean {
 // ── 처방 이름 ─────────────
 // 한 의원의 별명 사전(codeMap)은 쓰지 않는다. 규칙표 코드 묶음 이름 · 약제급여목록 성분 · 아래 수가 이름(비트 수가표에서 확인)만 쓴다
 const XRAY: Record<string, string> = {
-  G11: '두부', G16: '측두하악관절', G20: '관골', G31: '쇄골', G32: '견갑골', G33: '견관절', G34: '흉골', G35: '늑골', G41: '경추', G43: '흉추', G45: '요추', G47: '천골·미골',
+  G11: '두부', G16: '측두하악관절', G20: '관골', G21: '흉부', G23: '폐첨부', G31: '쇄골', G32: '견갑골', G33: '견관절', G34: '흉골', G35: '늑골', G41: '경추', G43: '흉추', G45: '요추', G47: '천골·미골',
   G49: '전척추', G51: '골반', G52: '고관절', G56: '하지', G61: '전박골', G62: '주관절', G63: '상박골', G64: '수관절', G66: '수근골', G71: '대퇴골', G72: '슬관절', G73: '하퇴골',
   G74: '족관절', G75: '족골', G77: '슬개골', G81: '수지골', G82: '족지골',
 }
@@ -82,11 +87,14 @@ const OTHERS: Record<string, string> = {
 export function samNames(tables: Pick<Tables, 'rules' | 'drugInfo'>): (code: string) => string {
   const names = new Map<string, string>(Object.entries(OTHERS))
   for (const pair of SITE_PAIRS) for (const code of pair.codes) if (/^T6/.test(code)) names.set(code, `${/^T615/.test(code) ? '부목' : '석고붕대'}-${pair.site}`)
+  // 검사 · 영상은 코드마다 이름이 길고 규칙표에는 '명칭 확인 필요'로 적힌 것도 있어, 상병표의 이름을 앞자리로 찾아 쓴다
+  const exams = [...EXAMS, ...SITE_PAIRS.filter((pair) => /^(?:H|EB)/.test(pair.codes[0]))].flatMap((item) => item.codes.map((code) => [code, item.name.replace(/ 검사$/, '')] as const))
   for (const group of compiled(tables.rules).GROUPS.values()) for (const [code, name] of group.names) if (!names.has(code)) names.set(code, name.replace(/\((?:병원 코드|마-)[^)]*\)/g, '').trim())
   return (code) => {
     if (/^\d{9}$/.test(code)) return Object.hasOwn(tables.drugInfo.map, code) ? String(tables.drugInfo.map[code][2] ?? '') : ''
     const xray = /^(G\d\d)0([1-5])/.exec(code)
     if (xray && XRAY[xray[1]]) return `${XRAY[xray[1]]} ${xray[2]}매${xray[2] === '5' ? ' 이상' : ''}`
-    return names.get(code) ?? names.get(code.slice(0, 5)) ?? ''
+    const known = Object.hasOwn(OTHERS, code.slice(0, 5)) ? OTHERS[code.slice(0, 5)] : exams.find(([prefix]) => code.startsWith(prefix))?.[1]
+    return known ?? names.get(code) ?? names.get(code.slice(0, 5)) ?? ''
   }
 }

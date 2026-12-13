@@ -12,6 +12,8 @@ import type { Sam } from './useSam'
 
 const STEP = 10
 const FROM: Record<SamNeed['from'], string> = { 급여기준: '심평원 급여기준', 허가사항: '식약처 허가사항', 부위: '처방 부위로 맞춘 표', 갈래: '처방 이름으로 맞춘 표', '우리 의원 짝': '우리 의원이 더한 짝' }
+/** 시술에 딸린 약 · 두루 쓰는 검사처럼 상병을 보지 않는 처방(AC-13006.11). 급여기준의 부위 규칙은 상병 목록이 없어도 부위를 본다 */
+const notSeen = (need: SamNeed) => need.dx.length === 0 && need.from !== '급여기준'
 const isWebLink = (url: string | undefined): url is string => url !== undefined && /^https?:\/\//.test(url)
 
 export function FindNeeds({ sam }: { sam: Sam }) {
@@ -55,7 +57,7 @@ export function FindNeeds({ sam }: { sam: Sam }) {
           {list.slice(0, limit).map((need) => (
             <tr key={need.id} className={ds.table.row}>
               <td className="min-w-44 border-b border-line py-2 pr-3 pl-5 font-medium text-ink">{need.name}</td>
-              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} also={need.also} /> : '시술한 부위와 같은 부위의 상병'}</td>
+              <td className={`${longCell} min-w-72`}>{need.dx.length > 0 ? <DxNames dx={need.dx} also={need.also} /> : notSeen(need) ? <span className="text-muted">상병을 보지 않아요</span> : '시술한 부위와 같은 부위의 상병'}</td>
               <td className={`${longCell} min-w-56`}>
                 {need.use}
                 {need.tip && <span className="mt-1 block text-ink">{need.tip}</span>}
@@ -91,12 +93,13 @@ const dxOf = (seen: SamSeen) => [...new Map(seen.needs.flatMap((need) => need.dx
 export function SeenCodes({ seen, off, onPick }: { seen: readonly SamSeen[]; off: boolean; onPick(code: string): void }) {
   const [only, setOnly] = useState(false)
   const [limit, setLimit] = useState(STEP)
-  const known = seen.filter((item) => item.needs.length > 0).length
+  const known = seen.filter((item) => item.needs.some((need) => !notSeen(need))).length
+  const skipped = seen.filter((item) => item.needs.length > 0 && item.needs.every(notSeen)).length
   const list = only ? seen.filter((item) => item.needs.length === 0) : seen
   return (
     <Section
       title="올린 파일에 나온 처방"
-      note={`${seen.length}가지 가운데 ${known}가지는 있어야 할 상병이 정해져 있어요. 나머지는 상병을 보지 않으니, 필요하면 우리 의원 짝으로 더해 주세요.`}
+      note={`${seen.length}가지 가운데 ${known}가지는 있어야 할 상병이 정해져 있어요.${skipped ? ` ${skipped}가지는 상병을 보지 않는 처방이에요(두루 쓰는 검사 · 시술에 딸린 약).` : ''} 아직 안 정해진 처방은 필요하면 우리 의원 짝으로 더해 주세요.`}
       side={
         <div role="group" aria-label="처방 거르기" className={ds.segment.group}>
           {([false, true] as const).map((item) => (
