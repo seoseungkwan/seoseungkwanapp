@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { askedItem, asksAlso, asksMore, asksPrice, daysIn, extraEvent, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide, unlike, withoutIn } from './item'
+import { askedItem, asksAlso, asksMore, asksPrice, daysIn, extraOf, matchEvents, matchTimes, missing, nounsOf, otherCount, otherSide, unlike, withoutIn } from './item'
 
 // 질문이 묻는 항목 · 조건 · 일과 짝말 (spec mediai design.md 5절)
 
-describe('AC-13003.7 daysIn · extraEvent: 요일 묶음과 묻지 않은 일', () => {
+describe('AC-13003.7 daysIn: 요일 묶음', () => {
   it('AC-13003.7: 범위 · 나열 · 붙여 쓴 요일을 모두 읽고, 금일 · 수일 · 3일 · 목 보조기는 요일이 아니다', () => {
     const read = (text: string) => [...daysIn(text)].sort().map((d) => '일월화수목금토'[d]).join('')
     for (const [text, want] of [
@@ -20,12 +20,6 @@ describe('AC-13003.7 daysIn · extraEvent: 요일 묶음과 묻지 않은 일', 
     expect(matchTimes('금요일에', ['평일', '', ''], 2026)).toBe('told')
     expect(matchTimes('수요일에', ['도수치료', '', ''], 2026)).toBe('ok')
     expect(matchTimes('토요일에', ['도수치료', '', ''], 2026)).toBe('lacks')
-  })
-
-  it('AC-13003.7: 근거만 재발급 · 할인의 돈이면 짚고, 질문의 일이 근거에 없는 것은 짚지 않는다', () => {
-    expect(extraEvent('진단서 얼마', '진단서 재발급')).toBe(true)
-    expect(extraEvent('진단서 재발급 얼마', '진단서 재발급')).toBe(false)
-    expect(extraEvent('취소하면 얼마', '진단서')).toBe(false)
   })
 })
 

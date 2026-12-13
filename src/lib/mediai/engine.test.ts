@@ -297,11 +297,14 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     // 금액을 가린 이름 목록으로 한 번만 묻는다
     expect(asked).toHaveLength(1)
     expect(JSON.stringify(asked)).not.toContain('13만')
-    // AI가 폐렴을 골라도 물은 말과 안 겹쳐 금액을 말하지 않는다
-    expect(await answerOne('독감주사 얼마에요', [LUNG], chooser('13').ai)).toMatchObject({ kind: 'none', cites: [] })
-    const fooled = await answerOne('독감주사 얼마에요', [LUNG], fakeAi({ chat: async () => '{"asked":"독감주사","picks":[1,2,3]}' }).ai)
-    expect(fooled).toMatchObject({ kind: 'none', cites: [] })
-    expect(JSON.stringify(fooled)).not.toContain('13만')
+    // 고르기와 글 읽기가 둘 다 폐렴을 짚어도 물은 이름이 아니라 금액을 말하지 않는다
+    for (const q of ['독감주사 얼마에요', '독감 주사 값?', '열나서 오신 분이 독감 주사 맞고 싶다는데 얼마 받으면 되나요']) {
+      const both = chooser('젊은', () => reply('독감 주사는 13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.'))
+      const fooled = await answerOne(q, [LUNG], both.ai)
+      expect(both.asked.length, q).toBeGreaterThan(1)
+      expect(fooled, q).toMatchObject({ kind: 'none', cites: [] })
+      expect(JSON.stringify(fooled), q).not.toContain('13만')
+    }
   })
 
   it('AC-13003.8: 독감 값이 있으면 그 줄만 보인다', async () => {
@@ -325,8 +328,6 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     const nothing = chooser('')
     expect(await answerOne(q, [LUNG], nothing.ai)).toEqual(none('독감 주사'))
     expect(nothing.asked).toHaveLength(1)
-    // 폐렴을 골라도 독감 주사 값이라고 하지 않는다
-    expect(JSON.stringify(await answerOne(q, [LUNG], chooser('○원').ai))).not.toContain('13만')
   })
 
   it('AC-13003.7: 고른 항목과 글을 읽은 답의 금액이 다르거나 한쪽이 못 찾았으면 어느 금액도 말하지 않는다', async () => {
@@ -369,6 +370,11 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     const got = await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG, FLU], wrong.ai)
     expect(got).toMatchObject({ kind: 'ask', cites: [] })
     expect(JSON.stringify(got)).not.toMatch(/\d만/)
+    // 둘 다 다른 항목을 짚어 이름을 바꿔 말해도 보내지 않는다
+    const flu = { ...BOOK[0], id: 'flu', title: '예방 주사', body: '독감 주사는 4만 원이다. 폐렴 주사는 사흘 전에 말해야 한다.' }
+    const swapped = await answerOne('폐렴 주사 며칠 전에 말해야 하고 얼마예요', [flu], chooser('독감 주사', () => reply('폐렴 주사는 사흘 전에 말해야 하고 4만 원이에요.', true, '독감 주사는 4만 원이다.')).ai)
+    expect(swapped.kind).not.toBe('answer')
+    expect(JSON.stringify(swapped)).not.toContain('4만')
     expect(await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG, FLU], chooser('독감 주사', FOUR).ai)).toMatchObject({ kind: 'answer', answer: '독감 주사는 4만 원이에요.', cites: [{ id: 'flu' }] })
   })
 

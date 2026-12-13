@@ -1,6 +1,6 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { IndexedSection, Verdict } from '@/types/mediai'
-import { askedItem, bodiesIn, bothWithout, extraEvent, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
+import { askedItem, bodiesIn, bothWithout, isBroad, kept, kindOf, kindsIn, matchEvents, matchTimes, missing, nounsOf, otherCount, plainOf } from './item'
 import { amountsOf, askAgain, bodiesOf, countedIn, notFound, takenOut, tellUnits } from './price'
 import { rankOf } from './rank'
 import { MONEY, pricedOf, type Priced } from './units'
@@ -118,61 +118,17 @@ function rulesOf(question: string, all: readonly Choice[], called: string) {
     if (kinds.join() === '치료' && here === '주사' && kindOf(own) === '' && !/접종|백신|예방/.test(around) && !VACCINE.test(own)) return false
     return !kinds.includes(here)
   }
-  const timesOf = ({ told, before, around }: Priced) => matchTimes(asked, [told, before, around], year)
-  /** 질문과 어긋난 자리인가. 질문의 조건이 근거에 안 적힌 것은 어긋난 것이 아니다 */
-  const clash = (unit: Priced) => {
+  /** 질문의 조건 · 일과 같은 자리인가. 근거에 안 적힌 조건(토요일 · 취소)을 물었어도 그 값을 말하지 않는다 */
+  const fits = (unit: Priced) => {
+    const { told, before, around } = unit
     const here = bodiesOf(unit)
-    if (takenOut(question, unit, every) || otherKind(unit) || otherThing(unit)) return true
-    if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return true
-    return timesOf(unit) === 'other' || extraEvent(asked, unit.told) || otherCount(asked, countedIn(unit))
+    if (takenOut(question, unit, every) || otherKind(unit) || otherThing(unit)) return false
+    if (bodies.length > 0 && here.length > 0 && !here.some((b) => bodies.includes(b))) return false
+    const times = matchTimes(asked, [told, before, around], year)
+    return matchEvents(asked, told, `${before} | ${around}`) !== 'other' && times !== 'other' && times !== 'lacks' && !otherCount(asked, countedIn(unit))
   }
-  /** 어긋나지 않고 질문의 조건도 다 적힌 자리인가 */
-  const fits = (unit: Priced) => !clash(unit) && timesOf(unit) !== 'lacks' && matchEvents(asked, unit.told, `${unit.before} | ${unit.around}`) !== 'other'
-  return { asked, clash, fits }
-}
-
-/**
- * 고른 것(picked)과 따로 글을 읽은 AI가 말한 금액(said)을 맞댄다. 금액이 모두 고른 항목 안에 있을 때만 그 자리를 읽어 답하고,
- * 아니면 금액 없이 되묻거나 못 찾았다고 한다. 둘 가운데 하나만 믿으면 처음 보는 메뉴얼마다 다른 항목의 값을 냈다
- */
-export function agreeOn(question: string, picked: readonly Choice[], all: readonly Choice[], said: readonly number[], called = ''): { verdict: Verdict; own: Priced[] } {
-  const units = picked.flatMap((c) => c.units)
-  const hits = units.filter((u) => amountsOf(u).some((n) => said.includes(n)))
-  const same = hits.length > 0 && said.every((n) => hits.some((u) => amountsOf(u).includes(n)))
-  const { asked, clash } = rulesOf(question, all, called)
-  const own = (same ? settled(picked, hits, asked) : []).filter((u) => !clash(u))
-  if (own.length > 0) return { verdict: tellUnits(question, own, called), own }
-  const { verdict, own: near } = tellChoice(question, picked, all, called)
-  return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [] }
-}
-
-/** 고른 여럿 가운데 일부에만 그 금액이 있을 때 답할 자리. 가를 수 없으면 빈 목록 */
-function settled(picked: readonly Choice[], hits: readonly Priced[], asked: string): readonly Priced[] {
-  const isHit = (c: Choice) => c.units.some((u) => hits.includes(u))
-  const rest = picked.filter((c) => !isHit(c))
-  if (rest.length === 0) return hits
-  // '평일 한 번' · '토요일 한 번' 줄의 전신 냉각: 조건만 다른 같은 항목이다
-  const heads = unique(hits.map((u) => u.row?.head ?? ''))
-  const row = heads.length === 1 && heads[0] !== '' && !PLAIN_HEAD.test(heads[0]) ? picked.flatMap((c) => c.units).filter((u) => u.row?.head === heads[0]) : []
-  if (row.length > hits.length) return row
-  const plain = plainOf(asked)
-  const others = rest.flatMap(wordsOf).map(plainOf)
-  return picked.filter(isHit).every((c) => wordsOf(c).map(plainOf).some((w) => [...w].length >= 2 && plain.includes(w) && !others.includes(w))) ? hits : []
-}
-
-/** AI가 고른 항목을 코드가 다시 본 것. 맞대기에서 금액이 다를 때 금액 없이 할 말을 정한다. own은 맞는 금액 자리(없으면 빈 목록) */
-export function tellChoice(question: string, picked: readonly Choice[], all: readonly Choice[], called = ''): { verdict: Verdict; own: Priced[] } {
-  if (picked.length === 0) return { verdict: notFound(question, [], called), own: [] }
-  const { asked, fits } = rulesOf(question, all, called)
   const plain = plainOf(asked)
   const says = (word: string) => plain.includes(plainOf(word)) || missing([word], asked).length === 0
-  const same = (a: string) => (b: string) => plainOf(a) === plainOf(b)
-  const back = (choices: readonly Choice[]) => ({ verdict: askAgain(question, unique([...choices, ...choices.flatMap(kin)]).flatMap((c) => c.units), called), own: [] })
-  const tell = (choices: readonly Choice[]) => {
-    const own = choices.flatMap((c) => c.units)
-    return { verdict: tellUnits(question, own, called), own }
-  }
-
   const together = BOTH.test(asked)
   /** AI가 적은 물은 것의 이름 말. '2천타 치는 것'의 '치는'은 이름이 아니다 */
   const named = nounsOf(called).filter((n) => (!isBroad(n) || TELLING.test(plainOf(n))) && !/[는은던]$/.test(n))
@@ -184,15 +140,69 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
     return missing(named, item).some((word) => !split(word))
   }
   /** 물은 말과 이름이 하나는 겹쳐야 한다. 흔한 말(주사 · 보조기)만 같은 것은 다른 항목이다 */
-  const touches = (choice: Choice) => {
-    const { own, around, quotes, row } = choice.units[0]
-    const item = [own, around.split(/ > | \| /).pop(), ...(row ? [] : quotes)].join(' | ')
+  const touches = (choice: Choice, picked: readonly Choice[]) => {
+    const { around, quotes, row } = choice.units[0]
+    // 열 이름이 항목인 표('평일 한 번' 줄의 감압 치료)는 남은 자리의 이름을 다 본다
+    const item = [...choice.units.map((u) => u.own), around.split(/ > | \| /).pop(), ...(row ? [] : quotes)].join(' | ')
     // '조영제 없이'로 물었고 이 항목도 조영제 없이면 그 말이 겹친 것이다
     const cut = bothWithout(question, item)
     const nouns = unique([...nounsOf(item).map(plainOf), ...(row ? wordsOf(choice).filter((w) => !COMMON.test(w)) : [])]).filter((n) => !isBroad(n) && (says(n) || (cut.length > 0 && missing([n], cut.join(' | ')).length === 0)))
     const exact = wordsOf(choice).every((w) => TELLING.test(plainOf(w)) && says(w))
     return (nouns.length > 0 || exact) && !ledByOther(asked, nouns, `${item} | ${around}`) && !lacks(together ? picked : [choice])
   }
+  /** 고른 것 가운데 물은 이름이 들고 조건에도 맞는 것. 갈래가 질문에 있으면 그 갈래만 */
+  const fitting = (picked: readonly Choice[]) =>
+    picked.flatMap((c) => {
+      const units = c.units.filter(fits)
+      if (units.length === 0) return []
+      const one = narrowed({ ...c, units }, says, plain)
+      return touches(one, picked) ? [one] : []
+    })
+  return { asked, plain, says, together, fits, fitting }
+}
+
+/**
+ * 고른 것(picked)과 따로 글을 읽은 AI가 말한 금액(said)을 맞댄다. 금액이 모두 고른 항목 안에 있을 때만 그 자리를 읽어 답하고,
+ * 아니면 금액 없이 되묻거나 못 찾았다고 한다. 둘 가운데 하나만 믿으면 처음 보는 메뉴얼마다 다른 항목의 값을 냈다
+ */
+export function agreeOn(question: string, picked: readonly Choice[], all: readonly Choice[], said: readonly number[], called = ''): { verdict: Verdict; own: Priced[] } {
+  const { says, fitting } = rulesOf(question, all, called)
+  const isHit = (u: Priced) => amountsOf(u).some((n) => said.includes(n))
+  const left = fitting(picked)
+  // 견주는 것은 고른 항목 전체다. 글을 읽은 쪽이 옛 값과 새 값을 함께 말했어도 질문에 맞는 자리만 보인다
+  const there = picked.flatMap((c) => c.units).flatMap(amountsOf)
+  const own = said.length > 0 && said.every((n) => there.includes(n)) && left.some((c) => c.units.some(isHit)) ? settled(left, isHit, says) : []
+  if (own.length > 0) return { verdict: tellUnits(question, own, called), own }
+  const { verdict, own: near } = tellChoice(question, picked, all, called)
+  return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [] }
+}
+
+/** 질문에 맞는 여럿(left) 가운데 일부에만 그 금액이 있을 때 답할 자리. 가를 수 없으면 빈 목록 */
+function settled(left: readonly Choice[], isHit: (u: Priced) => boolean, says: (word: string) => boolean): Priced[] {
+  const hit = left.filter((c) => c.units.some(isHit))
+  const hits = hit.flatMap((c) => c.units.filter(isHit))
+  const rest = left.filter((c) => !hit.includes(c))
+  if (rest.length === 0) return hits
+  // 그 항목만의 이름이 질문에 있으면 그것만
+  const others = rest.flatMap(wordsOf).map(plainOf)
+  if (hit.every((c) => wordsOf(c).some((w) => [...w].length >= 2 && says(w) && !others.includes(plainOf(w))))) return hits
+  // '평일 한 번' · '토요일 한 번' 줄의 전신 냉각: 조건만 다른 같은 항목이다
+  const heads = unique(hits.map((u) => u.row?.head ?? ''))
+  const row = heads.length === 1 && heads[0] !== '' && says(heads[0]) ? left.flatMap((c) => c.units).filter((u) => u.row?.head === heads[0]) : []
+  return row.length > hits.length ? row : []
+}
+
+/** AI가 고른 항목을 코드가 다시 본 것. 맞대기에서 금액이 다를 때 금액 없이 할 말을 정한다. own은 맞는 금액 자리(없으면 빈 목록) */
+export function tellChoice(question: string, picked: readonly Choice[], all: readonly Choice[], called = ''): { verdict: Verdict; own: Priced[] } {
+  if (picked.length === 0) return { verdict: notFound(question, [], called), own: [] }
+  const { asked, plain, says, together, fits, fitting } = rulesOf(question, all, called)
+  const same = (a: string) => (b: string) => plainOf(a) === plainOf(b)
+  const back = (choices: readonly Choice[]) => ({ verdict: askAgain(question, unique([...choices, ...choices.flatMap(kin)]).flatMap((c) => c.units), called), own: [] })
+  const tell = (choices: readonly Choice[]) => {
+    const own = choices.flatMap((c) => c.units)
+    return { verdict: tellUnits(question, own, called), own }
+  }
+
   /** 이름의 낱말을 나눠 가졌고 질문의 조건에도 맞는 다른 항목(국문 소견서 ↔ 영문 소견서) */
   const kin = (one: Choice) => {
     const mine = wordsOf(one)
@@ -200,10 +210,7 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
       .filter((o) => one.units[0].row && o.units[0].row && keyOf(o) !== keyOf(one) && wordsOf(o).some((w) => mine.some(same(w))))
       .flatMap((o) => (o.units.some(fits) ? [{ ...o, units: o.units.filter(fits) }] : []))
   }
-  let left = picked.flatMap((c) => {
-    const units = c.units.filter(fits)
-    return units.length > 0 && touches(c) ? [narrowed({ ...c, units }, says, plain)] : []
-  })
+  let left = fitting(picked)
   if (left.length === 0) {
     // '소견서'처럼 흔한 말로만 물어 정할 수 없는 것은 되묻고, 물은 이름이 고른 것에 없거나 조건이 어긋난 것은 못 찾은 것이다
     const items = picked.flatMap((c) => c.units).map((u) => `${u.own} | ${u.around} | ${u.row ? '' : u.quotes.join(' ')}`).join(' | ')

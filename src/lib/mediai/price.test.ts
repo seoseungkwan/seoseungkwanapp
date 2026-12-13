@@ -137,6 +137,19 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     }
   })
 
+  it('AC-13003.7: 첫 칸이 얼마 이하 같은 구간이면 금액이 아니라 줄 이름이고, 비고 · 참고 열이면 첫 칸이어도 비고다', () => {
+    const share = sec('어르신 본인부담금', '총 진료비: 15,000원 이하, 내는 돈: 1,500원\n총 진료비: 15,000원 초과 20,000원 이하, 내는 돈: 2,000원')
+    expect(pricedOf([share]).map((u) => u.value)).toEqual(['1,500원', '2,000원'])
+    expect(pricedOf([share])[1].own).toContain('15,000원 초과 20,000원 이하')
+    for (const q of ['어르신 본인부담금 얼마', '어르신 진료비 얼마', '진료비 얼마']) expect(ask(q, share)?.answer ?? '', q).not.toMatch(/가격: 15,000원|가격은 15,000원/)
+    const shots = sec('예방 주사', '비고: 냉장 보관함, 백신: 독감, 금액: 40,000원\n참고: 한 번만 맞음, 백신: 폐렴, 금액: 130,000원')
+    expect(ask('독감 주사 얼마', shots)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('40,000원') })
+    expect(ask('폐렴 주사 얼마', shots)?.answer).toMatch(/^폐렴.*130,000원/)
+    expect(ask('진단서 얼마', sec('서류', '비고: 원장님 도장 필요, 서류: 진단서, 값: 20,000원'))?.answer).toMatch(/20,000원[\s\S]*원장님 도장 필요/)
+    // 순수한 금액이 첫 칸인 표는 그대로 읽는다
+    expect(ask('허리 보조기 얼마', sec('보조기', '값: 120,000원, 물건: 허리 보조기\n값: 50,000원, 물건: 손목 보조기'))?.answer).toContain('120,000원')
+  })
+
   it('AC-13003.7: 1종 ↔ 2종 · 1인실 ↔ 2인실은 다른 항목이다', () => {
     const job = sec('적성검사', '검사: 운전적성검사 1종, 값: 15,700원\n검사: 운전적성검사 2종, 값: 10,900원')
     expect(ask('운전적성검사 2종 값?', job)?.answer).toBe('운전적성검사 2종 값은 10,900원이에요.')
