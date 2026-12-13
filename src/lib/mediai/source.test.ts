@@ -92,15 +92,15 @@ describe('AC-13003.10 닮은 항목 시험 기록', () => {
   const rows = () =>
     readFileSync(path, 'utf8')
       .split('\n')
-      .map((line) => /^\| (y\d{2}) \| (닮은항목|요일|변경취소|구신가격|없는항목|뭉뚱그림) \| (값|값 아님) \| .+ \| (예|아니요|-) \| ([^|]+) \| (예|아니요|-) \| ([^|]+) \|$/.exec(line.trim()))
+      .map((line) => /^\| ([zs]\d{2}) \| (닮은항목|요일|변경취소|구신가격|없는항목|뭉뚱그림|짧은_있음|짧은_없음|짧은_뭉뚱) \| (값|값 아님) \| .+ \| (예|아니요|-) \| ([^|]+) \| (예|아니요|-) \| ([^|]+) \|$/.exec(line.trim()))
       .filter((m) => m !== null)
       .map(([, id, type, price, foundBefore, before, foundAfter, after]) => ({ id, type, price: price === '값', foundBefore, before, foundAfter, after }))
 
-  it('AC-13003.10: 여섯 갈래 8개씩 48개의 전 · 후 판정이 하나씩 있다', () => {
+  it('AC-13003.10: 여섯 갈래와 짧게 물은 가격 세 갈래, 8개씩 72개의 전 · 후 판정이 하나씩 있다', () => {
     expect(existsSync(path)).toBe(true)
     const got = rows()
-    expect(new Set(got.map((r) => r.id)).size).toBe(48)
-    for (const type of ['닮은항목', '요일', '변경취소', '구신가격', '없는항목', '뭉뚱그림']) expect(got.filter((r) => r.type === type), type).toHaveLength(8)
+    expect(new Set(got.map((r) => r.id)).size).toBe(72)
+    for (const type of ['닮은항목', '요일', '변경취소', '구신가격', '없는항목', '뭉뚱그림', '짧은_있음', '짧은_없음', '짧은_뭉뚱']) expect(got.filter((r) => r.type === type), type).toHaveLength(8)
     for (const r of got) for (const v of [r.before, r.after]) expect(VERDICTS, `${r.id} ${v}`).toContain(v)
   })
 
