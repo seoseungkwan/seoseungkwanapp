@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, ComputerStore, EngineState, IndexedSection, NextJob, Verdict } from '@/types/mediai'
 import { answerOne, startEngine } from './engine'
 import type { Ollama } from './ollama'
+import { isPlainAsk } from './price'
 import { packVec, unpackVec } from './vec'
 
 // AI 컴퓨터 일: 질문 하나 답하기 · 되풀이 (spec mediai design.md 5절, REQ-13003 · REQ-13004). 시계와 AI는 가짜다
@@ -309,6 +310,26 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
 
   it('AC-13003.8: 독감 값이 있으면 그 줄만 보인다', async () => {
     expect(await answerOne('독감주사 얼마에요', [LUNG, FLU], fakeAi().ai)).toMatchObject({ kind: 'answer', cites: [{ id: 'flu', quotes: ['독감 주사는 4만 원이에요.'] }] })
+  })
+
+  it('AC-13003.8: 값 둘을 짧게 함께 물으면 AI를 부르지 않고 둘 다 읽고, 사정이 섞였으면 짧은 질문으로 치지 않는다', async () => {
+    const PRICES = { ...BOOK[0], id: 'prices', title: '치료비 표', body: '치료: 도수 치료 30분, 한 번: 70,000원, 12회권: 750,000원\n치료: 파라핀 치료, 한 번: 15,000원, 12회권: 없음\n치료: 자기장 치료, 한 번: 30,000원, 12회권: 없음' }
+    for (const [q, ...amounts] of [
+      ['도수 30분짜리 한번에 얼마고 12번 끊으면 얼마에요', '70,000원', '750,000원'],
+      ['파라핀은 한번에 얼마고 자기장은 얼마에요', '15,000원', '30,000원'],
+    ]) {
+      const { ai, asked } = fakeAi()
+      const got = await answerOne(q, [PRICES], ai)
+      expect(got.kind, q).toBe('answer')
+      for (const amount of amounts) expect(got.answer, q).toContain(amount)
+      expect(asked, q).toHaveLength(0)
+    }
+    // 메뉴얼에 없는 쪽은 없다고 하고 다른 항목의 값을 대지 않는다
+    const half = await answerOne('파라핀은 얼마고 필라테스는 얼마에요', [PRICES], fakeAi().ai)
+    expect(half.answer).toContain('15,000원')
+    expect(half.answer).toContain('필라테스 가격을 확인하지 못했습니다')
+    expect(half.answer).not.toContain('30,000')
+    for (const q of ['도수 12회권 얼마고 한 번은 얼마에요', '파라핀 하시던 분인데 자기장은 얼마고 도수는 얼마에요']) expect(isPlainAsk(q, [PRICES]), q).toBe(false)
   })
 
   it('AC-13003.8: 종류를 안 밝힌 질문은 AI를 부르지 않고 되묻는다', async () => {

@@ -372,6 +372,8 @@ const JOIN_ANY = new RegExp(JOIN.source, 'u')
 const TAIL = /보조기|진단서|확인서|증명서|소견서|초음파|주사|접종|백신|치료|충격파|검사|엑스레이|MRI|CT|깁스/i
 /** '한 번에 얼마고 12번 끊으면 얼마' */
 const TWICE = /^(.*얼마)(?:이?고|이?며)[,\s]+(.*얼마.*)$/
+/** 뒤쪽이 앞에 말한 항목의 셈만 바꾼 물음인가(12번 끊으면 얼마) */
+const MORE = /^\s*(?:\d+|한|두|세|네|다섯|열)\s?(?:번|회|장|개|통|시간|분)[을를씩]?\s(?:더\s)?(?:끊|떼|하|맞|받|쓰|사)[가-힣]{0,3}\s얼마[가-힣]*[?]?\s*$/
 /** leans = 항목을 적지 않아 앞에서 물은 항목을 이어받은 물음 */
 type Part = { text: string; leans?: true }
 /** 항목 이름이 든 글인가 */
@@ -445,7 +447,14 @@ function spoken({ names, kind }: Asked, sections: readonly IndexedSection[]): Ve
 export const saysNoAmount = (verdict: Verdict): boolean => verdict.kind === 'answer' && amountsIn(verdict.answer).length === 0
 
 /** 이름과 조건만 적은 짧은 질문인가. 이런 질문은 코드가 읽은 것을 그대로 믿고 AI를 부르지 않는다 */
-export const isPlainAsk = (question: string, sections: readonly IndexedSection[]): boolean => askedItem(question, knownIn(pricedOf(sections))).bare
+export function isPlainAsk(question: string, sections: readonly IndexedSection[]): boolean {
+  const known = knownIn(pricedOf(sections))
+  const bare = (text: string) => askedItem(text, known).bare
+  // '한 번에 얼마고 12번 끊으면 얼마' · '파라핀은 얼마고 자기장은 얼마'는 짧은 질문 둘이다.
+  // '보증금 얼마고 하루는 얼마'처럼 뒤쪽에 항목이 없으면 무엇의 값인지 코드만으로는 모른다
+  const twice = TWICE.exec(question.normalize('NFKC'))
+  return twice ? bare(twice[1]) && (MORE.test(twice[2]) || (bare(twice[2]) && askedItem(twice[2], known).names.some((n) => !isBroad(n)))) : bare(question)
+}
 
 /** AI 없이 답하는 가격 질문의 글. 짧은 질문은 코드가 읽은 값 그대로, 사정이 섞인 질문은 물은 것을 잘못 짚을 수 있어 금액 없이 찾은 이름만 보인다(AC-13003.8) */
 export function priceFallback(question: string, sections: readonly IndexedSection[]): Verdict {
