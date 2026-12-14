@@ -232,8 +232,8 @@ describe('AC-14004.1 묶음 모으기', () => {
     expect(make).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-14004.1: 진짜 다섯 묶음은 서로 겹치지 않는다', () => {
-    expect(PACKS).toHaveLength(5)
+  it('AC-14004.1: 진짜 여섯 묶음은 서로 겹치지 않는다', () => {
+    expect(PACKS).toHaveLength(6)
     expect(() => collectPacks(PACKS, makeWorld(TODAY))).not.toThrow()
   })
 })

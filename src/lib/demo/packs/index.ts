@@ -1,15 +1,16 @@
 import { DEMO_EMAIL, DEMO_HOSPITAL, DEMO_USER_ID } from '../mode'
 import type { DemoFile, DemoPack, DemoWorld, Row } from '../types'
+import { pack as cashbook } from './cashbook'
 import { pack as claim } from './claim'
 import { pack as money } from './money'
 import { pack as office } from './office'
 import { pack as people } from './people'
 import { pack as stats } from './stats'
 
-// 자료 묶음 다섯을 모은다(specs/demo design.md 5절). 같은 이름을 두 묶음이 등록하면 한쪽이 조용히 사라지므로 던진다.
+// 자료 묶음 여섯을 모은다(specs/demo design.md 5절). 같은 이름을 두 묶음이 등록하면 한쪽이 조용히 사라지므로 던진다.
 // 표와 파일은 이름만 먼저 보고 값은 처음 읽을 때 만든다 → 큰 표는 묶음에서 getter로 준다: tables: (w) => ({ get stats_days() { … } })
 
-export const PACKS: readonly DemoPack[] = [stats, claim, money, people, office]
+export const PACKS: readonly DemoPack[] = [stats, claim, money, people, office, cashbook]
 
 /** 어느 묶음의 것도 아닌 바탕: 내 병원 줄과 '내 병원 · 데스크인가 · 쓰는 EMR' 함수, 도우미가 그 PC에 두던 것(helper/runtime.ts)의 열쇠 */
 const CORE: DemoPack = {
