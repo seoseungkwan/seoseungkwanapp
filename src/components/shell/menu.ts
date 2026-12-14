@@ -6,10 +6,11 @@
 // 관리자 화면은 탭이 아니라 계정 메뉴의 [가입 승인](ADMIN_LINK)이다.
 // 입지 분석(/location)은 관리자만 보는 탭이라 MENU 밖 상수 LOCATION_TAB 하나다 — [더보기] 판이 관리자에게만 주소록 다음에 끼운다(specs/location AC-7901.1)
 // 자료실(/library)은 승인된 사람 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — [더보기] 판이 설정 바로 앞에, 데스크 탭 띠가 끝에 둔다(specs/library AC-8108.1)
-// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(ERP 마감 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
+// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(수입지출 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
 // 일정(/schedule)은 원장·관리자가 자기 계정 일정을 적는 탭이라 MENU 밖 상수 SCHEDULE_TAB 하나다 — 원장·관리자 탭 띠에서 주요 메뉴(끝이 예약) 바로 다음·MediAi 앞, 데스크에게는 없다(specs/schedule AC-10111.1)
 // MediAi(/mediai)는 원장(팀장)·관리자가 병원 메뉴얼을 묻는 탭이라 MENU 밖 상수 MEDIAI_TAB 하나다 — 원장·관리자 탭 띠에서 일정 바로 다음·ERP 마감 앞, 데스크에게는 없다(specs/mediai AC-13007.1)
-// ERP 마감(/erp)은 원장·관리자가 자기 의원 마감 숫자를 ERP에 옮기는 탭이라 MENU 밖 상수 ERP_TAB 하나다 — 원장·관리자 탭 띠에서 MediAi 바로 다음·공지사항 앞, 데스크에게는 없다(specs/erp-tab AC-11409.1)
+// ERP 마감(/erp)은 원장·관리자가 자기 의원 마감 숫자를 ERP에 옮기는 탭이라 MENU 밖 상수 ERP_TAB 하나다 — 원장·관리자 탭 띠에서 MediAi 바로 다음·수입지출 앞, 데스크에게는 없다(specs/erp-tab AC-11409.1)
+// 수입지출(/cashbook)은 원장·관리자가 자기 의원에 들어온 돈과 나간 돈을 보는 탭이라 MENU 밖 상수 CASHBOOK_TAB 하나다 — 원장·관리자 탭 띠에서 ERP 마감 바로 다음·공지사항 앞, 데스크에게는 없다(specs/cashbook AC-13501.1)
 // 컨설팅(/consulting)은 관리자만 보는 탭이라 MENU 밖 상수 CONSULTING_TAB 하나다 — 관리자 탭 띠 맨 끝(공지사항 다음)과 관리자 [더보기] 판의 입지 분석 다음에 둔다(specs/consulting AC-13201.1)
 export type MenuLabel =
   | '대시보드'
@@ -31,6 +32,7 @@ export type MenuLabel =
   | '일정'
   | 'MediAi'
   | 'ERP 마감'
+  | '수입지출'
   | '공지사항'
   | '컨설팅'
   | '설정'
@@ -54,6 +56,7 @@ export type MenuPath =
   | '/schedule'
   | '/mediai'
   | '/erp'
+  | '/cashbook'
   | '/announce'
   | '/consulting'
   | '/settings'
@@ -78,6 +81,7 @@ export type MenuHref =
   | '/schedule'
   | '/mediai'
   | '/erp'
+  | '/cashbook'
   | '/announce'
   | '/consulting'
   | '/settings'
@@ -145,7 +149,7 @@ export const LIBRARY_TAB: MenuItem = { label: '자료실', path: '/library', hre
 
 // 공지사항 /announce — 관리자가 올린 글을 모든 의원의 원장이 읽는 탭(specs/announce REQ-2759 AC-2759.1).
 // 자료실처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 늘 보인다.
-// TabBar가 원장·관리자 탭 띠 맨 끝(ERP 마감 다음, [더보기] 왼쪽 — 관리자는 그 뒤에 컨설팅 하나 더)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠 맨 끝(수입지출 다음, [더보기] 왼쪽 — 관리자는 그 뒤에 컨설팅 하나 더)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-2759.4)
 export const ANNOUNCE_TAB: MenuItem = { label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false }
 
@@ -160,16 +164,23 @@ export const SCHEDULE_TAB: MenuItem = { label: '일정', path: '/schedule', href
 // ERP 마감처럼 MENU·대시보드 목차·준비 중 목록 밖이지만 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)에는 든다 → 주 관리자가 풀기 전에는 관리자에게만 보인다(AC-13007.2).
 // TabBar가 원장·관리자 탭 띠에서 일정 바로 다음·ERP 마감 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내 데스크의 첫 탭으로 가고, 풀려 있으면 DeskGate가 막는다(AC-13007.3).
-// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS 끝의 /mediai로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-13007.4).
+// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS의 /mediai로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-13007.4).
 // AI 컴퓨터 창 /mediai/computer는 앱 틀 밖(app/(mediai))이라 이 탭 줄·막기를 쓰지 않고 그 페이지가 스스로 본다
 export const MEDIAI_TAB: MenuItem = { label: 'MediAi', path: '/mediai', href: '/mediai', ready: true, primary: false }
 
 // ERP 마감 /erp — 원장·관리자가 자기 의원 마감 숫자를 표로 만들어 ERP 마감일지에 채우는 탭(specs/erp-tab REQ-11409 AC-11409.1).
 // 일정처럼 MENU·대시보드 목차·준비 중 목록 밖이지만, 일정과 달리 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)에는 든다 → 주 관리자가 풀기 전에는 관리자에게만 보인다(AC-11409.4).
-// TabBar가 원장·관리자 탭 띠에서 MediAi 바로 다음·공지사항 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠에서 MediAi 바로 다음·수입지출 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내고, 풀려 있으면 DeskGate가 막는다(AC-11409.2).
 // 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS의 /erp로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-11409.3)
 export const ERP_TAB: MenuItem = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false }
+
+// 수입지출 /cashbook — 원장·관리자가 자기 의원에 들어온 돈 · 나간 돈 · 남은 돈과 재료비 비율을 달마다 보는 탭(specs/cashbook REQ-13501 AC-13501.1, ADR-084).
+// ERP 마감처럼 MENU·대시보드 목차·준비 중 목록 밖이지만 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)에는 든다 → 주 관리자가 풀기 전에는 관리자에게만 보인다(AC-13501.2).
+// TabBar가 원장·관리자 탭 띠에서 ERP 마감 바로 다음·공지사항 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
+// 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내고, 풀려 있으면 DeskGate가 막는다(AC-13501.3).
+// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS 끝의 /cashbook으로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-13501.4)
+export const CASHBOOK_TAB: MenuItem = { label: '수입지출', path: '/cashbook', href: '/cashbook', ready: true, primary: false }
 
 // 컨설팅 /consulting — 관리자(승인된 병원 + admins 줄)만 보는 탭(specs/consulting REQ-13201 AC-13201.1). 그 아래 여덟 주소까지 화면 아홉은 왼쪽 메뉴(components/consulting/ConsultingNav)로 오간다.
 // 입지 분석처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이고, 그 경로는 문지기가 관리자 경로로 본다(lib/auth/gate.ts, AC-13201.2).
@@ -198,10 +209,10 @@ const DESK_EXTRA: readonly string[] = ['/claim/setup', '/settings/google-calenda
 /** 데스크가 열 수 있는 주소: 탭 띠 다섯 주소(네 탭·자료실)와 비트 PC 연결 화면·설정 › 구글 캘린더, 그 아래 */
 export const isDeskPath = (pathname: string) => [...DESK_TABS.map((item) => item.path), ...DESK_EXTRA].some((base) => isUnder(pathname, base))
 
-/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·SCHEDULE_TAB·MEDIAI_TAB·ERP_TAB·ANNOUNCE_TAB·CONSULTING_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
+/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·SCHEDULE_TAB·MEDIAI_TAB·ERP_TAB·CASHBOOK_TAB·ANNOUNCE_TAB·CONSULTING_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
 export function currentMenuLabel(pathname: string): MenuLabel | null {
   let best: { label: MenuLabel; length: number } | null = null
-  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB, CONSULTING_TAB]) {
+  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB, CONSULTING_TAB]) {
     for (const base of [item.path, ...(item.owns ?? [])]) {
       if (isUnder(pathname, base) && (best === null || base.length > best.length)) {
         best = { label: item.label, length: base.length }
@@ -215,9 +226,9 @@ export function currentMenuLabel(pathname: string): MenuLabel | null {
 // 원장·데스크 계정의 메뉴에서 빠지고, 주소로 와도 대시보드로 돌아간다. 목록은 공용 표 tab_access(경로·관리자만 참거짓)이고
 // DB에 줄이 없는 탭은 관리자만이다(새로 생긴 탭은 처음엔 관리자만). 보이기만 막는다 — 자료 권한(RLS)은 그대로다
 const ALWAYS_SHOWN: readonly MenuPath[] = ['/dashboard', '/settings']
-/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). MENU 밖 MediAi·ERP 마감은 카톡알림 바로 다음에 이 차례로 끼운다(specs/mediai AC-13007.2, specs/erp-tab AC-11409.4). 15개 */
+/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). MENU 밖 MediAi·ERP 마감·수입지출은 카톡알림 바로 다음에 이 차례로 끼운다(specs/mediai AC-13007.2, specs/erp-tab AC-11409.4, specs/cashbook AC-13501.2). 16개 */
 export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAYS_SHOWN.includes(item.path)).flatMap((item) =>
-  item.path === '/kakao' ? [item, MEDIAI_TAB, ERP_TAB] : [item],
+  item.path === '/kakao' ? [item, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB] : [item],
 )
 
 /** 설정 목록에서 그 탭을 켜고 끄는 탭. 카톡알림은 환자 탭 안에 있어 환자를 따라가고(kakao-alimtalk AC-11301.1, 줄이 없다) 나머지는 자기 자신이다 */

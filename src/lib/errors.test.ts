@@ -268,6 +268,8 @@ const ALL_CODES = [
   'E-CONSULT-FILE',
   'E-CONSULT-DOWNLOAD',
   'E-CONSULT-AI',
+  'E-CASH-READ',
+  'E-CASH-SAVE',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2696,5 +2698,17 @@ describe('AC-13204.1 · AC-13204.3 · AC-13204.4 · AC-13204.5 컨설팅 탭 오
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(CONSULT)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// 수입지출 탭(specs/cashbook REQ-13503, design.md 4절). 글 그대로인지는 lib/storage/cashbook.test.ts가 본다
+describe('수입지출 오류 번호(specs/cashbook)', () => {
+  it('AC-13503.3: E-CASH- 번호는 이 둘이고 번호 타입 ErrorCode에도 있다', () => {
+    const codes = ['E-CASH-READ', 'E-CASH-SAVE']
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-CASH-')).sort()).toEqual(codes)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of codes) expect(union).toContain(`'${code}'`)
   })
 })

@@ -1007,6 +1007,19 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
     expect(isClient(LIVE)).toBe(true)
   })
 
+  it('AC-13702.2: 대시보드는 통계 저장(saveStats)을 부르지 않고, 날 줄은 live/saveBitDays.ts 하나가 대시보드 전용 자리(dashDays)에만 저장한다', () => {
+    const files = [...appFiles('src/components/dashboard'), ...appFiles('src/app/(app)/dashboard')]
+    const using = (name: RegExp) => files.filter((f) => name.test(code(read(join(ROOT, f)))))
+    expect(using(/\bsaveStats\b/)).toEqual([])
+    expect(using(/\bsaveDashDays\b/)).toEqual(['src/components/dashboard/live/saveBitDays.ts'])
+  })
+
+  it('AC-13704.3: 대시보드 날 줄(dash_days)을 읽는 곳은 LiveDashboard 하나다 — 통계 · 컨설팅 · 의원 비교 · MediAi · 저절로 올리기는 부르지 않는다', () => {
+    const uses = /\bwithDashDays\b|dash_days|storage\/dashDays/
+    const users = appFiles('src').filter((f) => uses.test(code(read(join(ROOT, f)))))
+    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, 'src/lib/storage/dashDays.ts'])
+  })
+
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {
     const clients = appFiles('src/components/dashboard/briefing').filter(isClient)
     expect(clients).toEqual(['src/components/dashboard/briefing/StickyConnect.tsx'])
@@ -1034,8 +1047,53 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
   it('AC-1804.4: 옛 기간 읽기(older)도 여기 한 곳이 만들어 BitDashboard에 넘긴다 — 읽기는 같은 한도의 readDays 하나이고 새 표·RPC·서버 요청이 없다', () => {
     const text = code(read(join(ROOT, LIVE)))
     expect(text).toMatch(/<BitDashboard\b[^>]*\bolder=\{/)
-    expect(text).toMatch(/withinLimit\(\(\) => readDays\(range\)\)/)
+    expect(text).toMatch(/withDashDays\(range, withinLimit\(\(\) => readDays\(range\)\)\)/) // 한도는 readDays에 그대로, 대시보드 날 줄을 함께(dash-save AC-13704.1)
     expect(text).not.toMatch(/\.rpc\(|\.from\(['"]|saveStats|\bfetch\s*\(/)
+  })
+})
+
+// 저장 숫자에 대시보드 날 줄(dash_days)을 함께 읽는다(spec dash-save REQ-13704). 합치는 규칙은 storage/dashDays.test.ts가 본다
+describe('AC-13704.1: 저장 숫자와 대시보드 날 줄을 함께 그린다', () => {
+  const dashRow = (payload: DayPayload) => ({ day: payload.day, partial: payload.partial, payload, updated_at: '2026-11-02T05:00:00+00:00' })
+  const serveDash = (reply: () => Promise<{ data: unknown; error: unknown }>) => {
+    const tables: string[] = []
+    const query = { select: () => query, gte: () => query, lte: () => query, order: () => query, range: reply }
+    vi.mocked(supabaseBrowser).mockReturnValue({ from: (table: string) => (tables.push(table), query) } as never)
+    return tables
+  }
+  const revisit = { cohort: 1, within7: null, within14: null, within30: null, after30: null }
+  const todayRow: DayPayload = { ...day(TODAY, 2, 3, true), revisit }
+
+  it('AC-13704.1: 통계 날 줄에 오늘이 없어도 대시보드 날 줄의 오늘 숫자로 그리고, [저장된 숫자 새로고침]도 함께 다시 읽는다', async () => {
+    notBitPc()
+    const tables = serveDash(async () => ({ data: [dashRow(todayRow)], error: null }))
+    draw()
+    await savedAnswer([{ ...day('2026-11-01', 1, 1), revisit }])
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '저장된 숫자 새로고침' }))
+    await savedAnswer([{ ...day('2026-11-01', 1, 1), revisit }])
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    expect(tables.filter((name) => name === 'dash_days')).toHaveLength(2)
+  })
+
+  it('AC-13704.2: 통계 날 줄이 한도 바로 앞에 왔으면 대시보드 날 줄이 오지 않아도 실패가 아니라 그 숫자로 그린다', async () => {
+    notBitPc()
+    serveDash(() => new Promise(() => {}))
+    draw()
+    await wait(SAVED_READ_TIMEOUT_MS - 1)
+    await savedAnswer([todayRow])
+    await wait(2_000)
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    expect(savedCard()).toBeNull()
+  })
+
+  it('AC-13704.2: 대시보드 날 줄을 읽지 못하면 통계 날 줄만으로 그리고 오류 글이 없다', async () => {
+    notBitPc()
+    serveDash(async () => ({ data: null, error: { code: '42P01' } }))
+    draw()
+    await savedAnswer([todayRow])
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    expect(savedCard()).toBeNull()
   })
 })
 

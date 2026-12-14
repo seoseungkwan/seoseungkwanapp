@@ -28,8 +28,9 @@ import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
 
 // MediAi 탭 자리 · 막기 (specs/mediai REQ-13007 AC-13007.1~AC-13007.4, design.md 8절 '탭', 시안 docs/mockups/mediai).
 // MediAi는 원장(팀장)·관리자가 병원 메뉴얼을 묻는 탭이라 ERP 마감처럼 MENU 밖 상수 MEDIAI_TAB 하나다 — 탭 띠에서 일정 바로 다음·ERP 마감 앞.
+// 그 뒤 ERP 마감과 공지사항 사이에 수입지출(cashbook AC-13501.1, CASHBOOK_TAB)이 끼었다 — 자리·막기는 cashbookTab.test.tsx가 본다.
 // '관리자만 보는 탭' 목록에 들어 주 관리자가 풀기 전에는 관리자에게만 보인다. 데스크는 탭이 늘 없다: 관리자만일 때는 TabGate가 /dashboard로 보내
-// 데스크의 첫 탭으로 가고, 풀려 있으면 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
+// 데스크의 첫 탭으로 가고, 풀려 있으면 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS).
 // /mediai 페이지 파일은 mediai TASK-5가, /mediai/computer(앱 틀 없음)는 TASK-7이 만든다 — 여기서는 앱 틀만 본다(페이지 파일이 없어도 된다).
 // 실제 Supabase에 붙지 않는다. 의원 이름·메일은 지어낸 값이다
 
@@ -49,19 +50,19 @@ const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 const LABEL = 'MediAi'
 
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
-// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi + ERP 마감 + 공지사항 — 열둘
-const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', LABEL, 'ERP 마감', '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/announce']
+// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi + ERP 마감 + 수입지출(cashbook AC-13501.1) + 공지사항 — 열셋
+const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', LABEL, 'ERP 마감', '수입지출', '공지사항']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/cashbook', '/announce']
 // consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다
 const stripFor = (isAdmin: boolean) => (isAdmin ? [...STRIP, '컨설팅'] : STRIP)
 const hrefsFor = (isAdmin: boolean) => (isAdmin ? [...STRIP_HREFS, '/consulting'] : STRIP_HREFS)
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-// 보는 중: 청구·환자·예약·카톡알림·일정·MediAi·ERP 마감이 빠진다(공지사항은 수납일지 다음)
+// 보는 중: 청구·환자·예약·카톡알림·일정·MediAi·ERP 마감·수입지출이 빠진다(공지사항은 수납일지 다음)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정']
-// '관리자만 보는 탭' 15개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감, AC-13007.2)
-const TAB_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts'] as MenuPath[]
+// '관리자만 보는 탭' 16개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감·수입지출, AC-13007.2·cashbook AC-13501.2)
+const TAB_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/cashbook', '/ai-report', '/forms', '/staff', '/inventory', '/contacts'] as MenuPath[]
 const ONLY = ['/mediai'] as MenuPath[]
 const OTHERS = TAB_PATHS.filter((path) => (path as string) !== '/mediai')
 
@@ -113,12 +114,12 @@ describe('MediAi 탭 — menu.ts (mediai AC-13007.1·AC-13007.2)', () => {
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
   })
 
-  it('AC-13007.2: 관리자만 보는 탭 목록은 15개이고 카톡알림 다음·ERP 마감 바로 앞에 MEDIAI_TAB 그대로가 한 번 있다', () => {
+  it('AC-13007.2·AC-13501.2: 관리자만 보는 탭 목록은 16개이고 카톡알림 다음·ERP 마감 바로 앞에 MEDIAI_TAB 그대로가 한 번 있다', () => {
     expect(TAB_ACCESS_MENU.map((m) => m.path)).toEqual(TAB_PATHS)
-    expect(TAB_ACCESS_MENU).toHaveLength(15)
+    expect(TAB_ACCESS_MENU).toHaveLength(16)
     expect(TAB_ACCESS_MENU.filter((m) => m === mediaiTab())).toHaveLength(1)
     const labels = TAB_ACCESS_MENU.map((m) => m.label as string)
-    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 3)).toEqual(['카톡알림', LABEL, 'ERP 마감', 'AI 리포트'])
+    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 3)).toEqual(['카톡알림', LABEL, 'ERP 마감', '수입지출'])
   })
 
   it("AC-13007.1: 지금 탭 — /mediai와 그 아래는 'MediAi'이고 /mediais·/mediai-x·/media는 아니다", () => {
@@ -160,7 +161,7 @@ describe('MediAi 탭 — menu.ts (mediai AC-13007.1·AC-13007.2)', () => {
 })
 
 describe('MediAi 탭 — 원장·관리자 탭 띠 (mediai AC-13007.1·AC-13007.2)', () => {
-  it.each([false, true])('AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 공지사항 — MediAi는 일정 바로 다음·ERP 마감 바로 앞(/mediai)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항 — MediAi는 일정 바로 다음·ERP 마감 바로 앞(/mediai)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(stripFor(isAdmin))
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(hrefsFor(isAdmin))
@@ -193,7 +194,7 @@ describe('MediAi 탭 — 원장·관리자 탭 띠 (mediai AC-13007.1·AC-13007.
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-13007.2: 관리자만이면(숨김 /mediai) 탭 띠에서 MediAi만 빠지고, 다른 탭만 숨기면 남는다. 15개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-13007.2: 관리자만이면(숨김 /mediai) 탭 띠에서 MediAi만 빠지고, 다른 탭만 숨기면 남는다. 16개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={ONLY} />)
     expect(stripLabels()).toEqual(STRIP.filter((label) => label !== LABEL))
     cleanup()
@@ -227,9 +228,9 @@ describe('MediAi 탭 — 원장·관리자 탭 띠 (mediai AC-13007.1·AC-13007.
     expect(stripLabels()).not.toContain(LABEL)
   })
 
-  it('AC-13007.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 MEDIAI_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 MediAi를 모른다', () => {
+  it('AC-13007.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 MEDIAI_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 MediAi를 모른다', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
-    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB\]/)
+    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB\]/)
     expect(src).toMatch(/const TABS = \[[^\]]*\bMEDIAI_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
     expect(neverHidden).toBeDefined()
@@ -297,8 +298,8 @@ describe('MediAi 탭 — 데스크 (mediai AC-13007.3)', () => {
 })
 
 describe('MediAi 탭 — 관리자가 다른 의원 보는 중 (mediai AC-13007.4)', () => {
-  it('AC-13007.4: VIEW_HIDDEN_TABS는 지금 여섯(청구·환자·예약·카톡알림·일정·ERP 마감) 다음 끝에 /mediai다', () => {
-    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp', '/mediai'])
+  it('AC-13007.4·AC-13501.4: VIEW_HIDDEN_TABS는 지금 여섯(청구·환자·예약·카톡알림·일정·ERP 마감) 다음에 /mediai다(그 뒤 끝에 수입지출 /cashbook)', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp', '/mediai', '/cashbook'])
   })
 
   it('AC-13007.4: 보는 중 막는 주소에 /mediai와 그 아래(AI 컴퓨터 창 /mediai/computer)가 든다(/mediais·/mediai-x·/announce는 아님)', () => {

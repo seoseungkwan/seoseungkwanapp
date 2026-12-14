@@ -49,6 +49,7 @@ const APP_DIRS = [
   'src/components/stats', // stats TASK-13 (AC-513.9)
   'src/components/worklog', // worklog TASK-7 (AC-007.3)
   'src/components/consulting', // consulting TASK-3 (AC-13222.1)
+  'src/components/cashbook', // cashbook TASK-8
   'src/app/login',
   'src/app/(onboarding)',
   'src/app/(app)',
