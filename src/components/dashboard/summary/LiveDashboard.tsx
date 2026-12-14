@@ -58,7 +58,7 @@ function withinLimit<T>(read: () => Promise<T>): Promise<T | null> {
 /** 저장 숫자 한 번 읽기(AC-601.19) */
 const readSaved = (today: string) => {
   const range = { from: addDays(today, -LOOKBACK_DAYS), to: today }
-  return withinLimit(() => withDashDays(range, readDays(range)))
+  return withDashDays(range, withinLimit(() => readDays(range)))
 }
 
 /**
@@ -66,7 +66,7 @@ const readSaved = (today: string) => {
  * 그 기간의 저장 숫자를 같은 10초 한도로 한 번 읽어 줄만 넘긴다(null = 실패·한도). 받아 오기만 하고 아무것도 보내지 않는다
  */
 function olderDays(today: string): OlderDays {
-  return { from: addDays(today, -LOOKBACK_DAYS), read: (range) => withinLimit(() => withDashDays(range, readDays(range))).then((result) => result?.rows ?? null) }
+  return { from: addDays(today, -LOOKBACK_DAYS), read: (range) => withDashDays(range, withinLimit(() => readDays(range))).then((result) => result?.rows ?? null) }
 }
 
 /**

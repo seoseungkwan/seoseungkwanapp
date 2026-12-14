@@ -54,10 +54,14 @@ function dashWins(stats: DayPayload | undefined, dash: DayPayload): boolean {
   return !dash.partial || dash.totals.patients >= stats.totals.patients
 }
 
-/** 통계 날 줄(readDays 약속)에 같은 기간의 대시보드 날 줄을 합친다. 대시보드 날 줄을 못 읽거나 늦으면 통계 날 줄 그대로다 */
-export async function withDashDays(range: DateRange, saved: Promise<SavedDays>): Promise<SavedDays> {
+/**
+ * 통계 날 줄(readDays 약속)에 같은 기간의 대시보드 날 줄을 합친다. 대시보드 날 줄을 못 읽거나 늦으면 통계 날 줄 그대로다.
+ * saved가 null(부르는 쪽의 실패 · 한도)이면 기다리지 않고 null이다
+ */
+export async function withDashDays(range: DateRange, saved: Promise<SavedDays | null>): Promise<SavedDays | null> {
   const reading = readDashDays(range).catch((): DashDay[] => [])
   const stats = await saved
+  if (stats === null) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<DashDay[]>((resolve) => {
     timer = setTimeout(() => resolve([]), DASH_WAIT_MS)

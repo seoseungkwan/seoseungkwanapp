@@ -1,11 +1,12 @@
 {
   "status": "approved",
   "feature": "dash-save",
-  "approved_at": "2026-12-14T02:11:42Z",
+  "approved_at": "2026-12-14T02:32:02Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "47ea1313da73301cae4b92d9897cffc0ebd0aef6521a4ed05437a84ef65efb3d",
+  "spec_sha256": "0fe7c7d86cb9a13564170663400cef2a1cf7548091cdfce45ba2eb31f0d15c2a",
   "scope": [
+    "docs/ARCHITECTURE.md",
     "src/components/autoUpload/runUpload.ts",
     "src/components/dashboard/live/BitDashboard.test.tsx",
     "src/components/dashboard/live/BitDashboard.tsx",

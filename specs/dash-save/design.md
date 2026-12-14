@@ -14,7 +14,7 @@
 
 ## 3. 저장소 (`src/lib/storage/dashDays.ts`)
 - `saveDashDays(bitMark, days)`: 모두 `validateDayPayload`로 검사한 뒤(하나라도 걸리면 보내지 않음) 20줄씩 `save_dash_days`. 거짓이 오면 거기서 멈춘다. 대시보드가 쓰지 않는 선택 칸 `again`(같은 처방 재방문)은 빼고 보낸다(통계 저장도 줄이 크면 이 칸부터 뺀다).
-- `withDashDays(range, saved, read = readDashDays)`: `saved`(readDays 약속)와 나란히 `dash_days`를 읽어 AC-13704.1 규칙으로 합친다. 답 모양은 readDays와 같다. `saved`가 오면 2초까지만 더 기다린다.
+- `withDashDays(range, saved, read = readDashDays)`: `saved`(readDays 약속)와 나란히 `dash_days`를 읽어 AC-13704.1 규칙으로 합친다. 답 모양은 readDays와 같다. `saved`가 오면 2초까지만 더 기다리고, `saved`가 null(실패 · 한도)이면 기다리지 않고 null이다.
 
 ## 4. 저장 (`src/components/dashboard/live/saveBitDays.ts`)
 - `saveBitDays({ today, days, institutionCode })` → `Promise<void>`(던지지 않는다): 저장 직전에 `readStatsMarks(지난달 1일, 오늘)`로 통계 날 줄 표시를 읽어, 없거나 `partial`인 날만 `saveDashDays`.
@@ -23,7 +23,7 @@
 ## 5. 부르는 곳
 - `readBitDays`에 `onDays?(days, institutionCode | null)`을 더한다: 읽기가 일 숫자로 끝날 때 한 번 부른다. 돌려주는 답의 모양은 그대로다(AC-601.9 시험 그대로).
 - `BitDashboard`는 묶음을 읽었을 때(`groups`가 null이 아님)만 `onDays`로 `saveBitDays`를 부르고 기다리지 않는다.
-- `LiveDashboard`의 저장 숫자 읽기 둘(처음 · 새로고침, 옛 기간)이 `withDashDays(range, readDays(range))`가 된다. 10초 한도는 그대로 전체에 건다.
+- `LiveDashboard`의 저장 숫자 읽기 둘(처음 · 새로고침, 옛 기간)이 `withDashDays(range, withinLimit(() => readDays(range)))`가 된다. 10초 한도는 지금처럼 readDays에만 건다(대시보드 날 줄을 기다리느라 한도에 걸리지 않게). 실패 · 한도(null)면 대시보드 날 줄이 있어도 지금처럼 실패다.
 
 ## 6. 보는 중 처음 날 (`BitDashboard.tsx`)
 - `lastBusyDay(status.days, today) ?? 어제`. 나머지 규칙(직접 고른 날 · 의사랑 · 보는 중 아님)은 그대로다.

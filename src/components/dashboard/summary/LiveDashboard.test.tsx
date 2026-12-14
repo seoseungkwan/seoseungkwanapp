@@ -1047,7 +1047,7 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
   it('AC-1804.4: 옛 기간 읽기(older)도 여기 한 곳이 만들어 BitDashboard에 넘긴다 — 읽기는 같은 한도의 readDays 하나이고 새 표·RPC·서버 요청이 없다', () => {
     const text = code(read(join(ROOT, LIVE)))
     expect(text).toMatch(/<BitDashboard\b[^>]*\bolder=\{/)
-    expect(text).toMatch(/withinLimit\(\(\) => withDashDays\(range, readDays\(range\)\)\)/) // 같은 한도 안에서 대시보드 날 줄을 함께(dash-save AC-13704.1)
+    expect(text).toMatch(/withDashDays\(range, withinLimit\(\(\) => readDays\(range\)\)\)/) // 한도는 readDays에 그대로, 대시보드 날 줄을 함께(dash-save AC-13704.1)
     expect(text).not.toMatch(/\.rpc\(|\.from\(['"]|saveStats|\bfetch\s*\(/)
   })
 })
@@ -1074,6 +1074,17 @@ describe('AC-13704.1: 저장 숫자와 대시보드 날 줄을 함께 그린다'
     await savedAnswer([{ ...day('2026-11-01', 1, 1), revisit }])
     expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
     expect(tables.filter((name) => name === 'dash_days')).toHaveLength(2)
+  })
+
+  it('AC-13704.2: 통계 날 줄이 한도 바로 앞에 왔으면 대시보드 날 줄이 오지 않아도 실패가 아니라 그 숫자로 그린다', async () => {
+    notBitPc()
+    serveDash(() => new Promise(() => {}))
+    draw()
+    await wait(SAVED_READ_TIMEOUT_MS - 1)
+    await savedAnswer([todayRow])
+    await wait(2_000)
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    expect(savedCard()).toBeNull()
   })
 
   it('AC-13704.2: 대시보드 날 줄을 읽지 못하면 통계 날 줄만으로 그리고 오류 글이 없다', async () => {

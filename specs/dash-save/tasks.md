@@ -33,6 +33,6 @@ Phase 4 — TASK-4
 ## TASK-4: 저장 숫자에 대시보드 날 줄을 함께 읽기
 - REQ: REQ-13704
 - AC: AC-13704.1, AC-13704.2, AC-13704.3
-- Files: src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/LiveDashboard.tsx, src/components/dashboard/summary/LiveDashboard.test.tsx
+- Files: src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/LiveDashboard.tsx, src/components/dashboard/summary/LiveDashboard.test.tsx, docs/ARCHITECTURE.md
 - Tests: src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/LiveDashboard.test.tsx
 - TDD: required

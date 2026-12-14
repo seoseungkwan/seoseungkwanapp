@@ -38,7 +38,7 @@ const stored = (payload: unknown, at = '2026-12-14T05:00:00+00:00') => ({ day: (
 type Saved = Awaited<ReturnType<typeof readDays>>
 const savedOf = (rows: DayPayload[], at: string | null = null): Saved => ({ rows, dropped: 0, latest: at === null ? null : { at, source: 'bit' }, fromFile: false })
 const dashHas = (...rows: unknown[]) => server.range.mockResolvedValue({ data: rows, error: null } satisfies Reply)
-const shown = ({ rows }: Saved) => rows.map((row) => [row.day, row.totals.patients, row.partial])
+const shown = (saved: Saved | null) => saved?.rows.map((row) => [row.day, row.totals.patients, row.partial])
 
 beforeEach(() => {
   server.rpc.mockReset().mockResolvedValue({ data: true, error: null })
@@ -68,6 +68,13 @@ describe('saveDashDays', () => {
     server.rpc.mockReset().mockResolvedValue({ data: false, error: null })
     await expect(saveDashDays(MARK, many)).resolves.toBe(false)
     expect(server.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13702.1: 대시보드가 쓰지 않는 같은 처방 재방문(again) 칸은 빼고 보낸다(받은 줄은 그대로 둔다)', async () => {
+    const given: DayPayload = { ...day('2026-12-13', 20), again: { ready: [false, false, false], rx: [] } }
+    await expect(saveDashDays(MARK, [given])).resolves.toBe(true)
+    expect((server.rpc.mock.calls[0]![1] as { p_rows: { payload: unknown }[] }).p_rows[0]!.payload).toEqual(day('2026-12-13', 20))
+    expect(given.again).toBeDefined()
   })
 
   it('AC-13702.5: 정해 둔 칸 밖이 든 줄이 하나라도 있으면 거절하고 아무것도 보내지 않는다', async () => {
@@ -113,20 +120,20 @@ describe('withDashDays', () => {
     ['둘 다 덜 끝남 · 대시보드가 많음', day('2026-12-13', 10, true), day('2026-12-13', 12, true), 'dash'],
   ])('AC-13704.1: 둘 다 있는 날 — %s', async (_, stats, dash, winner) => {
     dashHas(stored(dash))
-    const { rows } = await withDashDays(RANGE, Promise.resolve(savedOf([stats])))
-    expect(rows).toEqual([winner === 'stats' ? stats : dash])
+    const merged = await withDashDays(RANGE, Promise.resolve(savedOf([stats])))
+    expect(merged?.rows).toEqual([winner === 'stats' ? stats : dash])
   })
 
   it('AC-13704.1: 마지막 저장 시각은 쓴 줄 가운데 늦은 쪽이고, 쓰지 않은 대시보드 날 줄의 시각은 보지 않는다', async () => {
     const stats = savedOf([day('2026-12-13', 20)], '2026-12-14T01:00:00+00:00')
     dashHas(stored(day('2026-12-14', 5, true), '2026-12-14T05:00:00+00:00'))
-    expect((await withDashDays(RANGE, Promise.resolve(stats))).latest).toEqual({ at: '2026-12-14T05:00:00+00:00', source: 'bit' })
+    expect((await withDashDays(RANGE, Promise.resolve(stats)))?.latest).toEqual({ at: '2026-12-14T05:00:00+00:00', source: 'bit' })
     dashHas(stored(day('2026-12-12', 5), '2026-12-13T05:00:00+00:00'))
-    expect((await withDashDays(RANGE, Promise.resolve(stats))).latest).toEqual(stats.latest)
+    expect((await withDashDays(RANGE, Promise.resolve(stats)))?.latest).toEqual(stats.latest)
     dashHas(stored(day('2026-12-13', 20), '2026-12-14T05:00:00+00:00'))
     expect(await withDashDays(RANGE, Promise.resolve(stats))).toEqual(stats)
     dashHas(stored(day('2026-12-14', 5, true), '2026-12-14T05:00:00+00:00'))
-    expect((await withDashDays(RANGE, Promise.resolve(savedOf([])))).latest).toEqual({ at: '2026-12-14T05:00:00+00:00', source: 'bit' })
+    expect((await withDashDays(RANGE, Promise.resolve(savedOf([]))))?.latest).toEqual({ at: '2026-12-14T05:00:00+00:00', source: 'bit' })
   })
 
   it('AC-13704.2: 검사에 걸리거나 칸이 어긋난 대시보드 날 줄은 버린다', async () => {
@@ -143,6 +150,13 @@ describe('withDashDays', () => {
     const broken = new Error('통계 읽기 실패')
     dashHas(stored(day('2026-12-14', 5, true)))
     await expect(withDashDays(RANGE, Promise.reject(broken))).rejects.toBe(broken)
+  })
+
+  it('AC-13704.2: 통계 날 줄이 실패 · 한도(null)면 대시보드 날 줄이 있어도 기다리지 않고 null이다', async () => {
+    dashHas(stored(day('2026-12-14', 5, true)))
+    await expect(withDashDays(RANGE, Promise.resolve(null))).resolves.toBeNull()
+    server.range.mockReturnValue(new Promise<Reply>(() => {}))
+    await expect(withDashDays(RANGE, Promise.resolve(null))).resolves.toBeNull()
   })
 
   it('AC-13704.2: 통계 날 줄이 온 뒤 2초 안에 대시보드 날 줄이 오지 않으면 기다리지 않는다', async () => {
