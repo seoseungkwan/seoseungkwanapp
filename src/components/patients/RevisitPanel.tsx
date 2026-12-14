@@ -121,6 +121,8 @@ export type RevisitPanelProps = Source & {
   reload(): void
   /** 넣을 날짜가 바뀌면(날짜일 때만) 그 날짜로 부른다. 구글 예약 명단이 그날 예약을 다시 읽는다(AC-9005.2·AC-9002.5) */
   onDayChange?(day: string): void
+  /** 처음 넣을 날짜. 없으면 내일(구글 예약 명단의 카톡 칸에서 날을 바꿨을 때, spec kakao-fu-send) */
+  firstDay?: string
 }
 
 /** [줄 더하기] 줄 또는 날짜 미정에서 [넣기]한 줄(id = 날짜 미정 줄 열쇠) */
@@ -247,7 +249,7 @@ export function RevisitPanel(props: RevisitPanelProps) {
   const added = useRef(0)
 
   // 넣을 날짜 하루(도구 위 고르기와 따로, AC-8602.1). 바꾸면 고친 값·뺀 줄·더한 줄·넣은 줄을 지운다(다른 날 파일에 섞이지 않게, AC-8602.3)
-  const dayField = useDayField(revisitDay(today), (next) => {
+  const dayField = useDayField(props.firstDay ?? revisitDay(today), (next) => {
     setEdits(new Map())
     setRemoved(new Set())
     setExtras([])

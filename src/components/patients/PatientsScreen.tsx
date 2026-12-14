@@ -6,10 +6,12 @@ import { createPortal } from 'react-dom'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { useKakaoHelperOn } from '@/components/kakao/useKakaoHelper'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
+import { isLive } from '@/lib/kakao/view'
 import { clinicInfoOf } from '@/lib/patientMessages/fill'
 import type { ClosedInfo } from '@/lib/patients/revisit'
 import { supabaseBrowser } from '@/lib/supabase/browser'
@@ -285,8 +287,15 @@ export function PatientsScreen({
       clinicView.state === 'ready' && clinicView.saved ? { hours: clinicView.profile.hours, closedDates: clinicView.profile.closedDates } : null
     return { settings: revisitSettings, closed }
   }, [clinicView, revisitSettings])
-  // [카톡 보내기](spec kakao-alimtalk REQ-11317 · 11318): 카톡알림을 켠 의원의 F/U · 정기 주사 · 장기 미방문만
-  const kakao = useKakaoSetup({ name: clinicView.name, tel: clinicView.profile.phone }, tool === 'kakao')
+  // [카톡 보내기](spec kakao-alimtalk REQ-11317 · kakao-fu-send REQ-15004): 카톡알림을 켠 의원의 F/U · 정기 주사, '환자에게 보내기'를 켰으면 예약 문자 · 구글 예약까지
+  const setup = useKakaoSetup({ name: clinicView.name, tel: clinicView.profile.phone }, tool === 'kakao')
+  const real = setup !== undefined && isLive(setup.settings)
+  // 환자에게 보내는 의원만 도우미 카톡 통로를 쓴다(아니면 잇지 않은 것으로 넘겨 아무것도 묻지 않는다). 칸을 접어도 보내던 한 분의 답은 여기서 받는다
+  const helper = useKakaoHelperOn(
+    { state: real ? 'ready' : 'disconnected', hello: helperVersion ? { state: 'ready', helperVersion, helperUpdateAvailable: false } : null, stream: bridge.stream },
+    worker,
+  )
+  const kakao = setup && real ? { ...setup, helper } : setup
   // 구글 예약 명단: '리비짓 사용'이 켜진 의원만. 처음 열 때 만들고 그 뒤로는 숨기기만 한다
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
   const [gcalOpened, setGcalOpened] = useState(tool === 'gcal')
@@ -383,6 +392,7 @@ export function PatientsScreen({
             reload={() => bits.reload('reservations')}
             reloadStore={load.reload}
             head={(summary) => <ListHead tool="reservations" right={summary} />}
+            kakao={kakao}
           />
         </ToolSlot>
       )}
@@ -397,7 +407,6 @@ export function PatientsScreen({
             reload={() => bits.reload('lapsed')}
             reloadStore={load.reload}
             head={(summary) => <ListHead tool="lapsed" right={summary} />}
-            kakaoOn={kakao !== undefined}
           />
         </ToolSlot>
       )}
@@ -413,6 +422,7 @@ export function PatientsScreen({
             reload={load.reload}
             head={(right) => <ListHead tool="gcal" right={right} />}
             revisit={revisit}
+            kakao={kakao}
           />
         </ToolSlot>
       )}

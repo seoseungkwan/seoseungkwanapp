@@ -6,14 +6,18 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import { errorInfo, isErrorCode } from '@/lib/errors'
+import { isLive } from '@/lib/kakao/view'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
+import { reservationSend } from '@/lib/patients/kakaoSend'
 import { inPickRange, missedRange, RESERVATION_AHEAD_DAYS, shortDay } from '@/lib/patients/reservations'
 import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTemplates'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredReservations, MissedSummary, ReservationFilters, ReservationPick } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
-import { ExcelButton } from './ExcelButton'
+import { ExcelButton, KakaoButton } from './ExcelButton'
+import type { KakaoSetup } from './KakaoPanel'
+import { KakaoSendPanel } from './KakaoSendPanel'
 import { dayLabel } from './periods'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { MissedRows, NoPhoneBox, ReservationRows } from './rows/ReservationRows'
@@ -30,6 +34,7 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 
 const EMPTY = '이 날 예약하신 분이 없어요. 비트에 예약 대기를 채운 뒤 [다시 불러오기]를 눌러 주세요.'
 const MISSED_EMPTY = '이 기간에 안 오신 분이 없어요.'
+const KAKAO_WAIT = '예약을 불러오는 중이에요'
 const NO_PHONES = '복사할 명단이 없어요. 모두 번호 없는 분이에요.'
 const ALL_SENT = '모두 보냈어요. 새 예약이 들어오면 [다시 불러오기]를 눌러 주세요.'
 // 시안 글(AC-2803.3 글 뒤에 [보냄으로 표시] 안내 한 문장이 더 있다)
@@ -249,6 +254,7 @@ export function ReservationTool({
   reload,
   reloadStore,
   head,
+  kakao,
 }: {
   /** 다 읽은 결과(useBitList). 바뀌면(다시 읽음) 고른 것 그대로 다시 묻는다 */
   read: ReservationsRead
@@ -268,6 +274,8 @@ export function ReservationTool({
   reloadStore(): void
   /** 도구 머리. 오른쪽에 놓을 요약을 받는다 */
   head(summary: ReactNode): ReactNode
+  /** 카톡알림을 켠 의원의 설정 · 문구. '환자에게 보내기'를 켠 의원만 [카톡 보내기]가 있다(spec kakao-fu-send AC-15004.1) */
+  kakao?: KakaoSetup
 }) {
   // 이 명단을 읽은 날. 날짜 단추·문구 날짜·표시한 날의 기준이다
   const { today, pick, dayCounts } = read
@@ -300,6 +308,8 @@ export function ReservationTool({
   const [copied, setCopied] = useState<readonly string[] | null>(null)
   const bulk = useRef<Bulk | null>(null)
   const { templates, retry } = useTemplates(active)
+  const [kakaoOpen, setKakaoOpen] = useState(false)
+  const real = kakao !== undefined && isLive(kakao.settings)
 
   useEffect(
     () =>
@@ -502,9 +512,34 @@ export function ReservationTool({
             </>
           )}
         </div>
+        {real && (
+          <div className={ACTION_GROUP}>
+            <KakaoButton open={kakaoOpen} onToggle={() => setKakaoOpen((open) => !open)} />
+          </div>
+        )}
       </div>
       <NoticeLine notice={notice} toMark={toMark.length} allSent={allSent} onMark={markCopied} />
       <p className={HELP}>{GUIDE}</p>
+      {kakao && real && kakaoOpen && (
+        <KakaoSendPanel
+          src="res"
+          list={listedToday ? reservationSend(rows, day) : []}
+          wait={listedToday ? null : KAKAO_WAIT}
+          day={day}
+          lastDay={addDays(today, RESERVATION_AHEAD_DAYS)}
+          onDay={(next) => {
+            choosePreset('custom')
+            customDay.change(next)
+          }}
+          kakao={kakao}
+          marks={!marksBlocked}
+          onSent={(keys) => {
+            if (marksBlocked) return
+            const fresh = begin(keys, true)
+            if (fresh.length) markMany(fresh, today)
+          }}
+        />
+      )}
 
       {listed && <NoPhoneBox rows={rows} />}
       {listed && <ReservationRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}

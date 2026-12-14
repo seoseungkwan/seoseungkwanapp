@@ -94,9 +94,15 @@ export function followupSend(view: Pick<FollowupView, 'rows'>, day: string): Sen
   return merged(rows.map(({ key, chart, name, phone, visitKind, note }) => ({ keys: [key], name: name || NO_NAME, chart: chart.trim(), ...contact(phone), day, time: '', kind: visitKind ?? '', note })))
 }
 
-/** 예약 문자 명단: 차트번호는 줄 열쇠 s|차트번호|yyyyMMddHHmm에 있다 */
+/** 예약 문자 명단: 차트번호와 예약 시각은 줄 열쇠 s|차트번호|yyyyMMddHHmm에 있다(줄의 시각 글은 '오전 9:30' 꼴이다) */
 export function reservationSend(rows: readonly ReservationRow[], day: string): SendSource[] {
-  return merged(rows.map(({ key, name, phone, time }) => ({ keys: [key], name: name || NO_NAME, chart: (key.split('|')[1] ?? '').trim(), ...contact(phone), day, time, kind: '', note: '' })))
+  return merged(
+    rows.map(({ key, name, phone }) => {
+      const [, chart = '', at = ''] = key.split('|')
+      const time = /^\d{12}$/.test(at) ? `${at.slice(8, 10)}:${at.slice(10, 12)}` : ''
+      return { keys: [key], name: name || NO_NAME, chart: chart.trim(), ...contact(phone), day, time, kind: '', note: '' }
+    }),
+  )
 }
 
 /** 구글 예약 명단 */

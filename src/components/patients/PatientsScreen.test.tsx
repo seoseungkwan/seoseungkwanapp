@@ -7,7 +7,7 @@ import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/us
 import { ViewingProvider } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
-import { LIST_HELPER } from '@/lib/bridge/versions'
+import { LIST_HELPER, PATIENT_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { syncNow } from '@/lib/gcal/loop'
 import { resetGcalStatus, setGcalStatus } from '@/lib/gcal/status'
@@ -1860,7 +1860,7 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
   }
   const kakaoIn = (t: ReturnType<typeof setup>, tool: PatientsTool) => within(t.slot(tool)!).queryByRole('button', { name: '카톡 보내기', hidden: true })
 
-  it('AC-11317.1·AC-11318.1 켠 의원이면 F/U · 정기 주사 · 장기 미방문에만 [카톡 보내기]가 있고 예약 문자 명단 · 구글 예약 명단에는 없다. 설정은 한 번만 읽는다', async () => {
+  it('AC-11317.1·AC-15004.1 시험 방식이면 F/U · 정기 주사에만 [카톡 보내기]가 있고 예약 문자 · 구글 예약 · 장기 미방문에는 없다. 설정은 한 번만 읽고 도우미에는 묻지 않는다', async () => {
     sb.revisit = { data: { enabled: true, defaults: { v: 1 } }, error: null }
     vi.mocked(loadKakao).mockResolvedValue(KAKAO)
     const t = setup('followup', { helperVersion: LIST_HELPER })
@@ -1870,9 +1870,31 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
     await t.reply({ type: 'filtered', tool: 'recall', rows: [shot], copy: { list: '', phones: '', missingPhones: 0 } })
     t.show('gcal')
     await flush()
-    for (const tool of ['followup', 'recall', 'lapsed'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()
-    for (const tool of ['reservations', 'gcal'] as const) expect(kakaoIn(t, tool), tool).toBeNull()
+    for (const tool of ['followup', 'recall'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()
+    for (const tool of ['reservations', 'gcal', 'lapsed'] as const) expect(kakaoIn(t, tool), tool).toBeNull()
     expect(loadKakao).toHaveBeenCalledTimes(1)
+    expect(t.streams.filter(({ args }) => args.kind === 'kakao')).toEqual([])
+  })
+
+  it('AC-15004.1 환자에게 보내기를 켠 의원은 장기 미방문만 빼고 네 명단에 있고, 들어올 때 도우미에 열쇠 상태를 한 번 묻는다', async () => {
+    sb.revisit = { data: { enabled: true, defaults: { v: 1 } }, error: null }
+    vi.mocked(loadKakao).mockResolvedValue({ ...KAKAO, settings: { ...KAKAO.settings, mode: 'live', pcTag: 'a'.repeat(16) } })
+    const t = setup('followup', { helperVersion: PATIENT_HELPER })
+    const asked = () => t.streams.filter(({ args }) => args.kind === 'kakao').map(({ args }) => args.ask)
+    await flush()
+    await flush()
+    expect(asked()).toEqual([{ do: 'status' }])
+    const at = t.streams.findIndex(({ args }) => args.kind === 'kakao')
+    const [own] = t.streams.splice(at, 1)
+    own!.ok('kakao-1')
+    await flush()
+    const question = t.posted.find((one) => one.type === 'kakao')!
+    await t.reply({ type: 'kakao', ticket: question.ticket as number, ok: true, reply: { do: 'status', linked: false, pcTag: null, sender: null, test: null, sentToday: 0 } })
+    await all(t)
+    t.show('gcal')
+    await flush()
+    for (const tool of ['followup', 'recall', 'reservations', 'gcal'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()
+    expect(kakaoIn(t, 'lapsed')).toBeNull()
   })
 
   it('AC-11301.5 도구가 카톡알림이면 명단 자리를 모두 숨기기만 한다(다시 읽지 않음). 떠나면 카톡 설정 · 문구만 다시 읽어 미리 보기가 고친 글이다', async () => {

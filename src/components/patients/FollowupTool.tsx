@@ -4,15 +4,18 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd } from '@/lib/analytics/dates'
 import { errorInfo, isErrorCode } from '@/lib/errors'
+import { isLive } from '@/lib/kakao/view'
 import { DEFAULT_TEMPLATES, type TemplateKind } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
-import type { ClosedInfo } from '@/lib/patients/revisit'
+import { followupSend } from '@/lib/patients/kakaoSend'
+import { revisitDay, type ClosedInfo } from '@/lib/patients/revisit'
 import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTemplates'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredFollowup, FollowupFilters, FollowupView, RevisitReply, VisitKind } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
 import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
 import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
+import { KakaoSendPanel } from './KakaoSendPanel'
 import { customRange, dayLabel, presetRange, rangeLabel, type PeriodPreset } from './periods'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine, FollowupRows, UndecidedRows } from './rows/FollowupRows'
@@ -239,6 +242,8 @@ export function FollowupTool({
   const [notice, setNotice] = useState<CopyNotice>(null)
   const [revisitOpen, setRevisitOpen] = useState(false)
   const [kakaoOpen, setKakaoOpen] = useState(false)
+  // 환자에게 카톡 보내기(spec kakao-fu-send)의 오실 날. 처음은 명단을 읽은 다음 날이다
+  const [sendDay, setSendDay] = useState(() => revisitDay(today))
   // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
   const listenRevisit = useCallback(
     (listener: (message: RevisitReply) => void) =>
@@ -432,7 +437,20 @@ export function FollowupTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
-      {kakao && kakaoOpen && <KakaoPanel view={view} today={today} kakao={kakao} />}
+      {kakao && kakaoOpen && !isLive(kakao.settings) && <KakaoPanel view={view} today={today} kakao={kakao} />}
+      {kakao && kakaoOpen && isLive(kakao.settings) && (
+        <KakaoSendPanel
+          src="fu"
+          list={followupSend(view, sendDay)}
+          day={sendDay}
+          onDay={setSendDay}
+          kakao={kakao}
+          marks={!marksBlocked}
+          onSent={(keys) => {
+            if (!marksBlocked) for (const key of keys) mark(key, true)
+          }}
+        />
+      )}
 
       {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
       {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} />}

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import type { KakaoSendLine, KakaoTemplate } from '@/types/kakao'
 import type { FollowupRow, RecallRow, ReservationRow, RevisitGcalRow } from '@/types/patients'
+import { timeLabel } from './reservations'
 import { revisitSource } from './revisit'
 import {
   cellsOf,
@@ -53,7 +54,7 @@ const fu = (name: string, chart: string, over: Partial<FollowupRow> = {}): Follo
 })
 const res = (name: string, chart: string, time: string, over: Partial<ReservationRow> = {}): ReservationRow => ({
   key: `s|${chart}|20261216${time.replace(':', '')}`,
-  time,
+  time: timeLabel(`20261216${time.replace(':', '')}`), // 진짜 줄처럼 '오전 9:30' 꼴
   name,
   phone: chart ? `010-0000-${chart.padStart(4, '0')}` : '',
   sent: false,
@@ -263,6 +264,8 @@ describe('AC-15004.5 미리 보기에 들어갈 값', () => {
     const clinic = { name: '가나정형외과의원', tel: '0510000000' }
     const [booked] = sendRows('gcal', gcalSend([gc('백도현', '1920', '11:00', { items: '충격파' })], DAY), SEEN)
     expect(valuesOf('gcal', booked!, clinic)).toMatchObject({ 환자명: '백도현', 병원명: '가나정형외과의원', 예약일시: '12월 16일 (수) 11:00', 진료항목: '충격파' })
+    const [waiting] = sendRows('res', reservationSend([res('윤채원', '2541', '09:30')], DAY), SEEN)
+    expect(valuesOf('res', waiting!, clinic)).toMatchObject({ 예약일시: '12월 16일 (수) 09:30', 진료항목: '' })
     const [row] = sendRows('fu', followupSend({ rows: [fu('가', '1', { visitKind: '주사' })] }, DAY), SEEN)
     expect(valuesOf('fu', row!, clinic)).toMatchObject({ 예약일시: '12월 16일 (수)', 진료항목: '' })
   })

@@ -61,7 +61,7 @@ const KEY_LEE = 'l|L-1002|20261001'
 
 const readOf = (readAt = READ_AT): LapsedRead => ({ today: TODAY, readAt, total: DATA.rows.length })
 
-type SetupOptions = { data?: LapsedData; marks?: Record<string, string> | null; storeCode?: string | null; kakaoOn?: boolean }
+type SetupOptions = { data?: LapsedData; marks?: Record<string, string> | null; storeCode?: string | null }
 
 function setup(options: SetupOptions = {}) {
   const d = options.data ?? DATA
@@ -91,7 +91,6 @@ function setup(options: SetupOptions = {}) {
       listen={listen}
       reload={reload}
       reloadStore={reloadStore}
-      kakaoOn={options.kakaoOn}
       head={(summary) => <div data-testid="head">{summary}</div>}
     />
   )
@@ -412,35 +411,14 @@ describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
   })
 })
 
-describe('AC-11318 [카톡 보내기] 막기 (spec kakao-alimtalk)', () => {
-  const kakaoButton = () => screen.queryByRole('button', { name: '카톡 보내기' })
-  const kakaoPanel = () => screen.queryByRole('region', { name: '카톡 보내기' })
-
-  it('AC-11318.1 카톡알림을 안 켠 의원은 단추가 없다', async () => {
+describe('AC-15004.1 장기 미방문에는 [카톡 보내기]가 없다 (spec kakao-fu-send — kakao-alimtalk AC-11318.1의 막는 칸을 뺐다)', () => {
+  it('AC-15004.1 단추도 카톡 글도 없고 명단 복사는 그대로다', async () => {
+    const { user, writeText } = setupUser()
     const t = setup()
     await flush()
-    expect(kakaoButton()).toBeNull()
+    expect(screen.queryByRole('button', { name: '카톡 보내기' })).toBeNull()
     expect(t.container.textContent).not.toContain('카톡')
-  })
-
-  it('AC-11318.1 켠 의원은 [엑셀로 받기] 뒤 [카톡 보내기]를 누르면 막는 글만 펼쳐지고 보내는 단추가 없다. 명단 복사는 그대로다', async () => {
-    const { user, writeText } = setupUser()
-    const t = setup({ kakaoOn: true })
-    await flush()
-    expect(kakaoButton()!.previousElementSibling).toBe(button('엑셀로 받기'))
-    expect([kakaoButton()!.getAttribute('aria-expanded'), kakaoPanel()]).toEqual(['false', null])
-    const sentBefore = t.posted.length
-    await user.click(kakaoButton()!)
-    expect(kakaoButton()!.getAttribute('aria-expanded')).toBe('true')
-    const region = within(kakaoPanel()!)
-    expect(region.getByText('이 명단은 카톡으로 보낼 수 없어요')).toBeTruthy()
-    expect(region.getByText('오래 안 오신 분께 다시 오시라고 하는 글은 카카오가 광고로 볼 수 있어요. 알림톡으로는 예약 · 예정일 같은 안내만 보낼 수 있어요.')).toBeTruthy()
-    expect(region.getByText('지금처럼 [명단 복사]로 문자를 보내 주세요.')).toBeTruthy()
-    expect([region.queryAllByRole('button'), region.queryAllByRole('checkbox')]).toEqual([[], []])
-    expect(t.posted).toHaveLength(sentBefore)
     await user.click(button('명단 복사'))
     expect(writeText).toHaveBeenCalledTimes(1)
-    await user.click(kakaoButton()!)
-    expect(kakaoPanel()).toBeNull()
   })
 })

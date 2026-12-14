@@ -56,6 +56,8 @@ export type KakaoSendPanelProps = {
   src: KakaoSrc
   /** 명단의 줄. 고른 날이 있는 명단은 그날 것만 */
   list: readonly SendSource[]
+  /** 줄을 아직 못 읽었으면 표 대신 보일 글 */
+  wait?: string | null
   /** 고른 날. 정기 주사는 저마다 자기 예정일이라 null */
   day: string | null
   onDay?(day: string): void
@@ -98,7 +100,7 @@ function useSends(src: KakaoSrc, days: readonly string[]) {
   return { loaded: now, failed: failed && now === null, again: () => setTries((n) => n + 1), update: setLoaded }
 }
 
-export function KakaoSendPanel({ src, list, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
+export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
   const { settings, templates, clinic, helper } = kakao
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -235,6 +237,10 @@ export function KakaoSendPanel({ src, list, day, onDay, lastDay, kakao, marks = 
 
       {past ? (
         <p className={`mt-4 ${MUTED}`}>{PAST}</p>
+      ) : wait !== null ? (
+        <p role="status" className={`mt-4 ${MUTED}`}>
+          {wait}
+        </p>
       ) : loaded === null ? (
         <div className="mt-4">
           {failed ? (

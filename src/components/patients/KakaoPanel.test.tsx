@@ -9,7 +9,7 @@ import { errorInfo } from '@/lib/errors'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import type { KakaoSettings } from '@/types/kakao'
 import type { FollowupRow } from '@/types/patients'
-import { KakaoBlocked, KakaoPanel, useKakaoSetup, type KakaoSetup } from './KakaoPanel'
+import { KakaoPanel, useKakaoSetup, type KakaoSetup } from './KakaoPanel'
 
 // 환자 탭 [카톡 보내기] 칸(spec kakao-alimtalk REQ-11317 · 11318, design.md 3-4 · 9절, 시안 ?s=fu · ?s=lapsed, TASK-14).
 // 저장 층은 진짜다: 진짜 postgrest-js에 가짜 fetch만 넣어 서버로 떠나는 요청 글자 전체를 본다(AC-11317.3). 이름 · 차트번호 · 전화는 모두 지어낸 것이다
@@ -457,18 +457,6 @@ describe('AC-11317.3 보내기', () => {
     await flush()
     expect(adds().map((s) => (s.body as { p_items: unknown }).p_items)).toEqual([[{ chart: '2204', template: 'inj' }], [{ chart: '2204', template: 'inj' }]])
     expect(container.textContent).not.toContain('E-KAKAO-SAVE')
-  })
-})
-
-describe('AC-11318.1 장기 미방문', () => {
-  it('AC-11318.1 막는 글 셋만 있고 누를 것이 없다', () => {
-    const { container } = render(<KakaoBlocked />)
-    expect(screen.getByRole('region', { name: '카톡 보내기' })).toBeTruthy()
-    expect(container.textContent).toBe(
-      '카톡 보내기이 명단은 카톡으로 보낼 수 없어요오래 안 오신 분께 다시 오시라고 하는 글은 카카오가 광고로 볼 수 있어요. 알림톡으로는 예약 · 예정일 같은 안내만 보낼 수 있어요.지금처럼 [명단 복사]로 문자를 보내 주세요.',
-    )
-    expect(screen.queryByRole('button')).toBeNull()
-    expect(sent).toEqual([])
   })
 })
 

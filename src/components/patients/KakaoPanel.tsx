@@ -306,16 +306,3 @@ export function KakaoPanel({ view, today, kakao }: KakaoPanelProps) {
     </KakaoSection>
   )
 }
-
-/** 장기 미방문 명단의 [카톡 보내기]: 막는 글만 있고 보내는 단추가 없다(AC-11318.1) */
-export function KakaoBlocked() {
-  return (
-    <KakaoSection>
-      <div className="mt-3 grid gap-1 rounded-control bg-canvas px-4 py-3 text-small text-ink-2">
-        <b className="font-semibold text-ink">이 명단은 카톡으로 보낼 수 없어요</b>
-        <span>오래 안 오신 분께 다시 오시라고 하는 글은 카카오가 광고로 볼 수 있어요. 알림톡으로는 예약 · 예정일 같은 안내만 보낼 수 있어요.</span>
-        <span>지금처럼 [명단 복사]로 문자를 보내 주세요.</span>
-      </div>
-    </KakaoSection>
-  )
-}

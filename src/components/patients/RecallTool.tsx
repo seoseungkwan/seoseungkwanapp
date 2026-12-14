@@ -6,8 +6,10 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
+import { isLive } from '@/lib/kakao/view'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { defaultSendDate, fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
+import { recallSendRows } from '@/lib/patients/kakaoSend'
 import type { ClosedInfo } from '@/lib/patients/revisit'
 import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTemplates'
 import { supabaseBrowser } from '@/lib/supabase/browser'
@@ -15,6 +17,7 @@ import type { FilteredRecall, RecallCoverage, RecallFilters, RecallView, Revisit
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
 import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
 import type { KakaoSetup } from './KakaoPanel'
+import { KakaoSendPanel } from './KakaoSendPanel'
 import { customRange, dayLabel } from './periods'
 import { RecallKakao } from './RecallKakao'
 import { RevisitPanel } from './RevisitPanel'
@@ -196,6 +199,10 @@ export function RecallTool({
   const [notice, setNotice] = useState<CopyNotice>(null)
   const [revisitOpen, setRevisitOpen] = useState(false)
   const [kakaoOpen, setKakaoOpen] = useState(false)
+  // 환자에게 카톡 보내기(spec kakao-fu-send) 칸. 고르기 · [완료]와 따로라 [완료]를 눌러도 닫히지 않는다(보내던 것이 멈추지 않게)
+  const [sendOpen, setSendOpen] = useState(false)
+  // 카톡이 간 분의 보냄 표시가 저장 답을 기다리는 줄 → 보낸 날
+  const sentMarks = useRef(new Map<string, string>())
   // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
   const listenRevisit = useCallback(
     (listener: (message: RevisitReply) => void) =>
@@ -234,6 +241,13 @@ export function RecallTool({
           setPicked((prev) => new Set([...prev].filter((key) => !batch.done.has(key))))
           setFinished(batch.code === null ? { count: batch.done.size } : { code: batch.code })
           if (batch.code === null) setKakaoOpen(false)
+          return
+        }
+        const sentOn = sentMarks.current.get(message.key)
+        if (sentOn !== undefined) {
+          sentMarks.current.delete(message.key)
+          if (code === null) show(new Set([message.key]), sentOn)
+          else setMarkErrors((prev) => new Map(prev).set(message.key, code))
           return
         }
         if (!undoing.current.delete(message.key)) return
@@ -297,6 +311,15 @@ export function RecallTool({
     post({ type: 'recall-mark', keys: [key], on: false, today: todayInKorea() })
   }
 
+  /** 카톡이 간 분을 바로 보냄으로 찍는다([완료]의 묶음과 따로) */
+  function markSent(keys: string[]) {
+    const day = todayInKorea()
+    for (const key of keys) sentMarks.current.set(key, day)
+    setMarkErrors((prev) => new Map([...prev].filter(([key]) => !keys.includes(key))))
+    post({ type: 'recall-mark', keys, on: true, today: day })
+  }
+
+  const real = kakao !== undefined && isLive(kakao.settings)
   const phones = listed?.copy.phones ?? ''
   const missing = listed?.copy.missingPhones ?? 0
   const cannotCopy = waiting || rows.length === 0
@@ -378,6 +401,11 @@ export function RecallTool({
             </>
           )}
         </div>
+        {real && (
+          <div className={ACTION_GROUP}>
+            <KakaoButton open={sendOpen} onToggle={() => setSendOpen((open) => !open)} />
+          </div>
+        )}
       </div>
       <CopyNoticeLine notice={notice} />
 
@@ -396,6 +424,7 @@ export function RecallTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
+      {kakao && real && sendOpen && <KakaoSendPanel src="recall" list={recallSendRows(rows)} day={null} kakao={kakao} onSent={markSent} />}
       {rows.length > 0 && (
         <div className={PICK_BAR}>
           {none ? (
@@ -412,7 +441,7 @@ export function RecallTool({
           )}
           <span className="ml-auto inline-flex flex-wrap items-center gap-x-3 gap-y-2">
             {finished && 'count' in finished && <span role="status">{finished.count}명을 보냄으로 표시했어요</span>}
-            {kakao && <KakaoButton open={kakaoOpen && !none} disabled={none} onToggle={() => setKakaoOpen((open) => !open)} />}
+            {kakao && !real && <KakaoButton open={kakaoOpen && !none} disabled={none} onToggle={() => setKakaoOpen((open) => !open)} />}
             <button type="button" aria-disabled={none || undefined} aria-busy={saving || undefined} className={ds.button.secondarySmall} onClick={finish}>
               <Icon name="check" />
               완료
@@ -425,7 +454,7 @@ export function RecallTool({
           <ErrorLine text={MARK_FAILED} code={finished.code} />
         </div>
       )}
-      {kakao && kakaoOpen && !none && <RecallKakao rows={chosen} kakao={kakao} />}
+      {kakao && !real && kakaoOpen && !none && <RecallKakao rows={chosen} kakao={kakao} />}
 
       {listed && (
         <RecallRows
