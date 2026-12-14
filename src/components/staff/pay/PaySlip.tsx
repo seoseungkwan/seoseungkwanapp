@@ -18,6 +18,7 @@ const LEFT = 72
 const RIGHT = W - LEFT
 const ROW = 44
 const SUB = 26
+const ENTRY_LINES = 10 // 인센티브 작은 글이 이 줄을 넘으면 치료 항목을 종류마다 한 줄로(한 장에 들어가게, incentive-items AC-13806.2)
 
 const STYLE = [
   "@font-face { font-family: SlipPretendard; font-weight: 700; src: url(/poster/fonts/Pretendard-Bold.subset.woff2) format('woff2') }",
@@ -40,7 +41,22 @@ function entryText(entry: IncentiveEntry): string {
   const amount = won(incentiveAmount(entry))
   if (entry.method === 'per_case') return `${entry.name} ${won(entry.count ?? 0)}건 × ${won(entry.unitAmount ?? 0)}원 = ${amount}원`
   if (entry.method === 'percent') return `${entry.name} 매출 ${won(entry.sales ?? 0)}원 × ${entry.percent ?? 0}% = ${amount}원`
+  if (entry.method === 'priced')
+    return `${entry.group ?? ''} ${entry.name} ${won(entry.count ?? 0)}건 × ${won(entry.unitAmount ?? 0)}원 × ${entry.percent ?? 0}% = ${amount}원`
   return `${entry.name} ${amount}원`
+}
+
+/** 인센티브 아래 작은 글: 금액이 있는 줄 하나씩. 너무 길면 치료 항목(priced)만 종류마다 '{종류} {n}건 = {금액}원' 한 줄로 줄인다 */
+function entryLines(incentives: readonly IncentiveEntry[]): string[] {
+  const paid = incentives.filter((entry) => incentiveAmount(entry) > 0)
+  if (paid.length <= ENTRY_LINES) return paid.map(entryText)
+  const care = paid.filter((entry) => entry.method === 'priced')
+  const groups = [...new Set(care.map((entry) => entry.group ?? ''))].map((group) => {
+    const own = care.filter((entry) => (entry.group ?? '') === group)
+    const count = own.reduce((sum, entry) => sum + (entry.count ?? 0), 0)
+    return `${group} ${won(count)}건 = ${won(own.reduce((sum, entry) => sum + incentiveAmount(entry), 0))}원`
+  })
+  return [...groups, ...paid.filter((entry) => entry.method !== 'priced').map(entryText)]
 }
 
 const minutesText = (minutes: number) => (minutes === 0 ? '없음' : fmtMinutes(minutes))
@@ -77,8 +93,7 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
   const pay: Row[] = visibleItems(items, month).flatMap((item): Row[] => {
     if (item.kind === 'incentive') {
       if (sum.incentive <= 0) return []
-      const subs = line.incentives.filter((entry) => incentiveAmount(entry) > 0).map(entryText)
-      return [{ label: item.name, value: `${won(sum.incentive)}원`, subs }]
+      return [{ label: item.name, value: `${won(sum.incentive)}원`, subs: entryLines(line.incentives) }]
     }
     const amount = line.amounts[item.id] ?? 0
     return amount > 0 ? [{ label: item.name, value: `${won(amount)}원`, subs: [] }] : []

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { payDb, renderPay } from './payTestKit'
+import { careDb, payDb, renderPay } from './payTestKit'
 
 // '명세서' 칸 — 원장용 간단 명세서 (staff AC-7615.10, 시안 pay.html ⑧). 가짜 저장 층 · 2026년 11월.
 // 그림 파일 만들기(lib/staff/slipPng)는 가짜로 바꿔 넘긴 값만 본다
@@ -115,6 +115,45 @@ describe('AC-7615.10: 간단 명세서', () => {
     expect(texts(slip('최민준'))).toContain('쓴 휴가')
     expect(texts(slip('최민준'))).toContain('없음')
     expect(texts(slip('최민준'))).toContain('직책수당')
+  })
+
+  it('AC-13806.1: 치료 항목은 종류 · 항목 · 건수 · 가격 · % · 금액이 한 줄씩 보이고 0원인 줄은 안 보인다', async () => {
+    renderPay({ db: careDb({ 'lee-s2': 24, 'lee-sv': 5, 'lee-m3': 14 }), part: 'slip' })
+    await waitFor(() => expect(within(picker()).getAllByRole('button')).toHaveLength(6))
+    choose('이도윤')
+    const t = texts(slip('이도윤'))
+    const from = t.indexOf('인센티브')
+    expect(t.slice(from, from + 6)).toEqual([
+      '인센티브',
+      '812,000원',
+      '충격파 2000타 24건 × 50,000원 × 10% = 120,000원',
+      '도수치료 30분 14건 × 80,000원 × 10% = 112,000원',
+      '도수치료 급여 32건 × 5,000원 = 160,000원',
+      '도수치료 비급여 매출 4,200,000원 × 10% = 420,000원',
+    ])
+    expect(t.some((text) => text.includes('서비스'))).toBe(false)
+  })
+
+  it('AC-13806.2: 작은 글이 10줄을 넘으면 치료 항목은 종류마다 한 줄로 줄고 안내 글 위에서 끝난다', async () => {
+    const db = careDb()
+    const line = db.lines.find((row) => row.id === 'n-lee')!
+    const many = (group: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ruleId: null, name: `${i}번`, method: 'priced' as const, unitAmount: 10_000, percent: 10, count: i === 0 ? null : 2, sales: null, itemId: `${group}${i}`, group }))
+    line.incentives = [...many('충격파', 7), ...many('도수치료', 4), ...line.incentives.filter((entry) => entry.method !== 'priced')]
+    renderPay({ db, part: 'slip' })
+    await waitFor(() => expect(within(picker()).getAllByRole('button')).toHaveLength(6))
+    choose('이도윤')
+    const svg = slip('이도윤')
+    const t = texts(svg)
+    const from = t.indexOf('인센티브')
+    expect(t.slice(from + 2, from + 6)).toEqual([
+      '충격파 12건 = 12,000원',
+      '도수치료 6건 = 6,000원',
+      '도수치료 급여 32건 × 5,000원 = 160,000원',
+      '도수치료 비급여 매출 4,200,000원 × 10% = 420,000원',
+    ])
+    const ys = [...svg.querySelectorAll('text')].map((el) => Number(el.getAttribute('y')))
+    expect(Math.max(...ys.slice(0, -1))).toBeLessThan(ys.at(-1)!)
   })
 
   it('AC-7615.10: 명세서 글꼴은 서식 글꼴 파일을 쓰되 이름은 서식 안내문 글꼴 이름이 아니다', async () => {
