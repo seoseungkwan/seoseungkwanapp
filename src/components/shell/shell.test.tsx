@@ -138,10 +138,12 @@ const SCHEDULE_PATH = ['일정', '/schedule'] as const
 const ERP_PATH = ['ERP 마감', '/erp'] as const
 // mediai AC-13007.1: 일정 바로 다음·ERP 마감 앞에 MediAi(MENU 밖 MEDIAI_TAB, 시안 docs/mockups/mediai)가 끼어 열둘이다(공지사항은 그대로 맨 끝)
 const MEDIAI_PATH = ['MediAi', '/mediai'] as const
+// cashbook AC-13501.1: ERP 마감 바로 다음·공지사항 앞에 수입지출(MENU 밖 CASHBOOK_TAB, 시안 docs/mockups/cashbook)이 끼어 열셋이다(공지사항은 그대로 맨 끝)
+const CASHBOOK_PATH = ['수입지출', '/cashbook'] as const
 const ANNOUNCE_PATH = ['공지사항', '/announce'] as const
-const STRIP = [...OWNER_PRIMARY, SCHEDULE_PATH[0], MEDIAI_PATH[0], ERP_PATH[0], ANNOUNCE_PATH[0]]
-const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS.filter(([label]) => OWNER_PRIMARY.includes(label)), SCHEDULE_PATH, MEDIAI_PATH, ERP_PATH, ANNOUNCE_PATH]
-// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝([더보기] 왼쪽)에 컨설팅(MENU 밖 CONSULTING_TAB)이 하나 더 있다 — 열셋
+const STRIP = [...OWNER_PRIMARY, SCHEDULE_PATH[0], MEDIAI_PATH[0], ERP_PATH[0], CASHBOOK_PATH[0], ANNOUNCE_PATH[0]]
+const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS.filter(([label]) => OWNER_PRIMARY.includes(label)), SCHEDULE_PATH, MEDIAI_PATH, ERP_PATH, CASHBOOK_PATH, ANNOUNCE_PATH]
+// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝([더보기] 왼쪽)에 컨설팅(MENU 밖 CONSULTING_TAB)이 하나 더 있다 — 열넷
 const CONSULTING_PATH = ['컨설팅', '/consulting'] as const
 const ADMIN_STRIP = [...STRIP, CONSULTING_PATH[0]]
 const ADMIN_STRIP_PATHS: readonly (readonly [string, string])[] = [...STRIP_PATHS, CONSULTING_PATH]
@@ -2204,7 +2206,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     }
   })
 
-  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열셋(일정·MediAi·ERP 마감·공지사항·컨설팅 포함, schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1·consulting AC-13201.1)·[더보기] 판 아홉(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
+  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열넷(일정·MediAi·ERP 마감·수입지출·공지사항·컨설팅 포함, schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1·cashbook AC-13501.1·consulting AC-13201.1)·[더보기] 판 아홉(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
@@ -2479,7 +2481,7 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
-    expect(TAB_ACCESS_MENU).toHaveLength(15)
+    expect(TAB_ACCESS_MENU).toHaveLength(16)
     expect(NOT_READY_FEATURES.map((f) => f.path as string)).not.toContain('/announce')
   })
 
@@ -2490,15 +2492,15 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     for (const path of ['/announce', '/announce/x']) expect(isDeskPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고(관리자는 그 뒤에 컨설팅 하나 더, AC-13201.1) 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
+  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 맨 끝 공지사항(/announce) — 수입지출 바로 다음이고(관리자는 그 뒤에 컨설팅 하나 더, AC-13201.1) 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(tabItems().map((el) => el.textContent)).toEqual(stripFor(isAdmin))
     const row = strip().firstElementChild as HTMLElement
     const link = announceLink()
     expect(row.children[STRIP.length - 1]).toBe(link)
     expect(link.nextElementSibling?.textContent ?? null).toBe(isAdmin ? '컨설팅' : null)
-    // schedule AC-10111.2·erp-tab AC-11409.1: 예약과 공지사항 사이에 일정·MediAi·ERP 마감이 끼어 공지사항 바로 앞은 ERP 마감이다
-    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'ERP 마감' }))
+    // schedule AC-10111.2·erp-tab AC-11409.1·cashbook AC-13501.1: 예약과 공지사항 사이에 일정·MediAi·ERP 마감·수입지출이 끼어 공지사항 바로 앞은 수입지출이다
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '수입지출' }))
     expect(link.getAttribute('href')).toBe('/announce')
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(classesOf(link)).toEqual(classesOf(within(strip()).getByRole('link', { name: '청구' })))
@@ -2576,8 +2578,8 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
     expect(src).toMatch(/import \{ AnnounceBadge \} from '\.\/AnnounceBadge'/)
     expect([...src.matchAll(/<AnnounceBadge\b/g)]).toHaveLength(1)
-    // schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1: 주요 메뉴와 공지사항 사이에 SCHEDULE_TAB·MEDIAI_TAB·ERP_TAB이 낀다(공지사항은 그대로 맨 끝)
-    expect(src).toMatch(/\[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB\]/)
+    // schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1·cashbook AC-13501.1: 주요 메뉴와 공지사항 사이에 SCHEDULE_TAB·MEDIAI_TAB·ERP_TAB·CASHBOOK_TAB이 낀다(공지사항은 그대로 맨 끝)
+    expect(src).toMatch(/\[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB\]/)
     const more = readFileSync(join(process.cwd(), 'src/components/shell/MoreMenu.tsx'), 'utf8')
     expect(more).not.toMatch(/ANNOUNCE|공지사항|\/announce/)
   })

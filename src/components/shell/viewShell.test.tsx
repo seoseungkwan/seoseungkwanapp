@@ -32,8 +32,9 @@ const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
 // 탭 띠: 주요 메뉴 여덟(카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약·카톡알림이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
 // schedule AC-10111.2·AC-10111.4: 예약 다음·공지사항 앞에 일정이 끼고, 보는 중에는 일정도 빠진다(VIEW_HIDDEN_TABS 끝 /schedule) — 보는 중 띠는 그대로
 // erp-tab AC-11409.1·AC-11409.3: 일정 다음에 ERP 마감이 끼고, 보는 중에는 ERP 마감도 빠진다(VIEW_HIDDEN_TABS의 /erp) — 보는 중 띠는 그대로
-// mediai AC-13007.1·AC-13007.4: 일정 다음·ERP 마감 앞에 MediAi가 끼고, 보는 중에는 MediAi도 빠진다(VIEW_HIDDEN_TABS 끝 /mediai) — 보는 중 띠는 그대로
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '공지사항']
+// mediai AC-13007.1·AC-13007.4: 일정 다음·ERP 마감 앞에 MediAi가 끼고, 보는 중에는 MediAi도 빠진다(VIEW_HIDDEN_TABS의 /mediai) — 보는 중 띠는 그대로
+// cashbook AC-13501.1·AC-13501.4: ERP 마감 다음에 수입지출이 끼고, 보는 중에는 수입지출도 빠진다(VIEW_HIDDEN_TABS 끝 /cashbook) — 보는 중 띠는 그대로
+const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항']
 // consulting AC-13201.1: 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(보는 의원과 상관없는 관리자 화면)
 const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
 

@@ -1,0 +1,339 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { decideRoute } from '@/lib/auth/gate'
+import { AppShell } from './AppShell'
+import { DeskGate } from './DeskGate'
+import * as menuModule from './menu'
+import {
+  DESK_MENU,
+  DESK_TABS,
+  MENU,
+  MORE_MENU,
+  PRIMARY_MENU,
+  TAB_ACCESS_MENU,
+  adminOnlyTabs,
+  currentMenuLabel,
+  deskHomeOf,
+  isDeskPath,
+  isHiddenPath,
+  type MenuItem,
+  type MenuPath,
+} from './menu'
+import { TabBar } from './TabBar'
+import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
+
+// 수입지출 탭 자리 · 막기 (specs/cashbook REQ-13501 AC-13501.1~AC-13501.4, 시안 docs/mockups/cashbook).
+// 수입지출은 원장·관리자가 자기 의원에 들어온 돈과 나간 돈을 보는 탭이라 ERP 마감처럼 MENU 밖 상수 CASHBOOK_TAB 하나다 — 탭 띠에서 ERP 마감 바로 다음·공지사항 앞.
+// '관리자만 보는 탭' 목록에 들어 주 관리자가 풀기 전에는 관리자에게만 보인다. 데스크는 탭이 늘 없다: 관리자만일 때는 TabGate가 /dashboard로 보내
+// 데스크의 첫 탭으로 가고, 풀려 있으면 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
+// 실제 Supabase에 붙지 않는다. 의원 이름·메일은 지어낸 값이다
+
+vi.setConfig({ testTimeout: 60_000 })
+
+const { pathname, router } = vi.hoisted(() => ({ pathname: vi.fn(() => '/dashboard'), router: { replace: vi.fn(), push: vi.fn() } }))
+vi.mock('next/navigation', () => ({ usePathname: pathname, useRouter: () => router }))
+// 탭 숫자(NoticeBadge)가 읽는 안 읽은 수 — 실패 = 아무것도 그리지 않음
+vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', unreadCount: vi.fn(async () => 'failed') }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut: vi.fn() } }) }))
+vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn(async () => []), startAdminView: vi.fn(), stopAdminView: vi.fn() }))
+
+const HOSPITAL = '가나 정형외과의원'
+const EMAIL = 'manager@example.com'
+const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
+const LABEL = '수입지출'
+
+const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
+// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항 — 열셋
+const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', 'MediAi', 'ERP 마감', LABEL, '공지사항']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/cashbook', '/announce']
+// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다
+const stripFor = (isAdmin: boolean) => (isAdmin ? [...STRIP, '컨설팅'] : STRIP)
+const hrefsFor = (isAdmin: boolean) => (isAdmin ? [...STRIP_HREFS, '/consulting'] : STRIP_HREFS)
+const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
+// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감·MediAi·수입지출이 빠진다(공지사항은 수납일지 다음)
+const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
+const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
+const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정']
+// '관리자만 보는 탭' 16개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감·수입지출, AC-13501.2)
+const TAB_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/cashbook', '/ai-report', '/forms', '/staff', '/inventory', '/contacts'] as MenuPath[]
+const ONLY = ['/cashbook'] as MenuPath[]
+const OTHERS = TAB_PATHS.filter((path) => (path as string) !== '/cashbook')
+
+// CASHBOOK_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
+const cashbookTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).CASHBOOK_TAB
+
+beforeEach(() => {
+  pathname.mockReturnValue('/dashboard')
+  router.replace.mockReset()
+  router.push.mockReset()
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true, writable: true })
+})
+afterEach(() => {
+  cleanup()
+  delete (Element.prototype as Partial<Element>).scrollIntoView
+})
+
+const nav = () => screen.getByRole('navigation', { name: '메뉴' })
+const strip = () => (nav().firstElementChild as HTMLElement).firstElementChild as HTMLElement
+const stripLinks = () => Array.from(strip().querySelectorAll<HTMLAnchorElement>('a'))
+const stripLabels = () => stripLinks().map((a) => a.querySelector('span[data-label]')?.textContent)
+const cashbookLink = () => within(strip()).getByRole('link', { name: LABEL })
+const moreButton = () => within(nav()).getByRole('button', { name: /^더보기/ })
+const panel = () => {
+  const id = moreButton().getAttribute('aria-controls')
+  return id ? (document.getElementById(id) as HTMLElement) : null
+}
+const panelLabels = () => within(panel() as HTMLElement).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
+const mainHeading = () => within(screen.getByRole('main')).queryByRole('heading', { level: 1 })?.textContent ?? null
+
+type ShellProps = Partial<Parameters<typeof AppShell>[0]>
+const shell = (props: ShellProps = {}) => (
+  <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} {...props}>
+    <h1>수입지출 본문</h1>
+  </AppShell>
+)
+
+describe('수입지출 탭 — menu.ts (cashbook AC-13501.1·AC-13501.2)', () => {
+  it("AC-13501.1: CASHBOOK_TAB = { label: '수입지출', path: '/cashbook', href: '/cashbook', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS 밖이다(그 목록들은 그대로)", () => {
+    expect(cashbookTab()).toEqual({ label: LABEL, path: '/cashbook', href: '/cashbook', ready: true, primary: false })
+    for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS]) {
+      expect(list.map((m) => m.label as string)).not.toContain(LABEL)
+      expect(list.map((m) => m.path as string)).not.toContain('/cashbook')
+    }
+    expect(MENU).toHaveLength(15)
+    expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
+    expect(MORE_MENU.map((m) => m.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
+    expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
+  })
+
+  it('AC-13501.2: 관리자만 보는 탭 목록은 16개이고 ERP 마감 바로 다음에 CASHBOOK_TAB 그대로가 한 번 있다', () => {
+    expect(TAB_ACCESS_MENU.map((m) => m.path)).toEqual(TAB_PATHS)
+    expect(TAB_ACCESS_MENU).toHaveLength(16)
+    expect(TAB_ACCESS_MENU.filter((m) => m === cashbookTab())).toHaveLength(1)
+    const labels = TAB_ACCESS_MENU.map((m) => m.label as string)
+    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 2)).toEqual(['ERP 마감', LABEL, 'AI 리포트'])
+  })
+
+  it("AC-13501.1: 지금 탭 — /cashbook과 그 아래는 '수입지출'이고 /cashbooks·/cashbook-x·/cash는 아니다", () => {
+    expect(currentMenuLabel('/cashbook')).toBe(LABEL)
+    expect(currentMenuLabel('/cashbook/x')).toBe(LABEL)
+    for (const path of ['/cashbooks', '/cashbook-x', '/cash']) expect(currentMenuLabel(path), path).toBeNull()
+    expect(currentMenuLabel('/erp')).toBe('ERP 마감')
+    expect(currentMenuLabel('/announce')).toBe('공지사항')
+  })
+
+  it.each(['/cashbook', '/cashbook/x'])('AC-13501.2: isHiddenPath(%s)는 숨김에 /cashbook이 있을 때만 참이다', (path) => {
+    expect(isHiddenPath(path, ONLY)).toBe(true)
+    expect(isHiddenPath(path, TAB_PATHS)).toBe(true)
+    expect(isHiddenPath(path, [])).toBe(false)
+    expect(isHiddenPath(path, OTHERS)).toBe(false)
+  })
+
+  it('AC-13501.2: 숨김에 /cashbook이 있어도 이름이 비슷한 주소(/cashbooks·/cashbook-x)와 ERP 마감·공지사항은 거짓이다', () => {
+    for (const path of ['/cashbooks', '/cashbook-x', '/erp', '/announce']) expect(isHiddenPath(path, ONLY), path).toBe(false)
+  })
+
+  it('AC-13501.2: adminOnlyTabs — /cashbook 줄이 없으면(지금 DB) 관리자만, 참이면 관리자만, 거짓이면 숨길 탭에서 빠진다. 데스크 첫 화면은 그대로', () => {
+    expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
+    const others = OTHERS.map((path) => ({ path, adminOnly: false }))
+    expect(adminOnlyTabs(others)).toEqual(['/cashbook'])
+    expect(adminOnlyTabs([...others, { path: '/cashbook', adminOnly: true }])).toEqual(['/cashbook'])
+    expect(adminOnlyTabs([...others, { path: '/cashbook', adminOnly: false }])).toEqual([])
+    expect(deskHomeOf(ONLY)).toBe('/sunap')
+  })
+
+  it('AC-13501.1: 문지기 — /cashbook은 관리자 경로가 아니다. 승인된 원장·관리자는 지나고(데스크는 앱 틀의 DeskGate가 막는다), 대기는 /pending, 로그인 안 함은 /login', () => {
+    for (const path of ['/cashbook', '/cashbook/x']) {
+      expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: true }), path).toBeNull()
+      expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: false }), path).toBeNull()
+      expect(decideRoute({ path, signedIn: true, hospital: 'pending', isAdmin: false }), path).toBe('/pending')
+      expect(decideRoute({ path, signedIn: false, hospital: 'unknown', isAdmin: false }), path).toBe('/login')
+    }
+  })
+})
+
+describe('수입지출 탭 — 원장·관리자 탭 띠 (cashbook AC-13501.1·AC-13501.2)', () => {
+  it.each([false, true])('AC-13501.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항 — 수입지출은 ERP 마감 바로 다음·공지사항 바로 앞(/cashbook)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+    render(<TabBar isAdmin={isAdmin} />)
+    expect(stripLabels()).toEqual(stripFor(isAdmin))
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(hrefsFor(isAdmin))
+    const link = cashbookLink()
+    expect(link.getAttribute('href')).toBe('/cashbook')
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'ERP 마감' }))
+    expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: /^공지사항/ }))
+    expect(link.hasAttribute('aria-current')).toBe(false)
+    expect(link.getAttribute('class')).toBe(within(strip()).getByRole('link', { name: '청구' }).getAttribute('class'))
+    expect(link.textContent).toBe(LABEL)
+    expect(link.firstElementChild?.getAttribute('data-label')).toBe(LABEL)
+    expect(strip().nextElementSibling).toBe(moreButton().parentElement)
+    expect(moreButton().textContent).toBe('더보기')
+  })
+
+  it.each([
+    [false, '/cashbook', OWNER_MORE],
+    [false, '/cashbook/x', OWNER_MORE],
+    [true, '/cashbook', ADMIN_MORE],
+  ] as const)('AC-13501.1: 관리자 %s가 %s에 있으면 탭 띠의 수입지출이 지금 탭(aria-current 하나)이고 [더보기]는 "더보기", 판은 그대로(원장 7·관리자 9, 수입지출 없음)', async (isAdmin, path, more) => {
+    pathname.mockReturnValue(path)
+    render(<TabBar isAdmin={isAdmin} />)
+    expect(cashbookLink().getAttribute('aria-current')).toBe('page')
+    expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
+    expect(moreButton().textContent).toBe('더보기')
+    await userEvent.setup().click(moreButton())
+    expect(panelLabels()).toEqual(more)
+    expect((panel() as HTMLElement).textContent).toContain(`다른 메뉴 ${more.length}개`)
+    expect((panel() as HTMLElement).textContent).not.toContain(LABEL)
+    expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
+  })
+
+  it('AC-13501.1: 다른 탭에서 수입지출을 누르면 그 탭이 누른 탭(data-pending)이 되고 [더보기]는 "더보기" 그대로다', async () => {
+    const stop = (e: MouseEvent) => e.preventDefault()
+    document.addEventListener('click', stop)
+    try {
+      render(<TabBar />)
+      await userEvent.setup().click(cashbookLink())
+      expect(cashbookLink().getAttribute('data-pending')).toBe('true')
+      expect(moreButton().textContent).toBe('더보기')
+      expect(moreButton().hasAttribute('data-pending')).toBe(false)
+    } finally {
+      document.removeEventListener('click', stop)
+    }
+  })
+
+  it('AC-13501.2: 관리자만이면(숨김 /cashbook) 탭 띠에서 수입지출만 빠지고, 다른 탭만 숨기면 남는다. 16개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+    render(<TabBar hidden={ONLY} />)
+    expect(stripLabels()).toEqual(STRIP.filter((label) => label !== LABEL))
+    cleanup()
+    render(<TabBar hidden={OTHERS} />)
+    expect(stripLabels()).toEqual(['대시보드', '일정', LABEL, '공지사항'])
+    expect(cashbookLink().getAttribute('href')).toBe('/cashbook')
+    cleanup()
+    render(<TabBar hidden={TAB_PATHS} />)
+    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
+    await userEvent.setup().click(moreButton())
+    expect(panelLabels()).toEqual(['자료실', '설정'])
+  })
+
+  it.each([false, true])('AC-13501.1: 원장·관리자(관리자 %s) 앱 틀은 /cashbook에서 본문을 그대로 그리고(다른 탭을 숨겨도 TabGate가 돌려보내지 않음) 탭 띠의 수입지출이 지금 탭이다', (isAdmin) => {
+    pathname.mockReturnValue('/cashbook')
+    for (const hiddenTabs of [[], OTHERS] as MenuPath[][]) {
+      render(shell({ isAdmin, hiddenTabs }))
+      expect(mainHeading(), hiddenTabs.join()).toBe('수입지출 본문')
+      expect(router.replace).not.toHaveBeenCalled()
+      expect(stripLabels()).toContain(LABEL)
+      expect(cashbookLink().getAttribute('aria-current')).toBe('page')
+      cleanup()
+    }
+  })
+
+  it.each(['/cashbook', '/cashbook/x'])('AC-13501.2: 관리자만이면(숨김 /cashbook) 원장 앱 틀은 %s에서 본문 없이 /dashboard로 한 번 바꾸고 탭 띠에 수입지출이 없다', (path) => {
+    pathname.mockReturnValue(path)
+    render(shell({ hiddenTabs: ONLY }))
+    expect(within(screen.getByRole('main')).queryByText('수입지출 본문')).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    expect(stripLabels()).not.toContain(LABEL)
+  })
+
+  it('AC-13501.1: TabBar 소스는 수입지출을 늘 보이는 탭(NEVER_HIDDEN)에 넣지 않고, MoreMenu는 수입지출을 모른다', () => {
+    const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    expect(src).toMatch(/const TABS = \[[^\]]*\bCASHBOOK_TAB\b[^\]]*\]/)
+    const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
+    expect(neverHidden).toBeDefined()
+    expect(neverHidden).not.toContain('CASHBOOK_TAB')
+    const more = readFileSync(join(process.cwd(), 'src/components/shell/MoreMenu.tsx'), 'utf8')
+    expect(more).not.toMatch(/cashbook|수입지출/i)
+  })
+})
+
+describe('수입지출 탭 — 데스크 (cashbook AC-13501.3)', () => {
+  it('AC-13501.3: 데스크 탭 띠는 다섯 그대로(업무일지·수납일지·예약·카톡알림·자료실) — 숨김이 있어도 없어도 수입지출 탭이 없다. /cashbook에서는 지금 탭이 없다', () => {
+    for (const path of ['/sunap', '/cashbook']) {
+      for (const hidden of [[], ['/worklog'], TAB_PATHS] as MenuPath[][]) {
+        pathname.mockReturnValue(path)
+        render(<TabBar desk hidden={hidden} />)
+        const labels = stripLabels()
+        if (hidden.length === 0) expect(labels, path).toEqual(DESK_STRIP)
+        expect(labels, `${path} ${hidden.join()}`).not.toContain(LABEL)
+        expect(nav().querySelector('a[href="/cashbook"]'), `${path} ${hidden.join()}`).toBeNull()
+        if (path === '/cashbook') expect(nav().querySelectorAll('[aria-current]')).toHaveLength(0)
+        cleanup()
+      }
+    }
+  })
+
+  it.each(['/cashbook', '/cashbook/x'])('AC-13501.3: %s는 데스크 주소가 아니라 DeskGate가 본문 대신 지금 막힌 화면(글·[수납일지로 가기])을 그리고 수납일지로 바꾸지 않는다 — 데스크 탭을 숨겨도 같다', (path) => {
+    expect(isDeskPath(path)).toBe(false)
+    pathname.mockReturnValue(path)
+    for (const hidden of [undefined, ['/sunap']] as (MenuPath[] | undefined)[]) {
+      render(
+        <DeskGate hidden={hidden}>
+          <p>본문</p>
+        </DeskGate>,
+      )
+      expect(screen.queryByText('본문')).toBeNull()
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(DESK_TITLE)
+      expect(screen.getByRole('link', { name: '수납일지로 가기' }).getAttribute('href')).toBe('/sunap')
+      expect(router.replace).not.toHaveBeenCalled()
+      cleanup()
+    }
+  })
+
+  it('AC-13501.3: 관리자만이면(숨김 /cashbook) 데스크 앱 틀은 /cashbook에서 본문을 그리지 않고 /dashboard로 바꾸고, 거기서 데스크의 첫 탭(수납일지)으로 간다. 탭 띠는 다섯 그대로다', () => {
+    pathname.mockReturnValue('/cashbook')
+    render(shell({ desk: true, hiddenTabs: ONLY }))
+    expect(within(screen.getByRole('main')).queryByText('수입지출 본문')).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(DESK_STRIP)
+    cleanup()
+    router.replace.mockClear()
+    pathname.mockReturnValue('/dashboard')
+    render(shell({ desk: true, hiddenTabs: ONLY }))
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/sunap')
+  })
+
+  it('AC-13501.3: 풀려 있으면 데스크 앱 틀은 /cashbook에서 본문 대신 막힌 화면이고 탭 띠는 다섯 그대로다', () => {
+    pathname.mockReturnValue('/cashbook')
+    render(shell({ desk: true }))
+    expect(within(screen.getByRole('main')).queryByText('수입지출 본문')).toBeNull()
+    expect(mainHeading()).toBe(DESK_TITLE)
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(DESK_STRIP)
+  })
+})
+
+describe('수입지출 탭 — 관리자가 다른 의원 보는 중 (cashbook AC-13501.4)', () => {
+  it('AC-13501.4: VIEW_HIDDEN_TABS는 지금 일곱(청구·환자·예약·카톡알림·일정·ERP 마감·MediAi) 다음 끝에 /cashbook이다', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp', '/mediai', '/cashbook'])
+  })
+
+  it('AC-13501.4: 보는 중 막는 주소에 /cashbook과 그 아래가 든다(/cashbooks·/cashbook-x·/announce는 아님)', () => {
+    for (const path of ['/cashbook', '/cashbook/', '/cashbook/x']) expect(isViewBlockedPath(path), path).toBe(true)
+    for (const path of ['/cashbooks', '/cashbook-x', '/announce', '/dashboard']) expect(isViewBlockedPath(path), path).toBe(false)
+  })
+
+  it.each([false, true])('AC-13501.4: 보는 중(관리자, 숨긴 탭 %s) 탭 띠에 수입지출이 없고 공지사항은 수납일지 다음이다(맨 끝은 관리자의 컨설팅)', (withHidden) => {
+    render(shell({ isAdmin: true, viewing: VIEWING, hiddenTabs: withHidden ? ['/stats'] : [] }))
+    const labels = within(nav()).getAllByRole('link').map((a) => a.textContent)
+    expect(labels).toEqual(withHidden ? VIEW_STRIP.filter((l) => l !== '통계') : VIEW_STRIP)
+    expect(nav().querySelector('a[href="/cashbook"]')).toBeNull()
+  })
+
+  it.each(['/cashbook', '/cashbook/x'])('AC-13501.4: 보는 중 %s이면 ViewGate가 본문을 그리지 않고 /dashboard로 한 번 바꾼다', (path) => {
+    pathname.mockReturnValue(path)
+    render(shell({ isAdmin: true, viewing: VIEWING }))
+    expect(within(screen.getByRole('main')).queryByText('수입지출 본문')).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+  })
+
+  it('AC-13501.4: 보는 중이 아니면 관리자 앱 틀은 /cashbook 본문을 그대로 그린다(돌려보내지 않는다)', () => {
+    pathname.mockReturnValue('/cashbook')
+    render(shell({ isAdmin: true, viewing: null }))
+    expect(mainHeading()).toBe('수입지출 본문')
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+})
