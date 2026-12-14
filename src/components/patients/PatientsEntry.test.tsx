@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -585,7 +585,8 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
       await act(async () => {})
       ports[0]!.helloOk()
       expect(await screen.findByText(FU_LOADING)).toBeTruthy()
-      expect(ports[0]!.cmds()).toEqual(['hello', 'store.load'])
+      // 글을 그린 뒤에 읽기를 시작한다. 바쁜 PC에서는 한 박자 늦는다
+      await waitFor(() => expect(ports[0]!.cmds()).toEqual(['hello', 'store.load']))
       made[0]!.fire('error')
       expectCard()
       await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
@@ -606,7 +607,7 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
 
       ports[1]!.helloOk()
       expect(await screen.findByText(FU_LOADING)).toBeTruthy()
-      expect(ports[1]!.cmds()).toEqual(['hello', 'store.load'])
+      await waitFor(() => expect(ports[1]!.cmds()).toEqual(['hello', 'store.load']))
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
