@@ -1,6 +1,7 @@
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { templateMark } from '@/lib/kakao/talk'
 import { templateValues, type KakaoValues } from '@/lib/kakao/template'
+import { maskName } from '@/lib/kakao/view'
 import { apptLabel, sentDay, stampLabel } from '@/lib/kakao/when'
 import type { KakaoSendLine, KakaoSettings, KakaoSrc, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
 import type { FollowupView, RecallRow, ReservationRow, RevisitGcalRow } from '@/types/patients'
@@ -42,6 +43,8 @@ export type SendSeen = {
   late: boolean
   /** 차지할 때 DB가 예약이 있다고 한 줄(열쇠) */
   booked?: ReadonlySet<string>
+  /** 도우미에 물은 비트 이름(차트번호 → 이름). 구글 예약 명단만 견준다 — 없으면 아무도 못 고른다 */
+  names?: ReadonlyMap<string, string>
 }
 
 // 서버가 받는 날(kakao_send_claim): 오늘에서 730일 전부터 366일 뒤까지
@@ -153,6 +156,19 @@ function noChartWhy(src: KakaoSrc): SendWhy {
   return { tone: 'negative', text: '차트번호가 숫자가 아니에요' }
 }
 
+const compact = (name: string) => name.normalize('NFC').replace(/\s/gu, '')
+/**
+ * 구글 예약에 손으로 적은 이름과 그 차트의 비트 이름(모르면 undefined)이 같은가(AC-15004.6). 같으면 null.
+ * 차트번호를 잘못 적은 예약이면 남의 휴대폰으로 나가므로, 확인이 안 되면 막는다
+ */
+export function nameWhy(name: string, bit: string | undefined): SendWhy | null {
+  const own = compact(name)
+  const real = compact(bit ?? '')
+  // 보이는 글자가 없으면('○○' = 이름 모름) 견줄 수 없다
+  if (own === '' || name === NO_NAME || real.replace(/○/g, '') === '') return { tone: 'warning', text: '비트 이름을 확인하지 못했어요' }
+  return own === real || (real.includes('○') && maskName(own) === real) ? null : { tone: 'negative', text: '비트 이름과 달라요' }
+}
+
 /** 표의 줄. 같은 분이 여러 날에 있으면(정기 주사) 고른 문구로 보낼 수 있는 이른 날 한 줄만이다 — 한 분께 한 통 */
 export function sendRows(src: KakaoSrc, list: readonly SendSource[], seen: SendSeen): SendRow[] {
   const people = new Map<string, SendSource>()
@@ -170,6 +186,8 @@ export function sendRows(src: KakaoSrc, list: readonly SendSource[], seen: SendS
     const line = lines.get(keyOf(row))
     const sent = line === undefined ? null : sentWhy(line, src, seen.today)
     if (sent !== null) return sent
+    const name = src === 'gcal' ? nameWhy(row.name, seen.names?.get(row.chart)) : null
+    if (name !== null) return name
     if (booked.has(personKey(row.chart)) || seen.booked?.has(keyOf(row))) return { tone: 'neutral', text: '구글 예약 명단에 있어요' }
     if (row.phone === '') return { tone: 'negative', text: '번호를 못 찾았어요' }
     if (!row.mobile) return { tone: 'negative', text: '휴대폰이 아니에요' }

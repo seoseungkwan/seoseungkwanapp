@@ -79,6 +79,12 @@ const went: PatientReply = { do: 'patient', sent: true, arrived: true, type: 'AT
 const refused = (code: string): PatientReply => ({ do: 'patient', sent: false, arrived: false, type: null, code })
 /** 환자(차트번호)마다 도우미 답. 정하지 않으면 도착 */
 let answers: Record<string, KakaoAnswer<Extract<KakaoAsk, { do: 'patient' }>> | Promise<never>> = {}
+/** 비트의 이름(차트번호 → 이름). 구글 예약 명단만 묻는다 */
+let bitNames: Record<string, string> = {}
+const peopleOf = ({ charts }: Extract<KakaoAsk, { do: 'people' }>): KakaoAnswer<Extract<KakaoAsk, { do: 'people' }>> => ({
+  ok: true,
+  reply: { do: 'people', people: charts.map((chart) => ({ chart, name: bitNames[chart] ?? '', mask: '010-****-0000', kind: 'm' })), kept: [] },
+})
 
 const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
   bit: true,
@@ -91,6 +97,7 @@ const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
       calls.push(`ask ${ask.chart}`)
       return answers[ask.chart] ?? { ok: true, reply: went }
     }
+    if (ask.do === 'people') return peopleOf(ask)
     if (ask.do === 'talks') return { ok: true, reply: { do: 'talks', code: null, channels: [], templates: [{ id: 'KA01TP_x', name: '연골주사', state: 'wait', channelId: 'KA01PF1', content: '', title: null, sub: null }] } }
     return { ok: true, reply: { do: 'status', linked: true, pcTag: PC, sender: null, test: null, sentToday: 0 } }
   }) as unknown as KakaoHelper['ask'],
@@ -123,6 +130,7 @@ beforeEach(() => {
   calls = []
   nextId = 0
   answers = {}
+  bitNames = Object.fromEntries(LIST.map(({ chart, name }) => [chart, name]))
   vi.mocked(listSends).mockReset().mockResolvedValue([])
   vi.mocked(sentToday).mockReset().mockResolvedValue(0)
   vi.mocked(listDayPeople).mockReset().mockResolvedValue({ appts: [], made: [] })
@@ -691,6 +699,108 @@ describe('AC-15005.3 결과', () => {
     await settled()
     expect(result()).toBe('1명에게 보냈어요.')
     expect(vi.mocked(claimSend).mock.calls.at(-1)).toEqual([PC, 'gcal', '2204', DAY, 'pre'])
+  })
+})
+
+describe('AC-15004.6 구글 예약 명단의 이름', () => {
+  const asksOf = (own: KakaoHelper, what: KakaoAsk['do']) => vi.mocked(own.ask).mock.calls.map(([ask]) => ask).filter((ask) => ask.do === what)
+  const google = (over: Partial<KakaoSendPanelProps> = {}, kakao: Partial<KakaoSetup> = {}) => setup({ src: 'gcal', onSent: undefined, ...over }, kakao)
+  const row = (name: string) => [box(`${name} 고르기`).disabled, rowText(name)] as const
+
+  it('AC-15004.6 칸을 열면 비트 이름을 묻고, 다르거나 비트에 없는 분은 까닭이 보이고 고를 수 없다', async () => {
+    bitNames = { 2204: '박 민서', 3120: '딴사람' }
+    const { own } = google()
+    await flush()
+    expect(asksOf(own, 'people')).toEqual([{ do: 'people', charts: ['2204', '3120', '587', '76'], appts: [] }])
+    expect(row('박민서')[0]).toBe(false)
+    expect(row('최유나')).toEqual([true, expect.stringContaining('비트 이름과 달라요')])
+    expect(row('이도윤')).toEqual([true, expect.stringContaining('비트 이름을 확인하지 못했어요')])
+    expect(document.body.textContent).not.toContain('딴사람')
+  })
+
+  it('AC-15004.6 답이 오기 전 · 못 받았을 때는 모두 막는다. 다른 세 명단은 묻지 않는다', async () => {
+    for (const answer of [new Promise<never>(() => {}), Promise.resolve({ ok: false as const, code: 'E-BIT-READ-FAILED' })]) {
+      const own = helper()
+      const usual = vi.mocked(own.ask).getMockImplementation()!
+      vi.mocked(own.ask).mockImplementation(((ask: KakaoAsk) => (ask.do === 'people' ? answer : usual(ask))) as never)
+      google({}, { helper: own })
+      await flush()
+      expect(row('박민서')).toEqual([true, expect.stringContaining('비트 이름을 확인하지 못했어요')])
+      cleanup()
+    }
+    for (const src of ['fu', 'res', 'recall'] as const) {
+      const { own } = setup({ src })
+      await flush()
+      expect(asksOf(own, 'people')).toEqual([])
+      expect(row('박민서')[0]).toBe(false)
+      cleanup()
+    }
+  })
+
+  it('AC-15004.6 100명씩 나눠 묻고, 도우미가 거절할 차트번호 · 없는 차트번호는 묻지 않는다', async () => {
+    const many = Array.from({ length: 130 }, (_, at) => src(`환자${at}`, String(1000 + at)))
+    const { own } = google({ list: [...many, src('신환', ''), src('글자', 'c-1')] })
+    await flush()
+    expect(asksOf(own, 'people').map((ask) => (ask.do === 'people' ? [ask.charts.length, ask.charts[0]] : null))).toEqual([[100, '1000'], [30, '1100']])
+  })
+
+  it('AC-15004.6 확인 창을 연 뒤 비트 이름이 달라졌으면 차지하지 않고 다음 분을 보낸다', async () => {
+    const { own } = google()
+    await flush()
+    check('박민서', '최유나')
+    fireEvent.click(mainButton())
+    bitNames['2204'] = '딴사람'
+    fireEvent.click(within(dialog()!).getByRole('button', { name: /명에게 보내기$/ }))
+    await flush()
+    await settled()
+    expect(calls).toEqual(['claim 3120', 'ask 3120', 'report id-1 sent'])
+    expect(result()).toBe('1명에게 보냈어요. 남은 1명은 보내지 않았어요.')
+    expect(row('박민서')).toEqual([true, expect.stringContaining('비트 이름과 달라요')])
+    // 보내기 바로 전에 한 분씩 다시 묻고, 이름은 서버 · 환자 보내기 물음에 없다
+    expect(asksOf(own, 'people').slice(1)).toEqual([{ do: 'people', charts: ['2204'], appts: [] }, { do: 'people', charts: ['3120'], appts: [] }])
+    const given = JSON.stringify([vi.mocked(claimSend).mock.calls, vi.mocked(report).mock.calls, asksOf(own, 'patient')])
+    for (const name of ['박민서', '최유나', '딴사람']) expect(given).not.toContain(name)
+  })
+
+  it('AC-15004.6 보내는 중에 예약의 이름이나 차트번호가 바뀌거나 예약이 없어지면 그분께는 보내지 않는다', async () => {
+    for (const changed of [[LIST[0]!, { ...LIST[1]!, name: '딴사람' }], [LIST[0]!, { ...LIST[1]!, chart: '3121' }], [LIST[0]!]]) {
+      calls = []
+      let finish = () => {}
+      answers = { 2204: new Promise((resolve) => (finish = () => resolve({ ok: true, reply: went } as never))) }
+      const { props, rerender } = google()
+      await flush()
+      check('박민서', '최유나')
+      await confirm()
+      rerender(<KakaoSendPanel {...props} list={changed} />)
+      finish()
+      await flush()
+      await settled()
+      expect(calls.filter((call) => !call.startsWith('report'))).toEqual(['claim 2204', 'ask 2204'])
+      expect(result()).toBe('1명에게 보냈어요. 남은 1명은 보내지 않았어요.')
+      cleanup()
+    }
+  })
+
+  it('AC-15004.6 보낼 때 비트 이름을 못 물으면 차지하지 않고 멈추며, 그 사이 화면을 떠나도 차지하지 않는다', async () => {
+    const { own } = google()
+    await flush()
+    check('박민서', '최유나')
+    const usual = vi.mocked(own.ask).getMockImplementation()!
+    vi.mocked(own.ask).mockImplementation((async (ask: KakaoAsk) => (ask.do === 'people' ? { ok: false, code: 'E-BIT-READ-FAILED' } : usual(ask))) as never)
+    await confirm()
+    await settled()
+    expect(calls).toEqual([])
+    expect(alert()).toContain(what('E-BIT-READ-FAILED'))
+    expect(result()).toBe('보낸 분이 없어요. 남은 2명은 보내지 않았어요.')
+
+    let finish = () => {}
+    vi.mocked(own.ask).mockImplementation(((ask: KakaoAsk) => (ask.do === 'people' ? new Promise((resolve) => (finish = () => resolve(peopleOf(ask)))) : usual(ask))) as never)
+    check('박민서')
+    await confirm()
+    cleanup()
+    finish()
+    await flush()
+    expect(calls).toEqual([])
   })
 })
 

@@ -16,6 +16,7 @@ import {
   gcalSend,
   limitText,
   MARK_WORD,
+  nameWhy,
   phoneText,
   recallSendRows,
   reservationSend,
@@ -302,6 +303,43 @@ describe('AC-15005.1 단추와 확인 글', () => {
     expect(limitText(0, { ...settings, dayLimit: 3 }, TODAY)).toBe('오늘 0명 보냄 · 첫날이라 3명까지')
     expect(limitText(12, settings, '2026-12-16')).toBe('오늘 12명 보냄 · 하루 300명까지')
     expect(limitText(0, { ...settings, liveDay: null }, TODAY)).toContain('첫날이라 5명까지')
+  })
+})
+
+describe('AC-15004.6 구글 예약 이름과 비트 이름', () => {
+  const DIFF = ['negative', '비트 이름과 달라요']
+  const UNKNOWN = ['warning', '비트 이름을 확인하지 못했어요']
+  const of = (name: string, bit: string | undefined) => {
+    const why = nameWhy(name, bit)
+    return why && [why.tone, why.text]
+  }
+
+  it('AC-15004.6 빈칸을 빼고 같으면 보내고, 다르면 `비트 이름과 달라요`다', () => {
+    for (const [name, bit] of [['김하늘', '김하늘'], [' 김 하늘 ', '김하늘'], ['김하늘', '김 하\u3000늘 '], ['김하늘'.normalize('NFD'), '김하늘']] as const) expect(of(name, bit), `${name}/${bit}`).toBeNull()
+    for (const [name, bit] of [['김하늘', '박가상'], ['김하늘', '김하늘B'], ['김하', '김하늘'], ['김○늘', '김하늘']] as const) expect(of(name, bit), `${name}/${bit}`).toEqual(DIFF)
+  })
+
+  it('AC-15004.6 도우미가 가린 이름을 주면 같은 방식으로 가려 견준다', () => {
+    for (const [name, bit] of [['김하늘', '김○늘'], ['김 하늘', '김○늘'], ['김하', '김○'], ['남궁하늘', '남○○늘']] as const) expect(of(name, bit), `${name}/${bit}`).toBeNull()
+    for (const [name, bit] of [['김하람', '김○늘'], ['김하늘', '김○'], ['남궁하늘', '남○늘']] as const) expect(of(name, bit), `${name}/${bit}`).toEqual(DIFF)
+  })
+
+  it('AC-15004.6 아직 모름 · 비트에 없음 · 글자가 모두 가려짐 · 예약에 이름이 없음은 `비트 이름을 확인하지 못했어요`다', () => {
+    for (const [name, bit] of [['김하늘', undefined], ['김하늘', ''], ['김하늘', '  '], ['김하늘', '○○'], ['김', '○'], ['', '김하늘'], ['이름 없음', '김하늘']] as const) expect(of(name, bit), `${name}/${bit}`).toEqual(UNKNOWN)
+  })
+
+  it('AC-15004.6 구글 예약 명단만 견주고, 이름을 아직 안 물었으면 모두 막는다. 이미 보낸 분은 보낸 때가 남는다', () => {
+    const list = gcalSend([gc('김하늘', '11', '09:00'), gc('나은채', '12', '09:30'), gc('다솜', '13', '10:00'), gc('라온', '14', '10:30'), gc('신환', '', '11:00')], DAY)
+    const names = new Map([['11', '김하늘'], ['12', '박가상'], ['14', '딴이름']])
+    expect(whys(sendRows('gcal', list, { ...SEEN, names, sends: [line('14', { src: 'gcal' })] }))).toEqual([
+      ['김하늘', null],
+      ['나은채', DIFF],
+      ['다솜', UNKNOWN],
+      ['라온', ['positive', expect.stringContaining('보냄')]],
+      ['신환', ['neutral', '신환 · 비트에 번호가 없어요']],
+    ])
+    expect(whys(sendRows('gcal', list.slice(0, 3), SEEN)).map(([, why]) => why)).toEqual([UNKNOWN, UNKNOWN, UNKNOWN])
+    for (const src of ['fu', 'res', 'recall'] as const) expect(whys(sendRows(src, list.slice(0, 2), { ...SEEN, names })).map(([, why]) => why)).toEqual([null, null])
   })
 })
 

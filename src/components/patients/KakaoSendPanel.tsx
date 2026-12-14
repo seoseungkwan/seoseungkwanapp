@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { isSender } from '@/components/kakao/panes/settings/model'
+import type { KakaoHelper } from '@/components/kakao/useKakaoHelper'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import {
@@ -21,11 +22,12 @@ import {
   valuesOf,
   warningOf,
   type SendChoice,
-
+  type SendRow,
   type SendSource,
 } from '@/lib/patients/kakaoSend'
+import { CHART } from '@/lib/patients/kakaoPick'
 import { listDayPeople, listSends, sentToday } from '@/lib/storage/kakao'
-import type { KakaoSendLine, KakaoSrc, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
+import { KAKAO_ASK_MAX, type KakaoPerson, type KakaoSendLine, type KakaoSrc, type KakaoTemplate, type SolapiTemplate } from '@/types/kakao'
 import { TalkIcon } from './ExcelButton'
 import { DATE_INPUT, errorText, KakaoSection, TEXT_BUTTON, type KakaoSetup } from './KakaoPanel'
 import { dayLabel } from './periods'
@@ -100,6 +102,31 @@ function useSends(src: KakaoSrc, days: readonly string[]) {
   return { loaded: now, failed: failed && now === null, again: () => setTries((n) => n + 1), update: setLoaded }
 }
 
+/**
+ * 그 차트들의 비트 이름(AC-15004.6). 칸을 열 때와 차트가 바뀔 때 도우미에 100개씩 묻는다. 못 받은 분은 없는 채로 남아 고를 수 없다.
+ * 이름은 이 칸의 메모리에만 있다 — 표에는 같은지 다른지만 보인다. ask가 없으면 묻지 않는다
+ */
+function useBitNames(ask: KakaoHelper['ask'] | undefined, charts: readonly string[]) {
+  const key = charts.join()
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map())
+  const add = useCallback((people: readonly KakaoPerson[]) => setNames((prev) => new Map([...prev, ...people.map(({ chart, name }) => [chart, name] as const)])), [])
+  useEffect(() => {
+    if (ask === undefined || key === '') return
+    let live = true
+    const wanted = key.split(',')
+    void (async () => {
+      for (let at = 0; live && at < wanted.length; at += KAKAO_ASK_MAX) {
+        const answer = await ask({ do: 'people', charts: wanted.slice(at, at + KAKAO_ASK_MAX), appts: [] })
+        if (live && answer.ok) add(answer.reply.people)
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [ask, key, add])
+  return { names, add }
+}
+
 export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
   const { settings, templates, clinic, helper } = kakao
   const [now, setNow] = useState(() => new Date())
@@ -144,7 +171,17 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
     if (hasAppt) setBooked((prev) => new Set(prev).add(row.key))
     if (sent) onSent?.(row.keys)
   }
-  const { run, result, start, clear } = useKakaoSend({ helper, settings, clinic }, onStep)
+  const patient = helper?.patient === true
+  const ask = helper?.ask
+  const past = day !== null && day < today
+  const { names, add: addNames } = useBitNames(
+    src === 'gcal' && patient && !past ? ask : undefined,
+    list.flatMap(({ chart }) => (CHART.test(chart) ? chart : [])),
+  )
+  const rows = loaded === null || past ? [] : sendRows(src, list, { sends: [...loaded.sends, ...mine.values()], appts: loaded.appts, today, late: templateId === 'late', booked, names })
+  // 보내는 중에 다른 날로 옮겨 가면 이 명단은 그날 것이 아니라 확인 창의 이름으로 견준다
+  const nameNow = (row: SendRow) => (row.day === day ? (rows.find(({ key }) => key === row.key)?.name ?? null) : row.name)
+  const { run, result, start, clear } = useKakaoSend({ helper, settings, clinic, nameNow, onNames: addNames }, onStep)
   const busy = run !== null
 
   if (day !== lastSeen) {
@@ -155,8 +192,6 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
   }
 
   // 열쇠를 카톡알림 › 설정에서 막 넣었을 수 있어 열 때 다시 묻는다
-  const patient = helper?.patient === true
-  const ask = helper?.ask
   const [linkCode, setLinkCode] = useState<string | null>(null)
   useEffect(() => {
     if (!patient || ask === undefined) return
@@ -169,8 +204,6 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
     }
   }, [patient, ask])
 
-  const past = day !== null && day < today
-  const rows = loaded === null || past ? [] : sendRows(src, list, { sends: [...loaded.sends, ...mine.values()], appts: loaded.appts, today, late: templateId === 'late', booked })
   const open = rows.filter((row) => row.why === null)
   const chosen = open.filter((row) => checked.has(row.key))
   const blocked = busy || chosen.length === 0 || !usable
