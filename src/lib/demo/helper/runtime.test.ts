@@ -13,7 +13,7 @@ const BIG = JSON.stringify({ v: 1, rows: Array.from({ length: 9_000 }, (_, i) =>
 const pack: DemoPack = {
   tables: () => ({ pc_work: [{ month: '2026-12', drafts: { 'k-1': { memo: '처음 메모' } }, done: {} }] }),
   bit: {
-    'claim.dates': (args, _db, w) => ({ small: { days: [{ date: args.from, visits: 3, memoInBit: w.doctors.length }] } }),
+    'claim.dates': (args, _db, w) => ({ small: { days: [{ date: args.from, visits: 3, memoInBit: w.doctors.length }] } }), // 원장님 수 = 세계가 건네졌다는 표시
     'stats.rows': () => ({ text: BIG }),
     'claim.month': () => ({ error: 'E-BIT-READ-FAILED' }),
     'claim.memos': () => {
@@ -51,7 +51,7 @@ describe('AC-14005.1 연결된 도우미', () => {
     const demo = open()
     expect(await demo.ask('bit.check')).toMatchObject({ registered: true, steps: [{ ok: true }, { ok: true }, { ok: true }] })
     expect(await demo.ask('bit.register')).toEqual({ registered: true })
-    expect(await demo.ask('claim.dates', period)).toEqual({ days: [{ date: '2026-12-01', visits: 3, memoInBit: 0 }] })
+    expect(await demo.ask('claim.dates', period)).toEqual({ days: [{ date: '2026-12-01', visits: 3, memoInBit: 3 }] })
     expect(await demo.ask('erp.open', { job: {} })).toMatchObject({ opened: true })
   })
 
@@ -120,7 +120,7 @@ describe('AC-14005.1 연결된 도우미', () => {
     const { bridge, ask, close } = await openBridge(undefined, 'granted')
     expect(made).toEqual([HELPER_URL])
     expect(await bridge.hello()).toEqual({ state: 'ready', helperVersion: LATEST_HELPER, link: 'direct', helperUpdateAvailable: false })
-    expect(await ask('claim.dates', period)).toEqual({ days: [{ date: '2026-12-01', visits: 3, memoInBit: 0 }] })
+    expect(await ask('claim.dates', period)).toEqual({ days: [{ date: '2026-12-01', visits: 3, memoInBit: 3 }] })
     expect(await ask('stats.rows', period)).toEqual(JSON.parse(BIG))
     close()
   })
