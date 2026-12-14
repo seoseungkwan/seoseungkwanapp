@@ -6,7 +6,7 @@
 <title>F/U 명단에서 환자에게 카톡 보내기 (시안)</title>
 <!--
   kakao-fu-send 화면 시안. 모양은 docs/mockups/kakao-alimtalk 그대로. 이름 · 전화 · 차트번호 · 금액은 모두 지어낸 예시.
-  오늘 = 2026-12-15(화) 14:20. 어디로도 보내지 않는다. PC 화면만. 상태 ?s=set|fu|fuon|ask|done
+  오늘 = 2026-12-15(화) 14:20. 어디로도 보내지 않는다. PC 화면만. 상태 ?s=set|fu|tmpl|fuon|ask|done
 -->
 <style>
 :root {
@@ -381,13 +381,19 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .ready { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
 .ready span { display: inline-flex; align-items: center; gap: 6px; } .ready .ic { color: var(--positive); }
 .foot-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.ksteps { display: none; }
+.tpick { position: relative; display: inline-block; }
+.tpick .inp { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; width: 260px; height: 32px; font-size: 13px; cursor: pointer; }
+.tmenu { position: absolute; left: 0; top: 36px; z-index: 2; width: 400px; padding: 4px 0; background: #fff; border: 1px solid var(--line-strong); border-radius: var(--r-control); box-shadow: 0 8px 24px rgb(0 0 0 / .14); }
+.ui .tmenu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 36px; padding: 4px 12px; font-size: 13px; line-height: 20px; }
+.ui .tmenu button:hover { background: var(--canvas); }
+.ui .tmenu button[aria-selected=true] { background: var(--accent-soft); font-weight: 600; }
+.ui .tmenu button[aria-disabled=true] { color: var(--faint); cursor: not-allowed; }
 </style>
 </head>
 <body>
 <div class="doc">
   <h1 class="doc-h">F/U 명단에서 환자에게 카톡 보내기<span class="tag">시안</span></h1>
-  <p class="doc-p">체크한 분에게만 ‘진료 예정일 안내’가 가요. 저절로 나가는 카톡은 없어요. 리비짓은 지금 그대로예요. 주황 점선이 새로 바뀌는 곳이에요.</p>
+  <p class="doc-p">체크한 분에게만 고른 문구가 가요. 문구는 카톡알림 › 문구에 있는 것 가운데 카카오 심사를 통과한 글이에요. 저절로 나가는 카톡은 없어요. 리비짓은 지금 그대로예요. 주황 점선이 새로 바뀌는 곳이에요.</p>
   <div class="ctl" id="ctl"></div>
   <div class="frame" id="frame"><div class="bw-bar"><div class="bw-url" id="url"></div><span class="fake">시안 · 가상 자료</span></div><div class="ui" id="app"></div></div>
 </div>
@@ -425,13 +431,27 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   var HOSP = '○○정형외과의원', TEL = '051-000-0000';
 
 
-  var BODY = '안녕하세요 {환자명}님, {병원명}입니다.\n\n진료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.';
+  var HI = '안녕하세요 {환자명}님, {병원명}입니다.\n\n';
+  /* 카톡알림 › 문구에 있는 것. ok = 통과한 솔라피 글과 이어짐 */
+  var TM = [
+    { id: 'fu', name: '진료 예정일 안내', ok: 1, body: HI + '진료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.' },
+    { id: 'inj', name: '주사 예정일 안내', ok: 1, body: HI + '주사 치료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.' },
+    { id: 'mine', name: '연골주사', why: '심사 중' },
+    { id: 'late', name: '지난 예정일 안내', why: '솔라피 문구를 잇지 않았어요' },
+    { id: 'pre', name: '예약 전날 안내', why: '진료 항목이 있어야 해서 여기서는 못 써요' }
+  ];
+  var T = 'fu';
+  function tm() { return TM.filter(function (t) { return t.id === T; })[0]; }
   function bubble(name) {
     var v = { '환자명': name, '병원명': HOSP, '예약일시': '12월 16일 (수)', '병원전화': TEL };
-    return '<div class="talk"><p class="talk-h" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px"><span>' + name + '님께 갈 카톡</span><span class="new">' + chip('g', '솔라피에서 통과한 글') + '</span></p><div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="bub-b">' +
-      esc(BODY).replace(/\{(.+?)\}/g, function (_, k) { return '<mark>' + esc(v[k]) + '</mark>'; }) + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div>';
+    return '<div class="talk"><p class="talk-h" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px"><span>' + name + '님께 갈 카톡</span>' + chip('g', '솔라피에서 통과한 글') + '</p><div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="bub-b">' +
+      esc(tm().body).replace(/\{(.+?)\}/g, function (_, k) { return '<mark>' + esc(v[k]) + '</mark>'; }) + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div>';
   }
-  var STATES = [['set', '1 설정에서 켜기'], ['fu', '2 F/U 명단 · 처음'], ['fuon', '3 두 분 고름'], ['ask', '4 보내기 누름'], ['done', '5 보낸 뒤']];
+  function pickT() {
+    return '<span class="tpick new"><button type="button" class="inp" data-menu="1" aria-haspopup="listbox" aria-expanded="' + (s === 'tmpl') + '"><span>' + tm().name + '</span>' + ic('dn') + '</button>' +
+      (s === 'tmpl' ? '<span class="tmenu" role="listbox">' + TM.map(function (t) { return '<button type="button" role="option" aria-selected="' + (t.id === T) + '"' + (t.ok ? ' data-tm="' + t.id + '"' : ' aria-disabled="true"') + '><span>' + t.name + '</span>' + (t.ok ? chip('g', '통과') : '<span class="hint">' + t.why + '</span>') + '</button>'; }).join('') + '</span>' : '') + '</span>';
+  }
+  var STATES = [['set', '1 설정에서 켜기'], ['fu', '2 F/U 명단 · 처음'], ['tmpl', '3 문구 고르기'], ['fuon', '4 주사 문구로 두 분 고름'], ['ask', '5 보내기 누름'], ['done', '6 보낸 뒤']];
   var s = new URLSearchParams(location.search).get('s') || 'fu';
   function head(tool) {
     return '<div class="a-hdr"><span class="clinic">' + HOSP + '</span></div><div class="a-tabs">' +
@@ -442,25 +462,25 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
       }).join('') + '</div>';
   }
   function set() {
-    var M = [['기록만 남기기', '아무에게도 보내지 않아요. 누구에게 언제 나갈지 기록만 남겨요.'], ['내 번호로만 보내기', '환자 대신 아래 시험 번호로 카톡이 와요. 하루 10건까지.'], ['환자에게 보내기', 'F/U 명단에서 체크한 분에게만 ‘진료 예정일 안내’가 가요. 저절로 나가는 카톡은 없어요.']];
+    var M = [['기록만 남기기', '아무에게도 보내지 않아요. 누구에게 언제 나갈지 기록만 남겨요.'], ['내 번호로만 보내기', '환자 대신 아래 시험 번호로 카톡이 와요. 하루 10건까지.'], ['환자에게 보내기', 'F/U 명단에서 체크한 분에게만 가요. 문구는 보낼 때 골라요. 저절로 나가는 카톡은 없어요.']];
     return head('set') + '<div class="sh"><h2>카톡알림</h2></div><div class="subnav"><a>보낼 카톡</a><a>보낸 기록</a><a>문구</a><a aria-current="page">설정</a></div><div class="stub">솔라피 연결 (지금 그대로라 줄였어요)</div>' +
       '<section class="panel"><h2>보내기 방식</h2><div class="rad">' + M.map(function (m, i) { return '<button type="button" class="' + (i === 2 ? 'new' : '') + '" aria-pressed="' + (i === 2) + '"><b>' + m[0] + '</b><span>' + m[1] + '</span></button>'; }).join('') + '</div>' +
-      '<div class="new" style="display:grid;gap:8px"><div class="ready"><span>' + ic('ok') + '열쇠와 카톡 채널</span><span>' + ic('ok') + '통과한 ‘진료 예정일 안내’ 문구</span><span>' + ic('ok') + '내 번호로 받아 봄 (12월 15일)</span></div>' +
+      '<div class="new" style="display:grid;gap:8px"><div class="ready"><span>' + ic('ok') + '열쇠와 카톡 채널</span><span>' + ic('ok') + '통과한 문구 2개</span><span>' + ic('ok') + '내 번호로 받아 봄 (12월 15일)</span></div>' +
       '<p class="hint">세 가지가 모두 되어야 켤 수 있어요. 켠 첫날은 5명까지만 보내져요. 예약 안내와 단체 안내는 리비짓이 지금처럼 보내요.</p></div></section>' +
       '<div class="stub">보낼 시간 · 안전장치 (지금 그대로라 줄였어요)</div></div>';
   }
   var D = [
+    ['박민서', '2204', '010-****-1104', '주사', '수요일 3차 주사', ''],
+    ['최유나', '3120', '010-****-1106', '주사', '1주 뒤 2차 주사', ''],
     ['이도윤', '587', '010-****-1103', 'F/U', '2주 뒤 재진', ''],
-    ['최유나', '3120', '010-****-1106', 'F/U', '수요일 재진', ''],
     ['서은우', '3056', '010-****-1109', 'F/U', '1주 뒤 경과 확인', ''],
     ['한지우', '4001', '010-****-1112', 'F/U', '수요일 재진', ''],
     ['김하늘', '1042', '010-****-1101', 'F/U', '1주 뒤 재진', 'appt'],
-    ['박민서', '2204', '010-****-1104', '주사', '수요일 3차 주사', 'inj'],
     ['정민호', '76', '051-***-1105', 'F/U', '수요일 재진', 'tel']
   ];
-  var WHY = { appt: ['n', '예약 시간이 이미 있어요'], inj: ['n', '주사 안내는 아직 안 보내요'], tel: ['r', '휴대폰이 아니에요'], sent: ['g', '12월 15일 14:21 보냄'], fail: ['r', '못 보냄 · 카톡을 안 쓰는 번호예요'] };
+  var WHY = { appt: ['n', '예약 시간이 이미 있어요'], tel: ['r', '휴대폰이 아니에요'], sent: ['g', '12월 15일 14:21 보냄'], fail: ['r', '못 보냄 · 카톡을 안 쓰는 번호예요'] };
   var sel = {};
-  function start() { sel = /^(fuon|ask)$/.test(s) ? { 0: 1, 1: 1 } : {}; }
+  function start() { sel = /^(fuon|ask)$/.test(s) ? { 0: 1, 1: 1 } : {}; T = /^(fuon|ask|done)$/.test(s) ? 'inj' : 'fu'; }
   function rowWhy(i) { return s === 'done' && i === 0 ? 'sent' : s === 'done' && i === 1 ? 'fail' : D[i][5]; }
   function fu() {
     var ids = Object.keys(sel).map(Number), n = ids.length, first = n ? D[ids[0]][0] : s === 'done' ? D[2][0] : D[0][0];
@@ -468,18 +488,18 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     return head('fu') + '<div class="sh"><h2>F/U 명단</h2><p class="last"><b>31명</b> · 12월 16일 (수) ~ 12월 31일 (목)</p></div>' +
       '<div class="acts">' + btn('btn-sec btn-sm', '명단 복사', 'copy') + btn('btn-sec btn-sm', '엑셀로 받기', 'down') + btn('btn-sec btn-sm', '리비짓 캘린더용 엑셀', 'cal') + btn('btn-pri btn-sm', '카톡 보내기', 'talk', ' aria-expanded="true"') + '</div>' +
       '<section class="rv"><div class="gtop"><h3 class="blk-t">카톡 보내기</h3><span class="new">' + '<span class="chip chip-live">환자에게 진짜로 가요</span></span></div>' +
-      '<div class="inrow"><span class="last">오실 날 <b>12월 16일 (수)</b></span><button type="button" class="tbtn">바꾸기</button><span class="hint">누르면 바로 나가요. 밤 9시부터 아침 8시까지는 보내지 않아요.</span></div>' +
+      '<div class="inrow"><span class="last">오실 날 <b>12월 16일 (수)</b></span><button type="button" class="tbtn">바꾸기</button><span class="fld-k" style="margin-left:12px">문구</span>' + pickT() + '<span class="hint">누르면 바로 나가요. 밤 9시부터 아침 8시까지는 보내지 않아요.</span></div>' +
       '<div class="cols"><div><div class="tbw"><table class="tb"><thead><tr><th><label class="new" style="display:inline-flex" data-all="1">' + ck('', all) + '</label></th><th>받는 분</th><th>휴대폰</th><th>구분</th><th>문구</th><th>원장님이 쓴 말</th></tr></thead><tbody>' +
       D.map(function (r, i) {
         var w = WHY[rowWhy(i)];
-        return '<tr class="' + (w ? 'off' : '') + '"><td' + (w ? '' : ' data-i="' + i + '"') + '>' + ck('', !w && !!sel[i], !!w) + '</td><td>' + strong(r[0]) + '<span class="s2">차트 ' + r[1] + '</span></td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + (w ? chip(w[0], w[1]) : '진료 예정일') + '</td><td>' + r[4] + '</td></tr>';
+        return '<tr class="' + (w ? 'off' : '') + '"><td' + (w ? '' : ' data-i="' + i + '"') + '>' + ck('', !w && !!sel[i], !!w) + '</td><td>' + strong(r[0]) + '<span class="s2">차트 ' + r[1] + '</span></td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + (w ? chip(w[0], w[1]) : tm().name.replace(' 안내', '')) + '</td><td>' + r[4] + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (s === 'done' ? '<p class="new panel-d" style="margin-top:14px" role="status"><b>1명에게 보냈어요.</b> 1명은 카톡을 안 쓰는 번호라 못 보냈어요. 그분은 [명단 복사]로 문자를 보내 주세요.</p>' : '') +
       '<div class="foot-a" style="padding-top:14px"><span class="new">' + btn('btn-pri', n ? n + '명에게 카톡 보내기' : '보낼 분을 체크해 주세요', 'talk', n ? ' data-go="ask"' : ' aria-disabled="true"') + '</span><span class="hint">같은 예정일로는 한 분께 한 번만 가요. 오늘 ' + (s === 'done' ? '1' : '0') + '명 보냄 · 첫날이라 5명까지</span></div></div>' +
       bubble(first) + '</div></section><div class="stub">명단 표 (지금 그대로라 줄였어요)</div></div>' + (s === 'ask' ? ask(ids) : '');
   }
   function ask(ids) {
-    return '<div class="dim"></div><div class="modal" role="dialog" aria-modal="true" aria-label="카톡 보내기 확인"><h2>' + ids.length + '명에게 진짜 카톡을 보낼까요?</h2><dl class="sum" style="margin:0"><dt>받는 분</dt><dd><b style="font-weight:600">' + ids.map(function (i) { return D[i][0]; }).join(', ') + '</b></dd><dt>문구</dt><dd>진료 예정일 안내 · 예정일 12월 16일 (수)</dd><dt>요금</dt><dd>약 ' + ids.length * 13 + '원 (한 통 13원, 부가세 별도)</dd></dl>' +
+    return '<div class="dim"></div><div class="modal" role="dialog" aria-modal="true" aria-label="카톡 보내기 확인"><h2>' + ids.length + '명에게 진짜 카톡을 보낼까요?</h2><dl class="sum" style="margin:0"><dt>받는 분</dt><dd><b style="font-weight:600">' + ids.map(function (i) { return D[i][0]; }).join(', ') + '</b></dd><dt>문구</dt><dd>' + tm().name + ' · 예정일 12월 16일 (수)</dd><dt>요금</dt><dd>약 ' + ids.length * 13 + '원 (한 통 13원, 부가세 별도)</dd></dl>' +
       '<div class="errbox w"><p>보낸 카톡은 되돌릴 수 없어요. <b style="font-weight:600">이분들을 리비짓 캘린더에도 올렸다면 리비짓 카톡까지 두 번 받아요.</b></p></div>' +
       '<div class="foot-a" style="justify-content:flex-end">' + btn('btn-sec', '취소', '', ' data-go="fuon"') + btn('btn-pri', ids.length + '명에게 보내기', 'talk', ' data-go="done"') + '</div></div>';
   }
@@ -490,7 +510,9 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-go]');
-    if (b) { e.preventDefault(); var keep = s === 'fu' && b.dataset.go === 'ask' || s === 'fuon' && b.dataset.go === 'ask'; s = b.dataset.go; if (!keep) start(); render(); return; }
+    if (b) { e.preventDefault(); var keep = b.dataset.go === 'ask' && s !== 'ask'; s = b.dataset.go; if (!keep) start(); render(); return; }
+    if (e.target.closest('[data-tm]')) { T = e.target.closest('[data-tm]').dataset.tm; s = 'fu'; render(); return; }
+    if (e.target.closest('[data-menu]')) { s = s === 'tmpl' ? 'fu' : 'tmpl'; render(); return; }
     var all = e.target.closest('[data-all]'), one = e.target.closest('[data-i]');
     if (all) { e.preventDefault(); var open = D.map(function (_, i) { return i; }).filter(function (i) { return !rowWhy(i); }), on = open.every(function (i) { return sel[i]; }); sel = {}; if (!on) open.forEach(function (i) { sel[i] = 1; }); render(); }
     else if (one) { e.preventDefault(); var i = +one.dataset.i; if (sel[i]) delete sel[i]; else sel[i] = 1; render(); }
