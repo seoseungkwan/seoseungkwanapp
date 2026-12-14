@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "patients-keep-next",
-  "approved_at": "2026-12-14T13:23:28Z",
+  "approved_at": "2026-12-14T13:33:38Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "1057bc9d5268a3780aebe006e49418be8668298f8c266fd012c808de5e2ff27d",
+  "spec_sha256": "54c741b4494c70ef6f874bb29525dd8d6da336f531024073546fc17ec259175b",
   "scope": [
     "src/components/patients/FollowupTool.test.tsx",
     "src/components/patients/FollowupTool.tsx",

@@ -210,9 +210,11 @@ const CARE_RE = /콘쥬란|프롤로|블럭|TFESI|수술|시술|제거|전원|�
 const EARLY_DAYS = 3 // 치료 예약보다 이만큼 안에 먼저 치료를 받았으면 그 치료였을 수 있다
 
 const isCare = (line: string) => isInject(line) || INJ_RE.test(line.replace(/ESWT/gi, '')) || CARE_RE.test(line)
-// 그날 주사 · 시술을 한 기록. '지난 주사 효과 좋음' · '주사 후 호전' · '3일전 주사' · '오늘 주사 안 함'은 아니다
-const NOT_GIVEN_RE = /지난|저번|이전|이후|\d\s*(?:일|주|달|개월)\s*전|효과|호전|취소|원함|문의|고려|않|안\s*(?:함|했|하|맞|받)|(?:주사|시술|수술|블록|블럭|MBB|IA)\s*(?:를\s*)?(?:맞고|받고|후|뒤)/i
-const isGiven = (line: string) => isCare(line) && !NOT_GIVEN_RE.test(line)
+// 그날 주사를 놓은 기록. '지난 주사 효과 좋음' · '11/20 MBB' · 'TPI 후 멍' · '주사 보류' · '연골 손상'은 아니다.
+// 헷갈리면 아닌 것으로 본다: 앞의 주사 예정이 지워지는 대신 날짜 미정에 남는다
+const NOT_GIVEN_RE =
+  /지난|저번|이전|이후|어제|그제|그저께|며칠|작년|[일주달년월]\s*전|^\d{1,2}\s*[./]\s*\d{1,2}|\d\s*월\s*\d{1,2}\s*일|타\s*병원|타원|효과|호전|좋아|나아|양호|부작용|멍|부[음었]|취소|보류|거부|원함|원하|문의|고려|상담|설명|예정|예약|계획|필요|권[유함]|않|안\s*(?:함|했|하|맞|받)|맞[은고]|받[은고]|후(?!관절|지?\s*[내외]측|방|두)|뒤|부터/
+const isGiven = (line: string) => (isInject(line.replace(CARTILAGE_RE, ' ')) || line.search(SHOT_RE) >= 0) && !NOT_GIVEN_RE.test(line)
 const monthDay = (ymd: string) => ymd.slice(5)
 const dueOf = (order: OpenOrder) => order.due ?? order.next.sortDate
 // 날짜가 있던 확실한 예정(먼저 다녀가 미정이 된 것도)
@@ -291,7 +293,7 @@ function nextOpen(open: readonly OpenOrder[], day: readonly ChartVisit[]): OpenO
     return newDate || newText ? [] : [order]
   })
   const known = kept.some((order) => rank(order.next) > 0 && (isPlanned(order) || (!isCond(order.next) && (!isBare(order) || isNote(order.next)))))
-  return known ? [...kept, ...fresh.filter((order) => !isBare(order))] : [...kept, ...fresh]
+  return known ? [...kept, ...fresh.filter((order) => !isBare(order) || isNote(order.next))] : [...kept, ...fresh]
 }
 
 // 차트번호 → 남은 예정(날짜 차례, 미정은 뒤). visits는 prepareSchedule이 준 날짜 → 내원번호 차례. 같은 날 접수가 둘이면 합쳐서 본다
