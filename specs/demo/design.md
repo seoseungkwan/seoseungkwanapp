@@ -54,7 +54,7 @@ export type DemoPack = {
   files?: (w: DemoWorld) => Record<string, DemoFile>
 }
 ```
-- 묶음은 `src/lib/demo/packs/<이름>/index.ts`가 `pack` 하나를 내보낸다. `src/lib/demo/packs/index.ts`가 다섯 묶음을 모은다(TASK-3이 빈 묶음 다섯을 미리 만든다 → 뒤 TASK는 자기 폴더만 고친다).
+- 묶음은 `src/lib/demo/packs/<이름>/index.ts`가 `pack` 하나를 내보낸다. `src/lib/demo/packs/index.ts`가 묶음 여섯을 모은다(수입지출 `cashbook`은 만드는 사이 운영에 더해져 TASK-11이 넣는다. 나머지 다섯은 TASK-3이 빈 묶음 다섯을 미리 만든다 → 뒤 TASK는 자기 폴더만 고친다).
 - 묶음에 색 값(`#RRGGBB`)을 새로 적지 않는다(`theme.test.ts`). 이미 있는 색 상수를 가져다 쓴다.
 - `gcal_links` · `gsheet_settings` · `gsheet_months`는 비워 '연결 전'으로 둔다(AC-14005.4).
 - 등록 안 된 표는 빈 표, 등록 안 된 rpc는 `null` 성공이 아니라 404(시험에서 드러나게).

@@ -35,6 +35,7 @@ import { DateControl } from './DateControl'
 import { StatusHeader } from './ReadStatus'
 import { readBitDays, type ReadResult, type StatsWorkerLike } from './readBitDays'
 import type { DashboardGroups } from './rxGroups'
+import { saveBitDays } from './saveBitDays'
 
 // 대시보드가 저절로 채워지는 화면 (bit-dashboard REQ-601, design.md '### 화면', 시안 docs/mockups/bit-dashboard/gen.py).
 // 대부분은 readBitDays를 잡아 두고 답을 시험이 정한다(화면이 답마다 어떻게 그리는지 본다).
@@ -43,6 +44,8 @@ vi.mock('./readBitDays', async (importOriginal) => {
   const real = await importOriginal<typeof import('./readBitDays')>()
   return { ...real, readBitDays: vi.fn() }
 })
+// 읽은 날 줄 저장(dash-save REQ-13702)은 부르는 때와 넘기는 값만 본다. 무엇이 나가는지는 saveBitDays.test.ts가 본다
+vi.mock('./saveBitDays', () => ({ saveBitDays: vi.fn(async () => undefined) }))
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
   return { ...real, createStatsWorker: vi.fn() }
@@ -290,6 +293,8 @@ beforeEach(() => {
         reads.push({ deps, resolve })
       }),
   )
+  vi.mocked(saveBitDays).mockReset()
+  vi.mocked(saveBitDays).mockResolvedValue(undefined)
   vi.mocked(loadInventory).mockReset()
   vi.mocked(loadInventory).mockResolvedValue(NO_INVENTORY)
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -1749,6 +1754,50 @@ describe('AC-601.9: 자동 읽기는 서버로 아무것도 보내지 않는다'
   })
 })
 
+// 읽은 날 줄을 서버에 저장(spec dash-save REQ-13702): 화면은 부르기만 하고 기다리지 않는다
+describe('REQ-13702: 비트를 읽으면 날 줄을 저장한다', () => {
+  beforeEach(onBitPc)
+
+  it('AC-13702.1: 읽기가 넘긴 날 줄 · 요양기관번호를 오늘과 함께 저장에 넘긴다', async () => {
+    drawWith(NONE, GROUPS)
+    act(() => reads[0]!.deps.onDays?.(DAYS, '12345678'))
+    expect(saveBitDays).toHaveBeenCalledExactlyOnceWith({ today: TODAY, days: DAYS, institutionCode: '12345678' })
+    await answer(days())
+    expectNumbersShown(64, 9, 55)
+    expect(saveBitDays).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13702.4: 저장이 끝나지 않아도 비트 숫자를 바로 그린다', async () => {
+    vi.mocked(saveBitDays).mockReturnValue(new Promise<never>(() => {}))
+    drawWith(NONE, GROUPS)
+    act(() => reads[0]!.deps.onDays?.(DAYS, null))
+    await answer(days())
+    expectNumbersShown(64, 9, 55)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-13702.3: 묶음을 읽지 못했으면 저장에 넘기지 않는다(묶음 숫자가 빈 줄을 남기지 않게)', async () => {
+    drawWith(NONE, null)
+    expect(reads).toHaveLength(1)
+    act(() => reads[0]!.deps.onDays?.(DAYS, '12345678'))
+    await answer(days())
+    expect(saveBitDays).not.toHaveBeenCalled()
+  })
+
+  it('AC-13702.3: 다른 의원을 보는 중이거나 의사랑 의원이면 비트를 읽지 않고 저장도 없다', () => {
+    render(
+      <ViewingProvider viewing={{ hospitalId: '00000000-0000-4000-8000-000000000001', name: '가나 정형외과의원' }}>
+        <BitDashboard today={TODAY} initial={SAVED} groups={GROUPS} />
+      </ViewingProvider>,
+    )
+    cleanup()
+    clinic.emr = 'uisarang'
+    drawWith(SAVED, GROUPS)
+    expect(readBitDays).not.toHaveBeenCalled()
+    expect(saveBitDays).not.toHaveBeenCalled()
+  })
+})
+
 describe('모양 규칙', () => {
   beforeEach(onBitPc)
 
@@ -2977,13 +3026,13 @@ describe('입지 알림 자리 (location AC-7915.2)', () => {
   })
 })
 
-// admin-view(시안 ?s=viewing — 어제 날로 열림): 다른 의원을 보는 중이면 저절로 올림이 어제까지라 처음 날은 어제다. [오늘로]로 오늘을 고를 수 있다
-describe('AC-8008.3: 보는 중 처음 날은 어제', () => {
+// admin-view(시안 ?s=viewing — 어제 날로 열림): 다른 의원을 보는 중이고 오늘 숫자가 없으면 처음 날은 어제다. [오늘로]로 오늘을 고를 수 있다
+describe('AC-8008.3: 보는 중 오늘 숫자가 없으면 처음 날은 어제', () => {
   const dateInput = () => screen.getByLabelText('날짜 고르기', { selector: 'input' }) as HTMLInputElement
   it('AC-8008.3: 보는 중이면 어제로 열리고, [오늘로]를 누르면 오늘이다', () => {
     render(
       <ViewingProvider viewing={{ hospitalId: '00000000-0000-4000-8000-000000000001', name: '가나 정형외과의원' }}>
-        <BitDashboard today={TODAY} initial={SAVED} />
+        <BitDashboard today={TODAY} initial={{ kind: 'data', days: [day('2026-11-01', 2, 3)] }} />
       </ViewingProvider>,
     )
     expect(dateInput().value).toBe('2026-11-01')
@@ -2996,7 +3045,8 @@ describe('AC-8008.3: 보는 중 처음 날은 어제', () => {
   })
 })
 
-// spec view-latest-day: 어제가 비어 있으면(줄 없음 · 환자 0명) 숫자가 있는 마지막 날로 연다
+// spec view-latest-day: 어제가 비어 있으면(줄 없음 · 환자 0명) 숫자가 있는 마지막 날로 연다.
+// spec dash-save REQ-13703: 대시보드가 오늘 것까지 저장하므로 오늘 줄에 환자가 있으면 오늘로 연다(AC-12801.2의 '오늘로 열지 않는다'를 바꿈)
 describe('REQ-12801: 보는 중 처음 날은 숫자가 있는 마지막 날', () => {
   const dateInput = () => screen.getByLabelText('날짜 고르기', { selector: 'input' }) as HTMLInputElement
   const savedOf = (...days: DayPayload[]): SummarySource => ({ kind: 'data', days })
@@ -3010,16 +3060,40 @@ describe('REQ-12801: 보는 중 처음 날은 숫자가 있는 마지막 날', (
     render(viewed(savedOf(day('2026-10-30', 4, 20), day('2026-10-31', 7, 60), day('2026-10-29', 1, 2))))
     expect(dateInput().value).toBe('2026-10-31')
     cleanup()
-    render(viewed(savedOf(day('2026-10-30', 4, 20), day('2026-10-31', 0, 0), day('2026-11-01', 0, 0), day(TODAY, 2, 3, true))))
+    render(viewed(savedOf(day('2026-10-30', 4, 20), day('2026-10-31', 0, 0), day('2026-11-01', 0, 0), day(TODAY, 0, 0, true))))
     expect(dateInput().value).toBe('2026-10-30')
   })
 
-  it('AC-12801.2: 어제 숫자가 있거나 어제까지 숫자가 하나도 없으면 어제로 열리고, 오늘 줄이 있어도 오늘로 열지 않는다', () => {
-    render(viewed(savedOf(day('2026-10-31', 7, 60), day('2026-11-01', 1, 0), day(TODAY, 2, 3, true))))
+  it('AC-12801.2·AC-13703.2: 오늘 줄이 없거나 0명이면 어제 숫자가 있을 때와 숫자가 하나도 없을 때 어제로 열린다', () => {
+    render(viewed(savedOf(day('2026-10-31', 7, 60), day('2026-11-01', 1, 0), day(TODAY, 0, 0, true))))
     expect(dateInput().value).toBe('2026-11-01')
     cleanup()
-    render(viewed(savedOf(day('2026-11-01', 0, 0), day(TODAY, 2, 3, true))))
+    render(viewed(savedOf(day('2026-11-01', 0, 0))))
     expect(dateInput().value).toBe('2026-11-01')
+  })
+
+  it('AC-13703.1: 오늘 줄에 환자가 1명이라도 있으면 어제가 비어 있어도 오늘로 열고 그 숫자를 보인다', () => {
+    render(viewed(savedOf(day('2026-10-31', 7, 60), day('2026-11-01', 1, 0), day(TODAY, 2, 3, true))))
+    expect(dateInput().value).toBe(TODAY)
+    expectNumbersShown(5, 2, 3)
+    cleanup()
+    render(viewed(savedOf(day(TODAY, 1, 0, true), day('2026-10-30', 4, 20))))
+    expect(dateInput().value).toBe(TODAY)
+  })
+
+  it('AC-13703.1: 고르지 않았으면 새로고침으로 오늘 숫자가 들어올 때 오늘로 바뀌고, 직접 고른 날은 그대로다', () => {
+    const before = savedOf(day('2026-10-30', 4, 20), day('2026-11-01', 3, 9))
+    const after = savedOf(day('2026-10-30', 4, 20), day('2026-11-01', 3, 9), day(TODAY, 2, 3, true))
+    const { rerender } = render(viewed(before))
+    expect(dateInput().value).toBe('2026-11-01')
+    rerender(viewed(after))
+    expect(dateInput().value).toBe(TODAY)
+    cleanup()
+    const picked = render(viewed(before))
+    fireEvent.change(dateInput(), { target: { value: '2026-10-30' } })
+    expect(dateInput().value).toBe('2026-10-30')
+    picked.rerender(viewed(after))
+    expect(dateInput().value).toBe('2026-10-30')
   })
 
   it('AC-12801.3: 고르지 않았으면 새로고침으로 어제 숫자가 들어올 때 어제로 바뀌고, 직접 고른 날은 그대로다', () => {

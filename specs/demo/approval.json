@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T02:46:52Z",
+  "approved_at": "2026-12-14T03:39:45Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "4b4c34a32ffb03d26bec124fa73073fc783797e7173150c3e6d43253a22e35f7",
+  "spec_sha256": "bdb4abdc3c65ad4f97ecdc7579f77306c02d8d5e940073981cda165dcccedc2f",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -46,6 +46,9 @@
     "src/lib/demo/install.ts",
     "src/lib/demo/mode.test.ts",
     "src/lib/demo/mode.ts",
+    "src/lib/demo/packs/cashbook/**",
+    "src/lib/demo/packs/cashbook/cashbook.test.ts",
+    "src/lib/demo/packs/cashbook/screens.test.tsx",
     "src/lib/demo/packs/claim/**",
     "src/lib/demo/packs/claim/claim.test.ts",
     "src/lib/demo/packs/claim/index.ts",
