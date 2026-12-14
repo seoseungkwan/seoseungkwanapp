@@ -1,10 +1,23 @@
 // 체험판을 진짜 브라우저로 걷는다(specs/demo TASK-10). 로그인 계정이 필요 없다 — 로그인 화면의 단추만 누른다.
 // 혼자 돌리기: NEXT_PUBLIC_SUPABASE_URL=https://demo.invalid NEXT_PUBLIC_SUPABASE_ANON_KEY=demo 로 next build 뒤 npx playwright test e2e/demo.spec.ts
+import { spawn, type ChildProcess } from 'node:child_process'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { DEMO_TITLES } from '../src/components/demo/paths'
-import { APP_ORIGIN } from './config'
+
+// 이 시험만 localhost로 띄운 서버를 쓴다: Next가 127.0.0.1을 localhost로 바꿔 적어, 127.0.0.1로 띄우면 middleware의 주소 바꿔 주기(rewrite)가 같은 주소로 되돌리기를 되풀이한다
+const PORT = 3101
+const APP_ORIGIN = `http://localhost:${PORT}`
+test.use({ baseURL: APP_ORIGIN })
+let server: ChildProcess
+test.beforeAll(async () => {
+  server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', 'localhost', '-p', String(PORT)], { stdio: 'ignore' })
+  await expect.poll(() => fetch(`${APP_ORIGIN}/login`).then(({ ok }) => ok, () => false), { timeout: 60_000 }).toBe(true)
+})
+test.afterAll(() => void server.kill())
 
 const PATHS = Object.keys(DEMO_TITLES)
+/** 다른 화면 안으로 옮겨 가는 주소 */
+const MOVED: Record<string, string> = { '/kakao': '/patients' }
 /** 화면이 자료를 못 읽었을 때 쓰는 말(lib/errors.ts의 카드는 모두 '오류 번호'를 보인다) */
 const BROKEN = /오류 번호|불러오지 못했|읽지 못했|찾지 못했어요/
 
@@ -55,7 +68,7 @@ test('AC-14008.1 · AC-14003.2: 모든 화면이 오류 없이 열리고 바깥�
     await test.step(path, async () => {
       await page.goto(path)
       await settle(page)
-      expect.soft(new URL(page.url()).pathname, path).toBe(path)
+      expect.soft(new URL(page.url()).pathname, path).toBe(MOVED[path] ?? path)
       expect.soft(await page.locator('main').innerText(), path).not.toMatch(BROKEN)
     })
   }
@@ -66,7 +79,7 @@ test('AC-14003.7: 다른 창에서 로그인해 체험 쿠키가 없어지면, �
   await start(page)
   await settle(page)
   await context.clearCookies({ name: 'ssk_demo' })
-  await page.getByRole('link', { name: '재고', exact: true }).click()
+  await page.getByRole('link', { name: '통계', exact: true }).first().click()
   await page.waitForURL('**/login')
   await expect(page.getByRole('button', { name: '로그인 없이 체험해 보기' })).toBeVisible()
 })
