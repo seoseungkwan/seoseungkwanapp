@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, weekStartOf } from '@/lib/analytics/dates'
 import { readKakaoReply } from '@/lib/kakao/reply'
+import { INJECTION_DEFAULTS } from '@/lib/patients/injections'
 import { readLapsed, lapsedRange } from '@/lib/patients/lapsed'
 import { readReservations, reservationRange, upcoming } from '@/lib/patients/reservations'
 import { RECALL_DEFAULTS } from '@/lib/patients/recall'
@@ -21,6 +22,7 @@ import {
 } from '@/lib/storage/calendar'
 import { readContactCount } from '@/lib/storage/contactCounts'
 import { loadGcalLink, loadGcalView, loadOffNames } from '@/lib/storage/gcal'
+import { loadInjectionSettings, saveInjectionSettings } from '@/lib/storage/injectionSettings'
 import {
   addLate,
   addOne,
@@ -351,6 +353,16 @@ describe('AC-14005.1 환자 명단', () => {
     expect(after).toHaveLength(before.length)
     expect(after.at(-1)).toMatchObject({ name: '새 문구' })
     expect(after[0]!.body).toContain('감사합니다.')
+  })
+
+  it('AC-14903.5: 정기 주사는 기본값으로 시작하고, 정해 저장하면 새로 고쳐도 그 창에 남는다', async () => {
+    expect(await loadInjectionSettings(demo.client)).toEqual(INJECTION_DEFAULTS)
+    const mine = [{ ...INJECTION_DEFAULTS[0]!, label: '무릎주사', codes: [{ code: 'FAKE1', name: '가짜주' }], months: 4 }]
+    await saveInjectionSettings(demo.client, mine)
+    reload()
+    expect(await loadInjectionSettings(demo.client)).toEqual(mine)
+    await saveInjectionSettings(demo.client, [])
+    expect(await loadInjectionSettings(demo.client)).toEqual([])
   })
 })
 

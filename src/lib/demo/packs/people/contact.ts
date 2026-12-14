@@ -8,7 +8,7 @@ import { apptRows } from './calendar'
 import { CLINIC, compact, idOf, minutesOf, nowStamp, once, stampAt } from './share'
 import { followupTables, injectionTables, nextOpen } from './targets'
 
-// 환자 탭이 저장하는 것: 그 PC의 완료 표시 · 정기 주사 기록(pc_contact), 문자 문구(message_templates), 대시보드 건수(contact_counts).
+// 환자 탭이 저장하는 것: 그 PC의 완료 표시 · 정기 주사 기록(pc_contact), 문자 문구(message_templates), 대시보드 건수(contact_counts), 정기 주사 설정(injection_settings).
 // 처음 값은 진짜 환자 Worker의 계산 함수로 만든다 → 화면이 처음 다시 읽어도 숫자가 바뀌지 않는다(AC-14006.3)
 
 const EMPTY: RecallHistory = { from: null, readThrough: null, records: [] }
@@ -61,9 +61,12 @@ export const contact: DemoPack = {
     get contact_counts() {
       return [{ ...initial(w).counts, updated_at: nowStamp() }]
     },
+    // 정기 주사를 정하지 않은 병원이다(줄이 없으면 앱의 기본값)
+    injection_settings: [],
   }),
   rules: {
     message_templates: { defaults: () => ({ sort_order: 0 }) },
     contact_counts: { key: ['hospital_id'], defaults: () => ({ updated_at: nowStamp() }), touch: ['updated_at'] },
+    injection_settings: { key: ['hospital_id'] },
   },
 }
