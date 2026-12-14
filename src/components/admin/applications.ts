@@ -78,6 +78,35 @@ export function adminDoneMessage(name: string, admin: boolean): string {
   return admin ? `${name} 계정을 관리자로 정했어요.` : `${name} 계정을 관리자에서 뺐어요.`
 }
 
+// ── 숨기기 · 삭제 (spec clinic-remove REQ-13601 · REQ-13604). 막는 기준은 DB 함수와 같다
+
+/** [숨기기] · [삭제]를 둘 수 있는 줄: 내 의원도 주 관리자 의원도 아님 */
+export function canRemove(marks: readonly AdminMark[], hospitalId: string): boolean {
+  const role = adminRoleOf(marks, hospitalId)
+  return role !== 'mine' && role !== 'owner'
+}
+
+/** 지금 보는 사람이 주 관리자인지: 내 줄이면서 주 관리자 줄인 표시가 있음 */
+export function amOwner(marks: readonly AdminMark[]): boolean {
+  return marks.some((m) => m.mine && m.owner)
+}
+
+/** 숨김(true) · 풂(false) 뒤의 새 묶음. 받은 묶음은 그대로 */
+export function withHidden(hidden: ReadonlySet<string>, hospitalId: string, on: boolean): ReadonlySet<string> {
+  const next = new Set(hidden)
+  if (on) next.add(hospitalId)
+  else next.delete(hospitalId)
+  return next
+}
+
+export function hiddenDoneMessage(name: string, on: boolean): string {
+  return on ? `${name} 의원을 목록에서 숨겼어요.` : `${name} 의원을 다시 보이게 했어요.`
+}
+
+export function deletedMessage(name: string): string {
+  return `${name} 계정과 자료를 삭제했어요.`
+}
+
 /** 신청일: DB 시각(UTC) → 한국 날짜 'YYYY-MM-DD' (dates.ts 한 곳) */
 export function appliedOn(createdAt: string): string {
   return todayInKorea(new Date(createdAt))
