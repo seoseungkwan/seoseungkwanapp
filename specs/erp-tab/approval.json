@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-tab",
-  "approved_at": "2026-12-13T23:51:08Z",
+  "approved_at": "2026-12-14T00:01:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "4964d0fb46f5f9a82a03cb8a84cea7068da604c065851ee32d80a3d1582b2254",
+  "spec_sha256": "72cd4416311f740e16ba704aa0857d95d9b75d9e839512263fb731aedf95a40f",
   "scope": [
     "CLAUDE.md",
     "docs/ARCHITECTURE.md",

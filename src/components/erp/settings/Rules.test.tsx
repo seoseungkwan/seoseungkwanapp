@@ -110,6 +110,11 @@ describe('AC-11413.5 · AC-11413.6 읽지 않을 처방 넣기', () => {
     expect(now.excludes).toEqual({ carm: [{ code: 'LA272', with: ['LA274'], all: false }] })
     expect(row.queryByRole('combobox')).toBeNull()
     expect(toGroups(readBitSettings(now))).toEqual([{ key: 'carm', codes: ['CA101', 'LA272'], exclude: [{ code: 'LA272', with: ['LA274'], all: false }] }])
+    // 찾기 칸이 열린 채라 이어서 넣는다
+    await user.clear(row.getByRole('searchbox'))
+    await user.type(row.getByRole('searchbox'), 'CT')
+    await user.click(await row.findByRole('button', { name: 'CT101 넣기' }))
+    expect(now.excludes).toEqual({ carm: [{ code: 'LA272', with: ['LA274', 'CT101'], all: false }] })
   })
 
   it("AC-11413.6: '이 처방'을 고르지 않고 같이 있을 처방을 넣으면 먼저 고르라고 알리고 그 칸으로 간다", async () => {
@@ -126,6 +131,39 @@ describe('AC-11413.5 · AC-11413.6 읽지 않을 처방 넣기', () => {
     expect(row.queryByRole('alert')).toBeNull()
     await user.click(row.getByRole('button', { name: 'CT101 넣기' }))
     expect(now.excludes).toEqual({ carm: [{ code: 'CA102', with: ['CT101'], all: false }] })
+  })
+
+  it("AC-11413.6: '이 처방' 없이 [넣기]를 거듭 눌러도 그때마다 그 칸으로 가고, 그 뒤 다른 칸에 적는 글자를 가로채지 않는다", async () => {
+    const user = shown('carm', { picks: { carm: ['CA101', 'CA102'] } })
+    const row = group('씨암 읽지 않을 처방')
+    await user.click(row.getByRole('button', { name: '씨암 규칙 넣기' }))
+    await user.type(row.getByRole('searchbox'), 'CT')
+    const put = await row.findByRole('button', { name: 'CT101 넣기' })
+    for (let turn = 1; turn <= 3; turn++) {
+      await user.click(put)
+      expect(document.activeElement, `${turn}번째`).toBe(row.getByRole('combobox', { name: '이 처방' }))
+    }
+    const codes = group('씨암 매출로 셀 코드')
+    await user.click(codes.getByRole('button', { name: '씨암 매출로 셀 코드 넣기' }))
+    await user.type(codes.getByRole('searchbox'), 'LA358')
+    expect((codes.getByRole('searchbox') as HTMLInputElement).value).toBe('LA358')
+    await user.click(await codes.findByRole('button', { name: 'LA358 넣기' }))
+    expect(document.activeElement).toBe(codes.getByRole('searchbox'))
+  })
+
+  it('AC-11413.6: 새 규칙을 적다가 그 줄 코드를 모두 뺐으면 그만둔 것으로 본다(코드를 다시 넣어도 저절로 열리지 않는다)', async () => {
+    const user = shown('carm', { picks: {}, amounts: amountsOf([], ['LA358']) })
+    const rules = () => group('씨암 읽지 않을 처방')
+    const codes = group('씨암 매출로 셀 코드')
+    await user.click(rules().getByRole('button', { name: '씨암 규칙 넣기' }))
+    expect(rules().getByRole('combobox', { name: '이 처방' })).toBeTruthy()
+    await user.click(codes.getByRole('button', { name: 'LA358 빼기' }))
+    expect(rules().getByText('코드를 고르면 규칙을 넣을 수 있어요')).toBeTruthy()
+    await user.click(codes.getByRole('button', { name: '씨암 매출로 셀 코드 넣기' }))
+    await user.type(codes.getByRole('searchbox'), 'LA272')
+    await user.click(await codes.findByRole('button', { name: 'LA272 넣기' }))
+    expect(rules().queryByRole('combobox')).toBeNull()
+    expect(document.activeElement).toBe(codes.getByRole('searchbox'))
   })
 
   it('AC-11413.6: 고를 코드가 하나뿐이면 저절로 골라져 있고, [빼기]로 그만둘 수 있다', async () => {

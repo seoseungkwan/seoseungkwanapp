@@ -218,7 +218,7 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 | `bit/BitListPanel.tsx` · `bit/useBitList.ts` · `bit/period.ts` | 기간 줄 · 세는 중 · 도우미 안내 · 오류. 훅 `useBitList({ call, ready, settings })`(통로는 열지 않고 받아 씀, 답 날짜가 부른 날과 다르면 `E-BRIDGE-BAD-REPLY`) → `{ phase, answers, stoppedAt, code, start(from,to), resume(), cancel() }` |
 | `uis/UisListPanel.tsx` · `uis/useUisFiles.ts` | 놓는 칸 · 읽은 것 · 받지 않은 줄 |
 | `list/ListView.tsx` · `list/ErpTable.tsx` · `list/useCopyCell.ts` · `list/saveExcel.ts` | 요약 · 확인할 것 · 표 · 빈 칸 까닭 · 복사 · 엑셀. `ListView({ list, madeAt, stale, onFill, excel })` |
-| `settings/SettingsPanel.tsx` · `settings/CodeLine.tsx` · `settings/Advanced.tsx` · `settings/sections.ts` | 코드 설정. `SettingsPanel({ emr, saved, firstTime, catalog, onSave, onDirty })` |
+| `settings/SettingsPanel.tsx` · `settings/CodeLine.tsx` · `settings/Rules.tsx`(매출 줄 · 읽지 않을 처방) · `settings/sections.ts` | 코드 설정. `SettingsPanel({ emr, saved, firstTime, catalog, onSave, onDirty })` |
 | `settings/useBitCatalog.ts` | `closing.codes` · `closing.findCodes` |
 | `fill/FillDialog.tsx` · `fill/useErpFill.ts` | [ERP에 채우기] 창(확인 · 연 뒤 · 도우미 없음) |
 

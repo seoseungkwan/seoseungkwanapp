@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { canRule, MAX_CODES, MAX_PREFIXES, MAX_RULES, MAX_WITH, ruleCodes } from '@/lib/erp/settings'
@@ -91,6 +91,8 @@ export function ExcludeLines({ group, listed, settings, onChange, source, nameOf
   const codes = ruleCodes(settings, group, listed)
   // 적는 중인 새 규칙의 '이 처방'('' = 아직 안 고름). null이면 새 규칙 칸이 없다
   const [fresh, setFresh] = useState<string | null>(null)
+  // 적는 중에 그 줄 코드를 모두 뺐으면 그만둔 것이다(코드를 다시 넣을 때 저절로 열려 자리를 가져가지 않게)
+  if (fresh !== null && codes.length === 0) setFresh(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const backToAdd = useRef(false)
   useEffect(() => {
@@ -132,7 +134,7 @@ export function ExcludeLines({ group, listed, settings, onChange, source, nameOf
           </Captioned>
         </div>
       ))}
-      {fresh !== null && codes.length > 0 && (
+      {fresh !== null && (
         <FreshRule
           name={name}
           codes={codes}
@@ -181,17 +183,12 @@ type FreshRuleProps = {
   finder: { source: FindSource; nameOf: (code: string) => string | null; open: boolean; onOpen: () => void; onClose: () => void }
 }
 function FreshRule({ name, codes, code, nameOf, onCode, onCancel, onWith, finder }: FreshRuleProps) {
-  const [missed, setMissed] = useState(false)
+  // 이 처방을 고르지 않고 같이 있을 처방을 넣은 횟수. 열 때와 그럴 때마다 고르는 칸으로 간다(수를 세야 거듭 눌러도 그때마다 간다)
+  const [missed, setMissed] = useState(0)
   const pick = useRef<HTMLSelectElement>(null)
   const id = useId()
-  // 이 처방을 고르지 않고 같이 있을 처방을 넣으면 [넣기]가 자리를 찾기 칸으로 옮긴 뒤라, 다 그린 다음 고르는 칸으로 돌린다
-  const toPick = useRef(true)
-  useEffect(() => {
-    if (!toPick.current) return
-    toPick.current = false
-    pick.current?.focus()
-  })
-  const problem = missed && code === ''
+  useEffect(() => pick.current?.focus(), [missed])
+  const problem = missed > 0 && code === ''
 
   return (
     <div className={CARD}>
@@ -231,9 +228,8 @@ function FreshRule({ name, codes, code, nameOf, onCode, onCancel, onWith, finder
           values={[]}
           not={code === '' ? undefined : code}
           onChange={(next) => {
-            if (code !== '') return onWith(code, next)
-            toPick.current = true
-            setMissed(true)
+            if (code !== '') onWith(code, next)
+            else setMissed(missed + 1)
           }}
           {...finder}
         />
