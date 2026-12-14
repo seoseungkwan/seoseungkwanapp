@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-fu-send",
-  "approved_at": "2026-12-14T19:47:32Z",
+  "approved_at": "2026-12-14T20:47:36Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "25181509bab5a69bc2d12a5ad742655024529f40755aa22873a456ea5fd25438",
+  "spec_sha256": "749f9bff5f334bf64c4748b8cf76d9798f59179e43d4be52d65bc859cfdd6abf",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -25,6 +25,7 @@
     "src/lib/bridge/**",
     "src/lib/bridge/*.test.ts",
     "src/lib/bridge/versions.ts",
+    "src/lib/demo/**",
     "src/lib/errors*.ts",
     "src/lib/kakao/**",
     "src/lib/kakao/reply.test.ts",

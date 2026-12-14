@@ -11,7 +11,7 @@
 
 ## TASK-2: 도우미 0.25.0
 - REQ: REQ-15003
-- AC: AC-15003.1, AC-15003.2, AC-15003.3, AC-15003.4
+- AC: AC-15003.1, AC-15003.2, AC-15003.3, AC-15003.4, AC-15003.6, AC-15003.7
 - Files: helper/**, src/lib/bridge/versions.ts, src/lib/bridge/*.test.ts
 - Tests: helper/tests/kakao-core.dotnet.test.ts, helper/tests/kakao-helper.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Kakao/**
 - TDD: required
@@ -25,7 +25,7 @@
 
 ## TASK-4: 명단 넷의 보내기 칸
 - REQ: REQ-15004, REQ-15005
-- AC: AC-15004.1, AC-15004.2, AC-15004.3, AC-15004.4, AC-15004.5, AC-15005.1, AC-15005.2, AC-15005.3, AC-15005.4
-- Files: src/components/patients/**, src/lib/patients/**, src/components/kakao/**, src/types/**
+- AC: AC-15004.1, AC-15004.2, AC-15004.3, AC-15004.4, AC-15004.5, AC-15004.6, AC-15005.1, AC-15005.2, AC-15005.3, AC-15005.4
+- Files: src/components/patients/**, src/lib/patients/**, src/components/kakao/**, src/types/**, src/lib/demo/**
 - Tests: src/lib/patients/kakaoSend.test.ts, src/components/patients/KakaoSendPanel.test.tsx, src/components/patients/*.test.tsx
 - TDD: required
