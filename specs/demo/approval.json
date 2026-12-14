@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T03:39:45Z",
+  "approved_at": "2026-12-14T03:45:12Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "bdb4abdc3c65ad4f97ecdc7579f77306c02d8d5e940073981cda165dcccedc2f",
+  "spec_sha256": "519aee429f96d8d6b38cfe37fbe001dc274ca54d00dfa1c0515e99001e69b58b",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -12,7 +12,7 @@
     "docs/UI_GUIDE.md",
     "e2e/demo.spec.ts",
     "next.config.ts",
-    "src/app/(demo)/demo/[...path]/page.tsx",
+    "src/app/(demo)/demo/*path*/page.tsx",
     "src/app/(demo)/demo/layout.test.tsx",
     "src/app/(demo)/demo/layout.tsx",
     "src/app/(demo)/demo/not-found.tsx",
