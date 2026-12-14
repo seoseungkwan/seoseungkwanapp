@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mediai-dx",
-  "approved_at": "2026-12-14T01:20:29Z",
+  "approved_at": "2026-12-14T01:32:53Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "dbdb52f57c8d85fbc3b72cadc1d6ab7b9d80b0fac244d1a7c9425253d2b4ee3b",
+  "spec_sha256": "27dc1eb84cdd73b6ca8f70e28459aee5f62002639d80b7671d92d15280fea2b6",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
