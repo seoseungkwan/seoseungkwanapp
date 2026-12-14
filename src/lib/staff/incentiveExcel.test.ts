@@ -130,6 +130,26 @@ describe('AC-13807.1: 첫 시트는 화면과 같은 표', () => {
 })
 
 describe('AC-13807.2: 둘째 시트는 계산 내역', () => {
+  it('AC-13807.1·AC-13807.2: 사람마다 그때 가격 · 항목이 다른 달은 없는 칸은 비우고, 금액은 그 사람 줄 가격으로 센다', () => {
+    const people = [
+      { staffId: 'lee', name: '이도윤', job: '물리치료사', incentives: [care('충격파', 's2', '2000타', 50_000, 10, 2), care('충격파', 'old', '5000타', 110_000, 10, 1)] },
+      { staffId: 'park', name: '박서연', job: '물리치료사', incentives: [care('충격파', 's2', '2000타', 60_000, 10, 3)] },
+    ]
+    const [first, detail] = incentiveBook({ ...INPUT, people }).sheets
+    expect(first.rows.slice(3, 7)).toEqual([
+      ['이름', '직종', '2000타 (건)', '5000타 (건)', '인센티브 (원)'],
+      ['이도윤', '물리치료사', 2, 1, 21_000],
+      ['박서연', '물리치료사', 3, null, 18_000],
+      ['합계', null, 5, 1, 39_000],
+    ])
+    expect(detail.rows.slice(1, 4).map((row) => [row[0], row[3], row[4], row[8]])).toEqual([
+      ['이도윤', '2000타', 50_000, 10_000],
+      ['이도윤', '5000타', 110_000, 11_000],
+      ['박서연', '2000타', 60_000, 18_000],
+    ])
+    expect([first.rows.at(-1)!.at(-1), detail.rows.at(-1)!.at(-1)]).toEqual([39_000, 39_000])
+  })
+
   it('AC-13807.2: 사람마다 항목 하나가 한 줄이고 합계가 첫 시트와 같다', () => {
     expect(incentiveBook(INPUT).sheets[1].rows).toEqual([
       ['이름', '직종', '구분', '항목', '가격 · 단가 (원)', '%', '건수', '매출 (원)', '인센티브 (원)'],
@@ -164,6 +184,17 @@ describe('AC-13807.3: 엑셀 칸', () => {
     expect(detail['E2']).toMatchObject({ t: 'n', v: 80_000, w: '80,000' })
     expect(detail['F2']).toMatchObject({ t: 'n', v: 7.5, w: '7.5' })
     expect(detail['I13']).toMatchObject({ t: 'n', v: 825_000, w: '825,000' })
+  })
+
+  it('AC-13807.3: 칸 너비는 가장 긴 머리 · 값이 들어가고, 제목 · 안내 줄 때문에 넓어지지 않는다', () => {
+    const wide = (text: string) => [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 0x2e80 ? 2 : 1), 0)
+    const book = incentiveBook(INPUT)
+    const file = incentiveWorkbook(book)
+    for (const { name, rows } of book.sheets) {
+      const widths = file.Sheets[name]['!cols']!.map((col) => col.wch!)
+      for (const row of rows.filter((r) => r.length > 1)) row.forEach((value, c) => expect(widths[c], `${name} ${value}`).toBeGreaterThanOrEqual(wide(typeof value === 'number' ? value.toLocaleString('en-US') : (value ?? ''))))
+    }
+    expect(file.Sheets['11월 인센티브']['!cols']![0].wch).toBeLessThan(wide(book.sheets[0].rows[0][0] as string))
   })
 
   it('AC-13807.3: 이름이 =로 시작해도 글자 칸이고 셈이 되지 않는다', () => {

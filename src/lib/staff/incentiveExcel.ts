@@ -93,6 +93,9 @@ export function incentiveBook(input: IncentiveExcelInput): IncentiveBook {
   }
 }
 
+/** 글 너비(반각 글자 수). 한글은 두 글자 폭 */
+const widthOf = (value: Cell) => [...(typeof value === 'number' ? value.toLocaleString('en-US') : (value ?? ''))].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 0x2e80 ? 2 : 1), 0)
+
 /** 엑셀 통: 숫자 칸은 천 단위 쉼표 모양(%는 소수가 보이게 그대로), 글자는 글자 칸 그대로(aoa_to_sheet는 '='로 시작해도 셈으로 바꾸지 않는다) */
 export function incentiveWorkbook(book: IncentiveBook): XLSX.WorkBook {
   const file = XLSX.utils.book_new()
@@ -104,8 +107,9 @@ export function incentiveWorkbook(book: IncentiveBook): XLSX.WorkBook {
         if (typeof value === 'number' && c !== percentAt) (sheet[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject).z = NUMBER_FORMAT
       }),
     )
-    const columns = Math.max(...rows.map((row) => row.length))
-    sheet['!cols'] = Array.from({ length: columns }, () => ({ wch: 16 }))
+    const wide = rows.filter((row) => row.length > 1) // 제목 · 안내 줄(칸 하나)은 옆 빈 칸으로 이어져 보인다
+    const columns = Math.max(...wide.map((row) => row.length))
+    sheet['!cols'] = Array.from({ length: columns }, (_, c) => ({ wch: Math.max(...wide.map((row) => widthOf(row[c] ?? null))) + 2 }))
     XLSX.utils.book_append_sheet(file, sheet, name)
   }
   return file

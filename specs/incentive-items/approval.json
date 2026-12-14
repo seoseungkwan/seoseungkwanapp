@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "incentive-items",
-  "approved_at": "2026-12-14T09:40:29Z",
+  "approved_at": "2026-12-14T09:48:51Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "791744adb87c28c135a536ccde27ea32fb4542cb9146acc88261026f2ea42746",
+  "spec_sha256": "676c3b446b326d4a059cbb5f7215dce926033f223bfadbaa7ba1570b064ac56d",
   "scope": [
     "docs/ADR.md",
     "docs/UI_GUIDE.md",
