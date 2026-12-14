@@ -29,7 +29,7 @@ IncentiveEntry += { itemId?: string; group?: string } // priced 줄에만 있다
 - `usePayData`: 항목 표도 함께 읽는다(`data.care`), `saveCare`.
 - `IncentivePart`: 치료 표들 → 사람별 합계 → 지금 있던 표. 치료 표는 새 파일 `CareTables.tsx`, 고치기는 `CareEditor.tsx`.
 - 맞추기는 저장 층을 새로 만들지 않고 그달 줄마다 `saveLine`을 부른다.
-- 막기: `RulesEditor`와 같은 본(저장 중 + 새 목록이 올 때까지).
+- 저장 차례: 표가 한 칸(JSON)이라 `RulesEditor`처럼 막지 않고 급여 줄(`saveLine`)과 같은 본으로 한다 — 화면 값을 바로 바꾸고(그달부터의 줄도 `applyCare`), 저장은 하나씩, 밀린 것은 마지막 표만. 다시 읽기와 급여 줄 저장은 항목 저장이 끝난 뒤에 한다.
 
 ## 5. 명세서 (TASK-5)
 - `entryText`에 `priced`. 작은 글이 10줄을 넘으면 치료 줄을 종류마다 한 줄로.
