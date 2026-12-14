@@ -253,13 +253,13 @@ const ENDED = only('이지|이고|임|음|고')
 /** 글 끝에 홀로 놓이면 꾸밀 것이 없는 말(요일별 매출 명가) */
 const AT_END = only('가나|명가|별|별이|원|달|해')
 /** '많이 하나'의 하나는 묻는 말이다 */
-const HOW = /(?:많이|얼마나|자주|주로|보통|잘|제일|가장|더|덜|[건번회를을])$/
+const HOW = /(?:많이|얼마나|자주|주로|보통|잘|제일|가장|더|덜|[건번회를을고])$/
 
 const CARE_WORDS = '(?:체외)?(?:주사|도수|충격파|블[록럭]|물리치료|치료|처방|재활|수액|시술)'
 const CARE_ONLY = only(CARE_WORDS)
 /** '주사랑 도수'의 랑은 토씨이고, '주사랑 매출' · '주사랑에서'의 주사랑은 이름이다 */
 const CARE_AND = new RegExp(`^[가-힣]{0,4}?${CARE_WORDS}랑(${JOSA})?$`)
-const CARE_NEXT = starts(`${CARE_WORDS}|물리|함께|같이|비교|프롤로|증식|신경|관절|인대|연골|영양|운동|견인|약|진찰|진료|[A-Za-z]`)
+const CARE_NEXT = starts(`${CARE_WORDS}|물리|함께|같이|비교|프롤로|증식|신경|관절|인대|연골|영양|운동|견인|약|진찰|진료|다음|주로|[A-Za-z]`)
 /** 도수하는 환자 · 도수하는 원장님 */
 const CARE_DOING = only(`${CARE_WORDS}잘?(?:하는|받는|맞는|놓는|보는)`)
 const CARE_DOER = starts(`${DOCTOR}|의사(?!\\s?별)|${WHENEVER}|곳`)
