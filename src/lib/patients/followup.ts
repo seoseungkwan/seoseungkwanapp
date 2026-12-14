@@ -1,4 +1,5 @@
 import { addDays, compareYmd, diffDays, isYmd, weekdayOf } from '@/lib/analytics/dates'
+import { CHART_WORDS_DEFAULT, type ChartWords } from './injections'
 import { PatientsSourceError } from './sourceError'
 import type {
   ChartVisit,
@@ -22,6 +23,7 @@ export type { ChartVisit, FuNext } from '@/types/patients'
 //  - 원본이 화면 칸·전역 값(document.getElementById·phoneMap·visits)에서 읽던 것은 인자로 받는다
 //  - 해가 네 자리를 넘거나 NaN인 날은 날짜 없음으로 친다(dayAfter)
 // 원본과 같은지는 goldenFollowup.test.ts가 원본 결과(fixtures/patients/golden)와 견준다. 원본에 없는 표현을 새로 읽지 않는다.
+// 병원이 정한 주사 이름 · 회차(injections.ts ChartWords)는 aragan · parseFU · visitKind의 마지막 인자로만 받는다. 주지 않으면 원본 그대로다(specs/plan-count).
 // 물리치료만 받은 날 · '이틀뒤' · 날짜가 둘인 글처럼 원본이 빠뜨리는 것은 nextOrder.ts가 차트 전체를 보고 보탠다(specs/patients-keep-next).
 
 // ── 정규식(원본 그대로) ───────────────────────────────────
@@ -37,10 +39,6 @@ const INJ_EX_RE = /주사\s*합|차주사|주사\s*고려|주사합니다|재내
 // 적어 둔 날짜: 10.17 · 10/19 · 10월 17일
 const WRITTEN_RE = /(?<![0-9A-Za-z./])(\d{1,2})\s*(?:[./]\s*(\d{1,2})(?![0-9./])|월\s*(\d{1,2})\s*일)/g
 const SCORE_BEFORE_RE = /(?:VAS|NRS|pain|통증|점수)\s*[:=]?\s*$/i
-
-// 아라간(연골주사): 1차 → 1주 뒤 2차, 2차 → 1주 뒤 3차. 3차는 마지막이라 잡지 않는다
-const ARAGAN_RE = /아라간|아르간|artrogen/i
-const ARAGAN_LAST = 3
 
 // 부위(의학용어·약어 → 한글). 위 규칙이 먼저 나온다. 원본은 /gi + lastIndex=0으로 썼다(g 없이 test와 같다)
 export const SITE_RULES: readonly (readonly [RegExp, string])[] = [
@@ -230,7 +228,7 @@ function instructionDate(visitDate: string, t: string): { date: string | null; l
   return { date: null, label: null }
 }
 
-export function parseFU(visitDate: string, lines: readonly string[]): FuNext {
+export function parseFU(visitDate: string, lines: readonly string[], rounds: ChartWords['rounds'] = CHART_WORDS_DEFAULT.rounds): FuNext {
   for (const raw of lines) {
     const t = String(raw).trim()
     if (!t) continue
@@ -240,7 +238,7 @@ export function parseFU(visitDate: string, lines: readonly string[]): FuNext {
     if (date === null && label === null) continue
     return { dateStr: label ?? fmtY(date!), sortDate: date, kind: cond ? '조건부' : '예정', evidence: t }
   }
-  const ar = aragan(visitDate, lines)
+  const ar = aragan(visitDate, lines, rounds)
   if (ar) return ar
   for (const raw of lines) {
     const t = String(raw).trim()
@@ -249,13 +247,23 @@ export function parseFU(visitDate: string, lines: readonly string[]): FuNext {
   return { dateStr: '', sortDate: null, kind: '', evidence: '' }
 }
 
-// 날짜 지시가 없을 때 아라간 회차로 다음 날짜(+7일). 원본 반환 모양 그대로(없으면 null)
-export function aragan(visitDate: string, lines: readonly string[]): FuNext | null {
+// 날짜 지시가 없을 때 주사 회차로 다음 날짜. 원본은 아라간(연골주사)뿐이었다: 1차 → 1주 뒤 2차, 2차 → 1주 뒤 3차, 3차는 마지막이라 없음.
+// 병원이 정한 주사가 여럿이면 가장 이른 날(같으면 먼저 정한 것). 원본 반환 모양 그대로(없으면 null)
+export function aragan(visitDate: string, lines: readonly string[], rounds: ChartWords['rounds'] = CHART_WORDS_DEFAULT.rounds): FuNext | null {
+  let first: FuNext | null = null
+  for (const rule of rounds) {
+    const next = nextRound(visitDate, lines, rule)
+    if (next && (!first || next.sortDate! < first.sortDate!)) first = next
+  }
+  return first
+}
+
+function nextRound(visitDate: string, lines: readonly string[], { re, times, gapDays }: ChartWords['rounds'][number]): FuNext | null {
   let round = 0
   let src = ''
   for (const raw of lines) {
     const t = String(raw).trim()
-    if (!t || !ARAGAN_RE.test(t)) continue
+    if (!t || !re.test(t)) continue
     const m = t.match(/([1-9])\s*차/)
     if (!m) continue
     const n = Number(m[1])
@@ -264,10 +272,11 @@ export function aragan(visitDate: string, lines: readonly string[]): FuNext | nu
       src = t
     }
   }
-  if (!round || round >= ARAGAN_LAST) return null
-  const d = dayAfter(visitDate, 7)
+  if (!round || round >= times) return null
+  const d = dayAfter(visitDate, gapDays)
   if (!d) return null
-  return { dateStr: fmtY(d), sortDate: d, kind: '예정', evidence: `${src} → 1주뒤 ${round + 1}차주사 (자동)` }
+  const gap = gapDays % 7 === 0 ? `${gapDays / 7}주` : `${gapDays}일`
+  return { dateStr: fmtY(d), sortDate: d, kind: '예정', evidence: `${src} → ${gap}뒤 ${round + 1}차주사 (자동)` }
 }
 
 export function extractTx(lines: readonly string[]): string {
@@ -290,9 +299,12 @@ export function extractSite(lines: readonly string[]): string {
   return found.slice(0, 3).join(' · ')
 }
 
-export function visitKind(v: { next: FuNext }): VisitKind {
+// 이미 가른 줄(next.visit)은 그대로, 병원이 정한 이름이 있으면 아라간처럼 주사다
+export function visitKind(v: { next: FuNext }, words: ChartWords = CHART_WORDS_DEFAULT): VisitKind {
+  if (v.next?.visit) return v.next.visit
   const ev = (v.next && v.next.evidence) || ''
   if (!ev) return 'F/U'
+  if (words.inject?.test(ev)) return '주사'
   if (INJECT_RE.test(ev)) return NOT_INJ_RE.test(ev) && !/주사|아라간/.test(ev) ? 'F/U' : '주사'
   return ROUND_RE.test(ev) && !NOT_INJ_RE.test(ev) ? '주사' : 'F/U'
 }

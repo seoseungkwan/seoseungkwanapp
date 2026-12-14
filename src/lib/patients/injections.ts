@@ -147,8 +147,8 @@ function wordSource(word: string): string {
   return `${/^[A-Za-z]/.test(word) ? '(?<![A-Za-z])' : ''}${letters.join('\\s{0,2}')}${/[A-Za-z]$/.test(word) ? '(?![A-Za-z])' : ''}`
 }
 const anyOf = (words: readonly string[]) => words.map(wordSource).join('|')
-// '비타민D 검사' · '비타민D 수치 확인'은 주사가 아니다
-const NOT_SHOT = '(?!\\s{0,3}(?:검사|수치|결과|level|lab))'
+// '비타민D 검사' · '비타민D 수치 확인' · '비타민D 부족'은 주사가 아니다
+const NOT_SHOT = '(?!\\s{0,3}(?:검사|수치|결과|부족|결핍|level|lab))'
 
 /** 켠 주사의 차트 이름으로 만든 낱말 */
 export function wordsOf(items: readonly InjectionItem[]): ChartWords {

@@ -114,6 +114,8 @@ export type UndecidedRow = {
   nextLabel: string
   evidence: string
   revisit?: boolean
+  /** 병원이 정한 차트 낱말로 가른 종류(spec plan-count AC-14902.4). 정한 낱말이 없으면 없다 */
+  visitKind?: VisitKind
 }
 export type FollowupView = {
   read: { from: string; to: string }
@@ -382,7 +384,7 @@ export type ListViewMessage =
 export type PatientsWorkerMessage =
   // past: 명단을 먼저 보인 뒤 뒤에서 더 읽을 F/U 조각(AC-14905.1)
   | { type: 'plan'; followup: PatientsRange[]; recall: PatientsRange[] | null; past?: PatientsRange[]; code?: string }
-  | { type: 'past'; from: string; to: string; ok: boolean; code?: string }
+  | { type: 'past'; id?: string | null; from: string; to: string; ok: boolean; code?: string }
   // need: 이 답을 다 만들려면 더 읽어야 할 조각(오래된 것부터). 자료가 다 있는 달만 months에 든다(AC-14906.5)
   | { type: 'expected'; ask: number; ok: true; today: string; months: MonthExpect[]; need: PatientsRange[] }
   | { type: 'expected'; ask: number; ok: false; code: string }

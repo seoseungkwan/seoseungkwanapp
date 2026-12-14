@@ -1,9 +1,10 @@
-import { addDays, isYmd } from '@/lib/analytics/dates'
+import { addDays, compareYmd, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isRecord } from '@/lib/bridge/protocol'
 import { baseDate, passFilters, pasteRows, phoneColumn, phoneOf, preparePhones, prepareSchedule, scheduleRows, undecidedRows, visitKind } from '@/lib/patients/followup'
+import { CHART_WORDS_DEFAULT, type ChartWords } from '@/lib/patients/injections'
 import { pickOrders } from '@/lib/patients/nextOrder'
 import { lapsedPaste, lapsedView } from '@/lib/patients/lapsed'
-import { ingestRecall, prepareRx, recallCompute, recallCopyLines, recallCoverage, recallPhones, recallSelect, recallStatus, validateHistory } from '@/lib/patients/recall'
+import { askedOf, ingestRecall, prepareRx, recallCompute, recallCopyLines, recallCoverage, recallPhones, recallSelect, recallStatus, validateHistory } from '@/lib/patients/recall'
 import type { RecallItem, RecallRule } from '@/lib/patients/recall'
 import { copyRows, countOn, firstPick, missed, missedPaste, missedRange, reservationPaste, upcoming } from '@/lib/patients/reservations'
 import type * as ExcelLib from '@/lib/patients/excel'
@@ -200,7 +201,7 @@ function gcalDayOf(inner: string): string | null {
 }
 
 // F/U(f|)·정기 주사(r|): 보기 모양이 있는 종류는 그 보기 모양의 줄 열쇠에 있는 표시만 남긴다. 보기 모양이 없는 종류는 그대로.
-// 날짜로 지우지 않는다(연락한 환자가 '미연락'으로 돌아온다, AC-604.7).
+// 날짜로 지우지 않는다(연락한 환자가 '미연락'으로 돌아온다, AC-604.7). F/U 보기 모양은 92일을 다 읽은 것(full)만 준다(handler, spec plan-count AC-14905.4).
 // 예약(s|)은 예약 날이 오늘−31일보다 앞이면 지운다(오늘을 모르면 그대로). 장기 미방문(l|)은 읽은 명단(lapsed)이 있으면 그 명단의 열쇠만 남긴다(AC-2806.4).
 // 리비짓에 넣음(v|, AC-9606.8): 안쪽이 f|면 F/U 보기 모양의 줄·날짜 미정 줄에, r|면 정기 주사 보기 모양의 줄에 있어야 남는다.
 // 안쪽이 g|(구글 예약 명단, spec revisit-gcal AC-9007.4)면 그 예약 날이 오늘−31일보다 앞일 때만 지운다(날짜 모양이 아니거나 오늘을 모르면 그대로).
@@ -269,12 +270,36 @@ export function followupPhones(pieces: readonly TargetsTables[]): Record<string,
   return preparePhones(joinTables(pieces.map((piece) => piece.rx)), true).map
 }
 
-export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, today: string): FollowupView {
-  const read = { from: addDays(today, 1 - FOLLOWUP_DAYS), to: today }
+/** 조각에서 읽은 내원(날짜 차례)과 전화 */
+export type ContactVisits = { visits: ChartVisit[]; phones: { map: Readonly<Record<string, string>>; loaded: boolean } }
+
+export function readVisits(pieces: readonly TargetsTables[]): ContactVisits {
   const { visits } = scheduleOf(joinTables(pieces.map((piece) => piece.chart)))
-  const orders = pickOrders(visits, today) // 마지막 내원만이 아니라 차트 전체에서 남은 예정(specs/patients-keep-next)
-  const phones = preparePhones(joinTables(pieces.map((piece) => piece.rx)), true)
-  const base = baseDate(visits)
+  const { map, loaded } = preparePhones(joinTables(pieces.map((piece) => piece.rx)), true)
+  return { visits, phones: { map, loaded } }
+}
+
+/** 기간이 다른 조각들의 내원을 날짜 차례 하나로 */
+export const joinVisits = (parts: readonly ContactVisits[]): ChartVisit[] => parts.flatMap((part) => part.visits).sort((a, b) => compareYmd(a.date, b.date))
+
+/** 전화는 최근 것이 먼저이고 없는 분만 지난 조각에서 채운다. 따로 읽은 사이 번호를 고쳤어도 멈추지 않는다. past는 오래된 것부터 */
+export function joinPhones(recent: ContactVisits, past: readonly ContactVisits[]): Record<string, string> {
+  const phones = newTable()
+  for (const { map } of [...past.map((part) => part.phones), recent.phones]) for (const chart of Object.keys(map)) if (map[chart]) phones[chart] = map[chart]
+  return phones
+}
+
+export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, today: string, words: ChartWords = CHART_WORDS_DEFAULT): FollowupView {
+  return followupView(readVisits(pieces), marks, today, words)
+}
+
+// 읽은 내원 → F/U 보기 모양. past(31~92일 전, 오래된 것부터)를 주면 거기서 온 것은 오늘부터의 확실한 예정만 더한다(spec plan-count AC-14905.2)
+export function followupView(recent: ContactVisits, marks: Marks, today: string, words: ChartWords, past: readonly ContactVisits[] | null = null): FollowupView {
+  const read = { from: addDays(today, 1 - FOLLOWUP_DAYS), to: today }
+  // 마지막 내원만이 아니라 차트 전체에서 남은 예정(specs/patients-keep-next)
+  const orders = past ? pickOrders(joinVisits([...past, recent]), today, words, read.from) : pickOrders(recent.visits, today, words)
+  const phones = { map: past ? joinPhones(recent, past) : recent.phones.map, loaded: recent.phones.loaded }
+  const base = baseDate(recent.visits)
   // 고르기는 화면 값으로 filterFollowup이 한다. 보기 모양에는 조건부·지난 예정까지 다 둔다(건수는 고르기와 상관없이 센다)
   const rows = scheduleRows(orders.dated, { includeCond: true, includePast: true, base }).map((v): FollowupRow => {
     const next = v.next.sortDate as string
@@ -288,7 +313,7 @@ export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, to
       next,
       nextLabel: v.next.dateStr,
       plan: v.next.kind as FollowupRow['plan'],
-      visitKind: visitKind(v),
+      visitKind: visitKind(v, words),
       site: v.site,
       tx: v.tx,
       evidence: v.next.evidence,
@@ -307,12 +332,13 @@ export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, to
       nextLabel: v.next.dateStr,
       evidence: v.next.evidence,
       revisit: hasRevisit(marks, key),
+      ...(words.inject ? { visitKind: visitKind(v, words) } : {}),
     }
   })
-  return { read, base, rows, undecided, phoneLoaded: phones.loaded, marksLoaded: true }
+  return { read, base, rows, undecided, phoneLoaded: phones.loaded, marksLoaded: true, ...(past ? { full: true } : {}) }
 }
 
-// 보기 모양 줄 → 원본 함수(scheduleRows·passFilters·pasteRows)가 읽는 내원 모양
+// 보기 모양 줄 → 원본 함수(scheduleRows·passFilters·pasteRows)가 읽는 내원 모양. 종류는 이미 가른 것을 쓴다(병원이 정한 낱말을 다시 묻지 않는다)
 const visitOfRow = (row: FollowupRow): ChartVisit => ({
   visitNo: '',
   chart: row.chart,
@@ -320,7 +346,7 @@ const visitOfRow = (row: FollowupRow): ChartVisit => ({
   date: row.lastVisit,
   recordedAt: '',
   lines: [],
-  next: { dateStr: row.nextLabel, sortDate: row.next, kind: row.plan, evidence: row.evidence },
+  next: { dateStr: row.nextLabel, sortDate: row.next, kind: row.plan, evidence: row.evidence, visit: row.visitKind },
   tx: row.tx,
   site: row.site,
 })
@@ -331,7 +357,7 @@ const visitOfUndecided = (row: UndecidedRow): ChartVisit => ({
   date: row.lastVisit,
   recordedAt: '',
   lines: [],
-  next: { dateStr: row.nextLabel, sortDate: null, kind: '', evidence: row.evidence },
+  next: { dateStr: row.nextLabel, sortDate: null, kind: '', evidence: row.evidence, visit: row.visitKind },
   tx: '',
   site: '',
 })
@@ -371,9 +397,11 @@ export function filterFollowup(view: FollowupView, f: FollowupFilters): { rows: 
 
 // ── 정기 주사 ───────────────────────────────────────────
 
-// 달 조각을 쌓인 기록에 합친다. 꺼 둔 규칙의 코드도 쌓는다(원본 ingest와 같다)
+// 달 조각을 쌓인 기록에 합친다. 꺼 둔 규칙의 코드도 쌓는다(원본 ingest와 같다).
+// pieces는 그 차례에 읽기로 한 것 모두(오래된 것부터)여야 한다: 다 합친 뒤에만 모은 코드와 처음 날(asked)을 새로 적는다(spec plan-count AC-14904.3)
 export function mergeRecall(history: RecallHistory, pieces: readonly (TargetsTables & { range: Range })[], rules: readonly RecallRule[], today: string): RecallHistory {
-  const codes = rules.flatMap((rule) => rule.codes)
+  if (!pieces.length) return history
+  const codes = [...new Set(rules.flatMap((rule) => rule.codes))].sort()
   let merged = history
   for (const { range, chart, rx } of pieces) {
     merged = ingestRecall(
@@ -383,7 +411,11 @@ export function mergeRecall(history: RecallHistory, pieces: readonly (TargetsTab
       today,
     )
   }
-  return merged
+  // 이어 읽었으면 앞의 처음 날이 그대로고, 코드가 늘어 처음부터 읽었으면 이번에 읽은 첫날이다(그 앞에는 새 코드가 없다)
+  const first = pieces[0].range.from
+  const before = askedOf(history)
+  const isContinued = before !== null && codes.every((code) => before.codes.includes(code))
+  return { ...merged, asked: { codes, from: isContinued && before.from < first ? before.from : first } }
 }
 
 export function buildRecall(

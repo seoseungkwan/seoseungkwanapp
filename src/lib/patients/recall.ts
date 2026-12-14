@@ -1,5 +1,6 @@
 import { addMonthsToDay, compareYmd, diffDays, isYmd } from '@/lib/analytics/dates'
 import { dateKey } from './followup'
+import { INJECTION_CODES_MAX, INJECTIONS_MAX } from './injections'
 import { PatientsSourceError } from './sourceError'
 import type { ChartVisit, RecallCoverage, RecallHistory, RecallRecord } from '@/types/patients'
 
@@ -9,7 +10,7 @@ export type { RecallHistory, RecallRecord } from '@/types/patients'
 // 줄은 원본 그대로 두고 바꾼 것은 여섯뿐이다:
 //  - 원본의 Date 값은 'YYYY-MM-DD' 글자로, 달 더하기는 lib/analytics/dates.ts로(한국 날짜, 결과는 원본과 같다)
 //  - 원본이 전역 값(rules·history·phoneOf)에서 읽던 것은 인자로 받고, '오늘'도 인자로 받는다
-//  - 원본에 없는 readThrough(마지막으로 읽은 날)를 더했다
+//  - 원본에 없는 readThrough(마지막으로 읽은 날)와 asked(다 읽은 코드와 처음 읽은 날)를 더했다
 //  - 쓸 수 없는 예정일은 날짜 없음으로 친다(dueAfter)
 //  - 원본이 멈추는 곳의 오류는 E-PATIENTS-SOURCE다(환자 값 없이 정해 둔 이유만)
 //  - 전화 표는 그 표의 값만 읽는다(phoneIn, 객체 원형의 값을 전화로 읽지 않는다)
@@ -131,10 +132,27 @@ function validRecord(value: unknown): value is RecallRecord {
   )
 }
 
+type Asked = NonNullable<RecallHistory['asked']>
+const ASKED_CODES_MAX = INJECTIONS_MAX * INJECTION_CODES_MAX
+// 이 칸이 생기기 전의 저장은 이 두 코드만 모았다
+const OLD_CODES = ['A49', 'A32']
+
+// 이 기록이 빠짐없이 모은 코드와 그 처음 날(spec plan-count AC-14904.3). 아직 읽은 적이 없으면 null
+export const askedOf = (history: RecallHistory): Asked | null => history.asked ?? (history.from === null ? null : { codes: OLD_CODES, from: history.from })
+
+function readAsked(value: unknown): Asked {
+  const v = value as { codes?: unknown; from?: unknown } | null
+  if (!v || typeof v !== 'object' || !isDay(v.from) || !Array.isArray(v.codes) || v.codes.length > ASKED_CODES_MAX || !v.codes.every((code) => typeof code === 'string' && CODE_RE.test(code))) {
+    throw new PatientsSourceError('row-unreadable')
+  }
+  return { codes: [...(v.codes as string[])], from: v.from }
+}
+
 // 저장해 둔 기록 읽기. 전체 모양이 틀리면 원본처럼 멈추고, 기록 하나가 이상하면 그 기록만 뺀다.
-// readThrough는 원본에 없는 칸이라 이상해도 멈추지 않고 처음 읽는 것(null)으로 친다
+// readThrough는 원본에 없는 칸이라 이상해도 멈추지 않고 처음 읽는 것(null)으로 친다.
+// asked는 모양이 틀리면 멈춘다: 옛 코드만 모은 것으로 치면 모으지 않은 코드를 모은 줄 알고 이어 읽는다
 export function validateHistory(value: unknown): RecallHistory {
-  const v = value as { from?: unknown; readThrough?: unknown; records?: unknown } | null | undefined
+  const v = value as { from?: unknown; readThrough?: unknown; records?: unknown; asked?: unknown } | null | undefined
   if (!v || typeof v !== 'object' || !Array.isArray(v.records) || v.records.length > MAX_RECORDS || (v.from !== null && !isDay(v.from))) {
     throw new PatientsSourceError('row-unreadable')
   }
@@ -149,6 +167,7 @@ export function validateHistory(value: unknown): RecallHistory {
       text: r.text,
       phone: r.phone,
     })),
+    ...(v.asked === undefined ? {} : { asked: readAsked(v.asked) }),
   }
 }
 
@@ -157,7 +176,7 @@ const phoneIn = (phones: Readonly<Record<string, string>>, chart: string) =>
   Object.prototype.hasOwnProperty.call(phones, chart) ? phones[chart] : ''
 
 // 새로 읽은 한 달을 기록에 합친다: 그 기간의 예전 기록은 새것으로 바꾸고(정정 반영), 36개월 지난 기록은 지우고, 50,000건을 넘으면 최근 것만 남긴다.
-// codes는 꺼 둔 규칙을 포함한 모든 규칙의 코드다
+// codes는 꺼 둔 규칙을 포함한 모든 규칙의 코드다. asked는 싣지 않는다(조각을 다 합친 뒤 mergeRecall이 적는다)
 export function ingestRecall(
   history: RecallHistory,
   piece: { visits: ChartVisit[]; rx: Map<string, Set<string>>; phones: Record<string, string>; from: string; to: string },
