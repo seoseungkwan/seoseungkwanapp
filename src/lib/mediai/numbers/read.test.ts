@@ -501,6 +501,46 @@ describe('AC-13401.5: 모르는 말은 어디에 붙여 적어도 숫자를 말�
   })
 })
 
+// 의원 이름은 흔한 말로 짓는다. 군말(본 · 온 · 다)이나 신환 · 접수로 읽고 버리면 물은 병원이 아닌 자기 병원 숫자를 답하게 된다
+describe('AC-13401.5: 흔한 말로 지은 모르는 병원 이름도 버리지 않는다', () => {
+  const NAMES =
+    '하나 본 온 참 큰 한 다 좋은 조은 나은 바른 올바른 바로 늘봄 튼튼 든든한 편한 주사랑 도수랑 손사랑 참사랑 사랑의 미래 세란 연세 서울 부산 강남 노원 신화 제일 모두 모두의 함께 같이 한결같이 다온 가온 나온 이음 이지 이룸 나라 나눔 희망 열린 으뜸 한마음 두손 본브릿지 예손 손 발 뼈 척추 관절 통증없는 잘보는 다시봄 걷는 별 별이 달 달빛 하늘 나무 명가 명인 성모 삼성 현대 중앙 시민 대한 한국 동네 우리들 이웃 자생 보고 받은 다녀간 원 오른 하루 실버'.split(
+      ' ',
+    )
+  const OWN: AskHospital = { id: 'x', name: '가람솔정형외과의원', mine: true }
+  const OTHER: AskHospital = { id: 'y', name: '새터말재활의학과의원', mine: false }
+  const answered = (frames: readonly string[], names: readonly string[] = NAMES) =>
+    names.flatMap((name) => frames.map((frame) => frame.replace('N', name))).filter((text) => [readNumbers(text, { today: TODAY, hospitals: [OWN, OTHER] }), readNumbers(text, { today: TODAY, hospitals: [{ ...OWN, id: null }] })].some((one) => one?.kind === 'ask'))
+
+  it('AC-13401.5: 이름만 앞이나 뒤에 적음', () => {
+    expect(answered(['N 어제 환자 몇 명', 'N 지난달 매출', 'N 어제 매출 얼마야', 'N에서 지난달 매출 얼마야'])).toEqual([])
+    expect(answered(['지난달 매출 N', '어제 환자 몇 명 N'], ['하나', '본', '온', '좋은', '이음', '대한', '큰', '주사랑', '미래', '연세', '나온'])).toEqual([])
+  }, 120_000)
+  it('AC-13401.5: 병원 · 의원 · 진료과를 붙이거나 띄어 적음', () => {
+    const kinds = ['의원', '병원', '정형외과'].flatMap((kind) => [kind, ` ${kind}`])
+    expect(answered(kinds.flatMap((kind) => [`N${kind} 어제 환자 몇 명`, `지난달 N${kind} 매출`, `N${kind}에서 지난달 매출 얼마야`, `지난달 매출 N${kind}`]))).toEqual([])
+    expect(answered(['의원', '병원', '정형외과'].flatMap((kind) => [`N${kind} 어제 환자 몇 명`, `지난달 N${kind} 매출`]), ['신환', '새환자', '접수', '평균', '초진', '진료', '많이'])).toEqual([])
+    expect(answered(['N의원 어제 매출', 'N정형외과 매출', 'N의원 환자 몇 명 왔어'], ['오늘', '내일', '매일'])).toEqual([])
+  }, 120_000)
+  it('AC-13401.5: 등록된 병원이면 그 병원 숫자다', () => {
+    const hana: AskHospital = { id: 'h', name: '하나정형외과의원', mine: false }
+    const bon: AskHospital = { id: 'b', name: '본정형외과의원', mine: false }
+    const today: AskHospital = { id: 't', name: '오늘정형외과의원', mine: false }
+    const hospitals = [OWN, hana, bon, today]
+    for (const [text, hospital] of [['하나 지난달 매출', hana], ['하나정형외과 지난달 매출', hana], ['본정형외과 지난달 매출', bon], ['본 정형외과 지난달 매출', bon], ['오늘정형외과 지난달 매출', today]] as const)
+      expect(admin(text, hospitals), text).toEqual(ask([hospital], ['revenue'], '2026-11-01', '2026-11-30'))
+  })
+  it.each(['우리 병원', '우리병원', '우리의원', '저희 병원', '내 병원', '본원', '우리', '저희', '우리 정형외과', '병원', '이 병원'])('AC-13401.5: %s은 그대로 자기 병원이다', (ours) => {
+    expect(admin(`${ours} 지난달 매출`, [OWN, OTHER])).toEqual(ours === '이 병원' ? cannot('‘이’는') : ask([OWN], ['revenue'], '2026-11-01', '2026-11-30'))
+  })
+  it.each(['어제 온 환자 몇 명', '어제 본 환자 수', '지난달 본 신환 몇 명', '어제 다녀간 사람 몇 명', '어제 나온 매출', '어제 하루 매출', '하루 평균 환자 몇 명 지난달', '어제 환자 모두 몇 명', '어제 다 합쳐서 몇 명', '그럼 어제 매출은', '지난달 환자 몇 명이지'])(
+    'AC-13401.5: 꾸미는 말로 쓴 글은 그대로 답한다 — %s',
+    (text) => {
+      expect(admin(text, [OWN, OTHER])).toMatchObject({ kind: 'ask', hospitals: [OWN] })
+    },
+  )
+})
+
 describe('AC-13401.6: 메뉴얼을 묻는 글은 가로채지 않는다', () => {
   const MANUAL = [
     '신환 오면 어떻게 접수해요',

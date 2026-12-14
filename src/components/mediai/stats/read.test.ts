@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { BOARD_ITEMS, BOARD_TABS, itemById } from '@/components/stats/board/registry'
 import { readNumbers } from '@/lib/mediai/numbers/read'
 import type { AskHospital } from '@/lib/mediai/numbers/types'
+import type { ItemId } from '@/types/statsBoard'
 import { COMMON, NOT_STATS } from './fixtures/common'
 import { greets, readStats } from './read'
 import type { StatsAsk, StatsRead } from './types'
@@ -87,7 +88,7 @@ describe('AC-13501.2: 흔히 묻는 말', () => {
   it.each<[string, string, string[]]>([
     ['지난달 도수 매출 얼마', 'c4', ['도수']],
     ['지난달 도수 몇 건', 'c45', ['도수']],
-    ['지난달 MT200 몇 건', 'c45', ['MT200']],
+    ['지난달 MT200 몇 건', 'c43', ['MT200']],
     ['지난달 MT200 매출', 'c1', ['MT200']],
     ['지난달 도수치료 30분 몇 건', 'c45', ['도수치료 30분']],
     ['지난달 관절주사 몇 건', 'c45', ['관절주사']],
@@ -106,7 +107,6 @@ describe('AC-13501.2: 흔히 묻는 말', () => {
     ['지난달 허리 환자 몇 명', 'c48', ['허리']],
     ['지난달 여자 환자 몇 명', 'c79', []],
     ['지난달 도수 예약 몇 건', 'c94', ['도수']],
-    ['지난달 오후 3시 접수 몇 건', 'c70', []],
     ['지난달 오후 3시 매출', 'c74', ['15시']],
     ['지난달 충격파 재방문율', 'c30', ['충격파']],
     ['지난달 점심시간에 접수 몇 건', 'c75', ['점심시간']],
@@ -131,7 +131,6 @@ describe('AC-13501.2: 흔히 묻는 말', () => {
     expect(asked('신환 제일 많이 보는 원장님').words).toEqual([])
     expect(asked('매출이 왜 이렇게 늘었지').words).toEqual([])
     expect(asked('허리 아픈 환자 몇 명').words).toEqual(['허리'])
-    expect(asked('70대 이상 환자 몇 명이야').words).toEqual(['70대'])
   })
   it('AC-13501.2: 짧은 제목이 든 글에 원장님 이름이 함께 있으면 원장님별 통계를 먼저 본다', () => {
     expect(asked('나래봄 원장님 지난달 신환 수')).toMatchObject({ card: 'c24', words: ['나래봄'] })
@@ -442,6 +441,154 @@ describe('AC-13501.9: 모르는 병원 이름을 통계 말로 보지 않는다'
     )
     expect(stolen).toEqual([])
   }, 120_000)
+})
+
+// 이름이 깎이거나(주사랑 → 주사) 군말로 빠지면(하나) 물은 병원이 아닌 병원의 숫자로 답하게 된다
+describe('AC-13503.3: 모르는 이름은 말없이 사라지지 않는다', () => {
+  const OWN: AskHospital = { id: 'x', name: '가람솔정형외과의원', mine: true }
+  const OTHER: AskHospital = { id: 'y', name: '새터말재활의학과의원', mine: false }
+  const hospitals = [OWN, OTHER]
+  const NAMES = (
+    '하나 본 온 참 큰 한 좋은 조은 나은 더나은 다나은 바른 올바른 참바른 세바른 바로 바로선 늘 늘봄 늘푸른 새봄 봄날 빛 한빛 밝은빛 맑은 밝은 푸른 편한 편안한 튼튼 튼튼한 든든한 건강한 행복한 다정한 착한 ' +
+    '주사랑 도수랑 손사랑 몸사랑 뼈사랑 참사랑 큰사랑 한사랑 온사랑 사랑 사랑의 미래 세란 연세 서울 부산 강남 대구 대전 광주 일산 목포 노원 신화 제일 모두 모두의 함께 같이 한결같이 다온 가온 온유 온담 온누리 누리 ' +
+    '이음 이지 이룸 나라 나눔 나온 희망 소망 열린 으뜸 한마음 한가람 한걸음 두손 두발 세움 큰나무 큰힘 힘찬 본브릿지 본플러스 본사랑 예손 예본 손 발 뼈 마디 척추 관절 통증없는 도수하는 잘보는 잘낫는 다시봄 다시뛰는 ' +
+    '걷는 웃는 별 별이 달 달빛 해맑은 햇살 하늘 바다 들꽃 나무 명가 명인 정다운 성모 성심 삼성 현대 중앙 시민 대한 한국 동네 우리들 이웃 친구 효도 자생 가나 보고 수 원 오른 오른쪽 하루 실버 시니어 활기찬 강남주사랑'
+  ).split(' ')
+  /** 물은 이름이 남지 않은 채 숫자로 이어지는 글 */
+  const lost = (name: string, text: string) => {
+    const first = readNumbers(text, { today: TODAY, hospitals })
+    if (first?.kind === 'ask') return [`${text} → ${first.hospitals.map((one) => one.name).join()} 숫자`]
+    const one = readStats(text, { today: TODAY, hospitals, isAdmin: true, why: first?.why ?? null })
+    if (one?.kind !== 'stats' || one.words.some((word) => word.replace(/\s/g, '').includes(name.replace(/[의는]$/, '')))) return []
+    if (text === '도수하는 신환 재방문율') return [] // 도수를 받는 신환을 묻는 말이다
+    return [`${text} → ${one.card} [${one.words.join()}]`]
+  }
+  const missing = (frames: readonly string[], names = NAMES) => names.flatMap((name) => frames.flatMap((frame) => lost(name, frame.replace('N', name))))
+
+  it('AC-13503.3: 이름 백여 개를 글 앞에 적어도 남는다', () => {
+    expect(NAMES.length).toBeGreaterThanOrEqual(100)
+    expect(
+      missing(
+        ['N 성별 비율', 'N 지난달 요일별 매출', 'N 요일별 매출', 'N 지난달 환자 몇 명', 'N 어제 매출 얼마야', 'N 노쇼율', 'N 원장님별 매출', 'N 지난달 도수 몇 건', 'N 신환 재방문율', 'N 객단가'],
+        NAMES.filter((name) => name !== '동네'), // 동네별 통계가 따로 있는 말이다
+      ),
+    ).toEqual([])
+  }, 120_000)
+  it('AC-13503.3: 날짜 뒤에 적어도 남는다', () => {
+    // '어제 하루'는 날짜를 꾸미는 말이다
+    expect(missing(['지난달 N 요일별 매출', '지난달 N 성별 비율', '어제 N 노쇼율'], NAMES.filter((name) => name !== '동네' && name !== '하루'))).toEqual([])
+  }, 120_000)
+  it('AC-13503.3: 병원 · 의원 · 진료과를 붙이거나 띄어 적으면 한 덩어리로 남는다', () => {
+    const frames = ['', ' '].flatMap((gap) => ['의원', '병원', '정형외과'].flatMap((kind) => [`N${gap}${kind} 지난달 요일별 매출`, `N${gap}${kind} 지난달 환자 몇 명`, `N${gap}${kind} 성별 비율`, `지난달 N${gap}${kind} 매출`, `N${gap}${kind}에서 지난달 노쇼 몇 건`]))
+    expect(missing([...frames, '지난달 요일별 매출 N의원', '지난달 매출 N 정형외과'], [...NAMES, '더', '최고', '원장', '여성', '남성', '어르신', '허리', '무릎', '어깨'])).toEqual([])
+    // 날짜 말로 시작하는 이름은 붙여 적었을 때만 안다(오늘 병원 매출은 오늘을 묻는 말이다)
+    expect(missing(['N의원 지난달 요일별 매출', 'N정형외과 성별 비율', 'N정형외과 매출', 'N의원 지난달 환자 몇 명'], ['오늘', '내일', '매일'])).toEqual([])
+  }, 120_000)
+  it('AC-13503.3: 글 끝에 적거나 토씨를 붙인 이름도 남는다', () => {
+    expect(missing(['N은 지난달 요일별 매출', 'N에서 지난달 노쇼 몇 건', 'N이랑 요일별 매출'], ['주사랑', '도수랑', '제일', '이음', '하나', '본', '온', '큰', '미래', '연세', '별', '달'])).toEqual([])
+    expect(missing(['요일별 매출 N', '지난달 노쇼율 N', '지난달 매출 N'], ['하나', '본', '온', '제일', '명가', '별이', '좋은', '이음', '이지', '대한', '큰', '주사랑', '미래', '연세', '참', '바른', '나온'])).toEqual([])
+  })
+  it('AC-13503.3: 자기 병원을 뜻하는 말은 그대로 자기 병원이다', () => {
+    for (const ours of ['우리 병원', '우리병원', '우리 의원', '저희 병원', '본원', '우리', '저희']) {
+      expect(read(`${ours} 성별 비율`, { hospitals }), ours).toMatchObject({ card: 'c79', hospitals: [OWN], words: [] })
+      expect(read(`${ours} 지난달 요일별 매출`, { hospitals }), ours).toMatchObject({ card: 'c8', hospitals: [OWN], words: [] })
+    }
+    expect(read('우리 정형외과 지난달 요일별 매출', { hospitals })).toMatchObject({ card: 'c8', hospitals: [OWN], words: [] })
+    for (const text of ['환자들 병원에 머무는 시간', '지난달 병원 매출 요일별로', '요일별 병원 매출']) expect(read(text, { hospitals }), text).toMatchObject({ hospitals: [OWN], words: [] })
+  })
+  it('AC-13503.3: 같은 말이라도 꾸미는 말로 쓴 글은 그대로 읽는다', () => {
+    const plain: [string, ItemId, string[]][] = [
+      ['주사랑 도수 같이 받은 환자', 'c44', ['주사', '도수']],
+      ['주사랑 충격파 매출 비교', 'c4', ['주사', '충격파']],
+      ['주사랑 같이 하는 치료', 'c44', ['주사']],
+      ['제일 매출 높은 요일', 'c8', []],
+      ['제일 많이 한 치료', 'c45', []],
+      ['하루 평균 환자 요일별로', 'c69', []],
+      ['하루 중 제일 바쁜 시간', 'c70', []],
+      ['매출이 오른 이유', 'c7', []],
+      ['지난달 많이 오른 치료', 'c42', []],
+      ['진료만 보고 간 환자 비율', 'c46', []],
+      ['같이 받은 치료', 'c44', []],
+      ['어느 원장님이 도수 많이 하나', 'c53c', ['도수']],
+      ['이 병원 요일별 매출', 'c8', []],
+    ]
+    for (const [text, card, words] of plain) expect(read(text, { hospitals }), text).toMatchObject({ card, words })
+  })
+  it('AC-13503.3: 모르는 지난 일 낱말도 버리지 않는다', () => {
+    expect(asked('지난달 수술했던 환자 몇 명')).toMatchObject({ words: [expect.stringContaining('수술')] })
+    expect(asked('지난달 입원했던 환자 몇 명')).toMatchObject({ words: [expect.stringContaining('입원')] })
+    expect(asked('소개받았던 환자 몇 명 지난달')).toMatchObject({ words: [expect.stringContaining('소개')] })
+    expect(asked('지난달 도수 받았던 환자 몇 명')).toMatchObject({ card: 'cRX', words: ['도수'] })
+  })
+})
+
+describe('AC-13503.3: 그 통계로 나눌 수 없는 말은 말없이 빼지 않고 되묻는다', () => {
+  it.each<[string, ItemId]>([
+    ['지난달 15시 접수', 'c70'],
+    ['지난달 오후 3시 접수 몇 건', 'c70'],
+    ['15시 환자 많아?', 'c70'],
+    ['신환 15시에 많이 와?', 'c25'],
+    ['지난달 주말 매출', 'c8'],
+    ['주말 환자 몇 명', 'c69'],
+    ['지난달 평일 매출', 'c8'],
+    ['지난달 오전 환자 몇 명', 'c70'],
+    ['지난달 오후 매출', 'c74'],
+    ['원장님별 오전 환자', 'c57'],
+    ['60대 이상 환자 몇 명', 'c21'],
+    ['30대 미만 재방문율', 'c80'],
+    ['도수 60일 재방문율', 'c30'],
+    ['원장님별 7일 안 치료 재방문', 'c53a'],
+    ['60대 3일 재방문율', 'c80'],
+    ['초진 대기시간', 'c102'],
+  ])('AC-13503.3: %s', (text, card) => {
+    const [first, near] = textOf(read(text)).split('\n')
+    expect([first, near]).toEqual([UNCLEAR, `· ${name(card)}`])
+  })
+  it.each<[string, ItemId, string[]]>([
+    ['지난달 15시 매출', 'c74', ['15시']],
+    ['지난달 토요일 시간대별 환자', 'c70', ['토요일']],
+    ['주말이랑 평일 매출 비교', 'c8', []],
+    ['주말에 환자 많아?', 'c69', []],
+    ['평일 시간대별 환자', 'c70', []],
+    ['오전에 환자 많아 오후에 많아?', 'c70', []],
+    ['도수 14일 재방문율', 'c30', ['도수']],
+    ['원장님별 신환 30일 재방문율', 'c53b', []],
+    ['60대 한 달 재방문율', 'c80', ['60대']],
+    ['70대 이상 재방문율', 'c80', ['70대 이상']],
+    ['신환 대기시간', 'c102', ['신환']],
+  ])('AC-13503.3: 나눌 수 있거나 모두를 묻는 글은 그대로다 — %s', (text, card, words) => {
+    expect(read(text)).toMatchObject({ card, words })
+  })
+})
+
+describe('AC-13501.2: 처방 코드와 영상 검사는 처방 골라 보기로 센다', () => {
+  it.each<[string, ItemId, string[]]>([
+    ['MT200 몇 건', 'c43', ['MT200']],
+    ['지난달 INJ10 건수', 'c43', ['INJ10']],
+    ['MT200 INJ10 건수 비교', 'c43', ['MT200', 'INJ10']],
+    ['엑스레이 건수', 'c43', ['엑스레이']],
+    ['지난달 엑스레이 몇 장 찍었어', 'c43', ['엑스레이']],
+    ['지난달 초음파 몇 건', 'c43', ['초음파']],
+    ['도수 몇 건', 'c45', ['도수']],
+    ['지난달 관절강 몇 건', 'c45', ['관절강']],
+    ['원장님별 주사 처방 스타일', 'c53c', ['주사']],
+    ['예약 안 지킨 환자 비율', 'c93', []],
+    ['환자 수 작년 같은 달이랑 비교', 'c77', []],
+  ])('AC-13501.2: %s', (text, card, words) => {
+    expect(read(text)).toMatchObject({ card, words })
+  })
+  it.each(['엑스레이 몇 장 찍어요', '초음파 얼마예요', '골밀도 몇 살부터 보험 돼요', '엑스레이 순서'])('AC-13501.4: %s', (text) => {
+    expect(read(text)).toBeNull()
+  })
+  it('AC-13501.3: 환자가 많은 까닭을 보는 통계는 없어 되묻는다', () => {
+    expect(textOf(read('왜 이렇게 환자가 많아')).split('\n')[0]).toBe(UNCLEAR)
+  })
+  it('AC-13503.3: 원장님 여럿을 이어 적어도 통계로 읽는다', () => {
+    expect(read('나래봄이랑 도담결 원장님 신환')).toMatchObject({ card: 'c24', words: ['나래봄', '도담결'] })
+    expect(read('지난달 나래봄이랑 도담결 원장님 신환')).toMatchObject({ card: 'c24', words: ['나래봄', '도담결'] })
+    expect(read('도담결 원장님 환자')).toMatchObject({ card: 'c50', words: ['도담결'] })
+    expect(read('나래봄 원장님 신환 받아요?')).toBeNull()
+  })
 })
 
 describe('AC-13502.4: 견주는 말은 날짜와 따로 둔다', () => {
