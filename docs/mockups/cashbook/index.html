@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수입지출 탭 시안</title>
-<!-- 수입지출(/cashbook) 클릭 시안. 상태는 ?s= : home · dec · book · fixed · mat · recipe · empty. 숫자는 모두 지어낸 예시, 환자 정보 없음 -->
+<!-- 수입지출(/cashbook) 클릭 시안. 상태는 ?s= : home · dec · book · fixed · mat · recipe · care-new · care-edit · care-del · empty. 숫자는 모두 지어낸 예시, 환자 정보 없음 -->
 <style>
 @font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
 @font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
@@ -236,7 +236,7 @@ const short = (n) => { // 1억 5,320만
 }
 const M = 1_000_000
 
-const STATES = [['home', '한눈에'], ['dec', '이번 달(진행 중)'], ['book', '장부'], ['fixed', '달마다 나가는 돈'], ['mat', '치료별 재료비'], ['recipe', '재료 적는 창'], ['empty', '처음 열기']]
+const STATES = [['home', '한눈에'], ['dec', '이번 달(진행 중)'], ['book', '장부'], ['fixed', '달마다 나가는 돈'], ['mat', '치료별 재료비'], ['recipe', '재료 적는 창'], ['care-new', '치료 추가'], ['care-edit', '치료 고치기'], ['care-del', '치료 지우기'], ['empty', '처음 열기']]
 $('#seg').innerHTML = '<span class="cap">화면 고르기</span>' + STATES.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === S}">${t}</a>`).join('')
 const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', '컨설팅']
 $('#tabs').innerHTML = `<div class="tabs">${TABS.map((t) => `<a href="#" ${t === '수입지출' ? 'aria-current="page" class="mark-new"' : ''}>${t}</a>`).join('')}</div><div class="morewrap"><button class="more" type="button">더보기</button></div>`
@@ -288,19 +288,28 @@ const ITEMS = { // 재고 탭 단가(예시)
   hyal: ['관절 주사약', '개', 18250], coll: ['콜라겐 주사제', '개', 54000], anes: ['국소마취제 앰플', '개', 1200], cont: ['조영제', '개', 3000], syr: ['주사기 · 바늘', '개', 650],
   glove: ['멸균 장갑', '켤레', 900], prep: ['소독 세트', '개', 1600], cover: ['초음파 젤 · 덮개', '개', 1600], gel: ['충격파 젤', '회', 350], swab: ['알코올솜', '장', 200], fluid: ['수액제', '병', 9800], line: ['수액줄', '개', 3200], tape: ['고정 반창고', '장', 950],
 }
+// 비트 처방(지어낸 예시): 코드 → [이름, 11월 건수, 1건 금액]. 유도 처방은 비트에 0원으로 들어 있다
+const RX = {
+  COL01: ['콜라겐 주사', 96, 150000], HAJ01: ['관절강내 주사', 310, 80000], IVN01: ['영양 수액', 120, 70000], BLK01: ['신경차단술(목)', 180, 90000], BLK02: ['신경차단술(허리)', 240, 90000],
+  SONO1: ['초음파 유도', 380, 0], CARM1: ['C-arm 유도', 290, 0], ESW01: ['체외충격파', 700, 70000], MAN01: ['도수치료', 250, 100000], CST01: ['깁스', 41, 80000],
+  CRY01: ['냉각치료', 139, 25000], TPI01: ['통증유발점 주사', 210, 13000], PTH01: ['표층열치료', 520, 1000], PTI01: ['간섭파치료', 480, 4500], PTT01: ['견인치료', 120, 6700], TAP01: ['테이핑', 88, 20000],
+}
 const CARE = [
-  { k: 'regen', name: '콜라겐 주사', n: 96, won: 14.4 * M, uses: { coll: 1, cont: 1, anes: 1, syr: 2, glove: 1, prep: 1 } },
-  { k: 'joint', name: '관절 주사', n: 310, won: 24.8 * M, uses: { hyal: 1, syr: 1, glove: 1, prep: 1 } },
-  { k: 'iv', name: '수액', n: 120, won: 8.4 * M, uses: { fluid: 1, line: 1, swab: 1, syr: 1, tape: 1 } },
-  { k: 'block', name: '신경차단 주사', n: 420, won: 37.8 * M, uses: { cont: 2, anes: 2, syr: 2, glove: 1, prep: 1, swab: 2 } },
-  { k: 'sono', name: '초음파 유도 주사', n: 380, won: 26.6 * M, uses: { anes: 1, syr: 1, glove: 1, prep: 1, cover: 1 } },
-  { k: 'eswt', name: '체외충격파', n: 700, won: 49 * M, uses: { gel: 1 } },
-  { k: 'manual', name: '도수치료', n: 250, won: 25 * M, uses: {} },
-  { k: 'cast', name: '깁스', n: 41, won: 3.28 * M, uses: null },
+  { k: 'regen', name: '콜라겐 주사', codes: ['COL01'], pay: null, uses: { coll: 1, cont: 1, anes: 1, syr: 2, glove: 1, prep: 1 } },
+  { k: 'joint', name: '관절 주사', codes: ['HAJ01'], pay: null, uses: { hyal: 1, syr: 1, glove: 1, prep: 1 } },
+  { k: 'iv', name: '수액', codes: ['IVN01'], pay: null, uses: { fluid: 1, line: 1, swab: 1, syr: 1, tape: 1 } },
+  { k: 'block', name: '신경차단 주사', codes: ['BLK01', 'BLK02'], pay: null, uses: { cont: 2, anes: 2, syr: 2, glove: 1, prep: 1, swab: 2 } },
+  { k: 'eswt', name: '체외충격파', codes: ['ESW01'], pay: null, uses: { gel: 1 } },
+  { k: 'manual', name: '도수치료', codes: ['MAN01'], pay: null, uses: {} },
+  { k: 'sono', name: 'SONO', codes: ['SONO1'], pay: null, uses: { anes: 1, syr: 1, glove: 1, prep: 1, cover: 1 } },
+  { k: 'cast', name: '깁스', codes: ['CST01'], pay: null, uses: null },
 ]
+const GONE = [] // 지운 치료(다시 넣을 수 있게 남겨 둔다)
+const countOf = (codes) => codes.reduce((s, c) => s + RX[c][1], 0)
+const rxWon = (codes) => codes.reduce((s, c) => s + RX[c][1] * RX[c][2], 0)
 const unit = (uses) => Object.entries(uses).reduce((s, [k, n]) => s + ITEMS[k][2] * n, 0)
 let goal = 30
-const careRows = () => CARE.map((c) => (c.uses ? { ...c, one: unit(c.uses), cost: unit(c.uses) * c.n } : { ...c, one: null, cost: null }))
+const careRows = () => CARE.map((c) => { const n = countOf(c.codes); return { ...c, n, won: c.pay === null ? rxWon(c.codes) : c.pay * n } }).map((c) => (c.uses ? { ...c, one: unit(c.uses), cost: unit(c.uses) * c.n } : { ...c, one: null, cost: null }))
 
 /* ───────── 조각 ───────── */
 const delta = (now, prev, upIsBad, m) => {
@@ -310,7 +319,7 @@ const delta = (now, prev, upIsBad, m) => {
   return `<span class="${good ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${short(Math.abs(d))}원</span> <span class="mut">${m}월보다</span>`
 }
 let month = S === 'dec' ? 6 : 5
-let page = { home: 'home', dec: 'home', book: 'book', fixed: 'fixed', mat: 'mat', recipe: 'mat', empty: 'home' }[S] || 'home'
+let page = { home: 'home', dec: 'home', book: 'book', fixed: 'fixed', mat: 'mat', recipe: 'mat', 'care-new': 'mat', 'care-edit': 'mat', 'care-del': 'mat', empty: 'home' }[S] || 'home'
 const MENU = [['home', '한눈에'], ['book', '장부'], ['fixed', '달마다 나가는 돈'], ['mat', '치료별 재료비']]
 const head = () => `
   <div class="phead"><div><h1>수입지출</h1><p class="sub">의원에 들어온 돈과 나간 돈, 남은 돈을 달마다 봐요.</p></div>
@@ -358,7 +367,7 @@ function home() {
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="#2563EB" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${rt.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}"/></svg>
       ${rt.map((v, i) => `<button type="button" class="dot ${i === month ? 'now' : ''}" data-r="${i}" style="left:${X(i)}%;top:${Y(v)}%" aria-label="${MONTHS[i]}월 재료비 비율 ${floor1(v)}%"><span>${floor1(v)}%</span></button>`).join('')}</div>
     <div class="xs" style="margin-left:36px">${MONTHS.slice(0, 6).map((m, i) => `<span class="${i === month ? 'now' : ''}">${m}월</span>`).join('')}</div></section>`
-  const top = careRows().filter((c) => c.cost).map((c) => ({ ...c, r: (c.cost / c.won) * 100 })).sort((x, y) => y.r - x.r).slice(0, 4)
+  const top = careRows().filter((c) => c.cost && c.won).map((c) => ({ ...c, r: (c.cost / c.won) * 100 })).sort((x, y) => y.r - x.r).slice(0, 4)
   const tops = `<section class="sec"><div class="h"><h2>재료비 비율이 높은 치료</h2><button class="tbtn" data-p="mat">모두 보기</button></div><table>
     <thead><tr><th>치료</th><th class="r">1건 재료값(원)</th><th class="r">비율</th><th></th></tr></thead>
     <tbody>${top.map((c) => `<tr><td>${c.name}</td><td class="r">${won(c.one)}</td><td class="r"><b>${floor1(c.r)}%</b></td><td class="r" style="width:84px">${c.r > goal ? '<span class="chip warning">목표 넘음</span>' : '<span class="mut">괜찮아요</span>'}</td></tr>`).join('')}</tbody></table></section>`
@@ -420,26 +429,69 @@ function mat() {
   return `<section class="kpis k3"><div class="kpi"><p class="n">11월에 산 재료비</p><p class="v">${short(a.mat)}<small>원</small></p><p class="d">재고 탭 거래명세서 합계</p></div>
     <div class="kpi"><p class="n">치료에 들어간 재료값</p><p class="v">${short(used)}<small>원</small></p><p class="d">치료 건수 × 1건 재료값</p></div>
     <div class="kpi"><p class="n">치료로 설명 안 되는 돈</p><p class="v">${short(gap)}<small>원</small></p><p class="d">재고로 남았거나, 재료를 안 적은 치료거나, 새는 돈이에요</p></div></section>
-    <section class="sec"><div class="h"><div><h2>치료마다 재료비 비율</h2><p>비율이 높을수록 재료에 돈이 많이 들어요. 막대의 검은 선이 목표예요.</p></div><label class="right" style="font-size:13px">목표 <input class="inp num" id="goal" style="width:64px;height:32px" inputmode="numeric" value="${goal}" aria-label="목표 비율"> % 아래</label></div>
+    <section class="sec"><div class="h"><div><h2>치료마다 재료비 비율</h2><p>비율이 높을수록 재료에 돈이 많이 들어요. 막대의 검은 선이 목표예요.</p></div><div class="right" style="font-size:13px">목표 <input class="inp num" id="goal" style="width:64px;height:36px" inputmode="numeric" value="${goal}" aria-label="목표 비율"> % 아래 <button class="btn" style="margin-left:12px" type="button" data-careadd>치료 추가</button></div></div>
     <div class="tw"><table><thead><tr><th>치료</th><th class="r">건수</th><th class="r">받은 돈(원)</th><th class="r">1건 재료값(원)</th><th class="r">재료비(원)</th><th style="width:20%">비율</th><th></th><th class="r">재료 빼고 남는 돈(원)</th><th></th></tr></thead>
     <tbody>${rows.map((c) => {
-      if (c.cost === null) return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td colspan="5" class="mut" style="text-align:center">들어가는 재료를 아직 안 적었어요</td><td class="r"><button class="btn sm" data-care="${c.k}">재료 적기</button></td></tr>`
+      if (c.cost === null) return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td colspan="5" class="mut" style="text-align:center">들어가는 재료를 아직 안 적었어요</td><td class="r">${acts(c, '재료 적기')}</td></tr>`
+      if (!c.won && c.cost) return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">0</td><td class="r">${won(c.one)}</td><td class="r">${won(c.cost)}</td><td colspan="3" class="mut" style="text-align:center">처방 금액이 0원이라 비율을 몰라요. <button class="tbtn" data-careedit="${c.k}">1건 받는 돈 적기</button></td><td class="r">${acts(c, '재료')}</td></tr>`
       const r = (c.cost / c.won) * 100
       const over = r > goal
-      return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td class="r">${c.one ? won(c.one) : '재료 없음'}</td><td class="r">${won(c.cost)}</td><td><span class="in ${over ? 'over' : ''}"><i style="width:${Math.min(100, (r / MAX) * 100)}%"></i><u style="left:${Math.min(100, (goal / MAX) * 100)}%"></u></span></td><td class="r"><b>${floor1(r)}%</b>${over ? ' <span class="chip warning">목표 넘음</span>' : ''}</td><td class="r">${won(c.won - c.cost)}</td><td class="r"><button class="tbtn" data-care="${c.k}">재료 고치기</button></td></tr>`
+      return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td class="r">${c.one ? won(c.one) : '재료 없음'}</td><td class="r">${won(c.cost)}</td><td><span class="in ${over ? 'over' : ''}"><i style="width:${Math.min(100, (r / MAX) * 100)}%"></i><u style="left:${Math.min(100, (goal / MAX) * 100)}%"></u></span></td><td class="r"><b>${floor1(r)}%</b>${over ? ' <span class="chip warning">목표 넘음</span>' : ''}</td><td class="r">${won(c.won - c.cost)}</td><td class="r">${acts(c, '재료')}</td></tr>`
     }).join('')}</tbody></table></div>
-    <p class="help" style="margin-top:12px">남는 돈은 재료비만 뺀 값이에요. 급여와 월세는 들어 있지 않아요.</p></section>`
+    <div class="h" style="margin:12px 0 0"><p class="help">남는 돈은 재료비만 뺀 값이에요. 급여와 월세는 들어 있지 않아요. 여기서 치료를 바꿔도 통계 탭은 그대로예요.</p>${GONE.length ? `<button class="tbtn" data-careback>지운 치료 ${GONE.length}개 다시 넣기</button>` : ''}</div></section>`
 }
+const acts = (c, label) => `<span class="right" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap"><button class="${label === '재료 적기' ? 'btn sm' : 'tbtn'}" data-care="${c.k}" aria-label="${c.name} ${label === '재료' ? '재료 고치기' : label}">${label}</button><button class="tbtn" data-careedit="${c.k}" aria-label="${c.name} 고치기">고치기</button><button class="tbtn" data-caredel="${c.k}" aria-label="${c.name} 지우기">지우기</button></span>`
+
+/* ───────── 치료 추가 · 고치기 창 ───────── */
+function careForm(k, start = {}) {
+  const was = CARE.find((x) => x.k === k)
+  let name = start.name ?? was?.name ?? '', codes = [...(start.codes ?? was?.codes ?? [])], pay = start.pay ?? was?.pay ?? null, own = pay !== null, q = start.q ?? ''
+  const ownerOf = (c) => CARE.find((x) => x.k !== k && x.codes.includes(c))
+  const found = () => { const s = q.trim().toLowerCase(); return s ? Object.keys(RX).filter((c) => !codes.includes(c) && (c.toLowerCase().includes(s) || RX[c][0].toLowerCase().includes(s))).slice(0, 5) : [] }
+  const draw = (focus) => {
+    const n = countOf(codes), one = n ? Math.floor(rxWon(codes) / n) : 0
+    $('#dlg').innerHTML = `<div class="veil"><form class="dlg" style="width:640px" role="dialog" aria-modal="true" aria-labelledby="dt"><div><h2 id="dt">${was ? `${was.name} 고치기` : '치료 추가'}</h2></div>
+      <div style="display:grid;gap:20px">
+        <label class="field">치료 이름<input class="inp" id="cname" maxlength="30" value="${name}" placeholder="예: 냉각치료" autocomplete="off"></label>
+        <div class="field">어떤 처방을 셀까요<p class="help" style="font-weight:400">이 처방이 나온 수가 건수예요. 처방 하나는 치료 한 곳에만 들어가요.</p>
+          ${codes.length ? `<table style="font-weight:400"><thead><tr><th>처방</th><th class="r">11월 건수</th><th class="r">1건 금액(원)</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td>${RX[c][0]} <span class="mut">${c}</span></td><td class="r">${won(RX[c][1])}</td><td class="r">${won(RX[c][2])}</td><td class="r"><button class="tbtn" type="button" data-cout="${c}">빼기</button></td></tr>`).join('')}</tbody></table>` : ''}
+          <input class="inp" id="cq" style="margin-top:8px" value="${q}" placeholder="처방 이름이나 코드로 찾기" aria-label="처방 찾기" autocomplete="off">
+          ${q.trim() ? `<ul style="border:1px solid var(--line);border-radius:var(--r);font-weight:400">${found().map((c) => `<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 12px;border-bottom:1px solid var(--line)"><span>${RX[c][0]} <span class="mut">${c} · 11월 ${won(RX[c][1])}건 · ${won(RX[c][2])}원${ownerOf(c) ? ` · 지금은 ${ownerOf(c).name}에 있어요` : ''}</span></span><button class="btn sm" type="button" data-cin="${c}">${ownerOf(c) ? '옮겨 넣기' : '넣기'}</button></li>`).join('') || '<li class="mut" style="padding:8px 12px">찾는 처방이 없어요</li>'}</ul>` : ''}</div>
+        <div class="field">1건 받는 돈<div class="right" style="font-weight:400"><div class="segg" role="group" aria-label="1건 받는 돈"><button type="button" data-own="0" aria-pressed="${!own}">처방 금액대로</button><button type="button" data-own="1" aria-pressed="${own}">직접 적기</button></div>${own ? `<input class="inp num" id="cpay" style="width:128px" inputmode="numeric" value="${pay ? won(pay) : ''}" aria-label="1건 받는 돈" autocomplete="off"> 원` : `<span>${n ? `1건 ${won(one)}원` : '처방을 고르면 보여요'}</span>`}</div>
+          ${n && !one ? '<p class="help" style="font-weight:400">이 처방은 비트에 0원으로 들어 있어요. 환자에게 받는 돈을 직접 적으면 비율이 나와요.</p>' : ''}</div>
+      </div>
+      <div class="foot"><button class="btn" type="button" data-close>취소</button><button class="btn primary" type="submit">저장</button></div></form></div>`
+    const keep = () => { name = clean($('#cname').value); if ($('#cpay')) pay = num($('#cpay').value) || null }
+    $('#cq').addEventListener('input', (e) => { keep(); q = e.target.value.replace(/[<>&"]/g, ''); draw('#cq') })
+    $$('[data-cin]').forEach((b) => b.addEventListener('click', () => { keep(); codes.push(b.dataset.cin); q = ''; draw('#cq') }))
+    $$('[data-cout]').forEach((b) => b.addEventListener('click', () => { keep(); codes = codes.filter((c) => c !== b.dataset.cout); draw('#cq') }))
+    $$('[data-own]').forEach((b) => b.addEventListener('click', () => { keep(); own = b.dataset.own === '1'; draw(own ? '#cpay' : undefined) }))
+    $('#cpay')?.addEventListener('input', (e) => { const v = num(e.target.value); e.target.value = v ? won(v) : '' })
+    $('[data-close]').addEventListener('click', shut)
+    $('#dlg form').addEventListener('submit', (e) => {
+      e.preventDefault(); keep()
+      if (!name || !codes.length) { toast(name ? '처방을 하나 이상 넣어 주세요' : '치료 이름을 적어 주세요'); return }
+      if (own && !pay) { toast('1건 받는 돈을 적어 주세요'); return }
+      CARE.forEach((x) => { if (x.k !== k) x.codes = x.codes.filter((c) => !codes.includes(c)) })
+      const next = { name, codes, pay: own ? pay : null }
+      if (was) Object.assign(was, next); else CARE.push({ k: `c${Date.now()}`, uses: null, ...next })
+      shut(); draw2(); toast(was ? '저장했어요' : '치료를 추가했어요')
+    })
+    if (focus) { const el = $(focus); el?.focus(); if (el?.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length) }
+  }
+  draw()
+}
+const careDel = (k) => { const c = CARE.find((x) => x.k === k); askDel(`${c.name} 치료를`, '이 표에서만 없어져요. 통계 탭은 그대로이고, 표 아래에서 다시 넣을 수 있어요.', () => { GONE.push(...CARE.splice(CARE.indexOf(c), 1)) }) }
 
 /* ───────── 재료 적는 창 ───────── */
 function recipe(k) {
-  const c = CARE.find((x) => x.k === k)
+  const c = careRows().find((x) => x.k === k), real = CARE.find((x) => x.k === k)
   const uses = { ...(c.uses || {}) }
   const draw = () => {
     const one = unit(uses)
-    const r = (one * c.n / c.won) * 100
+    const r = c.won ? (one * c.n / c.won) * 100 : null
     $('#dlg').innerHTML = `<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div><h2 id="dt">${c.name} 1건에 들어가는 재료</h2><p class="mut" style="font-size:13px">재고에서 고른 재료의 단가는 재고 탭을 따라 저절로 바뀌어요. 직접 적은 재료는 여기서 고쳐요.</p></div>
-      <div class="sum"><p>1건 받는 돈<b>${won(Math.floor(c.won / c.n))}원</b></p><p>1건 재료값<b>${won(one)}원</b></p><p>재료비 비율<b>${floor1(r)}%</b></p><p>목표<b>${goal}% 아래</b></p></div>
+      <div class="sum"><p>1건 받는 돈<b>${won(Math.floor(c.won / c.n))}원</b></p><p>1건 재료값<b>${won(one)}원</b></p><p>재료비 비율<b>${r === null ? '–' : floor1(r) + '%'}</b></p><p>목표<b>${goal}% 아래</b></p></div>
       <div><table><thead><tr><th>재료</th><th class="r">단가(원)</th><th class="r">쓰는 수</th><th class="r">값(원)</th><th></th></tr></thead><tbody>${Object.entries(uses).map(([i, n]) => `<tr><td>${i.startsWith('own') ? `<input class="inp" style="width:160px;height:32px" data-name="${i}" maxlength="40" value="${ITEMS[i][0]}" aria-label="재료 이름">` : ITEMS[i][0]}</td><td class="r">${i.startsWith('own') ? `<input class="inp num" style="width:96px;height:32px" data-price="${i}" inputmode="numeric" value="${won(ITEMS[i][2])}" aria-label="단가">` : won(ITEMS[i][2])}</td><td class="r"><input class="inp num" style="width:64px;height:32px" data-n="${i}" inputmode="numeric" value="${n}" aria-label="${ITEMS[i][0]} 쓰는 수"> ${ITEMS[i][1]}</td><td class="r">${won(ITEMS[i][2] * n)}</td><td class="r"><button class="tbtn" data-del="${i}">지우기</button></td></tr>`).join('') || '<tr><td colspan="5" class="mut">아래에서 재료를 골라 넣어요.</td></tr>'}</tbody></table>
       <div class="right" style="margin-top:12px"><select class="inp" id="pick" aria-label="재고에서 고르기"><option value="">재고에서 고르기</option>${Object.keys(ITEMS).filter((i) => !(i in uses)).map((i) => `<option value="${i}">${ITEMS[i][0]} · ${won(ITEMS[i][2])}원</option>`).join('')}</select></div>
       <form class="right" id="own" style="margin-top:12px"><span class="mut" style="font-size:13px">재고에 없으면 직접 적기</span><input class="inp" id="ownName" style="width:200px" maxlength="40" placeholder="재료 이름" aria-label="재료 이름" autocomplete="off"><input class="inp num" id="ownWon" style="width:120px" inputmode="numeric" placeholder="단가(원)" aria-label="단가" autocomplete="off"><button class="btn" type="submit">넣기</button></form></div>
@@ -459,7 +511,7 @@ function recipe(k) {
       ITEMS[id] = [name, '개', price]; uses[id] = 1; draw()
     })
     $('[data-close]').addEventListener('click', close)
-    $('[data-save]').addEventListener('click', () => { c.uses = { ...uses }; close(); draw2(); toast('저장했어요') })
+    $('[data-save]').addEventListener('click', () => { real.uses = { ...uses }; close(); draw2(); toast('저장했어요') })
   }
   const close = () => { $('#dlg').innerHTML = '' }
   draw()
@@ -505,6 +557,10 @@ function draw2() {
   $$('[data-m]').forEach((b) => b.addEventListener('click', () => { if (page !== 'home') { toast('시안은 11월만 그렸어요'); return } month = Math.max(0, Math.min(6, month + Number(b.dataset.m))); first = false; draw2() }))
   $$('[data-t]').forEach((b) => b.addEventListener('click', () => toast(b.dataset.t)))
   $$('[data-care]').forEach((b) => b.addEventListener('click', () => recipe(b.dataset.care)))
+  $('[data-careadd]')?.addEventListener('click', () => careForm(null))
+  $$('[data-careedit]').forEach((b) => b.addEventListener('click', () => careForm(b.dataset.careedit)))
+  $$('[data-caredel]').forEach((b) => b.addEventListener('click', () => careDel(b.dataset.caredel)))
+  $('[data-careback]')?.addEventListener('click', () => { CARE.push(...GONE.splice(0)); draw2(); toast('다시 넣었어요') })
   $('[data-xls]').addEventListener('click', () => toast(`수입지출_2026-${String(MONTHS[month]).padStart(2, '0')}.xlsx`))
   $$('.grp').forEach((g) => {
     const x = at(Number(g.dataset.i))
@@ -560,6 +616,9 @@ function bookEvents() {
 }
 draw2()
 if (S === 'recipe') recipe('regen')
+if (S === 'care-new') careForm(null, { name: '냉각치료', codes: ['CRY01'], q: '주사' })
+if (S === 'care-edit') careForm('sono', { pay: 70000 })
+if (S === 'care-del') careDel('cast')
 })()
 </script>
 </body>
