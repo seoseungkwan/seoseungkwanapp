@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T23:55:11Z",
+  "approved_at": "2026-12-14T19:24:15Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "4aa8b81fe41e7146fc0485c9b6e81f0332c854d78bb3b62d018685f7f3918d5a",
+  "spec_sha256": "e5e4296bb36aa46a1e36994c650b4e2327992a6a5c7a293d1366fc6cacb75b9c",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -157,6 +157,7 @@
     "src/lib/bridge/handshake.test.ts",
     "src/lib/bridge/protocol.test.ts",
     "src/lib/bridge/versions.ts",
+    "src/lib/demo/packs/people/**",
     "src/lib/errors.test.ts",
     "src/lib/errors.ts",
     "src/lib/helperUpdate/latestFile.test.ts",
@@ -200,8 +201,10 @@
     "supabase/kakaoAppts.rls.test.ts",
     "supabase/kakaoLate.rls.test.ts",
     "supabase/kakaoTalk.rls.test.ts",
+    "supabase/kakaoTemplateDelete.rls.test.ts",
     "supabase/migrations/20261212100000_kakao_alimtalk.sql",
     "supabase/migrations/20261212120000_kakao_late.sql",
-    "supabase/migrations/20261213110000_kakao_talk.sql"
+    "supabase/migrations/20261213110000_kakao_talk.sql",
+    "supabase/migrations/20261215100000_kakao_template_delete.sql"
   ]
 }
