@@ -328,8 +328,8 @@ export async function applyImport(deps: GcalDeps, preview: ImportPreview, picks:
 
     if (fixes.length) await store.upsertFixes(fixes)
 
-    // 웹앱에만 있던 오늘 뒤 예약: 웹앱이 정한 id로 구글에 보낸다
-    for (const a of await store.listAppts(today, last)) {
+    // 웹앱에만 있던 오늘 뒤 예약: 웹앱이 정한 id로 구글에 보낸다(구글에 적지 않는 병원은 웹앱에만 둔다 — gcal-send AC-14302.4)
+    for (const a of link.rules.send ? await store.listAppts(today, last) : []) {
       if (a.gEventId) continue
       await store.updateAppt(a.id, { gEventId: newGoogleEventId(), gWait: 'new', gFrom: 'web' })
     }

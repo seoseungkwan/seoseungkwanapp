@@ -19,6 +19,7 @@ import type { ApptDraft, CalAllDay, CalAppt } from '@/types/calendar'
 import type { FixGuess, GcalFix, GcalFixInput, GcalLink, GcalOffDay } from '@/types/gcal'
 import { GcalCallError, readEvents, readNext, readNow, type GcalErrorCode } from './client'
 import { clip, dayStartIso, localStamp, maskText, toMs, yearsAhead, type GcalDeps, type GcalParts, type MemoColor } from './deps'
+import { pushWaiting } from './push'
 
 // 구글 → 웹앱 받기(spec google-link REQ-8525, design.md 12-1). 판단은 lib/calendar/gsync decideEvent, 적기는 저장 함수(조건 고치기·유일 제약)만.
 // 두 PC가 함께 받아도 같은 결과: 넣기는 (병원, g_event_id) 겹치면 건너뛰고, 고치기는 g_updated가 더 이를 때·g_wait_at이 읽은 글자 그대로일 때만.
@@ -50,6 +51,8 @@ export async function pullOnce(deps: GcalDeps): Promise<PullResult> {
   }
   if (!link || !link.calendarId || !link.linkedOn) return { ok: false, code: null, off: true }
   try {
+    // 구글에 적지 않는 병원은 남은 보낼 것을 먼저 비운다 — 그래야 '나중 고친 쪽'에서 늘 구글이 이긴다(gcal-send AC-14303.1)
+    if (!link.rules.send) await pushWaiting(deps)
     const [state, parts] = await Promise.all([store.loadState(), store.loadParts()])
     const run = new PullRun(deps, link, parts)
     const pulled = toMs(state.pulledUntil)
@@ -318,6 +321,7 @@ export class PullRun {
       arrival: link.rules.arrival,
       linkedOn,
       onGoogleDelete: link.rules.onGoogleDelete,
+      send: link.rules.send,
     }
     this.scope = offScope(parts.people, link.rules.offAllStaff, parts.staff.map((s) => s.id))
     this.end = yearsAhead(todayInKorea(deps.now()), 3)
@@ -345,7 +349,8 @@ export class PullRun {
 
   /**
    * too_old: [이은 날 0시, 한국 오늘 + 2년 0시)를 list로 처음부터 다 읽어 판단하고, 그 범위 안 웹앱 줄 가운데 g_event_id가 있고
-   * 보낼 것이 남지 않은 것(예약 g_wait 없음·메모 g_wait 거짓·off 날 wait 거짓)만 목록과 견줘 없으면 구글에서 지운 것으로 본다(AC-8525.5)
+   * 보낼 것이 남지 않은 것(예약 g_wait 없음·메모 g_wait 거짓·off 날 wait 거짓)만 목록과 견줘 없으면 구글에서 지운 것으로 본다(AC-8525.5).
+   * 마지막으로 본 구글 시각(g_updated)이 없는 예약·메모는 구글에 간 적이 없으니 빼고 본다(gcal-send AC-14303.2)
    */
   async fullRead(): Promise<string | null> {
     const from = this.ctx.linkedOn
@@ -368,10 +373,10 @@ export class PullRun {
     const updated = at ?? this.deps.now().toISOString()
     const gone = new Map<string, boolean>() // 일정 id → 하루 종일인가
     for (const a of await this.deps.store.listAppts(from, last)) {
-      if (a.gEventId && a.gWait === null && !listed.has(a.gEventId)) gone.set(a.gEventId, false)
+      if (a.gEventId && a.gUpdated !== null && a.gWait === null && !listed.has(a.gEventId)) gone.set(a.gEventId, false)
     }
     for (const r of await this.loadAllDay()) {
-      if (r.type === 'memo' && r.gEventId && r.gWait === false && r.day >= from && r.day <= last && !listed.has(r.gEventId)) gone.set(r.gEventId, true)
+      if (r.type === 'memo' && r.gEventId && r.gUpdated && r.gWait === false && r.day >= from && r.day <= last && !listed.has(r.gEventId)) gone.set(r.gEventId, true)
     }
     for (const o of await this.loadOffDays()) {
       if (o.gEventId && !o.wait && o.day >= from && o.day <= last && !listed.has(o.gEventId)) gone.set(o.gEventId, true)

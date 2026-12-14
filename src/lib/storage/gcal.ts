@@ -190,6 +190,7 @@ const RULE_FIELDS: { [K in keyof GcalRules]: Picker<GcalRules[K]> } = {
   onGoogleDelete: (value) => (value === 'cancel' || value === 'delete' ? value : undefined),
   arrival: (value) => (value === 'off' || value === 'title' ? value : undefined),
   offAllStaff: (value) => (typeof value === 'boolean' ? value : undefined),
+  send: (value) => (typeof value === 'boolean' ? value : undefined), // 옛 줄에는 없다 → 켜짐(gcal-send AC-14301.1)
 }
 
 /** 칸마다 골라 새로 만든다. strict면 하나라도 틀리면 null, 아니면 틀린 칸은 기본값 */
@@ -210,7 +211,7 @@ export function checkGcalLook(value: unknown): GcalLook | null {
   return pickFields(LOOK_FIELDS, DEFAULT_GCAL_LOOK, value, true)
 }
 
-/** 맞춤 방법(gcal_links.rules) 검사 — 맞으면 정해 둔 네 칸만 새로 만든 값, 틀리면 null */
+/** 맞춤 방법(gcal_links.rules) 검사 — 맞으면 정해 둔 다섯 칸만 새로 만든 값, 틀리면 null */
 export function checkGcalRules(value: unknown): GcalRules | null {
   return pickFields(RULE_FIELDS, DEFAULT_GCAL_RULES, value, true)
 }

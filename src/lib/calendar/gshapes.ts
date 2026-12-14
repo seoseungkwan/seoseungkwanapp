@@ -213,6 +213,8 @@ export type SyncCtx = ParseCtx & {
   onGoogleDelete: 'cancel' | 'delete'
   fix?: { state: 'open' | 'skip'; gTitle: string } | null
   allDaySeen?: string | null
+  /** 웹앱에서 고친 것을 구글에도 적나(gcal-send REQ-14303). 거짓이면 구글 색을 칠할 일(g_wait 'color')을 적지 않는다. 없으면 참 */
+  send?: boolean
 }
 /** 받기가 짝 예약에 적을 칸(바뀐 칸만) */
 export type GApptPatch = Partial<

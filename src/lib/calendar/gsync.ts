@@ -157,7 +157,9 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
   const isChange = !isCancel && color !== null && color === ctx.look.change
   set('status', isCancel ? 'cancel' : mapped.status === 'cancel' ? 'auto' : mapped.status)
   if (mapped.gGone) patch.gGone = false
-  if (!isCancel) set('gMoved', isChange || (movedTime && !backToOrig))
+  // 구글에 적지 않는 병원(send 거짓)은 구글 색이 변경 색이 되지 않으니, 옮긴 자리(처음 자리가 아님) 그대로면 '변경'을 남긴다(gcal-send AC-14303.3)
+  const stillAway = ctx.send === false && t !== null && mapped.origDay !== null && !backToOrig
+  if (!isCancel) set('gMoved', isChange || (movedTime && !backToOrig) || stillAway)
   if (!isCancel && !isChange) {
     set('gColor', color)
     const kindId = patch.kindId ?? mapped.kindId
@@ -165,7 +167,7 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
     if ((color ?? 'default') !== settingColor({ kindId, staffId }, ctx)) set('colorFrom', 'google')
   }
   // 구글에서 옮긴 일정은 구글 색도 변경 색으로 다시 칠한다(원래 자리로 되돌렸으면 g_moved가 거짓이라 원래 색으로 칠함)
-  if (movedTime && !isCancel && !isChange) patch.gWait = 'color'
+  if (movedTime && !isCancel && !isChange && ctx.send !== false) patch.gWait = 'color'
 
   if (notes.length) patch.gNote = clip(notes.join(' · '), NOTE_MAX)
   patch.gUpdated = ev.updated

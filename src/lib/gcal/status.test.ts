@@ -99,3 +99,17 @@ describe('AC-8525.4 띠 상태', () => {
     expect(syncNowText({ ok: false, code: 'E-GCAL-REACH' })).toBe('다시 해 봤지만 아직 닿지 않아요. 1분 뒤 다시 해 볼게요.')
   })
 })
+
+describe('AC-14302.2 구글에도 적기 상태', () => {
+  it('AC-14302.2: 꺼짐이면 send 거짓이고 보낼 것은 세지 않는다. 켜짐·잇지 않음은 참', async () => {
+    expect(getGcalStatus().send).toBe(true)
+    const { mem, deps } = rig({ rules: { ...DEFAULT_GCAL_RULES, send: false } })
+    mem.seedAppt({ day: '2026-11-27', start: 600, name: '홍길동', gEventId: 'ssk00000000000000000000000000000001', gWait: 'new' })
+    const off = await refreshGcalStatus(deps)
+    expect(off).toMatchObject({ linked: true, send: false, waiting: 0 })
+    expect(off.waitingAppts).toEqual([])
+    expect(off.waitingIds.size).toBe(0)
+    mem.db.link!.rules = { ...DEFAULT_GCAL_RULES }
+    expect(await refreshGcalStatus(deps)).toMatchObject({ send: true, waiting: 1 })
+  })
+})

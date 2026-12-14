@@ -446,3 +446,31 @@ describe('AC-9501.4 decideEvent — 제목이 바뀌어 시행자 없는 충격�
     expect(p).toMatchObject({ gHow: { staff: 'none' } })
   })
 })
+
+describe('AC-14303.3 꺼짐: 구글에서 옮긴 예약의 변경 표시', () => {
+  const OFF: SyncCtx = { ...CTX, send: false }
+  const patchOf = (over: Partial<GEvent>, row: Partial<GAppt> = {}, ctx: SyncCtx = OFF) => {
+    const d = decideEvent(ev({ updated: T('06:00'), ...over }), mapped(row), ctx)
+    if (d.do !== 'update') throw new Error(`고치기가 아님 ${d.do}`)
+    return d.patch
+  }
+  const MOVED = { start: '2026-11-26T11:00', end: '2026-11-26T11:30' }
+
+  it('AC-14303.3: 옮기면 변경을 붙이되 구글 색을 칠할 것은 적지 않는다(켜짐이면 적음)', () => {
+    expect(patchOf(MOVED)).toMatchObject({ start: 660, gMoved: true })
+    expect(patchOf(MOVED)).not.toHaveProperty('gWait')
+    expect(patchOf(MOVED, {}, CTX)).toMatchObject({ gMoved: true, gWait: 'color' })
+  })
+
+  it('AC-14303.3: 옮긴 자리 그대로면 구글에서 다른 것을 고쳐도 변경이 남는다(켜짐은 구글 색으로 정하므로 풀린다)', () => {
+    const row = { start: 660, origDay: '2026-11-26', origStart: 600, gMoved: true }
+    const edit = { ...MOVED, summary: '1234 홍길동 도수 30분 (원)' }
+    expect(patchOf(edit, row)).not.toHaveProperty('gMoved')
+    expect(patchOf(edit, row, CTX)).toMatchObject({ gMoved: false })
+  })
+
+  it('AC-14303.3: 처음 자리로 되돌리면 풀리고, 옮긴 적 없는 예약은 고쳐도 변경이 아니다', () => {
+    expect(patchOf({}, { start: 660, origDay: '2026-11-26', origStart: 600, gMoved: true })).toMatchObject({ start: 600, gMoved: false })
+    expect(patchOf({ summary: '1234 홍길동 도수 30분 (원)' })).not.toHaveProperty('gMoved')
+  })
+})
