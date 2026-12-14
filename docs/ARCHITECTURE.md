@@ -13,7 +13,7 @@ src/
 │   ├── (app)/forms/page.tsx    # 서식 탭 = components/forms/FormsScreen (specs/forms)
 │   ├── (app)/inventory/page.tsx # 재고 탭 = components/inventory/InventoryScreen (specs/inventory)
 │   ├── (app)/notices/          # 고시·공지 탭: page.tsx = 글 목록(components/notices/list + 내 낱말 keywords) · ?id=<uuid>면 글 화면(detail), week/page.tsx = 주간 모음(week) (specs/notices)
-│   ├── (demo)/demo/            # 체험판 화면 나무: layout(DemoGate + 앱 틀) · [...path](주소 → 화면 표) · not-found. 로그인 안 한 사람의 체험 쿠키를 보고 middleware가 바꿔 그린다. 세션 · DB를 읽지 않는다 (specs/demo, ADR-085)
+│   ├── (demo)/demo/            # 체험판 화면 나무: layout(DemoGate + 앱 틀) · [...path](주소 → 화면 표) · not-found. 로그인 안 한 사람의 체험 쿠키를 보고 middleware가 바꿔 그린다. 세션 · DB를 읽지 않는다 (specs/demo, ADR-086)
 │   └── api/ai/          # 유일한 서버 경로 (§5). forms/route.ts = 서식 AI 정리 `POST /api/ai/forms`(적은 글을 Claude로 보내는 예외, ADR-028). forms/guide/route.ts = 환자 안내문 AI 정리 `POST /api/ai/forms/guide`, forms/guide/picture/route.ts = 환자 안내문 AI 그림 `POST /api/ai/forms/guide/picture`(도형·색 이름·숫자로만 받음) (ADR-028 덧붙임, specs/forms-guide). forms/background/route.ts = 휴진 안내 AI 배경 `POST /api/ai/forms/background`(적은 말을 OpenAI 그림 AI로 보내는 예외, 부르기는 openaiImage.ts, ADR-029, specs/forms-themes). inventory/invoice/route.ts = 재고 거래명세서 사진 읽기 `POST /api/ai/inventory/invoice`, inventory/columns/route.ts = 재고 엑셀 칸 맞춤 `POST /api/ai/inventory/columns`(사진·엑셀 머리 줄을 Claude로 보내는 예외, 사진은 claude.ts가 한 장 붙여 보냄, ADR-034, specs/inventory)
 │       └── notices/     # 고시·공지 서버 쪽(파일마다 import 'server-only'): collect/route.ts = 자동 모으기 `GET /api/ai/notices/collect`(Vercel Cron 아홉 식, CRON_SECRET만, 모으기 계정으로 씀, ADR-036) · ask/route.ts = 묻기 `POST /api/ai/notices/ask`(ADR-038) · 사이트 읽기(fetchSite·sources/)·붙임 글자(attachText)·묶기·요약·일괄 처리 (specs/notices)
 ├── lib/
