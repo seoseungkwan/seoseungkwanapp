@@ -165,7 +165,7 @@ function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProp
   )
 }
 
-/** 방식마다 굵은 글과 안내(AC-11303.1, 'live'는 spec kakao-fu-send design.md 7절 5) */
+/** 방식마다 굵은 글과 안내(AC-11303.1, 환자에게 보내기는 spec kakao-fu-send design.md 7절 5) */
 const SAFE = '환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.'
 const STRIP: Readonly<Record<KakaoSettings['mode'], readonly [title: string, note: string]>> = {
   rec: ['시험 중 · 기록만 남겨요', SAFE],

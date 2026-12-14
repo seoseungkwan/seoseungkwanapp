@@ -119,3 +119,30 @@ describe('AC-11320.3: docs/ADR.md ADR-080(4차 — 시험 알림톡)', () => {
     expect(design()).toContain(word)
   })
 })
+
+// 환자에게 카톡 보내기(specs/kakao-fu-send design.md 6절 글자 그대로)
+describe('AC-15006.2: docs/ADR.md ADR-089와 CLAUDE.md 예외 줄', () => {
+  const ADR_089 = '### ADR-089: '
+  const LINE_089 = '- 예외 (ADR-089): '
+  const design = () => read('specs/kakao-fu-send/design.md')
+  const adr = () => design().slice(design().indexOf(ADR_089), design().indexOf('\nCLAUDE.md의 ADR-075 줄 바로 다음 줄:')).trim()
+
+  it('AC-15006.2: ADR-089 제목은 하나고 design.md 글이 글자 그대로 들어 있으며 ADR-088 다음이다', () => {
+    const doc = read('docs/ADR.md')
+    expect(adr().startsWith(ADR_089)).toBe(true)
+    expect(doc).toContain(`\n\n${adr()}\n`)
+    const numbers = adrNumbers(doc)
+    expect(numbers.filter((no) => no === '089')).toHaveLength(1)
+    expect(numbers[numbers.indexOf('089') - 1]).toBe('088')
+  })
+
+  it("AC-15006.2: CLAUDE.md '예외 (ADR-075)' 줄 바로 다음에 예외 줄이 글자 그대로 있고 CRITICAL이 아니다", () => {
+    const line = design().split('\n').find((one) => one.startsWith(LINE_089))!
+    const lines = read('CLAUDE.md').split('\n')
+    const at = lines.findIndex((one) => one.startsWith(CLAUDE_075_START))
+    expect(lines[at + 1]).toBe(line)
+    expect(lines.filter((one) => one.includes('ADR-089'))).toEqual([line])
+    expect(line).not.toContain('CRITICAL')
+    for (const word of ['specs/kakao-fu-send', '확인 창', 'api.solapi.com', '첫날 5명', '밤 9시~아침 8시', '문자 대신 보내기는 없다']) expect(line, word).toContain(word)
+  })
+})

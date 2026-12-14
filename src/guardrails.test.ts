@@ -1824,15 +1824,23 @@ describe('AC-11320.1 components/kakao/** · app/(app)/kakao/**: 오류 보고 �
   })
 })
 
-// ── AC-11320.4 시험판에는 환자에게 보내는 길이 없다(specs/kakao-alimtalk). 도우미(C#) 쪽은 helper 시험이 같은 것을 본다 ──────────
-describe('AC-11320.4 웹 · SQL 소스에 알림톡 · 솔라피 예약발송 · 환자에게 보내기 방식이 없다', () => {
+// ── AC-11320.4 솔라피를 바로 부르는 글 · 예약발송은 없다(specs/kakao-alimtalk). 도우미(C#) 쪽은 helper 시험이 같은 것을 본다 ──────────
+// 환자에게 보내기 방식('live')은 정해 둔 파일에만 있다(specs/kakao-fu-send AC-15006.2, ADR-089)
+describe('AC-11320.4 · AC-15006.2 웹 · SQL 소스에 알림톡 글 · 솔라피 예약발송이 없고, 환자에게 보내기 방식은 정해 둔 파일에만 있다', () => {
+  const LIVE_FILES = [
+    'src/components/kakao/panes/settings/ModeCard.tsx',
+    'src/lib/kakao/view.ts',
+    'src/lib/storage/kakao.ts',
+    'src/types/kakao.ts',
+    'supabase/migrations/20261215150000_kakao_send.sql',
+  ]
   const TEST_FILE = /\.(test|spec)\.tsx?$/
   const sources = (dir: string, ext: RegExp) =>
     readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
       .map((name) => `${dir}/${name.replace(/\\/g, '/')}`)
       .filter((name) => ext.test(name) && !TEST_FILE.test(name))
       .map((name) => ({ name, text: readFileSync(join(root, name), 'utf8') }))
-  /** 알림톡(kakaoOptions) · 예약발송(scheduledDate)은 어디에도, 'live' 방식은 카톡알림 소스(경로나 글에 kakao)에 없어야 한다 */
+  /** 알림톡(kakaoOptions) · 예약발송(scheduledDate)은 어디에도, 'live' 방식은 카톡알림 소스(경로나 글에 kakao) 가운데 정해 둔 파일(LIVE_FILES)에만 있어야 한다 */
   const found = ({ name, text }: { name: string; text: string }) => [
     ...(/kakaoOptions/i.test(text) ? ['kakaoOptions'] : []),
     ...(/scheduledDate/i.test(text) ? ['scheduledDate'] : []),
@@ -1846,11 +1854,11 @@ describe('AC-11320.4 웹 · SQL 소스에 알림톡 · 솔라피 예약발송 ·
     expect(found({ name: 'supabase/migrations/rule.sql', text: "state in ('live', 'old')" })).toEqual([])
   })
 
-  it('AC-11320.4: 실제 웹 · SQL 소스에는 하나도 없다', () => {
+  it("AC-11320.4 · AC-15006.2: 실제 웹 · SQL 소스에는 'live'가 정해 둔 파일에만 있고 나머지는 하나도 없다", () => {
     const all = [...sources('src', /\.tsx?$/), ...sources('supabase', /\.(sql|ts)$/)]
     expect(all.map((file) => file.name)).toEqual(expect.arrayContaining(['src/types/kakao.ts', 'src/lib/kakao/reply.ts', 'src/lib/kakao/template.ts']))
     expect(all.filter((file) => file.name.endsWith('.sql')).length).toBeGreaterThan(0)
-    expect(all.flatMap((file) => found(file).map((word) => `${file.name}: ${word}`))).toEqual([])
+    expect(all.flatMap((file) => found(file).map((word) => `${file.name}: ${word}`)).sort()).toEqual(LIVE_FILES.map((name) => `${name}: live`))
   })
 })
 
