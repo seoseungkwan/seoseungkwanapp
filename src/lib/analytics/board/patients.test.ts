@@ -177,7 +177,7 @@ describe('REQ-14703 처방 코드는 대소문자를 가리지 않는다', () =>
   const lower = (code: string) => (code === 'PT01' ? 'pt01' : code)
   const KEY = 'code:PT01'
 
-  it('AC-14703.1: 자료와 묶음의 대소문자가 달라도 코드 하나의 수는 같다', () => {
+  it('AC-14703.1 · AC-14703.3: 자료와 묶음의 대소문자가 달라도 코드 하나의 수는 같고 열쇠는 묶음에 적힌 글자다', () => {
     const want = totals().byRx[KEY]!
     expect(want.now[0]).toBeGreaterThan(0)
     expect(of(recoded(lower)).byRx[KEY]).toEqual(want)

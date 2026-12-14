@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { monthOf as monthOfDay } from '@/lib/analytics/dates'
 import type { CatalogCode, ClaimMonth, DxLine, RxLine, Tables, Visit } from '@/types/precheck'
@@ -149,6 +151,14 @@ describe('AC-14701.1 ~ .4 분류', () => {
     const list = codesWith(/hyaluron/i).filter((code) => !CROSSED.test(String(tables.drugInfo.map[code]![2])))
     expect(list.length).toBeGreaterThan(60)
     for (const [code, kinds] of Object.entries(kindsOf(coded(list)))) expect(kinds, code).not.toContain('hyaluronate_single')
+  })
+})
+
+describe('AC-14701.6 원본과 견주기', () => {
+  it('AC-14701.6: 이 고침 때문에 원본(골든)과 다르다고 적은 줄이 없다', () => {
+    const source = readFileSync(join(process.cwd(), 'src/lib/precheck/rules/golden.test.ts'), 'utf8')
+    expect(source).toContain('KNOWN_DIFFS')
+    expect(source).not.toMatch(/misread-fix|AC-14701/)
   })
 })
 
