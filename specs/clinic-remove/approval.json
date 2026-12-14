@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "feature": "clinic-remove",
+  "approved_at": "2026-12-14T02:22:14Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "aa02adf6903263ee6c0fb726c5b4505b0fe538c4786e2c93502a99d7f1407d9d",
+  "scope": [
+    "CLAUDE.md",
+    "docs/ADR.md",
+    "docs/UI_GUIDE.md",
+    "src/app/(app)/admin/page.test.tsx",
+    "src/components/admin/AdminApplications.test.tsx",
+    "src/components/admin/AdminApplications.tsx",
+    "src/components/admin/DeleteClinicDialog.tsx",
+    "src/components/admin/applications.ts",
+    "src/components/admin/clinicRemove.test.tsx",
+    "src/lib/auth/adminRemove.test.ts",
+    "src/lib/auth/adminRemove.ts",
+    "src/lib/errors.test.ts",
+    "src/lib/errors.ts",
+    "src/types/errors.ts",
+    "supabase/clinicRemove.rls.test.ts",
+    "supabase/migrations/20261214200000_clinic_remove.sql"
+  ]
+}
