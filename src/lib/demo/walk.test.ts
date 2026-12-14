@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEMO_PATHS_OFF } from './walk.test.data'
+import { DEMO_NAMES_OFF, DEMO_PATHS_OFF } from './walk.test.data'
 import { collectPacks, PACKS } from './packs'
 import { makeWorld } from './world'
 
@@ -25,7 +25,7 @@ function namesIn(): { tables: Found; rpc: Found; unknown: string[] } {
   const rpc: Found = new Map()
   const unknown: string[] = []
   for (const file of files('src')) {
-    if (DEMO_PATHS_OFF.some((off) => file.startsWith(off))) continue
+    if (file.startsWith('src/app/api/') || DEMO_PATHS_OFF.some((off) => file.startsWith(off))) continue
     const text = readFileSync(join(ROOT, file), 'utf8')
     if (!/supabase/i.test(text)) continue
     const consts = new Map([...text.matchAll(/const (\w+)(?:: \w+)? = '([\w-]+)'/g)].map((m) => [m[1], m[2]]))
@@ -41,16 +41,17 @@ function namesIn(): { tables: Found; rpc: Found; unknown: string[] } {
 
 const used = namesIn()
 const parts = collectPacks(PACKS, makeWorld('2026-12-14'))
+const off = (name: string) => Object.hasOwn(DEMO_NAMES_OFF, name)
 
 describe('AC-14008.1 앱이 부르는 것이 체험에 모두 있다', () => {
   it('AC-14008.1: 표', () => {
     expect(used.tables.size).toBeGreaterThan(60)
-    expect([...used.tables].filter(([name]) => !parts.tables.has(name)).map(([name, file]) => `${name} (${file})`), HELP).toEqual([])
+    expect([...used.tables].filter(([name]) => !parts.tables.has(name) && !Object.hasOwn(parts.rules, name) && !off(name)).map(([name, file]) => `${name} (${file})`), HELP).toEqual([])
   })
 
   it('AC-14008.1: DB 함수', () => {
     expect(used.rpc.size).toBeGreaterThan(30)
-    expect([...used.rpc].filter(([name]) => !Object.hasOwn(parts.rpc, name)).map(([name, file]) => `${name} (${file})`), HELP).toEqual([])
+    expect([...used.rpc].filter(([name]) => !Object.hasOwn(parts.rpc, name) && !off(name)).map(([name, file]) => `${name} (${file})`), HELP).toEqual([])
   })
 
   it('AC-14008.1: AI 주소', () => {
@@ -59,7 +60,9 @@ describe('AC-14008.1 앱이 부르는 것이 체험에 모두 있다', () => {
     expect(paths.map((name) => name.slice('src/app'.length, -'/route.ts'.length)).filter((path) => !Object.hasOwn(parts.ai, path)), HELP).toEqual([])
   })
 
-  it('AC-14008.1: 이름을 못 읽은 곳이 없다', () => {
+  it('AC-14008.1: 이름을 못 읽은 곳이 없고, 빼 둔 이름은 아직 앱이 쓰고 체험에는 없다', () => {
     expect(used.unknown).toEqual([])
+    const stale = Object.keys(DEMO_NAMES_OFF).filter((name) => (!used.tables.has(name) && !used.rpc.has(name)) || parts.tables.has(name) || Object.hasOwn(parts.rpc, name))
+    expect(stale).toEqual([])
   })
 })

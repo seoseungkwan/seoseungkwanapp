@@ -20,7 +20,7 @@ import {
   updateAppt,
 } from '@/lib/storage/calendar'
 import { readContactCount } from '@/lib/storage/contactCounts'
-import { loadGcalLink, loadGcalView } from '@/lib/storage/gcal'
+import { loadGcalLink, loadGcalView, loadOffNames } from '@/lib/storage/gcal'
 import {
   addLate,
   addOne,
@@ -216,6 +216,7 @@ describe('AC-14004.1 예약을 실제로 쓴다', () => {
   it('AC-14005.4: 구글 캘린더는 잇지 않은 병원이고 읽기가 오류 없이 끝난다', async () => {
     expect(await loadGcalLink(demo.client)).toBeNull()
     expect(await loadGcalView(demo.client)).toBeNull()
+    expect(await loadOffNames(demo.client)).toEqual([])
   })
 })
 

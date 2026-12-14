@@ -205,4 +205,5 @@ export const calendar: DemoPack = {
     gcal_off_days: [],
   }),
   rules,
+  rpc: { calendar_off_names: () => [] }, // 이은 뒤 구글에 올릴 휴무 이름. 연결 전이라 없다
 }

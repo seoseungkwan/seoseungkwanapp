@@ -71,7 +71,8 @@ const shelfPath = (one: Shelf) => idOf(`library:${one.name}`)
 const shelfPapers: readonly Paper[] = SHELF.map((one) => paper(shelfPath(one), one.name, one.type, one.make))
 
 // ── 공지사항 ────────────────────────────────────────────────────
-type Post = { title: string; body: readonly string[]; ago: number; pinned?: boolean; read?: boolean; edited?: boolean; file?: { name: string; type: string; make: () => Uint8Array } }
+// 모두 읽은 글로 시작한다: 안 읽은 공지가 있으면 체험을 시작하자마자 공지 창이 대시보드를 덮는다(AC-14002.1)
+type Post = { title: string; body: readonly string[]; ago: number; pinned?: boolean; edited?: boolean; file?: { name: string; type: string; make: () => Uint8Array } }
 
 const POSTS: readonly Post[] = [
   {
@@ -87,26 +88,22 @@ const POSTS: readonly Post[] = [
   {
     title: '주소록에 장비 무상 수리 날짜를 적어 두세요',
     ago: 6,
-    read: true,
     body: ['주소록에서 업체를 열고 [장비 더하기]를 누르면 들여온 날과 무상 수리 끝나는 날을 적을 수 있어요.', '끝나기 30일 전부터 대시보드에 알림이 떠서, 무상일 때 미리 점검을 부를 수 있어요.'],
   },
   {
     title: '명세서 사진으로 입고를 적을 수 있어요',
     ago: 13,
-    read: true,
     edited: true,
     body: ['재고 탭의 [들어온 기록]에서 거래명세서 사진을 올리면 물품 이름 · 수량 · 금액을 읽어 와요.', '처음 보는 이름은 우리 물품과 한 번만 이어 주면 다음부터 저절로 맞아요. 저장하기 전에 수량을 꼭 확인해 주세요.'],
   },
   {
     title: `도우미 ${LATEST_HELPER} 판이 나왔어요`,
     ago: 20,
-    read: true,
     body: ['비트 자료를 더 빨리 불러오고, 인터넷이 잠깐 끊겨도 이어서 올려요.', '자료실에서 받거나, 이미 깔린 컴퓨터는 밤사이 저절로 바뀌어요.'],
   },
   {
     title: '직원 휴가를 넣으면 예약표에도 함께 보여요',
     ago: 34,
-    read: true,
     body: ['직원 탭에서 휴가를 넣으면 예약표의 그 시행자 칸에 "휴무"가 함께 떠요. 반차는 오전 · 오후로 나눠 보여요.', '휴가를 지우면 예약표에서도 같이 사라져요.'],
     file: {
       name: '휴가 신청 양식.xlsx',
@@ -117,7 +114,6 @@ const POSTS: readonly Post[] = [
   {
     title: '달마다 재고를 한 번 세어 주세요',
     ago: 52,
-    read: true,
     body: ['[세기]에서 한 달에 한 번만 수량을 적으면 그달에 쓴 양과 금액이 저절로 나와요.', '세기 종이를 뽑아 들고 다니며 적은 뒤 한꺼번에 넣어도 돼요.'],
   },
 ]
@@ -165,7 +161,7 @@ export const libraryPack: DemoPack = {
         created_at: postTime(w, post),
       }))
     },
-    announcement_reads: POSTS.filter((post) => post.read).map((post) => ({ announcement_id: postId(post), user_id: 'demo', read_at: at(addDays(w.today, -post.ago), '13:00') })),
+    announcement_reads: POSTS.map((post) => ({ announcement_id: postId(post), user_id: 'demo', read_at: at(addDays(w.today, -post.ago), '13:00') })),
   }),
   rules: {
     library_files: { unique: [['file_name']] },

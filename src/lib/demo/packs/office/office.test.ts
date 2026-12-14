@@ -161,10 +161,12 @@ describe('AC-14004.1 주소록 · 자료실 · 공지 · 설정', () => {
     const list = await listAnnouncements()
     expect(list[0].pinned).toBe(true)
     expect(list.length).toBeGreaterThan(3)
-    const unread = (await unreadAnnouncementIds())!
-    expect(unread.length).toBeGreaterThan(0)
-    expect(await markAnnouncementRead(unread[0])).toBe(true)
-    expect(await unreadAnnouncementIds()).toHaveLength(unread.length - 1)
+    // 처음에는 모두 읽은 것이다: 안 읽은 공지가 있으면 체험을 시작하자마자 공지 창이 대시보드를 덮는다(AC-14002.1)
+    expect(await unreadAnnouncementIds()).toEqual([])
+    demo.db.remove('announcement_reads', (row) => row.announcement_id === list[0].id)
+    expect(await unreadAnnouncementIds()).toEqual([list[0].id])
+    expect(await markAnnouncementRead(list[0].id)).toBe(true)
+    expect(await unreadAnnouncementIds()).toEqual([])
     for (const file of list.flatMap((a) => a.files)) {
       const { data } = await client.storage.from('announce').download(file.path)
       expect(data!.size).toBe(file.size)
