@@ -26,7 +26,7 @@ Phase 3 — TASK-10
 ## TASK-2: 체험용 화면 나무
 - REQ: REQ-14002, REQ-14003
 - AC: AC-14002.1, AC-14002.2, AC-14003.5, AC-14003.6, AC-14003.7, AC-14003.8
-- Files: src/app/(demo)/demo/layout.tsx, src/app/(demo)/demo/*path*/page.tsx, src/app/(demo)/demo/not-found.tsx, src/components/demo/**, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, CLAUDE.md
+- Files: src/app/(demo)/demo/layout.tsx, src/app/(demo)/demo/*path*/page.tsx, src/app/(demo)/demo/not-found.tsx, src/components/demo/**, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md
 - Tests: src/components/demo/screens.test.tsx, src/components/demo/DemoGate.test.tsx, src/app/(demo)/demo/layout.test.tsx, src/app/notFound.test.tsx
 - TDD: required
 
