@@ -1,19 +1,20 @@
 import { particle } from '@/lib/contacts/korean'
 import { findDays, hideAll, type DayProblem } from './days'
-import type { AskHospital, Heard, Metric, NumberAsk } from './types'
+import type { AskHospital, Heard, Metric, NumberAsk, Why } from './types'
 import { fromKeys, mend, namesOf, type Word } from './typos'
 
 // 질문이 병원 숫자를 묻는 글인지 읽는다(spec mediai-numbers REQ-13401, design.md 3절). 순수 함수이고 AI를 부르지 않는다.
 // 날짜 · 무엇 · 묻는 말을 차례로 '|'로 가리고, 남은 낱말이 군말도 병원 이름도 아니면 못 알아들은 말이다.
 // 못 알아들은 말이 하나라도 있으면 숫자를 말하지 않는다. null = 숫자 질문이 아님(메뉴얼 질문일 수 있어 AI 컴퓨터로 간다)
+// 내보낸 낱말 표와 병원 찾기는 통계 묻기(components/mediai/stats/read.ts)도 쓴다
 
 const MAX_HOSPITALS = 10
 /** admin_rows가 한 번에 받는 병원 수 */
 const MAX_EVERY = 30
 
-const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
-const WHICH = '어느 병원인지 함께 적어 다시 물어봐 주세요.'
-const PROBLEM: Record<DayProblem, string> = {
+export const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
+export const WHICH = '어느 병원인지 함께 적어 다시 물어봐 주세요.'
+export const PROBLEM: Record<DayProblem, string> = {
   bad: '그런 날짜는 없어요. 날짜를 확인해 다시 물어봐 주세요.',
   future: '아직 오지 않은 날이에요. 지난 날짜로 다시 물어봐 주세요.',
   long: '한 번에 1년까지 물어볼 수 있어요.',
@@ -22,7 +23,7 @@ const PROBLEM: Record<DayProblem, string> = {
 /** 영어는 끝 글자 이름의 받침을 본다(MRI는 · URL은) */
 const about = (word: string) => particle(word.replace(/[a-z]$/i, (letter) => (/[lmnr]/i.test(letter) ? '엘' : '이')), '은/는')
 const cannot = (word: string) => `‘${word}’${about(word)} 아직 답하지 못해요. 지금은 내원 · 신환 · 90일초진 · 재진 · 매출만 답해요. 나머지는 통계 탭에서 봐 주세요.`
-const say = (text: string): NumberAsk => ({ kind: 'say', text })
+const say = (text: string, why: Why): NumberAsk => ({ kind: 'say', text, why })
 
 // ── 흔한 오타 ──────────────────────────────────────────
 
@@ -41,7 +42,7 @@ const TYPOS: [RegExp, string][] = [
 ]
 /** 받침 ㅅ → ㅆ: 왓어 · 얼마엿지 · 봣나요(한글 차례에서 바로 다음 글자) */
 const PAST_TYPO = /[왓엿엇앗햇봣됏됫셧](?=[어나지던는습냐니음노대더네을])/g
-const fixTypos = (question: string) =>
+export const fixTypos = (question: string) =>
   TYPOS.reduce((text, [wrong, right]) => text.replace(wrong, right), question)
     .replace(PAST_TYPO, (letter) => String.fromCharCode(letter.charCodeAt(0) + 1))
     .replace(/됬/g, '됐')
@@ -67,15 +68,15 @@ const CAME = /(?:내원|방문|접수|진료)\s?(?:했|하셨|한|하신|됐|된
 const AMONG = /(?:(?:내원|방문|접수)\s?)?환자\s?(?:들\s?)?중(?:에서?)?(?=\s?(?:신환|신규|초진|재진|90))/g
 
 const BECOMES = '(?:돼|되|됐|됩)(?:나요?|어요?|니까|니|는지요?|지요?|죠|요)?'
-const HOW_MANY = new RegExp(`몇\\s?(?:명|건|사람)(?:\\s?(?:이나|정도)?\\s?${BECOMES}|\\s?옴(?![가-힣]))?|몇\\s?분(?=\\s?(?:이나\\s?)?(?:오|왔|내원|방문|다녀))|몇(?=이(?:야|에요|나|었))`, 'g')
+export const HOW_MANY = new RegExp(`몇\\s?(?:명|건|사람)(?:\\s?(?:이나|정도)?\\s?${BECOMES}|\\s?옴(?![가-힣]))?|몇\\s?분(?=\\s?(?:이나\\s?)?(?:오|왔|내원|방문|다녀))|몇(?=이(?:야|에요|나|었))`, 'g')
 /** 사람 · 건이 아닌 것을 센 말. 지난 일을 물을 때만 세어 달라는 말이고(약 몇 번 먹어요), 답하지는 못한다 */
 const OTHER_COUNT = /몇\s?(?:번|회|개|장|대|통|차례)/g
 /** '환자 수'의 수. 수납 · 수술 · 수액은 아니다 */
-const NUMBER_OF = /(?<=환자[분들]{0,2}|신환|초진|재진|내원[자객]?|방문[자객]?|접수|사람|손님|인원)\s?(?:인원|건|명)?\s?수(?=$|[\s|?!.,~]|[는가를도만랑]|몇|하고|이랑|알려|좀|얼마)/g
-const HOW_MUCH = new RegExp(`얼만(?:지|가|데)요?|어느\\s?정도|얼마(?:나|정도)?(?:\\s?${BECOMES})?`, 'g')
+export const NUMBER_OF = /(?<=환자[분들]{0,2}|신환|초진|재진|내원[자객]?|방문[자객]?|접수|사람|손님|인원)\s?(?:인원|건|명)?\s?수(?=$|[\s|?!.,~]|[는가를도만랑]|몇|하고|이랑|알려|좀|얼마)/g
+export const HOW_MUCH = new RegExp(`얼만(?:지|가|데)요?|어느\\s?정도|얼마(?:나|정도)?(?:\\s?${BECOMES})?`, 'g')
 const HOW_GOES = new RegExp(`(?<=(?:매출액?|진료비|[자환진원]\\s?수)[는은가이]?\\s?)어떻게\\s?${BECOMES}`, 'g')
 const GIVE = '(?:줘\\s?봐요?|줘요?|주세요|주라|주실래요?|줄래요?|주시겠어요|주십시오)'
-const TELL = new RegExp(
+export const TELL = new RegExp(
   `(?:알려|말해|말씀해|보여|가르쳐|찾아|뽑아|(?:확인|조회|체크|검색|계산)\\s?(?:좀\\s?)?해)\\s?(?:좀\\s?)?(?:${GIVE}|(?:줄|주실)\\s?수\\s?있(?:어|나|을까)요?|달라고?|봐\\s?줘|봐)` +
     '|알\\s?수\\s?있(?:을까|나|어)요?|(?:알|보|확인하)고\\s?싶(?:어|은데|습니다)요?|(?<![가-힣])(?:봐\\s?줄래요?|볼래요?|보자)(?![가-힣])|부탁(?:해|드려|드립니다|합니다)?요?(?![가-힣])|궁금(?:해|합니다|한데)?요?(?![가-힣])',
   'g',
@@ -84,35 +85,35 @@ const AVERAGE = /(?:(?:하루|1일|일)\s?)?평균/g
 
 // ── 군말 ──────────────────────────────────────────────
 
-const JOSA = '(?:에서는|에서|에는|에도|에만|에|으로|이랑|이나|하고|은|는|이|가|을|를|의|도|랑|와|과|로|만|씩)'
+export const JOSA = '(?:에서는|에서|에는|에도|에만|에|으로|이랑|이나|하고|은|는|이|가|을|를|의|도|랑|와|과|로|만|씩)'
 const END = '(?:었|던)?(?:습니까|습니다|을까요?|는지요?|는가요?|는데요?|나요?|네요?|어요?|지요?|죠|니|냐|노|다|고|음|더라|던가요?|대요?)?'
 /** 받침이 ㅆ인 글자(했 · 왔 · 었). 있 · 겠은 지난 일이 아니다 */
 const PAST = `[${Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 20)).join('').replace(/[있겠]/g, '')}]`
 /** '했어' · '맞았나요'로 끝난 낱말 */
-const PAST_WORD = new RegExp(`${PAST}${END}$`)
+export const PAST_WORD = new RegExp(`${PAST}${END}$`)
 /** 지난 일을 묻는 글. '왔던' · '왔는데'처럼 이어지는 말은 아니다 */
-const DONE = new RegExp(`${PAST}(?:습니까|을까요?|는지요?|나요?|네요?|어요?|지요?|죠|니|냐|노|음|대요?)(?![가-힣])`)
+export const DONE = new RegExp(`${PAST}(?:습니까|을까요?|는지요?|나요?|네요?|어요?|지요?|죠|니|냐|노|음|대요?)(?![가-힣])`)
 const DID = `(?:많이)?(?:(?:들어|나|찾아)?왔|오셨|다녀갔|다녀가셨|있었|했|하셨|됐|되었|봤|보셨|받았|찍었|찍혔|많았|어땠)${END}|많이|많아요?|어때요?`
 const IS = `(?:이었|였|이였|이)?(?:에요|예요|야|고|임|음|습니까|을까요?|나요?|어요?|지요?|죠|니|냐|노|는지요?|더라|던가요?)|인지요?|인가요?|인데요?|일까요?|입니까|임|(?:온|오신|나온|본)?(?:거(?:야|예요|에요|지요?|죠)|건(?:가|지)요?)`
 // 한 글자 말은 토씨를 붙여 보지 않는다('온도' · '한의' · '내과'가 빠져나가지 않게)
 const ALONE =
   `온|오신|본|보신|받은|다녀간|다녀가신|들어온|나온|던|총|다|거|같이|함께|(?:둘|셋|넷)\\s?다|둘|셋|나눠서|따로따로|(?:합|더)하면|합치면|(?:좀|쫌)요?|각각(?:의|은)?|각기|따로|(?:확인|조회|체크|검색|요청)(?:좀|요)?|${GIVE}|정도|쯤|대략|혹시|그럼|그러면|근데|그런데|그리고|안녕하세요|저기요?|다해서|합쳐서|그냥|정확히|봐줘요?`
 const NOUN = '하루|전체|전부|모두|합계|총합|사람들?|손님들?|인원|우리|저희|병원|의원|지금|현재'
-const NOISE = new RegExp(`^(?:${ALONE}|(?:${NOUN})${JOSA}?|${DID}|${IS})$`)
+export const NOISE = new RegExp(`^(?:${ALONE}|(?:${NOUN})${JOSA}?|${DID}|${IS})$`)
 /** 날짜 · 무엇 · 묻는 말 바로 뒤에 붙은 말 */
-const TAIL = new RegExp(`^(?:날(?:에|은)?|${JOSA}?요?|에(?:${ALONE})|${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})?)$`)
+export const TAIL = new RegExp(`^(?:날(?:에|은)?|${JOSA}?요?|에(?:${ALONE})|${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})?)$`)
 const VERB = new RegExp(`^${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})$`)
-const OURS = /(?:우리|저희|내)\s?(?:병원|의원)|본원/g
+export const OURS = /(?:우리|저희|내)\s?(?:병원|의원)|본원/g
 /** '하이튼튼이랑 우리 병원' · '우리 병원하고 양산'. 이름과 이어 물은 우리 병원은 함께 센다 */
-const OURS_TOO = /(?:이랑|랑|하고|와|과|및|[,·&+])\s?(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)|(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)(?:은|는|이)?(?:이랑|랑|하고|와|과|\s?및|\s?[,·&+])/
+export const OURS_TOO = /(?:이랑|랑|하고|와|과|및|[,·&+])\s?(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)|(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)(?:은|는|이)?(?:이랑|랑|하고|와|과|\s?및|\s?[,·&+])/
 /** 병원마다 · 모두를 묻는 말. 관리자면 승인된 병원 모두, 원장이면 못 알아들은 말이다(자기 병원 숫자로 답하지 않는다) */
-const EVERY = /(?:(?:전체|모든|(?<![가-힣])각)\s?|(?<![가-힣])전\s)(?:병원|의원)|(?:병원|의원)\s?(?:별|마다)/g
+export const EVERY = /(?:(?:전체|모든|(?<![가-힣])각)\s?|(?<![가-힣])전\s)(?:병원|의원)|(?:병원|의원)\s?(?:별|마다)/g
 /** 세는 말로 끝난 말(초음파 건수) */
 const COUNTED = /[건명횟]수[는은가이를을]?$/
 /** 무엇과 함께면 숫자를 묻는 말(시간대별 내원 · 재진율) */
 const STATISTIC = /(?:별(?:로)?|율|률|비율|비중|평균|추이|추세|통계|순위|증감|비교|대비|그래프)$/
 /** 메뉴얼을 묻는 말. 못 알아들은 말에 이것이 있으면 숫자 질문으로 보지 않는다 */
-const MANUAL = /까지|어떻|어떡|어디|언제|누가|누구|왜|방법|규정|기준|제한|받(?!았|은)|돼|되(?!었)|될|해야|면$|가능|필요|마감|몇|[있없](?![었는던])|비용|순서|목표/
+export const MANUAL = /까지|어떻|어떡|어디|언제|누가|누구|왜|방법|규정|기준|제한|받(?!았|은)|돼|되(?!었)|될|해야|면$|가능|필요|마감|몇|[있없](?![었는던])|비용|순서|목표/
 /** 지난 일이면 세어 달라는 말이고(어제 예약 몇 건), 아니면 메뉴얼을 묻는 말이다 */
 const OFFICE = /예약|취소|서류|당직|근무|직원/
 
@@ -120,7 +121,7 @@ const OFFICE = /예약|취소|서류|당직|근무|직원/
 
 const inside = ({ at }: Word, span: Span) => span.at <= at && at < span.end
 
-const FIELD = /(?:정형|신경|성형|흉부)?외과|(?:마취)?통증의학과|재활의학과|가정의학과|영상의학과|신경과|내과|소아과|산부인과|피부과|비뇨의학과|안과|이비인후과|치과|한방병원|한의원/g
+export const FIELD = /(?:정형|신경|성형|흉부)?외과|(?:마취)?통증의학과|재활의학과|가정의학과|영상의학과|신경과|내과|소아과|산부인과|피부과|비뇨의학과|안과|이비인후과|치과|한방병원|한의원/g
 const GENERIC = /병원|의원|클리닉/g
 /** 진료 말. 이름에 들어 있어도 그것만으로는 병원을 가리키지 않는다(척추 환자) */
 const CARE = /척추|관절|통증|재활|도수|무릎|어깨|허리|디스크|신경|정형|성형|흉부|소아|여성|체형|성장|교정|비만|수술|검진|한방|마취|가정|영상|의학/g
@@ -135,10 +136,10 @@ const covers = (name: string, word: string): boolean =>
   name.includes(word) || Array.from(word).some((_, i) => i >= 2 && word.length - i >= 2 && name.includes(word.slice(0, i)) && covers(name, word.slice(i)))
 
 /** 낱말이 이 병원 이름의 한 부분인가. 진료과와 병원 · 의원만으로는 아니고, 적은 진료과는 이름에도 있어야 한다 */
-function fits({ name }: AskHospital, word: string): boolean {
+export function fits({ name }: AskHospital, word: string): boolean {
   const own = compact(name)
   const core = own.replace(FIELD, '|').replace(GENERIC, '|')
-  return [word, bareOf(word)].some((form) => {
+  return [word, bareOf(word)].map(compact).some((form) => {
     const plain = form.replace(FIELD, '').replace(GENERIC, '').replace(/(?<=..)점$/, '')
     const proper = plain.replace(CARE, '')
     if (proper === '' || fieldsOf(form).some((field) => !own.includes(field))) return false
@@ -147,9 +148,9 @@ function fits({ name }: AskHospital, word: string): boolean {
   })
 }
 
-type Span = { hospital: AskHospital; at: number; end: number }
+export type Span = { hospital: AskHospital; at: number; end: number }
 /** 등록된 이름을 통째로 적은 자리(빈칸은 달라도 된다). 다른 이름 속에 든 이름은 긴 쪽만 */
-function wholeNames(hospitals: readonly AskHospital[], text: string): Span[] {
+export function wholeNames(hospitals: readonly AskHospital[], text: string): Span[] {
   const spans = hospitals.flatMap((hospital): Span[] => {
     const letters = Array.from(compact(hospital.name.normalize('NFKC')), (letter) => letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&'))
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${letters.join('\\s*')}(?=${JOSA}?(?![\\p{L}\\p{N}]))`, 'u').exec(text)
@@ -171,14 +172,52 @@ function namedIn(hospitals: readonly AskHospital[], words: readonly Word[], whol
   return hospitals.filter((hospital, i) => scores[i] === best && (wholes.some((span) => span.hospital === hospital) || wholes.length === 0 || outside.some(({ word }) => fits(hospital, word))))
 }
 
+/** 병원을 묻는 말들: unknown = 못 알아들은 말, every = '각 병원' 같은 말의 자리, together = 이름에 우리 병원을 이어 물음 */
+type Naming = { rest: string; unknown: readonly Word[]; every: readonly Word[]; together: boolean }
+
+/** 물은 병원들과, 병원 이름도 아닌 남은 말. all = 물을 수 있는 병원 모두 */
+export function clinicsIn(hospitals: readonly AskHospital[], { rest, unknown, every, together }: Naming): { asking: AskHospital[]; named: AskHospital[]; all: boolean; left: Word[] } {
+  const wholes = wholeNames(hospitals, rest)
+  const found = namedIn(hospitals, unknown, wholes)
+  const named = found.length > 0 && together ? hospitals.filter((one) => one.mine || found.includes(one)) : found
+  // 원장(id null)은 자기 병원만 본다. 이름을 함께 적었으면 어느 병원을 묻는지 모른다
+  const all = every.length > 0 && named.length === 0 && hospitals.some(({ id }) => id !== null)
+  const words = [...(all ? [] : every), ...unknown].sort((a, b) => a.at - b.at)
+  const asking = all ? [...hospitals] : named.length > 0 ? named : hospitals.filter(({ mine }) => mine)
+  const left = words.filter((one) => {
+    const { word } = one
+    if (named.some((hospital) => fits(hospital, word)) || wholes.some((span) => inside(one, span))) return false
+    // 이름에 그 진료과 하나만 있는 병원이면 군말이다. 여러 과가 있는 병원의 '내과 환자'는 아니다
+    return !(asking.length > 0 && asking.every(({ name }) => fieldsOf(name).join() === bareOf(word)))
+  })
+  return { asking, named, all, left }
+}
+
+// ── 인사 ──────────────────────────────────────────────
+
+const JAMO_HELLO = '(?:(?:ㅎㅇ|\\u1112\\u110B)+)'
+const HELLO = `(?:안[녕뇽냥](?:하(?:세|셔|십|시)[가-힣]{1,3})?|하이(?:요|용|염)?|헬로우?|hello|hi|방가(?:방가)?|반가워요?|반갑습니다|${JAMO_HELLO})`
+const HELLO_FIRST = new RegExp(`^\\s*(${HELLO})(?:(?<=하(?:세요|십니까))|(?![\\p{L}\\p{N}]))[\\s~!.,?^]*`, 'iu')
+const HELLO_ONLY = new RegExp(`^\\s*${HELLO}(?:[\\s~!.,?^ㅎㅋ]+(?:${HELLO})?)*$`, 'iu')
+
+/** 인사만 적은 글(AC-13501.8) */
+export const isHello = (question: string) => HELLO_ONLY.test(question)
+/** 질문 앞의 인사를 뗀 글. 병원 이름에 든 말(하이튼튼의 '하이')이면 이름으로 보고 둔다 */
+export function skipHello(question: string, hospitals: readonly AskHospital[]): string {
+  const m = HELLO_FIRST.exec(question)
+  const rest = m === null ? '' : question.slice(m[0].length)
+  return m === null || rest === '' || hospitals.some((one) => fits(one, m[1]!)) ? question : rest
+}
+
 // ── 읽기 ──────────────────────────────────────────────
 
-type Known = { today: string; hospitals: readonly AskHospital[] }
+export type Known = { today: string; hospitals: readonly AskHospital[] }
 
 const MENDS = 3
 
 /** 그대로 읽고, 못 알아들은 말이 있으면 오타를 고쳐 다시 읽어 본다. 고쳐 읽어 숫자를 답할 수 있을 때만 쓴다(AC-13401.10) */
-export function readNumbers(question: string, known: Known): NumberAsk | null {
+export function readNumbers(asked: string, known: Known): NumberAsk | null {
+  const question = skipHello(asked, known.hospitals)
   const first = readPlain(question, known)
   if (!first.lost) return first.read
   const names = namesOf(known.hospitals)
@@ -208,7 +247,7 @@ function readPlain(question: string, { today, hospitals }: Known): Plain {
   }
 
   const everyWords = Array.from(rest.matchAll(EVERY), (m): Word => ({ at: m.index, word: m[0] }))
-  const every = take(EVERY)
+  take(EVERY)
   const unknown: Word[] = []
   const together = OURS_TOO.test(rest)
   const ours = take(OURS)
@@ -239,22 +278,7 @@ function readPlain(question: string, { today, hospitals }: Known): Plain {
     if (/^[ᄀ-ᇿ㄰-㆏]+$/.test(word) || NOISE.test(word) || (attached && TAIL.test(word))) continue
     unknown.push(attached && /^에../.test(word) ? { at: at + 1, word: word.slice(1) } : { at, word })
   }
-  unknown.sort((a, b) => a.at - b.at)
-
-  const wholes = wholeNames(hospitals, rest)
-  const found = namedIn(hospitals, unknown, wholes)
-  const named = found.length > 0 && together ? hospitals.filter((one) => one.mine || found.includes(one)) : found
-  // 원장(id null)은 자기 병원만 본다. 이름을 함께 적었으면 어느 병원을 묻는지 모른다
-  const all = every && named.length === 0 && hospitals.some(({ id }) => id !== null)
-  if (every && !all) unknown.unshift(...everyWords)
-  unknown.sort((a, b) => a.at - b.at)
-  const asking = all ? [...hospitals] : named.length > 0 ? named : hospitals.filter(({ mine }) => mine)
-  const left = unknown.filter((one) => {
-    const { word } = one
-    if (named.some((hospital) => fits(hospital, word)) || wholes.some((span) => inside(one, span))) return false
-    // 이름에 그 진료과 하나만 있는 병원이면 군말이다. 여러 과가 있는 병원의 '내과 환자'는 아니다
-    return !(asking.length > 0 && asking.every(({ name }) => fieldsOf(name).join() === bareOf(word)))
-  })
+  const { asking, named, all, left } = clinicsIn(hospitals, { rest, unknown, every: everyWords, together })
 
   // '오늘 초진 얼마예요'는 진료비를 묻는 말이다
   const answer = (read: NumberAsk | null, lost = read === null): Plain => ({ read, text, left, lost })
@@ -263,17 +287,17 @@ function readPlain(question: string, { today, hospitals }: Known): Plain {
     const past = done || (days !== null && typeof days !== 'string' && days.to < today)
     // 정해 둔 말이거나, 지금 하는 일을 묻는 끝말(들어가요)이면 메뉴얼을 묻는 글이다
     const manual = ({ word }: Word) => MANUAL.test(word) || (!past && OFFICE.test(word)) || (/[요까]$/.test(word) && !PAST_WORD.test(word))
-    const counts = count || others.length > 0 || revenue || left.some(({ word }) => COUNTED.test(word)) || (explicit && (every || left.some(({ word }) => STATISTIC.test(word))))
+    const counts = count || others.length > 0 || revenue || left.some(({ word }) => COUNTED.test(word)) || (explicit && (everyWords.length > 0 || left.some(({ word }) => STATISTIC.test(word))))
     const nouns = left.filter(({ word }) => !PAST_WORD.test(word))
     const shown = nouns.length > 0 ? nouns : left
-    return answer(days !== null && counts && shown.length <= 3 && !left.some((one) => !others.includes(one) && manual(one)) ? say(cannot(shown.map((one) => shownOf(one, text)).join(' '))) : null, true)
+    return answer(days !== null && counts && shown.length <= 3 && !left.some((one) => !others.includes(one) && manual(one)) ? say(cannot(shown.map((one) => shownOf(one, text)).join(' ')), 'cannot') : null, true)
   }
   if (metrics.length === 0 && (days === null || (named.length === 0 && !ours))) return answer(null)
   // '어제 온 환자 재진이에요?'는 세어 달라는 말이 아니다
   if (verb && !(count || much || goes || tells || revenue || /많|어땠|어때/.test(text))) return answer(null)
-  if (days === null) return answer(revenue || (count && (named.length > 0 || /[왔갔였었했봤됐셨았혔]/.test(text))) ? say(WHEN) : null)
-  if (typeof days === 'string') return answer(say(PROBLEM[days]))
-  if (asking.length === 0 || asking.length > (all ? MAX_EVERY : MAX_HOSPITALS)) return answer(say(WHICH))
+  if (days === null) return answer(revenue || (count && (named.length > 0 || /[왔갔였었했봤됐셨았혔]/.test(text))) ? say(WHEN, 'when') : null)
+  if (typeof days === 'string') return answer(say(PROBLEM[days], 'day'))
+  if (asking.length === 0 || asking.length > (all ? MAX_EVERY : MAX_HOSPITALS)) return answer(say(WHICH, 'which'))
   return answer({ kind: 'ask', hospitals: asking, range: days, metrics: metrics.length > 0 ? metrics : ['visits', 'revenue'], ...(all ? { every: true as const } : {}) })
 }
 
