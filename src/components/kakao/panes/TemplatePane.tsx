@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
+import { AskDelete } from '@/components/cashbook/parts/AskDelete'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { talkValues, templateMark, type TemplateMark } from '@/lib/kakao/talk'
 import { checkTemplate, templateWhen } from '@/lib/kakao/template'
-import { KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
+import { deleteKakaoTemplate, KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
 import type { KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
 import { BodyEditor } from '../BodyEditor'
 import { bubbleOf, TalkBubble } from '../TalkBubble'
@@ -20,7 +21,8 @@ import { SolapiPick } from './template/SolapiPick'
 // 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · REQ-11306 · REQ-11324, 시안 ?s=tmpl|kat|katno, 원장만). 제목 · 안 탭은 KakaoScreen이 그린다.
 // 고친 칸은 문구마다 따로 들고 있고 안 고친 칸은 저장된 값을 따라간다(다른 문구를 보고 와도, 1분마다 다시 읽어도 안 없어짐). 저장하면 저장된 값으로 바뀐다.
 // 통과한 솔라피 문구를 고르면 글은 읽기만이고 빈칸마다 우리 칸을 맞춘다(template/*). 잇지 않으면 전처럼 글을 적는다.
-// 미리 보기는 적는 대로 시안 예시 값으로 채운다. 아래 '진료 종류마다 보낼 문구'는 settings/KindWords
+// 미리 보기는 적는 대로 시안 예시 값으로 채운다. 아래 '진료 종류마다 보낼 문구'는 settings/KindWords.
+// [문구 지우기]는 더한 문구에만 있고 한 번 묻는다(REQ-11328). 쓰는 중인지는 DB가 마지막으로 본다
 export type TemplatePaneProps = {
   /** sort 차례 */
   templates: KakaoTemplate[]
@@ -32,6 +34,8 @@ export type TemplatePaneProps = {
   /** 고른 채널의 솔라피 문구(보내는 PC에서만 읽음) */
   solapi: Solapi
   onTemplate(next: KakaoTemplate): void
+  /** 그 문구를 지웠다 */
+  onDrop(id: string): void
   onSettings(next: KakaoSettings): void
 }
 
@@ -42,6 +46,8 @@ const EMPTY: Draft = { name: '', body: '', link: null }
 const NEW = '+'
 const FIRST = 'pre'
 const SORT_MAX = 999
+const USED_BY_KIND = '진료 종류에서 쓰고 있어요. 아래 표에서 다른 문구로 바꾼 뒤 지워 주세요'
+const USED_BY_MSG = '보낼 카톡에서 쓰고 있어요. 그 카톡이 끝난 뒤 지워 주세요'
 
 const MARK: Record<TemplateMark, { text: string; chip: string }> = {
   ok: { text: '카톡 가능', chip: ds.chip.positive },
@@ -52,12 +58,14 @@ const MARK: Record<TemplateMark, { text: string; chip: string }> = {
 
 const ITEM = 'grid w-full cursor-pointer gap-0.5 px-4 py-2 text-left transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 
-export function TemplatePane({ templates, settings, clinic, now, solapi, onTemplate, onSettings }: TemplatePaneProps) {
+export function TemplatePane({ templates, settings, clinic, now, solapi, onTemplate, onDrop, onSettings }: TemplatePaneProps) {
   const [picked, setPicked] = useState(FIRST)
   /** 문구마다 고친 칸만(저장하면 비운다) */
   const [drafts, setDrafts] = useState<Readonly<Record<string, Partial<Draft>>>>({})
   const [note, setNote] = useState<{ why: string } | 'busy' | 'done' | 'failed' | null>(null)
   const busy = useRef(false)
+  /** 지울지 묻는 문구 */
+  const [asking, setAsking] = useState<KakaoTemplate | null>(null)
 
   const saved = picked === NEW ? null : (templates.find(({ id }) => id === picked) ?? templates[0] ?? null)
   const key = saved?.id ?? NEW
@@ -102,6 +110,21 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
     } finally {
       busy.current = false
     }
+  }
+
+  const askDrop = (one: KakaoTemplate) => {
+    if (busy.current) return
+    const used = Object.values(settings.kindMap).some(({ pre, day }) => pre === one.id || day === one.id)
+    setNote(used ? { why: USED_BY_KIND } : null)
+    if (!used) setAsking(one)
+  }
+  /** 실패는 물음 창이 보인다(던진 오류) */
+  const drop = async ({ id }: KakaoTemplate) => {
+    if (await deleteKakaoTemplate(id)) {
+      setPicked(FIRST)
+      onDrop(id)
+    } else setNote({ why: USED_BY_MSG })
+    return 'ok' as const
   }
 
   return (
@@ -164,12 +187,25 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
             </button>
             {note === 'done' && <SaveNote state="done" />}
             <span className={HINT}>{link === null ? '이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요' : '글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요'}</span>
+            {saved !== null && !saved.builtin && (
+              <button type="button" className={`${ds.button.danger} ml-auto`} onClick={() => askDrop(saved)}>
+                문구 지우기
+              </button>
+            )}
           </div>
           {note === 'failed' && <ErrorCard code="E-KAKAO-SAVE" />}
         </div>
         <TalkBubble title="이렇게 보여요" clinic={clinic.name} {...bubbleOf(written, values)} />
       </div>
       <KindWords templates={templates} settings={settings} onSettings={onSettings} />
+      {asking !== null && (
+        <AskDelete
+          title={`${asking.name} 문구를 지울까요?`}
+          text="웹앱에서만 지워져요. 솔라피에 올린 문구와 보낸 기록은 그대로예요."
+          onClose={() => setAsking(null)}
+          onDelete={() => drop(asking)}
+        />
+      )}
     </div>
   )
 }

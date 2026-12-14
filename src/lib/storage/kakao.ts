@@ -366,6 +366,17 @@ export async function saveKakaoBody(id: string, body: string): Promise<KakaoTemp
   return savedTemplate(await sendList((client) => client.from(TEMPLATES).update({ body }).eq('id', id).is('talk', null).select(TEMPLATE_COLUMNS)))
 }
 
+/**
+ * 더한 문구 하나를 지운다(AC-11328.2). 지웠거나 다른 PC가 먼저 지웠으면 참, 아직 있으면 거짓이다 —
+ * 진료 종류나 대기 중인 카톡이 쓰는 문구 · 기본 문구는 DB가 지우지 않고 0줄을 준다
+ */
+export async function deleteKakaoTemplate(id: string): Promise<boolean> {
+  if (!isTemplateId(id)) throw failed()
+  const gone = await sendList((client) => client.from(TEMPLATES).delete().eq('id', id).select('id'))
+  if (gone.length > 0) return true
+  return (await sendList((client) => client.from(TEMPLATES).select('id').eq('id', id))).length === 0
+}
+
 function savedTemplate(rows: readonly unknown[]): KakaoTemplate {
   const saved = rows.length === 1 ? toTemplate(rows[0]) : null
   if (saved === null) throw failed()

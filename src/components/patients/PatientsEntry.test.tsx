@@ -905,7 +905,7 @@ describe('PatientsEntry: 카톡알림 도구 (spec kakao-alimtalk AC-11301.1·AC
       },
       refresh: vi.fn(async () => {}),
       setSettings: vi.fn(),
-      putTemplate: vi.fn(),
+      putTemplate: vi.fn(), dropTemplate: vi.fn(),
     })
   })
 

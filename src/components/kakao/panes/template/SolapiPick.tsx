@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { TALK_HELPER } from '@/lib/bridge/versions'
+import { solapiHint } from '@/lib/kakao/talk'
 import type { KakaoSettings, SolapiTemplate } from '@/types/kakao'
 import type { Solapi } from '../../useSolapi'
 import { HINT, KEY, SELECT } from '../settings/ui'
@@ -43,9 +44,9 @@ export function SolapiPick({ solapi, settings, picked, onPick }: Props) {
       <div className="flex gap-3">
         <select aria-labelledby={titleId} className={PICK} value={picked ?? ''} disabled={!ready} onChange={(event) => pick(event.target.value)}>
           {picked !== null && !templates.some(({ id }) => id === picked) && <option value={picked}>{ready ? '이어 둔 솔라피 문구 — 목록에 없음' : '이어 둔 솔라피 문구'}</option>}
-          {templates.map(({ id, name, state }) => (
-            <option key={id} value={id} disabled={state !== 'ok'}>
-              {`${name} — ${STATE[state]}`}
+          {templates.map((one) => (
+            <option key={one.id} value={one.id} disabled={one.state !== 'ok'}>
+              {[`${one.name} — ${STATE[one.state]}`, solapiHint(one, templates)].filter(Boolean).join(' · ')}
             </option>
           ))}
           <option value="">잇지 않음</option>

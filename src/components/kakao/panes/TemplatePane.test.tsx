@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { loadCalendarSettings } from '@/lib/storage/calendar'
-import { saveKakaoSettings, saveKakaoTemplate } from '@/lib/storage/kakao'
+import { deleteKakaoTemplate, saveKakaoSettings, saveKakaoTemplate } from '@/lib/storage/kakao'
 import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
 import { nestedBoxes } from '@/testing/boxes'
 import type { KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
@@ -16,7 +16,7 @@ import { TemplatePane } from './TemplatePane'
 // 안 탭 '문구'(spec kakao-alimtalk REQ-11305 · AC-11306.1 · REQ-11324, 시안 docs/mockups/kakao-alimtalk ?s=tmpl|kat|katno, TASK-12 · TASK-29).
 // 저장 층 · 예약 설정 읽기 · 솔라피 읽기(useSolapi)는 흉내 낸다. 이름 · 전화 · 병원 이름 · 솔라피 문구는 모두 지어낸 것이다
 
-vi.mock('@/lib/storage/kakao', () => ({ KAKAO_TEMPLATES_MAX: 20, saveKakaoTemplate: vi.fn(), saveKakaoSettings: vi.fn() }))
+vi.mock('@/lib/storage/kakao', () => ({ KAKAO_TEMPLATES_MAX: 20, deleteKakaoTemplate: vi.fn(), saveKakaoTemplate: vi.fn(), saveKakaoSettings: vi.fn() }))
 vi.mock('@/lib/storage/calendar', () => ({ loadCalendarSettings: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ fake: 'client' }) }))
 
@@ -72,6 +72,7 @@ const LINKED: KakaoTemplate = {
 const withFu = (fu: KakaoTemplate) => DEFAULT_TEMPLATES.map((one) => (one.id === 'fu' ? fu : one))
 
 const onTemplate = vi.fn()
+const onDrop = vi.fn()
 const onSettings = vi.fn()
 
 /** 화면(KakaoScreen)처럼 저장한 값을 다시 내려 준다 */
@@ -88,6 +89,10 @@ function Host({ templates, settings, solapi }: { templates: KakaoTemplate[]; set
       onTemplate={(next) => {
         onTemplate(next)
         setList((before) => [...before.filter(({ id }) => id !== next.id), next].sort((a, b) => a.sort - b.sort))
+      }}
+      onDrop={(id) => {
+        onDrop(id)
+        setList((before) => before.filter((one) => one.id !== id))
       }}
       onSettings={(next) => {
         onSettings(next)
@@ -136,6 +141,7 @@ beforeEach(() => {
   vi.mocked(loadCalendarSettings).mockResolvedValue(DEFAULT_CAL_SETTINGS)
   vi.mocked(saveKakaoTemplate).mockImplementation(async ({ id, ...rest }) => ({ id: id ?? 'fresh', builtin: id !== null && id !== 'more1', ...rest }))
   vi.mocked(saveKakaoSettings).mockImplementation(async (patch) => ({ ...SETTINGS, ...patch }))
+  vi.mocked(deleteKakaoTemplate).mockResolvedValue(true)
 })
 afterEach(cleanup)
 
@@ -359,6 +365,103 @@ describe('AC-11324.1 솔라피 문구 고르기', () => {
   })
 })
 
+describe('AC-11324.1 이름이 같은 솔라피 문구', () => {
+  it('AC-11324.1: 이름이 같은 둘만 뒤에 서로 다른 첫 줄이 붙고, 고르면 그 글이 그대로 이어진다', async () => {
+    const visit = solapiOf({ id: 'KA01TP7', name: '진료 예정', content: '안녕하세요 #{환자명}님\n진료 예정일을 알려 드립니다.\n#{예약일시}' })
+    const appt = solapiOf({ id: 'KA01TP8', name: '진료 예정', content: '안녕하세요 #{환자명}님\n내원 예정일을 알려 드립니다.\n#{예약일시}' })
+    await draw({ solapi: { templates: [OK, visit, appt] } })
+    expect([...solapiPick().options].map((o) => o.textContent)).toEqual([
+      '내원 예정일 안내 — 통과',
+      '진료 예정 — 통과 · 진료 예정일을 알려 드립니다.',
+      '진료 예정 — 통과 · 내원 예정일을 알려 드립니다.',
+      '잇지 않음',
+    ])
+    choose(solapiPick(), visit.id)
+    await press('저장')
+    expect(savedCall()).toMatchObject({ id: 'pre', solapiId: visit.id })
+  })
+})
+
+describe('REQ-11328 더한 문구 지우기', () => {
+  const MINE = { templates: [...DEFAULT_TEMPLATES, MORE] }
+  const button = () => screen.queryByRole('button', { name: '문구 지우기' })
+  const dialog = () => screen.queryByRole('alertdialog')
+  const ask = async () => {
+    fireEvent.click(item(MORE.name))
+    await press('문구 지우기')
+  }
+  const yes = async () => {
+    fireEvent.click(within(dialog()!).getByRole('button', { name: '지우기' }))
+    await settle()
+  }
+
+  it('AC-11328.1: 더한 문구에만 [문구 지우기]가 있다. 기본 문구 여섯과 저장하지 않은 새 문구에는 없다', async () => {
+    await draw(MINE)
+    for (const { name } of DEFAULT_TEMPLATES) {
+      fireEvent.click(item(name))
+      expect(button(), name).toBeNull()
+    }
+    await press('문구 더하기')
+    expect(button()).toBeNull()
+    fireEvent.click(item(MORE.name))
+    expect(button()).not.toBeNull()
+  })
+
+  it('AC-11328.2: 물음 창에서 [지우기]를 눌러야 지워진다. [취소]면 그대로다', async () => {
+    await draw(MINE)
+    await ask()
+    expect(within(dialog()!).getByRole('heading').textContent).toBe('도수 전날 안내 문구를 지울까요?')
+    expect(within(dialog()!).getByText('웹앱에서만 지워져요. 솔라피에 올린 문구와 보낸 기록은 그대로예요.')).toBeTruthy()
+    fireEvent.click(within(dialog()!).getByRole('button', { name: '취소' }))
+    expect(dialog()).toBeNull()
+    expect(deleteKakaoTemplate).not.toHaveBeenCalled()
+    expect(item(MORE.name)).toBeTruthy()
+  })
+
+  it('AC-11328.2: 지우면 목록 · 종류 고르기에서 사라지고 첫 문구가 골라진다', async () => {
+    await draw(MINE)
+    expect(screen.getAllByRole('option', { name: MORE.name }).length).toBeGreaterThan(0)
+    await ask()
+    await yes()
+    expect(deleteKakaoTemplate).toHaveBeenCalledExactlyOnceWith('more1')
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('more1')
+    expect(dialog()).toBeNull()
+    expect(within(list()).queryByText(MORE.name)).toBeNull()
+    expect(screen.queryByRole('option', { name: MORE.name })).toBeNull()
+    expect(item('예약 전날 안내').getAttribute('aria-pressed')).toBe('true')
+    expect(nameBox().value).toBe('예약 전날 안내')
+  })
+
+  it('AC-11328.2: 지우지 못하면 창을 둔 채 까닭을 보이고 문구는 그대로다', async () => {
+    vi.mocked(deleteKakaoTemplate).mockRejectedValue(new Error('failed'))
+    await draw(MINE)
+    await ask()
+    await yes()
+    expect(within(dialog()!).getByRole('alert').textContent).toBe('지우지 못했어요. 다시 눌러 주세요')
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(within(list()).getByText(MORE.name)).toBeTruthy()
+  })
+
+  it.each(['pre', 'day'])('AC-11328.3: 진료 종류의 %s 칸에 고른 문구면 창 없이 까닭을 보이고 보내지 않는다', async (stage) => {
+    await draw({ ...MINE, settings: { kindMap: { x: { pre: null, day: null, [stage]: 'more1' } } } })
+    await ask()
+    expect(dialog()).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('진료 종류에서 쓰고 있어요. 아래 표에서 다른 문구로 바꾼 뒤 지워 주세요')
+    expect(deleteKakaoTemplate).not.toHaveBeenCalled()
+  })
+
+  it('AC-11328.3: 대기 중인 카톡이 써서 서버가 지우지 않았으면 창을 닫고 까닭을 보인다', async () => {
+    vi.mocked(deleteKakaoTemplate).mockResolvedValue(false)
+    await draw(MINE)
+    await ask()
+    await yes()
+    expect(dialog()).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('보낼 카톡에서 쓰고 있어요. 그 카톡이 끝난 뒤 지워 주세요')
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(item(MORE.name).getAttribute('aria-pressed')).toBe('true')
+  })
+})
+
 describe('AC-11324.2 통과한 문구를 고르면', () => {
   it('AC-11324.2: 글은 솔라피 글 그대로 읽기만이고, 이름이 같은 빈칸은 저절로 맞아 예시가 보인다. 글은 시안 글 그대로다', async () => {
     const { container } = await draw()
@@ -416,7 +519,7 @@ describe('AC-11324.2 통과한 문구를 고르면', () => {
 
   it('AC-11324.2: 병원 전화를 모르면 예시도 실제로 나가는 글(병원 전화)이다', async () => {
     const call = solapiOf({ content: '문의 #{병원전화}', title: null, sub: null })
-    render(<TemplatePane templates={[...DEFAULT_TEMPLATES]} settings={SETTINGS} clinic={{ ...CLINIC, tel: null }} now={NOW} solapi={{ ...READY, templates: [call] }} onTemplate={onTemplate} onSettings={onSettings} />)
+    render(<TemplatePane templates={[...DEFAULT_TEMPLATES]} settings={SETTINGS} clinic={{ ...CLINIC, tel: null }} now={NOW} solapi={{ ...READY, templates: [call] }} onTemplate={onTemplate} onDrop={onDrop} onSettings={onSettings} />)
     await settle()
     choose(solapiPick(), call.id)
     expect(blankRows()).toEqual([['#{병원전화}', '병원 전화', '병원 전화']])
