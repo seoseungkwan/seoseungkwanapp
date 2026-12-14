@@ -113,6 +113,12 @@ export function createRun(month: ClaimMonth, tables: Tables, roles: RoleMap = ne
     return [String(info[0] || ''), String(info[1] || ''), String(info[2] || '')]
   }
 
+  // 이력에만 있는 코드는 약 정보를 묻지 않아 이름표에 성분 글이 없다. 20mg으로 보기 전에 처방 목록 보험코드의 성분 글을 본다(misread-fix AC-14701.2)
+  function isSingleShot(edi: string): boolean {
+    const map = tables.drugInfo.map
+    return Object.hasOwn(map, edi) && C.CLASSES.get('hyaluronate_single')?.regex?.test(String(map[edi][2] || '')) === true
+  }
+
   function classesOf(base: LineBase, entry: Entry | null): Set<string> {
     const out = new Set<string>()
     for (const [name, cls] of C.CLASSES) {
@@ -132,7 +138,9 @@ export function createRun(month: ClaimMonth, tables: Tables, roles: RoleMap = ne
       for (const name of [...out]) if (ROLE_CLASS.test(name)) out.delete(name)
     } else if (role === 'steroid') out.add('steroid_injection')
     else if (role === 'localAnesthetic') out.add('local_anesthetic')
-    else if (role === 'cartilage' && ![...out].some((x) => CARTILAGE_CLASS.test(x))) out.add('hyaluronate_20mg')
+    else if (role === 'cartilage' && ![...out].some((x) => CARTILAGE_CLASS.test(x))) out.add(isSingleShot(base.edi) ? 'hyaluronate_single' : 'hyaluronate_20mg')
+    // 한 번 맞는 주사의 성분 글에는 농도(20mg/mL)도 있어 20mg으로도 잡힌다. 여러 번 맞는 주사의 기준은 쓰지 않는다(misread-fix AC-14701.1)
+    if (out.has('hyaluronate_single')) for (const name of ['hyaluronate_20mg', 'hyaluronate_25mg']) out.delete(name)
     // 먹는 약·바르는 약은 주사 분류에서 뺀다(덱사메타손정 ≠ 스테로이드 주사)
     if (base.route === 'A' || base.route === 'C') for (const name of [...out]) if (INJECTION_CLASSES.has(name)) out.delete(name)
     if (base.route === 'B' || base.route === 'C') out.delete('oral_corticosteroid')

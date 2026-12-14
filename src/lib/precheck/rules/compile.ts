@@ -25,6 +25,8 @@ const EXTRA: Record<string, string> = {
   local_anesthetic: '자일로카인|xylocain|마카인|marcain|나로핀|naropin|키로카인|chirocain',
   contrast: '옴니파크|omnipaque|울트라비스트|ultravist|파미레이|pamiray|비지파크|visipaque|iodixanol|이오디사놀|조영',
   hyaluronate_20mg: '히루안|하이루|hyruan',
+  // 한 번 맞는 주사의 약제급여목록 성분 글(가교)과 한 번 양 60mg. 상품 이름으로는 병원이 지은 이름을 모른다(misread-fix AC-14701.2)
+  hyaluronate_single: 'bridged sodium hyaluronate|cross-?linked by (?:divinyl sulfone|hexamethylenediamine)|(?:루론산|hyaluron).{0,20}(?<![\\d.])60\\s*mg',
   muscle_relaxant: '에페리손|eperison|클로르족사존|chlorzoxazon|메토카르바몰|methocarbamol|오르페나드린|orphenadrin|바클로펜|baclofen|아페낙|이소프렌|미오날',
   nsaid: '이부프로펜|ibuprofen|덱시부프로펜|dexibuprofen|나프록센|naproxen|에토돌락|etodolac|잘토프로펜|zaltoprofen|펠루비프로펜|pelubiprofen|플루르비프로펜|flurbiprofen|에어탈|airtal|쎄레브렉스|celebrex|모빅|mobic',
   oral_corticosteroid: '메틸프레드니솔론|methylprednisolon|소론도|메치론|데플라자코트|deflazacort',

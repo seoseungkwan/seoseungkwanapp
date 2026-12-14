@@ -114,13 +114,14 @@ const interval: Handler = (rule, c, run) => {
   if (p.min_months) {
     // 히알루론산 재주기: 직전 주기 마지막 투여 후 6개월
     const doses = entries.filter((e) => sameSite(e, current, 'joint', run))
+    // 한 번 맞는 주사에는 주기가 없어 14일 안이어도 직전 투여와 견준다(misread-fix AC-14701.7)
+    const single = current.lines.every((l) => l.classes.has('hyaluronate_single'))
     let start = doses.length - 1
-    while (start > 0 && diffDays(doses[start - 1].date, doses[start].date) <= 14) start--
+    while (!single && start > 0 && diffDays(doses[start - 1].date, doses[start].date) <= 14) start--
     if (start !== doses.length - 1) return null // 오늘은 주기 중간
     const previousLast = doses[start - 1]
     if (!previousLast) return null
     if (c.date >= addCalendarMonths(previousLast.date, p.min_months)) return null
-    const single = current.lines.every((l) => l.classes.has('hyaluronate_single'))
     return hit(rule, single ? '알림' : null, rule.message, `직전 주기 마지막 ${previousLast.date} → ${p.min_months}개월 안`)
   }
   const earlier = entries.slice(0, -1).filter((e) => sameSite(e, current, mode, run))

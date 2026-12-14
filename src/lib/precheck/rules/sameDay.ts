@@ -96,7 +96,13 @@ const requiredDx: Handler = (rule, c, { matchTarget }) => {
   const notCounting = (p.dx_prefixes_not_counting ?? []).map(up)
   const positions = p.positions ?? ['main', 'sub']
   const fits = (d: { code: string }) => prefixes.some((px) => d.code.startsWith(px)) && !notCounting.some((px) => d.code.startsWith(px))
-  if (c.dx.some((d) => positions.includes(d.pos) && fits(d))) return null
+  if (c.dx.some((d) => positions.includes(d.pos) && fits(d))) {
+    // 한 번 맞는 연골주사는 상병이 맞아도 차트에 적힌 관절이 정해진 곳뿐인지 본다(misread-fix AC-14701.8). 차트에 관절이 없으면 모른다
+    const single = p.allowed_sites ? A.filter((l) => l.classes.has('hyaluronate_single')) : []
+    const joints = [...c.parsed.joints].filter((j) => JOINTS.includes(j))
+    if (!single.length || !joints.length || joints.some((j) => p.allowed_sites?.includes(j))) return null
+    return hit(rule, null, rule.message, `${codesText(single)} · 차트 ${joints.join('·')}`)
+  }
   if (p.or_drug_history && hasClass(c, p.or_drug_history.drug_classes ?? [])) return null
   const need = prefixes.slice(0, 8).join('·') + (prefixes.length > 8 ? '…' : '')
   if (c.dx.some((d) => d.pos === 'excluded' && fits(d))) {
