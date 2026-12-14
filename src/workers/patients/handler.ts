@@ -745,7 +745,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
     void import('@/lib/patients/excel')
       .then((lib) => {
         const bytes = lib.buildListExcel(chosen.tool, listExcelSheet(chosen, lib))
-        post({ type: 'excel', ask, tool, ok: true, bytes, fileName: lib.listExcelName(chosen.tool, chosen.span), count: chosen.rows.length })
+        // F/U는 한 분이 예정 날짜마다 한 줄이라 사람 수로 알린다(spec patients-keep-next AC-14803.4)
+        const count = chosen.tool === 'followup' ? new Set(chosen.rows.map((row) => row.chart)).size : chosen.rows.length
+        post({ type: 'excel', ask, tool, ok: true, bytes, fileName: lib.listExcelName(chosen.tool, chosen.span), count })
       })
       .catch(fail)
   }

@@ -2393,6 +2393,25 @@ describe('엑셀로 받기: 네 도구 (AC-9601.3·AC-9601.4·AC-9602.1)', () =>
     expect(files[0].rows.find((row) => row[2] === '900101')?.[0]).toBe('○')
   })
 
+  it('AC-14803.4 한 분이 두 줄이면 파일은 두 줄이고 알리는 수는 한 명이다', async () => {
+    const h = harness()
+    h.plan()
+    await h.stored(EMPTY_STORE)
+    const [piece] = FOLLOWUP.pieces
+    const head = piece.chart[0]
+    const at = (key: string) => head.findIndex((cell) => cell.includes(key))
+    const base = piece.chart.find((row) => row[at('차트번호')] === '900101')!
+    const lines = ['내일 드레싱 f/u', '1주뒤 주사'].map((text) => base.map((cell, i) => (i === at('증상') ? text : cell)))
+    await h.piece({ ...piece, chart: [head, ...lines] })
+    await h.build()
+    const filters = { kind: '', from: TODAY, to: '2026-12-02', includeCond: true, includePast: true }
+    h.handler.onScreen({ type: 'filter', tool: 'followup', filters })
+    expect(filteredFollowup(h).rows.map((row) => row.chart)).toEqual(['900101', '900101'])
+    const reply = await askExcel(h, { type: 'excel', ask: 3, tool: 'followup', filters })
+    expect(reply).toMatchObject({ ok: true, count: 1 })
+    expect(fileOf(reply).rows).toHaveLength(3)
+  })
+
   it('AC-9601.3 AC-9602.1 정기 주사: 실어 보낸 고르기로 만든 줄 그대로이고 종류는 표 글, 파일 이름은 다음 예정일 고른 기간', async () => {
     const h = harness()
     await h.open()
