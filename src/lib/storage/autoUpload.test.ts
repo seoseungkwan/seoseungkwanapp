@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AutoUploadError, claimUpload, isMyBit, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from './autoUpload'
+import { AutoUploadError, claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from './autoUpload'
 
 // 저절로 올리기 — 의원 쪽 브라우저 함수(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수').
 // 실제 Supabase에 붙지 않는다. 어느 rpc·표에 어떤 값이 몇 번 나가는지(쪽 나눔 포함)와 답을 바꾼 모양만 본다.
@@ -88,21 +88,6 @@ describe('readMyUploadPlan(): rpc my_auto_upload_plan → { months, throughDay }
   ])('AC-8020.3: 답 모양이 틀리면(%s) AutoUploadError', async (_label, data) => {
     rpc.mockResolvedValue({ data, error: null })
     await caught(() => readMyUploadPlan())
-  })
-})
-
-describe('isMyBit(): rpc is_my_bit → boolean', () => {
-  it.each([MARK, null])('AC-13702.1: is_my_bit({ p_bit_mark: %j })를 한 번만 부르고 답을 그대로 준다(올리기 자리를 잡지 않는다)', async (mark) => {
-    rpc.mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({ data: false, error: null })
-    await expect(isMyBit(mark)).resolves.toBe(true)
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('is_my_bit', { p_bit_mark: mark })
-    await expect(isMyBit(mark)).resolves.toBe(false)
-    expect(from).not.toHaveBeenCalled()
-  })
-
-  it.each([null, 'true', 1, [true]])('AC-13702.4: 답이 참·거짓이 아니면(%j) AutoUploadError', async (data) => {
-    rpc.mockResolvedValue({ data, error: null })
-    await caught(() => isMyBit(MARK))
   })
 })
 

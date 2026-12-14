@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dash-save",
-  "approved_at": "2026-12-14T01:38:02Z",
+  "approved_at": "2026-12-14T02:11:42Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "74ad93300156825517ab66421f3b26d2a3013c7375b82421097cc4dc76eb436c",
+  "spec_sha256": "47ea1313da73301cae4b92d9897cffc0ebd0aef6521a4ed05437a84ef65efb3d",
   "scope": [
     "src/components/autoUpload/runUpload.ts",
     "src/components/dashboard/live/BitDashboard.test.tsx",
@@ -15,11 +15,14 @@
     "src/components/dashboard/live/saveBitDays.ts",
     "src/components/dashboard/summary/LiveDashboard.test.tsx",
     "src/components/dashboard/summary/LiveDashboard.tsx",
+    "src/components/dashboard/viewMode.test.tsx",
     "src/lib/autoUpload/bitMark.test.ts",
     "src/lib/autoUpload/bitMark.ts",
     "src/lib/storage/autoUpload.test.ts",
     "src/lib/storage/autoUpload.ts",
-    "supabase/isMyBit.rls.test.ts",
-    "supabase/migrations/20261214110000_is_my_bit.sql"
+    "src/lib/storage/dashDays.test.ts",
+    "src/lib/storage/dashDays.ts",
+    "supabase/dashDays.rls.test.ts",
+    "supabase/migrations/20261214110000_dash_days.sql"
   ]
 }

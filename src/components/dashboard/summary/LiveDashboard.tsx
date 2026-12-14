@@ -13,13 +13,15 @@ import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
 import { addDays } from '@/lib/analytics/dates'
+import { withDashDays } from '@/lib/storage/dashDays'
 import { readDays } from '@/lib/storage/stats'
 import { toSummarySource, type OlderDays, type SummarySource } from './source'
 
 // 대시보드가 저장 숫자를 먼저 읽어 BitDashboard에 넘김 (bit-dashboard AC-601.14·AC-601.19, stats AC-516.1·AC-516.3, design.md '### 화면').
 // 저장 숫자(오늘 − LOOKBACK_DAYS ~ 오늘)를 읽는 곳은 여기 한 곳이고, 연결 전·뒤 모양은 BitDashboard가 고른다.
 // 읽기가 끝나거나 한도가 지나기 전에는 뼈대(DashboardSkeleton)이고 BitDashboard(비트 읽기)를 아직 놓지 않는다. 연결 전 화면이 아니다(dashboard-ux AC-2701.1).
-// 읽은 숫자는 화면 상태에만 둔다. 이 읽기는 받아 오기만 한다. 비트에서 읽은 날 줄을 저장하는 곳은 BitDashboard의 saveBitDays 하나다(spec dash-save REQ-13702, 2026-12-14 사용자 결정)
+// 읽은 숫자는 화면 상태에만 둔다. 이 읽기는 받아 오기만 한다. 비트에서 읽은 날 줄을 저장하는 곳은 BitDashboard의 saveBitDays 하나다(spec dash-save REQ-13702, 2026-12-14 사용자 결정).
+// 비트 PC 대시보드가 저장해 둔 날 줄(dash_days)을 withDashDays로 함께 읽어, 통계 날 줄이 아직 없는 날(오늘 등)을 채운다(dash-save REQ-13704). 못 읽으면 통계 날 줄만이다
 // 통계 탭 묶음(처방 상위, REQ-606)도 여기 한 곳이 화면을 열 때 한 번 읽어 BitDashboard에 넘긴다(AC-606.8). 저장 숫자가 오면 묶음을 기다리지 않고
 // BitDashboard를 놓고, 묶음은 읽는 동안 'pending'으로 넘긴다(처방 상위만 "묶음을 읽는 중", 비트 읽기는 묶음이 끝난 뒤 — AC-2701.2·AC-606.7).
 // [다시 읽기]와 날짜가 바뀔 때는 저장 숫자만 다시 읽고 묶음은 처음 값을 그대로 둔다(AC-606.5, design.md '처방 상위 = 통계 탭 묶음')
@@ -54,14 +56,17 @@ function withinLimit<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 /** 저장 숫자 한 번 읽기(AC-601.19) */
-const readSaved = (today: string) => withinLimit(() => readDays({ from: addDays(today, -LOOKBACK_DAYS), to: today }))
+const readSaved = (today: string) => {
+  const range = { from: addDays(today, -LOOKBACK_DAYS), to: today }
+  return withinLimit(() => withDashDays(range, readDays(range)))
+}
 
 /**
  * 기간별 흐름의 옛 기간 읽기(dashboard-period REQ-1804). 손에 든 숫자의 첫날(오늘 − LOOKBACK_DAYS)보다 앞에서 시작하는 고른 기간만
  * 그 기간의 저장 숫자를 같은 10초 한도로 한 번 읽어 줄만 넘긴다(null = 실패·한도). 받아 오기만 하고 아무것도 보내지 않는다
  */
 function olderDays(today: string): OlderDays {
-  return { from: addDays(today, -LOOKBACK_DAYS), read: (range) => withinLimit(() => readDays(range)).then((result) => result?.rows ?? null) }
+  return { from: addDays(today, -LOOKBACK_DAYS), read: (range) => withinLimit(() => withDashDays(range, readDays(range))).then((result) => result?.rows ?? null) }
 }
 
 /**
