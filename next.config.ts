@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next'
 import { buildCsp } from './src/lib/csp'
+import { DEMO_COOKIE } from './src/lib/demo/mode'
 
 // CSP·보안 헤더는 파일럿 그대로(plan.md §6-1). 모든 경로에 붙이고, /location만 CSP·Referrer를 넓힌다(specs/location AC-7916.2).
 // /sunap만 구글 시트 틀(frame-src https://docs.google.com)을 더한 CSP를 쓴다(specs/google-link AC-8504.2, ADR-054).
@@ -44,6 +45,13 @@ const nextConfig: NextConfig = {
       { source: '/sunap', headers: sunap },
       { source: '/sunap/:path*', headers: sunap },
       { source: '/mediai/computer', headers: mediaiComputer },
+      // 체험(쿠키 ssk_demo=1)이면 어느 주소든 바깥으로 나가는 길을 닫은 CSP(specs/demo AC-14003.1). 맨 뒤에 둔다 — 위 주소별 CSP를 덮는다.
+      // 쿠키가 없거나 값이 다르면 이 줄은 없는 것과 같다
+      {
+        source: '/:path*',
+        has: [{ type: 'cookie', key: DEMO_COOKIE, value: '1' }],
+        headers: [{ key: 'Content-Security-Policy', value: buildCsp(isDev, supabaseUrl, { demo: true }) }],
+      },
     ]
   },
 }
