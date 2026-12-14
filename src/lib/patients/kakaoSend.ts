@@ -35,7 +35,14 @@ export type SendSource = {
 export type SendRow = SendSource & { key: string; why: SendWhy | null }
 
 /** 견줄 것: 그 날들에 이미 보낸 줄 · 그날 산 예약이 있는 차트번호 · 오늘 · 고른 문구가 지난 예정일 안내(late)인가 */
-export type SendSeen = { sends: readonly KakaoSendLine[]; appts: readonly string[]; today: string; late: boolean }
+export type SendSeen = {
+  sends: readonly KakaoSendLine[]
+  appts: readonly string[]
+  today: string
+  late: boolean
+  /** 차지할 때 DB가 예약이 있다고 한 줄(열쇠) */
+  booked?: ReadonlySet<string>
+}
 
 // 서버가 받는 날(kakao_send_claim): 오늘에서 730일 전부터 366일 뒤까지
 const OLDEST_DAYS = 730
@@ -157,7 +164,7 @@ export function sendRows(src: KakaoSrc, list: readonly SendSource[], seen: SendS
     const line = lines.get(keyOf(row))
     const sent = line === undefined ? null : sentWhy(line, src, seen.today)
     if (sent !== null) return sent
-    if (booked.has(personKey(row.chart))) return { tone: 'neutral', text: '구글 예약 명단에 있어요' }
+    if (booked.has(personKey(row.chart)) || seen.booked?.has(keyOf(row))) return { tone: 'neutral', text: '구글 예약 명단에 있어요' }
     if (row.phone === '') return { tone: 'negative', text: '번호를 못 찾았어요' }
     if (!row.mobile) return { tone: 'negative', text: '휴대폰이 아니에요' }
     return dayWhy(row.day, seen)

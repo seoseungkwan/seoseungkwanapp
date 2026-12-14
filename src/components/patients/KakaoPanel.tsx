@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SaveBody } from '@/components/kakao/TalkPreview'
+import type { KakaoHelper } from '@/components/kakao/useKakaoHelper'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import { errorInfo } from '@/lib/errors'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
+import { MODE_CHIP } from '@/lib/kakao/view'
 import { dueAtOf } from '@/lib/kakao/when'
 import { isLate, kakaoItems, kakaoPick, kakaoWhen, sendText, type KakaoPickView, type KakaoPickWhen } from '@/lib/patients/kakaoPick'
 import { revisitDay } from '@/lib/patients/revisit'
@@ -27,6 +29,8 @@ export type KakaoSetup = KakaoData & {
   clinic: { name: string; tel: string | null }
   /** 미리 보기의 [문구 고치기](AC-11322.2). 환자 탭은 원장만 연다 */
   saveBody?: SaveBody
+  /** 이 PC 도우미의 카톡 통로. '환자에게 보내기'를 켠 의원만 PatientsScreen이 넘긴다(spec kakao-fu-send) */
+  helper?: KakaoHelper
 }
 
 /** 환자 탭에 들어올 때 한 번 읽고, 카톡알림 도구(away)에 있다가 떠나면 다시 읽는다(그 사이 켰거나 문구를 고쳤을 수 있다 — 읽는 동안 · 실패하면 앞 값). 켠 의원만 값이 있다: 안 켬 · 꺼짐 · 읽는 중 · 읽기 실패(SQL 실행 전 포함) · 보는 중이면 없고, 그러면 화면은 지금 그대로다 */
@@ -55,8 +59,8 @@ export function useKakaoSetup(clinic: KakaoSetup['clinic'], away = false): Kakao
 }
 
 const MUTED = 'text-small text-muted'
-const TEXT_BUTTON = `inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
-const DATE_INPUT = `h-8 w-35 rounded-control border border-line-strong bg-surface px-2 text-small text-ink ${ds.focusRing}`
+export const TEXT_BUTTON = `inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
+export const DATE_INPUT = `h-8 w-35 rounded-control border border-line-strong bg-surface px-2 text-small text-ink ${ds.focusRing}`
 const LATE = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
 
 const LOADING = '예약을 불러오는 중이에요'
@@ -74,8 +78,11 @@ export const errorText = (code: 'E-KAKAO-READ' | 'E-KAKAO-SAVE') => {
 export const addedText = ({ made, appt, again }: KakaoAdded, head = `보낼 카톡에 ${made}명을 넣었어요`) =>
   `${head}${appt + again > 0 ? ` · 예약이 있거나 이미 만든 ${appt + again}명은 뺐어요` : ''}`
 
-/** 환자 탭 카톡 칸의 틀: 제목과 시험 중 칩 */
-export function KakaoSection({ mode, children }: { mode?: KakaoSettings['mode']; children: ReactNode }) {
+// 시안 .chip-live: 다른 칩과 크기는 같고 남색 바탕에 흰 글자
+const REAL_CHIP = 'inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-control bg-accent px-1.5 text-caption font-medium text-surface'
+
+/** 환자 탭 카톡 칸의 틀: 제목과 칩. real = 환자에게 진짜로 가는 칸(KakaoSendPanel), 아니면 시험 중 칩 */
+export function KakaoSection({ mode, real = false, children }: { mode?: KakaoSettings['mode']; real?: boolean; children: ReactNode }) {
   const titleId = useId()
   return (
     <section aria-labelledby={titleId} className="mt-6 rounded-float border border-line bg-surface px-5 pt-5 pb-6">
@@ -83,7 +90,7 @@ export function KakaoSection({ mode, children }: { mode?: KakaoSettings['mode'];
         <h3 id={titleId} className="text-subtitle font-semibold text-ink">
           카톡 보내기
         </h3>
-        {mode && <span className={ds.chip.warning}>{mode === 'me' ? '시험 중 · 내 번호로만' : '시험 중 · 기록만'}</span>}
+        {real ? <span className={REAL_CHIP}>환자에게 진짜로 가요</span> : mode && <span className={ds.chip.warning}>{MODE_CHIP[mode]}</span>}
       </div>
       {children}
     </section>

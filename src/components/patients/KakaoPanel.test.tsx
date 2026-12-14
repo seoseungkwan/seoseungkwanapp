@@ -36,6 +36,7 @@ const ROW = {
   seen_at: null,
   paused_day: null,
   resumed_day: null,
+  live_day: null,
   channel_id: null,
   channel_name: null,
 }
