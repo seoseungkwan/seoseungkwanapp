@@ -432,14 +432,24 @@ function recipe(k) {
   const draw = () => {
     const one = unit(uses)
     const r = (one * c.n / c.won) * 100
-    $('#dlg').innerHTML = `<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div><h2 id="dt">${c.name} 1건에 들어가는 재료</h2><p class="mut" style="font-size:13px">단가는 재고 탭에 적힌 값이에요. 거래명세서 단가가 바뀌면 여기도 저절로 바뀌어요.</p></div>
+    $('#dlg').innerHTML = `<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div><h2 id="dt">${c.name} 1건에 들어가는 재료</h2><p class="mut" style="font-size:13px">재고에서 고른 재료는 거래명세서 단가가 바뀌면 여기도 저절로 바뀌어요.</p></div>
       <div class="sum"><p>1건 받는 돈<b>${won(Math.floor(c.won / c.n))}원</b></p><p>1건 재료값<b>${won(one)}원</b></p><p>재료비 비율<b>${floor1(r)}%</b></p><p>목표<b>${goal}% 아래</b></p></div>
       <div><table><thead><tr><th>재료</th><th class="r">단가(원)</th><th class="r">쓰는 수</th><th class="r">값(원)</th><th></th></tr></thead><tbody>${Object.entries(uses).map(([i, n]) => `<tr><td>${ITEMS[i][0]}</td><td class="r">${won(ITEMS[i][2])}</td><td class="r"><input class="inp num" style="width:64px;height:32px" data-n="${i}" inputmode="numeric" value="${n}" aria-label="${ITEMS[i][0]} 쓰는 수"> ${ITEMS[i][1]}</td><td class="r">${won(ITEMS[i][2] * n)}</td><td class="r"><button class="tbtn" data-del="${i}">빼기</button></td></tr>`).join('') || '<tr><td colspan="5" class="mut">아래에서 재료를 골라 넣어요.</td></tr>'}</tbody></table>
-      <div class="right" style="margin-top:12px"><select class="inp" id="pick" aria-label="재고에서 고르기"><option value="">재고에서 고르기</option>${Object.keys(ITEMS).filter((i) => !(i in uses)).map((i) => `<option value="${i}">${ITEMS[i][0]} · ${won(ITEMS[i][2])}원</option>`).join('')}</select></div></div>
+      <div class="right" style="margin-top:12px"><select class="inp" id="pick" aria-label="재고에서 고르기"><option value="">재고에서 고르기</option>${Object.keys(ITEMS).filter((i) => !(i in uses)).map((i) => `<option value="${i}">${ITEMS[i][0]} · ${won(ITEMS[i][2])}원</option>`).join('')}</select></div>
+      <form class="right" id="own" style="margin-top:12px"><span class="mut" style="font-size:13px">재고에 없으면 직접 적기</span><input class="inp" id="ownName" style="width:200px" maxlength="40" placeholder="재료 이름" aria-label="재료 이름" autocomplete="off"><input class="inp num" id="ownWon" style="width:120px" inputmode="numeric" placeholder="단가(원)" aria-label="단가" autocomplete="off"><button class="btn" type="submit">넣기</button></form></div>
       <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" data-save>저장</button></div></div></div>`
     $$('[data-n]').forEach((el) => el.addEventListener('change', () => { uses[el.dataset.n] = Math.max(1, Math.min(99, Number.parseInt(el.value, 10) || 1)); draw() }))
     $$('[data-del]').forEach((el) => el.addEventListener('click', () => { delete uses[el.dataset.del]; draw() }))
     $('#pick').addEventListener('change', (e) => { if (e.target.value) { uses[e.target.value] = 1; draw() } })
+    $('#ownWon').addEventListener('input', (e) => { const n = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = n ? won(Number(n)) : '' })
+    $('#own').addEventListener('submit', (e) => {
+      e.preventDefault()
+      const name = $('#ownName').value.replace(/[<>&"]/g, '').trim()
+      const price = Number($('#ownWon').value.replace(/\D/g, ''))
+      if (!name || !price) { toast('재료 이름과 단가를 적어 주세요'); return }
+      const id = `own${Object.keys(ITEMS).length}`
+      ITEMS[id] = [name, '개', price]; uses[id] = 1; draw()
+    })
     $('[data-close]').addEventListener('click', close)
     $('[data-save]').addEventListener('click', () => { c.uses = { ...uses }; close(); draw2(); toast('저장했어요') })
   }
