@@ -154,10 +154,11 @@ describe('AC-14803.2 조용히 빠지는 환자가 없다', () => {
       // '필요시 재내원'은 꼭 오라는 말이 아니다. 같은 글의 다른 지시를 가리던 줄은 견주지 않는다(AC-14801.2)
       if (kind === '조건부' && visit.lines.some((text) => text !== evidence && orderLines.has(text))) continue
       old += 1
+      // '금요일 2차'를 직접 적은 아라간 1차는 자동 1주 뒤 대신 그 금요일이다(AC-14801.3). 금요일에 안 오셨으면 지난 예정이다
+      if (evidence.endsWith('(자동)') && visit.lines.includes('금요일 2차')) continue
       if (!charts.has(no)) lost.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
-      // 날짜가 바뀌어도 되는 둘: 다른 지시가 있는 수술 날에서 센 날짜(AC-14801.5), '금요일 2차'를 직접 적은 아라간 1차의 자동 날짜(AC-14801.3)
-      const better = evidence.startsWith('수술 ') || (evidence.endsWith('(자동)') && visit.lines.includes('금요일 2차'))
-      if (ahead && !better && !rows.has(`${no}|${sortDate}`)) moved.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
+      // 수술 날에서 센 날짜는 다른 지시가 있으면 명단 날짜에서 빠지고 날짜 미정에 있다(AC-14801.5)
+      if (ahead && !evidence.startsWith('수술 ') && !rows.has(`${no}|${sortDate}`)) moved.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
     }
     expect(old).toBeGreaterThan(1000)
     expect(lost).toEqual([])
