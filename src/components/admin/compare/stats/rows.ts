@@ -1,24 +1,27 @@
 import type { BoardSources } from '@/components/stats/board/collect'
-import { cardModel } from '@/components/stats/board/models'
+import { cardModel, NOT_READY } from '@/components/stats/board/models'
 import { itemById } from '@/components/stats/board/registry'
 import { spanOf } from '@/components/stats/board/sources'
-import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import { codeKey } from '@/components/stats/view'
+import { addDays, addMonths, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { HOLIDAYS } from '@/lib/analytics/holidays'
 import { revenueDayValues } from '@/lib/revenue/summary'
 import type { DateRange } from '@/types/dates'
 import type { BoardCtx, BoardItem, BoardTabId, CardModel, ItemId } from '@/types/statsBoard'
 import { CARD_SPECS } from './cells'
 import { countedValues, endsOf, median, toneOf } from './math'
-import { isLate, isMonthsLate, isOldMonth, noteWords, type Span } from './period'
+import { isLate, isMonthsLate, isOldMonth, noteWords, type AnySpan, type Span } from './period'
 import { WHY_LONG, whyOf } from './reasons'
 import { lateTitle, untilChip, untilTitle } from './texts'
-import type { CardSpec, Cell, CellInput, CompareHospital, HospitalHead, HospitalState, TableCell, TableRow, Why } from './types'
+import type { CardSpec, Cell, CellInput, CompareHospital, HospitalHead, HospitalState, RxPickRow, TableCell, TableRow, Why } from './types'
 
 // 탭 하나의 표 줄 · 의원 머리 칸(spec compare-all design.md §8 · §9 · §10). 순수 함수이고 새 셈을 만들지 않는다:
-// 카드 모델(통계 탭) → 칸 값(cells) → 까닭(reasons) → 가운데값 · 높음/낮음(math)을 차례로 부르기만 한다
+// 카드 모델(통계 탭) → 칸 값(cells) → 까닭(reasons) → 가운데값 · 높음/낮음(math)을 차례로 부르기만 한다.
+// MediAi 통계 묻기(spec mediai-stats)도 noneOf · lateEnd · dayEnd · modelOf로 같은 판정과 같은 모델을 쓴다
 
 type Place = { hospital: CompareHospital; state: HospitalState }
 type Ready = Extract<HospitalState, { kind: 'ready' }>
-type When = { span: Span; today: string }
+export type When = { span: AnySpan; today: string }
 
 /** 비교는 늘 모든 원장님 · 모든 처방 · 앞 기간과 */
 const CTX: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
@@ -27,7 +30,14 @@ const ITEMS = CARD_SPECS.flatMap((spec) => {
   return item === undefined ? [] : [{ spec, item }]
 })
 
-const inputOf = (item: BoardItem, { data, src, picks }: Ready): CellInput => ({ item, data, model: cardModel(item, data, CTX), src, picks })
+/** 처방 골라 보기(c43)의 줄: 그 의원이 골라 둔 처방. 처방으로 거르면(MediAi) 그 코드, 묶음이면 묶음에 든 코드 */
+function picksOf(item: BoardItem, { data, picks }: Ready, { rx }: BoardCtx): readonly RxPickRow[] {
+  if (item.id !== 'c43' || rx.kind === 'all') return picks
+  const codes = rx.kind === 'code' ? [rx.code] : (data.clinic.groups.find((group) => group.key === rx.key)?.codes ?? [])
+  return [...new Set(codes.map(codeKey))].map((code) => ({ code, name: data.slices.rx.names[`code:${code}`] ?? picks.find((one) => codeKey(one.code) === code)?.name ?? code }))
+}
+
+const inputOf = (item: BoardItem, state: Ready, ctx = CTX): CellInput => ({ item, data: state.data, model: cardModel(item, state.data, ctx), src: state.src, picks: picksOf(item, state, ctx) })
 
 // ── 그 카드가 쓰는 줄이 있나 ─────────────────────────────────
 
@@ -92,12 +102,30 @@ function hasDays(id: ItemId, { src, data }: Ready): boolean {
   }
 }
 
+/** 카드 값보다 먼저 이기는 까닭(저장 안 됨 · 의사랑 · 옛 달)의 긴 글. 카드를 봐도 되면 null. 표 칸과 같은 판정이다(whyOf의 앞 셋) */
+export function noneOf(id: ItemId, state: Ready, when: When): string | null {
+  const found = ITEMS.find(({ spec }) => spec.id === id)
+  if (found === undefined) return null
+  // 값이 나온 것으로 치면(out) whyOf는 앞 셋만 본다
+  return whyOf({ spec: found.spec, saved: state.saved, hasDays: hasDays(id, state), out: { kind: 'text', big: '' }, model: NOT_READY, oldMonth: isOldMonth(when.span, when.today) })?.long ?? null
+}
+
+/** 날 줄로 세는 카드가 읽은 날 줄(매출 카드는 매출 줄)이 고른 기간보다 먼저 끝나면 그 끝 날. 남은 날이 일요일 · 공휴일뿐이면 null */
+export function dayEnd(spec: CardSpec, { src }: Ready): string | null {
+  if (spec.snap || spec.months === true || spec.old === 'today' || spec.id === 'c94') return null // c94는 예약 줄로 센다
+  const { from, to } = src.period.range
+  const days = BY_SALES.has(spec.id) ? revenueDayValues(src.revenue?.days ?? []) : (src.days ?? [])
+  const last = days.reduce((end, { day }) => (day > end && day >= from && day <= to ? day : end), '')
+  if (last === '' || last === to) return null
+  return eachDay({ from: addDays(last, 1), to }).some((day) => weekdayOf(day) !== 7 && !HOLIDAYS.includes(day)) ? last : null
+}
+
 // ── 칸 ───────────────────────────────────────────────────────
 
 const textOf = (spec: CardSpec, value: number) => (spec.fmt ?? String)(value)
 
 /** 그 칸이 쓴 저장본이 늦었으면 그 끝 날(고른 기간 저장본 · 달 조각). 날 숫자로 세는 칸은 늘 null */
-function lateEnd(spec: CardSpec, { savedEnd, monthsEnd }: Ready, { span, today }: When): string | null {
+export function lateEnd(spec: CardSpec, { savedEnd, monthsEnd }: Ready, { span, today }: When): string | null {
   if (spec.months === true) return isMonthsLate(monthsEnd, today) ? monthsEnd : null
   return spec.snap && isLate(savedEnd, span, today) ? savedEnd : null
 }
@@ -144,17 +172,22 @@ export function whysOf(rows: readonly TableRow[]): Why[] {
   return (Object.keys(WHY_LONG) as Why[]).filter((why) => found.has(why))
 }
 
-/** 펼친 줄(OpenRow)에 줄 의원마다의 카드 모델. 표 칸이 바꾼 모델로 센 카드(view)는 그 모델을 준다 */
+/**
+ * 의원 하나의 카드 모델. 표 칸이 바꾼 모델로 센 카드(view)는 그 모델을 준다.
+ * 거르기(ctx)는 MediAi 통계 묻기만 준다. 원장님이 한 분일 때의 view는 전체로 다시 센 것이라 거르면 쓰지 않는다(c43만 고른 처방을 따른다)
+ */
+export function modelOf(id: ItemId, state: Ready, ctx = CTX): CardModel {
+  const found = ITEMS.find(({ spec }) => spec.id === id)
+  if (found === undefined) return NOT_READY
+  const input = inputOf(found.item, state, ctx)
+  const whole = ctx.doc === null && ctx.rx.kind === 'all'
+  return (whole || id === 'c43' ? found.spec.view?.(input) : undefined) ?? input.model
+}
+
+/** 펼친 줄(OpenRow)에 줄 의원마다의 카드 모델 */
 export function openModels(a: { id: ItemId; list: readonly Place[] }): Record<string, CardModel> {
-  const found = ITEMS.find(({ spec }) => spec.id === a.id)
-  if (found === undefined) return {}
-  return Object.fromEntries(
-    a.list.flatMap(({ hospital, state }) => {
-      if (state.kind !== 'ready') return []
-      const input = inputOf(found.item, state)
-      return [[hospital.id, found.spec.view?.(input) ?? input.model]]
-    }),
-  )
+  if (!ITEMS.some(({ spec }) => spec.id === a.id)) return {}
+  return Object.fromEntries(a.list.flatMap(({ hospital, state }) => (state.kind === 'ready' ? [[hospital.id, modelOf(a.id, state)]] : [])))
 }
 
 // ── 의원 머리 칸 ─────────────────────────────────────────────
