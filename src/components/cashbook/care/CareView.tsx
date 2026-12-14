@@ -35,15 +35,15 @@ export function CareView({ data, month, today, codes, book, say }: CareViewProps
   const name = monthShort(month)
   const rows = codes.state === 'ready' ? careRows(codes.codes, data, { withEmpty: true }) : []
   const { gone } = caresOf(data)
-  const close = () => setOpen(null)
 
-  // 누른 단추가 줄 · 글과 함께 사라지므로 초점은 [치료 추가]로 간다
+  // 누른 단추가 그대로 있으면 창이 초점을 돌려주고, 줄 · 글과 함께 사라졌으면 [치료 추가]에 남는다
+  const close = () => {
+    addButton.current?.focus()
+    setOpen(null)
+  }
   async function remove(row: CareRow) {
     const result = await book.saveCares([hideCare(data, row.groupId)])
-    if (result === 'ok') {
-      say(DELETED)
-      addButton.current?.focus()
-    }
+    if (result === 'ok') say(DELETED)
     return result
   }
   async function restore() {
@@ -68,7 +68,7 @@ export function CareView({ data, month, today, codes, book, say }: CareViewProps
         </div>
         <CareBody name={name} data={data} codes={codes} rows={rows} goneCount={gone.length} onOpen={(act, row) => setOpen({ act, row })} />
         {codes.state === 'ready' && gone.length > 0 ? (
-          <button type="button" aria-busy={busy || undefined} onClick={() => void restore()} className={`mt-1 ${TEXT_BUTTON}`}>
+          <button type="button" aria-busy={busy || undefined} onClick={() => void restore()} className={`mt-1 -ml-1 ${TEXT_BUTTON}`}>
             지운 치료 {gone.length}개 다시 넣기
           </button>
         ) : null}
@@ -221,7 +221,7 @@ function CareBody({ name, data, codes, rows, goneCount, onOpen }: CareBodyProps)
               <th scope="col" className={TH_NUM}>
                 <span className="sr-only">비율 숫자</span>
               </th>
-              <th scope="col" className={TH_NUM}>재료 빼고 남는 돈(원)</th>
+              <th scope="col" className={`break-keep whitespace-normal! ${TH_NUM}`}>재료 빼고 남는 돈(원)</th>
               <th scope="col" className={TH_NUM}>
                 <span className="sr-only">재료 · 고치기 · 지우기</span>
               </th>
@@ -252,7 +252,7 @@ function CareLine({ row, goal, monthName, onOpen }: { row: CareRow; goal: number
       <td className={TD_NUM}>{won(row.count)}</td>
       <Figures row={row} goal={goal} monthName={monthName} onPay={() => onOpen('pay')} />
       <td className={TD_NUM}>
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex items-center gap-1">
           {/* 재료를 처음 적고 저장해도 같은 단추로 남아, 창이 닫히면 초점이 돌아온다 */}
           <button type="button" aria-label={`${row.name} ${row.uses === null ? '재료 적기' : '재료 고치기'}`} onClick={() => onOpen('recipe')} className={row.uses === null ? ds.button.secondarySmall : TEXT_BUTTON}>
             {row.uses === null ? '재료 적기' : '재료'}
@@ -291,7 +291,7 @@ function Figures({ row, goal, monthName, onPay }: { row: CareRow; goal: number; 
             {row.priceMissing ? (
               <span className="block text-caption text-warning">
                 <span className="block">단가 없는 재료가 있어요</span>
-                <span className="block">재고 탭에서 단가를 적어 주세요</span>
+                <span className="block break-keep whitespace-normal">재고 탭에서 단가를 적어 주세요</span>
               </span>
             ) : null}
           </td>
@@ -309,7 +309,7 @@ function Figures({ row, goal, monthName, onPay }: { row: CareRow; goal: number; 
             <>
               <td className={TD}>{row.amountMissing ? <span className="text-caption text-muted">금액을 모르는 처방이 섞여 있어요</span> : row.ratio === null ? null : <RatioBar ratio={row.ratio} goal={goal} over={row.over} />}</td>
               <td className={TD_NUM}>
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex flex-wrap items-center justify-end gap-x-1">
                   <span className="font-semibold">{ratioText(row.ratio)}</span>
                   {row.over ? <span className={ds.chip.warning}>목표 넘음</span> : null}
                 </span>

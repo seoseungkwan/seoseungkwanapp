@@ -591,6 +591,7 @@ describe('치료 표 — 추가 · 고치기 · 지우기 자리', () => {
     await user.click(box.getByRole('button', { name: '저장' }))
     expect(saveCares).toHaveBeenCalledExactlyOnceWith([careOf('sono', { pay: 70_000 })])
     expect(cellsOf(rowOf('초음파 유도 주사')).slice(1, 8)).toEqual(['380', '26,600,000', '5,350', '2,033,000', '', '7.6%', '24,567,000'])
+    expect(document.activeElement).toBe(button('치료 추가')) // 누른 단추가 사라져도 초점을 잃지 않는다
   })
 
   it('AC-13513.6: 치료 묶음이 하나도 없어도 [치료 추가]로 시작한다', async () => {
@@ -771,6 +772,7 @@ describe('치료 지우기 · 다시 넣기', () => {
     expect(saveCares).toHaveBeenLastCalledWith([careOf('regen', { hidden: true })])
     expect(say).toHaveBeenLastCalledWith('지웠어요')
     expect(within(table()).queryByRole('cell', { name: '콜라겐 주사' })).toBeNull()
+    expect(document.activeElement).toBe(button('치료 추가'))
 
     await user.click(button('수액 지우기'))
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '지우기' }))
