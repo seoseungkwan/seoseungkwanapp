@@ -14,6 +14,6 @@
 - Phase: 2
 - AC: AC-13604.1, AC-13604.2, AC-13604.3, AC-13604.4
 - REQ: REQ-13604
-- Files: src/components/mediai/dx/answer.ts, src/components/mediai/dx/answer.test.ts, src/components/mediai/useAsk.ts, src/components/mediai/texts.ts, src/components/mediai/AskView.test.tsx, src/components/mediai/source.test.ts, CLAUDE.md, docs/ADR.md
-- Tests: src/components/mediai/dx/answer.test.ts, src/components/mediai/AskView.test.tsx, src/components/mediai/source.test.ts
+- Files: src/components/mediai/dx/read.ts, src/components/mediai/dx/read.test.ts, src/components/mediai/dx/tell.ts, src/components/mediai/dx/tell.test.ts, src/components/mediai/dx/answer.ts, src/components/mediai/dx/answer.test.ts, src/components/mediai/useAsk.ts, src/components/mediai/texts.ts, src/components/mediai/AskView.test.tsx, src/components/mediai/source.test.ts, CLAUDE.md, docs/ADR.md
+- Tests: src/components/mediai/dx/read.test.ts, src/components/mediai/dx/tell.test.ts, src/components/mediai/dx/answer.test.ts, src/components/mediai/AskView.test.tsx, src/components/mediai/source.test.ts
 - TDD: required
