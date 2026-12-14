@@ -1,5 +1,5 @@
 import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
-import { offScope } from '@/lib/calendar/goff'
+import { offScope, parseOffTitle } from '@/lib/calendar/goff'
 import {
   colorFromId,
   G_COLOR_ID,
@@ -602,6 +602,7 @@ export class PullRun {
   /**
    * off 줄: 그날 웹앱이 맡는 사람(offScope)의 하루 종일 off 줄을 구글 사람과 같게(직원 탭 휴가 기록은 그대로), 짝(gcal_off_days)을 적는다(wait 거짓).
    * 그날 다른 일정이 이미 짝이면 사람만 더한다. 범위에서 빠진 날은 그 사람 줄을 지운다.
+   * 구글에 적지 않는 병원(send 거짓)은 마지막으로 본 구글 줄에 있던 사람만 지운다(offGone, gcal-send AC-14303.4).
    * 그날 아직 못 보낸 웹앱 고침이 구글 고침보다 나중이면(webLater) 사람 줄은 그대로 두고 짝의 구글 칸만 적어 wait를 남긴다(다음 보내기가 맞춤)
    */
   private async syncOff(ev: GEvent, days: readonly string[], people: readonly OffPerson[]) {
@@ -611,7 +612,7 @@ export class PullRun {
     for (const day of days) {
       const pair = (this.offDays ?? []).find((o) => o.day === day) ?? null
       const other = pair !== null && pair.gEventId !== null && pair.gEventId !== ev.id
-      if (pair && webLater(pair, ev)) {
+      if (pair && this.webLater(pair, ev)) {
         if (!other) await this.keepWait(pair, { gEventId: ev.id, gTitle: title, gUpdated: ev.updated })
         continue
       }
@@ -625,8 +626,9 @@ export class PullRun {
         }
       }
       if (other) continue
+      const gone = this.offGone(pair)
       for (const line of lines) {
-        if (line.part || !this.scope.some((s) => s.id === line.staffId) || want.some((p) => p.id === line.staffId)) continue
+        if (line.part || !gone(line.staffId) || want.some((p) => p.id === line.staffId)) continue
         await store.deleteAllDay(line.id)
         this.allday = (this.allday ?? []).filter((r) => r.id !== line.id)
         this.changed++
@@ -643,11 +645,12 @@ export class PullRun {
   private async clearOffPairs(ev: GEvent, keep: readonly string[]) {
     const { store } = this.deps
     for (const pair of this.offPairs(ev.id).filter((o) => !keep.includes(o.day))) {
-      if (webLater(pair, ev)) {
+      if (this.webLater(pair, ev)) {
         await this.keepWait(pair, { gEventId: null, gTitle: null, gUpdated: ev.updated })
         continue
       }
-      const lines = (this.allday ?? []).filter((r) => r.type === 'off' && r.day === pair.day && !r.part && this.scope.some((s) => s.id === r.staffId))
+      const gone = this.offGone(pair)
+      const lines = (this.allday ?? []).filter((r) => r.type === 'off' && r.day === pair.day && !r.part && gone(r.staffId))
       for (const line of lines) {
         await store.deleteAllDay(line.id)
         this.allday = (this.allday ?? []).filter((r) => r.id !== line.id)
@@ -655,6 +658,20 @@ export class PullRun {
       await this.writePair(pair.day, { day: pair.day, gEventId: null, gTitle: null, gUpdated: ev.updated, wait: false })
       this.changed++
     }
+  }
+
+  /**
+   * 구글 off 줄에서 빠졌을 때 웹앱 줄도 지울 사람인가: 웹앱이 맡는 사람(offScope). 구글에 적지 않는 병원은 그 가운데 마지막으로 본 구글 줄(g_title)에
+   * 있던 사람만 — 직원 탭에서만 더한 휴가는 구글에 간 적이 없으니 '빠진 것'이 아니다(gcal-send AC-14303.4). 글을 모르면 아무도 지우지 않는다
+   */
+  private offGone(pair: GcalOffDay | null): (staffId: string | null) => boolean {
+    const seen = this.link.rules.send ? this.scope : (parseOffTitle(pair?.gTitle ?? '', this.ctx.look.offWord, this.ctx.people)?.people ?? [])
+    return (staffId) => this.scope.some((s) => s.id === staffId) && seen.some((p) => p.id === staffId)
+  }
+
+  /** 그날 못 보낸 웹앱 고침이 구글 고침보다 나중인가. 구글에 적지 않는 병원은 늘 구글이 이긴다(gcal-send AC-14303.1) */
+  private webLater(pair: GcalOffDay, ev: GEvent): boolean {
+    return this.link.rules.send && webLater(pair, ev)
   }
 
   private async writePair(day: string, off: GcalOffDay | Omit<GcalOffDay, 'waitAt'>) {

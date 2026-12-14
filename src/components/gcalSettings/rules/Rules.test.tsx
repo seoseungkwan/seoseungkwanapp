@@ -79,15 +79,22 @@ const ROWS: [string, string[]][] = [
 // 시각: 2026-11-26 (목) 14:37 (한국 시각)
 const now = () => new Date('2026-11-26T05:37:00Z')
 
+/** [저장]이 넘기는 네 칸(스위치 send는 싣지 않는다) */
+const FOUR = { pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true } as const
+/** 저장되어 있는 맞춤 방법 */
+let db: GcalRules = { ...DEFAULT_GCAL_RULES }
+
 const fns = {
-  saveRules: vi.fn<(rules: GcalRules) => Promise<void | 'invalid'>>(),
+  saveRules: vi.fn<(patch: Partial<GcalRules>) => Promise<GcalRules | 'invalid'>>(),
   syncNow: vi.fn<() => Promise<GcalSyncReply>>(),
   unlink: vi.fn<() => Promise<void>>(),
   onChangeCalendar: vi.fn<() => void>(),
 }
 
 beforeEach(() => {
-  fns.saveRules.mockReset().mockResolvedValue(undefined)
+  // 묶음처럼: 저장된 것(db) 위에 바꿀 칸만 얹고 저장된 값을 돌려준다
+  fns.saveRules.mockReset().mockImplementation(async (patch) => (db = { ...db, ...patch }))
+  db = { ...DEFAULT_GCAL_RULES }
   fns.syncNow.mockReset().mockResolvedValue({ ok: true, changed: 0 })
   fns.unlink.mockReset().mockResolvedValue(undefined)
   fns.onChangeCalendar.mockReset()
@@ -222,13 +229,13 @@ describe('AC-8531.2 [저장]', () => {
     expect(fns.saveRules).not.toHaveBeenCalled()
     await user.click(button('저장'))
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('맞춤 방법을 저장했어요.'))
-    expect(fns.saveRules).toHaveBeenCalledWith({ pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false, send: true })
+    expect(fns.saveRules).toHaveBeenCalledWith({ pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false })
   })
 
   it('AC-8531.2: 아무것도 안 바꾸고 저장하면 기본값 그대로 저장한다', async () => {
     const user = setup()
     await user.click(button('저장'))
-    await waitFor(() => expect(fns.saveRules).toHaveBeenCalledWith({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true, send: true }))
+    await waitFor(() => expect(fns.saveRules).toHaveBeenCalledWith(FOUR))
   })
 
   it('AC-8531.2: 저장하지 못하면(invalid·던짐) E-SETTINGS-FAILED 카드이고 저장 알림은 없다', async () => {
@@ -304,17 +311,29 @@ describe('REQ-14301·REQ-14304 구글에도 적기 켜고 끄기', () => {
     await user.click(screen.getByRole('button', { name: '5분' })) // 아직 저장하지 않은 고르기
     await user.click(send())
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('이제 구글에서 받아 오기만 해요.'))
-    expect(fns.saveRules.mock.calls).toEqual([[{ ...DEFAULT_GCAL_RULES, send: false }]])
+    expect(fns.saveRules.mock.calls).toEqual([[{ send: false }]])
     expect(send().getAttribute('aria-checked')).toBe('false')
     expect(sendRow()).toEqual(OFF_TEXT)
     expect(pullButtons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
 
     await user.click(button('저장'))
-    await waitFor(() => expect(fns.saveRules).toHaveBeenLastCalledWith({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: false }))
+    await waitFor(() => expect(fns.saveRules).toHaveBeenLastCalledWith({ ...FOUR, pullMin: 5 }))
     await user.click(send())
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('이제 웹앱에서 고친 것을 구글에도 적어요.'))
-    expect(fns.saveRules).toHaveBeenLastCalledWith({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: true })
+    expect(fns.saveRules).toHaveBeenLastCalledWith({ send: true })
+    expect(db).toEqual({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: true })
     expect(sendRow()).toEqual(ROWS[0][1])
+  })
+
+  it('AC-14301.5: 열어 둔 사이 다른 PC가 껐으면 [저장]은 스위치를 싣지 않고, 저장 뒤 스위치가 저장된 값(꺼짐)으로 보인다', async () => {
+    const user = setup() // 켜짐일 때 연 화면
+    db = { ...db, send: false } // 다른 PC가 끔
+    await user.click(screen.getByRole('button', { name: '5분' }))
+    await user.click(button('저장'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('맞춤 방법을 저장했어요.'))
+    expect(fns.saveRules.mock.calls).toEqual([[{ ...FOUR, pullMin: 5 }]])
+    expect(db).toEqual({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: false })
+    expect(send().getAttribute('aria-checked')).toBe('false')
   })
 
   it('AC-14301.3: 저장하지 못하면 스위치는 그대로이고 E-SETTINGS-FAILED 카드, 알림 없음', async () => {
@@ -365,11 +384,13 @@ describe('REQ-14301·REQ-14304 구글에도 적기 켜고 끄기', () => {
   })
 
   it('AC-14304.1: 숨긴 고르기 값(도착·off 줄 직원)은 저장·켜기에서 지워지지 않고, 켜면 줄이 다시 나온다', async () => {
+    db = { ...OFF.rules }
     const user = setup(OFF)
     await user.click(button('저장'))
-    await waitFor(() => expect(fns.saveRules).toHaveBeenLastCalledWith(OFF.rules))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('맞춤 방법을 저장했어요.'))
+    expect(db).toEqual(OFF.rules)
     await user.click(send())
-    await waitFor(() => expect(fns.saveRules).toHaveBeenLastCalledWith({ ...OFF.rules, send: true }))
+    await waitFor(() => expect(db).toEqual({ ...OFF.rules, send: true }))
     expect(radio("구글 제목 앞에 '왔음'·'안 옴'을 붙여요").checked).toBe(true)
     expect(offAll().checked).toBe(false)
   })

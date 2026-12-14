@@ -19,7 +19,7 @@ import { RULES_TEXT as T } from './labels'
 // 설정 › 구글 캘린더 › 맞춤 방법 (spec google-link REQ-8531 AC-8531.1~AC-8531.3, notes-calendar `rules`, 시안 calendar.html rulesHTML, design.md 2절 표 4).
 // 위 이어짐 띠(이은 캘린더 · 이은 날 · 마지막 맞춤) + [지금 맞추기][연결 시험 · 캘린더 바꾸기][잇기 끊기] → '맞춤 방법' 열여섯 줄(왼쪽 제목 → 오른쪽 글) → [저장].
 // 맨 위 줄은 '웹앱에서 고친 것을 구글에도 적기' 스위치(gcal-send REQ-14301): [저장]을 기다리지 않고 바로 저장한다 — 껐다고 생각했는데 환자 예약이 구글에 계속 적히는 일을 막으려고.
-//   저장해 둔 값(saved)에 send만 바꿔 보내고, 아직 저장하지 않은 다른 고르기는 화면에 그대로 둔다. 꺼짐이면 웹앱 → 구글 줄을 숨기고(값은 그대로) 받아 오기만 하는 글로 바꾼다.
+//   바꿀 칸만 넘긴다(스위치 = send, [저장] = 나머지 넷, AC-14301.5) — 열어 둔 옛 화면의 [저장]이 다른 PC가 끈 스위치를 다시 켜지 않게. 아직 저장하지 않은 다른 고르기는 화면에 그대로 둔다. 꺼짐이면 웹앱 → 구글 줄을 숨기고(값은 그대로) 받아 오기만 하는 글로 바꾼다.
 // 고를 수 있는 넷(받아 오는 간격 · 구글에서 지울 때 · 도착 · 예약 시행자가 아닌 직원)만 [저장]으로 saveRules에 보낸다. 나머지 줄은 정해진 규칙 글이다.
 // 취소 색·변경 색 이름은 view.look(시행자·종류 화면에서 바꾼다). 이은 날은 날짜만 둔다(linked_on) → 띠는 '{M/d (요일)}부터'.
 // [잇기 끊기]는 한 번 더 묻고 unlink를 부른다(캘린더 id·이은 날만 비우는 일은 저장 함수 unlinkGcal 몫, 그 뒤 화면을 다시 읽는 일은 묶음 몫).
@@ -34,8 +34,8 @@ type GcalRulesFormProps = {
   view: GcalView
   /** 마지막 맞춤(gcal_state.last_ok_at, DB가 준 시각 글자 그대로). 없으면 null */
   lastOkAt: string | null
-  /** 고를 수 있는 넷 + 구글에도 적기 저장(lib/storage/gcal saveGcalRules) */
-  saveRules(rules: GcalRules): Promise<void | 'invalid'>
+  /** 바꿀 칸만 저장된 맞춤 방법 위에 얹어 저장하고(lib/storage/gcal saveGcalRules) 저장된 값을 돌려준다 */
+  saveRules(patch: Partial<GcalRules>): Promise<GcalRules | 'invalid'>
   /** 한 번 받아 오기(lib/gcal) */
   syncNow(): Promise<GcalSyncReply>
   /** 잇기 끊기(lib/storage/gcal unlinkGcal) */
@@ -116,7 +116,7 @@ export function GcalRulesForm({ view, lastOkAt, saveRules, syncNow, unlink, onCh
   const sendId = useId()
 
   const [rules, setRules] = useState<GcalRules>(() => ({ ...view.rules }))
-  const [saved, setSaved] = useState<GcalRules>(() => ({ ...view.rules })) // 저장되어 있는 값(스위치는 이것에 send만 바꿔 보낸다)
+  const [saved, setSaved] = useState<GcalRules>(() => ({ ...view.rules })) // 저장되어 있는 값(스위치가 보이는 것)
   const [sendFailed, setSendFailed] = useState(false)
   const [sendBusy, setSendBusy] = useState(false)
   const [syncedAt, setSyncedAt] = useState<string | null>(null)
@@ -163,14 +163,15 @@ export function GcalRulesForm({ view, lastOkAt, saveRules, syncNow, unlink, onCh
     })
 
   /** 저장하고 되면 저장해 둔 값으로 삼는다 */
-  async function store(next: GcalRules): Promise<boolean> {
+  async function store(patch: Partial<GcalRules>): Promise<boolean> {
     try {
-      if ((await saveRules(next)) === 'invalid') return false
+      const stored = await saveRules(patch)
+      if (stored === 'invalid') return false
+      setSaved(stored)
+      return true
     } catch {
       return false
     }
-    setSaved(next)
-    return true
   }
 
   const toggleSend = () =>
@@ -178,7 +179,7 @@ export function GcalRulesForm({ view, lastOkAt, saveRules, syncNow, unlink, onCh
       setSendBusy(true)
       setSendFailed(false)
       const send = !saved.send
-      const done = await store({ ...saved, send })
+      const done = await store({ send })
       setSendBusy(false)
       if (!done) return setSendFailed(true)
       say(send ? T.sendTurnedOn : T.sendTurnedOff)
@@ -188,7 +189,7 @@ export function GcalRulesForm({ view, lastOkAt, saveRules, syncNow, unlink, onCh
     once(async () => {
       setSaving(true)
       setSaveFailed(false)
-      const done = await store({ pullMin: rules.pullMin, onGoogleDelete: rules.onGoogleDelete, arrival: rules.arrival, offAllStaff: rules.offAllStaff, send: saved.send })
+      const done = await store({ pullMin: rules.pullMin, onGoogleDelete: rules.onGoogleDelete, arrival: rules.arrival, offAllStaff: rules.offAllStaff })
       setSaving(false)
       if (!done) return setSaveFailed(true)
       say(T.saved)

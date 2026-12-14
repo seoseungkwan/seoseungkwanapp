@@ -210,7 +210,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
   const g = gcal.view
   const gs = gcal.status
   const live = gs.linked // 맞춤 엔진이 상태를 읽었다(아직이면 DB에서 읽은 맞춤 상태)
-  // 구글에도 적나(spec gcal-send): 맞춤 엔진이 2분마다 읽은 값이 먼저 — 다른 PC에서 끈 것도 따른다
+  // 구글에도 적나(spec gcal-send): 맞춤 엔진이 1분마다 다시 읽는 값이 먼저 — 다른 PC에서 끈 것도 따른다
   const sends = live ? gs.send : (g?.rules.send ?? true)
   const saveLink: GoogleSaveLink = g ? { linkedOn: g.linkedOn, arrival: g.rules.arrival, send: sends } : null
   const lastOkAt = live ? gs.lastOkAt : (gcal.state?.lastOkAt ?? null)

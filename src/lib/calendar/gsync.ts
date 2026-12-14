@@ -96,8 +96,8 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
     return { do: 'update', wins: 'google', patch }
   }
 
-  // 양쪽 고침: 웹앱이 나중이면 덮인 줄만 남기고 보내기는 그대로
-  if (mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd) {
+  // 양쪽 고침: 웹앱이 나중이면 덮인 줄만 남기고 보내기는 그대로(구글에 적지 않는 병원은 늘 구글이 이김, gcal-send AC-14303.1)
+  if (ctx.send !== false && mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd) {
     return { do: 'update', wins: 'web', patch: { gNote: `구글에서 ${koreaHm(upd)}에 고친 내용을 웹앱 내용으로 덮었어요`, gUpdated: ev.updated } }
   }
 

@@ -122,7 +122,11 @@ export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () =
 
   const tick = () => {
     if (stopped) return
-    if (!leader) return lead()
+    if (!leader) {
+      // 다른 탭이 이끄는 동안에도 켜고 끈 것·못 보낸 수를 따라간다(DB만 읽음, gcal-send AC-14302.3)
+      void track(refreshGcalStatus(deps).catch(() => getGcalStatus()))
+      return lead()
+    }
     const status = getGcalStatus()
     const due = Date.now() - lastPull >= status.pullMin * 60_000 || status.failCode !== null
     void run(due ? 'pull' : 'push')

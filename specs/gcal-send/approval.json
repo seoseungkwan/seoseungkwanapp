@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "gcal-send",
-  "approved_at": "2026-12-14T07:24:11Z",
+  "approved_at": "2026-12-14T07:53:55Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "b3092effeb2cf6659872bd391d9e25281c7ce258d045ab4bde8d2182d413dd67",
+  "spec_sha256": "d364a585b4a5225bdc43d6e49901fff5c83eae884e110fc6286daa40fce3cc6a",
   "scope": [
     "src/components/calendar/CalendarScreen.test.tsx",
     "src/components/calendar/CalendarScreen.tsx",
@@ -39,6 +39,8 @@
     "src/lib/calendar/gsync.ts",
     "src/lib/gcal/importRead.test.ts",
     "src/lib/gcal/importRead.ts",
+    "src/lib/gcal/loop.test.ts",
+    "src/lib/gcal/loop.ts",
     "src/lib/gcal/pull.test.ts",
     "src/lib/gcal/pull.ts",
     "src/lib/gcal/push.test.ts",

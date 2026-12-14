@@ -9,14 +9,14 @@ Phase 3 — TASK-3
 
 ## TASK-1: 설정 칸과 맞춤 엔진
 - REQ: REQ-14301, REQ-14302, REQ-14303
-- AC: AC-14301.1, AC-14302.2, AC-14302.4, AC-14303.1, AC-14303.2, AC-14303.3
-- Files: src/types/gcal.ts, src/lib/storage/gcal.ts, src/lib/storage/gcal.test.ts, src/lib/calendar/gshapes.ts, src/lib/calendar/gsync.ts, src/lib/calendar/gsync.test.ts, src/lib/gcal/push.ts, src/lib/gcal/push.test.ts, src/lib/gcal/pull.ts, src/lib/gcal/pull.test.ts, src/lib/gcal/importRead.ts, src/lib/gcal/importRead.test.ts, src/lib/gcal/status.ts, src/lib/gcal/status.test.ts
-- Tests: src/lib/storage/gcal.test.ts, src/lib/calendar/gsync.test.ts, src/lib/gcal/push.test.ts, src/lib/gcal/pull.test.ts, src/lib/gcal/importRead.test.ts, src/lib/gcal/status.test.ts
+- AC: AC-14301.1, AC-14302.2, AC-14302.4, AC-14303.1, AC-14302.3, AC-14303.2, AC-14303.3, AC-14303.4
+- Files: src/types/gcal.ts, src/lib/storage/gcal.ts, src/lib/storage/gcal.test.ts, src/lib/calendar/gshapes.ts, src/lib/calendar/gsync.ts, src/lib/calendar/gsync.test.ts, src/lib/gcal/push.ts, src/lib/gcal/push.test.ts, src/lib/gcal/pull.ts, src/lib/gcal/pull.test.ts, src/lib/gcal/importRead.ts, src/lib/gcal/importRead.test.ts, src/lib/gcal/status.ts, src/lib/gcal/status.test.ts, src/lib/gcal/loop.ts, src/lib/gcal/loop.test.ts
+- Tests: src/lib/storage/gcal.test.ts, src/lib/calendar/gsync.test.ts, src/lib/gcal/push.test.ts, src/lib/gcal/pull.test.ts, src/lib/gcal/importRead.test.ts, src/lib/gcal/status.test.ts, src/lib/gcal/loop.test.ts
 - TDD: required
 
 ## TASK-2: 설정 화면의 스위치
 - REQ: REQ-14301, REQ-14302, REQ-14304
-- AC: AC-14301.2, AC-14301.3, AC-14301.4, AC-14302.3, AC-14302.4, AC-14304.1, AC-14304.5, AC-14304.6
+- AC: AC-14301.2, AC-14301.3, AC-14301.4, AC-14301.5, AC-14302.3, AC-14302.4, AC-14304.1, AC-14304.5, AC-14304.6
 - Files: src/components/gcalSettings/rules/Rules.tsx, src/components/gcalSettings/rules/Rules.test.tsx, src/components/gcalSettings/rules/labels.ts, src/components/gcalSettings/GcalSettingsScreen.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx, src/components/gcalSettings/colors/save.ts, src/components/gcalSettings/colors/StaffKinds.tsx, src/components/gcalSettings/colors/StaffKinds.test.tsx, src/components/gcalSettings/import/ImportPreview.tsx, src/components/gcalSettings/import/ImportPreview.test.tsx, src/components/gcalSettings/import/labels.ts, src/components/gcalSettings/import/testData.ts
 - Tests: src/components/gcalSettings/rules/Rules.test.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx, src/components/gcalSettings/colors/StaffKinds.test.tsx, src/components/gcalSettings/import/ImportPreview.test.tsx
 - TDD: required

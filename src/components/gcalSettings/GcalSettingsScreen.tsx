@@ -189,9 +189,13 @@ function Ready({
   }, [client, refresh, setAsked, setColorsDone])
 
   const sends = view?.rules.send ?? true
+  // 바꿀 칸만 받아 저장 직전에 다시 읽은 것 위에 얹는다(AC-14301.5): 이 화면을 연 뒤 다른 PC가 바꾼 스위치·칸을 되돌리지 않는다
   const saveRules = useCallback(
-    async (rules: GcalRules): Promise<void | 'invalid'> => {
-      if (rules.send && !sends) {
+    async (patch: Partial<GcalRules>): Promise<GcalRules | 'invalid'> => {
+      const stored = (await loadGcalView(client))?.rules
+      if (stored === undefined) return 'invalid'
+      const rules: GcalRules = { ...stored, ...patch }
+      if (rules.send && !stored.send) {
         const drained = await pushWaiting(activeGcalDeps() ?? gcalDeps)
         if (!drained.ok) throw new Error('drain')
       }
@@ -199,8 +203,9 @@ function Ready({
       onRules(rules)
       const running = activeGcalDeps()
       if (running !== null) void refreshGcalStatus(running).catch(() => {})
+      return rules
     },
-    [client, gcalDeps, onRules, sends],
+    [client, gcalDeps, onRules],
   )
 
   const linked = linkedOf(view)

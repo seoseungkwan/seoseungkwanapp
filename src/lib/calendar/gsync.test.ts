@@ -507,6 +507,12 @@ describe('AC-14303.1 꺼짐: 웹앱에서 고친 칸도 구글 제목대로 되�
     expect(patch).toMatchObject({ start: 660 })
   })
 
+  it('AC-14303.1: 보낼 것이 남아 있고 웹앱에서 더 나중에 고쳤어도 구글이 이긴다(켜짐이면 웹앱이 이김)', () => {
+    const later: Partial<GAppt> = { gWait: 'move', gWaitAt: T('07:00'), start: 900 }
+    expect(decideEvent(ev(MOVED), mapped(later), OFF)).toMatchObject({ do: 'update', wins: 'google', patch: { start: 660, gWait: null } })
+    expect(decideEvent(ev(MOVED), mapped(later), CTX)).toMatchObject({ do: 'update', wins: 'web' })
+  })
+
   it('AC-14303.1: 웹앱에서 취소한 예약도 구글에서 고치면 취소가 풀린다(구글 색이 취소 색이 아님)', () => {
     expect(patchOf({ status: 'cancel' })).toMatchObject({ status: 'auto', start: 660 })
   })

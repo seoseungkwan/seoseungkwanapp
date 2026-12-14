@@ -444,12 +444,19 @@ describe('REQ-14301·REQ-14302 구글에도 적기 저장 묶음', () => {
   const ON: GcalRules = { ...DEFAULT_GCAL_RULES }
   const OFF: GcalRules = { ...DEFAULT_GCAL_RULES, send: false }
   const NOTE = '지금은 구글에서 받아 오기만 해요. 아래 글에서 구글에 적거나 구글 색을 바꾼다는 일은 하지 않아요. 맞춤 방법 맨 위에서 다시 켤 수 있어요.'
-  async function saveRules(rules: GcalRules): Promise<unknown> {
+  async function saveRules(patch: Partial<GcalRules>): Promise<unknown> {
     let out: unknown
     await act(async () => {
-      out = await (last('GcalRulesForm').saveRules as (r: GcalRules) => Promise<unknown>)(rules).catch((e: unknown) => e)
+      out = await (last('GcalRulesForm').saveRules as (r: Partial<GcalRules>) => Promise<unknown>)(patch).catch((e: unknown) => e)
     })
     return out
+  }
+  /** 저장하면 다음 읽기가 그 값을 주는 DB */
+  function linkedDb(rules: GcalRules) {
+    const db = { rules }
+    gcal.loadGcalView.mockImplementation(async () => ({ ...LINKED, rules: db.rules }))
+    gcal.saveGcalRules.mockImplementation(async (...args: unknown[]) => void (db.rules = args[1] as GcalRules))
+    return db
   }
 
   it('AC-14301.4: 저장한 맞춤 방법은 다른 칸에 갔다 와도 그대로다(다시 읽지 않아도)', async () => {
@@ -466,9 +473,9 @@ describe('REQ-14301·REQ-14302 구글에도 적기 저장 묶음', () => {
 
   it('AC-14302.3: 꺼짐 → 켜짐이면 저장 전에 남은 보낼 것을 비운다(아직 꺼짐이라 구글에 가지 않음). 끄거나 켜진 채 저장할 때는 부르지 않는다', async () => {
     const order: string[] = []
+    const db = linkedDb(OFF)
     pushWaiting.mockImplementation(async () => (order.push('drain'), { ok: true, sent: 0 }))
-    gcal.saveGcalRules.mockImplementation(async () => void order.push('save'))
-    gcal.loadGcalView.mockResolvedValue({ ...LINKED, rules: OFF })
+    gcal.saveGcalRules.mockImplementation(async (...args: unknown[]) => void (order.push('save'), (db.rules = args[1] as GcalRules)))
     renderScreen()
     await screen.findByTestId('rules')
     await saveRules({ ...OFF, pullMin: 1 })
@@ -479,6 +486,30 @@ describe('REQ-14301·REQ-14302 구글에도 적기 저장 묶음', () => {
     await saveRules({ ...ON, pullMin: 5 })
     await saveRules(OFF)
     expect(order).toEqual(['save', 'drain', 'save', 'save', 'save'])
+  })
+
+  it('AC-14301.5: 저장 직전에 저장된 것을 다시 읽어 바꿀 칸만 얹는다 — 옛 화면의 [저장]이 다른 PC가 끈 스위치를 켜지 않고, 스위치는 다른 PC가 고친 칸을 되돌리지 않는다', async () => {
+    const db = linkedDb(ON)
+    renderScreen()
+    await screen.findByTestId('rules')
+    db.rules = { ...OFF, offAllStaff: false } // 다른 PC
+    expect(await saveRules({ pullMin: 5 })).toEqual({ ...OFF, offAllStaff: false, pullMin: 5 })
+    expect(db.rules).toEqual({ ...OFF, offAllStaff: false, pullMin: 5 })
+    expect((last('GcalRulesForm').view as unknown as GcalView).rules).toEqual(db.rules)
+    expect(pushWaiting).not.toHaveBeenCalled()
+    db.rules = { ...db.rules, pullMin: 1 }
+    await saveRules({ send: true })
+    expect(db.rules).toEqual({ ...ON, offAllStaff: false, pullMin: 1 })
+    expect(pushWaiting).toHaveBeenCalledTimes(1) // 저장된 것이 꺼짐이라 켜기 전에 비운다
+  })
+
+  it('AC-14301.5: 저장된 연결을 다시 읽지 못하면 저장하지 않는다', async () => {
+    gcal.loadGcalView.mockResolvedValue(LINKED)
+    renderScreen()
+    await screen.findByTestId('rules')
+    gcal.loadGcalView.mockResolvedValue(null)
+    expect(await saveRules({ send: false })).toBe('invalid')
+    expect(gcal.saveGcalRules).not.toHaveBeenCalled()
   })
 
   it('AC-14302.3: 비우지 못하면 켜지 않는다(저장 실패로 보임)', async () => {
