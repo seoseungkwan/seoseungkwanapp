@@ -91,6 +91,10 @@ const END = '(?:었|던)?(?:습니까|습니다|을까요?|는지요?|는가요?
 const PAST = `[${Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 20)).join('').replace(/[있겠]/g, '')}]`
 /** '했어' · '맞았나요'로 끝난 낱말 */
 export const PAST_WORD = new RegExp(`${PAST}${END}$`)
+/** 무엇을 했는지 말하지 않는 지난 일 낱말(받았던 · 많이 왔나요). '수술했던'은 모르는 말이다 */
+export const DID_WORD = new RegExp(
+  `^(?:많이|잘|안|못|더|덜|다시|또|주로|보통|제일|가장)?(?:(?:들어|나|찾아|돌아|다녀)?[왔갔]|(?:다녀)?가셨|오셨|다녔|(?:시행|처방|치료|진료|수납|결제|예약|취소|접수|내원|방문|발생|증가|감소|변)?(?:했|하셨|됐|되었)|봤|보셨|받았|받으셨|맞았|맞으셨|찍었|찍혔|많았|적었|높았|낮았|좋았|나빴|심했|컸|작았|있었|없었|이?었|이?였|벌었|썼|쓰였|냈|내셨|놨|놓았|넣었|들었|걸렸|잡았|잡혔|줄었|늘었|늘어났|줄어들었|올랐|내렸|떨어졌|남았|빠졌|생겼|바뀌었|바꿨|달라졌|많아졌|적어졌|보냈|옮겼|끊겼|끊었|그만뒀|어땠|그랬|이랬)${END}$`,
+)
 /** 지난 일을 묻는 글. '왔던' · '왔는데'처럼 이어지는 말은 아니다 */
 export const DONE = new RegExp(`${PAST}(?:습니까|을까요?|는지요?|나요?|네요?|어요?|지요?|죠|니|냐|노|음|대요?)(?![가-힣])`)
 const DID = `(?:많이)?(?:(?:들어|나|찾아)?왔|오셨|다녀갔|다녀가셨|있었|했|하셨|됐|되었|봤|보셨|받았|찍었|찍혔|많았|어땠)${END}|많이|많아요?|어때요?`
@@ -193,6 +197,156 @@ export function clinicsIn(hospitals: readonly AskHospital[], { rest, unknown, ev
   return { asking, named, all, left }
 }
 
+// ── 이름일 수 있는 군말 ─────────────────────────────────
+// 의원 이름은 흔한 말로 짓는다(하나 · 본 · 온 · 좋은 · 주사랑). 군말이나 토씨로 버리면 물은 병원이 아닌 자기 병원의 숫자를 답하게 된다.
+// 병원 · 의원 앞에 오거나, 글 맨 앞에 홀로 놓이거나, 뒤에 꾸밀 말이 없는 군말은 이름으로 보고 못 알아들은 말로 남긴다(AC-13401.5)
+
+const starts = (words: string) => new RegExp(`^(?:${words})`)
+const only = (words: string) => new RegExp(`^(?:${words})$`)
+const [DOCTOR, WEEKDAY, HOUR] = ['원장(?!(?:선생)?님?\\s?(?:별|마다))', '요일(?!\\s?별)', '시간(?!\\s?대?\\s?별)']
+const BY_DOCTOR = starts(DOCTOR)
+const WHENEVER = `${WEEKDAY}|${HOUR}|날|달|때`
+
+const CLINIC = new RegExp(`^(.*?)((?:${FIELD.source}|${GENERIC.source})+점?)(?:${JOSA})?$`)
+/** 병원 앞에 와도 이름이 아닌 말 */
+const NOT_NAME = only('우리|저희|내|각|모든|전체|전|다른|딴|타|비슷한|어느|어떤|무슨|같은|여러|이|그|저|주변|근처|옆|총|지금|현재|혹시|그럼|전부|합계')
+/** 글 맨 앞에 흔히 오는 군말. 뒤의 말도 맨 앞에 놓인 것으로 본다(그럼 본 매출) */
+const LEAD_IN = only('(?:그|이|저|총|지금|현재|요즘|최근|혹시|그럼|그러면|근데|그런데|그리고|안녕하세요|저기요?|우리|저희|좀|그냥|대략)(?:은|는|의|요)?')
+/** 글 맨 앞에 와도 이름이 아닌 다른 군말 */
+const OPENER = only(
+  `(?:전체|전부|합계|총합|요새|그동안|여태|지금까지|보통|주로|대체로|많이|쫌|병원|의원|수치|숫자|데이터|기준|내역|표|차트|정리|분석|결과|상황|각|각각|각기|따로|따로따로|나눠서|금액|돈|같은|탭|이런|저런|그런|어떤지|몇몇|별도|진료|총액|누적|누계|분포|이렇게|그렇게|전체적|사람들?|손님들?|인원|우리꺼|더|잘|정확히|(?:합|더)하면|합치면|다해서|합쳐서|확인|조회|체크|검색|요청|정도|쯤|요즘|지금|우리|저희)(?:${JOSA}|엔)?|${GIVE}`,
+)
+const FINITE = /(?:[요까죠]|많아|어때|좋아|나빠|심해)$/
+
+/** 맨 앞의 말마다, 바로 뒤에 이 말이 오면 이름이 아니다(좋은 요일 · 하루 평균) */
+const FOLLOWED: [RegExp, RegExp][] = [
+  [only('좋은|나쁜'), starts(`${WHENEVER}|치료|${DOCTOR}`)],
+  [only('오른'), starts(`${WHENEVER}|치료|처방|이유|까닭|원인|${DOCTOR}`)],
+  [only('큰'), starts('순|금액|차이|변화')],
+  [only('모두|다|전부다|둘|셋|넷'), starts('몇|합|해서|더|얼마|왔|온|오|다(?![가-힣])')],
+  [only('하루'), starts('평균|중|종일|동안|치|환자|매출|내원|접수|방문|진료|몇')],
+  [only('함께|같이'), starts('받|하|한|맞|온|오|왔|쓰|쓴|나온|나간|처방|많이|치료|보여|알려')],
+  [only('많은|적은|높은|낮은'), starts(`${WHENEVER}|순|환자|사람|치료|처방|매출|${DOCTOR}`)],
+  [only('한'), starts('번|달|건|명|사람|시간|해|주|분|곳')],
+]
+const TOP = only('제일|가장|최고')
+const TOP_OF = /많|적[은어]|높|낮|바[쁜빠쁘]|붐|한가|몰|잘|좋|나쁜|큰|커|비싼|자주|오래|인기|늘|줄|떨어|올랐|오른|끊|빠/
+/** 날짜 바로 뒤면 그 날짜를 꾸미는 말(어제 하루 · 어제 거) */
+const OF_DAY = only('하루|거|것|건|게|점|분|치')
+
+/** 움직임 말이 꾸미는 꼴(본 환자 · 받은 치료) */
+const MODIFIER = only(
+  '(?:많이|잘|보통|주로)?(?:온|오신|오는|다니는|다니던|본|보신|보는|보시는|받은|받는|다녀간|다녀가신|들어온|들어오는|나온|나오는|나간|나가는|한|하는|하던|낸|내는|쓴|쓰는|놓은|놓는|간|가는|맞은|맞는|맡은|맡는|잡은|잡는|걸린|걸리는|드는|되는|된|있는|있던|데려오는|합친|나눈|던)',
+)
+/** 돈을 꾸미지 않는 움직임(지난달 온 매출) */
+const COMING = only('온|오신|오는|본|보신|다녀간|다녀가신|한')
+const PERSON = /환자|사람|손님|인원|신환|신규|초진|재진|90\s?일|몇\s?(?:명|분)/
+const MONEY = starts('돈|금액|총|매출|진료비|수입')
+const THING = starts(`미수|외상|재료|치료|처방|시술|주사|도수|충격파|블[록럭]|물리|예약|약|검사|거|것|건|걸|게|날|${WEEKDAY}|${HOUR}|우리|저희|전체|모든`)
+const PLAINLY = starts('환자|사람|손님|돈(?![가-힣]{2})|치료|처방|시술')
+
+/** 뒤에 꾸밀 말이 꼭 있어야 하는 말. 앞말에 매인 것(다시 온 · 매출에 대한 · 예약하고 온)은 아니다 */
+const BEFORE_NOUN = only('본|온|나온|좋은|큰|대한|오른|한')
+const BOUND = /(?:다시|또|새로|처음|자주|많이|제일|가장|더|덜|잘|못|안|번|게|고|로|서|에|까지|만|없이|[이가은는을를도])$/
+/** 앞말에 붙여 적는 끝말을 띄어 적은 것 */
+const ENDED = only('이지|이고|임|음|고')
+/** 글 끝에 홀로 놓이면 꾸밀 것이 없는 말(요일별 매출 명가) */
+const AT_END = only('가나|명가|별|별이|원|달|해')
+/** '많이 하나'의 하나는 묻는 말이다 */
+const HOW = /(?:많이|얼마나|자주|주로|보통|잘|제일|가장|더|덜|[건번회를을])$/
+
+const CARE_WORDS = '(?:체외)?(?:주사|도수|충격파|블[록럭]|물리치료|치료|처방|재활|수액|시술)'
+const CARE_ONLY = only(CARE_WORDS)
+/** '주사랑 도수'의 랑은 토씨이고, '주사랑 매출' · '주사랑에서'의 주사랑은 이름이다 */
+const CARE_AND = new RegExp(`^[가-힣]{0,4}?${CARE_WORDS}랑(${JOSA})?$`)
+const CARE_NEXT = starts(`${CARE_WORDS}|물리|함께|같이|비교|프롤로|증식|신경|관절|인대|연골|영양|운동|견인|약|진찰|진료|[A-Za-z]`)
+/** 도수하는 환자 · 도수하는 원장님 */
+const CARE_DOING = only(`${CARE_WORDS}잘?(?:하는|받는|맞는|놓는|보는)`)
+const CARE_DOER = starts(`${DOCTOR}|의사(?!\\s?별)|${WHENEVER}|곳`)
+
+/** '오늘정형외과' · '매일의원'은 날짜가 아니라 이름이다. '오늘병원'은 띄어쓰기를 빠뜨린 글이기 쉬워 넣지 않는다 */
+const DAY_NAMED = new RegExp(`(?<![\\p{L}\\p{N}])(?:오늘|내일|매일|어제|요즘|최근)(?:의원|(?:${FIELD.source})(?:병원|의원)?)(?=(?:${JOSA})?(?![\\p{L}\\p{N}]))`, 'gu')
+/** 날짜를 찾기 전에 이름 자리를 가린 글. 글자 수는 같다 */
+export const hideDayNames = (text: string) => text.replace(DAY_NAMED, (name) => '□'.repeat(name.length))
+/** 가린 이름을 되살린 글과 그 자리 */
+export function dayNamesIn(question: string, masked: string): { text: string; names: Word[] } {
+  const names: Word[] = []
+  let text = masked
+  for (const [word] of question.matchAll(DAY_NAMED)) {
+    const at = text.indexOf('□'.repeat(word.length))
+    names.push({ at, word })
+    text = text.slice(0, at) + word + text.slice(at + word.length)
+  }
+  return { text, names }
+}
+
+/** 찾은 자리를 가린다 */
+export const hideWords = (text: string, words: readonly Word[]) => words.reduce((rest, { at, word }) => rest.slice(0, at) + '|'.repeat(word.length) + rest.slice(at + word.length), text)
+
+type Place = { at: number; end: number }
+type Strangers = {
+  /** 등록된 병원 이름 자리. 그 속의 말은 보지 않는다 */
+  known: readonly Place[]
+  /** 어디에도 쓰지 않고 버릴 말인가 */
+  drops: (word: string) => boolean
+  /** 병원 · 의원 · 진료과 앞에서 이름이 되는 말인가. joined = 붙여 적음 */
+  names: (word: string, joined: boolean) => boolean
+}
+/** first = 글 맨 앞(군말 뒤)에 놓임 · dated = 그 앞에 날짜가 있음 · after = 뒤의 글('|'로 시작하면 날짜) · prev = 앞말 */
+type Spot = { word: string; first: boolean; dated: boolean; after: string; prev: string }
+
+/** 군말이 이름으로 놓인 자리인가 */
+function isNamed({ word, first, dated, after, prev }: Spot, drops: Strangers['drops']): boolean {
+  if ((word.length > 1 && BY_DOCTOR.test(after)) || after.startsWith('있')) return false // 하나 원장님 · 다니고 있는
+  if (word === '하나') return !HOW.test(prev)
+  const care = CARE_AND.exec(word)
+  if (care !== null) return care[1] !== undefined || (!CARE_NEXT.test(after) && !CARE_ONLY.test(prev))
+  if (CARE_DOING.test(word)) return after.startsWith('|') || !(PERSON.test(after) || CARE_DOER.test(after))
+  if (word === '이음' || (ENDED.test(word) && (first || !/(?:[명건번개회원]|얼마|뭐)$/.test(prev)))) return true
+  if (BEFORE_NOUN.test(word) && !/^[\p{L}\p{N}]/u.test(after) && !BOUND.test(prev) && !CARE_ONLY.test(prev)) return true
+  if (after === '' && (word === '제일' || (AT_END.test(word) && drops(word) && !HOW.test(prev)))) return true
+
+  if (!first || !drops(word) || [LEAD_IN, OPENER, FINITE, PAST_WORD].some((words) => words.test(word)) || (dated && OF_DAY.test(word))) return false
+  const stem = word.replace(ENDING, '')
+  if (TOP.test(stem)) return stem !== word || after.startsWith('|') || !TOP_OF.test(after)
+  if (FOLLOWED.some(([words, next]) => (words.test(word) || words.test(stem)) && next.test(after))) return false
+  if (!MODIFIER.test(word)) return true
+  // 어제 온 환자 · 지난달 받은 치료. 날짜 없이 '온 신환'이면 이름일 수 있다
+  if (!dated || (word === '한' && PERSON.test(after) && !THING.test(after))) return !PLAINLY.test(after)
+  return !PERSON.test(after) && !THING.test(after) && (COMING.test(word) || !MONEY.test(after))
+}
+
+/** 군말이나 다른 뜻으로 사라질 말 가운데 병원 이름으로 보이는 것. rest = 날짜를 '|'로 가린 글 */
+export function strangersIn(rest: string, { known, drops, names }: Strangers): Word[] {
+  const tokens = Array.from(rest.matchAll(/[\p{L}\p{N}]+/gu), ({ index: at, 0: word }) => ({ at, word, end: at + word.length, glued: rest[at - 1] === '|' }))
+  const covered = (places: readonly Place[], at: number) => places.some((place) => place.at <= at && at < place.end)
+
+  const clinics = tokens.flatMap((one, i): Place[] => {
+    const m = CLINIC.exec(one.word)
+    if (m === null || covered(known, one.at)) return []
+    const [core, end] = [m[1]!, one.at + m[1]!.length + m[2]!.length]
+    if (core !== '') return NOT_NAME.test(core) || (one.glued && TAIL.test(core)) || !names(core, true) ? [] : [{ at: one.at, end }]
+    const before = tokens[i - 1]
+    if (before === undefined || rest.slice(before.end, one.at).trim() !== '' || (before.glued && TAIL.test(before.word))) return []
+    const { at, word } = before
+    const plain = [NOT_NAME, LEAD_IN, FINITE].some((words) => words.test(word)) || (OPENER.test(word) && !/^[더잘]$/.test(word))
+    return plain || !names(word, false) ? [] : [{ at, end }]
+  })
+
+  const alone: Word[] = []
+  let first = true
+  tokens.forEach(({ at, word, end, glued }, i) => {
+    if (covered([...known, ...clinics], at)) {
+      first = /(?:이?랑|하고|[와과])$/.test(word)
+      return
+    }
+    const spot = { word, first, dated: rest.slice(0, at).includes('|'), after: rest.slice(end).trimStart(), prev: tokens[i - 1]?.word ?? '' }
+    if ((!glued || word === '하나') && isNamed(spot, drops)) alone.push({ at, word })
+    first &&= LEAD_IN.test(word) || (glued && TAIL.test(word))
+  })
+  return [...clinics.map(({ at, end }) => ({ at, word: rest.slice(at, end) })), ...alone].sort((a, b) => a.at - b.at)
+}
+
 // ── 인사 ──────────────────────────────────────────────
 
 const JAMO_HELLO = '(?:(?:ㅎㅇ|\\u1112\\u110B)+)'
@@ -237,9 +391,17 @@ export function readNumbers(asked: string, known: Known): NumberAsk | null {
 /** read = 읽은 결과 · left = 못 알아들은 말(text 속 자리) · lost = 통계나 메뉴얼로 넘길 글이거나 못 한다는 글 */
 type Plain = { read: NumberAsk | null; text: string; left: Word[]; lost: boolean }
 
+/** 다른 뜻으로 가려질 글자가 든 말(신환병원의 신환) */
+const isEaten = (word: string) => [...WHATS.map(([, words]) => words), CAME, AVERAGE, HOW_MANY, HOW_MUCH, TELL].some((words) => word.replace(words, '') !== word)
+
 function readPlain(question: string, { today, hospitals }: Known): Plain {
-  const { days, text, rest: dayless } = findDays(fixTypos(question.normalize('NFKC').replace(/\|/g, ' ')), today)
-  let rest = dayless
+  const typed = fixTypos(question.normalize('NFKC').replace(/\|/g, ' '))
+  const dated = findDays(hideDayNames(typed), today)
+  const { days } = dated
+  const { text, names } = dayNamesIn(typed, dated.text)
+  const isNoise = (word: string) => NOISE.test(word)
+  const strangers = strangersIn(dated.rest, { known: wholeNames(hospitals, dated.rest), drops: isNoise, names: (word, glued) => isNoise(word) || (glued && isEaten(word)) })
+  let rest = hideWords(dated.rest, strangers)
   const take = (words: RegExp) => {
     const before = rest
     rest = hideAll(rest, words)
@@ -248,7 +410,7 @@ function readPlain(question: string, { today, hospitals }: Known): Plain {
 
   const everyWords = Array.from(rest.matchAll(EVERY), (m): Word => ({ at: m.index, word: m[0] }))
   take(EVERY)
-  const unknown: Word[] = []
+  const unknown: Word[] = [...names, ...strangers]
   const together = OURS_TOO.test(rest)
   const ours = take(OURS)
   const goes = take(HOW_GOES)

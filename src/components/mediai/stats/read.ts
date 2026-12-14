@@ -2,11 +2,15 @@ import { BOARD_ITEMS, BOARD_TABS } from '@/components/stats/board/registry'
 import { findDays, hideAll, type DayProblem, type Recent } from '@/lib/mediai/numbers/days'
 import {
   clinicsIn,
+  dayNamesIn,
+  DID_WORD,
   DONE,
   EVERY,
   FIELD,
   fits,
   fixTypos,
+  hideDayNames,
+  hideWords,
   isHello,
   JOSA,
   MANUAL,
@@ -17,6 +21,7 @@ import {
   PAST_WORD,
   PROBLEM,
   skipHello,
+  strangersIn,
   TAIL,
   TELL,
   WHEN,
@@ -134,29 +139,15 @@ function comparedIn(text: string, today: string): Compared {
 
 // ── 병원 이름 ──────────────────────────────────────────
 
-const CLINIC = new RegExp(`^(.*?)((?:${FIELD.source}|병원|의원|클리닉)+점?)(?:${JOSA})?$`)
-/** 병원 앞에 와도 이름이 아닌 말 */
-const NOT_NAME = /^(?:우리|저희|내|각|모든|전체|전|다른|딴|타|비슷한|어느|어떤|같은|여러|이|그|주변|근처|옆|큰|작은)$/
-const ENDS_JOSA = /[이가은는을를에의서도]$/
 const whole = (words: RegExp) => new RegExp(`^(?:${words.source})(?:${JOSA})?$`, 'i')
 /** 치료 말고 통계 뜻이 있는 낱말. '도수 의원' · '주사랑 의원'은 이름일 수 있어 치료 말은 넣지 않는다 */
 const PLAIN_IDEAS = IDEAS.filter(({ ideas }) => !ideas.some((one) => /^치료/.test(one))).map(({ words }) => whole(words))
-
-/** 병원 · 의원 · 진료과로 끝난 덩어리. 모르는 병원 이름 속 말(주사랑의원의 '주사')을 통계 말로 읽지 않도록 통째로 남긴다 */
-function clinicWords(rest: string): Word[] {
-  const tokens = Array.from(rest.matchAll(/[\p{L}\p{N}]+/gu), (m): Word => ({ at: m.index, word: m[0] }))
-  return tokens.flatMap((one, i): Word[] => {
-    const m = CLINIC.exec(one.word)
-    if (m === null) return []
-    const end = one.at + m[1]!.length + m[2]!.length
-    if (m[1] !== '') return NOISE.test(m[1]!) || NOT_NAME.test(m[1]!) ? [] : [{ at: one.at, word: rest.slice(one.at, end) }]
-    const before = tokens[i - 1]
-    if (before === undefined || rest.slice(before.at + before.word.length, one.at).trim() !== '') return []
-    const { word } = before
-    if (NOT_NAME.test(word) || NOISE.test(word) || ENDS_JOSA.test(word) || PLAIN_IDEAS.some((idea) => idea.test(word))) return []
-    return [{ at: before.at, word: rest.slice(before.at, end) }]
-  })
-}
+/** 통계 뜻이 있어도 병원 앞에서는 이름인 말(제일 정형외과 · 여성 의원) */
+const NAMEY = /^(?:제일|가장|최고|큰|많은|높은|낮은|적은|오른|여성|남성|여자|남자|어르신|노인|함께|같이|매일|하루|하루하루|동네|지역|단골|허리|무릎|어깨|손목|발목|팔꿈치|고관절|목)$/
+/** 토씨가 붙은 치료 말(도수를 병원에서) */
+const CARE_JOSA = /^(?:도수|주사|충격파|블록|물리)?(?:\s?치료|처방|시술)?(?:[을를은는이가도]|에서?)$/
+/** 병원 · 의원 · 진료과 앞에서 이름이 되는 말인가 */
+const isNamed = (word: string) => NAMEY.test(word) || (!CARE_JOSA.test(word) && !PLAIN_IDEAS.some((idea) => idea.test(word)))
 
 /** 등록된 이름의 앞부분을 적은 자리(세 글자 이상). 이름 속 말(서면주사랑의 '주사')보다 먼저 본다 */
 function namePlaces(rest: string, hospitals: readonly AskHospital[]): Word[] {
@@ -167,7 +158,6 @@ function namePlaces(rest: string, hospitals: readonly AskHospital[]): Word[] {
   const words = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map((name) => name.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')).join('|')})(?:\\s?(?:${FIELD.source}|병원|의원|클리닉))*(?=(?:${JOSA})?(?![\\p{L}\\p{N}]))`, 'gu')
   return Array.from(rest.matchAll(words), (m) => ({ at: m.index, word: m[0] }))
 }
-const hideWords = (text: string, words: readonly Word[]) => words.reduce((rest, { at, word }) => rest.slice(0, at) + '|'.repeat(word.length) + rest.slice(at + word.length), text)
 
 // ── 군말 ──────────────────────────────────────────────
 
@@ -175,12 +165,15 @@ const hideWords = (text: string, words: readonly Word[]) => words.reduce((rest, 
 const BEFORE_DOCTOR = /는$|^(?:많은|적은|높은|낮은|좋은|바쁜|받은)$/
 /** 통계를 묻는 글의 군말. 뜻은 없지만 어느 통계에 붙어도 된다 */
 const FILLER = new RegExp(
-  `^(?:(?:(?:그|이|저)(?!은)|수치|숫자|데이터|기준|내역|표|차트|정리|분석|결과|상황|때|경우|중|중에서?|가운데|대비|각|각각|점|것|게|데|쪽|곳|보통|주로|대체로|관련|대해서?|대한|요즘|최근|요새|그동안|한테|에게|께|께서|별|별로|금액|돈|같은|달|탭|여태|지금까지|이런|저런|그런|어떤지|얼만큼|때문에|수|건|명|원|번|몇몇|별도|현재|하루|진료|총액|누적|누계|분포|회수|요즘엔|이렇게|그렇게|제대로|더|덜|잘|들|전체적|차지하는|차지해|좋아|좋은|좋았던|나빠|안좋아|나쁜|심해|어느정도|우리꺼|전부다)(?:${JOSA})?)$`,
+  `^(?:(?:(?:그|이|저)(?!은)|수치|숫자|데이터|기준|내역|표|차트|정리|분석|결과|상황|때|경우|중|중에서?|가운데|대비|각|각각|점|것|게|데|쪽|곳|보통|주로|대체로|관련|대해서?|대한|요즘|최근|요새|그동안|한테|에게|께|께서|별|별로|금액|돈|같은|달|탭|여태|지금까지|이런|저런|그런|어떤지|얼만큼|때문에|수|건|명|원|번|몇몇|별도|현재|하루|진료|총액|누적|누계|분포|회수|요즘엔|이렇게|그렇게|제대로|더|덜|잘|들|전체적|차지하는|차지해|좋아|좋은|좋았던|나빠|안좋아|나쁜|심해|스타일|성향|경향|패턴|어느정도|우리꺼|전부다)(?:${JOSA})?)$`,
 )
 const VERB =
   /^(?:(?:많이|잘|보통|주로)?(?:받(?:은|는|고|아|으러|으면서|나|던|다가)|하(?:는|고|나|던)|한|해|해서|내(?:는|고|나)?|낸|온|오(?:는|고|나|던)|와|간|가(?:는|고|나)?|쓴|쓰(?:는|고|나)|써|놓(?:는|은|고|나)|놔|다니(?:는|고)|다녀|걸리(?:는|나)|걸려|걸린|잡(?:은|는|고|아|나)|나(?:가는|간|오는|온|와)|들어(?:오는|온|와)|드는|보(?:는|고|시는)|봐|본|맡(?:는|은)|데려오는|되는|된|돼|되나|있는|있던|번|맞(?:은|는|아)|커|큰|나눠|나눈|나누면|합친))$/
 /** 존댓말로 끝난 움직임 말. 통계만의 말(요일별 · 제일)이 함께 있을 때만 군말이다. 아니면 메뉴얼을 묻는 글이다(도수 몇 번 받아요) */
 const POLITE = /^(?:많이\s?)?(?:받아|받나|받는가|해|하나|하는가|내|내나|와|오나|오는가|가|가나|써|쓰나|놔|놓나|걸려|걸리나|잡아|잡나|나와|나오나|들어와|봐|보나|커|많아|적어|높아|낮아)요$|^있(?:어|나|을까)요?$/
+const TOP_WORD = new RegExp(`^(?:제일|가장|최고)(?:${JOSA})?$`)
+/** 그대로 두면 사라질 말. 제일 · 오른처럼 순위 · 변화로 읽히는 말도 맨 앞에 홀로 놓이면 이름일 수 있다 */
+const isDropped = (word: string) => [NOISE, FILLER, VERB, POLITE, /^(?:큰|오른|함께|같이|많은|적은|높은|낮은)$/, TOP_WORD].some((words) => words.test(word))
 const POLITE_END = /(?:요|까|죠)[\s?!.~]*$/
 /** 남은 말에 이것이 있으면 메뉴얼을 묻는 글이다 */
 const PAPER = /방지|주의|업무|교대|소요|잘못|오류|에러|입력|등록|변경|수정|신청|발급|출력|설정|영수증|확인서|진단서|소견서|의뢰서|동의서|신청서|단말기|계좌번호|주차|전화|가격|할인|환불|차이|위치|양식|[어아와해]야$|세요$|대요$/
@@ -251,7 +244,8 @@ const [EARLY, LATER] = [IDEAS.filter(({ early }) => early), IDEAS.filter(({ earl
 
 function sift(text: string, { today, hospitals }: Known): Sifted {
   const hits: Hit[] = []
-  let rest = text
+  let rest = hideDayNames(text)
+  const dayNames = dayNamesIn(text, rest).names
   const scan = (entries: typeof IDEAS) => {
     for (const { ideas, words, word, strong, peek } of entries) {
       for (const m of (peek ? text : rest).matchAll(words)) if (m[0] !== '') hits.push({ at: m.index, ideas, strong, word: word?.(m[0]) ?? null })
@@ -279,17 +273,18 @@ function sift(text: string, { today, hospitals }: Known): Sifted {
     }
   }
 
+  const places = [...wholeNames(hospitals, rest), ...namePlaces(rest, hospitals).map(({ at, word }) => ({ at, end: at + word.length }))]
+  const strangers = strangersIn(rest, { known: places, drops: isDropped, names: (word, glued) => glued || isNamed(word) })
+  rest = hideWords(rest, strangers)
   const every = Array.from(rest.matchAll(EVERY), (m): Word => ({ at: m.index, word: m[0] }))
   rest = hideAll(rest, EVERY)
   const together = OURS_TOO.test(rest)
   rest = hideAll(rest, OURS)
   const visible = rest
   rest = hideWords(rest, wholeNames(hospitals, rest).map(({ at, end }) => ({ at, word: rest.slice(at, end) })))
-  const unknown = namePlaces(rest, hospitals)
-  rest = hideWords(rest, unknown)
-  const clinics = clinicWords(rest)
-  unknown.push(...clinics)
-  rest = hideWords(rest, clinics)
+  const named = namePlaces(rest, hospitals)
+  rest = hideWords(rest, named)
+  const unknown: Word[] = [...dayNames, ...strangers, ...named]
 
   rest = hideAll(hideAll(rest, TELL), HOW_GOES)
   if (NUMBER_OF.test(rest)) hits.push({ at: 0, ideas: ['사람'], strong: undefined, word: null })
@@ -313,7 +308,7 @@ function sift(text: string, { today, hospitals }: Known): Sifted {
   let polite = false
   for (const { index: at, 0: word } of rest.matchAll(/[\p{L}\p{N}%]+/gu)) {
     const attached = rest[at - 1] === '|'
-    if (/^[ᄀ-ᇿ㄰-㆏]+$/.test(word) || NOISE.test(word) || FILLER.test(word) || VERB.test(word) || PAST_WORD.test(word) || (attached && TAIL.test(word))) continue
+    if (/^[ᄀ-ᇿ㄰-㆏]+$/.test(word) || NOISE.test(word) || FILLER.test(word) || VERB.test(word) || DID_WORD.test(word) || (attached && TAIL.test(word))) continue
     if (POLITE.test(word)) polite = true
     else unknown.push(attached && /^에../.test(word) ? { at: at + 1, word: word.slice(1) } : { at, word })
   }
@@ -333,14 +328,40 @@ function sift(text: string, { today, hospitals }: Known): Sifted {
 const ORDER = Object.entries(RECIPES).flatMap(([id, list]) => list.map((recipe) => ({ id, recipe })))
 const allows = ({ need, may }: Recipe, idea: string) => need.includes(idea) || may.includes(idea) || ANY.has(idea)
 
-const CODE = /^[A-Za-z]{1,5}\d{2,}/
+/** 처방 코드(MT200)와 영상 · 검사 이름. 치료 묶음에는 없고 처방 코드로 센다 */
+const CODE = /^(?:[A-Za-z]{1,5}\d{2,}|엑스레이|xray|초음파|골밀도|mri|ct(?![a-z])|피검사|혈액검사|소변검사|심전도)/i
+const hasCode = ({ left }: Sifted) => left.some(({ word }) => CODE.test(word))
 /** 조리법에 꼭 맞는 통계. need가 많은 것, 같으면 앞선 것 */
-function cardOf({ found, days, left }: Sifted): ItemId | null {
+function cardOf(sifted: Sifted): ItemId | null {
+  const { found, days, left } = sifted
   const fit = ORDER.filter(
     ({ recipe }) =>
-      recipe.need.every((idea) => found.has(idea)) && [...found].every((idea) => allows(recipe, idea)) && (!recipe.undated || days === null) && (!recipe.named || (left.length > 0 && (days !== null || left.some(({ word }) => CODE.test(word))))),
+      recipe.need.every((idea) => found.has(idea)) && [...found].every((idea) => allows(recipe, idea)) && (!recipe.undated || days === null) && (!recipe.named || (left.length > 0 && (days !== null || hasCode(sifted)))),
   )
-  return fit.sort((a, b) => b.recipe.need.length - a.recipe.need.length)[0]?.id ?? null
+  const card = fit.sort((a, b) => b.recipe.need.length - a.recipe.need.length)[0]?.id ?? null
+  return card === 'c45' && hasCode(sifted) ? 'c43' : card
+}
+
+/** 표에 줄이나 칸이 있는 값. 적지 않은 통계에서는 그 값으로 나눠 볼 수 없다 */
+const WITHIN_DAYS: Readonly<Record<ItemId, RegExp>> = { c28: /./, c40: /./, c30: /^(?:7|14|30)일$/, c53b: /^(?:7|14|30)일$/, c53a: /^30일$/, c80: /^30일$/ }
+const BANDS: Readonly<Record<ItemId, RegExp>> = { c80: /^(?:20대 이하|70대 이상)$/, c83: /^(?:20대 이하|70대 이상)$/ }
+/** 줄이나 칸이 시각인 통계 */
+const HOURLY: readonly ItemId[] = ['c74', 'c76', 'c70', 'c25', 'c57']
+const PART_OF_AGE = /(?:이상|이하|미만|초반|후반)$/
+/** 고른 통계의 표로 나눠 볼 수 없는 값(15시 접수 · 주말 매출)을 물었나. 말없이 빼면 전체 숫자를 그 값의 숫자로 답하게 된다 */
+function isLost(card: ItemId, { hits, found }: Sifted): boolean {
+  const has = (idea: string, lost: (word: string) => boolean) => hits.some(({ ideas, word }) => ideas.includes(idea) && word !== null && lost(word))
+  // '주말에 환자 많아?' · '오전이랑 오후 매출'은 요일이나 시각이 있는 표 전체를 보면 되는 글이다
+  const parts = new Set(hits.flatMap(({ ideas, word }) => (ideas.includes('한때') ? [word!] : [])))
+  const shown = [...parts].every((part) => (/주말|평일/.test(part) ? KEEP.요일! : HOURLY).includes(card))
+  const whole = parts.size > 1 || found.has('순위') || found.has('바쁨') || hits.some(({ ideas, strong, word }) => strong === true && word === null && (ideas.includes('요일') || ideas.includes('시간대')))
+  return (
+    (parts.size > 0 && !(shown && whole)) ||
+    hits.some(({ ideas, word }) => ideas.includes('시간대') && !ideas.includes('한때') && word !== null && !KEEP.시간대!.includes(card)) ||
+    has('N일안', (word) => !(WITHIN_DAYS[card]?.test(word) ?? false)) ||
+    has('연령', (word) => PART_OF_AGE.test(word) && !(BANDS[card]?.test(word) ?? false)) ||
+    (card === 'c102' && found.has('초진'))
+  )
 }
 
 /** 그 뜻을 쓰는 통계가 적을수록 무겁다(노쇼는 다섯, 원장님별은 열넷) */
@@ -376,7 +397,8 @@ export type StatsKnown = Known & { isAdmin: boolean; why: Why | null }
 
 function readPlain(question: string, known: StatsKnown): Plain {
   const { today } = known
-  const text = findDays(fixTypos(question.normalize('NFKC').replace(/\|/g, ' ')), today).text
+  const typed = fixTypos(question.normalize('NFKC').replace(/\|/g, ' '))
+  const { text } = dayNamesIn(typed, findDays(hideDayNames(typed), today).text)
   const list = listOf(text, today)
   if (list !== null) return { read: list, text, left: [] }
   const title = titleOf(text)
@@ -393,11 +415,19 @@ function readPlain(question: string, known: StatsKnown): Plain {
   return { read: answer(text, sifted, null, known), text, left: sifted.left.map((one) => wordAt(text, one)) }
 }
 
+const TOGETHER = /(?:이?랑|하고|[와과])$/
+/** '나래봄이랑 도담결 원장님 신환': 원장님 이름과 세는 것만 적고 이름씨로 끝난 글 */
+const asksDoctors = (text: string, { found, left }: Sifted) =>
+  found.has('원장님이름') &&
+  ['신환', '재진', '환자', '내원', '매출'].some((idea) => found.has(idea)) &&
+  left.every(({ at, word }) => TOGETHER.test(word) || /^\s?[,·&+]/.test(text.slice(at + word.length))) &&
+  /(?:신환|재진|초진|환자|내원|매출액?|수|건수)[\s?!.~]*$/.test(text)
+
 /** 찾은 뜻 → 통계 · 되묻는 글 · null(메뉴얼) */
 function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, isAdmin, why }: StatsKnown): StatsRead {
   const { hits, found, compared, days, recent, vague, asking, left, polite } = sifted
   // 다섯 숫자만 물은 글은 숫자 묻기의 답 · 되묻는 글이 먼저다(AC-13501.5)
-  const other = compared.any || [...found].some((idea) => !FIVE.has(idea)) || (titled !== null && !['c1', 'c18', 'c19', 'c20'].includes(titled))
+  const other = compared.any || hasCode(sifted) || [...found].some((idea) => !FIVE.has(idea)) || (titled !== null && !['c1', 'c18', 'c19', 'c20'].includes(titled))
   if (!other && (why === 'when' || why === 'day' || (why === 'cannot' && !isAdmin) || (why === null && titled === null && !found.has('매출')))) return null
 
   // 메뉴얼을 묻는 글(AC-13501.4)
@@ -425,7 +455,7 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
   const counts = found.has('건수') || found.has('사람') || found.has('얼마나') || asksMoney
   // 날짜만 있고 세는 말이 없는 글은 모르는 말이나 지난 일 이야기가 없을 때만이다(어제 예약 취소했어요)
   const dated = days !== null && (found.has('매출') || (left.length === 0 && !done))
-  const clear = titled !== null || strong || counts || dated || (found.has('매출') && left.length === 0) || (!politely && hits.some((hit) => hit.strong === 'plain'))
+  const clear = titled !== null || strong || counts || dated || asksDoctors(text, sifted) || (found.has('매출') && left.length === 0) || (!politely && hits.some((hit) => hit.strong === 'plain'))
   if (!clear) return null
 
   const card = titled ?? cardOf(sifted)
@@ -438,6 +468,10 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
     const near = nearOf(found)
     return near.length === 0 ? null : say(lines(UNCLEAR, near))
   }
+  if (isLost(card, sifted)) {
+    const { title } = BOARD_ITEMS.find(({ id }) => id === card)!
+    return say(lines(UNCLEAR, [title, ...nearOf(found).filter((one) => one !== title)].slice(0, NEAR)))
+  }
   if (vague) return say(WHEN)
   if (asking.length === 0) return say(WHICH)
   if (asking.length > MAX_HOSPITALS) return say(TOO_MANY)
@@ -449,7 +483,7 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
 }
 
 /** 토씨를 뗀 말(나래봄은 → 나래봄). '은' · '을' · '이' · '가'는 이름의 끝 글자일 수 있어(김가은) 네 글자부터 뗀다 */
-const bare = (word: string) => word.replace(/(?:(?<=[가-힣\w]{2})(?:에서는?|에는|에|이랑|하고|는|를)|(?<=[가-힣]{3}|[A-Za-z\d]{2})[은을이가])$/, '')
+const bare = (word: string) => word.replace(/(?:(?<=[가-힣\w]{2})(?:에서는?|에는|에|이랑|하고|는|를)|(?<=[가-힣]{3}|[A-Za-z\d]{2})(?<!엑스레|같)[은을이가])$/, '')
 
 /** 병원 자료와 맞출 말. 적은 차례대로, 같은 말은 한 번 */
 function wordsOf(card: ItemId, hits: readonly Hit[], left: readonly Word[]): string[] {
@@ -457,6 +491,7 @@ function wordsOf(card: ItemId, hits: readonly Hit[], left: readonly Word[]): str
   const kept = hits.filter(({ ideas, word }) => {
     if (word === null) return false
     if (ideas.includes('원장님이름')) return true
+    if (ideas.includes('한때')) return false
     if (ideas.includes('치료이름')) return !WITHIN[card]?.test(word)
     return !both && ideas.some((idea) => KEEP[idea]?.includes(card))
   })
