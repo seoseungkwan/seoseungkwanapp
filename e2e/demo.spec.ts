@@ -131,7 +131,8 @@ test('AC-14003.8: 로그인 화면에서 화면 안 이동으로 넘어온 문�
   await context.addCookies([{ name: 'ssk_demo', value: '1', url: APP_ORIGIN, secure: true, sameSite: 'Lax' }])
   // 주소를 새로 여는 것이 아니라 Next의 화면 안 이동이다(앱의 <Link>와 같은 길)
   await page.evaluate(() => (window as unknown as { next: { router: { push(path: string): void } } }).next.router.push('/dashboard'))
-  await expect(page.getByText('샘플정형외과의원 · 체험판').first()).toBeVisible()
+  // 위 띠의 병원 이름을 본다. 화면 전체에서 찾으면 새로 열리기 직전의 옛 문서에서 Next의 화면 읽기용 알림(next-route-announcer)이 읽는 탭 이름에 걸린다
+  await expect(page.getByRole('banner').getByText('샘플정형외과의원 · 체험판').first()).toBeVisible()
   expect(new URL(page.url()).pathname).toBe('/dashboard')
   expect(await page.evaluate(() => 'before' in window)).toBe(false)
 })
