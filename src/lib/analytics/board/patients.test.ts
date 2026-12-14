@@ -192,7 +192,15 @@ describe('REQ-14703 처방 코드는 대소문자를 가리지 않는다', () =>
     expect(of(twice)).toEqual(totals())
   })
 
-  it('AC-14703.2: 처방별 줄의 코드는 자료에 먼저 나온 글자이고 이름은 그대로 붙는다', () => {
+  it('AC-14703.2: 기간 밖 옛 자료에만 소문자가 있으면 줄의 코드와 차례는 그대로다', () => {
+    const old = (PT_RANGE.from < PT_PREV.from ? PT_RANGE.from : PT_PREV.from).replaceAll('-', '')
+    const byDay = [...PT_ROWS.rows].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)) // 옛 줄이 먼저 온다
+    const rows: Rows = { ...PT_ROWS, rows: byDay.map(([chart, day, code, first]) => [chart, day, day < old ? code.toLowerCase() : code, first]) }
+    expect(rows.rows.filter(([, , code]) => /^pt/i.test(code))[0]?.[2]).toMatch(/^pt/)
+    expect(of(rows)).toEqual(of({ ...PT_ROWS, rows: byDay }))
+  })
+
+  it('AC-14703.2: 기간 안에 소문자뿐이면 그 글자로 적고 이름은 그대로 붙는다', () => {
     const want = totals().byDoc['d:D1']!.split!
     const got = of(recoded(lower)).byDoc['d:D1']!.split!
     expect(want.some(([key]) => key === KEY)).toBe(true)

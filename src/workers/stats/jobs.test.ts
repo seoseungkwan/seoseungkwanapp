@@ -833,7 +833,7 @@ describe('AC-509.4 splitJob: 메모리의 진료 줄 → 처방별 결과', () =
     ])
   })
 
-  it('AC-14703.2: 대소문자만 다른 코드는 한 줄이다 — 먼저 나온 글자로 적고, 같은 환자는 한 번만 센다', () => {
+  it('AC-14703.2: 대소문자만 다른 코드는 한 줄이다 — 자료 차례와 상관없이 글자 차례로 앞선 꼴로 적고, 같은 환자는 한 번만 센다', () => {
     const rows = [
       [chart(1), '20260901', 'mm300', '20260901'],
       [chart(1), '20260901', 'MM300', '20260901'],
@@ -842,12 +842,12 @@ describe('AC-509.4 splitJob: 메모리의 진료 줄 → 처방별 결과', () =
     ]
     const view = splitIn(splitJob(memoryOf({ rows, codes: [['MM300', '가짜처방'], ['ZZ100', '']] }), WHOLE))
     expect(view.split.lines).toEqual([
-      { code: 'mm300', label: '가짜처방', newPatients: 1, returning: 1, total: 2 },
+      { code: 'MM300', label: '가짜처방', newPatients: 1, returning: 1, total: 2 },
       { code: 'ZZ100', label: 'ZZ100', newPatients: 0, returning: 1, total: 1 },
     ])
     const codes = view.days.flatMap((day) => day.lines.map((line) => line.code))
-    expect(codes).toContain('mm300')
-    expect(codes).not.toContain('MM300')
+    expect(codes).toContain('MM300')
+    expect(codes).not.toContain('mm300')
   })
 
   it('코드 목록은 그 기간 진료 줄의 모든 처방코드다: 기간 밖에만 있는 코드는 줄이 없다', () => {

@@ -293,14 +293,13 @@ export function splitJob(memory: StatsMemory | null, { from, to }: { from: strin
   if (memory === null || !isInside(memory.range, { from, to })) return { kind: 'none' }
 
   const within = (day: string) => compareYmd(day, from) >= 0 && compareYmd(day, to) <= 0
-  // 대소문자만 다른 코드는 먼저 나온 글자 한 줄로 센다(misread-fix AC-14703.2)
-  const spell = oneSpelling()
-  const rows = memory.rows
-    .filter((row) => within(row.d))
-    .map((row) => {
-      const c = spell(row.c)
-      return c === row.c ? row : { ...row, c }
-    })
+  // 대소문자만 다른 코드는 한 줄로 센다(misread-fix AC-14703.2)
+  const inRange = memory.rows.filter((row) => within(row.d))
+  const spell = oneSpelling(new Set(inRange.map((row) => row.c)))
+  const rows = inRange.map((row) => {
+    const c = spell(row.c)
+    return c === row.c ? row : { ...row, c }
+  })
   const days = memory.days.filter((day) => within(day.date))
   const range = { from, to }
   const codes = [...new Set(rows.map((row) => row.c))]
