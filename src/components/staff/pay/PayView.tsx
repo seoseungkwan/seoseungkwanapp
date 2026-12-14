@@ -3,8 +3,10 @@
 import { useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import type { StaffBase } from '@/components/staff/useStaffBase'
+import { jobLabel } from '@/components/staff/labels'
 import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
+import { downloadIncentiveExcel, incentiveBook } from '@/lib/staff/incentiveExcel'
 import { copyPrev, newLine } from '@/lib/staff/pay'
 import { employedIn } from '@/lib/staff/roster'
 import { monthOvertime } from '@/lib/staff/schedule'
@@ -24,7 +26,7 @@ import { usePayData, type LoadRevenue } from './usePayData'
 // 급여 화면 (staff REQ-7615, design.md 6절 '급여', 시안 pay.html ①~⑧). 작은 메뉴 다섯(이달 급여·인센티브·세무사 파일·인건비·명세서)이 한 화면 안에서 바뀌고
 // 고른 칸은 주소 ?part= 하나로 기억한다(history.replaceState — 다시 그리지 않음). 달 고르기는 다섯 칸이 함께 쓴다(세무사 파일·규칙 고치기는 달이 없다).
 // 자료는 usePayData(보는 달 기준)가 읽고 저장한다. 읽기 실패는 E-STAFF-READ-FAILED + [다시 불러오기], 저장 실패는 E-STAFF-SAVE-FAILED(값은 화면에 남음),
-// [엑셀 받기] 실패는 E-STAFF-EXCEL-FAILED(AC-7615.7).
+// [엑셀 받기] · 인센티브 [엑셀로 받기] 실패는 누른 칸에 E-STAFF-EXCEL-FAILED(AC-7615.7 · AC-13807.4).
 // 보는 달의 줄은 여기서 한 번 만든다(AC-7615.11): 그달 재직자마다 '저장된 줄 ?? 새 줄(newLine — 고정 수당 포함)'을
 // 이달 급여·인센티브·세무사 엑셀·인건비·명세서가 같이 쓴다. 인건비의 다른 달은 그 달 저장된 줄로 센다.
 // 페이지 제목 '직원'과 탭 작은 메뉴는 staff/layout이 그린다
@@ -42,7 +44,7 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
   const [month, setMonth] = useState(() => monthOf(today))
   // 인센티브 칸에서 연 고치기 화면(규칙 · 치료 항목)
   const [editing, setEditing] = useState<'rules' | 'care' | null>(null)
-  const [excelFailed, setExcelFailed] = useState(false)
+  const [excelFailed, setExcelFailed] = useState<PayPart | null>(null)
   const pay = usePayData(base, month, loadRevenue)
   const { data } = pay
   const { settings, clinic } = base
@@ -92,9 +94,18 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
     return true
   }
 
+  // 엑셀 만들기: 못 만들면 누른 칸에 안내, 되면 안내를 지운다
+  const makeExcel = (make: () => void) => {
+    try {
+      make()
+      setExcelFailed(null)
+    } catch {
+      setExcelFailed(part)
+    }
+  }
   const downloadExcel = () => {
     if (data === null) return
-    try {
+    makeExcel(() => {
       const input = taxInput({
         month,
         hospitalName: clinic.name,
@@ -107,10 +118,12 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
         days: { hours: clinic.profile.hours, closedDates: clinic.profile.closedDates },
       })
       downloadTaxExcel(taxSheet(input))
-      setExcelFailed(false)
-    } catch {
-      setExcelFailed(true)
-    }
+    })
+  }
+  const downloadIncentives = () => {
+    if (data === null) return
+    const people = members.map((member) => ({ staffId: member.id, name: member.name, job: jobLabel(member), incentives: lineOf(member.id).incentives }))
+    makeExcel(() => downloadIncentiveExcel(incentiveBook({ month, hospitalName: clinic.name, people, care: data.care })))
   }
 
   const retry = () => {
@@ -155,6 +168,7 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
           onSaveLine={pay.saveLine}
           onOpenRules={() => setEditing('rules')}
           onOpenCare={() => setEditing('care')}
+          onDownloadExcel={downloadIncentives}
         />
       )
     if (part === 'cost')
@@ -229,7 +243,7 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
           <ErrorCard code="E-STAFF-SAVE-FAILED" />
         </div>
       )}
-      {excelFailed && part === 'month' && (
+      {excelFailed === part && editing === null && (
         <div className="print:hidden">
           <ErrorCard code="E-STAFF-EXCEL-FAILED" />
         </div>

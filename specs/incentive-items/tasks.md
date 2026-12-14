@@ -44,3 +44,10 @@
 - Files: docs/ADR.md, docs/UI_GUIDE.md
 - TDD: exempt
 - 비고: 설명 글만.
+
+## TASK-7: 엑셀로 받기
+- REQ: REQ-13807
+- AC: AC-13807.1, AC-13807.2, AC-13807.3, AC-13807.4
+- Files: src/lib/staff/incentiveExcel.ts, src/components/staff/pay/IncentivePart.tsx, src/components/staff/pay/PayView.tsx
+- Tests: src/lib/staff/incentiveExcel.test.ts, src/components/staff/pay/careExcel.test.tsx, src/components/staff/viewMode.test.tsx
+- TDD: required
