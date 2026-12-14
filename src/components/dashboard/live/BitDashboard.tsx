@@ -22,9 +22,12 @@ import { DateControl, inDateRange } from './DateControl'
 import { BIT_IN_USE, ReadFailed, ReadingBlock, RereadAlert, SavedRefreshAlert, StatusHeader, UnreadableNote, type SavedRefresh } from './ReadStatus'
 import { readBitDays, type ReadResult } from './readBitDays'
 import type { DashboardGroups } from './rxGroups'
+import { saveBitDays } from './saveBitDays'
 
 // 비트에서 읽어 대시보드를 그리는 화면 (bit-dashboard REQ-601, design.md '### 화면', 시안 docs/mockups/bit-dashboard/gen.py state_body).
-// 서버가 그린 첫 모양은 initial 그대로이고, 효과 안에서 chrome.runtime이 있거나 크롬 허용이 된(바로 잇기) 때만 읽는다. 화면 상태에는 일 숫자만 담고 서버로 아무것도 보내지 않는다(AC-601.9).
+// 서버가 그린 첫 모양은 initial 그대로이고, 효과 안에서 chrome.runtime이 있거나 크롬 허용이 된(바로 잇기) 때만 읽는다. 화면 상태에는 일 숫자만 담는다(AC-601.9).
+// 읽기가 일 숫자로 끝나면 그 날 줄을 saveBitDays로 서버에 조용히 저장한다(spec dash-save REQ-13702, 2026-12-14 사용자 결정 — AC-601.9의 '서버로 보내지 않음'을 바꿈).
+// 화면은 그 저장을 기다리지 않고 실패도 보이지 않는다. 묶음을 읽지 못했으면 묶음 숫자가 빈 줄이 남지 않게 저장하지 않는다(AC-13702.3)
 // 고른 날은 여기 상태 하나다(design.md '### 날짜 고르기'). 주소·저장소에 두지 않아 새로 열면 오늘이고, 이미 읽은 숫자로 그려 비트를 다시 읽지 않는다(AC-605.6)
 // 통계 탭 묶음(groups)은 LiveDashboard가 읽어 넘긴다. 비트 읽기에 묶음 정의를 싣고(AC-606.7), 처방 상위는 그 묶음으로 센다(AC-606.1·AC-606.5).
 // 묶음을 아직 읽는 중('pending')이면 저장 숫자로 먼저 그리고 비트 읽기만 묶음이 끝날 때까지 미룬다(dashboard-ux AC-2701.2).
@@ -198,9 +201,11 @@ export function BitDashboard({
   // 마지막으로 받은 onBitLoaded·묶음 정의. 읽기 효과의 의존에 넣지 않는다(부모가 다시 그려도 읽기를 다시 시작하지 않게)
   const bitLoaded = useRef(onBitLoaded)
   const groupDefs = useRef(defsOf(groups))
+  const groupsKnown = useRef(groups !== null) // 읽기는 묶음이 끝난 뒤에만 시작하므로 여기서 거짓은 '읽지 못함'이다
   useEffect(() => {
     bitLoaded.current = onBitLoaded
     groupDefs.current = defsOf(groups)
+    groupsKnown.current = groups !== null
   })
   // 묶음 읽기가 끝났다(왔음·읽지 못함·10초 한도). 끝나기 전에는 비트 읽기를 시작하지 않는다(묶음 정의를 실어야 한다, AC-606.7·AC-2701.2)
   const groupsSettled = groups !== 'pending'
@@ -216,12 +221,12 @@ export function BitDashboard({
     }
   }, [])
   // 연 채 날이 지나 고른 날이 범위 밖이 되면 오늘로 돌아간다(AC-605.5).
-  // 다른 의원을 보는 중이면 처음 날은 어제까지 가운데 숫자가 있는 마지막 날이고, 없으면 어제다(view-latest-day REQ-12801).
-  // 오늘로 열지 않는다: 저절로 올림은 어제까지라 오늘 숫자는 아직 없다(admin-view 시안 ?s=viewing — 11월 23일로 열림)
+  // 다른 의원을 보는 중이면 처음 날은 오늘까지 가운데 숫자가 있는 마지막 날이고, 없으면 어제다(view-latest-day REQ-12801).
+  // 그 의원이 오늘 대시보드를 열었으면 오늘 줄이 저장돼 있어 오늘로 열리고(dash-save AC-13703.1), 아니면 지금처럼 어제까지 가운데서 고른다
   // 의사랑 의원은 오늘 이하 가장 늦은 저장된 날로 연다(AC-8811.3: 엑셀은 진료를 마친 뒤 올려 오늘 줄이 없을 때가 많다)
   const savedLatest = isUis && status.kind === 'data' ? latestDay(status.days, today) : null
   const yesterday = addDays(today, -1)
-  const viewedLatest = readOnly && status.kind === 'data' ? lastBusyDay(status.days, yesterday) : null
+  const viewedLatest = readOnly && status.kind === 'data' ? lastBusyDay(status.days, today) : null
   const firstDay = savedLatest ?? (readOnly ? (viewedLatest ?? yesterday) : today)
   const selected = picked !== null && inDateRange(picked, today) ? picked : firstDay
 
@@ -239,7 +244,17 @@ export function BitDashboard({
     const leaving = new AbortController()
     const read = () => {
       setStatus(startRead)
-      void readBitDays({ runtime, createWorker: createStatsWorker, today, signal: leaving.signal, groups: groupDefs.current }).then((result) => {
+      const savable = groupsKnown.current // 이 읽기에 실은 묶음 정의로 정한다
+      void readBitDays({
+        runtime,
+        createWorker: createStatsWorker,
+        today,
+        signal: leaving.signal,
+        groups: groupDefs.current,
+        onDays: (days, institutionCode) => {
+          if (savable) void saveBitDays({ today, days, institutionCode })
+        },
+      }).then((result) => {
         // 떠났거나 개발 모드가 효과를 다시 돌렸다: 취소한 읽기의 답은 쓰지 않는다
         if (leaving.signal.aborted) return
         setStatus((current) => finishRead(current, result, Date.now(), pressed))

@@ -41,6 +41,7 @@ async function readThroughBridge(
   today: string,
   groups: readonly RxGroupDef[],
   deadline: number,
+  onInstitution: (code: string | null) => void,
 ): Promise<ReadResult> {
   const { state } = await bridge.hello()
   if (state === 'busy') return { kind: 'failed', code: IN_USE }
@@ -48,6 +49,7 @@ async function readThroughBridge(
 
   const check = await bridge.call('bit.check', {})
   if (!check.registered || !check.steps.every((step) => step.ok)) return NOT_READY
+  onInstitution(check.institutionCode ?? null)
 
   const range = { from: addDays(today, -LOOKBACK_DAYS), to: today }
   const { id } = await bridge.stream('stats.rows', range)
@@ -65,6 +67,9 @@ export async function readBitDays(deps: {
   /** 통계 탭 묶음 정의(AC-606.7, groupDefs 결과). 주지 않으면 []. 열쇠·코드와 빼는 처방·조건(있을 때만, group-exclude AC-3705.5)을
    * copyGroupDef로 시작할 때 떠 두어 읽는 동안 바뀌어도 그대로 싣는다 */
   groups?: readonly RxGroupDef[]
+  /** 읽기가 일 숫자로 끝날 때 한 번(spec dash-save AC-13702.1): 그 날 줄과 bit.check의 요양기관번호(없으면 null). 저장할 쪽에 넘기는 길이고,
+   * 돌려주는 답(화면 상태에 들어감)에는 번호를 담지 않는다 */
+  onDays?: (days: DayPayload[], institutionCode: string | null) => void
 }): Promise<ReadResult> {
   const { runtime, createWorker, today, timeoutMs = READ_TIMEOUT_MS, signal } = deps
   if (signal?.aborted) return NOT_READY
@@ -77,6 +82,7 @@ export async function readBitDays(deps: {
   let onAbort: (() => void) | undefined
   let closed = false
   let entered = false
+  let institution: string | null = null
   let freed = () => {}
   const free = new Promise<void>((resolve) => {
     freed = () => resolve()
@@ -94,7 +100,9 @@ export async function readBitDays(deps: {
   const start = (deadline: number): Promise<ReadResult> => {
     worker = createWorker()
     bridge = openHelper({ allowPrompt: false, worker, runtime })
-    return readThroughBridge(bridge, worker, today, groups, deadline)
+    return readThroughBridge(bridge, worker, today, groups, deadline, (code) => {
+      institution = code
+    })
   }
   try {
     const deadline = Date.now() + timeoutMs
@@ -114,7 +122,9 @@ export async function readBitDays(deps: {
       }
       signal?.addEventListener('abort', onAbort, { once: true })
     })
-    return await Promise.race([reading, expired, left])
+    const result = await Promise.race([reading, expired, left])
+    if (result.kind === 'days') deps.onDays?.(result.days, institution)
+    return result
   } catch (e) {
     return { kind: 'failed', code: failureCode(e) }
   } finally {
