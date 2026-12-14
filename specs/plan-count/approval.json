@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "plan-count",
-  "approved_at": "2026-12-14T15:04:47Z",
+  "approved_at": "2026-12-14T15:26:32Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "cc7d4c8261835a512875403dc060cf538a0fc91adb045f48d042986269932baf",
+  "spec_sha256": "897355ac55600ecbc523c3dda8083063c271dde749b181acca3d8b76e57dd804",
   "scope": [
     "docs/**",
     "docs/ADR.md",

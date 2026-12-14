@@ -147,11 +147,16 @@ function wordSource(word: string): string {
   return `${/^[A-Za-z]/.test(word) ? '(?<![A-Za-z])' : ''}${letters.join('\\s{0,2}')}${/[A-Za-z]$/.test(word) ? '(?![A-Za-z])' : ''}`
 }
 const anyOf = (words: readonly string[]) => words.map(wordSource).join('|')
-// '비타민D3 혈액검사' · '비타민D 낮음' · '비타민D 12.3' · '비타민D 약 처방' · '피검사(비타민D)'는 주사가 아니다. '비타민D 맞고 검사' · '콘쥬란 후 검사'는 주사다.
-// 헷갈리면 주사로 보지 않는다: 그래도 적힌 날짜는 F/U로 명단에 남는다
+// '비타민D3 혈액검사' · '비타민D 낮음' · '비타민D 12.3' · '비타민D 약 처방' · '피검사(비타민D)'는 주사가 아니다.
+// '비타민D 맞고 검사' · '콘쥬란, 약 처방' · '콘쥬란 (MRI 결과 보고)' · '콘쥬란 약 2주 뒤' · '콘쥬란 2.5cc'는 주사다: 말이 끊긴 곳(쉼표 · 빗금 · 괄호)까지만 본다
 const LAB = '검사|수치|결과|채혈|피검|재검|level|lab'
+const NOT_SHOT_WORD = `(?:${LAB}|혈액|부족|결핍|저하|낮[음은아다]|높[음은아다]|정상|(?<!예)약(?!속|\\s{0,2}(?:\\d|한|두|세|네|일주|보름|열흘))|처방|복용|투약|보충|영양제|경구|캡슐)`
 const NOT_SHOT_BEFORE = `(?<!(?:${LAB})[\\s:(]{0,3})`
-const NOT_SHOT_AFTER = `(?!(?:(?!후|고\\s).){0,12}?(?:${LAB}|혈액|부족|결핍|저하|낮[음은아다]|높[음은아다]|정상|(?<!예)약(?!속)|처방|복용|투약|보충|영양제|경구|캡슐)|[\\s(]{0,3}\\d{1,3}(?:\\.\\d|\\s?ng))`
+const NOT_SHOT_AFTER = `(?!${[
+  `\\d?\\s{0,3}(?:\\(\\d[^()]{0,12}\\))?(?:(?!후|고\\s)[^,/()·;]){0,12}?${NOT_SHOT_WORD}`, // '비타민D (25-OH) 검사'도
+  `\\s{0,3}\\(\\s{0,2}${NOT_SHOT_WORD}`,
+  `[\\s(]{0,3}\\d{1,3}(?:\\.\\d{1,2}(?!\\d|\\s?(?:cc|ml|mg|g|iu|만|앰플))|\\s?ng)`,
+].join('|')})`
 // 원본이 '아라간'과 함께 읽던 영어 이름. 화면에는 정한 이름만 보인다
 const SAME_DRUG: readonly (readonly [RegExp, string])[] = [[/아라간|아르간/, 'artrogen']]
 const withSameDrug = (words: readonly string[]) => [...words, ...SAME_DRUG.filter(([re]) => words.some((word) => re.test(word))).map(([, name]) => name)]
@@ -161,7 +166,7 @@ export function wordsOf(items: readonly InjectionItem[]): ChartWords {
   const used = items.filter((item) => item.enabled && item.words.length > 0)
   return {
     inject: used.length ? new RegExp(`${NOT_SHOT_BEFORE}(?:${anyOf(used.flatMap((item) => item.words))})${NOT_SHOT_AFTER}`, 'i') : null,
-    names: used.map(({ words }) => new RegExp(anyOf(words), 'i')),
+    names: used.map(({ words }) => new RegExp(anyOf(withSameDrug(words)), 'i')),
     rounds: used.filter((item) => item.times > 1).map(({ words, times, gapDays }) => ({ re: new RegExp(anyOf(withSameDrug(words)), 'i'), times, gapDays })),
   }
 }

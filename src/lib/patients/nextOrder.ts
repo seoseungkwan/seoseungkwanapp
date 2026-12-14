@@ -24,12 +24,17 @@ type Lexicon = {
   known: readonly RegExp[]
   given(line: string): number[] // 그날 놓은 기록으로 읽은 병원 이름 주사(names의 차례)
   isFor(shot: number, evidence: string): boolean // 그 주사의 예정이다
-  isOther(next: FuNext, evidence: string): boolean // 병원 이름으로만 주사인 예정인데 evidence와 다른 주사다
+  differs(a: string, b: string): boolean // 두 글에 서로 다른 주사의 이름이 있다
+  isOther(next: FuNext, evidence: string): boolean // next는 evidence와 이름이 다른 주사다
 }
 function lexicon(words: ChartWords): Lexicon {
   const { inject, names, rounds } = words
   const nameWords = names.map((re) => new RegExp(re.source, 'gi'))
   const dayThenName = inject && new RegExp(`^\\d{1,2}[./]\\d{1,2}\\s*(?:${inject.source})`, 'i')
+  const differs = (a: string, b: string) => {
+    const own = names.filter((re) => re.test(a))
+    return own.length > 0 && names.some((re) => re.test(b)) && !own.some((re) => re.test(b))
+  }
   return {
     named: (line) => INJECT_RE.test(line) || (inject !== null && inject.test(line)),
     looseDay: (line) => LOOSE_DAY_RE.test(line) || (dayThenName !== null && dayThenName.test(line)),
@@ -44,7 +49,12 @@ function lexicon(words: ChartWords): Lexicon {
       return other.trim() ? [] : names.flatMap((re, i) => (re.test(line) ? [i] : []))
     },
     isFor: (shot, evidence) => names[shot]!.test(evidence),
-    isOther: (next, evidence) => visitKind({ next }, words) === '주사' && visitKind({ next }) !== '주사' && !names.some((re) => re.test(next.evidence) && re.test(evidence)),
+    isOther: (next, evidence) => {
+      if (visitKind({ next }, words) !== '주사') return false
+      // evidence에 이름이 없으면('1주뒤 2차주사') 같은 주사일 수 있다 → 병원 이름으로만 주사인 글일 때만 다른 것으로 본다
+      return differs(next.evidence, evidence) || (visitKind({ next }) !== '주사' && !names.some((re) => re.test(evidence)))
+    },
+    differs,
   }
 }
 
@@ -218,11 +228,9 @@ function readOrders(w: Lexicon, visit: WrittenVisit): FuNext[] {
   const round = w.round(visit.date, lines)
   // 다음 회차를 직접 적었거나('금요일 2차'), 원본이 읽는 다른 날짜가 있으면 1주 뒤 2차주사를 보태지 않는다
   const replacesRound = (next: FuNext, day: string) =>
-    (isInject(w, next.evidence) && ROUND_RE.test(next.evidence)) ||
-    (!w.isOther(next, round!.evidence) &&
-      written.includes(next) &&
-      next.sortDate! >= addDays(visit.date, ARAGAN_OWN_DAYS) &&
-      next.sortDate! >= addDays(day, -ROUND_NEAR_DAYS))
+    !w.isOther(next, round!.evidence) &&
+    ((isInject(w, next.evidence) && ROUND_RE.test(next.evidence)) ||
+      (written.includes(next) && next.sortDate! >= addDays(visit.date, ARAGAN_OWN_DAYS) && next.sortDate! >= addDays(day, -ROUND_NEAR_DAYS)))
   if (round && !sure.some((next) => replacesRound(next, round.sortDate!))) sure.push(round)
   const byDay = new Map<string, FuNext>()
   for (const next of sure) {
@@ -299,10 +307,12 @@ function readDay(w: Lexicon, day: readonly ChartVisit[]) {
   const rest = day.flatMap((visit) => trimmed(visit.lines)).filter((line) => !used.has(line))
   const treated = rest.some((line) => THERAPY_RE.test(line))
   const care = rest.some(isCare)
-  const given = rest.some(isGiven)
+  const given = rest.filter(isGiven)
   const shots = rest.flatMap((line) => w.given(line))
-  const therapyOnly =
-    fresh.every(({ next }) => rank(w, next) === 0 || isNote(w, next)) && (treated || (fresh.some(({ next }) => rank(w, next) === 0) && !rest.length)) && !care && rest.join('').replace(/\s/g, '').length <= THERAPY_MAX
+  // 물리치료만 받고 간 날(order의 예정에 대하여). 때만 적은 다른 주사('12월 말 비타민D')는 없는 것으로 본다
+  const isAside = (next: FuNext, order: OpenOrder) => isNote(w, next) || (PART_LABEL_RE.test(next.dateStr) && w.isOther(next, order.next.evidence))
+  const therapyOnly = (order: OpenOrder) =>
+    fresh.every(({ next }) => rank(w, next) === 0 || isAside(next, order)) && (treated || (fresh.some(({ next }) => rank(w, next) === 0) && !rest.length)) && !care && rest.join('').replace(/\s/g, '').length <= THERAPY_MAX
   return { fresh, treated, given, shots, therapyOnly }
 }
 
@@ -324,23 +334,28 @@ function nextOpen(w: Lexicon, open: readonly OpenOrder[], day: readonly ChartVis
   const sure = fresh.filter((order) => isSure(order.next))
   const doctor = fresh.filter((order) => rank(w, order.next) > 0)
   const newDate = doctor.some((order) => isSure(order.next))
-  const newText = doctor.some((order) => order.next.sortDate === null && !isCond(order.next) && !isBare(w, order))
-  const putOff = !newDate && doctor.some((order) => isPutOff(w, order)) // 날짜 대신 '추후 재내원'으로 바꿔 적었다
+  // 날짜 없이 새로 적은 글과, 날짜 대신 '추후 재내원'으로 바꿔 적은 글. 다른 주사 이야기('12월 말 비타민D')는 앞의 아라간 예정을 바꾸지 않는다
+  const texts = doctor.filter((order) => order.next.sortDate === null && !isCond(order.next) && !isBare(w, order))
+  const delays = newDate ? [] : doctor.filter((order) => isPutOff(w, order))
   const nearest = left.filter((order) => isPlanned(order) && rank(w, order.next) > 0).sort(byDue)[0]
 
   const kept = left.flatMap((order): OpenOrder[] => {
     const due = dueOf(order)
+    const about = (later: OpenOrder) => !w.isOther(later.next, order.next.evidence)
+    const newText = texts.some(about)
+    const onlyTherapy = therapyOnly(order)
     const gotIt = rank(w, order.next) === 2 && shots.some((shot) => w.isFor(shot, order.next.evidence)) // 그날 바로 이 주사를 놓았다
     if (isPlanned(order) && due !== null) {
-      if (sure.some(({ next }) => replaces(w, next, order, given || gotIt))) return []
-      if (rank(w, order.next) === 0 || (therapyOnly && !gotIt)) {
+      const gave = gotIt || given.some((line) => !w.differs(line, order.next.evidence)) // 다른 이름의 주사를 놓은 것은 아니다
+      if (sure.some(({ next }) => replaces(w, next, order, gave))) return []
+      if (rank(w, order.next) === 0 || (onlyTherapy && !gotIt)) {
         return [treated && isTherapyOrder(w, order.next) && due <= addDays(visit.date, EARLY_DAYS) ? cameEarly(order, visit) : order]
       }
       if (met || sure.some(({ next }) => next.sortDate === due)) return [order]
-      if (putOff) return []
+      if (delays.some(about)) return []
       return [newDate || order === nearest ? cameEarly(order, visit) : order]
     }
-    if (therapyOnly && !gotIt) return rank(w, order.next) === 0 && fresh.length ? [] : [order]
+    if (onlyTherapy && !gotIt) return rank(w, order.next) === 0 && fresh.length ? [] : [order]
     if (isCond(order.next)) return fresh.length || due === null ? [] : [order]
     // 'f/u' 뒤에 또 'f/u'. '12월 말 재방문'은 새로 적은 때로만 바뀐다
     if (isBare(w, order) && doctor.some((later) => (isNote(w, order.next) ? isNote(w, later.next) : isBare(w, later)))) return []
