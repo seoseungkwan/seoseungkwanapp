@@ -6,13 +6,13 @@
 - REQ: REQ-14701
 - AC: AC-14701.1, AC-14701.2, AC-14701.3, AC-14701.4, AC-14701.5, AC-14701.6, AC-14701.7, AC-14701.8
 - Files: src/lib/precheck/rules/compile.ts, src/lib/precheck/rules/run.ts, src/lib/precheck/rules/past.ts, src/lib/precheck/rules/sameDay.ts
-- Tests: src/lib/precheck/rules/hyalSingle.test.ts
+- Tests: src/lib/precheck/rules/hyalSingle.test.ts, src/workers/precheck/jobs.test.ts
 - TDD: required
 
 ## TASK-2: 임신한 환자
 - REQ: REQ-14702
 - AC: AC-14702.1, AC-14702.2
-- Files: src/lib/mediai/numbers/typos.ts, src/lib/mediai/numbers/read.test.ts
+- Files: src/lib/mediai/numbers/typos.ts, src/components/mediai/stats/words.ts, src/lib/mediai/numbers/read.test.ts
 - Tests: src/lib/mediai/numbers/typos.test.ts, src/components/mediai/stats/read.test.ts
 - TDD: required
 

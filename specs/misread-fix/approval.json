@@ -1,12 +1,13 @@
 {
   "status": "approved",
   "feature": "misread-fix",
-  "approved_at": "2026-12-14T09:23:57Z",
+  "approved_at": "2026-12-14T09:55:54Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "fdb342cf3ada814a4fa861eb51dc1783a682ef0983f18319204e13421a751af7",
+  "spec_sha256": "b6a9fb7e6ad1d7e1fe02ce76105fdd5ed335268e6d458d193697fa479aef986a",
   "scope": [
     "src/components/mediai/stats/read.test.ts",
+    "src/components/mediai/stats/words.ts",
     "src/components/stats/board/models/patients.test.ts",
     "src/components/stats/board/models/patients.ts",
     "src/lib/analytics/board/patients.test.ts",
@@ -19,6 +20,7 @@
     "src/lib/precheck/rules/past.ts",
     "src/lib/precheck/rules/run.ts",
     "src/lib/precheck/rules/sameDay.ts",
+    "src/workers/precheck/jobs.test.ts",
     "src/workers/stats/jobs.test.ts",
     "src/workers/stats/jobs.ts"
   ]
