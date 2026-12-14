@@ -28,6 +28,7 @@ import type { RevenueDaysResult } from '@/types/revenue'
 import { loadJob } from '@/workers/stats/jobs'
 import { openTestDemo, TEST_TODAY, type TestDemo } from '../../helper/kit.test.data'
 import type { DemoWorld } from '../../types'
+import { BLOCK_GROUP, PT_GROUP } from '../money/groups'
 import { makeWorld, sumByCode, sumVisits, visitsIn, worldMonths } from '../../world'
 import { pack } from './index'
 import { savedWorks } from './saved'
@@ -268,6 +269,23 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(order).toEqual(['q30d/bit', 'q7d/bit']) // 화면이 기다리는 것을 먼저
     expect(warm.get('q30d/bit', 0)).toEqual({ v: 1, name: 'q30d' })
     await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(1), { timeout: 20_000 })
+    // 그 뒤로는 모아서 알린다: 기다리던 것이 남았으면 여덟 초, 다 왔으면 곧
+    vi.useFakeTimers()
+    const arrive = (slot: string) => worker.onmessage!({ data: { parts: [[slot, '{"v":1}']] } } as MessageEvent)
+    for (const slot of ['m01/bit', 'm02/bit', 'm03/bit']) expect(warm.get(slot, 0)).toBeNull()
+    arrive('m01/bit')
+    vi.advanceTimersByTime(7_000)
+    arrive('m02/bit')
+    expect(tell).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1_500)
+    expect(tell).toHaveBeenCalledTimes(2)
+    arrive('m03/bit')
+    vi.advanceTimersByTime(1_500)
+    expect(tell).toHaveBeenCalledTimes(3)
+    arrive('m04/bit') // 아무도 묻지 않은 자리는 알리지 않는다
+    vi.advanceTimersByTime(9_000)
+    expect(tell).toHaveBeenCalledTimes(3)
+    vi.useRealTimers()
     const late = warm.when('q90d/bit', 0)
     worker.onerror!(undefined as never)
     await late
@@ -312,6 +330,8 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     // 수입지출 화면이 이 묶음에 재료를 잇는다: 부를 때마다 같은 id이고, 한 처방은 한 묶음에만 있다
     const { data: raw } = await client().from('stats_rx_groups').select('id, codes')
     expect(openTestDemo({ world: w, packs: [pack] }).db.rows('stats_rx_groups').map(({ id }) => id)).toEqual(raw!.map(({ id }) => id))
+    const { data: sunap } = await client().from('stats_rx_groups').select('id, name, codes, out_codes, cond, sort_order').in('id', [BLOCK_GROUP.id, PT_GROUP.id]).order('sort_order')
+    expect(sunap).toEqual([BLOCK_GROUP, PT_GROUP]) // 수납일지 장부가 세는 묶음 그대로
     const codes = raw!.flatMap((row) => row.codes as string[]).map((code) => code.toUpperCase())
     expect(new Set(codes).size).toBe(codes.length)
     const [first, second, ...rest] = groups

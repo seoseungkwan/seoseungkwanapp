@@ -21,7 +21,10 @@ export type Warm = {
 
 /** 이 창에서 Worker를 나란히 돌려도 되는 코어 수 */
 const CORES_FOR_LANES = 6
-const TELL_GAP = 1_500
+/** 잇달아 온 것을 이만큼 모아 한 번 알린다 */
+const TELL_SOON = 1_500
+/** 아직 올 것이 남았으면 이만큼 더 모은다. 신호마다 통계 화면이 24달 줄을 다시 읽어 잠깐씩 멈칫하기 때문이다 */
+const TELL_LATER = 8_000
 const ALL: Lane[] = [0, 1, 2]
 
 /** 브라우저의 진짜 Worker인가. 시험 도구의 흉내 Worker는 같은 창에서 돌아 화면을 멈춘다 */
@@ -35,7 +38,8 @@ export function createWarm(today: string, make: () => WarmWorker | null = makeWo
   const missed = new Set<string>()
   const waiting = new Map<string, (() => void)[]>()
   const lanes = new Map<Lane, WarmWorker | null>()
-  let telling = false
+  let told = false
+  let timer: ReturnType<typeof setTimeout> | null = null
 
   const settle = (slot: string) => {
     for (const done of waiting.get(slot) ?? []) done()
@@ -48,13 +52,18 @@ export function createWarm(today: string, make: () => WarmWorker | null = makeWo
       asked = missed.delete(slot) || asked
       settle(slot)
     }
-    if (!asked || telling) return
-    telling = true
-    // 잇달아 온 것을 모아 한 번만 알린다
-    setTimeout(() => {
-      telling = false
-      tell()
-    }, TELL_GAP)
+    if (!asked) return
+    const last = missed.size === 0
+    if (timer !== null && !last) return
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(
+      () => {
+        timer = null
+        told = true
+        tell()
+      },
+      told && !last ? TELL_LATER : TELL_SOON,
+    )
   }
 
   function start(lane: Lane): void {

@@ -6,6 +6,7 @@ import type { SavedDoctorLine } from '@/types/db'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsSunapGroups } from '@/types/stats'
 import type { DemoDb, DemoWorld, Row, TableRule } from '../../types'
+import { BLOCK_GROUP, PT_GROUP } from '../money/groups'
 import { sumByDoctor, sumVisits, visitsIn } from '../../world'
 
 // 체험 의원이 통계 탭에서 정해 둔 것: 처방 묶음 · 고른 처방 · 만든 줄 · 목표 · 광고비. 화면에서 고치면 응답기가 그대로 남긴다.
@@ -13,25 +14,22 @@ import { sumByDoctor, sumVisits, visitsIn } from '../../world'
 
 const uuid = (n: number) => `5a7d0000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-const PHYSIO = ['MM010', 'MM015', 'MM020', 'MM080', 'MM070', 'MM051', 'MM052', 'MM101']
 const XRAY = ['G4502', 'G4102', 'G3302', 'G7202', 'G6202', 'G6402', 'G7402', 'G7502']
 
+/** 신경차단술 · 물리치료는 수납일지 설정(packs/money)이 가리키는 바로 그 줄이다 */
 const GROUPS: readonly (StatsRxGroup & { id: string })[] = [
-  { name: '신경차단술', codes: ['LA358', 'LA354', 'LA247', 'LA274'] },
-  { name: '주사치료', codes: ['KK090', 'KK061', 'KK062', 'MM410'] },
-  { name: '도수치료', codes: ['도수'] },
-  { name: '체외충격파', codes: ['ESWT'] },
-  { name: '물리치료', codes: PHYSIO },
-  { name: '엑스레이', codes: XRAY },
-].map((group, i) => ({ id: uuid(i + 1), ...group, out: [], cond: [], sortOrder: i }))
-
-/** 수납일지 설정(sunap_settings)의 Block · 물리치료 묶음이 가리킬 id. 그 표는 수납 묶음이 만든다 */
-export const BLOCK_GROUP_ID = GROUPS[0]!.id
-export const PT_GROUP_ID = GROUPS[4]!.id
+  { id: uuid(1), name: '도수치료', codes: ['도수'] },
+  { id: uuid(2), name: '체외충격파', codes: ['ESWT'] },
+  BLOCK_GROUP,
+  { id: uuid(4), name: '주사치료', codes: ['KK090', 'KK061', 'KK062', 'MM410'] },
+  PT_GROUP,
+  { id: uuid(6), name: '엑스레이', codes: XRAY },
+].map(({ id, name, codes }, i) => ({ id, name, codes, out: [], cond: [], sortOrder: i }))
 
 export const DEFS = groupDefs(GROUPS)
-export const SUNAP: StatsSunapGroups = { block: DEFS[0]!, pt: DEFS[4]! }
-export const INJ_GROUP = { key: DEFS[1]!.id, name: GROUPS[1]!.name }
+const at = (name: string) => GROUPS.findIndex((group) => group.name === name)
+export const SUNAP: StatsSunapGroups = { block: DEFS[at(BLOCK_GROUP.name)]!, pt: DEFS[at(PT_GROUP.name)]! }
+export const INJ_GROUP = { key: DEFS[at('주사치료')]!.id, name: '주사치료' }
 export const INJ_GROUPS = DEFS.map(({ id }, i) => ({ key: id, name: GROUPS[i]!.name }))
 
 const PICKS = [
@@ -107,7 +105,7 @@ export const settingTables = (w: DemoWorld) => ({
   get stats_group_goals(): Row[] {
     return [
       { grp: groupKey(['도수']), weekly: 90 },
-      { grp: DEFS[0]!.id, weekly: 60 },
+      { grp: SUNAP.block.id, weekly: 60 },
     ]
   },
   get stats_ad_costs(): Row[] {
