@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "cashbook",
-  "approved_at": "2026-12-14T00:32:26Z",
+  "approved_at": "2026-12-14T01:31:23Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "babab0cbc7aaeb873e24589d2b024c0104fe8860e3ea491d34eff87747e30f0d",
+  "spec_sha256": "24e70d38bb3c4c622b97ce57a1c475f57cf23da5a386bec57afa87640fe5cf03",
   "scope": [
     "docs/ADR.md",
     "src/app/(app)/cashbook/*",
@@ -34,6 +34,7 @@
     "src/components/shell/cashbookTab.test.tsx",
     "src/components/shell/tabAccess.test.ts",
     "src/components/shell/viewPaths.test.ts",
+    "src/components/ui/classes.test.ts",
     "src/lib/cashbook/*",
     "src/lib/cashbook/book.test.ts",
     "src/lib/cashbook/care.test.ts",

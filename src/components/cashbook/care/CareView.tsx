@@ -60,7 +60,7 @@ function Totals({ name, rows, material, codes }: { name: string; rows: readonly 
     <Kpis
       label={`${name} 재료비`}
       items={[
-        { name: `${name}에 산 재료비`, ...cell(bought), note: bought === null ? '재고 탭에서 거래명세서를 넣으면 저절로 들어와요' : '재고 탭 거래명세서 합계' },
+        { name: `${name}에 산 재료비`, ...cell(bought), note: bought === null ? '재고 탭에서 거래명세서를 넣으면 저절로 들어와요' : '거래명세서와 장부의 재료비 합계' },
         { name: '치료에 들어간 재료값', ...cell(known ? used : null), note: known ? '치료 건수 × 1건 재료값' : WAITING[codes.state] },
         { name: '치료로 설명 안 되는 돈', ...cell(known ? gap : null), note: gapNote },
       ]}

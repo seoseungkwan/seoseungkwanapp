@@ -7,6 +7,7 @@ export const STAFF_ITEM = '직원 급여'
 export const MATERIAL_ITEM = '재료비'
 export const SMALL_ITEM = '자잘한 지출'
 export const OFFICE_ITEM = '사무 · 생활용품'
+export const REST_ITEM = '그 밖의 지출'
 
 export const OUT_ITEMS: readonly string[] = [
   STAFF_ITEM,
@@ -21,7 +22,7 @@ export const OUT_ITEMS: readonly string[] = [
   '이자',
   SMALL_ITEM,
   '수리 · 집기',
-  '그 밖의 지출',
+  REST_ITEM,
 ]
 export const IN_ITEMS: readonly string[] = ['그 밖의 수입', '이자 수입', '임대 수입']
 

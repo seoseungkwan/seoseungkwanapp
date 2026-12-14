@@ -56,7 +56,7 @@ const Legend = () => (
   <ul className="flex list-none gap-4 text-caption text-ink-2">
     {LEGEND.map(({ name, mark }) => (
       <li key={name} className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${mark}`} />
+        <span aria-hidden="true" className={`size-2.5 ${mark}`} />
         {name}
       </li>
     ))}
@@ -93,8 +93,8 @@ export function MoneyBars({ months, selected, onMonth }: ChartProps & { onMonth(
                     }}
                     className={`flex min-w-0 flex-1 cursor-pointer items-end justify-center gap-0.5 hover:bg-accent/5 focus-visible:bg-accent/5 ${ds.focusRing}`}
                   >
-                    {m.income === null ? null : <span data-bar className="w-1/4 max-w-6 rounded-t-control bg-accent" style={{ height: `${(m.income / top) * 100}%` }} />}
-                    {out === null ? null : <span data-bar className="w-1/4 max-w-6 rounded-t-control bg-warning" style={{ height: `${(out / top) * 100}%` }} />}
+                    {m.income === null ? null : <span data-bar className="w-1/4 max-w-6 bg-accent" style={{ height: `${(m.income / top) * 100}%` }} />}
+                    {out === null ? null : <span data-bar className="w-1/4 max-w-6 bg-warning" style={{ height: `${(out / top) * 100}%` }} />}
                   </button>
                 )
               })}

@@ -31,7 +31,7 @@ export function Tip({ x, title, rows }: TipProps) {
       {rows.map((row) => (
         <p key={row.name} className="flex justify-between gap-4 text-ink-2">
           <span className="inline-flex items-center gap-1.5">
-            {row.tone ? <span aria-hidden="true" className={`size-2 rounded-[2px] ${MARK[row.tone]}`} /> : null}
+            {row.tone ? <span aria-hidden="true" className={`size-2 ${MARK[row.tone]}`} /> : null}
             {row.name}
           </span>
           <span className="tabular-nums">{row.value}</span>

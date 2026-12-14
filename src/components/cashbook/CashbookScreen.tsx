@@ -11,6 +11,9 @@ import { careRows } from '@/lib/cashbook/care'
 import { monthName } from '@/lib/cashbook/format'
 import { monthSum } from '@/lib/cashbook/month'
 import type { CashSay, CashView } from '@/types/cashbook'
+import { BookView } from './book/BookView'
+import { CareView } from './care/CareView'
+import { FixedView } from './fixed/FixedView'
 import { HomeView } from './home/HomeView'
 import { StartView } from './home/StartView'
 import { Segment } from './parts/Segment'
@@ -85,8 +88,10 @@ export function CashbookScreen() {
         <HomeView data={data} month={month} today={today} codes={codes} onMonth={goMonth} onView={goView} />
       )
     }
-    // TASK-8이 여기에 꽂는다: const props = { data, month, today, book, say } → book: <BookView {...props} onMonth={goMonth} /> · fixed: <FixedView {...props} /> · care: <CareView {...props} codes={codes} />
-    return <p className="py-2 text-body text-muted">준비하고 있어요</p>
+    const shared = { data, month, today, book, say }
+    if (view === 'book') return <BookView {...shared} onMonth={goMonth} />
+    if (view === 'fixed') return <FixedView {...shared} />
+    return <CareView {...shared} codes={codes} />
   }
 
   return (

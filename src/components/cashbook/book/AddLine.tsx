@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import { ds } from '@/components/ui/classes'
 import { monthOf, monthRange } from '@/lib/analytics/dates'
-import { itemChoices } from '@/lib/cashbook/items'
+import { itemChoices, REST_ITEM } from '@/lib/cashbook/items'
 import { CASH_MEMO_MAX, type Cashbook, type CashData, type CashKind, type CashLineInput, type CashSay } from '@/types/cashbook'
 import { Segment } from '../parts/Segment'
 import { WonInput } from '../parts/WonInput'
@@ -36,7 +36,8 @@ export function AddLine({ data, month, today, book, say, onAdded }: AddLineProps
     setDay(firstDay(month, today))
   }
   const choices = itemChoices(kind, data.fixed)
-  const item = choices.includes(picked) ? picked : choices[0] // 구분을 바꾸면 그 구분의 첫 항목
+  // 안 고르면 '그 밖의 지출'(첫 항목인 직원 급여로 들어가면 남은 돈이 틀린다), 들어온 돈은 첫 항목
+  const item = choices.includes(picked) ? picked : kind === 'out' ? REST_ITEM : choices[0]
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

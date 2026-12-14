@@ -8,17 +8,17 @@ import { SAMPLE_TODAY, sampleCodes, sampleData } from '@/lib/cashbook/fixture'
 import { monthSum } from '@/lib/cashbook/month'
 import { errorInfo } from '@/lib/errors'
 import { CashbookStoreError } from '@/lib/storage/cashbook'
-import type { CashData } from '@/types/cashbook'
+import type { CashData, CashFixedInput, CashLineInput, CashRecipe } from '@/types/cashbook'
 import { CashbookScreen } from './CashbookScreen'
 
 // 수입지출 화면 틀(specs/cashbook REQ-13508 · AC-13512.1, design.md §6): 달 고르기 · 안쪽 메뉴 · 읽는 중 · 실패 · 엑셀 · 쪽지.
 // 한눈에 속은 home/HomeView.test.tsx, 읽기 · 저장은 useCashbook.test.tsx가 본다. 서버 · 엑셀은 가짜다
 
-const mocks = vi.hoisted(() => ({ load: vi.fn(), loadCodes: vi.fn(), download: vi.fn() }))
+const mocks = vi.hoisted(() => ({ load: vi.fn(), loadCodes: vi.fn(), download: vi.fn(), saveLine: vi.fn(), setSkip: vi.fn(), saveFixed: vi.fn(), saveRecipe: vi.fn(), saveGoal: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
 vi.mock('@/lib/storage/cashbook', async (original) => ({
   ...(await original<typeof import('@/lib/storage/cashbook')>()),
-  createCashbookStore: () => ({ load: mocks.load, loadCodes: mocks.loadCodes }),
+  createCashbookStore: () => mocks,
 }))
 vi.mock('@/lib/cashbook/excel', () => ({ downloadCashbook: mocks.download }))
 
@@ -180,5 +180,87 @@ describe('엑셀로 받기 · 쪽지 (AC-13512.1)', () => {
     expect(note()).not.toContain('disk')
     await user.click(button('엑셀로 받기'))
     await waitFor(() => expect(note()).toContain('수입지출_2026-11.xlsx'))
+  })
+})
+
+// 네 화면 잇기(TASK-8): 한 화면에서 저장하면 다시 읽지 않아도 다른 화면 숫자가 같은 값이 된다
+describe('네 화면 잇기 (AC-13509.1 · AC-13510.2 · AC-13511.1 · AC-13512.1)', () => {
+  const outOf = () => within(numbers('11월')!).getByText('나간 돈').closest('div')!.textContent
+
+  it('AC-13509.1·AC-13508.1: 장부에서 넣은 줄이 장부에 바로 보이고 한눈에 나간 돈과 엑셀에도 들어간다. 다시 읽지 않는다', async () => {
+    mocks.saveLine.mockImplementation(async (line: CashLineInput) => ({ id: 'new-line', ...line }))
+    const user = await open()
+    const before = outOf()
+    await user.click(button('장부'))
+    const form = within(screen.getByRole('form', { name: '장부에 넣기' }))
+    // 항목을 안 고르고 넣어도 직원 급여 · 재료비로 들어가 남은 돈 · 비율을 바꾸지 않게 처음 항목은 '그 밖의 지출'이다
+    expect(form.getByLabelText<HTMLSelectElement>('항목').value).toBe('그 밖의 지출')
+    await user.type(form.getByLabelText('내용'), '에어컨 수리')
+    await user.type(form.getByLabelText('금액(원)'), '7000000')
+    await user.click(form.getByRole('button', { name: '넣기' }))
+    expect(mocks.saveLine).toHaveBeenCalledTimes(1)
+    expect(note()).toContain('장부에 넣었어요')
+    expect(within(screen.getByRole('table', { name: '11월 장부' })).getByText('에어컨 수리')).toBeTruthy()
+    await user.click(button('한눈에'))
+    expect(outOf()).not.toBe(before)
+    await user.click(button('엑셀로 받기'))
+    await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
+    expect(mocks.download.mock.calls[0]![0].rows.some((row: { text: string }) => row.text === '에어컨 수리')).toBe(true)
+    expect(mocks.load).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13509.1: 다른 달 날짜로 넣으면 그 달 장부로 간다', async () => {
+    mocks.saveLine.mockImplementation(async (line: CashLineInput) => ({ id: 'new-line', ...line }))
+    const user = await open()
+    await user.click(button('장부'))
+    const form = within(screen.getByRole('form', { name: '장부에 넣기' }))
+    const day = form.getByLabelText('날짜')
+    await user.clear(day)
+    await user.type(day, '2026-10-05')
+    await user.type(form.getByLabelText('금액(원)'), '5000')
+    await user.click(form.getByRole('button', { name: '넣기' }))
+    expect(screen.getByText('2026년 10월')).toBeTruthy()
+    expect(screen.getByRole('table', { name: '10월 장부' })).toBeTruthy()
+  })
+
+  it('AC-13510.2: 달마다 나가는 돈에서 더한 항목이 그 달 장부에 저절로 들어간다', async () => {
+    mocks.saveFixed.mockImplementation(async (fixed: CashFixedInput) => ({ id: 'new-fixed', ...fixed }))
+    const user = await open()
+    await user.click(button('달마다 나가는 돈'))
+    await user.click(button('항목 더하기'))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('항목'), '정수기 렌탈')
+    await user.type(dialog.getByLabelText(/금액/), '99000')
+    await user.click(dialog.getByRole('button', { name: '저장' }))
+    expect(mocks.saveFixed).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(button('장부'))
+    await user.click(screen.getByRole('button', { name: /앞부분 더 보기/ }))
+    expect(within(screen.getByRole('table', { name: '11월 장부' })).getAllByText(/정수기 렌탈/).length).toBeGreaterThan(0)
+  })
+
+  it('AC-13511.1: 치료별 재료비가 그달 처방으로 보이고, 고친 재료가 한눈에의 비율에도 든다', async () => {
+    mocks.saveRecipe.mockImplementation(async (recipe: CashRecipe) => recipe)
+    const user = await open()
+    await user.click(button('모두 보기'))
+    await user.click(within(screen.getByText('콜라겐 주사').closest('tr')!).getByRole('button', { name: /재료 고치기/ }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getAllByRole('button', { name: /지우기/ })[0]!)
+    await user.click(dialog.getByRole('button', { name: '저장' }))
+    expect(mocks.saveRecipe).toHaveBeenCalledTimes(1)
+    await user.click(button('한눈에'))
+    expect(document.body.textContent).not.toContain('41.3%')
+    expect(mocks.loadCodes).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-13511.1: 치료 자료를 못 읽었으면 그 화면만 실패이고 [다시 불러오기]가 그것만 다시 읽는다', async () => {
+    mocks.loadCodes.mockRejectedValueOnce(new CashbookStoreError('E-CASH-READ'))
+    const user = await open()
+    expect(numbers('11월')).toBeTruthy()
+    await user.click(button('치료별 재료비'))
+    await user.click(button('다시 불러오기'))
+    await waitFor(() => expect(screen.getByText('콜라겐 주사')).toBeTruthy())
+    expect(mocks.loadCodes).toHaveBeenCalledTimes(2)
+    expect(mocks.load).toHaveBeenCalledTimes(1)
   })
 })
