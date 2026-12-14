@@ -430,6 +430,13 @@ describe('AC-8009.3 보는 중 급여', () => {
     noWrites(writes, files)
   })
 
+  it('AC-13807.4: 보는 중에도 [엑셀로 받기]는 있다(이달 급여의 [엑셀 받기]와 같다)', async () => {
+    const { files, writes } = await show(VIEWING, 'incentive', careDb({ 'lee-s2': 24 }))
+    await screen.findByRole('table', { name: '충격파 건수 표' })
+    expect(button('엑셀로 받기')).toBeTruthy()
+    noWrites(writes, files)
+  })
+
   it('AC-8009.3: 인건비의 병원 부담분은 글자로만 보이고 [저장]이 없다', async () => {
     const { files, writes } = await show(VIEWING, 'cost')
     const label = await screen.findByText('병원 부담분 (11월)')

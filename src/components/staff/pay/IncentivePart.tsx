@@ -15,7 +15,8 @@ import { AskRow, InfoLine, MonthNav, Note, ToolRow, WonInput } from './parts'
 // '인센티브' 칸 첫 화면 — 이달 실적 입력 (staff AC-7615.5, 시안 pay.html ②). 줄은 그달 급여 줄이 복사해 둔 인센티브 규칙(없으면 지금 규칙).
 // 건수·매출만 적고(0 이상 정수, 칸에서 나가면 그 줄 저장) 금액은 pay.ts incentiveAmount가 센다(원 미만 버림). 실적은 지난달을 가져오지 않는다.
 // 치료 항목 줄(priced)은 위쪽 CareTables가 종류마다 표로 그리고, 여기 표에는 건당·매출의 %·고정 줄만 둔다(incentive-items REQ-13804).
-// 저장된 줄이 지금 항목 표와 다른 달은 그때 값 그대로 보이고 [지금 항목으로 맞추기]로만 바꾼다(AC-13804.6)
+// 저장된 줄이 지금 항목 표와 다른 달은 그때 값 그대로 보이고 [지금 항목으로 맞추기]로만 바꾼다(AC-13804.6).
+// [엑셀로 받기]는 인센티브가 있는 사람이 있을 때만 보이고 지금 화면 값으로 만든다(AC-13807.4, lib/staff/incentiveExcel.ts)
 
 // 줄맞춤은 칸마다 하나만(둘이면 CSS 차례로 정해진다): 금액 칸만 오른쪽, 나머지는 왼쪽(시안 .perf)
 const thBase = 'whitespace-nowrap border-b border-line bg-canvas px-3 py-2 text-caption font-semibold text-muted'
@@ -46,6 +47,7 @@ export function IncentivePart({
   onSaveLine,
   onOpenRules,
   onOpenCare,
+  onDownloadExcel,
 }: {
   month: string
   members: readonly StaffMember[]
@@ -55,6 +57,7 @@ export function IncentivePart({
   onSaveLine: (line: PayLine) => void
   onOpenRules: () => void
   onOpenCare: () => void
+  onDownloadExcel: () => void
 }) {
   const [asking, setAsking] = useState(false)
   const people = members.map((member) => ({ member, line: lineOf(member.id) }))
@@ -79,14 +82,21 @@ export function IncentivePart({
       <ToolRow
         left={<MonthNav month={month} onMonth={onMonth} suffix=" 실적" />}
         right={
-          <WriteOnly>
-            <button type="button" className={ds.button.secondary} onClick={onOpenRules}>
-              인센티브 규칙 고치기
-            </button>
-            <button type="button" className={ds.button.primary} onClick={onOpenCare}>
-              치료 항목 · 가격 · % 고치기
-            </button>
-          </WriteOnly>
+          <>
+            {without.length < people.length && (
+              <button type="button" className={ds.button.secondary} onClick={onDownloadExcel}>
+                엑셀로 받기
+              </button>
+            )}
+            <WriteOnly>
+              <button type="button" className={ds.button.secondary} onClick={onOpenRules}>
+                인센티브 규칙 고치기
+              </button>
+              <button type="button" className={ds.button.primary} onClick={onOpenCare}>
+                치료 항목 · 가격 · % 고치기
+              </button>
+            </WriteOnly>
+          </>
         }
       />
       {old.length > 0 && (

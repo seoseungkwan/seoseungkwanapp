@@ -34,6 +34,11 @@ IncentiveEntry += { itemId?: string; group?: string } // priced 줄에만 있다
 ## 5. 명세서 (TASK-5)
 - `entryText`에 `priced`. 작은 글을 다 적은 높이가 바닥 안내 글에 닿으면 치료 줄을 종류마다 한 줄로.
 
+## 6. 엑셀로 받기 (TASK-7)
+- `src/lib/staff/incentiveExcel.ts`: `incentiveBook({ month, hospitalName, people, care })`(순수, 줄 글만) → `incentiveWorkbook` → `downloadIncentiveExcel`. 세무사 엑셀(`taxExcel.ts`)과 같은 본이고 표는 화면과 같은 `careTables` · `incentiveAmount`로 만든다.
+- 첫 시트 머리에는 가격을 적지 않는다(한 달 안에 사람마다 그때 가격이 다를 수 있다). 가격과 %는 `계산 내역`에 사람마다 적는다.
+- 단추는 `IncentivePart` 오른쪽 위, 실패 안내는 `PayView`가 누른 칸에만 보인다.
+
 ## 결정과 트레이드오프
 - 표 셋(종류 · 항목 · 사람 %) 대신 한 칸에 담음: 한 번에 저장돼 중간 상태가 없고 새 권한이 없다. 대신 두 컴퓨터에서 동시에 고치면 나중 것이 남는다(지금 급여 항목과 같다).
 - 급여 줄 새 칸 대신 `incentives`에 담음: 관리자 함수 · 컨설팅 SQL을 고치지 않아도 합계가 맞는다. 대신 앞 판으로 되돌리면 치료 줄이 든 급여 줄을 앞 판이 못 읽는다 — 되돌릴 일이 생기면 앞 판에 방식 이름을 더한 고침으로 한다.
