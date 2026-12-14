@@ -121,6 +121,8 @@ function fakeStore(): StaffStore {
     saveSettings: unused('saveSettings'),
     listRules: () => read('listRules', () => RULES),
     saveRules: unused('saveRules'),
+    listCare: () => read('listCare', () => []),
+    saveCare: unused('saveCare'),
     listPayLines: (fromMonth, toMonth) => read('listPayLines', () => LINES.filter((l) => l.month >= fromMonth && l.month <= toMonth)),
     savePayLine: unused('savePayLine'),
     listPayMonths: (fromMonth, toMonth) => read('listPayMonths', () => PAY_MONTHS.filter((m) => m.month >= fromMonth && m.month <= toMonth)),
