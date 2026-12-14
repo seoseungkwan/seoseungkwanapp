@@ -176,6 +176,20 @@ describe('AC-13602.3 흔히 부르는 말', () => {
     ['무릎 물리치료', ['kind:pt']],
     ['허리 TPI', ['rule:TP-05']],
     ['어깨 뼈주사', ['rule:IJ-13']],
+    ['허리 TPI 주사', ['rule:TP-05']],
+    ['허리 통증유발점 주사', ['rule:TP-05']],
+    ['허리 통증유발점주사', ['rule:TP-05']],
+    ['허리 견인', ['site:tr-waist']],
+    ['허리 견인치료', ['site:tr-waist']],
+    ['허리 견인 치료는', ['site:tr-waist']],
+    ['요추 견인', ['site:tr-waist']],
+    ['목 견인', ['site:tr-neck']],
+    ['목 견인치료', ['site:tr-neck']],
+    ['견인치료', ['site:tr-neck', 'site:tr-waist']],
+    ['발목 관절 엑스레이', ['site:xr-ankle']],
+    ['무릎 관절 엑스레이 촬영', ['site:xr-knee']],
+    ['측두하악 관절 엑스레이', ['kind:xr-jaw']],
+    ['다리 MRI', ['site:mr-leg']],
   ])('AC-13602.3: 맞는 줄이고, 하나면 상병을 바로 보인다 — %s', (word, found) => {
     expect(ids(word).sort()).toEqual([...found].sort())
     expect(tell(word).startsWith(CHOOSE)).toBe(found.length > 1)
@@ -230,11 +244,20 @@ describe('AC-13602.5 · AC-13602.6 이름이 일부만 같은 말', () => {
     expect(ids('비타민D 검사')).toEqual(['rule:VD-01'])
   })
 
-  it.each(['칼시토닌', '등 신경차단술', '하이알', '히드로코르티손', '비타민', '발 MRI', '팔 초음파', '알로에'])('AC-13602.6: 상병이 하나도 나오지 않는다 — %s', (word) => {
+  it.each([
+    ...['칼시토닌', '등 신경차단술', '하이알', '히드로코르티손', '비타민', '발 MRI', '팔 초음파', '알로에'],
+    ...['무릎', '어깨', '허리', '머리', '무릎 발목', '손 발', '아래팔', '피부'],
+    ...['좌약', '물약', '눈 주사', '스테로이드 주사', '면역글로불린', '기능검사', '20mg', '1회용 주사', '류마티스'],
+    '다리 관절 MRI',
+  ])('AC-13602.6: 상병이 하나도 나오지 않는다 — %s', (word) => {
     const back = answer(`${word} 상병`)!
     expect(back === none(word) || back.startsWith(`${CHOOSE}\n· `)).toBe(true)
     expect(back).not.toMatch(/^· [A-Z]\d* /m)
     expect(back).not.toContain('맞는 상병이에요')
+  })
+
+  it('AC-13602.6: 관절이 아닌 줄은 관절로 물으면 이름만 보여 고르게 한다', () => {
+    expect(tell('다리 관절 MRI')).toMatch(new RegExp(`^${CHOOSE}\n· .*관절 외`))
   })
 
   it('AC-13602.6: 이름의 낱말을 앞뒤로 한 글자만 줄여도 상병을 바로 보이지 않는다', () => {
