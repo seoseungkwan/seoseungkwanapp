@@ -377,7 +377,7 @@ describe('mergeRecall', () => {
     const last = INJECTION.pieces[INJECTION.pieces.length - 1]
     expect(last.chart).toHaveLength(1)
     const history = mergeRecall(empty(), ranged([last]), RECALL_DEFAULTS, TODAY)
-    expect(history).toEqual({ from: last.from, readThrough: last.to, records: [] })
+    expect(history).toEqual({ from: last.from, readThrough: last.to, records: [], asked: { codes: ['A32', 'A49'], from: last.from } })
   })
 
   it('AC-604.3 다시 읽은 달은 새것으로 바꾼다(정정 반영)', () => {

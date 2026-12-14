@@ -163,6 +163,18 @@ function harness() {
     return last('plan')
   }
 
+  // 명단 뒤에 더 읽는 지난 조각 둘(진료가 없는 기간). 다 와야 F/U 표시를 지운다(spec plan-count AC-14905.4)
+  async function readPast() {
+    const [{ kind, chart, rx }] = FOLLOWUP.pieces
+    for (const range of last('plan').past!) {
+      const id = newId()
+      deliver(id, { v: 1, kind, ...range, chart: [chart[0]], rx: [rx[0]] })
+      handler.onScreen({ type: 'past', id, ...range })
+      await until(() => all('past').some((m) => m.id === id), 'past')
+    }
+    expect(all('past').every((m) => m.ok)).toBe(true)
+  }
+
   // build를 보내고 views가 오거나 store.save가 나갈 때까지 기다린다
   async function build() {
     const views = all('views').length
@@ -189,7 +201,7 @@ function harness() {
     }
   }
 
-  return { handler, posted, sent, all, last, deliver, newId, stored, storedReply, storedAbort, piece, pieces, plan, build, sentOk, sentFail, saved, open }
+  return { handler, posted, sent, all, last, deliver, newId, stored, storedReply, storedAbort, piece, pieces, plan, readPast, build, sentOk, sentFail, saved, open }
 }
 
 // 화면으로 가는 메시지에 보낼 글자·조각이 없다
@@ -334,7 +346,11 @@ describe('전체 흐름', () => {
     expect(rowOf(views.followup!.rows, KEY_A).contacted).toBe(true)
     expect(rowOf(views.recall!.rows, 'r|vitamin-d|900301|2025-04-10').contacted).toBe(true)
     expect(views.counts).toEqual({ followup_left: 1, injection_left: 2 })
-    expect(h.saved(0).contact.marks).toEqual({ [KEY_A]: '2026-11-01', 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
+    // F/U 표시는 92일을 다 읽기 전에는 지우지 않는다(spec plan-count AC-14905.4)
+    expect(h.saved(0).contact.marks).toEqual({ [KEY_A]: '2026-11-01', 'f|V0000|900101|2026-10-01': '2026-09-30', 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
+    await h.readPast()
+    h.handler.onScreen({ type: 'mark', key: KEY_B, on: true, today: TODAY })
+    expect(h.saved(1).contact.marks).toEqual({ [KEY_A]: '2026-11-01', [KEY_B]: TODAY, 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
   })
 
   it('AC-604.6 정기 주사 기록을 합쳐 저장해도 내일 오실 F/U 줄의 연락함 표시가 남는다', async () => {
@@ -1316,6 +1332,7 @@ describe('저장 줄 세우기 (AC-604.4)', () => {
     await h.stored(MARKED)
     await h.pieces(FOLLOWUP.pieces)
     await h.build() // 정기 주사 조각이 없어 정기 주사 보기 모양은 null
+    await h.readPast()
     expect(h.last('views').recall).toBeNull()
     h.handler.onScreen({ type: 'mark', key: 'r|vitamin-d|900202|2026-10-01', on: true, today: TODAY })
     expect(h.sent).toHaveLength(1)
@@ -1343,7 +1360,8 @@ describe('저장 줄 세우기 (AC-604.4)', () => {
 describe('크기 (AC-604.6)', () => {
   // 기록 한도(1,000자)대로 긴 글 × 많은 건의 10월 조각(파일로 두지 않는다). 합치면 30MB를 넘고, 뺄 기록이 모두 다시 읽는 기간(10월) 안에 있다
   const HUGE_COUNT = 10_500
-  const HUGE_LOAD = { v: 1, marks: {}, recall: { from: '2026-10-01', readThrough: '2026-10-15', records: [] } }
+  // asked: 앞 달까지 다 모은 저장이다(없으면 from이 늦어 처음부터 다시 읽는다, spec plan-count AC-14904.3)
+  const HUGE_LOAD = { v: 1, marks: {}, recall: { from: '2026-10-01', readThrough: '2026-10-15', records: [], asked: { codes: ['A32', 'A49'], from: '2026-04-01' } } }
   function hugeOctober(): TargetsReply {
     const october = INJECTION.pieces[INJECTION.pieces.length - 2]
     const text = '가'.repeat(1000)
@@ -2849,7 +2867,7 @@ describe('리비짓에 넣음 표시 revisit-mark (AC-9606.3·AC-9606.4·AC-9606
     expect(h.saved(2).contact.marks).toEqual({ [KEY_B]: TODAY })
   })
 
-  it('AC-9606.5 AC-9606.8 저장해 둔 표시: 지금 줄에 있는 v| 표시는 다시 열어도 revisit이고, 명단에 없는 v|f| 표시는 저장 때 빠진다', async () => {
+  it('AC-9606.5 AC-9606.8 저장해 둔 표시: 지금 줄에 있는 v| 표시는 다시 열어도 revisit이고, 명단에 없는 v|f| 표시는 92일을 다 읽은 뒤의 저장 때 빠진다', async () => {
     const h = harness()
     const gone = revisitKey('f|V0999|900999|2026-11-05')
     await h.open({ ...EMPTY_STORE, marks: { [KEYS[0]]: '2026-11-01', [KEYS[1]]: '2026-11-01', [KEYS[2]]: '2026-11-01', [gone]: '2026-11-01' } })
@@ -2857,7 +2875,11 @@ describe('리비짓에 넣음 표시 revisit-mark (AC-9606.3·AC-9606.4·AC-9606
     expect(rowOf(views.followup!.rows, KEY_A)).toMatchObject({ revisit: true, contacted: false })
     expect(views.followup!.undecided[0].revisit).toBe(true)
     expect(rowOf(views.recall!.rows, KEY_C)).toMatchObject({ revisit: true, contacted: false })
-    expect(h.saved(0).contact.marks).toEqual({ [KEYS[0]]: '2026-11-01', [KEYS[1]]: '2026-11-01', [KEYS[2]]: '2026-11-01' })
+    const kept = { [KEYS[0]]: '2026-11-01', [KEYS[1]]: '2026-11-01', [KEYS[2]]: '2026-11-01' }
+    expect(h.saved(0).contact.marks).toEqual({ ...kept, [gone]: '2026-11-01' })
+    await h.readPast()
+    h.handler.onScreen({ type: 'mark', key: KEY_B, on: true, today: TODAY })
+    expect(h.saved(1).contact.marks).toEqual({ ...kept, [KEY_B]: TODAY })
   })
 
   it('AC-9608.3 mark-many(보냄으로 표시)는 그대로 v| 열쇠를 받지 않는다', async () => {

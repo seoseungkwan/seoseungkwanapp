@@ -1,7 +1,9 @@
-import { isYmd } from '@/lib/analytics/dates'
+import { isMonth, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
+import { expectMonth } from '@/lib/patients/expect'
+import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
-import { RECALL_DEFAULTS } from '@/lib/patients/recall'
+import { RECALL_DEFAULTS, type RecallRule } from '@/lib/patients/recall'
 import { readReservations, reservationRange } from '@/lib/patients/reservations'
 import { revisitExcelName } from '@/lib/patients/revisit'
 import { buildGcalView, gcalFuCharts, gcalPhoneBook, readGcalAppts } from '@/lib/patients/revisitGcal'
@@ -15,6 +17,7 @@ import type {
   LapsedGroup,
   LapsedListFilters,
   LapsedRxPick,
+  MonthExpect,
   PatientsRange,
   PatientsWorkerMessage,
   RecallFilters,
@@ -38,6 +41,9 @@ import {
   fitStore,
   followupExcel,
   followupPhones,
+  followupView,
+  joinPhones,
+  joinVisits,
   lapsedExcel,
   lapsedListView,
   listExcelSheet,
@@ -46,6 +52,7 @@ import {
   readRevisitRows,
   readStoreReply,
   readTargets,
+  readVisits,
   recallExcel,
   reservationsExcel,
   reservationsHead,
@@ -54,9 +61,10 @@ import {
   storePayload,
   withMarks,
   withRecallMarks,
+  type ContactVisits,
   type ListExcelPick,
 } from './jobs'
-import { followupPlan, recallPlan } from './plan'
+import { canExpect, expectPieces, followupPlan, isPastPiece, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
 
 // 환자 탭 Worker 메시지(design.md 'Worker 메시지 약속') [환자 자료 구역]. patients.worker.ts가 잇기만 하고 시험은 이 함수를 바로 부른다.
 // 화면으로 가는 것은 보기 모양·복사 글·건수·오류 번호뿐이다. 조각 글자와 store.save 글자는 포트로만 오간다(AC-604.4).
@@ -67,6 +75,8 @@ import { followupPlan, recallPlan } from './plan'
 // '리비짓에 넣음' 표시는 같은 저장 줄·같은 contact.marks에 v|줄 열쇠로 둔다(AC-9606.3). store.save 몸통 모양은 그대로다(AC-9608.3)
 // 구글 예약 명단(spec revisit-gcal): 화면이 보낸 하루 예약(gcal-list)을 이 Worker가 이미 가진 비트 자료(F/U 전화표·예약·장기 미방문·정기 주사 기록)로
 // 한 분 한 줄 + 전화번호로 만들어 gcal-view로 답한다. views·list-view·stored를 보낼 때마다 마지막 gcal-list로 다시 보낸다(AC-9007.5)
+// 정기 주사 · 차트 낱말(spec plan-count): 병원이 정한 값은 plan에 실려 온다. 지난 조각(past)은 명단을 보인 뒤 따로 읽어, 둘이 다 오면 F/U를 92일로 다시 만든다.
+// 예정 인원(expect)은 읽은 내원으로 날마다의 수만 세어 답한다(환자 값 없음)
 // 카톡알림(spec kakao-alimtalk AC-11301.5): 환자 탭 안의 카톡알림 물음도 이 Worker가 받는다. 명단 · 저장 줄과 상관없이 표 번호마다 답이 하나다(workers/kakao/answer)
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
@@ -80,7 +90,16 @@ const RECALL_PREFIX = 'r|'
 // 포트의 end는 화면이 piece를 보내기 전에 이미 떠났다. 이만큼 안 오면 오지 않는 것으로 치고 그 종류를 끝낸다
 const TAKE_WAIT_MS = 60_000
 
-const RULES = RECALL_DEFAULTS
+// 병원이 정한 정기 주사(AC-14904.1·14904.2). code가 있으면 못 읽은 것: F/U는 기본 낱말로, 정기 주사는 그 번호로 멈춘다(기록을 합치지도 저장하지도 않는다)
+type Injections = { rules: readonly RecallRule[]; words: ChartWords; code?: string }
+const DEFAULT_INJECTIONS: Injections = { rules: RECALL_DEFAULTS, words: CHART_WORDS_DEFAULT }
+
+function readPlanInjections(x: unknown): Injections {
+  if (x === undefined) return DEFAULT_INJECTIONS
+  const items = isRecord(x) && x.ok === true ? readInjections({ v: 1, items: x.items }) : null
+  if (items) return { rules: rulesOf(items), words: wordsOf(items) }
+  return { rules: [], words: CHART_WORDS_DEFAULT, code: isRecord(x) && x.ok === false && isErrorCode(x.code) ? x.code : REJECTED }
+}
 
 type Port = { postMessage(message: unknown): void }
 type Piece = { range: PatientsRange; chart: string[][]; rx: string[][] }
@@ -183,6 +202,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let cycle = 0
   let planned: { followup: PatientsRange[] | null; recall: PatientsRange[] | null } = { followup: null, recall: null }
   let pieces: Record<ViewKind, Map<string, Piece>> = { followup: new Map(), recall: new Map() }
+  let injections = DEFAULT_INJECTIONS
+  // F/U 조각에서 읽은 내원: 최근 30일 몫과 뒤에서 더 읽은 조각(기간 → 내원). 이번 읽기에서만 쓴다
+  let recent: ContactVisits | null = null
+  let past = new Map<string, ContactVisits>()
+  // 이번 읽기에서 센 달. 화면은 조각을 읽을 때마다 다시 묻는데, 자료가 다 있는 달은 정기 주사 명단(due)이 바뀌어야만 달라진다
+  let counted = new Map<string, { due: string; value: MonthExpect }>()
   // 이번 읽기에서 실패한 조각의 번호(새 읽기까지 남는다). 보기 모양의 번호(codes)는 build마다 여기서 시작한다
   let pieceCodes: Pick<ViewCodes, ViewKind> = {}
   let codes: ViewCodes = {}
@@ -351,7 +376,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
         if (job.kind === 'mark') current = setMark(current, job.key, job.on, job.today)
         else if (job.kind === 'marks') for (const key of job.keys) current = setMark(current, key, job.on, job.today)
       }
-      const fit = fitStore({ ...current, marks: pruneMarks(current.marks, { ...views, lapsed: lists.lapsed?.data ?? null }, markDay()) })
+      // 92일을 다 읽기 전의 F/U 명단에 없다고 표시를 지우지 않는다: 멀리 잡은 예정에 해 둔 표시일 수 있다(AC-14905.4)
+      const shown = { followup: views.followup?.full ? views.followup : null, recall: views.recall, lapsed: lists.lapsed?.data ?? null }
+      const fit = fitStore({ ...current, marks: pruneMarks(current.marks, shown, markDay()) })
       flight = { ...flight, store: fit.store, trimmed: fit.trimmed }
       if (!port) throw new BridgeError(DISCONNECTED)
       port.postMessage({ type: 'send', ticket, cmd: 'store.save', payload: storePayload(fit.store) })
@@ -365,7 +392,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     if (views.followup) views = { ...views, followup: withMarks(views.followup, store.marks) }
     if (!views.recall) return
     // 표시가 늘어 기록을 더 뺐으면 줄도 다시 만든다
-    const recall = extraTrimmed > 0 && today ? buildRecall(store.recall, RULES, store.marks, recallPhoneTable, today, trimmed) : withRecallMarks(views.recall, store.marks)
+    const recall = extraTrimmed > 0 && today ? buildRecall(store.recall, injections.rules, store.marks, recallPhoneTable, today, trimmed) : withRecallMarks(views.recall, store.marks)
     views = { ...views, recall }
   }
 
@@ -431,7 +458,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
         if (!result.ok) return failLoad(result.code)
         try {
           const loaded = readStoreReply(result.json)
-          planned = { ...planned, recall: today ? recallPlan(loaded.recall, RULES, today) : null }
+          planned = { ...planned, recall: today ? recallPlan(loaded.recall, injections.rules, today) : null }
           store = loaded
           saveState = 'loaded'
           // 옛 저장으로 만든 보기 모양으로 새 저장의 표시를 지우지 않는다(build가 새로 만들 때까지 없는 것으로 친다)
@@ -451,6 +478,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
   function startCycle() {
     cycle++
     pieces = { followup: new Map(), recall: new Map() }
+    recent = null
+    past = new Map()
+    counted = new Map()
     pieceCodes = {}
     codes = {}
     reasons = {}
@@ -461,12 +491,14 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const day = m.today
     try {
       if (!isDay(day)) throw new BridgeError(BAD_REPLY)
+      const asked = readPlanInjections(m.injections)
       const followup = followupPlan(day)
-      const recall = saveState === 'loaded' && store ? recallPlan(store.recall, RULES, day) : null
+      const recall = saveState === 'loaded' && store ? recallPlan(store.recall, asked.rules, day) : null
       startCycle()
       today = day
+      injections = asked
       planned = { followup, recall }
-      post({ type: 'plan', followup, recall })
+      post({ type: 'plan', followup, recall, past: pastRanges(day) })
     } catch (error) {
       post({ type: 'plan', followup: [], recall: null, code: codeOf(error) })
     }
@@ -494,6 +526,11 @@ export function createHandler(deps: { post(message: unknown): void }) {
         try {
           const tables = readTargets(result.json, { kind: kind as 'followup' | 'injection', from, to })
           pieces[viewKind].set(rangeKey(from, to), { range: { from, to }, ...tables })
+          if (viewKind === 'followup') {
+            // 다시 받은 조각이면 앞에 푼 내원과 센 수는 옛것이다
+            recent = null
+            counted = new Map()
+          }
           post({ type: 'piece', id: replyId, ok: true })
         } catch (error) {
           fail(codeOf(error))
@@ -520,7 +557,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     try {
       const loaded = saveState === 'loaded' && store
-      const view = buildFollowup(list, loaded ? store!.marks : Object.create(null), day)
+      const view = buildFollowup(list, loaded ? store!.marks : Object.create(null), day, injections.words)
       return { view: { ...view, marksLoaded: !!loaded }, phones: followupPhones(list) }
     } catch (error) {
       codes.followup = codeOf(error)
@@ -534,6 +571,10 @@ export function createHandler(deps: { post(message: unknown): void }) {
       codes.recall = storeCode ?? STORE_FAILED
       return null
     }
+    if (injections.code) {
+      codes.recall = injections.code
+      return null
+    }
     if (codes.recall) return null
     const list = piecesOf('recall')
     if (!list) {
@@ -542,9 +583,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     try {
       const fresh = list.filter((piece) => !mergedPieces.has(piece))
-      const merged = mergeRecall(store.recall, fresh, RULES, day)
+      const merged = mergeRecall(store.recall, fresh, injections.rules, day)
       const fit = fitStore({ ...store, recall: merged })
-      const view = buildRecall(fit.store.recall, RULES, fit.store.marks, phones, day, trimmed + fit.trimmed)
+      const view = buildRecall(fit.store.recall, injections.rules, fit.store.marks, phones, day, trimmed + fit.trimmed)
       if (JSON.stringify(fit.store.recall) !== JSON.stringify(store.recall)) historyDirty = true
       store = fit.store
       trimmed += fit.trimmed
@@ -565,6 +606,11 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const followup = makeFollowup(day)
     followupPhoneTable = followup.phones
     views = { followup: followup.view, recall: makeRecall(day, followup.phones) }
+    try {
+      widen() // 지난 조각이 명단보다 먼저 다 와 있으면 처음부터 92일 명단이다
+    } catch {
+      // 최근 30일 명단은 그대로 보낸다
+    }
     if (saveState === 'loaded' && historyDirty) {
       // 줄에 넣고, 그 저장의 답이 온 뒤 views를 보낸다
       queue.push({ kind: 'history', cycle })
@@ -586,6 +632,109 @@ export function createHandler(deps: { post(message: unknown): void }) {
         if (asked === cycle) runBuild(day) // 그 사이 새 읽기가 시작됐으면 그쪽 build가 답한다
       })
       .catch(noop)
+  }
+
+  // ── 지난 조각 · 예정 인원(spec plan-count) ─────────────
+
+  // 이번 읽기의 오늘(plan에 실려 온 날). 조각의 자리는 이날로 정했다
+  const plannedDay = () => planned.followup?.at(-1)?.to ?? null
+  // 92일 명단에 쓸 지난 조각의 기간, 최근 것부터
+  const pastRanges = (day: string) => Array.from({ length: PAST_FOLLOWUP }, (_, i) => pastPiece(day, i + 1))
+
+  // 92일 명단에 쓸 지난 조각, 오래된 것부터. 하나라도 없으면 null(반쪽으로 다시 만들지 않는다)
+  function pastParts(): ContactVisits[] | null {
+    const day = plannedDay()
+    const parts = day ? pastRanges(day).map((range) => past.get(rangeKey(range.from, range.to))) : []
+    return parts.length && parts.every((part): part is ContactVisits => part !== undefined) ? parts.reverse() : null
+  }
+
+  // 최근 30일의 읽은 내원(F/U 조각을 한 번만 푼다). 조각이 없거나 읽을 수 없으면 null
+  function recentVisits(): ContactVisits | null {
+    const list = recent ? null : piecesOf('followup')
+    if (!list) return recent
+    try {
+      recent = readVisits(list)
+    } catch {
+      // 없는 것으로 친다. 까닭은 F/U 보기 모양의 번호(codes)로 이미 갔고, 다시 읽으면 past의 번호로도 간다
+    }
+    return recent
+  }
+
+  // 명단이 이미 나와 있고 지난 조각이 다 모였으면 92일로 다시 만든다(AC-14905.2). 다시 만들었으면 true
+  function widen(): boolean {
+    if (!views.followup || views.followup.full || !today) return false
+    const older = pastParts()
+    const near = older && recentVisits()
+    if (!older || !near) return false
+    const marks = loadedMarks()
+    const view = followupView(near, marks ?? Object.create(null), today, injections.words, older)
+    views = { ...views, followup: { ...view, marksLoaded: marks !== null } }
+    followupPhoneTable = joinPhones(near, older)
+    return true
+  }
+
+  // 화면이 명단 뒤에 읽은 조각 하나. build는 이것을 기다리지 않는다(AC-14905.1). 틀린 답이어도 명단은 그대로이고 번호로만 답한다
+  function onPast(m: Record<string, unknown>) {
+    const { id, from, to } = m
+    if (typeof from !== 'string' || typeof to !== 'string') return
+    const replyId = typeof id === 'string' ? id : null
+    const fail = (code: string) => post({ type: 'past', id: replyId, from, to, ok: false, code })
+    const day = plannedDay()
+    if (!day || !isPastPiece({ from, to }, day)) return fail(REJECTED)
+    // 스트림이 거절되면 화면은 id 없이 받은 번호를 알린다(번호 모양일 때만 믿는다)
+    if (replyId === null || m.code !== undefined) return fail(isErrorCode(m.code) ? m.code : BAD_REPLY)
+    const asked = cycle
+    void takeInTime(replyId).then((result) => {
+      if (!result.ok) return fail(result.code)
+      if (asked !== cycle) return fail(BAD_REPLY)
+      let rebuilt: boolean
+      try {
+        past.set(rangeKey(from, to), readVisits([readTargets(result.json, { kind: 'followup', from, to })]))
+        rebuilt = widen()
+      } catch (error) {
+        past.delete(rangeKey(from, to))
+        return fail(codeOf(error))
+      }
+      post({ type: 'past', id: replyId, from, to, ok: true })
+      // build의 기록 저장을 기다리는 중이면 그 답(settle)이 새 명단으로 보낸다
+      const isOwed = [...queue, ...(flight?.batch ?? [])].some((job) => job.kind === 'history' && job.cycle === cycle)
+      if (rebuilt && !isOwed) postViews()
+    })
+  }
+
+  // 그 기간의 읽은 내원. 최근 30일은 F/U 조각을 다시 쓴다(그것을 못 읽었으면 past로 다시 받은 것). 아직 없으면 null
+  function visitsIn(range: PatientsRange): ContactVisits | null {
+    return (range.to === plannedDay() ? recentVisits() : null) ?? past.get(rangeKey(range.from, range.to)) ?? null
+  }
+
+  function countMonth(month: string, day: string): MonthExpect {
+    const dues = (views.recall?.rows ?? []).filter((row) => row.due.startsWith(month))
+    const due = dues.map((row) => `${row.chart}|${row.due}`).join()
+    const before = counted.get(month)
+    if (before?.due === due) return before.value
+    const visits = joinVisits(expectPieces([month], day).flatMap((range) => visitsIn(range) ?? []))
+    const value = expectMonth({ visits, dues, month, today: day, words: injections.words })
+    counted.set(month, { due, value })
+    return value
+  }
+
+  // 예정 인원 묻기(AC-14906.1~14906.6). 자료가 다 있는 달만 세고, 모자란 조각은 need로 알린다. ask가 정수가 아니면 답하지 않는다
+  function onExpect(m: Record<string, unknown>) {
+    const { ask, months } = m
+    if (!isAsk(ask)) return
+    const day = plannedDay()
+    const asked: unknown[] | null = Array.isArray(months) ? months : null
+    if (!day || !asked || !asked.every((month): month is string => typeof month === 'string' && isMonth(month) && canExpect(month, day))) {
+      return post({ type: 'expected', ask, ok: false, code: REJECTED })
+    }
+    try {
+      const wanted = [...new Set(asked)]
+      const need = expectPieces(wanted, day).filter((range) => !visitsIn(range))
+      const ready = wanted.filter((month) => expectPieces([month], day).every((range) => visitsIn(range)))
+      post({ type: 'expected', ask, ok: true, today: day, months: ready.map((month) => countMonth(month, day)), need })
+    } catch {
+      post({ type: 'expected', ask, ok: false, code: BAD_REPLY })
+    }
   }
 
   // ── 비트 명단 읽기(AC-2802.2·2802.6) ──────────────────
@@ -777,6 +926,10 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onPlan(message)
       case 'piece':
         return onPiece(message)
+      case 'past':
+        return onPast(message)
+      case 'expect':
+        return onExpect(message)
       case 'stored':
         return onStored(message)
       case 'reload':

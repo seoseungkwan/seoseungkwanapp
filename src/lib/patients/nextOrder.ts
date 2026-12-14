@@ -1,15 +1,40 @@
 import { addDays, compareYmd, isYmd, weekdayOf } from '@/lib/analytics/dates'
-import type { ChartVisit, FuNext } from '@/types/patients'
+import type { ChartVisit, FuNext, VisitKind } from '@/types/patients'
 import { aragan, COND_RE, dayAfter, fmtY, FU_RE, INJ_RE, INJECT_RE, NOT_INJ_RE, parseFU, ROUND_RE, SITE_RULES, visitKind } from './followup'
+import { CHART_WORDS_DEFAULT, type ChartWords } from './injections'
 
 // 차트 전체에서 아직 남은 예정 고르기(specs/patients-keep-next) [환자 자료 구역].
 // 원본(followup.ts)은 마지막 내원의 첫 지시 줄 하나만 봐서, 물리치료만 받고 간 날이 앞의 주사 · 진료 예정을 지웠다.
 // 여기서는 온 날 모두 · 적힌 줄 모두를 본다. 적힌 예정은 없앨 까닭이 분명할 때만 없앤다:
 //  ① 그 날짜이거나 지난 뒤에 오셨다  ② 같은 종류의 더 뒤 날짜를 새로 적었다
 // 확실한 예정은 날짜로, 애매한 것은 '미정'으로 낸다.
+// 병원이 차트에 적는 주사 이름(specs/plan-count)은 원본의 '아라간'과 똑같이 읽는다.
 
-// due: 예정일 전에 먼저 다녀가 '미정'이 된 지시의 원래 예정일
-export type OpenOrder = { visit: ChartVisit; next: FuNext; due?: string }
+// due · written: 예정일 전에 먼저 다녀가 '미정'이 된 지시의 원래 예정일 · 그것을 적은 날
+export type OpenOrder = { visit: ChartVisit; next: FuNext; due?: string; written?: string }
+
+// 낱말에 달린 판정을 한 번에 묶은 것. 안쪽 함수는 늘 첫 인자로 받아 빠뜨리면 형 검사가 막는다. 기본값은 밖으로 내는 함수에만 있다.
+// parseFU · aragan · visitKind · INJECT_RE는 여기서만 부른다(바로 부르면 병원 이름을 모른다)
+type Lexicon = {
+  named(line: string): boolean // 주사 이름이 있다
+  looseDay(line: string): boolean
+  parse(visitDate: string, lines: readonly string[]): FuNext
+  round(visitDate: string, lines: readonly string[]): FuNext | null
+  kind(next: FuNext): VisitKind
+  known: readonly RegExp[]
+}
+function lexicon(words: ChartWords): Lexicon {
+  const { inject, rounds } = words
+  const dayThenName = inject && new RegExp(`^\\d{1,2}[./]\\d{1,2}\\s*(?:${inject.source})`, 'i')
+  return {
+    named: (line) => INJECT_RE.test(line) || (inject !== null && inject.test(line)),
+    looseDay: (line) => LOOSE_DAY_RE.test(line) || (dayThenName !== null && dayThenName.test(line)),
+    parse: (visitDate, lines) => parseFU(visitDate, lines, rounds),
+    round: (visitDate, lines) => aragan(visitDate, lines, rounds),
+    kind: (next) => visitKind({ next }, words),
+    known: inject ? [new RegExp(inject.source, 'gi'), ...KNOWN_WORDS] : KNOWN_WORDS,
+  }
+}
 
 // ── 한 내원의 지시 ────────────────────────────────────────
 
@@ -44,14 +69,15 @@ const NEXT_WORD_RE =
 const ONGOING_RE = /(?:전|후|뒤)\s*부터|\bago\b|\bonset\b|\b(?:for|x)\s*\d+\s*w|(?:pain|통증)[\s,:]*\d+\s*w/i
 const BARE_RE = /\bfu\b/i
 const ARAGAN_OWN_DAYS = 5 // 이 안의 다른 예정(내일 드레싱)은 1주 뒤 2차주사와 따로다
+const ROUND_NEAR_DAYS = 2 // 간격이 긴 주사(3주 뒤 2차)는 그날에서 이만큼 앞까지의 다른 예정도 따로다. 1주 간격이면 위와 같은 날이다
 
 const trimmed = (lines: readonly string[]) => lines.map((line) => String(line).trim()).filter(Boolean)
 const isSure = (next: FuNext) => next.sortDate !== null && next.kind === '예정'
 const isCond = (next: FuNext) => next.kind === '조건부'
 const undecided = (evidence: string): FuNext => ({ dateStr: '미정', sortDate: null, kind: '예정', evidence })
-const isInject = (line: string) => INJECT_RE.test(line) || (ROUND_RE.test(line) && !NOT_INJ_RE.test(line))
-const tellsOrder = (line: string) => FU_RE.test(line) || INJECT_RE.test(line)
-const isAsked = (line: string) => tellsOrder(line) || PLAN_RE.test(line)
+const isInject = (w: Lexicon, line: string) => w.named(line) || (ROUND_RE.test(line) && !NOT_INJ_RE.test(line))
+const tellsOrder = (w: Lexicon, line: string) => FU_RE.test(line) || w.named(line)
+const isAsked = (w: Lexicon, line: string) => tellsOrder(w, line) || PLAN_RE.test(line)
 
 // 'N월 초 · 중 · 말'이 시작하는 날. 다른 글이거나 그때가 지났거나 넉 달 넘게 먼 글('12월에 적은 11월 초')이면 null
 const PARTS: Record<string, [first: string, last: string]> = { 초: ['01', '10'], 중: ['11', '20'], 말: ['21', '31'] }
@@ -71,9 +97,9 @@ function monthPartStart(visitDate: string, dateStr: string): string | null {
 // '약 5일 화요일 f/u'의 5일은 날 수다 → 줄 맨 앞일 때만 날짜로 본다. 요일이 안 맞으면 원본대로 읽는다
 const DAY_WEEKDAY_RE = /^(\d{1,2})\s{0,2}일\s{0,2}(?:\(\s{0,2}([월화수목금토일])(?:요일)?\s{0,2}\)|([월화수목금토일])요일|([월화수금토일])(?=\s|$))/
 const NEAR_RE = /\d\s*(?:주|일)\s*(?:일\s*)?뒤|일주\s*뒤|내일|모레/
-function readDayWeekday(visitDate: string, line: string): FuNext | null {
+function readDayWeekday(w: Lexicon, visitDate: string, line: string): FuNext | null {
   const told = line.match(DAY_WEEKDAY_RE)
-  if (!told || NEAR_RE.test(line) || !tellsOrder(line) || (!FU_RE.test(line) && HISTORY_RE.test(line))) return null
+  if (!told || NEAR_RE.test(line) || !tellsOrder(w, line) || (!FU_RE.test(line) && HISTORY_RE.test(line))) return null
   const weekday = told[2] ?? told[3] ?? told[4]
   const [year, month] = visitDate.split('-').map(Number)
   const inMonth = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}-${told[1].padStart(2, '0')}`
@@ -82,27 +108,27 @@ function readDayWeekday(visitDate: string, line: string): FuNext | null {
   return { dateStr: fmtY(day), sortDate: day, kind: COND_RE.test(line) ? '조건부' : '예정', evidence: line }
 }
 
-function readLine(visitDate: string, line: string): FuNext | null {
-  const exact = readDayWeekday(visitDate, line)
+function readLine(w: Lexicon, visitDate: string, line: string): FuNext | null {
+  const exact = readDayWeekday(w, visitDate, line)
   if (exact) return exact
   if (WEEK_AFTER_NEXT_RE.test(line)) {
     const week = dayAfter(visitDate, 7)
-    const read = week && parseFU(week, [line.replace(WEEK_AFTER_NEXT_RE, '다음')])
+    const read = week && w.parse(week, [line.replace(WEEK_AFTER_NEXT_RE, '다음')])
     return read && read.sortDate ? { ...read, evidence: line } : null
   }
   const text = line.replace(NEXT_WEEK_RE, '다음주')
-  const read = parseFU(visitDate, [text])
-  if (!read.dateStr || read.evidence !== text) return null // 아라간 회차(근거 글이 다르다)는 내원 전체로 따로 본다
+  const read = w.parse(visitDate, [text])
+  if (!read.dateStr || read.evidence !== text) return null // 주사 회차(근거 글이 다르다)는 내원 전체로 따로 본다
   if (PART_LABEL_RE.test(read.dateStr)) {
     // '11월 초부터 무릎 통증' · '10월 말 넘어짐'은 아픈 때를 적은 글이다
-    const aside = !isAsked(line) && !COMES_RE.test(line) && (ONSET_RE.test(line) || LIFE_RE.test(line))
+    const aside = !isAsked(w, line) && !COMES_RE.test(line) && (ONSET_RE.test(line) || LIFE_RE.test(line))
     if (aside || LAST_YEAR_RE.test(line) || !monthPartStart(visitDate, read.dateStr)) return null
   }
   return { ...read, evidence: line }
 }
 
-function readSpoken(visitDate: string, line: string): FuNext | null {
-  if (!tellsOrder(line)) return null
+function readSpoken(w: Lexicon, visitDate: string, line: string): FuNext | null {
+  if (!tellsOrder(w, line)) return null
   const text = line.replace(PAST_DAY_RE, ' ')
   const spoken = SPOKEN_DAYS.find(([re]) => re.test(text))
   const day = spoken && dayAfter(visitDate, spoken[1])
@@ -110,15 +136,15 @@ function readSpoken(visitDate: string, line: string): FuNext | null {
 }
 
 // 지난 일에서 센 날짜뿐인 줄: 그 말을 빼면 날짜가 없거나 달라진다
-function countsFromPast(visitDate: string, line: string): boolean {
+function countsFromPast(w: Lexicon, visitDate: string, line: string): boolean {
   if (!PAST_DAY_RE.test(line)) return false
   const rest = line.replace(PAST_DAY_RE, ' ')
-  const left = (readLine(visitDate, rest) ?? readSpoken(visitDate, rest))?.sortDate
-  return !left || (readLine(visitDate, line)?.sortDate ?? left) !== left
+  const left = (readLine(w, visitDate, rest) ?? readSpoken(w, visitDate, rest))?.sortDate
+  return !left || (readLine(w, visitDate, line)?.sortDate ?? left) !== left
 }
 
 // 명단 날짜로 쓰기 어려운 날짜 줄(다른 확실한 줄이 있을 때만 뒤로 뺀다)
-const isDoubtful = (visitDate: string, line: string) => countsFromPast(visitDate, line) || (LIFE_RE.test(line) && !tellsOrder(line))
+const isDoubtful = (w: Lexicon, visitDate: string, line: string) => countsFromPast(w, visitDate, line) || (LIFE_RE.test(line) && !tellsOrder(w, line))
 
 // '금요일 2차' · '12월 20일 MBB': 다시 오라는 말 없이 날짜와 주사만 적은 줄
 const DAY_HEAD_RE = /^(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|^\d{1,2}\s*월\s*\d{1,2}\s*일/
@@ -135,21 +161,21 @@ const PLAIN_WORDS_RE =
 const FAR_DAYS = 60
 // 마디('L4/5')를 먼저 빼야 부위 낱말('L4')에 잘리지 않는다
 const KNOWN_WORDS = [AGREED_RE, PLAIN_WORDS_RE, ...SITE_RULES.map(([re]) => new RegExp(re.source, 'gi')), new RegExp(INJECT_RE.source, 'gi'), SHOT_RE, PLAIN_WORDS_RE]
-const isPlainInject = (line: string) => !KNOWN_WORDS.reduce((text, re) => text.replace(re, ' '), line).trim()
-function readInjectDay(visitDate: string, line: string): FuNext | null {
-  const shot = isInject(line.replace(CARTILAGE_RE, ' ')) || (line.search(SHOT_RE) >= 0 && !THERAPY_RE.test(line))
+const isPlainInject = (w: Lexicon, line: string) => !w.known.reduce((text, re) => text.replace(re, ' '), line).trim()
+function readInjectDay(w: Lexicon, visitDate: string, line: string): FuNext | null {
+  const shot = isInject(w, line.replace(CARTILAGE_RE, ' ')) || (line.search(SHOT_RE) >= 0 && !THERAPY_RE.test(line))
   if (!shot || HISTORY_RE.test(line.replace(AGREED_RE, ' '))) return null
   const head = DAY_HEAD_RE.test(line)
-  if (!head && !LOOSE_DAY_RE.test(line)) return null
-  const read = parseFU(visitDate, [`${line} f/u`])
+  if (!head && !w.looseDay(line)) return null
+  const read = w.parse(visitDate, [`${line} f/u`])
   if (read.sortDate === null ? /^\d{1,2}\s*[/월]/.test(line) : read.sortDate <= visitDate) return null // 지난 날짜
-  if (!head || read.sortDate === null || !isPlainInject(line)) return undecided(line)
+  if (!head || read.sortDate === null || !isPlainInject(w, line)) return undecided(line)
   const day = read.sortDate
   const sameWeekday = /^[월화수목금토일]요일/.test(line) && weekdayOf(day) === weekdayOf(visitDate)
   // '금요일(12/11)'처럼 요일과 적은 날짜가 다르다
   const rest = `${line.replace(/(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일/, ' ')} f/u`.trim()
-  const other = parseFU(visitDate, [rest])
-  const written = other.evidence === rest ? other.sortDate : null // 아라간 회차로 센 날은 아니다
+  const other = w.parse(visitDate, [rest])
+  const written = other.evidence === rest ? other.sortDate : null // 주사 회차로 센 날은 아니다
   // 12월에 적은 '3월 5일 MBB'는 지난 3월 기록일 수 있다
   const lastYear = day.slice(0, 4) !== visitDate.slice(0, 4) && day > addDays(visitDate, FAR_DAYS) && !PLAN_RE.test(line)
   return sameWeekday || lastYear || (written !== null && written !== day) ? undecided(line) : { ...read, evidence: line }
@@ -157,31 +183,35 @@ function readInjectDay(visitDate: string, line: string): FuNext | null {
 
 // 물리치료 말만 있는 예약 0 · F/U 1 · 주사 2
 const THERAPY_RE = /(?<![A-Za-z])P\.?T(?![A-Za-z]|\/INR)|물리\s*치료|물치|견인|(?<!각)도수|충격파|ESWT|재활/i
-const isTherapyOrder = (next: FuNext) => THERAPY_RE.test(next.evidence) && !INJECT_RE.test(next.evidence)
-function rank(next: FuNext): 0 | 1 | 2 {
-  if (isTherapyOrder(next) && !FU_RE.test(next.evidence)) return 0
-  return visitKind({ next }) === '주사' ? 2 : 1
+const isTherapyOrder = (w: Lexicon, next: FuNext) => THERAPY_RE.test(next.evidence) && !w.named(next.evidence)
+function rank(w: Lexicon, next: FuNext): 0 | 1 | 2 {
+  if (isTherapyOrder(w, next) && !FU_RE.test(next.evidence)) return 0
+  return w.kind(next) === '주사' ? 2 : 1
 }
 
 // 확실한 예정들(날짜 차례) → 날짜 있는 조건부 → 날짜 미정 하나
-export function ordersOf(visit: Pick<ChartVisit, 'date' | 'lines'>): FuNext[] {
+type WrittenVisit = Pick<ChartVisit, 'date' | 'lines'>
+export const ordersOf = (visit: WrittenVisit, words: ChartWords = CHART_WORDS_DEFAULT): FuNext[] => readOrders(lexicon(words), visit)
+
+function readOrders(w: Lexicon, visit: WrittenVisit): FuNext[] {
   const lines = trimmed(visit.lines)
-  const written = lines.map((line) => readLine(visit.date, line)) // 원본이 읽는 줄
-  const added = lines.map((line, i) => (written[i] ? null : (readSpoken(visit.date, line) ?? readInjectDay(visit.date, line))))
+  const written = lines.map((line) => readLine(w, visit.date, line)) // 원본이 읽는 줄
+  const added = lines.map((line, i) => (written[i] ? null : (readSpoken(w, visit.date, line) ?? readInjectDay(w, visit.date, line))))
   const read = lines.map((_line, i) => written[i] ?? added[i]).filter((next) => next !== null)
 
   const dated = read.filter(isSure)
-  const plain = dated.filter((next) => !isDoubtful(visit.date, next.evidence))
+  const plain = dated.filter((next) => !isDoubtful(w, visit.date, next.evidence))
   const sure = plain.length ? plain : dated
-  const round = aragan(visit.date, lines)
+  const round = w.round(visit.date, lines)
   // 다음 회차를 직접 적었거나('금요일 2차'), 원본이 읽는 다른 날짜가 있으면 1주 뒤 2차주사를 보태지 않는다
-  const replacesRound = (next: FuNext) =>
-    (isInject(next.evidence) && ROUND_RE.test(next.evidence)) || (written.includes(next) && next.sortDate! >= addDays(visit.date, ARAGAN_OWN_DAYS))
-  if (round && !sure.some(replacesRound)) sure.push(round)
+  const replacesRound = (next: FuNext, day: string) =>
+    (isInject(w, next.evidence) && ROUND_RE.test(next.evidence)) ||
+    (written.includes(next) && next.sortDate! >= addDays(visit.date, ARAGAN_OWN_DAYS) && next.sortDate! >= addDays(day, -ROUND_NEAR_DAYS))
+  if (round && !sure.some((next) => replacesRound(next, round.sortDate!))) sure.push(round)
   const byDay = new Map<string, FuNext>()
   for (const next of sure) {
     const same = byDay.get(next.sortDate!)
-    if (!same || rank(next) > rank(same)) byDay.set(next.sortDate!, next)
+    if (!same || rank(w, next) > rank(w, same)) byDay.set(next.sortDate!, next)
   }
   const orders = [...byDay.values()].sort((a, b) => compareYmd(a.sortDate!, b.sortDate!))
   const hasSure = orders.length > 0
@@ -189,9 +219,9 @@ export function ordersOf(visit: Pick<ChartVisit, 'date' | 'lines'>): FuNext[] {
   if (cond) orders.push(cond)
 
   // '2주뒤 f/u' 옆의 '12/15 주사'처럼 같은 날을 또 적은 줄은 뺀다
-  const told = read.find((next) => next.sortDate === null && !isCond(next) && !byDay.has(parseFU(visit.date, [`${next.evidence} f/u`]).sortDate ?? ''))
+  const told = read.find((next) => next.sortDate === null && !isCond(next) && !byDay.has(w.parse(visit.date, [`${next.evidence} f/u`]).sortDate ?? ''))
   if (told) return [...orders, told]
-  const aside = plain.length ? lines.find((line) => countsFromPast(visit.date, line)) : undefined // 날짜로 쓰지 않은 '수술 2주뒤 f/u'
+  const aside = plain.length ? lines.find((line) => countsFromPast(w, visit.date, line)) : undefined // 날짜로 쓰지 않은 '수술 2주뒤 f/u'
   // 날짜 없이 앞날만 적은 줄. 확실한 날짜가 있으면 보태지 않고, 'dressing'처럼 오늘 한 일일 수 있는 말은 다른 지시가 없을 때만 쓴다
   const hint = hasSure ? undefined : lines.find((line) => NEXT_WORD_RE.test(line) && !COND_RE.test(line) && !ONGOING_RE.test(line) && !NOT_OURS_RE.test(line))
   const unread = aside ?? hint
@@ -209,12 +239,12 @@ const THERAPY_MAX = 20 // 빈칸 뺀 글자 수. 길면 진료를 다시 본 기
 const CARE_RE = /콘쥬란|프롤로|블럭|TFESI|수술|시술|제거|전원|의뢰|종결|종료/i
 const EARLY_DAYS = 3 // 치료 예약보다 이만큼 안에 먼저 치료를 받았으면 그 치료였을 수 있다
 
-const isCare = (line: string) => isInject(line) || INJ_RE.test(line.replace(/ESWT/gi, '')) || CARE_RE.test(line)
+const isCare = (w: Lexicon, line: string) => isInject(w, line) || INJ_RE.test(line.replace(/ESWT/gi, '')) || CARE_RE.test(line)
 // 그날 주사를 놓은 기록. '지난 주사 효과 좋음' · '11/20 MBB' · 'TPI 후 멍' · '주사 보류' · '연골 손상'은 아니다.
 // 헷갈리면 아닌 것으로 본다: 앞의 주사 예정이 지워지는 대신 날짜 미정에 남는다
 const NOT_GIVEN_RE =
   /지난|저번|이전|이후|어제|그제|그저께|며칠|작년|[일주달년월]\s*전|^\d{1,2}\s*[./]\s*\d{1,2}|\d\s*월\s*\d{1,2}\s*일|타\s*병원|타원|효과|호전|좋아|나아|양호|부작용|멍|부[음었]|취소|보류|거부|원함|원하|문의|고려|상담|설명|예정|예약|계획|필요|권[유함]|않|안\s*(?:함|했|하|맞|받)|맞[은고]|받[은고]|후(?!관절|지?\s*[내외]측|방|두)|뒤|부터/
-const isGiven = (line: string) => (isInject(line.replace(CARTILAGE_RE, ' ')) || line.search(SHOT_RE) >= 0) && !NOT_GIVEN_RE.test(line)
+const isGiven = (w: Lexicon, line: string) => (isInject(w, line.replace(CARTILAGE_RE, ' ')) || line.search(SHOT_RE) >= 0) && !NOT_GIVEN_RE.test(line)
 const monthDay = (ymd: string) => ymd.slice(5)
 const dueOf = (order: OpenOrder) => order.due ?? order.next.sortDate
 // 날짜가 있던 확실한 예정(먼저 다녀가 미정이 된 것도)
@@ -225,79 +255,80 @@ const byDue = (a: OpenOrder, b: OpenOrder) => compareYmd(dueOf(a) ?? '9', dueOf(
 function cameEarly(order: OpenOrder, visit: ChartVisit): OpenOrder {
   if (order.due !== undefined) return order
   const due = order.next.sortDate!
-  return { visit, due, next: undecided(`${order.next.evidence} → ${monthDay(due)} 예정 · ${monthDay(visit.date)}에 먼저 오심`) }
+  return { visit, due, written: order.visit.date, next: undecided(`${order.next.evidence} → ${monthDay(due)} 예정 · ${monthDay(visit.date)}에 먼저 오심`) }
 }
 
 // '12월 말 재방문'처럼 때만 있고 다시 오라는 말이 없는 글. 보이기는 하되 앞 예정을 바꾸지 않는다
-const isNote = (next: FuNext) => PART_LABEL_RE.test(next.dateStr) && !isAsked(next.evidence)
+const isNote = (w: Lexicon, next: FuNext) => PART_LABEL_RE.test(next.dateStr) && !isAsked(w, next.evidence)
 
 // 원본이 날짜는 못 읽어도 지시로 읽는 글: '추후 재내원' · '12월 말 f/u'
-function isPutOff({ visit, next }: OpenOrder): boolean {
-  const read = next.sortDate === null && !isCond(next) && !isNote(next) ? readLine(visit.date, next.evidence) : null
+function isPutOff(w: Lexicon, { visit, next }: OpenOrder): boolean {
+  const read = next.sortDate === null && !isCond(next) && !isNote(w, next) ? readLine(w, visit.date, next.evidence) : null
   return read !== null && read.sortDate === null
 }
 // 'f/u' · 'dressing'뿐인 글. 오늘 한 일일 수 있어 앞 예정이 남아 있으면 보태지 않는다
-const isBare = (order: OpenOrder) =>
-  isNote(order.next) || (order.next.sortDate === null && !isCond(order.next) && !isPutOff(order) && !NEXT_WORD_RE.test(order.next.evidence) && !isInject(order.next.evidence))
+const isBare = (w: Lexicon, order: OpenOrder) =>
+  isNote(w, order.next) ||
+  (order.next.sortDate === null && !isCond(order.next) && !isPutOff(w, order) && !NEXT_WORD_RE.test(order.next.evidence) && !isInject(w, order.next.evidence))
 
 // 그날 글: 새 지시(fresh)와 나머지 글에서 본 것
-function readDay(day: readonly ChartVisit[]) {
-  const fresh = day.flatMap((visit) => ordersOf(visit).map((next): OpenOrder => ({ visit, next })))
+function readDay(w: Lexicon, day: readonly ChartVisit[]) {
+  const fresh = day.flatMap((visit) => readOrders(w, visit).map((next): OpenOrder => ({ visit, next })))
   const used = new Set(fresh.map((order) => order.next.evidence))
   const rest = day.flatMap((visit) => trimmed(visit.lines)).filter((line) => !used.has(line))
   const treated = rest.some((line) => THERAPY_RE.test(line))
-  const care = rest.some(isCare)
-  const given = rest.some(isGiven)
+  const care = rest.some((line) => isCare(w, line))
+  const given = rest.some((line) => isGiven(w, line))
   const therapyOnly =
-    fresh.every(({ next }) => rank(next) === 0 || isNote(next)) && (treated || (fresh.some(({ next }) => rank(next) === 0) && !rest.length)) && !care && rest.join('').replace(/\s/g, '').length <= THERAPY_MAX
+    fresh.every(({ next }) => rank(w, next) === 0 || isNote(w, next)) && (treated || (fresh.some(({ next }) => rank(w, next) === 0) && !rest.length)) && !care && rest.join('').replace(/\s/g, '').length <= THERAPY_MAX
   return { fresh, treated, given, therapyOnly }
 }
 
 // 앞 예정 order를 새 날짜 next가 대신한다: 같거나 더 뒤이고 같은 종류. F/U는 주사 날짜로도, 주사는 그날 주사를 했으면 F/U 날짜로도 끝난다
-function replaces(next: FuNext, order: OpenOrder, given: boolean): boolean {
+function replaces(w: Lexicon, next: FuNext, order: OpenOrder, given: boolean): boolean {
   if (next.sortDate! < dueOf(order)!) return false
-  const [was, now] = [rank(order.next), rank(next)]
+  const [was, now] = [rank(w, order.next), rank(w, next)]
   return was === 0 ? now === 0 : was === 1 ? now >= 1 : now === 2 || (now === 1 && given)
 }
 
-function nextOpen(open: readonly OpenOrder[], day: readonly ChartVisit[]): OpenOrder[] {
+function nextOpen(w: Lexicon, open: readonly OpenOrder[], day: readonly ChartVisit[]): OpenOrder[] {
   const visit = day[0]
-  const { fresh, treated, given, therapyOnly } = readDay(day)
+  const { fresh, treated, given, therapyOnly } = readDay(w, day)
   const left = open.filter((order) => (dueOf(order) ?? '9') > visit.date)
   if (!left.length) return fresh
   const met = open.some((order) => isPlanned(order) && dueOf(order)! <= visit.date) // 앞 예정 하나로 오셨다
   const sure = fresh.filter((order) => isSure(order.next))
-  const doctor = fresh.filter((order) => rank(order.next) > 0)
+  const doctor = fresh.filter((order) => rank(w, order.next) > 0)
   const newDate = doctor.some((order) => isSure(order.next))
-  const newText = doctor.some((order) => order.next.sortDate === null && !isCond(order.next) && !isBare(order))
-  const putOff = !newDate && doctor.some(isPutOff) // 날짜 대신 '추후 재내원'으로 바꿔 적었다
-  const nearest = left.filter((order) => isPlanned(order) && rank(order.next) > 0).sort(byDue)[0]
+  const newText = doctor.some((order) => order.next.sortDate === null && !isCond(order.next) && !isBare(w, order))
+  const putOff = !newDate && doctor.some((order) => isPutOff(w, order)) // 날짜 대신 '추후 재내원'으로 바꿔 적었다
+  const nearest = left.filter((order) => isPlanned(order) && rank(w, order.next) > 0).sort(byDue)[0]
 
   const kept = left.flatMap((order): OpenOrder[] => {
     const due = dueOf(order)
     if (isPlanned(order) && due !== null) {
-      if (sure.some(({ next }) => replaces(next, order, given))) return []
-      if (rank(order.next) === 0 || therapyOnly) {
-        return [treated && isTherapyOrder(order.next) && due <= addDays(visit.date, EARLY_DAYS) ? cameEarly(order, visit) : order]
+      if (sure.some(({ next }) => replaces(w, next, order, given))) return []
+      if (rank(w, order.next) === 0 || therapyOnly) {
+        return [treated && isTherapyOrder(w, order.next) && due <= addDays(visit.date, EARLY_DAYS) ? cameEarly(order, visit) : order]
       }
       if (met || sure.some(({ next }) => next.sortDate === due)) return [order]
       if (putOff) return []
       return [newDate || order === nearest ? cameEarly(order, visit) : order]
     }
-    if (therapyOnly) return rank(order.next) === 0 && fresh.length ? [] : [order]
+    if (therapyOnly) return rank(w, order.next) === 0 && fresh.length ? [] : [order]
     if (isCond(order.next)) return fresh.length || due === null ? [] : [order]
     // 'f/u' 뒤에 또 'f/u'. '12월 말 재방문'은 새로 적은 때로만 바뀐다
-    if (isBare(order) && doctor.some((later) => (isNote(order.next) ? isNote(later.next) : isBare(later)))) return []
+    if (isBare(w, order) && doctor.some((later) => (isNote(w, order.next) ? isNote(w, later.next) : isBare(w, later)))) return []
     const start = monthPartStart(order.visit.date, order.next.dateStr)
-    if (start) return start <= visit.date || newText || sure.some(({ next }) => rank(next) > 0 && next.sortDate! >= start) ? [] : [order]
+    if (start) return start <= visit.date || newText || sure.some(({ next }) => rank(w, next) > 0 && next.sortDate! >= start) ? [] : [order]
     return newDate || newText ? [] : [order]
   })
-  const known = kept.some((order) => rank(order.next) > 0 && (isPlanned(order) || (!isCond(order.next) && (!isBare(order) || isNote(order.next)))))
-  return known ? [...kept, ...fresh.filter((order) => !isBare(order) || isNote(order.next))] : [...kept, ...fresh]
+  const known = kept.some((order) => rank(w, order.next) > 0 && (isPlanned(order) || (!isCond(order.next) && (!isBare(w, order) || isNote(w, order.next)))))
+  return known ? [...kept, ...fresh.filter((order) => !isBare(w, order) || isNote(w, order.next))] : [...kept, ...fresh]
 }
 
-// 차트번호 → 남은 예정(날짜 차례, 미정은 뒤). visits는 prepareSchedule이 준 날짜 → 내원번호 차례. 같은 날 접수가 둘이면 합쳐서 본다
-export function openOrders(visits: readonly ChartVisit[]): Map<string, OpenOrder[]> {
+// 차트번호 → 온 날마다의 내원(날짜 차례). visits는 prepareSchedule이 준 날짜 → 내원번호 차례. 같은 날 접수가 둘이면 합쳐서 본다
+function chartDays(visits: readonly ChartVisit[]): Map<string, ChartVisit[][]> {
   const charts = new Map<string, ChartVisit[][]>()
   for (const visit of visits) {
     const days = charts.get(visit.chart) ?? []
@@ -306,22 +337,63 @@ export function openOrders(visits: readonly ChartVisit[]): Map<string, OpenOrder
     if (last && last[0].date === visit.date) last.push(visit)
     else days.push([visit])
   }
-  const all = new Map<string, OpenOrder[]>()
-  for (const [chart, days] of charts) {
-    const orders = days.reduce(nextOpen, [] as OpenOrder[])
-    all.set(chart, [...orders].sort((a, b) => Number(a.next.sortDate === null) - Number(b.next.sortDate === null) || byDue(a, b)))
+  return charts
+}
+
+// 한 환자의 남은 예정(날짜 차례, 미정은 뒤)
+function remaining(w: Lexicon, days: readonly ChartVisit[][]): OpenOrder[] {
+  const orders = days.reduce((open, day) => nextOpen(w, open, day), [] as OpenOrder[])
+  return [...orders].sort((a, b) => Number(a.next.sortDate === null) - Number(b.next.sortDate === null) || byDue(a, b))
+}
+
+// 차트번호 → 남은 예정
+export function openOrders(visits: readonly ChartVisit[], words: ChartWords = CHART_WORDS_DEFAULT): Map<string, OpenOrder[]> {
+  const w = lexicon(words)
+  return new Map([...chartDays(visits)].map(([chart, days]) => [chart, remaining(w, days)]))
+}
+
+// 온 날(date)의 글까지 보고 남은 확실한 예정. until은 그다음 오신 날(없으면 null): 그사이의 예정은 이때 남은 것이 전부다.
+// 예정 인원(expect.ts)이 '그날 아침까지 남아 있던 예정'을 이것으로 센다. written은 예정을 적은 날
+export type OpenPlan = { day: string; written: string; kind: 'therapy' | 'visit' | 'inject' }
+export type PlanStep = { date: string; until: string | null; plans: OpenPlan[] }
+const PLAN_KINDS = ['therapy', 'visit', 'inject'] as const
+
+// 환자 · 온 날마다 하나(남은 것이 없는 날은 뺀다)
+export function planSteps(visits: readonly ChartVisit[], words: ChartWords = CHART_WORDS_DEFAULT): PlanStep[] {
+  const w = lexicon(words)
+  const steps: PlanStep[] = []
+  for (const days of chartDays(visits).values()) {
+    let open: OpenOrder[] = []
+    days.forEach((day, i) => {
+      open = nextOpen(w, open, day)
+      const plans = open.filter(({ next }) => isSure(next)).map(({ visit, next }): OpenPlan => ({ day: next.sortDate!, written: visit.date, kind: PLAN_KINDS[rank(w, next)] }))
+      if (plans.length) steps.push({ date: day[0].date, until: days[i + 1]?.[0].date ?? null, plans })
+    })
   }
-  return all
+  return steps
+}
+
+// since 앞의 내원에서 온 것은 오늘 이후의 확실한 예정만 남긴다(AC-14905.2). 앞에 적은 예정을 since 뒤에 먼저 다녀가셨으면 그 예정일이 오늘 이후일 때만이다.
+// 그래서 아무것도 안 남으면 since부터의 내원만으로 본 날짜 미정을 쓴다: 최근 내원만 읽은 명단에 보이던 분이 사라지지 않게
+function remainingSince(w: Lexicon, days: readonly ChartVisit[][], today: string, since: string): OpenOrder[] {
+  const orders = remaining(w, days)
+  const isAhead = (order: OpenOrder) => isPlanned(order) && dueOf(order)! >= today
+  const kept = orders.filter((order) => (order.visit.date >= since ? (order.written ?? since) >= since || isAhead(order) : isSure(order.next) && isAhead(order)))
+  if (kept.length || !orders.length) return kept
+  const recent = days.filter((day) => day[0].date >= since)
+  return remaining(w, recent).filter((order) => order.next.sortDate === null)
 }
 
 // 명단 줄은 예정 날짜마다 하나(같은 날은 확실한 것 → 주사 → F/U → 치료 예약, 같으면 나중에 적은 것), 날짜 미정은 환자마다 하나.
 // 날짜 미정은 앞으로 남은 확실한 예정이 없을 때만 보이고, 먼저 다녀간 예정은 늘 보인다(그 예정 전에 확인해야 한다).
 // 둘 다 원본 prepareSchedule의 latest와 같은 모양이라 scheduleRows · undecidedRows가 그대로 읽는다
 type Picked = Record<string, ChartVisit>
-export function pickOrders(visits: readonly ChartVisit[], today: string): { dated: Picked; undecided: Picked } {
+export function pickOrders(visits: readonly ChartVisit[], today: string, words: ChartWords = CHART_WORDS_DEFAULT, since = ''): { dated: Picked; undecided: Picked } {
+  const w = lexicon(words)
   const picked: { dated: Picked; undecided: Picked } = { dated: Object.create(null), undecided: Object.create(null) }
-  const weight = (next: FuNext) => (isCond(next) ? 0 : 3) + rank(next)
-  for (const [chart, orders] of openOrders(visits)) {
+  const weight = (next: FuNext) => (isCond(next) ? 0 : 3) + rank(w, next)
+  for (const [chart, days] of chartDays(visits)) {
+    const orders = remainingSince(w, days, today, since)
     for (const { visit, next } of orders) {
       if (next.sortDate === null) continue
       const key = `${chart}|${next.sortDate}`
@@ -330,7 +402,7 @@ export function pickOrders(visits: readonly ChartVisit[], today: string): { date
     const ahead = orders.some(({ next }) => isSure(next) && next.sortDate! >= today)
     const unsure = orders.filter((order) => order.next.sortDate === null)
     const early = unsure.find((order) => order.due !== undefined)
-    const shown = early ?? (ahead ? undefined : (unsure.findLast((order) => rank(order.next) > 0) ?? unsure[unsure.length - 1]))
+    const shown = early ?? (ahead ? undefined : (unsure.findLast((order) => rank(w, order.next) > 0) ?? unsure[unsure.length - 1]))
     if (shown) picked.undecided[chart] = { ...shown.visit, next: shown.next }
   }
   return picked
