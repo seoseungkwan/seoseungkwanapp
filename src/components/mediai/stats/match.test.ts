@@ -38,6 +38,36 @@ const none = (word: string, josa = '은') => ({ kind: 'say', text: `‘${word}�
 const several = (word: string, names: string[]) => ({ kind: 'say', text: [`‘${word}’에 맞는 것이 여럿이에요. 이 가운데 하나로 다시 물어봐 주세요.`, ...names.map((one) => `· ${one}`)].join('\n') })
 const dim = (id: ItemId, why: 'rx' | 'doc') => ({ kind: 'say', text: dimText(itemOf(id), why) })
 
+describe('AC-13503.3 없는 말 다음 줄에 고른 통계를 알린다', () => {
+  const again = (word: string, josa: string, how: string) => ({ kind: 'say', text: `${none(word, josa).text}\n그 말을 빼고 이렇게 물어보시면 돼요: ${how}` })
+  const own = (words: string[], model: CardModel, id: ItemId, names = NAMES) => lookOf(words, model, itemOf(id), names, true, true)
+
+  it('AC-13503.3: 자기 병원 하나를 물었으면 다음 줄에 그 통계 이름을 적고, 아니면 적지 않는다', () => {
+    expect(own(['신화'], PLAIN, 'c18')).toEqual(again('신화', '는', '신환 수'))
+    expect(own(['화요일', '신화'], DAYS, 'c8')).toEqual(again('신화', '는', '무슨 요일에 매출이 많나요?'))
+    expect(own(['대한약풍'], PLAIN, 'c18', namesOf({ codes: { 'code:X': '대한약품 포도당' } }))).toEqual(again('대한약풍', '은', '신환 수'))
+    expect(lookOf(['신화'], PLAIN, itemOf('c18'), NAMES)).toEqual(none('신화', '는'))
+  })
+
+  it('AC-13503.3: 총매출·하루 평균만 날짜를 함께 적는다(날짜가 없으면 언제인지 되묻는다)', () => {
+    expect(own(['신화'], PLAIN, 'c1')).toEqual(again('신화', '는', '지난달 총매출·하루 평균'))
+  })
+
+  it('AC-13503.3: 병원 이름 꼴이면 자기 병원을 물은 글이라도 적지 않는다', () => {
+    for (const word of ['노원의원', '하늘병원', '한빛클리닉', '가람정형외과', '마루통증의학과', '노원의원점']) {
+      const found = own([word], PLAIN, 'c18')
+      expect([word, found]).toEqual([word, { kind: 'say', text: expect.stringMatching(/이 병원 통계에 없어요\.[^\n]*$/) }])
+      expect([word, strangerOf([word])]).toEqual([word, found])
+    }
+  })
+
+  it('AC-13503.3: 여럿에 맞는 말 · 나눌 수 없는 통계의 글에는 적지 않는다', () => {
+    expect(own(['도수'], BY_CODE, 'c22')).toEqual(several('도수', ['도수치료 30분', '도수치료 20분']))
+    expect(own(['나래봄'], PLAIN, 'c102')).toEqual(dim('c102', 'doc'))
+    expect(own(['도수'], PLAIN, 'c102')).toEqual(dim('c102', 'rx'))
+  })
+})
+
 describe('AC-13503.3 표의 줄 이름', () => {
   it('AC-13503.3: 맞출 말이 없으면 카드 통째다', () => {
     expect(lookOf([], DAYS, itemOf('c8'), NAMES)).toEqual(look({}))

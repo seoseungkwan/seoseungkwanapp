@@ -55,7 +55,8 @@ async function partOf(load: Load, hospital: AskHospital, { ask, item, spec, when
     if (look === null) {
       codes = true
       const names = await named({ full: true, codes })
-      look = lookOf(ask.words, model, item, names.data, names.saved !== 'none') ?? say(WHY_LONG['저장 안 됨']) // 이름을 찾을 저장본이 없다
+      const own = ask.hospitals.length === 1 && hospital.mine
+      look = lookOf(ask.words, model, item, names.data, names.saved !== 'none', own) ?? say(WHY_LONG['저장 안 됨']) // 이름을 찾을 저장본이 없다
     }
     if ('kind' in look) return look
   }

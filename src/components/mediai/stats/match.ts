@@ -27,7 +27,11 @@ const NO_CODE: ReadonlySet<ItemId> = new Set(['c88', 'c52'])
 // ── 정해 둔 글(requirements '화면 글자') ─────────────────────
 
 const say = (text: string): Say => ({ kind: 'say', text })
-const noWord = (word: string) => say(`${topic(word)} 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`)
+/** 고른 통계를 다시 묻는 글. c1만 날짜가 없으면 언제인지 되물으니 함께 적는다 */
+const againOf = ({ id, title }: BoardItem) => `그 말을 빼고 이렇게 물어보시면 돼요: ${id === 'c1' ? `지난달 ${title}` : title}`
+/** 없는 말. again을 주면 다음 줄에 그 통계로 다시 묻게 한다. 병원 이름 꼴이면 그 병원을 물은 것이라 권하지 않는다 */
+const noWord = (word: string, again: BoardItem | null = null) =>
+  say([`${topic(word)} 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`, ...(again === null || isStranger(word) ? [] : [againOf(again)])].join('\n'))
 const pickOne = (word: string, names: readonly string[]) =>
   say([`‘${word}’에 맞는 것이 여럿이에요. 이 가운데 하나로 다시 물어봐 주세요.`, ...[...new Set(names)].slice(0, MOST).map((name) => `· ${name}`)].join('\n'))
 
@@ -195,9 +199,11 @@ function doctorRows({ name }: Doctor, { rows }: Known): string[] {
 
 /**
  * 남은 말 모두 → 카드를 보는 눈, 또는 정해 둔 글. model = 아무것도 거르지 않은 카드.
- * last가 아니면 아직 읽을 자료(원장님 목록 · 처방 이름표)가 남은 것이라, 못 맞췄거나 여럿에 맞은 말이 있을 때 null이다
+ * last가 아니면 아직 읽을 자료(원장님 목록 · 처방 이름표)가 남은 것이라, 못 맞췄거나 여럿에 맞은 말이 있을 때 null이다.
+ * own = 자기 병원 하나를 물은 글. 그때만 없는 말 다음 줄에 이 통계를 권한다(다른 병원을 물은 사람에게 자기 병원 숫자를 권하지 않는다)
  */
-export function lookOf(words: readonly string[], model: CardModel, item: BoardItem, names: Names, last = true): Look | Say | null {
+export function lookOf(words: readonly string[], model: CardModel, item: BoardItem, names: Names, last = true, own = false): Look | Say | null {
+  const again = own ? item : null
   const known = knownOf(model, item, names)
   const heard: Look['heard'] = []
   const found: { word: string; hit: Hit }[] = []
@@ -212,11 +218,11 @@ export function lookOf(words: readonly string[], model: CardModel, item: BoardIt
         continue
       }
       const near = nearTo(word, known)
-      if (near.length === 0) return noWord(word)
+      if (near.length === 0) return noWord(word, again)
       if (near.length > 1) return pickOne(word, near)
       heard.push({ from: word, to: near[0]! })
       hits = find(near[0]!, known)
-      if (hits.length === 0) return noWord(word) // 고친 말이 이름의 앞부분뿐이다(대한약품 → 대한약품 포도당)
+      if (hits.length === 0) return noWord(word, again) // 고친 말이 이름의 앞부분뿐이다(대한약품 → 대한약품 포도당)
     }
     if (hits.length !== 1) return pickOne(word, hits.map(labelOf))
     found.push({ word, hit: hits[0]! })

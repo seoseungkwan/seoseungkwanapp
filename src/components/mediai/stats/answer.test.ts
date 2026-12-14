@@ -12,6 +12,7 @@ import { readNumbers } from '@/lib/mediai/numbers/read'
 import type { AskHospital } from '@/lib/mediai/numbers/types'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { BoardCtx, ItemId } from '@/types/statsBoard'
+import { readDx } from '../dx/read'
 import { createAnswer } from './answer'
 import type { LoadReads } from './load'
 import { readStats } from './read'
@@ -83,6 +84,8 @@ const askOf = (card: ItemId, more: Partial<StatsAsk> = {}): StatsAsk => ({
   ...more,
 })
 const none = (word: string, josa = '은') => `‘${word}’${josa} 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`
+/** 자기 병원 하나를 물었으면 없는 말 다음 줄에 고른 통계를 알린다 */
+const again = (word: string, josa: string, how: string) => `${none(word, josa)}\n그 말을 빼고 이렇게 물어보시면 돼요: ${how}`
 const FAILED = '숫자를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
 const NO_DATES = '날짜를 적지 않아 지난달로 답했어요.'
 const ON_DATES = '하루나 한 주처럼 고른 날짜로는 원장님 한 분이나 처방 하나만 따로 셀 수 없어요. 지난달이나 최근 30일처럼 다시 물어봐 주세요.'
@@ -160,7 +163,7 @@ describe('AC-13503.3 질문 글 → 답 글', () => {
     expect(lines.slice(1, 2)).toEqual(['원장님별 신환'])
     expect(lines.filter((line) => /^이나래: .*9명/.test(line))).toHaveLength(1)
     expect(lines.filter((line) => /^도담결/.test(line))).toEqual([])
-    expect(await tell('지난달 이원장님 신환 몇 명')).toEqual({ text: none('이원장'), found: null })
+    expect(await tell('지난달 이원장님 신환 몇 명')).toEqual({ text: again('이원장', '은', '원장님별 신환'), found: null })
   }, SLOW)
 
   it('AC-13503.3: 치료 이름은 그 줄이거나 그 처방만의 숫자다', async () => {
@@ -173,12 +176,45 @@ describe('AC-13503.3 질문 글 → 답 글', () => {
 
   it('AC-13503.3: 어디에도 없는 말이면 숫자 없이 없는 말이라는 글 하나이고 찾은 곳이 없다', async () => {
     // 뒤 글은 질문 읽기가 '신환'의 오타로 보는 글이다. 병원 이름일 수 있어 신환 줄로 답하지 않는다
-    for (const question of ['지난달 신화 요일별 매출', '지난달 신화 환자가 머문 시간']) expect([question, await tell(question)]).toEqual([question, { text: none('신화', '는'), found: null }])
-    expect(await tell('지난달 나래 원장님별 매출')).toEqual({ text: none('나래', '는'), found: null })
+    for (const [question, how] of [['지난달 신화 요일별 매출', '무슨 요일에 매출이 많나요?'], ['지난달 신화 환자가 머문 시간', '환자가 머문 시간']] as const) expect([question, await tell(question)]).toEqual([question, { text: again('신화', '는', how), found: null }])
+    expect(await tell('지난달 나래 원장님별 매출')).toEqual({ text: again('나래', '는', '원장님별 환자·매출'), found: null })
     const answer = createAnswer(fake([many]).reads)
-    for (const { id } of BOARD_ITEMS.filter((item) => item.id !== 'c92')) {
-      expect([id, await answer(askOf(id, { days: null, words: ['신화'] }), TEST_TODAY)]).toEqual([id, { text: none('신화', '는'), found: null }])
+    for (const { id, title } of BOARD_ITEMS.filter((item) => item.id !== 'c92')) {
+      expect([id, await answer(askOf(id, { days: null, words: ['신화'] }), TEST_TODAY)]).toEqual([id, { text: again('신화', '는', id === 'c1' ? `지난달 ${title}` : title), found: null }])
     }
+  }, SLOW)
+
+  it('AC-13503.3: 안내한 글을 그대로 다시 물으면 89개 모두 답이 나온다(그 통계이거나 다섯 숫자)', async () => {
+    const others = [twin('h-noon', '지어낸 노을의원'), twin('h-duna', '지어낸 두나의원')].map(hospitalOf)
+    const answer = createAnswer(fake([many]).reads)
+    const seen: ItemId[] = []
+    for (const { id } of BOARD_ITEMS) {
+      const told = await answer(askOf(id, { days: null, words: ['신화'] }), TEST_TODAY)
+      const how = told!.text.split('\n그 말을 빼고 이렇게 물어보시면 돼요: ')[1]!
+      for (const hospitals of [[hospitalOf(many)], [...others, hospitalOf(many)]]) {
+        const known = { today: TEST_TODAY, hospitals }
+        const first = readNumbers(how, known)
+        if (first?.kind === 'ask') {
+          expect([id, first.hospitals.map((one) => one.id)]).toEqual([id, [many.hospital.id]])
+          continue
+        }
+        expect([id, readDx(how)]).toEqual([id, null])
+        const read = readStats(how, { ...known, isAdmin: true, why: first?.why ?? null })
+        expect([id, read]).toEqual([id, expect.objectContaining({ kind: 'stats', card: id, hospitals: [hospitalOf(many)], words: [] })])
+        if (read?.kind === 'stats') expect([id, (await answer(read, TEST_TODAY))!.found]).toEqual([id, `통계 탭 ‘${itemById(id)!.title}’`])
+      }
+      seen.push(id)
+    }
+    expect(seen).toHaveLength(89)
+  }, SLOW)
+
+  it('AC-13503.3: 다른 병원이나 여러 병원을 물었으면 자기 병원 통계를 권하지 않는다', async () => {
+    const other = twin('h-noon', '지어낸 노을의원')
+    const answer = createAnswer(fake([many, other]).reads)
+    for (const clinics of [[other], [many, other]]) {
+      expect(await answer(askOf('c18', { hospitals: clinics.map(hospitalOf), words: ['신화'] }), TEST_TODAY)).toEqual({ text: none('신화', '는'), found: null })
+    }
+    expect(await tell('노을의원 지난달 신화 요일별 매출', [many, other])).toEqual({ text: none('신화', '는'), found: null })
   }, SLOW)
 
   it('AC-13503.3: 모르는 병원 이름이면 자료를 읽지도 않고 없는 말이다. 다른 병원이나 자기 병원 숫자로 답하지 않는다', async () => {
@@ -332,7 +368,7 @@ describe('AC-13503.2 원장님 · 처방으로 나눈 숫자', () => {
     // 달로 다시 물어도 나눌 수 없는 통계면 다시 묻게 하지 않는다
     for (const id of ['c11', 'c10', 'c4'] as const) expect([id, await week(id, '나래봄')]).toEqual([id, { text: dimText(itemById(id)!, 'doc'), found: null }])
     for (const word of ['도수', 'MT200']) expect([word, await week('c3', word)]).toEqual([word, { text: dimText(itemById('c3')!, 'rx'), found: null }])
-    expect(await week('c8', '신화')).toEqual({ text: none('신화', '는'), found: null })
+    expect(await week('c8', '신화')).toEqual({ text: again('신화', '는', '무슨 요일에 매출이 많나요?'), found: null })
     expect((await week('c8', '화요일'))!.text.split('\n').slice(0, 3)).toEqual(['지어낸 가온의원 · 11월 3일 ~ 11월 12일', '무슨 요일에 매출이 많나요?', expect.stringMatching(/^화: 매출 /)])
   }, SLOW)
 
