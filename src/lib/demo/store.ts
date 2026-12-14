@@ -3,7 +3,7 @@ import type { DemoDb, DemoWorld, Row, TableRule } from './types'
 
 // 체험 저장소(specs/demo design.md 4절): 표 이름 → 줄. 처음 줄은 자료 묶음이 주고(처음 읽을 때 한 번 만든다), 더한 · 고친 · 지운 줄만
 // 이 창의 sessionStorage에 적어 새로 고쳐도 남긴다. 창을 닫으면 사라지고 어디로도 나가지 않는다.
-// DB의 default · updated_at · 겹침 열쇠(23505) · 묶인 줄 지우기를 흉내 낸다
+// DB의 default · updated_at · 겹침 열쇠(23505) · 묶인 줄 지우기 · 쓰는 중이면 막기(23503) · 트리거를 흉내 낸다
 
 /** DB 오류 흉내. code는 Postgres 번호(23505 · 42501 · 54000 등)이고 화면 저장 파일이 이 번호를 본다 */
 export class DemoError extends Error {
@@ -127,11 +127,12 @@ export function createStore(parts: {
     return made
   }
 
-  /** 겹침을 먼저 보고(하나라도 겹치면 아무것도 안 바꿈) 줄들을 바꾼다 */
-  function commit(name: string, changes: ReadonlyMap<string, Row>): Row[] {
+  /** 트리거(before)와 겹침을 먼저 보고(하나라도 걸리면 아무것도 안 바꿈) 줄들을 바꾼 뒤 after를 부른다 */
+  function commit(name: string, given: ReadonlyMap<string, Row>): Row[] {
     const table = open(name)
-    const { conflict } = ruleOf(name)
-    for (const columns of conflict ? [keyOf(name), conflict] : [keyOf(name)]) {
+    const { conflict, unique = [], before, after } = ruleOf(name)
+    const changes = before ? new Map([...given].map(([slot, row]) => [slot, before(row, table.rows.get(slot) ?? null, store, world)])) : given
+    for (const columns of [keyOf(name), ...(conflict ? [conflict] : []), ...unique]) {
       const taken = new Set<string>()
       for (const [slot, row] of table.rows) {
         const value = changes.has(slot) ? null : valueKey(row, columns)
@@ -143,13 +144,16 @@ export function createStore(parts: {
         if (value !== null) taken.add(value)
       }
     }
+    const olds = after ? [...changes.keys()].map((slot) => table.rows.get(slot) ?? null) : []
     for (const [slot, row] of changes) {
       Object.freeze(row)
       table.rows.set(slot, row)
       table.changed[slot] = row
     }
     if (changes.size > 0) keeper.write(name, table.changed)
-    return [...changes.values()]
+    const rows = [...changes.values()]
+    if (after) rows.forEach((row, i) => after({ now: row, old: olds[i] }, store, world))
+    return rows
   }
 
   const filled = (table: string, row: Row): Row => {
@@ -206,15 +210,20 @@ export function createStore(parts: {
       const table = open(name)
       const hits = [...table.rows].filter(([, row]) => match(row))
       if (hits.length === 0) return []
+      const { cascade = [], restrict = [], after } = ruleOf(name)
+      // 지운 줄의 id(없으면 첫 열쇠 칸)를 가리키는 줄들
+      const ids = new Set(hits.map(([, row]) => row.id ?? row[keyOf(name)[0]]))
+      for (const { table: user, column } of restrict) {
+        if (store.rows(user).some((row) => ids.has(row[column]))) throw new DemoError('23503', `update or delete on table "${name}" violates foreign key constraint on table "${user}"`)
+      }
       for (const [slot] of hits) {
         table.rows.delete(slot)
         if (slot.startsWith('n:')) delete table.changed[slot]
         else table.changed[slot] = null
       }
       keeper.write(name, table.changed)
-      // 묶인 줄: 지운 줄의 id(없으면 첫 열쇠 칸)를 가리키는 줄
-      const ids = new Set(hits.map(([, row]) => row.id ?? row[keyOf(name)[0]]))
-      for (const { table: child, column } of ruleOf(name).cascade ?? []) store.remove(child, (row) => ids.has(row[column]))
+      for (const { table: child, column } of cascade) store.remove(child, (row) => ids.has(row[column]))
+      if (after) for (const [, row] of hits) after({ now: null, old: row }, store, world)
       return hits.map(([, row]) => row)
     },
 

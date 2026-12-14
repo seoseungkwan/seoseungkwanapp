@@ -237,3 +237,80 @@ describe('AC-14004.1 묶음 모으기', () => {
     expect(() => collectPacks(PACKS, makeWorld(TODAY))).not.toThrow()
   })
 })
+
+describe('AC-14004.1 DB 규칙 흉내: 쓰는 중이면 못 지움 · 둘째 겹침 열쇠 · 트리거', () => {
+  const rulesPack: DemoPack = {
+    tables: () => ({
+      cats: [
+        { id: 'k1', name: '주사제' },
+        { id: 'k2', name: '소모품' },
+      ],
+      items: [{ id: 'i1', cat_id: 'k1', code: 'A1', name: '가상주사액', qty: 3 }],
+      moves: [],
+    }),
+    rules: {
+      cats: { restrict: [{ table: 'items', column: 'cat_id' }] },
+      items: {
+        conflict: ['hospital_id', 'name'],
+        unique: [['hospital_id', 'code']],
+        before: (row, old) => {
+          if (Number(row.qty) < 0) throw new DemoError('23514', 'qty')
+          return { ...row, changes: old === null ? 0 : Number(old.changes ?? 0) + 1 }
+        },
+      },
+      moves: {
+        after: ({ now, old }, db) => {
+          const id = (now ?? old)?.item_id
+          const by = Number(now?.qty ?? 0) - Number(old?.qty ?? 0)
+          db.update('items', (row) => row.id === id, { qty: Number(db.rows('items').find((row) => row.id === id)?.qty) + by })
+        },
+      },
+    },
+  }
+  const start = () => {
+    const world = makeWorld(TODAY)
+    const parts = collectPacks([rulesPack], world)
+    return createStore({ world, tables: parts.tables, rules: parts.rules, keeper: openKeeper(null, TODAY) })
+  }
+  const codeOf = (work: () => unknown) => {
+    try {
+      work()
+    } catch (error) {
+      return error instanceof DemoError ? error.code : error
+    }
+    return null
+  }
+
+  it('AC-14004.1: 다른 줄이 쓰는 줄은 23503으로 막고 아무것도 지우지 않는다', () => {
+    const db = start()
+    expect(codeOf(() => db.remove('cats', () => true))).toBe('23503')
+    expect(db.rows('cats')).toHaveLength(2)
+    expect(codeOf(() => db.remove('cats', (row) => row.id === 'k2'))).toBeNull()
+    expect(db.rows('cats').map((row) => row.id)).toEqual(['k1'])
+  })
+
+  it('AC-14004.1: 둘째 겹침 열쇠도 23505다', () => {
+    const db = start()
+    expect(codeOf(() => db.insert('items', [{ name: '다른 이름', code: 'A1' }]))).toBe('23505')
+    expect(codeOf(() => db.insert('items', [{ name: '다른 이름', code: 'A2', qty: 1 }]))).toBeNull()
+  })
+
+  it('AC-14004.1: before는 넣고 고칠 때 줄을 바꾸거나 막고, 막으면 하나도 안 바뀐다', () => {
+    const db = start()
+    expect(db.update('items', () => true, { qty: 5 })[0]).toMatchObject({ qty: 5, changes: 1 })
+    expect(codeOf(() => db.update('items', () => true, { qty: -1 }))).toBe('23514')
+    expect(db.rows('items')[0]).toMatchObject({ qty: 5, changes: 1 })
+    expect(db.upsert('items', [{ name: '가상주사액', qty: 7 }], { on: ['hospital_id', 'name'], ignore: false })[0]).toMatchObject({ qty: 7, changes: 2 })
+  })
+
+  it('AC-14004.1: after는 넣기 · 고치기 · 지우기 뒤에 다른 표를 고친다', () => {
+    const db = start()
+    const qty = () => db.rows('items')[0].qty
+    const [move] = db.insert('moves', [{ item_id: 'i1', qty: 10 }])
+    expect(qty()).toBe(13)
+    db.update('moves', (row) => row.id === move.id, { qty: 4 })
+    expect(qty()).toBe(7)
+    db.remove('moves', (row) => row.id === move.id)
+    expect(qty()).toBe(3)
+  })
+})

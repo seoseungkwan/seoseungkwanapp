@@ -113,8 +113,16 @@ export type TableRule = {
   defaults?: (w: DemoWorld) => Row
   /** 고칠 때 늘 새로 적는 칸(예: updated_at) */
   touch?: readonly string[]
+  /** 그 밖의 겹침 열쇠들(unique). 겹치면 23505 */
+  unique?: readonly (readonly string[])[]
   /** 줄을 지울 때 함께 지울 표(묶인 줄) */
   cascade?: readonly { table: string; column: string }[]
+  /** 이 줄을 쓰는 표. 쓰는 줄이 하나라도 있으면 지우지 못한다(23503) */
+  restrict?: readonly { table: string; column: string }[]
+  /** 넣거나 고치기 앞의 트리거 · check: 적을 줄을 돌려준다. DemoError를 던지면 그 저장 전체가 막힌다. old는 넣기면 null */
+  before?: (row: Row, old: Row | null, db: DemoDb, w: DemoWorld) => Row
+  /** 넣기 · 고치기 · 지우기 뒤의 트리거(다른 표 고치기). 넣기면 old가, 지우기면 now가 null */
+  after?: (change: { now: Row | null; old: Row | null }, db: DemoDb, w: DemoWorld) => void
 }
 
 export type DemoDb = {
