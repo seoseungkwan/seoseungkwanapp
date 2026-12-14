@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://n-medi.vercel.app/sunap" }
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DemoContext } from '@/components/demo/useDemo'
@@ -206,6 +206,7 @@ describe('ERP 마감', () => {
     show(<ErpScreen />)
     const make = await screen.findByRole('button', { name: '목록 만들기' })
     await waitFor(() => expect((make as HTMLButtonElement).disabled).toBe(false))
+    await act(async () => {}) // 단추가 켜진 바로 그 순간에는 화면이 '준비됨'을 아직 적기 전이라 누른 것이 버려진다(useBitList latest)
     return make
   }
 
