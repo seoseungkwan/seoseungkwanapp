@@ -33,7 +33,7 @@ import { SUNAP_TOTAL_KEYS, type SunapTotals } from '@/types/sunap'
 import { boardJob } from '@/workers/stats/board'
 import { loadJob, sectionsJob, splitJob } from '@/workers/stats/jobs'
 import { toBoardAppts, type BoardApptSource } from '@/workers/statsClient'
-import { compareRange, type AnySpan, type Span } from './period'
+import { compareRange, type AnySpan } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 import { compareReady, type CompareParts } from './source'
 import type { CompareHospital, HospitalState } from './types'
@@ -659,8 +659,7 @@ export function partsOf(steps: readonly ReadStep[], read: (step: ReadStep) => un
 /** 비교 길: 그 탭이 읽는 것만으로 만든 의원 하나의 자료. yoy = 작년 쪽 날까지 읽음(MediAi 통계 묻기) */
 export function compareTab(clinic: FakeClinic, tab: BoardTabId, span: AnySpan, today = TEST_TODAY, opts: { yoy?: boolean } = {}): Extract<HospitalState, { kind: 'ready' }> {
   const steps = stepsOf(comparePlan(tab, span, today, opts), clinic.emr)
-  // compareReady는 화면의 기간(Span)만 받는다고 적혀 있지만 period.ts 함수에 그대로 넘길 뿐이라 직접 적은 날짜도 된다
-  return compareReady({ hospital: clinic.hospital, parts: partsOf(steps, (step) => serve(clinic, step)), span: span as Span, today })
+  return compareReady({ hospital: clinic.hospital, parts: partsOf(steps, (step) => serve(clinic, step)), span, today })
 }
 
 // ── 통계 탭 길 ───────────────────────────────────────────────

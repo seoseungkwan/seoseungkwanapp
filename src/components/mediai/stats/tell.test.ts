@@ -370,6 +370,18 @@ describe('AC-13504.2 긴 표 · 날마다 표 · 고른 줄', () => {
     expect(bodyOf(many, 'c4', NOV, { limit: 3, look: { rows: ['도수치료', '주사', '물리치료', '충격파'] } }).map((line) => line.split(':')[0])).toEqual(['도수치료', '주사', '물리치료', '충격파'])
   }, SLOW)
 
+  it('AC-13504.2: 병원이 여럿이면 달마다 적힌 표는 옛 달이 아니라 최근 달부터 남긴다', () => {
+    const months = (id: ItemId, o: Opts = {}) => linesOf(many, id, NOV, { limit: 3, ...o }).flatMap((line) => /^(?:(?:\d{2}년 )?\d{1,2}월)(?=: |까지 더한 값: )/.exec(line)?.[0] ?? [])
+    for (const id of ['c88', 'c35', 'c36', 'c46', 'c93', 'c89', 'c98'] as const) expect([id, months(id)]).toEqual([id, ['10월', '11월', '12월']])
+    expect(months('c9')).toEqual(['9월', '10월', '11월']) // 지난달까지 적힌 표
+    expect(linesOf(many, 'c88', NOV, { limit: 3 })).toContain('나머지 9줄은 통계 탭에서 볼 수 있어요.')
+    // 해가 칸인 표(해마다 같은 달)는 1월부터 적혀 있어 끝 줄이 작년 12월이다 → 지난달까지 세 달
+    expect(months('c77')).toEqual(['9월', '10월', '11월'])
+    const feb = tellPart({ ...inputOf(many, 'c77', NOV, { limit: 3 }), today: '2026-02-10' }).split('\n')
+    expect(feb.flatMap((line) => /^\d+월(?=: )/.exec(line)?.[0] ?? [])).toEqual(['11월', '12월', '1월'])
+    expect(months('c88', { months: ['2026-03', '2026-04'] })).toEqual(['3월', '4월']) // 짚은 달은 그대로다
+  }, SLOW)
+
   it('AC-13504.2: 날마다 적힌 표는 날마다로 물었을 때만 줄을 보이고 31줄까지다', () => {
     for (const id of ['c2', 'c18', 'c19', 'c20', 'c101'] as const) {
       expect([id, linesOf(many, id, NOV).filter((line) => DAY_LINE.test(line))]).toEqual([id, []])
@@ -449,6 +461,16 @@ describe('AC-13504.2 긴 표 · 날마다 표 · 고른 줄', () => {
     ])
     // 칸이 모두 비면 카드가 적은 까닭이 나온다(0이 아니다)
     expect(bodyOf(many, 'c53a', NOV, { months: ['2026-11'] })).toEqual(['30일이 다 지난 날이 없어 아직 셀 수 없어요', '물리치료 받은 뒤 30일 안에 다시 온 비율이에요.'])
+  }, SLOW)
+
+  it('AC-13504.2: 고른 달과 짚은 줄 · 처방이 함께 있으면 하나도 빼지 않고 모두 지킨다', () => {
+    const doctors = (o: Opts) => bodyOf(many, 'c52', NOV, o).filter((line) => /^(나래봄|도담결|마루솔|지어낸)/.test(line))
+    expect(doctors({ months: ['2026-11'], look: { rows: ['나래봄'] } })).toEqual(['나래봄: 44.4% (4/9명)'])
+    expect(doctors({ months: ['2026-11'], look: { rows: ['도담결', '지어낸 이름'] } })).toEqual(['도담결: 50.0% (5/10명)', '지어낸 이름: 자료가 없어요'])
+    // 처방으로 거른 줄 가운데 짚은 줄만. 묶음으로만 세는 표를 코드로 물으면 줄을 짚어도 나눌 수 없다
+    const rx = rxOf(many, '도수치료')
+    expect(bodyOf(many, 'c45', NOV, { look: { rows: ['도수치료'], rx } }).filter((line) => line.includes('건수 '))).toEqual([expect.stringMatching(/^도수치료: 건수 44건/)])
+    expect(linesOf(many, 'c45', NOV, { look: { rows: ['도수치료'], rx: codeOf('MT200', '도수치료 30분') } }).slice(1)).toEqual([dimText(itemById('c45')!, 'rx')])
   }, SLOW)
 
   it('AC-13504.2: 올해 매출은 1월부터 더한 값이라고 줄마다 적는다', () => {
