@@ -1,6 +1,6 @@
 'use client'
 
-import { lazy, Suspense, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactElement, type ReactNode } from 'react'
 import Loading from '@/app/(app)/loading'
 import type { GcalTab } from '@/components/gcalSettings/frame/GcalFrame'
 import { kakaoFrom, toolFrom } from '@/components/patients/tools'
@@ -170,8 +170,8 @@ export const FRAMES: Record<'/staff', (parts: { children: ReactNode }) => ReactE
 
 // 주소마다 한 번만 만든다(그릴 때마다 새로 만들면 화면이 처음부터 다시 놓인다)
 const LAZY = Object.fromEntries(
-  (Object.keys(DEMO_TITLES) as DemoPath[]).map((path) => [path, lazy(async () => ({ default: await SCREENS[path]() }))]),
-) as Record<DemoPath, ComponentType<Asked>>
+  (Object.keys(DEMO_TITLES) as DemoPath[]).map((path) => [path, lazy<ComponentType<Asked>>(async () => ({ default: await SCREENS[path]() }))]),
+) as Record<DemoPath, LazyExoticComponent<ComponentType<Asked>>>
 
 export function DemoScreen({ path, search, today }: Asked & { path: DemoPath }) {
   const Screen = LAZY[path]

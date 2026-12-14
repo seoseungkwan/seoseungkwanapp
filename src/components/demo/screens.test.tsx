@@ -58,7 +58,7 @@ const REAL_PATHS = filesNamed('page.tsx').filter((path) => !leftOut(path))
 const PATHS = Object.keys(DEMO_TITLES) as DemoPath[]
 
 type RealPage = { default: (props: { searchParams: Promise<SearchValues> }) => ReactNode | Promise<ReactNode>; metadata?: Metadata }
-const loadReal = (path: string) => import(`../../app/(app)${path}/page.tsx`) as Promise<RealPage>
+const loadReal = (path: string) => import(/* @vite-ignore */ `${APP.replaceAll('\\', '/')}${path}/page.tsx`) as Promise<RealPage>
 
 // 화면이 주소에서 읽는 값. 모든 화면에 모두 줘 본다(읽는 화면은 달라지고, 안 읽는 화면은 그대로다)
 const ID = '7f1b0c9e-1111-4222-8333-444455556666'
@@ -102,11 +102,14 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// 떨어졌을 때 보이는 글: 다른 일로 새 탭 · 새 값을 더한 사람이 무엇을 할지 바로 알게 한다
+const HOW = '새 화면을 더했으면 체험 화면 표(src/components/demo/screens.tsx)와 자료 묶음도 더하세요(탭 이름은 paths.ts, docs/ADR.md ADR-085)'
+
 describe('AC-14002.1: 체험 화면 표 = 로그인한 원장의 화면', () => {
   it('AC-14002.1: app/(app)의 화면이 관리자 화면 · 없는 주소만 빼고 하나도 빠짐없이 표에 있고, 표에만 있는 주소는 없다', () => {
     expect(REAL_PATHS.length).toBeGreaterThan(25)
-    expect([...PATHS].sort()).toEqual(REAL_PATHS)
-    expect(Object.keys(SCREENS).sort()).toEqual(REAL_PATHS)
+    expect([...PATHS].sort(), HOW).toEqual(REAL_PATHS)
+    expect(Object.keys(SCREENS).sort(), HOW).toEqual(REAL_PATHS)
   })
 
   it('AC-14002.1: 뺀 화면은 정말 있는 것뿐이다(까닭 목록이 낡지 않게)', () => {
@@ -125,25 +128,26 @@ describe('AC-14002.1: 체험 화면 표 = 로그인한 원장의 화면', () => 
   })
 
   it.each(REAL_PATHS)('AC-14002.1: %s — 진짜 페이지와 같은 부품에 같은 값을 준다(주소의 값마다)', async (path) => {
+    expect(Object.keys(SCREENS), HOW).toContain(path)
     const real = await loadReal(path)
     const draw = await SCREENS[path as DemoPath]()
     for (const search of ASKS) {
       const today = todayInKorea()
       const shown = await shapeOf(draw({ search, today }))
       expect(isValidElement(draw({ search, today })), path).toBe(true)
-      expect(shown, `${path} ${JSON.stringify(search)}`).toEqual(await shapeOf(await real.default({ searchParams: Promise.resolve(search) })))
+      expect(shown, `${path} ${JSON.stringify(search)} — 진짜 page.tsx와 다르게 줬어요. ${HOW}`).toEqual(await shapeOf(await real.default({ searchParams: Promise.resolve(search) })))
     }
   })
 
   it.each(REAL_PATHS)('AC-14002.1: %s — 브라우저 탭 이름이 진짜 페이지의 metadata.title과 같다', async (path) => {
     const { title } = (await loadReal(path)).metadata ?? {}
     expect(title).toBeTypeOf('string')
-    expect(DEMO_TITLES[path as DemoPath]).toBe(title)
+    expect(DEMO_TITLES[path as DemoPath], HOW).toBe(title)
     expect(await generateMetadata({ params: Promise.resolve({ path: path.slice(1).split('/') }) })).toEqual({ title })
   })
 
   it('AC-14002.1: 안쪽 틀(layout.tsx)이 있는 자리도 관리자 화면만 빼고 모두 표에 있다', () => {
-    expect(Object.keys(FRAMES)).toEqual(filesNamed('layout.tsx').filter((path) => path !== '' && !leftOut(path)))
+    expect(Object.keys(FRAMES), HOW).toEqual(filesNamed('layout.tsx').filter((path) => path !== '' && !leftOut(path)))
   })
 
   it('AC-14002.1: 직원 화면 넷은 진짜 직원 틀(제목 · 작은 메뉴) 안에 그린다', async () => {
@@ -191,6 +195,6 @@ describe('AC-14003.6: 체험 화면 표는 화면마다 따로 받는다', () =>
     const fixed = [...source.matchAll(/^import (?!type )[^\n]* from '([^']+)'/gm)].map(([, from]) => from)
     // 작은 공용 부품만: 여는 중 모양 · 주소 판정 · 직원 메뉴
     expect(fixed.sort()).toEqual(['./paths', '@/app/(app)/loading', '@/components/patients/tools', '@/components/staff/StaffNav', '@/lib/demo/mode', 'react'])
-    expect([...source.matchAll(/await import\('/g)].length).toBeGreaterThanOrEqual(PATHS.length)
+    expect([...source.matchAll(/import\('@\/components\//g)].length).toBeGreaterThanOrEqual(PATHS.length)
   })
 })

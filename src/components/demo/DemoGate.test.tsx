@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearDemoCookie, demoCookie } from '@/lib/demo/mode'
 import { DemoGate } from './DemoGate'
 import { useDemo } from './useDemo'
@@ -185,14 +185,18 @@ describe('AC-14003.7: 체험 쿠키가 없어진 창으로 돌아오면 새로 �
 
 describe('AC-14003.6: 체험이 아닌 사람은 체험 파일을 받지 않는다', () => {
   const SRC = join(process.cwd(), 'src')
-  const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
-    .map((name) => name.replaceAll('\\', '/'))
-    .filter((name) => /\.tsx?$/.test(name) && !/\.test\.|\.test\.data\./.test(name))
-  const importsOf = (name: string) => [...readFileSync(join(SRC, name), 'utf8').matchAll(/(?:from |import\()'([^']+)'/g)].map(([, from = '']) => from)
+  // 앱 코드 파일마다 가져오는 곳(정적 · import()). 파일이 많아 한 번만 읽는다
+  let imports: Array<readonly [file: string, from: string]> = []
+  beforeAll(() => {
+    imports = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
+      .map((name) => name.replaceAll('\\', '/'))
+      .filter((name) => /\.tsx?$/.test(name) && !/\.test\.|\.test\.data\./.test(name))
+      .flatMap((name) => [...readFileSync(join(SRC, name), 'utf8').matchAll(/(?:from |import\()'([^']+)'/g)].map(([, from = '']) => [name, from] as const))
+  }, 60_000)
 
   it("AC-14003.6: 체험 자료 · 응답기(lib/demo)를 밖에서 가져오는 자리는 이름표(mode) · 길(route)뿐이고, 설치는 DemoGate의 import() 하나다", () => {
-    const outside = files.filter((name) => !name.startsWith('lib/demo/'))
-    const used = outside.flatMap((name) => importsOf(name).filter((from) => from.includes('lib/demo/')).map((from) => [name, from] as const))
+    const used = imports.filter(([name, from]) => !name.startsWith('lib/demo/') && from.includes('lib/demo/'))
+    expect(used.length).toBeGreaterThan(3)
     const heavy = used.filter(([, from]) => from !== '@/lib/demo/mode' && from !== '@/lib/demo/route')
     expect(heavy).toEqual([['components/demo/DemoGate.tsx', '@/lib/demo/install']])
     const source = readFileSync(join(SRC, 'components/demo/DemoGate.tsx'), 'utf8')
@@ -201,9 +205,8 @@ describe('AC-14003.6: 체험이 아닌 사람은 체험 파일을 받지 않는�
   })
 
   it('AC-14003.6: 체험 문 · 체험 화면 표를 가져오는 자리는 체험 나무(app/(demo))뿐이다 — 진짜 화면은 useDemo만 쓴다', () => {
-    const outside = files.filter((name) => !name.startsWith('components/demo/') && !name.startsWith('app/(demo)/'))
-    const used = outside.flatMap((name) => importsOf(name).filter((from) => from.includes('components/demo/')))
-    for (const from of used) expect(from).toBe('@/components/demo/useDemo')
+    const used = imports.filter(([name, from]) => !name.startsWith('components/demo/') && !name.startsWith('app/(demo)/') && from.includes('components/demo/'))
+    for (const [name, from] of used) expect(from, name).toBe('@/components/demo/useDemo')
   })
 
   it('AC-14003.6: 쿠키 글 두 개는 이름표가 준 그대로다(문이 보는 쿠키 = 로그인 화면이 두는 쿠키)', () => {
