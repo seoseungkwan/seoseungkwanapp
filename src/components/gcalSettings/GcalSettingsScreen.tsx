@@ -9,13 +9,14 @@ import { activeGcalDeps, syncNow } from '@/lib/gcal/loop'
 import { pullOnce } from '@/lib/gcal/pull'
 import { pushWaiting } from '@/lib/gcal/push'
 import { runReread } from '@/lib/gcal/reread'
+import { refreshGcalStatus } from '@/lib/gcal/status'
 import { loadCalendarSettings } from '@/lib/storage/calendar'
 import { loadClinicProfile } from '@/lib/storage/clinicProfile'
 import { loadGcalLink, loadGcalState, loadGcalView, saveGcalCalendar, saveGcalConnection, saveGcalRules, unlinkGcal } from '@/lib/storage/gcal'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { CalSettings } from '@/types/calendar'
 import type { ClinicProfile } from '@/types/clinicProfile'
-import type { GcalState, GcalView } from '@/types/gcal'
+import type { GcalRules, GcalState, GcalView } from '@/types/gcal'
 import { colorsDeps } from './colors/save'
 import { StaffKinds, type SavedColors } from './colors/StaffKinds'
 import { GcalConnect, type GcalCalendarAccess, type GcalCalendarInfo, type GcalConnectionInput, type GcalPingReply } from './connect/Connect'
@@ -39,6 +40,9 @@ import { GcalRulesForm, type GcalSyncReply } from './rules/Rules'
 //   이 탭에서 맞춤이 돌지 않으면 한 번 받아 오기(pullOnce). 시행자·종류 저장 묶음 = colorsDeps(바뀐 색 보내기 = pushWaiting,
 //   [이미 들어온 예약 다시 알아보기] = 이 화면 맞춤 deps로 runReread — REQ-8552 AC-8552.4, 구글은 부르지 않음).
 //   이은 뒤 시행자·종류 위 띠는 맞춤 방법 띠의 글(캘린더 이름·이은 날·마지막 맞춤)이다.
+// - 맞춤 방법 저장: '구글에도 적기'를 꺼짐 → 켜짐으로 바꿀 때는 저장 전에 남은 보낼 것을 비운다(아직 꺼짐이라 pushWaiting이 구글을 부르지 않고 버린다).
+//   꺼져 있던 동안 남은 것이 켜자마자 구글에 가지 않게(gcal-send AC-14302.3) — 비우지 못하면 켜지 않는다. 저장한 값은 이 화면에도 바로 둔다.
+//   꺼짐이면 잇기·시행자·종류 칸 위에 '지금은 받아 오기만' 한 줄(AC-14304.6).
 // - 데스크도 같은 화면(보기만 — 칸·단추 잠금은 각 칸이 useDesk로 한다). 화면 뿌리가 그 병원 캘린더 기본 색으로 --cal-default를 덮는다. PC 화면만
 
 type Data = { view: GcalView | null; state: GcalState; profile: ClinicProfile | null; settings: CalSettings; hospitalId: string }
@@ -111,6 +115,11 @@ function LinkedBand({ view, lastOkAt }: { view: GcalView; lastOkAt: string | nul
   )
 }
 
+/** 꺼짐(받아 오기만)일 때 잇기·시행자·종류 칸 위 한 줄 */
+function PullOnlyNote() {
+  return <p className="rounded-control bg-canvas px-3.5 py-2.5 text-small text-ink-2">{RULES_TEXT.sendOffNote}</p>
+}
+
 function Ready({
   client,
   data,
@@ -119,6 +128,7 @@ function Ready({
   setColorsDone,
   refresh,
   onSaved,
+  onRules,
   say,
 }: {
   client: Client
@@ -128,6 +138,7 @@ function Ready({
   setColorsDone(done: boolean): void
   refresh(): Promise<void>
   onSaved(saved: SavedColors): void
+  onRules(rules: GcalRules): void
   say(text: string): void
 }) {
   const { view, state, profile, settings, hospitalId } = data
@@ -177,36 +188,58 @@ function Ready({
     setAsked('connect')
   }, [client, refresh, setAsked, setColorsDone])
 
+  const sends = view?.rules.send ?? true
+  const saveRules = useCallback(
+    async (rules: GcalRules): Promise<void | 'invalid'> => {
+      if (rules.send && !sends) {
+        const drained = await pushWaiting(activeGcalDeps() ?? gcalDeps)
+        if (!drained.ok) throw new Error('drain')
+      }
+      if ((await saveGcalRules(client, rules)) === 'invalid') return 'invalid'
+      onRules(rules)
+      const running = activeGcalDeps()
+      if (running !== null) void refreshGcalStatus(running).catch(() => {})
+    },
+    [client, gcalDeps, onRules, sends],
+  )
+
   const linked = linkedOf(view)
+  const pullOnly = linked && !sends
   switch (tab) {
     case 'connect':
       return (
-        <GcalConnect
-          view={view}
-          ping={ping}
-          saveConnection={saveConnection}
-          saveCalendar={(input) => saveGcalCalendar(client, input)}
-          onNext={() => {
-            setAsked('colors')
-            void refresh()
-          }}
-        />
+        <div className="grid min-w-0 gap-4">
+          {pullOnly && <PullOnlyNote />}
+          <GcalConnect
+            view={view}
+            ping={ping}
+            saveConnection={saveConnection}
+            saveCalendar={(input) => saveGcalCalendar(client, input)}
+            onNext={() => {
+              setAsked('colors')
+              void refresh()
+            }}
+          />
+        </div>
       )
     case 'colors':
       return (
-        <StaffKinds
-          profile={profile}
-          settings={settings}
-          link={view}
-          deps={kindsDeps}
-          band={linked && view !== null ? <LinkedBand view={view} lastOkAt={state.lastOkAt} /> : undefined}
-          onBack={() => setAsked('connect')}
-          onNext={() => {
-            setColorsDone(true)
-            setAsked('import')
-          }}
-          onSaved={onSaved}
-        />
+        <div className="grid min-w-0 gap-4">
+          {pullOnly && <PullOnlyNote />}
+          <StaffKinds
+            profile={profile}
+            settings={settings}
+            link={view}
+            deps={kindsDeps}
+            band={linked && view !== null ? <LinkedBand view={view} lastOkAt={state.lastOkAt} /> : undefined}
+            onBack={() => setAsked('connect')}
+            onNext={() => {
+              setColorsDone(true)
+              setAsked('import')
+            }}
+            onSaved={onSaved}
+          />
+        </div>
       )
     case 'import':
       return (
@@ -224,7 +257,7 @@ function Ready({
         <GcalRulesForm
           view={view}
           lastOkAt={state.lastOkAt}
-          saveRules={(rules) => saveGcalRules(client, rules)}
+          saveRules={saveRules}
           syncNow={syncRules}
           unlink={unlink}
           onChangeCalendar={() => setAsked('connect')}
@@ -274,6 +307,10 @@ export function GcalSettingsScreen({ initialTab }: { initialTab: GcalTab | null 
     })
   }, [])
 
+  const onRules = useCallback((rules: GcalRules) => {
+    setLoad((prev) => (prev.kind === 'ready' && prev.data.view !== null ? { kind: 'ready', data: { ...prev.data, view: { ...prev.data.view, rules } } } : prev))
+  }, [])
+
   const ready = load.kind === 'ready'
   const view = ready ? load.data.view : null
   const tab = ready ? pickTab(asked, view, colorsDone) : asked === 'import' ? 'connect' : (asked ?? 'connect')
@@ -317,6 +354,7 @@ export function GcalSettingsScreen({ initialTab }: { initialTab: GcalTab | null 
             setColorsDone={setColorsDone}
             refresh={refresh}
             onSaved={onSaved}
+            onRules={onRules}
             say={say}
           />
         )}

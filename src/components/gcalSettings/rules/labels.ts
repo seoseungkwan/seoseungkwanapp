@@ -16,6 +16,18 @@ export const RULES_TEXT = {
   save: '저장',
   saved: '맞춤 방법을 저장했어요.',
 
+  // 구글에도 적기 스위치(gcal-send REQ-14301). 꺼짐 글(…Off)은 구글에서 받아 오기만 할 때
+  sendKey: '웹앱에서 고친 것을 구글에도 적기',
+  sendOn: '켜짐',
+  sendOff: '꺼짐',
+  sendOnMain: '웹앱에서 예약을 넣고 고치면 구글 캘린더도 바꿔요. 구글에서 바뀐 것도 받아 와요.',
+  sendOffMain: '구글 캘린더 내용을 받아 오기만 해요. 웹앱에서 무엇을 바꿔도 구글은 그대로예요.',
+  sendHint: '누르면 바로 저장돼요. 꺼져 있는 동안 웹앱에서 바꾼 것은 다시 켜도 구글에 보내지 않아요.',
+  sendTurnedOn: '이제 웹앱에서 고친 것을 구글에도 적어요.',
+  sendTurnedOff: '이제 구글에서 받아 오기만 해요.',
+  sendOffNote:
+    '지금은 구글에서 받아 오기만 해요. 아래 글에서 구글에 적거나 구글 색을 바꾼다는 일은 하지 않아요. 맞춤 방법 맨 위에서 다시 켤 수 있어요.',
+
   pullKey: '구글에서 받아 오기',
   pullBefore: '웹앱이 열려 있는 동안',
   pullLabel: '받아 오는 간격',
@@ -36,10 +48,13 @@ export const RULES_TEXT = {
   gDeleteKey: '구글에서 일정을 지우면',
   gDeleteCancel: "웹앱에서는 '취소'로 바꿔요",
   gDeleteCancelSub: '취소 색 칸으로 남아 취소 수에 들어가요. 실수로 지웠으면 [취소 되돌리기]로 구글에 다시 적어요(원래 색으로).',
+  gDeleteCancelSubOff: '취소 색 칸으로 남아 취소 수에 들어가요.',
   gDeleteDelete: '웹앱에서도 지워요',
   bothKey: '같은 예약을 양쪽에서 고치면',
   bothMain: '나중에 고친 쪽으로 맞춰요.',
   bothSub: "덮인 쪽 내용은 예약 자세히에 한 줄 남겨요(예: '구글에서 14:20에 고친 내용을 웹앱 내용으로 덮었어요').",
+  bothMainOff: '구글 내용으로 맞춰요.',
+  bothSubOff: '웹앱에서 바꾼 예약도 구글에서 그 일정을 고치면 구글 내용으로 다시 바뀌어요.',
   moveKey: '웹앱에서 날짜·시작을 옮기면',
   move: (color: string) => `'변경'으로 세고 구글 일정 색을 변경 색(${color})으로 바꿔요.`,
   gMoveKey: '구글에서 날짜·시작을 옮기면',
@@ -54,6 +69,7 @@ export const RULES_TEXT = {
   arrivalTitle: "구글 제목 앞에 '왔음'·'안 옴'을 붙여요",
   daysKey: '맞추는 날짜',
   daysMain: (day: string) => `이은 날 ${day} 0시부터의 예약을 양쪽으로 맞춰요(날이 지나도 계속).`,
+  daysMainOff: (day: string) => `이은 날 ${day} 0시부터의 예약을 구글에서 받아 와요(날이 지나도 계속).`,
   daysSub: (yearAgo: string) =>
     `그 전 1년(${yearAgo}부터)은 처음 가져올 때 한 번만 옮겨 왔고, 그 뒤로는 구글과 맞추지 않아요. 지난 예약 도착은 비트 PC가 그날 비트 접수를 보고 채워요.`,
   overlapKey: '같은 시행자 시간 겹침',

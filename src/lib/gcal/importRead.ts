@@ -47,6 +47,8 @@ export type ImportPreview = {
   from: string
   to: string
   calendarName: string | null
+  /** 웹앱에서 고친 것을 구글에도 적나(gcal-send) */
+  send: boolean
   /** 알아본 기준(고르기·까닭 글에 쓴다: fixChoices·fixReasonText) */
   ctx: ParseCtx
   rows: ImportRow[]
@@ -124,7 +126,7 @@ export async function readImport(deps: GcalDeps): Promise<{ ok: true; preview: I
         event: ev,
       }
     })
-    return { ok: true, preview: { readAt: readAt ?? deps.now().toISOString(), today, from, to, calendarName: link.calendarName, ctx, rows } }
+    return { ok: true, preview: { readAt: readAt ?? deps.now().toISOString(), today, from, to, calendarName: link.calendarName, send: link.rules.send, ctx, rows } }
   } catch (err) {
     return { ok: false, code: err instanceof GcalCallError ? err.code : null }
   }

@@ -325,3 +325,13 @@ describe('AC-9503.3 파란 띠 종류 안내 줄', () => {
     expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 없음). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
   })
 })
+
+describe('AC-14304.5 구글에도 적기가 꺼짐인 처음 가져오기 글', () => {
+  it("AC-14304.5: '양쪽으로 맞춰요' 대신 구글에서 받아 오기만 한다는 글", async () => {
+    setup({}, undefined, rig(EVENTS, null, { ...LINK, rules: { ...DEFAULT_GCAL_RULES, send: false } }))
+    await ready()
+    expect(card('future')).toBe('앞으로 13개 예약 9 · 하루 종일 4 가져온 뒤 구글에서 받아 오기만 해요')
+    expect(bar()).toContain('앞으로의 예약은 그때부터 2분마다 구글에서 받아 와요. 지난 예약의 도착은')
+    expect(document.body.textContent).not.toContain('양쪽으로')
+  })
+})

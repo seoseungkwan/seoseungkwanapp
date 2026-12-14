@@ -16,7 +16,7 @@ Phase 3 — TASK-3
 
 ## TASK-2: 설정 화면의 스위치
 - REQ: REQ-14301, REQ-14302, REQ-14304
-- AC: AC-14301.2, AC-14301.3, AC-14301.4, AC-14302.3, AC-14302.4, AC-14304.1, AC-14304.5
+- AC: AC-14301.2, AC-14301.3, AC-14301.4, AC-14302.3, AC-14302.4, AC-14304.1, AC-14304.5, AC-14304.6
 - Files: src/components/gcalSettings/rules/Rules.tsx, src/components/gcalSettings/rules/Rules.test.tsx, src/components/gcalSettings/rules/labels.ts, src/components/gcalSettings/GcalSettingsScreen.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx, src/components/gcalSettings/colors/save.ts, src/components/gcalSettings/colors/StaffKinds.tsx, src/components/gcalSettings/colors/StaffKinds.test.tsx, src/components/gcalSettings/import/ImportPreview.tsx, src/components/gcalSettings/import/ImportPreview.test.tsx, src/components/gcalSettings/import/labels.ts, src/components/gcalSettings/import/testData.ts
 - Tests: src/components/gcalSettings/rules/Rules.test.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx, src/components/gcalSettings/colors/StaffKinds.test.tsx, src/components/gcalSettings/import/ImportPreview.test.tsx
 - TDD: required
