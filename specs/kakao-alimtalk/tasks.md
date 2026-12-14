@@ -249,7 +249,7 @@
 ## TASK-31: 5차 — 더한 문구 지우기 · 같은 이름 솔라피 문구 가르기
 - REQ: REQ-11328, REQ-11324
 - AC: AC-11328.1, AC-11328.2, AC-11328.3, AC-11328.4, AC-11324.1
-- Files: supabase/migrations/20261215100000_kakao_template_delete.sql, supabase/kakaoTemplateDelete.rls.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/talk.ts, src/lib/kakao/talk.test.ts, src/components/kakao/useKakao.ts, src/components/kakao/useKakao.test.ts, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/panes/TemplatePane.tsx, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/template/**, src/lib/demo/packs/people/**
+- Files: supabase/migrations/20261215100000_kakao_template_delete.sql, supabase/kakaoTemplateDelete.rls.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/talk.ts, src/lib/kakao/talk.test.ts, src/components/kakao/useKakao.ts, src/components/kakao/useKakao.test.ts, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/panes/TemplatePane.tsx, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/template/**, src/components/kakao/panes/settings/KindWords.tsx, src/lib/demo/packs/people/**
 - Tests: supabase/kakaoTemplateDelete.rls.test.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/talk.test.ts, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/useKakao.test.ts
 - TDD: required — 기본 문구 · 쓰는 문구 · 데스크 · 다른 병원 · 보는 중 · anon은 못 지움, 두 번 실행, 기록 그대로, 확인 창을 거쳐야 지움, 이름이 같을 때만 글 첫 줄을 붙임
 - 차례: 5차(하나)

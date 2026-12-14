@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-14T19:24:15Z",
+  "approved_at": "2026-12-14T19:35:46Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "e5e4296bb36aa46a1e36994c650b4e2327992a6a5c7a293d1366fc6cacb75b9c",
+  "spec_sha256": "541f5744b27022a59fe7dcd761ff1de7e78d2d1ed517c41ee7ebca9d3021743d",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -90,6 +90,7 @@
     "src/components/kakao/panes/WaitPane.test.tsx",
     "src/components/kakao/panes/WaitPane.tsx",
     "src/components/kakao/panes/settings/**",
+    "src/components/kakao/panes/settings/KindWords.tsx",
     "src/components/kakao/panes/settings/SolapiCard.test.tsx",
     "src/components/kakao/panes/settings/model.ts",
     "src/components/kakao/panes/template/**",

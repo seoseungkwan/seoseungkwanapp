@@ -85,6 +85,13 @@ describe('AC-11324.1 이름이 같은 솔라피 문구 가르기', () => {
     expect(solapiHint({ ...long, content: '나'.repeat(30) }, [visit])).toBe('나'.repeat(30))
   })
 
+  it('AC-11324.1: 줄 바꿈 없이 이어 쓴 글도 문장으로 나눠 서로 다른 문장을 준다(인사말이 길어도 잘린 글이 같아지지 않는다)', () => {
+    const flat = (id: string, day: string) => solapi({ id, name: '진료 예정', content: `안녕하세요 #{환자명}님, 이름이 아주 긴 가나다라정형외과의원입니다. ${day} 예정일을 알려 드립니다. 문의는 031-000-0000` })
+    const [a, b] = [flat('A', '진료'), flat('B', '내원')]
+    expect(solapiHint(a, [a, b])).toBe('진료 예정일을 알려 드립니다.')
+    expect(solapiHint(b, [a, b])).toBe('내원 예정일을 알려 드립니다.')
+  })
+
   it('AC-11324.1: 셋이 겹치면 나머지 모두와 다른 줄을 준다', () => {
     const third = { ...visit, id: 'F', content: '내원 예정일을 알려 드립니다.\n진료 예정일을 알려 드립니다.\n주차장은 뒤쪽이에요.' }
     expect(solapiHint(third, [visit, appt, third])).toBe('주차장은 뒤쪽이에요.')

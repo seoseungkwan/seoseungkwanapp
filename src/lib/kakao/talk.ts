@@ -25,15 +25,15 @@ const HINT_MAX = 30
 const squash = (text: string) => text.replace(/\s+/g, '')
 
 /**
- * 이름이 같은 솔라피 문구를 가르는 글(AC-11324.1): 이름이 같은 나머지 모두와 다른 첫 줄, 글이 다 같으면 강조 제목 · 작은 제목. 없으면 빈 글.
- * 띄어쓰기 · 줄 바꿈만 다른 줄은 같은 줄로 본다
+ * 이름이 같은 솔라피 문구를 가르는 글(AC-11324.1): 이름이 같은 나머지 모두와 다른 첫 문장, 글이 다 같으면 강조 제목 · 작은 제목. 없으면 빈 글.
+ * 줄과 마침표로 나누고, 띄어쓰기 · 줄 바꿈만 다르면 같은 문장으로 본다
  */
 export function solapiHint(template: SolapiTemplate, all: readonly SolapiTemplate[]): string {
   const textOf = ({ content, title, sub }: SolapiTemplate) => [content, title ?? '', sub ?? ''].join('\n')
   const twins = all.filter(({ id, name }) => id !== template.id && name.trim() === template.name.trim()).map((one) => squash(textOf(one)))
   if (twins.length === 0) return ''
   const line = textOf(template)
-    .split('\n')
+    .split(/\n|(?<=[.!?])\s+/)
     .map((one) => one.trim())
     .find((one) => one !== '' && twins.every((twin) => !twin.includes(squash(one))))
   const letters = [...(line ?? '')]

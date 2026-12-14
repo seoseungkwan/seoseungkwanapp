@@ -384,6 +384,7 @@ describe('AC-11324.1 이름이 같은 솔라피 문구', () => {
 
 describe('REQ-11328 더한 문구 지우기', () => {
   const MINE = { templates: [...DEFAULT_TEMPLATES, MORE] }
+  const KIND = DEFAULT_CAL_SETTINGS.kinds[0]!.id
   const button = () => screen.queryByRole('button', { name: '문구 지우기' })
   const dialog = () => screen.queryByRole('alertdialog')
   const ask = async () => {
@@ -443,10 +444,36 @@ describe('REQ-11328 더한 문구 지우기', () => {
   })
 
   it.each(['pre', 'day'])('AC-11328.3: 진료 종류의 %s 칸에 고른 문구면 창 없이 까닭을 보이고 보내지 않는다', async (stage) => {
-    await draw({ ...MINE, settings: { kindMap: { x: { pre: null, day: null, [stage]: 'more1' } } } })
+    await draw({ ...MINE, settings: { kindMap: { [KIND]: { pre: null, day: null, [stage]: 'more1' } } } })
     await ask()
     expect(dialog()).toBeNull()
     expect(screen.getByRole('alert').textContent).toBe('진료 종류에서 쓰고 있어요. 아래 표에서 다른 문구로 바꾼 뒤 지워 주세요')
+    expect(deleteKakaoTemplate).not.toHaveBeenCalled()
+  })
+
+  it('AC-11328.3: 예약 설정에서 없앤 종류만 쓰면 막지 않고, 그 칸만 처음 문구로 바꿔 저장한 뒤 지운다(보내지 않음은 그대로)', async () => {
+    const kindMap = { gone1: { pre: 'more1', day: null }, gone2: { pre: null, day: 'more1' }, [KIND]: { pre: 'pre', day: null } }
+    await draw({ ...MINE, settings: { kindMap } })
+    await ask()
+    expect(saveKakaoSettings).not.toHaveBeenCalled() // 물음 창에서 [지우기]를 눌러야 바뀐다
+    await yes()
+    const next = { gone1: { pre: 'pre', day: null }, gone2: { pre: null, day: 'day' }, [KIND]: { pre: 'pre', day: null } }
+    expect(saveKakaoSettings).toHaveBeenCalledExactlyOnceWith({ kindMap: next })
+    expect(onSettings).toHaveBeenCalledExactlyOnceWith({ ...SETTINGS, kindMap: next })
+    expect(vi.mocked(saveKakaoSettings).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(deleteKakaoTemplate).mock.invocationCallOrder[0]!)
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('more1')
+  })
+
+  it('AC-11328.3: 없앤 종류와 있는 종류가 함께 쓰면, 또 종류를 아직 못 읽었으면 쓰는 중이라고 알린다', async () => {
+    await draw({ ...MINE, settings: { kindMap: { gone1: { pre: 'more1', day: null }, [KIND]: { pre: 'more1', day: null } } } })
+    await ask()
+    expect(dialog()).toBeNull()
+    cleanup()
+    vi.mocked(loadCalendarSettings).mockRejectedValue(new Error('x'))
+    await draw({ ...MINE, settings: { kindMap: { gone1: { pre: 'more1', day: null } } } })
+    await ask()
+    expect(dialog()).toBeNull()
+    expect(saveKakaoSettings).not.toHaveBeenCalled()
     expect(deleteKakaoTemplate).not.toHaveBeenCalled()
   })
 

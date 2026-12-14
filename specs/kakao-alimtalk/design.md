@@ -175,7 +175,9 @@ SQL `20261213110000_kakao_talk.sql`
 - 기록 줄(`kakao_msgs.template`)은 외래 열쇠가 아니라 글이고 기록 화면은 문구를 찾지 않아, 지워도 기록은 그대로다
 - 저장 층 `deleteKakaoTemplate(id): Promise<boolean>`: 지운 줄을 돌려받아 1줄이면 참. 0줄이면 그 문구를 다시 읽어 이미 없으면 참, 아직 있으면 거짓(쓰는 중)
 - `useKakao`에 `dropTemplate(id)`, `TemplatePane`에 `onDrop(id)`. 확인 창은 있는 `cashbook/parts/AskDelete`를 그대로 쓴다
-- 같은 이름 가르기: `talk.ts`의 `solapiHint(template, all)` — 이름이 같은 다른 문구의 글에 (공백을 뺀 채) 들어 있지 않은 첫 줄. 글 → 강조 제목 → 작은 제목 차례로 찾고 없으면 빈 글
+- 없앤 종류: `kind_map`에는 예약 설정에서 없앤 종류의 칸이 남는다. 아래 표에 없어 사람이 바꿀 수 없으므로 `KindWords`가 읽은 종류(`onKinds`)에 없는 칸만 지우기 직전에 처음 문구(`pre`/`day`)로 바꿔 저장한다. 종류를 아직 못 읽었으면 모두 쓰는 중으로 본다
+- 남은 일(환자에게 보내기를 열기 전): 다른 PC가 옛 `kind_map`을 통째로 저장하면 지운 문구 번호가 되살아날 수 있다(1분 안, 그 카톡은 안 나가고 `늦음`). `kakao_plan`이 없는 문구면 처음 문구를 쓰게 한다
+- 같은 이름 가르기: `talk.ts`의 `solapiHint(template, all)` — 이름이 같은 다른 문구의 글에 (공백을 뺀 채) 들어 있지 않은 첫 문장(줄과 마침표로 나눔). 글 → 강조 제목 → 작은 제목 차례로 찾고 없으면 빈 글
 - 되돌리기: `revoke delete on table public.kakao_templates from authenticated`와 정책 빼기. 저장된 자료는 바뀌지 않는다
 
 ## 4. 상태 → 결과 · 설명

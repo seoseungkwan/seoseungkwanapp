@@ -6,8 +6,8 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { talkValues, templateMark, type TemplateMark } from '@/lib/kakao/talk'
 import { checkTemplate, templateWhen } from '@/lib/kakao/template'
-import { deleteKakaoTemplate, KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
-import type { KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
+import { deleteKakaoTemplate, KAKAO_TEMPLATES_MAX, saveKakaoSettings, saveKakaoTemplate } from '@/lib/storage/kakao'
+import type { KakaoKindMap, KakaoSettings, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
 import { BodyEditor } from '../BodyEditor'
 import { bubbleOf, TalkBubble } from '../TalkBubble'
 import type { Solapi } from '../useSolapi'
@@ -49,6 +49,12 @@ const SORT_MAX = 999
 const USED_BY_KIND = '진료 종류에서 쓰고 있어요. 아래 표에서 다른 문구로 바꾼 뒤 지워 주세요'
 const USED_BY_MSG = '보낼 카톡에서 쓰고 있어요. 그 카톡이 끝난 뒤 지워 주세요'
 
+/** 그 문구를 고른 진료 종류들 */
+const usersOf = (map: KakaoKindMap, id: string) => Object.keys(map).filter((kind) => map[kind]!.pre === id || map[kind]!.day === id)
+/** 그 문구를 고른 칸만 처음 문구로 바꾼 값 */
+const without = (map: KakaoKindMap, id: string): KakaoKindMap =>
+  Object.fromEntries(Object.entries(map).map(([kind, { pre, day }]) => [kind, { pre: pre === id ? 'pre' : pre, day: day === id ? 'day' : day }]))
+
 const MARK: Record<TemplateMark, { text: string; chip: string }> = {
   ok: { text: '카톡 가능', chip: ds.chip.positive },
   noblank: { text: '빈칸 없음', chip: ds.chip.negative },
@@ -66,6 +72,8 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
   const busy = useRef(false)
   /** 지울지 묻는 문구 */
   const [asking, setAsking] = useState<KakaoTemplate | null>(null)
+  /** 아래 표에 있는 진료 종류(null = 아직 못 읽음) */
+  const [kinds, setKinds] = useState<string[] | null>(null)
 
   const saved = picked === NEW ? null : (templates.find(({ id }) => id === picked) ?? templates[0] ?? null)
   const key = saved?.id ?? NEW
@@ -114,12 +122,13 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
 
   const askDrop = (one: KakaoTemplate) => {
     if (busy.current) return
-    const used = Object.values(settings.kindMap).some(({ pre, day }) => pre === one.id || day === one.id)
+    const used = usersOf(settings.kindMap, one.id).some((kind) => kinds === null || kinds.includes(kind))
     setNote(used ? { why: USED_BY_KIND } : null)
     if (!used) setAsking(one)
   }
-  /** 실패는 물음 창이 보인다(던진 오류) */
+  /** 실패는 물음 창이 보인다(던진 오류). 예약 설정에서 없앤 종류의 칸은 아래 표에서 못 바꾸므로 여기서 처음 문구로 돌린다 */
   const drop = async ({ id }: KakaoTemplate) => {
+    if (usersOf(settings.kindMap, id).length > 0) onSettings(await saveKakaoSettings({ kindMap: without(settings.kindMap, id) }))
     if (await deleteKakaoTemplate(id)) {
       setPicked(FIRST)
       onDrop(id)
@@ -197,7 +206,7 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
         </div>
         <TalkBubble title="이렇게 보여요" clinic={clinic.name} {...bubbleOf(written, values)} />
       </div>
-      <KindWords templates={templates} settings={settings} onSettings={onSettings} />
+      <KindWords templates={templates} settings={settings} onSettings={onSettings} onKinds={setKinds} />
       {asking !== null && (
         <AskDelete
           title={`${asking.name} 문구를 지울까요?`}
