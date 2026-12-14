@@ -82,12 +82,15 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+// 체험판(specs/demo)의 지어낸 계정. example.com은 아무도 쓸 수 없게 비워 둔 주소다(RFC 2606). 여기 없는 메일이 늘면 떨어진다
+const DEMO_MAILS = [['mode.ts', 'sample@example.com'], ['packs/office/settings.ts', 'desk1@example.com'], ['packs/office/settings.ts', 'desk2@example.com']]
+
 describe('AC-409.3 코드 속 메일 주소', () => {
-  it('AC-409.3: 시험 파일 밖 src/ 소스의 메일 모양 글자는 adminContact.ts의 admin@example.com 하나뿐이다', () => {
+  it('AC-409.3: 시험 파일 밖 src/ 소스의 메일 모양 글자는 adminContact.ts의 admin@example.com과 체험판의 지어낸 계정 셋뿐이다', () => {
     const found = sourceFiles(SRC).flatMap((file) =>
       [...readFileSync(file, 'utf8').matchAll(EMAIL)].map((m) => `${relative(SRC, file)}: ${m[0]}`),
     )
-    expect(found).toEqual([`${join('components', 'common', 'adminContact.ts')}: ${FALLBACK}`])
+    expect(found).toEqual([`${join('components', 'common', 'adminContact.ts')}: ${FALLBACK}`, ...DEMO_MAILS.map(([file, mail]) => `${join('lib', 'demo', file!)}: ${mail}`)])
   })
 
   it("AC-409.3: docs/UI_GUIDE.md '문구'에 설정값 이름과 대체 주소가 적혀 있다", () => {

@@ -25,6 +25,9 @@ const LEAD = '구글 계정으로 로그인해요. 처음이면 가입 신청으
 const NOTE = '처음 가입하면 관리자가 승인한 뒤부터 쓸 수 있어요.'
 const INTRO = '로그인하면 청구 사전점검과 우리 의원의 오늘 숫자를 한곳에서 이어서 봐요.'
 const GOING = '구글로 넘어가는 중…'
+// 체험판 단추(specs/demo AC-14001.1, 승인 시안 docs/mockups/demo/login-1440.png)
+const DEMO = '로그인 없이 체험해 보기'
+const DEMO_NOTE = '지어낸 자료로 모든 화면을 눌러 볼 수 있어요. 설치도 필요 없어요.'
 const CHIPS = ['환자 통계', 'AI 리포트', '급여·인센티브', '일일마감·보고']
 // 시안 parts.mjs의 방패 아이콘(Icon shield) 첫 path
 const SHIELD_D = 'M8 1.75 3 3.6v3.9c0 3 2.1 5.5 5 6.75 2.9-1.25 5-3.75 5-6.75V3.6L8 1.75z'
@@ -189,15 +192,15 @@ describe('AC-13101: PC 왼쪽 글과 단추 (login-report)', () => {
     return [...copy.querySelectorAll('h1, p, button')].map((el) => el.textContent?.trim())
   }
 
-  it('AC-13101.1: PC — 제목 두 줄 → 설명 → [구글로 시작하기] → 승인 안내(단추 바로 아래) → 개인정보 안내 두 줄', () => {
+  it('AC-13101.1: PC — 제목 두 줄 → 설명 → [구글로 시작하기] → 승인 안내(단추 바로 아래) → 체험 단추 · 안내(demo AC-14001.1) → 개인정보 안내 두 줄', () => {
     render(<LoginCard failed={false} />)
-    expect(shown('lg:hidden')).toEqual(['오늘의 마감과 내일의 예약까지.', PC_LEAD, '구글로 시작하기', PC_NOTE, PRIVACY, PRIVACY_MORE])
+    expect(shown('lg:hidden')).toEqual(['오늘의 마감과 내일의 예약까지.', PC_LEAD, '구글로 시작하기', PC_NOTE, DEMO, DEMO_NOTE, PRIVACY, PRIVACY_MORE])
     for (const line of ['오늘의 마감과', '내일의 예약까지.']) expectClasses(screen.getByText(line), 'block')
   })
 
-  it('AC-13101.4: 1024px 미만 — 제목·설명·단추·개인정보 안내·승인 안내가 지금 글·차례 그대로다', () => {
+  it('AC-13101.4: 1024px 미만 — 제목·설명·단추·개인정보 안내·승인 안내가 지금 글·차례 그대로다(구글 단추 뒤에 체험 단추 · 안내만 더함, demo AC-14001.1)', () => {
     render(<LoginCard failed={false} />)
-    expect(shown('max-lg:hidden')).toEqual(['로그인', LEAD, '구글로 시작하기', PRIVACY, PRIVACY_MORE, NOTE])
+    expect(shown('max-lg:hidden')).toEqual(['로그인', LEAD, '구글로 시작하기', DEMO, DEMO_NOTE, PRIVACY, PRIVACY_MORE, NOTE])
   })
 
   it('AC-13101.1·AC-13101.5: PC에서도 오류 카드는 설명과 단추 사이다', () => {
@@ -443,7 +446,7 @@ describe('AC-419.2·AC-419.6: 로그인 문구는 시안 글자 그대로', () =
   it('AC-419.2: 로그인 폼의 글은 1024px 미만 글(ui-90)과 PC 글(login-report)뿐이다', () => {
     render(<LoginCard failed={false} />)
     const section = loginSection()
-    expect([...section.querySelectorAll('p')].filter((p) => !classesOf(p).includes('max-lg:hidden')).map((p) => p.textContent)).toEqual([LEAD, PRIVACY, PRIVACY_MORE, NOTE])
+    expect([...section.querySelectorAll('p')].filter((p) => !classesOf(p).includes('max-lg:hidden')).map((p) => p.textContent)).toEqual([LEAD, DEMO_NOTE, PRIVACY, PRIVACY_MORE, NOTE])
     expect([...section.querySelectorAll('p')].filter((p) => classesOf(p).includes('max-lg:hidden'))).toHaveLength(2)
     expect(googleButton().textContent).toBe('구글로 시작하기')
   })
@@ -488,5 +491,93 @@ describe('LoginCard: 서버에서 그릴 때', () => {
   it('AC-003.5: failed면 오류 카드는 서버에서도 그린다(브라우저와 상관없음)', () => {
     const html = renderToStaticMarkup(<LoginCard failed />)
     expect(html).toContain('오류 번호 E-AUTH-CALLBACK')
+  })
+})
+
+// 로그인 없이 체험해 보기 (specs/demo REQ-14001, design.md 1절)
+describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
+  const demoButton = () => screen.getByRole<HTMLButtonElement>('button', { name: DEMO })
+  const SET = 'ssk_demo=1; Path=/; SameSite=Lax; Secure'
+  const CLEAR = 'ssk_demo=; Path=/; SameSite=Lax; Secure; Max-Age=0'
+  // 쿠키 쓰기 · 이동 · 구글 시작을 일어난 차례대로 적는다
+  let steps: string[] = []
+
+  beforeEach(() => {
+    steps = []
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => '', set: (text: string) => void steps.push(text) })
+    vi.stubGlobal('location', {
+      origin: 'https://example.test',
+      href: 'https://example.test/login',
+      assign: (to: string) => void steps.push(`assign ${to}`),
+    })
+    signInWithOAuth.mockImplementation(async () => {
+      steps.push('google')
+      return { data: { provider: 'google', url: 'https://accounts.google.com/x' }, error: null }
+    })
+  })
+  afterEach(() => {
+    delete (document as unknown as Record<string, unknown>).cookie
+  })
+
+  it('AC-14001.1: 구글 단추 → 승인 안내 → 흰 단추 [로그인 없이 체험해 보기] → 안내 한 줄 → 개인정보 안내 차례다(승인 시안)', () => {
+    render(<LoginCard failed={false} />)
+    const order = [googleButton(), screen.getByText('처음 가입하면 관리자 승인 후 이용할 수 있어요.'), demoButton(), screen.getByText(DEMO_NOTE), screen.getByText(PRIVACY)]
+    for (let i = 1; i < order.length; i++) expect(isBefore(order[i - 1]!, order[i]!), String(i)).toBe(true)
+    expect(loginSection().contains(demoButton())).toBe(true)
+  })
+
+  it('AC-14001.1: 단추 모양은 보조 큰 단추(흰 바탕 · 테두리)이고 높이 · 너비 · 글자 크기가 구글 단추와 같다', () => {
+    render(<LoginCard failed={false} />)
+    const button = demoButton()
+    expect(button.getAttribute('type')).toBe('button')
+    hasAll(button, ds.button.secondaryLarge)
+    expectClasses(button, 'w-full', 'bg-surface', 'border-line-strong')
+    // 크기 낱말(높이 · 너비 · 글자)이 앞말까지 똑같다
+    const size = (el: Element) => classesOf(el).filter((token) => /^(?:[\w-]+:)?(?:h-|w-|px-|text-(?:body|lead|small)$)/.test(token)).sort()
+    expect(size(button)).toEqual(size(googleButton()))
+    expect(classesOf(button).filter((token) => token.includes('bg-accent'))).toEqual([])
+    expectClasses(screen.getByText(DEMO_NOTE), 'text-small', 'text-muted', 'mt-3')
+    noArbitraryColor()
+  })
+
+  it.each([
+    ['콜백 실패', true, undefined],
+    ['앱 안 브라우저(카카오톡)', false, KAKAO],
+  ] as const)('AC-14001.1: %s에서도 단추와 안내가 보인다', (_name, failed, agent) => {
+    if (agent !== undefined) vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
+    const { container } = render(<LoginCard failed={failed} />)
+    expect(demoButton().disabled).toBe(false)
+    expect(screen.getByText(DEMO_NOTE)).toBeTruthy()
+    expect(nestedBoxes(container)).toEqual([])
+  })
+
+  it('AC-14001.1: 서버에서 그린 HTML에도 있다(브라우저를 알기 전에도 자리가 밀리지 않는다)', () => {
+    const html = renderToStaticMarkup(<LoginCard failed={false} />)
+    expect(html).toContain(DEMO)
+    expect(html).toContain(DEMO_NOTE)
+  })
+
+  it('AC-14001.2: 누르면 체험 쿠키(만료 없음)를 두고 /dashboard를 새로 연다, 구글 로그인은 시작하지 않는다', async () => {
+    const user = userEvent.setup()
+    render(<LoginCard failed={false} />)
+    expect(steps).toEqual([]) // 그리기만 해서는 쿠키를 쓰지 않는다
+    await user.click(demoButton())
+    expect(steps).toEqual([SET, 'assign /dashboard'])
+    expect(signInWithOAuth).not.toHaveBeenCalled()
+  })
+
+  it('AC-14001.2: 앱 안 브라우저에서도 똑같이 시작한다', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(KAKAO)
+    const user = userEvent.setup()
+    render(<LoginCard failed={false} />)
+    await user.click(demoButton())
+    expect(steps).toEqual([SET, 'assign /dashboard'])
+  })
+
+  it('AC-14001.4: [구글로 시작하기]는 로그인을 시작하기 전에 체험 쿠키를 지운다(다른 창에서 시작한 체험이 로그인 실패 화면을 가로채지 않게)', async () => {
+    const user = userEvent.setup()
+    render(<LoginCard failed={false} />)
+    await user.click(googleButton())
+    expect(steps).toEqual([CLEAR, 'google'])
   })
 })

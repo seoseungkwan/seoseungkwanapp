@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { useDemo } from '@/components/demo/useDemo'
 import { SunapScreen } from '@/components/sunap/SunapScreen'
 import { ds } from '@/components/ui/classes'
 import { compareVersions, extensionOk } from '@/lib/bridge/handshake'
@@ -26,7 +27,7 @@ import { SheetView } from './view/SheetView'
 // - [구글 시트]: 숨은 제목 '수납일지' + TASK-15 보기(SheetView). 그 안 [설정]·[설정 열기]는 탭 본문을 TASK-16 설정(SheetSettings)으로,
 //   [안내문 보기]는 안내문(SheetGuide)으로 바꾼다. 앱 폭 제한을 풀고(data-wide-page) 틀이 탭 높이를 다 쓴다.
 // - [웹앱 수납일지]: 지금 수납일지 화면(SunapScreen) 그대로(제목은 그 화면이 그린다 — 제목 두 개가 되지 않게 이 묶음의 숨은 제목은 빠진다).
-// 고른 칸은 저장하지 않는다(탭을 다시 열면 [구글 시트]). 두 칸은 통로를 따로 연다(보이는 칸만 그려지므로 한 번에 하나만 붙는다).
+// 고른 칸은 저장하지 않는다(탭을 다시 열면 [구글 시트]). 체험판(/demo)은 구글 시트를 잇지 않은 병원이라 [웹앱 수납일지]로 연다(specs/demo AC-14005.4). 두 칸은 통로를 따로 연다(보이는 칸만 그려지므로 한 번에 하나만 붙는다).
 // 구글 시트 칸 잇기:
 // - 서버 설정·달 목록·최근 7일 넣기 기록을 읽어 보기에 넘긴다(읽는 중 '불러오는 중', 실패면 E-SETTINGS-FAILED + [다시 시도]).
 // - 통로는 Worker 없이(useBridge — 수납 명령은 숫자 답뿐) 열고, 도우미 부르기는 hello가 끝날 때까지 기다린 뒤 보낸다. 도우미 < SHEET_HELPER 또는
@@ -258,7 +259,8 @@ function SheetTab() {
 }
 
 export function SunapTab({ initialToday }: { initialToday: string }) {
-  const [view, setView] = useState<SunapView>('sheet')
+  const demo = useDemo()
+  const [view, setView] = useState<SunapView>(demo ? 'webapp' : 'sheet')
   const baseId = useId()
   const tabId = (key: SunapView) => `${baseId}-tab-${key}`
   const panelId = `${baseId}-panel`
