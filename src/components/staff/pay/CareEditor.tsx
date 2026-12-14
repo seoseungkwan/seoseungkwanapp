@@ -326,14 +326,16 @@ export function CareEditor({
             </button>
           </div>
         )}
-        <div className="flex flex-col items-start gap-2 px-4 py-3">
-          {alertAt(kind.id)}
-          {adding?.kindId !== kind.id && (
-            <button type="button" className={ds.button.secondarySmall} onClick={() => setAdding({ kindId: kind.id, name: '', price: '', all: '' })}>
-              + 항목 추가
-            </button>
-          )}
-        </div>
+        {(adding?.kindId !== kind.id || problem?.at === kind.id) && (
+          <div className="flex flex-col items-start gap-2 px-4 py-3">
+            {alertAt(kind.id)}
+            {adding?.kindId !== kind.id && (
+              <button type="button" className={ds.button.secondarySmall} onClick={() => setAdding({ kindId: kind.id, name: '', price: '', all: '' })}>
+                + 항목 추가
+              </button>
+            )}
+          </div>
+        )}
       </section>
     )
   }
