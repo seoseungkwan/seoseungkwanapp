@@ -21,14 +21,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push: vi.fn() }
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TEST_TODAY}T15:05:00+09:00`) })
   await openDemoPage({ packs: [pack] })
-  // 시험 도구는 Worker 파일을 불러오는 동안 self를 빈 묶음으로 바꿔 끼운다. 그 사이에 화면이 self.location · self.setTimeout을 찾아도 되게 창을 뒤에 둔다
-  const Inline = globalThis.Worker
-  globalThis.Worker = class extends Inline {
-    constructor(...given: ConstructorParameters<typeof Worker>) {
-      super(...given)
-      Object.setPrototypeOf(Reflect.get(this, 'scope') as object, globalThis)
-    }
-  }
 })
 afterAll(() => {
   vi.useRealTimers()

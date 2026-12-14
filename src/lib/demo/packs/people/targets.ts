@@ -1,5 +1,6 @@
 import { addDays } from '@/lib/analytics/dates'
 import type { BitAnswer, DemoDb, DemoPatient, DemoVisit, DemoWorld, Row } from '../../types'
+import { sunapTargets } from '../money/sunapTargets'
 import { calday, calfind } from './calendar'
 import { kakaoAnswer } from './kakaoData'
 import { cameOf, compact, daysIn } from './share'
@@ -95,13 +96,13 @@ const lastvisit: Answer = (args, _db, w) => {
 
 // ── 물음마다 답 ─────────────────────────────────────────────────
 
-/** sunap(수납일지 원본)은 TASK-7의 packs/money/sunapTargets.ts가 답한다: 합칠 때 이 한 줄을 sunapTargets로 바꾼다 */
+/** sunap(수납일지 원본)은 수납일지 묶음(packs/money)이 답한다 — 한 명령은 한 묶음만 등록할 수 있어 여기서 잇는다 */
 const TARGETS: Readonly<Record<string, Answer>> = {
   followup,
   injection,
   lapsed,
   reservation,
-  sunap: () => ({ error: 'E-DEMO-NO-ANSWER' }),
+  sunap: sunapTargets,
   calfind,
   calday,
   lastvisit,

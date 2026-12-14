@@ -126,6 +126,8 @@ class InlineWorker extends EventTarget {
         })
       },
     }
+    // Worker 파일을 불러오는 동안 globalThis.self가 이 묶음으로 바뀐다. 그 사이 화면이 self.location · self.setTimeout을 찾아도 되게 창을 뒤에 둔다
+    Object.setPrototypeOf(this.scope, globalThis)
     const copy = ++made
     this.ready = loading = loading.then(async () => {
       const before = Object.getOwnPropertyDescriptor(globalThis, 'self')

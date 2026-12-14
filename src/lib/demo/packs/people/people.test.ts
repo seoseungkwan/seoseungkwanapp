@@ -51,6 +51,7 @@ import { followupPlan, recallPlan } from '@/workers/patients/plan'
 import { openTestDemo, TEST_TODAY, type TestDemo } from '../../helper/kit.test.data'
 import type { DemoWorld } from '../../types'
 import { makeWorld } from '../../world'
+import { sunapTargets } from '../money/sunapTargets'
 import { pack } from './index'
 
 // 예약 · 일정 · 환자 · 카톡알림 · 리비짓 묶음(TASK-8). 화면이 쓰는 진짜 저장 파일과 진짜 답 읽기(Worker 코드)로 묶음에 물어본다
@@ -326,8 +327,11 @@ describe('AC-14005.1 환자 명단', () => {
     for (const row of lapsed.rows.slice(0, 50)) expect(last.get(row.chart)).toMatchObject({ last: row.last, days: row.visits })
   })
 
-  it('AC-14005.1: 수납 명단 자리는 TASK-7이 이을 때까지 답이 없다고 말한다', async () => {
-    await expect(contact('sunap', TODAY, TODAY)).rejects.toThrow('E-DEMO-NO-ANSWER')
+  it('AC-14005.1: 수납 명단은 수납일지 묶음의 답을 그대로 준다', async () => {
+    const reply = await contact('sunap', TODAY, TODAY)
+    const own = sunapTargets({ kind: 'sunap', from: TODAY, to: TODAY }, demo.db, demo.world)
+    expect('text' in own && JSON.parse(own.text)).toEqual(reply)
+    expect(JSON.stringify(reply).length).toBeGreaterThan(1_000)
   })
 
   it('AC-14004.1: 완료 표시와 문자 문구가 새로 고쳐도 남는다', async () => {
