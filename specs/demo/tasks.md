@@ -5,7 +5,7 @@
 
 Phase 0 — TASK-0
 Phase 1 — TASK-1 · TASK-3 · TASK-4 (TASK-0이 함께 쓰는 네 파일을 먼저 커밋)
-Phase 2 — TASK-2 · TASK-5 · TASK-6 · TASK-7 · TASK-8 · TASK-9
+Phase 2 — TASK-2 · TASK-5 · TASK-6 · TASK-7 · TASK-8 · TASK-9 · TASK-11(수입지출, 운영에 새로 생긴 탭)
 Phase 3 — TASK-10
 
 ## TASK-0: 함께 쓰는 약속 파일
@@ -78,6 +78,14 @@ Phase 3 — TASK-10
 - Files: src/lib/demo/packs/office/**
 - Tests: src/lib/demo/packs/office/office.test.ts, src/lib/demo/packs/office/screens.test.tsx
 - TDD: required
+
+## TASK-11: 수입지출 묶음
+- REQ: REQ-14004, REQ-14006
+- AC: AC-14004.1, AC-14006.3
+- Files: src/lib/demo/packs/cashbook/**, src/lib/demo/packs/index.ts
+- Tests: src/lib/demo/packs/cashbook/cashbook.test.ts, src/lib/demo/packs/cashbook/screens.test.tsx, src/lib/demo/store.test.ts
+- TDD: required
+- 비고: 만드는 사이 운영에 더해진 탭(`/cashbook`, specs/cashbook). 매출 · 수납은 세계에서, 급여 · 입고는 TASK-9 표에서 읽는다.
 
 ## TASK-10: 진짜 브라우저로 모든 탭 확인
 - REQ: REQ-14003, REQ-14008
