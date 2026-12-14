@@ -31,7 +31,13 @@ const CALLED = new Map<string, Called>([
   ['체외충격파치료', '체외충격파'],
   ['물치', '물리치료'],
   ['통증유발점', '통증유발점 주사'],
+  ['tpi주사', '통증유발점 주사'],
   ['뼈주사', '스테로이드 관절'],
+  ['상처처치', '상처 처치(단순 · 염증성)'],
+  ['단순처치', '상처 처치(단순 · 염증성)'],
+  ['류마티스인자', '류마티스 인자(RF) 검사'],
+  ['류마티스인자검사', '류마티스 인자(RF) 검사'],
+  ['파상풍면역글로불린', '파상풍 사람 면역글로불린'],
   ['허리견인', '골반 견인'],
   ['요추견인', '골반 견인'],
   ['목견인', '경추 견인'],
@@ -43,7 +49,10 @@ const CALLED = new Map<string, Called>([
 ])
 /** 앞에 적은 부위 말을 떼는 처방(허리 도수치료). 다른 말에서 떼면 '무릎 수술'이 안과 수술용으로 간다 */
 const ANY_SITE = new Set(['도수', '도수치료', '충격파', '충격파치료', '체외충격파', '체외충격파치료', '물치', '물리치료', '연골주사', '뼈주사', 'tpi', 'tpi주사', '통증유발점', '통증유발점주사', '신경차단술'])
-const SITE_FIRST = /^(?:(?:목|등|허리|어깨|팔꿈치|손목|손|골반|고관절|무릎|발목|발)\s*)+/
+const SITE = '(?:목|등|허리|어깨|팔꿈치|손목|손|골반|고관절|무릎|발목|발)'
+const SITE_FIRST = new RegExp(`^(?:${SITE}\\s*)+`)
+/** 붙여 쓴 '무릎관절' */
+const SITE_JOINT = new RegExp(`(?<!\\S)(${SITE})관절(?!\\S)`, 'g')
 
 /** 영상마다 표의 이름이 달라 부위 말도 영상마다 바꾼다 */
 const BODY = new Map([
@@ -63,7 +72,8 @@ const NO_ORDER = new RegExp(
   `^(?:${[
     '목|등|허리|어깨|팔꿈치|손목|손|골반|고관절|무릎|발목|발|아래팔|수지부|손가락|손목뼈|발목뼈|피부|피하조직|근육내|눈|코|입안|갑상선|뇌신경',
     '좌약|물약|캡슐|시럽|분무|흡입액|크림|연고|점안액|먹는|바르는|붙이는|약|주사|자가주사|검사|기능검사|처치|1회용|저용량|장용|단순|부위|사람|스테로이드|면역글로불린',
-    '파상풍|심부전|류마티스|상처',
+    '주사액|외용액|스프레이|혼합겔|구강부착정|수액|단일|성분|인자|수용성|투석용|안과|수술용|운동|레이저|온열|한냉',
+    '파상풍|심부전|류마티스|상처|늑골골절|염증성',
     '\\d+(?:\\.\\d+)?(?:mg|%)?',
   ].join('|')})+$`,
 )
@@ -103,18 +113,19 @@ function byName(text: string, list: Needs, fits: (name: string) => boolean): Fou
 
 /** 영상: 부위 말은 이름의 낱말이 그 말로 시작해야 한다('목'이 손목에 걸리지 않게) */
 function byImage(text: string, image: string, list: Needs): Found {
-  const asked = text.replace(IMAGE, ' $&').split(/\s+/).filter((word) => word !== '')
+  const same = list.filter(({ name }) => plain(name) === plain(text))
+  if (same.length > 0) return { needs: same, sure: same.length === 1 }
+  const asked = text.replace(IMAGE, ' $&').replace(SITE_JOINT, '$1 관절').split(/\s+/).filter((word) => word !== '')
   const rows = image === 'ct' && asked.length === 2 ? asked.flatMap((word) => CT_ROWS.get(word) ?? []) : []
   if (rows.length > 0) return { needs: byIds(rows, list), sure: rows.length === 1 }
-  // '무릎 관절 MRI'는 무릎 MRI다. '관절 MRI'와 이름 그대로인 '측두하악 관절 엑스레이'는 둔다
-  const asIs = !BODY.has(image) || asked.length <= 2 || list.some(({ name }) => plain(name) === plain(text))
-  const words = asIs ? asked : asked.filter((word) => word !== '관절')
+  // '무릎 관절 MRI'는 무릎 MRI다
+  const words = BODY.has(image) && asked.length > 2 ? asked.filter((word) => word !== '관절') : asked
   const named = words.map((word) => BODY.get(image)?.get(word) ?? word).join(' ')
   const parts = partsOf(named)
   const found = byName(named, list, (name) => parts.every((part) => partsOf(name).some((one) => one.startsWith(part))))
-  // '다리 관절 MRI'를 다리(관절 외)의 상병으로 답하지 않는다
-  const notJoint = words.length < asked.length && found.needs.some(({ name }) => name.includes('관절 외'))
-  return { needs: found.needs, sure: found.sure && !notJoint }
+  // '관절 초음파'는 어느 관절인지 모르고, '다리 관절 MRI'는 다리(관절 외)가 아니다
+  const unsure = words.includes('관절') || (asked.includes('관절') && found.needs.some(({ name }) => name.includes('관절 외')))
+  return { needs: found.needs, sure: found.sure && !unsure }
 }
 
 /** 약 갈래를 부르는 말들: '기침 · 가래약' → 기침가래약 · 기침약 · 가래약. 약 · 제로 끝나지 않는 갈래(스테로이드 · 관절주사)는 이름으로 찾는다 */

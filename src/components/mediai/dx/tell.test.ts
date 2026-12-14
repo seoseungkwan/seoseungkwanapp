@@ -190,6 +190,20 @@ describe('AC-13602.3 흔히 부르는 말', () => {
     ['무릎 관절 엑스레이 촬영', ['site:xr-knee']],
     ['측두하악 관절 엑스레이', ['kind:xr-jaw']],
     ['다리 MRI', ['site:mr-leg']],
+    ['TPI주사', ['rule:TP-05']],
+    ['허리 TPI주사', ['rule:TP-05']],
+    ['무릎관절 MRI', ['site:mr-knee']],
+    ['무릎관절MRI', ['site:mr-knee']],
+    ['무릎관절 엑스레이', ['site:xr-knee']],
+    ['어깨관절 초음파는', ['site:us-shoulder']],
+    ['발목관절 엑스레이', ['site:xr-ankle']],
+    ['발목관절 MRI', ['site:mr-ankle']],
+    ['고관절 MRI', ['site:mr-hip']],
+    ['상처 처치', ['kind:wound']],
+    ['단순 처치', ['kind:wound']],
+    ['류마티스 인자', ['kind:lab-rf']],
+    ['류마티스 인자 검사', ['kind:lab-rf']],
+    ['파상풍 면역글로불린', ['drug:tetanus-ig']],
   ])('AC-13602.3: 맞는 줄이고, 하나면 상병을 바로 보인다 — %s', (word, found) => {
     expect(ids(word).sort()).toEqual([...found].sort())
     expect(tell(word).startsWith(CHOOSE)).toBe(found.length > 1)
@@ -248,7 +262,8 @@ describe('AC-13602.5 · AC-13602.6 이름이 일부만 같은 말', () => {
     ...['칼시토닌', '등 신경차단술', '하이알', '히드로코르티손', '비타민', '발 MRI', '팔 초음파', '알로에'],
     ...['무릎', '어깨', '허리', '머리', '무릎 발목', '손 발', '아래팔', '피부'],
     ...['좌약', '물약', '눈 주사', '스테로이드 주사', '면역글로불린', '기능검사', '20mg', '1회용 주사', '류마티스'],
-    '다리 관절 MRI',
+    ...['수액', '스프레이', '수술용', '주사액', '외용액', '혼합겔', '구강부착정', '단일', '성분', '인자', '수용성', '투석용', '안과', '운동', '레이저', '온열', '한냉', '늑골골절', '염증성'],
+    ...['다리 관절 MRI', '관절 초음파', '관절 초음파 검사'],
   ])('AC-13602.6: 상병이 하나도 나오지 않는다 — %s', (word) => {
     const back = answer(`${word} 상병`)!
     expect(back === none(word) || back.startsWith(`${CHOOSE}\n· `)).toBe(true)
