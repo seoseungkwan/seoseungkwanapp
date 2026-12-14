@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { BOARD_TABS, itemsOf } from '@/components/stats/board/registry'
-import type { BoardTabId, ItemId } from '@/types/statsBoard'
+import type { BoardCtx, BoardTabId, ItemId } from '@/types/statsBoard'
 import { CARD_SPECS } from './cells'
 import { sortHospitals } from './math'
-import type { Span } from './period'
+import type { AnySpan, Span } from './period'
 import { WHY_LONG } from './reasons'
-import { buildRows, headsOf, openModels, whysOf } from './rows'
-import { cardOf, compareTab, testClinic, TEST_TODAY, type FakeClinic } from './testParts'
+import { buildRows, dayEnd, headsOf, lateEnd, modelOf, noneOf, openModels, whysOf } from './rows'
+import { CARD_CTX, cardOf, compareTab, testClinic, TEST_TODAY, type FakeClinic } from './testParts'
 import type { Cell, CompareHospital, HospitalState, TableRow, Why } from './types'
 
 // 표 줄 만들기(spec compare-all TASK-13). 지어낸 네 의원(비트 여러 분 · 한 분 · 의사랑 · 12월 8일까지만 저장)으로 표 줄 전체와 머리 칸을 본다.
@@ -24,7 +24,7 @@ type Place = { hospital: CompareHospital; state: HospitalState }
 
 const made = new WeakMap<FakeClinic, Map<string, Ready>>()
 /** 그 의원이 그 탭에 읽은 자료(같은 의원 · 탭 · 기간은 한 번만 만든다) */
-function stateOf(clinic: FakeClinic, tab: BoardTabId, span: Span): Ready {
+function stateOf(clinic: FakeClinic, tab: BoardTabId, span: AnySpan): Ready {
   const states = made.get(clinic) ?? new Map<string, Ready>()
   made.set(clinic, states)
   const key = `${tab}|${JSON.stringify(span)}`
@@ -336,5 +336,83 @@ describe('AC-12514.1 펼친 카드의 모델', () => {
     const rx = openModels({ id: 'c43', list: [placeOf(many, 'rx', Q30)] })['h-many']
     if (rx?.kind !== 'ok') throw new Error('빈 카드')
     expect(rx.table.rows).toHaveLength(many.picks.length)
+  }, SLOW)
+})
+
+// MediAi 통계 묻기(spec mediai-stats TASK-3)가 같은 판정을 쓴다 — 표 칸과 다른 까닭 · 다른 숫자가 나오면 안 된다
+describe('AC-13504.3 MediAi가 함께 쓰는 판정', () => {
+  const when = (span: AnySpan) => ({ span, today: TEST_TODAY })
+  const FIRST: readonly Why[] = ['저장 안 됨', '의사랑', '옛 달']
+
+  it('AC-13504.3: noneOf는 표 칸이 저장 안 됨 · 의사랑 · 옛 달일 때만 그 긴 글이고 나머지는 null이다', () => {
+    for (const clinic of [many, single, uis, late, bare, blank]) {
+      for (const span of [LAST, Q30, OLD]) {
+        const cells = cellsOf(clinic, span)
+        for (const { id } of USED) {
+          const cell = cells.get(id)!
+          const { tab } = rowNamed(TABS.flatMap((one) => rowsFor(one, span, [])), id).item
+          const none = noneOf(id, stateOf(clinic, tab, span), when(span))
+          // 카드 모델이 스스로 '저장 안 됨' 글을 낸 칸은 표에서만 그렇게 묶인다(MediAi는 모델 글을 쓴다)
+          if (none !== null) expect([clinic.hospital.id, id, cell]).toEqual([clinic.hospital.id, id, { kind: 'none', why: expect.any(String), long: none }])
+          else if (cell.kind === 'none' && FIRST.slice(1).includes(cell.why)) expect([clinic.hospital.id, id, cell.why]).toEqual([clinic.hospital.id, id, 'noneOf가 놓침'])
+          if (none !== null) expect(FIRST.map((why) => WHY_LONG[why])).toContain(none)
+        }
+      }
+    }
+  }, SLOW)
+
+  it('AC-13504.3: 직접 적은 날짜도 판정한다 — 날 줄이 있으면 null, 저장본이 있어야 하는 카드는 저장 안 됨', () => {
+    const days: AnySpan = { kind: 'range', from: '2026-12-01', to: '2026-12-11' }
+    expect(noneOf('c18', stateOf(many, 'patients', days), when(days))).toBeNull()
+    expect(noneOf('c79', stateOf(many, 'patients', days), when(days))).toBe(WHY_LONG['저장 안 됨'])
+    expect(noneOf('c18', stateOf(blank, 'patients', days), when(days))).toBe(WHY_LONG['저장 안 됨'])
+  }, SLOW)
+
+  it('AC-13504.3: lateEnd는 흐린 칸과 같은 끝 날이고, dayEnd는 날 줄이 기간보다 먼저 끝난 날이다(쉬는 날뿐이면 null)', () => {
+    const spec = (id: ItemId) => CARD_SPECS.find((one) => one.id === id)!
+    expect(lateEnd(spec('c13'), stateOf(late, 'revenue', Q30), when(Q30))).toBe('2026-12-08')
+    expect(lateEnd(spec('c13'), stateOf(many, 'revenue', Q30), when(Q30))).toBeNull()
+    expect(lateEnd(spec('c18'), stateOf(late, 'patients', Q30), when(Q30))).toBeNull()
+    expect(lateEnd(spec('c46'), stateOf(oldMonths, 'rx', Q30), when(Q30))).toBe('2026-10-31')
+    expect(dayEnd(spec('c18'), stateOf(late, 'patients', Q30))).toBe('2026-12-08')
+    expect(dayEnd(spec('c1'), stateOf(late, 'revenue', Q30))).toBe('2026-12-08')
+    expect(dayEnd(spec('c18'), stateOf(many, 'patients', Q30))).toBeNull()
+    expect(dayEnd(spec('c18'), stateOf(late, 'patients', LAST))).toBeNull()
+    expect(dayEnd(spec('c13'), stateOf(late, 'revenue', Q30))).toBeNull() // 저장본으로 세는 카드는 lateEnd가 본다
+    const sunday: AnySpan = { kind: 'range', from: '2026-11-25', to: '2026-11-29' }
+    expect(dayEnd(spec('c18'), stateOf(late, 'patients', sunday))).toBeNull()
+  }, SLOW)
+
+  it('AC-13504.1: modelOf는 펼친 카드의 모델 그대로이고, 거르기를 주면 통계 탭이 그 거르기로 그리는 모델이다', () => {
+    for (const tab of TABS) {
+      for (const { id } of itemsOf(tab)) {
+        const open = openModels({ id, list: [placeOf(many, tab, LAST)] })['h-many']
+        expect([id, modelOf(id, stateOf(many, tab, LAST))]).toEqual([id, open])
+      }
+    }
+    const state = stateOf(many, 'patients', LAST)
+    const ctx: BoardCtx = { ...CARD_CTX, doc: 'DA' }
+    expect(modelOf('c18', state, ctx)).not.toEqual(modelOf('c18', state))
+    expect(modelOf('c18', state, ctx)).toMatchObject({ kind: 'ok' })
+    expect(modelOf('c102', stateOf(many, 'ops', LAST), ctx)).toEqual({ kind: 'dim', why: 'doc' })
+    // 원장님이 한 분인 의원의 바꾼 모델은 전체로 다시 센 것이라, 거르면 쓰지 않는다(전체 숫자가 처방 하나의 숫자로 보이지 않게)
+    const one = stateOf(single, 'people', LAST)
+    const { key } = one.data.clinic.groups[0]!
+    expect(modelOf('c24', one)).toMatchObject({ kind: 'ok', num: { unit: '명' } })
+    expect(modelOf('c24', one, { ...CARD_CTX, rx: { kind: 'group', key } })).toMatchObject({ num: null, phrase: '원장님 한 분' })
+    expect(modelOf('c56', one, ctx)).toEqual({ kind: 'dim', why: 'doc' })
+  }, SLOW)
+
+  it('AC-13504.1: 처방 골라 보기(c43)를 처방으로 거르면 골라 둔 처방이 아니라 물은 처방의 줄이다(그 기간에 없으면 0건)', () => {
+    const state = stateOf(many, 'rx', LAST)
+    const rows = (rx: BoardCtx['rx']) => {
+      const model = modelOf('c43', state, { ...CARD_CTX, rx })
+      return model.kind === 'ok' ? model.table.rows.map((row) => row.slice(0, 3)) : []
+    }
+    expect(rows({ kind: 'all' }).map((row) => row[0])).toEqual(['INJ10', 'EW300'])
+    expect(rows({ kind: 'code', code: 'mt200' })).toEqual([['MT200', '도수치료 30분', expect.stringMatching(/^[1-9]\d*건$/)]])
+    expect(rows({ kind: 'code', code: 'NONE1' })).toEqual([['NONE1', 'NONE1', '0건']])
+    const { key } = state.data.clinic.groups.find((group) => group.name === '주사')!
+    expect(rows({ kind: 'group', key }).map((row) => row[0])).toEqual(['INJ10', 'INJ20'])
   }, SLOW)
 })
