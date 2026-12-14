@@ -4,7 +4,7 @@ import { dayEnd, lateEnd, noneOf } from '@/components/admin/compare/stats/rows'
 import type { CardSpec, HospitalState } from '@/components/admin/compare/stats/types'
 import { cellNumber, cellText, deltaView, fmtValue, isZeroRow, NONE, pctChange, periodTag, rxKey, vizPartial, type Cell } from '@/components/stats/board/format'
 import { josa } from '@/components/stats/board/periods'
-import { addDays, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { particle } from '@/lib/contacts/korean'
 import type { Heard } from '@/lib/mediai/numbers/types'
 import type { DateRange } from '@/types/dates'
@@ -33,7 +33,7 @@ export type TellInput = {
   cmp: 'prev' | 'yoy'
   /** 날마다 적힌 표의 줄까지 */
   daily: boolean
-  /** 줄 수를 더 줄일 때(병원이 넷 이상이면 3). 줄을 짚어 물었으면 보지 않는다 */
+  /** 줄 수를 더 줄일 때(병원이 넷 이상이면 3 — 달마다 적힌 표는 최근 세 달). 줄을 짚어 물었으면 보지 않는다 */
   limit?: number
 }
 
@@ -177,14 +177,15 @@ function cutMonths(a: TellInput, model: Ok): Cut {
   return { sheet: sheetOf(a, model, null), rows: picked, whole: false, phrase: false, notes: [], named: true }
 }
 
-/** 줄 이름을 짚음(화요일 · 나래봄 · 충격파) */
-function cutNamed(a: TellInput, model: Ok): Cut {
+/** 줄 이름을 짚음(화요일 · 나래봄 · 충격파). from = 달이나 처방으로 먼저 자른 것: 그 안에서만 찾아 함께 짚은 말이 하나도 빠지지 않는다 */
+function cutNamed(a: TellInput, model: Ok, from: Cut | undefined): Cut {
   const { lefts, rows } = model.table
   const namesOf = (row: Row) => lefts.map((i) => cellText(row[i]))
-  const picked = rows.filter((row) => namesOf(row).some((name) => a.look.rows.includes(name)))
+  const picked = rows.filter((row) => (from === undefined || from.rows.includes(row)) && namesOf(row).some((name) => a.look.rows.includes(name)))
   const missing = a.look.rows.filter((name) => !picked.some((row) => namesOf(row).includes(name)))
   const others = rows.filter((row) => !picked.includes(row)).flatMap(namesOf)
-  return { sheet: sheetOf(a, model, null), rows: [...picked, ...missing], whole: false, phrase: false, notes: methodNotes(model, others), named: true }
+  const empty = from !== undefined && !from.whole && from.phrase // 고른 달 칸이 모두 비었으면 풀이가 그 까닭이다
+  return { sheet: from?.sheet ?? sheetOf(a, model, null), rows: [...picked, ...missing], whole: false, phrase: empty, notes: methodNotes(model, others), named: true }
 }
 
 /**
@@ -225,10 +226,12 @@ function cutPairs(a: TellInput, model: Ok, { pick, name }: NonNullable<Look['rx'
 
 function cutOf(a: TellInput, model: Ok): Cut | null {
   const { table } = model
-  if (a.when.months.length > 0) return cutMonths(a, model)
-  if (a.look.rows.length > 0) return cutNamed(a, model)
-  if (a.look.rx !== null && table.rowKeys !== undefined) return cutRx(a, model, a.look.rx)
-  if (a.look.rx !== null && a.item.id === 'c47') return cutPairs(a, model, a.look.rx)
+  const { rows, rx } = a.look
+  const byRx = rx === null ? undefined : table.rowKeys !== undefined ? cutRx(a, model, rx) : a.item.id === 'c47' ? cutPairs(a, model, rx) : undefined
+  if (byRx === null) return null
+  const cut = a.when.months.length > 0 ? cutMonths(a, model) : byRx // 달마다 적힌 표에는 처방 줄이 없다(처방은 모델이 이미 걸렀다)
+  if (rows.length > 0) return cutNamed(a, model, cut)
+  if (cut !== undefined) return cut
   const sheet = sheetOf(a, model, null)
   // 큰 숫자 · 풀이가 없거나 접지 않는 표(split)는 0인 줄도 답이다
   const zeros = (model.num === null && model.phrase === null) || table.split === true
@@ -236,12 +239,17 @@ function cutOf(a: TellInput, model: Ok): Cut | null {
   return { sheet, rows: filled, whole: true, phrase: true, notes: notesOf(model), named: false }
 }
 
-/** 보일 줄: 날마다 표는 날마다로 물었을 때만 31줄, 그 밖은 열두 줄(limit이 있으면 그만큼)까지 */
-function shownRows({ daily, limit }: TellInput, { sheet, rows, named }: Cut): Cut['rows'] {
-  const isDaily = sheet.table.head[0] === '날' && sheet.table.rows.every((row) => DAY.test(cellText(row[0])))
+/** 보일 줄: 날마다 표는 날마다로 물었을 때만 31줄, 그 밖은 열두 줄(limit이 있으면 그만큼)까지. 달마다 적힌 표는 옛 달부터라 끝(최근 달)을 남긴다 */
+function shownRows({ daily, limit, today }: TellInput, { sheet: { table }, rows, named }: Cut): Cut['rows'] {
+  const isDaily = table.head[0] === '날' && table.rows.every((row) => DAY.test(cellText(row[0])))
   if (isDaily && !daily) return []
-  const most = isDaily ? DAY_ROWS : ROWS
-  return rows.slice(0, named ? most : Math.min(limit ?? most, most))
+  const top = isDaily ? DAY_ROWS : ROWS
+  const most = named ? top : Math.min(limit ?? top, top)
+  if (rows.length <= most || !monthRows(table)) return rows.slice(0, most)
+  if (!table.head.slice(1).every((name) => /^\d{4}년$/.test(name))) return rows.slice(-most)
+  // 해가 칸인 표(77)는 늘 1월~12월이라 끝 줄이 최근 달이 아니다: 지난달까지 센 달들
+  const recent = Array.from({ length: most }, (_, i) => `${Number(addMonths(monthOf(today), i - most).slice(5, 7))}월`)
+  return recent.flatMap((name) => rows.filter((row) => typeof row !== 'string' && cellText(row[0]) === name))
 }
 
 // ── 큰 숫자 · 변화 ──────────────────────────────────────────
