@@ -1,8 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorInfo, isErrorCode } from '@/lib/errors'
-import { CASH_AMOUNT_MAX, CASH_GOAL_DEFAULT, CASH_MEMO_MAX, CASH_NAME_MAX, CASH_OWN_NAME_MAX, CASH_PRICE_MAX, CASH_STEPS_MAX, CASH_USES_MAX } from '@/types/cashbook'
-import type { CashFixedInput, CashLineInput, CashRecipe, CashSkip, CashUse } from '@/types/cashbook'
+import { CASH_AMOUNT_MAX, CASH_CARE_CODES_MAX, CASH_GOAL_DEFAULT, CASH_MEMO_MAX, CASH_NAME_MAX, CASH_OWN_NAME_MAX, CASH_PRICE_MAX, CASH_STEPS_MAX, CASH_USES_MAX } from '@/types/cashbook'
+import type { CashCare, CashFixedInput, CashLineInput, CashRecipe, CashSkip, CashUse } from '@/types/cashbook'
 import { CashbookStoreError, createCashbookStore } from './cashbook'
 
 // 수입지출 읽기 · 저장 (specs/cashbook REQ-13503, design.md §4). 실제 Supabase에 붙지 않는다.
@@ -34,7 +34,8 @@ function fakeServer(tables: Record<string, readonly unknown[]> = {}, answer: (ca
       const given = answer(call)
       if (given !== undefined) return given
       if (call.op === 'insert' || call.op === 'update' || call.op === 'upsert') {
-        return { data: call.columns === undefined ? null : { id: 'new-id', ...(call.body as Row) } }
+        if (call.columns === undefined) return { data: null }
+        return { data: Array.isArray(call.body) ? call.body : { id: 'new-id', ...(call.body as Row) } }
       }
       if (call.op === 'delete') return { data: null }
       const found = (tables[call.table] ?? []).filter((row) =>
@@ -195,10 +196,14 @@ const SEED: Record<string, Row[]> = {
     { group_id: 'g2', uses: [] },
   ],
   cashbook_settings: [{ goal: 25 }],
+  cashbook_cares: [
+    { id: 'g1', name: null, codes: null, pay: 70_000, hidden: false },
+    { id: 'c1', name: '냉각치료', codes: ['CRY1'], pay: null, hidden: true },
+  ],
 }
 
 describe('AC-13503.1 한 번에 읽기(load)', () => {
-  it('AC-13503.1: 달 범위의 자료 열한 가지를 정해 둔 모양(CashData)으로 준다', async () => {
+  it('AC-13503.1: 달 범위의 자료 열두 가지를 정해 둔 모양(CashData)으로 준다', async () => {
     const { store } = fakeServer(SEED)
     expect(await store.load('2026-10', '2026-11')).toEqual({
       from: '2026-10',
@@ -233,6 +238,10 @@ describe('AC-13503.1 한 번에 읽기(load)', () => {
         { id: 'i2', name: '물품 i2', unit: '개', price: null, hidden: false },
       ],
       groups: [{ id: 'g1', name: '충격파', codes: ['FK1', 'FK2'], sortOrder: 1 }],
+      cares: [
+        { id: 'g1', name: null, codes: null, pay: 70_000, hidden: false },
+        { id: 'c1', name: '냉각치료', codes: ['CRY1'], pay: null, hidden: true },
+      ],
       goal: 25,
     })
   })
@@ -258,6 +267,7 @@ describe('AC-13503.1 한 번에 읽기(load)', () => {
     expect(first('cashbook_skips')).toMatchObject({ columns: 'month,key', filters: span('month', '2026-02', '2026-02'), orders: ['month', 'key'], range: [0, 999] })
     expect(first('cashbook_recipes')).toMatchObject({ columns: 'group_id,uses', filters: [], orders: ['group_id'], range: [0, 999] })
     expect(first('cashbook_settings')).toMatchObject({ columns: 'goal', filters: [] })
+    expect(first('cashbook_cares')).toMatchObject({ columns: 'id,name,codes,pay,hidden', filters: [], orders: ['created_at', 'id'], range: [0, 999] })
     expect(first('sunap_spends')).toMatchObject({ columns: 'id,work_date,kind,memo,amount', filters: span('work_date', '2026-02-01', '2026-02-28'), orders: ['work_date', 'created_at', 'id'], range: [0, 999] })
     expect(first('sales_days')?.filters).toEqual(span('day', '2026-02-01', '2026-02-28'))
     expect(first('inventory_receipts')?.filters).toEqual(span('received_on', '2026-02-01', '2026-02-28'))
@@ -266,7 +276,7 @@ describe('AC-13503.1 한 번에 읽기(load)', () => {
   it('AC-13503.1: 아무것도 없으면 빈 목록이고 목표는 30이다', async () => {
     const { store } = fakeServer()
     expect(await store.load('2026-11', '2026-11')).toEqual({
-      from: '2026-11', to: '2026-11', days: [], pay: [], receipts: [], spends: [], fixed: [], lines: [], skips: [], recipes: [], items: [], groups: [], goal: CASH_GOAL_DEFAULT,
+      from: '2026-11', to: '2026-11', days: [], pay: [], receipts: [], spends: [], fixed: [], lines: [], skips: [], recipes: [], items: [], groups: [], cares: [], goal: CASH_GOAL_DEFAULT,
     })
   })
 
@@ -306,6 +316,40 @@ describe('AC-13503.1 그달 처방 코드 합(loadCodes)', () => {
     ])
     expect(calls[0]).toMatchObject({ table: 'sales_code_totals', op: 'rpc', body: { p_from: '2026-02-01', p_to: '2026-02-28' } })
   })
+
+  const TOTALS = ['SONO1', 'la358', 'CRY1', 'X9'].map((code) => ({ code, count: 1, amount: 10, missing: false }))
+  it('AC-13513.5: 그달 통계에 저장된 처방 이름을 붙인다(대소문자 안 가림). 이름이 없거나 빈 처방은 이름 칸이 없다. 통계는 rx 칸만 읽는다', async () => {
+    const rx = [{ code: 'SONO1', name: '초음파 유도' }, { code: 'LA358', name: ' 신경차단술\n(대) ' }, { code: 'CRY1', name: ' ' }, { code: 'X9' }, null, 3]
+    const { store, calls } = fakeServer({ sales_code_totals: TOTALS, stats_months: [{ month: '2026-02', rx }, { month: '2026-03', rx: [{ code: 'CRY1', name: '다른 달' }] }] })
+    expect(await store.loadCodes('2026-02')).toEqual([
+      { code: 'SONO1', count: 1, amount: 10, name: '초음파 유도' },
+      { code: 'la358', count: 1, amount: 10, name: '신경차단술 (대)' },
+      { code: 'CRY1', count: 1, amount: 10 },
+      { code: 'X9', count: 1, amount: 10 },
+    ])
+    expect(calls.find((call) => call.table === 'stats_months')).toMatchObject({ op: 'select', columns: 'rx:payload->rx', filters: [['eq', 'month', '2026-02']] })
+  })
+
+  it('AC-13513.5: 처방 이름을 못 읽어도 처방 자료는 이름 없이 나온다(오류 답 · 네트워크 예외 · 이상한 모양)', async () => {
+    const plain = TOTALS.map(({ code, count, amount }) => ({ code, count, amount }))
+    const answers: (() => Reply)[] = [
+      () => ({ error: DB_ERROR }),
+      () => {
+        throw new TypeError(SECRET)
+      },
+      () => ({ data: { rx: 'x' } }),
+      () => ({ data: [] }),
+    ]
+    for (const answer of answers) {
+      const { store } = fakeServer({ sales_code_totals: TOTALS }, (call) => (call.table === 'stats_months' ? answer() : undefined))
+      expect(await store.loadCodes('2026-02')).toEqual(plain)
+    }
+  })
+
+  it('AC-13503.3: 처방 합을 못 읽으면 이름이 있어도 E-CASH-READ다', async () => {
+    const { store } = fakeServer({}, (call) => (call.table === 'sales_code_totals' ? { error: DB_ERROR } : undefined))
+    expect((await caught(store.loadCodes('2026-02'))).code).toBe('E-CASH-READ')
+  })
 })
 
 describe('AC-13503.2 입고 나눔', () => {
@@ -328,7 +372,7 @@ describe('AC-13503.2 입고 나눔', () => {
 describe('AC-13503.3 실패는 번호로', () => {
   const READS = [
     'sales_days', 'staff_pay_lines', 'staff_pay_months', 'staff_settings', 'inventory_categories', 'inventory_items', 'inventory_receipts', 'sunap_spends', 'stats_rx_groups',
-    'cashbook_lines', 'cashbook_fixed', 'cashbook_skips', 'cashbook_recipes', 'cashbook_settings',
+    'cashbook_lines', 'cashbook_fixed', 'cashbook_skips', 'cashbook_recipes', 'cashbook_settings', 'cashbook_cares',
   ] // prettier-ignore
 
   it.each(READS)('AC-13503.3: %s 하나만 못 읽어도 빈 값으로 바꾸지 않고 E-CASH-READ다(오류 답 · 네트워크 예외)', async (table) => {
@@ -379,6 +423,7 @@ describe('AC-13503.3 실패는 번호로', () => {
     ['setSkip 다시 넣기', (store) => store.setSkip(SKIP, false)],
     ['saveRecipe', (store) => store.saveRecipe(RECIPE)],
     ['saveGoal', (store) => store.saveGoal(30)],
+    ['saveCares', (store) => store.saveCares([CARE])],
   ]
   it.each(WRITES)('AC-13503.3: %s 실패는 E-CASH-SAVE이고 DB 글은 cause에만 있다', async (_name, write) => {
     const refused = await caught(write(fakeServer({}, () => ({ error: DB_ERROR })).store))
@@ -391,7 +436,7 @@ describe('AC-13503.3 실패는 번호로', () => {
 
   it('AC-13503.3: 돌아온 줄이 없거나 모양이 틀리면 저장됐다고 하지 않는다', async () => {
     const odd = () => fakeServer({}, () => ({ data: { id: 'x' } })).store
-    for (const run of [odd().saveLine(LINE), odd().saveFixed(FIXED), odd().saveRecipe(RECIPE), odd().saveGoal(30)]) expect((await caught(run)).code).toBe('E-CASH-SAVE')
+    for (const run of [odd().saveLine(LINE), odd().saveFixed(FIXED), odd().saveRecipe(RECIPE), odd().saveGoal(30), odd().saveCares([CARE])]) expect((await caught(run)).code).toBe('E-CASH-SAVE')
   })
 
   it('AC-13503.3: 두 번호에 무엇이 · 어떻게 고치나가 있다', () => {
@@ -411,6 +456,8 @@ const USES: CashUse[] = [
   { src: 'own', name: '가짜 바늘', price: 100, qty: 2 },
 ]
 const RECIPE: CashRecipe = { groupId: 'g1', uses: USES }
+const CARE: CashCare = { id: 'g1', name: '초음파 유도 주사', codes: ['SONO1', 'LA358'], pay: 70_000, hidden: false }
+const FOLLOW: CashCare = { id: 'g2', name: null, codes: null, pay: null, hidden: true }
 /** 화면 모양에 딸려 온 다른 칸(보내면 안 된다) */
 const EXTRA = { hospital_id: 'h-other', created_at: 'x', updated_at: 'x', id: 'sneaky' }
 
@@ -465,6 +512,37 @@ describe('AC-13503.1 · AC-13503.3 저장 · 지우기가 보내는 것', () => 
     expect(calls[0].body).toStrictEqual({ goal: 28 })
   })
 
+  it('AC-13513.5: saveCares는 여러 줄을 한 번의 요청으로 보내고(줄마다 정해 둔 다섯 칸만, 이름 앞뒤 빈칸은 뗌) 저장된 줄들을 준다', async () => {
+    const { store, calls } = fakeServer()
+    expect(await store.saveCares([{ ...CARE, ...EXTRA, id: 'g1', name: ' 초음파 유도 주사 ' } as CashCare, FOLLOW])).toEqual([CARE, FOLLOW])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ table: 'cashbook_cares', op: 'upsert', options: { onConflict: 'hospital_id,id' }, columns: 'id,name,codes,pay,hidden' })
+    expect(calls[0].body).toStrictEqual([CARE, FOLLOW])
+  })
+
+  it('AC-13513.5: saveCares — 일부 줄만 돌아오면 저장됐다고 하지 않는다', async () => {
+    const { store } = fakeServer({}, () => ({ data: [CARE] }))
+    expect((await caught(store.saveCares([CARE, FOLLOW]))).code).toBe('E-CASH-SAVE')
+  })
+
+  it('AC-13513.5: saveCares — 이름이 개인정보 모양이면 보내지 않고 blocked다', async () => {
+    const { store, calls } = fakeServer()
+    expect(await store.saveCares([FOLLOW, { ...CARE, name: '010-1234-5678' }])).toBe('blocked')
+    expect(calls).toEqual([])
+  })
+
+  const BAD_CARES: [string, unknown][] = [
+    ['목록이 아님', null], ['빈 목록', []], ['id 없음', [{ ...CARE, id: '' }]], ['빈 이름', [{ ...CARE, name: ' ' }]], ['31자 이름', [{ ...CARE, name: '가'.repeat(CASH_NAME_MAX + 1) }]],
+    ['빈 처방 코드', [{ ...CARE, codes: ['A1', ''] }]], ['글자가 아닌 처방 코드', [{ ...CARE, codes: [1] }]], ['1,001개 처방', [{ ...CARE, codes: Array.from({ length: CASH_CARE_CODES_MAX + 1 }, (_, i) => `A${i}`) }]],
+    ['1건 받는 돈 0', [{ ...CARE, pay: 0 }]], ['소수 1건 받는 돈', [{ ...CARE, pay: 1.5 }]], ['1억 넘는 1건 받는 돈', [{ ...CARE, pay: CASH_PRICE_MAX + 1 }]], ['숨김이 참 · 거짓이 아님', [{ ...CARE, hidden: null }]],
+    ['여러 줄 가운데 하나만 틀림', [FOLLOW, { ...CARE, pay: -1 }]],
+  ] // prettier-ignore
+  it.each(BAD_CARES)('AC-13513.5: saveCares — %s이면 하나도 보내지 않고 E-CASH-SAVE다', async (_what, cares) => {
+    const { store, calls } = fakeServer()
+    expect((await caught(store.saveCares(cares as CashCare[]))).code).toBe('E-CASH-SAVE')
+    expect(calls).toEqual([])
+  })
+
   it('AC-13503.1: 지우기는 그 id 줄만이다. id가 비면 보내지 않고 E-CASH-SAVE다(조건 없는 지우기 · 고치기 없음)', async () => {
     const { store, calls } = fakeServer()
     await store.deleteLine('l1')
@@ -481,7 +559,7 @@ describe('AC-13503.1 · AC-13503.3 저장 · 지우기가 보내는 것', () => 
 
   it('AC-13503.1: 진짜 supabase-js로도 요청 모양이 같다(덮어쓰기 열쇠 · 건너뛰기 · 병원 칸 없음)', async () => {
     const sent: { url: URL; init?: RequestInit }[] = []
-    const replies = [null, { group_id: 'g1', uses: USES }, { goal: 28 }]
+    const replies = [null, { group_id: 'g1', uses: USES }, { goal: 28 }, [CARE, FOLLOW]]
     const fakeFetch: typeof fetch = async (input, init) => {
       sent.push({ url: new URL(String(input)), init })
       const body = replies[sent.length - 1]
@@ -491,15 +569,17 @@ describe('AC-13503.1 · AC-13503.3 저장 · 지우기가 보내는 것', () => 
     await store.setSkip(SKIP, true)
     await store.saveRecipe(RECIPE)
     await store.saveGoal(28)
+    await store.saveCares([CARE, FOLLOW])
     const prefer = sent.map(({ init }) => new Headers(init?.headers).get('Prefer') ?? '')
     expect(sent.map(({ url }) => [url.pathname, url.searchParams.get('on_conflict')])).toEqual([
       ['/rest/v1/cashbook_skips', 'hospital_id,month,key'],
       ['/rest/v1/cashbook_recipes', 'hospital_id,group_id'],
       ['/rest/v1/cashbook_settings', 'hospital_id'],
+      ['/rest/v1/cashbook_cares', 'hospital_id,id'],
     ])
     expect(prefer[0]).toContain('resolution=ignore-duplicates')
     for (const text of prefer.slice(1)) expect(text).toContain('resolution=merge-duplicates')
-    expect(sent.map(({ init }) => JSON.parse(String(init?.body)))).toEqual([SKIP, { group_id: 'g1', uses: USES }, { goal: 28 }])
+    expect(sent.map(({ init }) => JSON.parse(String(init?.body)))).toEqual([SKIP, { group_id: 'g1', uses: USES }, { goal: 28 }, [CARE, FOLLOW]])
   })
 
   const BAD_LINES: [string, Row][] = [
@@ -600,6 +680,13 @@ describe('AC-13503.5 모양이 틀린 저장 값', () => {
       { groupId: 'g1', uses: USES },
       { groupId: 'g4', uses: [] },
     ])
+  })
+
+  it('AC-13513.5: 틀린 치료 줄은 그 줄만 버린다(없는 것처럼 통계 묶음을 따라간다)', async () => {
+    const good = [CARE, { ...CARE, id: 'c2', codes: [] }, FOLLOW]
+    const bad = [{ id: '' }, { name: '' }, { name: 3 }, { codes: 'SONO1' }, { codes: ['A', null] }, { pay: 0 }, { pay: '5' }, { hidden: null }].map((wrong, i) => ({ ...CARE, id: `bad${i}`, ...wrong }))
+    const { store } = fakeServer({ cashbook_cares: [...good, ...bad, null] })
+    expect((await store.load('2026-11', '2026-11')).cares).toEqual(good)
   })
 
   it('AC-13503.5: 줄 칸이 틀린 직접 적은 줄 · 달마다 항목 · 뺀 줄 · 지출은 그 줄만 버리고, 틀린 목표는 30이다', async () => {

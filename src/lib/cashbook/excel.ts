@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import type { BookRow, CareRow, MonthSum } from '@/types/cashbook'
 import { SOURCE_TEXT } from './book'
-import { careTotals } from './care'
+import { careTotals, noPay } from './care'
 import { dayName, monthName, monthShort, ratioOf, spanText, won } from './format'
 import { incomeRows } from './month'
 
@@ -57,6 +57,8 @@ function careNote(r: CareRow): string | null {
     r.uses === null ? '재료를 아직 안 적음' : r.uses.length === 0 ? '재료 없음' : '',
     r.priceMissing ? '단가 없는 재료가 있어요' : '',
     r.amountMissing ? '금액을 모르는 처방이 있어요' : '',
+    r.pay === null ? '' : '1건 받는 돈을 직접 적음',
+    noPay(r) ? '처방 금액이 0원이라 비율을 몰라요' : '',
   ]
   return notes.filter(Boolean).join(' · ') || null
 }

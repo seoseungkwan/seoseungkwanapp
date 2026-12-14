@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import { careRows } from '@/lib/cashbook/care'
+import { careRows, caresOf, noPay } from '@/lib/cashbook/care'
 import { monthShort, noCareText, ratioText, won } from '@/lib/cashbook/format'
 import type { CareCodes, CashData } from '@/types/cashbook'
 import { GoLink, NUM, Section, TABLE, TD, TH, TR } from './bits'
@@ -25,7 +25,9 @@ export function TopCare({ data, month, codes, onCare }: { data: CashData; month:
 }
 
 function Body({ data, month, codes, onCare }: { data: CashData; month: string; codes: CareCodes; onCare(): void }) {
-  if (data.groups.length === 0)
+  const { list, gone } = caresOf(data)
+  if (list.length === 0 && gone.length > 0) return <Empty text="치료별 재료비에서 치료를 모두 지웠어요." />
+  if (list.length === 0)
     return (
       <Empty text="통계 탭 › 처방별 추세에서 치료 묶음을 만들면 여기에 보여요.">
         <GoLink to="stats" />
@@ -48,6 +50,14 @@ function Body({ data, month, codes, onCare }: { data: CashData; month: string; c
   const rows = careRows(codes.codes, data)
   if (rows.length === 0) return <Empty text={noCareText(monthShort(month), codes.codes.length > 0)} />
   const top = rows.filter((row) => row.ratio !== null && row.cost !== 0).slice(0, SHOWN) // careRows가 비율 높은 차례로 준다
+  if (top.length === 0 && rows.some(noPay))
+    return (
+      <Empty text="처방 금액이 0원이라 비율을 몰라요. 1건 받는 돈을 적으면 보여요.">
+        <button type="button" onClick={onCare} className={ds.button.secondarySmall}>
+          1건 받는 돈 적기
+        </button>
+      </Empty>
+    )
   if (top.length === 0)
     return (
       <Empty text="치료마다 들어가는 재료를 적으면 보여요.">

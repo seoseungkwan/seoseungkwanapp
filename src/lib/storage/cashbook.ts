@@ -4,6 +4,7 @@ import { laborCost } from '@/lib/staff/pay'
 import { privacyProblem } from '@/lib/worklog/notes'
 import {
   CASH_AMOUNT_MAX,
+  CASH_CARE_CODES_MAX,
   CASH_GOAL_DEFAULT,
   CASH_MEMO_MAX,
   CASH_NAME_MAX,
@@ -11,6 +12,7 @@ import {
   CASH_PRICE_MAX,
   CASH_STEPS_MAX,
   CASH_USES_MAX,
+  type CashCare,
   type CashCode,
   type CashData,
   type CashFixed,
@@ -34,7 +36,7 @@ import { listStatsRxGroups } from './statsRxGroups'
 import { SPEND_KINDS } from './sunap'
 
 // 수입지출 읽기 · 저장 (spec cashbook REQ-13503, design.md 4절, ADR-084). 브라우저 → Supabase, 어느 병원 줄인지는 RLS가 고른다(ADR-004).
-// 표 다섯 cashbook_*(20261214100000_cashbook.sql)만 쓰고, 다른 탭 자료(매출 · 급여 · 재고 · 수납일지 · 통계 묶음)는 그 탭의 읽기 함수로 읽기만 한다.
+// 표 여섯 cashbook_*(20261214100000_cashbook.sql · 20261214120000_cashbook_cares.sql)만 쓰고, 다른 탭 자료(매출 · 급여 · 재고 · 수납일지 · 통계 묶음)는 그 탭의 읽기 함수로 읽기만 한다.
 // 보내는 몸통은 정해 둔 칸만 골라 새로 만든다({ ...받은 값 } 금지). 값이 DB 규칙을 어기면 보내지 않고 E-CASH-SAVE, 글이 개인정보 모양이면 'blocked'다.
 // 읽은 줄은 모양을 믿지 않는다: 틀린 줄만 빼고, jsonb(steps · uses)는 틀린 항목만 버린다(AC-13503.5).
 // 하나라도 못 읽으면 빈 값 대신 E-CASH-READ다. 원래 오류는 cause에만 둔다(화면에 보이지 않는다). 직원 이름 · 환자 정보는 읽지 않는다
@@ -54,7 +56,7 @@ export class CashbookStoreError extends Error {
 export type CashbookStore = {
   /** 두 달('YYYY-MM', 둘 다 포함) 사이 자료 모두. 실패 E-CASH-READ */
   load(fromMonth: string, toMonth: string): Promise<CashData>
-  /** 그달 처방 코드별 건수 · 금액. amount null = 금액을 하나도 모름. 실패 E-CASH-READ */
+  /** 그달 처방 코드별 건수 · 금액과 통계에 저장된 이름(못 읽으면 이름 없이). amount null = 금액을 하나도 모름. 실패 E-CASH-READ */
   loadCodes(month: string): Promise<CashCode[]>
   /** id가 있으면 그 줄을 고치고 없으면 새로 넣는다. 저장된 줄을 준다. 항목 · 내용이 개인정보 모양이면 보내지 않고 'blocked' */
   saveLine(line: CashLineInput, id?: string): Promise<CashLine | 'blocked'>
@@ -66,6 +68,8 @@ export type CashbookStore = {
   setSkip(skip: CashSkip, on: boolean): Promise<void>
   /** 그 묶음의 재료 목록을 통째로 바꾼다(빈 목록 = '재료 없음') */
   saveRecipe(recipe: CashRecipe): Promise<CashRecipe | 'blocked'>
+  /** 치료 줄들을 한 번에 저장한다(하나라도 안 되면 모두 안 된다). 이름이 개인정보 모양이면 보내지 않고 'blocked' */
+  saveCares(cares: CashCare[]): Promise<CashCare[] | 'blocked'>
   /** 목표 1~99 */
   saveGoal(goal: number): Promise<number>
 }
@@ -81,14 +85,18 @@ const FIXED = 'cashbook_fixed'
 const SKIPS = 'cashbook_skips'
 const RECIPES = 'cashbook_recipes'
 const SETTINGS = 'cashbook_settings'
+const CARES = 'cashbook_cares'
 const SPENDS = 'sunap_spends'
+const STATS_MONTHS = 'stats_months'
 
 const LINE_COLUMNS = 'id, day, kind, item, memo, amount'
 const FIXED_COLUMNS = 'id, name, pay_day, memo, until_month, steps'
 const RECIPE_COLUMNS = 'group_id, uses'
+const CARE_COLUMNS = 'id, name, codes, pay, hidden'
 
 const PAGE_ROWS = 1000
 const SKIP_KEY_MAX = 80
+const CODE_MAX = 100
 const FIRST_DAY = '2000-01-01'
 const LAST_DAY = '2100-12-31'
 const QTY_MIN = 0.01
@@ -182,6 +190,18 @@ function recipeOf(row: unknown): CashRecipe | null {
   return uses.length === 0 && row.uses.length > 0 ? null : { groupId: row.group_id, uses }
 }
 
+const isCode = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= CODE_MAX && !CONTROL.test(value)
+
+/** 칸 하나라도 틀리면 줄을 버린다(그 치료는 통계 묶음 그대로 보인다) */
+function careOf(value: unknown): CashCare | null {
+  if (!isRecord(value)) return null
+  const { id, name, codes, pay, hidden } = value
+  if (!isFilled(id) || !(name === null || isText(name, 1, CASH_NAME_MAX)) || typeof hidden !== 'boolean') return null
+  if (!(codes === null || (Array.isArray(codes) && codes.length <= CASH_CARE_CODES_MAX && codes.every(isCode)))) return null
+  if (!(pay === null || isWhole(pay, 1, CASH_PRICE_MAX))) return null
+  return { id, name, codes: codes === null ? null : [...codes], pay, hidden }
+}
+
 function skipOf(value: unknown): CashSkip | null {
   return isRecord(value) && isMonthText(value.month) && isText(value.key, 1, SKIP_KEY_MAX) ? { month: value.month, key: value.key } : null
 }
@@ -256,7 +276,7 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore {
   async function readRange(fromMonth: string, toMonth: string): Promise<CashData> {
     const range = { from: monthRange(fromMonth).from, to: monthRange(toMonth).to }
     const staff = createStaffStore(client)
-    const [days, payLines, payMonths, staffSettings, receipts, inventory, groups, spends, fixed, lines, skips, recipes, settings] = await Promise.all([
+    const [days, payLines, payMonths, staffSettings, receipts, inventory, groups, spends, fixed, lines, skips, recipes, cares, settings] = await Promise.all([
       createRevenueStore(client).loadDays(range),
       staff.listPayLines(fromMonth, toMonth),
       staff.listPayMonths(fromMonth, toMonth),
@@ -280,6 +300,7 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore {
         skipOf,
       ),
       readAll((first, last) => client.from(RECIPES).select(RECIPE_COLUMNS).order('group_id').range(first, last), recipeOf),
+      readAll((first, last) => client.from(CARES).select(CARE_COLUMNS).order('created_at').order('id').range(first, last), careOf),
       ask(READ, () => client.from(SETTINGS).select('goal').maybeSingle()),
     ])
     return {
@@ -295,8 +316,21 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore {
       recipes,
       items: inventory.items.map(({ id, name, unit, unitPrice, hidden }) => ({ id, name, unit, price: unitPrice, hidden })),
       groups: groups.flatMap(({ id, name, codes, sortOrder }) => (id === null ? [] : [{ id, name, codes, sortOrder }])),
+      cares,
       goal: isRecord(settings) && isGoal(settings.goal) ? settings.goal : CASH_GOAL_DEFAULT,
     }
+  }
+
+  /** 그달 통계 줄에서 처방 코드(대문자) → 이름. 이름은 있으면 좋은 것이라 못 읽으면 빈 표다 */
+  async function codeNames(month: string): Promise<Map<string, string>> {
+    const names = new Map<string, string>()
+    const row = await ask(READ, () => client.from(STATS_MONTHS).select('rx:payload->rx').eq('month', month).maybeSingle()).catch(() => null)
+    for (const rx of isRecord(row) && Array.isArray(row.rx) ? (row.rx as unknown[]) : []) {
+      if (!isRecord(rx) || !isFilled(rx.code) || typeof rx.name !== 'string') continue
+      const name = rx.name.replace(/[\p{Cc}\s]+/gu, ' ').trim()
+      if (name !== '') names.set(rx.code.toUpperCase(), name)
+    }
+    return names
   }
 
   return {
@@ -312,9 +346,12 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore {
     async loadCodes(month) {
       if (!isMonthText(month)) throw new CashbookStoreError(READ)
       try {
-        const totals = await createRevenueStore(client).codeTotals(monthRange(month))
-        // 금액을 모르는 줄뿐인 코드는 0원이 아니라 모름이다(통계 › 매출 처방별 금액과 같은 규칙)
-        return totals.map(({ code, count, amount, missing }) => ({ code, count, amount: missing && amount === 0 ? null : amount }))
+        const [totals, names] = await Promise.all([createRevenueStore(client).codeTotals(monthRange(month)), codeNames(month)])
+        return totals.map(({ code, count, amount, missing }) => {
+          const name = names.get(code.toUpperCase())
+          // 금액을 모르는 줄뿐인 코드는 0원이 아니라 모름이다(통계 › 매출 처방별 금액과 같은 규칙)
+          return { code, count, amount: missing && amount === 0 ? null : amount, ...(name === undefined ? {} : { name }) }
+        })
       } catch (cause) {
         throw new CashbookStoreError(READ, { cause })
       }
@@ -361,6 +398,16 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore {
       const uses = given.map((use) => ready(useOf(use)))
       const body = { group_id: requireId(recipe.groupId), uses }
       return ready(recipeOf(await ask(SAVE, () => client.from(RECIPES).upsert(body, { onConflict: 'hospital_id,group_id' }).select(RECIPE_COLUMNS).single())))
+    },
+
+    async saveCares(cares) {
+      if (!Array.isArray(cares) || cares.length === 0) throw new CashbookStoreError(SAVE)
+      const given = cares.map((care) => ({ ...care, name: trimmed(care?.name) }))
+      if (isPrivate(...given.map(({ name }) => name))) return 'blocked'
+      const body = given.map((care) => ready(careOf(care)))
+      const saved = await ask(SAVE, () => client.from(CARES).upsert(body, { onConflict: 'hospital_id,id' }).select(CARE_COLUMNS))
+      if (!Array.isArray(saved) || saved.length !== body.length) throw new CashbookStoreError(SAVE)
+      return (saved as unknown[]).map((row) => ready(careOf(row)))
     },
 
     async saveGoal(goal) {

@@ -191,12 +191,32 @@ describe('AC-410.5: 잡는 페이지보다 구체적인 기존 주소는 모두 
     expect(existsSync(join(ROOT, 'src/app/(app)/revenue'))).toBe(false)
   })
 
-  it('AC-410.5: 모든 주소를 잡는 폴더는 앱 틀 안의 (app)/[...rest] 하나뿐이다(앱 틀 guard를 같이 받는다)', () => {
+  it('AC-410.5·AC-14002.1: 모든 주소를 잡는 폴더는 앱 틀 안의 (app)/[...rest](앱 틀 guard를 같이 받는다)와 체험용 나무의 (demo)/demo/[...path] 둘뿐이다', () => {
     const catchAlls = readdirSync(join(ROOT, 'src/app'), { recursive: true, encoding: 'utf8' })
       .map((rel) => rel.split('\\').join('/'))
       .filter((rel) => rel.split('/').some((seg) => /^\[{1,2}\.\.\./.test(seg)))
       .map((rel) => rel.split('/').slice(0, rel.split('/').findIndex((seg) => /^\[{1,2}\.\.\./.test(seg)) + 1).join('/'))
-    expect([...new Set(catchAlls)]).toEqual(['(app)/[...rest]'])
+    expect([...new Set(catchAlls)].sort()).toEqual(['(app)/[...rest]', '(demo)/demo/[...path]'])
+  })
+})
+
+// 체험용 화면 나무(specs/demo AC-14002.1): /demo/… 아래는 (demo)/demo/[...path]가 먼저 받는다 — 진짜 (app)/[...rest]로 떨어지면 문지기가 /login으로 보내
+// 체험이 끝없이 돈다. 표에 없는 주소도 밖으로 보내지 않고 이 나무의 not-found로 끝난다(표에 없는 주소마다는 components/demo/screens.test.tsx가 본다)
+describe('AC-14002.1: 체험의 없는 주소 — 진짜 앱 안 모양 그대로', () => {
+  const DEMO_NOT_FOUND = 'src/app/(demo)/demo/not-found.tsx'
+  const loadDemoNotFound = () => import('./(demo)/demo/not-found') as Promise<PageModule>
+
+  it('AC-14002.1: (demo)/demo/not-found.tsx는 (app)/not-found와 같은 그림 · 같은 탭 이름이다', async () => {
+    const [demo, app] = [await loadDemoNotFound(), await loadAppNotFound()]
+    expect(renderToStaticMarkup(<demo.default />)).toBe(renderToStaticMarkup(<app.default />))
+    expect(demo.metadata).toEqual(app.metadata)
+    const { metadata } = (await import('./(demo)/demo/layout')) as { metadata: Metadata }
+    expect(applyTemplate(metadata.title, demo.metadata?.title)).toBe('찾는 화면이 없어요 · 샘플정형외과의원 · 체험판')
+  })
+
+  it('AC-14002.1: (demo)/demo/not-found.tsx는 Supabase·문지기·fetch를 쓰지 않는다', () => {
+    for (const from of importsOf(DEMO_NOT_FOUND)) expect(from).not.toMatch(/supabase|guard|lib\/auth|\.server/)
+    expect(code(DEMO_NOT_FOUND)).not.toMatch(/\bfetch\s*\(|\bcookies\s*\(|\bheaders\s*\(|\bredirect\s*\(/)
   })
 })
 

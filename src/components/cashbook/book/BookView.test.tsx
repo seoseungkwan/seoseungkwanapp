@@ -43,7 +43,7 @@ function setup({ month: first = NOV, data: start = sampleData() }: { month?: str
     const [month, setMonth] = useState(first)
     goTo = setMonth
     const book: Cashbook = {
-      state: 'ready', data, reload: () => undefined, saveFixed: none, deleteFixed: none, saveRecipe: none, saveGoal: none, // prettier-ignore
+      state: 'ready', data, reload: () => undefined, saveFixed: none, deleteFixed: none, saveRecipe: none, saveCares: none, saveGoal: none, // prettier-ignore
       async saveLine(input, id) {
         const result = await saveLine(input, id)
         const line = { ...input, id: id ?? `new-${++count}` }

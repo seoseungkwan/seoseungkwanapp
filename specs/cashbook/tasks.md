@@ -64,3 +64,27 @@
 - Files: src/components/cashbook/**, src/lib/cashbook/*, src/lib/storage/cashbook.ts, src/lib/storage/cashbook.test.ts, src/types/cashbook.ts, supabase/migrations/20261214100000_cashbook.sql, supabase/cashbook.rls.test.ts, src/components/shell/*, src/components/ui/classes.test.ts
 - Tests: src/components/cashbook/CashbookScreen.test.tsx, src/lib/cashbook/month.test.ts, src/components/cashbook/home/HomeView.test.tsx, src/components/cashbook/fixed/FixedView.test.tsx, src/components/cashbook/book/BookView.test.tsx
 - TDD: required
+
+## TASK-9: 치료 줄 표와 저장
+- Phase: 5
+- AC: AC-13513.1, AC-13513.5
+- REQ: REQ-13513
+- Files: src/types/cashbook.ts, supabase/migrations/20261214120000_cashbook_cares.sql, supabase/cashbookCares.rls.test.ts, src/lib/storage/cashbook.ts, src/lib/storage/cashbook.test.ts, src/lib/cashbook/fixture.ts, src/lib/cashbook/*.test.ts, src/components/cashbook/**, docs/ADR.md, docs/mockups/cashbook/*
+- Tests: supabase/cashbookCares.rls.test.ts, src/lib/storage/cashbook.test.ts
+- TDD: required
+
+## TASK-10: 치료 목록과 셈
+- Phase: 5
+- AC: AC-13513.2, AC-13513.3, AC-13513.4
+- REQ: REQ-13513
+- Files: src/lib/cashbook/*
+- Tests: src/lib/cashbook/care.test.ts, src/lib/cashbook/excel.test.ts
+- TDD: required
+
+## TASK-11: 치료 추가 · 고치기 · 지우기 화면
+- Phase: 5
+- AC: AC-13513.6, AC-13513.7, AC-13513.8
+- REQ: REQ-13513
+- Files: src/components/cashbook/**, src/lib/cashbook/*
+- Tests: src/components/cashbook/care/CareView.test.tsx, src/components/cashbook/useCashbook.test.tsx, src/components/cashbook/home/HomeView.test.tsx
+- TDD: required

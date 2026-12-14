@@ -43,7 +43,13 @@ const LOCAL_AI = 'http://127.0.0.1:11434'
 // 셋째 인자 { kakao: true }는 /location 경로 머리만 쓴다 — 위 카카오 origin을 그 지시어 끝에 더한다. 없거나 false면 옛 결과 그대로
 // 셋째 인자 { sheetFrame: true }는 /sunap 경로 머리만 쓴다 — 끝에 frame-src https://docs.google.com 한 줄을 더한다
 // 셋째 인자 { ollama: true }는 /mediai/computer 머리만 쓴다 — connect-src 끝에 로컬 AI 주소 하나를 더한다
-export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: boolean; sheetFrame?: boolean; ollama?: boolean } = {}): string {
+// 셋째 인자 { demo: true }는 체험 쿠키(ssk_demo=1)가 있는 응답만 쓴다 — connect-src는 'self'만 남기고 frame-src를 뺀다(specs/demo AC-14003.1).
+// 다른 인자와 함께 줘도 이것이 이긴다. 개발의 ws:도 뺀다(개발 서버 새로 고침은 같은 주소라 'self'로 이어진다)
+export function buildCsp(
+  isDev: boolean,
+  supabaseUrl: string,
+  opts: { kakao?: boolean; sheetFrame?: boolean; ollama?: boolean; demo?: boolean } = {},
+): string {
   const supabase = supabaseOrigin(supabaseUrl)
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -67,6 +73,10 @@ export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: bo
   }
   if (opts.sheetFrame) directives['frame-src'] = [...SHEET_FRAME]
   if (opts.ollama) directives['connect-src']!.push(LOCAL_AI)
+  if (opts.demo) {
+    directives['connect-src'] = ["'self'"]
+    delete directives['frame-src']
+  }
   return Object.entries(directives)
     .map(([name, values]) => `${name} ${values.join(' ')}`)
     .join('; ')

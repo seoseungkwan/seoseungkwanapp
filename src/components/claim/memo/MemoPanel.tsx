@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { useDemo } from '@/components/demo/useDemo'
 import { ds } from '@/components/ui/classes'
 import { diffDays } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
@@ -420,6 +421,8 @@ export function MemoPanel(props: MemoPanelProps) {
 function Panel(props: MemoPanelProps) {
   const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
   const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false } = props
+  /** 체험판(specs/demo AC-14005.2): [비트에 입력]은 보이지만 눌리지 않는다. 진짜 화면에서는 늘 거짓이다 */
+  const demo = useDemo()
   const kept = useRef(channel.keptMemo())
   const [selection, setSelection] = useState<InputSelection>(() => defaultSelection(visible, savedMode))
   const [view, setView] = useState<MemoScreenView | null>(null)
@@ -641,7 +644,7 @@ function Panel(props: MemoPanelProps) {
 
   const locked = stage === 'wait' || stage === 'run'
   const reading = bit.state.status === 'reading'
-  const startBlocked = storeStuck || reading
+  const startBlocked = storeStuck || reading || demo
   useEffect(() => {
     onBitReading?.(reading)
   }, [onBitReading, reading])
@@ -654,6 +657,7 @@ function Panel(props: MemoPanelProps) {
   /** 입력을 시작하는 단추 하나(AC-018.3·AC-018.16·AC-018.20·AC-018.21) */
   const start = useCallback(
     async (what: InputWhat) => {
+      if (demo) return // 체험판은 비트에 넣지 않는다: 입력을 시작하는 길은 모두 여기를 지난다(specs/demo AC-14005.2)
       // 설정을 다시 읽는 사이에 또 누른 것도 막는다: 지나가면 Worker가 거절하고 진행 중인데 busy가 꺼진다
       if (starting.current || channel.inputBusy()) return
       starting.current = true
@@ -699,7 +703,7 @@ function Panel(props: MemoPanelProps) {
       keepMemo(end.result)
       setStage('result')
     },
-    [channel, checkFresh, drafts, keepMemo],
+    [channel, checkFresh, demo, drafts, keepMemo],
   )
 
   // ── 두 칸 보기: 목록 묶음과 고른 사람(AC-3101.5·AC-3101.6·AC-3101.8). 묶음·차례는 Worker가 정했고 memoSplit이 펼친다
@@ -833,7 +837,7 @@ function Panel(props: MemoPanelProps) {
   const batchCount = batch.length - doneCount
 
   function press() {
-    if (storeStuck || view?.stuck || settingsStale || reading || locked) return
+    if (startBlocked || view?.stuck || settingsStale || locked) return
     drafts.flushAll()
     if (marks.length > 0) {
       setDialog(true)
@@ -868,13 +872,15 @@ function Panel(props: MemoPanelProps) {
   const { stuck, noAsk } = view
   const leftCount = targets.left.reduce((sum, group) => sum + group.rows.length, 0)
   const replacingText = targets.replacing > 0 ? ` 다른 메모 ${targets.replacing}명은 우리 메모로 바뀌고, 원래 메모는 기록에 남아요.` : ''
-  const sideText = storeStuck
-    ? '저장이 막혀 있는 동안에는 입력할 수 없어요.'
-    : stuck
-      ? '쓰다 멈춘 사람을 먼저 확인해 주세요.'
-      : settingsStale
-        ? '[다시 점검]을 누른 뒤에 눌러 주세요.'
-        : `${noAsk ? '누르면 PC 확인 창 없이 바로 시작해요.' : '누르면 PC 화면에 확인 창이 떠요. 거기서 [확인]을 눌러야 들어가요.'}${replacingText}`
+  const sideText = demo
+    ? '체험판에서는 비트에 넣지 않아요.'
+    : storeStuck
+      ? '저장이 막혀 있는 동안에는 입력할 수 없어요.'
+      : stuck
+        ? '쓰다 멈춘 사람을 먼저 확인해 주세요.'
+        : settingsStale
+          ? '[다시 점검]을 누른 뒤에 눌러 주세요.'
+          : `${noAsk ? '누르면 PC 확인 창 없이 바로 시작해요.' : '누르면 PC 화면에 확인 창이 떠요. 거기서 [확인]을 눌러야 들어가요.'}${replacingText}`
 
   /** 오른쪽 상세 하나(REQ-3105). 우리 메모는 고친 글이 있으면 그 글이다 */
   const detail = (() => {
@@ -1103,7 +1109,7 @@ function Panel(props: MemoPanelProps) {
                 </button>
               )}
               {stage === 'pick' && (
-                <button type="button" className={ds.button.secondary} disabled={storeStuck || stuck !== null || settingsStale || reading} aria-disabled={batchCount === 0 || undefined} onClick={press}>
+                <button type="button" className={ds.button.secondary} disabled={startBlocked || stuck !== null || settingsStale} aria-disabled={batchCount === 0 || undefined} onClick={press}>
                   비트에 입력 ({batchCount}명)
                 </button>
               )}

@@ -1,4 +1,6 @@
+import type { IncomingMessage } from 'node:http'
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match'
+import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../next.config'
 import { buildCsp } from './lib/csp'
@@ -9,12 +11,14 @@ import { buildCsp } from './lib/csp'
 
 const SUPABASE = 'https://abcd.supabase.co'
 
-async function headersFor(path: string): Promise<Record<string, string>> {
+// cookie = 그 요청의 쿠키 글. 조건(has)이 있는 줄(체험 쿠키, specs/demo AC-14003.1)은 Next 자신의 matchHas로 그 쿠키가 있을 때만 센다
+async function headersFor(path: string, cookie = ''): Promise<Record<string, string>> {
   const rules = await nextConfig.headers!()
   const out: Record<string, string> = {}
   for (const rule of rules) {
     const match = getPathMatch(rule.source, { strict: true, removeUnnamedParams: true })
     if (match(path) === false) continue
+    if (matchHas({ headers: { cookie } } as IncomingMessage, {}, rule.has, rule.missing) === false) continue
     for (const h of rule.headers) out[h.key] = h.value
   }
   return out
@@ -69,7 +73,9 @@ describe('AC-7916.2 /location 응답 머리', () => {
     const rules = await nextConfig.headers!()
     // google-link AC-8504.2: /location 뒤에 /sunap 줄 둘(CSP만 덮음, src/sunap-headers.test.ts)이 더해졌다
     // mediai AC-13004.5: 맨 끝에 AI 컴퓨터 창 /mediai/computer 줄 하나(CSP만 덮음, src/mediai-headers.test.ts)가 더해졌다
-    expect(rules.map((r) => r.source)).toEqual(['/:path*', '/location', '/location/:path*', '/sunap', '/sunap/:path*', '/mediai/computer'])
+    // demo AC-14003.1: 그 뒤 맨 끝에 체험 쿠키가 있을 때만 세는 줄 하나(CSP만 덮음, src/demo-headers.test.ts)가 더해졌다
+    expect(rules.filter((r) => r.has === undefined).map((r) => r.source)).toEqual(['/:path*', '/location', '/location/:path*', '/sunap', '/sunap/:path*', '/mediai/computer'])
+    expect(rules.slice(6).map((r) => [r.source, r.has])).toEqual([['/:path*', [{ type: 'cookie', key: 'ssk_demo', value: '1' }]]])
     for (const rule of rules.filter((r) => r.source.startsWith('/location'))) {
       expect(rule.headers.map((h) => h.key)).toEqual(['Content-Security-Policy', 'Referrer-Policy'])
     }
@@ -98,6 +104,12 @@ describe('AC-7916.2 /location 응답 머리', () => {
       expect(h['Referrer-Policy']).toBe('strict-origin-when-cross-origin')
       expect(h['X-Frame-Options']).toBe('DENY')
     }
+  })
+
+  it('AC-14003.1 체험 쿠키가 있으면 /location에도 카카오 origin이 없다(체험 줄이 이긴다), 값이 다르면 지금 머리 그대로다', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
+    expect((await headersFor('/location', 'ssk_demo=1'))['Content-Security-Policy']).not.toMatch(/kakao|daumcdn|supabase/)
+    expect(await headersFor('/location', 'ssk_demo=0')).toEqual(LOCATION(false))
   })
 
   it('AC-7916.2 Supabase 주소가 없어도 /location 머리는 붙는다', async () => {

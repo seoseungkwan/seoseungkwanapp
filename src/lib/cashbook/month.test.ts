@@ -20,6 +20,7 @@ const data = (more: Partial<CashData> = {}): CashData => ({
   fixed: [],
   lines: [],
   skips: [],
+  cares: [],
   recipes: [],
   items: [],
   groups: [],

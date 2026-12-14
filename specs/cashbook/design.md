@@ -7,10 +7,10 @@
 ```
 src/types/cashbook.ts                타입과 한도 숫자(§2)
 src/lib/cashbook/*.ts                순수 셈(네트워크 · React · supabase · console · 저장소 없음)
-src/lib/storage/cashbook.ts          표 다섯 읽기 · 저장 · 지우기 + loadCashData(다른 탭 자료까지 모아 CashData)
+src/lib/storage/cashbook.ts          표 여섯 읽기 · 저장 · 지우기 + loadCashData(다른 탭 자료까지 모아 CashData)
 src/components/cashbook/             CashbookScreen · useCashbook · home/ · book/ · fixed/ · care/ · parts/
 src/app/(app)/cashbook/page.tsx      주소 /cashbook
-supabase/migrations/20261214100000_cashbook.sql
+supabase/migrations/20261214100000_cashbook.sql · 20261214120000_cashbook_cares.sql(§10)
 ```
 브라우저 → Supabase(RLS)만. 새 서버 경로 없음. 다른 탭의 표는 읽기만 한다(급여 · 재고 · 수납일지 · 매출 · 통계 묶음).
 
@@ -162,7 +162,7 @@ export function useCareCodes(month: string): CareCodes
 - 매출 없음: `11월 매출이 아직 없어요.` + `통계 탭에서 11월을 불러오면 저절로 들어와요.` + [통계로 가기] · 덜 찬 매출(AC-13506.7): `11월 매출에 빠진 날이 있어요.` + `11월 1일부터 11월 12일까지 매출이 없어서 남은 돈과 재료비 비율은 셈하지 않았어요. 통계 탭에서 11월을 불러오면 저절로 들어와요.` + [통계로 가기](이번 달도 매출이 들어온 날 사이가 비면 띄운다)
 - 재료비 없음(매출 · 급여는 있음): `11월 재료비가 아직 없어요.` + `재고 탭에서 거래명세서를 넣으면 저절로 들어와요.` + [재고로 가기]
 - 여럿이면 매출 → 급여 → 재료비 차례로 한 띠에 줄을 잇고 단추도 나란히. 이번 달에는 재료비 띠를 띄우지 않는다
-- 치료 묶음 없음: `통계 탭 › 처방별 추세에서 치료 묶음을 만들면 여기에 보여요.` + [통계로 가기]. 그달 처방 없음: `11월 치료 자료가 아직 없어요. 통계 탭에서 11월을 불러오면 보여요.`
+- 치료 묶음 없음: `통계 탭 › 처방별 추세에서 치료 묶음을 만들면 여기에 보여요.` + [통계로 가기](치료별 재료비 화면은 앞에 `[치료 추가]로 넣거나,`를 붙인다). 그달 처방 없음: `11월 치료 자료가 아직 없어요. 통계 탭에서 11월을 불러오면 보여요.`
 - 한눈에 '재료비 비율이 높은 치료'에 적은 재료가 하나도 없으면: `치료마다 들어가는 재료를 적으면 보여요.` + [재료 적기]
 
 ## 8. 결정과 까닭 (ADR-084)
@@ -174,3 +174,22 @@ export function useCareCodes(month: string): CareCodes
 ## 9. 위험
 - 4대보험 병원 부담분을 직원 탭에도 '세금 · 4대보험' 항목에도 적으면 두 번 든다 → 달마다 화면 표 아래 도움말 `4대보험 병원 부담분을 직원 탭에 적었으면 여기에는 빼고 적어요.`
 - 처방 건수로 센 치료 건수는 묶음에 따라 실제보다 많을 수 있다 → 표 아래 한 줄로 알린다
+
+## 10. 치료 줄 추가 · 고치기 · 지우기 (REQ-13513)
+
+```ts
+// src/types/cashbook.ts
+/** 치료 하나를 여기서 바꾼 것. id = 통계 묶음 id면 그 묶음을 덮고, 아니면 여기서 추가한 치료다. null = 통계 묶음 그대로(pay null = 처방 금액대로) */
+export type CashCare = { id: string; name: string | null; codes: string[] | null; pay: number | null; hidden: boolean }
+// CashCode에 name?: string(통계에 저장된 처방 이름, 모르면 없음) · CashData에 cares: CashCare[] · Cashbook에 saveCares(cares: CashCare[]): Promise<SaveResult>
+// CareRow에 pay: number | null(직접 적은 1건 받는 돈) · codes: string[](세는 처방)
+export const CASH_CARE_CODES_MAX = 1000 // 통계 묶음과 같다
+```
+- 표 `cashbook_cares`(새 파일 `20261214120000_cashbook_cares.sql`): hospital_id · id uuid · name text null(1~30자, 앞뒤 빈칸 · 제어 문자 없음) · codes text[] null(1,000개까지, 하나에 1~100자, null · 제어 문자 없음) · pay integer null(1~1억) · hidden boolean 기본 false · created_at · updated_at. 열쇠 (hospital_id, id). 읽기 · 넣기 · 고치기만(지우기는 hidden). 정책 · 트리거 · 보는 중 막기는 `cashbook_recipes`와 같은 글자. 통계 묶음 id에 바깥 키를 걸지 않는다
+- 재료(`cashbook_recipes.group_id`)는 치료 id를 그대로 쓴다 → 이름 · 처방을 바꾸거나 지웠다 다시 넣어도 재료가 남는다
+- care.ts에 더하는 것: `caresOf({ groups, cares })` → `{ list: Care[], gone: CashCare[] }`(list = 보이는 치료 {id, name, codes, pay}, 묶음 차례 뒤에 추가한 차례. 처방은 한 곳에만: codes가 null이 아닌 치료가 먼저, 나머지는 앞 묶음. 이름이나 처방을 알 길이 없는 줄(묶음이 사라짐)은 어디에도 없다) · `editCare(data, { id, name, codes, pay })` → 저장할 `CashCare[]` · `hideCare(data, id)` → `CashCare`. `careRows(codes, data, { withEmpty })` — withEmpty면 건수 0인 치료도 맨 뒤에 준다(치료별 재료비 화면만)
+- editCare: 묶음과 이름이 같으면 name null, codes를 null로 둬도 세는 처방이 같으면 null. 이번에 옮겨 온 처방(고치기 전 그 치료에 없던 것)은 그 처방을 codes에 적어 둔 다른 줄(숨긴 줄도)에서 빼고, 그렇게 줄어든 줄도 세는 처방이 묶음과 같아지면 codes null로 되돌린다. 통계 묶음을 따라가는 치료는 caresOf의 차례로 저절로 빠지므로 저장하지 않는다 → 되돌려 빼면 그 묶음으로 돌아간다
+- 받은 돈: pay가 있으면 pay × 건수이고 금액 모름(amountMissing)이 아니다. 없으면 처방 금액 합. 처방 금액 합이 0원이고 재료비가 0보다 크면 ratio · rest null
+- 저장: `saveCares(cares)`는 upsert 한 번(onConflict `hospital_id,id`). `loadCodes(month)`는 그달 달 통계 줄(`stats_months`의 payload 가운데 rx 칸만)에서 처방 이름을 붙인다(코드 대소문자는 가리지 않음). 이름 읽기가 실패하면 이름 없이 준다(오류 아님)
+- 화면: `care/CareDialog.tsx`(`{ care: Care | null, data, codes, monthName, ownPay?, save, say, onClose }`, `book/EditDialog`에 width 'lg'). 찾기 목록 = 그달 처방(나머지 줄 `_REST` 제외) 가운데 아직 안 넣은 것, 건수 많은 차례로 다섯. 새 치료 id는 창을 열 때 `crypto.randomUUID()` 하나(실패 뒤 다시 눌러도 두 줄이 안 생긴다). `[1건 받는 돈 적기]`로 열면 '직접 적기'가 골라져 있고 금액 칸에 초점
+- 결정: 통계의 치료 묶음을 바로 고치지 않고 덮는 줄을 따로 둔다. 까닭: 통계 묶음은 건수와 재방문을 세려고 만든 것이라(초음파 유도 · C-arm 같은 0원 표시 처방) 돈을 세려고 바꾸면 통계 · 대시보드 숫자가 같이 바뀐다. 대가: 같은 치료의 처방이 통계와 여기서 다를 수 있다 → 표 아래에 '여기서 치료를 바꿔도 통계 탭은 그대로예요'

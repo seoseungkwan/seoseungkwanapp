@@ -1,3 +1,5 @@
+import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies'
+import { appendMutableCookies, MutableRequestCookiesAdapter } from 'next/dist/server/web/spec-extension/adapters/request-cookies'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET } from './route'
@@ -92,5 +94,35 @@ describe('GET /auth/callback', () => {
     expect(response.headers.get('location')).toBe(`${ORIGIN}/login?error=1`)
     expect([...response.headers.values()].join('\n')).not.toContain('flow')
     expect(await response.text()).not.toContain('flow')
+  })
+})
+
+// demo AC-14001.4: 구글 로그인을 마치면 체험 쿠키를 지운다(로그인한 사람에게 가짜 자료가 보이지 않게)
+describe('AC-14001.4 체험 쿠키 지우기', () => {
+  it('AC-14001.4: 로그인을 마친 응답은 체험 쿠키를 지운다(쿠키가 있든 없든 같은 답)', async () => {
+    for (const cookie of ['', 'ssk_demo=1']) {
+      const response = await GET(new NextRequest(`${ORIGIN}/auth/callback?code=abc`, { headers: { cookie } }))
+      expect(response.headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+      expect(response.headers.getSetCookie()).toHaveLength(1)
+      expect(response.headers.getSetCookie()[0]).toMatch(/^ssk_demo=; Path=\/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Secure; SameSite=lax$/)
+    }
+  })
+
+  // Next는 서버 경로의 응답 쿠키를 다시 읽어 cookies()로 둔 세션 쿠키와 합친다(appendMutableCookies). 그때 Max-Age=0은 사라지고 Expires만 남는다
+  it('AC-14001.4: Next가 세션 쿠키와 합쳐도 지우기가 남는다', async () => {
+    const response = await call('?code=abc')
+    const jar = MutableRequestCookiesAdapter.wrap(new RequestCookies(new Headers()))
+    jar.set('sb-abcd-auth-token', 'new', { path: '/', maxAge: 400 })
+    const headers = new Headers(response.headers)
+    appendMutableCookies(headers, jar)
+    const cleared = headers.getSetCookie().filter((text) => text.startsWith('ssk_demo='))
+    expect(cleared).toHaveLength(1)
+    expect(cleared[0]).toContain('Expires=Thu, 01 Jan 1970 00:00:00 GMT')
+    expect(headers.getSetCookie().some((text) => text.startsWith('sb-abcd-auth-token=new'))).toBe(true)
+  })
+
+  it('AC-14001.4: 로그인을 마치지 못한 응답은 쿠키를 건드리지 않는다', async () => {
+    exchangeCodeForSession.mockResolvedValue({ data: { session: null, user: null }, error: new Error(SECRET) })
+    for (const query of ['?code=abc', '']) expect((await call(query)).headers.getSetCookie()).toEqual([])
   })
 })

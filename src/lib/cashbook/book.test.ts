@@ -8,7 +8,7 @@ import { IN_ITEMS, itemChoices, OFFICE_ITEM, OUT_ITEMS, spendItem } from './item
 const NOV = '2026-11'
 const data = (more: Partial<CashData> = {}): CashData => ({
   from: '2026-10', to: '2026-12',
-  days: [], pay: [], receipts: [], spends: [], fixed: [], lines: [], skips: [], recipes: [], items: [], groups: [], goal: 30,
+  days: [], pay: [], receipts: [], spends: [], fixed: [], lines: [], skips: [], cares: [], recipes: [], items: [], groups: [], goal: 30,
   ...more,
 })
 const day = (date: string, total: number | null, roughTotal: number | null = null) => ({ date, total, roughTotal, noncovered: null, copay: null, insurer: null })
