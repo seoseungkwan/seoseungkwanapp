@@ -186,9 +186,9 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
               저장
             </button>
             {note === 'done' && <SaveNote state="done" />}
-            <span className={HINT}>{link === null ? '이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요' : '글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요'}</span>
+            <span className={`${HINT} min-w-48 flex-1`}>{link === null ? '이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요' : '글을 바꾸려면 솔라피에서 새 글로 심사를 받고 여기서 골라 주세요'}</span>
             {saved !== null && !saved.builtin && (
-              <button type="button" className={`${ds.button.danger} ml-auto`} onClick={() => askDrop(saved)}>
+              <button type="button" className={ds.button.danger} onClick={() => askDrop(saved)}>
                 문구 지우기
               </button>
             )}
