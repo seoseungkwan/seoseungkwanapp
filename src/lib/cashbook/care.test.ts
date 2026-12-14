@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CashCode, CashGroup, CashItem, CashRecipe } from '@/types/cashbook'
-import { careRows, careTotals, cleanQty, oneCost, useCost, type CareInput } from './care'
+import type { CashCare, CashCode, CashGroup, CashItem, CashRecipe } from '@/types/cashbook'
+import { careRows, caresOf, careTotals, cleanQty, editCare, hideCare, oneCost, useCost, type CareInput } from './care'
 import { SAMPLE_TODAY, sampleCodes, sampleData } from './fixture'
 import { monthSum } from './month'
 
@@ -13,7 +13,7 @@ const items: CashItem[] = [
   { id: 'anes', name: '국소마취제', unit: '개', price: 1_199, hidden: true },
   { id: 'gauze', name: '거즈', unit: '장', price: null, hidden: false },
 ]
-const input = (groups: CashGroup[], recipes: CashRecipe[] = [], goal = 30): CareInput => ({ groups, recipes, items, goal })
+const input = (groups: CashGroup[], recipes: CashRecipe[] = [], goal = 30): CareInput => ({ groups, cares: [], recipes, items, goal })
 const own = (price: number, qty = 1) => ({ src: 'own' as const, name: '직접 적은 재료', price, qty })
 const inv = (itemId: string, qty = 1) => ({ src: 'inv' as const, itemId, qty })
 
@@ -67,7 +67,7 @@ describe('재료값', () => {
 
   it('AC-13507.2: 받은 돈이 0원이면 비율은 모름이다', () => {
     const rows = careRows([code('A', 2, 0)], input([group('g', ['A'], 1)], [{ groupId: 'g', uses: [own(100)] }]))
-    expect(rows[0]).toMatchObject({ cost: 200, ratio: null, over: false, rest: -200 })
+    expect(rows[0]).toMatchObject({ cost: 200, ratio: null, over: false, rest: null }) // 0원 표시 처방이라 손해 본 것이 아니다(AC-13513.3)
   })
 
   it('AC-13507.3: 재료를 안 적은 묶음은 비율이 모름이고 맨 뒤, 빈 채로 저장했으면 0%다', () => {
@@ -102,6 +102,103 @@ describe('재료값', () => {
     const rows = careRows([code('A', 2, 100_000)], input([group('g', ['A'], 1)], [{ groupId: 'g', uses: [inv('gauze')] }]))
     expect(rows[0]).toMatchObject({ one: null, priceMissing: true, cost: null, ratio: null, over: false, rest: null })
     expect(rows[0].uses).toHaveLength(1)
+  })
+})
+
+// ── 치료 줄 추가 · 고치기 · 지우기(REQ-13513) ──────────────────
+
+const GROUPS = [group('block', ['LA1', 'LA2'], 2), group('sono', ['SONO1', 'la2'], 1), group('pt', ['MM1'], 3)]
+const care = (id: string, over: Partial<CashCare> = {}): CashCare => ({ id, name: null, codes: null, pay: null, hidden: false, ...over })
+const listOf = (cares: CashCare[], groups = GROUPS) => caresOf({ groups, cares }).list.map((c) => [c.id, c.name, c.codes, c.pay])
+/** 저장한 뒤의 치료 줄들(훅이 하는 일) */
+const after = (cares: readonly CashCare[], saved: readonly CashCare[]) => [...cares.map((c) => saved.find((s) => s.id === c.id) ?? c), ...saved.filter((s) => !cares.some((c) => c.id === s.id))]
+const BEFORE = [
+  ['sono', 'sono 치료', ['SONO1', 'la2'], null],
+  ['block', 'block 치료', ['LA1'], null],
+  ['pt', 'pt 치료', ['MM1'], null],
+]
+
+describe('치료 목록(caresOf)', () => {
+  it('AC-13513.2: 바꾼 것이 없으면 통계 묶음 차례 그대로이고, 겹친 처방은 앞 묶음에만 든다(대소문자 안 가림)', () => {
+    expect(listOf([])).toEqual(BEFORE)
+    expect(caresOf({ groups: GROUPS, cares: [] }).gone).toEqual([])
+  })
+
+  it('AC-13513.2: 고친 이름 · 처방 · 돈만 여기 것을 쓰고 나머지는 통계 묶음을 따라간다', () => {
+    const cares = [care('sono', { pay: 70_000 }), care('pt', { name: '물리치료' })]
+    expect(listOf(cares)).toEqual([['sono', 'sono 치료', ['SONO1', 'la2'], 70_000], BEFORE[1], ['pt', '물리치료', ['MM1'], null]])
+    const moved = [group('sono', ['SONO1', 'SONO9'], 1), { ...group('pt', ['MM1', 'MM2'], 3), name: '새 이름' }]
+    expect(listOf(cares, moved)).toEqual([['sono', 'sono 치료', ['SONO1', 'SONO9'], 70_000], ['pt', '물리치료', ['MM1', 'MM2'], null]])
+  })
+
+  it('AC-13513.2: 여기서 추가한 치료는 뒤에 붙고, 직접 고른 처방이 통계 묶음보다 먼저다', () => {
+    expect(listOf([care('new', { name: '냉각치료', codes: ['CRY1', 'sono1', 'CRY1'] })])).toEqual([['sono', 'sono 치료', ['la2'], null], BEFORE[1], BEFORE[2], ['new', '냉각치료', ['CRY1', 'sono1'], null]])
+  })
+
+  it('AC-13513.2: 지운 치료는 빠지고 그 처방은 그다음 묶음으로 간다. 묶음이 사라져 이름이나 처방을 알 수 없는 줄은 어디에도 없다', () => {
+    const cares = [care('sono', { hidden: true }), care('gone', { pay: 5 }), care('gone2', { name: '옛 묶음', hidden: true }), care('new', { name: '냉각', codes: ['CRY1'], hidden: true })]
+    expect(listOf(cares)).toEqual([['block', 'block 치료', ['LA1', 'LA2'], null], BEFORE[2]])
+    expect(caresOf({ groups: GROUPS, cares }).gone.map((c) => c.id)).toEqual(['sono', 'new'])
+  })
+})
+
+describe('고치기 · 지우기가 저장할 줄(editCare · hideCare)', () => {
+  it('AC-13513.4: 1건 받는 돈만 고치면 이름 · 처방은 적어 두지 않는다(통계 묶음을 계속 따라간다)', () => {
+    expect(editCare({ groups: GROUPS, cares: [] }, { id: 'sono', name: 'sono 치료', codes: ['SONO1', 'la2'], pay: 70_000 })).toEqual([care('sono', { pay: 70_000 })])
+    expect(editCare({ groups: GROUPS, cares: [] }, { id: 'block', name: 'block 치료', codes: ['LA1'], pay: null })).toEqual([care('block')]) // LA2는 앞 묶음 것이라 세지 않던 그대로다
+  })
+
+  it('AC-13513.4: 이름 · 처방을 바꾸면 적어 두고, 통계 묶음에서 옮겨 온 처방은 그 묶음에서 저절로 빠진다. 다시 빼면 돌아간다', () => {
+    const first = editCare({ groups: GROUPS, cares: [] }, { id: 'pt', name: '물리치료', codes: ['MM1', 'LA1'], pay: null })
+    expect(first).toEqual([care('pt', { name: '물리치료', codes: ['MM1', 'LA1'] })])
+    expect(listOf(first)).toEqual([BEFORE[0], ['block', 'block 치료', [], null], ['pt', '물리치료', ['MM1', 'LA1'], null]])
+    const second = editCare({ groups: GROUPS, cares: first }, { id: 'pt', name: 'pt 치료', codes: ['MM1'], pay: null })
+    expect(second).toEqual([care('pt')])
+    expect(listOf(after(first, second))).toEqual(BEFORE)
+  })
+
+  it('AC-13513.4: 겹친 처방을 뒤 묶음으로 옮겨 넣으면 묶음의 처방과 글자가 같아도 적어 둔다(안 적으면 앞 묶음으로 돌아간다)', () => {
+    const saved = editCare({ groups: GROUPS, cares: [] }, { id: 'block', name: 'block 치료', codes: ['LA1', 'LA2'], pay: null })
+    expect(saved).toEqual([care('block', { codes: ['LA1', 'LA2'] })])
+    expect(listOf(saved)[0]).toEqual(['sono', 'sono 치료', ['SONO1'], null])
+  })
+
+  it('AC-13513.4: 옮겨 온 처방을 직접 고른 처방으로 갖고 있던 치료 줄도 함께 나온다(지운 줄도)', () => {
+    const cares = [care('a', { name: 'A', codes: ['X1', 'X2'], pay: 9 }), care('b', { name: 'B', codes: ['x3'], hidden: true }), care('c', { name: 'C', codes: ['X4'] })]
+    const saved = editCare({ groups: [], cares }, { id: 'new', name: 'D', codes: ['x1', 'X3'], pay: null })
+    expect(saved).toEqual([care('new', { name: 'D', codes: ['x1', 'X3'] }), care('a', { name: 'A', codes: ['X2'], pay: 9 }), care('b', { name: 'B', codes: [], hidden: true })])
+    expect(listOf(after(cares, saved), [])).toEqual([['a', 'A', ['X2'], 9], ['c', 'C', ['X4'], null], ['new', 'D', ['x1', 'X3'], null]])
+  })
+
+  it('AC-13513.4: 지우기는 고친 것을 그대로 둔 채 숨기고, 다시 넣으면 지우기 전 그대로다', () => {
+    const was = care('sono', { name: '초음파 유도', codes: ['SONO1'], pay: 70_000 })
+    expect(hideCare({ cares: [was] }, 'sono')).toEqual({ ...was, hidden: true })
+    expect(hideCare({ cares: [] }, 'pt')).toEqual(care('pt', { hidden: true }))
+    const gone = caresOf({ groups: GROUPS, cares: [{ ...was, hidden: true }] }).gone
+    expect(listOf(gone.map((c) => ({ ...c, hidden: false })))).toEqual(listOf([was]))
+  })
+})
+
+describe('1건 받는 돈 · 건수 0', () => {
+  const sono = (over: Partial<CashCare> = {}) => ({ ...input([group('sono', ['SONO1'], 1)], [{ groupId: 'sono', uses: [own(5_000)] }]), cares: [care('sono', over)] })
+
+  it('AC-13513.3: 직접 적으면 받은 돈 = 적은 돈 × 건수이고 금액을 모르던 처방도 셈한다', () => {
+    expect(careRows([code('SONO1', 600, 0)], sono({ pay: 70_000 }))[0]).toMatchObject({ pay: 70_000, amount: 42_000_000, amountMissing: false, cost: 3_000_000, ratio: 71, rest: 39_000_000 })
+    expect(careRows([code('SONO1', 2, null)], sono({ pay: 10_000 }))[0]).toMatchObject({ amount: 20_000, amountMissing: false, ratio: 500, over: true, rest: 10_000 })
+  })
+
+  it('AC-13513.3: 처방 금액대로인데 받은 돈이 0원이면 비율 · 남는 돈은 모름이고, 재료가 없는 치료는 0%다', () => {
+    expect(careRows([code('SONO1', 600, 0)], sono())[0]).toMatchObject({ pay: null, amount: 0, cost: 3_000_000, ratio: null, over: false, rest: null })
+    expect(careRows([code('SONO1', 600, 0)], { ...sono(), recipes: [{ groupId: 'sono', uses: [] }] })[0]).toMatchObject({ cost: 0, ratio: 0, rest: 0 })
+  })
+
+  it('AC-13513.6: 건수가 0인 치료는 withEmpty일 때만 맨 뒤에 나온다. 1건 받는 돈을 적었으면 비율은 1건끼리 견준다', () => {
+    const data = { ...input(GROUPS, [{ groupId: 'block', uses: [own(1_000)] }]), cares: [care('block', { pay: 10_000 })] }
+    const codes = [code('MM1', 5, 500)]
+    expect(careRows(codes, data).map((r) => r.groupId)).toEqual(['pt'])
+    const all = careRows(codes, data, { withEmpty: true })
+    expect(all.map((r) => [r.groupId, r.count, r.codes])).toEqual([['pt', 5, ['MM1']], ['sono', 0, ['SONO1', 'la2']], ['block', 0, ['LA1']]])
+    expect(all[2]).toMatchObject({ amount: 0, cost: 0, one: 1_000, ratio: 100 })
   })
 })
 

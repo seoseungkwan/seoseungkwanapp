@@ -79,6 +79,15 @@ describe('엑셀로 받기', () => {
     expect(rowOf(rows, '치료로 설명 안 되는 돈')?.[1]).toBe(totals.gap)
   })
 
+  it('AC-13513.3: 1건 받는 돈을 직접 적은 치료와 처방 금액이 0원인 치료는 메모로 알린다', () => {
+    const data = sampleData()
+    data.cares = [{ id: 'sono', name: null, codes: null, pay: 70_000, hidden: false }]
+    const codes = sampleCodes().map((c) => (c.code === 'COL01' ? { ...c, amount: 0 } : c))
+    const rows = read({ ...file(data), care: careRows(codes, data) }).sheet('치료별 재료비')
+    expect(rowOf(rows, '초음파 유도 주사')?.[7]).toContain('1건 받는 돈을 직접 적음')
+    expect(rowOf(rows, '콜라겐 주사')?.slice(2)).toEqual([0, 62_000, 5_952_000, '–', '–', '처방 금액이 0원이라 비율을 몰라요'])
+  })
+
   it("AC-13512.1: 모르는 값은 0이 아니라 '–'나 '아직 없음'으로 쓰고 이번 달은 안 끝났다고 적는다", () => {
     const input = file(sampleData(), '2026-12')
     const { sheet } = read(input)
