@@ -43,7 +43,7 @@ const ARAGAN_RE = /아라간|아르간|artrogen/i
 const ARAGAN_LAST = 3
 
 // 부위(의학용어·약어 → 한글). 위 규칙이 먼저 나온다. 원본은 /gi + lastIndex=0으로 썼다(g 없이 test와 같다)
-const SITE_RULES: readonly (readonly [RegExp, string])[] = [
+export const SITE_RULES: readonly (readonly [RegExp, string])[] = [
   // 척추
   [/\bC[\s-]?(?:spine|sp|MBB|root|TFESI|ESI|IL)\b|\bC[1-7]\b|경추|목\s*디스크|cervical/i, '목'],
   [/\bT[\s-]?(?:spine|sp|MBB|root)\b|흉추|thoracic/i, '등'],
