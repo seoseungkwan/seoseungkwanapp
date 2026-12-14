@@ -690,6 +690,8 @@ const IDLE_AT: Readonly<Record<ItemId, RegExp>> = {
 }
 /** 누구인지 모르는 원장님(이 원장님 · 온 원장님). '신환이 많이 간 원장님'은 아니다 */
 const VAGUE_DOCTOR = /(?<![가-힣]|(?:많이|잘|제일|가장|적게|더|덜|주로)\s?)[이그온간]\s원장/
+/** 그냥 간 환자 · 접수만 한 환자 · 많이 낸 환자 · 순매출. 간 · 한 · 낸을 군말에서 빼면 '도수 받고 간 환자'가 깨져 글 꼴로 잡는다 */
+const HALF = /(?:(?:그냥|접수만\s?하고)\s?(?:나)?간|접수만\s?한|많이\s?낸|(?<![가-힣])나(?:간|가는))\s?(?:환자|신환|사람|분)|(?<![가-힣])순\s?매출/
 /** '많지 않아?'의 않아는 되묻는 말끝이고, '예약하지 않아'의 않아는 뜻이 있는 말이다 */
 const TAG = /(?:많|적|크|높|낮|늘|줄|좋|비싸|떨어지|오르|바쁘|한가하|길|짧)지\s?$/
 /** 날짜를 '|'로 가린 앞글이 비었거나 이름을 잇는 자리 */
@@ -785,7 +787,8 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
   if (typeof days === 'string') return say(PROBLEM[days])
   // 흔한 통계는 다른 것을 물은 글에도 잘 걸린다. 무엇이 제일인지(뭘로 제일 많이 벌어)나 모르는 것의 비율(야간 진료 비율)은 그 통계가 답하지 못한다
   const { spare, sure: named } = spareOf(card, left, text, today)
-  const whose = VAGUE_DOCTOR.test(text) || (found.has('철') && card !== 'c77' && !(found.has('달마다') && /(?:봄|여름|가을|겨울)(?:철)?부터/.test(text))) // 이 원장님 · 가을 노쇼 · 겨울보다 늘었나: 누구인지 언제인지 모른다
+  const half = ['c1', 'c18', 'c19'].includes(card ?? '') && HALF.test(text) // 그 말만 센 숫자가 없어, 답하면 전체 숫자가 그 말의 숫자처럼 나온다
+  const whose = half || VAGUE_DOCTOR.test(text) || (found.has('철') && card !== 'c77' && !(found.has('달마다') && /(?:봄|여름|가을|겨울)(?:철)?부터/.test(text))) // 이 원장님 · 가을 노쇼 · 겨울보다 늘었나: 누구인지 언제인지 모른다
   const beside = titled === null && card !== null && COMMON.includes(card) && ((found.has('현황') && !found.has('매출')) || (TOPMOST.test(text) && !['날마다', '달마다', '주마다'].some((idea) => found.has(idea))) || (found.has('비율') && spare.length > 0))
   if (card === null || beside || whose || !named) {
     if (!MEASURES.test(text) && hits.every((hit) => hit.strong !== true || hit.ideas.includes('원장님별')) && hits.some((hit) => hit.ideas.includes('원장님별')) && days === null) return ask()
