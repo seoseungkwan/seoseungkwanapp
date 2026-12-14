@@ -11,6 +11,8 @@ import { DashboardAnalysis, type DashboardAnalysisProps } from '@/components/das
 import { FlowSection } from '@/components/dashboard/summary/FlowSection'
 import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { isConnected, type OlderDays, type SummarySource } from '@/components/dashboard/summary/source'
+import { useDemo } from '@/components/demo/useDemo'
+import { useHiddenTabs } from '@/components/shell/role'
 import { useReadOnly } from '@/components/shell/viewing'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { canReachHelper, chromeRuntime } from '@/lib/helperLink/connect'
@@ -177,6 +179,9 @@ export function BitDashboard({
   locationNotice?: ReactNode
   uisUpload?: (look: UisUploadLook) => ReactNode
 }) {
+  // 체험판에서 주 관리자가 끈 탭은 기능 목차에서도 뺀다(specs/demo AC-14009.5). 로그인한 사람의 목차는 관리자만 보는 탭이 있어도 그대로다
+  const hiddenTabs = useHiddenTabs()
+  const hiddenFeatures = useDemo() ? hiddenTabs : undefined
   const [readStatus, setStatus] = useState(() => firstStatus(initial))
   // 새 처음 자료가 오면(저장 숫자 새로고침 성공) 그리는 중에 상태를 맞춘다 — 다시 놓지 않는다(AC-2701.8)
   const [shownInitial, setShownInitial] = useState(initial)
@@ -373,6 +378,7 @@ export function BitDashboard({
       analysis={analysis}
       notice={notice}
       locationNotice={locationNotice}
+      hiddenFeatures={hiddenFeatures}
     />
   )
   // 숫자가 없는 모양: 재고 칸이 대시보드 내용 맨 위(AC-7512.4). 자리는 모양과 상관없이 늘 두어(숫자가 있으면 빈 자리)

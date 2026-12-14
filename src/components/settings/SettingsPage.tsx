@@ -10,7 +10,7 @@ import { InstallFilesCard } from './InstallFilesCard'
 import { RevisitSetting } from './RevisitSetting'
 import { RuleSettings } from './RuleSettings'
 import { StatsBoardSettings } from './StatsBoardSettings'
-import { TabAccessSettings } from './TabAccessSettings'
+import { DemoTabsSettings, TabAccessSettings } from './TabAccessSettings'
 
 // 설정 화면 (precheck REQ-012 AC-012.6, 목업 화면 10). 제목 '설정' → 안쪽 메뉴 [설정 | 비트 PC 연결 | 구글 캘린더 + 새](옛 [청구], clinic-profile AC-6602.1,
 // 구글 캘린더는 google-link AC-8528.1) →
@@ -18,11 +18,11 @@ import { TabAccessSettings } from './TabAccessSettings'
 // (library AC-8109.1 — [자료실 열기], 옛 helper-download AC-5103.2 자리) → '청구'의 패널들(이름은 settings-tab-name AC-5201.1)
 // → '통계 목표·광고비'(stats-board AC-10020.1, 원장만 — 상병 연결표 다음) → '현금 시재'
 // → '리비짓 캘린더'(patients-excel AC-9603.3, 리비짓 사용 상자) → '데스크 계정'(desk-feedback AC-6304.2, 원장만)
-// → 맨 아래 '관리자만 보는 탭'(multi-admin AC-7707.2, 주 관리자만 — 다른 계정에게는 칸이 스스로 그리지 않는다).
+// → 맨 아래 '관리자만 보는 탭'(multi-admin AC-7707.2) · '체험판에 보이는 탭'(demo AC-14009.3) — 둘 다 주 관리자만, 다른 계정에게는 칸이 스스로 그리지 않는다.
 // 안쪽 메뉴의 모양은 비트 PC 연결 화면(SetupScreen의 SettingsSubnav, AC-034.2)과 같다. 페이지 이동 링크라 tablist가 아니고 aria-current를 쓴다.
 // 보는 중(admin-view AC-8011.3, 관리자가 다른 의원을 읽기만)에는 [비트 PC 연결]·[구글 캘린더]로 가는 길을 그리지 않는다(WriteOnly — 비트 PC는 그 의원 PC이고,
 // 보는 관리자는 구글 연결 표를 읽지 못한다).
-// 칸마다 읽기만은 칸이 스스로 한다('관리자만 보는 탭' 칸은 보는 중에 그리지 않는다)
+// 칸마다 읽기만은 칸이 스스로 한다(맨 아래 탭 고르는 두 칸은 보는 중에 그리지 않는다)
 // 주소로 병원 문구 열기(claim-learn AC-9306.2): /settings?ptab={탭}&field={칸} · ?ptab=learn&learn={학습 번호}. phraseOpenOf가 정해진 키만 골라
 // HospitalPhrases에 넘긴다 — 모르는 탭이면 아무것도 안 열고, 모르는 칸·다른 탭의 칸·학습 번호 모양이 아니면 그 값만 버린다
 const subBase =
@@ -86,6 +86,7 @@ export function SettingsPage({ open = null }: { open?: PhraseOpen | null } = {})
       <RevisitSetting />
       <DeskAccounts />
       <TabAccessSettings />
+      <DemoTabsSettings />
       {/* 뒤 TASK가 이 아래에 차례로 더한다: 문자 문구(TASK-25) · 백업(TASK-32) */}
     </div>
   )

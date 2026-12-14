@@ -40,12 +40,13 @@ vi.mock('@/lib/storage/clinicProfile', async (importOriginal) => ({
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }))
 // '관리자만 보는 탭' 칸(multi-admin AC-7707.2)의 읽기·저장은 흉내 낸다. 기본은 주 관리자가 아님(지금 시험 그대로), 목록은 16줄 모두 '모두에게'
-const tabs = vi.hoisted(() => ({ owner: vi.fn(), read: vi.fn(), save: vi.fn() }))
+const tabs = vi.hoisted(() => ({ owner: vi.fn(), read: vi.fn(), save: vi.fn(), readDemo: vi.fn() }))
 vi.mock('@/lib/storage/tabAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/tabAccess')>()),
   readTabOwner: tabs.owner,
   readTabAccess: tabs.read,
   saveTabAccess: tabs.save,
+  readDemoTabs: tabs.readDemo,
 }))
 // '리비짓' 칸(patients-excel AC-9603.3 · revisit-sync AC-9701.1)의 읽기는 흉내 낸다: 줄 없는 의원(꺼짐)
 const revisit = vi.hoisted(() => ({ load: vi.fn() }))
@@ -206,17 +207,19 @@ describe('/settings 페이지', () => {
     expect(screen.getAllByTestId('fake-revisit-sync')).toHaveLength(1)
   })
 
-  it("AC-7707.2: 주 관리자에게는 맨 아래 칸이 '관리자만 보는 탭'이다(데스크 계정 다음)", async () => {
+  it("AC-7707.2 · AC-14009.3: 주 관리자에게는 맨 아래 두 칸이 '관리자만 보는 탭' · '체험판에 보이는 탭'이다(데스크 계정 다음)", async () => {
     tabs.owner.mockResolvedValue(true)
+    tabs.readDemo.mockResolvedValue([])
     render(await route())
     await screen.findByRole('heading', { level: 2, name: '관리자만 보는 탭' })
+    await screen.findByRole('heading', { level: 2, name: '체험판에 보이는 탭' })
     await screen.findByRole('textbox', { name: '데스크 구글 메일' })
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles.at(-1)).toBe('관리자만 보는 탭')
-    expect(titles.at(-2)).toBe('데스크 계정')
+    expect(titles.slice(-3)).toEqual(['데스크 계정', '관리자만 보는 탭', '체험판에 보이는 탭'])
     expect(titles.filter((t) => t === '관리자만 보는 탭')).toHaveLength(1)
-    expect(tabs.owner).toHaveBeenCalledTimes(1)
+    expect(tabs.owner).toHaveBeenCalledTimes(2) // 칸마다 한 번
     expect(tabs.read).toHaveBeenCalledTimes(1)
+    expect(tabs.readDemo).toHaveBeenCalledTimes(1)
     expect(tabs.save).not.toHaveBeenCalled()
   })
 

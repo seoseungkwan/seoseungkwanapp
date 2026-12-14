@@ -1,20 +1,45 @@
 // 체험판을 진짜 브라우저로 걷는다(specs/demo TASK-10). 로그인 계정이 필요 없다 — 로그인 화면의 단추만 누른다.
-// 혼자 돌리기: NEXT_PUBLIC_SUPABASE_URL=https://demo.invalid NEXT_PUBLIC_SUPABASE_ANON_KEY=demo 로 next build 뒤 npx playwright test e2e/demo.spec.ts
+// 돌리기: NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3199 NEXT_PUBLIC_SUPABASE_ANON_KEY=demo 를 준 채로 next build 뒤 npx playwright test e2e/demo.spec.ts
+// 체험 틀은 보일 탭 목록(demo_tabs)을 서버에서 읽는다(AC-14009.5). 저장소 주소는 빌드할 때 박히므로 이 주소로 빌드한 때만 돈다 — 아래 작은 가짜 저장소가 그 표 하나만 답한다.
+// 진짜 저장소로 빌드한 npm run e2e에서는 건너뛴다: 주 관리자가 탭을 하나만 꺼도 '모든 화면이 열린다'가 떨어진다
 import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { DEMO_TITLES } from '../src/components/demo/paths'
+import { DEMO_TAB_MENU } from '../src/components/shell/demoTabs'
 
 // 이 시험만 localhost로 띄운 서버를 쓴다: Next가 127.0.0.1을 localhost로 바꿔 적어, 127.0.0.1로 띄우면 middleware의 주소 바꿔 주기(rewrite)가 같은 주소로 되돌리기를 되풀이한다
 const PORT = 3101
 const APP_ORIGIN = `http://localhost:${PORT}`
 test.use({ baseURL: APP_ORIGIN })
+const FAKE_PORT = 3199
+const FAKE_STORE = `http://127.0.0.1:${FAKE_PORT}`
+test.skip(process.env.NEXT_PUBLIC_SUPABASE_URL !== FAKE_STORE, `체험판 시험은 저장소 주소를 ${FAKE_STORE}로 빌드한 때만 돈다(파일 맨 위)`)
+
 let server: ChildProcess
+let store: Server
+/** 주 관리자가 꺼 둔 탭. null이면 저장소가 고장 났다 */
+let off: string[] | null = []
+/** 체험 틀이 저장소에 물은 것 */
+const asked: string[] = []
+test.beforeEach(() => {
+  off = []
+})
 test.beforeAll(async () => {
+  store = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`)
+    response.writeHead(off === null ? 500 : 200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify(off === null ? { message: 'down' } : DEMO_TAB_MENU.map(({ path }) => ({ path, shown: !off?.includes(path) }))))
+  })
+  await new Promise<void>((done) => store.listen(FAKE_PORT, '127.0.0.1', done))
   server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', 'localhost', '-p', String(PORT)], { stdio: 'ignore' })
   await expect.poll(() => fetch(`${APP_ORIGIN}/login`).then(({ ok }) => ok, () => false), { timeout: 60_000 }).toBe(true)
 })
-test.afterAll(() => void server.kill())
+test.afterAll(() => {
+  server?.kill()
+  store?.close()
+})
 
 const PATHS = Object.keys(DEMO_TITLES)
 /** 다른 화면 안으로 옮겨 가는 주소 */
@@ -106,7 +131,8 @@ test('AC-14003.8: 로그인 화면에서 화면 안 이동으로 넘어온 문�
   await context.addCookies([{ name: 'ssk_demo', value: '1', url: APP_ORIGIN, secure: true, sameSite: 'Lax' }])
   // 주소를 새로 여는 것이 아니라 Next의 화면 안 이동이다(앱의 <Link>와 같은 길)
   await page.evaluate(() => (window as unknown as { next: { router: { push(path: string): void } } }).next.router.push('/dashboard'))
-  await expect(page.getByText('샘플정형외과의원 · 체험판').first()).toBeVisible()
+  // 위 띠의 병원 이름을 본다. 화면 전체에서 찾으면 새로 열리기 직전의 옛 문서에서 Next의 화면 읽기용 알림(next-route-announcer)이 읽는 탭 이름에 걸린다
+  await expect(page.getByRole('banner').getByText('샘플정형외과의원 · 체험판').first()).toBeVisible()
   expect(new URL(page.url()).pathname).toBe('/dashboard')
   expect(await page.evaluate(() => 'before' in window)).toBe(false)
 })
@@ -120,4 +146,36 @@ test('AC-14001.5: 로그아웃하면 체험이 끝나고 적은 것도 지워진
   await page.waitForURL('**/login')
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('ssk-demo:')))).toEqual([])
   expect(await page.evaluate(() => document.cookie)).not.toContain('ssk_demo=1')
+})
+
+test('AC-14009.5: 주 관리자가 끈 탭은 메뉴 · 목차에 없고 주소로 들어와도 대시보드로 간다. 켜면 다음에 여는 때부터 다시 보인다', async ({ page }) => {
+  const link = (name: string) => page.getByRole('navigation', { name: '메뉴' }).getByRole('link', { name, exact: true })
+  off = ['/stats', '/announce', '/library']
+  await start(page)
+  await settle(page)
+  await expect(link('청구')).toHaveCount(1)
+  for (const name of ['통계', '공지사항']) await expect(link(name)).toHaveCount(0)
+  await expect(page.getByRole('list', { name: '기능', exact: true }).locator('a[href="/stats"]')).toHaveCount(0)
+  await page.getByRole('button', { name: /^더보기/ }).click()
+  await expect(link('서식')).toHaveCount(1)
+  await expect(link('자료실')).toHaveCount(0)
+  for (const path of off) {
+    await page.goto(path)
+    await page.waitForURL('**/dashboard')
+  }
+  off = []
+  await page.goto('/stats')
+  await settle(page)
+  expect(new URL(page.url()).pathname).toBe('/stats')
+  await expect(link('통계')).toHaveCount(1)
+  // 체험 틀이 저장소에 묻는 것은 이 표의 두 칸뿐이다(AC-14001.3)
+  expect([...new Set(asked)]).toEqual(['GET /rest/v1/demo_tabs?select=path%2Cshown'])
+})
+
+test('AC-14009.6: 목록을 못 읽으면 탭을 모두 보이는 대신 오류 화면이다', async ({ page }) => {
+  off = null
+  await page.goto('/login')
+  await page.getByRole('button', { name: '로그인 없이 체험해 보기' }).click()
+  await expect(page.getByText('E-PAGE-FAILED')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '메뉴' })).toHaveCount(0)
 })

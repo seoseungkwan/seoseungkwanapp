@@ -18,7 +18,7 @@
 - `components/auth/SignOutButton.tsx`: 체험이면 체험 저장(`sessionStorage`의 `ssk-demo:`로 시작하는 열쇠) · 쿠키를 지우고 `/login`으로(supabase 로그아웃은 부르지 않음).
 
 ## 2. 체험용 화면 나무 (TASK-2)
-- `src/app/(demo)/demo/layout.tsx`: 서버에서 아무것도 읽지 않는다. 탭 이름 틀은 진짜와 같고 병원 이름은 `DEMO_HOSPITAL.name`. `<DemoGate><AppShell hospitalName email isAdmin={false} desk={false} hiddenTabs={[]} viewing={null}>…`.
+- `src/app/(demo)/demo/layout.tsx`: 서버에서 읽는 것은 체험판에 보이는 탭 목록 하나뿐이다(10절). 탭 이름 틀은 진짜와 같고 병원 이름은 `DEMO_HOSPITAL.name`. `<DemoGate><AppShell hospitalName email isAdmin={false} desk={false} hiddenTabs={숨긴 탭} viewing={null}>…`.
 - `src/app/(demo)/demo/[...path]/page.tsx`: 경로 → 화면 표(`src/components/demo/screens.tsx`). 진짜 page.tsx가 주는 것과 같은 props(`todayInKorea()`, 검색 값 풀기 포함)로 같은 화면 부품을 그린다. 표에 없으면 진짜와 같은 not-found.
 - 빠짐 막기: 시험이 `app/(app)`의 page.tsx 목록과 화면 표를 견준다(관리자 화면만 뺌). 화면마다의 `metadata.title`과 안쪽 틀(`staff/layout.tsx`의 제목 · 직원 메뉴)도 표에 넣고 함께 견준다. 새 탭이 생겼는데 표에 없으면 시험이 떨어진다.
 - `src/components/demo/DemoGate.tsx`('use client'): 켤 때 `import('@/lib/demo/install')` → `installDemo()` → 끝난 뒤 children. 기다리는 동안은 지금 `(app)/loading.tsx` 모양. 실패하면 지금의 오류 카드.
@@ -78,8 +78,25 @@ export type DemoPack = {
 - 청구 메모 확인 화면의 그 단추만 `useDemo()`가 참이면 `disabled`이고 곁에 `체험판에서는 비트에 넣지 않아요.`. 다른 청구 동작은 그대로.
 
 ## 9. 문서
-- `docs/ADR.md` ADR-086(체험판은 따로 만든 나무 · 통로 바꿔 끼우기 · 왜 로그인 우회가 아닌가), `docs/ARCHITECTURE.md` 폴더 줄, `docs/UI_GUIDE.md` 로그인 단추 한 줄.
-- `CLAUDE.md`는 고치지 않는다: 체험판은 환자 자료 · 서버 경로 · 인증 규칙을 하나도 풀지 않아 예외가 아니다(수입지출 ADR-084도 예외 줄이 없다). 새 탭을 더할 때 체험 화면 표도 더하라는 말은 `screens.test.tsx`가 떨어지며 알린다.
+- `docs/ADR.md` ADR-086('세션 · DB를 읽지 않는다'와 'CLAUDE.md 예외 줄을 두지 않는다'는 10절에 맞게 고친다. 체험판은 따로 만든 나무 · 통로 바꿔 끼우기 · 왜 로그인 우회가 아닌가), `docs/ARCHITECTURE.md` 폴더 줄, `docs/UI_GUIDE.md` 로그인 단추 한 줄.
+- `CLAUDE.md`: CRITICAL 줄은 그대로 두고 '예외 (ADR-086)' 한 줄만 더한다 — 체험용 나무의 서버가 공용 표 `demo_tabs` 하나를 로그인 정보 없이 읽는 것(10절). 그 밖에는 환자 자료 · 서버 경로 · 인증 규칙을 풀지 않는다. 새 탭을 더할 때 체험 화면 표도 더하라는 말은 `screens.test.tsx`가 떨어지며 알린다.
+
+## 10. 체험판에 보이는 탭 고르기 (REQ-14009, TASK-12~14)
+- DB `supabase/migrations/20261214230000_demo_tabs.sql`: 표 `demo_tabs(path text primary key, shown boolean not null)`, RLS, 모든 권한을 거둔 뒤 `select`만 `anon` · `authenticated`에, 정책 `using (true)`. 로그인 안 한 사람이 읽는 첫 표다 — 탭 주소와 참거짓뿐이고 체험판을 열면 누구나 보는 것과 같은 내용이다. 쓰기는 정의자 함수 `set_demo_tabs`(`set_tab_access`와 같은 모양: `admins.is_owner` 확인 · `search_path = ''` · `authenticated`만 실행)로만. 저장된 줄을 지우지 않는다.
+- `tab_access`에 칸을 더하지 않는 까닭: 그 표는 로그인한 사람만 읽고, 일정 · 공지사항 · 자료실 · 설정 줄이 없으며, 줄이 없을 때의 뜻도 다르다.
+- `src/components/shell/demoTabs.ts`(순수): `DEMO_TAB_MENU`(열아홉, 탭 띠 → [더보기] 차례) · `toDemoTabRows(data)`(모양이 틀리면 null) · `hiddenDemoTabs(rows)`(줄이 없거나 `shown` 거짓인 탭. 환자가 숨으면 `/kakao`도) · `isHiddenDemoPath(pathname, hidden)`(`currentMenuLabel`로 자리 찾기 → `/claim/setup`은 설정).
+- `src/lib/storage/tabAccess.ts`: `readDemoTabs()` · `saveDemoTabs(shown, hidden)`(`rpc('set_demo_tabs')` 한 번).
+- `src/components/settings/TabAccessSettings.tsx`: 지금 칸의 확인 · 읽기 · 체크 · 저장 · 오류를 안쪽 부품 하나(`TabChecks`)로 두고 `TabAccessSettings` · `DemoTabsSettings` 두 칸이 글 · 탭 목록 · 읽기 · 저장만 달리해 쓴다. 지금 칸의 모양 · 동작은 그대로다. `SettingsPage.tsx`는 맨 아래에 한 줄. 주 관리자 확인은 칸마다 한 번씩 한다(한 줄 읽기).
+- `src/lib/demo/tabs.server.ts`(`server-only`): 쿠키를 보지 않는 `createClient(url, anonKey, { auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })`로 `demo_tabs`의 `path, shown`을 한 번 읽는다. 쓰지 않는다. 실패 · 모양 틀림은 `DemoTabsReadError`로 던진다(원래 글은 cause에만) → 뿌리 `error.tsx`. `supabaseServer()`는 요청 쿠키(로그인 · 보기 열쇠)를 보므로 쓰지 않는다.
+- 앱 틀은 숨긴 탭 목록(`hiddenTabs`) 하나만 받고, 로그인한 사람과 다른 점 넷은 `useDemo()`가 참일 때만이다 → 로그인한 사람의 메뉴 · 목차 · 막기 코드는 지금 길 그대로다.
+  - `TabBar` · `MoreMenu`: 늘 보이던 자료실 · 공지사항도 숨긴다. 판에 남은 것이 없으면 [더보기]를 그리지 않는다.
+  - `TabGate`: 판정을 `isHiddenDemoPath`로 한다(지금 `isHiddenPath`는 일정 · 공지사항 · 자료실 · 설정을 늘 연다).
+  - `components/mediai/useAsk.ts`: 통계 · 청구가 숨었는지(`numbersHidden` · `dxHidden`)를 체험에서는 늘 거짓으로 본다 — 숫자가 모두 지어낸 값이라 막을 까닭이 없고, '관리자만' 글은 체험에서 사실이 아니다.
+  - 대시보드 기능 목차: `live/BitDashboard.tsx`가 체험이면 `useHiddenTabs()`, 아니면 빈 목록을 `hidden`으로 `DashboardHome` → `FeatureIndex`에 넘기고(`briefing` 폴더는 `shell`을 가져오지 않는다 — 지금 시험이 막는다), `FeatureIndex`가 그 탭을 칸과 개수 글에서 뺀다. 남은 칸이 없으면 목차를 그리지 않는다.
+- 화면 안의 다른 링크(대시보드 재고 알림 · AI 리포트 · 통계, 청구의 설정 링크 등)는 그대로 두고, 누르면 대시보드로 돌아간다.
+- 순서: SQL을 먼저 넣고 사이트를 올린다(표가 없으면 체험판 전체가 오류 화면이다).
+- 목록은 문서를 새로 열 때 한 번 읽는다(화면 안 이동에서는 틀이 다시 그려지지 않는다 — 진짜 앱 틀과 같다). 담아 두지(cache) 않아 저장하면 다음에 여는 사람부터 바로 바뀐다.
+- 브라우저 시험(`e2e/demo.spec.ts`)은 `http://127.0.0.1:3199`에 작은 가짜 저장소를 띄워 이 표 하나만 답한다. 저장소 주소는 빌드할 때 박히므로 그 주소로 빌드한 때만 돌고, 다른 주소(`npm run e2e`의 진짜 저장소)로 빌드했으면 까닭을 적어 건너뛴다 — 진짜 표를 읽으면 주 관리자가 탭을 하나만 꺼도 떨어진다.
 
 ## 결정과 트레이드오프
 - 다른 주소의 정적 사이트: 사용자가 같은 주소를 원했다. 시험 계정 하나를 모두가 쓰기: 비트가 없어 화면이 비고, 서로 적은 것이 섞인다.

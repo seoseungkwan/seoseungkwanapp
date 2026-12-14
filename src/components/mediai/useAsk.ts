@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useDemo } from '@/components/demo/useDemo'
 import { useHiddenTabs } from '@/components/shell/role'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { listViewHospitals } from '@/lib/auth/adminView'
@@ -83,9 +84,11 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
   const book = useRef<{ at: number; list: Promise<Section[]> } | null>(null)
   /** 보이는 답의 근거(원문을 다시 불러올 때 쓴다) */
   const cited = useRef<readonly Cite[]>([])
+  // 체험판에서는 막지 않는다: 숨긴 탭은 '관리자만'이 아니라 주 관리자가 끈 탭이고 자료는 모두 지어낸 값이다(specs/demo AC-14009.5)
+  const inDemo = useDemo()
   const hidden = useHiddenTabs()
-  const numbersHidden = hidden.includes('/stats')
-  const dxHidden = hidden.includes('/claim')
+  const numbersHidden = !inDemo && hidden.includes('/stats')
+  const dxHidden = !inDemo && hidden.includes('/claim')
   /** 숫자를 물을 수 있는 병원들. 관리자는 승인된 병원 모두(못 읽었으면 null), 원장은 자기 병원 */
   const clinics = useRef<Promise<AskHospital[] | null>>(Promise.resolve(null))
   /** 통계 89개에 답하는 함수. 처음 물을 때 만들고, 읽은 병원 자료는 화면을 닫을 때까지 그 안에 있다 */
