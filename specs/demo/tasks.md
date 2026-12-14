@@ -8,6 +8,7 @@ Phase 0 — TASK-0
 Phase 1 — TASK-1 · TASK-3 · TASK-4 (TASK-0이 함께 쓰는 네 파일을 먼저 커밋)
 Phase 2 — TASK-2 · TASK-5 · TASK-6 · TASK-7 · TASK-8 · TASK-9 · TASK-11(수입지출, 운영에 새로 생긴 탭)
 Phase 3 — TASK-10
+Phase 4 — TASK-12 · TASK-13 → TASK-14 (체험판에 보이는 탭 고르기, 2026-12-14 사용자 추가 요청)
 
 ## TASK-0: 함께 쓰는 약속 파일
 - REQ: REQ-14001, REQ-14002
@@ -93,4 +94,25 @@ Phase 3 — TASK-10
 - AC: AC-14003.2, AC-14003.3, AC-14003.7, AC-14003.8, AC-14005.3, AC-14008.1
 - Files: e2e/demo.spec.ts, src/lib/demo/**, src/components/demo/**, src/app/(demo)/demo/loading.tsx, src/components/erp/fill/**, src/components/common/adminContact.test.ts, src/components/dashboard/summary/LiveDashboard.test.tsx
 - Tests: e2e/demo.spec.ts, src/lib/demo/walk.test.ts, src/lib/demo/rest.test.ts, src/components/erp/fill/FillDialog.test.tsx, src/lib/demo/route.test.ts, src/components/demo/DemoGate.test.tsx, src/lib/demo/packs/stats/stats.test.ts
+- TDD: required
+
+## TASK-12: 체험판에 보이는 탭 표와 저장 함수
+- REQ: REQ-14009
+- AC: AC-14009.1, AC-14009.2
+- Files: supabase/migrations/20261214230000_demo_tabs.sql
+- Tests: supabase/demoTabs.rls.test.ts
+- TDD: required
+
+## TASK-13: 탭 목록 셈과 설정 칸
+- REQ: REQ-14009
+- AC: AC-14009.1, AC-14009.3, AC-14009.4, AC-14009.5
+- Files: src/components/shell/demoTabs.ts, src/lib/storage/tabAccess.ts, src/components/settings/TabAccessSettings.tsx, src/components/settings/SettingsPage.tsx
+- Tests: src/components/shell/demoTabs.test.ts, src/lib/storage/demoTabs.test.ts, src/components/settings/DemoTabsSettings.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/settings/viewMode.test.tsx, src/app/(app)/settings/page.test.tsx, src/lib/demo/walk.test.ts, src/lib/demo/walk.test.data.ts
+- TDD: required
+
+## TASK-14: 체험판이 고른 탭만 보이기
+- REQ: REQ-14001, REQ-14002, REQ-14009
+- AC: AC-14001.3, AC-14002.2, AC-14009.5, AC-14009.6
+- Files: src/lib/demo/tabs.server.ts, src/components/dashboard/live/BitDashboard.tsx, src/components/dashboard/briefing/DashboardHome.tsx, src/components/dashboard/briefing/FeatureIndex.tsx, src/app/(demo)/demo/layout.tsx, src/components/shell/TabBar.tsx, src/components/shell/MoreMenu.tsx, src/components/shell/TabGate.tsx, CLAUDE.md, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, plan.md, e2e/demo.spec.ts
+- Tests: src/lib/demo/tabs.server.test.ts, src/components/shell/demoHidden.test.tsx, src/components/dashboard/briefing/FeatureIndex.test.tsx, src/components/demo/DemoGate.test.tsx, src/app/(demo)/demo/layout.test.tsx
 - TDD: required
