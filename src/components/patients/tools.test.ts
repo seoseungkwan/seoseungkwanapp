@@ -3,12 +3,13 @@ import { kakaoFrom, kakaoToolHref, PATIENTS_TOOLS, toolFrom, toolHref } from './
 
 // 환자 탭 도구와 주소(AC-610.2·AC-610.5, 비트 명단 두 도구 AC-2802.1, 구글 예약 명단 AC-9001.1, 카톡알림 kakao-alimtalk AC-11301.1). 주소에는 도구 이름만, 카톡알림은 안 탭 이름까지만 들어간다
 
-const IDS = ['followup', 'reservations', 'gcal', 'recall', 'lapsed', 'messages', 'kakao'] as const
+const IDS = ['followup', 'plan', 'reservations', 'gcal', 'recall', 'lapsed', 'messages', 'kakao'] as const
 
 describe('PATIENTS_TOOLS (AC-610.2·AC-2802.1·AC-9001.1)', () => {
-  it('AC-9001.1·AC-2802.1·AC-2806.3·AC-11301.1: 도구 일곱이 차례대로 F/U 명단 · 예약 문자 명단 · 구글 예약 명단 · 정기 주사 문자 명단 · 장기 미방문 명단 · 문자 문구 · 맨 끝 카톡알림이다', () => {
+  it('AC-9001.1·AC-2802.1·AC-2806.3·AC-11301.1·AC-14907.1: 도구 여덟이 차례대로 F/U 명단 · 예정 인원 · 예약 문자 명단 · 구글 예약 명단 · 정기 주사 문자 명단 · 장기 미방문 명단 · 문자 문구 · 맨 끝 카톡알림이다', () => {
     expect(PATIENTS_TOOLS.map(({ id, label }) => [id, label])).toEqual([
       ['followup', 'F/U 명단'],
+      ['plan', '예정 인원'],
       ['reservations', '예약 문자 명단'],
       ['gcal', '구글 예약 명단'],
       ['recall', '정기 주사 문자 명단'],
@@ -23,6 +24,11 @@ describe('PATIENTS_TOOLS (AC-610.2·AC-2802.1·AC-9001.1)', () => {
     expect(icon).toMatchObject({ followup: 'cal', recall: 'clock', messages: 'doc' })
     expect(icon.reservations).toBeTruthy()
     expect(icon.lapsed).toBeTruthy()
+  })
+
+  it('AC-14907.1: 예정 인원의 아이콘은 시안의 막대(chart)이고 주소는 ?tool=plan이다', () => {
+    expect(PATIENTS_TOOLS.find((tool) => tool.id === 'plan')?.icon).toBe('chart')
+    expect(toolHref('plan')).toBe('/patients?tool=plan')
   })
 
   it('AC-9001.1: 구글 예약 명단의 아이콘은 달력(cal)이다', () => {

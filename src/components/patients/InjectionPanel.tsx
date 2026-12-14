@@ -16,7 +16,7 @@ import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { INJECTION_READ_FAILED, INJECTION_SAVE_FAILED, type InjectionSettingsHook } from './useInjectionSettings'
 
 // 정기 주사 정하기(specs/plan-count REQ-14908, 승인 시안 docs/mockups/plan-count ?s=inj). 병원이 쓰는 약과 코드, 차트에 적는 이름, 맞는 때를 정한다.
-// 고친 것은 [저장] 전에는 이 칸의 React 상태에만 있다. 값 검사와 고칠 글은 lib/patients/injections.ts 한 곳이다. 환자 값은 오지 않는다
+// 고친 것은 [저장] 전에는 이 칸의 React 상태에만 있다. 저장하면 settings.plan이 새 값이 되고, 명단은 그 값을 쓰는 쪽(usePatientsWorker)이 다시 읽는다. 값 검사와 고칠 글은 lib/patients/injections.ts 한 곳이다. 환자 값은 오지 않는다
 
 /** 여는 단추가 닫을 때도 [닫기]와 같이 묻게 한다 */
 export type InjectionPanelHandle = { close(): void }
@@ -30,15 +30,12 @@ export function InjectionPanel({
   settings,
   call,
   gate,
-  onSaved,
   onClose,
   ref,
 }: {
   settings: InjectionSettingsHook
   call: BitCatalogCall
   gate: HelperGate
-  /** 저장된 값. 잇는 쪽이 명단을 새로 읽는다 */
-  onSaved(items: InjectionItem[]): void
   onClose(): void
   ref?: Ref<InjectionPanelHandle>
 }) {
@@ -54,7 +51,7 @@ export function InjectionPanel({
       </h3>
       <p className="mt-0.5 text-small text-muted">약과 코드는 병원마다 달라요. 우리 병원에서 쓰는 것으로 바꾸면 그 코드로 환자를 찾아요.</p>
       {plan?.ok ? (
-        <Editor ref={editor} saved={plan.items} save={save} call={call} gate={gate} onSaved={onSaved} onClose={onClose} />
+        <Editor ref={editor} saved={plan.items} save={save} call={call} gate={gate} onClose={onClose} />
       ) : (
         <div className="mt-4 grid justify-items-start gap-4">
           {plan === null ? <p className="text-small text-muted">불러오는 중이에요</p> : <ErrorLine text={INJECTION_READ_FAILED} code={plan.code} onReload={reload} />}
@@ -74,7 +71,6 @@ function Editor({
   save,
   call,
   gate,
-  onSaved,
   onClose,
   ref,
 }: {
@@ -82,7 +78,6 @@ function Editor({
   save: InjectionSettingsHook['save']
   call: BitCatalogCall
   gate: HelperGate
-  onSaved(items: InjectionItem[]): void
   onClose(): void
   ref: Ref<InjectionPanelHandle>
 }) {
@@ -151,9 +146,7 @@ function Editor({
     const answer = await save(checked.items)
     setSaving(false)
     setResult(answer)
-    if (answer !== 'ok') return
-    setDraft(checked.items)
-    onSaved(checked.items)
+    if (answer === 'ok') setDraft(checked.items)
   }
 
   return (

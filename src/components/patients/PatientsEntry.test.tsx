@@ -45,6 +45,8 @@ vi.mock('@/lib/supabase/browser', () => ({
     }),
   }),
 }))
+const router = vi.hoisted(() => ({ push: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('@/lib/storage/contactCounts', () => ({ readContactCount: vi.fn() }))
 // 카톡알림 도구(spec kakao-alimtalk AC-11301.5)의 자료 읽기와 보낼 카톡 판은 흉내 낸다. 판은 비트 PC인지만 보인다
 vi.mock('@/components/kakao/useKakao', () => ({ useKakao: vi.fn() }))
@@ -145,7 +147,7 @@ describe('PatientsEntry: 틀', () => {
     ['connecting', 'followup', 'F/U 명단'],
     ['ready', 'reservations', '예약 문자 명단'],
     ['no-extension', 'lapsed', '장기 미방문 명단'],
-  ])('AC-610.2·AC-2802.1·AC-2806.3: 상태 %s에서도 h1 "환자"와 도구 단추 줄(다섯 + 맨 끝 카톡알림)이 있고 고른 도구 %s에 aria-current', (state, tool, label) => {
+  ])('AC-610.2·AC-2802.1·AC-2806.3: 상태 %s에서도 h1 "환자"와 도구 단추 줄(여섯 + 맨 끝 카톡알림)이 있고 고른 도구 %s에 aria-current', (state, tool, label) => {
     withState(state)
     render(<PatientsEntry tool={tool} />)
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['환자'])
@@ -156,6 +158,7 @@ describe('PatientsEntry: 틀', () => {
         .map((a) => [a.textContent, a.getAttribute('href')]),
     ).toEqual([
       ['F/U 명단', '/patients?tool=followup'],
+      ['예정 인원', '/patients?tool=plan'],
       ['예약 문자 명단', '/patients?tool=reservations'],
       ['정기 주사 문자 명단', '/patients?tool=recall'],
       ['장기 미방문 명단', '/patients?tool=lapsed'],
@@ -169,7 +172,7 @@ describe('AC-2802.1 휴대폰 도구 단추 줄 밀기', () => {
   const box = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 44, width, height: 44, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
   let spies: { mockRestore: () => void }[] = []
 
-  /** 휴대폰 폭 줄(nav)이 navLeft부터 360px이고 단추는 하나에 150px. 넷째 단추(장기 미방문)는 450~600 */
+  /** 휴대폰 폭 줄(nav)이 navLeft부터 360px이고 단추는 하나에 150px. 다섯째 단추(장기 미방문)는 600~750 */
   function phoneRow(navLeft = 0) {
     const scrolled = vi.spyOn(Element.prototype, 'scrollLeft', 'set')
     spies = [
@@ -191,7 +194,7 @@ describe('AC-2802.1 휴대폰 도구 단추 줄 밀기', () => {
     withState('ready')
     const scrolled = phoneRow()
     render(<PatientsEntry tool="lapsed" />)
-    expect(scrolled).toHaveBeenCalledWith(600 - 360 + 16)
+    expect(scrolled).toHaveBeenCalledWith(750 - 360 + 16)
   })
 
   it('AC-2802.1: 고른 도구 단추가 줄 왼쪽 밖에 있으면 왼쪽으로 민다', () => {
@@ -204,7 +207,7 @@ describe('AC-2802.1 휴대폰 도구 단추 줄 밀기', () => {
   it('AC-2802.1: 고른 도구 단추가 이미 보이면 줄을 밀지 않는다', () => {
     withState('ready')
     const scrolled = phoneRow()
-    render(<PatientsEntry tool="reservations" />)
+    render(<PatientsEntry tool="plan" />)
     expect(scrolled).not.toHaveBeenCalled()
   })
 })
@@ -734,6 +737,7 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
   const FU_LOADING = '비트에서 F/U 명단을 읽는 중이에요'
   const ALL = [
     ['F/U 명단', '/patients?tool=followup'],
+    ['예정 인원', '/patients?tool=plan'],
     ['예약 문자 명단', '/patients?tool=reservations'],
     ['구글 예약 명단', '/patients?tool=gcal'],
     ['정기 주사 문자 명단', '/patients?tool=recall'],
@@ -753,7 +757,7 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
     })
 
   it.each<BridgeState>(['ready', 'connecting', 'no-extension', 'no-helper', 'busy'])(
-    'AC-9001.1: 리비짓 사용이 켜진 의원이면 상태 %s에서도 도구 줄이 일곱이고 구글 예약 명단(/patients?tool=gcal, 달력 그림)은 예약 문자 명단 뒤다',
+    'AC-9001.1: 리비짓 사용이 켜진 의원이면 상태 %s에서도 도구 줄이 여덟이고 구글 예약 명단(/patients?tool=gcal, 달력 그림)은 예약 문자 명단 뒤다',
     async (state) => {
       sb.revisit = ON
       withState(state)
@@ -778,7 +782,7 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
         sb.revisitGate = new Promise(() => {})
       },
     ],
-  ])('AC-9001.1: 리비짓 설정이 %s이면 구글 예약 명단이 없고 나머지 여섯 도구 그대로다', async (_name, arrange) => {
+  ])('AC-9001.1: 리비짓 설정이 %s이면 구글 예약 명단이 없고 나머지 일곱 도구 그대로다', async (_name, arrange) => {
     arrange()
     withState('ready')
     render(<PatientsEntry tool="followup" />)

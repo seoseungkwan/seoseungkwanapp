@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { BridgeError } from '@/lib/bridge/protocol'
 import type { ScreenBridge, WorkerLike } from '@/lib/bridge/workerSink'
 import type {
   ContactCount,
   FollowupView,
+  InjectionsPlan,
   PatientsRange,
   PatientsScreenMessage,
   PatientsWorkerMessage,
@@ -16,9 +16,14 @@ import type {
   ViewReasons,
 } from '@/types/patients'
 import { isPatientsSourceReason } from '@/types/patients'
+import { LATER_IDLE, laterReads, opened, type LaterReads, type LaterState } from './laterReads'
 
 // 환자 탭 Worker 흐름(design.md '데이터 흐름'·'Worker 메시지 약속'). 화면은 스트림의 {id}와 오류 번호만 Worker에 알리고, 조각·보낼 글자는 받지 않는다.
 // 흐름 한 번: store.load → stored → plan → F/U 조각 차례로 → 정기 주사 조각 차례로 → build → views. 종류마다 따로(AC-604.3): 한 종류가 실패하면 그 종류 읽기만 멈춘다.
+// views가 온 뒤에는 31~92일 전 조각과 예정 인원이 바라는 달을 뒤에서 더 읽는다(laterReads.ts, spec plan-count).
+//
+// 정기 주사 설정(injections, spec plan-count AC-14904.1): plan에 싣는다. 읽는 중(null)이면 plan 앞에서 기다린다 — 기본값으로 먼저 읽으면 다른 코드를 쓰는 병원의 기록이 PC에서 지워진다.
+// 저장해서 값이 바뀌면 여기서 다시 읽는다(명단을 다시 읽는 자리는 여기 하나다). 주지 않으면 싣지 않는다(Worker의 기본값)
 //
 // store.load는 들어올 때 한 번, 그 뒤에는 [다시 불러오기](reload)로만 부른다. 도우미의 저장소(WorkStore.cs)는 깨진 파일을 E-STORE-BROKEN으로 한 번만
 // 알리고(파일 이름을 바꿔 둔다) 다음 읽기에는 {contact: {}}를 주므로, 저절로 다시 부르면 그 오류를 보이지 못한 채 빈 표시로 시작한다.
@@ -63,6 +68,12 @@ export type PatientsWorkerApi = {
   views: PatientsViews | null
   /** 올릴 건수: views·marked 중 나중 것. 올리면 안 될 때는 Worker가 null을 준다(AC-604.5) */
   counts: ContactCount | null
+  /** 명단을 보인 뒤 더 읽은 것: 31~92일 전 조각 · 예정 인원의 달(spec plan-count) */
+  later: LaterState
+  /** 예정 인원이 보려는 달 */
+  wantMonths(months: readonly string[]): void
+  /** 뒤에서 읽다 실패한 조각을 다시 읽는다. 명단은 그대로다 */
+  retryLater(): void
   /** [다시 불러오기] */
   reload(): void
   post(message: ToolRequest): void
@@ -70,12 +81,13 @@ export type PatientsWorkerApi = {
   listen(listener: (message: ToolReply) => void): () => void
 }
 
-type Loaded = Pick<PatientsWorkerApi, 'status' | 'progress' | 'views' | 'counts'>
+type Loaded = Pick<PatientsWorkerApi, 'status' | 'progress' | 'views' | 'counts' | 'later'>
 const LOADING: Loaded = {
   status: 'loading',
   progress: { followup: { done: 0, total: 0 }, recall: { done: 0, total: 0 } },
   views: null,
   counts: null,
+  later: LATER_IDLE,
 }
 
 /** Worker 오류 뒤: 두 도구 모두 오류 카드, 건수는 올리지 않는다(통계 Worker와 같은 번호) */
@@ -84,6 +96,7 @@ const FAILED: Loaded = {
   progress: LOADING.progress,
   views: { followup: null, recall: null, codes: { followup: 'E-ANALYZE-FAILED', recall: 'E-ANALYZE-FAILED' } },
   counts: null,
+  later: LATER_IDLE,
 }
 
 /** error·messageerror를 낸 Worker. 이 Worker로는 새 흐름을 시작하지 않는다 */
@@ -111,20 +124,21 @@ function watchFailure(worker: PatientsWorkerHandle, onFail?: () => void): () => 
 }
 
 type Flow = {
-  /** 이 흐름이 기다리는 Worker 답(stored·plan·piece:<id>). 답이 오면 지운다 */
+  /** 이 흐름이 기다리는 Worker 답(stored·plan·piece:<id>·past:<id>·expected:<ask>). 답이 오면 지운다 */
   waiting: Map<string, (message: PatientsWorkerMessage) => void>
   /** build를 보냈다. 그 전에 오는 views는 옛 흐름의 것이다 */
   built: boolean
+  /** 정기 주사 설정을 기다리는 중이면 그 기다림을 푸는 함수 */
+  onInjections: (() => void) | null
+  /** 이 흐름의 plan에 실은 정기 주사 설정 */
+  injections: InjectionsPlan | null
+  /** 명단 뒤에 더 읽기. plan의 답이 온 뒤 생긴다 */
+  later: LaterReads | null
 }
-const newFlow = (): Flow => ({ waiting: new Map(), built: false })
+const newFlow = (): Flow => ({ waiting: new Map(), built: false, onInjections: null, injections: null, later: null })
 
-type Opened = { id: string } | { code: string }
-// 번호가 있는 오류만 번호로 알린다. 다른 오류의 글은 싣지 않는다
-const opened = (stream: Promise<{ id: string }>): Promise<Opened> =>
-  stream.then(
-    ({ id }) => ({ id }),
-    (error: unknown) => ({ code: error instanceof BridgeError ? error.code : 'E-BRIDGE-REJECTED' }),
-  )
+/** 같은 설정인가. 못 읽은 것끼리는 같다(다시 읽어도 명단이 달라지지 않는다) */
+const isSame = (a: InjectionsPlan, b: InjectionsPlan) => (a.ok && b.ok ? JSON.stringify(a.items) === JSON.stringify(b.items) : a.ok === b.ok)
 
 /**
  * Worker를 한 번 만들고 화면을 떠나면 끝낸다. 만들기 전에는 null이다 — 통로(useBridge)는 Worker가 생긴 뒤에 열어야 한다.
@@ -150,7 +164,7 @@ export function usePatientsWorkerObject(): Worker | null {
 }
 
 /** worker는 useBridge에 넘긴 것과 같은 객체다(통로 포트를 받는 쪽). 통로가 ready일 때 부른다 */
-export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorkerHandle): PatientsWorkerApi {
+export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorkerHandle, injections?: InjectionsPlan | null): PatientsWorkerApi {
   const { stream } = bridge
   // 오류를 낸 Worker로 다시 그리면(통로가 끊겼다 다시 ready) 처음부터 카드다
   const [loaded, setLoaded] = useState<Loaded>(() => (failedWorkers.has(worker) ? FAILED : LOADING))
@@ -158,6 +172,8 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
   const mounted = useRef(false)
   const started = useRef(false)
   const listeners = useRef(new Set<(message: ToolReply) => void>())
+  const given = useRef(injections)
+  const asks = useRef(0)
 
   const send = useCallback((message: PatientsScreenMessage) => worker.postMessage(message, []), [worker])
 
@@ -199,10 +215,26 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
       await stored
       if (!alive()) return
 
+      if (given.current === null) {
+        await new Promise<void>((resolve) => {
+          flow.onInjections = resolve
+        })
+        if (!alive()) return
+      }
+      flow.injections = given.current ?? null
       const planned = replyTo('plan')
-      send({ type: 'plan', today })
+      send({ type: 'plan', today, ...(flow.injections ? { injections: flow.injections } : {}) })
       const plan = await planned
       if (!alive() || plan.type !== 'plan') return
+      flow.later = laterReads({
+        past: plan.past ?? [],
+        stream,
+        send,
+        replyTo,
+        alive,
+        nextAsk: () => ++asks.current,
+        publish: (later) => setLoaded((prev) => ({ ...prev, later })),
+      })
       const recall = plan.recall ?? []
       setLoaded((prev) => ({
         ...prev,
@@ -237,6 +269,10 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
           return answer(message.type, message)
         case 'piece':
           return answer(`piece:${message.id}`, message)
+        case 'past':
+          return answer(`past:${message.id}`, message)
+        case 'expected':
+          return answer(`expected:${message.ask}`, message)
         case 'views':
           if (!flowRef.current?.built) return
           setLoaded((prev) => ({
@@ -245,6 +281,8 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
             views: { followup: message.followup, recall: message.recall, codes: message.codes, reasons: screenReasons(message.reasons) },
             counts: message.counts,
           }))
+          // F/U를 못 만들었으면 더 읽어도 쓸 곳이 없다
+          if (message.followup) flowRef.current.later?.start()
           return
         case 'marked':
           setLoaded((prev) => ({ ...prev, counts: message.counts }))
@@ -301,11 +339,25 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
     void read(flow)
   }, [read, send, worker])
 
+  // 설정이 오면 기다리던 plan을 풀고, 실은 것과 다른 값이 오면 다시 읽는다
+  useEffect(() => {
+    given.current = injections
+    const flow = flowRef.current
+    if (!injections || !flow) return
+    if (flow.onInjections) {
+      flow.onInjections()
+      flow.onInjections = null
+    } else if (flow.injections && !isSame(flow.injections, injections)) reload()
+  }, [injections, reload])
+
+  const wantMonths = useCallback((months: readonly string[]) => flowRef.current?.later?.want(months), [])
+  const retryLater = useCallback(() => flowRef.current?.later?.retry(), [])
+
   const listen = useCallback((listener: (message: ToolReply) => void) => {
     const all = listeners.current
     all.add(listener)
     return () => void all.delete(listener)
   }, [])
 
-  return { ...loaded, reload, post: send, listen }
+  return { ...loaded, wantMonths, retryLater, reload, post: send, listen }
 }

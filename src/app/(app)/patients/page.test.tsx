@@ -10,6 +10,7 @@ import PatientsPage, { metadata } from './page'
 // /patients 환자 탭(AC-610.1·610.2·610.5). 주소에서 읽는 것은 ?tool=과 카톡알림 안 탭 ?s=·?p=today(kakao-alimtalk AC-11301.2)뿐이고, 그 값도 정해 둔 이름으로만 쓴다
 const { KakaoTool } = vi.hoisted(() => ({ KakaoTool: vi.fn<(props: Record<string, unknown>) => null>(() => null) }))
 vi.mock('@/components/kakao/KakaoTool', () => ({ KakaoTool, KakaoToolOpening: () => null }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/claim/useBridge', () => ({ useBridge: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
 vi.mock('@/lib/storage/contactCounts', () => ({ readContactCount: () => Promise.resolve(null) }))
@@ -85,9 +86,10 @@ describe('/patients 페이지', () => {
   it('AC-610.5: 도구 링크의 주소에는 도구 이름만 있고, 주소로 받은 글자를 다시 쓰지 않는다', async () => {
     const { container } = await open('가상환자01 010-0000-0101')
     const links = within(await toolNav()).getAllByRole('link')
-    // 도구 다섯 차례 (patients-bit-lists AC-2802.1·AC-2806.3)와 맨 끝 카톡알림 (kakao-alimtalk AC-11301.1)
+    // 도구 여섯 차례 (patients-bit-lists AC-2802.1·AC-2806.3, 예정 인원 plan-count AC-14907.1)와 맨 끝 카톡알림 (kakao-alimtalk AC-11301.1)
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/patients?tool=followup',
+      '/patients?tool=plan',
       '/patients?tool=reservations',
       '/patients?tool=recall',
       '/patients?tool=lapsed',

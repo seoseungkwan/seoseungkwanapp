@@ -2,25 +2,32 @@
 
 import Link from 'next/link'
 import { useMemo, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
+import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
 import { clinicInfoOf } from '@/lib/patientMessages/fill'
 import type { ClosedInfo } from '@/lib/patients/revisit'
 import { supabaseBrowser } from '@/lib/supabase/browser'
+import type { HelperGate } from '@/types/erp'
 import type { BitListTool } from '@/types/patients'
-import { FollowupTool } from './FollowupTool'
+import { FollowupTool, type AskedPeriod } from './FollowupTool'
 import { GcalTool } from './GcalTool'
 import { useKakaoSetup } from './KakaoPanel'
 import { LapsedTool } from './LapsedTool'
+import { PLAN_HEAD, PlanCountTool } from './PlanCountTool'
+import { RecallHead, recallDesc, shotLabels } from './RecallHead'
 import { RecallTool } from './RecallTool'
 import { ReservationTool } from './ReservationTool'
+import { ErrorLine } from './rows/FollowupRows'
 import type { PatientsTool } from './tools'
 import { useBitList, type BitListState } from './useBitList'
 import { useCountsUpload } from './useCountsUpload'
+import { INJECTION_READ_FAILED, useInjectionSettings } from './useInjectionSettings'
 import { usePatientsWorker, type PatientsBridge, type PatientsWorkerApi, type PatientsWorkerHandle, type ReadProgress } from './usePatientsWorker'
 import type { RevisitSettings } from './useRevisitSettings'
 
@@ -35,6 +42,8 @@ import type { RevisitSettings } from './useRevisitSettings'
 // 읽었을 때(ready·saved)만 넘기고, 아니면 null이라 리비짓 칸은 일요일만 쉬는 날로 본다(design.md 3-5·5절)
 // 구글 예약 명단(spec revisit-gcal)은 '리비짓 사용'이 켜진 의원만이고, 처음 열 때 만들어 그 뒤로는 숨기기만 한다(넣을 날짜·고친 값이 남는다, AC-9001.5).
 // 전화번호를 F/U 읽기에서 찾으므로 F/U를 읽는 동안·실패면 그 머리로 F/U 읽는 중 줄·오류 카드를 그린다(AC-9001.4). 처음 열면 장기 미방문 읽기도 함께 시작한다(useBitList)
+// 예정 인원(spec plan-count REQ-14907)도 구글 예약 명단처럼 F/U 읽기를 기다리고, 처음 열 때 만들어 그 뒤로는 숨기기만 한다. 지난 기록은 열어야 더 읽는다.
+// 정기 주사 설정(spec plan-count)은 여기서 한 번 읽어 Worker(usePatientsWorker) · 정기 주사 머리(RecallHead) · 예정 인원 글이 같은 값을 쓴다
 // 카톡알림 도구(spec kakao-alimtalk AC-11301.5)도 이 화면 밖(PatientsEntry)에 있다. 그동안 이 화면은 숨은 채 남아 명단을 다시 읽지 않는다
 
 type ListTool = Exclude<PatientsTool, 'messages' | 'kakao'>
@@ -43,9 +52,10 @@ type EntryTool = 'followup' | 'recall'
 
 const LIST_HEAD: Record<ListTool, { title: string; desc: string }> = {
   followup: { title: 'F/U 명단', desc: '다시 오시기로 한 날이 다가온 분이에요. 오시기 전날 문자로 알려 드려요.' },
+  plan: PLAN_HEAD,
   reservations: { title: '예약 문자 명단', desc: '비트 예약 대기에 올라간 분이에요. 오시기 전날 문자로 알려 드려요.' },
   gcal: { title: '구글 예약 명단', desc: '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.' },
-  recall: { title: '정기 주사 문자 명단', desc: '연골주사 · 비타민D 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.' },
+  recall: { title: '정기 주사 문자 명단', desc: recallDesc([]) },
   lapsed: { title: '장기 미방문 명단', desc: '두 번 이상 오셨는데 한동안 안 오신 분이에요. 전화나 문자로 안부를 여쭤 보세요.' },
 }
 
@@ -67,9 +77,9 @@ const loadingBox = 'mt-4 border-t border-line pt-5'
 
 const COUNTS_FAILED = '휴대폰에서 볼 남은 건수를 올리지 못했어요. 명단은 그대로 쓸 수 있어요.'
 
-/** 도구 머리(목업 head). right는 오른쪽 요약 */
-export function ListHead({ tool, right }: { tool: ListTool; right?: ReactNode }) {
-  const { title, desc } = LIST_HEAD[tool]
+/** 도구 머리(목업 head). right는 오른쪽 요약, desc는 정해 둔 설명 대신 쓸 글 */
+export function ListHead({ tool, right, desc = LIST_HEAD[tool].desc }: { tool: ListTool; right?: ReactNode; desc?: string }) {
+  const { title } = LIST_HEAD[tool]
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div>
@@ -102,12 +112,12 @@ export function ConnectingView({ tool }: { tool: ListTool }) {
   )
 }
 
-/** 읽는 중 줄. head는 머리 도구(구글 예약 명단은 F/U 읽는 중 줄을 자기 머리 아래 그린다) */
-function LoadingView({ tool, head = tool, progress }: { tool: EntryTool; head?: ListTool; progress: ReadProgress }) {
+/** 읽는 중 줄. head는 머리 도구(구글 예약 명단 · 예정 인원은 F/U 읽는 중 줄을 자기 머리 아래 그린다). null이면 머리가 따로 있다(정기 주사) */
+function LoadingView({ tool, head = tool, progress }: { tool: EntryTool; head?: ListTool | null; progress: ReadProgress }) {
   const { title, unit, note } = LIST_LOADING[tool]
   return (
     <>
-      <ListHead tool={head} />
+      {head && <ListHead tool={head} />}
       <div role="status" className={loadingBox}>
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-subtitle font-semibold text-ink">
           <span>{title}</span>
@@ -125,10 +135,11 @@ function LoadingView({ tool, head = tool, progress }: { tool: EntryTool; head?: 
   )
 }
 
-function ErrorView({ tool, code, reason, onReload }: { tool: ListTool; code: string; reason?: string; onReload(): void }) {
+/** head가 null이면 머리가 따로 있다(정기 주사) */
+function ErrorView({ head, code, reason, onReload }: { head: ListTool | null; code: string; reason?: string; onReload(): void }) {
   return (
     <>
-      <ListHead tool={tool} />
+      {head && <ListHead tool={head} />}
       <div className="mt-4 max-w-180">
         {/* 도우미가 새로 준 번호는 errors.ts에 글이 없다 → 번호만 */}
         {isErrorCode(code) ? (
@@ -190,7 +201,7 @@ function UpdateHelperView({ tool }: { tool: BitListTool }) {
 /** 비트 명단 도구의 다 읽기 전·실패 자리. 실패는 F/U 오류와 같은 카드다(AC-2802.6) */
 function BitState({ tool, state, onReload }: { tool: BitListTool; state: BitListState<unknown>; onReload(): void }) {
   if (state.phase === 'old-helper') return <UpdateHelperView tool={tool} />
-  if (state.phase === 'failed') return <ErrorView tool={tool} code={state.code ?? 'E-BRIDGE-BAD-REPLY'} onReload={onReload} />
+  if (state.phase === 'failed') return <ErrorView head={tool} code={state.code ?? 'E-BRIDGE-BAD-REPLY'} onReload={onReload} />
   return <BitLoadingView tool={tool} />
 }
 
@@ -214,18 +225,27 @@ function CountsFailedLine({ code, onRetry }: { code: string; onRetry(): void }) 
 }
 
 // 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구·카톡알림은 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다.
-// 구글 예약 명단은 F/U 읽기를 기다린다: 머리는 구글 예약 명단, 진행·번호는 F/U(AC-9001.4)
-function ToolState({ tool, load }: { tool: PatientsTool; load: PatientsWorkerApi }) {
-  if (tool === 'gcal') {
-    if (load.status === 'loading') return <LoadingView tool="followup" head="gcal" progress={load.progress.followup} />
+// 구글 예약 명단 · 예정 인원은 F/U 읽기를 기다린다: 머리는 자기 것, 진행·번호는 F/U(AC-9001.4).
+// 정기 주사의 머리는 여기 없다(RecallHead가 늘 같은 자리에 그린다). 정기 주사 설정을 못 읽은 번호는 errors.ts 글이 리비짓 설정이라 이 설정의 글로 보이고 설정만 다시 읽는다
+function ToolState({ tool, load, reloadInjections }: { tool: PatientsTool; load: PatientsWorkerApi; reloadInjections(): void }) {
+  if (tool === 'gcal' || tool === 'plan') {
+    if (load.status === 'loading') return <LoadingView tool="followup" head={tool} progress={load.progress.followup} />
     const code = load.views?.codes.followup
-    if (code) return <ErrorView tool="gcal" code={code} reason={load.views?.reasons?.followup} onReload={load.reload} />
-    return <ToolSlot tool="gcal" />
+    if (code) return <ErrorView head={tool} code={code} reason={load.views?.reasons?.followup} onReload={load.reload} />
+    return <ToolSlot tool={tool} />
   }
   if (tool !== 'followup' && tool !== 'recall') return null
-  if (load.status === 'loading') return <LoadingView tool={tool} progress={load.progress[tool]} />
+  const head = tool === 'recall' ? null : tool
+  if (load.status === 'loading') return <LoadingView tool={tool} head={head} progress={load.progress[tool]} />
   const code = load.views?.codes[tool]
-  if (code) return <ErrorView tool={tool} code={code} reason={load.views?.reasons?.[tool]} onReload={load.reload} />
+  if (tool === 'recall' && code === 'E-PATIENTS-SETTINGS-READ') {
+    return (
+      <div role="alert" className="mt-4">
+        <ErrorLine text={INJECTION_READ_FAILED} code={code} onReload={reloadInjections} />
+      </div>
+    )
+  }
+  if (code) return <ErrorView head={head} code={code} reason={load.views?.reasons?.[tool]} onReload={load.reload} />
   return <ToolSlot tool={tool} />
 }
 
@@ -234,17 +254,24 @@ export function PatientsScreen({
   bridge,
   worker,
   helperVersion,
+  gate,
   revisitSettings,
+  onTool,
 }: {
   tool: PatientsTool
-  bridge: PatientsBridge
+  bridge: PatientsBridge & Pick<ScreenBridge, 'call'>
   worker: PatientsWorkerHandle
   /** hello의 도우미 버전. 비트 명단 두 도구가 읽을 수 있는지 본다(AC-2802.5) */
   helperVersion?: string
   /** 입구가 한 번 읽은 리비짓 설정(useRevisitSettings). 도구 줄·명단 도구가 같은 값을 쓴다 */
   revisitSettings: RevisitSettings
+  /** 도우미에 처방코드를 물을 수 있는지([정기 주사 정하기]의 코드 찾기) */
+  gate: HelperGate
+  /** 다른 도구로 간다(예정 인원의 [오실 분 명단 보기]) */
+  onTool(tool: PatientsTool): void
 }) {
-  const load = usePatientsWorker(bridge, worker)
+  const injections = useInjectionSettings()
+  const load = usePatientsWorker(bridge, worker, injections.plan)
   const bits = useBitList({ stream: bridge.stream, worker, tool, helperVersion, renew: load.reload })
   const { reservations, lapsed } = bits
   const views = load.status === 'done' ? load.views : null
@@ -265,6 +292,16 @@ export function PatientsScreen({
   const [gcalOpened, setGcalOpened] = useState(tool === 'gcal')
   if (tool === 'gcal' && !gcalOpened) setGcalOpened(true)
   const gcalShown = gcalOn && gcalOpened && followup !== null
+  const [planOpened, setPlanOpened] = useState(tool === 'plan')
+  if (tool === 'plan' && !planOpened) setPlanOpened(true)
+  const planShown = planOpened && followup !== null
+  // 예정 인원에서 F/U 명단을 열 때의 기간. 명단 도구가 새 값일 때만 맞춘다
+  const [asked, setAsked] = useState<AskedPeriod | null>(null)
+  const labels = shotLabels(injections.plan)
+  // 정기 주사의 머리는 처음 열 때 만들어 그 뒤로는 숨기기만 한다([정기 주사 정하기] 칸에서 고치던 것이 남는다)
+  const [recallOpened, setRecallOpened] = useState(tool === 'recall')
+  if (tool === 'recall' && !recallOpened) setRecallOpened(true)
+  const [recallSummary, setRecallSummary] = useState<HTMLDivElement | null>(null)
   // 장기 미방문 읽기가 끝났다(다 읽음·실패·도우미가 낮음). GcalTool은 한 번만 기다린다(AC-9004.5)
   const lapsedSettled = lapsed.phase === 'ready' || lapsed.phase === 'failed' || lapsed.phase === 'old-helper'
   return (
@@ -284,8 +321,36 @@ export function PatientsScreen({
             head={(summary) => <ListHead tool="followup" right={summary} />}
             revisit={revisit}
             kakao={kakao}
+            past={load.later.past}
+            onRetryPast={load.retryLater}
+            asked={asked}
           />
         </ToolSlot>
+      )}
+      {planShown && (
+        <ToolSlot tool="plan" hidden={tool !== 'plan'}>
+          <PlanCountTool
+            counts={{ ...load.later, today: followup.read.to, want: load.wantMonths, retry: load.retryLater }}
+            labels={labels}
+            recallOff={recall === null}
+            head={<ListHead tool="plan" />}
+            onList={(from, to) => {
+              setAsked({ from, to })
+              onTool('followup')
+            }}
+          />
+        </ToolSlot>
+      )}
+      {recallOpened && (
+        <div hidden={tool !== 'recall'}>
+          <RecallHead
+            head={(right) => <ListHead tool="recall" desc={recallDesc(labels)} right={right} />}
+            summaryRef={setRecallSummary}
+            settings={injections}
+            call={bridge.call}
+            gate={gate}
+          />
+        </div>
       )}
       {recall && (
         <ToolSlot tool="recall" hidden={tool !== 'recall'}>
@@ -299,7 +364,7 @@ export function PatientsScreen({
             post={load.post}
             listen={load.listen}
             reload={load.reload}
-            head={(summary) => <ListHead tool="recall" right={summary} />}
+            head={(summary) => recallSummary && createPortal(summary, recallSummary)}
             revisit={revisit}
             kakao={kakao}
           />
@@ -354,7 +419,9 @@ export function PatientsScreen({
       {(tool === 'reservations' || tool === 'lapsed') && bits[tool].phase !== 'ready' && (
         <BitState tool={tool} state={bits[tool]} onReload={() => bits.reload(tool)} />
       )}
-      {!(followup && tool === 'followup') && !(recall && tool === 'recall') && !(gcalShown && tool === 'gcal') && <ToolState tool={tool} load={load} />}
+      {!(followup && tool === 'followup') && !(recall && tool === 'recall') && !(gcalShown && tool === 'gcal') && !(planShown && tool === 'plan') && (
+        <ToolState tool={tool} load={load} reloadInjections={injections.reload} />
+      )}
     </>
   )
 }

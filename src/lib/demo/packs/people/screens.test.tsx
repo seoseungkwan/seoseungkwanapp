@@ -159,3 +159,25 @@ describe('AC-14005.3 카톡알림 · 리비짓', () => {
     noError()
   })
 })
+
+describe('AC-14909.2 예정 인원 · 정기 주사 정하기', () => {
+  const figures = () => [...document.querySelectorAll('dl dd:first-of-type')].map((node) => node.textContent ?? '')
+
+  it('AC-14909.2: 지어낸 자료로 이번 달 · 지난달을 세어 세 숫자가 다 나오고 오류 카드가 없다', async () => {
+    openTool('plan')
+    fireEvent.click(await screen.findByRole('button', { name: '한 달' }, SLOW))
+    // 지난달까지 다 세면 '읽는 중' 글이 없다
+    await waitFor(() => expect(screen.queryByText(/비트에서 지난 기록을 읽는 중이에요/)).toBeNull(), SLOW)
+    expect(figures()).toHaveLength(3)
+    for (const text of figures()) expect(text).toMatch(/^[1-9][\d,]*명$/)
+    expect(document.querySelector('[data-tool-slot="plan"]')!.textContent).not.toContain('–명')
+    noError()
+  })
+
+  it('AC-14909.2: 정기 주사 정하기가 기본값으로 열린다', async () => {
+    openTool('recall')
+    fireEvent.click(await screen.findByRole('button', { name: '정기 주사 정하기' }, SLOW))
+    await waitFor(() => expect(screen.getAllByRole('textbox', { name: '주사 이름' }).map((box) => (box as HTMLInputElement).value)).toEqual(['연골주사', '비타민D']), SLOW)
+    noError()
+  })
+})

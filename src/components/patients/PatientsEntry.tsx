@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { Icon } from '@/components/common/Icon'
+import { helperGate } from '@/components/erp/gate'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
 import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
@@ -126,11 +128,24 @@ function Connected({ tool, worker, revisitSettings, kakao }: { tool: PatientsToo
 
 /** 명단 도구의 몸통. 문자 문구·카톡알림을 여는 동안은 아무것도 보이지 않는다(연결됨이면 PatientsScreen이 숨은 채 남는다) */
 function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; bridge: UseBridge }) {
-  const { state, hello, helloError, retry, stream } = bridge
+  const { state, hello, helloError, retry, stream, call } = bridge
+  const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
 
   // 비트 명단 두 도구는 hello의 도우미 버전으로 읽을 수 있는지 본다(AC-2802.5)
-  if (state === 'ready') return <PatientsScreen tool={tool} bridge={{ stream }} worker={worker} helperVersion={hello?.helperVersion} revisitSettings={revisitSettings} />
+  if (state === 'ready') {
+    return (
+      <PatientsScreen
+        tool={tool}
+        bridge={{ stream, call }}
+        worker={worker}
+        helperVersion={hello?.helperVersion}
+        gate={helperGate({ state, hello, helloError })}
+        revisitSettings={revisitSettings}
+        onTool={(next) => router.push(toolHref(next))}
+      />
+    )
+  }
   if (tool === 'messages' || tool === 'kakao') return null
   if (state === 'no-extension') return <CountsOnly />
   if (state === 'busy') {

@@ -27,12 +27,11 @@ function setup({ plan = { ok: true, items: [CARTILAGE, VITAMIN] }, answer = 'ok'
     save: vi.fn<InjectionSettingsHook['save']>(async () => answer),
     reload: vi.fn(),
     call: vi.fn(bit),
-    onSaved: vi.fn<(items: InjectionItem[]) => void>(),
     onClose: vi.fn(),
     ref: createRef<InjectionPanelHandle>(),
   }
   const view = (now: InjectionsPlan | null) => (
-    <InjectionPanel ref={t.ref} settings={{ plan: now, save: t.save, reload: t.reload }} call={t.call as unknown as BitCatalogCall} gate={gate} onSaved={t.onSaved} onClose={t.onClose} />
+    <InjectionPanel ref={t.ref} settings={{ plan: now, save: t.save, reload: t.reload }} call={t.call as unknown as BitCatalogCall} gate={gate} onClose={t.onClose} />
   )
   const { rerender } = render(view(plan))
   return { ...t, update: (now: InjectionsPlan | null) => rerender(view(now)) }
@@ -127,7 +126,6 @@ describe('AC-14908.2: 고치기', () => {
     fill(0, '달 수', '')
     expect(mean(0)).toBe('A49를 맞은 분은 –달 뒤 이 명단에 나와요.')
     expect(t.save).not.toHaveBeenCalled()
-    expect(t.onSaved).not.toHaveBeenCalled()
   })
 
   it('AC-14908.2: 끄면 나온다는 설명을 거둔다(끈 주사는 명단에 안 나온다)', () => {
@@ -242,14 +240,13 @@ describe('AC-14908.4: 저장', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('AC-14908.4: 맞으면 다듬은 값으로 저장하고 onSaved로 알린다. 그 뒤로는 고친 것이 없는 칸이다', async () => {
+  it('AC-14908.4: 맞으면 다듬은 값으로 저장한다. 그 뒤로는 고친 것이 없는 칸이다', async () => {
     const t = setup()
     fill(0, '주사 이름', ' 무릎주사 ')
     fill(0, '간격', '14')
     await pressSave()
     const saved = [{ ...CARTILAGE, label: '무릎주사', gapDays: 14 }, VITAMIN]
     expect(t.save.mock.calls).toEqual([[saved]])
-    expect(t.onSaved.mock.calls).toEqual([[saved]])
     expect(screen.getByText(SAVED)).toBeTruthy()
     t.update({ ok: true, items: saved })
     expect(valueOf(0, '주사 이름')).toBe('무릎주사')
@@ -267,7 +264,7 @@ describe('AC-14908.4: 저장', () => {
   })
 
   it('AC-14908.4: 저장에 실패하면 적은 것이 남고 오류 글과 번호가 보인다', async () => {
-    const t = setup({ answer: SAVE_ERROR })
+    setup({ answer: SAVE_ERROR })
     fill(0, '달 수', '9')
     await pressSave()
     const alert = screen.getByRole('alert')
@@ -275,7 +272,6 @@ describe('AC-14908.4: 저장', () => {
     expect(alert.textContent).toContain('인터넷 연결을 확인하고 다시 해 주세요.')
     expect(alert.textContent).toContain(`오류 번호 ${SAVE_ERROR}`)
     expect(valueOf(0, '달 수')).toBe('9')
-    expect(t.onSaved).not.toHaveBeenCalled()
     press('닫기')
     expect(screen.getByRole('dialog', { name: ASK })).toBeTruthy()
   })
@@ -293,7 +289,6 @@ describe('AC-14908.4: 저장', () => {
     press('닫기')
     expect(t.onClose).toHaveBeenCalledTimes(1)
     await act(async () => done('ok'))
-    expect(t.onSaved).toHaveBeenCalledTimes(1)
   })
 
   it('AC-14908.4: 주사를 모두 지우고도 저장할 수 있다', async () => {

@@ -7,7 +7,8 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
-import type { PatientsWorkerMessage } from '@/types/patients'
+import type { InjectionsPlan, PatientsWorkerMessage } from '@/types/patients'
+import { INJECTION_DEFAULTS } from '@/lib/patients/injections'
 import { createHandler } from '@/workers/patients/handler'
 import type { StoreFile, TargetsFile, TargetsReply } from '../../../fixtures/patients/make-fake-patients'
 import { usePatientsWorker, usePatientsWorkerObject, type PatientsBridge, type PatientsWorkerHandle } from './usePatientsWorker'
@@ -96,10 +97,10 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-function setup(wrapper?: typeof StrictMode) {
+function setup(wrapper?: typeof StrictMode, injections?: InjectionsPlan | null) {
   const bridge = fakeBridge()
   const worker = fakeWorker()
-  const hook = renderHook(() => usePatientsWorker({ stream: bridge.stream }, worker.worker), wrapper ? { wrapper } : undefined)
+  const hook = renderHook((given: InjectionsPlan | null | undefined) => usePatientsWorker({ stream: bridge.stream }, worker.worker, given), { wrapper, initialProps: injections })
   const answer = async (call: Call, id: string) => {
     call.ok(id)
     await flush()
@@ -116,7 +117,7 @@ function setup(wrapper?: typeof StrictMode) {
   const lastCall = () => bridge.calls[bridge.calls.length - 1]!
   const storeLoads = () => bridge.calls.filter((c) => c.cmd === 'store.load').length
   // store.load → stored → plan까지
-  const toPlan = async (plan: { followup: { from: string; to: string }[]; recall: { from: string; to: string }[] | null; code?: string }) => {
+  const toPlan = async (plan: { followup: { from: string; to: string }[]; recall: { from: string; to: string }[] | null; past?: { from: string; to: string }[]; code?: string }) => {
     await answer(lastCall(), 'store-1')
     await reply({ type: 'stored', ok: true, recall: plan.recall ?? [] })
     await reply({ type: 'plan', ...plan })
@@ -952,5 +953,239 @@ describe('usePatientsWorkerObject: Worker 한 개 (AC-610.4)', () => {
     expect(made[0]!.terminate).toHaveBeenCalledTimes(1)
     expect(made[1]!.terminate).not.toHaveBeenCalled()
     expect((result.current as unknown as { terminate: unknown }).terminate).toBe(made[1]!.terminate)
+  })
+})
+
+describe('usePatientsWorker: 병원이 정한 정기 주사 (spec plan-count AC-14904.1)', () => {
+  const SAVED: InjectionsPlan = { ok: true, items: [...INJECTION_DEFAULTS] }
+  const CHANGED: InjectionsPlan = { ok: true, items: [{ ...INJECTION_DEFAULTS[0]!, codes: [{ code: 'B77', name: '' }] }] }
+  const plans = (t: ReturnType<typeof setup>) => t.worker.posted.filter((m) => m.type === 'plan')
+  const toViews = async (t: ReturnType<typeof setup>) => {
+    await t.reply({ type: 'plan', followup: [], recall: [] })
+    await t.reply({ type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} })
+  }
+
+  it('AC-14904.1: 설정을 plan에 싣는다', async () => {
+    const t = setup(undefined, SAVED)
+    await t.answer(t.lastCall(), 'store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    expect(plans(t)).toEqual([{ type: 'plan', today: TODAY, injections: SAVED }])
+  })
+
+  it('AC-14904.1: 설정을 읽는 중이면 plan을 보내지 않고 기다린다(기본값으로 먼저 읽지 않는다)', async () => {
+    const t = setup(undefined, null)
+    await t.answer(t.lastCall(), 'store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    expect(t.types()).toEqual(['stored'])
+    t.rerender(CHANGED)
+    await flush()
+    expect(plans(t)).toEqual([{ type: 'plan', today: TODAY, injections: CHANGED }])
+    expect(t.storeLoads()).toBe(1)
+  })
+
+  it('AC-14904.2: 못 읽었으면 그 번호를 싣는다', async () => {
+    const failed: InjectionsPlan = { ok: false, code: 'E-PATIENTS-SETTINGS-READ' }
+    const t = setup(undefined, failed)
+    await t.answer(t.lastCall(), 'store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    expect(plans(t)).toEqual([{ type: 'plan', today: TODAY, injections: failed }])
+  })
+
+  it('AC-14904.1: 저장해서 값이 바뀌면 한 번만 다시 읽고 새 값을 싣는다. 같은 값이면 다시 읽지 않는다', async () => {
+    const t = setup(undefined, SAVED)
+    await t.answer(t.lastCall(), 'store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    await toViews(t)
+    t.rerender({ ok: true, items: structuredClone([...INJECTION_DEFAULTS]) })
+    await flush()
+    expect(t.storeLoads()).toBe(1)
+
+    t.rerender(CHANGED)
+    await flush()
+    expect(t.storeLoads()).toBe(2)
+    expect(t.types().at(-1)).toBe('reload')
+    expect(t.result.current.status).toBe('loading')
+    await t.answer(t.lastCall(), 'store-2')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    expect(plans(t).at(-1)).toEqual({ type: 'plan', today: TODAY, injections: CHANGED })
+  })
+
+  it('AC-14904.2: 못 읽은 설정을 다시 읽는 동안(null)에는 그대로이고, 읽히면 명단을 다시 읽는다. 또 못 읽으면 다시 읽지 않는다', async () => {
+    const t = setup(undefined, { ok: false, code: 'E-PATIENTS-SETTINGS-READ' })
+    await t.answer(t.lastCall(), 'store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    await toViews(t)
+    t.rerender(null)
+    t.rerender({ ok: false, code: 'E-PATIENTS-SETTINGS-READ' })
+    await flush()
+    expect(t.storeLoads()).toBe(1)
+    expect(t.result.current.status).toBe('done')
+    t.rerender(null)
+    t.rerender(SAVED)
+    await flush()
+    expect(t.storeLoads()).toBe(2)
+  })
+})
+
+describe('usePatientsWorker: 명단을 보인 뒤 더 읽기 (spec plan-count REQ-14905 · 14906)', () => {
+  const P1 = { from: '2026-09-03', to: '2026-10-03' }
+  const P2 = { from: '2026-08-03', to: '2026-09-02' }
+  const P3 = { from: '2026-07-03', to: '2026-08-02' }
+  const VIEWS = { type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} } as const
+  const DAY = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0 }
+  const pieces = (t: ReturnType<typeof setup>) => t.bridge.calls.filter((c) => c.cmd === 'contact.targets').map((c) => c.args)
+  const last = (t: ReturnType<typeof setup>) => t.worker.posted.at(-1)!
+
+  async function shown(past: { from: string; to: string }[]) {
+    const t = setup()
+    await t.toPlan({ followup: [], recall: [], past })
+    expect(pieces(t)).toEqual([])
+    await t.reply(VIEWS)
+    return t
+  }
+  /** 지금 부른 조각을 다 읽는다 */
+  async function readPast(t: ReturnType<typeof setup>, id: string, range: { from: string; to: string }) {
+    expect(t.lastCall().args).toEqual({ kind: 'followup', ...range })
+    await t.answer(t.lastCall(), id)
+    expect(last(t)).toEqual({ type: 'past', id, ...range })
+    await t.reply({ type: 'past', id, ...range, ok: true })
+  }
+  const answerMonth = (t: ReturnType<typeof setup>, month: string, need: { from: string; to: string }[], days = [DAY]) => {
+    const { ask, months } = last(t) as unknown as { ask: number; months: string[] }
+    expect(last(t).type).toBe('expect')
+    expect(months).toEqual([month])
+    return t.reply({ type: 'expected', ask, ok: true, today: TODAY, months: need.length ? [] : [{ month, days }], need })
+  }
+
+  it('AC-14905.1: views가 온 뒤에야 지난 조각을 최근 것부터 하나씩 읽는다. 명단은 그동안 이미 다 읽음이다', async () => {
+    const t = await shown([P1, P2])
+    expect(t.result.current.status).toBe('done')
+    expect(t.result.current.later.past).toEqual({ state: 'reading' })
+    expect(pieces(t)).toEqual([{ kind: 'followup', ...P1 }])
+    await readPast(t, 'p1', P1)
+    expect(t.result.current.later.past).toEqual({ state: 'reading' })
+    await readPast(t, 'p2', P2)
+    expect(t.result.current.later.past).toEqual({ state: 'done' })
+    expect(t.types().filter((type) => type === 'build')).toHaveLength(1)
+    // 92일로 다시 만든 views가 또 와도 다시 읽지 않는다
+    await t.reply({ ...VIEWS, followup: { ...FOLLOWUP_VIEW, full: true } })
+    expect(t.result.current.views?.followup?.full).toBe(true)
+    expect(pieces(t)).toHaveLength(2)
+  })
+
+  it('AC-14905.1: F/U 명단을 못 만들었으면 더 읽지 않는다', async () => {
+    const t = setup()
+    await t.toPlan({ followup: [], recall: [], past: [P1] })
+    await t.reply({ type: 'views', followup: null, recall: RECALL_VIEW, counts: null, codes: { followup: 'E-PATIENTS-SOURCE' } })
+    expect(pieces(t)).toEqual([])
+    expect(t.result.current.later.past).toEqual({ state: 'done' })
+  })
+
+  it('AC-14905.3: 지난 조각을 못 읽으면 명단은 그대로이고 번호가 남는다. 저절로 다시 읽지 않고 retryLater에서 그 조각부터 읽는다', async () => {
+    const t = await shown([P1, P2])
+    await readPast(t, 'p1', P1)
+    await t.refuse(t.lastCall(), 'E-BIT-READ-FAILED')
+    expect(t.result.current.later.past).toEqual({ state: 'failed', code: 'E-BIT-READ-FAILED' })
+    expect(t.result.current.views?.followup).toEqual(FOLLOWUP_VIEW)
+    await t.reply(VIEWS)
+    expect(pieces(t)).toHaveLength(2)
+
+    act(() => t.result.current.retryLater())
+    await flush()
+    expect(t.result.current.later.past).toEqual({ state: 'reading' })
+    await readPast(t, 'p2', P2)
+    expect(t.result.current.later.past).toEqual({ state: 'done' })
+    expect(pieces(t)).toHaveLength(3)
+    expect(t.storeLoads()).toBe(1)
+  })
+
+  it('AC-14905.3: Worker가 조각을 못 쓴다고 답해도 같다', async () => {
+    const t = await shown([P1])
+    await t.answer(t.lastCall(), 'p1')
+    await t.reply({ type: 'past', id: 'p1', ...P1, ok: false, code: 'E-PATIENTS-SOURCE' })
+    expect(t.result.current.later.past).toEqual({ state: 'failed', code: 'E-PATIENTS-SOURCE' })
+  })
+
+  it('AC-14906.5: 보려는 달을 묻고 모자란 조각을 오래된 것부터 읽은 뒤 다시 묻는다. 명단이 쓸 조각과 겹치면 두 번 읽지 않는다', async () => {
+    const t = await shown([P1, P2])
+    act(() => t.result.current.wantMonths(['2026-11']))
+    await readPast(t, 'p1', P1)
+    await answerMonth(t, '2026-11', [P3, P2])
+    expect(t.result.current.later.reading).toEqual({ done: 0, total: 2 })
+    expect(t.result.current.later.months.size).toBe(0)
+    await readPast(t, 'p3', P3)
+    expect(t.result.current.later.reading).toEqual({ done: 1, total: 2 })
+    await readPast(t, 'p2', P2)
+    await answerMonth(t, '2026-11', [])
+    expect(t.result.current.later.months).toEqual(new Map([['2026-11', [DAY]]]))
+    expect(t.result.current.later).toMatchObject({ reading: null, error: null, past: { state: 'done' } })
+    expect(pieces(t)).toHaveLength(3)
+  })
+
+  it('AC-14907.5: 앞에 준 달부터 세고, 다 센 달은 다시 묻지 않는다. 예정이 없는 달도 다 센 달이다', async () => {
+    const t = await shown([])
+    act(() => t.result.current.wantMonths(['2026-11', '2026-10']))
+    await flush()
+    await answerMonth(t, '2026-11', [])
+    expect([...t.result.current.later.months.keys()]).toEqual(['2026-11'])
+    await answerMonth(t, '2026-10', [], [])
+    expect(t.result.current.later.months.get('2026-10')).toEqual([])
+    const before = t.worker.posted.length
+    act(() => t.result.current.wantMonths(['2026-10', '2026-11']))
+    await flush()
+    expect(t.worker.posted).toHaveLength(before)
+  })
+
+  it('AC-14907.5: 못 읽은 조각이 있어야 하는 달만 번호로 멈추고, 나머지 달은 마저 센다. retryLater에서 다시 읽는다', async () => {
+    const t = await shown([])
+    act(() => t.result.current.wantMonths(['2026-11', '2026-09']))
+    await flush()
+    await answerMonth(t, '2026-11', [P2])
+    await answerMonth(t, '2026-09', [P3])
+    expect(t.result.current.later.reading).toEqual({ done: 0, total: 2 })
+    await t.refuse(t.lastCall(), 'E-BIT-READ-FAILED')
+    expect(t.result.current.later.error).toBe('E-BIT-READ-FAILED')
+    await readPast(t, 'p3', P3)
+    await answerMonth(t, '2026-09', [])
+    expect([...t.result.current.later.months.keys()]).toEqual(['2026-09'])
+    expect(t.result.current.later).toMatchObject({ reading: null, error: 'E-BIT-READ-FAILED' })
+
+    act(() => t.result.current.retryLater())
+    await flush()
+    expect(t.result.current.later.error).toBeNull()
+    await readPast(t, 'p2', P2)
+    await answerMonth(t, '2026-11', [])
+    expect(t.result.current.later.months.has('2026-11')).toBe(true)
+  })
+
+  it('AC-14907.5: Worker가 셀 수 없다고 하거나, 다 읽었는데도 모자라다고 하면 번호로 멈춘다(끝없이 묻지 않는다)', async () => {
+    const t = await shown([])
+    act(() => t.result.current.wantMonths(['2020-01']))
+    await flush()
+    await t.reply({ type: 'expected', ask: last(t).ask as number, ok: false, code: 'E-BRIDGE-REJECTED' })
+    expect(t.result.current.later.error).toBe('E-BRIDGE-REJECTED')
+
+    act(() => t.result.current.wantMonths(['2026-11']))
+    await flush()
+    await answerMonth(t, '2026-11', [P2])
+    await readPast(t, 'p2', P2)
+    await answerMonth(t, '2026-11', [P2])
+    expect(t.result.current.later.error).toBe('E-BRIDGE-BAD-REPLY')
+    expect(pieces(t)).toHaveLength(1)
+  })
+
+  it('AC-14905.1: 다시 불러오면 옛 흐름의 조각 · 답은 버리고 처음부터 다시 읽는다', async () => {
+    const t = await shown([P1])
+    const old = t.lastCall()
+    act(() => t.result.current.wantMonths(['2026-11']))
+    act(() => t.result.current.reload())
+    expect(t.result.current.later).toEqual({ past: { state: 'done' }, months: new Map(), reading: null, error: null })
+    const before = t.worker.posted.length
+    await t.answer(old, 'old')
+    expect(t.worker.posted).toHaveLength(before)
+    await t.toPlan({ followup: [], recall: [], past: [P1] })
+    await t.reply(VIEWS)
+    await readPast(t, 'p1', P1)
+    expect(t.result.current.later.past).toEqual({ state: 'done' })
   })
 })

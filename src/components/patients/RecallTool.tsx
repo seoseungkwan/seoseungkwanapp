@@ -5,6 +5,7 @@ import { formatCount } from '@/components/charts/format'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
+import { josa } from '@/lib/calendar/josa'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { defaultSendDate, fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
 import type { ClosedInfo } from '@/lib/patients/revisit'
@@ -129,7 +130,8 @@ function Coverage({ coverage }: { coverage: RecallCoverage }) {
       </p>
       {short.map(({ label, months }) => (
         <p key={label}>
-          {label}는 {months}개월마다 맞는데, 쌓인 기록이 아직 그만큼 길지 않아요. 그보다 오래전에 맞은 분은 아직 명단에 없어요.
+          {label}
+          {josa(label, '은/는')} {months}개월마다 맞는데, 쌓인 기록이 아직 그만큼 길지 않아요. 그보다 오래전에 맞은 분은 아직 명단에 없어요.
         </p>
       ))}
       {trimmed > 0 && <p>기록이 많아 오래된 {formatCount(trimmed)}건을 뺐어요.</p>}

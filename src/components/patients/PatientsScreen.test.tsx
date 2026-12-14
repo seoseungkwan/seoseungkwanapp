@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
+import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { LIST_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { syncNow } from '@/lib/gcal/loop'
@@ -14,6 +15,7 @@ import { DEFAULT_TEMPLATES as KAKAO_TEMPLATES } from '@/lib/kakao/template'
 import { readReservations } from '@/lib/patients/reservations'
 import { listAppts } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
+import { INJECTION_DEFAULTS, injectionsPayload } from '@/lib/patients/injections'
 import { addOne, listDayPeople, loadKakao, type KakaoData } from '@/lib/storage/kakao'
 import type { CalAppt } from '@/types/calendar'
 import type { ContactCount, FollowupRow, FollowupView, PatientsWorkerMessage, RecallRow, RecallView, ReservationFilters, RevisitGcalView, ViewReasons } from '@/types/patients'
@@ -34,6 +36,9 @@ const sb = vi.hoisted(() => ({
   revisit: { data: null, error: null } as { data: Record<string, unknown> | null; error: unknown },
   revisitReads: 0,
   revisitGate: null as Promise<void> | null,
+  // 정기 주사 설정 한 줄 읽기(injection_settings, spec plan-count). 처음은 줄 없음(기본값)
+  injections: { data: null, error: null } as { data: Record<string, unknown> | null; error: unknown },
+  injectionReads: 0,
   tables: [] as string[],
 }))
 vi.mock('@/lib/supabase/browser', () => ({
@@ -49,6 +54,10 @@ vi.mock('@/lib/supabase/browser', () => ({
             },
           }),
           maybeSingle: async () => {
+            if (table === 'injection_settings') {
+              sb.injectionReads += 1
+              return sb.injections
+            }
             if (table !== 'revisit_settings') return { data: null, error: null }
             sb.revisitReads += 1
             if (sb.revisitGate) await sb.revisitGate
@@ -120,6 +129,8 @@ beforeEach(() => {
   sb.revisit = { data: null, error: null }
   sb.revisitReads = 0
   sb.revisitGate = null
+  sb.injections = { data: null, error: null }
+  sb.injectionReads = 0
   sb.tables = []
   saved.calls = []
   vi.mocked(useClinicProfile).mockReset()
@@ -134,9 +145,9 @@ beforeEach(() => {
 afterEach(cleanup)
 
 /** 리비짓 설정은 입구(PatientsEntry)가 한 번 읽어 넘긴다. 시험도 같은 훅으로 한 번 읽어 넘긴다(spec revisit-gcal AC-9001.2) */
-function Screen(props: Omit<ComponentProps<typeof PatientsScreen>, 'revisitSettings'>) {
+function Screen(props: Omit<ComponentProps<typeof PatientsScreen>, 'revisitSettings' | 'gate'>) {
   const revisitSettings = useRevisitSettings()
-  return <PatientsScreen {...props} revisitSettings={revisitSettings} />
+  return <PatientsScreen {...props} gate="ready" revisitSettings={revisitSettings} />
 }
 
 const R1 = { from: '2026-07-06', to: '2026-08-05' }
@@ -173,10 +184,12 @@ function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: 
     addEventListener: (type, listener) => void of(type).add(listener),
     removeEventListener: (type, listener) => void of(type).delete(listener),
   }
-  const bridge = { stream: stream as unknown as PatientsBridge['stream'] }
+  const call = vi.fn(() => new Promise(() => {}))
+  const bridge = { stream: stream as unknown as PatientsBridge['stream'], call: call as unknown as ScreenBridge['call'] }
+  const onTool = vi.fn<(tool: PatientsTool) => void>()
   const screenOf = (now: PatientsTool) => (
     <ViewingProvider viewing={options.viewing ?? null}>
-      <Screen tool={now} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />
+      <Screen tool={now} bridge={bridge} worker={worker} helperVersion={options.helperVersion} onTool={onTool} />
     </ViewingProvider>
   )
   const view = render(screenOf(tool))
@@ -203,7 +216,7 @@ function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: 
   const show = (next: PatientsTool) => view.rerender(screenOf(next))
   const slot = (name: PatientsTool) => view.container.querySelector<HTMLElement>(`[data-tool-slot="${name}"]`)
   const storeLoads = () => stream.mock.calls.filter(([cmd]) => cmd === 'store.load').length
-  return { ...view, stream, streams, posted, reply, emitError, emitMessageError, answer, toViews, show, slot, storeLoads }
+  return { ...view, onTool, stream, streams, posted, reply, emitError, emitMessageError, answer, toViews, show, slot, storeLoads }
 }
 
 describe('PatientsScreen: 불러오는 중', () => {
@@ -243,6 +256,7 @@ describe('PatientsScreen: 불러오는 중', () => {
   it('AC-610.2: 정기 주사 도구 — 도구 머리와 달 진행 "n/전체 달". 첫 읽기인지 모르므로 "처음"·"7개월" 글이 없다', async () => {
     const t = setup('recall')
     expect(screen.getByRole('heading', { level: 2, name: '정기 주사 문자 명단' })).toBeTruthy()
+    await flush()
     expect(screen.getByText('연골주사 · 비타민D 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.')).toBeTruthy()
     await t.answer('store-1')
     await t.reply({ type: 'stored', ok: true, recall: [M1] })
@@ -684,7 +698,7 @@ describe('PatientsScreen: 정기 주사 도구 자리 (AC-612)', () => {
 
     await t.reply({ type: 'filtered', tool: 'recall', rows: [ROW], copy: COPY })
     expect(mainBox().checked).toBe(false)
-    expect(t.slot('recall')?.textContent).toContain('1명 · 아직 안 보낸 분 1명')
+    expect(t.container.textContent).toContain('1명 · 아직 안 보낸 분 1명')
     expect(t.slot('recall')?.textContent).toContain('이 PC에 쌓인 정기 주사 기록 3건')
   })
 
@@ -1745,7 +1759,7 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
     expect(t.storeLoads()).toBe(1)
   })
 
-  it('AC-9007.7: 열기·받기·고치기·받기·표시 동안 Supabase에는 쓰기가 없고(읽기는 리비짓 설정뿐) 브라우저 저장소에 아무것도 두지 않는다', async () => {
+  it('AC-9007.7: 열기·받기·고치기·받기·표시 동안 Supabase에는 쓰기가 없고(읽기는 리비짓 설정 · 정기 주사 설정뿐) 브라우저 저장소에 아무것도 두지 않는다', async () => {
     const user = userEvent.setup()
     const t = setup('followup')
     await toViews(t)
@@ -1768,7 +1782,7 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
     await flush()
 
     expect(sb.upserts).toEqual([])
-    expect(new Set(sb.tables.filter((table) => table !== 'message_templates'))).toEqual(new Set(['revisit_settings']))
+    expect(new Set(sb.tables.filter((table) => table !== 'message_templates'))).toEqual(new Set(['revisit_settings', 'injection_settings']))
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
   })
@@ -1938,5 +1952,188 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
     await t.toViews({ followup: FU, recall: RECALL_VIEW, counts: null, codes: {} })
     expect(loadKakao).not.toHaveBeenCalled()
     expect(kakaoIn(t, 'followup')).toBeNull()
+  })
+})
+
+describe('PatientsScreen: 31일 넘게 전에 잡은 예정 (spec plan-count AC-14905.3)', () => {
+  const PAST = { from: '2026-06-05', to: '2026-07-05' }
+  const READING = '31일 넘게 전에 잡은 예정을 더 읽고 있어요.'
+  const FAILED = '31일 넘게 전에 잡은 예정을 못 읽었어요. 명단에서 몇 분이 빠질 수 있어요.'
+  async function shown(tool: PatientsTool) {
+    const t = setup(tool)
+    await t.answer('store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    await t.reply({ type: 'plan', followup: [], recall: [], past: [PAST] })
+    await t.reply({ type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} })
+    return t
+  }
+
+  it('AC-14905.3: 뒤에서 읽는 동안 명단과 그 글이 함께 보이고, 다 읽으면 글이 사라진다', async () => {
+    const t = await shown('followup')
+    expect(t.slot('followup')?.textContent).toContain(READING)
+    expect(screen.getByRole('button', { name: '명단 복사' })).toBeTruthy()
+    await t.answer('p1')
+    await t.reply({ type: 'past', id: 'p1', ...PAST, ok: true })
+    expect(t.slot('followup')?.textContent).not.toContain('31일 넘게')
+  })
+
+  it('AC-14905.3: 못 읽으면 명단은 그대로이고 빠질 수 있다는 글 · 번호 · [다시 읽기]다. 누르면 그 조각만 다시 읽는다', async () => {
+    const t = await shown('followup')
+    t.streams.at(-1)!.fail('E-BIT-READ-FAILED')
+    await flush()
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain(FAILED)
+    expect(alert.textContent).toContain('오류 번호 E-BIT-READ-FAILED')
+    expect(screen.getByRole('button', { name: '명단 복사' })).toBeTruthy()
+    const before = t.streams.length
+    fireEvent.click(within(alert).getByRole('button', { name: '다시 읽기' }))
+    await flush()
+    expect(t.streams.slice(before).map(({ cmd, args }) => [cmd, args])).toEqual([['contact.targets', { kind: 'followup', ...PAST }]])
+    expect(t.storeLoads()).toBe(1)
+    expect(t.slot('followup')?.textContent).toContain(READING)
+  })
+})
+
+describe('PatientsScreen: 예정 인원 (spec plan-count REQ-14907)', () => {
+  // F/U 보기 모양의 읽은 날(오늘)은 2026-08-05 수요일이다
+  const DAYS = [{ day: '2026-08-06', visit: 3, inject: 2, therapy: 1, due: 1 }]
+  const expects = (t: ReturnType<typeof setup>) => t.posted.filter((m) => m.type === 'expect') as unknown as { ask: number; months: string[] }[]
+  const DONE = { followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} }
+
+  it('AC-14907.1: F/U를 읽는 동안은 예정 인원 머리와 F/U 읽는 중 글이고, 다 읽으면 도구가 나온다', async () => {
+    const t = setup('plan')
+    expect(screen.getByRole('heading', { level: 2, name: '예정 인원' })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain(FU_LOADING)
+    await t.toViews(DONE)
+    expect(screen.getAllByRole('heading', { level: 2, name: '예정 인원' })).toHaveLength(1)
+    expect(t.slot('plan')?.textContent).toContain('오실 분')
+    expect(expects(t)[0]?.months).toEqual(['2026-08'])
+  })
+
+  it('AC-14907.1: F/U를 못 읽으면 예정 인원 머리에 그 오류와 [다시 불러오기]다', async () => {
+    const t = setup('plan')
+    await t.toViews({ followup: null, recall: RECALL_VIEW, counts: null, codes: { followup: 'E-BIT-READ-FAILED' } })
+    expect(screen.getByRole('heading', { level: 2, name: '예정 인원' })).toBeTruthy()
+    expect(screen.getByText('오류 번호 E-BIT-READ-FAILED')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy()
+  })
+
+  it('AC-14907.1: 열지 않으면 세지도 더 읽지도 않는다. 한 번 열면 다른 도구로 가도 고른 것이 남는다', async () => {
+    const t = setup('followup')
+    await t.toViews(DONE)
+    expect(expects(t)).toEqual([])
+    expect(t.slot('plan')).toBeNull()
+    t.show('plan')
+    await flush()
+    expect(expects(t)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '한 달' }))
+    t.show('followup')
+    expect(t.slot('plan')?.hidden).toBe(true)
+    t.show('plan')
+    expect(screen.getByRole('button', { name: '한 달' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('AC-14907.6: [오실 분 명단 보기]를 누르면 F/U 명단으로 가고, 그 기간의 확실한 예정 전체로 맞춘다. 같은 기간을 다시 눌러도 맞춘다', async () => {
+    const t = setup('followup')
+    await t.toViews(DONE)
+    // 앞서 고르던 것
+    fireEvent.click(screen.getByRole('button', { name: '주사' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '조건부 포함' }))
+    t.show('plan')
+    await flush()
+    await t.reply({ type: 'expected', ask: expects(t).at(-1)!.ask, ok: true, today: R1.to, months: [{ month: '2026-08', days: DAYS }], need: [] })
+    const seen = () => t.posted.filter((m) => m.type === 'filter' && m.tool === 'followup').at(-1)?.filters
+    const ASKED = { kind: '', from: '2026-08-06', to: '2026-08-06', includeCond: false, includePast: false }
+
+    fireEvent.click(screen.getByRole('button', { name: /명단 보기/ }))
+    expect(t.onTool.mock.calls).toEqual([['followup']])
+    expect(seen()).toEqual(ASKED)
+
+    t.show('followup')
+    fireEvent.click(screen.getByRole('button', { name: '이번 주' }))
+    expect(seen()).not.toEqual(ASKED)
+    t.show('plan')
+    fireEvent.click(screen.getByRole('button', { name: /명단 보기/ }))
+    expect(seen()).toEqual(ASKED)
+  })
+
+  it('AC-14907.5: 정기 주사 기록을 못 읽었으면 다시 맞을 분을 0명이 아니라 –로 보인다', async () => {
+    const t = setup('plan')
+    await t.toViews({ ...DONE, recall: null, codes: { recall: 'E-BIT-READ-FAILED' } })
+    await t.reply({ type: 'expected', ask: expects(t).at(-1)!.ask, ok: true, today: R1.to, months: [{ month: '2026-08', days: DAYS }], need: [] })
+    expect(t.slot('plan')?.textContent).toContain('다시 맞을 때가 된 분은 따로 –명이에요.')
+  })
+})
+
+describe('PatientsScreen: 병원이 정한 정기 주사 (spec plan-count REQ-14903 · 14908 · 14909)', () => {
+  const HYAL = { ...INJECTION_DEFAULTS[0]!, label: '콘쥬란', codes: [{ code: 'B77', name: '' }] }
+  const DONE = { followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} }
+  const opener = () => screen.getByRole('button', { name: '정기 주사 정하기' })
+  const plans = (t: ReturnType<typeof setup>) => t.posted.filter((m) => m.type === 'plan')
+
+  it('AC-14909.1: 명단 설명과 예정 인원 글이 켠 주사의 이름을 쓴다', async () => {
+    sb.injections = { data: { items: injectionsPayload([HYAL, { ...INJECTION_DEFAULTS[1]!, enabled: false }]) }, error: null }
+    const t = setup('recall')
+    await flush()
+    expect(screen.getByText('콘쥬란 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.')).toBeTruthy()
+    await t.toViews(DONE)
+    t.show('plan')
+    await flush()
+    expect(t.slot('plan')?.textContent).toContain('콘쥬란을 다시 맞을 때가 된 분은')
+    expect(t.container.textContent).not.toContain('비타민D')
+    expect(sb.injectionReads).toBe(1)
+  })
+
+  it('AC-14908.1 · AC-14904.1: [정기 주사 정하기]를 누르면 칸이 열리고, 저장하면 새 값으로 명단을 한 번만 다시 읽는다. 다시 읽는 동안에도 칸은 열려 있다', async () => {
+    const t = setup('recall')
+    await t.toViews(DONE)
+    expect(opener().getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(opener())
+    expect(opener().getAttribute('aria-expanded')).toBe('true')
+    fireEvent.change(screen.getAllByRole('textbox', { name: '주사 이름' })[0]!, { target: { value: '콘쥬란' } })
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await flush()
+    expect(sb.upserts.map(({ table }) => table)).toEqual(['injection_settings'])
+    expect(t.storeLoads()).toBe(2)
+    expect(screen.getByText(RC_LOADING)).toBeTruthy()
+    expect(screen.getByText('저장했어요')).toBeTruthy()
+
+    await t.toViews(DONE)
+    expect(t.storeLoads()).toBe(2)
+    expect(plans(t).at(-1)?.injections).toEqual({ ok: true, items: [{ ...INJECTION_DEFAULTS[0], label: '콘쥬란' }, INJECTION_DEFAULTS[1]] })
+    expect(screen.getByText('저장했어요')).toBeTruthy()
+    fireEvent.click(opener())
+    expect(opener().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(opener())
+  })
+
+  it('AC-14908.1: 고치던 것이 있으면 단추로 닫을 때도 묻고, 다른 도구로 갔다 와도 고치던 것이 남는다', async () => {
+    const t = setup('recall')
+    await t.toViews(DONE)
+    fireEvent.click(opener())
+    fireEvent.change(screen.getAllByRole('textbox', { name: '주사 이름' })[0]!, { target: { value: '콘쥬란' } })
+    t.show('followup')
+    t.show('recall')
+    expect((screen.getAllByRole('textbox', { name: '주사 이름' })[0] as HTMLInputElement).value).toBe('콘쥬란')
+    fireEvent.click(opener())
+    expect(screen.getByRole('dialog').textContent).toContain('저장하지 않은 바뀜을 버릴까요?')
+    expect(t.storeLoads()).toBe(1)
+  })
+
+  it('AC-14903.4: 설정을 못 읽으면 정기 주사 명단만 멈추고 이 설정의 글로 알린다(리비짓 설정 글이 아니다). 다시 읽히면 명단을 다시 읽는다', async () => {
+    sb.injections = { data: null, error: { message: 'permission denied (secret detail)' } }
+    const t = setup('recall')
+    const CODE = 'E-PATIENTS-SETTINGS-READ'
+    await t.toViews({ ...DONE, recall: null, codes: { recall: CODE } })
+    expect(plans(t).at(-1)?.injections).toEqual({ ok: false, code: CODE })
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('정기 주사 설정을 불러오지 못했어요')
+    expect(alert.textContent).toContain(`오류 번호 ${CODE}`)
+    expect(t.container.textContent).not.toMatch(/리비짓|secret/)
+
+    sb.injections = { data: null, error: null }
+    fireEvent.click(within(alert).getByRole('button', { name: '다시 불러오기' }))
+    await flush()
+    expect(t.storeLoads()).toBe(2)
   })
 })

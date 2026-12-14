@@ -16,6 +16,7 @@ import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
 import { customRange, dayLabel, presetRange, rangeLabel, type PeriodPreset } from './periods'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine, FollowupRows, UndecidedRows } from './rows/FollowupRows'
+import type { LaterState } from './laterReads'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 import type { RevisitSettings } from './useRevisitSettings'
 
@@ -29,6 +30,9 @@ const EMPTY = '이 기간에 오실 분이 없어요. 기간을 바꾸거나 ‘
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
 const NO_TEMPLATE = '복사할 문구가 없어요. 문자 문구에서 먼저 만들어 주세요.'
 const NO_PHONES = '복사할 명단이 없어요. 모두 번호 없는 분이에요.'
+// 31~92일 전 기록(spec plan-count AC-14905.3). 명단은 그대로 쓸 수 있다
+const PAST_READING = '31일 넘게 전에 잡은 예정을 더 읽고 있어요.'
+const PAST_FAILED = '31일 넘게 전에 잡은 예정을 못 읽었어요. 명단에서 몇 분이 빠질 수 있어요.'
 const MARKS_BLOCKED = '연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.'
 
 // 연락 표시를 못 불러왔을 때의 글. 까닭은 errors.ts 글을 그대로 쓴다. 글이 없는 번호(도우미가 새로 준 번호)는 번호만 보인다
@@ -126,6 +130,9 @@ function DayInput({ label, field }: { label: string; field: ReturnType<typeof us
 type Templates = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; rows: readonly MessageTemplate[] }
 type Listed = Pick<FilteredFollowup, 'rows' | 'undecided' | 'copy'>
 
+/** 예정 인원의 [오실 분 명단 보기]로 연 기간 */
+export type AskedPeriod = { from: string; to: string }
+
 /** 한 분이 예정 날짜마다 한 줄씩 있어 줄 수가 아니라 사람 수로 센다(spec patients-keep-next AC-14803.4) */
 const peopleIn = (rows: FilteredFollowup['rows']) => new Set(rows.map((row) => row.chart)).size
 
@@ -166,6 +173,9 @@ export function FollowupTool({
   head,
   revisit,
   kakao,
+  past,
+  onRetryPast,
+  asked = null,
 }: {
   view: FollowupView
   /** store.load 실패 번호: 연락 표시를 못 불러오면(marksLoaded 거짓) Worker가 views.codes.recall에 싣는다 */
@@ -184,6 +194,11 @@ export function FollowupTool({
   revisit?: { settings: RevisitSettings; closed: ClosedInfo }
   /** 카톡알림을 켠 의원의 설정 · 문구(useKakaoSetup). 없으면 [카톡 보내기]가 없다(spec kakao-alimtalk AC-11317.1) */
   kakao?: KakaoSetup
+  /** 31~92일 전 기록을 뒤에서 더 읽는 중 · 못 읽음 */
+  past?: LaterState['past']
+  onRetryPast?(): void
+  /** 새 값이 올 때마다 그 기간으로 맞춘다 */
+  asked?: AskedPeriod | null
 }) {
   // 이 명단을 읽은 날(이 흐름의 today). 읽는 사이 자정이 지나도 plan·build와 같은 날을 본다
   const today = view.read.to
@@ -196,6 +211,18 @@ export function FollowupTool({
   const [kind, setKind] = useState<'' | VisitKind>('')
   const [withDate, setWithDate] = useState(true)
   const [templateKind, setTemplateKind] = useState<FollowupTemplateKind>('injection')
+
+  // 예정 인원에서 센 사람이 다 보이게 그 기간의 확실한 예정 전체로 맞춘다
+  const [opened, setOpened] = useState<AskedPeriod | null>(null)
+  if (asked && asked !== opened) {
+    setOpened(asked)
+    setPreset('custom')
+    customFrom.change(asked.from)
+    customTo.change(asked.to)
+    setIncludeCond(false)
+    setIncludePast(false)
+    setKind('')
+  }
 
   const range = preset === 'custom' ? customRange(customFrom.valid, customTo.valid) : presetRange(preset, today)
   const { from, to } = range
@@ -332,6 +359,17 @@ export function FollowupTool({
         </div>
       </div>
       <p className="mt-2 text-caption text-muted">조건부: ‘아프면 오세요’처럼 조건을 달아 둔 분 · 지난 예정: 날짜가 지났는데 아직 안 오신 분</p>
+
+      {past?.state === 'reading' && (
+        <p role="status" className="mt-3 text-small text-muted">
+          {PAST_READING}
+        </p>
+      )}
+      {past?.state === 'failed' && (
+        <div role="alert" className="mt-3">
+          <ErrorLine text={PAST_FAILED} code={past.code} onReload={onRetryPast} action="다시 읽기" />
+        </div>
+      )}
 
       {marksBlocked && (
         <div className="mt-3">

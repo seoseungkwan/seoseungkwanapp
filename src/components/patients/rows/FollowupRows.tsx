@@ -25,7 +25,7 @@ const PHONE_NOTE = 'mt-0.5 text-small text-muted'
 const MARK_WORD = 'whitespace-nowrap text-small text-ink-2'
 
 /** 글 + 오류 번호 한 줄(목업 errLine). [다시 불러오기]는 onReload를 줄 때만 있다 */
-export function ErrorLine({ text, code, onReload }: { text: string; code: string; onReload?(): void }) {
+export function ErrorLine({ text, code, onReload, action = '다시 불러오기' }: { text: string; code: string; onReload?(): void; action?: string }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2">
       <Icon name="stop" size={14} className="shrink-0 text-negative" />
@@ -37,7 +37,7 @@ export function ErrorLine({ text, code, onReload }: { text: string; code: string
           className={`inline-flex cursor-pointer items-center rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing} max-md:min-h-11`}
           onClick={() => onReload()}
         >
-          다시 불러오기
+          {action}
         </button>
       )}
     </p>
