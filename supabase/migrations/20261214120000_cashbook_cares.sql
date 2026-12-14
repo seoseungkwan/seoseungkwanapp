@@ -1,7 +1,7 @@
 -- 수입지출 탭: 표 하나 cashbook_cares(치료별 재료비에서 추가 · 고침 · 지운 치료) (spec cashbook REQ-13513, design.md 10절, ADR-084)
 --
 -- 먼저 20261028000000_auth.sql(hospitals) · 20261030000000_precheck_settings.sql(my_hospital_id() · touch_updated_at()) ·
--- 20261105000100_stats_rx_groups.sql(stats_rx_group_codes_ok()) · 20261124000000_admin_view.sql(admin_view_hospital_id())이 들어가 있어야 한다.
+-- 20261124000000_admin_view.sql(admin_view_hospital_id())이 들어가 있어야 한다.
 -- 그 함수들은 여기서 다시 만들지 않는다.
 -- 두 번 실행해도 그대로다(표는 없을 때만 만들고, 제약 · 정책 · 트리거는 지우고 다시 만들고, 권한은 거두고 다시 준다. 이미 있던 줄은 그대로).
 -- 관문: 이 파일을 먼저 넣고 그다음 사이트에 올린다(없으면 수입지출 탭만 오류 카드다). 옛 사이트는 이 표를 쓰지 않는다.
@@ -23,10 +23,13 @@ create table if not exists public.cashbook_cares (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (hospital_id, id));
+-- 처방 코드: 1,000개까지, 하나에 1~100자, 빈 칸(null) · 제어 문자 없음(통계 묶음의 stats_rx_group_codes_ok와 같은 규칙).
+-- null이 섞이면 '' <> all(...)이 null이 되어 끝의 is true에서 걸린다. 줄바꿈으로 이어 100자 넘는 코드를 찾으므로 줄바꿈(제어 문자)은 따로 본다
 alter table public.cashbook_cares drop constraint if exists cashbook_cares_ok;
 alter table public.cashbook_cares add constraint cashbook_cares_ok check ((
   (name is null or (name = btrim(name) and char_length(name) between 1 and 30 and name !~ '[[:cntrl:]]'))
-  and (codes is null or public.stats_rx_group_codes_ok(codes))
+  and (codes is null or (cardinality(codes) <= 1000 and '' <> all (codes)
+    and array_to_string(codes, '') !~ '[[:cntrl:]]' and array_to_string(codes, E'\n') !~ '[^\n]{101}'))
   and (pay is null or pay between 1 and 100000000)) is true);
 drop trigger if exists cashbook_cares_touch on public.cashbook_cares;
 create trigger cashbook_cares_touch before update on public.cashbook_cares

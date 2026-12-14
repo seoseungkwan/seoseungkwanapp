@@ -185,7 +185,7 @@ export type CashCare = { id: string; name: string | null; codes: string[] | null
 // CareRow에 pay: number | null(직접 적은 1건 받는 돈) · codes: string[](세는 처방)
 export const CASH_CARE_CODES_MAX = 1000 // 통계 묶음과 같다
 ```
-- 표 `cashbook_cares`(새 파일 `20261214120000_cashbook_cares.sql`): hospital_id · id uuid · name text null(1~30자, 앞뒤 빈칸 · 제어 문자 없음) · codes text[] null(`stats_rx_group_codes_ok`) · pay integer null(1~1억) · hidden boolean 기본 false · created_at · updated_at. 열쇠 (hospital_id, id). 읽기 · 넣기 · 고치기만(지우기는 hidden). 정책 · 트리거 · 보는 중 막기는 `cashbook_recipes`와 같은 글자. 통계 묶음 id에 바깥 키를 걸지 않는다
+- 표 `cashbook_cares`(새 파일 `20261214120000_cashbook_cares.sql`): hospital_id · id uuid · name text null(1~30자, 앞뒤 빈칸 · 제어 문자 없음) · codes text[] null(1,000개까지, 하나에 1~100자, null · 제어 문자 없음) · pay integer null(1~1억) · hidden boolean 기본 false · created_at · updated_at. 열쇠 (hospital_id, id). 읽기 · 넣기 · 고치기만(지우기는 hidden). 정책 · 트리거 · 보는 중 막기는 `cashbook_recipes`와 같은 글자. 통계 묶음 id에 바깥 키를 걸지 않는다
 - 재료(`cashbook_recipes.group_id`)는 치료 id를 그대로 쓴다 → 이름 · 처방을 바꾸거나 지웠다 다시 넣어도 재료가 남는다
 - care.ts에 더하는 것: `caresOf({ groups, cares })` → `{ list: Care[], gone: CashCare[] }`(list = 보이는 치료 {id, name, codes, pay}, 묶음 차례 뒤에 추가한 차례. 처방은 한 곳에만: codes가 null이 아닌 치료가 먼저, 나머지는 앞 묶음. 이름이나 처방을 알 길이 없는 줄(묶음이 사라짐)은 어디에도 없다) · `editCare(data, { id, name, codes, pay })` → 저장할 `CashCare[]` · `hideCare(data, id)` → `CashCare`. `careRows(codes, data, { withEmpty })` — withEmpty면 건수 0인 치료도 맨 뒤에 준다(치료별 재료비 화면만)
 - editCare: 묶음과 이름이 같으면 name null, codes를 null로 둬도 세는 처방이 같으면 null. 이번에 옮겨 온 처방(고치기 전 그 치료에 없던 것)은 그 처방을 codes에 적어 둔 다른 줄(숨긴 줄도)에서 빼고, 그렇게 줄어든 줄도 세는 처방이 묶음과 같아지면 codes null로 되돌린다. 통계 묶음을 따라가는 치료는 caresOf의 차례로 저절로 빠지므로 저장하지 않는다 → 되돌려 빼면 그 묶음으로 돌아간다

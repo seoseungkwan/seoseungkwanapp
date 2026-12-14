@@ -187,7 +187,7 @@ describe('AC-13513.1 표 cashbook_cares', SLOW, () => {
   it('AC-13513.1: 머리 주석에 무엇 · 먼저 · 두 번 · 관문 · 명세 번호가 있고, 만들기 전에 같은 이름을 지운다(덩어리 코드 · 자료 문장 · 표 지우기 없음)', () => {
     expect(MIGRATION).not.toContain('\r')
     const head = MIGRATION.slice(0, MIGRATION.indexOf('create table'))
-    for (const word of [TABLE, 'REQ-13513', 'ADR-084', '20261105000100_stats_rx_groups.sql', '20261124000000_admin_view.sql', '두 번 실행해도 그대로다', '이 파일을 먼저 넣고 그다음 사이트에 올린다'])
+    for (const word of [TABLE, 'REQ-13513', 'ADR-084', '20261124000000_admin_view.sql', '두 번 실행해도 그대로다', '이 파일을 먼저 넣고 그다음 사이트에 올린다'])
       expect(head, word).toContain(word)
     expect(SQL).not.toMatch(/\bdo\s+\$|\bexecute\s+(?!function\b)|create\s+(or\s+replace\s+)?function|^\s*(insert|update|delete|truncate|begin|commit)\b/im)
     expect(SQL).not.toMatch(/create\s+(table|(unique\s+)?index)\s+(?!if\s+not\s+exists)/i)
@@ -324,6 +324,11 @@ describe('AC-13513.1 값', SLOW, () => {
     ['빈 처방 코드', { codes: [''] }],
     ['비어 있는 처방 칸', { codes: ['A1', null] }],
     ['101자 처방 코드', { codes: ['A'.repeat(101)] }],
+    ['여럿 가운데 하나만 101자', { codes: ['A1', '가'.repeat(101), 'A2'] }],
+    ['빈 코드가 끝에 섞임', { codes: ['A1', ''] }],
+    ['비어 있는 칸뿐', { codes: [null] }],
+    ['줄바꿈이 든 처방 코드', { codes: ['A1', 'A\nB'] }],
+    ['탭이 든 처방 코드', { codes: ['A\tB'] }],
     ['1,001개 처방', { codes: Array.from({ length: CASH_CARE_CODES_MAX + 1 }, (_, i) => `A${i}`) }],
     ['1건 받는 돈 0', { pay: 0 }],
     ['1건 받는 돈 음수', { pay: -1 }],
@@ -338,6 +343,7 @@ describe('AC-13513.1 값', SLOW, () => {
     ['통계 묶음 그대로(이름 · 처방 · 돈 모두 비움)', FOLLOW],
     ['처방을 모두 옮겨 준 치료', { ...CARE, codes: [] }],
     ['한도 끝 값', { ...CARE, name: '가'.repeat(CASH_NAME_MAX), codes: Array.from({ length: CASH_CARE_CODES_MAX }, (_, i) => `A${i}`), pay: CASH_PRICE_MAX }],
+    ['100자 처방 코드 여럿', { ...CARE, codes: ['A'.repeat(100), '가'.repeat(100), 'B'.repeat(100)] }],
     ['1원', { ...CARE, pay: 1 }],
   ] as [string, Row][])('AC-13513.1: %s은(는) 들어간다(앱 한도와 DB 한도가 같다)', async (_what, right) => {
     await become('owner')
