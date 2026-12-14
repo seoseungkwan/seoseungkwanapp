@@ -5,7 +5,7 @@ import { BOARD_ITEMS, BOARD_TABS, itemById } from '@/components/stats/board/regi
 import { readNumbers } from '@/lib/mediai/numbers/read'
 import type { AskHospital } from '@/lib/mediai/numbers/types'
 import type { ItemId } from '@/types/statsBoard'
-import { COMMON, NOT_STATS } from './fixtures/common'
+import { ALSO, COMMON, MANUAL_TOO, NO_SUCH, NOT_STATS, SPOKEN } from './fixtures/common'
 import { greets, readStats } from './read'
 import type { StatsAsk, StatsRead } from './types'
 import { IDEAS, RECIPES } from './words'
@@ -186,6 +186,24 @@ describe('AC-13501.3: 하나로 고를 수 없으면 숫자를 말하지 않고 
     ['한 달 전 요일별 매출', '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'],
   ])('AC-13501.3: 날짜가 이상하면 정해 둔 글이다 — %s', (text, want) => {
     expect(textOf(read(text))).toBe(want)
+  })
+})
+
+// 눈가림 시험에서 틀린 까닭별로 본다. 시험지의 문장은 blind.test.ts가 보고, 여기는 같은 까닭에 든 다른 말이다
+describe('AC-13501.2 · AC-13501.3: 말로 풀어 쓴 글', () => {
+  it('AC-13501.2: 통계 이름 없이 풀어 물어도 그 통계다. 다섯 숫자가 먼저 답하는 글은 그대로다', () => {
+    const wrong = Object.entries(SPOKEN).flatMap(([id, texts]) => texts.map((text) => ({ id, text, got: cardOf(read(text)) })).filter(({ got }) => got !== id && got !== ALSO[id] && got !== '다섯 숫자'))
+    expect(wrong.map(({ id, text, got }) => `${text} → ${got} (맞는 것 ${id})`)).toEqual([])
+  })
+  it('AC-13501.3: 통계 탭에 없는 것에는 숫자로 답하지 않는다', () => {
+    const answered = NO_SUCH.filter((text) => {
+      const one = read(text)
+      return one === 'numbers' || one?.kind === 'stats'
+    })
+    expect(answered.map((text) => `${text} → ${cardOf(read(text))}`)).toEqual([])
+  })
+  it('AC-13501.4: 통계 말이 들었어도 병원 일을 묻는 글은 메뉴얼이다', () => {
+    expect(MANUAL_TOO.map((text) => `${text} → ${cardOf(read(text))}`).filter((line) => !line.endsWith('메뉴얼'))).toEqual([])
   })
 })
 
@@ -514,10 +532,10 @@ describe('AC-13503.3: 모르는 이름은 말없이 사라지지 않는다', () 
     ]
     for (const [text, card, words] of plain) expect(read(text, { hospitals }), text).toMatchObject({ card, words })
   })
-  it('AC-13503.3: 모르는 지난 일 낱말도 버리지 않는다', () => {
-    expect(asked('지난달 수술했던 환자 몇 명')).toMatchObject({ words: [expect.stringContaining('수술')] })
-    expect(asked('지난달 입원했던 환자 몇 명')).toMatchObject({ words: [expect.stringContaining('입원')] })
-    expect(asked('소개받았던 환자 몇 명 지난달')).toMatchObject({ words: [expect.stringContaining('소개')] })
+  it('AC-13503.3 · AC-13501.3: 통계가 세지 않는 지난 일 낱말도 버리지 않고, 다른 숫자로 답하는 대신 되묻는다', () => {
+    for (const text of ['지난달 수술했던 환자 몇 명', '지난달 입원했던 환자 몇 명', '소개받았던 환자 몇 명 지난달']) {
+      expect({ text, read: read(text) }).toMatchObject({ read: { kind: 'say', text: expect.stringContaining('알아듣지 못했어요') } })
+    }
     expect(asked('지난달 도수 받았던 환자 몇 명')).toMatchObject({ card: 'cRX', words: ['도수'] })
   })
 })
