@@ -17,6 +17,9 @@ public sealed class KakaoPerson
 
     /// <summary>집 전화 칸(PbsPhnNum).</summary>
     public string Home { get; set; } = "";
+
+    /// <summary>같은 차트번호의 다른 줄과 이름이나 휴대폰이 다르다. 환자에게 보내기(KakaoLive)만 본다.</summary>
+    public bool Mixed { get; set; }
 }
 
 /// <summary>
@@ -66,7 +69,7 @@ public static class KakaoSql
         }
     }
 
-    /// <summary>차트 100개까지의 사람 줄(차트번호 → 줄, 같은 차트가 둘이면 첫 줄). 빈 목록이면 비트를 읽지 않는다.</summary>
+    /// <summary>차트 100개까지의 사람 줄(차트번호 → 줄, 같은 차트가 둘이면 첫 줄이고, 이름이나 휴대폰이 다르면 Mixed). 빈 목록이면 비트를 읽지 않는다.</summary>
     public static Dictionary<string, KakaoPerson> Read(IBitDb db, IReadOnlyList<string> charts)
     {
         if (db == null) throw new ArgumentNullException(nameof(db));
@@ -83,8 +86,10 @@ public static class KakaoSql
         foreach (var row in rows)
         {
             var chart = ClaimText.Cell(row, 0);
-            if (chart.Length == 0 || people.ContainsKey(chart)) continue;
-            people[chart] = new KakaoPerson { Name = ClaimText.Cell(row, 1), Mobile = ClaimText.Cell(row, 2), Home = ClaimText.Cell(row, 3) };
+            if (chart.Length == 0) continue;
+            var person = new KakaoPerson { Name = ClaimText.Cell(row, 1), Mobile = ClaimText.Cell(row, 2), Home = ClaimText.Cell(row, 3) };
+            if (!people.TryGetValue(chart, out var first)) people[chart] = person;
+            else if (first.Name != person.Name || KakaoPhones.MobileOf(first.Mobile, first.Home) != KakaoPhones.MobileOf(person.Mobile, person.Home)) first.Mixed = true;
         }
         return people;
     }

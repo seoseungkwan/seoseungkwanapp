@@ -18,7 +18,12 @@ public sealed class SolapiOutcome
 
     public string? Code { get; set; }
 
+    /// <summary>POST를 보낸 뒤라 갔는지 알 수 없다(끊김 · 5xx · 못 읽는 답 · 문서에 없는 번호). 환자에게 보내기(KakaoLive)만 본다 — 시험 길은 Code만 쓴다.</summary>
+    public bool Unsure { get; set; }
+
     internal static SolapiOutcome Refused(string code) => new SolapiOutcome { Code = code };
+
+    internal static SolapiOutcome Unclear(string code) => new SolapiOutcome { Code = code, Unsure = true };
 }
 
 /// <summary>
@@ -194,13 +199,25 @@ public sealed class SolapiApi
         w.WriteEndObject();
     }
 
-    /// <summary>문자 · 카톡이 함께 쓰는 한 번의 보내기. 받는 번호는 Body 한 자리에서만 적는다.</summary>
+    /// <summary>
+    /// 문자 · 카톡이 함께 쓰는 한 번의 보내기. 받는 번호는 Body 한 자리에서만 적는다.
+    /// 솔라피가 안 보냈다고 분명히 말한 것(4xx · 문서에 있는 거절 번호)만 Refused이고, 떠난 뒤의 나머지는 모두 Unclear다(spec kakao-fu-send AC-15003.6).
+    /// </summary>
     private SolapiOutcome Post(KakaoKey key, string to, bool strict, Action<Utf8JsonWriter> cells)
     {
-        var reply = Exchange(key.Credentials, "POST", SolapiUrls.Send, Body(to, strict, cells));
-        if (!IsSuccess(reply.Status)) return SolapiOutcome.Refused(HttpError(reply));
+        var left = false;
+        SolapiHttpReply reply;
+        try
+        {
+            reply = Exchange(key.Credentials, "POST", SolapiUrls.Send, Body(to, strict, cells), () => left = true);
+        }
+        catch (KakaoException e) when (left)
+        {
+            return SolapiOutcome.Unclear(e.Code);
+        }
+        if (!IsSuccess(reply.Status)) return reply.Status >= 400 && reply.Status < 500 ? SolapiOutcome.Refused(HttpError(reply)) : SolapiOutcome.Unclear(HttpError(reply));
         var groupId = Accepted(reply.Body, out var refused);
-        return groupId == null ? SolapiOutcome.Refused(refused) : Watch(key.Credentials, groupId);
+        return groupId == null ? refused : Watch(key.Credentials, groupId);
     }
 
     private static string Body(string to, bool strict, Action<Utf8JsonWriter> cells)
@@ -238,7 +255,7 @@ public sealed class SolapiApi
             var code = MessageCode(key, url);
             if (code == null || code == "2000" || code == "3000") continue;
             if (code == "4000") return new SolapiOutcome { Sent = true, Arrived = true };
-            return SolapiOutcome.Refused(CodeOf(code));
+            return RefusedBy(code);
         }
         return new SolapiOutcome { Sent = true };
     }
@@ -271,17 +288,17 @@ public sealed class SolapiApi
 
     // ── 답 읽기 ────────────────────────────────────────────────
 
-    /// <summary>받아졌으면 묶음 번호, 등록 때 거절이거나 읽을 수 없으면 null과 번호.</summary>
-    private static string? Accepted(string? body, out string refused)
+    /// <summary>받아졌으면 묶음 번호, 등록 때 거절이거나 읽을 수 없으면 null과 그 끝.</summary>
+    private static string? Accepted(string? body, out SolapiOutcome refused)
     {
-        refused = KakaoErrors.Failed;
+        refused = SolapiOutcome.Unclear(KakaoErrors.Failed);
         using (var document = TryParse(body))
         {
             if (document == null || document.RootElement.ValueKind != JsonValueKind.Object) return null;
             var root = document.RootElement;
             if (root.TryGetProperty("failedMessageList", out var failed) && failed.ValueKind == JsonValueKind.Array && failed.GetArrayLength() > 0)
             {
-                refused = CodeOf(Text(failed[0], "statusCode"));
+                refused = RefusedBy(Text(failed[0], "statusCode"));
                 return null;
             }
             if (!root.TryGetProperty("groupInfo", out var group)) return null;
@@ -289,6 +306,20 @@ public sealed class SolapiApi
             return SolapiUrls.IsGroupId(groupId) ? groupId : null;
         }
     }
+
+    /// <summary>
+    /// 문서에 있는 거절 번호(2026-12-15 확인, https://solapi.com/message-status-codes). 여기 없는 번호는 갔는지 모르는 것으로 본다.
+    /// 문서에 있어도 '알 수 없는 상태 · 번호'인 3014 · 3048은 거절이 아니라 넣지 않는다.
+    /// </summary>
+    private static readonly HashSet<string> Refusals = new HashSet<string>((
+        "1010 1011 1013 1014 1020 1021 1022 1023 1024 1025 1026 1027 1028 1029 1030 1031 1032 1033 1034 1035 1036 1037 1039 1040 1041 1042 1043 1044 1045 1046 1047 1048 1049 "
+        + "1050 1052 1053 1054 1055 1056 1057 1058 1059 1060 1061 1062 1064 1065 1070 1157 1158 1159 "
+        + "2011 2012 2024 2025 2061 2062 2064 2065 2230 2254 "
+        + "3010 3011 3012 3013 3024 3031 3032 3040 3041 3042 3043 3044 3045 3046 3047 3050 3051 3052 3053 3054 3055 3056 3057 3058 3060 3061 3062 3063 "
+        + "3101 3102 3103 3104 3105 3106 3107 3108 3109 3110 3111 3112 3113 3114 3115 3116 3117 3118").Split(' '), StringComparer.Ordinal);
+
+    private static SolapiOutcome RefusedBy(string? statusCode) =>
+        statusCode != null && Refusals.Contains(statusCode) ? SolapiOutcome.Refused(CodeOf(statusCode)) : SolapiOutcome.Unclear(CodeOf(statusCode));
 
     /// <summary>
     /// 솔라피 상태 코드 → 번호. 출처(2026-12-12 확인): https://solapi.com/developers/api/msgstatus ·
@@ -382,13 +413,14 @@ public sealed class SolapiApi
 
     // ── 보내기 하나 ────────────────────────────────────────────
 
-    /// <summary>주소·열쇠 글자를 보고 새로 서명해 한 번 보낸다. 끊김·시간 넘음은 모두 E-KAKAO-NET.</summary>
-    private SolapiHttpReply Exchange(SolapiCredentials key, string method, string url, string? body)
+    /// <summary>주소·열쇠 글자를 보고 새로 서명해 한 번 보낸다. 끊김·시간 넘음은 모두 E-KAKAO-NET. leaving은 통로에 넘기기 바로 전에 부른다.</summary>
+    private SolapiHttpReply Exchange(SolapiCredentials key, string method, string url, string? body, Action? leaving = null)
     {
         if (!SolapiUrls.IsAllowed(method, url)) throw new KakaoException(KakaoErrors.Failed);
         if (!SolapiAuth.IsKeyText(key.ApiKey, MaxHeaderText) || !SolapiAuth.IsKeyText(key.Secret, MaxHeaderText)) throw new KakaoException(KakaoErrors.Key);
         var headers = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = SolapiAuth.Header(key, clock.Now, newSalt()) };
         if (body != null) headers["Content-Type"] = "application/json; charset=utf-8";
+        leaving?.Invoke();
         try
         {
             return transport.Send(new SolapiHttpRequest(method, url, headers, body)) ?? throw new KakaoException(KakaoErrors.Failed);

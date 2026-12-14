@@ -20,7 +20,7 @@ public static class KakaoErrors
     /// <summary>보내는 번호가 솔라피에 등록되지 않음.</summary>
     public const string Sender = "E-KAKAO-SENDER";
 
-    /// <summary>연결 끊김 · 30초 넘음. POST가 끊겼으면 솔라피가 받았을 수도 있다(그래서 같은 줄을 다시 보내지 않는다).</summary>
+    /// <summary>연결 끊김 · 30초 넘음. POST가 끊겼으면 솔라피가 받았을 수도 있다(그래서 같은 줄을 다시 보내지 않는다). 환자에게 보내기는 POST 뒤 갔는지 모르는 답도 모두 이 번호다.</summary>
     public const string Net = "E-KAKAO-NET";
 
     /// <summary>그 밖의 거절 · 모르는 번호 · 읽을 수 없는 답 · 막은 주소 · 다른 도우미가 잠금을 쥠.</summary>
@@ -44,7 +44,7 @@ public static class KakaoErrors
     /// <summary>카톡을 안 쓰는(알림톡을 못 받는) 번호(3104 · 3107).</summary>
     public const string NoTalk = "E-KAKAO-NOTALK";
 
-    /// <summary>비트에 이름이나 휴대폰이 없음 · 솔라피가 없는 번호라고 함(3010).</summary>
+    /// <summary>비트에 이름이나 휴대폰이 없음 · 같은 차트번호에 다른 이름이나 휴대폰이 섞여 있음 · 솔라피가 없는 번호라고 함(3010).</summary>
     public const string Phone = "E-KAKAO-PHONE";
 }
 

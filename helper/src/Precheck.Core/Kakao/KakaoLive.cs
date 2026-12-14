@@ -38,15 +38,24 @@ public static class KakaoLive
         stop = Record(services, ask.Id);
         if (stop != null) return Stopped(stop);
         var outcome = services.Api.SendTalk(key, phone, ask.Channel, ask.Template, vars);
-        return new KakaoSendResult { Sent = outcome.Sent, Arrived = outcome.Arrived, Type = KakaoText.Ata, Code = outcome.Code };
+        return new KakaoSendResult { Sent = outcome.Sent, Arrived = outcome.Arrived, Type = KakaoText.Ata, Code = CodeOf(outcome) };
     }
 
-    /// <summary>비트의 이름(가리지 않음)과 휴대폰. 휴대폰 꼴이 없으면 null. 비트가 안 열리면 그 오류를 던진다.</summary>
+    /// <summary>
+    /// 갔는지 모르면 늘 E-KAKAO-NET(서버가 '확인 못 함'으로 적어 다시 못 보낸다). POST 전에 문구를 읽다 끊긴 것은 안 나간 것이라 E-KAKAO-FAILED다(AC-15003.6).
+    /// </summary>
+    private static string? CodeOf(SolapiOutcome outcome)
+    {
+        if (outcome.Unsure) return KakaoErrors.Net;
+        return outcome.Code == KakaoErrors.Net ? KakaoErrors.Failed : outcome.Code;
+    }
+
+    /// <summary>비트의 이름(가리지 않음)과 휴대폰. 휴대폰 꼴이 없거나 같은 차트에 다른 사람이 섞여 있으면(AC-15003.7) null. 비트가 안 열리면 그 오류를 던진다.</summary>
     private static (string Name, string? Phone) PersonOf(KakaoServices services, string chart)
     {
         using (var hospital = HospitalGate.Open(services.Bit))
         {
-            return KakaoSql.Read(hospital.Db, new[] { chart }).TryGetValue(chart, out var person)
+            return KakaoSql.Read(hospital.Db, new[] { chart }).TryGetValue(chart, out var person) && !person.Mixed
                 ? (KakaoPhones.ShownName(person.Name), KakaoPhones.MobileOf(person.Mobile, person.Home))
                 : ("", null);
         }

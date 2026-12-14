@@ -304,6 +304,141 @@ public class KakaoPatientTests
         Same(rig.Run(Ask(KakaoFake.IdOf(3))), false, false, "ATA", code);
     }
 
+    // ── AC-15003.6 ─────────────────────────────────────────────
+
+    /// <summary>POST를 보낸 뒤 갔는지 알 수 없는 답(글 = 까닭). 시험 길의 번호는 전과 같다.</summary>
+    public static IEnumerable<object?[]> Unclear()
+    {
+        yield return new object?[] { "5xx", 500, "{\"errorCode\":\"InternalError\"}" };
+        yield return new object?[] { "5xx인데 거절 번호가 적힘", 503, "{\"errorCode\":\"1030\"}" };
+        yield return new object?[] { "넘겨주기", 302, "" };
+        yield return new object?[] { "빈 2xx", 200, "" };
+        yield return new object?[] { "못 읽는 2xx", 200, "<html>" };
+        yield return new object?[] { "묶음 번호 없음", 200, "{\"groupInfo\":{},\"failedMessageList\":[]}" };
+        yield return new object?[] { "묶음 칸 없음", 200, "{\"failedMessageList\":[]}" };
+        yield return new object?[] { "묶음 번호 꼴이 다름", 200, "{\"groupInfo\":{\"groupId\":\"../x\"}}" };
+        yield return new object?[] { "거절 줄에 문서에 없는 번호", 200, FakeSolapi.Refused("9999").Body };
+        yield return new object?[] { "거절 줄에 번호 없음", 200, "{\"failedMessageList\":[{}]}" };
+    }
+
+    [Theory(DisplayName = "AC-15003.6 POST한 뒤 5xx · 못 읽는 2xx · 묶음 번호 없음 · 문서에 없는 번호는 E-KAKAO-NET(보냈는지 모름)이고 다시 보내지 않는다, 시험 카톡은 전처럼 E-KAKAO-FAILED")]
+    [MemberData(nameof(Unclear))]
+    public void UnclearAfterPost(string why, int status, string? body)
+    {
+        Assert.NotEmpty(why);
+        using var rig = Ready();
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Reply(status, body));
+        Same(rig.Run(Ask()), false, false, "ATA", "E-KAKAO-NET");
+        Assert.Single(rig.Solapi.Posts);
+        Same(rig.Run(Ask()), false, false, null, "E-KAKAO-AGAIN");
+        Assert.Single(rig.Solapi.Posts);
+
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Reply(status, body));
+        Assert.Equal("E-KAKAO-FAILED", rig.Talk().GetProperty("code").GetString());
+    }
+
+    [Theory(DisplayName = "AC-15003.6 도착을 볼 때 문서에 없는 번호 · 솔라피도 모른다는 번호(3014 · 3048)는 E-KAKAO-NET, 시험 카톡은 전처럼 E-KAKAO-FAILED")]
+    [InlineData("9999")]
+    [InlineData("5000")]
+    [InlineData("가")]
+    [InlineData("")]
+    [InlineData("3014")]
+    [InlineData("3048")]
+    public void UnknownStatusAfterPost(string solapi)
+    {
+        using var rig = Ready();
+        rig.Solapi.ListScript.Enqueue(FakeSolapi.Message(solapi));
+        Same(rig.Run(Ask()), false, false, "ATA", "E-KAKAO-NET");
+        rig.Solapi.ListScript.Enqueue(FakeSolapi.Message(solapi));
+        Assert.Equal("E-KAKAO-FAILED", rig.Talk().GetProperty("code").GetString());
+    }
+
+    [Theory(DisplayName = "AC-15003.6 문서에 있는 거절 번호는 등록 때 · 도착 볼 때 모두 실패 그대로다")]
+    [InlineData("1011", "E-KAKAO-FAILED")]
+    [InlineData("1030", "E-KAKAO-MONEY")]
+    [InlineData("1042", "E-KAKAO-TALK")]
+    [InlineData("1061", "E-KAKAO-FAILED")]
+    [InlineData("2230", "E-KAKAO-MONEY")]
+    [InlineData("3031", "E-KAKAO-FAILED")]
+    [InlineData("3104", "E-KAKAO-NOTALK")]
+    public void KnownRefusals(string solapi, string code)
+    {
+        using var rig = Ready();
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Refused(solapi));
+        Same(rig.Run(Ask(KakaoFake.IdOf(1))), false, false, "ATA", code);
+        rig.Solapi.ListScript.Enqueue(FakeSolapi.Message(solapi));
+        Same(rig.Run(Ask(KakaoFake.IdOf(2))), false, false, "ATA", code);
+    }
+
+    [Theory(DisplayName = "AC-15003.6 4xx는 모르는 글이어도 실패다")]
+    [InlineData(400, "ValidationError", "E-KAKAO-FAILED")]
+    [InlineData(400, "9999", "E-KAKAO-FAILED")]
+    [InlineData(403, "InvalidAPIKey", "E-KAKAO-KEY")]
+    [InlineData(429, "TooManyRequests", "E-KAKAO-FAILED")]
+    public void RefusedByHttp(int status, string error, string code)
+    {
+        using var rig = Ready();
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Error(status, error));
+        Same(rig.Run(Ask()), false, false, "ATA", code);
+    }
+
+    [Fact(DisplayName = "AC-15003.6 POST 전 문구 읽기가 끊기거나 5xx면 안 나간 것이라 E-KAKAO-FAILED, POST가 끊기면 E-KAKAO-NET이다. 시험 카톡은 둘 다 전 그대로")]
+    public void CutBeforeAndAfterPost()
+    {
+        using var rig = Ready();
+        foreach (var (reply, test) in new[] { (FakeSolapi.Cut, "E-KAKAO-NET"), (FakeSolapi.Error(500, "InternalError"), "E-KAKAO-FAILED"), (FakeSolapi.Reply(200, "<html>"), "E-KAKAO-FAILED") })
+        {
+            rig.Solapi.TemplateScript.Enqueue(reply);
+            Same(rig.Run(Ask(KakaoFake.IdOf(rig.Solapi.Calls.Count + 1))), false, false, "ATA", "E-KAKAO-FAILED");
+            rig.Solapi.TemplateScript.Enqueue(reply);
+            Assert.Equal(test, rig.Talk(KakaoFake.IdOf(rig.Solapi.Calls.Count + 1)).GetProperty("code").GetString());
+        }
+        Assert.Empty(rig.Solapi.Posts);
+
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Cut);
+        Same(rig.Run(Ask(KakaoFake.IdOf(90))), false, false, "ATA", "E-KAKAO-NET");
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Cut);
+        Assert.Equal("E-KAKAO-NET", rig.Talk(KakaoFake.IdOf(91)).GetProperty("code").GetString());
+    }
+
+    // ── AC-15003.7 ─────────────────────────────────────────────
+
+    [Theory(DisplayName = "AC-15003.7 같은 차트번호가 여러 줄이고 이름이나 휴대폰이 서로 다르면 솔라피를 부르지 않고 E-KAKAO-PHONE이다")]
+    [InlineData("남다른", "010-7777-8888")]
+    [InlineData("박가상", "010-1111-2222")]
+    [InlineData("박가상", null)]
+    [InlineData(null, "010-7777-8888")]
+    public void SameChartDifferentPeople(string? name, string? mobile)
+    {
+        foreach (var otherFirst in new[] { false, true })
+        {
+            using var rig = new KakaoRig().Linked();
+            if (otherFirst) rig.Person("2204", name, mobile);
+            rig.Person("2204", Name, "010-7777-8888");
+            if (!otherFirst) rig.Person("2204", name, mobile);
+            rig.Person("2204", Name, "010-7777-8888");
+            Same(rig.Run(Ask()), false, false, null, "E-KAKAO-PHONE");
+            Nothing(rig);
+        }
+    }
+
+    [Fact(DisplayName = "AC-15003.7 줄이 여럿이어도 이름과 휴대폰이 같으면 보낸다, 시험 길 · 번호 보기는 전처럼 첫 줄을 쓴다")]
+    public void SameChartSamePerson()
+    {
+        using (var rig = Ready().Person("2204", Name + " ", "01077778888"))
+        {
+            Same(rig.Run(Ask()), true, true, "ATA", null);
+            Assert.Equal(Phone, rig.Posted.GetProperty("to").GetString());
+        }
+        using (var rig = Ready().Person("2204", "남다른", "010-1111-2222"))
+        {
+            var people = rig.Run("{\"do\":\"people\",\"charts\":[\"2204\"],\"appts\":[]}").GetProperty("people");
+            Assert.Equal("[[\"2204\",\"" + Name + "\",\"010-****-8888\",\"m\"]]", people.GetRawText());
+            rig.Talk(who: ",\"chart\":\"2204\"");
+            Assert.Contains("박○상", rig.Solapi.Posts.Single().Body);
+        }
+    }
+
     /// <summary>솔라피를 부르지 않았고 보낸 줄 파일도 없다.</summary>
     private static void Nothing(KakaoRig rig)
     {
