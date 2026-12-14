@@ -43,16 +43,49 @@ export function strangerOf(words: readonly string[]): Say | null {
 
 /** 띄어쓰기 · 점 · 대소문자를 뺀 글자 */
 const plain = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-/** 뜻이 같은 다른 글자(Block · 블럭 · 블록치료, 체외충격파 · 충격파치료)까지 같게 */
-const alike = (text: string) =>
-  plain(text)
+/** 뜻이 같은 다른 글자(Block · 블럭, 체외충격파 · 충격파)를 같게. 띄어쓰기는 둔다 */
+const soft = (text: string) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
     .replace(/블럭|block/g, '블록')
-    .replace(/체외(?=충격파)/, '')
-    .replace(/^(블록|충격파)(?:치료|주사|시술)$/, '$1')
+    .replace(/체외\s*(?=충격파)/, '')
+/** soft에 이름 통째의 꼬리(블록치료 · 충격파치료)까지 같게 */
+const alike = (text: string) => plain(soft(text)).replace(/^(블록|충격파)(?:치료|주사|시술)$/, '$1')
 
-/** 이름의 앞부분인가. 두 글자부터이고, 숫자 · 영문은 중간에서 끊지 않는다(도수치료 3 ≠ 도수치료 30분) */
-function isStart(word: string, name: string): boolean {
-  return word.length >= 2 && name.length > word.length && name.startsWith(word) && !(/[a-z\d]$/.test(word) && /^[a-z\d]/.test(name.slice(word.length)))
+/** 말 전체가 그 뜻의 낱말인가. pick으로 뜻을 고른다 */
+const isIdea = (word: string, pick: (ideas: readonly string[]) => boolean) => IDEAS.some(({ ideas, words, word: kept }) => kept !== undefined && pick(ideas) && word.replace(words, '').trim() === '')
+/** 통계 말인가(화요일 · 60대 · 건강보험 · 7일). 부위(허리)는 뒤에 다른 글자가 와야 알아보므로 빈칸을 붙여서도 본다 */
+const isStatWord = (word: string) => /^\d{1,3}일$/.test(word) || [word, `${word} `].some((text) => isIdea(text, (ideas) => !ideas.some((idea) => /이름$/.test(idea))))
+/** 질문 읽기(words.ts)가 아는 치료 이름(도수 · 충격파 · 주사 · 프롤로)과, 거기 없는 검사 · 영문 약칭(ESWT · TPI) */
+const isCare = (word: string) => isIdea(word, (ideas) => ideas.includes('치료이름')) || /^(?:엑스레이|초음파|골밀도|레이저|깁스|[a-z]{3,})$/i.test(word)
+/** 치료 말이 이어져야 치료 이름이 되는 말(연골 → 연골 주사, 증식 → 증식치료) */
+const isHalfCare = (word: string) => ['주사', '치료', '차단술'].some((tail) => isCare(`${word} ${tail}`))
+/** 이름에서 적은 말 바로 뒤에 이어지는 치료 말 */
+const CARE_NEXT = /^[^\p{L}\p{N}]*(?:치료|주사[액제]?|시술|요법|차단술?|술)(?!\p{L})/u
+
+/** 이름에서 적은 말 다음에 남는 글. 이름이 그 말로 시작하지 않으면 null */
+function restOf(word: string, name: string): string | null {
+  let i = 0
+  for (const letter of word) {
+    while (i < name.length && !/[\p{L}\p{N}]/u.test(name[i]!)) i++
+    if (name[i] !== letter) return null
+    i++
+  }
+  return name.slice(i)
+}
+
+/**
+ * 이름의 앞부분만 적어 그것을 부른 것인가(도수 → 도수치료 30분, 20대 → 20대 이하).
+ * 앞글자가 같다고 다 맞추면 모르는 병원 이름(대한 · 하나)이 약 이름(대한포도당주사액 · 하나로정)에 걸려 자기 병원 숫자로 답한다.
+ * 그래서 통계가 아는 치료 이름일 때만이고(표의 줄은 통계 말도), 이름의 낱말이 거기서 끝나거나 치료 말로 끝나야 한다(주사 ≠ 주사약 가). 애매하면 없는 말이다
+ */
+function isStart(word: string, name: string, inRows: boolean): boolean {
+  const typed = alike(word)
+  const rest = typed.length < 2 ? null : restOf(typed, soft(name))
+  if (rest === null || plain(rest) === '' || (/[a-z\d]$/.test(typed) && /^[a-z\d]/.test(rest))) return false // 도수치료 3 ≠ 도수치료 30분
+  if (isCare(word) || (inRows && isStatWord(word))) return !/^\p{L}/u.test(rest) || CARE_NEXT.test(rest)
+  return isHalfCare(word) && CARE_NEXT.test(rest)
 }
 
 type Named<T> = { name: string; value: T }
@@ -61,7 +94,7 @@ function exactIn<T>(list: readonly Named<T>[], word: string): Named<T>[] {
   const same = list.filter(({ name }) => plain(name) === plain(word))
   return same.length > 0 ? same : list.filter(({ name }) => alike(name) === alike(word))
 }
-const startsIn = <T>(list: readonly Named<T>[], word: string) => list.filter(({ name }) => isStart(plain(word), plain(name)) || isStart(alike(word), alike(name)))
+const startsIn = <T>(list: readonly Named<T>[], word: string, inRows = false) => list.filter(({ name }) => isStart(word, name, inRows))
 
 /** 원장님 이름의 낱말들(김하나 원장 · 1진료실). 직함은 뗀다 */
 const nameParts = (name: string) => name.split(/[^\p{L}\p{N}]+/u).flatMap((part) => part.replace(/(?:대표|부)?(?:원장|과장|선생)님?$/, '') || [])
@@ -104,7 +137,7 @@ function doctorsOf(doctors: readonly Doctor[], word: string): Hit[] {
   return found.map((doc) => ({ kind: 'doc', doc }))
 }
 
-/** 적은 글자 그대로 찾기: 표의 줄 → 원장님 → 처방 묶음 → 처방 이름 · 코드. 똑같은 이름이 앞부분만 같은 이름보다 먼저다 */
+/** 적은 글자 그대로 찾기: 표의 줄 → 원장님 → 처방 묶음 → 처방 이름 · 코드. 똑같은 이름이 앞부분만 적은 이름(isStart)보다 먼저다 */
 function findAs(word: string, { rows, starts, weekdays, doctors, groups, codes, rx }: Known): Hit[] {
   const day = /^([월화수목금토일])요일$/.exec(word)?.[1]
   const row = [...exactIn(rows, word), ...(day === undefined ? [] : exactIn(weekdays, day))]
@@ -112,7 +145,7 @@ function findAs(word: string, { rows, starts, weekdays, doctors, groups, codes, 
   const doc = doctorsOf(doctors, word)
   if (doc.length > 0) return doc
   const group = hitsOf(exactIn(groups, word))
-  const near = hitsOf(startsIn(starts, word))
+  const near = hitsOf(startsIn(starts, word, true))
   // 처방으로 나뉘는 통계면 '도수치료'는 '도수치료 30분' 줄이 아니라 도수치료 묶음이다
   if (group.length > 0 && (rx || near.length === 0)) return group
   if (near.length > 0) return near
@@ -148,9 +181,6 @@ function nearTo(word: string, { rows, doctors, groups, codes }: Known): string[]
   return whole.length > 0 ? whole : pick(names.flatMap((name) => name.split(/\s/).slice(0, 1)))
 }
 
-/** 통계 말인가(화요일 · 60대 · 건강보험). 빈 카드면 그 줄이 있는지 알 수 없으니 없는 말이라고 하지 않는다 */
-const isStatWord = (word: string) => IDEAS.some(({ ideas, words, word: kept }) => kept !== undefined && !ideas.some((idea) => /이름$/.test(idea)) && word.replace(words, '').trim() === '')
-
 // ── 모두 모으기 ────────────────────────────────────────────
 
 const labelOf = (hit: Hit) => (hit.kind === 'doc' ? hit.doc.name : hit.label)
@@ -176,6 +206,7 @@ export function lookOf(words: readonly string[], model: CardModel, item: BoardIt
     let hits = find(word, known)
     if (hits.length !== 1 && !last) return null
     if (hits.length === 0) {
+      // 빈 카드면 그 줄이 있는지 알 수 없으니 통계 말을 없는 말이라고 하지 않는다
       if (model.kind !== 'ok' && isStatWord(word)) {
         whole = true
         continue
@@ -185,6 +216,7 @@ export function lookOf(words: readonly string[], model: CardModel, item: BoardIt
       if (near.length > 1) return pickOne(word, near)
       heard.push({ from: word, to: near[0]! })
       hits = find(near[0]!, known)
+      if (hits.length === 0) return noWord(word) // 고친 말이 이름의 앞부분뿐이다(대한약품 → 대한약품 포도당)
     }
     if (hits.length !== 1) return pickOne(word, hits.map(labelOf))
     found.push({ word, hit: hits[0]! })

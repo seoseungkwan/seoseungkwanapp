@@ -176,6 +176,81 @@ describe('AC-13503.3 처방', () => {
   })
 })
 
+describe('AC-13503.3 처방 이름의 앞부분만 적음', () => {
+  /** 묶음이 없고 처방이 이것 하나뿐인 병원(앞부분이 맞으면 하나로 정해진다) */
+  const only = (name: string) => namesOf({ groups: [], codes: { 'code:XX100': name } })
+  const NAMESAKES = ['대한', '하나', '한국', '현대', '신일', '동아', '제일', '우리', '명문', '유한', '연세', '튼튼', '노을']
+
+  it.each(NAMESAKES)('AC-13503.3: 병원 이름일 수 있는 말(%s)이 약 · 처방 · 묶음 이름의 앞글자와 같아도 그 처방으로 거른 자기 병원 숫자로 답하지 않는다', (word) => {
+    for (const tail of ['포도당주사액', '로정', '주사', ' 주사', ' 주사 20ml', '주사용수', ' 포도당 5%', '(5ml)', '치료', ' 치료 1부위', '도수치료', ' 100mg']) {
+      const name = `${word}${tail}`
+      const no = { kind: 'say', text: expect.stringMatching(new RegExp(`^‘${word}’[은는] 이 병원 통계에 없어요\\.`)) }
+      expect(lookOf([word], PLAIN, itemOf('c18'), only(name)), name).toEqual(no)
+      expect(lookOf([word], PLAIN, itemOf('c18'), namesOf({ groups: [{ key: 'g', name, codes: [] }], codes: {} })), `묶음 ${name}`).toEqual(no)
+      expect(lookOf([word], tableOf(['처방', '건수'], [[name, 8], ['관절 주사', 5]]), itemOf('c22'), only(name)), `줄 ${name}`).toEqual(no)
+      // 처방 이름표를 읽기 전에도 줄로 정하지 않는다
+      expect(lookOf([word], tableOf(['코드', '이름', '건수'], [['XX100', name, 8]], [0, 1]), itemOf('c43'), namesOf({ doctors: [], groups: [], codes: {} }), false), `먼저 ${name}`).toBeNull()
+      // 이름을 다 적으면 그 처방이다
+      expect(lookOf([name], PLAIN, itemOf('c18'), only(name)), name).toEqual(look({ rx: codeOf('XX100', name) as Look['rx'] }))
+    }
+  })
+
+  it('AC-13503.3: 흔히 줄여 부르는 치료 이름은 앞부분만 적어도 그 처방이다', () => {
+    const called: [string, string][] = [
+      ['도수', '도수치료 30분'],
+      ['도수', '도수 30분'],
+      ['도수치료', '도수치료30분'],
+      ['충격파', '충격파치료 1부위'],
+      ['충격파', '체외충격파치료(근골격계)'],
+      ['체외충격파', '충격파 1부위'],
+      ['충격파치료', '충격파 1부위'],
+      ['주사', '주사 특수'],
+      ['블록', 'Block(경추)'],
+      ['프롤로', '프롤로주사 1부위'],
+      ['증식', '증식치료(사지관절)'],
+      ['증식치료', '증식치료 2부위'],
+      ['연골', '연골 주사'],
+      ['연골주사', '연골 주사 1회용'],
+      ['신경차단', '신경차단술 1부위'],
+      ['물리', '물리치료 기본'],
+      ['운동', '운동치료 20분'],
+      ['엑스레이', '엑스레이 무릎 2매'],
+      ['ESWT', 'ESWT(2부위)'],
+      ['tpi', 'TPI 2부위'],
+    ]
+    for (const [word, name] of called) expect([word, name, lookOf([word], PLAIN, itemOf('c18'), only(name))]).toEqual([word, name, look({ rx: codeOf('XX100', name) as Look['rx'] })])
+    expect(lookOf(['충격파'], PLAIN, itemOf('c18'), namesOf({ groups: [{ key: 'g-ew', name: '충격파치료 1부위', codes: [] }] }))).toEqual(look({ rx: { pick: { kind: 'group', key: 'g-ew' }, name: '충격파치료 1부위' } }))
+  })
+
+  it('AC-13503.3: 치료 이름이라도 다른 낱말로 이어지면 그 처방인지 알 수 없어 없는 말이라고 한다', () => {
+    const others: [string, string][] = [
+      ['주사', '주사약 가'],
+      ['주사', '주사기'],
+      ['도수', '도수실 이용료'],
+      ['비타민', '비타민D 주사'],
+      ['관절', '관절강내주사'],
+      ['허리', '허리 보조기'],
+      ['물리', '물리학'],
+      ['JW', 'JW 포도당'],
+      ['eswt', 'ESWTX 1부위'],
+    ]
+    for (const [word, name] of others) expect([word, name, lookOf([word], PLAIN, itemOf('c18'), only(name))]).toEqual([word, name, { kind: 'say', text: expect.stringContaining('이 병원 통계에 없어요.') }])
+  })
+
+  it('AC-13503.3: 치료가 아닌 줄도 통계 말(발목 · 의료급여 · 20대)일 때만 앞부분으로 본다. 동네 이름은 병원 이름일 수 있다', () => {
+    const groups = tableOf(['나눈 기준', '항목', '환자'], [['보험', '의료급여 1종', 3], ['동네', '중앙동', 9], ['동네', '물금읍', 4]], [0, 1])
+    expect(lookOf(['의료급여'], groups, itemOf('c21'), NAMES)).toEqual(look({ rows: ['의료급여 1종'] }))
+    expect(lookOf(['중앙동'], groups, itemOf('c21'), NAMES)).toEqual(look({ rows: ['중앙동'] }))
+    expect(lookOf(['중앙'], groups, itemOf('c21'), NAMES)).toEqual(none('중앙'))
+    expect(lookOf(['물금'], groups, itemOf('c21'), NAMES)).toEqual(none('물금'))
+  })
+
+  it('AC-13501.9: 오타를 고친 말이 이름의 앞부분뿐이면 빈 목록으로 고르라고 하지 않고 없는 말이라고 한다', () => {
+    expect(lookOf(['대한약풍'], PLAIN, itemOf('c18'), only('대한약품 포도당'))).toEqual(none('대한약풍'))
+    expect(lookOf(['도수치로'], PLAIN, itemOf('c18'), only('도수치료 30분'))).toEqual(look({ rx: codeOf('XX100', '도수치료 30분') as Look['rx'], heard: [{ from: '도수치로', to: '도수치료' }] }))
+  })
+})
+
 describe('AC-13503.3 없는 말', () => {
   it('AC-13503.3: 하나라도 못 맞추면 맞은 것이 있어도 없는 말이라는 글이다', () => {
     expect(lookOf(['연골'], PLAIN, itemOf('c18'), namesOf({ codes: {} }))).toEqual(none('연골'))
@@ -208,6 +283,8 @@ describe('AC-13503.3 없는 말', () => {
   it('AC-13503.3: 빈 카드면 요일 · 나이대 같은 통계 말은 빈 까닭으로 답하게 두고, 모르는 말은 그래도 없는 말이다', () => {
     expect(lookOf(['60대'], EMPTY, itemOf('c80'), NAMES)).toEqual(look({}))
     expect(lookOf(['화요일'], EMPTY, itemOf('c25'), NAMES)).toEqual(look({}))
+    expect(lookOf(['허리'], EMPTY, itemOf('c48'), NAMES)).toEqual(look({}))
+    expect(lookOf(['7일'], EMPTY, itemOf('c40'), NAMES)).toEqual(look({}))
     expect(lookOf(['신화'], EMPTY, itemOf('c25'), NAMES)).toEqual(none('신화', '는'))
     expect(lookOf(['나래봄'], EMPTY, itemOf('c50'), NAMES)).toEqual(look({ doc: DA }))
     expect(lookOf(['도수'], EMPTY, itemOf('c91'), NAMES)).toEqual(look({}))
