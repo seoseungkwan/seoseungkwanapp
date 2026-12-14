@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { addDays } from '@/lib/analytics/dates'
 import type { ChartVisit, FuNext, InjectionItem } from '@/types/patients'
 import { aragan, parseFU, prepareSchedule, visitKind } from './followup'
 import { CHART_WORDS_DEFAULT, INJECTION_DEFAULTS, wordsOf, type ChartWords } from './injections'
@@ -132,6 +133,62 @@ describe('AC-14902.2 병원이 적는 이름', () => {
   })
 })
 
+describe('AC-14902.2 저장한 것이 없는 병원이 쓰는 낱말(연골주사 · 비타민D)', () => {
+  const BASE = wordsOf(INJECTION_DEFAULTS)
+  const NOT_A_SHOT = ['비타민D 낮음', '비타민D 12.3', '비타민D 8', '비타민D 처방', '비타민D 복용중', '비타민D3 검사', '비타민D 저하', '비타민D 약 추가', '혈액검사 비타민D', '비타민D (25-OH) 검사', '비타민D 보충', '비타민D 정상', '칼슘 비타민D']
+
+  it.each(NOT_A_SHOT)('AC-14902.2 AC-14802.6 검사 · 약 이야기는 그날 놓은 주사가 아니다: %s', (line) => {
+    expect(open(BASE, ['2026-12-08', '2주뒤 아라간 2차'], ['2026-12-12', line, '4주뒤 f/u'])).toEqual([['V2', '2027-01-09'], ['V2', '미정']])
+    expect(open(BASE, ['2026-12-08', '2주뒤 비타민D'], ['2026-12-12', line, '4주뒤 f/u'])).toEqual([['V2', '2027-01-09'], ['V2', '미정']])
+    // 물리치료만 받은 날에 검사 · 약 이야기가 더 있어도 앞 예정의 날짜가 남는다(AC-14802.1)
+    expect(open(BASE, ['2026-12-07', '2주뒤 주사'], ['2026-12-10', 'PT', line])).toEqual([['V1', '2026-12-21']])
+  })
+
+  it.each(['2주뒤 비타민D3 검사', '2주뒤 비타민D 혈액검사', '2주뒤 비타민D 약 처방', '2주뒤 비타민D 복용 후 재검', '2주뒤 피검사(비타민D)', '2주뒤 lab 비타민D', '비타민D 낮음, 2주뒤 f/u'])(
+    'AC-14902.2 검사 · 약 이야기의 날짜는 주사가 아니라 F/U다: %s',
+    (line) => {
+      expect(told(BASE, line)).toEqual([['2026-12-15', 'F/U']])
+      expect(open(BASE, ['2026-11-30', '1주뒤 아라간 2차'], ['2026-12-01', line]).map(([visit]) => visit)).toEqual(['V2', 'V2'])
+    },
+  )
+
+  it.each(['비타민D', '비타민 D 시행함', '비타민D 주입', '비타민D IM', 'Lt 비타민D', '비타민D 투여 완료'])('AC-14902.2 그날 놓은 비타민D는 앞의 비타민D 예정만 끝낸다: %s', (line) => {
+    expect(open(BASE, ['2026-12-08', '2주뒤 비타민D'], ['2026-12-12', line, '4주뒤 f/u'])).toEqual([['V2', '2027-01-09']])
+    expect(open(BASE, ['2026-12-08', '2주뒤 아라간 2차'], ['2026-12-12', line, '4주뒤 f/u'])).toEqual([['V2', '2027-01-09'], ['V2', '미정']])
+    // 'IM'은 원본도 그날 주사로 읽는다
+    if (!line.includes('IM')) expect(open(BASE, ['2026-12-07', '2주뒤 주사'], ['2026-12-10', 'PT', line])).toEqual([['V1', '2026-12-21']])
+  })
+
+  it('AC-14902.2 다른 주사의 더 뒤 날짜를 적어도 앞의 주사 예정이 지워지지 않는다', () => {
+    expect(open(BASE, ['2026-12-01', '2주뒤 아라간 2차'], ['2026-12-05', '4주뒤 비타민D'])).toEqual([['V2', '2027-01-02'], ['V2', '미정']])
+    expect(open(WORDS, ['2026-12-01', '2주뒤 비타민D'], ['2026-12-05', '4주뒤 콘쥬란'])).toEqual([['V2', '2027-01-02'], ['V2', '미정']])
+    expect(open(BASE, ['2026-12-01', '2주뒤 비타민D'], ['2026-12-05', '4주뒤 비타민디'])).toEqual([['V2', '2027-01-02']])
+  })
+
+  it('AC-14902.3 회차 주사와 다른 주사의 날짜를 함께 적으면 둘 다 남고, 검사 날짜면 지금까지처럼 그 날짜 하나다', () => {
+    expect(told(BASE, '아라간 1차', '4주뒤 비타민D')).toEqual([['2026-12-08', '주사'], ['2026-12-29', '주사']])
+    expect(told(BASE, '아라간 1차', '4주뒤 비타민D 검사')).toEqual([['2026-12-29', 'F/U']])
+    expect(told(BASE, '아라간 1차', '4주뒤 아르간')).toEqual([['2026-12-29', '주사']])
+  })
+
+  it('AC-14902.2 겹치는 이름을 둘 다 넣어도 검사는 주사가 아니다', () => {
+    const words = wordsOf([shot({ words: ['비타민', '비타민D'] })])
+    expect(told(words, '2주뒤 비타민D 검사')).toEqual([['2026-12-15', 'F/U']])
+    expect(told(words, '2주뒤 비타민D')).toEqual([['2026-12-15', '주사']])
+  })
+
+  it('AC-14902.2 비타민D 말이 없는 글은 지금까지와 똑같이 읽는다(아라간 · 아르간 · artrogen)', () => {
+    const file = new URL('../../../fixtures/patients/fake/followup-cases.json', import.meta.url)
+    const cases = (JSON.parse(readFileSync(file, 'utf8')) as { parse: { id: string; visitDate: string; lines: string[] }[] }).parse
+    for (const { id, visitDate: date, lines } of [...cases, ...['아라간 1차', '아르간 2차', 'artrogen 1차', 'Artrogen 2차', 'artrogen 3차', '2주뒤 artrogen'].map((line) => ({ id: line, visitDate: DAY, lines: [line] }))]) {
+      const orders = ordersOf({ date, lines })
+      expect(ordersOf({ date, lines }, BASE), id).toEqual(orders)
+      for (const next of orders) expect(visitKind({ next }, BASE), id).toBe(visitKind({ next }))
+    }
+    expect(told(BASE, 'artrogen 1차')).toEqual([['2026-12-08', '주사']])
+  })
+})
+
 describe('AC-14902.3 회차로 센 다음 주사', () => {
   const rounds = (over: Partial<InjectionItem>) => wordsOf([shot({ times: 5, ...over })])
   const next = (words: ChartWords, ...lines: string[]) => read(words, ...lines).map((order) => [order.sortDate, order.evidence])
@@ -217,6 +274,42 @@ describe('AC-14905.2 오래된 내원에서는 오늘 이후의 확실한 예정
     expect(pick(recent)).toEqual({ dated: [], undecided: ['f/u'] })
     // 11-04 · 12-09 두 예정 가운데 앞 것으로 오셨고, 뒤 것은 지난 예정이라 빠진다
     expect(pick(['2026-10-07', '8주뒤 s/o', '9주뒤 주사'], recent)).toEqual({ dated: [], undecided: ['f/u'] })
+  })
+
+  it.each([
+    ['조건부만 남음', [['2026-10-28', '12월 말 f/u'], ['2026-11-17', 'f/u'], ['2026-11-24', '2주뒤 아프면 재내원']], 'f/u'],
+    ['지난 치료 예약만 남음', [['2026-10-28', '12월 말 f/u'], ['2026-11-17', 'dressing'], ['2026-12-01', '1주뒤 충격파']], 'dressing'],
+    ['남은 것이 없음', [['2026-10-07', '8주뒤 주사'], ['2026-11-18', 'f/u'], ['2026-12-06', 'PT']], 'f/u'],
+  ] as [string, Visit[], string][])('AC-14905.2 처음 화면에서 가려지는 줄만 남아도 최근 30일의 날짜 미정이 남는다: %s', (_why, visits, want) => {
+    expect(pick(...visits.filter(([date]) => date >= SINCE)).undecided).toEqual([want])
+    expect(pick(...visits).undecided).toEqual([want])
+  })
+
+  it('AC-14905.2 지어낸 환자 4,000명: 최근 30일 명단의 처음 화면에 보이던 분이 92일 명단에도 모두 보인다', () => {
+    const words = wordsOf(INJECTION_DEFAULTS)
+    const texts = [
+      ...['PT', 'PT', '2주뒤 주사', '1주뒤 f/u', '2주뒤 f/u', '4주뒤 f/u', '8주뒤 주사', '10주뒤 재내원', '아라간 1차', 'f/u', '추후 재내원', '3주간격 주사', '12월 말 f/u', '12월 말 재방문'],
+      ...['2주뒤 아프면 재내원', '1주뒤 충격파', 'MBB 시행', 'dressing', '6주뒤 도수', '비타민D', '비타민D 낮음', '4주뒤 비타민D'],
+    ]
+    let seed = 7
+    const random = (max: number) => {
+      seed = (seed * 48271) % 2147483647
+      return seed % max
+    }
+    let shown = 0
+    for (let i = 0; i < 4000; i++) {
+      const dates = [...new Set(Array.from({ length: 2 + random(4) }, () => addDays('2026-09-14', random(92))))].sort()
+      const visits = dates.map((date): Visit => [date, ...Array.from({ length: 1 + random(2) }, () => texts[random(texts.length)]!)])
+      const seen = (list: Visit[]) => {
+        const { dated, undecided } = pickOrders(visitsOf(...list), TODAY, words, SINCE)
+        return Object.values(dated).some(({ next }) => next.kind === '예정' && next.sortDate! >= TODAY) || Object.keys(undecided).length > 0
+      }
+      const near = visits.filter(([date]) => date >= SINCE)
+      if (!near.length || !seen(near)) continue
+      shown += 1
+      expect(seen(visits), JSON.stringify(visits)).toBe(true)
+    }
+    expect(shown).toBeGreaterThan(1500)
   })
 })
 

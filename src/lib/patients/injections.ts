@@ -135,11 +135,11 @@ export const rulesOf = (items: readonly InjectionItem[]): RecallRule[] =>
     months,
   }))
 
-/** 차트 글에서 찾는 병원 낱말. inject: 이 말이 있으면 주사 예정(없으면 null), rounds: 'OO 1차' 뒤 다음 회차 */
-export type ChartWords = { inject: RegExp | null; rounds: readonly { re: RegExp; times: number; gapDays: number }[] }
+/** 차트 글에서 찾는 병원 낱말. inject: 이 말이 있으면 주사 예정(없으면 null), names: 주사마다 그 이름(같은 주사인지 볼 때), rounds: 'OO 1차' 뒤 다음 회차 */
+export type ChartWords = { inject: RegExp | null; names: readonly RegExp[]; rounds: readonly { re: RegExp; times: number; gapDays: number }[] }
 
 /** 정한 것이 없을 때: 원본(followup.ts)이 읽던 아라간 1·2차뿐 */
-export const CHART_WORDS_DEFAULT: ChartWords = { inject: null, rounds: [{ re: /아라간|아르간|artrogen/i, times: 3, gapDays: 7 }] }
+export const CHART_WORDS_DEFAULT: ChartWords = { inject: null, names: [], rounds: [{ re: /아라간|아르간|artrogen/i, times: 3, gapDays: 7 }] }
 
 // 글자 사이 빈칸은 있어도 된다('비타민 D'). 영어로 시작하거나 끝나는 낱말은 다른 영어에 붙으면 아니다('HA' ≠ 'HAV', '비타민D3'은 맞다)
 function wordSource(word: string): string {
@@ -147,14 +147,21 @@ function wordSource(word: string): string {
   return `${/^[A-Za-z]/.test(word) ? '(?<![A-Za-z])' : ''}${letters.join('\\s{0,2}')}${/[A-Za-z]$/.test(word) ? '(?![A-Za-z])' : ''}`
 }
 const anyOf = (words: readonly string[]) => words.map(wordSource).join('|')
-// '비타민D 검사' · '비타민D 수치 확인' · '비타민D 부족'은 주사가 아니다
-const NOT_SHOT = '(?!\\s{0,3}(?:검사|수치|결과|부족|결핍|level|lab))'
+// '비타민D3 혈액검사' · '비타민D 낮음' · '비타민D 12.3' · '비타민D 약 처방' · '피검사(비타민D)'는 주사가 아니다. '비타민D 맞고 검사' · '콘쥬란 후 검사'는 주사다.
+// 헷갈리면 주사로 보지 않는다: 그래도 적힌 날짜는 F/U로 명단에 남는다
+const LAB = '검사|수치|결과|채혈|피검|재검|level|lab'
+const NOT_SHOT_BEFORE = `(?<!(?:${LAB})[\\s:(]{0,3})`
+const NOT_SHOT_AFTER = `(?!(?:(?!후|고\\s).){0,12}?(?:${LAB}|혈액|부족|결핍|저하|낮[음은아다]|높[음은아다]|정상|(?<!예)약(?!속)|처방|복용|투약|보충|영양제|경구|캡슐)|[\\s(]{0,3}\\d{1,3}(?:\\.\\d|\\s?ng))`
+// 원본이 '아라간'과 함께 읽던 영어 이름. 화면에는 정한 이름만 보인다
+const SAME_DRUG: readonly (readonly [RegExp, string])[] = [[/아라간|아르간/, 'artrogen']]
+const withSameDrug = (words: readonly string[]) => [...words, ...SAME_DRUG.filter(([re]) => words.some((word) => re.test(word))).map(([, name]) => name)]
 
 /** 켠 주사의 차트 이름으로 만든 낱말 */
 export function wordsOf(items: readonly InjectionItem[]): ChartWords {
   const used = items.filter((item) => item.enabled && item.words.length > 0)
   return {
-    inject: used.length ? new RegExp(`(?:${anyOf(used.flatMap((item) => item.words))})${NOT_SHOT}`, 'i') : null,
-    rounds: used.filter((item) => item.times > 1).map(({ words, times, gapDays }) => ({ re: new RegExp(anyOf(words), 'i'), times, gapDays })),
+    inject: used.length ? new RegExp(`${NOT_SHOT_BEFORE}(?:${anyOf(used.flatMap((item) => item.words))})${NOT_SHOT_AFTER}`, 'i') : null,
+    names: used.map(({ words }) => new RegExp(anyOf(words), 'i')),
+    rounds: used.filter((item) => item.times > 1).map(({ words, times, gapDays }) => ({ re: new RegExp(anyOf(withSameDrug(words)), 'i'), times, gapDays })),
   }
 }

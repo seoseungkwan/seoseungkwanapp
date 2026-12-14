@@ -9,8 +9,11 @@
 - `readInjections(json | null): InjectionItem[] | null`(null 줄 → 기본값, 틀림 → null) · `checkInjections(items): { ok: true, items } | { ok: false, at, text }` · `rulesOf(items): RecallRule[]` · `wordsOf(items): ChartWords`(켠 것만)
 
 ### 2. 차트 낱말 — `followup.ts` · `nextOrder.ts`
-- `ChartWords = { inject: RegExp | null, rounds: { re, times, gapDays }[] }`, `CHART_WORDS_DEFAULT`(inject null, 지금의 아라간 · 3 · 7)
-- 낱말 글자 사이 빈칸은 있어도 된다. 영어로 시작하거나 끝나는 낱말은 다른 영어 글자에 붙으면 아니다. 바로 뒤에 검사 · 수치 · 결과 · level · lab이 오면 아니다
+- `ChartWords = { inject: RegExp | null, names: RegExp[], rounds: { re, times, gapDays }[] }`, `CHART_WORDS_DEFAULT`(inject null, 지금의 아라간 · 3 · 7)
+- 낱말 글자 사이 빈칸은 있어도 된다. 영어로 시작하거나 끝나는 낱말은 다른 영어 글자에 붙으면 아니다. 앞뒤 가까이에 검사 · 수치 · 낮음 · 약 · 처방 · 복용 · 숫자(12.3) 같은 말이 있으면 아니다(날짜는 F/U로 남는다)
+- 이름만으로 그날 놓은 기록이 되는 것은 이름과 놓았다는 말(시행 · 함 · 투여 …)뿐인 줄이다. 그 기록과 새 날짜는 같은 주사의 예정만 끝낸다(비타민D가 아라간 예정을 지우지 않는다)
+- 연골주사 이름(아라간 · 아르간)이 있으면 원본이 함께 읽던 artrogen도 회차로 읽는다
+- 92일로 다시 만든 명단에서 처음 화면에 보일 줄이 없는 분은 최근 30일만으로 본 날짜 미정을 더한다(보이던 분이 사라지지 않게)
 - `aragan(visitDate, lines, rounds?)`: 여럿이면 가장 이른 날. 근거 글 `OO 1차 → 1주뒤 2차주사 (자동)`(7로 나누어지면 주, 아니면 일)
 - `visitKind(v, words?)`: `FuNext`의 선택 칸 `visit`이 있으면 그것. `nextOrder.ts` 안쪽에서는 낱말을 빠뜨릴 수 없게 하고(필수 인자 또는 한 번에 묶은 함수), 밖으로 내는 함수만 기본값을 둔다
 - `visitOfRow`(jobs.ts)가 `visit`을 채워 고르기 · 복사 글이 같은 종류를 본다

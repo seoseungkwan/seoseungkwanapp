@@ -133,7 +133,7 @@ describe('AC-14902.2 AC-14902.3 차트 낱말', () => {
     expect(words.rounds.map(({ times, gapDays }) => [times, gapDays])).toEqual([[5, 7]])
     expect(words.inject!.test('비타민D 주세요')).toBe(true)
     expect(words.inject!.test('꺼짐')).toBe(false)
-    expect(wordsOf([])).toEqual({ inject: null, rounds: [] })
+    expect(wordsOf([])).toEqual({ inject: null, names: [], rounds: [] })
   })
 
   it('AC-14902.1 정한 것이 없을 때의 낱말은 아라간 3번 7일마다뿐이다', () => {
