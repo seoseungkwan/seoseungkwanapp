@@ -1,3 +1,4 @@
+import { toDemoTabRows, type DemoTabRow } from '@/components/shell/demoTabs'
 import { toTabAccessRows, type MenuPath, type TabAccessRow } from '@/components/shell/menu'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 
@@ -9,6 +10,8 @@ export class TabAccessError extends Error {}
 
 const READ_FAILED = '관리자만 보는 탭을 읽지 못했어요'
 const SAVE_FAILED = '관리자만 보는 탭을 저장하지 못했어요'
+const DEMO_READ_FAILED = '체험판에 보이는 탭을 읽지 못했어요'
+const DEMO_SAVE_FAILED = '체험판에 보이는 탭을 저장하지 못했어요'
 
 type Reply = { data: unknown; error: unknown }
 type Client = ReturnType<typeof supabaseBrowser>
@@ -45,4 +48,18 @@ export async function readTabAccess(): Promise<TabAccessRow[]> {
 /** rpc('set_tab_access', { p_admin_only, p_everyone }) 한 번, 저절로 다시 부르지 않는다 */
 export async function saveTabAccess(adminOnly: readonly MenuPath[], everyone: readonly MenuPath[]): Promise<void> {
   await send(SAVE_FAILED, (client) => client.rpc('set_tab_access', { p_admin_only: [...adminOnly], p_everyone: [...everyone] }))
+}
+
+// 바로 아래 칸 '체험판에 보이는 탭'(specs/demo REQ-14009, design.md 10절): 공용 표 demo_tabs와 함수 set_demo_tabs(주 관리자만). 실패는 위와 같다
+
+/** from('demo_tabs').select('path, shown') 한 번. 모양이 틀리면 빈 목록으로 보이지 않고 TabAccessError */
+export async function readDemoTabs(): Promise<DemoTabRow[]> {
+  const rows = toDemoTabRows(await send(DEMO_READ_FAILED, (client) => client.from('demo_tabs').select('path, shown')))
+  if (rows === null) throw new TabAccessError(DEMO_READ_FAILED)
+  return rows
+}
+
+/** rpc('set_demo_tabs', { p_shown, p_hidden }) 한 번, 저절로 다시 부르지 않는다 */
+export async function saveDemoTabs(shown: readonly MenuPath[], hidden: readonly MenuPath[]): Promise<void> {
+  await send(DEMO_SAVE_FAILED, (client) => client.rpc('set_demo_tabs', { p_shown: [...shown], p_hidden: [...hidden] }))
 }

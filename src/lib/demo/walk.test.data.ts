@@ -22,8 +22,10 @@ export const DEMO_PATHS_OFF: readonly string[] = [
 /** 체험에서 부르지 않거나 빈 것이 맞는 표 · 함수와 그 까닭 */
 export const DEMO_NAMES_OFF: Readonly<Record<string, string>> = {
   admins: '관리자만: 탭 켜기/끄기 설정',
-  tab_access: '관리자만: 탭 켜기/끄기 설정(체험은 모든 탭을 보인다)',
+  tab_access: '관리자만: 탭 켜기/끄기 설정(체험은 demo_tabs를 따른다)',
   set_tab_access: '관리자만',
+  demo_tabs: '관리자만: 체험판에 보이는 탭 설정(체험 틀은 서버가 읽어 준다)',
+  set_demo_tabs: '관리자만',
   admin_save_hospital_phrases: '관리자가 다른 의원을 볼 때만',
   admin_save_memo_auto: '관리자가 다른 의원을 볼 때만',
   admin_memo_auto_list: '관리자만',

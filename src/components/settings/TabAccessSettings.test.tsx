@@ -128,9 +128,9 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
     expect(boxes()).toHaveLength(15)
   })
 
-  it('AC-7707.2: 설정 화면(SettingsPage)은 데스크 계정(DeskAccounts) 바로 다음 줄, 맨 아래에 이 칸을 둔다', () => {
+  it('AC-7707.2: 설정 화면(SettingsPage)은 데스크 계정(DeskAccounts) 바로 다음 줄에 이 칸을 둔다(그 아래는 체험판에 보이는 탭 하나)', () => {
     const page = readFileSync(join(process.cwd(), 'src/components/settings/SettingsPage.tsx'), 'utf8')
-    expect(page).toMatch(/import \{ TabAccessSettings \} from '\.\/TabAccessSettings'/)
+    expect(page).toMatch(/import \{ DemoTabsSettings, TabAccessSettings \} from '\.\/TabAccessSettings'/)
     expect(page).toMatch(/<DeskAccounts \/>\n\s*<TabAccessSettings \/>\n/)
     expect(page).toMatch(/<CashFloatSetting \/>\n\s*<RevisitSetting \/>\n\s*<DeskAccounts \/>\n/)
   })

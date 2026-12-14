@@ -9,7 +9,7 @@ import { adminSavePhrases, readHospitalSettings, readRuleRows, startHospitalSett
 import { addDeskMember, listDeskMembers, removeDeskMember } from '@/lib/storage/desk'
 import { latestInstallFiles } from '@/lib/storage/installFiles'
 import { readRuleBadges } from '@/lib/storage/ruleChanges'
-import { readTabAccess, readTabOwner, saveTabAccess } from '@/lib/storage/tabAccess'
+import { readDemoTabs, readTabAccess, readTabOwner, saveDemoTabs, saveTabAccess } from '@/lib/storage/tabAccess'
 import { loadRevisitSettings } from '@/lib/storage/revisitSettings'
 import { loadCashFloatSetting, saveCashFloatSetting } from '@/lib/storage/worklogSettings'
 import type { ClinicProfile } from '@/types/clinicProfile'
@@ -77,7 +77,7 @@ vi.mock('@/lib/storage/desk', async (importOriginal) => ({
   addDeskMember: vi.fn(),
   removeDeskMember: vi.fn(),
 }))
-vi.mock('@/lib/storage/tabAccess', () => ({ readTabOwner: vi.fn(), readTabAccess: vi.fn(), saveTabAccess: vi.fn() }))
+vi.mock('@/lib/storage/tabAccess', () => ({ readTabOwner: vi.fn(), readTabAccess: vi.fn(), saveTabAccess: vi.fn(), readDemoTabs: vi.fn(), saveDemoTabs: vi.fn() }))
 // 켜졌을 때 '리비짓' 칸 안의 '리비짓 넣기'(revisit-sync RevisitSync) · 꼬리표 화면(RevisitTags) 흉내: 넣기는 보는 중 값(useReadOnly)을 적고
 // 받은 꼬리표 자리 함수를 지어낸 값(붙은 분 수 없음)으로 부른다. 꼬리표 화면은 받은 props를 적는다(저장 층 · 통로에 붙지 않음)
 const revisitParts = vi.hoisted(() => ({ tags: vi.fn() }))
@@ -138,7 +138,7 @@ const PROFILE: ClinicProfile = {
 }
 const CREATED = '2026-11-17T01:00:00.000Z'
 const DESK_EMAIL = 'desk1@fake.test'
-const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess, adminSavePhrases]
+const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess, saveDemoTabs, adminSavePhrases]
 /** 병원 문구 칸 밖에서 보는 중에도 눌리는 단추(읽기, 첫 화면): 없다 — 설치 파일 칸은 [자료실 열기] 링크 하나다(library AC-8109.1). 병원 문구 묶음 단추는 탭(role=tab)이다 */
 const READ_BUTTONS: string[] = []
 const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
@@ -157,6 +157,7 @@ beforeEach(() => {
   vi.mocked(listDeskMembers).mockResolvedValue([{ id: 'd-1', email: DESK_EMAIL, addedAt: CREATED, signedInAt: CREATED }])
   vi.mocked(readTabOwner).mockResolvedValue(true)
   vi.mocked(readTabAccess).mockResolvedValue([])
+  vi.mocked(readDemoTabs).mockResolvedValue([])
 })
 afterEach(() => {
   cleanup()
@@ -207,10 +208,12 @@ describe('AC-8011.3: 보는 중 설정', () => {
     expect(latestInstallFiles).not.toHaveBeenCalled()
   })
 
-  it("AC-8011.3: '관리자만 보는 탭' 칸을 그리지 않고 주 관리자 확인도 부르지 않는다", async () => {
+  it("AC-8011.3 · AC-14009.3: '관리자만 보는 탭' · '체험판에 보이는 탭' 칸을 그리지 않고 주 관리자 확인도 부르지 않는다", async () => {
     await open(VIEWING)
     expect(screen.queryByRole('region', { name: '관리자만 보는 탭' })).toBeNull()
     expect(screen.queryByText('관리자만 보는 탭')).toBeNull()
+    expect(screen.queryByText('체험판에 보이는 탭')).toBeNull()
+    expect(readDemoTabs).not.toHaveBeenCalled()
     expect(readTabOwner).not.toHaveBeenCalled()
     expect(readTabAccess).not.toHaveBeenCalled()
   })
