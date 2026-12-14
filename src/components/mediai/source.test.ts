@@ -88,6 +88,13 @@ describe('MediAi 탭 소스', () => {
       expect(SOURCES.filter((rel) => rel !== useAsk && importsOf(rel).some((from) => /stats\/answer$/.test(from)))).toEqual([])
     })
 
+    it('AC-13604.4: 처방별 상병의 표와 점검 Worker(dx/answer)도 useAsk가 import()로만 부르고, 처음 받는 묶음에는 질문 읽기만 있다', () => {
+      const useAsk = 'src/components/mediai/useAsk.ts'
+      expect(code(useAsk)).toMatch(/\bimport\(\s*'\.\/dx\/answer'\s*\)/)
+      expect(SOURCES.filter((rel) => rel !== useAsk && importsOf(rel).some((from) => /dx\/answer$/.test(from)))).toEqual([])
+      expect(first.filter((rel) => /^src\/(?:components\/mediai\/dx|workers\/(?:sam|precheck)|lib\/precheck)/.test(rel))).toEqual(['src/components/mediai/dx/read.ts'])
+    })
+
     it('AC-13505.3: 화면이 처음 받는 묶음에 통계 읽기 · 맞추기 · 카드 모델이 없고, 질문 읽기는 가벼운 제목 목록만 쓴다', () => {
       for (const rel of ['useAsk.ts', 'stats/read.ts', 'stats/words.ts']) expect(first).toContain(`src/components/mediai/${rel}`)
       expect(first.filter((rel) => rel.startsWith('src/components/mediai/stats/'))).toEqual(['src/components/mediai/stats/read.ts', 'src/components/mediai/stats/words.ts'])

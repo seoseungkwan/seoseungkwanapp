@@ -9,6 +9,7 @@ import { ask, dropQuestion, leaveQuestion, listSections, MediaiError, readMine, 
 import { loadNumbers } from '@/lib/storage/mediaiNumbers'
 import type { Mine, Section, TopTitle, Verdict } from '@/types/mediai'
 import { AskView } from './AskView'
+import { createDxBook } from './dx/answer'
 import { createAnswer } from './stats/answer'
 import type { StatsAsk, Told } from './stats/types'
 
@@ -28,6 +29,8 @@ vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn() }))
 vi.mock('@/lib/storage/mediaiNumbers', () => ({ loadNumbers: vi.fn() }))
 // 병원 자료를 읽고 셈하는 쪽은 stats/answer.test.ts가 본다. 여기서는 무엇을 물었는지와 답을 어떻게 보이는지만 본다
 vi.mock('./stats/answer', () => ({ createAnswer: vi.fn() }))
+// 처방별 상병 표와 점검 Worker는 dx/answer.test.ts가 본다
+vi.mock('./dx/answer', () => ({ createDxBook: vi.fn() }))
 
 const DOC = { docId: 'd1', docName: '데스크 업무 메뉴얼.hwp' }
 const REFUND: Section = { ...DOC, id: 's1', title: '수납과 환불', body: '환불은 카드로 결제했으면 같은 카드로 취소한다.\n5만 원이 넘으면 실장 확인을 받고 한다.' }
@@ -96,7 +99,7 @@ const papers = () => within(paper()).getAllByRole('heading', { level: 3 }).map((
 const marks = () => Array.from(paper().querySelectorAll('mark')).map((m) => m.textContent)
 const button = (name: string) => screen.getByRole('button', { name })
 
-async function show(isAdmin = false, hidden: readonly '/stats'[] = []) {
+async function show(isAdmin = false, hidden: readonly ('/stats' | '/claim')[] = []) {
   const view = render(
     <HiddenTabsProvider hidden={hidden}>
       <AskView isAdmin={isAdmin} hospitalName="하이튼튼의원" onPower={onPower} />
@@ -981,5 +984,163 @@ describe('AC-13505: 통계 89개와 인사', () => {
     cleanup()
     await show()
     expect(screen.getByText(`병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요.${REST}`)).toBeTruthy()
+  })
+})
+
+describe('AC-13604: 처방별 상병 묻기', () => {
+  const Q_TPI = 'TPI 상병 뭐 있어야 해'
+  const TPI = '통증유발점 주사에 맞는 상병이에요. 이 가운데 하나는 있어야 해요.\n· M791 근통\n환자에게 실제로 있는 상병일 때만 넣어 주세요.'
+  const FROM = '찾은 곳 SAM점검 ‘처방별 상병’'
+  const DX_FAILED = '처방별 상병 표를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
+  const book = { find: vi.fn<(word: string) => Promise<string>>(), close: vi.fn() }
+  const create = vi.mocked(createDxBook)
+  const statsAnswer = vi.mocked(createAnswer)
+  async function putDx(text: string) {
+    await put(text)
+    await act(() => vi.dynamicImportSettled())
+    await flush()
+  }
+  const quiet = () => {
+    for (const call of [send, mine, sections, dropQuestion, onPower, numbers, statsAnswer]) expect(call).not.toHaveBeenCalled()
+  }
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-13T03:00:00Z'))
+    mine.mockResolvedValue(waiting(0, false)) // AI 컴퓨터는 꺼져 있다
+    create.mockReturnValue(book)
+    book.find.mockResolvedValue(TPI)
+  })
+
+  it.each([
+    ['관리자', true, []],
+    ['원장 계정', false, []],
+    ['통계 탭이 숨겨진 원장 계정', false, ['/stats']],
+  ] as const)('AC-13604.1: %s — 질문을 보내지 않고 AI 컴퓨터가 꺼져 있어도 답하며 찾은 곳이 SAM점검이다', async (_, isAdmin, hidden) => {
+    await show(isAdmin, hidden)
+    await putDx(`  ${Q_TPI}  `)
+    expect(book.find.mock.calls).toEqual([['TPI']])
+    expect(flow().textContent).toBe(`${Q_TPI}${TPI}${FROM}`)
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+    expect(box().value).toBe('')
+    await wait(200_000)
+    expect(book.find).toHaveBeenCalledTimes(1)
+    quiet()
+  })
+
+  it('AC-13604.1: 거꾸로 묻거나 처방을 안 적었으면 정해 둔 글이고 표를 불러오지 않으며 찾은 곳도 없다', async () => {
+    await show(true)
+    await putDx('S83이면 어떤 처방 넣어')
+    expect(flow().textContent).toBe('S83이면 어떤 처방 넣어상병을 보고 처방을 권해 드리지는 않아요. 처방 이름으로 물으면 있어야 할 상병을 알려 드려요. 예: 도수치료 상병 뭐 있어야 해')
+    await putDx('상병 뭐 있어야 해')
+    expect(flow().textContent).toBe('상병 뭐 있어야 해어느 처방인지 함께 적어 주세요. 예: 도수치료 상병 뭐 있어야 해')
+    expect(create).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it('AC-13604.1: 통계로도 읽히는 글(재방문 상병)은 처방별 상병이 먼저다', async () => {
+    await show(true)
+    await putDx('재방문 상병 알려줘')
+    expect(book.find.mock.calls).toEqual([['재방문']])
+    quiet()
+  })
+
+  it('AC-13604.1: 병원 목록을 못 읽어도 답한다', async () => {
+    clinics.mockReset().mockRejectedValue(new Error('목록'))
+    await show(true)
+    await putDx('도수치료 상병 알려줘')
+    expect(book.find.mock.calls).toEqual([['도수치료']])
+    expect(flow().textContent).toContain(TPI)
+    quiet()
+  })
+
+  it('AC-13604.1: 답은 글자로만 그린다', async () => {
+    book.find.mockResolvedValue('<img src=x onerror=alert(1)>에 맞는 상병이에요.\n· <b>M17</b> 무릎관절증')
+    await show()
+    await putDx(Q_TPI)
+    expect(flow().textContent).toContain('· <b>M17</b> 무릎관절증')
+    expect(document.querySelector('img, b')).toBeNull()
+  })
+
+  it('AC-13604.1: 숫자 · 통계 · 메뉴얼 질문과 자주 묻는 것은 지금 길 그대로고, 개인정보 모양은 먼저 막는다', async () => {
+    const told: Told = { text: '하이튼튼의원 · 11월 1일 ~ 11월 30일\n요일별 내원', found: '통계 탭 ‘요일별 내원’' }
+    statsAnswer.mockReturnValue(async () => told)
+    vi.mocked(topTitles).mockResolvedValue([{ id: 's1', title: Q_TPI }])
+    await show(true)
+    await putDx(Q_NEW)
+    expect(flow().textContent).toContain('신환 9명')
+    await putDx('지난달 요일별 내원')
+    expect(flow().textContent).toContain(told.text)
+    expect(send).not.toHaveBeenCalled()
+    const manual = ['상병 코드 어떻게 입력해', '진단서 얼마야', '도수치료 얼마야', '주상병이 뭐야', Q]
+    for (const text of manual) await putDx(text)
+    fireEvent.click(button(Q_TPI))
+    await flush()
+    expect(send.mock.calls).toEqual([...manual.map((text) => [text, false]), [Q_TPI, true]])
+    await putDx(`010-0000-0000 ${Q_TPI}`)
+    expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it.each([Q_TPI, 'S83이면 어떤 처방 넣어', '도수치료 상병 알려줘', 'MM131 상병'])('AC-13604.2: 청구 탭이 가려진 계정이면 지금처럼 메뉴얼로 간다(%s)', async (text) => {
+    await show(false, ['/claim'])
+    await putDx(text)
+    expect(send.mock.calls).toEqual([[text, false]])
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['표를 못 불러오거나 30초가 넘음', () => book.find.mockRejectedValueOnce(new Error('표')), 1],
+    ['답하는 코드를 못 불러옴', () => create.mockImplementationOnce(() => {
+      throw new Error('불러오기')
+    }), 2],
+  ])('AC-13604.3: %s — 실패 글을 보이고 질문을 되돌리며, 다시 누르면 답한다', async (_, fail, times) => {
+    fail()
+    await show()
+    await putDx(Q_TPI)
+    expect(flow().textContent).toBe(`${Q_TPI}${DX_FAILED}`)
+    expect(box().value).toBe(Q_TPI)
+    await wait(100_000)
+    await putDx(Q_TPI)
+    expect(flow().textContent).toBe(`${Q_TPI}${TPI}${FROM}`)
+    expect(create).toHaveBeenCalledTimes(times)
+    quiet()
+  })
+
+  it('AC-13604.4: 표와 Worker는 처음 물을 때 하나만 만들고, 떠나면 닫는다', async () => {
+    const { unmount } = await show()
+    await act(() => vi.dynamicImportSettled())
+    expect(create).not.toHaveBeenCalled()
+    await putDx(Q_TPI)
+    await putDx('관절 MRI 상병은')
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(book.find.mock.calls).toEqual([['TPI'], ['관절 MRI']])
+    expect(book.close).not.toHaveBeenCalled()
+    unmount()
+    expect(book.close).toHaveBeenCalledTimes(1)
+    quiet()
+  })
+
+  it('AC-13604.4: 불러오는 사이 떠나면 Worker를 만들지 않는다', async () => {
+    const { unmount } = await show()
+    fireEvent.change(box(), { target: { value: Q_TPI } })
+    fireEvent.submit(box().form!)
+    unmount()
+    await act(() => vi.dynamicImportSettled())
+    await flush()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('AC-13604.4: 기다리는 중 새로 물으면 늦은 답은 버리고 표는 그대로 쓴다', async () => {
+    const late = deferred<string>()
+    book.find.mockReturnValueOnce(late.promise)
+    await show()
+    await putDx(Q_TPI)
+    expect(flow().textContent).toBe(`${Q_TPI}${LOOKING}`)
+    book.find.mockResolvedValue('관절 MRI 글')
+    await putDx('관절 MRI 상병은')
+    await act(async () => late.resolve(TPI))
+    expect(flow().textContent).toBe(`관절 MRI 상병은관절 MRI 글${FROM}`)
+    expect(book.close).not.toHaveBeenCalled()
   })
 })

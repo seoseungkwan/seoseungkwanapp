@@ -3,7 +3,7 @@ import type { ReadProblem } from '@/lib/mediai/read/types'
 import { MediaiError, type MediaiErrorCode } from '@/lib/storage/mediai'
 import type { ErrorCode } from '@/types/errors'
 
-// MediAi 탭의 화면 글 한 곳(specs/mediai · specs/mediai-numbers · specs/mediai-stats requirements.md '화면 글자'). 글을 바꾸려면 명세부터 바꾼다.
+// MediAi 탭의 화면 글 한 곳(specs/mediai · specs/mediai-numbers · specs/mediai-stats · specs/mediai-dx requirements.md '화면 글자'). 글을 바꾸려면 명세부터 바꾼다.
 // 저장 · 묻기 실패 글은 lib/errors.ts의 '무엇이 · 어떻게'를 한 줄로 이은 것이다
 
 /** 답이 나오기까지 걸리는 시간(초). 정확도 시험(design.md 8절)에서 잰 값으로 바꾼다 */
@@ -18,6 +18,8 @@ export const errorLine = (error: unknown, fallback: MediaiErrorCode) => line(err
 
 /** 병원 숫자를 못 읽음 */
 export const NUMBERS_FAILED = line('E-MEDIAI-NUMBERS')
+/** SAM점검의 처방별 상병 표를 못 부름 */
+export const DX_FAILED = '처방별 상병 표를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
 export const READ_FAILED = `${errorInfo('E-MEDIAI-READ').what}.`
 export const AGAIN = '다시 불러오기'
 export const READING = '읽는 중이에요'
@@ -41,6 +43,7 @@ export const ASK = {
   paperBefore: '물어보면 여기에 메뉴얼 원문이 보여요.',
   paperNone: '맞는 내용을 찾지 못했어요.',
   numbersFrom: '통계에 저장된 숫자',
+  dxFrom: 'SAM점검 ‘처방별 상병’',
   numbersHidden: '병원 숫자는 관리자만 물어볼 수 있어요.',
   putFirst: ' 메뉴얼 관리에서 넣어 주세요.',
 } as const
