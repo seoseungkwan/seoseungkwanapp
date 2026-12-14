@@ -242,3 +242,26 @@ describe('AC-13401.5: 읽은 날짜 말만 가린다', () => {
     expect(findDays('12월 5일까지 환자', TODAY).rest).toBe('|||||||| 환자')
   })
 })
+
+describe('AC-13502.1: 최근 N…', () => {
+  const recent = (text: string) => findDays(text, TODAY).recent
+
+  it.each([
+    ['최근 7일 신환', { n: 7, unit: 'day' }],
+    ['최근 7일간 신환', { n: 7, unit: 'day' }],
+    ['최근30일 신환', { n: 30, unit: 'day' }],
+    ['최근 일주일 신환', { n: 1, unit: 'week' }],
+    ['최근 5주 신환', { n: 5, unit: 'week' }],
+    ['최근 한 달 신환', { n: 1, unit: 'month' }],
+    ['최근 세 달 신환', { n: 3, unit: 'month' }],
+    ['최근 3개월 신환', { n: 3, unit: 'month' }],
+    ['최근 12달 신환', { n: 12, unit: 'month' }],
+    ['최근 1년 신환', { n: 1, unit: 'year' }],
+  ])('AC-13502.1: 최근이라고 적은 길이를 함께 돌려준다 — %s', (text, want) => {
+    expect(recent(text)).toEqual(want)
+  })
+
+  it.each(['지난 7일간 신환', '지난 3개월 신환', '지난달 신환', '12월 5일부터 12월 11일까지 신환', '최근 7일부터 어제까지 신환', '최근 7일 어제까지 신환', '최근 7일 지난달 신환', '최근 신환', '신환', '최근 2년 신환'])('AC-13502.1: 그 밖은 null이다 — %s', (text) => {
+    expect(recent(text)).toBeNull()
+  })
+})

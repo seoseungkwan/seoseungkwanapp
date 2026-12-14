@@ -11,18 +11,24 @@ import type { NoteWords } from './types'
 // 새 날짜 셈을 만들지 않고 통계 탭 함수(boardPeriod · wantOf · statsRange · rangeOf)만 부른다 — 늘 '저장본으로 그릴 때'의 범위라
 // 최근 12달 · 올해 누적은 지난달 말일에서 끊긴다. 매출을 세는 끝 날도 같은 날이다(저장본이 없는 의원 · 의사랑 의원도 같음)
 
+/** 의원 비교 화면이 고르는 기간 */
 export type Span = { kind: 'month'; month: string } | { kind: 'q7d' | 'q30d' | 'q90d' | 'q12m' | 'ytd' }
+/** 날짜를 직접 적은 기간까지(통계 탭 '직접 고르기'와 같은 기간). MediAi 통계 묻기(spec mediai-stats)만 만들고 의원 비교 화면은 만들지 않는다 */
+export type AnySpan = Span | { kind: 'range'; from: string; to: string }
 
-// 달은 '지난달'도 달 열쇠로 부른다(이름이 '2026년 11월'이 되게)
-const pickOf = (span: Span): PeriodPick => ({ key: (span.kind === 'month' ? monthPeriodKey(span.month) : span.kind) as Exclude<BoardPeriodKey, 'custom'> })
+function pickOf(span: AnySpan): PeriodPick {
+  if (span.kind === 'range') return { key: 'custom', from: span.from, to: span.to }
+  // 달은 '지난달'도 달 열쇠로 부른다(이름이 '2026년 11월'이 되게)
+  return { key: span.kind === 'month' ? (monthPeriodKey(span.month) as Exclude<BoardPeriodKey, 'custom'>) : span.kind }
+}
 
 /** 고른 기간 → 통계 탭이 저장본으로 그릴 때의 기간(범위 · 앞 기간 · 이름) */
-export function comparePeriod(span: Span, today: string): BoardPeriod {
+export function comparePeriod(span: AnySpan, today: string): BoardPeriod {
   return boardPeriod(pickOf(span), { today, savedAt: today })
 }
 
-/** 고른 기간 → 읽을 저장본 열쇠(옛 달이면 old) */
-export function compareWant(span: Span, today: string): SnapshotWant {
+/** 고른 기간 → 읽을 저장본 열쇠(옛 달이면 old, 직접 적은 날짜면 custom = 저장본 없음) */
+export function compareWant(span: AnySpan, today: string): SnapshotWant {
   return wantOf(pickOf(span), today)
 }
 
@@ -30,21 +36,23 @@ const QUICK: Readonly<Record<'q7d' | 'q30d' | 'q90d' | 'q12m', StatsPeriod>> = {
 
 /**
  * 매출 · 코드 매출을 세는 범위와 끝 날. 끝 날은 날 숫자를 세는 범위의 끝 그대로다:
- * 한 달 = 그 달 말일 · 7 · 30 · 90일 = 어제 · 최근 12달 · 올해 누적 = 지난달 말일(통계 탭 매출 카드는 어제까지라 비교에서만 당긴다)
+ * 한 달 = 그 달 말일 · 7 · 30 · 90일 = 어제 · 최근 12달 · 올해 누적 = 지난달 말일(통계 탭 매출 카드는 어제까지라 비교에서만 당긴다) · 직접 적은 날짜 = 그 끝 날
  */
-export function compareRange(span: Span, today: string): { range: StatsRange; lastDay: string } {
+export function compareRange(span: AnySpan, today: string): { range: StatsRange; lastDay: string } {
   const { from, to } = comparePeriod(span, today).range
   const range =
     span.kind === 'month'
       ? rangeOf(today, { kind: 'month', unit: 'day', month: span.month }, false)
       : span.kind === 'ytd'
         ? rangeOf(today, { kind: 'custom', unit: 'month', from, to }, false)
-        : statsRange(today, QUICK[span.kind])
+        : span.kind === 'range'
+          ? rangeOf(today, { kind: 'custom', unit: 'day', from, to }, false)
+          : statsRange(today, QUICK[span.kind])
   return { range, lastDay: to }
 }
 
 /** 늦은 저장본: 고른 기간 저장본의 끝 날이 고른 기간의 끝보다 이르다. 저장본이 없으면(null) 늦음이 아니라 빈칸이다 */
-export function isLate(savedEnd: string | null, span: Span, today: string): boolean {
+export function isLate(savedEnd: string | null, span: AnySpan, today: string): boolean {
   return savedEnd !== null && savedEnd < comparePeriod(span, today).range.to
 }
 
@@ -54,7 +62,7 @@ export function isMonthsLate(monthsEnd: string | null, today: string): boolean {
 }
 
 /** 옛 달: 이번 달 −11보다 앞 달(저장본 열쇠 고리에 없음) */
-export function isOldMonth(span: Span, today: string): boolean {
+export function isOldMonth(span: AnySpan, today: string): boolean {
   return span.kind === 'month' && span.month < ringMonths(today)[0]!
 }
 
@@ -77,7 +85,7 @@ export function spanText(range: DateRange, withYear = false): string {
 }
 
 /** 고른 기간의 날짜 글(고르기 아래 줄). 최근 12달 · 올해 누적은 첫 날짜에 해를 붙인다 */
-export function spanDates(span: Span, today: string): string {
+export function spanDates(span: AnySpan, today: string): string {
   return spanText(comparePeriod(span, today).range, span.kind === 'q12m' || span.kind === 'ytd')
 }
 
@@ -90,7 +98,7 @@ export function oldTablesMonth(span: Span, today: string): { month: string; fixe
  * 목표(c85)를 보는 달: 고른 기간이 딱 끝난 한 달이면 그 달(최근 30일 · 올해 누적이 한 달과 겹치는 날도), 다른 기간이면 오늘이 든 달.
  * 통계 탭 모으기(collect/summary.ts finishedMonth)가 그 달 결과를 내는 규칙과 같다(design.md §6-6)
  */
-export function goalMonth(span: Span, today: string): string {
+export function goalMonth(span: AnySpan, today: string): string {
   const { from, to } = comparePeriod(span, today).range
   const month = monthOf(from)
   const whole = monthRange(month)
@@ -98,7 +106,7 @@ export function goalMonth(span: Span, today: string): string {
 }
 
 /** 카드 작은 글에 넣는 말: 지난달 · 지지난달(오늘 기준), 목표를 보는 달, 앞 기간 이름 */
-export function noteWords(span: Span, today: string): NoteWords {
+export function noteWords(span: AnySpan, today: string): NoteWords {
   const now = monthOf(today)
   const name = (month: string) => `${monthNumber(month)}월`
   return {

@@ -23,9 +23,9 @@ import { REVENUE_DAY_KEYS, type RevenueCodeTotal, type RevenueMonthCode, type Sa
 import type { RxCond, StatsRxGroup } from '@/types/rxGroups'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import { DEFAULT_PAY_ITEMS, EMPLOYMENTS, INCENTIVE_METHODS, SAT_ROTATIONS, STAFF_JOBS, type DayChange, type IncentiveEntry, type Leave, type PayItem, type PayLine, type StaffMember, type WeekPlan } from '@/types/staff'
-import type { AdCost, DoctorGoal, GroupGoal } from '@/types/statsBoard'
+import type { AdCost, DoctorGoal, GroupGoal, PeerMedian } from '@/types/statsBoard'
 import { SUNAP_TOTAL_KEYS } from '@/types/sunap'
-import { comparePeriod, compareRange, compareWant, goalMonth, type Span } from './period'
+import { comparePeriod, compareRange, compareWant, goalMonth, type AnySpan } from './period'
 import type { ReadStep } from './plan'
 import type { CompareHospital, CompareSource, HospitalState, RxPickRow } from './types'
 
@@ -43,7 +43,8 @@ export type CompareParts = {
   rows: ReadonlyMap<ReadStep, readonly unknown[]>
   saved: ReadonlyMap<ReadStep, readonly SavedSnapshotRow[]>
 }
-type Ask = { hospital: CompareHospital; parts: CompareParts; span: Span; today: string }
+/** peers = 비슷한 병원 가운데값(c92). 의원 비교 화면은 주지 않는다(셈하지 않음) — MediAi 통계 묻기가 자기 병원일 때만 준다 */
+type Ask = { hospital: CompareHospital; parts: CompareParts; span: AnySpan; today: string; peers?: PeerMedian[] | null }
 
 type Row = Record<string, unknown>
 type TableStep = Exclude<ReadStep, { fn: 'snapshot' }>
@@ -120,7 +121,7 @@ function boardOf(pieces: readonly { names: boolean; rows: readonly SavedSnapshot
 type Saved = Pick<CompareSource, 'saved' | 'savedEnd' | 'monthsEnd'> & Pick<BoardSourceParts, 'bit' | 'checks' | 'lines' | 'totals' | 'months'> & { savedAt: string | null }
 const NO_SAVED: Omit<Saved, 'saved'> = { savedEnd: null, savedAt: null, monthsEnd: null, bit: null, checks: null, lines: null, totals: null, months: {} }
 
-function savedOf(parts: CompareParts, span: Span, today: string): Saved {
+function savedOf(parts: CompareParts, span: AnySpan, today: string): Saved {
   const steps = [...parts.saved].flatMap(([step, rows]) => (step.fn === 'snapshot' ? [{ step, rows }] : []))
   const want = compareWant(span, today)
   const ofPeriod = steps.filter(({ step }) => step.key !== 'months')
@@ -252,7 +253,7 @@ function goalOf(rows: readonly Row[], month: string): Goal {
  * 목표(design.md §6-6). 끝난 달을 보면 오늘을 그 달 말일로 두어 그 달 결과가 나오게 한다 — 하루 매출 창도 그 날 앞 56일이다
  * (모으기가 'goals.today 앞 56일은 다 읽었다'고 보아, 오늘 창을 넣으면 안 읽은 날이 0원이 된다)
  */
-function goalsOf(tables: Tables, sales: readonly SavedRevenueDay[], span: Span, today: string): StatsGoalsShown | null {
+function goalsOf(tables: Tables, sales: readonly SavedRevenueDay[], span: AnySpan, today: string): StatsGoalsShown | null {
   if (!tables.has('stats_goals')) return null
   const month = goalMonth(span, today)
   const at = month === monthOf(today) ? today : monthRange(month).to
@@ -362,7 +363,7 @@ const picksOf = (rows: readonly Row[]): RxPickRow[] => rows.flatMap(({ code, nam
 
 // ── 의원 하나 ────────────────────────────────────────────────
 
-function build({ hospital, parts, span, today }: Ask): { source: CompareSource; sales: SavedRevenueDay[] } {
+function build({ hospital, parts, span, today, peers = null }: Ask): { source: CompareSource; sales: SavedRevenueDay[] } {
   const tables = tablesOf(parts)
   const { range, lastDay } = compareRange(span, today)
   const kind = tables.of('clinic_emr').find((row) => 'emr' in row)?.emr
@@ -408,7 +409,7 @@ function build({ hospital, parts, span, today }: Ask): { source: CompareSource; 
       helperVersion: null, // 관리자 '보는 의원'과 같다. 옛 도우미는 카드마다 '아는 답인지'로 드러난다
     },
     {
-      server: { adCosts: adCostsOf(tables.of('ad_costs')), doctorGoals: doctorGoalsOf(tables.of('doctor_goals')), groupGoals: groupGoalsOf(tables.of('group_goals')), peers: null },
+      server: { adCosts: adCostsOf(tables.of('ad_costs')), doctorGoals: doctorGoalsOf(tables.of('doctor_goals')), groupGoals: groupGoalsOf(tables.of('group_goals')), peers },
       staff: tables.has('staff_pay') ? staffMonths([], payLines(tables.of('staff_pay')).filter((line) => inBoth(line.month)), payItems(tables.of('staff_settings'))) : null,
       schedule: scheduleOf(tables),
       inventory: tables.has('material_costs') ? inventoryOf(tables.of('material_costs')) : null,

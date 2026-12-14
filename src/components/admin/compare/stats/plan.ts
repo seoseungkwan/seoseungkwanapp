@@ -5,7 +5,7 @@ import type { CompareRowKind, SnapshotPartName } from '@/lib/storage/compareRows
 import type { DateRange } from '@/types/dates'
 import type { SnapshotKey } from '@/types/snapshot'
 import type { BoardTabId } from '@/types/statsBoard'
-import { comparePeriod, compareRange, compareWant, goalMonth, type Span } from './period'
+import { comparePeriod, compareRange, compareWant, goalMonth, type AnySpan } from './period'
 
 // 의원 비교 '통계 나란히 보기' — 탭마다 읽을 것 목록(spec compare-all design.md §5). 순수 함수다(네트워크 없음).
 // 읽기 하나 = 기억 열쇠 하나(id): 저장본은 '기간 열쇠 · 조각 하나', 나머지는 '함수 · 종류 · 날 범위'. 같은 뜻의 읽기는 탭 · 기간이 달라도 id가 같아야
@@ -77,8 +77,28 @@ function seasonBefore(today: string, read: DateRange, both: DateRange): DateRang
   return covered ? [] : [month]
 }
 
-/** 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 저장본 · 처방 줄을 뺀다 */
-export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadStep[] {
+/** range에서 이미 읽는 날들을 뺀 나머지(빈 범위는 세지 않는다) */
+function unread(range: DateRange, read: readonly DateRange[]): DateRange[] {
+  let left = [range]
+  for (const done of read.filter(({ from, to }) => from <= to)) {
+    left = left.flatMap((one) =>
+      one.to < done.from || done.to < one.from
+        ? [one]
+        : [
+            { from: one.from, to: addDays(done.from, -1) },
+            { from: addDays(done.to, 1), to: one.to },
+          ].filter(({ from, to }) => from <= to),
+    )
+  }
+  return left
+}
+
+/**
+ * 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 저장본 · 처방 줄을 뺀다.
+ * yoy = 작년 같은 때와 견줄 때(spec mediai-stats design.md 4절): 작년 쪽에서 아직 안 읽는 날의 날 숫자 · 매출을 더 읽는다.
+ * 의원 비교 화면은 주지 않는다 — 1월 · 2월이나 옛 달이면 작년 쪽이 작년 1월 1일보다 앞이라, 안 읽으면 반쪽 숫자가 된다
+ */
+export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy = false }: { yoy?: boolean } = {}): ReadStep[] {
   const period = comparePeriod(span, today)
   const { lastDay } = compareRange(span, today)
   const want = compareWant(span, today)
@@ -90,6 +110,7 @@ export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadSte
   const key = want.kind === 'key' ? want.key : null
   const ofKey = (...parts: SnapshotPartName[]) => (key === null ? [] : parts.map((part) => snapshot(key, part)))
   const groupDays = chunks(both).map((range) => compare('day_groups', range))
+  const season = tab === 'ops' ? seasonBefore(today, base, both) : []
   const codeTotals = chunks({ from: period.range.from, to: lastDay }).map((range) => admin('sales_code_totals', range))
 
   const common: ReadStep[] = [
@@ -155,7 +176,7 @@ export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadSte
       case 'ops':
         return [
           ...ofKey('board:ops'),
-          ...seasonBefore(today, base, both).map((range) => compare('day_lite', range)),
+          ...season.map((range) => compare('day_lite', range)),
           snapshot('months', 'board:ops'),
           compare('appt_days', calendarSpan(today)),
           admin('staff_members', still),
@@ -164,7 +185,15 @@ export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadSte
         ]
     }
   }
-  return [...common, ...own()].filter((step) => step.fn === 'snapshot' || diffDays(step.from, step.to) >= 0)
+  const lastYear = yoy ? period.yoy : null
+  const yearAgo: ReadStep[] =
+    lastYear === null
+      ? []
+      : [
+          ...unread(lastYear, [base, before, ...season]).flatMap((range) => chunks(range, LITE_DAYS)).map((range) => compare('day_lite', range)),
+          ...unread(lastYear, [base, before]).flatMap((range) => chunks(range)).map((range) => admin('sales_days', range)),
+        ]
+  return [...common, ...own(), ...yearAgo].filter((step) => step.fn === 'snapshot' || diffDays(step.from, step.to) >= 0)
 }
 
 /** 의사랑 의원이 부르지 않는 줄 종류(처방 줄이 없다) */
