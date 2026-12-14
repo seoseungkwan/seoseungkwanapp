@@ -1,12 +1,18 @@
 {
   "status": "approved",
   "feature": "patients-keep-next",
-  "approved_at": "2026-12-14T11:35:48Z",
+  "approved_at": "2026-12-14T11:53:47Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "b90374840288d68a26ca244b2a67355fd50e99d5a2b7997323dcb954cf0792ce",
+  "spec_sha256": "e283031eb3010a90fd71eb5d596363a0f3676bf93054130364d1dd3e419273a7",
   "scope": [
     "src/lib/patients/followup.ts",
-    "src/lib/patients/followupKeep.test.ts"
+    "src/lib/patients/followupKeep.test.ts",
+    "src/lib/patients/nextOrder.test.ts",
+    "src/lib/patients/nextOrder.ts",
+    "src/workers/patients/handler.test.ts",
+    "src/workers/patients/jobs.test.ts",
+    "src/workers/patients/jobs.ts",
+    "src/workers/patients/jobsOrders.test.ts"
   ]
 }

@@ -1,6 +1,7 @@
 import { addDays, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isRecord } from '@/lib/bridge/protocol'
 import { baseDate, passFilters, pasteRows, phoneColumn, phoneOf, preparePhones, prepareSchedule, scheduleRows, undecidedRows, visitKind } from '@/lib/patients/followup'
+import { pickOrders } from '@/lib/patients/nextOrder'
 import { lapsedPaste, lapsedView } from '@/lib/patients/lapsed'
 import { ingestRecall, prepareRx, recallCompute, recallCopyLines, recallCoverage, recallPhones, recallSelect, recallStatus, validateHistory } from '@/lib/patients/recall'
 import type { RecallItem, RecallRule } from '@/lib/patients/recall'
@@ -270,11 +271,12 @@ export function followupPhones(pieces: readonly TargetsTables[]): Record<string,
 
 export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, today: string): FollowupView {
   const read = { from: addDays(today, 1 - FOLLOWUP_DAYS), to: today }
-  const { visits, latest } = scheduleOf(joinTables(pieces.map((piece) => piece.chart)))
+  const { visits } = scheduleOf(joinTables(pieces.map((piece) => piece.chart)))
+  const orders = pickOrders(visits, today) // 마지막 내원만이 아니라 차트 전체에서 남은 예정(specs/patients-keep-next)
   const phones = preparePhones(joinTables(pieces.map((piece) => piece.rx)), true)
   const base = baseDate(visits)
   // 고르기는 화면 값으로 filterFollowup이 한다. 보기 모양에는 조건부·지난 예정까지 다 둔다(건수는 고르기와 상관없이 센다)
-  const rows = scheduleRows(latest, { includeCond: true, includePast: true, base }).map((v): FollowupRow => {
+  const rows = scheduleRows(orders.dated, { includeCond: true, includePast: true, base }).map((v): FollowupRow => {
     const next = v.next.sortDate as string
     const key = markKey({ kind: 'f', visitNo: v.visitNo, chart: v.chart, next })
     return {
@@ -294,7 +296,7 @@ export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, to
       revisit: hasRevisit(marks, key),
     }
   })
-  const undecided = undecidedRows(latest).map((v): UndecidedRow => {
+  const undecided = undecidedRows(orders.undecided).map((v): UndecidedRow => {
     const key = markKey({ kind: 'f', visitNo: v.visitNo, chart: v.chart, next: '' })
     return {
       key,
