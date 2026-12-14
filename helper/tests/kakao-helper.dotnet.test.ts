@@ -120,10 +120,10 @@ describe('REQ-11313 열쇠 넣기 창 (KakaoKeyWindow)', () => {
 })
 
 describe('REQ-11308 이 PC가 보내는 PC — 저장 · 잇기', () => {
-  it('AC-11308.4 KakaoHelperServices: 도우미 저장 폴더 · 파일마다 DpapiProtector(entropy 셋) · 창 · 진짜 통로 · 파일 잠금 · 시계', () => {
+  it('AC-11308.4 KakaoHelperServices: 도우미 저장 폴더 · 파일마다 DpapiProtector(entropy 넷, kakao-fu-send AC-15003.3의 kakao-live.dat 포함) · 창 · 진짜 통로 · 파일 잠금 · 시계', () => {
     const services = code('Precheck.Helper', 'Commands', 'KakaoHelperServices.cs')
     expect(services).toContain('HelperServices.DataDirectory()')
-    for (const store of ['KakaoKeyStore', 'KakaoSentStore', 'KakaoPhoneStore']) {
+    for (const store of ['KakaoKeyStore', 'KakaoSentStore', 'KakaoPhoneStore', 'KakaoLiveStore']) {
       expect(services).toContain(`new ${store}(folder, new DpapiProtector(${store}.EntropyBytes))`)
     }
     expect(services).not.toMatch(/new DpapiProtector\(\s*\)/)

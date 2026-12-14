@@ -474,7 +474,7 @@ public class KakaoTalkTests
 
     // ── AC-11325.5 거절 번호 · 보내는 번호 없는 열쇠 ────────────
 
-    [Theory(DisplayName = "AC-11325.5 카톡 거절 번호 → 카톡을 못 받는 번호 · 문구 안 맞음 · 채널 문제는 E-KAKAO-TALK, 나머지는 있던 번호(등록 때 · 도착 볼 때 · HTTP 거절 같음)")]
+    [Theory(DisplayName = "AC-11325.5 카톡 거절 번호 → 문구 안 맞음 · 채널 문제는 E-KAKAO-TALK, 카톡을 안 쓰는 번호 E-KAKAO-NOTALK · 없는 번호 E-KAKAO-PHONE · 밤 E-KAKAO-NIGHT(kakao-fu-send AC-15003.4), 나머지는 있던 번호(등록 때 · 도착 볼 때 · HTTP 거절 같음)")]
     [InlineData("1041", "E-KAKAO-TALK")]
     [InlineData("1042", "E-KAKAO-TALK")]
     [InlineData("1043", "E-KAKAO-TALK")]
@@ -484,11 +484,12 @@ public class KakaoTalkTests
     [InlineData("1059", "E-KAKAO-TALK")]
     [InlineData("3101", "E-KAKAO-TALK")]
     [InlineData("3103", "E-KAKAO-TALK")]
-    [InlineData("3104", "E-KAKAO-TALK")]
+    [InlineData("3104", "E-KAKAO-NOTALK")]
     [InlineData("3105", "E-KAKAO-TALK")]
     [InlineData("3106", "E-KAKAO-TALK")]
-    [InlineData("3107", "E-KAKAO-TALK")]
-    [InlineData("3108", "E-KAKAO-FAILED")]
+    [InlineData("3107", "E-KAKAO-NOTALK")]
+    [InlineData("3108", "E-KAKAO-NIGHT")]
+    [InlineData("3010", "E-KAKAO-PHONE")]
     [InlineData("1030", "E-KAKAO-MONEY")]
     [InlineData("1062", "E-KAKAO-SENDER")]
     [InlineData("1020", "E-KAKAO-KEY")]

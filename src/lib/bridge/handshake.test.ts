@@ -13,6 +13,7 @@ import {
   LIST_HELPER,
   MIN_EXTENSION,
   MIN_HELPER,
+  PATIENT_HELPER,
   REVISIT_EXTENSION,
   REVISIT_HELPER,
   SHEET_EXTENSION,
@@ -118,9 +119,10 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.22.0 = 0.21.0 + ERP 마감 명령 closing.codes · day · findCodes와 erp.open(ERP 마감 탭, erp-tab TASK-2). 새 명령 넷, MIN · 다른 최소 판은 그대로, 새 최소 판 ERP_HELPER
   // 도우미 0.23.0 = 0.22.0 + 카톡 ask talks · talk와 카톡만 보내는 열쇠(kakao-alimtalk TASK-27). 새 명령 이름 없음, MIN · KAKAO · 다른 최소 판은 그대로, 새 최소 판 TALK_HELPER
   // 도우미 0.24.0 = 0.23.0 + sam.latest(청구 파일 찾기 · 하나 읽기, sam-check TASK-9). 명령 이름은 표에 있던 것, MIN · 다른 최소 판은 그대로, 새 최소 판 SAM_HELPER
-  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 지금 값은 도우미 최소 0.3.0·최신 0.24.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  // 도우미 0.25.0 = 0.24.0 + 카톡 ask patient(환자에게 알림톡 한 통, kakao-fu-send TASK-2). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 PATIENT_HELPER
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 지금 값은 도우미 최소 0.3.0·최신 0.25.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.24.0')
+    expect(LATEST_HELPER).toBe('0.25.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -131,8 +133,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 도우미 0.24.0: LATEST_HELPER는 0.24.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.24.0')
+  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 도우미 0.25.0: LATEST_HELPER는 0.25.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.25.0')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
@@ -188,6 +190,16 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     expect(checkVersions({ web: WEB_VERSIONS, extension: ok(REVISIT_EXTENSION), helper: ok('0.20.1') })).toEqual({ status: 'ok', helperUpdateAvailable: true })
     expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok(KAKAO_HELPER) })).toEqual({ status: 'ok', helperUpdateAvailable: compareVersions(KAKAO_HELPER, LATEST_HELPER) < 0 })
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
+  })
+
+  // 0.25.0을 내보낼 때 PATIENT = LATEST다. 다음 판부터는 PATIENT(0.25.0)가 LATEST 이하인지만 본다
+  it('AC-15003.5 환자에게 보내기(ask patient)가 보는 PATIENT_HELPER는 0.25.0이고 LATEST_HELPER 이하, TALK_HELPER 0.23.0보다 높다. 그보다 낮은 도우미(0.24.0)는 막지 않고(ok) 새 판만 알린다', () => {
+    expect(PATIENT_HELPER).toBe('0.25.0')
+    expect(compareVersions(PATIENT_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
+    expect(compareVersions(TALK_HELPER, PATIENT_HELPER)).toBeLessThan(0)
+    expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok('0.24.0') })).toEqual({ status: 'ok', helperUpdateAvailable: true })
+    expect(MIN_HELPER).toBe('0.3.0')
+    expect(MIN_EXTENSION).toBe('0.1.0')
   })
 
   // 0.24.0을 내보낼 때 SAM = LATEST다. 다음 판부터는 SAM(0.24.0)이 LATEST 이하인지만 본다

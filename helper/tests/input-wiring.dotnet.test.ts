@@ -134,12 +134,13 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
   // 0.22.0 = 0.21.0 + ERP 마감 명령 closing.* 셋과 erp.open(erp-tab TASK-2 · TASK-9). 새 명령 넷, MIN은 그대로 0.3.0, 새 최소 판 ERP_HELPER = 이 판
   // 0.23.0 = 0.22.0 + 카톡 ask talks · talk와 카톡만 보내는 열쇠(kakao-alimtalk TASK-27). 새 명령 이름 없음, MIN은 그대로 0.3.0, 새 최소 판 TALK_HELPER
   // 0.24.0 = 0.23.0 + sam.latest(청구 파일 찾기 · 하나 읽기, sam-check TASK-9). 새 명령 이름 없음, MIN은 그대로 0.3.0, 새 최소 판 SAM_HELPER = 이 판
-  it('AC-11325.6·AC-11315.3·AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.24.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
+  // 0.25.0 = 0.24.0 + 카톡 ask patient(환자에게 알림톡 한 통, kakao-fu-send TASK-2). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 PATIENT_HELPER
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.25.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
     const props = readFileSync(path.join(ROOT, 'helper', 'Directory.Build.props'), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.24.0')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.25.0')
     const versions = readFileSync(path.join(ROOT, 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
     expect(versions).toContain("MIN_HELPER = '0.3.0'")
-    expect(versions).toContain("LATEST_HELPER = '0.24.0'")
+    expect(versions).toContain("LATEST_HELPER = '0.25.0'")
     expect(versions).toContain("BOARD_HELPER = '0.18.0'")
     // 0.18.0을 내보낼 때 BOARD = LATEST였다. 0.18.1부터는 BOARD가 LATEST 이하인지만 본다(stats-board AC-10042.2)
     expect(compareVersions(BOARD_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
@@ -148,6 +149,7 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
     expect(versions).toContain("ERP_HELPER = '0.22.0'")
     expect(versions).toContain("TALK_HELPER = '0.23.0'")
     expect(versions).toContain("SAM_HELPER = '0.24.0'")
+    expect(versions).toContain("PATIENT_HELPER = '0.25.0'")
   })
 
   it('AC-035.7 배선까지 넣은 도우미가 x86 net48로 빌드된다(Program.cs·InputParts.cs는 이 빌드로만 컴파일된다)', () => {

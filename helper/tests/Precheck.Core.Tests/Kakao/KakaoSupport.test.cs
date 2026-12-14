@@ -202,7 +202,7 @@ internal sealed class FakeKakaoWindow : IKakaoKeyWindow
     }
 }
 
-/// <summary>카톡알림 여덟 일을 가짜 비트(Rig)·가짜 저장 폴더·가짜 솔라피·가짜 창·가짜 잠금에 붙인 것. 한국 오늘은 2026-10-30.</summary>
+/// <summary>카톡알림 아홉 일을 가짜 비트(Rig)·가짜 저장 폴더·가짜 솔라피·가짜 창·가짜 잠금에 붙인 것. 한국 오늘은 2026-10-30.</summary>
 internal sealed class KakaoRig : IDisposable
 {
     private int salt;
@@ -213,8 +213,9 @@ internal sealed class KakaoRig : IDisposable
         Keys = new KakaoKeyStore(Bit.Folder, Bit.Protector);
         Sent = new KakaoSentStore(Bit.Folder, Bit.Protector);
         Phones = new KakaoPhoneStore(Bit.Folder, Bit.Protector);
+        Live = new KakaoLiveStore(Bit.Folder, Bit.Protector);
         Delay = new FakeRevisitDelay(Clock);
-        Services = new KakaoServices(Bit.Services, Keys, Sent, Phones, Solapi, Window, Lock, Clock, Delay,
+        Services = new KakaoServices(Bit.Services, Keys, Sent, Phones, Live, Solapi, Window, Lock, Clock, Delay,
             newPcTag: () => KakaoFake.PcTag,
             newSalt: () => (++salt).ToString("x32", CultureInfo.InvariantCulture));
         Bit.Session.Answer(KakaoSql.PeopleSql, args =>
@@ -231,6 +232,8 @@ internal sealed class KakaoRig : IDisposable
     public KakaoSentStore Sent { get; }
 
     public KakaoPhoneStore Phones { get; }
+
+    public KakaoLiveStore Live { get; }
 
     public FakeRevisitClock Clock { get; } = new FakeRevisitClock();
 
@@ -298,6 +301,10 @@ internal sealed class KakaoRig : IDisposable
         "{\"do\":\"talk\",\"id\":\"" + id + "\",\"channel\":\"" + KakaoFake.Channel + "\",\"template\":\"" + KakaoFake.Template + "\",\"vars\":" + vars + who + "}";
 
     public JsonElement Talk(string id = KakaoFake.Id, string vars = TalkVars, string who = ",\"name\":\"김하늘\"") => Run(TalkAsk(id, vars, who));
+
+    /// <summary>환자에게 보내기 ask(이름 · 번호 칸 없음).</summary>
+    public static string PatientAsk(string id = KakaoFake.Id, string chart = "2204", string more = "") =>
+        TalkAsk(id, TalkVars, ",\"chart\":\"" + chart + "\"" + more).Replace("\"do\":\"talk\"", "\"do\":\"patient\"");
 
     /// <summary>마지막 POST 몸통의 messages[0].</summary>
     public JsonElement Posted => Json.Parse(Solapi.Posts.Last().Body!).GetProperty("messages")[0];

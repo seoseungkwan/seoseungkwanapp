@@ -36,6 +36,9 @@ public static class KakaoPhones
     /// <summary>휴대폰 꼴인가(숫자만 10~11자리, 01X).</summary>
     public static bool IsMobile(string? digits) => digits != null && MobileShape.IsMatch(digits);
 
+    /// <summary>비트 휴대폰 칸 → 없으면 집 전화 칸에서 휴대폰 꼴 하나(숫자만). 둘 다 아니면 null. 알림톡을 보낼 때만 쓴다(답에는 싣지 않음).</summary>
+    internal static string? MobileOf(string? mobile, string? home) => new[] { Digits(mobile), Digits(home) }.FirstOrDefault(IsMobile);
+
     /// <summary>보내는 번호 꼴인가(숫자만: 지역·휴대폰·070 9~11자리, 1588 같은 대표번호 8자리).</summary>
     public static bool IsSender(string? digits) => digits != null && SenderForm.IsMatch(digits);
 

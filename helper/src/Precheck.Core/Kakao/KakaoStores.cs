@@ -23,7 +23,7 @@ public sealed class KakaoKey
     /// <summary>보내는 번호(숫자만). 빈 글이면 카톡만 보내는 열쇠다(AC-11323.2).</summary>
     public string Sender { get; set; } = "";
 
-    /// <summary>시험 번호(숫자만, 휴대폰). 시험판이 문자 · 카톡을 보내는 단 하나의 번호.</summary>
+    /// <summary>시험 번호(숫자만, 휴대폰). 시험 문자 · 시험 카톡을 보내는 단 하나의 번호.</summary>
     public string Test { get; set; } = "";
 
     /// <summary>이 PC 표시(16자리 16진수, 열쇠를 처음 저장할 때 만들고 그 뒤로 그대로).</summary>
@@ -148,11 +148,49 @@ public sealed class KakaoSentStore
     public void Save(IEnumerable<KakaoSentLine> lines, DateTime today)
     {
         var kept = lines.Where(line => !KakaoFile.Older(line.Day, today, KeepDays)).ToList();
-        KakaoFile.Save(file, w => KakaoFile.Rows(w, "sent", kept.Select(line => new[] { line.Id, line.Day })));
+        Write(file, kept);
     }
 
-    private static List<KakaoSentLine>? Parse(JsonElement root) =>
+    internal static void Write(RevisitFile file, IEnumerable<KakaoSentLine> lines) =>
+        KakaoFile.Save(file, w => KakaoFile.Rows(w, "sent", lines.Select(line => new[] { line.Id, line.Day })));
+
+    internal static List<KakaoSentLine>? Parse(JsonElement root) =>
         KakaoFile.ReadRows(root, "sent", 2)?.Where(row => KakaoFile.IsUuid(row[0]) && KakaoFile.IsDay(row[1])).Select(row => new KakaoSentLine(row[0], row[1])).ToList();
+}
+
+/// <summary>
+/// kakao-live.dat(spec kakao-fu-send AC-15003.3): 환자에게 보내기를 시작한 줄. DPAPI(entropy Kakao.live.v1), 모양은 kakao-sent.dat와 같고 7일치.
+/// 하루 1000통까지라 시험 줄과 파일을 나눈다. 이름·번호·차트번호는 두지 않는다. 읽고 쓰는 것은 부르는 쪽이 잠금 안에서 한다.
+/// </summary>
+public sealed class KakaoLiveStore
+{
+    public const string FileName = "kakao-live.dat";
+    public const string Entropy = "Kakao.live.v1";
+    public const int MaxBytes = 512 * 1024;
+    public const int KeepDays = 7;
+
+    private readonly RevisitFile file;
+
+    public KakaoLiveStore(string directory, IProtector protector)
+    {
+        file = new RevisitFile(directory, FileName, protector, MaxBytes);
+    }
+
+    public static byte[] EntropyBytes => Encoding.UTF8.GetBytes(Entropy);
+
+    public string FilePath => file.FilePath;
+
+    /// <summary>적어 둔 줄(오래된 것부터). 없거나 깨졌으면 빈 목록(깨진 파일은 옆에 둔다. 같은 분 · 같은 날은 서버도 막는다).</summary>
+    public List<KakaoSentLine> Load()
+    {
+        var sent = file.Load(KakaoSentStore.Parse);
+        if (sent == null) file.SetAsideIfBroken();
+        return sent ?? new List<KakaoSentLine>();
+    }
+
+    /// <summary>7일 지난 줄을 빼고 쓴다. 못 쓰면 E-STORE-FAILED.</summary>
+    public void Save(IEnumerable<KakaoSentLine> lines, DateTime today) =>
+        KakaoSentStore.Write(file, lines.Where(line => !KakaoFile.Older(line.Day, today, KeepDays)).ToList());
 }
 
 /// <summary>신환 예약의 휴대폰 한 줄: 예약 id · 번호(숫자만) · 넣은 날(yyyyMMdd).</summary>
@@ -212,7 +250,7 @@ public sealed class KakaoPhoneStore
             .Select(row => new KakaoKeptPhone(row[0], row[1], row[2])).ToList();
 }
 
-/// <summary>세 파일이 같이 쓰는 JSON 읽기·쓰기({v:1, …} · 글자 줄 목록 · 날 꼴).</summary>
+/// <summary>네 파일이 같이 쓰는 JSON 읽기·쓰기({v:1, …} · 글자 줄 목록 · 날 꼴).</summary>
 internal static class KakaoFile
 {
     private const string DayFormat = "yyyyMMdd";

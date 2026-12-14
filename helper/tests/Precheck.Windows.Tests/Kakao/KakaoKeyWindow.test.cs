@@ -71,7 +71,7 @@ public class KakaoKeyWindowTests
         }
     });
 
-    [Fact(DisplayName = "AC-11308.4 kakao-sent.dat · kakao-phones.dat: 실제 DPAPI(entropy Kakao.sent.v1 · Kakao.phones.v1)로 왕복, 신환 번호와 줄 번호가 파일에 보이지 않는다")]
+    [Fact(DisplayName = "AC-11308.4 AC-15003.3 kakao-sent.dat · kakao-phones.dat · kakao-live.dat: 실제 DPAPI(entropy Kakao.sent.v1 · Kakao.phones.v1 · Kakao.live.v1)로 왕복, 신환 번호와 줄 번호가 파일에 보이지 않는다")]
     public void SentAndPhonesRoundTrip() => InFolder(folder =>
     {
         const string Id = "11111111-2222-4333-8444-555555555555";
@@ -81,12 +81,17 @@ public class KakaoKeyWindowTests
         sent.Save(new[] { new KakaoSentLine(Id, "20261030") }, today);
         var phones = new KakaoPhoneStore(folder, new DpapiProtector(KakaoPhoneStore.EntropyBytes));
         phones.Save(new[] { new KakaoKeptPhone(Id, Phone, "20261030") });
+        var live = new KakaoLiveStore(folder, new DpapiProtector(KakaoLiveStore.EntropyBytes));
+        live.Save(new[] { new KakaoSentLine(Id, "20261030") }, today);
 
         Assert.Equal(Id, Assert.Single(new KakaoSentStore(folder, new DpapiProtector(KakaoSentStore.EntropyBytes)).Load()).Id);
         Assert.Equal(Phone, Assert.Single(new KakaoPhoneStore(folder, new DpapiProtector(KakaoPhoneStore.EntropyBytes)).Load(today, out _)).Phone);
         Assert.Equal(Path.Combine(folder, "kakao-sent.dat"), sent.FilePath);
         Assert.Equal(Path.Combine(folder, "kakao-phones.dat"), phones.FilePath);
+        Assert.Equal(Id, Assert.Single(new KakaoLiveStore(folder, new DpapiProtector(KakaoLiveStore.EntropyBytes)).Load()).Id);
+        Assert.Equal(Path.Combine(folder, "kakao-live.dat"), live.FilePath);
         NothingReadable(sent.FilePath, Id);
+        NothingReadable(live.FilePath, Id);
         NothingReadable(phones.FilePath, Id, Phone);
     });
 

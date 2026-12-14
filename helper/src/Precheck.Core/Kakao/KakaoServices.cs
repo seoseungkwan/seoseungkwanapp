@@ -9,18 +9,19 @@ namespace Precheck.Core.Kakao;
 
 /// <summary>
 /// 카톡알림이 쓰는 부품 한 벌(spec kakao-alimtalk design.md 3-6). Precheck.Helper KakaoHelperServices(TASK-9)가 저장 폴더 ·
-/// DpapiProtector(KakaoKeyStore / KakaoSentStore / KakaoPhoneStore의 EntropyBytes) · KakaoKeyWindow · SolapiHttpTransport · KakaoLock ·
+/// DpapiProtector(KakaoKeyStore / KakaoSentStore / KakaoPhoneStore / KakaoLiveStore의 EntropyBytes) · KakaoKeyWindow · SolapiHttpTransport · KakaoLock ·
 /// RevisitSystemClock · RevisitThreadDelay로 만든다. ContactCommands.RegisterTargets(…, kakao)(TASK-6)가 KakaoCommands.Run에 넘긴다.
 /// </summary>
 public sealed class KakaoServices
 {
-    public KakaoServices(BitServices bit, KakaoKeyStore keys, KakaoSentStore sent, KakaoPhoneStore phones, ISolapiTransport transport,
+    public KakaoServices(BitServices bit, KakaoKeyStore keys, KakaoSentStore sent, KakaoPhoneStore phones, KakaoLiveStore live, ISolapiTransport transport,
         IKakaoKeyWindow window, IWorkLock workLock, IRevisitClock clock, IRevisitDelay delay, Func<string>? newPcTag = null, Func<string>? newSalt = null)
     {
         Bit = bit ?? throw new ArgumentNullException(nameof(bit));
         Keys = keys ?? throw new ArgumentNullException(nameof(keys));
         Sent = sent ?? throw new ArgumentNullException(nameof(sent));
         Phones = phones ?? throw new ArgumentNullException(nameof(phones));
+        Live = live ?? throw new ArgumentNullException(nameof(live));
         Window = window ?? throw new ArgumentNullException(nameof(window));
         WorkLock = workLock ?? throw new ArgumentNullException(nameof(workLock));
         Clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -38,6 +39,9 @@ public sealed class KakaoServices
 
     public KakaoPhoneStore Phones { get; }
 
+    /// <summary>환자에게 보낸 줄(시험과 따로 센다).</summary>
+    public KakaoLiveStore Live { get; }
+
     public IKakaoKeyWindow Window { get; }
 
     /// <summary>한 PC에서 보낸 줄·신환 번호 파일을 읽고 고쳐 쓰는 것은 하나씩(이름 붙은 잠금 Kakao.files).</summary>
@@ -50,8 +54,11 @@ public sealed class KakaoServices
     /// <summary>새 이 PC 표시(16자리 16진수).</summary>
     public Func<string> NewPcTag { get; }
 
+    /// <summary>지금 한국 시각(PC 시간대와 상관없이).</summary>
+    public DateTime KoreaNow => Clock.Now.ToOffset(Korea).DateTime;
+
     /// <summary>한국 오늘.</summary>
-    public DateTime Today => Clock.Now.ToOffset(Korea).Date;
+    public DateTime Today => KoreaNow.Date;
 }
 
 /// <summary>이 PC 카톡알림 파일 잠금(이름 붙은 Mutex, 윈도 사용자 세션 안). Revisit.RevisitPushLock과 같은 틀, 이름만 다르다.</summary>

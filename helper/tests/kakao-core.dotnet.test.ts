@@ -73,13 +73,13 @@ describe('REQ-11314 도우미 — 가린 번호 · 신환 번호 (가짜 비트)
 })
 
 describe('REQ-11315 통로 — ask 검사', () => {
-  it('AC-11315.2 do 여덟(4차에 talks · talk)·칸이 정확히 맞을 때만, 아니면 E-HELPER-BAD-MESSAGE', () => {
+  it('AC-11315.2 do 아홉(4차에 talks · talk, kakao-fu-send에 patient)·칸이 정확히 맞을 때만, 아니면 E-HELPER-BAD-MESSAGE', () => {
     expectAc('AC-11315.2')
   })
 })
 
 describe('REQ-11320 울타리', () => {
-  it('AC-11320.4 환자 번호로 보내는 길·솔라피 예약발송 코드가 없다(알림톡도 저장된 시험 번호로만)', () => {
+  it('AC-11320.4 솔라피 예약발송 코드가 없고 시험 길은 저장된 시험 번호로만, 환자 번호로 보내는 길은 patient 하나뿐이다(kakao-fu-send)', () => {
     expectAc('AC-11320.4')
   })
 })
@@ -107,12 +107,30 @@ describe('REQ-11325 4차 — 솔라피 채널 · 문구 읽기와 시험 알림�
     expectAc('AC-11325.4')
   })
 
-  it('AC-11325.5 카톡 거절은 E-KAKAO-TALK, 보내는 번호 없는 열쇠로 send가 오면 보내지 않고 E-KAKAO-TEMPLATE', () => {
+  it('AC-11325.5 카톡 거절은 E-KAKAO-TALK(3104 · 3107 · 3010 · 3108은 AC-15003.4), 보내는 번호 없는 열쇠로 send가 오면 보내지 않고 E-KAKAO-TEMPLATE', () => {
     expectAc('AC-11325.5')
   })
 })
 
 // 윈도우 받기(core.autocrlf=true)는 @"…" 여러 줄 글에 CRLF를 넣어 SQL 글이 가짜 DB 열쇠·허용 목록과 달라진다(sunap-read 2026-11-17 깨짐).
+describe('REQ-15003 도우미가 환자에게 한 통 보내기 (spec kakao-fu-send, 가짜 통로 · 가짜 비트)', () => {
+  it('AC-15003.1 patient: 비트에서 읽은 휴대폰으로 알림톡 한 통만 · 가리지 않은 이름, 이름 · 번호 칸은 거절, 답 · 예외 · 저장에 없음, 시험 길은 시험 번호만', () => {
+    expectAc('AC-15003.1')
+  })
+
+  it('AC-15003.2 이름이나 휴대폰이 없으면 E-KAKAO-PHONE, 비트가 안 열리면 그 번호이고 솔라피를 부르지 않는다', () => {
+    expectAc('AC-15003.2')
+  })
+
+  it('AC-15003.3 같은 줄 AGAIN · 한국 시각 밤 NIGHT · 하루 1000통 LIMIT, 줄 번호는 POST 전에 적고 POST는 한 번', () => {
+    expectAc('AC-15003.3')
+  })
+
+  it('AC-15003.4 솔라피 3104 · 3107 NOTALK, 3010 PHONE, 3108 NIGHT', () => {
+    expectAc('AC-15003.4')
+  })
+})
+
 describe('AC-11314.1 KakaoSql 글은 파일 줄바꿈과 상관없다', () => {
   it('AC-11314.1: KakaoSql.cs의 SQL 글은 @"…"·"""…""" 여러 줄 글이 아니다', () => {
     const source = readFileSync(new URL('../src/Precheck.Core/Kakao/KakaoSql.cs', import.meta.url), 'utf8')

@@ -23,7 +23,7 @@ public sealed class KakaoSendResult
 /// 시험 문자 · 시험 카톡 한 건(spec kakao-alimtalk AC-11312.3·11312.4·11313.3~11313.5·11325.2·11325.3·11325.5, design.md 3-6·3-8).
 /// 차례: 열쇠 → 같은 줄 번호 → 오늘 10건 → 이름 채우고 가림 → 줄 번호를 먼저 적음 → (카톡은 문구를 다시 읽고) POST 한 번 → 20초까지 도착 보기.
 /// 문자와 카톡은 하루 셈 · 줄 번호를 함께 쓴다. 줄 번호를 적은 뒤라 문구가 안 맞아 안 보낸 카톡도 하루 셈에 든다(실패한 문자와 같다).
-/// 받는 번호는 늘 저장된 시험 번호다. 환자 번호(비트·신환 번호)는 이 길에서 읽지 않는다.
+/// 받는 번호는 늘 저장된 시험 번호다. 환자 번호(비트·신환 번호)는 이 길에서 읽지 않는다(환자에게 보내기는 KakaoLive).
 /// </summary>
 public static class KakaoSend
 {
@@ -52,7 +52,7 @@ public static class KakaoSend
 
         stop = Record(services, ask.Id);
         if (stop != null) return Stopped(stop);
-        var outcome = talk ? services.Api.SendTalk(key, ask.Channel, ask.Template, vars) : services.Api.SendTest(key, text, type);
+        var outcome = talk ? services.Api.SendTalk(key, key.Test, ask.Channel, ask.Template, vars) : services.Api.SendTest(key, text, type);
         return new KakaoSendResult { Sent = outcome.Sent, Arrived = outcome.Arrived, Type = type, Code = outcome.Code };
     }
 

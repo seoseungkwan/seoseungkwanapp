@@ -23,6 +23,9 @@ public sealed class KakaoAsk
     public const string Talks = "talks";
     public const string Talk = "talk";
 
+    /// <summary>환자에게 알림톡 한 통(spec kakao-fu-send). 받는 번호 · 이름 칸은 없다: 도우미가 비트에서 읽는다.</summary>
+    public const string Patient = "patient";
+
     public const int MaxList = 100;
     public const int MaxText = 1200;
     public const int MaxName = 20;
@@ -39,6 +42,7 @@ public sealed class KakaoAsk
             [Send] = (new[] { "id", "text" }, new[] { "name", "chart" }),
             [Talks] = (new string[0], new string[0]),
             [Talk] = (new[] { "id", "channel", "template", "vars" }, new[] { "name", "chart" }),
+            [Patient] = (new[] { "id", "chart", "channel", "template", "vars" }, new string[0]),
         };
 
     private static readonly Regex UuidShape = new Regex("^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\\z", RegexOptions.CultureInvariant);
@@ -60,22 +64,22 @@ public sealed class KakaoAsk
     /// <summary>keep: 휴대폰(숫자만). null이면 지우기.</summary>
     public string? Phone { get; private set; }
 
-    /// <summary>send · talk: 줄 번호(소문자).</summary>
+    /// <summary>send · talk · patient: 줄 번호(소문자).</summary>
     public string Id { get; private set; } = "";
 
     /// <summary>send: `{환자명}`이 남아 있는 글.</summary>
     public string Text { get; private set; } = "";
 
-    /// <summary>talk: 솔라피 채널 번호.</summary>
+    /// <summary>talk · patient: 솔라피 채널 번호.</summary>
     public string Channel { get; private set; } = "";
 
-    /// <summary>talk: 솔라피 문구 번호.</summary>
+    /// <summary>talk · patient: 솔라피 문구 번호.</summary>
     public string Template { get; private set; } = "";
 
-    /// <summary>talk: [솔라피 빈칸 이름(`#{ }` 뺀 글), 값]. 값에 `{환자명}`이 남아 있을 수 있다.</summary>
+    /// <summary>talk · patient: [솔라피 빈칸 이름(`#{ }` 뺀 글), 값]. 값에 `{환자명}`이 남아 있을 수 있다.</summary>
     public IReadOnlyList<KeyValuePair<string, string>> Vars { get; private set; } = new KeyValuePair<string, string>[0];
 
-    /// <summary>send · talk: 환자 이름 또는 차트번호(많아야 하나).</summary>
+    /// <summary>send · talk: 환자 이름 또는 차트번호(많아야 하나). patient는 늘 차트번호만.</summary>
     public string? Name { get; private set; }
 
     public string? Chart { get; private set; }
@@ -114,6 +118,7 @@ public sealed class KakaoAsk
                 read.SetLine(cells);
                 break;
             case Talk:
+            case Patient:
                 read.Channel = IdOf(cells["channel"]);
                 read.Template = IdOf(cells["template"]);
                 read.Vars = VarsOf(cells["vars"]);
@@ -123,7 +128,7 @@ public sealed class KakaoAsk
         return read;
     }
 
-    /// <summary>send · talk이 함께 쓰는 칸: 줄 번호와 이름|차트번호(많아야 하나).</summary>
+    /// <summary>send · talk · patient가 함께 쓰는 칸: 줄 번호와 이름|차트번호(많아야 하나).</summary>
     private void SetLine(Dictionary<string, JsonElement> cells)
     {
         Id = Lower(Shaped(cells["id"], UuidShape));

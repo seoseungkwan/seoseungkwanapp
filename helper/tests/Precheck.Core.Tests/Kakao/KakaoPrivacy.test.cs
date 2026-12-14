@@ -11,7 +11,7 @@ using Xunit;
 namespace Precheck.Core.Tests.Kakao;
 
 /// <summary>
-/// 울타리(spec kakao-alimtalk AC-11313.1 열쇠·번호가 답·예외에 없음 · AC-11320.4 환자 번호로 보내는 길·예약발송 없음, 알림톡도 시험 번호로만). 가짜 값만 쓴다.
+/// 울타리(spec kakao-alimtalk AC-11313.1 열쇠·번호가 답·예외에 없음 · AC-11320.4 예약발송 없음, 환자 번호로 보내는 길은 patient 하나뿐 — kakao-fu-send REQ-15003). 가짜 값만 쓴다.
 /// </summary>
 public class KakaoPrivacyTests
 {
@@ -39,7 +39,7 @@ public class KakaoPrivacyTests
         rig.Solapi.ChannelScript.Enqueue(FakeSolapi.Error(403, "Forbidden"));
         rig.Run("{\"do\":\"talks\"}");
         rig.Talk(KakaoFake.IdOf(2), who: ",\"chart\":\"2204\"");
-        rig.Solapi.PostScript.Enqueue(FakeSolapi.Refused("3104"));
+        rig.Solapi.PostScript.Enqueue(FakeSolapi.Refused("3105"));
         rig.Talk(KakaoFake.IdOf(3));
         rig.Fails(KakaoRig.TalkAsk(who: ",\"to\":\"01077778888\""));
         rig.Fails("{\"do\":\"send\",\"id\":\"" + KakaoFake.Id + "\",\"text\":\"가\",\"to\":\"01077778888\"}");
@@ -68,11 +68,11 @@ public class KakaoPrivacyTests
             new[] { KakaoErrors.NoKey, KakaoErrors.Key, KakaoErrors.Money, KakaoErrors.Sender, KakaoErrors.Net, KakaoErrors.Failed, KakaoErrors.Limit, KakaoErrors.Again });
     }
 
-    [Fact(DisplayName = "AC-11325.5 새 번호는 E-KAKAO-TALK · E-KAKAO-TEMPLATE 둘이고 있던 여덟은 그대로다")]
+    [Fact(DisplayName = "AC-11325.5 AC-15003.4 새 번호는 E-KAKAO-TALK · TEMPLATE와 환자에게 보내기의 NIGHT · NOTALK · PHONE이고 있던 여덟은 그대로다")]
     public void NewCodes()
     {
         var codes = typeof(KakaoErrors).GetFields().Select(f => (string)f.GetValue(null)!).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "E-KAKAO-AGAIN", "E-KAKAO-FAILED", "E-KAKAO-KEY", "E-KAKAO-LIMIT", "E-KAKAO-MONEY", "E-KAKAO-NET", "E-KAKAO-NOKEY", "E-KAKAO-SENDER", "E-KAKAO-TALK", "E-KAKAO-TEMPLATE" }, codes);
+        Assert.Equal(new[] { "E-KAKAO-AGAIN", "E-KAKAO-FAILED", "E-KAKAO-KEY", "E-KAKAO-LIMIT", "E-KAKAO-MONEY", "E-KAKAO-NET", "E-KAKAO-NIGHT", "E-KAKAO-NOKEY", "E-KAKAO-NOTALK", "E-KAKAO-PHONE", "E-KAKAO-SENDER", "E-KAKAO-TALK", "E-KAKAO-TEMPLATE" }, codes);
     }
 
     [Fact(DisplayName = "AC-11320.4 저장 파일 셋: 열쇠·신환 번호·보낸 줄은 암호화해 쓰고 환자 이름·차트번호·문구는 어디에도 쓰지 않는다")]
@@ -96,8 +96,8 @@ public class KakaoPrivacyTests
         }
     }
 
-    [Fact(DisplayName = "AC-11320.4 도우미 소스에 솔라피 예약발송 글자가 없고, 알림톡 칸은 SolapiApi 한 곳, 받는 번호를 적는 자리는(문자 · 카톡 모두) 저장된 시험 번호 한 곳뿐이다")]
-    public void SourceHasNoPatientSending()
+    [Fact(DisplayName = "AC-11320.4 도우미 소스에 솔라피 예약발송 글자가 없고, 알림톡 칸은 SolapiApi 한 곳, 받는 번호를 적는 자리는 한 곳뿐이며 시험 길은 저장된 시험 번호만 넘긴다(환자 번호는 patient = KakaoLive만, AC-15003.1)")]
+    public void SourceHasOneReceiverLane()
     {
         // 낱말을 이어 만든다(이 시험 파일이 찾기에 걸리지 않게)
         var banned = new[] { "scheduled" + "Date" };
@@ -116,7 +116,11 @@ public class KakaoPrivacyTests
         Assert.NotEmpty(kakao);
         var all = string.Join("\n", kakao);
         Assert.Single(Regex.Matches(all, "\"to\""));
-        Assert.Single(Regex.Matches(all, "WriteString\\(\"to\", key\\.Test\\)"));
+        Assert.Single(Regex.Matches(all, "WriteString\\(\"to\", to\\)"));
+        Assert.Single(Regex.Matches(all, "return Post\\(key, key\\.Test,"));
+        Assert.Single(Regex.Matches(all, "\\.SendTalk\\(key, key\\.Test,"));
+        // 비트 번호를 넘기는 자리는 KakaoLive 하나(KakaoPatient.test.cs가 파일까지 본다)
+        Assert.Equal(2, Regex.Matches(all, "\\.SendTalk\\(").Count);
         Assert.Single(Regex.Matches(all, "Exchange\\([^\n]*\"POST\""));
         // 문자로 대신 보내기는 늘 끔
         Assert.Single(Regex.Matches(all, "\"disable" + "Sms\", true\\)"));
@@ -124,12 +128,12 @@ public class KakaoPrivacyTests
         Assert.Single(Regex.Matches(all, "\\.Send\\(new SolapiHttpRequest\\("));
     }
 
-    [Fact(DisplayName = "AC-11320.4 AC-11325.2 SolapiApi가 밖에 내준 보내기는 SendTest · SendTalk 둘이고 받는 번호를 받는 칸이 없다")]
-    public void ApiHasNoReceiver()
+    [Fact(DisplayName = "AC-11320.4 AC-11325.2 SolapiApi가 밖에 내준 보내기는 SendTest · SendTalk 둘이고, 시험 문자에는 받는 번호 칸이 없으며 SendTalk에만 있다(시험 카톡은 시험 번호를 넘김, AC-15003.1)")]
+    public void ApiReceivers()
     {
         var methods = typeof(SolapiApi).GetMethods().Where(m => m.DeclaringType == typeof(SolapiApi)).ToList();
         Assert.Equal(new[] { "Balance", "Channels", "SendTalk", "SendTest", "Templates" }, methods.Select(m => m.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray());
-        Assert.Equal(new[] { "key", "channelId", "templateId", "vars" }, methods.Single(m => m.Name == "SendTalk").GetParameters().Select(p => p.Name).ToArray());
+        Assert.Equal(new[] { "key", "to", "channelId", "templateId", "vars" }, methods.Single(m => m.Name == "SendTalk").GetParameters().Select(p => p.Name).ToArray());
         Assert.Equal(typeof(KakaoKey), methods.Single(m => m.Name == "SendTalk").GetParameters()[0].ParameterType);
         Assert.Equal(new[] { typeof(KakaoKey), typeof(string), typeof(string) }, methods.Single(m => m.Name == "SendTest").GetParameters().Select(p => p.ParameterType).ToArray());
         Assert.Equal(new[] { "key", "text", "type" }, methods.Single(m => m.Name == "SendTest").GetParameters().Select(p => p.Name).ToArray());

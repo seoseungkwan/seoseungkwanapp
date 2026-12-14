@@ -9,7 +9,7 @@ using Precheck.Core.Revisit;
 
 namespace Precheck.Core.Kakao;
 
-/// <summary>시험 문자 · 시험 카톡 한 건의 끝. 거절이면 Code에 E-KAKAO-* 하나.</summary>
+/// <summary>문자 · 카톡 한 건의 끝. 거절이면 Code에 E-KAKAO-* 하나.</summary>
 public sealed class SolapiOutcome
 {
     public bool Sent { get; set; }
@@ -23,7 +23,7 @@ public sealed class SolapiOutcome
 
 /// <summary>
 /// 솔라피 부르기(spec kakao-alimtalk REQ-11313·11325, design.md 3-6·3-8): 남은 돈 · 카톡 채널 · 문구 읽기, 시험 문자나 시험 카톡(알림톡) 한 건 보내고 도착 보기.
-/// 받는 번호는 저장된 열쇠(KakaoKey.Test)에서만 꺼낸다 — 이 클래스에는 받는 번호를 받는 칸이 없다.
+/// 시험 길의 받는 번호는 저장된 열쇠(KakaoKey.Test)뿐이다. SendTalk의 받는 번호는 시험 카톡이 KakaoKey.Test를, 환자에게 보내기(KakaoLive, spec kakao-fu-send)가 비트에서 읽은 휴대폰을 넘긴다.
 /// 보내기(POST)는 Post 한 자리뿐이고 어떤 때도 다시 하지 않는다(두 번 가는 것보다 낫다).
 /// </summary>
 public sealed class SolapiApi
@@ -124,7 +124,7 @@ public sealed class SolapiApi
         if (type != KakaoText.Sms && type != KakaoText.Lms) throw new ArgumentException("SMS 또는 LMS", nameof(type));
         try
         {
-            return Post(key, false, w =>
+            return Post(key, key.Test, false, w =>
             {
                 w.WriteString("from", key.Sender);
                 w.WriteString("text", text);
@@ -138,14 +138,15 @@ public sealed class SolapiApi
     }
 
     /// <summary>
-    /// 저장된 시험 번호로 알림톡 한 통(spec AC-11325.2, design.md 3-8): 그 문구를 다시 읽어 통과 · 같은 채널 · 빈칸 이름이 vars와 꼭 같은지 보고
+    /// to(휴대폰, 숫자만)로 알림톡 한 통(spec AC-11325.2, design.md 3-8 · kakao-fu-send REQ-15003): 그 문구를 다시 읽어 통과 · 같은 채널 · 빈칸 이름이 vars와 꼭 같은지 보고
     /// (아니면 보내지 않고 E-KAKAO-TEMPLATE) 한 번 보낸 뒤 문자와 같이 도착을 본다. 문구 글은 보내지 않는다(솔라피가 문구 번호 + 빈칸 값으로 만든다).
     /// 거절·끊김도 던지지 않고 Code로 준다.
     /// </summary>
-    public SolapiOutcome SendTalk(KakaoKey key, string channelId, string templateId, IReadOnlyList<KeyValuePair<string, string>> vars)
+    public SolapiOutcome SendTalk(KakaoKey key, string to, string channelId, string templateId, IReadOnlyList<KeyValuePair<string, string>> vars)
     {
         if (key == null) throw new ArgumentNullException(nameof(key));
         if (vars == null) throw new ArgumentNullException(nameof(vars));
+        if (!KakaoPhones.IsMobile(to)) throw new ArgumentException("휴대폰 꼴이 아니다", nameof(to));
         try
         {
             var template = TemplateLines(key.Credentials, SolapiUrls.Template(templateId), out _).FirstOrDefault(line => line.Id == templateId);
@@ -154,7 +155,7 @@ public sealed class SolapiApi
             {
                 return SolapiOutcome.Refused(KakaoErrors.Template);
             }
-            return Post(key, true, w =>
+            return Post(key, to, true, w =>
             {
                 w.WriteString("type", KakaoText.Ata);
                 TalkCells(w, template, vars);
@@ -193,16 +194,16 @@ public sealed class SolapiApi
         w.WriteEndObject();
     }
 
-    /// <summary>문자 · 카톡이 함께 쓰는 한 번의 보내기. 받는 번호는 Body 한 자리에서만 적고 늘 저장된 시험 번호다.</summary>
-    private SolapiOutcome Post(KakaoKey key, bool strict, Action<Utf8JsonWriter> cells)
+    /// <summary>문자 · 카톡이 함께 쓰는 한 번의 보내기. 받는 번호는 Body 한 자리에서만 적는다.</summary>
+    private SolapiOutcome Post(KakaoKey key, string to, bool strict, Action<Utf8JsonWriter> cells)
     {
-        var reply = Exchange(key.Credentials, "POST", SolapiUrls.Send, Body(key, strict, cells));
+        var reply = Exchange(key.Credentials, "POST", SolapiUrls.Send, Body(to, strict, cells));
         if (!IsSuccess(reply.Status)) return SolapiOutcome.Refused(HttpError(reply));
         var groupId = Accepted(reply.Body, out var refused);
         return groupId == null ? SolapiOutcome.Refused(refused) : Watch(key.Credentials, groupId);
     }
 
-    private static string Body(KakaoKey key, bool strict, Action<Utf8JsonWriter> cells)
+    private static string Body(string to, bool strict, Action<Utf8JsonWriter> cells)
     {
         using (var buffer = new MemoryStream())
         {
@@ -211,7 +212,7 @@ public sealed class SolapiApi
                 w.WriteStartObject();
                 w.WriteStartArray("messages");
                 w.WriteStartObject();
-                w.WriteString("to", key.Test);
+                w.WriteString("to", to);
                 cells(w);
                 w.WriteEndObject();
                 w.WriteEndArray();
@@ -293,7 +294,7 @@ public sealed class SolapiApi
     /// 솔라피 상태 코드 → 번호. 출처(2026-12-12 확인): https://solapi.com/developers/api/msgstatus ·
     /// https://solapi.com/message-status-codes — 1020 등록된 계정이 아니거나 패스워드가 틀림, 1030·2230 잔액 부족, 2025 잔액 차감 실패,
     /// 1062·2062 발신번호 미등록. 카톡(design.md 3-8, 2026-12-13 확인): 1041~1043·1046·1055·1057·1059는 채널 · 문구 · 단추 · 제목 · 빈칸이 통과한 것과 다름,
-    /// 3101·3103~3107은 카톡을 못 받는 번호 · 채널 문제. 그 밖(문서에 없는 글자 포함)은 모두 E-KAKAO-FAILED.
+    /// 3101·3103·3105·3106은 채널 문제 등. 2026-12-15 확인(kakao-fu-send AC-15003.4): 3104·3107 카톡을 안 쓰는 번호, 3010 없는 번호, 3108 밤이라 막힘. 그 밖(문서에 없는 글자 포함)은 모두 E-KAKAO-FAILED.
     /// </summary>
     private static string CodeOf(string? statusCode)
     {
@@ -317,11 +318,16 @@ public sealed class SolapiApi
             case "1059":
             case "3101":
             case "3103":
-            case "3104":
             case "3105":
             case "3106":
-            case "3107":
                 return KakaoErrors.Talk;
+            case "3104":
+            case "3107":
+                return KakaoErrors.NoTalk;
+            case "3010":
+                return KakaoErrors.Phone;
+            case "3108":
+                return KakaoErrors.Night;
             default:
                 return KakaoErrors.Failed;
         }

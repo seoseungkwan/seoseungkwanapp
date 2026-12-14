@@ -8,19 +8,20 @@ using Xunit;
 
 namespace Precheck.Core.Tests.Kakao;
 
-/// <summary>ask 검사(spec kakao-alimtalk AC-11315.2·11313.3·11325.2, design.md 3-5·3-8): do 여덟(4차에 talks · talk), 칸이 정확할 때만.</summary>
+/// <summary>ask 검사(spec kakao-alimtalk AC-11315.2·11313.3·11325.2, design.md 3-5·3-8): do 아홉(4차에 talks · talk, kakao-fu-send에 patient), 칸이 정확할 때만.</summary>
 public class KakaoAskTests
 {
     private const string Id = KakaoFake.Id;
     private const string Appt = KakaoFake.Appt;
 
-    [Theory(DisplayName = "AC-11315.2 ask.do 여덟(4차에 talks · talk)은 칸이 정확히 맞으면 받는다")]
+    [Theory(DisplayName = "AC-11315.2 ask.do 아홉(4차에 talks · talk, AC-15003.1 patient)은 칸이 정확히 맞으면 받는다")]
     [InlineData("{\"do\":\"status\"}", "status")]
     [InlineData("{\"v\":1,\"do\":\"status\"}", "status")]
     [InlineData("{\"do\":\"link\"}", "link")]
     [InlineData("{\"do\":\"ping\"}", "ping")]
     [InlineData("{\"do\":\"talks\"}", "talks")]
     [InlineData("{\"v\":1,\"do\":\"talk\",\"id\":\"" + Id + "\",\"channel\":\"" + KakaoFake.Channel + "\",\"template\":\"" + KakaoFake.Template + "\",\"vars\":[]}", "talk")]
+    [InlineData("{\"do\":\"patient\",\"id\":\"" + Id + "\",\"chart\":\"2204\",\"channel\":\"" + KakaoFake.Channel + "\",\"template\":\"" + KakaoFake.Template + "\",\"vars\":[]}", "patient")]
     [InlineData("{\"do\":\"people\",\"charts\":[],\"appts\":[]}", "people")]
     [InlineData("{\"do\":\"people\",\"charts\":[\"2204\",\"2204\",\"1\"],\"appts\":[\"" + Appt + "\"]}", "people")]
     [InlineData("{\"do\":\"keep\",\"appt\":\"" + Appt + "\",\"phone\":\"01012345678\"}", "keep")]
@@ -34,7 +35,7 @@ public class KakaoAskTests
         Assert.Equal(what, KakaoAsk.Read(Json.Parse(ask)).Do);
     }
 
-    [Theory(DisplayName = "AC-11315.2 do가 여덟 밖 · 칸이 모자람 · 모르는 칸 · 틀린 꼴이면 E-HELPER-BAD-MESSAGE")]
+    [Theory(DisplayName = "AC-11315.2 do가 아홉 밖 · 칸이 모자람 · 모르는 칸 · 틀린 꼴이면 E-HELPER-BAD-MESSAGE")]
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("\"status\"")]
@@ -45,6 +46,7 @@ public class KakaoAskTests
     [InlineData("{\"do\":\"live\"}")]
     [InlineData("{\"do\":\"Talk\"}")]
     [InlineData("{\"do\":\"talk\"}")]
+    [InlineData("{\"do\":\"patient\"}")]
     [InlineData("{\"do\":\"status\",\"do\":\"status\"}")]
     [InlineData("{\"v\":2,\"do\":\"status\"}")]
     [InlineData("{\"v\":\"1\",\"do\":\"status\"}")]

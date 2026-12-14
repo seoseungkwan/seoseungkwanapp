@@ -10,7 +10,7 @@ using Precheck.Core.Revisit;
 namespace Precheck.Core.Kakao;
 
 /// <summary>
-/// 카톡알림 여덟 일(spec kakao-alimtalk REQ-11313~11315·11325, design.md 3-5·3-8). contact.targets kind `kakao`(TASK-6)가 Run을 부르고
+/// 카톡알림 아홉 일(spec kakao-alimtalk REQ-11313~11315·11325, design.md 3-5·3-8, 환자에게 보내기 patient는 kakao-fu-send REQ-15003). contact.targets kind `kakao`(TASK-6)가 Run을 부르고
 /// 받은 JSON 글을 조각(Chunker.Send)으로 답한다. 답에는 가린 번호·이름(people)·숫자·번호(code)뿐이고 열쇠·전체 전화번호는 없다.
 /// 틀린 ask는 E-HELPER-BAD-MESSAGE, 비트·저장 오류는 지금 번호 그대로 던지고, 열쇠·돈·한도 거절은 code 칸으로 준다.
 /// </summary>
@@ -31,7 +31,8 @@ public static class KakaoCommands
             case KakaoAsk.People: return People(services, read);
             case KakaoAsk.Keep: return Keep(services, read);
             case KakaoAsk.Talks: return Talks(services);
-            default: return Send(services, read);
+            case KakaoAsk.Patient: return Sent(read, KakaoLive.Run(services, read));
+            default: return Sent(read, KakaoSend.Run(services, read));
         }
     }
 
@@ -209,19 +210,15 @@ public static class KakaoCommands
         });
     }
 
-    // ── 시험 문자 · 시험 카톡 ────────────────────────────────────
+    // ── 시험 문자 · 시험 카톡 · 환자에게 ────────────────────────────────────
 
-    private static string Send(KakaoServices services, KakaoAsk ask)
+    private static string Sent(KakaoAsk ask, KakaoSendResult result) => Reply(ask.Do, w =>
     {
-        var result = KakaoSend.Run(services, ask);
-        return Reply(ask.Do, w =>
-        {
-            w.WriteBoolean("sent", result.Sent);
-            w.WriteBoolean("arrived", result.Arrived);
-            w.WriteString("type", result.Type);
-            w.WriteString("code", result.Code);
-        });
-    }
+        w.WriteBoolean("sent", result.Sent);
+        w.WriteBoolean("arrived", result.Arrived);
+        w.WriteString("type", result.Type);
+        w.WriteString("code", result.Code);
+    });
 
     // ── 답 글 ──────────────────────────────────────────────────
 
