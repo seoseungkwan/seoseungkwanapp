@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "cashbook",
-  "approved_at": "2026-12-14T01:31:23Z",
+  "approved_at": "2026-12-14T01:46:29Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "24e70d38bb3c4c622b97ce57a1c475f57cf23da5a386bec57afa87640fe5cf03",
+  "spec_sha256": "cfdb05a386db4326402331a3f5b2dd35e77c4207e8cdccc9ffd58719d5e0b98f",
   "scope": [
     "docs/ADR.md",
     "src/app/(app)/cashbook/*",

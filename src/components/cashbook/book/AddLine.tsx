@@ -33,7 +33,7 @@ export function AddLine({ data, month, today, book, say, onAdded }: AddLineProps
   const [shown, setShown] = useState(month)
   if (shown !== month) {
     setShown(month)
-    setDay(firstDay(month, today))
+    if (monthOf(day) !== month) setDay(firstDay(month, today)) // 방금 그 달 날짜로 넣어 온 것이면 이어 적게 둔다
   }
   const choices = itemChoices(kind, data.fixed)
   // 안 고르면 '그 밖의 지출'(첫 항목인 직원 급여로 들어가면 남은 돈이 틀린다), 들어온 돈은 첫 항목

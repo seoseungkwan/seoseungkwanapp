@@ -97,6 +97,16 @@ describe('표와 저절로 들어오는 것 (AC-13510.1)', () => {
 })
 
 describe('항목 더하기 · 고치기 (AC-13510.2)', () => {
+  it('AC-13510.2: 금액을 그대로 두고 뒤 달을 고르면 시작 달은 그대로이고, 그렇다고 말한다', async () => {
+    const { user, say, saveFixed } = setup({ fixed: [rent()] })
+    await user.click(screen.getByRole('button', { name: '월세 고치기' }))
+    const box = within(screen.getByRole('dialog'))
+    await user.selectOptions(box.getByLabelText('언제부터'), '2027년 1월')
+    await user.click(box.getByRole('button', { name: '저장' }))
+    expect(saveFixed.mock.calls[0]![0].steps).toEqual(rent().steps)
+    expect(say).toHaveBeenCalledExactlyOnceWith('저장했어요. 금액이 같아서 시작 달은 그대로예요')
+  })
+
   it('AC-13510.2: [항목 더하기] 창은 말일 · 고른 달로 시작하고, 적어 저장하면 표와 합계가 바뀐다', async () => {
     const { user, say, saveFixed } = setup({ fixed: [rent()] })
     await user.click(screen.getByRole('button', { name: '항목 더하기' }))

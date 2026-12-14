@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { careRows } from '@/lib/cashbook/care'
-import { monthShort, ratioText, won } from '@/lib/cashbook/format'
+import { monthShort, noCareText, ratioText, won } from '@/lib/cashbook/format'
 import type { CareCodes, CashData } from '@/types/cashbook'
 import { GoLink, NUM, Section, TABLE, TD, TH, TR } from './bits'
 
@@ -46,7 +46,7 @@ function Body({ data, month, codes, onCare }: { data: CashData; month: string; c
       </Empty>
     )
   const rows = careRows(codes.codes, data)
-  if (rows.length === 0) return <Empty text={`${monthShort(month)} 치료 자료가 아직 없어요. 통계 탭에서 ${monthShort(month)}을 불러오면 보여요.`} />
+  if (rows.length === 0) return <Empty text={noCareText(monthShort(month), codes.codes.length > 0)} />
   const top = rows.filter((row) => row.ratio !== null && row.cost !== 0).slice(0, SHOWN) // careRows가 비율 높은 차례로 준다
   if (top.length === 0)
     return (

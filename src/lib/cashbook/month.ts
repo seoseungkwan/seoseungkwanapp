@@ -1,4 +1,4 @@
-import { addMonths, compareYmd, diffDays, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addMonths, compareYmd, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { dayRevenue } from '@/lib/revenue/summary'
 import type { CashData, CashDay, MonthSum } from '@/types/cashbook'
 import { bookRows } from './book'
@@ -8,7 +8,7 @@ import { MATERIAL_ITEM, STAFF_ITEM } from './items'
 // 달 합계 · 비율 · 빠진 것 · 앞 달과 견주기 (spec cashbook REQ-13506, design.md 5절 · 7절). 모르는 값은 0이 아니라 null이다
 
 const CHART_MONTHS = 6
-const SALES_GAP_DAYS = 4 // 달 끝에서 이보다 많이 비면 덜 찬 매출
+const SALES_GAP_DAYS = 4 // 이보다 오래 매출 줄이 없으면 덜 찬 매출(비트는 쉬는 날도 줄이 있다)
 
 /** 그날 나눔 셋. 모르는 칸이 있거나 음수거나 합이 그날 매출보다 크면 나눔을 모르는 날이다(lib/revenue/summary splitDay와 같은 뜻) */
 function splitOf(day: CashDay, revenue: number) {
@@ -18,22 +18,35 @@ function splitOf(day: CashDay, revenue: number) {
   return { noncovered, copay, insurer }
 }
 
+/** from~to에서 매출을 모르는 날이 SALES_GAP_DAYS보다 오래 이어진 첫 자리. 매출은 31일씩 나눠 저장돼 달 앞이나 가운데만 빌 수도 있다 */
+function holeOf(known: ReadonlySet<string>, from: string, to: string): MonthSum['salesHole'] {
+  let run: string[] = []
+  for (const date of eachDay({ from, to })) {
+    if (!known.has(date)) run.push(date)
+    else if (run.length > SALES_GAP_DAYS) break
+    else run = []
+  }
+  return run.length > SALES_GAP_DAYS ? { from: run[0], to: run[run.length - 1] } : null
+}
+
 /** 한 달 합계. 장부 줄(bookRows)에서 뺀 줄을 빼고 세므로 장부 화면의 합과 늘 같다 */
 export function monthSum(data: CashData, month: string, today: string): MonthSum {
   const current = month >= monthOf(today)
   const split = { noncovered: 0, copay: 0, insurer: 0, rest: 0 }
   let sales: number | null = null
   let salesUntil: string | null = null
+  const known = new Set<string>()
   for (const day of data.days) {
     const revenue = monthOf(day.date) === month ? dayRevenue(day) : null
     if (revenue === null) continue
     sales = (sales ?? 0) + revenue
+    known.add(day.date)
     if (compareYmd(day.date, today) <= 0 && (salesUntil === null || compareYmd(day.date, salesUntil) > 0)) salesUntil = day.date
-    const known = splitOf(day, revenue) ?? { noncovered: 0, copay: 0, insurer: 0 }
-    split.noncovered += known.noncovered
-    split.copay += known.copay
-    split.insurer += known.insurer
-    split.rest += revenue - known.noncovered - known.copay - known.insurer
+    const parts = splitOf(day, revenue) ?? { noncovered: 0, copay: 0, insurer: 0 }
+    split.noncovered += parts.noncovered
+    split.copay += parts.copay
+    split.insurer += parts.insurer
+    split.rest += revenue - parts.noncovered - parts.copay - parts.insurer
   }
 
   let other = 0
@@ -48,6 +61,8 @@ export function monthSum(data: CashData, month: string, today: string): MonthSum
     out += row.amount
     byItem.set(row.item, (byItem.get(row.item) ?? 0) + row.amount)
   }
+  const range = monthRange(month)
+  const salesHole = salesUntil === null ? null : holeOf(known, range.from, current ? salesUntil : range.to)
   const staffKnown = byItem.has(STAFF_ITEM)
   const material = byItem.get(MATERIAL_ITEM) ?? null
   const income = sales === null ? null : sales + other
@@ -59,6 +74,7 @@ export function monthSum(data: CashData, month: string, today: string): MonthSum
     current,
     sales,
     salesUntil,
+    salesHole,
     split,
     other,
     income,
@@ -66,8 +82,8 @@ export function monthSum(data: CashData, month: string, today: string): MonthSum
     out,
     staffKnown,
     material,
-    left: current || !staffKnown || income === null ? null : income - out,
-    ratio: sales === null || material === null ? null : ratioOf(material, sales),
+    left: current || !staffKnown || income === null || salesHole !== null ? null : income - out,
+    ratio: sales === null || material === null || salesHole !== null ? null : ratioOf(material, sales),
   }
 }
 
@@ -86,16 +102,16 @@ export function incomeRows(sum: MonthSum): { name: string; amount: number | null
 export type CashGap = 'current' | 'sales' | 'salesPart' | 'staff' | 'material'
 
 /**
- * 띠에 쓸 빠진 것(design.md 7절 차례). 이번 달은 ['current', 'staff'?]만 준다 — 매출이 아직 없는지는 sum.salesUntil === null로 본다.
- * 지난 달은 sales(하나도 없음) 또는 salesPart(salesUntil까지만) → staff → material(매출 · 급여가 있을 때만)
+ * 띠에 쓸 빠진 것(design.md 7절 차례). 이번 달은 ['current', 'salesPart'?, 'staff'?]만 준다 — 매출이 아직 없는지는 sum.salesUntil === null로 본다.
+ * 지난 달은 sales(하나도 없음) 또는 salesPart(salesHole이 있음) → staff → material(매출 · 급여가 있을 때만)
  */
 export function gapsOf(sum: MonthSum, today: string): CashGap[] {
   const staff: CashGap[] = sum.staffKnown ? [] : ['staff']
-  if (sum.month >= monthOf(today)) return ['current', ...staff]
+  const part: CashGap[] = sum.salesHole === null ? [] : ['salesPart']
+  if (sum.month >= monthOf(today)) return ['current', ...part, ...staff]
   const gaps: CashGap[] = []
   if (sum.sales === null || sum.salesUntil === null) gaps.push('sales')
-  else if (diffDays(sum.salesUntil, monthRange(sum.month).to) > SALES_GAP_DAYS) gaps.push('salesPart')
-  gaps.push(...staff)
+  gaps.push(...part, ...staff)
   if (sum.sales !== null && sum.staffKnown && sum.material === null) gaps.push('material')
   return gaps
 }
@@ -130,7 +146,7 @@ export function diff(now: MonthSum, prev: MonthSum): MonthDiff {
   const costs = Object.fromEntries(now.costs.map((c) => [c.item, now.current ? null : gap(c.amount, prevCost(c.item))]))
   if (now.current) return { income: null, out: null, left: null, ratio: null, costs }
   return {
-    income: gap(now.income, prev.income),
+    income: now.salesHole !== null || prev.salesHole !== null ? null : gap(now.income, prev.income),
     out: now.staffKnown && prev.staffKnown ? now.out - prev.out : null,
     left: gap(now.left, prev.left),
     ratio: gap(now.ratio, prev.ratio),

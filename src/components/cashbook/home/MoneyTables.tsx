@@ -9,6 +9,7 @@ import { Change, NUM, Section, SIDE, spentOf, TABLE, TD, TH, TR, UNKNOWN } from 
 const share = (part: number | null, whole: number | null) => ratioText(part === null || whole === null ? null : ratioOf(part, whole))
 
 export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; prev: string }) {
+  const whole = sum.salesHole === null ? sum.sales : null // 덜 찬 매출로 나눈 비율은 틀린 숫자다(AC-13506.7)
   const max = Math.max(0, ...sum.costs.map((c) => c.amount ?? 0))
   const out = spentOf(sum)
   return (
@@ -45,7 +46,7 @@ export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; p
                 </span>
               </td>
               <td className={`${TD} ${NUM}`}>{amount === null ? <span className="text-muted">아직 없음</span> : won(amount)}</td>
-              <td className={`${TD} ${NUM} text-muted`}>{share(amount, sum.sales)}</td>
+              <td className={`${TD} ${NUM} text-muted`}>{share(amount, whole)}</td>
               <td className={`${TD} ${NUM}`}>
                 <CostChange gap={gap.costs[item] ?? null} />
               </td>
@@ -59,7 +60,7 @@ export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; p
             </th>
             <td className={TD} />
             <td className={`${TD} ${NUM}`}>{out === null ? UNKNOWN : won(out)}</td>
-            <td className={`${TD} ${NUM}`}>{share(out, sum.sales)}</td>
+            <td className={`${TD} ${NUM}`}>{share(out, whole)}</td>
             <td className={TD} />
           </tr>
         </tfoot>

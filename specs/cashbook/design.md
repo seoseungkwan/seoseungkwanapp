@@ -108,7 +108,7 @@ export function createCashbookStore(client: SupabaseClient): CashbookStore
 | format.ts | `won(n)` · `shortWon(n)`(`1억 5,320만`, 1만 미만은 그대로, 음수 `−`) · `ratioOf(part, whole)`(0.1% 정수 버림, whole ≤ 0이면 null) · `ratioText(t)`(`12.3%`) · `monthName('2026-11')`(`2026년 11월`) · `monthShort`(`11월`) · `dayTitle(ymd)`(`11/30 (월)`) |
 | fixed.ts | `stepAt(fixed, month)` · `fixedAmount(fixed, month)`(없으면 null) · `payDate(payDay, month)` · `payDayText`(31 → 말일) · `activeFixed(list, thisMonth)`(표에 보일 항목: 끝나지 않은 것, 지금 단계 또는 처음 단계와 다음 단계) · `editFixed(fixed, stepFrom, input)` · `endFixed(fixed, thisMonth)` → `{ fixed } \| 'delete'` |
 | book.ts | `bookRows(data, month)` · `rowsByDay(rows)` · `filterRows(rows, 'all' \| 'in' \| 'out' \| 'mine')` |
-| month.ts | `monthSum(data, month, today)` · `gapsOf(sum, today)`(띠에 쓸 빠진 것: current · sales · salesPart(끝에서 나흘 넘게 빈 달) · staff · material) · `chartMonths(selected, today)`(지난달까지 여섯 달, 더 앞을 고르면 그 달까지 여섯 달) · `loadMonths(selected, today)`(차트 첫 달의 앞 달 ~ 이번 달) · `diff(now, prev)` |
+| month.ts | `monthSum(data, month, today)` · `gapsOf(sum, today)`(띠에 쓸 빠진 것: current · sales · salesPart(매출 없는 날이 나흘 넘게 이어진 달, `salesHole`) · staff · material) · `chartMonths(selected, today)`(지난달까지 여섯 달, 더 앞을 고르면 그 달까지 여섯 달) · `loadMonths(selected, today)`(차트 첫 달의 앞 달 ~ 이번 달) · `diff(now, prev)` |
 | care.ts | `careRows(codes, data)` · `careTotals(rows, material)` · `useCost(use, items)` · `oneCost(uses, items)` · `cleanQty(text)` |
 | fixture.ts | `sampleData(): CashData` · `sampleCodes(): CashCode[]` · `SAMPLE_TODAY = '2026-12-14'` — 지어낸 2026-05 ~ 2026-12 자료(시험 · 화면 확인용). 2026-11은 다 찬 달, 2026-12는 급여 없는 이번 달 |
 | excel.ts | `cashbookBook({ month, sum, rows, care })` → XLSX 통 · `downloadCashbook(...)` |
@@ -159,7 +159,7 @@ export function useCareCodes(month: string): CareCodes
 
 - 이번 달: `12월은 아직 안 끝났어요.` + `12월 13일까지 들어온 매출이에요.`(매출이 없으면 `이번 달 매출이 아직 없어요.`). 급여가 없으면 다음 줄 `직원 급여가 아직 없어서 남은 돈은 셈하지 않았어요. 직원 탭에서 12월 급여를 적으면 저절로 들어와요.` + [급여 적으러 가기]
 - 지난 달 급여 없음: `11월 직원 급여가 아직 없어요.` + `그래서 남은 돈은 셈하지 않았어요. 직원 탭에서 11월 급여를 적으면 저절로 들어와요.` + [급여 적으러 가기]
-- 매출 없음: `11월 매출이 아직 없어요.` + `통계 탭에서 11월을 불러오면 저절로 들어와요.` + [통계로 가기] · 덜 찬 매출: `11월 매출은 11월 20일까지만 들어와 있어요.` + 같은 안내
+- 매출 없음: `11월 매출이 아직 없어요.` + `통계 탭에서 11월을 불러오면 저절로 들어와요.` + [통계로 가기] · 덜 찬 매출(AC-13506.7): `11월 매출에 빠진 날이 있어요.` + `11월 1일부터 11월 12일까지 매출이 없어서 남은 돈과 재료비 비율은 셈하지 않았어요. 통계 탭에서 11월을 불러오면 저절로 들어와요.` + [통계로 가기](이번 달도 매출이 들어온 날 사이가 비면 띄운다)
 - 재료비 없음(매출 · 급여는 있음): `11월 재료비가 아직 없어요.` + `재고 탭에서 거래명세서를 넣으면 저절로 들어와요.` + [재고로 가기]
 - 여럿이면 매출 → 급여 → 재료비 차례로 한 띠에 줄을 잇고 단추도 나란히. 이번 달에는 재료비 띠를 띄우지 않는다
 - 치료 묶음 없음: `통계 탭 › 처방별 추세에서 치료 묶음을 만들면 여기에 보여요.` + [통계로 가기]. 그달 처방 없음: `11월 치료 자료가 아직 없어요. 통계 탭에서 11월을 불러오면 보여요.`

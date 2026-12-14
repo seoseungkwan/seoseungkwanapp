@@ -52,12 +52,12 @@ export function FixedDialog({ row, month, today, book, say, onClose }: FixedDial
       return
     }
     const input = { name: typed, payDay, memo: cleanText(memo), from, amount }
-    const run = () => {
-      if (row === null) return book.saveFixed(newFixed(input))
-      const { id, ...fixed } = editFixed(row.fixed, row.step.from, input)
-      return book.saveFixed(fixed, id)
-    }
-    if (await send(run, SAVED)) onClose()
+    const next = row === null ? newFixed(input) : editFixed(row.fixed, row.step.from, input)
+    // 금액이 같으면 뒤 달을 골라도 단계가 합쳐져 시작 달이 그대로다 → 바뀐 것처럼 말하지 않는다
+    const sameStart = row !== null && from !== start && JSON.stringify(next.steps) === JSON.stringify(row.fixed.steps)
+    const { name: item, payDay: day, memo: note, until, steps } = next
+    const run = () => book.saveFixed({ name: item, payDay: day, memo: note, until, steps }, row?.fixed.id)
+    if (await send(run, sameStart ? `${SAVED}. 금액이 같아서 시작 달은 그대로예요` : SAVED)) onClose()
   }
 
   return (

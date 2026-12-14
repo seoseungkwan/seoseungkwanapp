@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { eachDay, monthRange } from '@/lib/analytics/dates'
 import type { CashData, CashDay, MonthSum } from '@/types/cashbook'
 import { bookRows } from './book'
 import { SAMPLE_TODAY, sampleData } from './fixture'
@@ -33,8 +34,10 @@ const day = (date: string, total: number | null, split: [number, number, number]
   copay: split?.[1] ?? null,
   insurer: split?.[2] ?? null,
 })
+/** 그 달을 다 채운다: 적지 않은 날은 매출 0원인 줄(쉬는 날도 줄이 있다) */
+const filled = (month: string, given: CashDay[]): CashDay[] => eachDay(monthRange(month)).map((date) => given.find((d) => d.date === date) ?? day(date, 0))
 const full = data({
-  days: [day('2026-11-27', 1_000_000, [500_000, 200_000, 250_000]), day('2026-11-28', 400_000), day('2026-11-30', null, null, 100_000)],
+  days: filled(NOV, [day('2026-11-27', 1_000_000, [500_000, 200_000, 250_000]), day('2026-11-28', 400_000), day('2026-11-30', null, null, 100_000)]),
   pay: [{ month: NOV, cost: 600_000, count: 2 }],
   receipts: [{ id: 'r1', day: '2026-11-27', vendor: null, material: { amount: 150_000, lines: 3 }, office: { amount: 20_000, lines: 1 } }],
   spends: [
@@ -56,6 +59,7 @@ describe('한 달 합계', () => {
       current: false,
       sales: 1_500_000,
       salesUntil: '2026-11-30',
+      salesHole: null,
       split: { noncovered: 500_000, copay: 200_000, insurer: 250_000, rest: 550_000 },
       other: 30_000,
       income: 1_530_000,
@@ -197,10 +201,31 @@ describe('띠에 쓸 빠진 것', () => {
     expect(gaps({ receipts: [], spends: [], days: [] })).toEqual(['sales'])
   })
 
-  it('AC-13506.2: 매출이 달 끝에서 나흘 넘게 비면 덜 찬 매출이다', () => {
-    expect(gaps({ days: [day('2026-11-26', 5)] })).toEqual([])
-    expect(gaps({ days: [day('2026-11-25', 5)] })).toEqual(['salesPart'])
-    expect(gaps({ days: [day('2026-11-20', 5)], receipts: [], spends: [] })).toEqual(['salesPart', 'material'])
+  const only = (from: string, to: string) => ({ days: full.days.filter((d) => d.date >= from && d.date <= to) })
+
+  it('AC-13506.7: 매출 줄이 없는 날이 나흘 넘게 이어지면(앞 · 가운데 · 끝) 덜 찬 매출이다', () => {
+    expect(gaps(only('2026-11-05', '2026-11-26'))).toEqual([]) // 앞 나흘 · 끝 나흘
+    expect(gaps(only('2026-11-06', '2026-11-30'))).toEqual(['salesPart'])
+    expect(gaps(only('2026-11-01', '2026-11-25'))).toEqual(['salesPart'])
+    expect(gaps({ days: full.days.filter((d) => d.date < '2026-11-10' || d.date > '2026-11-14') })).toEqual(['salesPart'])
+    expect(gaps({ ...only('2026-11-01', '2026-11-20'), receipts: [], spends: [] })).toEqual(['salesPart', 'material'])
+    // 줄은 있어도 금액을 모르는 날은 매출이 없는 날이다
+    expect(gaps({ days: full.days.map((d) => (d.date <= '2026-11-12' ? day(d.date, null) : d)) })).toEqual(['salesPart'])
+  })
+
+  it('AC-13506.7: 덜 찬 달은 남은 돈 · 비율이 모름이고, 들어온 돈은 앞 달과 견주지 않는다. 어느 날이 없는지 안다', () => {
+    const part = monthSum({ ...full, ...only('2026-11-13', '2026-11-30') }, NOV, TODAY)
+    expect([part.salesHole, part.left, part.ratio, part.income, part.out]).toEqual([{ from: '2026-11-01', to: '2026-11-12' }, null, null, 1_530_000, 1_065_999])
+    const whole = monthSum(full, NOV, TODAY)
+    expect([diff(part, whole).income, diff(whole, part).income]).toEqual([null, null])
+    expect(diff(whole, part).out).toBe(0)
+  })
+
+  it('AC-13506.7: 이번 달은 매출이 들어온 마지막 날까지만 본다', () => {
+    const days = filled(DEC, []).filter((d) => d.date <= '2026-12-13')
+    expect(gaps({ days: days.slice(0, 5) }, DEC)).toEqual(['current', 'staff']) // 5일까지만 — 아직 안 온 날은 빠진 것이 아니다
+    expect(gaps({ days: days.slice(8) }, DEC)).toEqual(['current', 'salesPart', 'staff'])
+    expect(monthSum(data({ days: days.slice(8) }), DEC, TODAY).salesHole).toEqual({ from: '2026-12-01', to: '2026-12-08' })
   })
 
   it('AC-13506.3: 이번 달은 current가 먼저이고 매출 · 재료비 띠는 없다', () => {

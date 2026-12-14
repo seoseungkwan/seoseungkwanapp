@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { eachDay, monthRange } from '@/lib/analytics/dates'
 import { SAMPLE_TODAY, sampleCodes, sampleData } from '@/lib/cashbook/fixture'
 import { nestedBoxes } from '@/testing/boxes'
 import type { CareCodes, CashData } from '@/types/cashbook'
@@ -74,7 +75,8 @@ describe('칸 넷 (AC-13508.2)', () => {
     const day = (date: string) => ({ date, total: 1_000_000, roughTotal: null, noncovered: null, copay: null, insurer: null })
     const one = (month: string) => ({ id: month, day: `${month}-05`, vendor: null, material: { amount: 120_000, lines: 1 }, office: { amount: 0, lines: 0 } })
     const pay = ['2026-10', NOV].map((month) => ({ month, cost: 300_000, count: 1 }))
-    const same = { days: [day('2026-10-30'), day('2026-11-30')], receipts: [one('2026-10'), one(NOV)], pay, spends: [], fixed: [], lines: [], skips: [] }
+    const days = ['2026-10', NOV].flatMap((m) => eachDay(monthRange(m)).map((date) => (date.endsWith('-30') ? day(date) : { ...day(date), total: 0 })))
+    const same = { days, receipts: [one('2026-10'), one(NOV)], pay, spends: [], fixed: [], lines: [], skips: [] }
     const first = open(NOV, same)
     expect(kpis().map(([, , note]) => note)).toEqual(['10월과 같아요', '10월과 같아요', '들어온 돈의 58.0% · 10월과 같아요', '10월과 같아요'])
     first.unmount()
@@ -277,12 +279,29 @@ describe('위 띠 (AC-13508.3)', () => {
   it.each([
     ['급여', () => ({ pay: [] }), ['11월 직원 급여가 아직 없어요. 그래서 남은 돈은 셈하지 않았어요. 직원 탭에서 11월 급여를 적으면 저절로 들어와요.'], [PAY]],
     ['매출', () => without(NOV, 'days'), ['11월 매출이 아직 없어요. 통계 탭에서 11월을 불러오면 저절로 들어와요.'], [STATS]],
-    ['덜 찬 매출', () => ({ days: sampleData().days.filter((d) => d.date <= '2026-11-20' || d.date >= DEC) }), ['11월 매출은 11월 20일까지만 들어와 있어요. 통계 탭에서 11월을 불러오면 저절로 들어와요.'], [STATS]],
+    ['덜 찬 매출', () => ({ days: sampleData().days.filter((d) => d.date <= '2026-11-20' || d.date >= DEC) }), ['11월 매출에 빠진 날이 있어요. 11월 21일부터 11월 30일까지 매출이 없어서 남은 돈과 재료비 비율은 셈하지 않았어요. 통계 탭에서 11월을 불러오면 저절로 들어와요.'], [STATS]],
     ['재료비', () => ({ ...without(NOV, 'receipts'), ...without(NOV, 'spends') }), ['11월 재료비가 아직 없어요. 재고 탭에서 거래명세서를 넣으면 저절로 들어와요.'], [INVENTORY]],
   ])('AC-13508.3: 지난 달에 빠진 것이 있으면 무엇이 빠졌고 어디서 적는지 말한다 — %s', (_name, more, texts, hrefs) => {
     open(NOV, more())
     expect(lines()).toEqual(texts)
     expect(links()).toEqual(hrefs)
+  })
+
+  it('AC-13506.7: 매출이 덜 찬 달은 들어온 만큼만 보이고 남은 돈 · 비율 · 매출에서 칸은 –다', () => {
+    open(NOV, { days: sampleData().days.filter((d) => d.date < '2026-11-01' || d.date >= '2026-11-13') })
+    expect(lines()[0]).toContain('11월 1일부터 11월 12일까지 매출이 없어서')
+    expect(kpis().map(([, value, note]) => [value === '–', note])).toEqual([
+      [false, '빠진 날이 있어요'],
+      [false, expect.stringContaining('10월보다')],
+      [true, '매출이 다 들어오면 보여요'],
+      [true, '매출이 다 들어오면 보여요'],
+    ])
+    expect(rowsOf('어디에 썼나').every((row) => !row.join(' ').includes('%'))).toBe(true)
+  })
+
+  it('AC-13508.2: 처방은 있는데 치료 묶음에 든 것이 없으면 자료가 없다고 하지 않는다', () => {
+    open(NOV, { groups: sampleData().groups.map((g) => ({ ...g, codes: ['없는코드'] })) })
+    expect(region('재료비 비율이 높은 치료').textContent).toContain('11월에는 치료 묶음에 든 처방이 없어요.')
   })
 
   it('AC-13508.3: 여럿이면 매출 → 급여 → 재료비 차례로 한 띠에 잇고 단추도 나란하다', () => {

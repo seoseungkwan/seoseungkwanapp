@@ -52,13 +52,14 @@ type Kpi = { name: string; value: ReactNode; unit?: string; note: ReactNode }
 function kpisOf(sum: MonthSum, gap: MonthDiff, prev: string): Kpi[] {
   const { current, income, sales, left, ratio, staffKnown } = sum
   const out = spentOf(sum)
+  const part = sum.salesHole !== null
   const until = sum.salesUntil === null ? '' : `${dayName(sum.salesUntil)}까지`
   const won = (n: number) => `${shortWon(n)}원`
   const kpi = (name: string, value: string | null, unit: string, note: ReactNode): Kpi => (value === null ? { name, value: UNKNOWN, note } : { name, value, unit, note })
   const money = (n: number | null) => (n === null ? null : shortWon(n))
   const compared = (n: number | null, text: (gap: number) => string, upIsBad: boolean) => <Compared gap={n} text={text} upIsBad={upIsBad} prev={prev} />
 
-  const incomeNote = income === null ? '매출이 들어오면 보여요' : current ? until : compared(gap.income, won, false)
+  const incomeNote = income === null ? '매출이 들어오면 보여요' : part ? '빠진 날이 있어요' : current ? until : compared(gap.income, won, false)
   const outNote =
     out === null ? '아직 적은 돈이 없어요' : !staffKnown ? '직원 급여 빼고' : current ? '직원 급여까지 넣었어요' : compared(gap.out, won, true)
   const share = left === null || income === null ? null : ratioOf(left, income)
@@ -72,11 +73,13 @@ function kpisOf(sum: MonthSum, gap: MonthDiff, prev: string): Kpi[] {
       '급여를 적으면 보여요'
     ) : current ? (
       '달이 끝나면 보여요'
+    ) : part ? (
+      '매출이 다 들어오면 보여요'
     ) : (
       '매출이 들어오면 보여요'
     )
   const ratioNote =
-    ratio !== null ? (current ? until : compared(gap.ratio, pointText, true)) : sales !== null && sum.material === null ? '재료비가 들어오면 보여요' : '매출이 들어오면 보여요'
+    ratio !== null ? (current ? until : compared(gap.ratio, pointText, true)) : part ? '매출이 다 들어오면 보여요' : sales !== null && sum.material === null ? '재료비가 들어오면 보여요' : '매출이 들어오면 보여요'
   return [
     kpi('들어온 돈', money(income), '원', incomeNote),
     kpi('나간 돈', money(out), '원', outNote),

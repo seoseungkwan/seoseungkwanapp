@@ -1,5 +1,5 @@
 import { Icon } from '@/components/common/Icon'
-import { dayName, monthShort } from '@/lib/cashbook/format'
+import { dayName, monthShort, spanText } from '@/lib/cashbook/format'
 import { gapsOf, type CashGap } from '@/lib/cashbook/month'
 import type { MonthSum } from '@/types/cashbook'
 import { GoLink, type GO } from './bits'
@@ -8,7 +8,7 @@ import { GoLink, type GO } from './bits'
 
 type Line = { lead?: string; text: string; go?: keyof typeof GO }
 
-function lineOf(gap: CashGap, { month, current, salesUntil }: MonthSum): Line {
+function lineOf(gap: CashGap, { month, current, salesUntil, salesHole }: MonthSum): Line {
   const name = monthShort(month)
   const until = salesUntil === null ? null : dayName(salesUntil)
   const payHelp = `직원 탭에서 ${name} 급여를 적으면 저절로 들어와요.`
@@ -19,7 +19,11 @@ function lineOf(gap: CashGap, { month, current, salesUntil }: MonthSum): Line {
     case 'sales':
       return { lead: `${name} 매출이 아직 없어요.`, text: salesHelp, go: 'stats' }
     case 'salesPart':
-      return { lead: `${name} 매출은 ${until}까지만 들어와 있어요.`, text: salesHelp, go: 'stats' }
+      return {
+        lead: `${name} 매출에 빠진 날이 있어요.`,
+        text: salesHole === null ? salesHelp : `${spanText(salesHole)} 매출이 없어서 남은 돈과 재료비 비율은 셈하지 않았어요. ${salesHelp}`,
+        go: 'stats',
+      }
     case 'staff':
       return current
         ? { text: `직원 급여가 아직 없어서 남은 돈은 셈하지 않았어요. ${payHelp}`, go: 'pay' }

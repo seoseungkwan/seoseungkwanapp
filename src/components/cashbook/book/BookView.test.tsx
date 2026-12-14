@@ -172,7 +172,7 @@ describe('넣는 줄 (AC-13509.1)', () => {
     expect(onMonth).toHaveBeenCalledExactlyOnceWith('2026-10')
     expect(screen.getByRole('table', { name: '10월 장부' })).toBeTruthy()
     expect(rowOf('지난달 것').className).toContain('bg-accent-soft') // 일곱 날 밖이어도 보인다
-    expect(dayBox().value).toBe('2026-10-31')
+    expect(dayBox().value).toBe('2026-10-05') // 같은 달 것을 이어 적는다
   })
 
   it('AC-13509.1: 다음 달부터의 날짜는 아직 열 수 없는 장부라 그 자리에 있고, 언제 보이는지 쪽지로 알린다(고치기도 같다)', async () => {

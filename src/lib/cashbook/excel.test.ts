@@ -86,9 +86,12 @@ describe('엑셀로 받기', () => {
     expect(home[1][0]).toBe('12월은 아직 안 끝났어요. 12월 13일까지 들어온 매출이에요.')
     expect(rowOf(home, '남은 돈')?.[1]).toBe('–')
     expect(rowOf(home, '직원 급여')?.[1]).toBe('아직 없음')
-    expect(sheet('치료별 재료비')[1][0]).toBe('12월 치료 자료가 아직 없어요.')
+    expect(sheet('치료별 재료비')[1][0]).toBe('12월에 보여 줄 치료가 없어요.')
     expect(read({ ...input, care: null }).sheet('치료별 재료비')[1][0]).toBe('치료 자료를 불러오지 못했어요.')
 
+    const part = read(file({ ...sampleData(), days: sampleData().days.filter((d) => d.date >= '2026-11-13') })).sheet('한눈에')
+    expect(part[1][0]).toBe('11월 1일부터 11월 12일까지 매출이 없어요.') // AC-13506.7
+    expect(rowOf(part, '월세')?.[2]).toBe('–')
     const none = read(file({ ...sampleData(), days: [] })).sheet('한눈에')
     for (const head of ['들어온 돈', '남은 돈', '재료비 비율', '비급여']) expect(rowOf(none, head)?.[1], head).toBe('–')
   })

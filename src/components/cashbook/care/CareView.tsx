@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { careRows, careTotals } from '@/lib/cashbook/care'
-import { monthShort, ratioText, shortWon, won } from '@/lib/cashbook/format'
+import { monthShort, noCareText, ratioText, shortWon, won } from '@/lib/cashbook/format'
 import { monthSum } from '@/lib/cashbook/month'
 import type { CareCodes, CareRow, Cashbook, CashData, CashSay } from '@/types/cashbook'
 import { Kpis } from '../parts/Kpis'
@@ -143,9 +143,7 @@ function CareBody({ name, data, codes, rows, onOpen }: { name: string; data: Cas
     return (
       <Blank>
         <p>
-          {codes.codes.length === 0
-            ? `${name} 치료 자료가 아직 없어요. 통계 탭에서 ${name}을 불러오면 보여요.`
-            : `${name}에는 치료 묶음에 든 처방이 없어요. 통계 탭 › 처방별 추세에서 묶음에 든 처방을 확인해 주세요.`}
+          {noCareText(name, codes.codes.length > 0)}
         </p>
       </Blank>
     )

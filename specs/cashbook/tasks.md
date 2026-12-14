@@ -59,8 +59,8 @@
 
 ## TASK-8: 잇기와 마무리 고침
 - Phase: 4
-- AC: AC-13508.1, AC-13509.1, AC-13510.2, AC-13511.1, AC-13512.1
-- REQ: REQ-13508, REQ-13509, REQ-13510, REQ-13511, REQ-13512
+- AC: AC-13506.7, AC-13508.1, AC-13509.1, AC-13510.2, AC-13511.1, AC-13512.1
+- REQ: REQ-13506, REQ-13508, REQ-13509, REQ-13510, REQ-13511, REQ-13512
 - Files: src/components/cashbook/**, src/lib/cashbook/*, src/lib/storage/cashbook.ts, src/lib/storage/cashbook.test.ts, src/types/cashbook.ts, supabase/migrations/20261214100000_cashbook.sql, supabase/cashbook.rls.test.ts, src/components/shell/*, src/components/ui/classes.test.ts
-- Tests: src/components/cashbook/CashbookScreen.test.tsx
+- Tests: src/components/cashbook/CashbookScreen.test.tsx, src/lib/cashbook/month.test.ts, src/components/cashbook/home/HomeView.test.tsx, src/components/cashbook/fixed/FixedView.test.tsx, src/components/cashbook/book/BookView.test.tsx
 - TDD: required

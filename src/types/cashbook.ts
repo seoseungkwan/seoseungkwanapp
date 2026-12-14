@@ -43,6 +43,7 @@ export type CostRow = { item: string; amount: number | null }
 export type MonthSum = {
   month: string; current: boolean
   sales: number | null; salesUntil: string | null
+  salesHole: { from: string; to: string } | null // 매출 줄이 없는 날이 나흘 넘게 이어진 첫 자리(AC-13506.7)
   split: { noncovered: number; copay: number; insurer: number; rest: number }
   other: number; income: number | null
   costs: CostRow[]; out: number; staffKnown: boolean

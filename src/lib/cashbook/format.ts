@@ -45,3 +45,12 @@ export const dayName = (ymd: string): string => `${monthShort(ymd)} ${Number(ymd
 
 /** '2026-11-30' → '11/30 (월)' */
 export const dayTitle = (ymd: string): string => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))} (${WEEKDAYS[weekdayOf(ymd) - 1]})`
+
+/** '11월 1일부터 11월 12일까지' */
+export const spanText = ({ from, to }: { from: string; to: string }): string => `${dayName(from)}부터 ${dayName(to)}까지`
+
+/** 치료 줄이 하나도 없는 까닭: 그달 처방이 아직 없음 / 처방은 있는데 묶음에 든 것이 없음 */
+export const noCareText = (month: string, hasCodes: boolean): string =>
+  hasCodes
+    ? `${month}에는 치료 묶음에 든 처방이 없어요. 통계 탭 › 처방별 추세에서 묶음에 든 처방을 확인해 주세요.`
+    : `${month} 치료 자료가 아직 없어요. 통계 탭에서 ${month}을 불러오면 보여요.`

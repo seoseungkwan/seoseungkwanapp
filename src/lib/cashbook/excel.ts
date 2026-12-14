@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import type { BookRow, CareRow, MonthSum } from '@/types/cashbook'
 import { SOURCE_TEXT } from './book'
 import { careTotals } from './care'
-import { dayName, monthName, monthShort, ratioOf, won } from './format'
+import { dayName, monthName, monthShort, ratioOf, spanText, won } from './format'
 import { incomeRows } from './month'
 
 // 엑셀로 받기 (spec cashbook REQ-13512). 화면이 셈한 값을 그대로 시트 셋에 옮긴다. 글은 글자 칸이라 수식이 되지 않고, 모르는 값은 '–'다
@@ -19,17 +19,19 @@ const share = (part: number | null, whole: number | null): Cell => percent(part 
 
 function homeRows({ month, sum }: CashbookFile): Cell[][] {
   const until = sum.salesUntil === null ? '이번 달 매출이 아직 없어요.' : `${dayName(sum.salesUntil)}까지 들어온 매출이에요.`
+  const notes = [sum.current ? `${monthShort(month)}은 아직 안 끝났어요. ${until}` : '', sum.salesHole === null ? '' : `${spanText(sum.salesHole)} 매출이 없어요.`]
+  const whole = sum.salesHole === null ? sum.sales : null // 덜 찬 매출로 나눈 비율은 틀린 숫자다
   return [
     [`수입지출 ${monthName(month)} · 금액 단위 원`],
-    [sum.current ? `${monthShort(month)}은 아직 안 끝났어요. ${until}` : null],
+    [notes.filter(Boolean).join(' ') || null],
     ['들어온 돈', money(sum.income)],
     ['나간 돈', money(sum.out)],
     ['남은 돈', money(sum.left)],
     ['재료비 비율', percent(sum.ratio)],
     [],
     ['어디에 썼나', '금액(원)', '매출에서'],
-    ...sum.costs.map((c): Cell[] => [c.item, c.amount === null ? '아직 없음' : money(c.amount), share(c.amount, sum.sales)]),
-    ['합계', money(sum.out), share(sum.out, sum.sales)],
+    ...sum.costs.map((c): Cell[] => [c.item, c.amount === null ? '아직 없음' : money(c.amount), share(c.amount, whole)]),
+    ['합계', money(sum.out), share(sum.out, whole)],
     [],
     [`${monthShort(month)}에 들어온 돈`, '금액(원)', '들어온 돈에서'],
     ...incomeRows(sum).map((r): Cell[] => [r.name, money(r.amount), share(r.amount, sum.income)]),
@@ -62,7 +64,7 @@ function careNote(r: CareRow): string | null {
 function careSheetRows({ month, sum, care }: CashbookFile): Cell[][] {
   const head: Cell[] = ['치료', '건수', '받은 돈(원)', '1건 재료값(원)', '재료비(원)', '비율', '재료 빼고 남는 돈(원)', '메모']
   if (care === null) return [head, ['치료 자료를 불러오지 못했어요.']]
-  if (care.length === 0) return [head, [`${monthShort(month)} 치료 자료가 아직 없어요.`]]
+  if (care.length === 0) return [head, [`${monthShort(month)}에 보여 줄 치료가 없어요.`]]
   const totals = careTotals(care, sum.material)
   return [
     head,
