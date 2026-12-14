@@ -419,6 +419,78 @@ describe('AC-13805.6: 저장 차례와 실패', () => {
     expect(db.care[0]!.items.map((item) => item.price)).toEqual([60_000, 75_000, 0])
   })
 
+  it('AC-13803.2: 이미 다르던 지난 달을 보며 다른 칸을 고쳐도 그 달 줄은 건수까지 그대로이고 안내가 남는다. 같던 달은 새 값이 된다', async () => {
+    const db = careDb(COUNTS)
+    const old = (itemId: string, name: string, unitAmount: number, count: number) => ({ ruleId: null, name, method: 'priced' as const, unitAmount, percent: 5, count, sales: null, itemId, group: '충격파' })
+    const october = db.lines.find((l) => l.id === 'o-lee')!
+    october.incentives = [old('s2', '2000타', 40_000, 7), old('gone', '4000타', 90_000, 12), ...october.incentives]
+    const past = structuredClone(october.incentives)
+    renderPay({ db, part: 'incentive' })
+    await table('충격파 건수 표')
+    await press('◀ 10월')
+    await waitFor(() => expect(textIs(`10${DIFFERS}`)).toBeTruthy())
+    await press(OPEN)
+    await blurWith(box(card('도수치료'), '체험 가격'), '35000')
+    await waitFor(() => expect(db.care[1]!.items[1]!.price).toBe(35_000))
+    expect(db.lines.find((l) => l.id === 'o-lee')!.incentives).toEqual(past)
+    expect(db.lines.find((l) => l.id === 'n-lee')!.incentives[4]).toMatchObject({ itemId: 'mt', unitAmount: 35_000 })
+    await waitFor(() => expect(button('‹ 이달 실적으로')!.disabled).toBe(false))
+    await press('‹ 이달 실적으로')
+    expect(textIs(`10${DIFFERS}`)).toBeTruthy()
+    expect(box(await table('충격파 건수 표'), '이도윤 충격파 4000타 건수').value).toBe('12')
+  })
+
+  it('AC-13805.6: 건수 저장이 늦는 사이 가격을 고치면 항목 저장이 기다려, 적은 건수와 새 가격이 둘 다 저장된다', async () => {
+    const db = careDb(COUNTS)
+    const { wait, free } = gate()
+    db.waits = new Map([['savePayLine', wait]])
+    const { callsOf } = renderPay({ db, part: 'incentive' })
+    const shock = await table('충격파 건수 표')
+    await blurWith(box(shock, '이도윤 충격파 2000타 건수'), '25') // 보내는 중
+    await blurWith(box(shock, '이도윤 충격파 3000타 건수'), '32') // 밀린 값
+    await press(OPEN)
+    await blurWith(box(card('충격파'), '2000타 가격'), '60000')
+    expect(callsOf('savePayLine')).toHaveLength(1)
+    expect(callsOf('saveCare')).toHaveLength(0)
+    await act(async () => free())
+    await waitFor(() => expect(callsOf('savePayLine')).toHaveLength(2))
+    await act(async () => {})
+    expect(callsOf('saveCare')).toHaveLength(1)
+    const saved = db.lines.find((l) => l.id === 'n-lee')!.incentives
+    expect(saved.slice(0, 2).map((e) => [e.unitAmount, e.count])).toEqual([[60_000, 25], [70_000, 32]])
+    expect(db.care[0]!.items[0]!.price).toBe(60_000)
+  })
+
+  it('AC-13805.6: 규칙 저장도 항목 저장이 끝난 뒤에 한다', async () => {
+    const db = careDb(COUNTS)
+    const { wait, free } = gate()
+    db.waits = new Map([['saveCare', wait]])
+    const { callsOf } = await openEditor(db)
+    await blurWith(box(card('충격파'), '2000타 가격'), '60000')
+    await press('인센티브', menu())
+    await press('인센티브 규칙 고치기')
+    await press('빼기', screen.getByRole('group', { name: '김하늘 인센티브 규칙' }))
+    expect(callsOf('saveRules')).toHaveLength(0)
+    await act(async () => free())
+    await waitFor(() => expect(callsOf('saveRules')).toHaveLength(1))
+    expect(callsOf('saveCare')).toHaveLength(1)
+  })
+
+  it('AC-13803.2: 저장이 한 번 실패한 뒤 다른 칸을 고쳐 저장하면 그 줄도 마지막 표를 따라간다', async () => {
+    const db = careDb(COUNTS)
+    db.failing.add('saveCare')
+    await openEditor(db)
+    await blurWith(box(card('충격파'), '2000타 가격'), '60000')
+    await screen.findByText('오류 번호 E-STAFF-SAVE-FAILED')
+    // 표는 들어갔는데 줄을 고치다 끊긴 때: 이도윤 줄만 새 값이 됐다
+    const half = db.lines.find((l) => l.id === 'n-lee')!
+    half.incentives = half.incentives.map((e) => (e.itemId === 's2' ? { ...e, unitAmount: 60_000 } : e))
+    db.failing.delete('saveCare')
+    await blurWith(box(card('충격파'), '3000타 가격'), '75000')
+    await waitFor(() => expect(db.care[0]!.items.map((item) => item.price)).toEqual([60_000, 75_000, 0]))
+    for (const id of ['n-lee', 'n-park']) expect(db.lines.find((l) => l.id === id)!.incentives.slice(0, 2).map((e) => e.unitAmount)).toEqual([60_000, 75_000])
+  })
+
   it('AC-13805.6: 건수 줄 저장과 다른 달 읽기는 항목 저장이 끝난 뒤에 한다(앞 표로 덮이지 않게)', async () => {
     const db = careDb(COUNTS)
     const { wait, free } = gate()

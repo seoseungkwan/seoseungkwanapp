@@ -11,7 +11,7 @@ alter table public.staff_settings add constraint staff_settings_care_items_check
 
 grant insert (care_items), update (care_items) on table public.staff_settings to authenticated;
 
--- 급여 줄에는 그달 항목(이름 · 가격 · % · 건수)이 복사돼 들어간다. 항목이 많은 사람도 들어가게 4,000 → 40,000바이트
+-- 급여 줄에는 그달 항목(이름 · 가격 · % · 건수)이 복사돼 들어간다. 항목이 많은 사람도 들어가게 4,000 → 80,000바이트
 alter table public.staff_pay_lines drop constraint if exists staff_pay_lines_incentives_check;
 alter table public.staff_pay_lines add constraint staff_pay_lines_incentives_check
-  check (jsonb_typeof(incentives) = 'array' and octet_length(incentives::text) <= 40000);
+  check (jsonb_typeof(incentives) = 'array' and octet_length(incentives::text) <= 80000);

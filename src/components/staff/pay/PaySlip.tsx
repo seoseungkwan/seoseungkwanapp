@@ -18,7 +18,10 @@ const LEFT = 72
 const RIGHT = W - LEFT
 const ROW = 44
 const SUB = 26
-const ENTRY_LINES = 10 // 인센티브 작은 글이 이 줄을 넘으면 치료 항목을 종류마다 한 줄로(한 장에 들어가게, incentive-items AC-13806.2)
+const TOP = 300 // 지급 항목이 시작하는 곳
+const TOTAL = ROW + 16 // 합계 줄
+const WORK_HEAD = 56
+const NOTE = H - 72 // 바닥 안내 글
 
 const STYLE = [
   "@font-face { font-family: SlipPretendard; font-weight: 700; src: url(/poster/fonts/Pretendard-Bold.subset.woff2) format('woff2') }",
@@ -46,10 +49,10 @@ function entryText(entry: IncentiveEntry): string {
   return `${entry.name} ${amount}원`
 }
 
-/** 인센티브 아래 작은 글: 금액이 있는 줄 하나씩. 너무 길면 치료 항목(priced)만 종류마다 '{종류} {n}건 = {금액}원' 한 줄로 줄인다 */
-function entryLines(incentives: readonly IncentiveEntry[]): string[] {
+/** 인센티브 아래 작은 글: 금액이 있는 줄 하나씩. short면 치료 항목(priced)만 종류마다 '{종류} {n}건 = {금액}원' 한 줄로 줄인다 */
+function entryLines(incentives: readonly IncentiveEntry[], short: boolean): string[] {
   const paid = incentives.filter((entry) => incentiveAmount(entry) > 0)
-  if (paid.length <= ENTRY_LINES) return paid.map(entryText)
+  if (!short) return paid.map(entryText)
   const care = paid.filter((entry) => entry.method === 'priced')
   const groups = [...new Set(care.map((entry) => entry.group ?? ''))].map((group) => {
     const own = care.filter((entry) => (entry.group ?? '') === group)
@@ -74,6 +77,10 @@ export function leaveLines(leaves: readonly Leave[]): string[] {
 
 type Row = { label: string; value: string; subs: string[] }
 
+/** 줄 높이. 값이 없는 줄(쓴 휴가)은 작은 글이 오른쪽 값 자리에 첫 줄부터 놓인다 */
+const heightOf = (row: Row) => ROW + (row.value === '' ? Math.max(0, row.subs.length - 1) : row.subs.length) * SUB
+const heightsOf = (rows: readonly Row[]) => rows.reduce((sum, row) => sum + heightOf(row), 0)
+
 export type PaySlipProps = {
   hospital: string
   month: string
@@ -90,17 +97,18 @@ export type PaySlipProps = {
 export function PaySlip({ hospital, month, member, line, items, overtime, leaves, remaining, className, ref }: PaySlipProps) {
   const title = `${monthTitle(month)} 급여 명세`
   const sum = lineTotal(line, items, month)
-  const pay: Row[] = visibleItems(items, month).flatMap((item): Row[] => {
-    if (item.kind === 'incentive') {
-      if (sum.incentive <= 0) return []
-      return [{ label: item.name, value: `${won(sum.incentive)}원`, subs: entryLines(line.incentives) }]
-    }
-    const amount = line.amounts[item.id] ?? 0
-    return amount > 0 ? [{ label: item.name, value: `${won(amount)}원`, subs: [] }] : []
-  })
-  if (line.adjust !== 0) {
+  const payOf = (short: boolean): Row[] => {
+    const rows = visibleItems(items, month).flatMap((item): Row[] => {
+      if (item.kind === 'incentive') {
+        if (sum.incentive <= 0) return []
+        return [{ label: item.name, value: `${won(sum.incentive)}원`, subs: entryLines(line.incentives, short) }]
+      }
+      const amount = line.amounts[item.id] ?? 0
+      return amount > 0 ? [{ label: item.name, value: `${won(amount)}원`, subs: [] }] : []
+    })
+    if (line.adjust === 0) return rows
     const why = [line.adjustReason === null ? '' : ADJUST_REASON_LABEL[line.adjustReason], line.adjustMemo ?? ''].filter((part) => part !== '').join(' ')
-    pay.push({ label: why === '' ? '조정' : `조정 (${why})`, value: `${signedWon(line.adjust)}원`, subs: [] })
+    return [...rows, { label: why === '' ? '조정' : `조정 (${why})`, value: `${signedWon(line.adjust)}원`, subs: [] }]
   }
   const work: Row[] = [
     {
@@ -111,6 +119,10 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
     { label: '쓴 휴가', value: '', subs: leaveLines(leaves) },
     { label: '남은 연차', value: remaining === null ? '–' : `${remaining}일`, subs: [] },
   ]
+
+  // 다 적으면 바닥 안내 글에 닿는 사람만 치료 항목을 종류마다 한 줄로 줄인다(incentive-items AC-13806.2)
+  const full = payOf(false)
+  const pay = TOP + heightsOf(full) + TOTAL + WORK_HEAD + heightsOf(work) <= NOTE - SUB ? full : payOf(true)
 
   // 사람 줄: 이름 · 직종 · 근무 형태 · 입사일을 한 줄에 이어 놓는다
   const who = [
@@ -126,13 +138,13 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
     return { ...part, x }
   })
 
-  let y = 300
+  let y = TOP
   const block = (rows: Row[], key: string, rightSubs: boolean) =>
     rows.map((row, i) => {
       const top = y
       const lines = row.value === '' && rightSubs ? row.subs : []
       const subs = rightSubs ? [] : row.subs
-      const height = ROW + subs.length * SUB + Math.max(0, lines.length - 1) * SUB
+      const height = heightOf(row)
       y += height
       return (
         <g key={`${key}-${i}`}>
@@ -161,9 +173,9 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
 
   const payRows = block(pay, 'pay', false)
   const totalTop = y
-  y += ROW + 16
+  y += TOTAL
   const workTop = y
-  y += 56
+  y += WORK_HEAD
   const workRows = block(work, 'work', true)
 
   return (
@@ -197,7 +209,7 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
         이달 근무 요약
       </text>
       {workRows}
-      <text x={LEFT} y={H - 72} fontSize={14} className="pslip-t pslip-m">
+      <text x={LEFT} y={NOTE} fontSize={14} className="pslip-t pslip-m">
         세금·4대보험 내역은 세무사 명세서로 따로 드려요.
       </text>
     </svg>

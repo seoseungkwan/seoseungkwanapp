@@ -86,17 +86,19 @@ describe('AC-13803.1: 항목 표 읽기', () => {
 })
 
 describe('AC-13803.2: 항목 표 저장', () => {
-  it('AC-13803.2: care_items만 보내고, 보는 달부터의 줄만 새 표로 고친다(건수 그대로 · 지워진 직원 줄과 바뀔 것 없는 줄은 그대로)', async () => {
+  it('AC-13803.2: care_items만 보내고, 보는 달부터의 줄 가운데 앞 표와 같던 줄만 새 표로 고친다(건수 그대로 · 지워진 직원 줄과 이미 다르던 줄은 그대로)', async () => {
     const lines = [
       lineRow('l0', '2026-10', M1, [priced({ unitAmount: 40_000, count: 5 })]), // DB가 잘못 주더라도 앞 달은 건드리지 않는다
       lineRow('l1', '2026-11', M1, [priced({ unitAmount: 40_000, count: 24 }), FIXED]),
-      lineRow('l2', '2026-11', M2, [priced({ count: 3 }), FIXED]), // 하는 사람에서 빠짐
+      lineRow('l2', '2026-11', M2, [priced({ unitAmount: 40_000, count: 3 }), FIXED]), // 하는 사람에서 빠짐
       lineRow('l3', '2026-12', null, [priced({ unitAmount: 40_000, count: 7 })]),
       lineRow('l4', '2026-12', M1, [priced()]),
       lineRow('l5', '2026-12', 'other', [FIXED]),
+      lineRow('l6', '2026-11', M1, [priced({ unitAmount: 30_000, count: 9 }), priced({ itemId: 'gone', name: '4000타', count: 2 })]), // 이미 다르던 줄
     ]
+    const before: CareKind[][] = [[{ ...KINDS[0]!, staff: [M1, M2], items: [{ ...KINDS[0]!.items[0]!, price: 40_000, rates: { [M1]: 10, [M2]: 10 } }] }], KINDS]
     const { store, sent } = fake((steps) => (has(steps, 'gte') ? { data: lines } : {}))
-    await expect(store.saveCare(KINDS, '2026-11')).resolves.toEqual(KINDS)
+    await expect(store.saveCare(KINDS, '2026-11', before)).resolves.toEqual(KINDS)
     expect(sent[0]).toEqual([['from', 'staff_settings'], ['upsert', { care_items: KINDS }, { onConflict: 'hospital_id' }]])
     expect(sent[1]).toContainEqual(['gte', 'month', '2026-11'])
     const updates = sent.slice(2).map((steps) => [steps.find((step) => step[0] === 'eq')?.[2], argOf(steps, 'update')])
@@ -107,7 +109,7 @@ describe('AC-13803.2: 항목 표 저장', () => {
   })
   it('AC-13803.2: 빈 표도 저장된다(치료 줄이 빠진다)', async () => {
     const { store, sent } = fake((steps) => (has(steps, 'gte') ? { data: [lineRow('l1', '2026-11', M1, [priced({ count: 2 })])] } : {}))
-    await expect(store.saveCare([], '2026-11')).resolves.toEqual([])
+    await expect(store.saveCare([], '2026-11', [KINDS])).resolves.toEqual([])
     expect(argOf(sent[2]!, 'update')).toEqual({ incentives: [] })
   })
 })
@@ -115,14 +117,14 @@ describe('AC-13803.2: 항목 표 저장', () => {
 describe('AC-13803.3: 틀린 표는 보내지 않는다', () => {
   it('AC-13803.3: 검사에 걸리는 표 · 틀린 달이면 아무것도 보내지 않고 E-STAFF-SAVE-FAILED다', async () => {
     const { store, sent } = fake(() => ({}))
-    await failsWith(store.saveCare([{ ...KINDS[0]!, name: '' }], '2026-11'))
-    await failsWith(store.saveCare([KINDS[0]!, KINDS[0]!], '2026-11'))
-    await failsWith(store.saveCare(KINDS, '2026-1'))
+    await failsWith(store.saveCare([{ ...KINDS[0]!, name: '' }], '2026-11', []))
+    await failsWith(store.saveCare([KINDS[0]!, KINDS[0]!], '2026-11', []))
+    await failsWith(store.saveCare(KINDS, '2026-1', []))
     expect(sent).toEqual([])
   })
   it('AC-13803.3: 표 저장이 실패하면 급여 줄을 건드리지 않는다', async () => {
     const { store, sent } = fake(() => ({ error: { code: '23514' } }))
-    await failsWith(store.saveCare(KINDS, '2026-11'))
+    await failsWith(store.saveCare(KINDS, '2026-11', [KINDS]))
     expect(sent).toHaveLength(1)
   })
 })

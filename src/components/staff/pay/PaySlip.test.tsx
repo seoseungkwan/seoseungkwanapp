@@ -134,9 +134,31 @@ describe('AC-7615.10: 간단 명세서', () => {
     expect(t.some((text) => text.includes('서비스'))).toBe(false)
   })
 
-  it('AC-13806.2: 작은 글이 10줄을 넘으면 치료 항목은 종류마다 한 줄로 줄고 안내 글 위에서 끝난다', async () => {
+  it.each([
+    [6, '2번 2건 × 10,000원 × 10% = 2,000원'],
+    [7, '10건 = 10,000원'],
+  ])('AC-13806.2: 작은 글 %i줄 — 금액 항목과 조정이 모두 있어도 바닥 안내 글과 겹치지 않는다', async (count, text) => {
     const db = careDb()
     const line = db.lines.find((row) => row.id === 'n-lee')!
+    line.amounts = { base: 3_100_000, overtime: 120_000, meal: 200_000, bonus: 100_000, pos: 100_000 }
+    line.adjust = 10_000
+    line.incentives = [
+      ...Array.from({ length: count - 2 }, (_, i) => ({ ruleId: null, name: `${i}번`, method: 'priced' as const, unitAmount: 10_000, percent: 10, count: 2, sales: null, itemId: `i${i}`, group: '충격파' })),
+      ...line.incentives.filter((entry) => entry.method !== 'priced'),
+    ]
+    renderPay({ db, part: 'slip' })
+    await waitFor(() => expect(within(picker()).getAllByRole('button')).toHaveLength(6))
+    choose('이도윤')
+    const svg = slip('이도윤')
+    expect(texts(svg)).toContain(`충격파 ${text}`)
+    const ys = [...svg.querySelectorAll('text')].map((el) => Number(el.getAttribute('y')))
+    expect(Math.max(...ys.slice(0, -1)) + 17).toBeLessThan(ys.at(-1)!)
+  })
+
+  it('AC-13806.2: 한 장에 다 안 들어가면 치료 항목은 종류마다 한 줄로 줄고 안내 글 위에서 끝난다', async () => {
+    const db = careDb()
+    const line = db.lines.find((row) => row.id === 'n-lee')!
+    line.amounts = { ...line.amounts, bonus: 100_000 }
     const many = (group: string, n: number) =>
       Array.from({ length: n }, (_, i) => ({ ruleId: null, name: `${i}번`, method: 'priced' as const, unitAmount: 10_000, percent: 10, count: i === 0 ? null : 2, sales: null, itemId: `${group}${i}`, group }))
     line.incentives = [...many('충격파', 7), ...many('도수치료', 4), ...line.incentives.filter((entry) => entry.method !== 'priced')]

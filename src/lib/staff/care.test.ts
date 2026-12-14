@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CareKind, IncentiveEntry, IncentiveRule, PayItem, PayLine } from '@/types/staff'
-import { applyCare, careDiffers, careStart, careTables, checkCare, newCareId } from './care'
+import { applyCare, careDiffers, careStart, careTables, checkCare, followCare, newCareId } from './care'
 import { applyRules, copyPrev, incentiveAmount, laborCost, lineTotal, newLine } from './pay'
 import { taxSheet } from './taxExcel'
 
@@ -161,7 +161,38 @@ describe('AC-13802.6: 합계에 들어간다', () => {
     const line = lineWith([priced('충격파', 'i1', '2000타', 50_000, 10, 24), priced('도수치료', 'i4', '30분', 80_000, 10, 14), FIXED])
     expect(lineTotal(line, ITEMS, '2026-11')).toEqual({ total: 3_332_000, incentive: 332_000, problem: null })
     expect(laborCost([line], ITEMS, '2026-11', 0)).toEqual({ pay: 3_332_000, cost: 3_332_000, count: 1 })
-    expect(typeof taxSheet).toBe('function')
+    const member = { id: 'lee', name: '이도윤', job: '물리치료사', jobOther: null, employment: 'regular' as const, hiredOn: '2023-07-17', leftOn: null, bank: null, accountNo: null }
+    const person = { member, line, overtime: { extended: 0, night: 0, holiday: 0 }, holidayWork: [], leaves: [], remaining: null, settled: null }
+    const sheet = taxSheet({ month: '2026-11', hospitalName: '○○정형외과', items: ITEMS, people: [person] })
+    const row = sheet.rows.find((cells) => cells[0] === '이도윤')!
+    const head = sheet.rows.find((cells) => cells.includes('인센티브'))!
+    expect([row[head.indexOf('기본급')], row[head.indexOf('인센티브')], row[head.indexOf('지급 합계')]]).toEqual([3_000_000, 332_000, 3_332_000])
+  })
+})
+
+describe('AC-13803.2: 고치기 앞 표와 같던 줄만 새 표를 따라간다', () => {
+  const next = () => fixed((l) => { l[0]!.items[0]!.price = 60_000 })
+  const fixed = (change: (list: CareKind[]) => void) => {
+    const list = kinds()
+    change(list)
+    return list
+  }
+  it('AC-13803.2: 앞 표 가운데 하나와 같던 줄은 새 값이 되고 적은 건수는 그대로다', () => {
+    const line = applyCare([FIXED], kinds(), 'lee').map((entry) => (entry.itemId === 'i1' ? { ...entry, count: 24 } : entry))
+    const want = applyCare(line, next(), 'lee')
+    expect(want[0]).toMatchObject({ unitAmount: 60_000, count: 24 })
+    expect(followCare(line, [kinds()], next(), 'lee')).toEqual(want)
+    expect(followCare(line, [fixed((l) => { l[0]!.name = '체외충격파' }), kinds()], next(), 'lee')).toEqual(want)
+  })
+  it('AC-13803.2: 이미 다르던 줄은 지운 항목과 건수까지 그대로다', () => {
+    const past = [priced('충격파', 'i1', '2000타', 40_000, 5, 7), priced('충격파', 'gone', '4000타', 90_000, 10, 12), FIXED]
+    expect(followCare(past, [kinds()], next(), 'lee')).toEqual(past)
+    expect(followCare([FIXED], [kinds()], next(), 'lee')).toEqual([FIXED]) // 항목을 만들기 앞에 저장한 달
+  })
+  it('AC-13803.2: 치료 줄이 없던 사람이 하는 사람에 들면 줄이 생긴다', () => {
+    const joined = fixed((l) => l[0]!.staff.push('kim'))
+    expect(followCare([FIXED], [kinds()], joined, 'kim')).toEqual(applyCare([FIXED], joined, 'kim'))
+    expect(followCare([], [[]], kinds(), 'lee')).toHaveLength(4)
   })
 })
 

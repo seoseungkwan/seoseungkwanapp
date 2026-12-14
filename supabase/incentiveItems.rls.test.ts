@@ -216,12 +216,12 @@ describe('AC-13801.3: 항목 표 크기', SLOW, () => {
 })
 
 describe('AC-13801.4: 급여 줄 인센티브 크기', SLOW, () => {
-  it('AC-13801.4: 4,000바이트를 넘어도 40,000바이트까지 저장되고, 그 위와 배열 아닌 값은 거절된다', async () => {
+  it('AC-13801.4: 4,000바이트를 넘어도 80,000바이트까지 저장되고, 그 위와 배열 아닌 값은 거절된다', async () => {
     await become(A)
     const save = (value: unknown) => outcome(`update public.staff_pay_lines set incentives = $1::jsonb where month = '2026-11'`, [JSON.stringify(value)])
     expect(await save(Array.from({ length: 100 }, (_, i) => ({ ...ENTRY, method: 'priced', itemId: `i${i}`, group: '도수치료' })))).toBe('ok 1')
-    expect(await save(['x'.repeat(39_000)])).toBe('ok 1')
-    expect(await save(['x'.repeat(40_000)])).toBe('error 23514')
+    expect(await save(['x'.repeat(79_000)])).toBe('ok 1')
+    expect(await save(['x'.repeat(80_000)])).toBe('error 23514')
     expect(await save({})).toBe('error 23514')
   })
 })

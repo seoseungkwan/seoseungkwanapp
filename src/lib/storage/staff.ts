@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addMonthsToDay, isMonth, isYmd, todayInKorea } from '@/lib/analytics/dates'
-import { applyCare, checkCare } from '@/lib/staff/care'
+import { checkCare, followCare } from '@/lib/staff/care'
 import { hasNationalId } from '@/lib/staff/nationalId'
 import { readAdminRows } from '@/lib/storage/adminRows'
 import type { DateRange } from '@/types/dates'
@@ -607,7 +607,7 @@ export type StaffStore = {
   /** 인센티브 치료 항목 표(병원에 하나). 저장한 적 없거나 모양이 틀리면 빈 목록 */
   listCare(): Promise<CareKind[]>
   /** 항목 표를 저장하고 fromMonth부터의 급여 줄을 새 표로 고친다(적은 건수 그대로, incentive-items AC-13803.2) */
-  saveCare(kinds: readonly CareKind[], fromMonth: string): Promise<CareKind[]>
+  saveCare(kinds: readonly CareKind[], fromMonth: string, before: readonly (readonly CareKind[])[]): Promise<CareKind[]>
   listPayLines(fromMonth: string, toMonth: string): Promise<PayLine[]>
   /** 급여 줄 하나 저장(id가 있으면 그 줄, 없으면 그 달·직원 줄). 새 id가 든 줄을 돌려준다 */
   savePayLine(line: PayLine): Promise<PayLine>
@@ -961,14 +961,14 @@ export function createStaffStore(client: StaffClient): StaffStore {
       return (isRecord(data) ? cleanCare(data.care_items) : null) ?? []
     },
 
-    async saveCare(kinds, fromMonth) {
+    async saveCare(kinds, fromMonth, before) {
       const clean = cleanCare(kinds)
       if (clean === null || !isMonthText(fromMonth)) throw fail(SAVE)
       await requestOrFail(SAVE, () => client.from(SETTINGS).upsert({ care_items: clean }, { onConflict: 'hospital_id' }))
       const rows = await readAllOrFail(SAVE, (first, last) =>
         client.from(LINES).select(LINE_COLUMNS).gte('month', fromMonth).order('month', ASC).order('id', ASC).range(first, last),
       )
-      await rewriteLines(rows, fromMonth, (line) => (line.staffId === null ? line.incentives : applyCare(line.incentives, clean, line.staffId)))
+      await rewriteLines(rows, fromMonth, (line) => (line.staffId === null ? line.incentives : followCare(line.incentives, before, clean, line.staffId)))
       return clean
     },
 

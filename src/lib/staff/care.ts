@@ -88,6 +88,14 @@ export function careDiffers(entries: readonly IncentiveEntry[], kinds: readonly 
   return shape(entries) !== shape(applyCare(entries, kinds, staffId))
 }
 
+/**
+ * 항목 표를 고쳤을 때 그 사람 급여 줄(AC-13803.2): 고치기 앞 표들(before) 가운데 하나와 같던 줄만 새 표(next)를 따라간다.
+ * 이미 다르던 줄은 지난 금액을 지키려고 그대로 둔 것이라 건수까지 그대로다 — 바꾸는 것은 사람이 [지금 항목으로 맞추기]로 한다
+ */
+export function followCare(entries: readonly IncentiveEntry[], before: readonly (readonly CareKind[])[], next: readonly CareKind[], staffId: string): IncentiveEntry[] {
+  return before.some((kinds) => !careDiffers(entries, kinds, staffId)) ? applyCare(entries, next, staffId) : [...entries]
+}
+
 /** 종류 하나의 달 표. cells = 항목 차례대로 그 사람 줄 incentives의 몇 번째인지(없으면 null) */
 export type CareTable = { group: string; items: { id: string; name: string; price: number }[]; rows: { staffId: string; cells: (number | null)[] }[] }
 

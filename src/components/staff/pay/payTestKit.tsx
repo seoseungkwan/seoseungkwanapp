@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 import { useMemo, useState } from 'react'
-import { applyCare } from '@/lib/staff/care'
+import { applyCare, followCare } from '@/lib/staff/care'
 import { applyRules, type RevenueDay } from '@/lib/staff/pay'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { StaffStoreError, type StaffStore } from '@/lib/storage/staff'
@@ -302,11 +302,11 @@ function fakeStore(db: PayDb, calls: Call[]): StaffStore {
         return saved
       }),
     listCare: () => step('listCare', READ, [], () => db.care),
-    saveCare: (kinds, fromMonth) =>
-      step('saveCare', SAVE, [kinds, fromMonth], () => {
+    saveCare: (kinds, fromMonth, before) =>
+      step('saveCare', SAVE, [kinds, fromMonth, before], () => {
         db.care = clone([...kinds])
         db.lines = db.lines.map((line) =>
-          line.staffId !== null && line.month >= fromMonth ? { ...line, incentives: applyCare(line.incentives, kinds, line.staffId) } : line,
+          line.staffId !== null && line.month >= fromMonth ? { ...line, incentives: followCare(line.incentives, before, kinds, line.staffId) } : line,
         )
         return db.care
       }),
