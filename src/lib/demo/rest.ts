@@ -1,6 +1,6 @@
 import { demoSession } from '@/lib/supabase/browser'
 import type { DemoFiles } from './files'
-import { BadQuery, compareRows, passes, readJson, readQuery, readValue, reply, type Ask, type Cond, type Query, type Select } from './restQuery'
+import { BadQuery, compareRows, passes, readJson, readQuery, readValue, READY, reply, type Ask, type Cond, type Query, type Select } from './restQuery'
 import { DemoError, type DemoStore } from './store'
 import type { DemoPack, DemoWorld, Row } from './types'
 
@@ -41,6 +41,14 @@ function wantsOne(headers: Headers): boolean {
 }
 
 type Embeds = Map<Select, (row: Row) => Row[]>
+
+/** 나갈 칸 가운데 뒤에서 세고 있는 것(READY)이 다 될 때까지 */
+async function settled(rows: readonly Row[], select: readonly Select[]): Promise<void> {
+  const columns = select.flatMap((item) => (item.kind === 'column' ? [item.column.path[0]] : []))
+  const all = select.some(({ kind }) => kind === 'all')
+  const cells = rows.flatMap((row) => (all ? Object.values(row) : columns.map((column) => row[column])))
+  await Promise.all(cells.map((cell) => (cell as { [READY]?: () => unknown } | null | undefined)?.[READY]?.()))
+}
 
 export function createRest(parts: { db: DemoStore; world: DemoWorld; rpc: NonNullable<DemoPack['rpc']>; files: DemoFiles }) {
   const { db, world, rpc, files } = parts
@@ -83,13 +91,14 @@ export function createRest(parts: { db: DemoStore; world: DemoWorld; rpc: NonNul
     return out
   }
 
-  /** 거르고 · 차례 맞추고 · 자르고 · 칸을 고른다 */
-  function pick(table: string, rows: readonly Row[], query: Query): { total: number; rows: Row[] } {
+  /** 거르고 · 차례 맞추고 · 자르고 · (뒤에서 세는 칸을 기다렸다가) 칸을 고른다 */
+  async function pick(table: string, rows: readonly Row[], query: Query): Promise<{ total: number; rows: Row[] }> {
     const mates = embeds(table, query.select, query.embedWhere)
     const needed = query.select.filter((item) => item.kind === 'embed' && item.inner)
     const kept = rows.filter((row) => passes(row, query.where) && needed.every((item) => (mates.get(item)?.(row) ?? []).length > 0))
     if (query.order.length > 0) kept.sort(compareRows(query.order))
     const cut = kept.slice(query.offset, query.limit === null ? undefined : query.offset + query.limit)
+    await settled(cut, query.select)
     return { total: kept.length, rows: cut.map((row) => project(table, row, query.select, mates)) }
   }
 
@@ -127,7 +136,7 @@ export function createRest(parts: { db: DemoStore; world: DemoWorld; rpc: NonNul
     const one = wantsOne(headers)
     const counted = [...prefer].some((word) => word.startsWith('count='))
     if (method === 'GET' || method === 'HEAD') {
-      const { total, rows } = pick(table, db.rows(table), query)
+      const { total, rows } = await pick(table, db.rows(table), query)
       const range = `${rows.length === 0 ? '*' : `${query.offset}-${query.offset + rows.length - 1}`}/${counted ? total : '*'}`
       return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': range } }) : send(200, rows, one, range)
     }
@@ -135,7 +144,7 @@ export function createRest(parts: { db: DemoStore; world: DemoWorld; rpc: NonNul
     const { status, rows } = await write(method, table, query, prefer, body)
     const range = `*/${counted ? rows.length : '*'}`
     if (!prefer.has('return=representation')) return new Response(null, { status: status === 201 ? 201 : 204, headers: { 'content-range': range } })
-    return send(status, pick(table, rows, { ...query, where: [] }).rows, one, range)
+    return send(status, (await pick(table, rows, { ...query, where: [] })).rows, one, range)
   }
 
   async function onRpc({ method, url, headers, body }: Ask, name: string): Promise<Response> {
@@ -149,7 +158,7 @@ export function createRest(parts: { db: DemoStore; world: DemoWorld; rpc: NonNul
     if (found === undefined) return new Response(null, { status: 204 })
     if (!Array.isArray(found)) return reply(200, found)
     const asked = url.search !== ''
-    return send(200, asked ? pick(name, found as Row[], readQuery(url.searchParams)).rows : found, one)
+    return send(200, asked ? (await pick(name, found as Row[], readQuery(url.searchParams))).rows : found, one)
   }
 
   function onAuth({ method }: Ask, path: string): Response {

@@ -78,9 +78,12 @@ function oldSlot(w: DemoWorld, slot: string): object | null {
   return made.get(slot) ?? null
 }
 
+/** 최근 조각보다 앞의 날 · 달인가(뒤 Worker가 세는 것) */
+export const isOld = (w: DemoWorld, slot: string): boolean => slot.split('/')[1]! < recentFrom(w.today).slice(0, slot.startsWith('day') ? 10 : 7)
+
 /** 날 · 달 자리의 값. old는 뒤 Worker의 답: undefined면 이 자리에서 세고, null이면 아직 세는 중이다 */
 export function statsSlot(w: DemoWorld, slot: string, old: (slot: string) => object | null | undefined): object | null {
-  if (slot.split('/')[1]! >= recentFrom(w.today).slice(0, slot.startsWith('day') ? 10 : 7)) return recent(w).slots.get(slot) ?? null
+  if (!isOld(w, slot)) return recent(w).slots.get(slot) ?? null
   const given = old(slot)
   return given === undefined ? oldSlot(w, slot) : given
 }

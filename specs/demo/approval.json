@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T04:55:53Z",
+  "approved_at": "2026-12-14T05:32:05Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "d7fd15fb3601168f68aa0ef8e7174ee11a8b7b5a8b5f0d3df26bd8a231b0e046",
+  "spec_sha256": "1a546bc354a832b14c9a1d6b6284046e371ce36e82f03d9e61354bb4c8fc6c3c",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -30,6 +30,8 @@
     "src/components/demo/screens.test.tsx",
     "src/components/demo/useDemo.test.tsx",
     "src/components/demo/useDemo.ts",
+    "src/components/erp/fill/**",
+    "src/components/erp/fill/FillDialog.test.tsx",
     "src/components/gsheet/SunapTab.demo.test.tsx",
     "src/components/gsheet/SunapTab.tsx",
     "src/demo-headers.test.ts",

@@ -7,6 +7,7 @@ import { deleteLibraryFile, LibraryError, uploadLibraryFile } from '@/lib/storag
 import { addSchedule, changeSchedule, deleteSchedule, listSchedule, updateSchedule } from '@/lib/storage/schedule'
 import { openTestDemo, TEST_TODAY, TEST_URL, type TestDemo } from './helper/kit.test.data'
 import { DEMO_HOSPITAL, DEMO_USER_ID } from './mode'
+import { READY } from './restQuery'
 import { DemoError } from './store'
 import type { DemoPack, Row } from './types'
 
@@ -158,6 +159,39 @@ describe('AC-14003.2 읽기', () => {
     expect(await raw('/rest/v1/tasks?select=*', { headers: { accept: 'text/csv' } })).toBe(400)
     expect(await raw('/rest/v1/')).toBe(400)
     expect(await raw('/functions/v1/x')).toBe(404)
+  })
+})
+
+describe('AC-14003.2 뒤에서 세는 칸', () => {
+  /** 뒤에서 세고 있는 칸 하나. 다 세기 전에 읽으면 early로 나간다 */
+  function slow() {
+    let done = false
+    const waited = vi.fn()
+    let finish = () => {}
+    const counted = new Promise<void>((next) => {
+      finish = () => {
+        done = true
+        next()
+      }
+    })
+    const cell = { toJSON: () => (done ? { n: 7 } : 'early'), [READY]: () => (waited(), counted) }
+    return { cell, waited, finish: () => finish() }
+  }
+
+  it('AC-14003.2: 고른 줄의 고른 칸이 다 세어질 때까지 답을 늦춘다. 고르지 않은 칸과 걸러진 줄은 기다리지 않는다', async () => {
+    const [first, second] = [slow(), slow()]
+    const client = openTestDemo({ packs: [{ tables: () => ({ stats_months: [{ month: '2026-10', partial: false, payload: first.cell }, { month: '2026-11', partial: false, payload: second.cell }] }) }] }).client
+    expect(await ok(client.from('stats_months').select('month, partial').order('month'))).toHaveLength(2)
+    expect(first.waited).not.toHaveBeenCalled()
+
+    const answered = vi.fn()
+    const asked = ok(client.from('stats_months').select('month, payload').eq('month', '2026-10')).then((rows) => (answered(), rows))
+    await vi.waitFor(() => expect(first.waited).toHaveBeenCalledTimes(1))
+    await new Promise((next) => setTimeout(next, 20))
+    expect(answered).not.toHaveBeenCalled()
+    first.finish()
+    expect(await asked).toEqual([{ month: '2026-10', payload: { n: 7 } }])
+    expect(second.waited).not.toHaveBeenCalled()
   })
 })
 

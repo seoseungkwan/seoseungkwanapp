@@ -98,7 +98,9 @@ export function createWarm(today: string, make: () => WarmWorker | null = makeWo
     },
     async when(slot, lane) {
       start(lane)
-      if (got.has(slot) || (lanes.get(lane) ?? null) === null) return
+      const worker = lanes.get(lane) ?? null
+      if (got.has(slot) || worker === null) return
+      worker.postMessage({ want: slot } satisfies WarmAsk)
       await new Promise<void>((done) => waiting.set(slot, [...(waiting.get(slot) ?? []), done]))
     },
   }

@@ -42,6 +42,9 @@ export class BadQuery extends Error {
 }
 
 /** 칸 하나: 이름 뒤에 JSON 화살표 길. text면 ->>(글자로) */
+/** 칸 값이 이 이름의 함수를 가지면 답을 보내기 전에 그 끝을 기다린다(뒤 Worker가 세는 통계 몸 — packs/stats/lazy.ts) */
+export const READY: unique symbol = Symbol('demo.ready')
+
 export type Column = { path: string[]; text: boolean }
 export type Select =
   | { kind: 'all' }

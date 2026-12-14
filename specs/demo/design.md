@@ -68,7 +68,7 @@ export type DemoPack = {
 
 ## 7. 비트 흉내 (TASK-3 뼈대, 뒤 TASK가 명령 채움)
 - `src/lib/demo/helper/runtime.ts`: `ChromeRuntimeLike` 모양. `connect` → 가짜 포트가 봉투를 받아 도우미와 같은 봉투로 답한다(`hello`는 `LATEST_HELPER` · 확장 최신 판, 조각은 256KB씩 · `seq` · `count` · `bytes` · `sha256`은 진짜로 셈). 답 모양은 `lib/bridge/protocol.ts`의 검사를 그대로 지나야 한다.
-- `bit.input`은 거절 답. `revisit.push`는 `lib/revisit/reply.ts` `readPushReply`를 지나는 예시 숫자로(`more`는 false), `erp.open`은 보낸 것처럼 예시 답으로 답한다(아무 데도 보내지 않고 창을 열지 않음). 나머지는 묶음의 `bit`.
+- `bit.input`은 거절 답. `revisit.push`는 `lib/revisit/reply.ts` `readPushReply`를 지나는 예시 숫자로(`more`는 false), `erp.open`은 보낸 것처럼 예시 답으로 답한다(아무 데도 보내지 않고 창을 열지 않음. 채우기 창은 `useDemo()`면 '열었어요' 대신 `OPENED_DEMO` 글을 보인다). 나머지는 묶음의 `bit`.
 - `store.load` · `store.save`는 체험 저장소에 달 파일을 둔다(고치던 메모 · 완료 표시 · 장부가 남게).
 
 ## 7-1. 수납일지 첫 칸 (TASK-7)

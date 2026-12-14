@@ -5,6 +5,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DemoContext } from '@/components/demo/useDemo'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { buildBitList } from '@/lib/erp/bitList'
 import { bitAll, sampleDay, zeroDay } from '@/lib/erp/erp.test.data'
@@ -66,10 +67,10 @@ const okWindow = (first: string, last: string, open: number, skip: string) =>
 
 type Call = (cmd: string, args: { job: FillJob }) => Promise<unknown>
 const OPENED = { v: 1, opened: true, browser: 'chrome' }
-type Options = { list?: ErpList; hospital?: string; gate?: HelperGate; helloError?: string | null; call?: Call }
+type Options = { list?: ErpList; hospital?: string; gate?: HelperGate; helloError?: string | null; call?: Call; demo?: boolean }
 
 /** 묶는 화면(TASK-12)처럼: 단추가 창을 열고, 관문 · 통로를 넘긴다 */
-function start({ list = LIST, hospital = HOSPITAL, gate = 'ready', helloError = null, call = async () => OPENED }: Options = {}) {
+function start({ list = LIST, hospital = HOSPITAL, gate = 'ready', helloError = null, call = async () => OPENED, demo = false }: Options = {}) {
   const user = userEvent.setup()
   const calls = vi.fn(call)
   const onRetry = vi.fn()
@@ -97,7 +98,7 @@ function start({ list = LIST, hospital = HOSPITAL, gate = 'ready', helloError = 
       </>
     )
   }
-  const view = render(<Host gate={gate} helloError={helloError} />)
+  const view = render(<Host gate={gate} helloError={helloError} />, { wrapper: ({ children }) => <DemoContext value={demo}>{children}</DemoContext> })
   return {
     user,
     calls,
@@ -206,6 +207,16 @@ describe('AC-11414.2 ERP 열기', () => {
     expect(first).toEqual(jobOf(LIST, HOSPITAL, 1_765_500_000_000, first.id))
     expect(readFillJob(first)).toEqual(first)
     expect(second.id).not.toBe(first.id)
+  })
+
+  it('AC-14005.3: 체험판에서는 ERP 창이 열리지 않는다고 알린다(진짜 화면 글은 그대로)', async () => {
+    const t = await opened({ demo: true })
+    await t.user.click(button('ERP 열기'))
+    await waitFor(() => expect(title()).toBe('체험판이라 ERP 창은 열리지 않아요'))
+    expect(box().textContent).toContain('실제로는 이 PC 도우미가 ERP 창을 따로 열어')
+    expect(box().textContent).not.toContain('작업 표시줄')
+    await t.user.click(button('닫기'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('AC-11414.2: 쪽지를 브라우저에 저장하거나 인터넷으로 보내지 않는다', async () => {

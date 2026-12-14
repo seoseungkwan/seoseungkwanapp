@@ -89,8 +89,8 @@ Phase 3 — TASK-10
 - 비고: 만드는 사이 운영에 더해진 탭(`/cashbook`, specs/cashbook). 매출 · 수납은 세계에서, 급여 · 입고는 TASK-9 표에서 읽는다.
 
 ## TASK-10: 진짜 브라우저로 모든 탭 확인
-- REQ: REQ-14003, REQ-14008
-- AC: AC-14003.2, AC-14003.3, AC-14003.7, AC-14003.8, AC-14008.1
-- Files: e2e/demo.spec.ts, src/lib/demo/**, src/components/demo/**, src/app/(demo)/demo/loading.tsx
-- Tests: e2e/demo.spec.ts, src/lib/demo/walk.test.ts
+- REQ: REQ-14003, REQ-14005, REQ-14008
+- AC: AC-14003.2, AC-14003.3, AC-14003.7, AC-14003.8, AC-14005.3, AC-14008.1
+- Files: e2e/demo.spec.ts, src/lib/demo/**, src/components/demo/**, src/app/(demo)/demo/loading.tsx, src/components/erp/fill/**
+- Tests: e2e/demo.spec.ts, src/lib/demo/walk.test.ts, src/lib/demo/rest.test.ts, src/components/erp/fill/FillDialog.test.tsx
 - TDD: required

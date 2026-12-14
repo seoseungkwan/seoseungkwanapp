@@ -287,6 +287,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(tell).toHaveBeenCalledTimes(3)
     vi.useRealTimers()
     const late = warm.when('q90d/bit', 0)
+    expect(asks.at(-1)).toEqual({ want: 'q90d/bit' }) // 기다리는 것도 먼저 세게 한다
     worker.onerror!(undefined as never)
     await late
     expect(warm.get('q90d/bit', 0)).toBeUndefined()

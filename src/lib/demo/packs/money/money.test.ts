@@ -180,6 +180,9 @@ describe('같은 날 숫자가 서로 맞는다', () => {
       })
       expect(bitFields).toHaveLength(8)
       expect(day.memo).not.toBe('')
+      // 업무사항 칸(네 줄)을 넘지 않는다: 넘으면 '글이 칸보다 길어서' 경고가 뜬다
+      expect(day.memo.split('\n').length).toBeLessThanOrEqual(3)
+      for (const line of day.memo.split('\n')) expect(line.length).toBeLessThanOrEqual(16)
       expect(blockedCellKeys(day)).toEqual([])
       const spends = await listSpends(client, date)
       const paid = (kinds: readonly string[]) => add(spends.filter(({ kind }) => kinds.includes(kind)).map(({ amount }) => amount))

@@ -1,7 +1,7 @@
 import { addDays, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { DemoDb, DemoWorld, Row, TableRule } from '../../types'
 import { DemoError } from '../../store'
-import { injBody, injMonths, once, recentFrom, savedDays, savedMonths, statsSlot, type MonthBody } from './days'
+import { injBody, injMonths, isOld, once, savedDays, savedMonths, statsSlot, type MonthBody } from './days'
 import { lazyJson } from './lazy'
 import { savedMarks, savedWorks, type SavedMark } from './saved'
 import { INJ_GROUP, INJ_GROUPS } from './settings'
@@ -16,7 +16,7 @@ const atKorea = (day: string, time: string) => new Date(`${day}T${time}:00+09:00
 /** 아침 저절로 올리기가 끝난 시각 · 오늘 줄을 마지막으로 저장한 시각. 아직 그 시각이 안 됐으면 지금 */
 const stamp = (w: DemoWorld, time: string) => [atKorea(w.today, time), new Date().toISOString()].sort()[0]!
 
-/** 통계 화면은 저장본이 도착했다는 신호를 듣고 날 줄을 다시 읽는다 → 세는 동안 비워 둔다. 다른 화면은 듣지 않으니 그 자리에서 센다(숫자가 빠진 채 남지 않게) */
+/** 통계 화면은 저장본이 도착했다는 신호를 듣고 날 줄을 다시 읽는다 → 세는 동안 비워 둔다. 다른 화면은 듣지 않으니 다 셀 때까지 답을 늦춘다(whenOld) */
 const listens = () => /\/stats\/?$/.test(globalThis.location?.pathname ?? '')
 const slotOf = (w: DemoWorld, slot: string) =>
   statsSlot(w, slot, (old) => {
@@ -24,9 +24,12 @@ const slotOf = (w: DemoWorld, slot: string) =>
     return given === null && !listens() ? undefined : given
   })
 
+/** 옛 줄이 뒤에서 다 세어질 때까지. 뒤 Worker가 없으면 바로 끝나고 그 자리에서 센다 */
+const whenOld = (w: DemoWorld, slot: string) => () => (isOld(w, slot) && !listens() ? warm(w).when(slot, OLD_LANE) : undefined)
+
 /** 그 달들의 통계 줄이 다 세어질 때까지(뒤 Worker가 있을 때만 기다린다) */
 export async function monthsReady(w: DemoWorld, months: readonly string[]): Promise<void> {
-  const old = savedMonths(w).filter((month) => months.includes(month) && month < monthOf(recentFrom(w.today)))
+  const old = savedMonths(w).filter((month) => months.includes(month) && isOld(w, `month/${month}`))
   await Promise.all(old.map((month) => warm(w).when(`month/${month}`, OLD_LANE)))
 }
 
@@ -61,13 +64,14 @@ export const statsTables = (w: DemoWorld) => ({
     // 첫 화면이 이 표를 연다: 지금부터 옛 줄과 저장본을 뒤에서 세어 둔다
     warm(w).start(OLD_LANE)
     warm(w).start(0)
-    return savedDays(w).map((day) => ({ day, partial: day === w.today, source: 'bit', payload: lazyJson(() => slotOf(w, `day/${day}`)), updated_at: day === w.today ? now : done }))
+    return savedDays(w).map((day) => ({ day, partial: day === w.today, source: 'bit', payload: lazyJson(() => slotOf(w, `day/${day}`), whenOld(w, `day/${day}`)), updated_at: day === w.today ? now : done }))
   },
   get stats_months(): Row[] {
     const done = stamp(w, '08:40')
     return savedMonths(w).map((month) => {
       const body = () => slotOf(w, `month/${month}`) as MonthBody | null
-      return { month, partial: month === monthOf(w.today), source: 'bit', payload: lazyJson(() => body()?.payload ?? null), sections: lazyJson(() => body()?.sections ?? null), updated_at: done }
+      const ready = whenOld(w, `month/${month}`)
+      return { month, partial: month === monthOf(w.today), source: 'bit', payload: lazyJson(() => body()?.payload ?? null, ready), sections: lazyJson(() => body()?.sections ?? null, ready), updated_at: done }
     })
   },
   get stats_coverage(): Row[] {
