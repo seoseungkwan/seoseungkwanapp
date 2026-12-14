@@ -32,7 +32,7 @@
 - F/U 지난 조각 둘이 다 오면 Worker가 명단을 다시 만들어 `views`를 또 보낸다(`followup.full = true`). 그 전에는 `pruneMarks`에 F/U 보기 모양을 넘기지 않는다
 
 ### 6. 저장 — 표 `injection_settings`
-- `supabase/migrations/20261214500000_injection_settings.sql`. `revisit_settings`와 같은 모양: 병원마다 한 줄, `items jsonb`(`{v:1, items:[…]}`, 65,536바이트까지, check는 `is true`), RLS, 권한 모두 거둔 뒤 읽기와 `items` 넣기 · 고치기만, 정책은 원장 내 병원 셋 + '보는 중에는 그 의원만 · 쓰기 없음'. `hospitals` 외래 키는 on delete cascade
+- `supabase/migrations/20261214500000_injection_settings.sql`. `revisit_settings`와 같은 모양: 병원마다 한 줄, `items jsonb`(`{v:1, items:[…]}`, 65,536바이트까지, check는 `is true`), RLS, 권한 모두 거둔 뒤 읽기와 `items` 넣기 · 고치기만, 정책은 원장 내 병원 셋 + 데스크 읽기 하나 + '보는 중에는 그 의원만 · 쓰기 없음'. `hospitals` 외래 키는 on delete cascade
 - `src/lib/storage/injectionSettings.ts`(읽기 · 저장), `src/components/patients/useInjectionSettings.ts`. ADR-088
 
 ### 7. 화면

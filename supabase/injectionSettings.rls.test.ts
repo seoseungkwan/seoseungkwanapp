@@ -218,7 +218,7 @@ describe('AC-14903.1: 내 병원 한 줄', SLOW, () => {
     expect(await dump()).toEqual([{ hospital_id: HA, items: ITEMS }, { hospital_id: HB, items: MINE }])
   })
 
-  it.each([['승인 대기', C], ['거절', R], ['데스크', K]])('AC-14903.1: %s는 0줄이고 쓸 수 없다', async (_, user) => {
+  it.each([['승인 대기', C], ['거절', R]])('AC-14903.1: %s는 0줄이고 쓸 수 없다', async (_, user) => {
     for (const hospital of [HA, hospitalOf(C), hospitalOf(R)]) await db.query(`insert into public.${TABLE} (hospital_id, items) values ($1, $2::jsonb)`, [hospital, JSON.stringify(ITEMS)])
     const all = await dump()
     await become(user)
@@ -228,13 +228,24 @@ describe('AC-14903.1: 내 병원 한 줄', SLOW, () => {
     expect(await dump()).toEqual(all)
   })
 
+  it('AC-14903.1: 데스크는 자기 병원 줄을 읽기만 한다(리비짓 저절로 넣기가 데스크 계정으로도 돈다)', async () => {
+    for (const hospital of [HA, HB]) await db.query(`insert into public.${TABLE} (hospital_id, items) values ($1, $2::jsonb)`, [hospital, JSON.stringify(ITEMS)])
+    const all = await dump()
+    await become(K)
+    expect(await seen()).toEqual([{ hospital_id: HA, items: ITEMS }])
+    expect(await save(MINE)).toBe('error 42501')
+    expect(await outcome(`update public.${TABLE} set items = $1::jsonb`, [JSON.stringify(MINE)])).toBe('ok 0')
+    expect(await outcome(`delete from public.${TABLE}`)).toBe('error 42501')
+    expect(await dump()).toEqual(all)
+  })
+
   it('AC-14903.1: 로그인 안 한 사람은 표를 못 연다', async () => {
     await db.exec('set role anon')
     expect(await outcome(`select * from public.${TABLE}`)).toBe('error 42501')
     expect(await save(ITEMS)).toBe('error 42501')
   })
 
-  it('AC-14903.1: 권한은 표 읽기와 items 넣기 · 고치기뿐이고 정책은 내 병원 셋과 보는 중 막기 하나다', async () => {
+  it('AC-14903.1: 권한은 표 읽기와 items 넣기 · 고치기뿐이고 정책은 내 병원 셋 · 데스크 읽기 · 보는 중 막기다', async () => {
     const own = first.filter(isOwn)
     const acl = String(own.find((row) => row.name === 'acl')?.def)
     expect(acl).toMatch(/^true /)
@@ -246,7 +257,7 @@ describe('AC-14903.1: 내 병원 한 줄', SLOW, () => {
     expect(columns.updated_at).toBe('timestamp with time zone true ')
     const policies = own.filter((row) => /^(PERMISSIVE|RESTRICTIVE) /.test(String(row.def))).map((row) => `${String(row.def).split(' ').slice(0, 2).join(' ')} ${row.name}`)
     expect(policies.sort()).toEqual(
-      ['PERMISSIVE SELECT 내 병원 정기 주사 설정 읽기', 'PERMISSIVE INSERT 내 병원 정기 주사 설정 넣기', 'PERMISSIVE UPDATE 내 병원 정기 주사 설정 고치기', 'RESTRICTIVE ALL 보는 중에는 그 의원만 · 쓰기 없음'].sort(),
+      ['PERMISSIVE SELECT 내 병원 정기 주사 설정 읽기', 'PERMISSIVE SELECT 데스크 정기 주사 설정 읽기', 'PERMISSIVE INSERT 내 병원 정기 주사 설정 넣기', 'PERMISSIVE UPDATE 내 병원 정기 주사 설정 고치기', 'RESTRICTIVE ALL 보는 중에는 그 의원만 · 쓰기 없음'].sort(),
     )
   })
 

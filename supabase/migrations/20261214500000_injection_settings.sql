@@ -1,6 +1,6 @@
 -- 정기 주사 설정: 표 injection_settings(정기 주사 정하기) (spec plan-count REQ-14903)
 --
--- 먼저 20261028000000_auth.sql(hospitals)·20261030000000_precheck_settings.sql(my_hospital_id()·touch_updated_at())·
+-- 먼저 20261028000000_auth.sql(hospitals)·20261118100000_desk_accounts.sql(my_desk_hospital_id())·20261030000000_precheck_settings.sql(my_hospital_id()·touch_updated_at())·
 -- 20261124000000_admin_view.sql(admin_view_hospital_id())이 들어가 있어야 한다. 그 함수들은 여기서 다시 만들지 않는다.
 -- 두 번 붙여 넣어도 그대로다(표는 없을 때만 만들고, 제약·정책·트리거는 지우고 다시 만들고, 권한은 거두고 다시 준다. 이미 있던 줄은 그대로).
 -- 관문: 이 파일을 먼저 넣고 그다음 사이트에 올린다(없으면 환자 탭이 설정을 못 읽어 정기 주사 문자 명단이 오류로 멈춘다).
@@ -10,7 +10,8 @@
 -- items에는 기본값을 두지 않는다: 빈 줄이 '주사를 다 지운 병원'으로 읽히면 안 된다.
 -- 권한: RLS를 켜고 기본 권한을 모두 거둔 뒤 authenticated에 읽기와 items 넣기·고치기만 준다.
 -- hospital_id·updated_at은 칸 권한이 없어 기본값(내 병원 · 지금)으로만 채워진다. 지우기 권한·정책은 없다.
--- 정책은 승인된 의원 원장의 내 병원 줄만(데스크·승인 대기·거절은 my_hospital_id()가 null이라 0줄), 그리고 관리자가 다른 의원을 보는 중에는
+-- 정책은 승인된 의원 원장의 내 병원 줄만(승인 대기·거절은 my_hospital_id()가 null이라 0줄), 데스크는 자기 병원 줄 읽기만(비트 PC의 리비짓 저절로
+-- 넣기가 데스크 계정으로도 돈다: 못 읽는 줄을 '정한 것 없음'으로 읽으면 다른 병원 코드로 꼬리표를 붙인다), 그리고 관리자가 다른 의원을 보는 중에는
 -- 보는 의원 줄도 안 보이고 쓰기가 모두 막히는 restrictive 정책 하나(revisit_settings와 같은 '보기 ×' 표).
 -- check는 NULL을 통과시키므로 묶음 전체를 is true로 감싼다. 안 모양 검사는 앱 lib/patients/injections.ts 한 곳이다
 
@@ -33,6 +34,9 @@ grant insert (items), update (items) on table public.injection_settings to authe
 drop policy if exists "내 병원 정기 주사 설정 읽기" on public.injection_settings;
 create policy "내 병원 정기 주사 설정 읽기" on public.injection_settings for select to authenticated
   using (hospital_id = (select public.my_hospital_id()));
+drop policy if exists "데스크 정기 주사 설정 읽기" on public.injection_settings;
+create policy "데스크 정기 주사 설정 읽기" on public.injection_settings for select to authenticated
+  using (hospital_id = (select public.my_desk_hospital_id()));
 drop policy if exists "내 병원 정기 주사 설정 넣기" on public.injection_settings;
 create policy "내 병원 정기 주사 설정 넣기" on public.injection_settings for insert to authenticated
   with check (hospital_id = (select public.my_hospital_id()));

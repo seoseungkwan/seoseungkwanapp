@@ -25,7 +25,7 @@
 - AC-14902.4: Given 병원 이름으로 주사가 된 줄, When F/U 명단에서 '주사만' · 복사 글 · 엑셀, Then 모두 주사로 나온다
 
 ### REQ-14903: 병원마다 한 줄로 저장한다
-- AC-14903.1: Given 새 표 `injection_settings`, When 원장이 읽고 쓰면, Then 내 병원 한 줄만 된다. 로그인 안 한 사람 · 데스크 · 승인 대기 · 다른 병원은 0줄이고 쓸 수 없다. 병원 번호와 시각은 DB가 채운다
+- AC-14903.1: Given 새 표 `injection_settings`, When 원장이 읽고 쓰면, Then 내 병원 한 줄만 된다. 로그인 안 한 사람 · 승인 대기 · 다른 병원은 0줄이고 쓸 수 없다. 데스크는 자기 병원 줄을 읽기만 한다(리비짓 저절로 넣기가 데스크 계정으로도 돈다). 병원 번호와 시각은 DB가 채운다
 - AC-14903.2: Given 관리자가 다른 의원을 보는 중, When 쓰면, Then 거절된다
 - AC-14903.3: Given 의원이 지워짐, When 의원 줄이 없어지면, Then 이 줄도 없어진다. SQL은 두 번 넣어도 그대로다
 - AC-14903.4: Given 환자 탭을 엶, When 값을 읽으면, Then 줄이 없으면 기본값, 못 읽거나 모양이 틀리면 E-PATIENTS-SETTINGS-READ다. 저장 실패는 E-PATIENTS-SETTINGS-SAVE다
