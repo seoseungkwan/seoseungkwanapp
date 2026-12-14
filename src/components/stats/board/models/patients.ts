@@ -87,10 +87,17 @@ function totalsOf(data: BoardData): PatientsTotals | CardModel {
 
 const rxKey = (ctx: BoardCtx) => (ctx.rx.kind === 'group' ? ctx.rx.key : ctx.rx.kind === 'code' ? `code:${ctx.rx.code}` : null)
 
+/** 처방 코드는 대소문자를 가리지 않는다(misread-fix AC-14703.1). 열쇠는 묶음에 적힌 글자이고, 처방 표 · 보고 · MediAi는 대문자로 고른다 */
+const sameCode = (a: string, b: string) => a.toUpperCase() === b.toUpperCase()
+function byRxOf({ byRx }: PatientsTotals, rx: string): PatientsCut | undefined {
+  if (byRx[rx] !== undefined || !rx.startsWith('code:')) return byRx[rx]
+  return Object.entries(byRx).find(([key]) => key.startsWith('code:') && sameCode(key, rx))?.[1]
+}
+
 // 거르기 칸(원장님 · 처방 묶음 · 묶음에 든 코드 · 원장님 × 묶음)
 function cutOf(totals: PatientsTotals, ctx: BoardCtx): PatientsCut | CardModel {
   const rx = rxKey(ctx)
-  if (ctx.doc === null) return rx === null ? totals.all : (totals.byRx[rx] ?? note('', '처방 묶음에 든 코드만 나눠 볼 수 있어요'))
+  if (ctx.doc === null) return rx === null ? totals.all : (byRxOf(totals, rx) ?? note('', '처방 묶음에 든 코드만 나눠 볼 수 있어요'))
   const doc = totals.byDoc[docKey(ctx.doc)]
   if (doc === undefined) return NO_DOCTOR
   if (rx === null) return doc
@@ -345,8 +352,8 @@ function splitCard(data: BoardData, ctx: BoardCtx): CardModel {
     }
   }
   const rx = ctx.rx
-  const codes = rx.kind === 'group' ? new Set(data.clinic.groups.find((group) => group.key === rx.key)?.codes ?? []) : null
-  const shown = (lines ?? []).filter(([key]) => (rx.kind === 'code' ? key === `code:${rx.code}` : codes === null || codes.has(key.slice(5))))
+  const codes = rx.kind === 'group' ? new Set(data.clinic.groups.find((group) => group.key === rx.key)?.codes.map((code) => code.toUpperCase())) : null
+  const shown = (lines ?? []).filter(([key]) => (rx.kind === 'code' ? sameCode(key, `code:${rx.code}`) : codes === null || codes.has(key.slice(5).toUpperCase())))
   const rows = shown.map(([key, label, fresh, total]): (string | number | null)[] => [label ?? key.slice(5), fresh, total - fresh, pct(rate(fresh, total))])
   let top: SplitLite | null = null
   for (const line of shown) if (top === null || line[2] > top[2]) top = line

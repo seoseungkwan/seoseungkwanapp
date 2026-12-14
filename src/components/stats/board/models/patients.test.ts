@@ -191,6 +191,25 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     expect(okOf('c19', DATA, { ...DOC, rx: RX.rx }).num?.value).toBe(totals.byDocRx['d:D1']?.[PHYSIO]?.now[0])
     expect(okOf('c18', DATA, CODE).num?.value).toBe(totals.byRx['code:PT01']?.now[2])
   })
+
+  it('AC-14703.1: 처방 코드는 대소문자가 달라도 같은 수다(저장된 열쇠의 글자도 가리지 않는다)', () => {
+    const small: BoardCtx = { ...ALL, rx: { kind: 'code', code: 'pt01' } }
+    expect(model('c18', DATA, small)).toEqual(model('c18', DATA, CODE))
+    const saved = withTotals((one) => ({ ...one, byRx: Object.fromEntries(Object.entries(one.byRx).map(([key, cut]) => [key === 'code:PT01' ? 'code:pt01' : key, cut])) }))
+    expect(model('c18', saved, CODE)).toEqual(model('c18', DATA, CODE))
+  })
+
+  it('AC-14703.2: 22 처방별 표도 묶음 · 코드로 거를 때 대소문자를 가리지 않는다', () => {
+    const lower = (key: string) => (key === 'PT01' || key === 'code:PT01' ? key.replace('PT01', 'pt01') : key)
+    const split = withSlice({ split: DATA.slices.patients!.split!.map(([key, ...rest]) => [lower(key), ...rest]) })
+    for (const ctx of [CODE, RX]) {
+      const want = vizOf('c22', 'table', DATA, ctx).table
+      expect(want.rowKeys).toContain('code:PT01')
+      const got = vizOf('c22', 'table', split, ctx).table
+      expect(got.rowKeys).toEqual(want.rowKeys!.map(lower))
+      expect(got.rows).toEqual(want.rows)
+    }
+  })
 })
 
 describe('AC-10012.2 · AC-10035.2 25 신환 요일·시간대', () => {

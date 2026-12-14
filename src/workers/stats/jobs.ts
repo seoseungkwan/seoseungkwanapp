@@ -10,6 +10,7 @@ import {
   type RxSplitDayTotals,
   type RxSplitTotals,
 } from '@/lib/analytics/rxVisitSplit'
+import { nameFinder, oneSpelling } from '@/lib/analytics/board/patients'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
@@ -292,17 +293,22 @@ export function splitJob(memory: StatsMemory | null, { from, to }: { from: strin
   if (memory === null || !isInside(memory.range, { from, to })) return { kind: 'none' }
 
   const within = (day: string) => compareYmd(day, from) >= 0 && compareYmd(day, to) <= 0
-  const rows = memory.rows.filter((row) => within(row.d))
+  // 대소문자만 다른 코드는 먼저 나온 글자 한 줄로 센다(misread-fix AC-14703.2)
+  const spell = oneSpelling()
+  const rows = memory.rows.filter((row) => within(row.d)).map((row) => ({ ...row, c: spell(row.c) }))
   const days = memory.days.filter((day) => within(day.date))
   const range = { from, to }
-  const whole = rxVisitSplit(rows, periodTotals(days), [...new Set(rows.map((row) => row.c))], range, memory.names)
+  const codes = [...new Set(rows.map((row) => row.c))]
+  const nameOf = nameFinder(memory.names)
+  const names = new Map(codes.map((code) => [code, nameOf(code) ?? code]))
+  const whole = rxVisitSplit(rows, periodTotals(days), codes, range, names)
   // 원본의 '고른 처방 중 하나라도' 줄은 뺀다: 코드 목록이 그 기간 처방 전부라 고른 것이 없고, 줄은 합계가 큰 차례여야 한다
   const lines = whole.lines.filter(isPrescription).sort(biggestFirst)
   const split = { ...whole, lines }
   return {
     kind: 'split',
     split,
-    days: rxVisitSplitDays(rows, days, lines.map((line) => line.code), memory.names).map((day) => ({
+    days: rxVisitSplitDays(rows, days, lines.map((line) => line.code), names).map((day) => ({
       ...day,
       lines: day.lines.filter(isPrescription),
     })),

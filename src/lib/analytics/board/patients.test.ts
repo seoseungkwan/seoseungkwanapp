@@ -170,6 +170,36 @@ describe('AC-10012.1 환자 탭 합계: 거르기 칸마다 내원 · 환자 · 
   })
 })
 
+describe('REQ-14703 처방 코드는 대소문자를 가리지 않는다', () => {
+  type Rows = typeof PT_ROWS
+  const recoded = (to: (code: string, i: number) => string): Rows => ({ ...PT_ROWS, rows: PT_ROWS.rows.map(([chart, day, code, first], i) => [chart, day, to(code, i), first]) })
+  const of = (rows: Rows, groups = PT_GROUP_DEFS) => computePatients(ptInput(rows, PT_RANGE, PT_PREV, groups))!
+  const lower = (code: string) => (code === 'PT01' ? 'pt01' : code)
+  const KEY = 'code:PT01'
+
+  it('AC-14703.1: 자료와 묶음의 대소문자가 달라도 코드 하나의 수는 같다', () => {
+    const want = totals().byRx[KEY]!
+    expect(want.now[0]).toBeGreaterThan(0)
+    expect(of(recoded(lower)).byRx[KEY]).toEqual(want)
+    expect(of(recoded((code, i) => (i % 2 === 0 ? lower(code) : code))).byRx[KEY]).toEqual(want)
+    const small = of(PT_ROWS, PT_GROUP_DEFS.map((def) => ({ ...def, codes: def.codes.map(lower) })))
+    expect(small.byRx['code:pt01']).toEqual(want)
+    expect(small.byRx[KEY]).toBeUndefined()
+  })
+
+  it('AC-14703.1 · AC-14703.2: 한 날에 두 꼴이 함께 있어도 한 번만 세고 처방별 줄은 하나다', () => {
+    const twice: Rows = { ...PT_ROWS, rows: PT_ROWS.rows.flatMap((row) => (row[2] === 'PT01' ? [row, [row[0], row[1], 'pt01', row[3]]] : [row])) }
+    expect(of(twice)).toEqual(totals())
+  })
+
+  it('AC-14703.2: 처방별 줄의 코드는 자료에 먼저 나온 글자이고 이름은 그대로 붙는다', () => {
+    const want = totals().byDoc['d:D1']!.split!
+    const got = of(recoded(lower)).byDoc['d:D1']!.split!
+    expect(want.some(([key]) => key === KEY)).toBe(true)
+    expect([...got].sort()).toEqual(want.map(([key, ...rest]) => [key === KEY ? 'code:pt01' : key, ...rest]).sort())
+  })
+})
+
 describe('AC-10012.2 25 신환 요일·시간대', () => {
   const people: FakePerson[] = ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'R1'].map((chart) => ({ chart, birth: null, area: null, sex: null }))
   const lines: FakeLine[] = [

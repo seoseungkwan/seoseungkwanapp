@@ -162,11 +162,28 @@ type Day = {
 }
 type Cut = (day: Day) => boolean
 
+/** 대소문자만 다른 처방코드를 먼저 나온 글자 하나로 맞춘다(misread-fix AC-14703.2). 묶음 판정(groupMatch)과 같이 대소문자를 가리지 않는다 */
+export function oneSpelling(): (code: string) => string {
+  const first = new Map<string, string>()
+  return (code) => {
+    const key = code.toUpperCase()
+    const seen = first.get(key)
+    if (seen === undefined) first.set(key, code)
+    return seen ?? code
+  }
+}
+
+/** 처방 이름 찾기. 글자가 똑같은 줄이 먼저이고, 없으면 대소문자만 다른 줄 */
+export function nameFinder(names: ReadonlyMap<string, string>): (code: string) => string | null {
+  const folded = new Map([...names].filter(([, name]) => name !== '').map(([code, name]) => [code.toUpperCase(), name]))
+  return (code) => names.get(code) || folded.get(code.toUpperCase()) || null
+}
+
 const keyOf = (p: number, d: string) => `${p}|${d}`
 const within = (day: string, range: DateRange) => compareYmd(day, range.from) >= 0 && compareYmd(day, range.to) <= 0
 
 // ids는 toStatsExtra · 금액 줄 · 첫 내원과 같은 표를 넘긴다(같은 환자 = 같은 번호, 줄 차례와 상관없이)
-function buildDays(input: BoardComputeInput, extra: StatsExtra, ids: PatientIds): { days: Day[]; paysKnown: boolean } {
+function buildDays(input: BoardComputeInput, extra: StatsExtra, ids: PatientIds, spell: (code: string) => string): { days: Day[]; paysKnown: boolean } {
   const { rows, groups } = input
   const byKey = new Map<string, Day>()
   for (const one of toPatientDays(rows, ids)) {
@@ -180,7 +197,7 @@ function buildDays(input: BoardComputeInput, extra: StatsExtra, ids: PatientIds)
     }
     byKey.set(key, { p: one.patient, d: one.date, receptions: one.receptions, isNew: one.firstVisit, f90: one.first90 ?? 0, codes: [], doc: null, hour: null, ins: null, insHour: null, amount: 0, groups: [] })
   }
-  for (const row of toConsumptionRows(rows, ids)) byKey.get(keyOf(row.patient, row.date))?.codes.push(row.rxCode)
+  for (const row of toConsumptionRows(rows, ids)) byKey.get(keyOf(row.patient, row.date))?.codes.push(spell(row.rxCode))
   const firstLine = new Set<string>()
   for (const line of extra.visits) {
     if (line.p < 0) continue
@@ -260,7 +277,7 @@ function mixOf(ctx: Ctx, cut: Cut | null): { all: MixLite; new: MixLite } {
 }
 
 function splitOf(ctx: Ctx, list: readonly Day[]): SplitLite[] {
-  const names = new Map(ctx.input.rows.codes)
+  const nameOf = nameFinder(new Map(ctx.input.rows.codes))
   const tallies = new Map<string, { seen: Set<number>; fresh: Set<number> }>()
   for (const day of list) {
     for (const code of new Set(day.codes)) {
@@ -274,7 +291,7 @@ function splitOf(ctx: Ctx, list: readonly Day[]): SplitLite[] {
     .sort(([a, x], [b, y]) => y.seen.size - x.seen.size || (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, MAX_SPLIT)
     .map(([code, tally]) => {
-      const name = ctx.input.codeNames[code] || names.get(code) || null
+      const name = ctx.input.codeNames[code] || nameOf(code)
       return [`code:${code}`, name === null || CHART_LIKE.test(name) ? null : name, tally.fresh.size, tally.seen.size]
     })
 }
@@ -500,7 +517,8 @@ export function computePatients(input: BoardComputeInput): PatientsTotals | null
   const ids = createPatientIds()
   const extra = toStatsExtra(rows, ids)
   if (extra === null) return null
-  const { days, paysKnown } = buildDays(input, extra, ids)
+  const spell = oneSpelling()
+  const { days, paysKnown } = buildDays(input, extra, ids, spell)
   const prevRange = input.prev !== null && compareYmd(input.prev.from, rows.from) >= 0 && compareYmd(input.prev.to, rows.to) <= 0 ? input.prev : null
   const now = days.filter((day) => within(day.d, range))
   const prev = prevRange === null ? null : days.filter((day) => within(day.d, prevRange))
@@ -531,7 +549,11 @@ export function computePatients(input: BoardComputeInput): PatientsTotals | null
   const codes = [...new Set(input.groups.flatMap((def) => def.codes))].slice(0, MAX_CODES)
   const byRx: Record<string, PatientsCut> = {}
   for (const [key, cut] of groupCuts) byRx[key] = cutOf(ctx, cut, { mix: true, split: false })
-  for (const code of codes) byRx[`code:${code}`] = cutOf(ctx, (day) => day.codes.includes(code), { mix: false, split: false })
+  // 열쇠는 묶음에 적힌 글자 그대로 두고(저장된 옛 통계와 같은 열쇠), 셀 때만 자료의 글자로 맞춘다(misread-fix AC-14703.1)
+  for (const code of codes) {
+    const inRows = spell(code)
+    byRx[`code:${code}`] = cutOf(ctx, (day) => day.codes.includes(inRows), { mix: false, split: false })
+  }
 
   // 열쇠는 docKey — 숫자만 5자리 넘는 코드도 빼지 않는다(AC-10026.1)
   const doctors = [...new Set([...now, ...(prev ?? [])].flatMap((day) => (day.doc === null ? [] : [day.doc])))].sort()
