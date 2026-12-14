@@ -68,7 +68,7 @@ export function AddLine({ data, month, today, book, say, onAdded }: AddLineProps
         </span>
         {/* 옆 칸 높이(36px)에 맞춘다 */}
         <div className="flex [&_button]:h-8.5">
-          <Segment label="구분" options={KINDS} value={kind} onChange={setKind} />
+          <Segment label="구분" options={KINDS} value={kind} onChange={(next) => setKind(next)} />
         </div>
       </div>
       <Field name="날짜" className="w-37">
