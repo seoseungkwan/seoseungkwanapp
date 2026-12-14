@@ -15,7 +15,7 @@ import { NoticeBadge } from './NoticeBadge'
 // 탭 줄 감싸개는 1024px 이상 본문과 같은 1280 폭 가운데라 첫 탭 글자는 로고와, [더보기] 글자·판 끝은 본문 오른쪽 정렬선과 맞는다(dashboard-ux AC-2702.4).
 // 감싸개는 자리 기준(position)이 아니어서 768px 미만 판은 그대로 nav 기준 전체 폭이다.
 // 모두 자기 주소로 가는 링크다. 화면이 아직 없는 기능은 [더보기] 판에 있고, 준비 중임은 판의 칩과 그 주소의 준비 중 화면이 알린다.
-// 1024px 미만은 탭 띠만 옆으로 밀린다(얇은 스크롤바·줄바꿈 없음, [더보기] 글자가 길어 넘칠 때). 띠 끝 흐림은 넣지 않는다(UI_GUIDE '탭 줄', 시안의 끝 흐림과 다르다)
+// 넘치면 어느 폭에서나 탭 띠만 옆으로 밀린다(얇은 스크롤바·줄바꿈 없음. 관리자 탭 열넷은 1024px에서도 넘친다, specs/cashbook AC-13501.1). 띠 끝 흐림은 넣지 않는다(UI_GUIDE '탭 줄', 시안의 끝 흐림과 다르다)
 // 원장·관리자 탭 띠 = 주요 메뉴 여덟(끝이 예약), 그다음의 일정(SCHEDULE_TAB, specs/schedule AC-10111.2), 그다음 MediAi(MEDIAI_TAB, specs/mediai AC-13007.1), 그다음 ERP 마감(ERP_TAB, specs/erp-tab AC-11409.1), 그다음 수입지출(CASHBOOK_TAB, specs/cashbook AC-13501.1),
 // 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열셋. 관리자는 그다음 맨 끝에 컨설팅(CONSULTING_TAB, specs/consulting AC-13201.1) — 열넷.
 // 주요 메뉴 가운데 카톡알림은 환자 탭 도구 줄에 있어 여기에는 없다(specs/kakao-alimtalk AC-11301.1).
@@ -116,7 +116,7 @@ function TabLink({
 }
 
 // 띠가 넘칠 때만, 그 탭이 띠 밖으로 밀려 있으면 띠의 scrollLeft만 바꿔 보이게 한다
-// (scrollIntoView는 창까지 밀 수 있다 — 1024px 이상은 띠가 넘치지 않아 아무것도 하지 않는다)
+// (scrollIntoView는 창까지 밀 수 있다 — 띠가 넘치지 않으면 아무것도 하지 않는다)
 function revealInStrip(strip: HTMLElement | null, item: Element | null | undefined) {
   if (!strip || !item || strip.scrollWidth <= strip.clientWidth) return
   const bar = strip.getBoundingClientRect()
@@ -195,8 +195,8 @@ export function TabBar({
     <nav aria-label="메뉴" className="relative flex border-b border-line bg-surface">
       {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 본문과 같은 1280 폭 가운데. position이 없어 폰 판의 기준은 nav 그대로다 */}
       <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none">
-        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-13007.1·AC-11409.1·AC-13501.1·AC-2759.2), 관리자는 + 컨설팅(AC-13201.1). 1024px 미만은 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
-        <div ref={stripRef} className="min-w-0 flex-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]">
+        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-13007.1·AC-11409.1·AC-13501.1·AC-2759.2), 관리자는 + 컨설팅(AC-13201.1). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
+        <div ref={stripRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
           {/* 탭 줄 하나(감싸개를 더하지 않는다). 1024px 이상은 위쪽 띠 안쪽과 같은 1280 폭·좌우 24px로 가운데에 놓인다.
               첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다(모든 폭, 시안의 폰 줄도 글자 16px로 맞음) */}
           <div className="flex w-max min-w-full items-stretch px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none [&>:first-child]:-ml-3">

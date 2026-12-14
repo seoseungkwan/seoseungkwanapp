@@ -516,12 +516,12 @@ describe('TabBar', () => {
     }
   })
 
-  it('AC-008.7·AC-416.1: 1024px 미만에서는 탭 띠(nav 첫 자식)만 옆으로 밀린다(얇은 스크롤바, 줄바꿈 없음), 그 이상은 넘침을 보인다. nav 자신은 밀리지 않는다', () => {
+  it('AC-008.7·AC-416.1·AC-13501.1: 탭이 넘치면 어느 폭에서나 탭 띠(nav 첫 자식)만 옆으로 밀린다(얇은 스크롤바, 줄바꿈 없음 — 관리자 탭이 1024px에서도 [더보기]와 겹치지 않게). nav 자신은 밀리지 않는다', () => {
     render(<TabBar />)
     hasAll(nav(), 'relative flex bg-surface border-b border-line')
-    hasNone(nav(), 'overflow-x-auto overflow-hidden max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]')
-    hasAll(strip(), 'min-w-0 flex-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]')
-    hasNone(strip(), 'overflow-x-auto overflow-hidden')
+    hasNone(nav(), 'overflow-x-auto overflow-hidden [scrollbar-width:thin]')
+    hasAll(strip(), 'min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]')
+    hasNone(strip(), 'overflow-hidden')
     const row = strip().firstElementChild as HTMLElement
     hasAll(row, 'flex w-max min-w-full items-stretch')
     hasNone(row, 'flex-wrap')
@@ -600,7 +600,7 @@ describe('TabBar', () => {
     const { scrollTo } = layout({ overflow: true })
     pathname.mockReturnValue('/patients')
     render(<TabBar />)
-    hasAll(strip(), 'max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]')
+    hasAll(strip(), 'overflow-x-auto [scrollbar-width:thin]')
     hasNone(strip().firstElementChild as HTMLElement, 'flex-wrap')
     expect(within(strip()).getByRole('link', { name: '환자' }).getAttribute('aria-current')).toBe('page')
     expect(strip().scrollLeft).toBe(590)
