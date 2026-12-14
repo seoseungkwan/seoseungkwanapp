@@ -45,6 +45,8 @@ export type DashboardHomeProps = {
   uisUpload?: ReactNode
   /** 관리자가 다른 의원을 보는 중(uisarang-upload AC-8811.6). 의사랑 시작 칸만 이 값을 본다. 기본 거짓 */
   readOnly?: boolean
+  /** 기능 목차에서 뺄 탭 주소(demo AC-14009.5, 체험판만). 주지 않으면 모두 */
+  hiddenFeatures?: readonly string[]
 }
 
 // 휴대폰 아래 단추(StickyConnect)가 이 id로 위 주 단추를 지켜본다
@@ -157,6 +159,7 @@ export function DashboardHome({
   locationNotice,
   uisUpload,
   readOnly = false,
+  hiddenFeatures,
 }: DashboardHomeProps) {
   // undefined도 연결 전이다(tab-frame 남은 일)
   const connected = report != null
@@ -183,7 +186,7 @@ export function DashboardHome({
             </div>
           </div>
         )}
-        <FeatureIndex connected uis={uis} />
+        <FeatureIndex connected uis={uis} hidden={hiddenFeatures} />
       </div>
     )
   }
@@ -199,7 +202,7 @@ export function DashboardHome({
             <UisStart upload={uisUpload} readOnly={readOnly} />
           </div>
         </section>
-        <FeatureIndex connected={false} uis />
+        <FeatureIndex connected={false} uis hidden={hiddenFeatures} />
       </div>
     )
   }
@@ -217,7 +220,7 @@ export function DashboardHome({
         </section>
         <ReadyNowRow />
         {analysis}
-        <FeatureIndex connected={false} />
+        <FeatureIndex connected={false} hidden={hiddenFeatures} />
       </div>
     )
   }
@@ -239,7 +242,7 @@ export function DashboardHome({
       </section>
       <ReadyNowRow />
       {analysis}
-      <FeatureIndex connected={false} />
+      <FeatureIndex connected={false} hidden={hiddenFeatures} />
       <StickyConnect targetId={CONNECT_ID} />
     </div>
   )

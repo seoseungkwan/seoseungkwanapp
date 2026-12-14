@@ -205,11 +205,14 @@ describe('AC-14003.6: 체험이 아닌 사람은 체험 파일을 받지 않는�
       .flatMap((name) => [...readFileSync(join(SRC, name), 'utf8').matchAll(/(?:from |import\()'([^']+)'/g)].map(([, from = '']) => [name, from] as const))
   }, 60_000)
 
-  it("AC-14003.6: 체험 자료 · 응답기(lib/demo)를 밖에서 가져오는 자리는 이름표(mode) · 길(route)뿐이고, 설치는 DemoGate의 import() 하나다", () => {
+  it("AC-14003.6 · AC-14001.3: 체험 자료 · 응답기(lib/demo)를 밖에서 가져오는 자리는 이름표(mode) · 길(route)과 체험 틀의 탭 목록(tabs.server)뿐이고, 설치는 DemoGate의 import() 하나다", () => {
     const used = imports.filter(([name, from]) => !name.startsWith('lib/demo/') && from.includes('lib/demo/'))
     expect(used.length).toBeGreaterThan(3)
     const heavy = used.filter(([, from]) => from !== '@/lib/demo/mode' && from !== '@/lib/demo/route')
-    expect(heavy).toEqual([['components/demo/DemoGate.tsx', '@/lib/demo/install']])
+    expect([...heavy].sort()).toEqual([
+      ['app/(demo)/demo/layout.tsx', '@/lib/demo/tabs.server'],
+      ['components/demo/DemoGate.tsx', '@/lib/demo/install'],
+    ])
     const source = readFileSync(join(SRC, 'components/demo/DemoGate.tsx'), 'utf8')
     expect(source).toContain("import('@/lib/demo/install')")
     expect(source).not.toMatch(/from '@\/lib\/demo\/install'/)

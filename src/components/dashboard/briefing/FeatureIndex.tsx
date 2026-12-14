@@ -10,15 +10,10 @@ import { ARROW_MOVE, NOTE, PRESS, SECTION, SECTION_HEAD, SECTION_TITLE } from '.
 // 같은 칸에 이름·설명이 있고 상태는 덧붙은 표시라 정보가 색에만 기대지 않는다(design.md '준비 중 탭도 보통 탭 모양')
 // 의사랑 의원(uis, uisarang-upload AC-8818.3·design.md §10-7)은 비트 연결로 정해지는 글을 말하지 않는다: 머리 옆 글과 connect-first 칸의 상태 글자를 그리지 않는다.
 // ready·soon 칸 글·칸 이름·설명·링크·차례는 그대로다. uis를 주지 않으면(비트·이지스·그 밖) 지금 그대로(AC-8818.4)
+// hidden(체험판에서 꺼 둔 탭, demo AC-14009.5)의 칸은 그리지도 세지도 않는다. 남은 칸이 없으면 목차를 그리지 않는다. 주지 않으면 지금 그대로다
 const INDEX_TITLE_ID = 'dashboard-feature-index-title'
 const CELL = `group block border-t border-line pt-3 pb-4 no-underline max-md:min-h-14 max-md:py-3 ${PRESS} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
 const STATUS_GO = 'inline-flex shrink-0 items-center gap-0.5 text-small'
-
-// 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
-const countOf = (status: FeatureStatus) => DASHBOARD_FEATURES.filter((f) => f.status === status).length
-const total = DASHBOARD_FEATURES.length
-const now = countOf('ready')
-const afterConnect = countOf('connect-first')
 
 function Status({ status, connected }: { status: FeatureStatus; connected: boolean }) {
   if (status === 'soon') return <span className="shrink-0 text-small text-muted">준비 중</span>
@@ -38,7 +33,11 @@ function Status({ status, connected }: { status: FeatureStatus; connected: boole
   )
 }
 
-export function FeatureIndex({ connected, uis = false }: { connected: boolean; uis?: boolean }) {
+export function FeatureIndex({ connected, uis = false, hidden = [] }: { connected: boolean; uis?: boolean; hidden?: readonly string[] }) {
+  const features = DASHBOARD_FEATURES.filter((f) => !hidden.includes(f.href))
+  if (features.length === 0) return null
+  // 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
+  const countOf = (status: FeatureStatus) => features.filter((f) => f.status === status).length
   return (
     <section aria-labelledby={INDEX_TITLE_ID} className={SECTION}>
       <div className={SECTION_HEAD}>
@@ -47,12 +46,12 @@ export function FeatureIndex({ connected, uis = false }: { connected: boolean; u
         </h2>
         {!uis && (
           <p className={NOTE}>
-            {total}개 가운데 {now}개는 지금, {afterConnect}개는 연결하면 쓸 수 있어요
+            {features.length}개 가운데 {countOf('ready')}개는 지금, {countOf('connect-first')}개는 연결하면 쓸 수 있어요
           </p>
         )}
       </div>
       <ul aria-label="기능" className="grid list-none gap-x-6 md:grid-cols-2 lg:grid-cols-3">
-        {DASHBOARD_FEATURES.map((feature) => (
+        {features.map((feature) => (
           <li key={feature.name}>
             <Link href={feature.href} className={CELL}>
               <span className="flex items-center justify-between gap-3">

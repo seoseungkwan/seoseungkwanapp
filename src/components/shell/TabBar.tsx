@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
+import { useDemo } from '@/components/demo/useDemo'
 import { fillStatus } from '@/lib/gsheet/status'
 import { AnnounceBadge } from './AnnounceBadge'
 import { LoadBar } from './LoadBar'
@@ -134,7 +135,7 @@ const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, MEDIAI_TAB, ERP_
 const OWNER_TABS = [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB]
 // 관리자 탭 띠: 원장 탭 띠 + 맨 끝 컨설팅(specs/consulting AC-13201.1). 컨설팅은 숨김 목록(TAB_ACCESS_MENU·VIEW_HIDDEN_TABS) 밖이라 관리자에게 늘 보인다
 const ADMIN_TABS = [...OWNER_TABS, CONSULTING_TAB]
-// 숨김(hidden)에서 빼지 않는 늘 보이는 탭
+// 숨김(hidden)에서 빼지 않는 늘 보이는 탭. 체험판에서는 주 관리자가 이 둘도 끌 수 있다(specs/demo AC-14009.5)
 const NEVER_HIDDEN = [LIBRARY_TAB, ANNOUNCE_TAB]
 
 export function TabBar({
@@ -148,7 +149,8 @@ export function TabBar({
   hidden?: readonly MenuPath[]
 } = {}) {
   const pathname = usePathname()
-  const tabs = (desk ? DESK_TABS : isAdmin ? ADMIN_TABS : OWNER_TABS).filter((item) => NEVER_HIDDEN.includes(item) || (!hidden.includes(item.path) && (desk || item.path !== '/kakao')))
+  const inDemo = useDemo()
+  const tabs = (desk ? DESK_TABS : isAdmin ? ADMIN_TABS : OWNER_TABS).filter((item) => (!inDemo && NEVER_HIDDEN.includes(item)) || (!hidden.includes(item.path) && (desk || item.path !== '/kakao')))
   const stripRef = useRef<HTMLDivElement>(null)
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)

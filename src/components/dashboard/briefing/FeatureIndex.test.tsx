@@ -111,3 +111,20 @@ describe('FeatureIndex: uis 없음은 지금 그대로 (AC-8818.4)', () => {
     })
   })
 })
+
+// 체험판에서 꺼 둔 탭(specs/demo AC-14009.5, design.md 10절). 체험이 아니면 hidden을 주지 않는다
+describe('FeatureIndex: 숨긴 탭 (AC-14009.5)', () => {
+  it('AC-14009.5: 숨긴 탭의 칸과 개수가 함께 빠지고 나머지 차례는 그대로다', () => {
+    render(<FeatureIndex connected hidden={['/stats', '/settings']} />)
+    const left = DASHBOARD_FEATURES.filter((f) => f.href !== '/stats' && f.href !== '/settings')
+    expect(left).toHaveLength(DASHBOARD_FEATURES.length - 2)
+    expect(links().map(nameOf)).toEqual(left.map((f) => f.name))
+    const count = (status: FeatureStatus) => left.filter((f) => f.status === status).length
+    expect(textOf(head())).toContain(`${left.length}개 가운데 ${count('ready')}개는 지금, ${count('connect-first')}개는 연결하면 쓸 수 있어요`)
+  })
+
+  it('AC-14009.5: 남은 칸이 없으면 목차를 그리지 않는다', () => {
+    const { container } = render(<FeatureIndex connected hidden={DASHBOARD_FEATURES.map((f) => f.href)} />)
+    expect(container.innerHTML).toBe('')
+  })
+})

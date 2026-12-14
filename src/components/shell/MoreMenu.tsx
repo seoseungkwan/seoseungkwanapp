@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 import { Icon } from '@/components/common/Icon'
+import { useDemo } from '@/components/demo/useDemo'
 import { ds } from '@/components/ui/classes'
 import { CONSULTING_TAB, LIBRARY_TAB, LOCATION_TAB, MORE_MENU, isUnder, type MenuItem, type MenuLabel, type MenuPath } from './menu'
 
@@ -47,7 +48,7 @@ const ADMIN_MORE: readonly MenuItem[] = withLibrary(MORE_MENU.flatMap((item) => 
 
 // 머리 글자의 숫자는 판에 보이는 항목(MORE_MENU에 자료실 — 관리자는 입지 분석·컨설팅도 — 을 더한 목록에서 숨긴 탭을 뺀 것)에서 센다(탭이 화면을 가지면 menu.ts의 ready만 바꾼다).
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3)은 판 목록·수·지금 항목에서 빠진다. 자료실은 늘 보이는 탭이라 숨김 거르기가 빼지 않는다(AC-8108.2).
-// 판에는 늘 자료실·설정이 있어 비지 않는다
+// 판에는 늘 자료실·설정이 있어 비지 않는다. 체험판만 주 관리자가 자료실·설정까지 끌 수 있어, 남은 항목이 없으면 [더보기]를 그리지 않는다(specs/demo AC-14009.5)
 
 // 감싸개: 단추가 nav 높이만큼 늘어난다. 768px 미만은 static → 판의 기준이 nav가 된다(그 폭 배치는 그대로)
 const wrapClass = 'relative flex shrink-0 md:mr-3 max-md:static'
@@ -100,7 +101,8 @@ export function MoreMenu({
   hidden?: readonly MenuPath[]
 }) {
   // 판에 보이는 항목(MORE_MENU 차례 + 설정 앞 자료실, 관리자는 주소록 다음에 입지 분석·컨설팅)과 머리 숫자
-  const items = (isAdmin ? ADMIN_MORE : OWNER_MORE).filter((item) => item === LIBRARY_TAB || !hidden.includes(item.path))
+  const inDemo = useDemo()
+  const items = (isAdmin ? ADMIN_MORE : OWNER_MORE).filter((item) => (!inDemo && item === LIBRARY_TAB) || !hidden.includes(item.path))
   const others = items.length
   const notReady = items.filter((m) => !m.ready).length
   // 판을 연 경로. 지금 경로에서 연 판만 열린 판이다 → 경로가 바뀌면 닫히고, 그 경로로 돌아와도 다시 열리지 않게 지운다
@@ -131,6 +133,7 @@ export function MoreMenu({
     }
   }, [open])
 
+  if (others === 0) return null
   return (
     <div className={wrapClass}>
       <button
