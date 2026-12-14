@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import AppLayout, { generateMetadata } from '@/app/(app)/layout'
+import { DemoGate } from '@/components/demo/DemoGate'
+import { TAB_ACCESS_MENU } from '@/components/shell/menu'
+import { todayInKorea } from '@/lib/analytics/dates'
+import type { Me } from '@/lib/auth/hospital.server'
+import { DEMO_EMAIL, DEMO_HOSPITAL } from '@/lib/demo/mode'
+import DemoLayout, { dynamic, metadata } from './layout'
+
+// 체험 화면 나무의 틀(specs/demo AC-14002.1 · AC-14002.2). 진짜 앱 틀((app)/layout)을 체험 병원의 원장으로 그린 것과 견준다
+
+const { currentMe, readTabAccessRows } = vi.hoisted(() => ({ currentMe: vi.fn<() => Promise<Me>>(), readTabAccessRows: vi.fn() }))
+vi.mock('@/app/(app)/currentMe.server', () => ({ currentMe, currentView: async () => null }))
+vi.mock('@/lib/auth/tabAccess.server', () => ({ readTabAccessRows }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut: vi.fn() } }) }))
+
+const page = <p>본문</p>
+const gateOf = () => DemoLayout({ children: page })
+
+beforeEach(() => {
+  currentMe.mockResolvedValue({
+    email: DEMO_EMAIL,
+    isAdmin: false,
+    hospital: { ...DEMO_HOSPITAL, applicantName: '가나다', phone: null, email: DEMO_EMAIL, status: 'approved', createdAt: '2026-01-01T00:00:00Z' },
+  })
+  // 관리자만 보는 탭이 하나도 없다(모두에게 풀림)
+  readTabAccessRows.mockResolvedValue(TAB_ACCESS_MENU.map(({ path }) => ({ path, adminOnly: false })))
+})
+
+describe('AC-14002.1: 로그인한 원장과 같은 앱 틀', () => {
+  it('AC-14002.1: 체험 문(DemoGate) 안에 진짜 앱 틀이 원장에게 주는 것과 같은 AppShell을 놓는다(병원 이름 · 메일 · 관리자 아님)', async () => {
+    const gate = gateOf()
+    expect(gate.type).toBe(DemoGate)
+    expect(gate.props.today).toBe(todayInKorea())
+    expect(gate.props.children).toEqual(await AppLayout({ children: page }))
+  })
+
+  it('AC-14002.1: 탭 이름 틀은 진짜와 같고 병원 이름은 체험 병원이다', async () => {
+    expect(metadata).toEqual(await generateMetadata())
+    expect(metadata.title).toEqual({ template: '%s · 샘플정형외과의원 · 체험판', default: '샘플정형외과의원 · 체험판' })
+  })
+
+  it('AC-14002.1: 체험용 띠 · 안내 창이 없다 — 앱 틀 밖에 그리는 것은 문뿐이고, 요청마다 그린다(오늘 날짜)', () => {
+    expect(dynamic).toBe('force-dynamic')
+    const html = renderToStaticMarkup(<>{gateOf().props.children}</>)
+    expect(html.match(/체험/g)).toHaveLength(1) // 위 띠의 병원 이름 하나
+  })
+})
+
+describe('AC-14002.2: 원장이 쓰는 탭이 모두 보인다', () => {
+  it("AC-14002.2: '관리자만 보는 탭' 설정을 읽지 않고 모두 연다. 탭 띠 열둘이 차례대로이고 관리자 탭(컨설팅 · 입지 분석 · 가입 승인)은 없다", () => {
+    const html = renderToStaticMarkup(<>{gateOf().props.children}</>)
+    const tabs = [...html.matchAll(/data-label="([^"]+)"/g)].map(([, label]) => label).filter((label) => label !== '더보기')
+    expect(tabs).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '공지사항'])
+    for (const label of ['컨설팅', '입지 분석', '가입 승인']) expect(html).not.toContain(label)
+    expect(readTabAccessRows).not.toHaveBeenCalled()
+    expect(gateOf().props.children.props.hiddenTabs).toEqual([])
+  })
+})
+
+describe('AC-14001.3: 체험용 나무는 서버에서 세션 · DB를 읽지 않는다', () => {
+  const ROOT = join(process.cwd(), 'src/app/(demo)')
+  const sources = readdirSync(ROOT, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !/\.test\./.test(name))
+
+  it('AC-14001.3: app/(demo)의 파일이 문지기 · 세션 · 저장소 · 쿠키 · 서버 전용 파일을 가져오지 않는다', () => {
+    expect(sources.length).toBe(3)
+    for (const name of sources) {
+      const source = readFileSync(join(ROOT, name), 'utf8')
+      const from = [...source.matchAll(/(?:from |import\()'([^']+)'/g)].map(([, path]) => path)
+      for (const path of from) expect(path, name).not.toMatch(/supabase|lib\/auth|lib\/storage|\.server|server-only|next\/headers|app\/api|lib\/demo\/(?!mode)/)
+      expect(source, name).not.toMatch(/\bfetch\s*\(|\bcookies\s*\(|\bheaders\s*\(|\bredirect\s*\(|'use server'/)
+    }
+  })
+})
