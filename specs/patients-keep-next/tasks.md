@@ -22,7 +22,7 @@
 ## TASK-3: 사람 수를 줄 수가 아니라 사람으로 센다
 - AC: AC-14803.4
 - REQ: REQ-14803
-- Files: src/components/patients/FollowupTool.tsx, src/components/patients/FollowupTool.test.tsx
-- Tests: src/components/patients/FollowupTool.test.tsx
+- Files: src/components/patients/FollowupTool.tsx, src/components/patients/FollowupTool.test.tsx, src/workers/patients/handler.ts, src/workers/patients/handler.test.ts
+- Tests: src/components/patients/FollowupTool.test.tsx, src/workers/patients/handler.test.ts
 - TDD: required
-- 할 일: 머리의 'N명'·'아직 연락 안 한 분 N명'과 복사 결과의 'N명'을 차트번호로 세기. 글은 그대로다
+- 할 일: 머리의 'N명'·'아직 연락 안 한 분 N명'과 복사 · 엑셀 결과의 'N명'을 차트번호로 세기. 글은 그대로다
