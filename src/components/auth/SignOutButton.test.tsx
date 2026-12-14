@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SignOutButton } from './SignOutButton'
 
 // 실제 Supabase에 붙지 않는다. signOut을 부르는지와 그 뒤 어디로 가는지만 본다(보기 끝 stopAdminView도 가짜)
-const { signOut, stopAdminView } = vi.hoisted(() => ({ signOut: vi.fn(), stopAdminView: vi.fn() }))
+const { signOut, stopAdminView, isDemoInstalled } = vi.hoisted(() => ({ signOut: vi.fn(), stopAdminView: vi.fn(), isDemoInstalled: vi.fn(() => false) }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut } }) }))
 vi.mock('@/lib/auth/adminView', () => ({ stopAdminView }))
+// 이 문서가 체험인지(통로를 바꿔 끼웠는지)만 시험마다 정한다
+vi.mock('@/lib/demo/mode', async (original) => ({ ...(await original<typeof import('@/lib/demo/mode')>()), isDemoInstalled }))
 
 // jsdom의 location.assign은 바꿔 끼울 수 없다 → location을 통째로 가짜로
 const assign = vi.fn()
@@ -213,5 +215,69 @@ describe('AC-8006.5 SignOutButton — 보기 쿠키 지우기', () => {
     expect(signOut).toHaveBeenCalledTimes(1)
     expect(writes).toEqual([CLEAR])
     expect(document.body.textContent).not.toContain('가짜 보기 끝 실패')
+  })
+})
+
+// demo REQ-14001 AC-14001.5(specs/demo design.md 1절): 체험의 [로그아웃]은 체험 쿠키 · 체험에서 적은 것을 지우고 /login으로 간다.
+// 체험인지는 쿠키가 아니라 '이 문서가 체험 통로로 바뀌었나'로 가린다 — 진짜로 로그인한 화면에 쿠키만 남았을 때 로그아웃을 건너뛰면 안 된다
+describe('AC-14001.5 SignOutButton — 체험 끝내기', () => {
+  const CLEAR = 'ssk_demo=; Path=/; SameSite=Lax; Secure; Max-Age=0'
+  const DEMO_KEYS = ['ssk-demo:calendar_appts', 'ssk-demo:sunap_edits', 'ssk-demo:@day']
+  let cookie = ''
+  let writes: string[] = []
+
+  beforeEach(() => {
+    cookie = 'ssk_demo=1'
+    writes = []
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => cookie, set: (text: string) => void writes.push(text) })
+    for (const key of DEMO_KEYS) window.sessionStorage.setItem(key, '[]')
+    window.sessionStorage.setItem('other-key', 'keep')
+  })
+  afterEach(() => {
+    delete (document as unknown as Record<string, unknown>).cookie
+    isDemoInstalled.mockReturnValue(false)
+    window.sessionStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  const press = async () => {
+    const user = userEvent.setup()
+    render(<SignOutButton />)
+    await user.click(screen.getByRole('button', { name: '로그아웃' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'))
+    expect(assign).toHaveBeenCalledTimes(1)
+  }
+
+  it('AC-14001.5: 체험이면 쿠키 · 체험 저장 · 공지 다음에 보기를 지우고 /login으로 간다, Supabase 로그아웃 · 보기 끝은 부르지 않는다', async () => {
+    isDemoInstalled.mockReturnValue(true)
+    window.sessionStorage.setItem('ssk-announce-later', '["x"]')
+    await press()
+    expect(writes).toEqual([CLEAR])
+    expect(Object.keys(window.sessionStorage)).toEqual(['other-key'])
+    expect(signOut).not.toHaveBeenCalled()
+    expect(stopAdminView).not.toHaveBeenCalled()
+  })
+
+  it('AC-14001.5: 저장소가 막혀 있어도 쿠키를 지우고 /login으로 간다', async () => {
+    isDemoInstalled.mockReturnValue(true)
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('저장소 막힘')
+    })
+    await press()
+    expect(writes).toEqual([CLEAR])
+  })
+
+  it('AC-14001.4·AC-14001.5: 체험 통로로 바뀌지 않은 문서에 쿠키만 남았으면 쿠키를 지우고 진짜 로그아웃도 한다(로그인이 남지 않게)', async () => {
+    await press()
+    expect(writes).toContain(CLEAR)
+    expect(Object.keys(window.sessionStorage)).toEqual(['other-key'])
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-14001.5: 체험 쿠키가 없는 진짜 화면의 [로그아웃]은 지금 그대로다(체험 쿠키를 쓰지 않는다)', async () => {
+    cookie = 'a=b'
+    await press()
+    expect(writes.some((text) => text.startsWith('ssk_demo'))).toBe(false)
+    expect(signOut).toHaveBeenCalledTimes(1)
   })
 })

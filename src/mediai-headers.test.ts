@@ -1,4 +1,6 @@
+import type { IncomingMessage } from 'node:http'
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match'
+import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../next.config'
 import { buildCsp } from './lib/csp'
@@ -36,12 +38,14 @@ const OTHER_PATHS = [
   '/api/ai/notices/collect',
 ]
 
-async function headersFor(path: string): Promise<Record<string, string>> {
+// cookie = 그 요청의 쿠키 글. 조건(has)이 있는 줄(체험 쿠키, specs/demo AC-14003.1)은 Next 자신의 matchHas로 그 쿠키가 있을 때만 센다
+async function headersFor(path: string, cookie = ''): Promise<Record<string, string>> {
   const rules = await nextConfig.headers!()
   const out: Record<string, string> = {}
   for (const rule of rules) {
     const match = getPathMatch(rule.source, { strict: true, removeUnnamedParams: true })
     if (match(path) === false) continue
+    if (matchHas({ headers: { cookie } } as IncomingMessage, {}, rule.has, rule.missing) === false) continue
     for (const h of rule.headers) out[h.key] = h.value
   }
   return out
@@ -103,6 +107,12 @@ describe('AC-13004.5 /mediai/computer 응답 머리', () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
     expect(await headersFor(COMPUTER)).toEqual(computer(true))
+  })
+
+  it(`AC-14003.1: 체험 쿠키가 있으면 ${COMPUTER}에도 로컬 AI 주소가 없다(체험 줄이 이긴다), 값이 다르면 지금 머리 그대로다`, async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
+    expect((await headersFor(COMPUTER, 'ssk_demo=1'))['Content-Security-Policy']).not.toContain('127.0.0.1')
+    expect(await headersFor(COMPUTER, 'ssk_demo=0')).toEqual(computer(false))
   })
 
   it(`AC-13004.5: Supabase 주소가 없어도 ${COMPUTER} 머리는 붙는다`, async () => {
