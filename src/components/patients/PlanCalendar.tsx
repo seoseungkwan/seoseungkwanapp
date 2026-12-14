@@ -9,7 +9,7 @@ import { ChevLeft, ChevRight, NAV, SIDE_WORD, Swatch, UNIT_WORD, WEEK_HEAD } fro
 // 읽지 않은 달은 '–'다. 앞뒤 달 칸은 기다리지 않으므로 읽었을 때만 수를 보이고 아니면 날짜만 있다.
 // 보는 쪽은 파란 바탕과 테두리, 비교할 쪽은 테두리만이고 화면 읽기에는 말로 붙는다(색만으로 나누지 않는다)
 
-const CELL = 'block h-19 w-full px-2 py-1 text-left'
+const CELL = 'flex h-19 w-full flex-col px-2 py-1 text-left'
 const PRESS = 'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const MARK: Record<PlanSide, string> = { a: 'bg-accent-soft inset-ring-2 inset-ring-accent', b: 'inset-ring-2 inset-ring-chart-prev' }
 
