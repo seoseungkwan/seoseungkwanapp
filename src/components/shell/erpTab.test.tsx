@@ -28,7 +28,7 @@ import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
 
 // ERP 마감 탭 자리 · 막기 (specs/erp-tab REQ-11409 AC-11409.1~AC-11409.4, design.md 7절 '탭', 시안 docs/mockups/erp-tab).
 // ERP 마감은 원장·관리자가 자기 의원 숫자로 쓰는 탭이라 일정처럼 MENU 밖 상수 ERP_TAB 하나다 — 탭 띠에서 일정 다음·공지사항 앞.
-// 그 뒤 일정과 ERP 마감 사이에 MediAi(mediai AC-13007.1, MEDIAI_TAB)가 끼었다 — 자리·막기는 mediaiTab.test.tsx가 본다
+// 그 뒤 일정과 ERP 마감 사이에 MediAi(mediai AC-13007.1, MEDIAI_TAB)가, ERP 마감과 공지사항 사이에 수입지출(cashbook AC-13501.1, CASHBOOK_TAB)이 끼었다 — 자리·막기는 mediaiTab.test.tsx·cashbookTab.test.tsx가 본다
 // 데스크는 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내고, 풀려 있으면 DeskGate가 막는다(AC-11409.2). 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS).
 // /erp 페이지 파일은 erp-tab TASK-12가 만든다 — 여기서는 앱 틀만 본다(페이지 파일이 없어도 된다).
 // 실제 Supabase에 붙지 않는다. 의원 이름·메일은 지어낸 값이다
@@ -49,20 +49,20 @@ const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 const LABEL = 'ERP 마감'
 
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
-// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi(mediai AC-13007.1) + ERP 마감 + 공지사항 — 열둘
-const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', 'MediAi', LABEL, '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/announce']
+// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi(mediai AC-13007.1) + ERP 마감 + 수입지출(cashbook AC-13501.1) + 공지사항 — 열셋
+const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', 'MediAi', LABEL, '수입지출', '공지사항']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/cashbook', '/announce']
 // consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다
 const stripFor = (isAdmin: boolean) => (isAdmin ? [...STRIP, '컨설팅'] : STRIP)
 const hrefsFor = (isAdmin: boolean) => (isAdmin ? [...STRIP_HREFS, '/consulting'] : STRIP_HREFS)
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감·MediAi가 빠진다(공지사항은 수납일지 다음)
+// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감·MediAi·수입지출이 빠진다(공지사항은 수납일지 다음)
 // 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(consulting AC-13201.1)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정']
-// '관리자만 보는 탭' 15개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감, AC-11409.4·mediai AC-13007.2)
-const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// '관리자만 보는 탭' 16개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감·수입지출, AC-11409.4·mediai AC-13007.2·cashbook AC-13501.2)
+const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/cashbook', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 // ERP_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
 const erpTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).ERP_TAB
@@ -112,12 +112,12 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
   })
 
-  it('AC-11409.4·AC-13007.2: 관리자만 보는 탭 목록은 15개이고 MediAi 다음·AI 리포트 앞에 ERP_TAB 그대로가 한 번 있다', () => {
+  it('AC-11409.4·AC-13007.2·AC-13501.2: 관리자만 보는 탭 목록은 16개이고 MediAi 다음·수입지출 앞에 ERP_TAB 그대로가 한 번 있다', () => {
     expect(TAB_ACCESS_MENU.map((m) => m.path)).toEqual(TAB_PATHS)
-    expect(TAB_ACCESS_MENU).toHaveLength(15)
+    expect(TAB_ACCESS_MENU).toHaveLength(16)
     expect(TAB_ACCESS_MENU.filter((m) => m === erpTab())).toHaveLength(1)
     const labels = TAB_ACCESS_MENU.map((m) => m.label as string)
-    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 2)).toEqual(['MediAi', LABEL, 'AI 리포트'])
+    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 2)).toEqual(['MediAi', LABEL, '수입지출'])
   })
 
   it("AC-11409.1: 지금 탭 — /erp와 그 아래는 'ERP 마감'이고 /erps·/erp-x·/erpx는 아니다", () => {
@@ -159,14 +159,14 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
 })
 
 describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', () => {
-  it.each([false, true])('AC-11409.1·AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 공지사항(관리자는 맨 끝에 컨설팅 하나 더, consulting AC-13201.1) — ERP 마감은 MediAi 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-11409.1·AC-13007.1·AC-13501.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항(관리자는 맨 끝에 컨설팅 하나 더, consulting AC-13201.1) — ERP 마감은 MediAi 바로 다음·수입지출 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(stripFor(isAdmin))
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(hrefsFor(isAdmin))
     const link = erpLink()
     expect(link.getAttribute('href')).toBe('/erp')
     expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'MediAi' }))
-    expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: /^공지사항/ }))
+    expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: '수입지출' }))
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(link.getAttribute('class')).toBe(within(strip()).getByRole('link', { name: '청구' }).getAttribute('class'))
     expect(link.textContent).toBe(LABEL)
@@ -192,7 +192,7 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-11409.4: 관리자만이면(숨김 /erp) 탭 띠에서 ERP 마감만 빠지고, 다른 탭만 숨기면 남는다. 15개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-11409.4: 관리자만이면(숨김 /erp) 탭 띠에서 ERP 마감만 빠지고, 다른 탭만 숨기면 남는다. 16개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={['/erp']} />)
     expect(stripLabels()).toEqual(STRIP.filter((label) => label !== LABEL))
     cleanup()
@@ -226,9 +226,9 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
     expect(stripLabels()).not.toContain(LABEL)
   })
 
-  it('AC-11409.1·AC-13007.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 ERP_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 ERP 마감을 모른다', () => {
+  it('AC-11409.1·AC-13007.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 ERP_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 ERP 마감을 모른다', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
-    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB\]/)
+    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB\]/)
     expect(src).toMatch(/const TABS = \[[^\]]*\bERP_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
     expect(neverHidden).toBeDefined()
@@ -296,8 +296,8 @@ describe('ERP 마감 탭 — 데스크 (erp-tab AC-11409.2)', () => {
 })
 
 describe('ERP 마감 탭 — 관리자가 다른 의원 보는 중 (erp-tab AC-11409.3)', () => {
-  it('AC-11409.3·AC-13007.4: VIEW_HIDDEN_TABS는 지금 다섯(청구·환자·예약·카톡알림·일정) 다음에 /erp다(그 뒤 끝에 MediAi /mediai)', () => {
-    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp', '/mediai'])
+  it('AC-11409.3·AC-13007.4: VIEW_HIDDEN_TABS는 지금 다섯(청구·환자·예약·카톡알림·일정) 다음에 /erp다(그 뒤에 MediAi /mediai·수입지출 /cashbook)', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp', '/mediai', '/cashbook'])
   })
 
   it('AC-11409.3: 보는 중 막는 주소에 /erp와 그 아래가 든다(/erps·/erp-x·/announce는 아님)', () => {

@@ -187,7 +187,7 @@
 - 랜딩 내용 폭: 1200px(`--w-landing`) + 좌우 24px(`--gutter`, 768px 미만 16px `--gutter-m`)
 - 앱 내용 폭: 1280px(`--w-app`, `max-w-7xl`) + 좌우 24px(768px 미만 16px). 위쪽 띠·탭 줄·본문이 같은 감싸개 폭이라 왼쪽 끝이 맞는다
 - 인증 화면: 480px 한 칸. 로그인은 1024px 이상에서 두 칸(왼쪽은 반의 80% 폭 칸)이다
-- 가로 스크롤은 없다(390·768·1440에서 확인). 넘치는 것은 제 감싸개 안에서만 옆으로 밀린다(1024px 미만의 앱 탭 줄, 720px 미만의 주소록 두 칸 틀)
+- 가로 스크롤은 없다(390·768·1440에서 확인). 넘치는 것은 제 감싸개 안에서만 옆으로 밀린다(앱 탭 줄, 720px 미만의 주소록 두 칸 틀)
 
 ## 공통 모양 (`components/ui/classes.ts`의 `ds`)
 앱 화면은 반복 모양을 `ds` 묶음에서 가져다 쓴다. 랜딩은 `components/landing/base.module.css`에 같은 종류를 같은 토큰 값으로 둔다(`.btn*`·`.chip*`).
@@ -352,7 +352,7 @@
   - 순서와 주소(13개, `components/shell/menu.ts`의 `MENU`): 대시보드 `/dashboard` · 통계 `/stats` · 청구 `/claim` · 고시·공지 `/notices` · 환자 `/patients` · 매출 `/revenue` · AI 리포트 `/ai-report` · 서식 `/forms` · 직원 `/staff` · 업무일지 `/worklog` · 재고 `/inventory` · 주소록 `/contacts` · 설정 `/claim/setup`(비트 PC 연결 화면). 관리자 탭과 세로 구분선이 없다(관리자 화면은 계정 메뉴 [가입 승인])
   - 화면이 아직 없는 탭(고시·공지, 직원, 재고)은 그 주소의 준비 중 화면으로 간다(아래 '빈 상태'). `MENU` 항목마다 `ready`가 있고 대시보드·통계·청구·환자·매출·AI 리포트·서식·업무일지·주소록·설정만 `true`다. 기능에 화면이 생기면 `menu.ts`·`components/dashboard/briefing/features.ts`·`components/common/notReadyFeatures.ts`와 그 주소의 페이지를 같이 바꾼다
   - 지금 탭은 `menu.ts`의 `currentMenuLabel`이 정한다: 탭 주소 가운데 가장 길게 맞는 것이 이긴다. `/claim`·`/claim/…`은 [청구], 비트 PC 연결 `/claim/setup`은 [설정](`/claim`보다 길게 맞는다). `/admin`에서는 지금 탭이 없다
-  - 1024px 미만에서는 탭 띠가 옆으로 밀린다(얇은 스크롤바). 지금 탭과 키보드 초점이 간 탭이 보이게 띠만 민다
+  - 탭이 넘치면 어느 폭에서나 탭 띠가 옆으로 밀린다(얇은 스크롤바, 관리자 탭은 1024px에서도 넘친다). 지금 탭과 키보드 초점이 간 탭이 보이게 띠만 민다
 - **[전체 메뉴]**(1024px 미만, tab-frame AC-303.5 "메뉴 단추 없음"을 대체, 768px 폭도 같다): 탭 띠 오른쪽 끝, 띠 밖에 단추(44px, 왼쪽 1px `line`, `accent` 600, 꾸밈 `chev`, `aria-expanded`·`aria-controls`). 1024px 이상에서는 보이지 않는다(`lg:hidden`)
   - 누르면 탭 줄 바로 아래 판(`surface`, 아래 1px `line`, `shadow-float`): 머리 "모든 탭 13개" · "준비 중 n개"(small muted, 숫자는 `MENU`에서) → 2칸 목록(`ul`) 링크 13개(`MENU` 순서, 44px). 지금 탭은 `aria-current="page"`(`accent-strong` 600 + 왼쪽 2px `accent` 막대), 준비 중 탭은 `neutral` 칩 "준비 중"
   - 단추를 다시 누름·Esc(초점은 단추로)·판 안 링크 누름·판 밖 누름·경로 바뀜에 닫힌다. 판은 나타날 때만 150ms 흐림 → 보임이고 꺾쇠는 180° 돈다

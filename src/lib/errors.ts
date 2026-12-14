@@ -1094,6 +1094,15 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '파일을 열거나 받지 못했어요',
     fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
   },
+  // 수입지출 탭(specs/cashbook REQ-13503). lib/storage/cashbook.ts가 이 둘만 준다(다른 탭 자료를 못 읽은 것도 READ, 지우기 실패도 SAVE)
+  'E-CASH-READ': {
+    what: '수입지출 자료를 불러오지 못했어요',
+    fix: '인터넷을 확인하고 [다시 불러오기]를 눌러 주세요.',
+  },
+  'E-CASH-SAVE': {
+    what: '수입지출을 저장하지 못했어요',
+    fix: '인터넷을 확인하고 다시 눌러 주세요. 적은 내용은 그대로 있어요.',
+  },
 }
 
 /**
