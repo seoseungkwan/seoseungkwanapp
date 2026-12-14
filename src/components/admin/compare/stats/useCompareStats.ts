@@ -6,7 +6,7 @@ import { AdminRowsError, readAdminRows } from '@/lib/storage/adminRows'
 import { CompareRowsError, readCompareRows, readSnapshotPart } from '@/lib/storage/compareRows'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { BoardTabId } from '@/types/statsBoard'
-import type { Span } from './period'
+import type { AnySpan, Span } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 import { compareReady } from './source'
 import type { CompareHospital, HospitalState } from './types'
@@ -25,7 +25,7 @@ const FAILED: HospitalState = { kind: 'failed' }
 
 /** 읽기 함수 셋(시험이 답 차례를 쥐려고 바꿔 넣는다) */
 export type CompareReads = { admin: typeof readAdminRows; compare: typeof readCompareRows; snapshot: typeof readSnapshotPart }
-const SERVER: CompareReads = { admin: readAdminRows, compare: readCompareRows, snapshot: readSnapshotPart }
+export const SERVER: CompareReads = { admin: readAdminRows, compare: readCompareRows, snapshot: readSnapshotPart }
 
 export type CompareStats = {
   /** missing = 새 읽기 함수가 서버에 없음(SQL을 아직 실행하지 않음) */
@@ -44,12 +44,14 @@ export type CompareStats = {
 type View = { list: readonly CompareHospital[]; tab: BoardTabId; span: Span; today: string }
 type Rows = readonly unknown[]
 
-const periodKey = ({ span, today }: Pick<View, 'span' | 'today'>) => `${span.kind === 'month' ? span.month : span.kind}|${today}|`
+const spanKey = (span: AnySpan) => (span.kind === 'month' ? span.month : span.kind === 'range' ? `${span.from}~${span.to}` : span.kind)
+const periodKey = ({ span, today }: Pick<View, 'span' | 'today'>) => `${spanKey(span)}|${today}|`
 const stateKey = (view: Omit<View, 'list'>, id: string) => `${periodKey(view)}${view.tab}|${id}`
 const isMissing = (error: unknown) => (error instanceof CompareRowsError || error instanceof AdminRowsError) && error.missing
 const isUis = (row: unknown) => typeof row === 'object' && row !== null && 'emr' in row && row.emr === 'uisarang'
 
-async function ask(reads: CompareReads, id: string, step: ReadStep): Promise<Rows> {
+/** 읽기 하나의 답(줄들). MediAi 통계 묻기(components/mediai/stats/load.ts)도 이것으로 읽는다 */
+export async function ask(reads: CompareReads, id: string, step: ReadStep): Promise<Rows> {
   if (step.fn === 'snapshot') return reads.snapshot(id, step.key, step.part)
   if (step.fn === 'compare') return reads.compare(step.kind, id, step.from, step.to)
   try {

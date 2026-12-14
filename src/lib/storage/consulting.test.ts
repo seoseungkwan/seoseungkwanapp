@@ -322,6 +322,12 @@ describe('AC-13204.1 readFacts(): 의원 정보 묶음', () => {
     ])
   })
 
+  it('AC-13802.6: 치료 줄(가격 × %)이 든 급여 줄도 버리지 않고 인센티브로 센다', async () => {
+    const care = { ruleId: null, name: '2000타', method: 'priced', unitAmount: 50_000, percent: 10, count: 24, sales: null, itemId: 'i1', group: '충격파' }
+    const facts = await factsOf({ pay: [payLine('s1', '2026-10', { base: 2_500_000 }, { incentives: [care] })] })
+    expect(facts.pay.map(({ staff }) => staff)).toEqual([2_620_000])
+  })
+
   it('AC-13204.1: 의원이 급여 항목을 고쳤으면 그 항목으로 센다(뺀 달부터 안 셈), 설정이 없으면 기본 항목', async () => {
     const items = [
       { id: 'base', name: '기본급', kind: 'amount', base: true, removedFrom: null },

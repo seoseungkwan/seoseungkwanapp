@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readNumbers } from './read'
-import type { AskHospital, Metric } from './types'
+import { isHello, readNumbers } from './read'
+import type { AskHospital, Metric, Why } from './types'
 
 // 질문 읽기(spec mediai-numbers REQ-13401). 병원 이름은 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
 
@@ -17,10 +17,11 @@ const ALL = [A, B, C, D]
 const owner = (text: string, today = TODAY) => readNumbers(text, { today, hospitals: [MINE] })
 const admin = (text: string, hospitals = ALL, today = TODAY) => readNumbers(text, { today, hospitals })
 const ask = (hospitals: AskHospital[], metrics: Metric[], from: string, to = from) => ({ kind: 'ask', hospitals, metrics, range: { from, to } })
-const say = (text: string) => ({ kind: 'say', text })
-const cannot = (word: string) => say(`${word} 아직 답하지 못해요. 지금은 내원 · 신환 · 90일초진 · 재진 · 매출만 답해요. 나머지는 통계 탭에서 봐 주세요.`)
-const WHEN = say('언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
-const WHICH = say('어느 병원인지 함께 적어 다시 물어봐 주세요.')
+/** why = 통계 묻기(mediai-stats)가 이어받아도 되는지 가르는 까닭. 날짜 문제가 기본이다 */
+const say = (text: string, why: Why = 'day') => ({ kind: 'say', text, why })
+const cannot = (word: string) => say(`${word} 아직 답하지 못해요. 지금은 내원 · 신환 · 90일초진 · 재진 · 매출만 답해요. 나머지는 통계 탭에서 봐 주세요.`, 'cannot')
+const WHEN = say('언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?', 'when')
+const WHICH = say('어느 병원인지 함께 적어 다시 물어봐 주세요.', 'which')
 
 describe('AC-13401.1: 무엇을 물었나', () => {
   it.each<[string, Metric[], string, string?]>([
@@ -500,6 +501,46 @@ describe('AC-13401.5: 모르는 말은 어디에 붙여 적어도 숫자를 말�
   })
 })
 
+// 의원 이름은 흔한 말로 짓는다. 군말(본 · 온 · 다)이나 신환 · 접수로 읽고 버리면 물은 병원이 아닌 자기 병원 숫자를 답하게 된다
+describe('AC-13401.5: 흔한 말로 지은 모르는 병원 이름도 버리지 않는다', () => {
+  const NAMES =
+    '하나 본 온 참 큰 한 다 좋은 조은 나은 바른 올바른 바로 늘봄 튼튼 든든한 편한 주사랑 도수랑 손사랑 참사랑 사랑의 미래 세란 연세 서울 부산 강남 노원 신화 제일 모두 모두의 함께 같이 한결같이 다온 가온 나온 이음 이지 이룸 나라 나눔 희망 열린 으뜸 한마음 두손 본브릿지 예손 손 발 뼈 척추 관절 통증없는 잘보는 다시봄 걷는 별 별이 달 달빛 하늘 나무 명가 명인 성모 삼성 현대 중앙 시민 대한 한국 동네 우리들 이웃 자생 보고 받은 다녀간 원 오른 하루 실버'.split(
+      ' ',
+    )
+  const OWN: AskHospital = { id: 'x', name: '가람솔정형외과의원', mine: true }
+  const OTHER: AskHospital = { id: 'y', name: '새터말재활의학과의원', mine: false }
+  const answered = (frames: readonly string[], names: readonly string[] = NAMES) =>
+    names.flatMap((name) => frames.map((frame) => frame.replace('N', name))).filter((text) => [readNumbers(text, { today: TODAY, hospitals: [OWN, OTHER] }), readNumbers(text, { today: TODAY, hospitals: [{ ...OWN, id: null }] })].some((one) => one?.kind === 'ask'))
+
+  it('AC-13401.5: 이름만 앞이나 뒤에 적음', () => {
+    expect(answered(['N 어제 환자 몇 명', 'N 지난달 매출', 'N 어제 매출 얼마야', 'N에서 지난달 매출 얼마야'])).toEqual([])
+    expect(answered(['지난달 매출 N', '어제 환자 몇 명 N'], ['하나', '본', '온', '좋은', '이음', '대한', '큰', '주사랑', '미래', '연세', '나온'])).toEqual([])
+  }, 120_000)
+  it('AC-13401.5: 병원 · 의원 · 진료과를 붙이거나 띄어 적음', () => {
+    const kinds = ['의원', '병원', '정형외과'].flatMap((kind) => [kind, ` ${kind}`])
+    expect(answered(kinds.flatMap((kind) => [`N${kind} 어제 환자 몇 명`, `지난달 N${kind} 매출`, `N${kind}에서 지난달 매출 얼마야`, `지난달 매출 N${kind}`]))).toEqual([])
+    expect(answered(['의원', '병원', '정형외과'].flatMap((kind) => [`N${kind} 어제 환자 몇 명`, `지난달 N${kind} 매출`]), ['신환', '새환자', '접수', '평균', '초진', '진료', '많이'])).toEqual([])
+    expect(answered(['N의원 어제 매출', 'N정형외과 매출', 'N의원 환자 몇 명 왔어'], ['오늘', '내일', '매일'])).toEqual([])
+  }, 120_000)
+  it('AC-13401.5: 등록된 병원이면 그 병원 숫자다', () => {
+    const hana: AskHospital = { id: 'h', name: '하나정형외과의원', mine: false }
+    const bon: AskHospital = { id: 'b', name: '본정형외과의원', mine: false }
+    const today: AskHospital = { id: 't', name: '오늘정형외과의원', mine: false }
+    const hospitals = [OWN, hana, bon, today]
+    for (const [text, hospital] of [['하나 지난달 매출', hana], ['하나정형외과 지난달 매출', hana], ['본정형외과 지난달 매출', bon], ['본 정형외과 지난달 매출', bon], ['오늘정형외과 지난달 매출', today]] as const)
+      expect(admin(text, hospitals), text).toEqual(ask([hospital], ['revenue'], '2026-11-01', '2026-11-30'))
+  })
+  it.each(['우리 병원', '우리병원', '우리의원', '저희 병원', '내 병원', '본원', '우리', '저희', '우리 정형외과', '병원', '이 병원'])('AC-13401.5: %s은 그대로 자기 병원이다', (ours) => {
+    expect(admin(`${ours} 지난달 매출`, [OWN, OTHER])).toEqual(ours === '이 병원' ? cannot('‘이’는') : ask([OWN], ['revenue'], '2026-11-01', '2026-11-30'))
+  })
+  it.each(['어제 온 환자 몇 명', '어제 본 환자 수', '지난달 본 신환 몇 명', '어제 다녀간 사람 몇 명', '어제 나온 매출', '어제 하루 매출', '하루 평균 환자 몇 명 지난달', '어제 환자 모두 몇 명', '어제 다 합쳐서 몇 명', '그럼 어제 매출은', '지난달 환자 몇 명이지'])(
+    'AC-13401.5: 꾸미는 말로 쓴 글은 그대로 답한다 — %s',
+    (text) => {
+      expect(admin(text, [OWN, OTHER])).toMatchObject({ kind: 'ask', hospitals: [OWN] })
+    },
+  )
+})
+
 describe('AC-13401.6: 메뉴얼을 묻는 글은 가로채지 않는다', () => {
   const MANUAL = [
     '신환 오면 어떻게 접수해요',
@@ -631,5 +672,27 @@ describe('AC-13401.8: 흔한 오타', () => {
     expect(admin('참케어재활의학과 어제 신환 몇 명', [A, CARE])).toEqual(ask([CARE], ['new'], '2026-12-12'))
     expect(owner('어제진료환자몇명')).toEqual(ask([MINE], ['visits'], '2026-12-12'))
     expect(owner('어제 네원장님 환자 몇 명')).toMatchObject({ kind: 'say' })
+  })
+})
+
+// 인사 뒤에 질문이 이어지면 그 질문에 답한다(spec mediai-stats AC-13501.8)
+describe('AC-13501.8: 질문 앞의 인사는 건너뛴다', () => {
+  it.each(['안녕하세요 어제 신환 몇 명이에요', '안녕 어제 신환 몇 명', '안녕! 어제 신환 몇 명', 'ㅎㅇ 어제 신환 몇 명', 'ㅎㅇㅎㅇ 어제 신환 몇 명', '하이 어제 신환 몇 명', '하이요~ 어제 신환 몇 명', '안녕하세요. 어제 신환 몇 명'])('AC-13501.8: %s', (text) => {
+    expect(readNumbers(text, { today: TODAY, hospitals: [{ id: null, name: '물금바른정형외과의원', mine: true }] })).toMatchObject({ kind: 'ask', metrics: ['new'], range: { from: '2026-12-12', to: '2026-12-12' } })
+  })
+  it('AC-13501.8: 인사처럼 보여도 병원 이름에 든 말이면 병원이다', () => {
+    expect(admin('하이 12월 3일 환자 몇 명', [{ ...A, mine: false }, { ...B, mine: true }])).toEqual(ask([{ ...A, mine: false }], ['visits'], '2026-12-03'))
+    expect(owner('하이튼튼 12월 3일 환자 몇 명')).toEqual(ask([MINE], ['visits'], '2026-12-03'))
+    expect(owner('안녕하세요')).toBeNull()
+  })
+  it('AC-13501.8: 인사 뒤에 같은 글자를 300자까지 눌러도 0.2초 안에 가른다', () => {
+    const slow = ['~', '.', '!', ' ', 'ㅋ', 'ㅎ', '~ ', '. ', 'ㅋ ', '.ㅋ', 'ㅎㅇ', '하이 ', '안녕 '].filter((unit) => {
+      const at = performance.now()
+      isHello(`안녕하세요${unit.repeat(300).slice(0, 300)}가`)
+      return performance.now() - at > 200
+    })
+    expect(slow).toEqual([])
+    expect(isHello(`안녕하세요${'~ '.repeat(150)}`)).toBe(true)
+    expect(isHello('안녕 ㅋㅋ 하이!')).toBe(true)
   })
 })

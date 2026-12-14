@@ -13,13 +13,18 @@ import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/
 import { loadNumbers } from '@/lib/storage/mediaiNumbers'
 import { privacyProblem } from '@/lib/worklog/notes'
 import type { Cite, Section } from '@/types/mediai'
+import type { DxBook } from './dx/answer'
+import { readDx } from './dx/read'
 import { papersOf, type PaperState } from './Paper'
-import { ASK, errorLine, NUMBERS_FAILED } from './texts'
+import { greets, readStats } from './stats/read'
+import type { StatsAsk } from './stats/types'
+import { ASK, DX_FAILED, errorLine, NUMBERS_FAILED } from './texts'
 
 // 묻고 기다리고 보이기(specs/mediai REQ-13005, design.md 7절 useAsk).
 // 물으면 1.5초마다 답을 보고, AI 컴퓨터가 꺼졌거나 정한 시간 안에 답이 없으면 질문을 거두고 글자로 찾은 원문을 보인다.
 // 새로 묻거나 화면을 떠나면 차례(turn)가 늘어 늦게 온 것은 모두 버리고, 기다리던 질문은 서버에서도 거둔다.
-// 병원 숫자를 물은 글은 보내지 않고 여기서 저장된 숫자를 읽어 답한다(specs/mediai-numbers REQ-13404).
+// 병원 숫자를 물은 글은 보내지 않고 여기서 저장된 숫자를 읽어 답한다(specs/mediai-numbers REQ-13404). 통계 89개와 인사도 같다(specs/mediai-stats REQ-13505).
+// 처방에 맞는 상병을 물은 글은 SAM점검의 표로 답한다(specs/mediai-dx REQ-13604).
 // 질문 · 답 · 원문은 이 화면의 메모리에만 있다
 
 const LOOK_EVERY = 1500
@@ -42,9 +47,14 @@ export type Talk = {
   /** 남기기에 쓸 질문 번호(none) */
   id: string | null
   paper: PaperState
-  /** 메뉴얼이 아닌 찾은 곳(병원 숫자 답) */
+  /** 메뉴얼이 아닌 찾은 곳(병원 숫자 · 통계 · 처방별 상병 답) */
   found: string | null
 }
+
+/** 화면에서 바로 낸 답 */
+type Here = Pick<Talk, 'step' | 'text'> & Partial<Talk>
+const NO_NUMBERS: Here = { step: 'failed', text: NUMBERS_FAILED }
+const NO_DX: Here = { step: 'failed', text: DX_FAILED }
 
 const LATE = Symbol('late')
 /** ms 안에 오지 않으면 LATE. run은 실패하지 않는 약속이다 */
@@ -74,11 +84,17 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
   const book = useRef<{ at: number; list: Promise<Section[]> } | null>(null)
   /** 보이는 답의 근거(원문을 다시 불러올 때 쓴다) */
   const cited = useRef<readonly Cite[]>([])
-  // 체험판에서는 막지 않는다: 숨긴 탭은 '관리자만'이 아니라 주 관리자가 끈 탭이고 숫자는 모두 지어낸 값이다(specs/demo AC-14009.5)
+  // 체험판에서는 막지 않는다: 숨긴 탭은 '관리자만'이 아니라 주 관리자가 끈 탭이고 자료는 모두 지어낸 값이다(specs/demo AC-14009.5)
   const inDemo = useDemo()
-  const numbersHidden = useHiddenTabs().includes('/stats') && !inDemo
+  const hidden = useHiddenTabs()
+  const numbersHidden = !inDemo && hidden.includes('/stats')
+  const dxHidden = !inDemo && hidden.includes('/claim')
   /** 숫자를 물을 수 있는 병원들. 관리자는 승인된 병원 모두(못 읽었으면 null), 원장은 자기 병원 */
   const clinics = useRef<Promise<AskHospital[] | null>>(Promise.resolve(null))
+  /** 통계 89개에 답하는 함수. 처음 물을 때 만들고, 읽은 병원 자료는 화면을 닫을 때까지 그 안에 있다 */
+  const stats = useRef<ReturnType<(typeof import('./stats/answer'))['createAnswer']> | null>(null)
+  /** SAM점검의 처방별 상병 표(점검 Worker). 처음 물을 때 만들고 화면을 떠날 때 닫는다 */
+  const dxBook = useRef<DxBook | null>(null)
 
   const stopWaiting = useCallback(() => {
     if (waiting.current?.id) quietDrop(waiting.current.id)
@@ -88,6 +104,8 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     () => () => {
       turn.current += 1
       stopWaiting()
+      dxBook.current?.close()
+      dxBook.current = null
     },
     [stopWaiting],
   )
@@ -135,22 +153,68 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     if (mine === turn.current) setTalk((now) => now && { ...now, paper })
   }
 
-  /** 병원 숫자를 물은 글이면 그 답, 아니면 null */
-  async function numbersFor(question: string): Promise<Pick<Talk, 'step' | 'text'> & Partial<Talk> | null> {
+  /** 통계 89개 가운데 하나의 답. 읽고 셈하는 코드는 무거워 처음 물을 때 받는다 */
+  async function statsFor(read: StatsAsk, today: string, mine: number): Promise<Here> {
+    try {
+      if (stats.current === null) {
+        const loaded = await within(
+          import('./stats/answer').catch(() => null),
+          STUCK_MS,
+        )
+        if (loaded === null || loaded === LATE) return NO_NUMBERS
+        stats.current ??= loaded.createAnswer()
+      }
+      if (mine !== turn.current) return NO_NUMBERS // 그사이 새로 물었거나 떠났다. 버릴 답이라 읽지 않는다
+      // 멈춘 읽기는 그 안에서 병원 셋마다 30초에 끊는다. 여기서 또 끊으면 병원이 많을 때 먼저 끊긴다
+      const told = await stats.current(read, today)
+      return told === null ? NO_NUMBERS : { step: 'answer', text: told.text, found: told.found }
+    } catch {
+      return NO_NUMBERS
+    }
+  }
+
+  /** 처방에 있어야 할 상병. 멈춘 Worker는 find가 30초에 끊고 닫으며, 다음 물음이 새로 만든다 */
+  async function dxFor(word: string, mine: number): Promise<Here> {
+    try {
+      if (dxBook.current === null) {
+        const loaded = await within(
+          import('./dx/answer').catch(() => null),
+          STUCK_MS,
+        )
+        if (loaded === null || loaded === LATE || mine !== turn.current) return NO_DX // 떠난 뒤에는 만들지 않는다(닫을 사람이 없다)
+        dxBook.current ??= loaded.createDxBook()
+      }
+      return { step: 'answer', text: await dxBook.current.find(word), found: ASK.dxFrom }
+    } catch {
+      return NO_DX
+    }
+  }
+
+  /**
+   * 화면에서 바로 답하는 글(인사 · 병원 숫자 · 처방별 상병 · 통계)이면 그 답, 아니면 null(AI 컴퓨터로).
+   * 차례: 인사 → 다섯 숫자 → 처방별 상병 → 통계 → 숫자 묻기의 정해 둔 글(specs/mediai-stats · specs/mediai-dx design.md 1절). mine은 이 질문의 차례다
+   */
+  async function answerHere(question: string, mine: number): Promise<Here | null> {
+    if (greets(question)) return { step: 'ask', text: ASK.hello(isAdmin) }
     let list = await within(clinics.current, STUCK_MS)
     if (list === null) list = await within(readClinics(), STUCK_MS)
-    const today = todayInKorea()
-    const read = readNumbers(question, { today, hospitals: list === LATE ? [] : (list ?? []) })
+    const known = { today: todayInKorea(), hospitals: list === LATE ? [] : (list ?? []) }
+    const numbers = readNumbers(question, known)
+    // 병원 자료가 아니라 병원 목록 · 통계 탭이 없어도 답한다. 청구 탭이 가려진 계정은 읽지 않고 지금 길로 간다
+    const dx = numbers?.kind === 'ask' || dxHidden ? null : readDx(question)
+    if (dx) return dx.kind === 'say' ? { step: 'ask', text: dx.text } : dxFor(dx.word, mine)
+    const read = numbers?.kind === 'ask' ? numbers : (readStats(question, { ...known, isAdmin, why: numbers?.why ?? null }) ?? numbers)
     if (read === null) return null
     if (numbersHidden) return { step: 'ask', text: ASK.numbersHidden }
-    if (list === null || list === LATE) return { step: 'failed', text: NUMBERS_FAILED }
+    if (list === null || list === LATE) return NO_NUMBERS
     if (read.kind === 'say') return { step: 'ask', text: read.text }
+    if (read.kind === 'stats') return statsFor(read, known.today, mine)
     const rows = await within(
       loadNumbers(read).catch(() => null),
       STUCK_MS,
     )
-    if (rows === null || rows === LATE) return { step: 'failed', text: NUMBERS_FAILED }
-    return { step: 'answer', text: tellNumbers(read, rows, today), found: ASK.numbersFrom }
+    if (rows === null || rows === LATE) return NO_NUMBERS
+    return { step: 'answer', text: tellNumbers(read, rows, known.today), found: ASK.numbersFrom }
   }
 
   async function ask(text: string, top: string | null) {
@@ -179,7 +243,7 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     show({})
 
     if (top === null) {
-      const told = await numbersFor(question)
+      const told = await answerHere(question, mine)
       if (mine !== turn.current) return
       if (told?.step === 'failed') return fail(told.text)
       if (told) {

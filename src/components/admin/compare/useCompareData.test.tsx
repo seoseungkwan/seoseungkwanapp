@@ -76,7 +76,7 @@ const STAFF = [
 ]
 const PAY: { month: string; staff_id: string | null; amounts: Record<string, number>; incentives: unknown[]; adjust: number }[] = [
   { month: OCT, staff_id: 's1', amounts: { base: 2_500_000, meal: 200_000 }, incentives: [], adjust: 0 },
-  { month: OCT, staff_id: 's2', amounts: { base: 2_300_000 }, incentives: [{ ruleId: null, name: '도수', method: 'per_case', unitAmount: 10_000, percent: null, count: 5, sales: null }], adjust: -50_000 },
+  { month: OCT, staff_id: 's2', amounts: { base: 2_300_000 }, incentives: [{ ruleId: null, name: '도수', method: 'per_case', unitAmount: 10_000, percent: null, count: 5, sales: null }, { ruleId: null, name: '2000타', method: 'priced', unitAmount: 50_000, percent: 10, count: 4, sales: null, itemId: 'i1', group: '충격파' }], adjust: -70_000 },
   { month: OCT, staff_id: 's3', amounts: { base: 900_000 }, incentives: [], adjust: 0 },
   { month: OCT, staff_id: null, amounts: { base: 9_000_000 }, incentives: [], adjust: 0 },
 ]
@@ -217,7 +217,7 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
       month: OCT,
     })
     expect(ga.pay).toEqual(expected)
-    // s1 = 2,500,000 + 200,000 = 2,700,000 · s2 = 2,300,000 + 도수 5건 × 10,000 − 조정 50,000 = 2,300,000 (지운 직원 줄은 빠짐)
+    // s1 = 2,500,000 + 200,000 = 2,700,000 · s2 = 2,300,000 + 도수 5건 × 10,000 + 2000타 4건 × 50,000 × 10%(치료 줄, incentive-items AC-13802.6) − 조정 70,000 = 2,300,000 (지운 직원 줄은 빠짐)
     expect(ga.pay?.jobs.간호사).toEqual({ count: 2, avg: 2_500_000, min: 2_300_000, max: 2_700_000 })
     expect(ga.pay?.partTime).toBe(1)
     // 직원·급여 줄이 없는 의원은 '급여 없음'

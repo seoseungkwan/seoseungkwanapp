@@ -121,5 +121,5 @@ Phase 4 — TASK-12 · TASK-13 → TASK-14 (체험판에 보이는 탭 고르기
 - REQ: REQ-14009
 - AC: AC-14009.1, AC-14009.5
 - Files: src/components/mediai/useAsk.ts, docs/ARCHITECTURE.md
-- Tests: src/components/mediai/AskView.test.tsx, src/components/shell/demoTabs.test.ts
+- Tests: src/components/mediai/AskView.test.tsx, src/components/shell/demoTabs.test.ts, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
 - TDD: required

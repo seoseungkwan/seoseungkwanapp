@@ -38,7 +38,7 @@
 - Phase: 3
 - AC: AC-13501.1, AC-13501.9, AC-13502.4, AC-13503.2, AC-13503.3, AC-13503.5, AC-13504.1, AC-13504.4
 - REQ: REQ-13501, REQ-13502, REQ-13503, REQ-13504
-- Files: src/components/mediai/stats/match.ts, src/components/mediai/stats/match.test.ts, src/components/mediai/stats/answer.ts, src/components/mediai/stats/answer.test.ts
+- Files: src/components/mediai/stats/match.ts, src/components/mediai/stats/match.test.ts, src/components/mediai/stats/answer.ts, src/components/mediai/stats/answer.test.ts, src/components/mediai/stats/tell.ts, src/components/mediai/stats/tell.test.ts, src/components/admin/compare/stats/testParts.ts
 - Tests: src/components/mediai/stats/match.test.ts, src/components/mediai/stats/answer.test.ts
 - TDD: required
 

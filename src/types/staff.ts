@@ -38,8 +38,11 @@ export type LeaveBasis = 'hire' | 'jan1'
 export type Leftover = 'pay' | 'carry'
 export type PayItem = { id: string; name: string; kind: 'amount' | 'incentive'; base: boolean; removedFrom: string | null }
 export type StaffSettings = { leaveBasis: LeaveBasis; leftover: Leftover; payItems: PayItem[] }
-export type IncentiveMethod = 'per_case' | 'percent' | 'fixed'
-export type IncentiveRule = { id: string; staffId: string; name: string; method: IncentiveMethod; unitAmount: number | null; percent: number | null; sort: number }
+/** 사람마다 두는 인센티브 규칙의 방식(AC-7615.6) */
+export type IncentiveRuleMethod = 'per_case' | 'percent' | 'fixed'
+/** 급여 줄 인센티브의 방식. priced = 치료 항목(건수 × 가격 × 그 사람 %, incentive-items) */
+export type IncentiveMethod = IncentiveRuleMethod | 'priced'
+export type IncentiveRule = { id: string; staffId: string; name: string; method: IncentiveRuleMethod; unitAmount: number | null; percent: number | null; sort: number }
 export type IncentiveEntry = {
   ruleId: string | null
   name: string
@@ -48,7 +51,14 @@ export type IncentiveEntry = {
   percent: number | null
   count: number | null
   sales: number | null
+  /** 치료 항목 줄(priced)에만: 항목 표의 항목 id와 그때 치료 종류 이름. unitAmount = 가격 */
+  itemId?: string
+  group?: string
 }
+/** 치료 항목(incentive-items): 가격은 하나, %는 직원 id마다(없으면 아직 안 적음) */
+export type CareItem = { id: string; name: string; price: number; rates: Record<string, number> }
+/** 치료 종류(충격파 · 도수치료 …): staff = 하는 직원 id */
+export type CareKind = { id: string; name: string; staff: string[]; items: CareItem[] }
 export type AdjustReason = 'prorate' | 'deduct' | 'other'
 export type PayLine = {
   id: string | null
@@ -79,7 +89,8 @@ export const EMPLOYMENTS: readonly Employment[] = ['regular', 'contract', 'part'
 export const SAT_ROTATIONS: readonly SatRotation[] = ['every', '1-3', '2-4']
 export const OVERTIME_KINDS: readonly OvertimeKind[] = ['extended', 'night', 'holiday']
 export const LEAVE_KINDS: readonly LeaveKind[] = ['annual', 'half', 'family', 'sick', 'maternity', 'unpaid']
-export const INCENTIVE_METHODS: readonly IncentiveMethod[] = ['per_case', 'percent', 'fixed']
+export const RULE_METHODS: readonly IncentiveRuleMethod[] = ['per_case', 'percent', 'fixed']
+export const INCENTIVE_METHODS: readonly IncentiveMethod[] = [...RULE_METHODS, 'priced']
 export const ADJUST_REASONS: readonly AdjustReason[] = ['prorate', 'deduct', 'other']
 
 /** 설정 줄이 없을 때의 급여 항목(design.md 1절 pay_items 기본값과 같다). 쓰는 쪽은 복사해 쓴다 */

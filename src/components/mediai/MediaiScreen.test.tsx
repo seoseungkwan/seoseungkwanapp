@@ -146,3 +146,13 @@ describe('AC-13404.1: 병원 숫자 묻기', () => {
     expect(ask).not.toHaveBeenCalled()
   })
 })
+
+describe('AC-13505.3: 질문 칸 아래 글', () => {
+  it.each([
+    [true, '병원 숫자는 ‘어제 신환 몇 명’, ‘지난달 요일별 매출’처럼 물어보세요.'],
+    [false, '병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요.'],
+  ])('AC-13505.3: 관리자인지(%s)를 물어보기로 넘겨 저마다의 글이 보인다', async (isAdmin, text) => {
+    await show(isAdmin)
+    expect(screen.getByText(`${text} 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.`)).toBeTruthy()
+  })
+})

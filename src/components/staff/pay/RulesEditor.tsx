@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { INCENTIVE_METHOD_LABEL, jobLabel } from '@/components/staff/labels'
 import { ds } from '@/components/ui/classes'
 import type { RuleDraft } from '@/lib/storage/staff'
-import { INCENTIVE_METHODS, type IncentiveMethod, type IncentiveRule, type StaffMember } from '@/types/staff'
+import { RULE_METHODS, type IncentiveRule, type IncentiveRuleMethod, type StaffMember } from '@/types/staff'
 import { parseWon, won } from './format'
 import { Note, smallInput } from './parts'
 
@@ -19,7 +19,7 @@ const BAD_NAME = '항목 이름은 1~20자로 적어 주세요.'
 const BAD_AMOUNT = '금액은 0 이상 숫자로 적어 주세요.'
 const BAD_PERCENT = '%는 0~100, 소수 둘째 자리까지 적어 주세요.'
 
-type Draft = { name: string; method: IncentiveMethod; value: string }
+type Draft = { name: string; method: IncentiveRuleMethod; value: string }
 type SaveRules = (staffId: string, drafts: RuleDraft[]) => Promise<boolean>
 
 const valueText = (rule: Pick<IncentiveRule, 'method' | 'unitAmount' | 'percent'>) =>
@@ -41,10 +41,10 @@ export function ruleOf(draft: Draft): Omit<RuleDraft, 'sort' | 'id'> | string {
 
 const asDraft = (rule: IncentiveRule): RuleDraft => ({ id: rule.id, name: rule.name, method: rule.method, unitAmount: rule.unitAmount, percent: rule.percent, sort: rule.sort })
 
-function MethodSelect({ label, value, disabled, onChange }: { label: string; value: IncentiveMethod; disabled: boolean; onChange: (method: IncentiveMethod) => void }) {
+function MethodSelect({ label, value, disabled, onChange }: { label: string; value: IncentiveRuleMethod; disabled: boolean; onChange: (method: IncentiveRuleMethod) => void }) {
   return (
-    <select aria-label={label} disabled={disabled} className={`${smallInput} w-30`} value={value} onChange={(event) => onChange(event.target.value as IncentiveMethod)}>
-      {INCENTIVE_METHODS.map((method) => (
+    <select aria-label={label} disabled={disabled} className={`${smallInput} w-30`} value={value} onChange={(event) => onChange(event.target.value as IncentiveRuleMethod)}>
+      {RULE_METHODS.map((method) => (
         <option key={method} value={method}>
           {INCENTIVE_METHOD_LABEL[method]}
         </option>

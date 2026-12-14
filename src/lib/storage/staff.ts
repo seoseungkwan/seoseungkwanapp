@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addMonthsToDay, isMonth, isYmd, todayInKorea } from '@/lib/analytics/dates'
+import { checkCare, followCare } from '@/lib/staff/care'
 import { hasNationalId } from '@/lib/staff/nationalId'
 import { readAdminRows } from '@/lib/storage/adminRows'
 import type { DateRange } from '@/types/dates'
@@ -10,14 +11,16 @@ import {
   INCENTIVE_METHODS,
   LEAVE_KINDS,
   OVERTIME_KINDS,
+  RULE_METHODS,
   SAT_ROTATIONS,
   STAFF_FILES_BUCKET,
   STAFF_JOBS,
+  type CareKind,
   type DayChange,
   type DayShift,
   type IncentiveEntry,
-  type IncentiveMethod,
   type IncentiveRule,
+  type IncentiveRuleMethod,
   type Leave,
   type LeaveBasis,
   type Leftover,
@@ -406,14 +409,14 @@ export function defaultStaffSettings(): StaffSettings {
 const isLeaveBasis = (value: unknown): value is LeaveBasis => value === 'hire' || value === 'jan1'
 const isLeftover = (value: unknown): value is Leftover => value === 'pay' || value === 'carry'
 
-type RuleFields = { name: string; method: IncentiveMethod; unitAmount: number | null; percent: number | null }
+type RuleFields = { name: string; method: IncentiveRuleMethod; unitAmount: number | null; percent: number | null }
 
 /** 규칙 값(AC-7601.6): 건당·고정은 금액 0 이상(%는 없음), %는 0~100 소수 둘째 자리(금액 없음), 이름 1~20자 */
 function checkRuleFields(value: unknown): RuleFields | null {
   if (!isRecord(value)) return null
   const name = textOrNull(value.name)
   const { method, unitAmount, percent } = value
-  if (!isText(name, 1, ITEM_NAME_MAX) || !isOneOf(INCENTIVE_METHODS, method)) return null
+  if (!isText(name, 1, ITEM_NAME_MAX) || !isOneOf(RULE_METHODS, method)) return null
   if (method === 'percent' ? !(unitAmount === null && isPercent(percent)) : !(isMoney(unitAmount) && percent === null)) return null
   return { name, method, unitAmount: unitAmount as number | null, percent: percent as number | null }
 }
@@ -427,14 +430,21 @@ function toRule(row: unknown): IncentiveRule | null {
   return { id: row.id, staffId: row.staff_id, ...fields, sort: row.sort }
 }
 
-/** 급여 줄 안 인센티브 한 줄(건수·매출은 비거나 0 이상 정수). 일곱 칸만 새 객체로 */
+/**
+ * 급여 줄 안 인센티브 한 줄(건수·매출은 비거나 0 이상 정수). 일곱 칸만 새 객체로.
+ * 치료 줄(priced, incentive-items AC-13803.4)은 가격 · 항목 id · 종류 이름이 꼭 있고 규칙 id와 매출은 없다. 이 줄에만 두 칸(itemId · group)이 더 붙는다
+ */
 function cleanEntry(value: unknown): IncentiveEntry | null {
   if (!isRecord(value)) return null
   const { ruleId, name, method, unitAmount, percent, count, sales } = value
   if (!(ruleId === null || isFilled(ruleId)) || !isText(name, 1, ITEM_NAME_MAX) || !isOneOf(INCENTIVE_METHODS, method)) return null
   if (!(unitAmount === null || isMoney(unitAmount)) || !(percent === null || isPercent(percent))) return null
   if (!(count === null || isMoney(count)) || !(sales === null || isMoney(sales))) return null
-  return { ruleId, name, method, unitAmount, percent, count, sales }
+  const entry: IncentiveEntry = { ruleId, name, method, unitAmount, percent, count, sales }
+  if (method !== 'priced') return entry
+  const { itemId, group } = value
+  if (ruleId !== null || unitAmount === null || sales !== null || !isText(itemId, 1, ITEM_ID_MAX) || !isText(group, 1, ITEM_NAME_MAX)) return null
+  return { ...entry, itemId, group }
 }
 
 function cleanEntries(value: unknown): IncentiveEntry[] | null {
@@ -484,13 +494,30 @@ function toLine(row: unknown): PayLine | null {
 
 /**
  * 규칙을 고친 뒤 한 달 줄의 인센티브(AC-7606.4, lib/staff/pay.ts applyRules와 같은 뜻): 지금 규칙 차례대로 이름·방식·값은 규칙 것,
- * 적은 건수·매출은 같은 규칙 id 줄에서 그대로 가져온다. 뺀 규칙 줄은 빠지고 새 규칙은 빈 실적이다
+ * 적은 건수·매출은 같은 규칙 id 줄에서 그대로 가져온다. 뺀 규칙 줄은 빠지고 새 규칙은 빈 실적이다. 치료 줄(priced)은 앞에 그대로 남는다
  */
 function reapplyRules(entries: readonly IncentiveEntry[], rules: readonly IncentiveRule[]): IncentiveEntry[] {
-  return rules.map((rule) => {
+  const made = rules.map((rule): IncentiveEntry => {
     const old = entries.find((entry) => entry.ruleId === rule.id)
     return { ruleId: rule.id, name: rule.name, method: rule.method, unitAmount: rule.unitAmount, percent: rule.percent, count: old?.count ?? null, sales: old?.sales ?? null }
   })
+  return [...entries.filter((entry) => entry.method === 'priced'), ...made]
+}
+
+/** 항목 표(AC-13803.1 · 13803.3): 정해 둔 칸만 담은 새 객체로. 모양이 틀리거나 검사(checkCare)에 걸리면 null */
+function cleanCare(value: unknown): CareKind[] | null {
+  if (!Array.isArray(value)) return null
+  const kinds: CareKind[] = []
+  for (const kind of value) {
+    if (!isRecord(kind) || !Array.isArray(kind.staff) || !Array.isArray(kind.items)) return null
+    const items: CareKind['items'] = []
+    for (const item of kind.items) {
+      if (!isRecord(item) || !isRecord(item.rates)) return null
+      items.push({ id: item.id as string, name: item.name as string, price: item.price as number, rates: { ...item.rates } as Record<string, number> })
+    }
+    kinds.push({ id: kind.id as string, name: kind.name as string, staff: [...kind.staff] as string[], items })
+  }
+  return checkCare(kinds) === null ? kinds : null // 글자 · 숫자인지는 checkCare가 본다
 }
 
 function toPayMonth(row: unknown): PayMonth | null {
@@ -577,6 +604,10 @@ export type StaffStore = {
   listRules(): Promise<IncentiveRule[]>
   /** 한 직원 규칙을 이 목록으로 바꾸고, fromMonth('YYYY-MM') 이후 이미 있는 그 직원 급여 줄의 인센티브만 새 규칙으로 고친다(AC-7606.4). 저장된 규칙을 돌려준다 */
   saveRules(staffId: string, rules: readonly RuleDraft[], fromMonth: string): Promise<IncentiveRule[]>
+  /** 인센티브 치료 항목 표(병원에 하나). 저장한 적 없거나 모양이 틀리면 빈 목록 */
+  listCare(): Promise<CareKind[]>
+  /** 항목 표를 저장하고 fromMonth부터의 급여 줄을 새 표로 고친다(적은 건수 그대로, incentive-items AC-13803.2) */
+  saveCare(kinds: readonly CareKind[], fromMonth: string, before: readonly (readonly CareKind[])[]): Promise<CareKind[]>
   listPayLines(fromMonth: string, toMonth: string): Promise<PayLine[]>
   /** 급여 줄 하나 저장(id가 있으면 그 줄, 없으면 그 달·직원 줄). 새 id가 든 줄을 돌려준다 */
   savePayLine(line: PayLine): Promise<PayLine>
@@ -645,6 +676,17 @@ export function createStaffStore(client: StaffClient): StaffStore {
       if (again !== undefined) return again
     }
     throw fail(SAVE)
+  }
+
+  /** 읽은 급여 줄 가운데 fromMonth부터의 줄만(앞 달 금액이 바뀌지 않게, ADR-039) 인센티브를 다시 만들어, 달라진 줄만 고친다 */
+  async function rewriteLines(rows: readonly unknown[], fromMonth: string, remake: (line: PayLine) => IncentiveEntry[]): Promise<void> {
+    const changed = rows.flatMap((row) => {
+      const line = toLine(row)
+      if (line === null || line.month < fromMonth) return []
+      const incentives = remake(line)
+      return JSON.stringify(incentives) === JSON.stringify(line.incentives) ? [] : [{ id: line.id as string, incentives }]
+    })
+    await inBatches(changed, (line) => requestOrFail(SAVE, () => client.from(LINES).update({ incentives: line.incentives }).eq('id', line.id)))
   }
 
   async function savePlanRow(staffId: string, from: string, week: DayShift[], sat: SatRotation): Promise<WeekPlan> {
@@ -907,20 +949,27 @@ export function createStaffStore(client: StaffClient): StaffStore {
           client.from(RULES).select(RULE_COLUMNS).eq('staff_id', staffId).order('sort', ASC).order('id', ASC).range(first, last),
         )
       ).flatMap((row) => toRule(row) ?? [])
-      // 보는 달부터만 고친다(앞 달 금액이 바뀌지 않게, ADR-039)
-      const lines = (
-        await readAllOrFail(SAVE, (first, last) =>
-          client.from(LINES).select(LINE_COLUMNS).eq('staff_id', staffId).gte('month', fromMonth).order('month', ASC).order('id', ASC).range(first, last),
-        )
+      const rows = await readAllOrFail(SAVE, (first, last) =>
+        client.from(LINES).select(LINE_COLUMNS).eq('staff_id', staffId).gte('month', fromMonth).order('month', ASC).order('id', ASC).range(first, last),
       )
-        .flatMap((row) => toLine(row) ?? [])
-        .filter((line) => line.month >= fromMonth)
-      const changed = lines.flatMap((line) => {
-        const incentives = reapplyRules(line.incentives, saved)
-        return JSON.stringify(incentives) === JSON.stringify(line.incentives) ? [] : [{ id: line.id as string, incentives }]
-      })
-      await inBatches(changed, (line) => requestOrFail(SAVE, () => client.from(LINES).update({ incentives: line.incentives }).eq('id', line.id)))
+      await rewriteLines(rows, fromMonth, (line) => reapplyRules(line.incentives, saved))
       return saved
+    },
+
+    async listCare() {
+      const { data } = await requestOrFail(READ, () => client.from(SETTINGS).select('care_items').maybeSingle())
+      return (isRecord(data) ? cleanCare(data.care_items) : null) ?? []
+    },
+
+    async saveCare(kinds, fromMonth, before) {
+      const clean = cleanCare(kinds)
+      if (clean === null || !isMonthText(fromMonth)) throw fail(SAVE)
+      await requestOrFail(SAVE, () => client.from(SETTINGS).upsert({ care_items: clean }, { onConflict: 'hospital_id' }))
+      const rows = await readAllOrFail(SAVE, (first, last) =>
+        client.from(LINES).select(LINE_COLUMNS).gte('month', fromMonth).order('month', ASC).order('id', ASC).range(first, last),
+      )
+      await rewriteLines(rows, fromMonth, (line) => (line.staffId === null ? line.incentives : followCare(line.incentives, before, clean, line.staffId)))
+      return clean
     },
 
     async listPayLines(fromMonth, toMonth) {

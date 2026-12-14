@@ -6,14 +6,16 @@ import type { DateRange } from '@/types/dates'
 
 /** 없는 날짜 · 아직 오지 않은 날 · 1년을 넘음 · 기간이 둘 이상 */
 export type DayProblem = 'bad' | 'future' | 'long' | 'many'
+/** '최근 7일' · '최근 세 달'로 적은 길이. 날짜만으로는 '최근 한 달'과 같은 날들을 직접 적은 것을 가를 수 없어 함께 돌려준다 */
+export type Recent = { n: number; unit: 'day' | 'week' | 'month' | 'year' }
 
 const MAX_DAYS = 366
 const hide = (text: string, at: number, end: number) => text.slice(0, at) + '|'.repeat(end - at) + text.slice(end)
 /** 찾은 말을 가린다 */
 export const hideAll = (text: string, words: RegExp) => text.replace(words, (word) => '|'.repeat(word.length))
 
-/** 글에서 찾은 날짜 말 하나. from은 '~부터' 뒤에 온 말을 읽을 때 앞 말의 첫날이다. null = 없는 날짜. weekday = 요일로 적음 */
-type Unit = { at: number; end: number; weekday?: boolean; read(from?: string): DateRange | null }
+/** 글에서 찾은 날짜 말 하나. from은 '~부터' 뒤에 온 말을 읽을 때 앞 말의 첫날이다. null = 없는 날짜. weekday = 요일로 적음, recent = '최근 N…'으로 적음 */
+type Unit = { at: number; end: number; weekday?: boolean; recent?: Recent; read(from?: string): DateRange | null }
 
 const one = (day: string): DateRange => ({ from: day, to: day })
 const two = (n: number) => String(n).padStart(2, '0')
@@ -72,11 +74,11 @@ const AGO: [RegExp, number][] = [
 function unitsOf(question: string, today: string): Unit[] {
   const units: Unit[] = []
   let text = question
-  const find = (words: RegExp, toRead: (m: RegExpExecArray) => Unit['read'] | null) => {
+  const find = (words: RegExp, toRead: (m: RegExpExecArray) => Unit['read'] | null, toRecent?: (m: RegExpExecArray) => Recent | undefined) => {
     for (const m of text.matchAll(words)) {
       const read = m[0] === '' ? null : toRead(m)
       if (read === null) continue
-      units.push({ at: m.index, end: m.index + m[0].length, read })
+      units.push({ at: m.index, end: m.index + m[0].length, recent: toRecent?.(m), read })
       text = hide(text, m.index, m.index + m[0].length)
     }
   }
@@ -84,12 +86,17 @@ function unitsOf(question: string, today: string): Unit[] {
   find(/(?<![\d./-])((?:20)?\d{2})\s?([-./])\s?(\d{1,2})\s?\2\s?(\d{1,2})(?!\d)\.?/g, (m) => () => calendar(today, fullYear(m[1]!), Number(m[3]), Number(m[4])))
   find(/(?<![\d./-])(?:(\d{1,2})\/(\d{1,2})|(1[0-2]|0?[1-9])\.(3[01]|[12]\d|0?[1-9]))(?![\d./])/g, (m) => (from) => calendar(today, null, Number(m[1] ?? m[3]), Number(m[2] ?? m[4]), from))
   // 최근 7일: 어제까지. '지난 7일'은 지난 7일날일 수도 있어 '7일간'일 때만 읽는다
-  find(/(최근|지난)\s?(\d{1,3}|일|한|두|세)\s?(일|주일?|달|개월|년)(\s?(?:간|동안))?/g, (m) => {
-    if (m[1] === '지난' && m[3] === '일' && m[4] === undefined) return null
-    const n = COUNT[m[2]!] ?? Number(m[2])
-    const from = m[3] === '일' ? addDays(today, -n) : m[3]!.startsWith('주') ? addDays(today, -7 * n) : addMonthsToDay(today, m[3] === '년' ? -12 * n : -n)
-    return () => ({ from, to: addDays(today, -1) })
-  })
+  const lengthOf = (m: RegExpExecArray): Recent => ({ n: COUNT[m[2]!] ?? Number(m[2]), unit: m[3] === '일' ? 'day' : m[3]!.startsWith('주') ? 'week' : m[3] === '년' ? 'year' : 'month' })
+  find(
+    /(최근|지난)\s?(\d{1,3}|일|한|두|세)\s?(일|주일?|달|개월|년)(\s?(?:간|동안))?/g,
+    (m) => {
+      if (m[1] === '지난' && m[3] === '일' && m[4] === undefined) return null
+      const { n, unit } = lengthOf(m)
+      const from = unit === 'day' ? addDays(today, -n) : unit === 'week' ? addDays(today, -7 * n) : addMonthsToDay(today, unit === 'year' ? -12 * n : -n)
+      return () => ({ from, to: addDays(today, -1) })
+    },
+    (m) => (m[1] === '최근' ? lengthOf(m) : undefined),
+  )
   // '12월 3일 전'은 3일 전이 아니다
   find(/(?<!\d|월\s?)(\d{1,3})\s?일\s?전(?!체|부(?!터))/g, (m) => () => one(addDays(today, -Number(m[1]))))
   // 2주 전 · 두 달 전 · 2년 전은 그 주 · 그달 · 그해다. 하나(한 달 전)이거나 '2주 전부터'면 하루인지 기간인지 모른다
@@ -158,8 +165,11 @@ const TILL_NOW = /^\s?(?:(?:들어서?\s?)?(?:지금|현재|여태)까지|들어
 // 날짜로 읽지 않는 때 말. 날짜가 따로 없을 때만 가린다(12월 토요일이면 못 알아들은 말로 남는다)
 const VAGUE = /(?:일주일|[1한]\s?(?:주일?|달|개월)|[1일]\s?년)\s?전(?!체|부)|(?:(?:지지난|지난|저번|이번|다음)\s?(?:주\s?)?)?(?:[월화수목금토일](?:요일|욜)|주말|평일)|최근|요즘|요새|그동안|지난\s?\d+\s?일|(?:일주일|\d+\s?일|한\s?달|한\s?주)\s?(?:동안|간)/g
 
-/** days: 기간 하나, 답할 수 없는 까닭, 또는 null(날짜가 없음). rest: text에서 날짜 말을 같은 길이의 '|'로 가린 글 */
-export function findDays(question: string, today: string): { days: DateRange | DayProblem | null; text: string; rest: string } {
+/**
+ * days: 기간 하나, 답할 수 없는 까닭, 또는 null(날짜가 없음). rest: text에서 날짜 말을 같은 길이의 '|'로 가린 글.
+ * recent: 날짜 말이 '최근 N…' 하나뿐일 때 그 길이('부터' · '까지'가 붙거나 다른 날짜 말이 있으면 null)
+ */
+export function findDays(question: string, today: string): { days: DateRange | DayProblem | null; recent: Recent | null; text: string; rest: string } {
   // '12월 1~5일' → '12월 1일~5일', '10~11월' → '10월~11월', '12/1~5' → '12/1~12/5'. 긴 줄표도 붙임표로 본다
   const text = question
     .replace(/[〜∼–—]/g, '~')
@@ -206,12 +216,13 @@ export function findDays(question: string, today: string): { days: DateRange | D
     rest = hide(rest, at, end + since + (since > 0 || (first !== null && first.from <= today && today <= first.to) ? now : 0))
   }
 
-  if (found.length === 0) return { days: null, text, rest: hideAll(rest, VAGUE) }
+  if (found.length === 0) return { days: null, recent: null, text, rest: hideAll(rest, VAGUE) }
   const days = pick(found, today)
-  if (ends.length === 0 || typeof days === 'string') return { days, text, rest }
+  const alone = units.length === 1 && typeof days !== 'string' && !/^\s?부터/.test(text.slice(units[0]!.end))
+  if (ends.length === 0 || typeof days === 'string') return { days, recent: (alone && units[0]!.recent) || null, text, rest }
   // 끝만 적은 글은 언제부터인지 몰라 날짜가 아니지만(위), 기간을 함께 적었고 그 안의 날이면 거기까지다
   const [to] = ends
-  return { days: ends.length === 1 && to !== undefined && days.from <= to && to <= days.to ? { from: days.from, to } : 'many', text, rest }
+  return { days: ends.length === 1 && to !== undefined && days.from <= to && to <= days.to ? { from: days.from, to } : 'many', recent: null, text, rest }
 }
 
 /** 찾은 기간들 → 기간 하나나 답할 수 없는 까닭. 오늘이 든 기간은 오늘까지만 */

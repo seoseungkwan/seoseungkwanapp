@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T08:39:26Z",
+  "approved_at": "2026-12-14T10:01:02Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "bb6e4149e3da4b79b09802958200a5b28c874e2286950ea71afc99503f6a60d8",
+  "spec_sha256": "aaab42eefbcd670a135a480821cd51a9af54c98e421039ad15372fd2d2579cc3",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -57,6 +57,7 @@
     "src/components/shell/demoTabs.test.ts",
     "src/components/shell/demoTabs.ts",
     "src/demo-headers.test.ts",
+    "src/googleLinkDocs.test.ts",
     "src/lib/csp.test.ts",
     "src/lib/csp.ts",
     "src/lib/demo/**",
@@ -118,7 +119,9 @@
     "src/mediai-headers.test.ts",
     "src/middleware.test.ts",
     "src/middleware.ts",
+    "src/revisitDocs.test.ts",
     "src/sunap-headers.test.ts",
+    "src/sunapShareDocs.test.ts",
     "supabase/demoTabs.rls.test.ts",
     "supabase/migrations/20261214230000_demo_tabs.sql"
   ]

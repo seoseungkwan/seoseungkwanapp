@@ -14,9 +14,12 @@ export const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control bor
 
 // 표 안 금액 칸(시안 .in): 30px · 오른쪽 정렬 · 고정폭 숫자. 노란 칸(시안 .chg)은 바꾼 값·적은 실적
 const cellBase =
-  'h-7.5 w-full min-w-21 rounded-control border px-2 text-right text-small tabular-nums text-ink focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden aria-invalid:border-negative'
+  'h-7.5 rounded-control border px-2 text-right text-small tabular-nums text-ink focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden aria-invalid:border-negative'
 const cellPlain = `${cellBase} border-line-strong bg-surface`
 const cellMarked = `${cellBase} border-warning bg-warning-soft`
+// 칸 너비: 금액은 칸에 꽉 차게(84px부터), 건수(short)는 64px — 항목이 여럿인 표가 옆으로 덜 밀리게
+const CELL_WIDE = 'w-full min-w-21'
+const CELL_SHORT = 'w-16'
 
 /** 작은 창 안 글 칸(시안 .box): 32px · small. ds.input(44px)은 표·작은 창에 크다 */
 export const smallInput =
@@ -33,6 +36,7 @@ export function WonInput({
   onCommit,
   changed,
   filled,
+  short = false,
   className = '',
 }: {
   label: string
@@ -40,18 +44,20 @@ export function WonInput({
   onCommit: (value: number | null) => void
   changed?: boolean
   filled?: boolean
+  short?: boolean
   className?: string
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
   const marked = changed === true || filled === true
+  const width = short ? CELL_SHORT : CELL_WIDE
   const readOnly = useReadOnly()
   if (readOnly) {
     return (
       <span
         data-changed={changed === undefined ? undefined : String(changed)}
         data-filled={filled === undefined ? undefined : String(filled)}
-        className={`block w-full min-w-21 rounded-control px-2 text-right text-small tabular-nums text-ink ${marked ? 'bg-warning-soft' : ''} ${className}`}
+        className={`${short ? 'inline-block' : 'block'} ${width} rounded-control px-2 text-right text-small tabular-nums text-ink ${marked ? 'bg-warning-soft' : ''} ${className}`}
       >
         {value === null ? '' : won(value)}
       </span>
@@ -65,7 +71,7 @@ export function WonInput({
       aria-invalid={bad || undefined}
       data-changed={changed === undefined ? undefined : String(changed)}
       data-filled={filled === undefined ? undefined : String(filled)}
-      className={`${marked ? cellMarked : cellPlain} ${className}`}
+      className={`${marked ? cellMarked : cellPlain} ${width} ${className}`}
       value={draft ?? (value === null ? '' : won(value))}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => {
@@ -118,6 +124,21 @@ export function InfoLine({ children }: { children: ReactNode }) {
 /** 아래 작은 안내(시안 .note) */
 export function Note({ children }: { children: ReactNode }) {
   return <p className="text-caption text-muted">{children}</p>
+}
+
+/** 지우기 앞 물음(항목 고치기 '빼기' 물음과 같은 모양): 물음 글 · [yes] · [그만두기] */
+export function AskRow({ yes, onYes, onNo, children }: { yes: string; onYes: () => void; onNo: () => void; children: ReactNode }) {
+  return (
+    <div role="group" aria-label="확인" className="flex flex-wrap items-center gap-2 rounded-control border border-warning bg-surface px-3 py-2 text-small text-ink-2">
+      <p className="min-w-0 flex-[1_1_260px] text-left whitespace-normal">{children}</p>
+      <button type="button" className={ds.button.danger} onClick={onYes}>
+        {yes}
+      </button>
+      <button type="button" className={ds.button.secondary} onClick={onNo}>
+        그만두기
+      </button>
+    </div>
+  )
 }
 
 /** 읽는 중 */

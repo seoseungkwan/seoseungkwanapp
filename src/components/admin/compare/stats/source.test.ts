@@ -6,7 +6,7 @@ import { addDays } from '@/lib/analytics/dates'
 import { dayRevenue } from '@/lib/revenue/summary'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { BoardTabId, CardModel, ItemId } from '@/types/statsBoard'
-import type { Span } from './period'
+import type { AnySpan, Span } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 import { compareReady, compareSources } from './source'
 import { cardOf, compareTab, exceptionsOf, faceOf, partsOf, serve, tabBoard, TAB_EXCEPTIONS, testClinic, TEST_TODAY, type ClinicName, type FakeClinic } from './testParts'
@@ -143,6 +143,29 @@ describe('AC-12506.1 같은 줄이면 통계 탭과 같은 카드', () => {
 
   it('예외 ④: 다른 병원과 견주기(c92)는 셈하지 않는다', () => {
     expect(compareTab(testClinic('many'), 'summary', LAST).src.server.peers).toBeNull()
+  }, SLOW)
+
+  it('AC-13503.5: 가운데값(peers)을 주면 그것만 들어가 c92가 통계 탭과 같고, 주지 않으면 지금과 똑같다', () => {
+    const clinic = testClinic('many')
+    const parts = partsOf(stepsOf(comparePlan('summary', LAST, TEST_TODAY), clinic.emr), (step) => serve(clinic, step))
+    const ask = { hospital: clinic.hospital, parts, span: LAST, today: TEST_TODAY }
+    const peers = [{ metric: 'visits', median: 120, n: 5 }]
+    const plain = compareReady(ask)
+    const given = compareReady({ ...ask, peers })
+    expect(compareSources({ ...ask, peers }).src.server).toEqual({ ...plain.src.server, peers })
+    expect(compareReady({ ...ask, peers: null }).src.server.peers).toBeNull()
+    expect(plain.src.server.peers).toBeNull()
+    const tab = tabBoard(clinic, LAST).data
+    expect(okCard(cardOf('c92', given.data))).toEqual(okCard(cardOf('c92', tab)))
+    for (const { id } of itemsOfTab('summary').filter((item) => item.id !== 'c92')) expect(JSON.stringify(cardOf(id, given.data)), id).toBe(JSON.stringify(cardOf(id, plain.data)))
+  }, SLOW)
+
+  it('AC-13502.1: 날짜를 직접 적은 기간도 그대로 받아 통계 탭 직접 고르기와 같다', () => {
+    const clinic = testClinic('many')
+    const span: AnySpan = { kind: 'range', from: '2026-11-02', to: '2026-11-08' }
+    const parts = partsOf(stepsOf(comparePlan('summary', span, TEST_TODAY), clinic.emr), (step) => serve(clinic, step))
+    const { data } = compareReady({ hospital: clinic.hospital, parts, span, today: TEST_TODAY })
+    expect(faceOf(okCard(cardOf('c1', data)))).toEqual(faceOf(okCard(cardOf('c1', tabBoard(clinic, span).data))))
   }, SLOW)
 
   it('예외 ⑦: 그림 안 찾기 목록만 짧고 표는 같다(c102 · c53b · c53d)', () => {

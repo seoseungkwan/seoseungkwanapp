@@ -10,6 +10,7 @@ import { employedIn } from '@/lib/staff/roster'
 import { monthOvertime } from '@/lib/staff/schedule'
 import { downloadTaxExcel, taxSheet } from '@/lib/staff/taxExcel'
 import type { PayItem, PayLine } from '@/types/staff'
+import { CareEditor } from './CareEditor'
 import { IncentivePart } from './IncentivePart'
 import { LaborCost } from './LaborCost'
 import { MonthPay } from './MonthPay'
@@ -39,7 +40,8 @@ export type PayViewProps = { base: StaffBase; today: string; initialPart: string
 export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps) {
   const [part, setPart] = useState<PayPart>(() => partOf(initialPart))
   const [month, setMonth] = useState(() => monthOf(today))
-  const [rulesOpen, setRulesOpen] = useState(false)
+  // 인센티브 칸에서 연 고치기 화면(규칙 · 치료 항목)
+  const [editing, setEditing] = useState<'rules' | 'care' | null>(null)
   const [excelFailed, setExcelFailed] = useState(false)
   const pay = usePayData(base, month, loadRevenue)
   const { data } = pay
@@ -52,7 +54,7 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
 
   const choose = (next: PayPart) => {
     setPart(next)
-    setRulesOpen(false)
+    setEditing(null)
     window.history.replaceState(window.history.state, '', `?part=${next}`)
   }
 
@@ -63,11 +65,11 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
       data === null
         ? []
         : members.map(
-            (member) => data.lines.find((line) => line.month === month && line.staffId === member.id) ?? newLine({ month, staffId: member.id, rules: data.rules }),
+            (member) => data.lines.find((line) => line.month === month && line.staffId === member.id) ?? newLine({ month, staffId: member.id, rules: data.rules, care: data.care }),
           ),
     [data, members, month],
   )
-  const lineOf = (staffId: string): PayLine => monthLines.find((line) => line.staffId === staffId) ?? newLine({ month, staffId, rules: data?.rules ?? [] })
+  const lineOf = (staffId: string): PayLine => monthLines.find((line) => line.staffId === staffId) ?? newLine({ month, staffId, rules: data?.rules ?? [], care: data?.care ?? [] })
   const prevOf = (staffId: string) => find(prevMonth, staffId)
   const payMonth = data?.months.find((row) => row.month === month) ?? null
 
@@ -137,10 +139,24 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
           <Reading />
         </div>
       )
-    if (part === 'incentive' && rulesOpen)
-      return <RulesEditor members={members} rules={data.rules} onSave={pay.saveRules} onBack={() => setRulesOpen(false)} />
+    if (part === 'incentive' && editing === 'rules')
+      return <RulesEditor members={members} rules={data.rules} onSave={pay.saveRules} onBack={() => setEditing(null)} />
+    if (part === 'incentive' && editing === 'care')
+      return <CareEditor month={month} members={members} kinds={data.care} saving={pay.careSaving} onSave={pay.saveCare} onBack={() => setEditing(null)} />
     if (part === 'incentive')
-      return <IncentivePart month={month} members={members} lineOf={lineOf} onMonth={setMonth} onSaveLine={pay.saveLine} onOpenRules={() => setRulesOpen(true)} />
+      return (
+        <IncentivePart
+          key={month}
+          month={month}
+          members={members}
+          care={data.care}
+          lineOf={lineOf}
+          onMonth={setMonth}
+          onSaveLine={pay.saveLine}
+          onOpenRules={() => setEditing('rules')}
+          onOpenCare={() => setEditing('care')}
+        />
+      )
     if (part === 'cost')
       return (
         <LaborCost

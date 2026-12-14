@@ -91,7 +91,7 @@ export type DemoPack = {
 - 앱 틀은 숨긴 탭 목록(`hiddenTabs`) 하나만 받고, 로그인한 사람과 다른 점 넷은 `useDemo()`가 참일 때만이다 → 로그인한 사람의 메뉴 · 목차 · 막기 코드는 지금 길 그대로다.
   - `TabBar` · `MoreMenu`: 늘 보이던 자료실 · 공지사항도 숨긴다. 판에 남은 것이 없으면 [더보기]를 그리지 않는다.
   - `TabGate`: 판정을 `isHiddenDemoPath`로 한다(지금 `isHiddenPath`는 일정 · 공지사항 · 자료실 · 설정을 늘 연다).
-  - `components/mediai/useAsk.ts`: 통계가 숨었는지(`numbersHidden`)를 체험에서는 늘 거짓으로 본다 — 숫자가 모두 지어낸 값이라 막을 까닭이 없고, '관리자만' 글은 체험에서 사실이 아니다.
+  - `components/mediai/useAsk.ts`: 통계 · 청구가 숨었는지(`numbersHidden` · `dxHidden`)를 체험에서는 늘 거짓으로 본다 — 숫자가 모두 지어낸 값이라 막을 까닭이 없고, '관리자만' 글은 체험에서 사실이 아니다.
   - 대시보드 기능 목차: `live/BitDashboard.tsx`가 체험이면 `useHiddenTabs()`, 아니면 빈 목록을 `hidden`으로 `DashboardHome` → `FeatureIndex`에 넘기고(`briefing` 폴더는 `shell`을 가져오지 않는다 — 지금 시험이 막는다), `FeatureIndex`가 그 탭을 칸과 개수 글에서 뺀다. 남은 칸이 없으면 목차를 그리지 않는다.
 - 화면 안의 다른 링크(대시보드 재고 알림 · AI 리포트 · 통계, 청구의 설정 링크 등)는 그대로 두고, 누르면 대시보드로 돌아간다.
 - 순서: SQL을 먼저 넣고 사이트를 올린다(표가 없으면 체험판 전체가 오류 화면이다).

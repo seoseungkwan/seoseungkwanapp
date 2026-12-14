@@ -33,7 +33,7 @@ import { SUNAP_TOTAL_KEYS, type SunapTotals } from '@/types/sunap'
 import { boardJob } from '@/workers/stats/board'
 import { loadJob, sectionsJob, splitJob } from '@/workers/stats/jobs'
 import { toBoardAppts, type BoardApptSource } from '@/workers/statsClient'
-import { compareRange, type Span } from './period'
+import { compareRange, type AnySpan } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 import { compareReady, type CompareParts } from './source'
 import type { CompareHospital, HospitalState } from './types'
@@ -656,29 +656,32 @@ export function partsOf(steps: readonly ReadStep[], read: (step: ReadStep) => un
   return { rows, saved }
 }
 
-/** 비교 길: 그 탭이 읽는 것만으로 만든 의원 하나의 자료 */
-export function compareTab(clinic: FakeClinic, tab: BoardTabId, span: Span, today = TEST_TODAY): Extract<HospitalState, { kind: 'ready' }> {
-  const steps = stepsOf(comparePlan(tab, span, today), clinic.emr)
+/** 비교 길: 그 탭이 읽는 것만으로 만든 의원 하나의 자료. yoy = 작년 쪽 날까지 읽음(MediAi 통계 묻기) */
+export function compareTab(clinic: FakeClinic, tab: BoardTabId, span: AnySpan, today = TEST_TODAY, opts: { yoy?: boolean } = {}): Extract<HospitalState, { kind: 'ready' }> {
+  const steps = stepsOf(comparePlan(tab, span, today, opts), clinic.emr)
   return compareReady({ hospital: clinic.hospital, parts: partsOf(steps, (step) => serve(clinic, step)), span, today })
 }
 
 // ── 통계 탭 길 ───────────────────────────────────────────────
 
-const pickOf = (span: Span) => ({ key: span.kind === 'month' ? monthPeriodKey(span.month) : span.kind }) as PeriodPick
+const pickOf = (span: AnySpan) =>
+  (span.kind === 'range' ? { key: 'custom', from: span.from, to: span.to } : { key: span.kind === 'month' ? monthPeriodKey(span.month) : span.kind }) as PeriodPick
 const nothing = () => undefined
 
 /**
  * 같은 줄로 통계 탭이 그리는 자료(StatsScreen과 훅들이 하는 순서 그대로, 저장본으로 봄).
- * same = 비교와 같은 자료를 통계 탭 셈에 넣는다(AC-12506.5): 매출을 고른 기간 끝까지만 · 코드 매출을 열두 달
+ * same = 비교와 같은 자료를 통계 탭 셈에 넣는다(AC-12506.5): 매출을 고른 기간 끝까지만 · 코드 매출을 열두 달.
+ * today를 주면 그날 본 통계 탭이다(저장본은 TEST_TODAY에 만든 것이라 부르는 쪽이 빼거나 맞춘다)
  */
-export function tabBoard(clinic: FakeClinic, span: Span, opts: { same?: boolean } = {}): { src: BoardSources; data: BoardData } {
-  const today = TEST_TODAY
+export function tabBoard(clinic: FakeClinic, span: AnySpan, opts: { same?: boolean; today?: string } = {}): { src: BoardSources; data: BoardData } {
+  const today = opts.today ?? TEST_TODAY
+  const yesterday = addDays(today, -1)
   const same = opts.same === true
   const pick = pickOf(span)
   const saved = composeSnapshot(clinic.snapshots, wantOf(pick, today), today)
   const ready = saved.key.kind === 'ready' ? saved.key : null
   const period = boardPeriod(pick, { today, savedAt: ready?.updatedAt ?? null })
-  const { range, lastDay } = same ? compareRange(span, today) : { range: rangeOf(today, statsChoiceOf(pick, today), false), lastDay: YESTERDAY }
+  const { range, lastDay } = same ? compareRange(span, today) : { range: rangeOf(today, statsChoiceOf(pick, today), false), lastDay: yesterday }
   const read = readSpan(range)
   const view: DateRange = { from: range.current.from, to: range.current.to < lastDay ? range.current.to : lastDay }
   const yearBack: DateRange = { from: monthRange(addMonths(monthOf(today), -11)).from, to: today }
@@ -717,7 +720,7 @@ export function tabBoard(clinic: FakeClinic, span: Span, opts: { same?: boolean 
       goals: {
         today,
         goal: clinic.goals.find((row) => row.month === monthOf(today)) ?? NO_GOAL,
-        revenue: revenueDayValues(salesIn({ from: addDays(today, -56), to: YESTERDAY })),
+        revenue: revenueDayValues(salesIn({ from: addDays(today, -56), to: yesterday })),
         onReread: nothing,
         onSave: async () => undefined,
       },
@@ -751,7 +754,7 @@ export const cardOf = (id: ItemId, data: BoardData): CardModel => cardModel(item
  * how: other = 값이 다름(source.test.ts가 무엇이 다른지 따로 봄) · same-data = 같은 자료를 통계 탭 셈에 넣으면 같음 ·
  * lines = 위 서른 줄만 견줌 · names = 처방 이름만 다를 수 있음 · fallback = 첫 그림을 표(fallback)로 견줌
  */
-export type TabException = { no: number; ids: readonly ItemId[]; on: (span: Span) => boolean; how: 'other' | 'same-data' | 'lines' | 'names' | 'fallback'; why: string }
+export type TabException = { no: number; ids: readonly ItemId[]; on: (span: AnySpan) => boolean; how: 'other' | 'same-data' | 'lines' | 'names' | 'fallback'; why: string }
 const always = () => true
 export const TAB_EXCEPTIONS: readonly TabException[] = [
   { no: 1, ids: ['c85'], on: (span) => span.kind === 'month', how: 'other', why: '끝난 달이면 그 달 목표 결과(통계 탭은 이번 달 목표만 읽음)' },
@@ -763,7 +766,7 @@ export const TAB_EXCEPTIONS: readonly TabException[] = [
   { no: 7, ids: ['c102', 'c53b', 'c53d'], on: always, how: 'fallback', why: '그림 안 코드 찾기 목록이 짧음(숫자 표는 같음)' },
   { no: 8, ids: ['c1', 'c5', 'c15', 'c2', 'c3', 'c4', 'c7', 'c8', 'c10', 'c11', 'c16', 'cRX'], on: (span) => span.kind === 'q12m' || span.kind === 'ytd', how: 'same-data', why: '매출 카드 · 매출 칸을 지난달 말일까지만 셈(통계 탭은 어제까지)' },
 ]
-export const exceptionsOf = (id: ItemId, span: Span): TabException[] => TAB_EXCEPTIONS.filter((one) => one.ids.includes(id) && one.on(span))
+export const exceptionsOf = (id: ItemId, span: AnySpan): TabException[] => TAB_EXCEPTIONS.filter((one) => one.ids.includes(id) && one.on(span))
 
 const LINE_LIMIT = 30
 const NAME_OF = new Map(Object.entries(CODES).map(([code, { name }]) => [name, code]))
