@@ -2,12 +2,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HiddenTabsProvider } from '@/components/shell/role'
+import { itemById } from '@/components/stats/board/registry'
 import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
 import type { Ask, AskHospital, NumberRows } from '@/lib/mediai/numbers/types'
 import { ask, dropQuestion, leaveQuestion, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
 import { loadNumbers } from '@/lib/storage/mediaiNumbers'
 import type { Mine, Section, TopTitle, Verdict } from '@/types/mediai'
 import { AskView } from './AskView'
+import { createAnswer } from './stats/answer'
+import type { StatsAsk, Told } from './stats/types'
 
 // 물어보기 화면(specs/mediai REQ-13005, design.md 7절 AskView · useAsk, 시안 docs/mockups/mediai/index.html ?s=ask·none·off).
 // 저장 함수와 시계는 가짜다. 메뉴얼 글과 질문은 모두 지어낸 것이다
@@ -23,6 +26,8 @@ vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
 }))
 vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn() }))
 vi.mock('@/lib/storage/mediaiNumbers', () => ({ loadNumbers: vi.fn() }))
+// 병원 자료를 읽고 셈하는 쪽은 stats/answer.test.ts가 본다. 여기서는 무엇을 물었는지와 답을 어떻게 보이는지만 본다
+vi.mock('./stats/answer', () => ({ createAnswer: vi.fn() }))
 
 const DOC = { docId: 'd1', docName: '데스크 업무 메뉴얼.hwp' }
 const REFUND: Section = { ...DOC, id: 's1', title: '수납과 환불', body: '환불은 카드로 결제했으면 같은 카드로 취소한다.\n5만 원이 넘으면 실장 확인을 받고 한다.' }
@@ -733,5 +738,248 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     await put('010-0000-0000 어제 신환 몇 명')
     expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
     expect(numbers).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-13505: 통계 89개와 인사', () => {
+  const TODAY = '2026-12-13'
+  const [MINE, OTHERS] = [
+    { id: 'h-a', name: '하이튼튼의원', mine: true },
+    { id: 'h-b', name: '물금바른의원', mine: false },
+  ]
+  const Q_WEEK = '지난달 요일별 내원'
+  const WEEK: Told = { text: '하이튼튼의원 · 11월 1일 ~ 11월 30일\n요일별 내원\n월: 12명\n화: 9명', found: '통계 탭 ‘요일별 내원’' }
+  const ADMIN_ONLY = '이 통계는 아직 관리자만 물어볼 수 있어요. 통계 탭에서 봐 주세요.'
+  const answer = vi.fn<(ask: StatsAsk, today: string) => Promise<Told | null>>()
+  const create = vi.mocked(createAnswer)
+  /** 묻고, 처음 물을 때 import()로 불러오는 코드까지 기다린다 */
+  async function putStats(text: string) {
+    await put(text)
+    await act(() => vi.dynamicImportSettled())
+    await flush()
+  }
+  const quiet = () => {
+    for (const call of [send, mine, sections, dropQuestion, onPower]) expect(call).not.toHaveBeenCalled()
+  }
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-13T03:00:00Z'))
+    mine.mockResolvedValue(waiting(0, false)) // AI 컴퓨터는 꺼져 있다
+    create.mockReturnValue(answer)
+    answer.mockResolvedValue(WEEK)
+  })
+
+  it('AC-13505.1: 통계를 물으면 질문을 보내지 않고 AI 컴퓨터가 꺼져 있어도 화면에서 답하며 찾은 곳에 통계 이름이 보인다', async () => {
+    await show(true)
+    await putStats(`  ${Q_WEEK}  `)
+    expect(answer.mock.calls).toEqual([
+      [{ kind: 'stats', hospitals: [MINE], card: 'c69', days: { from: '2026-11-01', to: '2026-11-30' }, recent: null, cmp: 'prev', than: null, words: [], daily: false, heard: [] }, TODAY],
+    ])
+    expect(flow().textContent).toBe(`${Q_WEEK}${WEEK.text}찾은 곳 ${WEEK.found}`)
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+    expect(box().value).toBe('')
+    expect(numbers).not.toHaveBeenCalled()
+    quiet()
+    await wait(200_000)
+    expect(answer).toHaveBeenCalledTimes(1)
+    quiet()
+  })
+
+  it('AC-13505.1: 이어서 물으면 같은 답하는 함수를 써 이미 읽은 것을 다시 읽지 않고, 적은 병원의 통계를 본다', async () => {
+    await show(true)
+    await putStats(Q_WEEK)
+    await putStats('물금 지난달 요일별 매출')
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(answer.mock.calls[1]![0].hospitals).toEqual([OTHERS])
+    expect(clinics).toHaveBeenCalledTimes(1)
+    quiet()
+  })
+
+  it('AC-13505.1: 답은 글자로만 그린다', async () => {
+    answer.mockResolvedValue({ text: '하이튼튼의원 · 11월 1일 ~ 11월 30일\n<img src=x onerror=alert(1)>: 3건', found: '통계 탭 ‘<b>처방</b>’' })
+    await show(true)
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toContain('<img src=x onerror=alert(1)>: 3건찾은 곳 통계 탭 ‘<b>처방</b>’')
+    expect(document.querySelector('img, b')).toBeNull()
+  })
+
+  it('AC-13505.1: 목록 · 되묻는 글이면 병원 자료를 읽지 않고 찾은 곳도 없다', async () => {
+    await show(true)
+    await putStats('매출 통계 뭐 있어')
+    expect(flow().textContent).toContain('매출 통계 뭐 있어매출에서 물어볼 수 있는 통계예요.\n· ')
+    expect(flow().textContent).not.toContain('찾은 곳')
+    expect(create).not.toHaveBeenCalled()
+    answer.mockResolvedValue({ text: '‘충격’은 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.', found: null })
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toBe(`${Q_WEEK}‘충격’은 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`)
+    quiet()
+  })
+
+  it.each([true, false])('AC-13505.1 · AC-13501.5: 다섯 숫자만 물은 글은 지금 답과 지금 되묻는 글 그대로다(관리자 %s)', async (isAdmin) => {
+    await show(isAdmin)
+    await putStats(Q_NEW)
+    expect(flow().textContent).toBe(`${Q_NEW}하이튼튼의원 · 12월 12일 토요일\n신환 9명${WHERE}`)
+    for (const text of ['환자 몇 명 왔어?', '매출 얼마야']) {
+      await putStats(text)
+      expect(flow().textContent).toBe(`${text}언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?`)
+    }
+    expect(create).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it('AC-13505.1: 메뉴얼 질문과 자주 묻는 것은 지금처럼 AI 컴퓨터로 간다', async () => {
+    vi.mocked(topTitles).mockResolvedValue([{ id: 's1', title: Q_WEEK }, { id: 's2', title: '안녕하세요' }])
+    await show(true)
+    const manual = ['도수 얼마예요', '예약 취소하면 어떻게 해요', '신환 접수 방법', Q]
+    for (const text of manual) await putStats(text)
+    for (const title of [Q_WEEK, '안녕하세요']) {
+      fireEvent.click(button(title))
+      await flush()
+    }
+    expect(send.mock.calls).toEqual([...manual.map((text) => [text, false]), [Q_WEEK, true], ['안녕하세요', true]])
+    expect(create).not.toHaveBeenCalled()
+    expect(numbers).not.toHaveBeenCalled()
+  })
+
+  it('AC-13505.1: 개인정보 모양 글은 통계를 물어도 먼저 막는다', async () => {
+    await show(true)
+    await putStats(`010-0000-0000 ${Q_WEEK}`)
+    expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
+    expect(create).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it('AC-13503.4: 원장 계정이 통계를 물으면 병원 자료를 읽지 않고 관리자만 된다는 글이며 보내지도 않는다', async () => {
+    await show()
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toBe(`${Q_WEEK}${ADMIN_ONLY}`)
+    for (const call of [create, numbers, clinics]) expect(call).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it('AC-13505.1: 통계 탭이 숨겨진 계정에는 통계도 관리자만이라는 지금 글이다', async () => {
+    await show(false, ['/stats'])
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toBe(`${Q_WEEK}병원 숫자는 관리자만 물어볼 수 있어요.`)
+    expect(create).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it.each(['ㅎㅇ', '안녕', '안녕하세요', '하이'])('AC-13501.8: 인사(%s)면 인사 글이고 AI 컴퓨터로 보내지 않는다', async (text) => {
+    clinics.mockReturnValue(new Promise(() => {})) // 병원 목록을 기다리지 않는다
+    await show(true)
+    await put(text)
+    expect(flow().textContent).toBe(`${text}안녕하세요. 이렇게 물어보세요.\n· 어제 신환 몇 명\n· 지난달 요일별 매출\n· 지난달 도수 몇 건\n· 독감 주사 얼마`)
+    expect(box().value).toBe('')
+    cleanup()
+    await show()
+    await put(text)
+    expect(flow().textContent).toBe(`${text}안녕하세요. 이렇게 물어보세요.\n· 어제 신환 몇 명\n· 지난달 매출 얼마\n· 독감 주사 얼마`)
+    for (const call of [create, numbers]) expect(call).not.toHaveBeenCalled()
+    quiet()
+  })
+
+  it('AC-13501.8: 인사 뒤에 질문이 이어지면 그 질문에 답한다', async () => {
+    await show(true)
+    await putStats('안녕하세요 어제 신환 몇 명이에요')
+    expect(flow().textContent).toContain('신환 9명')
+    await putStats(`안녕하세요 ${Q_WEEK}`)
+    expect(flow().textContent).toContain(WEEK.text)
+    quiet()
+  })
+
+  it('AC-13501.8: 인사 글에 적힌 본보기를 그대로 물으면 저마다 답하는 길로 간다', async () => {
+    await show(true)
+    await putStats('지난달 요일별 매출')
+    await putStats('지난달 도수 몇 건')
+    expect(answer.mock.calls.map(([{ card, words }]) => [itemById(card)?.title, words])).toEqual([
+      ['무슨 요일에 매출이 많나요?', []],
+      ['치료 건수', ['도수']],
+    ])
+    quiet()
+    await putStats('독감 주사 얼마')
+    expect(send.mock.calls).toEqual([['독감 주사 얼마', false]])
+  })
+
+  it.each([
+    ['자료를 모두 못 불러옴', () => answer.mockResolvedValueOnce(null)],
+    ['셈하는 코드를 못 불러옴', () => create.mockImplementationOnce(() => {
+      throw new Error('불러오기')
+    })],
+    ['셈하다 실패', () => answer.mockRejectedValueOnce(new Error('셈'))],
+  ])('AC-13505.2: %s — 오류 글을 보이고 질문을 되돌리며, 다시 누르면 답한다', async (_, fail) => {
+    fail()
+    await show(true)
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toBe(`${Q_WEEK}${NUMBERS_FAILED}`)
+    expect(box().value).toBe(Q_WEEK)
+    quiet()
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toContain(WEEK.text)
+    quiet()
+  })
+
+  it('AC-13505.2: 병원이 여럿이면 30초가 넘어도 끊지 않고(병원 셋마다 안에서 끊는다) 기다리며, 그동안 같은 질문을 또 읽지 않는다', async () => {
+    const slow = deferred<Told | null>()
+    answer.mockReturnValueOnce(slow.promise)
+    await show(true)
+    await putStats('병원별 지난달 요일별 내원')
+    await put('병원별 지난달 요일별 내원')
+    await wait(45_000)
+    expect(flow().textContent).toContain(LOOKING)
+    await act(async () => slow.resolve(WEEK))
+    expect(flow().textContent).toContain(WEEK.text)
+    expect(answer.mock.calls.map(([{ hospitals }]) => hospitals)).toEqual([[MINE, OTHERS]])
+  })
+
+  it('AC-13505.2: 기다리는 중 새로 묻거나 떠나면 늦은 답은 버린다', async () => {
+    const [late, gone] = [deferred<Told | null>(), deferred<Told | null>()]
+    answer.mockReturnValueOnce(late.promise)
+    const { unmount } = await show(true)
+    await putStats(Q_WEEK)
+    await put(Q_NEW)
+    const shown = flow().textContent
+    expect(shown).toContain('신환 9명')
+    await act(async () => late.resolve(WEEK))
+    expect(flow().textContent).toBe(shown)
+
+    answer.mockReturnValueOnce(gone.promise)
+    await putStats(Q_WEEK)
+    unmount()
+    await act(async () => gone.resolve(null))
+    quiet()
+  })
+
+  it('AC-13505.2: 셈하는 코드를 불러오는 사이 떠나면 병원 자료를 읽지 않는다', async () => {
+    const { unmount } = await show(true)
+    fireEvent.change(box(), { target: { value: Q_WEEK } })
+    fireEvent.submit(box().form!)
+    unmount()
+    await act(() => vi.dynamicImportSettled())
+    await flush()
+    expect(answer).not.toHaveBeenCalled()
+  })
+
+  it('AC-13505.2: 병원 목록을 못 읽었으면 짐작해 답하지 않고 실패 글이며, 인사와 메뉴얼은 그대로다', async () => {
+    clinics.mockReset().mockRejectedValue(new Error('목록'))
+    await show(true)
+    await putStats(Q_WEEK)
+    expect(flow().textContent).toBe(`${Q_WEEK}${NUMBERS_FAILED}`)
+    expect(create).not.toHaveBeenCalled()
+    await put('안녕')
+    expect(flow().textContent).toContain('안녕하세요. 이렇게 물어보세요.')
+    quiet()
+    await put(Q)
+    expect(send.mock.calls).toEqual([[Q, false]])
+  })
+
+  it('AC-13505.3: 질문 칸 아래 글은 관리자면 통계 본보기가 들고 원장 계정은 지금 글 그대로다', async () => {
+    const REST = ' 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.'
+    await show(true)
+    expect(screen.getByText(`병원 숫자는 ‘어제 신환 몇 명’, ‘지난달 요일별 매출’처럼 물어보세요.${REST}`)).toBeTruthy()
+    cleanup()
+    await show()
+    expect(screen.getByText(`병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요.${REST}`)).toBeTruthy()
   })
 })

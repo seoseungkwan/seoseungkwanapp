@@ -146,7 +146,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
               </p>
             )}
             <p id={`${id}hint`} className="mt-2 text-small text-muted">
-              {ASK.hint}
+              {ASK.hint(isAdmin)}
             </p>
           </form>
         </div>
