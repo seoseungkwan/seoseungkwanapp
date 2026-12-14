@@ -22,6 +22,8 @@ export type { ChartVisit, FuNext } from '@/types/patients'
 //  - 원본이 화면 칸·전역 값(document.getElementById·phoneMap·visits)에서 읽던 것은 인자로 받는다
 //  - 해가 네 자리를 넘거나 NaN인 날은 날짜 없음으로 친다(dayAfter)
 // 원본과 같은지는 goldenFollowup.test.ts가 원본 결과(fixtures/patients/golden)와 견준다. 원본에 없는 표현을 새로 읽지 않는다.
+// 원본보다 넓힌 것은 둘뿐이다(specs/patients-keep-next): 물리치료만 받은 내원은 앞 지시를 지우지 않고(keepsNext),
+// '이틀뒤 드레싱'·'한달뒤 f/u'를 날짜로 읽는다(SPOKEN_DAYS).
 
 // ── 정규식(원본 그대로) ───────────────────────────────────
 
@@ -35,6 +37,16 @@ const INJ_RE = /MBB|C-MBB|FNB|SNB|SSNB|ANB|DNA|epi|아라간|\bIA\b|root|크라�
 const INJ_EX_RE = /주사\s*합|차주사|주사\s*고려|주사합니다|재내원|f\/u|맞아왔|맞곤|하지\s*마/i
 // 적어 둔 날짜: 10.17 · 10/19 · 10월 17일
 const WRITTEN_RE = /(?<![0-9A-Za-z./])(\d{1,2})\s*(?:[./]\s*(\d{1,2})(?![0-9./])|월\s*(\d{1,2})\s*일)/g
+// 숫자 없이 적는 날 수. '다친 이틀뒤부터' 같은 지난 일이 섞여 다시 오라는 말(FU_RE)이 있는 줄에서만 읽는다.
+// 한 달은 4주(같은 요일)로 본다: 30일만 읽는 명단에서 달력 한 달이면 예정 전날에 안 보이는 달이 생긴다
+const SPOKEN_DAYS: readonly (readonly [RegExp, number])[] = [
+  [/이틀\s*뒤/, 2],
+  [/사흘\s*뒤/, 3],
+  [/나흘\s*뒤/, 4],
+  [/열흘\s*뒤/, 10],
+  [/보름\s*뒤/, 15],
+  [/(?:한\s*달|(?<!\d)1\s*(?:달|개월))\s*뒤/, 28],
+]
 const SCORE_BEFORE_RE = /(?:VAS|NRS|pain|통증|점수)\s*[:=]?\s*$/i
 
 // 아라간(연골주사): 1차 → 1주 뒤 2차, 2차 → 1주 뒤 3차. 3차는 마지막이라 잡지 않는다
@@ -75,6 +87,10 @@ const SITE_RULES: readonly (readonly [RegExp, string])[] = [
 const INJECT_RE = /주사|아라간|아르간|시노비안|히루안|연골|MBB|FNB|SNB|SSNB|ANB|\bDNA\b|\bepi\b|\bIA\b|TPI|prolo|블록|block/i
 const ROUND_RE = /(^|[^회])\d\s*차/
 const NOT_INJ_RE = /도수|물리치료|재활|ESWT|충격파|dressing|드레싱|주사\s*(는)?\s*(안|하지|말|없이)/i
+
+// 물리치료만 받은 내원의 글('PT' · '견인 PT'). 짧은 글만 본다: 길면 진료를 다시 본 기록일 수 있다
+const THERAPY_RE = /(?<![A-Za-z])PT(?![A-Za-z])|물리치료|물치|견인|도수|충격파|ESWT|재활/i
+const THERAPY_MAX = 20
 
 // ── 날짜 ────────────────────────────────────────────────
 
@@ -223,6 +239,9 @@ function instructionDate(visitDate: string, t: string): { date: string | null; l
   const days = t.match(/(\d+)\s*일\s*뒤/)
   const d5 = days && dayAfter(visitDate, Number(days[1]))
   if (d5) return { date: d5, label: null }
+  const spoken = FU_RE.test(t) ? SPOKEN_DAYS.find(([re]) => re.test(t)) : undefined
+  const d6 = spoken && dayAfter(visitDate, spoken[1])
+  if (d6) return { date: d6, label: null }
   const month = t.match(/(\d+)\s*월\s*([초중말])/)
   if (month) return { date: null, label: `${month[1]}월 ${month[2]}` }
   if (/추후|필요시/.test(t)) return { date: null, label: '미정' }
@@ -333,7 +352,17 @@ function headerFor(rows: readonly (readonly unknown[])[], required: readonly str
   throw new PatientsSourceError('header-missing')
 }
 
-// 내원번호·차트번호로 묶고 증상 줄을 이어 붙인다. 날짜 → 내원번호 순서, 차트번호별 마지막 내원
+function isTherapyOnly(visit: ChartVisit): boolean {
+  const text = visit.lines.join('').replace(/\s/g, '')
+  if (text.length > THERAPY_MAX || visit.next.dateStr) return false
+  return visit.lines.some((line) => THERAPY_RE.test(line)) && !visit.lines.some((line) => FU_RE.test(line) || INJECT_RE.test(line))
+}
+
+// 앞 내원의 지시가 아직 남았고(예정일이 이번 내원보다 뒤이거나 날짜 미정) 이번에는 물리치료만 받았다
+const keepsNext = (before: ChartVisit, visit: ChartVisit): boolean =>
+  before.next.dateStr !== '' && (before.next.sortDate === null || before.next.sortDate > visit.date) && isTherapyOnly(visit)
+
+// 내원번호·차트번호로 묶고 증상 줄을 이어 붙인다. 날짜 → 내원번호 순서, 차트번호별 마지막 내원(물리치료만 받은 내원은 앞 지시를 지우지 않는다)
 export function prepareSchedule(rows: readonly (readonly unknown[])[]): PreparedSchedule {
   const h = headerFor(rows, ['차트번호', '환자명', '증상', '기록날짜'])
   const iVisit = h.col('내원번호')
@@ -377,7 +406,8 @@ export function prepareSchedule(rows: readonly (readonly unknown[])[]): Prepared
   const latest: Record<string, ChartVisit> = Object.create(null)
   const visits = sorted.map((g): ChartVisit => {
     const visit = { ...g, next: parseFU(g.date, g.lines), tx: extractTx(g.lines), site: extractSite(g.lines) }
-    latest[visit.chart] = visit
+    const before = latest[visit.chart]
+    if (!before || !keepsNext(before, visit)) latest[visit.chart] = visit
     return visit
   })
   return { visits, latest }

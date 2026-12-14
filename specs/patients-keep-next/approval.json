@@ -1,0 +1,12 @@
+{
+  "status": "approved",
+  "feature": "patients-keep-next",
+  "approved_at": "2026-12-14T11:35:48Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "b90374840288d68a26ca244b2a67355fd50e99d5a2b7997323dcb954cf0792ce",
+  "scope": [
+    "src/lib/patients/followup.ts",
+    "src/lib/patients/followupKeep.test.ts"
+  ]
+}
