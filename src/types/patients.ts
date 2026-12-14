@@ -8,11 +8,12 @@ import type { KakaoScreenMessage, KakaoWorkerMessage } from '@/workers/kakao/mes
 
 export type FuKind = '예정' | '조건부' | ''
 
-// 원본 parseFU의 답. sortDate는 날짜가 잡혔을 때만(N월 초·미정은 null)
-export type FuNext = { dateStr: string; sortDate: string | null; kind: FuKind; evidence: string }
-
 // 원본 visitKind: 다음에 왜 오는지
 export type VisitKind = '주사' | 'F/U'
+
+// 원본 parseFU의 답. sortDate는 날짜가 잡혔을 때만(N월 초·미정은 null).
+// visit은 이미 정한 종류(원본에 없음, 병원이 정한 차트 낱말로 가른 줄을 다시 읽을 때만, spec plan-count AC-14902.4)
+export type FuNext = { dateStr: string; sortDate: string | null; kind: FuKind; evidence: string; visit?: VisitKind }
 
 // 원본 prepareSchedule의 내원 하나(같은 내원번호·차트번호 줄을 묶은 것)
 export type ChartVisit = {
@@ -63,8 +64,27 @@ export const isPatientsSourceReason = (x: unknown): x is PatientsSourceReason =>
 
 // 쌓인 기록 하나: 원본 ingest 모양 그대로
 export type RecallRecord = { chart: string; name: string; date: string; codes: string[]; text: string; phone: string }
-// readThrough(마지막으로 읽은 날)만 원본에 없다
-export type RecallHistory = { from: string | null; readThrough: string | null; records: RecallRecord[] }
+// readThrough(마지막으로 읽은 날)와 asked만 원본에 없다.
+// asked: 다 읽은 코드와 처음 읽은 날(spec plan-count AC-14904.3). 없으면 A49·A32와 from으로 본다
+export type RecallHistory = { from: string | null; readThrough: string | null; records: RecallRecord[]; asked?: { codes: string[]; from: string } }
+
+// ── 병원이 정한 정기 주사(lib/patients/injections.ts, spec plan-count REQ-14901) ─────────────
+
+// times번을 gapDays일마다 맞고, 다 맞은 뒤(한 번이면 맞을 때마다) months달 뒤에 다시 맞는다. 환자 값이 아니라 병원 설정이다
+export type InjectionCode = { code: string; name: string }
+export type InjectionItem = {
+  id: string
+  enabled: boolean
+  label: string
+  codes: InjectionCode[]
+  /** 차트에 적는 이름 */
+  words: string[]
+  times: number
+  gapDays: number
+  months: number
+}
+// 화면이 plan에 싣는 값. 못 읽었으면 번호만(정기 주사는 그 번호로 멈추고 F/U는 기본 낱말로 읽는다, AC-14904.2)
+export type InjectionsPlan = { ok: true; items: InjectionItem[] } | { ok: false; code: string }
 
 // ── 보기 모양(Worker → 화면, design.md '계산 모양') ───────────────────────────────
 
@@ -102,6 +122,8 @@ export type FollowupView = {
   undecided: UndecidedRow[]
   phoneLoaded: boolean
   marksLoaded: boolean // store.load가 됐는가(AC-604.8)
+  /** 31~92일 전 기록까지 이었는가(spec plan-count AC-14905.2). 없거나 거짓이면 최근 30일로만 만든 명단이다 */
+  full?: boolean
 }
 export type RecallRow = {
   key: string
@@ -285,6 +307,9 @@ export type LapsedListView = LapsedView & { copy: ListCopy<{ list: string; count
 // ── Worker 메시지(design.md 'Worker 메시지 약속'). 화면으로 가는 메시지에는 조각·보낼 글자가 없다 ─────
 
 export type PatientsRange = { from: string; to: string }
+// 그날 오실 분의 수(spec plan-count REQ-14906). visit 진료 · inject 주사 · therapy 치료만 · due 정기 주사를 다시 맞을 때. 환자 값은 없다
+export type DayExpect = { day: string; visit: number; inject: number; therapy: number; due: number }
+export type MonthExpect = { month: string /* YYYY-MM */; days: DayExpect[] }
 export type TargetsKind = 'followup' | 'injection'
 // 처음 열 때 한 번 읽는 비트 명단 도구(F/U·정기 주사 읽기와 따로다, AC-2802.2)
 export type BitListTool = 'reservations' | 'lapsed'
@@ -294,7 +319,12 @@ export type ViewReasons = { followup?: PatientsSourceReason; recall?: PatientsSo
 
 // 스트림이 거절되면 화면은 id를 모른다. 그때는 id 없이 받은 오류 번호(code)를 알린다
 export type PatientsScreenMessage =
-  | { type: 'plan'; today: string }
+  // injections: 병원이 정한 정기 주사. 없으면 기본값이다
+  | { type: 'plan'; today: string; injections?: InjectionsPlan }
+  // 지난 조각(spec plan-count design.md 5): F/U와 같은 contact.targets 조각을 명단 뒤에 더 읽어 알린다. 답은 같은 from·to의 past
+  | { type: 'past'; from: string; to: string; id?: string; code?: string }
+  // 예정 인원: 달(YYYY-MM)마다 날마다의 수를 묻는다. 답은 같은 ask의 expected
+  | { type: 'expect'; ask: number; months: string[] }
   | { type: 'piece'; id?: string; kind: TargetsKind; from: string; to: string; code?: string }
   | { type: 'stored'; id?: string; code?: string }
   | { type: 'reload' }
@@ -350,7 +380,12 @@ export type ListViewMessage =
   | { type: 'list-view'; tool: BitListTool; ok: false; code: string }
 
 export type PatientsWorkerMessage =
-  | { type: 'plan'; followup: PatientsRange[]; recall: PatientsRange[] | null; code?: string }
+  // past: 명단을 먼저 보인 뒤 뒤에서 더 읽을 F/U 조각(AC-14905.1)
+  | { type: 'plan'; followup: PatientsRange[]; recall: PatientsRange[] | null; past?: PatientsRange[]; code?: string }
+  | { type: 'past'; from: string; to: string; ok: boolean; code?: string }
+  // need: 이 답을 다 만들려면 더 읽어야 할 조각(오래된 것부터). 자료가 다 있는 달만 months에 든다(AC-14906.5)
+  | { type: 'expected'; ask: number; ok: true; today: string; months: MonthExpect[]; need: PatientsRange[] }
+  | { type: 'expected'; ask: number; ok: false; code: string }
   | { type: 'piece'; id: string | null; ok: boolean; code?: string }
   | { type: 'stored'; ok: boolean; code?: string; recall: PatientsRange[] }
   | { type: 'views'; followup: FollowupView | null; recall: RecallView | null; counts: ContactCount | null; codes: ViewCodes; reasons?: ViewReasons }
@@ -371,3 +406,16 @@ export type PatientsWorkerMessage =
 export type RevisitRequest = Extract<PatientsScreenMessage, { type: 'revisit-excel' | 'revisit-mark' }>
 // gcal-view도 들어온다(F/U·정기 주사 도구가 filtered 아닌 답을 넘김) — 리비짓 칸은 excel·marked만 보고 나머지는 지나친다
 export type RevisitReply = ExcelMessage | Extract<PatientsWorkerMessage, { type: 'marked' | 'gcal-view' }>
+
+// 예정 인원 화면이 쓰는 자료(usePatientsWorker가 준다, spec plan-count design.md 7).
+// want로 보려는 달을 알리면(차례가 곧 읽는 차례) 모자란 조각을 읽고 months에 하나씩 채운다
+export type PlanCounts = {
+  today: string
+  months: ReadonlyMap<string /* YYYY-MM */, readonly DayExpect[]>
+  /** 읽는 중이면 몇 번째 조각인지(done은 끝난 수) */
+  reading: { done: number; total: number } | null
+  /** 못 읽은 번호. retry로 다시 읽는다 */
+  error: string | null
+  want(months: readonly string[]): void
+  retry(): void
+}
