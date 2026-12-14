@@ -1,0 +1,3 @@
+{"ts": "2026-12-14T01:31:28Z", "task": "TASK-1", "reqs": ["REQ-13701"], "phase": "RED", "exit": 1, "cmd": "npx vitest run 'supabase/isMyBit.rls.test.ts'", "tests": ["supabase/isMyBit.rls.test.ts"], "expect": "red", "source": "tdd-run"}
+{"ts": "2026-12-14T01:31:43Z", "task": "TASK-1", "phase": "GREEN", "exit": 0, "cmd": "npx vitest run 'supabase/isMyBit.rls.test.ts'", "tests": ["supabase/isMyBit.rls.test.ts"], "trigger": "supabase/migrations/20261214110000_is_my_bit.sql", "source": "post-hook"}
+{"ts": "2026-12-14T01:31:51Z", "task": "TASK-1", "reqs": ["REQ-13701"], "phase": "GREEN", "exit": 0, "cmd": "npx vitest run 'supabase/isMyBit.rls.test.ts'", "tests": ["supabase/isMyBit.rls.test.ts"], "expect": "green", "source": "tdd-run"}
