@@ -397,6 +397,45 @@ describe('readBitDays', () => {
     })
   })
 
+  // 저장할 쪽(saveBitDays)에 넘기는 길. 돌려주는 답의 모양은 그대로다(위 AC-601.9)
+  describe('REQ-13702 읽은 날 줄을 넘긴다(onDays)', () => {
+    const readWith = (t: ReturnType<typeof setup>, onDays: (days: DayPayload[], code: string | null) => void, signal?: AbortSignal) =>
+      readBitDays({ runtime: { connect: () => t.port }, createWorker: t.createWorker, today: TODAY, signal, onDays })
+
+    it('AC-13702.1: 일 숫자로 끝나면 그 날 줄과 bit.check의 요양기관번호로 한 번 부르고, 답은 그대로다', async () => {
+      const onDays = vi.fn()
+      await expect(readWith(setup(), onDays)).resolves.toStrictEqual({ kind: 'days', days: [DAY] })
+      expect(onDays).toHaveBeenCalledExactlyOnceWith([DAY], '12345678')
+    })
+
+    it('AC-13702.1: 번호를 주지 않는 도우미면 null이다', async () => {
+      const onDays = vi.fn()
+      const noCode = { steps: CHECK_OK.steps, registered: true }
+      await readWith(setup({ 'bit.check': result(noCode) }), onDays)
+      expect(onDays).toHaveBeenCalledExactlyOnceWith([DAY], null)
+    })
+
+    it.each<[string, () => ReturnType<typeof setup>]>([
+      ['확인 필요(incomplete)', () => setup({}, loaded(INCOMPLETE))],
+      ['읽기 실패', () => setup({ 'stats.rows': error('E-STATS-TOO-BIG') })],
+      ['등록 안 됨', () => setup({ 'bit.check': result({ ...CHECK_OK, registered: false }) })],
+      ['다른 창이 쓰는 중', () => setup({ hello: otherWindowHasIt })],
+    ])('AC-13702.3: %s면 부르지 않는다', async (_, make) => {
+      const onDays = vi.fn()
+      await readWith(make(), onDays)
+      expect(onDays).not.toHaveBeenCalled()
+    })
+
+    it('AC-13702.3: 읽는 중에 떠나면 부르지 않는다', async () => {
+      const onDays = vi.fn()
+      const leaving = new AbortController()
+      const reading = readWith(setup({}, () => null), onDays, leaving.signal)
+      leaving.abort()
+      await expect(reading).resolves.toEqual({ kind: 'not-ready' })
+      expect(onDays).not.toHaveBeenCalled()
+    })
+  })
+
   describe('AC-601.12 품질이 incomplete', () => {
     it('AC-601.12: days가 null이면 E-BIT-DATA-UNSURE', async () => {
       const t = setup({}, loaded(INCOMPLETE))
