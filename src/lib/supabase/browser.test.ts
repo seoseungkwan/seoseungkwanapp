@@ -106,3 +106,63 @@ describe('AC-8004.2 supabaseBrowser() — 보기 쿠키', () => {
     expect(calls()).toEqual([['https://abcd.supabase.co', 'anon-key']])
   })
 })
+
+// 체험판: 통로를 다 바꿔 끼운 창에서만 지어낸 세션을 쓰는 클라이언트 (specs/demo AC-14003.4, design.md 3절)
+describe('AC-14003.4 supabaseBrowser() — 체험을 설치한 창', () => {
+  type Options = {
+    isSingleton: boolean
+    global: { fetch: typeof fetch }
+    cookieOptions: { name: string }
+    cookies: { getAll(): { name: string; value: string }[]; setAll(list: { name: string; value: string }[]): void }
+  }
+  const calls = () => createBrowserClient.mock.calls as unknown as unknown[][]
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://abcd.supabase.co')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key')
+    createBrowserClient.mockImplementation(() => ({ auth: {} }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('AC-14003.4: 체험 쿠키만 있고 설치하지 않았으면 지금 그대로 만든다(로그인 화면의 구글 로그인)', async () => {
+    vi.stubGlobal('document', { cookie: 'ssk_demo=1' })
+    const supabaseBrowser = await load()
+    supabaseBrowser()
+    expect(calls()).toEqual([['https://abcd.supabase.co', 'anon-key']])
+  })
+
+  it('AC-14003.4: 설치했으면 메모리 쿠키(지어낸 세션)와 바꿔 끼운 window.fetch를 쓰고, 문서 쿠키를 보지 않는다', async () => {
+    const reads = vi.fn(() => 'sb-abcd-auth-token=진짜; ssk_view=0f8fad5b-d9cb-469f-a165-70867728950e')
+    vi.stubGlobal('document', Object.defineProperty({}, 'cookie', { get: reads, set: reads }))
+    const supabaseBrowser = await load()
+    ;(await import('@/lib/demo/mode')).markDemoInstalled()
+    const first = supabaseBrowser()
+    expect(supabaseBrowser()).toBe(first)
+    expect(createBrowserClient).toHaveBeenCalledTimes(1)
+    expect(reads).not.toHaveBeenCalled()
+
+    const options = calls()[0][2] as Options
+    expect(options.isSingleton).toBe(false)
+    const [cookie] = options.cookies.getAll()
+    expect(cookie.name).toBe(options.cookieOptions.name)
+    expect(cookie.name).not.toContain('sb-')
+    expect(JSON.parse(cookie.value)).toMatchObject({ user: { id: '00000000-0000-4000-8000-0000000000aa', email: 'sample@example.com' } })
+    options.cookies.setAll([{ name: cookie.name, value: '' }, { name: 'x', value: '1' }])
+    expect(options.cookies.getAll()).toEqual([{ name: 'x', value: '1' }])
+
+    const swapped = vi.fn(async () => new Response('[]'))
+    vi.stubGlobal('window', { fetch: swapped })
+    await options.global.fetch('https://abcd.supabase.co/rest/v1/tasks')
+    expect(swapped).toHaveBeenCalledExactlyOnceWith('https://abcd.supabase.co/rest/v1/tasks')
+  })
+
+  it('AC-14003.4: 설치 전에 만들어 둔 진짜 클라이언트를 설치한 뒤에 쓰지 않는다', async () => {
+    const supabaseBrowser = await load()
+    const before = supabaseBrowser()
+    ;(await import('@/lib/demo/mode')).markDemoInstalled()
+    expect(supabaseBrowser()).not.toBe(before)
+  })
+})

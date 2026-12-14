@@ -54,6 +54,7 @@ export type ColorsSave = {
   /** 칸 색 차례: 저장 전·뒤 */
   before: PaintCtx
   after: PaintCtx
+  /** 이은 날. 잇지 않았거나 구글에 적지 않는 병원(gcal-send)이면 null → 바꿀 예약을 고르지 않는다 */
   linkedOn: string | null
   today: string
 }

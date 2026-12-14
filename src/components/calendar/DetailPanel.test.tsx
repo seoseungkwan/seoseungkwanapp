@@ -207,7 +207,7 @@ const GSET: CalSettings = {
   ],
 }
 const CAL_ID = 'abc123@group.calendar.google.com'
-const GOOGLE: DetailGoogle = { look: DEFAULT_GCAL_LOOK, arrival: 'off', calendarId: CAL_ID, lastOkAt: '2026-11-26 05:35:10.5+00', waiting: false }
+const GOOGLE: DetailGoogle = { look: DEFAULT_GCAL_LOOK, arrival: 'off', calendarId: CAL_ID, lastOkAt: '2026-11-26 05:35:10.5+00', waiting: false, send: true }
 
 // 시안 det: 처음 가져오기로 온 예약(구글 색 바나나 = (원) 박지원, 종류 글 없음 → 설정 '종류 글이 없는 예약' 도수, 괄호 안 글 = 메모)
 const FROM_GOOGLE: CalAppt = {
@@ -244,6 +244,7 @@ const FROM_WEB: CalAppt = {
   origDay: null,
   origStart: null,
   gEventId: 'ssk0123456789abcdef0123456789abcdef',
+  gUpdated: '2026-11-24T08:12:05.000Z',
   gFrom: 'web',
   colorFrom: 'app',
   createdAt: '2026-11-24T08:12:00+00:00',
@@ -408,5 +409,41 @@ describe('AC-8549: 이은 병원 자세히의 취소 — 진한 취소 색 막�
     draw({ ...DETAIL, status: 'cancel' })
     expect(screen.getByText('칸은 흐리게 남아요')).toBeTruthy()
     expect(screen.queryByText('칸은 취소 색으로 남아요')).toBeNull()
+  })
+})
+
+describe('AC-14304.2·AC-14304.3 구글에도 적기가 꺼짐인 자세히', () => {
+  const OFF: DetailGoogle = { ...GOOGLE, send: false }
+  const PULL_NOTE = '웹앱에서 고치거나 취소하거나 지워도 구글 일정은 그대로예요. 구글에서 이 일정을 고치면 구글 내용으로 다시 바뀌어요.'
+
+  it('AC-14304.2: 구글에 적는다는 글(고치기·취소 풀이·도착) 대신 구글은 그대로라는 글, 맞춤은 마지막으로 받아 온 때', () => {
+    drawLinked(FROM_GOOGLE, OFF)
+    const sec = gsec()!
+    expect(Object.fromEntries(gdl())['맞춤']).toBe('마지막으로 받아 온 때 14:35')
+    expect(within(sec).getByText(PULL_NOTE)).toBeTruthy()
+    expect(sec.textContent).not.toContain('다시 적혀요')
+    expect(screen.queryByText(COLOR_NOTE)).toBeNull()
+    expect(screen.queryByText(ARRIVAL_NOTE)).toBeNull()
+    expect(within(sec).getByRole('link', { name: /^구글 캘린더에서 이 일정 열기/ })).toBeTruthy()
+    cleanup()
+    drawLinked(FROM_GOOGLE, { ...OFF, lastOkAt: null })
+    expect(Object.fromEntries(gdl())['맞춤']).toBe('구글에서 받아 오기만 해요')
+  })
+
+  it('AC-14304.2: 웹앱에서 만들어 보냈던 예약은 지금 칸이 아니라 구글에 있는 제목을 보인다', () => {
+    drawLinked({ ...FROM_WEB, gTitle: '10231 김○○ 도수 30분 (가) 앞 메모' }, OFF, SETTINGS)
+    expect(Object.fromEntries(gdl())['구글 제목']).toBe('10231 김○○ 도수 30분 (가) 앞 메모')
+  })
+
+  it('AC-14304.3: 구글에 적힌 적 없고 보낼 것도 없는 웹앱 예약은 구글 구역이 없다. 보낼 것이 있으면(켜짐) 있다', () => {
+    const never = { ...FROM_WEB, gUpdated: null }
+    drawLinked(never, OFF, SETTINGS)
+    expect(gsec()).toBeNull()
+    cleanup()
+    drawLinked(never, GOOGLE, SETTINGS)
+    expect(gsec()).toBeNull()
+    cleanup()
+    drawLinked({ ...never, gWait: 'new' }, { ...GOOGLE, waiting: true }, SETTINGS)
+    expect(gsec()).not.toBeNull()
   })
 })

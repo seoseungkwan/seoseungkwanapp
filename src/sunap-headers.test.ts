@@ -1,4 +1,6 @@
+import type { IncomingMessage } from 'node:http'
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match'
+import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../next.config'
 import { buildCsp } from './lib/csp'
@@ -11,12 +13,14 @@ import { buildCsp } from './lib/csp'
 const SUPABASE = 'https://abcd.supabase.co'
 const GOOGLE_CONNECT = ['https://script.google.com', 'https://script.googleusercontent.com']
 
-async function headersFor(path: string): Promise<Record<string, string>> {
+// cookie = 그 요청의 쿠키 글. 조건(has)이 있는 줄(체험 쿠키, specs/demo AC-14003.1)은 Next 자신의 matchHas로 그 쿠키가 있을 때만 센다
+async function headersFor(path: string, cookie = ''): Promise<Record<string, string>> {
   const rules = await nextConfig.headers!()
   const out: Record<string, string> = {}
   for (const rule of rules) {
     const match = getPathMatch(rule.source, { strict: true, removeUnnamedParams: true })
     if (match(path) === false) continue
+    if (matchHas({ headers: { cookie } } as IncomingMessage, {}, rule.has, rule.missing) === false) continue
     for (const h of rule.headers) out[h.key] = h.value
   }
   return out
@@ -98,6 +102,14 @@ describe('AC-8504.2 /sunap 응답 머리', () => {
       expect(rules.indexOf(rule)).toBeGreaterThan(0)
       expect(rule.headers).toEqual([{ key: 'Content-Security-Policy', value: buildCsp(false, SUPABASE, { sheetFrame: true }) }])
     }
+  })
+
+  it('AC-14003.1 체험 쿠키가 있으면 /sunap에도 구글 틀 · 구글 코드 주소가 없다(체험 줄이 이긴다), 값이 다르면 지금 머리 그대로다', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
+    const demo = (await headersFor('/sunap', 'ssk_demo=1'))['Content-Security-Policy']!
+    expect(directives(demo)).not.toHaveProperty('frame-src')
+    expect(demo).not.toContain('google')
+    expect(await headersFor('/sunap', 'ssk_demo=0')).toEqual(SUNAP(false))
   })
 
   it('AC-8504.2 Supabase 주소가 없어도 /sunap 머리는 붙는다', async () => {

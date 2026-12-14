@@ -485,3 +485,33 @@ describe('AC-13004.5 buildCsp 셋째 인자 { ollama: true }', () => {
     expect(buildCsp(true, SUPABASE, { ollama: false })).toBe(DEV_CSP)
   })
 })
+
+// demo REQ-14003(specs/demo design.md 1절): { demo: true }(체험 쿠키가 있는 응답만)는 바깥으로 나가는 길을 모두 닫는다
+describe('AC-14003.1 buildCsp 셋째 인자 { demo: true }', () => {
+  it.each([false, true].flatMap((isDev) => [SUPABASE, ''].map((url) => [isDev, url] as const)))(
+    "AC-14003.1: connect-src는 'self'뿐이고 frame-src가 없으며 나머지 지시어와 차례는 그대로다(개발=%s·Supabase %j)",
+    (isDev, url) => {
+      const csp = buildCsp(isDev, url, { demo: true })
+      const now = directives(csp)
+      const plain = directives(buildCsp(isDev, url))
+      expect(Object.keys(now)).toEqual(DIRECTIVE_NAMES)
+      expect(now['connect-src']).toEqual(["'self'"])
+      expect(Object.entries(now).filter(([name]) => name !== 'connect-src')).toEqual(Object.entries(plain).filter(([name]) => name !== 'connect-src'))
+      expect(csp).not.toMatch(/https?:|wss?:|supabase|google|127\.0\.0\.1|\*/)
+    },
+  )
+
+  it.each([{ kakao: true }, { sheetFrame: true }, { ollama: true }])("AC-14003.1: 다른 인자(%j)와 함께 줘도 connect-src는 'self'뿐이고 frame-src가 없다", (opts) => {
+    const d = directives(buildCsp(false, SUPABASE, { ...opts, demo: true }))
+    expect(d['connect-src']).toEqual(["'self'"])
+    expect(Object.keys(d)).not.toContain('frame-src')
+  })
+
+  it('AC-14003.1: demo가 없거나 false면 옛 결과와 글자까지 같다', () => {
+    for (const opts of [{}, { kakao: true }, { sheetFrame: true }, { ollama: true }]) {
+      for (const isDev of [false, true]) expect(buildCsp(isDev, SUPABASE, { ...opts, demo: false })).toBe(buildCsp(isDev, SUPABASE, opts))
+    }
+    expect(buildCsp(false, SUPABASE, { demo: false })).toBe(PROD_CSP)
+    expect(buildCsp(true, SUPABASE, { demo: false })).toBe(DEV_CSP)
+  })
+})

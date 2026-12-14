@@ -5,6 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { GoogleMark } from '@/components/common/GoogleMark'
 import { Icon } from '@/components/common/Icon'
 import { isInAppBrowser } from '@/lib/auth/inAppBrowser'
+import { clearDemoCookie, demoCookie } from '@/lib/demo/mode'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { ds } from '@/components/ui/classes'
 import type { ErrorCode } from '@/types/errors'
@@ -32,6 +33,15 @@ function useUserAgent(): string | null {
 const GOOGLE_PC =
   'lg:h-12 lg:border-transparent lg:bg-accent lg:text-lead lg:text-surface lg:not-disabled:not-aria-disabled:hover:bg-accent-strong'
 
+// 체험 단추(specs/demo AC-14001.1, 시안 docs/mockups/demo/login-1440.png): 보조 큰 단추. PC에서 구글 단추와 같은 높이 · 글자 크기
+const DEMO_PC = 'lg:h-12 lg:text-lead'
+
+// 로그인하지 않고 체험판으로(AC-14001.2): 체험 쿠키를 두고 새로 연다 → middleware가 체험용 화면 나무를 그린다
+function startDemo() {
+  document.cookie = demoCookie()
+  window.location.assign('/dashboard')
+}
+
 export function LoginCard({ failed }: { failed: boolean }) {
   const userAgent = useUserAgent()
   // 구글로 넘어가는 동안: 단추는 막힘(disabled)이 아니라 기다림(aria-busy + "구글로 넘어가는 중…")이다(UI_GUIDE '단추' 기다림)
@@ -55,6 +65,7 @@ export function LoginCard({ failed }: { failed: boolean }) {
     if (starting.current) return
     starting.current = true
     setBusy(true)
+    document.cookie = clearDemoCookie() // 다른 창에서 시작한 체험이 남아 있으면 돌아온 로그인 화면 대신 체험이 열린다(demo AC-14001.4)
     setStartFailed(false) // 앞서 실패한 카드를 지운다 → 구글로 넘어가는 동안·뒤로 가기로 돌아와도 남지 않는다
     try {
       const { error } = await supabaseBrowser().auth.signInWithOAuth({
@@ -110,6 +121,11 @@ export function LoginCard({ failed }: { failed: boolean }) {
       )}
       {/* PC는 승인 안내가 단추 바로 아래다 */}
       <p className="mt-3 text-small text-muted max-lg:hidden">처음 가입하면 관리자 승인 후 이용할 수 있어요.</p>
+      {/* 구글 로그인이 막힌 앱 안 브라우저(카카오톡 등)에서도 보인다 */}
+      <button type="button" className={`${ds.button.secondaryLarge} ${DEMO_PC} mt-5 w-full`} onClick={startDemo}>
+        로그인 없이 체험해 보기
+      </button>
+      <p className="mt-3 text-small text-muted">지어낸 자료로 모든 화면을 눌러 볼 수 있어요. 설치도 필요 없어요.</p>
       <div className="mt-6 flex items-start gap-3 border-t border-line pt-6">
         <Icon name="shield" size={16} className="mt-0.5 shrink-0 text-muted" />
         <div className="flex min-w-0 flex-col">

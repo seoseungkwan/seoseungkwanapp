@@ -956,3 +956,87 @@ describe('AC-9502 받기 끝에 남은 고쳐야 할 것 저절로 넣기(gcal-n
     expect(r.mem.db.appts[0]).toMatchObject({ name: '윤모의', kindId: 'shock', staffId: null, gColor: 'sage' })
   })
 })
+
+describe('REQ-14303 구글에도 적기가 꺼짐이어도 구글 내용은 받아 온다', () => {
+  const OFF = { rules: { ...DEFAULT_GCAL_RULES, send: false } }
+  const HONG = { day: '2026-11-27', start: 600, len: 30, name: '홍길동', chart: '1234', staffId: 's-ho', staffName: '정호연', staffMark: '호', kindId: 'dosu', kindName: '도수' } as const
+
+  it('AC-14303.1: 웹앱에서 더 나중에 고쳤어도 구글 고침이 이기고, 구글 쓰기는 없다', async () => {
+    const { app, mem, deps } = rig(OFF)
+    const ev = app.store.timed('evwin0001', '2026-11-27T11:00', '2026-11-27T11:30', { summary: '1234 홍길동 도수 30분 (호)' })
+    // 옛 화면을 연 PC가 구글 고침보다 나중에 저장해 보낼 것을 남긴 모양
+    const row = mem.seedAppt({ ...HONG, start: 900, gEventId: 'evwin0001', gTitle: ev.summary, gUpdated: '2026-11-25T00:00:00.000Z', gWait: 'move', gWaitAt: '2099-01-01T00:00:00.000000+00:00' })
+    expect(await pullOnce(deps)).toMatchObject({ ok: true })
+    expect(mem.db.appts.find((a) => a.id === row.id)).toMatchObject({ start: 660, gWait: null, gUpdated: ev.updated })
+    expect(app.store.writes()).toEqual([])
+  })
+
+  it('AC-14303.1: 구글에서 고치지 않은 일정은 웹앱에서 고친 모양 그대로 남는다', async () => {
+    const { app, mem, deps } = rig(OFF)
+    const ev = app.store.timed('evsame002', '2026-11-27T10:00', '2026-11-27T10:30', { summary: '1234 홍길동 도수 30분 (호)' })
+    const row = mem.seedAppt({ ...HONG, start: 900, memo: '웹앱에서', gEventId: 'evsame002', gTitle: ev.summary, gUpdated: ev.updated })
+    await pullOnce(deps)
+    expect(mem.db.appts.find((a) => a.id === row.id)).toMatchObject({ start: 900, memo: '웹앱에서', status: 'auto' })
+  })
+
+  it.each([
+    ['켜짐', true],
+    ['꺼짐', false],
+  ])('AC-14303.2: %s — 구글에 간 적 없는 예약·종일 메모는 처음부터 다시 읽어 목록에 없어도 그대로 둔다', async (_, send) => {
+    const { app, mem, deps } = rig({ rules: { ...DEFAULT_GCAL_RULES, send } })
+    mem.db.state.pulledUntil = '2026-11-27T00:00:00.000Z'
+    app.store.tooOldBefore = Date.parse('2026-12-01T00:00:00Z')
+    app.env.nowMs = Date.parse('2026-12-20T01:00:00Z')
+    app.store.clockMs = app.env.nowMs
+    const web = mem.seedAppt({ ...HONG, day: '2026-12-21', gEventId: 'ssk00000000000000000000000000000001', gFrom: 'web' })
+    const memo = mem.seedAllDay({ day: '2026-12-23', type: 'memo', memo: '회식', gEventId: 'ssk00000000000000000000000000000002', gWait: false })
+    const gone = mem.seedAppt({ ...HONG, day: '2026-12-22', gEventId: 'evgone009', gUpdated: '2026-11-26T01:00:00.000Z' })
+    expect(await pullOnce(deps)).toMatchObject({ ok: true, full: true })
+    expect(mem.db.appts.find((a) => a.id === web.id)).toMatchObject({ status: 'auto', gGone: false })
+    expect(mem.db.allday.map((r) => r.id)).toEqual([memo.id])
+    expect(mem.db.appts.find((a) => a.id === gone.id)).toMatchObject({ status: 'cancel', gGone: true })
+  })
+
+  // 휴무 줄: 구글 off 줄 '정호연 off'를 받아 둔 날에 직원 탭에서 박지원 휴가를 넣음(꺼짐이라 구글에는 없음)
+  const DAY = '2026-11-28'
+  function offRig(send: boolean) {
+    const r = rig({ rules: { ...DEFAULT_GCAL_RULES, send } })
+    r.app.store.clockMs = kst('2026-11-26T09:00:00')
+    const ev = r.app.store.allDay('evoff0001', DAY, '2026-11-29', { summary: '정호연 off', colorId: '3' })
+    r.mem.seedAllDay({ day: DAY, type: 'off', memo: null, staffId: 's-ho', staffName: '정호연' })
+    r.mem.seedAllDay({ day: DAY, type: 'off', memo: null, staffId: 's-won', staffName: '박지원' })
+    Object.assign(r.mem.db.offDays[0], { gEventId: 'evoff0001', gTitle: ev.summary, gUpdated: ev.updated, wait: false, waitAt: null })
+    r.app.store.clockMs = kst('2026-11-26T10:07:00')
+    const people = () => r.mem.db.allday.filter((a) => a.type === 'off' && a.day === DAY).map((a) => a.staffId).sort()
+    return { ...r, people }
+  }
+  const post = (app: ReturnType<typeof load>, action: 'put' | 'remove', fields?: { summary: string }) =>
+    app.post({ key: TEST_KEY, action, calendarId: CAL_ID, id: 'evoff0001', ...(fields ? { fields } : {}) })
+
+  it('AC-14303.4: 구글 off 줄에서 사람을 바꾸면 그 줄에 있던 사람만 구글과 같게 하고, 웹앱에서만 더한 휴무는 남긴다(켜짐이면 구글과 같게)', async () => {
+    const off = offRig(false)
+    post(off.app, 'put', { summary: '이수현 off' })
+    await pullOnce(off.deps)
+    expect(off.people()).toEqual(['s-hyun', 's-won']) // 정호연은 구글에서 빠짐, 박지원(웹앱 휴가)은 남음
+    const on = offRig(true)
+    post(on.app, 'put', { summary: '이수현 off' })
+    await pullOnce(on.deps)
+    expect(on.people()).toEqual(['s-hyun'])
+  })
+
+  it('AC-14303.4: 구글에서 off 줄을 지워도 웹앱에서만 더한 휴무는 남는다', async () => {
+    const off = offRig(false)
+    post(off.app, 'remove')
+    await pullOnce(off.deps)
+    expect(off.people()).toEqual(['s-won'])
+    expect(off.mem.db.offDays).toEqual([expect.objectContaining({ day: DAY, gEventId: null, gTitle: null, wait: false })])
+  })
+
+  it('AC-14303.4: 짝 없던 날(웹앱 휴무만 있음)에 구글 off 줄이 새로 생기면 사람을 더하기만 한다', async () => {
+    const { app, mem, deps } = rig(OFF)
+    mem.seedAllDay({ day: DAY, type: 'off', memo: null, staffId: 's-won', staffName: '박지원' })
+    app.store.allDay('evoff0001', DAY, '2026-11-29', { summary: '정호연 off', colorId: '3' })
+    await pullOnce(deps)
+    expect(mem.db.allday.map((a) => a.staffId).sort()).toEqual(['s-ho', 's-won'])
+  })
+})

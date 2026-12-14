@@ -11,6 +11,13 @@ export const OPENED = {
   tail: '창이 안 보이면 화면 아래 작업 표시줄에서 새로 열린 창을 눌러 주세요.',
 }
 
+/** 체험판(specs/demo AC-14005.3): 창을 열지 않으니 열었다고 하지 않는다 */
+export const OPENED_DEMO: typeof OPENED = {
+  title: '체험판이라 ERP 창은 열리지 않아요',
+  text: '실제로는 이 PC 도우미가 ERP 창을 따로 열어 날마다 칸을 채우고 저장까지 해요.',
+  tail: '체험판에서는 숫자 칸을 눌러 복사하거나 엑셀로 받아 볼 수 있어요.',
+}
+
 /** 채울 수 없는 목록(AC-11414.4). 목록 화면이 먼저 막지만 이 창도 ERP를 열지 않는다 */
 export const STOPPED = {
   long: '한 번에 366일까지 채울 수 있어요. 기간을 나눠 주세요.',

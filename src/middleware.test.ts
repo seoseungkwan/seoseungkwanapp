@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { getRelativeURL } from 'next/dist/shared/lib/router/utils/relativize-url'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 import { NextRequest, NextResponse } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -198,5 +201,212 @@ describe('config.matcher', () => {
     '/api/ai/analyze',
   ])('AC-10811.3 %s는 그대로 middleware를 거친다', (path) => {
     expect(matches(path)).toBe(true)
+  })
+})
+
+// 체험판(specs/demo REQ-14001, design.md 1절). 체험은 로그인 우회가 아니다 — 쿠키는 로그인 안 한 사람을 따로 만든 화면 나무(/demo/…)로 보낼 뿐이고,
+// 진짜 화면 · /api/의 문지기는 그대로다. 주소마다 판정은 src/lib/demo/route.test.ts가 보고, 여기서는 응답(머리 · 쿠키)을 본다
+describe('체험 쿠키(ssk_demo)', () => {
+  const visit = (path: string, cookie = 'ssk_demo=1') => new NextRequest(`${ORIGIN}${path}`, { headers: { cookie } })
+  const rewriteOf = (response: NextResponse) => response.headers.get('x-middleware-rewrite')
+  const isNext = (response: NextResponse) => response.headers.get('x-middleware-next') === '1'
+
+  // app 폴더에서 화면 · 서버 경로를 읽는다(새로 생긴 것도 저절로 든다). 괄호 폴더는 주소에 없고 [...rest]는 아무 주소다
+  const APP = join(process.cwd(), 'src/app')
+  const routesOf = (file: 'page.tsx' | 'route.ts', dir: string) =>
+    readdirSync(join(APP, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name === file)
+      .map((entry) => entry.parentPath.slice(APP.length).replaceAll('\\', '/').split('/').filter((part) => !part.startsWith('(')))
+      .map((parts) => parts.map((part) => (part.startsWith('[') ? 'no-such-page' : part)).join('/') || '/')
+  const SCREENS = [...routesOf('page.tsx', '(app)'), ...routesOf('page.tsx', '(mediai)'), ...routesOf('page.tsx', '(onboarding)')]
+  const APIS = routesOf('route.ts', 'api')
+
+  it('AC-14001.3: 로그인 안 함 + 쿠키 → 주소는 그대로 두고(redirect 없음) /demo/… 나무로 바꿔 그린다, 쿼리도 그대로', async () => {
+    session(null, false)
+    const response = await middleware(visit('/stats?tab=sales&month=2026-11'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('location')).toBeNull()
+    expect(isNext(response)).toBe(false)
+    expect(rewriteOf(response)).toBe(`${ORIGIN}/demo/stats?tab=sales&month=2026-11`)
+  })
+
+  it('AC-14001.3: 체험 쿠키로 열리는 진짜 화면이 없다 — app 폴더의 모든 화면이 /demo/… 또는 /dashboard로 간다', async () => {
+    session(null, false)
+    expect(SCREENS.length).toBeGreaterThan(40)
+    for (const path of SCREENS) {
+      const response = await middleware(visit(path))
+      expect(isNext(response), path).toBe(false)
+      const to = rewriteOf(response)
+      if (to === null) expect(response.headers.get('location'), path).toBe(`${ORIGIN}/dashboard`)
+      else expect(to, path).toBe(`${ORIGIN}/demo${path}`)
+    }
+  })
+
+  it('AC-14001.6: 체험 쿠키로 /api/가 하나도 열리지 않는다 — 모든 서버 경로의 응답이 쿠키 없는 사람과 똑같다', async () => {
+    session(null, false)
+    expect(APIS.length).toBeGreaterThan(10)
+    for (const path of [...APIS, '/api', '/api/no-such', '/api/ai/report?x=1', '/%61pi/ai/report']) {
+      for (const method of ['GET', 'POST']) {
+        const ask = (cookie: string) => middleware(new NextRequest(`${ORIGIN}${path}`, { method, headers: { cookie } }))
+        const [withCookie, without] = [await ask('ssk_demo=1'), await ask('')]
+        // 안쪽으로 넘기는 요청 쿠키 글(x-middleware-request-cookie)만 보낸 그대로 다르다
+        const answer = (response: NextResponse) => [...response.headers].filter(([name]) => name !== 'x-middleware-request-cookie')
+        expect(answer(withCookie), path).toEqual(answer(without))
+        expect(withCookie.status, path).toBe(without.status)
+        expect(rewriteOf(withCookie), path).toBeNull()
+        // 처음부터 공개인 모으기 경로(CRON_SECRET이 지킨다) 하나 말고는 모두 /login
+        if (path !== '/api/ai/notices/collect') expect(withCookie.headers.get('location'), path).toBe(`${ORIGIN}/login`)
+      }
+    }
+  })
+
+  it('AC-14001.6: 진짜 화면 · 서버 경로 · 문지기 파일은 체험을 알지 못한다(쿠키 이름 · lib/demo를 읽지 않는다)', () => {
+    const files = [
+      ...['(app)', '(mediai)', '(onboarding)', 'api'].flatMap((dir) =>
+        readdirSync(join(APP, dir), { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name))
+          .map((entry) => join(entry.parentPath, entry.name)),
+      ),
+      ...['auth/gate.ts', 'auth/guard.server.ts', 'auth/hospital.server.ts', 'auth/tabAccess.server.ts', 'supabase/server.ts', 'supabase/middleware.ts'].map(
+        (file) => join(process.cwd(), 'src/lib', file),
+      ),
+    ]
+    expect(files.length).toBeGreaterThan(60)
+    for (const file of files) expect(readFileSync(file, 'utf8'), file).not.toMatch(/ssk_demo|DEMO_COOKIE|lib\/demo|components\/demo/)
+  })
+
+  it.each(['/login', '/login?error=1', '/signup', '/pending', '/admin', '/location', '/consulting/work', '/mediai/computer', '/demo', '/demo/stats'])(
+    'AC-14001.3: 체험 + %s → /dashboard로 보낸다(쿼리는 버린다)',
+    async (path) => {
+      session(null, false)
+      const response = await middleware(visit(path))
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+    },
+  )
+
+  it('AC-14001.3: 체험이 아닌 사람이 /demo/…를 바로 열면 /login, 로그인했으면 /dashboard', async () => {
+    session(null, false)
+    expect((await middleware(visit('/demo/stats', ''))).headers.get('location')).toBe(`${ORIGIN}/login`)
+    session('user-1', false)
+    expect((await middleware(visit('/demo/stats', ''))).headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+  })
+
+  it.each(['/', '/auth/callback?code=abc', '/staff/staff-template.xlsx', '/poster/fonts/Pretendard-Bold.subset.woff2'])(
+    'AC-14001.3: 체험 + %s 는 그대로 준다',
+    async (path) => {
+      session(null, false)
+      const response = await middleware(visit(path))
+      expect(isNext(response)).toBe(true)
+      expect(response.headers.get('location')).toBeNull()
+      expect(rewriteOf(response)).toBeNull()
+    },
+  )
+
+  it.each(['', 'ssk_demo=', 'ssk_demo=0', 'ssk_demo=11', 'ssk_demo=true', 'x_ssk_demo=1', 'ssk_view=1'])(
+    'AC-14001.6: 쿠키가 없거나 값이 1이 아니면(%j) 지금처럼 /login으로 간다',
+    async (cookie) => {
+      session(null, false)
+      for (const path of ['/dashboard', '/claim/sam', '/staff/staff-template.xlsx']) {
+        const response = await middleware(visit(path, cookie))
+        expect(response.status).toBe(307)
+        expect(response.headers.get('location')).toBe(`${ORIGIN}/login`)
+      }
+    },
+  )
+
+  describe('AC-14001.4 로그인한 브라우저에 남은 체험 쿠키', () => {
+    // 브라우저처럼 응답의 Set-Cookie를 담고 Location을 따라간다(지난 날짜 · Max-Age=0이면 지운다). 멈추지 않으면 던진다
+    async function browse(start: string, userId: string | null, cookies: Record<string, string>) {
+      const jar = new Map(Object.entries(cookies))
+      const trail: string[] = []
+      let url = new URL(start, ORIGIN)
+      for (let step = 0; step < 6; step++) {
+        session(userId, false)
+        const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
+        const response = await middleware(new NextRequest(url, { headers: { cookie } }))
+        for (const text of response.headers.getSetCookie()) {
+          const [name, value] = text.split(';')[0]!.split('=') as [string, string]
+          if (/Max-Age=0|Expires=Thu, 01 Jan 1970/.test(text)) jar.delete(name)
+          else jar.set(name, value)
+        }
+        const location = response.headers.get('location')
+        if (location === null) return { trail, response, jar }
+        url = new URL(location, url)
+        trail.push(url.href)
+      }
+      throw new Error(`멈추지 않고 되풀이한다: ${trail.join(' → ')}`)
+    }
+
+    it('AC-14001.4: 쿠키를 지우고 같은 주소(쿼리까지)로 307 — 그려 주지 않는다', async () => {
+      session('user-1', false)
+      const response = await middleware(visit('/stats?tab=sales'))
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toBe(`${ORIGIN}/stats?tab=sales`)
+      expect(rewriteOf(response)).toBeNull()
+      const [cleared, ...rest] = response.headers.getSetCookie()
+      expect(rest).toEqual([])
+      expect(cleared).toMatch(/^ssk_demo=; Path=\/;/)
+      for (const part of [/Max-Age=0/, /Expires=Thu, 01 Jan 1970 00:00:00 GMT/, /Secure/, /SameSite=lax/i]) expect(cleared).toMatch(part)
+    })
+
+    it.each([
+      ['/dashboard', ['/dashboard']],
+      ['/stats?tab=sales', ['/stats?tab=sales']],
+      ['/', ['/']],
+      ['/login', ['/login', '/dashboard']],
+      ['/demo/stats', ['/demo/stats', '/dashboard']],
+      ['/auth/callback?code=abc', ['/auth/callback?code=abc']],
+      ['/api/ai/report', ['/api/ai/report']],
+    ])('AC-14001.4: %s 을 열면 쿠키가 사라진 뒤 진짜 화면에서 멈춘다(되풀이 없음)', async (start, steps) => {
+      const { trail, response, jar } = await browse(start, 'user-1', { [COOKIE]: 'old', ssk_demo: '1' })
+      expect(trail).toEqual(steps.map((path) => `${ORIGIN}${path}`))
+      expect(isNext(response)).toBe(true)
+      expect([...jar.keys()]).toEqual([COOKIE])
+    })
+
+    it('AC-14001.4: 체험 · 쿠키 없는 사람도 어느 주소에서든 몇 걸음 안에 멈춘다(되풀이 없음)', async () => {
+      for (const path of [...SCREENS, ...APIS, '/', '/login', '/demo', '/demo/x', '//evil.example/x']) {
+        for (const cookies of [{ ssk_demo: '1' }, {}] as Record<string, string>[]) {
+          const { trail } = await browse(path, null, cookies)
+          expect(trail.length, path).toBeLessThanOrEqual(2)
+        }
+      }
+    })
+  })
+
+  it.each([
+    ['바꿔 그리기', null, '/dashboard'],
+    ['막힌 주소', null, '/admin'],
+    ['쿠키 지우기', 'user-1', '/dashboard'],
+    ['정적 파일', null, '/staff/staff-template.xlsx'],
+  ])('AC-14001.3·AC-14001.4: %s 응답에도 새 세션 쿠키와 캐시 금지 머리가 실린다(안 실으면 세션이 끊긴다)', async (_name, userId, path) => {
+    session(userId)
+    const response = await middleware(visit(path, `${COOKIE}=old; ssk_demo=1`))
+    const line = response.headers.getSetCookie().find((text) => text.startsWith(`${COOKIE}=`))
+    expect(line).toMatch(/^sb-abcd-auth-token=new; Path=\/; .*Max-Age=400/)
+    expect(response.headers.get('Cache-Control')).toBe(NO_STORE)
+    expect(response.headers.get('Expires')).toBe('0')
+    expect(response.headers.get('Pragma')).toBe('no-cache')
+  })
+
+  it('AC-14001.4: 체험 화면 응답은 브라우저가 담아 두지 않는다(로그인한 뒤 [뒤로]로 같은 주소의 가짜 화면이 나오지 않게)', async () => {
+    session(null, false)
+    expect((await middleware(visit('/dashboard'))).headers.get('Cache-Control')).toBe('private, no-store')
+  })
+
+  it('AC-14001.4: 열린 리디렉트가 없다 — //evil 같은 주소 · 돌아갈 주소 쿼리로도 이 사이트를 벗어나지 않는다', async () => {
+    const paths = ['//evil.example/x', '///evil.example', '/\\evil.example', '/\\/evil.example', '/dashboard?next=https://evil.example', '/login?next=//evil.example', '/demo//evil.example', '/@evil.example']
+    for (const [userId, cookie] of [['user-1', 'ssk_demo=1'], ['user-1', ''], [null, 'ssk_demo=1'], [null, '']] as const) {
+      for (const path of paths) {
+        session(userId, false)
+        const response = await middleware(visit(path, cookie))
+        const to = response.headers.get('location') ?? rewriteOf(response)
+        if (to === null) continue
+        expect(new URL(to).origin, `${path} → ${to}`).toBe(ORIGIN)
+        // Next는 같은 사이트 Location에서 사이트 이름을 떼고 보낸다(getRelativeURL) → 뗀 글도 이 사이트로 읽혀야 한다
+        expect(new URL(getRelativeURL(to, `${ORIGIN}${path}`), ORIGIN).origin, `${path} → ${to}`).toBe(ORIGIN)
+      }
+    }
   })
 })

@@ -1,24 +1,52 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { decideRoute } from '@/lib/auth/gate'
+import { DEMO_COOKIE, isDemoCookie } from '@/lib/demo/mode'
+import { decideDemo, DEMO_COOKIE_GONE, samePath } from '@/lib/demo/route'
 import { updateSession } from '@/lib/supabase/middleware'
+
+// 새 응답을 만들면 updateSession이 정한 세션 쿠키와 캐시 금지 헤더를 옮긴다(안 옮기면 세션이 끊긴다)
+function carry(from: NextResponse, to: NextResponse): NextResponse {
+  for (const cookie of from.cookies.getAll()) to.cookies.set(cookie)
+  for (const name of ['Cache-Control', 'Expires', 'Pragma']) {
+    const value = from.headers.get(name)
+    if (value !== null) to.headers.set(name, value)
+  }
+  return to
+}
 
 // 세션 새로 고침 + 로그인 여부만 본다. 병원 상태는 DB를 읽지 않고 'unknown'으로 두고 페이지 guard가 정한다.
 // 열쇠가 없으면 supabaseEnv가 던진다 — 그대로 둔다(열쇠 없이 앱을 열 수 없다)
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { response, userId } = await updateSession(request)
-  // 경로만 넘긴다(쿼리 없이). '/login?error=1'도 '/login'으로 본다
-  const to = decideRoute({ path: request.nextUrl.pathname, signedIn: userId !== null, hospital: 'unknown', isAdmin: false })
-  if (to === null) return response
+  const path = request.nextUrl.pathname
+  const signedIn = userId !== null
 
-  // to는 gate가 정한 고정 경로뿐이라 같은 origin으로만 간다.
-  // 새 응답을 만들면 updateSession이 정한 세션 쿠키와 캐시 금지 헤더를 옮긴다(안 옮기면 세션이 끊긴다)
-  const redirect = NextResponse.redirect(new URL(to, request.url))
-  for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie)
-  for (const name of ['Cache-Control', 'Expires', 'Pragma']) {
-    const value = response.headers.get(name)
-    if (value !== null) redirect.headers.set(name, value)
+  // 체험판(specs/demo)을 먼저 본다. 체험과 상관없으면(none) 아래 지금 문지기가 정한다 — 진짜 화면과 /api/는 체험 쿠키로 열리지 않는다
+  const demo = decideDemo({ path, signedIn, demo: isDemoCookie(request.cookies.get(DEMO_COOKIE)?.value) })
+  if (demo.kind === 'pass') return response
+  if (demo.kind === 'redirect') return carry(response, NextResponse.redirect(new URL(demo.to, request.url)))
+  if (demo.kind === 'drop') {
+    // 로그인한 사람에게 남은 체험 쿠키: 지우고 같은 주소(쿼리까지)를 다시 연다. 다음 요청에는 쿠키가 없어 되풀이하지 않는다
+    const here = request.nextUrl.clone()
+    here.pathname = samePath(path)
+    const again = carry(response, NextResponse.redirect(here))
+    again.cookies.set(DEMO_COOKIE_GONE)
+    return again
   }
-  return redirect
+  if (demo.kind === 'rewrite') {
+    // 주소는 그대로 두고 체험용 화면 나무(/demo/…)를 그린다. 브라우저가 담아 두면 로그인한 뒤 [뒤로]로 같은 주소의 가짜 화면이 나온다 → no-store
+    const tree = request.nextUrl.clone()
+    tree.pathname = demo.to
+    const shown = NextResponse.rewrite(tree, { request })
+    shown.headers.set('Cache-Control', 'private, no-store')
+    return carry(response, shown)
+  }
+
+  // 경로만 넘긴다(쿼리 없이). '/login?error=1'도 '/login'으로 본다
+  const to = decideRoute({ path, signedIn, hospital: 'unknown', isAdmin: false })
+  if (to === null) return response
+  // to는 gate가 정한 고정 경로뿐이라 같은 origin으로만 간다
+  return carry(response, NextResponse.redirect(new URL(to, request.url)))
 }
 
 export const config = {

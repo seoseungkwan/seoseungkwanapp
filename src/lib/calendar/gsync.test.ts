@@ -446,3 +446,74 @@ describe('AC-9501.4 decideEvent — 제목이 바뀌어 시행자 없는 충격�
     expect(p).toMatchObject({ gHow: { staff: 'none' } })
   })
 })
+
+describe('AC-14303.3 꺼짐: 구글에서 옮긴 예약의 변경 표시', () => {
+  const OFF: SyncCtx = { ...CTX, send: false }
+  const patchOf = (over: Partial<GEvent>, row: Partial<GAppt> = {}, ctx: SyncCtx = OFF) => {
+    const d = decideEvent(ev({ updated: T('06:00'), ...over }), mapped(row), ctx)
+    if (d.do !== 'update') throw new Error(`고치기가 아님 ${d.do}`)
+    return d.patch
+  }
+  const MOVED = { start: '2026-11-26T11:00', end: '2026-11-26T11:30' }
+
+  it('AC-14303.3: 옮기면 변경을 붙이되 구글 색을 칠할 것은 적지 않는다(켜짐이면 적음)', () => {
+    expect(patchOf(MOVED)).toMatchObject({ start: 660, gMoved: true })
+    expect(patchOf(MOVED)).not.toHaveProperty('gWait')
+    expect(patchOf(MOVED, {}, CTX)).toMatchObject({ gMoved: true, gWait: 'color' })
+  })
+
+  it('AC-14303.3: 옮긴 자리 그대로면 구글에서 다른 것을 고쳐도 변경이 남는다(켜짐은 구글 색으로 정하므로 풀린다)', () => {
+    const row = { start: 660, origDay: '2026-11-26', origStart: 600, gMoved: true }
+    const edit = { ...MOVED, summary: '1234 홍길동 도수 30분 (원)' }
+    expect(patchOf(edit, row)).not.toHaveProperty('gMoved')
+    expect(patchOf(edit, row, CTX)).toMatchObject({ gMoved: false })
+  })
+
+  it('AC-14303.3: 처음 자리로 되돌리면 풀리고, 옮긴 적 없는 예약은 고쳐도 변경이 아니다', () => {
+    expect(patchOf({}, { start: 660, origDay: '2026-11-26', origStart: 600, gMoved: true })).toMatchObject({ start: 600, gMoved: false })
+    expect(patchOf({ summary: '1234 홍길동 도수 30분 (원)' })).not.toHaveProperty('gMoved')
+  })
+})
+
+describe('AC-14303.1 꺼짐: 웹앱에서 고친 칸도 구글 제목대로 되돌린다', () => {
+  const OFF: SyncCtx = { ...CTX, send: false }
+  const MOVED: Partial<GEvent> = { updated: T('06:00'), start: '2026-11-26T11:00', end: '2026-11-26T11:30' }
+  const patchOf = (row: Partial<GAppt>, event: Partial<GEvent> = {}, ctx: SyncCtx = OFF) => {
+    const d = decideEvent(ev({ ...MOVED, ...event }), mapped(row), ctx)
+    if (d.do !== 'update') throw new Error(`고치기가 아님 ${d.do}`)
+    return d.patch
+  }
+  // 웹앱에서 이름·시행자·메모를 고친 줄(구글 제목 g_title은 앞 그대로)
+  const EDITED: Partial<GAppt> = { name: '홍길순', chart: '9999', staffId: 'won', staffName: '박지원', staffMark: '원', memo: '어깨', gKeepTitle: false }
+
+  it('AC-14303.1: 구글에서 시간만 옮겨도 이름·차트번호·시행자·메모가 구글 제목대로 돌아온다(켜짐이면 시간만)', () => {
+    expect(patchOf(EDITED)).toMatchObject({ start: 660, name: '홍길동', chart: '1234', staffId: 'ho', staffName: '정호연', staffMark: '호', memo: '', gKeepTitle: true })
+    const on = patchOf(EDITED, {}, CTX)
+    expect(on).toMatchObject({ start: 660 })
+    for (const key of ['name', 'chart', 'staffId', 'memo', 'gKeepTitle']) expect(on).not.toHaveProperty(key)
+  })
+
+  it('AC-14303.1: 웹앱에서 고치지 않은 예약은 전처럼 시간·색만 — 웹앱이 적은 제목 그대로인 것, 구글 제목을 두던 것(골라 넣은 시행자)', () => {
+    const same = patchOf({})
+    for (const key of ['name', 'chart', 'staffId', 'kindId', 'memo', 'gKeepTitle', 'gNote']) expect(same).not.toHaveProperty(key)
+    // 시행자 글이 없는 구글 제목에 사람이 시행자를 골라 넣은 예약
+    const picked = patchOf({ gTitle: '1234 홍길동 도수 30분', gKeepTitle: true, gFrom: 'pull' }, { summary: '1234 홍길동 도수 30분' })
+    for (const key of ['staffId', 'staffName', 'gNote']) expect(picked).not.toHaveProperty(key)
+  })
+
+  it('AC-14303.1: 구글 제목을 알아보지 못하면 칸을 그대로 두고 덮인 줄 글도 없다', () => {
+    const patch = patchOf({ ...EDITED, gTitle: '원장님 회의' }, { summary: '원장님 회의' })
+    for (const key of ['name', 'staffId', 'gNote', 'gTitle']) expect(patch).not.toHaveProperty(key)
+    expect(patch).toMatchObject({ start: 660 })
+  })
+
+  it('AC-14303.1: 보낼 것이 남아 있고 웹앱에서 더 나중에 고쳤어도 구글이 이긴다(켜짐이면 웹앱이 이김)', () => {
+    const later: Partial<GAppt> = { gWait: 'move', gWaitAt: T('07:00'), start: 900 }
+    expect(decideEvent(ev(MOVED), mapped(later), OFF)).toMatchObject({ do: 'update', wins: 'google', patch: { start: 660, gWait: null } })
+    expect(decideEvent(ev(MOVED), mapped(later), CTX)).toMatchObject({ do: 'update', wins: 'web' })
+  })
+
+  it('AC-14303.1: 웹앱에서 취소한 예약도 구글에서 고치면 취소가 풀린다(구글 색이 취소 색이 아님)', () => {
+    expect(patchOf({ status: 'cancel' })).toMatchObject({ status: 'auto', start: 660 })
+  })
+})

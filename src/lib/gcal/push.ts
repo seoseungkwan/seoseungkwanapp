@@ -14,6 +14,8 @@ import { localStamp, maskText, type GcalDeps, type GcalParts } from './deps'
 // 웹앱 → 구글 보내기(spec google-link REQ-8526, design.md 12-2). 저장이 g_wait(·g_wait_at)를 적은 뒤 보낸다.
 // 보낸 뒤 g_wait는 보낼 때 읽은 g_wait_at 글자가 그대로일 때만 비운다(그 사이 또 고쳤으면 남겨 다음에 또 보낸다).
 // 이은 날 0시 전 예약·지움 줄·off 날은 구글에 보내지 않고 버린다(AC-8526.7). 도착은 맞춤 방법이 'title'일 때만 제목 앞 글로
+// 맞춤 방법 send가 거짓(구글에서 받아 오기만, gcal-send REQ-14302)이면 모든 것을 같은 길로 버린다: 구글을 부르지 않고 보낼 것만 비운다.
+// 구글 쓰기(put·off·remove·dropDay)는 모두 여기 Sender를 지나고 연결은 보낼 때마다 다시 읽으므로, 다른 PC에서 꺼도 다음 보내기부터 멈춘다
 
 const TITLE_MAX = 200
 const MEMO_WINDOW_DAYS = 62 // 여러 날 종일 메모의 다른 날 줄을 찾는 앞뒤 날 수
@@ -31,6 +33,11 @@ class Sender {
     readonly deps: GcalDeps,
     readonly link: Linked,
   ) {}
+
+  /** 보내지 않고 버릴 날: 이은 날 앞이거나 구글에 적지 않기로 함 */
+  private drops(day: string) {
+    return !this.link.rules.send || before(day, this.link.linkedOn)
+  }
 
   async loadParts() {
     this.parts ??= await this.deps.store.loadParts()
@@ -71,7 +78,7 @@ class Sender {
   async appt(row: CalAppt): Promise<PushOutcome> {
     const { store } = this.deps
     if (row.gWait === null || row.gWaitAt === null) return { ok: true, did: 'none' }
-    if (before(row.day, this.link.linkedOn)) {
+    if (this.drops(row.day)) {
       await store.markApptSent(row.id, {}, row.gWaitAt)
       return { ok: true, did: 'dropped' }
     }
@@ -103,10 +110,10 @@ class Sender {
     return { ok: true, did: done ? 'sent' : 'again' }
   }
 
-  /** 지움 줄 하나: 이은 날 전이면 버림, 메모는 같은 일정의 다른 날 줄이 남았으면 그날만 뗀다 */
+  /** 지움 줄 하나: 이은 날 전이거나 구글에 적지 않으면 버림, 메모는 같은 일정의 다른 날 줄이 남았으면 그날만 뗀다 */
   async remove(gEventId: string, day: string, kind: 'appt' | 'memo'): Promise<boolean> {
     const { store } = this.deps
-    if (before(day, this.link.linkedOn)) {
+    if (this.drops(day)) {
       await store.dropDelete(gEventId, day)
       return false
     }
@@ -125,7 +132,7 @@ class Sender {
   /** 그날 off 줄: 웹앱이 맡는 사람의 하루 종일 'off' 줄로 제목을 만들어(목록 밖 이름은 남김) 같으면 wait만 풀고, 다르면 off로 보낸다 */
   async offDay(day: string, off: GcalOffDay | null): Promise<PushOutcome> {
     const { store } = this.deps
-    if (before(day, this.link.linkedOn)) {
+    if (this.drops(day)) {
       if (off?.wait) await store.saveOffDay({ day, gEventId: off.gEventId, gTitle: off.gTitle, gUpdated: off.gUpdated, wait: false }, off.waitAt)
       return { ok: true, did: 'dropped' }
     }
@@ -163,6 +170,10 @@ class Sender {
   async memo(row: CalAllDay): Promise<boolean> {
     const { store } = this.deps
     if (!row.gEventId || !row.gWaitAt || !row.memo) return false
+    if (this.drops(row.day)) {
+      await store.markMemoSent(row.id, row.gWaitAt)
+      return false
+    }
     const near = await store.listAllDay(addDays(row.day, -MEMO_WINDOW_DAYS), addDays(row.day, MEMO_WINDOW_DAYS))
     const siblings = near.filter((r) => r.type === 'memo' && r.gEventId === row.gEventId && r.id !== row.id)
     const fields: Record<string, unknown> = { summary: row.memo }
@@ -247,7 +258,7 @@ export async function pushWaiting(deps: GcalDeps): Promise<PushAllResult> {
 export async function queueColorChange(deps: GcalDeps, beforeCtx: PaintCtx, afterCtx: PaintCtx): Promise<{ queued: number } & PushAllResult> {
   try {
     const link = await linked(deps)
-    if (!link) return { queued: 0, ok: true, sent: 0 }
+    if (!link || !link.rules.send) return { queued: 0, ok: true, sent: 0 }
     const today = todayInKorea(deps.now())
     const from = compareYmd(today, link.linkedOn) > 0 ? today : link.linkedOn
     const appts = await deps.store.listAppts(from, addMonthsToDay(today, 24))

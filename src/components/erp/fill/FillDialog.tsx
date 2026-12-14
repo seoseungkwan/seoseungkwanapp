@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { useDemo } from '@/components/demo/useDemo'
 import { keepTabInside, useEscape, useReturnFocus } from '@/components/library/dialogBits'
 import { look } from '@/components/library/look'
 import { isErrorCode } from '@/lib/errors'
@@ -11,7 +12,7 @@ import { dayHead } from '@/lib/erp/text'
 import type { ErpList, HelperGate } from '@/types/erp'
 import type { ErrorCode } from '@/types/errors'
 import { planOf, type FillPlan } from './plan'
-import { FILL_TITLE, LOOKING, NO_HELPER, OPENED, STILL_COPY, STOPPED } from './texts'
+import { FILL_TITLE, LOOKING, NO_HELPER, OPENED, OPENED_DEMO, STILL_COPY, STOPPED } from './texts'
 import { useErpFill, type ErpFillCall } from './useErpFill'
 
 // [ERP에 채우기] 창(specs/erp-tab REQ-11414, 승인 시안 docs/mockups/erp-tab/index.html fill-web). 확인 → [ERP 열기] → 연 뒤, 또는 도우미 안내.
@@ -39,6 +40,7 @@ const SMALL = 'text-small text-ink-2'
 const STRONG = 'font-semibold text-ink'
 
 export function FillDialog({ list, hospital, gate, helloError, call, onRetry, onClose }: FillDialogProps) {
+  const demo = useDemo()
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   const main = useRef<HTMLButtonElement>(null)
@@ -84,16 +86,18 @@ export function FillDialog({ list, hospital, gate, helloError, call, onRetry, on
   let actions: ReactNode[]
 
   switch (view) {
-    case 'opened':
-      title = OPENED.title
+    case 'opened': {
+      const told = demo ? OPENED_DEMO : OPENED
+      title = told.title
       body = (
         <>
-          <p className={BIG}>{OPENED.text}</p>
-          <p className={SMALL}>{OPENED.tail}</p>
+          <p className={BIG}>{told.text}</p>
+          <p className={SMALL}>{told.tail}</p>
         </>
       )
       actions = [close(true)]
       break
+    }
     case 'long':
     case 'none':
       body = <p className={BIG}>{STOPPED[view]}</p>

@@ -150,6 +150,23 @@ describe('AC-8525.1 받기 간격 · 한 탭만', () => {
   })
 })
 
+describe('AC-14302.3 맞춤을 이끌지 않는 탭도 켜고 끈 것을 따른다', () => {
+  it('AC-14302.3: 다른 탭이 잠금을 쥐고 있어도 1분마다 상태를 다시 읽는다 — 구글은 부르지 않고 이끌지도 않는다', async () => {
+    const { app, mem, deps, locks, doc } = rig({ rules: { ...DEFAULT_GCAL_RULES, send: false } })
+    locks.held.add('ssk-gcal') // 같은 PC의 다른 탭
+    stops.push(startGcalLoop(deps, { locks, doc }))
+    await gcalIdle()
+    expect(getGcalStatus()).toMatchObject({ linked: true, send: false })
+    mem.db.link.rules = { ...DEFAULT_GCAL_RULES, send: true } // 다른 탭이나 다른 PC에서 켬
+    await tick()
+    expect(getGcalStatus().send).toBe(true)
+    mem.db.link.rules = { ...DEFAULT_GCAL_RULES, send: false }
+    await tick()
+    expect(getGcalStatus().send).toBe(false)
+    expect(app.store.calls).toEqual([])
+  })
+})
+
 describe('AC-8526.4 못 보낸 것은 1분마다 다시', () => {
   it('AC-8526.4: 받기 간격과 따로 1분마다 못 보낸 것을 보내고, 실패하면 다음 1분에 다시 한다', async () => {
     const { app, mem, deps, locks, doc } = rig()
