@@ -182,6 +182,7 @@ export function sampleData(): CashData {
     recipes: sampleRecipes(),
     items: sampleItems(),
     groups: sampleGroups(),
+    cares: [],
     goal: 30,
   }
 }

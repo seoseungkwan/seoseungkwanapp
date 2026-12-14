@@ -26,7 +26,7 @@ function setup({ fixed = sampleData().fixed, month = '2026-11' }: { fixed?: Cash
   function Host() {
     const [data, setData] = useState({ ...sampleData(), fixed })
     const book: Cashbook = {
-      state: 'ready', data, reload: () => undefined, saveLine: none, deleteLine: none, toggleSkip: none, saveRecipe: none, saveGoal: none, // prettier-ignore
+      state: 'ready', data, reload: () => undefined, saveLine: none, deleteLine: none, toggleSkip: none, saveRecipe: none, saveCares: none, saveGoal: none, // prettier-ignore
       async saveFixed(input, id) {
         const result = await saveFixed(input, id)
         const row = { ...input, id: id ?? 'new' }

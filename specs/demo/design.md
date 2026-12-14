@@ -78,7 +78,7 @@ export type DemoPack = {
 - 청구 메모 확인 화면의 그 단추만 `useDemo()`가 참이면 `disabled`이고 곁에 `체험판에서는 비트에 넣지 않아요.`. 다른 청구 동작은 그대로.
 
 ## 9. 문서
-- `docs/ADR.md` ADR-085(체험판은 따로 만든 나무 · 통로 바꿔 끼우기 · 왜 로그인 우회가 아닌가), `docs/ARCHITECTURE.md` 폴더 줄, `docs/UI_GUIDE.md` 로그인 단추 한 줄.
+- `docs/ADR.md` ADR-086(체험판은 따로 만든 나무 · 통로 바꿔 끼우기 · 왜 로그인 우회가 아닌가), `docs/ARCHITECTURE.md` 폴더 줄, `docs/UI_GUIDE.md` 로그인 단추 한 줄.
 - `CLAUDE.md`는 고치지 않는다: 체험판은 환자 자료 · 서버 경로 · 인증 규칙을 하나도 풀지 않아 예외가 아니다(수입지출 ADR-084도 예외 줄이 없다). 새 탭을 더할 때 체험 화면 표도 더하라는 말은 `screens.test.tsx`가 떨어지며 알린다.
 
 ## 결정과 트레이드오프

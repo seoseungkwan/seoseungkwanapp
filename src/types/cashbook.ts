@@ -9,6 +9,7 @@ export const CASH_OWN_NAME_MAX = 40 // 직접 적은 재료 이름
 export const CASH_PRICE_MAX = 100_000_000
 export const CASH_USES_MAX = 50 // 치료 하나에 적는 재료 수
 export const CASH_STEPS_MAX = 120
+export const CASH_CARE_CODES_MAX = 1000 // 치료 하나에 세는 처방 수(통계 치료 묶음과 같다)
 export const CASH_GOAL_DEFAULT = 30
 
 export type CashKind = 'in' | 'out'
@@ -29,12 +30,15 @@ export type CashReceipt = { id: string; day: string; vendor: string | null; mate
 export type CashSpend = { id: string; day: string; kind: 'cash' | 'card' | 'etc' | 'parking'; memo: string; amount: number }
 export type CashItem = { id: string; name: string; unit: string; price: number | null; hidden: boolean }
 export type CashGroup = { id: string; name: string; codes: string[]; sortOrder: number }
-export type CashCode = { code: string; count: number; amount: number | null }
+/** name = 통계에 저장된 처방 이름. 모르면 없다 */
+export type CashCode = { code: string; count: number; amount: number | null; name?: string }
+/** 치료별 재료비에서 바꾼 치료. id = 통계 묶음 id면 그 묶음을 덮고, 아니면 여기서 추가한 치료다. null = 통계 묶음 그대로(pay null = 처방 금액대로). hidden = 표에서 지움 */
+export type CashCare = { id: string; name: string | null; codes: string[] | null; pay: number | null; hidden: boolean }
 export type CashData = {
   from: string; to: string // 읽은 첫 달 · 끝 달
   days: CashDay[]; pay: CashPay[]; receipts: CashReceipt[]; spends: CashSpend[]
   fixed: CashFixed[]; lines: CashLine[]; skips: CashSkip[]; recipes: CashRecipe[]
-  items: CashItem[]; groups: CashGroup[]; goal: number
+  items: CashItem[]; groups: CashGroup[]; cares: CashCare[]; goal: number
 }
 export type CashSource = 'sales' | 'staff' | 'inv' | 'sunap' | 'fixed' | 'own'
 /** key: sales:날 · pay:달 · inv:입고id · inv:입고id:office · sunap:지출id · fix:항목id · own:줄id. 뺀 줄 표는 (달, key) */
@@ -51,7 +55,8 @@ export type MonthSum = {
   ratio: number | null // 0.1% 단위 정수(버림)
 }
 export type CareRow = {
-  groupId: string; name: string; count: number; amount: number; amountMissing: boolean
+  /** pay = 직접 적은 1건 받는 돈(없으면 null). 있으면 amount = pay × count이다. codes = 세는 처방 */
+  groupId: string; name: string; codes: string[]; pay: number | null; count: number; amount: number; amountMissing: boolean
   uses: CashUse[] | null; one: number | null; priceMissing: boolean
   cost: number | null; ratio: number | null; over: boolean; rest: number | null
 }
@@ -65,6 +70,7 @@ export type Cashbook = {
   saveFixed(input: CashFixedInput, id?: string): Promise<SaveResult>; deleteFixed(id: string): Promise<SaveResult>
   toggleSkip(skip: CashSkip, on: boolean): Promise<SaveResult>
   saveRecipe(recipe: CashRecipe): Promise<SaveResult>; saveGoal(goal: number): Promise<SaveResult>
+  saveCares(cares: CashCare[]): Promise<SaveResult>
 }
 export type CashView = 'home' | 'book' | 'fixed' | 'care'
 /** 화면 아래 가운데 쪽지 */

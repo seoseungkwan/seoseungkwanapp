@@ -103,7 +103,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 // 떨어졌을 때 보이는 글: 다른 일로 새 탭 · 새 값을 더한 사람이 무엇을 할지 바로 알게 한다
-const HOW = '새 화면을 더했으면 체험 화면 표(src/components/demo/screens.tsx)와 자료 묶음도 더하세요(탭 이름은 paths.ts, docs/ADR.md ADR-085)'
+const HOW = '새 화면을 더했으면 체험 화면 표(src/components/demo/screens.tsx)와 자료 묶음도 더하세요(탭 이름은 paths.ts, docs/ADR.md ADR-086)'
 
 describe('AC-14002.1: 체험 화면 표 = 로그인한 원장의 화면', () => {
   it('AC-14002.1: app/(app)의 화면이 관리자 화면 · 없는 주소만 빼고 하나도 빠짐없이 표에 있고, 표에만 있는 주소는 없다', () => {
