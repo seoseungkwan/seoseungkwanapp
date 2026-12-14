@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수입지출 탭 시안</title>
+<!-- 수입지출(/cashbook) 클릭 시안. 상태는 ?s= : home · dec · book · fixed · mat · recipe · empty. 숫자는 모두 지어낸 예시, 환자 정보 없음 -->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+/* 앱 토큰(src/app/globals.css :root) */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  --elev: 0 1px 2px rgb(17 24 39 / 6%), 0 6px 16px rgb(17 24 39 / 10%);
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, 'D2Coding', ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+svg { flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.nw { white-space: nowrap; }
+
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mhead .ex { margin-left: 6px; padding: 1px 7px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 600; }
+.mdesc { font-size: 13px; color: var(--muted); }
+.seglinks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.seglinks a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seglinks a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.seglinks .cap { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.mnote { font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mark-new { outline: 2px dashed #F59E0B; outline-offset: -3px; }
+
+/* 앱 틀(AppShell · TabBar) — 넓은 화면(data-wide-page)이라 1024px 이상은 1280 제한을 푼다 */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; background: var(--surface); }
+.tabsbar { position: relative; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tabs-in { max-width: 1280px; margin: 0 auto; display: flex; }
+.tabs { display: flex; min-width: 0; flex: 1; padding: 0 24px; overflow-x: auto; scrollbar-width: thin; }
+.tabs > :first-child { margin-left: -12px; }
+.tabs a, .more { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; flex: none; border: 0; background: none; border-radius: var(--r); }
+.tabs a:hover, .more:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.tabs a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.morewrap { position: relative; display: flex; flex: none; margin-right: 12px; }
+.badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 2px; padding: 0 4px; border-radius: var(--r); background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; font-weight: 600; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+main > * { min-width: 0; }
+
+/* 단추(ds.button) · 단추 묶음(ds.segment) · 칩(ds.chip) */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; text-decoration: none; transition: background-color .15s; }
+.btn:hover:not(:disabled) { background: var(--canvas); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .4; }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; border-radius: var(--r); text-decoration: none; }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.segg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.segg a, .segg button { height: 30px; padding: 0 12px; display: inline-flex; align-items: center; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; text-decoration: none; }
+.segg > :first-child { border-left: 0; }
+.segg a:hover, .segg button:hover { background: var(--canvas); }
+.segg [aria-pressed="true"], .segg [aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; flex: none; }
+.chip.neutral { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+.chip.warning { background: var(--warning-soft); color: var(--warning); }
+.chip.positive { background: var(--positive-soft); color: var(--positive); }
+
+/* 쪽 머리 */
+.phead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.phead h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+.phead .sub { margin-top: 2px; color: var(--ink-2); }
+.src { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.src svg { color: var(--muted); }
+
+/* 안내 띠 · 안내 상자 */
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-radius: var(--r); background: var(--warning-soft); color: var(--ink); }
+.band .t { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 420px; min-width: 0; }
+.band .t svg { margin-top: 3px; color: var(--warning); }
+.band b { font-weight: 600; }
+.band p + p { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.info { display: flex; gap: 8px; max-width: 720px; padding: 12px 16px; border-radius: var(--r); background: var(--accent-soft); color: var(--ink); }
+.info > svg { margin-top: 3px; color: var(--accent-strong); }
+.info b { font-weight: 600; }
+.info .s { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.info .acts { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+
+/* ───────── 수입지출 ───────── */
+.help { font-size: 13px; line-height: 20px; color: var(--muted); }
+.btn svg, .more svg { flex: none; }
+main { gap: 24px; }
+.monthpick { display: inline-flex; align-items: center; gap: 4px; }
+.monthpick b { min-width: 112px; text-align: center; font-size: 16px; line-height: 24px; font-weight: 600; }
+.monthpick .btn { width: 36px; padding: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.kpis.k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpi { padding: 16px 24px; border-left: 1px solid var(--line); min-width: 0; }
+.kpi:first-child { padding-left: 0; border-left: 0; }
+.kpi .n { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink-2); }
+.kpi .v { margin-top: 4px; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.kpi .v small { margin-left: 2px; font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.kpi .d > span, .kpi .d { word-break: keep-all; } .kpi .d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.up, .down { font-weight: 500; white-space: nowrap; }
+.good { color: var(--positive); } .bad { color: var(--negative); }
+.cols { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 48px; }
+.sec h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.sec .h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
+.sec .h p { font-size: 13px; line-height: 20px; color: var(--muted); }
+.rule { border-top: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+th { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; }
+td { height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--canvas); }
+th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
+.r { text-align: right; white-space: nowrap; }
+.mut { color: var(--muted); }
+td b { font-weight: 600; }
+tfoot td { border-top: 1px solid var(--line-strong); border-bottom: 0; font-weight: 600; }
+.tw { overflow-x: auto; }
+.in { display: block; position: relative; height: 8px; min-width: 96px; background: var(--canvas); border-radius: 2px; }
+.in i { position: absolute; left: 0; top: 0; bottom: 0; background: #8DB0F4; border-radius: 0 2px 2px 0; }
+.in.over i { background: var(--warning); }
+.in u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+/* 막대 그래프 */
+.legend { display: flex; gap: 16px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; }
+.c-in { background: #2563EB; } .c-out { background: #B45309; }
+.plot { position: relative; height: 220px; margin: 12px 0 0 52px; }
+.grid { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+.grid.z { background: var(--line-strong); }
+.grid span { position: absolute; right: 100%; margin-right: 8px; top: -8px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.groups { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.grp { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border: 0; padding: 0; background: none; border-radius: 0; }
+.grp:hover, .grp:focus-visible { background: rgb(37 99 235 / 5%); }
+.grp i { width: 26%; max-width: 24px; border-radius: 4px 4px 0 0; }
+.xs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 6px 0 0 52px; font-size: 12px; line-height: 16px; color: var(--muted); text-align: center; }
+.xs b { display: block; margin-top: 4px; font-weight: 600; color: var(--ink-2); }
+.xs .now { color: var(--ink); }
+.xcap { margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.tip { position: absolute; z-index: 20; min-width: 176px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--elev); font-size: 12px; line-height: 18px; pointer-events: none; text-align: left; }
+.tip b { display: block; margin-bottom: 4px; font-weight: 600; }
+.tip p { display: flex; justify-content: space-between; gap: 16px; color: var(--ink-2); }
+.tip p span { display: inline-flex; align-items: center; gap: 6px; }
+.tip p i { width: 8px; height: 8px; border-radius: 2px; }
+.line { position: relative; height: 180px; margin: 12px 0 0 36px; }
+.line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dot { position: absolute; width: 28px; height: 28px; margin: -14px; padding: 0; border: 0; background: none; border-radius: 50%; }
+.dot::after { content: ''; position: absolute; left: 9px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
+.dot span { position: absolute; left: 50%; bottom: 24px; padding: 0 2px; background: var(--surface); transform: translateX(-50%); font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.dot.now span { font-weight: 600; color: var(--ink); }
+/* 적는 줄 */
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
+.inp { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 14px; font-weight: 400; min-width: 0; }
+.inp:hover { border-color: var(--muted); } .inp:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.inp.num { text-align: right; }
+.add { display: grid; grid-template-columns: auto 148px 176px minmax(160px, 1fr) 160px auto; align-items: end; gap: 12px; padding: 16px; background: var(--canvas); border-radius: var(--r); }
+.add .segg button { height: 34px; }
+.dayrow td { height: 36px; background: var(--canvas); font-weight: 600; padding-left: 12px; }
+.dayrow:hover td { background: var(--canvas); }
+.book td:first-child { padding-left: 12px; } .book th:first-child { padding-left: 12px; } .book td:last-child, .book th:last-child { padding-right: 12px; }
+.off td { color: var(--faint); text-decoration: line-through; } .off td:last-child { text-decoration: none; }
+.new td { background: var(--accent-soft); }
+/* 재료 적는 창 */
+.veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgb(17 24 39 / 36%); }
+.dlg { width: 720px; max-width: 100%; max-height: calc(100vh - 48px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--elev); }
+.dlg > div { padding: 16px 20px; } .dlg > div + div { border-top: 1px solid var(--line); }
+.dlg h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.dlg .foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.sum { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--canvas); }
+.sum p { font-size: 12px; line-height: 16px; color: var(--muted); } .sum b { display: block; margin-top: 2px; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--ink); }
+.step { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.step:last-child { border-bottom: 0; } .step .g { flex: 1; min-width: 0; } .step .g p { font-size: 13px; line-height: 20px; color: var(--muted); } .step .g b { font-weight: 600; }
+/* 쪽지 */
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: var(--r); background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; box-shadow: var(--elev); }
+.toast b { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.toast b::before { content: '✓'; display: inline-flex; justify-content: center; align-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--positive); color: #fff; font-size: 11px; }
+.toast.bad b::before { content: '!'; background: var(--negative); }
+.toast span { color: #D1D5DB; }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <div><b>수입지출 탭 시안</b><span class="ex">예시</span> <span class="mdesc">숫자는 모두 지어낸 값이에요. 이 회색 머리와 노란 점선은 시안 표시라 만들지 않아요.</span></div>
+  <div class="seglinks" id="seg"></div>
+</div></div>
+<header class="top"><div class="top-in">
+  <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg><span>샘플정형외과의원</span></div>
+  <div class="top-r"><time>2026년 12월 14일 (월) 10:00 (KST)</time><span class="acct">계정<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span></div>
+</div></header>
+<nav class="tabsbar" aria-label="메뉴"><div class="tabs-in" id="tabs"></div></nav>
+<main id="main"></main>
+<div id="dlg"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script>
+// 수입지출 시안의 움직임. 숫자는 모두 지어낸 예시이고, 합계와 비율은 아래에서 셈한다(손으로 적은 합계 없음)
+(() => {
+'use strict'
+const $ = (q, el = document) => el.querySelector(q)
+const $$ = (q, el = document) => [...el.querySelectorAll(q)]
+const S = new URLSearchParams(location.search).get('s') || 'home'
+const won = (n) => n.toLocaleString('ko-KR')
+const floor1 = (x) => (Math.floor(x * 10 + 1e-7) / 10).toFixed(1)
+const pct = (a, b) => `${floor1((a / b) * 100)}%`
+const short = (n) => { // 1억 5,320만
+  const m = Math.floor(Math.abs(n) / 10000)
+  const e = Math.floor(m / 10000)
+  const r = m % 10000
+  return (n < 0 ? '−' : '') + (e ? `${e}억${r ? ' ' + won(r) + '만' : ''}` : `${won(r)}만`)
+}
+const M = 1_000_000
+
+const STATES = [['home', '한눈에'], ['dec', '이번 달(진행 중)'], ['book', '장부'], ['fixed', '달마다 나가는 돈'], ['mat', '치료별 재료비'], ['recipe', '재료 적는 창'], ['empty', '처음 열기']]
+$('#seg').innerHTML = '<span class="cap">화면 고르기</span>' + STATES.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === S}">${t}</a>`).join('')
+const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', '컨설팅']
+$('#tabs').innerHTML = `<div class="tabs">${TABS.map((t) => `<a href="#" ${t === '수입지출' ? 'aria-current="page" class="mark-new"' : ''}>${t}</a>`).join('')}</div><div class="morewrap"><button class="more" type="button">더보기</button></div>`
+
+/* ───────── 예시 숫자 ───────── */
+const MONTHS = [6, 7, 8, 9, 10, 11, 12]
+const INCOME = {
+  non: [88.2, 90.45, 86.1, 92.3, 97.1, 98.6, 43.8],
+  copay: [50.1, 51.2, 49.8, 51.9, 54.2, 53.4, 23.9],
+  insurer: [57.9, 59, 57.1, 60.2, 62.3, 61.5, 27.6],
+  other: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+}
+const COST = [
+  ['staff', '직원 급여', '직원 탭', [60.2, 60.2, 61.1, 61.1, 62.4, 62.4, null]],
+  ['doctor', '원장님 급여', '달마다', [30, 30, 30, 30, 30, 30, 30]],
+  ['mat', '재료비', '재고 탭', [21.9, 24.3, 20.7, 24.6, 23.9, 25.62, 9.84]],
+  ['rent', '월세', '달마다', [14, 14, 14, 14, 14, 14, 14]],
+  ['tax', '세금 · 4대보험', '달마다', [8.6, 8.6, 8.7, 8.7, 8.9, 8.9, 8.9]],
+  ['lease', '장비 리스', '달마다', [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5]],
+  ['ad', '광고비', '직접 적음', [3, 3, 4.5, 4.5, 4.5, 4.5, 4.5]],
+  ['mgmt', '관리비', '달마다', [2.9, 3.4, 3.6, 3.1, 2.95, 3.2, 3.2]],
+  ['out', '청소 · 세무 외주비', '달마다', [2.15, 2.15, 2.15, 2.15, 2.15, 2.15, 2.15]],
+  ['interest', '이자', '달마다', [1.93, 1.91, 1.9, 1.88, 1.86, 1.85, 1.84]],
+  ['misc', '자잘한 지출', '수납일지', [0.94, 1.21, 0.88, 1.05, 1.3, 1.12, 0.46]],
+]
+const w = (x) => (x === null ? null : Math.round(x * M))
+const at = (i) => {
+  const inc = Object.fromEntries(Object.entries(INCOME).map(([k, v]) => [k, w(v[i])]))
+  const sales = inc.non + inc.copay + inc.insurer
+  const costs = COST.map(([k, name, from, v]) => ({ k, name, from, won: w(v[i]), prev: i ? w(v[i - 1]) : null }))
+  if (MONTHS[i] === 11) for (const [, lines] of BOOK) for (const [kind, item, , sum, from, flag] of lines) {
+    const add = flag === 'off' ? -sum : from === '직접' && flag !== undefined ? sum : 0
+    if (!add) continue
+    if (kind === 'in') { inc.other += add; continue }
+    const row = costs.find((c) => c.name === item)
+    if (row) row.won += add
+    else costs.push({ k: item, name: item, from: '직접 적음', won: add, prev: 0 })
+  }
+  const out = costs.reduce((s, c) => s + (c.won ?? 0), 0)
+  const total = sales + inc.other
+  return { i, m: MONTHS[i], inc, sales, total, costs, out, left: total - out, mat: costs.find((c) => c.k === 'mat').won, known: costs.every((c) => c.won !== null) }
+}
+
+const ITEMS = { // 재고 탭 단가(예시)
+  hyal: ['관절 주사약', '개', 18250], coll: ['콜라겐 주사제', '개', 54000], anes: ['국소마취제 앰플', '개', 1200], cont: ['조영제', '개', 3000], syr: ['주사기 · 바늘', '개', 650],
+  glove: ['멸균 장갑', '켤레', 900], prep: ['소독 세트', '개', 1600], cover: ['초음파 젤 · 덮개', '개', 1600], gel: ['충격파 젤', '회', 350], swab: ['알코올솜', '장', 200], fluid: ['수액제', '병', 9800], line: ['수액줄', '개', 3200], tape: ['고정 반창고', '장', 950],
+}
+const CARE = [
+  { k: 'regen', name: '콜라겐 주사', n: 96, won: 14.4 * M, uses: { coll: 1, cont: 1, anes: 1, syr: 2, glove: 1, prep: 1 } },
+  { k: 'joint', name: '관절 주사', n: 310, won: 24.8 * M, uses: { hyal: 1, syr: 1, glove: 1, prep: 1 } },
+  { k: 'iv', name: '수액', n: 120, won: 8.4 * M, uses: { fluid: 1, line: 1, swab: 1, syr: 1, tape: 1 } },
+  { k: 'block', name: '신경차단 주사', n: 420, won: 37.8 * M, uses: { cont: 2, anes: 2, syr: 2, glove: 1, prep: 1, swab: 2 } },
+  { k: 'sono', name: '초음파 유도 주사', n: 380, won: 26.6 * M, uses: { anes: 1, syr: 1, glove: 1, prep: 1, cover: 1 } },
+  { k: 'eswt', name: '체외충격파', n: 700, won: 49 * M, uses: { gel: 1 } },
+  { k: 'manual', name: '도수치료', n: 250, won: 25 * M, uses: {} },
+  { k: 'cast', name: '깁스', n: 41, won: 3.28 * M, uses: null },
+]
+const unit = (uses) => Object.entries(uses).reduce((s, [k, n]) => s + ITEMS[k][2] * n, 0)
+let goal = 30
+const careRows = () => CARE.map((c) => (c.uses ? { ...c, one: unit(c.uses), cost: unit(c.uses) * c.n } : { ...c, one: null, cost: null }))
+
+/* ───────── 조각 ───────── */
+const delta = (now, prev, upIsBad, m) => {
+  const d = now - prev
+  if (d === 0) return `<span class="mut">${m}월과 같아요</span>`
+  const good = upIsBad ? d < 0 : d > 0
+  return `<span class="${good ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${short(Math.abs(d))}원</span> <span class="mut">${m}월보다</span>`
+}
+let month = S === 'dec' ? 6 : 5
+let page = { home: 'home', dec: 'home', book: 'book', fixed: 'fixed', mat: 'mat', recipe: 'mat', empty: 'home' }[S] || 'home'
+const MENU = [['home', '한눈에'], ['book', '장부'], ['fixed', '달마다 나가는 돈'], ['mat', '치료별 재료비']]
+const head = () => `
+  <div class="phead"><div><h1>수입지출</h1><p class="sub">의원에 들어온 돈과 나간 돈, 남은 돈을 달마다 봐요.</p></div>
+    <div class="right"><span class="monthpick"><button class="btn" data-m="-1" aria-label="앞 달" ${month < 1 ? 'disabled' : ''}>◀</button><b>2026년 ${MONTHS[month]}월</b><button class="btn" data-m="1" aria-label="다음 달" ${month > 5 ? 'disabled' : ''}>▶</button></span><button class="btn" data-xls>엑셀로 받기</button></div></div>
+  <div><div class="segg" role="group" aria-label="수입지출 안쪽 메뉴">${MENU.map(([k, t]) => `<button type="button" data-p="${k}" aria-pressed="${k === page}">${t}</button>`).join('')}</div></div>`
+
+/* ───────── 한눈에 ───────── */
+function home() {
+  const a = at(month)
+  const p = month ? at(month - 1) : null
+  const cut = a.m === 12
+  const ratioGap = p ? Number(floor1((a.mat / a.sales) * 100)) - Number(floor1((p.mat / p.sales) * 100)) : 0
+  const band = cut ? `<div class="band"><div class="t"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.5v4M8 11v.5"/></svg><div><p><b>12월은 아직 안 끝났어요.</b> 12월 13일까지 들어온 매출이에요.</p><p>직원 급여가 아직 없어서 남은 돈은 셈하지 않았어요. 직원 탭에서 12월 급여를 적으면 저절로 들어와요.</p></div></div><a class="btn sm" href="#">급여 적으러 가기</a></div>` : ''
+  const kpis = `<section class="kpis" aria-label="${a.m}월 숫자">
+    <div class="kpi"><p class="n">들어온 돈</p><p class="v">${short(a.total)}<small>원</small></p><p class="d">${cut ? '12월 13일까지' : delta(a.total, p.total, false, p.m)}</p></div>
+    <div class="kpi"><p class="n">나간 돈</p><p class="v">${short(a.out)}<small>원</small></p><p class="d">${cut ? '직원 급여 빼고' : delta(a.out, p.out, true, p.m)}</p></div>
+    <div class="kpi"><p class="n">남은 돈</p><p class="v">${a.known ? `${short(a.left)}<small>원</small>` : '–'}</p><p class="d">${a.known ? `들어온 돈의 ${pct(a.left, a.total)} · ${delta(a.left, p.left, false, p.m)}` : '급여를 적으면 보여요'}</p></div>
+    <div class="kpi"><p class="n">재료비 비율</p><p class="v">${floor1((a.mat / a.sales) * 100)}<small>%</small></p><p class="d">${cut ? '12월 13일까지' : `<span class="${ratioGap > 0 ? 'bad' : 'good'}">${ratioGap > 0 ? '▲' : '▼'} ${Math.abs(ratioGap).toFixed(1)}%p</span> <span class="mut">${p.m}월보다</span>`}</p></div>
+  </section>`
+  const rows = [...a.costs].sort((x, y) => (y.won ?? -1) - (x.won ?? -1))
+  const max = rows[0].won
+  const spent = `<section class="sec"><div class="h"><h2>어디에 썼나</h2><p>많이 쓴 차례</p></div><table>
+    <thead><tr><th>항목</th><th></th><th class="r">금액(원)</th><th class="r">매출에서</th><th class="r">${p ? p.m + '월보다' : ''}</th></tr></thead>
+    <tbody>${rows.map((c) => {
+      const d = c.won === null || cut ? null : c.won - c.prev
+      return `<tr><td>${c.k === 'mat' ? `<b>${c.name}</b>` : c.name}</td><td style="width:22%"><span class="in"><i style="width:${c.won === null ? 0 : (c.won / max) * 100}%"></i></span></td><td class="r">${c.won === null ? '<span class="mut">아직 없음</span>' : won(c.won)}</td><td class="r mut">${c.won === null ? '–' : pct(c.won, a.sales)}</td><td class="r">${d === null ? '<span class="mut">–</span>' : d === 0 ? '<span class="mut">같음</span>' : `<span class="${d > 0 ? 'bad' : 'good'}">${d > 0 ? '▲' : '▼'} ${short(Math.abs(d))}</span>`}</td></tr>`
+    }).join('')}</tbody><tfoot><tr><td>합계</td><td></td><td class="r">${won(a.out)}</td><td class="r">${pct(a.out, a.sales)}</td><td></td></tr></tfoot></table></section>`
+
+  const six = MONTHS.slice(0, 6).map((_, i) => at(i))
+  const TOP = 250 * M
+  const ticks = [0, 50, 100, 150, 200, 250]
+  const bars = `<section class="sec"><div class="h"><h2>달마다 들어온 돈과 나간 돈</h2><div class="legend"><span><i class="c-in"></i>들어온 돈</span><span><i class="c-out"></i>나간 돈</span></div></div>
+    <div class="plot" id="bars">${ticks.map((t) => `<div class="grid ${t ? '' : 'z'}" style="bottom:${(t * M / TOP) * 100}%"><span>${t ? short(t * M) : 0}</span></div>`).join('')}
+      <div class="groups">${six.map((x) => `<button type="button" class="grp" data-i="${x.i}" aria-label="${x.m}월 들어온 돈 ${short(x.total)}원, 나간 돈 ${short(x.out)}원, 남은 돈 ${short(x.left)}원"><i class="c-in" style="height:${(x.total / TOP) * 100}%"></i><i class="c-out" style="height:${(x.out / TOP) * 100}%"></i></button>`).join('')}</div></div>
+    <div class="xs">${six.map((x) => `<span class="${x.i === month ? 'now' : ''}">${x.m}월<b>${short(x.left)}</b></span>`).join('')}</div><p class="xcap">달 아래 숫자는 남은 돈(원)이에요.</p>
+    <div class="h rule" style="margin-top:24px;padding-top:20px"><h2>${a.m}월에 들어온 돈</h2></div>
+    <table><tbody>${[['비급여', a.inc.non], ['환자가 낸 급여 진료비', a.inc.copay], ['공단에서 받을 돈', a.inc.insurer], ['그 밖의 수입', a.inc.other]].map(([n, v]) => `<tr><td>${n}</td><td class="r">${won(v)}</td><td class="r mut" style="width:72px">${pct(v, a.total)}</td></tr>`).join('')}</tbody></table></section>`
+
+  const CAP = 16
+  const X = (i) => ((i + 0.5) / 6) * 100
+  const Y = (x) => 100 - (x / CAP) * 100
+  const rt = six.map((x) => (x.mat / x.sales) * 100)
+  const line = `<section class="sec"><div class="h"><h2>재료비 비율</h2><p>재료비 ÷ 매출. 100원 벌 때 재료에 쓴 돈이에요.</p></div>
+    <div class="line">${[0, 4, 8, 12, 16].map((t) => `<div class="grid ${t ? '' : 'z'}" style="top:${Y(t)}%"><span>${t}%</span></div>`).join('')}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="#2563EB" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${rt.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}"/></svg>
+      ${rt.map((v, i) => `<button type="button" class="dot ${i === month ? 'now' : ''}" data-r="${i}" style="left:${X(i)}%;top:${Y(v)}%" aria-label="${MONTHS[i]}월 재료비 비율 ${floor1(v)}%"><span>${floor1(v)}%</span></button>`).join('')}</div>
+    <div class="xs" style="margin-left:36px">${MONTHS.slice(0, 6).map((m, i) => `<span class="${i === month ? 'now' : ''}">${m}월</span>`).join('')}</div></section>`
+  const top = careRows().filter((c) => c.cost).map((c) => ({ ...c, r: (c.cost / c.won) * 100 })).sort((x, y) => y.r - x.r).slice(0, 4)
+  const tops = `<section class="sec"><div class="h"><h2>재료비 비율이 높은 치료</h2><button class="tbtn" data-p="mat">모두 보기</button></div><table>
+    <thead><tr><th>치료</th><th class="r">1건 재료값(원)</th><th class="r">비율</th><th></th></tr></thead>
+    <tbody>${top.map((c) => `<tr><td>${c.name}</td><td class="r">${won(c.one)}</td><td class="r"><b>${floor1(c.r)}%</b></td><td class="r" style="width:84px">${c.r > goal ? '<span class="chip warning">목표 넘음</span>' : '<span class="mut">괜찮아요</span>'}</td></tr>`).join('')}</tbody></table></section>`
+  return `${band}${kpis}<div class="cols">${spent}${bars}</div><div class="cols rule" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-top:24px">${line}${tops}</div>`
+}
+
+/* ───────── 장부 ───────── */
+const BOOK = [
+  ['11/30 (월)', [['in', '매출', '그날 진료 매출', 9_120_000, '통계'], ['out', '월세', '11월 월세', 14_000_000, '달마다'], ['out', '자잘한 지출', '생수 · 종이컵', 38_000, '수납일지']]],
+  ['11/28 (토)', [['in', '매출', '그날 진료 매출', 7_460_000, '통계'], ['out', '광고비', '지역 광고 11월분', 4_500_000, '직접']]],
+  ['11/27 (금)', [['in', '매출', '그날 진료 매출', 8_350_000, '통계'], ['out', '재료비', '예시약품 외 6줄 · 거래명세서', 5_480_000, '재고'], ['out', '재료비', '약값 현금으로 냄', 120_000, '수납일지']]],
+  ['11/26 (목)', [['in', '매출', '그날 진료 매출', 8_910_000, '통계'], ['in', '그 밖의 수입', '자판기 수수료', 500_000, '직접'], ['out', '자잘한 지출', '주차 지원', 24_000, '수납일지']]],
+  ['11/25 (수)', [['in', '매출', '그날 진료 매출', 8_040_000, '통계'], ['out', '직원 급여', '11월 급여 14명', 62_400_000, '직원'], ['out', '장비 리스', '체외충격파 · 초음파', 6_500_000, '달마다']]],
+]
+let filter = 'all'
+const FROM = { 통계: '매출에서', 재고: '재고 탭에서', 수납일지: '수납일지에서', 직원: '직원 탭에서', 달마다: '달마다 나가는 돈' }
+function book() {
+  const a = at(month)
+  let key = 0
+  const body = BOOK.map(([day, lines]) => {
+    const shown = lines.map((l) => ({ l, id: key++ })).filter(({ l }) => filter === 'all' || l[0] === filter || (filter === 'mine' && l[4] === '직접'))
+    if (!shown.length) return ''
+    return `<tr class="dayrow"><td colspan="6">${day}</td></tr>` + shown.map(({ l }) => {
+      const [kind, item, text, sum, from, flag] = l
+      return `<tr class="${flag || ''}"><td>${item}</td><td>${text}</td><td class="r">${kind === 'in' ? won(sum) : ''}</td><td class="r">${kind === 'out' ? won(sum) : ''}</td><td>${from === '직접' ? '<span class="chip accent">직접 적음</span>' : `<span class="mut">${FROM[from]}</span>`}</td><td class="r">${from === '직접' ? '<button class="tbtn" data-t="고치는 창이 떠요">고치기</button>' : `${from === '통계' ? '' : `<button class="tbtn" data-off="${BOOK.findIndex((b) => b[1] === lines)},${lines.indexOf(l)}">${flag === 'off' ? '다시 넣기' : '빼기'}</button>`}`}</td></tr>`
+    }).join('')
+  }).join('')
+  return `<form class="add" id="add"><div class="field"><span>구분</span><span class="segg"><button type="button" data-kind="out" aria-pressed="true">나간 돈</button><button type="button" data-kind="in" aria-pressed="false">들어온 돈</button></span></div>
+      <label class="field">날짜<input class="inp" type="date" value="2026-11-30"></label>
+      <label class="field">항목<select class="inp" id="item"></select></label>
+      <label class="field">내용<input class="inp" id="text" maxlength="50" placeholder="예: 에어컨 수리" autocomplete="off"></label>
+      <label class="field">금액(원)<input class="inp num" id="sum" inputmode="numeric" placeholder="0" autocomplete="off"></label>
+      <button class="btn primary" type="submit">넣기</button></form>
+    <div class="bar"><div class="segg" role="group" aria-label="볼 줄">${[['all', '모두'], ['in', '들어온 돈'], ['out', '나간 돈'], ['mine', '직접 적은 것']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${t}</button>`).join('')}</div>
+      <p>${a.m}월 들어온 돈 <b style="font-weight:600">${won(a.total)}원</b> · 나간 돈 <b style="font-weight:600">${won(a.out)}원</b></p></div>
+    <div class="tw"><table class="book"><thead><tr><th style="width:18%">항목</th><th>내용</th><th class="r">들어온 돈</th><th class="r">나간 돈</th><th>어디서 왔나</th><th></th></tr></thead><tbody>${body || '<tr><td colspan="6" class="mut">보일 줄이 없어요.</td></tr>'}</tbody></table></div>
+    <div class="bar"><p class="help">같은 돈이 두 번 들어왔으면 한쪽을 [빼기]로 빼요. 원래 탭의 기록은 그대로 남아요.</p><button class="btn sm" data-t="11월 앞부분이 이어서 보여요">11월 앞부분 더 보기</button></div>`
+}
+
+/* ───────── 달마다 나가는 돈 ───────── */
+const FIXED = [['월세', 14_000_000, '말일', '2026년 6월', ''], ['원장님 급여', 30_000_000, '25일', '2026년 6월', ''], ['세금 · 4대보험', 8_900_000, '10일', '2026년 10월', '세무사 안내 금액'], ['장비 리스', 6_500_000, '25일', '2026년 6월', '체외충격파 · 초음파, 2028년 5월까지'], ['관리비', 3_200_000, '말일', '2026년 11월', '달마다 달라서 고쳐 적음'], ['청소 · 세무 외주비', 2_150_000, '말일', '2026년 6월', ''], ['이자', 1_850_000, '20일', '2026년 11월', '']]
+function fixed() {
+  const sum = FIXED.reduce((s, f) => s + f[1], 0)
+  const auto = [['매출', '통계에 저장된 날마다 매출', '날마다'], ['직원 급여', '직원 탭 [급여]에 적은 금액 + 병원 부담분', '급여를 저장하면'], ['재료비', '재고 탭에서 넣은 거래명세서 금액', '입고를 저장하면'], ['자잘한 지출', '수납일지에 적은 그날 지출', '날마다']]
+  return `<div class="cols"><section class="sec"><div class="h"><div><h2>달마다 나가는 돈</h2><p>한 번 적어 두면 매달 저절로 장부에 들어가요. 금액이 바뀌면 그 달부터 바꿔요.</p></div><button class="btn sm" data-t="적는 줄이 하나 생겨요">항목 더하기</button></div>
+    <table><thead><tr><th>항목</th><th class="r">한 달 금액(원)</th><th>나가는 날</th><th>언제부터</th><th>메모</th><th></th></tr></thead><tbody>${FIXED.map((f) => `<tr><td>${f[0]}</td><td class="r">${won(f[1])}</td><td>${f[2]}</td><td class="mut">${f[3]}</td><td class="mut">${f[4]}</td><td class="r"><button class="tbtn" data-t="금액과 시작하는 달을 고쳐요">고치기</button></td></tr>`).join('')}</tbody><tfoot><tr><td>합계</td><td class="r">${won(sum)}</td><td colspan="4"></td></tr></tfoot></table></section>
+    <section class="sec"><div class="h"><div><h2>저절로 들어오는 것</h2><p>다른 탭에 이미 적은 돈은 다시 적지 않아요.</p></div></div>${auto.map(([n, t, d]) => `<div class="step"><div class="g"><b>${n}</b><p>${t}</p></div><span class="mut">${d}</span></div>`).join('')}</section></div>`
+}
+
+/* ───────── 치료별 재료비 ───────── */
+function mat() {
+  const a = at(5)
+  const rows = careRows()
+  const used = rows.reduce((s, c) => s + (c.cost ?? 0), 0)
+  const gap = a.mat - used
+  const MAX = 50
+  return `<section class="kpis k3"><div class="kpi"><p class="n">11월에 산 재료비</p><p class="v">${short(a.mat)}<small>원</small></p><p class="d">재고 탭 거래명세서 합계</p></div>
+    <div class="kpi"><p class="n">치료에 들어간 재료값</p><p class="v">${short(used)}<small>원</small></p><p class="d">치료 건수 × 1건 재료값</p></div>
+    <div class="kpi"><p class="n">치료로 설명 안 되는 돈</p><p class="v">${short(gap)}<small>원</small></p><p class="d">재고로 남았거나, 재료를 안 적은 치료거나, 새는 돈이에요</p></div></section>
+    <section class="sec"><div class="h"><div><h2>치료마다 재료비 비율</h2><p>비율이 높을수록 재료에 돈이 많이 들어요. 막대의 검은 선이 목표예요.</p></div><label class="right" style="font-size:13px">목표 <input class="inp num" id="goal" style="width:64px;height:32px" inputmode="numeric" value="${goal}" aria-label="목표 비율"> % 아래</label></div>
+    <div class="tw"><table><thead><tr><th>치료</th><th class="r">건수</th><th class="r">받은 돈(원)</th><th class="r">1건 재료값(원)</th><th class="r">재료비(원)</th><th style="width:20%">비율</th><th></th><th class="r">재료 빼고 남는 돈(원)</th><th></th></tr></thead>
+    <tbody>${rows.map((c) => {
+      if (c.cost === null) return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td colspan="5" class="mut" style="text-align:center">들어가는 재료를 아직 안 적었어요</td><td class="r"><button class="btn sm" data-care="${c.k}">재료 적기</button></td></tr>`
+      const r = (c.cost / c.won) * 100
+      const over = r > goal
+      return `<tr><td>${c.name}</td><td class="r">${won(c.n)}</td><td class="r">${won(c.won)}</td><td class="r">${c.one ? won(c.one) : '재료 없음'}</td><td class="r">${won(c.cost)}</td><td><span class="in ${over ? 'over' : ''}"><i style="width:${Math.min(100, (r / MAX) * 100)}%"></i><u style="left:${Math.min(100, (goal / MAX) * 100)}%"></u></span></td><td class="r"><b>${floor1(r)}%</b>${over ? ' <span class="chip warning">목표 넘음</span>' : ''}</td><td class="r">${won(c.won - c.cost)}</td><td class="r"><button class="tbtn" data-care="${c.k}">재료 고치기</button></td></tr>`
+    }).join('')}</tbody></table></div>
+    <p class="help" style="margin-top:12px">남는 돈은 재료비만 뺀 값이에요. 급여와 월세는 들어 있지 않아요.</p></section>`
+}
+
+/* ───────── 재료 적는 창 ───────── */
+function recipe(k) {
+  const c = CARE.find((x) => x.k === k)
+  const uses = { ...(c.uses || {}) }
+  const draw = () => {
+    const one = unit(uses)
+    const r = (one * c.n / c.won) * 100
+    $('#dlg').innerHTML = `<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><div><h2 id="dt">${c.name} 1건에 들어가는 재료</h2><p class="mut" style="font-size:13px">단가는 재고 탭에 적힌 값이에요. 거래명세서 단가가 바뀌면 여기도 저절로 바뀌어요.</p></div>
+      <div class="sum"><p>1건 받는 돈<b>${won(Math.floor(c.won / c.n))}원</b></p><p>1건 재료값<b>${won(one)}원</b></p><p>재료비 비율<b>${floor1(r)}%</b></p><p>목표<b>${goal}% 아래</b></p></div>
+      <div><table><thead><tr><th>재료</th><th class="r">단가(원)</th><th class="r">쓰는 수</th><th class="r">값(원)</th><th></th></tr></thead><tbody>${Object.entries(uses).map(([i, n]) => `<tr><td>${ITEMS[i][0]}</td><td class="r">${won(ITEMS[i][2])}</td><td class="r"><input class="inp num" style="width:64px;height:32px" data-n="${i}" inputmode="numeric" value="${n}" aria-label="${ITEMS[i][0]} 쓰는 수"> ${ITEMS[i][1]}</td><td class="r">${won(ITEMS[i][2] * n)}</td><td class="r"><button class="tbtn" data-del="${i}">빼기</button></td></tr>`).join('') || '<tr><td colspan="5" class="mut">아래에서 재료를 골라 넣어요.</td></tr>'}</tbody></table>
+      <div class="right" style="margin-top:12px"><select class="inp" id="pick" aria-label="재고에서 고르기"><option value="">재고에서 고르기</option>${Object.keys(ITEMS).filter((i) => !(i in uses)).map((i) => `<option value="${i}">${ITEMS[i][0]} · ${won(ITEMS[i][2])}원</option>`).join('')}</select></div></div>
+      <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" data-save>저장</button></div></div></div>`
+    $$('[data-n]').forEach((el) => el.addEventListener('change', () => { uses[el.dataset.n] = Math.max(1, Math.min(99, Number.parseInt(el.value, 10) || 1)); draw() }))
+    $$('[data-del]').forEach((el) => el.addEventListener('click', () => { delete uses[el.dataset.del]; draw() }))
+    $('#pick').addEventListener('change', (e) => { if (e.target.value) { uses[e.target.value] = 1; draw() } })
+    $('[data-close]').addEventListener('click', close)
+    $('[data-save]').addEventListener('click', () => { c.uses = { ...uses }; close(); draw2(); toast('저장했어요') })
+  }
+  const close = () => { $('#dlg').innerHTML = '' }
+  draw()
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#dlg').innerHTML = '' })
+
+/* ───────── 처음 열기 ───────── */
+function empty() {
+  const done = '<span class="chip positive">들어와 있어요</span>'
+  return `<div class="cols"><section class="sec"><div class="h"><div><h2>세 가지만 하면 다 보여요</h2><p>매출과 급여는 이미 웹앱에 있어서 다시 적지 않아도 돼요.</p></div></div>
+    ${[['매출', '통계에 저장된 날마다 매출을 써요', done], ['직원 급여', '직원 탭에 적은 11월 급여를 써요', done], ['1. 달마다 나가는 돈 적기', '월세 · 관리비 · 리스 · 이자처럼 매달 나가는 돈이에요. 한 번만 적어요', '<button class="btn sm primary" data-p="fixed">적기</button>'], ['2. 재료비 넣기', '재고 탭에서 거래명세서 사진을 올리면 재료비로 들어와요', '<a class="btn sm" href="#">재고 탭으로</a>'], ['3. 치료마다 들어가는 재료 적기', '치료별 재료비 비율을 볼 때만 필요해요. 나중에 해도 돼요', '<button class="btn sm" data-p="mat">적기</button>']].map(([n, t, b]) => `<div class="step"><div class="g"><b>${n}</b><p>${t}</p></div>${b}</div>`).join('')}</section>
+    <section class="sec"><div class="h"><h2>적고 나면 이렇게 보여요</h2></div><ul style="display:grid;gap:8px;font-size:14px"><li>달마다 들어온 돈, 나간 돈, 남은 돈</li><li>어디에 많이 썼는지, 지난달보다 늘었는지</li><li>재료비가 매출의 몇 %인지</li><li>치료마다 재료값을 빼면 얼마 남는지</li></ul></section></div>`
+}
+
+/* ───────── 그리기 ───────── */
+let first = S === 'empty'
+let timer = 0
+function toast(t) { const el = $('#toast'); el.innerHTML = `<b>${t}</b>`; el.hidden = false; clearTimeout(timer); timer = setTimeout(() => { el.hidden = true }, 1800) }
+function tip(host, x, html) { $('.tip')?.remove(); const t = document.createElement('div'); t.className = 'tip'; t.innerHTML = html; host.append(t); const left = Math.max(0, Math.min(host.clientWidth - t.offsetWidth, x - t.offsetWidth / 2)); t.style.left = `${left}px`; t.style.top = '4px' }
+const ITEM_NAMES = { out: [...COST.map((c) => c[1]), '수리 · 집기', '그 밖의 지출'], in: ['그 밖의 수입', '이자 수입', '임대 수입'] }
+function draw2() {
+  $('#main').innerHTML = head() + (first && page === 'home' ? empty() : { home, book, fixed, mat }[page]())
+  $$('[data-p]').forEach((b) => b.addEventListener('click', () => { page = b.dataset.p; if (page !== 'home') month = 5; if (page !== 'home') first = first && page !== 'mat' ? first : false; draw2(); scrollTo(0, 0) }))
+  $$('[data-m]').forEach((b) => b.addEventListener('click', () => { if (page !== 'home') { toast('시안은 11월만 그렸어요'); return } month = Math.max(0, Math.min(6, month + Number(b.dataset.m))); first = false; draw2() }))
+  $$('[data-t]').forEach((b) => b.addEventListener('click', () => toast(b.dataset.t)))
+  $$('[data-care]').forEach((b) => b.addEventListener('click', () => recipe(b.dataset.care)))
+  $('[data-xls]').addEventListener('click', () => toast(`수입지출_2026-${String(MONTHS[month]).padStart(2, '0')}.xlsx`))
+  $$('.grp').forEach((g) => {
+    const x = at(Number(g.dataset.i))
+    const show = () => tip($('#bars'), g.offsetLeft + g.offsetWidth / 2, `<b>2026년 ${x.m}월</b><p><span><i class="c-in"></i>들어온 돈</span>${short(x.total)}원</p><p><span><i class="c-out"></i>나간 돈</span>${short(x.out)}원</p><p><span>남은 돈</span>${short(x.left)}원</p>`)
+    g.addEventListener('mouseenter', show); g.addEventListener('focus', show)
+    g.addEventListener('mouseleave', () => $('.tip')?.remove()); g.addEventListener('blur', () => $('.tip')?.remove())
+    g.addEventListener('click', () => { month = x.i; draw2() })
+  })
+  $$('.dot').forEach((g) => {
+    const x = at(Number(g.dataset.r))
+    const show = () => tip($('.line'), g.offsetLeft, `<b>2026년 ${x.m}월</b><p><span>재료비</span>${short(x.mat)}원</p><p><span>매출</span>${short(x.sales)}원</p><p><span>비율</span>${pct(x.mat, x.sales)}</p>`)
+    g.addEventListener('mouseenter', show); g.addEventListener('focus', show)
+    g.addEventListener('mouseleave', () => $('.tip')?.remove()); g.addEventListener('blur', () => $('.tip')?.remove())
+  })
+  $('#goal')?.addEventListener('change', (e) => { goal = Math.max(1, Math.min(99, Number.parseInt(e.target.value, 10) || 30)); draw2() })
+  if (page === 'book') bookEvents()
+}
+function bookEvents() {
+  let kind = 'out'
+  const items = () => { $('#item').innerHTML = ITEM_NAMES[kind].map((n) => `<option>${n}</option>`).join('') }
+  items()
+  $$('[data-kind]').forEach((b) => b.addEventListener('click', () => { kind = b.dataset.kind; $$('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); items() }))
+  $$('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; draw2() }))
+  $$('[data-off]').forEach((b) => b.addEventListener('click', () => { const [d, l] = b.dataset.off.split(',').map(Number); const row = BOOK[d][1][l]; row[5] = row[5] === 'off' ? '' : 'off'; draw2(); toast(row[5] ? '장부에서 뺐어요' : '다시 넣었어요') }))
+  const sum = $('#sum')
+  sum.addEventListener('input', () => { const n = sum.value.replace(/\D/g, '').slice(0, 10); sum.value = n ? won(Number(n)) : '' })
+  $('#add').addEventListener('submit', (e) => {
+    e.preventDefault()
+    const n = Number(sum.value.replace(/\D/g, ''))
+    if (!n) { toast('금액을 적어 주세요'); sum.focus(); return }
+    const line = [kind, $('#item').value, '', n, '직접', 'new']
+    line[2] = $('#text').value.replace(/[<>&"]/g, '') || '–'
+    BOOK.forEach((b) => b[1].forEach((l) => { if (l[5] === 'new') l[5] = '' }))
+    BOOK[0][1].unshift(line)
+    filter = 'all'
+    draw2(); toast('장부에 넣었어요')
+  })
+}
+draw2()
+if (S === 'recipe') recipe('regen')
+})()
+</script>
+</body>
+</html>
