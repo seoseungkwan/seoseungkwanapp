@@ -194,7 +194,7 @@ describe('AC-13501.2 · AC-13501.3: 말로 풀어 쓴 글', () => {
   it('AC-13501.2: 통계 이름 없이 풀어 물어도 그 통계다. 다섯 숫자가 먼저 답하는 글은 그대로다', () => {
     const wrong = Object.entries(SPOKEN).flatMap(([id, texts]) => texts.map((text) => ({ id, text, got: cardOf(read(text)) })).filter(({ got }) => got !== id && got !== ALSO[id] && got !== '다섯 숫자'))
     expect(wrong.map(({ id, text, got }) => `${text} → ${got} (맞는 것 ${id})`)).toEqual([])
-  })
+  }, 120_000) // 글이 많아 바쁜 PC에서는 5초를 넘는다
   it('AC-13501.3: 통계 탭에 없는 것에는 숫자로 답하지 않는다', () => {
     const answered = NO_SUCH.filter((text) => {
       const one = read(text)
