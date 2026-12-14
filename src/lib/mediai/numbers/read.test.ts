@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readNumbers } from './read'
-import type { AskHospital, Metric } from './types'
+import type { AskHospital, Metric, Why } from './types'
 
 // 질문 읽기(spec mediai-numbers REQ-13401). 병원 이름은 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
 
@@ -17,10 +17,11 @@ const ALL = [A, B, C, D]
 const owner = (text: string, today = TODAY) => readNumbers(text, { today, hospitals: [MINE] })
 const admin = (text: string, hospitals = ALL, today = TODAY) => readNumbers(text, { today, hospitals })
 const ask = (hospitals: AskHospital[], metrics: Metric[], from: string, to = from) => ({ kind: 'ask', hospitals, metrics, range: { from, to } })
-const say = (text: string) => ({ kind: 'say', text })
-const cannot = (word: string) => say(`${word} 아직 답하지 못해요. 지금은 내원 · 신환 · 90일초진 · 재진 · 매출만 답해요. 나머지는 통계 탭에서 봐 주세요.`)
-const WHEN = say('언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
-const WHICH = say('어느 병원인지 함께 적어 다시 물어봐 주세요.')
+/** why = 통계 묻기(mediai-stats)가 이어받아도 되는지 가르는 까닭. 날짜 문제가 기본이다 */
+const say = (text: string, why: Why = 'day') => ({ kind: 'say', text, why })
+const cannot = (word: string) => say(`${word} 아직 답하지 못해요. 지금은 내원 · 신환 · 90일초진 · 재진 · 매출만 답해요. 나머지는 통계 탭에서 봐 주세요.`, 'cannot')
+const WHEN = say('언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?', 'when')
+const WHICH = say('어느 병원인지 함께 적어 다시 물어봐 주세요.', 'which')
 
 describe('AC-13401.1: 무엇을 물었나', () => {
   it.each<[string, Metric[], string, string?]>([
@@ -631,5 +632,17 @@ describe('AC-13401.8: 흔한 오타', () => {
     expect(admin('참케어재활의학과 어제 신환 몇 명', [A, CARE])).toEqual(ask([CARE], ['new'], '2026-12-12'))
     expect(owner('어제진료환자몇명')).toEqual(ask([MINE], ['visits'], '2026-12-12'))
     expect(owner('어제 네원장님 환자 몇 명')).toMatchObject({ kind: 'say' })
+  })
+})
+
+// 인사 뒤에 질문이 이어지면 그 질문에 답한다(spec mediai-stats AC-13501.8)
+describe('AC-13501.8: 질문 앞의 인사는 건너뛴다', () => {
+  it.each(['안녕하세요 어제 신환 몇 명이에요', '안녕 어제 신환 몇 명', '안녕! 어제 신환 몇 명', 'ㅎㅇ 어제 신환 몇 명', 'ㅎㅇㅎㅇ 어제 신환 몇 명', '하이 어제 신환 몇 명', '하이요~ 어제 신환 몇 명', '안녕하세요. 어제 신환 몇 명'])('AC-13501.8: %s', (text) => {
+    expect(readNumbers(text, { today: TODAY, hospitals: [{ id: null, name: '물금바른정형외과의원', mine: true }] })).toMatchObject({ kind: 'ask', metrics: ['new'], range: { from: '2026-12-12', to: '2026-12-12' } })
+  })
+  it('AC-13501.8: 인사처럼 보여도 병원 이름에 든 말이면 병원이다', () => {
+    expect(admin('하이 12월 3일 환자 몇 명', [{ ...A, mine: false }, { ...B, mine: true }])).toEqual(ask([{ ...A, mine: false }], ['visits'], '2026-12-03'))
+    expect(owner('하이튼튼 12월 3일 환자 몇 명')).toEqual(ask([MINE], ['visits'], '2026-12-03'))
+    expect(owner('안녕하세요')).toBeNull()
   })
 })

@@ -89,3 +89,23 @@ describe('AC-13401.10: 병원 이름 조각', () => {
     expect(namesOf([of('가의원')])).toEqual([])
   })
 })
+
+describe('AC-13501.9: 통계 말까지 견줘 고칠 때', () => {
+  const MORE = { known: ['요일별', '시간대별'], counted: ['도수'], real: ['도시'] }
+  const at = (text: string, word: string) => mend(text, [{ at: text.indexOf(word), word }], NAMES, MORE)
+
+  it('AC-13501.9: 더한 말은 주었을 때만 견준다', () => {
+    expect(at('요일뵬 매출', '요일뵬')).toEqual({ text: '요일별 매출', heard: [{ from: '요일뵬', to: '요일별' }] })
+    expect(fix('요일뵬')).toBeNull()
+  })
+  it('AC-13501.9: 두 글자 치료 말은 바로 뒤에 세는 말이 있을 때만 고친다', () => {
+    expect(at('지난달 도슈 몇 건', '도슈')?.text).toBe('지난달 도수 몇 건')
+    expect(at('도슈 10월 매출', '도슈')).toBeNull()
+    expect(at('도슈의원 몇 건', '도슈')).toBeNull()
+  })
+  it('AC-13501.9: 뒤에 병원이 붙은 글은 이름이고, 뜻이 있는 말은 고치지 않는다', () => {
+    expect(at('시간돼별의원 10월 매출', '시간돼별')).toBeNull()
+    expect(at('요일뵬병원 매출', '요일뵬')).toBeNull()
+    expect(at('도시 몇 건', '도시')).toBeNull()
+  })
+})
