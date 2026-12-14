@@ -6,13 +6,14 @@ import type { CareItem, CareKind, IncentiveEntry } from '@/types/staff'
 const KINDS_MAX = 10
 const ITEMS_MAX = 20
 const NAME_MAX = 20
+const ID_MAX = 40 // 급여 줄 검사(storage/staff.ts ITEM_ID_MAX)와 같다
 const PRICE_MAX = 100_000_000
 const BYTES_MAX = 50_000 // DB는 60,000(글자로 바꿀 때 빈칸이 조금 붙는다)
 
 const BAD_LIST = '항목 목록이 맞지 않아요. 화면을 새로 고쳐 주세요.'
 
 const isName = (name: unknown): name is string => typeof name === 'string' && name !== '' && name.trim() === name && [...name].length <= NAME_MAX
-const isId = (id: unknown): id is string => typeof id === 'string' && id !== ''
+const isId = (id: unknown): id is string => typeof id === 'string' && id !== '' && id.length <= ID_MAX
 const isRate = (rate: unknown): rate is number =>
   typeof rate === 'number' && rate >= 0 && rate <= 100 && Math.abs(rate * 100 - Math.round(rate * 100)) < 1e-6
 const isPrice = (price: unknown): price is number => typeof price === 'number' && Number.isInteger(price) && price >= 0 && price <= PRICE_MAX
