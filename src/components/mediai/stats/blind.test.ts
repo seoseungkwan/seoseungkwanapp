@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { readNumbers } from '@/lib/mediai/numbers/read'
 import type { AskHospital } from '@/lib/mediai/numbers/types'
 import { readDx } from '../dx/read'
-import firstSheet from './fixtures/blind.json'
+import asked from './fixtures/blind.json'
 import { greets, readStats } from './read'
 
 // 조리법을 모르는 사람이 쓴 질문 묶음(spec mediai-stats AC-13501.7). 틀린 통계를 맞는 것처럼 답하는 것과 메뉴얼 질문을 빼앗는 것을 잰다.
-// 시험지를 더하려면 fixtures에 같은 모양의 파일을 두고 SHEETS에 한 줄 적는다. 병원 · 원장님 이름은 모두 지어낸 것이다
+// 시험지를 더하려면 blind.json 끝에 줄마다 sheet 번호를 적어 잇고 SHEETS에 한 줄 적는다(번호가 없는 줄은 첫 시험지). 병원 · 원장님 이름은 모두 지어낸 것이다
 
 /** kind: stats = 통계(want 가운데 하나면 맞음) · manual = 메뉴얼 · unclear = 통계 탭에 없거나 하나로 못 고를 글 */
-type Row = { q: string; want: string[]; kind: string }
+type Row = { q: string; want: string[]; kind: string; sheet?: number }
 /** right = 맞은 것이 이보다 줄면 안 되는 비율 */
-const SHEETS: { name: string; rows: Row[]; right: number }[] = [{ name: '첫 시험지', rows: firstSheet, right: 0.8 }]
+const rows: Row[] = asked
+const SHEETS = [
+  { name: '첫 시험지', rows: rows.filter(({ sheet }) => sheet === undefined), right: 0.95 },
+  { name: '둘째 시험지', rows: rows.filter(({ sheet }) => sheet === 2), right: 0.9 },
+]
 
 const TODAY = '2026-12-13'
 const hospitals: AskHospital[] = [

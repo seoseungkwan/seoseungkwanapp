@@ -154,6 +154,15 @@ describe('AC-13503.3 질문 글 → 답 글', () => {
     expect(alone!.text.split('\n').slice(1, 3)).toEqual(['신환 수 (나래봄 원장님)', expect.stringMatching(/^9명/)])
   }, SLOW)
 
+  it('AC-13503.3: 이씨 원장님은 그분만의 숫자이고, 이씨가 없는 병원이면 없는 말이다. 모든 원장님 합계로 답하지 않는다', async () => {
+    const lee = JSON.parse(JSON.stringify(many).replaceAll('나래봄', '이나래')) as FakeClinic
+    const lines = await linesOf('지난달 이원장님 신환 몇 명', [lee])
+    expect(lines.slice(1, 2)).toEqual(['원장님별 신환'])
+    expect(lines.filter((line) => /^이나래: .*9명/.test(line))).toHaveLength(1)
+    expect(lines.filter((line) => /^도담결/.test(line))).toEqual([])
+    expect(await tell('지난달 이원장님 신환 몇 명')).toEqual({ text: none('이원장'), found: null })
+  }, SLOW)
+
   it('AC-13503.3: 치료 이름은 그 줄이거나 그 처방만의 숫자다', async () => {
     expect((await linesOf('지난달 충격파 몇 건')).slice(1)).toEqual(['치료 건수', '충격파: 건수 9건 · 10월보다 ▼ −10.0%'])
     const answer = createAnswer(fake([many]).reads)

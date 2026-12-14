@@ -352,7 +352,9 @@ export function strangersIn(rest: string, { known, drops, names }: Strangers): W
 const JAMO_HELLO = '(?:(?:ㅎㅇ|\\u1112\\u110B)+)'
 const HELLO = `(?:안[녕뇽냥](?:하(?:세|셔|십|시)[가-힣]{1,3})?|하이(?:요|용|염)?|헬로우?|hello|hi|방가(?:방가)?|반가워요?|반갑습니다|${JAMO_HELLO})`
 const HELLO_FIRST = new RegExp(`^\\s*(${HELLO})(?:(?<=하(?:세요|십니까))|(?![\\p{L}\\p{N}]))[\\s~!.,?^]*`, 'iu')
-const HELLO_ONLY = new RegExp(`^\\s*${HELLO}(?:[\\s~!.,?^ㅎㅋ]+(?:${HELLO})?)*$`, 'iu')
+/** 인사 사이와 뒤의 기호 · 빈칸 · ㅋㅋ. 되풀이 안에 되풀이를 두면 긴 글에서 화면이 멈추므로 사이와 끝을 따로 적는다 */
+const HELLO_GAP = '[\\s~!.,?^ㅎㅋ]'
+const HELLO_ONLY = new RegExp(`^\\s*${HELLO}(?:${HELLO_GAP}+${HELLO})*${HELLO_GAP}*$`, 'iu')
 
 /** 인사만 적은 글(AC-13501.8) */
 export const isHello = (question: string) => HELLO_ONLY.test(question)

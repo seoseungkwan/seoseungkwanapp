@@ -17,6 +17,8 @@ export const KNOWN: readonly string[] =
 const REAL: readonly string[] =
   '월마 일마 알마 맹출 환타 언제 이제 어케 어게 어데 어째 어찌 억제 아제 매일 매달 매주 매년 내일 모레 오는 오른 올래 올레 오해 학년 장년 저번날 이번날 지난날 전일 이날 그저 환불 환기 환갑 환아 한자 혼자 재직 재산 재질 재원 작은 작업 신청 신고 신구 신관 추진 촉진 자진 최대 최소 최고 최종 매진 매실 매물 대출 배출 얼음 엄마 설마 몇병 몇편 몇평 병명 병가 병환 의사 의견 직원 초등 이번 저번 다음 모두 영원 점수 접시 접종 모든 전화 수가 수납 수술 수액 수면 내진 대진 정수 항문 순환 퇴근 하부 대원 위원 요원 전치 전제 전원 별원 분원 개원 오진 소진 반문 창문 자원 이원 외원 요일 접속 검수 회원 정원 포진 이탈 깨진'.split(' ')
 const LONGEST = 8
+/** 이보다 길게 이어진 못 알아들은 말은 낱말이 아니라 견주지 않는다(같은 글자를 길게 누른 글) */
+const ENDLESS = 30
 
 /**
  * 다른 읽기(통계 묻기)가 더하는 말. counted = 이름과 헷갈리는 두 글자 말이라 바로 뒤에 세는 말(몇 건)이 올 때만 고친다 · real = 바꾸지 않는 말.
@@ -99,6 +101,7 @@ export function mend(text: string, unknown: readonly Word[], names: readonly str
   // 뒤에서부터 바꿔야 앞말의 자리가 밀리지 않는다
   for (const one of [...unknown].sort((a, b) => b.at - a.at)) {
     const { at, word } = one
+    if (word.length > ENDLESS) continue
     const typed = /^[A-Za-z]+$/.test(word) ? fromKeys(word) : null
     const slip = typed !== null ? { at: 0, from: word, to: typed } : slipOf(mended, one, names, more)
     if (slip === null) continue

@@ -8,7 +8,7 @@ import type { ItemId } from '@/types/statsBoard'
 import { ALSO, COMMON, MANUAL_TOO, NO_SUCH, NOT_STATS, SPOKEN } from './fixtures/common'
 import { greets, readStats } from './read'
 import type { StatsAsk, StatsRead } from './types'
-import { IDEAS, RECIPES } from './words'
+import { IDEAS, RECIPES, SURNAMES } from './words'
 
 // 질문 → 통계 89개 가운데 하나(spec mediai-stats REQ-13501, design.md 3절). 병원 · 원장님 이름은 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
 
@@ -202,6 +202,54 @@ describe('AC-13501.2 · AC-13501.3: 말로 풀어 쓴 글', () => {
     })
     expect(answered.map((text) => `${text} → ${cardOf(read(text))}`)).toEqual([])
   })
+  // 모르는 낱말이 섞였다고 메뉴얼로 보내지 않는다. 통계 말이 넉넉하면 가까운 통계를 맞을 법한 차례로 보여 준다
+  it.each([
+    ['그 지점 매출 그래프가 꺾인 게 언제쯤이야', 'c2'],
+    ['이대로 굴러가면 말일에 목표 되겠나', 'c85'],
+    ['남은 날 동안 하루 얼마씩 벌어야 목표 맞춰', 'c85'],
+    ['우리 환자들 나이대가 대충 어디에 몰려있어', 'c21'],
+    ['저번달보다 더 벌었는데 사람이 늘어서야 비싼 걸 해서야', 'c7'],
+  ])('AC-13501.3: 모르는 낱말이 섞여도 통계 뜻이 분명하면 되묻고 첫째가 맞는 통계다 — %s', (text, want) => {
+    const lines = textOf(read(text)).split('\n')
+    expect(lines.slice(0, 2)).toEqual([UNCLEAR, `· ${name(want as ItemId)}`])
+  })
+  it('AC-13503.3: 이름일 수 없는 군말 · 풀이말 · 아는 말의 부스러기는 병원 자료에서 찾지 않는다', () => {
+    const texts: [string, ItemId, string?][] = [
+      ['예약 없이 오는 사람이 더 많지 않아?', 'c97', '예약 없이 옴'],
+      ['지난달 끊긴환자 달마다 몇명', 'c36'],
+      ['지난달 노쇼 손해금액', 'c98'],
+      ['70대 일인당 매출', 'c80', '70대'],
+      ['문닫기 30분전에 밀려드는 환자 몇건이야', 'c75', '닫기 30분 전'],
+      ['월급으로 매출의 몇퍼센트가 나가?', 'c17'],
+      ['큰손 몇명한테 매출이 너무 쏠려있는거 아닌지', 'c13'],
+      ['원장님별 약 투약량 다 더하면', 'c53d'],
+    ]
+    const found = texts.map(([text, card]) => ({ text, card, words: (read(text) as StatsAsk).words }))
+    expect(found).toEqual(texts.map(([text, card, word]) => ({ text, card, words: word === undefined ? [] : [word] })))
+  })
+  it.each(['바로 지난달 요일별 매출', '지난달 바로 요일별 매출', '지난달 신화 요일별 매출', '지난달 히알루론 환자 몇 명'])('AC-13503.3: 이름일 수 있는 말은 남긴다 — %s', (text) => {
+    expect((read(text) as StatsAsk).words).toEqual([expect.stringMatching(/^(?:바로|신화|히알루론)$/)])
+  })
+  it('AC-13503.3: 성만 적은 원장님은 붙여 쓰나 띄어 쓰나 이름이 남는다', () => {
+    const names = Array.from('김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구민류나진지엄채원천방공현함변염여추도소석선설마길연위표명기반라왕금옥육인맹제모탁국어은편용예경봉사부가복태목형피두감호음빈동온시범좌팽승간상갈단견')
+    const lost = names.flatMap((name) => [`지난달 ${name}원장님 신환 몇 명`, `지난달 ${name}원장 신환 몇 명`, `${name}원장님 지난달 매출`].filter((text) => (read(text) as StatsAsk).words?.join() !== `${name}원장`))
+    expect(lost).toEqual([])
+    const apart = names.filter((name) => SURNAMES.includes(name)).map((name) => `지난달 ${name} 원장님 신환 몇 명`)
+    expect(apart.length).toBeGreaterThan(90)
+    expect(apart.filter((text) => (read(text) as StatsAsk).words?.join() !== `${text.split(' ')[1]}원장`)).toEqual([])
+    // 누구인지 모르는 말이면 모든 원장님의 숫자로 답하지 않는다
+    for (const text of ['지난달 이 원장님 신환 몇 명', '지난달 그 원장님 신환 몇 명']) expect(textOf(read(text)).split('\n')[0]).toBe(UNCLEAR)
+    expect(read('지난달 각 원장님 신환')).toMatchObject({ card: 'c24', words: [] })
+  })
+  it('AC-13502.4: 최근 30일은 기간이고, 철 이름만으로는 언제인지 모른다', () => {
+    expect(read('최근 30일 재방문율')).toMatchObject({ card: 'c28', days: { from: '2026-11-13', to: '2026-12-12' }, words: [] })
+    expect(read('최근 30일 재방문율 작년 같은 때랑 비교')).toMatchObject({ card: 'c28', days: { from: '2026-11-13', to: '2026-12-12' }, cmp: 'yoy', words: [] })
+    expect(read('지난달 30일 재방문율')).toMatchObject({ card: 'c28', days: { from: '2026-11-01', to: '2026-11-30' }, words: ['30일'] })
+    for (const text of ['가을 노쇼 몇 건', '여름 신환 추이', '겨울 예약 취소율']) expect(textOf(read(text)).split('\n')[0]).toBe(UNCLEAR)
+  })
+  it.each(['어깨 환자 엑스레이 몇 장 찍어', '연휴 다음날 일찍 출근하나', '목표 안 채우면 어떻게 돼요', '부위별 물리치료 시간', '환자 많은 날 접수는 누가 봐'])('AC-13501.4: 통계 말이 있어도 하는 일을 물으면 되묻지 않고 메뉴얼이다 — %s', (text) => {
+    expect(cardOf(read(text))).toBe('메뉴얼')
+  })
   it('AC-13501.4: 통계 말이 들었어도 병원 일을 묻는 글은 메뉴얼이다', () => {
     expect(MANUAL_TOO.map((text) => `${text} → ${cardOf(read(text))}`).filter((line) => !line.endsWith('메뉴얼'))).toEqual([])
   })
@@ -342,6 +390,27 @@ describe('AC-13501.6: 물어볼 수 있는 통계 목록', () => {
     ['요약 통계는 뭐가 있어', 'summary', '요약에서 물어볼 수 있는 통계예요.'],
   ])('AC-13501.6: %s', (text, tab, first) => {
     expect(textOf(read(text)).split('\n')).toEqual([first, ...BOARD_ITEMS.filter((item) => item.tab === tab).map(({ title }) => `· ${title}`)])
+  })
+})
+
+// 같은 글자를 길게 누른 글 하나에 탭이 멈추지 않게 본다(되풀이 안의 되풀이)
+describe('AC-13501.8 · AC-13501.2: 긴 글', () => {
+  const LONG = ['~', '.', '!', '?', 'ㅋ', 'ㅎ', ' ', '  ', '~ ', '. ', 'ㅋ ', '.ㅋ', '^', ',', '1', '3 ', '하이 ', '안녕 ', '안녕', 'ㅎㅇ', '병원가나', '병원가나 ', '통증가나', '의원', '내과 ', '정형외과 ', '환자 ', '다음', '다음에도 ', '제일 ', '10월 ', '원장님 ', '도수', '받은 ']
+  const timeOf = (run: () => unknown) => {
+    const at = performance.now()
+    run()
+    return performance.now() - at
+  }
+  it('AC-13501.8: 같은 글자를 300자까지 되풀이해도 인사인지 0.2초 안에 가른다', () => {
+    const slow = LONG.flatMap((unit) => ['안녕', '안녕하세요', 'ㅎㅇ'].flatMap((head) => ['', ' 지난달 매출', '가'].map((tail) => `${head}${unit.repeat(300).slice(0, 300)}${tail}`))).filter((text) => timeOf(() => greets(text)) > 200)
+    expect(slow.map((text) => text.slice(0, 12))).toEqual([])
+    expect(greets(`안녕하세요${'~'.repeat(300)}`)).toBe(true)
+    expect(greets(`안녕 ${'ㅋ'.repeat(300)} 하이`)).toBe(true)
+    expect(greets(`안녕하세요${'~'.repeat(300)} 지난달 매출`)).toBe(false)
+  })
+  it('AC-13501.2: 어떤 글을 되풀이해도 질문 읽기가 1초를 넘지 않는다', () => {
+    const slow = LONG.flatMap((unit) => ['', ' 지난달 신환 몇 명'].map((tail) => `${unit.repeat(300).slice(0, 300)}${tail}`)).filter((text) => timeOf(() => read(text)) > 1000)
+    expect(slow.map((text) => text.slice(0, 12))).toEqual([])
   })
 })
 

@@ -32,6 +32,11 @@ describe('AC-13401.10: 자모 하나만 다른 아는 말로 바꾼다', () => {
     for (const word of ['신', '심한', '산한', '매', '환자분', '도수', '초음파', '신규']) expect(fix(word), word).toBeNull()
   })
 
+  it('AC-13401.10: 낱말일 수 없게 길게 이어진 글은 견주지 않는다', () => {
+    expect(fix('가'.repeat(27) + '신한')).not.toBeNull()
+    expect(fix('가'.repeat(40) + '신한')).toBeNull()
+  })
+
   it('AC-13401.10: 맞는 말이 둘이면 바꾸지 않는다', () => {
     expect(fix('가나', ['가다', '가라'])).toBeNull()
     expect(fix('가나', ['가다'])).toEqual({ text: '가다', heard: [{ from: '가나', to: '가다' }] })

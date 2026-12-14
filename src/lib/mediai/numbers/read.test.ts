@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readNumbers } from './read'
+import { isHello, readNumbers } from './read'
 import type { AskHospital, Metric, Why } from './types'
 
 // 질문 읽기(spec mediai-numbers REQ-13401). 병원 이름은 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
@@ -684,5 +684,15 @@ describe('AC-13501.8: 질문 앞의 인사는 건너뛴다', () => {
     expect(admin('하이 12월 3일 환자 몇 명', [{ ...A, mine: false }, { ...B, mine: true }])).toEqual(ask([{ ...A, mine: false }], ['visits'], '2026-12-03'))
     expect(owner('하이튼튼 12월 3일 환자 몇 명')).toEqual(ask([MINE], ['visits'], '2026-12-03'))
     expect(owner('안녕하세요')).toBeNull()
+  })
+  it('AC-13501.8: 인사 뒤에 같은 글자를 300자까지 눌러도 0.2초 안에 가른다', () => {
+    const slow = ['~', '.', '!', ' ', 'ㅋ', 'ㅎ', '~ ', '. ', 'ㅋ ', '.ㅋ', 'ㅎㅇ', '하이 ', '안녕 '].filter((unit) => {
+      const at = performance.now()
+      isHello(`안녕하세요${unit.repeat(300).slice(0, 300)}가`)
+      return performance.now() - at > 200
+    })
+    expect(slow).toEqual([])
+    expect(isHello(`안녕하세요${'~ '.repeat(150)}`)).toBe(true)
+    expect(isHello('안녕 ㅋㅋ 하이!')).toBe(true)
   })
 })
