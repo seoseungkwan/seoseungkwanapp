@@ -1,12 +1,13 @@
 {
   "status": "approved",
   "feature": "cashbook",
-  "approved_at": "2026-12-14T01:46:29Z",
+  "approved_at": "2026-12-14T03:50:58Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "cfdb05a386db4326402331a3f5b2dd35e77c4207e8cdccc9ffd58719d5e0b98f",
+  "spec_sha256": "cc0ee37184b7a07796a9b58de4abd40eaebe089e47d6384a3b8f4bbc90bb79bd",
   "scope": [
     "docs/ADR.md",
+    "docs/mockups/cashbook/*",
     "src/app/(app)/cashbook/*",
     "src/app/(app)/layout.test.tsx",
     "src/app/(app)/settings/page.test.tsx",
@@ -36,10 +37,12 @@
     "src/components/shell/viewPaths.test.ts",
     "src/components/ui/classes.test.ts",
     "src/lib/cashbook/*",
+    "src/lib/cashbook/*.test.ts",
     "src/lib/cashbook/book.test.ts",
     "src/lib/cashbook/care.test.ts",
     "src/lib/cashbook/excel.test.ts",
     "src/lib/cashbook/fixed.test.ts",
+    "src/lib/cashbook/fixture.ts",
     "src/lib/cashbook/format.test.ts",
     "src/lib/cashbook/month.test.ts",
     "src/lib/cashbook/source.test.ts",
@@ -50,6 +53,8 @@
     "src/types/cashbook.ts",
     "src/types/errors.ts",
     "supabase/cashbook.rls.test.ts",
-    "supabase/migrations/20261214100000_cashbook.sql"
+    "supabase/cashbookCares.rls.test.ts",
+    "supabase/migrations/20261214100000_cashbook.sql",
+    "supabase/migrations/20261214120000_cashbook_cares.sql"
   ]
 }
