@@ -126,6 +126,9 @@ function DayInput({ label, field }: { label: string; field: ReturnType<typeof us
 type Templates = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; rows: readonly MessageTemplate[] }
 type Listed = Pick<FilteredFollowup, 'rows' | 'undecided' | 'copy'>
 
+/** 한 분이 예정 날짜마다 한 줄씩 있어 줄 수가 아니라 사람 수로 센다(spec patients-keep-next AC-14803.4) */
+const peopleIn = (rows: FilteredFollowup['rows']) => new Set(rows.map((row) => row.chart)).size
+
 /** 문구를 읽어 둔다. active일 때만 읽고, 열릴 때마다 다시 읽는다(문자 문구 도구에서 고친 글을 복사해야 한다). retry는 문구만 다시 읽는다(명단을 다시 읽지 않는다) */
 function useTemplates(active: boolean) {
   const [templates, setTemplates] = useState<Templates>({ state: 'loading' })
@@ -285,14 +288,14 @@ export function FollowupTool({
   const rows = listed?.rows ?? []
   const marksBlocked = !view.marksLoaded
   // 복사 글은 전화 자료가 있으면 번호 없는 분을 뺀다(pasteRows). 알리는 수도 복사된 수다
-  const copiedCount = view.phoneLoaded ? rows.filter((row) => row.phone.trim()).length : rows.length
+  const copiedCount = peopleIn(view.phoneLoaded ? rows.filter((row) => row.phone.trim()) : rows)
   const listText = (withDate ? listed?.copy.listWithDate : listed?.copy.list) ?? ''
 
   const summary = listed && (
     <p className="whitespace-nowrap text-small text-muted">
-      <b className="font-semibold text-ink">{rows.length}명</b>
+      <b className="font-semibold text-ink">{peopleIn(rows)}명</b>
       {/* 표시를 못 불러오면 연락했는지 모른다 */}
-      {!marksBlocked && ` · 아직 연락 안 한 분 ${rows.filter((row) => !row.contacted).length}명`}
+      {!marksBlocked && ` · 아직 연락 안 한 분 ${peopleIn(rows.filter((row) => !row.contacted))}명`}
     </p>
   )
 

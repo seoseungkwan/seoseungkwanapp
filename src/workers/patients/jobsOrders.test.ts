@@ -107,7 +107,8 @@ function random(seed: number) {
 }
 
 const THERAPY = ['PT', '견인 PT', '도수치료', 'ESWT 2회', '물리치료']
-const NOISE = ['무릎 통증 VAS 7/10', 'L-spine MBB', 'TPI', '진단서', 'dressing', '호전됨', '아라간 3차', '약만']
+const ONSET = ['11월 초부터 무릎 통증', '10월 말 넘어짐'] // 옛 계산은 날짜 미정으로 읽었지만 지시가 아니다(AC-14801.8)
+const NOISE = ['무릎 통증 VAS 7/10', 'L-spine MBB', 'TPI', '진단서', 'dressing', '호전됨', '아라간 3차', '약만', '수요일 주사 효과 없음', '금요일 주사 취소', '3월 5일 MBB', 's/p ACLR 6주차', ...ONSET]
 const PLANS: [line: string, days: number][] = [
   ['1주뒤 2차주사', 7],
   ['2주뒤 재내원', 14],
@@ -121,7 +122,7 @@ const PLANS: [line: string, days: number][] = [
   ['1주뒤 충격파', 7],
   ['1주뒤 PT', 7],
 ]
-const OTHERS = ['추후 재내원', '12월 중순 f/u', '1월 초 f/u', '아프면 1주뒤 재내원', '2주뒤 아프면 재내원', '필요시 재내원', '3주간격 주사', '아라간 1차', '수술 2주뒤 f/u', '다음주 화 재내원', '금요일 2차']
+const OTHERS = ['추후 재내원', '12월 중순 f/u', '1월 초 f/u', '아프면 1주뒤 재내원', '2주뒤 아프면 재내원', '필요시 재내원', '3주간격 주사', '아라간 1차', '수술 2주뒤 f/u', '수술 후 4주, 2주뒤 xr f/u', 's/p ACLR, 2주뒤 f/u', '다음주 화 재내원', '금요일 2차']
 const orderLines = new Set([...PLANS.map(([text]) => text), ...OTHERS])
 
 describe('AC-14803.2 조용히 빠지는 환자가 없다', () => {
@@ -153,12 +154,13 @@ describe('AC-14803.2 조용히 빠지는 환자가 없다', () => {
       if (!ahead && !(dateStr && sortDate === null)) continue
       // '필요시 재내원'은 꼭 오라는 말이 아니다. 같은 글의 다른 지시를 가리던 줄은 견주지 않는다(AC-14801.2)
       if (kind === '조건부' && visit.lines.some((text) => text !== evidence && orderLines.has(text))) continue
+      if (ONSET.includes(evidence)) continue
       old += 1
       // '금요일 2차'를 직접 적은 아라간 1차는 자동 1주 뒤 대신 그 금요일이다(AC-14801.3). 금요일에 안 오셨으면 지난 예정이다
       if (evidence.endsWith('(자동)') && visit.lines.includes('금요일 2차')) continue
       if (!charts.has(no)) lost.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
       // 수술 날에서 센 날짜는 다른 지시가 있으면 명단 날짜에서 빠지고 날짜 미정에 있다(AC-14801.5)
-      if (ahead && !evidence.startsWith('수술 ') && !rows.has(`${no}|${sortDate}`)) moved.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
+      if (ahead && evidence !== '수술 2주뒤 f/u' && !rows.has(`${no}|${sortDate}`)) moved.push(`${no} ${dateStr} ${JSON.stringify(patients[no])}`)
     }
     expect(old).toBeGreaterThan(1000)
     expect(lost).toEqual([])

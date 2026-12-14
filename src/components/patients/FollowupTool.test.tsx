@@ -316,6 +316,16 @@ describe('AC-611.1 고르기', () => {
     setup({ view: { ...VIEW, rows: [row('내일분', TOMORROW, { contacted: true }), row('내일둘', TOMORROW)] } })
     expect(screen.getByTestId('head').textContent).toBe('2명 · 아직 연락 안 한 분 1명')
   })
+
+  it('AC-14803.4 한 분이 예정 날짜마다 한 줄씩 있어도 한 명으로 센다', async () => {
+    const { user } = setupUser()
+    const twice = row('두번분', TOMORROW, { key: 'f|1|같은분|1', chart: '같은분', contacted: true })
+    const again = row('두번분', TOMORROW, { key: 'f|1|같은분|2', chart: '같은분' })
+    setup({ view: { ...VIEW, rows: [twice, again, row('한번분', TOMORROW)] } })
+    expect(screen.getByTestId('head').textContent).toBe('2명 · 아직 연락 안 한 분 2명')
+    await user.click(button('명단 복사'))
+    expect(status()).toBe('복사했어요 · 2명 · 날짜 제목 줄 포함')
+  })
 })
 
 describe('AC-611.1 직접 기간', () => {
