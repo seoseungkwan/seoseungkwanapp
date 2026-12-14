@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react'
 import { useMemo, useState } from 'react'
+import { applyCare } from '@/lib/staff/care'
 import { applyRules, type RevenueDay } from '@/lib/staff/pay'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { StaffStoreError, type StaffStore } from '@/lib/storage/staff'
@@ -9,6 +10,7 @@ import type { StaffBase } from '@/components/staff/useStaffBase'
 import type { DateRange } from '@/types/dates'
 import {
   DEFAULT_PAY_ITEMS,
+  type CareKind,
   type IncentiveRule,
   type Leave,
   type Overtime,
@@ -68,6 +70,29 @@ export const RULES: IncentiveRule[] = [
   { id: 'r-lee-1', staffId: 'lee', name: '도수치료 급여', method: 'per_case', unitAmount: 5_000, percent: null, sort: 0 },
   { id: 'r-lee-2', staffId: 'lee', name: '도수치료 비급여', method: 'percent', unitAmount: null, percent: 10, sort: 1 },
   { id: 'r-park', staffId: 'park', name: '도수치료 비급여', method: 'percent', unitAmount: null, percent: 10, sort: 0 },
+]
+
+// 치료 항목 표 보기(시안 incentive-items): 충격파는 이도윤 · 박서연, 도수치료는 이도윤 · 최민준. 최민준 체험은 %를 안 적음
+export const CARE: CareKind[] = [
+  {
+    id: 'shock',
+    name: '충격파',
+    staff: ['park', 'lee'],
+    items: [
+      { id: 's2', name: '2000타', price: 50_000, rates: { lee: 10, park: 8 } },
+      { id: 's3', name: '3000타', price: 70_000, rates: { lee: 10, park: 8 } },
+      { id: 'sv', name: '서비스', price: 0, rates: { lee: 0, park: 0 } },
+    ],
+  },
+  {
+    id: 'manual',
+    name: '도수치료',
+    staff: ['lee', 'choi'],
+    items: [
+      { id: 'm3', name: '30분', price: 80_000, rates: { lee: 10, choi: 7.5 } },
+      { id: 'mt', name: '체험', price: 30_000, rates: { lee: 5 } },
+    ],
+  },
 ]
 
 type Actual = { count?: number; sales?: number }
@@ -173,6 +198,8 @@ export type PayDb = {
   members: StaffMember[]
   settings: StaffSettings
   rules: IncentiveRule[]
+  /** 인센티브 치료 항목 표(incentive-items). 기본은 빈 표 */
+  care: CareKind[]
   lines: PayLine[]
   months: PayMonth[]
   overtime: Overtime[]
@@ -181,6 +208,8 @@ export type PayDb = {
   files: StaffFile[]
   /** 이 이름의 저장 층 함수(와 loadRevenue)는 던진다 */
   failing: Set<string>
+  /** 이 이름의 저장 층 함수는 이 약속이 끝난 뒤에 답한다 */
+  waits?: Map<string, Promise<void>>
 }
 
 const clone = <T,>(value: T): T => structuredClone(value)
@@ -190,6 +219,7 @@ export function payDb(over: Partial<PayDb> = {}): PayDb {
     members: clone(MEMBERS),
     settings: clone(SETTINGS),
     rules: clone(RULES),
+    care: [],
     lines: clone(LINES),
     months: clone(PAY_MONTHS),
     overtime: clone(OVERTIME),
@@ -199,6 +229,20 @@ export function payDb(over: Partial<PayDb> = {}): PayDb {
     failing: new Set(),
     ...over,
   }
+}
+
+/** 치료 항목이 있는 병원: 11월 줄에만 치료 줄이 들어 있고(건수 `직원-항목`) 10월 줄은 항목을 만들기 앞에 저장했다 */
+export function careDb(counts: Record<string, number> = {}, over: Partial<PayDb> = {}): PayDb {
+  const db = payDb({ care: clone(CARE), ...over })
+  db.lines = db.lines.map((line) => {
+    const { staffId } = line
+    if (line.month !== '2026-11' || staffId === null) return line
+    const incentives = applyCare(line.incentives, db.care, staffId).map((entry) =>
+      entry.method === 'priced' ? { ...entry, count: counts[`${staffId}-${entry.itemId}`] ?? null } : entry,
+    )
+    return { ...line, incentives }
+  })
+  return db
 }
 
 export type Call = { name: string; args: unknown[] }
@@ -214,7 +258,7 @@ function stepper(db: PayDb, calls: Call[]) {
   return <R,>(name: string, code: StaffErrorCode, args: unknown[], run: () => R): Promise<R> => {
     calls.push({ name, args: args.map((arg) => (typeof arg === 'object' && arg !== null && 'file' in arg ? arg : clone(arg))) })
     if (db.failing.has(name)) return Promise.reject(new StaffStoreError(code))
-    return Promise.resolve().then(() => clone(run()))
+    return Promise.resolve(db.waits?.get(name)).then(() => clone(run()))
   }
 }
 
@@ -256,6 +300,15 @@ function fakeStore(db: PayDb, calls: Call[]): StaffStore {
         db.rules = [...db.rules.filter((rule) => rule.staffId !== staffId), ...saved]
         db.lines = db.lines.map((line) => (line.staffId === staffId && line.month >= fromMonth ? { ...line, incentives: applyRules(line.incentives, saved) } : line))
         return saved
+      }),
+    listCare: () => step('listCare', READ, [], () => db.care),
+    saveCare: (kinds, fromMonth) =>
+      step('saveCare', SAVE, [kinds, fromMonth], () => {
+        db.care = clone([...kinds])
+        db.lines = db.lines.map((line) =>
+          line.staffId !== null && line.month >= fromMonth ? { ...line, incentives: applyCare(line.incentives, kinds, line.staffId) } : line,
+        )
+        return db.care
       }),
     listPayLines: (fromMonth, toMonth) =>
       step('listPayLines', READ, [fromMonth, toMonth], () => db.lines.filter((line) => line.month >= fromMonth && line.month <= toMonth)),

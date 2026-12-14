@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { renderPay } from './payTestKit'
+import { careDb, renderPay } from './payTestKit'
 
 // 급여 화면 폰 모양 없음 (staff AC-7611.4, design.md 6절 '폰 모양 없음', tasks.md Phase 4).
 // ① 이 폴더 소스(시험 파일 밖)에 폭 경계 접두와 앱 공통 단추 묶음 틀(폰에서 칸 나눔)이 없다
@@ -87,5 +87,17 @@ describe('AC-7611.4: 급여 화면은 폰에서도 PC 모양 그대로다', () =
     fireEvent.click(within(menu()).getByRole('button', { name: '명세서' }))
     expect(await screen.findByRole('group', { name: '사람 고르기' })).toBeTruthy()
     expectPcOnly('명세서')
+  })
+
+  it('AC-7611.4: 치료 항목 건수 표와 고치기(incentive-items)도 폭 경계 접두가 붙은 모양 클래스가 없다', async () => {
+    renderPay({ db: careDb(), part: 'incentive' })
+    await screen.findByRole('table', { name: '충격파 건수 표' })
+    expectPcOnly('건수 표')
+    fireEvent.click(screen.getByRole('button', { name: '치료 항목 · 가격 · % 고치기' }))
+    const card = within(screen.getByRole('group', { name: '충격파 치료 항목' }))
+    fireEvent.click(card.getByRole('button', { name: '+ 항목 추가' }))
+    expectPcOnly('항목 추가')
+    fireEvent.click(card.getAllByRole('button', { name: '삭제' })[0]!)
+    expectPcOnly('항목 삭제 물음')
   })
 })

@@ -14,7 +14,7 @@ import type { StaffFile, StaffMember } from '@/types/staff'
 import { LeaveEditor } from './leave/LeaveEditor'
 import { LeaveScreen } from './leave/LeaveScreen'
 import { LEAVES as LEAVE_ROWS, MEMBERS as LEAVE_MEMBERS, PLANS as LEAVE_PLANS, TODAY as LEAVE_TODAY, clinicProfile, makeBase as leaveBase } from './leave/testData'
-import { HOSPITAL, payDb, TODAY as PAY_TODAY, type PayDb } from './pay/payTestKit'
+import { careDb, HOSPITAL, payDb, TODAY as PAY_TODAY, type PayDb } from './pay/payTestKit'
 import { PayView } from './pay/PayView'
 import { RosterScreen } from './roster/RosterScreen'
 import { CHANGES, TODAY as SCHEDULE_TODAY, cell, kit, resetKit } from './schedule/scheduleTestKit'
@@ -336,7 +336,7 @@ describe('AC-8009.4 보는 중 휴가 날 예약 수', () => {
 // ── 급여 ────────────────────────────────────────────────────
 
 describe('AC-8009.3 보는 중 급여', () => {
-  const WRITES = ['saveMember', 'purgeMember', 'importRoster', 'savePlan', 'saveChange', 'resetDay', 'saveOvertime', 'addLeaveGroup', 'replaceLeaveGroup', 'deleteLeaveGroup', 'saveSettings', 'saveRules', 'savePayLine', 'savePayMonth'] as const
+  const WRITES = ['saveMember', 'purgeMember', 'importRoster', 'savePlan', 'saveChange', 'resetDay', 'saveOvertime', 'addLeaveGroup', 'replaceLeaveGroup', 'deleteLeaveGroup', 'saveSettings', 'saveRules', 'saveCare', 'savePayLine', 'savePayMonth'] as const
 
   // 읽기는 db에서, 쓰기는 모두 흉내(불리면 안 된다)
   function fakeStores(db: PayDb) {
@@ -352,6 +352,7 @@ describe('AC-8009.3 보는 중 급여', () => {
       countAppts: vi.fn(async () => []),
       loadSettings: async () => db.settings,
       listRules: async () => db.rules,
+      listCare: async () => db.care,
       listPayLines: async (from: string, to: string) => db.lines.filter((line) => line.month >= from && line.month <= to),
       listPayMonths: async (from: string, to: string) => db.months.filter((m) => m.month >= from && m.month <= to),
     } as unknown as StaffStore
@@ -364,8 +365,7 @@ describe('AC-8009.3 보는 중 급여', () => {
     return { store, files, writes }
   }
 
-  async function show(viewing: Viewing | null, part: string | null = null) {
-    const db = payDb()
+  async function show(viewing: Viewing | null, part: string | null = null, db: PayDb = payDb()) {
     const { store, files, writes } = fakeStores(db)
     const clinic: ClinicProfileView = { state: 'ready', profile: defaultProfile(), saved: true, signupName: HOSPITAL, signupPhone: null, name: HOSPITAL, logoDataUrl: null, reload: () => {} }
     const base: StaffBase = { state: 'ready', members: db.members, settings: db.settings, plans: [], clinic, store, files: files as unknown as StaffFileStore, reload: vi.fn() }
@@ -415,6 +415,18 @@ describe('AC-8009.3 보는 중 급여', () => {
     expect(within(table).getByText('32')).toBeTruthy()
     expect(button('인센티브 규칙 고치기')).toBeNull()
     expect(button('규칙 더하기')).toBeNull()
+    noWrites(writes, files)
+  })
+
+  it('AC-13804.7: 치료 항목 건수도 글자로만 보이고 [치료 항목 · 가격 · % 고치기]·[지금 항목으로 맞추기]가 없다', async () => {
+    const { files, writes } = await show(VIEWING, 'incentive', careDb({ 'lee-s2': 24 }))
+    const table = await screen.findByRole('table', { name: '충격파 건수 표' })
+    expect(within(table).queryAllByRole('textbox')).toEqual([])
+    expect(within(table).getByText('24')).toBeTruthy()
+    expect(button('치료 항목 · 가격 · % 고치기')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '◀ 10월' }))
+    expect(await screen.findByText('10월 표는 지금 치료 항목과 달라요. 지난 금액을 지키려고 그대로 뒀어요.')).toBeTruthy()
+    expect(button('지금 항목으로 맞추기')).toBeNull()
     noWrites(writes, files)
   })
 
