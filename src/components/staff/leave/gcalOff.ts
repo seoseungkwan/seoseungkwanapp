@@ -232,6 +232,7 @@ export function createGcalOffStore(client: GcalClient): GcalOffStore {
     loadInfo: async () => {
       const view = await loadGcalView(client)
       if (view === null || !view.calendarId || !view.linkedOn) return null
+      if (!view.rules.send) return null // 구글에도 적기가 꺼짐: off 줄도 적지 않으니 잇지 않은 병원처럼(spec gcal-send AC-14304.4)
       const people = await loadOffNames(client)
       return {
         calendarName: view.calendarName ?? '',

@@ -213,7 +213,7 @@ export function ImportPreview({ deps, onBack, onDone }: ImportPreviewProps) {
 
         <div className="grid grid-cols-5 gap-3">
           <Card name="past" n={CARDS.n(n(counts.past.total))} lines={[CARDS.split(n(counts.past.appts), n(counts.past.allDay)), CARDS.past.s2]} />
-          <Card name="future" n={CARDS.n(n(counts.future.total))} lines={[CARDS.split(n(counts.future.appts), n(counts.future.allDay)), CARDS.future.s2]} />
+          <Card name="future" n={CARDS.n(n(counts.future.total))} lines={[CARDS.split(n(counts.future.appts), n(counts.future.allDay)), preview.send ? CARDS.future.s2 : CARDS.future.s2Off]} />
           <Card name="known" n={CARDS.n(n(counts.known))} lines={[CARDS.known.s1, CARDS.known.s2(n(counts.guessed))]} />
           <Card name="fix" n={CARDS.n(n(counts.fix))} lines={[CARDS.fix.s1, CARDS.fix.s2]} tone={counts.fix ? 'border-warning bg-warning-soft' : ''} />
           <Card name="skip" n={CARDS.n(n(counts.skip))} lines={[CARDS.skip.s1]} />
@@ -279,7 +279,7 @@ export function ImportPreview({ deps, onBack, onDone }: ImportPreviewProps) {
 
       <div data-import-bar="" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-float border border-line-strong bg-surface px-4 py-3 shadow-float">
         <p className="min-w-0 flex-[1_1_520px] text-small text-ink-2">
-          <Pieces of={BAR.text(n(counts.known), counts.fix ? n(counts.fix) : null, counts.skip ? n(counts.skip) : null)} />
+          <Pieces of={BAR.text(n(counts.known), counts.fix ? n(counts.fix) : null, counts.skip ? n(counts.skip) : null, preview.send)} />
         </p>
         <button type="button" className={ds.button.secondary} onClick={onBack}>
           {BAR.back}

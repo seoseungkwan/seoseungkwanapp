@@ -305,3 +305,18 @@ describe('AC-8554.4 처음 가져오기: 종일 메모 줄 색', () => {
     expect(app.store.writes().map((c) => c.api)).toEqual(['Events.insert'])
   })
 })
+
+describe('AC-14302.4 구글에도 적기가 꺼짐인 처음 가져오기', () => {
+  it('AC-14302.4: 구글 것은 똑같이 넣고, 웹앱에만 있던 예약에는 일정 id·보낼 것을 적지 않으며 구글에 쓰지 않는다', async () => {
+    const { app, mem, deps, webOnly } = rig()
+    mem.db.link!.rules = { ...DEFAULT_GCAL_RULES, send: false }
+    mem.seedAllDay({ day: '2026-11-30', type: 'off', memo: null, staffId: 's-ho', staffName: '정호연' }) // 구글 off 줄에 없는 휴가
+    const out = await applyImport(deps, await preview(deps), {})
+    expect(out).toMatchObject({ ok: true, sent: 0, sendCode: null })
+    expect(app.store.writes()).toEqual([])
+    expect(mem.db.appts.find((a) => a.id === webOnly.id)).toMatchObject({ gEventId: null, gWait: null })
+    expect(mem.db.appts.some((a) => a.gEventId === 'evfut0001')).toBe(true)
+    expect(mem.db.offDays.every((o) => !o.wait)).toBe(true)
+    expect(mem.db.link?.linkedOn).toBe('2026-11-26')
+  })
+})

@@ -13,6 +13,7 @@ import { kstHm, kstSlot } from './time'
 // 예약 자세히의 '구글 캘린더' 구역(spec google-link AC-8533.1, 시안 calendar.html ?s=detail, notes-calendar `detail` 글 그대로).
 // 꼬리표(구글에서 옴 / 웹앱에서 만듦 · 구글에 있음) · 구글 제목(원문) · 색과 그 출처 · 알아본 것(구글에서 온 것만) · 들어온 때 · 맞춤(+ g_note 한 줄) ·
 // 고치기 풀이(구글 제목을 그대로 두는 구글 예약만) · 취소·변경 색 풀이 · [구글 캘린더에서 이 일정 열기 ↗]
+// 구글에도 적기가 꺼짐(google.send 거짓, spec gcal-send AC-14304.2)이면 풀이 둘 대신 '구글 일정은 그대로예요' 글, 제목은 늘 구글에 있는 것
 
 /** 구글 캘린더 웹에서 그 일정을 여는 주소(eid = base64(일정 id + ' ' + 캘린더 id)) */
 export const eventUrl = (eventId: string, calendarId: string) =>
@@ -25,7 +26,7 @@ export function GoogleSection({ appt, settings, google }: { appt: CalAppt; setti
   const titleId = useId()
   const fromGoogle = appt.gFrom === 'import' || appt.gFrom === 'pull'
   const paint = apptGooglePaint(appt, settings, google.look)
-  const title = fromGoogle ? (appt.gTitle ?? googleTitleOf(appt, settings, google.look)) : googleTitleOf(appt, settings, google.look)
+  const title = fromGoogle || !google.send ? (appt.gTitle ?? googleTitleOf(appt, settings, google.look)) : googleTitleOf(appt, settings, google.look)
   const came = kstSlot(appt.createdAt)
   return (
     <section data-gcal-detail aria-labelledby={titleId} className="grid gap-2 rounded-control border border-line bg-canvas p-3">
@@ -61,7 +62,7 @@ export function GoogleSection({ appt, settings, google }: { appt: CalAppt; setti
         <dt className="text-muted">{T.DT_SYNC}</dt>
         <dd className="grid text-ink">
           <span data-sync className={google.waiting ? 'text-negative' : undefined}>
-            {google.waiting ? T.SYNC_WAIT : T.syncSame(kstHm(google.lastOkAt))}
+            {google.waiting ? T.SYNC_WAIT : google.send ? T.syncSame(kstHm(google.lastOkAt)) : T.syncPulled(kstHm(google.lastOkAt))}
           </span>
           {appt.gNote && (
             <span data-gnote className={HOW}>
@@ -70,8 +71,8 @@ export function GoogleSection({ appt, settings, google }: { appt: CalAppt; setti
           )}
         </dd>
       </dl>
-      {fromGoogle && appt.gKeepTitle && <p className={HOW}>{T.editNote(webTitleOf(appt, settings, google.look))}</p>}
-      <p className={HOW}>{T.colorNote(colorName(google.look.cancel), colorName(google.look.change))}</p>
+      {google.send && fromGoogle && appt.gKeepTitle && <p className={HOW}>{T.editNote(webTitleOf(appt, settings, google.look))}</p>}
+      <p className={HOW}>{google.send ? T.colorNote(colorName(google.look.cancel), colorName(google.look.change)) : T.PULL_ONLY_NOTE}</p>
       {appt.gEventId && (
         <a href={eventUrl(appt.gEventId, google.calendarId)} target="_blank" rel="noopener noreferrer" className={LINK}>
           {T.OPEN_EVENT}

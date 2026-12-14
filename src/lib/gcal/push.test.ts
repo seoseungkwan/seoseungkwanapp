@@ -401,3 +401,83 @@ describe('AC-8554.4 보내기: 웹앱 메모를 구글로 보낸 뒤 색', () =>
     expect(mem.db.state.failCode).toBeNull()
   })
 })
+
+describe('AC-14302.2 구글에도 적기가 꺼짐이면 구글에 쓰지 않고 보낼 것을 비운다', () => {
+  const OFF = { rules: { ...DEFAULT_GCAL_RULES, send: false } }
+  const MEMO_ID = 'ssk00000000000000000000000000000009'
+
+  function seeded() {
+    const r = rig(OFF)
+    r.app.store.timed('evold0001', '2026-11-28T10:00', '2026-11-28T10:30', { summary: '5555 구글것 도수 30분 (호)' })
+    const calls: string[] = []
+    const deps: GcalDeps = {
+      ...r.deps,
+      call: async (l, action, body) => {
+        calls.push(action)
+        return r.call(l, action, body)
+      },
+    }
+    return { ...r, deps, calls }
+  }
+
+  it.each(['new', 'edit', 'move', 'cancel', 'uncancel', 'color'] as const)('AC-14302.2: 바로 보내기 %s → 부르지 않고 g_wait만 비움(예약 칸은 그대로)', async (gWait) => {
+    const { app, mem, deps, calls } = seeded()
+    const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait, gFrom: 'web', status: gWait === 'cancel' ? 'cancel' : 'auto' })
+    expect(await pushAppt(deps, appt)).toEqual({ ok: true, did: 'dropped' })
+    expect(calls).toEqual([])
+    expect(puts(app)).toEqual([])
+    expect(find(mem, appt.id)).toMatchObject({ ...HONG, gWait: null, gWaitAt: null, gUpdated: null, status: appt.status })
+  })
+
+  it('AC-14302.2: 못 보낸 것 모두(예약·지움 줄·off 날·종일 메모) → 부르지 않고 다 비우고 보낸 수 0', async () => {
+    const { app, mem, deps, calls } = seeded()
+    mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })
+    mem.db.deletes.push({ gEventId: 'evold0001', day: '2026-11-28', kind: 'appt', label: null, at: '2026-11-26T00:56:00.000000+00:00' })
+    mem.seedAllDay({ day: '2026-11-29', type: 'off', memo: null, staffId: 's-ho', staffName: '정호연' })
+    const memo = mem.seedAllDay({ day: '2026-11-30', type: 'memo', memo: '회식', gEventId: MEMO_ID, gWait: true })
+    expect(await mem.store.listWaitingOffDays()).toHaveLength(1)
+
+    expect(await pushWaiting(deps)).toEqual({ ok: true, sent: 0 })
+    expect(calls).toEqual([])
+    expect(puts(app)).toEqual([])
+    expect(app.store.event('evold0001')?.status).toBe('confirmed') // 구글 일정은 지워지지 않는다
+    expect(await mem.store.listWaitingAppts(LINKED)).toEqual([])
+    expect(mem.db.deletes).toEqual([])
+    expect(await mem.store.listWaitingOffDays()).toEqual([])
+    expect(await mem.store.listWaitingMemos(LINKED)).toEqual([])
+    expect(mem.db.allday.find((r) => r.id === memo.id)).toMatchObject({ memo: '회식', gWait: false })
+  })
+
+  it('AC-14302.2: 휴가 저장 뒤 그날 off 줄 바로 보내기도 부르지 않는다(짝이 없던 날·있던 날)', async () => {
+    const { app, mem, deps, calls } = seeded()
+    mem.seedAllDay({ day: '2026-11-29', type: 'off', memo: null, staffId: 's-ho', staffName: '정호연' })
+    expect(await pushOffDay(deps, '2026-11-29')).toEqual({ ok: true, did: 'dropped' })
+    expect(await pushOffDay(deps, '2026-12-24')).toEqual({ ok: true, did: 'dropped' })
+    expect(calls).toEqual([])
+    expect(puts(app)).toEqual([])
+    expect(await mem.store.listWaitingOffDays()).toEqual([])
+  })
+
+  it('AC-14302.4: 색 바꾸기는 예약에 보낼 것을 적지 않는다', async () => {
+    const { mem, deps, calls } = seeded()
+    const appt = mem.seedAppt({ ...HONG, gEventId: 'evold0001', gUpdated: '2026-11-26T01:00:00.000Z' })
+    const look = { ...DEFAULT_GCAL_LOOK }
+    const ctx = (color: 'lavender' | 'basil'): PaintCtx => ({ look, kinds: PARTS.kinds, staff: [{ ...PARTS.staff[0], color }, PARTS.staff[1]] })
+    expect(await queueColorChange(deps, ctx('lavender'), ctx('basil'))).toEqual({ queued: 0, ok: true, sent: 0 })
+    expect(calls).toEqual([])
+    expect(mem.calls.filter((c) => c.fn === 'updateAppt')).toEqual([])
+    expect(find(mem, appt.id)).toMatchObject({ gWait: null })
+  })
+
+  it('AC-14302.3: 꺼져 있는 동안 비운 것은 다시 켜도 가지 않고, 켠 뒤 고친 것은 통째로 간다(구글에 없던 예약도 만들어진다)', async () => {
+    const { app, mem, deps } = seeded()
+    const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })
+    await pushWaiting(deps)
+    mem.db.link = linkOf()
+    expect(await pushWaiting(deps)).toEqual({ ok: true, sent: 0 })
+    expect(app.store.event(NEW_ID)).toBeFalsy()
+    const edited = await mem.store.updateAppt(appt.id, { memo: '켠 뒤', gWait: 'edit' })
+    expect(await pushAppt(deps, edited as CalAppt)).toEqual({ ok: true, did: 'sent' })
+    expect(app.store.event(NEW_ID)).toMatchObject({ summary: '1234 홍길동 도수 30분 (호) 켠 뒤', start: { dateTime: '2026-11-27T10:00:00+09:00' } })
+  })
+})

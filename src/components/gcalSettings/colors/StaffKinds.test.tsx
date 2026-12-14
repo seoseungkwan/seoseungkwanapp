@@ -8,7 +8,7 @@ import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { GcalStorageError } from '@/lib/storage/gcal'
 import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalKind, type CalStaff } from '@/types/calendar'
 import type { ClinicProfile } from '@/types/clinicProfile'
-import { DEFAULT_GCAL_LOOK } from '@/types/gcal'
+import { DEFAULT_GCAL_LOOK, DEFAULT_GCAL_RULES } from '@/types/gcal'
 import { StaffKinds, type StaffKindsDeps, type StaffKindsLink } from './StaffKinds'
 
 // 설정 › 구글 캘린더 › 시행자·종류 (spec google-link REQ-8529 AC-8529.1·AC-8529.2, REQ-8521 AC-8521.4 · design.md 2절 표 9 · 시안 calendar.html ?s=colors).
@@ -41,7 +41,7 @@ const PROFILE: ClinicProfile = {
 }
 const KINDS: CalKind[] = DEFAULT_CAL_SETTINGS.kinds.map((k) => ({ ...k, words: [...k.words] }))
 const CAL_NAME = '2026 양지바른정형외과'
-const FIRST: StaffKindsLink = { calendarId: 'c1', calendarName: CAL_NAME, linkedOn: null, look: DEFAULT_GCAL_LOOK, defaultHex: '#3366CC' }
+const FIRST: StaffKindsLink = { calendarId: 'c1', calendarName: CAL_NAME, linkedOn: null, look: DEFAULT_GCAL_LOOK, rules: DEFAULT_GCAL_RULES, defaultHex: '#3366CC' }
 const LINKED: StaffKindsLink = { ...FIRST, linkedOn: '2026-11-23' }
 const TODAY = '2026-11-26'
 
@@ -623,6 +623,19 @@ describe('AC-8529.2: 저장', () => {
     expect(quiet.listAppts).toHaveBeenCalledTimes(1)
     expect(quiet.markColor).not.toHaveBeenCalled()
     expect(quiet.pushWaiting).not.toHaveBeenCalled()
+  })
+
+  it('AC-14302.4: 구글에도 적기가 꺼짐이면 색을 바꿔 저장해도 예약에 g_wait를 적지 않고 보내지 않는다(설정은 저장됨)', async () => {
+    const deps = fakeDeps({ listAppts: vi.fn(async () => [appt({ id: 'a1', day: '2026-11-27' })]) })
+    const { calls } = draw({ link: { ...LINKED, rules: { ...DEFAULT_GCAL_RULES, send: false } }, deps })
+    pick('(호) 정호연 구글 색', '공작')
+    pick('취소 색', '바질')
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await screen.findByText('설정을 저장했어요. 다른 PC에도 몇 초 안에 보여요.')
+    expect(calls.saved).toHaveBeenCalledTimes(1)
+    expect(deps.saveLook).toHaveBeenCalledTimes(1)
+    expect(deps.markColor).not.toHaveBeenCalled()
+    expect(deps.pushWaiting).not.toHaveBeenCalled()
   })
 
   it('AC-8529.2: pushWaiting이 실패해도 저장은 끝난 것이다(못 보낸 것은 g_wait로 남아 다시 보낸다)', async () => {

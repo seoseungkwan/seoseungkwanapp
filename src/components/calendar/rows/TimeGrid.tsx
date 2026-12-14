@@ -302,7 +302,7 @@ export function TimeGrid({
           const chips = dayChips(
             allday.filter((it) => it.day === day),
             settings.staff,
-            google ? { offColor: google.ctx.look.offColor, offWord } : null,
+            google ? { offColor: google.ctx.look.offColor, offWord, same: google.send !== false } : null,
           )
           const dayFixes = fixes.filter((f) => f.day === day && f.allDay)
           return (

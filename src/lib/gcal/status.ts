@@ -11,6 +11,8 @@ export type GcalStatus = {
   linked: boolean
   calendarName: string | null
   pullMin: GcalRules['pullMin']
+  /** 웹앱에서 고친 것을 구글에도 적나(gcal-send). 거짓이면 보낼 것을 세지 않는다 */
+  send: boolean
   lastOkAt: string | null
   failSince: string | null
   failCode: string | null
@@ -31,6 +33,7 @@ const EMPTY: GcalStatus = Object.freeze({
   linked: false,
   calendarName: null,
   pullMin: 2,
+  send: true,
   lastOkAt: null,
   failSince: null,
   failCode: null,
@@ -87,7 +90,7 @@ export async function refreshGcalStatus(deps: GcalDeps): Promise<GcalStatus> {
   const { store } = deps
   const link = await store.loadLink()
   if (!link || !link.calendarId || !link.linkedOn) {
-    return setGcalStatus({ linked: false, calendarName: link?.calendarName ?? null, pullMin: link?.rules.pullMin ?? 2, waiting: 0, waitingAppts: [], fixes: 0 })
+    return setGcalStatus({ linked: false, calendarName: link?.calendarName ?? null, pullMin: link?.rules.pullMin ?? 2, send: link?.rules.send ?? true, waiting: 0, waitingAppts: [], fixes: 0 })
   }
   const from = link.linkedOn
   const [state, appts, deletes, offs, memos, fixes] = await Promise.all([
@@ -103,11 +106,12 @@ export async function refreshGcalStatus(deps: GcalDeps): Promise<GcalStatus> {
     linked: true,
     calendarName: link.calendarName,
     pullMin: link.rules.pullMin,
+    send: link.rules.send,
     lastOkAt: state.lastOkAt,
     failSince: state.failSince,
     failCode: state.failCode,
-    waiting,
-    waitingAppts: appts,
+    waiting: link.rules.send ? waiting : 0,
+    waitingAppts: link.rules.send ? appts : [],
     fixes: fixes.length,
   })
 }
