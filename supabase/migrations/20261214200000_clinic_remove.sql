@@ -56,10 +56,11 @@ end;
 $$;
 
 -- ── ③ 삭제(주 관리자) ───────────────────────────────────────────────────────
--- 원장의 로그인 계정을 지우면 의원 줄과 그 의원 번호가 든 모든 줄이 외래 키(on delete cascade)로 함께 지워진다
+-- 원장의 로그인 계정을 지우면 의원 줄과 그 의원 번호가 든 모든 줄이 외래 키(on delete cascade)로 함께 지워진다.
+-- 자료가 많은 의원도 지우게 이 함수만 문장 시간 제한을 60초로 둔다(로그인 사용자 기본 8초)
 create or replace function public.admin_delete_hospital(p_hospital_id uuid, p_name text)
 returns void
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '60s'
 as $$
 declare
   v_owner uuid;
@@ -71,6 +72,10 @@ begin
   end if;
 
   select h.owner_id, h.name into v_owner, v_name from public.hospitals h where h.id = p_hospital_id for update;
+  -- 이미 지운 의원: 지워졌는데 답만 못 받아 다시 누른 때 → 오류 없이 끝내 화면이 남은 파일 지우기로 이어지게
+  if v_owner is null and exists (select 1 from public.deleted_hospitals d where d.hospital_id = p_hospital_id) then
+    return;
+  end if;
   if v_owner is null or v_owner = (select auth.uid())
      or exists (select 1 from public.admins o where o.user_id = v_owner and o.is_owner)
      or coalesce(btrim(p_name), '') = '' or btrim(p_name) <> btrim(v_name) then

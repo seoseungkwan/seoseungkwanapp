@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -9,11 +10,11 @@ import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
 import { deleteHospital, listHidden, removeHospitalFiles, setHidden } from '@/lib/auth/adminRemove'
 import { listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
-import { listViewHospitals, setHospitalRegion, startAdminView, type ViewHospital } from '@/lib/auth/adminView'
+import { listViewHospitals, setHospitalRegion, startAdminView, stopAdminView, type ViewHospital } from '@/lib/auth/adminView'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
 import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import { setViewKey } from '@/lib/supabase/viewKey'
+import { dropViewKey, readViewKey, setViewKey } from '@/lib/supabase/viewKey'
 import { AdminNav } from './AdminNav'
 import { DeleteClinicDialog } from './DeleteClinicDialog'
 import { MemoAutoTds, sortRows, type MemoSortDir } from './MemoAutoCells'
@@ -333,6 +334,7 @@ function ConfirmDialog({
 // top: 제목 묶음 바로 아래·신청 탭 위에 그릴 칸(관리자 화면의 '설치 파일' 칸, helper-download AC-5104.3)
 // bottom: 신청 표 아래에 그릴 칸(관리자 화면의 '본 기록' 칸, admin-view AC-8012.3)
 export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: ReactNode } = {}) {
+  const router = useRouter()
   const [rows, setRows] = useState<Application[] | null>(null) // null = 읽는 중
   // 관리자 표시(admin_hospitals): 신청 목록과 같이 온다 — rows가 null이 아니면 이것도 읽힌 값이다
   const [marks, setMarks] = useState<AdminMark[]>([])
@@ -498,7 +500,10 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const changeHidden = (row: Application, on: boolean, origin: HTMLElement) =>
     send(
       () => setHidden(row.id, on),
-      () => setHiddenIds((prev) => withHidden(prev, row.id, on)),
+      () => {
+        if (on && hiddenRows.length === 0) setShowHidden(false) // 앞서 펴 둔 채 다 돌아왔으면 접고 숨긴다
+        setHiddenIds((prev) => withHidden(prev, row.id, on))
+      },
       hiddenDoneMessage(row.name, on),
       'E-ADMIN-HIDE',
       origin,
@@ -513,6 +518,15 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     setBusy(false)
   }
 
+  // 다른 의원을 보는 중이었으면 보기를 끝내고 앱 틀을 새로 읽는다(AC-13604.6): 지운 의원을 보던 줄은 DB에서 함께 사라져
+  // 자료는 내 의원 것인데 띠 · 머리는 지운 의원 이름으로 남기 때문이다. 이 화면이 든 글 · 카드는 그대로다
+  const endView = async () => {
+    if (readViewKey(document.cookie) === null) return
+    await stopAdminView().catch(() => {})
+    dropViewKey()
+    router.refresh()
+  }
+
   // 삭제(AC-13604.2 · AC-13604.3): 계정 · 자료를 지운 뒤에만 줄을 빼고 파일을 지운다. 실패는 E-ADMIN-DELETE, 파일은 건드리지 않는다
   const removeClinic = async (row: Application, origin: HTMLElement | null) => {
     const done = await send(
@@ -525,7 +539,9 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
       'E-ADMIN-DELETE',
       origin,
     )
-    if (done) await clearFiles([row.id])
+    if (!done) return
+    await endView()
+    await clearFiles([row.id])
   }
 
   // 다른 의원 보기(admin-view AC-8012.1): 확인 창 없이 startAdminView → 보기 열쇠 쿠키(setViewKey) → /dashboard를 새로 연다
@@ -772,12 +788,13 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                       // 내 줄·대기·거절 줄과 목록에 아직 없는 줄(이 화면에서 막 승인함 — 다시 읽으면 생긴다)은 보통 글자
                       const viewable = approved && views.some((v) => v.hospitalId === row.id) && !isMine(views, marks, row.id)
                       const region = approved ? regionOfRow(views, row.id) : null
+                      const dim = hidden.has(row.id) ? ' opacity-60' : '' // 숨긴 줄: 동작 칸만 빼고 흐리게
                       return (
-                        <tr key={row.id} className={hidden.has(row.id) ? `${rowClass} opacity-60` : rowClass}>
-                          <td className={cell.date}>
+                        <tr key={row.id} className={rowClass}>
+                          <td className={`${cell.date}${dim}`}>
                             <span className="tabular-nums text-muted">{appliedOn(row.createdAt)}</span>
                           </td>
-                          <td className={cell.clinic} title={row.name}>
+                          <td className={`${cell.clinic}${dim}`} title={row.name}>
                             {badge === null && !viewable ? (
                               row.name
                             ) : (
@@ -802,7 +819,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             )}
                           </td>
                           {approvedTab && (
-                            <td className={cell.region}>
+                            <td className={`${cell.region}${dim}`}>
                               <select
                                 aria-label={`${row.name} 지역`}
                                 value={region ?? ''}
@@ -820,7 +837,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             </td>
                           )}
                           {approvedTab && (
-                            <td className={cell.fill}>
+                            <td className={`${cell.fill}${dim}`}>
                               <FillSelect
                                 name={row.name}
                                 months={uploadMonthsOf(uploads, row.id)}
@@ -830,12 +847,12 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             </td>
                           )}
                           {approvedTab && (
-                            <td className={cell.upload}>
+                            <td className={`${cell.upload}${dim}`}>
                               <UploadState row={uploads.get(row.id)} months={uploadMonthsOf(uploads, row.id)} today={today} />
                             </td>
                           )}
-                          <td className={cell.emr}>{EMR_LABEL[row.emr]}</td>
-                          <td className={cell.who}>
+                          <td className={`${cell.emr}${dim}`}>{EMR_LABEL[row.emr]}</td>
+                          <td className={`${cell.who}${dim}`}>
                             <div className="flex min-w-0 flex-col">
                               <span title={row.applicantName} className={whoName}>
                                 {row.applicantName}
@@ -845,10 +862,10 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                               </span>
                             </div>
                           </td>
-                          <td className={cell.phone}>
+                          <td className={`${cell.phone}${dim}`}>
                             {phoneText(row.phone)}
                           </td>
-                          {approvedTab && <MemoAutoTds item={memoList === null ? null : memoList.get(row.id)} today={today} cellClass={cell.memo} />}
+                          {approvedTab && <MemoAutoTds item={memoList === null ? null : memoList.get(row.id)} today={today} cellClass={`${cell.memo}${dim}`} />}
                           <td className={cell.action}>
                             {/* 줄의 상태 칩은 없다(탭이 상태다) */}
                             {hidden.has(row.id) ? (

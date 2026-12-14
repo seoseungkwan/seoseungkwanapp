@@ -15,7 +15,10 @@ const fns = vi.hoisted(() => ({
   setHidden: vi.fn(),
   deleteHospital: vi.fn(),
   removeHospitalFiles: vi.fn(),
+  stopAdminView: vi.fn(),
+  refresh: vi.fn(),
 }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: fns.refresh }) }))
 vi.mock('@/lib/auth/admin', async (original) => ({
   ...(await original<typeof import('@/lib/auth/admin')>()),
   listApplications: fns.listApplications,
@@ -28,7 +31,7 @@ vi.mock('@/lib/auth/adminRemove', async (original) => ({
   deleteHospital: fns.deleteHospital,
   removeHospitalFiles: fns.removeHospitalFiles,
 }))
-vi.mock('@/lib/auth/adminView', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminView')>()), listViewHospitals: async () => [] }))
+vi.mock('@/lib/auth/adminView', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminView')>()), listViewHospitals: async () => [], stopAdminView: fns.stopAdminView }))
 vi.mock('@/lib/auth/adminSync', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminSync')>()), listUploadStatus: async () => new Map() }))
 vi.mock('@/lib/storage/memoAuto', async (original) => ({ ...(await original<typeof import('@/lib/storage/memoAuto')>()), readMemoAutoList: async () => new Map() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
@@ -87,8 +90,12 @@ beforeEach(() => {
   fns.setHidden.mockResolvedValue(undefined)
   fns.deleteHospital.mockResolvedValue(undefined)
   fns.removeHospitalFiles.mockResolvedValue(true)
+  fns.stopAdminView.mockResolvedValue(undefined)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe('숨기기', () => {
   it('AC-13601.3: [숨기기]를 누르면 확인 창 없이 한 번 부르고 줄 · 개수에서 빠진다', async () => {
@@ -121,8 +128,11 @@ describe('숨기기', () => {
     expect(names()).not.toContain('가나 가짜의원')
     await user.click(screen.getByRole('button', { name: '숨긴 의원 1곳 보기' }))
     expect(names().at(-1)).toBe('가나 가짜의원')
-    expect(tr('가나 가짜의원').className).toContain('opacity-60')
-    expect(tr('다라 가짜의원').className).not.toContain('opacity-60')
+    // 동작 칸만 빼고 흐리다(단추가 막힌 것처럼 보이지 않게)
+    const dims = (name: string) => within(tr(name)).getAllByRole('cell').map((c) => c.className.split(' ').includes('opacity-60'))
+    expect(dims('가나 가짜의원')).toEqual([...Array<boolean>(11).fill(true), false])
+    expect(dims('다라 가짜의원')).toEqual(Array<boolean>(12).fill(false))
+    expect(tr('가나 가짜의원').className).not.toContain('opacity-60')
     expect(buttons('가나 가짜의원')).toEqual(['다시 보이기', '삭제'])
     await user.click(screen.getByRole('button', { name: '숨긴 의원 접기' }))
     expect(names()).not.toContain('가나 가짜의원')
@@ -132,6 +142,11 @@ describe('숨기기', () => {
     expect(fns.setHidden.mock.calls).toEqual([['a1', false]])
     expect(tabs()).toEqual(['대기 1', '승인 4', '거절 0'])
     expect(screen.queryByRole('button', { name: /숨긴 의원/ })).toBeNull()
+    // 다 돌아온 뒤 다른 줄을 숨기면 접힌 채로 숨는다
+    await user.click(press('다라 가짜의원', '숨기기'))
+    await waitFor(() => expect(status()).toBe('다라 가짜의원 의원을 목록에서 숨겼어요.'))
+    expect(names()).not.toContain('다라 가짜의원')
+    expect(screen.getByRole('button', { name: '숨긴 의원 1곳 보기' })).toBeTruthy()
   })
 
   it('AC-13601.4: 모두 숨긴 탭은 빈 탭 글과 펴기 단추를 같이 보인다. 펴면 빈 글 대신 줄이 보인다', async () => {
@@ -263,6 +278,32 @@ describe('삭제', () => {
     expect(names()).toContain('가나 가짜의원')
     expect(fns.deleteHospital).toHaveBeenCalledTimes(1)
     expect(fns.removeHospitalFiles).not.toHaveBeenCalled()
+    // 지워졌는데 답만 못 받은 때도 다시 누르면 줄을 빼고 파일까지 지운다(DB는 오류 없이 끝난다, AC-13602.6)
+    fns.deleteHospital.mockResolvedValue(undefined)
+    await user.click(press('가나 가짜의원', '삭제'))
+    await user.type(nameBox(), '가나 가짜의원')
+    await user.click(within(dialog()).getByRole('button', { name: '삭제' }))
+    await waitFor(() => expect(fns.removeHospitalFiles.mock.calls).toEqual([['a1']]))
+    expect(names()).not.toContain('가나 가짜의원')
+    expect(screen.queryByText(errorInfo('E-ADMIN-DELETE').what)).toBeNull()
+  })
+
+  it.each([
+    ['보는 중', 'a=1; ssk_view=00000000-0000-4000-8000-000000000001', 1],
+    ['보는 중 아님', 'a=1', 0],
+  ])('AC-13604.6: %s이면 보기를 끝내고 화면 틀을 새로 읽는 수가 맞다', async (_label, cookie, times) => {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue(cookie)
+    const written = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {})
+    fns.stopAdminView.mockRejectedValue(new Error('끝내기 실패는 넘어간다'))
+    const user = await open()
+    await user.click(press('가나 가짜의원', '삭제'))
+    await user.type(nameBox(), '가나 가짜의원')
+    await user.click(within(dialog()).getByRole('button', { name: '삭제' }))
+    await waitFor(() => expect(fns.removeHospitalFiles).toHaveBeenCalledTimes(1))
+    expect(fns.stopAdminView).toHaveBeenCalledTimes(times)
+    expect(fns.refresh).toHaveBeenCalledTimes(times)
+    expect(written.mock.calls.filter(([text]) => text.startsWith('ssk_view=;'))).toHaveLength(times)
+    expect(status()).toBe('가나 가짜의원 계정과 자료를 삭제했어요.')
   })
 
   it('AC-13604.4: 파일이 남으면 완료 글과 E-ADMIN-FILES 카드 · [남은 파일 지우기], 다시 눌러 되면 카드가 없어진다', async () => {

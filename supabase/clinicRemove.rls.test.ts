@@ -375,6 +375,22 @@ describe('REQ-13602 삭제', () => {
     expect(await rows('select * from public.deleted_hospitals')).toEqual([])
   })
 
+  it('AC-13602.6: 이미 지운 의원을 주 관리자가 다시 부르면 오류 없이 끝나고 아무것도 바뀌지 않는다. 다른 사람은 거절된다', SLOW, async () => {
+    await become(A)
+    expect(await remove(HB, NAME[B]!)).toBe('ok')
+    await operator()
+    const snap = async () => ({ gone: await rows('select * from public.deleted_hospitals'), hospitals: await rows('select id from public.hospitals order by id'), users: await rows('select id from auth.users order by id') })
+    const before = await snap()
+    await become(A)
+    expect(await remove(HB, NAME[B]!)).toBe('ok')
+    for (const user of [G, D, C]) {
+      await become(user)
+      expect(await remove(HB, NAME[B]!)).toBe(DENIED)
+    }
+    await operator()
+    expect(await snap()).toEqual(before)
+  })
+
   it('AC-13602.4: 지운 기록에는 의원 번호 · 지운 사람 · 때만 남는다', SLOW, async () => {
     await become(A)
     expect(await remove(HB, NAME[B]!)).toBe('ok')
@@ -393,7 +409,8 @@ describe('REQ-13602 삭제', () => {
       const made = second.functions.find((f) => String(f.fn).replace(/^public\./, '') === fn)
       expect(made, fn).toBeDefined()
       expect(made!.definer, fn).toBe(true)
-      expect(made!.config, fn).toEqual(['search_path=""'])
+      // 삭제만 문장 시간 제한 60초(자료가 많은 의원)
+      expect(made!.config, fn).toEqual(fn.startsWith('admin_delete_hospital') ? ['search_path=""', 'statement_timeout=60s'] : ['search_path=""'])
     }
   })
 })

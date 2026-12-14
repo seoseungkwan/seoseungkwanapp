@@ -71,7 +71,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   },
   'E-ADMIN-DELETE': {
     what: '의원을 삭제하지 못했어요',
-    fix: '이 화면을 새로 열어 그 의원이 남아 있는지 보고 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    fix: '인터넷 연결을 확인하고 [삭제]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
   },
   'E-ADMIN-FILES': {
     what: '계정과 자료는 지웠지만 사진 · 서류 파일이 조금 남았어요',

@@ -37,6 +37,7 @@ vi.mock('@/lib/supabase/browser', () => ({
     rpc: (name: string, ...args: unknown[]) => (READS[name] ?? rpc)(name, ...args),
   }),
 }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 // 보기 열쇠 쿠키 쓰기는 흉내로 센다(쿠키 글 모양은 src/lib/supabase/viewKey.test.ts 몫)
 vi.mock('@/lib/supabase/viewKey', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/supabase/viewKey')>()),
