@@ -75,7 +75,7 @@ export async function openBridge(runtime: ChromeRuntimeLike | undefined, direct?
   }
 }
 
-/** 체험 응답기 한 벌(화면 없음). packs를 안 주면 진짜 다섯 묶음, world를 안 주면 makeWorld(today) */
+/** 체험 응답기 한 벌(화면 없음). packs를 안 주면 진짜 묶음 모두, world를 안 주면 makeWorld(today) */
 export function openTestDemo(options: { today?: string; world?: DemoWorld; packs?: readonly DemoPack[]; storage?: Storage | null } = {}): TestDemo {
   const demo = createDemo({
     world: options.world ?? makeWorld(options.today ?? TEST_TODAY),
@@ -156,7 +156,7 @@ class InlineWorker extends EventTarget {
 
 /**
  * jsdom 창 하나에 체험을 설치한다(시험 파일마다 한 번, beforeAll). 이 뒤 화면 부품을 그리면 묶음의 자료가 보이고, Worker도 같은 창 안에서 돈다.
- * packs를 안 주면 진짜 다섯 묶음, world를 안 주면 makeWorld(today)
+ * packs를 안 주면 진짜 묶음 모두, world를 안 주면 makeWorld(today)
  */
 export async function openDemoPage(options: { today?: string; world?: DemoWorld; packs?: readonly DemoPack[] } = {}): Promise<void> {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', TEST_URL)
