@@ -14,6 +14,9 @@ export const TEXT_BUTTON = `inline-flex h-7 cursor-pointer items-center rounded-
 export const FIELD =
   'min-w-0 rounded-control border border-line-strong bg-surface text-body text-ink placeholder:text-muted not-disabled:hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-40'
 
+/** 재료값은 아는데 받은 돈이 0원인 줄(lib/cashbook/care noPay) */
+export const NO_PAY = '처방 금액이 0원이라 비율을 몰라요.'
+
 /** 저장 결과를 쪽지로 */
 export function tellSaved(say: CashSay, result: SaveResult) {
   if (result === 'ok') say('저장했어요')

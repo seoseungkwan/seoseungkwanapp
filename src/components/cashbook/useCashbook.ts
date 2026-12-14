@@ -81,6 +81,7 @@ export function useCashbook(selected: string, today: string): Cashbook {
           },
         ),
       saveRecipe: (recipe) => save((to) => to.saveRecipe(recipe), (saved) => (data) => ({ ...data, recipes: put(data.recipes, saved, (r) => r.groupId === saved.groupId) })),
+      saveCares: (cares) => save((to) => to.saveCares(cares), (saved) => (data) => ({ ...data, cares: saved.reduce((list, one) => put(list, one, (c) => c.id === one.id), data.cares) })),
       saveGoal: (goal) => save((to) => to.saveGoal(goal), (saved) => (data) => ({ ...data, goal: saved })),
     }
     return made

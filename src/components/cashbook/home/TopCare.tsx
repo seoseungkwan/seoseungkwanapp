@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import { careRows } from '@/lib/cashbook/care'
+import { careRows, caresOf } from '@/lib/cashbook/care'
 import { monthShort, noCareText, ratioText, won } from '@/lib/cashbook/format'
 import type { CareCodes, CashData } from '@/types/cashbook'
 import { GoLink, NUM, Section, TABLE, TD, TH, TR } from './bits'
@@ -25,7 +25,9 @@ export function TopCare({ data, month, codes, onCare }: { data: CashData; month:
 }
 
 function Body({ data, month, codes, onCare }: { data: CashData; month: string; codes: CareCodes; onCare(): void }) {
-  if (data.groups.length === 0)
+  const { list, gone } = caresOf(data)
+  if (list.length === 0 && gone.length > 0) return <Empty text="치료별 재료비에서 치료를 모두 지웠어요." />
+  if (list.length === 0)
     return (
       <Empty text="통계 탭 › 처방별 추세에서 치료 묶음을 만들면 여기에 보여요.">
         <GoLink to="stats" />

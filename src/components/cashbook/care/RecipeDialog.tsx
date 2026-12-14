@@ -3,11 +3,11 @@
 import { useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Dialog } from '@/components/consulting/parts/Dialog'
 import { ds } from '@/components/ui/classes'
-import { careRows, cleanQty, useCost as costOf } from '@/lib/cashbook/care'
+import { careRows, cleanQty, noPay, useCost as costOf } from '@/lib/cashbook/care'
 import { ratioText, won } from '@/lib/cashbook/format'
 import { CASH_OWN_NAME_MAX, CASH_PRICE_MAX, CASH_USES_MAX, type CareRow, type Cashbook, type CashCode, type CashData, type CashItem, type CashSay, type CashUse } from '@/types/cashbook'
 import { WonInput } from '../parts/WonInput'
-import { FIELD, TD, TD_NUM, TEXT_BUTTON, TH, TH_NUM, tellSaved } from './bits'
+import { FIELD, NO_PAY, TD, TD_NUM, TEXT_BUTTON, TH, TH_NUM, tellSaved } from './bits'
 
 // 재료 적는 창(specs/cashbook AC-13511.2 · AC-13511.3, 시안 recipe()). 고치는 동안은 이 창 안에서만 바뀌고 [저장]해야 남는다.
 // 위 숫자는 표와 같은 셈(careRows)에 저장 전 재료를 넣어 얻는다 → 저장한 뒤 표의 숫자와 늘 같다
@@ -31,7 +31,8 @@ export function RecipeDialog({ row, data, codes, save, say, onClose }: RecipeDia
   const full = uses.length >= CASH_USES_MAX
   const picked = new Set(uses.flatMap((use) => (use.src === 'inv' ? [use.itemId] : [])))
   const choices = data.items.filter((item) => !item.hidden && !picked.has(item.id))
-  const now = careRows(codes, { ...data, recipes: [{ groupId: row.groupId, uses }] }).find((r) => r.groupId === row.groupId) ?? row
+  const now = careRows(codes, { ...data, recipes: [{ groupId: row.groupId, uses }] }, { withEmpty: true }).find((r) => r.groupId === row.groupId) ?? row
+  const onePay = now.pay ?? (now.amountMissing || now.count <= 0 ? null : Math.floor(now.amount / now.count))
   const itemMissingPrice = uses.some((use) => use.src === 'inv' && data.items.find((item) => item.id === use.itemId)?.price === null)
 
   const add = (use: CashUse) => setDrafts((list) => [...list, { id: nextId.current++, use }])
@@ -95,12 +96,13 @@ export function RecipeDialog({ row, data, codes, save, say, onClose }: RecipeDia
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <p className="text-small text-muted">재고에서 고른 재료의 단가는 재고 탭을 따라 저절로 바뀌어요. 직접 적은 재료는 여기서 고쳐요.</p>
         <dl className="-mx-6 grid grid-cols-4 gap-4 border-y border-line bg-canvas px-6 py-4">
-          <Figure name="1건 받는 돈" value={now.amountMissing ? '–' : `${won(Math.floor(now.amount / now.count))}원`} />
+          <Figure name="1건 받는 돈" value={onePay === null ? '–' : `${won(onePay)}원`} />
           <Figure name="1건 재료값" value={now.one === null ? '–' : `${won(now.one)}원`} />
           <Figure name="재료비 비율" value={ratioText(now.ratio)} />
           <Figure name="목표" value={`${data.goal}% 아래`} />
         </dl>
         {now.amountMissing ? <p className="text-small text-ink-2">금액을 모르는 처방이 섞여 있어요</p> : null}
+        {noPay(now) ? <p className="text-small text-ink-2">{NO_PAY}</p> : null}
         <div className={`relative ${ds.table.wrap}`}>
           <table className={ds.table.table}>
             <caption className="sr-only">{row.name}에 들어가는 재료</caption>

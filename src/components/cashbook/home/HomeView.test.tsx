@@ -230,6 +230,16 @@ describe('재료비 비율이 높은 치료 (AC-13508.2)', () => {
     expect(seen(region(TOP))).toContain('11월 치료 자료가 아직 없어요. 통계 탭에서 11월을 불러오면 보여요.')
   })
 
+  it('AC-13513.2: 여기서 추가한 치료만 있어도 줄이 보이고, 모두 지웠으면 그렇다고 말한다', () => {
+    const own = { id: 'new', name: '촬영', codes: ['XRAY01'], pay: 10_000, hidden: false }
+    const first = open(NOV, { groups: [], cares: [own], recipes: [{ groupId: 'new', uses: [{ src: 'own', name: '필름', price: 500, qty: 1 }] }] })
+    expect(seen(region(TOP))).toContain('촬영')
+    expect(seen(region(TOP))).toContain('5.0%')
+    first.unmount()
+    open(NOV, { groups: [], cares: [{ ...own, hidden: true }] })
+    expect(seen(region(TOP))).toContain('치료별 재료비에서 치료를 모두 지웠어요.')
+  })
+
   it('AC-13508.6: 치료 자료만 못 읽었으면 이 칸만 실패를 말하고 다시 읽을 수 있다', async () => {
     const reload = vi.fn()
     const first = open(NOV, {}, { state: 'failed', codes: [], reload })

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
     setSkip: vi.fn(),
     saveRecipe: vi.fn(),
     saveGoal: vi.fn(),
+    saveCares: vi.fn(),
   }
   return { store, browser: vi.fn() }
 })
@@ -200,6 +201,13 @@ describe('저장 — 그 줄만 바꾼다 (AC-13508.1)', () => {
     expect(await act(() => result.current.saveRecipe(recipe))).toBe('ok')
     expect(result.current.data!.recipes.filter((r) => r.groupId === 'cast')).toEqual([recipe])
 
+    const cares = [{ id: 'cast', name: '통깁스', codes: null, pay: null, hidden: false }, { id: 'new', name: '촬영', codes: ['XRAY01'], pay: 9, hidden: false }]
+    store.saveCares.mockResolvedValueOnce(cares).mockResolvedValueOnce([{ ...cares[0], hidden: true }])
+    expect(await act(() => result.current.saveCares(cares))).toBe('ok')
+    expect(result.current.data!.cares).toEqual(cares)
+    expect(await act(() => result.current.saveCares([cares[0]]))).toBe('ok') // AC-13513.5 저장된 줄만 제자리에서 바뀐다
+    expect(result.current.data!.cares).toEqual([{ ...cares[0], hidden: true }, cares[1]])
+
     store.saveGoal.mockResolvedValueOnce(25)
     expect(await act(() => result.current.saveGoal(25))).toBe('ok')
     expect(result.current.data!.goal).toBe(25)
@@ -212,7 +220,7 @@ describe('저장 — 그 줄만 바꾼다 (AC-13508.1)', () => {
     store.saveLine.mockResolvedValueOnce('blocked')
     expect(await act(() => result.current.saveLine(INPUT))).toBe('blocked')
     const error = new CashbookStoreError('E-CASH-SAVE')
-    for (const save of [store.saveLine, store.deleteLine, store.saveFixed, store.deleteFixed, store.setSkip, store.saveRecipe, store.saveGoal]) save.mockRejectedValueOnce(error)
+    for (const save of [store.saveLine, store.deleteLine, store.saveFixed, store.deleteFixed, store.setSkip, store.saveRecipe, store.saveGoal, store.saveCares]) save.mockRejectedValueOnce(error)
     const { current: book } = result
     const { id, ...fixed } = FIXED
     const results: SaveResult[] = []
@@ -225,9 +233,10 @@ describe('저장 — 그 줄만 바꾼다 (AC-13508.1)', () => {
         await book.toggleSkip({ month: NOV, key: 'fix:rent' }, true),
         await book.saveRecipe({ groupId: 'cast', uses: [] }),
         await book.saveGoal(25),
+        await book.saveCares([]),
       )
     })
-    expect(results).toEqual(Array.from({ length: 7 }, () => 'failed'))
+    expect(results).toEqual(Array.from({ length: 8 }, () => 'failed'))
     expect(result.current.data).toBe(before)
   })
 
