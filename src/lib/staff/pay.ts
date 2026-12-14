@@ -4,10 +4,13 @@
 // 달 줄은 그때 인센티브 규칙을 복사해 두고(incentives), 합계는 늘 그 복사본으로 센다 — 규칙을 고쳐도 앞 달 금액이 바뀌지 않는다(ADR-039)
 import { isMonth, monthOf } from '@/lib/analytics/dates'
 import { revenueDayValues } from '@/lib/revenue/summary'
+import type { CareKind } from '@/types/staff'
+import { applyCare } from './care'
 
 export type PayItem = { id: string; name: string; kind: 'amount' | 'incentive'; base: boolean; removedFrom: string | null }
-export type IncentiveMethod = 'per_case' | 'percent' | 'fixed'
-export type IncentiveRule = { id: string; staffId: string; name: string; method: IncentiveMethod; unitAmount: number | null; percent: number | null; sort: number }
+export type IncentiveRuleMethod = 'per_case' | 'percent' | 'fixed'
+export type IncentiveMethod = IncentiveRuleMethod | 'priced'
+export type IncentiveRule = { id: string; staffId: string; name: string; method: IncentiveRuleMethod; unitAmount: number | null; percent: number | null; sort: number }
 export type IncentiveEntry = {
   ruleId: string | null
   name: string
@@ -16,6 +19,8 @@ export type IncentiveEntry = {
   percent: number | null
   count: number | null
   sales: number | null
+  itemId?: string
+  group?: string
 }
 export type AdjustReason = 'prorate' | 'deduct' | 'other'
 export type PayLine = {
@@ -65,14 +70,16 @@ export function checkPayItems(items: readonly PayItem[]): string | null {
 }
 
 /**
- * 인센티브 한 줄(AC-7606.1): 건당 정액 = 건수 × 금액, 매출의 % = ⌊매출 × % ÷ 100⌋(정수 셈), 고정 수당 = 금액.
+ * 인센티브 한 줄(AC-7606.1): 건당 정액 = 건수 × 금액, 매출의 % = ⌊매출 × % ÷ 100⌋(정수 셈), 고정 수당 = 금액,
+ * 치료 항목(priced, incentive-items AC-13802.1) = ⌊건수 × 가격 × % ÷ 100⌋.
  * 건수·매출·금액이 비면 0이다. %는 소수 둘째 자리까지라 100배 한 정수로 센다(0.29 × 100 = 28.999… 같은 찌꺼기를 막는다)
  */
 export function incentiveAmount(entry: Pick<IncentiveEntry, 'method' | 'unitAmount' | 'percent' | 'count' | 'sales'>): number {
   if (entry.method === 'fixed') return entry.unitAmount ?? 0
   if (entry.method === 'per_case') return (entry.count ?? 0) * (entry.unitAmount ?? 0)
   const basisPoints = Math.round((entry.percent ?? 0) * 100)
-  return Math.floor(((entry.sales ?? 0) * basisPoints) / 10_000)
+  const sales = entry.method === 'priced' ? (entry.count ?? 0) * (entry.unitAmount ?? 0) : (entry.sales ?? 0)
+  return Math.floor((sales * basisPoints) / 10_000)
 }
 
 /**
@@ -89,23 +96,24 @@ export function lineTotal(line: Pick<PayLine, 'amounts' | 'incentives' | 'adjust
 
 /**
  * 규칙으로 인센티브 줄을 다시 만든다(AC-7606.4): 넘긴 규칙 차례대로 이름·방식·값은 규칙 것, 적은 건수·매출은 같은 규칙 id 줄에서 그대로.
- * 뺀 규칙 줄(과 규칙 id가 없는 줄)은 빠지고 새 규칙은 빈 실적이다. rules는 그 사람 규칙만 차례대로 넘긴다.
+ * 뺀 규칙 줄(과 규칙 id가 없는 줄)은 빠지고 새 규칙은 빈 실적이다. 치료 항목 줄(priced)은 규칙이 아니라서 앞에 그대로 둔다(incentive-items AC-13802.3). rules는 그 사람 규칙만 차례대로 넘긴다.
  * 저장 층 saveRules(lib/storage/staff.ts reapplyRules)와 같은 셈이다
  */
 export function applyRules(entries: readonly IncentiveEntry[], rules: readonly IncentiveRule[]): IncentiveEntry[] {
-  return rules.map((rule) => {
+  const made = rules.map((rule): IncentiveEntry => {
     const old = entries.find((entry) => entry.ruleId === rule.id)
     return { ruleId: rule.id, name: rule.name, method: rule.method, unitAmount: rule.unitAmount, percent: rule.percent, count: old?.count ?? null, sales: old?.sales ?? null }
   })
+  return [...entries.filter((entry) => entry.method === 'priced'), ...made]
 }
 
 /**
- * 줄이 없는 달의 새 줄(AC-7606.3): 금액 비움 · 인센티브는 그 사람 지금 규칙(sort 차례, 건수·매출 비움) · 조정 0.
+ * 줄이 없는 달의 새 줄(AC-7606.3): 금액 비움 · 인센티브는 그 사람 지금 치료 항목(care, incentive-items AC-13802.4)과 지금 규칙(sort 차례, 건수·매출 비움) · 조정 0.
  * rules에 다른 사람 규칙이 섞여 있어도 된다(staffId로 고른다)
  */
-export function newLine(input: { month: string; staffId: string; rules: readonly IncentiveRule[] }): PayLine {
+export function newLine(input: { month: string; staffId: string; rules: readonly IncentiveRule[]; care?: readonly CareKind[] }): PayLine {
   const own = input.rules.filter((rule) => rule.staffId === input.staffId).sort((a, b) => a.sort - b.sort)
-  return { id: null, month: input.month, staffId: input.staffId, amounts: {}, incentives: applyRules([], own), adjust: 0, adjustReason: null, adjustMemo: null }
+  return { id: null, month: input.month, staffId: input.staffId, amounts: {}, incentives: applyCare(applyRules([], own), input.care ?? [], input.staffId), adjust: 0, adjustReason: null, adjustMemo: null }
 }
 
 /**
