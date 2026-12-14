@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "clinic-remove",
-  "approved_at": "2026-12-14T02:22:14Z",
+  "approved_at": "2026-12-14T02:41:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "aa02adf6903263ee6c0fb726c5b4505b0fe538c4786e2c93502a99d7f1407d9d",
+  "spec_sha256": "36b56e2716f50eea1e06ad3ace771bd793aaa9188da05e94ca46aa2c81eae852",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

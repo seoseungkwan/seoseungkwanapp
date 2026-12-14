@@ -21,6 +21,9 @@ const ALL_CODES = [
   'E-SIGNUP-FAILED',
   'E-ADMIN-FAILED',
   'E-ADMIN-ROLE',
+  'E-ADMIN-HIDE',
+  'E-ADMIN-DELETE',
+  'E-ADMIN-FILES',
   'E-PAGE-FAILED',
   'E-EXT-MISSING',
   'E-HELPER-MISSING',
@@ -367,6 +370,21 @@ describe('AC-012.1 인증 오류 문구', () => {
     const info = errorInfo('E-ADMIN-FAILED')
     expect(info.what).toBe('신청 상태를 바꾸지 못했어요')
     expect(info.fix).toContain('다시 눌러 주세요')
+  })
+
+  it('AC-13601.3 · AC-13604.3 · AC-13604.4: 의원 숨기기 · 삭제 · 남은 파일 글(spec clinic-remove 화면 글자 그대로)', () => {
+    expect(errorInfo('E-ADMIN-HIDE')).toEqual({
+      what: '목록에서 숨기거나 다시 보이게 하지 못했어요',
+      fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
+    expect(errorInfo('E-ADMIN-DELETE')).toEqual({
+      what: '의원을 삭제하지 못했어요',
+      fix: '이 화면을 새로 열어 그 의원이 남아 있는지 보고 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
+    expect(errorInfo('E-ADMIN-FILES')).toEqual({
+      what: '계정과 자료는 지웠지만 사진 · 서류 파일이 조금 남았어요',
+      fix: '[남은 파일 지우기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
   })
 
   it('AC-7702.3: E-ADMIN-ROLE은 관리자를 정하거나 빼지 못했다고 알린다(시안 notes.md 글 그대로)', () => {

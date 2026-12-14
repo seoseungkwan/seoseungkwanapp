@@ -20,16 +20,17 @@ import { AdminApplications } from './AdminApplications'
 // 관리자 · 가입 승인 (REQ-007, ui-90 REQ-417, design.md '관리자', UI_GUIDE '관리자' 화면 안 탭·표·칩·확인 창·폰).
 // 순서는 목업 docs/mockups/auth/Admin.dc.html, 이름·문구(~요)는 ui-90 시안 docs/mockups/ui-90/app/gen.py admin_body. 실제 Supabase에 붙지 않는다 — 진짜 listApplications·setHospitalStatus를 거쳐
 // hospitals 읽기와 set_hospital_status 호출이 어떤 값으로 몇 번 나가는지만 본다. jsdom은 CSS를 계산하지 않는다 → 모양은 클래스로 본다
-const { from, select, order, rpc, marksRpc, viewRpc, uploadRpc, memoRpc, setViewKey } = vi.hoisted(() => {
+const { from, select, order, rpc, marksRpc, viewRpc, uploadRpc, memoRpc, hiddenRpc, setViewKey } = vi.hoisted(() => {
   const order = vi.fn()
   const select = vi.fn(() => ({ order }))
-  return { order, select, from: vi.fn(() => ({ select })), rpc: vi.fn(), marksRpc: vi.fn(), viewRpc: vi.fn(), uploadRpc: vi.fn(), memoRpc: vi.fn(), setViewKey: vi.fn() }
+  return { order, select, from: vi.fn(() => ({ select })), rpc: vi.fn(), marksRpc: vi.fn(), viewRpc: vi.fn(), uploadRpc: vi.fn(), memoRpc: vi.fn(), hiddenRpc: vi.fn(), setViewKey: vi.fn() }
 })
 // rpc 흉내는 이름으로 나눠 답한다(multi-admin design.md '시험 계획'): 관리자 표시 읽기 admin_hospitals → marksRpc,
 // 보기 목록 읽기 admin_view_hospitals → viewRpc(admin-view AC-8012.5), 저절로 올림 상태 읽기 admin_auto_upload_list → uploadRpc(AC-8022.5),
 // 메모 설정 저절로 맞추기 목록 읽기 admin_memo_auto_list → memoRpc(memo-auto AC-10714.6),
+// 숨긴 의원 읽기 admin_hidden_hospitals → hiddenRpc(clinic-remove, 이 파일에서는 늘 빈 목록 — 숨기기 · 삭제는 clinicRemove.test.tsx 몫),
 // 바꾸기(set_hospital_status·set_admin·set_hospital_region·set_auto_upload_months)와 보기 시작(start_admin_view) → rpc. 그래서 rpc를 세는 시험은 바꾸기·시작 부르기만 센다
-const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_memo_auto_list: memoRpc }
+const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_memo_auto_list: memoRpc, admin_hidden_hospitals: hiddenRpc }
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     from,
@@ -59,7 +60,9 @@ const APPROVED_COLUMNS = ['신청일', '의원 이름', '지역', '채울 기간
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함)
 const MULTI_ADMIN_INTRO = '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요.'
 // admin-view AC-8012.1: 그 끝에 한 문장 더(시안 T.adminIntro 그대로)
-const INTRO = `${MULTI_ADMIN_INTRO} 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.`
+// clinic-remove AC-13601.5: 맨 끝에 숨기기 · 삭제 두 문장 더
+const VIEW_INTRO = `${MULTI_ADMIN_INTRO} 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.`
+const INTRO = `${VIEW_INTRO} 숨기기는 이 목록에서만 안 보이게 해요. 삭제는 주 관리자만 할 수 있어요.`
 // admin_view_hospitals() 답(승인된 의원, admin-view AC-8012.5). 주소는 지어낸 값
 const DB_VIEWS = [{ hospital_id: 'r3', name: '마바 정형외과의원', address: '서울특별시 가짜구 가짜로 1', region_set: false, region: null, is_me: false }]
 // 시안에 없는 거절 확인 창 문구는 말끝만 "~요"로 바꾼다(design.md '시안과 다른 점' 11)
@@ -97,6 +100,8 @@ const cellUnder = (tr: HTMLElement, label: string) => {
 }
 // 동작 칸은 늘 맨 끝
 const actionCell = (tr: HTMLElement) => within(tr).getAllByRole('cell').at(-1) as HTMLElement
+// 동작 칸 단추 글자에서 맨 끝의 [숨기기] · [삭제](clinic-remove — 누구에게 보이는지는 clinicRemove.test.tsx 몫)를 뺀 것
+const withoutRemove = (buttons: HTMLElement[]) => buttons.map((b) => b.textContent).filter((t) => t !== '숨기기' && t !== '삭제')
 // 신청자 · 이메일 칸의 두 줄(첫 줄 이름, 둘째 줄 메일, admin-view AC-8022.1)
 const whoLines = (tr: HTMLElement) => {
   const box = cellUnder(tr, '신청자 · 이메일').firstElementChild
@@ -128,6 +133,8 @@ beforeEach(() => {
   uploadRpc.mockResolvedValue({ data: [], error: null, status: 200 })
   memoRpc.mockReset()
   memoRpc.mockResolvedValue({ data: [], error: null, status: 200 })
+  hiddenRpc.mockReset()
+  hiddenRpc.mockResolvedValue({ data: [], error: null, status: 200 })
   setViewKey.mockReset()
 })
 
@@ -415,7 +422,7 @@ describe('AdminApplications: 되돌리기·승인 줄', () => {
     const user = await renderLoaded()
     await user.click(tabNamed('거절'))
     const row = rowOf('사아 의원')
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['되돌리기'])
+    expect(withoutRemove(within(row).getAllByRole('button'))).toEqual(['되돌리기'])
     await user.click(within(row).getByRole('button', { name: '되돌리기' }))
     expect(rpc).toHaveBeenCalledExactlyOnceWith('set_hospital_status', { p_hospital_id: 'r4', p_status: 'pending' })
     expect(status().textContent).toBe('사아 의원 신청을 대기로 되돌렸어요.')
@@ -427,14 +434,14 @@ describe('AdminApplications: 되돌리기·승인 줄', () => {
     const user = await renderLoaded()
     await user.click(tabNamed('승인'))
     const cell = actionCell(rowOf('마바 정형외과의원'))
-    expect(within(cell).getAllByRole('button').map((b) => b.textContent)).toEqual(['보기', '관리자로 정하기'])
+    expect(withoutRemove(within(cell).getAllByRole('button'))).toEqual(['보기', '관리자로 정하기'])
     expect(within(cell).queryByText('승인됨')).toBeNull()
     expect(cell.querySelector('span')).toBeNull()
   })
 
   it('AC-007.2·AC-007.4: 대기 줄은 [승인]·[거절] 두 단추(그 순서)', async () => {
     await renderLoaded()
-    expect(within(rowOf('가나 정형외과의원')).getAllByRole('button').map((b) => b.textContent)).toEqual(['승인', '거절'])
+    expect(withoutRemove(within(rowOf('가나 정형외과의원')).getAllByRole('button'))).toEqual(['승인', '거절'])
   })
 })
 
@@ -703,14 +710,13 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const user = await renderLoaded()
     const widths = () =>
       within(table()).getAllByRole('columnheader').map((th) => classesOf(th).filter((t) => /^(max-|md:)?w-/.test(t)))
-    // 신청일 120px, EMR 112px, 연락처·동작 150px, 의원 이름·신청자 · 이메일은 남은 폭을 반씩(신청자·이메일 한 칸, admin-view AC-8022.1)
-    const FIXED = [['w-30'], [], ['w-28'], [], ['w-37.5'], ['w-37.5']]
+    // 신청일 120px, EMR 112px, 연락처 150px, 동작 280px(단추 넷, clinic-remove), 의원 이름·신청자 · 이메일은 남은 폭을 반씩(신청자·이메일 한 칸, admin-view AC-8022.1)
+    const FIXED = [['w-30'], [], ['w-28'], [], ['w-37.5'], ['w-70']]
     hasAll(table(), 'md:table-fixed')
     expect(widths()).toEqual(FIXED)
-    // AC-222.1(TASK-24): 768~1023px(본문 720~975px)에서도 모든 칸·단추가 옆으로 밀지 않고 보인다 —
-    // 표에 최소 폭이 없고, 정한 칸은 글자 폭에 맞춰 줄인다(신청일 116 · EMR 96 · 연락처 136).
-    // 동작 칸은 1023px 이하에서도 150px 그대로다 — 140px이면 [관리자로 정하기]가 겨우 들어간다(multi-admin AC-7703.4, 시안 notes.md '칸 폭')
-    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual([])
+    // 표 최소 폭 960px: 동작 칸 단추가 넷이 되어(clinic-remove design.md 3) 더 좁은 화면에서는 표만 옆으로 밀린다.
+    // 768~1023px에서는 정한 칸을 글자 폭에 맞춰 줄인다(신청일 116 · EMR 96 · 연락처 136)
+    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-240'])
     const tabletWidths = within(table())
       .getAllByRole('columnheader')
       .map((th) => classesOf(th).filter((t) => /^max-lg:w-/.test(t)))
@@ -973,7 +979,7 @@ describe('AC-7304.1 가입 신청 EMR 칸 (emr-signup)', () => {
     const cells = within(tr).getAllByRole('cell')
     expect(cells).toHaveLength(6) // 신청자·이메일 한 칸(admin-view AC-8022.1)
     hasAll(cells[2], `${ds.table.tdSub} md:text-body`)
-    expect(within(cells[5]).getAllByRole('button').map((b) => b.textContent)).toEqual(['승인', '거절'])
+    expect(withoutRemove(within(cells[5]).getAllByRole('button'))).toEqual(['승인', '거절'])
   })
 })
 
@@ -1004,7 +1010,7 @@ const REMOVE_BODY = '빼도 이 계정은 지금처럼 대시보드를 써요. �
 const ROLE_RAW = 'permission denied for function set_admin secret-detail'
 
 const clinicCell = (tr: HTMLElement) => within(tr).getAllByRole('cell')[1]
-const actionButtons = (clinic: string) => within(actionCell(rowOf(clinic))).queryAllByRole('button').map((b) => b.textContent)
+const actionButtons = (clinic: string) => withoutRemove(within(actionCell(rowOf(clinic))).queryAllByRole('button'))
 // 의원 이름 뒤 표(ds.chip.accent): 그 줄 의원 이름 칸 안의 칩 글자. 없으면 null
 const badgeOf = (clinic: string) => {
   const chips = Array.from(clinicCell(rowOf(clinic)).querySelectorAll('span')).filter((s) => tokens(ds.chip.accent).every((t) => classesOf(s).includes(t)))
@@ -1025,11 +1031,11 @@ async function renderApproved(marks: readonly object[] = MARKS_OWNER) {
 }
 
 describe('AC-7703.1·AC-7703.2 가입 승인 화면 안내·읽기 (multi-admin)', () => {
-  it('AC-7703.1·AC-8012.1: 안내 글은 화면 글자 INTRO 전체(끝에 "승인 탭에서 관리자를 정하거나 뺄 수 있어요.") 뒤에 admin-view 한 문장 — 글자 하나까지 같다, 제목 묶음·탭은 그대로', async () => {
+  it('AC-7703.1·AC-8012.1: 안내 글은 화면 글자 INTRO 전체(끝에 "승인 탭에서 관리자를 정하거나 뺄 수 있어요.") 뒤에 admin-view 한 문장 · clinic-remove 두 문장 — 글자 하나까지 같다, 제목 묶음·탭은 그대로', async () => {
     await renderLoaded()
     const intro = screen.getByText(INTRO)
     expect(intro.textContent).toBe(
-      '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.',
+      '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요. 숨기기는 이 목록에서만 안 보이게 해요. 삭제는 주 관리자만 할 수 있어요.',
     )
     expect(intro.textContent?.startsWith(MULTI_ADMIN_INTRO)).toBe(true)
     expect(screen.getByRole('heading', { level: 1 }).previousElementSibling?.textContent).toBe('관리자')
@@ -1249,10 +1255,10 @@ describe('AC-7703.3·AC-7703.4 승인 탭 줄의 관리자 표시·단추 (multi
     expect(add.frame.cancel).toEqual(tokens(`${ds.button.secondary} max-md:flex-1`))
   })
 
-  it('AC-7703.4·AC-8012.2·AC-8022.1·AC-8022.2·AC-10714.1·AC-10714.5: 승인 탭 칸 폭 — 동작 224px(w-56만, max-lg:·max-md: 폭 없음 → [보기] + [관리자로 정하기]가 들어간다), 지역 108px, 신청자·이메일 한 칸은 남은 폭, 메모 칸 셋 192 · 160 · 112', async () => {
+  it('AC-7703.4·AC-8012.2·AC-8022.1·AC-8022.2·AC-10714.1·AC-10714.5: 승인 탭 칸 폭 — 동작 352px(w-88만, max-lg:·max-md: 폭 없음 → [보기] + [관리자로 정하기] + [숨기기] + [삭제]가 들어간다, clinic-remove), 지역 108px, 신청자·이메일 한 칸은 남은 폭, 메모 칸 셋 192 · 160 · 112', async () => {
     await renderApproved(MARKS_OWNER)
     const heads = within(table()).getAllByRole('columnheader')
-    expect(classesOf(heads[11]).filter((t) => /(?:^|:)w-/.test(t))).toEqual(['w-56'])
+    expect(classesOf(heads[11]).filter((t) => /(?:^|:)w-/.test(t))).toEqual(['w-88'])
     hasAll(heads[11], 'md:text-right')
     expect(heads.map((th) => classesOf(th).filter((t) => /(?:^|:)w-/.test(t)))).toEqual([
       ['w-28'],
@@ -1266,7 +1272,7 @@ describe('AC-7703.3·AC-7703.4 승인 탭 줄의 관리자 표시·단추 (multi
       ['w-48'],
       ['w-40'],
       ['w-28'],
-      ['w-56'],
+      ['w-88'],
     ])
   })
 })
@@ -1418,7 +1424,7 @@ describe('AC-7704.3·AC-7704.4 정하기·빼기 보내기·끝 알림·실패 (
     await user.click(button)
     await user.click(within(addDialog()).getByRole('button', { name: '관리자로 정하기' }))
     const buttons = within(table()).getAllByRole<HTMLButtonElement>('button')
-    expect(buttons.map((b) => b.textContent)).toEqual(['이번 달 고친 메모', '관리자로 정하기', '관리자로 정하기', '관리자 빼기'])
+    expect(withoutRemove(buttons)).toEqual(['이번 달 고친 메모', '관리자로 정하기', '관리자로 정하기', '관리자 빼기'])
     for (const b of buttons) expect(b.disabled, b.textContent ?? '').toBe(true)
     await user.click(button)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -1545,10 +1551,11 @@ const fakeLocation = () => {
 }
 
 describe('AC-8012.1 승인 줄 의원 이름 눌러 보기', () => {
-  it('AC-8012.1: 안내 글 끝에 `의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.`(시안 T.adminIntro 그대로)', async () => {
+  it('AC-8012.1: 안내 글에 `의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.`(시안 T.adminIntro 그대로)', async () => {
     await renderLoaded()
     const intro = screen.getByText(INTRO)
-    expect(intro.textContent?.endsWith(' 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.')).toBe(true)
+    expect(intro.textContent?.startsWith(VIEW_INTRO)).toBe(true)
+    expect(VIEW_INTRO.endsWith(' 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.')).toBe(true)
   })
 
   it('AC-8012.1: 내 줄이 아닌 의원 이름은 눈 14 + 파랑(accent-strong) 600 글자 단추 — 마우스 글 `{의원 이름} 화면 보기 (읽기만)`, 관리자 칩은 그 뒤', async () => {
@@ -1769,12 +1776,12 @@ describe('AC-8012.2 승인 탭 지역 칸', () => {
     expect(chosen(regionBox('버서 정형외과의원'))).toBe('대구')
   })
 
-  it('AC-8012.2·AC-8022.2·AC-10714.1: 칸이 늘어난 승인 표는 PC에서 1776px보다 좁으면 옆으로 밀린다(md:min-w-444 = 1232 + 메모 칸 셋 464 + 동작 80) — 대기·거절 표에는 최소 폭이 없다', async () => {
+  it('AC-8012.2·AC-8022.2·AC-10714.1: 칸이 늘어난 승인 표는 PC에서 1904px보다 좁으면 옆으로 밀린다(md:min-w-476 = 1776 + clinic-remove 단추 둘 128) — 대기·거절 표는 960px', async () => {
     const user = await renderAdminView()
-    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-444'])
+    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-476'])
     hasAll(table().parentElement as Element, ds.table.wrap)
     await user.click(tabNamed('대기'))
-    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual([])
+    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-240'])
   })
 
   it('AC-8012.2·AC-204.7: 지역 칸이 있는 승인 탭에도 상자 안 상자가 없고, 줄·칸 클래스는 줄마다 같다', async () => {
@@ -2003,7 +2010,7 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
         '아직 안 불러옴',
         '—',
         '—',
-        '보기관리자로 정하기',
+        '보기관리자로 정하기숨기기삭제',
       ])
       for (const label of ['대기', '거절'] as const) {
         await user.click(tabNamed(label))
@@ -2012,18 +2019,18 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
       }
     })
 
-    it('AC-8022.2·AC-10714.1: 칸 폭 — 신청일 112 · 이름 184 · 지역 108 · 채울 기간 88 · 저절로 올림 248 · EMR 60 · 신청자·이메일(남은 폭) · 연락처 132 · 메모 칸 192 · 160 · 112 · 동작 224, 표 최소 폭 1776px(더 좁으면 표만 옆으로 밀림)', async () => {
+    it('AC-8022.2·AC-10714.1: 칸 폭 — 신청일 112 · 이름 184 · 지역 108 · 채울 기간 88 · 저절로 올림 248 · EMR 60 · 신청자·이메일(남은 폭) · 연락처 132 · 메모 칸 192 · 160 · 112 · 동작 352, 표 최소 폭 1904px(더 좁으면 표만 옆으로 밀림)', async () => {
       const user = await renderUploads()
       const widths = () => within(table()).getAllByRole('columnheader').map((th) => classesOf(th).filter((t) => /(?:^|:)w-/.test(t)))
-      // 4px 단위: 28×4 = 112 · 46×4 = 184 · 27×4 = 108 · 22×4 = 88 · 62×4 = 248 · 15×4 = 60 · 33×4 = 132 · 48×4 = 192 · 40×4 = 160 · 28×4 = 112 · 56×4 = 224, 444×4 = 1776
-      expect(widths()).toEqual([['w-28'], ['w-46'], ['w-27'], ['w-22'], ['w-62'], ['w-15'], [], ['w-33'], ['w-48'], ['w-40'], ['w-28'], ['w-56']])
-      hasAll(table(), 'md:table-fixed md:min-w-444')
+      // 4px 단위: 28×4 = 112 · 46×4 = 184 · 27×4 = 108 · 22×4 = 88 · 62×4 = 248 · 15×4 = 60 · 33×4 = 132 · 48×4 = 192 · 40×4 = 160 · 28×4 = 112 · 88×4 = 352, 476×4 = 1904
+      expect(widths()).toEqual([['w-28'], ['w-46'], ['w-27'], ['w-22'], ['w-62'], ['w-15'], [], ['w-33'], ['w-48'], ['w-40'], ['w-28'], ['w-88']])
+      hasAll(table(), 'md:table-fixed md:min-w-476')
       // 승인 표는 폭마다 다른 칸 폭이 없다(더 좁으면 표 전체가 옆으로 밀린다) — 대기·거절 표의 768~1023px 폭(max-lg:)은 그대로
       for (const th of within(table()).getAllByRole('columnheader')) expect(classesOf(th).filter((t) => /^max-(?:lg|md):w-/.test(t))).toEqual([])
       hasAll(table().parentElement as Element, ds.table.wrap)
       await user.click(tabNamed('대기'))
-      expect(widths()).toEqual([['w-30', 'max-lg:w-29'], [], ['w-28', 'max-lg:w-24'], [], ['w-37.5', 'max-lg:w-34'], ['w-37.5']])
-      expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual([])
+      expect(widths()).toEqual([['w-30', 'max-lg:w-29'], [], ['w-28', 'max-lg:w-24'], [], ['w-37.5', 'max-lg:w-34'], ['w-70']])
+      expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-240'])
     })
 
     it('AC-8022.2: 표 위 안내 줄 — 올림 아이콘(16, 꾸밈, muted) + `저절로 올림`(600 ink) · 안내 글(시안 그대로), small ink-2, 최대 폭 920px', async () => {
