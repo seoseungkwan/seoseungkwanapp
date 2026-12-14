@@ -13,6 +13,10 @@ const FILE_NAME = '20261214200000_clinic_remove.sql'
 const CHAIN_NAMES = readdirSync(fileOf('./migrations/'))
   .filter((name) => name.endsWith('.sql') && name < FILE_NAME)
   .sort()
+// 이 파일 뒤에 더해진 migration도 돌린다: 의원 번호 칸이 있는 새 표가 삭제 때 함께 지워지게 이어졌는지 보려고(ADR-085)
+const LATER_NAMES = readdirSync(fileOf('./migrations/'))
+  .filter((name) => name.endsWith('.sql') && name > FILE_NAME)
+  .sort()
 const PATH = fileOf(`./migrations/${FILE_NAME}`)
 // 파일이 아직 없으면 빈 글자로 돌아, 시험마다 '표 · 함수가 없다'로 실패한다
 const MIGRATION = existsSync(PATH) ? readFileSync(PATH, 'utf-8') : ''
@@ -256,6 +260,7 @@ beforeAll(async () => {
   await db.exec(MIGRATION)
   second = await shapeOf(db)
   if (MIGRATION !== '') keptHidden = await rows('select hospital_id from public.hidden_hospitals')
+  for (const name of LATER_NAMES) await db.exec(read(`./migrations/${name}`))
   // 모든 표를 한 줄씩 채우려고 CHECK만 뺀다(모양 견주기가 끝난 뒤)
   for (const c of await rows(`select conrelid::regclass::text as tbl, conname from pg_constraint where connamespace = 'public'::regnamespace and contype = 'c' and conrelid <> 0`)) {
     await db.exec(`alter table ${c.tbl} drop constraint if exists "${c.conname}"`)
