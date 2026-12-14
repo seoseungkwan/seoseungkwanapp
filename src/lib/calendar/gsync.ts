@@ -2,7 +2,7 @@ import { compareYmd } from '@/lib/analytics/dates'
 import { apptPaint, settingColor } from './gpaint'
 import { colorFromId } from './gshapes'
 import type { GAppt, GApptPatch, GDecision, GEvent, GHow, PaintCtx, SyncCtx, TargetAppt } from './gshapes'
-import { eventTimes, parseGoogleEvent } from './gtitle'
+import { eventTimes, formatGoogleTitle, parseGoogleEvent, stripArrival } from './gtitle'
 
 // 구글 → 웹앱 받기 판단(spec google-link design.md 12-1·REQ-8523)과 색 바꿈 대상(AC-8521.3). 순수 함수다.
 // '나중 고친 쪽'은 예약 g_wait_at(DB가 사용자 고침 때만 정함)과 구글 updated로 견준다 — updated_at은 도착·맞춤 표시 적기에도 바뀐다.
@@ -96,8 +96,8 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
     return { do: 'update', wins: 'google', patch }
   }
 
-  // 양쪽 고침: 웹앱이 나중이면 덮인 줄만 남기고 보내기는 그대로
-  if (mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd) {
+  // 양쪽 고침: 웹앱이 나중이면 덮인 줄만 남기고 보내기는 그대로(구글에 적지 않는 병원은 늘 구글이 이김, gcal-send AC-14303.1)
+  if (ctx.send !== false && mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd) {
     return { do: 'update', wins: 'web', patch: { gNote: `구글에서 ${koreaHm(upd)}에 고친 내용을 웹앱 내용으로 덮었어요`, gUpdated: ev.updated } }
   }
 
@@ -114,7 +114,10 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
 
   // 제목: 그대로면 시간·색만, 바뀌면 다시 알아봄(못 알아보면 칸 그대로 + 덮인 줄)
   let how: GHow | null = mapped.gHow
-  if (ev.summary !== mapped.gTitle) {
+  const newTitle = ev.summary !== mapped.gTitle
+  // 구글에 적지 않는 병원(send 거짓)에서 웹앱이 칸을 고친 줄은 제목이 그대로여도 다시 알아봐 구글 제목대로 되돌린다(gcal-send AC-14303.1)
+  const webEdited = ctx.send === false && !mapped.gKeepTitle && stripArrival(ev.summary) !== formatGoogleTitle(mapped, ctx.look, ctx.kinds, ctx.staff)
+  if (newTitle || webEdited) {
     const parsed = parseGoogleEvent(ev, ctx)
     if (parsed.type === 'appt') {
       const a = parsed.appt
@@ -132,8 +135,8 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
       if (ctx.look.titleMemo || a.memo !== '') set('memo', a.memo) // 메모를 제목에 안 붙이는 설정이면 빈 메모로 지우지 않는다
       set('gKeepTitle', true)
       how = keepStaff ? { ...a.gHow, staff: mapped.gHow?.staff ?? 'picked' } : a.gHow
-    } else notes.push(UNREAD_NOTE)
-    patch.gTitle = ev.summary
+    } else if (newTitle) notes.push(UNREAD_NOTE)
+    if (newTitle) patch.gTitle = ev.summary
   }
 
   // 시간: 날짜·시작이 바뀌면 웹앱에서 옮긴 것처럼(처음 자리는 DB 트리거), 길이는 4시간까지만
@@ -157,7 +160,9 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
   const isChange = !isCancel && color !== null && color === ctx.look.change
   set('status', isCancel ? 'cancel' : mapped.status === 'cancel' ? 'auto' : mapped.status)
   if (mapped.gGone) patch.gGone = false
-  if (!isCancel) set('gMoved', isChange || (movedTime && !backToOrig))
+  // 구글에 적지 않는 병원(send 거짓)은 구글 색이 변경 색이 되지 않으니, 옮긴 자리(처음 자리가 아님) 그대로면 '변경'을 남긴다(gcal-send AC-14303.3)
+  const stillAway = ctx.send === false && t !== null && mapped.origDay !== null && !backToOrig
+  if (!isCancel) set('gMoved', isChange || (movedTime && !backToOrig) || stillAway)
   if (!isCancel && !isChange) {
     set('gColor', color)
     const kindId = patch.kindId ?? mapped.kindId
@@ -165,7 +170,7 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
     if ((color ?? 'default') !== settingColor({ kindId, staffId }, ctx)) set('colorFrom', 'google')
   }
   // 구글에서 옮긴 일정은 구글 색도 변경 색으로 다시 칠한다(원래 자리로 되돌렸으면 g_moved가 거짓이라 원래 색으로 칠함)
-  if (movedTime && !isCancel && !isChange) patch.gWait = 'color'
+  if (movedTime && !isCancel && !isChange && ctx.send !== false) patch.gWait = 'color'
 
   if (notes.length) patch.gNote = clip(notes.join(' · '), NOTE_MAX)
   patch.gUpdated = ev.updated

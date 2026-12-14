@@ -80,7 +80,7 @@ const LOOK: GcalLook = {
   titleLen: false,
   titleMemo: true,
 }
-const RULES: GcalRules = { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false }
+const RULES: GcalRules = { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false, send: false }
 const LINK_ROW = {
   script_url: URL,
   secret: KEY,
@@ -261,7 +261,24 @@ describe('AC-8505.1 구글 연결 모양(types/gcal)', () => {
       titleLen: true,
       titleMemo: true,
     })
-    expect(DEFAULT_GCAL_RULES).toEqual({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true })
+    expect(DEFAULT_GCAL_RULES).toEqual({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true, send: true })
+  })
+
+  it('AC-14301.1: 구글에도 적기(send)는 칸이 없거나 참·거짓이 아니면 켜짐으로 읽고, 저장은 참·거짓일 때만 보낸다', async () => {
+    const { pullMin, onGoogleDelete, arrival, offAllStaff } = RULES
+    const before = { pullMin, onGoogleDelete, arrival, offAllStaff } // 이 칸이 생기기 전에 저장한 모양
+    for (const [rules, send] of [
+      [before, true],
+      [{ ...before, send: 'no' }, true],
+      [{ ...before, send: true }, true],
+      [{ ...before, send: false }, false],
+    ] as const) {
+      const { client } = fakeClient(okWith({ script_url: URL, secret: KEY, rules }))
+      expect((await loadGcalLink(client))?.rules).toEqual({ ...before, send })
+    }
+    expect(checkGcalRules(before)).toBeNull()
+    expect(checkGcalRules({ ...before, send: 'no' })).toBeNull()
+    expect(checkGcalRules({ ...before, send: false })).toEqual({ ...before, send: false })
   })
 
   it('AC-8505.1: checkGcalLook·checkGcalRules는 맞는 값이면 정해 둔 칸만 새로 만들고, 틀리면 null이다', () => {
@@ -342,7 +359,7 @@ describe('AC-8505.1 연결 읽기 loadGcalLink·loadGcalView', () => {
       calendarName: null,
       defaultHex: '#4285F4',
       linkedOn: null,
-      rules: { pullMin: 2, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: true },
+      rules: { pullMin: 2, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: true, send: true },
       look: { ...LOOK, cancel: 'tomato', noStaffKinds: ['shock'] },
     })
     expect(JSON.stringify(link)).not.toContain(KEY2)

@@ -14,6 +14,8 @@ export const BAND_LINKED_HEAD = '구글 캘린더'
 export const bandLinkedTail = (name: string) => `${josa(name, '와/과')} 이어짐`
 export const BAND_LAST = '마지막 맞춤'
 export const bandEvery = (min: number) => `· ${min}분마다 맞춰요`
+/** 구글에도 적기가 꺼짐(spec gcal-send '화면 글') */
+export const bandPullOnly = (min: number) => `· ${min}분마다 구글에서 받아 오기만 해요`
 export const FIX_BUTTON = (n: number) => `고쳐야 할 구글 예약 ${num(n)}개`
 
 export const ERR_HEAD = '구글 캘린더에 닿지 못했어요'
@@ -31,6 +33,7 @@ export const pendingMoved = (hm: string, color: string) => `· 원래 ${hm} · �
 export const pendingCancel = (color: string) => `· 구글에서 ${color} 색으로 바꿀 것`
 export const PENDING_HINT =
   '다시 닿으면 넣은 차례대로 보내요. 그동안 구글에서 바뀐 것은 받아 오지 못해요 — 다시 닿으면 한꺼번에 받아 와요. 30분 넘게 이어지면 원장님께 알려 주세요.'
+export const PULL_ONLY_HINT = '다시 닿으면 그동안 구글에서 바뀐 것을 한꺼번에 받아 와요. 30분 넘게 이어지면 원장님께 알려 주세요.'
 export const ERR_CODE = (code: string) => `번호 ${code}`
 /** 못 보낸 일 글. new·move·cancel은 notes 글, edit·uncancel·color는 notes에 없어 이 TASK가 정함(보고) */
 export const WAIT_WORD = { new: '새로 넣음', move: '시간 바꿈', cancel: '취소', edit: '고침', uncancel: '취소 되돌림', color: '색 바꿈' } as const
@@ -81,6 +84,9 @@ export const gotLen = (len: number) => `길이 ${len}분`
 export const gotTime = (from: string, to: string) => `구글 시간 ${from}–${to}`
 export const IN_HOW = { import: '처음 가져오기', pull: '구글에서 들어옴', web: '웹앱에서 넣음' } as const
 export const syncSame = (hm: string | null) => (hm ? `마지막 맞춤 ${hm} · 구글과 같아요` : '구글과 같아요')
+/** 구글에도 적기가 꺼짐이면 '구글과 같아요'라고 하지 않는다(spec gcal-send '화면 글') */
+export const syncPulled = (hm: string | null) => (hm ? `마지막으로 받아 온 때 ${hm}` : '구글에서 받아 오기만 해요')
+export const PULL_ONLY_NOTE = '웹앱에서 고치거나 취소하거나 지워도 구글 일정은 그대로예요. 구글에서 이 일정을 고치면 구글 내용으로 다시 바뀌어요.'
 export const SYNC_WAIT = '구글에 아직 못 보냈어요 · 다시 닿으면 보내요'
 export const editNote = (title: string) =>
   `[고치기]로 바꾸면 구글 제목이 ${title}${josa(title, '로/으로')} 다시 적혀요. 시행자·종류를 바꾸면 색도 설정 색으로 바꿔요. 그 전에는 원문·색 그대로 둬요.`

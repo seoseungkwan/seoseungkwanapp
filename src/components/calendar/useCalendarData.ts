@@ -148,9 +148,10 @@ export function useCalendarData(period: CalendarPeriod): CalendarData {
 // ── 저장 잇기 (spec google-link AC-8526.1·AC-8526.5, design.md 2절 표 4·5·6) ──
 // 이은 병원(캘린더를 고르고 이은 날이 있음)의 이은 날 이후 예약만 같은 쓰기에 g_wait를 싣는다. 화면이 저장 뒤 lib/gcal sendAppt로 바로 보낸다.
 // 지우기는 싣지 않는다(DB 트리거가 지움 줄 gcal_deletes를 적고 다음 맞춤이 보낸다)
+// 구글에도 적기가 꺼짐(send 거짓, spec gcal-send AC-14302.1)이면 일정 id·g_wait를 싣지 않고 웹앱 화면에 필요한 칸('변경'·제목·색 출처)만 싣는다
 
-/** 저장 잇기가 보는 연결: 이은 날·맞춤 방법 도착. 잇지 않은 병원은 null */
-export type GoogleSaveLink = { linkedOn: string; arrival: 'off' | 'title' } | null
+/** 저장 잇기가 보는 연결: 이은 날·맞춤 방법 도착·구글에도 적나. 잇지 않은 병원은 null */
+export type GoogleSaveLink = { linkedOn: string; arrival: 'off' | 'title'; send: boolean } | null
 
 type GoogleWrite = Partial<Pick<CalAppt, 'gEventId' | 'gFrom' | 'gWait' | 'gKeepTitle' | 'colorFrom' | 'gMoved'>>
 
@@ -162,13 +163,13 @@ const TITLE_KEYS = ['name', 'chart', 'len', 'memo', 'staffId', 'kindId'] as cons
 
 /** 새 예약: 이은 날 이후면 웹앱이 정한 일정 id('ssk' + 32자)·web·new */
 export function googleNew(link: GoogleSaveLink, day: string): GoogleWrite {
-  if (link === null || !onOrAfter(day, link.linkedOn)) return {}
+  if (link === null || !link.send || !onOrAfter(day, link.linkedOn)) return {}
   return { gEventId: newGoogleEventId(), gFrom: 'web', gWait: 'new' }
 }
 
 /** 웹앱 종일 메모: 이은 날 이후면 넣는 쓰기에 일정 id와 보낼 것 */
 export function googleMemo(link: GoogleSaveLink, day: string): { gEventId?: string; gWait?: boolean } {
-  if (link === null || !onOrAfter(day, link.linkedOn)) return {}
+  if (link === null || !link.send || !onOrAfter(day, link.linkedOn)) return {}
   return { gEventId: newGoogleEventId(), gWait: true }
 }
 
@@ -197,8 +198,9 @@ export function googlePatch(link: GoogleSaveLink, before: CalAppt, patch: Partia
   const day = patch.day ?? before.day
   const start = patch.start ?? before.start
   const movedFlag: GoogleWrite = moved ? { gMoved: !(day === before.origDay && start === before.origStart) } : {}
-  if (before.gEventId === null) return onOrAfter(day, link.linkedOn) ? { gEventId: newGoogleEventId(), gFrom: 'web', gWait: 'new', ...movedFlag } : movedFlag
-  const out: GoogleWrite = { gWait: merge(before.gWait, wait), ...movedFlag }
+  if (before.gEventId === null)
+    return link.send && onOrAfter(day, link.linkedOn) ? { gEventId: newGoogleEventId(), gFrom: 'web', gWait: 'new', ...movedFlag } : movedFlag
+  const out: GoogleWrite = link.send ? { gWait: merge(before.gWait, wait), ...movedFlag } : { ...movedFlag }
   if (fields.length > 0 && before.gKeepTitle) out.gKeepTitle = false
   if ((fields.includes('staffId') || fields.includes('kindId')) && before.colorFrom === 'google') out.colorFrom = 'app'
   return out

@@ -44,7 +44,7 @@ const { rpc, CLIENT, gcal, profileStore, calendarStore, gcalCall, loop, pullOnce
     gcalCall: vi.fn(),
     loop: { syncNow: vi.fn(), activeGcalDeps: vi.fn(() => null) },
     pullOnce: vi.fn(),
-    pushWaiting: vi.fn(async () => ({ ok: true, sent: 0 })),
+    pushWaiting: vi.fn(async (_deps?: unknown) => ({ ok: true, sent: 0 })),
     makeGcalDeps: vi.fn((_args: Record<string, unknown>) => DEPS),
     DEPS,
     colorsDeps: vi.fn((_client: unknown, _push: () => Promise<unknown>, _reread?: () => Promise<unknown>) => COLORS_DEPS),
@@ -120,6 +120,8 @@ beforeEach(() => {
   profileStore.loadClinicProfile.mockReset().mockResolvedValue(PROFILE)
   calendarStore.loadCalendarSettings.mockReset().mockResolvedValue(CAL_SETTINGS)
   loop.activeGcalDeps.mockReturnValue(null)
+  pushWaiting.mockReset().mockResolvedValue({ ok: true, sent: 0 })
+  gcal.saveGcalRules.mockReset().mockResolvedValue(undefined)
   makeGcalDeps.mockImplementation(() => DEPS)
 })
 afterEach(() => {
@@ -347,8 +349,8 @@ describe('AC-8540.4 칸마다 잇는 것', () => {
     gcal.loadGcalView.mockResolvedValue(LINKED)
     renderScreen()
     await screen.findByTestId('rules')
-    const rules: GcalRules = { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false }
-    await (last('GcalRulesForm').saveRules as (r: GcalRules) => Promise<unknown>)(rules)
+    const rules: GcalRules = { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false, send: true }
+    await act(async () => void (await (last('GcalRulesForm').saveRules as (r: GcalRules) => Promise<unknown>)(rules)))
     expect(gcal.saveGcalRules).toHaveBeenCalledWith(CLIENT, rules)
     const syncNow = last('GcalRulesForm').syncNow as () => Promise<unknown>
     loop.syncNow.mockResolvedValueOnce({ ok: true, changed: 3, sent: 1, at: '2026-11-26T05:41:00.000Z' })
@@ -435,5 +437,110 @@ describe('AC-8552.4 시행자·종류 [이미 들어온 예약 다시 알아보�
     expect(mem.calls.some((c) => c.fn === 'rereadAppt')).toBe(true)
     expect(call).not.toHaveBeenCalled()
     expect(gcalCall).not.toHaveBeenCalled()
+  })
+})
+
+describe('REQ-14301·REQ-14302 구글에도 적기 저장 묶음', () => {
+  const ON: GcalRules = { ...DEFAULT_GCAL_RULES }
+  const OFF: GcalRules = { ...DEFAULT_GCAL_RULES, send: false }
+  const NOTE = '지금은 구글에서 받아 오기만 해요. 아래 글에서 구글에 적거나 구글 색을 바꾼다는 일은 하지 않아요. 맞춤 방법 맨 위에서 다시 켤 수 있어요.'
+  async function saveRules(patch: Partial<GcalRules>): Promise<unknown> {
+    let out: unknown
+    await act(async () => {
+      out = await (last('GcalRulesForm').saveRules as (r: Partial<GcalRules>) => Promise<unknown>)(patch).catch((e: unknown) => e)
+    })
+    return out
+  }
+  /** 저장하면 다음 읽기가 그 값을 주는 DB */
+  function linkedDb(rules: GcalRules) {
+    const db = { rules }
+    gcal.loadGcalView.mockImplementation(async () => ({ ...LINKED, rules: db.rules }))
+    gcal.saveGcalRules.mockImplementation(async (...args: unknown[]) => void (db.rules = args[1] as GcalRules))
+    return db
+  }
+
+  it('AC-14301.4: 저장한 맞춤 방법은 다른 칸에 갔다 와도 그대로다(다시 읽지 않아도)', async () => {
+    gcal.loadGcalView.mockResolvedValue(LINKED)
+    renderScreen()
+    await screen.findByTestId('rules')
+    await saveRules({ ...OFF, pullMin: 5 })
+    act(() => menuButton('시행자·종류').click())
+    await screen.findByTestId('colors')
+    act(() => menuButton('맞춤 방법').click())
+    await screen.findByTestId('rules')
+    expect((last('GcalRulesForm').view as unknown as GcalView).rules).toEqual({ ...OFF, pullMin: 5 })
+  })
+
+  it('AC-14302.3: 꺼짐 → 켜짐이면 저장 전에 남은 보낼 것을 비운다(아직 꺼짐이라 구글에 가지 않음). 끄거나 켜진 채 저장할 때는 부르지 않는다', async () => {
+    const order: string[] = []
+    const db = linkedDb(OFF)
+    pushWaiting.mockImplementation(async () => (order.push('drain'), { ok: true, sent: 0 }))
+    gcal.saveGcalRules.mockImplementation(async (...args: unknown[]) => void (order.push('save'), (db.rules = args[1] as GcalRules)))
+    renderScreen()
+    await screen.findByTestId('rules')
+    await saveRules({ ...OFF, pullMin: 1 })
+    expect(order).toEqual(['save'])
+    await saveRules(ON)
+    expect(order).toEqual(['save', 'drain', 'save'])
+    expect(pushWaiting).toHaveBeenCalledWith(DEPS)
+    await saveRules({ ...ON, pullMin: 5 })
+    await saveRules(OFF)
+    expect(order).toEqual(['save', 'drain', 'save', 'save', 'save'])
+  })
+
+  it('AC-14301.5: 저장 직전에 저장된 것을 다시 읽어 바꿀 칸만 얹는다 — 옛 화면의 [저장]이 다른 PC가 끈 스위치를 켜지 않고, 스위치는 다른 PC가 고친 칸을 되돌리지 않는다', async () => {
+    const db = linkedDb(ON)
+    renderScreen()
+    await screen.findByTestId('rules')
+    db.rules = { ...OFF, offAllStaff: false } // 다른 PC
+    expect(await saveRules({ pullMin: 5 })).toEqual({ ...OFF, offAllStaff: false, pullMin: 5 })
+    expect(db.rules).toEqual({ ...OFF, offAllStaff: false, pullMin: 5 })
+    expect((last('GcalRulesForm').view as unknown as GcalView).rules).toEqual(db.rules)
+    expect(pushWaiting).not.toHaveBeenCalled()
+    db.rules = { ...db.rules, pullMin: 1 }
+    await saveRules({ send: true })
+    expect(db.rules).toEqual({ ...ON, offAllStaff: false, pullMin: 1 })
+    expect(pushWaiting).toHaveBeenCalledTimes(1) // 저장된 것이 꺼짐이라 켜기 전에 비운다
+  })
+
+  it('AC-14301.5: 저장된 연결을 다시 읽지 못하면 저장하지 않는다', async () => {
+    gcal.loadGcalView.mockResolvedValue(LINKED)
+    renderScreen()
+    await screen.findByTestId('rules')
+    gcal.loadGcalView.mockResolvedValue(null)
+    expect(await saveRules({ send: false })).toBe('invalid')
+    expect(gcal.saveGcalRules).not.toHaveBeenCalled()
+  })
+
+  it('AC-14302.3: 비우지 못하면 켜지 않는다(저장 실패로 보임)', async () => {
+    gcal.loadGcalView.mockResolvedValue({ ...LINKED, rules: OFF })
+    renderScreen()
+    await screen.findByTestId('rules')
+    pushWaiting.mockResolvedValueOnce({ ok: false, sent: 0 })
+    expect(await saveRules(ON)).toBeInstanceOf(Error)
+    expect(gcal.saveGcalRules).not.toHaveBeenCalled()
+    expect((last('GcalRulesForm').view as unknown as GcalView).rules.send).toBe(false)
+  })
+
+  it('AC-14301.3: 저장 함수가 invalid면 화면 값은 앞 그대로다', async () => {
+    gcal.loadGcalView.mockResolvedValue(LINKED)
+    renderScreen()
+    await screen.findByTestId('rules')
+    gcal.saveGcalRules.mockResolvedValueOnce('invalid')
+    expect(await saveRules(OFF)).toBe('invalid')
+    expect((last('GcalRulesForm').view as unknown as GcalView).rules.send).toBe(true)
+  })
+
+  it.each([
+    ['connect', OFF, true],
+    ['connect', ON, false],
+    ['colors', OFF, true],
+    ['colors', ON, false],
+    ['rules', OFF, false],
+  ] as const)('AC-14304.6: %s 칸(적기 %j) → 구글에 적지 않는다는 한 줄 %s', async (tab, rules, shown) => {
+    gcal.loadGcalView.mockResolvedValue({ ...LINKED, rules })
+    renderScreen(tab)
+    await screen.findByTestId(tab)
+    expect(screen.queryByText(NOTE) !== null).toBe(shown)
   })
 })

@@ -14,7 +14,14 @@ export const G_COLOR_ID: Readonly<Record<GColor, string>> = Object.freeze(
 export const GCAL_DEFAULT_HEX = '#4285F4'
 
 /** 맞춤 방법 — 받아 오는 간격(분) · 구글에서 지우면 · 도착을 제목에 · off 줄에 모든 직원 */
-export type GcalRules = { pullMin: 1 | 2 | 5; onGoogleDelete: 'cancel' | 'delete'; arrival: 'off' | 'title'; offAllStaff: boolean }
+export type GcalRules = {
+  pullMin: 1 | 2 | 5
+  onGoogleDelete: 'cancel' | 'delete'
+  arrival: 'off' | 'title'
+  offAllStaff: boolean
+  /** 웹앱에서 고친 것을 구글에도 적기(gcal-send REQ-14301). 거짓 = 구글에서 받아 오기만 */
+  send: boolean
+}
 
 /** 제목 꼴 — 취소 색 · 변경 색 · off 낱말·색 · 종류 글 없는 예약(종류 id 또는 'fix') · 색으로 시행자 · 시행자 글 없는 종류 · 제목에 길이·메모 */
 export type GcalLook = {
@@ -66,7 +73,7 @@ export const DEFAULT_GCAL_LOOK: Readonly<GcalLook> = Object.freeze({
   titleMemo: true,
 })
 
-export const DEFAULT_GCAL_RULES: Readonly<GcalRules> = Object.freeze({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true })
+export const DEFAULT_GCAL_RULES: Readonly<GcalRules> = Object.freeze({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true, send: true })
 
 /** 고쳐야 할 까닭(gcal_fixes.reason, design.md 13절 까닭 글) */
 export const FIX_REASONS = ['no-staff', 'no-staff-color', 'bad-mark', 'bad-kind', 'not-appt', 'too-long', 'off-name'] as const

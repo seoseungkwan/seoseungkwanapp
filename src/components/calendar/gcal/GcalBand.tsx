@@ -14,6 +14,7 @@ import { clock, kstHm, shortDay } from './time'
 // 예약 탭 위 구글 띠(spec google-link AC-8532.1·AC-8534.1·AC-8535.1·AC-8535.2, 시안 calendar.html ?s=week·fix·err, notes-calendar 글 그대로).
 // 이어짐(초록): 캘린더 이름·마지막 맞춤·받아 오는 간격, [고쳐야 할 구글 예약 n개](0개면 없음), [구글 캘린더 열기 ↗]·[지금 맞추기].
 // 닿지 못함(주황, role alert): 실패 시작·보낼 것 수·다음 시도, [접기]/[자세히](처음은 펼침)·[다시 시도], 못 보낸 예약 목록·안내·오류 상자(lib/errors).
+// 구글에도 적기가 꺼짐(send 거짓, spec gcal-send AC-14304.2)이면 '받아 오기만 해요'이고 구글로 보낼 것 글·목록이 없다.
 // 띠는 props로만 그린다(상태 듣기·syncNow는 화면이 한다)
 
 export type GcalBandFail = { since: string | null; code: string | null; nextTryAt: string | null }
@@ -22,6 +23,8 @@ export type GcalBandProps = {
   calendarName: string
   calendarId: string
   pullMin: number
+  /** 웹앱에서 고친 것을 구글에도 적나 */
+  send: boolean
   lastOkAt: string | null
   /** 닿지 못함(실패 시작이나 번호가 있음). 아니면 null */
   fail: GcalBandFail | null
@@ -50,7 +53,7 @@ export function GcalBand(props: GcalBandProps) {
   return props.fail ? <FailBand {...props} fail={props.fail} /> : <LinkedBand {...props} />
 }
 
-function LinkedBand({ calendarName, calendarId, pullMin, lastOkAt, fixes, busy = false, onSync, onOpenFix }: GcalBandProps) {
+function LinkedBand({ calendarName, calendarId, pullMin, send, lastOkAt, fixes, busy = false, onSync, onOpenFix }: GcalBandProps) {
   const last = kstHm(lastOkAt)
   return (
     <div data-gcal-band="ok" className={`${BAND} border-positive/25 bg-positive-soft`}>
@@ -65,7 +68,7 @@ function LinkedBand({ calendarName, calendarId, pullMin, lastOkAt, fixes, busy =
               {T.BAND_LAST} <b className="font-semibold text-ink">{last}</b>
             </>
           )}{' '}
-          <span className="text-muted">{T.bandEvery(pullMin)}</span>
+          <span className="text-muted">{send ? T.bandEvery(pullMin) : T.bandPullOnly(pullMin)}</span>
         </span>
       </span>
       {fixes > 0 && (
@@ -87,7 +90,7 @@ function LinkedBand({ calendarName, calendarId, pullMin, lastOkAt, fixes, busy =
   )
 }
 
-function FailBand({ fail, waiting, pending, look, settings, fixes, busy = false, onRetry, onOpenFix }: GcalBandProps & { fail: GcalBandFail }) {
+function FailBand({ fail, send, waiting, pending, look, settings, fixes, busy = false, onRetry, onOpenFix }: GcalBandProps & { fail: GcalBandFail }) {
   const [open, setOpen] = useState(true)
   const since = kstHm(fail.since)
   const next = kstHm(fail.nextTryAt)
@@ -101,8 +104,13 @@ function FailBand({ fail, waiting, pending, look, settings, fixes, busy = false,
             <b className="font-semibold text-negative">{T.ERR_HEAD}</b>
             {since && ` · ${T.errSince(since)}`}
             {` · ${T.ERR_SAVED} · `}
-            <b className="font-semibold text-ink">{T.errWaiting(waiting)}</b>
-            {` · ${next ? T.errNext(next) : T.ERR_NEXT_SOON}`}
+            {send && (
+              <>
+                <b className="font-semibold text-ink">{T.errWaiting(waiting)}</b>
+                {' · '}
+              </>
+            )}
+            {next ? T.errNext(next) : T.ERR_NEXT_SOON}
           </span>
         </span>
         {fixes > 0 && (
@@ -122,15 +130,15 @@ function FailBand({ fail, waiting, pending, look, settings, fixes, busy = false,
       </div>
       {open && (
         <div data-gcal-pending className="grid gap-2.5 rounded-control border border-negative/30 bg-surface px-3.5 py-3">
-          <h3 className="text-body font-semibold text-ink">{T.pendingHead(pending.length)}</h3>
-          {pending.length > 0 && (
+          {send && <h3 className="text-body font-semibold text-ink">{T.pendingHead(pending.length)}</h3>}
+          {send && pending.length > 0 && (
             <ul className="grid rounded-control border border-line">
               {pending.map((appt) => (
                 <PendingRow key={appt.id} appt={appt} look={look} settings={settings} />
               ))}
             </ul>
           )}
-          <p className="text-caption text-muted">{T.PENDING_HINT}</p>
+          <p className="text-caption text-muted">{send ? T.PENDING_HINT : T.PULL_ONLY_HINT}</p>
           {fail.code && (
             <div data-gcal-error className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2 text-small text-ink-2">
               <CalIcon name="warn" size={16} />

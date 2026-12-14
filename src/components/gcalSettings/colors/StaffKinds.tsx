@@ -36,7 +36,7 @@ export type { StaffKindsDeps } from './save'
 // 맨 아래 '이미 들어온 예약' 칸(이은 뒤 원장만 — 데스크·보는 중·처음 잇기·잇지 않음은 없음). 단추 → deps.reread()(lib/gcal runReread, 구글 안 부름) → 초록 결과 줄 + 작은 글.
 // 결과는 이 부품 상태라 화면을 떠나면 사라진다. 실패 글은 저장 알림 자리·모양에 빌린 저장 실패 글
 
-export type StaffKindsLink = Pick<GcalView, 'calendarId' | 'calendarName' | 'linkedOn' | 'look' | 'defaultHex'>
+export type StaffKindsLink = Pick<GcalView, 'calendarId' | 'calendarName' | 'linkedOn' | 'look' | 'rules' | 'defaultHex'>
 
 /** 저장한 값(고치지 않은 쪽은 받은 값 그대로) */
 export type SavedColors = { profile: ClinicProfile | null; kinds: CalKind[]; look: GcalLook }
@@ -327,7 +327,8 @@ export function StaffKinds({ profile, settings, link, deps, band, today, onBack,
       look: lookChanged ? nextLook : null,
       before,
       after,
-      linkedOn: link?.linkedOn ?? null,
+      // 구글에 적지 않는 병원(gcal-send AC-14302.4)은 구글 색을 바꿀 예약을 고르지 않는다
+      linkedOn: link?.rules.send ? link.linkedOn : null,
       today: today ?? todayInKorea(),
     })
     busyRef.current = false

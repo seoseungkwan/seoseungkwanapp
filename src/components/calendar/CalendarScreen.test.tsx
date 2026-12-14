@@ -1034,13 +1034,57 @@ describe('google-link 예약 탭', () => {
 
   it('AC-8533.1: 짝 있는 예약의 자세히에 구글 캘린더 구역과 도착 끝 글이 있다', async () => {
     linkGoogle()
-    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web', gUpdated: '2026-11-17T01:00:00.000Z' } : a))
     await open()
     await screen.findByRole('button', { name: '지금 맞추기' })
     fireEvent.click(block(/^10231 김○○ 도수 \(가\)/))
     const panel = dialog('예약')
     expect(panel.querySelector('[data-gcal-detail]')).not.toBeNull()
     expect(within(panel).getByText('도착은 구글에 보내지 않아요(설정 › 맞춤 방법).')).toBeTruthy()
+  })
+
+  const OFF = { rules: { ...DEFAULT_GCAL_RULES, send: false } }
+
+  it('AC-14302.1·AC-14304.2: 구글에도 적기가 꺼짐이면 예약 넣기·취소·종일 메모가 웹앱에만 저장되고 보내지 않는다(띠는 받아 오기만)', async () => {
+    linkGoogle(OFF)
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web', gUpdated: '2026-11-17T01:00:00.000Z' } : a))
+    await open()
+    await screen.findByRole('button', { name: '지금 맞추기' })
+    expect(bandText()).toBe('구글 캘린더 2026 양지바른정형외과와 이어짐 · 마지막 맞춤 14:35 · 2분마다 구글에서 받아 오기만 해요')
+    const panel = openAdd()
+    fillBasics(panel)
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(addAppt).toHaveBeenCalledTimes(1))
+    const added = vi.mocked(addAppt).mock.calls[0]![1]
+    for (const key of ['gEventId', 'gWait', 'gFrom']) expect(added).not.toHaveProperty(key)
+    expect(await screen.findByText(/예약을 넣었어요\. 다른 PC에도 몇 초 안에 보여요\.$/)).toBeTruthy()
+
+    fireEvent.click(block(/^10231 김○○ 도수 \(가\)/))
+    expect(dialog('예약').querySelector('[data-gcal-detail]')?.textContent).toContain('구글 일정은 그대로예요')
+    fireEvent.click(within(dialog('예약')).getByRole('button', { name: '예약 취소' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledWith(CLIENT, 'a1', { status: 'cancel' }))
+    expect(sendAppt).not.toHaveBeenCalled()
+  })
+
+  it('AC-14302.1: 다른 PC에서 끄면 맞춤 상태(send 거짓)를 따라 이 화면도 싣지 않는다', async () => {
+    linkGoogle() // 이 탭이 읽은 연결은 아직 켜짐
+    setGcalStatus({ linked: true, calendarName: VIEW.calendarName, lastOkAt: '2026-11-17 05:35:10.123+00', send: false })
+    await open()
+    await waitFor(() => expect(bandText()).toContain('구글에서 받아 오기만 해요'))
+    fireEvent.click(document.querySelector('[data-allday-day="2026-11-19"]')!)
+    const pop = dialog('11월 19일 (목) · 종일')
+    fireEvent.change(within(pop).getByLabelText('종일 메모'), { target: { value: '학회' } })
+    fireEvent.click(within(pop).getByRole('button', { name: '더하기' }))
+    await waitFor(() => expect(addAllDay).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(addAllDay).mock.calls[0]![1]).toEqual({ day: '2026-11-19', type: 'memo', memo: '학회', staffId: null, staffName: null })
+  })
+
+  it("AC-14304.2: 꺼짐이고 닿지 못해도 안내 줄에 '아직 못 보냄'이 없다", async () => {
+    linkGoogle(OFF)
+    vi.mocked(loadGcalState).mockResolvedValue({ ...STATE, failSince: '2026-11-17 05:29:00+00', failCode: 'E-GCAL-REACH' })
+    await open()
+    await waitFor(() => expect(document.querySelector('[data-gcal-band]')?.getAttribute('data-gcal-band')).toBe('err'))
+    expect(screen.queryByText('아직 못 보냄')).toBeNull()
   })
 
   it('AC-8535.1·AC-8535.2: 닿지 못하면 주황 띠·못 보낸 목록·오류 상자, [다시 시도]가 안 되면 알림 글, 안내 줄에 구글 아직 못 보냄', async () => {

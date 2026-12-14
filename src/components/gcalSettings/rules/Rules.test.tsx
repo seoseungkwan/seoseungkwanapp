@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleProvider } from '@/components/shell/role'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { DEFAULT_GCAL_LOOK, DEFAULT_GCAL_RULES, GCAL_DEFAULT_HEX, type GcalRules, type GcalView } from '@/types/gcal'
 import { GcalRulesForm, type GcalSyncReply } from './Rules'
 
@@ -23,8 +24,11 @@ const LAST_OK = '2026-11-26 14:35:00.123456+09' // DB가 준 글자 그대로
 const BAND = '이어져 있어요 · 2026 양지바른정형외과 · 11/23 (월)부터 · 마지막 맞춤 14:35'
 const UNLINK_ASK = '끊어도 웹앱 예약과 구글 일정은 그대로 남고, 그 뒤로는 서로 맞추지 않아요.'
 
-// 열다섯 줄: 왼쪽 제목 → 오른쪽 글 조각(단추·고르기 글 포함, 차례대로)
+// 열여섯 줄: 왼쪽 제목 → 오른쪽 글 조각(단추·고르기 글 포함, 차례대로). 맨 위는 구글에도 적기 스위치(gcal-send)
+const SEND_KEY = '웹앱에서 고친 것을 구글에도 적기'
+const SEND_HINT = '누르면 바로 저장돼요. 꺼져 있는 동안 웹앱에서 바꾼 것은 다시 켜도 구글에 보내지 않아요.'
 const ROWS: [string, string[]][] = [
+  [SEND_KEY, ['켜짐', '웹앱에서 예약을 넣고 고치면 구글 캘린더도 바꿔요. 구글에서 바뀐 것도 받아 와요.', SEND_HINT]],
   [
     '구글에서 받아 오기',
     [
@@ -75,15 +79,22 @@ const ROWS: [string, string[]][] = [
 // 시각: 2026-11-26 (목) 14:37 (한국 시각)
 const now = () => new Date('2026-11-26T05:37:00Z')
 
+/** [저장]이 넘기는 네 칸(스위치 send는 싣지 않는다) */
+const FOUR = { pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true } as const
+/** 저장되어 있는 맞춤 방법 */
+let db: GcalRules = { ...DEFAULT_GCAL_RULES }
+
 const fns = {
-  saveRules: vi.fn<(rules: GcalRules) => Promise<void | 'invalid'>>(),
+  saveRules: vi.fn<(patch: Partial<GcalRules>) => Promise<GcalRules | 'invalid'>>(),
   syncNow: vi.fn<() => Promise<GcalSyncReply>>(),
   unlink: vi.fn<() => Promise<void>>(),
   onChangeCalendar: vi.fn<() => void>(),
 }
 
 beforeEach(() => {
-  fns.saveRules.mockReset().mockResolvedValue(undefined)
+  // 묶음처럼: 저장된 것(db) 위에 바꿀 칸만 얹고 저장된 값을 돌려준다
+  fns.saveRules.mockReset().mockImplementation(async (patch) => (db = { ...db, ...patch }))
+  db = { ...DEFAULT_GCAL_RULES }
   fns.syncNow.mockReset().mockResolvedValue({ ok: true, changed: 0 })
   fns.unlink.mockReset().mockResolvedValue(undefined)
   fns.onChangeCalendar.mockReset()
@@ -136,7 +147,7 @@ describe('AC-8531.1 맞춤 방법 화면 글', () => {
     expect(within(bandBox).getAllByRole('button').map((b) => b.textContent)).toEqual(['지금 맞추기', '연결 시험 · 캘린더 바꾸기', '잇기 끊기'])
   })
 
-  it("AC-8531.1: 제목 '맞춤 방법' · '골라져 있는 것이 기본값이에요'와 열다섯 줄(왼쪽 제목 → 오른쪽 글)이 notes 그대로, 맨 아래 [저장]", () => {
+  it("AC-8531.1: 제목 '맞춤 방법' · '골라져 있는 것이 기본값이에요'와 열여섯 줄(왼쪽 제목 → 오른쪽 글)이 notes 그대로, 맨 아래 [저장]", () => {
     setup()
     const section = card()
     expect(within(section).getByRole('heading', { level: 2, name: '맞춤 방법' })).toBeTruthy()
@@ -163,7 +174,7 @@ describe('AC-8531.1 맞춤 방법 화면 글', () => {
   })
 
   it('AC-8531.1: 저장해 둔 맞춤 방법·취소 색·변경 색 이름을 그대로 보인다', () => {
-    setup({ ...VIEW, rules: { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false }, look: { ...VIEW.look, cancel: 'banana', change: 'sage' } })
+    setup({ ...VIEW, rules: { pullMin: 5, onGoogleDelete: 'delete', arrival: 'title', offAllStaff: false, send: true }, look: { ...VIEW.look, cancel: 'banana', change: 'sage' } })
     expect(pullButtons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
     expect(radio('웹앱에서도 지워요').checked).toBe(true)
     expect(radio("구글 제목 앞에 '왔음'·'안 옴'을 붙여요").checked).toBe(true)
@@ -224,7 +235,7 @@ describe('AC-8531.2 [저장]', () => {
   it('AC-8531.2: 아무것도 안 바꾸고 저장하면 기본값 그대로 저장한다', async () => {
     const user = setup()
     await user.click(button('저장'))
-    await waitFor(() => expect(fns.saveRules).toHaveBeenCalledWith({ pullMin: 2, onGoogleDelete: 'cancel', arrival: 'off', offAllStaff: true }))
+    await waitFor(() => expect(fns.saveRules).toHaveBeenCalledWith(FOUR))
   })
 
   it('AC-8531.2: 저장하지 못하면(invalid·던짐) E-SETTINGS-FAILED 카드이고 저장 알림은 없다', async () => {
@@ -285,5 +296,102 @@ describe('AC-8528.1 데스크는 보기만', () => {
     expect(fns.saveRules).not.toHaveBeenCalled()
     expect(fns.syncNow).not.toHaveBeenCalled()
     expect(fns.unlink).not.toHaveBeenCalled()
+  })
+})
+
+describe('REQ-14301·REQ-14304 구글에도 적기 켜고 끄기', () => {
+  const OFF: GcalView = { ...VIEW, rules: { ...VIEW.rules, arrival: 'title', offAllStaff: false, send: false } }
+  const send = () => screen.getByRole('switch', { name: SEND_KEY }) as HTMLButtonElement
+  const sendRow = () => pieces(within(card()).getAllByRole('definition')[0])
+  const OFF_TEXT = ['꺼짐', '구글 캘린더 내용을 받아 오기만 해요. 웹앱에서 무엇을 바꿔도 구글은 그대로예요.', SEND_HINT]
+
+  it('AC-14301.2: 누르면 [저장] 없이 바로 저장하고 글이 바뀐다 — 저장하지 않은 다른 고르기는 싣지 않고 화면에 남는다', async () => {
+    const user = setup()
+    expect(send().getAttribute('aria-checked')).toBe('true')
+    await user.click(screen.getByRole('button', { name: '5분' })) // 아직 저장하지 않은 고르기
+    await user.click(send())
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('이제 구글에서 받아 오기만 해요.'))
+    expect(fns.saveRules.mock.calls).toEqual([[{ send: false }]])
+    expect(send().getAttribute('aria-checked')).toBe('false')
+    expect(sendRow()).toEqual(OFF_TEXT)
+    expect(pullButtons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+
+    await user.click(button('저장'))
+    await waitFor(() => expect(fns.saveRules).toHaveBeenLastCalledWith({ ...FOUR, pullMin: 5 }))
+    await user.click(send())
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('이제 웹앱에서 고친 것을 구글에도 적어요.'))
+    expect(fns.saveRules).toHaveBeenLastCalledWith({ send: true })
+    expect(db).toEqual({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: true })
+    expect(sendRow()).toEqual(ROWS[0][1])
+  })
+
+  it('AC-14301.5: 열어 둔 사이 다른 PC가 껐으면 [저장]은 스위치를 싣지 않고, 저장 뒤 스위치가 저장된 값(꺼짐)으로 보인다', async () => {
+    const user = setup() // 켜짐일 때 연 화면
+    db = { ...db, send: false } // 다른 PC가 끔
+    await user.click(screen.getByRole('button', { name: '5분' }))
+    await user.click(button('저장'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('맞춤 방법을 저장했어요.'))
+    expect(fns.saveRules.mock.calls).toEqual([[{ ...FOUR, pullMin: 5 }]])
+    expect(db).toEqual({ ...DEFAULT_GCAL_RULES, pullMin: 5, send: false })
+    expect(send().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('AC-14301.3: 저장하지 못하면 스위치는 그대로이고 E-SETTINGS-FAILED 카드, 알림 없음', async () => {
+    const user = setup()
+    fns.saveRules.mockResolvedValueOnce('invalid')
+    await user.click(send())
+    expect((await screen.findByRole('alert')).textContent).toContain('오류 번호 E-SETTINGS-FAILED')
+    expect(send().getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('status')).toBeNull()
+    fns.saveRules.mockRejectedValueOnce(new Error('offline'))
+    await user.click(send())
+    await waitFor(() => expect(fns.saveRules).toHaveBeenCalledTimes(2))
+    expect(send().getAttribute('aria-checked')).toBe('true')
+    await user.click(send())
+    await waitFor(() => expect(send().getAttribute('aria-checked')).toBe('false'))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['데스크', (node: React.ReactNode) => <RoleProvider desk>{node}</RoleProvider>],
+    ['다른 의원 보기', (node: React.ReactNode) => <ViewingProvider viewing={{ hospitalId: 'h-view', name: '보기의원' }}>{node}</ViewingProvider>],
+  ])('AC-14301.3: %s에서는 스위치가 잠긴다', async (_, wrap) => {
+    const user = setup(VIEW, LAST_OK, wrap)
+    expect(send().disabled).toBe(true)
+    await user.click(send())
+    expect(fns.saveRules).not.toHaveBeenCalled()
+  })
+
+  it('AC-14304.1: 꺼짐이면 웹앱 → 구글 줄은 없고, 남은 줄은 받아 오기만 하는 글이다', () => {
+    setup(OFF)
+    const terms = within(card()).getAllByRole('term').map((term) => term.textContent)
+    const values = within(card()).getAllByRole('definition').map(pieces)
+    const row = (key: string) => ROWS.find(([k]) => k === key)![1]
+    const want: [string, string[]][] = [
+      [SEND_KEY, OFF_TEXT],
+      ['구글에서 받아 오기', row('구글에서 받아 오기')],
+      ['구글에서 일정 색을 취소 색으로 바꾸면', row('구글에서 일정 색을 취소 색으로 바꾸면')],
+      ['구글에서 일정을 지우면', ["웹앱에서는 '취소'로 바꿔요", '취소 색 칸으로 남아 취소 수에 들어가요.', '웹앱에서도 지워요']],
+      ['같은 예약을 양쪽에서 고치면', ['구글 내용으로 맞춰요.', '웹앱에서 바꾼 예약도 구글에서 그 일정을 고치면 구글 내용으로 다시 바뀌어요.']],
+      ['구글에서 날짜·시작을 옮기면', ["웹앱에서 옮긴 것처럼 '변경'으로 세고 처음 시간을 남겨요."]],
+      ['구글에서 일정 색을 변경 색으로 바꾸면', row('구글에서 일정 색을 변경 색으로 바꾸면')],
+      ['맞추는 날짜', ['이은 날 11/23 (월) 0시부터의 예약을 구글에서 받아 와요(날이 지나도 계속).', row('맞추는 날짜')[1]]],
+      ['같은 시행자 시간 겹침', row('같은 시행자 시간 겹침')],
+      ['가져오지 않기로 한 일정', row('가져오지 않기로 한 일정')],
+    ]
+    expect(terms).toEqual(want.map(([key]) => key))
+    expect(values).toEqual(want.map(([, texts]) => texts))
+  })
+
+  it('AC-14304.1: 숨긴 고르기 값(도착·off 줄 직원)은 저장·켜기에서 지워지지 않고, 켜면 줄이 다시 나온다', async () => {
+    db = { ...OFF.rules }
+    const user = setup(OFF)
+    await user.click(button('저장'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('맞춤 방법을 저장했어요.'))
+    expect(db).toEqual(OFF.rules)
+    await user.click(send())
+    await waitFor(() => expect(db).toEqual({ ...OFF.rules, send: true }))
+    expect(radio("구글 제목 앞에 '왔음'·'안 옴'을 붙여요").checked).toBe(true)
+    expect(offAll().checked).toBe(false)
   })
 })
