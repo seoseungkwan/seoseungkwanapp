@@ -46,8 +46,20 @@ describe('MediAi 탭 소스', () => {
     for (const rule of [HTML, NETWORK, STORAGE, CONSOLE]) expect(code(rel)).not.toMatch(rule)
   })
 
-  it('AC-13006.1 · AC-13404.1: 저장된 것에 닿는 길은 lib/storage의 메뉴얼 · 병원 숫자 둘뿐이다', () => {
-    const reach = SOURCES.flatMap((rel) => importsOf(rel).filter((from) => /supabase|\/storage\/|\/api\//.test(from)))
-    expect([...new Set(reach)].sort()).toEqual(['@/lib/storage/mediai', '@/lib/storage/mediaiNumbers'])
+  /** 통계 89개 묻기의 병원 자료 읽기(specs/mediai-stats design.md 5절). 읽기만 하는 길 셋과 실패 번호만 더 닿는다 */
+  const LOAD = 'src/components/mediai/stats/load.ts'
+  const reachOf = (files: readonly string[]) => [...new Set(files.flatMap((rel) => importsOf(rel).filter((from) => /supabase|\/storage\/|\/api\//.test(from))))].sort()
+
+  it('AC-13006.1 · AC-13404.1: 저장된 것에 닿는 길은 lib/storage의 메뉴얼 · 병원 숫자 둘뿐이다(통계 읽기 load.ts 하나만 따로)', () => {
+    expect(reachOf(SOURCES.filter((rel) => rel !== LOAD))).toEqual(['@/lib/storage/mediai', '@/lib/storage/mediaiNumbers'])
+  })
+
+  it('AC-13503.1 · AC-13503.2 · AC-13503.5: load.ts가 닿는 길은 정해 둔 넷뿐이고, 저장소에서 부르는 것은 읽기 둘과 실패 하나뿐이다', () => {
+    expect(SOURCES).toContain(LOAD)
+    expect(reachOf([LOAD])).toEqual(['@/lib/storage/boardTables', '@/lib/storage/consulting', '@/lib/storage/mediai', '@/lib/supabase/browser'])
+    const names = [...code(LOAD).matchAll(/import\s*\{([^}]*)\}\s*from\s*'@\/lib\/(?:storage|supabase)\//g)].flatMap((m) => m[1]!.split(',').map((one) => one.trim()))
+    expect(names.sort()).toEqual(['MediaiError', 'readClinicBoard', 'readPeerMedians', 'supabaseBrowser', 'type PeerKey'])
+    // 표 · 함수를 바로 부르지 않는다(위 읽기 함수에 맡긴다)
+    expect(code(LOAD)).not.toMatch(/supabaseBrowser\(\)\s*\.|\.\s*(from|rpc|insert|update|upsert)\s*\(/)
   })
 })
