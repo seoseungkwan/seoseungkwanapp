@@ -382,6 +382,23 @@ describe('AC-13401.10: 처음 보는 오타도 고쳐 읽고 무엇으로 보았
     expect(owner(text)).toMatchObject({ kind: 'ask', metrics, heard: [{}] })
   })
 
+  it('AC-14702.1: 임신한 환자를 신환으로 읽지 않고 그 말을 짚는다', () => {
+    for (const text of ['지난달 임신한 환자 몇 명', '어제 임신한 사람 몇 명 왔어']) expect(owner(text), text).toMatchObject({ kind: 'say', text: expect.stringMatching(/‘임신한/) })
+    for (const text of ['지난달 임신한 환자 몇 명', '지난달 임신한환자 몇 명', '어제 임신한 사람 몇 명 왔어', '어제 임신한 몇 명', '임신한수 지난달']) {
+      for (const got of [owner(text), admin(text)]) expect(got?.kind, text).not.toBe('ask')
+    }
+  })
+
+  it.each<[string, Metric[], [string, string]]>([
+    ['어제신한 몇 명', ['new'], ['신한', '신환']],
+    ['어제 총신한 몇 명', ['new'], ['신한', '신환']],
+    ['어제 매출이랑신한 몇 명', ['new', 'revenue'], ['신한', '신환']],
+    ['어제 하이튼튼신한 몇 명', ['new'], ['신한', '신환']],
+    ['어제 90일초잔 몇 명', ['first90'], ['초잔', '초진']],
+  ])('AC-14702.2: 아는 말에 붙은 오타는 지금처럼 고친다 — %s', (text, metrics, [from, to]) => {
+    expect(owner(text)).toMatchObject({ kind: 'ask', metrics, heard: [{ from, to }] })
+  })
+
   it('AC-13401.10: 병원 이름과 병원 묶음 말의 오타', () => {
     expect(admin('12월 3일 하이튼튠 환자 몇 명')).toEqual({ ...ask([A], ['visits'], '2026-12-03'), ...heard(['하이튼튠', '하이튼튼']) })
     expect(admin('물금바룬 어제 매출')).toEqual({ ...ask([B], ['revenue'], '2026-12-12'), ...heard(['물금바룬', '물금바른']) })
