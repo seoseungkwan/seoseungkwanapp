@@ -283,6 +283,12 @@ describe('AC-8537.2·AC-8537.3: 저장 층', () => {
     expect(loadOffNames).not.toHaveBeenCalled()
   })
 
+  it('AC-14304.4: 구글에도 적기가 꺼짐이면 잇지 않은 병원처럼 null — off 줄 글·미리 보기·보내기가 없다', async () => {
+    vi.mocked(loadGcalView).mockResolvedValueOnce(view({ rules: { ...DEFAULT_GCAL_RULES, send: false } }))
+    await expect(createGcalOffStore(client).loadInfo()).resolves.toBeNull()
+    expect(loadOffNames).not.toHaveBeenCalled()
+  })
+
   it('AC-8537.3: Supabase 클라이언트를 만들지 못하면(설정 없음) 저장 층이 없다', () => {
     vi.mocked(supabaseBrowser).mockImplementationOnce(() => {
       throw new Error('no env')

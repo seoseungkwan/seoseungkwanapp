@@ -85,6 +85,7 @@ function draw(over: Partial<GcalBandProps> = {}) {
       calendarName="2026 양지바른정형외과"
       calendarId="abc123@group.calendar.google.com"
       pullMin={2}
+      send
       lastOkAt="2026-11-26 05:35:10.123456+00"
       fail={null}
       waiting={0}
@@ -219,5 +220,23 @@ describe("AC-8545.1 못 보낸 줄의 '원래 …'는 g_moved일 때만", () => 
     const gOnly = appt('p5', { start: 600, chart: '3150', name: '박가상', staffId: 'won', staffName: '박지원', staffMark: '원', gWait: 'edit', gMoved: true })
     draw({ fail: FAIL, waiting: 1, pending: [gOnly] })
     expect(rows()).toEqual(['11/26 (목) 10:00 고침 3150 박가상 도수 30분 (원) 기다림'])
+  })
+})
+
+describe('AC-14304.2 구글에도 적기가 꺼짐인 띠', () => {
+  it("AC-14304.2: 이어짐 띠 끝이 '{n}분마다 구글에서 받아 오기만 해요'", () => {
+    draw({ send: false, pullMin: 5 })
+    expect(text(band()!.querySelector('[data-band-text]'))).toBe('구글 캘린더 2026 양지바른정형외과와 이어짐 · 마지막 맞춤 14:35 · 5분마다 구글에서 받아 오기만 해요')
+  })
+
+  it('AC-14304.2: 닿지 못함 띠에는 구글로 보낼 것 글·목록이 없고 받아 오는 안내만 있다', () => {
+    draw({ send: false, fail: { since: '2026-11-26 05:29:03.5+00', code: 'E-GCAL-REACH', nextTryAt: '2026-11-26T05:38:00.000Z' } })
+    expect(text(band()!.querySelector('[data-band-text]'))).toBe('구글 캘린더에 닿지 못했어요 · 14:29부터 · 웹앱에는 저장돼요 · 1분 뒤(14:38) 다시 해 볼게요')
+    const detail = document.querySelector('[data-gcal-pending]') as HTMLElement
+    expect(within(detail).queryByRole('heading')).toBeNull()
+    expect(detail.querySelectorAll('li')).toHaveLength(0)
+    expect(within(detail).getByText('다시 닿으면 그동안 구글에서 바뀐 것을 한꺼번에 받아 와요. 30분 넘게 이어지면 원장님께 알려 주세요.')).toBeTruthy()
+    expect(detail.textContent).not.toContain('보내요')
+    expect(detail.querySelector('[data-gcal-error]')).not.toBeNull()
   })
 })

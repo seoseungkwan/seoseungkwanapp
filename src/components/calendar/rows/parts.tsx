@@ -99,12 +99,13 @@ const HALF_TEXT = { am: '오전', pm: '오후' } as const
 /**
  * 그날 종일 칩들. RowsGoogle이 없으면(잇지 않은 병원) 지금 그대로 항목마다 한 칩(allDayText·allDayChipClass).
  * 이은 병원(spec google-link AC-8532.3, 시안 adHTML): 메모 = 구글 일정 색 칩(색 없음·모름 = 캘린더 기본 색, AC-8554.1) →하루 종일 휴무는 한 칩 `{이름}, {이름} {offWord}`(휴무 줄 색) →
+ * (same 거짓 = 구글에 적지 않는 병원이면 말풍선에 '구글 하루 종일 줄과 같아요'가 없다, gcal-send AC-14304.2)
  * 반차는 사람마다 흰 칩 `({표시}) {이름} {오전|오후} 반차`(시행자가 아닌 직원은 이름만). 이름 차례는 받은 차례
  */
 export function dayChips(
   items: readonly CalAllDay[],
   staff: readonly CalStaff[],
-  google: { offColor: GColor; offWord: string } | null,
+  google: { offColor: GColor; offWord: string; same?: boolean } | null,
 ): DayChip[] {
   if (google === null) return items.map((it) => ({ key: it.id, text: allDayText(it, staff), cls: allDayChipClass(it, staff) }))
   const memos: DayChip[] = items
@@ -122,7 +123,7 @@ export function dayChips(
   if (whole.length > 0) {
     const text = `${whole.map((it) => it.staffName ?? '').join(', ')} ${google.offWord}`
     const tone = CAL_TONES[google.offColor]
-    out.push({ key: `off:${whole[0].id}`, text, title: `${text} · 구글 하루 종일 줄과 같아요`, cls: `${tone.fill} ${tone.on}` })
+    out.push({ key: `off:${whole[0].id}`, text, title: google.same === false ? text : `${text} · 구글 하루 종일 줄과 같아요`, cls: `${tone.fill} ${tone.on}` })
   }
   for (const it of offs) {
     if (!it.part) continue

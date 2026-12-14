@@ -279,5 +279,5 @@ export type GPaint = { key: GColor | 'default'; colorId: string | null; why: 'ca
 
 /** 예약표에 노란 빗금으로 그리는 고쳐야 할 것 한 칸 */
 export type FixCell = { id: string; day: string; start: number; len: number; allDay: boolean; gTitle: string; gColor: GColor | null }
-/** 예약표 부품이 받는 구글 prop(TASK-20 받음·TASK-21 넘김). waiting = 구글에 아직 못 보낸 예약 id */
-export type RowsGoogle = { ctx: PaintCtx; fixes: FixCell[]; waiting: ReadonlySet<string> }
+/** 예약표 부품이 받는 구글 prop(TASK-20 받음·TASK-21 넘김). waiting = 구글에 아직 못 보낸 예약 id. send 거짓 = 구글에 적지 않는 병원(gcal-send), 없으면 참 */
+export type RowsGoogle = { ctx: PaintCtx; fixes: FixCell[]; waiting: ReadonlySet<string>; send?: boolean }

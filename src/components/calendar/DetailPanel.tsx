@@ -75,6 +75,8 @@ export type DetailGoogle = {
   lastOkAt: string | null
   /** 이 예약이 아직 구글로 못 보낸 것 */
   waiting: boolean
+  /** 웹앱에서 고친 것을 구글에도 적나(gcal-send). 거짓이면 구글에 적는다는 글이 없다 */
+  send: boolean
 }
 
 type DetailPanelProps = {
@@ -108,7 +110,8 @@ export function DetailPanel({
   onDelete,
 }: DetailPanelProps) {
   const ids = useId()
-  const paired = google !== null && appt.gEventId !== null
+  // 구글에 적힌 적이 있거나 곧 적힐 예약만(gcal-send AC-14304.3) — 꺼짐으로 비운 웹앱 예약은 일정 id만 남고 구글에는 없다
+  const paired = google !== null && appt.gEventId !== null && (appt.gUpdated !== null || appt.gWait !== null)
   const bar = google ? apptGooglePaint(appt, settings, google.look).key : apptColor(appt, settings)
   const [confirming, setConfirming] = useState(false)
   const cancelled = appt.status === 'cancel'
@@ -209,7 +212,7 @@ export function DetailPanel({
               </div>
             </div>
             <p className="text-caption text-muted">{AUTO_HELP}</p>
-            {paired && google && google.arrival === 'off' && <p className="text-caption text-muted">{ARRIVAL_NOT_SENT}</p>}
+            {paired && google && google.send && google.arrival === 'off' && <p className="text-caption text-muted">{ARRIVAL_NOT_SENT}</p>}
           </>
         )}
       </section>

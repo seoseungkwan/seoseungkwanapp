@@ -826,6 +826,11 @@ describe('AC-8532.3: 종일 줄 — 하루 종일 휴무는 한 칩 `… off`, �
     expect(props.onAllDay).toHaveBeenLastCalledWith(TODAY)
   })
 
+  it("AC-14304.2: 구글에도 적기가 꺼짐이면 휴무 칩 말풍선에 '구글 하루 종일 줄과 같아요'를 붙이지 않는다", () => {
+    renderGrid({ allday: G_ALLDAY, google: { ...linked(), send: false } })
+    expect(screen.getByRole('button', { name: '윤○○, 김예○ off' }).getAttribute('title')).toBe('윤○○, 김예○ off')
+  })
+
   it('AC-8532.3: 반차는 흰 칩 `({표시}) {이름} {오전|오후} 반차`(시행자가 아니면 이름만), 말풍선 "… · 웹앱에만 보여요(반차는 구글 off 줄에 넣지 않아요)"', () => {
     const { container } = renderGrid({ allday: G_ALLDAY, google: linked() })
     const half = screen.getByRole('button', { name: '(다) 조○○ 오후 반차' })

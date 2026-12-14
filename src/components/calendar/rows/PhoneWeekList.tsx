@@ -74,7 +74,7 @@ export function PhoneWeekList({ days, settings, appts, ghosts = [], allday, toda
         const chips = dayChips(
           allday.filter((it) => it.day === day),
           settings.staff,
-          google ? { offColor: google.ctx.look.offColor, offWord } : null,
+          google ? { offColor: google.ctx.look.offColor, offWord, same: google.send !== false } : null,
         )
         // 시작 차례, 같으면 시행자 차례(비트 예약 칸은 뒤)
         const lines: Line[] = [

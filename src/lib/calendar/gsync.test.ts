@@ -474,3 +474,40 @@ describe('AC-14303.3 꺼짐: 구글에서 옮긴 예약의 변경 표시', () =>
     expect(patchOf({ summary: '1234 홍길동 도수 30분 (원)' })).not.toHaveProperty('gMoved')
   })
 })
+
+describe('AC-14303.1 꺼짐: 웹앱에서 고친 칸도 구글 제목대로 되돌린다', () => {
+  const OFF: SyncCtx = { ...CTX, send: false }
+  const MOVED: Partial<GEvent> = { updated: T('06:00'), start: '2026-11-26T11:00', end: '2026-11-26T11:30' }
+  const patchOf = (row: Partial<GAppt>, event: Partial<GEvent> = {}, ctx: SyncCtx = OFF) => {
+    const d = decideEvent(ev({ ...MOVED, ...event }), mapped(row), ctx)
+    if (d.do !== 'update') throw new Error(`고치기가 아님 ${d.do}`)
+    return d.patch
+  }
+  // 웹앱에서 이름·시행자·메모를 고친 줄(구글 제목 g_title은 앞 그대로)
+  const EDITED: Partial<GAppt> = { name: '홍길순', chart: '9999', staffId: 'won', staffName: '박지원', staffMark: '원', memo: '어깨', gKeepTitle: false }
+
+  it('AC-14303.1: 구글에서 시간만 옮겨도 이름·차트번호·시행자·메모가 구글 제목대로 돌아온다(켜짐이면 시간만)', () => {
+    expect(patchOf(EDITED)).toMatchObject({ start: 660, name: '홍길동', chart: '1234', staffId: 'ho', staffName: '정호연', staffMark: '호', memo: '', gKeepTitle: true })
+    const on = patchOf(EDITED, {}, CTX)
+    expect(on).toMatchObject({ start: 660 })
+    for (const key of ['name', 'chart', 'staffId', 'memo', 'gKeepTitle']) expect(on).not.toHaveProperty(key)
+  })
+
+  it('AC-14303.1: 웹앱에서 고치지 않은 예약은 전처럼 시간·색만 — 웹앱이 적은 제목 그대로인 것, 구글 제목을 두던 것(골라 넣은 시행자)', () => {
+    const same = patchOf({})
+    for (const key of ['name', 'chart', 'staffId', 'kindId', 'memo', 'gKeepTitle', 'gNote']) expect(same).not.toHaveProperty(key)
+    // 시행자 글이 없는 구글 제목에 사람이 시행자를 골라 넣은 예약
+    const picked = patchOf({ gTitle: '1234 홍길동 도수 30분', gKeepTitle: true, gFrom: 'pull' }, { summary: '1234 홍길동 도수 30분' })
+    for (const key of ['staffId', 'staffName', 'gNote']) expect(picked).not.toHaveProperty(key)
+  })
+
+  it('AC-14303.1: 구글 제목을 알아보지 못하면 칸을 그대로 두고 덮인 줄 글도 없다', () => {
+    const patch = patchOf({ ...EDITED, gTitle: '원장님 회의' }, { summary: '원장님 회의' })
+    for (const key of ['name', 'staffId', 'gNote', 'gTitle']) expect(patch).not.toHaveProperty(key)
+    expect(patch).toMatchObject({ start: 660 })
+  })
+
+  it('AC-14303.1: 웹앱에서 취소한 예약도 구글에서 고치면 취소가 풀린다(구글 색이 취소 색이 아님)', () => {
+    expect(patchOf({ status: 'cancel' })).toMatchObject({ status: 'auto', start: 660 })
+  })
+})

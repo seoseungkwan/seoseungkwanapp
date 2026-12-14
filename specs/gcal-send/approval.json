@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "gcal-send",
-  "approved_at": "2026-12-14T07:06:16Z",
+  "approved_at": "2026-12-14T07:24:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "f8acc586b7717632dac6ced095e2cd8378562706e612727ad6a0d7d4a7bac617",
+  "spec_sha256": "b3092effeb2cf6659872bd391d9e25281c7ce258d045ab4bde8d2182d413dd67",
   "scope": [
     "src/components/calendar/CalendarScreen.test.tsx",
     "src/components/calendar/CalendarScreen.tsx",
@@ -14,6 +14,10 @@
     "src/components/calendar/gcal/GcalBand.test.tsx",
     "src/components/calendar/gcal/GcalBand.tsx",
     "src/components/calendar/gcal/labels.ts",
+    "src/components/calendar/rows/PhoneWeekList.tsx",
+    "src/components/calendar/rows/TimeGrid.test.tsx",
+    "src/components/calendar/rows/TimeGrid.tsx",
+    "src/components/calendar/rows/parts.tsx",
     "src/components/calendar/useCalendarData.test.ts",
     "src/components/calendar/useCalendarData.ts",
     "src/components/gcalSettings/GcalSettingsScreen.test.tsx",

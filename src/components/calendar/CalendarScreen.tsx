@@ -210,14 +210,16 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
   const g = gcal.view
   const gs = gcal.status
   const live = gs.linked // 맞춤 엔진이 상태를 읽었다(아직이면 DB에서 읽은 맞춤 상태)
-  const saveLink: GoogleSaveLink = g ? { linkedOn: g.linkedOn, arrival: g.rules.arrival } : null
+  // 구글에도 적나(spec gcal-send): 맞춤 엔진이 2분마다 읽은 값이 먼저 — 다른 PC에서 끈 것도 따른다
+  const sends = live ? gs.send : (g?.rules.send ?? true)
+  const saveLink: GoogleSaveLink = g ? { linkedOn: g.linkedOn, arrival: g.rules.arrival, send: sends } : null
   const lastOkAt = live ? gs.lastOkAt : (gcal.state?.lastOkAt ?? null)
   const failSince = live ? gs.failSince : (gcal.state?.failSince ?? null)
   const failCode = live ? gs.failCode : (gcal.state?.failCode ?? null)
   const failing = g !== null && (failSince !== null || failCode !== null)
   const rowsGoogle = useMemo<RowsGoogle | null>(
-    () => (g ? { ctx: paintCtx(settings, g.look), fixes: gcal.fixes.map(fixCell), waiting: gs.waitingIds } : null),
-    [g, settings, gcal.fixes, gs.waitingIds],
+    () => (g ? { ctx: paintCtx(settings, g.look), fixes: gcal.fixes.map(fixCell), waiting: gs.waitingIds, send: sends } : null),
+    [g, settings, gcal.fixes, gs.waitingIds, sends],
   )
   const parseCtx = useMemo<ParseCtx | null>(
     () =>
@@ -547,7 +549,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
     view === 'month' ? (snap?.counts ?? []).filter((r) => inRange(r.day, shownFrom, shownTo)) : appts.filter((a) => days.includes(a.day))
   const detail = layer?.kind === 'detail' ? (appts.find((a) => a.id === layer.id) ?? null) : null
   const detailGoogle: DetailGoogle | null =
-    g && detail ? { look: g.look, arrival: g.rules.arrival, calendarId: g.calendarId, lastOkAt, waiting: gs.waitingIds.has(detail.id) } : null
+    g && detail ? { look: g.look, arrival: g.rules.arrival, calendarId: g.calendarId, lastOkAt, waiting: gs.waitingIds.has(detail.id), send: sends } : null
   const editedAppt = editing?.editId ? (appts.find((a) => a.id === editing.editId) ?? null) : null
   const openFix = () => openLayer({ kind: 'fix' })
 
@@ -593,7 +595,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
         <CalendarLegend
           settings={settings}
           bit={api.bit}
-          google={g ? { look: g.look, waiting: gs.waiting > 0 || failing, fixes: gcal.fixes.length > 0 } : null}
+          google={g ? { look: g.look, waiting: sends && (gs.waiting > 0 || failing), fixes: gcal.fixes.length > 0 } : null}
         />
         {view === 'month' ? (
           <MonthGrid month={month} rows={snap.counts ?? []} allday={allday} settings={settings} today={today} linked={g !== null} onDay={showDay} />
@@ -644,6 +646,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
           calendarName={(live ? gs.calendarName : null) ?? g.calendarName ?? ''}
           calendarId={g.calendarId}
           pullMin={live ? gs.pullMin : g.rules.pullMin}
+          send={sends}
           lastOkAt={lastOkAt}
           fail={failing ? { since: failSince, code: failCode, nextTryAt: gs.nextTryAt } : null}
           waiting={gs.waiting}

@@ -316,7 +316,7 @@ describe('AC-6603.1·AC-6603.2 병원 정보와 합치기', () => {
 // ── 저장 잇기 (spec google-link AC-8526.1·AC-8526.5, design.md 2절 표 4·5·6) ──
 // 이은 병원(캘린더 고름 + 이은 날)의 이은 날 이후 예약만 같은 쓰기에 g_wait를 싣는다. 보내기(pushAppt)는 화면이 저장 뒤 한다
 
-const LINK = { linkedOn: '2026-11-16', arrival: 'off' as const }
+const LINK = { linkedOn: '2026-11-16', arrival: 'off' as const, send: true }
 const SSK = /^ssk[0-9a-f]{32}$/
 const linked = (over: Partial<CalAppt> = {}): CalAppt => ({ ...appt('g1', '2026-11-18'), gEventId: 'ssk0123456789abcdef0123456789abcdef', gFrom: 'web', ...over })
 
@@ -420,5 +420,30 @@ describe("AC-8545.2 이은 병원의 '변경' = g_moved — 옮기면 참, 원�
 
   it('AC-8545.3: 잇지 않은 병원은 옮겨도 g_moved를 싣지 않는다(지금 그대로 orig_day로 변경)', () => {
     expect(googlePatch(null, appt('o1', '2026-11-12'), { day: '2026-11-13' })).toEqual({})
+  })
+})
+
+describe('AC-14302.1 구글에도 적기가 꺼짐이면 일정 id·보낼 것을 싣지 않는다', () => {
+  const OFF = { ...LINK, send: false }
+
+  it('AC-14302.1: 새 예약·종일 메모는 구글 칸 없이 넣는다', () => {
+    expect(googleNew(OFF, '2026-11-18')).toEqual({})
+    expect(googleMemo(OFF, '2026-11-18')).toEqual({})
+  })
+
+  it("AC-14302.1: 짝 있는 예약 — 옮기면 '변경'만, 칸을 고치면 제목·색을 웹앱 것으로 바꾸는 칸만, 취소·되돌리기·도착은 아무것도", () => {
+    expect(googlePatch(OFF, linked(), { start: 600 })).toEqual({ gMoved: true })
+    expect(googlePatch(OFF, linked({ day: '2026-11-19', origDay: '2026-11-18', origStart: 570, gMoved: true }), { day: '2026-11-18', start: 570 })).toEqual({ gMoved: false })
+    const fromGoogle = linked({ gFrom: 'import', colorFrom: 'google', gKeepTitle: true })
+    expect(googlePatch(OFF, fromGoogle, { staffId: 'na', staffName: '윤○○', staffMark: '나' })).toEqual({ gKeepTitle: false, colorFrom: 'app' })
+    expect(googlePatch(OFF, linked(), { memo: '허리' })).toEqual({})
+    expect(googlePatch(OFF, linked(), { status: 'cancel' })).toEqual({})
+    expect(googlePatch(OFF, linked({ status: 'cancel' }), { status: 'auto' })).toEqual({})
+    expect(googlePatch({ ...OFF, arrival: 'title' }, linked(), { status: 'noshow' })).toEqual({})
+  })
+
+  it('AC-14302.1: 짝 없는 예약은 이은 날 뒤로 옮겨도 새 일정 id를 정하지 않는다', () => {
+    expect(googlePatch(OFF, appt('o1', '2026-11-12'), { day: '2026-11-20' })).toEqual({ gMoved: true })
+    expect(googlePatch(OFF, appt('o2', '2026-11-20'), { memo: '허리' })).toEqual({})
   })
 })
