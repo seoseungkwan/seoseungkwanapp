@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DemoContext } from '@/components/demo/useDemo'
 import { HiddenTabsProvider } from '@/components/shell/role'
 import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
 import type { Ask, AskHospital, NumberRows } from '@/lib/mediai/numbers/types'
@@ -653,6 +654,20 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     expect(send).not.toHaveBeenCalled()
     await put(Q)
     expect(send.mock.calls).toEqual([[Q, false]])
+  })
+
+  it('AC-14009.5: 체험판에서는 통계 탭을 꺼도 병원 숫자를 물으면 숫자로 답한다(관리자만 글 없음)', async () => {
+    render(
+      <DemoContext.Provider value={true}>
+        <HiddenTabsProvider hidden={['/stats']}>
+          <AskView isAdmin={false} hospitalName="하이튼튼의원" onPower={onPower} />
+        </HiddenTabsProvider>
+      </DemoContext.Provider>,
+    )
+    await flush()
+    await put(Q_NEW)
+    expect(numbers).toHaveBeenCalledTimes(1)
+    expect(flow().textContent).not.toContain('관리자만')
   })
 
   it('AC-13404.3: 못 불러오면 오류 글을 보이고 질문을 되돌리며 저절로 다시 부르지 않는다', async () => {

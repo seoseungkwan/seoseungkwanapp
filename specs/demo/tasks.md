@@ -8,7 +8,7 @@ Phase 0 — TASK-0
 Phase 1 — TASK-1 · TASK-3 · TASK-4 (TASK-0이 함께 쓰는 네 파일을 먼저 커밋)
 Phase 2 — TASK-2 · TASK-5 · TASK-6 · TASK-7 · TASK-8 · TASK-9 · TASK-11(수입지출, 운영에 새로 생긴 탭)
 Phase 3 — TASK-10
-Phase 4 — TASK-12 · TASK-13 → TASK-14 (체험판에 보이는 탭 고르기, 2026-12-14 사용자 추가 요청)
+Phase 4 — TASK-12 · TASK-13 → TASK-14 (체험판에 보이는 탭 고르기, 2026-12-14 사용자 추가 요청) → TASK-15 (검토에서 나온 고침)
 
 ## TASK-0: 함께 쓰는 약속 파일
 - REQ: REQ-14001, REQ-14002
@@ -115,4 +115,11 @@ Phase 4 — TASK-12 · TASK-13 → TASK-14 (체험판에 보이는 탭 고르기
 - AC: AC-14001.3, AC-14002.2, AC-14009.5, AC-14009.6
 - Files: src/lib/demo/tabs.server.ts, src/components/dashboard/live/BitDashboard.tsx, src/components/dashboard/briefing/DashboardHome.tsx, src/components/dashboard/briefing/FeatureIndex.tsx, src/app/(demo)/demo/layout.tsx, src/components/shell/TabBar.tsx, src/components/shell/MoreMenu.tsx, src/components/shell/TabGate.tsx, CLAUDE.md, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, plan.md, e2e/demo.spec.ts
 - Tests: src/lib/demo/tabs.server.test.ts, src/components/shell/demoHidden.test.tsx, src/components/dashboard/briefing/FeatureIndex.test.tsx, src/components/demo/DemoGate.test.tsx, src/app/(demo)/demo/layout.test.tsx
+- TDD: required
+
+## TASK-15: 검토에서 나온 고침 — 통계를 꺼도 체험판 MediAi는 숫자를 답한다
+- REQ: REQ-14009
+- AC: AC-14009.1, AC-14009.5
+- Files: src/components/mediai/useAsk.ts, docs/ARCHITECTURE.md
+- Tests: src/components/mediai/AskView.test.tsx, src/components/shell/demoTabs.test.ts
 - TDD: required

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T07:55:23Z",
+  "approved_at": "2026-12-14T08:39:26Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "b5f144ce429444ef9192d017494fc0d4b7be05eb36d90aa7d153e0c19b3c3b84",
+  "spec_sha256": "bb6e4149e3da4b79b09802958200a5b28c874e2286950ea71afc99503f6a60d8",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -43,6 +43,8 @@
     "src/components/erp/fill/FillDialog.test.tsx",
     "src/components/gsheet/SunapTab.demo.test.tsx",
     "src/components/gsheet/SunapTab.tsx",
+    "src/components/mediai/AskView.test.tsx",
+    "src/components/mediai/useAsk.ts",
     "src/components/settings/DemoTabsSettings.test.tsx",
     "src/components/settings/SettingsPage.tsx",
     "src/components/settings/TabAccessSettings.test.tsx",

@@ -88,9 +88,10 @@ export type DemoPack = {
 - `src/lib/storage/tabAccess.ts`: `readDemoTabs()` · `saveDemoTabs(shown, hidden)`(`rpc('set_demo_tabs')` 한 번).
 - `src/components/settings/TabAccessSettings.tsx`: 지금 칸의 확인 · 읽기 · 체크 · 저장 · 오류를 안쪽 부품 하나(`TabChecks`)로 두고 `TabAccessSettings` · `DemoTabsSettings` 두 칸이 글 · 탭 목록 · 읽기 · 저장만 달리해 쓴다. 지금 칸의 모양 · 동작은 그대로다. `SettingsPage.tsx`는 맨 아래에 한 줄. 주 관리자 확인은 칸마다 한 번씩 한다(한 줄 읽기).
 - `src/lib/demo/tabs.server.ts`(`server-only`): 쿠키를 보지 않는 `createClient(url, anonKey, { auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })`로 `demo_tabs`의 `path, shown`을 한 번 읽는다. 쓰지 않는다. 실패 · 모양 틀림은 `DemoTabsReadError`로 던진다(원래 글은 cause에만) → 뿌리 `error.tsx`. `supabaseServer()`는 요청 쿠키(로그인 · 보기 열쇠)를 보므로 쓰지 않는다.
-- 앱 틀은 숨긴 탭 목록(`hiddenTabs`) 하나만 받고, 로그인한 사람과 다른 점 셋은 `useDemo()`가 참일 때만이다 → 로그인한 사람의 메뉴 · 목차 · 막기 코드는 지금 길 그대로다.
+- 앱 틀은 숨긴 탭 목록(`hiddenTabs`) 하나만 받고, 로그인한 사람과 다른 점 넷은 `useDemo()`가 참일 때만이다 → 로그인한 사람의 메뉴 · 목차 · 막기 코드는 지금 길 그대로다.
   - `TabBar` · `MoreMenu`: 늘 보이던 자료실 · 공지사항도 숨긴다. 판에 남은 것이 없으면 [더보기]를 그리지 않는다.
   - `TabGate`: 판정을 `isHiddenDemoPath`로 한다(지금 `isHiddenPath`는 일정 · 공지사항 · 자료실 · 설정을 늘 연다).
+  - `components/mediai/useAsk.ts`: 통계가 숨었는지(`numbersHidden`)를 체험에서는 늘 거짓으로 본다 — 숫자가 모두 지어낸 값이라 막을 까닭이 없고, '관리자만' 글은 체험에서 사실이 아니다.
   - 대시보드 기능 목차: `live/BitDashboard.tsx`가 체험이면 `useHiddenTabs()`, 아니면 빈 목록을 `hidden`으로 `DashboardHome` → `FeatureIndex`에 넘기고(`briefing` 폴더는 `shell`을 가져오지 않는다 — 지금 시험이 막는다), `FeatureIndex`가 그 탭을 칸과 개수 글에서 뺀다. 남은 칸이 없으면 목차를 그리지 않는다.
 - 화면 안의 다른 링크(대시보드 재고 알림 · AI 리포트 · 통계, 청구의 설정 링크 등)는 그대로 두고, 누르면 대시보드로 돌아간다.
 - 순서: SQL을 먼저 넣고 사이트를 올린다(표가 없으면 체험판 전체가 오류 화면이다).

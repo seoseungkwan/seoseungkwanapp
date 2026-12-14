@@ -8,6 +8,7 @@ import type { MenuPath } from './menu'
 // 체험판에 보이는 탭 셈 (specs/demo REQ-14009, design.md 10절)
 const LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', 'AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const PATHS = DEMO_TAB_MENU.map((item) => item.path)
+const FIRST = '/stats /claim /notices /patients /worklog /sunap /calendar /schedule /mediai /erp /cashbook /announce /ai-report /forms /staff /inventory /contacts /library /settings'.split(' ')
 const all = (off: readonly string[] = []) => PATHS.map((path) => ({ path, shown: !off.includes(path) }))
 
 describe('AC-14009.3 고르는 탭 목록', () => {
@@ -24,9 +25,10 @@ describe('AC-14009.3 고르는 탭 목록', () => {
     expect([...tabs].sort()).toEqual([...PATHS].sort())
   })
 
-  it('AC-14009.1: SQL이 처음 넣는 줄이 이 목록 그대로이고 모두 보임이다', () => {
+  // 앞으로 탭을 더해도 이 열아홉은 그대로다: 새 탭을 SQL 씨앗에 넣으면 켜진 채 공개된다(새로 생긴 탭은 처음에 꺼짐)
+  it('AC-14009.1: SQL이 처음 넣는 줄은 2026-12-14의 탭 열아홉이고 모두 보임이다', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/migrations/20261214230000_demo_tabs.sql'), 'utf8')
-    expect([...sql.matchAll(/\('(\/[a-z-]+)', (true|false)\)/g)].map(([, path, shown]) => [path, shown])).toEqual(PATHS.map((path) => [path, 'true']))
+    expect([...sql.matchAll(/\('(\/[a-z-]+)', (true|false)\)/g)].map(([, path, shown]) => [path, shown])).toEqual(FIRST.map((path) => [path, 'true']))
   })
 })
 
