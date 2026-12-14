@@ -147,6 +147,21 @@ describe('AC-11404.1 readBitSettings — 서버에서 온 비트 설정 다듬�
   it('AC-11404.1: 읽지 않을 처방에서 고를 코드는 그 줄 코드에 이어 매출 코드(겹치면 하나)', () => {
     const s = bit({ picks: { carm: ['CA1', 'CA2'], arthro: ['AR1'] }, amounts: { carm: { prefixes: ['CA'], codes: ['CA2', 'CB1'] }, sono: NO_RULE } })
     expect([ruleCodes(s, 'carm'), ruleCodes(s, 'arthro'), ruleCodes(s, 'sono')]).toEqual([['CA1', 'CA2', 'CB1'], ['AR1'], []])
+    // 받은 목록(지난 1년)을 주면 매출 앞글자에 드는 것도 이어서. 앞글자 바로 뒤가 숫자인 코드만이고 씨암 · SONO 말고는 없다
+    const listed = ['ca9', 'CA2', 'CAX1', 'CA', 'MT1']
+    expect([ruleCodes(s, 'carm', listed), ruleCodes(s, 'arthro', listed), ruleCodes(s, 'sono', listed)]).toEqual([['CA1', 'CA2', 'CB1', 'ca9'], ['AR1'], []])
+  })
+
+  it('AC-11404.1·AC-11404.2: 씨암 · SONO는 매출 앞글자에 드는 코드의 읽지 않을 처방도 남기고 보낸다(앞글자 바로 뒤가 숫자인 코드만)', () => {
+    const carm = [rule('LA272', ['LA274']), rule('la9', ['W1']), rule('LAYLA', ['W1']), rule('LA', ['W1']), rule('MT1', ['W1'])]
+    const s = readBitSettings({ v: 1, picks: { carm: ['CA1'], arthro: ['AR1'] }, amounts: { carm: { prefixes: ['la'], codes: [] } }, excludes: { carm, arthro: carm } })
+    expect(s.excludes).toEqual({ carm: carm.slice(0, 2) })
+    expect(toGroups(s)).toEqual([
+      { key: 'carm', codes: ['CA1'], amountPrefixes: ['la'], amountCodes: [], exclude: carm.slice(0, 2) },
+      { key: 'arthro', codes: ['AR1'] },
+    ])
+    // 앞글자를 빼면 그 규칙도 빠진다
+    expect(readBitSettings({ ...s, amounts: {} }).excludes).toEqual({})
   })
 })
 
