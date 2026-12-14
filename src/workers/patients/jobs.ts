@@ -345,7 +345,7 @@ export function filterFollowup(view: FollowupView, f: FollowupFilters): { rows: 
   for (const row of view.rows) {
     const visit = visitOfRow(row)
     rowOf.set(visit, row)
-    latest[row.chart] = visit
+    latest[row.key] = visit // 한 분이 예정 날짜마다 한 줄이라 차트번호로 담으면 한 줄만 남는다
     if (row.phone) phones[row.chart] = row.phone
   }
   // 지난 줄의 기준은 이 명단을 읽은 날이다. view.base(자료의 마지막 진료일)로 가르면 그날 아직 진료가 없을 때 어제 줄이 남는다.

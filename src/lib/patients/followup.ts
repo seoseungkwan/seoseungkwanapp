@@ -28,7 +28,7 @@ export type { ChartVisit, FuNext } from '@/types/patients'
 
 const WD: Record<string, number> = { 월: 0, 화: 1, 수: 2, 목: 3, 금: 4, 토: 5, 일: 6 }
 const YOIL = ['월', '화', '수', '목', '금', '토', '일']
-const COND_RE =
+export const COND_RE =
   /아프면|아파지면|호전\s*더디면|호전\s*없으면|호전\s*안되면|불편하면|불편해지면|안되면|심하면|악화되면|필요시|증상\s*있으면|재발하면/
 export const FU_RE = /재내원|f\s*\/\s*u|ㄹ\/u|주사\s*합|차\s*주사|차주사|dressing|드레싱|s\/o|오세요|옵니다|xr\s*f/i
 const FU_DATE_RE = /\d+\s*주\s*(?:일\s*)?뒤|일\s*뒤|다음\s*주|담주|내일|모레|\d+\s*월\s*[초중말]/

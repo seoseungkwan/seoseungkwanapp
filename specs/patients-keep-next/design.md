@@ -2,11 +2,13 @@
 
 ## 구성 요소
 - `src/lib/patients/nextOrder.ts`(새 파일, 환자 자료 구역, 순수 계산)
-  - `ordersOf(visit): FuNext[]` — 줄마다 원본 `parseFU`로 읽고, 원본이 못 읽는 말(이틀뒤·한달뒤·다다음주)과 아라간 회차를 보탠다. 확실한 예정이 있으면 그것들(날짜 차례), 없으면 첫 조건부·미정, 그것도 없으면 다시 오라는 말이 든 줄을 '미정'으로
-  - `openOrders(visits): Map<차트번호, OpenOrder[]>` — 내원을 날짜 차례로 훑으며 남은 예정을 잇는다(REQ-14802)
-  - `pickOrders(visits, today): { dated, undecided }` — 환자마다 명단에 보일 지시 하나와 날짜 미정 하나. 둘 다 원본 `latest`와 같은 모양(`Record<차트번호, ChartVisit>`)이라 `scheduleRows`·`undecidedRows`가 그대로 읽는다
+  - `ordersOf(visit): FuNext[]` — 줄마다 원본 `parseFU`로 읽고, 원본이 못 읽는 말과 아라간 회차를 보탠다. 차례는 확실한 예정(날짜 차례) → 날짜 있는 조건부 → 날짜 미정 하나
+  - `openOrders(visits): Map<차트번호, OpenOrder[]>` — 환자마다 **날짜별로**(같은 날 접수는 합쳐서) 훑으며 남은 예정을 잇는다(REQ-14802)
+  - `pickOrders(visits, today): { dated, undecided }` — 명단 줄(`차트번호|날짜`마다 하나)과 날짜 미정(`차트번호`마다 하나). 원본 `latest`와 같은 모양(`Record<글자, ChartVisit>`)이라 `scheduleRows`·`undecidedRows`가 그대로 읽는다
 - `src/lib/patients/followup.ts`: 계산은 고치지 않는다. 새 파일이 쓰는 정규식과 작은 함수에 `export`만 붙인다
-- `src/workers/patients/jobs.ts` `buildFollowup`: `latest` 대신 `pickOrders(visits, today)`를 쓴다. 이 한 곳이 F/U 명단·날짜 미정·건수·카톡알림 고르기·리비짓 꼬리표·체험판의 뿌리라 모두 함께 맞는다
+- `src/workers/patients/jobs.ts`
+  - `buildFollowup`: `latest` 대신 `pickOrders(visits, today)`를 쓴다. 이 한 곳이 F/U 명단·날짜 미정·건수·카톡알림 고르기·리비짓 꼬리표·체험판의 뿌리라 모두 함께 맞는다
+  - `filterFollowup`: 한 분이 여러 줄이라 차트번호 대신 줄 열쇠로 담는다
 
 ## 데이터 흐름
 변함없음. 비트에 묻는 것·읽는 기간·서버로 가는 값(집계 건수)의 모양이 그대로다
@@ -16,7 +18,9 @@
 - 원본 옮김과 골든 시험을 건드리지 않으려고 새 규칙은 새 파일에 둔다
 - '한 달 뒤'는 4주 뒤 같은 요일이다. 30일만 읽는 명단에서 달력 한 달(31일)이면 예정 전날에 안 보이는 달이 생긴다
 - '마지막 진료' 칸은 지시를 적은 진료일이다. 먼저 다녀가 날짜 미정이 된 줄만 먼저 온 날이다
-- 한 환자에 한 줄(지금 화면 모양)이라 예정이 둘이면 가까운 것이 먼저 보이고, 그날이 지나거나 다녀가면 다음 것이 보인다
+- 한 환자에 한 줄이던 것을 예정 날짜마다 한 줄로 바꿨다. 한 줄이면 오늘 물리치료 예약이 내일 주사를 [내일] 명단에서 가린다. 줄 열쇠에 날짜가 있어 [연락함]·리비짓 표시가 섞이지 않고, 카톡알림은 이미 같은 분을 합친다
+- 날짜 미정은 환자마다 한 줄이다. 고르는 차례: 먼저 다녀간 예정 → 진료 지시 → 치료 예약
+- 'N/N 주사'는 날짜로 쓰지 않고 날짜 미정이다. 허리 마디('4/5 MBB')와 헷갈린다
 
 ## 위험
 - 리비짓 꼬리표·카톡알림 고르기에도 되살아난 환자가 들어간다. 원래 들어가야 했던 사람이다
