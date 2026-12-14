@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1240">
+<title>인센티브 치료 항목 시안</title>
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-soft: #EFF4FF;
+  --warn-bg: #FEF3C7; --warn: #92400E; --neg: #B91C1C; --r: 6px; --chg: #FEF9C3; --chg-line: #EAB308;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, 'Malgun Gothic', sans-serif; word-break: keep-all; }
+button, input { font: inherit; color: inherit; }
+.app { width: 1200px; margin: 20px auto; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; background: var(--canvas); }
+.bar { display: flex; align-items: center; gap: 4px; background: var(--surface); border-bottom: 1px solid var(--line); padding: 0 12px; height: 48px; }
+.bar b { margin-right: 12px; }
+.bar span { padding: 0 10px; height: 48px; display: inline-flex; align-items: center; color: var(--ink-2); border-bottom: 2px solid transparent; }
+.bar span.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.body { padding: 16px; display: grid; gap: 14px; }
+.subnav { display: flex; border-bottom: 1px solid var(--line); }
+.subnav span { padding: 8px 12px; color: var(--ink-2); }
+.subnav span.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.pills { display: flex; gap: 6px; }
+.pills span { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); display: inline-flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+.pills span.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.tool { display: flex; align-items: center; gap: 10px; }
+.tool h1 { font-size: 16px; margin: 0; }
+.tool .right { margin-left: auto; }
+.btn { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.del { color: var(--neg); }
+.btn.delon { background: var(--neg); border-color: var(--neg); color: #fff; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn.xs { height: 28px; padding: 0 9px; font-size: 12px; }
+.info { background: var(--accent-soft); border-radius: var(--r); padding: 8px 12px; font-size: 13px; color: var(--ink-2); }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ch { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.ch b { font-size: 15px; }
+.ch .sum { margin-left: auto; font-size: 13px; color: var(--ink-2); }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: center; white-space: nowrap; }
+th { background: var(--canvas); color: var(--ink-2); font-weight: 600; }
+th small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+th.l, td.l { text-align: left; padding-left: 14px; }
+th.r, td.r { text-align: right; padding-right: 14px; }
+td.r { font-weight: 600; }
+td small { color: var(--muted); margin-left: 6px; }
+tbody:last-child tr:last-child td, tfoot td { border-bottom: 0; }
+tfoot td { background: var(--canvas); font-weight: 600; }
+.cnt { width: 64px; height: 30px; text-align: right; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); }
+.cnt.has { background: var(--chg); border-color: var(--chg-line); }
+input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.tx { height: 32px; border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 8px; background: var(--surface); width: 100%; }
+.tx.n { text-align: right; color: var(--ink); }
+.tx::placeholder { color: #9CA3AF; }
+.ch .tx { width: 150px; font-weight: 600; font-size: 15px; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.chip { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; cursor: pointer; color: var(--ink-2); }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.ed th { font-size: 12px; padding: 6px 8px; } .ed td { padding: 6px 8px; }
+.ed th.l, .ed td.l { padding-left: 14px; }
+.unit { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.ask td { background: var(--warn-bg); text-align: left; padding: 8px 14px; white-space: normal; }
+.ask div { display: flex; align-items: center; gap: 8px; } .ask p { margin: 0; flex: 1; }
+.new td { background: var(--accent-soft); }
+.foot { padding: 10px 14px; }
+.addkind { border: 1px dashed var(--line-strong); border-radius: 8px; background: transparent; min-height: 64px; cursor: pointer; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar"><b>○○정형외과</b><span>대시보드</span><span>통계</span><span>청구</span><span>환자</span><span>예약</span><span class="on">직원</span></div>
+  <div class="body">
+    <div class="subnav"><span>명단</span><span>근무표</span><span>휴가</span><span class="on">급여</span></div>
+    <div class="pills"><span>이달 급여</span><span class="on">인센티브</span><span>세무사 파일</span><span>인건비</span><span>명세서</span></div>
+    <div id="view" style="display:grid;gap:14px"></div>
+  </div>
+</div>
+<script>
+// 시안 전용. 이름·숫자는 모두 지어낸 것이다
+const people = [['a', '이도윤'], ['b', '박서연'], ['c', '최민준']]
+let seq = 100
+const kinds = [
+  { id: 1, name: '충격파', who: ['a', 'b'], items: [
+    { id: 11, name: '2000타', price: 50000, pct: 10 }, { id: 12, name: '3000타', price: 70000, pct: 10 },
+    { id: 13, name: '4000타', price: 90000, pct: 12 }, { id: 14, name: '서비스', price: 0, pct: 0 }] },
+  { id: 2, name: '도수치료', who: ['a', 'b', 'c'], items: [
+    { id: 21, name: '30분', price: 80000, pct: 10 }, { id: 22, name: '40분', price: 100000, pct: 10 },
+    { id: 23, name: '60분', price: 150000, pct: 15 }, { id: 24, name: '체험', price: 30000, pct: 5 }] },
+]
+const count = { 'a-11': 24, 'a-12': 31, 'a-13': 12, 'a-14': 5, 'b-11': 18, 'b-12': 22, 'b-13': 9, 'b-14': 3,
+  'a-21': 14, 'a-22': 26, 'a-23': 8, 'b-21': 20, 'b-22': 17, 'b-23': 11, 'b-24': 4, 'c-21': 9, 'c-22': 33, 'c-23': 15, 'c-24': 2 }
+const state = new URLSearchParams(location.search).get('s') || 'entry'
+let screen = state === 'entry' ? 'entry' : 'items'
+let asking = state === 'ask' ? 13 : null
+let adding = state === 'add' ? 1 : null
+
+const won = (n) => n.toLocaleString('ko-KR')
+const num = (t) => Number(String(t).replace(/[^\d.]/g, '')) || 0
+const money = (item, n) => Math.floor((n * item.price * Math.round(item.pct * 100)) / 10000)
+const got = (p, item) => money(item, count[`${p}-${item.id}`] || 0)
+const kindSum = (kind, p) => kind.items.reduce((s, i) => s + (kind.who.includes(p) ? got(p, i) : 0), 0)
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const nameOf = (p) => people.find((x) => x[0] === p)[1]
+
+function entry() {
+  const cards = kinds.map((k) => `<section class="card"><div class="ch"><b>${esc(k.name)}</b><span class="sum">인센티브 합계 <strong>${won(k.who.reduce((s, p) => s + kindSum(k, p), 0))}원</strong></span></div>
+  <table><thead><tr><th class="l">이름</th>${k.items.map((i) => `<th>${esc(i.name)}<small>${won(i.price)}원 · ${i.pct}%</small></th>`).join('')}<th class="r">인센티브 (원)</th></tr></thead>
+  <tbody>${k.who.map((p) => `<tr><td class="l"><b>${nameOf(p)}</b><small>물리치료사</small></td>${k.items.map((i) => { const v = count[`${p}-${i.id}`]
+    return `<td><input class="cnt ${v ? 'has' : ''}" data-c="${p}-${i.id}" value="${v ?? ''}" aria-label="${nameOf(p)} ${esc(i.name)} 건수"> 건</td>` }).join('')}<td class="r">${won(kindSum(k, p))}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td class="l">합계</td>${k.items.map((i) => `<td>${won(k.who.reduce((s, p) => s + (count[`${p}-${i.id}`] || 0), 0))}건</td>`).join('')}<td class="r">${won(k.who.reduce((s, p) => s + kindSum(k, p), 0))}</td></tr></tfoot></table></section>`).join('')
+  const etc = { c: 100000 }
+  const total = (p) => kinds.reduce((s, k) => s + kindSum(k, p), 0) + (etc[p] || 0)
+  return `<div class="tool"><button class="btn">◀ 10월</button><h1>2026년 11월 실적</h1><button class="btn">12월 ▶</button><span class="right"><button class="btn pri" data-go="items">치료 항목 · 가격 · % 고치기</button></span></div>
+  <div class="info">이달 <b>건수만</b> 적으면 돼요. 건수 × 가격 × % 로 저절로 계산해요.</div>
+  ${cards}
+  <section class="card"><div class="ch"><b>사람별 합계</b><span class="sum">이달 급여 표의 인센티브 칸으로 들어가요</span></div>
+  <table><thead><tr><th class="l">이름</th>${kinds.map((k) => `<th class="r">${esc(k.name)}</th>`).join('')}<th class="r">그 밖 (건당 · 매출의 % · 고정)</th><th class="r">합계 (원)</th></tr></thead>
+  <tbody>${people.map(([p, n]) => `<tr><td class="l"><b>${n}</b></td>${kinds.map((k) => `<td class="r" style="font-weight:400">${won(kindSum(k, p))}</td>`).join('')}<td class="r" style="font-weight:400">${won(etc[p] || 0)}</td><td class="r">${won(total(p))}</td></tr>`).join('')}</tbody></table></section>
+  <p class="note">지금 쓰는 건당 정액 · 매출의 % · 고정 수당 표는 이 아래에 지금 모양 그대로 남아요(사람마다 따로).</p>`
+}
+
+function items() {
+  const card = (k) => `<section class="card"><div class="ch"><input class="tx" data-k="${k.id}" value="${esc(k.name)}" aria-label="치료 종류 이름"><span class="sum"><button class="btn xs del" data-delkind="${k.id}">종류 삭제</button></span></div>
+  <div class="who">하는 사람 ${people.map(([p, n]) => `<button class="chip ${k.who.includes(p) ? 'on' : ''}" data-who="${k.id}-${p}">${n}</button>`).join('')}</div>
+  <table class="ed"><thead><tr><th class="l" style="width:32%">항목 이름</th><th style="width:24%">가격</th><th style="width:16%">인센티브</th><th class="r">1건에 받는 돈</th><th></th></tr></thead><tbody>
+  ${k.items.map((i) => `<tr><td class="l"><input class="tx" data-f="${i.id}-name" value="${esc(i.name)}" aria-label="항목 이름"></td><td><span class="unit"><input class="tx n" data-f="${i.id}-price" value="${won(i.price)}" aria-label="가격">원</span></td><td><span class="unit"><input class="tx n" data-f="${i.id}-pct" value="${i.pct}" aria-label="퍼센트">%</span></td><td class="r">${won(money(i, 1))}원</td><td><button class="btn xs del" data-del="${i.id}">삭제</button></td></tr>
+  ${asking === i.id ? `<tr class="ask"><td colspan="5"><div><p><b>${esc(i.name)}</b>을(를) 삭제할까요? 이달에 적은 ${won(k.who.reduce((s, p) => s + (count[`${p}-${i.id}`] || 0), 0))}건도 함께 없어져요. 지난 달 것은 그대로예요.</p><button class="btn xs delon" data-yes="${i.id}">삭제</button><button class="btn xs" data-no>그만두기</button></div></td></tr>` : ''}`).join('')}
+  ${adding === k.id ? `<tr class="new"><td class="l"><input class="tx" id="nn" placeholder="예: 5000타" aria-label="새 항목 이름"></td><td><span class="unit"><input class="tx n" id="np" placeholder="가격" aria-label="새 가격">원</span></td><td><span class="unit"><input class="tx n" id="nc" placeholder="%" aria-label="새 퍼센트">%</span></td><td class="r" colspan="2"><button class="btn xs pri" data-put="${k.id}">넣기</button> <button class="btn xs ghost" data-no>그만두기</button></td></tr>` : ''}
+  </tbody></table>${adding === k.id ? '' : `<div class="foot"><button class="btn" data-add="${k.id}">+ 항목 추가</button></div>`}</section>`
+  return `<div class="tool"><button class="btn" data-go="entry">‹ 이달 실적으로</button><h1>치료 항목 · 가격 · %</h1></div>
+  <div class="info">이름 · 가격 · %는 칸을 눌러 바로 고쳐요. 고치면 <b>지금 보는 달(11월)부터</b> 새 값으로 계산하고, 지난 달 금액은 그대로 둬요.</div>
+  <div class="kinds">${kinds.map(card).join('')}<button class="addkind" data-addkind>+ 치료 종류 추가 (예: 주사 · 운동치료)</button></div>`
+}
+
+const view = document.getElementById('view')
+const draw = () => { view.innerHTML = screen === 'entry' ? entry() : items() }
+const findItem = (id) => kinds.flatMap((k) => k.items).find((i) => i.id === id)
+view.addEventListener('change', (e) => {
+  const d = e.target.dataset
+  if (d.c) count[d.c] = num(e.target.value) || undefined
+  else if (d.k) kinds.find((k) => k.id === +d.k).name = e.target.value.trim() || '이름 없음'
+  else if (d.f) { const [id, f] = d.f.split('-'); findItem(+id)[f] = f === 'name' ? e.target.value.trim() || '이름 없음' : f === 'pct' ? Math.min(100, num(e.target.value)) : num(e.target.value) }
+  else return
+  setTimeout(draw, 0)
+})
+view.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  const d = b.dataset
+  if (d.go) { screen = d.go; asking = adding = null }
+  else if (d.del) { asking = +d.del; adding = null }
+  else if ('no' in d) asking = adding = null
+  else if (d.yes) { for (const k of kinds) k.items = k.items.filter((i) => i.id !== +d.yes); asking = null }
+  else if (d.add) { adding = +d.add; asking = null }
+  else if (d.put) { const name = document.getElementById('nn').value.trim(); if (!name) return
+    kinds.find((k) => k.id === +d.put).items.push({ id: ++seq, name, price: num(document.getElementById('np').value), pct: Math.min(100, num(document.getElementById('nc').value)) }); adding = null }
+  else if (d.who) { const [k, p] = d.who.split('-'); const kind = kinds.find((x) => x.id === +k); kind.who = people.map((x) => x[0]).filter((x) => (x === p) !== kind.who.includes(x)) }
+  else if (d.delkind) kinds.splice(kinds.findIndex((k) => k.id === +d.delkind), 1)
+  else if ('addkind' in d) kinds.push({ id: ++seq, name: '새 치료', who: [], items: [] })
+  else return
+  draw()
+})
+draw()
+</script>
+</body>
+</html>
