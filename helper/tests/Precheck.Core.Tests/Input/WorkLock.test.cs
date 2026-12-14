@@ -122,7 +122,11 @@ public class WorkLockTests
     public void Abandoned()
     {
         var name = NewName();
+        // 버려진 뮤텍스를 연 손잡이가 하나도 없으면 윈도우가 그 뮤텍스를 없앤다(그러면 새 뮤텍스라 abandoned가 아니다). 실제로는 다른 도우미가 열고 있는 경우다
+        using var open = new Mutex(false, name);
         new Holder(name, abandon: true).Dispose();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
         using var acquired = WorkLock.TryAcquire(TimeSpan.FromSeconds(5), name);
         Assert.NotNull(acquired);
         Assert.True(acquired!.WasAbandoned);
