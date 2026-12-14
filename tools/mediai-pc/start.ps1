@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 $ProgressPreference = 'SilentlyContinue'
 
-$SiteOrigin = 'https://seoseungkwanapp.vercel.app'
+$SiteOrigin = 'https://n-medi.vercel.app'
 $ComputerUrl = "$SiteOrigin/mediai/computer"
 $OllamaUrl = 'http://127.0.0.1:11434'
 # 답 모델과 찾기 모델(design.md 5절과 같은 값, 둘을 합쳐 4.5GB쯤)

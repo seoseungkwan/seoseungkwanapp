@@ -14,8 +14,10 @@
 export type Metric = 'visits' | 'new' | 'first90' | 'returning' | 'revenue'
 export type AskHospital = { id: string | null; name: string; mine: boolean }   // 원장은 자기 병원 하나(id null = RLS로 읽음)
 export type NumberAsk =
-  | { kind: 'ask'; hospitals: AskHospital[]; range: DateRange; metrics: Metric[] }
+  // every = 모든 병원을 물음(병원마다 한 줄) · heard = 오타를 고쳐 읽은 말
+  | { kind: 'ask'; hospitals: AskHospital[]; range: DateRange; metrics: Metric[]; every?: true; heard?: Heard[] }
   | { kind: 'say'; text: string }
+export type Heard = { from: string; to: string }   // from이 빈 글 = 글 전체를 한/영으로 바꿔 읽음
 export type DayTotals = { day: string; partial: boolean; totals: Totals }
 /** stats · sales는 묻지 않았으면 null */
 export type NumberRows = { stats: { days: DayTotals[]; covered: DateRange[] } | null; sales: RevenueDayRow[] | null }
@@ -34,6 +36,15 @@ export type NumberRows = { stats: { days: DayTotals[]; covered: DateRange[] } | 
    - 날짜가 틀렸으면 그 글. 병원이 없거나 열 곳을 넘으면 어느 병원인지 되묻는다. 나머지는 답한다.
 4. 병원 이름: 남은 덩어리(토씨를 뗀 것까지)가 이름의 두 글자 이상 조각이거나 조각을 이은 말(`물금바른`)이면 그 병원의 점수다. 이름 조각에 진료 말이 붙었으면(`참좋은재활`) 진료 말도 그 이름에 있어야 하고, 진료 말을 뺀 것이 이름 조각이어야 한다. 가장 높은 점수의 병원들이고, 등록된 이름을 통째로 적었으면 그 글자만으로 맞은 다른 병원은 뺀다. 이름이 이름 속에 들면 긴 쪽을 적은 것으로 본다. 진료과는 이름이 맞은 병원 가운데서만 가른다. 물은 병원의 진료과가 하나뿐이고 그것을 적었으면(`정형외과 12월 3일 환자`) 군말이다. `우리` · `내` 병원은 자기 병원이다.
 5. 날짜 셈은 `lib/analytics/dates.ts`만 쓴다(한 주는 월요일부터).
+6. 모든 병원: `각 병원` · `병원별` · `병원마다` 같은 말이 있고 병원 이름은 없으며 관리자(id가 null이 아닌 병원이 있음)면 목록 전부다(서른 곳까지). 그 밖에는 못 알아들은 말로 둔다.
+7. 오타(`typos.ts`, 순수 함수): 그대로 읽은 결과가 null이거나 못 한다는 글이고 못 알아들은 말이 있을 때만 돈다.
+   - 못 알아들은 말 속에서 아는 말과 글자 수가 같고 자모 하나만 다른(끼움 · 빠짐 · 바뀜 하나) 자리를 찾는다. 두 글자 이상이고 긴 것부터다. 자모 하나 차이인 말이 둘이면(`조진` → 초진 · 재진) 그 말은 고치지 않는다. 바꾸고 다시 읽기를 세 번까지 한다.
+   - 아는 말 목록(`KNOWN`)은 날짜 · 무엇 · 묻는 말이다. 다른 말 옆에서 그냥 지나치는 말(하루 · 전체 · 내원 · 방문 · 접수 · 신규)은 넣지 않는다 — 모르는 말이 그것으로 바뀌면 사라져 전체 숫자를 답하게 된다. 여기에 물을 수 있는 병원 이름(진료과 · 병원 글자를 뺀 이름의 앞에서부터 세 글자 이상. 두 글자는 `나이` · `사이`와 `하이튼튼`의 `하이`처럼 다른 말과 겹쳐 보지 않는다)을 더한다.
+   - 이름일 수 있는 자리는 고치지 않는다: 바로 뒤에 병원 · 의원 · 진료과가 오는 말, 첫소리까지 다른 두 글자 말(`해진` · `대출`), 바로 뒤(토씨가 붙었으면 그 뒤)에 세는 말(`환자` · `수` · `몇` …)이나 글 끝, 이은 말 뒤의 다른 물음(`신한이랑 재진`)이 오지 않은 신환 · 초진 · 재진(`신화 어제 매출` · `신한은 어제 매출`). `병원` · `의원`은 앞에 `각` · `모든` · `전체` · `우리` · `저희`가 있거나 뒤에 `별` · `마다`가 붙었을 때만 고친다.
+   - 뜻이 있는 다른 말 목록(`REAL`: 언제 · 매일 · 전일 · 그게 · 이날 · 개원 · 신관 · 환아 · 추진 · 대출 …)과, 그런 말이 든 더 긴 글자(`대출액`)는 바꾸지 않는다.
+   - 시험은 아는 말마다 자모 하나 다른 모든 글자를 만들어 병원 이름 자리에 넣고, 하나도 숫자로 답하지 않는지 본다.
+   - 한글이 하나도 없는 글은 글 전체를, 섞인 글은 영문만으로 된 못 알아들은 말을 두벌식 자판으로 바꿔 본다. 모두 온전한 글자가 될 때만이다.
+   - 바꿔 읽은 결과가 `ask`일 때만 쓰고 `heard`에 바꾼 말을 남긴다. 아니면 처음 결과 그대로다.
 
 ## 4. 숫자 읽기 (`src/lib/storage/mediaiNumbers.ts`)
 - `loadNumbers(ask, deps?): Promise<Map<AskHospital, NumberRows>>`. 실패는 `MediaiError('E-MEDIAI-NUMBERS')` 하나, 원래 오류는 버린다.
@@ -42,7 +53,7 @@ export type NumberRows = { stats: { days: DayTotals[]; covered: DateRange[] } | 
 - `totals`는 0 이상 정수 다섯 칸(`first90`은 없어도 됨)만 받는다. 매출 줄은 관리자 답의 뱀 이름 칸을 `RevenueDayRow`로 바꾼다(의원 비교가 쓰는 바꾸기 함수가 있으면 그것을 쓴다).
 
 ## 5. 답 글 (`tell.ts`, 순수 함수)
-`tellNumbers(ask, rows, today): string` — 줄 바꿈으로 이은 글. 숫자는 세 자리 쉼표. 병원이 여럿이면 빈 줄로 나눈다. 글은 requirements.md '화면 글자' 그대로다.
+`tellNumbers(ask, rows, today): string` — 줄 바꿈으로 이은 글. 숫자는 세 자리 쉼표. 병원이 여럿이면 빈 줄로 나눈다. 글은 requirements.md '화면 글자' 그대로다. `every`면 첫 줄에 날짜, 병원마다 한 줄이다. `heard`가 있으면 맨 끝 줄에 적는다.
 
 ## 6. 화면 (`useAsk.ts` · `AskView.tsx` · `MediaiScreen.tsx` · `page.tsx`)
 - `page.tsx`가 자기 병원 이름(`me.hospital?.name`)을 넘긴다. 관리자면 `useAsk`가 `listViewHospitals()`를 화면을 열 때 한 번 읽고, 실패했으면 숫자를 물을 때 한 번 더 읽는다(그래도 실패면 실패 글).

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DateRange } from '@/types/dates'
 import type { RevenueDayRow } from '@/types/revenue'
 import { tellNumbers } from './tell'
-import type { AskHospital, DayTotals, Metric, NumberRows } from './types'
+import type { AskHospital, DayTotals, Heard, Metric, NumberRows } from './types'
 
 // 답 글(spec mediai-numbers REQ-13403). 병원 이름과 숫자는 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
 
@@ -186,5 +186,65 @@ describe('AC-13403.4: 병원 여럿', () => {
     expect(tellNumbers({ kind: 'ask', hospitals: [b!, a!], metrics: ['visits'], range }, rows, TODAY)).toBe(
       '물금 가의원 · 12월 3일 목요일\n내원 3건 (신환 1명 · 90일초진 1건 · 재진 1건)\n\n물금 나의원 · 12월 3일 목요일\n이 날 자료가 아직 웹앱에 없어요.',
     )
+  })
+})
+
+describe('AC-13403.5: 모든 병원', () => {
+  const list: AskHospital[] = [
+    { id: 'b', name: '물금 나의원', mine: false },
+    { id: 'a', name: '물금 가의원', mine: false },
+    { id: 'c', name: '물금 다의원', mine: true },
+  ]
+  const told = (metrics: Metric[], range: DateRange, rows: Partial<NumberRows>[]) =>
+    tellNumbers({ kind: 'ask', every: true, hospitals: list, metrics, range }, new Map(list.map((one, i) => [one, { stats: null, sales: null, ...rows[i] }])), TODAY)
+
+  it('AC-13403.5: 날짜는 첫 줄에 한 번, 병원마다 이름 차례로 한 줄이고 빠진 날은 그 줄 끝 괄호다', () => {
+    const range = span('2026-12-01', '2026-12-03')
+    expect(
+      told(['new'], range, [
+        stats([day('2026-12-01', 9, 2, 1)], span('2026-12-01', '2026-12-02')),
+        stats([day('2026-12-01', 30, 9, 1), day('2026-12-02', 30, 1234, 1), day('2026-12-03', 30, 1, 1)]),
+        stats([]),
+      ]),
+    ).toBe(
+      ['모든 병원 · 12월 1일 ~ 12월 3일', '· 물금 가의원: 신환 1,244명', '· 물금 나의원: 신환 2명 (자료가 없는 1일은 뺐어요: 12월 3일)', '· 물금 다의원: 이 기간 자료가 아직 웹앱에 없어요.'].join('\n'),
+    )
+  })
+
+  it('AC-13403.5: 둘을 물으면 빗금으로 잇고, 자료가 있는 병원에 똑같이 붙는 글은 맨 끝에 한 번이다', () => {
+    const range = span(TODAY)
+    const rows = (n: number) => ({ ...stats([day(TODAY, n, 1, 0, 0, true)]), sales: [sale(TODAY, n * 1000)] })
+    expect(told(['new', 'revenue'], range, [rows(10), rows(20), { ...stats([]), sales: [] }])).toBe(
+      ['모든 병원 · 12월 13일 일요일', '· 물금 가의원: 신환 1명 / 매출 20,000원', '· 물금 나의원: 신환 1명 / 매출 10,000원', '· 물금 다의원: 이 날 자료가 아직 웹앱에 없어요.', '아직 다 들어오지 않은 날이 있어 더 늘 수 있어요.'].join('\n'),
+    )
+  })
+})
+
+describe('AC-13403.7: 값을 말할 수 없는 병원', () => {
+  it('AC-13403.7: 금액을 모르는 병원은 값 자리에 그 까닭을 적는다', () => {
+    const list: AskHospital[] = [
+      { id: 'a', name: '물금 가의원', mine: false },
+      { id: 'b', name: '물금 나의원', mine: false },
+    ]
+    const unsure = { unconfirmed: true, insurer: null, cash: null }
+    const range = span('2026-12-03')
+    const rows = (second: RevenueDayRow) => new Map<AskHospital, NumberRows>([[list[0]!, { stats: null, sales: [sale('2026-12-03', null, unsure)] }], [list[1]!, { stats: null, sales: [second] }]])
+    const told = (second: RevenueDayRow) => tellNumbers({ kind: 'ask', every: true, hospitals: list, metrics: ['revenue'], range }, rows(second), TODAY).split('\n')
+    const why = '금액을 확인하지 못한 1일은 뺐어요: 12월 3일'
+    expect(told(sale('2026-12-03', 5000))).toEqual(['모든 병원 · 12월 3일 목요일', `· 물금 가의원: ${why}`, '· 물금 나의원: 매출 5,000원'])
+    expect(told(sale('2026-12-03', null, unsure))).toEqual(['모든 병원 · 12월 3일 목요일', `· 물금 가의원: ${why}`, `· 물금 나의원: ${why}`])
+  })
+})
+
+describe('AC-13403.6: 오타를 고쳐 읽은 답', () => {
+  const D3 = span('2026-12-03')
+  const told = (heard: Heard[]) => tellNumbers({ kind: 'ask', hospitals: [H], metrics: ['new'], range: D3, heard }, new Map([[H, { ...stats([day('2026-12-03', 87, 9, 4)], D3), sales: null }]]), TODAY).split('\n')
+
+  it('AC-13403.6: 무엇을 무엇으로 보았는지 맨 끝에 적는다', () => {
+    expect(told([{ from: '신한', to: '신환' }])).toEqual(['하이튼튼의원 · 12월 3일 목요일', '신환 9명', '‘신한’을 ‘신환’으로 보고 답했어요.'])
+    expect(told([{ from: '신한', to: '신환' }, { from: '어쟤', to: '어제' }]).at(-1)).toBe('‘신한’을 ‘신환’으로, ‘어쟤’를 ‘어제’로 보고 답했어요.')
+    expect(told([{ from: '매충', to: '매출' }, { from: '', to: '어제 신환' }]).at(-1)).toBe('‘매충’을 ‘매출’로, ‘어제 신환’으로 보고 답했어요.')
+    expect(told([{ from: '', to: '어제 신환' }]).at(-1)).toBe('‘어제 신환’으로 보고 답했어요.')
+    expect(told([])).toEqual(['하이튼튼의원 · 12월 3일 목요일', '신환 9명'])
   })
 })

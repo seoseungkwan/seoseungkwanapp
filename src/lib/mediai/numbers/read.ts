@@ -1,12 +1,15 @@
 import { particle } from '@/lib/contacts/korean'
 import { findDays, hideAll, type DayProblem } from './days'
-import type { AskHospital, Metric, NumberAsk } from './types'
+import type { AskHospital, Heard, Metric, NumberAsk } from './types'
+import { fromKeys, mend, namesOf, type Word } from './typos'
 
 // 질문이 병원 숫자를 묻는 글인지 읽는다(spec mediai-numbers REQ-13401, design.md 3절). 순수 함수이고 AI를 부르지 않는다.
 // 날짜 · 무엇 · 묻는 말을 차례로 '|'로 가리고, 남은 낱말이 군말도 병원 이름도 아니면 못 알아들은 말이다.
 // 못 알아들은 말이 하나라도 있으면 숫자를 말하지 않는다. null = 숫자 질문이 아님(메뉴얼 질문일 수 있어 AI 컴퓨터로 간다)
 
 const MAX_HOSPITALS = 10
+/** admin_rows가 한 번에 받는 병원 수 */
+const MAX_EVERY = 30
 
 const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
 const WHICH = '어느 병원인지 함께 적어 다시 물어봐 주세요.'
@@ -102,8 +105,8 @@ const VERB = new RegExp(`^${JOSA}?(?:정도|쯤)?(?:${DID}|${IS})$`)
 const OURS = /(?:우리|저희|내)\s?(?:병원|의원)|본원/g
 /** '하이튼튼이랑 우리 병원' · '우리 병원하고 양산'. 이름과 이어 물은 우리 병원은 함께 센다 */
 const OURS_TOO = /(?:이랑|랑|하고|와|과|및|[,·&+])\s?(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)|(?:(?:우리|저희|내)\s?(?:병원|의원)|본원)(?:은|는|이)?(?:이랑|랑|하고|와|과|\s?및|\s?[,·&+])/
-/** 병원마다 · 모두를 묻는 말은 자기 병원 숫자로 답하지 않는다 */
-const EVERY = /(?:전체|모든|각)\s?(?:병원|의원)|(?:병원|의원)\s?별/g
+/** 병원마다 · 모두를 묻는 말. 관리자면 승인된 병원 모두, 원장이면 못 알아들은 말이다(자기 병원 숫자로 답하지 않는다) */
+const EVERY = /(?:(?:전체|모든|(?<![가-힣])각)\s?|(?<![가-힣])전\s)(?:병원|의원)|(?:병원|의원)\s?(?:별|마다)/g
 /** 세는 말로 끝난 말(초음파 건수) */
 const COUNTED = /[건명횟]수[는은가이를을]?$/
 /** 무엇과 함께면 숫자를 묻는 말(시간대별 내원 · 재진율) */
@@ -115,7 +118,6 @@ const OFFICE = /예약|취소|서류|당직|근무|직원/
 
 // ── 병원 이름 ──────────────────────────────────────────
 
-type Word = { at: number; word: string }
 const inside = ({ at }: Word, span: Span) => span.at <= at && at < span.end
 
 const FIELD = /(?:정형|신경|성형|흉부)?외과|(?:마취)?통증의학과|재활의학과|가정의학과|영상의학과|신경과|내과|소아과|산부인과|피부과|비뇨의학과|안과|이비인후과|치과|한방병원|한의원/g
@@ -171,7 +173,32 @@ function namedIn(hospitals: readonly AskHospital[], words: readonly Word[], whol
 
 // ── 읽기 ──────────────────────────────────────────────
 
-export function readNumbers(question: string, { today, hospitals }: { today: string; hospitals: readonly AskHospital[] }): NumberAsk | null {
+type Known = { today: string; hospitals: readonly AskHospital[] }
+
+const MENDS = 3
+
+/** 그대로 읽고, 못 알아들은 말이 있으면 오타를 고쳐 다시 읽어 본다. 고쳐 읽어 숫자를 답할 수 있을 때만 쓴다(AC-13401.10) */
+export function readNumbers(question: string, known: Known): NumberAsk | null {
+  const first = readPlain(question, known)
+  if (!first.lost) return first.read
+  const names = namesOf(known.hospitals)
+  const typed = /[가-힣]/.test(question) ? null : fromKeys(question.trim())
+  let now = typed === null ? first : readPlain(typed, known)
+  const heard: Heard[] = []
+  for (let i = 0; i <= MENDS; i++) {
+    if (now.read?.kind === 'ask' && now !== first) return { ...now.read, heard: typed === null ? heard : [{ from: '', to: now.text }] }
+    const next = mend(now.text, now.left, names)
+    if (next === null) break
+    heard.push(...next.heard)
+    now = readPlain(next.text, known)
+  }
+  return first.read
+}
+
+/** read = 읽은 결과 · left = 못 알아들은 말(text 속 자리) · lost = 통계나 메뉴얼로 넘길 글이거나 못 한다는 글 */
+type Plain = { read: NumberAsk | null; text: string; left: Word[]; lost: boolean }
+
+function readPlain(question: string, { today, hospitals }: Known): Plain {
   const { days, text, rest: dayless } = findDays(fixTypos(question.normalize('NFKC').replace(/\|/g, ' ')), today)
   let rest = dayless
   const take = (words: RegExp) => {
@@ -180,8 +207,9 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
     return rest !== before
   }
 
-  const unknown: Word[] = Array.from(rest.matchAll(EVERY), (m) => ({ at: m.index, word: m[0] }))
+  const everyWords = Array.from(rest.matchAll(EVERY), (m): Word => ({ at: m.index, word: m[0] }))
   const every = take(EVERY)
+  const unknown: Word[] = []
   const together = OURS_TOO.test(rest)
   const ours = take(OURS)
   const goes = take(HOW_GOES)
@@ -216,7 +244,11 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
   const wholes = wholeNames(hospitals, rest)
   const found = namedIn(hospitals, unknown, wholes)
   const named = found.length > 0 && together ? hospitals.filter((one) => one.mine || found.includes(one)) : found
-  const asking = named.length > 0 ? named : hospitals.filter(({ mine }) => mine)
+  // 원장(id null)은 자기 병원만 본다. 이름을 함께 적었으면 어느 병원을 묻는지 모른다
+  const all = every && named.length === 0 && hospitals.some(({ id }) => id !== null)
+  if (every && !all) unknown.unshift(...everyWords)
+  unknown.sort((a, b) => a.at - b.at)
+  const asking = all ? [...hospitals] : named.length > 0 ? named : hospitals.filter(({ mine }) => mine)
   const left = unknown.filter((one) => {
     const { word } = one
     if (named.some((hospital) => fits(hospital, word)) || wholes.some((span) => inside(one, span))) return false
@@ -225,7 +257,8 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
   })
 
   // '오늘 초진 얼마예요'는 진료비를 묻는 말이다
-  if (explicit && much && !revenue && !count) return null
+  const answer = (read: NumberAsk | null, lost = read === null): Plain => ({ read, text, left, lost })
+  if (explicit && much && !revenue && !count) return answer(null)
   if (left.length > 0) {
     const past = done || (days !== null && typeof days !== 'string' && days.to < today)
     // 정해 둔 말이거나, 지금 하는 일을 묻는 끝말(들어가요)이면 메뉴얼을 묻는 글이다
@@ -233,15 +266,15 @@ export function readNumbers(question: string, { today, hospitals }: { today: str
     const counts = count || others.length > 0 || revenue || left.some(({ word }) => COUNTED.test(word)) || (explicit && (every || left.some(({ word }) => STATISTIC.test(word))))
     const nouns = left.filter(({ word }) => !PAST_WORD.test(word))
     const shown = nouns.length > 0 ? nouns : left
-    return days !== null && counts && shown.length <= 3 && !left.some((one) => !others.includes(one) && manual(one)) ? say(cannot(shown.map((one) => shownOf(one, text)).join(' '))) : null
+    return answer(days !== null && counts && shown.length <= 3 && !left.some((one) => !others.includes(one) && manual(one)) ? say(cannot(shown.map((one) => shownOf(one, text)).join(' '))) : null, true)
   }
-  if (metrics.length === 0 && (days === null || (named.length === 0 && !ours))) return null
+  if (metrics.length === 0 && (days === null || (named.length === 0 && !ours))) return answer(null)
   // '어제 온 환자 재진이에요?'는 세어 달라는 말이 아니다
-  if (verb && !(count || much || goes || tells || revenue || /많|어땠|어때/.test(text))) return null
-  if (days === null) return revenue || (count && (named.length > 0 || /[왔갔였었했봤됐셨았혔]/.test(text))) ? say(WHEN) : null
-  if (typeof days === 'string') return say(PROBLEM[days])
-  if (asking.length === 0 || asking.length > MAX_HOSPITALS) return say(WHICH)
-  return { kind: 'ask', hospitals: asking, range: days, metrics: metrics.length > 0 ? metrics : ['visits', 'revenue'] }
+  if (verb && !(count || much || goes || tells || revenue || /많|어땠|어때/.test(text))) return answer(null)
+  if (days === null) return answer(revenue || (count && (named.length > 0 || /[왔갔였었했봤됐셨았혔]/.test(text))) ? say(WHEN) : null)
+  if (typeof days === 'string') return answer(say(PROBLEM[days]))
+  if (asking.length === 0 || asking.length > (all ? MAX_EVERY : MAX_HOSPITALS)) return answer(say(WHICH))
+  return answer({ kind: 'ask', hospitals: asking, range: days, metrics: metrics.length > 0 ? metrics : ['visits', 'revenue'], ...(all ? { every: true as const } : {}) })
 }
 
 /** 짚어 줄 말. 토씨를 떼고, 한 글자면 붙어 있던 말까지(신환'율') */

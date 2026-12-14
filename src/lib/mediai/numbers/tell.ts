@@ -1,9 +1,10 @@
 import { isCovered } from '@/lib/analytics/coverage'
 import { eachDay, weekdayOf } from '@/lib/analytics/dates'
+import { particle } from '@/lib/contacts/korean'
 import { dayRevenue, isWorkDay } from '@/lib/revenue/summary'
 import type { DateRange } from '@/types/dates'
 import type { RevenueDayRow } from '@/types/revenue'
-import type { Ask, AskHospital, Metric, NumberRows } from './types'
+import type { Ask, AskHospital, Heard, Metric, NumberRows } from './types'
 
 // 저장된 날 숫자 → 답 글(spec mediai-numbers REQ-13403, 글자는 requirements.md '화면 글자' 그대로). 순수 함수이고 AI를 부르지 않는다.
 // 매출은 통계 탭과 같은 그날 매출(dayRevenue)로 센다. 자료가 없는 날은 0건이라고 하지 않고 뺀 날로 적는다
@@ -86,24 +87,58 @@ function revenuePart(sales: readonly RevenueDayRow[], range: DateRange, today: s
   }
 }
 
-function hospitalLines({ stats, sales }: NumberRows, { metrics, range }: Ask, today: string): string[] {
+/** 병원 하나: 내원 쪽과 매출 쪽(묻지 않았으면 null). 둘 다 자료가 없으면 글 한 줄 */
+function partsOf({ stats, sales }: NumberRows, { metrics, range }: Ask, today: string): Part[] {
   const visits = stats && visitPart(stats, range, metrics)
   const revenue = sales && revenuePart(sales, range, today)
   const span = range.from === range.to ? '이 날' : '이 기간'
   const none = (what: string) => `${span} ${what}자료가 아직 웹앱에 없어요.`
-  if ((visits === null || visits.none) && (revenue === null || revenue.none)) return [none(visits === null ? '매출 ' : '')]
+  if ((visits === null || visits.none) && (revenue === null || revenue.none)) return [{ lines: [none(visits === null ? '매출 ' : '')], notes: [], none: true }]
   const first = visits?.none ? { lines: [none('내원 ')], notes: [] } : visits
   const second = revenue?.none ? { lines: [none('매출 ')], notes: [] } : revenue
+  return [first, second].flatMap((part) => part ?? [])
+}
+
+function hospitalLines(rows: NumberRows, ask: Ask, today: string): string[] {
+  const [first, second] = partsOf(rows, ask, today)
   // 내원과 매출에 똑같이 붙는 글은 맨 끝에 한 번만
   const both = first?.notes.filter((note) => second?.notes.includes(note)) ?? []
-  const part = (one: Part | null) => [...(one?.lines ?? []), ...(one?.notes.filter((note) => !both.includes(note)) ?? [])]
+  const part = (one: Part | undefined) => [...(one?.lines ?? []), ...(one?.notes.filter((note) => !both.includes(note)) ?? [])]
   return [...new Set([...part(first), ...part(second), ...both])]
 }
 
-/** 병원마다 머리와 줄. 여럿이면 이름 차례로 빈 줄을 두고 잇는다 */
+/** 모든 병원: 날짜는 첫 줄에 한 번, 병원마다 한 줄. 자료가 있는 병원에 똑같이 붙는 글은 맨 끝에 한 번만 */
+function tellEvery(list: readonly { name: string; parts: readonly Part[] }[], range: DateRange, today: string): string {
+  const rows = list.map(({ name, parts }) => ({ name, lines: [...new Set(parts.flatMap(({ lines }) => lines))], notes: [...new Set(parts.flatMap(({ notes }) => notes))], none: parts.every(({ none }) => none) }))
+  const known = rows.filter(({ lines, none }) => !none && lines.length > 0)
+  const shared = known.length > 1 ? known[0]!.notes.filter((note) => known.every(({ notes }) => notes.includes(note))) : []
+  const line = ({ name, lines, notes }: (typeof rows)[number]) => {
+    // 금액을 하나도 모르면 값 자리에 그 까닭을 적는다
+    if (lines.length === 0) return `· ${name}: ${notes.join(' ')}`
+    const own = notes.filter((note) => !shared.includes(note))
+    return `· ${name}: ${lines.join(' / ')}${own.length > 0 ? ` (${own.join(' ')})` : ''}`
+  }
+  return [`모든 병원 · ${rangeText(range, today)}`, ...rows.map(line), ...shared].join('\n')
+}
+
+/** '로' · '으로'. 받침 ㄹ은 받침이 없는 것과 같다(매출로) */
+const toward = (word: string) => (particle(word, '을/를') === '를' || (word.charCodeAt(word.length - 1) - 0xac00) % 28 === 8 ? '로' : '으로')
+/** 오타를 무엇으로 보았는지. from이 빈 글이면 한/영을 바꾸지 않고 친 글 전체다 */
+const heardText = (heard: readonly Heard[]) =>
+  `${heard.map(({ from, to }) => `${from === '' ? '' : `‘${from}’${particle(from, '을/를')} `}‘${to}’${toward(to)}`).join(', ')} 보고 답했어요.`
+
+/** 답 글. 오타를 고쳐 읽었으면 맨 끝에 적는다 */
 export function tellNumbers(ask: Ask, rows: ReadonlyMap<AskHospital, NumberRows>, today: string): string {
-  return [...ask.hospitals]
-    .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    .map((hospital) => [`${hospital.name} · ${rangeText(ask.range, today)}`, ...hospitalLines(rows.get(hospital) ?? { stats: null, sales: null }, ask, today)].join('\n'))
+  const told = tellHospitals(ask, rows, today)
+  return ask.heard && ask.heard.length > 0 ? `${told}\n${heardText(ask.heard)}` : told
+}
+
+/** 병원마다 머리와 줄. 여럿이면 이름 차례로 빈 줄을 두고 잇는다 */
+function tellHospitals(ask: Ask, rows: ReadonlyMap<AskHospital, NumberRows>, today: string): string {
+  const list = [...ask.hospitals].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  const rowsOf = (hospital: AskHospital) => rows.get(hospital) ?? { stats: null, sales: null }
+  if (ask.every) return tellEvery(list.map((hospital) => ({ name: hospital.name, parts: partsOf(rowsOf(hospital), ask, today) })), ask.range, today)
+  return list
+    .map((hospital) => [`${hospital.name} · ${rangeText(ask.range, today)}`, ...hospitalLines(rowsOf(hospital), ask, today)].join('\n'))
     .join('\n\n')
 }
