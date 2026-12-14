@@ -1,6 +1,7 @@
 import { compareYmd, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
-import { RECALL_DEFAULTS, type RecallHistory } from '@/lib/patients/recall'
+import { CHART_WORDS_DEFAULT, INJECTION_DEFAULTS, injectionsPayload, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
+import type { RecallHistory, RecallRule } from '@/lib/patients/recall'
 import { countRule, readLastVisits, revisitTags, type LastVisitRow } from '@/lib/patients/revisitTags'
 import { readPushReply } from '@/lib/revisit/reply'
 import type { FollowupRow, PatientsRange, RecallRow } from '@/types/patients'
@@ -26,7 +27,9 @@ const RUNS: readonly RevisitRunKind[] = ['first', 'open', 'evening', 'manual']
 // 도우미 RevisitPayload가 받는 차트번호 열쇠. 하나라도 다르면 넣기 전체를 E-HELPER-BAD-MESSAGE로 거절하므로 이 꼴이 아닌 차트는 표에서 뺀다
 const CHART_KEY = /^[0-9]{1,20}$/
 
-const RULES = RECALL_DEFAULTS
+// 병원이 정한 정기 주사(화면이 plan에 실음, spec plan-count AC-14904.4). 싣지 않았으면 지금까지 쓰던 기본값이다
+type Shots = { rules: readonly RecallRule[]; words: ChartWords }
+const DEFAULT_SHOTS: Shots = { rules: rulesOf(INJECTION_DEFAULTS), words: CHART_WORDS_DEFAULT }
 const EMPTY_HISTORY: RecallHistory = { from: null, readThrough: null, records: [] }
 
 type Port = { postMessage(message: unknown): void }
@@ -53,6 +56,13 @@ function readGroups(x: unknown): RevisitRxGroup[] | null {
   })
 }
 
+// 못 읽었거나 모양이 틀린 설정은 null: 기본값으로 바꾸면 다른 약을 쓰는 병원에 엉뚱한 꼬리표가 붙는다
+function readShots(x: unknown): Shots | null {
+  if (x === undefined) return DEFAULT_SHOTS
+  const items = isRecord(x) && x.ok === true && Array.isArray(x.items) ? readInjections(injectionsPayload(x.items)) : null
+  return items && { rules: rulesOf(items), words: wordsOf(items) }
+}
+
 // push 요청의 기간: 둘 다 없음(꼬리표만) 또는 둘 다 날짜이고 from ≤ to. 아니면 undefined
 function readWindow(from: unknown, to: unknown): { from: string; to: string } | null | undefined {
   if (from === null && to === null) return null
@@ -73,6 +83,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
   // 읽기 한 번(plan마다 새로). 그 전에 시작한 조각의 결과는 쓰지 않는다
   let cycle = 0
   let today: string | null = null
+  let shots: Shots = DEFAULT_SHOTS
   let planned: Record<ViewKind, PatientsRange[]> | null = null
   let pieces: Record<ViewKind, Map<string, Piece>> = { followup: new Map(), recall: new Map() }
   let lastVisits: LastVisitRow[] | null = null
@@ -151,18 +162,20 @@ export function createHandler(deps: { post(message: unknown): void }) {
     table = null
   }
 
-  // 앞서 보낸 stored 읽기가 끝난 뒤 답한다(정기 주사 조각 범위가 저장 기록에 달렸다). 날짜가 틀리면 빈 계획이고 tags는 실패한다
+  // 앞서 보낸 stored 읽기가 끝난 뒤 답한다(정기 주사 조각 범위가 저장 기록에 달렸다). 날짜나 정기 주사 설정이 틀리면 빈 계획이고 tags는 실패한다
   function onPlan(m: Record<string, unknown>) {
     startCycle()
     const asked = cycle
     const day = m.today
+    const read = readShots(m.injections)
     void storeLoad.then(() => {
       if (asked !== cycle) return
       try {
-        if (!isDay(day)) throw new BridgeError(REJECTED)
+        if (!isDay(day) || !read) throw new BridgeError(REJECTED)
         const followup = followupPlan(day)
-        const recall = recallPlan(history, RULES, day)
+        const recall = recallPlan(history, read.rules, day)
         today = day
+        shots = read
         planned = { followup, recall }
         post({ type: 'plan', followup, recall })
       } catch {
@@ -228,9 +241,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const followupPieces = piecesOf('followup')
     const recallPieces = piecesOf('recall')
     if (!followupPieces || !recallPieces) throw new BridgeError(TAGS_FAILED)
-    const followup = buildFollowup(followupPieces, Object.create(null), day).rows
-    const merged = mergeRecall(history, recallPieces, RULES, day)
-    const recall = buildRecall(merged, RULES, Object.create(null), Object.create(null), day, 0).rows
+    const followup = buildFollowup(followupPieces, Object.create(null), day, shots.words).rows
+    const merged = mergeRecall(history, recallPieces, shots.rules, day)
+    const recall = buildRecall(merged, shots.rules, Object.create(null), Object.create(null), day, 0).rows
     facts = { today: day, followup, recall, lastVisits }
     return facts
   }

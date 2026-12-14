@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type FunctionComponent, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
+import { INJECTION_DEFAULTS } from '@/lib/patients/injections'
 import type { RevisitCounts, RevisitPlan, RevisitRun, RevisitTagDraft } from '@/types/revisit'
 
 // 넣기 화면 훅(spec revisit-sync design.md 3-8 useRevisitSync, TASK-15): 계획 · 기록 · 묶음 읽기, 30초마다 다시 읽기,
@@ -23,6 +24,8 @@ const store = vi.hoisted(() => ({
 vi.mock('@/lib/storage/revisitSync', () => store)
 const rx = vi.hoisted(() => ({ listStatsRxGroups: vi.fn() }))
 vi.mock('@/lib/storage/statsRxGroups', () => rx)
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
+vi.mock('@/lib/storage/injectionSettings', () => ({ loadInjectionSettings: vi.fn(async () => INJECTION_DEFAULTS) }))
 const lanes = vi.hoisted(() => ({ takeScreenTurn: vi.fn(), openScreenBridge: vi.fn(), openRunLane: vi.fn() }))
 vi.mock('./push/lane', () => lanes)
 const runner = vi.hoisted(() => ({ runRevisit: vi.fn() }))
@@ -368,6 +371,7 @@ describe('[지금 넣기] · 처음 1년 (AC-9705.4 · AC-9706.2 · AC-9706.3)',
     await deps.report({ run: RUN_ID, done: false, stopped: false, error: null, counts: {} })
     expect(store.reportRevisitRun).toHaveBeenCalled()
     expect(await deps.rxGroups()).toEqual([{ id: 'g1', name: '도수치료', codes: ['MM105'] }])
+    expect(await deps.injections()).toEqual(INJECTION_DEFAULTS)
     expect(deps.stopRequested()).toBe(false)
     const lane = deps.openLane()
     expect(lanes.openRunLane).toHaveBeenCalledTimes(1)

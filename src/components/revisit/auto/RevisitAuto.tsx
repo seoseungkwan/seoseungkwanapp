@@ -13,9 +13,12 @@ import {
 import { useReadOnly } from '@/components/shell/viewing'
 import { helperReach, openHelper } from '@/lib/helperLink/connect'
 import { RETRY_AFTER_MS, dueKind } from '@/lib/revisit/schedule'
+import { loadInjectionSettings } from '@/lib/storage/injectionSettings'
 import { claimRevisitRun, listRevisitRuns, loadRevisitPlan, reportRevisitRun, type RevisitClaim, type RevisitReport } from '@/lib/storage/revisitSync'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
+import type { InjectionItem } from '@/types/patients'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { RevisitPlan, RevisitRun, RevisitRxGroup } from '@/types/revisit'
 
@@ -81,6 +84,8 @@ export type RevisitAutoDeps = {
   report(a: RevisitReport): Promise<void>
   /** 처방 묶음(통계 처방 추세 묶음 → revisitGroupsOf) */
   rxGroups(): Promise<RevisitRxGroup[]>
+  /** 병원이 정한 정기 주사(loadInjectionSettings — 데스크도 읽는다) */
+  injections(): Promise<InjectionItem[]>
   /** bitLane.enterBackground */
   enterBackground(stop: () => void): (() => void) | null
   /** 새 revisit Worker + 그 Worker를 붙인 통로(connectScreenBridge({runtime, worker})). 차례를 잡은 뒤 넣기 차례가 부를 때만 */
@@ -218,6 +223,7 @@ export function createRevisitAuto(deps: RevisitAutoDeps): { tick(): Promise<void
       claim: (a) => (stopped ? Promise.resolve(null) : deps.claim(a)),
       report: (a) => (stopped ? Promise.resolve() : deps.report(a)),
       rxGroups: () => deps.rxGroups(),
+      injections: () => deps.injections(),
       openLane: () => {
         if (stopped) throw Object.assign(new Error('E-BRIDGE-DISCONNECTED'), { code: 'E-BRIDGE-DISCONNECTED' })
         const opened = deps.open()
@@ -332,6 +338,7 @@ function browserDeps(): RevisitAutoDeps {
     claim: claimRevisitRun,
     report: reportRevisitRun,
     rxGroups: () => listStatsRxGroups().then(revisitGroupsOf),
+    injections: () => loadInjectionSettings(supabaseBrowser()),
     enterBackground,
     open: () => {
       // 확장은 연결을 하나만 받으므로 통로와 Worker를 함께 만든다(비트 조각은 통로 포트로 이 Worker에 바로 간다)

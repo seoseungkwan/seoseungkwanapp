@@ -47,7 +47,7 @@
 ## TASK-6: 환자 탭에 잇기
 - REQ: REQ-14905, REQ-14907, REQ-14909
 - AC: AC-14905.3, AC-14907.1, AC-14909.1, AC-14909.2
-- Files: src/components/patients/**, src/components/demo/**, src/lib/demo/**, src/app/**, docs/ADR.md, docs/**, src/types/patients.ts, src/workers/patients/**
+- Files: src/components/patients/**, src/components/common/Icon.tsx, src/components/common/Icon.test.tsx, src/components/demo/**, src/lib/demo/**, src/app/**, docs/ADR.md, docs/**, src/types/patients.ts, src/workers/patients/**
 - Tests: src/components/patients/usePatientsWorker.test.ts, src/components/patients/PatientsScreen.test.tsx
 - TDD: required
 - 할 일: `usePatientsWorker`(past · expect · injections) · `PatientsScreen` · `PatientsEntry` · `tools.ts` · `FollowupTool`(기간 정해 열기 · 뒤 읽기 줄) · 도구 설명 글의 주사 이름

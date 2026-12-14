@@ -2,6 +2,8 @@
 // 환자 정보 없음 — 꼬리표 규칙(이름 · 조건 숫자), 서버 계획 · 기록(숫자 · 날짜 · 오류 번호 · pc_tag), 도우미 답(숫자 · 참거짓 · 짧은 글자)뿐이다.
 // 차트번호 → 꼬리표 표와 사람 줄은 Worker · 도우미 안에만 있고 이 모양에 담지 않는다(Worker 메시지의 답도 숫자만).
 
+import type { InjectionsPlan } from './patients'
+
 export type RevisitTagKind = 'fu' | 'recall' | 'lapsed' | 'rx'
 /** F/U 예정: 구분 · 다음 날짜가 오늘부터 days(1~90)일 안 · 조건부 날짜도 */
 export type FuParams = { split: 'all' | '주사' | 'F/U'; days: number; cond: boolean }
@@ -97,7 +99,8 @@ export type RevisitPushReply = {
 // Worker 메시지(화면 → Worker / Worker → 화면)
 export type RevisitScreenMessage =
   | { type: 'stored'; id?: string; code?: string }
-  | { type: 'plan'; today: string }
+  // injections: 병원이 정한 정기 주사(spec plan-count AC-14904.4). 화면은 늘 싣는다. 없으면 기본값이다
+  | { type: 'plan'; today: string; injections?: Extract<InjectionsPlan, { ok: true }> }
   | { type: 'piece'; kind: 'followup' | 'injection'; from: string; to: string; id?: string; code?: string }
   | { type: 'lastvisit'; from: string; to: string; id?: string; code?: string }
   | { type: 'tags'; today: string; rules: RevisitTagRule[]; groups: RevisitRxGroup[] }

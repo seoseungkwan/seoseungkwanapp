@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { HelloResult } from '@/types/bridge'
+import type { InjectionItem } from '@/types/patients'
 import type { RevisitRxGroup, RevisitScreenMessage, RevisitTagDraft, RevisitWorkerMessage } from '@/types/revisit'
 import { openRevisitPreview, type PreviewDeps } from './preview'
 import type { RevisitLane, RevisitLaneBridge } from './runRevisit'
@@ -10,6 +11,7 @@ import type { RevisitLane, RevisitLaneBridge } from './runRevisit'
 
 const T = '2026-12-01'
 const GROUPS: RevisitRxGroup[] = [{ id: 'g-1', name: '충격파', codes: ['MM100'] }]
+const SHOTS: InjectionItem[] = [{ id: 'inj-1', enabled: true, label: '지어낸 주사', codes: [{ code: 'FAKE1', name: '' }], words: [], times: 1, gapDays: 7, months: 2 }]
 const FU: RevisitTagDraft = { id: null, name: '새꼬리표', enabled: true, kind: 'fu', params: { split: 'all', days: 30, cond: false } }
 const LAPSED: RevisitTagDraft = { id: null, name: '장기', enabled: true, kind: 'lapsed', params: { months: 3 } }
 const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.18.0', extensionVersion: '0.6.0', helperUpdateAvailable: false }
@@ -59,6 +61,7 @@ function setup(o: { hello?: HelloResult; script?: Script; streamFail?: (args: Re
   const deps = {
     openLane: vi.fn(() => lane),
     rxGroups: vi.fn(async () => GROUPS),
+    injections: vi.fn(async (): Promise<InjectionItem[]> => SHOTS),
     today: vi.fn(() => T),
   } satisfies PreviewDeps
   return { deps, bridge, worker, posted }
@@ -133,6 +136,16 @@ describe('openRevisitPreview', () => {
     s.deps.rxGroups.mockRejectedValueOnce(new Error('read'))
     const preview = openRevisitPreview(s.deps)
     await expect(preview.count(FU)).resolves.toBeNull()
+  })
+
+  it('AC-14904.4: 정한 정기 주사를 plan에 싣고, 못 읽으면 기본값으로 세지 않고 null', async () => {
+    const s = setup()
+    await openRevisitPreview(s.deps).count(FU)
+    expect(s.posted.find((m) => m.type === 'plan')).toEqual({ type: 'plan', today: T, injections: { ok: true, items: SHOTS } })
+    const failed = setup()
+    failed.deps.injections.mockRejectedValueOnce(new Error('read'))
+    await expect(openRevisitPreview(failed.deps).count(FU)).resolves.toBeNull()
+    expect(failed.posted).toEqual([])
   })
 
   it('AC-9708.6: count 답이 실패면 그 규칙만 null(다음 규칙은 센다)', async () => {

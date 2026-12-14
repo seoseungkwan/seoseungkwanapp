@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { INJECTION_DEFAULTS } from '@/lib/patients/injections'
 import { RECALL_DEFAULTS } from '@/lib/patients/recall'
 import { countRule, readLastVisits, revisitTags } from '@/lib/patients/revisitTags'
 import { readPushReply } from '@/lib/revisit/reply'
-import type { RecallHistory } from '@/types/patients'
+import type { InjectionItem, RecallHistory } from '@/types/patients'
 import type { RevisitRxGroup, RevisitTagDraft, RevisitTagRule, RevisitWorkerMessage } from '@/types/revisit'
 import type { StoreFile, TargetsFile, TargetsReply } from '../../../fixtures/patients/make-fake-patients'
 import { buildFollowup, buildRecall, mergeRecall, readStoreReply } from '../patients/jobs'
@@ -138,7 +139,7 @@ function harness() {
     handler.onPort({ type: 'abort', id, code })
     return ask('stored', { type: 'stored', id })
   }
-  const plan = () => ask('plan', { type: 'plan', today: TODAY })
+  const plan = (injections?: unknown) => ask('plan', { type: 'plan', today: TODAY, ...(injections === undefined ? {} : { injections }) })
 
   async function piece(reply: TargetsReply | Record<string, unknown>, asked?: { kind: string; from: string; to: string }) {
     const id = newId()
@@ -155,12 +156,12 @@ function harness() {
   const count = (rule: unknown, groups: unknown = [GROUP], today = TODAY) => ask('count', { type: 'count', today, rule, groups })
 
   // 화면 열기: stored → plan → 계획한 조각 모두 → lastvisit
-  async function load(contact: unknown = FIRST) {
+  async function load(contact: unknown = FIRST, injections?: unknown, followup: readonly TargetsReply[] = FOLLOWUP.pieces) {
     if (contact === 'abort') await storedAbort('E-STORE-BROKEN')
     else await stored(contact)
-    const p = await plan()
+    const p = await plan(injections)
     if (p.type !== 'plan') throw new Error('plan 아님')
-    for (const r of p.followup) await piece(FOLLOWUP.pieces.find((x) => x.from === r.from && x.to === r.to)!)
+    for (const r of p.followup) await piece(followup.find((x) => x.from === r.from && x.to === r.to)!)
     for (const r of p.recall) await piece(INJECTION.pieces.find((x) => x.from === r.from && x.to === r.to)!)
     await lastvisit()
     return p
@@ -214,6 +215,66 @@ const CODE = /^E-[A-Z0-9]+(?:-[A-Z0-9]+)*$/
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('AC-14904.4 병원이 정한 정기 주사로 꼬리표를 붙인다', () => {
+  const CARTILAGE = INJECTION_DEFAULTS[0]
+  const VITAMIN = INJECTION_DEFAULTS[1]
+  const SHOT_TAG: RevisitTagRule = { ...RULES[1], params: { rule: 'all', days: 180, past: true } } as RevisitTagRule
+  const chartsOf = async (items: InjectionItem[]) => {
+    const h = harness()
+    await h.load(FIRST, { ok: true, items })
+    await h.tags([SHOT_TAG])
+    return Object.keys(h.payloadOf(await h.push()).tags)
+  }
+
+  it('AC-14904.4: 실은 값이 기본값이면 싣지 않은 것과 같다', async () => {
+    const h = harness()
+    await h.load(FIRST, { ok: true, items: INJECTION_DEFAULTS })
+    expect(await h.tags()).toEqual({ type: 'tags', ok: true, counts: FIRST_COUNTS, charts: 8 })
+    expect(h.payloadOf(await h.push()).tags).toEqual(FIRST_TAGS)
+  })
+
+  it('AC-14904.4: 코드를 바꾸면 그 코드로 맞은 분만이다', async () => {
+    const both = await chartsOf([CARTILAGE, VITAMIN])
+    expect(both).toContain('900201') // A49를 세 번 맞은 분
+    expect(await chartsOf([CARTILAGE])).toEqual(['900201'])
+    expect(await chartsOf([{ ...CARTILAGE, codes: [{ code: 'FAKE1', name: '' }] }, VITAMIN])).toEqual(both.filter((chart) => chart !== '900201'))
+  })
+
+  it('AC-14904.4: 차트에 적는 이름으로 주사 예정을 가른다', async () => {
+    const piece = FOLLOWUP.pieces[0]
+    const chart = [piece.chart[0], ['V9001', '900901', '가상환자91', '1주뒤 콘쥬란', '2026-10-28']]
+    const reply = { ...piece, chart, rx: [piece.rx[0], ['900901', '010-0000-0901']] } as TargetsReply
+    const tag = { ...RULES[0], params: { split: '주사', days: 7, cond: false } } as RevisitTagRule
+    const count = async (words: string[]) => {
+      const h = harness()
+      await h.load(FIRST, { ok: true, items: [{ ...CARTILAGE, words }, VITAMIN] }, [reply])
+      const answer = await h.tags([tag])
+      return answer.type === 'tags' && answer.ok ? answer.counts[tag.id] : null
+    }
+    expect(await count(['콘쥬란'])).toBe(1)
+    expect(await count(['아라간'])).toBe(0)
+  })
+
+  it.each([
+    ['못 읽음', { ok: false, code: 'E-PATIENTS-SETTINGS-READ' }],
+    ['모양이 틀림', { ok: true, items: [{ id: 'x' }] }],
+    ['글자', '기본값'],
+  ])('AC-14904.4: %s이면 기본값으로 바꾸지 않고 꼬리표를 만들지 않는다', async (_why, injections) => {
+    const h = harness()
+    await h.stored(FIRST)
+    expect(await h.plan(injections)).toEqual({ type: 'plan', followup: [], recall: [] })
+    await h.lastvisit()
+    expect(await h.tags()).toEqual({ type: 'tags', ok: false, code: 'E-REVISIT-TAGS' })
+  })
+
+  it('AC-14904.4: 주사를 모두 지운 병원도 나머지 꼬리표는 붙는다', async () => {
+    const h = harness()
+    const p = await h.load(FIRST, { ok: true, items: [] })
+    expect(p).toMatchObject({ recall: [] })
+    expect(await h.tags()).toMatchObject({ type: 'tags', ok: true, counts: { [ID(1)]: FIRST_COUNTS[ID(1)], [ID(2)]: 0, [ID(3)]: FIRST_COUNTS[ID(3)] } })
+  })
 })
 
 describe('AC-9709.1 메시지 차례 stored → plan → piece → lastvisit → tags', () => {

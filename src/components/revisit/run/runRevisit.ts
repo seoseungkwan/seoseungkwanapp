@@ -6,6 +6,7 @@ import { readPushReply, readStatus } from '@/lib/revisit/reply'
 import { windowFor } from '@/lib/revisit/schedule'
 import type { RevisitClaim, RevisitReport, RevisitReportCounts } from '@/lib/storage/revisitSync'
 import type { HelloResult, StreamResult } from '@/types/bridge'
+import type { InjectionItem } from '@/types/patients'
 import type {
   RevisitCounts,
   RevisitDryReply,
@@ -37,6 +38,7 @@ const LAST_VISIT_MONTHS = 24
 const TAGS_FAILED = 'E-REVISIT-TAGS'
 const READ_FAILED = 'E-REVISIT-READ'
 const SAVE_FAILED = 'E-REVISIT-SAVE'
+const SHOTS_FAILED = 'E-PATIENTS-SETTINGS-READ'
 const PUSH_FAILED = 'E-REVISIT-FAILED'
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const REJECTED = 'E-BRIDGE-REJECTED'
@@ -80,6 +82,8 @@ export type RunDeps = {
   report(a: RevisitReport): Promise<void>
   /** 처방 묶음(통계 탭 처방 추세 묶음 id · 이름 · 코드) */
   rxGroups(): Promise<RevisitRxGroup[]>
+  /** 병원이 정한 정기 주사(storage/injectionSettings). 못 읽으면 던진다: 기본값으로 바꾸면 다른 약으로 꼬리표가 붙는다(spec plan-count AC-14904.4) */
+  injections(): Promise<InjectionItem[]>
   /** 통로 차례를 잡은 뒤에만 부른다(뒤에서는 enterBackground, 화면에서는 화면 통로) */
   openLane(): RevisitLane
   /** [멈추기]. 참이면 지금 묶음 답을 받은 뒤 stopped로 끝낸다 */
@@ -235,12 +239,18 @@ export function lastVisitRange(today: string): Range {
  * Worker 싣기(2절): store.load → stored → plan → F/U 조각 → 정기 주사 조각 → lastvisit. 넣기(push)는 하지 않는다.
  * 'ok' · 'failed'(조각 하나라도 실패 — 반쪽 자료로 판정하지 않음) · 'halted'(halted()가 참이 되어 그침). store.load 거절은 번호만 알리고 이어 간다
  */
-export async function loadRevisitWorker(bridge: RevisitLaneBridge, talk: WorkerTalk, today: string, halted: () => boolean): Promise<'ok' | 'failed' | 'halted'> {
+export async function loadRevisitWorker(
+  bridge: RevisitLaneBridge,
+  talk: WorkerTalk,
+  today: string,
+  injections: InjectionItem[],
+  halted: () => boolean,
+): Promise<'ok' | 'failed' | 'halted'> {
   try {
     const load = await opened(bridge.stream('store.load', { contact: true }))
     await talk.ask('id' in load ? { type: 'stored', id: load.id } : { type: 'stored', code: load.code }, 'stored')
     if (halted()) return 'halted'
-    const plan = await talk.ask({ type: 'plan', today }, 'plan')
+    const plan = await talk.ask({ type: 'plan', today, injections: { ok: true, items: injections } }, 'plan')
     const followup = readRanges(plan.followup)
     const recall = readRanges(plan.recall)
     if (followup === null || recall === null) return 'failed'
@@ -446,7 +456,13 @@ async function claimed(
 
   // 1. 싣기 · 꼬리표
   progress({ phase: 'read', visit: 0, tagOnly: 0, planned: 0, batchesDone: 0, batchesTotal: 0 })
-  const loaded = await loadRevisitWorker(lane.bridge, talk, today, () => halt() !== null)
+  let injections: InjectionItem[]
+  try {
+    injections = await deps.injections()
+  } catch (error) {
+    return end({ error: codeOf(error, SHOTS_FAILED), stopped: false })
+  }
+  const loaded = await loadRevisitWorker(lane.bridge, talk, today, injections, () => halt() !== null)
   if (loaded === 'halted') return onHalt(halt() ?? 'stop')
   if (loaded === 'failed') return end({ error: TAGS_FAILED, stopped: false })
   let groups: RevisitRxGroup[]

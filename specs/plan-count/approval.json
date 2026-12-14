@@ -1,14 +1,16 @@
 {
   "status": "approved",
   "feature": "plan-count",
-  "approved_at": "2026-12-14T14:16:26Z",
+  "approved_at": "2026-12-14T14:27:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "d54ad0b2f238b13dcf93c4e1db8adb9c58d273db14154eb768fab37ff432b307",
+  "spec_sha256": "1da2f5c083ac8f304720af4130b1d0dc903f695dbf7d68817d697aff8cd02da8",
   "scope": [
     "docs/**",
     "docs/ADR.md",
     "src/app/**",
+    "src/components/common/Icon.test.tsx",
+    "src/components/common/Icon.tsx",
     "src/components/demo/**",
     "src/components/patients/**",
     "src/components/patients/InjectionCodeFinder.test.tsx",

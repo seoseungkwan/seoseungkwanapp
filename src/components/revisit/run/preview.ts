@@ -1,3 +1,4 @@
+import type { InjectionItem } from '@/types/patients'
 import type { RevisitRxGroup, RevisitTagDraft } from '@/types/revisit'
 import { helloGate, loadRevisitWorker, workerTalk, type RevisitLane, type WorkerTalk } from './runRevisit'
 
@@ -12,6 +13,8 @@ export type PreviewDeps = {
   openLane(): RevisitLane
   /** 처방 묶음(마지막 진료 조건) */
   rxGroups(): Promise<RevisitRxGroup[]>
+  /** 병원이 정한 정기 주사. 못 읽으면 던진다(수를 세지 않는다) */
+  injections(): Promise<InjectionItem[]>
   /** 오늘(한국 날짜 'YYYY-MM-DD') */
   today(): string
 }
@@ -59,7 +62,8 @@ export function openRevisitPreview(deps: PreviewDeps): RevisitPreview {
       talk = said
       if (helloGate(await opened.bridge.hello()) !== null || closed) return null
       const today = deps.today()
-      if ((await loadRevisitWorker(opened.bridge, said, today, () => closed)) !== 'ok') return null
+      const injections = await deps.injections()
+      if (closed || (await loadRevisitWorker(opened.bridge, said, today, injections, () => closed)) !== 'ok') return null
       const groups = await deps.rxGroups()
       return closed ? null : { today, groups }
     } catch {

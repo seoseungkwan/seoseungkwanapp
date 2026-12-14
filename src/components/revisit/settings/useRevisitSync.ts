@@ -6,6 +6,7 @@ import { openRevisitPreview, type RevisitPreview } from '@/components/revisit/ru
 import { helloGate, runRevisit, type RevisitLane, type RevisitLaneBridge, type RunDeps, type RunOutcome } from '@/components/revisit/run/runRevisit'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { readLink, readPing, readStatus } from '@/lib/revisit/reply'
+import { loadInjectionSettings } from '@/lib/storage/injectionSettings'
 import {
   claimRevisitRun,
   linkRevisit,
@@ -17,6 +18,7 @@ import {
   type RevisitSchedule,
 } from '@/lib/storage/revisitSync'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { RevisitPlan, RevisitRun, RevisitRxGroup, RevisitTagDraft } from '@/types/revisit'
 import { openRunLane, openScreenBridge, takeScreenTurn, type ScreenTurn } from './push/lane'
 import { outcomeLine, type LocalRun, type PcInfo, type RunLine } from './push/model'
@@ -82,6 +84,9 @@ function gateCode(gate: RunOutcome): string {
 async function rxGroups(): Promise<RevisitRxGroup[]> {
   return (await listStatsRxGroups()).flatMap(({ id, name, codes }) => (id === null ? [] : [{ id, name, codes }]))
 }
+
+/** 병원이 정한 정기 주사. 못 읽으면 던진다(기본값으로 넣지 않는다, spec plan-count AC-14904.4) */
+const injections = () => loadInjectionSettings(supabaseBrowser())
 
 /** 이 PC 도우미에 묻기(통로는 부르는 쪽이 닫는다) */
 async function askPc(bridge: RevisitLaneBridge): Promise<PcInfo> {
@@ -229,6 +234,7 @@ export function useRevisitSync(): RevisitSyncApi {
         claim: claimRevisitRun,
         report: reportRevisitRun,
         rxGroups,
+        injections,
         openLane: runLane,
         stopRequested: () => stopRef.current,
         onProgress: (p) => {
@@ -393,7 +399,7 @@ export function useRevisitSync(): RevisitSyncApi {
       if (open === null) {
         const turn = takeScreenTurn()
         turns.current.add(turn)
-        const api = openRevisitPreview({ openLane: runLane, rxGroups, today: () => planRef.current?.today ?? todayInKorea() })
+        const api = openRevisitPreview({ openLane: runLane, rxGroups, injections, today: () => planRef.current?.today ?? todayInKorea() })
         open = { api, turn }
         preview.current = open
       }

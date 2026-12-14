@@ -4,6 +4,7 @@ import type { RevisitLane, RevisitLaneBridge, RevisitWorkerHandle, RunDeps, RunO
 import { RETRY_AFTER_MS } from '@/lib/revisit/schedule'
 import type { RevisitClaim, RevisitReport } from '@/lib/storage/revisitSync'
 import type { HelloResult } from '@/types/bridge'
+import type { InjectionItem } from '@/types/patients'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { RevisitCounts, RevisitPlan, RevisitRun, RevisitRxGroup, RevisitScreenMessage, RevisitStatus, RevisitWorkerMessage } from '@/types/revisit'
 import {
@@ -34,6 +35,7 @@ const EVENING = new Date('2026-12-01T19:45:00+09:00')
 const NEXT_MORNING = new Date('2026-12-02T09:00:00+09:00')
 const MINUTE = 60_000
 const GROUPS: RevisitRxGroup[] = [{ id: 'g-1', name: '충격파', codes: ['MM100'] }]
+const SHOTS: InjectionItem[] = [{ id: 'inj-1', enabled: true, label: '지어낸 주사', codes: [{ code: 'FAKE1', name: '' }], words: [], times: 1, gapDays: 7, months: 2 }]
 const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.16.0', extensionVersion: '0.6.0', helperUpdateAvailable: false }
 const STATUS_OK: RevisitStatus = { v: 1, hasKey: true, hospital: 4321, pcTag: PC, testedAt: '2026-12-01T08:40:00+09:00' }
 const ZERO: RevisitCounts = { picked: 0, created: 0, updated: 0, same: 0, noPhone: 0, rejected: 0, duplicate: 0, tagOnly: 0 }
@@ -185,6 +187,7 @@ function world(o: Over = {}) {
       reports.push(r)
     }),
     rxGroups: vi.fn(async () => GROUPS),
+    injections: vi.fn(async () => SHOTS),
     enterBackground: vi.fn((stop: () => void) => lane.enterBackground(stop)),
     open: vi.fn(() => {
       const made = { bridge: fakeBridge({ hello: o.hello, status: o.status }), worker: fakeWorker(o.answers) }
@@ -337,6 +340,7 @@ describe('저절로 넣기 한 차례: 할 일 고르기 · 넣기 부르기 (AC
         await d.claim({ kind: 'open', from: '2026-11-30', to: '2026-11-30', pcTag: PC, manual: false })
         await d.report({ run: RUN, done: true, stopped: false, error: null, counts: {} })
         expect(await d.rxGroups()).toEqual(GROUPS)
+        expect(await d.injections()).toEqual(SHOTS)
         expect(d.stopRequested()).toBe(false)
       },
     })

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
+import { PatientsStorageError } from '@/lib/storage/messageTemplates'
 import { RevisitStorageError, type RevisitReport } from '@/lib/storage/revisitSync'
 import type { HelloResult } from '@/types/bridge'
+import type { InjectionItem } from '@/types/patients'
 import type {
   RevisitDryReply,
   RevisitPlan,
@@ -31,6 +33,7 @@ const RULES: RevisitTagRule[] = [
   { id: ID_LP, name: '장기미방문', enabled: true, sort: 2, kind: 'lapsed', params: { months: 6 } },
 ]
 const GROUPS: RevisitRxGroup[] = [{ id: 'g-1', name: '충격파', codes: ['MM100'] }]
+const SHOTS: InjectionItem[] = [{ id: 'inj-1', enabled: true, label: '지어낸 주사', codes: [{ code: 'FAKE1', name: '' }], words: [], times: 1, gapDays: 7, months: 2 }]
 const F1 = { from: '2026-11-01', to: '2026-11-30' }
 const F2 = { from: '2026-12-01', to: '2026-12-31' }
 const R1 = { from: '2025-12-02', to: '2026-12-01' }
@@ -194,6 +197,7 @@ function setup(o: Opts = {}) {
       log.push(`report:${r.done ? 'done' : 'part'}`)
     }),
     rxGroups: vi.fn(async () => GROUPS),
+    injections: vi.fn(async (): Promise<InjectionItem[]> => SHOTS),
     openLane: vi.fn(() => lane),
     stopRequested: () => stop,
     onProgress: vi.fn<(p: RunProgress) => void>(),
@@ -324,7 +328,7 @@ describe('runRevisit — 잡기 인자(기간 · 넣는 PC · manual)', () => {
     expect(s.deps.claim).toHaveBeenCalledTimes(1)
     expect(s.deps.rxGroups).toHaveBeenCalledTimes(1)
     expect(s.deps.report).toHaveBeenCalled()
-    expect(Object.keys(s.deps).sort()).toEqual(['claim', 'loadPlan', 'onProgress', 'openLane', 'report', 'rxGroups', 'stopRequested'])
+    expect(Object.keys(s.deps).sort()).toEqual(['claim', 'injections', 'loadPlan', 'onProgress', 'openLane', 'report', 'rxGroups', 'stopRequested'])
   })
 })
 
@@ -359,7 +363,7 @@ describe('runRevisit — Worker 싣기', () => {
     ])
     expect(s.posted.slice(0, 7)).toEqual([
       { type: 'stored', id: 's1' },
-      { type: 'plan', today: T },
+      { type: 'plan', today: T, injections: { ok: true, items: SHOTS } },
       { type: 'piece', kind: 'followup', ...F1, id: 's2' },
       { type: 'piece', kind: 'followup', ...F2, id: 's3' },
       { type: 'piece', kind: 'injection', ...R1, id: 's4' },
@@ -417,6 +421,20 @@ describe('runRevisit — Worker 싣기', () => {
     const out = await runRevisit(s.deps, { kind: 'open', manual: false })
     expect(s.posted.some((m) => m.type === 'tags')).toBe(false)
     expect(out).toMatchObject({ state: 'done', error: 'E-REVISIT-TAGS' })
+  })
+
+  it.each<[string, unknown, string]>([
+    ['번호가 있는 실패', new PatientsStorageError('E-PATIENTS-SETTINGS-READ'), 'E-PATIENTS-SETTINGS-READ'],
+    ['번호 없는 실패', new Error('환자 값이 섞일 수 있는 글'), 'E-PATIENTS-SETTINGS-READ'],
+  ])('AC-14904.4: 정기 주사 설정을 못 읽으면(%s) 기본값으로 넣지 않고 그 번호로 끝 보고한다', async (_name, cause, code) => {
+    const s = setup()
+    s.deps.injections.mockRejectedValueOnce(cause)
+    const out = await runRevisit(s.deps, { kind: 'open', manual: false })
+    expect(s.posted).toEqual([])
+    expect(s.bridge.stream).not.toHaveBeenCalled()
+    expect(s.reports).toEqual([{ run: RUN, done: true, stopped: false, error: code, counts: {} }])
+    expect(out).toMatchObject({ state: 'done', run: RUN, error: code, stopped: false })
+    closedOnce(s)
   })
 
   it('AC-9706.1: Worker가 죽으면(error) E-REVISIT-TAGS로 끝 보고', async () => {
@@ -688,7 +706,7 @@ describe('runRevisit — 숫자만 · 닫기 · 던지지 않음', () => {
     for (const m of s.posted) {
       const allowed: Record<RevisitScreenMessage['type'], string[]> = {
         stored: ['type', 'id', 'code'],
-        plan: ['type', 'today'],
+        plan: ['type', 'today', 'injections'],
         piece: ['type', 'kind', 'from', 'to', 'id', 'code'],
         lastvisit: ['type', 'from', 'to', 'id', 'code'],
         tags: ['type', 'today', 'rules', 'groups'],
