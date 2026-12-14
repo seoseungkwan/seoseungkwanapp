@@ -7,13 +7,16 @@ import {
   addOne,
   afterSave,
   claim,
+  claimSend,
   claimTalk,
   deleteKakaoTemplate,
   KakaoStorageError,
+  lastTestArrived,
   linkPc,
   listDayPeople,
   listKakaoDue,
   listKakaoLog,
+  listSends,
   loadKakao,
   report,
   resume,
@@ -21,6 +24,7 @@ import {
   saveKakaoChannel,
   saveKakaoSettings,
   saveKakaoTemplate,
+  sentToday,
   skip,
   startKakao,
   tickKakao,
@@ -111,6 +115,7 @@ const SETTINGS_ROW = {
   seen_at: '2026-12-14T05:00:00.123456+00:00',
   paused_day: null,
   resumed_day: '2026-12-13',
+  live_day: null,
   channel_id: null,
   channel_name: null,
 }
@@ -128,6 +133,7 @@ const SETTINGS: KakaoSettings = {
   seenAt: '2026-12-14T05:00:00.123456+00:00',
   pausedDay: null,
   resumedDay: '2026-12-13',
+  liveDay: null,
   channelId: null,
   channelName: null,
 }
@@ -172,14 +178,14 @@ const MSG = {
 const MSG_COLUMNS = 'id,person,chart,name,day,stage,start_min,kinds,template,appt_id,due_at,state,why,msg_type,code,done_at'
 
 describe('읽기', () => {
-  it('AC-11319.3: loadKakao는 설정 열세 칸 · 문구 일곱 칸만 읽고 병원 id · 전화 칸을 묻지 않는다', async () => {
+  it('AC-11319.3: loadKakao는 설정 열네 칸 · 문구 일곱 칸만 읽고 병원 id · 전화 칸을 묻지 않는다', async () => {
     const sent = server([SETTINGS_ROW], DEFAULT_TEMPLATES.map(templateRow))
     expect(await loadKakao()).toEqual({ settings: SETTINGS, templates: DEFAULT_TEMPLATES })
     expect(sent.map(({ method, path, query }) => ({ method, path, query }))).toEqual([
       {
         method: 'GET',
         path: 'kakao_settings',
-        query: { select: ['enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day,channel_id,channel_name'] },
+        query: { select: ['enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day,live_day,channel_id,channel_name'] },
       },
       { method: 'GET', path: 'kakao_templates', query: { select: ['id,name,body,solapi_id,talk,builtin,sort'], order: ['sort.asc,id.asc'] } },
     ])
@@ -192,7 +198,7 @@ describe('읽기', () => {
   })
 
   it('AC-11307.3: 틀린 설정 줄은 안 켠 의원처럼 보이지 않게 failed, 종류 칸의 틀린 값은 DB처럼 처음 문구로 읽는다', async () => {
-    for (const bad of [{ mode: 'live' }, { pre_at: '25:00:00' }, { day_limit: '300' }, { pc_tag: 'x' }, { kind_map: [] }, { paused_day: '어제' }, { channel_id: 'KA 01' }, { channel_name: 1 }]) {
+    for (const bad of [{ mode: 'all' }, { live_day: '어제' }, { pre_at: '25:00:00' }, { day_limit: '300' }, { pc_tag: 'x' }, { kind_map: [] }, { paused_day: '어제' }, { channel_id: 'KA 01' }, { channel_name: 1 }]) {
       server([{ ...SETTINGS_ROW, ...bad }])
       await caught(loadKakao)
     }
@@ -329,7 +335,7 @@ describe('설정 · 문구 저장', () => {
     const sent = server([SETTINGS_ROW])
     const bads: unknown[] = [
       {},
-      { mode: 'live' },
+      { mode: 'all' as never },
       { preAt: '05:59' },
       { dayAt: '22:01' },
       { preAt: '8:00' },
@@ -638,6 +644,72 @@ describe('시험 문자 차지 · 적기', () => {
     await caught(() => report(ID, PC, { sent: false, arrived: false, type: null, code: '01012345678' }))
     await caught(() => report(ID, PC, { sent: true, arrived: false, type: 'MMS' as never, code: null }))
     expect(sent).toHaveLength(0)
+  })
+})
+
+// ── 환자에게 보내기(spec kakao-fu-send TASK-3). 서버로 가는 것은 PC 표시 · 명단 종류 · 차트번호 · 날 · 문구 id뿐이다 ──────────
+describe('환자에게 보내기(kakao-fu-send)', () => {
+  const TAKEN = { ...MSG_ROW, name: null, stage: 'send', start_min: null, kinds: null, appt_id: null, template: 'fu', state: 'going', mode: 'live', src: 'fu', why: null, due_day: '2026-12-14', claimed_at: '2026-12-14T05:20:01+00:00', body: '{환자명}님', solapi_id: SOLAPI, talk: TALK }
+
+  it('AC-15001.2: 방식 live를 읽고 저장하며 처음 켠 날(live_day)을 준다', async () => {
+    const sent = server([{ ...SETTINGS_ROW, mode: 'live', live_day: '2026-12-15' }], [])
+    expect((await loadKakao())?.settings).toMatchObject({ mode: 'live', liveDay: '2026-12-15' })
+    const saved = server([{ ...SETTINGS_ROW, mode: 'live', live_day: '2026-12-15' }])
+    expect((await saveKakaoSettings({ mode: 'live' })).mode).toBe('live')
+    expect(saved[0]?.body).toEqual({ mode: 'live' })
+    expect(sent).toHaveLength(2)
+  })
+
+  it('AC-15006.2: claimSend는 PC 표시 · 명단 종류 · 차트번호 · 날 · 문구 id만 보내고, why: null이 든 성공 줄을 차지한 줄로 읽는다', async () => {
+    const sent = server(TAKEN)
+    expect(await claimSend(PC, 'fu', '1042', '2026-12-15', 'fu')).toMatchObject({ msg: { id: ID, stage: 'send', chart: '1042', name: null }, body: '{환자명}님', solapiId: SOLAPI, talk: TALK })
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([['rpc/kakao_send_claim', { p_pc: PC, p_src: 'fu', p_chart: '1042', p_day: '2026-12-15', p_template: 'fu' }]])
+  })
+
+  it.each(['off', 'night', 'appt', 'again', 'limit'] as const)('AC-15002.1: 못 차지하면 까닭 %s를 준다', async (why) => {
+    server({ why })
+    expect(await claimSend(PC, 'recall', '1042', '2026-12-15', 'inj')).toEqual({ why })
+  })
+
+  it('AC-15002.6: 모르는 까닭 · 빈 답 · 이음 없는 줄은 failed이고, 꼴이 틀린 값은 보내지 않는다', async () => {
+    for (const bad of [{ why: 'nope' }, null, { why: null }, { ...TAKEN, solapi_id: null, talk: null }, { ...TAKEN, stage: 'test' }, { ...TAKEN, chart: '77' }]) {
+      server(bad)
+      await caught(() => claimSend(PC, 'fu', '1042', '2026-12-15', 'fu'))
+    }
+    const sent = server(TAKEN)
+    await caught(() => claimSend('x', 'fu', '1042', '2026-12-15', 'fu'))
+    await caught(() => claimSend(PC, 'lapsed' as never, '1042', '2026-12-15', 'fu'))
+    await caught(() => claimSend(PC, 'fu', '01012341101', '2026-12-15', 'fu'))
+    await caught(() => claimSend(PC, 'fu', '김하늘', '2026-12-15', 'fu'))
+    await caught(() => claimSend(PC, 'fu', '1042', '12-15', 'fu'))
+    await caught(() => claimSend(PC, 'fu', '1042', '2026-12-15', 'BAD ID'))
+    expect(sent).toHaveLength(0)
+  })
+
+  it('AC-15004.4: listSends는 그 날들에 보낸 줄의 차트번호 · 날 · 상태 · 번호 · 명단 · 끝난 때만 읽는다', async () => {
+    const line = { chart: '1042', day: '2026-12-15', state: 'arrived', code: null, src: 'res', done_at: '2026-12-14T05:21:00+00:00' }
+    const sent = server([line, { ...line, chart: '77', day: '2026-12-16' }, { ...line, chart: '88', day: '2026-12-17', state: 'going', src: null, done_at: null }, { ...line, state: '?' }])
+    expect(await listSends(['2026-12-17', '2026-12-15'])).toEqual([
+      { chart: '1042', day: '2026-12-15', state: 'arrived', code: null, src: 'res', doneAt: '2026-12-14T05:21:00+00:00' },
+      { chart: '88', day: '2026-12-17', state: 'going', code: null, src: null, doneAt: null },
+    ])
+    expect(sent[0]?.query).toMatchObject({ select: ['chart,day,state,code,src,done_at'], stage: ['eq.send'], day: ['gte.2026-12-15', 'lte.2026-12-17'] })
+    expect(await listSends([])).toEqual([])
+    expect(sent).toHaveLength(1)
+    await caught(() => listSends(['어제']))
+  })
+
+  it('AC-15002.4: sentToday는 오늘(한국) 보낸 줄에서 실패를 뺀 수다', async () => {
+    const sent = server([{ id: ID }, { id: ID2 }])
+    expect(await sentToday()).toBe(2)
+    expect(sent[0]?.query).toMatchObject({ select: ['id'], stage: ['eq.send'], due_day: ['eq.2026-12-14'], state: ['neq.fail'] })
+  })
+
+  it('AC-15001.2: lastTestArrived는 내 번호로 도착한 마지막 시험 카톡의 때다(문자 · 실패는 묻지 않음), 없으면 null', async () => {
+    const sent = server([{ done_at: '2026-12-14T05:21:00+00:00' }], [])
+    expect(await lastTestArrived()).toBe('2026-12-14T05:21:00+00:00')
+    expect(await lastTestArrived()).toBeNull()
+    expect(sent[0]?.query).toMatchObject({ select: ['done_at'], mode: ['eq.me'], msg_type: ['eq.ATA'], state: ['eq.arrived'], limit: ['1'] })
   })
 })
 

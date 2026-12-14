@@ -69,6 +69,7 @@ const settingsRow = (w: DemoWorld): Row => ({
   seen_at: nowStamp(),
   paused_day: null,
   resumed_day: null,
+  live_day: null,
   plan_failed_at: null,
   replanned_at: nowStamp(),
   channel_id: CHANNEL.id,

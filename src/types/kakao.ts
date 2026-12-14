@@ -1,10 +1,15 @@
 // 카톡알림 모양(spec kakao-alimtalk design.md 3-1 · 3-5 · 3-8, ADR-075 · ADR-080). 서버 표 kakao_settings · kakao_templates · kakao_msgs의 줄과 도우미 묻기 · 답.
+// 환자에게 보내기(방식 'live' · 단계 'send')는 spec kakao-fu-send design.md 4절(ADR-089).
 // 이름 · 차트번호만 서버에 있고(예약 탭 예외 ADR-030 범위) 전화번호 칸은 없다 — 가린 번호(mask)는 비트 PC 도우미 답에만 있다.
 
-/** 보내기 방식: 기록만 남기기 · 내 번호로만 보내기. '환자에게 보내기'는 시험판에 없다(DB도 둘만 받는다) */
-export type KakaoMode = 'rec' | 'me'
-/** 확정 안내 · 전날 안내 · 당일 안내 · 환자 탭에서 만든 예정일 안내 · 시험 문자 */
-export type KakaoStage = 'ok' | 'pre' | 'day' | 'one' | 'late' | 'test'
+/** 보내기 방식: 기록만 남기기 · 내 번호로만 보내기 · 환자에게 보내기(환자 탭 명단에서 체크한 분에게만, 켜는 조건은 DB가 본다) */
+export type KakaoMode = 'rec' | 'me' | 'live'
+/** 확정 안내 · 전날 안내 · 당일 안내 · 환자 탭에서 만든 예정일 안내 · 시험 문자 · 명단에서 환자에게 보낸 줄 */
+export type KakaoStage = 'ok' | 'pre' | 'day' | 'one' | 'late' | 'test' | 'send'
+/** 보낸 줄이 온 명단: F/U · 예약 문자 · 구글 예약 · 정기 주사 */
+export type KakaoSrc = 'fu' | 'res' | 'gcal' | 'recall'
+/** 한 분을 못 차지한 까닭: 방식이 다르거나 다른 PC · 밤 · 그날 예약 있음 · 이미 보낸 분 · 하루 한도 */
+export type KakaoSendWhy = 'off' | 'night' | 'appt' | 'again' | 'limit'
 export type KakaoState = 'wait' | 'going' | 'rec' | 'sent' | 'arrived' | 'fail' | 'unsure' | 'late' | 'held' | 'cancel' | 'skip'
 /** 나간 종류: 짧은 문자 · 긴 문자 · 카톡(알림톡) */
 export type KakaoSmsType = 'SMS' | 'LMS' | 'ATA'
@@ -35,6 +40,9 @@ export type KakaoMsg = {
   apptId: string | null
 }
 
+/** 명단에서 이미 보낸 줄 하나(누구에게 · 어느 날 · 어떻게 됐나). 이름은 없다 */
+export type KakaoSendLine = Pick<KakaoMsg, 'day' | 'state' | 'code' | 'doneAt'> & { chart: string; src: KakaoSrc | null }
+
 /**
  * 통과한 솔라피 문구와 이음(kakao_templates.talk). vars = 솔라피 빈칸 이름('#{ }' 뺀 글) → 우리 칸, 빈칸 없는 글이면 빈 묶음.
  * title · sub = 솔라피 강조 제목 · 작은 제목 글 그대로('#{빈칸}'이 있을 수 있다 — 그릴 때 lib/kakao/talk의 toBody로 바꾼다)
@@ -60,6 +68,8 @@ export type KakaoSettings = {
   seenAt: string | null
   pausedDay: string | null
   resumedDay: string | null
+  /** '환자에게 보내기'를 처음 켠 한국 날짜(DB가 한 번만 적는다). 안 켜 봤으면 null */
+  liveDay: string | null
   /** 고른 카톡 채널(솔라피 번호 · 이름). 아직 안 골랐으면 둘 다 null */
   channelId: string | null
   channelName: string | null
@@ -79,6 +89,7 @@ export type SolapiTemplate = { id: string; channelId: string; name: string; stat
 
 /**
  * 도우미에 묻는 것. send · talk에는 받는 번호 칸이 없다(도우미가 자기에게 저장된 시험 번호로만 보낸다).
+ * patient = 환자에게 알림톡 한 통. 이름 · 번호 칸이 없다(도우미가 차트번호로 비트에서 읽는다)
  * talks = 솔라피 채널 · 문구 읽기, talk = 시험 카톡 한 통. talk의 vars = [솔라피 빈칸 이름, 값]이고 값의 {환자명}은 도우미가 가린 이름으로 채운다
  */
 export type KakaoAsk =
@@ -90,6 +101,7 @@ export type KakaoAsk =
   | { do: 'send'; id: string; text: string; name?: string; chart?: string }
   | { do: 'talks' }
   | { do: 'talk'; id: string; channel: string; template: string; vars: [string, string][]; name?: string; chart?: string }
+  | { do: 'patient'; id: string; chart: string; channel: string; template: string; vars: [string, string][] }
 export type KakaoDo = KakaoAsk['do']
 /** 한 번에 물을 수 있는 차트번호 · 예약 수(도우미와 같은 한도) */
 export const KAKAO_ASK_MAX = 100
@@ -106,4 +118,5 @@ export type KakaoReply =
   | { do: 'send'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
   | { do: 'talks'; code: string | null; channels: SolapiChannel[]; templates: SolapiTemplate[] }
   | { do: 'talk'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
+  | { do: 'patient'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
 export type KakaoReplyOf<D extends KakaoDo> = Extract<KakaoReply, { do: D }>

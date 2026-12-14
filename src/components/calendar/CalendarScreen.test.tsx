@@ -1314,6 +1314,7 @@ describe('AC-11316 카톡 안내', () => {
     seenAt: null,
     pausedDay: null,
     resumedDay: null,
+    liveDay: null,
     channelId: null,
     channelName: null,
   }

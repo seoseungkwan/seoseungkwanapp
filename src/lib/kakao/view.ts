@@ -1,6 +1,6 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import { errorInfo, isErrorCode } from '@/lib/errors'
-import type { KakaoKept, KakaoMsg, KakaoPerson, KakaoSettings, KakaoSmsType, KakaoStage, KakaoState } from '@/types/kakao'
+import type { KakaoKept, KakaoMode, KakaoMsg, KakaoPerson, KakaoSettings, KakaoSmsType, KakaoStage, KakaoState } from '@/types/kakao'
 import { dayWord, dueAtOf, dueLabel, isPast, koreaParts } from './when'
 
 // 카톡알림 화면 셈(spec kakao-alimtalk REQ-11302 · REQ-11304, design.md 3-1 · 4절). 순수 함수만 — 글은 시안 · 명세 글 그대로다.
@@ -11,9 +11,14 @@ export type RichText = readonly string[]
 export type KakaoTone = 'neutral' | 'positive' | 'negative' | 'warning'
 
 /** 문구 칸 글(design.md 4절 끝) */
-export const STAGE_LABEL: Readonly<Record<KakaoStage, string>> = { ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험' }
+export const STAGE_LABEL: Readonly<Record<KakaoStage, string>> = { ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험', send: '명단에서 보냄' }
 
-const STAGE_ORDER: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test']
+/** 방식 칩(예약 창 '카톡 안내' · 환자 탭 시험 칸). 'live'에서도 예약에서 저절로 만든 줄은 기록만 남는다 */
+export const MODE_CHIP: Readonly<Record<KakaoMode, string>> = { rec: '시험 중 · 기록만', me: '시험 중 · 내 번호로만', live: '기록만' }
+/** '환자에게 보내기'를 켠 의원인가(spec kakao-fu-send) */
+export const isLive = (settings: Pick<KakaoSettings, 'enabled' | 'mode'> | null): boolean => settings !== null && settings.enabled && settings.mode === 'live'
+
+const STAGE_ORDER: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test', 'send']
 const comma = (n: number) => n.toLocaleString('en-US')
 
 // ── 도우미가 준 이름 · 가린 번호 ───────────────────────────
@@ -62,9 +67,10 @@ const isWaiting = (msg: KakaoMsg) => msg.state === 'wait' || msg.state === 'goin
 
 type DueMsg = { msg: KakaoMsg; minute: number }
 
-/** 아직 보낼 줄 + 시각 전인 '보내지 않기' 줄(되돌릴 수 있음). 보낼 때를 못 읽는 줄은 뺀다 */
+/** 아직 보낼 줄 + 시각 전인 '보내지 않기' 줄(되돌릴 수 있음). 보낼 때를 못 읽는 줄과 명단에서 지금 보내는 줄(send)은 뺀다 */
 function dueMsgs(msgs: readonly KakaoMsg[], now: Date): DueMsg[] {
   return msgs.flatMap((msg) => {
+    if (msg.stage === 'send') return []
     if (!isWaiting(msg) && !(msg.state === 'skip' && !isPast(msg.dueAt, now))) return []
     const minute = Math.floor(new Date(msg.dueAt).getTime() / 60_000)
     return Number.isNaN(minute) ? [] : [{ msg, minute }]
@@ -170,32 +176,34 @@ export function waitTiles(input: TileInput): KakaoTile[] {
 /** 하루 한도에 드는 끝난 상태(취소 · 보내지 않기 · 늦음 · 멈춤은 나가지도 기록되지도 않았다) */
 const COUNTED: ReadonlySet<KakaoState> = new Set(['rec', 'sent', 'arrived', 'fail', 'unsure'])
 
-/** 그날(한국 날짜) 끝난 줄 수 — '오늘 기록한 수' */
+/** 그날(한국 날짜) 끝난 줄 수 — '오늘 기록한 수'. 명단에서 보낸 줄은 한도가 따로라 세지 않는다(DB kakao_settle과 같다) */
 export function countDone(msgs: readonly KakaoMsg[], day: string): number {
-  return msgs.filter((msg) => COUNTED.has(msg.state) && koreaParts(msg.doneAt ?? msg.dueAt)?.day === day).length
+  return msgs.filter((msg) => msg.stage !== 'send' && COUNTED.has(msg.state) && koreaParts(msg.doneAt ?? msg.dueAt)?.day === day).length
 }
 
 /** 솔라피 한 통 값(원, 부가세 별도, 문자는 2026-12-12 · 알림톡 ATA는 2026-12-13 값표) */
 const PRICE: Readonly<Record<KakaoSmsType, number>> = { SMS: 18, LMS: 45, ATA: 13 }
 const isOut = (msg: KakaoMsg) => msg.state === 'sent' || msg.state === 'arrived'
 
-/** '이번 주 기록만 138건 · 시험 문자 1건 · 실패 1건 · 취소 4건 · 쓴 돈 45원 (부가세 별도)'(AC-11304.2). 나간 카톡이 있으면 '시험 카톡 n건'을 따로 센다(AC-11326.3). period = 고른 기간 글 */
+/** '이번 주 기록만 138건 · 시험 문자 1건 · 실패 1건 · 취소 4건 · 쓴 돈 45원 (부가세 별도)'(AC-11304.2). 나간 카톡이 있으면 '시험 카톡 n건'을 따로 센다(AC-11326.3). 환자에게 보낸 것은 '카톡 n건'이다. period = 고른 기간 글 */
 export function logSummary(period: string, msgs: readonly KakaoMsg[]): RichText {
   const count = (state: KakaoState) => comma(msgs.filter((msg) => msg.state === state).length)
   const out = msgs.filter(isOut)
-  const talks = out.filter(({ type }) => type === 'ATA').length
+  const sends = out.filter(({ stage }) => stage === 'send').length
+  const talks = out.filter(({ stage, type }) => stage !== 'send' && type === 'ATA').length
   const spent = out.reduce((sum, { type }) => sum + (type === null ? 0 : PRICE[type]), 0)
   return [
     `${period} `,
     `기록만 ${count('rec')}건`,
-    `${talks === 0 ? '' : ` · 시험 카톡 ${comma(talks)}건`} · 시험 문자 ${comma(out.length - talks)}건 · 실패 ${count('fail')}건 · 취소 ${count('cancel')}건 · 쓴 돈 `,
+    `${sends === 0 ? '' : ` · 카톡 ${comma(sends)}건`}${talks === 0 ? '' : ` · 시험 카톡 ${comma(talks)}건`} · 시험 문자 ${comma(out.length - talks - sends)}건 · 실패 ${count('fail')}건 · 취소 ${count('cancel')}건 · 쓴 돈 `,
     `${comma(spent)}원`,
     ' (부가세 별도)',
   ]
 }
 
-/** 환자가 아니라 시험 번호로 간 줄인가(받는 분 칸이 '시험 번호 · 내 휴대폰', AC-11304.4) */
+/** 환자가 아니라 시험 번호로 간 줄인가(받는 분 칸이 '시험 번호 · 내 휴대폰', AC-11304.4). 명단에서 환자에게 보낸 줄은 아니다 */
 export function isTestText(msg: Pick<KakaoMsg, 'stage' | 'state'>): boolean {
+  if (msg.stage === 'send') return false
   return msg.stage === 'test' || msg.state === 'sent' || msg.state === 'arrived' || msg.state === 'fail' || msg.state === 'unsure'
 }
 
@@ -211,11 +219,16 @@ const CANCEL_NOTE: Readonly<Record<string, string>> = {
 
 export type KakaoStateView = { tone: KakaoTone; label: string; note: string }
 
-/** 상태 → 칩 · 설명(design.md 4절 표). 대기 줄은 '시험 대기' | '번호 필요'(need = phoneView의 need) */
-export function stateView(msg: Pick<KakaoMsg, 'state' | 'why' | 'type' | 'code'>, need = false): KakaoStateView {
+/** 하루 10건은 시험 이야기다 — 환자에게 보내다 도우미 한도에 닿은 것은 '오늘 보낼 수 있는 수' 글로 */
+export const sendCode = (code: string | null): string | null => (code === 'E-KAKAO-LIMIT' ? 'E-KAKAO-DAYMAX' : code)
+
+/** 상태 → 칩 · 설명(design.md 4절 표). stage가 send면 시험이라고 하지 않는다. 대기 줄은 '시험 대기' | '번호 필요'(need = phoneView의 need) */
+export function stateView(msg: Pick<KakaoMsg, 'state' | 'why' | 'type' | 'code'> & Partial<Pick<KakaoMsg, 'stage'>>, need = false): KakaoStateView {
+  const live = msg.stage === 'send'
   switch (msg.state) {
     case 'wait':
     case 'going':
+      if (live) return { tone: 'warning', label: '보내는 중', note: '' }
       return need ? { tone: 'negative', label: '번호 필요', note: '' } : { tone: 'warning', label: '시험 대기', note: '' }
     case 'rec':
       return { tone: 'warning', label: '기록만', note: msg.why === 'me-cap' ? '시험은 하루 10건까지라 기록만 남겼어요' : '시험 중이라 보내지 않았어요' }
@@ -225,11 +238,12 @@ export function stateView(msg: Pick<KakaoMsg, 'state' | 'why' | 'type' | 'code'>
       return {
         tone: 'positive',
         label: `${what} ${msg.state === 'sent' ? '보냄' : '도착'}`,
-        note: msg.type === null ? `시험 ${what}` : `시험 ${what} · ${PRICE[msg.type]}원`,
+        note: `${live ? '' : '시험 '}${what}${msg.type === null ? '' : ` · ${PRICE[msg.type]}원`}`,
       }
     }
     case 'fail': {
-      const { what, fix } = errorInfo(msg.code !== null && isErrorCode(msg.code) ? msg.code : 'E-KAKAO-FAILED')
+      const code = live ? sendCode(msg.code) : msg.code
+      const { what, fix } = errorInfo(code !== null && isErrorCode(code) ? code : 'E-KAKAO-FAILED')
       return { tone: 'negative', label: '실패', note: `${what}. ${fix}` }
     }
     case 'unsure':

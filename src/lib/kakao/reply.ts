@@ -1,7 +1,7 @@
 import type { KakaoDo, KakaoKept, KakaoLinkState, KakaoPerson, KakaoReply, KakaoReplyOf, KakaoSmsType, SolapiChannel, SolapiTemplate } from '@/types/kakao'
 
 // 도우미 카톡 답 읽기(spec kakao-alimtalk AC-11315.4 · AC-11325.1, design.md 3-5 · 3-8). Worker가 조각을 모아 푼 JSON을 넘긴다.
-// 여덟 답의 정한 칸만 받고, 모르는 칸이 있거나 꼴이 틀리면 null이다 — 부르는 쪽이 E-BRIDGE-BAD-REPLY로 친다.
+// 아홉 답의 정한 칸만 받고, 모르는 칸이 있거나 꼴이 틀리면 null이다 — 부르는 쪽이 E-BRIDGE-BAD-REPLY로 친다.
 // 환자 이름 · 가린 번호가 지나므로 네트워크 · 저장소 · console을 쓰지 않는다. 전체 전화번호 꼴이 한 줄에라도 있으면 답을 통째로 버린다.
 // talks(솔라피 채널 · 문구)만 전화번호 꼴을 보지 않는다 — 환자 값이 없는 답이고 문구 글에 의원 전화가 있을 수 있다. 대신 칸 꼴 · 길이 · 개수를 본다
 
@@ -106,7 +106,7 @@ function template(line: unknown): SolapiTemplate | null {
   return { id, channelId, name, state, content, title, sub }
 }
 
-/** 보낸 결과 네 칸(send · talk). types = 그 물음이 낼 수 있는 종류 */
+/** 보낸 결과 네 칸(send · talk · patient). types = 그 물음이 낼 수 있는 종류 */
 function outcome(what: KakaoDo, x: unknown, types: readonly KakaoSmsType[]) {
   if (!exact(x, what, ['sent', 'arrived', 'type', 'code'])) return null
   const { sent, arrived, code } = x
@@ -145,7 +145,8 @@ function read(what: KakaoDo, x: unknown): KakaoReply | null {
       const templates = listOf(x.templates, template, TEMPLATES_MAX)
       return channels === null || templates === null ? null : { do: what, code: x.code, channels, templates }
     }
-    case 'talk': {
+    case 'talk':
+    case 'patient': {
       const result = outcome(what, x, ['ATA'])
       return result === null ? null : { do: what, ...result }
     }

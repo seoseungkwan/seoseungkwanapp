@@ -1003,6 +1003,23 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '이 문구는 아직 카톡으로 보낼 수 없어요',
     fix: '카카오 심사를 통과한 문구를 문구 탭에서 골라 주세요',
   },
+  // 환자에게 카톡 보내기(specs/kakao-fu-send design.md 5절, 글은 그 표 글자 그대로)
+  'E-KAKAO-NIGHT': {
+    what: '밤 9시부터 아침 8시까지는 카톡을 보내지 않아요',
+    fix: '아침 8시가 지난 뒤 다시 보내 주세요',
+  },
+  'E-KAKAO-NOTALK': {
+    what: '카톡을 안 쓰는 번호예요',
+    fix: '[명단 복사]로 문자를 보내 주세요',
+  },
+  'E-KAKAO-PHONE': {
+    what: '비트에서 휴대폰 번호를 찾지 못했어요',
+    fix: '비트 환자 정보에 휴대폰 번호가 있는지 확인해 주세요',
+  },
+  'E-KAKAO-DAYMAX': {
+    what: '오늘 보낼 수 있는 수를 다 썼어요',
+    fix: '내일 다시 보내 주세요. 켠 첫날은 5명까지예요',
+  },
   // ERP 마감 탭(specs/erp-tab design.md 8절, 글은 그 표 글자 그대로). 설정 읽기·저장은 lib/storage/erpSettings.ts(표가 아직 없을 때(SQL 넣기 전)도 여기로 온다),
   // NO-BROWSER·BUSY·OPEN·JOB은 도우미 erp.open, FUTURE-DATE는 도우미 closing.day가 주는 번호다
   'E-ERP-SETTINGS-READ': {

@@ -40,6 +40,7 @@ const GOOD: Record<KakaoDo, Rec> = {
   send: { ...head('send'), sent: true, arrived: false, type: 'LMS', code: null },
   talks: { ...head('talks'), code: null, channels: [CHANNEL], templates: [TEMPLATE] },
   talk: { ...head('talk'), sent: true, arrived: true, type: 'ATA', code: null },
+  patient: { ...head('patient'), sent: true, arrived: false, type: 'ATA', code: null },
 }
 const DOES = Object.keys(GOOD) as KakaoDo[]
 const without = (x: Rec, key: string) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== key))
@@ -112,6 +113,10 @@ describe('AC-11315.4 여덟 답의 정확한 칸', () => {
     ['send', { type: 'ATA' }], // 문자로 물었다
     ['talk', { type: 'SMS' }], // 카톡으로 물었다
     ['talk', { sent: 1 }],
+    ['patient', { type: 'SMS' }], // 문자로 대신 보내지 않는다
+    ['patient', { arrived: null }],
+    ['patient', { phone: '010-****-1101' }],
+    ['patient', { name: '김하늘' }],
     ['talk', { code: '솔라피가 거절함' }],
     ['send', { code: '' }],
     ['people', { people: null }],
@@ -276,5 +281,17 @@ describe('AC-11315.4 환자 값이 지나는 자리', () => {
         expect(from, name).toMatch(/^(@\/types\/(kakao|clinicProfile)|@\/lib\/analytics\/dates|@\/lib\/clinic\/format|@\/lib\/errors|\.\/(when|template))$/)
       }
     }
+  })
+})
+
+describe('AC-15003.1 환자에게 보낸 답(patient)', () => {
+  it('AC-15003.1: talk와 같은 네 칸이고 종류는 ATA뿐이다. 거절 번호 셋도 code로 온다', () => {
+    expect(readKakaoReply('patient', GOOD.patient)).toEqual({ do: 'patient', sent: true, arrived: false, type: 'ATA', code: null })
+    for (const code of ['E-KAKAO-NIGHT', 'E-KAKAO-NOTALK', 'E-KAKAO-PHONE']) {
+      const refused = { sent: false, arrived: false, type: 'ATA', code }
+      expect(readKakaoReply('patient', { ...head('patient'), ...refused })).toEqual({ do: 'patient', ...refused })
+    }
+    expect(readKakaoReply('patient', GOOD.talk)).toBeNull()
+    expect(readKakaoReply('patient', { ...GOOD.patient, code: 'E-01012341101' })).toBeNull()
   })
 })

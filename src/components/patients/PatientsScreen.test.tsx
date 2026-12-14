@@ -1804,6 +1804,7 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
       seenAt: null,
       pausedDay: null,
       resumedDay: null,
+      liveDay: null,
       channelId: null,
       channelName: null,
     },

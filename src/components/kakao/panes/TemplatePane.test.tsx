@@ -35,6 +35,7 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  liveDay: null,
   channelId: 'KA01PF1',
   channelName: '가나정형외과의원',
 }

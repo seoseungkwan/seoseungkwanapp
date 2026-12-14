@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ERRORS } from '@/lib/errors'
 import type { KakaoMsg, KakaoPerson, KakaoState } from '@/types/kakao'
-import { countDone, isTestText, logSummary, maskName, phoneView, phonesOf, STAGE_LABEL, stateView, waitDay, waitGroups, waitTiles, whoView } from './view'
+import { countDone, isLive, isTestText, logSummary, MODE_CHIP, maskName, phoneView, phonesOf, STAGE_LABEL, stateView, waitDay, waitGroups, waitTiles, whoView } from './view'
 
 // 카톡알림 화면 셈(spec kakao-alimtalk REQ-11302·REQ-11304, design.md 3-1 view.ts · 4절).
 // 이름 · 번호 · 차트번호는 모두 지어낸 값. 오늘 = 2026-12-14(월) 14:20 한국 시각(시안과 같음)
@@ -314,7 +314,7 @@ describe('AC-11304.3 상태 → 결과 · 설명(design.md 4절 표)', () => {
   })
 
   it('AC-11304.3: 문구 칸은 단계 이름이다', () => {
-    expect(STAGE_LABEL).toEqual({ ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험' })
+    expect(STAGE_LABEL).toEqual({ ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험', send: '명단에서 보냄' })
   })
 
   it('AC-11304.3: 시험 번호로 간 줄은 보냄 · 도착 · 실패 · 확인 못 함 · 시험 문자다', () => {
@@ -334,5 +334,40 @@ describe('AC-11304.3 이름 가리기(화면 미리 보기용, 도우미와 같�
     ['', '○○'],
   ])('AC-11304.3: %s → %s', (name, masked) => {
     expect(maskName(name)).toBe(masked)
+  })
+})
+
+describe('AC-15006.1 환자에게 보낸 줄(stage send)', () => {
+  const send = (over: Partial<KakaoMsg> = {}) => msg({ stage: 'send', name: null, start: null, kinds: null, apptId: null, type: 'ATA', state: 'arrived', doneAt: PRE, ...over })
+
+  it("AC-15006.1: 시험이 아니라 '카톡' · 13원이다", () => {
+    expect(stateView(send())).toEqual({ tone: 'positive', label: '카톡 도착', note: '카톡 · 13원' })
+    expect(stateView(send({ state: 'sent' }))).toEqual({ tone: 'positive', label: '카톡 보냄', note: '카톡 · 13원' })
+    expect(stateView(send({ state: 'going', type: null }))).toEqual({ tone: 'warning', label: '보내는 중', note: '' })
+    expect(stateView(send({ state: 'fail', code: 'E-KAKAO-NOTALK' })).note).toBe('카톡을 안 쓰는 번호예요. [명단 복사]로 문자를 보내 주세요')
+    expect(stateView(send({ state: 'fail', code: 'E-KAKAO-LIMIT' })).note).toBe('오늘 보낼 수 있는 수를 다 썼어요. 내일 다시 보내 주세요. 켠 첫날은 5명까지예요')
+    for (const state of ['sent', 'arrived', 'fail', 'unsure'] as const) expect(isTestText(send({ state })), state).toBe(false)
+    expect(whoView(send(), phonesOf([person('1042')], []))).toEqual({ name: '김하늘', sub: '차트 1042' })
+    expect(STAGE_LABEL.send).toBe('명단에서 보냄')
+  })
+
+  it("AC-15006.1: 요약은 '카톡 n건'을 시험 카톡과 따로 세고 쓴 돈에 더한다", () => {
+    const list = [send(), send({ state: 'sent' }), send({ state: 'fail', type: null }), msg({ stage: 'test', state: 'arrived', type: 'ATA' }), msg({ state: 'rec' })]
+    expect(logSummary('오늘', list).join('')).toBe('오늘 기록만 1건 · 카톡 2건 · 시험 카톡 1건 · 시험 문자 0건 · 실패 1건 · 취소 0건 · 쓴 돈 39원 (부가세 별도)')
+  })
+
+  it('AC-15006.1: 보낼 카톡 목록 · 오늘 기록한 수(저절로 만든 줄의 한도)에는 들지 않는다', () => {
+    const going = send({ state: 'going', doneAt: null, type: null })
+    expect(waitGroups([going], null, NOW, VISIT)).toEqual([])
+    expect(waitDay([going], NOW)).toBeNull()
+    expect(countDone([send()], '2026-12-14')).toBe(0)
+  })
+
+  it("AC-15006.1: 방식 칩은 live에서 '시험 중'이라고 하지 않는다", () => {
+    expect(MODE_CHIP).toEqual({ rec: '시험 중 · 기록만', me: '시험 중 · 내 번호로만', live: '기록만' })
+    expect(isLive({ enabled: true, mode: 'live' })).toBe(true)
+    expect(isLive({ enabled: false, mode: 'live' })).toBe(false)
+    expect(isLive({ enabled: true, mode: 'me' })).toBe(false)
+    expect(isLive(null)).toBe(false)
   })
 })

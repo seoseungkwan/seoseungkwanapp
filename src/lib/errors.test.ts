@@ -250,6 +250,10 @@ const ALL_CODES = [
   'E-KAKAO-SAVE',
   'E-KAKAO-TALK',
   'E-KAKAO-TEMPLATE',
+  'E-KAKAO-NIGHT',
+  'E-KAKAO-NOTALK',
+  'E-KAKAO-PHONE',
+  'E-KAKAO-DAYMAX',
   'E-ERP-SETTINGS-READ',
   'E-ERP-SETTINGS-SAVE',
   'E-ERP-NO-BROWSER',
@@ -2575,8 +2579,17 @@ describe('AC-11320.2 카톡알림 오류 번호 열', () => {
     expect(errorInfo(code as ErrorCode)).toEqual(info)
   })
 
-  it('AC-11320.2: E-KAKAO- 번호는 이 열뿐이고, 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-KAKAO-')).sort()).toEqual(KAKAO_ROWS.map(([code]) => code).sort())
+  // 환자에게 보내기의 번호 넷(spec kakao-fu-send design.md 5절 표, 글자 그대로)
+  const SEND_ROWS = [...readFileSync(join(process.cwd(), 'specs/kakao-fu-send/design.md'), 'utf8').matchAll(/^\| (E-KAKAO-[A-Z]+) \| (.+?) \| (.+?) \|\r?$/gm)].map(
+    ([, code, what, fix]) => [code!, { what: what!, fix: fix! }] as const,
+  )
+  it('AC-15006.2: 환자에게 보내기 오류 번호 넷은 kakao-fu-send design.md 5절 표 글자 그대로다', () => {
+    expect(SEND_ROWS.map(([code]) => code)).toEqual(['E-KAKAO-NIGHT', 'E-KAKAO-NOTALK', 'E-KAKAO-PHONE', 'E-KAKAO-DAYMAX'])
+    for (const [code, info] of SEND_ROWS) expect(errorInfo(code as ErrorCode), code).toEqual(info)
+  })
+
+  it('AC-11320.2 · AC-15006.2: E-KAKAO- 번호는 이 열과 환자에게 보내기 넷뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-KAKAO-')).sort()).toEqual([...KAKAO_ROWS, ...SEND_ROWS].map(([code]) => code).sort())
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
 

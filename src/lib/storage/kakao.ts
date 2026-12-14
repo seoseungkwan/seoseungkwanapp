@@ -3,13 +3,14 @@ import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import { blanksOf } from '@/lib/kakao/talk'
 import { checkTemplate, isSlot } from '@/lib/kakao/template'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import type { KakaoKindMap, KakaoMode, KakaoMsg, KakaoReplyOf, KakaoSettings, KakaoSmsType, KakaoStage, KakaoState, KakaoTalkLink, KakaoTemplate, SolapiChannel } from '@/types/kakao'
+import type { KakaoKindMap, KakaoMode, KakaoMsg, KakaoReplyOf, KakaoSendLine, KakaoSendWhy, KakaoSettings, KakaoSmsType, KakaoSrc, KakaoStage, KakaoState, KakaoTalkLink, KakaoTemplate, SolapiChannel } from '@/types/kakao'
 
 // 카톡알림 저장 층(spec kakao-alimtalk design.md 3-2 · 3-3 · 3-8, ADR-075 · ADR-080). 브라우저 → Supabase, 권한은 RLS와 정의자 함수가 막는다(ADR-004).
-// 표 kakao_settings · kakao_templates · kakao_msgs는 읽기, 쓰기는 원장의 설정 여덟 칸 · 문구 칸과 정해 둔 함수 열하나뿐이다
-// (migration 20261212100000_kakao_alimtalk.sql · 20261212120000_kakao_late.sql · 20261213110000_kakao_talk.sql). 어느 병원인지는 DB가 고른다 — 병원 id를 거르지도 보내지도 않는다.
+// 표 kakao_settings · kakao_templates · kakao_msgs는 읽기, 쓰기는 원장의 설정 여덟 칸 · 문구 칸과 정해 둔 함수 열둘뿐이다
+// (migration 20261212100000_kakao_alimtalk.sql · 20261212120000_kakao_late.sql · 20261213110000_kakao_talk.sql · 20261215150000_kakao_send.sql). 어느 병원인지는 DB가 고른다 — 병원 id를 거르지도 보내지도 않는다.
 // 서버로 가는 몸통은 정해 둔 칸만 골라 새로 만든다({ ...받은 값 } 금지): 전화번호 · 생일 · 원장님이 쓴 말 · 열쇠가 실릴 자리가 없고,
 // 환자 탭에서 만드는 줄(addOne · addLate)은 이름도 없이 차트번호 · 예정일 · 문구 id뿐이다(AC-11317.3 · AC-11319.3 · AC-11321.5). 값이 틀리면 보내지 않고 failed다.
+// 환자에게 보내기(claimSend, spec kakao-fu-send)도 차트번호 · 날 · 문구 id · 명단 종류뿐이다 — 이름 · 전화는 도우미가 비트에서 읽는다.
 // 읽은 줄은 모양을 믿지 않는다: 틀린 줄은 빼고, 틀린 설정 줄은 '안 켠 의원'(null)으로 보이지 않게 failed다.
 // 실패는 KakaoStorageError(종류만: offline · failed)다. DB가 준 글은 싣지 않는다
 
@@ -53,7 +54,7 @@ const SETTINGS = 'kakao_settings'
 const TEMPLATES = 'kakao_templates'
 const MSGS = 'kakao_msgs'
 const APPTS = 'calendar_appts'
-const SETTINGS_COLUMNS = 'enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day,channel_id,channel_name'
+const SETTINGS_COLUMNS = 'enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day,live_day,channel_id,channel_name'
 const TEMPLATE_COLUMNS = 'id,name,body,solapi_id,talk,builtin,sort'
 const MSG_COLUMNS = 'id,person,chart,name,day,stage,start_min,kinds,template,appt_id,due_at,state,why,msg_type,code,done_at'
 const PAGE_ROWS = 1_000
@@ -70,11 +71,13 @@ const TIME = /^\d{2}:\d{2}$/
 const SOLAPI_ID = /^[A-Za-z0-9_-]{1,60}$/
 const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/
 const CHANNEL_NAME_MAX = 40
-const MODES: readonly KakaoMode[] = ['rec', 'me']
-const STAGES: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test']
+const MODES: readonly KakaoMode[] = ['rec', 'me', 'live']
+const STAGES: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test', 'send']
 const STATES: readonly KakaoState[] = ['wait', 'going', 'rec', 'sent', 'arrived', 'fail', 'unsure', 'late', 'held', 'cancel', 'skip']
 const TYPES: readonly KakaoSmsType[] = ['SMS', 'LMS', 'ATA']
 const WHENS: readonly KakaoWhen[] = ['pre', 'day', 'now']
+const SRCS: readonly KakaoSrc[] = ['fu', 'res', 'gcal', 'recall']
+const WHYS: readonly KakaoSendWhy[] = ['off', 'night', 'appt', 'again', 'limit']
 
 const failed = () => new KakaoStorageError('failed')
 
@@ -135,7 +138,7 @@ const pickOf = (x: unknown, stage: 'pre' | 'day') => (x === null || isTemplateId
 function toSettings(row: unknown): KakaoSettings {
   if (!isRecord(row)) throw failed()
   const { enabled, mode, confirm_default: confirmDefault, day_limit: dayLimit, kind_map: kindMap, pc_tag: pcTag } = row
-  const { seen_at: seenAt, paused_day: pausedDay, resumed_day: resumedDay, channel_id: channelId, channel_name: channelName } = row
+  const { seen_at: seenAt, paused_day: pausedDay, resumed_day: resumedDay, live_day: liveDay, channel_id: channelId, channel_name: channelName } = row
   // time 칸은 '20:00:00'으로 온다
   const [preAt, dayAt] = [row.pre_at, row.day_at].map((at) => (isText(at) ? at.slice(0, 5) : at))
   if (
@@ -150,6 +153,7 @@ function toSettings(row: unknown): KakaoSettings {
     !orNull(isStamp)(seenAt) ||
     !orNull(isDay)(pausedDay) ||
     !orNull(isDay)(resumedDay) ||
+    !orNull(isDay)(liveDay) ||
     !(channelId === null || isLike(channelId, CHANNEL_ID)) ||
     !orNull(isText)(channelName)
   ) {
@@ -161,7 +165,7 @@ function toSettings(row: unknown): KakaoSettings {
       return [kind, { pre: pickOf(pre, 'pre'), day: pickOf(day, 'day') }]
     }),
   )
-  return { enabled, mode, preAt, dayAt, confirmDefault, dayLimit, kindMap: kinds, pcTag, seenAt, pausedDay, resumedDay, channelId, channelName }
+  return { enabled, mode, preAt, dayAt, confirmDefault, dayLimit, kindMap: kinds, pcTag, seenAt, pausedDay, resumedDay, liveDay, channelId, channelName }
 }
 
 /** 솔라피 문구 번호 · 이음 한 쌍을 정해 둔 칸만 새로 만든다(읽은 줄 · 보낼 몸통 둘 다). 함께 있거나 함께 null이 아니거나 꼴이 틀리면(DB 검사와 같음) undefined */
@@ -265,6 +269,41 @@ export async function listDayPeople(day: string): Promise<KakaoDayPeople> {
     appts: [...new Set(charts)],
     made: made.flatMap((row) => (isRecord(row) && isLike(row.chart, CHART) && isStamp(row.due_at) ? { chart: row.chart, dueAt: row.due_at } : [])),
   }
+}
+
+/** 그 날(오실 날)들에 명단에서 이미 보낸 줄. 다른 명단 · 다른 PC에서 보낸 것도 있다 */
+export async function listSends(days: readonly string[]): Promise<KakaoSendLine[]> {
+  if (!days.every(isDay)) throw failed()
+  if (days.length === 0) return []
+  const wanted = new Set(days)
+  const sorted = [...wanted].sort()
+  const rows = await readPages((client, first, last) =>
+    client.from(MSGS).select('chart,day,state,code,src,done_at').eq('stage', 'send').gte('day', sorted[0]!).lte('day', sorted.at(-1)!).order('id', ASC).range(first, last),
+  )
+  return rows.flatMap((row) => {
+    if (!isRecord(row)) return []
+    const { chart, day, state, code, src, done_at: doneAt } = row
+    if (!isLike(chart, CHART) || !isDay(day) || !isOneOf(STATES, state) || !orNull(isText)(code) || !(src === null || isOneOf(SRCS, src)) || !orNull(isStamp)(doneAt)) return []
+    return wanted.has(day) ? { chart, day, state, code, src, doneAt } : []
+  })
+}
+
+/** 오늘(한국 날짜) 환자에게 보낸 수. 실패는 세지 않는다(DB 한도와 같은 셈) */
+export async function sentToday(): Promise<number> {
+  const rows = await readPages((client, first, last) =>
+    client.from(MSGS).select('id').eq('stage', 'send').eq('due_day', todayInKorea()).neq('state', 'fail').order('id', ASC).range(first, last),
+  )
+  return rows.length
+}
+
+/** 내 번호로 도착한 마지막 시험 카톡(알림톡)의 때. 없으면 null — '환자에게 보내기'를 켜는 조건 하나다(AC-15001.2) */
+export async function lastTestArrived(): Promise<string | null> {
+  const [row] = await sendList((client) =>
+    client.from(MSGS).select('done_at').eq('mode', 'me').eq('msg_type', 'ATA').eq('state', 'arrived').order('done_at', { ascending: false }).limit(1),
+  )
+  if (row === undefined) return null
+  if (!isRecord(row) || !isStamp(row.done_at)) throw failed()
+  return row.done_at
 }
 
 // ── 시작 · 맞추기 · 멈춤 · 보내는 PC ───────────────────────
@@ -444,6 +483,23 @@ export async function claimTalk(pc: string, template: string): Promise<KakaoClai
   return toClaim(await send((client) => client.rpc('kakao_claim_talk', { p_pc: pc, p_template: template })))
 }
 
+/**
+ * 환자 한 분을 차지한다(원장 · 데스크, 보내는 PC, 방식 '환자에게 보내기'). 되면 그 줄과 이은 문구, 안 되면 까닭.
+ * 부르는 쪽은 사람이 확인 창에서 누른 뒤 한 분씩만 부르고, 도우미에는 늘 방금 받은 줄 번호(msg.id)를 준다 — 못 간 분을 다시 차지하면 번호가 바뀐다.
+ * 된 줄에도 why 칸(null)이 있어 값이 글자인지로 가른다
+ */
+export async function claimSend(pc: string, src: KakaoSrc, chart: string, day: string, template: string): Promise<{ why: KakaoSendWhy } | KakaoClaim> {
+  if (!isPcTag(pc) || !isOneOf(SRCS, src) || !isLike(chart, CHART) || !isDay(day) || !isTemplateId(template)) throw failed()
+  const data = await send((client) => client.rpc('kakao_send_claim', { p_pc: pc, p_src: src, p_chart: chart, p_day: day, p_template: template }))
+  if (isRecord(data) && isText(data.why)) {
+    if (!isOneOf(WHYS, data.why)) throw failed()
+    return { why: data.why }
+  }
+  const taken = toClaim(data)
+  if (taken === null || taken.talk === null || taken.msg.stage !== 'send' || taken.msg.chart !== chart || taken.msg.day !== day) throw failed()
+  return taken
+}
+
 function toClaim(data: unknown): KakaoClaim | null {
   if (data === null) return null
   const msg = toMsg(data)
@@ -453,7 +509,7 @@ function toClaim(data: unknown): KakaoClaim | null {
 }
 
 /**
- * 도우미 send · talk 답을 그 줄에 적는다. 적었으면 참(보내는 중 · 확인 못 함이 아닌 줄이면 거짓).
+ * 도우미 send · talk · patient 답을 그 줄에 적는다. 적었으면 참(보내는 중 · 확인 못 함이 아닌 줄이면 거짓).
  * 안 보냈으면(sent 거짓) 종류를 null로 준다 — 그래야 보내는 중 끊김(E-KAKAO-NET)이 '실패'가 아니라 '확인 못 함'이 된다.
  * 안 보냈는데 번호가 없으면 DB가 '보냄'으로 적으므로 E-KAKAO-FAILED를 준다
  */

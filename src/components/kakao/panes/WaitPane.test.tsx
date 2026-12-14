@@ -28,6 +28,7 @@ const SETTINGS: KakaoSettings = {
   seenAt: '2026-12-14T05:15:00+00:00',
   pausedDay: null,
   resumedDay: null,
+  liveDay: null,
   channelId: null,
   channelName: null,
 }

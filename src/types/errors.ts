@@ -122,6 +122,8 @@ export type ErrorCode =
   // 카톡알림(specs/kakao-alimtalk design.md 7절): 도우미 · 솔라피 거절 열(열쇠 없음 · 열쇠 · 돈 · 발신번호 · 인터넷 · 그 밖 · 하루 10건 · 같은 줄 · 카톡 못 보냄 · 쓸 수 없는 문구) + 화면 읽기 · 저장
   | 'E-KAKAO-NOKEY' | 'E-KAKAO-KEY' | 'E-KAKAO-MONEY' | 'E-KAKAO-SENDER' | 'E-KAKAO-NET' | 'E-KAKAO-FAILED' | 'E-KAKAO-LIMIT' | 'E-KAKAO-AGAIN'
   | 'E-KAKAO-READ' | 'E-KAKAO-SAVE' | 'E-KAKAO-TALK' | 'E-KAKAO-TEMPLATE'
+  // 환자에게 카톡 보내기(specs/kakao-fu-send design.md 5절): 밤 시간 · 카톡 안 쓰는 번호 · 비트에 휴대폰 없음 · 하루 한도
+  | 'E-KAKAO-NIGHT' | 'E-KAKAO-NOTALK' | 'E-KAKAO-PHONE' | 'E-KAKAO-DAYMAX'
   // ERP 마감 탭(specs/erp-tab design.md 8절): 코드 설정 읽기 · 저장 · 도우미 erp.open(크롬·엣지 없음 · 채우는 중 · 창 못 엶 · 쪽지 모양) · closing.day 오늘 뒤 날짜
   | 'E-ERP-SETTINGS-READ' | 'E-ERP-SETTINGS-SAVE' | 'E-ERP-NO-BROWSER' | 'E-ERP-BUSY' | 'E-ERP-OPEN' | 'E-ERP-JOB'
   | 'E-CLOSING-FUTURE-DATE'
