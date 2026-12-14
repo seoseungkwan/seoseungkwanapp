@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "misread-fix",
-  "approved_at": "2026-12-14T09:55:54Z",
+  "approved_at": "2026-12-14T10:39:44Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "b6a9fb7e6ad1d7e1fe02ce76105fdd5ed335268e6d458d193697fa479aef986a",
+  "spec_sha256": "448e3afd43220d3275238a70146cceba66ec708a437ec7e45af9cb68dbbf17d5",
   "scope": [
     "src/components/mediai/stats/read.test.ts",
     "src/components/mediai/stats/words.ts",
