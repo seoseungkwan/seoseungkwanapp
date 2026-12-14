@@ -80,6 +80,31 @@ describe('AC-13602.2 이름으로 찾기', () => {
     expect(ids('비타민 B12')).toHaveLength(1)
   })
 
+  it.each([
+    ['TPI', '통증유발점 주사(TPI)'],
+    ['통증유발점주사', '통증유발점 주사(TPI)'],
+    ['도수 치료', '도수치료'],
+    ['비타민B12', '히드록소코발라민(비타민B12 주사)'],
+    ['비타민 B12', '히드록소코발라민(비타민B12 주사)'],
+    ['HLA B27', 'HLA-B27 검사'],
+    ['라베프라졸 20mg', '라베프라졸 10·20mg'],
+    ['프롤리아', '데노수맙 60mg(프롤리아 계열)'],
+    ['나프록센+수마트립탄', '나프록센+수마트립탄'],
+  ])('AC-13602.2: 적은 낱말이 모두 이름의 낱말과 통째로 같으면 상병을 바로 보인다 — %s', (word, name) => {
+    expect(tell(word).split('\n')[0]).toBe(`${name}에 맞는 상병이에요. 이 가운데 하나는 있어야 해요.`)
+  })
+
+  it.each([
+    ['이온삼투', '이온삼투요법'],
+    ['수압팽창', '수압팽창술(MM410)'],
+    ['칼시토닌', '프로칼시토닌 검사'],
+    ['B12', '히드록소코발라민(비타민B12 주사)'],
+    ['수마트립탄', '나프록센+수마트립탄'],
+    ['시메티콘 알베린', '알베린 + 시메티콘'],
+  ])('AC-13602.2: 일부만 같거나 섞인 약의 성분 하나면 한 줄이라도 이름만 보여 고르게 한다 — %s', (word, name) => {
+    expect(tell(word)).toBe(text(CHOOSE, `· ${name}`))
+  })
+
   it('AC-13602.2: 쓰임 글이나 상병 이름에만 든 줄은 쓰지 않는다', () => {
     expect(ids('물리치료')).toEqual(['kind:pt'])
     expect(findNeeds(tables, '물리치료').length).toBeGreaterThan(1)
@@ -135,14 +160,40 @@ describe('AC-13602.3 흔히 부르는 말', () => {
     ['흉추 CT', ['site:ct-spine']],
     ['목 CT', ['kind:ct-neck', 'site:ct-spine']],
     ['관절 MRI', ['rule:MR-06']],
-  ])('AC-13602.3: 맞는 줄이다 — %s', (word, found) => {
+    ['무릎 MRI 검사', ['site:mr-knee']],
+    ['무릎 MRI촬영', ['site:mr-knee']],
+    ['무릎 MRI 검사는', ['site:mr-knee']],
+    ['무릎 관절 MRI', ['site:mr-knee']],
+    ['발목 관절 MRI', ['site:mr-ankle']],
+    ['발목 초음파', ['site:us-ankle']],
+    ['어깨 관절 초음파 검사', ['site:us-shoulder']],
+    ['체외충격파 치료', ['rule:ES-02']],
+    ['충격파치료', ['rule:ES-02']],
+    ['허리 도수치료', ['rule:MN-05']],
+    ['목 어깨 도수', ['rule:MN-05']],
+    ['어깨 충격파', ['rule:ES-02']],
+    ['무릎 체외충격파 치료는', ['rule:ES-02']],
+    ['무릎 물리치료', ['kind:pt']],
+    ['허리 TPI', ['rule:TP-05']],
+    ['어깨 뼈주사', ['rule:IJ-13']],
+  ])('AC-13602.3: 맞는 줄이고, 하나면 상병을 바로 보인다 — %s', (word, found) => {
     expect(ids(word).sort()).toEqual([...found].sort())
+    expect(tell(word).startsWith(CHOOSE)).toBe(found.length > 1)
+  })
+
+  it.each(['복부 초음파', '복부 초음파 검사', '배 초음파 검사', '배초음파'])('AC-13602.3: 배 초음파는 상복부 · 하복부 · 소아 복부를 함께 고르게 한다 — %s', (word) => {
+    expect(answer(`${word} 상병`)).toBe(text(CHOOSE, '· 초음파 — 상복부(간 · 담낭 · 췌장)', '· 초음파 — 하복부(충수 · 장 · 서혜부 · 항문)', '· 초음파 — 소아 복부'))
+  })
+
+  it('AC-13602.3: 정해 둔 처방이 아니면 앞의 부위 말을 떼지 않는다', () => {
+    expect(answer('무릎 수술 상병')).toBe(none('무릎 수술'))
   })
 
   it('AC-13602.3: 연골주사는 관절에 놓는 히알루론산 일곱 줄을 고르게 한다', () => {
     const seven = ['rule:HY-01', 'rule:HY-03', 'drug:ha-joint-20', 'drug:ha-joint-25', 'drug:ha-joint-bdde', 'drug:ha-joint-dvs', 'drug:ha-joint-hmda']
     expect(ids('연골주사')).toEqual(seven)
     expect(ids('연골 주사')).toEqual(seven)
+    expect(ids('무릎 연골주사')).toEqual(seven)
     expect(ids('PN · 콜라겐 주사')).toEqual(['rule:HY-16'])
     expect(answer('연골주사 상병')).toBe(
       text(
@@ -164,9 +215,42 @@ describe('AC-13602.3 흔히 부르는 말', () => {
     expect(found).not.toContain('drug:ha-eye-surgery')
   })
 
-  it.each(['소염진통제', '진통제', '근이완제', '항생제', '위장약', '골다공증약', '골다공증 주사', '골다공증 치료제', '항히스타민제'])('AC-13602.3: 약 갈래만 적으면 약 갈래 글이고 다른 약의 줄이 나오지 않는다 — %s', (word) => {
+  it.each(['소염진통제', '진통제', '근이완제', '항생제', '위장약', '골다공증약', '골다공증 주사', '골다공증 치료제', '항히스타민제', '기침약', '가래약', '제산제', '변비약', '비염약', '코약'])('AC-13602.3: 약 갈래만 적으면 약 갈래 글이고 다른 약의 줄이 나오지 않는다 — %s', (word) => {
     expect(ids(word)).toEqual([])
     expect(answer(`${word} 상병`)).toBe(DRUG_GROUP)
+  })
+})
+
+describe('AC-13602.5 · AC-13602.6 이름이 일부만 같은 말', () => {
+  it.each(['프롤로', '비타민D', '비타민D 주사', '비타민 D', '비타민D주사', '프롤로 주사'])('AC-13602.5: 표에 없는 이름이면 없을 때의 글이다 — %s', (word) => {
+    expect(answer(`${word} 상병`)).toBe(none(word))
+  })
+
+  it('AC-13602.5: 비타민D 검사는 표에 있다', () => {
+    expect(ids('비타민D 검사')).toEqual(['rule:VD-01'])
+  })
+
+  it.each(['칼시토닌', '등 신경차단술', '하이알', '히드로코르티손', '비타민', '발 MRI', '팔 초음파', '알로에'])('AC-13602.6: 상병이 하나도 나오지 않는다 — %s', (word) => {
+    const back = answer(`${word} 상병`)!
+    expect(back === none(word) || back.startsWith(`${CHOOSE}\n· `)).toBe(true)
+    expect(back).not.toMatch(/^· [A-Z]\d* /m)
+    expect(back).not.toContain('맞는 상병이에요')
+  })
+
+  it('AC-13602.6: 이름의 낱말을 앞뒤로 한 글자만 줄여도 상병을 바로 보이지 않는다', () => {
+    const wrong: string[] = []
+    for (const need of all) {
+      for (const piece of new Set(need.name.split(/[\s·(),—-]+/).filter((one) => /^[가-힣]{3,}$/.test(one)))) {
+        for (const cut of [piece.slice(0, -1), piece.slice(1)]) {
+          const back = tell(cut)
+          if (!back.includes('맞는 상병이에요')) continue
+          const [told] = pickNeeds(cut, all)
+          // 줄인 말이 다른 이름의 낱말이거나(관절강내주사 → 관절…) 정해 둔 흔한 말이면 괜찮다
+          if (!told!.name.toLowerCase().split(/[\s·(),—-]+/).includes(cut) && !['충격파', '도수'].includes(cut)) wrong.push(`${cut} → ${told!.name}`)
+        }
+      }
+    }
+    expect([...new Set(wrong)]).toEqual([])
   })
 })
 

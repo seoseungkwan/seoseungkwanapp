@@ -10,66 +10,116 @@ type Needs = readonly SamNeed[]
 const plain = (value: string) => value.toLowerCase().replace(/[\s·()]+/g, '')
 const partsOf = (value: string) => value.toLowerCase().split(/[\s·()]+/).filter((part) => part !== '')
 
+/** 끝 토씨. '로'는 떼지 않는다(프롤로 → 프롤리아가 된다) */
+const JOSA = '[은는이가을를도에의]'
+const CODE = new RegExp(`^([A-Z]{1,2}\\d{3,}[A-Z0-9]*|\\d{9})${JOSA}*$`, 'i')
+const ENDS_WITH_JOSA = new RegExp(`${JOSA}$`)
+
 /** 처방 코드(MM131 · M0111 · 669502030)로 물은 말이면 Worker에 물을 코드, 이름이면 null. 코드 뒤의 토씨는 뗀다 */
-export const orderCode = (word: string): string | null => /^([A-Z]{1,2}\d{3,}[A-Z0-9]*|\d{9})[은는이가을를도에의로]*$/i.exec(word.trim())?.[1]?.toUpperCase() ?? null
+export const orderCode = (word: string): string | null => CODE.exec(word.trim())?.[1]?.toUpperCase() ?? null
 
 // ── 흔히 부르는 말 ────────────────────────────────────
 
-/** 바꿔 찾을 말, 또는 고르게 할 줄의 id */
+/** 바꿔 찾을 말, 고르게 할 줄의 id, 또는 빈 목록(표에 없음) */
 type Called = string | readonly string[]
 
+const BELLY = ['kind:us-upper', 'kind:us-lower', 'kind:us-child']
 const CALLED = new Map<string, Called>([
   ['도수', '도수치료'],
   ['충격파', '체외충격파'],
+  ['충격파치료', '체외충격파'],
+  ['체외충격파치료', '체외충격파'],
   ['물치', '물리치료'],
   ['통증유발점', '통증유발점 주사'],
   ['뼈주사', '스테로이드 관절'],
   ['연골주사', ['rule:HY-01', 'rule:HY-03', 'drug:ha-joint-20', 'drug:ha-joint-25', 'drug:ha-joint-bdde', 'drug:ha-joint-dvs', 'drug:ha-joint-hmda']],
+  ['복부초음파', BELLY],
+  ['배초음파', BELLY],
+  ['비타민d', []], // 비타민D가 섞인 골다공증약의 상병으로 답하지 않게
+  ['비타민d주사', []],
 ])
+/** 앞에 적은 부위 말을 떼는 처방(허리 도수치료). 다른 말에서 떼면 '무릎 수술'이 안과 수술용으로 간다 */
+const ANY_SITE = new Set(['도수', '도수치료', '충격파', '충격파치료', '체외충격파', '체외충격파치료', '물치', '물리치료', '연골주사', '뼈주사', 'tpi', '통증유발점', '신경차단술'])
+const SITE_FIRST = /^(?:(?:목|등|허리|어깨|팔꿈치|손목|손|골반|고관절|무릎|발목|발)\s*)+/
 
-/** 영상마다 표의 이름이 달라 부위 말도 영상마다 바꾼다. 초음파는 부르는 말 그대로다 */
+/** 영상마다 표의 이름이 달라 부위 말도 영상마다 바꾼다 */
 const BODY = new Map([
   ['엑스레이', new Map([['목', '경추'], ['등', '흉추'], ['허리', '요추'], ['팔꿈치', '주관절'], ['발목', '족관절'], ['발', '족골'], ['갈비뼈', '늑골'], ['가슴', '흉부'], ['허벅지', '대퇴골'], ['종아리', '하퇴골']])],
-  ['mri', new Map([['요추', '요천추']])],
+  ['mri', new Map([['요추', '요천추'], ['발목', '발목관절']])],
+  ['초음파', new Map([['손목', '손목관절'], ['발목', '발목관절']])],
 ])
 /** CT는 척추가 한 줄이고, 목은 목뼈인지 목 안인지 골라야 한다 */
 const SPINE_CT = ['site:ct-spine']
 const CT_ROWS = new Map([['허리', SPINE_CT], ['등', SPINE_CT], ['경추', SPINE_CT], ['요추', SPINE_CT], ['흉추', SPINE_CT], ['목', ['kind:ct-neck', ...SPINE_CT]]])
 /** CTX 검사의 CT는 영상이 아니다 */
 const IMAGE = /엑스레이|초음파|(?<![a-z])(?:mri|ct)(?![a-z])/i
+const IMAGE_TAIL = new RegExp(`(${IMAGE.source})\\s*(?:검사|촬영)`, 'i')
 
 // ── 고르기 ────────────────────────────────────────────
 
+/** sure = 한 줄이고 상병을 바로 보여도 된다. 아니면 한 줄이라도 이름만 보여 고르게 한다 */
+type Found = { needs: SamNeed[]; sure: boolean }
+
 const byIds = (ids: readonly string[], list: Needs) => list.filter((need) => ids.includes(need.id))
 
+const piecesOf = (value: string) => value.toLowerCase().split(/[\s·(),—-]+/).filter((piece) => piece !== '')
+/**
+ * 적은 낱말이 모두 이름의 낱말과 통째로 같은가(칼시토닌은 프로칼시토닌과 다르다). 띄어쓰기는 달라도 된다(비타민 B12 · 비타민B12).
+ * 섞인 약(+)은 성분 하나만 같아도 다른 약이라 이름이 통째로 같아야 한다
+ */
+function isWhole(text: string, name: string): boolean {
+  if (plain(text) === plain(name)) return true
+  if (name.includes('+')) return false
+  const pieces = piecesOf(name)
+  /** 이름의 이웃한 낱말을 붙인 것 모두 */
+  const runs = new Set(pieces.flatMap((_, from) => pieces.slice(from).map((_, n) => pieces.slice(from, from + n + 1).join(''))))
+  const fits = (words: string[]): boolean => words.length === 0 || words.some((_, n) => runs.has(words.slice(0, n + 1).join('')) && fits(words.slice(n + 1)))
+  return fits(piecesOf(text))
+}
+
 /** 이름이 같은 것 → 그 말로 시작하는 것 → fits인 것. 처음 걸린 무리만 쓴다 */
-function byName(text: string, list: Needs, fits: (name: string) => boolean): SamNeed[] {
+function byName(text: string, list: Needs, fits: (name: string) => boolean): Found {
   const word = plain(text)
   for (const test of [(name: string) => plain(name) === word, (name: string) => plain(name).startsWith(word), fits]) {
-    const found = list.filter(({ name }) => test(name))
-    if (found.length > 0) return found
+    const needs = list.filter(({ name }) => test(name))
+    if (needs.length > 0) return { needs, sure: needs.length === 1 && isWhole(text, needs[0]!.name) }
   }
-  return []
+  return { needs: [], sure: false }
 }
 
 /** 영상: 부위 말은 이름의 낱말이 그 말로 시작해야 한다('목'이 손목에 걸리지 않게) */
-function byImage(text: string, image: string, list: Needs): SamNeed[] {
-  const words = text.replace(IMAGE, ' $&').split(/\s+/).filter((word) => word !== '')
-  const rows = image === 'ct' && words.length === 2 ? words.flatMap((word) => CT_ROWS.get(word) ?? []) : []
-  if (rows.length > 0) return byIds(rows, list)
+function byImage(text: string, image: string, list: Needs): Found {
+  const asked = text.replace(IMAGE, ' $&').split(/\s+/).filter((word) => word !== '')
+  const rows = image === 'ct' && asked.length === 2 ? asked.flatMap((word) => CT_ROWS.get(word) ?? []) : []
+  if (rows.length > 0) return { needs: byIds(rows, list), sure: rows.length === 1 }
+  // '무릎 관절 MRI'는 무릎 MRI다. '관절 MRI'는 그대로 둔다
+  const words = (image === 'mri' || image === '초음파') && asked.length > 2 ? asked.filter((word) => word !== '관절') : asked
   const named = words.map((word) => BODY.get(image)?.get(word) ?? word).join(' ')
   const parts = partsOf(named)
   return byName(named, list, (name) => parts.every((part) => partsOf(name).some((one) => one.startsWith(part))))
 }
 
+/** 약 갈래를 부르는 말들: '기침 · 가래약' → 기침가래약 · 기침약 · 가래약. 약 · 제로 끝나지 않는 갈래(스테로이드 · 관절주사)는 이름으로 찾는다 */
+function groupNames(kind: string): string[] {
+  const tail = /[약제]$/.exec(kind)?.[0]
+  if (tail === undefined) return []
+  return [plain(kind), ...kind.split('·').map(plain).map((part) => (part.endsWith(tail) ? part : part + tail))]
+}
 /** 소염진통제 · 위장약 · 골다공증약: 약 갈래만 적은 말 */
-const isDrugGroup = (word: string, list: Needs) =>
-  /^골다공증(?:약|주사|치료제)$/.test(word) || list.some(({ id, kind }) => id.startsWith('drug:') && /[약제]$/.test(kind) && plain(kind) === word)
+const isDrugGroup = (word: string, list: Needs) => /^(?:골다공증(?:약|주사|치료제)|제산제)$/.test(word) || list.some(({ id, kind }) => id.startsWith('drug:') && groupNames(kind).includes(word))
 
-function findAsWritten(text: string, list: Needs): SamNeed[] | 'drugs' {
+/** '무릎 MRI 검사' → 무릎 MRI, '허리 도수치료' → 도수치료 */
+function shortOf(text: string): string {
+  const short = text.replace(IMAGE_TAIL, '$1')
+  const rest = short.replace(SITE_FIRST, '')
+  return ANY_SITE.has(plain(rest)) ? rest : short
+}
+
+function findAsWritten(written: string, list: Needs): Found | 'drugs' {
+  const text = shortOf(written)
   if (isDrugGroup(plain(text), list)) return 'drugs'
   const called = CALLED.get(plain(text)) ?? text
-  if (typeof called !== 'string') return byIds(called, list)
+  if (typeof called !== 'string') return { needs: byIds(called, list), sure: false }
   const image = IMAGE.exec(called)?.[0].toLowerCase()
   if (image !== undefined) return byImage(called, image, list)
   const parts = partsOf(called)
@@ -77,27 +127,28 @@ function findAsWritten(text: string, list: Needs): SamNeed[] | 'drugs' {
 }
 
 /** 적은 그대로 먼저 찾고, 없을 때만 끝 토씨를 떼고 다시 찾는다(엑스레이의 '이'를 떼지 않게). 한 글자면 찾지 않는다 */
-function findByWord(word: string, list: Needs): SamNeed[] | 'drugs' {
+function findByWord(word: string, list: Needs): Found | 'drugs' {
   for (let text = word.trim(); plain(text).length > 1; text = text.slice(0, -1)) {
     const found = findAsWritten(text, list)
-    if (found === 'drugs' || found.length > 0) return found
-    if (!/[은는이가을를도에의로]$/.test(text)) break
+    if (found === 'drugs' || found.needs.length > 0) return found
+    if (!ENDS_WITH_JOSA.test(text)) break
   }
-  return []
+  return { needs: [], sure: false }
 }
 
 /** 코드로 못 찾아 글자로 찾아온 줄은 그 글이 상병 코드에 들었다. 상병을 처방처럼 답하지 않는다 */
 const hasDxCode = ({ dx, also = [] }: SamNeed, code: string) => [...dx, ...also].some((item) => item.code.toUpperCase().includes(code))
 
-function find(word: string, list: Needs): SamNeed[] | 'drugs' {
+/** 코드로 물으면 걸린 줄을 모두 보인다(sure) */
+function find(word: string, list: Needs): Found | 'drugs' {
   const code = orderCode(word)
-  return code === null ? findByWord(word, list) : list.filter((need) => !hasDxCode(need, code))
+  return code === null ? findByWord(word, list) : { needs: list.filter((need) => !hasDxCode(need, code)), sure: true }
 }
 
 /** 찾을 말에 맞는 줄. 약 갈래만 적었으면 빈 목록이다. list는 맨 위 설명대로 */
 export function pickNeeds(word: string, list: Needs): SamNeed[] {
   const found = find(word, list)
-  return found === 'drugs' ? [] : found
+  return found === 'drugs' ? [] : found.needs
 }
 
 // ── 글 ────────────────────────────────────────────────
@@ -157,10 +208,11 @@ const namesText = (needs: Needs) =>
 
 /** 찾을 말의 답 글. list는 맨 위 설명대로 */
 export function tellDx(word: string, list: Needs): string {
-  const needs = find(word, list)
-  if (needs === 'drugs') return DRUG_GROUP
+  const found = find(word, list)
+  if (found === 'drugs') return DRUG_GROUP
+  const { needs, sure } = found
   if (needs.length === 0) return notFound(word)
-  if (needs.length > 1 && orderCode(word) === null) return namesText(needs)
+  if (!sure) return namesText(needs)
   const end = needs.some(looksAtDx) ? END : []
   if (needs.length === 1) return [...needLines(needs[0]!), ...end].join('\n')
   const head = `이 코드에 걸린 기준이 ${needs.length}가지예요. 해당하는 것마다 상병이 있어야 해요.`
