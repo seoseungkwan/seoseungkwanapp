@@ -4,7 +4,7 @@
 
 ## TASK-1: 질문 읽기 · 고르기 · 글
 - Phase: 1
-- AC: AC-13601.1, AC-13601.2, AC-13601.3, AC-13601.4, AC-13601.5, AC-13602.1, AC-13602.2, AC-13602.3, AC-13602.4, AC-13603.1, AC-13603.2, AC-13603.3, AC-13603.4
+- AC: AC-13601.1, AC-13601.2, AC-13601.3, AC-13601.4, AC-13601.5, AC-13602.1, AC-13602.2, AC-13602.3, AC-13602.4, AC-13602.5, AC-13602.6, AC-13603.1, AC-13603.2, AC-13603.3, AC-13603.4
 - REQ: REQ-13601, REQ-13602, REQ-13603
 - Files: src/components/mediai/dx/read.ts, src/components/mediai/dx/read.test.ts, src/components/mediai/dx/tell.ts, src/components/mediai/dx/tell.test.ts
 - Tests: src/components/mediai/dx/read.test.ts, src/components/mediai/dx/tell.test.ts
