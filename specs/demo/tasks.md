@@ -2,6 +2,7 @@
 
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다.
+> Files의 `*path*`는 `[...path]` 폴더를 가리킨다(범위를 보는 도구가 `[`를 묶음 기호로 읽어서, specs/ui-90과 같은 표기).
 
 Phase 0 — TASK-0
 Phase 1 — TASK-1 · TASK-3 · TASK-4 (TASK-0이 함께 쓰는 네 파일을 먼저 커밋)
@@ -25,7 +26,7 @@ Phase 3 — TASK-10
 ## TASK-2: 체험용 화면 나무
 - REQ: REQ-14002, REQ-14003
 - AC: AC-14002.1, AC-14002.2, AC-14003.5, AC-14003.6, AC-14003.7, AC-14003.8
-- Files: src/app/(demo)/demo/layout.tsx, src/app/(demo)/demo/[...path]/page.tsx, src/app/(demo)/demo/not-found.tsx, src/components/demo/**, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, CLAUDE.md
+- Files: src/app/(demo)/demo/layout.tsx, src/app/(demo)/demo/*path*/page.tsx, src/app/(demo)/demo/not-found.tsx, src/components/demo/**, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md
 - Tests: src/components/demo/screens.test.tsx, src/components/demo/DemoGate.test.tsx, src/app/(demo)/demo/layout.test.tsx, src/app/notFound.test.tsx
 - TDD: required
 
