@@ -185,6 +185,7 @@ const ANSWERS: Readonly<Record<string, (ask: Row, db: DemoDb, w: DemoWorld) => R
   send: ({ text }) => ({ sent: true, arrived: true, type: bytesOf(String(text)) > SMS_BYTES ? 'LMS' : 'SMS', code: null }),
   talks: () => ({ code: null, channels: [[CHANNEL.id, CHANNEL.name, CHANNEL.searchId]], templates: Object.values(SOLAPI) }),
   talk: () => ({ sent: true, arrived: true, type: 'ATA', code: null }),
+  patient: () => ({ sent: true, arrived: true, type: 'ATA', code: null }),
 }
 
 /** contact.targets kind 'kakao'. 아무 데도 보내지 않고 보낸 결과 예시를 준다 */

@@ -1,11 +1,13 @@
 import { addDays } from '@/lib/analytics/dates'
+import { isLive } from '@/lib/kakao/view'
+import type { KakaoSettings } from '@/types/kakao'
 import { DemoError } from '../../store'
 import type { DemoDb, DemoPack, Row } from '../../types'
 import { kakaoTables, TEMPLATE_ROWS } from './kakaoData'
 import { dueLines, dueOf, groupAppts, kakaoSettings, personOf, planLine, replan, replanDays, replanIfOld, settle, takenToday, TEST_MAX } from './kakaoEngine'
 import { dayOf, nowStamp, only, patchOnly } from './share'
 
-// 카톡알림(/patients?tool=kakao · /kakao): 표 셋과 화면이 부르는 함수 열하나. 운영 DB 함수(kakao_*)의 규칙 그대로이고, 보내는 일은 없다.
+// 카톡알림(/patients?tool=kakao · /kakao): 표 셋과 화면이 부르는 함수 열둘. 운영 DB 함수(kakao_*)의 규칙 그대로이고, 보내는 일은 없다.
 // 체험에는 원장과 데스크가 같은 창을 쓰므로 권한(42501)은 '안 켠 의원'만 본다
 
 const MSGS = 'kakao_msgs'
@@ -20,6 +22,8 @@ const CODE = /^E-[A-Z0-9-]{1,40}$/
 
 const bad = (what: string) => new DemoError('22023', `kakao: bad ${what}`)
 const today = () => dayOf(nowStamp())
+/** '환자에게 보내기'를 켠 설정 줄인가 */
+const isOn = (row: Row | null) => row !== null && isLive(row as Pick<KakaoSettings, 'enabled' | 'mode'>)
 const isPast = (stamp: unknown) => Date.parse(String(stamp)) <= Date.now()
 const msgOf = (db: DemoDb, id: unknown) => db.rows(MSGS).find((row) => row.id === id) ?? null
 const templateOf = (db: DemoDb, id: unknown) => db.rows(TEMPLATES).find((row) => row.id === id) ?? null
@@ -203,6 +207,37 @@ function claimTalk({ p_pc: pc, p_template: template }: Row, db: DemoDb): Row | n
   return canSend(db, pc) ? testLine(db, template) : null
 }
 
+const SRCS: ReadonlySet<unknown> = new Set(['fu', 'res', 'gcal', 'recall'])
+/** 처음 켠 날 보낼 수 있는 수 */
+const FIRST_DAY_MAX = 5
+
+/** 환자 한 분 차지하기(specs/kakao-fu-send): 되면 보내는 중 줄과 이은 문구, 안 되면 까닭. 체험은 아무 데도 보내지 않는다 */
+function sendClaim({ p_pc: pc, p_src: src, p_chart: chart, p_day: day, p_template: template }: Row, db: DemoDb): Row {
+  requirePc(pc)
+  const settings = only(db, SETTINGS)
+  if (settings === null || !isOn(settings) || settings.pc_tag !== pc) return { why: 'off' }
+  settle(db)
+  const at = nowStamp()
+  const [now, hour] = [today(), new Date(Date.parse(at) + 9 * 3_600_000).getUTCHours()]
+  if (hour >= 21 || hour < 8) return { why: 'night' }
+  const isDay = typeof day === 'string' && YMD.test(day) && day >= addDays(now, -730) && day <= addDays(now, 366)
+  if (!SRCS.has(src) || typeof chart !== 'string' || !CHART.test(chart) || !isDay || day < now !== (template === 'late') || (day < now && src !== 'recall') || !templateOf(db, template)?.talk) throw bad('request')
+  const person = personOf(chart, '')
+  const alive = groupAppts(db.rows('calendar_appts').filter((row) => row.day === day && row.status === 'auto' && row.auto === null))
+  if ((src === 'fu' || src === 'recall') && alive.has(`${day}|${person}`)) return { why: 'appt' }
+  const sends = db.rows(MSGS).filter((msg) => msg.stage === 'send')
+  const old = sends.find((msg) => msg.person === person && msg.day === day)
+  if (old && (old.state !== 'fail' || old.code === 'E-KAKAO-NOTALK')) return { why: 'again' }
+  const limit = Number(settings.day_limit)
+  const max = settings.live_day !== null && String(settings.live_day) < now ? limit : Math.min(limit, FIRST_DAY_MAX)
+  if (sends.filter((msg) => msg.due_day === now && msg.state !== 'fail').length >= max) return { why: 'limit' }
+  // 못 간 줄을 다시 차지하면 줄 번호가 바뀐다
+  const line = { id: crypto.randomUUID(), chart, template, due_at: at, state: 'going', mode: settings.mode, claimed_at: at, src, msg_type: null, code: null, done_at: null }
+  if (old) patchMsg(db, old.id, { ...line, due_day: now })
+  else db.insert(MSGS, [{ ...line, person, day, stage: 'send' }])
+  return { ...claimed(db, msgOf(db, line.id)!), why: null }
+}
+
 function report({ p_id: id, p_pc: pc, p_arrived: arrived, p_type: type, p_code: code }: Row, db: DemoDb): boolean {
   requirePc(pc)
   if (typeof arrived !== 'boolean' || (code !== null && (typeof code !== 'string' || !CODE.test(code)))) throw bad('report')
@@ -228,12 +263,17 @@ const EMPTY_MSG: Row = {
   done_at: null,
   mode: null,
   claimed_at: null,
+  src: null,
 }
 
 export const kakao: DemoPack = {
   tables: kakaoTables,
   rules: {
-    [SETTINGS]: { key: ['hospital_id'] },
+    [SETTINGS]: {
+      key: ['hospital_id'],
+      // 처음 '환자에게 보내기'를 켠 날은 한 번만 적는다(첫날 5명). 켜는 조건 셋은 체험에서 처음부터 다 되어 있다
+      before: (row, old) => (isOn(row) && !isOn(old) ? { ...row, live_day: row.live_day ?? today() } : row),
+    },
     [TEMPLATES]: {
       defaults: () => ({ solapi_id: null, talk: null, builtin: false, sort: 0 }),
       before: (row, old, db) => {
@@ -258,6 +298,7 @@ export const kakao: DemoPack = {
     kakao_add_late: addLate,
     kakao_claim: claim,
     kakao_claim_talk: claimTalk,
+    kakao_send_claim: sendClaim,
     kakao_report: report,
   },
 }

@@ -28,15 +28,18 @@ import {
   addOne,
   afterSave,
   claim,
+  claimSend,
   claimTalk,
   listDayPeople,
   listKakaoDue,
   listKakaoLog,
+  listSends,
   loadKakao,
   report,
   saveKakaoBody,
   saveKakaoSettings,
   saveKakaoTemplate,
+  sentToday,
   skip,
   tickKakao,
 } from '@/lib/storage/kakao'
@@ -480,6 +483,44 @@ describe('AC-14005.3 카톡알림은 보내지 않고 예시로 끝난다', () =
     expect(await report(due.msg.id, pc, { sent: true, arrived: true, type: 'ATA', code: null })).toBe(true)
     expect(await claim(pc)).toBeNull()
     expect((await listKakaoLog(TODAY, TODAY)).find(({ id }) => id === due.msg.id)).toMatchObject({ state: 'arrived', type: 'ATA' })
+  })
+
+  it('AC-14005.3 · AC-15002.2: 환자에게 보내기를 켜면 명단의 한 분씩 차지해 도착 예시로 끝난다(예약 있음 · 다시 · 첫날 5명 · 밤). 저절로 만든 줄은 기록만 남는다', async () => {
+    const pc = (await loadKakao())!.settings.pcTag!
+    const { appts } = await listDayPeople(TOMORROW)
+    const free = world.patients.map(({ chart }) => chart).filter((chart) => !appts.includes(chart))
+    expect(await claimSend(pc, 'fu', free[0]!, TOMORROW, 'pre')).toEqual({ why: 'off' })
+    expect(await saveKakaoSettings({ mode: 'live' })).toMatchObject({ mode: 'live', liveDay: TODAY })
+
+    const taken = await claimSend(pc, 'fu', free[0]!, TOMORROW, 'pre')
+    if ('why' in taken) throw new Error(taken.why)
+    expect(taken.msg).toMatchObject({ stage: 'send', chart: free[0], name: null, day: TOMORROW })
+    const answer = await kakao({ do: 'patient', id: taken.msg.id, chart: free[0], channel: taken.talk!.channelId, template: taken.solapiId!, vars: [] })
+    expect(answer).toEqual({ do: 'patient', sent: true, arrived: true, type: 'ATA', code: null })
+    expect(await report(taken.msg.id, pc, answer as never)).toBe(true)
+    reload()
+    expect(await listSends([TOMORROW])).toMatchObject([{ chart: free[0], day: TOMORROW, state: 'arrived', src: 'fu' }])
+    expect(await claimSend(pc, 'res', free[0]!, TOMORROW, 'pre')).toEqual({ why: 'again' })
+    expect(await claimSend(pc, 'fu', appts[0]!, TOMORROW, 'pre')).toEqual({ why: 'appt' })
+    await expect(claimSend(pc, 'fu', free[1]!, addDays(TODAY, -3), 'pre')).rejects.toThrow()
+
+    // 못 간 분은 새 번호로 다시 차지하고, 실패는 하루 수에 세지 않는다
+    const lost = await claimSend(pc, 'res', appts[0]!, TOMORROW, 'pre')
+    if ('why' in lost) throw new Error(lost.why)
+    await report(lost.msg.id, pc, { sent: false, arrived: false, type: null, code: 'E-KAKAO-FAILED' })
+    expect(await sentToday()).toBe(1)
+    const again = await claimSend(pc, 'res', appts[0]!, TOMORROW, 'pre')
+    expect('why' in again ? null : again.msg.id).not.toBe(lost.msg.id)
+    for (const chart of free.slice(1, 4)) expect(await claimSend(pc, 'fu', chart, TOMORROW, 'pre')).not.toHaveProperty('why')
+    expect(await sentToday()).toBe(5)
+    expect(await claimSend(pc, 'fu', free[4]!, TOMORROW, 'pre')).toEqual({ why: 'limit' })
+
+    const row = await added({ day: addDays(TODAY, 6) })
+    await afterSave(row.id, true, [])
+    await tickKakao(pc)
+    expect((await listKakaoLog(TODAY, TODAY)).find((msg) => msg.person === 'n:김체험' && msg.stage === 'ok')).toMatchObject({ state: 'rec' })
+    vi.setSystemTime(new Date(`${TODAY}T21:00:00+09:00`))
+    expect(await claimSend(pc, 'fu', free[5]!, TOMORROW, 'pre')).toEqual({ why: 'night' })
   })
 
   it('AC-14005.3: 휴대폰은 가린 번호만 주고, 신환에게 넣은 번호도 가린 글만 남긴다', async () => {

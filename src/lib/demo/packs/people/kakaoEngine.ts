@@ -209,13 +209,13 @@ export function settle(db: DemoDb): void {
   for (const day of [...new Set(dueLines(db).map((msg) => String(msg.due_day)))].sort()) {
     const resumed = settings.resumed_day === day
     const paused = settings.paused_day === day && !resumed
-    const counted = db.rows(MSGS).filter((msg) => msg.due_day === day && COUNTED.has(msg.state)).length
+    const counted = db.rows(MSGS).filter((msg) => msg.due_day === day && msg.stage !== 'send' && COUNTED.has(msg.state)).length
     let left = resumed ? Infinity : paused ? 0 : Math.max(Number(settings.day_limit) - counted, 0)
     if (!paused) {
       if (settings.mode === 'me') db.update(MSGS, (msg) => msg.state === 'wait' && msg.due_day === day && Date.parse(String(msg.due_at)) < now - 2 * HOUR_MS, { state: 'late', done_at: at })
-      if (settings.mode === 'rec' || testsFull) {
+      if (settings.mode !== 'me' || testsFull) {
         const lines = dueLines(db).filter((msg) => msg.due_day === day).slice(0, left)
-        for (const msg of lines) patchMsg(db, msg, { state: 'rec', mode: settings.mode, why: settings.mode === 'me' ? 'me-cap' : null, done_at: msg.due_at })
+        for (const msg of lines) patchMsg(db, msg, { state: 'rec', mode: settings.mode === 'me' ? 'me' : 'rec', why: settings.mode === 'me' ? 'me-cap' : null, done_at: msg.due_at })
         left -= lines.length
       }
     }
