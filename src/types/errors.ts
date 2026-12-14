@@ -2,6 +2,8 @@ export type ErrorCode =
   | 'E-PARSE-COLUMN' | 'E-PARSE-ROW' | 'E-PARSE-EMPTY' | 'E-PARSE-TOO-BIG'
   | 'E-PARSE-RRN' | 'E-PARSE-UNREADABLE' | 'E-ANALYZE-TIMEOUT' | 'E-ANALYZE-FAILED'
   | 'E-AUTH-CALLBACK' | 'E-AUTH-START' | 'E-SIGNUP-FAILED' | 'E-ADMIN-FAILED' | 'E-ADMIN-ROLE' | 'E-PAGE-FAILED'
+  // 가입 승인 목록의 의원 숨기기 · 삭제 · 남은 파일(spec clinic-remove)
+  | 'E-ADMIN-HIDE' | 'E-ADMIN-DELETE' | 'E-ADMIN-FILES'
   // 청구 사전점검 연결(확장·도우미·통로, spec precheck design.md 4-5)
   | 'E-EXT-MISSING' | 'E-HELPER-MISSING' | 'E-HELPER-OLD' | 'E-EXT-OLD' | 'E-BRIDGE-BUSY'
   | 'E-BRIDGE-DISCONNECTED' | 'E-BRIDGE-REJECTED' | 'E-BRIDGE-BAD-REPLY' | 'E-HELPER-BAD-MESSAGE' | 'E-HELPER-UNKNOWN-COMMAND'
@@ -128,5 +130,7 @@ export type ErrorCode =
   // 컨설팅 탭(specs/consulting REQ-13204): 읽기 · 저장 · 지우기 · 개인정보 모양 · 파일 크기 · 붙이기 · 열기와 받기
   | 'E-CONSULT-READ' | 'E-CONSULT-SAVE' | 'E-CONSULT-DELETE' | 'E-CONSULT-PRIVACY'
   | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD' | 'E-CONSULT-AI'
+  // 수입지출 탭(specs/cashbook design.md 4절): 읽기 · 저장(지우기도)
+  | 'E-CASH-READ' | 'E-CASH-SAVE'
 
 export type ErrorInfo = { what: string; fix: string }

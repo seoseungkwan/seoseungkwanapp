@@ -21,6 +21,9 @@ const ALL_CODES = [
   'E-SIGNUP-FAILED',
   'E-ADMIN-FAILED',
   'E-ADMIN-ROLE',
+  'E-ADMIN-HIDE',
+  'E-ADMIN-DELETE',
+  'E-ADMIN-FILES',
   'E-PAGE-FAILED',
   'E-EXT-MISSING',
   'E-HELPER-MISSING',
@@ -268,6 +271,8 @@ const ALL_CODES = [
   'E-CONSULT-FILE',
   'E-CONSULT-DOWNLOAD',
   'E-CONSULT-AI',
+  'E-CASH-READ',
+  'E-CASH-SAVE',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -367,6 +372,21 @@ describe('AC-012.1 인증 오류 문구', () => {
     const info = errorInfo('E-ADMIN-FAILED')
     expect(info.what).toBe('신청 상태를 바꾸지 못했어요')
     expect(info.fix).toContain('다시 눌러 주세요')
+  })
+
+  it('AC-13601.3 · AC-13604.3 · AC-13604.4: 의원 숨기기 · 삭제 · 남은 파일 글(spec clinic-remove 화면 글자 그대로)', () => {
+    expect(errorInfo('E-ADMIN-HIDE')).toEqual({
+      what: '목록에서 숨기거나 다시 보이게 하지 못했어요',
+      fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
+    expect(errorInfo('E-ADMIN-DELETE')).toEqual({
+      what: '의원을 삭제하지 못했어요',
+      fix: '인터넷 연결을 확인하고 [삭제]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
+    expect(errorInfo('E-ADMIN-FILES')).toEqual({
+      what: '계정과 자료는 지웠지만 사진 · 서류 파일이 조금 남았어요',
+      fix: '[남은 파일 지우기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
   })
 
   it('AC-7702.3: E-ADMIN-ROLE은 관리자를 정하거나 빼지 못했다고 알린다(시안 notes.md 글 그대로)', () => {
@@ -2696,5 +2716,17 @@ describe('AC-13204.1 · AC-13204.3 · AC-13204.4 · AC-13204.5 컨설팅 탭 오
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(CONSULT)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// 수입지출 탭(specs/cashbook REQ-13503, design.md 4절). 글 그대로인지는 lib/storage/cashbook.test.ts가 본다
+describe('수입지출 오류 번호(specs/cashbook)', () => {
+  it('AC-13503.3: E-CASH- 번호는 이 둘이고 번호 타입 ErrorCode에도 있다', () => {
+    const codes = ['E-CASH-READ', 'E-CASH-SAVE']
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-CASH-')).sort()).toEqual(codes)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of codes) expect(union).toContain(`'${code}'`)
   })
 })

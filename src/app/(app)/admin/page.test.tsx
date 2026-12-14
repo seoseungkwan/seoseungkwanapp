@@ -30,7 +30,8 @@ const { redirect } = vi.hoisted(() => ({
     throw new Error(`NEXT_REDIRECT ${to}`)
   }),
 }))
-vi.mock('next/navigation', () => ({ redirect }))
+// AdminApplications가 useRouter를 쓴다(clinic-remove AC-13604.6 삭제 뒤 앱 틀 새로 읽기)
+vi.mock('next/navigation', () => ({ redirect, useRouter: () => ({ refresh: vi.fn() }) }))
 // 목록은 브라우저(AdminApplications)가 읽는다. 여기서는 Supabase에 닿지 않는지 본다
 const { supabaseBrowser } = vi.hoisted(() => ({ supabaseBrowser: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser }))

@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -7,23 +8,29 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
+import { deleteHospital, listHidden, removeHospitalFiles, setHidden } from '@/lib/auth/adminRemove'
 import { listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
-import { listViewHospitals, setHospitalRegion, startAdminView, type ViewHospital } from '@/lib/auth/adminView'
+import { listViewHospitals, setHospitalRegion, startAdminView, stopAdminView, type ViewHospital } from '@/lib/auth/adminView'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
 import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import { setViewKey } from '@/lib/supabase/viewKey'
+import { dropViewKey, readViewKey, setViewKey } from '@/lib/supabase/viewKey'
 import { AdminNav } from './AdminNav'
+import { DeleteClinicDialog } from './DeleteClinicDialog'
 import { MemoAutoTds, sortRows, type MemoSortDir } from './MemoAutoCells'
 import { FillSelect, selectBox, UploadState } from './UploadCells'
 import {
   adminBadgeOf,
   adminDoneMessage,
   adminRoleOf,
+  amOwner,
   appliedOn,
+  canRemove,
   countByTab,
+  deletedMessage,
   doneMessage,
   EMPTY,
+  hiddenDoneMessage,
   isMine,
   phoneText,
   REGION_CHOICES,
@@ -33,6 +40,7 @@ import {
   TABS,
   viewTitle,
   withAdmin,
+  withHidden,
   withRegion,
   withStatus,
   type Tab,
@@ -50,11 +58,13 @@ import {
 // '승인' 탭의 메모 설정 칸 셋 · 차례 · 안내 줄 · [보기]는 memo-auto(REQ-10714, design.md 11-5, 시안 docs/mockups/memo-auto ?s=admin): 숫자는
 // admin_memo_auto_list()로 함께 읽고(못 읽으면 세 칸 '—' · 지금 차례, 화면 오류 없음), 줄은 이번 달 고친 메모 높은 차례가 기본이다.
 // [보기]는 이름 단추와 같은 보기 시작 뒤 그 의원 설정 › 병원 문구 › 저절로 바뀐 것(/settings?ptab=auto)을 연다.
+// [숨기기] · [다시 보이기] · [삭제]와 표 아래 '숨긴 의원' 단추는 clinic-remove(REQ-13601 · REQ-13604): 숨기기는 이 목록에서만, 삭제는 주 관리자만.
+// 숨긴 목록만은 못 읽어도 화면을 멈추지 않고 모두 보인다. 시안 없이 지금 단추 · 확인 창 모양을 그대로 썼다(사용자 "바로 배포까지해")
 // 앱 틀(위쪽 띠·탭 띠·<main>)은 (app)/layout의 AppShell이 준다
 
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함) + admin-view 한 문장(시안 T.adminIntro)
 const INTRO =
-  '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.'
+  '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요. 숨기기는 이 목록에서만 안 보이게 해요. 삭제는 주 관리자만 할 수 있어요.'
 // 지역 모름 고르기 상자의 마우스 글(admin-view design.md '화면 글자')
 const REGION_UNKNOWN_TIP = '병원 정보에 주소가 없어 지역을 몰라요. 골라 주세요.'
 // '승인' 탭 표 위 안내 줄(admin-view design.md '화면 글자' 2차, 시안 T.autoNoteB · T.autoNote)
@@ -96,8 +106,8 @@ const CONFIRM: Record<ConfirmKind, { title: string; body: string; confirmLabel: 
 
 // 실패 카드 번호: 가입 상태 바꾸기(승인·거절·되돌리기)는 E-ADMIN-FAILED, 관리자 정하기·빼기는 E-ADMIN-ROLE(multi-admin 기본값 11),
 // 다른 의원 보기 시작은 E-VIEW-START, 지역 고치기는 E-REGION-SAVE(admin-view AC-8012.1·AC-8012.2), 채울 기간 바꾸기는 E-AUTO-MONTHS(AC-8022.3).
-// 모두 같은 자리(탭 줄과 표 사이)
-type FailCode = 'E-ADMIN-FAILED' | 'E-ADMIN-ROLE' | 'E-VIEW-START' | 'E-REGION-SAVE' | 'E-AUTO-MONTHS'
+// 숨기기 · 다시 보이기는 E-ADMIN-HIDE, 삭제는 E-ADMIN-DELETE(clinic-remove). 모두 같은 자리(탭 줄과 표 사이)
+type FailCode = 'E-ADMIN-FAILED' | 'E-ADMIN-ROLE' | 'E-VIEW-START' | 'E-REGION-SAVE' | 'E-AUTO-MONTHS' | 'E-ADMIN-HIDE' | 'E-ADMIN-DELETE'
 
 // 화면 안 탭: 40px·body(휴대폰 44px), 탭 줄 아래 1px line. 첫 탭은 왼쪽 12px을 당겨 글자를 제목 끝에 맞춘다.
 // 키보드 초점은 탭 안쪽 2px accent 고리
@@ -152,23 +162,24 @@ const regionSelect = selectBox
 // 빈 탭 안내: 제목과 설명을 따로 줄로(목업 <p> 둘). 두 줄이라 위아래 여백을 둔다
 const emptyClass = `${ds.table.emptyRow} py-3 max-md:block max-md:h-auto max-md:px-4`
 // PC 칸 폭은 정해 둔다(table-fixed): 줄이 다른 탭으로 옮겨 가거나 탭이 비어도 칸 자리가 움직이지 않는다.
-// 신청일 120px, EMR 112px('그 밖의 EMR'이 칸 여백 빼고도 들어간다), 연락처·동작 150px, 의원 이름·신청자 · 이메일은 남은 폭을 반씩.
+// 신청일 120px, EMR 112px('그 밖의 EMR'이 칸 여백 빼고도 들어간다), 연락처 150px, 동작 280px([승인] · [거절] · [숨기기] · [삭제], clinic-remove), 의원 이름·신청자 · 이메일은 남은 폭을 반씩.
 // 글 칸(의원 이름·신청자 · 이메일의 두 줄)은 넘치면 말줄임 + title로 전체 값.
-// 대기·거절 표에는 최소 폭이 없다: 768~1023px(본문 720~975px)에서는 정한 칸을 글자 폭에 맞춰 줄여(신청일 116 · EMR 96 · 연락처 136)
-// 옆으로 밀지 않고도 모든 칸과 [승인]·[거절]이 보인다(768px에서는 의원 이름·이메일 칸이 좁아 여러 줄로 바뀐다). 동작 칸은 그 폭에서도 150px 그대로 —
-// 140px이면 [관리자로 정하기]가 겨우 들어간다(multi-admin 기본값 9, 시안 notes.md '칸 폭'). 동작 칸 머리는 오른쪽(ds.table.th의 왼쪽 정렬을 md:로 덮는다, 휴대폰은 머리가 없다)
+// 대기·거절 표의 최소 폭은 960px: 그보다 좁은 화면(768~1007px)에서는 표만 옆으로 밀린다(동작 칸 단추가 넷이 되어 의원 이름·이메일 칸이 눌리지 않게).
+// 768~1023px에서는 정한 칸을 글자 폭에 맞춰 줄인다(신청일 116 · EMR 96 · 연락처 136). 동작 칸 머리는 오른쪽(ds.table.th의 왼쪽 정렬을 md:로 덮는다, 휴대폰은 머리가 없다)
 const COLUMNS: readonly { label: string; width: string }[] = [
   { label: '신청일', width: 'w-30 max-lg:w-29' },
   { label: '의원 이름', width: '' },
   { label: 'EMR', width: 'w-28 max-lg:w-24' },
   { label: '신청자 · 이메일', width: '' },
   { label: '연락처', width: 'w-37.5 max-lg:w-34' },
-  { label: '동작', width: 'w-37.5 md:text-right' },
+  { label: '동작', width: 'w-70 md:text-right' },
 ]
+const PLAIN_MIN = 'md:min-w-240'
 // '승인' 탭(admin-view 2차 AC-8022.2, 시안 notes.md '2차 모양 결정'): 칸 차례 신청일 · 의원 이름 · 지역 · 채울 기간 · 저절로 올림 · EMR ·
 // 신청자 · 이메일(한 칸) · 연락처 · 동작, 폭 112 · 184 · 108 · 88 · 248 · 60 · (남은 폭) · 132 · 144. 더 좁으면 표만 옆으로 밀린다(그래서 폭마다 다른 칸 폭이 없다).
 // memo-auto AC-10714.1: 동작 앞에 메모 칸 셋 — 메모 설정 상태 192(가장 긴 '메모 적음 · 처음 질문 기다림'이 들어간다) · 이번 달 고친 메모 160(머리 글 +
-// 차례 화살표, '진료 1,240번 중 312번'이 들어간다) · 저절로 바뀐 것 112. 동작은 [보기] + [관리자로 정하기]가 들어가게 224. 표 최소 폭 1776px
+// 차례 화살표, '진료 1,240번 중 312번'이 들어간다) · 저절로 바뀐 것 112. 동작은 [보기] + [관리자로 정하기] + [숨기기] + [삭제]가
+// 들어가게 352(clinic-remove). 표 최소 폭 1904px
 const APPROVED_COLUMNS: readonly { label: string; width: string; num?: true }[] = [
   { label: '신청일', width: 'w-28' },
   { label: '의원 이름', width: 'w-46' },
@@ -181,13 +192,18 @@ const APPROVED_COLUMNS: readonly { label: string; width: string; num?: true }[] 
   { label: '메모 설정 상태', width: 'w-48' },
   { label: MEMO_PCT, width: 'w-40', num: true },
   { label: MEMO_AUTO, width: 'w-28', num: true },
-  { label: '동작', width: 'w-56 md:text-right' },
+  { label: '동작', width: 'w-88 md:text-right' },
 ]
-const APPROVED_MIN = 'md:min-w-444'
+const APPROVED_MIN = 'md:min-w-476'
 // 숫자 칸 머리(시안 th.num): 몸 칸처럼 오른쪽 정렬(ds 머리의 왼쪽 정렬을 바꾼다)
 const thNum = ds.table.th.replace('text-left', 'text-right')
 // '이번 달 고친 메모' 머리 단추(시안 .sortb): 바탕 · 테두리 없는 ink 600 글자 + 아래 화살표 14(낮은 차례면 뒤집음)
 const sortButton = `inline-flex cursor-pointer items-center gap-0.5 rounded-control font-semibold text-ink ${ds.focusRing} disabled:cursor-not-allowed disabled:opacity-40`
+
+// 동작 칸 단추 줄. 휴대폰 폭에서는 단추가 넷이라 줄을 바꾼다
+const actionRow = 'flex justify-end gap-2 max-md:flex-wrap'
+// 줄의 [삭제]: 보조 작은 단추에 글자만 negative(확인 창 [삭제]와 같은 색)
+const deleteSmall = ds.button.secondarySmall.replace('text-ink', 'text-negative')
 
 // 그 병원의 채울 기간: 상태 목록의 months, 목록에 없는 줄(이 화면에서 막 승인한 줄)은 DB 기본값과 같은 2달
 const uploadMonthsOf = (uploads: ReadonlyMap<string, UploadRow>, hospitalId: string) => uploads.get(hospitalId)?.months ?? DEFAULT_FILL_MONTHS
@@ -318,6 +334,7 @@ function ConfirmDialog({
 // top: 제목 묶음 바로 아래·신청 탭 위에 그릴 칸(관리자 화면의 '설치 파일' 칸, helper-download AC-5104.3)
 // bottom: 신청 표 아래에 그릴 칸(관리자 화면의 '본 기록' 칸, admin-view AC-8012.3)
 export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: ReactNode } = {}) {
+  const router = useRouter()
   const [rows, setRows] = useState<Application[] | null>(null) // null = 읽는 중
   // 관리자 표시(admin_hospitals): 신청 목록과 같이 온다 — rows가 null이 아니면 이것도 읽힌 값이다
   const [marks, setMarks] = useState<AdminMark[]>([])
@@ -328,6 +345,12 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   // 메모 설정 저절로 맞추기 목록(admin_memo_auto_list, memo-auto AC-10714): 이것도 같이 온다. 못 읽으면 null(세 칸 '—', AC-10714.6)
   const [memoList, setMemoList] = useState<ReadonlyMap<string, MemoAutoListItem> | null>(null)
   const [memoSort, setMemoSort] = useState<MemoSortDir>('descending')
+  // 숨긴 의원 번호(admin_hidden_hospitals, clinic-remove)와 지금 탭에서 숨긴 줄을 펴 두었는지
+  const [hidden, setHiddenIds] = useState<ReadonlySet<string>>(new Set())
+  const [showHidden, setShowHidden] = useState(false)
+  // 계정은 지웠는데 파일이 남은 의원 번호. 탭을 바꿔도 남는다(다시 지울 곳이 여기뿐이다)
+  const [leftFiles, setLeftFiles] = useState<readonly string[]>([])
+  const [deleting, setDeleting] = useState<Application | null>(null)
   const [loadError, setLoadError] = useState<{ error: unknown } | null>(null)
   const [tab, setTab] = useState<Tab>('pending')
   const [message, setMessage] = useState('')
@@ -349,13 +372,15 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     // 신청 목록·관리자 표시·보기 목록·저절로 올림 상태·메모 설정 목록을 한 번씩 읽고, 다 온 뒤에 탭·표를 그린다(틀린 단추·지역·채울 기간을 잠깐이라도 보이지 않게).
     // 메모 설정 목록만은 못 읽어도 화면을 멈추지 않는다(세 칸 '—', AC-10714.6)
     const memo = readMemoAutoList(supabaseBrowser()).catch(() => null)
-    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo]).then(
-      ([list, adminMarks, viewList, uploadList, memoRows]) => {
+    const hiddenIds = listHidden().catch((): ReadonlySet<string> => new Set()) // 못 읽으면 모두 보인다(AC-13601.5)
+    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds]).then(
+      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList]) => {
         if (!alive) return
         setMarks(adminMarks)
         setViews(viewList)
         setUploads(uploadList)
         setMemoList(memoRows)
+        setHiddenIds(hiddenList)
         setRows(list)
       },
       (error: unknown) => {
@@ -374,6 +399,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     setTab(key)
     setMessage('') // 탭을 바꾸면 완료 줄·오류 카드는 지운다(목업)
     setFailed(null)
+    setShowHidden(false)
   }
 
   // 화면 안 탭 키보드: ←·→(끝에서 돌아감)·Home·End로 옮기며 바로 연다. 지금 탭만 Tab 순서에 든다
@@ -405,7 +431,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     failCode: FailCode,
     origin: HTMLElement | null,
     after: 'tab' | 'origin' = 'tab',
-  ) => {
+  ): Promise<boolean> => {
     setBusy(true)
     try {
       await call()
@@ -413,10 +439,12 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
       setFailed(null)
       setMessage(done)
       focusAfterRef.current = after === 'tab' ? 'tab' : origin
+      return true
     } catch {
       setMessage('')
       setFailed(failCode)
       focusAfterRef.current = origin
+      return false
     } finally {
       setBusy(false)
       setFocusTick((n) => n + 1)
@@ -468,6 +496,54 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
       'origin',
     )
 
+  // 숨기기(true) · 다시 보이기(false)(clinic-remove AC-13601.3 · AC-13601.4): 확인 창 없이 한 번. 실패는 E-ADMIN-HIDE, 줄은 그대로
+  const changeHidden = (row: Application, on: boolean, origin: HTMLElement) =>
+    send(
+      () => setHidden(row.id, on),
+      () => {
+        if (on && hiddenRows.length === 0) setShowHidden(false) // 앞서 펴 둔 채 다 돌아왔으면 접고 숨긴다
+        setHiddenIds((prev) => withHidden(prev, row.id, on))
+      },
+      hiddenDoneMessage(row.name, on),
+      'E-ADMIN-HIDE',
+      origin,
+    )
+
+  // 남은 파일 지우기(AC-13604.4): 못 지운 의원 번호만 남긴다
+  const clearFiles = async (ids: readonly string[]) => {
+    setBusy(true)
+    const left: string[] = []
+    for (const id of ids) if (!(await removeHospitalFiles(id))) left.push(id)
+    setLeftFiles((prev) => [...prev.filter((id) => !ids.includes(id)), ...left])
+    setBusy(false)
+  }
+
+  // 다른 의원을 보는 중이었으면 보기를 끝내고 앱 틀을 새로 읽는다(AC-13604.6): 지운 의원을 보던 줄은 DB에서 함께 사라져
+  // 자료는 내 의원 것인데 띠 · 머리는 지운 의원 이름으로 남기 때문이다. 이 화면이 든 글 · 카드는 그대로다
+  const endView = async () => {
+    if (readViewKey(document.cookie) === null) return
+    await stopAdminView().catch(() => {})
+    dropViewKey()
+    router.refresh()
+  }
+
+  // 삭제(AC-13604.2 · AC-13604.3): 계정 · 자료를 지운 뒤에만 줄을 빼고 파일을 지운다. 실패는 E-ADMIN-DELETE, 파일은 건드리지 않는다
+  const removeClinic = async (row: Application, origin: HTMLElement | null) => {
+    const done = await send(
+      () => deleteHospital(row.id, row.name),
+      () => {
+        setRows((prev) => (prev === null ? prev : prev.filter((r) => r.id !== row.id)))
+        setHiddenIds((prev) => withHidden(prev, row.id, false))
+      },
+      deletedMessage(row.name),
+      'E-ADMIN-DELETE',
+      origin,
+    )
+    if (!done) return
+    await endView()
+    await clearFiles([row.id])
+  }
+
   // 다른 의원 보기(admin-view AC-8012.1): 확인 창 없이 startAdminView → 보기 열쇠 쿠키(setViewKey) → /dashboard를 새로 연다
   // (ViewPicker와 같은 흐름을 이 파일이 스스로 쓴다). 여는 동안 표는 막히고, 실패하면 E-VIEW-START 카드 + 초점은 누른 단추.
   // 동작 칸 [보기](memo-auto AC-10714.5)는 같은 흐름으로 /settings?ptab=auto를 연다
@@ -493,6 +569,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   // [취소]·Esc: 아무것도 하지 않고 누른 줄 단추로 초점을 돌려준다
   const cancelConfirm = useCallback(() => {
     setConfirming(null)
+    setDeleting(null)
     openerRef.current?.focus()
   }, [])
   const confirm = () => {
@@ -503,6 +580,32 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     else void changeAdmin(row, kind === 'add', openerRef.current)
   }
 
+  const askDelete = (row: Application, opener: HTMLButtonElement) => {
+    openerRef.current = opener
+    setDeleting(row)
+  }
+  const confirmDelete = () => {
+    if (deleting === null) return
+    setDeleting(null)
+    void removeClinic(deleting, openerRef.current)
+  }
+
+  // 동작 칸 끝의 [숨기기]/[다시 보이기] · [삭제](clinic-remove). 내 의원 · 주 관리자 의원은 없고, [삭제]는 주 관리자에게만
+  const owner = amOwner(marks)
+  const removeButtons = (row: Application) =>
+    canRemove(marks, row.id) && (
+      <>
+        <button type="button" disabled={busy} onClick={(e) => void changeHidden(row, !hidden.has(row.id), e.currentTarget)} className={ds.button.secondarySmall}>
+          {hidden.has(row.id) ? '다시 보이기' : '숨기기'}
+        </button>
+        {owner && (
+          <button type="button" disabled={busy} onClick={(e) => askDelete(row, e.currentTarget)} className={deleteSmall}>
+            삭제
+          </button>
+        )}
+      </>
+    )
+
   // '승인' 탭 동작 칸(multi-admin AC-7703.3): 내 줄 흐린 글자 `내 계정` · 남이 보는 주 관리자 줄 빈칸(아무도 뺄 수 없다) ·
   // 다른 관리자 [관리자 빼기] · 그 밖 [관리자로 정하기](둘 다 보조 작은 단추). '승인됨' 칩은 없다(탭이 이미 '승인'이다).
   // 볼 수 있는 줄(이름 단추가 있는 줄)은 그 앞에 [보기](보조 작은 단추, memo-auto AC-10714.5)
@@ -510,7 +613,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     const role = adminRoleOf(marks, row.id)
     if (role === 'owner' && !viewable) return null
     return (
-      <div className="flex justify-end gap-2">
+      <div className={actionRow}>
         {viewable && (
           <button type="button" disabled={busy} onClick={(e) => void startView(row, e.currentTarget, MEMO_VIEW_HREF)} className={ds.button.secondarySmall}>
             보기
@@ -528,14 +631,18 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
             {role === 'admin' ? '관리자 빼기' : '관리자로 정하기'}
           </button>
         )}
+        {removeButtons(row)}
       </div>
     )
   }
 
-  const counts = rows === null ? null : countByTab(rows)
+  // 숨긴 줄은 표 · 개수에서 빠지고, 펴면 지금 탭의 숨긴 줄만 맨 아래에 붙는다
+  const counts = rows === null ? null : countByTab(rows.filter((r) => !hidden.has(r.id)))
   const approvedTab = tab === 'approved'
   // '승인' 탭 줄은 이번 달 고친 메모 차례('—'는 맨 아래, AC-10714.3). 다른 탭은 지금 차례(신청일 내림차순)
-  const list = rows === null ? [] : approvedTab ? sortRows(rowsOf(rows, tab), memoList, memoSort) : rowsOf(rows, tab)
+  const all = rows === null ? [] : approvedTab ? sortRows(rowsOf(rows, tab), memoList, memoSort) : rowsOf(rows, tab)
+  const hiddenRows = all.filter((r) => hidden.has(r.id))
+  const list = [...all.filter((r) => !hidden.has(r.id)), ...(showHidden ? hiddenRows : [])]
   const label = TABS.find((t) => t.key === tab)?.label ?? ''
   const columns = approvedTab ? APPROVED_COLUMNS : COLUMNS
   const today = todayInKorea() // 저절로 올림 칸의 채울 기간 첫날을 세는 한국 오늘
@@ -625,12 +732,20 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
             )}
           </p>
           {failed !== null && <ErrorCard code={failed} />}
+          {leftFiles.length > 0 && (
+            <div className="flex flex-col items-start gap-2">
+              <ErrorCard code="E-ADMIN-FILES" />
+              <button type="button" disabled={busy} onClick={() => void clearFiles(leftFiles)} className={ds.button.secondarySmall}>
+                남은 파일 지우기
+              </button>
+            </div>
+          )}
 
           <div role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>
             <div className={`${ds.table.wrap} max-md:-mx-4 max-md:overflow-visible`}>
               <table
                 aria-label={`${label} 신청`}
-                className={`${ds.table.table} border-y border-line bg-surface md:table-fixed max-md:block${approvedTab ? ` ${APPROVED_MIN}` : ''}`}
+                className={`${ds.table.table} border-y border-line bg-surface md:table-fixed max-md:block ${approvedTab ? APPROVED_MIN : PLAIN_MIN}`}
               >
                 <thead className="max-md:hidden">
                   <tr>
@@ -673,12 +788,13 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                       // 내 줄·대기·거절 줄과 목록에 아직 없는 줄(이 화면에서 막 승인함 — 다시 읽으면 생긴다)은 보통 글자
                       const viewable = approved && views.some((v) => v.hospitalId === row.id) && !isMine(views, marks, row.id)
                       const region = approved ? regionOfRow(views, row.id) : null
+                      const dim = hidden.has(row.id) ? ' opacity-60' : '' // 숨긴 줄: 동작 칸만 빼고 흐리게
                       return (
                         <tr key={row.id} className={rowClass}>
-                          <td className={cell.date}>
+                          <td className={`${cell.date}${dim}`}>
                             <span className="tabular-nums text-muted">{appliedOn(row.createdAt)}</span>
                           </td>
-                          <td className={cell.clinic} title={row.name}>
+                          <td className={`${cell.clinic}${dim}`} title={row.name}>
                             {badge === null && !viewable ? (
                               row.name
                             ) : (
@@ -703,7 +819,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             )}
                           </td>
                           {approvedTab && (
-                            <td className={cell.region}>
+                            <td className={`${cell.region}${dim}`}>
                               <select
                                 aria-label={`${row.name} 지역`}
                                 value={region ?? ''}
@@ -721,7 +837,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             </td>
                           )}
                           {approvedTab && (
-                            <td className={cell.fill}>
+                            <td className={`${cell.fill}${dim}`}>
                               <FillSelect
                                 name={row.name}
                                 months={uploadMonthsOf(uploads, row.id)}
@@ -731,12 +847,12 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                             </td>
                           )}
                           {approvedTab && (
-                            <td className={cell.upload}>
+                            <td className={`${cell.upload}${dim}`}>
                               <UploadState row={uploads.get(row.id)} months={uploadMonthsOf(uploads, row.id)} today={today} />
                             </td>
                           )}
-                          <td className={cell.emr}>{EMR_LABEL[row.emr]}</td>
-                          <td className={cell.who}>
+                          <td className={`${cell.emr}${dim}`}>{EMR_LABEL[row.emr]}</td>
+                          <td className={`${cell.who}${dim}`}>
                             <div className="flex min-w-0 flex-col">
                               <span title={row.applicantName} className={whoName}>
                                 {row.applicantName}
@@ -746,16 +862,18 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                               </span>
                             </div>
                           </td>
-                          <td className={cell.phone}>
+                          <td className={`${cell.phone}${dim}`}>
                             {phoneText(row.phone)}
                           </td>
-                          {approvedTab && <MemoAutoTds item={memoList === null ? null : memoList.get(row.id)} today={today} cellClass={cell.memo} />}
+                          {approvedTab && <MemoAutoTds item={memoList === null ? null : memoList.get(row.id)} today={today} cellClass={`${cell.memo}${dim}`} />}
                           <td className={cell.action}>
                             {/* 줄의 상태 칩은 없다(탭이 상태다) */}
-                            {row.status === 'approved' ? (
+                            {hidden.has(row.id) ? (
+                              <div className={actionRow}>{removeButtons(row)}</div>
+                            ) : row.status === 'approved' ? (
                               approvedAction(row, viewable)
                             ) : (
-                              <div className="flex justify-end gap-2">
+                              <div className={actionRow}>
                                 {row.status === 'pending' ? (
                                   <>
                                     <button
@@ -786,6 +904,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                                     되돌리기
                                   </button>
                                 )}
+                                {removeButtons(row)}
                               </div>
                             )}
                           </td>
@@ -796,6 +915,11 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                 </tbody>
               </table>
             </div>
+            {hiddenRows.length > 0 && (
+              <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden((on) => !on)} className={`${ds.button.secondarySmall} mt-3`}>
+                {showHidden ? '숨긴 의원 접기' : `숨긴 의원 ${hiddenRows.length}곳 보기`}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -805,6 +929,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
       {confirming !== null && (
         <ConfirmDialog row={confirming.row} {...CONFIRM[confirming.kind]} onCancel={cancelConfirm} onConfirm={confirm} />
       )}
+      {deleting !== null && <DeleteClinicDialog row={deleting} onCancel={cancelConfirm} onConfirm={confirmDelete} />}
     </div>
   )
 }
