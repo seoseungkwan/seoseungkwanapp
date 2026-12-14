@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isYmd } from './dates'
-import { HOLIDAYS } from './holidays'
+import { HOLIDAY_NAMES, HOLIDAYS } from './holidays'
 
 // 우리나라 공휴일 목록 (stats-insights REQ-6107 AC-6107.1). 음력 명절이 있어 계산 대신 고정 목록이다.
 // 대체공휴일·임시공휴일·선거일을 넣는다. 노동절·제헌절은 2026년부터 공휴일이다
@@ -98,5 +98,27 @@ describe('AC-6107.1 HOLIDAYS', () => {
   it('AC-6107.1: 대체공휴일이 붙지 않는 날(토요일 현충일 다음 월요일·토요일 추석 다음 월요일)은 없다', () => {
     expect(HOLIDAYS).not.toContain('2026-06-08')
     expect(HOLIDAYS).not.toContain('2026-09-28')
+  })
+})
+
+// 예정 인원 달력의 쉬는 날 이름(spec plan-count AC-14907.4)
+describe('AC-14907.4 HOLIDAY_NAMES', () => {
+  it('AC-14907.4: 이름이 있는 날은 공휴일 목록과 차례까지 똑같다', () => {
+    expect(Object.keys(HOLIDAY_NAMES)).toEqual([...HOLIDAYS])
+  })
+
+  it('AC-14907.4: 이름은 빈 글자가 아니고 시안 글자(새해 · 한글날 · 성탄절) 그대로다', () => {
+    for (const [day, name] of Object.entries(HOLIDAY_NAMES)) expect(name?.trim(), day).toBeTruthy()
+    expect([HOLIDAY_NAMES['2027-01-01'], HOLIDAY_NAMES['2026-10-09'], HOLIDAY_NAMES['2026-12-25']]).toEqual(['새해', '한글날', '성탄절'])
+    expect(HOLIDAY_NAMES['2026-12-24']).toBeUndefined()
+  })
+
+  it('AC-14907.4: 목록에 대체공휴일이라고 적힌 날의 이름은 모두 대체공휴일이다', () => {
+    const named = Object.keys(HOLIDAY_NAMES).filter((day) => HOLIDAY_NAMES[day] === '대체공휴일')
+    expect(named).toEqual([
+      '2025-03-03', '2025-05-06', '2025-10-08',
+      '2026-03-02', '2026-05-25', '2026-08-17', '2026-10-05',
+      '2027-02-09', '2027-05-03', '2027-07-19', '2027-08-16', '2027-10-04', '2027-10-11', '2027-12-27',
+    ])
   })
 })
