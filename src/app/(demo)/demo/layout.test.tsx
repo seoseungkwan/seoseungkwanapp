@@ -23,6 +23,7 @@ const page = <p>본문</p>
 const gateOf = () => DemoLayout({ children: page })
 
 beforeEach(() => {
+  readTabAccessRows.mockReset()
   currentMe.mockResolvedValue({
     email: DEMO_EMAIL,
     isAdmin: false,
@@ -53,10 +54,10 @@ describe('AC-14002.1: 로그인한 원장과 같은 앱 틀', () => {
 })
 
 describe('AC-14002.2: 원장이 쓰는 탭이 모두 보인다', () => {
-  it("AC-14002.2: '관리자만 보는 탭' 설정을 읽지 않고 모두 연다. 탭 띠 열둘이 차례대로이고 관리자 탭(컨설팅 · 입지 분석 · 가입 승인)은 없다", () => {
+  it("AC-14002.2: '관리자만 보는 탭' 설정을 읽지 않고 모두 연다. 탭 띠 열셋이 차례대로이고 관리자 탭(컨설팅 · 입지 분석 · 가입 승인)은 없다", () => {
     const html = renderToStaticMarkup(<>{gateOf().props.children}</>)
     const tabs = [...html.matchAll(/data-label="([^"]+)"/g)].map(([, label]) => label).filter((label) => label !== '더보기')
-    expect(tabs).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '공지사항'])
+    expect(tabs).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항'])
     for (const label of ['컨설팅', '입지 분석', '가입 승인']) expect(html).not.toContain(label)
     expect(readTabAccessRows).not.toHaveBeenCalled()
     expect(gateOf().props.children.props.hiddenTabs).toEqual([])

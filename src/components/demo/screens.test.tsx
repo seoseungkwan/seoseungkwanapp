@@ -28,6 +28,7 @@ const { me, notFound } = vi.hoisted(() => ({
 }))
 vi.mock('@/app/(app)/currentMe.server', () => ({ currentMe: me, currentView: async () => null }))
 vi.mock('@/lib/auth/guard.server', () => ({ guardPage: me }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut: vi.fn() } }) }))
 vi.mock('next/navigation', () => ({ notFound, redirect: vi.fn(), usePathname: () => '/staff', useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 
 /** 체험 병원의 원장(승인됨 · 관리자 아님)으로 로그인한 사람 */
