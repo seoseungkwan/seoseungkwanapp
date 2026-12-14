@@ -69,7 +69,7 @@ describe('AC-14001.3: 체험용 나무는 서버에서 세션 · DB를 읽지 �
   const sources = readdirSync(ROOT, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !/\.test\./.test(name))
 
   it('AC-14001.3: app/(demo)의 파일이 문지기 · 세션 · 저장소 · 쿠키 · 서버 전용 파일을 가져오지 않는다', () => {
-    expect(sources.length).toBe(3)
+    expect(sources.map((name) => name.replaceAll('\\', '/')).sort()).toEqual(['demo/[...path]/page.tsx', 'demo/layout.tsx', 'demo/loading.tsx', 'demo/not-found.tsx'])
     for (const name of sources) {
       const source = readFileSync(join(ROOT, name), 'utf8')
       const from = [...source.matchAll(/(?:from |import\()'([^']+)'/g)].map(([, path]) => path)

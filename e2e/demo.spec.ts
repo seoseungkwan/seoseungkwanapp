@@ -1,6 +1,7 @@
 // 체험판을 진짜 브라우저로 걷는다(specs/demo TASK-10). 로그인 계정이 필요 없다 — 로그인 화면의 단추만 누른다.
 // 혼자 돌리기: NEXT_PUBLIC_SUPABASE_URL=https://demo.invalid NEXT_PUBLIC_SUPABASE_ANON_KEY=demo 로 next build 뒤 npx playwright test e2e/demo.spec.ts
 import { spawn, type ChildProcess } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { DEMO_TITLES } from '../src/components/demo/paths'
 
@@ -75,6 +76,20 @@ test('AC-14008.1 · AC-14003.2: 모든 화면이 오류 없이 열리고 바깥�
   expect(seen).toEqual({ out: [], errors: [] })
 })
 
+test('AC-14005.1: 통계 보고서를 HTML로 받으면 열어 볼 수 있는 한 장이 나온다', async ({ page }) => {
+  await start(page)
+  test.setTimeout(120_000)
+  await page.goto('/stats')
+  await settle(page)
+  await page.getByRole('tab', { name: /^보고/ }).click()
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.getByRole('button', { name: 'HTML로 받기' }).first().click()])
+  const html = await readFile(await file.path(), 'utf8')
+  expect(file.suggestedFilename()).toMatch(/\.html$/)
+  // 보는 프로그램(board-viewer.js)이 통째로 들어 있다. 없는 화면의 HTML이 끼어들면 <html>이 둘이 된다
+  expect(html.match(/<html/g)).toHaveLength(1)
+  expect(html.length).toBeGreaterThan(400_000)
+})
+
 test('AC-14003.7: 다른 창에서 로그인해 체험 쿠키가 없어지면, 체험 창은 다음 이동 때 새로 열린다', async ({ page, context }) => {
   await start(page)
   await settle(page)
@@ -86,10 +101,13 @@ test('AC-14003.7: 다른 창에서 로그인해 체험 쿠키가 없어지면, �
 
 test('AC-14003.8: 로그인 화면에서 화면 안 이동으로 넘어온 문서에는 체험을 얹지 않고 새로 연다', async ({ page, context }) => {
   await page.goto('/login')
+  // 이 창은 로그인 화면 문서 그대로인데, 다른 창에서 체험을 시작한 것과 같다
   await page.evaluate(() => Object.assign(window, { before: true }))
   await context.addCookies([{ name: 'ssk_demo', value: '1', url: APP_ORIGIN, secure: true, sameSite: 'Lax' }])
-  await page.goto('/dashboard')
+  // 주소를 새로 여는 것이 아니라 Next의 화면 안 이동이다(앱의 <Link>와 같은 길)
+  await page.evaluate(() => (window as unknown as { next: { router: { push(path: string): void } } }).next.router.push('/dashboard'))
   await expect(page.getByText('샘플정형외과의원 · 체험판').first()).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/dashboard')
   expect(await page.evaluate(() => 'before' in window)).toBe(false)
 })
 

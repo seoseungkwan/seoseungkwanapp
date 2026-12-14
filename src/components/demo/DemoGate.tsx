@@ -39,14 +39,19 @@ function watchCookie(): () => void {
     if (document.visibilityState !== 'visible' || Date.now() - leftAt < LEAVING_MS) return
     if (!readDemo(document.cookie)) window.location.reload()
   }
+  // 나갔던 창이 [뒤로]로 되살아났다 → 나가는 중이 아니다
+  const back = (event: PageTransitionEvent) => {
+    if (event.persisted) leftAt = -Infinity
+    check()
+  }
   window.addEventListener('beforeunload', leaving)
   window.addEventListener('focus', check)
-  window.addEventListener('pageshow', check)
+  window.addEventListener('pageshow', back)
   document.addEventListener('visibilitychange', check)
   return () => {
     window.removeEventListener('beforeunload', leaving)
     window.removeEventListener('focus', check)
-    window.removeEventListener('pageshow', check)
+    window.removeEventListener('pageshow', back)
     document.removeEventListener('visibilitychange', check)
   }
 }

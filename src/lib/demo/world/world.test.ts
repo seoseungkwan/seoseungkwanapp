@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { HOLIDAYS } from '@/lib/analytics/holidays'
 import { addDays, addMonths, addMonthsToDay, diffDays, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { createMemoEngine, ourClinicPhrases } from '@/lib/precheck/memo'
-import dxFlags from '@/lib/precheck/data/dxFlags.json'
 import type { LineHint, Visit } from '@/types/precheck'
+import { loadTables } from '@/workers/precheck/tables'
 import type { DemoVisit, DemoWorld } from '../types'
 import { DEMO_CODES, DEMO_NOW, makeWorld, sumByCode, sumByDoctor, sumVisits, visitsIn, worldMonths } from './index'
 
@@ -198,7 +198,7 @@ describe('AC-14006.2 그럴듯한 의원', () => {
     expect(n('3')).toBeGreaterThan(300)
   })
 
-  it('AC-14006.2: 도수 · 체외충격파 · 물리치료 · 자동차보험이 있고, 처방과 상병은 웹앱이 아는 것이다', () => {
+  it('AC-14006.2: 도수 · 체외충격파 · 물리치료 · 자동차보험이 있고, 처방과 상병은 웹앱이 아는 것이다', async () => {
     const codes = sumByCode(all)
     const known = new Map(DEMO_CODES.map((c) => [c.code, c]))
     for (const c of codes) expect([c.code, known.get(c.code)?.name]).toEqual([c.code, c.name])
@@ -208,6 +208,9 @@ describe('AC-14006.2 그럴듯한 의원', () => {
     const auto = all.filter((v) => w.patient(v.chart)!.insurance === '자동차보험').length / all.length
     expect(auto).toBeGreaterThan(0.01)
     expect(auto).toBeLessThan(0.09)
+    const tables = await loadTables()
+    if (!tables.ok) throw new Error(tables.code)
+    const { dxFlags } = tables.value
     const incomplete = new Set<string>(dxFlags.I)
     const notMain = new Set<string>(dxFlags.N)
     const dx = new Map(all.flatMap((v) => v.dx.map((d) => [`${d.code}${d.main}`, d] as const)))

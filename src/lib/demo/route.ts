@@ -16,8 +16,10 @@ export type DemoRoute =
   | { kind: 'drop' }
 
 // 로그인한 사람이 받던 public/의 공개 파일 가운데 middleware를 거치는 것(그림 · 영상은 matcher가 처음부터 거른다). 비밀값 · 자료가 없다.
+// /board-viewer.js는 빌드할 때 생기는 파일로, 통계 보고서 [HTML로 받기]가 읽는다.
 // 관리자 화면(/location)의 파일은 넣지 않는다. public/과 다르면 route.test.ts가 떨어진다
 export const DEMO_STATIC_FILES: readonly string[] = [
+  '/board-viewer.js',
   '/contacts/contacts-template.xlsx',
   '/staff/staff-template.xlsx',
   '/poster/fonts/OFL.txt',

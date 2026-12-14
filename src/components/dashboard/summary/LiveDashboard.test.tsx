@@ -1017,7 +1017,9 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
   it('AC-13704.3: 대시보드 날 줄(dash_days)을 읽는 곳은 LiveDashboard 하나다 — 통계 · 컨설팅 · 의원 비교 · MediAi · 저절로 올리기는 부르지 않는다', () => {
     const uses = /\bwithDashDays\b|dash_days|storage\/dashDays/
     const users = appFiles('src').filter((f) => uses.test(code(read(join(ROOT, f)))))
-    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, 'src/lib/storage/dashDays.ts'])
+    // 체험판(specs/demo)의 둘은 읽는 곳이 아니라 이 표를 흉내 내는 쪽이다(지어낸 줄 · 저장 규칙)
+    const demo = ['src/lib/demo/packs/stats/index.ts', 'src/lib/demo/packs/stats/tables.ts']
+    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts'])
   })
 
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {

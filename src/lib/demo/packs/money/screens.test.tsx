@@ -209,7 +209,7 @@ describe('ERP 마감', () => {
     return make
   }
 
-  it('AC-14005.1 · AC-14005.3 · AC-14006.3: 목록을 만들고 [ERP 열기]까지 가도 창을 열지 않고 연 것처럼 보인다', async () => {
+  it('AC-14005.1 · AC-14005.3 · AC-14006.3: 목록을 만들고 [ERP 열기]까지 가도 창을 열지 않고, 열리지 않는다고 알린다', async () => {
     const opened = vi.spyOn(window, 'open')
     click(await ready())
     const fill = await screen.findByRole('button', { name: 'ERP에 채우기' })
@@ -219,7 +219,7 @@ describe('ERP 마감', () => {
     noTrouble()
     click(fill)
     click(await screen.findByRole('button', { name: 'ERP 열기' }))
-    expect(await screen.findByText('ERP 창을 열었어요')).toBeTruthy()
+    expect(await screen.findByText('체험판이라 ERP 창은 열리지 않아요')).toBeTruthy()
     expect(opened).not.toHaveBeenCalled()
     noTrouble()
   }, 60_000)

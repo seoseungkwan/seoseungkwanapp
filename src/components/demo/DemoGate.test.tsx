@@ -150,6 +150,17 @@ describe('AC-14003.7: 체험 쿠키가 없어진 창으로 돌아오면 새로 �
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('AC-14001.5: 로그아웃해 나간 직후 [뒤로]를 눌러 이 창이 되살아나면 바로 새로 연다', async () => {
+    look('visible')
+    await openDemo()
+    cookies('')
+    window.dispatchEvent(new Event('beforeunload'))
+    window.dispatchEvent(new Event('focus'))
+    expect(reload).not.toHaveBeenCalled() // 나가는 중에는 끼어들지 않는다
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-14003.7: 창을 떠날 때(안 보임)는 새로 열지 않는다', async () => {
     await openDemo()
     cookies('')

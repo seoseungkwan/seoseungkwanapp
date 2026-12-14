@@ -7,8 +7,8 @@ import type { SavedWork } from './saved'
 
 export type Lane = SavedWork['lane']
 export type WarmAsk = { today: string; lanes: Lane[] } | { want: string }
-/** 글은 JSON. 조각째 복사하면 받는 쪽 화면이 멈칫한다 */
-export type WarmReply = { parts: [slot: string, json: string][] }
+/** 글은 JSON. 조각째 복사하면 받는 쪽 화면이 멈칫한다. failed = 세다가 오류가 나서 그만둔다(Worker 안의 오류는 onerror로 저절로 오지 않는다) */
+export type WarmReply = { parts: [slot: string, json: string][] } | { failed: true }
 export type WarmWorker = Pick<Worker, 'postMessage' | 'terminate'> & { onmessage: ((event: MessageEvent<WarmReply>) => void) | null; onerror: ((event: never) => void) | null }
 
 export type Warm = {
@@ -45,7 +45,7 @@ export function createWarm(today: string, make: () => WarmWorker | null = makeWo
     for (const done of waiting.get(slot) ?? []) done()
     waiting.delete(slot)
   }
-  function take(parts: WarmReply['parts']): void {
+  function take(parts: [slot: string, json: string][]): void {
     let asked = false
     for (const [slot, json] of parts) {
       got.set(slot, json)
@@ -72,12 +72,13 @@ export function createWarm(today: string, make: () => WarmWorker | null = makeWo
     const worker = make()
     for (const each of mine) lanes.set(each, worker)
     if (worker === null) return
-    worker.onmessage = ({ data }) => take(data.parts)
-    worker.onerror = () => {
+    const quit = () => {
       for (const each of mine) lanes.set(each, null)
       for (const slot of [...waiting.keys()]) settle(slot)
       worker.terminate()
     }
+    worker.onmessage = ({ data }) => ('failed' in data ? quit() : take(data.parts))
+    worker.onerror = quit
     worker.postMessage({ today, lanes: mine } satisfies WarmAsk)
   }
 
@@ -113,6 +114,11 @@ export async function runWarm(works: readonly SavedWork[], wanted: ReadonlySet<s
     await new Promise((next) => setTimeout(next))
     const first = left.findIndex(({ slots }) => slots.some((slot) => wanted.has(slot)))
     const [work] = left.splice(Math.max(0, first), 1)
-    send({ parts: work!.run().map(([slot, value]) => [slot, JSON.stringify(value)]) })
+    try {
+      send({ parts: work!.run().map(([slot, value]) => [slot, JSON.stringify(value)]) })
+    } catch {
+      send({ failed: true })
+      return
+    }
   }
 }

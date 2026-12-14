@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 import { describe, expect, it } from 'vitest'
+import { VIEWER_URL } from '@/components/stats/board/export/download'
 import { config } from '@/middleware'
 import { clearDemoCookie, DEMO_COOKIE } from './mode'
 import { decideDemo, DEMO_COOKIE_GONE, DEMO_STATIC_FILES, samePath } from './route'
@@ -157,10 +158,12 @@ describe('AC-14001.3 정해 둔 정적 파일', () => {
   const guarded = files.filter((path) => unstable_doesMiddlewareMatch({ config, url: `http://localhost:3000${path}` }))
 
   it('AC-14001.3: 목록은 public/에서 middleware를 거치는 실제 파일과 같다(관리자 화면 /location 아래 파일만 뺌)', () => {
+    // 통계 보고서 [HTML로 받기]가 읽는 파일은 빌드할 때 생긴다(git에 없음) → 빌드하지 않은 폴더에서도 같은 답이 나오게 늘 있는 것으로 본다
+    const all = [...new Set([...guarded, VIEWER_URL])]
     expect(files.length).toBeGreaterThan(100)
-    const admin = guarded.filter((path) => path.startsWith('/location/'))
+    const admin = all.filter((path) => path.startsWith('/location/'))
     expect(admin.length).toBeGreaterThan(0)
-    expect([...DEMO_STATIC_FILES].sort()).toEqual(guarded.filter((path) => !admin.includes(path)).sort())
+    expect([...DEMO_STATIC_FILES].sort()).toEqual(all.filter((path) => !admin.includes(path)).sort())
   })
 
   it.each([...DEMO_STATIC_FILES])('AC-14001.3: 체험 + %s → 그대로 준다(pass)', (path) => {
@@ -169,7 +172,7 @@ describe('AC-14001.3 정해 둔 정적 파일', () => {
 
   it('AC-14001.3: 목록에 /api/ · /demo · 확장자 없는 주소가 없다', () => {
     for (const path of DEMO_STATIC_FILES) {
-      expect(path).toMatch(/^\/(?:contacts|staff|poster)\/[\w./-]+\.[a-z0-9]+$/)
+      if (path !== VIEWER_URL) expect(path).toMatch(/^\/(?:contacts|staff|poster)\/[\w./-]+\.[a-z0-9]+$/)
       expect(path).not.toContain('..')
     }
   })

@@ -263,7 +263,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     const works = ['q7d', 'q30d'].map((name) => ({ lane: 0 as const, name, slots: [`${name}/bit`], run: (): [string, object][] => [[`${name}/bit`, { v: 1, name }]] }))
     const order: string[] = []
     await runWarm(works, new Set(['q30d/bit']), (data) => {
-      order.push(...data.parts.map(([slot]) => slot))
+      if ('parts' in data) order.push(...data.parts.map(([slot]) => slot))
       worker.onmessage!({ data } as MessageEvent)
     })
     expect(order).toEqual(['q30d/bit', 'q7d/bit']) // 화면이 기다리는 것을 먼저
@@ -292,6 +292,19 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     await late
     expect(warm.get('q90d/bit', 0)).toBeUndefined()
     expect(createWarm(TODAY, () => null, tell).get('q30d/bit', 0)).toBeUndefined()
+  })
+
+  it('AC-14006.3 세다가 오류가 나도 기다리는 화면이 멈추지 않는다: 알려 오면 그 자리에서 센다', async () => {
+    const worker: WarmWorker = { onmessage: null, onerror: null, postMessage: vi.fn(), terminate: vi.fn() }
+    const warm = createWarm(TODAY, () => worker, vi.fn())
+    const late = warm.when('m01/bit', 0)
+    const broken = { lane: 0 as const, name: 'm01', slots: ['m01/bit'], run: (): [string, object][] => { throw new Error('셀 수 없음') } }
+    const never = vi.fn((): [string, object][] => [])
+    await runWarm([broken, { lane: 0 as const, name: 'm02', slots: ['m02/bit'], run: never }], new Set(), (data) => worker.onmessage!({ data } as MessageEvent))
+    await late
+    expect(warm.get('m01/bit', 0)).toBeUndefined()
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    expect(never).not.toHaveBeenCalled()
   })
 
   it('AC-14007.1 AI 리포트가 예시 답임을 알리고, 근거 숫자는 통계 표에서 나온다', async () => {

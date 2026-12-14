@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T06:00:49Z",
+  "approved_at": "2026-12-14T06:41:50Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "36a40790a71500817a6c2a6754077de22f90ac184a27f9e4cb5f1ecd3f8c04ba",
+  "spec_sha256": "20a658310057a545ee8f602712319e5043814cde1f0359bef5b83ca8517fc718",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -25,6 +25,8 @@
     "src/components/auth/SignOutButton.tsx",
     "src/components/claim/**",
     "src/components/claim/demoInput.test.tsx",
+    "src/components/common/adminContact.test.ts",
+    "src/components/dashboard/summary/LiveDashboard.test.tsx",
     "src/components/demo/**",
     "src/components/demo/DemoGate.test.tsx",
     "src/components/demo/screens.test.tsx",
