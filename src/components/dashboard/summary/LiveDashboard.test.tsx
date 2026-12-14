@@ -995,6 +995,7 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
       .map((f) => join(dir, f).replace(/\\/g, '/')) // 윈도우의 '\'도 '/'로 견준다
   const isClient = (file: string) => /^\s*['"]use client['"]/.test(read(join(ROOT, file)))
   const LIVE = 'src/components/dashboard/summary/LiveDashboard.tsx'
+  const SAVER = 'src/components/dashboard/live/saveBitDays.ts' // 저장만 하는 곳(spec dash-save REQ-13702)
 
   it("AC-601.14·AC-516.3: 저장 숫자를 읽는 코드는 summary/LiveDashboard.tsx('use client') 하나다 — BitDashboard·브리핑·분석·페이지는 통계 저장을 부르지 않는다", () => {
     const files = [...appFiles('src/components/dashboard'), ...appFiles('src/app/(app)/dashboard')]
@@ -1002,9 +1003,17 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
     expect(files).toContain('src/components/dashboard/live/BitDashboard.tsx')
     // 값으로 불러오거나 부르는 곳만 센다(source.ts의 `import type`·`typeof readDays`는 모양만 빌린다)
     const reads = /^import\s+(?!type\b)[^;]*from\s+['"]@\/lib\/storage\/stats['"]|\breadDays\s*\(|stats_days/m
-    const readers = files.filter((f) => reads.test(code(read(join(ROOT, f)))))
+    const readers = files.filter((f) => f !== SAVER && reads.test(code(read(join(ROOT, f)))))
     expect(readers).toEqual([LIVE])
     expect(isClient(LIVE)).toBe(true)
+  })
+
+  it('AC-13702.1: 날 줄을 저장하는 코드는 live/saveBitDays.ts 하나이고, 거기서는 화면에 그릴 저장 숫자(readDays)를 읽지 않는다', () => {
+    const files = [...appFiles('src/components/dashboard'), ...appFiles('src/app/(app)/dashboard')]
+    expect(files.filter((f) => /\bsaveStats\b/.test(code(read(join(ROOT, f)))))).toEqual([SAVER])
+    const text = code(read(join(ROOT, SAVER)))
+    expect(text).toMatch(/^import \{ saveStats \} from '@\/lib\/storage\/stats'$/m)
+    expect(text).not.toMatch(/\breadDays\b|lib\/supabase|\bfetch\s*\(|localStorage|sessionStorage|indexedDB|console\./)
   })
 
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {

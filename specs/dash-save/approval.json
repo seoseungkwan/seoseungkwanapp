@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dash-save",
-  "approved_at": "2026-12-14T01:30:44Z",
+  "approved_at": "2026-12-14T01:38:02Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "822b0b9962b3e39c47033322fa1e95e064c15d1462f6946e2658e1069423dee9",
+  "spec_sha256": "74ad93300156825517ab66421f3b26d2a3013c7375b82421097cc4dc76eb436c",
   "scope": [
     "src/components/autoUpload/runUpload.ts",
     "src/components/dashboard/live/BitDashboard.test.tsx",
@@ -13,6 +13,7 @@
     "src/components/dashboard/live/readBitDays.ts",
     "src/components/dashboard/live/saveBitDays.test.ts",
     "src/components/dashboard/live/saveBitDays.ts",
+    "src/components/dashboard/summary/LiveDashboard.test.tsx",
     "src/components/dashboard/summary/LiveDashboard.tsx",
     "src/lib/autoUpload/bitMark.test.ts",
     "src/lib/autoUpload/bitMark.ts",

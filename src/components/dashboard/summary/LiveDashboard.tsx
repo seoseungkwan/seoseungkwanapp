@@ -19,7 +19,7 @@ import { toSummarySource, type OlderDays, type SummarySource } from './source'
 // 대시보드가 저장 숫자를 먼저 읽어 BitDashboard에 넘김 (bit-dashboard AC-601.14·AC-601.19, stats AC-516.1·AC-516.3, design.md '### 화면').
 // 저장 숫자(오늘 − LOOKBACK_DAYS ~ 오늘)를 읽는 곳은 여기 한 곳이고, 연결 전·뒤 모양은 BitDashboard가 고른다.
 // 읽기가 끝나거나 한도가 지나기 전에는 뼈대(DashboardSkeleton)이고 BitDashboard(비트 읽기)를 아직 놓지 않는다. 연결 전 화면이 아니다(dashboard-ux AC-2701.1).
-// 읽은 숫자는 화면 상태에만 둔다. 이 읽기는 받아 오기만 하고 비트 숫자를 보내지 않는다(AC-601.9 밖, 2026-11-06 사용자 결정)
+// 읽은 숫자는 화면 상태에만 둔다. 이 읽기는 받아 오기만 한다. 비트에서 읽은 날 줄을 저장하는 곳은 BitDashboard의 saveBitDays 하나다(spec dash-save REQ-13702, 2026-12-14 사용자 결정)
 // 통계 탭 묶음(처방 상위, REQ-606)도 여기 한 곳이 화면을 열 때 한 번 읽어 BitDashboard에 넘긴다(AC-606.8). 저장 숫자가 오면 묶음을 기다리지 않고
 // BitDashboard를 놓고, 묶음은 읽는 동안 'pending'으로 넘긴다(처방 상위만 "묶음을 읽는 중", 비트 읽기는 묶음이 끝난 뒤 — AC-2701.2·AC-606.7).
 // [다시 읽기]와 날짜가 바뀔 때는 저장 숫자만 다시 읽고 묶음은 처음 값을 그대로 둔다(AC-606.5, design.md '처방 상위 = 통계 탭 묶음')

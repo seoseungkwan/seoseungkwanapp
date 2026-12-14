@@ -8,6 +8,7 @@ import type { SaveInput } from '@/components/stats/useStatsData'
 import type { BoardAppt } from '@/lib/analytics/board'
 import type { StayCodes } from '@/lib/analytics/board/stays'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { bitMarkFor } from '@/lib/autoUpload/bitMark'
 import { marksOfResult, progressOf, revenueSaved, snapKeySaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
 import { fillRange } from '@/lib/autoUpload/range'
 import { compareVersions } from '@/lib/bridge/handshake'
@@ -153,13 +154,6 @@ class TaskError extends Error {
 function codeOf(error: unknown): string {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
   return typeof code === 'string' && isErrorCode(code) ? code : NO_CODE
-}
-
-/** 요양기관번호 → SHA-256 16진 64자(번호 글자는 보내지 않는다) */
-async function bitMarkOf(subtle: Pick<SubtleCrypto, 'digest'> | undefined, code: string): Promise<string> {
-  if (subtle === undefined) throw new Error('해시를 셀 수 없음')
-  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(code))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 /** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만),
@@ -403,8 +397,7 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
       if (hello.state !== 'ready') return byScreen ? 'lane-busy' : 'ended'
       const check = await guard(bridge.call('bit.check', {}))
       if (!check.registered || !check.steps.every((step) => step.ok)) return 'ended'
-      const code = check.institutionCode
-      const mark = typeof code === 'string' && code !== '' ? await bitMarkOf(deps.subtle, code) : null
+      const mark = await bitMarkFor(deps.subtle, check.institutionCode)
       if (halted || !(await access.claim(tab, mark))) return byScreen ? 'lane-busy' : 'ended'
     } catch {
       return byScreen ? 'lane-busy' : 'ended'

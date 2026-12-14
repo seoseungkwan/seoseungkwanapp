@@ -17,8 +17,8 @@ Phase 3 — TASK-3
 ## TASK-2: 비트를 읽은 대시보드가 날 줄을 저장
 - REQ: REQ-13702
 - AC: AC-13702.1, AC-13702.2, AC-13702.3, AC-13702.4, AC-13702.5
-- Files: src/lib/autoUpload/bitMark.ts, src/lib/autoUpload/bitMark.test.ts, src/components/autoUpload/runUpload.ts, src/lib/storage/autoUpload.ts, src/lib/storage/autoUpload.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/BitDashboard.tsx, src/components/dashboard/live/BitDashboard.test.tsx, src/components/dashboard/summary/LiveDashboard.tsx
-- Tests: src/lib/autoUpload/bitMark.test.ts, src/lib/storage/autoUpload.test.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/BitDashboard.test.tsx
+- Files: src/lib/autoUpload/bitMark.ts, src/lib/autoUpload/bitMark.test.ts, src/components/autoUpload/runUpload.ts, src/lib/storage/autoUpload.ts, src/lib/storage/autoUpload.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/BitDashboard.tsx, src/components/dashboard/live/BitDashboard.test.tsx, src/components/dashboard/summary/LiveDashboard.tsx, src/components/dashboard/summary/LiveDashboard.test.tsx
+- Tests: src/lib/autoUpload/bitMark.test.ts, src/lib/storage/autoUpload.test.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/BitDashboard.test.tsx, src/components/dashboard/summary/LiveDashboard.test.tsx
 - TDD: required
 
 ## TASK-3: 보는 중 대시보드는 오늘 숫자가 있으면 오늘로 열기

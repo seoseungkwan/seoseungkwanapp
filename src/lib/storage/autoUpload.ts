@@ -94,6 +94,13 @@ export async function claimUpload(tab: string, bitMark: string | null): Promise<
   return data
 }
 
+/** rpc('is_my_bit') 한 번(spec dash-save REQ-13701). 이 표시가 이 병원에 묶인 비트 표시와 같은지 묻기만 한다 — 자리를 잡거나 오류를 적지 않는다 */
+export async function isMyBit(bitMark: string | null): Promise<boolean> {
+  const data = await call((client) => client.rpc('is_my_bit', { p_bit_mark: bitMark }))
+  if (typeof data !== 'boolean') fail()
+  return data
+}
+
 /** rpc('report_auto_upload') 한 번. 잡은 탭이 아니면 DB가 아무것도 바꾸지 않는다. error는 오류 번호만(글·환자 자료 없음) */
 export async function reportUpload(tab: string, report: UploadReport): Promise<void> {
   await call((client) =>
