@@ -18,7 +18,9 @@ public class ViewModeNoticesTests
     {
         var bit = FakeBit.Start(mode);
         ui = new UChartAutomation(bit.Root);
-        bit.WaitForWindows(ui);
+        var seen = bit.WaitForWindows(ui);
+        Assert.True(seen.Counts.TryGetValue(UiFingerprint.VisitsWindow, out var count) && count == 1,
+            "가짜 비트 창이 뜨지 않았다: " + bit.State + " · " + string.Join(", ", seen.Problems));
         return bit;
     }
 

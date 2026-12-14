@@ -209,7 +209,8 @@ static class FakeBitProgram
     /// <summary>창과 칸이 뜰 때까지 기다린다. 뜨지 않으면 마지막 지문을 돌려준다.</summary>
     public FingerprintResult WaitForWindows(UChartAutomation ui, TimeSpan? wait = null)
     {
-        var deadline = DateTime.UtcNow + (wait ?? TimeSpan.FromSeconds(30));
+        // 막 만든 exe를 처음 띄울 때 GitHub 컴퓨터에서 30초를 넘기도 한다(AC-036.2가 늘 30초에서 포기했다)
+        var deadline = DateTime.UtcNow + (wait ?? TimeSpan.FromSeconds(120));
         var last = ui.CheckFingerprint();
         while (!last.Counts.TryGetValue(UiFingerprint.VisitsWindow, out var count) || count != 1 || last.Problems.Contains(UiFingerprint.Process))
         {
@@ -219,6 +220,9 @@ static class FakeBitProgram
         }
         return ui.CheckFingerprint();
     }
+
+    /// <summary>창이 안 떴을 때 남길 글: 가짜 비트가 죽었는지, 떠 있는데 창이 없는지 가른다.</summary>
+    public string State => process.HasExited ? "가짜 비트가 끝남, 코드 " + process.ExitCode : "가짜 비트는 떠 있음";
 
     public void Dispose()
     {
