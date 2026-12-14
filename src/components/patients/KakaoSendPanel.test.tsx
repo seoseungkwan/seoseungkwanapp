@@ -393,6 +393,8 @@ describe('AC-15005.1 확인 창', () => {
     await flush()
     await settled()
     expect(calls).toEqual(['claim 2204', 'ask 2204', 'report id-1 sent'])
+    // 둘째 누름은 아무 일도 하지 않는다: 보낸 기록도 처음과 다 보낸 뒤, 두 번만 읽는다
+    expect(listSends).toHaveBeenCalledTimes(2)
   })
 })
 

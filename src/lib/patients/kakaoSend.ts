@@ -249,10 +249,11 @@ export const warningOf = (src: KakaoSrc): string =>
 
 /** 보낸 수 · 카톡을 안 쓰는 번호 · 비트에 휴대폰이 없음 · 이미 보냈거나 예약이 있음 · 멈춰서 보내지 않은 수 */
 export type SendTally = { sent: number; noTalk: number; noPhone: number; booked: number; left: number }
-export function resultText({ sent, noTalk, noPhone, booked, left }: SendTally, mark: string | null): { head: string; rest: string } {
+/** copy: 그 명단에 [명단 복사]가 있는가(구글 예약 명단에는 없다) */
+export function resultText({ sent, noTalk, noPhone, booked, left }: SendTally, mark: string | null, copy = true): { head: string; rest: string } {
   const rest = [
     sent > 0 && mark !== null && `명단의 ‘${mark}’도 저절로 표시했어요.`,
-    noTalk > 0 && `${noTalk}명은 카톡을 안 쓰는 번호라 못 보냈어요. ${noTalk > 1 ? '그분들은' : '그분은'} [명단 복사]로 문자를 보내 주세요.`,
+    noTalk > 0 && `${noTalk}명은 카톡을 안 쓰는 번호라 못 보냈어요. ${noTalk > 1 ? '그분들은' : '그분은'} ${copy ? '[명단 복사]로 문자를 보내' : '문자로 알려'} 주세요.`,
     noPhone > 0 && `${noPhone}명은 비트에서 휴대폰 번호를 찾지 못해 못 보냈어요.`,
     booked > 0 && `${booked}명은 이미 보냈거나 예약이 있어 보내지 않았어요.`,
     left > 0 && `남은 ${left}명은 보내지 않았어요.`,

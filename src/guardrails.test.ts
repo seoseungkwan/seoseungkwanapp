@@ -1860,6 +1860,17 @@ describe('AC-11320.4 · AC-15006.2 웹 · SQL 소스에 알림톡 글 · 솔라�
     expect(all.filter((file) => file.name.endsWith('.sql')).length).toBeGreaterThan(0)
     expect(all.flatMap((file) => found(file).map((word) => `${file.name}: ${word}`)).sort()).toEqual(LIVE_FILES.map((name) => `${name}: live`))
   })
+
+  it('AC-15006.2: 환자에게 보낼 줄을 차지하는 길은 하나뿐이고, 서버로 가는 칸은 차트번호 · 날 · 문구 · 명단 종류뿐이며 새 화면 파일에 로그 · 저장소 · 바로 부르는 네트워크가 없다', () => {
+    const all = sources('src', /\.tsx?$/)
+    const text = (name: string) => all.find((file) => file.name === name)!.text
+    expect(all.filter((file) => /\bclaimSend\b/.test(file.text)).map((file) => file.name).sort()).toEqual(['src/components/patients/useKakaoSend.ts', 'src/lib/storage/kakao.ts'])
+    expect(all.filter((file) => file.text.includes("'kakao_send_claim'")).map((file) => file.name)).toEqual(['src/lib/storage/kakao.ts'])
+    const sent = /'kakao_send_claim',\s*\{([^}]*)\}/.exec(text('src/lib/storage/kakao.ts'))![1]!
+    expect([...sent.matchAll(/\bp_\w+/g)].map(([name]) => name).sort()).toEqual(['p_chart', 'p_day', 'p_pc', 'p_src', 'p_template']) // p_pc = 보내는 PC의 무작위 표시
+    const files = ['KakaoSendPanel.tsx', 'useKakaoSend.ts', 'rows/KakaoSendRows.tsx', 'rows/KakaoSendConfirm.tsx'].map((name) => `src/components/patients/${name}`)
+    for (const name of [...files, 'src/lib/patients/kakaoSend.ts']) expect(text(name), name).not.toMatch(/\bconsole\b|\bfetch\(|localStorage|sessionStorage|indexedDB|sendBeacon|XMLHttpRequest/)
+  })
 })
 
 // ── AC-9316.2 청구 메모 학습 저장 요청(specs/claim-learn design.md 2절 '학습 모양', TASK-5) ──────────

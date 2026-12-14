@@ -315,6 +315,8 @@ describe('AC-15005.3 결과 글', () => {
     expect(MOCKUP).toContain('도 저절로 표시했어요. 1명은 카톡을 안 쓰는 번호라 못 보냈어요. 그분은 [명단 복사]로 문자를 보내 주세요.')
     expect(resultText(tally({ sent: 2 }), '보냄').rest).toBe('명단의 ‘보냄’도 저절로 표시했어요.')
     expect(resultText(tally({ sent: 2 }), null).rest).toBe('')
+    // 구글 예약 명단에는 [명단 복사]가 없다
+    expect(resultText(tally({ sent: 1, noTalk: 2 }), null, false).rest).toBe('2명은 카톡을 안 쓰는 번호라 못 보냈어요. 그분들은 문자로 알려 주세요.')
   })
 
   it('AC-15005.3 한 명도 못 갔으면 `보낸 분이 없어요.`로 시작하고, 넘어간 분과 남은 분의 수를 적는다', () => {

@@ -259,7 +259,7 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
             <KakaoSendRows src={src} rows={rows} checked={checked} locked={busy} templateName={shortName(choice?.name ?? '')} onCheck={check} onShow={setShown} />
             {result && (
               <div className="mt-3.5 grid gap-3">
-                <ResultLine text={resultText(result, marks && onSent ? MARK_WORD[src] : null)} />
+                <ResultLine text={resultText(result, marks && onSent ? MARK_WORD[src] : null, src !== 'gcal')} />
                 {result.stop === 'off' ? (
                   <p role="alert" className="rounded-control bg-negative-soft px-4 py-3 text-small text-ink-2">
                     {OFF}
