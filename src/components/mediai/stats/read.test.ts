@@ -487,6 +487,16 @@ describe('AC-14702.1: 임신한 환자를 신환으로 읽지 않는다', () => 
   })
 })
 
+describe('AC-14702.1: 붙여 쓴 임신환자도 신환이 아니다', () => {
+  it.each(['지난달 임신환자 몇 명', '임신환자 요일별 몇 명', '임신환자들 요일별 몇 명'])('AC-14702.1: %s', (text) => {
+    expect(asked(text)).toMatchObject({ words: [expect.stringMatching(/^임신/)], heard: [] })
+  })
+  it('AC-14702.1: 신환은 지금처럼 읽는다', () => {
+    expect(asked('신환환자 요일별 몇 명')).toMatchObject({ card: 'c25', words: [] })
+    expect(asked('지난달신환 요일별 몇 명')).toMatchObject({ card: 'c25', words: [] })
+  })
+})
+
 describe('AC-13501.9: 모르는 병원 이름을 통계 말로 보지 않는다', () => {
   /** 이름이 사라졌나: 그 글자가 words에 남지 않고 자기 병원 통계로 읽음 */
   const lost = (text: string, clinic: string) => {

@@ -384,7 +384,7 @@ describe('AC-13401.10: 처음 보는 오타도 고쳐 읽고 무엇으로 보았
 
   it('AC-14702.1: 임신한 환자를 신환으로 읽지 않고 그 말을 짚는다', () => {
     for (const text of ['지난달 임신한 환자 몇 명', '어제 임신한 사람 몇 명 왔어']) expect(owner(text), text).toMatchObject({ kind: 'say', text: expect.stringMatching(/‘임신한/) })
-    for (const text of ['지난달 임신한 환자 몇 명', '지난달 임신한환자 몇 명', '어제 임신한 사람 몇 명 왔어', '어제 임신한 몇 명', '임신한수 지난달']) {
+    for (const text of ['지난달 임신한 환자 몇 명', '지난달 임신한환자 몇 명', '어제 임신한 사람 몇 명 왔어', '어제 임신한 몇 명', '임신한수 지난달', '지난달 임신환자 몇 명']) {
       for (const got of [owner(text), admin(text)]) expect(got?.kind, text).not.toBe('ask')
     }
   })

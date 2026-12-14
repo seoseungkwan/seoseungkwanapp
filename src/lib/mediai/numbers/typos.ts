@@ -52,8 +52,7 @@ const CLINIC_RUN = /^[가-힣]*(?:병원|의원|클리닉|과)(?![가-힣])/
 const COUNTED_SOON = /^(?:은|는|이|가|도|만)?\s?(?:몇\s?(?:건|번|회)|건수|횟수)/
 /** 신환 · 초진 · 재진은 낱말 맨 앞이거나 이 말 · 병원 이름 조각 뒤에 붙었을 때만 고친다. 낱말 속 글자는 다른 말이다(임신한 · 참신한, misread-fix AC-14702.1) */
 const KIND_BEFORE = /(?:^|90일|총|전체|온|의|이?랑|하고|별)$/
-const afterName = (before: string, names: readonly string[]) =>
-  names.some((name) => Array.from({ length: name.length - 1 }, (_, i) => name.slice(0, i + 2)).some((piece) => before.endsWith(piece)))
+const afterName = (before: string, names: readonly string[]) => before.length > 1 && names.some((name) => name.includes(before.slice(-2)))
 const EVERY_BEFORE = /(?:^|[^가-힣])(?:각|모든|전체|우리|저희)\s?$/
 
 /** 자모 하나 차이인 말이 둘 이상이면 무엇을 적었는지 모른다(조진 → 초진 · 재진). 고치지 않는 '그제'도 함께 센다 */

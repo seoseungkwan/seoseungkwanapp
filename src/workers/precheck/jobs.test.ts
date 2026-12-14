@@ -1406,7 +1406,7 @@ describe('clinic-profile 약 역할·연골주사 이름을 점검과 메모에 
   const OTHER_CATALOG: Partial<CatalogCode>[] = [
     { code: 'KK090', name: '관절강내주사', kind: 'procedure', standardCode: 'KK090' },
     { code: 'A15', name: '가상주사', standardCode: '645100741' },
-    { code: 'X7', name: '시노비안', standardCode: '642904921' },
+    { code: 'X7', name: '가상연골약', standardCode: '642904921' },
   ]
   const RULES_MONTH = () =>
     fakeMonth(

@@ -115,7 +115,8 @@ describe('AC-14701.1 ~ .4 분류', () => {
     const past = run.pastOf(run.contextOf(m.visits[0]!)).flatMap((p) => p.lines).filter((l) => l.code !== 'KK090')
     expect(past).toHaveLength(3)
     for (const line of past) expect(KINDS.filter((kind) => line.classes.has(kind)), line.code).toEqual(['hyaluronate_single'])
-    expect(hits(m)).toEqual({ a: [] })
+    // 20mg의 직전 투여는 한 번 맞는 주사라 같은 주기가 아니다(AC-14701.7)
+    expect(hits(m)).toEqual({ a: ['HY-04:확인필요', 'HY-12:알림'] })
   })
 
   it.each(['히알루론산 60mg(20mg/mL)', 'hyaluronate 60mg/3mL', '히알루론산나트륨 60 mg'])('AC-14701.3: 이름이 %s', (name) => {
@@ -185,6 +186,29 @@ describe('AC-14701.5 ~ .8 점검', () => {
       codes,
     )
     expect(hits(m)).toEqual({ w1: [], d4: ['HY-08:알림'] })
+  })
+
+  it('AC-14701.7: 한 번 맞는 주사 뒤 6개월 안에 20mg · 25mg을 새로 시작하면 첫 투여에 HY-04이고, 둘째부터는 주기 중간이다', () => {
+    const FIRST = ['HY-04:확인필요', 'HY-12:알림']
+    const m = month(
+      [
+        { key: 't20d3', codes: ['T20'] },
+        { key: 't25d5', codes: ['T25'] },
+        { key: 't20d13', codes: ['T20'] },
+        { key: 'second', codes: ['T20'] },
+        { key: 'later', codes: ['T20'] },
+      ],
+      [
+        ['t20d3', '2026-10-09', ['S1']],
+        ['t25d5', '2026-10-07', ['S1']],
+        ['t20d13', '2026-09-29', ['S1']],
+        ['second', '2026-09-28', ['S1']],
+        ['second', '2026-10-05', ['T20']],
+        ['later', '2026-04-01', ['S1']],
+      ],
+      codes,
+    )
+    expect(hits(m)).toEqual({ t20d3: FIRST, t25d5: FIRST, t20d13: FIRST, second: [], later: [] })
   })
 
   it('AC-14701.8: 무릎 상병이 있어도 차트 관절이 무릎이 아닌 곳뿐이면 HY-03이다', () => {
