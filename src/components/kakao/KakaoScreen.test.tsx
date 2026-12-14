@@ -67,13 +67,14 @@ const LOADED: KakaoLoaded = { settings: SETTINGS, templates: [...DEFAULT_TEMPLAT
 const refresh = vi.fn(async () => {})
 const setSettings = vi.fn()
 const putTemplate = vi.fn()
+const dropTemplate = vi.fn()
 const look = vi.fn()
 const HELPER: KakaoHelper = { bit: true, talk: true, link: null, phones: null, ask: vi.fn(), look }
 const WORKER = { fake: 'worker' } as unknown as Worker
 
 function given(over: Partial<KakaoData> = {}, settings: Partial<KakaoSettings> = {}) {
   const data = { ...LOADED, settings: { ...SETTINGS, ...settings } }
-  vi.mocked(useKakao).mockReturnValue({ status: 'ready', data, refresh, setSettings, putTemplate, ...over })
+  vi.mocked(useKakao).mockReturnValue({ status: 'ready', data, refresh, setSettings, putTemplate, dropTemplate, ...over })
 }
 const draw = (tab: KakaoTab, { desk = false, logToday }: { desk?: boolean; logToday?: boolean } = {}) =>
   render(
@@ -240,7 +241,7 @@ describe('AC-11301.2 판이 받는 값', () => {
   it('AC-11301.2: 문구 · 설정 — 저장한 값을 화면에 바로 쓰는 길을 받는다', () => {
     const solapi = expect.objectContaining({ who: 'other', status: 'idle', channels: [], templates: [] })
     draw('tmpl')
-    expect(propsOf('TemplatePane')).toEqual({ settings: SETTINGS, templates: LOADED.templates, now: NOW, clinic, solapi, onTemplate: putTemplate, onSettings: setSettings })
+    expect(propsOf('TemplatePane')).toEqual({ settings: SETTINGS, templates: LOADED.templates, now: NOW, clinic, solapi, onTemplate: putTemplate, onDrop: dropTemplate, onSettings: setSettings })
     cleanup()
     draw('set')
     expect(propsOf('SettingsPane')).toEqual({ settings: SETTINGS, clinic, helper: HELPER, solapi, templates: LOADED.templates, tmplHref: '/kakao?s=tmpl', onSettings: setSettings, refresh })

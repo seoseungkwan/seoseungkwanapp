@@ -18,9 +18,15 @@ const NONE = '' // '보내지 않음' → null
 
 const picksOf = (map: KakaoKindMap, kind: string) => (Object.hasOwn(map, kind) ? map[kind]! : { pre: 'pre', day: 'day' })
 
-type Props = { templates: readonly KakaoTemplate[]; settings: KakaoSettings; onSettings(next: KakaoSettings): void }
+type Props = {
+  templates: readonly KakaoTemplate[]
+  settings: KakaoSettings
+  onSettings(next: KakaoSettings): void
+  /** 예약 설정에서 읽은 종류 번호(아래 표에 나오는 것) */
+  onKinds(ids: string[]): void
+}
 
-export function KindWords({ templates, settings, onSettings }: Props) {
+export function KindWords({ templates, settings, onSettings, onKinds }: Props) {
   const [kinds, setKinds] = useState<CalKind[] | 'loading' | 'failed'>('loading')
   /** 아직 저장이 끝나지 않은 고름(화면에 먼저 보인다) */
   const [held, setHeld] = useState<KakaoKindMap | null>(null)
@@ -31,11 +37,13 @@ export function KindWords({ templates, settings, onSettings }: Props) {
   const read = useCallback(async () => {
     setKinds('loading')
     try {
-      setKinds((await loadCalendarSettings(supabaseBrowser())).kinds)
+      const { kinds: found } = await loadCalendarSettings(supabaseBrowser())
+      setKinds(found)
+      onKinds(found.map(({ id }) => id))
     } catch {
       setKinds('failed')
     }
-  }, [])
+  }, [onKinds])
   useEffect(() => void read(), [read])
 
   const map = held ?? settings.kindMap

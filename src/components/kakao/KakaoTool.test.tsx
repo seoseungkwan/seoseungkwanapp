@@ -49,7 +49,7 @@ const LINK: KakaoBridge = { state: 'ready', hello: null, stream: vi.fn() }
 const WORKER = { fake: 'patients worker' } as unknown as KakaoWorkerHandle
 
 const given = (over: Partial<KakaoData> = {}) =>
-  vi.mocked(useKakao).mockReturnValue({ status: 'ready', data: LOADED, refresh, setSettings: vi.fn(), putTemplate: vi.fn(), ...over })
+  vi.mocked(useKakao).mockReturnValue({ status: 'ready', data: LOADED, refresh, setSettings: vi.fn(), putTemplate: vi.fn(), dropTemplate: vi.fn(), ...over })
 const draw = (tab: KakaoTab, logToday?: boolean) => render(<KakaoTool tab={tab} logToday={logToday} link={LINK} worker={WORKER} />)
 const tabs = () =>
   within(screen.getByRole('navigation', { name: '카톡알림 안 메뉴' }))

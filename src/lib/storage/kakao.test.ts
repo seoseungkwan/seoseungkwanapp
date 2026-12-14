@@ -8,6 +8,7 @@ import {
   afterSave,
   claim,
   claimTalk,
+  deleteKakaoTemplate,
   KakaoStorageError,
   linkPc,
   listDayPeople,
@@ -379,6 +380,27 @@ describe('설정 · 문구 저장', () => {
     expect(none).toHaveLength(1)
     for (const [id, body] of [['BAD ID', '글'], ['pre', ''], ['pre', '가'.repeat(1_001)], ['pre', '{주민번호}']] as const) await caught(() => saveKakaoBody(id, body))
     expect(none).toHaveLength(1)
+  })
+
+  it('AC-11328.2 · AC-11328.3: 지우기는 그 문구 하나만 지우고 지웠으면 참이다. 0줄이면 다시 읽어 이미 없으면 참, 아직 있으면(쓰는 중) 거짓이다', async () => {
+    const gone = server([{ id: 'more1' }])
+    expect(await deleteKakaoTemplate('more1')).toBe(true)
+    expect(gone).toHaveLength(1)
+    expect(gone[0]).toMatchObject({ method: 'DELETE', path: 'kakao_templates', query: { id: ['eq.more1'], select: ['id'] } })
+    expect(gone[0]?.body).toBeUndefined()
+    const used = server([], [{ id: 'more1' }])
+    expect(await deleteKakaoTemplate('more1')).toBe(false)
+    expect(used[1]).toMatchObject({ method: 'GET', path: 'kakao_templates', query: { id: ['eq.more1'], select: ['id'] } })
+    server([], [])
+    expect(await deleteKakaoTemplate('more1')).toBe(true) // 다른 PC가 먼저 지움
+  })
+
+  it('AC-11328.2: 번호 꼴이 아니면 보내지 않고, 거부 · 끊김은 실패다', async () => {
+    const sent = server([])
+    for (const id of ['', 'BAD ID', '+']) await caught(() => deleteKakaoTemplate(id))
+    expect(sent).toHaveLength(0)
+    server(DENIED)
+    await caught(() => deleteKakaoTemplate('more1'))
   })
 
   it('AC-11305.3: 이름 · 글 한도, 모르는 칸이 있는 문구는 보내지 않는다', async () => {

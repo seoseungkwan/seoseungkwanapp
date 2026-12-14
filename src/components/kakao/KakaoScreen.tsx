@@ -126,7 +126,7 @@ type LoadedProps = Pick<ViewProps, 'tab' | 'logToday' | 'hrefOf'> & { desk: bool
 
 function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProps) {
   const { settings, templates, due, until, done, usual, now, version } = data
-  const { refresh, setSettings, putTemplate } = kakao
+  const { refresh, setSettings, putTemplate, dropTemplate } = kakao
   const { name, profile } = useClinicProfile()
   const clinic = { name, tel: profile.phone }
   const { look } = helper
@@ -136,7 +136,7 @@ function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProp
   // 보낼 줄의 가린 번호를 비트 PC 도우미에 찾아 달라고 한다(이미 물은 것은 빼고, 비트 PC가 아니면 아무것도 안 함)
   useEffect(() => look(due), [look, due])
 
-  if (tab === 'tmpl') return <TemplatePane settings={settings} templates={templates} now={now} clinic={clinic} solapi={solapi} onTemplate={putTemplate} onSettings={setSettings} />
+  if (tab === 'tmpl') return <TemplatePane settings={settings} templates={templates} now={now} clinic={clinic} solapi={solapi} onTemplate={putTemplate} onDrop={dropTemplate} onSettings={setSettings} />
   if (tab === 'set') return <SettingsPane settings={settings} clinic={clinic} helper={helper} solapi={solapi} templates={templates} tmplHref={hrefOf('tmpl')} onSettings={setSettings} refresh={refresh} />
   return (
     <>

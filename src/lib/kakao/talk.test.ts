@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KakaoTalkLink, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
-import { autoMap, blanksOf, talkValues, talkVars, templateMark, toBody } from './talk'
+import { autoMap, blanksOf, solapiHint, talkValues, talkVars, templateMark, toBody } from './talk'
 import { checkTemplate, fillTemplate, templateValues } from './template'
 
 // 통과한 솔라피 문구와 우리 문구 잇기(spec kakao-alimtalk REQ-11324 · AC-11326.2, design.md 3-8 talk.ts). 글 · 이름 · 번호는 모두 지어낸 값이다
@@ -58,6 +58,43 @@ describe('AC-11324.4 문구 목록 표시', () => {
     expect(templateMark(TEMPLATE, [])).toBe('none')
     for (const state of ['ok', 'reject', 'off'] as const) expect(templateMark(TEMPLATE, [solapi({ state })]), state).toBe('none')
     expect(templateMark(TEMPLATE, [solapi({ name: '다른 안내' })])).toBe('none')
+  })
+})
+
+describe('AC-11324.1 이름이 같은 솔라피 문구 가르기', () => {
+  const visit = solapi({ id: 'A', name: '진료 예정', content: '안녕하세요 #{환자명}님, ○○의원입니다.\n\n진료 예정일을 알려 드립니다.\n\n▶ 예정일: #{예약일시}' })
+  const appt = solapi({ id: 'B', name: ' 진료 예정 ', content: '안녕하세요 #{환자명} 님,\n○○의원입니다.\n\n내원 예정일을 알려 드립니다.\n\n▶ 예약 일시: #{예약일시}' })
+
+  it('AC-11324.1: 이름이 같은 문구가 있으면 서로 다른 첫 줄을 준다. 띄어쓰기 · 줄 바꿈만 다른 인사말은 같은 줄로 본다', () => {
+    const all = [visit, appt, solapi({ id: 'C', name: '다른 안내' })]
+    expect(solapiHint(visit, all)).toBe('진료 예정일을 알려 드립니다.')
+    expect(solapiHint(appt, all)).toBe('내원 예정일을 알려 드립니다.')
+  })
+
+  it('AC-11324.1: 이름이 하나뿐이면 빈 글이다', () => {
+    expect(solapiHint(visit, [visit, solapi({ id: 'C', name: '다른 안내' })])).toBe('')
+    expect(solapiHint(visit, [])).toBe('')
+  })
+
+  it('AC-11324.1: 글이 같으면 제목으로 가르고, 그것도 같으면 빈 글이다. 긴 줄은 30자에서 줄인다', () => {
+    const titled = { ...visit, id: 'D', title: '내원 예정일 안내', sub: '○○의원' }
+    expect(solapiHint(titled, [visit, titled])).toBe('내원 예정일 안내')
+    expect(solapiHint(visit, [visit, titled])).toBe('')
+    const long = { ...visit, id: 'E', content: '가'.repeat(31) }
+    expect(solapiHint(long, [visit, long])).toBe(`${'가'.repeat(30)}…`)
+    expect(solapiHint({ ...long, content: '나'.repeat(30) }, [visit])).toBe('나'.repeat(30))
+  })
+
+  it('AC-11324.1: 줄 바꿈 없이 이어 쓴 글도 문장으로 나눠 서로 다른 문장을 준다(인사말이 길어도 잘린 글이 같아지지 않는다)', () => {
+    const flat = (id: string, day: string) => solapi({ id, name: '진료 예정', content: `안녕하세요 #{환자명}님, 이름이 아주 긴 가나다라정형외과의원입니다. ${day} 예정일을 알려 드립니다. 문의는 031-000-0000` })
+    const [a, b] = [flat('A', '진료'), flat('B', '내원')]
+    expect(solapiHint(a, [a, b])).toBe('진료 예정일을 알려 드립니다.')
+    expect(solapiHint(b, [a, b])).toBe('내원 예정일을 알려 드립니다.')
+  })
+
+  it('AC-11324.1: 셋이 겹치면 나머지 모두와 다른 줄을 준다', () => {
+    const third = { ...visit, id: 'F', content: '내원 예정일을 알려 드립니다.\n진료 예정일을 알려 드립니다.\n주차장은 뒤쪽이에요.' }
+    expect(solapiHint(third, [visit, appt, third])).toBe('주차장은 뒤쪽이에요.')
   })
 })
 

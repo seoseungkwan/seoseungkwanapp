@@ -211,6 +211,23 @@ describe('다시 읽기 (design.md 3-4)', () => {
     expect(result.current.data!.templates.map((t) => t.sort)).toEqual([...result.current.data!.templates.map((t) => t.sort)].sort((a, b) => a - b))
   })
 
+  it('AC-11328.2: 지운 문구는 바로 목록에서 빠지고, 지우기 전에 떠난 읽기가 되살리지 않는다', async () => {
+    const { result } = await setup()
+    const mine = { id: 'mine1', name: '새 문구', body: '안녕하세요', solapiId: null, talk: null, builtin: false, sort: 9 }
+    act(() => result.current.putTemplate(mine))
+    let answer!: (value: Awaited<ReturnType<typeof loadKakao>>) => void
+    vi.mocked(loadKakao).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const reading = result.current.refresh()
+    await settle()
+    act(() => result.current.dropTemplate('mine1'))
+    expect(result.current.data!.templates.map(({ id }) => id)).toEqual(DEFAULT_TEMPLATES.map(({ id }) => id))
+    await act(async () => {
+      answer({ settings: SETTINGS, templates: [...DEFAULT_TEMPLATES, mine] })
+      await reading
+    })
+    expect(result.current.data!.templates.some(({ id }) => id === 'mine1')).toBe(false)
+  })
+
   it('AC-11301.4: 화면을 떠나면 더 읽지 않는다', async () => {
     const hook = await setup()
     hook.unmount()

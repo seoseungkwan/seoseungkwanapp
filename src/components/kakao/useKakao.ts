@@ -44,6 +44,8 @@ export type KakaoData = {
   setSettings(next: KakaoSettings): void
   /** 저장한 문구를 바로 쓴다(고치기 · 더하기) */
   putTemplate(next: KakaoTemplate): void
+  /** 지운 문구를 바로 뺀다 */
+  dropTemplate(id: string): void
 }
 
 const isVisible = () => document.visibilityState !== 'hidden'
@@ -124,6 +126,7 @@ export function useKakao(desk: boolean): KakaoData {
       put((before) => ({ ...before, templates: [...before.templates.filter(({ id }) => id !== next.id), next].sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1)) })),
     [put],
   )
+  const dropTemplate = useCallback((id: string) => put((before) => ({ ...before, templates: before.templates.filter((one) => one.id !== id) })), [put])
 
-  return { status: data === null ? empty : 'ready', data, refresh, setSettings, putTemplate }
+  return { status: data === null ? empty : 'ready', data, refresh, setSettings, putTemplate, dropTemplate }
 }
