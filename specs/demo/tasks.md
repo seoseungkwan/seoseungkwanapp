@@ -91,6 +91,6 @@ Phase 3 — TASK-10
 ## TASK-10: 진짜 브라우저로 모든 탭 확인
 - REQ: REQ-14003, REQ-14008
 - AC: AC-14003.2, AC-14003.3, AC-14003.7, AC-14003.8, AC-14008.1
-- Files: e2e/demo.spec.ts, src/lib/demo/**, src/components/demo/**
+- Files: e2e/demo.spec.ts, src/lib/demo/**, src/components/demo/**, src/app/(demo)/demo/loading.tsx
 - Tests: e2e/demo.spec.ts, src/lib/demo/walk.test.ts
 - TDD: required

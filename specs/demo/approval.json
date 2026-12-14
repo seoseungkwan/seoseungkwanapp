@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "demo",
-  "approved_at": "2026-12-14T03:52:10Z",
+  "approved_at": "2026-12-14T04:55:53Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "f35a835735736cc18df54e0904f03238a38a89114afaeebbb951577a129c99ed",
+  "spec_sha256": "d7fd15fb3601168f68aa0ef8e7174ee11a8b7b5a8b5f0d3df26bd8a231b0e046",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -14,6 +14,7 @@
     "src/app/(demo)/demo/*path*/page.tsx",
     "src/app/(demo)/demo/layout.test.tsx",
     "src/app/(demo)/demo/layout.tsx",
+    "src/app/(demo)/demo/loading.tsx",
     "src/app/(demo)/demo/not-found.tsx",
     "src/app/auth/callback/route.test.ts",
     "src/app/auth/callback/route.ts",
