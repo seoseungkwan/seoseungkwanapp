@@ -1,0 +1,248 @@
+import { addDays, todayInKorea } from '@/lib/analytics/dates'
+import { templateMark } from '@/lib/kakao/talk'
+import { templateValues, type KakaoValues } from '@/lib/kakao/template'
+import { apptLabel, sentDay, stampLabel } from '@/lib/kakao/when'
+import type { KakaoSendLine, KakaoSettings, KakaoSrc, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
+import type { FollowupView, RecallRow, ReservationRow, RevisitGcalRow } from '@/types/patients'
+import { CHART, maskPhone, personKey } from './kakaoPick'
+import { isMobile, revisitSource } from './revisit'
+
+// 환자 탭 명단 넷에서 환자에게 카톡 보내기(spec kakao-fu-send REQ-15004 · 15005, design.md 4 · 7절) [환자 자료 구역]. 순수 함수다.
+// 명단마다 다른 줄을 같은 모양(SendSource)으로 바꾸고, 이미 보낸 것 · 예약 · 고른 문구와 견줘 보낼 수 없는 까닭을 붙인다(sendRows).
+// 서버로 가는 값은 차트번호 · 날 · 문구 id · 명단 종류뿐이다(components/patients/useKakaoSend). 이름은 화면에만 있고 번호는 여기서 가려 전체 번호가 줄에 없다.
+// 여기서 거르는 것은 보기 좋으라고 하는 것이고, 진짜 막는 것은 DB 함수 kakao_send_claim과 도우미다
+
+export type SendTone = 'neutral' | 'positive' | 'negative' | 'warning'
+export type SendWhy = { tone: SendTone; text: string }
+
+/** 명단의 한 줄(같은 분 · 같은 날은 이미 하나). keys = 간 뒤에 표시할 명단 줄 열쇠 */
+export type SendSource = {
+  keys: string[]
+  name: string
+  /** 없으면 빈 글 */
+  chart: string
+  /** 가린 번호. 번호가 없으면 빈 글 */
+  phone: string
+  mobile: boolean
+  day: string
+  /** 예약 시각 HH:MM. 예정일 명단은 빈 글 */
+  time: string
+  /** 구분 · 예약 종류 · 주사 종류 */
+  kind: string
+  /** 원장님이 쓴 말 · 다음 예정일 글 */
+  note: string
+}
+export type SendRow = SendSource & { key: string; why: SendWhy | null }
+
+/** 견줄 것: 그 날들에 이미 보낸 줄 · 그날 산 예약이 있는 차트번호 · 오늘 · 고른 문구가 지난 예정일 안내(late)인가 */
+export type SendSeen = { sends: readonly KakaoSendLine[]; appts: readonly string[]; today: string; late: boolean }
+
+// 서버가 받는 날(kakao_send_claim): 오늘에서 730일 전부터 366일 뒤까지
+const OLDEST_DAYS = 730
+export const FARTHEST_DAYS = 366
+export const KAKAO_PRICE = 13
+
+const LIST_NAME: Record<KakaoSrc, string> = { fu: 'F/U 명단', res: '예약 문자 명단', gcal: '구글 예약 명단', recall: '정기 주사 명단' }
+const FIRST: Record<KakaoSrc, string> = { fu: 'fu', res: 'pre', gcal: 'pre', recall: 'inj' }
+/** 표의 가운데 · 오른쪽 칸 이름(시안) */
+export const COLUMNS: Readonly<Record<KakaoSrc, readonly string[]>> = {
+  fu: ['구분', '원장님이 쓴 말'],
+  res: ['예약 시각'],
+  gcal: ['예약 시각', '종류'],
+  recall: ['종류', '다음 예정일'],
+}
+/** 날 앞의 이름. 정기 주사는 저마다 자기 예정일이라 없다 */
+export const DAY_WORD: Readonly<Record<KakaoSrc, string | null>> = { fu: '오실 날', res: '예약 날짜', gcal: '예약 날짜', recall: null }
+/** 간 분께 저절로 찍는 명단의 표시. 구글 예약 명단에는 표시 칸이 없다 */
+export const MARK_WORD: Readonly<Record<KakaoSrc, '연락함' | '보냄' | null>> = { fu: '연락함', res: '보냄', gcal: null, recall: '보냄' }
+
+const NO_NAME = '이름 없음'
+const joined = (a: string, b: string, by: string) => (b === '' || a.split(by).includes(b) ? a : a === '' ? b : `${a}${by}${b}`)
+const contact = (phone: string) => ({ phone: maskPhone(phone), mobile: isMobile(phone) })
+
+/** 같은 분 · 같은 날을 한 줄로. 예약은 이른 시각이 남는다. 차트번호가 없으면 같은 분인지 모르므로 합치지 않는다 */
+function merged(rows: readonly SendSource[]): SendSource[] {
+  const found = new Map<string, SendSource>()
+  for (const row of rows) {
+    const key = keyOf(row)
+    const first = found.get(key)
+    if (first === undefined) {
+      found.set(key, row)
+      continue
+    }
+    const early = row.time !== '' && (first.time === '' || row.time < first.time) ? row : first
+    found.set(key, { ...early, keys: [...first.keys, ...row.keys], kind: joined(first.kind, row.kind, ', '), note: joined(first.note, row.note, ' / ') })
+  }
+  return [...found.values()]
+}
+
+const personOf = ({ chart, keys }: Pick<SendSource, 'chart' | 'keys'>) => (chart === '' ? `n:${keys[0]}` : `c:${personKey(chart)}`)
+const keyOf = (row: Pick<SendSource, 'chart' | 'keys' | 'day'>) => `${personOf(row)}|${row.day}`
+
+// ── 명단 넷 → 같은 모양 ────────────────────────────────────
+
+/** F/U 명단: 그날 오실 예정(조건부 아님)인 줄. 리비짓 칸 · 시험 칸과 같은 고르기다 */
+export function followupSend(view: Pick<FollowupView, 'rows'>, day: string): SendSource[] {
+  const { rows } = revisitSource('followup', { rows: view.rows, undecided: [] }, day, false)
+  return merged(rows.map(({ key, chart, name, phone, visitKind, note }) => ({ keys: [key], name: name || NO_NAME, chart: chart.trim(), ...contact(phone), day, time: '', kind: visitKind ?? '', note })))
+}
+
+/** 예약 문자 명단: 차트번호는 줄 열쇠 s|차트번호|yyyyMMddHHmm에 있다 */
+export function reservationSend(rows: readonly ReservationRow[], day: string): SendSource[] {
+  return merged(rows.map(({ key, name, phone, time }) => ({ keys: [key], name: name || NO_NAME, chart: (key.split('|')[1] ?? '').trim(), ...contact(phone), day, time, kind: '', note: '' })))
+}
+
+/** 구글 예약 명단 */
+export function gcalSend(rows: readonly RevisitGcalRow[], day: string): SendSource[] {
+  return merged(rows.map(({ key, name, chart, phone, time, items }) => ({ keys: [key], name: name || NO_NAME, chart: chart.trim(), ...contact(phone), day, time, kind: items, note: '' })))
+}
+
+/** 정기 주사 명단: 저마다 자기 다음 예정일이 보낼 날이다 */
+export function recallSendRows(rows: readonly RecallRow[]): SendSource[] {
+  return merged(
+    rows.map(({ key, name, chart, phone, due, label, status }) => ({
+      keys: [key],
+      name: name || NO_NAME,
+      chart: chart.trim(),
+      ...contact(phone),
+      day: due,
+      time: '',
+      kind: label,
+      note: `${apptLabel(due, null)} · ${status}`,
+    })),
+  )
+}
+
+// ── 보낼 수 없는 까닭 ──────────────────────────────────────
+
+/** 이미 보낸 줄 → 까닭. 안 간 것이 분명한 줄(fail)만 다시 고를 수 있다 — 카톡을 안 쓰는 번호는 다시 보내도 같다(DB와 같은 규칙) */
+function sentWhy(line: KakaoSendLine, src: KakaoSrc, today: string): SendWhy | null {
+  if (line.state === 'fail') return line.code === 'E-KAKAO-NOTALK' ? { tone: 'negative', text: '못 보냄 · 카톡을 안 쓰는 번호예요' } : null
+  if ((line.state !== 'sent' && line.state !== 'arrived') || line.doneAt === null) return { tone: 'warning', text: '보냈는지 확인이 안 돼요' }
+  if (line.src === null || line.src === src) return { tone: 'positive', text: `${stampLabel(line.doneAt)} 보냄` }
+  const on = todayInKorea(new Date(line.doneAt))
+  return { tone: 'positive', text: `${on === today ? '오늘' : sentDay(on)} ${LIST_NAME[line.src]}에서 보냄` }
+}
+
+/** 고른 문구로 보낼 수 있는 날인가: 지난 예정일은 late만, 오늘부터는 late가 아닌 것만(DB와 같은 규칙) */
+const fits = (day: string, { today, late }: SendSeen) => day < today === late
+
+function dayWhy(day: string, seen: SendSeen): SendWhy | null {
+  if (day < addDays(seen.today, -OLDEST_DAYS)) return { tone: 'negative', text: '예정일이 2년 넘게 지났어요' }
+  if (day > addDays(seen.today, FARTHEST_DAYS)) return { tone: 'negative', text: '예정일이 1년 넘게 남았어요' }
+  if (fits(day, seen)) return null
+  return seen.late ? { tone: 'neutral', text: '예정일이 아직 안 지났어요' } : { tone: 'warning', text: '예정일이 지났어요 · 지난 예정일 안내로 보내요' }
+}
+
+function noChartWhy(src: KakaoSrc): SendWhy {
+  if (src === 'res') return { tone: 'neutral', text: '비트에 번호가 없어요' }
+  if (src === 'gcal') return { tone: 'neutral', text: '신환 · 비트에 번호가 없어요' }
+  return { tone: 'negative', text: '차트번호가 숫자가 아니에요' }
+}
+
+/** 표의 줄. 같은 분이 여러 날에 있으면(정기 주사) 고른 문구로 보낼 수 있는 이른 날 한 줄만이다 — 한 분께 한 통 */
+export function sendRows(src: KakaoSrc, list: readonly SendSource[], seen: SendSeen): SendRow[] {
+  const people = new Map<string, SendSource>()
+  for (const row of list) {
+    const person = personOf(row)
+    const known = people.get(person)
+    const better = known !== undefined && (fits(row.day, seen) === fits(known.day, seen) ? row.day < known.day : fits(row.day, seen))
+    if (known === undefined || better) people.set(person, row)
+  }
+  const lines = new Map(seen.sends.map((line) => [`c:${personKey(line.chart)}|${line.day}`, line]))
+  const booked = new Set(seen.appts.map(personKey))
+  const whyOf = (row: SendSource): SendWhy | null => {
+    if (row.chart === '') return noChartWhy(src)
+    if (!CHART.test(row.chart)) return { tone: 'negative', text: '차트번호가 숫자가 아니에요' }
+    const line = lines.get(keyOf(row))
+    const sent = line === undefined ? null : sentWhy(line, src, seen.today)
+    if (sent !== null) return sent
+    if (booked.has(personKey(row.chart))) return { tone: 'neutral', text: '구글 예약 명단에 있어요' }
+    if (row.phone === '') return { tone: 'negative', text: '번호를 못 찾았어요' }
+    if (!row.mobile) return { tone: 'negative', text: '휴대폰이 아니에요' }
+    return dayWhy(row.day, seen)
+  }
+  return [...people.values()].map((row) => ({ ...row, key: keyOf(row), why: whyOf(row) }))
+}
+
+// ── 표의 칸 ────────────────────────────────────────────────
+
+/** COLUMNS와 짝인 칸 글 */
+export function cellsOf(src: KakaoSrc, { time, kind, note }: Pick<SendRow, 'time' | 'kind' | 'note'>): string[] {
+  if (src === 'res') return [time]
+  return src === 'gcal' ? [time, kind] : [kind, note]
+}
+export const phoneText = (src: KakaoSrc, phone: string): string => phone || (src === 'res' ? '번호 없음' : '—')
+/** 문구 칸 글: 이름 뒤 ' 안내'를 뺀다 */
+export const shortName = (name: string): string => name.replace(/ 안내$/, '')
+
+// ── 문구 고르기 ────────────────────────────────────────────
+
+export type SendChoice = { id: string; name: string; /** 고를 수 없는 까닭 */ why: string | null }
+
+/** solapi = 솔라피에 있는 문구(못 읽었으면 빈 목록 — 심사 중인지 모른다) */
+export function choices(templates: readonly KakaoTemplate[], src: KakaoSrc, solapi: readonly Pick<SolapiTemplate, 'name' | 'state'>[] = []): SendChoice[] {
+  const whyOf = (template: KakaoTemplate): string | null => {
+    if (template.talk === null || template.solapiId === null) return templateMark(template, solapi) === 'wait' ? '심사 중' : '솔라피 문구를 잇지 않았어요'
+    if (template.id === 'late' && src !== 'recall') return '정기 주사 명단에서만 써요'
+    return src !== 'gcal' && Object.values(template.talk.vars).includes('진료항목') ? '이 명단에 없는 값이 들어가요' : null
+  }
+  return templates.map((template) => ({ id: template.id, name: template.name, why: whyOf(template) }))
+}
+
+/** 처음 문구. 그 문구를 지웠으면 고를 수 있는 첫 문구, 그것도 없으면 null */
+export function firstTemplate(templates: readonly KakaoTemplate[], src: KakaoSrc): string | null {
+  if (templates.some(({ id }) => id === FIRST[src])) return FIRST[src]
+  return choices(templates, src).find(({ why }) => why === null)?.id ?? null
+}
+
+/** 그분 카톡에 들어갈 값. 종류(진료항목)는 구글 예약에만 있다 */
+export function valuesOf(src: KakaoSrc, row: Pick<SendRow, 'name' | 'day' | 'time' | 'kind'>, clinic: { name: string; tel: string | null }): KakaoValues {
+  const clock = /^(\d{2}):(\d{2})$/.exec(row.time)
+  return templateValues({
+    name: row.name,
+    hospital: clinic.name,
+    tel: clinic.tel,
+    day: row.day,
+    start: clock === null ? null : Number(clock[1]) * 60 + Number(clock[2]),
+    kinds: src === 'gcal' ? row.kind : null,
+  })
+}
+
+// ── 단추 · 확인 · 결과 글 ──────────────────────────────────
+
+export const sendButtonText = (count: number): string => (count === 0 ? '보낼 분을 체크해 주세요' : `${count}명에게 카톡 보내기`)
+
+/** 켠 첫날은 5명까지(하루 한도가 더 작으면 그 수). DB가 막는 수와 같은 셈이다 */
+export function limitText(sent: number, { liveDay, dayLimit }: Pick<KakaoSettings, 'liveDay' | 'dayLimit'>, today: string): string {
+  const firstDay = liveDay === null || liveDay >= today
+  return `오늘 ${sent}명 보냄 · ${firstDay ? `첫날이라 ${Math.min(dayLimit, 5)}명까지` : `하루 ${dayLimit}명까지`}`
+}
+
+export type SendConfirm = { title: string; names: string; template: string; price: string; button: string }
+export function confirmOf(src: KakaoSrc, rows: readonly Pick<SendRow, 'name' | 'day'>[], templateName: string): SendConfirm {
+  const count = rows.length
+  const word = DAY_WORD[src]
+  return {
+    title: `${count}명에게 진짜 카톡을 보낼까요?`,
+    names: rows.map(({ name }) => name).join(', '),
+    template: `${templateName} · ${word === null ? '저마다 자기 다음 예정일' : `${word} ${apptLabel(rows[0]!.day, null)}`}`,
+    price: `약 ${(count * KAKAO_PRICE).toLocaleString('en-US')}원 (한 통 ${KAKAO_PRICE}원, 부가세 별도)`,
+    button: `${count}명에게 보내기`,
+  }
+}
+export const warningOf = (src: KakaoSrc): string =>
+  src === 'res' || src === 'gcal' ? '리비짓에도 있는 예약이면 리비짓 예약 안내까지 두 번 받아요.' : '이분들을 리비짓 캘린더에도 올렸다면 리비짓 카톡까지 두 번 받아요.'
+
+/** 보낸 수 · 카톡을 안 쓰는 번호 · 비트에 휴대폰이 없음 · 이미 보냈거나 예약이 있음 · 멈춰서 보내지 않은 수 */
+export type SendTally = { sent: number; noTalk: number; noPhone: number; booked: number; left: number }
+export function resultText({ sent, noTalk, noPhone, booked, left }: SendTally, mark: string | null): { head: string; rest: string } {
+  const rest = [
+    sent > 0 && mark !== null && `명단의 ‘${mark}’도 저절로 표시했어요.`,
+    noTalk > 0 && `${noTalk}명은 카톡을 안 쓰는 번호라 못 보냈어요. ${noTalk > 1 ? '그분들은' : '그분은'} [명단 복사]로 문자를 보내 주세요.`,
+    noPhone > 0 && `${noPhone}명은 비트에서 휴대폰 번호를 찾지 못해 못 보냈어요.`,
+    booked > 0 && `${booked}명은 이미 보냈거나 예약이 있어 보내지 않았어요.`,
+    left > 0 && `남은 ${left}명은 보내지 않았어요.`,
+  ]
+  return { head: sent > 0 ? `${sent}명에게 보냈어요.` : '보낸 분이 없어요.', rest: rest.filter(Boolean).join(' ') }
+}
