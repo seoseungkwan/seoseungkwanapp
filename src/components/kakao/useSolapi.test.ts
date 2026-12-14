@@ -19,7 +19,7 @@ const T2 = template('KA01TP2', B.id)
 
 const ask = vi.fn()
 const talks = (channels: SolapiChannel[], templates: SolapiTemplate[] = [], code: string | null = null) => ({ ok: true, reply: { do: 'talks', code, channels, templates } })
-const helperOf = (patch: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, link: LINK, phones: null, ask, look: vi.fn(), ...patch })
+const helperOf = (patch: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, patient: true, link: LINK, phones: null, ask, look: vi.fn(), ...patch })
 type Props = { helper: KakaoHelper; settings: Pick<KakaoSettings, 'pcTag' | 'channelId'>; open: boolean }
 const onSettings = vi.fn()
 const start = (patch: Partial<Props> = {}) =>

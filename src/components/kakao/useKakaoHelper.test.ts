@@ -344,3 +344,25 @@ describe('AC-11315.4 useKakaoWorker — Worker 하나를 만들고 떠나면 끝
     expect(terminate).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('AC-15003.5 환자에게 보내기는 도우미 0.25.0부터', () => {
+  const PATIENT = { do: 'patient', id: '00000000-0000-4000-8000-000000000a01', chart: '1042', channel: 'KA01PF_fake', template: 'KA01TP_fake', vars: [['이름', '{환자명}']] } as const satisfies KakaoAsk
+
+  it.each([
+    ['0.25.0', true],
+    ['0.26.0', true],
+    ['0.24.0', false],
+  ] as const)('AC-15003.5: 도우미 %s → patient %s', async (version, patient) => {
+    link('ready', version)
+    const { hook } = await setup()
+    expect(hook.result.current).toMatchObject({ bit: true, patient })
+  })
+
+  it('AC-15003.5: 낮은 도우미에는 patient를 묻지 않고 E-HELPER-OLD다', async () => {
+    link('ready', '0.24.0')
+    const { hook } = await setup()
+    stream.mockClear()
+    await act(async () => expect(await hook.result.current.ask({ ...PATIENT, vars: [...PATIENT.vars] })).toEqual({ ok: false, code: 'E-HELPER-OLD' }))
+    expect(stream).not.toHaveBeenCalled()
+  })
+})

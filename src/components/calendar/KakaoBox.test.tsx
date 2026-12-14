@@ -66,6 +66,12 @@ describe('AC-11316.1 카톡 안내 칸', () => {
     expect(screen.getByText('시험 중 · 내 번호로만')).toBeTruthy()
   })
 
+  it("AC-15006.1: 방식 live면 칩이 '기록만'이고 시험 중이라고 하지 않는다(예약에서 저절로 나가는 카톡은 없다)", () => {
+    draw({ mode: 'live' })
+    expect(screen.getByText('기록만')).toBeTruthy()
+    expect(screen.queryByText(/시험 중/)).toBeNull()
+  })
+
   it('AC-11316.1: 체크와 [보내지 않기] · [되돌리기]는 콜백으로 넘긴다. 보내지 않기를 누른 줄은 그렇게 보인다', () => {
     draw({ confirm: false, lines: [LINES[0]!, { ...LINES[1]!, skipped: true }] })
     const check = screen.getByRole<HTMLInputElement>('checkbox')

@@ -58,6 +58,7 @@ function Host({ settings, bit, link, solapi, templates }: HostProps) {
   const helper: KakaoHelper = {
     bit,
     talk: bit,
+    patient: bit,
     link: bit ? state : null,
     phones: null,
     look: vi.fn(),

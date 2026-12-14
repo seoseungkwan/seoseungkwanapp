@@ -6,7 +6,7 @@ import { MOBILE_HELP, mobileOf } from '@/components/kakao/rows/mobile'
 import { useViewing } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
-import { phonesOf, phoneView, STAGE_LABEL, type KakaoPhones } from '@/lib/kakao/view'
+import { MODE_CHIP, phonesOf, phoneView, STAGE_LABEL, type KakaoPhones } from '@/lib/kakao/view'
 import { dueAtOf, dueLabel, isPast } from '@/lib/kakao/when'
 import { afterSave, listKakaoDue, loadKakao } from '@/lib/storage/kakao'
 import type { CalAppt } from '@/types/calendar'
@@ -66,7 +66,7 @@ export function KakaoBox({ mode, to, phone, confirm, lines, onConfirm, onSkip }:
         <span id={id} className="text-small font-semibold text-ink">
           카톡 안내
         </span>
-        <span className={ds.chip.warning}>{mode === 'me' ? '시험 중 · 내 번호로만' : '시험 중 · 기록만'}</span>
+        <span className={ds.chip.warning}>{MODE_CHIP[mode]}</span>
       </div>
       {to === 'input' ? (
         <PhoneField phone={phone} />

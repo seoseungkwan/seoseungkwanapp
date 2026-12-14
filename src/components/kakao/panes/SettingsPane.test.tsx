@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
-import { claim, claimTalk, linkPc, report, saveKakaoSettings, saveKakaoTemplate, type KakaoClaim } from '@/lib/storage/kakao'
+import { claim, claimTalk, lastTestArrived, linkPc, report, saveKakaoSettings, saveKakaoTemplate, type KakaoClaim } from '@/lib/storage/kakao'
 import type { KakaoLinkState, KakaoMsg, KakaoSettings, KakaoTalkLink, KakaoTemplate } from '@/types/kakao'
 import type { KakaoHelper } from '../useKakaoHelper'
 import type { Solapi } from '../useSolapi'
@@ -16,9 +16,10 @@ import { sendAsk } from './settings/model'
 // 안 탭 '설정'(spec kakao-alimtalk REQ-11307 · AC-11308.3 · AC-11308.4 · AC-11323.1 · REQ-11326, 시안 docs/mockups/kakao-alimtalk ?s=ka0|ka, TASK-12 · TASK-28).
 // 저장 층 · 도우미는 흉내 낸다. 번호 · 꼬리표는 모두 지어낸 것이다. 솔라피 연결 칸의 자세한 것은 settings/SolapiCard.test.tsx
 
-vi.mock('@/lib/storage/kakao', () => ({ saveKakaoSettings: vi.fn(), saveKakaoTemplate: vi.fn(), linkPc: vi.fn(), claim: vi.fn(), claimTalk: vi.fn(), report: vi.fn() }))
+vi.mock('@/lib/storage/kakao', () => ({ saveKakaoSettings: vi.fn(), saveKakaoTemplate: vi.fn(), linkPc: vi.fn(), claim: vi.fn(), claimTalk: vi.fn(), report: vi.fn(), lastTestArrived: vi.fn() }))
 
 const MOCKUP = readFileSync(join(process.cwd(), 'docs/mockups/kakao-alimtalk/index.html'), 'utf8')
+const SEND_MOCKUP = readFileSync(join(process.cwd(), 'docs/mockups/kakao-fu-send/index.html'), 'utf8')
 const PC = '00112233445566aa'
 const CLINIC = { name: '가나정형외과의원', tel: '0510000000' }
 const SETTINGS: KakaoSettings = {
@@ -70,7 +71,7 @@ const NOT_READ: Solapi = { ...SOLAPI, who: 'other', status: 'idle', channels: []
 const ask = vi.fn()
 const onSettings = vi.fn()
 const refresh = vi.fn(async () => {})
-const helperOf = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, link: LINK, phones: null, ask: ask as KakaoHelper['ask'], look: vi.fn(), ...over })
+const helperOf = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, patient: true, link: LINK, phones: null, ask: ask as KakaoHelper['ask'], look: vi.fn(), ...over })
 
 type More = { solapi?: Partial<Solapi>; templates?: readonly KakaoTemplate[] }
 function Host({ settings, helper, solapi, templates = DEFAULT_TEMPLATES }: { settings: KakaoSettings; helper: KakaoHelper } & More) {
@@ -100,13 +101,15 @@ const mode = (name: string) => within(modes()).getByRole('button', { name: new R
 const test = () => screen.getByRole('button', { name: /^(시험 문자 보내기|보내는 중…)$/ })
 const talk = () => screen.getByRole('button', { name: /^(시험 카톡 보내기|보내는 중…)$/ })
 const word = () => screen.getByRole<HTMLSelectElement>('combobox', { name: '시험할 문구' })
+/** 켜는 조건 줄: 소리로 읽는 됨 · 안 됨과 수 · 날이 바뀌는 글(AC-15001.2가 따로 본다) */
+const READY = /^(됨|안 됨|통과한 문구 \d+개|내 번호로 받아 봄( \(\d+월 \d+일\))?)$/
 /** 화면 글 가운데 시안에 없는 것(own은 빼고) */
 const oddTexts = (container: HTMLElement, own: readonly (string | null)[]) => {
   const nodes = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
   const odd: string[] = []
   while (nodes.nextNode()) {
     const text = nodes.currentNode.textContent!.trim()
-    if (text !== '' && !own.includes(text) && !MOCKUP.includes(text)) odd.push(text)
+    if (text !== '' && !own.includes(text) && !READY.test(text) && !MOCKUP.includes(text) && !SEND_MOCKUP.includes(text)) odd.push(text)
   }
   return odd
 }
@@ -128,6 +131,7 @@ beforeEach(() => {
   vi.mocked(claim).mockResolvedValue(CLAIM)
   vi.mocked(claimTalk).mockImplementation(async (_pc, id) => ({ msg: { ...TEST_MSG, template: id }, body: '{환자명}님 {예약일시}', solapiId: `KA01TP_${id}`, talk: TALK }))
   vi.mocked(report).mockResolvedValue(true)
+  vi.mocked(lastTestArrived).mockResolvedValue(null)
   ask.mockResolvedValue({ ok: true, reply: { do: 'send', sent: true, arrived: true, type: 'LMS', code: null } })
 })
 afterEach(cleanup)
@@ -140,35 +144,91 @@ describe('AC-11323.1 칸 차례', () => {
 })
 
 describe('AC-11307.1 · AC-11326.4 보내기 방식', () => {
-  it('AC-11307.1 · AC-11326.4: 세 칸이 시안 ?s=ka 글 그대로고 지금 방식만 눌린 모양이며 환자에게 보내기에는 잠김 칩이 있다', () => {
+  it('AC-11307.1 · AC-15001.2: 세 칸이 시안 글 그대로고 지금 방식만 눌린 모양이며 환자에게 보내기는 조건이 안 되면 못 누른다', async () => {
     draw()
+    await settle()
+    expect(SEND_MOCKUP).toContain('환자 탭 명단에서 체크한 분에게만 가요. 문구는 보낼 때 골라요. 저절로 나가는 카톡은 없어요.')
     const buttons = within(modes()).getAllByRole('button')
     expect(buttons.map((b) => [...b.children].map((line) => line.textContent))).toEqual([
       ['기록만 남기기', '아무에게도 보내지 않아요. 누구에게 언제 나갈지 기록만 남겨요.'],
       ['내 번호로만 보내기', '환자 대신 아래 시험 번호로 카톡이 와요. 하루 10건까지.'],
-      ['환자에게 보내기 잠김', '내 번호로 카톡을 받아 보고, 리비짓을 끄는 날을 정한 뒤에 열어요.'],
+      ['환자에게 보내기', '환자 탭 명단에서 체크한 분에게만 가요. 문구는 보낼 때 골라요. 저절로 나가는 카톡은 없어요.'],
     ])
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
     expect(buttons.map((b) => b.getAttribute('aria-disabled'))).toEqual([null, null, 'true'])
   })
 
-  it('AC-11307.1 · AC-11326.4: 환자에게 보내기는 누르기 · 두 번 누르기 · 자판(Enter · Space) 어느 길로도 저장 · 도우미를 부르지 않고 눌린 모양도 안 된다', async () => {
-    for (const now of ['rec', 'me'] as const) {
-      // 채널 · 문구까지 다 이어도 열리지 않는다
-      draw({ mode: now, channelId: 'KA01PF_fake' }, {}, { solapi: SOLAPI, templates: LINKED })
+  it('AC-15001.2: 셋 가운데 하나라도 안 되면 환자에게 보내기는 누르기 · 두 번 누르기 · 자판(Enter · Space) 어느 길로도 저장 · 도우미를 부르지 않고 눌린 모양도 안 된다', async () => {
+    const ARRIVED = '2026-12-15T01:00:00+00:00'
+    const cases = [
+      [{ channelId: 'KA01PF_fake' }, LINKED, null], // 내 번호로 받아 보지 않음
+      [{ channelId: 'KA01PF_fake' }, DEFAULT_TEMPLATES, ARRIVED], // 이은 문구 없음
+      [{ channelId: null }, LINKED, ARRIVED], // 채널 없음
+      [{ channelId: 'KA01PF_fake', pcTag: null }, LINKED, ARRIVED], // 보내는 PC 없음
+    ] as const
+    for (const [over, templates, arrived] of cases) {
+      vi.mocked(lastTestArrived).mockResolvedValue(arrived)
+      draw({ mode: 'rec', ...over }, {}, { solapi: SOLAPI, templates })
+      await settle()
       const live = mode('환자에게 보내기')
       const user = userEvent.setup()
       await user.click(live)
       await user.dblClick(live)
       live.focus()
       await user.keyboard('{Enter} ')
-      fireEvent.click(within(live).getByText('잠김'))
       fireEvent.submit(live)
       await settle()
       expectNothing()
       expect(live.getAttribute('aria-pressed')).toBe('false')
       cleanup()
     }
+  })
+
+  it('AC-15001.2: 조건 셋의 됨 / 안 됨이 시안 글로 보이고, 셋이 모두 되면 눌러 방식 한 칸만 저장한다', async () => {
+    const list = () => within(card('보내기 방식')).getByRole('list', { name: '켜는 조건' })
+    const lines = () => within(list()).getAllByRole('listitem').map((one) => one.textContent)
+    const hint = '세 가지가 모두 되어야 켤 수 있어요. 켠 첫날은 5명까지만 보내져요. 리비짓은 지금처럼 따로 보내요.'
+    expect(SEND_MOCKUP).toContain(hint)
+    draw()
+    await settle()
+    expect(lines()).toEqual(['안 됨열쇠와 카톡 채널', '안 됨통과한 문구 0개', '안 됨내 번호로 받아 봄'])
+    expect(screen.getByText(hint)).toBeTruthy()
+    cleanup()
+
+    vi.mocked(lastTestArrived).mockResolvedValue('2026-12-15T01:00:00+00:00')
+    draw({ mode: 'me', channelId: 'KA01PF_fake' }, {}, { solapi: SOLAPI, templates: LINKED })
+    await settle()
+    expect(lines()).toEqual(['됨열쇠와 카톡 채널', '됨통과한 문구 2개', '됨내 번호로 받아 봄 (12월 15일)'])
+    expect(mode('환자에게 보내기').getAttribute('aria-disabled')).toBeNull()
+    await press(mode('환자에게 보내기'))
+    expect(saveKakaoSettings).toHaveBeenCalledExactlyOnceWith({ mode: 'live' })
+    expect(mode('환자에게 보내기').getAttribute('aria-pressed')).toBe('true')
+    await press(mode('기록만 남기기'))
+    expect(saveKakaoSettings).toHaveBeenLastCalledWith({ mode: 'rec' })
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('AC-15001.2: 조건을 못 읽으면 안 됨이고 누를 수 없다. DB가 거절하면 방식은 그대로고 E-KAKAO-SAVE다', async () => {
+    vi.mocked(lastTestArrived).mockRejectedValue(new Error('x'))
+    draw({ channelId: 'KA01PF_fake' }, {}, { templates: LINKED })
+    await settle()
+    expect(mode('환자에게 보내기').getAttribute('aria-disabled')).toBe('true')
+    cleanup()
+    vi.mocked(lastTestArrived).mockResolvedValue('2026-12-15T01:00:00+00:00')
+    vi.mocked(saveKakaoSettings).mockRejectedValue(new Error('x'))
+    draw({ channelId: 'KA01PF_fake' }, {}, { templates: LINKED })
+    await settle()
+    await press(mode('환자에게 보내기'))
+    expect(mode('환자에게 보내기').getAttribute('aria-pressed')).toBe('false')
+    expect(within(card('보내기 방식')).getByRole('alert').textContent).toContain('E-KAKAO-SAVE')
+  })
+
+  it('AC-15006.1: 환자에게 보내기를 켠 의원의 안전장치는 문자로 대신 보낸다고 하지 않는다', async () => {
+    draw({ mode: 'live' })
+    await settle()
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '카톡이 실패하면 문자로 대신 보내기' }).checked).toBe(false)
+    expect(card('안전장치').textContent).toContain('문자로 대신 보내지 않아요. 못 보낸 분은 [명단 복사]로 문자를 보내 주세요.')
+    expect(card('안전장치').textContent).not.toContain('열린 뒤에 쓰여요')
   })
 
   it('AC-11307.1: 내 번호로만 · 기록만을 고르면 방식 한 칸만 바로 저장하고, 이미 고른 것은 저장하지 않는다', async () => {

@@ -72,7 +72,7 @@ const LINK = { linked: true, pcTag: TAG, sender: '051-***-0000', test: '010-****
 
 const refresh = vi.fn(async () => {})
 const ask = vi.fn()
-const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, link: LINK, phones: PHONES, ask, look: vi.fn(), ...over })
+const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, patient: true, link: LINK, phones: PHONES, ask, look: vi.fn(), ...over })
 const pane = (over: Partial<WaitPaneProps> = {}, settings: Partial<KakaoSettings> = {}) => (
   <WaitPane
     desk={false}

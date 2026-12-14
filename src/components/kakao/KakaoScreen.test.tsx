@@ -70,7 +70,7 @@ const setSettings = vi.fn()
 const putTemplate = vi.fn()
 const dropTemplate = vi.fn()
 const look = vi.fn()
-const HELPER: KakaoHelper = { bit: true, talk: true, link: null, phones: null, ask: vi.fn(), look }
+const HELPER: KakaoHelper = { bit: true, talk: true, patient: true, link: null, phones: null, ask: vi.fn(), look }
 const WORKER = { fake: 'worker' } as unknown as Worker
 
 function given(over: Partial<KakaoData> = {}, settings: Partial<KakaoSettings> = {}) {
@@ -179,6 +179,18 @@ describe('AC-11303.1 시험 중 띠', () => {
       expect(screen.getByRole('link', { name: '보내기 방식 바꾸기' }).getAttribute('href')).toBe('/kakao?s=set')
       const strip = screen.getByText(title)
       expect(strip.compareDocumentPosition(screen.getByTestId(tab)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it("AC-15006.1: 방식 'live'면 '시험 중'이라고 하지 않고 명단에서 체크한 분에게만 간다고 적는다", () => {
+    for (const tab of ['wait', 'log'] as const) {
+      given({}, { mode: 'live' })
+      draw(tab)
+      expect(screen.getByText('환자에게 보내기 켜짐 · 명단에서 체크한 분에게만 가요')).toBeTruthy()
+      expect(screen.getByText('저절로 나가는 카톡은 없어요. 리비짓 카톡은 지금처럼 그대로 나가요.')).toBeTruthy()
+      expect(screen.queryByText(/시험 중/)).toBeNull()
+      expect(screen.queryByText(SAFE)).toBeNull()
       cleanup()
     }
   })

@@ -165,13 +165,21 @@ function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProp
   )
 }
 
-/** 시험 중 띠(AC-11303.1) — 보낼 카톡 · 보낸 기록 맨 위. 방식은 원장만 바꾼다(데스크는 setHref null) */
+/** 방식마다 굵은 글과 안내(AC-11303.1, 'live'는 spec kakao-fu-send design.md 7절 5) */
+const SAFE = '환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.'
+const STRIP: Readonly<Record<KakaoSettings['mode'], readonly [title: string, note: string]>> = {
+  rec: ['시험 중 · 기록만 남겨요', SAFE],
+  me: ['시험 중 · 내 번호로만 보내요', SAFE],
+  live: ['환자에게 보내기 켜짐 · 명단에서 체크한 분에게만 가요', '저절로 나가는 카톡은 없어요. 리비짓 카톡은 지금처럼 그대로 나가요.'],
+}
+
+/** 방식 띠(AC-11303.1 · AC-15006.1) — 보낼 카톡 · 보낸 기록 맨 위. 방식은 원장만 바꾼다(데스크는 setHref null) */
 function TestStrip({ mode, setHref }: { mode: KakaoSettings['mode']; setHref: string | null }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-warning/40 bg-warning-soft px-3 py-2 text-small text-ink-2">
       <Icon name="alert" />
-      <b className="font-semibold text-ink">{mode === 'me' ? '시험 중 · 내 번호로만 보내요' : '시험 중 · 기록만 남겨요'}</b>
-      <span>환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.</span>
+      <b className="font-semibold text-ink">{STRIP[mode][0]}</b>
+      <span>{STRIP[mode][1]}</span>
       {setHref !== null && (
         <Link href={setHref} className={`${ds.textButton} ml-auto no-underline`}>
           보내기 방식 바꾸기
