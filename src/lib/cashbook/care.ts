@@ -63,22 +63,31 @@ export function caresOf({ groups, cares }: CareList): { list: Care[]; gone: Cash
 const followed = (id: string): CashCare => ({ id, name: null, codes: null, pay: null, hidden: false })
 
 /**
- * 치료를 고치거나 추가할 때 함께 저장할 줄들. 그 처방을 직접 고른 처방으로 갖고 있던 다른 줄(지운 줄도)에서는 뺀다.
- * 통계 묶음과 같은 이름 · 처방은 적어 두지 않는다 → 묶음이 바뀌면 같이 바뀌고, 옮겨 온 처방을 다시 빼면 제자리로 돌아간다
+ * 치료를 고치거나 추가할 때 함께 저장할 줄들. 이번에 옮겨 온 처방을 직접 고른 처방으로 갖고 있던 다른 줄(지운 줄도)에서는 뺀다.
+ * 통계 묶음과 같은 이름 · 처방은 적어 두지 않는다 → 묶음이 바뀌면 같이 바뀌고, 옮긴 처방을 되돌리면 두 치료 모두 제자리로 돌아간다
  */
 export function editCare({ groups, cares }: CareList, { id, name, codes, pay }: Care): CashCare[] {
-  const taken = new Set(codes.map(keyOf))
-  const free = (code: string) => !taken.has(keyOf(code))
-  const losers = cares.flatMap((c) => (c.id === id || c.codes === null || c.codes.every(free) ? [] : [{ ...c, codes: c.codes.filter(free) }]))
-  const group = groups.find((g) => g.id === id)
-  const mine: CashCare = { id, name: group?.name === name ? null : name, codes, pay, hidden: false }
-  if (group !== undefined) {
-    const follow: CashCare = { ...mine, codes: null }
-    const others = cares.filter((c) => c.id !== id).map((c) => losers.find((l) => l.id === c.id) ?? c)
-    const counted = caresOf({ groups, cares: [...others, follow] }).list.find((c) => c.id === id)?.codes ?? []
-    if (counted.length === taken.size && !counted.some(free)) return [follow, ...losers]
-  }
-  return [mine, ...losers]
+  const had = new Set((caresOf({ groups, cares }).list.find((c) => c.id === id)?.codes ?? []).map(keyOf))
+  const moved = new Set(codes.map(keyOf).filter((code) => !had.has(code)))
+  const stays = (code: string) => !moved.has(keyOf(code))
+  const losers = cares.flatMap((c) => (c.id === id || c.codes === null || c.codes.every(stays) ? [] : [{ ...c, codes: c.codes.filter(stays) }]))
+  const mine: CashCare = { id, name: groups.find((g) => g.id === id)?.name === name ? null : name, codes, pay, hidden: false }
+
+  // 하나씩 '묶음을 따라가기'로 바꿔 본다. 세는 처방이 같을 때만 바꾸므로 다른 치료의 처방은 달라지지 않는다
+  const saved = [mine, ...losers]
+  const rest = cares.filter((c) => !saved.some((s) => s.id === c.id))
+  saved.forEach((line, at) => {
+    const follow: CashCare = { ...line, codes: null }
+    const all = [...rest, ...saved.filter((s) => s !== line), { ...follow, hidden: false }]
+    const counted = caresOf({ groups, cares: all }).list.find((c) => c.id === line.id)?.codes
+    if (counted !== undefined && sameCodes(counted, line.codes ?? [])) saved[at] = follow
+  })
+  return saved
+}
+
+const sameCodes = (a: readonly string[], b: readonly string[]) => {
+  const [left, right] = [new Set(a.map(keyOf)), new Set(b.map(keyOf))]
+  return left.size === right.size && [...left].every((code) => right.has(code))
 }
 
 /** 치료를 지울 때 저장할 줄: 고친 것은 그대로 두고 숨긴다(다시 넣으면 지우기 전 그대로) */

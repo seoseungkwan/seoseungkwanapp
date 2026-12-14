@@ -513,6 +513,11 @@ describe('빈 자리 · 읽는 중 · 실패', () => {
     expect(kpis()[1]).toEqual(['치료에 들어간 재료값', '–', '치료 자료가 있어야 셈해요'])
   })
 
+  it('AC-13513.6: 치료도 그달 자료도 없으면 못 누르는 [치료 추가] 대신 자료부터 불러오라고 한다', () => {
+    setup({ change: (d) => (d.groups = []), codes: { codes: [] }, month: '2026-10' })
+    expect(screen.getByText('10월 치료 자료가 아직 없어요. 통계 탭에서 10월을 불러오면 보여요.')).toBeTruthy()
+  })
+
   it('AC-13513.6: 처방은 있는데 치료에 든 처방이 없으면 치료마다 이 처방이 없다고 보이고 위 칸은 모름이다', () => {
     setup({ codes: { codes: [{ code: 'XRAY01', count: 3, amount: 100 }] } })
     expect(cellsOf(rowOf('콜라겐 주사'))).toEqual(['콜라겐 주사', '0', '11월에는 이 처방이 없어요', DONE])

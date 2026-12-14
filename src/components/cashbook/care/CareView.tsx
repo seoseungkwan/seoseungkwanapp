@@ -180,6 +180,12 @@ function CareBody({ name, data, codes, rows, goneCount, onOpen }: CareBodyProps)
         </button>
       </Blank>
     )
+  if (codes.state === 'ready' && codes.codes.length === 0)
+    return (
+      <Blank>
+        <p>{noCareText(name, false)}</p>
+      </Blank>
+    )
   if (caresOf(data).list.length === 0)
     return goneCount > 0 ? (
       <Blank>
@@ -197,12 +203,6 @@ function CareBody({ name, data, codes, rows, goneCount, onOpen }: CareBodyProps)
     return (
       <Blank>
         <p aria-busy="true">{name} 치료 자료를 불러오는 중이에요</p>
-      </Blank>
-    )
-  if (codes.codes.length === 0)
-    return (
-      <Blank>
-        <p>{noCareText(name, false)}</p>
       </Blank>
     )
   return (

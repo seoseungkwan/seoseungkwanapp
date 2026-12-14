@@ -240,6 +240,14 @@ describe('재료비 비율이 높은 치료 (AC-13508.2)', () => {
     expect(seen(region(TOP))).toContain('치료별 재료비에서 치료를 모두 지웠어요.')
   })
 
+  it('AC-13513.3: 재료를 적은 치료가 모두 0원 처방이면 재료를 적으라고 하지 않고 1건 받는 돈을 적게 한다', async () => {
+    const { onView } = open(NOV, {}, { ...READY, codes: [{ code: 'SONO01', count: 5, amount: 0 }] })
+    expect(seen(region(TOP))).toContain('처방 금액이 0원이라 비율을 몰라요. 1건 받는 돈을 적으면 보여요.')
+    expect(seen(region(TOP))).not.toContain('재료를 적으면')
+    await userEvent.setup().click(within(region(TOP)).getByRole('button', { name: '1건 받는 돈 적기' }))
+    expect(onView).toHaveBeenCalledExactlyOnceWith('care')
+  })
+
   it('AC-13508.6: 치료 자료만 못 읽었으면 이 칸만 실패를 말하고 다시 읽을 수 있다', async () => {
     const reload = vi.fn()
     const first = open(NOV, {}, { state: 'failed', codes: [], reload })

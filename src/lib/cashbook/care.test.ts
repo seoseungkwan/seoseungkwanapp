@@ -170,6 +170,21 @@ describe('고치기 · 지우기가 저장할 줄(editCare · hideCare)', () => 
     expect(listOf(after(cares, saved), [])).toEqual([['a', 'A', ['X2'], 9], ['c', 'C', ['X4'], null], ['new', 'D', ['x1', 'X3'], null]])
   })
 
+  it('AC-13513.4: 옮겨 간 처방을 원래 치료에서 되찾아 와도 두 치료 모두 다시 통계 묶음을 따라간다(나중에 묶음에 더한 처방도 세어진다)', () => {
+    const groups = [group('a', ['A'], 1), group('b', ['B'], 2)]
+    const moved = editCare({ groups, cares: [] }, { id: 'b', name: 'b 치료', codes: ['B', 'A'], pay: 9 })
+    const back = editCare({ groups, cares: moved }, { id: 'a', name: 'a 치료', codes: ['A'], pay: null })
+    expect(back).toEqual([care('a'), care('b', { pay: 9 })])
+    expect(listOf(after(moved, back), [groups[0], group('b', ['B', 'C'], 2)])).toEqual([['a', 'a 치료', ['A'], null], ['b', 'b 치료', ['B', 'C'], 9]])
+  })
+
+  it('AC-13513.8: 처방을 옮기지 않고 돈이나 이름만 고치면 지운 치료의 처방은 그대로다(다시 넣으면 처방까지 돌아온다)', () => {
+    const gone = care('x', { name: 'X', codes: ['LA1'], hidden: true })
+    const saved = editCare({ groups: GROUPS, cares: [gone] }, { id: 'block', name: 'block 치료', codes: ['LA1'], pay: 500 })
+    expect(saved).toEqual([care('block', { pay: 500 })])
+    expect(listOf([{ ...gone, hidden: false }, ...saved])).toEqual([BEFORE[0], ['block', 'block 치료', [], 500], BEFORE[2], ['x', 'X', ['LA1'], null]])
+  })
+
   it('AC-13513.4: 지우기는 고친 것을 그대로 둔 채 숨기고, 다시 넣으면 지우기 전 그대로다', () => {
     const was = care('sono', { name: '초음파 유도', codes: ['SONO1'], pay: 70_000 })
     expect(hideCare({ cares: [was] }, 'sono')).toEqual({ ...was, hidden: true })
