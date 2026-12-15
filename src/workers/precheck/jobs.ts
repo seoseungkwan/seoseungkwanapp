@@ -316,6 +316,9 @@ export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSett
   const inside = new Set(visits.map((visit) => visit.key))
   const findings = visits.flatMap((visit) => visit.findings)
   const count = (grade: Grade) => findings.filter((finding) => finding.grade === grade).length
+  /** '상병:' 묶음은 진료마다 등급이 다를 수 있어 보이는 진료의 경고 가운데 가장 높은 것이다(claim-need-dx). 규칙 묶음은 그대로다 */
+  const gradeOf = (group: CheckGroup) =>
+    (group.ruleId.startsWith('상병:') && GRADE_ORDER.find((grade) => findings.some((finding) => finding.ruleId === group.ruleId && finding.grade === grade))) || group.grade
   return {
     ok: true,
     value: {
@@ -326,7 +329,7 @@ export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSett
       ...(checked.defaultPhrases ? { defaultPhrases: true as const } : {}),
       visits,
       groups: checked.groups
-        .map((group) => ({ ...group, visitKeys: group.visitKeys.filter((key) => inside.has(key)) }))
+        .map((group) => ({ ...group, grade: gradeOf(group), visitKeys: group.visitKeys.filter((key) => inside.has(key)) }))
         .filter((group) => group.visitKeys.length > 0)
         .sort(byGradeThenCount),
       totals: {

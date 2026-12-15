@@ -34,8 +34,11 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
   const staff = staffLinks(links)
   /** 진료 번호 → 걸린 급여기준 상병 규칙의 대상 */
   const ruled = new Map<string, (Target | undefined)[]>()
+  const dateOf = new Map(month.visits.map((visit) => [visit.key, visit.date]))
   for (const { visitKey, finding } of rows) {
-    const rule = run.C.BY_ID.get(finding.ruleId)
+    // 고시로 바뀐 규칙은 같은 번호가 여러 판이다. 진료일에 맞는 판(engine.ts가 돌린 판)의 대상을 쓴다
+    const date = dateOf.get(visitKey)!
+    const rule = tables.rules.rules.find((item) => item.id === finding.ruleId && (!item.effective_from || date >= item.effective_from) && (!item.effective_to || date <= item.effective_to))
     if (rule && DX_RULES.includes(rule.type)) ruled.set(visitKey, [...(ruled.get(visitKey) ?? []), (rule.params as { target?: Target }).target])
   }
 

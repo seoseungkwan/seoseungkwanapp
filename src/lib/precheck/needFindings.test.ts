@@ -101,6 +101,23 @@ describe('청구메모 점검의 처방별 상병', { timeout: 30_000 }, () => {
     expect(brief(check(seeds, { settings: { off: ['DR-14'], on: [], grade: {} } }), 'gi')).toEqual(['상병:pantoprazole/알림'])
   })
 
+  it('AC-15101.4: 같은 번호 규칙이 여러 판이면(고시 바꿈) 진료일에 맞는 판의 대상만 뺀다', () => {
+    const versions = (next: object): Tables => ({
+      ...tables,
+      rules: {
+        ...tables.rules,
+        rules: tables.rules.rules.flatMap((rule) => (rule.id !== 'DR-14' ? [rule] : [{ ...rule, effective_to: DATE }, { ...rule, effective_from: '2026-10-13', params: { ...rule.params, target: next } }])),
+      },
+    })
+    const seeds = [{ key: 'gi', rx: ['A1', 'R1', 'C1'], dx: ['M170'] }]
+    // 뒤 판이 대상을 넓혀도 옛 판이 안 본 에페리손은 알리고, 좁혀도 옛 판이 본 위장약은 또 알리지 않는다
+    for (const next of [{ drug_classes: ['gi_protectant'], codes: ['C1'] }, { codes: ['ZZZ'] }]) {
+      const view = checkMonth(month(seeds), versions(next), NONE, { phrases: null })
+      expect(view.visits[0].findings.map((finding) => finding.ruleId)).toContain('DR-14')
+      expect(brief(view, 'gi')).toEqual(['상병:eperisone/알림'])
+    }
+  })
+
   it("AC-15101.5: 연결표의 '직접 추가' 줄에 맞으면 알리지 않고, 연결표 · 기록 줄로는 없애지 않는다", () => {
     const seeds = [
       { key: 'main', rx: ['C1'], dx: ['K219'] },

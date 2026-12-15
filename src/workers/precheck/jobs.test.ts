@@ -5196,17 +5196,19 @@ describe('claim-need-dx 처방별 상병이 화면 답에 들어간다', { timeo
   }
   const SETTINGS: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [['DR-14', '알림']] }, phrases: null, dxLinks: [] }
   const PERIOD = { from: '2026-10-12', to: '2026-10-12' }
-  /** 두 진료(10-12 · 10-13): 소염진통제 + 위장약 + 허리 엑스레이, 무릎 상병뿐 */
-  const needMonth = (tables: Tables): ClaimMonth => {
+  /** 진료마다 [날짜, 상병, 처방]. 처방을 안 적으면 소염진통제 + 위장약 + 허리 엑스레이 */
+  type NeedSeed = [date: string, dx: string, rx?: string[]]
+  /** 기본: 두 진료(10-12 · 10-13), 무릎 상병뿐 */
+  const needMonth = (tables: Tables, seeds: NeedSeed[] = [['2026-10-12', 'M170'], ['2026-10-13', 'M170']]): ClaimMonth => {
     const edi = (name: RegExp) => Object.entries(tables.drugInfo.map).find(([code, info]) => /^\d{9}$/.test(code) && name.test(info[2]))![0]
     const rxByDay: ClaimMonth['rxByDay'] = new Map()
     const rxDayOrder: ClaimMonth['rxDayOrder'] = []
-    const visits = ['2026-10-12', '2026-10-13'].map((date, i): Visit => {
+    const visits = seeds.map(([date, code, codes], i): Visit => {
       const chart = `90050${i}`
-      const rx = [edi(/^aceclofenac/i), edi(/^pantoprazole/i), 'G4501'].map((code) => ({ code, name: `가상처방 ${code}`, qty: 1, benefit: true, pay: '급여' }))
+      const rx = (codes ?? [edi(/^aceclofenac/i), edi(/^pantoprazole/i), 'G4501']).map((code) => ({ code, name: `가상처방 ${code}`, qty: 1, benefit: true, pay: '급여' }))
       rxByDay.set(chart, new Map([[date, rx]]))
       rxDayOrder.push(rx)
-      return { key: `need${i}`, chart, date, month: '2026-10', name: '가상환자', lines: [], hints: [], rx, dx: [{ c: 'M170', n: '', m: true, s: '', d: '', t: '' }], memosInBit: [] }
+      return { key: `need${i}`, chart, date, month: '2026-10', name: '가상환자', lines: [], hints: [], rx, dx: [{ c: code, n: '', m: true, s: '', d: '', t: '' }], memosInBit: [] }
     })
     return {
       period: { from: '2026-10-01', to: '2026-10-31' },
@@ -5240,6 +5242,21 @@ describe('claim-need-dx 처방별 상병이 화면 답에 들어간다', { timeo
     const sheets = claimExcelRows(view)
     expect(sheets.rules.map((row) => row[0])).toContain('상병:xr-waist')
     expect(sheets.visits.filter((row) => row[4] === '상병:xr-waist')).toHaveLength(1)
+  })
+
+  it("AC-15102.2 · AC-15102.3: '상병:' 묶음의 등급은 고른 기간에 보이는 진료의 경고로 정한다", async () => {
+    const tables = await tablesValue()
+    const month = needMonth(tables, [
+      ['2026-10-01', 'M545', ['G7201']],
+      ['2026-10-12', 'M199', ['G7201']],
+    ])
+    const groupOf = (period: typeof PERIOD) => {
+      const answer = claimView(month, tables, SETTINGS, new Map(), period)
+      if (!answer.ok) throw new Error(answer.code)
+      return answer.value.groups.find((group) => group.ruleId === '상병:xr-knee')
+    }
+    expect(groupOf(PERIOD)).toMatchObject({ grade: '참고', visitKeys: ['need1'] })
+    expect(groupOf({ from: '2026-10-01', to: '2026-10-12' })).toMatchObject({ grade: '알림', visitKeys: ['need0', 'need1'] })
   })
 
   it("AC-15101.5: claimView는 설정의 연결표 '직접 추가' 줄을 쓰고, 틀린 연결표는 E-SETTINGS-FAILED다", async () => {
