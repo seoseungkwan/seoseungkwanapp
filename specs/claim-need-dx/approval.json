@@ -1,0 +1,19 @@
+{
+  "status": "approved",
+  "feature": "claim-need-dx",
+  "approved_at": "2026-12-15T01:43:30Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "c14ba17bec1258bd9de34559be1995f3e5f1cd81014f3e15c99ae6b8b5b6b755",
+  "scope": [
+    "src/components/claim/ResultStep.test.tsx",
+    "src/components/claim/ResultStep.tsx",
+    "src/lib/demo/packs/claim/*",
+    "src/lib/precheck/needFindings.test.ts",
+    "src/lib/precheck/needFindings.ts",
+    "src/lib/precheck/sam/check.ts",
+    "src/lib/precheck/sam/needs.ts",
+    "src/workers/precheck/jobs.test.ts",
+    "src/workers/precheck/jobs.ts"
+  ]
+}
