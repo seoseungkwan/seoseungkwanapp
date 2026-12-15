@@ -5,7 +5,7 @@ import type { Basis, Finding, Grade, RuleDef, RuleSettings, Tables } from '@/typ
 import type { SamClaim, SamFile, SamGroup, SamHit, SamKind, SamResult, SamSeen, SamSettings } from '@/types/sam'
 import { toClaimMonth } from './month'
 import { ownUltrasound } from './exams'
-import { countSeen, dxName, pairNeed, samNeeds, type NeedMiss } from './needs'
+import { countSeen, dxName, needMessage, needTitle, pairNeed, samNeeds, type NeedMiss } from './needs'
 import { codeFits, isOkPair, missingNeeds, pastCuts } from './pairs'
 import { needsSite, samNames, samRules } from './rules'
 import { siteOf } from './sites'
@@ -138,19 +138,8 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
       else misses.set(miss.need.id, { ...miss, codes: [code] })
     }
     for (const { need, sure, site, ruledOut, codes: missed } of misses.values()) {
-      const drug = need.from === '허가사항'
       add(
-        {
-          id: need.id,
-          title: drug ? `${need.name} — ${need.narrow ? '급여기준' : '쓰임'}에 맞는 상병이 없음` : `${need.name}에 맞는 상병이 없음`,
-          message: need.narrow
-            ? `급여되는 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 전액 본인부담으로 할 처방인지 확인해 주세요.`
-            : drug
-              ? `이 약의 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`
-              : `${need.use}. 주상병 · 부상병 어디에도 없으니 빠진 상병이 있는지, 처방 코드가 맞는지 확인해 주세요.`,
-          basis: need.basis,
-          need,
-        },
+        { id: need.id, title: needTitle(need), message: needMessage(need), basis: need.basis, need },
         claim,
         { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure || !site ? '' : '부위를 알 수 없는 상병이 섞여 있어요', ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : ''].filter(Boolean).join(' · '), codes: missed },
       )

@@ -8,6 +8,7 @@ import type { CatalogCode, CheckSettings, ClaimMemosJson, ClaimMonth, ClaimView,
 import { defaultPhrases, neutralPhrases, ourClinicPhrases, validatePhrases, type MemoCode, type Phrases } from '@/lib/precheck/memo'
 import { runRules } from '@/lib/precheck/rules/engine'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
+import { claimExcelRows } from '@/lib/precheck/excel'
 import { checkMonth, claimView, loadMonth, loadStore, createPrecheckJobs, dxViews, memoViews, readCheckSettings, ruleList } from './jobs'
 import { loadTables } from './tables'
 
@@ -5184,5 +5185,72 @@ describe('AC-10707.1 · AC-10707.2 · AC-10715.3 처음 만들기(memoAutoBuild)
     expect(text).not.toContain('L3,4')
     const dates = new Set(text.match(/\d{4}-\d{2}-\d{2}/g))
     expect([...dates].every((date) => [TODAY, NOVEMBER.from, NOVEMBER.to].includes(date))).toBe(true)
+  })
+})
+
+describe('claim-need-dx 처방별 상병이 화면 답에 들어간다', { timeout: 30_000 }, () => {
+  const tablesValue = async () => {
+    const loaded = await loadTables()
+    if (!loaded.ok) throw new Error(loaded.code)
+    return loaded.value
+  }
+  const SETTINGS: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [['DR-14', '알림']] }, phrases: null, dxLinks: [] }
+  const PERIOD = { from: '2026-10-12', to: '2026-10-12' }
+  /** 두 진료(10-12 · 10-13): 소염진통제 + 위장약 + 허리 엑스레이, 무릎 상병뿐 */
+  const needMonth = (tables: Tables): ClaimMonth => {
+    const edi = (name: RegExp) => Object.entries(tables.drugInfo.map).find(([code, info]) => /^\d{9}$/.test(code) && name.test(info[2]))![0]
+    const rxByDay: ClaimMonth['rxByDay'] = new Map()
+    const rxDayOrder: ClaimMonth['rxDayOrder'] = []
+    const visits = ['2026-10-12', '2026-10-13'].map((date, i): Visit => {
+      const chart = `90050${i}`
+      const rx = [edi(/^aceclofenac/i), edi(/^pantoprazole/i), 'G4501'].map((code) => ({ code, name: `가상처방 ${code}`, qty: 1, benefit: true, pay: '급여' }))
+      rxByDay.set(chart, new Map([[date, rx]]))
+      rxDayOrder.push(rx)
+      return { key: `need${i}`, chart, date, month: '2026-10', name: '가상환자', lines: [], hints: [], rx, dx: [{ c: 'M170', n: '', m: true, s: '', d: '', t: '' }], memosInBit: [] }
+    })
+    return {
+      period: { from: '2026-10-01', to: '2026-10-31' },
+      visits,
+      history: new Map(),
+      historyRange: { from: '2025-10-01', to: '2026-10-31' },
+      rxByDay,
+      rxDayOrder,
+      dxTrend: { from: '2025-11-01', to: '2026-11-01', visits: 0, codes: new Map(), suggestions: [] },
+      catalog: { codes: [], la: [] },
+      hasDx: true,
+    }
+  }
+
+  it('AC-15102.3: 진료 경고는 등급 차례(같으면 규칙 먼저), 합계 · 묶음 · 엑셀에 함께 들고 기간 밖은 빠진다', async () => {
+    const tables = await tablesValue()
+    const answer = claimView(needMonth(tables), tables, SETTINGS, new Map(), PERIOD)
+    if (!answer.ok) throw new Error(answer.code)
+    const view = answer.value
+    expect(view.visits.map((visit) => visit.key)).toEqual(['need0'])
+    const findings = view.visits[0].findings
+    const grades = findings.map((finding) => finding.grade)
+    expect(grades).toEqual([...grades].sort((a, b) => ['확인필요', '알림', '참고'].indexOf(a) - ['확인필요', '알림', '참고'].indexOf(b)))
+    const alerts = findings.filter((finding) => finding.grade === '알림').map((finding) => finding.ruleId)
+    expect(alerts.indexOf('DR-14')).toBeGreaterThanOrEqual(0)
+    expect(alerts.indexOf('DR-14')).toBeLessThan(alerts.indexOf('상병:xr-waist'))
+    expect(view.totals.mid).toBe(alerts.length)
+    expect(view.groups.find((group) => group.ruleId === '상병:xr-waist')!.visitKeys).toEqual(['need0'])
+    const order = view.groups.map((group) => ['확인필요', '알림', '참고'].indexOf(group.grade))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    const sheets = claimExcelRows(view)
+    expect(sheets.rules.map((row) => row[0])).toContain('상병:xr-waist')
+    expect(sheets.visits.filter((row) => row[4] === '상병:xr-waist')).toHaveLength(1)
+  })
+
+  it("AC-15101.5: claimView는 설정의 연결표 '직접 추가' 줄을 쓰고, 틀린 연결표는 E-SETTINGS-FAILED다", async () => {
+    const tables = await tablesValue()
+    const ids = (dxLinks: DxLink[]) => {
+      const answer = claimView(needMonth(tables), tables, { ...SETTINGS, dxLinks }, new Map(), PERIOD)
+      if (!answer.ok) throw new Error(answer.code)
+      return answer.value.visits[0].findings.map((finding) => finding.ruleId)
+    }
+    expect(ids([])).toContain('상병:xr-waist')
+    expect(ids([['G4501', 'M17', '가상 상병', 0, 's']])).not.toContain('상병:xr-waist')
+    expect(claimView(needMonth(tables), tables, { ...SETTINGS, dxLinks: [['G4501'] as unknown as DxLink] }, new Map(), PERIOD)).toEqual({ ok: false, code: 'E-SETTINGS-FAILED' })
   })
 })

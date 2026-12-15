@@ -169,6 +169,15 @@ export function samNeeds(tables: Tables, car = false) {
   }
 }
 
+/** 표에 걸린 묶음의 제목 · 까닭 글. SAM점검과 청구메모 점검(needFindings.ts)이 같이 쓴다 */
+export const needTitle = (need: SamNeed) => (need.from === '허가사항' ? `${need.name} — ${need.narrow ? '급여기준' : '쓰임'}에 맞는 상병이 없음` : `${need.name}에 맞는 상병이 없음`)
+export const needMessage = (need: SamNeed) =>
+  need.narrow
+    ? `급여되는 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 전액 본인부담으로 할 처방인지 확인해 주세요.`
+    : need.from === '허가사항'
+      ? `이 약의 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`
+      : `${need.use}. 주상병 · 부상병 어디에도 없으니 빠진 상병이 있는지, 처방 코드가 맞는지 확인해 주세요.`
+
 /** 진찰료 · 관리료처럼 상병을 따지지 않는 기본진료료 */
 const BASIC_FEE = /^A[A-Z]\d/
 /** 파일에 나온 처방 세기(AC-13006.7). 많이 나온 차례. 환자 값은 없다 */

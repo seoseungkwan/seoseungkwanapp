@@ -10,12 +10,13 @@ import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
+import { needFindings } from '@/lib/precheck/needFindings'
 import { runRules } from '@/lib/precheck/rules/engine'
 import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
-import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
+import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Finding, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import { createAssembler } from './assemble'
 import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
@@ -239,19 +240,25 @@ export function dxViews(month: ClaimMonth, links: readonly DxLink[], memos?: Mem
  * 규칙 엔진을 돌려 보기 모양으로 바꾼다(TASK-10). 메모 재료를 함께 받아 진료마다 메모를 싣는다(TASK-14). 메모를 못 만들어도 규칙 결과는 그대로다(AC-014.8). 화면으로 보내는 모양은 claimView다.
  * 약 역할 표는 달마다 한 번 만들어 규칙과 메모가 함께 쓴다(clinic-profile AC-6608.2·AC-6608.3·AC-6609.1)
  */
-export function checkMonth(month: ClaimMonth, tables: Tables, settings: RuleSettings, memo: MemoInput = { phrases: null }): CheckView {
+export function checkMonth(month: ClaimMonth, tables: Tables, settings: RuleSettings, memo: MemoInput = { phrases: null }, links: readonly DxLink[] = []): CheckView {
   const { checked, fallback } = phraseCheckOf(memo.phrases)
   const drugs = drugTablesOf(month, tables, checked.ok ? checked.value : null)
-  const { perVisit, groups, totals } = runRules(month, tables, settings, drugs.roles)
+  const { perVisit, groups, rows, totals } = runRules(month, tables, settings, drugs.roles)
+  // 처방마다 있어야 할 상병(specs/claim-need-dx)을 규칙 결과에 더한다. 같은 등급이면 규칙이 먼저다(안정 정렬)
+  const need = needFindings(month, tables, rows, links, drugs.roles)
+  const added = [...need.findings.values()].flat()
+  const addedOf = (grade: Grade) => added.filter((finding) => finding.grade === grade).length
+  const byGrade = (a: Finding, b: Finding) => GRADE_ORDER.indexOf(a.grade) - GRADE_ORDER.indexOf(b.grade)
   const memos = memoViewsOf(month, tables, checked, memo.saved, undefined, drugs, { finished: memo.finished, fallback })
   const memoOf = new Map(memos.memos.map((view) => [view.visitKey, view]))
   return {
     visits: month.visits.map(({ key, chart, date, name }) => {
       const { hits, skippedNoHistory, skippedNoDx, checked } = perVisit.get(key)!
-      return { key, chart, date, name, findings: hits, skippedNoHistory, skippedNoDx, checked, memo: memoOf.get(key) ?? null }
+      const findings = [...hits, ...(need.findings.get(key) ?? [])].sort(byGrade)
+      return { key, chart, date, name, findings, skippedNoHistory, skippedNoDx, checked, memo: memoOf.get(key) ?? null }
     }),
-    groups: groups.map(({ ruleId, rule, grade, visits }) => ({ ruleId, title: rule.title, domain: rule.domain, grade, visitKeys: visits.map((row) => row.visitKey), basis: rule.basis })),
-    totals,
+    groups: [...groups.map(({ ruleId, rule, grade, visits }) => ({ ruleId, title: rule.title, domain: rule.domain, grade, visitKeys: visits.map((row) => row.visitKey), basis: rule.basis })), ...need.groups],
+    totals: { ...totals, mid: totals.mid + addedOf('알림'), lo: totals.lo + addedOf('참고') },
     memoBlocked: memos.memoBlocked,
     ...(memos.defaultPhrases ? { defaultPhrases: true as const } : {}),
   }
@@ -290,7 +297,7 @@ function mergedTables(tables: Tables, updates: CheckSettings['ruleUpdates']): Ta
  * 규칙은 고시로 바뀐 판을 합친 표로 돌리고(진료일에 맞는 판이 걸린다), 켜진 규칙 수는 원래 표로 센다 — 판 줄 때문에 늘지 않게(AC-7804.2)
  */
 export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSettings, saved: ReadonlyMap<string, string>, visible: DateRange, finished?: ReadonlySet<string>): Outcome<ClaimView> {
-  const checked = checkMonth(month, mergedTables(tables, settings.ruleUpdates), settings.rules, { phrases: settings.phrases, saved, finished })
+  const checked = checkMonth(month, mergedTables(tables, settings.ruleUpdates), settings.rules, { phrases: settings.phrases, saved, finished }, settings.dxLinks)
   const memos: MemoViews = { memoBlocked: checked.memoBlocked, memos: checked.visits.flatMap((visit) => (visit.memo ? [visit.memo] : [])) }
   let dx: VisitDxView[]
   try {

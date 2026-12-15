@@ -69,7 +69,9 @@ export function ResultStep({ visits, groups, hasDx, onOpenMemo }: { visits: read
             <option value="">모든 규칙</option>
             {groups.map((group) => (
               <option key={group.ruleId} value={group.ruleId}>
-                {group.ruleId} {group.title} ({group.visitKeys.length}건)
+                {/* 상병 표 묶음의 번호('상병:…')는 표의 열쇠라 보이지 않는다(claim-need-dx AC-15102.4) */}
+                {group.ruleId.startsWith('상병:') ? '' : `${group.ruleId} `}
+                {group.title} ({group.visitKeys.length}건)
               </option>
             ))}
           </select>
