@@ -2,6 +2,7 @@
 // 점검 표 네 개(src/lib/precheck/data, REQ-007): 원본에서 옮긴 그대로의 모양. 칸 이름도 원본 그대로(snake_case)
 // 계산 모양(ClaimMonth·Visit·Finding 등, design.md 6-3)과 도우미 claim.month JSON 모양은 TASK-9가 아래에 더했다
 import type { ClaimDayCountRow } from '@/types/db'
+import type { SamPair } from '@/types/sam'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
 import type { MemoBook } from '@/types/memoBook'
@@ -178,7 +179,8 @@ export type DxRow = { dx: string; nm: string; src: DxSource[]; ex: boolean; basi
 /** 원본 recommend 결과: 이 처방의 경향 내원 수와 추천 목록 */
 export type DxRecommendation = { visits: number; list: DxRow[] }
 /** 상병 확인 경고 하나(원본 issues 항목): 규칙이 있는 급여 처방인데 맞는 상병이 없다. record면 기록 규칙뿐(평소와 다름) */
-export type DxIssue = { code: string; name: string; gosi: boolean; record: boolean; rec: DxRow[] }
+/** own: 병원이 정한 처방별 필요 상병에서 온 줄(claim-own-dx, 등급 '추천'). 그때 rec은 정한 상병이다 */
+export type DxIssue = { code: string; name: string; gosi: boolean; record: boolean; rec: DxRow[]; own?: true }
 /** 진료 하나의 추천 상병·상병 확인 보기 모양. 보여 주기만 한다(진료 자료를 바꾸지 않는다) */
 export type VisitDxView = {
   visitKey: string
@@ -205,7 +207,16 @@ export type ClaimMonth = {
 }
 
 /** 점검 결과 한 줄(design.md 6-3, 규칙 엔진 TASK-10이 채운다) */
-export type Finding = { visitKey: string; ruleId: string; grade: Grade; message: string; detail: string; basis: Basis[] }
+export type Finding = {
+  visitKey: string
+  ruleId: string
+  grade: Grade
+  message: string
+  detail: string
+  basis: Basis[]
+  /** 상병이 없어 걸린 줄(필수 상병 규칙 · 표 점검 · 처방별 필요 상병)만: 걸린 처방 코드와 있어야 할 상병. 줄의 [필요 상병 정하기]가 처음 값으로 쓴다(claim-own-dx AC-15204.1) */
+  dxNeed?: { codes: string[]; dx: string[] }
+}
 
 /** 규칙 설정(원본 저장 모양 {schema: 1, off, on, grade}). 등급은 {규칙: 등급}으로도, 원본처럼 [[규칙, 등급]]으로도 받는다 */
 export type RuleSettings = { schema?: 1; off: string[]; on: string[]; grade: Record<string, Grade> | [string, Grade][] }
@@ -448,7 +459,14 @@ export type RuleChangeCheck = 'ok' | 'same' | 'no-auto' | 'fixed' | 'shape' | 's
  * phrases는 claim_hospital_settings.phrases(줄이 없으면 null), dxLinks는 상병 연결표.
  * ruleUpdates는 고시로 바뀐 규칙 판(내 병원이 되돌린 것은 뺌, specs/rule-auto). 칸이 없으면(옛 사본) 빈 목록으로 본다
  */
-export type CheckSettings = { rules: SavedRuleSettings; phrases: object | null; dxLinks: DxLink[]; ruleUpdates?: RuleUpdate[] }
+export type CheckSettings = {
+  rules: SavedRuleSettings
+  phrases: object | null
+  dxLinks: DxLink[]
+  ruleUpdates?: RuleUpdate[]
+  /** 처방별 필요 상병(SAM점검 병원 짝, sam_check_settings.pairs). 칸이 없으면(옛 사본) 빈 목록으로 본다(claim-own-dx) */
+  pairs?: SamPair[]
+}
 
 /**
  * 화면 → Worker. loadStart·month·loadPart: 한 달 불러오기 / memoReloadStart·loadPart의 run: 비트 메모 다시 불러오기 / ruleList: 설정 화면용 규칙 목록

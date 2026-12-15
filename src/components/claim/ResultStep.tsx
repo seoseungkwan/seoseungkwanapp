@@ -5,7 +5,7 @@ import { ds } from '@/components/ui/classes'
 import type { ClaimVisitView } from '@/types/precheck'
 import { filterCount, filterVisits, type VisitFilter } from './resultFilter'
 import { GRADE_LABEL, GRADES } from './rows/grade'
-import { VisitDetail } from './rows/VisitDetail'
+import { VisitDetail, type VisitOwnDx } from './rows/VisitDetail'
 import { VisitRows } from './rows/VisitRows'
 
 // 2단계 점검 결과(AC-013.3, 목업 화면 3): 거르기 → 왼쪽 환자 목록 · 오른쪽 환자 자세히.
@@ -21,7 +21,19 @@ const FILTERS: { key: VisitFilter; label: string }[] = [
   { key: 'clean', label: '경고 없음' },
 ]
 
-export function ResultStep({ visits, groups, hasDx, onOpenMemo }: { visits: readonly ClaimVisitView[]; groups: readonly { ruleId: string; title: string; visitKeys: readonly string[] }[]; hasDx: boolean; onOpenMemo?: (visitKey: string) => void }) {
+export function ResultStep({
+  visits,
+  groups,
+  hasDx,
+  onOpenMemo,
+  own,
+}: {
+  visits: readonly ClaimVisitView[]
+  groups: readonly { ruleId: string; title: string; visitKeys: readonly string[] }[]
+  hasDx: boolean
+  onOpenMemo?: (visitKey: string) => void
+  own?: VisitOwnDx
+}) {
   const [filter, setFilter] = useState<VisitFilter>('warned')
   const [ruleId, setRuleId] = useState('')
   const [query, setQuery] = useState('')
@@ -69,8 +81,8 @@ export function ResultStep({ visits, groups, hasDx, onOpenMemo }: { visits: read
             <option value="">모든 규칙</option>
             {groups.map((group) => (
               <option key={group.ruleId} value={group.ruleId}>
-                {/* 상병 표 묶음의 번호('상병:…')는 표의 열쇠라 보이지 않는다(claim-need-dx AC-15102.4) */}
-                {group.ruleId.startsWith('상병:') ? '' : `${group.ruleId} `}
+                {/* 상병 표 묶음의 번호('상병:…')와 처방별 필요 상병의 번호('직접:…')는 열쇠라 보이지 않는다(claim-need-dx AC-15102.4, claim-own-dx AC-15204.3) */}
+                {group.ruleId.startsWith('상병:') || group.ruleId.startsWith('직접:') ? '' : `${group.ruleId} `}
                 {group.title} ({group.visitKeys.length}건)
               </option>
             ))}
@@ -129,7 +141,7 @@ export function ResultStep({ visits, groups, hasDx, onOpenMemo }: { visits: read
         {current && (
           <section className={ds.panel}>
             <div className={ds.panelBody}>
-              <VisitDetail key={current.key} visit={current} titles={titles} hasDx={hasDx} onOpenMemo={onOpenMemo} />
+              <VisitDetail key={current.key} visit={current} titles={titles} hasDx={hasDx} onOpenMemo={onOpenMemo} own={own} />
             </div>
           </section>
         )}

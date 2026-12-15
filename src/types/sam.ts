@@ -25,8 +25,13 @@ export type SamClaim = {
 /** said = 머리줄에 적힌 명세서 수(못 읽으면 없음). 파일이 잘렸는지 본다 */
 export type SamFile = { kind: SamKind; institution: string; claims: SamClaim[]; said?: number }
 
-/** 병원이 더한 처방-상병 짝. need = 이 상병이 있어야 함, ok = 이 상병이면 괜찮음 */
-export type SamPair = { code: string; dx: string[]; mode: 'need' | 'ok' }
+/** 처방별 필요 상병의 등급(specs/claim-own-dx): 청구메모 점검 경고의 세 등급과 '추천 상병 확인' 칸 */
+export type OwnGrade = Grade | '추천'
+/**
+ * 병원이 더한 처방-상병 짝. need = 이 상병이 있어야 함, ok = 이 상병이면 괜찮음.
+ * grade는 청구메모 점검에서 need 짝의 상병이 없을 때 보이는 자리(claim-own-dx AC-15201.1). 칸이 없는 옛 짝은 '확인필요'다. SAM점검은 보지 않는다
+ */
+export type SamPair = { code: string; dx: string[]; mode: 'need' | 'ok'; grade?: OwnGrade }
 /** 통보서에서 깎인 처방(이름 · 번호 · 진료일 없음). dx3 = 주상병 앞 세 자리(모르면 빈 글), day = 넣은 날 */
 export type SamCut = { code: string; reason: string; dx3: string; n: number; amt: number; day: string }
 export type SamSettings = { pairs: SamPair[]; cuts: SamCut[] }

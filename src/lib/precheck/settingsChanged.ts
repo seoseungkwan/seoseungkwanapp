@@ -1,4 +1,6 @@
 import type { DxLink, RuleUpdate, SavedRuleSettings } from '@/types/precheck'
+import type { SamPair } from '@/types/sam'
+import { ownRules } from './ownDx'
 
 // 점검에 쓴 설정 묶음과 다시 읽은 묶음이 다른지(precheck AC-012.7, design.md 6-5). 청구 화면이 "설정이 바뀌었어요, 다시 점검하세요" 띠에 쓴다.
 // 틀린 경보는 [다시 점검] 한 번이면 되지만, 놓치면 옛 설정의 점검 결과로 입력하게 된다 → 순서가 뜻을 가질 수 있는 곳은 순서까지 본다.
@@ -9,6 +11,7 @@ import type { DxLink, RuleUpdate, SavedRuleSettings } from '@/types/precheck'
 //   학습 쪽 칸(learned·learnWait·learnKinds·memoRules.autoLearn)은 settingsChanged가 보지 않고 learningChanged가 따로 본다(specs/claim-memo-tune REQ-9409·AC-9415.3)
 // - 고시로 바뀐 규칙 판(specs/rule-auto AC-7804.4): (changeId, from) 정렬 목록이다. 칸이 없으면 빈 목록. 판 줄은 넣은 뒤 내용이 바뀌지 않으므로
 //   (되돌리기·다시 적용·새 판만 모음을 바꾼다) 규칙 내용은 견주지 않는다
+// - 처방별 필요 상병(specs/claim-own-dx, SAM점검 병원 짝): 청구메모가 쓰는 need 짝을 처방마다 합친 규칙을 순서까지 본다(ok 짝은 SAM점검만 쓴다). 칸이 없으면 빈 목록
 // 환자 자료 구역 안 파일이지만 받는 것은 설정뿐이다
 
 export type SettingsBundle = {
@@ -18,6 +21,8 @@ export type SettingsBundle = {
   templates: { kind: string; name: string; body: string; sort_order: number }[]
   /** 고시로 바뀐 규칙 판(내 병원이 되돌린 것은 뺌). 없으면 빈 목록으로 본다 */
   ruleUpdates?: RuleUpdate[]
+  /** 처방별 필요 상병(SAM점검 병원 짝). 없으면 빈 목록으로 본다 */
+  pairs?: SamPair[]
 }
 
 /** 칸 이름 순서를 없앤 값(깊은 칸까지). 배열 순서는 그대로 */
@@ -79,6 +84,7 @@ const view = (bundle: SettingsBundle) =>
     text(bundle.dxLinks),
     setOf(bundle.templates),
     updatesOf(bundle.ruleUpdates),
+    text(ownRules(Array.isArray(bundle.pairs) ? bundle.pairs : [])),
   ])
 
 export function settingsChanged(a: SettingsBundle, b: SettingsBundle): boolean {

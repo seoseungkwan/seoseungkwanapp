@@ -39,12 +39,29 @@ const db = vi.hoisted(() => ({
   marks: [] as unknown[],
   /** 이 표 읽기만 실패한다 */
   failTable: null as string | null,
+  /** 처방별 필요 상병(claim-own-dx): SAM점검 병원 설정 줄. 저장하면 서버처럼 바뀐다 */
+  sam: null as null | { pairs: unknown[]; cuts: unknown[]; updated_at: string },
 }))
 
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     auth: { getSession: () => Promise.resolve({ data: { session: db.userId ? { user: { id: db.userId } } : null }, error: null }) },
     from(table: string) {
+      if (table === 'sam_check_settings') {
+        // lib/storage/samSettings: select(칸).maybeSingle() · insert(줄).select().maybeSingle() · update(줄).eq(updated_at).select().maybeSingle()
+        const row = () => (db.failSettings || db.failTable === table ? { data: null, error: { message: 'x' } } : { data: db.sam, error: null })
+        const save = (method: string, payload: unknown) => () => {
+          db.writes.push({ table, method, payload, options: null, filters: [] })
+          if (db.writeFail) return Promise.resolve({ data: null, error: { code: '500', message: 'x' } })
+          db.sam = { ...(payload as { pairs: unknown[]; cuts: unknown[] }), updated_at: `t${db.writes.length}` }
+          return Promise.resolve({ data: db.sam, error: null })
+        }
+        return {
+          select: () => ({ maybeSingle: () => Promise.resolve(row()) }),
+          insert: (payload: unknown) => ({ select: () => ({ maybeSingle: save('insert', payload) }) }),
+          update: (payload: unknown) => ({ eq: () => ({ select: () => ({ maybeSingle: save('update', payload) }) }) }),
+        }
+      }
       if (table === 'claim_rule_settings') db.ruleReads += 1
       const answer = () => {
         if (table === 'claim_day_counts') return db.failCounts ? { data: null, error: { code: '500', message: 'x' }, status: 500 } : { data: db.counts, error: null, status: 200 }
@@ -270,6 +287,7 @@ beforeEach(() => {
   db.changes = []
   db.marks = []
   db.failTable = null
+  db.sam = null
 })
 afterEach(() => {
   cleanup()
@@ -1317,13 +1335,13 @@ describe('AC-013.9 서버 설정을 읽지 못했을 때', () => {
     db.hospital = { phrases: { a: 1 }, dx_links: [['A', 'B', 'C', 0, 't']] }
     const worker = fakeWorker()
     await toResult(worker)
-    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: { a: 1 }, dxLinks: [['A', 'B', 'C', 0, 't']], ruleUpdates: [] })
+    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: { a: 1 }, dxLinks: [['A', 'B', 'C', 0, 't']], ruleUpdates: [], pairs: [] })
   })
 
   it('AC-013.9·AC-7813.1: 병원 설정 줄이 없으면 phrases는 null, 연결표는 비어 있다', async () => {
     const worker = fakeWorker()
     await toResult(worker)
-    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: null, dxLinks: [], ruleUpdates: [] })
+    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: null, dxLinks: [], ruleUpdates: [], pairs: [] })
   })
 
   it('AC-013.9: 못 읽으면 settings: null로 묻고, 사본으로 점검했다는 답이면 안내를 보인다', async () => {
@@ -1381,7 +1399,7 @@ describe('AC-7813 청구 화면이 고시로 바뀐 규칙 판을 Worker에 넘�
     db.marks = [{ change_id: C2.id }]
     const worker = fakeWorker()
     await toResult(worker)
-    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: { a: 1 }, dxLinks: [], ruleUpdates: [updateOf(C1)] })
+    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: { a: 1 }, dxLinks: [], ruleUpdates: [updateOf(C1)], pairs: [] })
     expect(screen.queryByText('서버에 닿지 않아 마지막으로 받은 설정을 씁니다')).toBeNull()
   })
 
@@ -2607,5 +2625,155 @@ describe('memo-auto 불러오기 차례 · 띠(REQ-10711, design.md 0 · 11-1)',
     const band = await screen.findByRole('region', { name: '메모 설정 알림' })
     expect(band.textContent).toContain('지난 메모가 적어(18건) 설정을 만들지 못했어요. 처음 질문으로 맞춰 주세요.')
     expect(screen.queryByText(/아직 우리 병원 문구가 없어 기본 문구로 만들었어요/)).toBeNull()
+  })
+})
+
+describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
+  const band = '설정이 바뀌었어요, 다시 점검하세요'
+  const samRow = (pairs: unknown[]) => ({ pairs, cuts: [], updated_at: 't0' })
+  /** 있어야 할 상병이 실린 경고 한 줄인 진료 하나. 처방 · 상병 코드는 지어낸 것이다 */
+  const needView = (over: Partial<Finding> = {}): ClaimView => ({
+    ...VIEW,
+    groups: [{ ruleId: 'DX-01', title: '가상 주사 필수 상병', domain: '상병', grade: '확인필요', visitKeys: ['v1'], basis: [] }],
+    visits: [
+      visit('v1', '가상환자A', '00012', [{ ...finding('DX-01', '확인필요', 'v1'), dxNeed: { codes: ['C1'], dx: ['M54'] }, ...over }], {
+        dxNow: [
+          { c: 'M5456', n: '가상 상병', m: true, s: '', d: '', t: '' },
+          { c: 'S335', n: '가상 배제', m: 'x', s: '', d: '', t: '' },
+        ],
+      }),
+    ],
+  })
+  const withView = (view: ClaimView) => fakeWorker({ check: (m) => ({ type: 'check', check: m.check, load: m.load, ok: true, view, usedCopy: null }) })
+  const savedPairs = () => (db.sam?.pairs ?? []) as unknown[]
+
+  it('AC-15203.2: 병원 짝을 읽어 점검 설정 pairs로 넘긴다', async () => {
+    const pairs = [{ code: 'C1', dx: ['M54'], mode: 'need', grade: '알림' }]
+    db.sam = samRow(pairs)
+    const worker = fakeWorker()
+    await toResult(worker)
+    expect(worker.of('check')[0].settings?.pairs).toEqual(pairs)
+  })
+
+  it('AC-15203.2: 병원 짝을 읽지 못해도 점검은 하고(짝 없이), 칸을 펼치면 읽지 못했다고 알린다', async () => {
+    db.failTable = 'sam_check_settings'
+    const worker = fakeWorker()
+    const { user } = await toResult(worker)
+    expect(worker.of('check')[0].settings).toEqual({ rules: { schema: 1, off: [], on: [], grade: [] }, phrases: null, dxLinks: [], ruleUpdates: [] })
+    await user.click(within(screen.getByRole('region', { name: '처방별 필요 상병' })).getByRole('button', { name: '보기 · 고치기' }))
+    expect(screen.getByRole('alert').textContent).toBe('처방별 필요 상병을 읽지 못했어요. 잠시 뒤 다시 해 주세요.')
+  })
+
+  it('AC-15204.2: 있어야 할 상병이 실린 경고 줄의 [필요 상병 추가]는 걸린 처방 · 있어야 할 상병 · 그 줄 등급으로 열리고, 저장하면 짝을 저장하고 다시 점검한다', async () => {
+    const worker = withView(needView())
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '필요 상병 추가' }))
+    const form = within(screen.getByRole('form', { name: '처방별 필요 상병' }))
+    expect((form.getByRole('textbox', { name: '처방 코드' }) as HTMLInputElement).value).toBe('C1')
+    expect((form.getByRole('textbox', { name: /필요한 상병/ }) as HTMLInputElement).value).toBe('M54')
+    expect((form.getByRole('combobox', { name: '상병이 없을 때' }) as HTMLSelectElement).value).toBe('확인필요')
+    expect(form.getByText(/환자에게 실제로 있는 상병일 때만 넣으세요/)).toBeTruthy()
+    // 이 진료의 상병을 눌러 더한다. 배제상병은 단추가 없다
+    expect(form.queryByRole('button', { name: '+ S335' })).toBeNull()
+    await user.click(form.getByRole('button', { name: '+ M5456' }))
+    expect((form.getByRole('textbox', { name: /필요한 상병/ }) as HTMLInputElement).value).toBe('M54, M5456')
+    await user.selectOptions(form.getByRole('combobox', { name: '상병이 없을 때' }), '알림')
+    await user.click(form.getByRole('button', { name: '저장하고 다시 점검' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M54', 'M5456'], mode: 'need', grade: '알림' }])
+    expect(worker.of('check')[1].settings?.pairs).toEqual(savedPairs())
+    await waitFor(() => expect(screen.queryByRole('form', { name: '처방별 필요 상병' })).toBeNull())
+    expect(screen.queryByText(band)).toBeNull()
+  })
+
+  it('AC-15204.2: 그 처방에 규칙이 있으면 [필요 상병 고치기]이고 처음 값은 그 규칙이다. 저장하면 그 규칙을 바꾸고 SAM점검의 다른 짝은 그대로다', async () => {
+    db.sam = samRow([
+      { code: 'C1', dx: ['M54'], mode: 'need', grade: '참고' },
+      { code: 'T6154', dx: ['S82'], mode: 'ok' },
+    ])
+    const worker = withView(needView({ ruleId: '직접:C1', grade: '참고' }))
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '필요 상병 고치기' }))
+    const form = within(screen.getByRole('form', { name: '처방별 필요 상병' }))
+    expect((form.getByRole('textbox', { name: /필요한 상병/ }) as HTMLInputElement).value).toBe('M54')
+    expect((form.getByRole('combobox', { name: '상병이 없을 때' }) as HTMLSelectElement).value).toBe('참고')
+    await user.clear(form.getByRole('textbox', { name: /필요한 상병/ }))
+    await user.type(form.getByRole('textbox', { name: /필요한 상병/ }), 'M54, M51.1')
+    await user.click(form.getByRole('button', { name: '저장하고 다시 점검' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(savedPairs()).toEqual([
+      { code: 'C1', dx: ['M54', 'M511'], mode: 'need', grade: '참고' },
+      { code: 'T6154', dx: ['S82'], mode: 'ok' },
+    ])
+  })
+
+  it('AC-15201.2: 틀린 상병 코드 · 처방 코드는 저장하지 않고 그 칸에 알린다', async () => {
+    const worker = withView(needView())
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '필요 상병 추가' }))
+    const form = within(screen.getByRole('form', { name: '처방별 필요 상병' }))
+    await user.clear(form.getByRole('textbox', { name: /필요한 상병/ }))
+    await user.type(form.getByRole('textbox', { name: /필요한 상병/ }), '54번')
+    await user.click(form.getByRole('button', { name: '저장하고 다시 점검' }))
+    expect(form.getByText('상병 코드를 확인해 주세요. 예: M17, M75.1')).toBeTruthy()
+    await user.clear(form.getByRole('textbox', { name: '처방 코드' }))
+    await user.click(form.getByRole('button', { name: '저장하고 다시 점검' }))
+    expect(form.getByText('처방 코드를 확인해 주세요.')).toBeTruthy()
+    expect(db.writes.filter((w) => w.table === 'sam_check_settings')).toEqual([])
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-15203.1: 저장하지 못하면 칸에 알리고 다시 점검하지 않는다(칸은 열린 채 고친 값이 남는다)', async () => {
+    db.writeFail = true
+    const worker = withView(needView())
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '필요 상병 추가' }))
+    const form = within(screen.getByRole('form', { name: '처방별 필요 상병' }))
+    await user.click(form.getByRole('button', { name: '저장하고 다시 점검' }))
+    expect((await form.findByRole('alert')).textContent).toBe('저장하지 못했어요. 잠시 뒤 다시 해 주세요.')
+    expect((form.getByRole('textbox', { name: /필요한 상병/ }) as HTMLInputElement).value).toBe('M54')
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-15203.1: 날짜 칸의 [처방별 필요 상병]에서 더하고 고치고 지운다. 지우기는 한 번 더 묻고, ok 짝은 그대로다', async () => {
+    db.sam = samRow([{ code: 'T6154', dx: ['S82'], mode: 'ok' }])
+    show()
+    const user = userEvent.setup()
+    const panel = within(await screen.findByRole('region', { name: '처방별 필요 상병' }))
+    await user.click(panel.getByRole('button', { name: '보기 · 고치기' }))
+    expect(panel.getByText(/아직 정한 처방이 없어요/)).toBeTruthy()
+    await user.click(panel.getByRole('button', { name: '처방 더하기' }))
+    await user.type(panel.getByRole('textbox', { name: '처방 코드' }), 'aa154')
+    await user.type(panel.getByRole('textbox', { name: /필요한 상병/ }), 'M17')
+    await user.click(panel.getByRole('button', { name: '저장' }))
+    const list = () => within(panel.getByRole('table', { name: '처방별 필요 상병 목록' }))
+    await waitFor(() => expect(list().getByText('AA154')).toBeTruthy())
+    expect(list().getByText('확인 필요')).toBeTruthy()
+    expect(savedPairs()).toEqual([
+      { code: 'T6154', dx: ['S82'], mode: 'ok' },
+      { code: 'AA154', dx: ['M17'], mode: 'need', grade: '확인필요' },
+    ])
+
+    await user.click(list().getByRole('button', { name: 'AA154 고치기' }))
+    await user.type(panel.getByRole('textbox', { name: /필요한 상병/ }), ', M16')
+    await user.selectOptions(panel.getByRole('combobox', { name: '상병이 없을 때' }), '추천')
+    await user.click(panel.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(list().getByText('M17 · M16')).toBeTruthy())
+    expect(list().getByText('추천 상병 확인')).toBeTruthy()
+
+    await user.click(list().getByRole('button', { name: 'AA154 지우기' }))
+    expect(list().getByText('지울까요?')).toBeTruthy()
+    expect(savedPairs()).toHaveLength(2)
+    await user.click(list().getByRole('button', { name: 'AA154 지우기 확인' }))
+    await waitFor(() => expect(list().queryByText('AA154')).toBeNull())
+    expect(savedPairs()).toEqual([{ code: 'T6154', dx: ['S82'], mode: 'ok' }])
+  })
+
+  it('AC-15204.3: 규칙으로 거르기 칸은 처방별 필요 상병의 번호(직접:)를 보이지 않는다', async () => {
+    const view = needView({ ruleId: '직접:C1' })
+    const worker = withView({ ...view, groups: [{ ruleId: '직접:C1', title: '가상 주사 필요 상병(우리 의원)', domain: '처방별 상병', grade: '확인필요', visitKeys: ['v1'], basis: [] }] })
+    await toResult(worker)
+    const option = within(screen.getByRole('combobox', { name: '규칙으로 거르기' })).getByRole('option', { name: /가상 주사 필요 상병/ })
+    expect(option.textContent).toBe('가상 주사 필요 상병(우리 의원) (1건)')
   })
 })

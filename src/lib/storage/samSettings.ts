@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isOwnGrade, MAX_OWN_DX, OWN_CODE, OWN_DX } from '@/lib/precheck/ownDx'
 import { safeReason } from '@/lib/precheck/sam/pairs'
 import type { ErrorCode } from '@/types/errors'
 import type { SamCut, SamPair, SamSettings } from '@/types/sam'
 
 // SAM점검 병원 설정 읽기 · 저장(브라우저 → Supabase RLS, specs/sam-check REQ-13004). 표 sam_check_settings는 병원마다 한 줄이다.
-// 보내는 것은 처방 코드 · 상병 코드 · 깎인 까닭 · 수 · 금액 · 넣은 날뿐이다. 이름 · 번호 · 진료일은 정해진 칸(clean*)에서 걸러진다.
+// 보내는 것은 처방 코드 · 상병 코드 · 짝의 등급(청구메모 처방별 필요 상병, specs/claim-own-dx) · 깎인 까닭 · 수 · 금액 · 넣은 날뿐이다. 이름 · 번호 · 진료일은 정해진 칸(clean*)에서 걸러진다.
 // 병원 번호는 거르지도 보내지도 않는다(DB 기본값 · 정책)
 
 export class SamSettingsError extends Error {
@@ -27,10 +28,11 @@ export const SAM_DX = /^[A-Z]\d{1,5}$/
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
+/** 짝: 청구메모의 처방별 필요 상병이 비트 처방 코드 · 상병 앞 글자 하나(M)도 넣는다(claim-own-dx AC-15201.2). 등급은 맞는 것만 남긴다(AC-15201.1) */
 function cleanPair(value: unknown): SamPair[] {
-  if (!isRecord(value) || typeof value.code !== 'string' || !SAM_CODE.test(value.code) || (value.mode !== 'need' && value.mode !== 'ok') || !Array.isArray(value.dx)) return []
-  const dx = value.dx.filter((item): item is string => typeof item === 'string' && SAM_DX.test(item)).slice(0, 60)
-  return dx.length ? [{ code: value.code, dx, mode: value.mode }] : []
+  if (!isRecord(value) || typeof value.code !== 'string' || !OWN_CODE.test(value.code) || (value.mode !== 'need' && value.mode !== 'ok') || !Array.isArray(value.dx)) return []
+  const dx = value.dx.filter((item): item is string => typeof item === 'string' && OWN_DX.test(item)).slice(0, MAX_OWN_DX)
+  return dx.length ? [{ code: value.code, dx, mode: value.mode, ...(isOwnGrade(value.grade) ? { grade: value.grade } : {}) }] : []
 }
 function cleanCut(value: unknown): SamCut[] {
   if (!isRecord(value) || typeof value.code !== 'string' || !SAM_CODE.test(value.code) || typeof value.reason !== 'string' || typeof value.dx3 !== 'string') return []

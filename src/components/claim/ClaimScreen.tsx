@@ -6,14 +6,17 @@ import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { errorInfo } from '@/lib/errors'
 import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
+import { dropRule, ownRules, putRule, type OwnRule } from '@/lib/precheck/ownDx'
 import { learningChanged, settingsChanged, type SettingsBundle } from '@/lib/precheck/settingsChanged'
 import { readDayCounts, type ClaimDayCount } from '@/lib/storage/claimCounts'
 import { closeDays, readClosedDays, reopenDays } from '@/lib/storage/claimDayCloses'
 import { readHospitalSettings, readInputMode, readRuleSettings, saveInputMode, type SavedInputMode } from '@/lib/storage/claimSettings'
 import { readRuleUpdates } from '@/lib/storage/ruleChanges'
+import { readSamSettings, saveSamSettings } from '@/lib/storage/samSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { CheckSettings, PrecheckFromScreen } from '@/types/precheck'
+import type { SamPair } from '@/types/sam'
 import { ClaimError, ExcelError, SetupLink } from './ClaimError'
 import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
 import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
@@ -21,6 +24,7 @@ import { DateStep, type CloseState, type DatesState, type LoadingStep } from './
 import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
+import { OwnDxPanel } from './OwnDxPanel'
 import { ResultStep } from './ResultStep'
 import { SettingsChangedBanner } from './SettingsChangedBanner'
 import { checkedAtText } from './setup/checkedAt'
@@ -42,9 +46,13 @@ import { useMemoBookUpload } from './useMemoBookUpload'
 // 앞 불러오기가 E-STORE-BROKEN으로 멈춘 달은 다음 불러오기가 성공하면 그 불러오기 동안 메모 단계 위에 달마다 띠로 보인다. 입력 결과의 [날짜 목록으로]는 날짜 칸으로 간다(목록을 다시 읽는다)
 // claim-memo-tune(REQ-9409, design.md 5-4): 다시 읽은 설정이 학습 쪽(학습·후보·처음 학습 종류)만 다르면 띠 없이 Worker에 learnRules를 보내고 '본 학습'을 그 값으로 둔다.
 // 이 PC의 학습 쪽 저장 뒤(MemoPanel onLearning)에도 다시 점검 대신 같은 길이다. 메모 칸에는 점검에 쓴 병원 문구에 본 학습을 얹은 값을 넘긴다
+// 처방별 필요 상병(specs/claim-own-dx): 병원 짝(SAM점검 sam_check_settings.pairs)을 화면을 열 때 · 점검할 때마다 읽어 설정에 싣는다(pairs). 못 읽으면 마지막으로 읽은 짝으로 점검한다.
+// 날짜 칸 · 결과 칸 위 [처방별 필요 상병]과 경고 줄의 [필요 상병 추가]가 저장하고, 결과가 있으면 [다시 점검]처럼 다시 점검한다
 // 날짜별 건수(REQ-019)는 Worker가 끝날 때마다 보내고 useCountsUpload가 올린다. 날짜 목록은 날짜 칸으로 돌아올 때·날짜 칸에서 창 초점이 올 때·건수를 올린 뒤에 다시 묻는다(AC-013.1): 그래야 오후에 온 환자가 보이고 [입력 안 된 날짜 모두]가 끝난 날을 건너뛴다. 불러오는 중·입력 중에는 묻지 않고, 묻지 못하면 보던 목록을 둔다. 고른 기간은 바꾸지 않는다
 
 const NO_TEMPLATES: SettingsBundle['templates'] = [] // 문자 문구는 TASK-25가 잇는다
+const OWN_SAVE_FAILED = '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'
+const OWN_FULL = '목록이 가득 차서 더 넣지 못했어요. 쓰지 않는 처방을 지운 뒤 다시 해 주세요.'
 /** 견줄 묶음. 설정의 ruleUpdates(고시로 바뀐 규칙 판)도 그대로 실려 견준다(rule-auto AC-7813.2): 판 칸이 없는 옛 사본은 빈 목록으로 본다(settingsChanged) */
 const bundle = (settings: CheckSettings): SettingsBundle => ({ ...settings, templates: NO_TEMPLATES })
 
@@ -232,6 +240,56 @@ export function ClaimScreen({
   useMemoBookUpload(channel.worker) // 지난 메모 한 장(specs/memo-book AC-10502.2): Worker가 점검 답 뒤에 보내면 올린다. 화면 글 없음
   // 메모 설정 저절로 맞추기(specs/memo-auto design.md 0 · 11-1): 새 불러오기의 점검 앞 · 뒤 차례와 메모 칸 띠. 띠 단추가 설정을 바꾸면 지금 결과를 다시 점검한다
   const recheckNow = useRef<() => void>(() => {})
+
+  // 처방별 필요 상병(claim-own-dx AC-15203.2): 읽은 병원 짝. 아직 못 읽었으면 null
+  const [ownPairs, setOwnPairs] = useState<SamPair[] | null>(null)
+  const [ownFailed, setOwnFailed] = useState(false)
+  const ownRef = useRef<SamPair[] | null>(null)
+  const takeOwn = useCallback((pairs: SamPair[]) => {
+    ownRef.current = pairs
+    setOwnPairs(pairs)
+    setOwnFailed(false)
+  }, [])
+  /** 병원 짝을 읽는다. 못 읽으면 null(한 번도 못 읽었으면 칸에 알린다) */
+  const readOwn = useCallback(async (): Promise<SamPair[] | null> => {
+    try {
+      const own = await readSamSettings(supabaseBrowser())
+      takeOwn(own.pairs)
+      return own.pairs
+    } catch {
+      if (ownRef.current === null) setOwnFailed(true)
+      return null
+    }
+  }, [takeOwn])
+  useEffect(() => {
+    void readOwn()
+  }, [readOwn])
+  /** 점검 · 견주기에 쓰는 서버 설정: 규칙 · 병원 문구 · 규칙 판에 병원 짝을 싣는다. 짝을 못 읽으면 마지막으로 읽은 짝이다 */
+  const readSettings = useCallback(async (): Promise<CheckSettings | null> => {
+    const [settings, pairs] = await Promise.all([readServerSettings(), readOwn()])
+    const use = pairs ?? ownRef.current
+    return settings && use ? { ...settings, pairs: use } : settings
+  }, [readOwn])
+  /** 저장(AC-15203.1): 지금 저장된 짝에 change를 적용한다. expect = 저장 뒤 있어야 할 처방(목록이 가득 차 잘렸는지 본다). 저장되면 결과가 있을 때 다시 점검한다 */
+  const saveOwn = useCallback(
+    async (change: (pairs: readonly SamPair[]) => SamPair[], expect?: string): Promise<string | null> => {
+      let saved: SamPair[]
+      try {
+        saved = (await saveSamSettings(supabaseBrowser(), (now) => ({ ...now, pairs: change(now.pairs) }))).pairs
+      } catch {
+        return OWN_SAVE_FAILED
+      }
+      takeOwn(saved)
+      if (expect !== undefined && !ownRules(saved).some((rule) => rule.code === expect)) return OWN_FULL
+      recheckNow.current()
+      return null
+    },
+    [takeOwn],
+  )
+  const putOwn = (rule: OwnRule, was?: string) => saveOwn((pairs) => putRule(pairs, rule, was), rule.code)
+  /** 경고 줄의 [필요 상병 추가](AC-15204.2): 짝을 읽었을 때만 보인다(처음 값에 지금 규칙을 쓴다) */
+  const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn } : undefined
+
   const { beforeCheck, afterCheck, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */
   const datesAsk = useRef(0)
@@ -392,7 +450,7 @@ export function ClaimScreen({
         await beforeCheck(load, () => setRun((now) => (now.kind === 'loading' ? { kind: 'loading', step: 'learn', learn: true } : now)))
         setRun((now) => (now.kind === 'loading' && now.learn ? { kind: 'loading', step: 'check', learn: true } : now))
       }
-      const settings = await readServerSettings()
+      const settings = await readSettings()
       if (!onScreen.current) return // 떠난 뒤에는 새 번호를 받지 않는다. 맡긴 결과와 띠가 그대로라 돌아와 다시 누르면 된다
       const checked = await runClaimCheck(channel, load, visible, settings)
       // [자료 불러오기]가 claim.dates 답을 기다리는 동안에는 번호(load)가 그대로라 옛 점검 답이 replaced가 되지 않는다. 쓰면 [멈추기]가 사라지고 옛 결과로 건너뛴다(AC-013.2·AC-013.5).
@@ -420,7 +478,7 @@ export function ClaimScreen({
       afterLoad.current = 'result'
       setPage((now) => (now === 'memo' ? 'memo' : nextPage))
     },
-    [channel, beforeCheck, afterCheck],
+    [channel, beforeCheck, afterCheck, readSettings],
   )
 
   /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
@@ -572,7 +630,7 @@ export function ClaimScreen({
     if (!used) return
     let alive = true
     const compare = () => {
-      void readServerSettings().then((fresh) => {
+      void readSettings().then((fresh) => {
         if (alive && fresh) seeFresh(fresh)
       })
     }
@@ -582,17 +640,17 @@ export function ClaimScreen({
       alive = false
       window.removeEventListener('focus', compare)
     }
-  }, [used, seeFresh])
+  }, [used, seeFresh, readSettings])
 
   /** [비트에 입력] 직전(design.md 6-5): 서버 설정을 다시 읽어 다르면 띠를 띄운다(학습 쪽만 다르면 learnRules 뒤 그대로 간다). 읽지 못하면 띠는 그대로 둔다 */
   const staleRef = useRef(settingsStale)
   staleRef.current = settingsStale
   const checkFresh = useCallback(async () => {
-    const fresh = await readServerSettings()
+    const fresh = await readSettings()
     if (!used) return true
     if (!fresh) return !staleRef.current
     return !seeFresh(fresh)
-  }, [used, seeFresh])
+  }, [used, seeFresh, readSettings])
   const onStoreStuck = useCallback(() => setStoreStuck(true), [])
 
   const showResult = page === 'result' && result !== null
@@ -618,6 +676,8 @@ export function ClaimScreen({
   }, [onDates, refreshDates])
 
   if (verifying) return <p className="text-small text-muted">지난 점검 결과를 확인하는 중이에요…</p>
+
+  const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
@@ -676,6 +736,7 @@ export function ClaimScreen({
           }}
         />
       )}
+      {!showResult && !showMemo && ownPanel}
 
       {showResult && view && (
         <>
@@ -705,6 +766,7 @@ export function ClaimScreen({
               </button>
             </div>
           </div>
+          {ownPanel}
           <ResultStep
             visits={view.visits}
             groups={view.groups}
@@ -713,6 +775,7 @@ export function ClaimScreen({
               setFocusMemo(key)
               setPage('memo')
             }}
+            own={ownEdit}
           />
         </>
       )}

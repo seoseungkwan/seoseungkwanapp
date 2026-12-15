@@ -67,6 +67,22 @@ describe('SAM점검 설정 읽기 · 저장', () => {
     expect((await saveSamSettings(insertRace.sb, add)).pairs).toHaveLength(2)
   })
 
+  it('AC-15201.1: 처방별 필요 상병의 등급은 짝에 남고, 틀린 등급 · 다른 칸은 뺀다. 비트 처방 코드와 상병 앞 글자 하나도 받는다', async () => {
+    const pairs = [
+      { code: 'MM410', dx: ['M751'], mode: 'need', grade: '추천' },
+      { code: 'KR006', dx: ['M'], mode: 'need', grade: '높음', name: '가상환자01' },
+      { code: '가상처방1', dx: ['K21'], mode: 'need', grade: '알림' },
+    ]
+    expect((await readSamSettings(fake([row({ pairs })]).sb)).pairs).toEqual([
+      { code: 'MM410', dx: ['M751'], mode: 'need', grade: '추천' },
+      { code: 'KR006', dx: ['M'], mode: 'need' },
+      { code: '가상처방1', dx: ['K21'], mode: 'need', grade: '알림' },
+    ])
+    const sb = fake([row({ pairs: [] }), row()])
+    await saveSamSettings(sb.sb, (settings) => ({ ...settings, pairs: [{ code: 'MM410', dx: ['M751'], mode: 'need', grade: '참고' }] }))
+    expect(sb.calls[1].body).toEqual({ pairs: [{ code: 'MM410', dx: ['M751'], mode: 'need', grade: '참고' }], cuts: [CUT] })
+  })
+
   it('AC-13003.5: 저장 몸통에는 정해진 칸만 있고 개인정보 모양 까닭은 비운다', async () => {
     const sb = fake([row({ cuts: [] }), row()])
     const dirty = { ...CUT, reason: '010-0000-1234', name: '가상환자01', no: '00001' }
