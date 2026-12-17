@@ -14,19 +14,18 @@ import { OwnDxForm, type OwnDxSave, type OwnDxStart } from './OwnDxForm'
 /** 처방별 필요 상병 고치기: 병원 규칙 · 이 진료의 지금 상병 · 저장 · 한 번 눌러 넣기 */
 export type OwnDxEdit = { rules: readonly OwnRule[]; picks: readonly DxPick[]; onSave: OwnDxSave; onAdd: (need: OwnDxStart, dx: DxPick) => Promise<string | null>; /** 다시 점검하는 중 */ busy?: boolean }
 
-/** 처음 값: 그 상병만 보는 규칙이 있으면 그 규칙, 아니면 기본 기준(있어야 할 상병)을 둔 채 더한 상병(있으면) · 이 줄의 등급 */
+/** 처음 값: 그 상병만 보는 규칙이 있으면 그 규칙, 아니면 기본 기준(있어야 할 상병)을 둔 채 더한 상병(있으면). 등급은 '그 상병만'으로 바꿀 때의 처음 값이다 */
 export function ownStart(finding: Finding, rules: readonly OwnRule[]): OwnDxStart | null {
   const need = finding.dxNeed
   if (!need) return null
   const known = need.codes.flatMap((code) => ruleFor(rules, { code, edi: code }) ?? [])
-  const only = known.find((rule) => !rule.plus)
-  if (only) return { codes: [only.code], name: need.name, dx: only.dx, grade: only.grade }
+  for (const { code, dx, grade } of known) if (grade) return { codes: [code], name: need.name, dx, grade }
   return {
     codes: [...new Set(need.codes.map((code) => ruleFor(known, { code, edi: code })?.code ?? code))],
     name: need.name,
     base: need.dx,
     dx: [...new Set(known.flatMap((rule) => rule.dx))],
-    grade: known[0]?.grade ?? finding.grade,
+    grade: finding.grade,
     plus: true,
   }
 }

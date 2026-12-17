@@ -76,17 +76,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
     const dx: SamDx[] = (context.dx ?? []).map((item) => ({ code: item.code, pos: POS[item.pos] }))
     // 급여기준 상병 규칙이 본 줄(대상)은 뺀다. 걸린 글의 코드는 읽지 않는다: 비트 코드는 모양이 제각각이다
     const targets = ruled.get(visit.key) ?? []
-    const gosi = required.get(visit.key) ?? []
-    const sureGrade = (sure: boolean): Grade => (sure ? '알림' : '참고')
-    /** 그 처방이 기본 기준(필수 상병 규칙 · 상병 표)에 걸렸나: 있어야 할 상병과 등급 */
-    const standard = (line: (typeof context.lines)[number]) => {
-      const hit = gosi.find(({ rule }) => run.matchTarget(line, (rule.params as { target?: Target }).target))
-      if (hit) return { dx: prefixesOf(hit.rule), grade: hit.finding.grade }
-      if (targets.some((target) => run.matchTarget(line, target)) || linked(staff, line.code, dx)) return null
-      const miss = needs.miss(line.edi, dx)
-      return miss && { dx: miss.need.dx.map((item) => item.code), grade: sureGrade(miss.sure) }
-    }
-    const mine = ownVisit(visit.key, context.lines, dx, own, standard)
+    const mine = ownVisit(visit.key, context.lines, dx, own)
     if (mine.covered.size) covered.set(visit.key, mine.covered)
     if (mine.issues.length) issues.set(visit.key, mine.issues)
     const added: Finding[] = []
@@ -97,7 +87,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
       else groups.set(finding.ruleId, { ruleId: finding.ruleId, title, domain: '처방별 상병', grade: finding.grade, visitKeys: [visit.key], basis: finding.basis })
     }
     // 필수 상병 규칙: 맞는 급여 줄이 모두 처방별 필요 상병의 처방이면 뺀다(AC-15202.1). 아니면 걸린 처방과 있어야 할 상병을 싣는다(AC-15204.1)
-    for (const { finding, rule } of gosi) {
+    for (const { finding, rule } of required.get(visit.key) ?? []) {
       const target = (rule.params as { target?: Target }).target
       const hit = context.lines.filter((line) => line.benefit && run.matchTarget(line, target))
       const open = hit.filter((line) => !mine.covered.has(line.code))
@@ -127,7 +117,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
       ...added,
       ...[...misses.values()].map(({ need, sure, site, ruledOut, codes, keys, names }): Finding => {
         const ruleId = `상병:${need.id.slice(need.id.indexOf(':') + 1)}`
-        const grade = sureGrade(sure)
+        const grade: Grade = sure ? '알림' : '참고'
         // 앱이 이름으로 맞춘 표는 고시 번호가 없다. 화면의 '근거:' 줄이 비지 않게 적는다
         const basis = need.basis.map((item) => (item.number ? item : { ...item, number: '심평원 목록 아님' }))
         const group = groups.get(ruleId)

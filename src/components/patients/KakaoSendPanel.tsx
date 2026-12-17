@@ -219,9 +219,10 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
   if (day !== lastSeen) {
     setLastSeen(day)
     setChecked(new Set())
-    // 앞 날짜로 이미 보냈거나 갔는지 모르는 더한 분은 남기지 않는다: 새 날짜로 또 가지 않게
+    // 앞 날짜로 이미 보냈거나 갔는지 모르는 더한 분은 남기지 않는다: 새 날짜로 또 가지 않게. 보내는 중이거나 앞 날의 기록을 못 읽었으면 누가 갔는지 몰라 모두 뺀다
     const went = new Set([...(last?.sends ?? []), ...mine.values()].filter((line) => line.state !== 'fail' && line.day === lastSeen).map((line) => personKey(line.chart)))
-    setAdded((prev) => prev.filter((row) => !went.has(personKey(row.chart))))
+    const known = !busy && last !== null && last.base === lastSeen
+    setAdded((prev) => (known ? prev.filter((row) => !went.has(personKey(row.chart))) : []))
     setOrder(null)
     clear()
   }

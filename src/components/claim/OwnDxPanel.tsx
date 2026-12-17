@@ -9,7 +9,7 @@ import { OwnDxForm, type OwnDxSave, type OwnDxStart, type RxNames } from './rows
 import { useDxNames } from './useDxNames'
 
 // 처방별 필요 상병(specs/claim-own-dx REQ-15203): 병원이 처방마다 정한 상병 목록 · 더하기 · 고치기 · 지우기. 날짜 칸과 점검 결과 칸 위에 접어 둔다.
-// 목록은 SAM점검 병원 짝(sam_check_settings.pairs)의 need 짝이다. 처방 코드 · 상병 코드 · 등급뿐이고 환자 정보는 없다. 읽기 · 저장은 ClaimScreen이 한다
+// 목록은 SAM점검 병원 짝(sam_check_settings.pairs)의 need 짝과 기본 기준에 더한 짝이다. 처방 코드 · 상병 코드 · 등급뿐이고 환자 정보는 없다. 읽기 · 저장은 ClaimScreen이 한다
 
 const EMPTY: OwnDxStart = { codes: [], dx: [], grade: '확인필요' }
 const FIRST = 2
@@ -30,12 +30,12 @@ export type OwnDxPanelProps = {
 }
 
 /** 정한 상병: 코드와 이름 둘까지, 나머지는 수만. 전체는 [고치기]에 있다 */
-function DxCell({ dx, plus }: Pick<OwnRule, 'dx' | 'plus'>) {
+function DxCell({ dx, grade }: OwnRule) {
   const names = useDxNames()
   const shown = dx.slice(0, FIRST).map((code) => `${code} ${dxNameOf(names, code)}`.trim())
   return (
     <span title={dx.join(' · ')}>
-      {plus && '기본 기준 + '}
+      {!grade && '기본 기준 + '}
       {shown.join(' · ')}
       {dx.length > FIRST && ` 외 ${dx.length - FIRST}개`}
     </span>
@@ -142,9 +142,9 @@ export function OwnDxPanel({ pairs, failed, rxNames, rechecks, onPut, onDrop, on
                           <span className={rxNameFor(rxNames, rule.code) ? 'text-caption text-muted' : undefined}>{rule.code}</span>
                         </td>
                         <td className={`${cell} w-full text-ink`}>
-                          <DxCell dx={rule.dx} plus={rule.plus} />
+                          <DxCell {...rule} />
                         </td>
-                        <td className={`${cell} whitespace-nowrap text-ink-2`}>{OWN_GRADE_LABEL[rule.grade]}</td>
+                        <td className={`${cell} whitespace-nowrap text-ink-2`}>{rule.grade ? OWN_GRADE_LABEL[rule.grade] : '기본 기준대로'}</td>
                         <td className={`${cell} whitespace-nowrap`}>
                           {asking === rule.code ? (
                             <div className="flex items-center gap-2">
@@ -158,7 +158,7 @@ export function OwnDxPanel({ pairs, failed, rxNames, rechecks, onPut, onDrop, on
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <button type="button" className={ds.button.secondarySmall} aria-label={`${rule.code} 고치기`} onClick={() => edit({ codes: [rule.code], name: rxNameFor(rxNames, rule.code), dx: rule.dx, grade: rule.grade, plus: rule.plus })}>
+                              <button type="button" className={ds.button.secondarySmall} aria-label={`${rule.code} 고치기`} onClick={() => edit({ codes: [rule.code], name: rxNameFor(rxNames, rule.code), dx: rule.dx, grade: rule.grade ?? EMPTY.grade, ...(rule.grade ? {} : { plus: true }) })}>
                                 고치기
                               </button>
                               <button

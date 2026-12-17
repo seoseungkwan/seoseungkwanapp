@@ -76,7 +76,8 @@ describe('처방별 필요 상병 규칙 읽기 · 저장 모양', () => {
       { code: 'KK090', dx: ['M17'], mode: 'need' },
       { code: 'HA280', dx: ['M75'], mode: 'need', grade: '높음' },
       { code: 'G7201', dx: ['M17'], mode: 'ok', grade: '추천' },
-      { code: 'G7202', dx: ['M17'], mode: 'ok' },
+      { code: 'G7202', dx: ['M17'], mode: 'ok', plus: true },
+      { code: 'G7203', dx: ['M17'], mode: 'need', plus: true },
       { code: 'bad code', dx: ['M17'], mode: 'need' },
       { code: 'D2310', dx: ['m10', 7], mode: 'need' },
       'MM410',
@@ -86,14 +87,16 @@ describe('처방별 필요 상병 규칙 읽기 · 저장 모양', () => {
       { code: 'KK090', dx: ['M17'], mode: 'need' },
       { code: 'HA280', dx: ['M75'], mode: 'need' },
       { code: 'G7201', dx: ['M17'], mode: 'ok', grade: '추천' },
-      { code: 'G7202', dx: ['M17'], mode: 'ok' },
+      { code: 'G7202', dx: ['M17'], mode: 'ok', plus: true },
+      { code: 'G7203', dx: ['M17'], mode: 'need' },
     ])
-    // 등급이 있는 ok 짝은 기본 기준에 더한 규칙(claim-easy AC-15303.2), 등급이 없는 ok 짝은 SAM점검만 본다
+    // plus가 있는 ok 짝은 기본 기준에 더한 규칙(claim-easy AC-15303.2, 등급 없음), 없는 ok 짝은 SAM점검만 본다
     expect(ownRules(pairs)).toEqual([
       { code: 'MM410', dx: ['M751'], grade: '알림' },
       { code: 'KK090', dx: ['M17'], grade: '확인필요' },
       { code: 'HA280', dx: ['M75'], grade: '확인필요' },
-      { code: 'G7201', dx: ['M17'], grade: '추천', plus: true },
+      { code: 'G7202', dx: ['M17'], grade: null },
+      { code: 'G7203', dx: ['M17'], grade: '확인필요' },
     ])
     expect(readPairs('MM410')).toEqual([])
   })
@@ -239,29 +242,29 @@ describe('처방별 필요 상병 설정 묶음', () => {
 
 describe('claim-easy 한 번 눌러 넣기 · 이름', () => {
   const ok: SamPair = { code: 'KK090', dx: ['M17'], mode: 'ok' }
-  const plus = (code: string, dx: string[], grade: SamPair['grade']): SamPair => ({ code, dx, mode: 'ok', grade })
+  const plus = (code: string, dx: string[]): SamPair => ({ code, dx, mode: 'ok', plus: true })
 
-  it('AC-15303.2: 규칙이 없는 처방은 기본 기준에 더하는 규칙을, 있는 처방은 그 규칙에 더한다(등급은 그대로). SAM점검에서 넣은 ok 짝은 건드리지 않는다', () => {
+  it('AC-15303.2: 규칙이 없는 처방은 기본 기준에 더하는 규칙을, 있는 처방은 그 규칙에 더한다. SAM점검에서 넣은 ok 짝은 건드리지 않는다', () => {
     const pairs = [ok, need('KK061', ['M77'], '알림')]
-    const once = addDx(pairs, ['KK090', 'KK061'], 'M750', '참고')
-    expect(once).toEqual([ok, need('KK061', ['M77', 'M750'], '알림'), plus('KK090', ['M750'], '참고')])
-    expect(addDx(once, ['KK090'], 'S46', '알림')).toEqual([ok, need('KK061', ['M77', 'M750'], '알림'), plus('KK090', ['M750', 'S46'], '참고')])
-    expect(addDx(pairs, ['KK061'], 'M77', '참고')).toEqual([ok, need('KK061', ['M77'], '알림')])
-    expect(ownRules(once)).toEqual([{ code: 'KK061', dx: ['M77', 'M750'], grade: '알림' }, { code: 'KK090', dx: ['M750'], grade: '참고', plus: true }])
+    const once = addDx(pairs, ['KK090', 'KK061'], 'M750')
+    expect(once).toEqual([ok, need('KK061', ['M77', 'M750'], '알림'), plus('KK090', ['M750'])])
+    expect(addDx(once, ['KK090'], 'S46')).toEqual([ok, need('KK061', ['M77', 'M750'], '알림'), plus('KK090', ['M750', 'S46'])])
+    expect(addDx(pairs, ['KK061'], 'M77')).toEqual([ok, need('KK061', ['M77'], '알림')])
+    expect(ownRules(once)).toEqual([{ code: 'KK061', dx: ['M77', 'M750'], grade: '알림' }, { code: 'KK090', dx: ['M750'], grade: null }])
   })
 
   it('AC-15303.3: 되돌리면 그 처방의 규칙만 누르기 전으로 돌아가고, 그사이 바뀐 다른 처방과 ok 짝은 그대로다', () => {
     const before = [ok, need('KK061', ['M77'], '알림'), need('KK061', ['M72'])]
-    const after = [...addDx(before, ['KK090', 'KK061'], 'M750', '참고'), need('MM085', ['M54'])]
+    const after = [...addDx(before, ['KK090', 'KK061'], 'M750'), need('MM085', ['M54'])]
     expect(restoreRules(after, ['KK090', 'KK061'], before)).toEqual([...before, need('MM085', ['M54'])])
   })
 
   it('AC-15303.2: 더한 규칙을 그 상병만 보는 규칙으로 바꾸면 한 줄만 남고, 지우면 SAM점검의 ok 짝만 남는다', () => {
-    const pairs = [ok, plus('KK090', ['M750'], '참고')]
+    const pairs = [ok, plus('KK090', ['M750'])]
     expect(putRule(pairs, { code: 'KK090', dx: ['M17'], grade: '알림' })).toEqual([ok, need('KK090', ['M17'], '알림')])
-    expect(putRule([need('KK090', ['M17'], '알림')], { code: 'KK090', dx: ['M17'], grade: '알림', plus: true })).toEqual([plus('KK090', ['M17'], '알림')])
+    expect(putRule([need('KK090', ['M17'], '알림')], { code: 'KK090', dx: ['M17'], grade: null })).toEqual([plus('KK090', ['M17'])])
     expect(dropRule(pairs, 'KK090')).toEqual([ok])
-    expect(ownRules([plus('KK090', ['M750'], '참고'), need('KK090', ['M17'], '알림')])).toEqual([{ code: 'KK090', dx: ['M750', 'M17'], grade: '알림' }])
+    expect(ownRules([plus('KK090', ['M750']), need('KK090', ['M17'], '알림')])).toEqual([{ code: 'KK090', dx: ['M750', 'M17'], grade: '알림' }])
   })
 
   // 진짜 상병 표의 처방: 화면에 보이는 상병보다 통과 기준이 넓다(약 성분 · 물리치료 · 부위 엑스레이 · 필수 상병 규칙)
@@ -270,30 +273,21 @@ describe('claim-easy 한 번 눌러 넣기 · 이름', () => {
     ['MM010', 'K219', ['R522', 'Z988', 'B022', 'M545', 'S335', 'K719']],
     ['G7201', 'M545', ['M2556', 'S724', 'S820', 'M170', 'K719', 'M4786']],
     ['MM410', 'M545', ['M750', 'M7510', 'M751', 'S460', 'K719']],
-  ])('AC-15303.4: %s에 %s를 눌러 넣어도 다른 환자에게 새 경고가 생기지 않는다', (rx, dx, others) => {
+    // 같은 처방도 기본 경고의 등급 · 번호가 진료마다 다르다(도수치료 · 신경차단술)
+    ['KR006', 'S460', ['K219', 'S335', 'M545']],
+    ['KR006', 'K219', ['S460', 'S335', 'M545']],
+    ['G7201', 'M545', ['M659', 'M170']],
+    ['LA340', 'K219', ['K297', 'M545', 'M501', 'R51']],
+  ])('AC-15303.4: %s에 %s를 눌러 넣어도 다른 환자의 경고는 번호 · 등급까지 그대로다', (rx, dx, others) => {
     const seeds = [{ key: 'me', rx: [rx], dx: [dx] }, ...others.map((code) => ({ key: code, rx: [rx], dx: [code] }))]
     const before = check(seeds)
-    const mine = before.visits.find(({ key }) => key === 'me')!.findings.find((finding) => finding.dxNeed)!
-    const after = check(seeds, addDx([], mine.dxNeed!.codes, dx, mine.grade))
-    expect(ids(after, 'me').filter((id) => id.startsWith(mine.ruleId))).toEqual([])
+    const mine = before.visits.find(({ key }) => key === 'me')!.findings.filter((finding) => finding.dxNeed)
+    expect(mine.length).toBeGreaterThan(0)
+    const after = check(seeds, addDx([], mine[0].dxNeed!.codes, dx))
+    for (const { ruleId } of mine) expect(ids(after, 'me').filter((id) => id.startsWith(`${ruleId}/`))).toEqual([])
     for (const code of others) expect(ids(after, code), code).toEqual(ids(before, code))
     expect(others.some((code) => !ids(before, code).length)).toBe(true)
     totalsMatch(after)
-  })
-
-  it('AC-15303.4: 더한 규칙의 등급을 바꿔 두었으면 그래도 걸리는 진료는 그 등급의 우리 의원 줄이고, 기본 기준의 상병을 함께 싣는다', () => {
-    const seeds = [{ key: 'bad', rx: ['MM410'], dx: ['K219'] }, { key: 'base', rx: ['MM410'], dx: ['M7500'] }, { key: 'mine', rx: ['MM410'], dx: ['M545'] }]
-    const result = check(seeds, [plus('MM410', ['M54'], '참고')])
-    expect(ids(result, 'bad')).toEqual(['직접:MM410/참고'])
-    expect(ids(result, 'base')).toEqual([])
-    expect(ids(result, 'mine')).toEqual([])
-    const finding = findingOf(result, 'bad', '직접:MM410')!
-    expect(finding.message).toBe('기본 기준이나 우리 의원이 더한 상병(M54) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.')
-    expect(finding.dxNeed).toEqual({ codes: ['MM410'], dx: ['M750'], name: '가상처방 MM410' })
-    const quiet = view(seeds, [plus('MM410', ['M54'], '추천')])
-    expect(ids(quiet, 'bad')).toEqual([])
-    expect(quiet.visits[0].dx.issues).toEqual([expect.objectContaining({ code: 'MM410', own: true, rec: [expect.objectContaining({ dx: 'M750' }), expect.objectContaining({ dx: 'M54' })] })])
-    totalsMatch(quiet)
   })
 
   it('AC-15303.1: 걸린 처방이 여럿이면 첫 이름과 나머지 수를 싣는다', () => {

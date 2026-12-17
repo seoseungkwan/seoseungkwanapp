@@ -12,7 +12,7 @@ import { useDxNames } from '../useDxNames'
 
 /**
  * 처음 값. codes가 비었으면 처방부터 고른다. 여럿이면(한 경고에 걸린 처방들) 같은 규칙을 처방마다 저장한다.
- * plus = 기본 기준에 더하는 규칙(dx는 더한 상병만). base = 화면에 보일 기본 기준의 상병(통과 기준의 예시, 경고 줄에서 열 때만 안다)
+ * plus = 기본 기준에 더하는 규칙(dx는 더한 상병만, 등급은 '그 상병만'으로 바꿀 때 쓴다). base = 화면에 보일 기본 기준의 상병(통과 기준의 예시, 경고 줄에서 열 때만 안다)
  */
 export type OwnDxStart = { codes: readonly string[]; name?: string; base?: readonly string[]; dx: readonly string[]; grade: OwnGrade; plus?: true }
 /** 저장: 잘 되면 null, 아니면 보일 글 */
@@ -115,9 +115,7 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
     event.preventDefault()
     if (saving) return
     const typed = typedDx(query)
-    const wanted = [...new Set([...dx, ...typed])]
-    // 더한 상병 없이 등급만 바꾼 것: 짝은 상병이 있어야 저장되므로 이미 통과하는 기본 기준의 상병을 적는다
-    const list = plus && !wanted.length && grade !== start.grade ? [...base] : wanted
+    const list = [...new Set([...dx, ...typed])]
     const wrong = !rx.codes.length
       ? '처방을 먼저 골라 주세요.'
       : query.trim() && !typed.length
@@ -131,7 +129,7 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
     if (wrong) return
     add(typed)
     setSaving(true)
-    const failed = await onSave(rx.codes.map((code) => ({ code, dx: list, grade, ...(plus ? { plus } : {}) })))
+    const failed = await onSave(rx.codes.map((code) => ({ code, dx: list, grade: plus ? null : grade })))
     setSaving(false)
     setError(failed)
   }
@@ -181,7 +179,7 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
             </span>
           </label>
         )}
-        {start.plus && !plus && <p className={ds.help}>아래 넣은 상병만 통과해요. 지금 통과하던 환자도 새로 걸릴 수 있어요.</p>}
+        {!plus && <p className={ds.help}>아래 넣은 상병만 통과해요. 지금 통과하던 환자도 새로 걸릴 수 있어요.</p>}
         {dx.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <ul aria-label="넣은 상병" className="contents">
@@ -215,19 +213,21 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
         <p className={ds.help}>앞자리만 넣어도 돼요(M17이면 M170도 맞아요). 환자에게 실제로 있는 상병일 때만 넣으세요.</p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span id={`${id}-grade`} className="text-small text-ink-2">
-          없으면
-        </span>
-        <div role="radiogroup" aria-labelledby={`${id}-grade`} className="flex flex-wrap items-center gap-3">
-          {OWN_GRADES.map((item) => (
-            <label key={item} className="flex cursor-pointer items-center gap-1 text-small text-ink">
-              <input type="radio" name={`${id}-grade`} className="accent-accent" checked={grade === item} onChange={() => setGrade(item)} />
-              {OWN_GRADE_LABEL[item]}
-            </label>
-          ))}
+      {!plus && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span id={`${id}-grade`} className="text-small text-ink-2">
+            없으면
+          </span>
+          <div role="radiogroup" aria-labelledby={`${id}-grade`} className="flex flex-wrap items-center gap-3">
+            {OWN_GRADES.map((item) => (
+              <label key={item} className="flex cursor-pointer items-center gap-1 text-small text-ink">
+                <input type="radio" name={`${id}-grade`} className="accent-accent" checked={grade === item} onChange={() => setGrade(item)} />
+                {OWN_GRADE_LABEL[item]}
+              </label>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {error && (
         <p role="alert" className={ds.fieldError}>
           {error}

@@ -1143,6 +1143,32 @@ describe('AC-15402.3 날을 바꾸면', () => {
     await flush()
     expect(people()).toEqual(['김가상'])
   })
+
+  it('AC-15402.3 보내는 중에 날을 바꾸면 더한 분은 남지 않는다(다 간 뒤에도)', async () => {
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    let arrive: (answer: { ok: true; reply: PatientReply }) => void = () => {}
+    answers['4433'] = new Promise((resolve) => (arrive = resolve)) as never
+    await confirm()
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[src('새분', '8', { day: '2026-12-17' })]} />)
+    await flush()
+    expect(people()).toEqual(['새분'])
+    arrive({ ok: true, reply: went })
+    await settled()
+    expect(people()).toEqual(['새분'])
+  })
+
+  it('AC-15402.3 앞 날짜에 보낸 기록을 아직 못 읽었으면 날을 바꿀 때 더한 분을 남기지 않는다', async () => {
+    vi.mocked(listSends).mockReturnValueOnce(new Promise(() => {}))
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[src('새분', '8', { day: '2026-12-17' })]} />)
+    await flush()
+    expect(people()).toEqual(['새분'])
+  })
 })
 
 describe('AC-15402.4 정기 주사 명단', () => {

@@ -83,6 +83,19 @@ describe('SAM점검 설정 읽기 · 저장', () => {
     expect(sb.calls[1].body).toEqual({ pairs: [{ code: 'MM410', dx: ['M751'], mode: 'need', grade: '참고' }], cuts: [CUT] })
   })
 
+  it('AC-15303.2: 기본 기준에 더한 짝의 표시(plus)는 ok 짝에만 남는다', async () => {
+    const pairs = [
+      { code: 'MM410', dx: ['M751'], mode: 'ok', plus: true },
+      { code: 'KK090', dx: ['M17'], mode: 'ok', plus: 'yes' },
+      { code: 'KR006', dx: ['M54'], mode: 'need', plus: true },
+    ]
+    expect((await readSamSettings(fake([row({ pairs })]).sb)).pairs).toEqual([
+      { code: 'MM410', dx: ['M751'], mode: 'ok', plus: true },
+      { code: 'KK090', dx: ['M17'], mode: 'ok' },
+      { code: 'KR006', dx: ['M54'], mode: 'need' },
+    ])
+  })
+
   it('AC-13003.5: 저장 몸통에는 정해진 칸만 있고 개인정보 모양 까닭은 비운다', async () => {
     const sb = fake([row({ cuts: [] }), row()])
     const dirty = { ...CUT, reason: '010-0000-1234', name: '가상환자01', no: '00001' }

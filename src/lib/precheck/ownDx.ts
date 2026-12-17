@@ -4,7 +4,7 @@ import { codeFits, hasDx } from './sam/pairs'
 
 // 처방별 필요 상병(specs/claim-own-dx) [환자 자료 구역, 순수 계산]. 병원이 처방마다 정한 상병과 그 상병이 없을 때 보일 자리(등급).
 // 저장은 SAM점검 병원 짝(sam_check_settings.pairs)과 같은 목록이다(lib/storage/samSettings.ts). 받는 것은 처방 코드 · 상병 코드 · 등급뿐이다.
-// need 짝 = 그 상병만 본다. 등급이 있는 ok 짝 = 기본 기준에 더한다(plus, specs/claim-easy AC-15303.2). 등급이 없는 ok 짝은 SAM점검에서 넣은 것이라 여기서 보지 않는다
+// need 짝 = 그 상병만 본다. plus가 있는 ok 짝 = 기본 기준에 더한다(specs/claim-easy AC-15303.2). plus가 없는 ok 짝은 SAM점검에서 넣은 것이라 여기서 보지 않는다
 
 /** 높은 것부터. '추천'은 경고 대신 '추천 상병 확인' 칸의 '상병 없음' 줄이다 */
 export const OWN_GRADES: readonly OwnGrade[] = ['확인필요', '알림', '참고', '추천']
@@ -19,8 +19,11 @@ export const OWN_RULE_ID = '직접:'
 export const OWN_BASIS: Basis = { doc: '우리 의원 설정', number: '처방별 필요 상병' }
 export const MAX_OWN_DX = 60
 
-/** plus = 기본 기준(규칙표 · 상병 표)은 그대로 두고 이 상병도 통과로 본다. 기본 기준의 상병을 베껴 두면 안 된다: 화면에 보이는 것은 예시라 통과 기준보다 좁다 */
-export type OwnRule = { code: string; dx: string[]; grade: OwnGrade; plus?: true }
+/**
+ * grade가 null이면 기본 기준에 더한 규칙이다: 기본 기준(규칙표 · 상병 표)과 그 경고는 그대로 두고 이 상병도 통과로 본다.
+ * 기본 기준의 상병이나 등급을 베껴 두면 안 된다: 화면에 보이는 상병은 예시라 통과 기준보다 좁고, 등급은 같은 처방도 진료마다 다르다
+ */
+export type OwnRule = { code: string; dx: string[]; grade: OwnGrade | null }
 /** 처방 한 줄(규칙 엔진의 Line 가운데 쓰는 칸). code = 비트 코드(대문자), edi = 보험코드(없으면 비트 코드) */
 export type OwnLine = { code: string; edi: string; name: string; benefit: boolean }
 
@@ -34,24 +37,19 @@ export const splitDx = (text: string) => text.split(/[\s,·]+/).map(cleanDx).fil
 const higher = (a: OwnGrade, b: OwnGrade) => (OWN_GRADES.indexOf(a) <= OWN_GRADES.indexOf(b) ? a : b)
 
 /** 청구 점검이 보는 짝 */
-const isOwn = (pair: SamPair) => pair.mode === 'need' || isOwnGrade(pair.grade)
+const isOwn = (pair: SamPair) => pair.mode === 'need' || pair.plus === true
 
-/** 짝을 처방 코드마다 한 규칙으로 합친다(AC-15202.4): 상병은 넣은 차례로 겹치지 않게, 등급은 가장 높은 것. need 짝이 하나라도 있으면 그 상병만 보는 규칙이고 등급도 need 짝의 것이다 */
+/** 짝을 처방 코드마다 한 규칙으로 합친다(AC-15202.4): 상병은 넣은 차례로 겹치지 않게, 등급은 가장 높은 것. need 짝이 하나라도 있으면 그 상병만 보는 규칙이다 */
 export function ownRules(pairs: readonly SamPair[]): OwnRule[] {
   const out = new Map<string, OwnRule>()
   for (const pair of pairs) {
     if (!isOwn(pair)) continue
-    const plus = pair.mode === 'ok'
+    const grade = pair.mode === 'need' ? pairGrade(pair) : null
     const known = out.get(pair.code)
-    if (!known) {
-      out.set(pair.code, { code: pair.code, dx: [...new Set(pair.dx)].slice(0, MAX_OWN_DX), grade: pairGrade(pair), ...(plus ? { plus } : {}) })
-      continue
-    }
-    known.dx = [...new Set([...known.dx, ...pair.dx])].slice(0, MAX_OWN_DX)
-    if (known.plus && !plus) {
-      delete known.plus
-      known.grade = pairGrade(pair)
-    } else if (Boolean(known.plus) === plus) known.grade = higher(known.grade, pairGrade(pair))
+    if (known) {
+      known.dx = [...new Set([...known.dx, ...pair.dx])].slice(0, MAX_OWN_DX)
+      known.grade = known.grade && grade ? higher(known.grade, grade) : (known.grade ?? grade)
+    } else out.set(pair.code, { code: pair.code, dx: [...new Set(pair.dx)].slice(0, MAX_OWN_DX), grade })
   }
   return [...out.values()]
 }
@@ -61,10 +59,10 @@ export function readPairs(value: unknown): SamPair[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item: unknown): SamPair[] => {
     if (typeof item !== 'object' || item === null) return []
-    const { code, dx, mode, grade } = item as Record<string, unknown>
+    const { code, dx, mode, grade, plus } = item as Record<string, unknown>
     if (typeof code !== 'string' || !OWN_CODE.test(code) || (mode !== 'need' && mode !== 'ok') || !Array.isArray(dx)) return []
     const list = dx.filter((one): one is string => typeof one === 'string' && OWN_DX.test(one)).slice(0, MAX_OWN_DX)
-    return list.length ? [{ code, dx: list, mode, ...(isOwnGrade(grade) ? { grade } : {}) }] : []
+    return list.length ? [{ code, dx: list, mode, ...(isOwnGrade(grade) ? { grade } : {}), ...(mode === 'ok' && plus === true ? { plus } : {}) }] : []
   })
 }
 
@@ -78,7 +76,7 @@ export function readOwnRule(code: string, dx: string, grade: OwnGrade): OwnRule 
 
 /** 저장할 짝 목록: 그 처방(고치며 코드를 바꿨으면 옛 코드도)의 짝을 이 규칙 하나로 바꾼다. 자리는 첫 짝의 자리다. SAM점검에서 넣은 ok 짝은 그대로다 */
 export function putRule(pairs: readonly SamPair[], rule: OwnRule, was = rule.code): SamPair[] {
-  const next: SamPair = { code: rule.code, dx: rule.dx, mode: rule.plus ? 'ok' : 'need', grade: rule.grade }
+  const next: SamPair = { code: rule.code, dx: rule.dx, ...(rule.grade ? { mode: 'need', grade: rule.grade } : { mode: 'ok', plus: true }) }
   const out: SamPair[] = []
   let placed = false
   for (const pair of pairs) {
@@ -95,13 +93,13 @@ export function putRule(pairs: readonly SamPair[], rule: OwnRule, was = rule.cod
 export const dropRule = (pairs: readonly SamPair[], code: string): SamPair[] => pairs.filter((pair) => !isOwn(pair) || pair.code !== code)
 
 /**
- * 한 번 눌러 넣기(claim-easy AC-15303.2): 처방마다 규칙이 있으면 그 규칙에 상병 하나를 더하고, 없으면 기본 기준에 더하는 규칙(plus)을 만든 저장할 목록.
- * 기본 기준을 그대로 두어야 원래 통과하던 진료가 새로 걸리지 않는다. grade = 새 규칙의 등급(그 줄의 등급)
+ * 한 번 눌러 넣기(claim-easy AC-15303.2): 처방마다 규칙이 있으면 그 규칙에 상병 하나를 더하고, 없으면 기본 기준에 더하는 규칙을 만든 저장할 목록.
+ * 기본 기준을 그대로 두어야 원래 통과하던 진료가 새로 걸리지 않는다
  */
-export function addDx(pairs: readonly SamPair[], codes: readonly string[], dx: string, grade: OwnGrade): SamPair[] {
+export function addDx(pairs: readonly SamPair[], codes: readonly string[], dx: string): SamPair[] {
   return codes.reduce<SamPair[]>(
     (now, code) => {
-      const rule: OwnRule = ownRules(now).find((item) => item.code === code) ?? { code, dx: [], grade, plus: true }
+      const rule: OwnRule = ownRules(now).find((item) => item.code === code) ?? { code, dx: [], grade: null }
       return putRule(now, { ...rule, dx: [...new Set([...rule.dx, dx])] })
     },
     [...pairs],
@@ -160,37 +158,25 @@ export type OwnVisit = {
 /**
  * 한 진료(AC-15202.1~3): 규칙이 있는 급여 처방은 주 · 부상병에 정한 상병으로 시작하는 상병이 하나라도 있으면 통과, 없으면 고른 자리에 한 줄이다.
  * 같은 규칙에 걸린 처방은 한 줄이다. 배제상병은 세지 않고, 맞는 상병이 배제상병으로만 있으면 그 코드를 적는다.
- * 기본 기준에 더한 규칙(plus, claim-easy AC-15303.4)은 더한 상병이 있을 때만 통과시키고, 없으면 기본 기준에 맡긴다. 그 등급을 바꿔 두었을 때만 기본 경고 대신 고른 자리에 한 줄이다
- * standard = 그 처방이 기본 기준에 걸렸을 때의 있어야 할 상병(화면에 보일 것)과 등급, 걸리지 않았으면 null
+ * 기본 기준에 더한 규칙(등급 null, claim-easy AC-15303.4)은 더한 상병이 있을 때만 통과시키고, 없으면 기본 기준과 그 경고에 맡긴다
  */
-export function ownVisit<L extends OwnLine>(
-  visitKey: string,
-  lines: readonly L[],
-  dx: readonly SamDx[],
-  rules: readonly OwnRule[],
-  standard: (line: L) => { dx: readonly string[]; grade: Grade } | null = () => null,
-): OwnVisit {
+export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readonly SamDx[], rules: readonly OwnRule[]): OwnVisit {
   const covered = new Set<string>()
   const findings: OwnVisit['findings'] = []
   const issues: DxIssue[] = []
   if (!rules.length) return { covered, findings, issues }
-  const hit = new Map<OwnRule, { found: OwnLine[]; base: readonly string[] }>()
+  const hit = new Map<OwnRule, OwnLine[]>()
   for (const line of lines) {
     if (!line.benefit) continue
     const rule = ruleFor(rules, line)
     if (!rule) continue
     const passed = hasDx(dx, rule.dx)
-    const base = rule.plus && !passed ? standard(line) : null
-    if (rule.plus && !passed && (!base || base.grade === rule.grade)) continue
+    if (!passed && rule.grade === null) continue
     covered.add(line.code)
-    if (passed) continue
-    const known = hit.get(rule)
-    if (known) known.found.push(line)
-    else hit.set(rule, { found: [line], base: base?.dx ?? [] })
+    if (!passed) hit.set(rule, [...(hit.get(rule) ?? []), line])
   }
   const now = dx.filter((item) => item.pos !== '배제').map((item) => item.code)
-  for (const [rule, { found, base }] of hit) {
-    const want = [...new Set([...base, ...rule.dx])]
+  for (const [rule, found] of hit) {
     const name = found.find((line) => line.name)?.name ?? ''
     if (rule.grade === '추천') {
       issues.push({
@@ -199,16 +185,16 @@ export function ownVisit<L extends OwnLine>(
         gosi: false,
         record: false,
         own: true,
-        rec: want.map((code, pos) => ({ dx: code, nm: '', src: ['staff'], ex: false, basis: OWN_BASIS.doc, t: null, pos })),
+        rec: rule.dx.map((code, pos) => ({ dx: code, nm: '', src: ['staff'], ex: false, basis: OWN_BASIS.doc, t: null, pos })),
       })
       continue
     }
-    const ruledOut = dx.filter((item) => item.pos === '배제' && want.some((prefix) => item.code.startsWith(prefix))).map((item) => item.code)
+    const ruledOut = dx.filter((item) => item.pos === '배제' && rule.dx.some((prefix) => item.code.startsWith(prefix))).map((item) => item.code)
     const detail = [
       `처방 ${[...new Set(found.map((line) => line.code))].join('·')}`,
       `지금 상병 ${now.length ? now.join(' · ') : '없음'}`,
       ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : '',
-      `있어야 할 상병 ${want.join(', ')}`,
+      `있어야 할 상병 ${rule.dx.join(', ')}`,
     ]
     findings.push({
       title: `${name || rule.code} 필요 상병(우리 의원)`,
@@ -216,10 +202,10 @@ export function ownVisit<L extends OwnLine>(
         visitKey,
         ruleId: `${OWN_RULE_ID}${rule.code}`,
         grade: rule.grade as Grade,
-        message: `${rule.plus ? '기본 기준이나 우리 의원이 더한' : '우리 의원이 정한'} 상병(${rule.dx.join(' · ')}) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.`,
+        message: `우리 의원이 정한 상병(${rule.dx.join(' · ')}) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.`,
         detail: detail.filter(Boolean).join(' · '),
         basis: [OWN_BASIS],
-        dxNeed: { codes: [rule.code], dx: rule.plus ? [...base] : rule.dx, name: rxLabel(found.map((line) => line.name)) },
+        dxNeed: { codes: [rule.code], dx: rule.dx, name: rxLabel(found.map((line) => line.name)) },
       },
     })
   }

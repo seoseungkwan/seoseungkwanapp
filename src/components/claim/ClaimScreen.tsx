@@ -309,7 +309,7 @@ export function ClaimScreen({
     const error = await saveOwn(
       (pairs) => {
         before = pairs
-        return addDx(pairs, need.codes, dx.code, need.grade)
+        return addDx(pairs, need.codes, dx.code)
       },
       (saved) => need.codes.every((code) => saved.some((rule) => rule.code === code && rule.dx.includes(dx.code))),
     )

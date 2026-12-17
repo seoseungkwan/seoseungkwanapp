@@ -10,7 +10,7 @@
 
 ## 필요 상병
 - `dxNeed.name`(처방 이름)과 `ClaimView.rxNames`(처방 코드 → 이름)를 Worker가 더 싣는다. 둘 다 처방 사전 글이고 환자 값이 아니다
-- `lib/precheck/ownDx.ts`: `addDx`(짝 + 처방들 + 상병 하나 + 등급), `restoreRules`(누르기 전 그 처방 짝으로). 더한 규칙은 `{ code, dx, mode: 'ok', grade }`로 저장한다(등급이 있는 ok 짝 = 청구 점검도 본다, 등급이 없는 ok 짝 = SAM점검만 본다. 표 칸 · SAM점검 코드는 그대로다). 기본 기준의 상병을 목록으로 베껴 저장하지 않는다: 화면에 보이는 상병은 예시라 통과 기준보다 좁다(검토에서 찾음). 저장 길은 지금의 `saveSamSettings` 그대로다
+- `lib/precheck/ownDx.ts`: `addDx`(짝 + 처방들 + 상병 하나), `restoreRules`(누르기 전 그 처방 짝으로). 더한 규칙은 `{ code, dx, mode: 'ok', plus: true }`로 저장한다(plus = 청구 점검도 본다, plus가 없는 ok 짝 = SAM점검만 본다. 표 칸 · SAM점검의 점검은 그대로다). 등급은 저장하지 않는다(`OwnRule.grade`가 null): 같은 처방도 기본 등급이 진료마다 달라, 누른 줄의 등급을 적어 두면 다른 환자의 경고가 바뀐다(다시 검토에서 찾음). 기본 기준의 상병을 목록으로 베껴 저장하지 않는다: 화면에 보이는 상병은 예시라 통과 기준보다 좁다(검토에서 찾음). 저장 길은 지금의 `saveSamSettings` 그대로다
 - 상병 이름은 `lib/precheck/sam/dxNames.ts`가 `dxNeeds.json`의 이름 표를 칸을 열 때 늦게 불러온다. 못 부르면 코드만 쓴다
 
 ## 검증

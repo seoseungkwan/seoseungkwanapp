@@ -2706,7 +2706,7 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     await waitFor(() => expect(done.textContent).toContain('넣고 다시 점검했어요'))
     expect(done.textContent).toContain('가상 주사 · M5456 가상 상병')
     expect(done.textContent).toContain('같은 경고 2건이 함께 사라졌어요.')
-    expect(savedPairs()).toEqual([other, { code: 'C1', dx: ['M5456'], mode: 'ok', grade: '확인필요' }])
+    expect(savedPairs()).toEqual([other, { code: 'C1', dx: ['M5456'], mode: 'ok', plus: true }])
     expect(JSON.stringify(db.writes)).not.toContain('가상 주사')
     expect(worker.of('check')).toHaveLength(2)
     await user.click(within(done).getByRole('button', { name: '되돌리기' }))
@@ -2752,20 +2752,18 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     expect(tags()).toEqual(['M751 회전근개증후군'])
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
     await waitFor(() => expect(worker.of('check')).toHaveLength(2))
-    expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M751'], mode: 'ok', grade: '확인필요' }])
+    expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M751'], mode: 'ok', plus: true }])
   })
 
-  it('AC-15304.6: 기본 기준에 더한 규칙은 등급만 바꿔도 저장되고, 다시 열면 더한 상병만 꼬리표다', async () => {
-    db.sam = samRow([{ code: 'C1', dx: ['M751'], mode: 'ok', grade: '알림' }])
+  it('AC-15304.6: 기본 기준에 더한 규칙은 다시 열면 더한 상병만 꼬리표다', async () => {
+    db.sam = samRow([{ code: 'C1', dx: ['M751'], mode: 'ok', plus: true }])
     const worker = withView(needView({ dxNeed: NEED }))
     const { user } = await toResult(worker)
     await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
     await waitFor(() => expect(tags()).toEqual(['M751 회전근개증후군']))
-    expect((form().getByRole('radio', { name: '알림' }) as HTMLInputElement).checked).toBe(true)
-    await user.click(form().getByRole('button', { name: 'M751 빼기' }))
-    await user.click(form().getByRole('radio', { name: '참고' }))
+    await user.type(search('상병 찾기'), 'S83{Enter}')
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
-    await waitFor(() => expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M54'], mode: 'ok', grade: '참고' }]))
+    await waitFor(() => expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M751', 'S83'], mode: 'ok', plus: true }]))
   })
 
   it('AC-15204.2 · AC-15304.1 · AC-15304.6: 기본 기준을 끄면 있어야 할 상병이 꼬리표가 되고, 이름으로 찾아 넣고 빼서 저장하면 넣은 상병만 본다', async () => {
@@ -2773,6 +2771,7 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     const { user } = await toResult(worker)
     await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
     expect(form().queryByText(/지금 통과하던 환자도 새로 걸릴 수 있어요/)).toBeNull()
+    expect(form().queryByRole('radiogroup', { name: '없으면' })).toBeNull()
     await user.click(basis())
     expect(form().getByText('아래 넣은 상병만 통과해요. 지금 통과하던 환자도 새로 걸릴 수 있어요.')).toBeTruthy()
     expect(form().getByText('가상 주사').parentElement?.textContent).toBe('가상 주사 C1')
@@ -2884,12 +2883,12 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
   })
 
   it('AC-15304.2 · AC-15304.3 · AC-15304.5: 점검 뒤에는 이번 자료의 처방 이름으로 찾아 더하고 목록에 이름이 함께 나오며, 저장에는 이름을 보내지 않는다', async () => {
-    db.sam = samRow([{ code: 'KK090', dx: ['M17'], mode: 'ok', grade: '참고' }])
+    db.sam = samRow([{ code: 'KK090', dx: ['M17'], mode: 'ok', plus: true }])
     const { user } = await toResult(withView({ ...needView(), rxNames: { KK090: '관절강내주사', MM085: '심층열치료' } }))
     const panel = within(screen.getByRole('region', { name: '처방별 필요 상병' }))
     await user.click(panel.getByRole('button', { name: '보기 · 고치기' }))
     expect(within(panel.getByRole('table')).getByText('관절강내주사')).toBeTruthy()
-    await waitFor(() => expect(within(panel.getByRole('table')).getAllByRole('row')[1].textContent).toContain('기본 기준 + M17 무릎관절증'))
+    await waitFor(() => expect(within(panel.getByRole('table')).getAllByRole('row')[1].textContent).toContain('기본 기준 + M17 무릎관절증기본 기준대로'))
     await user.click(panel.getByRole('button', { name: '처방 더하기' }))
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
     expect(form().getByRole('alert').textContent).toBe('처방을 먼저 골라 주세요.')
