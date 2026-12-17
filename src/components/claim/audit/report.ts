@@ -48,27 +48,31 @@ export function summaryOf(view: AuditView, today: string): AuditSummary {
   }
 }
 
-/** 규칙 번호 앞 글자 → 신고 항목. 없는 것은 사람이 고쳐 적는다 */
-const ITEMS = new Map([
+/** 서식 제15호의 '신고대상 요양급여비용 항목' 열넷(글 · 차례 그대로) */
+export const REPORT_ITEMS = ['기본진료료', '검사료', '영상진단 및 방사선치료료', '투약 및 조제료', '주사료', '마취료', '이학요법료', '정신요법료', '처치 및 수술료 등', '약제비', '입원환자 식대', '보철료', '응급의료 수가', '기타'] as const
+export type ReportItem = (typeof REPORT_ITEMS)[number]
+/** 규칙 번호(앞 글자) → 신고 항목. 수가표의 장을 따른다: 신경차단 = 마취료, 유발점 주사 · 수압팽창 = 이학요법료, 관절천자 = 검사료. 사람이 고칠 수 있다 */
+const ITEMS = new Map<string, ReportItem>([
+  ['VF', '기본진료료'],
   ['IJ', '주사료'],
+  ['IJ-10', '검사료'],
   ['HY', '주사료'],
-  ['TP', '주사료'],
   ['LA', '마취료'],
-  ['HD', '처치 및 수술료'],
-  ['VF', '진찰료'],
+  ['TP', '이학요법료'],
+  ['HD', '이학요법료'],
   ['PH', '이학요법료'],
   ['MN', '이학요법료'],
   ['ES', '이학요법료'],
-  ['XR', '영상진단료'],
-  ['AG', '영상진단료'],
-  ['MR', '영상진단료'],
-  ['US', '영상진단료'],
+  ['XR', '영상진단 및 방사선치료료'],
+  ['AG', '영상진단 및 방사선치료료'],
+  ['MR', '영상진단 및 방사선치료료'],
+  ['US', '영상진단 및 방사선치료료'],
   ['BM', '검사료'],
   ['VD', '검사료'],
   ['DR', '약제비'],
   ['OP', '약제비'],
 ])
-const itemOf = (ruleId: string) => ITEMS.get(ruleId.split('-')[0]) ?? '그 밖의 항목'
+const itemOf = (ruleId: string) => ITEMS.get(ruleId) ?? ITEMS.get(ruleId.split('-')[0]) ?? '기타'
 
 /** '잘못 청구'로 고른 줄 가운데 지금 보는 달의 것(세부내역 엑셀에 드는 줄과 같다). 열쇠는 `규칙|차트번호|날짜` */
 export function wrongOf(view: AuditView, marks: ReadonlyMap<string, AuditMark>): { ruleId: string; month: string }[] {
@@ -79,7 +83,7 @@ export function wrongOf(view: AuditView, marks: ReadonlyMap<string, AuditMark>):
     .filter(({ month }) => months.has(month))
 }
 
-export type ReportDraft = { count: number; items: string; period: string; content: string }
+export type ReportDraft = { count: number; items: ReportItem[]; period: string; content: string }
 
 /** 서식 제15호의 신고 항목 · 신고 대상기간 · 부당청구 내용 */
 export function reportDraft(view: AuditView, marks: ReadonlyMap<string, AuditMark>): ReportDraft {
@@ -88,9 +92,10 @@ export function reportDraft(view: AuditView, marks: ReadonlyMap<string, AuditMar
     const count = wrong.filter(({ ruleId }) => ruleId === group.ruleId).length
     return count > 0 ? [{ group, count }] : []
   })
+  const items = new Set(groups.map(({ group }) => itemOf(group.ruleId)))
   return {
     count: wrong.length,
-    items: [...new Set(groups.map(({ group }) => itemOf(group.ruleId)))].join(', '),
+    items: REPORT_ITEMS.filter((item) => items.has(item)),
     period: periodText(wrong.map(({ month }) => month)),
     content: ['스스로 점검해 아래 청구가 잘못된 것을 확인했습니다.', ...groups.map(({ group, count }) => `- ${titleOf(group)}: ${count}건`)].join('\n'),
   }

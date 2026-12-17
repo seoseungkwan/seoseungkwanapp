@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditGroup, AuditMark, AuditView } from '@/types/audit'
-import { reportDraft, summaryOf, titleOf, wrongOf } from './report'
+import { REPORT_ITEMS, reportDraft, summaryOf, titleOf, wrongOf } from './report'
 
 const TODAY = '2026-12-17'
 const group = (ruleId: string, months: Record<string, number>, more: Partial<AuditGroup> = {}): AuditGroup => ({
@@ -61,15 +61,23 @@ describe('자진신고서 채우기', () => {
 
   it("AC-15304.1: '잘못 청구' 줄로 신고 항목 · 내용 · 대상기간을 채우고, 차트번호와 날은 글에 넣지 않는다", () => {
     const draft = reportDraft(seen, picked)
-    expect(draft).toMatchObject({ count: 3, items: '주사료, 마취료', period: '2026년 9월 ~ 2026년 11월' })
+    expect(draft).toMatchObject({ count: 3, items: ['주사료', '마취료'], period: '2026년 9월 ~ 2026년 11월' })
     expect(draft.content).toContain(`${titleOf(groups[0])}: 2건`)
     expect(draft.content).toContain(`${titleOf(groups[1])}: 1건`)
     expect(draft.content).not.toContain(titleOf(groups[2]))
     expect(JSON.stringify(draft)).not.toMatch(/가상|\d{4}-\d{2}-\d{2}/)
   })
 
+  it('AC-15304.1: 신고 항목은 서식 제15호의 열네 가지 가운데서만 고른다(모르는 규칙은 기타)', () => {
+    expect(REPORT_ITEMS).toHaveLength(14)
+    const ids = ['VF-01', 'TP-03', 'XR-01', 'HD-01', 'DR-01', 'BM-01', 'CL-17']
+    const all = view(ids.map((ruleId) => group(ruleId, { '2026-11': 1 })), { '2026-11': 'done' })
+    const { items } = reportDraft(all, marks(...ids.map((ruleId): [string, 'wrong'] => [`${ruleId}|가상0001|2026-11-03`, 'wrong'])))
+    expect(items).toEqual(['기본진료료', '검사료', '영상진단 및 방사선치료료', '이학요법료', '약제비', '기타'])
+  })
+
   it('AC-15304.1: 지금 보는 기간 밖의 표시는 세지 않는다(세부내역 엑셀에도 없다)', () => {
     expect(wrongOf(view(groups, { '2026-11': 'done' }), picked)).toHaveLength(2)
-    expect(reportDraft(view(groups, { '2026-11': 'done' }), picked)).toMatchObject({ count: 2, items: '주사료', period: '2026년 11월' })
+    expect(reportDraft(view(groups, { '2026-11': 'done' }), picked)).toMatchObject({ count: 2, items: ['주사료'], period: '2026년 11월' })
   })
 })
