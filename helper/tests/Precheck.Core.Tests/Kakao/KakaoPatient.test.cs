@@ -25,6 +25,20 @@ public class KakaoPatientTests
 
     private static string Ask(string id = KakaoFake.Id, string chart = "2204", string more = "") => KakaoRig.PatientAsk(id, chart, more);
 
+    [Fact]
+    public void DirectUsesLiveGuards()
+    {
+        using var rig = new KakaoRig().Linked();
+        var ask = Ask().Replace("\"patient\"", "\"direct\"").Replace("\"chart\":\"2204\"", "\"name\":\"" + Name + "\",\"phone\":\"" + Phone + "\"");
+        At(rig, 21, 5);
+        Assert.Equal(KakaoErrors.Night, rig.Run(ask).GetProperty("code").GetString());
+        At(rig, 10, 0);
+        Assert.True(rig.Run(ask).GetProperty("sent").GetBoolean());
+        Assert.Equal(Phone, rig.Posted.GetProperty("to").GetString());
+        Assert.Equal(KakaoErrors.Again, rig.Run(ask).GetProperty("code").GetString());
+        Assert.Single(rig.Solapi.Posts);
+    }
+
     private static void Same(JsonElement reply, bool sent, bool arrived, string? type, string? code)
     {
         Assert.Equal(new[] { "v", "kind", "do", "sent", "arrived", "type", "code" }, Json.Keys(reply));
