@@ -3,14 +3,15 @@
 import { useMemo, useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { ClaimVisitView } from '@/types/precheck'
-import { searchVisits, visitsByFilter, type RuleGroup, type VisitFilter } from './resultFilter'
+import { pickGroups, searchVisits, visitsByFilter, type RuleGroup, type VisitFilter } from './resultFilter'
+import { readHiddenRules, writeHiddenRules } from './ruleHide'
 import { RulePicker } from './RulePicker'
 import { GRADE_LABEL, GRADES } from './rows/grade'
 import { VisitDetail, type VisitOwnDx } from './rows/VisitDetail'
 import { VisitRows } from './rows/VisitRows'
 
 // 2단계 점검 결과(AC-013.3, 목업 화면 3): 거르기 → 왼쪽 환자 목록 · 오른쪽 환자 자세히.
-// 등급·규칙·찾기는 이 화면 메모리에만 있다. [다음: 메모 확인]은 ClaimScreen, 메모 초안은 오른쪽 칸(rows/VisitDetail)이고 목업의 '나중에 확인'은 그리지 않는다
+// 등급·찾기는 이 화면 메모리에만 있고, 끈 규칙은 이 컴퓨터가 기억한다(ruleHide.ts). [다음: 메모 확인]은 ClaimScreen, 메모 초안은 오른쪽 칸(rows/VisitDetail)이고 목업의 '나중에 확인'은 그리지 않는다
 
 const PAGE = 8
 const pill = `${ds.button.secondarySmall} aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong`
@@ -36,23 +37,38 @@ export function ResultStep({
   own?: VisitOwnDx
 }) {
   const [filter, setFilter] = useState<VisitFilter>('warned')
-  const [rules, setRules] = useState<ReadonlySet<string> | null>(null)
+  // 끈 규칙(기억함). 이번 결과에 없는 번호도 지우지 않는다
+  const [hidden, setHidden] = useState<readonly string[]>(readHiddenRules)
+  // [이것만]으로 잠깐 보는 규칙(기억하지 않음)
+  const [brief, setBrief] = useState<ReadonlySet<string> | null>(null)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [selected, setSelected] = useState<string | null>(null)
 
   const titles = useMemo(() => new Map(groups.map((group) => [group.ruleId, group.title])), [groups])
-  // 다시 점검해서 고른 규칙이 전부 사라진 경우와 직접 전체 해제한 경우를 구분한다.
+  const options = useMemo(() => pickGroups(groups, visits), [groups, visits])
+  // 잠깐 보던 규칙이 다시 점검으로 모두 사라지면 잠깐 보기를 푼다(경고가 없는 것처럼 보이지 않게)
+  const briefOn = brief !== null && (brief.size === 0 || options.some(({ ruleId }) => brief.has(ruleId)))
   const active = useMemo(() => {
-    if (!rules || !titles.size) return null
-    const kept = new Set([...rules].filter((id) => titles.has(id)))
-    return kept.size === titles.size || (rules.size > 0 && kept.size === 0) ? null : kept
-  }, [rules, titles])
+    const kept = options.filter(({ ruleId }) => (briefOn && brief ? brief.has(ruleId) : !hidden.includes(ruleId)))
+    return kept.length === options.length ? null : new Set(kept.map(({ ruleId }) => ruleId))
+  }, [options, brief, briefOn, hidden])
   const rows = useMemo(() => visitsByFilter(visits, active), [visits, active])
   const filtered = useMemo(() => searchVisits(rows[filter], query), [rows, filter, query])
   function chooseRules(next: ReadonlySet<string> | null) {
-    setRules(next?.size === groups.length ? null : next)
     setLimit(PAGE)
+    // 잠깐 보는 동안 고친 것은 기억한 목록을 건드리지 않는다([전체 선택]도 잠깐 모두 보기다)
+    if (briefOn) return setBrief(next ?? new Set(options.map(({ ruleId }) => ruleId)))
+    setBrief(null)
+    const ids = next
+      ? [...hidden.filter((id) => !options.some(({ ruleId }) => ruleId === id)), ...options.flatMap(({ ruleId }) => (next.has(ruleId) ? [] : ruleId))]
+      : []
+    setHidden(ids)
+    writeHiddenRules(ids)
+  }
+  function showBriefly(next: ReadonlySet<string> | null) {
+    setLimit(PAGE)
+    setBrief(next)
   }
   const shown = filtered.slice(0, limit)
   const current = shown.find((visit) => visit.key === selected) ?? shown[0] ?? null
@@ -79,7 +95,7 @@ export function ResultStep({
           ))}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
-          <RulePicker groups={groups} selected={active} onChange={chooseRules} />
+          <RulePicker groups={options} selected={active} brief={briefOn} onChange={chooseRules} onBrief={showBriefly} />
           <input
             aria-label="환자 찾기"
             className={ds.input}

@@ -290,6 +290,7 @@ beforeEach(() => {
   db.sam = null
 })
 afterEach(() => {
+  localStorage.clear()
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
