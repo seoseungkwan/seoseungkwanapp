@@ -6,7 +6,8 @@ import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { errorInfo } from '@/lib/errors'
 import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
-import { dropRule, ownRules, putRule, type OwnRule } from '@/lib/precheck/ownDx'
+import { addDx, dropRule, ownRules, putRule, restoreRules, type OwnRule } from '@/lib/precheck/ownDx'
+import type { DxPick } from '@/lib/precheck/sam/dxNames'
 import { learningChanged, settingsChanged, type SettingsBundle } from '@/lib/precheck/settingsChanged'
 import { readDayCounts, type ClaimDayCount } from '@/lib/storage/claimCounts'
 import { closeDays, readClosedDays, reopenDays } from '@/lib/storage/claimDayCloses'
@@ -15,7 +16,7 @@ import { readRuleUpdates } from '@/lib/storage/ruleChanges'
 import { readSamSettings, saveSamSettings } from '@/lib/storage/samSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
-import type { CheckSettings, PrecheckFromScreen } from '@/types/precheck'
+import type { CheckSettings, ClaimView, PrecheckFromScreen } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { ClaimError, ExcelError, SetupLink } from './ClaimError'
 import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
@@ -24,14 +25,17 @@ import { DateStep, type CloseState, type DatesState, type LoadingStep } from './
 import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
+import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
 import { ResultStep } from './ResultStep'
+import type { OwnDxStart, RxNames } from './rows/OwnDxForm'
 import { SettingsChangedBanner } from './SettingsChangedBanner'
 import { checkedAtText } from './setup/checkedAt'
 import type { UseBridge } from './useBridge'
 import { useCountsUpload } from './useCountsUpload'
 import { useMemoAuto } from './useMemoAuto'
 import { useMemoBookUpload } from './useMemoBookUpload'
+import { useRuleHide } from './useRuleHide'
 
 // 청구 화면(REQ-013, 목업 화면 2·3): 날짜 고르기 → 자료 불러오기 → 점검 결과. 차례와 번호는 claimLoad.ts, 계산은 Worker, 환자 줄은 rows/가 맡는다.
 // 환자 글자는 Worker가 보낸 보기 모양(ClaimView)으로만 이 탭 메모리에 있다. 저장소·주소·제목·로그·오류 카드에 두지 않는다.
@@ -51,6 +55,10 @@ import { useMemoBookUpload } from './useMemoBookUpload'
 // 날짜별 건수(REQ-019)는 Worker가 끝날 때마다 보내고 useCountsUpload가 올린다. 날짜 목록은 날짜 칸으로 돌아올 때·날짜 칸에서 창 초점이 올 때·건수를 올린 뒤에 다시 묻는다(AC-013.1): 그래야 오후에 온 환자가 보이고 [입력 안 된 날짜 모두]가 끝난 날을 건너뛴다. 불러오는 중·입력 중에는 묻지 않고, 묻지 못하면 보던 목록을 둔다. 고른 기간은 바꾸지 않는다
 
 const NO_TEMPLATES: SettingsBundle['templates'] = [] // 문자 문구는 TASK-25가 잇는다
+const NO_NAMES: RxNames = {}
+/** 그 처방들에 상병이 없다는 경고 수 */
+const needHits = (view: ClaimView, codes: readonly string[]) =>
+  view.visits.reduce((sum, visit) => sum + visit.findings.filter((finding) => finding.dxNeed?.codes.some((code) => codes.includes(code))).length, 0)
 const OWN_SAVE_FAILED = '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'
 const OWN_FULL = '목록이 가득 차서 더 넣지 못했어요. 쓰지 않는 처방을 지운 뒤 다시 해 주세요.'
 /** 견줄 묶음. 설정의 ruleUpdates(고시로 바뀐 규칙 판)도 그대로 실려 견준다(rule-auto AC-7813.2): 판 칸이 없는 옛 사본은 빈 목록으로 본다(settingsChanged) */
@@ -240,6 +248,7 @@ export function ClaimScreen({
   useMemoBookUpload(channel.worker) // 지난 메모 한 장(specs/memo-book AC-10502.2): Worker가 점검 답 뒤에 보내면 올린다. 화면 글 없음
   // 메모 설정 저절로 맞추기(specs/memo-auto design.md 0 · 11-1): 새 불러오기의 점검 앞 · 뒤 차례와 메모 칸 띠. 띠 단추가 설정을 바꾸면 지금 결과를 다시 점검한다
   const recheckNow = useRef<() => void>(() => {})
+  const ruleHide = useRuleHide()
 
   // 처방별 필요 상병(claim-own-dx AC-15203.2): 읽은 병원 짝. 아직 못 읽었으면 null
   const [ownPairs, setOwnPairs] = useState<SamPair[] | null>(null)
@@ -270,9 +279,9 @@ export function ClaimScreen({
     const use = pairs ?? ownRef.current
     return settings && use ? { ...settings, pairs: use } : settings
   }, [readOwn])
-  /** 저장(AC-15203.1): 지금 저장된 짝에 change를 적용한다. expect = 저장 뒤 있어야 할 처방(목록이 가득 차 잘렸는지 본다). 저장되면 결과가 있을 때 다시 점검한다 */
+  /** 저장(AC-15203.1): 지금 저장된 짝에 change를 적용한다. kept = 저장된 목록에 넣은 것이 있나(목록이 가득 차 잘렸는지 본다). 저장되면 결과가 있을 때 다시 점검한다 */
   const saveOwn = useCallback(
-    async (change: (pairs: readonly SamPair[]) => SamPair[], expect?: string): Promise<string | null> => {
+    async (change: (pairs: readonly SamPair[]) => SamPair[], kept: (rules: readonly OwnRule[]) => boolean = () => true): Promise<string | null> => {
       let saved: SamPair[]
       try {
         saved = (await saveSamSettings(supabaseBrowser(), (now) => ({ ...now, pairs: change(now.pairs) }))).pairs
@@ -280,15 +289,41 @@ export function ClaimScreen({
         return OWN_SAVE_FAILED
       }
       takeOwn(saved)
-      if (expect !== undefined && !ownRules(saved).some((rule) => rule.code === expect)) return OWN_FULL
+      if (!kept(ownRules(saved))) return OWN_FULL
       recheckNow.current()
       return null
     },
     [takeOwn],
   )
-  const putOwn = (rule: OwnRule, was?: string) => saveOwn((pairs) => putRule(pairs, rule, was), rule.code)
-  /** 경고 줄의 [필요 상병 추가](AC-15204.2): 짝을 읽었을 때만 보인다(처음 값에 지금 규칙을 쓴다) */
-  const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn } : undefined
+  const putOwn = (rules: readonly OwnRule[]) =>
+    saveOwn(
+      (pairs) => rules.reduce<SamPair[]>((now, rule) => putRule(now, rule), [...pairs]),
+      (saved) => rules.every(({ code }) => saved.some((rule) => rule.code === code)),
+    )
+  /** 한 번 눌러 넣은 필요 상병(claim-easy AC-15303.3): 무엇을 넣었나 · 누르기 전 짝 · 누른 때의 점검 번호와 같은 경고 수 */
+  const [added, setAdded] = useState<{ codes: readonly string[]; name: string; dx: string; before: readonly SamPair[]; load: number; check: number; had: number } | null>(null)
+  const addOwn = async (need: OwnDxStart, dx: DxPick): Promise<string | null> => {
+    if (!result) return null
+    let before: readonly SamPair[] = []
+    const { load, check } = result
+    const error = await saveOwn(
+      (pairs) => {
+        before = pairs
+        return addDx(pairs, need.codes, dx.code)
+      },
+      (saved) => need.codes.every((code) => saved.some((rule) => rule.code === code && rule.dx.includes(dx.code))),
+    )
+    if (error === null) setAdded({ codes: need.codes, name: need.name || need.codes.join(' · '), dx: `${dx.code} ${dx.name}`.trim(), before, load, check, had: needHits(result.view, need.codes) })
+    return error
+  }
+  const undoOwn = async (): Promise<string | null> => {
+    if (!added) return null
+    const error = await saveOwn((pairs) => restoreRules(pairs, added.codes, added.before))
+    if (error === null) setAdded(null)
+    return error
+  }
+  /** 경고 줄에서 바로 정하기(AC-15204.2): 짝을 읽었을 때만 보인다(처음 값에 지금 규칙을 쓴다) */
+  const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn, onAdd: addOwn, busy: rechecking } : undefined
 
   const { beforeCheck, afterCheck, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */
@@ -677,7 +712,7 @@ export function ClaimScreen({
 
   if (verifying) return <p className="text-small text-muted">지난 점검 결과를 확인하는 중이에요…</p>
 
-  const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
+  const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
@@ -771,11 +806,25 @@ export function ClaimScreen({
             visits={view.visits}
             groups={view.groups}
             hasDx={view.hasDx}
+            hide={ruleHide}
             onOpenMemo={(key) => {
               setFocusMemo(key)
               setPage('memo')
             }}
             own={ownEdit}
+            notice={
+              added &&
+              added.load === result.load && (
+                <OwnDxAdded
+                  state={added.check !== result.check ? 'done' : rechecking ? 'busy' : 'stale'}
+                  name={added.name}
+                  dx={added.dx}
+                  gone={added.had - needHits(view, added.codes) - 1}
+                  onUndo={undoOwn}
+                  onClose={() => setAdded(null)}
+                />
+              )
+            }
           />
         </>
       )}

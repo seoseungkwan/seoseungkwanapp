@@ -29,9 +29,10 @@ export type SamFile = { kind: SamKind; institution: string; claims: SamClaim[]; 
 export type OwnGrade = Grade | '추천'
 /**
  * 병원이 더한 처방-상병 짝. need = 이 상병이 있어야 함, ok = 이 상병이면 괜찮음.
+ * plus가 있는 ok 짝은 청구메모 점검도 본다: 기본 기준은 그대로 두고 이 상병도 통과시킨다(claim-easy AC-15303.2). 없는 ok 짝은 SAM점검만 본다
  * grade는 청구메모 점검에서 need 짝의 상병이 없을 때 보이는 자리(claim-own-dx AC-15201.1). 칸이 없는 옛 짝은 '확인필요'다. SAM점검은 보지 않는다
  */
-export type SamPair = { code: string; dx: string[]; mode: 'need' | 'ok'; grade?: OwnGrade }
+export type SamPair = { code: string; dx: string[]; mode: 'need' | 'ok'; grade?: OwnGrade; plus?: true }
 /** 통보서에서 깎인 처방(이름 · 번호 · 진료일 없음). dx3 = 주상병 앞 세 자리(모르면 빈 글), day = 넣은 날 */
 export type SamCut = { code: string; reason: string; dx3: string; n: number; amt: number; day: string }
 export type SamSettings = { pairs: SamPair[]; cuts: SamCut[] }

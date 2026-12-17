@@ -12,7 +12,9 @@ import { readPair } from './view'
 // '처방별 상병' 칸(AC-13005.8 · REQ-13006): 찾기 · 올린 파일에 나온 처방 · 우리 의원이 더한 짝 · 통보서에서 깎인 처방. 환자 정보는 없다
 
 const MODE: Record<SamPair['mode'], string> = { need: '이 상병이 있어야 해요', ok: '이 상병이면 괜찮아요' }
-const samePair = (a: SamPair, b: SamPair) => a.code === b.code && a.mode === b.mode && a.dx.join() === b.dx.join()
+/** plus가 다르면 다른 짝이다: 청구 점검에서 한 번 눌러 더한 것을 여기서 같은 글의 짝과 함께 지우지 않는다 */
+const pairKey = (pair: SamPair) => [pair.code, pair.mode, pair.plus ?? '', pair.dx.join()].join('|')
+const samePair = (a: SamPair, b: SamPair) => pairKey(a) === pairKey(b)
 const sameCut = (a: SamCut, b: SamCut) => a.code === b.code && a.reason === b.reason && a.dx3 === b.dx3
 
 export function SamPairs({ sam }: { sam: Sam }) {
@@ -43,7 +45,7 @@ export function SamPairs({ sam }: { sam: Sam }) {
         <PairForm key={pick.n} start={pick.code} off={off} onAdd={(pair) => sam.save((now) => ({ ...now, pairs: [pair, ...now.pairs.filter((item) => !samePair(item, pair))] }))} />
         <Table heads={['처방', '상병', '뜻', '']} empty="아직 더한 짝이 없어요.">
           {(sam.own?.pairs ?? []).map((pair) => (
-            <tr key={`${pair.code}|${pair.mode}|${pair.dx.join()}`} className={ds.table.row}>
+            <tr key={pairKey(pair)} className={ds.table.row}>
               <td className={ds.table.td}>{pair.code}</td>
               <td className={`${longCell} w-full`}>{pair.dx.join(' · ')}</td>
               <td className={ds.table.tdSub}>{MODE[pair.mode]}</td>

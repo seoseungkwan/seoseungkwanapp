@@ -8,30 +8,36 @@ import type { KakaoHelper } from '@/components/kakao/useKakaoHelper'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import {
+  ADDED_WARNING,
+  addedRows,
+  addedSource,
   choices,
   confirmOf,
   DAY_WORD,
   FARTHEST_DAYS,
   firstTemplate,
+  keyOf,
   limitText,
   MARK_WORD,
   resultText,
   sendButtonText,
   sendRows,
   shortName,
+  twinOf,
   valuesOf,
   warningOf,
   type SendChoice,
   type SendRow,
   type SendSource,
 } from '@/lib/patients/kakaoSend'
-import { CHART, personKey, maskPhone } from '@/lib/patients/kakaoPick'
+import { CHART, personKey } from '@/lib/patients/kakaoPick'
 import { listDayPeople, listSends, sentToday } from '@/lib/storage/kakao'
 import { KAKAO_ASK_MAX, type KakaoPerson, type KakaoSendLine, type KakaoSrc, type KakaoTemplate, type SolapiTemplate } from '@/types/kakao'
 import { TalkIcon } from './ExcelButton'
 import { DATE_INPUT, errorText, KakaoSection, TEXT_BUTTON, type KakaoSetup } from './KakaoPanel'
 import { dayLabel } from './periods'
 import { ErrorLine } from './rows/FollowupRows'
+import { KakaoAddBox, type AddAnswer } from './rows/KakaoAddBox'
 import { KakaoSendConfirm } from './rows/KakaoSendConfirm'
 import { KakaoSendPreview, KakaoSendRows } from './rows/KakaoSendRows'
 import { useKakaoSend, type SendOrder, type SendStep } from './useKakaoSend'
@@ -40,7 +46,9 @@ import { useKakaoSend, type SendOrder, type SendStep } from './useKakaoSend'
 // 실제 환자에게 나간다: 아무도 체크되지 않은 채 열리고, 확인 창의 [n명에게 보내기]를 눌러야만 첫 분을 차지한다. 보내는 차례와 멈추는 규칙은 useKakaoSend다.
 // 도구는 줄(lib/patients/kakaoSend의 같은 모양) · 고른 날과, 간 분의 명단 표시를 찍을 onSent만 준다. 한 분이 갈 때마다 바로 알려 중간에 떠나도 표시가 남는다.
 // 서버로 가는 것은 차트번호 · 날 · 문구 id · 명단 종류뿐이고, 이름 · 가린 번호 · 원장님이 쓴 말은 rows/KakaoSend*가 그리기만 한다.
-// '환자에게 보내기'를 켠 의원인지는 도구가 본다(lib/kakao/view isLive). 아니면 이 칸이 없다
+// '환자에게 보내기'를 켠 의원인지는 도구가 본다(lib/kakao/view isLive). 아니면 이 칸이 없다.
+// 명단에 없는 분은 표 위의 칸(rows/KakaoAddBox)으로 더한다(spec kakao-add-easy). 더한 분은 이 칸의 메모리에만 있고 명단 줄 위에 체크된 채 놓인다.
+// 명단 줄은 그 명단의 종류로, 더한 분은 fu로 셈하고 보낸다. 명단에도 있는 분이면 명단 줄 하나만 남긴다
 
 const MUTED = 'text-small text-muted'
 const LOADING = '보낸 기록을 불러오는 중이에요'
@@ -48,6 +56,8 @@ const EMPTY: Record<KakaoSrc, string> = { fu: '이 날 오실 분이 없어요.'
 const PAST = '지난 날짜로는 보낼 수 없어요. 예약 날짜를 바꿔 주세요.'
 const HINT = '누르면 바로 나가요. 밤 9시부터 아침 8시까지는 보내지 않아요.'
 const ONCE = '같은 날짜로는 어느 명단에서든 한 분께 한 번만 가요.'
+// 직접 적은 번호는 어느 차트의 분인지 서버가 모른다
+const ONCE_PHONE = '직접 적은 번호는 같은 날짜에 그 번호로 한 번만 가요.'
 const OFF = '환자에게 보내기가 꺼졌거나 보내는 PC가 바뀌어 멈췄어요. 카톡알림 › 설정을 확인해 주세요.'
 const CHECKING = '이 PC에서 보낼 수 있는지 확인하는 중이에요'
 const LOCKED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
@@ -72,23 +82,30 @@ export type KakaoSendPanelProps = {
   onSent?(keys: string[]): void
 }
 
-type Loaded = { key: string; sends: readonly KakaoSendLine[]; appts: readonly string[]; count: number }
+/** appts = 날 → 그날 산 예약이 있는 차트번호(F/U의 고른 날과 더한 분의 날만) */
+type Loaded = { base: string; sends: readonly KakaoSendLine[]; appts: ReadonlyMap<string, readonly string[]>; count: number }
+const keyOfDays = (days: readonly string[]) => [...new Set(days)].sort().join()
+const daysOfKey = (key: string) => (key === '' ? [] : key.split(','))
 
-/** 그 날들에 이미 보낸 줄 · (F/U) 그날 예약 · 오늘 보낸 수. again을 부르면 조용히 다시 읽고, 못 읽으면 앞 값이 남는다 */
-function useSends(src: KakaoSrc, days: readonly string[]) {
-  const key = days.join()
+/**
+ * 그 날들에 이미 보낸 줄 · 그날 예약 · 오늘 보낸 수. again을 부르면 조용히 다시 읽고, 못 읽으면 앞 값이 남는다.
+ * 더한 분의 날(added)이 늘어도 명단의 날이 그대로면 앞 값을 두고 읽는다 — 명단 표가 사라지지 않고, 아직 못 읽은 날의 더한 분만 기다린다(addedRows)
+ */
+function useSends(src: KakaoSrc, days: readonly string[], added: readonly string[]) {
+  const base = keyOfDays(days)
+  const all = keyOfDays([...days, ...added])
+  // 예약이 있는 분은 구글 예약 명단에서 보낸다. 정기 주사 명단 줄은 날이 많아 미리 읽지 않고 차지할 때 DB가 본다
+  const apptDays = keyOfDays([...(src === 'fu' ? days : []), ...added])
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
-    const wanted = key === '' ? [] : key.split(',')
     setFailed(false)
-    // 예약이 있는 분은 구글 예약 명단에서 보낸다. 정기 주사는 날이 많아 미리 읽지 않고 차지할 때 DB가 본다
-    const appts = src === 'fu' && wanted.length > 0 ? listDayPeople(wanted[0]!).then((people) => people.appts) : Promise.resolve([])
-    Promise.all([listSends(wanted), appts, sentToday()]).then(
+    const appts = Promise.all(daysOfKey(apptDays).map(async (day) => [day, (await listDayPeople(day)).appts] as const))
+    Promise.all([listSends(daysOfKey(all)), appts, sentToday()]).then(
       ([sends, charts, count]) => {
-        if (live) setLoaded({ key, sends, appts: charts, count })
+        if (live) setLoaded({ base, sends, appts: new Map(charts), count })
       },
       () => {
         if (live) setFailed(true)
@@ -97,9 +114,8 @@ function useSends(src: KakaoSrc, days: readonly string[]) {
     return () => {
       live = false
     }
-  }, [src, key, tries])
-  const now = loaded?.key === key ? loaded : null
-  return { loaded: now, failed: failed && now === null, again: () => setTries((n) => n + 1), update: setLoaded }
+  }, [base, all, apptDays, tries])
+  return { loaded: loaded?.base === base ? loaded : null, /** 날을 바꾸기 앞에 읽은 것까지 */ last: loaded, failed, again: () => setTries((n) => n + 1), update: setLoaded }
 }
 
 /**
@@ -127,17 +143,7 @@ function useBitNames(ask: KakaoHelper['ask'] | undefined, charts: readonly strin
   return { names, add }
 }
 
-export function KakaoSendPanel(props: KakaoSendPanelProps) {
-  const [manual, setManual] = useState(false)
-  const [date, setDate] = useState(() => todayInKorea())
-  const [added, setAdded] = useState<SendSource[]>([])
-  const active: KakaoSendPanelProps = manual ? { src: 'fu', day: date, onDay: (next) => { setDate(next); setAdded([]) }, kakao: props.kakao, list: added } : props
-  return <SendPanel key={String(manual)} {...active} manual={manual} toggle={() => { setManual(!manual); setAdded([]) }} change={setAdded} />
-}
-
-type Manual = { manual: boolean; toggle(): void; change(rows: SendSource[]): void }
-
-function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent, manual, toggle, change }: KakaoSendPanelProps & Manual) {
+export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
   const { settings, templates, clinic, helper } = kakao
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -160,13 +166,20 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
   const [order, setOrder] = useState<SendOrder | null>(null)
   const [lastSeen, setLastSeen] = useState(day)
 
-  const days = day === null ? [...new Set(list.map((row) => row.day))].sort() : [day]
-  const { loaded, failed, again, update } = useSends(src, days)
+  // 더한 분(새로 더한 분이 위). 고른 날이 있는 명단에서는 늘 그날을 따라가고, 정기 주사 명단에서는 더할 때 고른 날이 남는다
+  const [added, setAdded] = useState<readonly SendSource[]>([])
+  const own = day === null ? added : added.map((row) => ({ ...row, day }))
+  const { loaded, last, failed, again, update } = useSends(
+    src,
+    day === null ? list.map((row) => row.day) : [day],
+    own.map((row) => row.day),
+  )
   // 이 칸에서 방금 보낸 결과(줄 열쇠 → 결과). 다시 읽은 것보다 이것이 확실하다
   const [mine, setMine] = useState<ReadonlyMap<string, KakaoSendLine>>(new Map())
   const [booked, setBooked] = useState<ReadonlySet<string>>(new Set())
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
 
-  const onStep = ({ row, sent, booked: hasAppt, line }: SendStep) => {
+  const onStep = ({ row, sent, booked: hasAppt, changed: differs, line }: SendStep) => {
     if (line !== null) {
       // 안 간 것이 분명해 다시 고를 수 있는 분은 남기지 않는다(그 사이 다른 PC에서 보낼 수 있다)
       const keep = line.state !== 'fail' || line.code === 'E-KAKAO-NOTALK'
@@ -179,7 +192,10 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
       if (line.state !== 'fail') update((prev) => prev && { ...prev, count: prev.count + 1 })
     }
     if (hasAppt) setBooked((prev) => new Set(prev).add(row.key))
-    if (sent) onSent?.(row.keys)
+    // 구글 예약 명단 줄의 까닭은 다시 받은 비트 이름(names)으로 저절로 바뀐다
+    if (differs && row.manual) setChanged((prev) => new Set(prev).add(row.key))
+    // 더한 분은 명단에 줄이 없어 찍을 표시가 없다
+    if (sent && row.keys.length > 0) onSent?.(row.keys)
   }
   const patient = helper?.patient === true
   const ask = helper?.ask
@@ -188,7 +204,13 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
     src === 'gcal' && patient && !past ? ask : undefined,
     list.flatMap(({ chart }) => (CHART.test(chart) ? chart : [])),
   )
-  const rows = loaded === null || past ? [] : sendRows(src, list, { sends: [...loaded.sends, ...mine.values()], appts: loaded.appts, today, late: templateId === 'late', booked, names })
+  const sends = loaded === null ? [] : [...loaded.sends, ...mine.values()]
+  const extra = loaded === null || past ? [] : addedRows(own, list, { sends, appts: loaded.appts, today, template, booked, changed })
+  const listed =
+    loaded === null || past ? [] : sendRows(src, list, { sends, appts: src === 'fu' && day !== null ? (loaded.appts.get(day) ?? []) : [], today, late: templateId === 'late', booked, names })
+  const rows = [...extra, ...listed]
+  // 더한 분의 날을 못 읽었다(명단의 날은 앞서 읽었다)
+  const stuck = failed && loaded !== null && extra.some((row) => !loaded.appts.has(row.day))
   // 보내는 중에 다른 날로 옮겨 가면 이 명단은 그날 것이 아니라 확인 창의 이름으로 견준다
   const nameNow = (row: SendRow) => (row.day === day ? (rows.find(({ key }) => key === row.key)?.name ?? null) : row.name)
   const { run, result, start, clear } = useKakaoSend({ helper, settings, clinic, nameNow, onNames: addNames }, onStep)
@@ -197,6 +219,10 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
   if (day !== lastSeen) {
     setLastSeen(day)
     setChecked(new Set())
+    // 앞 날짜로 이미 보냈거나 갔는지 모르는 더한 분은 남기지 않는다: 새 날짜로 또 가지 않게. 보내는 중이거나 앞 날의 기록을 못 읽었으면 누가 갔는지 몰라 모두 뺀다
+    const went = new Set([...(last?.sends ?? []), ...mine.values()].filter((line) => line.state !== 'fail' && line.day === lastSeen).map((line) => personKey(line.chart)))
+    const known = !busy && last !== null && last.base === lastSeen
+    setAdded((prev) => (known ? prev.filter((row) => !went.has(personKey(row.chart))) : []))
     setOrder(null)
     clear()
   }
@@ -214,6 +240,8 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
     }
   }, [patient, ask])
 
+  // 표가 보이는가(미리 보기는 표와 함께만 있다)
+  const tabled = wait === null && rows.length > 0
   const open = rows.filter((row) => row.why === null)
   const chosen = open.filter((row) => checked.has(row.key))
   const blocked = busy || chosen.length === 0 || !usable
@@ -245,6 +273,30 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
     clear()
   }
 
+  /** 더한 분을 맨 위에 체크된 채 놓는다. 이미 있는 분이면 그 줄을 체크하고, 같은 분인지 모르면 더하지 않는다 */
+  function add(person: KakaoPerson, pickedDay: string | null, digits?: string): AddAnswer {
+    const one = addedSource(person, day ?? pickedDay ?? today, digits)
+    const twin = twinOf(rows, one)
+    if (twin === null) {
+      // 표를 읽는 중이면 twinOf가 모르므로 여기서도 같은 분은 하나만 둔다
+      setAdded((prev) => [one, ...prev.filter((row) => personKey(row.chart) !== personKey(one.chart))])
+      check([keyOf(one)], true)
+      return { ok: true, text: `${one.name} 님을 명단 맨 위에 더했어요.` }
+    }
+    const { row, same } = twin
+    if (!same) return { ok: false, text: '끝 번호가 같은 분이 이미 명단에 있어요. 같은 분이면 그 줄을 체크해 주세요.' }
+    if (row.manual && row.day !== one.day) return { ok: false, text: `이미 명단에 있어요(${dayLabel(row.day)}). 날짜를 바꾸려면 [빼기]를 누르고 다시 더해 주세요.` }
+    if (row.why !== null) return { ok: true, text: `이미 명단에 있어요. 지금은 보낼 수 없어요: ${row.why.text}` }
+    check([row.key], true)
+    return { ok: true, text: `이미 명단에 있는 분이라 그 줄${row.day === one.day ? '' : `(${dayLabel(row.day)})`}을 체크했어요.` }
+  }
+
+  function remove(key: string) {
+    setAdded((prev) => prev.filter((row) => keyOf(day === null ? row : { ...row, day }) !== key))
+    setChanged((prev) => new Set([...prev].filter((one) => one !== key)))
+    check([key], false)
+  }
+
   function pickTemplate(id: string) {
     setPicked(id)
     clear()
@@ -259,11 +311,6 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
 
   return (
     <KakaoSection real>
-      {sender && <div className="mt-3 flex items-center gap-3 text-small">
-        <b>{manual ? '직접 선택' : '기존 명단'}</b>
-        <button type="button" className={TEXT_BUTTON} disabled={busy || !!order} onClick={toggle}>{manual ? '명단으로 돌아가기' : '+ 받는 분 직접 추가'}</button>
-      </div>}
-      {manual && sender && helper && day && <DirectPicker key={day} day={day} helper={helper} locked={busy || !!order} list={list} change={(next) => { change(next); setChecked(new Set()); clear() }} />}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         {day !== null && <DayPick key={day} word={DAY_WORD[src] ?? ''} day={day} first={today} last={lastDay ?? addDays(today, FARTHEST_DAYS)} locked={busy} onDay={onDay} />}
         <span className={`text-small font-semibold text-ink ${day === null ? '' : 'ml-3'}`}>문구</span>
@@ -283,70 +330,89 @@ function SendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks =
         <span className={ds.help}>{HINT}</span>
       </div>
 
-      {past ? (
-        <p className={`mt-4 ${MUTED}`}>{PAST}</p>
-      ) : wait !== null ? (
-        <p role="status" className={`mt-4 ${MUTED}`}>
-          {wait}
-        </p>
-      ) : loaded === null ? (
-        <div className="mt-4">
-          {failed ? (
-            <ErrorLine text={errorText('E-KAKAO-READ')} code="E-KAKAO-READ" onReload={again} />
-          ) : (
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6">
+        <div className="min-w-0">
+          {sender && <KakaoAddBox ask={helper.ask} direct={helper.direct === true} today={today} pickDay={day === null} locked={busy || order !== null || past} onAdd={add} />}
+          {past ? (
+            <p className={MUTED}>{PAST}</p>
+          ) : wait !== null ? (
             <p role="status" className={MUTED}>
-              {LOADING}
+              {wait}
             </p>
+          ) : loaded === null ? (
+            failed ? (
+              <ErrorLine text={errorText('E-KAKAO-READ')} code="E-KAKAO-READ" onReload={again} />
+            ) : (
+              <p role="status" className={MUTED}>
+                {LOADING}
+              </p>
+            )
+          ) : rows.length === 0 ? (
+            <p className={MUTED}>{EMPTY[src]}</p>
+          ) : (
+            <>
+              {stuck && <ErrorLine text={errorText('E-KAKAO-READ')} code="E-KAKAO-READ" onReload={again} />}
+              <KakaoSendRows
+                src={src}
+                rows={rows}
+                checked={checked}
+                locked={busy || order !== null}
+                templateName={shortName(choice?.name ?? '')}
+                onCheck={check}
+                onShow={setShown}
+                onRemove={remove}
+              />
+              {result && (
+                <div className="mt-3.5 grid gap-3">
+                  <ResultLine
+                    text={resultText(result, marks && onSent && result.sent > result.added.sent ? MARK_WORD[src] : null, src !== 'gcal' && result.added.noTalk === 0)}
+                  />
+                  {result.stop === 'off' ? (
+                    <p role="alert" className="rounded-control bg-negative-soft px-4 py-3 text-small text-ink-2">
+                      {OFF}
+                    </p>
+                  ) : (
+                    result.stop && <ErrorCard code={result.stop.code} />
+                  )}
+                </div>
+              )}
+              <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                {why === null || busy ? (
+                  <button
+                    type="button"
+                    aria-disabled={blocked || undefined}
+                    aria-busy={busy || undefined}
+                    className={ds.button.primary}
+                    onClick={() => {
+                      if (!blocked && template !== null) setOrder({ template, rows: chosen })
+                    }}
+                  >
+                    <TalkIcon />
+                    {run ? `보내는 중… ${run.at}/${run.total}` : sendButtonText(chosen.length)}
+                  </button>
+                ) : linkCode !== null && why === CHECKING ? (
+                  <ErrorLine text="이 PC의 도우미가 답하지 않아요." code={linkCode} />
+                ) : (
+                  <b className="text-small font-semibold text-ink">{why}</b>
+                )}
+                <span className={ds.help}>
+                  {ONCE} {extra.some((row) => row.directPhone !== undefined) && `${ONCE_PHONE} `}
+                  {limitText(loaded.count, settings, today)}
+                </span>
+              </div>
+            </>
           )}
         </div>
-      ) : rows.length === 0 ? (
-        <p className={`mt-4 ${MUTED}`}>{manual ? '받는 분을 추가하고 아래 명단에서 체크해 주세요.' : EMPTY[src]}</p>
-      ) : (
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6">
-          <div className="min-w-0">
-            <KakaoSendRows src={src} rows={rows} checked={checked} locked={busy} templateName={shortName(choice?.name ?? '')} onCheck={check} onShow={setShown} />
-            {result && (
-              <div className="mt-3.5 grid gap-3">
-                <ResultLine text={resultText(result, marks && onSent ? MARK_WORD[src] : null, src !== 'gcal')} />
-                {result.stop === 'off' ? (
-                  <p role="alert" className="rounded-control bg-negative-soft px-4 py-3 text-small text-ink-2">
-                    {OFF}
-                  </p>
-                ) : (
-                  result.stop && <ErrorCard code={result.stop.code} />
-                )}
-              </div>
-            )}
-            <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-              {why === null || busy ? (
-                <button
-                  type="button"
-                  aria-disabled={blocked || undefined}
-                  aria-busy={busy || undefined}
-                  className={ds.button.primary}
-                  onClick={() => {
-                    if (!blocked && template !== null) setOrder({ src, template, rows: chosen })
-                  }}
-                >
-                  <TalkIcon />
-                  {run ? `보내는 중… ${run.at}/${run.total}` : sendButtonText(chosen.length)}
-                </button>
-              ) : linkCode !== null && why === CHECKING ? (
-                <ErrorLine text="이 PC의 도우미가 답하지 않아요." code={linkCode} />
-              ) : (
-                <b className="text-small font-semibold text-ink">{why}</b>
-              )}
-              <span className={ds.help}>
-                {manual ? '같은 날짜에는 차트별 또는 직접 입력 번호별로 한 번만 보내요.' : ONCE} {limitText(loaded.count, settings, today)}
-              </span>
-            </div>
-          </div>
-          {usable && preview && <KakaoSendPreview template={template} values={valuesOf(src, preview, clinic)} clinic={clinic.name} />}
-          {!usable && <NotUsable template={template} choice={choice} />}
-        </div>
-      )}
+        {tabled && usable && preview && <KakaoSendPreview template={template} values={valuesOf(preview.src, preview, clinic)} clinic={clinic.name} />}
+        {tabled && !usable && <NotUsable template={template} choice={choice} />}
+      </div>
       {order && (
-        <KakaoSendConfirm text={confirmOf(order.src, manual ? order.rows.map(r => ({ ...r, name: [r.name, r.directPhone ? '직접 입력' : '차트 ' + r.chart, r.phone].join(' · ') })) : order.rows, order.template.name)} warning={manual ? '받는 분과 번호, 오실 날을 확인해 주세요.' : warningOf(order.src)} onSend={() => void send(order)} onClose={() => setOrder(null)} />
+        <KakaoSendConfirm
+          text={confirmOf(src, order.rows, order.template.name)}
+          warning={order.rows.some((row) => row.manual) ? `${warningOf(src)} ${ADDED_WARNING}` : warningOf(src)}
+          onSend={() => void send(order)}
+          onClose={() => setOrder(null)}
+        />
       )}
     </KakaoSection>
   )
@@ -484,69 +550,4 @@ function TemplatePick({ options, value, locked, onPick, onOpen }: { options: rea
       )}
     </span>
   )
-}
-
-
-function DirectPicker({ helper, day, list, change, locked }: Pick<KakaoSendPanelProps, 'list'> & Pick<Manual, 'change'> & { day: string; helper: KakaoHelper; locked: boolean }) {
-  const [q, query] = useState('')
-  const [name, rename] = useState('')
-  const [phone, number] = useState('')
-  const [people, found] = useState<KakaoPerson[]>([])
-  const [message, say] = useState('')
-  const [pending, wait] = useState(false)
-  const [byPhone, switchMode] = useState(false)
-  const disabled = locked || pending
-  const current = useRef(false)
-  useEffect(() => {
-    current.current = !locked
-    return () => { current.current = false }
-  }, [locked])
-  function add(person: KakaoPerson, digits?: string) {
-    if (!current.current) return
-    if (list.some(r => personKey(r.chart) === personKey(person.chart))) return say('이미 추가한 분이에요.')
-    if (list.some(r => !!digits !== !!r.directPhone && r.phone === person.mask)) return say('같은 끝번호가 있어요. 중복 발송을 피하려면 먼저 받는 분을 확인해 주세요.')
-    change([...list, { manual: true, directPhone: digits, day, keys: [], chart: person.chart, name: person.name, mobile: true, phone: person.mask, kind: digits ? '직접 입력' : '비트', time: '', note: '' }])
-    say('추가했어요. 보낼 분을 체크해 주세요.')
-    query(''); rename(''); number(''); found([])
-  }
-  async function find() {
-    if (disabled) return
-    say(''); found([]); wait(true)
-    try {
-      if (byPhone) {
-        const digits = phone.replace(/[- ]/g, '')
-        if (!/^[가-힣a-zA-Z· ]{1,20}$/.test(name.trim()) || !/^01[016789][0-9]{7,8}$/.test(digits)) return say('이름과 휴대폰 번호를 확인해 주세요.')
-        const result = await helper.ask({ do: 'token', phone: digits })
-        if (!result.ok) return say('번호를 확인하지 못했어요. 보내는 PC의 도우미를 확인해 주세요.')
-        return add({ name: name.trim(), chart: 'n:@' + result.reply.token, kind: 'm', mask: maskPhone(digits) }, digits)
-      }
-      const text = q.trim()
-      if (!CHART.test(text) && !/^[가-힣a-zA-Z· ]{2,20}$/.test(text)) return say('차트번호를 입력하거나 이름을 두 글자 이상 입력해 주세요.')
-      if (!CHART.test(text) && !helper.direct) return say('이름 검색은 도우미 0.26.0 이상이 필요해요.')
-      const result = CHART.test(text) ? await helper.ask({ do: 'people', charts: [text], appts: [] }) : await helper.ask({ do: 'lookup', q: text })
-      if (!result.ok) return say('비트에서 찾지 못했어요. 도우미 연결을 확인해 주세요.')
-      const rows = result.reply.people.filter(p => p.name.trim())
-      found(rows)
-      if (!rows.length) say('일치하는 환자가 없어요.')
-      if (rows.length === 20) say('최대 20명까지 표시해요. 이름을 더 입력해 주세요.')
-    } catch { say('도우미 연결을 확인해 주세요.') } finally { wait(false) }
-  }
-  return <fieldset disabled={disabled} className="mt-3 grid gap-2 rounded-control border border-line-strong bg-canvas p-3 text-small text-ink">
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={TEXT_BUTTON} onClick={() => { switchMode(!byPhone); found([]); say(''); query(''); number(''); rename('') }}>{byPhone ? '비트 환자 검색' : '휴대폰 번호 직접 입력'}</button>
-      {byPhone && !helper.direct ? <span>도우미 0.26.0 이상으로 업데이트해 주세요.</span> :
-      <form autoComplete="off" className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); void find() }}>
-        {byPhone ? <>
-          <input className={DATE_INPUT} aria-label="받는 분 이름" placeholder="받는 분 이름" maxLength={20} value={name} onChange={e => rename(e.target.value)} />
-          <input className={DATE_INPUT} aria-label="휴대폰 번호" placeholder="010-0000-0000" type="tel" maxLength={13} value={phone} onChange={e => number(e.target.value)} />
-        </> : <input className={DATE_INPUT} aria-label="이름 또는 차트번호" placeholder="이름 또는 차트번호" maxLength={20} value={q} onChange={e => { query(e.target.value); found([]); say('') }} />}
-        <button type="submit" className={ds.button.primary}>{pending ? '확인 중…' : byPhone ? '번호 추가' : '환자 검색'}</button>
-      </form>}
-      <span role="status" className={MUTED}>{message}</span>
-    </div>
-    {people.length > 0 && <div className="grid max-h-44 gap-1 overflow-auto">{people.map(p => <button type="button" className="flex items-center gap-3 rounded-control bg-surface px-3 py-2 text-left hover:underline disabled:opacity-50" disabled={p.kind !== 'm'} key={p.chart} onClick={() => add(p)}>
-      <b>{p.name}</b> 차트 {p.chart} · {p.mask || '번호 없음'} <span className="text-accent">{p.kind === 'm' ? '추가' : '휴대폰 없음'}</span>
-    </button>)}</div>}
-    {list.length > 0 && <div className="flex flex-wrap gap-3">{list.map(row => <button type="button" key={row.chart} className={TEXT_BUTTON} onClick={() => change(list.filter(r => r !== row))}>{row.name} {row.phone} 빼기 ×</button>)}</div>}
-  </fieldset>
 }

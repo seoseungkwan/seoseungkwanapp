@@ -5,18 +5,23 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import type { RuleGroup } from './resultFilter'
 
-// '상병:'과 '직접:'으로 시작하는 내부 번호는 검색과 화면 모두에서 뺀다.
+// '상병:' · '직접:' · '추천:'으로 시작하는 내부 번호는 검색과 화면 모두에서 뺀다.
 function labelOf({ ruleId, title }: RuleGroup) {
-  return /^(상병|직접):/.test(ruleId) ? title : `${ruleId} ${title}`
+  return /^(상병|직접|추천):/.test(ruleId) ? title : `${ruleId} ${title}`
 }
 
 type Props = {
   groups: readonly RuleGroup[]
   selected: ReadonlySet<string> | null
+  /** [이것만]으로 잠깐 보는 중 */
+  brief: boolean
+  /** 고른 규칙. null = 모두 보기 */
   onChange(next: ReadonlySet<string> | null): void
+  /** 잠깐 볼 규칙. null = 원래대로 */
+  onBrief(next: ReadonlySet<string> | null): void
 }
 
-export function RulePicker({ groups, selected, onChange }: Props) {
+export function RulePicker({ groups, selected, brief, onChange, onBrief }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const container = useRef<HTMLDivElement>(null)
@@ -85,9 +90,9 @@ export function RulePicker({ groups, selected, onChange }: Props) {
           </span>
           <Icon name="chev" className={open ? 'shrink-0 rotate-180' : 'shrink-0'} />
         </button>
-        {selected && (
-          <button type="button" className={`${ds.textButton} shrink-0`} onClick={() => { onChange(null); close() }}>
-            모든 규칙 보기
+        {brief && (
+          <button type="button" className={`${ds.textButton} shrink-0`} onClick={() => { onBrief(null); close() }}>
+            원래대로
           </button>
         )}
       </div>
@@ -116,14 +121,14 @@ export function RulePicker({ groups, selected, onChange }: Props) {
                     <span className="min-w-0 break-words">{label} <span className="whitespace-nowrap text-muted">({group.visitKeys.length}건)</span></span>
                   </label>
                   <button type="button" className={ds.button.ghostSmall} aria-label={`${label} 이것만 보기`}
-                    onClick={() => { onChange(new Set([group.ruleId])); close() }}>이것만</button>
+                    onClick={() => { onBrief(new Set([group.ruleId])); close() }}>이것만</button>
                 </div>
               )
             })}
             {!matches.length && <p className="px-3 py-4 text-center text-small text-muted">검색한 규칙이 없어요.</p>}
           </div>
           <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <span className={ds.help}>화면에만 적용돼요. 점검 결과와 엑셀은 그대로예요.</span>
+            <span className={ds.help}>{brief ? '잠깐 보는 중이라 저장하지 않아요.' : '끈 규칙은 우리 의원 설정에 저장돼요.'} 점검 결과와 엑셀은 그대로예요.</span>
             <button type="button" className={ds.button.primarySmall} onClick={close}>완료</button>
           </div>
         </div>

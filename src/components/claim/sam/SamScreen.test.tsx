@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { utils, write } from 'xlsx'
 import { fakeSam, type FakeClaim } from '../../../../fixtures/precheck/make-fake-sam'
-import type { SamReply, SamRequest, SamSettings } from '@/types/sam'
+import type { SamPair, SamReply, SamRequest, SamSettings } from '@/types/sam'
 
 const store = vi.hoisted(() => ({
   sam: { pairs: [], cuts: [] } as SamSettings,
@@ -192,6 +192,16 @@ describe('SAM점검 화면', () => {
     await user.click(screen.getByRole('button', { name: '처방별 상병' }))
     await user.click(screen.getByRole('button', { name: 'MM085 짝 지우기' }))
     await waitFor(() => expect(store.sam.pairs).toEqual([]))
+  })
+
+  it('AC-15303.3: 여기서 같은 처방 · 상병의 ok 짝을 지워도 청구 점검에서 한 번 눌러 더한 짝은 남는다', async () => {
+    const mine: SamPair = { code: 'MM085', dx: ['M75'], mode: 'ok', plus: true }
+    store.sam = { pairs: [{ code: 'MM085', dx: ['M75'], mode: 'ok' }, mine], cuts: [] }
+    const user = userEvent.setup()
+    await check()
+    await user.click(screen.getByRole('button', { name: '처방별 상병' }))
+    await user.click((await screen.findAllByRole('button', { name: 'MM085 짝 지우기' }))[0])
+    await waitFor(() => expect(store.sam.pairs).toEqual([mine]))
   })
 
   it('AC-13003.2 · AC-13003.5: 통보서를 읽어 [다음 점검에 넣기]로 이름 없이 저장한다. 칸을 못 찾으면 사람이 고른다', async () => {
