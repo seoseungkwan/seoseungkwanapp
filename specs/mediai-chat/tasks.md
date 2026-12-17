@@ -31,7 +31,7 @@
 - REQ: REQ-13905
 - Files: src/lib/mediai/chat/calc.ts, src/lib/mediai/chat/calc.test.ts
 - Tests: src/lib/mediai/chat/calc.test.ts
-- TDD: required — design.md 5-3절 `plainCalc` · `countIn` · `pricedFor` · `checkParts` · `agree` · `showCalc`. 원 미만 버림 · 0 나누기 · 날짜로 읽히는 글(`12/3` · `12.3` · `2026-12-03`) · 그 개수 값이 적힌 줄(`두 곳: 10만 원` · `10회 묶음`은 참, `6장부터`는 거짓) · 근거에 없는 금액 · 개수 합이 다름 · 항목 말이 근거에 없음 · 낱개 목록과 값이 다름(`2만×3` 나눔과 `[2만,1천,1천]` 낱개는 거름) · 식 모양(`2만 원 + 1천 원 × 2 = 22,000원`).
+- TDD: required — design.md 5-3절 `plainCalc` · `countIn` · `pricedFor` · `checkParts` · `agree` · `showCalc`. 원 미만 버림 · 0 나누기 · 날짜로 읽히는 글(`12/3` · `12.3` · `2026-12-03`) · 그 개수 값이 적힌 줄(`두 곳: 10만 원` · `10회 묶음`은 참, `6장부터`는 거짓) · 세는 개수(`도수 60분 3번` → 3회, `60분`은 개수 아님) · 원문 찾기(AI가 `1천`을 `2천`으로 바꿔 쓴 line은 원문 금액으로 걸러짐) · C01 · C02 · C03 · T12.2 계산 · 근거에 없는 금액 · 개수 합이 다름 · 항목 말이 근거에 없음 · 낱개 목록과 값이 다름(`2만×3` 나눔과 `[2만,1천,1천]` 낱개는 거름) · 식 모양(`2만 원 + 1천 원 × 2 = 22,000원`).
 
 ## TASK-2: 읽기 코드 바로잡기 · 일상 숫자 말
 - Phase: 1
@@ -55,7 +55,7 @@
 - REQ: REQ-13904, REQ-13909
 - Files: supabase/migrations/20261218090000_mediai_chat.sql, supabase/mediai-chat.rls.test.ts, src/mediai-chat-sql.test.ts, src/lib/storage/mediai.ts, src/lib/storage/mediai.test.ts
 - Tests: supabase/mediai-chat.rls.test.ts, src/mediai-chat-sql.test.ts, src/lib/storage/mediai.test.ts
-- TDD: required — design.md 5-1절. RLS 시험은 지금 `supabase/mediai.rls.test.ts`처럼 PGlite로 이 컨테이너에서 돈다(앞 migration → 이 파일 → 이 파일 한 번 더): `mediai_ask` · `mediai_answer` 판이 하나씩(`pg_proc`), anon · public EXECUTE 없음(`has_function_privilege`), 원장은 next · answer 못 부름 · context 못 읽음, heard는 질문한 사람만, 길이 · 답 종류 제약, context 주민번호 검사, context를 비우는 네 때(answer · drop · ask 거둠 · tidy) · heard를 비우는 두 때(tidy · leave). SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 옛 판 drop · revoke · grant 줄을 본다.
+- TDD: required — design.md 5-1절. RLS 시험은 지금 `supabase/mediai.rls.test.ts`처럼 PGlite로 이 컨테이너에서 돈다(앞 migration → 이 파일 → 이 파일 한 번 더): `mediai_ask` · `mediai_answer` 판이 하나씩(`pg_proc`), anon · public EXECUTE 없음(`has_function_privilege`), 원장은 next · answer 못 부름 · context 못 읽음, heard는 질문한 사람만, 길이 · 답 종류 제약, context 주민번호 검사, context를 비우는 네 때(answer · drop · ask 거둠 · tidy) · heard를 비우는 두 때(tidy · leave). SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 옛 판 drop · revoke · grant 줄을 본다. 저장 함수 시험은 `heard`가 없는 응답(체험판 팩)을 `''`로 읽는 것도 본다.
 
 ## TASK-5: 코드가 잇기 · 초성
 - Phase: 2
@@ -63,15 +63,15 @@
 - REQ: REQ-13902, REQ-13903, REQ-13905
 - Files: src/lib/mediai/chat/follow.ts, src/lib/mediai/chat/follow.test.ts
 - Tests: src/lib/mediai/chat/follow.test.ts
-- TDD: required — design.md 4-1절 `followUp` · `priceItem`. 시험지 이어 묻기(T01 · T02 · T03 · T08 · T09 · T11 · T12)의 모양과 잇지 말아야 할 글(앞이 메뉴얼인데 `지난달은?`, 온전한 새 질문)을 함께 본다.
+- TDD: required — design.md 4-1절 `followUp` · `priceItem`. 시험지 이어 묻기(T01 · T02 · T03 · T05 · T08 · T09 · T10 · T11 · T12)의 모양(`두 곳이면?` → `초음파 두 곳 받으면 얼마`, `10회 묶음은?` → `도수치료 60분 10회 묶음 얼마`)과 잇지 말아야 할 글(앞이 메뉴얼인데 `지난달은?`, 온전한 새 질문)을 함께 본다.
 
 ## TASK-6: AI 컴퓨터 엔진
 - Phase: 2
-- AC: AC-13903.3, AC-13904.2, AC-13904.3, AC-13904.4, AC-13904.5, AC-13904.6, AC-13905.2, AC-13905.3, AC-13909.3
-- REQ: REQ-13903, REQ-13904, REQ-13905, REQ-13909
+- AC: AC-13903.3, AC-13904.2, AC-13904.3, AC-13904.4, AC-13904.5, AC-13904.6, AC-13905.2, AC-13905.3, AC-13908.4, AC-13909.3
+- REQ: REQ-13903, REQ-13904, REQ-13905, REQ-13908, REQ-13909
 - Files: src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/components/mediai/computer/ComputerWindow.tsx, src/components/mediai/computer/ComputerWindow.test.tsx
 - Tests: src/lib/mediai/engine.test.ts, src/components/mediai/computer/ComputerWindow.test.tsx
-- TDD: required — design.md 5-4절. 가짜 Ollama로: 짧은 가격은 알아듣기 전에 답, numbers → route(숫자 없음, when · which-hospital도 route), manual → 바꾼 질문 · heard, ask · other → 정해 둔 글의 `ask`, calc → 개수 없음 · 그 개수 값이 적힌 줄(가격 답, AI 나눔을 부르지 않음) · 검사 어김 · 낱개 목록 다름이면 answerOne · 둘 다 맞을 때만 값, understand 두 번 깨지면 친 글로 answerOne, 남기는 곳 없음. 기존 엔진 · AI 컴퓨터 창 시험은 가짜 저장 함수에 `context` · `heard`만 더하고 그대로 통과한다.
+- TDD: required — design.md 5-4절. 가짜 Ollama로: 짧은 가격은 알아듣기 전에 답, numbers → route(숫자 없음, when · which-hospital도 route), manual → 바꾼 질문 · heard, ask · other → 정해 둔 글의 `ask`, calc → 개수 없음 · 그 개수 값이 적힌 줄(가격 답, AI 나눔을 부르지 않음) · 검사 어김 · 낱개 목록 다름이면 answerOne · 둘 다 맞을 때만 값, understand 두 번 깨지면 친 글로 answerOne, 알아듣기 · 나눔 · 낱개 · 답이 모두 같은 `ai`(켜기 파일의 모델 · 실행 방식)를 씀(AC-13908.4), 남기는 곳 없음. 기존 엔진 · AI 컴퓨터 창 시험은 가짜 저장 함수에 `context` · `heard`만 더하고 그대로 통과한다.
 
 ## TASK-7: 대화 두뇌
 - Phase: 3

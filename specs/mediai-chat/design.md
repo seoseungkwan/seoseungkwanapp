@@ -15,7 +15,7 @@
 
 ### 1-2. 잰 것 (이 컨테이너 CPU 4코어 · `qwen3.5:4b` · Ollama 0.40.23 · 커밋 `c48ec660`)
 - 기존 시험지 A(20문항, 실제 AI): 가운데 13초 · 가장 긴 44.6초. 사정이 섞인 가격 질문 둘(`도수 당일취소하면 돈 받나요`, `체외충격파 한번에 얼마예요? 5번 끊으면요?`)은 답이 메뉴얼에 있는데 '가격을 확인하지 못했습니다'로 끝났다.
-- 대화 시험지(`eval-set.json`, 관리자로 물음) 바꾸기 전: 한 질문 40개 정답 32 · 오답 1 · 보류 7. 대화 12개 35차례 정답 16 · 오답 10 · 보류 9이고, 대화 첫 차례를 뺀 이어 묻기 23차례는 정답 5 · 오답 9 · 보류 9다. AI 컴퓨터로 간 53차례 가운데 15.9초 · 가장 긴 40.6초(로컬 AI를 부른 46차례는 가운데 16.2초). 날 답은 `before.json`, 판정과 오답 까닭은 `accuracy.md` 1절.
+- 대화 시험지(`eval-set.json`, 관리자로 물음) 바꾸기 전: 한 질문 40개 정답 32 · 오답 1 · 보류 7. 대화 12개 35차례 정답 16 · 오답 10 · 보류 9이고, 대화 첫 차례를 뺀 이어 묻기 23차례는 정답 5 · 오답 9 · 보류 9다. AI 컴퓨터로 간 53차례 가운데 15.9초 · 가장 긴 40.6초(로컬 AI를 부른 46차례는 가운데 16.15초). 날 답은 `before.json`, 판정과 오답 까닭은 `accuracy.md` 1절.
 - 드러난 것:
   - 이어 묻기는 메뉴얼 찾기로 가서 엉뚱한 꼭지로 답한다(`재진은?` → 환자 확인, `다라는?` → 주차, `신환도` → 신분증, `어제`(되물은 뒤) → 반차). 숫자로 되물을 길이 없어 오답이 된다.
   - 숫자 말 일상 표현 둘(`어제 사람 많았어?` · `어제 손님 많았나`)과 초성(`ㅇㅈ 신환`)을 못 읽는다(`오늘 몇명 왔어` · `어제 매출 얼마 찍혔어`는 이미 읽는다).
@@ -74,7 +74,7 @@ export const SENDABLE: ReadonlySet<Frame['kind']> = new Set(['manual', 'price'])
 export function followUp(said: string, last: Frame | null, known: Known): { text: string; kind: 'read' | 'server' } | null
 export function priceItem(question: string): string | null // `도수 40분 얼마` → `도수 40분`
 ```
-- 이어 묻기 모양: 앞뒤의 `그럼` · `그러면` · `그건` · `그거` · `거기서`, 끝의 `은?` · `는?` · `도` · `도요?` · `알려줘`를 걷어낸 뒤 남은 말이 한 종류(때 · 병원 · 숫자 이름 · 처방 · 가격 항목 · 횟수)뿐일 때만 잇는다. 아니면 `null`(AC-13902.8 · 13902.9).
+- 이어 묻기 모양: 앞뒤의 `그럼` · `그러면` · `그건` · `그거` · `거기서`, 끝의 `은?` · `는?` · `도` · `도요?` · `알려줘` · `이면?` · `면?` · `받으면?` · `하면?`을 걷어낸 뒤 남은 말이 한 종류(때 · 병원 · 숫자 이름 · 처방 · 가격 항목 · 횟수)뿐일 때만 잇는다. 아니면 `null`(AC-13902.8 · 13902.9).
 - 때: `numbers/days.ts` `findDays`로 새 때를 찾고, 앞 글에서 `findDays`가 짚은 때 글을 새 때 글로 바꾼다(앞 글에 때가 없으면 앞에 붙인다).
 - 병원: `numbers/read.ts` `wholeNames` · `fits`로 찾고 앞 글의 병원 이름을 바꾸거나 앞에 붙인다(`도`면 `이랑`으로 잇는다).
 - 숫자 이름: `numbers/read.ts`의 숫자 말 목록(`WHATS`)을 내보내 쓰고, `은/는`이면 바꾸고 `도`면 더한다(numbers만).
@@ -120,7 +120,7 @@ grant execute on function public.mediai_answer(uuid, text, text, jsonb, text) to
 - 지우는 때(AC-13909.2): `context`는 질문 글(`text`)과 같은 때 비운다 — 답할 때(`mediai_answer`) · 거둘 때(`mediai_drop`) · 새로 물어 앞 질문이 거둬질 때(`mediai_ask`) · 5분 지나 비울 때(`mediai_tidy`). `heard`는 답 글(`answer`)과 같은 때 비운다 — 5분 지나 비울 때(`mediai_tidy`) · 담당자에게 남길 때(`mediai_leave`). 남긴 질문 묶음을 닫는 `mediai_close_group`은 이미 비운 줄만 만나므로 바꾸지 않는다.
 - `route`일 때 `answer`는 바꾼 질문(300자까지)이고 `cites`는 빈 목록이다. `mediai_top`(자주 묻는 것)은 지금처럼 `answer`만 센다.
 - 권한은 지금 함수와 같다(질문한 사람만 자기 줄, AI 컴퓨터 = 관리자만 next · answer). 표 권한은 바꾸지 않는다(함수로만 쓴다). RLS 시험(`supabase/mediai-chat.rls.test.ts`)은 지금 `supabase/mediai.rls.test.ts`처럼 PGlite로 이 컨테이너에서 돈다: 앞 migration 모두 → 이 파일 → 이 파일 한 번 더. 본다: `mediai_ask` · `mediai_answer`가 판 하나씩만 있다(`pg_proc`), anon · public에 EXECUTE가 없다(`has_function_privilege`), 원장은 next · answer를 못 부르고 context를 못 읽는다, heard는 질문한 사람만 받는다, 길이 · 답 종류 제약, context · heard를 비우는 여섯 때. SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 drop · revoke · grant 줄이 있는지만 가볍게 본다.
-- `lib/storage/mediai.ts`: `ask(question, isTop, context: readonly string[])`(줄바꿈으로 이어 붙임), `readMine`의 verdict에 `heard`, `computerStore.next()`의 question에 `context: string[]`, `answer(id, verdict)`가 `heard`를 보낸다.
+- `lib/storage/mediai.ts`: `ask(question, isTop, context: readonly string[])`(줄바꿈으로 이어 붙임), `readMine`의 verdict에 `heard`(없으면 `''`로 읽는다: 옛 응답 · 체험판 팩 `src/lib/demo/packs/office/mediai.ts`는 heard를 주지 않음), `computerStore.next()`의 question에 `context: string[]`, `answer(id, verdict)`가 `heard`를 보낸다.
 
 ### 5-2. 알아듣기 (`src/lib/mediai/chat/understand.ts`, AI 컴퓨터에서)
 ```ts
@@ -141,18 +141,19 @@ export function unitsMessages(question: string, count: number, picked: readonly 
 export type Part = { count: number; amount: number; shown: string } // shown은 근거 문장에 적힌 금액 모양
 export type Calc = { shown: string; value: number; line: string | null }
 export function plainCalc(text: string, today: string): Calc | null        // 숫자 · 셈 말만 있는 글(날짜로 읽히면 null)
-export function countIn(question: string): { n: number; unit: string } | null // 질문의 개수 하나(`3장` · `5번` · `두 곳`, item.ts measuresIn), 둘 이상이면 null
+export function countIn(question: string): { n: number; unit: string } | null // 질문의 세는 개수 하나(item.ts measuresIn 가운데 회 · 장 · 부위 · 개 · 통 · 쌍 · 켤레 · 명만, 분 · 시간 · 개월 · 일 · 주는 뺌). `도수 60분 3번` → 3회. 세는 개수가 둘 이상이면 null
 export function pricedFor(count: { n: number; unit: string }, lines: readonly string[]): boolean // 근거 줄에 바로 그 개수의 값이 적혔나(범위 아님)
-export function checkParts(raw: unknown, body: string, question: string): { line: string; parts: Part[] } | null // AC-13905.2 ①~④
+export function checkParts(raw: unknown, section: IndexedSection, question: string): { quotes: string[]; parts: Part[] } | null // AC-13905.2 ①~④, quotes는 꼭지에서 찾은 원문 문장
 export function agree(parts: readonly Part[], units: unknown, line: string, count: number): boolean           // AC-13905.3
 export function showCalc(line: string, parts: readonly Part[]): Calc        // AC-13905.5
 ```
 - 수 읽기는 `price.ts` `amountsIn`과 같은 뜻(`3만5천` · `2만 원` · `1,000`). 셈 말: `+ - × ÷ * / x`, `더하기 · 빼기 · 곱하기 · 나누기`, 괄호. 정수만, 나눗셈은 버림, 0으로 나누면 `null`. 식 길이 120자 · 수 8개까지. `numbers/days.ts` `findDays`가 날짜를 찾는 글(`12/3` · `12.3` · `2026-12-03`)은 셈이 아니다.
 - calcOne(AI 컴퓨터, 로컬 AI 부르기 둘):
   1. `countIn(question)`이 없으면 계산하지 않고 answerOne. 물은 항목(`askedItem`)의 가격 줄(`price.ts`가 읽는 표 줄 · 문장)에 바로 그 개수의 값이 적혀 있으면(`pricedFor`: `두 곳` → 부위 2, `10회 묶음` → 회 10, `6장부터` 같은 범위는 아님) 계산하지 않고 지금 가격 답(`priceAnswer` → answerOne).
-  2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `checkParts`: ① `line`이 꼭지에 글자 그대로(`sourceOf`) ② 금액마다 `amountsIn(line)` 안 ③ 개수가 1 이상 정수이고 합이 `countIn` ④ `askedItem(question).names`가 모두 `line`에 있다(`떼면` · `받으면` 같은 말은 names에 들지 않는다). 하나라도 어기면 answerOne.
-  3. 같은 AI에게 따로 `{units}`(SHAPES `units`, 개수만큼의 금액 목록)를 쓰게 한다. 첫 나눔은 보이지 않는다. `agree`: 금액이 모두 `amountsIn(line)` 안이고 개수가 같고 합이 나눔의 값과 같다. 아니면 answerOne.
-  4. `showCalc`로 식 · 값을 만들어 답 종류 `answer`, 근거는 그 꼭지와 `line`. 답 글은 '화면 글자'의 계산 답 세 줄이다.
+  2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `line`은 꼭지 안의 이어진 문장 하나~넷(400자까지)이라고 지시 글에 적는다. `checkParts`: ① `sourceOf`로 `line`의 문장들을 꼭지에서 찾아 **원문 문장(quotes)**을 얻는다(못 찾으면 거름). 이 뒤의 ②~④ · 3단계 · 화면은 모두 이 원문을 쓰고 AI가 쓴 `line` 글자는 쓰지 않는다(AI가 `1천 원`을 `2천 원`으로 바꿔 써도 `sourceOf`의 겹침 판정은 지날 수 있으므로) ② 금액마다 `amountsIn(원문)` 안 ③ 개수가 1 이상 정수이고 합이 `countIn` ④ `askedItem(question).names`가 모두 원문에 있다(`떼면` · `받으면` 같은 말은 names에 들지 않는다). 하나라도 어기면 answerOne.
+  3. 같은 AI에게 따로 `{units}`(SHAPES `units`, 개수만큼의 금액 목록)를 쓰게 한다. 첫 나눔은 보이지 않는다. `agree`: 금액이 모두 `amountsIn(원문)` 안이고 개수가 같고 합이 나눔의 값과 같다. 아니면 answerOne.
+  4. `showCalc`로 식 · 값을 만들어 답 종류 `answer`, 근거는 그 꼭지와 원문 문장. 답 글은 '화면 글자'의 계산 답 세 줄이고 `메뉴얼 문장:`도 원문이다.
+- 예: `차트 사본 8장` → 원문 `차트 사본은 본인, 배우자, 부모, 자녀에게만 준다. … 5장까지 장마다 1천 원, 6장부터 장마다 100원이다.`(names `차트` · `사본`이 첫 문장에, 금액이 넷째 문장에) · 나눔 `[{5, 1천 원}, {3, 100원}]` → `1천 원 × 5 + 100원 × 3 = 5,300원`.
 - 예: `진단서 3장` → 나눔 `[{1, 2만 원}, {2, 1천 원}]` · 낱개 `[2만, 1천, 1천]` → `2만 원 + 1천 원 × 2 = 22,000원`. 작은 AI가 `[{3, 2만 원}]`(60,000원)로 잘못 나누면 낱개 목록과 견줘 거른다. 둘 다 같은 잘못을 하면 지나가므로(10절 위험) 시험이 틀린 금액을 따로 센다.
 
 ### 5-4. 엔진 (`src/lib/mediai/engine.ts`)
@@ -187,7 +188,7 @@ export async function answerJob(job: { text: string; context: readonly string[] 
 - **알아듣기는 AI 컴퓨터에서 한 번 더 묻는 것이다.** 메뉴얼 질문 하나에 로컬 AI 부르기가 한 번 늘어(짧은 답 모양) 시간이 늘어난다. `accuracy.md`에 늘어난 시간을 적는다. 큰 모델에서 더 늘 수 있으므로 시험이 시간도 잰다.
 - **앞 답은 보내지 않는다.** 서버 질문 표에 숫자 · 답 글이 남지 않는다. 그만큼 '그거 얼마였지?'처럼 앞 답의 값을 되묻는 말은 못 한다(범위 밖).
 - **대화는 화면 메모리에만.** 새로 고치면 사라진다. 저장하면 남은 글이 개인정보 위험이 된다.
-- **읽기 코드의 두 잘못은 이번에 바로잡는다.** 메뉴얼 질문을 통계로 가로채는 것(원장은 답을 못 받음)과 때 없는 숫자 말의 통계 읽기는 '의도 이해' 바람 ①에 바로 걸린다. 고칠 말을 좁게 정해 89개 통계 시험이 그대로 지나게 한다.
+- **읽기 코드는 메뉴얼 질문을 통계로 가로채는 것 하나만 바로잡는다.** 원장이 메뉴얼 답을 못 받는 일이라 '의도 이해' 바람 ①에 바로 걸린다. 날짜 없는 통계 질문이 지난달로 답하는 것(AC-13502.2)은 승인된 동작이라 바꾸지 않는다. 고칠 말을 좁게 정해 89개 통계 시험이 그대로 지나게 한다.
 
 ## 9. 로컬 AI와 바깥 AI(GPT-6.3 Astra) 나누기
 ### 9-1. 할 수 있는 것
