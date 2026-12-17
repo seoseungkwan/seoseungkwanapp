@@ -10,6 +10,7 @@ import { errorInfo, isErrorCode } from '@/lib/errors'
 import type { AuditDrug, AuditDrugClass, AuditView, DrugInput } from '@/types/audit'
 import { compareOf, monthText, periodText } from './months'
 import { PurchasePickForm } from './PurchasePickForm'
+import { summaryOf } from './report'
 import { ExcelProblem, ScanBar } from './ScanBar'
 import type { AuditState, DrugTabProps, UploadNote } from './useAudit'
 
@@ -119,7 +120,8 @@ function noteText(note: UploadNote): string {
 function Compare({ audit, view, compare, inputOf }: { audit: AuditState; view: AuditView; compare: ReturnType<typeof compareOf>; inputOf(drug: AuditDrug): DrugInput }) {
   const [chosen, setChosen] = useState<string | null>(null)
   const read = view.months.filter(({ state }) => state !== 'failed').map(({ month }) => month).sort()
-  const matched = compare.months.length > 0
+  const { unknown } = summaryOf(view, audit.today)
+  const matched = compare.months.length > 0 && !unknown
   /** 견줄 달이 없으면 청구한 수만 살펴본 달 모두 더해 보인다 */
   const base = matched ? compare.months : read
   const picked = view.drugs.find((drug) => drug.key === chosen) ?? view.drugs[0]
@@ -130,7 +132,7 @@ function Compare({ audit, view, compare, inputOf }: { audit: AuditState; view: A
         <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
           <div className="flex flex-col gap-1 text-small text-muted">
             <h2 className={ds.panelTitle}>산 것과 청구한 것</h2>
-            {matched ? <p className="text-ink-2">견준 달: {periodText(compare.months)}</p> : <p className="text-ink-2">산 약 엑셀을 올리면 살펴본 달과 견줘요. 지금은 청구한 수만 보여요.</p>}
+            {matched ? <p className="text-ink-2">견준 달: {periodText(compare.months)}</p> : !unknown && <p className="text-ink-2">산 약 엑셀을 올리면 살펴본 달과 견줘요. 지금은 청구한 수만 보여요.</p>}
             {view.purchase.months.length > 0 && compare.noFile.length > 0 && <p className="text-warning">산 약 엑셀에 없는 달: {listText(compare.noFile)}</p>}
             {compare.notSeen.length > 0 && <p className="text-warning">아직 안 살펴본 달: {listText(compare.notSeen)}</p>}
             <p>이달은 끝나지 않아 견주지 않아요. 자동차보험 처방도 섞여 있어요.</p>
@@ -140,7 +142,7 @@ function Compare({ audit, view, compare, inputOf }: { audit: AuditState; view: A
             엑셀 받기
           </button>
         </div>
-        {read.length === 0 ? (
+        {unknown ? (
           <p className="px-5 pb-4 text-body text-ink-2">읽은 달이 없어 아직 알 수 없어요.</p>
         ) : view.drugs.length === 0 ? (
           <p className="px-5 pb-4 text-body text-ink-2">살펴본 달에 세 갈래 주사약 처방이 없어요.</p>
@@ -180,7 +182,7 @@ function Compare({ audit, view, compare, inputOf }: { audit: AuditState; view: A
           </div>
         )}
       </section>
-      {picked && read.length > 0 && <Monthly drug={picked} input={inputOf(picked)} read={read} base={base} files={view.purchase.months} />}
+      {picked && !unknown && <Monthly drug={picked} input={inputOf(picked)} read={read} base={base} files={view.purchase.months} />}
     </>
   )
 }

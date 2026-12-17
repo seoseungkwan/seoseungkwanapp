@@ -75,11 +75,11 @@ describe('입고 엑셀 읽기', () => {
   it('AC-15305.2: 약 코드나 이름이 있는데 날짜나 수량을 못 읽은 줄은 몇 줄인지 센다. 합계 · 빈 줄은 세지 않는다', () => {
     // 두 자리 해는 월 · 일과 헷갈려 읽지 않는다: 잘못 읽으면 파일이 2010년부터 맡아 앞서 올린 파일이 빠진다
     const days = ['지난달', '2026-13-40', '26-10-05', '10/05/26', '26년 10월 2일', ''].map((day) => line(day, '645102953', 5))
-    const counts = ['2 x 10', '', '5만', '2천개', '10mg', '5ml', '10개입', '(5)'].map((qty) => line('2026-10-02', '645102953', qty))
+    const counts = ['2 x 10', '5 10', '', '5만', '2천개', '10mg', '5ml', '10개입', '(5)'].map((qty) => line('2026-10-02', '645102953', qty))
     const named0 = line('언제', '', 5, '가상 이름만 있는 주')
     const none = [['', '', '합계', '', 16, 0], ['', '', '', '', '', '']]
     const result = ok(read([PURCHASE_HEAD, line('2026-10-02', '645102953', 1), ...days, ...counts, named0, ...none]))
-    expect(result).toMatchObject({ count: 1, unread: 15, from: '2026-10-02', to: '2026-10-02' })
+    expect(result).toMatchObject({ count: 1, unread: 16, from: '2026-10-02', to: '2026-10-02' })
     // 코드 칸이 없는 파일은 이름으로 세고, 합계 줄은 뺀다
     const named = [['일자', '품명', '수량'], ['2026-10-02', '가상영상주', 1], ['언제', '가상영상주', 1], ['', '소 계', 2], ['', '총합계', 2]]
     expect(read(named, { sheet: 0, header: 0, cols: { date: 0, name: 1, qty: 2 } })).toMatchObject({ state: 'ok', count: 1, unread: 1 })

@@ -39,7 +39,7 @@ const ready = (cols: Cols, month?: string) => (cols.code !== undefined || cols.n
 
 /** 수 뒤의 정한 단위('5 앰플' · '3EA')만 뗀다. 그 밖의 글('5만' · '10mg' · '2 x 10')은 모르는 수량이다 */
 function qtyOf(value: unknown): number | null {
-  const digits = /^([-+]?\d*\.?\d+)(?:개|앰플|병|바이알|박스|EA)?$/i.exec(text(value).replace(/[,\s]/g, ''))
+  const digits = /^([-+]?\d*\.?\d+)\s*(?:개|앰플|병|바이알|박스|EA)?$/i.exec(text(value).replace(/,/g, ''))
   return digits ? Number(digits[1]) : null
 }
 /** '2026년 10월 2일' · '2026. 10. 2.'도 읽는다. 두 자리 해(26-10-05)는 월 · 일과 헷갈려 읽지 않는다 */

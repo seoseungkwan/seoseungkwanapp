@@ -180,10 +180,11 @@ describe('주사약 맞추기', () => {
   })
 
   it('AC-15303.6: 한 달도 못 읽었으면 청구한 수를 0으로 보이지 않고 아직 알 수 없다고 적는다', () => {
-    const months = SIX.map((month) => ({ month, state: 'failed' as const, visits: 0 }))
+    // 진료가 없던 달이 섞여 있어도 같다
+    const months = SIX.map((month) => ({ month, state: month === '2026-07' ? ('empty' as const) : ('failed' as const), visits: 0 }))
     const { container } = render(<DrugTab audit={state({ left: SIX, view: view({ months, drugs: [drug('b', '가상덱사주', 'steroid_injection', {}, { '2026-11': 10 })] }) })} />)
     expect(screen.getByText('읽은 달이 없어 아직 알 수 없어요.')).toBeTruthy()
-    expect(container.textContent).not.toMatch(/0개|처방이 없어요/)
+    expect(container.textContent).not.toMatch(/0개|처방이 없어요|청구한 수만 보여요/)
     expect(screen.queryByRole('table')).toBeNull()
   })
 
