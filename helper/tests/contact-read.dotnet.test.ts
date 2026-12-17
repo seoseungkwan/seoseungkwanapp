@@ -112,3 +112,17 @@ describe('REQ-2801 도우미 예약·장기 미방문 읽기 (C# Precheck.Core.T
     expectAc('AC-2806.3')
   })
 })
+
+describe('REQ-15701 도우미가 F/U 기록에 원장님을 함께 준다 (C# Precheck.Core.Tests.Contact.Read)', () => {
+  it('AC-15701.1 followup 답 맨 끝에 visitDoctors · doctors가 있고 앞 칸과 다른 kind는 그대로다', () => {
+    expectAc('AC-15701.1')
+  })
+
+  it('AC-15701.2 원장님 읽기만 실패하면 두 칸을 빼고 명단은 그대로 준다', () => {
+    expectAc('AC-15701.2')
+  })
+
+  it('AC-15701.3 원장님 SQL은 매개변수를 받는 SELECT 하나이고 이름 · 전화 · 주민번호를 읽지 않는다', () => {
+    expectAc('AC-15701.3')
+  })
+})

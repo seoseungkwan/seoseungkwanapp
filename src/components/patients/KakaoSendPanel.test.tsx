@@ -1044,6 +1044,40 @@ describe('AC-15401.4 이미 명단에 있는 분', () => {
   })
 })
 
+describe('AC-15703.6 원장님을 골라 안 보이는 분(spec fu-doctor)', () => {
+  // 박민서 · 이도윤은 다른 원장님 명단이다
+  const only = () => setup({ list: [LIST[1]!], all: LIST }, { helper: direct() })
+
+  it('AC-15703.6 다른 원장님 명단에 있는 분은 차트번호로도 직접 적은 번호로도 더하지 않는다: 같은 분께 두 번 가지 않게', async () => {
+    only()
+    await flush()
+    expect(people()).toEqual(['최유나'])
+    for (const add of [() => addChart('02204', '박민서'), () => addPhone('010-0000-2204', '박민서')]) {
+      await add()
+      expect(people()).toEqual(['최유나'])
+      expect(notice()).toContain('다른 원장님 명단에 있는 분이에요. 원장님을 [전체]로 바꾸면 체크할 수 있어요.')
+    }
+    await addPhone('010-0000-2204', '다른분')
+    expect(people()).toEqual(['최유나'])
+    expect(notice()).toContain('끝 번호가 같은 분이 다른 원장님 명단에 있어요. 원장님을 [전체]로 바꿔 확인해 주세요.')
+    expect(mainButton().textContent).toBe('보낼 분을 체크해 주세요')
+    // 어느 명단에도 없는 분은 그대로 더한다
+    await addChart('4433', '이가상')
+    expect(people()).toEqual(['이가상', '최유나'])
+  })
+
+  it('AC-15703.6 더해 둔 번호가 새 날의 다른 원장님 명단과 끝 번호가 같으면 보낼 수 없다', async () => {
+    const t = setup({ list: [LIST[1]!], all: [LIST[1]!] }, { helper: direct() })
+    await flush()
+    await addPhone('010-0000-2204', '박민서')
+    expect(mainButton().textContent).toBe('1명에게 카톡 보내기')
+    t.rerender(<KakaoSendPanel {...t.props} all={LIST} />)
+    await flush()
+    expect(rowText('박민서')).toContain('끝 번호가 같은 분이 명단에 있어요')
+    expect(box('박민서 고르기').disabled).toBe(true)
+  })
+})
+
 describe('AC-15402.1 더한 분의 줄', () => {
   it('AC-15402.1 명단보다 위에 [직접 더함] · [빼기]와 함께 체크되어 있고, 앞서 고른 체크는 그대로다. [빼기]는 그 줄만 없앤다', async () => {
     setup({}, { helper: direct() })

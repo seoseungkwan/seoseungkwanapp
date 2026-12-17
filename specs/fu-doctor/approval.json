@@ -1,0 +1,27 @@
+{
+  "status": "approved",
+  "feature": "fu-doctor",
+  "approved_at": "2026-12-17T21:03:16Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "452eca3bf5beb4975292294bc762fcaa6fc70c09f44a13adf346d5307217c4a6",
+  "scope": [
+    "docs/mockups/fu-doctor/**",
+    "helper/Directory.Build.props",
+    "helper/src/Precheck.Core/Contact/**",
+    "helper/tests/**",
+    "helper/tests/contact-read.dotnet.test.ts",
+    "public/helper-update/latest.json",
+    "src/components/patients/**",
+    "src/components/patients/doctors.test.tsx",
+    "src/lib/bridge/**",
+    "src/lib/demo/**",
+    "src/lib/patients/expect.ts",
+    "src/lib/patients/expectDoctors.test.ts",
+    "src/lib/patients/kakaoSend.ts",
+    "src/lib/patients/nextOrder.ts",
+    "src/types/patients.ts",
+    "src/workers/patients/**",
+    "src/workers/patients/doctors.test.ts"
+  ]
+}

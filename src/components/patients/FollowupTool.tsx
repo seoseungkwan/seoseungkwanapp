@@ -13,6 +13,8 @@ import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTempla
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredFollowup, FollowupFilters, FollowupView, RevisitReply, VisitKind } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
+import { DoctorPick } from './DoctorPick'
+import { isOfDoctor, NO_DOCTORS, type DoctorChoice } from './doctors'
 import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
 import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
 import { KakaoSendPanel } from './KakaoSendPanel'
@@ -27,7 +29,7 @@ import type { RevisitSettings } from './useRevisitSettings'
 // 환자 값(이름·전화·차트번호)은 rows/FollowupRows가 props로만 그린다. 여기서는 그리지 않는다. 복사 글은 Worker가 준 그대로 클립보드로만 간다.
 // 연락 표시는 Worker → 도우미 저장으로만 간다(브라우저 저장소 없음). store.load는 부르지 않고, reload는 사용자가 [다시 불러오기]를 누를 때만 부른다(AC-604.8)
 // [엑셀로 받기]는 지금 고르기를 실어 Worker가 만든 파일을 받는다. '리비짓 사용'이 켜진 의원만 [리비짓 캘린더용 엑셀]과 그 칸(RevisitPanel)이 있다(spec patients-excel).
-// 칸은 단추 줄 아래·표 위에 늘 붙여 두고 펼침만 바꾼다(접어도 고친 값이 남는다, AC-9604.1). 칸은 도구 고르기가 아니라 보기 모양 전체에서 줄을 고른다
+// 칸은 단추 줄 아래·표 위에 늘 붙여 두고 펼침만 바꾼다(접어도 고친 값이 남는다, AC-9604.1). 칸은 도구 고르기가 아니라 보기 모양 전체에서 줄을 고른다(원장님 고르기만 같이 따른다, spec fu-doctor)
 
 const EMPTY = '이 기간에 오실 분이 없어요. 기간을 바꾸거나 ‘조건부 포함’ · ‘지난 예정 포함’을 켜 보세요.'
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
@@ -179,6 +181,7 @@ export function FollowupTool({
   past,
   onRetryPast,
   asked = null,
+  doctors = NO_DOCTORS,
 }: {
   view: FollowupView
   /** store.load 실패 번호: 연락 표시를 못 불러오면(marksLoaded 거짓) Worker가 views.codes.recall에 싣는다 */
@@ -202,6 +205,8 @@ export function FollowupTool({
   onRetryPast?(): void
   /** 새 값이 올 때마다 그 기간으로 맞춘다 */
   asked?: AskedPeriod | null
+  /** 원장님 고르기(spec fu-doctor). 예정 인원과 같은 것을 쓴다 */
+  doctors?: DoctorChoice
 }) {
   // 이 명단을 읽은 날(이 흐름의 today). 읽는 사이 자정이 지나도 plan·build와 같은 날을 본다
   const today = view.read.to
@@ -229,7 +234,16 @@ export function FollowupTool({
 
   const range = preset === 'custom' ? customRange(customFrom.valid, customTo.valid) : presetRange(preset, today)
   const { from, to } = range
-  const filters = useMemo<FollowupFilters>(() => ({ kind, from, to, includeCond, includePast }), [kind, from, to, includeCond, includePast])
+  const doctor = doctors.value
+  const filters = useMemo<FollowupFilters>(
+    () => ({ kind, from, to, includeCond, includePast, ...(doctor === undefined ? {} : { doctor }) }),
+    [kind, from, to, includeCond, includePast, doctor],
+  )
+  // 카톡 · 리비짓으로 보낼 명단도 고른 원장님 것만이다(AC-15703.6)
+  const sending = useMemo<FollowupView>(
+    () => (doctor === undefined ? view : { ...view, rows: view.rows.filter((row) => isOfDoctor(row, doctor)), undecided: view.undecided.filter((row) => isOfDoctor(row, doctor)) }),
+    [view, doctor],
+  )
 
   const [listed, setListed] = useState<Listed | null>(null)
   // 답을 기다리는 filter 수. 고르기를 바꾼 뒤 답이 오기 전에는 옛 기간의 글을 복사하지 못하게 막는다. Worker는 보낸 차례로 답한다
@@ -342,6 +356,12 @@ export function FollowupTool({
       {head(summary)}
 
       <div className={FILTER_BAR}>
+        {doctors.options.length > 0 && (
+          <div className={FIELD}>
+            <span className={FIELD_NAME}>원장님</span>
+            <DoctorPick {...doctors} />
+          </div>
+        )}
         <div className={FIELD}>
           <span className={FIELD_NAME}>기간</span>
           <Segments<PeriodPreset> label="기간" options={PRESETS} value={preset} onChange={setPreset} />
@@ -363,7 +383,7 @@ export function FollowupTool({
           <Segments<'' | VisitKind> label="구분" options={KINDS} value={kind} onChange={setKind} />
         </div>
       </div>
-      <p className="mt-2 text-caption text-muted">조건부: ‘아프면 오세요’처럼 조건을 달아 둔 분 · 지난 예정: 날짜가 지났는데 아직 안 오신 분</p>
+      <p className="mt-2 text-caption text-muted">조건부: ‘아프면 오세요’처럼 조건을 달아 둔 분 · 지난 예정: 날짜가 지났는데 아직 안 오신 분{doctors.options.length > 0 && ' · 원장님: 다음 날짜를 적은 원장님'}</p>
 
       {past?.state === 'reading' && (
         <p role="status" className="mt-3 text-small text-muted">
@@ -424,7 +444,7 @@ export function FollowupTool({
       {revisitOn && (
         <RevisitPanel
           tool="followup"
-          view={view}
+          view={sending}
           today={today}
           marksLoaded={view.marksLoaded}
           marksCode={storeCode}
@@ -437,11 +457,12 @@ export function FollowupTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
-      {kakao && kakaoOpen && !isLive(kakao.settings) && <KakaoPanel view={view} today={today} kakao={kakao} />}
+      {kakao && kakaoOpen && !isLive(kakao.settings) && <KakaoPanel view={sending} today={today} kakao={kakao} />}
       {kakao && kakaoOpen && isLive(kakao.settings) && (
         <KakaoSendPanel
           src="fu"
-          list={followupSend(view, sendDay)}
+          list={followupSend(sending, sendDay)}
+          all={followupSend(view, sendDay)}
           day={sendDay}
           onDay={setSendDay}
           kakao={kakao}
@@ -452,8 +473,8 @@ export function FollowupTool({
         />
       )}
 
-      {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
-      {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} />}
+      {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} doctors={doctors.options} />}
+      {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} doctors={doctors.options} />}
     </>
   )
 }

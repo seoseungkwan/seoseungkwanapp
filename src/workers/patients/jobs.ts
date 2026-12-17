@@ -36,6 +36,7 @@ import type {
   ReservationRow,
   TargetsKind,
   UndecidedRow,
+  VisitDoctor,
 } from '@/types/patients'
 import { FOLLOWUP_DAYS, type Range } from './plan'
 
@@ -46,7 +47,9 @@ const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const STORE_BROKEN = 'E-STORE-BROKEN'
 
 type Marks = ContactStoreData['marks']
-type TargetsTables = { chart: string[][]; rx: string[][] }
+// 내원마다 원장님(spec fu-doctor): 내원번호 → 코드, 같은 차트번호 · 같은 날 → 코드(그날 두 분이면 빈 글), 코드 → 이름. 빈 글은 모름
+type DoctorBook = { visits: ReadonlyMap<string, string>; days: ReadonlyMap<string, string>; names: ReadonlyMap<string, string | null> }
+export type TargetsTables = { chart: string[][]; rx: string[][]; doctors?: DoctorBook }
 
 const newTable = () => Object.create(null) as Record<string, string>
 const hasMark = (marks: Marks, key: string) => Object.hasOwn(marks, key)
@@ -93,7 +96,33 @@ export function readTargets(json: unknown, expect: { kind: TargetsKind; from: st
   }
   const { chart, rx } = json
   if (!isTable(chart) || !isTable(rx) || !chartHeadOk(chart[0]) || !rxHeadOk(rx[0], expect.kind)) throw new BridgeError(BAD_REPLY)
-  return { chart, rx }
+  const doctors = expect.kind === 'followup' ? readDoctors(json) : undefined
+  return { chart, rx, ...(doctors ? { doctors } : {}) }
+}
+
+// F/U 답 끝의 원장님 두 칸(도우미 0.27.0). 둘 다 없으면 옛 도우미이거나 그 조각만 못 읽은 것이다
+function readDoctors({ visitDoctors, doctors }: Record<string, unknown>): DoctorBook | undefined {
+  if (visitDoctors === undefined && doctors === undefined) return undefined
+  if (!Array.isArray(visitDoctors) || !Array.isArray(doctors)) throw new BridgeError(BAD_REPLY)
+  const names = new Map<string, string | null>()
+  for (const row of doctors as unknown[]) {
+    const [code, name] = Array.isArray(row) && row.length === 2 ? (row as unknown[]) : []
+    if (typeof code !== 'string' || !code || (name !== null && typeof name !== 'string')) throw new BridgeError(BAD_REPLY)
+    names.set(code, name?.trim() || null)
+  }
+  const visits = new Map<string, string>()
+  const days = new Map<string, string>()
+  for (const row of visitDoctors as unknown[]) {
+    const [visitNo, chartNo, day, code] = Array.isArray(row) && row.length === 4 ? (row as unknown[]) : []
+    if (typeof visitNo !== 'string' || typeof chartNo !== 'string' || typeof day !== 'string' || !isYmd(day)) throw new BridgeError(BAD_REPLY)
+    if (code !== null && (typeof code !== 'string' || !names.has(code))) throw new BridgeError(BAD_REPLY)
+    const chart = chartNo.trim()
+    const doctor = code ?? ''
+    visits.set(`${visitNo}|${chart}`, doctor)
+    const same = `${chart}|${day}`
+    days.set(same, (days.get(same) ?? doctor) === doctor ? doctor : '')
+  }
+  return { visits, days, names }
 }
 
 const emptyStore = (): ContactStoreData => ({ v: 1, marks: newTable(), recall: { from: null, readThrough: null, records: [] } })
@@ -279,13 +308,37 @@ export function followupPhones(pieces: readonly TargetsTables[]): Record<string,
   return preparePhones(joinTables(pieces.map((piece) => piece.rx)), true).map
 }
 
-/** 조각에서 읽은 내원(날짜 차례)과 전화 */
-export type ContactVisits = { visits: ChartVisit[]; phones: { map: Readonly<Record<string, string>>; loaded: boolean } }
+/** 조각에서 읽은 내원(날짜 차례)과 전화. doctors는 그 내원을 진료한 원장님(코드 → 이름), 옛 도우미면 없다 */
+export type ContactVisits = {
+  visits: ChartVisit[]
+  phones: { map: Readonly<Record<string, string>>; loaded: boolean }
+  doctors?: ReadonlyMap<string, string | null>
+}
 
 export function readVisits(pieces: readonly TargetsTables[]): ContactVisits {
   const { visits } = scheduleOf(joinTables(pieces.map((piece) => piece.chart)))
   const { map, loaded } = preparePhones(joinTables(pieces.map((piece) => piece.rx)), true)
-  return { visits, phones: { map, loaded } }
+  const phones = { map, loaded }
+  const books = pieces.flatMap((piece) => piece.doctors ?? [])
+  if (!books.length) return { visits, phones }
+  // 내원번호가 안 맞으면 같은 날로 찾는다(AC-15702.1)
+  const find = (of: 'visits' | 'days', key: string) => books.map((book) => book[of].get(key)).find((code) => code !== undefined)
+  const doctors = new Map<string, string | null>()
+  const named = visits.map((visit) => {
+    const doctor = find('visits', `${visit.visitNo}|${visit.chart}`) ?? find('days', `${visit.chart}|${visit.date}`) ?? ''
+    if (doctor) doctors.set(doctor, books.map(({ names }) => names.get(doctor)).find(Boolean) ?? null)
+    return { ...visit, doctor }
+  })
+  return { visits: named, phones, doctors }
+}
+
+/** 조각들에 나온 원장님(이름 차례). 원장님을 준 조각이 하나도 없으면 undefined */
+export function doctorsIn(parts: readonly ContactVisits[]): VisitDoctor[] | undefined {
+  const known = parts.flatMap(({ doctors }) => doctors ?? [])
+  if (!known.length) return undefined
+  const names = new Map<string, string | null>()
+  for (const doctors of known) for (const [code, name] of doctors) names.set(code, names.get(code) || name)
+  return [...names].map(([code, name]) => ({ code, name })).sort((a, b) => (a.name ?? a.code).localeCompare(b.name ?? b.code, 'ko') || (a.code < b.code ? -1 : 1))
 }
 
 /** 기간이 다른 조각들의 내원을 날짜 차례 하나로 */
@@ -320,6 +373,8 @@ export function followupView(recent: ContactVisits, marks: Marks, today: string,
   const orders = past ? pickOrders(joinVisits([...past, recent]), today, words, read.from) : pickOrders(recent.visits, today, words)
   const phones = { map: past ? joinPhones(recent, past) : recent.phones.map, loaded: recent.phones.loaded }
   const base = baseDate(recent.visits)
+  const doctors = doctorsIn([...(past ?? []), recent])
+  const doctorOf = ({ doctor }: ChartVisit) => (doctors ? { doctor: doctor ?? '' } : {})
   // 고르기는 화면 값으로 filterFollowup이 한다. 보기 모양에는 조건부·지난 예정까지 다 둔다(건수는 고르기와 상관없이 센다)
   const rows = scheduleRows(orders.dated, { includeCond: true, includePast: true, base }).map((v): FollowupRow => {
     const next = v.next.sortDate as string
@@ -339,6 +394,7 @@ export function followupView(recent: ContactVisits, marks: Marks, today: string,
       evidence: v.next.evidence,
       contacted: hasMark(marks, key),
       revisit: hasRevisit(marks, key),
+      ...doctorOf(v),
     }
   })
   const undecided = undecidedRows(orders.undecided).map((v): UndecidedRow => {
@@ -353,9 +409,10 @@ export function followupView(recent: ContactVisits, marks: Marks, today: string,
       evidence: v.next.evidence,
       revisit: hasRevisit(marks, key),
       ...(words.inject ? { visitKind: visitKind(v, words) } : {}),
+      ...doctorOf(v),
     }
   })
-  return { read, base, rows, undecided, phoneLoaded: phones.loaded, marksLoaded: true, ...(past ? { full: true } : {}) }
+  return { read, base, rows, undecided, phoneLoaded: phones.loaded, marksLoaded: true, ...(past ? { full: true } : {}), ...(doctors ? { doctors } : {}) }
 }
 
 // 보기 모양 줄 → 원본 함수(scheduleRows·passFilters·pasteRows)가 읽는 내원 모양. 종류는 이미 가른 것을 쓴다(병원이 정한 낱말을 다시 묻지 않는다)
@@ -388,7 +445,9 @@ export function filterFollowup(view: FollowupView, f: FollowupFilters): { rows: 
   const rowOf = new Map<ChartVisit, FollowupRow>()
   const latest: Record<string, ChartVisit> = Object.create(null)
   const phones = newTable()
+  const isPicked = ({ doctor = '' }: { doctor?: string }) => f.doctor === undefined || doctor === f.doctor
   for (const row of view.rows) {
+    if (!isPicked(row)) continue
     const visit = visitOfRow(row)
     rowOf.set(visit, row)
     latest[row.key] = visit // 한 분이 예정 날짜마다 한 줄이라 차트번호로 담으면 한 줄만 남는다
@@ -410,7 +469,7 @@ export function filterFollowup(view: FollowupView, f: FollowupFilters): { rows: 
   const paste = (withDate: boolean) => tabbed(pasteRows(selected, { map: phones, loaded: view.phoneLoaded }, { withDate }))
   return {
     rows: selected.map((v) => rowOf.get(v) as FollowupRow),
-    undecided: view.undecided.filter((row) => passFilters(visitOfUndecided(row), kindOnly, false)),
+    undecided: view.undecided.filter((row) => isPicked(row) && passFilters(visitOfUndecided(row), kindOnly, false)),
     copy: { list: paste(false), listWithDate: paste(true) },
   }
 }

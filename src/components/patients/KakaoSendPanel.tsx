@@ -68,6 +68,8 @@ export type KakaoSendPanelProps = {
   src: KakaoSrc
   /** 명단의 줄. 고른 날이 있는 명단은 그날 것만 */
   list: readonly SendSource[]
+  /** 원장님을 골라 list가 줄었을 때 그날 명단 전체(spec fu-doctor AC-15703.6). 안 보이는 분을 직접 더해 같은 분께 두 번 가지 않게 본다 */
+  all?: readonly SendSource[]
   /** 줄을 아직 못 읽었으면 표 대신 보일 글 */
   wait?: string | null
   /** 고른 날. 정기 주사는 저마다 자기 예정일이라 null */
@@ -143,7 +145,7 @@ function useBitNames(ask: KakaoHelper['ask'] | undefined, charts: readonly strin
   return { names, add }
 }
 
-export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
+export function KakaoSendPanel({ src, list, all = list, wait = null, day, onDay, lastDay, kakao, marks = true, onSent }: KakaoSendPanelProps) {
   const { settings, templates, clinic, helper } = kakao
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -205,7 +207,7 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
     list.flatMap(({ chart }) => (CHART.test(chart) ? chart : [])),
   )
   const sends = loaded === null ? [] : [...loaded.sends, ...mine.values()]
-  const extra = loaded === null || past ? [] : addedRows(own, list, { sends, appts: loaded.appts, today, template, booked, changed })
+  const extra = loaded === null || past ? [] : addedRows(own, all, { sends, appts: loaded.appts, today, template, booked, changed })
   const listed =
     loaded === null || past ? [] : sendRows(src, list, { sends, appts: src === 'fu' && day !== null ? (loaded.appts.get(day) ?? []) : [], today, late: templateId === 'late', booked, names })
   const rows = [...extra, ...listed]
@@ -276,6 +278,15 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
   /** 더한 분을 맨 위에 체크된 채 놓는다. 이미 있는 분이면 그 줄을 체크하고, 같은 분인지 모르면 더하지 않는다 */
   function add(person: KakaoPerson, pickedDay: string | null, digits?: string): AddAnswer {
     const one = addedSource(person, day ?? pickedDay ?? today, digits)
+    const seen = new Set(list.map(keyOf))
+    const hidden = twinOf(all.filter((row) => !seen.has(keyOf(row))), one)
+    if (hidden !== null)
+      return {
+        ok: false,
+        text: hidden.same
+          ? '다른 원장님 명단에 있는 분이에요. 원장님을 [전체]로 바꾸면 체크할 수 있어요.'
+          : '끝 번호가 같은 분이 다른 원장님 명단에 있어요. 원장님을 [전체]로 바꿔 확인해 주세요.',
+      }
     const twin = twinOf(rows, one)
     if (twin === null) {
       // 표를 읽는 중이면 twinOf가 모르므로 여기서도 같은 분은 하나만 둔다

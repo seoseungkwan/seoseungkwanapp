@@ -14,6 +14,7 @@ namespace Precheck.Core.Contact;
 /// 나누기(Chunker)는 다 만든 뒤에 한다: 도중에 실패하면 BitException·ProtocolException 번호 하나로 끝나 Dispatcher가 error만 보낸다
 /// (반쪽 자료 없음). 예외 글은 오류 번호뿐이다(AC-605.4).
 /// 답 모양(design.md '도우미 contact.targets 답 모양'): {v: 1, kind, from, to, chart, rx}, 표마다 첫 줄 = 칸 이름인 글자 2차 배열.
+/// followup이면 맨 끝에 visitDoctors · doctors를 더한다(spec fu-doctor, ContactDoctors). 47 표까지 다 읽은 뒤에 읽고, 못 읽으면 두 칸만 없다.
 /// </summary>
 public static class ContactTargets
 {
@@ -57,6 +58,7 @@ public static class ContactTargets
 
         var chart = ContactColumns.Chart(screens.Read(install, user, StatsScreens.Of(StatsScreens.Symptoms), from, to, StatsScreens.ReadTimeout));
         var rx = ContactColumns.Rx(kind, screens.Read(install, user, StatsScreens.Of(StatsScreens.Prescriptions), from, to, StatsScreens.ReadTimeout));
+        var doctors = kind == ContactDoctors.Kind ? ContactDoctors.TryRead(db, registration.Scope, from, to) : null;
 
         return ClaimMonthPayload.Write(writer =>
         {
@@ -66,6 +68,7 @@ public static class ContactTargets
             writer.WriteString("to", ClaimText.Iso(to));
             Table(writer, "chart", chart);
             Table(writer, "rx", rx);
+            doctors?.Write(writer);
         });
     }
 

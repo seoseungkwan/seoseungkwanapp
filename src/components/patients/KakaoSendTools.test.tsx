@@ -9,6 +9,7 @@ import { REVISIT_DEFAULTS } from '@/lib/patients/revisit'
 import type { KakaoMode } from '@/types/kakao'
 import type { FollowupRow, FollowupView, RecallRow, RecallView, RevisitGcalRow } from '@/types/patients'
 import { filterFollowup, filterRecall, reservationsHead, reservationsListView } from '@/workers/patients/jobs'
+import type { DoctorChoice } from './doctors'
 import { FollowupTool } from './FollowupTool'
 import { GcalTool } from './GcalTool'
 import type { KakaoSetup } from './KakaoPanel'
@@ -137,9 +138,9 @@ const RESERVED = readReservations({
 const READ = { today: TODAY, readAt: Date.UTC(2026, 11, 15, 5, 0), total: 2, ...reservationsHead(RESERVED, TODAY) }
 const GOOGLE: RevisitGcalRow = { key: 'g|20261216|21', name: '구글가', chart: '21', phone: '010-0000-0021', time: '10:00', items: '도수', note: '', fu: false, revisit: false }
 
-const followup = (kakao?: KakaoSetup, view = FU) => {
+const followup = (kakao?: KakaoSetup, view = FU, doctors?: DoctorChoice) => {
   const w = wire((m) => (m.type === 'filter' && m.tool === 'followup' ? { type: 'filtered', tool: 'followup', ...filterFollowup(view, m.filters) } : null))
-  render(<FollowupTool view={view} post={w.post} listen={w.listen} kakao={kakao} {...common} />)
+  render(<FollowupTool view={view} post={w.post} listen={w.listen} kakao={kakao} doctors={doctors} {...common} />)
   return w
 }
 const recall = (kakao?: KakaoSetup) => {
@@ -218,6 +219,34 @@ describe('AC-15004.1 어느 명단 · 어느 방식에 [카톡 보내기]가 있
     TOOLS[name]()
     await flush()
     expect(buttons()).toEqual([])
+  })
+})
+
+describe('AC-15703.6 고른 원장님의 명단만 보낸다(spec fu-doctor)', () => {
+  const BOTH: FollowupView = { ...FU, doctors: [{ code: 'D1', name: '가○상' }, { code: 'D2', name: '나○상' }], rows: FU.rows.map((row, i) => ({ ...row, doctor: i === 1 ? 'D2' : 'D1' })) }
+  const picked = (value: string | undefined): DoctorChoice => ({ options: [{ code: 'D1', label: '가○상 원장님', name: '가○상' }, { code: 'D2', label: '나○상 원장님', name: '나○상' }], value, onPick: () => {} })
+
+  it('AC-15703.6 환자에게 보내기를 켠 의원: 보낼 줄은 고른 원장님 것만이고, 겹침을 보라고 그날 명단 전체도 함께 준다', async () => {
+    followup(kakaoOf('live'), BOTH, picked('D2'))
+    await flush()
+    openPanel()
+    expect(given().list.map((row) => row.name)).toEqual(['가상나'])
+    expect(given().all!.map((row) => row.name)).toEqual(['가상가', '가상나'])
+    cleanup()
+    followup(kakaoOf('live'), BOTH, picked(undefined))
+    await flush()
+    openPanel()
+    expect(given().list.map((row) => row.name)).toEqual(['가상가', '가상나'])
+  })
+
+  it('AC-15703.6 시험 중인 의원의 카톡 칸에도 고른 원장님의 줄만 있다', async () => {
+    followup(kakaoOf('me'), BOTH, picked('D2'))
+    await flush()
+    openPanel()
+    await flush()
+    const trial = within(screen.getByText(/^시험 중 · /).closest('section')!)
+    expect(trial.queryAllByText(/가상나/).length).toBeGreaterThan(0)
+    expect(trial.queryByText(/가상가/)).toBeNull()
   })
 })
 
