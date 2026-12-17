@@ -1,28 +1,28 @@
 # 설계: 청구 탭 실사 대비 (audit-ready)
 
 ## 1. 흐름
-화면 → (한 달마다) 차례 잡기 → `openHelper` → `claim.month` 조각은 통로 포트로 이 기능의 Worker로만 → Worker가 모양 만들기(`shapeClaimMonth`) · 규칙(`runRules`) · 약 수량 더하기 → 달 자료는 버리고 결과만 메모리에 → 보기 모양(`AuditView`)을 화면으로. 새 도우미 명령은 없다(`claim.dates` · `claim.month` 그대로)
+화면 → 차례 잡기 → `openHelper` 한 번 → 달마다 `claim.month`, 조각은 통로 포트로 이 기능의 Worker로만 → Worker가 모양 만들기(`shapeClaimMonth`) · 규칙(`runRules`) · 약 수량 더하기 → 달 자료는 버리고 결과만 메모리에 → 보기 모양(`AuditView`)을 화면으로. 새 도우미 명령은 없다(`claim.dates` · `claim.month` 그대로)
 
 서버(Supabase)와는 점검 규칙 설정 · 고시로 바뀐 판 읽기, `audit_prep` 한 줄 읽기 · 저장뿐이다
 
-## 2. 모양 (`src/types/audit.ts`, TASK-1이 그대로 만든다)
+## 2. 모양 (`src/types/audit.ts` · `src/types/auditPrep.ts`, TASK-1이 먼저 만들고 나머지는 고치지 않는다)
 ```ts
 import type { Basis, Grade, RuleSettings, RuleUpdate } from './precheck'
 import type { DateRange } from './dates'
 export type AuditMark = 'ok' | 'wrong'
 export type AuditOptions = { settings: RuleSettings; updates: RuleUpdate[] }
-/** key = `${ruleId}|${visitKey}` (표시의 열쇠) */
+/** 한 건. key = `${ruleId}|${chart}|${date}` (표시의 열쇠). 같은 건의 걸린 내용이 다르면 ' / '로 잇는다 */
 export type AuditRow = { key: string; date: string; chart: string; name: string; detail: string }
 export type AuditGroup = { ruleId: string; title: string; message: string; basis: Basis[]; grade: Grade; kind: 'self' | 'rule' | 'case'
   total: number; months: Record<string, number>; last: string; rows: AuditRow[] /* 최근부터 300건 */ }
 export type AuditDrugClass = 'local_anesthetic' | 'steroid_injection' | 'contrast'
-export type AuditDrug = { key: string; name: string; cls: AuditDrugClass; claimed: Record<string, number>; bought: Record<string, number>; unread: number }
+export type AuditDrug = { key: string; name: string; cls: AuditDrugClass; claimed: Record<string, number>; bought: Record<string, number>; unread: number } // 달 → 수. unread는 수량을 못 읽은 청구 줄
 export type AuditMonthState = 'done' | 'empty' | 'failed'
 export type AuditView = { months: { month: string; state: AuditMonthState; visits: number }[]; ran: string[]; groups: AuditGroup[]
-  drugs: AuditDrug[]; purchase: { files: string[]; months: string[] } }
+  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 이름만 있고 이을 약을 못 찾은 줄
 export type PurchaseColumn = 'code' | 'name' | 'qty' | 'date'
 export type PurchasePick = { sheet: number; header: number; cols: Partial<Record<PurchaseColumn, number>>; month?: string }
-export type PurchaseResult = { state: 'ok'; lines: number; kept: number; months: string[] } | { state: 'pick'; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
+export type PurchaseResult = { state: 'ok'; lines: number; from: string; to: string; overlap: boolean } | { state: 'pick'; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
 /** 사람이 적는 값: 시작할 때 남은 것 · 한 포장에 든 수 */
 export type DrugInput = { start: number; pack: number }
 export type AuditAsk =
@@ -36,27 +36,57 @@ export type AuditAsk =
 ```
 답은 SAM과 같이 `{ id, ok: true, value } | { id, ok: false, code }`. `month`의 값은 `{ visits: number }`, `view`는 `AuditView`, `purchase`는 `PurchaseResult`, `excel`은 `ArrayBuffer`, 나머지는 `null`
 
+```ts
+// src/types/audit.ts: 화면이 부르는 Worker 입구(만드는 함수는 workers/auditClient.ts의 createAuditClient(onLost))
+export type AuditClient = {
+  worker(): Worker // 통로에 붙일 Worker
+  month(month: string, visible: DateRange, stream: string, options: AuditOptions): Promise<{ visits: number }>
+  mark(month: string, state: 'empty' | 'failed'): Promise<null>
+  view(months: string[]): Promise<AuditView>
+  purchase(file: File, pick: PurchasePick | null): Promise<PurchaseResult>
+  clearPurchase(): Promise<null>
+  clear(): Promise<null>
+  excel(ask: { what: 'risk' | 'wrong'; months: string[]; marks: [string, AuditMark][] } | { what: 'drug'; months: string[]; inputs: [string, DrugInput][] }): Promise<ArrayBuffer>
+  close(): void
+}
+/** 안쪽 칸 */
+export type AuditTab = 'risk' | 'drug' | 'docs' | 'notice' | 'cases'
+/** 기간: 오늘이 든 달부터 n달, 또는 통보 칸에서 넘어온 조사 기간(YYYY-MM) */
+export type AuditPeriod = { back: 6 | 12 | 36 } | { from: string; to: string }
+// 칸 부품의 props
+export type DocsTabProps = { prep: PrepState }
+export type NoticeTabProps = { prep: PrepState; today: string; go(tab: AuditTab, period?: { from: string; to: string }): void }
+export type CasesTabProps = { view: AuditView | null; openRule(ruleId: string): void; go(tab: AuditTab): void }
+export type RiskTabProps = { audit: AuditState; rule: string | null; onRule(ruleId: string | null): void }
+export type DrugTabProps = { audit: AuditState }
+```
+`PrepState`는 `usePrep()`의 답(`components/claim/audit/usePrep.ts`: `{ prep: AuditPrep | null; code: ErrorCode | null; change(next: (now: AuditPrep) => AuditPrep): void; retry(): void }`), `AuditState`는 `useAudit()`의 답이다. 두 props 묶음은 형이 있는 파일(`usePrep.ts` · `useAudit.ts`)에 둔다
+
 ## 3. Worker 쪽 [환자 자료 구역]
-- `src/lib/precheck/audit/items.ts`: `SELF_RULES`(일곱, 화면 차례) · `CASE_RULES`(사례 자료의 `rules` 가운데 일곱 · `CL-16`을 뺀 것: `LA-13` · `XR-01` · `XR-09` · `CL-17`. `XR-04`는 지금 엔진에서 돌지 않는다) · `withForced(settings)`(두 목록을 off에서 빼고 on에 더한다)
-- `src/lib/precheck/audit/scan.ts`: `scanMonth(raw, visible, tables, options): MonthScan`. `shapeClaimMonth(raw)` → `withRuleUpdates(tables, updates).tables` → `runRules(month, merged, withForced(settings), drugRoles)` (역할은 `drugRoles(month.catalog, tables.drugInfo, {})`) → `visible` 안 진료만 남긴다(AC-15302.5). `MonthScan = { visits, ran, hits: {ruleId, title, message, basis, grade, row}[], uses: DrugUse[] }`. 남기는 규칙 = `SELF_RULES` · `CASE_RULES` · 등급 '확인필요'. `ran`은 `ruleStatuses`가 auto · hist인 켜진 규칙 번호. 글 · 달 자료 · 이력은 들고 있지 않는다
+- `src/lib/precheck/audit/items.ts`: `SELF_RULES`(일곱, 화면 차례) · `CASE_RULES`(사례 자료의 `rules` 가운데 일곱 · `CL-16`을 뺀 것: `LA-13` · `XR-01` · `XR-09` · `CL-17`. `XR-04`는 지금 엔진에서 돌지 않는다) · `withForced(settings)`(두 목록을 off에서 빼고 on에 더한다). 병원 설정에서 켜져 있었는지(`off`에 없고 `on`에 있거나 `enabled_default !== false`)는 따로 구해 `kind`를 정하는 데 쓴다
+- `src/lib/precheck/audit/scan.ts`: `scanMonth(raw, visible, tables, options): MonthScan`. `shapeClaimMonth(raw)` → `withRuleUpdates(tables, updates).tables` → `runRules(month, merged, withForced(settings), drugRoles)` (역할은 `drugRoles(month.catalog, tables.drugInfo, {})`) → `visible` 안 진료만 남긴다(AC-15302.5). `MonthScan = { visits, ran, hits: {ruleId, title, message, basis, grade, kind, row}[], uses: DrugUse[] }`. `kind`는 줄마다 정한다: 일곱이면 self, 병원이 켠 규칙이고 그 줄의 `finding.grade`가 '확인필요'면 rule, `CASE_RULES`의 나머지 줄이면 case, 그 밖의 줄은 버린다. 같은 규칙 · 차트번호 · 날짜는 한 건으로 합친다(내원번호 둘이 같은 처방 목록을 가져 두 번 걸린다). `ran`은 `ruleStatuses`가 auto · hist인 켜진 규칙 번호. 글 · 달 자료 · 이력은 들고 있지 않는다
   - 상병 필요 점검(`needFindings`)과 메모는 돌리지 않는다. 실사 항목이 아니고 헛경고가 많다
-- `src/lib/precheck/audit/view.ts`: `auditView(scans, months, purchase): AuditView`. 규칙마다 합치고 줄은 날짜 내림차순 300건까지. `kind`는 self → case(확인필요가 아닌 사례 규칙) → rule. 자율점검 항목은 0건이어도 묶음을 만든다
-- `src/lib/precheck/audit/drugs.ts`: `drugUses(month, visible, tables)` · `productKey(code)`. 처방 코드 → 목록의 `standardCode`(9자리) → `productKey`: 숫자만 남겨 13자리면 `slice(3, 11)`, 9자리면 `slice(0, 8)`, 아니면 null → `name:` + 빈칸 지운 이름. 갈래는 `tables.rules.drug_classes`의 `regex`(앞 `(?i)`는 `i` 깃발로)를 이름 · 성분명에 대고, 성분 코드가 있으면 주사(일곱째 글자 `B`)만, 없으면 이름에 정 · 캡슐 · 크림 · 겔 · 연고 · 패취가 든 것은 뺀다. 급여 줄만, `qty` null은 `unread`로 센다. 자동차보험 처방도 섞여 온다(화면에 적는다)
+- `src/lib/precheck/audit/view.ts`: `auditView(scans, months, purchase): AuditView`. 규칙 · `kind`마다 합치고(한 규칙이 rule과 case로 갈리면 rule로 모은다) 줄은 날짜 내림차순 300건까지. 묶음의 `grade`는 든 줄 가운데 가장 높은 것. 자율점검 항목은 0건이어도 묶음을 만든다
+- `src/lib/precheck/audit/drugs.ts`: `drugUses(month, visible, tables)` · `productKey(code, tables)` · `drugClass(code, name, tables)`. 수량은 `month.rxByDay`(차트번호 → 날짜 → 줄)에서 더한다: `visits[].rx`는 내원번호가 둘이면 두 번 나오고 차트 글 없는 날이 빠진다
+  - 코드: 처방 코드 → 목록의 `standardCode`(없으면 처방 코드가 9자리일 때 그것) → 숫자만 남겨 13자리면 `slice(3, 12)`, 9자리면 그대로. 앞 8자리가 같은 `drugInfo.map` 줄의 주성분코드가 모두 같으면 열쇠는 앞 8자리, 갈리면 9자리 그대로(용량이 다른 약 346묶음 가운데 309묶음이 갈린다). 코드가 없으면 `name:` + 빈칸 지운 이름
+  - 갈래: `drugInfo`에 있으면 주성분코드 일곱째 글자가 `B`(주사)이고 분류번호 121 국소마취제 · 245 스테로이드(성분명에 epinephrine이 든 것은 뺌) · 721 조영제. 없으면 이름을 `compiled(tables.rules)`의 약 분류 셋에 대고, 이름에 정 · 캡슐 · 크림 · 겔 · 연고 · 패취가 든 것은 뺀다. 규칙표의 글자 찾기만 쓰면 조영제 주사 265개 가운데 52개만 잡힌다
+  - 급여 줄만, `qty` null은 `unread`로 센다. 자동차보험 처방도 섞여 온다(화면에 적는다)
 - `src/lib/precheck/audit/purchase.ts`: `readPurchase(bytes, pick, tables)`. 열기(xlsx · xls · UTF-8/EUC-KR 글자), 앞 40줄에서 머리글 찾기는 `sam/notice.ts`와 같은 방식이다(그 파일은 고치지 않고 열기만 `src/lib/precheck/sheet.ts`로 옮겨 함께 쓴다). 머리글: 코드(제품 · 약품 · 표준 · 보험 · EDI + 코드) · 이름(제품명 · 약품명 · 품명) · 수량(입고 · 공급 · 구입 수량, 금액 · 단가 뺌) · 날짜(입고 · 공급 · 거래 · 구입 일자). 코드나 이름 하나 + 수량 + 날짜(또는 `pick.month`)가 있어야 읽는다. 날짜는 `YYYY-MM-DD` · `YYYY.MM.DD` · `YYYYMMDD` · 엑셀 날짜. 음수(반품)는 빼고 합계 줄(코드 · 이름 없음)은 버린다
-  - 파일은 이름이 아니라 바이트의 SHA-256으로 가른다: 같은 파일은 한 번만 센다(AC-15305.5). 견줄 달 = 파일마다 첫 날짜 달 ~ 끝 날짜 달
-- `src/lib/audit/drugSheet.ts`(순수, 화면과 엑셀이 함께 씀): `drugSheet(drug, input, months)` → `{ bought, claimed, left, over }`. 셈은 1/1000 정수로 해 소수 찌꺼기를 없앤다
+  - 파일은 첫 날짜 ~ 끝 날짜(달을 고른 파일은 그 달 1일 ~ 말일)를 맡고, 날짜가 겹치면 나중에 올린 파일의 줄만 쓴다(같은 파일을 다시 올려도 그대로, AC-15305.5). `purchase.months` = 맡은 날짜가 걸친 달. 화면이 여기서 살펴본(done · empty) 달이 아니거나 이달인 것을 빼고 `drugSheet` · 엑셀에 넘긴다
+  - 이름만 있는 줄은 `view.ts`가 청구한 약의 이름(빈칸 지움)과 같으면 그 약에 잇고, 아니면 이름으로 갈래가 정해질 때만 따로 두고, 둘 다 아니면 `loose`로 센다(살펴보기와 올리기의 차례가 달라도 되게 볼 때마다 잇는다)
+- `src/lib/audit/drugSheet.ts`(순수, 화면과 엑셀이 함께 씀): `drugSheet(drug, input: DrugInput, months: string[])` → `{ bought: number; claimed: number; left: number; over: boolean }`(산 것은 포장 수를 곱한 값). 셈은 1/1000 정수로 해 소수 찌꺼기를 없앤다
 - `src/lib/precheck/audit/excel.ts`: `riskWorkbook(scans, months, marks, only?)` · `drugWorkbook(view, inputs)`. 글자가 `=` `+` `-` `@`로 시작하면 글자 칸으로 둔다(수식으로 풀리지 않게, `t: 's'`)
-- `src/workers/auditJobs.ts`(상태: 달 → `MonthScan`, 파일들) · `src/workers/audit.worker.ts`(입구, `createSamPort`를 그대로 씀) · `src/workers/auditClient.ts`(화면의 유일한 입구, `samClient`와 같은 모양, 한 일 120초). 오류: 모양 틀림 `E-CLAIM-PARTIAL`, 엑셀 `E-AUDIT-FILE`, 그 밖 `E-AUDIT-FAILED`
+- `src/workers/auditJobs.ts`(상태: 달 → `MonthScan`, 파일들) · `src/workers/audit.worker.ts`(입구, `createSamPort`를 그대로 씀) · `src/workers/auditClient.ts`(화면의 유일한 입구, 한 일 180초). 시간 넘김 · Worker 오류면 Worker를 끝내고 `onLost()`를 불러 화면이 읽은 달 · 엑셀 · 표시를 비운다. 오류: 모양 틀림 `E-CLAIM-PARTIAL`, 엑셀 `E-AUDIT-FILE`, 그 밖 `E-AUDIT-FAILED`
 
 ## 4. 저장 (`audit_prep`)
 - 표: `hospital_id`(pk, 기본값 `my_hospital_id()`, `hospitals(id) on delete cascade`) · `docs jsonb` · `notice jsonb` · `updated_at`. 물건 모양 · 글자 합 40,000바이트 제약. 권한 · 정책 · 트리거는 `sam_check_settings`와 같다(원장 내 병원 줄만, 지우기 없음, 관리자 보기 restrictive)
-- `src/types/auditPrep.ts`: `DocCheck = { ok: boolean; place: string; day: string }` · `NoticeField = { got; start; from; to: string; done: string[] }` · `NoticeSelf = { got; item: string; done: string[] }` · `AuditPrep = { docs: Record<string, DocCheck>; notice: { kind: 'field' | 'self'; field: NoticeField; self: NoticeSelf } }`
+- `src/types/auditPrep.ts`(`from` · `to`는 `YYYY-MM`, `got` · `start` · `day`는 `YYYY-MM-DD`, 빈 값은 ''): `DocCheck = { ok: boolean; place: string; day: string }` · `NoticeField = { got; start; from; to: string; done: string[] }` · `NoticeSelf = { got; item: string; done: string[] }` · `AuditPrep = { docs: Record<string, DocCheck>; notice: { kind: 'field' | 'self'; field: NoticeField; self: NoticeSelf } }`
 - `src/lib/audit/prep.ts`: 서류 일곱(`DOCS`) · 할 일(`FIELD_STEPS` · `SELF_STEPS`) · 하지 말 것 · 알아 둘 것의 글과 번호, `EMPTY_PREP`, `cleanPrep(value)`(아는 번호 · 글자 수 · 날짜 모양만 남김), `prepProblem(text)`(`hasPrivateShape`)
-- `src/lib/storage/auditPrep.ts`: `readAuditPrep(sb)` · `saveAuditPrep(sb, change)`(updated_at 견주기, 세 번까지). 오류 `E-AUDIT-PREP`
+- `src/lib/storage/auditPrep.ts`: `readAuditPrep(sb)` · `saveAuditPrep(sb, change)`(updated_at 견주기, 세 번까지). 오류 `E-AUDIT-PREP`. 자유 글은 있는 곳 · 점검할 항목 둘뿐이고 둘 다 100자, `prepProblem`을 지나야 보낸다
 
 ## 5. 화면 (`src/components/claim/audit/`)
 - 시안: `docs/mockups/audit-ready/`(`?s=start · check · report · drug · docs · notice · notice-self · cases`). 금액은 없다
-- `AuditScreen`(안쪽 칸 다섯을 상태로 바꿈, 주소는 그대로) · `useAudit`(Worker · 살펴보기 · 표시 · 엑셀) · `auditLane.ts`(한 달마다 잡고 놓기: `takeScreenTurn` → `openHelper({ allowPrompt: false, worker })` → hello → 일 하나 → 닫기, 한 달 10분까지) · `months.ts`(기간 → 달들, 달 → `visible`. 읽을 범위는 `components/claim/dateList.ts`의 `readRange`) · `RiskTab` · `ReportDialog` · `DrugTab` · `PurchasePick` · `DocsTab` · `NoticeTab` · `CasesTab` · `usePrep`
+- `AuditScreen`(안쪽 칸 다섯을 상태로 바꿈, 주소는 그대로) · `useAudit`(Worker · 살펴보기 · 표시 · 엑셀) · `auditLane.ts`(살펴보기 한 번에 통로 하나: `takeScreenTurn` → `openHelper({ allowPrompt: false, worker })` → hello → 달마다 `stream('claim.month')` → 끝 · 멈춤 · 떠남에 닫기. 비트 로그인 기억이 통로마다라 달마다 닫으면 로그인 창이 달마다 뜬다. 한 달이 10분을 넘으면 닫는다. 쥔 동안 저절로 올리기 같은 뒤 일은 기다린다고 화면에 적는다) · `months.ts`(기간 → 달들, 달 → `visible`. 읽을 범위는 `components/claim/dateList.ts`의 `readRange`) · `ScanBar`(기간 · 단추 · 진행, 위험한 곳과 주사약 칸이 함께 씀) · `RiskTab` · `ReportDialog` · `DrugTab` · `PurchasePickForm` · `DocsTab` · `NoticeTab` · `CasesTab` · `usePrep`
 - 환자 줄을 그리는 표는 `src/components/claim/rows/AuditRows.tsx`(울타리 안)
 - `claim.dates`는 12달씩 나눠 묻는다(한 번 400일까지). 건수 0인 달은 `mark empty`
 - 달 하나가 `E-CLAIM-PARTIAL`이면 `mark failed` 뒤 다음 달. 그 밖의 오류는 멈추고 [이어서 살펴보기]
