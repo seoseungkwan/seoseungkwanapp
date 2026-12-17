@@ -31,7 +31,7 @@
 - REQ: REQ-13905
 - Files: src/lib/mediai/chat/calc.ts, src/lib/mediai/chat/calc.test.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts
 - Tests: src/lib/mediai/chat/calc.test.ts, src/lib/mediai/price.test.ts
-- TDD: required — design.md 5-3절 `plainCalc` · `countIn` · `pricedFor` · `checkParts` · `agree` · `showCalc`. 원 미만 버림 · 0 나누기 · 날짜로 읽히는 글(`12/3` · `12.3` · `2026-12-03`) · 그 개수 값이 적힌 줄(`두 곳: 10만 원` · `10회 묶음`은 참, `6장부터`는 거짓) · 세는 개수(`도수 60분 3번` → 3회, `60분`은 개수 아님) · 원문 찾기(AI가 `1천`을 `2천`으로 바꿔 쓴 line은 원문 금액으로 걸러짐) · C01 · C02 · C03 · T12.2 계산 · 근거에 없는 금액 · 개수 합이 다름 · 항목 말이 근거에 없음 · 이어지지 않은 문장(`차트 사본은 …` + 사이를 건너뛴 `엑스레이 영상 CD는 1만 원이다.`) · 다섯 문장 이상 · 400자 넘음 · 두 꼭지에 걸침 · 제 주어가 있는 다른 항목 문장의 금액 · 사이에 값 주어 문장이 낀 이어지는 문장(`차트 사본은 …` + `영상 CD는 따로 신청한다.` + `장마다 1천 원이다.`는 거름, 시험지 꼭지 그대로의 C03은 지남) · 40분 줄 금액으로 60분 계산(`도수 60분 3번` + `[{3, 8만}]`) · 낱개 목록과 값이 다름(`2만×3` 나눔과 `[2만,1천,1천]` 낱개는 거름) · 식 모양(`2만 원 + 1천 원 × 2 = 22,000원`). `price.ts`는 `pricedKinds`(`도수 받으면 얼마` → 이름 둘, `도수 60분 받으면 얼마` · `진단서 떼면 얼마` → 하나, `차트 사본 얼마` → 없음)와 `ownSubject`만 더해 내보내고 기존 가격 시험은 그대로 통과한다.
+- TDD: required — design.md 5-3절 `plainCalc` · `countIn` · `pricedFor` · `checkParts` · `agree` · `showCalc`. 원 미만 버림 · 0 나누기 · 날짜로 읽히는 글(`12/3` · `12.3` · `2026-12-03`) · 그 개수 값이 적힌 줄(`두 곳: 10만 원` · `10회 묶음`은 참, `6장부터`는 거짓) · 세는 개수(`도수 60분 3번` → 3회, `60분`은 개수 아님) · 원문 찾기(AI가 `1천`을 `2천`으로 바꿔 쓴 line은 원문 금액으로 걸러짐) · C01 · C02 · C03 · T12.2 계산 · 근거에 없는 금액 · 개수 합이 다름 · 항목 말이 근거에 없음 · 이어지지 않은 문장(`차트 사본은 …` + 사이를 건너뛴 `엑스레이 영상 CD는 1만 원이다.`) · 다섯 문장 이상 · 400자 넘음 · 두 꼭지에 걸침 · 제 주어가 있는 다른 항목 문장의 금액 · 사이에 값 주어 문장이 낀 이어지는 문장(`차트 사본은 …` + `영상 CD는 따로 신청한다.` + `장마다 1천 원이다.`는 거름, 시험지 꼭지 그대로의 C03은 지남) · 40분 줄 금액으로 60분 계산(`도수 60분 3번` + `[{3, 8만}]`) · 조건 · 일이 안 맞거나 안 적힘(`토요일에 도수 60분 3번` · `어린이 도수 40분 3번` · `도수 60분 야간에 3번` · `진단서 재발급 3장`) · 다른 이름 낱말이 든 이어지는 문장(`엑스레이 영상 CD가 1만 원이다.`) · `withoutCount`(`도수 3번이면 얼마야` · `도수 세 번이면 얼마야` → `도수 얼마야`, C01 · C02 원문 그대로) · 낱개 목록과 값이 다름(`2만×3` 나눔과 `[2만,1천,1천]` 낱개는 거름) · 식 모양(`2만 원 + 1천 원 × 2 = 22,000원`). `price.ts`는 `pricedKinds`(줄 수: `도수 얼마야` 2, `도수 60분 받으면 얼마` · `진단서 떼면 얼마` 1(2만 · 1천은 한 문장), `차트 사본 얼마` 0, C01 · C02 원문을 `withoutCount`한 글은 1)와 `ownSubject`만 더해 내보내고 기존 가격 시험은 그대로 통과한다.
 
 ## TASK-2: 읽기 코드 바로잡기 · 일상 숫자 말
 - Phase: 1
@@ -71,7 +71,7 @@
 - REQ: REQ-13903, REQ-13904, REQ-13905, REQ-13908, REQ-13909
 - Files: src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/components/mediai/computer/ComputerWindow.tsx, src/components/mediai/computer/ComputerWindow.test.tsx
 - Tests: src/lib/mediai/engine.test.ts, src/components/mediai/computer/ComputerWindow.test.tsx
-- TDD: required — design.md 5-4절. 가짜 Ollama로: 짧은 가격은 알아듣기 전에 답, numbers → route(숫자 없음, when · which-hospital도 route), manual → 바꾼 질문 · heard, ask · other → 정해 둔 글의 `ask`, calc → 개수 없음 · 그 개수 값이 적힌 줄(가격 답, AI 나눔을 부르지 않음) · 종류가 여럿(`도수 3번`, `askAgain` 글의 `ask`, AI 나눔을 부르지 않음) · 검사 어김 · 낱개 목록 다름이면 answerOne · 둘 다 맞을 때만 값, understand 두 번 깨지면 친 글로 answerOne, 알아듣기 · 나눔 · 낱개 · 답이 모두 같은 `ai`(켜기 파일의 모델 · 실행 방식)를 씀(AC-13908.4), 남기는 곳 없음. 기존 엔진 · AI 컴퓨터 창 시험은 가짜 저장 함수에 `context` · `heard`만 더하고 그대로 통과한다.
+- TDD: required — design.md 5-4절. 가짜 Ollama로: 짧은 가격은 알아듣기 전에 답, numbers → route(숫자 없음, when · which-hospital도 route), manual → 바꾼 질문 · heard, ask · other → 정해 둔 글의 `ask`, calc → 개수 없음 · 그 개수 값이 적힌 줄(가격 답, AI 나눔을 부르지 않음) · 종류가 여럿(`도수 3번이면 얼마야`, `askAgain` 글의 `ask`, AI 나눔을 부르지 않음, C01 · C02는 계산으로 감) · 검사 어김 · 낱개 목록 다름이면 answerOne · 둘 다 맞을 때만 값, understand 두 번 깨지면 친 글로 answerOne, 알아듣기 · 나눔 · 낱개 · 답이 모두 같은 `ai`(켜기 파일의 모델 · 실행 방식)를 씀(AC-13908.4), 남기는 곳 없음. 기존 엔진 · AI 컴퓨터 창 시험은 가짜 저장 함수에 `context` · `heard`만 더하고 그대로 통과한다.
 
 ## TASK-7: 대화 두뇌
 - Phase: 3
@@ -79,7 +79,7 @@
 - REQ: REQ-13901, REQ-13902, REQ-13903, REQ-13904, REQ-13907, REQ-13909
 - Files: src/lib/mediai/chat/turn.ts, src/lib/mediai/chat/turn.test.ts
 - Tests: src/lib/mediai/chat/turn.test.ts
-- TDD: required — design.md 2 · 6절 `planTurn`(순수): 셈 → 초성 때 → 읽기 → (못 읽었거나 '언제' · '어느 병원' 되묻기면) 잇기 → AI 컴퓨터의 차례. 앞 차례가 숫자일 때 `매출은` · `그럼 매출은?`이 '언제' 되묻기가 아니라 앞 때의 매출로 읽히고, 앞 대화 없이 `ㅇㅈ 매출` · `ㄱㅈ 매출`이 어제 · 그저께 매출로 읽힌다. 앞 대화 여섯 차례 · 보낼 글은 `SENDABLE` 차례만 셋 · 줄바꿈 포함 600자(경계 시험: 600자는 됨, 601자면 오래된 차례를 뺌) · 개인정보 글 빼기(숫자 · 통계 · 상병 차례 글이 보내는 앞 대화에 없음), `route` 답을 읽기 코드로 다시 읽기, 되묻기 뒤 잇기, AI 꺼짐일 때 이어 묻기 모양만 그 글이고 `주차 어디야`는 앞 대화가 있어도 AC-13005.5.
+- TDD: required — design.md 2 · 6절 `planTurn`(순수): 셈 → 초성 때 → 읽기 → (못 읽었거나 '언제' · '어느 병원' 되묻기면) 잇기 → AI 컴퓨터의 차례. 앞 차례가 숫자일 때 `매출은` · `그럼 매출은?`이 '언제' 되묻기가 아니라 앞 때의 매출로 읽히고, 앞 대화 없이 `ㅇㅈ 매출` · `ㄱㅈ 매출`이 어제 · 그저께 매출로 읽힌다. 앞 대화 여섯 차례 · 보낼 글은 `SENDABLE` 차례만 셋 · 줄바꿈 포함 600자(경계 시험: 600자는 됨, 601자면 오래된 차례를 뺌) · 개인정보 글 빼기(숫자 · 통계 · 상병 차례 글이 보내는 앞 대화에 없음), `route` 답을 읽기 코드로 다시 읽기, 되묻기 뒤 잇기, AI 꺼짐일 때 코드가 이은 글(`소견서는?` → `소견서 얼마`)은 그 글로 AC-13005.5 가격 답, 잇지 못한 이어 묻기 모양만 그 글이고 `주차 어디야`는 앞 대화가 있어도 AC-13005.5.
 
 ## TASK-8: 물어보기 화면
 - Phase: 4
@@ -103,4 +103,4 @@
 - REQ: REQ-13909
 - Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
 - Tests: 없음
-- TDD: exempt — 문서만 고친다(ADR-090과 AC-13502.2 단서가 AC-13903.6으로 좁혀진 것의 교차 참조, design.md 11절, CLAUDE.md의 ADR-079 MediAi 예외 줄에 '앞 질문 글(600자) · 알아들은 말(300자)을 질문과 같이 두고 같은 때 지움, 숫자 질문은 보내지 않음'을 더함).
+- TDD: exempt — 문서만 고친다(ADR-090과 AC-13502.2 단서가 AC-13903.6으로 좁혀진 것의 교차 참조, design.md 11절, CLAUDE.md의 ADR-079 MediAi 예외 줄에 '앞 질문 글(600자) · 알아들은 말(300자)을 질문과 같이 두고 같은 때 지움, 숫자 질문은 보내지 않음'과 '가격은 … 같은 표 줄 · 문장에 있을 때만' 뒤에 '(계산만 제 주어 없는 이어지는 문장 예외, mediai-chat AC-13905.2 ④)'를 더함).

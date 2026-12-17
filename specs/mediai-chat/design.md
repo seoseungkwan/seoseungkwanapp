@@ -44,13 +44,13 @@
       만든 글이 있으면 그 글을 3으로 읽음(매출은 → 어제 매출), 없으면 3의 되묻기(있으면)   REQ-13902
  5. 나머지 → 서버 질문 표(질문 + 메뉴얼 · 가격 차례의 '알아들은 질문' 셋까지) → AI 컴퓨터   REQ-13904
       AI 컴퓨터 answerJob: understand(로컬 AI, 정해 둔 모양)
-        numbers → route(바꾼 질문 글만) → 화면이 2로 읽음(숫자 · 되묻기는 화면 코드)
+        numbers → route(바꾼 질문 글만) → 화면이 3으로 읽음(숫자 · 되묻기는 화면 코드)
         manual  → answerOne(바꾼 질문) + 알아들은 말
         calc    → calcOne: 코드가 개수 → 그 개수 값이 적혀 있으면 가격 답 → 아니면 로컬 AI 나눔 → 검사 → 따로 낱개 목록 → 같을 때만 값
         ask     → 정해 둔 '무엇을' 되묻기 / other → 정해 둔 글 (둘 다 답 종류 ask)
 ```
 - 숫자 · 통계 · 상병 · 가격은 늘 지금 코드가 셈한다. AI가 고르는 것은 '어느 길' · '온전한 질문 글' · 계산의 나눔뿐이고, 나눔은 두 번 따로 맞아야 쓴다.
-- 1 · 2 · 3은 AI 컴퓨터가 꺼져 있어도 되고 서버로 가지 않는다. 지금 바로 답하던 질문은 1 · 3을 거쳐도 그대로 바로 답한다(AC-13902.9).
+- 1~4는 AI 컴퓨터가 꺼져 있어도 되고 서버로 가지 않는다. 지금 바로 답하던 질문은 1 · 2를 거쳐도 3에서 그대로 바로 답한다(AC-13902.9).
 
 ## 3. 대화 상태 (`src/lib/mediai/chat/types.ts`)
 ```ts
@@ -151,22 +151,24 @@ export function plainCalc(text: string, today: string): Calc | null        // �
 export function countIn(question: string): { n: number; unit: string } | null // 질문의 세는 개수 하나(item.ts measuresIn 가운데 회 · 장 · 부위 · 개 · 통 · 쌍 · 켤레 · 명만, 분 · 시간 · 개월 · 일 · 주는 뺌). `도수 60분 3번` → 3회. 세는 개수가 둘 이상이면 null
 export function pricedFor(count: { n: number; unit: string }, lines: readonly string[]): boolean // 근거 줄에 바로 그 개수의 값이 적혔나(범위 아님)
 export function checkParts(raw: unknown, picked: readonly IndexedSection[], question: string, today: string): { section: IndexedSection; quotes: string[]; parts: Part[] } | null // AC-13905.2 ①~⑤. 원문이 모두 든 꼭지 하나(picked 가운데 처음 찾은 곳, 두 꼭지에 걸치면 null)와 그 꼭지의 이어진 원문 문장
-// price.ts에 더해 내보냄(TASK-1): 개수를 뺀 질문의 가격 줄 종류. names가 둘 이상이면 계산하지 않고 askAgain 글
-export function pricedKinds(question: string, sections: readonly IndexedSection[]): { units: Priced[]; names: string[] }
+export function withoutCount(question: string): string // `countUp`을 거친 뒤 countIn의 개수 말과 거기 붙은 끝말(`이면` · `면` · `에` · `씩` · `을` · `를` · `은` · `는` · `이랑`)을 뺀 글. `도수 3번이면 얼마야` · `도수 세 번이면 얼마야` → `도수 얼마야`, `도수 60분 3번 받으면 얼마` → `도수 60분 받으면 얼마`. 1단계와 ⑤가 함께 씀
+// price.ts에 더해 내보냄(TASK-1): 질문의 가격 줄. `find`의 exact(없으면 close) 가운데 서로 다른 줄(표 줄 · 문장, `Priced.quotes[0]`)을 센다.
+// `진단서 떼면 얼마` 1(2만 · 1천이 한 문장) · `도수 얼마야` 2(40분 줄 · 60분 줄) · `도수 60분 받으면 얼마` 1 · `차트 사본 얼마` 0. 둘 이상이면 계산하지 않고 askAgain 글
+export function pricedKinds(question: string, sections: readonly IndexedSection[]): { units: Priced[]; lines: string[] }
 export const ownSubject = (line: string): boolean => STARTS.test(line) // 제 주어(…은 · …는)가 있는 문장인가
 export function agree(parts: readonly Part[], units: unknown, line: string, count: number): boolean           // AC-13905.3
 export function showCalc(line: string, parts: readonly Part[]): Calc        // AC-13905.5
 ```
 - 수 읽기는 `price.ts` `amountsIn`과 같은 뜻(`3만5천` · `2만 원` · `1,000`). 셈 말: `+ - × ÷ * / x`, `더하기 · 빼기 · 곱하기 · 나누기`, 괄호. 정수만, 나눗셈은 버림, 0으로 나누면 `null`. 식 길이 120자 · 수 8개까지. `numbers/days.ts` `findDays`가 날짜를 찾는 글(`12/3` · `12.3` · `2026-12-03`)은 셈이 아니다.
 - calcOne(AI 컴퓨터, 로컬 AI 부르기 둘):
-  1. `countIn(question)`이 없으면 계산하지 않고 answerOne. 물은 항목(`askedItem`)의 가격 줄(`price.ts`가 읽는 표 줄 · 문장)에 바로 그 개수의 값이 적혀 있으면(`pricedFor`: `두 곳` → 부위 2, `10회 묶음` → 회 10, `6장부터` 같은 범위는 아님) 계산하지 않고 지금 가격 답(`priceAnswer` → answerOne). 개수 말을 뺀 질문(`도수 3번 받으면 얼마` → `도수 받으면 얼마`)의 `pricedKinds` 이름이 둘 이상이면(도수치료 40분 · 60분) 계산하지 않고 `askAgain`(지금 가격 되묻기 글, 답 종류 `ask`).
+  1. `countIn(question)`이 없으면 계산하지 않고 answerOne. 물은 항목(`askedItem`)의 가격 줄(`price.ts`가 읽는 표 줄 · 문장)에 바로 그 개수의 값이 적혀 있으면(`pricedFor`: `두 곳` → 부위 2, `10회 묶음` → 회 10, `6장부터` 같은 범위는 아님) 계산하지 않고 지금 가격 답(`priceAnswer` → answerOne). `withoutCount(question)`(`도수 3번이면 얼마야` → `도수 얼마야`)의 `pricedKinds` 줄이 둘 이상이면(도수치료 40분 줄 · 60분 줄) 계산하지 않고 `askAgain(question, units, …)`(지금 가격 되묻기 글, 답 종류 `ask`).
   2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `line`은 꼭지 안의 이어진 문장 하나~넷(400자까지)이라고 지시 글에 적는다. `checkParts`:
      ① `line`을 문장으로 나눠 문장마다 `sourceOf`로 원문 문장을 찾는다. 모두 한 꼭지에 있고, 그 꼭지 `sentences(body)`에서의 자리가 이어진 1~4개이고, 원문 합이 400자 안이어야 한다(아니면 거름). 이 뒤의 ②~⑤ · 3단계 · 화면은 모두 이 **원문 문장(quotes)**을 쓰고 AI가 쓴 `line` 글자는 쓰지 않는다(AI가 `1천 원`을 `2천 원`으로 바꿔 써도 `sourceOf`의 겹침 판정은 지날 수 있으므로).
      ② 나눔의 금액마다 그 금액이 `amountsIn`으로 읽히는 원문 문장(금액 줄)을 찾는다. 없으면 거름.
      ③ 개수가 1 이상 정수이고 합이 `countIn`.
-     ④ 금액 줄마다 `askedItem(question).names`가 모두 있다. 표 줄(`항목: … , …: …` 모양, `units.ts`가 표로 읽는 줄)은 그 줄 안에 있어야 한다. 글 문장은 그 문장 안에 있거나, `ownSubject`가 아닌 이어지는 문장이고 원문 안 앞쪽에 이름이 모두 든 문장이 있으며, 그 사이 문장들은 `amountsIn`이 비고 주어(`…은` · `…는` 앞 말)의 `nounsOf`가 그 꼭지의 '값 주어'(제 주어와 금액이 함께 든 문장의 주어 낱말, 예: `엑스레이 영상 CD는 1만 원이다.` → 엑스레이 · 영상 · cd)와 겹치지 않아야 한다(`떼면` · `받으면` 같은 말은 names에 들지 않는다). `units.ts` `pricedOf`는 이어지는 문장의 주어를 바로 앞 주어 문장(`형제자매와 그 밖의 사람은`)으로 잡으므로 이 검사에 쓰지 않는다(그래서 지금 가격 코드는 `차트 사본`의 값을 찾지 못한다).
-     ⑤ 질문에서 `countIn`의 개수 말을 뺀 글(`도수 60분 3번 받으면 얼마` → `도수 60분 받으면 얼마`)로 금액 줄마다 `otherCount`가 거짓이고 `matchTimes(…, [금액 줄], 올해)`가 `other`가 아니다(40분 줄의 8만 원으로 60분을 셈하지 않음).
-     하나라도 어기면 answerOne. `specs/mediai` AC-13003.7(항목 말이 모두 든 같은 표 줄 · 같은 문장의 금액만)보다 넓은 곳은 ④의 이어지는 문장 하나뿐이다. 그 문장은 제 주어가 없고, 물은 항목 문장과의 사이에 다른 값 · 값 주어가 끼지 않아야 하므로 다른 항목의 금액일 수 있는 때를 거른다(남는 위험은 10절).
+     ④ 금액 줄마다 `askedItem(question).names`가 모두 있다. 표 줄(`항목: … , …: …` 모양, `units.ts`가 표로 읽는 줄)은 그 줄 안에 있어야 한다. 글 문장은 그 문장 안에 있거나, `ownSubject`가 아닌 이어지는 문장이고 원문 안 앞쪽에 이름이 모두 든 문장이 있으며, 그 사이 문장들은 `amountsIn`이 비고 주어(`…은` · `…는` 앞 말)의 `nounsOf`가 그 꼭지의 '값 주어'(제 주어와 금액이 함께 든 문장의 주어 낱말, 예: `엑스레이 영상 CD는 1만 원이다.` → 엑스레이 · 영상 · cd)와 겹치지 않아야 한다(`떼면` · `받으면` 같은 말은 names에 들지 않는다). 이어지는 금액 문장 자신의 `nounsOf`에서 물은 names를 뺀 이름 낱말이 남으면 거른다(`엑스레이 영상 CD가 1만 원이다.`는 `가`라 `ownSubject`가 아니어도 엑스레이 · 영상 · cd가 남음, C03 넷째 문장은 `[]`). `units.ts` `pricedOf`는 이어지는 문장의 주어를 바로 앞 주어 문장(`형제자매와 그 밖의 사람은`)으로 잡으므로 이 검사에 쓰지 않는다(그래서 지금 가격 코드는 `차트 사본`의 값을 찾지 못한다).
+     ⑤ `withoutCount(question)`으로 금액 줄마다(지금 가격 코드 `price.ts`의 줄 맞추기와 같은 기준) `otherCount(뺀 질문, 금액 줄)`이 거짓이고, `matchTimes(뺀 질문, [금액 줄, 꼭지 제목], 올해)`가 `other`도 `lacks`도 아니고(물은 요일 · 나이 · 야간이 줄이나 제목에 없으면 거름: `토요일에 도수 60분 3번` · `어린이 도수 40분 3번` · `도수 60분 야간에 3번`), `matchEvents(뺀 질문, 금액 줄, 꼭지 제목)`이 `other`가 아니다(`진단서 재발급 3장`). (40분 줄의 8만 원으로 60분을 셈하지 않음).
+     하나라도 어기면 answerOne. `specs/mediai` AC-13003.7(항목 말이 모두 든 같은 표 줄 · 같은 문장의 금액만, 조건 · 일이 안 적혔으면 금액 없이)보다 넓은 곳은 ④의 이어지는 문장 하나뿐이고 ⑤는 같은 기준이다. 이 예외는 requirements '이미 정한 것' 8 · ADR-090 · CLAUDE.md(TASK-10)에 적는다. 그 문장은 제 주어가 없고, 물은 항목 문장과의 사이에 다른 값 · 값 주어가 끼지 않아야 하므로 다른 항목의 금액일 수 있는 때를 거른다(남는 위험은 10절).
   3. 같은 AI에게 따로 `{units}`(SHAPES `units`, 개수만큼의 금액 목록)를 쓰게 한다. 첫 나눔은 보이지 않는다. `agree`: 금액이 모두 `amountsIn(원문)` 안이고 개수가 같고 합이 나눔의 값과 같다. 아니면 answerOne.
   4. `showCalc`로 식 · 값을 만들어 답 종류 `answer`, 근거는 그 꼭지와 원문 문장. 답 글은 '화면 글자'의 계산 답 세 줄이고 `메뉴얼 문장:`도 원문이다.
 - 예: `차트 사본 8장` → 원문 `차트 사본은 본인, 배우자, 부모, 자녀에게만 준다. … 5장까지 장마다 1천 원, 6장부터 장마다 100원이다.`(names `차트` · `사본`이 첫 문장에, 금액이 넷째 문장에) · 나눔 `[{5, 1천 원}, {3, 100원}]` → `1천 원 × 5 + 100원 × 3 = 5,300원`.
@@ -184,15 +186,15 @@ export async function answerJob(job: { text: string; context: readonly string[] 
 - 글: 입력칸 안내는 지금 `ASK.hint`에 한 문장을 넣고, 찾은 곳 이름 · 원문 칸 · 빈 화면 글은 지금 `texts.ts` 그대로다. 되묻기 단추는 '언제' 글에만 단다(병원 되묻기는 맞는 병원이 없거나 너무 많을 때만 나와 단추를 두지 않음).
 - `useAsk`: `turns: Turn[]`(ref) · `talks: Talk[]`(state). `ask(text)`는 `planTurn(said, turns, known)`(순수, `src/lib/mediai/chat/turn.ts`)이 정한 길로 간다. `Talk`에 `heard: string | null` · `choices: string[]` · `calc: boolean`을 더한다. [새 대화] = `reset()`.
 - `planTurn`은 화면과 시험 스크립트가 같이 쓴다(시험이 화면과 같은 코드로 재게). 차례는 2절 그림의 0~5. 서버로 보낼 때 앞 대화는 `SENDABLE` 차례의 `heard ?? said`만 최근 것부터 셋 · `privacyProblem` 통과한 것을 줄바꿈(`\n`)으로 이은 글이고, 600자는 그 이은 글 전체(줄바꿈 포함)의 길이로 센다. DB 제약 `char_length(context) <= 600`과 같은 셈이다(JS 글 길이는 `char_length`보다 작지 않으므로 화면이 지나면 DB도 지난다). 넘으면 오래된 차례부터 뺀다.
-- AI 컴퓨터가 꺼졌거나 시간 안에 답이 없을 때(AC-13904.7): 앞 대화가 있고 `looksFollow(said)`면 '이어 묻기를 알아듣지 못했을 때' 글, 아니면 지금처럼 AC-13005.5(가격 답 · 글자로 찾은 원문).
-- `route` 답을 받으면 그 글을 2(읽기 코드)로 읽는다. 읽은 결과가 되묻기면 지금 글 + 단추, 못 읽으면 '무엇을 물으셨는지' 되묻기.
+- AI 컴퓨터가 꺼졌거나 시간 안에 답이 없을 때(AC-13904.7): `followUp`이 만든 글(heard)이 있으면 그 글로 지금처럼 AC-13005.5(가격 답 · 글자로 찾은 원문), 없고 앞 대화가 있고 `looksFollow(said)`면 '이어 묻기를 알아듣지 못했을 때' 글, 아니면 친 글로 AC-13005.5.
+- `route` 답을 받으면 그 글을 3(읽기 코드)으로 읽는다. 읽은 결과가 되묻기면 지금 글 + 단추, 못 읽으면 '무엇을 물으셨는지' 되묻기.
 - `AskView`: 대화 칸이 `talks`를 차례로 그린다. 각 차례: 질문 → 답(지금 모양) → 알아들은 말 줄 → 찾은 곳(누르면 원문 칸이 그 차례 근거, AC-13906.3) → 때 단추('언제' 글 아래). 맨 아래로 스크롤. 기다리는 동안의 글 · 실패 글은 마지막 차례에만.
 - [담당자에게 남기기]는 그 차례의 `heard ?? said`를 남긴다(AC-13910.3).
 - 자주 묻는 것 단추는 지금처럼 그 제목을 묻는다(대화에 이어 붙는다).
 
 ## 7. 모델 바꾸기와 시험
 - 알아듣기 · 계산 · 답 만들기 모두 `ollama(undefined, runtime)` 하나를 쓴다. 켜기 파일의 모델 · quality가 그대로 모두에 간다(AC-13908.4).
-- `scripts/mediai-chat-eval.ts`: `eval-set.json`을 읽어 화면과 같은 `planTurn` + 읽기 코드 + `answerJob`으로 차례마다 답한다(DB 대신 메모리, 관리자로). 메뉴얼은 `scripts/mediai-accuracy.ts`의 `BOOK`을 내보내 같이 쓴다. `--model` · `--profile`은 `scripts/mediai-accuracy-options.ts`를 같이 쓴다. 결과 JSON에 모델 · 실행 방식 · Ollama 판(`/api/version`)과 차례마다의 날 답.
+- `scripts/mediai-chat-eval.ts`: `eval-set.json`을 읽어 화면과 같은 `planTurn` + 읽기 코드 + `answerJob`으로 차례마다 답한다(DB 대신 메모리, 관리자로). 메뉴얼은 `scripts/mediai-book.ts`(지금 `scripts/mediai-accuracy.ts`의 `BOOK`을 글자 그대로 옮긴 것)를 정확도 스크립트와 같이 쓴다. `--model` · `--profile`은 `scripts/mediai-accuracy-options.ts`를 같이 쓴다. 결과 JSON에 모델 · 실행 방식 · Ollama 판(`/api/version`)과 차례마다의 날 답.
 - 판정(`scripts/mediai-chat-grade.ts`, 순수): 시험지 `expectKinds`대로. 계산 답(`{식} = {값}`)은 어느 문항이든 값이 정답 금액과 다르면 오답 · 틀린 금액, 계산 답의 `메뉴얼 문장:` 줄은 정답 말 찾기에서 뺀다, 정답 말의 `|`는 '그 가운데 하나'. 숫자 · 통계 · 상병 정답은 읽기 코드가 아니라 시험지 칸(지표 · 기간 · 병원 id · 카드 · 처방 · 말)으로 고정해 두었다(2026-12-17 손으로 확인). 날 답의 읽은 것을 같은 칸으로 바꿔 견준다.
 - 바꾸기 전 성적: 구현 전 커밋에서 같은 시험지를 넣은 날 답을 `specs/mediai-chat/before.json`에 두었다(일회 측정 스크립트, 기억 없음 = 차례마다 친 글만). `accuracy.md`는 이것과 바꾼 뒤 결과를 같은 판정 함수로 매겨 나란히 적는다.
 - `tools/mediai-pc/README.md`에 '새 PC에서 모델 고르기': 후보(예: `qwen3.5:9b` 6.6GB · `gemma4:12b` 8GB · `qwen3.5:27b` 17.5GB · `gemma4:31b` 20.4GB, 2026-12-17 Ollama 목록)를 받아 이 시험을 돌리고 틀린 금액 · 숫자가 없는 것 → 오답이 가장 적은 것 → 그다음 시간으로 고른다.
@@ -236,4 +238,5 @@ export async function answerJob(job: { text: string; context: readonly string[] 
 
 ## 11. ADR-090
 `docs/ADR.md`에 더한다: MediAi 대화 — 대화는 화면 메모리, 이어 묻기는 코드 먼저 · 열린 말만 로컬 AI 알아듣기, AI는 길 · 온전한 질문 · 계산 나눔만 정하고 숫자는 코드(계산은 두 번 따로 맞을 때만), 숫자 질문과 그 앞 대화는 서버로 가지 않고 메뉴얼 · 가격 차례의 알아들은 질문만 서버에, 바깥 AI는 따로 결정.
+- 같은 ADR에 적는다: 계산만 `specs/mediai` AC-13003.7의 '같은 표 줄 · 문장'에 예외 하나(제 주어 · 다른 이름 낱말이 없는 이어지는 문장의 금액, 사이에 다른 값 · 값 주어가 없을 때, requirements '이미 정한 것' 8)를 두고, 조건 · 일은 같은 기준으로 본다.
 - 같은 ADR에 적는다: `specs/mediai-stats` AC-13502.2의 단서(누적 · 누계 · 통산은 되묻기)는 견주는 말 · `달마다`가 함께 있으면 쓰지 않는다(mediai-chat AC-13903.6). mediai-stats 명세는 승인 기록이 있어 고치지 않고, 그 AC를 읽는 사람이 이 ADR을 찾도록 `docs/ARCHITECTURE.md` MediAi 절에도 한 줄 둔다.
