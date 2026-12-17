@@ -1235,6 +1235,7 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
     'LiveDashboard.tsx: @/components/dashboard/warranty/useWarrantySoon', // contacts AC-6507.1: 무상 수리 알림 읽기·그리기(design.md '대시보드 알림' 잇기)
     'LiveDashboard.tsx: @/components/dashboard/warranty/WarrantyNotice',
     'LiveDashboard.tsx: @/lib/storage/stats',
+    'LiveDashboard.tsx: @/lib/storage/dashDays', // dash-save REQ-13704: 대시보드 날 줄을 통계 날 줄과 함께 읽는다(design.md 3절)
     // notices AC-7422.1: 맨 위 점검 규칙 경고 부품 하나만 놓는다. 고시·공지 저장소(lib/storage/notices)는 그 부품이 읽고 이 폴더는 부르지 않는다
     'LiveDashboard.tsx: @/components/dashboard/notices/RuleAlert',
     // uisarang-upload AC-8810.10: 의사랑 올리기 칸 상태를 BitDashboard key 밖에서 들고 그리는 함수로 넘긴다(design.md §10-1)

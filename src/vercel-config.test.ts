@@ -90,6 +90,7 @@ describe('.vercelignore', () => {
       'test-results/',
       'playwright-report/',
       'blob-report/',
+      'supabase/.temp/', // Supabase CLI가 이 PC에 두는 연결 파일(15ef320a)
     ])
   })
 
