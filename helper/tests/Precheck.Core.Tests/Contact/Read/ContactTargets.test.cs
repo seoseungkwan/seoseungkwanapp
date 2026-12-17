@@ -102,7 +102,8 @@ public class ContactTargetsTests
         });
         Replies.Join(rig.Send("followup", "2026-09-30", "2026-10-30"));
 
-        Assert.Equal(new[] { Sql.ScopesSql, Sql.InstitutionSql, Sql.UserScopeSql, Sql.UserPermissionsSql }, rig.Db.Sqls);
+        // 원장님(spec fu-doctor)은 두 표를 다 읽은 뒤 맨 끝이다. 여기서는 답이 없어 빠진다
+        Assert.Equal(new[] { Sql.ScopesSql, Sql.InstitutionSql, Sql.UserScopeSql, Sql.UserPermissionsSql, ListSql.VisitDoctorsSql }, rig.Db.Sqls);
         Assert.Equal(0, gridsBeforePermission);
 
         Assert.Equal(new[] { Synthetic.Root }, rig.Screens.MenuReads);
