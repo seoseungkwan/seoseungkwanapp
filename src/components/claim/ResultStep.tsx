@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { ClaimVisitView } from '@/types/precheck'
-import { filterCount, filterVisits, type VisitFilter } from './resultFilter'
+import { searchVisits, visitsByFilter, type RuleGroup, type VisitFilter } from './resultFilter'
+import { RulePicker } from './RulePicker'
 import { GRADE_LABEL, GRADES } from './rows/grade'
 import { VisitDetail, type VisitOwnDx } from './rows/VisitDetail'
 import { VisitRows } from './rows/VisitRows'
@@ -29,23 +30,32 @@ export function ResultStep({
   own,
 }: {
   visits: readonly ClaimVisitView[]
-  groups: readonly { ruleId: string; title: string; visitKeys: readonly string[] }[]
+  groups: readonly RuleGroup[]
   hasDx: boolean
   onOpenMemo?: (visitKey: string) => void
   own?: VisitOwnDx
 }) {
   const [filter, setFilter] = useState<VisitFilter>('warned')
-  const [ruleId, setRuleId] = useState('')
+  const [rules, setRules] = useState<ReadonlySet<string> | null>(null)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [selected, setSelected] = useState<string | null>(null)
 
   const titles = useMemo(() => new Map(groups.map((group) => [group.ruleId, group.title])), [groups])
-  // 고른 규칙이 [다시 점검]으로 목록에서 사라지면 거르기를 푼다: 고르기 칸은 '모든 규칙'인데 목록만 비어 경고가 없는 것처럼 보이면 안 된다
-  const activeRule = titles.has(ruleId) ? ruleId : ''
-  const filtered = useMemo(() => filterVisits(visits, filter, activeRule, query), [visits, filter, activeRule, query])
+  // 다시 점검해서 고른 규칙이 전부 사라진 경우와 직접 전체 해제한 경우를 구분한다.
+  const active = useMemo(() => {
+    if (!rules || !titles.size) return null
+    const kept = new Set([...rules].filter((id) => titles.has(id)))
+    return kept.size === titles.size || (rules.size > 0 && kept.size === 0) ? null : kept
+  }, [rules, titles])
+  const rows = useMemo(() => visitsByFilter(visits, active), [visits, active])
+  const filtered = useMemo(() => searchVisits(rows[filter], query), [rows, filter, query])
+  function chooseRules(next: ReadonlySet<string> | null) {
+    setRules(next?.size === groups.length ? null : next)
+    setLimit(PAGE)
+  }
   const shown = filtered.slice(0, limit)
-  const current = filtered.find((visit) => visit.key === selected) ?? filtered[0] ?? null
+  const current = shown.find((visit) => visit.key === selected) ?? shown[0] ?? null
 
   if (visits.length === 0) return <p className="text-small text-muted">이 기간에 진료가 없어요.</p>
 
@@ -64,29 +74,12 @@ export function ResultStep({
                 setLimit(PAGE)
               }}
             >
-              {label} <b className="font-semibold">{filterCount(visits, key)}</b>
+              {label} <b className="font-semibold">{rows[key].length}</b>
             </button>
           ))}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
-          <select
-            aria-label="규칙으로 거르기"
-            className={ds.input}
-            value={activeRule}
-            onChange={(event) => {
-              setRuleId(event.target.value)
-              setLimit(PAGE)
-            }}
-          >
-            <option value="">모든 규칙</option>
-            {groups.map((group) => (
-              <option key={group.ruleId} value={group.ruleId}>
-                {/* 상병 표 묶음의 번호('상병:…')와 처방별 필요 상병의 번호('직접:…')는 열쇠라 보이지 않는다(claim-need-dx AC-15102.4, claim-own-dx AC-15204.3) */}
-                {group.ruleId.startsWith('상병:') || group.ruleId.startsWith('직접:') ? '' : `${group.ruleId} `}
-                {group.title} ({group.visitKeys.length}건)
-              </option>
-            ))}
-          </select>
+          <RulePicker groups={groups} selected={active} onChange={chooseRules} />
           <input
             aria-label="환자 찾기"
             className={ds.input}
@@ -104,7 +97,7 @@ export function ResultStep({
         <section className={`${ds.panel} flex flex-col gap-2`}>
           <div className={ds.panelHead}>
             <h2 className={ds.panelTitle}>환자</h2>
-            <span className={ds.count}>{filtered.length === 0 ? '0명' : `1–${shown.length} / ${filtered.length}명`}</span>
+            <span className={ds.count} aria-live="polite">{filtered.length === 0 ? '0명' : `1–${shown.length} / ${filtered.length}명`}</span>
           </div>
           <div className={ds.table.wrap}>
             <table aria-label="환자" className={ds.table.table}>
@@ -121,7 +114,7 @@ export function ResultStep({
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={5} className={ds.table.emptyRow}>
-                      조건에 맞는 환자가 없어요.
+                      {active?.size === 0 && filter !== 'clean' && filter !== 'dx' ? '표시할 규칙을 선택해 주세요.' : '조건에 맞는 환자가 없어요.'}
                     </td>
                   </tr>
                 ) : (
@@ -141,7 +134,7 @@ export function ResultStep({
         {current && (
           <section className={ds.panel}>
             <div className={ds.panelBody}>
-              <VisitDetail key={current.key} visit={current} titles={titles} hasDx={hasDx} onOpenMemo={onOpenMemo} own={own} />
+              <VisitDetail key={current.key} visit={current} hiddenCount={current.hiddenCount} titles={titles} hasDx={hasDx} onOpenMemo={onOpenMemo} own={own} />
             </div>
           </section>
         )}

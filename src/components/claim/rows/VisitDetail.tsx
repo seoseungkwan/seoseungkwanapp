@@ -110,7 +110,7 @@ const dxNowText = (now: readonly DxLine[]) => (now.length ? now.map((line) => `$
 /** 처방별 필요 상병 고치기(specs/claim-own-dx): 병원 규칙과 저장. 이 진료의 지금 상병(배제 말고)은 여기서 더한다 */
 export type VisitOwnDx = Omit<OwnDxEdit, 'picks'>
 
-export function VisitDetail({ visit, titles, hasDx, onOpenMemo, own }: { visit: ClaimVisitView; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; own?: VisitOwnDx }) {
+export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo, own }: { visit: ClaimVisitView; hiddenCount?: number; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; own?: VisitOwnDx }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className={ds.panelTitle}>
@@ -124,9 +124,13 @@ export function VisitDetail({ visit, titles, hasDx, onOpenMemo, own }: { visit: 
         <Fact name="상병">{dxNowText(visit.dxNow)}</Fact>
       </dl>
       <h3 className="mt-1 text-body font-semibold text-ink">
-        점검 경고 <span className="text-small font-normal text-muted">{visit.findings.length}개</span>
+        점검 경고 <span className="text-small font-normal text-muted">{visit.findings.length}개{hiddenCount > 0 && ` · ${hiddenCount}개 숨김`}</span>
       </h3>
-      {visit.findings.length ? <FindingRows findings={visit.findings} titles={titles} own={own && { ...own, picks: visit.dxNow.filter((line) => line.m !== 'x').map((line) => line.c) }} /> : <p className="text-small text-muted">걸린 규칙이 없어요.</p>}
+      {visit.findings.length ? (
+        <FindingRows findings={visit.findings} titles={titles} own={own && { ...own, picks: visit.dxNow.filter((line) => line.m !== 'x').map((line) => line.c) }} />
+      ) : (
+        <p className="text-small text-muted">{hiddenCount ? '선택한 규칙에 해당하는 경고가 없어요.' : '걸린 규칙이 없어요.'}</p>
+      )}
       <h3 className="mt-1 text-body font-semibold text-ink">추천 상병 · 상병 확인</h3>
       <DxSection visit={visit} hasDx={hasDx} />
       {visit.memo && (

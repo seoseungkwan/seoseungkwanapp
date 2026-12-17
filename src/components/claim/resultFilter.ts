@@ -7,25 +7,33 @@ import { topGrade } from './rows/grade'
 
 export type VisitFilter = 'warned' | Grade | 'dx' | 'clean'
 
-const warned = (visit: ClaimVisitView) => visit.findings.length > 0 || visit.dx.needsCheck
+export type RuleGroup = { ruleId: string; title: string; visitKeys: readonly string[] }
+type VisibleVisit = ClaimVisitView & { hiddenCount?: number }
 
-function matches(visit: ClaimVisitView, filter: VisitFilter): boolean {
-  if (filter === 'warned') return warned(visit)
-  if (filter === 'clean') return !warned(visit)
-  if (filter === 'dx') return visit.dx.needsCheck
-  return topGrade(visit.findings) === filter
+// 규칙 선택이 바뀔 때 한 번만 나눈다. 탭 이동과 이름 검색은 이미 나눈 목록을 쓴다.
+// 추천 상병은 규칙과 별개다. 숨긴 경고만 있는 진료를 '경고 없음'으로 옮기지 않는다.
+export function visitsByFilter(visits: readonly ClaimVisitView[], selected: ReadonlySet<string> | null) {
+  const rows: Record<VisitFilter, VisibleVisit[]> = {
+    warned: [], 확인필요: [], 알림: [], 참고: [], dx: [], clean: [],
+  }
+  for (const visit of visits) {
+    if (!visit.findings.length && !visit.dx.needsCheck) {
+      rows.clean.push(visit)
+      continue
+    }
+    const findings = selected ? visit.findings.filter((item) => selected.has(item.ruleId)) : visit.findings
+    if (!findings.length && !visit.dx.needsCheck) continue
+    const hiddenCount = visit.findings.length - findings.length
+    const visible = hiddenCount ? { ...visit, findings, hiddenCount } : visit
+    if (visit.dx.needsCheck) rows.dx.push(visible)
+    const grade = topGrade(findings)
+    if (grade) rows[grade].push(visible)
+    if (grade || (!selected && visit.dx.needsCheck)) rows.warned.push(visible)
+  }
+  return rows
 }
 
-export function filterCount(visits: readonly ClaimVisitView[], filter: VisitFilter): number {
-  return visits.filter((visit) => matches(visit, filter)).length
-}
-
-export function filterVisits(visits: readonly ClaimVisitView[], filter: VisitFilter, ruleId: string, query: string): ClaimVisitView[] {
+export function searchVisits(visits: readonly VisibleVisit[], query: string) {
   const word = query.trim().toLowerCase()
-  return visits.filter(
-    (visit) =>
-      matches(visit, filter) &&
-      (!ruleId || visit.findings.some((finding) => finding.ruleId === ruleId)) &&
-      (!word || visit.name.toLowerCase().includes(word) || visit.chart.toLowerCase().includes(word)),
-  )
+  return word ? visits.filter((visit) => visit.name.toLowerCase().includes(word) || visit.chart.toLowerCase().includes(word)) : visits
 }

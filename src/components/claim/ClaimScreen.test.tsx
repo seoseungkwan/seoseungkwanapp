@@ -838,9 +838,11 @@ describe('AC-013.3 점검 결과', () => {
 
   it('AC-013.3: 규칙으로 거른다', async () => {
     const { user } = await toResult()
-    await user.selectOptions(screen.getByLabelText('규칙으로 거르기'), 'PT-01')
+    await user.click(screen.getByLabelText('규칙으로 거르기'))
+    await user.click(screen.getByRole('button', { name: /물리치료 3가지 이것만/ }))
     expect(namesInList()).toEqual(['가상환자A', '가상환자B'])
-    await user.selectOptions(screen.getByLabelText('규칙으로 거르기'), '')
+    await user.click(screen.getByLabelText('규칙으로 거르기'))
+    await user.click(screen.getByRole('button', { name: '전체 선택' }))
     expect(namesInList()).toHaveLength(4)
   })
 
@@ -1184,7 +1186,8 @@ describe('AC-013.6 설정이 바뀌었을 때', () => {
   it('AC-013.3·AC-013.6: 고른 규칙이 다시 점검으로 사라지면 그 거르기도 풀린다(경고가 없는 것처럼 보이지 않게)', async () => {
     const worker = fakeWorker()
     const { user } = await toResult(worker)
-    await user.selectOptions(screen.getByLabelText('규칙으로 거르기'), 'IJ-05')
+    await user.click(screen.getByLabelText('규칙으로 거르기'))
+    await user.click(screen.getByRole('button', { name: /관절 주사 간격 이것만/ }))
     expect(namesInList()).toEqual(['가상환자A'])
     worker.answers.check = (m) => ({
       type: 'check',
@@ -1198,7 +1201,7 @@ describe('AC-013.6 설정이 바뀌었을 때', () => {
     focus()
     await user.click(await screen.findByRole('button', { name: '다시 점검' }))
     await waitFor(() => expect(screen.queryByText('설정이 바뀌었어요, 다시 점검하세요')).toBeNull())
-    expect((screen.getByLabelText('규칙으로 거르기') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByLabelText('규칙으로 거르기').textContent).toContain('모든 규칙')
     expect(screen.queryByText('조건에 맞는 환자가 없어요.')).toBeNull()
     expect(namesInList()).toEqual(['가상환자A', '가상환자B', '가상환자C', '가상환자E'])
   })
@@ -2772,8 +2775,9 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
   it('AC-15204.3: 규칙으로 거르기 칸은 처방별 필요 상병의 번호(직접:)를 보이지 않는다', async () => {
     const view = needView({ ruleId: '직접:C1' })
     const worker = withView({ ...view, groups: [{ ruleId: '직접:C1', title: '가상 주사 필요 상병(우리 의원)', domain: '처방별 상병', grade: '확인필요', visitKeys: ['v1'], basis: [] }] })
-    await toResult(worker)
-    const option = within(screen.getByRole('combobox', { name: '규칙으로 거르기' })).getByRole('option', { name: /가상 주사 필요 상병/ })
-    expect(option.textContent).toBe('가상 주사 필요 상병(우리 의원) (1건)')
+    const { user } = await toResult(worker)
+    await user.click(screen.getByLabelText('규칙으로 거르기'))
+    const option = screen.getByRole('checkbox', { name: /가상 주사 필요 상병/ })
+    expect(option.closest('label')?.textContent).toBe('가상 주사 필요 상병(우리 의원) (1건)')
   })
 })
