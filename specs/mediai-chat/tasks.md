@@ -35,11 +35,11 @@
 
 ## TASK-2: 읽기 코드 바로잡기 · 일상 숫자 말
 - Phase: 1
-- AC: AC-13903.1, AC-13903.4
+- AC: AC-13903.1, AC-13903.4, AC-13903.5, AC-13903.6, AC-13903.7
 - REQ: REQ-13903
 - Files: src/lib/mediai/numbers/read.ts, src/lib/mediai/numbers/read.test.ts, src/components/mediai/stats/read.ts, src/components/mediai/stats/read.test.ts
 - Tests: src/lib/mediai/numbers/read.test.ts, src/components/mediai/stats/read.test.ts
-- TDD: required — design.md 4-2절. `numbers/read.ts`는 숫자 말 목록(`WHATS`)을 내보내고(TASK-5가 씀) `사람 많았` · `손님 많았`을 더한다. `stats/read.ts`는 규칙 질문 말만 더한다(design.md 4-2절, 통계로 기대하는 지금 시험 글은 걸리지 않음). 원장 · 관리자 둘 다 시험한다. 기존 89개 통계 · 다섯 숫자 시험이 그대로 통과한다.
+- TDD: required — design.md 4-2절. `numbers/read.ts`는 숫자 말 목록(`WHATS`)을 내보내고(TASK-5가 씀) `사람 많았` · `손님 많았`을 더한다. `stats/read.ts`는 규칙 질문 말을 더하고(design.md 4-2절, 통계로 기대하는 지금 시험 글은 걸리지 않음), 오타 + 누적 되묻기 · 누적 + 견주는 말 · 달마다 · `1월 1일부터 ~까지`를 바로잡는다(시험 글은 AC-13903.5~7의 예 그대로). 원장 · 관리자 둘 다 시험한다. 기존 89개 통계 · 다섯 숫자 시험이 그대로 통과한다.
 
 ## TASK-3: 알아듣기 · 계산 지시 글과 읽기, 답 모양
 - Phase: 1
