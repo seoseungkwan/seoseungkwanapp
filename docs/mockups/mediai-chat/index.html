@@ -79,7 +79,7 @@ mark{background:#DBE7FD;color:var(--ink);padding:2px 0}
   <div class="bar" id="bar"><button class="btn" type="button" id="reset">새 대화</button></div>
   <div class="flow" id="flow" aria-live="polite"></div>
   <form id="f"><div class="row"><input id="in" aria-label="질문" placeholder="궁금한 것을 적어 주세요" autocomplete="off"><button class="btn main">물어보기</button></div>
-  <p class="hint">답이 나오기까지 20초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.</p></form>
+  <p class="hint">병원 숫자는 ‘어제 신환 몇 명’, ‘지난달 요일별 매출’처럼 물어보세요. 답이 나오기까지 20초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.</p></form>
  </div>
  <aside class="paper"><h2>메뉴얼 원문</h2><div id="p"></div></aside>
 </main>
@@ -87,23 +87,22 @@ mark{background:#DBE7FD;color:var(--ink);padding:2px 0}
 <script>
 // 시안 전용. 병원 · 숫자 · 메뉴얼은 모두 지어낸 것이다.
 const SRC={
- num:{kind:'stats',name:'병원 숫자',note:'통계 탭과 같은 숫자예요. 메뉴얼 원문이 아니라서 여기에는 보일 글이 없어요.'},
+ num:{kind:'blank'},
  doc:{kind:'doc',title:'진단서와 소견서 발급',file:'데스크 업무 메뉴얼.hwp',html:'진단서는 원장님 진료를 본 날에만 새로 발급한다. <mark>진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.</mark> <mark>소견서는 1만 원이다.</mark> 진료확인서는 3천 원이고 진료 없이도 데스크에서 바로 발급한다.'},
  doc2:{kind:'doc',title:'진단서와 소견서 발급',file:'데스크 업무 메뉴얼.hwp',html:'진단서는 원장님 진료를 본 날에만 새로 발급한다. <mark>진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.</mark> 소견서는 1만 원이다.'},
  time:{kind:'doc',title:'진료 시간',file:'데스크 업무 메뉴얼.hwp',html:'평일은 오전 9시부터 오후 6시 30분까지, 점심시간은 오후 1시부터 2시까지다. <mark>토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.</mark> 일요일과 공휴일은 쉰다.'},
 };
 const T={
- t1:{q:'어제 신환 몇명?',a:'가나 정형외과 · 12월 16일 수요일\n신환 9명',src:'num',label:'병원 숫자(통계 탭과 같은 셈)'},
- t2:{q:'그럼 지난달은?',a:'가나 정형외과 · 11월 1일 ~ 11월 30일\n신환 186명 · 진료한 날 25일, 하루 평균 7명',heard:'지난달 신환 몇명',src:'num',label:'병원 숫자(통계 탭과 같은 셈)'},
- t3:{q:'다라는?',a:'다라 정형외과 · 11월 1일 ~ 11월 30일\n신환 142명 · 진료한 날 24일, 하루 평균 5명',heard:'지난달 다라 정형외과 신환 몇명',src:'num',label:'병원 숫자(통계 탭과 같은 셈)'},
- m1:{q:'진단서 얼마예요',a:'진단서는 2만 원이에요. 같은 진단서를 한 장 더 뽑으면 1천 원이에요.',src:'doc2',label:'데스크 업무 메뉴얼 > 진단서와 소견서 발급'},
- m2:{q:'소견서는?',a:'소견서는 1만 원이에요.',heard:'소견서 얼마',src:'doc',label:'데스크 업무 메뉴얼 > 진단서와 소견서 발급'},
+ t1:{q:'어제 신환 몇명?',a:'가나 정형외과 · 12월 16일 수요일\n신환 9명',src:'num',label:'통계에 저장된 숫자'},
+ t2:{q:'그럼 지난달은?',a:'가나 정형외과 · 11월 1일 ~ 11월 30일\n신환 186명 · 진료한 날 25일, 하루 평균 7명',heard:'지난달 신환 몇명',src:'num',label:'통계에 저장된 숫자'},
+ t3:{q:'다라는?',a:'다라 정형외과 · 11월 1일 ~ 11월 30일\n신환 142명 · 진료한 날 24일, 하루 평균 5명',heard:'지난달 다라 정형외과 신환 몇명',src:'num',label:'통계에 저장된 숫자'},
+ m1:{quote:'진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.',q:'진단서 얼마예요',a:'진단서는 2만 원이에요. 같은 진단서를 한 장 더 뽑으면 1천 원이에요.',src:'doc2',label:'데스크 업무 메뉴얼 > 진단서와 소견서 발급'},
+ m2:{quote:'소견서는 1만 원이다.',q:'소견서는?',a:'소견서는 1만 원이에요.',heard:'소견서 얼마',src:'doc',label:'데스크 업무 메뉴얼 > 진단서와 소견서 발급'},
  c1:{q:'진단서 3장 떼면 얼마',calc:['2만 원 + 1천 원 × 2 = 22,000원','메뉴얼 문장: “진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.”','계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.'],heard:'진단서 3장 발급하면 얼마',src:'doc2',label:'데스크 업무 메뉴얼 > 진단서와 소견서 발급'},
- s1:{q:'토요일 몇시까지 해요',a:'토요일은 오전 9시부터 오후 1시까지 진료해요.',src:'time',label:'데스크 업무 메뉴얼 > 진료 시간'},
- s2:{q:'점심시간은?',a:'토요일은 점심시간이 없어요.',heard:'토요일 점심시간은 몇 시예요',src:'time',label:'데스크 업무 메뉴얼 > 진료 시간'},
- k1:{q:'신환 몇명이야',ask:'언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?',chips:['오늘','어제','이번 주','지난주','이번 달','지난달']},
- k2:{q:'어제',a:'가나 정형외과 · 12월 16일 수요일\n신환 9명',heard:'어제 신환 몇명이야',src:'num',label:'병원 숫자(통계 탭과 같은 셈)'},
- h1:{q:'정형외과 어제 신환',ask:'어느 병원인지 함께 적어 다시 물어봐 주세요.',chips:['가나 정형외과','다라 정형외과','마바 의원']},
+ s1:{quote:'토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.',q:'토요일 몇시까지 해요',a:'토요일은 오전 9시부터 오후 1시까지 진료해요.',src:'time',label:'데스크 업무 메뉴얼 > 진료 시간'},
+ s2:{quote:'토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.',q:'점심시간은?',a:'토요일은 점심시간이 없어요.',heard:'토요일 점심시간은 몇 시예요',src:'time',label:'데스크 업무 메뉴얼 > 진료 시간'},
+ k1:{q:'신환 몇명왔어',ask:'언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?',chips:['오늘','어제','이번 주','지난주','이번 달','지난달']},
+ k2:{q:'어제',a:'가나 정형외과 · 12월 16일 수요일\n신환 9명',heard:'어제 신환 몇명왔어',src:'num',label:'통계에 저장된 숫자'},
  w1:{q:'그럼 마감은 몇시예요?',wait:'답을 찾고 있어요.'},
 };
 const SCENES={
@@ -111,7 +110,6 @@ const SCENES={
  calc:{label:'계산',turns:['m1','c1']},
  manual:{label:'메뉴얼 이어 묻기',turns:['s1','s2']},
  when:{label:'되묻기(언제)',turns:['k1']},
- which:{label:'되묻기(병원)',turns:['h1']},
  wait:{label:'기다리는 중',turns:['s1','w1']},
  empty:{label:'처음',turns:[]},
 };
@@ -122,13 +120,13 @@ let turns=[],shown=-1;
 function paper(i){
  shown=i;const t=T[turns[i]];const s=t&&SRC[t.src];
  document.querySelectorAll('.src button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.i===i)));
- if(!s){$('p').innerHTML='<p class="note">질문하면 답의 근거가 여기에 보여요.</p>';return}
- $('p').innerHTML=s.kind==='doc'?`<h3>${s.title}</h3><p class="file">${s.file}</p><p>${s.html}</p>`:`<p class="note">${s.note}</p>`;
+ if(!s){$('p').innerHTML='<p class="note">물어보면 여기에 메뉴얼 원문이 보여요.</p>';return}
+ $('p').innerHTML=s.kind==='doc'?`<h3>${s.title}</h3><p class="file">${s.file}</p><p>${s.html}</p>`:'';
 }
 function draw(){
  $('bar').hidden=turns.length===0;
  const f=$('flow');f.innerHTML='';
- if(turns.length===0){f.innerHTML='<p class="empty-talk">무엇이든 물어보세요. 예: 어제 신환 몇 명? · 진단서 얼마예요? · 토요일 몇 시까지 해요?</p>'}
+ if(turns.length===0){f.innerHTML=''}
  turns.forEach((id,i)=>{
   const t=T[id];const d=document.createElement('section');d.className='turn';
   let h=`<p class="q">${t.q}</p>`;
@@ -137,7 +135,7 @@ function draw(){
   if(t.calc)h+=`<div class="a calc"><p class="eq">${t.calc[0]}</p><p>${t.calc[1]}</p><p class="heard" style="margin-top:4px">${t.calc[2]}</p></div>`;
   if(t.ask)h+=`<p class="a">${t.ask}</p>`;
   if(t.heard)h+=`<p class="heard">‘${t.heard}’${ro(t.heard)} 보고 답했어요.</p>`;
-  if(t.src)h+=`<p class="src">찾은 곳 <button type="button" data-i="${i}">${t.label}</button></p>`;
+  if(t.src)h+=`<p class="src">찾은 곳 <button type="button" data-i="${i}">${t.label}</button></p>`+(t.quote?`<p class="src" style="margin-top:4px">근거 <span style="color:var(--ink-2,#374151)">${t.quote}</span></p>`:'');
   if(t.chips&&i===turns.length-1)h+=`<div class="chips">${t.chips.map(c=>`<button class="chip" type="button">${c}</button>`).join('')}</div>`;
   d.innerHTML=h;f.append(d);
  });

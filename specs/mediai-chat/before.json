@@ -1,5 +1,5 @@
 {
- "note": "바꾸기 전(지금 코드) MediAi에 eval-set.json을 넣은 날 답. 대화 기억이 없으므로 차례마다 친 글만 읽었다. 판정은 TASK-9의 mediai-chat-grade.ts로 다시 매긴다.",
+ "note": "바꾸기 전(지금 코드) MediAi에 eval-set.json을 넣은 날 답. 대화 기억이 없으므로 차례마다 친 글만 읽었다. 판정은 TASK-9의 mediai-chat-grade.ts로 다시 매긴다. T11.1은 2026-12-17 검토 뒤 시험지 글을 `신환 몇명이야`(날짜 없으면 지난달 통계, AC-13502.2)에서 `신환 몇명왔어`로 바꿨다. 이 차례는 코드가 바로 답하므로 같은 커밋의 읽기 코드로 다시 읽은 답을 넣었다(T11.2는 기억이 없어 그대로다).",
  "commit": "c48ec660787ed71ef6cb7af4c9be9263a664dfca",
  "model": "qwen3.5:4b",
  "profile": "standard",
@@ -971,19 +971,11 @@
   },
   {
    "id": "T11.1",
-   "say": "신환 몇명이야",
-   "seconds": 0,
+   "say": "신환 몇명왔어",
+   "seconds": 0.0,
    "got": {
-    "route": "read",
-    "stats": {
-     "card": "c18",
-     "from": null,
-     "to": null,
-     "hospitals": [
-      "h1"
-     ],
-     "words": []
-    }
+    "route": "ask",
+    "text": "언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?"
    }
   },
   {

@@ -15,18 +15,18 @@
 
 ### 1-2. 잰 것 (이 컨테이너 CPU 4코어 · `qwen3.5:4b` · Ollama 0.40.23 · 커밋 `c48ec660`)
 - 기존 시험지 A(20문항, 실제 AI): 가운데 13초 · 가장 긴 44.6초. 사정이 섞인 가격 질문 둘(`도수 당일취소하면 돈 받나요`, `체외충격파 한번에 얼마예요? 5번 끊으면요?`)은 답이 메뉴얼에 있는데 '가격을 확인하지 못했습니다'로 끝났다.
-- 대화 시험지(`eval-set.json`, 관리자로 물음) 바꾸기 전: 한 질문 40개 정답 32 · 오답 1 · 보류 7. 대화 12개 35차례 정답 15 · 오답 11 · 보류 9이고, 대화 첫 차례를 뺀 이어 묻기 23차례는 정답 5 · 오답 9 · 보류 9다. AI를 거친 53차례 가운데 15.9초 · 가장 긴 40.6초. 날 답은 `before.json`, 판정과 오답 까닭은 `accuracy.md` 1절.
+- 대화 시험지(`eval-set.json`, 관리자로 물음) 바꾸기 전: 한 질문 40개 정답 32 · 오답 1 · 보류 7. 대화 12개 35차례 정답 16 · 오답 10 · 보류 9이고, 대화 첫 차례를 뺀 이어 묻기 23차례는 정답 5 · 오답 9 · 보류 9다. AI 컴퓨터로 간 53차례 가운데 15.9초 · 가장 긴 40.6초(로컬 AI를 부른 46차례는 가운데 16.2초). 날 답은 `before.json`, 판정과 오답 까닭은 `accuracy.md` 1절.
 - 드러난 것:
   - 이어 묻기는 메뉴얼 찾기로 가서 엉뚱한 꼭지로 답한다(`재진은?` → 환자 확인, `다라는?` → 주차, `신환도` → 신분증, `어제`(되물은 뒤) → 반차). 숫자로 되물을 길이 없어 오답이 된다.
   - 숫자 말 일상 표현 둘(`어제 사람 많았어?` · `어제 손님 많았나`)과 초성(`ㅇㅈ 신환`)을 못 읽는다(`오늘 몇명 왔어` · `어제 매출 얼마 찍혔어`는 이미 읽는다).
   - 통계 읽기가 메뉴얼 질문을 가로챈다: `충격파 며칠 간격으로 해` → 통계 c41(같은 치료 사이 며칠), `한 부위에 최대 몇번?` → 통계 고르기 되묻기. 원장에게는 둘 다 '이 통계는 아직 관리자만…'으로 보여 메뉴얼 답을 못 받는다.
-  - `신환 몇명이야`는 관리자에게 통계 c18(기본 기간)을, 원장에게 '관리자만' 글을 보인다. `신환 몇명왔어`는 '언제' 되묻기다(AC-13501.5가 정한 것).
+  - (잘못이 아닌 것) `신환 몇명이야`는 관리자에게 통계 c18(날짜 없으면 지난달, `specs/mediai-stats` AC-13502.2)이고 `신환 몇명왔어` · `매출 얼마야`는 '언제' 되묻기다(AC-13501.5). 둘 다 승인된 동작이라 이번에 바꾸지 않는다.
   - 셈만 있는 글(`3만5천원 곱하기 12`)은 메뉴얼 찾기로 40초를 쓰고 원문만 보였다. 메뉴얼 금액 계산 셋은 모두 되묻기 · 없어요로 보류.
 
 ### 1-3. 한계 정리
 | 바람 | 지금 | 까닭 |
 |---|---|---|
-| ① 짧은 말 · 오타 · 일상 표현 | 숫자 말 오타 몇 개만 고침, 통계 읽기가 메뉴얼 질문을 가로챔 | 글 모양 밖은 못 읽음. AI는 알아듣기에 안 씀 |
+| ① 짧은 말 · 오타 · 일상 표현 | 숫자 말 오타 몇 개만 고침, 통계 읽기가 메뉴얼 질문 일부를 가로챔 | 글 모양 밖은 못 읽음. AI는 알아듣기에 안 씀 |
 | ② 이어 묻기 | 안 됨 | 대화 상태가 없음 |
 | ③ 기능 부르기 | 코드 차례로만 나눔, 계산 없음 | AI가 기능을 고르지 않음 |
 | ④ 근거 · 출처 | 있음(메뉴얼 원문 · 통계 이름 · 기간) | 알아들은 말이 바뀌었을 때 알리는 줄이 없음 |
@@ -38,13 +38,13 @@
 화면(useAsk → planTurn)
  0. 개인정보 검사(지금 그대로)
  1. 셈만 있는 글 → calc.plainCalc (코드)                                      REQ-13905
- 2. 온전한 질문 → 지금 읽기 코드(인사 · 숫자 · 상병 · 통계, 두 잘못을 바로잡음)       REQ-13903
+ 2. 온전한 질문 → 지금 읽기 코드(인사 · 숫자 · 상병 · 통계, 일상 말 · 규칙 질문을 바로잡음) REQ-13903
  3. 앞 대화가 있고 짧은 이어 묻기 → follow.followUp가 온전한 질문 글을 만듦 → 2로   REQ-13902
  4. 나머지 → 서버 질문 표(질문 + 메뉴얼 · 가격 차례의 '알아들은 질문' 셋까지) → AI 컴퓨터   REQ-13904
       AI 컴퓨터 answerJob: understand(로컬 AI, 정해 둔 모양)
         numbers → route(바꾼 질문 글만) → 화면이 2로 읽음(숫자 · 되묻기는 화면 코드)
         manual  → answerOne(바꾼 질문) + 알아들은 말
-        calc    → calcOne: 코드가 개수 → 로컬 AI 나눔 → 검사 → 따로 낱개 목록 → 같을 때만 값
+        calc    → calcOne: 코드가 개수 → 그 개수 값이 적혀 있으면 가격 답 → 아니면 로컬 AI 나눔 → 검사 → 따로 낱개 목록 → 같을 때만 값
         ask     → 정해 둔 '무엇을' 되묻기 / other → 정해 둔 글 (둘 다 답 종류 ask)
 ```
 - 숫자 · 통계 · 상병 · 가격은 늘 지금 코드가 셈한다. AI가 고르는 것은 '어느 길' · '온전한 질문 글' · 계산의 나눔뿐이고, 나눔은 두 번 따로 맞아야 쓴다.
@@ -79,15 +79,14 @@ export function priceItem(question: string): string | null // `도수 40분 얼�
 - 병원: `numbers/read.ts` `wholeNames` · `fits`로 찾고 앞 글의 병원 이름을 바꾸거나 앞에 붙인다(`도`면 `이랑`으로 잇는다).
 - 숫자 이름: `numbers/read.ts`의 숫자 말 목록(`WHATS`)을 내보내 쓰고, `은/는`이면 바꾸고 `도`면 더한다(numbers만).
 - 처방: `readDx(\`${말} 상병 뭐 있어야 해\`)`가 읽히면 그 글.
-- 가격 항목: 앞이 `price`이고 남은 말이 이름이면 `${말} 얼마`(kind `server`). 횟수(`5번 받으면?`)면 `${앞 item} ${횟수} 받으면 얼마`(kind `server` → AI 컴퓨터 calc, AC-13905.4). `priceItem`은 `얼마` · `가격` · `비용` · `값`(+ `예요` · `이에요` · `야` · `?`)으로 끝나는 질문에서 그 말 앞을 돌려준다(답 글은 보지 않는다).
+- 가격 항목: 앞이 `price`이고 남은 말이 이름이면 `${말} 얼마`(kind `server`). 남은 말에 개수(`N회` · `N번` · `N장` · `두 곳`)가 들면 앞 항목에 붙인다: 횟수만(`5번 받으면?`)이면 `${앞 item} ${횟수} 받으면 얼마`(→ AI 컴퓨터 calc, AC-13905.4), 개수 + 이름(`10회 묶음은?` · `두 곳이면?`)이면 `${앞 item} ${남은 말} 얼마`(→ 그 개수 값이 적힌 줄이면 가격 답, AC-13905.2). 모두 kind `server`. `priceItem`은 `얼마` · `가격` · `비용` · `값`(+ `예요` · `이에요` · `야` · `?`)으로 끝나는 질문에서 그 말 앞을 돌려준다(답 글은 보지 않는다).
 - 되물은 질문(`pending`): 때(why `when`)나 병원(why `which`)이면 앞 질문 글 앞에 붙인다.
 - 초성 때(AC-13903.2): `ㅇㅈ`→`어제`, `ㅇㄴ`→`오늘`, `ㄱㅈ`→`그저께`, `ㅈㄴㄷ`→`지난달`은 숫자 말이 함께 있을 때만 바꾼다(follow.ts의 작은 표, 앞 대화가 없어도 쓴다).
 - kind `read`로 만든 글은 지금 읽기 코드로 다시 읽는다. 읽히지 않으면 `null`.
 
 ### 4-2. 읽기 코드 바로잡기 (`numbers/read.ts` · `stats/read.ts`)
 - 일상 숫자 말(AC-13903.1): `사람 많았` · `손님 많았`을 내원으로 읽게 `numbers/read.ts`의 말 목록에 더한다(이미 읽는 `몇명 왔` · `찍혔`은 시험만 더한다).
-- 규칙 질문(AC-13903.4): `stats/read.ts`에 이미 있는 '메뉴얼 질문 말' 목록에 `간격으로 (해|하나|해요|돼)` · `최대 몇 ?(번|회)` · `몇 ?(번|회)까지 (해|돼|가능)`을 더한다. 자료를 묻는 말(`걸려` · `다시 오기까지` · `만에`)이 있으면 지금처럼 통계다.
-- 때 없는 숫자 말(AC-13903.5): 다섯 숫자 말만 든 글은 `readStats`가 `why`(언제)를 받았을 때 통계 카드를 고르지 않고 숫자 쪽 되묻기를 그대로 둔다(`신환 몇명왔어`와 같은 길). 통계 말(`추이` · `원장님별` · `요일별` 등)이 하나라도 있으면 지금처럼 통계다.
+- 규칙 질문(AC-13903.4): `stats/read.ts`에 이미 있는 '메뉴얼 질문 말' 목록에 `간격으로 (해|하나|해요|돼)` · `최대 몇 ?(번|회)` · `몇 ?(번|회)까지 (해|돼|가능)`을 더한다. 지금 통계 시험이 통계로 기대하는 글(`같은 치료 며칠 간격으로 받아` · `치료 몇 번까지 받아` · `충격파 몇 회까지 하고 끝나` 등, `fixtures/common.ts`)은 이 말에 걸리지 않고, 메뉴얼로 기대하는 글(`충격파 며칠 간격으로 받으라고 해` · `도수 보험 몇 번까지 돼요`)과 같은 쪽이다.
 - 89개 통계 · 다섯 숫자의 기존 시험은 그대로 통과해야 한다.
 
 ## 5. AI 컴퓨터가 알아듣기
@@ -100,10 +99,11 @@ alter table public.mediai_questions drop constraint if exists mediai_questions_k
 alter table public.mediai_questions add constraint mediai_questions_kind_check check (kind in ('answer', 'none', 'check', 'ask', 'route'));
 
 -- 매개변수가 바뀌는 둘: 옛 판을 지우고 새로 만든 뒤 권한을 처음부터 준다(PGRST203 · PUBLIC EXECUTE 막기, AC-13909.4)
+-- 두 번 돌려도 그대로다: 옛 판은 drop if exists, 새 판은 create or replace
 drop function if exists public.mediai_ask(text);
-create function public.mediai_ask(p_text text, p_context text default '') …   -- context: 줄마다 mediai_words와 같은 주민번호 검사, 600자
+create or replace function public.mediai_ask(p_text text, p_context text default '') …   -- context: 줄마다 mediai_words와 같은 주민번호 검사, 600자
 drop function if exists public.mediai_answer(uuid, text, text, jsonb);
-create function public.mediai_answer(p_id uuid, p_kind text, p_answer text, p_cites jsonb, p_heard text default '') …
+create or replace function public.mediai_answer(p_id uuid, p_kind text, p_answer text, p_cites jsonb, p_heard text default '') …
 revoke all on function public.mediai_ask(text, text) from public, anon, authenticated;
 grant execute on function public.mediai_ask(text, text) to authenticated;
 revoke all on function public.mediai_answer(uuid, text, text, jsonb, text) from public, anon, authenticated;
@@ -119,7 +119,7 @@ grant execute on function public.mediai_answer(uuid, text, text, jsonb, text) to
 ```
 - 지우는 때(AC-13909.2): `context`는 질문 글(`text`)과 같은 때 비운다 — 답할 때(`mediai_answer`) · 거둘 때(`mediai_drop`) · 새로 물어 앞 질문이 거둬질 때(`mediai_ask`) · 5분 지나 비울 때(`mediai_tidy`). `heard`는 답 글(`answer`)과 같은 때 비운다 — 5분 지나 비울 때(`mediai_tidy`) · 담당자에게 남길 때(`mediai_leave`). 남긴 질문 묶음을 닫는 `mediai_close_group`은 이미 비운 줄만 만나므로 바꾸지 않는다.
 - `route`일 때 `answer`는 바꾼 질문(300자까지)이고 `cites`는 빈 목록이다. `mediai_top`(자주 묻는 것)은 지금처럼 `answer`만 센다.
-- 권한은 지금 함수와 같다(질문한 사람만 자기 줄, AI 컴퓨터 = 관리자만 next · answer). 표 권한은 바꾸지 않는다(함수로만 쓴다). RLS 시험(`supabase/mediai-chat.rls.test.ts`)은 실제 Supabase가 있는 곳에서만 돈다. SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 어디서나 돌며 옛 판 drop · revoke · grant · 지우는 때 다섯 곳 · 길이 · 답 종류를 본다.
+- 권한은 지금 함수와 같다(질문한 사람만 자기 줄, AI 컴퓨터 = 관리자만 next · answer). 표 권한은 바꾸지 않는다(함수로만 쓴다). RLS 시험(`supabase/mediai-chat.rls.test.ts`)은 지금 `supabase/mediai.rls.test.ts`처럼 PGlite로 이 컨테이너에서 돈다: 앞 migration 모두 → 이 파일 → 이 파일 한 번 더. 본다: `mediai_ask` · `mediai_answer`가 판 하나씩만 있다(`pg_proc`), anon · public에 EXECUTE가 없다(`has_function_privilege`), 원장은 next · answer를 못 부르고 context를 못 읽는다, heard는 질문한 사람만 받는다, 길이 · 답 종류 제약, context · heard를 비우는 여섯 때. SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 drop · revoke · grant 줄이 있는지만 가볍게 본다.
 - `lib/storage/mediai.ts`: `ask(question, isTop, context: readonly string[])`(줄바꿈으로 이어 붙임), `readMine`의 verdict에 `heard`, `computerStore.next()`의 question에 `context: string[]`, `answer(id, verdict)`가 `heard`를 보낸다.
 
 ### 5-2. 알아듣기 (`src/lib/mediai/chat/understand.ts`, AI 컴퓨터에서)
@@ -140,16 +140,17 @@ export function unitsMessages(question: string, count: number, picked: readonly 
 ```ts
 export type Part = { count: number; amount: number; shown: string } // shown은 근거 문장에 적힌 금액 모양
 export type Calc = { shown: string; value: number; line: string | null }
-export function plainCalc(text: string): Calc | null                       // 숫자 · 셈 말만 있는 글
-export function countIn(question: string): number | null                    // 질문의 개수 하나(`3장` · `5번` · `두 곳`), 둘 이상이면 null
+export function plainCalc(text: string, today: string): Calc | null        // 숫자 · 셈 말만 있는 글(날짜로 읽히면 null)
+export function countIn(question: string): { n: number; unit: string } | null // 질문의 개수 하나(`3장` · `5번` · `두 곳`, item.ts measuresIn), 둘 이상이면 null
+export function pricedFor(count: { n: number; unit: string }, lines: readonly string[]): boolean // 근거 줄에 바로 그 개수의 값이 적혔나(범위 아님)
 export function checkParts(raw: unknown, body: string, question: string): { line: string; parts: Part[] } | null // AC-13905.2 ①~④
 export function agree(parts: readonly Part[], units: unknown, line: string, count: number): boolean           // AC-13905.3
 export function showCalc(line: string, parts: readonly Part[]): Calc        // AC-13905.5
 ```
-- 수 읽기는 `price.ts` `amountsIn`과 같은 뜻(`3만5천` · `2만 원` · `1,000`). 셈 말: `+ - × ÷ * / x`, `더하기 · 빼기 · 곱하기 · 나누기`, 괄호. 정수만, 나눗셈은 버림, 0으로 나누면 `null`. 식 길이 120자 · 수 8개까지. 날짜 모양(`12/3`: 단위 없는 한두 자리 두 수 사이 `/` 하나, 다른 셈 말 없음)은 셈이 아니다.
+- 수 읽기는 `price.ts` `amountsIn`과 같은 뜻(`3만5천` · `2만 원` · `1,000`). 셈 말: `+ - × ÷ * / x`, `더하기 · 빼기 · 곱하기 · 나누기`, 괄호. 정수만, 나눗셈은 버림, 0으로 나누면 `null`. 식 길이 120자 · 수 8개까지. `numbers/days.ts` `findDays`가 날짜를 찾는 글(`12/3` · `12.3` · `2026-12-03`)은 셈이 아니다.
 - calcOne(AI 컴퓨터, 로컬 AI 부르기 둘):
-  1. `countIn(question)`이 없으면 계산하지 않고 answerOne.
-  2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `checkParts`: ① `line`이 꼭지에 글자 그대로(`sourceOf`) ② 금액마다 `amountsIn(line)` 안 ③ 개수가 1 이상 정수이고 합이 `countIn` ④ 질문의 항목 말(가격 · 개수 · 셈 말을 뺀 말)이 `line`에 있다. 하나라도 어기면 answerOne.
+  1. `countIn(question)`이 없으면 계산하지 않고 answerOne. 물은 항목(`askedItem`)의 가격 줄(`price.ts`가 읽는 표 줄 · 문장)에 바로 그 개수의 값이 적혀 있으면(`pricedFor`: `두 곳` → 부위 2, `10회 묶음` → 회 10, `6장부터` 같은 범위는 아님) 계산하지 않고 지금 가격 답(`priceAnswer` → answerOne).
+  2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `checkParts`: ① `line`이 꼭지에 글자 그대로(`sourceOf`) ② 금액마다 `amountsIn(line)` 안 ③ 개수가 1 이상 정수이고 합이 `countIn` ④ `askedItem(question).names`가 모두 `line`에 있다(`떼면` · `받으면` 같은 말은 names에 들지 않는다). 하나라도 어기면 answerOne.
   3. 같은 AI에게 따로 `{units}`(SHAPES `units`, 개수만큼의 금액 목록)를 쓰게 한다. 첫 나눔은 보이지 않는다. `agree`: 금액이 모두 `amountsIn(line)` 안이고 개수가 같고 합이 나눔의 값과 같다. 아니면 answerOne.
   4. `showCalc`로 식 · 값을 만들어 답 종류 `answer`, 근거는 그 꼭지와 `line`. 답 글은 '화면 글자'의 계산 답 세 줄이다.
 - 예: `진단서 3장` → 나눔 `[{1, 2만 원}, {2, 1천 원}]` · 낱개 `[2만, 1천, 1천]` → `2만 원 + 1천 원 × 2 = 22,000원`. 작은 AI가 `[{3, 2만 원}]`(60,000원)로 잘못 나누면 낱개 목록과 견줘 거른다. 둘 다 같은 잘못을 하면 지나가므로(10절 위험) 시험이 틀린 금액을 따로 센다.
@@ -163,17 +164,18 @@ export async function answerJob(job: { text: string; context: readonly string[] 
 - `startEngine`은 `answerOne` 대신 `answerJob`을 부르고, 답을 보낼 때 `heard`를 함께 보낸다. 질문 · 앞 대화 · AI 답은 어디에도 남기지 않는다. `ComputerWindow.test.tsx`의 가짜 저장 함수는 `context` · `heard`를 받게 고친다.
 
 ## 6. 화면 (`useAsk.ts` · `AskView.tsx` · `texts.ts`, 시안 승인 뒤)
+- 글: 입력칸 안내는 지금 `ASK.hint`에 한 문장을 넣고, 찾은 곳 이름 · 원문 칸 · 빈 화면 글은 지금 `texts.ts` 그대로다. 되묻기 단추는 '언제' 글에만 단다(병원 되묻기는 열 곳 넘게 걸릴 때만 나와 단추를 두지 않음).
 - `useAsk`: `turns: Turn[]`(ref) · `talks: Talk[]`(state). `ask(text)`는 `planTurn(said, turns, known)`(순수, `src/lib/mediai/chat/turn.ts`)이 정한 길로 간다. `Talk`에 `heard: string | null` · `choices: string[]` · `calc: boolean`을 더한다. [새 대화] = `reset()`.
 - `planTurn`은 화면과 시험 스크립트가 같이 쓴다(시험이 화면과 같은 코드로 재게). 서버로 보낼 때 앞 대화는 `SENDABLE` 차례의 `heard ?? said`만 최근 것부터 셋 · 600자 · `privacyProblem` 통과한 것.
 - `route` 답을 받으면 그 글을 2(읽기 코드)로 읽는다. 읽은 결과가 되묻기면 지금 글 + 단추, 못 읽으면 '무엇을 물으셨는지' 되묻기.
-- `AskView`: 대화 칸이 `talks`를 차례로 그린다. 각 차례: 질문 → 답(지금 모양) → 알아들은 말 줄 → 찾은 곳(누르면 원문 칸이 그 차례 근거, AC-13906.3) → 되묻기 단추(지금 되묻는 글 아래). 맨 아래로 스크롤. 기다리는 동안의 글 · 실패 글은 마지막 차례에만.
+- `AskView`: 대화 칸이 `talks`를 차례로 그린다. 각 차례: 질문 → 답(지금 모양) → 알아들은 말 줄 → 찾은 곳(누르면 원문 칸이 그 차례 근거, AC-13906.3) → 때 단추('언제' 글 아래). 맨 아래로 스크롤. 기다리는 동안의 글 · 실패 글은 마지막 차례에만.
 - [담당자에게 남기기]는 그 차례의 `heard ?? said`를 남긴다(AC-13910.3).
 - 자주 묻는 것 단추는 지금처럼 그 제목을 묻는다(대화에 이어 붙는다).
 
 ## 7. 모델 바꾸기와 시험
 - 알아듣기 · 계산 · 답 만들기 모두 `ollama(undefined, runtime)` 하나를 쓴다. 켜기 파일의 모델 · quality가 그대로 모두에 간다(AC-13908.4).
 - `scripts/mediai-chat-eval.ts`: `eval-set.json`을 읽어 화면과 같은 `planTurn` + 읽기 코드 + `answerJob`으로 차례마다 답한다(DB 대신 메모리, 관리자로). 메뉴얼은 `scripts/mediai-accuracy.ts`의 `BOOK`을 내보내 같이 쓴다. `--model` · `--profile`은 `scripts/mediai-accuracy-options.ts`를 같이 쓴다. 결과 JSON에 모델 · 실행 방식 · Ollama 판(`/api/version`)과 차례마다의 날 답.
-- 판정(`scripts/mediai-chat-grade.ts`, 순수): 시험지 `expectKinds`대로. 숫자 · 통계 · 상병 정답은 읽기 코드가 아니라 시험지 칸(지표 · 기간 · 병원 id · 카드 · 처방 · 말)으로 고정해 두었다(2026-12-17 손으로 확인). 날 답의 읽은 것을 같은 칸으로 바꿔 견준다.
+- 판정(`scripts/mediai-chat-grade.ts`, 순수): 시험지 `expectKinds`대로. 계산 답(`{식} = {값}`)은 어느 문항이든 값이 정답 금액과 다르면 오답 · 틀린 금액, 계산 답의 `메뉴얼 문장:` 줄은 정답 말 찾기에서 뺀다, 정답 말의 `|`는 '그 가운데 하나'. 숫자 · 통계 · 상병 정답은 읽기 코드가 아니라 시험지 칸(지표 · 기간 · 병원 id · 카드 · 처방 · 말)으로 고정해 두었다(2026-12-17 손으로 확인). 날 답의 읽은 것을 같은 칸으로 바꿔 견준다.
 - 바꾸기 전 성적: 구현 전 커밋에서 같은 시험지를 넣은 날 답을 `specs/mediai-chat/before.json`에 두었다(일회 측정 스크립트, 기억 없음 = 차례마다 친 글만). `accuracy.md`는 이것과 바꾼 뒤 결과를 같은 판정 함수로 매겨 나란히 적는다.
 - `tools/mediai-pc/README.md`에 '새 PC에서 모델 고르기': 후보(예: `qwen3.5:9b` 6.6GB · `gemma4:12b` 8GB · `qwen3.5:27b` 17.5GB · `gemma4:31b` 20.4GB, 2026-12-17 Ollama 목록)를 받아 이 시험을 돌리고 틀린 금액 · 숫자가 없는 것 → 오답이 가장 적은 것 → 그다음 시간으로 고른다.
 
@@ -207,10 +209,11 @@ export async function answerJob(job: { text: string; context: readonly string[] 
 
 ## 10. 위험
 - 로컬 4B가 이어 묻기를 엉뚱한 온전한 질문으로 바꿀 수 있다 → 숫자는 읽기 코드가 다시 읽고, 알아들은 말 줄을 늘 보이며, 시험이 오답을 센다.
+- 묶음 · 개수마다 값이 적힌 항목을 계산으로 풀면 틀린 금액이 나온다 → 그 개수 값이 적혀 있으면 계산하지 않는다(5-3 1단계), 시험지 T05.2 · T10.3이 본다.
 - 계산의 두 부르기가 같은 잘못을 할 수 있다(같은 모델이라 잘못이 겹침) → 근거 문장 · 식을 늘 함께 보여 사람이 바로 보고, 시험이 틀린 금액을 따로 세며, 하나라도 나오면 `accuracy.md`에 적고 계산 길을 끄는 것(규칙만 알려 주기)을 사용자에게 묻는다.
 - 알아듣기가 늘린 시간 → 시험이 잰다. 너무 길면(가운데 +10초 넘게) 앞 대화가 없고 질문이 12자를 넘을 때 알아듣기를 건너뛰는 길을 둔다(시험 결과를 보고 정함, 바꾸면 명세 다시 승인).
 - 읽기 코드 바로잡기가 다른 통계 질문을 메뉴얼로 보낼 수 있다 → 고칠 말을 좁게 두고 89개 통계 시험 · 다섯 숫자 시험을 모두 돌린다.
-- DB 바꾸기는 이 컨테이너에서 RLS 시험이 돌지 않는다(실제 Supabase 필요). 함수 모양 시험(SQL 글 검사)은 여기서 돈다.
+- DB 바꾸기: RLS 시험은 PGlite로 여기서 돌지만 실제 Supabase(PostgREST의 함수 고르기)와 다를 수 있다 → 옛 판을 남기지 않는 것을 `pg_proc`로 보고, 사이트에 올리기 전에 이 SQL을 먼저 넣는다(지금 MediAi SQL과 같은 관문).
 - 이 컨테이너의 CPU 시간은 의원 AI 컴퓨터와 다르다. 시간은 '같은 기계에서 바꾸기 전 · 뒤'만 견준다.
 
 ## 11. ADR-090
