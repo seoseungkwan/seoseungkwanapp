@@ -46,6 +46,22 @@ export function maskPhone(phone: string): string {
   return `${digits.slice(0, head)}-${'*'.repeat(stars)}-${digits.slice(-4)}`
 }
 
+/** '받는 분 더하기' 칸에 친 글(spec kakao-add-easy AC-15401.2). none = 아직 찾을 수 없는 글과 그 까닭 */
+export type KakaoWant = { kind: 'chart'; chart: string } | { kind: 'phone'; digits: string } | { kind: 'name'; name: string } | { kind: 'none'; why: string }
+
+/** 숫자만 10자리까지 = 차트번호, 01로 시작하는 10 · 11자리 = 휴대폰, 그 밖 = 이름(두 글자부터). 01로 시작하면 덜 친 휴대폰일 수 있어 차트번호로 보지 않는다 */
+export function wantOf(text: string): KakaoWant {
+  const own = text.normalize('NFC').trim()
+  const digits = own.replace(/[-. ]/g, '')
+  if (/^01\d*$/.test(digits)) {
+    if (/^01[016789]\d{7,8}$/.test(digits)) return { kind: 'phone', digits }
+    return { kind: 'none', why: '휴대폰 번호를 끝까지 확인해 주세요. 01로 시작하는 차트번호는 이름으로 찾아 주세요.' }
+  }
+  if (CHART.test(own)) return { kind: 'chart', chart: own }
+  if (/^[가-힣a-zA-Z· ]{2,20}$/.test(own)) return { kind: 'name', name: own }
+  return { kind: 'none', why: '이름 두 글자 이상, 차트번호, 휴대폰 번호 가운데 하나를 적어 주세요.' }
+}
+
 type Found = Omit<KakaoPickRow, 'phone' | 'why'> & { phone: string }
 
 /** 오실 날의 줄(이름 차례, 전화는 아직 그대로). 리비짓 칸과 같은 고르기다: 예정(조건부 아님)만 */
