@@ -1833,6 +1833,7 @@ describe('AC-11320.4 · AC-15006.2 웹 · SQL 소스에 알림톡 글 · 솔라�
     'src/lib/storage/kakao.ts',
     'src/types/kakao.ts',
     'supabase/migrations/20261215150000_kakao_send.sql',
+    'supabase/migrations/20261217101834_kakao_direct.sql',
   ]
   const TEST_FILE = /\.(test|spec)\.tsx?$/
   const sources = (dir: string, ext: RegExp) =>

@@ -82,3 +82,6 @@ public/board-viewer.js
 *.[gG][hH][pP]
 *.[cC][aA][rR]
 *.[sS][aA][mM]
+
+# Supabase CLI local project link
+supabase/.temp/

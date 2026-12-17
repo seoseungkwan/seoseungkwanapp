@@ -10,7 +10,7 @@ import { isMobile, revisitSource } from './revisit'
 
 // 환자 탭 명단 넷에서 환자에게 카톡 보내기(spec kakao-fu-send REQ-15004 · 15005, design.md 4 · 7절) [환자 자료 구역]. 순수 함수다.
 // 명단마다 다른 줄을 같은 모양(SendSource)으로 바꾸고, 이미 보낸 것 · 예약 · 고른 문구와 견줘 보낼 수 없는 까닭을 붙인다(sendRows).
-// 서버로 가는 값은 차트번호 · 날 · 문구 id · 명단 종류뿐이다(components/patients/useKakaoSend). 이름은 화면에만 있고 번호는 여기서 가려 전체 번호가 줄에 없다.
+// 서버로 가는 값은 차트번호 · 날 · 문구 id · 명단 종류뿐이다(components/patients/useKakaoSend). 비트 번호는 가리고, 직접 입력 번호는 도우미가 만든 식별값만 서버로 보낸다.
 // 여기서 거르는 것은 보기 좋으라고 하는 것이고, 진짜 막는 것은 DB 함수 kakao_send_claim과 도우미다
 
 export type SendTone = 'neutral' | 'positive' | 'negative' | 'warning'
@@ -18,6 +18,9 @@ export type SendWhy = { tone: SendTone; text: string }
 
 /** 명단의 한 줄(같은 분 · 같은 날은 이미 하나). keys = 간 뒤에 표시할 명단 줄 열쇠 */
 export type SendSource = {
+  manual?: boolean
+  /** 사용자가 직접 입력한 번호. 확인 후 PC 도우미로만 전달한다. chart에는 중복 확인용 식별값만 둔다. */
+  directPhone?: string
   keys: string[]
   name: string
   /** 없으면 빈 글 */
@@ -182,7 +185,7 @@ export function sendRows(src: KakaoSrc, list: readonly SendSource[], seen: SendS
   const booked = new Set(seen.appts.map(personKey))
   const whyOf = (row: SendSource): SendWhy | null => {
     if (row.chart === '') return noChartWhy(src)
-    if (!CHART.test(row.chart)) return { tone: 'negative', text: '차트번호가 숫자가 아니에요' }
+    if (!(row.directPhone && /^n:@[0-9a-f]{24}$/.test(row.chart)) && !CHART.test(row.chart)) return { tone: 'negative', text: '차트번호가 숫자가 아니에요' }
     const line = lines.get(keyOf(row))
     const sent = line === undefined ? null : sentWhy(line, src, seen.today)
     if (sent !== null) return sent

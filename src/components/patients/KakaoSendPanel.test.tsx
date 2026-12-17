@@ -97,6 +97,9 @@ const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
       calls.push(`ask ${ask.chart}`)
       return answers[ask.chart] ?? { ok: true, reply: went }
     }
+    if (ask.do === 'lookup') return { ok: true, reply: { do: 'lookup', people: [{ chart: '9876', name: '이가상', mask: '010-****-0000', kind: 'm' }], kept: [] } }
+    if (ask.do === 'token') return { ok: true, reply: { do: 'token', token: 'a'.repeat(24) } }
+    if (ask.do === 'direct') return { ok: true, reply: { ...went, do: 'direct' } }
     if (ask.do === 'people') return peopleOf(ask)
     if (ask.do === 'talks') return { ok: true, reply: { do: 'talks', code: null, channels: [], templates: [{ id: 'KA01TP_x', name: '연골주사', state: 'wait', channelId: 'KA01PF1', content: '', title: null, sub: null }] } }
     return { ok: true, reply: { do: 'status', linked: true, pcTag: PC, sender: null, test: null, sentToday: 0 } }
@@ -841,4 +844,45 @@ describe('AC-15005.1 정기 주사', () => {
     fireEvent.click(screen.getByRole('option', { name: /^지난 예정일 안내/ }))
     expect(box('서하윤 고르기').disabled).toBe(false)
   })
+})
+
+it('명단 밖 차트번호는 비트에서 다시 확인하고 확인창에서만 발송한다', async () => {
+  bitNames['4433'] = '이가상'
+  const { onSent } = setup({list: []})
+  await flush()
+  fireEvent.click(screen.getByText('+ 받는 분 직접 추가'))
+  await flush()
+  fireEvent.change(screen.getByLabelText('이름 또는 차트번호'), {target: {value: '4433'}})
+  fireEvent.click(screen.getByText('환자 검색'))
+  await flush()
+  fireEvent.click(screen.getByText('추가'))
+  check('이가상')
+  expect(claimSend).not.toHaveBeenCalled()
+  await confirm()
+  expect(calls).toContain('ask 4433')
+  expect(onSent).not.toHaveBeenCalled()
+})
+
+it('이름 검색과 직접 입력은 기존 명단과 분리하고 서버에는 번호를 보내지 않는다', async () => {
+  const own = helper({ direct: true })
+  setup({}, {helper: own})
+  await flush()
+  fireEvent.click(screen.getByText('+ 받는 분 직접 추가'))
+  await flush()
+  fireEvent.change(screen.getByLabelText('이름 또는 차트번호'), {target: {value: '이가'}})
+  fireEvent.click(screen.getByText('환자 검색'))
+  await flush()
+  fireEvent.click(screen.getByText('추가'))
+  expect(box('이가상 고르기').checked).toBe(false)
+  fireEvent.click(screen.getByText('휴대폰 번호 직접 입력'))
+  fireEvent.change(screen.getByLabelText('받는 분 이름'), {target: {value: '김가상'}})
+  fireEvent.change(screen.getByLabelText('휴대폰 번호'), {target: {value: '010-0000-1234'}})
+  fireEvent.click(screen.getByText('번호 추가'))
+  await flush()
+  check('김가상')
+  expect(claimSend).not.toHaveBeenCalled()
+  await confirm()
+  expect(claimSend).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(claimSend).mock.calls[0]?.[2]).toBe('n:@' + 'a'.repeat(24))
+  expect(own.ask).toHaveBeenCalledWith(expect.objectContaining({ do: 'direct', phone: '01000001234' }))
 })

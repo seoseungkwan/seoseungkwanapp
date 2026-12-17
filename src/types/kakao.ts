@@ -96,6 +96,9 @@ export type KakaoAsk =
   | { do: 'status' }
   | { do: 'link' }
   | { do: 'ping' }
+  | { do: 'lookup'; q: string }
+  | { do: 'token'; phone: string }
+  | { do: 'direct'; id: string; name: string; phone: string; channel: string; template: string; vars: [string, string][] }
   | { do: 'people'; charts: string[]; appts: string[] }
   | { do: 'keep'; appt: string; phone: string | null }
   | { do: 'send'; id: string; text: string; name?: string; chart?: string }
@@ -113,6 +116,9 @@ export type KakaoReply =
   | ({ do: 'status' } & KakaoLinkState)
   | ({ do: 'link'; saved: boolean } & KakaoLinkState)
   | { do: 'ping'; ok: boolean; code: string | null }
+  | { do: 'lookup'; people: KakaoPerson[]; kept: KakaoKept[] }
+  | { do: 'token'; token: string }
+  | { do: 'direct'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
   | { do: 'people'; people: KakaoPerson[]; kept: KakaoKept[] }
   | { do: 'keep'; ok: boolean }
   | { do: 'send'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }

@@ -74,7 +74,7 @@ export function KakaoSendRows({
                 </td>
                 <td className={CELL}>
                   <b className="font-semibold">{row.name}</b>
-                  <span className="block text-caption text-muted">{row.chart ? `차트 ${row.chart}` : '차트번호 없음'}</span>
+                  <span className="block text-caption text-muted">{row.directPhone ? '직접 입력' : row.chart ? `차트 ${row.chart}` : '차트번호 없음'}</span>
                 </td>
                 <td className={`${CELL} tabular-nums`}>{phoneText(src, row.phone)}</td>
                 <td className={CELL}>{middle}</td>

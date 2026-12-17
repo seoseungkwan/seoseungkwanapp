@@ -10,7 +10,7 @@ import type { KakaoKindMap, KakaoMode, KakaoMsg, KakaoReplyOf, KakaoSendLine, Ka
 // (migration 20261212100000_kakao_alimtalk.sql · 20261212120000_kakao_late.sql · 20261213110000_kakao_talk.sql · 20261215150000_kakao_send.sql). 어느 병원인지는 DB가 고른다 — 병원 id를 거르지도 보내지도 않는다.
 // 서버로 가는 몸통은 정해 둔 칸만 골라 새로 만든다({ ...받은 값 } 금지): 전화번호 · 생일 · 원장님이 쓴 말 · 열쇠가 실릴 자리가 없고,
 // 환자 탭에서 만드는 줄(addOne · addLate)은 이름도 없이 차트번호 · 예정일 · 문구 id뿐이다(AC-11317.3 · AC-11319.3 · AC-11321.5). 값이 틀리면 보내지 않고 failed다.
-// 환자에게 보내기(claimSend, spec kakao-fu-send)도 차트번호 · 날 · 문구 id · 명단 종류뿐이다 — 이름 · 전화는 도우미가 비트에서 읽는다.
+// 환자에게 보내기(claimSend, spec kakao-fu-send)도 차트번호 · 날 · 문구 id · 명단 종류뿐이다 — 직접 입력한 휴대폰은 도우미가 만든 식별값만 쓴다.
 // 읽은 줄은 모양을 믿지 않는다: 틀린 줄은 빼고, 틀린 설정 줄은 '안 켠 의원'(null)으로 보이지 않게 failed다.
 // 실패는 KakaoStorageError(종류만: offline · failed)다. DB가 준 글은 싣지 않는다
 
@@ -65,6 +65,7 @@ const ASC = { ascending: true }
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const TEMPLATE_ID = /^[a-z0-9]{1,20}$/
 const CHART = /^[0-9]{1,10}$/
+const DIRECT = /^n:@[0-9a-f]{24}$/
 const PC_TAG = /^[0-9a-f]{16}$/
 const CODE = /^E-[A-Z0-9-]{1,40}$/
 const TIME = /^\d{2}:\d{2}$/
@@ -278,12 +279,13 @@ export async function listSends(days: readonly string[]): Promise<KakaoSendLine[
   const wanted = new Set(days)
   const sorted = [...wanted].sort()
   const rows = await readPages((client, first, last) =>
-    client.from(MSGS).select('chart,day,state,code,src,done_at').eq('stage', 'send').gte('day', sorted[0]!).lte('day', sorted.at(-1)!).order('id', ASC).range(first, last),
+    client.from(MSGS).select('person,chart,day,state,code,src,done_at').eq('stage', 'send').gte('day', sorted[0]!).lte('day', sorted.at(-1)!).order('id', ASC).range(first, last),
   )
   return rows.flatMap((row) => {
     if (!isRecord(row)) return []
-    const { chart, day, state, code, src, done_at: doneAt } = row
-    if (!isLike(chart, CHART) || !isDay(day) || !isOneOf(STATES, state) || !orNull(isText)(code) || !(src === null || isOneOf(SRCS, src)) || !orNull(isStamp)(doneAt)) return []
+    const { day, state, code, src, done_at: doneAt } = row
+    const chart = row.chart === null && isLike(row.person, DIRECT) ? row.person : row.chart
+    if (!(isLike(chart, CHART) || isLike(chart, DIRECT)) || !isDay(day) || !isOneOf(STATES, state) || !orNull(isText)(code) || !(src === null || isOneOf(SRCS, src)) || !orNull(isStamp)(doneAt)) return []
     return wanted.has(day) ? { chart, day, state, code, src, doneAt } : []
   })
 }
@@ -489,14 +491,14 @@ export async function claimTalk(pc: string, template: string): Promise<KakaoClai
  * 된 줄에도 why 칸(null)이 있어 값이 글자인지로 가른다
  */
 export async function claimSend(pc: string, src: KakaoSrc, chart: string, day: string, template: string): Promise<{ why: KakaoSendWhy } | KakaoClaim> {
-  if (!isPcTag(pc) || !isOneOf(SRCS, src) || !isLike(chart, CHART) || !isDay(day) || !isTemplateId(template)) throw failed()
+  if (!isPcTag(pc) || !isOneOf(SRCS, src) || !(isLike(chart, CHART) || (src === 'fu' && isLike(chart, DIRECT))) || !isDay(day) || !isTemplateId(template)) throw failed()
   const data = await send((client) => client.rpc('kakao_send_claim', { p_pc: pc, p_src: src, p_chart: chart, p_day: day, p_template: template }))
   if (isRecord(data) && isText(data.why)) {
     if (!isOneOf(WHYS, data.why)) throw failed()
     return { why: data.why }
   }
   const taken = toClaim(data)
-  if (taken === null || taken.talk === null || taken.msg.stage !== 'send' || taken.msg.chart !== chart || taken.msg.day !== day) throw failed()
+  if (taken === null || taken.talk === null || taken.msg.stage !== 'send' || (DIRECT.test(chart) ? taken.msg.chart !== null || taken.msg.person !== chart : taken.msg.chart !== chart) || taken.msg.day !== day) throw failed()
   return taken
 }
 

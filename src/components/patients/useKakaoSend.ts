@@ -14,7 +14,7 @@ import type { KakaoAsk, KakaoPerson, KakaoReplyOf, KakaoSendLine, KakaoSettings,
 // 한 분 = 차지하기(claimSend) → 도우미 patient → 적기(report). 적기까지 끝나야 다음 분이고, 어떤 때도 다시 보내지 않는다 — 나간 카톡은 되돌릴 수 없다.
 // 갔는지 모르면(끊김 · 시간 넘음 · 틀린 답) E-KAKAO-NET으로 적어 DB가 '확인 못 함'으로 막게 하고 멈춘다.
 // 구글 예약은 손으로 적은 이름 · 차트번호라, 차지하기 바로 전에 비트 이름을 다시 묻고 견줘 다르면 그분을 건너뛴다(AC-15004.6)
-// 서버에는 차트번호 · 날 · 문구 id · 명단 종류만, 도우미에는 거기에 병원 이름 · 날 같은 칸 값만 간다. 환자 이름 자리는 {환자명}으로 남아 도우미가 비트에서 채운다
+// 서버에는 차트번호 · 날 · 문구 id · 명단 종류만, 도우미에는 거기에 병원 이름 · 날 같은 칸 값만 간다. 직접 입력은 도우미에만 번호와 이름을 보내며 서버에는 중복 확인용 식별값만 간다
 
 /** 멈춘 까닭: 오류 카드 번호, 또는 방식이 꺼졌거나 보내는 PC가 바뀜 */
 export type SendStop = { code: ErrorCode } | 'off'
@@ -24,7 +24,7 @@ export type SendOrder = { src: KakaoSrc; template: KakaoTemplate; rows: readonly
 export type SendStep = { row: SendRow; sent: boolean; booked: boolean; line: KakaoSendLine | null }
 
 type Outcome = Omit<KakaoReplyOf<'patient'>, 'do'>
-type PatientAnswer = KakaoAnswer<Extract<KakaoAsk, { do: 'patient' }>>
+type PatientAnswer = KakaoAnswer<Extract<KakaoAsk, { do: 'patient' | 'direct' }>>
 
 /** 도우미 답을 기다리는 가장 긴 시간(비트 읽기 + 보내기 30초 + 도착 확인 20초보다 넉넉히) */
 const ANSWER_MS = 120_000
@@ -78,6 +78,7 @@ async function checkName(deps: () => Deps, row: SendRow): Promise<'same' | 'diff
   // 기다리는 사이 명단이 바뀌었을 수 있어 답이 온 뒤의 이름으로 견준다
   const { nameNow, onNames } = deps()
   onNames?.(people)
+  if (row.manual && !people.some((p) => p.chart === row.chart && p.kind === 'm' && p.mask === row.phone && p.name === row.name)) return 'differs'
   const name = nameNow === undefined ? row.name : nameNow(row)
   return name !== null && nameWhy(name, people.find(({ chart }) => chart === row.chart)?.name) === null ? 'same' : 'differs'
 }
@@ -88,6 +89,7 @@ async function sendOne({ helper, settings, clinic }: Deps, { src, template }: Se
   // 차지한 뒤 도우미가 없으면 '확인 못 함'이 되어 그분께 다시 못 보낸다. 차지하기 전에 본다
   if (helper === undefined || pc === null || !helper.patient || !isSender(settings, helper)) return halt({ code: NO_HELPER })
 
+  if (row.directPhone && !helper.direct) return halt({ code: NO_HELPER })
   let taken: Awaited<ReturnType<typeof claimSend>>
   try {
     taken = await claimSend(pc, src, row.chart, row.day, template.id)
@@ -135,6 +137,9 @@ async function askHelper(helper: KakaoHelper, clinic: Clinic, src: KakaoSrc, tem
   // 사람이 확인한 글과 다른 글(그 사이 다른 PC에서 문구를 바꿔 이음)은 보내지 않는다
   if (talk === null || solapiId === null || solapiId !== template.solapiId || body !== template.body) return notSent('E-KAKAO-TEMPLATE')
   // 줄 번호는 늘 방금 받은 것이다. 못 간 분을 다시 차지하면 번호가 바뀐다
+  if (row.directPhone) {
+    return outcomeOf(await askInTime(helper.ask({ do: 'direct', id: msg.id, name: row.name, phone: row.directPhone, channel: talk.channelId, template: solapiId, vars: talkVars({ talk }, valuesOf(src, row, clinic)) })))
+  }
   return outcomeOf(
     await askInTime(helper.ask({ do: 'patient', id: msg.id, chart: row.chart, channel: talk.channelId, template: solapiId, vars: talkVars({ talk }, valuesOf(src, row, clinic)) })),
   )
@@ -169,7 +174,7 @@ export function useKakaoSend(deps: Deps, onStep: (step: SendStep) => void) {
       // 화면을 떠났으면 다음 분부터 차지하지 않는다
       if (!alive.current || stop !== null) break
       setRun({ at: done + 1, total: rows.length })
-      if (order.src === 'gcal') {
+      if (order.src === 'gcal' || (row.manual && !row.directPhone)) {
         const name = await checkName(() => latest.current.deps, row)
         if (!alive.current) break
         if (name === 'differs') continue // '남은 분'으로 센다. 까닭은 표에 보인다
