@@ -1,0 +1,97 @@
+import { addMonths, monthOf } from '@/lib/analytics/dates'
+import type { AuditGroup, AuditMark, AuditView } from '@/types/audit'
+import { monthText, periodText } from './months'
+
+// 위험한 곳의 이름 · 요약 글과 자진신고서 채우기(specs/audit-ready REQ-15303 · REQ-15304). 여기서 만드는 글에는 환자 이름 · 차트번호 · 진료일이 없다
+
+/** 자율점검 일곱은 규칙표의 이름이 심사 말이라 쉬운 말로 바꿔 보인다(시안) */
+const PLAIN = new Map([
+  ['IJ-08', '관절 주사와 관절천자를 같은 날 같은 관절에 청구'],
+  ['LA-25', '상처 처치 날 리도카인만 쓰고 신경차단으로 청구'],
+  ['IJ-18', '정맥주사와 수액줄 주사를 같은 날 같이 청구'],
+  ['LA-21', '신경차단 부위 · 좌우 · 약이 차트에 없음'],
+  ['VF-01', '진찰 없이 물리치료만 한 날 진찰료 전부 청구'],
+  ['IJ-10', '약도 배액도 없는데 치료 천자로 청구'],
+  ['LA-27', '목 · 가로막 · 교감신경 차단 코드를 잘못 고름'],
+])
+export const titleOf = (group: Pick<AuditGroup, 'ruleId' | 'title'>) => PLAIN.get(group.ruleId) ?? group.title
+
+export type AuditSummary = {
+  head: string
+  /** 이달이나 지난달에도 나온 항목(없으면 null) */
+  recent: string | null
+  /** 못 읽은 달(없으면 null) */
+  missed: string | null
+  /** 자율점검 항목에 걸린 수 · 한 달 평균(버림) */
+  total: number
+  average: number
+}
+
+export function summaryOf(view: AuditView, today: string): AuditSummary {
+  const self = view.groups.filter((group) => group.kind === 'self')
+  const found = self.filter((group) => group.total > 0)
+  const thisMonth = monthOf(today)
+  const near = [addMonths(thisMonth, -1), thisMonth]
+  const recent = found.filter((group) => near.some((month) => (group.months[month] ?? 0) > 0)).length
+  const missed = view.months.filter(({ state }) => state === 'failed').map(({ month }) => month).sort()
+  const total = found.reduce((sum, group) => sum + group.total, 0)
+  const read = view.months.filter(({ state }) => state === 'done').length
+  return {
+    head:
+      found.length > 0
+        ? `정부 자율점검에서 걸렸던 항목 ${self.length}가지 중 ${found.length}가지가 우리 의원에도 있어요`
+        : '살펴본 달에서는 자율점검 항목에 걸린 진료를 찾지 못했어요',
+    recent: recent > 0 ? `이 가운데 ${recent}가지는 ${near.map((month) => `${Number(month.slice(5))}월`).join('이나 ')}에도 나왔어요. 먼저 멈추는 것이 좋아요.` : null,
+    missed: missed.length > 0 ? `${missed.map(monthText).join(' · ')}은 못 읽어서 이 숫자에 없어요.` : null,
+    total,
+    average: read > 0 ? Math.floor((total * 10) / read) / 10 : 0,
+  }
+}
+
+/** 규칙 번호 앞 글자 → 신고 항목. 없는 것은 사람이 고쳐 적는다 */
+const ITEMS = new Map([
+  ['IJ', '주사료'],
+  ['HY', '주사료'],
+  ['TP', '주사료'],
+  ['LA', '마취료'],
+  ['HD', '처치 및 수술료'],
+  ['VF', '진찰료'],
+  ['PH', '이학요법료'],
+  ['MN', '이학요법료'],
+  ['ES', '이학요법료'],
+  ['XR', '영상진단료'],
+  ['AG', '영상진단료'],
+  ['MR', '영상진단료'],
+  ['US', '영상진단료'],
+  ['BM', '검사료'],
+  ['VD', '검사료'],
+  ['DR', '약제비'],
+  ['OP', '약제비'],
+])
+const itemOf = (ruleId: string) => ITEMS.get(ruleId.split('-')[0]) ?? '그 밖의 항목'
+
+/** '잘못 청구'로 고른 줄 가운데 지금 보는 달의 것(세부내역 엑셀에 드는 줄과 같다). 열쇠는 `규칙|차트번호|날짜` */
+export function wrongOf(view: AuditView, marks: ReadonlyMap<string, AuditMark>): { ruleId: string; month: string }[] {
+  const months = new Set(view.months.filter(({ state }) => state === 'done').map(({ month }) => month))
+  return [...marks]
+    .filter(([, mark]) => mark === 'wrong')
+    .map(([key]) => ({ ruleId: key.slice(0, key.indexOf('|')), month: monthOf(key.slice(key.lastIndexOf('|') + 1)) }))
+    .filter(({ month }) => months.has(month))
+}
+
+export type ReportDraft = { count: number; items: string; period: string; content: string }
+
+/** 서식 제15호의 신고 항목 · 신고 대상기간 · 부당청구 내용 */
+export function reportDraft(view: AuditView, marks: ReadonlyMap<string, AuditMark>): ReportDraft {
+  const wrong = wrongOf(view, marks)
+  const groups = view.groups.flatMap((group) => {
+    const count = wrong.filter(({ ruleId }) => ruleId === group.ruleId).length
+    return count > 0 ? [{ group, count }] : []
+  })
+  return {
+    count: wrong.length,
+    items: [...new Set(groups.map(({ group }) => itemOf(group.ruleId)))].join(', '),
+    period: periodText(wrong.map(({ month }) => month)),
+    content: ['스스로 점검해 아래 청구가 잘못된 것을 확인했습니다.', ...groups.map(({ group, count }) => `- ${titleOf(group)}: ${count}건`)].join('\n'),
+  }
+}
