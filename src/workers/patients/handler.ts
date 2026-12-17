@@ -1,6 +1,6 @@
 import { diffDays, isMonth, isYmd, monthOf } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
-import { expectMonth, peopleMonths } from '@/lib/patients/expect'
+import { expectMonth, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS, type RecallRule } from '@/lib/patients/recall'
@@ -27,6 +27,7 @@ import type {
   ReservationFilters,
   RevisitGcalAppt,
   ViewCodes,
+  PlanPerson,
   ViewReasons,
 } from '@/types/patients'
 import { createKakaoAnswer } from '../kakao/answer'
@@ -61,6 +62,7 @@ import {
   setMark,
   storePayload,
   withMarks,
+  withPeopleMarks,
   withRecallMarks,
   type ContactVisits,
   type ListExcelPick,
@@ -209,6 +211,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let past = new Map<string, ContactVisits>()
   // 이번 읽기에서 센 달. 화면은 조각을 읽을 때마다 다시 묻는데, 자료가 다 있는 달은 정기 주사 명단(due)이 바뀌어야만 달라진다
   let counted = new Map<string, { due: string; value: MonthExpect }>()
+  // 마지막에 물은 이름 명단(spec fu-missed). counted와 같은 때 버린다
+  let people: { span: string; rows: PlanPerson[] } | null = null
   // 이번 읽기에서 실패한 조각의 번호(새 읽기까지 남는다). 보기 모양의 번호(codes)는 build마다 여기서 시작한다
   let pieceCodes: Pick<ViewCodes, ViewKind> = {}
   let codes: ViewCodes = {}
@@ -484,6 +488,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     recent = null
     past = new Map()
     counted = new Map()
+    people = null
     pieceCodes = {}
     codes = {}
     reasons = {}
@@ -533,6 +538,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
             // 다시 받은 조각이면 앞에 푼 내원과 센 수는 옛것이다
             recent = null
             counted = new Map()
+            people = null
           }
           post({ type: 'piece', id: replyId, ok: true })
         } catch (error) {
@@ -751,9 +757,11 @@ export function createHandler(deps: { post(message: unknown): void }) {
     try {
       const parts = expectPieces(peopleMonths(from, to, day), day).map(visitsIn)
       if (!parts.every((part): part is ContactVisits => part !== null)) return post({ type: 'people', ask, ok: true, rows: null })
-      const rows = planPeople(parts, { from, to }, loadedMarks() ?? Object.create(null), day, injections.words)
-      for (const row of rows) peopleKeys.add(row.key)
-      post({ type: 'people', ask, ok: true, rows })
+      // 연락함을 누를 때마다 다시 묻는다. 같은 기간이면 다시 만들지 않고 표시만 새로 맞춘다
+      const span = rangeKey(from, to)
+      if (people?.span !== span) people = { span, rows: planPeople(parts, { from, to }, day, injections.words) }
+      for (const row of people.rows) if (row.day >= planMarkFrom(day)) peopleKeys.add(row.key)
+      post({ type: 'people', ask, ok: true, rows: withPeopleMarks(people.rows, loadedMarks() ?? Object.create(null)) })
     } catch {
       post({ type: 'people', ask, ok: false, code: BAD_REPLY })
     }

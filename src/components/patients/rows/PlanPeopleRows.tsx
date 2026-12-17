@@ -5,7 +5,7 @@ import { dayLabel } from '../periods'
 import { CheckMark, ErrorLine } from './FollowupRows'
 
 // 예정 인원의 이름 줄(spec fu-missed AC-15502.2 · 15503.3). 이름 · 전화 · 근거 문구는 여기서만 그린다. 줄은 props로만 받고 밖으로 내보내지 않는다.
-// 오신 분은 연락할 일이 없어 연락함 칸이 비어 있다. 좁은 창에서는 표만 옆으로 밀린다
+// 오신 분은 연락할 일이 없고 석 달 넘게 지난 줄은 표시가 남지 않아 연락함 칸이 비어 있다. 좁은 창에서는 표만 옆으로 밀린다
 
 const HEADS = ['연락함', '이름', '전화', '오실 날', '구분', '왔는지', '앞 진료', '근거 문구']
 const MARK_FAILED = '연락함을 저장하지 못했어요. 다시 눌러 주세요.'
@@ -40,6 +40,7 @@ export function PlanPeopleRows({
   busyKeys,
   markErrors,
   marksBlocked,
+  markFrom,
   emptyText,
 }: {
   rows: readonly PlanPerson[]
@@ -49,6 +50,8 @@ export function PlanPeopleRows({
   busyKeys: ReadonlySet<string>
   markErrors: ReadonlyMap<string, string>
   marksBlocked: boolean
+  /** 오실 날이 이보다 앞이면 연락함을 남기지 못해 칸이 비어 있다 */
+  markFrom: string
   emptyText: string
 }) {
   const heads = HEADS.filter((head) => withState || head !== '왔는지')
@@ -80,7 +83,7 @@ export function PlanPeopleRows({
               <Fragment key={row.key}>
                 <tr className={ds.table.row}>
                   <td className={CHECK_CELL}>
-                    {row.state !== 'came' && (
+                    {row.state !== 'came' && row.day >= markFrom && (
                       <span className="inline-flex items-center gap-2">
                         <span className={ds.checkboxWrap}>
                           <input

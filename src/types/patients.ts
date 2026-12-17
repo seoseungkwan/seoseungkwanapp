@@ -438,8 +438,8 @@ export type PlanCounts = {
   months: ReadonlyMap<string /* YYYY-MM */, readonly DayExpect[]>
   /** 읽는 중이면 몇 번째 조각인지(done은 끝난 수) */
   reading: { done: number; total: number } | null
-  /** 못 읽은 번호. retry로 다시 읽는다 */
-  error: string | null
+  /** 못 읽은 달과 그 번호. retry로 다시 읽는다 */
+  errors: ReadonlyMap<string /* YYYY-MM */, string>
   want(months: readonly string[]): void
   retry(): void
 }

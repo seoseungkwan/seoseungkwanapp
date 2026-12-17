@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { formatCount } from '@/components/charts/format'
+import { planMarkFrom } from '@/lib/patients/expect'
 import type { DateRange } from '@/types/dates'
 import type { PlanPerson } from '@/types/patients'
 import { Segment } from './PlanSegment'
@@ -18,6 +19,8 @@ const READING = '이름을 불러오고 있어요.'
 const FAILED = '이름 명단을 불러오지 못했어요.'
 const MARKS_BLOCKED = '연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.'
 const HELP = '안 오신 분은 예정한 날에 안 오신 분이에요. 그 뒤에 오셨으면 온 날을 적어요.'
+
+const TOO_OLD = '석 달 넘게 지난 예정에는 [연락함]을 표시할 수 없어요.'
 
 type Show = 'all' | 'missed' | 'came'
 const EMPTY: Record<Show, string> = { all: '이 기간에 오실 분이 없어요.', missed: '안 오신 분이 없어요.', came: '오신 분이 없어요.' }
@@ -53,6 +56,7 @@ export function PlanPeople({
   const { rows } = people
   const shown = rows?.filter((row) => picked === 'all' || (picked === 'missed' ? isMissed(row) : isCame(row))) ?? []
   const count = (test: (row: PlanPerson) => boolean) => (rows === null ? '' : ` ${formatCount(rows.filter(test).length)}명`)
+  const markFrom = planMarkFrom(today)
   const code = people.code ?? (ready ? null : error)
 
   return (
@@ -74,7 +78,12 @@ export function PlanPeople({
           rows !== null && <p className="text-small font-semibold text-ink">{formatCount(rows.length)}명</p>
         )}
       </div>
-      {begun && !todayOnly && <p className="mt-1 text-small text-muted">{HELP}</p>}
+      {begun && !todayOnly && (
+        <p className="mt-1 text-small text-muted">
+          {HELP}
+          {span.from < markFrom && ` ${TOO_OLD}`}
+        </p>
+      )}
       {!link.view.marksLoaded && (
         <div className="mt-3">
           <ErrorLine text={MARKS_BLOCKED} code={link.storeCode ?? 'E-STORE-FAILED'} />
@@ -98,6 +107,7 @@ export function PlanPeople({
           busyKeys={people.busyKeys}
           markErrors={people.markErrors}
           marksBlocked={!link.view.marksLoaded}
+          markFrom={markFrom}
           emptyText={rows.length === 0 ? EMPTY.all : EMPTY[picked]}
         />
       )}

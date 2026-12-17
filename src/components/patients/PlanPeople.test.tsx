@@ -41,7 +41,7 @@ function setup({ view = {}, storeCode, ...over }: Partial<PlanCounts> & { view?:
       return () => listeners.delete(listener)
     },
   }
-  const base: PlanCounts = { today: TODAY, months: MONTHS, reading: null, error: null, want: vi.fn(), retry: vi.fn(), ...over }
+  const base: PlanCounts = { today: TODAY, months: MONTHS, reading: null, errors: new Map(), want: vi.fn(), retry: vi.fn(), ...over }
   const draw = (counts: PlanCounts, names = link) => <PlanCountTool counts={counts} labels={[]} names={names} onList={vi.fn()} />
   const view_ = render(draw(base))
   const asks = () => posted.filter((m) => m.type === 'people')
@@ -149,16 +149,27 @@ describe('AC-15504.6 읽는 중 · 못 읽음', () => {
   })
 
   it('AC-15504.6: 기록을 못 읽으면 번호와 [다시 읽기]이고, 명단을 못 만들면 [다시 읽기]가 다시 묻는다', () => {
-    const t = setup({ months: new Map(), error: 'E-BRIDGE-DISCONNECTED' })
+    const t = setup({ months: new Map(), errors: new Map([['2026-12', 'E-BRIDGE-DISCONNECTED']]) })
     const failed = () => screen.getAllByRole('alert').find((one) => one.textContent?.startsWith('이름 명단을 불러오지 못했어요.'))!
     expect(failed().textContent).toContain('E-BRIDGE-DISCONNECTED')
     fireEvent.click(within(failed()).getByRole('button', { name: '다시 읽기' }))
     expect(t.base.retry).toHaveBeenCalledTimes(1)
-    t.again({ months: MONTHS, error: null })
+    t.again({ months: MONTHS, errors: new Map() })
     t.send({ type: 'people', ask: t.asks().at(-1)!.ask, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
     expect(failed().textContent).toContain('E-BRIDGE-BAD-REPLY')
     fireEvent.click(within(failed()).getByRole('button', { name: '다시 읽기' }))
     expect(t.asks()).toHaveLength(2)
+    expect(screen.getByText(LOADING)).toBeTruthy()
+  })
+
+  it('AC-15504.6: 숫자와 이름은 쓰는 달이 달라 오류도 따로다. 이름에만 쓰는 달을 못 읽어도 숫자 쪽에는 오류가 없고, 비교할 쪽만 못 읽으면 이름은 읽는 중이다', () => {
+    const t = setup({ months: new Map([['2026-10', []], ['2026-09', []]]), errors: new Map([['2026-11', 'E-BIT-READ-FAILED']]) })
+    press('한 달')
+    press('지난달 보기') // 11월, 비교 10월
+    press('보는 달 하나 앞으로') // 10월, 비교 9월. 이름은 11 · 12월도 쓴다
+    expect(screen.getAllByRole('alert').map((one) => one.textContent)).toEqual([expect.stringContaining('이름 명단을 불러오지 못했어요.')])
+    t.again({ months: new Map(), errors: new Map([['2026-09', 'E-BIT-READ-FAILED']]) })
+    expect(screen.getAllByRole('alert').map((one) => one.textContent)).toEqual([expect.stringContaining('이 기간을 다 읽지 못했어요.')])
     expect(screen.getByText(LOADING)).toBeTruthy()
   })
 
@@ -194,14 +205,23 @@ describe('AC-15503.1 연락함', () => {
     expect(screen.queryByText('연락함을 저장하지 못했어요. 다시 눌러 주세요.')).toBeNull()
   })
 
+  it('AC-15503.2: 92일보다 앞선 예정에는 연락함 칸이 없고 까닭을 말한다', () => {
+    const t = setup({ months: new Map(['2026-09', '2026-10', '2026-11', '2026-12'].map((month) => [month, []] as const)) })
+    press('한 달')
+    for (let i = 0; i < 3; i++) press('보는 달 하나 앞으로')
+    t.answer([person(1, 'missed', { day: '2026-09-12' }), person(2, 'missed', { day: '2026-09-13' })])
+    expect(screen.getAllByRole('checkbox').map((one) => one.getAttribute('aria-label'))).toEqual(['가상환자2 연락함'])
+    expect(screen.getByText(/석 달 넘게 지난 예정에는 \[연락함\]을 표시할 수 없어요\.$/)).toBeTruthy()
+  })
+
   it('AC-15503.1: F/U 보기 모양이 새로 오면 다시 묻는다. 연락 표시를 못 불러왔으면 누를 수 없고 번호를 보인다', () => {
     const t = setup()
     press('지난 진료일')
     t.answer(SATURDAY)
     const before = t.asks().length
-    t.again({}, { view: { marksLoaded: false, read: { from: '2026-11-15', to: TODAY }, rows: [] } as unknown as NamesLink['view'], storeCode: 'E-STORE-FAILED' })
+    t.again({}, { view: { marksLoaded: false, read: { from: '2026-11-15', to: TODAY }, rows: [] } as unknown as NamesLink['view'], storeCode: 'E-STORE-BROKEN' })
     expect(t.asks()).toHaveLength(before + 1)
     expect(box().disabled).toBe(true)
-    expect(screen.getByText('연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.')).toBeTruthy()
+    expect(screen.getByText('연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.').parentElement!.textContent).toContain('E-STORE-BROKEN')
   })
 })

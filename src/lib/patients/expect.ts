@@ -127,3 +127,6 @@ export function expectPeople(input: { visits: readonly ChartVisit[]; from: strin
     (a, b) => compareYmd(a.day, b.day) || STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.name.localeCompare(b.name, 'ko') || (a.chart < b.chart ? -1 : 1),
   )
 }
+
+/** 예정 날이 이 날보다 앞이면 [연락함]을 남기지 않는다: F/U 명단이 읽는 92일과 같다(AC-15503.2) */
+export const planMarkFrom = (today: string): string => addDays(today, -92)

@@ -72,15 +72,17 @@ function Figure({ name, swatch, a, b, base, alert = false }: { name: string; swa
         {a === null ? UNKNOWN : formatCount(a)}
         {a !== null && <span className="ml-0.5 text-body font-medium text-ink-2">명</span>}
       </dd>
-      {base !== undefined && <dd className="mt-0.5 whitespace-nowrap text-small text-muted">
-        {a !== null && b !== null && (
-          <b className="mr-1.5 font-semibold text-ink">
-            {deltaText(a, b)}
-            {a === b ? '' : '명'}
-          </b>
-        )}
-        {base} {b === null ? UNKNOWN : `${formatCount(b)}명`}
-      </dd>}
+      {base !== undefined && (
+        <dd className="mt-0.5 whitespace-nowrap text-small text-muted">
+          {a !== null && b !== null && (
+            <b className="mr-1.5 font-semibold text-ink">
+              {deltaText(a, b)}
+              {a === b ? '' : '명'}
+            </b>
+          )}
+          {base} {b === null ? UNKNOWN : `${formatCount(b)}명`}
+      </dd>
+      )}
     </div>
   )
 }
@@ -114,7 +116,7 @@ export function PlanCountTool({
   /** [명단 보기]: F/U 명단을 그 기간으로 연다 */
   onList(from: string, to: string): void
 }) {
-  const { today, months, reading, error } = counts
+  const { today, months, reading, errors } = counts
   const [pick, setPick] = useState<PlanPick>(() => startPick('day', today))
   const [pane, setPane] = useState<Pane>('names')
   const { unit, a, b } = pick
@@ -138,6 +140,9 @@ export function PlanCountTool({
   }, [asked])
   // 지금 보는 달이 다 왔으면 읽는 중 · 오류 글이 없다(앞서 보던 기간의 것일 수 있다)
   const missing = wanted.some((month) => !months.has(month))
+  // 숫자와 이름 명단은 쓰는 달이 달라 오류도 따로 본다
+  const errorOf = (of: readonly string[]) => of.map((month) => errors.get(month)).find((code) => code !== undefined) ?? null
+  const error = errorOf(wanted)
 
   // 지난 날이 들었으면 오신 분 · 안 오신 분이 있다. 오늘 하루만이면 아직 안 끝나 견주지 않는다(spec fu-missed AC-15504.2)
   const begun = compareYmd(spanA.from, today) <= 0
@@ -239,7 +244,7 @@ export function PlanCountTool({
           name={longName(unit, a, today)}
           today={today}
           ready={nameMonths.every((month) => months.has(month))}
-          error={error}
+          error={errorOf(nameMonths)}
           retry={counts.retry}
           link={names}
         />

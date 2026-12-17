@@ -38,7 +38,7 @@ function setup({ labels = LABELS, recallOff, ...over }: Over = {}) {
   const want = vi.fn()
   const retry = vi.fn()
   const onList = vi.fn()
-  const base: PlanCounts = { today: TODAY, months: monthsOf(...NEAR), reading: null, error: null, want, retry }
+  const base: PlanCounts = { today: TODAY, months: monthsOf(...NEAR), reading: null, errors: new Map(), want, retry }
   const draw = (counts: PlanCounts) => <PlanCountTool counts={counts} labels={labels} recallOff={recallOff} names={NAMES} onList={onList} />
   const view = render(draw({ ...base, ...over }))
   fireEvent.click(screen.getByRole('button', { name: '달력 · 견주기' })) // 이름 명단은 PlanPeople.test.tsx가 본다
@@ -209,7 +209,7 @@ describe('AC-14907.4 숫자 · 글 · 달력 · 견주기', () => {
     expect(screen.getByText('원장님이 차트에 적은 다음 날짜로, 진료나 주사로 오실 분이 몇 명인지 세요. "아프면 오세요"는 세지 않아요.')).toBeTruthy()
     expect(PLAN_HEAD.title).toBe('예정 인원')
     cleanup()
-    render(<PlanCountTool counts={{ today: TODAY, months: monthsOf(...NEAR), reading: null, error: null, want: vi.fn(), retry: vi.fn() }} labels={LABELS} names={NAMES} head={<p>내가 준 머리</p>} onList={vi.fn()} />)
+    render(<PlanCountTool counts={{ today: TODAY, months: monthsOf(...NEAR), reading: null, errors: new Map(), want: vi.fn(), retry: vi.fn() }} labels={LABELS} names={NAMES} head={<p>내가 준 머리</p>} onList={vi.fn()} />)
     expect(screen.getByText('내가 준 머리')).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
   })
@@ -369,7 +369,7 @@ describe('AC-14907.5 읽는 중 · 못 읽음 · 먼저 온 쪽', () => {
   })
 
   it('AC-14907.5: 못 읽으면 오류 번호와 [다시 읽기]이고 누르면 다시 읽는다', () => {
-    const { retry, again } = setup({ months: monthsOf('2026-12'), error: 'E-BRIDGE-DISCONNECTED' })
+    const { retry, again } = setup({ months: monthsOf('2026-12'), errors: new Map([['2026-11', 'E-BRIDGE-DISCONNECTED']]) })
     expect(screen.queryByRole('alert')).toBeNull() // 지금 보는 것은 다 읽었다
     press('한 달')
     const alert = screen.getByRole('alert')
@@ -378,7 +378,7 @@ describe('AC-14907.5 읽는 중 · 못 읽음 · 먼저 온 쪽', () => {
     expect(numbers()[0]).toBe('오실 분466명11월 –')
     fireEvent.click(within(alert).getByRole('button', { name: '다시 읽기' }))
     expect(retry).toHaveBeenCalledTimes(1)
-    again({ error: null, reading: { done: 0, total: 3 } })
+    again({ errors: new Map(), reading: { done: 0, total: 3 } })
     expect(screen.getByRole('status').textContent).toBe('비트에서 지난 기록을 읽는 중이에요 1/3')
   })
 
