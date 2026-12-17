@@ -93,12 +93,12 @@ function Purchase({ audit }: { audit: AuditState }) {
           )}
           <div role="status" className="flex flex-col gap-1">
             {upload.notes.map((note, index) => (
-              <p key={index} className={note.state === 'ok' && !note.overlap ? 'text-muted' : note.state === 'bad' ? 'text-negative' : 'text-warning'}>
+              <p key={index} className={note.state === 'ok' && !note.overlap && note.unread === 0 ? 'text-muted' : note.state === 'bad' ? 'text-negative' : 'text-warning'}>
                 {noteText(note)}
               </p>
             ))}
           </div>
-          {purchase && purchase.loose > 0 && <p className="text-warning">이름만 있고 이을 약을 못 찾은 줄 {num(purchase.loose)}개는 더하지 않았어요.</p>}
+          {purchase && purchase.loose > 0 && <p className="text-warning">약 표에 없어 잇지 못한 줄 {num(purchase.loose)}개는 더하지 않았어요.</p>}
         </div>
       )}
       {upload.ask && !upload.busy && <PurchasePickForm key={`${upload.ask.name}|${upload.ask.result.heads.join('|')}`} ask={upload.ask} today={audit.today} busy={upload.busy} onRead={audit.choose} onSkip={audit.skip} />}
@@ -108,7 +108,7 @@ function Purchase({ audit }: { audit: AuditState }) {
 
 function noteText(note: UploadNote): string {
   if (note.state === 'ok')
-    return `${note.name}: ${num(note.lines)}줄을 읽었어요.${note.overlap ? ' 앞서 올린 파일과 겹친 날은 나중에 올린 이 파일만 써요. 빠진 약이 있으면 그 기간에 산 약을 한 번에 받아 올려 주세요.' : ''}`
+    return `${note.name}: ${num(note.lines)}줄을 읽었어요.${note.unread > 0 ? ` 날짜나 수량을 못 읽은 ${num(note.unread)}줄은 더하지 않았어요. 산 것이 실제보다 적게 나올 수 있어요.` : ''}${note.overlap ? ' 앞서 올린 파일과 겹친 날은 나중에 올린 이 파일만 써요. 빠진 약이 있으면 그 기간에 산 약을 한 번에 받아 올려 주세요.' : ''}`
   if (note.state === 'clash') return `${note.name}: 받지 않았어요. 앞서 올린 파일과 날짜가 일부만 겹쳐(${note.from} ~ ${note.to}) 가를 수 없어요. 기간이 겹치지 않게 다시 받아 주세요. 앞서 올린 것은 그대로예요.`
   if (!isErrorCode(note.code)) return `${note.name}: 읽지 못했어요. 앞서 올린 것은 그대로예요. 오류 번호 ${note.code}`
   const { what, fix } = errorInfo(note.code)

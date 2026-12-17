@@ -12,7 +12,7 @@ import { drugOf } from './drugs'
 export type PurchaseLine = { key: string; name: string; cls: AuditDrugClass | null; known: boolean; qty: number; day: string }
 /** from ~ to = 이 파일이 맡은 날짜. whole = 날짜 칸이 없어 사람이 달을 고른 파일 */
 export type PurchaseFile = { name: string; from: string; to: string; whole: boolean; lines: PurchaseLine[] }
-type Read = { state: 'ok'; count: number } & Omit<PurchaseFile, 'name'>
+type Read = { state: 'ok'; count: number; unread: number } & Omit<PurchaseFile, 'name'>
 type Cols = PurchasePick['cols']
 
 const HEADS: [PurchaseColumn, RegExp, RegExp?][] = [
@@ -37,10 +37,21 @@ function findCols(row: readonly unknown[]): Cols {
 
 const ready = (cols: Cols, month?: string) => (cols.code !== undefined || cols.name !== undefined) && cols.qty !== undefined && (cols.date !== undefined || month !== undefined)
 
+/** 수 뒤에 붙은 단위('5 앰플' · '3EA')는 뗀다. 그 밖의 글('2 x 10')은 모르는 수량이다 */
 function qtyOf(value: unknown): number | null {
-  const digits = text(value).replace(/[,\s]/g, '')
-  return digits && Number.isFinite(Number(digits)) ? Number(digits) : null
+  const digits = /^([-+]?\d*\.?\d+)[a-z가-힣]*$/i.exec(text(value).replace(/[,\s]/g, ''))
+  return digits ? Number(digits[1]) : null
 }
+/** '2026년 10월 2일' · '26-10-05'처럼 적은 날짜도 읽는다 */
+const dayOf = (value: unknown) =>
+  parseDateCell(
+    text(value)
+      .replace(/^(\d{2,4})년\s*(\d{1,2})월\s*(\d{1,2})일/, '$1-$2-$3')
+      .replace(/^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?$/, '$1-$2-$3')
+      .replace(/^(\d{2})(?=([-./])\d{1,2}\2\d{1,2}(?!\d))/, '20$1'),
+  )
+/** 이름 칸에 적힌 합계 줄 */
+const TOTAL = /^(?:합|소|총|총합|누)계/
 /** 숫자 칸으로 저장돼 앞의 0이 빠진 9자리 코드를 되살린다 */
 const codeOf = (value: unknown) => text(value).replace(/\D/g, '').replace(/^\d{8}$/, '0$&')
 
@@ -69,24 +80,30 @@ export function readPurchase(bytes: Uint8Array, pick: PurchasePick | null, table
   const heads = (rows[header] ?? []).map(text)
   const lines: PurchaseLine[] = []
   const days: string[] = []
+  let unread = 0
   if (ready(cols, pick?.month)) {
     for (const row of rows.slice(header + 1)) {
       const at = (column: PurchaseColumn) => (cols[column] === undefined ? '' : row[cols[column]])
       const code = codeOf(at('code'))
       const name = text(at('name'))
       const qty = qtyOf(at('qty'))
-      const day = cols.date === undefined ? monthRange(pick!.month!).from : parseDateCell(text(at('date')))
-      if ((!code && !name) || qty === null || !day) continue
+      const day = cols.date === undefined ? monthRange(pick!.month!).from : dayOf(at('date'))
+      if (!code && !name) continue
+      if (qty === null || !day) {
+        // 코드 칸이 있는 파일은 코드가 있는 줄만 약이다
+        if (cols.code === undefined ? !TOTAL.test(name.replace(/\s/g, '')) : code) unread++
+        continue
+      }
       days.push(day)
       const drug = drugOf(code, name, tables)
       if (drug.cls || !drug.known) lines.push({ key: drug.key, name: name || code, cls: drug.cls, known: drug.known, qty, day })
     }
   }
-  if (!days.length) return { state: 'pick', sheet, header, heads, found: cols }
+  if (!days.length) return { state: 'pick', unread, sheet, header, heads, found: cols }
   days.sort(compareYmd)
   const whole = cols.date === undefined
   const range = whole ? monthRange(pick!.month!) : { from: days[0], to: days[days.length - 1] }
-  return { state: 'ok', count: days.length, ...range, whole, lines }
+  return { state: 'ok', count: days.length, unread, ...range, whole, lines }
 }
 
 /**

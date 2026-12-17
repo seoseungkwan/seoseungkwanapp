@@ -9,6 +9,8 @@ import type { DateRange } from '@/types/dates'
 
 /** 한 번 묻고 이만큼 답이 없으면 닫는다(한 달 읽기의 한도) */
 const WAIT_MS = 10 * 60_000
+/** 이어진 뒤에 오면 '이 PC에 없다'가 아니라 끊긴 것이다(바로 잇기는 열린 뒤 끊겨도 이 번호를 준다) */
+const GONE: readonly string[] = ['E-HELPER-MISSING', 'E-EXT-MISSING']
 
 export type AuditLane = {
   /** 날마다 진료 수(400일까지) */
@@ -26,6 +28,7 @@ export async function withLane<T>(worker: Worker, signal: AbortSignal, job: (lan
   const gone = new Promise<never>((_, reject) => (drop = reject))
   gone.catch(() => undefined)
   let left = false
+  let joined = false
   const leave = () => {
     left = true
     clearTimeout(timer)
@@ -52,11 +55,15 @@ export async function withLane<T>(worker: Worker, signal: AbortSignal, job: (lan
     const open = openHelper({ allowPrompt: false, worker })
     lane = open
     await wait(open.hello())
+    joined = true
     const run = job({
       days: async (range) => (await wait(open.call('claim.dates', range))).days,
       month: async (range) => (await wait(open.stream('claim.month', range))).id,
     })
     return await Promise.race([run, gone])
+  } catch (error) {
+    if (joined && error instanceof BridgeError && GONE.includes(error.code)) throw new BridgeError('E-BRIDGE-DISCONNECTED')
+    throw error
   } finally {
     signal.removeEventListener('abort', leave)
     leave()

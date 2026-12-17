@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import rules from '@/lib/precheck/data/rules.json'
+import { loadTables } from '@/workers/precheck/tables'
 import { CASE_GROUPS, CASES, sourceOf } from './cases'
 
 describe('의원급 실사 사례 자료', () => {
@@ -21,10 +21,12 @@ describe('의원급 실사 사례 자료', () => {
     expect(sourceOf(CASES.find((item) => item.id === 'news-2')!).text).toBe('의협신문 2020년 2월 11일')
   })
 
-  it('AC-15308.2: 사례와 이어진 규칙 번호는 모두 점검 규칙에 있다', () => {
-    const ids = new Set(rules.rules.map((rule) => rule.id))
+  it('AC-15308.2: 사례와 이어진 규칙 번호는 모두 점검 규칙에 있다', async () => {
+    const loaded = await loadTables()
+    if (!loaded.ok) throw new Error(loaded.code)
+    const ids = new Set(loaded.value.rules.rules.map((rule) => rule.id))
     const linked = CASES.flatMap((item) => item.rules ?? [])
     expect(linked.length).toBeGreaterThan(0)
     for (const id of linked) expect(ids.has(id), id).toBe(true)
-  })
+  }, 60_000)
 })

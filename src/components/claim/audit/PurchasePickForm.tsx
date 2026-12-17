@@ -16,7 +16,7 @@ const COLUMNS: readonly { column: PurchaseColumn; label: string; hint: string }[
 ]
 
 export function PurchasePickForm({ ask, today, busy, onRead, onSkip }: { ask: UploadAsk; today: string; busy: boolean; onRead(pick: PurchasePick): void; onSkip(): void }) {
-  const { sheet, header, heads, found } = ask.result
+  const { sheet, header, heads, found, unread } = ask.result
   const [cols, setCols] = useState(found)
   const [month, setMonth] = useState('')
   const dated = cols.date !== undefined
@@ -25,7 +25,9 @@ export function PurchasePickForm({ ask, today, busy, onRead, onSkip }: { ask: Up
     <section aria-label="칸 고르기" className="flex flex-col gap-4 border-t border-line px-5 py-4">
       <div>
         <h3 className="text-body font-semibold text-ink">어느 칸인지 골라 주세요</h3>
-        <p className="mt-1 text-small text-muted">{ask.name}은 칸 이름이 달라 저절로 찾지 못했어요. 수량은 산 개수가 적힌 칸이에요(금액이 아니에요).</p>
+        <p className="mt-1 text-small text-muted">
+          {ask.name}은 {unread > 0 ? "날짜나 수량을 읽을 수 있는 줄이 없어요. 칸이 맞는지 봐 주세요. 날짜를 못 읽는 파일이면 날짜 칸을 '고르지 않음'으로 두고 달을 골라 주세요." : '칸 이름이 달라 저절로 찾지 못했어요.'} 수량은 산 개수가 적힌 칸이에요(금액이 아니에요).
+        </p>
       </div>
       <div className="grid grid-cols-4 gap-5">
         {COLUMNS.map(({ column, label, hint }) => (

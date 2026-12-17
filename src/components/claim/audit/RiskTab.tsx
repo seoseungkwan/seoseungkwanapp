@@ -35,7 +35,6 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
   const [opened, setOpened] = useState(false)
   const many = (kind: AuditGroup['kind']) => view.groups.filter((group) => group.kind === kind && group.total > 0).sort((a, b) => b.total - a.total)
   const self = many('self')
-  const zero = view.groups.filter((group) => group.kind === 'self' && group.total === 0)
   const rules = many('rule')
   const cases = many('case')
   const picked = view.groups.find((group) => group.ruleId === rule) ?? self[0] ?? cases[0] ?? rules[0]
@@ -47,6 +46,7 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
   }
   const wrong = wrongOf(view, marks).length
   const summary = summaryOf(view, today)
+  const zero = summary.unknown ? [] : view.groups.filter((group) => group.kind === 'self' && group.total === 0)
   const item = (group: AuditGroup) => <Item key={group.ruleId} group={group} on={group === picked} today={today} onPick={onRule} />
   return (
     <>
@@ -58,8 +58,8 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
           <p className="text-small text-muted">건수는 위반 판정이 아니라 확인할 것이에요. 여기 안 나왔어도 차트와 명세서를 직접 확인해 주세요.</p>
         </div>
         <dl className="flex gap-8">
-          <Total label="자율점검 항목에 걸린 수" value={summary.total} />
-          <Total label="한 달 평균" value={summary.average} />
+          <Total label="자율점검 항목에 걸린 수" value={summary.unknown ? null : summary.total} />
+          <Total label="한 달 평균" value={summary.unknown ? null : summary.average} />
         </dl>
       </div>
       {audit.excelCode && <ExcelProblem code={audit.excelCode} />}
@@ -92,11 +92,14 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
           )}
         </div>
         <div className="col-span-8 flex min-w-0 flex-col">
-          {picked ? <Detail key={picked.ruleId} group={picked} view={view} audit={audit} /> : <p className="flex-1 px-5 py-4 text-body text-ink-2">살펴본 달에서는 걸린 진료를 찾지 못했어요.</p>}
+          {picked ? <Detail key={picked.ruleId} group={picked} view={view} audit={audit} /> : <p className="flex-1 px-5 py-4 text-body text-ink-2">{summary.unknown ? '위의 못 읽은 달을 다시 살펴봐 주세요.' : '살펴본 달에서는 걸린 진료를 찾지 못했어요.'}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-            <p className="text-small text-muted">&apos;잘못 청구&apos;로 고른 {count(wrong)}</p>
+            <div className="flex min-w-0 flex-col gap-0.5 text-small">
+              <p className="text-muted">&apos;잘못 청구&apos;로 고른 {count(wrong)}</p>
+              {audit.dropped > 0 && <p className="text-warning">다시 살펴보니 걸리지 않아서 &apos;잘못 청구&apos; 표시 {count(audit.dropped)}을 뺐어요. 이미 청구한 것이면 명세서를 직접 확인해 주세요.</p>}
+            </div>
             <div className="flex gap-2">
-              <button type="button" className={ds.button.secondary} disabled={audit.saving} onClick={() => audit.excel('risk')}>
+              <button type="button" className={ds.button.secondary} disabled={audit.saving || summary.unknown} onClick={() => audit.excel('risk')}>
                 엑셀 받기
               </button>
               <button type="button" className={ds.button.primary} disabled={wrong === 0} onClick={() => setWriting(true)}>
@@ -111,10 +114,10 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
   )
 }
 
-const Total = ({ label, value }: { label: string; value: number }) => (
+const Total = ({ label, value }: { label: string; value: number | null }) => (
   <div>
     <dt className="text-small text-muted">{label}</dt>
-    <dd className="text-title font-semibold text-ink tabular-nums">{count(value)}</dd>
+    <dd className="text-title font-semibold text-ink tabular-nums">{value === null ? '-' : count(value)}</dd>
   </div>
 )
 

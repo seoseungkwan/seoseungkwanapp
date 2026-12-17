@@ -14,21 +14,23 @@ export type AuditDrugClass = 'local_anesthetic' | 'steroid_injection' | 'contras
 export type AuditDrug = { key: string; name: string; cls: AuditDrugClass; claimed: Record<string, number>; bought: Record<string, number>; unread: number } // 달 → 수. unread는 수량을 못 읽은 청구 줄
 export type AuditMonthState = 'done' | 'empty' | 'failed'
 export type AuditView = { months: { month: string; state: AuditMonthState; visits: number }[]; ran: string[]; groups: AuditGroup[]
-  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 이름만 있고 이을 약을 못 찾은 줄
+  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 약 표에 없어 잇지 못한 줄
 export type PurchaseColumn = 'code' | 'name' | 'qty' | 'date'
 export type PurchasePick = { sheet: number; header: number; cols: Partial<Record<PurchaseColumn, number>>; month?: string }
-export type PurchaseResult = { state: 'ok'; lines: number; from: string; to: string; overlap: boolean } | { state: 'clash'; from: string; to: string } | { state: 'pick'; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
+/** unread = 날짜나 수량을 못 읽어 더하지 않은 줄 */
+export type PurchaseResult = { state: 'ok'; lines: number; unread: number; from: string; to: string; overlap: boolean } | { state: 'clash'; from: string; to: string } | { state: 'pick'; unread: number; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
 /** 사람이 적는 값: 시작할 때 남은 것 · 한 포장에 든 수 */
 export type DrugInput = { start: number; pack: number }
 export type AuditAsk =
   | { kind: 'month'; month: string; visible: DateRange; stream: string; options: AuditOptions }
   | { kind: 'mark'; month: string; state: 'empty' | 'failed' }
+  | { kind: 'gone'; month: string; keys: string[] } // keys 가운데 다시 읽은 그 달에 이제 안 걸리는 것
   | { kind: 'view'; months: string[] }
   | { kind: 'purchase'; name: string; bytes: ArrayBuffer; pick: PurchasePick | null }
   | { kind: 'purchaseClear' } | { kind: 'clear' }
   | { kind: 'excel'; what: 'risk' | 'wrong'; months: string[]; marks: [string, AuditMark][] }
   | { kind: 'excel'; what: 'drug'; months: string[]; inputs: [string, DrugInput][] }
-export type AuditAnswers = { month: { visits: number }; mark: null; view: AuditView; purchase: PurchaseResult; purchaseClear: null; clear: null; excel: ArrayBuffer }
+export type AuditAnswers = { month: { visits: number }; mark: null; gone: string[]; view: AuditView; purchase: PurchaseResult; purchaseClear: null; clear: null; excel: ArrayBuffer }
 export type AuditRequest = AuditAsk & { id: number }
 export type AuditReply = { id: number; ok: true; value: AuditAnswers[AuditAsk['kind']] } | { id: number; ok: false; code: ErrorCode }
 
@@ -37,6 +39,7 @@ export type AuditClient = {
   worker(): Worker // 통로에 붙일 Worker
   month(month: string, visible: DateRange, stream: string, options: AuditOptions): Promise<{ visits: number }>
   mark(month: string, state: 'empty' | 'failed'): Promise<null>
+  gone(month: string, keys: string[]): Promise<string[]>
   view(months: string[]): Promise<AuditView>
   purchase(file: File, pick: PurchasePick | null): Promise<PurchaseResult>
   clearPurchase(): Promise<null>

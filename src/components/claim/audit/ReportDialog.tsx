@@ -11,6 +11,9 @@ import { ExcelProblem } from './ScanBar'
 // 자진신고서(specs/audit-ready REQ-15304, 시안 docs/mockups/audit-ready report): 현지조사 지침 서식 제15호의 칸을 채워 고치고 인쇄한다.
 // 웹앱은 어디에도 보내지 않는다. 환자 이름 · 차트번호는 신고서에 넣지 않고 세부내역 엑셀에만 있다
 
+/** 서식 글 속의 체크 표시 */
+const CHECK = <Icon name="check" size={12} className="inline" />
+
 // 인쇄하면 신고서만 나온다(재고 탭 CountSheet와 같은 방식). 이 글에는 <, >, &가 없어야 한다
 const PRINT_CSS = [
   '@media print {',
@@ -165,13 +168,13 @@ function Paper({ form }: { form: Form }) {
           </tr>
         </tbody>
       </table>
-      <p className="mt-4">아래 부당청구 자진신고 사유를 확인하고 해당되는 경우 ✓ 표를 합니다.</p>
+      <p className="mt-4">아래 부당청구 자진신고 사유를 확인하고 해당되는 경우 {CHECK} 표를 합니다.</p>
       {REASONS.map(({ paper }, index) => (
         <p key={paper} className="mt-1">
           {box(form.reasons[index], paper)}
         </p>
       ))}
-      <p className="mt-4">신고대상 요양급여비용 항목(해당되는 곳에 ✓ 표를 합니다.)</p>
+      <p className="mt-4">신고대상 요양급여비용 항목(해당되는 곳에 {CHECK} 표를 합니다.)</p>
       <ul className="mt-1 grid list-none grid-cols-4 gap-x-3 gap-y-1 border border-line-strong px-3 py-2">
         {REPORT_ITEMS.map((item) => (
           <li key={item}>{box(form.items.includes(item), item)}</li>

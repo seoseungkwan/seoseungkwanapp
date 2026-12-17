@@ -48,7 +48,7 @@ describe('입고 엑셀 읽기', () => {
 
   it('AC-15305.2: 칸을 못 찾으면 머리글을 내고, 사람이 고른 칸과 달로 읽는다', () => {
     const rows: Cell[][] = [['가상병원'], ['번호', '제품코드', '들어온 수', '업체'], [1, '645102953', 4, '가상약품'], [2, '642306741', 6, '가상약품']]
-    expect(read(rows)).toEqual({ state: 'pick', sheet: 0, header: 1, heads: ['번호', '제품코드', '들어온 수', '업체'], found: { code: 1 } })
+    expect(read(rows)).toEqual({ state: 'pick', unread: 0, sheet: 0, header: 1, heads: ['번호', '제품코드', '들어온 수', '업체'], found: { code: 1 } })
     const result = ok(read(rows, { sheet: 0, header: 1, cols: { code: 1, qty: 2 }, month: '2026-02' }))
     expect(result).toMatchObject({ count: 2, from: '2026-02-01', to: '2026-02-28', whole: true })
     // 이름 칸이 없으면 코드를 이름 자리에 보인다
@@ -58,9 +58,26 @@ describe('입고 엑셀 읽기', () => {
 
   it('AC-15305.2: 금액 · 단가는 수량이 아니고, 읽을 줄이 하나도 없으면 다시 고르게 한다. 못 여는 파일은 null이다', () => {
     expect(read([['입고일자', '제품코드', '입고수량금액', '입고단가'], ['2026-10-01', '645102953', 5000, 100]])).toMatchObject({ state: 'pick', found: { code: 1, date: 0 } })
-    expect(read([PURCHASE_HEAD, line('지난달', '645102953', 5)])).toMatchObject({ state: 'pick' })
+    expect(read([PURCHASE_HEAD, line('지난달', '645102953', 5)])).toMatchObject({ state: 'pick', unread: 1 })
     expect(readPurchase(new Uint8Array(), null, tables)).toBeNull()
     expect(read([])).toBeNull()
+  })
+
+  it('AC-15305.2: 단위가 붙은 수량과 두 자리 해 · 한글 날짜도 읽는다', () => {
+    const days = ['26-10-05', '26.10.6', '2026년 10월 7일', '26년 10월 08일', '2026. 10. 9.', '2026-10-10 09:30']
+    const counts = ['5 앰플', '1,200개', '3EA', '-2 병', '4.5', '6']
+    const result = ok(read([PURCHASE_HEAD, ...days.map((day, index) => line(day, '645102953', counts[index]))]))
+    expect(result).toMatchObject({ count: 6, unread: 0 })
+    expect(result.lines.map(({ day }) => day)).toEqual(['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10'])
+    expect(result.lines.map(({ qty }) => qty)).toEqual([5, 1200, 3, -2, 4.5, 6])
+  })
+
+  it('AC-15305.2: 약 코드가 있는데 날짜나 수량을 못 읽은 줄은 몇 줄인지 센다. 합계 · 빈 줄은 세지 않는다', () => {
+    const bad = [line('지난달', '645102953', 5), line('2026-13-40', '645102953', 5), line('2026-10-02', '645102953', '2 x 10'), line('2026-10-02', '645102953', '')]
+    expect(ok(read([PURCHASE_HEAD, line('2026-10-02', '645102953', 1), ...bad, ['', '', '합계', '', 16, 0], ['', '', '', '', '', '']]))).toMatchObject({ count: 1, unread: 4 })
+    // 코드 칸이 없는 파일은 이름으로 세고, 합계 줄은 뺀다
+    const named = [['일자', '품명', '수량'], ['2026-10-02', '가상영상주', 1], ['언제', '가상영상주', 1], ['', '소 계', 2], ['', '총합계', 2]]
+    expect(read(named, { sheet: 0, header: 0, cols: { date: 0, name: 1, qty: 2 } })).toMatchObject({ state: 'ok', count: 1, unread: 1 })
   })
 
   it('AC-15305.5: 반품(음수)은 산 것에서 뺀다', () => {

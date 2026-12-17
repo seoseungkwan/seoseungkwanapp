@@ -17,6 +17,8 @@ const PLAIN = new Map([
 export const titleOf = (group: Pick<AuditGroup, 'ruleId' | 'title'>) => PLAIN.get(group.ruleId) ?? group.title
 
 export type AuditSummary = {
+  /** 한 달도 못 읽어 걸렸는지 모른다: 0건 · '없음'을 보이지 않는다 */
+  unknown: boolean
   head: string
   /** 이달이나 지난달에도 나온 항목(없으면 null) */
   recent: string | null
@@ -36,13 +38,16 @@ export function summaryOf(view: AuditView, today: string): AuditSummary {
   const missed = view.months.filter(({ state }) => state === 'failed').map(({ month }) => month).sort()
   const total = found.reduce((sum, group) => sum + group.total, 0)
   const read = view.months.filter(({ state }) => state === 'done').length
+  const unknown = read === 0 && missed.length > 0
   return {
-    head:
-      found.length > 0
+    unknown,
+    head: unknown
+      ? '읽은 달이 없어 아직 알 수 없어요'
+      : found.length > 0
         ? `정부 자율점검에서 걸렸던 항목 ${self.length}가지 중 ${found.length}가지가 우리 의원에도 있어요`
         : '살펴본 달에서는 자율점검 항목에 걸린 진료를 찾지 못했어요',
     recent: recent > 0 ? `이 가운데 ${recent}가지는 ${near.map((month) => `${Number(month.slice(5))}월`).join('이나 ')}에도 나왔어요. 먼저 멈추는 것이 좋아요.` : null,
-    missed: missed.length > 0 ? `${missed.map(monthText).join(' · ')}은 못 읽어서 이 숫자에 없어요.` : null,
+    missed: missed.length > 0 ? `${missed.map(monthText).join(' · ')}은 못 읽어서 ${unknown ? '걸린 것이 있는지 몰라요' : '이 숫자에 없어요'}.` : null,
     total,
     average: read > 0 ? Math.floor((total * 10) / read) / 10 : 0,
   }

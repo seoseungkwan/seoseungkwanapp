@@ -106,9 +106,17 @@ describe('살펴보기가 도우미에 묻는 길', () => {
     expect(made.close).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['E-HELPER-MISSING', 'E-EXT-MISSING'])('AC-15302.6: 이어진 뒤에 온 %s는 비트가 없는 PC가 아니라 끊긴 것이다', async (code) => {
+    const made = lane()
+    made.stream.mockRejectedValue(new BridgeError(code))
+    expect(await codeOf(withLane(worker, new AbortController().signal, ({ month }) => month(NOV)))).toBe('E-BRIDGE-DISCONNECTED')
+    expect(made.close).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['E-HELPER-MISSING', 'E-EXT-MISSING', 'E-HELPER-OLD', 'E-BRIDGE-BUSY', 'E-CLAIM-PARTIAL'])('AC-15302.6: %s는 그 번호 그대로 알리고 통로를 닫는다', async (code) => {
     const made = lane()
-    made.call.mockRejectedValue(new BridgeError(code))
+    const late = code === 'E-CLAIM-PARTIAL' || code === 'E-BRIDGE-BUSY'
+    ;(late ? made.call : made.hello).mockRejectedValue(new BridgeError(code))
     expect(await codeOf(withLane(worker, new AbortController().signal, ({ days }) => days(NOV)))).toBe(code)
     expect(made.close).toHaveBeenCalledTimes(1)
     expect(laneIsFree()).toBe(true)

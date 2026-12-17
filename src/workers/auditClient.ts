@@ -79,6 +79,7 @@ export function createAuditClient(onLost: () => void): AuditClient {
     worker: open,
     month: (month, visible, stream, options) => ask<'month'>({ kind: 'month', month, visible, stream, options }),
     mark: (month, state) => ask<'mark'>({ kind: 'mark', month, state }),
+    gone: (month, keys) => ask<'gone'>({ kind: 'gone', month, keys }),
     view: (months) => ask<'view'>({ kind: 'view', months }),
     async purchase(file, pick) {
       // 못 읽는 파일: 너무 크거나, 다른 프로그램이 쓰는 중이거나, 지워졌다

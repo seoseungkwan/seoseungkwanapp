@@ -58,6 +58,7 @@ function state(more: Partial<AuditState> = {}): AuditState {
     lost: false,
     marks: new Map(),
     mark: vi.fn(),
+    dropped: 0,
     excel: vi.fn(),
     saving: false,
     excelCode: null,
@@ -210,6 +211,23 @@ describe('위험한 곳', () => {
     const { container } = render(<Screen audit={state({ left: ['2026-09'], view: view({ months, groups: SELF.map((ruleId) => group(ruleId, 0)) }) })} />)
     expect(screen.getByText(/2026년 9월은 못 읽어서/)).toBeTruthy()
     expect(container.textContent).not.toMatch(/문제가 없|안전해|괜찮/)
+  })
+
+  it("AC-15303.6: 한 달도 못 읽었으면 아직 모른다고 적고, '없음' · 0건을 보이지 않는다", () => {
+    const months = SIX.map((month) => ({ month, state: month === '2026-07' ? ('empty' as const) : ('failed' as const), visits: 0 }))
+    const { container } = render(<Screen audit={state({ left: SIX.slice(0, 5), view: view({ months, groups: SELF.map((ruleId) => group(ruleId, 0)) }) })} />)
+    expect(screen.getByText('읽은 달이 없어 아직 알 수 없어요')).toBeTruthy()
+    expect(container.querySelector('dl')?.textContent).toBe('자율점검 항목에 걸린 수-한 달 평균-')
+    expect(container.textContent).not.toMatch(/찾지 못했어요/)
+    expect(screen.queryByText('없음')).toBeNull()
+    expect((screen.getByRole('button', { name: '엑셀 받기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('AC-15303.4: 다시 살펴보니 걸리지 않아 뺀 잘못 청구 표시가 있으면 알린다', () => {
+    const { rerender } = render(<Screen audit={state()} />)
+    expect(screen.queryByText(/표시 \d+건을 뺐어요/)).toBeNull()
+    rerender(<Screen audit={state({ dropped: 2 })} />)
+    expect(screen.getByText(/'잘못 청구' 표시 2건을 뺐어요.*이미 청구한 것이면/)).toBeTruthy()
   })
 
   it("AC-15304.1: '잘못 청구'가 1건 이상일 때만 [자진신고서 만들기]를 누를 수 있다", async () => {

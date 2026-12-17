@@ -62,6 +62,8 @@ export type AuditState = {
   marks: ReadonlyMap<string, AuditMark>
   /** 같은 표시를 다시 누르면 꺼진다 */
   mark(key: string, mark: AuditMark): void
+  /** 마지막으로 살펴볼 때, 이제 안 걸려서 뺀 '잘못 청구' 표시 수 */
+  dropped: number
   excel(what: 'risk' | 'wrong' | 'drug'): void
   saving: boolean
   excelCode: string | null
@@ -110,6 +112,7 @@ export function useAudit(): AuditState {
   const [code, setCode] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
   const [marks, setMarks] = useState<ReadonlyMap<string, AuditMark>>(new Map())
+  const [dropped, setDropped] = useState(0)
   const [saving, setSaving] = useState(false)
   const [excelCode, setExcelCode] = useState<string | null>(null)
   const [inputs, setInputs] = useState<ReadonlyMap<string, DrugInput>>(new Map())
@@ -119,8 +122,9 @@ export function useAudit(): AuditState {
 
   const months = useMemo(() => monthsOf(period, today), [period, today])
   /** 기다리는 일이 끝났을 때 보는 지금 값 */
-  const now = useRef({ months, seen })
+  const now = useRef({ months, seen, marks })
   now.current.months = months
+  now.current.marks = marks
   const tell = (next: string | null, gone = false) => {
     setCode(next)
     setLost(gone)
@@ -150,6 +154,7 @@ export function useAudit(): AuditState {
     setResult(null)
     setSeenAt(null)
     setMarks(new Map())
+    setDropped(0)
     setNotes([])
     setAsks([])
     tell(FAILED, true)
@@ -197,6 +202,16 @@ export function useAudit(): AuditState {
     void refreshNow()
   }
 
+  /** 다시 읽은 달에 이제 안 걸리는 줄의 표시를 뺀다: 신고서의 건수와 세부내역 엑셀의 줄이 늘 같다 */
+  async function dropMarks(mine: AuditClient, month: string, still: <T>(value: T) => T) {
+    const keys = [...now.current.marks.keys()].filter((key) => key.slice(key.lastIndexOf('|') + 1).startsWith(month))
+    if (keys.length === 0) return
+    const gone = still(await mine.gone(month, keys))
+    const wrong = gone.filter((key) => now.current.marks.get(key) === 'wrong').length
+    setMarks((before) => new Map([...before].filter(([key]) => !gone.includes(key))))
+    setDropped((before) => before + wrong)
+  }
+
   async function start() {
     const mine = client.current
     if (!mine || lane.current || readOnly) return
@@ -209,6 +224,7 @@ export function useAudit(): AuditState {
     setToday(day)
     tell(null)
     setExcelCode(null)
+    setDropped(0)
     setScan({ month: null, done: all.length - todo.length, total: all.length, leftMs: null })
     /** 기다린 뒤마다 본다: 멈춘 뒤 늦게 온 답은 버린다 */
     const still = <T,>(value: T): T => {
@@ -248,6 +264,8 @@ export function useAudit(): AuditState {
           }
           still(null)
           if (state !== 'done') still(await mine.mark(month, state))
+          // 못 읽은 달은 걸렸는지 모르니 표시를 그대로 둔다
+          if (state !== 'failed') await dropMarks(mine, month, still)
           keepSeen(new Map(now.current.seen).set(month, state))
           setSeenAt(Date.now())
           await refresh()
@@ -349,6 +367,7 @@ export function useAudit(): AuditState {
     lost,
     marks,
     mark,
+    dropped,
     excel: (what) => void excel(what),
     saving,
     excelCode,

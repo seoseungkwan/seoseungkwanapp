@@ -34,11 +34,11 @@ export function createAuditJobs(
     const read = readPurchase(new Uint8Array(bytes), pick, await tables())
     if (!read) throw new Refused('E-AUDIT-FILE')
     if (read.state === 'pick') return read
-    const { from, to, whole, lines, count } = read
+    const { from, to, whole, lines, count, unread } = read
     const next = addPurchase(files, { name, from, to, whole, lines })
     if ('clash' in next) return { state: 'clash', from: next.clash.from, to: next.clash.to }
     files = next.files
-    return { state: 'ok', lines: count, from, to, overlap: next.overlap }
+    return { state: 'ok', lines: count, unread, from, to, overlap: next.overlap }
   }
 
   async function run(request: AuditRequest): Promise<AuditAnswers[keyof AuditAnswers]> {
@@ -48,6 +48,11 @@ export function createAuditJobs(
       const scan = scanMonth(raw, request.visible, await tables(), request.options)
       scans.set(request.month, scan)
       return { visits: scan.visits }
+    }
+    if (request.kind === 'gone') {
+      const scan = scans.get(request.month)
+      const standing = new Set(typeof scan === 'object' ? scan.hits.map(({ row }) => row.key) : [])
+      return request.keys.filter((key) => !standing.has(key))
     }
     if (request.kind === 'view') return auditView(scans, request.months, files, await tables())
     if (request.kind === 'purchase') return purchase(request)

@@ -48,12 +48,13 @@ function fakeClient(onLost: () => void): Fake {
     ),
     purchase: vi.fn(async (file: File): Promise<PurchaseResult> => {
       files.push({ name: file.name, from: '2026-11-01', to: '2026-11-30' })
-      return { state: 'ok', lines: 3, from: '2026-11-01', to: '2026-11-30', overlap: false }
+      return { state: 'ok', lines: 3, unread: 0, from: '2026-11-01', to: '2026-11-30', overlap: false }
     }),
     clearPurchase: vi.fn(async () => {
       files.length = 0
       return null
     }),
+    gone: vi.fn(async () => []),
     clear: vi.fn(async () => null),
     excel: vi.fn(async () => new ArrayBuffer(8)),
     close: vi.fn(() => {
@@ -278,7 +279,7 @@ describe('살펴보기', () => {
     await scanAll(audit)
     mocks.open.mockImplementation(() => {
       const made = makeLane()
-      made.call.mockRejectedValue(new BridgeError(code))
+      made.hello.mockRejectedValue(new BridgeError(code))
       lanes.push(made)
       return made
     })
@@ -315,6 +316,28 @@ describe('표시 · 엑셀 · 산 약', () => {
     expect(audit.current.marks.get(KEY)).toBe('ok')
     act(() => audit.current.mark(KEY, 'ok'))
     expect(audit.current.marks.size).toBe(0)
+  })
+
+  it('AC-15303.4 · AC-15304.1: 다시 살펴본 달에 이제 안 걸리는 줄의 표시는 빠지고, 빠진 잘못 청구 수를 알린다', async () => {
+    const audit = open()
+    await scanAll(audit)
+    const [still, fixed, fine, other] = [KEY, 'IJ-08|가상0002|2026-11-05', 'IJ-08|가상0003|2026-11-06', 'IJ-08|가상0004|2026-10-06']
+    act(() => [still, fixed, other].forEach((key) => audit.current.mark(key, 'wrong')))
+    act(() => audit.current.mark(fine, 'ok'))
+    expect(clients[0].gone).not.toHaveBeenCalled()
+    vi.mocked(clients[0].gone).mockImplementation(async (_, keys) => keys.filter((key) => key === fixed || key === fine))
+    // 10월은 이번에 못 읽었다: 걸렸는지 모르니 표시를 그대로 둔다
+    stream = async (month) => {
+      if (month === '2026-10') throw new BridgeError('E-CLAIM-PARTIAL')
+    }
+    await scanAll(audit)
+    expect(clients[0].gone).toHaveBeenCalledTimes(1)
+    expect(clients[0].gone).toHaveBeenCalledWith('2026-11', [still, fixed, fine])
+    expect([...audit.current.marks.keys()]).toEqual([still, other])
+    expect(audit.current.dropped).toBe(1)
+    stream = async () => undefined
+    await scanAll(audit)
+    expect(audit.current.dropped).toBe(0)
   })
 
   it('AC-15303.5 · AC-15304.3: 살펴본 달과 표시를 넘겨 엑셀을 만들고 그 PC에 받는다', async () => {
@@ -357,7 +380,7 @@ describe('표시 · 엑셀 · 산 약', () => {
     await waitFor(() => expect(audit.current.upload.busy).toBe(false))
     expect(audit.current.upload.notes).toEqual([
       { name: '못읽음.pdf', state: 'bad', code: 'E-AUDIT-FILE' },
-      { name: '가상2.xlsx', state: 'ok', lines: 3, from: '2026-11-01', to: '2026-11-30', overlap: false },
+      { name: '가상2.xlsx', state: 'ok', lines: 3, unread: 0, from: '2026-11-01', to: '2026-11-30', overlap: false },
     ])
     expect(audit.current.purchase?.files.map(({ name }) => name)).toEqual(['가상1.xlsx', '가상2.xlsx'])
     expect(audit.current.code).toBeNull()
@@ -366,7 +389,7 @@ describe('표시 · 엑셀 · 산 약', () => {
   it('AC-15305.2: 칸을 못 찾은 파일은 사람이 고른 칸으로 다시 읽는다', async () => {
     const audit = open()
     const file = new File(['가상'], '가상입고.csv')
-    const asked: PurchaseResult = { state: 'pick', sheet: 0, header: 2, heads: ['가', '나'], found: { name: 0 } }
+    const asked: PurchaseResult = { state: 'pick', unread: 0, sheet: 0, header: 2, heads: ['가', '나'], found: { name: 0 } }
     vi.mocked(clients[0].purchase).mockResolvedValueOnce(asked)
     await act(async () => audit.current.addFiles([file]))
     expect(audit.current.upload.ask).toEqual({ name: '가상입고.csv', result: asked })

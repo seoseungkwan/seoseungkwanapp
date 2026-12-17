@@ -49,6 +49,7 @@ const AUDIT: AuditState = {
   lost: false,
   marks: new Map(),
   mark: vi.fn(),
+  dropped: 0,
   excel: vi.fn(),
   saving: false,
   excelCode: null,

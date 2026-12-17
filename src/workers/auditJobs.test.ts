@@ -62,7 +62,7 @@ describe('실사 대비 Worker가 하는 일', () => {
     const { ask, view } = start()
     await ask(month('good'))
     const rows = [PURCHASE_HEAD, ['2026-10-02', '642306741', '가상호르몬주', '', 5, 0], ['2026-10-31', '642306741', '가상호르몬주', '', 5, 0]]
-    expect(await ask(purchase(buffer(rows)))).toMatchObject({ value: { state: 'ok', lines: 2, from: '2026-10-02', to: '2026-10-31', overlap: false } })
+    expect(await ask(purchase(buffer(rows)))).toMatchObject({ value: { state: 'ok', lines: 2, unread: 0, from: '2026-10-02', to: '2026-10-31', overlap: false } })
     expect(await ask(purchase(new ArrayBuffer(0)))).toMatchObject({ ok: false, code: 'E-AUDIT-FILE' })
     const picked = { sheet: 0, header: 0, cols: { code: 0, qty: 1 }, month: '2026-10' }
     const bare = buffer([['제품코드', '들어온 수'], ['642306741', 30]])
@@ -75,6 +75,16 @@ describe('실사 대비 Worker가 하는 일', () => {
     await ask({ kind: 'purchaseClear' })
     expect((await view()).purchase).toEqual({ files: [], months: [], loose: 0 })
     expect((await view()).groups[0].total).toBe(1)
+  })
+
+  it('AC-15303.4 · AC-15304.3: 다시 읽은 달에 이제 안 걸리는 표시를 골라낸다. 남은 표시는 세부내역 엑셀의 줄과 같다', async () => {
+    const { ask, view } = start()
+    await ask(month('good'))
+    const { key } = (await view()).groups[0].rows[0]
+    const stale = key.replace('900002', '900009')
+    expect(await ask({ kind: 'gone', month: '2026-10', keys: [key, stale] })).toMatchObject({ value: [stale] })
+    await ask({ kind: 'mark', month: '2026-10', state: 'empty' })
+    expect(await ask({ kind: 'gone', month: '2026-10', keys: [key] })).toMatchObject({ value: [key] })
   })
 
   it('AC-15303.5 · AC-15304.3 · AC-15305.6: 엑셀 셋을 만들고, 비우면 메모리에서 사라진다', async () => {

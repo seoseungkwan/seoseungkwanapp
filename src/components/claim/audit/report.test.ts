@@ -43,6 +43,13 @@ describe('요약 글', () => {
     expect(Object.values(summary).join(' ')).not.toMatch(/문제가? 없|안전|괜찮/)
   })
 
+  it('AC-15303.6: 한 달도 못 읽었으면 아직 모른다고 적는다. 진료가 없던 달만 있으면 찾지 못한 것이다', () => {
+    const zero = [group('IJ-08', {})]
+    expect(summaryOf(view(zero, { '2026-12': 'failed', '2026-11': 'empty' }), TODAY)).toMatchObject({ unknown: true, head: '읽은 달이 없어 아직 알 수 없어요' })
+    expect(summaryOf(view(zero, { '2026-12': 'empty' }), TODAY).unknown).toBe(false)
+    expect(summaryOf(view(zero, { '2026-12': 'done', '2026-11': 'failed' }), TODAY).unknown).toBe(false)
+  })
+
   it('AC-15303.1: 자율점검 일곱은 쉬운 이름으로, 나머지는 규칙표의 이름 그대로 보인다', () => {
     for (const ruleId of ['IJ-08', 'LA-25', 'IJ-18', 'LA-21', 'VF-01', 'IJ-10', 'LA-27']) expect(titleOf(group(ruleId, {}))).not.toContain('규칙표 이름')
     expect(titleOf(group('US-01', {}))).toBe('규칙표 이름 US-01')

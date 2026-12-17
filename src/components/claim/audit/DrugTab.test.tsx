@@ -47,6 +47,7 @@ function state(more: Partial<AuditState> = {}): AuditState {
     lost: false,
     marks: new Map(),
     mark: vi.fn(),
+    dropped: 0,
     excel: vi.fn(),
     saving: false,
     excelCode: null,
@@ -129,7 +130,7 @@ describe('주사약 맞추기', () => {
             busy: false,
             ask: null,
             notes: [
-              { name: '가상1.xlsx', state: 'ok', lines: 12, from: '2026-10-01', to: '2026-11-30', overlap: true },
+              { name: '가상1.xlsx', state: 'ok', lines: 12, unread: 3, from: '2026-10-01', to: '2026-11-30', overlap: true },
               { name: '가상2.xlsx', state: 'clash', from: '2026-11-01', to: '2026-11-15' },
             ],
           },
@@ -139,6 +140,7 @@ describe('주사약 맞추기', () => {
     expect(screen.getByText(/가상1\.xlsx.*나중에 올린 이 파일만/)).toBeTruthy()
     expect(screen.getByText(/그 기간에 산 약을 한 번에 받아 올려 주세요/)).toBeTruthy()
     expect(screen.getByText(/가상2\.xlsx.*받지 않았어요/)).toBeTruthy()
+    expect(screen.getByText(/가상1\.xlsx.*날짜나 수량을 못 읽은 3줄은 더하지 않았어요/)).toBeTruthy()
   })
 
   it('AC-15305.2: 끌어다 놓은 엑셀을 올리고, 못 여는 파일은 까닭을 보인다. 이을 약을 못 찾은 줄 수를 알린다', () => {
@@ -152,12 +154,12 @@ describe('주사약 맞추기', () => {
     expect(audit.addFiles).toHaveBeenCalledWith([file])
     expect(screen.getByText(/못읽음\.pdf.*산 약 엑셀을 읽지 못했어요/)).toBeTruthy()
     expect(screen.getByText(/가상입고\.xlsx/)).toBeTruthy()
-    expect(screen.getByText(/이름만 있고 이을 약을 못 찾은 줄 4개/)).toBeTruthy()
+    expect(screen.getByText(/약 표에 없어 잇지 못한 줄 4개/)).toBeTruthy()
   })
 
   it('AC-15305.2: 칸을 못 찾으면 사람이 고른다. 날짜 칸이 없으면 그 파일의 달을 골라야 읽는다', async () => {
     const user = userEvent.setup()
-    const result: UploadAsk['result'] = { state: 'pick', sheet: 1, header: 3, heads: ['품명', '들어온 수', ''], found: { name: 0 } }
+    const result: UploadAsk['result'] = { state: 'pick', unread: 0, sheet: 1, header: 3, heads: ['품명', '들어온 수', ''], found: { name: 0 } }
     const audit = state({ view: null, left: SIX, upload: { busy: false, notes: [], ask: { name: '가상입고.csv', result } } })
     render(<DrugTab audit={audit} />)
     const form = within(screen.getByRole('region', { name: '칸 고르기' }))
@@ -175,6 +177,14 @@ describe('주사약 맞추기', () => {
     expect(audit.choose).toHaveBeenLastCalledWith({ sheet: 1, header: 3, cols: { name: 0, qty: 1, date: 2 } })
     await user.click(form.getByRole('button', { name: '이 파일 빼기' }))
     expect(audit.skip).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-15305.2: 칸은 찾았는데 읽은 줄이 없으면, 칸 이름이 아니라 날짜 · 수량을 못 읽었다고 적고 달을 고르게 한다', () => {
+    const result: UploadAsk['result'] = { state: 'pick', unread: 7, sheet: 0, header: 0, heads: ['일자', '코드', '수량'], found: { date: 0, code: 1, qty: 2 } }
+    render(<DrugTab audit={state({ upload: { busy: false, notes: [], ask: { name: '가상입고.xlsx', result } } })} />)
+    const form = screen.getByRole('region', { name: '칸 고르기' })
+    expect(form.textContent).toMatch(/날짜나 수량을 읽을 수 있는 줄이 없어요/)
+    expect(form.textContent).not.toMatch(/칸 이름이 달라/)
   })
 
   it('AC-15305.6: 견준 표가 있으면 [엑셀 받기]로 받는다', async () => {
