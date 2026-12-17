@@ -42,6 +42,10 @@ export const SCREENS: Record<DemoPath, () => Promise<Draw>> = {
     const { SamScreen } = await import('@/components/claim/sam/SamScreen')
     return () => <SamScreen />
   },
+  '/claim/audit': async () => {
+    const { AuditScreen } = await import('@/components/claim/audit/AuditScreen')
+    return () => <AuditScreen />
+  },
   '/claim/setup': async () => {
     const { SetupScreen } = await import('@/components/claim/setup/SetupScreen')
     return ({ search }) => <SetupScreen clinicName={DEMO_HOSPITAL.name} returnTo={search.next === 'dashboard' ? '/dashboard' : undefined} />

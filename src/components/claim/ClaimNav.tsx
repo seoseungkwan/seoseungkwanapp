@@ -1,12 +1,14 @@
 import Link from 'next/link'
 
-// 청구 탭 안쪽 메뉴(specs/sam-check AC-13005.1): 청구메모(비트 PC에서 점검 · 메모 입력) · SAM점검(청구 파일 점검, 도우미 없이 됨).
+// 청구 탭 안쪽 메뉴(specs/sam-check AC-13005.1 · specs/audit-ready AC-15301.1): 청구메모(비트 PC에서 점검 · 메모 입력) · SAM점검(청구 파일 점검, 도우미 없이 됨) ·
+// 실사 대비(여러 달을 비트에서 읽어 위험한 곳 찾기, 서류 · 통보 · 사례는 도우미 없이 됨).
 // 모양은 관리자 · 설정 화면 안쪽 메뉴(AdminNav · SettingsPage)와 같다. 페이지 이동 링크라 aria-current. 폰 전용 모양은 없다(사용자 규칙 2026-11-21)
-export type ClaimPath = '/claim' | '/claim/sam'
+export type ClaimPath = '/claim' | '/claim/sam' | '/claim/audit'
 
 const LINKS: readonly { href: ClaimPath; label: string }[] = [
   { href: '/claim', label: '청구메모' },
   { href: '/claim/sam', label: 'SAM점검' },
+  { href: '/claim/audit', label: '실사 대비' },
 ]
 
 const base =

@@ -168,5 +168,18 @@ export function clinicTables(w: DemoWorld): Record<string, Row[]> {
         updated_at: at(addDays(w.today, -24), 14, 20),
       },
     ],
+    // 실사 대비: 챙겨 둔 서류 셋. 통보는 받은 적이 없다
+    audit_prep: [
+      {
+        docs: {
+          chart: { ok: true, place: '비트 · 엑스레이 프로그램', day: addDays(w.today, -9) },
+          receipt: { ok: true, place: '원무과 캐비닛 2번', day: addDays(w.today, -9) },
+          purchase: { ok: false, place: '거래명세서 파일철', day: addDays(w.today, -9) },
+          device: { ok: true, place: '원무과 컴퓨터 장비 폴더', day: addDays(w.today, -8) },
+        },
+        notice: {},
+        updated_at: at(addDays(w.today, -8), 11, 5),
+      },
+    ],
   }
 }

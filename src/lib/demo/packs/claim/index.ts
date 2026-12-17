@@ -5,7 +5,7 @@ import { claimDates, claimMemos, claimMonth } from './month'
 import { samLatest } from './sam'
 import { workTables } from './work'
 
-// 체험 자료 묶음: 청구 · 점검 · SAM점검(specs/demo design.md 5절). 진짜 청구 Worker와 SAM점검 Worker가 여기서 준 원본을 계산한다.
+// 체험 자료 묶음: 청구 · 점검 · SAM점검 · 실사 대비(specs/demo design.md 5절). 진짜 청구 Worker와 SAM점검 Worker가 여기서 준 원본을 계산한다.
 // 고시로 바뀐 규칙 판(rule_changes)은 고시 · 공지 묶음(office)의 것이라 여기 없다. 비트에 넣기(bit.input)는 도우미 흉내가 늘 거절한다
 
 const ONE_ROW = { key: ['hospital_id'] }
@@ -31,6 +31,7 @@ export const pack: DemoPack = {
     claim_memo_auto: { ...ONE_ROW, defaults: () => ({ auto_on: true, origin: {}, changes: [], blocked: [], pending: [], asks: [], last_eval: null, months: {} }) },
     claim_memo_books: ONE_ROW,
     sam_check_settings: { ...ONE_ROW, defaults: () => ({ pairs: [], cuts: [] }) },
+    audit_prep: { ...ONE_ROW, defaults: () => ({ docs: {}, notice: {} }) },
   },
   bit: {
     'claim.dates': (args, _db, w) => claimDates(args, w),

@@ -22,6 +22,7 @@ const APP_PATHS = [
   '/stats',
   '/claim',
   '/claim/sam',
+  '/claim/audit',
   '/claim/setup',
   '/notices/week',
   '/patients',

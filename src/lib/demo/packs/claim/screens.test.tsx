@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { AuditScreen } from '@/components/claim/audit/AuditScreen'
 import { SamScreen } from '@/components/claim/sam/SamScreen'
 import { ClaimEntry } from '@/components/claim/setup/ClaimEntry'
 import { DemoContext } from '@/components/demo/useDemo'
@@ -147,6 +148,31 @@ describe('AC-14005.1 SAM점검 화면', () => {
     await waitFor(() => expect(document.body.textContent).toContain('MM052'), SLOW)
     noTrouble()
   }, 120_000)
+})
+
+describe('AC-15301.2 실사 대비 화면', () => {
+  it('AC-15301.2: 지어낸 여섯 달을 진짜 Worker로 살펴보고, 주사약이 나오고, 서류 체크가 남는다', async () => {
+    show(<AuditScreen />)
+    await press('비트에서 살펴보기')
+    await screen.findByRole('button', { name: '다시 살펴보기' }, { timeout: 180_000 })
+    noTrouble()
+    expect(document.body.textContent).not.toMatch(/못 읽은 달|진료 없음:/)
+    expect(screen.getAllByText(/^\d+건$/).length).toBeGreaterThan(0)
+
+    await press('주사약 맞추기', screen.getByRole('group', { name: '실사 대비 안 메뉴' }))
+    expect(screen.getByRole('region', { name: '산 것과 청구한 것' }).textContent).toContain('리도카인')
+    noTrouble()
+
+    await press('서류 챙기기')
+    const ready = async () => {
+      const { data } = await supabaseBrowser().from('audit_prep').select('docs').single()
+      return Object.values(data!.docs as Record<string, { ok: boolean }>).filter(({ ok }) => ok).length
+    }
+    const before = await ready()
+    await userEvent.click(screen.getAllByRole<HTMLInputElement>('checkbox', { name: /챙김$/ }).find((box) => !box.checked)!)
+    await waitFor(async () => expect(await ready()).toBe(before + 1), SLOW)
+    noTrouble()
+  }, 240_000)
 })
 
 describe('AC-14005.1 청구 설정 화면', () => {

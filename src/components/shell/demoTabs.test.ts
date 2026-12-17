@@ -57,6 +57,7 @@ describe('AC-14009.5 숨길 탭', () => {
     ['/claim/setup', '/settings', true],
     ['/claim/setup', '/claim', false],
     ['/claim/sam', '/claim', true],
+    ['/claim/audit', '/claim', true],
     ['/kakao', '/kakao', true],
     ['/stats', '/claim', false],
     ['/statsx', '/stats', false],
