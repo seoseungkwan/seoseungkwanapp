@@ -13,5 +13,5 @@
 - REQ: REQ-15503, REQ-15504
 - AC: AC-15503.3, AC-15504.1, AC-15504.2, AC-15504.3, AC-15504.4, AC-15504.5, AC-15504.6
 - Files: src/components/patients/**, src/lib/demo/**, src/components/demo/**, docs/mockups/fu-missed/**, docs/**
-- Tests: src/components/patients/PlanPeople.test.tsx, src/components/patients/PlanCountTool.test.tsx
+- Tests: src/components/patients/PlanPeople.test.tsx, src/components/patients/PlanCountTool.test.tsx, src/components/patients/planCount.test.ts
 - TDD: required

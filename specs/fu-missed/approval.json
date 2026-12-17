@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "fu-missed",
-  "approved_at": "2026-12-17T14:02:22Z",
+  "approved_at": "2026-12-17T15:20:10Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "cbd4aa7e5cf6cef2670bb04ada398a0c781ffa48722091969c2b506c6badd695",
+  "spec_sha256": "8efbcd59be4959794af57aeed7ce8b1d559414e71fe8df3efdb11f0df7973ec7",
   "scope": [
     "docs/**",
     "docs/mockups/fu-missed/**",
@@ -12,6 +12,7 @@
     "src/components/patients/**",
     "src/components/patients/PlanCountTool.test.tsx",
     "src/components/patients/PlanPeople.test.tsx",
+    "src/components/patients/planCount.test.ts",
     "src/lib/demo/**",
     "src/lib/patients/expect.test.ts",
     "src/lib/patients/expect.ts",
