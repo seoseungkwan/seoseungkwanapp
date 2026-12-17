@@ -99,6 +99,9 @@ export function SamFolder({ sam, view }: { sam: Sam; view: SamFolderView }) {
   )
 }
 
+// 송신 프로그램은 청구 파일을 받자마자 잠그고 원본을 지운다. 다시 만들어도 또 잠기므로 그 프로그램의 푸는 메뉴를 알린다(AC-13007.6)
+const LOCKED = '잠긴 파일이라 읽을 수 없어요. 심평원 송신 프로그램에서 관리 → 청구파일암호화관리 → 검색 → 복호화를 차례로 누른 뒤 [다시 찾기]를 눌러 주세요.'
+
 function GroupRows({ group, picked, off, onToggle }: { group: FolderGroup; picked: ReadonlySet<string>; off: boolean; onToggle(id: string): void }) {
   const [all, setAll] = useState(group.place === 'new')
   const rows = all ? group.rows : group.rows.slice(0, SHOWN)
@@ -134,7 +137,7 @@ function GroupRows({ group, picked, off, onToggle }: { group: FolderGroup; picke
             <td className={ds.table.td}>{month}</td>
             <td className={ds.table.td}>{claims}</td>
             <td className={ds.table.td}>{made}</td>
-            <td className={ds.table.td}>{file ? group.status : '잠긴 파일만 남아 있어 읽을 수 없어요. 청구 프로그램에서 다시 만들어 주세요.'}</td>
+            <td className={ds.table.td}>{file ? group.status : LOCKED}</td>
           </tr>
         )
       })}
