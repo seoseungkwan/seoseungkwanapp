@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { Icon } from '@/components/common/Icon'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
+import { peopleMonths } from '@/lib/patients/expect'
 import { josa } from '@/lib/calendar/josa'
 import type { PlanCounts } from '@/types/patients'
 import { PlanCalendar } from './PlanCalendar'
 import {
   deltaText,
   jumpsOf,
+  longName,
   monthsOf,
   openDay,
   pickA,
@@ -27,12 +29,15 @@ import {
   type PlanSum,
 } from './planCount'
 import { PlanPairs } from './PlanPairs'
+import { PlanPeople, type NamesLink } from './PlanPeople'
 import { PlanPicker, SIDE_WORD, Swatch, UNIT_WORD } from './PlanPicker'
+import { Segment } from './PlanSegment'
 import { SMALL_TEXT_BUTTON } from './ReservationTool'
 
 // 예정 인원 도구(spec plan-count REQ-14907, 시안 docs/mockups/plan-count ?s=day · week · month). 차트에 적힌 확실한 예정으로 날마다 몇 분이 오실지 본다.
 // 환자 값은 오지 않는다: 자료는 날마다의 수(PlanCounts)뿐이고, 보려는 달을 want로 알리면 훅이 모자란 기록을 읽어 months를 채운다.
 // 읽지 않은 달은 0이 아니라 '–'다. 먼저 온 쪽을 먼저 그린다. 오늘은 counts.today만 쓴다.
+// 이름 명단(spec fu-missed)은 PlanPeople이 Worker에 따로 물어 그린다. 숫자 아래에서 [이름 명단]과 [달력 · 견주기]를 하나씩 보인다.
 // 날짜 셈 · 이름은 planCount.ts, 날짜 고르기는 PlanPicker, 달력은 PlanCalendar, 견주기는 PlanPairs다
 
 /** 도구 머리 글(시안 .sh). 잇는 쪽이 읽는 중 · 오류 자리의 머리에도 같은 글을 쓴다 */
@@ -44,53 +49,30 @@ const READING = '비트에서 지난 기록을 읽는 중이에요'
 const FAILED = '이 기간을 다 읽지 못했어요.'
 const UNKNOWN = '–'
 
+const PANES = [
+  ['names', '이름 명단'],
+  ['calendar', '달력 · 견주기'],
+] as const
+type Pane = (typeof PANES)[number][0]
+
 const PICK_ROW = 'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2'
 const PICK_NAME = 'w-15 whitespace-nowrap text-small font-semibold text-ink'
-const SEG_BUTTON =
-  'h-7.5 cursor-pointer whitespace-nowrap border-l border-line-strong px-3 text-small first:border-l-0 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 // 좁은 창에서는 이 칸만 옆으로 밀린다. 4px은 초점 고리가 잘리지 않게
 const SCROLL = '-mx-1 -mb-1 min-w-0 overflow-x-auto p-1'
 
-type SegmentProps<T extends string> = {
-  label: string
-  options: readonly (readonly [T, string])[]
-  value: T | null
-  /** 누를 수 없는 것(한도 밖) */
-  off?(option: T): boolean
-  onPick(option: T): void
-}
-function Segment<T extends string>({ label, options, value, off, onPick }: SegmentProps<T>) {
-  return (
-    <span role="group" aria-label={label} className="inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface">
-      {options.map(([option, text]) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={option === value}
-          disabled={off?.(option)}
-          onClick={() => onPick(option)}
-          className={`${SEG_BUTTON} ${option === value ? 'bg-accent-soft font-semibold text-accent-strong' : 'font-medium text-ink-2 not-disabled:hover:bg-canvas'}`}
-        >
-          {text}
-        </button>
-      ))}
-    </span>
-  )
-}
-
-/** 큰 숫자 하나: 보는 쪽 수 · 차이 · 비교할 쪽 수. 모르는 쪽은 –이고 차이는 둘 다 알 때만 있다 */
-function Figure({ name, swatch, a, b, base }: { name: string; swatch?: 'visit' | 'inject'; a: number | null; b: number | null; base: string }) {
+/** 큰 숫자 하나: 보는 쪽 수 · 차이 · 비교할 쪽 수. 모르는 쪽은 –이고 차이는 둘 다 알 때만 있다. base가 없으면 견주지 않는다(아직 안 끝난 오늘) */
+function Figure({ name, swatch, a, b, base, alert = false }: { name: string; swatch?: 'visit' | 'inject'; a: number | null; b: number | null; base?: string; alert?: boolean }) {
   return (
     <div className="min-w-0 border-l border-line px-6 first:border-l-0 first:pl-0">
       <dt className="flex items-center gap-1.5 text-small font-medium text-ink-2">
         {swatch !== undefined && <Swatch of={swatch} />}
         {name}
       </dt>
-      <dd className="mt-0.5 whitespace-nowrap text-metric font-semibold text-ink">
+      <dd className={`mt-0.5 whitespace-nowrap text-metric font-semibold ${alert && a !== null && a > 0 ? 'text-negative' : 'text-ink'}`}>
         {a === null ? UNKNOWN : formatCount(a)}
         {a !== null && <span className="ml-0.5 text-body font-medium text-ink-2">명</span>}
       </dd>
-      <dd className="mt-0.5 whitespace-nowrap text-small text-muted">
+      {base !== undefined && <dd className="mt-0.5 whitespace-nowrap text-small text-muted">
         {a !== null && b !== null && (
           <b className="mr-1.5 font-semibold text-ink">
             {deltaText(a, b)}
@@ -98,7 +80,7 @@ function Figure({ name, swatch, a, b, base }: { name: string; swatch?: 'visit' |
           </b>
         )}
         {base} {b === null ? UNKNOWN : `${formatCount(b)}명`}
-      </dd>
+      </dd>}
     </div>
   )
 }
@@ -117,6 +99,7 @@ export function PlanCountTool({
   labels,
   recallOff = false,
   head,
+  names,
   onList,
 }: {
   counts: PlanCounts
@@ -126,11 +109,14 @@ export function PlanCountTool({
   recallOff?: boolean
   /** 도구 머리. 주지 않으면 PLAN_HEAD를 그린다 */
   head?: ReactNode
+  /** 이름 명단이 Worker에 묻고 연락함을 저장하는 길 */
+  names: NamesLink
   /** [명단 보기]: F/U 명단을 그 기간으로 연다 */
   onList(from: string, to: string): void
 }) {
   const { today, months, reading, error } = counts
   const [pick, setPick] = useState<PlanPick>(() => startPick('day', today))
+  const [pane, setPane] = useState<Pane>('names')
   const { unit, a, b } = pick
   const spanA = spanOf(unit, a)
   const spanB = spanOf(unit, b)
@@ -140,7 +126,9 @@ export function PlanCountTool({
 
   // 보려는 달이 바뀔 때만 알린다. want가 그림마다 새 함수여도 다시 부르지 않는다
   const wanted = monthsOf(pick)
-  const asked = wanted.join()
+  // 이름 명단은 늦게 오셨는지 보려고 그 뒤 몇 달을 더 쓴다. 숫자가 먼저 나오게 맨 뒤에 붙인다
+  const nameMonths = peopleMonths(spanA.from, spanA.to, today)
+  const asked = [...new Set([...wanted, ...nameMonths])].join()
   const want = useRef(counts.want)
   useEffect(() => {
     want.current = counts.want
@@ -150,6 +138,11 @@ export function PlanCountTool({
   }, [asked])
   // 지금 보는 달이 다 왔으면 읽는 중 · 오류 글이 없다(앞서 보던 기간의 것일 수 있다)
   const missing = wanted.some((month) => !months.has(month))
+
+  // 지난 날이 들었으면 오신 분 · 안 오신 분이 있다. 오늘 하루만이면 아직 안 끝나 견주지 않는다(spec fu-missed AC-15504.2)
+  const begun = compareYmd(spanA.from, today) <= 0
+  const todayOnly = spanA.from === today && spanA.to === today
+  const pastB = compareYmd(spanB.from, today) < 0 ? sumB : null
 
   const tomorrow = addDays(today, 1)
   const ahead = compareYmd(spanA.to, tomorrow) > 0 || compareYmd(spanB.to, tomorrow) > 0
@@ -171,7 +164,7 @@ export function PlanCountTool({
           <Segment label="얼마씩 볼까요" options={PLAN_UNITS} value={unit} onPick={(next) => setPick(startPick(next, today))} />
           <PlanPicker key={unit} side="a" pick={pick} today={today} months={months} onPick={(day) => setPick(pickA(pick, day, today))} />
           {jumpsOf(unit, today).map(([name, day]) => (
-            <button key={name} type="button" className={SMALL_TEXT_BUTTON} onClick={() => setPick(pickA(pick, day, today))}>
+            <button key={name} type="button" aria-label={name === '지난주' || name === '지난달' ? `${name} 보기` : undefined} className={SMALL_TEXT_BUTTON} onClick={() => setPick(pickA(pick, day, today))}>
               {name}
             </button>
           ))}
@@ -209,10 +202,20 @@ export function PlanCountTool({
       )}
 
       <div className={`mt-4 ${SCROLL}`}>
-        <dl className="grid min-w-150 grid-cols-3">
+        <dl className={`grid ${begun ? 'min-w-220 grid-cols-5' : 'min-w-150 grid-cols-3'}`}>
           <Figure name="오실 분" a={sumA && sumA.visit + sumA.inject} b={sumB && sumB.visit + sumB.inject} base={base} />
           <Figure name="진료" swatch="visit" a={sumA && sumA.visit} b={sumB && sumB.visit} base={base} />
           <Figure name="주사" swatch="inject" a={sumA && sumA.inject} b={sumB && sumB.inject} base={base} />
+          {begun && <Figure name="오신 분" a={sumA && sumA.came} b={pastB && pastB.came} base={todayOnly ? undefined : base} />}
+          {begun && (
+            <Figure
+              name={todayOnly ? '아직 안 오신 분' : '안 오신 분'}
+              a={sumA && (todayOnly ? sumA.visit + sumA.inject - sumA.came : sumA.missed)}
+              b={pastB && pastB.missed}
+              base={todayOnly ? undefined : base}
+              alert={!todayOnly}
+            />
+          )}
         </dl>
       </div>
 
@@ -226,7 +229,22 @@ export function PlanCountTool({
         {unit !== 'day' && <p>날마다 센 수를 더했어요. 두 번 오실 분은 2명으로 세요.</p>}
       </div>
 
-      <div className={`mt-6 ${SCROLL}`}>
+      <div className="mt-6">
+        <Segment<Pane> label="무엇을 볼까요" options={PANES} value={pane} onPick={setPane} />
+      </div>
+
+      <div hidden={pane !== 'names'}>
+        <PlanPeople
+          span={spanA}
+          name={longName(unit, a, today)}
+          today={today}
+          ready={nameMonths.every((month) => months.has(month))}
+          error={error}
+          retry={counts.retry}
+          link={names}
+        />
+      </div>
+      <div hidden={pane !== 'calendar'} className={`mt-4 ${SCROLL}`}>
         <div className="grid min-w-220 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-8">
           <PlanCalendar pick={pick} today={today} months={months} onDay={(day) => setPick(openDay(pick, day, today))} onTurn={(month) => setPick(turnCal(pick, month))} />
           <PlanPairs pick={pick} today={today} months={months} onList={onList} />

@@ -19,10 +19,13 @@ const visitsOf = (patients: Record<string, Visit[]>): ChartVisit[] => {
 }
 
 type Dues = { chart: string; due: string }[]
-const month = (visits: ChartVisit[], of: string, { today = TODAY, dues = [] as Dues, words = CHART_WORDS_DEFAULT } = {}) =>
-  expectMonth({ visits, dues, month: of, today, words })
+// 오신 분 · 안 오신 분 수는 expectPeople.test.ts가 본다(여기서는 0으로 둔다)
+const month = (visits: ChartVisit[], of: string, { today = TODAY, dues = [] as Dues, words = CHART_WORDS_DEFAULT } = {}) => {
+  const counted = expectMonth({ visits, dues, month: of, today, words })
+  return { ...counted, days: counted.days.map((one) => ({ ...one, came: 0, missed: 0 })) }
+}
 const days = (patients: Record<string, Visit[]>, of = '2026-12', options = {}) => month(visitsOf(patients), of, options).days
-const day = (date: string, over: Partial<DayExpect>): DayExpect => ({ day: date, visit: 0, inject: 0, therapy: 0, due: 0, ...over })
+const day = (date: string, over: Partial<DayExpect>): DayExpect => ({ day: date, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...over })
 const total = (one: DayExpect) => one.visit + one.inject + one.therapy
 
 // 씨앗이 같으면 늘 같은 차례

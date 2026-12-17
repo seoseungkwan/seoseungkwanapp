@@ -1032,7 +1032,7 @@ describe('usePatientsWorker: 명단을 보인 뒤 더 읽기 (spec plan-count RE
   const P2 = { from: '2026-08-03', to: '2026-09-02' }
   const P3 = { from: '2026-07-03', to: '2026-08-02' }
   const VIEWS = { type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} } as const
-  const DAY = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0 }
+  const DAY = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }
   const pieces = (t: ReturnType<typeof setup>) => t.bridge.calls.filter((c) => c.cmd === 'contact.targets').map((c) => c.args)
   const last = (t: ReturnType<typeof setup>) => t.worker.posted.at(-1)!
 

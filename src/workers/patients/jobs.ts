@@ -1,6 +1,7 @@
 import { addDays, compareYmd, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isRecord } from '@/lib/bridge/protocol'
 import { baseDate, passFilters, pasteRows, phoneColumn, phoneOf, preparePhones, prepareSchedule, scheduleRows, undecidedRows, visitKind } from '@/lib/patients/followup'
+import { expectPeople } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, type ChartWords } from '@/lib/patients/injections'
 import { pickOrders } from '@/lib/patients/nextOrder'
 import { lapsedPaste, lapsedView } from '@/lib/patients/lapsed'
@@ -22,6 +23,7 @@ import type {
   LapsedListView,
   LapsedRow,
   PatientsRange,
+  PlanPerson,
   PreparedSchedule,
   RecallFilters,
   RecallHistory,
@@ -206,6 +208,14 @@ function gcalDayOf(inner: string): string | null {
 // 리비짓에 넣음(v|, AC-9606.8): 안쪽이 f|면 F/U 보기 모양의 줄·날짜 미정 줄에, r|면 정기 주사 보기 모양의 줄에 있어야 남는다.
 // 안쪽이 g|(구글 예약 명단, spec revisit-gcal AC-9007.4)면 그 예약 날이 오늘−31일보다 앞일 때만 지운다(날짜 모양이 아니거나 오늘을 모르면 그대로).
 // 그 종류의 보기 모양이 없거나 안쪽이 f|·r|·g|가 아니면 그대로
+// 예정 인원의 이름 명단은 F/U 명단에 없는 지난 예정(뒤에 오신 분, 오래전에 적은 것)도 표시한다(spec fu-missed AC-15503.2).
+// 그래서 예정 날이 오늘−92일부터 어제까지인 f| 표시는 보기 모양에 없어도 남긴다
+const PLAN_MARK_DAYS = 92
+function isRecentPlan(key: string, today: string): boolean {
+  const day = key.startsWith('f|') ? key.slice(key.lastIndexOf('|') + 1) : ''
+  return isYmd(day) && isYmd(today) && day < today && day >= addDays(today, -PLAN_MARK_DAYS)
+}
+
 export function pruneMarks(
   marks: Marks,
   views: { followup: FollowupView | null; recall: RecallView | null; lapsed?: Pick<LapsedData, 'rows'> | null },
@@ -241,7 +251,7 @@ export function pruneMarks(
       continue
     }
     const view = key.startsWith('f|') ? views.followup : key.startsWith('r|') ? views.recall : null
-    if (!view || shown.has(key)) kept[key] = marks[key]
+    if (!view || shown.has(key) || isRecentPlan(key, today)) kept[key] = marks[key]
   }
   return kept
 }
@@ -287,6 +297,16 @@ export function joinPhones(recent: ContactVisits, past: readonly ContactVisits[]
   const phones = newTable()
   for (const { map } of [...past.map((part) => part.phones), recent.phones]) for (const chart of Object.keys(map)) if (map[chart]) phones[chart] = map[chart]
   return phones
+}
+
+/** 예정 인원의 이름 명단 줄(spec fu-missed AC-15502.2): 전화 · F/U와 같은 줄 열쇠 · 연락함을 붙인다 */
+export function planPeople(parts: readonly ContactVisits[], range: PatientsRange, marks: Marks, today: string, words: ChartWords): PlanPerson[] {
+  const phones = newTable()
+  for (const { phones: book } of parts) for (const chart of Object.keys(book.map)) if (book.map[chart]) phones[chart] = book.map[chart]
+  return expectPeople({ visits: joinVisits(parts), ...range, today, words }).map(({ visitNo, ...person }) => {
+    const key = markKey({ kind: 'f', visitNo, chart: person.chart, next: person.day })
+    return { key, ...person, phone: phoneOf(phones, person.chart), contacted: hasMark(marks, key) }
+  })
 }
 
 export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, today: string, words: ChartWords = CHART_WORDS_DEFAULT): FollowupView {

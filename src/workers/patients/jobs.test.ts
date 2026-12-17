@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
+import { addDays } from '@/lib/analytics/dates'
 import { readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS, type RecallHistory, type RecallRecord } from '@/lib/patients/recall'
 import { readReservations } from '@/lib/patients/reservations'
@@ -749,7 +750,7 @@ describe('pruneMarks', () => {
   const rc = rcView([rcRow({ key: keyR, due: '2025-04-10' })])
 
   it('AC-604.6 보기 모양에 열쇠가 있는 표시만 남기고 열쇠가 바뀐 표시는 뺀다', () => {
-    const marks = { [keyF]: TODAY, [keyR]: TODAY, 'f|V0|900001|2026-10-01': TODAY, 'r|vitamin-d|900001|2024-01-01': TODAY }
+    const marks = { [keyF]: TODAY, [keyR]: TODAY, 'f|V0|900001|2026-07-01': TODAY, 'r|vitamin-d|900001|2024-01-01': TODAY }
     expect(pruneMarks(marks, { followup: fu, recall: rc }, TODAY)).toEqual({ [keyF]: TODAY, [keyR]: TODAY })
   })
 
@@ -759,13 +760,19 @@ describe('pruneMarks', () => {
   })
 
   it('AC-604.6 정기 주사 보기 모양이 없으면 정기 주사 표시는 그대로, F/U는 정리한다', () => {
-    const marks = { [keyF]: TODAY, 'f|V0|900001|2026-10-01': TODAY, 'r|vitamin-d|900009|2020-01-01': '2020-01-01' }
+    const marks = { [keyF]: TODAY, 'f|V0|900001|2026-07-01': TODAY, 'r|vitamin-d|900009|2020-01-01': '2020-01-01' }
     expect(pruneMarks(marks, { followup: fu, recall: null }, TODAY)).toEqual({ [keyF]: TODAY, 'r|vitamin-d|900009|2020-01-01': '2020-01-01' })
   })
 
   it('AC-604.6 F/U 보기 모양이 없으면 F/U 표시는 그대로, 정기 주사는 정리한다', () => {
-    const marks = { 'f|V0|900001|2026-10-01': TODAY, [keyR]: TODAY, 'r|vitamin-d|900009|2020-01-01': '2020-01-01' }
-    expect(pruneMarks(marks, { followup: null, recall: rc }, TODAY)).toEqual({ 'f|V0|900001|2026-10-01': TODAY, [keyR]: TODAY })
+    const marks = { 'f|V0|900001|2026-07-01': TODAY, [keyR]: TODAY, 'r|vitamin-d|900009|2020-01-01': '2020-01-01' }
+    expect(pruneMarks(marks, { followup: null, recall: rc }, TODAY)).toEqual({ 'f|V0|900001|2026-07-01': TODAY, [keyR]: TODAY })
+  })
+
+  it('AC-15503.2 예정 날이 오늘−92일부터 어제까지인 F/U 표시는 보기 모양에 없어도 남는다(예정 인원의 안 오신 분). 앞날 · 오늘은 지금처럼 뺀다', () => {
+    const day = (n: number) => `f|V0|900001|${addDays(TODAY, n)}`
+    const marks = { [keyF]: TODAY, [day(-1)]: TODAY, [day(-92)]: TODAY, [day(-93)]: TODAY, [day(0)]: TODAY, [day(5)]: TODAY }
+    expect(pruneMarks(marks, { followup: fu, recall: null }, TODAY)).toEqual({ [keyF]: TODAY, [day(-1)]: TODAY, [day(-92)]: TODAY })
   })
 
   it('AC-604.6 둘 다 없으면 모두 그대로', () => {
@@ -869,10 +876,10 @@ describe('pruneMarks: 예약·장기 미방문 표시 (AC-2806.4)', () => {
     const keyF = 'f|V1|900001|2026-11-03'
     const keyR = 'r|vitamin-d|900001|2025-04-10'
     const views = { followup: fuView([fuRow({ key: keyF })]), recall: rcView([rcRow({ key: keyR, due: '2025-04-10' })]), lapsed: LAP }
-    const marks = { [keyF]: BIT_TODAY, [keyR]: BIT_TODAY, 'f|V0|900001|2026-10-01': BIT_TODAY, 'r|vitamin-d|900001|2024-01-01': BIT_TODAY, [S1]: BIT_TODAY, [L1]: BIT_TODAY }
+    const marks = { [keyF]: BIT_TODAY, [keyR]: BIT_TODAY, 'f|V0|900001|2026-07-01': BIT_TODAY, 'r|vitamin-d|900001|2024-01-01': BIT_TODAY, [S1]: BIT_TODAY, [L1]: BIT_TODAY }
     expect(pruneMarks(marks, views, BIT_TODAY)).toEqual({ [keyF]: BIT_TODAY, [keyR]: BIT_TODAY, [S1]: BIT_TODAY, [L1]: BIT_TODAY })
     // 둘 다 없으면 f|·r|는 모두 그대로
-    expect(pruneMarks({ 'f|V0|900001|2026-10-01': BIT_TODAY, [S1]: BIT_TODAY }, none, BIT_TODAY)).toEqual({ 'f|V0|900001|2026-10-01': BIT_TODAY, [S1]: BIT_TODAY })
+    expect(pruneMarks({ 'f|V0|900001|2026-07-01': BIT_TODAY, [S1]: BIT_TODAY }, none, BIT_TODAY)).toEqual({ 'f|V0|900001|2026-07-01': BIT_TODAY, [S1]: BIT_TODAY })
   })
 })
 
@@ -1268,7 +1275,7 @@ describe('리비짓에 넣음 표시 (AC-9606.5·AC-9606.8)', () => {
   const rc = rcView([rcRow({ key: keyR, due: '2025-04-10' })])
 
   it('AC-9606.8 pruneMarks: v|f|는 F/U 보기 모양이 있으면 줄이나 날짜 미정 줄에 있어야 남고, 없으면 그대로다', () => {
-    const marks = { [v(keyF)]: TODAY, [v(keyU)]: TODAY, [v('f|V0|900001|2026-10-01')]: TODAY, [v('f|V9|900009|')]: TODAY }
+    const marks = { [v(keyF)]: TODAY, [v(keyU)]: TODAY, [v('f|V0|900001|2026-07-01')]: TODAY, [v('f|V9|900009|')]: TODAY }
     expect(pruneMarks(marks, { followup: fu, recall: rc }, TODAY)).toEqual({ [v(keyF)]: TODAY, [v(keyU)]: TODAY })
     expect(pruneMarks(marks, { followup: null, recall: rc }, TODAY)).toEqual(marks)
   })
@@ -1288,7 +1295,7 @@ describe('리비짓에 넣음 표시 (AC-9606.5·AC-9606.8)', () => {
       [v(keyF)]: TODAY,
       [keyF]: TODAY,
       [keyR]: TODAY,
-      'f|V0|900001|2026-10-01': TODAY,
+      'f|V0|900001|2026-07-01': TODAY,
       'r|vitamin-d|900001|2024-01-01': TODAY,
       [keyU]: TODAY, // 날짜 미정 줄의 연락함 열쇠는 지금처럼 F/U 줄에만 맞춘다
       's|770001|202001010900': '2019-12-31',

@@ -2019,7 +2019,7 @@ describe('PatientsScreen: 31일 넘게 전에 잡은 예정 (spec plan-count AC-
 
 describe('PatientsScreen: 예정 인원 (spec plan-count REQ-14907)', () => {
   // F/U 보기 모양의 읽은 날(오늘)은 2026-08-05 수요일이다
-  const DAYS = [{ day: '2026-08-06', visit: 3, inject: 2, therapy: 1, due: 1 }]
+  const DAYS = [{ day: '2026-08-06', visit: 3, inject: 2, therapy: 1, due: 1, came: 0, missed: 0 }]
   const expects = (t: ReturnType<typeof setup>) => t.posted.filter((m) => m.type === 'expect') as unknown as { ask: number; months: string[] }[]
   const DONE = { followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} }
 
@@ -2068,6 +2068,7 @@ describe('PatientsScreen: 예정 인원 (spec plan-count REQ-14907)', () => {
     const seen = () => t.posted.filter((m) => m.type === 'filter' && m.tool === 'followup').at(-1)?.filters
     const ASKED = { kind: '', from: '2026-08-06', to: '2026-08-06', includeCond: false, includePast: false }
 
+    fireEvent.click(screen.getByRole('button', { name: '달력 · 견주기' }))
     fireEvent.click(screen.getByRole('button', { name: /명단 보기/ }))
     expect(t.onTool.mock.calls).toEqual([['followup']])
     expect(seen()).toEqual(ASKED)

@@ -1,0 +1,24 @@
+{
+  "status": "approved",
+  "feature": "fu-missed",
+  "approved_at": "2026-12-17T13:34:42Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "c4a96cc3fa1a676c4e0b37c3baf387bfe9178d1e2eec85218a7fe40b60911532",
+  "scope": [
+    "docs/**",
+    "docs/mockups/fu-missed/**",
+    "src/components/demo/**",
+    "src/components/patients/**",
+    "src/components/patients/PlanCountTool.test.tsx",
+    "src/components/patients/PlanPeople.test.tsx",
+    "src/lib/demo/**",
+    "src/lib/patients/expect.test.ts",
+    "src/lib/patients/expect.ts",
+    "src/lib/patients/expectPeople.test.ts",
+    "src/lib/patients/nextOrder.ts",
+    "src/types/patients.ts",
+    "src/workers/patients/**",
+    "src/workers/patients/planCount.test.ts"
+  ]
+}

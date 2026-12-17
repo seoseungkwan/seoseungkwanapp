@@ -310,8 +310,25 @@ export type LapsedListView = LapsedView & { copy: ListCopy<{ list: string; count
 
 export type PatientsRange = { from: string; to: string }
 // 그날 오실 분의 수(spec plan-count REQ-14906). visit 진료 · inject 주사 · therapy 치료만 · due 정기 주사를 다시 맞을 때. 환자 값은 없다
-export type DayExpect = { day: string; visit: number; inject: number; therapy: number; due: number }
+// came 그날 오신 분 · missed 그날 안 오신 분(오늘 앞의 날만). 둘 다 진료 + 주사에서만 센다(spec fu-missed REQ-15501)
+export type DayExpect = { day: string; visit: number; inject: number; therapy: number; due: number; came: number; missed: number }
 export type MonthExpect = { month: string /* YYYY-MM */; days: DayExpect[] }
+// 예정 인원의 이름 명단 한 줄(spec fu-missed REQ-15502). 화면 메모리에만 있다
+// state: came 그날 오심 · late 그 뒤에 오심(cameOn) · missed 그 뒤로도 안 오심 · today 오늘인데 아직 · ahead 앞으로
+export type PlanPersonState = 'came' | 'late' | 'missed' | 'today' | 'ahead'
+export type PlanPerson = {
+  key: string // F/U 명단과 같은 줄 열쇠(f|…)
+  chart: string
+  name: string
+  phone: string
+  day: string // 오실 날
+  kind: 'visit' | 'inject'
+  state: PlanPersonState
+  cameOn: string | null
+  lastVisit: string // 오실 날 앞에 마지막으로 오신 날
+  evidence: string
+  contacted: boolean
+}
 export type TargetsKind = 'followup' | 'injection'
 // 처음 열 때 한 번 읽는 비트 명단 도구(F/U·정기 주사 읽기와 따로다, AC-2802.2)
 export type BitListTool = 'reservations' | 'lapsed'
@@ -327,6 +344,8 @@ export type PatientsScreenMessage =
   | { type: 'past'; from: string; to: string; id?: string; code?: string }
   // 예정 인원: 달(YYYY-MM)마다 날마다의 수를 묻는다. 답은 같은 ask의 expected
   | { type: 'expect'; ask: number; months: string[] }
+  // 예정 인원의 이름 명단(spec fu-missed): 기간(31일까지) 하나. 답은 같은 ask의 people
+  | { type: 'people'; ask: number; from: string; to: string }
   | { type: 'piece'; id?: string; kind: TargetsKind; from: string; to: string; code?: string }
   | { type: 'stored'; id?: string; code?: string }
   | { type: 'reload' }
@@ -388,6 +407,9 @@ export type PatientsWorkerMessage =
   // need: 이 답을 다 만들려면 더 읽어야 할 조각(오래된 것부터). 자료가 다 있는 달만 months에 든다(AC-14906.5)
   | { type: 'expected'; ask: number; ok: true; today: string; months: MonthExpect[]; need: PatientsRange[] }
   | { type: 'expected'; ask: number; ok: false; code: string }
+  // rows가 null이면 아직 다 읽지 않았다(AC-15502.4)
+  | { type: 'people'; ask: number; ok: true; rows: PlanPerson[] | null }
+  | { type: 'people'; ask: number; ok: false; code: string }
   | { type: 'piece'; id: string | null; ok: boolean; code?: string }
   | { type: 'stored'; ok: boolean; code?: string; recall: PatientsRange[] }
   | { type: 'views'; followup: FollowupView | null; recall: RecallView | null; counts: ContactCount | null; codes: ViewCodes; reasons?: ViewReasons }

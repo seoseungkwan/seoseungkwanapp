@@ -95,7 +95,7 @@ function DayCell({ day, pick, today, months, onDay }: Omit<Props, 'onTurn'> & { 
       </div>
     )
   }
-  const said = count === null ? '아직 세지 않았어요' : `진료 ${count.visit}명 주사 ${count.inject}명`
+  const said = count === null ? '아직 세지 않았어요' : `진료 ${count.visit}명 주사 ${count.inject}명${count.missed > 0 ? ` 안 오심 ${count.missed}명` : ''}`
   return (
     <button
       type="button"
@@ -107,7 +107,11 @@ function DayCell({ day, pick, today, months, onDay }: Omit<Props, 'onTurn'> & { 
       {count === null && !out && <span className="mt-px block text-lead font-semibold text-muted">–</span>}
       {count !== null && (
         <>
-          <span className={`mt-px block text-lead font-semibold ${out ? 'text-muted' : 'text-ink'}`}>{formatCount(count.visit + count.inject)}</span>
+          <span className="mt-px flex items-baseline justify-between gap-1 whitespace-nowrap">
+            <span className={`text-lead font-semibold ${out ? 'text-muted' : 'text-ink'}`}>{formatCount(count.visit + count.inject)}</span>
+            {/* 예정한 날에 안 오신 분(spec fu-missed AC-15504.5) */}
+            {count.missed > 0 && <span className={`text-caption ${out ? 'text-muted' : 'text-negative'}`}>안 오심 {formatCount(count.missed)}</span>}
+          </span>
           <span className={`flex items-center gap-1 whitespace-nowrap text-caption ${out ? 'text-muted' : 'text-ink-2'}`}>
             <Swatch of="visit" small />
             <span className="mr-1">{formatCount(count.visit)}</span>

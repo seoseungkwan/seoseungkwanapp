@@ -343,6 +343,7 @@ export function PatientsScreen({
             labels={labels}
             recallOff={recall === null}
             head={<ListHead tool="plan" />}
+            names={{ view: followup, storeCode: views?.codes.store, post: load.post, listen: load.listen }}
             onList={(from, to) => {
               setAsked({ from, to })
               onTool('followup')

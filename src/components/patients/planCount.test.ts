@@ -30,7 +30,7 @@ import {
 // 오늘은 시안과 같은 2026-12-14(월). 수는 모두 지어낸 값이다
 
 const TODAY = '2026-12-14'
-const day = (ymd: string, visit: number, inject = 0, therapy = 0, due = 0): DayExpect => ({ day: ymd, visit, inject, therapy, due })
+const day = (ymd: string, visit: number, inject = 0, therapy = 0, due = 0): DayExpect => ({ day: ymd, visit, inject, therapy, due, came: 0, missed: 0 })
 const book = (...months: [string, DayExpect[]][]) => new Map(months)
 const span = (pick: PlanPick, side: 'a' | 'b') => spanOf(pick.unit, pick[side])
 
@@ -165,11 +165,12 @@ describe('AC-14907.3 앞뒤로 넘기기 · 쉬는 날 · 한도', () => {
     expect([week.unit, week.a, week.b, week.cal]).toEqual(['week', '2026-11-30', '2026-11-23', '2026-12'])
   })
 
-  it('AC-14907.3: 오늘 · 내일, 이번 주 · 다음 주, 이번 달 · 다음 달로 바로 간다', () => {
-    expect(jumpsOf('day', TODAY)).toEqual([['오늘', '2026-12-14'], ['내일', '2026-12-15']])
-    expect(jumpsOf('week', TODAY)).toEqual([['이번 주', '2026-12-14'], ['다음 주', '2026-12-21']])
-    expect(jumpsOf('month', '2026-12-31')).toEqual([['이번 달', '2026-12-31'], ['다음 달', '2027-01-01']])
-    expect(jumpsOf('month', '2027-01-31')[1]).toEqual(['다음 달', '2027-02-01'])
+  it('AC-14907.3 AC-15504.4: 어제 · 오늘 · 내일, 지난주 · 이번 주 · 다음 주, 지난달 · 이번 달 · 다음 달로 바로 간다. 어제가 쉬는 날이면 그 앞 진료일이다', () => {
+    expect(jumpsOf('day', TODAY)).toEqual([['지난 진료일', '2026-12-12'], ['오늘', '2026-12-14'], ['내일', '2026-12-15']])
+    expect(jumpsOf('day', '2026-12-17')[0]).toEqual(['어제', '2026-12-16'])
+    expect(jumpsOf('week', TODAY)).toEqual([['지난주', '2026-12-07'], ['이번 주', '2026-12-14'], ['다음 주', '2026-12-21']])
+    expect(jumpsOf('month', '2026-12-31')).toEqual([['지난달', '2026-11-01'], ['이번 달', '2026-12-31'], ['다음 달', '2027-01-01']])
+    expect(jumpsOf('month', '2027-01-31')[2]).toEqual(['다음 달', '2027-02-01'])
   })
 })
 
@@ -213,7 +214,7 @@ describe('AC-14907.4 이름 · 달력 · 합계 · 견줌 줄', () => {
 
   it('AC-14907.4: 한 주 · 한 달은 날마다 센 수를 더한다(쉬는 날의 예정도 더한다)', () => {
     const months = book(['2026-12', [day('2026-12-14', 23, 9, 1, 1), day('2026-12-19', 5, 3, 2, 0), day('2026-12-20', 1, 1), day('2026-12-21', 99)]])
-    expect(sumOf(months, spanOf('week', '2026-12-14'))).toEqual({ visit: 29, inject: 13, therapy: 3, due: 1 })
+    expect(sumOf(months, spanOf('week', '2026-12-14'))).toEqual({ visit: 29, inject: 13, therapy: 3, due: 1, came: 0, missed: 0 })
     expect(sumOf(months, spanOf('month', '2026-12-01'))?.visit).toBe(128)
   })
 
@@ -221,7 +222,7 @@ describe('AC-14907.4 이름 · 달력 · 합계 · 견줌 줄', () => {
     const week = spanOf('week', '2026-12-28')
     const december: [string, DayExpect[]] = ['2026-12', [day('2026-12-28', 4, 3)]]
     expect(sumOf(book(december), week)).toBeNull()
-    expect(sumOf(book(december, ['2027-01', [day('2027-01-02', 2, 1)]]), week)).toEqual({ visit: 6, inject: 4, therapy: 0, due: 0 })
+    expect(sumOf(book(december, ['2027-01', [day('2027-01-02', 2, 1)]]), week)).toEqual({ visit: 6, inject: 4, therapy: 0, due: 0, came: 0, missed: 0 })
   })
 
   it('AC-14907.5: 읽을 달은 보는 쪽 · 달력 · 비교할 쪽 차례이고 겹치지 않는다', () => {
