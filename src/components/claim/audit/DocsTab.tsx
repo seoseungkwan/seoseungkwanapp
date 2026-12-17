@@ -7,20 +7,22 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { DOC_GROUPS, DOCS, EMPTY_PREP, MAX_TEXT, NO_DOC, prepProblem } from '@/lib/audit/prep'
 import type { DocCheck } from '@/types/auditPrep'
-import type { DocsTabProps, PrepState } from './usePrep'
+import type { DocsTabProps } from './usePrep'
+import type { Saved } from './useSaved'
 
 // '서류 챙기기' 칸(specs/audit-ready REQ-15306, 시안 ?s=docs). 오류 · 체크 · 글 부품은 통보 칸도 함께 쓴다
 
 /** 적는 칸의 모양(높이 · 폭 · 글자 크기는 놓는 자리가 준다) */
 export const INPUT = 'min-w-0 rounded-control border border-line-strong bg-surface text-ink tabular-nums placeholder:text-muted not-disabled:hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-40 aria-invalid:border-negative'
 
-export function PrepAlert({ state }: { state: PrepState }) {
-  if (!state.code) return null
+/** loaded: 읽은 값이 있으면 저장이, 없으면 읽기가 실패한 것이다 */
+export function SaveAlert({ code, loaded, retry }: Pick<Saved<unknown>, 'code' | 'retry'> & { loaded: boolean }) {
+  if (!code) return null
   return (
     <div className="grid justify-items-start gap-3">
-      <ErrorCard code={state.code} />
-      <button type="button" className={ds.button.secondary} onClick={state.retry}>
-        {state.prep ? '다시 저장' : '다시 불러오기'}
+      <ErrorCard code={code} />
+      <button type="button" className={ds.button.secondary} onClick={retry}>
+        {loaded ? '다시 저장' : '다시 불러오기'}
       </button>
     </div>
   )
@@ -78,7 +80,7 @@ export function DocsTab({ prep: state }: DocsTabProps) {
   const dayText = (day: string) => `${day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}년 `}${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`
   return (
     <div className="flex flex-col gap-4">
-      <PrepAlert state={state} />
+      <SaveAlert code={state.code} loaded={state.prep !== null} retry={state.retry} />
       <section aria-label="서류 챙기기" className={ds.panel}>
         <div className="px-5 py-4">
           <h2 className={ds.panelTitle}>{off ? `챙길 서류 ${DOCS.length}가지` : `${DOCS.length}가지 중 ${ready}가지를 챙겼어요`}</h2>

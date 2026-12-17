@@ -62,7 +62,7 @@ function overs(item: OwnItem, claimed: readonly { day: ClaimDay; codes: string }
   for (const one of claimed) charts.set(one.day.chart, [...(charts.get(one.day.chart) ?? []), one])
   return [...charts.values()].flatMap((list) => {
     if (list.length <= item.max) return []
-    const sorted = list.toSorted((a, b) => compareYmd(a.day.date, b.day.date))
+    const sorted = [...list].sort((a, b) => compareYmd(a.day.date, b.day.date))
     const { day } = sorted[item.max]
     const dates = sorted.map((one) => Number(one.day.date.slice(8))).join(' · ')
     return [{ ruleId: item.id, day, detail: `${unique(sorted.map(({ codes }) => codes)).join(' · ')} · ${Number(day.date.slice(5, 7))}월에 ${list.length}번(${dates}일)` }]
@@ -98,7 +98,7 @@ export function blankHits(days: readonly ClaimDay[]): DayHit[] {
 /** 처방 찾는 칸에 쓸 이름: 보험코드(없으면 비트 코드) → 이름. 지금 쓰는 처방의 이름이 먼저다 */
 export function rxNames({ codes }: HospitalCatalog): Record<string, string> {
   const names = new Map<string, string>()
-  for (const { code, name, standardCode } of codes.toSorted((a, b) => Number(b.active) - Number(a.active))) {
+  for (const { code, name, standardCode } of [...codes].sort((a, b) => Number(b.active) - Number(a.active))) {
     const key = preferredCode({ code: code.toUpperCase(), edi: standardCode.toUpperCase() })
     if (name.trim() && OWN_CODE.test(key) && !names.has(key)) names.set(key, name.trim())
   }

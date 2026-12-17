@@ -31,7 +31,7 @@ export function AuditRows({ group, marks, onMark }: { group: AuditGroup; marks: 
             </tr>
           </thead>
           <tbody>
-            {group.rows.slice(0, limit).map((row) => (
+            {group.rows.slice(0, limit).map((row) => ({ ...row, name: row.name || '이름 모름' })).map((row) => (
               <tr key={row.key} className={ds.table.row}>
                 <td className={`${ds.table.tdSub} tabular-nums`}>{row.date}</td>
                 <td className={`${ds.table.tdSub} tabular-nums`}>{row.chart}</td>

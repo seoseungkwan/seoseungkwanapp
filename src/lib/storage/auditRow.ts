@@ -31,8 +31,9 @@ export function auditRow<T extends Record<keyof T & string, unknown>>(table: str
       for (let i = 0; i < TRIES; i++) {
         const row = await readRow(sb)
         const next = clean(change(clean(row)))
+        const body: Record<string, unknown> = next
         const { data, error } = await ask(() =>
-          row ? sb.from(table).update(next).eq('updated_at', row.updated_at).select(columns).maybeSingle() : sb.from(table).insert(next).select(columns).maybeSingle(),
+          row ? sb.from(table).update(body).eq('updated_at', row.updated_at).select(columns).maybeSingle() : sb.from(table).insert(body).select(columns).maybeSingle(),
         )
         if (error && !(row === null && error.code === '23505')) throw fail({ cause: error })
         if (!error && data) return next

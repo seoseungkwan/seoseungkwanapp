@@ -10,6 +10,7 @@ import { useAudit, type AuditState } from './useAudit'
 vi.mock('./useAudit', () => ({ useAudit: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
 vi.mock('@/lib/storage/auditPrep', () => ({ readAuditPrep: async () => EMPTY_PREP, saveAuditPrep: async (_: unknown, change: (now: typeof EMPTY_PREP) => typeof EMPTY_PREP) => change(EMPTY_PREP) }))
+vi.mock('@/lib/storage/auditOwn', () => ({ readAuditOwn: async () => ({ items: [], cases: [] }), saveAuditOwn: async (_: unknown, change: (now: object) => object) => change({ items: [], cases: [] }) }))
 
 const MONTHS = ['2026-12', '2026-11']
 const VIEW: AuditView = {
@@ -60,6 +61,7 @@ const AUDIT: AuditState = {
   choose: vi.fn(),
   skip: vi.fn(),
   clearFiles: vi.fn(),
+  rxNames: async () => ({}),
 }
 
 beforeEach(() => {

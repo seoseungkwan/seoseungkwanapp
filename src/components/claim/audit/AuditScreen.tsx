@@ -10,6 +10,7 @@ import { DrugTab } from './DrugTab'
 import { NoticeTab } from './NoticeTab'
 import { RiskTab } from './RiskTab'
 import { useAudit } from './useAudit'
+import { useOwn } from './useOwn'
 import { usePrep } from './usePrep'
 
 // 실사 대비(specs/audit-ready REQ-15301, 시안 docs/mockups/audit-ready): 실사가 나오기 전에 우리가 먼저 보고, 통보를 받으면 할 일을 차례로 본다.
@@ -24,7 +25,8 @@ const TABS: readonly { tab: AuditTab; name: string }[] = [
 ]
 
 export function AuditScreen() {
-  const audit = useAudit()
+  const own = useOwn()
+  const audit = useAudit(own)
   const prep = usePrep()
   const [tab, setTab] = useState<AuditTab>('risk')
   const [rule, setRule] = useState<string | null>(null)
@@ -37,11 +39,11 @@ export function AuditScreen() {
     setTab('risk')
   }
   const bodies: Record<AuditTab, ReactNode> = {
-    risk: <RiskTab audit={audit} rule={rule} onRule={setRule} />,
+    risk: <RiskTab audit={audit} own={own} rule={rule} onRule={setRule} />,
     drug: <DrugTab audit={audit} />,
     docs: <DocsTab prep={prep} />,
     notice: <NoticeTab prep={prep} today={audit.today} go={go} />,
-    cases: <CasesTab view={audit.view} openRule={openRule} go={go} />,
+    cases: <CasesTab view={audit.view} own={own} readOnly={audit.readOnly} openRule={openRule} go={go} />,
   }
   return (
     <div className="flex flex-col gap-4">

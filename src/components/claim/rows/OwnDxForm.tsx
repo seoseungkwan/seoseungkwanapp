@@ -24,7 +24,7 @@ const FIRST = 3
 const link = `cursor-pointer rounded-control text-small font-medium text-accent underline-offset-3 hover:underline ${ds.focusRing}`
 
 /** 찾는 칸과 후보 목록. Enter는 저장이 아니라 첫 후보(코드를 적었으면 그 코드들)를 넣는다 */
-function Finder({ label, placeholder, action, query, found, empty, onQuery, onEnter, onPick }: {
+export function Finder({ label, placeholder, action, query, found, empty, onQuery, onEnter, onPick }: {
   label: string
   placeholder: string
   action: string

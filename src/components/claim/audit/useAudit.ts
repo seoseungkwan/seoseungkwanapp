@@ -4,19 +4,24 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveFile } from '@/components/patients/saveFile'
 import { useReadOnly } from '@/components/shell/viewing'
 import { monthOf, todayInKorea } from '@/lib/analytics/dates'
+import { OWN_PREFIX } from '@/lib/audit/own'
 import { readRuleSettings } from '@/lib/storage/claimSettings'
 import { readRuleUpdates } from '@/lib/storage/ruleChanges'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { AuditClient, AuditMark, AuditMonthState, AuditOptions, AuditPeriod, AuditView, DrugInput, PurchasePick, PurchaseResult } from '@/types/audit'
+import type { OwnItem } from '@/types/auditOwn'
 import { createAuditClient } from '@/workers/auditClient'
 import { readRange } from '../dateList'
 import { withLane } from './auditLane'
 import { compareOf, dateAsks, monthsOf, visibleOf } from './months'
+import type { OwnState } from './useOwn'
 
 // 실사 대비의 살펴보기 · 표시 · 산 약(specs/audit-ready design.md 2 · 5절). 달 자료는 Worker 메모리에만, 걸린 줄과 표시는 이 화면 상태에만 있고
 // 화면을 떠나면 사라진다. 서버에서는 점검 규칙 설정을 읽기만 한다
 
-const BASIC: AuditOptions = { settings: { off: [], on: [], grade: [] }, updates: [] }
+type Rules = Omit<AuditOptions, 'own'>
+const BASIC: Rules = { settings: { off: [], on: [], grade: [] }, updates: [] }
+const NO_ITEMS: OwnItem[] = []
 const FAILED = 'E-AUDIT-FAILED'
 
 /** 올린 파일 하나의 결과 */
@@ -76,8 +81,10 @@ export type AuditState = {
   /** upload.ask 파일을 올리지 않는다 */
   skip(): void
   clearFiles(): void
+  /** 마지막으로 살펴본 달의 처방 코드 → 이름. 살펴본 적이 없거나 못 받으면 빈 표 */
+  rxNames(): Promise<Record<string, string>>
 }
-export type RiskTabProps = { audit: AuditState; rule: string | null; onRule(ruleId: string | null): void }
+export type RiskTabProps = { audit: AuditState; own: OwnState; rule: string | null; onRule(ruleId: string | null): void }
 export type DrugTabProps = { audit: AuditState }
 
 type Seen = ReadonlyMap<string, AuditMonthState>
@@ -90,7 +97,7 @@ const codeOf = (error: unknown): string => {
 const leftOf = (months: readonly string[], seen: Seen) => months.filter((month) => !seen.has(month) || seen.get(month) === 'failed')
 const EXCEL_NAME = { risk: '실사대비-위험한곳', wrong: '자진신고-세부내역', drug: '실사대비-주사약' } as const
 
-async function readOptions(): Promise<AuditOptions | null> {
+async function readOptions(): Promise<Rules | null> {
   try {
     const sb = supabaseBrowser()
     const [settings, updates] = await Promise.all([readRuleSettings(sb), readRuleUpdates(sb)])
@@ -100,7 +107,8 @@ async function readOptions(): Promise<AuditOptions | null> {
   }
 }
 
-export function useAudit(): AuditState {
+/** own: 원장이 더한 볼 것. 못 읽었으면(null) 빼고 살펴본다 */
+export function useAudit(own: Pick<OwnState, 'value' | 'latest'>): AuditState {
   const readOnly = useReadOnly()
   const [today, setToday] = useState(() => todayInKorea())
   const [period, setPeriodNow] = useState<AuditPeriod>({ back: 6 })
@@ -121,10 +129,14 @@ export function useAudit(): AuditState {
   const [asks, setAsks] = useState<Asking[]>([])
 
   const months = useMemo(() => monthsOf(period, today), [period, today])
+  const items = own.value?.items ?? NO_ITEMS
   /** 기다리는 일이 끝났을 때 보는 지금 값 */
-  const now = useRef({ months, seen, marks })
+  const now = useRef({ months, seen, marks, items })
   now.current.months = months
   now.current.marks = marks
+  now.current.items = items
+  /** 달 → 그 달을 읽을 때 함께 찾은 더한 항목 번호 */
+  const ranWith = useRef<Map<string, readonly string[]>>(new Map())
   const tell = (next: string | null, gone = false) => {
     setCode(next)
     setLost(gone)
@@ -150,6 +162,7 @@ export function useAudit(): AuditState {
     client.current?.close()
     client.current = open()
     viewTurn.current++
+    ranWith.current.clear()
     keepSeen(new Map())
     setResult(null)
     setSeenAt(null)
@@ -175,7 +188,7 @@ export function useAudit(): AuditState {
     const mine = client.current
     if (!mine) return
     const turn = ++viewTurn.current
-    const next = await mine.view(now.current.months.filter((month) => now.current.seen.has(month)))
+    const next = await mine.view(now.current.months.filter((month) => now.current.seen.has(month)), now.current.items)
     if (turn === viewTurn.current) setResult(next)
   }
   /** 살펴보기 밖에서 다시 받기. Worker가 죽어 실패한 것은 lose()가 이미 알렸다 */
@@ -187,6 +200,17 @@ export function useAudit(): AuditState {
       if (client.current === mine) tell(codeOf(error))
     }
   }
+
+  // 항목을 더하거나 고치거나 빼면 다시 읽지 않고 보기만 다시 받는다. 없어진 항목의 표시도 뺀다
+  useEffect(() => {
+    if (!own.value) return
+    const ids = own.value.items.map(({ id }) => id)
+    const gone = (key: string) => key.startsWith(OWN_PREFIX) && !ids.includes(key.slice(0, key.indexOf('|')))
+    setMarks((before) => ([...before.keys()].some(gone) ? new Map([...before].filter(([key]) => !gone(key))) : before))
+    if (now.current.seen.size > 0) void refreshNow()
+    // refreshNow는 지금 값(now)만 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [own.value?.items])
 
   // ── 살펴보기 ──
   const stop = () => {
@@ -220,20 +244,25 @@ export function useAudit(): AuditState {
     const day = todayInKorea()
     const all = monthsOf(period, day)
     const rest = leftOf(all, now.current.seen)
-    const todo = rest.length > 0 ? rest : all
     setToday(day)
     tell(null)
     setExcelCode(null)
     setDropped(0)
-    setScan({ month: null, done: all.length - todo.length, total: all.length, leftMs: null })
+    setScan({ month: null, done: all.length - (rest.length || all.length), total: all.length, leftMs: null })
     /** 기다린 뒤마다 본다: 멈춘 뒤 늦게 온 답은 버린다 */
     const still = <T,>(value: T): T => {
       signal.throwIfAborted()
       return value
     }
     try {
-      const options = still(await readOptions())
-      setBasic(options === null)
+      const [rules, saved] = await Promise.all([readOptions(), own.latest()])
+      still(null)
+      setBasic(rules === null)
+      const options: AuditOptions = { ...(rules ?? BASIC), own: saved?.items ?? [] }
+      const ids = options.own.map(({ id }) => id)
+      // 남은 달이 있으면, 지금 항목 가운데 빠뜨리고 읽은 달도 함께 다시 읽는다(AC-15603.3)
+      const short = (month: string) => now.current.seen.get(month) === 'done' && ids.some((id) => !ranWith.current.get(month)?.includes(id))
+      const todo = rest.length > 0 ? all.filter((month) => rest.includes(month) || short(month)) : all
       await withLane(mine.worker(), signal, async (ask) => {
         const visits = new Map<string, number>()
         for (const range of dateAsks(todo, day))
@@ -253,7 +282,8 @@ export function useAudit(): AuditState {
             const visible = visibleOf(month, day)
             try {
               const stream = still(await ask.month(readRange(visible)))
-              await mine.month(month, visible, stream, options ?? BASIC)
+              await mine.month(month, visible, stream, options)
+              ranWith.current.set(month, ids)
             } catch (error) {
               // 그 달 자료만 틀렸으면 다음 달로 간다
               if (codeOf(error) !== 'E-CLAIM-PARTIAL') throw error
@@ -296,7 +326,7 @@ export function useAudit(): AuditState {
     setSaving(true)
     setExcelCode(null)
     try {
-      const bytes = await mine.excel(what === 'drug' ? { what, months: compareOf(view, today).months, inputs: [...inputs] } : { what, months: read, marks: [...marks] })
+      const bytes = await mine.excel(what === 'drug' ? { what, months: compareOf(view, today).months, inputs: [...inputs] } : { what, months: read, marks: [...marks], own: items })
       saveFile(bytes, `${EXCEL_NAME[what]}-${todayInKorea()}.xlsx`)
     } catch (error) {
       // Worker가 죽었으면 lose()가 이미 알렸다
@@ -349,6 +379,11 @@ export function useAudit(): AuditState {
     await refreshNow()
   }
 
+  const rxNames = async () => {
+    if (now.current.seen.size === 0) return {}
+    return (await client.current?.names().catch(() => null)) ?? {}
+  }
+
   return {
     today,
     period,
@@ -378,5 +413,6 @@ export function useAudit(): AuditState {
     choose,
     skip,
     clearFiles: () => void clearFiles(),
+    rxNames,
   }
 }

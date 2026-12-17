@@ -2,6 +2,8 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
+import { EMPTY_OWN, NEW_ITEM } from '@/lib/audit/own'
+import type { AuditOwn, OwnItem } from '@/types/auditOwn'
 import type { AuditClient, AuditMonthState, AuditView, PurchaseResult } from '@/types/audit'
 
 const mocks = vi.hoisted(() => ({ open: vi.fn(), create: vi.fn(), save: vi.fn(), settings: vi.fn(), updates: vi.fn(), readOnly: vi.fn(() => false) }))
@@ -55,6 +57,7 @@ function fakeClient(onLost: () => void): Fake {
       return null
     }),
     gone: vi.fn(async () => []),
+    names: vi.fn(async () => ({ MM131: '가상 처방' })),
     clear: vi.fn(async () => null),
     excel: vi.fn(async () => new ArrayBuffer(8)),
     close: vi.fn(() => {
@@ -118,7 +121,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const open = () => renderHook(() => useAudit()).result
+const item = (id: string): OwnItem => ({ ...NEW_ITEM, id, codes: [{ code: 'MM131', name: '' }], name: id })
+const ownOf = (value: AuditOwn | null) => ({ value, latest: async () => value })
+const open = () => renderHook(() => useAudit(ownOf(EMPTY_OWN))).result
+const openOwn = (value: AuditOwn | null) => renderHook((now: AuditOwn | null) => useAudit(ownOf(now)), { initialProps: value })
 async function scanAll(audit: ReturnType<typeof open>) {
   act(() => audit.current.start())
   await waitFor(() => expect(audit.current.scan).toBeNull())
@@ -139,8 +145,8 @@ describe('살펴보기', () => {
     expect(read()).toEqual(SIX)
     expect(lanes).toHaveLength(1)
     expect(lanes[0].close).toHaveBeenCalledTimes(1)
-    expect(clients[0].month).toHaveBeenNthCalledWith(1, '2026-12', { from: '2026-12-01', to: TODAY }, 's-2026-12', { settings: SETTINGS, updates: [] })
-    expect(clients[0].month).toHaveBeenNthCalledWith(2, '2026-11', { from: '2026-11-01', to: '2026-11-30' }, 's-2026-11', { settings: SETTINGS, updates: [] })
+    expect(clients[0].month).toHaveBeenNthCalledWith(1, '2026-12', { from: '2026-12-01', to: TODAY }, 's-2026-12', { settings: SETTINGS, updates: [], own: [] })
+    expect(clients[0].month).toHaveBeenNthCalledWith(2, '2026-11', { from: '2026-11-01', to: '2026-11-30' }, 's-2026-11', { settings: SETTINGS, updates: [], own: [] })
     expect(lanes[0].stream).toHaveBeenNthCalledWith(1, 'claim.month', { from: '2026-11-17', to: TODAY })
     expect(audit.current).toMatchObject({ left: [], code: null, basic: false, seenAt: expect.any(Number) })
     expect(audit.current.view?.months.map(({ month }) => month)).toEqual(SIX)
@@ -265,7 +271,7 @@ describe('살펴보기', () => {
   })
 
   it('AC-15302.4: 화면을 떠나면 통로와 Worker를 놓는다', async () => {
-    const hook = renderHook(() => useAudit())
+    const hook = renderHook(() => useAudit(ownOf(EMPTY_OWN)))
     hold('2026-12')
     act(() => hook.result.current.start())
     await waitFor(() => expect(read()).toHaveLength(1))
@@ -304,7 +310,7 @@ describe('살펴보기', () => {
     const audit = open()
     await scanAll(audit)
     expect(audit.current.basic).toBe(true)
-    expect(clients[0].month).toHaveBeenNthCalledWith(1, '2026-12', expect.anything(), 's-2026-12', { settings: { off: [], on: [], grade: [] }, updates: [] })
+    expect(clients[0].month).toHaveBeenNthCalledWith(1, '2026-12', expect.anything(), 's-2026-12', { settings: { off: [], on: [], grade: [] }, updates: [], own: [] })
   })
 })
 
@@ -346,10 +352,10 @@ describe('표시 · 엑셀 · 산 약', () => {
     await scanAll(audit)
     act(() => audit.current.mark(KEY, 'wrong'))
     await act(async () => audit.current.excel('risk'))
-    expect(clients[0].excel).toHaveBeenLastCalledWith({ what: 'risk', months: SIX, marks: [[KEY, 'wrong']] })
+    expect(clients[0].excel).toHaveBeenLastCalledWith({ what: 'risk', months: SIX, marks: [[KEY, 'wrong']], own: [] })
     expect(mocks.save).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), `실사대비-위험한곳-${TODAY}.xlsx`)
     await act(async () => audit.current.excel('wrong'))
-    expect(clients[0].excel).toHaveBeenLastCalledWith({ what: 'wrong', months: SIX, marks: [[KEY, 'wrong']] })
+    expect(clients[0].excel).toHaveBeenLastCalledWith({ what: 'wrong', months: SIX, marks: [[KEY, 'wrong']], own: [] })
     expect(mocks.save).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), `자진신고-세부내역-${TODAY}.xlsx`)
   })
 
@@ -409,5 +415,77 @@ describe('표시 · 엑셀 · 산 약', () => {
     await act(async () => audit.current.clearFiles())
     expect(audit.current.purchase?.files).toEqual([])
     expect(audit.current.upload.notes).toEqual([])
+  })
+})
+
+describe('더한 항목(specs/audit-own)', () => {
+  const A = { ...EMPTY_OWN, items: [item('own-a1')] }
+  const AB = { ...EMPTY_OWN, items: [item('own-a1'), item('own-b1')] }
+  const finish = async (hook: ReturnType<typeof openOwn>) => {
+    act(() => hook.result.current.start())
+    await waitFor(() => expect(hook.result.current.scan).toBeNull())
+  }
+
+  it('AC-15602.1 · AC-15606.3: 더한 항목을 실어 살펴보고, 못 읽었으면 빼고 살펴본다', async () => {
+    const hook = openOwn(A)
+    await finish(hook)
+    expect(clients[0].month).toHaveBeenCalledWith('2026-12', expect.anything(), 's-2026-12', { settings: SETTINGS, updates: [], own: A.items })
+    expect(clients[0].view).toHaveBeenLastCalledWith(SIX, A.items)
+    const failed = openOwn(null)
+    await finish(failed)
+    expect(clients[1].month).toHaveBeenCalledWith('2026-12', expect.anything(), 's-2026-12', { settings: SETTINGS, updates: [], own: [] })
+    expect(failed.result.current).toMatchObject({ code: null, left: [] })
+  })
+
+  it('AC-15603.1: 살펴본 뒤 항목을 더하거나 이름을 고치면 다시 읽지 않고 보기만 다시 받는다', async () => {
+    const hook = openOwn(A)
+    expect(clients[0].view).not.toHaveBeenCalled()
+    await finish(hook)
+    const reads = read().length
+    hook.rerender(AB)
+    await waitFor(() => expect(clients[0].view).toHaveBeenLastCalledWith(SIX, AB.items))
+    expect(read()).toHaveLength(reads)
+    expect(hook.result.current.left).toEqual([])
+  })
+
+  it('AC-15603.3: 남은 달이 있으면 남은 달과 함께, 이 항목 없이 읽은 달도 다시 읽는다', async () => {
+    const hook = openOwn(A)
+    const go = hold('2026-10')
+    act(() => hook.result.current.start())
+    await waitFor(() => expect(read()).toEqual(['2026-12', '2026-11', '2026-10']))
+    act(() => hook.result.current.stop())
+    await act(async () => go())
+    stream = async () => undefined
+    hook.rerender(AB)
+    await finish(hook)
+    expect(read().slice(3)).toEqual(SIX)
+    expect(clients[0].month).toHaveBeenLastCalledWith('2026-07', expect.anything(), 's-2026-07', { settings: SETTINGS, updates: [], own: AB.items })
+    // 빠진 항목이 없으면 남은 달만 읽는다
+    act(() => hook.result.current.setPeriod({ from: '2026-06', to: '2026-12' }))
+    await finish(hook)
+    expect(read().slice(9)).toEqual(['2026-06'])
+  })
+
+  it('AC-15601.4: 항목을 빼거나 조건을 바꾸면 그 항목의 표시도 빠지고 다른 표시는 남는다', async () => {
+    const hook = openOwn(AB)
+    act(() => {
+      hook.result.current.mark(KEY, 'wrong')
+      hook.result.current.mark('own-a1|가상0001|2026-11-03', 'wrong')
+      hook.result.current.mark('own-b1|가상0001|2026-11-03', 'ok')
+    })
+    hook.rerender(null) // 아직 못 읽은 것은 뺀 것이 아니다
+    expect(hook.result.current.marks.size).toBe(3)
+    hook.rerender({ ...EMPTY_OWN, items: [item('own-b1'), item('own-c1')] })
+    await waitFor(() => expect([...hook.result.current.marks.keys()]).toEqual([KEY, 'own-b1|가상0001|2026-11-03']))
+  })
+
+  it('AC-15603.4 · AC-15601.2: 엑셀에 지금 항목을 함께 넘기고, 처방 이름은 Worker에서 받는다(못 받으면 빈 표)', async () => {
+    const hook = openOwn(A)
+    await finish(hook)
+    await act(async () => hook.result.current.excel('wrong'))
+    expect(clients[0].excel).toHaveBeenCalledWith({ what: 'wrong', months: SIX, marks: [], own: A.items })
+    expect(await hook.result.current.rxNames()).toEqual({ MM131: '가상 처방' })
+    vi.mocked(clients[0].names).mockRejectedValueOnce(new Error('x'))
+    expect(await hook.result.current.rxNames()).toEqual({})
   })
 })

@@ -32,6 +32,7 @@ export const pack: DemoPack = {
     claim_memo_books: ONE_ROW,
     sam_check_settings: { ...ONE_ROW, defaults: () => ({ pairs: [], cuts: [], hidden_rules: [] }) },
     audit_prep: { ...ONE_ROW, defaults: () => ({ docs: {}, notice: {} }) },
+    audit_own: { ...ONE_ROW, defaults: () => ({ items: [], cases: [] }) },
   },
   bit: {
     'claim.dates': (args, _db, w) => claimDates(args, w),

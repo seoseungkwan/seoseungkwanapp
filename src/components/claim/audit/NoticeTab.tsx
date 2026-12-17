@@ -7,7 +7,7 @@ import { ds } from '@/components/ui/classes'
 import { addDays, diffDays, monthOf } from '@/lib/analytics/dates'
 import { BASIS, DONTS, EMPTY_PREP, FIELD_STEPS, KNOWS, LAWYER, periodProblem, SELF_STEPS, type StepGo } from '@/lib/audit/prep'
 import type { AuditPrep, NoticeField, NoticeSelf } from '@/types/auditPrep'
-import { Check, INPUT, PrepAlert, SaveText } from './DocsTab'
+import { Check, INPUT, SaveAlert, SaveText } from './DocsTab'
 import type { NoticeTabProps } from './usePrep'
 
 // '통보 받았을 때' 칸(specs/audit-ready REQ-15307, 시안 ?s=notice · notice-self).
@@ -95,7 +95,7 @@ export function NoticeTab({ prep: state, today, go }: NoticeTabProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PrepAlert state={state} />
+      <SaveAlert code={state.code} loaded={state.prep !== null} retry={state.retry} />
       <div className="flex items-start gap-4">
         <section aria-label="할 일" className={`${ds.panel} flex-1`}>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">

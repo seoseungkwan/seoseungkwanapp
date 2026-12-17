@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EMPTY_OWN } from '@/lib/audit/own'
 import type { AuditGroup, AuditView } from '@/types/audit'
 import { titleOf } from './report'
 import { RiskTab } from './RiskTab'
@@ -69,12 +70,14 @@ function state(more: Partial<AuditState> = {}): AuditState {
     choose: vi.fn(),
     skip: vi.fn(),
     clearFiles: vi.fn(),
+    rxNames: async () => ({}),
     ...more,
   }
 }
+const OWN = { value: EMPTY_OWN, code: null, change: vi.fn(), retry: vi.fn(), latest: async () => EMPTY_OWN }
 function Screen({ audit, first = null }: { audit: AuditState; first?: string | null }) {
   const [rule, setRule] = useState<string | null>(first)
-  return <RiskTab audit={audit} rule={rule} onRule={setRule} />
+  return <RiskTab audit={audit} rule={rule} onRule={setRule} own={OWN} />
 }
 afterEach(cleanup)
 

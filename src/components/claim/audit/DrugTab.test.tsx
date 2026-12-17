@@ -58,6 +58,7 @@ function state(more: Partial<AuditState> = {}): AuditState {
     choose: vi.fn(),
     skip: vi.fn(),
     clearFiles: vi.fn(),
+    rxNames: async () => ({}),
     ...more,
   }
 }
