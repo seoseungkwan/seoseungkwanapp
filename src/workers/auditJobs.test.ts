@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { fakeMonth, knee, PURCHASE_HEAD, sheetBytes } from '@/lib/precheck/audit/fakeMonth.test.data'
 import { NO_SETTINGS } from '@/lib/precheck/rules/engine'
+import { NEW_ITEM } from '@/lib/audit/own'
+import type { OwnItem } from '@/types/auditOwn'
 import type { AuditAnswers, AuditAsk, AuditReply, AuditView } from '@/types/audit'
 import { createAuditJobs } from './auditJobs'
 
 const OCT = { from: '2026-10-01', to: '2026-10-31' }
-const month = (stream: string, name = '2026-10', visible = OCT): AuditAsk => ({ kind: 'month', month: name, visible, stream, options: { settings: NO_SETTINGS, updates: [] } })
+const month = (stream: string, name = '2026-10', visible = OCT, own: OwnItem[] = []): AuditAsk => ({ kind: 'month', month: name, visible, stream, options: { settings: NO_SETTINGS, updates: [], own } })
 const buffer = (rows: (string | number)[][]) => sheetBytes(rows).buffer as ArrayBuffer
 const purchase = (bytes: ArrayBuffer, pick: Extract<AuditAsk, { kind: 'purchase' }>['pick'] = null): AuditAsk => ({ kind: 'purchase', name: '입고.xlsx', bytes, pick })
 
@@ -20,7 +22,7 @@ function start(load?: Parameters<typeof createAuditJobs>[0]) {
     if (!reply.ok) throw new Error(reply.code)
     return reply.value as AuditAnswers[K]
   }
-  return { ask, view: (months = ['2026-10']): Promise<AuditView> => value<'view'>({ kind: 'view', months }) }
+  return { ask, names: () => value<'names'>({ kind: 'names' }), view: (months = ['2026-10'], own: OwnItem[] = []): Promise<AuditView> => value<'view'>({ kind: 'view', months, own }) }
 }
 
 describe('실사 대비 Worker가 하는 일', () => {
@@ -77,6 +79,18 @@ describe('실사 대비 Worker가 하는 일', () => {
     expect((await view()).groups[0].total).toBe(1)
   })
 
+  it('AC-15602.1 · AC-15601.2: 더한 항목도 함께 찾고, 처방 이름은 살펴본 뒤에 나온다', async () => {
+    const { ask, names, view } = start()
+    expect(await names()).toEqual({})
+    const own: OwnItem[] = [{ ...NEW_ITEM, id: 'own-a1', name: '가상 이름', kind: 'word', codes: [{ code: 'KK090', name: '' }], words: ['초음파'] }]
+    await ask(month('good', '2026-10', OCT, own))
+    expect((await view(['2026-10'], own)).groups[0]).toMatchObject({ ruleId: 'own-a1', kind: 'own', title: '가상 이름', total: 1, unseen: [], rows: [{ chart: '900002', detail: "KK090 · 차트에 '초음파' 없음" }] })
+    expect((await view()).groups.some(({ kind }) => kind === 'own')).toBe(false)
+    expect(await names()).toMatchObject({ '642306741': '가상호르몬주' })
+    await ask({ kind: 'clear' })
+    expect(await names()).toEqual({})
+  })
+
   it('AC-15303.4 · AC-15304.3: 다시 읽은 달에 이제 안 걸리는 표시를 골라낸다. 남은 표시는 세부내역 엑셀의 줄과 같다', async () => {
     const { ask, view } = start()
     await ask(month('good'))
@@ -91,7 +105,7 @@ describe('실사 대비 Worker가 하는 일', () => {
     const { ask, view } = start()
     await ask(month('good'))
     for (const what of ['risk', 'wrong'] as const) {
-      const reply = await ask({ kind: 'excel', what, months: ['2026-10'], marks: [] })
+      const reply = await ask({ kind: 'excel', what, months: ['2026-10'], marks: [], own: [] })
       expect(reply.ok && (reply.value as ArrayBuffer).byteLength).toBeGreaterThan(1000)
     }
     const reply = await ask({ kind: 'excel', what: 'drug', months: ['2026-10'], inputs: [] })

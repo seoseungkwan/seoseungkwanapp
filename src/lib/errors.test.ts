@@ -241,6 +241,7 @@ const ALL_CODES = [
   'E-AUDIT-FILE',
   'E-AUDIT-FAILED',
   'E-AUDIT-PREP',
+  'E-AUDIT-OWN',
   'E-KAKAO-NOKEY',
   'E-KAKAO-KEY',
   'E-KAKAO-MONEY',
@@ -2680,8 +2681,8 @@ describe('SAM점검 오류 번호(specs/sam-check)', () => {
 })
 
 describe('실사 대비 오류 번호(specs/audit-ready)', () => {
-  it('AC-15302.3 · AC-15305.2 · AC-15306.2: E-AUDIT- 번호는 이 셋이고 무엇이 · 어떻게 고치나가 있으며 번호 타입에도 있다', () => {
-    const codes = ['E-AUDIT-FAILED', 'E-AUDIT-FILE', 'E-AUDIT-PREP']
+  it('AC-15302.3 · AC-15305.2 · AC-15306.2 · AC-15606.3: E-AUDIT- 번호는 이 넷이고 무엇이 · 어떻게 고치나가 있으며 번호 타입에도 있다', () => {
+    const codes = ['E-AUDIT-FAILED', 'E-AUDIT-FILE', 'E-AUDIT-OWN', 'E-AUDIT-PREP']
     expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-AUDIT-')).sort()).toEqual(codes)
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     for (const code of codes) {

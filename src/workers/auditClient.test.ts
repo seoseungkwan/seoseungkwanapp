@@ -3,7 +3,7 @@ import { NO_SETTINGS } from '@/lib/precheck/rules/engine'
 import type { AuditOptions, AuditReply, AuditRequest } from '@/types/audit'
 import { AuditError, createAuditClient } from './auditClient'
 
-const OPTIONS: AuditOptions = { settings: NO_SETTINGS, updates: [] }
+const OPTIONS: AuditOptions = { settings: NO_SETTINGS, updates: [], own: [] }
 const OCT = { from: '2026-10-01', to: '2026-10-31' }
 let answer: (request: AuditRequest) => AuditReply | null
 const made: FakeWorker[] = []
@@ -42,19 +42,21 @@ describe('실사 대비 Worker 입구', () => {
     expect(client.worker()).toBe(made[0])
     await client.month('2026-10', OCT, 's1', OPTIONS)
     await client.mark('2026-09', 'empty')
-    await client.view(['2026-10'])
-    await client.excel({ what: 'risk', months: ['2026-10'], marks: [] })
+    await client.view(['2026-10'], [])
+    await client.excel({ what: 'risk', months: ['2026-10'], marks: [], own: [] })
     await client.clearPurchase()
     await client.clear()
+    await client.names()
     expect(made).toHaveLength(1)
     expect(made[0].url.href).toMatch(/audit\.worker\.ts$/)
     expect(made[0].sent.map((item) => item.request)).toEqual([
       { id: 1, kind: 'month', month: '2026-10', visible: OCT, stream: 's1', options: OPTIONS },
       { id: 2, kind: 'mark', month: '2026-09', state: 'empty' },
-      { id: 3, kind: 'view', months: ['2026-10'] },
-      { id: 4, kind: 'excel', what: 'risk', months: ['2026-10'], marks: [] },
+      { id: 3, kind: 'view', months: ['2026-10'], own: [] },
+      { id: 4, kind: 'excel', what: 'risk', months: ['2026-10'], marks: [], own: [] },
       { id: 5, kind: 'purchaseClear' },
       { id: 6, kind: 'clear' },
+      { id: 7, kind: 'names' },
     ])
   })
 
@@ -84,7 +86,7 @@ describe('실사 대비 Worker 입구', () => {
     const onLost = vi.fn()
     answer = () => null
     const client = createAuditClient(onLost)
-    const waiting = [codeOf(client.view([])), codeOf(client.month('2026-10', OCT, 's1', OPTIONS))]
+    const waiting = [codeOf(client.view([], [])), codeOf(client.month('2026-10', OCT, 's1', OPTIONS))]
     made[0].onerror?.({})
     made[0].onmessageerror?.({})
     expect(await Promise.all(waiting)).toEqual(['E-AUDIT-FAILED', 'E-AUDIT-FAILED'])

@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, 60_000)
 
 const OCT = { from: '2026-10-01', to: '2026-10-31' }
-const options = (settings: Partial<RuleSettings> = {}, updates: RuleUpdate[] = []): AuditOptions => ({ settings: { ...NO_SETTINGS, ...settings }, updates })
+const options = (settings: Partial<RuleSettings> = {}, updates: RuleUpdate[] = []): AuditOptions => ({ settings: { ...NO_SETTINGS, ...settings }, updates, own: [] })
 const scan = (visits: FakeVisit[], opts = options(), visible = OCT) => scanMonth(fakeMonth(visits), visible, tables, opts)
 const of = (result: ReturnType<typeof scan>, ruleId: string) => result.hits.filter((hit) => hit.ruleId === ruleId)
 

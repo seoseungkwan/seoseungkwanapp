@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Tables } from '@/types/precheck'
 import { loadTables } from '@/workers/precheck/tables'
+import { NEW_ITEM } from '@/lib/audit/own'
+import type { OwnItem } from '@/types/auditOwn'
 import { SELF_RULES } from './items'
+import { BLANK_RULE } from './own'
 import type { PurchaseFile, PurchaseLine } from './purchase'
 import type { AuditHit, MonthScan } from './scan'
 import { auditView, hitGroups } from './view'
@@ -17,7 +20,7 @@ const hit = (ruleId: string, date: string, chart: string, more: Partial<AuditHit
   ruleId, title: `${ruleId} 제목`, message: `${ruleId} 고치는 법`, basis: [], grade: '확인필요', kind: 'self',
   row: { key: `${ruleId}|${chart}|${date}`, date, chart, name: '가상환자', detail: 'KK090 + C8020' }, ...more,
 })
-const scan = (more: Partial<MonthScan>): MonthScan => ({ visits: 1, ran: [], hits: [], uses: [], ...more })
+const scan = (more: Partial<MonthScan>): MonthScan => ({ visits: 1, ran: [], hits: [], uses: [], names: new Map(), ...more })
 const line = (more: Partial<PurchaseLine>): PurchaseLine => ({ key: 'a', name: '가상마취주', cls: 'local_anesthetic', known: true, qty: 1, day: '2026-10-02', ...more })
 const file = (lines: PurchaseLine[], from = '2026-10-01', to = '2026-10-31'): PurchaseFile => ({ name: '입고.xlsx', from, to, whole: false, lines })
 const use = { key: 'a', names: ['가상마취주', '가상 마취주 2'], cls: 'local_anesthetic' as const, qty: 3, unread: 1 }
@@ -30,7 +33,7 @@ describe('보기 모양', () => {
     ])
     const view = auditView(scans, ['2026-10', '2026-09'], [], tables)
     expect(view.groups.map((group) => group.ruleId).slice(0, 2)).toEqual(['IJ-18', 'IJ-08'])
-    expect(new Set(view.groups.map((group) => group.ruleId))).toEqual(new Set(SELF_RULES))
+    expect(new Set(view.groups.map((group) => group.ruleId))).toEqual(new Set([...SELF_RULES, BLANK_RULE]))
     expect(view.groups[0]).toMatchObject({ kind: 'self', total: 3, months: { '2026-10': 2, '2026-09': 1 }, last: '2026-10' })
     expect(view.groups.find((group) => group.ruleId === 'VF-01')).toMatchObject({ kind: 'self', title: tables.rules.rules.find((rule) => rule.id === 'VF-01')!.title, total: 0, last: '', rows: [] })
     expect(view.months).toEqual([{ month: '2026-10', state: 'done', visits: 12 }, { month: '2026-09', state: 'done', visits: 8 }])
@@ -39,7 +42,7 @@ describe('보기 모양', () => {
   it('AC-15303.2: 한 규칙이 두 갈래면 그 밖의 규칙으로 모으고, 묶음 등급은 가장 높은 것이다', () => {
     const scans = new Map([['2026-10', scan({ ran: ['LA-13', 'CL-17'], hits: [hit('LA-13', '2026-10-09', '900002', { kind: 'case', grade: '알림' }), hit('LA-13', '2026-10-02', '900001', { kind: 'rule' }), hit('CL-17', '2026-10-01', '900001', { kind: 'case', grade: '참고' })] })]])
     const view = auditView(scans, ['2026-10'], [], tables)
-    expect(view.groups.slice(7)).toMatchObject([{ ruleId: 'LA-13', kind: 'rule', grade: '확인필요', total: 2 }, { ruleId: 'CL-17', kind: 'case', grade: '참고', total: 1 }])
+    expect(view.groups.slice(8)).toMatchObject([{ ruleId: 'LA-13', kind: 'rule', grade: '확인필요', total: 2 }, { ruleId: 'CL-17', kind: 'case', grade: '참고', total: 1 }])
     expect(view.ran).toEqual(['LA-13', 'CL-17'])
   })
 
@@ -49,6 +52,39 @@ describe('보기 모양', () => {
     const group = auditView(scans, ['2026-10', '2026-09'], [], tables).groups[0]
     expect([group.total, group.rows.length, group.rows[0].date, group.rows[299].date]).toEqual([400, 300, '2026-10-01', '2026-09-01'])
     expect(hitGroups(scans, ['2026-10', '2026-09'])[0].rows).toHaveLength(400)
+  })
+
+  it('AC-15603.1: 더한 항목은 넣은 차례대로 맨 앞이고, 지금 이름 · 메모를 쓰고, 뺀 항목은 없다', () => {
+    const items: OwnItem[] = ['own-b1', 'own-a1', 'own-c1'].map((id) => ({ ...NEW_ITEM, id, name: `이름 ${id}`, memo: `메모 ${id}` }))
+    const own = (ruleId: string, date: string) => hit(ruleId, date, '900001', { kind: 'own', title: '옛 이름', message: '옛 메모' })
+    const ran = ['own-a1', 'own-b1', 'own-gone']
+    const scans = new Map<string, MonthScan | 'empty' | 'failed'>([
+      ['2026-10', scan({ ran, hits: [own('own-a1', '2026-10-09'), own('own-a1', '2026-10-02'), own('own-b1', '2026-10-01'), own('own-gone', '2026-10-01')] })],
+      ['2026-09', scan({ ran: ['own-a1'], hits: [own('own-a1', '2026-09-09')] })],
+      ['2026-08', 'empty'],
+      ['2026-07', 'failed'],
+    ])
+    const { groups } = auditView(scans, ['2026-10', '2026-09', '2026-08', '2026-07'], [], tables, items)
+    expect(groups.slice(0, 4).map(({ ruleId, kind, total, title, message }) => [ruleId, kind, total, title, message])).toEqual([
+      ['own-b1', 'own', 1, '이름 own-b1', '메모 own-b1'],
+      ['own-a1', 'own', 3, '이름 own-a1', '메모 own-a1'],
+      ['own-c1', 'own', 0, '이름 own-c1', '메모 own-c1'],
+      ['IJ-08', 'self', 0, expect.any(String), expect.any(String)],
+    ])
+    expect(groups.some(({ ruleId }) => ruleId === 'own-gone')).toBe(false)
+    // 이 항목으로는 못 본 달(진료 없는 달 · 못 읽은 달은 빼고)
+    expect(groups.slice(0, 4).map(({ unseen }) => unseen)).toEqual([['2026-09'], [], ['2026-10', '2026-09'], undefined])
+  })
+
+  it('AC-15604.1 · AC-15604.2: 차트 글 없는 날은 0건이어도 보이고, 모르는 이름은 다른 달에서 찾는다', () => {
+    const blank = (chart: string) => hit(BLANK_RULE, '2026-10-02', chart, { kind: 'blank', row: { key: `${BLANK_RULE}|${chart}|2026-10-02`, date: '2026-10-02', chart, name: '', detail: '처방 MM131' } })
+    const scans = new Map([['2026-10', scan({ hits: [blank('900001'), blank('900002')] })], ['2026-09', scan({ names: new Map([['900001', '가상환자1']]) })]])
+    const group = auditView(scans, ['2026-10'], [], tables).groups.find(({ kind }) => kind === 'blank')!
+    expect(group).toMatchObject({ ruleId: BLANK_RULE, total: 2 })
+    expect(group.rows.map(({ name }) => name)).toEqual(['가상환자1', ''])
+    const none = auditView(new Map([['2026-09', scan({})]]), ['2026-09'], [], tables).groups.find(({ kind }) => kind === 'blank')!
+    expect(none).toMatchObject({ title: '청구는 했는데 차트 글이 없는 날', total: 0, rows: [] })
+    expect(none.message).toMatch(/종이 차트.*문제 없음.*통보를 받은 뒤/)
   })
 
   it('AC-15302.3: 고른 달만 보이고, 진료 없는 달과 못 읽은 달은 그렇게 적는다', () => {

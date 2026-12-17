@@ -119,8 +119,8 @@ export type ErrorCode =
   | 'E-MEMO-AUTO-FAILED'
   // SAM점검(specs/sam-check): 청구 파일 아님 · 너무 큼/많음 · 점검 실패 · 고른 파일이 자리에 없음(도우미) · 통보서 못 읽음 · 병원 설정 읽기/저장 실패
   | 'E-SAM-NOT-CLAIM' | 'E-SAM-TOO-BIG' | 'E-SAM-FAILED' | 'E-SAM-GONE' | 'E-SAM-NOTICE' | 'E-SAM-SETTINGS'
-  // 실사 대비(specs/audit-ready): 산 약 엑셀 못 읽음 · 살펴보기 Worker 실패 · 서류와 할 일 읽기/저장 실패
-  | 'E-AUDIT-FILE' | 'E-AUDIT-FAILED' | 'E-AUDIT-PREP'
+  // 실사 대비(specs/audit-ready): 산 약 엑셀 못 읽음 · 살펴보기 Worker 실패 · 서류와 할 일 읽기/저장 실패 · 더한 항목과 사례 읽기/저장 실패(specs/audit-own)
+  | 'E-AUDIT-FILE' | 'E-AUDIT-FAILED' | 'E-AUDIT-PREP' | 'E-AUDIT-OWN'
   // 카톡알림(specs/kakao-alimtalk design.md 7절): 도우미 · 솔라피 거절 열(열쇠 없음 · 열쇠 · 돈 · 발신번호 · 인터넷 · 그 밖 · 하루 10건 · 같은 줄 · 카톡 못 보냄 · 쓸 수 없는 문구) + 화면 읽기 · 저장
   | 'E-KAKAO-NOKEY' | 'E-KAKAO-KEY' | 'E-KAKAO-MONEY' | 'E-KAKAO-SENDER' | 'E-KAKAO-NET' | 'E-KAKAO-FAILED' | 'E-KAKAO-LIMIT' | 'E-KAKAO-AGAIN'
   | 'E-KAKAO-READ' | 'E-KAKAO-SAVE' | 'E-KAKAO-TALK' | 'E-KAKAO-TEMPLATE'

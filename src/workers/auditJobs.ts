@@ -23,6 +23,7 @@ export function createAuditJobs(
 ): (request: AuditRequest) => Promise<AuditReply> {
   const scans = new Map<string, MonthScan | 'empty' | 'failed'>()
   let files: PurchaseFile[] = []
+  let names: Record<string, string> = {}
 
   const tables = async () => {
     const loaded = await load()
@@ -45,7 +46,8 @@ export function createAuditJobs(
     if (request.kind === 'month') {
       const raw = (await take([request.stream]))?.[0]
       if (raw === undefined) throw new Refused('E-AUDIT-FAILED')
-      const scan = scanMonth(raw, request.visible, await tables(), request.options)
+      const { rxNames, ...scan } = scanMonth(raw, request.visible, await tables(), request.options)
+      names = rxNames
       scans.set(request.month, scan)
       return { visits: scan.visits }
     }
@@ -54,14 +56,18 @@ export function createAuditJobs(
       const standing = new Set(typeof scan === 'object' ? scan.hits.map(({ row }) => row.key) : [])
       return request.keys.filter((key) => !standing.has(key))
     }
-    if (request.kind === 'view') return auditView(scans, request.months, files, await tables())
+    if (request.kind === 'view') return auditView(scans, request.months, files, await tables(), request.own)
+    if (request.kind === 'names') return names
     if (request.kind === 'purchase') return purchase(request)
     if (request.kind === 'excel') {
       if (request.what === 'drug') return drugWorkbook(auditView(scans, request.months, files, await tables()), request.months, request.inputs)
-      return riskWorkbook(scans, request.months, request.marks, request.what === 'wrong' ? 'wrong' : undefined)
+      return riskWorkbook(scans, request.months, request.marks, request.what === 'wrong' ? 'wrong' : undefined, request.own)
     }
     if (request.kind === 'mark') scans.set(request.month, request.state)
-    if (request.kind === 'clear') scans.clear()
+    if (request.kind === 'clear') {
+      scans.clear()
+      names = {}
+    }
     if (request.kind === 'clear' || request.kind === 'purchaseClear') files = []
     return null
   }

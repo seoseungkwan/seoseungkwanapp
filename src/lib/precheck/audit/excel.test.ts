@@ -1,14 +1,16 @@
 import { read, utils } from 'xlsx'
 import { describe, expect, it } from 'vitest'
+import { NEW_ITEM } from '@/lib/audit/own'
 import type { AuditView } from '@/types/audit'
+import type { OwnItem } from '@/types/auditOwn'
 import { drugWorkbook, riskWorkbook } from './excel'
 import type { AuditHit, MonthScan } from './scan'
 
-const hit = (ruleId: string, date: string, more: Partial<AuditHit['row']> = {}): AuditHit => ({
-  ruleId, title: '관절강내주사 + 관절천자', message: '고치세요', basis: [], grade: '확인필요', kind: 'self',
+const hit = (ruleId: string, date: string, more: Partial<AuditHit['row']> = {}, kind: AuditHit['kind'] = 'self'): AuditHit => ({
+  ruleId, title: '관절강내주사 + 관절천자', message: '고치세요', basis: [], grade: '확인필요', kind,
   row: { key: `${ruleId}|900001|${date}`, date, chart: '000012', name: '가상환자1', detail: 'KK090 + C8020', ...more },
 })
-const scan = (hits: AuditHit[]): MonthScan => ({ visits: 1, ran: [], hits, uses: [] })
+const scan = (hits: AuditHit[]): MonthScan => ({ visits: 1, ran: [], hits, uses: [], names: new Map() })
 const open = (bytes: ArrayBuffer) => {
   const book = read(bytes, { type: 'array' })
   const sheet = book.Sheets[book.SheetNames[0]]
@@ -33,6 +35,14 @@ describe('걸린 것 엑셀', () => {
   it('AC-15304.3: 세부내역은 잘못 청구로 표시한 줄만 들고 금액 칸은 비어 있다', () => {
     const { rows } = open(riskWorkbook(scans, ['2026-10', '2026-09'], marks, 'wrong'))
     expect(rows).toEqual([{ 진료일: '2026-10-09', 차트번호: '000012', 이름: '가상환자1', 항목: '관절강내주사 + 관절천자', '걸린 내용': 'KK090 + C8020', 금액: '' }])
+  })
+
+  it('AC-15603.4: 더한 항목은 지금 이름 · 메모로 들고 뺀 항목은 들지 않는다', () => {
+    const own = (ruleId: string) => hit(ruleId, '2026-10-09', { key: `${ruleId}|900001|2026-10-09` }, 'own')
+    const mine = new Map([['2026-10', scan([own('own-a1'), own('own-b1')])]])
+    const items: OwnItem[] = [{ ...NEW_ITEM, id: 'own-a1', name: '새 이름', memo: '내 메모' }]
+    expect(open(riskWorkbook(mine, ['2026-10'], [], undefined, items)).rows).toMatchObject([{ 구분: '내가 더한 항목', 항목: '새 이름', '고치는 법': '내 메모' }])
+    expect(open(riskWorkbook(mine, ['2026-10'], [['own-a1|900001|2026-10-09', 'wrong'], ['own-b1|900001|2026-10-09', 'wrong']], 'wrong', items)).rows).toMatchObject([{ 항목: '새 이름' }])
   })
 
   it('AC-15303.5: = + - @로 시작하는 글자가 수식으로 풀리지 않는다', () => {

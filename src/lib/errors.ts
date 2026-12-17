@@ -968,6 +968,10 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '서류와 할 일을 읽거나 저장하지 못했어요',
     fix: '잠시 뒤 다시 해 주세요. 적은 값은 이 화면에 남아 있어요.',
   },
+  'E-AUDIT-OWN': {
+    what: '내가 더한 항목과 사례를 읽거나 저장하지 못했어요',
+    fix: '잠시 뒤 다시 해 주세요. 적은 것은 이 화면에 남아 있고 나머지 항목은 그대로 살펴볼 수 있어요.',
+  },
   'E-KAKAO-NOKEY': {
     what: '이 PC에 솔라피 열쇠가 없어요',
     fix: '카톡알림 › 설정에서 [열쇠 넣기]를 눌러 주세요',

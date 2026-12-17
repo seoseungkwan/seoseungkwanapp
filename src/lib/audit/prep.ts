@@ -74,8 +74,9 @@ export const EMPTY_PREP: AuditPrep = {
   notice: { kind: 'field', field: { got: '', start: '', from: '', to: '', done: [] }, self: { got: '', item: '', done: [] } },
 }
 
+export const PRIVATE_TEXT = '전화번호 · 주민번호 · 메일은 적을 수 없어요. 빼면 저장돼요.'
 /** 적으면 안 되는 글이면 그 까닭, 괜찮으면 null */
-export const prepProblem = (text: string): string | null => (hasPrivateShape(text) ? '전화번호 · 주민번호 · 메일은 적을 수 없어요. 빼면 저장돼요.' : null)
+export const prepProblem = (text: string): string | null => (hasPrivateShape(text) ? PRIVATE_TEXT : null)
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const recordOf = (value: unknown) => (isRecord(value) ? value : {})

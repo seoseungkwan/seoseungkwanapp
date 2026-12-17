@@ -1,10 +1,12 @@
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { addQty } from '@/lib/audit/drugSheet'
 import type { AuditDrug, AuditGroup, AuditView } from '@/types/audit'
+import type { OwnItem } from '@/types/auditOwn'
 import type { Tables } from '@/types/precheck'
 import { GRADES } from '../tables'
 import { squash } from './drugs'
 import { SELF_RULES } from './items'
+import { BLANK } from './own'
 import type { PurchaseFile } from './purchase'
 import type { MonthScan } from './scan'
 
@@ -13,31 +15,43 @@ import type { MonthScan } from './scan'
 export type Scans = ReadonlyMap<string, MonthScan | 'empty' | 'failed'>
 
 const ROWS = 300
-const KINDS: readonly AuditGroup['kind'][] = ['self', 'rule', 'case']
+const KINDS: readonly AuditGroup['kind'][] = ['own', 'self', 'blank', 'rule', 'case']
 
 /** 자료를 읽은 달(진료가 없던 달 포함), 최근부터 */
 const readMonths = (scans: Scans, months: readonly string[]) => months.filter((month) => scans.has(month) && scans.get(month) !== 'failed').sort().reverse()
 const zeros = (months: readonly string[]) => Object.fromEntries(months.map((month) => [month, 0]))
 const byCount = (a: AuditGroup, b: AuditGroup) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.total - a.total
 
-/** 걸린 줄을 규칙마다 모두 모은다(엑셀도 씀). 줄은 최근 날부터고, 제목 · 고치는 법은 마지막으로 걸린 날의 판을 따른다 */
-export function hitGroups(scans: Scans, months: readonly string[]): AuditGroup[] {
+/**
+ * 걸린 줄을 규칙마다 모두 모은다(엑셀도 씀). 줄은 최근 날부터고, 제목 · 고치는 법은 마지막으로 걸린 날의 판을 따른다.
+ * 더한 항목은 지금 목록(own)의 이름 · 메모를 쓰고, 목록에 없는 것은 버린다
+ */
+export function hitGroups(scans: Scans, months: readonly string[], own: readonly OwnItem[] = []): AuditGroup[] {
+  const items = new Map(own.map((item) => [item.id, item]))
   const read = readMonths(scans, months)
   const groups = new Map<string, AuditGroup>()
   for (const month of read) {
     const scan = scans.get(month)
     if (typeof scan !== 'object') continue
     for (const { row, ...hit } of scan.hits) {
-      const group = groups.get(hit.ruleId) ?? { ...hit, total: 0, months: zeros(read), last: month, rows: [] }
+      const item = items.get(hit.ruleId)
+      if (hit.kind === 'own' && !item) continue
+      const group = groups.get(hit.ruleId) ?? { ...hit, ...(item && { title: item.name, message: item.memo }), total: 0, months: zeros(read), last: month, rows: [] }
       groups.set(hit.ruleId, group)
       group.total++
       group.months[month]++
-      group.rows.push(row)
+      group.rows.push(row.name ? row : { ...row, name: nameOf(scans, row.chart) })
       if (hit.kind === 'rule') group.kind = 'rule'
       if (GRADES.indexOf(hit.grade) < GRADES.indexOf(group.grade)) group.grade = hit.grade
     }
   }
   return [...groups.values()].sort(byCount)
+}
+
+/** 차트 글이 없는 달에는 이름이 오지 않아 살펴본 다른 달에서 찾는다 */
+function nameOf(scans: Scans, chart: string): string {
+  for (const scan of scans.values()) if (typeof scan === 'object' && scan.names.has(chart)) return scan.names.get(chart)!
+  return ''
 }
 
 /** 청구한 약과 산 약을 잇는다: 코드 → (표에 없는 줄만) 빈칸 지운 이름 → 이름으로 갈래를 알면 따로, 모르면 loose로 센다 */
@@ -85,14 +99,17 @@ function monthsOf({ from, to }: PurchaseFile): string[] {
   return months
 }
 
-export function auditView(scans: Scans, months: readonly string[], files: readonly PurchaseFile[], { rules }: Pick<Tables, 'rules'>): AuditView {
+export function auditView(scans: Scans, months: readonly string[], files: readonly PurchaseFile[], { rules }: Pick<Tables, 'rules'>, own: readonly OwnItem[] = []): AuditView {
   const seen = months.filter((month) => scans.has(month))
-  const groups = hitGroups(scans, months)
+  const found = hitGroups(scans, months, own)
   const read = readMonths(scans, months)
-  // 자율점검 항목은 0건이어도 보인다
-  for (const { id, title, message, basis, grade } of SELF_RULES.map((ruleId) => rules.rules.find((rule) => rule.id === ruleId)!)) {
-    if (!groups.some((group) => group.ruleId === id)) groups.push({ ruleId: id, title, message, basis, grade, kind: 'self', total: 0, months: zeros(read), last: '', rows: [] })
-  }
+  const ranIn = (month: string) => (scans.get(month) as Partial<MonthScan>).ran
+  /** 걸린 것이 없으면 0건 */
+  const groupOf = (about: typeof BLANK): AuditGroup => found.find((group) => group.ruleId === about.ruleId) ?? { ...about, total: 0, months: zeros(read), last: '', rows: [] }
+  // 더한 항목 · 자율점검 항목 · 차트 글 없는 날은 0건이어도 보인다
+  const mine = own.map(({ id, name, memo }): AuditGroup => ({ ...groupOf({ ...BLANK, ruleId: id, kind: 'own', title: name, message: memo, basis: [] }), unseen: read.filter((month) => ranIn(month)?.includes(id) === false) }))
+  const fixed = SELF_RULES.map((ruleId) => rules.rules.find((rule) => rule.id === ruleId)!).map(({ id, title, message, basis, grade }) => groupOf({ ruleId: id, title, message, basis, grade, kind: 'self' }))
+  const groups = [...fixed, groupOf(BLANK), ...found.filter(({ kind }) => kind === 'rule' || kind === 'case')].sort(byCount)
   const boughtMonths = [...new Set(files.flatMap(monthsOf))].sort()
   const { drugs, loose } = drugsOf(scans, read, files, boughtMonths)
   return {
@@ -100,8 +117,8 @@ export function auditView(scans: Scans, months: readonly string[], files: readon
       const scan = scans.get(month)!
       return typeof scan === 'object' ? { month, state: 'done', visits: scan.visits } : { month, state: scan, visits: 0 }
     }),
-    ran: [...new Set(seen.flatMap((month) => (scans.get(month) as Partial<MonthScan>).ran ?? []))],
-    groups: groups.sort(byCount).map((group) => ({ ...group, rows: group.rows.slice(0, ROWS) })),
+    ran: [...new Set(seen.flatMap((month) => ranIn(month) ?? []))],
+    groups: [...mine, ...groups].map((group) => ({ ...group, rows: group.rows.slice(0, ROWS) })),
     drugs,
     purchase: { files: files.map(({ name, from, to }) => ({ name, from, to })), months: boughtMonths, loose },
   }
