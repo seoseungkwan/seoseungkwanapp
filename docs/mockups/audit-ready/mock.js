@@ -5,16 +5,17 @@ const won = (n) => n.toLocaleString('ko-KR')
 const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', '컨설팅']
 $('#tabs').innerHTML = `<div class="tabs">${TABS.map((t) => `<a href="#" ${t === '청구' ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</div><div class="morewrap"><button class="more" type="button">더보기</button></div>`
 
-const STATES = [['start', '처음'], ['check', '1. 위험한 곳'], ['report', '자진신고서'], ['drug', '2. 주사약 맞추기'], ['docs', '3. 서류 챙기기'], ['notice', '4. 통보 받았을 때(현지조사)'], ['notice-self', '통보 받았을 때(자율점검)']]
+const STATES = [['start', '처음'], ['check', '1. 위험한 곳'], ['report', '자진신고서'], ['drug', '2. 주사약 맞추기'], ['docs', '3. 서류 챙기기'], ['notice', '4. 통보 받았을 때(현지조사)'], ['notice-self', '통보 받았을 때(자율점검)'], ['cases', '5. 실사 사례']]
 $('#seg').innerHTML = `<span class="cap">화면</span>${STATES.map(([k, t]) => `<a href="?s=${k}" ${k === s ? 'aria-current="true"' : ''}>${t}</a>`).join('')}`
 
 const view = { start: 'check', report: 'check', 'notice-self': 'notice' }[s] || s
-const SEG = [['check', '위험한 곳'], ['drug', '주사약 맞추기'], ['docs', '서류 챙기기'], ['notice', '통보 받았을 때']]
+const SEG = [['check', '위험한 곳'], ['drug', '주사약 맞추기'], ['docs', '서류 챙기기'], ['notice', '통보 받았을 때'], ['cases', '실사 사례']]
 const DESC = {
   check: '실사가 나오기 전에, 지난 청구에서 걸릴 만한 곳을 미리 찾아요. 환자 자료는 이 컴퓨터 안에서만 읽어요.',
   drug: '산 주사약보다 청구한 주사약이 많으면 실사 대상이 되기 쉬워요. 둘을 맞춰 봐요.',
   docs: '실사 때 내야 하는 서류예요. 평소에 어디 있는지 적어 두면 그날 바로 낼 수 있어요.',
   notice: '통보를 받은 날부터 끝날 때까지 할 일을 차례로 알려 드려요.',
+  cases: '다른 의원이 실제로 걸린 일이에요. 우리 의원에도 있는지 같이 봐요.',
 }
 const head = () => `
   <div class="phead"><h1>청구</h1></div>
@@ -39,27 +40,27 @@ const period = (btn) => `<div class="bar"><div class="right"><span class="mut">�
 
 const check = () => `${period(true)}
   <div class="sumline">
-    <div class="lead"><b>정부 자율점검에서 걸렸던 항목 8가지 중 6가지가 우리 의원에도 있어요</b><p>이 가운데 4가지는 지난달이나 이번 달까지 이어지고 있어요. 먼저 멈추는 것이 좋아요.</p></div>
-    <dl><dt>걸린 진료</dt><dd>${sumN}건</dd></dl><dl><dt>걸린 금액</dt><dd>${won(sumW)}원</dd></dl><dl><dt>한 달 평균</dt><dd>${won(Math.round(sumW / 12 / 100) * 100)}원</dd></dl>
+    <div class="lead"><b>정부 자율점검에서 걸렸던 항목 7가지 중 6가지가 우리 의원에도 있어요</b><p>이 가운데 4가지는 10월이나 11월에도 나왔어요. 먼저 멈추는 것이 좋아요.</p></div>
+    <dl><dt>걸린 진료</dt><dd>${sumN}건</dd></dl><dl><dt>한 달 평균</dt><dd>${Math.round(sumN / 12)}건</dd></dl>
   </div>
   <section class="panel two">
     <div>
       <p class="gh">자율점검에서 걸렸던 항목</p>
-      ${ITEMS.map((x, i) => `<button type="button" class="it" aria-pressed="${i === 0}"><b>${x.t}</b><span class="n">${x.n}건</span><span class="s ${x.still ? 'still' : ''}">${x.last}</span><span class="s r">${won(x.w)}원</span></button>`).join('')}
+      ${ITEMS.map((x, i) => `<button type="button" class="it" aria-pressed="${i === 0}"><b>${x.t}</b><span class="n">${x.n}건</span><span class="s ${x.still ? 'still' : ''}">${x.last}</span></button>`).join('')}
       ${ZERO.map((t) => `<div class="it zero"><b>${t}</b><span class="n">없음</span></div>`).join('')}
       <p class="gh">그 밖의 점검 규칙</p>
-      <button type="button" class="it"><b>확인이 필요한 규칙 18가지</b><span class="n">62건</span><span class="s">눌러서 펼치기</span><span class="s r">1,904,000원</span></button>
+      <button type="button" class="it"><b>확인이 필요한 규칙 18가지</b><span class="n">62건</span><span class="s">눌러서 펼치기</span></button>
     </div>
     <div style="display:flex;flex-direction:column">
       <div class="det" style="flex:1">
         <h2>${ITEMS[0].t}</h2>
         <dl class="facts"><dt>고치는 법</dt><dd>같은 관절이면 관절 주사 값을 빼고, 치료 천자와 약값만 청구하세요.</dd><dt>근거</dt><dd>보건복지부 고시 제2020-19호 · 2023년 예방형 자율점검 항목</dd></dl>
         <div class="mon" aria-label="달마다 걸린 수">${MON.map((n, i) => `<div><em>${n || ''}</em><i class="${n ? '' : 'z'}" style="${n ? `height:${n * 16}px` : ''}"></i>${MN[i]}</div>`).join('')}</div>
-        <table><thead><tr><th>진료일</th><th>차트번호</th><th>이름</th><th>같이 청구한 것</th><th class="r">금액</th><th class="r">확인 결과</th></tr></thead>
-        <tbody>${ROWS.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>관절강내주사 + 관절천자(치료)</td><td class="r">${won(r[3])}원</td><td class="r"><span class="pick"><button type="button" class="${r[4] === 'ok' ? 'ok' : ''}">문제 없음</button><button type="button" class="${r[4] === 'no' ? 'no' : ''}">잘못 청구</button></span></td></tr>`).join('')}</tbody></table>
+        <table><thead><tr><th>진료일</th><th>차트번호</th><th>이름</th><th>걸린 내용</th><th class="r">확인 결과</th></tr></thead>
+        <tbody>${ROWS.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>관절강내주사 + 관절천자(치료)</td><td class="r"><span class="pick"><button type="button" class="${r[4] === 'ok' ? 'ok' : ''}">문제 없음</button><button type="button" class="${r[4] === 'no' ? 'no' : ''}">잘못 청구</button></span></td></tr>`).join('')}</tbody></table>
         <p style="padding:8px 0 16px"><button class="tbtn" type="button">나머지 7건 더 보기</button></p>
       </div>
-      <div class="pf"><p class="mut">'잘못 청구'로 고른 3건 · 99,000원</p><div class="right"><button class="btn" type="button">엑셀 받기</button><a class="btn primary" href="?s=report">자진신고서 만들기</a></div></div>
+      <div class="pf"><p class="mut">'잘못 청구'로 고른 3건</p><div class="right"><button class="btn" type="button">엑셀 받기</button><a class="btn primary" href="?s=report">자진신고서 만들기</a></div></div>
     </div>
   </section>`
 
@@ -76,8 +77,8 @@ const report = () => `<div class="veil"><section class="dlg" role="dialog" aria-
     <dt>신고 항목</dt><dd>주사료, 처치 및 수술료</dd>
     <dt>신고 기간</dt><dd>2026년 9월 ~ 2026년 11월</dd>
     <dt>잘못 청구한 내용</dt><dd><textarea class="winp" style="height:88px;padding:8px 10px;resize:none">같은 날 같은 관절에 관절천자(치료목적)와 관절강내주사를 함께 청구함. 관절강내주사 3건을 잘못 청구함.</textarea></dd>
-    <dt>건수 · 금액</dt><dd>3건 · 99,000원</dd>
-    <dt>붙임</dt><dd>세부내역 엑셀 1부 (진료일 · 차트번호 · 처방 · 금액)</dd>
+    
+    <dt>붙임</dt><dd>세부내역 엑셀 1부 (진료일 · 차트번호 · 이름 · 항목 · 걸린 내용 · 빈 금액 칸)</dd>
   </dl></div>
   <div><label style="display:flex;gap:10px"><input type="checkbox" class="ck"><span>공단 · 심평원이 알아내기 전이고, 민원이나 수사 때문에 하는 신고가 아니에요.</span></label>
   <p class="mut" style="margin-top:8px;font-size:13px;line-height:20px">이럴 때 업무정지나 과징금을 면제받을 수 있어요. 잘못 받은 돈은 돌려줘야 하고, 일부러 거짓으로 청구한 것은 면제되지 않아요.</p></div>
@@ -167,5 +168,17 @@ const noticeSelf = () => `<div class="nt"><section class="panel">
   ${step('더 내라는 자료가 오면 10일 안에 보내기', '답하지 않으면 실사로 이어질 수 있어요.')}
 </section><div class="side">${dont}<p class="ref">근거: 자율점검제 운영 기준(보건복지부 고시), 현지조사 지침(2026년 10월) 붙임</p></div></div>`
 
-$('#main').innerHTML = head() + { start, check, report: check, drug, docs, notice, 'notice-self': noticeSelf }[s]()
+/* ── 5. 실사 사례 ── */
+const CASES = [
+  ['엑스레이', '양쪽 무릎을 한 번에 찍고 두 번으로 청구', '양쪽 무릎을 같이 한 번 찍었는데 오른쪽 · 왼쪽을 따로 찍은 것으로 청구했어요.', '한 번에 양쪽을 찍었으면 한 번으로 청구하세요.', '심평원 2025년 요양급여 청구 부당사례 모음집 39쪽', '우리 의원 3건 보기'],
+  ['물리치료', '도수치료만 하고 표층열 · 전기치료도 청구', '허리 환자에게 도수치료만 했는데 표층열과 TENS를 했다고 적고 청구했어요.', '도수치료를 받은 날 같이 청구한 물리치료를 실제로 했는지 보세요.', '심평원 2025년 요양급여 청구 부당사례 모음집 30쪽', ''],
+  ['주사약', '조영제 4mL를 쓰고 10mL로 청구', '신경차단 때 조영제를 4mL 썼는데 10mL로 청구했어요.', '한 병을 나눠 썼으면 실제 쓴 양으로 청구하세요.', '심평원 2025년 요양급여 청구 부당사례 모음집 80쪽', '주사약 맞추기'],
+  ['진찰료', '진찰 없이 물리치료만 한 날 재진료를 전부 청구', '어깨 환자가 3일 중 2일은 물리치료만 받았는데 재진 진찰료(AA254)를 100% 청구했어요.', '진찰이 없던 날은 AA222로 청구하세요.', '심평원 2025년 요양급여 청구 부당사례 모음집 42쪽', '우리 의원 5건 보기'],
+]
+const cases = () => `<div class="bar"><div class="segg" role="group" aria-label="사례 묶음">${['모두', '신경차단', '물리치료', '직원과 시설', '엑스레이', '주사약', '진찰료', '소식과 판결'].map((x, i) => `<button type="button" ${i ? '' : 'aria-pressed="true"'}>${x}</button>`).join('')}</div></div>
+  <section class="panel pad"><div class="tw"><table><colgroup><col style="width:110px"><col><col style="width:34%"><col style="width:180px"></colgroup><thead><tr><th>묶음</th><th>무슨 일</th><th>우리가 볼 것</th><th>우리 의원</th></tr></thead><tbody>
+  ${CASES.map(([g, t, x, c, src, us]) => `<tr><td>${g}</td><td><b>${t}</b><p style="margin-top:4px">${x}</p><p class="mut" style="margin-top:4px;font-size:13px">${src}</p></td><td>${c}</td><td>${us ? `<a class="btn sm" href="?s=${us.startsWith('주사약') ? 'drug' : 'check'}">${us}</a>` : ''}</td></tr>`).join('')}
+  </tbody></table></div></section>`
+
+$('#main').innerHTML = head() + { start, check, report: check, drug, docs, notice, 'notice-self': noticeSelf, cases }[s]()
 if (s === 'report') $('#dlg').innerHTML = report()
