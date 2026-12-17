@@ -137,7 +137,7 @@ function GroupRows({ group, picked, off, onToggle }: { group: FolderGroup; picke
             <td className={ds.table.td}>{month}</td>
             <td className={ds.table.td}>{claims}</td>
             <td className={ds.table.td}>{made}</td>
-            <td className={ds.table.td}>{file ? group.status : LOCKED}</td>
+            <td className={ds.table.td}>{file ? group.status : <span className="block whitespace-normal">{LOCKED}</span>}</td>
           </tr>
         )
       })}
