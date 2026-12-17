@@ -6,6 +6,7 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerStore, IndexedSection, NextJob, Verdict } from '@/types/mediai'
 import type { Ollama } from '@/lib/mediai/ollama'
+import { ollama } from '@/lib/mediai/ollama'
 import { ComputerWindow } from './ComputerWindow'
 
 // AI 컴퓨터 창 (spec mediai REQ-13004 AC-13004.1·4·7·8·9, design.md 7절, 시안 docs/mockups/mediai/computer.html).
@@ -56,13 +57,13 @@ vi.mock('@/lib/storage/mediai', () => ({
   },
 }))
 vi.mock('@/lib/mediai/ollama', () => ({
-  ollama: (): Ollama => ({
+  ollama: vi.fn((): Ollama => ({
     ready: () => world.ready(),
     embed: async () => {
       throw new Error('찾기 값 없이 글자로 찾는다')
     },
     chat: () => world.chat(),
-  }),
+  })),
 }))
 
 /** navigator.locks 흉내: steal이면 쥐고 있던 쪽의 약속이 AbortError로 깨지고 새 쪽이 쥔다 */
@@ -121,8 +122,9 @@ beforeEach(() => {
   world.today = 0
   world.questions = []
   reload.mockReset()
+  vi.mocked(ollama).mockClear()
   // jsdom의 location.reload는 바꿔 끼울 수 없다 → location을 통째로 가짜로
-  vi.stubGlobal('location', { origin: 'http://localhost:3000', href: 'http://localhost:3000/mediai/computer', reload })
+  vi.stubGlobal('location', { origin: 'http://localhost:3000', href: 'http://localhost:3000/mediai/computer', hash: '', reload })
   locks = fakeLocks()
   setLocks(locks)
 })
@@ -133,6 +135,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   Reflect.deleteProperty(navigator, 'locks')
+})
+
+describe('AC-13004.10: 켜기 파일이 정한 모델', () => {
+  it('AC-13004.10: 시작할 때 모델과 성능 선택을 읽고 실행 중에는 바꾸지 않는다', async () => {
+    location.hash = '#model=clinic%2Fanswer%3Alatest&profile=quality'
+    const view = await open()
+    expect(ollama).toHaveBeenCalledWith(undefined, { model: 'clinic/answer:latest', profile: 'quality' })
+    location.hash = '#model=other:latest&profile=standard'
+    view.rerender(<ComputerWindow />)
+    await pass(3_000)
+    expect(ollama).toHaveBeenCalledTimes(1)
+    expect(statusOf(view)).toContain('AI 컴퓨터가 켜져 있어요')
+  })
+
+  it('AC-13004.10: 기본 주소는 기본 모델로 켜진다', async () => {
+    await open()
+    expect(ollama).toHaveBeenCalledWith(undefined, { model: 'qwen3.5:4b', profile: 'standard' })
+  })
+
+  it('AC-13004.10: 잘못된 설정이면 질문을 가져가지 않고 설정 복구와 다시 켜기를 안내한다', async () => {
+    location.hash = '#model=answer:cloud&profile=quality'
+    const view = await open()
+    await pass(30_000)
+    expect(statusOf(view)).toContain('AI 실행 설정이 맞지 않아요')
+    expect(statusOf(view)).toContain('MediAi 켜기를 다시 눌러 주세요')
+    expect(statusOf(view)).not.toContain('저절로 이어져요')
+    expect(ollama).not.toHaveBeenCalled()
+    expect(world.boxes).toHaveLength(0)
+  })
 })
 
 describe('AC-13004.1 · AC-13004.4: 여섯 모습의 글', () => {

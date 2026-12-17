@@ -4,7 +4,7 @@
 # - 관리자 권한이 필요 없다. 이 윈도우 사용자의 폴더(%LOCALAPPDATA%\MediAi) · 환경 변수 둘(OLLAMA_ORIGINS · LLAMA_ARG_CACHE_RAM) · 바로 가기 둘만 쓴다
 # - 윈도우 PowerShell 5.1(윈도우 10·11 기본)에서 돈다. 한글이 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
 # - 부르는 법: 처음에는 AI컴퓨터-켜기.cmd, 그다음부터는 바탕화면의 'MediAi 켜기'. 윈도우를 켤 때는 시작 프로그램의 바로 가기가 -AtLogon을 붙여 부른다
-param([switch]$AtLogon)
+param([switch]$AtLogon, [string]$ChatModel, [string]$Profile)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
@@ -13,8 +13,8 @@ $ProgressPreference = 'SilentlyContinue'
 $SiteOrigin = 'https://n-medi.vercel.app'
 $ComputerUrl = "$SiteOrigin/mediai/computer"
 $OllamaUrl = 'http://127.0.0.1:11434'
-# 답 모델과 찾기 모델(design.md 5절과 같은 값, 둘을 합쳐 4.5GB쯤)
-$Models = @('qwen3.5:4b', 'bge-m3')
+# 처음 켤 때의 답 모델. 찾기 모델은 기존 색인과 같은 bge-m3로 고정한다
+$DefaultModel = 'qwen3.5:4b'
 # Ollama 안의 llama.cpp가 질문마다 앞 글 기억을 메모리에 쌓는 한도(MiB). 정하지 않으면 8GB까지 쌓아 16GB 컴퓨터가 크게 느려진다. 0이면 쌓지 않고, 답은 그대로다
 $CacheRam = '0'
 $Place = Join-Path $env:LOCALAPPDATA 'MediAi'
@@ -25,6 +25,74 @@ $script:Reason = ''
 function Stop-WithReason([string]$Text) {
     $script:Reason = $Text
     throw $Text
+}
+
+# 설정에는 답 모델 이름과 실행 방식만 둔다. 주소, 질문, 답, 로그인 정보는 받지 않는다
+function Assert-Settings([object]$Settings) {
+    if ($null -eq $Settings -or $Settings -isnot [pscustomobject]) {
+        Stop-WithReason 'AI 설정을 읽지 못했어요. README의 설정 복구 방법을 확인해 주세요.'
+    }
+    $keys = @($Settings.PSObject.Properties.Name)
+    if ($keys.Count -ne 2 -or $keys -cnotcontains 'model' -or $keys -cnotcontains 'profile') {
+        Stop-WithReason 'AI 설정에는 이름과 실행 방식만 넣을 수 있어요. README의 설정 복구 방법을 확인해 주세요.'
+    }
+    $name = $Settings.model
+    if ($name -isnot [string] -or $name.Length -gt 120 -or $name -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._:/-]*\z' -or $name.Contains('//') -or $name.Contains('..') -or $name -match '(?:^|[-:])cloud(?:$|[-:])') {
+        Stop-WithReason '고른 AI 이름을 사용할 수 없어요. 이 컴퓨터에 설치한 로컬 AI 이름을 확인해 주세요.'
+    }
+    if ($Settings.profile -isnot [string] -or @('standard', 'quality') -cnotcontains $Settings.profile) {
+        Stop-WithReason 'AI 실행 방식은 standard 또는 quality로 적어 주세요.'
+    }
+    return [pscustomobject][ordered]@{ model = $name; profile = $Settings.profile }
+}
+
+# ConvertFrom-Json은 같은 이름이 두 번 나오면 마지막 값만 남기므로, 두 문자열 필드의 JSON 모양도 먼저 확인한다
+function Read-Settings([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+        $jsonString = '"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"'
+        $shape = '\A\s*\{\s*"(?<first>model|profile)"\s*:\s*' + $jsonString + '\s*,\s*"(?<second>model|profile)"\s*:\s*' + $jsonString + '\s*\}\s*\z'
+        if ($null -eq $raw -or $raw.Length -gt 1024 -or $raw -cnotmatch $shape -or $Matches.first -ceq $Matches.second) { throw 'settings' }
+        return Assert-Settings ($raw | ConvertFrom-Json)
+    }
+    catch {
+        Stop-WithReason '저장된 AI 설정을 읽지 못했어요. README의 설정 복구 방법을 확인해 주세요.'
+    }
+}
+
+# 명시한 값만 저장된 값에 덮어쓴다. 저장 파일이 깨졌으면 인수가 있어도 멈춘다
+function Resolve-Settings([string]$Path, [System.Collections.IDictionary]$Overrides) {
+    $settings = Read-Settings $Path
+    if ($null -eq $settings) { $settings = [pscustomobject]@{ model = $DefaultModel; profile = 'standard' } }
+    if ($Overrides.Keys -contains 'ChatModel') { $settings.model = $Overrides['ChatModel'] }
+    if ($Overrides.Keys -contains 'Profile') { $settings.profile = $Overrides['Profile'] }
+    return Assert-Settings $settings
+}
+
+# 설치까지 확인된 설정만 파일 하나로 바꿔 놓는다. 바로 가기와 다음 실행은 이 두 값만 다시 읽는다
+function Save-Settings([object]$Settings) {
+    $safe = Assert-Settings $Settings
+    New-Item -ItemType Directory -Force -Path $Place | Out-Null
+    $pending = Join-Path $Place 'settings.json.tmp'
+    Set-Content -LiteralPath $pending -Value ($safe | ConvertTo-Json -Compress) -Encoding UTF8
+    Move-Item -LiteralPath $pending -Destination (Join-Path $Place 'settings.json') -Force
+}
+
+function Get-ComputerUrl([object]$Settings) {
+    $safe = Assert-Settings $Settings
+    return "$SiteOrigin/mediai/computer#model=$([Uri]::EscapeDataString($safe.model))&profile=$($safe.profile)"
+}
+
+# 사용자 선택은 이미 설치된 답 모델과 bge-m3를 함께 요구한다. 큰 파일을 저절로 받지 않는다
+function Get-MissingModels([object]$Settings, [string[]]$Have) {
+    $safe = Assert-Settings $Settings
+    $models = @($safe.model, 'bge-m3')
+    $need = @($models | Where-Object { $Have -cnotcontains $_ -and $Have -cnotcontains "${_}:latest" })
+    if ($safe.model -cne $DefaultModel -and $need.Count -gt 0) {
+        Stop-WithReason '고른 AI나 찾기용 파일이 아직 없어요. README에 따라 둘 다 먼저 설치한 뒤 다시 눌러 주세요.'
+    }
+    return $need
 }
 
 # 'ollama app.exe'와 'ollama.exe'가 함께 있는 폴더. 없으면 $null
@@ -127,7 +195,7 @@ function Stop-Ollama {
 
 # 'hidden'은 Ollama 자기 창을 띄우지 않고 켠다. 이미 떠 있으면 새로 켜지지 않는다
 function Start-Ollama([string]$Folder) {
-    Start-Process -FilePath (Join-Path $Folder 'ollama app.exe') -ArgumentList 'hidden' -WorkingDirectory $Folder
+    Start-Process -FilePath (Join-Path $Folder 'ollama app.exe') -ArgumentList 'hidden' -WorkingDirectory $Folder -WindowStyle Hidden
 }
 
 # 정한 값 둘이 그대로면 떠 있는 Ollama를 건드리지 않는다. 값이 바뀌었거나 옛 값으로 떠 있을 때만 다시 켠다
@@ -150,10 +218,10 @@ function Enable-Ollama([string]$Folder, [bool]$Changed) {
 }
 
 # 없는 모델만 받는다. 받는 동안의 %는 ollama.exe가 이 창에 그린다
-function Install-Models([string]$Folder) {
+function Install-Models([string]$Folder, [object]$Settings) {
     $list = Invoke-RestMethod -Uri "$OllamaUrl/api/tags" -TimeoutSec 15
     $have = @($list.models | Where-Object { $_ } | ForEach-Object { $_.name })
-    $need = @($Models | Where-Object { $have -notcontains $_ -and $have -notcontains "${_}:latest" })
+    $need = @(Get-MissingModels $Settings $have)
     if ($need.Count -eq 0) { return }
     Write-Host ''
     Write-Host 'AI가 쓸 파일을 받아요. 모두 5GB쯤이라 오래 걸려요(30분을 넘을 수도 있어요).'
@@ -209,6 +277,8 @@ try {
     $Host.UI.RawUI.WindowTitle = 'MediAi 켜기'
     Write-Host 'MediAi를 켜고 있어요. 이 창을 닫지 말고 잠시 기다려 주세요.'
 
+    $settings = Resolve-Settings (Join-Path $Place 'settings.json') $PSBoundParameters
+    $ComputerUrl = Get-ComputerUrl $settings
     $ollama = Find-Ollama
     if (-not $ollama) {
         Stop-WithReason "이 컴퓨터에 AI 프로그램(Ollama)이 없어요. 인터넷 주소창에 ollama.com/download 를 넣어 윈도우용을 받아 설치한 뒤 다시 눌러 주세요."
@@ -222,7 +292,8 @@ try {
     $originChanged = Set-Origin
     $cacheChanged = Set-CacheLimit
     Enable-Ollama $ollama ($originChanged -or $cacheChanged)
-    Install-Models $ollama
+    Install-Models $ollama $settings
+    Save-Settings $settings
     if (-not $AtLogon) { Save-Starter $edge }
     Open-Window $edge
 
