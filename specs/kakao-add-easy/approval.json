@@ -1,0 +1,16 @@
+{
+  "status": "approved",
+  "feature": "kakao-add-easy",
+  "approved_at": "2026-12-17T13:27:36Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6a123675a3ea175da87351f79d0bcbf4cb0f496d865d299518fe7df07ceeabe3",
+  "scope": [
+    "src/components/patients/**",
+    "src/components/patients/KakaoSendPanel.test.tsx",
+    "src/lib/patients/kakaoPick.test.ts",
+    "src/lib/patients/kakaoPick.ts",
+    "src/lib/patients/kakaoSend.test.ts",
+    "src/lib/patients/kakaoSend.ts"
+  ]
+}
