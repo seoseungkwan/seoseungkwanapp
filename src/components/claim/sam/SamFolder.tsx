@@ -99,8 +99,10 @@ export function SamFolder({ sam, view }: { sam: Sam; view: SamFolderView }) {
   )
 }
 
-// 송신 프로그램은 청구 파일을 받자마자 잠그고 원본을 지운다. 다시 만들어도 또 잠기므로 그 프로그램의 푸는 메뉴를 알린다(AC-13007.6)
-const LOCKED = '잠긴 파일이라 읽을 수 없어요. 심평원 송신 프로그램에서 관리 → 청구파일암호화관리 → 검색 → 복호화를 차례로 누른 뒤 [다시 찾기]를 눌러 주세요.'
+// 송신 프로그램은 청구 파일을 받자마자 잠그고 원본을 지운다. 다시 만들어도 또 잠기므로 그 프로그램의 푸는 메뉴를 알린다(AC-13007.6).
+// 잠긴 파일은 만든 달 이름의 폴더에 있다. 푼 파일이 그 폴더 바로 아래 놓이면 도우미 목록에 잠긴 줄도 남는다
+const lockedText = (at: string) =>
+  `잠긴 파일이에요. 심평원 송신 프로그램의 관리 → 청구파일암호화관리에서 ${at.slice(0, 4)}${at.slice(5, 7)} 폴더를 고르고, 검색 → 파일 체크 → 복호화를 누르면 풀려요(인증서 필요). 그다음 [다시 찾기]를 누르면 푼 파일이 새 줄로 나와요. 이 줄은 남아 있을 수 있어요.`
 
 function GroupRows({ group, picked, off, onToggle }: { group: FolderGroup; picked: ReadonlySet<string>; off: boolean; onToggle(id: string): void }) {
   const [all, setAll] = useState(group.place === 'new')
@@ -137,7 +139,7 @@ function GroupRows({ group, picked, off, onToggle }: { group: FolderGroup; picke
             <td className={ds.table.td}>{month}</td>
             <td className={ds.table.td}>{claims}</td>
             <td className={ds.table.td}>{made}</td>
-            <td className={ds.table.td}>{file ? group.status : <span className="block whitespace-normal">{LOCKED}</span>}</td>
+            <td className={ds.table.td}>{file ? group.status : <span className="block py-2 whitespace-normal">{lockedText(at)}</span>}</td>
           </tr>
         )
       })}
