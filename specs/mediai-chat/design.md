@@ -1,0 +1,217 @@
+# 설계: MediAi 대화로 묻기 (mediai-chat)
+
+## 1. 지금 구조와 한계 (2026-12-17 진단)
+
+### 1-1. 지금 흐름
+```
+화면(useAsk) ─ 질문 하나 ─┬─ 인사 → 다섯 숫자(readNumbers) → 처방별 상병(readDx) → 통계 89개(readStats)   ← 코드가 정해 둔 글 모양을 읽음
+                          │      읽히면 화면에서 바로 답(AI 안 거침)
+                          └─ 못 읽으면 서버 질문 표 → AI 컴퓨터(answerOne: 찾기 → 로컬 AI 답 → 검사) → 답
+```
+- 질문마다 따로다. 앞 질문 · 앞 답을 어디에도 들고 있지 않다(`Talk`는 지금 질문 하나).
+- '무엇을 물었는지'는 손으로 짠 글 모양(정규식)이 정한다: `stats/read.ts` 863줄 · `stats/words.ts` 614줄 · `numbers/read.ts`. 정확하지만 적어 둔 모양 밖의 말은 모두 메뉴얼 찾기로 떨어진다.
+- 로컬 AI는 메뉴얼 답 만들기 안에서만 쓴다(답 · 같은 일인지 되묻기 · 가격 항목 고르기). 어느 기능을 쓸지는 AI가 고르지 않는다.
+- 계산 길이 없다. 지시 글 6번이 'AI는 계산하지 말고 규칙만 알린다'라서, `진단서 3장`은 규칙만 답하거나 가격을 못 찾는다.
+
+### 1-2. 잰 것 (이 컨테이너 CPU 4코어 · `qwen3.5:4b` · Ollama 0.40.23 · 커밋 `c48ec660`)
+- 기존 시험지 A(20문항, 실제 AI): 가운데 13초 · 가장 긴 44.6초. 사정이 섞인 가격 질문 둘(`도수 당일취소하면 돈 받나요`, `체외충격파 한번에 얼마예요? 5번 끊으면요?`)은 답이 메뉴얼에 있는데 '가격을 확인하지 못했습니다'로 끝났다.
+- 대화 시험지(`eval-set.json`, 관리자로 물음) 바꾸기 전: 한 질문 40개 정답 32 · 오답 1 · 보류 7. 대화 12개 35차례 정답 15 · 오답 11 · 보류 9이고, 대화 첫 차례를 뺀 이어 묻기 23차례는 정답 5 · 오답 9 · 보류 9다. AI를 거친 53차례 가운데 15.9초 · 가장 긴 40.6초. 날 답은 `before.json`, 판정과 오답 까닭은 `accuracy.md` 1절.
+- 드러난 것:
+  - 이어 묻기는 메뉴얼 찾기로 가서 엉뚱한 꼭지로 답한다(`재진은?` → 환자 확인, `다라는?` → 주차, `신환도` → 신분증, `어제`(되물은 뒤) → 반차). 숫자로 되물을 길이 없어 오답이 된다.
+  - 숫자 말 일상 표현 둘(`어제 사람 많았어?` · `어제 손님 많았나`)과 초성(`ㅇㅈ 신환`)을 못 읽는다(`오늘 몇명 왔어` · `어제 매출 얼마 찍혔어`는 이미 읽는다).
+  - 통계 읽기가 메뉴얼 질문을 가로챈다: `충격파 며칠 간격으로 해` → 통계 c41(같은 치료 사이 며칠), `한 부위에 최대 몇번?` → 통계 고르기 되묻기. 원장에게는 둘 다 '이 통계는 아직 관리자만…'으로 보여 메뉴얼 답을 못 받는다.
+  - `신환 몇명이야`는 관리자에게 통계 c18(기본 기간)을, 원장에게 '관리자만' 글을 보인다. `신환 몇명왔어`는 '언제' 되묻기다(AC-13501.5가 정한 것).
+  - 셈만 있는 글(`3만5천원 곱하기 12`)은 메뉴얼 찾기로 40초를 쓰고 원문만 보였다. 메뉴얼 금액 계산 셋은 모두 되묻기 · 없어요로 보류.
+
+### 1-3. 한계 정리
+| 바람 | 지금 | 까닭 |
+|---|---|---|
+| ① 짧은 말 · 오타 · 일상 표현 | 숫자 말 오타 몇 개만 고침, 통계 읽기가 메뉴얼 질문을 가로챔 | 글 모양 밖은 못 읽음. AI는 알아듣기에 안 씀 |
+| ② 이어 묻기 | 안 됨 | 대화 상태가 없음 |
+| ③ 기능 부르기 | 코드 차례로만 나눔, 계산 없음 | AI가 기능을 고르지 않음 |
+| ④ 근거 · 출처 | 있음(메뉴얼 원문 · 통계 이름 · 기간) | 알아들은 말이 바뀌었을 때 알리는 줄이 없음 |
+| ⑤ 모르면 솔직히 · 되묻기 | 있음(없어요 · 가격 되묻기 · 날짜 되묻기) | 되물은 뒤 짧게 답하면(`어제`) 이어지지 않음 |
+| 모델 바꾸기 | 켜기 파일에서 모델 · quality(`specs/mediai` 11절) | 바꾼 모델이 나은지 잴 시험이 한 질문짜리뿐 |
+
+## 2. 바꾼 구조
+```
+화면(useAsk → planTurn)
+ 0. 개인정보 검사(지금 그대로)
+ 1. 셈만 있는 글 → calc.plainCalc (코드)                                      REQ-13905
+ 2. 온전한 질문 → 지금 읽기 코드(인사 · 숫자 · 상병 · 통계, 두 잘못을 바로잡음)       REQ-13903
+ 3. 앞 대화가 있고 짧은 이어 묻기 → follow.followUp가 온전한 질문 글을 만듦 → 2로   REQ-13902
+ 4. 나머지 → 서버 질문 표(질문 + 메뉴얼 · 가격 차례의 '알아들은 질문' 셋까지) → AI 컴퓨터   REQ-13904
+      AI 컴퓨터 answerJob: understand(로컬 AI, 정해 둔 모양)
+        numbers → route(바꾼 질문 글만) → 화면이 2로 읽음(숫자 · 되묻기는 화면 코드)
+        manual  → answerOne(바꾼 질문) + 알아들은 말
+        calc    → calcOne: 코드가 개수 → 로컬 AI 나눔 → 검사 → 따로 낱개 목록 → 같을 때만 값
+        ask     → 정해 둔 '무엇을' 되묻기 / other → 정해 둔 글 (둘 다 답 종류 ask)
+```
+- 숫자 · 통계 · 상병 · 가격은 늘 지금 코드가 셈한다. AI가 고르는 것은 '어느 길' · '온전한 질문 글' · 계산의 나눔뿐이고, 나눔은 두 번 따로 맞아야 쓴다.
+- 1 · 2 · 3은 AI 컴퓨터가 꺼져 있어도 되고 서버로 가지 않는다. 지금 바로 답하던 질문은 1 · 3을 거쳐도 그대로 바로 답한다(AC-13902.9).
+
+## 3. 대화 상태 (`src/lib/mediai/chat/types.ts`)
+```ts
+/** 다음 질문을 이을 때 쓰는 앞 질문의 뼈대. 글은 모두 '알아들은 온전한 질문'이다 */
+export type Frame =
+  | { kind: 'numbers' | 'stats'; text: string }
+  | { kind: 'dx'; word: string }
+  | { kind: 'price'; item: string; text: string }   // 가격 질문. item은 질문 글에서 가격 말 앞의 말
+  | { kind: 'manual'; text: string }
+  | { kind: 'pending'; why: 'when' | 'which'; text: string } // 화면 코드가 되물은 숫자 질문
+export type Turn = { said: string; heard: string | null; frame: Frame | null }
+export const KEEP_TURNS = 6
+export const CONTEXT_MAX = 600 // 보내는 앞 대화 글 합
+export const CONTEXT_TURNS = 3
+/** 서버로 보내도 되는 앞 대화: 메뉴얼 · 가격 차례의 글만(이미 정한 것 5) */
+export const SENDABLE: ReadonlySet<Frame['kind']> = new Set(['manual', 'price'])
+```
+- `useAsk`가 `Turn[]`을 ref로 들고, 화면용 `Talk[]`(지금 `Talk` + `heard` · `choices`)를 state로 든다. 저장소 · 서버에 쓰지 않는다(AC-13901.4는 `src/guardrails.test.ts` 모양의 시험: `components/mediai`에 `localStorage` · `sessionStorage` · `indexedDB`가 없음).
+
+## 4. 코드가 알아듣기
+### 4-1. 잇기 (`src/lib/mediai/chat/follow.ts`, 순수 함수)
+```ts
+export function followUp(said: string, last: Frame | null, known: Known): { text: string; kind: 'read' | 'server' } | null
+export function priceItem(question: string): string | null // `도수 40분 얼마` → `도수 40분`
+```
+- 이어 묻기 모양: 앞뒤의 `그럼` · `그러면` · `그건` · `그거` · `거기서`, 끝의 `은?` · `는?` · `도` · `도요?` · `알려줘`를 걷어낸 뒤 남은 말이 한 종류(때 · 병원 · 숫자 이름 · 처방 · 가격 항목 · 횟수)뿐일 때만 잇는다. 아니면 `null`(AC-13902.8 · 13902.9).
+- 때: `numbers/days.ts` `findDays`로 새 때를 찾고, 앞 글에서 `findDays`가 짚은 때 글을 새 때 글로 바꾼다(앞 글에 때가 없으면 앞에 붙인다).
+- 병원: `numbers/read.ts` `wholeNames` · `fits`로 찾고 앞 글의 병원 이름을 바꾸거나 앞에 붙인다(`도`면 `이랑`으로 잇는다).
+- 숫자 이름: `numbers/read.ts`의 숫자 말 목록(`WHATS`)을 내보내 쓰고, `은/는`이면 바꾸고 `도`면 더한다(numbers만).
+- 처방: `readDx(\`${말} 상병 뭐 있어야 해\`)`가 읽히면 그 글.
+- 가격 항목: 앞이 `price`이고 남은 말이 이름이면 `${말} 얼마`(kind `server`). 횟수(`5번 받으면?`)면 `${앞 item} ${횟수} 받으면 얼마`(kind `server` → AI 컴퓨터 calc, AC-13905.4). `priceItem`은 `얼마` · `가격` · `비용` · `값`(+ `예요` · `이에요` · `야` · `?`)으로 끝나는 질문에서 그 말 앞을 돌려준다(답 글은 보지 않는다).
+- 되물은 질문(`pending`): 때(why `when`)나 병원(why `which`)이면 앞 질문 글 앞에 붙인다.
+- 초성 때(AC-13903.2): `ㅇㅈ`→`어제`, `ㅇㄴ`→`오늘`, `ㄱㅈ`→`그저께`, `ㅈㄴㄷ`→`지난달`은 숫자 말이 함께 있을 때만 바꾼다(follow.ts의 작은 표, 앞 대화가 없어도 쓴다).
+- kind `read`로 만든 글은 지금 읽기 코드로 다시 읽는다. 읽히지 않으면 `null`.
+
+### 4-2. 읽기 코드 바로잡기 (`numbers/read.ts` · `stats/read.ts`)
+- 일상 숫자 말(AC-13903.1): `사람 많았` · `손님 많았`을 내원으로 읽게 `numbers/read.ts`의 말 목록에 더한다(이미 읽는 `몇명 왔` · `찍혔`은 시험만 더한다).
+- 규칙 질문(AC-13903.4): `stats/read.ts`에 이미 있는 '메뉴얼 질문 말' 목록에 `간격으로 (해|하나|해요|돼)` · `최대 몇 ?(번|회)` · `몇 ?(번|회)까지 (해|돼|가능)`을 더한다. 자료를 묻는 말(`걸려` · `다시 오기까지` · `만에`)이 있으면 지금처럼 통계다.
+- 때 없는 숫자 말(AC-13903.5): 다섯 숫자 말만 든 글은 `readStats`가 `why`(언제)를 받았을 때 통계 카드를 고르지 않고 숫자 쪽 되묻기를 그대로 둔다(`신환 몇명왔어`와 같은 길). 통계 말(`추이` · `원장님별` · `요일별` 등)이 하나라도 있으면 지금처럼 통계다.
+- 89개 통계 · 다섯 숫자의 기존 시험은 그대로 통과해야 한다.
+
+## 5. AI 컴퓨터가 알아듣기
+### 5-1. 질문 표 (SQL 파일 하나 `supabase/migrations/20261218090000_mediai_chat.sql`)
+```sql
+alter table public.mediai_questions
+  add column if not exists context text not null default '' check (char_length(context) <= 600),
+  add column if not exists heard text not null default '' check (char_length(heard) <= 300);
+alter table public.mediai_questions drop constraint if exists mediai_questions_kind_check;
+alter table public.mediai_questions add constraint mediai_questions_kind_check check (kind in ('answer', 'none', 'check', 'ask', 'route'));
+
+-- 매개변수가 바뀌는 둘: 옛 판을 지우고 새로 만든 뒤 권한을 처음부터 준다(PGRST203 · PUBLIC EXECUTE 막기, AC-13909.4)
+drop function if exists public.mediai_ask(text);
+create function public.mediai_ask(p_text text, p_context text default '') …   -- context: 줄마다 mediai_words와 같은 주민번호 검사, 600자
+drop function if exists public.mediai_answer(uuid, text, text, jsonb);
+create function public.mediai_answer(p_id uuid, p_kind text, p_answer text, p_cites jsonb, p_heard text default '') …
+revoke all on function public.mediai_ask(text, text) from public, anon, authenticated;
+grant execute on function public.mediai_ask(text, text) to authenticated;
+revoke all on function public.mediai_answer(uuid, text, text, jsonb, text) from public, anon, authenticated;
+grant execute on function public.mediai_answer(uuid, text, text, jsonb, text) to authenticated;
+
+-- 매개변수가 그대로인 다섯: create or replace(권한은 앞 파일 그대로 이어진다)
+-- mediai_tidy   : 5분 지난 줄에서 text · answer와 함께 context · heard도 비운다
+-- mediai_drop   : 거둘 때 text와 함께 context도 비운다
+-- mediai_leave  : 남길 때 answer와 함께 heard도 비운다
+-- mediai_next   : 잡은 질문에 context를 함께 준다
+-- mediai_my     : 답에 heard를 싣는다
+-- (mediai_ask 안에서 앞 질문을 거둘 때 · mediai_answer가 답을 적을 때도 text와 함께 context를 비운다)
+```
+- 지우는 때(AC-13909.2): `context`는 질문 글(`text`)과 같은 때 비운다 — 답할 때(`mediai_answer`) · 거둘 때(`mediai_drop`) · 새로 물어 앞 질문이 거둬질 때(`mediai_ask`) · 5분 지나 비울 때(`mediai_tidy`). `heard`는 답 글(`answer`)과 같은 때 비운다 — 5분 지나 비울 때(`mediai_tidy`) · 담당자에게 남길 때(`mediai_leave`). 남긴 질문 묶음을 닫는 `mediai_close_group`은 이미 비운 줄만 만나므로 바꾸지 않는다.
+- `route`일 때 `answer`는 바꾼 질문(300자까지)이고 `cites`는 빈 목록이다. `mediai_top`(자주 묻는 것)은 지금처럼 `answer`만 센다.
+- 권한은 지금 함수와 같다(질문한 사람만 자기 줄, AI 컴퓨터 = 관리자만 next · answer). 표 권한은 바꾸지 않는다(함수로만 쓴다). RLS 시험(`supabase/mediai-chat.rls.test.ts`)은 실제 Supabase가 있는 곳에서만 돈다. SQL 글 시험(`src/mediai-chat-sql.test.ts`)은 어디서나 돌며 옛 판 drop · revoke · grant · 지우는 때 다섯 곳 · 길이 · 답 종류를 본다.
+- `lib/storage/mediai.ts`: `ask(question, isTop, context: readonly string[])`(줄바꿈으로 이어 붙임), `readMine`의 verdict에 `heard`, `computerStore.next()`의 question에 `context: string[]`, `answer(id, verdict)`가 `heard`를 보낸다.
+
+### 5-2. 알아듣기 (`src/lib/mediai/chat/understand.ts`, AI 컴퓨터에서)
+```ts
+export type Understood = { tool: 'manual' | 'numbers' | 'calc' | 'ask' | 'other'; question: string; missing: 'when' | 'which-hospital' | 'what' | null }
+export function understandMessages(text: string, context: readonly string[]): ChatMessage[]
+export function readUnderstood(raw: string, text: string, context: readonly string[]): Understood | null
+export function partsMessages(question: string, picked: readonly IndexedSection[]): ChatMessage[] // 계산 나눔
+export function unitsMessages(question: string, count: number, picked: readonly IndexedSection[]): ChatMessage[] // 따로 낱개 목록
+```
+- 지시 글: 병원 직원의 짧은 말을 앞 질문들과 이어 '한 문장의 온전한 질문'으로 바꾸고 길을 고른다. 보기 대화는 병원과 상관없는 캠핑장으로만 든다(지금 지시 글과 같은 까닭). 앞 대화는 `<앞 질문>` 안에 자료로만 준다. 글을 넣을 때는 `prompt.ts`의 `plain`(꺾쇠 바꾸기)을 내보내 같이 쓴다.
+- 답 모양은 `ollama.ts` SHAPES에 `understand`(tool enum) · `parts` · `units`(JSON schema)를 더한다. `readUnderstood`는 AC-13904.5 검사(300자 · `privacyProblem` · 친 글과 앞 대화에 없는 숫자 금지)를 하고, 어기면 `null` → 친 글로 manual.
+- 길마다 돌려주는 답:
+  - `numbers`: 바꾼 글을 `route`로(`missing`이 `when` · `which-hospital`이어도). AI 컴퓨터는 병원 자료를 읽지 않으므로 관리자 컴퓨터가 원장의 질문에 다른 병원 숫자를 읽는 일이 없다. 되묻기는 화면의 읽기 코드가 지금 글로 한다.
+  - `ask`(`missing` `what`) · `other`: 정해 둔 글(requirements '화면 글자')을 답 종류 `ask`로. AI가 쓴 글은 쓰지 않는다. 화면은 지금처럼 `ask` 답의 글만 보이므로 단추 · 남기기가 없다.
+
+### 5-3. 계산 (`src/lib/mediai/chat/calc.ts` 코드, `engine.ts` calcOne)
+```ts
+export type Part = { count: number; amount: number; shown: string } // shown은 근거 문장에 적힌 금액 모양
+export type Calc = { shown: string; value: number; line: string | null }
+export function plainCalc(text: string): Calc | null                       // 숫자 · 셈 말만 있는 글
+export function countIn(question: string): number | null                    // 질문의 개수 하나(`3장` · `5번` · `두 곳`), 둘 이상이면 null
+export function checkParts(raw: unknown, body: string, question: string): { line: string; parts: Part[] } | null // AC-13905.2 ①~④
+export function agree(parts: readonly Part[], units: unknown, line: string, count: number): boolean           // AC-13905.3
+export function showCalc(line: string, parts: readonly Part[]): Calc        // AC-13905.5
+```
+- 수 읽기는 `price.ts` `amountsIn`과 같은 뜻(`3만5천` · `2만 원` · `1,000`). 셈 말: `+ - × ÷ * / x`, `더하기 · 빼기 · 곱하기 · 나누기`, 괄호. 정수만, 나눗셈은 버림, 0으로 나누면 `null`. 식 길이 120자 · 수 8개까지. 날짜 모양(`12/3`: 단위 없는 한두 자리 두 수 사이 `/` 하나, 다른 셈 말 없음)은 셈이 아니다.
+- calcOne(AI 컴퓨터, 로컬 AI 부르기 둘):
+  1. `countIn(question)`이 없으면 계산하지 않고 answerOne.
+  2. `pick`으로 꼭지를 고르고 로컬 AI에게 `{line, parts}`(SHAPES `parts`)를 쓰게 한다. `checkParts`: ① `line`이 꼭지에 글자 그대로(`sourceOf`) ② 금액마다 `amountsIn(line)` 안 ③ 개수가 1 이상 정수이고 합이 `countIn` ④ 질문의 항목 말(가격 · 개수 · 셈 말을 뺀 말)이 `line`에 있다. 하나라도 어기면 answerOne.
+  3. 같은 AI에게 따로 `{units}`(SHAPES `units`, 개수만큼의 금액 목록)를 쓰게 한다. 첫 나눔은 보이지 않는다. `agree`: 금액이 모두 `amountsIn(line)` 안이고 개수가 같고 합이 나눔의 값과 같다. 아니면 answerOne.
+  4. `showCalc`로 식 · 값을 만들어 답 종류 `answer`, 근거는 그 꼭지와 `line`. 답 글은 '화면 글자'의 계산 답 세 줄이다.
+- 예: `진단서 3장` → 나눔 `[{1, 2만 원}, {2, 1천 원}]` · 낱개 `[2만, 1천, 1천]` → `2만 원 + 1천 원 × 2 = 22,000원`. 작은 AI가 `[{3, 2만 원}]`(60,000원)로 잘못 나누면 낱개 목록과 견줘 거른다. 둘 다 같은 잘못을 하면 지나가므로(10절 위험) 시험이 틀린 금액을 따로 센다.
+
+### 5-4. 엔진 (`src/lib/mediai/engine.ts`)
+```ts
+export async function answerJob(job: { text: string; context: readonly string[] }, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict>
+// Verdict = { kind: 'answer' | 'none' | 'check' | 'ask' | 'route'; answer: string; cites: Cite[]; heard?: string }
+```
+- 짧은 가격 질문은 지금처럼 알아듣기 전에 코드가 답한다(빠른 길 유지). 그다음 understand → 길마다 5-2 · 5-3 · answerOne. understand가 실패하면(두 번 깨짐 · AI 멈춤) 친 글로 answerOne(지금과 같음).
+- `startEngine`은 `answerOne` 대신 `answerJob`을 부르고, 답을 보낼 때 `heard`를 함께 보낸다. 질문 · 앞 대화 · AI 답은 어디에도 남기지 않는다. `ComputerWindow.test.tsx`의 가짜 저장 함수는 `context` · `heard`를 받게 고친다.
+
+## 6. 화면 (`useAsk.ts` · `AskView.tsx` · `texts.ts`, 시안 승인 뒤)
+- `useAsk`: `turns: Turn[]`(ref) · `talks: Talk[]`(state). `ask(text)`는 `planTurn(said, turns, known)`(순수, `src/lib/mediai/chat/turn.ts`)이 정한 길로 간다. `Talk`에 `heard: string | null` · `choices: string[]` · `calc: boolean`을 더한다. [새 대화] = `reset()`.
+- `planTurn`은 화면과 시험 스크립트가 같이 쓴다(시험이 화면과 같은 코드로 재게). 서버로 보낼 때 앞 대화는 `SENDABLE` 차례의 `heard ?? said`만 최근 것부터 셋 · 600자 · `privacyProblem` 통과한 것.
+- `route` 답을 받으면 그 글을 2(읽기 코드)로 읽는다. 읽은 결과가 되묻기면 지금 글 + 단추, 못 읽으면 '무엇을 물으셨는지' 되묻기.
+- `AskView`: 대화 칸이 `talks`를 차례로 그린다. 각 차례: 질문 → 답(지금 모양) → 알아들은 말 줄 → 찾은 곳(누르면 원문 칸이 그 차례 근거, AC-13906.3) → 되묻기 단추(지금 되묻는 글 아래). 맨 아래로 스크롤. 기다리는 동안의 글 · 실패 글은 마지막 차례에만.
+- [담당자에게 남기기]는 그 차례의 `heard ?? said`를 남긴다(AC-13910.3).
+- 자주 묻는 것 단추는 지금처럼 그 제목을 묻는다(대화에 이어 붙는다).
+
+## 7. 모델 바꾸기와 시험
+- 알아듣기 · 계산 · 답 만들기 모두 `ollama(undefined, runtime)` 하나를 쓴다. 켜기 파일의 모델 · quality가 그대로 모두에 간다(AC-13908.4).
+- `scripts/mediai-chat-eval.ts`: `eval-set.json`을 읽어 화면과 같은 `planTurn` + 읽기 코드 + `answerJob`으로 차례마다 답한다(DB 대신 메모리, 관리자로). 메뉴얼은 `scripts/mediai-accuracy.ts`의 `BOOK`을 내보내 같이 쓴다. `--model` · `--profile`은 `scripts/mediai-accuracy-options.ts`를 같이 쓴다. 결과 JSON에 모델 · 실행 방식 · Ollama 판(`/api/version`)과 차례마다의 날 답.
+- 판정(`scripts/mediai-chat-grade.ts`, 순수): 시험지 `expectKinds`대로. 숫자 · 통계 · 상병 정답은 읽기 코드가 아니라 시험지 칸(지표 · 기간 · 병원 id · 카드 · 처방 · 말)으로 고정해 두었다(2026-12-17 손으로 확인). 날 답의 읽은 것을 같은 칸으로 바꿔 견준다.
+- 바꾸기 전 성적: 구현 전 커밋에서 같은 시험지를 넣은 날 답을 `specs/mediai-chat/before.json`에 두었다(일회 측정 스크립트, 기억 없음 = 차례마다 친 글만). `accuracy.md`는 이것과 바꾼 뒤 결과를 같은 판정 함수로 매겨 나란히 적는다.
+- `tools/mediai-pc/README.md`에 '새 PC에서 모델 고르기': 후보(예: `qwen3.5:9b` 6.6GB · `gemma4:12b` 8GB · `qwen3.5:27b` 17.5GB · `gemma4:31b` 20.4GB, 2026-12-17 Ollama 목록)를 받아 이 시험을 돌리고 틀린 금액 · 숫자가 없는 것 → 오답이 가장 적은 것 → 그다음 시간으로 고른다.
+
+## 8. 결정과 맞바꿈
+- **AI는 알아듣기만, 숫자는 코드.** 큰 모델이어도 숫자를 지어낼 수 있어 지금 원칙을 지킨다. 대신 AI가 '숫자 질문'으로 알아들은 것을 화면의 같은 읽기 코드로 다시 읽으므로, 알아들은 말이 이상하면 사람이 알아들은 말 줄로 바로 본다.
+- **이어 묻기는 코드가 먼저.** 숫자 · 통계 · 상병 · 가격의 이어 묻기는 말 종류가 적어 코드가 확실하고 빠르다(0초, AI 컴퓨터가 꺼져도 됨). 메뉴얼 이어 묻기처럼 말이 열린 것만 AI가 한다.
+- **숫자 질문은 지금처럼 서버로 가지 않는다.** 앞 대화로 보내는 글도 메뉴얼 · 가격 차례뿐이다. 그래서 `그럼 원장님별로는?`처럼 코드가 잇지 못하는 숫자 이어 묻기는 AI 컴퓨터가 앞 질문을 모른 채 받아 '무엇을' 되묻기가 된다(앞 명세의 약속을 지키는 값).
+- **계산은 두 번 따로 맞아야 보인다.** 나눔과 낱개 목록이 같은 값일 때만 금액을 보인다(AC-13003.7과 같은 뜻). 로컬 AI 부르기가 둘 늘어 계산 질문은 느리다. 못 맞추면 지금처럼 규칙을 알려 준다.
+- **알아듣기는 AI 컴퓨터에서 한 번 더 묻는 것이다.** 메뉴얼 질문 하나에 로컬 AI 부르기가 한 번 늘어(짧은 답 모양) 시간이 늘어난다. `accuracy.md`에 늘어난 시간을 적는다. 큰 모델에서 더 늘 수 있으므로 시험이 시간도 잰다.
+- **앞 답은 보내지 않는다.** 서버 질문 표에 숫자 · 답 글이 남지 않는다. 그만큼 '그거 얼마였지?'처럼 앞 답의 값을 되묻는 말은 못 한다(범위 밖).
+- **대화는 화면 메모리에만.** 새로 고치면 사라진다. 저장하면 남은 글이 개인정보 위험이 된다.
+- **읽기 코드의 두 잘못은 이번에 바로잡는다.** 메뉴얼 질문을 통계로 가로채는 것(원장은 답을 못 받음)과 때 없는 숫자 말의 통계 읽기는 '의도 이해' 바람 ①에 바로 걸린다. 고칠 말을 좁게 정해 89개 통계 시험이 그대로 지나게 한다.
+
+## 9. 로컬 AI와 바깥 AI(GPT-6.3 Astra) 나누기
+### 9-1. 할 수 있는 것
+| 일 | 지금 로컬(`qwen3.5:4b`) | 새 PC 큰 로컬(9B~31B) | 바깥 AI(Astra급) |
+|---|---|---|---|
+| 정해 둔 길 고르기 · 짧은 말을 온전한 질문으로 | 됨(모양을 묶어 줌, 틀리면 알아들은 말 줄로 보임) | 더 잘 됨 | 잘 됨 |
+| 숫자 · 통계 · 상병 · 가격 이어 묻기 | 코드가 함(AI 필요 없음) | 같음 | 같음 |
+| 메뉴얼 한 꼭지로 답하기 | 됨(검사가 많이 거름, 보류가 많음) | 보류가 줄 것(시험으로 확인) | 잘 됨 |
+| 여러 꼭지를 엮은 답 · 사정이 섞인 긴 질문 | 약함 | 나아짐 | 잘 됨 |
+| 자연스러운 긴 대화 · 앞 답의 내용을 다시 다루기 | 안 함(범위 밖) | 안 함 | 됨 — 하려면 앞 답(메뉴얼 글 · 숫자)을 함께 보내야 함 |
+| 계산 | 코드가 함(AI는 나눔만, 두 번 맞춤) | 같음 | 같음(AI 셈을 믿지 않음) |
+
+### 9-2. 바깥 AI를 쓰면 (이번에 만들지 않음, 결정 자료)
+- 값(OpenAI 공식 가격표, 2026-12-17 확인): `gpt-6.3-astra` 1백만 토큰에 입력 $8 · 캐시 입력 $0.40 · 출력 $40. 같은 회사 값싼 판 `gpt-6.1-terra` $1 · $0.05 · $5, `gpt-6-luna` $0.10 · $0.01 · $0.50.
+- 한 질문 어림(Astra): 알아듣기 입력 1,100 · 출력 60토큰 ≈ $0.006~0.012, 메뉴얼 답(지시 글 캐시 3,000 + 메뉴얼 700 + 출력 150, 되묻기 한 번) ≈ $0.015~0.02. 메뉴얼 질문 하나 약 $0.02~0.03(약 30~45원, 1달러 1,450원 어림). 하루 30개 · 한 달 25일이면 약 $15~23(약 2~3.5만 원). 사용량 · 환율에 따라 바뀐다.
+- 나가는 자료: 질문 글, 앞 '알아들은 질문'(메뉴얼 · 가격 차례) 셋, 메뉴얼 답이면 고른 메뉴얼 꼭지(1,000자까지). 나가지 않는 것: 환자 이름 · 차트번호 · 전화 · 주민번호(지금 검사로 막음), 비트 자료, 통계 숫자, 숫자 질문, 앞 답.
+- OpenAI 자료 처리(공식 문서): API 자료는 기본으로 학습에 쓰지 않음, 남용 감시 기록 최대 30일 보관, 보관 안 함(ZDR)은 영업 승인 필요, 한국은 저장만 되고 처리는 한국에서 하지 않음(미국 · EU 처리, 지역 처리는 10% 더 비쌈).
+- 이 저장소에서 필요한 것: 새 서버 경로(`app/api/ai/mediai/…`, 열쇠는 서버 환경 변수, 이미 있는 `OPENAI_API_KEY`를 쓸지 결정), 하루 한도, 요청 · 답 저장 · 로그 금지, CLAUDE.md 예외 한 줄과 ADR, 메뉴얼을 '바깥으로 보내도 되는 글'로 볼지 사용자 결정(지금 MediAi의 첫 약속이 '자료를 AI 회사로 보내지 않는다'다).
+
+## 10. 위험
+- 로컬 4B가 이어 묻기를 엉뚱한 온전한 질문으로 바꿀 수 있다 → 숫자는 읽기 코드가 다시 읽고, 알아들은 말 줄을 늘 보이며, 시험이 오답을 센다.
+- 계산의 두 부르기가 같은 잘못을 할 수 있다(같은 모델이라 잘못이 겹침) → 근거 문장 · 식을 늘 함께 보여 사람이 바로 보고, 시험이 틀린 금액을 따로 세며, 하나라도 나오면 `accuracy.md`에 적고 계산 길을 끄는 것(규칙만 알려 주기)을 사용자에게 묻는다.
+- 알아듣기가 늘린 시간 → 시험이 잰다. 너무 길면(가운데 +10초 넘게) 앞 대화가 없고 질문이 12자를 넘을 때 알아듣기를 건너뛰는 길을 둔다(시험 결과를 보고 정함, 바꾸면 명세 다시 승인).
+- 읽기 코드 바로잡기가 다른 통계 질문을 메뉴얼로 보낼 수 있다 → 고칠 말을 좁게 두고 89개 통계 시험 · 다섯 숫자 시험을 모두 돌린다.
+- DB 바꾸기는 이 컨테이너에서 RLS 시험이 돌지 않는다(실제 Supabase 필요). 함수 모양 시험(SQL 글 검사)은 여기서 돈다.
+- 이 컨테이너의 CPU 시간은 의원 AI 컴퓨터와 다르다. 시간은 '같은 기계에서 바꾸기 전 · 뒤'만 견준다.
+
+## 11. ADR-090
+`docs/ADR.md`에 더한다: MediAi 대화 — 대화는 화면 메모리, 이어 묻기는 코드 먼저 · 열린 말만 로컬 AI 알아듣기, AI는 길 · 온전한 질문 · 계산 나눔만 정하고 숫자는 코드(계산은 두 번 따로 맞을 때만), 숫자 질문과 그 앞 대화는 서버로 가지 않고 메뉴얼 · 가격 차례의 알아들은 질문만 서버에, 바깥 AI는 따로 결정.
