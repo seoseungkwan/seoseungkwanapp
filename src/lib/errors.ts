@@ -961,8 +961,8 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     fix: '심평원 업무포털의 의약품 입고 조회에서 받은 엑셀이나 CSV를 올려 주세요. 앞서 올린 것은 그대로예요.',
   },
   'E-AUDIT-FAILED': {
-    what: '살펴보기가 멈춰서 읽은 것이 지워졌어요',
-    fix: '처음부터 다시 살펴봐 주세요. 계속되면 이 화면을 새로 고친(F5) 뒤 기간을 짧게 골라 주세요.',
+    what: '살펴보기를 끝내지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 이 화면을 새로 고친(F5) 뒤 기간을 짧게 골라 주세요.',
   },
   'E-AUDIT-PREP': {
     what: '서류와 할 일을 읽거나 저장하지 못했어요',
