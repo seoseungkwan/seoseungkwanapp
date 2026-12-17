@@ -215,7 +215,7 @@ type Contact = Pick<SendSource, 'phone' | 'directPhone'>
 const sameEnd = (a: Contact, b: Contact) => a.phone !== '' && a.phone === b.phone && (a.directPhone === undefined) !== (b.directPhone === undefined)
 
 /** 이미 표에 있는 분인가. same = 차트번호가 같거나 가린 번호와 이름이 모두 같다, 거짓이면 끝 번호만 같아 같은 분인지 모른다 */
-export function twinOf(rows: readonly SendRow[], one: SendSource): { row: SendRow; same: boolean } | null {
+export function twinOf<Row extends SendSource>(rows: readonly Row[], one: SendSource): { row: Row; same: boolean } | null {
   const known = rows.find((row) => personOf(row) === personOf(one)) ?? rows.find((row) => sameEnd(row, one) && compact(row.name) === compact(one.name))
   if (known !== undefined) return { row: known, same: true }
   const row = rows.find((other) => sameEnd(other, one))

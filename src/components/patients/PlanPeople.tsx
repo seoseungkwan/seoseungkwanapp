@@ -5,6 +5,7 @@ import { formatCount } from '@/components/charts/format'
 import { planMarkFrom } from '@/lib/patients/expect'
 import type { DateRange } from '@/types/dates'
 import type { PlanPerson } from '@/types/patients'
+import { isOfDoctor, NO_DOCTORS, type DoctorChoice } from './doctors'
 import { Segment } from './PlanSegment'
 import { ErrorLine } from './rows/FollowupRows'
 import { PlanPeopleRows } from './rows/PlanPeopleRows'
@@ -33,6 +34,7 @@ export function PlanPeople({
   error,
   retry,
   link,
+  doctors = NO_DOCTORS,
 }: {
   span: DateRange
   /** 보는 쪽 이름: 12월 3일 (목) */
@@ -44,6 +46,7 @@ export function PlanPeople({
   error: string | null
   retry(): void
   link: NamesLink
+  doctors?: DoctorChoice
 }) {
   const people = usePlanPeople(link, span.from, span.to, ready)
   const [show, setShow] = useState<Show>('all')
@@ -53,7 +56,7 @@ export function PlanPeople({
   const isMissed = ({ state }: PlanPerson) => state === 'missed' || state === 'late' || (todayOnly && state === 'today')
   const isCame = ({ state }: PlanPerson) => state === 'came'
   const picked: Show = begun ? show : 'all'
-  const { rows } = people
+  const rows = people.rows?.filter((row) => isOfDoctor(row, doctors.value)) ?? null
   const shown = rows?.filter((row) => picked === 'all' || (picked === 'missed' ? isMissed(row) : isCame(row))) ?? []
   const count = (test: (row: PlanPerson) => boolean) => (rows === null ? '' : ` ${formatCount(rows.filter(test).length)}명`)
   const markFrom = planMarkFrom(today)
@@ -108,6 +111,7 @@ export function PlanPeople({
           markErrors={people.markErrors}
           marksBlocked={!link.view.marksLoaded}
           markFrom={markFrom}
+          doctors={doctors.options}
           emptyText={rows.length === 0 ? EMPTY.all : EMPTY[picked]}
         />
       )}

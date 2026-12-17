@@ -284,7 +284,9 @@ const byDue = (a: OpenOrder, b: OpenOrder) => compareYmd(dueOf(a) ?? '9', dueOf(
 function cameEarly(order: OpenOrder, visit: ChartVisit): OpenOrder {
   if (order.due !== undefined) return order
   const due = order.next.sortDate!
-  return { visit, due, written: order.visit.date, next: undecided(`${order.next.evidence} → ${monthDay(due)} 예정 · ${monthDay(visit.date)}에 먼저 오심`) }
+  // 줄은 먼저 오신 날의 것이지만 원장님은 예정을 적은 분이다(specs/fu-doctor '용어')
+  const { doctor } = order.visit
+  return { visit: visit.doctor === doctor ? visit : { ...visit, doctor }, due, written: order.visit.date, next: undecided(`${order.next.evidence} → ${monthDay(due)} 예정 · ${monthDay(visit.date)}에 먼저 오심`) }
 }
 
 // '12월 말 재방문'처럼 때만 있고 다시 오라는 말이 없는 글. 보이기는 하되 앞 예정을 바꾸지 않는다

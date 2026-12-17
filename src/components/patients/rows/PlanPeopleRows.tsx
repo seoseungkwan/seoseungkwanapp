@@ -1,13 +1,14 @@
 import { Fragment } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { PlanPerson } from '@/types/patients'
+import { doctorName, type DoctorOption } from '../doctors'
 import { dayLabel } from '../periods'
 import { CheckMark, ErrorLine } from './FollowupRows'
 
 // 예정 인원의 이름 줄(spec fu-missed AC-15502.2 · 15503.3). 이름 · 전화 · 근거 문구는 여기서만 그린다. 줄은 props로만 받고 밖으로 내보내지 않는다.
 // 오신 분은 연락할 일이 없고 석 달 넘게 지난 줄은 표시가 남지 않아 연락함 칸이 비어 있다. 좁은 창에서는 표만 옆으로 밀린다
 
-const HEADS = ['연락함', '이름', '전화', '오실 날', '구분', '왔는지', '앞 진료', '근거 문구']
+const HEADS = ['연락함', '이름', '전화', '오실 날', '구분', '왔는지', '앞 진료', '원장님', '근거 문구']
 const MARK_FAILED = '연락함을 저장하지 못했어요. 다시 눌러 주세요.'
 const CHECK_CELL = 'h-11 w-24 whitespace-nowrap border-b border-line pr-1 pl-5'
 const EVIDENCE_CELL = `${ds.table.tdSub} max-w-80 overflow-clip text-ellipsis`
@@ -42,6 +43,7 @@ export function PlanPeopleRows({
   marksBlocked,
   markFrom,
   emptyText,
+  doctors = [],
 }: {
   rows: readonly PlanPerson[]
   /** 왔는지 칸을 보일까(앞날만이면 없다) */
@@ -53,8 +55,10 @@ export function PlanPeopleRows({
   /** 오실 날이 이보다 앞이면 연락함을 남기지 못해 칸이 비어 있다 */
   markFrom: string
   emptyText: string
+  /** 원장님 단추 목록. 비었으면 원장님 칸이 없다(spec fu-doctor AC-15703.5) */
+  doctors?: readonly DoctorOption[]
 }) {
-  const heads = HEADS.filter((head) => withState || head !== '왔는지')
+  const heads = HEADS.filter((head) => (withState || head !== '왔는지') && (doctors.length > 0 || head !== '원장님'))
   return (
     <div className={`${ds.table.wrap} mt-3`}>
       <table aria-label="오실 분 이름" className={ds.table.table}>
@@ -111,6 +115,7 @@ export function PlanPeopleRows({
                     </td>
                   )}
                   <td className={ds.table.tdSub}>{dayLabel(row.lastVisit)}</td>
+                  {doctors.length > 0 && <td className={ds.table.tdSub}>{doctorName(doctors, row)}</td>}
                   <td className={EVIDENCE_CELL} title={row.evidence}>
                     {row.evidence}
                   </td>

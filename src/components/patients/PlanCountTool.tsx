@@ -1,12 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { Icon } from '@/components/common/Icon'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { peopleMonths } from '@/lib/patients/expect'
 import { josa } from '@/lib/calendar/josa'
 import type { PlanCounts } from '@/types/patients'
+import { DoctorPick } from './DoctorPick'
+import { monthsOfDoctor, NO_DOCTORS, type DoctorChoice } from './doctors'
 import { PlanCalendar } from './PlanCalendar'
 import {
   deltaText,
@@ -103,6 +105,7 @@ export function PlanCountTool({
   head,
   names,
   onList,
+  doctors = NO_DOCTORS,
 }: {
   counts: PlanCounts
   /** 켠 정기 주사 이름 */
@@ -115,8 +118,12 @@ export function PlanCountTool({
   names: NamesLink
   /** [명단 보기]: F/U 명단을 그 기간으로 연다 */
   onList(from: string, to: string): void
+  /** 원장님 고르기(spec fu-doctor). 두 분이 안 되면 단추가 없다 */
+  doctors?: DoctorChoice
 }) {
-  const { today, months, reading, errors } = counts
+  const { today, reading, errors } = counts
+  const doctor = doctors.value
+  const months = useMemo(() => monthsOfDoctor(counts.months, doctor), [counts.months, doctor])
   const [pick, setPick] = useState<PlanPick>(() => startPick('day', today))
   const [pane, setPane] = useState<Pane>('names')
   const { unit, a, b } = pick
@@ -162,6 +169,12 @@ export function PlanCountTool({
       )}
 
       <div className="mt-4 grid gap-2 border-y border-line py-3">
+        {doctors.options.length > 0 && (
+          <div className={PICK_ROW}>
+            <span className={PICK_NAME}>원장님</span>
+            <DoctorPick {...doctors} />
+          </div>
+        )}
         <div className={PICK_ROW}>
           <span className={PICK_NAME}>
             {SIDE_WORD.a} {UNIT_WORD[unit]}
@@ -230,7 +243,9 @@ export function PlanCountTool({
             <b className="font-semibold text-ink-2">앞으로 올 날은 더 늘어요.</b> 지금까지 원장님이 차트에 적은 예정만 센 수예요. 지난 날은 그날 아침까지 적혀 있던 예정이에요.
           </p>
         )}
-        <p>{asideText(sumA, labels, recallOff)}</p>
+        {/* 정기 주사는 원장님별로 나누지 않는다 */}
+        <p>{doctor === undefined ? asideText(sumA, labels, recallOff) : asideText(sumA, [], false)}</p>
+        {doctor !== undefined && <p>다음 날짜를 적은 원장님으로 나눴어요.</p>}
         {unit !== 'day' && <p>날마다 센 수를 더했어요. 두 번 오실 분은 2명으로 세요.</p>}
       </div>
 
@@ -247,6 +262,7 @@ export function PlanCountTool({
           error={errorOf(nameMonths)}
           retry={counts.retry}
           link={names}
+          doctors={doctors}
         />
       </div>
       <div hidden={pane !== 'calendar'} className={`mt-4 ${SCROLL}`}>

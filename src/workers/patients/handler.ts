@@ -37,6 +37,7 @@ import {
   buildFollowup,
   buildRecall,
   contactCounts,
+  doctorsIn,
   filterFollowup,
   filterRecall,
   fitStore,
@@ -66,6 +67,7 @@ import {
   withRecallMarks,
   type ContactVisits,
   type ListExcelPick,
+  type TargetsTables,
 } from './jobs'
 import { canExpect, expectPieces, followupPlan, isPastPiece, MAX_PIECE_DAYS, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
 
@@ -105,7 +107,7 @@ function readPlanInjections(x: unknown): Injections {
 }
 
 type Port = { postMessage(message: unknown): void }
-type Piece = { range: PatientsRange; chart: string[][]; rx: string[][] }
+type Piece = TargetsTables & { range: PatientsRange }
 type ViewKind = 'followup' | 'recall'
 // marks: [보냄으로 표시 (N명)](mark-many)의 열쇠 여럿. 저장 한 번에 넣고 열쇠마다 marked로 답한다
 type Job =
@@ -148,6 +150,7 @@ function followupFilters(x: unknown): FollowupFilters {
     to: typeof f.to === 'string' ? f.to : undefined,
     includeCond: f.includeCond === true,
     includePast: f.includePast === true,
+    ...(typeof f.doctor === 'string' ? { doctor: f.doctor } : {}),
   }
 }
 
@@ -740,7 +743,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
       const wanted = [...new Set(asked)]
       const need = expectPieces(wanted, day).filter((range) => !visitsIn(range))
       const ready = wanted.filter((month) => expectPieces([month], day).every((range) => visitsIn(range)))
-      post({ type: 'expected', ask, ok: true, today: day, months: ready.map((month) => countMonth(month, day)), need })
+      const near = recentVisits()
+      const doctors = doctorsIn([...past.values(), ...(near ? [near] : [])])
+      post({ type: 'expected', ask, ok: true, today: day, months: ready.map((month) => countMonth(month, day)), need, ...(doctors ? { doctors } : {}) })
     } catch {
       post({ type: 'expected', ask, ok: false, code: BAD_REPLY })
     }

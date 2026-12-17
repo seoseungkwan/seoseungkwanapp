@@ -121,6 +121,19 @@ FROM LastVisits l
 LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId
 ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
+    /// <summary>
+    /// 내원마다 진료의 코드(spec fu-doctor AC-15701.3): F/U 명단을 원장님별로 나누는 데만 쓴다. 기간(@from ≤ 접수 시각 &lt; @to)의 이 병원 외래 접수 중
+    /// 차트가 있을 수 있는 상태(청구 이력 HistoryVisitSql과 같은 목록). 칸: 내원번호·차트번호·진료일(YYYYMMDD)·진료의 코드(빈 글은 NULL).
+    /// 이름·전화·주민번호(PbsInf)는 읽지 않는다.
+    /// </summary>
+    public const string VisitDoctorsSql = @"SELECT RTRIM(c.OcmNum) VisitId,RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,NULLIF(RTRIM(c.OcmDtrCod),'') DoctorId
+FROM dbo.OcmInf c
+WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to AND c.OcmPatTyp='O' AND c.OcmRsuYon<>'O'
+  AND c.OcmComStt IN ('HN','PN','TN','VN','OE','WN','OB') AND RTRIM(ISNULL(c.OcmChtNum,''))<>''
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)
+ORDER BY c.OcmAcpDtm,c.OcmNum";
+
     private static readonly SqlParam Hospital = new SqlParam("@hospital", SqlParamKind.VarChar, 32);
 
     private static readonly Dictionary<string, SqlParam[]> Allowed = new Dictionary<string, SqlParam[]>(StringComparer.Ordinal)
@@ -137,15 +150,19 @@ ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
         {
             new SqlParam("@from", SqlParamKind.Char, 8), new SqlParam("@to", SqlParamKind.Char, 8), new SqlParam("@until", SqlParamKind.Char, 12), Hospital,
         },
+        [VisitDoctorsSql] = new[]
+        {
+            new SqlParam("@from", SqlParamKind.Char, 12), new SqlParam("@to", SqlParamKind.Char, 12), Hospital,
+        },
     };
 
     /// <summary>
-    /// 환자 탭 명단 SQL 목록(spec patients-bit-lists의 예약·장기 미방문 둘). 리비짓 마지막 내원 줄(LastVisitSql, spec revisit-sync)은 명단이 아니라
+    /// 환자 탭 명단 SQL 목록(spec patients-bit-lists의 예약·장기 미방문 둘). 리비짓 마지막 내원 줄(LastVisitSql, spec revisit-sync)과 내원마다 진료의(VisitDoctorsSql, spec fu-doctor)는 명단이 아니라
     /// 이 목록에 넣지 않고 허용 목록(IsAllowed·ParametersOf)에만 든다.
     /// </summary>
     public static IReadOnlyCollection<string> All { get; } = new[] { ReservationsSql, LapsedSql };
 
-    /// <summary>글자가 이 클래스의 SQL(명단 둘 · 마지막 내원 줄)과 똑같은가(대소문자·공백까지).</summary>
+    /// <summary>글자가 이 클래스의 SQL(명단 둘 · 마지막 내원 줄 · 내원마다 진료의)과 똑같은가(대소문자·공백까지).</summary>
     public static bool IsAllowed(string? sql) => sql != null && Allowed.ContainsKey(sql);
 
     /// <summary>문장이 받는 매개변수 표. 목록 밖이면 BitException(E-BIT-READ-FAILED).</summary>

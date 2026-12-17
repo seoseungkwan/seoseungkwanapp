@@ -1,5 +1,5 @@
 import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
-import type { ChartVisit, DayExpect, MonthExpect, PatientsRange, PlanPerson, PlanPersonState } from '@/types/patients'
+import type { ChartVisit, DayExpect, DoctorExpect, MonthExpect, PatientsRange, PlanPerson, PlanPersonState } from '@/types/patients'
 import type { ChartWords } from './injections'
 import { planSteps, type OpenPlan, type PlanStep } from './nextOrder'
 
@@ -61,7 +61,8 @@ function plannedIn(visits: readonly ChartVisit[], month: string, today: string, 
 
 /**
  * 한 달의 날마다 수(모두 0인 날은 뺀다). visits는 prepareSchedule 차례이고 기간 밖의 내원이 섞여 있어도 된다(더 읽었다고 수가 달라지지 않게 걸러 쓴다).
- * dues는 정기 주사 명단의 줄(차트번호 · 다시 맞을 날)이고 오늘부터의 날만 센다
+ * dues는 정기 주사 명단의 줄(차트번호 · 다시 맞을 날)이고 오늘부터의 날만 센다.
+ * 원장님을 아는 기록이면 예정을 적은 원장님마다의 수(by)도 같이 센다(spec fu-doctor). 정기 주사는 나누지 않는다
  */
 export function expectMonth(input: {
   visits: readonly ChartVisit[]
@@ -71,13 +72,20 @@ export function expectMonth(input: {
   words: ChartWords
 }): MonthExpect {
   const { visits, dues, month, today, words } = input
-  const days = new Map<string, DayExpect>(eachDay(monthRange(month)).map((day) => [day, { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }]))
+  const knows = visits.some(({ doctor }) => doctor !== undefined)
+  const days = new Map<string, DayExpect>(
+    eachDay(monthRange(month)).map((day) => [day, { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...(knows ? { by: {} } : {}) }]),
+  )
   for (const { day, plan, until } of plannedIn(visits, month, today, words)) {
     const count = days.get(day)!
-    count[plan.kind]++
-    if (plan.kind === 'therapy') continue
-    if (until === day) count.came++
-    else if (day < today) count.missed++
+    const counts: DoctorExpect[] = [count]
+    if (count.by) counts.push((count.by[plan.order.visit.doctor ?? ''] ??= { visit: 0, inject: 0, therapy: 0, came: 0, missed: 0 }))
+    for (const one of counts) {
+      one[plan.kind]++
+      if (plan.kind === 'therapy') continue
+      if (until === day) one.came++
+      else if (day < today) one.missed++
+    }
   }
 
   const charts = new Map<string, Set<string>>()
@@ -120,7 +128,8 @@ export function expectPeople(input: { visits: readonly ChartVisit[]; from: strin
       const { kind, order } = plan
       if (kind === 'therapy' || day < from || day > to) continue
       const state = day > today ? 'ahead' : until === day ? 'came' : day === today ? 'today' : until === null ? 'missed' : 'late'
-      people.push({ chart, name: order.visit.name, visitNo: order.visit.visitNo, day, kind, state, cameOn: until, lastVisit: last, evidence: order.next.evidence })
+      const { name, visitNo, doctor } = order.visit
+      people.push({ chart, name, visitNo, day, kind, state, cameOn: until, lastVisit: last, evidence: order.next.evidence, ...(doctor === undefined ? {} : { doctor }) })
     }
   }
   return people.sort(
