@@ -834,6 +834,16 @@ describe('AC-13505: 통계 89개와 인사', () => {
     quiet()
   })
 
+  it('AC-13502.2: 날짜 없는 누적 신환은 숫자나 AI를 부르지 않고 기간을 되묻는다', async () => {
+    await show(true)
+    await putStats('누적 신환 몇 명')
+    expect(flow().textContent).toBe('누적 신환 몇 명언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
+    expect(flow().textContent).not.toContain('찾은 곳')
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    for (const call of [create, answer, numbers]) expect(call).not.toHaveBeenCalled()
+    quiet()
+  })
+
   it.each([true, false])('AC-13505.1 · AC-13501.5: 다섯 숫자만 물은 글은 지금 답과 지금 되묻는 글 그대로다(관리자 %s)', async (isAdmin) => {
     await show(isAdmin)
     await putStats(Q_NEW)

@@ -574,7 +574,7 @@ const LOWER: readonly [RegExp, Put][] = [
   [/(받|맞)으(?![가-힣])/g, '$1은'],
   [/(오|가|보|하|내|쓰|다니)시(?=는|던|고|나(?!요)|지|다가?(?![가-힣])|다가|면)/g, '$1'],
   [/(오|가|하|보|내)셔(?![가-힣])/g, (word) => ({ 오셔: '와', 가셔: '가', 하셔: '해', 보셔: '봐', 내셔: '내' })[word]!],
-  [/(?:올\s?해\s?)?(?:연초|1월\s?1일)부터(?:\s?(?:지금|오늘|어제|현재)까지)?/g, '올해'],
+  [/(?<!\d)(?:올\s?해\s?)?(?:연초|1월\s?1일)부터(?:\s?(?:지금|오늘|어제|현재)까지)?/g, '올해'],
   [/오신(?![가-힣])|오신(?=분|환자)/g, '온'],
   [/가신(?![가-힣])|가신(?=분|환자)/g, '간'],
   [/하신(?![가-힣])|하신(?=분|환자)/g, '한'],
@@ -801,6 +801,8 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
     return say(lines(UNCLEAR, [title, ...nearOf(found, card).filter((one) => one !== title)].slice(0, NEAR)))
   }
   if (vague) return say(WHEN)
+  // 누적의 시작을 지난달로 짐작하지 않는다. 올해 매출처럼 기간이 정해진 통계는 그대로다.
+  if (days === null && found.has('누적') && BOARD_ITEMS.find(({ id }) => id === card)!.period === 'view') return say(WHEN)
   if (asking.length === 0) return say(WHICH)
   if (asking.length > MAX_HOSPITALS) return say(TOO_MANY)
 

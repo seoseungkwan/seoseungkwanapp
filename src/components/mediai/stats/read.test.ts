@@ -710,6 +710,49 @@ describe('AC-13501.2: 처방 코드와 영상 검사는 처방 골라 보기로 
   })
 })
 
+describe('AC-13502.2: 기간 없이 누적한 숫자를 물으면 언제부터인지 되묻는다', () => {
+  const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
+
+  it.each(['누적 신환 몇 명', '누계 신환 몇 명', '통산 신환 몇 명', '누적 재진 몇 명'])('AC-13502.2: 지난달 숫자로 바꾸지 않는다 — %s', (text) => {
+    expect(read(text)).toEqual({ kind: 'say', text: WHEN })
+  })
+
+  it.each<[string, StatsAsk['days']]>([
+    ['올해 누적 신환 몇 명', { from: '2026-01-01', to: TODAY }],
+    ['지난달 누적 신환 몇 명', { from: '2026-11-01', to: '2026-11-30' }],
+    ['11월 누적 신환 몇 명', { from: '2026-11-01', to: '2026-11-30' }],
+  ])('AC-13502.2: 적은 누적 기간은 그대로 넘긴다 — %s', (text, days) => {
+    expect(asked(text)).toMatchObject({ card: 'c18', days, words: [] })
+  })
+
+  it('AC-13502.2: 누적을 묻지 않은 신환 통계는 기존 기본 기간을 쓴다', () => {
+    expect(asked('신환 수')).toMatchObject({ card: 'c18', days: null, recent: null })
+  })
+
+  it.each(['11월 1일부터 11월 30일까지', '올해 11월 1일부터 11월 30일까지'])(
+    'AC-13502.1: 11월을 연초로 바꾸지 않고 적은 누적 기간을 쓴다 — %s',
+    (period) => {
+      expect(asked(`${period} 누적 신환 몇 명`)).toMatchObject({ card: 'c18', days: { from: '2026-11-01', to: '2026-11-30' }, words: [] })
+    },
+  )
+
+  it('AC-13502.1: 연초부터 현재까지라는 표현은 계속 올해로 읽는다', () => {
+    expect(asked('연초부터 현재까지 누적 신환 몇 명')).toMatchObject({ card: 'c18', days: { from: '2026-01-01', to: TODAY } })
+    expect(asked('올해 1월 1일부터 현재까지 누적 신환 몇 명')).toMatchObject({ card: 'c18', days: { from: '2026-01-01', to: TODAY } })
+  })
+
+  it('AC-13502.2: 기간이 올해로 정해진 누적 매출은 그대로 답한다', () => {
+    expect(asked('누적 매출')).toMatchObject({ card: 'c89', days: null, recent: null })
+    expect(asked('올해 누적 매출')).toMatchObject({ card: 'c89', days: { from: '2026-01-01', to: TODAY } })
+  })
+
+  it('AC-13502.2 · AC-13503.4: 원장 계정의 통계 접근은 넓히지 않는다', () => {
+    expect(owner('누적 신환 몇 명')).toEqual({ kind: 'say', text: ADMIN_ONLY })
+    expect(owner('올해 누적 신환 몇 명')).toEqual({ kind: 'say', text: ADMIN_ONLY })
+    expect(owner('어제 신환 몇 명')).toBe('numbers')
+  })
+})
+
 describe('AC-13502.4: 견주는 말은 날짜와 따로 둔다', () => {
   const NOV = { from: '2026-11-01', to: '2026-11-30' }
   const OCT = { from: '2026-10-01', to: '2026-10-31' }
