@@ -1,6 +1,6 @@
-import { isMonth, isYmd } from '@/lib/analytics/dates'
+import { diffDays, isMonth, isYmd, monthOf } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
-import { expectMonth } from '@/lib/patients/expect'
+import { expectMonth, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS, type RecallRule } from '@/lib/patients/recall'
@@ -27,6 +27,7 @@ import type {
   ReservationFilters,
   RevisitGcalAppt,
   ViewCodes,
+  PlanPerson,
   ViewReasons,
 } from '@/types/patients'
 import { createKakaoAnswer } from '../kakao/answer'
@@ -48,6 +49,7 @@ import {
   lapsedListView,
   listExcelSheet,
   mergeRecall,
+  planPeople,
   pruneMarks,
   readRevisitRows,
   readStoreReply,
@@ -60,11 +62,12 @@ import {
   setMark,
   storePayload,
   withMarks,
+  withPeopleMarks,
   withRecallMarks,
   type ContactVisits,
   type ListExcelPick,
 } from './jobs'
-import { canExpect, expectPieces, followupPlan, isPastPiece, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
+import { canExpect, expectPieces, followupPlan, isPastPiece, MAX_PIECE_DAYS, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
 
 // 환자 탭 Worker 메시지(design.md 'Worker 메시지 약속') [환자 자료 구역]. patients.worker.ts가 잇기만 하고 시험은 이 함수를 바로 부른다.
 // 화면으로 가는 것은 보기 모양·복사 글·건수·오류 번호뿐이다. 조각 글자와 store.save 글자는 포트로만 오간다(AC-604.4).
@@ -208,6 +211,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let past = new Map<string, ContactVisits>()
   // 이번 읽기에서 센 달. 화면은 조각을 읽을 때마다 다시 묻는데, 자료가 다 있는 달은 정기 주사 명단(due)이 바뀌어야만 달라진다
   let counted = new Map<string, { due: string; value: MonthExpect }>()
+  // 마지막에 물은 이름 명단(spec fu-missed). counted와 같은 때 버린다
+  let people: { span: string; rows: PlanPerson[] } | null = null
   // 이번 읽기에서 실패한 조각의 번호(새 읽기까지 남는다). 보기 모양의 번호(codes)는 build마다 여기서 시작한다
   let pieceCodes: Pick<ViewCodes, ViewKind> = {}
   let codes: ViewCodes = {}
@@ -248,6 +253,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let followupPhoneTable: Record<string, string> = Object.create(null)
   let lastGcal: { ask: number; day: string; appts: RevisitGcalAppt[] } | null = null
   const gcalKeys = new Set<string>()
+  // 예정 인원의 이름 명단으로 보낸 적 있는 줄 열쇠(연락함을 받는 조건, spec fu-missed AC-15503.2)
+  const peopleKeys = new Set<string>()
 
   // 진행 중인 take. build는 이것들이 끝난 뒤에 만든다
   const working = new Set<Promise<unknown>>()
@@ -481,6 +488,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     recent = null
     past = new Map()
     counted = new Map()
+    people = null
     pieceCodes = {}
     codes = {}
     reasons = {}
@@ -530,6 +538,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
             // 다시 받은 조각이면 앞에 푼 내원과 센 수는 옛것이다
             recent = null
             counted = new Map()
+            people = null
           }
           post({ type: 'piece', id: replyId, ok: true })
         } catch (error) {
@@ -737,6 +746,27 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
   }
 
+  // 예정 인원의 이름 명단(spec fu-missed REQ-15502). 세는 코드가 같아 수와 늘 맞는다. 조각이 모자라면 rows가 null이다
+  function onPeople(m: Record<string, unknown>) {
+    const { ask, from, to } = m
+    if (!isAsk(ask)) return
+    const day = plannedDay()
+    if (!day || !isDay(from) || !isDay(to) || from > to || diffDays(from, to) >= MAX_PIECE_DAYS || !canExpect(monthOf(from), day) || !canExpect(monthOf(to), day)) {
+      return post({ type: 'people', ask, ok: false, code: REJECTED })
+    }
+    try {
+      const parts = expectPieces(peopleMonths(from, to, day), day).map(visitsIn)
+      if (!parts.every((part): part is ContactVisits => part !== null)) return post({ type: 'people', ask, ok: true, rows: null })
+      // 연락함을 누를 때마다 다시 묻는다. 같은 기간이면 다시 만들지 않고 표시만 새로 맞춘다
+      const span = rangeKey(from, to)
+      if (people?.span !== span) people = { span, rows: planPeople(parts, { from, to }, day, injections.words) }
+      for (const row of people.rows) if (row.day >= planMarkFrom(day)) peopleKeys.add(row.key)
+      post({ type: 'people', ask, ok: true, rows: withPeopleMarks(people.rows, loadedMarks() ?? Object.create(null)) })
+    } catch {
+      post({ type: 'people', ask, ok: false, code: BAD_REPLY })
+    }
+  }
+
   // ── 비트 명단 읽기(AC-2802.2·2802.6) ──────────────────
 
   // 화면이 그 도구의 contact.targets 스트림을 연 뒤 보낸다. 기간은 오늘(today)로 정한 것이어야 한다(reservationRange·lapsedRange).
@@ -809,6 +839,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     if (key.startsWith('s|')) return !!lists.reservations?.data.rows.some((row) => row.key === key)
     if (key.startsWith('l|')) return !!lists.lapsed?.data.rows.some((row) => row.key === key)
+    if (peopleKeys.has(key)) return true
     const view = key.startsWith('f|') ? views.followup : key.startsWith('r|') ? views.recall : undefined
     if (view === undefined) return false
     return view === null || view.rows.some((row) => row.key === key)
@@ -930,6 +961,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onPast(message)
       case 'expect':
         return onExpect(message)
+      case 'people':
+        return onPeople(message)
       case 'stored':
         return onStored(message)
       case 'reload':

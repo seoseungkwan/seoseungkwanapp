@@ -15,7 +15,7 @@ export type PlanSide = 'a' | 'b'
 export type PlanRel = 'last' | 'eve' | 'year'
 /** rel = 눌린 빠른 고르기(비교할 쪽을 직접 골랐으면 null), cal = 달력에 보이는 달(YYYY-MM) */
 export type PlanPick = { unit: PlanUnit; a: string; b: string; rel: PlanRel | null; cal: string }
-export type PlanSum = Pick<DayExpect, 'visit' | 'inject' | 'therapy' | 'due'>
+export type PlanSum = Omit<DayExpect, 'day'>
 
 export const PLAN_UNITS: readonly (readonly [PlanUnit, string])[] = [
   ['day', '하루'],
@@ -93,11 +93,14 @@ export function relFrom(unit: PlanUnit, a: string, rel: PlanRel, today: string):
 
 // ── 고른 것 바꾸기(AC-14907.2 · AC-14907.3) ─────────────────
 
-/** 바로 가기 [오늘] · [내일]처럼. 값은 그 쪽이 든 날이다 */
+/** 바로 가기 [어제] · [오늘] · [내일]처럼. 값은 그 쪽이 든 날이다. 어제가 쉬는 날이면 그 앞 진료일이다(spec fu-missed AC-15504.4) */
 export function jumpsOf(unit: PlanUnit, today: string): [string, string][] {
-  if (unit === 'day') return [['오늘', today], ['내일', addDays(today, 1)]]
-  if (unit === 'week') return [['이번 주', today], ['다음 주', addDays(weekStartOf(today), 7)]]
-  return [['이번 달', today], ['다음 달', `${addMonths(monthOf(today), 1)}-01`]]
+  if (unit === 'day') {
+    const before = stepFrom('day', today, -1, today) ?? today
+    return [[before === addDays(today, -1) ? '어제' : '지난 진료일', before], ['오늘', today], ['내일', addDays(today, 1)]]
+  }
+  if (unit === 'week') return [['지난주', addDays(today, -7)], ['이번 주', today], ['다음 주', addDays(weekStartOf(today), 7)]]
+  return [['지난달', `${addMonths(monthOf(today), -1)}-01`], ['이번 달', today], ['다음 달', `${addMonths(monthOf(today), 1)}-01`]]
 }
 
 /** 처음 보는 쪽: 내일 · 이번 주 · 이번 달, 비교할 쪽은 지난주 같은 요일 · 지난주 · 지난달 */
@@ -179,12 +182,12 @@ type Months = PlanCounts['months']
 export function countOf(months: Months, day: string): DayExpect | null {
   const days = months.get(monthOf(day))
   if (days === undefined) return null
-  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0 }
+  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }
 }
 
 /** 날마다 센 수의 합. 하루라도 모르면 null */
 export function sumOf(months: Months, range: DateRange): PlanSum | null {
-  const sum: PlanSum = { visit: 0, inject: 0, therapy: 0, due: 0 }
+  const sum: PlanSum = { visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }
   for (const day of eachDay(range)) {
     const count = countOf(months, day)
     if (count === null) return null
@@ -192,6 +195,8 @@ export function sumOf(months: Months, range: DateRange): PlanSum | null {
     sum.inject += count.inject
     sum.therapy += count.therapy
     sum.due += count.due
+    sum.came += count.came
+    sum.missed += count.missed
   }
   return sum
 }

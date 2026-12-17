@@ -100,7 +100,7 @@ export function GcalTool({
   const listenRevisit = useCallback(
     (listener: (message: RevisitReply) => void) =>
       listen((message) => {
-        if (message.type !== 'filtered') listener(message)
+        if (message.type !== 'filtered' && message.type !== 'people') listener(message)
       }),
     [listen],
   )

@@ -15,10 +15,10 @@ export type LaterState = {
   months: ReadonlyMap<string, readonly DayExpect[]>
   /** 바라는 달을 세려고 읽는 조각(done은 끝난 수) */
   reading: { done: number; total: number } | null
-  /** 바라는 달을 다 못 읽은 번호 */
-  error: string | null
+  /** 바라는 달 가운데 다 못 읽은 달과 그 번호 */
+  errors: ReadonlyMap<string, string>
 }
-export const LATER_IDLE: LaterState = { past: { state: 'done' }, months: new Map(), reading: null, error: null }
+export const LATER_IDLE: LaterState = { past: { state: 'done' }, months: new Map(), reading: null, errors: new Map() }
 
 export type LaterReads = {
   /** 명단이 나온 뒤 부른다. 두 번 불러도 한 번이다 */
@@ -123,7 +123,12 @@ export function laterReads({
     }
     if (!pieces.size) count = 0
     const reading = pieces.size ? { done: count, total: count + pieces.size } : null
-    set({ reading, error: missing.map(codeOf).find((code) => code !== undefined) ?? null })
+    const errors = new Map<string, string>()
+    for (const month of missing) {
+      const code = codeOf(month)
+      if (code !== undefined) errors.set(month, code)
+    }
+    set({ reading, errors })
     return pieces.values().next().value ?? null
   }
 

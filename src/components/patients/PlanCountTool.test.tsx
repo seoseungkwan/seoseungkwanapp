@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { diffDays, eachDay, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DayExpect, PlanCounts } from '@/types/patients'
 import { PLAN_HEAD, PlanCountTool } from './PlanCountTool'
+import type { NamesLink } from './PlanPeople'
 
 // 예정 인원 화면(spec plan-count REQ-14907, 시안 docs/mockups/plan-count ?s=day · week · month).
 // 수는 시안의 지어낸 셈(plan)을 그대로 옮겨 시안 사진에 보이는 숫자와 견준다. 오늘은 2026-12-14(월)
@@ -23,22 +24,24 @@ function mockDay(day: string): DayExpect | null {
   const far = diffDays(TODAY, day)
   const fill = far <= 1 ? 1 : Math.max(0.03, Math.pow(0.9, far - 1))
   const of = (base: number, k: number, width: number) => Math.round((base + rnd(day, k) * width) * half * fill)
-  return { day, visit: of(12, 1, 7), inject: of(7, 2, 6), therapy: of(2, 3, 4), due: Math.round(rnd(day, 4) * 3) }
+  return { day, visit: of(12, 1, 7), inject: of(7, 2, 6), therapy: of(2, 3, 4), due: Math.round(rnd(day, 4) * 3), came: 0, missed: 0 }
 }
 const mockMonth = (month: string) => eachDay(monthRange(month)).flatMap((day) => mockDay(day) ?? [])
 const monthsOf = (...months: string[]) => new Map(months.map((month) => [month, mockMonth(month)] as const))
 const NEAR = ['2026-11', '2026-12', '2027-01']
 
 const LABELS = ['연골주사', '비타민D']
+const NAMES: NamesLink = { view: { marksLoaded: true } as NamesLink['view'], post: vi.fn(), listen: () => () => {} }
 type Over = Partial<PlanCounts> & { labels?: readonly string[]; recallOff?: boolean }
 
 function setup({ labels = LABELS, recallOff, ...over }: Over = {}) {
   const want = vi.fn()
   const retry = vi.fn()
   const onList = vi.fn()
-  const base: PlanCounts = { today: TODAY, months: monthsOf(...NEAR), reading: null, error: null, want, retry }
-  const draw = (counts: PlanCounts) => <PlanCountTool counts={counts} labels={labels} recallOff={recallOff} onList={onList} />
+  const base: PlanCounts = { today: TODAY, months: monthsOf(...NEAR), reading: null, errors: new Map(), want, retry }
+  const draw = (counts: PlanCounts) => <PlanCountTool counts={counts} labels={labels} recallOff={recallOff} names={NAMES} onList={onList} />
   const view = render(draw({ ...base, ...over }))
+  fireEvent.click(screen.getByRole('button', { name: '달력 · 견주기' })) // 이름 명단은 PlanPeople.test.tsx가 본다
   return { want, retry, onList, container: view.container, again: (next: Partial<PlanCounts>) => view.rerender(draw({ ...base, ...over, ...next })) }
 }
 const user = () => userEvent.setup()
@@ -138,7 +141,7 @@ describe('AC-14907.3 고르기', () => {
   })
 
   it('AC-14907.3: 쉬는 날은 예정이 있을 때만 고를 수 있다', () => {
-    setup({ months: new Map([['2026-12', [...mockMonth('2026-12'), { day: '2026-12-27', visit: 2, inject: 1, therapy: 0, due: 0 }]]]) })
+    setup({ months: new Map([['2026-12', [...mockMonth('2026-12'), { day: '2026-12-27', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }]]]) })
     press(/^보는 날 고르기/)
     const pop = within(screen.getByRole('dialog'))
     expect((pop.getByRole('button', { name: '12월 20일 (일)' }) as HTMLButtonElement).disabled).toBe(true)
@@ -206,7 +209,7 @@ describe('AC-14907.4 숫자 · 글 · 달력 · 견주기', () => {
     expect(screen.getByText('원장님이 차트에 적은 다음 날짜로, 진료나 주사로 오실 분이 몇 명인지 세요. "아프면 오세요"는 세지 않아요.')).toBeTruthy()
     expect(PLAN_HEAD.title).toBe('예정 인원')
     cleanup()
-    render(<PlanCountTool counts={{ today: TODAY, months: monthsOf(...NEAR), reading: null, error: null, want: vi.fn(), retry: vi.fn() }} labels={LABELS} head={<p>내가 준 머리</p>} onList={vi.fn()} />)
+    render(<PlanCountTool counts={{ today: TODAY, months: monthsOf(...NEAR), reading: null, errors: new Map(), want: vi.fn(), retry: vi.fn() }} labels={LABELS} names={NAMES} head={<p>내가 준 머리</p>} onList={vi.fn()} />)
     expect(screen.getByText('내가 준 머리')).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
   })
@@ -240,7 +243,7 @@ describe('AC-14907.4 숫자 · 글 · 달력 · 견주기', () => {
   })
 
   it('AC-14907.4: 두 쪽이 같으면 `같음`이다', () => {
-    const months = new Map([['2026-12', [{ day: '2026-12-15', visit: 4, inject: 1, therapy: 0, due: 0 }, { day: '2026-12-08', visit: 3, inject: 2, therapy: 0, due: 0 }]]])
+    const months = new Map([['2026-12', [{ day: '2026-12-15', visit: 4, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }, { day: '2026-12-08', visit: 3, inject: 2, therapy: 0, due: 0, came: 0, missed: 0 }]]])
     setup({ months })
     expect(numbers()).toEqual(['오실 분5명같음12월 8일 (화) 5명', '진료4명▲ 1명12월 8일 (화) 3명', '주사1명▼ 1명12월 8일 (화) 2명'])
   })
@@ -269,7 +272,7 @@ describe('AC-14907.4 숫자 · 글 · 달력 · 견주기', () => {
   })
 
   it('AC-14907.4: 쉬는 날인데 예정이 있으면 달력에도 수가 보이고 누를 수 있다', () => {
-    setup({ months: new Map([['2026-12', [{ day: '2026-12-25', visit: 2, inject: 1, therapy: 0, due: 0 }, { day: '2026-12-20', visit: 0, inject: 0, therapy: 3, due: 1 }]]]) })
+    setup({ months: new Map([['2026-12', [{ day: '2026-12-25', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }, { day: '2026-12-20', visit: 0, inject: 0, therapy: 3, due: 1, came: 0, missed: 0 }]]]) })
     fireEvent.click(cell('12월 25일 (금) 성탄절 진료 2명 주사 1명'))
     expect(now('보는')).toBe('12월 25일 (금)')
     // 치료만 있는 일요일은 쉬는 날 그대로다(칸의 수는 진료 + 주사)
@@ -366,7 +369,7 @@ describe('AC-14907.5 읽는 중 · 못 읽음 · 먼저 온 쪽', () => {
   })
 
   it('AC-14907.5: 못 읽으면 오류 번호와 [다시 읽기]이고 누르면 다시 읽는다', () => {
-    const { retry, again } = setup({ months: monthsOf('2026-12'), error: 'E-BRIDGE-DISCONNECTED' })
+    const { retry, again } = setup({ months: monthsOf('2026-12'), errors: new Map([['2026-11', 'E-BRIDGE-DISCONNECTED']]) })
     expect(screen.queryByRole('alert')).toBeNull() // 지금 보는 것은 다 읽었다
     press('한 달')
     const alert = screen.getByRole('alert')
@@ -375,7 +378,7 @@ describe('AC-14907.5 읽는 중 · 못 읽음 · 먼저 온 쪽', () => {
     expect(numbers()[0]).toBe('오실 분466명11월 –')
     fireEvent.click(within(alert).getByRole('button', { name: '다시 읽기' }))
     expect(retry).toHaveBeenCalledTimes(1)
-    again({ error: null, reading: { done: 0, total: 3 } })
+    again({ errors: new Map(), reading: { done: 0, total: 3 } })
     expect(screen.getByRole('status').textContent).toBe('비트에서 지난 기록을 읽는 중이에요 1/3')
   })
 
