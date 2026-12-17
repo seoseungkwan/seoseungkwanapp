@@ -289,7 +289,8 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
           waiting.current = null
           const { kind, answer, cites } = seen.verdict
           if (kind === 'none') return show({ step: 'none', text: answer, id, paper: [] })
-          if (kind === 'ask') return show({ step: 'ask', text: answer })
+          // route(숫자 질문으로 알아들음)는 TASK-8 전까지 되물음처럼 글만 보인다(specs/mediai-chat TASK-0)
+          if (kind === 'ask' || kind === 'route') return show({ step: 'ask', text: answer })
           show({ step: kind, text: answer })
           return showPapers(mine, cites)
         }
@@ -314,7 +315,7 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     if (asksPrice(question)) {
       const book = list.map((section) => ({ ...section, vec: null }))
       const { kind, answer, cites } = (isPlainAsk(question, book) ? priceAnswer(question, book) : null) ?? priceFallback(question, book)
-      return show({ step: kind, text: answer, paper: kind === 'ask' ? 'blank' : papersOf(list, cites) })
+      return show({ step: kind === 'route' ? 'ask' : kind, text: answer, paper: kind === 'ask' || kind === 'route' ? 'blank' : papersOf(list, cites) })
     }
     const found = findByWords(question, list).map((section) => ({ id: section.id, quotes: [] }))
     show({ step: 'off', paper: papersOf(list, found) })
