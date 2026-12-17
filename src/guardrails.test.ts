@@ -2238,3 +2238,20 @@ describe('AC-11419.2 환자 자료 구역 규칙은 erp-fill 덩어리를 더해
     expect(code).not.toMatch(/^\s*(import|export\s+.*\sfrom)\s/m)
   })
 })
+
+describe('AC-15309.1 실사 대비는 이 기능의 Worker에서만 환자 자료를 다룬다', SLOW, () => {
+  const read = (path: string) => readFileSync(join(root, path), 'utf8')
+
+  it('지금 있는 실사 대비 Worker와 셈 파일에 환자 자료 구역 오류가 하나도 없다', async () => {
+    const results = await eslint.lintFiles(['src/lib/precheck/audit/*.ts', 'src/lib/precheck/sheet.ts', 'src/workers/audit*.ts'])
+    expect(results.length).toBeGreaterThan(8)
+    expect(results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`))).toEqual([])
+  })
+
+  it('입구는 audit.worker만 열고, 청구메모 Worker가 하는 일과 저장한 일을 부르지 않는다', () => {
+    expect([...read('src/workers/auditClient.ts').matchAll(/new URL\('([^']+)'/g)].map((m) => m[1])).toEqual(['./audit.worker.ts'])
+    for (const path of ['src/workers/auditClient.ts', 'src/workers/audit.worker.ts', 'src/workers/auditJobs.ts']) {
+      expect(read(path), path).not.toMatch(/precheck\.worker|precheck\/(jobs|learnJobs)|storage|indexedDB/)
+    }
+  })
+})

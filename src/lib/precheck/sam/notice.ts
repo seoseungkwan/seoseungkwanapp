@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx'
 import type { NoticeCols, NoticeColumn, NoticePick, NoticeResult, NoticeRow, SamClaim } from '@/types/sam'
+import { openBook } from '../sheet'
 
 // 심사 통보서(엑셀 · CSV) 읽기(REQ-13003) [환자 자료 구역]. 파일마다 칸 이름이 달라 머리글에서 찾고, 못 찾으면 사람이 고른다.
 // 이름 · 번호는 청구 파일의 같은 명세서를 찾고 화면에 보이는 데만 쓴다. 저장할 것(pairs.ts toCuts)에는 없다
@@ -19,23 +20,6 @@ const clean = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim(
 const squash = (value: string) => value.replace(/[\s()[\]·./_-]/g, '')
 const money = (value: string) => Math.abs(Math.trunc(Number(value.replace(/[,원\s]/g, '').replace(/^\((.*)\)$/, '$1')))) || 0
 
-function open(bytes: Uint8Array): XLSX.WorkBook | null {
-  if (!bytes.length) return null
-  try {
-    // zip(xlsx) · 옛 엑셀(xls)이 아니면 글자 파일이다: UTF-8로 안 풀리면 EUC-KR
-    if ((bytes[0] === 0x50 && bytes[1] === 0x4b) || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) return XLSX.read(bytes, { type: 'array' })
-    let text: string
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    } catch {
-      text = new TextDecoder('euc-kr').decode(bytes)
-    }
-    return XLSX.read(text, { type: 'string', raw: true })
-  } catch {
-    return null
-  }
-}
-
 function findCols(row: readonly string[]): NoticeCols {
   const cols: NoticeCols = {}
   row.forEach((cell, index) => {
@@ -51,7 +35,7 @@ const ready = (cols: NoticeCols) => cols.code !== undefined && cols.amt !== unde
 
 /** 엑셀로 열 수 없거나 자료가 없으면 null. claims: 같은 창에서 점검한 명세서(상병을 채우는 데만 쓴다) */
 export function readNotice(bytes: Uint8Array, pick: NoticePick | null, claims: readonly SamClaim[], nameOf: (code: string) => string = () => ''): NoticeResult | null {
-  const book = open(bytes)
+  const book = openBook(bytes)
   const sheets = (book?.SheetNames ?? []).map((name) => XLSX.utils.sheet_to_json<unknown[]>(book!.Sheets[name], { header: 1, raw: false, defval: '' }).map((row) => row.map(clean)))
   if (!sheets.some((rows) => rows.some((row) => row.some(Boolean)))) return null
 
