@@ -154,6 +154,12 @@ describe('AC-15703 원장님 단추', () => {
     expect(labels([{ code: 'A', name: '가○상' }], [{ code: 'A', name: '가○상' }, { code: 'Z', name: '다○상' }])).toEqual(['가○상 원장님', '다○상 원장님'])
     expect(labels([{ code: 'A', name: '가○상' }])).toEqual([])
   })
+
+  it('AC-15703.4 나눈 수가 없는 달에 오실 분이 있으면 [원장님 모름]이 있다. 아무도 없는 날만이면 없다', () => {
+    const labels = (one: DayExpect) => doctorOptions({ rows: [], undecided: [], doctors: DOCTORS }, { months: new Map([['2026-11', [one]]]) }).map(({ label }) => label)
+    expect(labels(day('2026-11-10', { therapy: 1 }))).toContain('원장님 모름')
+    expect(labels(day('2026-11-10', { due: 3 }))).not.toContain('원장님 모름')
+  })
 })
 
 describe('AC-15703 예정 인원', () => {

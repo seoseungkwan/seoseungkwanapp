@@ -45,6 +45,16 @@ describe('AC-15702 F/U 명단의 원장님', () => {
     expect(view.rows.find(({ chart }) => chart === '900005')?.doctor).toBe('')
   })
 
+  it('AC-15702.1 예정일 전에 다른 원장님께 먼저 다녀가셨어도 그 예정을 적은 원장님의 줄이다', () => {
+    const view = viewOf(
+      reply({
+        chart: [HEAD, ['V1', '900001', '가상환자01', '2주뒤 주사', '2026-12-04'], ['V2', '900001', '가상환자01', '감기', '2026-12-10']],
+        visitDoctors: [['V1', '900001', '2026-12-04', 'D1'], ['V2', '900001', '2026-12-10', 'D2']],
+      }),
+    )
+    expect(view.undecided.map(({ evidence, lastVisit, doctor }) => [evidence.includes('먼저 오심'), lastVisit, doctor])).toEqual([[true, '2026-12-10', 'D1']])
+  })
+
   it('AC-15702.2 두 칸이 없는 옛 도우미의 답이면 명단이 지금과 똑같고 원장님 칸이 없다', () => {
     const { visitDoctors: _visits, doctors: _doctors, ...old } = reply()
     const view = viewOf(old)

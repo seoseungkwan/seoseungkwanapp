@@ -462,6 +462,7 @@ export function FollowupTool({
         <KakaoSendPanel
           src="fu"
           list={followupSend(sending, sendDay)}
+          all={followupSend(view, sendDay)}
           day={sendDay}
           onDay={setSendDay}
           kakao={kakao}
