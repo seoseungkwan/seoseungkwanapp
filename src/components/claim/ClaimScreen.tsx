@@ -309,7 +309,7 @@ export function ClaimScreen({
     const error = await saveOwn(
       (pairs) => {
         before = pairs
-        return addDx(pairs, need.codes, dx.code, need)
+        return addDx(pairs, need.codes, dx.code, need.grade)
       },
       (saved) => need.codes.every((code) => saved.some((rule) => rule.code === code && rule.dx.includes(dx.code))),
     )
@@ -323,7 +323,7 @@ export function ClaimScreen({
     return error
   }
   /** 경고 줄에서 바로 정하기(AC-15204.2): 짝을 읽었을 때만 보인다(처음 값에 지금 규칙을 쓴다) */
-  const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn, onAdd: addOwn } : undefined
+  const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn, onAdd: addOwn, busy: rechecking } : undefined
 
   const { beforeCheck, afterCheck, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */

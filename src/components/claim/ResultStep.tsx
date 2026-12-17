@@ -66,9 +66,12 @@ export function ResultStep({
     setLimit(PAGE)
     // 잠깐 보는 동안 고친 것은 저장한 목록을 건드리지 않는다([전체 선택]도 잠깐 모두 보기다)
     if (brief !== null) return setBrief(next && next.size < options.length ? next : 'all')
-    // 이번에 켜고 끈 것만 보낸다: 다른 컴퓨터가 그사이 끈 것 · 이번 결과에 없는 번호는 그대로 남는다
-    const on = options.filter(({ ruleId }) => !next || next.has(ruleId)).map(({ ruleId }) => ruleId)
-    const off = options.filter(({ ruleId }) => next && !next.has(ruleId)).map(({ ruleId }) => ruleId)
+    // 이번에 켜고 끈 것만 보낸다: 다른 컴퓨터가 그사이 켜고 끈 것 · 이번 결과에 없는 번호는 그대로 남는다
+    const ids = options.map(({ ruleId }) => ruleId)
+    const was = (id: string) => !active || active.has(id)
+    const will = (id: string) => !next || next.has(id)
+    const on = ids.filter((id) => will(id) && !was(id))
+    const off = ids.filter((id) => !will(id) && was(id))
     hide.change((now) => [...now.filter((id) => !on.includes(id) && !off.includes(id)), ...off])
   }
   function hideRule(ruleId: string) {

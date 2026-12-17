@@ -115,7 +115,7 @@ function useSends(src: KakaoSrc, days: readonly string[], added: readonly string
       live = false
     }
   }, [base, all, apptDays, tries])
-  return { loaded: loaded?.base === base ? loaded : null, failed, again: () => setTries((n) => n + 1), update: setLoaded }
+  return { loaded: loaded?.base === base ? loaded : null, /** 날을 바꾸기 앞에 읽은 것까지 */ last: loaded, failed, again: () => setTries((n) => n + 1), update: setLoaded }
 }
 
 /**
@@ -169,7 +169,7 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
   // 더한 분(새로 더한 분이 위). 고른 날이 있는 명단에서는 늘 그날을 따라가고, 정기 주사 명단에서는 더할 때 고른 날이 남는다
   const [added, setAdded] = useState<readonly SendSource[]>([])
   const own = day === null ? added : added.map((row) => ({ ...row, day }))
-  const { loaded, failed, again, update } = useSends(
+  const { loaded, last, failed, again, update } = useSends(
     src,
     day === null ? list.map((row) => row.day) : [day],
     own.map((row) => row.day),
@@ -219,6 +219,9 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
   if (day !== lastSeen) {
     setLastSeen(day)
     setChecked(new Set())
+    // 앞 날짜로 이미 보냈거나 갔는지 모르는 더한 분은 남기지 않는다: 새 날짜로 또 가지 않게
+    const went = new Set([...(last?.sends ?? []), ...mine.values()].filter((line) => line.state !== 'fail' && line.day === lastSeen).map((line) => personKey(line.chart)))
+    setAdded((prev) => prev.filter((row) => !went.has(personKey(row.chart))))
     setOrder(null)
     clear()
   }
@@ -284,7 +287,7 @@ export function KakaoSendPanel({ src, list, wait = null, day, onDay, lastDay, ka
     if (row.manual && row.day !== one.day) return { ok: false, text: `이미 명단에 있어요(${dayLabel(row.day)}). 날짜를 바꾸려면 [빼기]를 누르고 다시 더해 주세요.` }
     if (row.why !== null) return { ok: true, text: `이미 명단에 있어요. 지금은 보낼 수 없어요: ${row.why.text}` }
     check([row.key], true)
-    return { ok: true, text: '이미 명단에 있는 분이라 그 줄을 체크했어요.' }
+    return { ok: true, text: `이미 명단에 있는 분이라 그 줄${row.day === one.day ? '' : `(${dayLabel(row.day)})`}을 체크했어요.` }
   }
 
   function remove(key: string) {

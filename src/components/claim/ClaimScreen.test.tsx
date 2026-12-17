@@ -2706,7 +2706,7 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     await waitFor(() => expect(done.textContent).toContain('넣고 다시 점검했어요'))
     expect(done.textContent).toContain('가상 주사 · M5456 가상 상병')
     expect(done.textContent).toContain('같은 경고 2건이 함께 사라졌어요.')
-    expect(savedPairs()).toEqual([other, { code: 'C1', dx: ['M54', 'M5456'], mode: 'need', grade: '확인필요' }])
+    expect(savedPairs()).toEqual([other, { code: 'C1', dx: ['M5456'], mode: 'ok', grade: '확인필요' }])
     expect(JSON.stringify(db.writes)).not.toContain('가상 주사')
     expect(worker.of('check')).toHaveLength(2)
     await user.click(within(done).getByRole('button', { name: '되돌리기' }))
@@ -2714,6 +2714,18 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     expect(savedPairs()).toEqual([other])
     await waitFor(() => expect(screen.queryByRole('status', { name: '필요 상병 넣기 결과' })).toBeNull())
     expect(screen.getByRole('button', { name: '+ M5456 가상 상병' })).toBeTruthy()
+  })
+
+  it('AC-15303.5: 다시 점검하는 동안에는 상병 단추를 누를 수 없다', async () => {
+    const view = needView({ dxNeed: NEED })
+    let hold = false
+    const worker = fakeWorker({ check: (m) => (hold ? null : { type: 'check', check: m.check, load: m.load, ok: true, view, usedCopy: null }) })
+    const { user } = await toResult(worker)
+    hold = true
+    await user.click(screen.getByRole('button', { name: '+ M5456 가상 상병' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect((screen.getByRole('button', { name: '+ M5456 가상 상병' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('status', { name: '필요 상병 넣기 결과' }).textContent).toContain('넣었어요. 다시 점검하는 중이에요…')
   })
 
   it('AC-15303.2: 저장하지 못하면 그 줄에 알리고 다시 점검하지 않는다', async () => {
@@ -2726,10 +2738,43 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     expect(screen.queryByRole('status', { name: '필요 상병 넣기 결과' })).toBeNull()
   })
 
-  it('AC-15204.2 · AC-15304.1: [다른 상병 고르기]는 걸린 처방 · 있어야 할 상병 · 그 줄 등급으로 열리고, 이름으로 찾아 넣고 빼서 저장하면 다시 점검한다', async () => {
+  const basis = () => form().getByRole('checkbox', { name: /^기본 기준에 맞아도 통과/ }) as HTMLInputElement
+
+  it('AC-15304.6: [다른 상병 고르기]는 기본 기준을 둔 채 열리고, 이름으로 찾아 넣으면 기본 기준에 더해 저장한다', async () => {
     const worker = withView(needView({ dxNeed: { ...NEED, dx: ['M16', 'M17', 'M54', 'M750'] } }))
     const { user } = await toResult(worker)
     await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    expect(basis().checked).toBe(true)
+    await waitFor(() => expect(basis().closest('label')?.textContent).toBe('기본 기준에 맞아도 통과 (M16 고관절증 · M17 무릎관절증 · M54 등통증 외 1개)'))
+    await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
+    expect(form().getByRole('alert').textContent).toBe('상병을 하나 이상 넣어 주세요.')
+    await user.type(search('상병 찾기'), '회전근개증후군{Enter}')
+    expect(tags()).toEqual(['M751 회전근개증후군'])
+    await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M751'], mode: 'ok', grade: '확인필요' }])
+  })
+
+  it('AC-15304.6: 기본 기준에 더한 규칙은 등급만 바꿔도 저장되고, 다시 열면 더한 상병만 꼬리표다', async () => {
+    db.sam = samRow([{ code: 'C1', dx: ['M751'], mode: 'ok', grade: '알림' }])
+    const worker = withView(needView({ dxNeed: NEED }))
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    await waitFor(() => expect(tags()).toEqual(['M751 회전근개증후군']))
+    expect((form().getByRole('radio', { name: '알림' }) as HTMLInputElement).checked).toBe(true)
+    await user.click(form().getByRole('button', { name: 'M751 빼기' }))
+    await user.click(form().getByRole('radio', { name: '참고' }))
+    await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
+    await waitFor(() => expect(savedPairs()).toEqual([{ code: 'C1', dx: ['M54'], mode: 'ok', grade: '참고' }]))
+  })
+
+  it('AC-15204.2 · AC-15304.1 · AC-15304.6: 기본 기준을 끄면 있어야 할 상병이 꼬리표가 되고, 이름으로 찾아 넣고 빼서 저장하면 넣은 상병만 본다', async () => {
+    const worker = withView(needView({ dxNeed: { ...NEED, dx: ['M16', 'M17', 'M54', 'M750'] } }))
+    const { user } = await toResult(worker)
+    await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    expect(form().queryByText(/지금 통과하던 환자도 새로 걸릴 수 있어요/)).toBeNull()
+    await user.click(basis())
+    expect(form().getByText('아래 넣은 상병만 통과해요. 지금 통과하던 환자도 새로 걸릴 수 있어요.')).toBeTruthy()
     expect(form().getByText('가상 주사').parentElement?.textContent).toBe('가상 주사 C1')
     expect(form().getByText('이 가운데 하나만 있으면 통과')).toBeTruthy()
     expect(form().getByText(/환자에게 실제로 있는 상병일 때만 넣으세요/)).toBeTruthy()
@@ -2773,6 +2818,7 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     const worker = withView(needView({ dxNeed: NEED }))
     const { user } = await toResult(worker)
     await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    await user.click(basis())
     await user.type(search('상병 찾기'), '54번')
     expect(form().getByText('맞는 상병이 없어요.')).toBeTruthy()
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
@@ -2792,6 +2838,7 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     const worker = withView(needView({ dxNeed: NEED }))
     const { user } = await toResult(worker)
     await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    await user.click(basis())
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
     expect((await form().findByRole('alert')).textContent).toBe('저장하지 못했어요. 잠시 뒤 다시 해 주세요.')
     expect(tags()).toEqual(['M54 등통증'])
@@ -2837,11 +2884,12 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
   })
 
   it('AC-15304.2 · AC-15304.3 · AC-15304.5: 점검 뒤에는 이번 자료의 처방 이름으로 찾아 더하고 목록에 이름이 함께 나오며, 저장에는 이름을 보내지 않는다', async () => {
-    db.sam = samRow([{ code: 'KK090', dx: ['M17'], mode: 'need', grade: '참고' }])
+    db.sam = samRow([{ code: 'KK090', dx: ['M17'], mode: 'ok', grade: '참고' }])
     const { user } = await toResult(withView({ ...needView(), rxNames: { KK090: '관절강내주사', MM085: '심층열치료' } }))
     const panel = within(screen.getByRole('region', { name: '처방별 필요 상병' }))
     await user.click(panel.getByRole('button', { name: '보기 · 고치기' }))
     expect(within(panel.getByRole('table')).getByText('관절강내주사')).toBeTruthy()
+    await waitFor(() => expect(within(panel.getByRole('table')).getAllByRole('row')[1].textContent).toContain('기본 기준 + M17 무릎관절증'))
     await user.click(panel.getByRole('button', { name: '처방 더하기' }))
     await user.click(form().getByRole('button', { name: '저장하고 다시 점검' }))
     expect(form().getByRole('alert').textContent).toBe('처방을 먼저 골라 주세요.')

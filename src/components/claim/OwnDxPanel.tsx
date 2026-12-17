@@ -30,11 +30,12 @@ export type OwnDxPanelProps = {
 }
 
 /** 정한 상병: 코드와 이름 둘까지, 나머지는 수만. 전체는 [고치기]에 있다 */
-function DxCell({ dx }: { dx: readonly string[] }) {
+function DxCell({ dx, plus }: Pick<OwnRule, 'dx' | 'plus'>) {
   const names = useDxNames()
   const shown = dx.slice(0, FIRST).map((code) => `${code} ${dxNameOf(names, code)}`.trim())
   return (
     <span title={dx.join(' · ')}>
+      {plus && '기본 기준 + '}
       {shown.join(' · ')}
       {dx.length > FIRST && ` 외 ${dx.length - FIRST}개`}
     </span>
@@ -141,7 +142,7 @@ export function OwnDxPanel({ pairs, failed, rxNames, rechecks, onPut, onDrop, on
                           <span className={rxNameFor(rxNames, rule.code) ? 'text-caption text-muted' : undefined}>{rule.code}</span>
                         </td>
                         <td className={`${cell} w-full text-ink`}>
-                          <DxCell dx={rule.dx} />
+                          <DxCell dx={rule.dx} plus={rule.plus} />
                         </td>
                         <td className={`${cell} whitespace-nowrap text-ink-2`}>{OWN_GRADE_LABEL[rule.grade]}</td>
                         <td className={`${cell} whitespace-nowrap`}>
@@ -157,7 +158,7 @@ export function OwnDxPanel({ pairs, failed, rxNames, rechecks, onPut, onDrop, on
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <button type="button" className={ds.button.secondarySmall} aria-label={`${rule.code} 고치기`} onClick={() => edit({ codes: [rule.code], name: rxNameFor(rxNames, rule.code), dx: rule.dx, grade: rule.grade })}>
+                              <button type="button" className={ds.button.secondarySmall} aria-label={`${rule.code} 고치기`} onClick={() => edit({ codes: [rule.code], name: rxNameFor(rxNames, rule.code), dx: rule.dx, grade: rule.grade, plus: rule.plus })}>
                                 고치기
                               </button>
                               <button

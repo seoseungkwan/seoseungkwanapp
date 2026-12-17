@@ -10,8 +10,11 @@ import { useDxNames } from '../useDxNames'
 // 처방별 필요 상병 고르는 칸(specs/claim-own-dx REQ-15201 · REQ-15204, specs/claim-easy REQ-15304, 시안 3): 처방 · 상병을 이름이나 코드로 찾아 넣고 없을 때 보일 자리를 고른다.
 // 받은 값과 콜백만 쓴다(저장은 부르는 쪽이 한다). 저장하는 것은 코드와 등급뿐이고 이름은 화면에만 있다
 
-/** 처음 값. codes가 비었으면 처방부터 고른다. 여럿이면(한 경고에 걸린 처방들) 같은 규칙을 처방마다 저장한다 */
-export type OwnDxStart = { codes: readonly string[]; name?: string; dx: readonly string[]; grade: OwnGrade }
+/**
+ * 처음 값. codes가 비었으면 처방부터 고른다. 여럿이면(한 경고에 걸린 처방들) 같은 규칙을 처방마다 저장한다.
+ * plus = 기본 기준에 더하는 규칙(dx는 더한 상병만). base = 화면에 보일 기본 기준의 상병(통과 기준의 예시, 경고 줄에서 열 때만 안다)
+ */
+export type OwnDxStart = { codes: readonly string[]; name?: string; base?: readonly string[]; dx: readonly string[]; grade: OwnGrade; plus?: true }
 /** 저장: 잘 되면 null, 아니면 보일 글 */
 export type OwnDxSave = (rules: readonly OwnRule[]) => Promise<string | null>
 /** 처방 코드 → 이름(이번 점검 자료) */
@@ -70,7 +73,9 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
   const names = useDxNames()
   const [rx, setRx] = useState({ codes: start.codes, name: start.name ?? '' })
   const [rxQuery, setRxQuery] = useState('')
-  const [dx, setDx] = useState<readonly string[]>([...new Set(start.dx)])
+  const base = start.base ?? []
+  const [plus, setPlus] = useState(start.plus === true)
+  const [dx, setDx] = useState<readonly string[]>([...new Set(start.dx)].filter((code) => !base.includes(code)))
   const [query, setQuery] = useState('')
   const [all, setAll] = useState(false)
   const [grade, setGrade] = useState<OwnGrade>(start.grade)
@@ -98,12 +103,21 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
     setError(null)
   }
   const shown = all ? dx : dx.slice(0, FIRST)
+  const label = (code: string) => `${code} ${dxNameOf(names, code)}`.trim()
+  /** 기본 기준을 끄면 그 상병들을 꼬리표로 내려 고를 수 있게 하고, 다시 켜면 거둔다 */
+  const switchPlus = (on: boolean) => {
+    setPlus(on)
+    setDx(on ? dx.filter((code) => !base.includes(code)) : [...new Set([...base, ...dx])])
+    setError(null)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
     const typed = typedDx(query)
-    const list = [...new Set([...dx, ...typed])]
+    const wanted = [...new Set([...dx, ...typed])]
+    // 더한 상병 없이 등급만 바꾼 것: 짝은 상병이 있어야 저장되므로 이미 통과하는 기본 기준의 상병을 적는다
+    const list = plus && !wanted.length && grade !== start.grade ? [...base] : wanted
     const wrong = !rx.codes.length
       ? '처방을 먼저 골라 주세요.'
       : query.trim() && !typed.length
@@ -117,7 +131,7 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
     if (wrong) return
     add(typed)
     setSaving(true)
-    const failed = await onSave(rx.codes.map((code) => ({ code, dx: list, grade })))
+    const failed = await onSave(rx.codes.map((code) => ({ code, dx: list, grade, ...(plus ? { plus } : {}) })))
     setSaving(false)
     setError(failed)
   }
@@ -152,12 +166,28 @@ export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, o
 
       <div className="flex flex-col gap-2">
         <span className="text-small text-ink-2">이 가운데 하나만 있으면 통과</span>
+        {start.plus && (
+          <label className="flex cursor-pointer items-start gap-2 text-small text-ink">
+            <input type="checkbox" className="mt-0.5 accent-accent" checked={plus} onChange={(event) => switchPlus(event.target.checked)} />
+            <span>
+              기본 기준에 맞아도 통과
+              {base.length > 0 && (
+                <span className="text-muted">
+                  {' '}
+                  ({base.slice(0, FIRST).map(label).join(' · ')}
+                  {base.length > FIRST && ` 외 ${base.length - FIRST}개`})
+                </span>
+              )}
+            </span>
+          </label>
+        )}
+        {start.plus && !plus && <p className={ds.help}>아래 넣은 상병만 통과해요. 지금 통과하던 환자도 새로 걸릴 수 있어요.</p>}
         {dx.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <ul aria-label="넣은 상병" className="contents">
               {shown.map((code) => (
                 <li key={code} className="flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-1 text-small text-ink">
-                  <span>{`${code} ${dxNameOf(names, code)}`.trim()}</span>
+                  <span>{label(code)}</span>
                   <button type="button" aria-label={`${code} 빼기`} className={`cursor-pointer rounded-control px-1 text-muted hover:text-ink ${ds.focusRing}`} onClick={() => setDx(dx.filter((item) => item !== code))}>
                     ×
                   </button>

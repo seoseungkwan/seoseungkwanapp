@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ComponentProps } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClaimVisitView } from '@/types/precheck'
 import { ResultStep as Screen } from './ResultStep'
 
@@ -119,6 +119,20 @@ it('규칙을 숨겨도 추천 상병은 확인할 수 있고 숨긴 경고 수�
 })
 
 describe('안 보는 규칙', () => {
+  it('AC-15301.2: 규칙 목록에서 하나를 누르면 그 하나만 보낸다(다른 컴퓨터가 그사이 켜고 끈 것은 그대로다)', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn<(apply: (now: readonly string[]) => readonly string[]) => void>()
+    const { rerender } = render(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: [], failed: false, change }} />)
+    await user.click(screen.getByLabelText('규칙으로 거르기'))
+    await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
+    expect(change.mock.calls[0][0](['B'])).toEqual(['B', 'A']) // 다른 컴퓨터가 B를 껐다
+    rerender(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: ['B'], failed: false, change }} />)
+    await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
+    expect(change.mock.calls[1][0]([])).toEqual(['A']) // 다른 컴퓨터가 B를 다시 켰다
+    await user.click(screen.getByRole('checkbox', { name: /규칙B/ }))
+    expect(change.mock.calls[2][0](['B', 'C'])).toEqual(['C'])
+  })
+
   type User = ReturnType<typeof userEvent.setup>
   const picker = () => screen.getByLabelText('규칙으로 거르기')
   const list = () => within(screen.getByRole('table', { name: '환자' }))

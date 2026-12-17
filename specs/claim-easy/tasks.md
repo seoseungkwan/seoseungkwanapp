@@ -11,7 +11,7 @@
 
 ## TASK-2: 필요 상병 한 번 눌러 넣기 · 이름으로 찾기
 - REQ: REQ-15303, REQ-15304
-- AC: AC-15303.1, AC-15303.2, AC-15303.3, AC-15304.1, AC-15304.2, AC-15304.3, AC-15304.4, AC-15304.5
+- AC: AC-15303.1, AC-15303.2, AC-15303.3, AC-15303.4, AC-15303.5, AC-15304.1, AC-15304.2, AC-15304.3, AC-15304.4, AC-15304.5, AC-15304.6
 - Files: src/lib/precheck/ownDx.ts, src/lib/precheck/ownDx.test.ts, src/lib/precheck/needFindings.ts, src/lib/precheck/sam/dxNames.ts, src/lib/precheck/sam/dxNames.test.ts, src/types/precheck.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/components/claim/**, src/lib/demo/packs/claim/**
 - Tests: src/lib/precheck/ownDx.test.ts, src/lib/precheck/sam/dxNames.test.ts, src/components/claim/ClaimScreen.test.tsx
 - TDD: required

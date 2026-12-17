@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
-import type { OwnRule } from '@/lib/precheck/ownDx'
+import { ruleFor, type OwnRule } from '@/lib/precheck/ownDx'
 import type { DxPick } from '@/lib/precheck/sam/dxNames'
 import type { Basis, Finding } from '@/types/precheck'
 import { GRADE_LABEL, gradeChip, gradeEdge } from './grade'
@@ -12,14 +12,23 @@ import { OwnDxForm, type OwnDxSave, type OwnDxStart } from './OwnDxForm'
 // 있어야 할 상병이 실린 줄(dxNeed)은 이 환자의 상병을 한 번 눌러 그 처방의 필요 상병으로 넣거나(specs/claim-easy AC-15303.1) [다른 상병 고르기]로 고친다(specs/claim-own-dx AC-15204.2). 저장은 own이 한다
 
 /** 처방별 필요 상병 고치기: 병원 규칙 · 이 진료의 지금 상병 · 저장 · 한 번 눌러 넣기 */
-export type OwnDxEdit = { rules: readonly OwnRule[]; picks: readonly DxPick[]; onSave: OwnDxSave; onAdd: (need: OwnDxStart, dx: DxPick) => Promise<string | null> }
+export type OwnDxEdit = { rules: readonly OwnRule[]; picks: readonly DxPick[]; onSave: OwnDxSave; onAdd: (need: OwnDxStart, dx: DxPick) => Promise<string | null>; /** 다시 점검하는 중 */ busy?: boolean }
 
-/** 처음 값: 그 처방에 규칙이 있으면 그 규칙, 없으면 걸린 처방들 · 있어야 할 상병 · 이 줄의 등급 */
+/** 처음 값: 그 상병만 보는 규칙이 있으면 그 규칙, 아니면 기본 기준(있어야 할 상병)을 둔 채 더한 상병(있으면) · 이 줄의 등급 */
 export function ownStart(finding: Finding, rules: readonly OwnRule[]): OwnDxStart | null {
   const need = finding.dxNeed
   if (!need) return null
-  const rule = rules.find((item) => need.codes.includes(item.code))
-  return rule ? { codes: [rule.code], name: need.name, dx: rule.dx, grade: rule.grade } : { codes: need.codes, name: need.name, dx: need.dx, grade: finding.grade }
+  const known = need.codes.flatMap((code) => ruleFor(rules, { code, edi: code }) ?? [])
+  const only = known.find((rule) => !rule.plus)
+  if (only) return { codes: [only.code], name: need.name, dx: only.dx, grade: only.grade }
+  return {
+    codes: [...new Set(need.codes.map((code) => ruleFor(known, { code, edi: code })?.code ?? code))],
+    name: need.name,
+    base: need.dx,
+    dx: [...new Set(known.flatMap((rule) => rule.dx))],
+    grade: known[0]?.grade ?? finding.grade,
+    plus: true,
+  }
 }
 
 const dxText = ({ code, name }: DxPick) => `${code} ${name}`.trim()
@@ -51,7 +60,7 @@ function OwnDxAsk({ start, own, onMore }: { start: OwnDxStart; own: OwnDxEdit; o
       <div className="flex flex-wrap items-center gap-2">
         {own.picks.map((dx) => (
           // 상병이 하나면 바로 누를 것이 분명하다. 여럿이면 어느 것이 맞는지 앱이 고르지 않는다
-          <button key={dx.code} type="button" className={own.picks.length === 1 ? ds.button.primarySmall : ds.button.secondarySmall} disabled={adding} onClick={() => void add(dx)}>
+          <button key={dx.code} type="button" className={own.picks.length === 1 ? ds.button.primarySmall : ds.button.secondarySmall} disabled={adding || own.busy} onClick={() => void add(dx)}>
             + {dxText(dx)}
           </button>
         ))}

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-add-easy",
-  "approved_at": "2026-12-17T13:27:36Z",
+  "approved_at": "2026-12-17T14:27:49Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6a123675a3ea175da87351f79d0bcbf4cb0f496d865d299518fe7df07ceeabe3",
+  "spec_sha256": "c313d7747e189a30537319423fc9d39845fa00e70ecb68115ab1d032cb58b8ea",
   "scope": [
     "src/components/patients/**",
     "src/components/patients/KakaoSendPanel.test.tsx",

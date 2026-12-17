@@ -1130,10 +1130,31 @@ describe('AC-15402.3 날을 바꾸면', () => {
     await settled()
     expect(vi.mocked(claimSend).mock.calls).toEqual([[PC, 'fu', TOKEN, NEXT, 'fu']])
   })
+
+  it('AC-15402.3 앞 날짜로 이미 보낸 더한 분은 날을 바꾸면 남지 않고, 안 보낸 더한 분만 남는다', async () => {
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    await confirm()
+    await settled()
+    await addPhone('010-0000-1234', '김가상')
+    expect(rowText('이가상')).toContain('보냄')
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[]} />)
+    await flush()
+    expect(people()).toEqual(['김가상'])
+  })
 })
 
 describe('AC-15402.4 정기 주사 명단', () => {
   const own = (over: Partial<KakaoSendPanelProps> = {}) => setup({ src: 'recall', day: null, onDay: undefined, ...over })
+
+  it('AC-15401.4 명단에 다른 날로 있는 분을 더하면 그 줄의 날을 함께 알린다', async () => {
+    own()
+    await flush()
+    await addChart('2204', '박민서')
+    expect(box('박민서 고르기').checked).toBe(true)
+    expect(notice()).toContain('이미 명단에 있는 분이라 그 줄(12월 16일 (수))을 체크했어요.')
+  })
 
   it('AC-15402.4 더하기 칸에서 고른 날이 그분의 날이고(처음은 오늘, 366일 뒤까지), 지난 날은 받지 않는다', async () => {
     own()
