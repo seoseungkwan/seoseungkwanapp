@@ -239,4 +239,10 @@ describe('위험한 곳', () => {
     await user.click(screen.getByRole('button', { name: '자진신고서 만들기' }))
     expect(screen.getByRole('dialog', { name: '자진신고서 만들기' })).toBeTruthy()
   })
+
+  it('AC-15304.1: 살펴보는 동안에는 건수가 바뀌므로 [자진신고서 만들기]를 누를 수 없다', () => {
+    const marks = new Map([['LA-25|가상0|2026-11-20', 'wrong' as const]])
+    render(<Screen audit={state({ marks, scan: { month: '2026-10', done: 2, total: 6, leftMs: null } })} />)
+    expect((screen.getByRole('button', { name: '자진신고서 만들기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

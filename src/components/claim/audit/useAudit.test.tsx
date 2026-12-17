@@ -279,7 +279,8 @@ describe('살펴보기', () => {
     await scanAll(audit)
     mocks.open.mockImplementation(() => {
       const made = makeLane()
-      made.hello.mockRejectedValue(new BridgeError(code))
+      made.hello.mockResolvedValue({ state: code === 'E-HELPER-MISSING' ? 'no-helper' : 'busy' })
+      made.call.mockRejectedValue(new BridgeError(code))
       lanes.push(made)
       return made
     })

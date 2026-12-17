@@ -154,7 +154,7 @@ describe('주사약 맞추기', () => {
     expect(audit.addFiles).toHaveBeenCalledWith([file])
     expect(screen.getByText(/못읽음\.pdf.*산 약 엑셀을 읽지 못했어요/)).toBeTruthy()
     expect(screen.getByText(/가상입고\.xlsx/)).toBeTruthy()
-    expect(screen.getByText(/약 표에 없어 잇지 못한 줄 4개/)).toBeTruthy()
+    expect(screen.getByText(/청구한 약과 잇지 못한 줄 4개/)).toBeTruthy()
   })
 
   it('AC-15305.2: 칸을 못 찾으면 사람이 고른다. 날짜 칸이 없으면 그 파일의 달을 골라야 읽는다', async () => {
@@ -179,8 +179,17 @@ describe('주사약 맞추기', () => {
     expect(audit.skip).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-15305.2: 칸은 찾았는데 읽은 줄이 없으면, 칸 이름이 아니라 날짜 · 수량을 못 읽었다고 적고 달을 고르게 한다', () => {
-    const result: UploadAsk['result'] = { state: 'pick', unread: 7, sheet: 0, header: 0, heads: ['일자', '코드', '수량'], found: { date: 0, code: 1, qty: 2 } }
+  it('AC-15303.6: 한 달도 못 읽었으면 청구한 수를 0으로 보이지 않고 아직 알 수 없다고 적는다', () => {
+    const months = SIX.map((month) => ({ month, state: 'failed' as const, visits: 0 }))
+    const { container } = render(<DrugTab audit={state({ left: SIX, view: view({ months, drugs: [drug('b', '가상덱사주', 'steroid_injection', {}, { '2026-11': 10 })] }) })} />)
+    expect(screen.getByText('읽은 달이 없어 아직 알 수 없어요.')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/0개|처방이 없어요/)
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  // 머리글만 있는 파일은 unread가 0이다
+  it.each([7, 0])('AC-15305.2: 칸은 다 찾았는데 읽은 줄이 없으면(못 읽은 줄 %i), 칸 이름이 아니라 날짜 · 수량을 못 읽었다고 적는다', (unread) => {
+    const result: UploadAsk['result'] = { state: 'pick', unread, sheet: 0, header: 0, heads: ['일자', '코드', '수량'], found: { date: 0, code: 1, qty: 2 } }
     render(<DrugTab audit={state({ upload: { busy: false, notes: [], ask: { name: '가상입고.xlsx', result } } })} />)
     const form = screen.getByRole('region', { name: '칸 고르기' })
     expect(form.textContent).toMatch(/날짜나 수량을 읽을 수 있는 줄이 없어요/)

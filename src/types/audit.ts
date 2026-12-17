@@ -14,7 +14,7 @@ export type AuditDrugClass = 'local_anesthetic' | 'steroid_injection' | 'contras
 export type AuditDrug = { key: string; name: string; cls: AuditDrugClass; claimed: Record<string, number>; bought: Record<string, number>; unread: number } // 달 → 수. unread는 수량을 못 읽은 청구 줄
 export type AuditMonthState = 'done' | 'empty' | 'failed'
 export type AuditView = { months: { month: string; state: AuditMonthState; visits: number }[]; ran: string[]; groups: AuditGroup[]
-  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 약 표에 없어 잇지 못한 줄
+  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 청구한 약과 잇지 못한 줄
 export type PurchaseColumn = 'code' | 'name' | 'qty' | 'date'
 export type PurchasePick = { sheet: number; header: number; cols: Partial<Record<PurchaseColumn, number>>; month?: string }
 /** unread = 날짜나 수량을 못 읽어 더하지 않은 줄 */

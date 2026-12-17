@@ -54,8 +54,8 @@ export async function withLane<T>(worker: Worker, signal: AbortSignal, job: (lan
     if (left) return await gone
     const open = openHelper({ allowPrompt: false, worker })
     lane = open
-    await wait(open.hello())
-    joined = true
+    // hello는 도우미가 없어도 거절하지 않고 그 상태로 답한다. 이어진 것은 ready뿐이다
+    joined = (await wait(open.hello())).state === 'ready'
     const run = job({
       days: async (range) => (await wait(open.call('claim.dates', range))).days,
       month: async (range) => (await wait(open.stream('claim.month', range))).id,

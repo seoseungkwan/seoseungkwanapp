@@ -37,19 +37,13 @@ function findCols(row: readonly unknown[]): Cols {
 
 const ready = (cols: Cols, month?: string) => (cols.code !== undefined || cols.name !== undefined) && cols.qty !== undefined && (cols.date !== undefined || month !== undefined)
 
-/** 수 뒤에 붙은 단위('5 앰플' · '3EA')는 뗀다. 그 밖의 글('2 x 10')은 모르는 수량이다 */
+/** 수 뒤의 정한 단위('5 앰플' · '3EA')만 뗀다. 그 밖의 글('5만' · '10mg' · '2 x 10')은 모르는 수량이다 */
 function qtyOf(value: unknown): number | null {
-  const digits = /^([-+]?\d*\.?\d+)[a-z가-힣]*$/i.exec(text(value).replace(/[,\s]/g, ''))
+  const digits = /^([-+]?\d*\.?\d+)(?:개|앰플|병|바이알|박스|EA)?$/i.exec(text(value).replace(/[,\s]/g, ''))
   return digits ? Number(digits[1]) : null
 }
-/** '2026년 10월 2일' · '26-10-05'처럼 적은 날짜도 읽는다 */
-const dayOf = (value: unknown) =>
-  parseDateCell(
-    text(value)
-      .replace(/^(\d{2,4})년\s*(\d{1,2})월\s*(\d{1,2})일/, '$1-$2-$3')
-      .replace(/^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?$/, '$1-$2-$3')
-      .replace(/^(\d{2})(?=([-./])\d{1,2}\2\d{1,2}(?!\d))/, '20$1'),
-  )
+/** '2026년 10월 2일' · '2026. 10. 2.'도 읽는다. 두 자리 해(26-10-05)는 월 · 일과 헷갈려 읽지 않는다 */
+const dayOf = (value: unknown) => parseDateCell(text(value).replace(/^(\d{4})(?:년|\.)\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})[일.]?$/, '$1-$2-$3'))
 /** 이름 칸에 적힌 합계 줄 */
 const TOTAL = /^(?:합|소|총|총합|누)계/
 /** 숫자 칸으로 저장돼 앞의 0이 빠진 9자리 코드를 되살린다 */
@@ -90,8 +84,7 @@ export function readPurchase(bytes: Uint8Array, pick: PurchasePick | null, table
       const day = cols.date === undefined ? monthRange(pick!.month!).from : dayOf(at('date'))
       if (!code && !name) continue
       if (qty === null || !day) {
-        // 코드 칸이 있는 파일은 코드가 있는 줄만 약이다
-        if (cols.code === undefined ? !TOTAL.test(name.replace(/\s/g, '')) : code) unread++
+        if (code || !TOTAL.test(name.replace(/\s/g, ''))) unread++
         continue
       }
       days.push(day)

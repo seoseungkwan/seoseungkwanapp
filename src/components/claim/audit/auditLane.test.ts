@@ -113,10 +113,17 @@ describe('살펴보기가 도우미에 묻는 길', () => {
     expect(made.close).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['E-HELPER-MISSING', 'E-EXT-MISSING', 'E-HELPER-OLD', 'E-BRIDGE-BUSY', 'E-CLAIM-PARTIAL'])('AC-15302.6: %s는 그 번호 그대로 알리고 통로를 닫는다', async (code) => {
+  // 통로의 hello는 도우미가 없어도 거절하지 않고 그 상태로 답하고, 다음 물음이 번호로 거절된다(lib/bridge/client.ts finishAll)
+  it.each([
+    ['no-helper', 'E-HELPER-MISSING'],
+    ['no-extension', 'E-EXT-MISSING'],
+    ['busy', 'E-BRIDGE-BUSY'],
+    ['ready', 'E-HELPER-OLD'],
+    ['ready', 'E-CLAIM-PARTIAL'],
+  ])('AC-15302.6: hello가 %s로 답하고 온 %s는 그 번호 그대로 알리고 통로를 닫는다', async (state, code) => {
     const made = lane()
-    const late = code === 'E-CLAIM-PARTIAL' || code === 'E-BRIDGE-BUSY'
-    ;(late ? made.call : made.hello).mockRejectedValue(new BridgeError(code))
+    made.hello.mockResolvedValue({ state })
+    made.call.mockRejectedValue(new BridgeError(code))
     expect(await codeOf(withLane(worker, new AbortController().signal, ({ days }) => days(NOV)))).toBe(code)
     expect(made.close).toHaveBeenCalledTimes(1)
     expect(laneIsFree()).toBe(true)

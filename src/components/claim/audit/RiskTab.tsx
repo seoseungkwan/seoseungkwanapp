@@ -102,7 +102,7 @@ function Result({ audit, view, rule, onRule }: RiskTabProps & { view: AuditView 
               <button type="button" className={ds.button.secondary} disabled={audit.saving || summary.unknown} onClick={() => audit.excel('risk')}>
                 엑셀 받기
               </button>
-              <button type="button" className={ds.button.primary} disabled={wrong === 0} onClick={() => setWriting(true)}>
+              <button type="button" className={ds.button.primary} disabled={wrong === 0 || audit.scan !== null} onClick={() => setWriting(true)}>
                 자진신고서 만들기
               </button>
             </div>
