@@ -1,7 +1,7 @@
 import type { ClaimVisitView, Grade } from '@/types/precheck'
 import { topGrade } from './rows/grade'
 
-// 점검 결과 거르기(AC-013.3, 목업 화면 3 '.filters'). 순수 계산이다. 끈 규칙의 번호만 ruleHide.ts가 기억한다.
+// 점검 결과 거르기(AC-013.3, 목업 화면 3 '.filters'). 순수 계산이다. 안 보는 규칙은 useRuleHide가 의원 설정에 남긴다.
 // 등급 수는 진료의 가장 높은 등급으로 센다(목업: 확인 필요 + 알림 + 참고 = 규칙 경고가 있는 환자).
 // 상병 경고만 있는 진료도 '경고 있는 환자'다: 처음 목록에서 사라지면 경고가 없는 것처럼 보인다
 

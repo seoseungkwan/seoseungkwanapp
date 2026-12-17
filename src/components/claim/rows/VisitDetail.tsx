@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
+import { cleanDx, OWN_DX } from '@/lib/precheck/ownDx'
+import type { DxPick } from '@/lib/precheck/sam/dxNames'
 import type { ClaimVisitView, DxLine, DxRow, VisitDxView } from '@/types/precheck'
 import { dayLabel } from '../dateList'
 import { FindingRows, type OwnDxEdit } from './FindingRows'
@@ -110,7 +112,17 @@ const dxNowText = (now: readonly DxLine[]) => (now.length ? now.map((line) => `$
 /** 처방별 필요 상병 고치기(specs/claim-own-dx): 병원 규칙과 저장. 이 진료의 지금 상병(배제 말고)은 여기서 더한다 */
 export type VisitOwnDx = Omit<OwnDxEdit, 'picks'>
 
-export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo, own }: { visit: ClaimVisitView; hiddenCount?: number; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; own?: VisitOwnDx }) {
+/** 한 번 눌러 넣을 수 있는 이 진료의 상병: 배제상병 말고, 모양이 맞는 코드마다 하나 */
+function dxPicks(now: readonly DxLine[]): DxPick[] {
+  const picks = new Map<string, DxPick>()
+  for (const line of now) {
+    const code = cleanDx(line.c)
+    if (line.m !== 'x' && OWN_DX.test(code) && !picks.has(code)) picks.set(code, { code, name: line.n })
+  }
+  return [...picks.values()]
+}
+
+export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo, onHide, own }: { visit: ClaimVisitView; hiddenCount?: number; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; /** 이 규칙 안 보기 */ onHide?: (ruleId: string) => void; own?: VisitOwnDx }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className={ds.panelTitle}>
@@ -124,10 +136,10 @@ export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo,
         <Fact name="상병">{dxNowText(visit.dxNow)}</Fact>
       </dl>
       <h3 className="mt-1 text-body font-semibold text-ink">
-        점검 경고 <span className="text-small font-normal text-muted">{visit.findings.length}개{hiddenCount > 0 && ` · ${hiddenCount}개 숨김`}</span>
+        점검 경고 <span className="text-small font-normal text-muted">{visit.findings.length}개{hiddenCount > 0 && ` · 안 보는 경고 ${hiddenCount}개`}</span>
       </h3>
       {visit.findings.length ? (
-        <FindingRows findings={visit.findings} titles={titles} own={own && { ...own, picks: visit.dxNow.filter((line) => line.m !== 'x').map((line) => line.c) }} />
+        <FindingRows findings={visit.findings} titles={titles} onHide={onHide} own={own && { ...own, picks: dxPicks(visit.dxNow) }} />
       ) : (
         <p className="text-small text-muted">{hiddenCount ? '선택한 규칙에 해당하는 경고가 없어요.' : '걸린 규칙이 없어요.'}</p>
       )}

@@ -7,7 +7,7 @@ import { codeFits, hasDx } from './sam/pairs'
 
 /** 높은 것부터. '추천'은 경고 대신 '추천 상병 확인' 칸의 '상병 없음' 줄이다 */
 export const OWN_GRADES: readonly OwnGrade[] = ['확인필요', '알림', '참고', '추천']
-export const OWN_GRADE_LABEL: Record<OwnGrade, string> = { 확인필요: '확인 필요', 알림: '알림', 참고: '참고', 추천: '추천 상병 확인' }
+export const OWN_GRADE_LABEL: Record<OwnGrade, string> = { 확인필요: '확인 필요', 알림: '알림', 참고: '참고', 추천: '추천 칸에만' }
 /** 처방 코드: 보험코드나 비트 처방 코드(dx/recommend.ts의 처방 코드와 같은 글자, 대문자) */
 export const OWN_CODE = /^[0-9A-Z가-힣_.!-]{1,20}$/
 /** 상병 코드 앞부분: 글자 하나 뒤 숫자 · 글자 0~6개(M · M17 · M170 · S8350) */
@@ -27,6 +27,8 @@ export const isOwnGrade = (value: unknown): value is OwnGrade => typeof value ==
 export const pairGrade = (pair: Pick<SamPair, 'grade'>): OwnGrade => (isOwnGrade(pair.grade) ? pair.grade : '확인필요')
 /** 점 · 빈칸 · 기호를 지운 대문자 상병 코드 */
 export const cleanDx = (code: string) => code.toUpperCase().replace(/[.\s*†]/g, '')
+/** 적은 글을 쉼표 · 빈칸 · 가운뎃점으로 나눈 상병 코드 */
+export const splitDx = (text: string) => text.split(/[\s,·]+/).map(cleanDx).filter(Boolean)
 const higher = (a: OwnGrade, b: OwnGrade) => (OWN_GRADES.indexOf(a) <= OWN_GRADES.indexOf(b) ? a : b)
 
 /** need 짝을 처방 코드마다 한 규칙으로 합친다(AC-15202.4): 상병은 넣은 차례로 겹치지 않게, 등급은 가장 높은 것. ok 짝은 SAM점검만 쓴다 */
@@ -59,7 +61,7 @@ export function readPairs(value: unknown): SamPair[] {
 export function readOwnRule(code: string, dx: string, grade: OwnGrade): OwnRule | 'code' | 'dx' {
   const item = code.replace(/\s/g, '').toUpperCase()
   if (!OWN_CODE.test(item)) return 'code'
-  const list = [...new Set(dx.split(/[\s,·]+/).map(cleanDx).filter(Boolean))]
+  const list = [...new Set(splitDx(dx))]
   return list.length && list.length <= MAX_OWN_DX && list.every((one) => OWN_DX.test(one)) ? { code: item, dx: list, grade } : 'dx'
 }
 
@@ -80,6 +82,52 @@ export function putRule(pairs: readonly SamPair[], rule: OwnRule, was = rule.cod
 
 /** 그 처방의 need 짝을 모두 뺀다 */
 export const dropRule = (pairs: readonly SamPair[], code: string): SamPair[] => pairs.filter((pair) => pair.mode !== 'need' || pair.code !== code)
+
+/**
+ * 한 번 눌러 넣기(claim-easy AC-15303.2): 처방마다 규칙이 있으면 그 규칙에, 없으면 base(있어야 할 상병 · 그 줄 등급)에 상병 하나를 더해 저장할 목록.
+ * 있어야 할 상병을 함께 두어야 원래 통과하던 진료가 새로 걸리지 않는다
+ */
+export function addDx(pairs: readonly SamPair[], codes: readonly string[], dx: string, base: Pick<OwnRule, 'grade'> & { dx: readonly string[] }): SamPair[] {
+  return codes.reduce<SamPair[]>(
+    (now, code) => {
+      const rule = ownRules(now).find((item) => item.code === code) ?? base
+      return putRule(now, { code, dx: [...new Set([...rule.dx, dx])], grade: rule.grade })
+    },
+    [...pairs],
+  )
+}
+
+/** [되돌리기](claim-easy AC-15303.3): 그 처방들의 need 짝만 before 때로 돌린다. 그사이 바뀐 다른 짝은 그대로다 */
+export function restoreRules(pairs: readonly SamPair[], codes: readonly string[], before: readonly SamPair[]): SamPair[] {
+  const mine = (pair: SamPair) => pair.mode === 'need' && codes.includes(pair.code)
+  const rest = pairs.filter((pair) => !mine(pair))
+  const at = pairs.findIndex(mine)
+  const place = at < 0 ? rest.length : at
+  return [...rest.slice(0, place), ...before.filter(mine), ...rest.slice(place)]
+}
+
+/** 걸린 처방의 이름: 첫 이름 + '외 n개'. 모르면 undefined */
+export function rxLabel(names: readonly string[]): string | undefined {
+  const [first, ...rest] = [...new Set(names.filter(Boolean))]
+  return first && `${first}${rest.length ? ` 외 ${rest.length}개` : ''}`
+}
+
+/** 처방을 이름(빈칸 무시)이나 코드 앞자리로 찾는다(claim-easy AC-15304.2). 같은 이름이 보험코드로도 있으면 비트 코드 줄은 뺀다 */
+export function findRx(names: Readonly<Record<string, string>>, query: string, limit = 8): { code: string; name: string }[] {
+  const word = query.replace(/\s/g, '').toLowerCase()
+  if (!word) return []
+  const all = Object.entries(names).map(([code, name]) => ({ code, name }))
+  const insured = new Set(all.filter(({ code }) => INSURANCE_CODE.test(code)).map(({ name }) => name))
+  return all
+    .filter(({ code, name }) => code.toLowerCase().startsWith(word) || (name.replace(/\s/g, '').toLowerCase().includes(word) && (INSURANCE_CODE.test(code) || !insured.has(name))))
+    .slice(0, limit)
+}
+
+/** 규칙의 처방 코드 → 이름. 같은 코드, 없으면 다섯 자리 규칙에 맞는 코드의 이름. 모르면 빈 글 */
+export function rxNameFor(names: Readonly<Record<string, string>>, code: string): string {
+  if (Object.hasOwn(names, code)) return names[code]
+  return Object.entries(names).find(([item]) => codeFits(item, code))?.[1] ?? ''
+}
 
 /** 이 줄을 맡는 규칙: 비트 코드나 보험코드가 같은 것이 먼저, 그다음 다섯 자리 규칙이 앞 다섯 자리에 맞는 것(sam/pairs.ts codeFits) */
 export function ruleFor(rules: readonly OwnRule[], line: Pick<OwnLine, 'code' | 'edi'>): OwnRule | undefined {
@@ -146,7 +194,7 @@ export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readon
         message: `우리 의원이 정한 상병(${rule.dx.join(' · ')}) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.`,
         detail: detail.filter(Boolean).join(' · '),
         basis: [OWN_BASIS],
-        dxNeed: { codes: [rule.code], dx: rule.dx },
+        dxNeed: { codes: [rule.code], dx: rule.dx, name: rxLabel(found.map((line) => line.name)) },
       },
     })
   }

@@ -214,8 +214,8 @@ export type Finding = {
   message: string
   detail: string
   basis: Basis[]
-  /** 상병이 없어 걸린 줄(필수 상병 규칙 · 표 점검 · 처방별 필요 상병)만: 걸린 처방 코드와 있어야 할 상병. 줄의 [필요 상병 정하기]가 처음 값으로 쓴다(claim-own-dx AC-15204.1) */
-  dxNeed?: { codes: string[]; dx: string[] }
+  /** 상병이 없어 걸린 줄(필수 상병 규칙 · 표 점검 · 처방별 필요 상병)만: 걸린 처방 코드와 그 이름(모르면 없음), 있어야 할 상병. 줄의 [필요 상병 정하기]가 처음 값으로 쓴다(claim-own-dx AC-15204.1) */
+  dxNeed?: { codes: string[]; dx: string[]; name?: string }
 }
 
 /** 규칙 설정(원본 저장 모양 {schema: 1, off, on, grade}). 등급은 {규칙: 등급}으로도, 원본처럼 [[규칙, 등급]]으로도 받는다 */
@@ -324,7 +324,14 @@ export type ClaimVisitView = CheckedVisit & { rx: string[]; dxNow: DxLine[]; dx:
  * 앞쪽 날은 내원 간격 계산에만 쓰고 싣지 않는다. hasDx 거짓이면 상병을 확인하지 못한 달이다. enabledRules는 켜진 규칙 수.
  * 환자 글자가 들어 있어 화면 메모리와 환자 줄 화면(components/claim/rows)에만 있다. 저장소·주소·로그·오류 카드에 두지 않는다
  */
-export type ClaimView = Omit<CheckView, 'visits'> & { visits: ClaimVisitView[]; period: DateRange; hasDx: boolean; enabledRules: number }
+export type ClaimView = Omit<CheckView, 'visits'> & {
+  visits: ClaimVisitView[]
+  period: DateRange
+  hasDx: boolean
+  enabledRules: number
+  /** 읽은 자료에 나온 처방 코드(비트 · 보험) → 처방 이름. 처방별 필요 상병을 이름으로 찾고 보일 때 쓴다(claim-easy AC-15304.2). 상병 자료가 없으면 빈다 */
+  rxNames?: Record<string, string>
+}
 
 // ── 메모 칸(TASK-18, REQ-018). 대상 고르기는 lib/precheck/inputTargets.ts ──────────
 

@@ -1,14 +1,28 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState, type ComponentProps } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ClaimVisitView } from '@/types/precheck'
-import { ResultStep } from './ResultStep'
+import { ResultStep as Screen } from './ResultStep'
 
+/** 의원 설정에 저장된 안 보는 규칙(화면을 다시 열어도 남는다) */
+let saved: readonly string[] = []
+let failed = false
 afterEach(() => {
   cleanup()
-  localStorage.clear()
+  saved = []
+  failed = false
 })
+
+function ResultStep(props: Omit<ComponentProps<typeof Screen>, 'hide'>) {
+  const [hidden, setHidden] = useState(saved)
+  const change = (apply: (now: readonly string[]) => readonly string[]) => {
+    saved = apply(saved)
+    setHidden(saved)
+  }
+  return <Screen {...props} hide={{ hidden, failed, change }} />
+}
 
 const VISIT: ClaimVisitView = {
   key: 'a',
@@ -59,7 +73,7 @@ it('선택한 규칙만 목록과 상세에 반영하고, 가린 경고는 경�
   await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
   expect(list.queryByText('다른환자')).toBeNull()
   expect(list.getByText('알림 2')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: '점검 경고 2개 · 1개 숨김' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '점검 경고 2개 · 안 보는 경고 1개' })).toBeTruthy()
   expect(screen.queryByText('경고A')).toBeNull()
   expect(screen.getByText('경고B')).toBeTruthy()
   expect(screen.getByText('경고C')).toBeTruthy()
@@ -87,7 +101,7 @@ it('규칙 검색은 선택을 유지한다. 전체 해제 후 골라 보고 바
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
   expect(screen.getByText('경고B')).toBeTruthy()
   expect(screen.queryByText('경고C')).toBeNull()
-  await user.click(screen.getByRole('button', { name: '모든 규칙 보기' }))
+  await user.click(screen.getByRole('button', { name: '모두 다시 보기' }))
   expect(screen.getByText('경고A')).toBeTruthy()
   expect(screen.getByText('경고C')).toBeTruthy()
 })
@@ -100,100 +114,146 @@ it('규칙을 숨겨도 추천 상병은 확인할 수 있고 숨긴 경고 수�
   await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
   await user.click(screen.getByRole('button', { name: '추천 상병 확인 1' }))
   expect(screen.getByText('이 진료에 상병이 없어요.')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: '점검 경고 0개 · 1개 숨김' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '점검 경고 0개 · 안 보는 경고 1개' })).toBeTruthy()
   expect(screen.queryByText('걸린 규칙이 없어요.')).toBeNull()
 })
 
-describe('끈 규칙 기억하기', () => {
+describe('안 보는 규칙', () => {
+  type User = ReturnType<typeof userEvent.setup>
   const picker = () => screen.getByLabelText('규칙으로 거르기')
-  const hide = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+  const list = () => within(screen.getByRole('table', { name: '환자' }))
+  const band = () => within(screen.getByRole('region', { name: '안 보는 규칙' }))
+  const hide = async (user: User, name: RegExp) => {
     await user.click(picker())
     await user.click(screen.getByRole('checkbox', { name }))
     await user.keyboard('{Escape}')
   }
+  const only = async (user: User, name: RegExp) => {
+    await user.click(picker())
+    await user.click(screen.getByRole('button', { name }))
+  }
+  const D = { ruleId: 'D', title: '규칙D', visitKeys: ['a'] }
+  const withD = { ...visits[0], findings: [...visits[0].findings, { visitKey: 'a', ruleId: 'D', grade: '알림' as const, message: '경고D', detail: '', basis: [] }] }
 
-  it('끈 규칙은 화면을 다시 열어도 꺼져 있고, 그때 처음 나온 규칙은 보인다', async () => {
+  it('AC-15302.1 · AC-15302.3: 경고 줄의 [이 규칙 안 보기]를 누르면 그 규칙이 목록 · 자세히 · 단추 수에서 빠지고 제목에 안 보는 경고 수가 나온다', async () => {
+    const user = userEvent.setup()
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await user.click(screen.getByRole('button', { name: '규칙A 안 보기' }))
+    expect(saved).toEqual(['A'])
+    expect(screen.queryByText('경고A')).toBeNull()
+    expect(screen.getByText('경고B')).toBeTruthy()
+    expect(list().queryByText('다른환자')).toBeNull()
+    expect(screen.getByRole('button', { name: '확인 필요 0' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '점검 경고 2개 · 안 보는 경고 1개' })).toBeTruthy()
+  })
+
+  it('AC-15302.2: 띠에 끈 규칙의 제목 · 건수가 보이고 하나씩 · 모두 다시 켠다. 이번 결과에 없는 번호는 띠에 없고 지워지지 않는다', async () => {
+    saved = ['A', 'B', 'Z']
+    const user = userEvent.setup()
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    expect(band().getByText('안 보는 규칙 2개')).toBeTruthy()
+    expect(band().getAllByRole('listitem').map((item) => item.textContent)).toEqual(['규칙A 1건 다시 보기', '규칙B 1건 다시 보기'])
+    await user.click(band().getByRole('button', { name: '규칙A 다시 보기' }))
+    expect(saved).toEqual(['B', 'Z'])
+    expect(screen.getByText('경고A')).toBeTruthy()
+    await user.click(band().getByRole('button', { name: '모두 다시 보기' }))
+    expect(saved).toEqual(['Z'])
+    expect(screen.queryByRole('region', { name: '안 보는 규칙' })).toBeNull()
+  })
+
+  it('AC-15301.3: 끈 규칙은 다시 열어도 꺼져 있고, 그때 처음 나온 규칙은 보인다', async () => {
     const user = userEvent.setup()
     const first = render(<ResultStep visits={visits} groups={groups} hasDx />)
     await hide(user, /규칙A/)
     first.unmount()
-
-    const fresh = { ruleId: 'D', title: '규칙D', visitKeys: ['a'] }
-    const next = { ...visits[0], findings: [...visits[0].findings, { visitKey: 'a', ruleId: 'D', grade: '알림' as const, message: '경고D', detail: '', basis: [] }] }
-    render(<ResultStep visits={[next, visits[1]]} groups={[...groups, fresh]} hasDx />)
+    render(<ResultStep visits={[withD, visits[1]]} groups={[...groups, D]} hasDx />)
     expect(screen.queryByText('경고A')).toBeNull()
     expect(screen.getByText('경고D')).toBeTruthy()
-    expect(screen.queryByText('다른환자')).toBeNull()
     expect(picker().textContent).toContain('1개 숨김')
   })
 
-  it('끈 규칙이 이번 결과에 없어도 잊지 않는다', async () => {
+  it('AC-15301.3: 끈 규칙이 이번 결과에 없어도 잊지 않는다', async () => {
     const user = userEvent.setup()
-    const first = render(<ResultStep visits={visits} groups={groups} hasDx />)
-    await hide(user, /규칙A/)
-    first.unmount()
-    const second = render(<ResultStep visits={visits} groups={groups.slice(1)} hasDx />)
+    saved = ['A']
+    render(<ResultStep visits={visits} groups={groups.slice(1)} hasDx />)
     expect(picker().textContent).toContain('모든 규칙')
     await hide(user, /규칙B/)
-    second.unmount()
-    render(<ResultStep visits={visits} groups={groups} hasDx />)
-    expect(picker().textContent).toContain('2개 숨김')
+    expect([...saved].sort()).toEqual(['A', 'B'])
   })
 
-  it('[모든 규칙 보기]를 누르면 끈 것을 모두 잊는다', async () => {
-    const user = userEvent.setup()
-    const first = render(<ResultStep visits={visits} groups={groups} hasDx />)
-    await hide(user, /규칙A/)
-    await user.click(screen.getByRole('button', { name: '모든 규칙 보기' }))
-    first.unmount()
+  it('AC-15301.4: 저장하지 못했으면 이 화면에서만 꺼졌다고 알린다', () => {
+    saved = ['A']
+    failed = true
     render(<ResultStep visits={visits} groups={groups} hasDx />)
-    expect(screen.getByText('경고A')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('저장하지 못했어요. 이 화면에서만 바뀌었어요.')
   })
 
-  it('[이것만]은 잠깐 보기라 기억하지 않고, [원래대로]를 누르면 끈 규칙만 꺼진 채로 돌아온다', async () => {
+  it('AC-15302.4: 잠깐 보는 중에는 켜고 끄기 · [전체 선택] · [전체 해제]가 저장한 목록을 바꾸지 않고 [원래대로]로 돌아온다', async () => {
     const user = userEvent.setup()
-    const first = render(<ResultStep visits={visits} groups={groups} hasDx />)
-    await hide(user, /규칙A/)
-    await user.click(picker())
-    await user.click(screen.getByRole('button', { name: /규칙B 이것만 보기/ }))
+    saved = ['A']
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await only(user, /규칙B 이것만 보기/)
     expect(screen.queryByText('경고C')).toBeNull()
-    await user.click(picker())
+    expect(screen.queryByRole('region', { name: '안 보는 규칙' })).toBeNull()
+    await hide(user, /규칙C/)
+    expect(screen.getByText('경고C')).toBeTruthy()
+    await only(user, /전체 해제/)
+    expect(screen.getByText('표시할 규칙을 선택해 주세요.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '전체 선택' }))
     await user.keyboard('{Escape}')
     expect(screen.getByText('경고A')).toBeTruthy()
+    expect(saved).toEqual(['A'])
     await user.click(screen.getByRole('button', { name: '원래대로' }))
-    expect(screen.getByText('경고C')).toBeTruthy()
-    expect(screen.queryByText('경고A')).toBeNull()
-    await user.click(picker())
-    await user.click(screen.getByRole('button', { name: /규칙B 이것만 보기/ }))
-    first.unmount()
-    render(<ResultStep visits={visits} groups={groups} hasDx />)
     expect(screen.getByText('경고C')).toBeTruthy()
     expect(screen.queryByText('경고A')).toBeNull()
   })
 
-  it('저장된 글이 깨졌거나 저장소가 막혀도 모든 규칙을 보이고 화면은 그대로 쓴다', async () => {
-    localStorage.setItem('ssk-claim-rule-hide', '{깨짐')
-    const broken = render(<ResultStep visits={visits} groups={groups} hasDx />)
+  it('AC-15302.4: 잠깐 보던 규칙이 다시 점검으로 사라지면 잠깐 보기가 아주 풀린다(그 규칙이 다시 나와도 되살아나지 않는다)', async () => {
+    const user = userEvent.setup()
+    const view = render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await only(user, /규칙B 이것만 보기/)
+    const without = visits.map((visit) => ({ ...visit, findings: visit.findings.filter(({ ruleId }) => ruleId !== 'B') }))
+    view.rerender(<ResultStep visits={without} groups={groups.filter(({ ruleId }) => ruleId !== 'B')} hasDx />)
+    expect(picker().textContent).toContain('모든 규칙')
+    view.rerender(<ResultStep visits={visits} groups={groups} hasDx />)
+    expect(picker().textContent).toContain('모든 규칙')
     expect(screen.getByText('경고A')).toBeTruthy()
-    broken.unmount()
-    const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('막힘') } })
-    try {
-      const user = userEvent.setup()
-      render(<ResultStep visits={visits} groups={groups} hasDx />)
-      await hide(user, /규칙A/)
-      expect(screen.queryByText('경고A')).toBeNull()
-    } finally {
-      Object.defineProperty(globalThis, 'localStorage', real)
-    }
+  })
+
+  it('AC-15302.4: 잠깐 보는 중 [전체 선택]이면 새로 나온 규칙도 보인다', async () => {
+    const user = userEvent.setup()
+    const view = render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await only(user, /규칙B 이것만 보기/)
+    await only(user, /전체 선택/)
+    view.rerender(<ResultStep visits={[withD, visits[1]]} groups={[...groups, D]} hasDx />)
+    expect(screen.getByText('경고D')).toBeTruthy()
+  })
+
+  it('AC-15302.1: 잠깐 보던 규칙을 [이 규칙 안 보기]로 끄면 저장하고 잠깐 보기를 푼다', async () => {
+    const user = userEvent.setup()
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await only(user, /규칙B 이것만 보기/)
+    await user.click(screen.getByRole('button', { name: '규칙B 안 보기' }))
+    expect(saved).toEqual(['B'])
+    expect(screen.getByText('경고A')).toBeTruthy()
+    expect(screen.queryByText('경고B')).toBeNull()
+  })
+
+  it('AC-15302.5: 안 보는 규칙 때문에 0명이면 가려진 환자 수를 알리고, 찾기로 0명이면 그대로다', async () => {
+    const user = userEvent.setup()
+    saved = ['A']
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    await user.click(screen.getByRole('button', { name: '확인 필요 0' }))
+    expect(screen.getByText('안 보는 규칙에 가려진 환자가 2명 있어요.')).toBeTruthy()
+    await user.type(screen.getByLabelText('환자 찾기'), '없는이름')
+    expect(screen.getByText('조건에 맞는 환자가 없어요.')).toBeTruthy()
   })
 })
 
 describe('추천 상병만 있는 환자', () => {
   const dxOnly: ClaimVisitView = { ...VISIT, key: 'd', name: '상병환자', dx: { ...VISIT.dx, visitKey: 'd', needsCheck: true, missingDx: true } }
 
-  it('다른 규칙을 꺼도 [경고 있는 환자]에 그대로 남는다', async () => {
+  it('AC-15302.6: 다른 규칙을 꺼도 [경고 있는 환자]에 그대로 남는다', async () => {
     const user = userEvent.setup()
     render(<ResultStep visits={[...visits, dxOnly]} groups={groups} hasDx />)
     const list = within(screen.getByRole('table', { name: '환자' }))
@@ -203,7 +263,7 @@ describe('추천 상병만 있는 환자', () => {
     expect(list.queryByText('다른환자')).toBeNull()
   })
 
-  it("보고 싶지 않으면 목록의 '추천 상병 확인'을 끈다. [추천 상병 확인] 단추에서는 계속 볼 수 있다", async () => {
+  it("AC-15302.6: 보고 싶지 않으면 목록의 '추천 상병 확인'을 끈다. [추천 상병 확인] 단추에서는 계속 볼 수 있다", async () => {
     const user = userEvent.setup()
     render(<ResultStep visits={[...visits, dxOnly]} groups={groups} hasDx />)
     const list = within(screen.getByRole('table', { name: '환자' }))

@@ -3,7 +3,7 @@ import type { CatalogCode, CheckSettings, CheckView, ClaimMonth, ClaimView, DxLi
 import type { SamPair } from '@/types/sam'
 import { checkMonth, claimView, readCheckSettings } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
-import { dropRule, ownRules, ownVisit, putRule, readOwnRule, readPairs, ruleFor } from './ownDx'
+import { addDx, dropRule, findRx, ownRules, ownVisit, putRule, readOwnRule, readPairs, restoreRules, ruleFor, rxNameFor } from './ownDx'
 import { settingsChanged, type SettingsBundle } from './settingsChanged'
 
 // 처방별 필요 상병(specs/claim-own-dx). 자료는 모두 지어낸 값이다
@@ -146,7 +146,7 @@ describe('처방별 필요 상병으로 점검', { timeout: 30_000 }, () => {
     expect(finding.message).toBe('우리 의원이 정한 상병(M751) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.')
     expect(finding.detail).toBe('처방 MM410 · 지금 상병 K219 · 맞는 상병(M7510)이 배제된 상병으로만 들어 있어요 · 있어야 할 상병 M751')
     expect(finding.basis).toEqual([{ doc: '우리 의원 설정', number: '처방별 필요 상병' }])
-    expect(finding.dxNeed).toEqual({ codes: ['MM410'], dx: ['M751'] })
+    expect(finding.dxNeed).toEqual({ codes: ['MM410'], dx: ['M751'], name: '가상처방 MM410' })
     totalsMatch(check(seeds, [need('MM410', ['M751'], '알림')]))
   })
 
@@ -203,10 +203,11 @@ describe('처방별 필요 상병으로 점검', { timeout: 30_000 }, () => {
       { key: 'drug', rx: ['C1'], dx: ['K219'] },
     ]
     const result = check(seeds)
-    expect(findingOf(result, 'shoulder', 'HD-01')!.dxNeed).toEqual({ codes: ['MM410'], dx: ['M750'] })
+    expect(findingOf(result, 'shoulder', 'HD-01')!.dxNeed).toEqual({ codes: ['MM410'], dx: ['M750'], name: '가상처방 MM410' })
     const drug = findingOf(result, 'drug', '상병:eperisone')!
     expect(drug.dxNeed!.codes).toEqual([eperisone])
     expect(drug.dxNeed!.dx.length).toBeGreaterThan(0)
+    expect(drug.dxNeed!.name).toBe('가상처방 C1')
   })
 
   it('AC-15204.1: 한 규칙에 걸린 처방 가운데 처방별 필요 상병이 있는 것은 빼고 싣는다([필요 상병 추가]의 처음 처방이 아직 규칙 없는 처방이다)', () => {
@@ -229,5 +230,47 @@ describe('처방별 필요 상병 설정 묶음', () => {
     expect(readCheckSettings({ ...settings([]), pairs: 'MM410' })).toBeNull()
     expect(readCheckSettings(settings([need('MM410', ['M751'])]))).not.toBeNull()
     expect(readCheckSettings({ ...settings([]), pairs: undefined })).not.toBeNull()
+  })
+})
+
+describe('claim-easy 한 번 눌러 넣기 · 이름', () => {
+  const ok: SamPair = { code: 'KK090', dx: ['M17'], mode: 'ok' }
+  const base = { dx: ['M16', 'M17'], grade: '참고' as const }
+
+  it('AC-15303.2: 규칙이 없는 처방은 있어야 할 상병에 더해 새 규칙을, 있는 처방은 그 규칙에 더한다(등급은 그대로)', () => {
+    const pairs = [ok, need('KK061', ['M77'], '알림')]
+    expect(addDx(pairs, ['KK090', 'KK061'], 'M750', base)).toEqual([ok, need('KK061', ['M77', 'M750'], '알림'), need('KK090', ['M16', 'M17', 'M750'], '참고')])
+    expect(addDx(pairs, ['KK061'], 'M77', base)).toEqual([ok, need('KK061', ['M77'], '알림')])
+  })
+
+  it('AC-15303.3: 되돌리면 그 처방의 규칙만 누르기 전으로 돌아가고, 그사이 바뀐 다른 처방과 ok 짝은 그대로다', () => {
+    const before = [ok, need('KK061', ['M77'], '알림'), need('KK061', ['M72'])]
+    const after = [...addDx(before, ['KK090', 'KK061'], 'M750', base), need('MM085', ['M54'])]
+    expect(restoreRules(after, ['KK090', 'KK061'], before)).toEqual([...before, need('MM085', ['M54'])])
+  })
+
+  it('AC-15303.1: 걸린 처방이 여럿이면 첫 이름과 나머지 수를 싣는다', () => {
+    const finding = findingOf(check([{ key: 'nerve', rx: ['LA340', 'LA341'], dx: ['K219'] }]), 'nerve', 'LA-26')!
+    expect(finding.dxNeed!.name).toBe('가상처방 LA340 외 1개')
+  })
+
+  it('AC-15304.2: 점검 답에 이번 자료의 처방 코드(비트 · 보험)마다 이름이 있다', () => {
+    const result = view([{ key: 'a', rx: ['MM410', 'C1'], dx: ['K219'] }])
+    expect(result.rxNames).toEqual({ MM410: '가상처방 MM410', C1: '가상처방 C1', [eperisone]: '가상처방 C1' })
+  })
+
+  it('AC-15304.2: 처방을 이름(빈칸 무시) · 코드로 찾고, 같은 이름이면 보험코드만 보인다', () => {
+    const names = { KK090: '관절강내 주사', INJ1: '관절강내 주사', MM085: '심층열치료', 가상1: '관절 조영' }
+    expect(findRx(names, '관절강내주사')).toEqual([{ code: 'KK090', name: '관절강내 주사' }])
+    expect(findRx(names, '관절')).toEqual([{ code: 'KK090', name: '관절강내 주사' }, { code: '가상1', name: '관절 조영' }])
+    expect(findRx(names, 'mm0')).toEqual([{ code: 'MM085', name: '심층열치료' }])
+    expect(findRx(names, ' ')).toEqual([])
+  })
+
+  it('AC-15304.3: 처방 이름은 같은 코드, 없으면 다섯 자리 규칙에 맞는 코드에서 찾고 모르면 빈 글이다', () => {
+    const names = { KK09010: '관절강내 주사', MM085: '심층열치료' }
+    expect(rxNameFor(names, 'MM085')).toBe('심층열치료')
+    expect(rxNameFor(names, 'KK090')).toBe('관절강내 주사')
+    expect(rxNameFor(names, 'T6154')).toBe('')
   })
 })

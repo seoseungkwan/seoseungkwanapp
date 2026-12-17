@@ -90,9 +90,9 @@ export function RulePicker({ groups, selected, brief, onChange, onBrief }: Props
           </span>
           <Icon name="chev" className={open ? 'shrink-0 rotate-180' : 'shrink-0'} />
         </button>
-        {(selected || brief) && (
-          <button type="button" className={`${ds.textButton} shrink-0`} onClick={() => { (brief ? onBrief : onChange)(null); close() }}>
-            {brief ? '원래대로' : '모든 규칙 보기'}
+        {brief && (
+          <button type="button" className={`${ds.textButton} shrink-0`} onClick={() => { onBrief(null); close() }}>
+            원래대로
           </button>
         )}
       </div>
@@ -128,7 +128,7 @@ export function RulePicker({ groups, selected, brief, onChange, onBrief }: Props
             {!matches.length && <p className="px-3 py-4 text-center text-small text-muted">검색한 규칙이 없어요.</p>}
           </div>
           <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <span className={ds.help}>{brief ? '잠깐 보는 중이라 기억하지 않아요.' : '끈 규칙은 이 컴퓨터가 기억해요.'} 점검 결과와 엑셀은 그대로예요.</span>
+            <span className={ds.help}>{brief ? '잠깐 보는 중이라 저장하지 않아요.' : '끈 규칙은 우리 의원 설정에 저장돼요.'} 점검 결과와 엑셀은 그대로예요.</span>
             <button type="button" className={ds.button.primarySmall} onClick={close}>완료</button>
           </div>
         </div>

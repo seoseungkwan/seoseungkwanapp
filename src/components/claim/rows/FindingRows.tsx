@@ -3,22 +3,70 @@
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { OwnRule } from '@/lib/precheck/ownDx'
+import type { DxPick } from '@/lib/precheck/sam/dxNames'
 import type { Basis, Finding } from '@/types/precheck'
 import { GRADE_LABEL, gradeChip, gradeEdge } from './grade'
 import { OwnDxForm, type OwnDxSave, type OwnDxStart } from './OwnDxForm'
 
 // 점검 경고 줄(AC-013.3, 목업 화면 3 '.warn-item'): 등급 칩 · 규칙 제목 → 내용 · 세부 → 근거 한 줄과 [근거 보기]. 줄은 props로만 받는다.
-// 있어야 할 상병이 실린 줄(dxNeed)은 [필요 상병 추가]로 그 처방의 처방별 필요 상병을 적는다(specs/claim-own-dx AC-15204.2). 저장은 own.onSave가 한다
+// 있어야 할 상병이 실린 줄(dxNeed)은 이 환자의 상병을 한 번 눌러 그 처방의 필요 상병으로 넣거나(specs/claim-easy AC-15303.1) [다른 상병 고르기]로 고친다(specs/claim-own-dx AC-15204.2). 저장은 own이 한다
 
-/** 처방별 필요 상병 고치기: 병원 규칙 · 이 진료의 지금 상병 코드 · 저장 */
-export type OwnDxEdit = { rules: readonly OwnRule[]; picks: readonly string[]; onSave: OwnDxSave }
+/** 처방별 필요 상병 고치기: 병원 규칙 · 이 진료의 지금 상병 · 저장 · 한 번 눌러 넣기 */
+export type OwnDxEdit = { rules: readonly OwnRule[]; picks: readonly DxPick[]; onSave: OwnDxSave; onAdd: (need: OwnDxStart, dx: DxPick) => Promise<string | null> }
 
-/** 처음 값: 그 처방에 규칙이 있으면 그 규칙, 없으면 걸린 처방 · 있어야 할 상병 · 이 줄의 등급 */
+/** 처음 값: 그 처방에 규칙이 있으면 그 규칙, 없으면 걸린 처방들 · 있어야 할 상병 · 이 줄의 등급 */
 export function ownStart(finding: Finding, rules: readonly OwnRule[]): OwnDxStart | null {
   const need = finding.dxNeed
   if (!need) return null
   const rule = rules.find((item) => need.codes.includes(item.code))
-  return rule ? { code: rule.code, dx: rule.dx, grade: rule.grade, was: rule.code } : { code: need.codes[0] ?? '', dx: need.dx, grade: finding.grade }
+  return rule ? { codes: [rule.code], name: need.name, dx: rule.dx, grade: rule.grade } : { codes: need.codes, name: need.name, dx: need.dx, grade: finding.grade }
+}
+
+const dxText = ({ code, name }: DxPick) => `${code} ${name}`.trim()
+
+/** 시안 2의 상자: 이 환자의 상병마다 단추 하나 */
+function OwnDxAsk({ start, own, onMore }: { start: OwnDxStart; own: OwnDxEdit; onMore(): void }) {
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const name = start.name || start.codes.join(' · ')
+  const add = async (dx: DxPick) => {
+    if (adding) return
+    setAdding(true)
+    setError(await own.onAdd(start, dx))
+    setAdding(false)
+  }
+  return (
+    <div role="group" aria-label={`${name} 필요 상병`} className="mt-1 flex flex-col gap-2 rounded-control border border-line bg-canvas px-3 py-3">
+      <p className="text-small text-ink-2">
+        {own.picks.length > 0 ? (
+          <>
+            이 환자의 상병을 <b className="font-semibold text-ink">{name}</b>에 맞는 상병으로 넣을까요?
+          </>
+        ) : (
+          <>
+            이 환자에게 상병이 없어요. <b className="font-semibold text-ink">{name}</b>에 맞는 상병을 고를 수 있어요.
+          </>
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {own.picks.map((dx) => (
+          // 상병이 하나면 바로 누를 것이 분명하다. 여럿이면 어느 것이 맞는지 앱이 고르지 않는다
+          <button key={dx.code} type="button" className={own.picks.length === 1 ? ds.button.primarySmall : ds.button.secondarySmall} disabled={adding} onClick={() => void add(dx)}>
+            + {dxText(dx)}
+          </button>
+        ))}
+        <button type="button" className={ds.button.secondarySmall} disabled={adding} onClick={onMore}>
+          다른 상병 고르기
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className={ds.fieldError}>
+          {error}
+        </p>
+      )}
+      <p className={ds.help}>우리 의원 점검에서만 통과해요. 심사 기준이 바뀌는 것은 아니에요.</p>
+    </div>
+  )
 }
 
 // ds.textButton은 body 글자라 caption 줄에 맞춘 작은 글자 단추를 따로 둔다(같은 속성 클래스를 겹치지 않는다)
@@ -27,7 +75,9 @@ const smallLink = `inline-flex cursor-pointer items-center rounded-control text-
 const basisLine = (basis: Basis) => `${basis.doc} · ${basis.number}${basis.effective ? ` (${basis.effective})` : ''}`
 const isWebLink = (url: string | undefined): url is string => url !== undefined && /^https?:\/\//.test(url)
 
-function FindingRow({ finding, title, own }: { finding: Finding; title: string; own?: OwnDxEdit }) {
+type HideRule = (ruleId: string) => void
+
+function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: string; onHide?: HideRule; own?: OwnDxEdit }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [first, ...rest] = finding.basis
@@ -36,7 +86,12 @@ function FindingRow({ finding, title, own }: { finding: Finding; title: string; 
     <li className={`flex flex-col gap-1 border-l-2 pl-3 ${gradeEdge(finding.grade)}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={gradeChip(finding.grade)}>{GRADE_LABEL[finding.grade]}</span>
-        <span className="text-small font-semibold text-ink">{title}</span>
+        <span className="min-w-0 flex-1 text-small font-semibold text-ink">{title}</span>
+        {onHide && (
+          <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${title} 안 보기`} onClick={() => onHide(finding.ruleId)}>
+            이 규칙 안 보기
+          </button>
+        )}
       </div>
       <p className="text-small text-ink-2">{finding.message}</p>
       {finding.detail && <p className="text-caption text-muted">{finding.detail}</p>}
@@ -66,20 +121,15 @@ function FindingRow({ finding, title, own }: { finding: Finding; title: string; 
         </ul>
       )}
       {own && start && !editing && (
-        <div>
-          <button type="button" className={ds.button.secondarySmall} onClick={() => setEditing(true)}>
-            {start.was ? '필요 상병 고치기' : '필요 상병 추가'}
-          </button>
-        </div>
+        <OwnDxAsk start={start} own={own} onMore={() => setEditing(true)} />
       )}
       {own && start && editing && (
         <OwnDxForm
           start={start}
-          picks={own.picks}
           saveLabel="저장하고 다시 점검"
           onCancel={() => setEditing(false)}
-          onSave={async (rule, was) => {
-            const error = await own.onSave(rule, was)
+          onSave={async (rules) => {
+            const error = await own.onSave(rules)
             if (error === null) setEditing(false)
             return error
           }}
@@ -89,12 +139,12 @@ function FindingRow({ finding, title, own }: { finding: Finding; title: string; 
   )
 }
 
-export function FindingRows({ findings, titles, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; own?: OwnDxEdit }) {
+export function FindingRows({ findings, titles, onHide, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; onHide?: HideRule; own?: OwnDxEdit }) {
   return (
     <ul className="flex flex-col gap-2">
       {findings.map((finding, index) => (
         // 같은 규칙이 같은 글로 두 번 걸릴 수 있어 차례를 함께 쓴다. 고른 진료가 바뀌면 부모가 key로 새로 그린다
-        <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} own={own} />
+        <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} onHide={onHide} own={own} />
       ))}
     </ul>
   )

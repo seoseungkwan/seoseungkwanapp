@@ -1,84 +1,206 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import { cleanDx, OWN_GRADE_LABEL, OWN_GRADES, readOwnRule, type OwnRule } from '@/lib/precheck/ownDx'
+import { findRx, MAX_OWN_DX, OWN_CODE, OWN_GRADE_LABEL, OWN_GRADES, type OwnRule } from '@/lib/precheck/ownDx'
+import { dxNameOf, findDx, typedDx } from '@/lib/precheck/sam/dxNames'
 import type { OwnGrade } from '@/types/sam'
+import { useDxNames } from '../useDxNames'
 
-// 처방별 필요 상병 적는 칸(specs/claim-own-dx REQ-15201 · REQ-15204): 처방 코드 · 상병 코드 · 없을 때 보일 자리. 받은 값과 콜백만 쓴다(저장은 부르는 쪽이 한다).
-// 이 진료의 지금 상병은 눌러 더하는 단추로만 보인다(상병 코드뿐이고 이름 · 번호는 받지 않는다)
+// 처방별 필요 상병 고르는 칸(specs/claim-own-dx REQ-15201 · REQ-15204, specs/claim-easy REQ-15304, 시안 3): 처방 · 상병을 이름이나 코드로 찾아 넣고 없을 때 보일 자리를 고른다.
+// 받은 값과 콜백만 쓴다(저장은 부르는 쪽이 한다). 저장하는 것은 코드와 등급뿐이고 이름은 화면에만 있다
 
-/** 처음 값. was = 고치는 규칙의 처방 코드(코드를 바꿔 저장하면 옛 규칙을 바꾼다) */
-export type OwnDxStart = { code: string; dx: readonly string[]; grade: OwnGrade; was?: string }
+/** 처음 값. codes가 비었으면 처방부터 고른다. 여럿이면(한 경고에 걸린 처방들) 같은 규칙을 처방마다 저장한다 */
+export type OwnDxStart = { codes: readonly string[]; name?: string; dx: readonly string[]; grade: OwnGrade }
 /** 저장: 잘 되면 null, 아니면 보일 글 */
-export type OwnDxSave = (rule: OwnRule, was?: string) => Promise<string | null>
+export type OwnDxSave = (rules: readonly OwnRule[]) => Promise<string | null>
+/** 처방 코드 → 이름(이번 점검 자료) */
+export type RxNames = Readonly<Record<string, string>>
 
-const splitDx = (text: string) => text.split(/[\s,·]+/).map(cleanDx).filter(Boolean)
+const FIRST = 3
+const link = `cursor-pointer rounded-control text-small font-medium text-accent underline-offset-3 hover:underline ${ds.focusRing}`
 
-export function OwnDxForm({ start, picks = [], saveLabel = '저장', onSave, onCancel }: { start: OwnDxStart; picks?: readonly string[]; saveLabel?: string; onSave: OwnDxSave; onCancel: () => void }) {
-  const [code, setCode] = useState(start.code)
-  const [dx, setDx] = useState(start.dx.join(', '))
+/** 찾는 칸과 후보 목록. Enter는 저장이 아니라 첫 후보(코드를 적었으면 그 코드들)를 넣는다 */
+function Finder({ label, placeholder, action, query, found, empty, onQuery, onEnter, onPick }: {
+  label: string
+  placeholder: string
+  action: string
+  query: string
+  found: readonly { code: string; name: string }[]
+  empty: ReactNode
+  onQuery(text: string): void
+  onEnter(): void
+  onPick(code: string): void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        autoComplete="off"
+        className={ds.input}
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          onEnter()
+        }}
+      />
+      {query.trim() !== '' &&
+        (found.length ? (
+          <ul className="max-h-64 overflow-y-auto rounded-control border border-line bg-surface">
+            {found.map(({ code, name }) => (
+              <li key={code} className="border-b border-line last:border-b-0">
+                <button type="button" className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-small text-ink hover:bg-accent-soft ${ds.focusRing}`} onClick={() => onPick(code)}>
+                  <b className="font-semibold">{code}</b> <span className="min-w-0 flex-1 break-words">{name}</span> <span className="shrink-0 font-medium text-accent">{action}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={ds.help}>{empty}</p>
+        ))}
+    </div>
+  )
+}
+
+export function OwnDxForm({ start, rxNames = {}, saveLabel = '저장', onSave, onCancel }: { start: OwnDxStart; rxNames?: RxNames; saveLabel?: string; onSave: OwnDxSave; onCancel: () => void }) {
+  const names = useDxNames()
+  const [rx, setRx] = useState({ codes: start.codes, name: start.name ?? '' })
+  const [rxQuery, setRxQuery] = useState('')
+  const [dx, setDx] = useState<readonly string[]>([...new Set(start.dx)])
+  const [query, setQuery] = useState('')
+  const [all, setAll] = useState(false)
   const [grade, setGrade] = useState<OwnGrade>(start.grade)
-  const [wrong, setWrong] = useState<'code' | 'dx' | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const id = useId()
-  const have = new Set(splitDx(dx))
-  const more = [...new Set(picks.map(cleanDx))].filter((item) => item && !have.has(item))
+
+  // 자료에 없는 처방도 코드로 쓸 수 있다. 한글만 적은 것은 이름으로 찾는 글로 본다(찾은 것이 없을 때만 코드로 낸다)
+  const typedRx = rxQuery.replace(/\s/g, '').toUpperCase()
+  const knownRx = findRx(rxNames, rxQuery)
+  const rxFound =
+    OWN_CODE.test(typedRx) && !knownRx.some(({ code }) => code === typedRx) && (!knownRx.length || /^[\x21-\x7e]+$/.test(typedRx)) ? [...knownRx, { code: typedRx, name: '' }] : knownRx
+  const pickRx = (code: string) => {
+    setRx({ codes: [code], name: rxFound.find((item) => item.code === code)?.name ?? '' })
+    setRxQuery('')
+    setError(null)
+  }
+
+  const found = findDx(names, query)
+  const add = (codes: readonly string[]) => {
+    if (!codes.length) return
+    setDx((now) => [...new Set([...now, ...codes])])
+    setAll((now) => now || dx.length + codes.length > FIRST) // 방금 넣은 것이 접힌 쪽에 숨지 않게
+    setQuery('')
+    setError(null)
+  }
+  const shown = all ? dx : dx.slice(0, FIRST)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
-    const rule = readOwnRule(code, dx, grade)
-    setWrong(typeof rule === 'string' ? rule : null)
-    setFailed(null)
-    if (typeof rule === 'string') return
+    const typed = typedDx(query)
+    const list = [...new Set([...dx, ...typed])]
+    const wrong = !rx.codes.length
+      ? '처방을 먼저 골라 주세요.'
+      : query.trim() && !typed.length
+        ? '찾던 상병을 [넣기]로 넣거나 지워 주세요.'
+        : !list.length
+          ? '상병을 하나 이상 넣어 주세요.'
+          : list.length > MAX_OWN_DX
+            ? `상병은 ${MAX_OWN_DX}개까지 넣을 수 있어요.`
+            : null
+    setError(wrong)
+    if (wrong) return
+    add(typed)
     setSaving(true)
-    const error = await onSave(rule, start.was)
+    const failed = await onSave(rx.codes.map((code) => ({ code, dx: list, grade })))
     setSaving(false)
-    setFailed(error)
+    setError(failed)
   }
 
   return (
     <form aria-label="처방별 필요 상병" onSubmit={(event) => void submit(event)} className="flex flex-col gap-3 rounded-control border border-line bg-canvas px-3 py-3">
-      <label className={ds.field}>
-        <span className={ds.label}>처방 코드</span>
-        <input type="text" className={ds.input} value={code} placeholder="보험코드나 비트 처방 코드" autoComplete="off" aria-invalid={wrong === 'code'} onChange={(event) => setCode(event.target.value)} />
-        {wrong === 'code' && <span className={ds.fieldError}>처방 코드를 확인해 주세요.</span>}
-      </label>
-      <div className={ds.field}>
-        <label htmlFor={`${id}-dx`} className={ds.label}>
-          필요한 상병
-          <span className={ds.labelHint}>여러 개면 쉼표로 나눠요</span>
-        </label>
-        <input id={`${id}-dx`} type="text" className={ds.input} value={dx} placeholder="M17, M75.1" autoComplete="off" aria-invalid={wrong === 'dx'} onChange={(event) => setDx(event.target.value)} />
-        {wrong === 'dx' && <span className={ds.fieldError}>상병 코드를 확인해 주세요. 예: M17, M75.1</span>}
-        {more.length > 0 && (
-          <div role="group" aria-label="이 진료의 상병 더하기" className="flex flex-wrap items-center gap-2">
-            <span className={ds.help}>이 진료의 상병:</span>
-            {more.map((item) => (
-              <button key={item} type="button" className={ds.button.secondarySmall} onClick={() => setDx((now) => (now.trim() ? `${now.trim().replace(/,$/, '')}, ${item}` : item))}>
-                + {item}
+      {rx.codes.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-body text-ink">
+            <b className="font-semibold">{rx.name || rx.codes.join(' · ')}</b>
+            {rx.name && <span className="text-small text-muted"> {rx.codes.join(' · ')}</span>}
+          </p>
+          {!start.codes.length && (
+            <button type="button" className={link} onClick={() => setRx({ codes: [], name: '' })}>
+              바꾸기
+            </button>
+          )}
+        </div>
+      ) : (
+        <Finder
+          label="처방 찾기"
+          placeholder="처방 이름이나 코드"
+          action="고르기"
+          query={rxQuery}
+          found={rxFound}
+          empty="맞는 처방이 없어요. 자료를 불러오면 그 기간의 처방을 이름으로 찾을 수 있어요."
+          onQuery={setRxQuery}
+          onEnter={() => rxFound.length && pickRx(rxFound.find(({ code }) => code === typedRx)?.code ?? rxFound[0].code)}
+          onPick={pickRx}
+        />
+      )}
+
+      <div className="flex flex-col gap-2">
+        <span className="text-small text-ink-2">이 가운데 하나만 있으면 통과</span>
+        {dx.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ul aria-label="넣은 상병" className="contents">
+              {shown.map((code) => (
+                <li key={code} className="flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-1 text-small text-ink">
+                  <span>{`${code} ${dxNameOf(names, code)}`.trim()}</span>
+                  <button type="button" aria-label={`${code} 빼기`} className={`cursor-pointer rounded-control px-1 text-muted hover:text-ink ${ds.focusRing}`} onClick={() => setDx(dx.filter((item) => item !== code))}>
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {shown.length < dx.length && (
+              <button type="button" className={link} onClick={() => setAll(true)}>
+                외 {dx.length - shown.length}개 보기
               </button>
-            ))}
+            )}
           </div>
         )}
-        <p className={ds.help}>적은 상병 가운데 하나만 있으면 이 처방은 통과해요. 앞자리만 적어도 돼요(M17이면 M170 · M171도 맞아요). 환자에게 실제로 있는 상병일 때만 넣으세요.</p>
+        <Finder
+          label="상병 찾기"
+          placeholder="상병 이름이나 코드"
+          action="넣기"
+          query={query}
+          found={found.filter(({ code }) => !dx.includes(code))}
+          empty={found.length ? '이미 넣은 상병이에요.' : names ? '맞는 상병이 없어요.' : '상병 이름을 아직 못 불러왔어요. 코드로 넣을 수 있어요.'}
+          onQuery={setQuery}
+          onEnter={() => add(typedDx(query).length ? typedDx(query) : found.slice(0, 1).map(({ code }) => code))}
+          onPick={(code) => add([code])}
+        />
+        <p className={ds.help}>앞자리만 넣어도 돼요(M17이면 M170도 맞아요). 환자에게 실제로 있는 상병일 때만 넣으세요.</p>
       </div>
-      <label className={ds.field}>
-        <span className={ds.label}>상병이 없을 때</span>
-        <select className={ds.input} value={grade} onChange={(event) => setGrade(event.target.value as OwnGrade)}>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span id={`${id}-grade`} className="text-small text-ink-2">
+          없으면
+        </span>
+        <div role="radiogroup" aria-labelledby={`${id}-grade`} className="flex flex-wrap items-center gap-3">
           {OWN_GRADES.map((item) => (
-            <option key={item} value={item}>
+            <label key={item} className="flex cursor-pointer items-center gap-1 text-small text-ink">
+              <input type="radio" name={`${id}-grade`} className="accent-accent" checked={grade === item} onChange={() => setGrade(item)} />
               {OWN_GRADE_LABEL[item]}
-            </option>
+            </label>
           ))}
-        </select>
-        {grade === '추천' && <span className={ds.help}>경고 대신 &apos;추천 상병 확인&apos; 칸에 &apos;상병 없음&apos;으로 보여요.</span>}
-      </label>
-      {failed && (
+        </div>
+      </div>
+      {error && (
         <p role="alert" className={ds.fieldError}>
-          {failed}
+          {error}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

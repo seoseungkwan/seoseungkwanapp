@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "feature": "claim-easy",
+  "approved_at": "2026-12-17T13:40:36Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "34bd812a96b161216c2b89a7cabca7a8884109b6717ae50a9256fa5c621cce0d",
+  "scope": [
+    "src/components/claim/**",
+    "src/components/claim/ClaimScreen.test.tsx",
+    "src/components/claim/ResultStep.test.tsx",
+    "src/lib/demo/packs/claim/**",
+    "src/lib/precheck/needFindings.ts",
+    "src/lib/precheck/ownDx.test.ts",
+    "src/lib/precheck/ownDx.ts",
+    "src/lib/precheck/sam/dxNames.test.ts",
+    "src/lib/precheck/sam/dxNames.ts",
+    "src/lib/storage/claimRuleHide.test.ts",
+    "src/lib/storage/claimRuleHide.ts",
+    "src/types/precheck.ts",
+    "src/workers/precheck/jobs.test.ts",
+    "src/workers/precheck/jobs.ts",
+    "supabase/claimRuleHide.rls.test.ts",
+    "supabase/migrations/20261217230000_claim_hidden_rules.sql"
+  ]
+}
