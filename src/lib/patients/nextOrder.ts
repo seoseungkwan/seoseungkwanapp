@@ -393,8 +393,9 @@ export function openOrders(visits: readonly ChartVisit[], words: ChartWords = CH
 }
 
 // 온 날(date)의 글까지 보고 남은 확실한 예정. until은 그다음 오신 날(없으면 null): 그사이의 예정은 이때 남은 것이 전부다.
-// 예정 인원(expect.ts)이 '그날 아침까지 남아 있던 예정'을 이것으로 센다. written은 예정을 적은 날
-export type OpenPlan = { day: string; written: string; kind: 'therapy' | 'visit' | 'inject' }
+// 예정 인원(expect.ts)이 '그날 아침까지 남아 있던 예정'을 이것으로 센다. written은 예정을 적은 날,
+// order는 그것을 적은 내원과 글(이름 명단, specs/fu-missed)
+export type OpenPlan = { day: string; written: string; kind: 'therapy' | 'visit' | 'inject'; order: OpenOrder }
 export type PlanStep = { date: string; until: string | null; plans: OpenPlan[] }
 const PLAN_KINDS = ['therapy', 'visit', 'inject'] as const
 
@@ -406,7 +407,7 @@ export function planSteps(visits: readonly ChartVisit[], words: ChartWords = CHA
     let open: OpenOrder[] = []
     days.forEach((day, i) => {
       open = nextOpen(w, open, day)
-      const plans = open.filter(({ next }) => isSure(next)).map(({ visit, next }): OpenPlan => ({ day: next.sortDate!, written: visit.date, kind: PLAN_KINDS[rank(w, next)] }))
+      const plans = open.filter(({ next }) => isSure(next)).map((order): OpenPlan => ({ day: order.next.sortDate!, written: order.visit.date, kind: PLAN_KINDS[rank(w, order.next)], order }))
       if (plans.length) steps.push({ date: day[0].date, until: days[i + 1]?.[0].date ?? null, plans })
     })
   }

@@ -63,7 +63,8 @@ const fake = <T>(name: string): T => JSON.parse(readFileSync(join(ROOT, 'fixture
 const FOLLOWUP = fake<TargetsFile>('targets-followup.json')
 const INJECTION = fake<TargetsFile>('targets-injection.json')
 const FIRST = fake<StoreFile>('store-first.json').contact
-const MARKED = fake<StoreFile>('store-marked.json').contact
+// 열쇠가 바뀐 F/U 표시는 92일보다 오래된 날로 둔다: 92일 안의 지난 예정은 예정 인원의 이름 명단 때문에 남는다(spec fu-missed AC-15503.2)
+const MARKED = JSON.parse(JSON.stringify(fake<StoreFile>('store-marked.json').contact).replace('f|V0000|900101|2026-10-01', 'f|V0000|900101|2026-07-01')) as StoreFile['contact']
 const TODAY = FOLLOWUP.today
 
 const KEY_A = 'f|V0401|900101|2026-11-03'
@@ -347,7 +348,7 @@ describe('전체 흐름', () => {
     expect(rowOf(views.recall!.rows, 'r|vitamin-d|900301|2025-04-10').contacted).toBe(true)
     expect(views.counts).toEqual({ followup_left: 1, injection_left: 2 })
     // F/U 표시는 92일을 다 읽기 전에는 지우지 않는다(spec plan-count AC-14905.4)
-    expect(h.saved(0).contact.marks).toEqual({ [KEY_A]: '2026-11-01', 'f|V0000|900101|2026-10-01': '2026-09-30', 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
+    expect(h.saved(0).contact.marks).toEqual({ [KEY_A]: '2026-11-01', 'f|V0000|900101|2026-07-01': '2026-09-30', 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
     await h.readPast()
     h.handler.onScreen({ type: 'mark', key: KEY_B, on: true, today: TODAY })
     expect(h.saved(1).contact.marks).toEqual({ [KEY_A]: '2026-11-01', [KEY_B]: TODAY, 'r|vitamin-d|900301|2025-04-10': '2025-04-11' })
