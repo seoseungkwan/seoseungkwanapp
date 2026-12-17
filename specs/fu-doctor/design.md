@@ -3,7 +3,7 @@
 ## 구성 요소
 1. 도우미 0.27.0: `Contact/ListSql.cs`에 `VisitDoctorsSql`(내원번호 · 차트번호 · 날 · 진료의 코드)을 더하고 허용 목록에 넣는다. `Contact/ContactDoctors.cs`가 읽고(이름은 통계의 `StatsExtra.DoctorNames`), `ContactTargets.Build`가 followup일 때만 끝에 쓴다. 명령 이름 · 인자는 그대로라 확장은 새 판이 없다
 2. `src/workers/patients/jobs.ts` [환자 자료 구역]: `readTargets`가 두 칸을 읽어 `doctors`(책)로 두고, `readVisits`가 내원에 `doctor`를 붙인다
-3. `src/types/patients.ts`: `ChartVisit` · `FollowupRow` · `UndecidedRow` · `PlanPerson`에 `doctor?`(코드), `FollowupView.doctors?`(코드와 이름), `FollowupFilters.doctor?`, `DayExpect.by?`(원장님마다의 수). 모름은 빈 글자다
+3. `src/types/patients.ts`: `expected` 답에 `doctors?`(지금까지 읽은 기록의 원장님), `ChartVisit` · `FollowupRow` · `UndecidedRow` · `PlanPerson`에 `doctor?`(코드), `FollowupView.doctors?`(코드와 이름), `FollowupFilters.doctor?`, `DayExpect.by?`(원장님마다의 수). 모름은 빈 글자다
 4. `src/lib/patients/expect.ts`: `expectMonth`가 원장님을 아는 기록이면 날마다 `by`를 함께 센다. 수만 있고 환자 값은 없다
 5. 화면: `components/patients/doctors.ts`(단추 목록 · 이름 · 달 수 바꾸기) · `DoctorPick.tsx`(단추). 고른 원장님은 `PatientsScreen`이 갖고 두 도구에 같이 준다
 

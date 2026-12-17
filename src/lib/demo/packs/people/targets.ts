@@ -42,7 +42,18 @@ export function injectionTables(w: DemoWorld, from: string, to: string, codes?: 
   return { chart: [CHART_HEAD, ...noteLines(w, visits)], rx: [SHOT_HEAD, ...shots] }
 }
 
-const followup: Answer = (args, _db, w) => text({ v: 1, kind: 'followup', ...span(args), ...followupTables(w, span(args).from, span(args).to) })
+/** 내원마다 진료한 원장님(도우미 0.27.0의 끝 두 칸). 명단 · 예정 인원을 원장님별로 나눈다 */
+export function followupDoctors(w: DemoWorld, from: string, to: string): { visitDoctors: Table; doctors: Table } {
+  return {
+    visitDoctors: visitsFrom(w, from, to).map(({ key, chart, date, doctor }) => [key, chart, date, doctor]),
+    doctors: w.doctors.map(({ id, name }) => [id, name]),
+  }
+}
+
+const followup: Answer = (args, _db, w) => {
+  const { from, to } = span(args)
+  return text({ v: 1, kind: 'followup', from, to, ...followupTables(w, from, to), ...followupDoctors(w, from, to) })
+}
 const injection: Answer = (args, _db, w) => text({ v: 1, kind: 'injection', ...span(args), ...injectionTables(w, span(args).from, span(args).to) })
 
 // ── 예약 문자 명단 ──────────────────────────────────────────────

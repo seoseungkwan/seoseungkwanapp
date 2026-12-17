@@ -2081,6 +2081,24 @@ describe('PatientsScreen: 예정 인원 (spec plan-count REQ-14907)', () => {
     expect(seen()).toEqual(ASKED)
   })
 
+  it('AC-15703.1 AC-15703.3: 원장님이 두 분이면 두 도구에 단추가 있고 고른 원장님이 이어진다. 명단이 새로 와도 남는다', async () => {
+    const t = setup('plan')
+    const doctors = [{ code: 'D1', name: '가○상' }, { code: 'D2', name: '나○상' }]
+    await t.toViews({ ...DONE, followup: { ...FOLLOWUP_VIEW, doctors: doctors.slice(0, 1) } })
+    expect(screen.queryByRole('group', { name: '원장님' })).toBeNull()
+    // 지난 기록을 읽으며 알게 된 원장님
+    const by = { D2: { visit: 1, inject: 2, therapy: 0, came: 0, missed: 0 }, D1: { visit: 2, inject: 0, therapy: 1, came: 0, missed: 0 } }
+    await t.reply({ type: 'expected', ask: expects(t).at(-1)!.ask, ok: true, today: R1.to, months: [{ month: '2026-08', days: [{ ...DAYS[0]!, by }] }], need: [], doctors })
+    const picked = (tool: 'plan' | 'followup') =>
+      within(within(t.slot(tool)!).getByRole('group', { name: '원장님', hidden: true })).getAllByRole('button', { hidden: true }).find((button) => button.getAttribute('aria-pressed') === 'true')!.textContent
+    expect(picked('plan')).toBe('전체')
+    fireEvent.click(within(t.slot('plan')!).getByRole('button', { name: '나○상 원장님' }))
+    expect([picked('plan'), picked('followup')]).toEqual(['나○상 원장님', '나○상 원장님'])
+    expect(t.posted.filter((m) => m.type === 'filter' && m.tool === 'followup').at(-1)).toMatchObject({ filters: { doctor: 'D2' } })
+    await t.reply({ type: 'views', ...DONE, followup: { ...FOLLOWUP_VIEW, doctors: [doctors[0]!, { code: 'D3', name: '다○상' }] } })
+    expect([picked('plan'), picked('followup')]).toEqual(['나○상 원장님', '나○상 원장님'])
+  })
+
   it('AC-14907.5: 정기 주사 기록을 못 읽었으면 다시 맞을 분을 0명이 아니라 –로 보인다', async () => {
     const t = setup('plan')
     await t.toViews({ ...DONE, recall: null, codes: { recall: 'E-BIT-READ-FAILED' } })

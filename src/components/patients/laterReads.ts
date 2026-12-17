@@ -1,5 +1,5 @@
 import { BridgeError } from '@/lib/bridge/protocol'
-import type { DayExpect, PatientsRange, PatientsScreenMessage, PatientsWorkerMessage } from '@/types/patients'
+import type { DayExpect, PatientsRange, PatientsScreenMessage, PatientsWorkerMessage, VisitDoctor } from '@/types/patients'
 import type { PatientsBridge } from './usePatientsWorker'
 
 // 명단을 보인 뒤 뒤에서 더 읽는 것(spec plan-count design.md 5 · 7절): 31~92일 전 F/U 조각 둘(AC-14905.1)과 예정 인원이 바라는 달의 조각(AC-14906.5).
@@ -17,6 +17,8 @@ export type LaterState = {
   reading: { done: number; total: number } | null
   /** 바라는 달 가운데 다 못 읽은 달과 그 번호 */
   errors: ReadonlyMap<string, string>
+  /** 지금까지 읽은 기록에 있는 원장님(spec fu-doctor) */
+  doctors?: readonly VisitDoctor[]
 }
 export const LATER_IDLE: LaterState = { past: { state: 'done' }, months: new Map(), reading: null, errors: new Map() }
 
@@ -98,7 +100,7 @@ export function laterReads({
     if (!alive() || reply.type !== 'expected') return
     if (!reply.ok) return void refused.set(month, reply.code)
     const got = reply.months.find((one) => one.month === month)
-    if (got) return set({ months: new Map(state.months).set(month, got.days) })
+    if (got) return set({ months: new Map(state.months).set(month, got.days), ...(reply.doctors ? { doctors: reply.doctors } : {}) })
     const left = reply.need.filter((range) => !done.has(keyOf(range)))
     // 다 읽었는데도 모자라다고 하면 끝없이 묻지 않는다
     if (left.length) needs.set(month, left)

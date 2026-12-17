@@ -18,7 +18,7 @@
 
 ## TASK-3: 화면 · 체험판
 - REQ: REQ-15703
-- AC: AC-15703.1, AC-15703.2, AC-15703.3, AC-15703.4, AC-15703.5
+- AC: AC-15703.1, AC-15703.2, AC-15703.3, AC-15703.4, AC-15703.5, AC-15703.6
 - Files: src/components/patients/**, src/lib/demo/**, docs/mockups/fu-doctor/**
 - Tests: src/components/patients/doctors.test.tsx
 - TDD: required
