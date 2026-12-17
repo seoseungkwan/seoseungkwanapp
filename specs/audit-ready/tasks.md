@@ -37,6 +37,6 @@
 ## TASK-5: 청구 탭에 잇기 · 체험판 · 문서
 - REQ: REQ-15301
 - AC: AC-15301.1, AC-15301.2
-- Files: src/components/claim/audit/*, src/components/claim/ClaimNav.tsx, src/components/claim/ClaimNav.test.tsx, src/app/(app)/claim/audit/*, src/components/demo/paths.ts, src/components/demo/screens.tsx, src/lib/demo/packs/claim/*, src/lib/demo/route.test.ts, src/components/shell/demoTabs.test.ts, docs/ADR.md, docs/mockups/audit-ready/*, CLAUDE.md
-- Tests: src/components/claim/audit/AuditScreen.test.tsx, src/components/claim/ClaimNav.test.tsx, src/components/demo/screens.test.tsx, src/lib/demo/packs/claim/screens.test.tsx
+- Files: src/components/claim/audit/*, src/components/claim/ClaimNav.tsx, src/components/claim/ClaimNav.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/app/(app)/claim/audit/*, src/components/demo/paths.ts, src/components/demo/screens.tsx, src/lib/demo/packs/claim/*, src/lib/demo/route.test.ts, src/components/shell/demoTabs.test.ts, docs/ADR.md, docs/mockups/audit-ready/*, CLAUDE.md
+- Tests: src/components/claim/audit/AuditScreen.test.tsx, src/components/claim/ClaimNav.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/demo/screens.test.tsx, src/lib/demo/packs/claim/screens.test.tsx
 - TDD: required
