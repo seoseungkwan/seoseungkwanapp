@@ -19,7 +19,7 @@ export type AuditDrugClass = 'local_anesthetic' | 'steroid_injection' | 'contras
 export type AuditDrug = { key: string; name: string; cls: AuditDrugClass; claimed: Record<string, number>; bought: Record<string, number>; unread: number } // 달 → 수. unread는 수량을 못 읽은 청구 줄
 export type AuditMonthState = 'done' | 'empty' | 'failed'
 export type AuditView = { months: { month: string; state: AuditMonthState; visits: number }[]; ran: string[]; groups: AuditGroup[]
-  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 약 표에 없어 잇지 못한 줄
+  drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 청구한 약과 잇지 못한 줄
 export type PurchaseColumn = 'code' | 'name' | 'qty' | 'date'
 export type PurchasePick = { sheet: number; header: number; cols: Partial<Record<PurchaseColumn, number>>; month?: string }
 /** unread = 날짜나 수량을 못 읽어 더하지 않은 줄 */
@@ -74,7 +74,7 @@ export type DrugTabProps = { audit: AuditState }
   - 코드: 처방 코드 → 목록의 `standardCode`(없으면 처방 코드가 9자리일 때 그것) → 숫자만 남겨 13자리면 `slice(3, 12)`, 9자리면 그대로. 앞 8자리가 같은 `drugInfo.map` 줄의 주성분코드가 모두 같으면 열쇠는 앞 8자리, 갈리면 9자리 그대로(용량이 다른 약 346묶음 가운데 309묶음이 갈린다). 코드가 없으면 `name:` + 빈칸 지운 이름
   - 갈래: `drugInfo`에 있으면 주성분코드 일곱째 글자가 `B`(주사)이고 분류번호 121 국소마취제 · 245 스테로이드(245에서만 성분명에 epinephrine이 든 것을 뺌. 121의 에피네프린 섞인 리도카인은 국소마취제다) · 721 조영제. 없으면 이름을 `compiled(tables.rules)`의 약 분류 셋에 대고, 이름에 정 · 캡슐 · 크림 · 겔 · 연고 · 패취가 든 것은 뺀다. 규칙표의 글자 찾기만 쓰면 조영제 주사 265개 가운데 52개만 잡힌다
   - 급여 줄만, `qty` null은 `unread`로 센다. 자동차보험 처방도 섞여 온다(화면에 적는다)
-- `src/lib/precheck/audit/purchase.ts`: `readPurchase(bytes, pick, tables)`. 열기(xlsx · xls · UTF-8/EUC-KR 글자), 앞 40줄에서 머리글 찾기는 `sam/notice.ts`와 같은 방식이다(그 파일은 고치지 않고 열기만 `src/lib/precheck/sheet.ts`로 옮겨 함께 쓴다). 머리글: 코드(제품 · 약품 · 표준 · 보험 · EDI + 코드) · 이름(제품명 · 약품명 · 품명) · 수량(입고 · 공급 · 구입 수량, 금액 · 단가 뺌) · 날짜(입고 · 공급 · 거래 · 구입 일자). 코드나 이름 하나 + 수량 + 날짜(또는 `pick.month`)가 있어야 읽는다. 날짜는 `YYYY-MM-DD` · `YYYY.MM.DD` · `YYYYMMDD` · 두 자리 해(`26-10-05`) · `2026년 10월 2일` · 엑셀 날짜. 수량 뒤의 단위(`5 앰플`)는 뗀다. 코드(코드 칸이 없으면 합계가 아닌 이름)가 있는데 날짜나 수량을 못 읽은 줄은 `unread`로 센다. 음수(반품)는 빼고 합계 줄(코드 · 이름 없음)은 버린다
+- `src/lib/precheck/audit/purchase.ts`: `readPurchase(bytes, pick, tables)`. 열기(xlsx · xls · UTF-8/EUC-KR 글자), 앞 40줄에서 머리글 찾기는 `sam/notice.ts`와 같은 방식이다(그 파일은 고치지 않고 열기만 `src/lib/precheck/sheet.ts`로 옮겨 함께 쓴다). 머리글: 코드(제품 · 약품 · 표준 · 보험 · EDI + 코드) · 이름(제품명 · 약품명 · 품명) · 수량(입고 · 공급 · 구입 수량, 금액 · 단가 뺌) · 날짜(입고 · 공급 · 거래 · 구입 일자). 코드나 이름 하나 + 수량 + 날짜(또는 `pick.month`)가 있어야 읽는다. 날짜는 `YYYY-MM-DD` · `YYYY.MM.DD` · `YYYYMMDD` · `2026년 10월 2일` · 엑셀 날짜. 두 자리 해(`26-10-05`)는 월 · 일과 헷갈려 읽지 않는다. 수량 뒤의 단위는 개 · 앰플 · 병 · 바이알 · 박스 · EA만 뗀다(`5만` · `10mg`은 못 읽은 것). 코드나 합계가 아닌 이름이 있는데 날짜나 수량을 못 읽은 줄은 `unread`로 센다. 음수(반품)는 빼고 합계 줄(코드 · 이름 없음)은 버린다
   - 파일은 첫 날짜 ~ 끝 날짜(달을 고른 파일은 그 달 1일 ~ 말일)를 맡고, 날짜가 겹치면 나중에 올린 파일의 줄만 쓴다(같은 파일을 다시 올려도 그대로, AC-15305.5). 빠지는 것은 늘 앞에 올린 파일의 줄이다. 앞 파일이 달을 고른 파일이면 줄에 날짜가 없으므로, 새 파일이 그 달을 모두 덮을 때만 앞 파일을 통째로 빼고, 일부만 덮으면 새 파일을 받지 않고 `{ state: 'clash' }`로 알린다(기간이 겹치지 않게 다시 받으라는 글, 앞서 올린 것은 그대로). 겹침 알림에는 '그 기간에 산 약을 한 번에 받아 올려 주세요'를 함께 적는다(도매상별로 나눠 받으면 앞 파일의 줄이 빠진다). `purchase.months` = 맡은 날짜가 걸친 달. 화면이 여기서 살펴본(done · empty) 달이 아니거나 이달인 것을 빼고 `drugSheet` · 엑셀에 넘긴다
   - 코드가 약 표에 있는 줄(9자리가 `drugInfo.map`에 있거나, 앞 8자리가 같은 줄이 있고 그 주성분코드가 모두 같음. 갈래도 그 묶음의 것)은 코드로만 갈래와 약을 정한다(세 갈래가 아니면 버리고 이름으로 잇지 않는다). 코드가 없거나 표에 없는 줄만 `view.ts`가 청구한 약의 이름(빈칸 지움)과 같으면 그 약에 잇고, 아니면 이름으로 갈래가 정해질 때만 따로 두고, 둘 다 아니면 `loose`로 센다(살펴보기와 올리기의 차례가 달라도 되게 볼 때마다 잇는다)
 - `src/lib/audit/drugSheet.ts`(순수, 화면과 엑셀이 함께 씀): `drugSheet(drug, input: DrugInput, months: string[])` → `{ bought: number; claimed: number; left: number; over: boolean }`(산 것은 포장 수를 곱한 값). 셈은 1/1000 정수로 해 소수 찌꺼기를 없앤다
@@ -92,8 +92,8 @@ export type DrugTabProps = { audit: AuditState }
 - `AuditScreen`(안쪽 칸 다섯을 상태로 바꿈, 주소는 그대로) · `useAudit`(Worker · 살펴보기 · 표시 · 엑셀) · `auditLane.ts`(살펴보기 한 번에 통로 하나: `takeScreenTurn` → `openHelper({ allowPrompt: false, worker })` → hello → 달마다 `stream('claim.month')` → 끝 · 멈춤 · 떠남에 닫기. 비트 로그인 기억이 통로마다라 달마다 닫으면 로그인 창이 달마다 뜬다. 한 달이 10분을 넘으면 닫는다. 쥔 동안 저절로 올리기 같은 뒤 일은 기다린다고 화면에 적는다) · `months.ts`(기간 → 달들, 달 → `visible`. 읽을 범위는 `components/claim/dateList.ts`의 `readRange`) · `ScanBar`(기간 · 단추 · 진행, 위험한 곳과 주사약 칸이 함께 씀) · `RiskTab` · `ReportDialog` · `DrugTab` · `PurchasePickForm` · `DocsTab` · `NoticeTab` · `CasesTab` · `usePrep`
 - 환자 줄을 그리는 표는 `src/components/claim/rows/AuditRows.tsx`(울타리 안)
 - `claim.dates`는 12달씩 나눠 묻는다(한 번 400일까지). 건수 0인 달은 `mark empty`
-- 달을 다시 읽으면(done · empty) 그 달 표시의 열쇠를 `gone`으로 물어 이제 안 걸리는 것을 뺀다: 신고서의 건수와 세부내역 엑셀의 줄이 늘 같다. 뺀 '잘못 청구' 수를 화면에 적는다
-- hello 뒤에 온 `E-HELPER-MISSING` · `E-EXT-MISSING`은 `E-BRIDGE-DISCONNECTED`로 바꾼다(바로 잇기는 열린 뒤 끊겨도 앞 번호를 준다)
+- 달을 다시 읽으면(done · empty) 그 달 표시의 열쇠를 `gone`으로 물어 이제 안 걸리는 것을 뺀다: 신고서의 건수와 세부내역 엑셀의 줄이 늘 같다. 뺀 '잘못 청구' 수를 화면에 적는다. 살펴보는 동안에는 건수가 바뀌므로 [자진신고서 만들기]를 누를 수 없다
+- hello가 `ready`로 답한 뒤에 온 `E-HELPER-MISSING` · `E-EXT-MISSING`은 `E-BRIDGE-DISCONNECTED`로 바꾼다(바로 잇기는 열린 뒤 끊겨도 앞 번호를 준다). hello는 도우미가 없어도 거절하지 않고 `no-helper` · `no-extension`으로 답하므로, 그때 온 번호는 그대로 둔다
 - 달 하나가 `E-CLAIM-PARTIAL`이면 `mark failed` 뒤 다음 달. 그 밖의 오류는 멈추고 [이어서 살펴보기]
 - 설정을 못 읽으면 기본 규칙으로 살펴보고 그렇게 적는다
 - 인쇄: 신고서만 종이에 나오게(`print:hidden`은 지금 화면들과 같은 방식). 신고인 · 연락처 · 요양기관기호는 손으로 적는 빈칸이다
