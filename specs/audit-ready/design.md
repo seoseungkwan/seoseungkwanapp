@@ -22,7 +22,7 @@ export type AuditView = { months: { month: string; state: AuditMonthState; visit
   drugs: AuditDrug[]; purchase: { files: { name: string; from: string; to: string }[]; months: string[]; loose: number } } // loose: 이름만 있고 이을 약을 못 찾은 줄
 export type PurchaseColumn = 'code' | 'name' | 'qty' | 'date'
 export type PurchasePick = { sheet: number; header: number; cols: Partial<Record<PurchaseColumn, number>>; month?: string }
-export type PurchaseResult = { state: 'ok'; lines: number; from: string; to: string; overlap: boolean } | { state: 'pick'; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
+export type PurchaseResult = { state: 'ok'; lines: number; from: string; to: string; overlap: boolean } | { state: 'clash'; from: string; to: string } | { state: 'pick'; sheet: number; header: number; heads: string[]; found: PurchasePick['cols'] }
 /** 사람이 적는 값: 시작할 때 남은 것 · 한 포장에 든 수 */
 export type DrugInput = { start: number; pack: number }
 export type AuditAsk =
@@ -69,11 +69,11 @@ export type DrugTabProps = { audit: AuditState }
 - `src/lib/precheck/audit/view.ts`: `auditView(scans, months, purchase): AuditView`. 규칙 · `kind`마다 합치고(한 규칙이 rule과 case로 갈리면 rule로 모은다) 줄은 날짜 내림차순 300건까지. 묶음의 `grade`는 든 줄 가운데 가장 높은 것. 자율점검 항목은 0건이어도 묶음을 만든다
 - `src/lib/precheck/audit/drugs.ts`: `drugUses(month, visible, tables)` · `productKey(code, tables)` · `drugClass(code, name, tables)`. 수량은 `month.rxByDay`(차트번호 → 날짜 → 줄)에서 더한다: `visits[].rx`는 내원번호가 둘이면 두 번 나오고 차트 글 없는 날이 빠진다
   - 코드: 처방 코드 → 목록의 `standardCode`(없으면 처방 코드가 9자리일 때 그것) → 숫자만 남겨 13자리면 `slice(3, 12)`, 9자리면 그대로. 앞 8자리가 같은 `drugInfo.map` 줄의 주성분코드가 모두 같으면 열쇠는 앞 8자리, 갈리면 9자리 그대로(용량이 다른 약 346묶음 가운데 309묶음이 갈린다). 코드가 없으면 `name:` + 빈칸 지운 이름
-  - 갈래: `drugInfo`에 있으면 주성분코드 일곱째 글자가 `B`(주사)이고 분류번호 121 국소마취제 · 245 스테로이드(성분명에 epinephrine이 든 것은 뺌) · 721 조영제. 없으면 이름을 `compiled(tables.rules)`의 약 분류 셋에 대고, 이름에 정 · 캡슐 · 크림 · 겔 · 연고 · 패취가 든 것은 뺀다. 규칙표의 글자 찾기만 쓰면 조영제 주사 265개 가운데 52개만 잡힌다
+  - 갈래: `drugInfo`에 있으면 주성분코드 일곱째 글자가 `B`(주사)이고 분류번호 121 국소마취제 · 245 스테로이드(245에서만 성분명에 epinephrine이 든 것을 뺌. 121의 에피네프린 섞인 리도카인은 국소마취제다) · 721 조영제. 없으면 이름을 `compiled(tables.rules)`의 약 분류 셋에 대고, 이름에 정 · 캡슐 · 크림 · 겔 · 연고 · 패취가 든 것은 뺀다. 규칙표의 글자 찾기만 쓰면 조영제 주사 265개 가운데 52개만 잡힌다
   - 급여 줄만, `qty` null은 `unread`로 센다. 자동차보험 처방도 섞여 온다(화면에 적는다)
 - `src/lib/precheck/audit/purchase.ts`: `readPurchase(bytes, pick, tables)`. 열기(xlsx · xls · UTF-8/EUC-KR 글자), 앞 40줄에서 머리글 찾기는 `sam/notice.ts`와 같은 방식이다(그 파일은 고치지 않고 열기만 `src/lib/precheck/sheet.ts`로 옮겨 함께 쓴다). 머리글: 코드(제품 · 약품 · 표준 · 보험 · EDI + 코드) · 이름(제품명 · 약품명 · 품명) · 수량(입고 · 공급 · 구입 수량, 금액 · 단가 뺌) · 날짜(입고 · 공급 · 거래 · 구입 일자). 코드나 이름 하나 + 수량 + 날짜(또는 `pick.month`)가 있어야 읽는다. 날짜는 `YYYY-MM-DD` · `YYYY.MM.DD` · `YYYYMMDD` · 엑셀 날짜. 음수(반품)는 빼고 합계 줄(코드 · 이름 없음)은 버린다
-  - 파일은 첫 날짜 ~ 끝 날짜(달을 고른 파일은 그 달 1일 ~ 말일)를 맡고, 날짜가 겹치면 나중에 올린 파일의 줄만 쓴다(같은 파일을 다시 올려도 그대로, AC-15305.5). `purchase.months` = 맡은 날짜가 걸친 달. 화면이 여기서 살펴본(done · empty) 달이 아니거나 이달인 것을 빼고 `drugSheet` · 엑셀에 넘긴다
-  - 이름만 있는 줄은 `view.ts`가 청구한 약의 이름(빈칸 지움)과 같으면 그 약에 잇고, 아니면 이름으로 갈래가 정해질 때만 따로 두고, 둘 다 아니면 `loose`로 센다(살펴보기와 올리기의 차례가 달라도 되게 볼 때마다 잇는다)
+  - 파일은 첫 날짜 ~ 끝 날짜(달을 고른 파일은 그 달 1일 ~ 말일)를 맡고, 날짜가 겹치면 나중에 올린 파일의 줄만 쓴다(같은 파일을 다시 올려도 그대로, AC-15305.5). 달을 고른 파일은 줄에 날짜가 없어 겹친 날만 뺄 수 없다: 맡은 날짜가 한쪽에 모두 들면 새 파일이 앞 파일을 통째로 대신하고, 일부만 겹치면 새 파일을 받지 않고 `{ state: 'clash' }`로 알린다(기간이 겹치지 않게 다시 받으라는 글). `purchase.months` = 맡은 날짜가 걸친 달. 화면이 여기서 살펴본(done · empty) 달이 아니거나 이달인 것을 빼고 `drugSheet` · 엑셀에 넘긴다
+  - 이름만 있는 줄이나 코드로 청구한 약을 못 찾은 줄은 `view.ts`가 청구한 약의 이름(빈칸 지움)과 같으면 그 약에 잇고, 아니면 이름으로 갈래가 정해질 때만 따로 두고, 둘 다 아니면 `loose`로 센다(살펴보기와 올리기의 차례가 달라도 되게 볼 때마다 잇는다)
 - `src/lib/audit/drugSheet.ts`(순수, 화면과 엑셀이 함께 씀): `drugSheet(drug, input: DrugInput, months: string[])` → `{ bought: number; claimed: number; left: number; over: boolean }`(산 것은 포장 수를 곱한 값). 셈은 1/1000 정수로 해 소수 찌꺼기를 없앤다
 - `src/lib/precheck/audit/excel.ts`: `riskWorkbook(scans, months, marks, only?)` · `drugWorkbook(view, inputs)`. 글자가 `=` `+` `-` `@`로 시작하면 글자 칸으로 둔다(수식으로 풀리지 않게, `t: 's'`)
 - `src/workers/auditJobs.ts`(상태: 달 → `MonthScan`, 파일들) · `src/workers/audit.worker.ts`(입구, `createSamPort`를 그대로 씀) · `src/workers/auditClient.ts`(화면의 유일한 입구, 한 일 180초). 시간 넘김 · Worker 오류면 Worker를 끝내고 `onLost()`를 불러 화면이 읽은 달 · 엑셀 · 표시를 비운다. 오류: 모양 틀림 `E-CLAIM-PARTIAL`, 엑셀 `E-AUDIT-FILE`, 그 밖 `E-AUDIT-FAILED`

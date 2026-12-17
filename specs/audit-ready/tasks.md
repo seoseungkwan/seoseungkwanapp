@@ -3,13 +3,13 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`.
 > 시험 자료는 모두 지어낸 값이다. 차례: TASK-1 → (TASK-2 · 3 · 4 나란히, 모양은 TASK-1이 만든 형 그대로) → TASK-5
 
-## TASK-1: 함께 쓰는 형과 오류 번호
+## TASK-1: 함께 쓰는 형 · 오류 번호 · 빈 껍데기
 - REQ: REQ-15305, REQ-15306, REQ-15302
 - AC: AC-15305.2, AC-15306.2, AC-15302.3
-- Files: src/types/audit.ts, src/types/auditPrep.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts
+- Files: src/types/audit.ts, src/types/auditPrep.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/lib/audit/drugSheet.ts, src/workers/auditClient.ts
 - Tests: src/lib/errors.test.ts
 - TDD: required
-- 할 일: design.md 2 · 4절의 형, 오류 번호 `E-AUDIT-FILE` · `E-AUDIT-FAILED` · `E-AUDIT-PREP`
+- 할 일: design.md 2 · 4절의 형, 오류 번호 `E-AUDIT-FILE` · `E-AUDIT-FAILED` · `E-AUDIT-PREP`. `drugSheet` · `createAuditClient`는 이름 · 인자 · 답의 형만 있고 부르면 던지는 껍데기다(나란히 일할 때 import가 풀리게). 몸은 TASK-2가 채운다
 
 ## TASK-2: Worker — 한 달 살펴보기 · 주사약 · 엑셀
 - REQ: REQ-15302, REQ-15303, REQ-15304, REQ-15305, REQ-15309
@@ -32,7 +32,7 @@
 - Files: src/components/claim/audit/useAudit.ts, src/components/claim/audit/useAudit.test.tsx, src/components/claim/audit/auditLane.ts, src/components/claim/audit/auditLane.test.ts, src/components/claim/audit/months.ts, src/components/claim/audit/months.test.ts, src/components/claim/audit/report.ts, src/components/claim/audit/report.test.ts, src/components/claim/audit/RiskTab.tsx, src/components/claim/audit/RiskTab.test.tsx, src/components/claim/audit/ReportDialog.tsx, src/components/claim/audit/ReportDialog.test.tsx, src/components/claim/audit/DrugTab.tsx, src/components/claim/audit/DrugTab.test.tsx, src/components/claim/audit/PurchasePickForm.tsx, src/components/claim/audit/ScanBar.tsx, src/components/claim/rows/AuditRows.tsx, src/components/claim/rows/AuditRows.test.tsx
 - Tests: src/components/claim/audit/useAudit.test.tsx, src/components/claim/audit/auditLane.test.ts, src/components/claim/audit/months.test.ts, src/components/claim/audit/report.test.ts, src/components/claim/audit/RiskTab.test.tsx, src/components/claim/audit/ReportDialog.test.tsx, src/components/claim/audit/DrugTab.test.tsx, src/components/claim/rows/AuditRows.test.tsx
 - TDD: required
-- 할 일: 목업 승인 대신 사용자 결정(requirements.md 배경). `createAuditClient`와 `drugSheet`는 TASK-2의 것이라 합치기 전 시험은 흉내(vi.mock)로 한다
+- 할 일: 목업 승인 대신 사용자 결정(requirements.md 배경). `createAuditClient`와 `drugSheet`는 TASK-1의 껍데기를 가져다 쓰고 시험은 흉내(vi.mock)로 한다. 두 파일은 고치지 않는다
 
 ## TASK-5: 청구 탭에 잇기 · 체험판 · 문서
 - REQ: REQ-15301
