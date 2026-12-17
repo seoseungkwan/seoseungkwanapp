@@ -15,7 +15,8 @@ const keyOf = (chart: string, date: string) => `${chartKey(chart)}|${date}`
 
 /**
  * 날 → 차트 글과 상병. 글은 증상 칸의 원문이다(visit.lines는 'PE)' · 'Dx:' 같은 머리말을 떼어 낸 글이라 찾을 말에 쓰지 않는다).
- * 차트를 적은 날과 12개월 이력의 내원 날짜를 내원번호로 잇는다: 글이 없는 내원의 상병과, 다른 날 적은 차트의 글을 그날에 둔다. raw는 shapeClaimMonth를 지난 것이다
+ * 내원번호로 12개월 이력의 내원 날짜에 둔다: 글이 없는 내원의 상병과, 다른 날 적은 차트의 글이 처방한 날에 온다.
+ * 이력에 없는 내원만 차트를 적은 날에 둔다(그날 다른 내원의 빈 차트를 가리지 않게). raw는 shapeClaimMonth를 지난 것이다
  */
 function writtenDays({ history, s83, s83d }: ClaimMonthJson, { visits }: ClaimMonth) {
   const dxOf = readDx(s83d)
@@ -33,8 +34,13 @@ function writtenDays({ history, s83, s83d }: ClaimMonthJson, { visits }: ClaimMo
     if (charts.get(visit) === chartKey(chart)) for (const text of texts.get(visit) ?? []) day.texts.add(text)
     for (const item of dxOf.get(visit) ?? []) if (item.h === chartKey(chart) && item.m !== 'x') day.dx.add(item.c)
   }
-  for (const { key, chart, date } of visits) add(key, chart, date)
-  for (const row of history) if (typeof row?.v === 'string' && row.v.trim() && typeof row.p === 'string' && typeof row.d === 'string') add(row.v.trim(), row.p, row.d)
+  const dated = new Set<string>()
+  for (const row of history) {
+    if (typeof row?.v !== 'string' || !row.v.trim() || typeof row.p !== 'string' || typeof row.d !== 'string') continue
+    add(row.v.trim(), row.p, row.d)
+    dated.add(row.v.trim())
+  }
+  for (const { key, chart, date } of visits) if (!dated.has(key)) add(key, chart, date)
   return days
 }
 

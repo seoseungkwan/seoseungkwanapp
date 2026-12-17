@@ -134,6 +134,10 @@ describe('차트 글이 없는 날', () => {
     const visits = [day('a', 1, '2026-10-02', [A], 'P) 스트레칭'), written]
     expect(scan(visits, [], late).hits.filter(({ kind }) => kind === 'blank')).toEqual([])
     expect(found(visits, { kind: 'word', words: ['스트레칭'] }, late).map(([chart]) => chart)).toEqual(['900002'])
+    // 늦게 적은 날에 그 환자의 글 없는 내원이 또 있으면 그날은 글이 없는 날이다
+    const again = day('c', 1, '2026-10-05', [A], '', 'S1234')
+    expect(scan([...visits, again], [], late).hits.filter(({ kind }) => kind === 'blank').map(({ row }) => [row.chart, row.date])).toEqual([['900001', '2026-10-05']])
+    expect(found([...visits, again], { kind: 'dx', dx: of('M79') }, late)).toEqual([['900001', '2026-10-05', 'MM131 · 지금 상병 S1234 · 차트 글 없음']])
   })
 
   it('AC-15604.1: 처방이 많으면 여섯 개까지 적고 나머지 수를 적는다', () => {
