@@ -181,6 +181,16 @@ describe('더한 항목의 결과', () => {
     expect(detail().getByText('1달은 이 항목 없이 살펴봤어요. 위의 [다시 살펴보기]를 누르면 채워져요.')).toBeTruthy()
   })
 
+  it('AC-15603.2: 안 읽은 달이 남아 있으면 그때 위에 있는 단추 이름으로 알린다', async () => {
+    const user = userEvent.setup()
+    render(<Screen start={{ ...EMPTY_OWN, items: [word, many] }} audit={{ left: ['2026-10'], view: viewOf([ownGroup(word, 0, MONTHS), ownGroup(many, 2, ['2026-11'])]) }} />)
+    expect(screen.getByRole('button', { name: '이어서 살펴보기' })).toBeTruthy()
+    await user.click(mine().getByRole('button', { name: /유발점/ }))
+    expect(detail().getByText('아직 이 항목으로 살펴보지 않았어요. 위의 [이어서 살펴보기]를 누르면 건수와 환자가 나와요.')).toBeTruthy()
+    await user.click(mine().getByRole('button', { name: /복합운동/ }))
+    expect(detail().getByText('1달은 이 항목 없이 살펴봤어요. 남은 달을 마저 읽은 뒤 [다시 살펴보기]를 누르면 채워져요.')).toBeTruthy()
+  })
+
   it('AC-15603.5: 살펴보기 전에도 함께 찾을 항목이 보이고 거기서 더하고 고치고 뺀다', async () => {
     const user = userEvent.setup()
     render(<Screen start={{ ...EMPTY_OWN, items: [word] }} audit={{ view: null, left: MONTHS, seenAt: null }} />)

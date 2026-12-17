@@ -70,6 +70,9 @@ export function ownSentence({ kind, codes, more, dx, words, max }: Pick<OwnItem,
 /** 쉼표로 나눈 찾을 말. 앞뒤 빈칸과 겹친 말을 지운다 */
 export const splitWords = (text: string): string[] => [...new Set(text.split(',').map((word) => word.trim()).filter(Boolean))]
 
+/** 처방 코드 자리에 넣은 전화 · 주민번호. 붙여 쓴 13자리는 약 표준코드와 가를 수 없어 보지 않는다(payload/validate.ts의 처방 코드와 같다) */
+const isPrivateCode = (code: string) => !/^\d{13}$/.test(code) && hasPrivateShape(code)
+
 /** 저장할 수 없으면 그 까닭, 괜찮으면 null */
 export function itemProblem({ kind, codes, more, dx, words, max, name, memo }: OwnItem): string | null {
   const second = OWN_KINDS.find(({ id }) => id === kind)?.more
@@ -81,7 +84,7 @@ export function itemProblem({ kind, codes, more, dx, words, max, name, memo }: O
   if (kind === 'word' && words.length > MAX_CODES) return `찾을 말은 ${MAX_CODES}개까지 적을 수 있어요.`
   if (kind === 'word' && words.some((word) => word.length > MAX_WORD)) return `찾을 말은 하나에 ${MAX_WORD}자까지예요.`
   if (kind === 'many' && !isTimes(max)) return `한 달에 몇 번인지 1부터 ${MAX_TIMES} 사이 숫자로 적어 주세요.`
-  return [name, memo, ...words].some(hasPrivateShape) ? PRIVATE_TEXT : null
+  return [name, memo, ...words].some(hasPrivateShape) || [...codes, ...more].some(({ code }) => isPrivateCode(code)) ? PRIVATE_TEXT : null
 }
 export function caseProblem({ title, text, check, where }: OwnCase): string | null {
   if (!title.trim()) return '제목을 적어 주세요.'
@@ -103,7 +106,7 @@ const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []
 const cleanText = (value: unknown, max: number) => (typeof value === 'string' && !hasPrivateShape(value) ? value.trim().slice(0, max) : '')
 function cleanCodes(value: unknown, shape: RegExp): OwnCode[] {
   const codes = new Map<string, OwnCode>()
-  for (const item of listOf(value)) if (isRecord(item) && typeof item.code === 'string' && shape.test(item.code)) codes.set(item.code, { code: item.code, name: cleanText(item.name, MAX.name) })
+  for (const item of listOf(value)) if (isRecord(item) && typeof item.code === 'string' && shape.test(item.code) && !isPrivateCode(item.code)) codes.set(item.code, { code: item.code, name: cleanText(item.name, MAX.name) })
   return [...codes.values()].slice(0, MAX_CODES)
 }
 function cleanItem(value: unknown): OwnItem | null {

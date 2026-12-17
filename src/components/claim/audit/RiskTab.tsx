@@ -254,6 +254,7 @@ const Fixed = ({ title, value, note }: { title: string; value: string; note?: st
 function Detail({ group, view, audit, item, unknown, actions }: { group: AuditGroup; view: AuditView; audit: RiskTabProps['audit']; item: OwnItem | undefined; unknown: boolean; actions: ReactNode }) {
   const waiting = isWaiting(group, view)
   const unseen = group.unseen?.length ?? 0
+  const more = audit.left.length > 0 // 안 읽은 달이 있으면 위의 단추는 [이어서 살펴보기]다
   return (
     <section aria-label="고른 항목" className="flex-1">
       <div className="flex flex-col gap-3 px-5 py-4">
@@ -282,8 +283,8 @@ function Detail({ group, view, audit, item, unknown, actions }: { group: AuditGr
           ))}
         </dl>
         {group.ruleId === 'VF-01' && <p className="text-small text-muted">차트 글이 없는 날은 세지 못해 실제보다 적게 나와요. 그런 날은 &apos;차트 확인&apos;에서 봐 주세요.</p>}
-        {waiting && <p className="text-body text-ink-2">아직 이 항목으로 살펴보지 않았어요. 위의 [다시 살펴보기]를 누르면 건수와 환자가 나와요.</p>}
-        {!waiting && unseen > 0 && <p className="text-small text-warning">{unseen}달은 이 항목 없이 살펴봤어요. 위의 [다시 살펴보기]를 누르면 채워져요.</p>}
+        {waiting && <p className="text-body text-ink-2">아직 이 항목으로 살펴보지 않았어요. 위의 [{more ? '이어서' : '다시'} 살펴보기]를 누르면 건수와 환자가 나와요.</p>}
+        {!waiting && unseen > 0 && <p className="text-small text-warning">{unseen}달은 이 항목 없이 살펴봤어요. {more ? '남은 달을 마저 읽은 뒤' : '위의'} [다시 살펴보기]를 누르면 채워져요.</p>}
         {item?.kind === 'dx' && unseen > 0 && <p className="text-small text-muted">비트에서 상병이 하나도 오지 않은 달은 다시 살펴봐도 채워지지 않아요.</p>}
         {item && !waiting && group.total === 0 && <p className="text-body text-ink-2">{unknown ? '위의 못 읽은 달을 다시 살펴봐 주세요.' : '살펴본 달에서는 찾지 못했어요.'}</p>}
         {!waiting && !unknown && <MonthBars group={group} view={view} />}

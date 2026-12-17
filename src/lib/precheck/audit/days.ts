@@ -13,37 +13,41 @@ export const chartNames = (month: ClaimMonth): Map<string, string> => new Map(mo
 
 const keyOf = (chart: string, date: string) => `${chartKey(chart)}|${date}`
 
-/** 날 → 상병 코드. 글이 없는 내원은 12개월 이력의 내원번호로 날을 안다. raw는 shapeClaimMonth를 지난 것이다 */
-function dxByDay({ history, s83d }: ClaimMonthJson): Map<string, string[]> {
-  const byVisit = readDx(s83d)
-  const days = new Map<string, string[]>()
-  for (const row of history) {
-    if (typeof row?.v !== 'string' || !row.v.trim() || typeof row.p !== 'string' || typeof row.d !== 'string') continue
-    const key = keyOf(row.p, row.d)
-    const mine = (byVisit.get(row.v.trim()) ?? []).filter((item) => item.h === chartKey(row.p) && item.m !== 'x').map((item) => item.c)
-    days.set(key, [...new Set([...(days.get(key) ?? []), ...mine])])
+/**
+ * 날 → 차트 글과 상병. 글은 증상 칸의 원문이다(visit.lines는 'PE)' · 'Dx:' 같은 머리말을 떼어 낸 글이라 찾을 말에 쓰지 않는다).
+ * 차트를 적은 날과 12개월 이력의 내원 날짜를 내원번호로 잇는다: 글이 없는 내원의 상병과, 다른 날 적은 차트의 글을 그날에 둔다. raw는 shapeClaimMonth를 지난 것이다
+ */
+function writtenDays({ history, s83, s83d }: ClaimMonthJson, { visits }: ClaimMonth) {
+  const dxOf = readDx(s83d)
+  const texts = new Map<string, string[]>() // 내원번호 → 글
+  for (const row of s83) {
+    const [id, text] = [row.내원번호?.trim() ?? '', row.증상?.trim()]
+    if (text) texts.set(id, [...(texts.get(id) ?? []), text])
   }
+  const charts = new Map(visits.map(({ key, chart }) => [key, chartKey(chart)]))
+  const days = new Map<string, { texts: Set<string>; dx: Set<string> }>()
+  const add = (visit: string, chart: string, date: string) => {
+    const key = keyOf(chart, date)
+    const day = days.get(key) ?? { texts: new Set(), dx: new Set() }
+    days.set(key, day)
+    if (charts.get(visit) === chartKey(chart)) for (const text of texts.get(visit) ?? []) day.texts.add(text)
+    for (const item of dxOf.get(visit) ?? []) if (item.h === chartKey(chart) && item.m !== 'x') day.dx.add(item.c)
+  }
+  for (const { key, chart, date } of visits) add(key, chart, date)
+  for (const row of history) if (typeof row?.v === 'string' && row.v.trim() && typeof row.p === 'string' && typeof row.d === 'string') add(row.v.trim(), row.p, row.d)
   return days
 }
 
 /** 고른 날짜의 처방이 있는 날 모두. 같은 날 내원번호가 둘이어도 하루다 */
 export function claimDays(raw: ClaimMonthJson, month: ClaimMonth, visible: DateRange): ClaimDay[] {
   const names = chartNames(month)
-  const dx = dxByDay(raw)
-  const texts = new Map<string, string[]>()
-  for (const visit of month.visits) {
-    const key = keyOf(visit.chart, visit.date)
-    texts.set(key, [...(texts.get(key) ?? []), ...visit.lines])
-    // 이력에 없는 내원(차트만 적은 날)의 상병
-    const codes = visit.dx.filter(({ m }) => m !== 'x').map(({ c }) => c)
-    dx.set(key, [...new Set([...(dx.get(key) ?? []), ...codes])])
-  }
+  const written = writtenDays(raw, month)
   const days: ClaimDay[] = []
   for (const [chart, dates] of month.rxByDay) {
     for (const [date, rx] of dates) {
       if (compareYmd(date, visible.from) < 0 || compareYmd(date, visible.to) > 0) continue
-      const key = keyOf(chart, date)
-      days.push({ chart, date, name: names.get(chart) ?? '', rx, text: texts.get(key)?.join('\n') ?? null, dx: dx.get(key) ?? null })
+      const day = written.get(keyOf(chart, date))
+      days.push({ chart, date, name: names.get(chart) ?? '', rx, text: day?.texts.size ? [...day.texts].join('\n') : null, dx: day ? [...day.dx] : null })
     }
   }
   return days

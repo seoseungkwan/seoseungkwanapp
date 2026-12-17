@@ -63,6 +63,17 @@ describe('더한 항목 찾기', () => {
     expect(found(visits, { kind: 'word', words: ['스트레칭', 'C-arm'] })).toEqual([['900003', '2026-10-04', "MM131 · 차트에 '스트레칭' · 'C-arm' 없음"]])
   })
 
+  it('AC-15602.1: 머리말과 줄 번호도 차트에 적힌 그대로 찾는다', () => {
+    const texts = [['PE) ROM 정상', 'pe'], ['Dx: 경추염좌', 'Dx'], ['목 통증 Tx) 스트레칭 교육', 'Tx'], ['Plan: 1주 뒤', 'plan:'], ['1) 주사; 2) 약', '2) 약']]
+    for (const [text, word] of texts) expect(found([day('a', 1, '2026-10-02', [A], text)], { kind: 'word', words: [word] }), text).toEqual([])
+  })
+
+  it('AC-15602.1: 한 처방이 비트 코드와 보험코드로 두 칸에 들었으면 함께 청구한 것이 아니다', () => {
+    const visits = [day('a', 1, '2026-10-02', [['L1']]), day('b', 2, '2026-10-03', [['L1'], ['T1']])]
+    expect(found(visits, { kind: 'pair', codes: of('L1'), more: of('625300030') })).toEqual([])
+    expect(found(visits, { kind: 'pair', codes: of('L1'), more: of('625300030', 'T1') })).toEqual([['900002', '2026-10-03', 'L1 + T1']])
+  })
+
   it('AC-15602.1: 같은 날 내원번호가 둘이면 글과 상병을 합쳐 본다', () => {
     const visits = [day('a', 1, '2026-10-02', [A], 'S) 목'), day('b', 1, '2026-10-02', [], 'P) 스트레칭', 'M5456')]
     expect(found(visits, { kind: 'word', words: ['스트레칭'] })).toEqual([])
@@ -75,6 +86,9 @@ describe('더한 항목 찾기', () => {
     const visits = [1, 3, 5, 9].map((date) => day(`a${date}`, 1, `2026-10-0${date}`, [A, A])).concat(day('p', 1, '2026-09-30', [A]), day('b', 2, '2026-10-02', [A]), day('c', 2, '2026-10-03', [A]))
     expect(found(visits, { kind: 'many', max: 2 })).toEqual([['900001', '2026-10-05', 'MM131 · 10월에 4번(1 · 3 · 5 · 9일)']])
     expect(found(visits, { kind: 'many', max: 4 })).toEqual([])
+    // AC-15602.3: 글이 없는 날도 세고 어느 날인지 적는다
+    const some = visits.map((visit) => (visit.chart === 1 && visit.date > '2026-10-04' ? { ...visit, text: '' } : visit))
+    expect(found(some, { kind: 'many', max: 2 })).toEqual([['900001', '2026-10-05', 'MM131 · 10월에 4번(1 · 3 · 5 · 9일) · 차트 글 없음(5 · 9일)']])
   })
 
   it('AC-15602.4: 비급여로 든 처방도 찾고 그렇게 적는다', () => {
@@ -115,6 +129,13 @@ describe('차트 글이 없는 날', () => {
     expect(BLANK_RULE).not.toContain('|')
   })
 
+  it('AC-15604.1: 차트를 다른 날 적었어도 내원번호가 이어지면 글이 있는 날이다', () => {
+    const late = (raw: ClaimMonthJson) => ({ ...raw, s83: raw.s83.map((row) => (row.내원번호 === 'a' ? { ...row, 기록날짜: '2026-10-05' } : row)) })
+    const visits = [day('a', 1, '2026-10-02', [A], 'P) 스트레칭'), written]
+    expect(scan(visits, [], late).hits.filter(({ kind }) => kind === 'blank')).toEqual([])
+    expect(found(visits, { kind: 'word', words: ['스트레칭'] }, late).map(([chart]) => chart)).toEqual(['900002'])
+  })
+
   it('AC-15604.1: 처방이 많으면 여섯 개까지 적고 나머지 수를 적는다', () => {
     const many = day('a', 1, '2026-10-02', ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'].map((code): FakeRx => [code]), '')
     expect(scan([many, written], []).hits.find(({ kind }) => kind === 'blank')!.row.detail).toBe('처방 A1 · A2 · A3 · A4 · A5 · A6 외 2개')
@@ -127,9 +148,11 @@ describe('차트 글이 없는 날', () => {
 })
 
 describe('처방 이름', () => {
-  it('AC-15601.2: 살펴본 달의 처방 목록에서 보험코드(없으면 비트 코드)마다 이름을 낸다', () => {
+  it('AC-15601.2: 살펴본 달의 처방 목록에서 비트 코드와 보험코드마다 이름을 낸다. 보험코드가 같은 처방이 여럿이면 몇 개인지 적는다', () => {
     const { rxNames } = scan([day('a', 1, '2026-10-02', [A])], [])
     expect(rxNames).toMatchObject({ '625300030': '가상마취주', HA280: '관절조영술', N1: '리도카인 가상주', C2: '가상영상주 큰병' })
-    expect(rxNames).not.toHaveProperty('L1')
+    expect(rxNames.L1).toBe('가상마취주')
+    const shared = (raw: ClaimMonthJson) => ({ ...raw, catalog: { codes: [['DS30', '가상도수 30분'], ['DS60', '가상도수 60분']].map(([code, name]) => ({ code, name, kind: 'procedure' as const, active: true, standardCode: 'MX122' })), la: [] } })
+    expect(scan([day('a', 1, '2026-10-02', [A])], [], shared).rxNames).toEqual({ MX122: '가상도수 30분 외 1개', DS30: '가상도수 30분', DS60: '가상도수 60분' })
   })
 })

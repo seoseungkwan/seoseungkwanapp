@@ -6,7 +6,7 @@
 ## TASK-1: 모양 · 글 · 저장 표
 - REQ: REQ-15601, REQ-15605, REQ-15606
 - AC: AC-15601.1, AC-15601.3, AC-15601.4, AC-15606.1, AC-15606.2, AC-15606.3
-- Files: src/types/auditOwn.ts, src/types/audit.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/lib/audit/own.ts, src/lib/audit/own.test.ts, src/lib/storage/auditRow.ts, src/lib/storage/auditPrep.ts, src/lib/storage/auditPrep.test.ts, src/lib/storage/auditOwn.ts, src/lib/storage/auditOwn.test.ts, supabase/migrations/20261218060000_audit_own.sql, supabase/auditOwn.rls.test.ts, supabase/clinicRemove.rls.test.ts
+- Files: src/types/auditOwn.ts, src/types/audit.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/lib/audit/own.ts, src/lib/audit/own.test.ts, src/lib/audit/prep.ts, src/lib/storage/auditRow.ts, src/lib/storage/auditPrep.ts, src/lib/storage/auditPrep.test.ts, src/lib/storage/auditOwn.ts, src/lib/storage/auditOwn.test.ts, supabase/migrations/20261218060000_audit_own.sql, supabase/auditOwn.rls.test.ts, supabase/clinicRemove.rls.test.ts
 - Tests: src/lib/audit/own.test.ts, src/lib/storage/auditOwn.test.ts, supabase/auditOwn.rls.test.ts
 - TDD: required
 

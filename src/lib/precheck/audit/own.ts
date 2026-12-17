@@ -2,13 +2,15 @@ import { compareYmd } from '@/lib/analytics/dates'
 import type { AuditGroup } from '@/types/audit'
 import type { OwnCode, OwnItem } from '@/types/auditOwn'
 import type { HospitalCatalog, RxLine } from '@/types/precheck'
-import { OWN_CODE, preferredCode } from '../ownDx'
+import { OWN_CODE, rxLabel } from '../ownDx'
 import { codeFits } from '../sam/pairs'
 import type { ClaimDay } from './days'
 
 // 원장이 더한 볼 것과 차트 글 없는 날 찾기(specs/audit-own REQ-15602 · REQ-15604) [환자 자료 구역, 순수 계산]. 글자를 찾을 뿐 뜻은 읽지 않는다
 
 export type DayHit = { ruleId: string; day: ClaimDay; detail: string }
+/** 고른 처방을 청구한 날. codes = 걸린 줄에 적을 처방 글 */
+type Claimed = { day: ClaimDay; lines: readonly RxLine[]; codes: string }
 
 export const BLANK_RULE = 'chart-blank'
 export const BLANK: Pick<AuditGroup, 'ruleId' | 'title' | 'message' | 'basis' | 'grade' | 'kind'> = {
@@ -37,14 +39,18 @@ function matcher({ codes: rows }: HospitalCatalog) {
     })
 }
 
-/** 그날이 조건에 맞으면 걸린 까닭, 아니면 null. codes = 그날 든 처방 글 */
-function reasonOf(item: OwnItem, day: ClaimDay, codes: string, find: ReturnType<typeof matcher>): string | null {
+/** 그날이 조건에 맞으면 걸린 까닭, 아니면 null */
+function reasonOf(item: OwnItem, { day, lines, codes }: Claimed, find: ReturnType<typeof matcher>): string | null {
   const { kind, more, dx, words } = item
   const blank = day.text === null ? NO_TEXT : null
   if (kind === 'code') return join(codes, blank)
   if (kind === 'pair' || kind === 'without') {
     const others = find(day.rx, more)
-    if (kind === 'pair') return others.length > 0 ? join(`${codes} + ${codeText(others)}`, blank) : null
+    if (kind === 'pair') {
+      // 비트 코드와 보험코드로 두 칸에 든 한 처방은 함께 청구한 것이 아니다
+      const pairs = others.filter(({ code }) => lines.some((line) => line.code !== code))
+      return pairs.length > 0 ? join(`${codes} + ${codeText(pairs)}`, blank) : null
+    }
     return others.length > 0 ? null : join(codes, `${more.map(({ code, name }) => name || code).join(' · ')} 없음`, blank)
   }
   if (kind === 'dx') {
@@ -57,15 +63,17 @@ function reasonOf(item: OwnItem, day: ClaimDay, codes: string, find: ReturnType<
 }
 
 /** 한 사람의 그 달에 N번을 처음 넘은 날. 하루에 여러 줄이어도 한 번이다 */
-function overs(item: OwnItem, claimed: readonly { day: ClaimDay; codes: string }[]): DayHit[] {
-  const charts = new Map<string, { day: ClaimDay; codes: string }[]>()
+function overs(item: OwnItem, claimed: readonly Claimed[]): DayHit[] {
+  const charts = new Map<string, Claimed[]>()
   for (const one of claimed) charts.set(one.day.chart, [...(charts.get(one.day.chart) ?? []), one])
   return [...charts.values()].flatMap((list) => {
     if (list.length <= item.max) return []
     const sorted = [...list].sort((a, b) => compareYmd(a.day.date, b.day.date))
     const { day } = sorted[item.max]
-    const dates = sorted.map((one) => Number(one.day.date.slice(8))).join(' · ')
-    return [{ ruleId: item.id, day, detail: `${unique(sorted.map(({ codes }) => codes)).join(' · ')} · ${Number(day.date.slice(5, 7))}월에 ${list.length}번(${dates}일)` }]
+    const dates = (some: readonly Claimed[]) => `(${some.map((one) => Number(one.day.date.slice(8))).join(' · ')}일)`
+    const blank = sorted.filter((one) => one.day.text === null)
+    const times = `${Number(day.date.slice(5, 7))}월에 ${list.length}번${dates(sorted)}`
+    return [{ ruleId: item.id, day, detail: join(unique(sorted.map(({ codes }) => codes)).join(' · '), times, blank.length > 0 ? `${NO_TEXT}${dates(blank)}` : null) }]
   })
 }
 
@@ -75,12 +83,12 @@ export function ownHits(days: readonly ClaimDay[], items: readonly OwnItem[], ca
   return items.flatMap((item) => {
     const claimed = days.flatMap((day) => {
       const lines = find(day.rx, item.codes)
-      return lines.length > 0 ? [{ day, codes: codeText(lines) }] : []
+      return lines.length > 0 ? [{ day, lines, codes: codeText(lines) }] : []
     })
     if (item.kind === 'many') return overs(item, claimed)
-    return claimed.flatMap(({ day, codes }) => {
-      const detail = reasonOf(item, day, codes, find)
-      return detail === null ? [] : [{ ruleId: item.id, day, detail }]
+    return claimed.flatMap((one) => {
+      const detail = reasonOf(item, one, find)
+      return detail === null ? [] : [{ ruleId: item.id, day: one.day, detail }]
     })
   })
 }
@@ -95,12 +103,11 @@ export function blankHits(days: readonly ClaimDay[]): DayHit[] {
   })
 }
 
-/** 처방 찾는 칸에 쓸 이름: 보험코드(없으면 비트 코드) → 이름. 지금 쓰는 처방의 이름이 먼저다 */
+/** 처방 찾는 칸에 쓸 이름: 비트 코드와 보험코드 → 이름. 지금 쓰는 처방의 이름이 먼저고, 보험코드 하나에 이름이 여럿이면 '외 n개'를 붙인다 */
 export function rxNames({ codes }: HospitalCatalog): Record<string, string> {
-  const names = new Map<string, string>()
+  const names = new Map<string, string[]>()
   for (const { code, name, standardCode } of [...codes].sort((a, b) => Number(b.active) - Number(a.active))) {
-    const key = preferredCode({ code: code.toUpperCase(), edi: standardCode.toUpperCase() })
-    if (name.trim() && OWN_CODE.test(key) && !names.has(key)) names.set(key, name.trim())
+    for (const key of unique([standardCode.toUpperCase(), code.toUpperCase()])) if (OWN_CODE.test(key)) names.set(key, [...(names.get(key) ?? []), name.trim()])
   }
-  return Object.fromEntries(names)
+  return Object.fromEntries([...names].map(([key, list]) => [key, rxLabel(list) ?? '']).filter(([, name]) => name))
 }

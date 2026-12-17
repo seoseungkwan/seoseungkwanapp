@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "audit-own",
-  "approved_at": "2026-12-17T20:56:00Z",
+  "approved_at": "2026-12-17T21:37:28Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "14ea5c9a3d1169cc1257d176394563fa7d80047c27a3a5f0b67faeb1f341b5f3",
+  "spec_sha256": "20581f8f450e6a322a08512119c3d83d7a934a2f390058c0b7978f52c0be9928",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -20,6 +20,7 @@
     "src/guardrails.test.ts",
     "src/lib/audit/own.test.ts",
     "src/lib/audit/own.ts",
+    "src/lib/audit/prep.ts",
     "src/lib/demo/packs/claim/*",
     "src/lib/demo/packs/claim/screens.test.tsx",
     "src/lib/errors.test.ts",

@@ -68,6 +68,16 @@ describe('덜 적은 것 알리기', () => {
     expect(caseProblem({ ...NEW_CASE, title: '제목', text: '글', where: 'a@b.co.kr' })).toBe(bad)
   })
 
+  it('AC-15606.2: 처방 칸에 넣은 전화 · 주민번호 모양도 막고 저장하지 않는다. 보험코드와 약 표준코드는 그대로 둔다', () => {
+    const of = (code: string) => [{ code, name: '' }]
+    for (const code of ['010-1234-5678', '01012345678', '900101-1234567']) {
+      expect(itemProblem(item({ codes: of(code) }))).toBe('전화번호 · 주민번호 · 메일은 적을 수 없어요. 빼면 저장돼요.')
+      expect(itemProblem(item({ kind: 'pair', more: of(code) }))).toBe('전화번호 · 주민번호 · 메일은 적을 수 없어요. 빼면 저장돼요.')
+      expect(cleanOwn({ items: [item({ codes: [MM131, ...of(code)] })] }).items[0].codes).toEqual([MM131])
+    }
+    for (const code of ['MM131', 'MM131010', '621400091', '8806451029588', '8801011234567']) expect(cleanOwn({ items: [item({ codes: of(code) })] }).items[0].codes).toEqual(of(code))
+  })
+
   it('AC-15602.1: 찾을 말은 쉼표로 나누고 앞뒤 빈칸과 겹친 말을 지운다', () => {
     expect(splitWords(' 스트레치, 스트레칭 ,,스트레치, C arm ')).toEqual(['스트레치', '스트레칭', 'C arm'])
   })

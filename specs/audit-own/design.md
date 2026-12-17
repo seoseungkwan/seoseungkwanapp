@@ -17,11 +17,12 @@ export type AuditOwn = { items: OwnItem[]; cases: OwnCase[] }
 - `AuditOptions`에 `own: OwnItem[]`, `AuditGroup.kind`에 `'own'` · `'blank'`, `AuditGroup.unseen?: string[]`(own만: 다 읽었는데 이 항목으로는 못 본 달), `AuditAsk`의 view · excel(risk · wrong)에 `own`, 새 물음 `names`(처방 코드 → 이름)
 
 ## 3. 찾기 (`src/lib/precheck/audit/days.ts` · `own.ts`) [환자 자료 구역]
-- 날 = `month.rxByDay`의 차트번호 · 날짜(고른 날짜 안). 글 = 그 차트 · 날짜의 진료들 `lines`. 진료가 없으면 글이 없는 날이다
+- 날 = `month.rxByDay`의 차트번호 · 날짜(고른 날짜 안). 글 = 83 표 '증상' 칸의 원문(`raw.s83`)을 내원번호로 이어 기록날짜와 내원 날짜에 둔다. 점검용 `lines`는 머리말(S) · PE) · Dx: 같은 것)을 떼어 내므로 찾을 말에 쓰지 않는다. 칸이 없으면 글이 없는 날이다
 - 글 없는 날의 상병: `history`의 내원번호(v · p · d)로 83D 줄을 잇는다(`shape.ts`의 `readDx`를 내보낸다). 이름은 같은 달 같은 차트번호, 없으면 보기 때 다른 달(`MonthScan.names`)
 - 처방 맞추기: 줄의 비트 코드와 처방 목록의 보험코드를 `sam/pairs.ts`의 `codeFits`로. 상병은 배제상병을 빼고 앞자리로
 - 차트 글 없는 날(`BLANK_RULE = 'chart-blank'`): 급여 줄이 하나라도 있을 때만
-- `names`: 마지막으로 살펴본 달의 처방 목록에서 보험코드(없으면 비트 코드) → 이름. 환자 정보가 아니다
+- `names`: 마지막으로 살펴본 달의 처방 목록에서 비트 코드와 보험코드 → 이름. 한 보험코드에 이름이 여럿이면 '첫 이름 외 n개'. 환자 정보가 아니다
+- 처방 목록은 지금 쓰는 코드만 온다(도우미 `PrescriptionCatalogSql`): 없어진 비트 코드의 옛 청구는 보험코드로 적은 항목에 안 걸린다
 
 ## 4. 저장 (`audit_own`)
 - `audit_prep`과 같은 꼴: 병원마다 한 줄, `items` · `cases` jsonb(배열), 합쳐 400,000바이트, RLS 그 병원 원장, 관리자 보는 중 쓰기 없음, 지우기 없음
