@@ -1806,14 +1806,22 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     flush()
     return out
   }
-  function mergeDrawn<T extends { line: string; codes: string[] }>(rows: T[]): T[] {
+  function mergeDrawn<T extends { line: string; codes: string[]; frame: string }>(rows: T[]): T[] {
     if (rows.length < 2) return rows
+    // 한 번만 쓰는 앞뒤 낱말은 틀의 고정 글(켠 고정 멘트 포함)까지만: 칸에서 온 같은 글({부위}의 L 등)은 줄마다 남긴다
+    let literal = rows[0].frame
+    for (const phrase of fixedPhrases()) if (phrase && phrase.token) literal = literal.split(`{${phrase.token}}`).join(phrase.on === false ? '' : String(phrase.text || ''))
+    const countWords = (part: string) => part.trim().split(/\s+/).filter(Boolean).length
+    const first = literal.indexOf('{')
+    const last = literal.lastIndexOf('}')
+    const headMax = first < 0 ? Infinity : countWords(literal.slice(0, first))
+    const tailMax = last < 0 ? Infinity : countWords(literal.slice(last + 1))
     const words = rows.map((row) => row.line.trim().split(/\s+/))
     const shortest = Math.min(...words.map((w) => w.length))
     let head = 0
-    while (head < shortest - 1 && words.every((w) => w[head] === words[0][head])) head++
+    while (head < Math.min(shortest - 1, headMax) && words.every((w) => w[head] === words[0][head])) head++
     let tail = 0
-    while (tail < shortest - head - 1 && words.every((w) => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail++
+    while (tail < Math.min(shortest - head - 1, tailMax) && words.every((w) => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail++
     if (!head && !tail) return rows
     const middles = [...new Set(words.map((w) => w.slice(head, w.length - tail).join(' ')))]
     const line = [...words[0].slice(0, head), middles.join(', '), ...words[0].slice(words[0].length - tail)].join(' ')
