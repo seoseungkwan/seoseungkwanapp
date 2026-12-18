@@ -214,4 +214,15 @@ describe('REQ-16408: 시술 회차 칸', () => {
     expect(memo('shoulder pain\nSSNB Rt', 'LA247 1', periph('{시술} {회차}회차 시행'))).toBe('SSNB Rt 시행')
     expect(memo('shoulder pain\nSSNB Rt 3회차', 'LA247 1', periph('{시술} {회차}회차 시행'))).toBe('SSNB Rt 3회차 시행')
   })
+
+  it('AC-16408.3: 한 줄에 회차가 둘이면 빼지 않고, 묶을 때 시술마다 그리고, 회차 숫자는 레벨이 아니다', () => {
+    expect(memo('shoulder pain\nRt SSNB 2회차, Lt ANB 3회차', 'LA247 1\nLA346 1', periph('{시술} {회차} 시행'))).toBe('Rt SSNB 2회차, Lt ANB 3회차 시행')
+    expect(memo('shoulder pain\nRt SSNB 2회차\nLt ANB 3회차', 'LA247 1\nLA346 1', (p) => {
+      p.TPL.mainPeripheral = '{시술} {회차} 시행'
+      p.TPL.sideMode = 'chart'
+      p.TPL.joinSameFrame = true
+    })).toBe('Rt SSNB 2회차, Lt ANB 3회차 시행')
+    expect(memo('LBP\nMBB L4,5 Rt 2회차', 'LA358 2', central('{시술} {영문방향} {레벨} {회차} 시행'))).toBe('MBB Rt 4,5 2회차 시행')
+    expect(memo('LBP\nMBB 2회차 L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} {회차} 시행'))).toBe('MBB Rt 4,5 2회차 시행')
+  })
 })
