@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>예정 인원 다음 날짜 요일 (시안)</title>
+<!-- 사용자 요청(2026-12-18) "그날 진료본사람이 언제 오라고 한지 … 월요일에 환자가 많이와서 분배를 해야하는데 미리 과거꺼 보고 알고싶다". 숫자 · 이름은 모두 지어낸 예시. 오늘 = 2026-12-18(금). 어디로도 보내지 않는다. PC 모양만 -->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --negative: #C2410C; --tag-bg: #FEF3C7; --tag-fg: #92400E; --page: #E9ECF1;
+  --r-control: 4px; --r-float: 8px;
+  --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 14px/22px var(--font-ui); word-break: keep-all; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p { margin: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.doc { max-width: 1228px; margin: 0 auto; padding: 24px 24px 64px; }
+.doc-h { font-size: 22px; line-height: 30px; font-weight: 600; }
+.tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); font-size: 12px; line-height: 18px; font-weight: 600; vertical-align: middle; }
+.doc-p { margin-top: 8px; color: var(--ink-2); max-width: 90ch; }
+.frame { margin: 20px auto 0; max-width: 1180px; border: 1px solid var(--line-strong); border-radius: var(--r-float); overflow: hidden; background: var(--surface); }
+.a-hdr { display: flex; align-items: center; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--line); font-size: 16px; font-weight: 600; }
+.a-tabs { display: flex; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.a-tab { position: relative; display: flex; align-items: center; padding: 0 12px; color: var(--ink-2); font-weight: 500; }
+.a-tab.on { color: var(--ink); font-weight: 600; }
+.a-tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.main { padding: 24px 24px 48px; }
+.pg-h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tool { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong) !important; border-radius: var(--r-control); font-weight: 500; }
+.tool[aria-current=page] { border-color: var(--accent) !important; background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.sec-t { margin-top: 24px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.sec-d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.rows { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.row { display: flex; align-items: center; gap: 12px; }
+.row-k { width: 64px; font-size: 13px; font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-control); overflow: hidden; }
+.seg button { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.figs { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.fig { padding: 0 16px; border-left: 1px solid var(--line); } .fig:first-child { border-left: 0; padding-left: 0; }
+.fig dt { font-size: 13px; color: var(--ink-2); } .fig dd { margin: 4px 0 0; font-size: 26px; line-height: 32px; font-weight: 600; } .fig dd small { font-size: 13px; font-weight: 500; }
+.panes { margin-top: 20px; }
+.new { outline: 2px dashed #F59E0B; outline-offset: 3px; border-radius: 4px; }
+.box.new { outline-offset: 10px; }
+.box { margin-top: 20px; }
+.hd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.hd h3 { font-size: 18px; line-height: 26px; font-weight: 600; }
+.lead { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--muted); max-width: 90ch; }
+.tb-h { margin-top: 24px; font-size: 15px; line-height: 22px; font-weight: 600; }
+.tb-d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.tbw { margin-top: 8px; max-width: 960px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+th { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500; color: var(--muted); white-space: nowrap; }
+td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 16px; }
+th.gap, td.gap { border-left: 1px solid var(--line-strong); }
+tbody th { color: var(--ink); font-weight: 600; text-align: left; padding-left: 16px; }
+.big { font-weight: 600; }
+.note { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--muted); max-width: 90ch; }
+.say { margin-top: 10px; padding: 10px 14px; border-radius: var(--r-control); background: var(--canvas); font-size: 13px; line-height: 20px; color: var(--ink-2); max-width: 960px; }
+.say b { color: var(--ink); }
+.ctl { margin-top: 14px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted); }
+.pick { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; }
+.pick[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1 class="doc-h">예정 인원 · 다음 날짜 요일 <span class="tag">시안</span></h1>
+  <p class="doc-p">예정 인원 아래 칸에 <b>[다음 날짜 요일]</b>이 하나 더 생깁니다(노란 점선). 지난 기간에 진료 본 분이 차트에 받은 다음 날짜가 어느 요일 · 며칠 뒤로 잡혔는지, 그리고 요일마다 잡힌 분이 언제 진료 본 분인지 보여 줍니다. 숫자는 모두 지어낸 것입니다.</p>
+  <div class="ctl">시안 상태:
+    <button class="pick" data-s="ready" aria-pressed="true">다 읽음</button>
+    <button class="pick" data-s="reading" aria-pressed="false">읽는 중</button>
+  </div>
+  <div class="frame"><div id="app"></div></div>
+</div>
+<script>
+(function () {
+  var WD = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  var SHORT = ['월', '화', '수', '목', '금', '토'];
+  // 지어낸 숫자: 진료 본 요일마다 하루 평균 진료 본 분 · 다음 날짜 받은 비율 · 다음 날짜 요일 나눔(%)
+  var SEEN = [84.2, 85.9, 69.8, 79.4, 78.6, 47.9];
+  var GOT = [45, 44, 42, 44, 41, 43];
+  var TO = [
+    [58, 5, 6, 21, 8, 2],
+    [3, 66, 4, 5, 18, 4],
+    [5, 3, 68, 3, 7, 14],
+    [19, 8, 3, 61, 4, 5],
+    [14, 17, 5, 3, 59, 2],
+    [3, 12, 16, 7, 3, 59]
+  ];
+  var FROM_N = [35.1, 36.2, 28.4, 33.9, 32.0, 21.8];
+  var FROM = [
+    [61, 3, 4, 19, 11, 2],
+    [5, 65, 3, 8, 13, 6],
+    [7, 4, 68, 4, 6, 11],
+    [22, 6, 3, 62, 4, 3],
+    [11, 21, 6, 3, 57, 2],
+    [3, 7, 19, 10, 5, 56]
+  ];
+  var GAP_H = ['6일 안', '1주 뒤', '8~13일', '2주 뒤', '15~27일', '4주 넘게'];
+  var GAP = [
+    [36, 54, 4, 4, 1, 1],
+    [30, 60, 3, 5, 1, 1],
+    [30, 62, 2, 5, 1, 0],
+    [35, 57, 2, 5, 1, 0],
+    [38, 55, 2, 4, 1, 0],
+    [39, 54, 1, 4, 1, 1]
+  ];
+  function shade(p) { return p >= 5 ? ' style="background:rgba(37,99,235,' + Math.min(0.32, p / 200 + 0.02).toFixed(2) + ')"' : ''; }
+  function pct(p) { return p + '%'; }
+  function one(n) { return (Math.round(n * 10) / 10) + '명'; }
+  function table(name, head, rows) {
+    return '<div class="tbw"><table aria-label="' + name + '"><thead><tr>' + head.map(function (h, i) { return '<th' + (h[1] ? ' class="gap"' : '') + '>' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return i === 0 ? '<th scope="row">' + c + '</th>' : '<td' + (c[1] || '') + '>' + c[0] + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+  }
+  function pane(s) {
+    var head = '<div class="hd"><h3>2026년 9월 ~ 11월 다음 날짜 요일</h3><div class="seg" role="group" aria-label="기간"><button aria-pressed="true">최근 3달</button><button aria-pressed="false">최근 6달</button><button aria-pressed="false">최근 12달</button></div></div>' +
+      '<p class="lead">진료 본 날 차트에 적은 다음 날짜가 어느 요일로 잡혔는지 세었어요. 한 분이 그날 날짜를 여럿 받았으면 가장 이른 날 하나만 세요. 치료만 받으러 오실 날은 세지 않아요.</p>';
+    if (s === 'reading') return head + '<p class="say" style="background:none;padding:0;margin-top:12px;font-weight:600;color:var(--ink)">요일을 세려고 비트에서 지난 기록을 읽는 중이에요 <span style="color:var(--accent-strong)">2/4</span></p>';
+    var a = table('진료 본 요일마다 다음 날짜 요일',
+      [['진료 본 요일'], ['진료 본 분'], ['다음 날짜 받은 분'], ['월', 1]].concat(SHORT.slice(1).map(function (d) { return [d]; })),
+      WD.map(function (w, i) {
+        var got = SEEN[i] * GOT[i] / 100;
+        return [w, [one(SEEN[i])], [one(got) + ' · ' + GOT[i] + '%']].concat(TO[i].map(function (p, j) { return [pct(p), (j === 0 ? ' class="gap"' : '') + shade(p)]; }));
+      }));
+    var b = table('요일마다 잡힌 분은 언제 진료 본 분인가',
+      [['잡힌 요일'], ['하루 평균 잡힌 분'], ['월에 본 분', 1]].concat(SHORT.slice(1).map(function (d) { return [d + '에 본 분']; })),
+      WD.map(function (w, i) { return [w, [one(FROM_N[i]), ' class="big"']].concat(FROM[i].map(function (p, j) { return [pct(p), (j === 0 ? ' class="gap"' : '') + shade(p)]; })); }));
+    var c = table('진료 본 요일마다 며칠 뒤로 잡았나',
+      [['진료 본 요일'], [GAP_H[0], 1]].concat(GAP_H.slice(1).map(function (h) { return [h]; })),
+      WD.map(function (w, i) { return [w].concat(GAP[i].map(function (p, j) { return [pct(p), (j === 0 ? ' class="gap"' : '') + shade(p)]; })); }));
+    return head +
+      '<h4 class="tb-h">진료 본 요일마다 다음 날짜 요일</h4><p class="tb-d">가로 한 줄이 100%예요. 예: 토요일에 진료 본 분 가운데 다음 날짜가 월요일인 분이 몇 %인지.</p>' + a +
+      '<h4 class="tb-h">요일마다 잡힌 분은 언제 진료 본 분인가</h4><p class="tb-d">가로 한 줄이 100%예요. 예: 월요일로 잡힌 분 가운데 지난 월요일에 진료 본 분이 몇 %인지.</p>' + b +
+      '<p class="say">월요일로 잡힌 분(하루 <b>35.1명</b>)의 <b>61%</b>는 지난 월요일에 진료 본 분이에요. 그다음은 목요일 19%, 금요일 11%예요.</p>' +
+      '<h4 class="tb-h">진료 본 요일마다 며칠 뒤로 잡았나</h4><p class="tb-d">가로 한 줄이 100%예요.</p>' + c +
+      '<p class="note">진료 본 분은 차트에 글이 있는 진료만 세고, 하루 평균은 그 요일에 진료가 있던 날로 나눴어요. 원장님을 고르면 그 원장님이 적은 다음 날짜만 세요.</p>';
+  }
+  function render(s) {
+    var tools = ['F/U 명단', '예정 인원', '예약 문자 명단', '구글 예약 명단', '정기 주사 문자 명단', '장기 미방문 명단', '문자 문구', '카톡알림'];
+    document.getElementById('app').innerHTML =
+      '<div class="a-hdr">○○정형외과의원</div><div class="a-tabs">' + ['대시보드', '통계', '청구', '환자', '예약'].map(function (t) { return '<span class="a-tab' + (t === '환자' ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</div>' +
+      '<div class="main"><h1 class="pg-h1">환자</h1><div class="tools">' + tools.map(function (t) { return '<button class="tool"' + (t === '예정 인원' ? ' aria-current="page"' : '') + '>' + t + '</button>'; }).join('') + '</div>' +
+      '<h2 class="sec-t">예정 인원</h2><p class="sec-d">원장님이 차트에 적은 다음 날짜로, 진료나 주사로 오실 분이 몇 명인지 세요. "아프면 오세요"는 세지 않아요.</p>' +
+      '<div class="rows"><div class="row"><span class="row-k">원장님</span><div class="seg"><button aria-pressed="true">전체</button><button aria-pressed="false">가○상 원장님</button><button aria-pressed="false">나○상 원장님</button></div></div>' +
+      '<div class="row"><span class="row-k">보는 날</span><div class="seg"><button aria-pressed="true">하루</button><button aria-pressed="false">한 주</button><button aria-pressed="false">한 달</button></div><span style="font-size:13px;font-weight:600">12월 17일 (목)</span></div></div>' +
+      '<dl class="figs"><div class="fig"><dt>오실 분</dt><dd>48<small>명</small></dd></div><div class="fig"><dt>진료</dt><dd>21<small>명</small></dd></div><div class="fig"><dt>주사</dt><dd>27<small>명</small></dd></div><div class="fig"><dt>오신 분</dt><dd>30<small>명</small></dd></div><div class="fig"><dt>늦게 오신 분</dt><dd>9<small>명</small></dd></div><div class="fig"><dt>안 오신 분</dt><dd style="color:var(--negative)">9<small>명</small></dd></div></dl>' +
+      '<div class="panes"><div class="seg"><button aria-pressed="false">이름 명단</button><button aria-pressed="false">달력 · 견주기</button><button aria-pressed="false">안 오심 평균</button><button aria-pressed="true" class="new">다음 날짜 요일</button></div></div>' +
+      '<div class="box new">' + pane(s) + '</div></div>';
+  }
+  var s = (location.search.match(/s=(\w+)/) || [])[1] || 'ready';
+  document.querySelectorAll('.pick').forEach(function (b) {
+    b.setAttribute('aria-pressed', String(b.dataset.s === s));
+    b.addEventListener('click', function () { s = b.dataset.s; document.querySelectorAll('.pick').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); render(s); });
+  });
+  render(s);
+})();
+</script>
+</body>
+</html>
