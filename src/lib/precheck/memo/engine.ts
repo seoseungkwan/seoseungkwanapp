@@ -680,18 +680,25 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
         : []
     return pool.length ? pool : Object.keys(CODEMAP)
   }
-  function isCentralProc(p: unknown, qmap: QuantityMap | null | undefined): boolean {
-    const central = codeSet(TPL.mainCentralCodes ?? DEFAULT_MAIN_CENTRAL_CODES)
-    if (!central.size) return false
+  /** 시술 글 p의 처방 시술이 코드 모음 set에 드는가(코드 · 기본 코드 · 표준 코드로, 이름이 글에 든 시술만) */
+  function inCodes(set: Set<string>, p: unknown, qmap: QuantityMap | null | undefined): boolean {
+    if (!set.size) return false
     const up = String(p || '').toUpperCase()
     return procPool(qmap).some((code) => {
       const row = hasCode(code) ? CODEMAP[code] : null
       if (!row || row.k !== 'proc') return false
       const base = String(procedureBase(code) || row.standardCode || code).toUpperCase()
-      return (central.has(base) || central.has(String(code).toUpperCase())) && (procNamed(row.n, up) || procNamed(row.templateKey, up))
+      return (set.has(base) || set.has(String(code).toUpperCase())) && (procNamed(row.n, up) || procNamed(row.templateKey, up))
     })
   }
-  const mainTpl = (p: unknown, qmap: QuantityMap | null | undefined) => (isCentralProc(p, qmap) ? TPL.mainCentral : TPL.mainPeripheral) ?? TPL.main
+  const isCentralProc = (p: unknown, qmap: QuantityMap | null | undefined) => inCodes(codeSet(TPL.mainCentralCodes ?? DEFAULT_MAIN_CENTRAL_CODES), p, qmap)
+  /** Peripheral 문구를 쓰는가(memo-periph AC-16301.1·2): 말초 코드 목록이 비었으면 Central이 아닌 시술 모두, 있으면 그 목록에 든 시술만 */
+  function isPeripheralProc(p: unknown, qmap: QuantityMap | null | undefined): boolean {
+    const periph = codeSet(TPL.mainPeripheralCodes ?? '')
+    return !periph.size || inCodes(periph, p, qmap)
+  }
+  const mainTpl = (p: unknown, qmap: QuantityMap | null | undefined) =>
+    (isCentralProc(p, qmap) ? TPL.mainCentral : isPeripheralProc(p, qmap) ? TPL.mainPeripheral : TPL.main) ?? TPL.main
   function tplForProc(p: unknown, rg: string | null | undefined, qmap: QuantityMap | null | undefined): string | undefined {
     const upperP = String(p || '').toUpperCase()
     const byP = TPL.byProc || {}
@@ -1653,6 +1660,27 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return out.filter((x) => x.t).map((x) => ({ ...x, t: applyRename(icnbFix(x.t, icSide)) })).filter((x) => x.t)
   }
 
+  /**
+   * 같은 틀 시술은 한 문장으로(memo-periph AC-16302.1·2): TPL.joinSameFrame이 참이면 바로 이어진 시술 줄(연골주사 · 지난 칸 채움 아님)의 틀 글이 같고
+   * 그 틀에 {시술}과 빈칸 · 문장 부호 말고 글이 있을 때 시술 글을 ', '로 잇는다. parts는 이은 앞 시술 글들(틀 고르기 · 꼬리표에 쓴다). 꺼져 있으면 그대로다
+   */
+  function joinSameFrame(lines: ProcText[], rg: string | null | undefined, qmap: QuantityMap | null | undefined): (ProcText & { parts?: string[] })[] {
+    if (TPL.joinSameFrame !== true) return lines
+    const out: (ProcText & { parts?: string[]; frame?: string })[] = []
+    for (const line of lines) {
+      const frame = line.cartilage || line.fill?.length ? undefined : tplForProc(line.t, rg, qmap)
+      const worded = frame !== undefined && /\{시술\}/.test(frame) && frame.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
+      const last = out[out.length - 1]
+      if (worded && last && last.frame === frame) {
+        last.parts = [...(last.parts ?? [last.t]), line.t]
+        last.t = last.parts.join(', ')
+        continue
+      }
+      out.push({ ...line, ...(worded ? { frame } : {}) })
+    }
+    return out.map(({ frame: _frame, ...line }) => line)
+  }
+
   /** 원본 compose(규칙 단계 CL은 늘 0이다: 상세 모드는 옮기지 않는다) */
   function compose(m: MemoParts, cartilageDrug = ''): string {
     if (m.rxOnly) return ''
@@ -1668,9 +1696,9 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       진단: '',
       영상: '',
     }
-    const mains = procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug).map(({ t: p, cartilage, fill: filled }) => ({
-      line: renderQuantityProcedure(p, tplForProc(p, m.rg, m.rxQty), { ...vars, 시술: p }, m.rxQty),
-      codes: cartilage ? IA_TAGS : lineCodes(p, m.rxQty),
+    const mains = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty).map(({ t: p, cartilage, fill: filled, parts }) => ({
+      line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, 시술: p }, m.rxQty),
+      codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
       cartilage,
       filled,
     }))

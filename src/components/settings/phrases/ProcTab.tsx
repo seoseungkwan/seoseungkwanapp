@@ -11,7 +11,7 @@ import { TemplateField } from './TemplateField'
 
 // '시술별 문구와 약' 묶음(memo-settings AC-3007.3, 시안 #proc): 시술 문구 11칸·시술 이름별 문구(byProc)·부위별 문구(byRegion 12칸)·고정 멘트(fixedPhrases, 30개까지)·시술별 약.
 // 틀 글 칸은 모두 TemplateField다. 고정 멘트를 고치면 draft가 바뀌어 모든 칸의 '자동 채움 넣기' 단추가 바로 바뀐다.
-// 'Central 시술 문구' 바로 아래에 숨어 있던 'Central 시술 처방코드'(mainCentralCodes, clinic-profile AC-6613.2). 엔진이 읽지 않는 lidoCodes·mainPeripheralCodes는 꺼내지 않는다.
+// 'Central 시술 문구' 바로 아래에 숨어 있던 'Central 시술 처방코드'(mainCentralCodes, clinic-profile AC-6613.2). 엔진이 읽지 않는 lidoCodes와 청구메모 설정 HTML · JSON으로 고치는 mainPeripheralCodes · joinSameFrame(memo-periph)은 꺼내지 않는다.
 // '건초내주사' 바로 아래에 '건초내주사로 알아볼 차트 말'(TPL.tsWords, claim-learn AC-9308.4). 비우면 칸을 지워 엔진이 지금 말(TS_WORDS_FALLBACK, 흐린 글)을 쓴다
 
 type Key = keyof PhraseTemplates

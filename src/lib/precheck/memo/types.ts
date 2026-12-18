@@ -38,6 +38,8 @@ export type PhraseTemplates = {
   byRegion?: Record<string, string>
   byProc?: Record<string, string>
   splitEach?: boolean
+  /** 같은 틀 시술은 한 문장으로(memo-periph REQ-16302). 없으면 거짓(시술마다 문장) */
+  joinSameFrame?: boolean
   mark?: string
   fixedPhrases?: { token: string; text: string; on?: boolean }[]
   siteNames?: Record<string, string>
