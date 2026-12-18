@@ -612,7 +612,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       // 병원이 '좌우 쓰지 않음'으로 정한 코드는 칸으로 옮기지 않는다
       const moveSide = sideSlot && written.length > 0 && !allMatches.some((rule) => rule.mode === 'omit')
       // 좌우가 두 가지 이상이거나 레벨 묶음이 둘 이상이면 어느 것인지 몰라 이름만 쓰지 않는다
-      const plainLine = sides.length <= 1 && new Set(levelGroups(procedure).map((group) => group.level)).size <= 1
+      const plainLine = sides.length <= 1 && roundCount <= 1 && new Set(levelGroups(procedure).map((group) => group.level)).size <= 1
       if (named.length === 1 && plainLine && (procMode === 'name' || sideSlot)) {
         // 확인 표시([좌우 확인] 등)는 남긴다
         const marks = original.match(/\[[^\]\n]*확인[^\]\n]*\]/g) ?? []
