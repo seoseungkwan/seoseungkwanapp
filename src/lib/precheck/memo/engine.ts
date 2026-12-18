@@ -473,7 +473,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const levelNames = [...selected.values()].map(({ name }) => name)
       if (levelNames.length) {
         result = normalizeLevelNotation(result, levelNames)
-        const levels = `([ \\t]+(?:[CTLS][ \\t]*)?\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*(?:[ \\t]*(?:levels?|레벨))?${LEVEL_NOTATION_SUFFIX}|[ \\t]+[CTLS](?![A-Za-z0-9-]))?`
+        const levels = `([ \\t]+(?:[CTLS][ \\t]*)?\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*(?:[ \\t]*(?:levels?|레벨))?${LEVEL_NOTATION_SUFFIX}(?![ \\t]*회차)|[ \\t]+[CTLS](?![A-Za-z0-9-]))?`
         const sides = `(?:[ \\t]*[(\\[]?${SIDE_WORD}[)\\]]?)*`
         result = result.replace(new RegExp(`(^|[^A-Z0-9가-힣])(${levelNames.map(codeEscape).join('|')})${end}${sides}${levels}${sides}`, 'gi'), (_, before: string, proc: string, level: string | undefined) => {
           const side = appendSide ? selected.get(proc.toUpperCase())!.rule.side : ''
@@ -600,10 +600,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (!isCartilage && template.includes('{시술}') && procMode !== 'line' && (procMode === 'name' || slotted) && text(values['시술']).trim() && segProcNames(text(procedure)).length <= 1) {
       const original = text(values['시술'])
       const named = memoNamesIn(procedure, qmap)
-      // 좌우는 줄에 한 가지일 때만, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다
-      const sides = [...new Set(sideTokens(procedure))]
+      // 좌우는 줄에 한 가지일 때만, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다.
+      // 메모 이름만에서 수량 규칙이 both로 정한 줄은 차트 좌우 낱말이 있어도 both 한 가지로 본다(AC-16406.2)
+      const quantityBoth = procMode === 'name' && matches.length > 0 && matches.every((rule) => rule.side === 'both')
+      const sides = quantityBoth ? ['both'] : [...new Set(sideTokens(procedure))]
       const SIDE_IN = /(^|[^A-Za-z가-힣])(\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi
-      const written = sides.length === 1 ? [...original.matchAll(SIDE_IN)].map((found) => found[2]) : []
+      const written = quantityBoth ? ['both'] : sides.length === 1 ? [...original.matchAll(SIDE_IN)].map((found) => found[2]) : []
       // 병원이 '좌우 쓰지 않음'으로 정한 코드는 칸으로 옮기지 않는다
       const moveSide = sideSlot && written.length > 0 && !allMatches.some((rule) => rule.mode === 'omit')
       // 좌우가 두 가지 이상이거나 레벨 묶음이 둘 이상이면 어느 것인지 몰라 이름만 쓰지 않는다
@@ -646,7 +648,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (!isCartilage && template.includes('{회차}')) {
       // 한 줄에 회차가 둘 이상이면 어느 시술 것인지 몰라 칸은 비우고 {시술}에서 빼지 않는다
       const rounds = [...new Set([...text(procedure).matchAll(/(\d+)\s*회차/g)].map((found) => Number(found[1])))]
-      values['회차'] = rounds.length === 1 ? `${rounds[0]}회차` : ''
+      // 차트 줄 그대로면 {시술}에 n회차가 남으므로 칸을 비워 두 번 쓰지 않는다(AC-16408.2)
+      values['회차'] = rounds.length === 1 && procMode !== 'line' ? `${rounds[0]}회차` : ''
       if (rounds.length === 1 && procMode !== 'line') values['시술'] = text(values['시술']).replace(/\s*\d+\s*회차/g, '').replace(/\s{2,}/g, ' ').trim()
     }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'

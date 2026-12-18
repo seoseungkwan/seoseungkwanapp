@@ -207,7 +207,7 @@ describe('REQ-16408: 시술 회차 칸', () => {
     expect(memo('shoulder pain\nSSNB 2회차', 'LA247 1', (p) => {
       p.TPL.mainPeripheral = '{시술} / {회차}'
       p.TPL.procToken = 'line'
-    })).toBe('SSNB 2회차 / 2회차')
+    })).toBe('SSNB 2회차 /')
   })
 
   it('AC-16408.3: n회차가 없으면 빈칸이고 {회차}회차로 써도 겹치지 않는다', () => {
@@ -298,5 +298,24 @@ describe('REQ-16410: 시술 코드마다 수량 뜻 고르기', () => {
     const row = diffPhrases(good, next).find((r) => r.path === 'TPL.procedureTypes.LA358')
     expect(row?.label).toBe('LA358 · 수량 뜻')
     expect(row?.after).toBe('양쪽')
+  })
+})
+
+describe('REQ-16408 · REQ-16406: 수량 both와 회차', () => {
+  const us = (tpl: string, token: 'auto' | 'name' | 'line') => (p: Phrases) => {
+    p.TPL.mainPeripheral = tpl
+    p.TPL.procToken = token
+  }
+  it('AC-16408.3: 수량 1.5 이상이라 both를 붙여도 2회차의 2는 레벨이 아니다', () => {
+    expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 2', us('US guide하 {시술} {회차} 시행함', 'name'))).toBe('US guide하 SSNB both 2회차 시행함')
+    expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 2', us('US guide하 {시술} 시행함', 'auto'))).toBe('US guide하 SSNB both 2회차 시행함')
+  })
+
+  it('AC-16406.2: 메모 이름만에서 수량 규칙이 both면 차트 Rt가 있어도 both 한 가지로 본다', () => {
+    expect(memo('Rt shoulder pain\nRt shoulder SSNB 2회차 시행', 'LA247 2', us('US guide하 {시술} {회차} 시행함', 'name'))).toBe('US guide하 SSNB both 2회차 시행함')
+  })
+
+  it('AC-16408.2: 차트 줄 그대로면 {회차}를 비워 2회차를 두 번 쓰지 않는다', () => {
+    expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 1', (p) => { us('US guide하 {시술} {회차} 시행함', 'line')(p); p.TPL.sideMode = 'chart' })).toBe('US guide하 SSNB Rt 2회차 시행함')
   })
 })
