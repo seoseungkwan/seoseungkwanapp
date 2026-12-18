@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
-import { useReadOnly } from '@/components/shell/viewing'
+import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { ClaimNav } from '../ClaimNav'
 import { ClaimScreen } from '../ClaimScreen'
+import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
 import { useBridge } from '../useBridge'
 import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
@@ -113,6 +114,8 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const { state, hello, helloError, retry, call, stream, onProgress } = useBridge({ worker: channel?.worker })
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
+  /** 메모 설정 파일을 저장할 때마다 오른다: 청구 화면이 불러온 청구를 새 설정으로 다시 점검한다(AC-16203.5) */
+  const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
   const toSetup = TO_SETUP.has(state) || (state === 'connecting' && helloError !== null)
 
@@ -156,9 +159,17 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     if (toSetup && !working && !keep) router.replace(claimSetupHref(whyOf(state)))
   }, [toSetup, working, keep, state, router])
 
+  // 메모 설정 파일 단추(claim-memo-file AC-16203.1): 비트 연결 상태와 상관없이 맨 위 오른쪽. 관리자 보는 중이어도 그 의원 문구를 저장한다(ViewWritable)
+  const fileBar = (
+    <ViewWritable>
+      <MemoFileBar onSaved={() => setSettingsTick((tick) => tick + 1)} />
+    </ViewWritable>
+  )
+
   if (state === 'no-extension')
     return (
       <div className={frameClass}>
+        <div className="flex justify-end">{fileBar}</div>
         <ClaimNav current="/claim" />
         <ClaimOffline />
       </div>
@@ -166,14 +177,17 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
 
   return (
     <div className={frameClass}>
-      <h1 className={titleClass}>청구</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className={titleClass}>청구</h1>
+        {fileBar}
+      </div>
       <ClaimNav current="/claim" />
       {/* 연결을 확인하는 동안(AC-9313.2). 붙잡아 둔 청구 화면이 있으면 그 화면이 알린다 */}
       {state === 'connecting' && helloError === null && !keep && checkingLine}
       {/* helperVersion: [뒤에 붙이기]는 도우미 판이 APPEND_HELPER 이상일 때만 보인다(clinic-profile AC-6611.1). 판을 모르면 숨긴다 */}
       {(state === 'ready' || keep) &&
         (channel ? (
-          <ClaimScreen channel={channel} call={call} stream={stream} onProgress={onProgress} helperVersion={hello?.helperVersion} onWorking={setWorking} reconnect={reconnect} />
+          <ClaimScreen channel={channel} call={call} stream={stream} onProgress={onProgress} helperVersion={hello?.helperVersion} onWorking={setWorking} reconnect={reconnect} settingsTick={settingsTick} />
         ) : (
           <ErrorCard code="E-RULES-LOAD-FAILED" />
         ))}

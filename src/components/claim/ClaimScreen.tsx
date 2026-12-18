@@ -205,6 +205,7 @@ export function ClaimScreen({
   helperVersion,
   onWorking,
   reconnect,
+  settingsTick = 0,
 }: {
   channel: ClaimChannel
   call: UseBridge['call']
@@ -216,6 +217,8 @@ export function ClaimScreen({
   onWorking?(working: boolean): void
   /** 도우미가 멈춘 뒤 다시 붙는다(AC-9315.1). 붙으면 참. 없으면 붙어 있는 것으로 본다 */
   reconnect?(): Promise<boolean>
+  /** 청구 탭 메모 설정 파일을 저장할 때마다 오른다(claim-memo-file AC-16203.5). 오르면 불러온 결과를 새 설정으로 다시 점검한다 */
+  settingsTick?: number
 }) {
   const [dates, setDates] = useState<DatesState>({ kind: 'loading' })
   const [period, setPeriod] = useState<DateRange>({ from: '', to: '' })
@@ -566,6 +569,10 @@ export function ClaimScreen({
   recheckNow.current = () => {
     if (resultNow.current) void recheck(resultNow.current)
   }
+  // 메모 설정 파일 저장 뒤(claim-memo-file AC-16203.5): 결과가 있으면 다시 점검한다. 처음 그릴 때(0)는 하지 않는다
+  useEffect(() => {
+    if (settingsTick > 0) recheckNow.current()
+  }, [settingsTick])
 
   /** [엑셀 내려받기](AC-013.4) */
   async function downloadExcel() {

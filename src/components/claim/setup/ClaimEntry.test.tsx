@@ -2,7 +2,7 @@
 // /claim 입구가 청구 화면에 도우미 판을 넘기는지(spec clinic-profile REQ-6611 AC-6611.1, design.md 13절).
 // [뒤에 붙이기]는 도우미 판이 APPEND_HELPER(0.12.0) 이상일 때만 보이고 판을 모르면 숨기므로, 입구가 hello의 helperVersion을 넘겨야 한다.
 // 통로(useBridge)·Worker 통로·청구 화면은 모두 가짜다. 실제 확장·도우미·Supabase에 붙지 않는다
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 
@@ -21,6 +21,13 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('../useBridge', () => ({ useBridge: mocks.useBridge }))
 vi.mock('../claimLoad', () => ({ openClaimChannel: (...args: unknown[]) => mocks.openClaimChannel(...args) }))
 vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => null }))
+vi.mock('../memoFile/MemoFileBar', () => ({
+  MemoFileBar: ({ onSaved }: { onSaved: () => void }) => (
+    <button type="button" onClick={onSaved}>
+      메모 설정 파일 단추
+    </button>
+  ),
+}))
 vi.mock('../ClaimScreen', () => ({
   ClaimScreen: (props: Record<string, unknown>) => {
     mocks.screenProps.push(props)
@@ -250,6 +257,20 @@ describe('AC-10813.2 확장 없는 PC의 청구 Worker 통로', () => {
 })
 
 describe('AC-13005.1 청구 안쪽 메뉴', () => {
+  it.each(['ready', 'connecting', 'busy', 'no-extension'])('AC-16203.1: %s일 때도 맨 위에 메모 설정 파일 단추가 있다', (state) => {
+    mocks.useBridge.mockReturnValue(bridge(null, state))
+    render(<ClaimEntry />)
+    expect(screen.getByText('메모 설정 파일 단추')).toBeTruthy()
+  })
+
+  it('AC-16203.5: 메모 설정 파일을 저장하면 청구 화면에 다시 점검 신호(settingsTick)가 오른다', () => {
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.12.0' }))
+    render(<ClaimEntry />)
+    expect(mocks.screenProps.at(-1)?.settingsTick).toBe(0)
+    fireEvent.click(screen.getByText('메모 설정 파일 단추'))
+    expect(mocks.screenProps.at(-1)?.settingsTick).toBe(1)
+  })
+
   it.each(['ready', 'connecting', 'busy', 'no-extension'])('AC-13005.1: %s일 때도 청구메모 · SAM점검 · 실사 대비 메뉴가 있다', (state) => {
     mocks.useBridge.mockReturnValue(bridge(null, state))
     render(<ClaimEntry />)
