@@ -523,7 +523,9 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       })
       const end = (match.index ?? 0) + match[0].length
       const decimal = /^\.\d/.test(source.slice(end)) || /\d\.$/.test(source.slice(0, (match.index ?? 0) + match[0].length - match[2].length - (match[1] || '').length))
-      if (inRange && !decimal) groups.push({ level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}`, lettered: !!match[1] })
+      // n회차의 숫자는 레벨이 아니다(memo-code-text AC-16408.3)
+      const round = /^[ \t]*회차/.test(source.slice(end))
+      if (inRange && !decimal && !round) groups.push({ level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}`, lettered: !!match[1] })
     }
     return groups
   }
@@ -613,9 +615,10 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     }
     // 시술 회차 칸(memo-code-text REQ-16408): 차트의 n회차는 {회차}로 보내고 {시술}에서는 뺀다(차트 줄 그대로면 그대로)
     if (!isCartilage && template.includes('{회차}')) {
-      const round = text(procedure).match(/(\d+)\s*회차/)
-      values['회차'] = round ? `${round[1]}회차` : ''
-      if (round && procMode !== 'line') values['시술'] = text(values['시술']).replace(/\s*\d+\s*회차/, '').replace(/\s{2,}/g, ' ').trim()
+      // 한 줄에 회차가 둘 이상이면 어느 시술 것인지 몰라 칸은 비우고 {시술}에서 빼지 않는다
+      const rounds = [...new Set([...text(procedure).matchAll(/(\d+)\s*회차/g)].map((found) => Number(found[1])))]
+      values['회차'] = rounds.length === 1 ? `${rounds[0]}회차` : ''
+      if (rounds.length === 1 && procMode !== 'line') values['시술'] = text(values['시술']).replace(/\s*\d+\s*회차/g, '').replace(/\s{2,}/g, ' ').trim()
     }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {
@@ -1814,7 +1817,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   /** 묶을 수 있는 틀: {시술}이 있고, 시술마다 값이 다른 칸이 없고, 켠 고정 멘트를 글로 바꾸면 {시술} 말고 글이 남는다(memo-periph AC-16302.2) */
   function joinableFrame(frame: string): boolean {
-    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량)\}/.test(frame)) return false
+    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량|회차)\}/.test(frame)) return false
     let rest = frame
     for (const phrase of fixedPhrases()) rest = rest.split(`{${phrase.token}}`).join(phrase.on ? phrase.text : '')
     return rest.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
@@ -1831,7 +1834,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     }
     for (const row of rows) {
       // 줄마다 값이 다른 칸이 든 틀만(그 밖의 틀은 joinSameFrame이 그리기 전에 묶는다)
-      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== '' && /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량)\}/.test(row.frame)
+      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== '' && /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량|회차)\}/.test(row.frame)
       if (can && group.length && group[0].frame === row.frame) {
         group.push(row)
         continue
