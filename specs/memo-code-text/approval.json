@@ -1,12 +1,15 @@
 {
   "status": "approved",
   "feature": "memo-code-text",
-  "approved_at": "2026-12-18T09:02:36Z",
+  "approved_at": "2026-12-18T09:27:08Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2d41b50226b2edd0e2614b342cdb66b5d3f2c6ca9af4e426daf3a94b823213fb",
+  "spec_sha256": "83c79419e76a3399e2b17ea2aa45de84b9a39652c816a2f5cacc34bedde8fe53",
   "scope": [
+    "fixtures/precheck/golden/memo-full-settings.json",
+    "fixtures/precheck/golden/memo-text.json",
     "src/lib/precheck/memo/codeMemo.test.ts",
-    "src/lib/precheck/memo/engine.ts"
+    "src/lib/precheck/memo/engine.ts",
+    "src/lib/precheck/memo/procName.test.ts"
   ]
 }

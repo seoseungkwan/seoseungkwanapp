@@ -500,9 +500,24 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return text(renderer(template, values)).replace(/\[회차 확인\]\s*회차/g, '[회차 확인]').replace(/\s{2,}/g, ' ').trim()
   }
   /** {레벨}: 차트에 적힌 레벨 숫자만(척추 글자·좌우 없이) */
+  // 척추 부위마다 있는 레벨 숫자(경추 C8은 신경근, memo-code-text REQ-16404)
+  const LEVEL_MAX: Record<string, number> = { C: 8, T: 12, L: 5, S: 5 }
   function levelOf(procedure: unknown): string {
-    const match = normalizeLevelNotation(text(procedure)).match(/(?:^|[^A-Za-z0-9])(?:[CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/i)
-    return match ? match[1].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim() : ''
+    return levelMatch(procedure)?.level || ''
+  }
+  /** 레벨 묶음과 그 묶음이 차트 글에 적힌 모양(부위 글자 포함) */
+  function levelMatch(procedure: unknown): { level: string; raw: string } | null {
+    const found = normalizeLevelNotation(text(procedure)).matchAll(/(?:^|[^A-Za-z0-9])([CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/gi)
+    for (const match of found) {
+      const region = (match[1] || '').trim().charAt(0).toUpperCase()
+      // 부위 글자가 붙은 숫자는 그 부위 범위 안이어야 레벨이다. 밖이면 다음 묶음을 본다
+      const inRange = [...match[2].matchAll(/([CTLS])?[ \t]*(\d+)/gi)].every(([, letter, num]) => {
+        const max = LEVEL_MAX[(letter || region).toUpperCase()]
+        return !max || (Number(num) >= 1 && Number(num) <= max)
+      })
+      if (inRange) return { level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}` }
+    }
+    return null
   }
   /** {코드} {처방명}: 이 시술 줄의 보험 코드와 비트에 등록된 처방 이름 */
   function procedureCodeVars(p: unknown, qmap: QuantityMap | null | undefined, exactCode?: unknown) {
@@ -535,6 +550,23 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const values = { ...vars }
     const isCartilage = Object.hasOwn(values, '회차')
     const template = isCartilage ? text(template0) : withDrugSlot(text(template0))
+    // {시술}과 좌우 · 레벨 칸을 함께 쓰는 틀은 제 칸이 있는 좌우 · 레벨을 {시술}에서 뺀다(memo-code-text REQ-16403)
+    const sideSlot = /\{(?:좌우|영문방향|한글방향)\}/.test(template)
+    let sideOwn = false
+    if (!isCartilage && template.includes('{시술}') && (sideSlot || template.includes('{레벨}')) && text(values['시술']).trim()) {
+      let name = text(values['시술'])
+      const level = template.includes('{레벨}') ? levelMatch(procedure) : null
+      // 2회차처럼 숫자 뒤에 한글이 붙은 것은 레벨이 아니라 빼지 않는다
+      const at = level ? name.indexOf(level.raw) : -1
+      if (level && at >= 0 && !/^[가-힣]/.test(name.slice(at + level.raw.length))) name = name.slice(0, at) + ' ' + name.slice(at + level.raw.length)
+      if (sideSlot) name = name.replace(/(^|[^A-Za-z가-힣])(?:\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi, '$1 ')
+      if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
+      name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+      if (name) {
+        values['시술'] = name
+        sideOwn = sideSlot
+      }
+    }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {
       const found = procedureCodeVars(procedure, qmap, exactCode)
@@ -543,7 +575,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (isCartilage) return cartilageText(template, values, allMatches, renderer)
     if (allMatches.some((rule) => rule.procedureType === 'level' && rule.preserve && !rule.conflict)) {
       const sides = sideTokens(procedure)
-      values['좌우'] = template.includes('{시술}') ? '' : sides.length === 1 ? sides[0] : ''
+      values['좌우'] = template.includes('{시술}') && !sideOwn ? '' : sides.length === 1 ? sides[0] : ''
     }
     if (matches.length) {
       const others = segProcNames(text(procedure)).filter((name) => !matches.some((rule) => rule.names.some((alias) => alias.toUpperCase() === name.toUpperCase())))
