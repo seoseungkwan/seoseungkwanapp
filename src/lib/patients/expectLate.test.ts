@@ -47,7 +47,10 @@ describe('AC-15801 늦게 오신 분', () => {
       words: CHART_WORDS_DEFAULT,
       seen: laterSeen('2026-12', TODAY),
     }).days
+    // 진료만 본 날(3일 · 10일)도 다음 날짜 요일(spec fu-weekday)로 남고 late가 있다
     expect(days.map(({ day, late }) => [day, late])).toEqual([
+      ['2026-12-03', 0],
+      ['2026-12-10', 0],
       ['2026-12-17', 0],
       ['2026-12-24', 0],
     ])
@@ -78,7 +81,8 @@ describe('AC-15801 늦게 오신 분', () => {
   it('AC-15801.4 원장님마다의 수에도 늦게 오신 분이 있고, 더하면 위의 수와 같다', () => {
     const visits = visitsOf(NINTH).map((one) => ({ ...one, doctor: one.chart === '900002' ? 'D2' : 'D1' }))
     const day = novemberOf(visits, laterSeen('2026-11', TODAY)).find((one) => one.day === '2026-11-09')!
-    expect(day.by).toEqual({
+    // 다음 날짜 나눔(next)은 expectNext.test.ts가 본다
+    expect(Object.fromEntries(Object.entries(day.by!).map(([code, { next: _next, ...rest }]) => [code, rest]))).toEqual({
       D1: { visit: 2, inject: 1, therapy: 1, came: 1, missed: 2, late: 1 },
       D2: { visit: 1, inject: 0, therapy: 0, came: 0, missed: 1, late: 1 },
     })

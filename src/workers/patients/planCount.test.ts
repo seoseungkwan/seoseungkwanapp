@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import { addDays, diffDays } from '@/lib/analytics/dates'
 import { INJECTION_DEFAULTS } from '@/lib/patients/injections'
-import type { InjectionItem, InjectionsPlan, PatientsRange, PatientsWorkerMessage, RecallHistory } from '@/types/patients'
+import type { DayExpect, InjectionItem, InjectionsPlan, PatientsRange, PatientsWorkerMessage, RecallHistory } from '@/types/patients'
 import { createHandler } from './handler'
 import { expectPieces, FOLLOWUP_DAYS, followupPlan, MAX_PIECE_DAYS, PAST_FOLLOWUP, pastPiece } from './plan'
 
@@ -57,6 +57,9 @@ const shot = (over: Partial<InjectionItem> = {}): InjectionItem => ({
   ...over,
 })
 const settings = (...items: InjectionItem[]): InjectionsPlan => ({ ok: true, items })
+
+/** 오실 분이 있는 날만, 다음 날짜 나눔(next) 없이(spec fu-weekday는 expectNext.test.ts가 본다) */
+const counted = (days: readonly DayExpect[]) => days.filter((one) => one.visit + one.inject + one.therapy + one.due > 0).map(({ next: _next, ...rest }) => rest)
 
 function harness(patients: Patients = {}, shots: Shot[] = []) {
   const posted: PatientsWorkerMessage[] = []
@@ -583,11 +586,13 @@ describe('AC-14906 예정 인원 묻기', () => {
     await h.past(PAST_1)
     await h.past(PAST_2)
     const [december, november] = await h.count('2026-12', '2026-11')
-    expect(december.days).toEqual([
+    // 진료만 본 날 · 다음 날짜 나눔(next)은 expectNext.test.ts가 본다(spec fu-weekday)
+    expect(december.days.some((one) => one.next !== undefined)).toBe(true)
+    expect(counted(december.days)).toEqual([
       { day: '2026-12-03', visit: 1, inject: 0, therapy: 0, due: 0, came: 0, missed: 1, late: 0 },
       { day: '2026-12-15', visit: 1, inject: 2, therapy: 0, due: 0, came: 0, missed: 0, late: 0 },
     ])
-    expect(november.days).toEqual([{ day: '2026-11-09', visit: 0, inject: 1, therapy: 0, due: 0, came: 1, missed: 0, late: 0 }])
+    expect(counted(november.days)).toEqual([{ day: '2026-11-09', visit: 0, inject: 1, therapy: 0, due: 0, came: 1, missed: 0, late: 0 }])
     expect(new Set(h.listed({ from: '2026-12-15', to: '2026-12-15' }).rows.map((row) => row.chart)).size).toBe(3)
   })
 
@@ -624,9 +629,9 @@ describe('AC-14906 예정 인원 묻기', () => {
   it('AC-14902.2 AC-14906.3 정한 이름의 주사로 세고, 새 읽기에서 바뀐 이름이 바로 쓰인다', async () => {
     const h = harness({ '900001': [['2026-12-08', '1주뒤 콘쥬란']] })
     await h.open()
-    expect((await h.count('2026-12'))[0].days).toMatchObject([{ day: '2026-12-15', visit: 1, inject: 0 }])
+    expect(counted((await h.count('2026-12'))[0].days)).toMatchObject([{ day: '2026-12-15', visit: 1, inject: 0 }])
     await h.open({ injections: settings(shot()) })
-    expect((await h.count('2026-12'))[0].days).toMatchObject([{ day: '2026-12-15', visit: 0, inject: 1 }])
+    expect(counted((await h.count('2026-12'))[0].days)).toMatchObject([{ day: '2026-12-15', visit: 0, inject: 1 }])
   })
 
   it('AC-14906.5 F/U 조각을 못 읽었으면 그 조각도 모자란 것으로 알리고, 읽으면 센다', async () => {
@@ -661,7 +666,7 @@ describe('AC-14906 예정 인원 묻기', () => {
     await h.count('2026-12', '2026-11', '2027-01')
     const answers = [...h.all('expected'), ...h.all('past')]
     const allowed = /^(?:expected|past|req-\d+|\d{4}-\d{2}(?:-\d{2})?)$/
-    const keys = new Set(['type', 'ask', 'ok', 'id', 'today', 'months', 'month', 'days', 'day', 'visit', 'inject', 'therapy', 'due', 'came', 'missed', 'late', 'need', 'from', 'to'])
+    const keys = new Set(['type', 'ask', 'ok', 'id', 'today', 'months', 'month', 'days', 'day', 'visit', 'inject', 'therapy', 'due', 'came', 'missed', 'late', 'next', 'seen', 'got', 'gap', 'need', 'from', 'to'])
     const walk = (value: unknown) => {
       if (typeof value === 'string') expect(value).toMatch(allowed)
       else if (Array.isArray(value)) value.forEach(walk)

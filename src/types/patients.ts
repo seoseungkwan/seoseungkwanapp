@@ -333,7 +333,11 @@ export type DayExpect = {
   late?: number
   /** 예정을 적은 원장님 코드마다의 수(빈 글은 모름). 더하면 위의 수와 같다. 원장님을 모르는 기록이면 없다(spec fu-doctor AC-15702.3) */
   by?: Record<string, DoctorExpect>
+  /** 그날 진료 본 분의 다음 날짜 나눔(spec fu-weekday). 그 달을 늦게 오셨는지까지 셌을 때만, 진료 본 분이 있는 날에만 있다 */
+  next?: NextSpread
 }
+/** 진료 본 분 · 다음 날짜 받은 분 · 다음 날짜 요일마다(7칸, 월 → 일) · 며칠 뒤마다(6칸: 1~6 · 7 · 8~13 · 14 · 15~28 · 29일부터) 수 */
+export type NextSpread = { seen: number; got: number; to: number[]; gap: number[] }
 export type DoctorExpect = Omit<DayExpect, 'day' | 'due' | 'by'>
 export type MonthExpect = { month: string /* YYYY-MM */; days: DayExpect[] }
 // 예정 인원의 이름 명단 한 줄(spec fu-missed REQ-15502). 화면 메모리에만 있다

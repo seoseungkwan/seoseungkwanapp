@@ -72,7 +72,8 @@ describe('AC-15801 일꾼: 늦게 오신 분', () => {
     for (const range of counted.need) await h.past(range)
     const settled = h.asked('2026-08')
     expect(settled.need).toEqual([])
-    expect(settled.months[0]!.days.find(({ day }) => day === '2026-08-10')).toEqual({ ...tenth, late: 1 })
+    const { next: _next, ...settledTenth } = settled.months[0]!.days.find(({ day }) => day === '2026-08-10')!
+    expect(settledTenth).toEqual({ ...tenth, late: 1 })
     expect(settled.months[0]!.days.every((one) => one.late !== undefined)).toBe(true)
   })
 
