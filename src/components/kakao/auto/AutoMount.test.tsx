@@ -158,7 +158,8 @@ describe('KakaoAuto', () => {
     const [worker] = FakeWorker.made
     expect(String(worker!.url)).toMatch(/\/src\/workers\/kakao\.worker\.ts(\?|$)/)
     expect(worker!.options).toEqual({ type: 'module' })
-    expect(sink.connectScreenBridge).toHaveBeenCalledExactlyOnceWith({ runtime, worker, allowPrompt: false })
+    // 뒤에서 도는 일이라 '다른 창'이면 다시 붙지 않는다(specs/bridge-busy AC-16102.3)
+    expect(sink.connectScreenBridge).toHaveBeenCalledExactlyOnceWith({ runtime, worker, allowPrompt: false, retryBusy: false })
     expect(worker!.got).toEqual([
       { type: 'kakao', ticket: 1, do: 'status', targets: { id: 's1' } },
       { type: 'kakao', ticket: 2, do: 'send', targets: { id: 's2' } },

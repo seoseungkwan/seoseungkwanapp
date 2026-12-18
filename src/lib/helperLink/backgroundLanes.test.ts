@@ -18,6 +18,8 @@ describe('AC-16102.3 뒤에서 도는 일의 통로', () => {
     const text = readFileSync(join(ROOT, file), 'utf8')
     const calls = [...text.matchAll(/openHelper\(\{([^}]*)\}\)/g)].map((m) => m[1])
     expect(calls.length, file).toBeGreaterThan(0)
+    // openHelper(opts) · 인자 안에 }가 든 부름처럼 위 모양에 안 맞는 부름이 조용히 빠지지 않게, 부름 수 전부와 견준다
+    expect(calls.length, file).toBe(text.match(/\bopenHelper\(/g)?.length ?? 0)
     for (const args of calls) expect(args, file).toMatch(/\bretryBusy:\s*false\b/)
   })
 })

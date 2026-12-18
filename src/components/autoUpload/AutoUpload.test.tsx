@@ -344,7 +344,7 @@ describe('AC-10804.5 확장 없이 바로 잇기', () => {
       await untilReport()
       expect(connectScreenBridge).toHaveBeenCalledTimes(1)
       expect(connectScreenBridge.mock.calls[0]).toEqual([
-        { runtime: undefined, worker: createStatsWorker.mock.results[0].value, direct: 'granted', allowPrompt: false },
+        { runtime: undefined, worker: createStatsWorker.mock.results[0].value, direct: 'granted', allowPrompt: false, retryBusy: false },
       ])
       expect(loopback.request).not.toHaveBeenCalled()
     } finally {
@@ -380,7 +380,10 @@ describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길', () => {
     expect(tablesTouched()).toEqual(expect.arrayContaining(['stats_months.upsert', 'stats_days.upsert', 'stats_coverage.insert']))
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
     expect(createStatsWorker).toHaveBeenCalledTimes(1)
-    expect(connectScreenBridge.mock.calls[0]).toEqual([{ runtime: {}, worker: createStatsWorker.mock.results[0].value, allowPrompt: false }])
+    // 뒤에서 도는 일이라 '다른 창'이면 다시 붙지 않는다(specs/bridge-busy AC-16102.3)
+    expect(connectScreenBridge.mock.calls[0]).toEqual([
+      { runtime: {}, worker: createStatsWorker.mock.results[0].value, allowPrompt: false, retryBusy: false },
+    ])
     // 받은 요양기관번호는 어디로도 보내지 않는다(표시만)
     expect(JSON.stringify(world.sent)).not.toContain('19990001')
   })

@@ -123,7 +123,8 @@ describe('RevisitAuto 부품 (AC-9710.1 · AC-9710.6)', () => {
     // 시험 도구(Vite)는 Worker 주소 뒤에 ?worker_file…을 붙인다
     expect(FakeWorker.made[0].url).toMatch(/\/src\/workers\/revisit\.worker\.ts(\?|$)/)
     expect(FakeWorker.made[0].options).toEqual({ type: 'module' })
-    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime, worker: FakeWorker.made[0], allowPrompt: false })
+    // 뒤에서 도는 일이라 '다른 창'이면 다시 붙지 않는다(specs/bridge-busy AC-16102.3)
+    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime, worker: FakeWorker.made[0], allowPrompt: false, retryBusy: false })
     expect(storage.claimRevisitRun).not.toHaveBeenCalled()
     expect(FakeWorker.made[0].terminate).toHaveBeenCalled()
     expect(container.innerHTML).toBe('')
@@ -178,7 +179,13 @@ describe('RevisitAuto 부품 (AC-9710.1 · AC-9710.6)', () => {
       await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS))
       expect(storage.loadRevisitPlan).toHaveBeenCalledTimes(1)
       expect(FakeWorker.made).toHaveLength(1)
-      expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined, worker: FakeWorker.made[0], direct: 'granted', allowPrompt: false })
+      expect(sink.connectScreenBridge).toHaveBeenCalledWith({
+        runtime: undefined,
+        worker: FakeWorker.made[0],
+        direct: 'granted',
+        allowPrompt: false,
+        retryBusy: false,
+      })
       expect(loopback.request).not.toHaveBeenCalled()
     } finally {
       loopback.restore()
