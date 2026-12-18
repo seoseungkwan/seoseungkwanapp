@@ -347,10 +347,16 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     names.some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?![A-Z0-9가-힣])[ \\t]+(?:${SIDE_WORD}[ \\t]+)?(?:[CTLS][ \\t]*)?\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*(?:[ \\t]*(?:levels?|레벨))?${LEVEL_NOTATION_SUFFIX}`, 'i').test(text(value)))
   const hasNumericProcedure = (value: unknown) => procedureNames().some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?=$|[^A-Z0-9가-힣])`, 'i').test(text(value)))
 
-  /** 레벨 · 좌우를 이름 앞에 적은 레벨 시술(`Rt L5 SNRB`, memo-code-text AC-16402.1). 레벨은 C · T · L · S 글자로 시작한다 */
-  const hasLevelsBefore = (value: unknown, names: string[]) =>
-    names.some((name) => compiled(`(^|[^A-Z0-9가-힣])(?:${SIDE_WORD}[ \\t]+)?[CTLS][ \\t]*\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*[ \\t]+(?:${SIDE_WORD}[ \\t]+)?${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').test(text(value)))
-
+  /** 레벨 · 좌우를 이름 앞에 적은 레벨 시술(`Rt L5 SNRB`, memo-code-text AC-16402.1). 레벨은 C · T · L · S 글자로 시작하고, 레벨 바로 앞이 다른 시술 이름이면 그 시술의 레벨이라 보지 않는다(AC-16402.2) */
+  const hasLevelsBefore = (value: unknown, names: string[]) => {
+    const raw = text(value)
+    return names.some((name) => {
+      const found = compiled(`(^|[^A-Z0-9가-힣])(?:${SIDE_WORD}[ \\t]+)?[CTLS][ \\t]*\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*[ \\t]+(?:${SIDE_WORD}[ \\t]+)?${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').exec(raw)
+      if (!found) return false
+      const before = raw.slice(0, found.index + found[1].length).trim().split(/[\s,/]+/).pop() || ''
+      return !before || !(segProcNames(before).length || procedureNames().some((proc) => proc.toUpperCase() === before.toUpperCase()))
+    })
+  }
   function filterByRx(value: string, names: Set<string>): string {
     const filtered = filterByRxOriginal(value, names)
     if (filtered) return filtered
@@ -709,18 +715,26 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (qmap.__nmSideRows && qmap.__nmSideRows.length) return qmap.__nmSideRows.map((r) => r.code)
     return Object.keys(CODEMAP).filter((c) => CODEMAP[c] && Object.hasOwn(qmap, String(CODEMAP[c].n || '').trim().toUpperCase()))
   }
-  /** 시술 코드의 코드별 메모 문구(memo-code-text AC-16401.2·4): 처방한 시술 코드 가운데 문구가 있고 메모 이름이 시술 글에 든 코드의 문구 */
-  function codeMemoFrame(p: unknown, qmap: QuantityMap | null | undefined): string | undefined {
+  /** 시술 코드의 코드별 메모 문구(memo-code-text AC-16401.2·4): 처방한 시술 코드 가운데 {시술}이 든 문구가 있고 메모 이름이 시술 글에 든 코드. {시술}이 없는 문구는 지금처럼 따로 한 줄이다 */
+  function codeMemoOf(p: unknown, qmap: QuantityMap | null | undefined): { code: string; row: MemoCode } | undefined {
     const up = String(p || '').toUpperCase()
     for (const code of prescribedProcs(qmap)) {
       const row = hasCode(code) ? CODEMAP[code] : null
-      if (row && row.k === 'proc' && text(row.memo).trim() && procNamed(row.n, up)) return text(row.memo)
+      if (row && row.k === 'proc' && /\{시술\}/.test(text(row.memo)) && procNamed(row.n, up)) return { code, row }
     }
     return undefined
   }
+  /** 코드 문구를 틀로 쓰는 줄의 코드 몫 칸(표기 · 투여량)을 채우고, 그 코드는 따로 줄을 내지 않게 적어 둔다(memo-code-text AC-16401.2) */
+  function codeMemoVars(p: unknown, qmap: QuantityMap | null | undefined): Record<string, unknown> {
+    const own = codeMemoOf(p, qmap)
+    if (!own) return {}
+    memoFramed.add(upper(own.code))
+    const qty = qmap?.[text(own.row.n).trim().toUpperCase()]
+    return { 표기: own.row.n || '', 투여량: qty ?? '' }
+  }
   function tplForProc(p: unknown, rg: string | null | undefined, qmap: QuantityMap | null | undefined): string | undefined {
-    const own = codeMemoFrame(p, qmap)
-    if (own !== undefined) return own
+    const own = codeMemoOf(p, qmap)
+    if (own) return text(own.row.memo)
     const upperP = String(p || '').toUpperCase()
     const byP = TPL.byProc || {}
     for (const [, row] of entries) {
@@ -1582,6 +1596,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
    * 코드별 메모 줄(시술 아닌 코드)은 꼬리표만 있다. 연골주사 줄은 따로 적는다(연골주사약만 그 줄에 놓인다)
    */
   let procOut = new Set<string>()
+  /** 이번 글에서 코드 문구를 시술 줄 틀로 쓴 코드(memo-code-text) */
+  let memoFramed = new Set<string>()
   let lineTags = new Map<string, Set<string>>()
   let cartilageOut = new Set<string>()
   /**
@@ -1727,7 +1743,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       영상: '',
     }
     const mains = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty).map(({ t: p, cartilage, fill: filled, parts }) => ({
-      line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, 시술: p }, m.rxQty),
+      line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
       codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
       cartilage,
       filled,
@@ -1828,12 +1844,6 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return [...cartilageLine(v, false).map((line) => procLine(line, IA_TAGS, true)), ...araEtcLine(v).map((line) => procLine(line, IA_TAGS))]
   }
 
-  /** 차트 시술 줄(연골주사 · 처방만인 묶음 제외)에 메모 이름 name이 있는가 */
-  function chartNamed(v: MemoVisit, name: unknown): boolean {
-    const has = (m: MemoParts): boolean => (m.sub ? m.sub.some(has) : !m.rxOnly && (m.procList || []).some((t) => procNamed(name, String(t).toUpperCase())))
-    return (v.memos || []).some(has)
-  }
-
   function noteLines(v: MemoVisit): string[] {
     const araVisit = iaKind(v) === 'ara'
     const seen = new Set<string>()
@@ -1844,8 +1854,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const C = upper(code)
       if (araVisit && C === 'KK090') return
       if (o.k === 'proc' && (v.rxAdd || []).some((a) => upper(a.code) === C)) return
-      // 차트 시술 줄이 이 코드 문구를 틀로 썼으면 따로 줄을 내지 않는다(memo-code-text AC-16401.2)
-      if (o.k === 'proc' && chartNamed(v, o.n)) return
+      // 시술 줄이 이 코드 문구를 틀로 썼으면 따로 줄을 내지 않는다(memo-code-text AC-16401.2)
+      if (o.k === 'proc' && memoFramed.has(C)) return
       const needSite = /\{부위\}/.test(o.memo)
       const needFx = /\{골절\}/.test(o.memo)
       const site = needSite ? pickSites(v, { code: C, words: C === 'C8140010' ? ASPIRATION_WORD : null, prefer: null, dx: null, only: null, finger: false, bare: o.k === 'proc' && stripsSiteSide(o.n, v.rxQty, code, false) }, qty) : null
@@ -2225,6 +2235,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
 
   function fullTextBody(v: MemoVisit): string {
     procOut = new Set()
+    memoFramed = new Set()
     lineTags = new Map()
     cartilageOut = new Set()
     placedDrugs = new Set()
