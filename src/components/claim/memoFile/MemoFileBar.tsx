@@ -21,8 +21,8 @@ type Open =
   | { kind: 'same'; fileName: string }
 
 const OK_BAND = 'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-positive-soft px-4 py-3 text-small text-ink'
-const NOTE = 'rounded-control bg-canvas px-3 py-2.5 text-small text-ink-2'
-const WARN_NOTE = 'rounded-control bg-warning-soft px-3 py-2.5 text-small text-ink-2'
+const NOTE = 'rounded-control bg-canvas px-3 py-2 text-small text-ink-2'
+const WARN_NOTE = 'rounded-control bg-warning-soft px-3 py-2 text-small text-ink-2'
 
 /** 지금 저장된 병원 문구. 줄이 없으면 새 병원 시작값, 줄이 있는데 검사에 걸리면(망가진 줄) 던진다: 그 위에 쓰면 학습 쪽이 사라진다(설정 › 병원 문구와 같음) */
 async function currentSettings(): Promise<{ phrases: Phrases; dxLinks: unknown[] }> {
@@ -148,7 +148,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
                   </h2>
                   <p className="text-small text-muted">아래 칸이 바뀌어요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p>
                 </header>
-                <div className="flex min-h-0 flex-col gap-3.5 overflow-auto px-6 py-4">
+                <div className="flex min-h-0 flex-col gap-3 overflow-auto px-6 py-4">
                   <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-1.5 text-body">
                     <dt className="text-muted">파일</dt>
                     <dd className="break-all">{open.fileName}</dd>
@@ -189,7 +189,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
                   <p className={WARN_NOTE}>되돌리려면 저장하기 전에 [지금 설정 받기]로 지금 설정을 파일로 받아 두세요. 그 파일을 다시 올리면 지금 모양으로 돌아가요.</p>
                   {open.failed && <ErrorCard code="E-SETTINGS-FAILED" />}
                 </div>
-                <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-6 py-3.5">
+                <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-6 py-3">
                   <button type="button" className={ds.button.ghost} onClick={() => void download()}>
                     지금 설정 받기
                   </button>
@@ -212,7 +212,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
                   </h2>
                   <p className="text-small text-muted">아래 칸을 고친 파일을 다시 올려 주세요. 지금 설정은 바뀌지 않았어요.</p>
                 </header>
-                <div className="flex min-h-0 flex-col gap-3.5 overflow-auto px-6 py-4">
+                <div className="flex min-h-0 flex-col gap-3 overflow-auto px-6 py-4">
                   <dl className="grid grid-cols-[120px_1fr] gap-x-3 text-body">
                     <dt className="text-muted">파일</dt>
                     <dd className="break-all">{open.fileName}</dd>
@@ -227,7 +227,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
                   </ul>
                   <p className={NOTE}>메모 설정 파일은 &apos;청구메모 설정 만들기&apos; 파일에서 [JSON 파일 받기]로 받은 파일이나, 여기 [지금 설정 받기]로 받은 파일이에요.</p>
                 </div>
-                <footer className="flex shrink-0 justify-end gap-2 border-t border-line px-6 py-3.5">
+                <footer className="flex shrink-0 justify-end gap-2 border-t border-line px-6 py-3">
                   <button type="button" className={ds.button.secondary} onClick={close}>
                     닫기
                   </button>
@@ -251,7 +251,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
                     <dd className="break-all">{open.fileName}</dd>
                   </dl>
                 </div>
-                <footer className="flex shrink-0 justify-end border-t border-line px-6 py-3.5">
+                <footer className="flex shrink-0 justify-end border-t border-line px-6 py-3">
                   <button type="button" className={ds.button.primary} onClick={close}>
                     닫기
                   </button>
