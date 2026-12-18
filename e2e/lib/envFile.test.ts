@@ -248,7 +248,8 @@ describe('writePrivateFile', () => {
     const path = join(dir, '.env.local')
     writePrivateFile(path, "A='1'\n")
     expect(readFileSync(path, 'utf8')).toBe("A='1'\n")
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    // 윈도우에는 600 · 644 같은 파일 권한이 없다(늘 666 · 444로 읽힘). 권한 줄만 그 밖의 PC에서 본다(AC-16001.3)
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
     expect(readdirSync(dir)).toEqual(['.env.local'])
   })
 
@@ -259,7 +260,8 @@ describe('writePrivateFile', () => {
     chmodSync(path, 0o644)
     writePrivateFile(path, "NEW='2'\n")
     expect(readFileSync(path, 'utf8')).toBe("NEW='2'\n")
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    // 윈도우에는 600 · 644 같은 파일 권한이 없다(늘 666 · 444로 읽힘). 권한 줄만 그 밖의 PC에서 본다(AC-16001.3)
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
     expect(readdirSync(dir)).toEqual(['.env.local'])
   })
 

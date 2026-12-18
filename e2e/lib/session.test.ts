@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { inspect } from 'node:util'
 import { createServerClient } from '@supabase/ssr'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -402,7 +403,9 @@ describe('accountProblem (AC-003.4)', () => {
 })
 
 describe('앱 코드에 시험용 로그인 길 없음 (AC-003.5)', () => {
-  const SRC = new URL('../../src', import.meta.url).pathname
+  // 윈도우에서도 읽히게: URL을 파일 경로로 바꾸고(한글 폴더 · 드라이브 글자), 보여 주고 견주는 경로는 / 로 맞춘다(AC-16001.1)
+  const SRC = fileURLToPath(new URL('../../src', import.meta.url))
+  const rel = (f: string) => relative(SRC, f).split(sep).join('/')
 
   function filesUnder(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {
@@ -413,6 +416,15 @@ describe('앱 코드에 시험용 로그인 길 없음 (AC-003.5)', () => {
 
   const files = filesUnder(SRC)
 
+  // 예외 하나(ADR-036, AC-16001.2): 고시·공지 모으기 계정의 비밀번호 로그인. 서버 전용 · CRON_SECRET 경로에서만 · 메일과 비밀번호는
+  // 서버 환경 변수에만 있는 권한 좁은 진짜 계정이라 시험용 길이 아니다. 이 두 파일의 signInWithPassword 글자만 빼고, 그 밖(E2E_ · 다른 로그인)은 그대로 잡는다
+  const COLLECTOR_LOGIN = 'app/api/ai/notices/collectStore.ts'
+  const PASSWORD_LOGIN_OK = [COLLECTOR_LOGIN, 'app/api/ai/notices/collectStore.test.ts']
+  const textOf = (f: string) => {
+    const text = readFileSync(f, 'utf8')
+    return PASSWORD_LOGIN_OK.includes(rel(f)) ? text.replaceAll('signInWithPassword', '') : text
+  }
+
   it('AC-003.5: src/ 파일을 실제로 읽는다', () => {
     expect(files.length).toBeGreaterThan(50)
     expect(files.some((f) => f.endsWith('LoginCard.tsx'))).toBe(true)
@@ -420,17 +432,27 @@ describe('앱 코드에 시험용 로그인 길 없음 (AC-003.5)', () => {
 
   it('AC-003.5: src/ 어디에도 signInWithPassword·E2E_가 없다', () => {
     const found = files.filter((f) => {
-      const text = readFileSync(f, 'utf8')
+      const text = textOf(f)
       return text.includes('signInWithPassword') || text.includes('E2E_')
     })
-    expect(found.map((f) => relative(SRC, f))).toEqual([])
+    expect(found.map(rel)).toEqual([])
   })
 
   it('AC-003.5: 로그인은 구글 OAuth뿐 — 다른 로그인·가입 호출과 시험용 로그인 경로가 없다', () => {
     const OTHER_SIGN_IN = /\b(signInWith(?!OAuth\b)\w+|signInAnonymously|signUp|verifyOtp)\b/
-    const found = files.filter((f) => OTHER_SIGN_IN.test(readFileSync(f, 'utf8')))
-    expect(found.map((f) => relative(SRC, f))).toEqual([])
-    const testRoutes = files.map((f) => relative(SRC, f)).filter((p) => /(^|\/)(e2e|test-?login|dev-?login)/i.test(p))
+    const found = files.filter((f) => OTHER_SIGN_IN.test(textOf(f)))
+    expect(found.map(rel)).toEqual([])
+    const testRoutes = files.map(rel).filter((p) => /(^|\/)(e2e|test-?login|dev-?login)/i.test(p))
     expect(testRoutes).toEqual([])
+  })
+
+  it('AC-16001.2: 예외는 ADR-036 모으기 계정 하나뿐 — 서버 전용 파일에서 환경 변수 계정으로 한 번만 로그인한다', () => {
+    const body = readFileSync(join(SRC, COLLECTOR_LOGIN), 'utf8')
+    expect(body.startsWith("import 'server-only'"), '서버 전용').toBe(true)
+    expect(body.split('signInWithPassword').length - 1, '로그인은 한 번').toBe(1)
+    expect(body).toContain('process.env.NOTICES_COLLECTOR_EMAIL')
+    expect(body).toContain('process.env.NOTICES_COLLECTOR_PASSWORD')
+    expect(body).toMatch(/signInWithPassword\(\{ email, password \}\)/)
+    expect(body).not.toContain('E2E_')
   })
 })
