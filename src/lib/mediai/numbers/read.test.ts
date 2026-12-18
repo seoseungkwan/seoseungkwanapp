@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { isHello, readNumbers } from './read'
+import { isHello, readNumbers, WHATS } from './read'
 import type { AskHospital, Metric, Why } from './types'
 
 // 질문 읽기(spec mediai-numbers REQ-13401). 병원 이름은 모두 지어낸 것이다. 오늘은 2026-12-13 일요일
@@ -711,5 +711,26 @@ describe('AC-13501.8: 질문 앞의 인사는 건너뛴다', () => {
     expect(slow).toEqual([])
     expect(isHello(`안녕하세요${'~ '.repeat(150)}`)).toBe(true)
     expect(isHello('안녕 ㅋㅋ 하이!')).toBe(true)
+  })
+})
+
+// 대화로 짧게 물은 일상 말도 내원 · 매출을 묻는 글이다(spec mediai-chat AC-13903.1). 원장 · 관리자 모두 자기 병원 숫자다
+describe('AC-13903.1: 일상 말로 물은 내원 · 매출', () => {
+  it.each<[string, Metric[], string]>([
+    ['어제 사람 많았어?', ['visits'], '2026-12-12'],
+    ['어제 손님 많았나', ['visits'], '2026-12-12'],
+    ['오늘 몇명 왔어', ['visits'], '2026-12-13'],
+    ['어제 매출 얼마 찍혔어', ['revenue'], '2026-12-12'],
+  ])('AC-13903.1: %s', (text, metrics, day) => {
+    expect(owner(text)).toEqual(ask([MINE], metrics, day))
+    expect(admin(text)).toEqual(ask([A], metrics, day))
+  })
+  it('AC-13903.1: 숫자 말 목록을 내보내고, 사람 · 손님은 많았는지 물을 때만 내원이다', () => {
+    const metricsOf = (text: string) => WHATS.filter(([, words]) => text.replace(words, '') !== text).flatMap(([metrics]) => metrics)
+    expect(metricsOf('사람 많았어')).toEqual(['visits'])
+    expect(metricsOf('손님들 많았나')).toEqual(['visits'])
+    expect(metricsOf('어제 신환')).toEqual(['new'])
+    expect(metricsOf('사람')).toEqual([])
+    expect(owner('사람 많았어?')).toBeNull()
   })
 })

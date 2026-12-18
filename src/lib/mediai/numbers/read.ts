@@ -51,14 +51,16 @@ export const fixTypos = (question: string) =>
 
 const PEOPLE = '환자(?:분들?|들|\\s분들?(?=[\\s이은]))?'
 const what = (words: string) => new RegExp(`(?:${words})(?:\\s?${PEOPLE})?`, 'g')
-/** 긴 말부터. 뒤에 붙은 '환자'는 그 말의 일부다(신환 환자) */
-const WHATS: [Metric[], RegExp][] = [
+/** 숫자 말 목록. 긴 말부터. 뒤에 붙은 '환자'는 그 말의 일부다(신환 환자). 대화 잇기(mediai-chat)도 쓴다 */
+export const WHATS: [Metric[], RegExp][] = [
   [['first90'], what('90\\s?일\\s?초진')],
   [['new'], what('(?:신규|새|(?:새로|처음)\\s?온)\\s?환자|신환|신규(?=\\s?몇)')],
   [['new', 'first90'], what('초진')],
   [['returning'], what('재진')],
   [['revenue'], /총?\s?매출액?|총\s?진료비|수입|벌었/g],
   [['visits'], new RegExp(`(?:(?:내원|방문|접수|진료)\\s?)?${PEOPLE}|(?:내원|방문)(?:객|자(?!료|동|리))|(?:내원|방문|접수)(?!\\s?(?:했|하셨|한|하신|됐|된))`, 'g')],
+  // '어제 사람 많았어' · '손님 많았나'는 내원을 묻는 말이다(spec mediai-chat AC-13903.1). 그 밖의 사람 · 손님은 군말이다
+  [['visits'], /(?:사람|손님)들?(?:이|은|도)?(?=\s?많았)/g],
 ]
 const ORDER: Metric[] = ['visits', 'new', 'first90', 'returning', 'revenue']
 /** '내원했어' · '진료 본'은 무엇이 아니라 움직임 말이다 */
