@@ -18,7 +18,11 @@ import type { LearnRule, LineFact, MemoCode, MemoVisit, PhraseDiff, Phrases } fr
 // ── 붙인 글 다듬기 ─────────────
 
 /** 예시 하나: 차트 글(그대로 붙인 글) · 처방(붙인 처방 목록이나 '코드 수량' 줄) · 그 진료에 실제로 쓴 청구메모 */
-export type Example = { chart: string; rx: string; memo: string }
+/**
+ * 예시 하나: 차트 글 · 처방 · 원하는 메모. pin은 그 예시의 시술 문장(틀)을 넣을 곳이다 —
+ * 없으면 공통 칸(Central · Peripheral 등) 가운데 맞는 곳, 'region'이면 그 예시 시술 부위의 부위별 문구(TPL.byRegion), 'code'면 그 예시 시술 코드의 코드별 메모 문구(CODEMAP memo)
+ */
+export type Example = { chart: string; rx: string; memo: string; pin?: 'region' | 'code' }
 
 /** 차트 글: 줄마다 탭 · 여러 빈칸 · 전각 빈칸을 한 칸으로, 앞뒤 빈칸을 떼고 빈 줄은 뺀다 */
 export function cleanChart(text: string): string {
@@ -436,12 +440,13 @@ function bareOf(phrases: Phrases, part = '{시술}'): Phrases {
 /**
  * '{시술}' 대신 대 볼 시술 조각: 차트 줄을 그대로 옮기지 않고 이름 · 좌우 · 레벨을 엔진 칸으로 다시 엮는다
  * (예 차트 'MBB L 3,4,5 both' → '{부위}-{처방명} {영문방향} {레벨}' = 'L-MBB both 3,4,5'). '{시술}'은 차트 줄의 딴 낱말까지 옮기므로 이 조각을 먼저 대 본다.
- * 엔진은 {시술}과 좌우 · 레벨 칸을 함께 쓰면 제 칸이 있는 좌우 · 레벨(과 {부위}가 있으면 앞 'L-')을 {시술}에서 빼므로 '{부위}-{시술} …'도 대 본다(처방명 조각 뒤)
+ * 엔진은 {시술}과 좌우 · 레벨 칸을 함께 쓰면 제 칸이 있는 좌우 · 레벨(과 {부위}가 있으면 앞 'L-')을 {시술}에서 빼므로 '{부위}-{시술} …'도 대 본다(처방명 조각 뒤).
+ * 부위를 앞에 붙인 조각을 먼저 대 본다(같은 결과면 부위 글자 'L'을 틀에 굳히지 않고 {부위} 칸으로). 좌우는 영어 · 한글 · 차트 낱말 그대로({좌우}) 세 가지
  */
 const PART_BUILDS: readonly string[] = (() => {
   const out: string[] = []
-  for (const name of ['{부위}-{처방명}', '{처방명}', '{부위}-{시술}', '{시술}'])
-    for (const side of ['{영문방향}', '{한글방향}'])
+  for (const name of ['{부위}-{처방명}', '{부위} {처방명}', '{처방명}', '{부위}-{시술}', '{부위} {시술}', '{시술}'])
+    for (const side of ['{영문방향}', '{한글방향}', '{좌우}'])
       for (const level of ['{레벨}', '{부위}{레벨}'])
         for (const order of [
           [name, side, level],
@@ -525,6 +530,42 @@ const withName =
   (base: Phrases): Phrases | null =>
     Object.hasOwn(base.CODEMAP ?? {}, code) ? setAt(base, ['CODEMAP', code, 'n'], word) : null
 
+/** 지금 설정으로 그린 예시에서 시술 코드 줄의 부위 키(엔진 lineFacts, 예 'lumbar'). 시술 줄이 없으면 그린 줄 모두의 부위 */
+function regionsOfDrawn(phrases: Phrases, drawn: Drawn): string[] {
+  const codemap = phrases.CODEMAP ?? {}
+  const proc = (code: string) => Object.entries(codemap).some(([key, row]) => key.toUpperCase() === code.toUpperCase() && row.k === 'proc')
+  const own = drawn.facts.filter((fact) => fact.codes.some(proc)).flatMap((fact) => fact.regions)
+  return [...new Set(own.length ? own : drawn.facts.flatMap((fact) => fact.regions))]
+}
+/**
+ * 예시 시술 부위: 지금 설정으로 그린 줄에서, 못 읽으면(사전 이름이 차트 낱말과 달라 시술 줄을 못 알아봄, 예 'SNRB(root)')
+ * 이름 후보(nameFixes)를 넣고 그린 줄에서 읽는다
+ */
+function regionsOfExample(phrases: Phrases, example: Example, n: number, drawn: Drawn): string[] {
+  const first = regionsOfDrawn(phrases, drawn)
+  if (first.length) return first
+  for (const fix of nameFixes(phrases, example, drawn.visit.rx.map((line) => line.code))) {
+    const named = withName(fix)(phrases)
+    if (!named) continue
+    try {
+      const found = regionsOfDrawn(named, drawer(named)(example, n))
+      if (found.length) return found
+    } catch {
+      continue
+    }
+  }
+  return []
+}
+/** 예시 시술의 부위 키(화면 '이 부위에 고정'의 부위). 틀린 설정 · 그릴 수 없으면 빈 목록 */
+export function exampleRegions(phrases: Phrases, example: Example): string[] {
+  if (!validatePhrases(phrases).ok) return []
+  try {
+    return regionsOfExample(phrases, example, 0, drawer(phrases)(example, 0))
+  } catch {
+    return []
+  }
+}
+
 function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Drawn, today: string | undefined): Step[] {
   const steps: Step[] = []
   const words = slotWords(phrases)
@@ -556,6 +597,9 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
   // 예시마다 한 걸음 거리가 같아야 앞 예시가 먼저 맞는다, AC-16502.2)
   const fixes = nameFixes(phrases, example, rxCodes)
   const wantedKey = memoKey(example.memo)
+  // 부위 고정인데 부위를 못 읽으면 고정 없이 맞춘다(화면이 '부위를 못 읽어 고정 없이 맞춰요'로 알린다)
+  const pinRegions = example.pin === 'region' ? regionsOfExample(phrases, example, n, drawn) : []
+  const pin = example.pin === 'region' && !pinRegions.length ? undefined : example.pin
   const bodiesOf = (from: Phrases, part: string): string[] => {
     try {
       return memoKey(drawer(bareOf(from, part))(example, n).text).split('\n')
@@ -577,20 +621,35 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
         bodies.filter((body) => body.length >= 2 && !HOLE.test(body)),
         part,
       )) {
-      const targets: [string[], string][] = [
-        ...FRAME_KEYS.map((key): [string[], string] => [['TPL', key], fieldPath('TPL', key)]),
-        ...[...byProcPaths].map((text): [string[], string] => {
-          const segments = JSON.parse(text) as string[]
-          return [segments, fieldPath(...segments)]
-        }),
-        ...(part === '{시술}' ? procCodes.map((code): [string[], string] => [['CODEMAP', code, 'memo'], fieldPath('CODEMAP', code, 'memo')]) : []),
-      ]
-      for (const [segments, path] of targets) {
+      // 넣을 곳: 고정이 없으면 공통 칸 · 이름별 문구 · ('{시술}'만) 코드별 문구 하나씩. 부위 고정이면 그 부위 문구, 코드 고정이면 시술 코드 모두에 같은 문구
+      const targets: [string[][], string][] =
+        pin === 'region'
+          ? pinRegions.map((rg): [string[][], string] => [[['TPL', 'byRegion', rg]], fieldPath('TPL', 'byRegion', rg)])
+          : pin === 'code'
+            ? procCodes.length
+              ? [[procCodes.map((code) => ['CODEMAP', code, 'memo']), fieldPath('CODEMAP', procCodes[0], 'memo')]]
+              : []
+            : [
+                ...FRAME_KEYS.map((key): [string[][], string] => [[['TPL', key]], fieldPath('TPL', key)]),
+                ...[...byProcPaths].map((text): [string[][], string] => {
+                  const segments = JSON.parse(text) as string[]
+                  return [[segments], fieldPath(...segments)]
+                }),
+                ...(part === '{시술}' ? procCodes.map((code): [string[][], string] => [[['CODEMAP', code, 'memo']], fieldPath('CODEMAP', code, 'memo')]) : []),
+              ]
+      for (const [places, path] of targets) {
         // 틀 글 그대로와, 좌우 · 레벨 · 부위 말을 칸으로 바꾼 글(autoTemplate toEngineTemplate)을 함께 대 본다
         const shaped = part === '{시술}' ? toEngineTemplate(frame, { phrases, words }, path) : null
         for (const template of new Set([frame, ...(shaped ? [shaped] : [])])) {
           if (!template.includes(part) || frameFrozen(template, words)) continue
-          const put = (base: Phrases) => (segments[0] === 'CODEMAP' && !Object.hasOwn(base.CODEMAP ?? {}, segments[1]) ? null : setAt(base, segments, template))
+          const put = (base: Phrases) => {
+            let out: Phrases = base
+            for (const segments of places) {
+              if (segments[0] === 'CODEMAP' && !Object.hasOwn(out.CODEMAP ?? {}, segments[1])) return null
+              out = setAt(out, segments, template)
+            }
+            return out
+          }
           const apply = (base: Phrases) => {
             const from = pre ? pre(base) : base
             return from ? put(from) : null
