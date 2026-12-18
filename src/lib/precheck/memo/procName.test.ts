@@ -99,6 +99,26 @@ describe('REQ-16404: 척추 레벨은 그 부위에 있는 숫자만', () => {
 })
 
 describe('REQ-16406: {시술}에 넣을 것을 고름', () => {
+  it('AC-16403.1: 좌우 칸 없이 {레벨}만 있으면 용량 · 날짜 숫자(5 days)는 레벨로 빼지 않는다', () => {
+    expect(memo('LBP\nMBB pain 5 days', 'LA358 1', central('{시술} / {레벨}'))).toBe('MBB pain 5 days / 5')
+  })
+
+  it('AC-16406.1: 틀에 {레벨}이 없으면 차트 레벨을 이름 뒤에 붙인다', () => {
+    expect(memo('LBP\nMBB L4,5 Rt', 'LA358 2', central('{영문방향} {시술} 시행'))).toBe('Rt MBB L4,5 시행')
+  })
+
+  it('AC-16406.1: 줄에 좌우 · 레벨이 둘 이상이면 이름만 쓰지 않아 빠지는 것이 없다', () => {
+    const twoSides = memo('LBP\nMBB L4 Rt, L5 Lt', 'LA358 2', central('{좌우} {레벨} {시술} 시행'))
+    expect(twoSides).toContain('Rt')
+    expect(twoSides).toContain('L5 Lt')
+    expect(memo('LBP\nMBB L4,5 Rt, S1 Rt', 'LA358 3', central('{시술} {영문방향} {레벨} 시행'))).toContain('S1')
+    const named = memo('LBP\nMBB L4 Rt, L5 Lt', 'LA358 2', (p) => {
+      p.TPL.mainCentral = '{시술} 시행'
+      p.TPL.procToken = 'name'
+    })
+    expect(named).toBe('MBB L4 Rt, L5 Lt 시행')
+  })
+
   const NECK = 'neck pain\nBoth c4,5,6 경추통 호소하여 both c4,5,6 mbb 시행'
   const NECK_TPL = '{좌우} {부위} {레벨} 경추통 호소하여 {C-arm} {시술} {시행함}'
   it('AC-16406.1: 자동이면 좌우 · 레벨 칸이 있을 때 {시술}은 메모 이름만이다(차트의 다른 글이 딸려 오지 않음)', () => {
@@ -108,11 +128,20 @@ describe('REQ-16406: {시술}에 넣을 것을 고름', () => {
     expect(memo('LBP\nMBB 1.5cc L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} 시행'))).toBe('MBB Rt 4,5 시행')
   })
 
-  it('AC-16406.2: 메모 이름만으로 정하면 {시술}만 있는 틀도 이름만이다', () => {
-    expect(memo('LBP\nMBB L 3,4,5 both', 'LA358 3', (p) => {
+  it('AC-16406.2: 메모 이름만으로 정하면 {시술}만 있는 틀도 차트의 다른 글을 넣지 않는다', () => {
+    expect(memo('LBP\nMBB 경추통 호소하여 시행', 'LA358 3', (p) => {
       p.TPL.mainCentral = 'C-arm 가이드하에 {시술} 시행함'
       p.TPL.procToken = 'name'
     })).toBe('C-arm 가이드하에 MBB 시행함')
+  })
+
+  it('AC-16406.2: 메모 이름만이어도 틀에 칸이 없는 레벨 · 좌우는 이름 뒤에 붙이고 다른 차트 글은 넣지 않는다', () => {
+    const named = (tpl: string) => (p: Phrases) => {
+      p.TPL.mainCentral = tpl
+      p.TPL.procToken = 'name'
+    }
+    expect(memo('LBP\nMBB L4,5 both 경추통 호소하여 시행', 'LA358 2', named('{시술} 시행'))).toBe('MBB L4,5 both 시행')
+    expect(memo('LBP\nMBB L4,5 both 경추통 호소하여 시행', 'LA358 2', named('{시술} / {레벨}'))).toBe('MBB both / 4,5')
   })
 
   it('AC-16406.3: 차트 줄 그대로로 정하면 아무것도 빼지 않는다', () => {
@@ -143,9 +172,16 @@ describe('REQ-16407: 숨긴 자동 채움 단추', () => {
       p.TPL.hiddenTokens = ['KLG', '검사']
     })).toBe(before)
     const bad = neutralPhrases() as unknown as { TPL: Record<string, unknown> }
-    bad.TPL.hiddenTokens = [1]
-    const checked = validatePhrases(bad)
-    expect(checked.ok).toBe(false)
-    if (!checked.ok) expect(checked.errors.find((e) => e.path === 'TPL.hiddenTokens')?.message).toBe('숨긴 단추 목록을 확인해 주세요.')
+    for (const wrong of [[1], Array.from({ length: 51 }, (_, i) => `t${i}`), ['가'.repeat(21)]]) {
+      bad.TPL.hiddenTokens = wrong
+      const checked = validatePhrases(bad)
+      expect(checked.ok).toBe(false)
+      if (!checked.ok) expect(checked.errors.find((e) => e.path === 'TPL.hiddenTokens')?.message).toBe('숨긴 단추 목록을 확인해 주세요.')
+    }
+    const good = neutralPhrases()
+    const next = structuredClone(good)
+    next.TPL.hiddenTokens = Array.from({ length: 50 }, (_, i) => `t${i}`)
+    expect(validatePhrases(next).ok).toBe(true)
+    expect(diffPhrases(good, next).map((d) => d.label)).toContain('숨긴 자동 채움 단추')
   })
 })
