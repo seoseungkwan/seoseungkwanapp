@@ -15,6 +15,7 @@ import { CheckField, ErrorList, errorOf, errorsUnder, Group, SelectField, TextFi
 const SIDE_MODES = [
   { value: 'quantity', label: '총투여량 1.5 이상만 both' },
   { value: 'chart', label: '차트 Lt/Rt/both 그대로' },
+  { value: 'quantityChart', label: '1이면 차트 Lt/Rt, 1.5 이상이면 both' },
 ]
 const SIDE_SPREADS = [
   { value: 'all', label: '뒤 시술 모두에 적용' },
@@ -24,6 +25,7 @@ const SIDE_POLICIES = [
   { value: 'omit', label: '좌우 안 씀' },
   { value: 'quantity', label: '1.5 이상만 both' },
   { value: 'keep', label: '차트 그대로' },
+  { value: 'quantityChart', label: '1이면 차트 좌우 · 1.5 이상 both' },
 ]
 
 const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'

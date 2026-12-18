@@ -167,7 +167,7 @@ function validateOriginal(data: unknown): PhraseError[] {
   if (T.joinSameFrame !== undefined && typeof T.joinSameFrame !== 'boolean') err('TPL.joinSameFrame', '같은 틀 묶기 설정을 확인해 주세요.')
   if (T.procToken !== undefined && !oneOf(T.procToken, ['auto', 'name', 'line'])) err('TPL.procToken', '{시술}에 넣을 것을 고르세요.')
   if (T.hiddenTokens !== undefined && (!Array.isArray(T.hiddenTokens) || T.hiddenTokens.length > 50 || T.hiddenTokens.some((token) => typeof token !== 'string' || !token.trim() || token.length > 20))) err('TPL.hiddenTokens', '숨긴 단추 목록을 확인해 주세요.')
-  if (T.sideMode !== undefined && !oneOf(T.sideMode, ['quantity', 'chart'])) err('TPL.sideMode', '좌우 기본 표기는 수량 기준 또는 차트 좌우 그대로 중에서 고르세요.')
+  if (T.sideMode !== undefined && !oneOf(T.sideMode, ['quantity', 'chart', 'quantityChart'])) err('TPL.sideMode', '좌우 기본 표기는 수량 기준 또는 차트 좌우 그대로 중에서 고르세요.')
   if (T.sideSpread !== undefined && !oneOf(T.sideSpread, ['all', 'adjacent'])) err('TPL.sideSpread', '앞에 한 번 적힌 좌우의 적용 범위를 고르세요.')
   if (T.cartilageSideLang !== undefined && !oneOf(T.cartilageSideLang, ['ko', 'en'])) err('TPL.cartilageSideLang', '연골주사 좌우 표기는 한글 또는 영어 중에서 고르세요.')
   if (T.levelSep !== undefined && !oneOf(T.levelSep, ['comma', 'dash', 'repeat'])) err('TPL.levelSep', '레벨 구분 기호는 쉼표·붙임표·글자 반복 중에서 고르세요.')
@@ -212,7 +212,7 @@ function validateOriginal(data: unknown): PhraseError[] {
       for (const [code, policy] of Object.entries(map)) {
         if (!validCode(code) || seen.has(code.toUpperCase())) err(`TPL.sideByCode.${code}`, '처방코드 형식 또는 중복을 확인해 주세요.')
         seen.add(code.toUpperCase())
-        if (!oneOf(policy, ['omit', 'quantity', 'keep'])) err(`TPL.sideByCode.${code}`, '좌우 미표기·1.5 이상만 both·차트 좌우 유지 중 선택하세요.')
+        if (!oneOf(policy, ['omit', 'quantity', 'keep', 'quantityChart'])) err(`TPL.sideByCode.${code}`, '좌우 미표기·1.5 이상만 both·차트 좌우 유지 중 선택하세요.')
       }
     }
   }
@@ -694,8 +694,8 @@ export function diffPhrases(before: Phrases, after: Phrases): PhraseDiff {
       if (path === 'TPL.joinSameFrame') return value === true ? '켬' : '끔'
       if (path === 'TPL.procToken') return lookup({ auto: '자동', name: '메모 이름만', line: '차트 줄 그대로' }, value, '자동')
       if (procedureType) return lookup({ side: '좌우형', level: '레벨+좌우형' }, value, '기본 분류')
-      if (sideCode) return lookup({ omit: '좌우 미표기', quantity: '총투여량 1.5 이상만 both', keep: '차트 Lt/Rt/both 유지' }, value, '기존 규칙 사용')
-      if (path === 'TPL.sideMode') return lookup({ quantity: '총투여량 1.5 이상만 both', chart: '차트 Lt/Rt/both 그대로' }, value, '총투여량 1.5 이상만 both')
+      if (sideCode) return lookup({ omit: '좌우 미표기', quantity: '총투여량 1.5 이상만 both', keep: '차트 Lt/Rt/both 유지', quantityChart: '1이면 차트 좌우 · 1.5 이상 both' }, value, '기존 규칙 사용')
+      if (path === 'TPL.sideMode') return lookup({ quantity: '총투여량 1.5 이상만 both', chart: '차트 Lt/Rt/both 그대로', quantityChart: '1이면 차트 Lt/Rt, 1.5 이상이면 both' }, value, '총투여량 1.5 이상만 both')
       if (path === 'TPL.sideSpread') return lookup({ all: '뒤 시술 모두', adjacent: '바로 옆 시술만' }, value, '뒤 시술 모두')
       if (path === 'TPL.cartilageSideLang') return lookup({ ko: '한글 (우측·좌측·양측)', en: '영어 (Rt·Lt·both)' }, value, '한글 (우측·좌측·양측)')
       if (path === 'TPL.levelSep') return lookup({ comma: '쉼표 (L4,5,S1)', dash: '붙임표 (L4-5-S1)' }, value, '쉼표 (L4,5,S1)')

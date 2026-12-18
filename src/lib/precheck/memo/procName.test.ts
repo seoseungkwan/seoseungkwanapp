@@ -226,3 +226,39 @@ describe('REQ-16408: 시술 회차 칸', () => {
     expect(memo('LBP\nMBB 2회차 L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} {회차} 시행'))).toBe('MBB Rt 4,5 2회차 시행')
   })
 })
+
+describe('REQ-16409: 수량 1이면 차트 좌우, 1.5 이상이면 both', () => {
+  const tpl = (p: Phrases) => {
+    p.TPL.mainPeripheral = '{시술} {영문방향} 시행'
+  }
+  it('AC-16409.1: 코드별로 고르면 1은 차트 좌우, 1.5 이상은 both', () => {
+    const byCode = (p: Phrases) => {
+      tpl(p)
+      p.TPL.sideByCode = { LA247: 'quantityChart' }
+    }
+    expect(memo('shoulder pain\nSSNB Rt', 'LA247 1', byCode)).toBe('SSNB Rt 시행')
+    expect(memo('shoulder pain\nLt SSNB', 'LA247 1', byCode)).toBe('SSNB Lt 시행')
+    expect(memo('shoulder pain\nSSNB Rt', 'LA247 1.5', byCode)).toBe('SSNB both 시행')
+    expect(memo('shoulder pain\nSSNB', 'LA247 2', byCode)).toBe('SSNB both 시행')
+  })
+
+  it('AC-16409.1: 좌우 기본 표기로 고르면 코드마다 고르지 않아도 같다', () => {
+    const byMode = (p: Phrases) => {
+      tpl(p)
+      p.TPL.sideMode = 'quantityChart'
+    }
+    expect(memo('shoulder pain\nSSNB Rt', 'LA247 1', byMode)).toBe('SSNB Rt 시행')
+    expect(memo('shoulder pain\nSSNB Rt', 'LA247 1.5', byMode)).toBe('SSNB both 시행')
+  })
+
+  it('AC-16409.2: 검사가 받고 바뀜 목록에 같은 글로 보인다', () => {
+    const good = neutralPhrases()
+    const next = structuredClone(good)
+    next.TPL.sideMode = 'quantityChart'
+    next.TPL.sideByCode = { LA247: 'quantityChart' }
+    expect(validatePhrases(next).ok).toBe(true)
+    const rows = diffPhrases(good, next)
+    expect(rows.find((row) => row.path === 'TPL.sideMode')?.after).toBe('1이면 차트 Lt/Rt, 1.5 이상이면 both')
+    expect(rows.find((row) => row.path === 'TPL.sideByCode.LA247')?.after).toBe('1이면 차트 좌우 · 1.5 이상 both')
+  })
+})
