@@ -45,6 +45,13 @@ const REJECTED = 'E-BRIDGE-REJECTED'
 const BUSY = 'E-BRIDGE-BUSY'
 const HELPER_MISSING = 'E-HELPER-MISSING'
 
+/**
+ * 붙자마자 받은 '다른 창'(E-BRIDGE-BUSY)은 이만큼 쉬고 같은 길로 다시 붙는다(specs/bridge-busy AC-16101.1, 모두 12초).
+ * 도우미 · 확장은 하던 명령을 마쳐야 앞 연결 자리를 놓는다. 그래서 화면을 옮기거나 뒤 일이 통로를 넘길 때 앞 연결을 닫자마자 붙으면
+ * 다른 창이 없어도 바쁨이 온다. 차례를 다 써도 바쁘면 그때 busy다(AC-16101.3)
+ */
+export const BUSY_RETRY_MS: readonly number[] = [300, 700, 1000, 1000, 2000, 2000, 2000, 3000]
+
 /** 답 모양: hello / 숫자·상태 result / 조각(chunk … end) / store.save result */
 type Kind = 'hello' | 'small' | 'stream' | 'save'
 
@@ -188,6 +195,12 @@ export function connectBridge(
   const progressFns = new Set<(p: Progress) => void>()
   let current: BridgeState = 'connecting'
   let link: Link | null = null
+  /** 처음 붙인 길로 새 관을 붙이고 기다리던 hello를 다시 보낸다(AC-16101.1). 관을 붙이지 않은 길이면 null */
+  let reopen: (() => void) | null = null
+  /** 쓴 다시 붙기 차례 수 */
+  let retries = 0
+  /** 다시 붙기를 기다리는 중의 시계(그동안 관은 없다) */
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   function setState(next: BridgeState) {
     if (next === current) return
@@ -219,6 +232,34 @@ export function connectBridge(
     link = null
     old?.close()
     finishAll(next, code)
+  }
+
+  /**
+   * 다른 창(E-BRIDGE-BUSY)을 받았다. 붙자마자(connecting)면 그 관을 이쪽에서 닫고 차례만큼 쉰 뒤 다시 붙는다(AC-16101.1).
+   * 차례를 다 썼거나 붙은 뒤면 지금처럼 busy다(AC-16101.3). 닫은 관의 늦은 끊김 알림은 attach가 버린다
+   */
+  function onBusy() {
+    const again = reopen
+    if (current !== 'connecting' || again === null || retries >= BUSY_RETRY_MS.length) return finishAll('busy', BUSY)
+    const old = link
+    link = null
+    old?.close()
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      again()
+    }, BUSY_RETRY_MS[retries++])
+  }
+
+  /** 기다리던 hello를 새 관에 같은 번호로 다시 보낸다(AC-16101.1·AC-16101.4). 연결 중에는 hello만 기다린다 */
+  function resendHellos() {
+    for (const [id, req] of [...pending]) {
+      if (req.kind !== 'hello') continue
+      try {
+        link!.post({ v: PROTOCOL, id, cmd: req.cmd, args: {} })
+      } catch {
+        return dropLink('disconnected', DISCONNECTED)
+      }
+    }
   }
 
   /** 관이 끊겼다. 다른 창(E-BRIDGE-BUSY)을 받은 뒤의 끊김이면 busy 그대로 */
@@ -272,7 +313,7 @@ export function connectBridge(
     if (!isRecord(msg) || typeof msg.id !== 'string') return
     // 확장·창구가 이 연결을 받지 않았다(다른 창이 쓰는 중). id를 모르니 빈 글자로 온다
     if (msg.id === '') {
-      if (msg.type === 'error' && msg.code === BUSY) finishAll('busy', BUSY)
+      if (msg.type === 'error' && msg.code === BUSY) onBusy()
       return
     }
     const id = msg.id
@@ -307,13 +348,15 @@ export function connectBridge(
   function request<T>(cmd: CommandName, args: Record<string, unknown>, kind: Kind): Promise<T> {
     // 명령은 hello로 버전을 맞춘 뒤(ready)에만 보낸다. hello는 연결이 살아 있으면 언제든(다시 확인)
     const now = current
-    const gate = kind === 'hello' ? (link ? null : DISCONNECTED) : now === 'ready' ? null : STATE_CODE[now]
+    // 다시 붙기를 기다리는 중(관 없음)에도 hello는 받아 두었다가 새 관이 붙으면 보낸다(AC-16101.4)
+    const gate = kind === 'hello' ? (link || retryTimer !== null ? null : DISCONNECTED) : now === 'ready' ? null : STATE_CODE[now]
     if (gate) return rejected(gate)
     return new Promise<T>((resolve, reject) => {
       const id = newId()
       pending.set(id, { cmd, kind, next: 0, resolve: resolve as (v: unknown) => void, reject })
+      if (!link) return
       try {
-        link!.post({ v: PROTOCOL, id, cmd, args })
+        link.post({ v: PROTOCOL, id, cmd, args })
       } catch {
         // 이미 끊긴 관. 크롬은 이때 onDisconnect를 다시 부르지 않는다
         dropLink('disconnected', DISCONNECTED)
@@ -348,6 +391,17 @@ export function connectBridge(
       link = null
     }
     if (!link) current = 'no-extension'
+    // 다시 붙기(AC-16101.1·AC-16101.5): 같은 EXTENSION_ID로. 이번에는 연결이 던지면 확장 없음이 아니라 바쁨 그대로 끝낸다
+    else
+      reopen = () => {
+        try {
+          attach((ends) => extensionLink(runtime, ends))
+        } catch {
+          link = null
+          return finishAll('busy', BUSY)
+        }
+        resendHellos()
+      }
   } else {
     current = directStart(deps)
     if (current === 'connecting' || current === 'asking') {
@@ -357,6 +411,17 @@ export function connectBridge(
         link = null
         current = 'no-helper'
       }
+      // 다시 붙기: 같은 HELPER_URL 웹소켓(directLink). 열리지 못하면 지금 규칙대로 no-helper(AC-16101.5)
+      if (link)
+        reopen = () => {
+          try {
+            attach(directLink)
+          } catch {
+            link = null
+            return finishAll('no-helper', HELPER_MISSING)
+          }
+          resendHellos()
+        }
     }
   }
 
@@ -389,6 +454,13 @@ export function connectBridge(
       return request<SendResult<C>>(cmd, { payload }, cmd === 'store.save' ? 'save' : 'stream')
     },
     close() {
+      // 다시 붙기를 기다리는 중이면 거두고 새 관을 붙이지 않는다(AC-16101.4)
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+        finishAll('disconnected', DISCONNECTED)
+        return
+      }
       if (link) dropLink('disconnected', DISCONNECTED)
     },
   }

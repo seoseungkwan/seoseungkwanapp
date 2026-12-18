@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { EXTENSION_ID } from '@/lib/bridge/extensionId'
 import { HELPER_URL } from '@/lib/bridge/helperUrl'
+import { BUSY_RETRY_MS } from '@/lib/bridge/client'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import { borrowScreenCall, enterBackground, enterScreen, leaveScreen, wantBackground } from './bitLane'
@@ -142,14 +143,26 @@ describe('useBridge', () => {
     expect(result.current.helloError).toBeNull()
   })
 
-  it('AC-006.1: 다른 창이 쓰는 중이면(확장이 E-BRIDGE-BUSY 후 끊음) busy', async () => {
+  it('AC-006.1·AC-16101.3: 다른 창이 쓰는 중이면(확장이 다시 붙기 차례를 다 쓰도록 E-BRIDGE-BUSY 후 끊음) busy, 그 전에는 busy가 아니다', async () => {
     const fake = fakeChrome()
     const { result } = renderHook(() => useBridge())
     await waitFor(() => expect(fake.port().sent).toHaveLength(1))
-    act(() => {
-      fake.port().reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
-      fake.port().fireDisconnect()
-    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      for (let i = 0; i <= BUSY_RETRY_MS.length; i++) {
+        expect(fake.port().last()).toMatchObject({ cmd: 'hello' })
+        act(() => {
+          fake.port().reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
+          fake.port().fireDisconnect()
+        })
+        if (i === BUSY_RETRY_MS.length) break
+        expect(result.current.state).not.toBe('busy')
+        await act(() => vi.advanceTimersByTimeAsync(BUSY_RETRY_MS[i]))
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(fake.ports).toHaveLength(BUSY_RETRY_MS.length + 1)
     await waitFor(() => expect(result.current.state).toBe('busy'))
   })
 

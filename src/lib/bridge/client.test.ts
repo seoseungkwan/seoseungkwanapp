@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { ArgsOf, BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SendResult, SheetCommand } from '@/types/bridge'
-import { connectBridge } from './client'
+import { BUSY_RETRY_MS, connectBridge } from './client'
 import { EXTENSION_ID } from './extensionId'
 import { BridgeError } from './protocol'
 import { LATEST_HELPER } from './versions'
@@ -144,11 +144,18 @@ describe('AC-004.3 연결과 상태', () => {
     expect(t.bridge.state()).toBe('no-helper')
   })
 
-  it('AC-004.3 확장이 E-BRIDGE-BUSY(id 빈 글자)를 주고 끊으면 busy이고, 끊긴 뒤에도 busy다', async () => {
+  it('AC-004.3·AC-16101.3 확장이 다시 붙기 차례를 다 쓰도록 E-BRIDGE-BUSY(id 빈 글자)를 주고 끊으면 busy이고, 끊긴 뒤에도 busy다', async () => {
+    vi.useFakeTimers()
     const t = setup()
     const hello = t.bridge.hello()
-    t.port.reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
-    t.drop(t.port)
+    for (let i = 0; i <= BUSY_RETRY_MS.length; i++) {
+      const port = t.ports[t.ports.length - 1]
+      port.reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
+      t.drop(port)
+      if (i < BUSY_RETRY_MS.length) await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS[i])
+    }
+    vi.useRealTimers()
+    expect(t.ports).toHaveLength(BUSY_RETRY_MS.length + 1)
     await expect(hello).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
     expect(t.bridge.state()).toBe('busy')
     expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-BRIDGE-BUSY')
@@ -1181,12 +1188,18 @@ describe('REQ-10804 웹 통로가 두 길 중 하나를 고른다', () => {
     expect(t.states).toEqual(['ready', 'disconnected'])
   })
 
-  it('AC-10804.4: 창구가 E-BRIDGE-BUSY(id 빈 글자)를 주고 닫으면 busy이고 hello도 busy로 끝난다(확장 길과 같다)', async () => {
+  it('AC-10804.4·AC-16101.3: 창구가 다시 붙기 차례를 다 쓰도록 E-BRIDGE-BUSY(id 빈 글자)를 주고 닫으면 busy이고 hello도 busy로 끝난다(확장 길과 같다)', async () => {
+    vi.useFakeTimers()
     const t = setupDirect({ direct: 'granted' })
     const hello = t.bridge.hello()
-    t.socket().open()
-    t.socket().reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
-    t.socket().drop()
+    for (let i = 0; i <= BUSY_RETRY_MS.length; i++) {
+      t.socket().open()
+      t.socket().reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
+      t.socket().drop()
+      if (i < BUSY_RETRY_MS.length) await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS[i])
+    }
+    vi.useRealTimers()
+    expect(FakeSocket.made).toHaveLength(BUSY_RETRY_MS.length + 1)
     await expect(hello).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
     expect(t.bridge.state()).toBe('busy')
     expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-BRIDGE-BUSY')

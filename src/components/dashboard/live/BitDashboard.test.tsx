@@ -18,6 +18,7 @@ import type { OlderDays, SummarySource } from '@/components/dashboard/summary/so
 import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { BUSY_RETRY_MS } from '@/lib/bridge/client'
 import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { errorInfo } from '@/lib/errors'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
@@ -2265,9 +2266,30 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     const real = await vi.importActual<typeof import('./readBitDays')>('./readBitDays')
     vi.mocked(readBitDays).mockImplementation(real.readBitDays)
 
-    const port = new FakePort({ hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script })
-    vi.stubGlobal('chrome', { runtime: { connect: () => port } satisfies ChromeRuntimeLike })
-    return { port, ...statsWorker(view), commands: () => port.sent.map((request) => request.cmd) }
+    const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script }
+    const port = new FakePort(full)
+    // 크롬처럼 연결마다 새 Port다. 첫 Port가 port이고, '다른 창' 뒤 다시 붙으면(specs/bridge-busy) 같은 대본의 새 Port를 준다
+    const ports = [port]
+    let given = false
+    const connect = () => {
+      if (!given) return (given = true), port
+      const next = new FakePort(full)
+      ports.push(next)
+      return next
+    }
+    vi.stubGlobal('chrome', { runtime: { connect } satisfies ChromeRuntimeLike })
+    return { port, ports, ...statsWorker(view), commands: () => port.sent.map((request) => request.cmd) }
+  }
+
+  /** 붙자마자 받은 '다른 창'은 다시 붙기 차례(모두 12초)를 다 쓴 뒤에야 busy다(specs/bridge-busy AC-16101.3). 그 시간을 가짜 시계로 넘긴다 */
+  async function drawPastBusyRetries() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      draw()
+      await act(() => vi.advanceTimersByTimeAsync(BUSY_RETRY_MS.reduce((a, b) => a + b, 0) + 1000))
+    } finally {
+      vi.useRealTimers()
+    }
   }
 
   /** 가짜 통계 Worker: 통로 포트로 끝(end)을 받고 불러오기 요청이 오면 view로 답한다 */
@@ -2382,12 +2404,13 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     expect(t.worker.terminate).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-601.7·AC-601.8: 다른 창이 통로를 쓰는 중이면 E-BIT-IN-USE를 그리고 stats.rows를 부르지 않는다', async () => {
+  it('AC-601.7·AC-601.8·AC-16101.3: 다른 창이 다시 붙기 차례를 다 쓰도록 통로를 쓰는 중이면 E-BIT-IN-USE를 그리고 stats.rows를 부르지 않는다', async () => {
     const busy: Answer = () => [{ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' }]
     const t = await wire({ hello: busy })
-    draw()
+    await drawPastBusyRetries()
     await screen.findByRole('heading', { level: 1, name: '다른 창이 비트 자료를 쓰고 있어요' })
-    expect(t.commands()).not.toContain('stats.rows')
+    expect(t.ports).toHaveLength(BUSY_RETRY_MS.length + 1)
+    for (const port of t.ports) expect(port.sent.map((request) => request.cmd)).toEqual(['hello'])
     expect(t.worker.terminate).toHaveBeenCalledTimes(1)
   })
 

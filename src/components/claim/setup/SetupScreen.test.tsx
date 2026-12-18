@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClinicProfileState, ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { BUSY_RETRY_MS } from '@/lib/bridge/client'
 import { AUTO_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type HelperScript, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
@@ -150,6 +151,17 @@ const noExtension = () => void vi.stubGlobal('chrome', undefined)
 const CLINIC = '가나 정형외과의원'
 const renderSetup = (props: Partial<Parameters<typeof SetupScreen>[0]> = {}) =>
   render(<SetupScreen clinicName={CLINIC} {...props} />)
+
+/** 붙자마자 받은 '다른 창'은 다시 붙기 차례(모두 12초)를 다 쓴 뒤에야 busy다(specs/bridge-busy AC-16101.3). 그 시간을 가짜 시계로 넘긴다 */
+async function drawPastBusyRetries(draw: () => unknown) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    draw()
+    await act(() => vi.advanceTimersByTimeAsync(BUSY_RETRY_MS.reduce((a, b) => a + b, 0) + 1000))
+  } finally {
+    vi.useRealTimers()
+  }
+}
 
 const stepList = () => screen.getByRole('list', { name: '준비 순서' })
 const rows = () => Array.from(stepList().children) as HTMLElement[]
@@ -754,7 +766,8 @@ describe('AC-006.1·AC-412.7 상태별 안내 (동작 그대로)', () => {
 
   it('AC-006.1·AC-412.7·AC-009.6: 다른 창에서 작업 중 — 목업 화면 6의 카드(문구는 errors.ts)·[다시 확인]·[건수만 보기] /claim, 준비 순서는 그리지 않는다', async () => {
     const fake = fakeExtension({ hello: 'busy' })
-    renderSetup()
+    await drawPastBusyRetries(() => renderSetup())
+    expect(fake.ports).toHaveLength(BUSY_RETRY_MS.length + 1)
     const card = await screen.findByRole('alert')
     await waitFor(() => expectInfo(card, 'E-BRIDGE-BUSY'))
     expect(within(card).getByRole('heading', { name: errorInfo('E-BRIDGE-BUSY').what })).toBeTruthy()
@@ -764,7 +777,7 @@ describe('AC-006.1·AC-412.7 상태별 안내 (동작 그대로)', () => {
     expect(screen.getByRole('link', { name: '비트 PC 연결' }).getAttribute('aria-current')).toBe('page')
     // [다시 확인]은 새로 붙어 본다(다른 창을 닫았으면 이번엔 된다)
     await userEvent.setup().click(within(card).getByRole('button', { name: '다시 확인' }))
-    await waitFor(() => expect(fake.ports).toHaveLength(2))
+    await waitFor(() => expect(fake.ports).toHaveLength(BUSY_RETRY_MS.length + 2))
   })
 
   it('AC-006.1·AC-006.2·AC-412.3: 연결이 끊기면 3번 연결이 할 차례 + E-BRIDGE-DISCONNECTED 문구·번호, 그 [다시 확인]은 새로 붙어 처음부터 확인한다', async () => {
@@ -1382,7 +1395,7 @@ describe('AC-7002.1·AC-7002.2 데스크로 연 연결 화면', () => {
 
   it('AC-7002.1: 데스크면 다른 창이 연결을 쓰는 중(busy) 카드에 [다시 확인]만 있고 [건수만 보기](/claim)가 없다', async () => {
     const fake = fakeExtension({ hello: 'busy' })
-    renderAs(true)
+    await drawPastBusyRetries(() => renderAs(true))
     const card = await screen.findByRole('alert')
     await waitFor(() => expectInfo(card, 'E-BRIDGE-BUSY'))
     expect(within(card).queryByRole('link', { name: '건수만 보기' })).toBeNull()
@@ -1391,7 +1404,7 @@ describe('AC-7002.1·AC-7002.2 데스크로 연 연결 화면', () => {
     expect(screen.queryByRole('navigation', { name: '설정 안 메뉴' })).toBeNull()
     expect(screen.queryByRole('list', { name: '준비 순서' })).toBeNull()
     await userEvent.setup().click(within(card).getByRole('button', { name: '다시 확인' }))
-    await waitFor(() => expect(fake.ports).toHaveLength(2))
+    await waitFor(() => expect(fake.ports).toHaveLength(BUSY_RETRY_MS.length + 2))
   })
 
   it('AC-7002.1: 데스크면 안내·단계·[확장 내려받기]·[도우미 내려받기]·연결 확인은 원장 화면과 같다', async () => {
@@ -1448,7 +1461,7 @@ describe('AC-7002.1·AC-7002.2 데스크로 연 연결 화면', () => {
 
   it('AC-7002.2: 원장이면 busy 카드에 지금처럼 [건수만 보기](/claim)가 있다', async () => {
     fakeExtension({ hello: 'busy' })
-    renderAs(false)
+    await drawPastBusyRetries(() => renderAs(false))
     const card = await screen.findByRole('alert')
     await waitFor(() => expectInfo(card, 'E-BRIDGE-BUSY'))
     expect(within(card).getByRole('link', { name: '건수만 보기' }).getAttribute('href')).toBe('/claim')
@@ -1662,7 +1675,7 @@ describe('AC-9313.1 청구에서 옴 띠', () => {
   it('AC-9313.1: 다른 창 카드(busy)에도 띠가 맨 위에 있다', async () => {
     at('?from=claim&why=disconnected')
     fakeExtension({ hello: 'busy' })
-    renderSetup()
+    await drawPastBusyRetries(() => renderSetup())
     await screen.findByRole('alert')
     expect(screen.getByText(BAND('도우미 연결이 끊겼어요'))).toBeTruthy()
   })

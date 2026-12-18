@@ -4,6 +4,7 @@ import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DayPayload } from '@/types/payload'
 import type { StatsLoaded, StatsLoadRequest, StatsWorkerMessage } from '@/types/stats'
 import { enterBackground } from '@/components/claim/bitLane'
+import { BUSY_RETRY_MS } from '@/lib/bridge/client'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fakeHelper.test.data'
 import { requestLoad } from '@/workers/statsClient'
 import { LOOKBACK_DAYS, READ_TIMEOUT_MS, readBitDays, type StatsWorkerLike } from './readBitDays'
@@ -70,6 +71,8 @@ const chunkEnd = (id: string) => [
 class FakePort implements PortLike {
   sent: { id: string; cmd: Command; args: unknown }[] = []
   disconnected = false
+  /** 크롬이 이미 내준 Port인가 */
+  used = false
   private messageFns: ((m: unknown) => void)[] = []
   onMessage = { addListener: (fn: (m: unknown) => void) => void this.messageFns.push(fn) }
   onDisconnect = { addListener: () => {} }
@@ -133,8 +136,18 @@ function setup(
   script: Partial<Record<Command, Answer>> = {},
   answer: (req: StatsLoadRequest) => StatsWorkerMessage | null = loaded(VIEW),
 ) {
-  const port = new FakePort({ hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script })
-  const runtime: ChromeRuntimeLike = { connect: () => port }
+  const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script }
+  const port = new FakePort(full)
+  // 크롬처럼 연결마다 새 Port다. 첫 Port가 port이고, '다른 창' 뒤 다시 붙으면(specs/bridge-busy) 같은 대본의 새 Port를 준다
+  const ports = [port]
+  const runtime: ChromeRuntimeLike = {
+    connect: () => {
+      if (ports.length === 1 && !port.used) return (port.used = true), port
+      const next = new FakePort(full)
+      ports.push(next)
+      return next
+    },
+  }
   const fake = fakeWorker(answer)
   const createWorker = vi.fn(() => fake.like)
   const read = (timeoutMs?: number, signal?: AbortSignal) => readBitDays({ runtime, createWorker, today: TODAY, timeoutMs, signal })
@@ -145,7 +158,19 @@ function setup(
     expect(port.disconnected).toBe(true)
     expect(fake.worker.terminate).toHaveBeenCalledTimes(1)
   }
-  return { ...fake, port, read, readWithGroups, commands, expectClosed, createWorker }
+  return { ...fake, port, ports, runtime, read, readWithGroups, commands, expectClosed, createWorker }
+}
+
+/** 붙자마자 받은 '다른 창'은 다시 붙기 차례(모두 12초)를 다 쓴 뒤에야 busy다(specs/bridge-busy AC-16101.3). 그 시간을 가짜 시계로 넘긴다 */
+async function pastBusyRetries<T>(start: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const out = start()
+    await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS.reduce((a, b) => a + b, 0) + 1000)
+    return await out
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 afterEach(() => {
@@ -363,11 +388,23 @@ describe('readBitDays', () => {
   })
 
   describe('AC-601.7 다른 창이 통로를 쓰는 중', () => {
-    it('AC-601.7: hello에서 busy면 E-BIT-IN-USE이고 bit.check·stats.rows를 부르지 않는다', async () => {
+    it('AC-601.7·AC-16101.3: hello에서 다시 붙기 차례를 다 쓰도록 busy면 E-BIT-IN-USE이고 bit.check·stats.rows를 부르지 않는다', async () => {
       const t = setup({ hello: otherWindowHasIt })
-      await expect(t.read()).resolves.toEqual({ kind: 'failed', code: 'E-BIT-IN-USE' })
-      expect(t.commands()).toEqual(['hello'])
+      await expect(pastBusyRetries(() => t.read())).resolves.toEqual({ kind: 'failed', code: 'E-BIT-IN-USE' })
+      expect(t.ports).toHaveLength(BUSY_RETRY_MS.length + 1)
+      for (const port of t.ports) expect(port.sent.map((request) => request.cmd)).toEqual(['hello'])
+      expect(t.ports.every((port) => port.disconnected)).toBe(true)
       t.expectClosed()
+    })
+
+    it('AC-601.7·AC-16101.2: 처음 hello만 busy이고 다시 붙은 연결이 답하면 E-BIT-IN-USE가 아니라 끝까지 읽는다', async () => {
+      let first = true
+      const busyOnce: Answer = (id) => (first ? ((first = false), otherWindowHasIt(id)) : result(HELLO_OK)(id))
+      const t = setup({ hello: busyOnce })
+      const out = await pastBusyRetries(() => t.read())
+      expect(out.kind).not.toBe('failed')
+      expect(t.ports).toHaveLength(2)
+      expect(t.ports[1].sent.map((request) => request.cmd)).toEqual(['hello', 'bit.check', 'stats.rows'])
     })
 
     it.each<[Command]>([['bit.check'], ['stats.rows']])('AC-601.7: %s 도중 E-BRIDGE-BUSY여도 청구 번호가 아니라 E-BIT-IN-USE다', async (cmd) => {
@@ -400,7 +437,7 @@ describe('readBitDays', () => {
   // 저장할 쪽(saveBitDays)에 넘기는 길. 돌려주는 답의 모양은 그대로다(위 AC-601.9)
   describe('REQ-13702 읽은 날 줄을 넘긴다(onDays)', () => {
     const readWith = (t: ReturnType<typeof setup>, onDays: (days: DayPayload[], code: string | null) => void, signal?: AbortSignal) =>
-      readBitDays({ runtime: { connect: () => t.port }, createWorker: t.createWorker, today: TODAY, signal, onDays })
+      readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, signal, onDays })
 
     it('AC-13702.1: 일 숫자로 끝나면 그 날 줄과 bit.check의 요양기관번호로 한 번 부르고, 답은 그대로다', async () => {
       const onDays = vi.fn()
@@ -420,9 +457,9 @@ describe('readBitDays', () => {
       ['읽기 실패', () => setup({ 'stats.rows': error('E-STATS-TOO-BIG') })],
       ['등록 안 됨', () => setup({ 'bit.check': result({ ...CHECK_OK, registered: false }) })],
       ['다른 창이 쓰는 중', () => setup({ hello: otherWindowHasIt })],
-    ])('AC-13702.3: %s면 부르지 않는다', async (_, make) => {
+    ])('AC-13702.3·AC-16101.3: %s면 부르지 않는다', async (_, make) => {
       const onDays = vi.fn()
-      await readWith(make(), onDays)
+      await pastBusyRetries(() => readWith(make(), onDays))
       expect(onDays).not.toHaveBeenCalled()
     })
 

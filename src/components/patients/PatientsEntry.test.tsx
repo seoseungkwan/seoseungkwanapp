@@ -7,6 +7,7 @@ import { useBridge } from '@/components/claim/useBridge'
 import { useKakao } from '@/components/kakao/useKakao'
 import type { MenuPath } from '@/components/shell/menu'
 import { HiddenTabsProvider } from '@/components/shell/role'
+import { BUSY_RETRY_MS } from '@/lib/bridge/client'
 import { PROTOCOL } from '@/lib/bridge/protocol'
 import { LATEST_HELPER, LIST_HELPER, MIN_EXTENSION } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
@@ -611,12 +612,23 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
-    it('AC-610.6: 새 연결이 E-BRIDGE-BUSY면 AC-610.4의 다른 창 안내다', async () => {
+    it('AC-610.6·AC-16101.3: 새 연결이 다시 붙기 차례를 다 쓰도록 E-BRIDGE-BUSY면 AC-610.4의 다른 창 안내다', async () => {
       const ports = await connectedWithDeadWorker()
-      ports[1]!.busy()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        for (let i = 0; i <= BUSY_RETRY_MS.length; i++) {
+          ports[ports.length - 1]!.busy()
+          if (i === BUSY_RETRY_MS.length) break
+          expect(screen.queryByRole('heading', { level: 2, name: BUSY_TITLE })).toBeNull()
+          await act(() => vi.advanceTimersByTimeAsync(BUSY_RETRY_MS[i]))
+        }
+      } finally {
+        vi.useRealTimers()
+      }
       expect(await screen.findByRole('heading', { level: 2, name: BUSY_TITLE })).toBeTruthy()
       expect(screen.getByRole('button', { name: '건수만 보기' })).toBeTruthy()
-      expect(ports[1]!.cmds()).toEqual(['hello'])
+      expect(ports).toHaveLength(BUSY_RETRY_MS.length + 2)
+      for (const port of ports.slice(1)) expect(port.cmds()).toEqual(['hello'])
     })
   })
 })
