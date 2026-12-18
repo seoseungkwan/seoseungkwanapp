@@ -14,7 +14,7 @@ export type KlgStyle = 'paren' | 'plain' | 'ko'
 export type Answers = {
   sideStyle: SideStyle
   cartilageSideLang: 'ko' | 'en'
-  sideMode: 'quantity' | 'chart'
+  sideMode: 'quantity' | 'chart' | 'quantityChart'
   sideSpread: 'all' | 'adjacent'
   carm: string | null
   sono: string | null
@@ -126,7 +126,7 @@ export function answersOf(phrases: Phrases): Answers {
   return {
     sideStyle: pick(T.sideStyle, SIDE_STYLES, ENGINE_DEFAULTS.sideStyle),
     cartilageSideLang: T.cartilageSideLang === 'en' ? 'en' : ENGINE_DEFAULTS.cartilageSideLang,
-    sideMode: T.sideMode === 'chart' ? 'chart' : ENGINE_DEFAULTS.sideMode,
+    sideMode: T.sideMode === 'chart' || T.sideMode === 'quantityChart' ? T.sideMode : ENGINE_DEFAULTS.sideMode,
     sideSpread: T.sideSpread === 'adjacent' ? 'adjacent' : ENGINE_DEFAULTS.sideSpread,
     carm: fixedAnswer(T, 'C-arm', CARM_KEYS, (t) => PREFIX['C-arm'].test(t)),
     sono: fixedAnswer(T, 'Sono', SONO_KEYS, (t) => PREFIX.Sono.test(t)),

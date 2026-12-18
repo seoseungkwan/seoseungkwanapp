@@ -179,3 +179,12 @@ describe('AC-6614.7 지금 문구의 답(answersOf)', () => {
     expect(answersOf(value)).toMatchObject({ sideStyle: 'Rt', levelSep: 'comma', klg: 'paren', mark: '◈' })
   })
 })
+
+describe('memo-code-text AC-16409.2: 처음 설정을 다시 해도 1이면 차트 좌우 · 1.5 이상 both가 남는다', () => {
+  it('AC-16409.2: answersOf → applyAnswers가 quantityChart를 그대로 둔다', () => {
+    const p = neutralPhrases()
+    p.TPL.sideMode = 'quantityChart'
+    expect(answersOf(p).sideMode).toBe('quantityChart')
+    expect(applyAnswers(p, answersOf(p)).TPL.sideMode).toBe('quantityChart')
+  })
+})

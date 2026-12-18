@@ -178,7 +178,8 @@ describe('AC-6614.5 질문 네 쪽', () => {
     const labels = (name: string) => within(group(name)).getAllByRole('radio').map((item) => item.closest('label')?.textContent)
     expect(labels('좌우 모양')).toEqual(['Rt·Lt·both', 'RT·LT·BOTH', 'Rt.·Lt.·Both', 'Rt·Lt·Bil', '우측·좌측·양측', '우·좌·양'])
     expect(labels('연골주사 좌우')).toEqual(['한글', '영어'])
-    expect(labels('좌우 쓰는 경우')).toEqual(['차트 그대로', '1.5 이상만 both'])
+    // memo-code-text AC-16409.2: '1이면 차트 좌우 · 1.5 이상 both'가 더해졌다
+    expect(labels('좌우 쓰는 경우')).toEqual(['차트 그대로', '1.5 이상만 both', '1이면 차트 좌우 · 1.5 이상 both'])
     expect(labels('앞에 적힌 좌우')).toEqual(['뒤 시술 모두에', '바로 옆 시술만'])
   })
 

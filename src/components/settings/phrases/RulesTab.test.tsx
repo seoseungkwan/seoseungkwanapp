@@ -70,6 +70,22 @@ describe('AC-3007.2 표기 규칙', () => {
     expect(latest.TPL.sideByCode).toEqual({})
   })
 
+  it('AC-16409.2: 좌우 기본 표기와 코드별 좌우에서 1이면 차트 좌우 · 1.5 이상 both를 고른다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const mode = screen.getByLabelText('좌우 기본 표기') as HTMLSelectElement
+    expect([...mode.options].map((option) => option.textContent)).toContain('1이면 차트 Lt/Rt, 1.5 이상이면 both')
+    await user.selectOptions(mode, 'quantityChart')
+    expect(latest.TPL.sideMode).toBe('quantityChart')
+    await user.type(screen.getByLabelText('더할 코드'), 'LA247')
+    await user.selectOptions(screen.getByLabelText('더할 코드의 좌우'), 'quantityChart')
+    await user.click(screen.getByRole('button', { name: '+ 코드 더하기' }))
+    expect(latest.TPL.sideByCode).toEqual({ LA247: 'quantityChart' })
+    const table = screen.getByRole('table', { name: '코드별 좌우' })
+    const row = within(table).getByLabelText('LA247 좌우') as HTMLSelectElement
+    expect(row.selectedOptions[0].textContent).toBe('1이면 차트 좌우 · 1.5 이상 both')
+  })
+
   it('AC-3007.2: 부위 영어 표기 12칸은 지금 쓰는 값으로 보이고, 하나를 고치면 12칸이 모두 저장된다', async () => {
     const user = userEvent.setup()
     render(<Harness />)

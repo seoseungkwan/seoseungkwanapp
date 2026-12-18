@@ -274,7 +274,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const value = configuredValue(TPL.sideByCode || {}, code)
     if (value === 'omit') return { type, enabled: false, mode: 'omit' }
     if (type === 'level') return { type, enabled: true, mode: 'keep' }
-    const mode = value === 'keep' || value === 'quantity' ? value : TPL.sideMode === 'chart' ? 'keep' : 'quantity'
+    // quantityChart(memo-code-text REQ-16409): 1.5 이상이면 both, 아니면 차트 좌우 그대로 — 규칙을 모을 때 수량으로 정한다
+    const mode = value === 'keep' || value === 'quantity' || value === 'quantityChart' ? value : TPL.sideMode === 'chart' ? 'keep' : TPL.sideMode === 'quantityChart' ? 'quantityChart' : 'quantity'
     return { type, enabled: true, mode }
   }
   /** 원본 hospital-code-rules base */
@@ -402,10 +403,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const modes = new Set(group.items.map((item) => item.mode))
       const types = new Set(group.items.map((item) => item.type))
       const conflict = modes.size > 1 || types.size > 1
-      const mode = conflict ? 'keep' : [...modes][0]
       const values = group.items.map((item) => item.quantity)
       const known = values.length > 0 && values.every((value) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
       const quantity = known ? Math.max(...(values as number[])) : null
+      const chosen = conflict ? 'keep' : [...modes][0]
+      // 1이면 편측(차트 좌우 그대로), 1.5 이상이면 양측(both)
+      const mode = chosen === 'quantityChart' ? (known && quantity! >= 1.5 ? 'quantity' : 'keep') : chosen
       return {
         code,
         names: [...group.names],

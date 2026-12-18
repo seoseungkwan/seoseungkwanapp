@@ -46,6 +46,7 @@ const LIST_CHOICES: { readonly [K in ListKey]: readonly (readonly [Answers[K], s
   sideMode: [
     ['chart', '차트 그대로'],
     ['quantity', '1.5 이상만 both'],
+    ['quantityChart', '1이면 차트 좌우 · 1.5 이상 both'],
   ],
   sideSpread: [
     ['all', '뒤 시술 모두에'],
