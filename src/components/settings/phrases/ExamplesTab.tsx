@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import type { MemoCode, PhraseDiffRow, Phrases } from '@/lib/precheck/memo'
@@ -11,15 +11,23 @@ import { saveDiffRows } from './saveDiffRows'
 // '예시로 만들기' 묶음(memo-examples REQ-16503, 시안 docs/mockups/memo-periph ?s=examples · ?s=made): 차트 글 · 처방 · 원하는 메모를 예시로 적고
 // [예시로 설정 만들기]를 누르면 그 메모가 나오게 초안을 고친다(셈은 lib/precheck/memo/examples.ts 하나, 바탕화면 청구메모 설정 HTML도 같은 셈).
 // 예시 글은 부르는 쪽(HospitalPhrases) 화면 메모리에만 있다 — 서버 · 도우미 · 브라우저 저장소 · 파일에 보내거나 남기지 않는다(AC-16503.4).
-// 고친 초안은 다른 묶음 고침과 같이 아래 [저장]으로만 저장한다(AC-16503.3). 읽기만인 화면이면 [예시로 설정 만들기] · [되돌리기] · [더하기]가 막힌다(AC-16503.5)
+// 고친 초안은 다른 묶음 고침과 같이 아래 [저장]으로만 저장한다(AC-16503.3). 읽기만인 화면이면 [예시로 설정 만들기] · [되돌리기] · [더하기]가 막힌다(AC-16503.5).
+// 만든 뒤 결과 · 맞은 수는 지금 초안 · 지금 예시로 다시 견주되, 예시 글을 고치는 동안은 멈춘 뒤 한 번(AC-16503.6). 안내 글 자리(role=status)는 늘 있고 끝나면 초점이 간다(AC-16503.7)
 
 /** 예시 하나(화면 메모리): 차트 글 · 처방 · 원하는 메모 + 화면 키 */
 export type ExampleDraft = Example & { id: number }
-/** 마지막 [예시로 설정 만들기]: 되돌릴 초안 · 바뀐 칸(저장 전 바뀜 목록과 같은 이름) · 맞은 수 · 더한 코드 · 예시(키)마다 어긋남 글 */
-export type ExampleRun = { before: Phrases; rows: PhraseDiffRow[]; same: number; total: number; added: AddedCode[]; conflicts: Record<number, string[]> }
+/**
+ * 마지막 [예시로 설정 만들기]: 되돌릴 초안 · 바뀐 칸(저장 전 바뀜 목록과 같은 이름) · 그때 맞은 수 · 더한 코드 · 예시(키)마다 어긋남 글 ·
+ * 그때 예시 목록(이 목록에서 예시를 고치면 어긋남 글을 지운다)
+ */
+export type ExampleRun = { before: Phrases; rows: PhraseDiffRow[]; same: number; total: number; added: AddedCode[]; conflicts: Record<number, string[]>; examples: readonly ExampleDraft[] }
 
 /** 예시는 30개까지 */
 export const EXAMPLES_MAX = 30
+/** 예시 칸 글은 3000자까지(AC-16503.7) */
+const TEXT_MAX = 3000
+/** 예시 글을 고치는 동안 다시 견주기를 늦춘다: 고치기를 멈추고 이만큼 지나면 한 번(AC-16503.6) */
+const RECHECK_MS = 400
 const emptyExample = (id: number): ExampleDraft => ({ id, chart: '', rx: '', memo: '' })
 /** 처음에는 빈 예시 하나(AC-16503.1) */
 export const firstExamples = (): ExampleDraft[] => [emptyExample(1)]
@@ -60,7 +68,7 @@ function UnknownCode({ code, locked, onAdd }: { code: string; locked: boolean; o
   const ids = { name: useId(), kind: useId(), region: useId() }
   const title = `처음 보는 코드 ${code} — 메모에 쓸 이름을 적어 주세요`
   return (
-    <div role="group" aria-label={title} className="flex flex-col gap-2 rounded-control border border-warning-soft bg-warning-soft px-3 py-2.5">
+    <div role="group" aria-label={title} className="flex flex-col gap-2 rounded-control border border-warning-soft bg-warning-soft px-3 py-2">
       <p className="text-small font-semibold text-ink">{title}</p>
       <div className="flex flex-wrap items-end gap-2">
         <div className={`${ds.field} w-48`}>
@@ -134,7 +142,7 @@ function ExampleCard({
       <label className={ds.label} htmlFor={ids[key]}>
         {label}
       </label>
-      <textarea id={ids[key]} rows={4} className={area} value={example[key]} onChange={(event) => onChange({ ...example, [key]: event.target.value })} />
+      <textarea id={ids[key]} rows={4} className={area} maxLength={TEXT_MAX} value={example[key]} onChange={(event) => onChange({ ...example, [key]: event.target.value })} />
       {key === 'rx' && <RxNote rx={example.rx} draft={draft} />}
     </div>
   )
@@ -142,7 +150,7 @@ function ExampleCard({
   // 셈 알림 글(새 코드 더함 · 지운 코드 · 다르게 바람)은 그 예시 결과 밑에 작은 글로(design.md 기본값). 처음 보는 코드는 위 줄이 묻는다
   const notes = [...(got ? got.notes.filter((text) => !got.unknown.some((code) => text.startsWith(`처음 보는 코드 ${code}`))) : []), ...conflicts]
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-control border border-line px-4 py-3.5">
+    <section aria-label={title} className="flex flex-col gap-3 rounded-control border border-line px-4 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-small font-semibold text-ink-2">{title}</span>
         <button type="button" className={ds.button.ghostSmall} aria-label={`${title} 지우기`} onClick={onRemove}>
@@ -158,7 +166,7 @@ function ExampleCard({
         <UnknownCode key={code} code={code} locked={locked} onAdd={onAddCode} />
       ))}
       {got !== undefined && hasMemo && (
-        <div role="group" aria-label={`${title} 결과`} className="grid grid-cols-2 gap-2.5">
+        <div role="group" aria-label={`${title} 결과`} className="grid grid-cols-2 gap-2">
           <div className={box}>
             <span className={boxLabel}>원하는 메모</span>
             <span>{example.memo.trim()}</span>
@@ -205,9 +213,35 @@ export function ExamplesTab({
   const locked = useReadOnly()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  // 만든 뒤에는 지금 초안으로 예시마다 메모를 다시 만들어 견준다(다른 묶음에서 고치거나 예시 글을 고치면 바로 바뀐다)
-  const results = useMemo(() => (run ? checkExamples(draft, examples, run.added) : null), [run, draft, examples])
+  // 견줄 예시: 예시 글을 고치면 고치기를 멈춘 뒤(RECHECK_MS) 지금 예시로 바꾼다. [예시로 설정 만들기]는 그 자리에서 바꾼다
+  const [checked, setChecked] = useState<readonly ExampleDraft[]>(examples)
+  useEffect(() => {
+    if (checked === examples) return
+    const timer = window.setTimeout(() => setChecked(examples), RECHECK_MS)
+    return () => window.clearTimeout(timer)
+  }, [examples, checked])
+  // 만든 뒤에는 지금 초안으로 예시마다 메모를 다시 만들어 견준다(다른 묶음에서 고치면 바로, 예시 글은 멈춘 뒤). 틀린 초안이면 null
+  const results = useMemo(() => (run ? checkExamples(draft, checked, run.added) : null), [run, draft, checked])
+  const resultOf = (id: number): ExampleResult | null | undefined => {
+    if (!run) return undefined
+    if (!results) return null
+    const at = checked.findIndex((example) => example.id === id)
+    return at < 0 ? undefined : results[at]
+  }
+  // 안내 글의 맞은 수도 지금 견준 값으로(AC-16503.6)
+  const counted = checked.flatMap((example, i) => (example.memo.trim() ? [results?.[i]] : []))
+  const sameNow = counted.filter((row) => row?.same).length
   const withMemo = examples.filter((example) => example.memo.trim()).length
+  // 끝나면 초점을 안내 글(못 만들었으면 알림 글)로: 단추가 막히며 잃은 초점을 돌려준다(AC-16503.7)
+  const summaryRef = useRef<HTMLParagraphElement>(null)
+  const problemRef = useRef<HTMLParagraphElement>(null)
+  const focusNext = useRef<'summary' | 'problem' | null>(null)
+  useEffect(() => {
+    const target = focusNext.current === 'summary' ? summaryRef.current : focusNext.current === 'problem' ? problemRef.current : null
+    if (!target) return
+    focusNext.current = null
+    target.focus()
+  }, [run, problem])
 
   const change = (i: number, next: ExampleDraft) => onExamples(examples.map((example, j) => (j === i ? next : example)))
   const add = () => {
@@ -223,14 +257,17 @@ export function ExamplesTab({
     setBusy(true)
     setProblem('')
     const before = draft
-    const list = [...examples]
+    const list = examples
     window.setTimeout(() => {
       try {
         const out = learnFromExamples(from, list, { today })
         const used = out.results.filter((row) => row.wanted.trim())
         const conflicts = Object.fromEntries(list.map((example, i) => [example.id, out.results[i]?.conflicts.length ? out.results[i].notes.filter((text) => text.endsWith('다르게 바라요')) : []]))
-        onRun(out.phrases, { before, rows: saveDiffRows(before, out.phrases, today), same: used.filter((row) => row.same).length, total: used.length, added: out.added, conflicts })
+        setChecked(list)
+        focusNext.current = 'summary'
+        onRun(out.phrases, { before, rows: saveDiffRows(before, out.phrases, today), same: used.filter((row) => row.same).length, total: used.length, added: out.added, conflicts, examples: list })
       } catch (error) {
+        focusNext.current = 'problem'
         setProblem(error instanceof Error ? error.message : '예시로 설정을 만들지 못했어요.')
       } finally {
         setBusy(false)
@@ -239,7 +276,7 @@ export function ExamplesTab({
   }
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       <p className="text-small text-muted">
         설정을 몰라도 돼요. 차트 글과 처방, 그때 비트에 넣고 싶은 메모를 예시로 적고 [예시로 설정 만들기]를 누르면, 그 메모가 나오게 설정을 맞춰요. 차트 칸에는 환자 이름 없이 시술 줄만 적으세요. 예시는 저장하지 않아요.
       </p>
@@ -250,8 +287,8 @@ export function ExamplesTab({
           example={example}
           draft={draft}
           unknown={codeNotes(draft, example).unknown}
-          got={results ? (results[i] ?? undefined) : undefined}
-          conflicts={run?.conflicts[example.id] ?? []}
+          got={resultOf(example.id)}
+          conflicts={run && run.examples === examples ? (run.conflicts[example.id] ?? []) : []}
           locked={locked || busy}
           onChange={(next) => change(i, next)}
           onRemove={() => remove(i)}
@@ -274,15 +311,20 @@ export function ExamplesTab({
         </div>
       </div>
       {problem && (
-        <p role="alert" className={ds.fieldError}>
+        <p ref={problemRef} role="alert" tabIndex={-1} className={`${ds.fieldError} outline-none`}>
           {problem}
         </p>
       )}
+      {/* 비어 있을 때는 줄 사이 틈을 만들지 않게 화면 밖에 둔다(읽기 도구는 늘 찾는다) */}
+      <div role="status" className={run ? undefined : 'sr-only'}>
+        {run && (
+          <p ref={summaryRef} tabIndex={-1} className="rounded-control bg-canvas px-3 py-2 text-small text-ink-2 outline-none">
+            {`예시 ${counted.length}개 가운데 ${sameNow}개가 원하는 메모와 같아요. 아래 칸이 바뀌었어요. [저장]을 눌러야 실제 메모가 바뀌어요.`}
+          </p>
+        )}
+      </div>
       {run && (
         <div className="flex flex-col gap-2">
-          <p role="status" className="rounded-control bg-canvas px-3 py-2.5 text-small text-ink-2">
-            {`예시 ${run.total}개 가운데 ${run.same}개가 원하는 메모와 같아요. 아래 칸이 바뀌었어요. [저장]을 눌러야 실제 메모가 바뀌어요.`}
-          </p>
           {run.rows.length ? (
             <div className={ds.table.wrap}>
               <table aria-label="예시로 바뀐 칸" className={`${ds.table.table} table-fixed`}>

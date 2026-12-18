@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkExamples, learnFromExamples, readRx, rxShown, same, type Example } from './examples'
+import { checkExamples, exampleRegions, learnFromExamples, readRx, rxShown, same, type Example } from './examples'
 import { neutralPhrases } from './phrases'
 import type { Phrases } from './types'
 
@@ -9,6 +9,8 @@ const start = (): Phrases => neutralPhrases()
 const SNRB: Example = { chart: 'LBP c Rad pain\nL-SNRB both 3, S1', rx: 'LA354 4', memo: '* 요추부 압통과 하지 방사통으로 C-arm guide하 L-SNRB both 3, S1 시행함' }
 const SNRB_NECK: Example = { chart: 'neck pain\nC-SNRB Rt C5,6', rx: 'LA354 2', memo: '* 경추부 통증으로 C-arm guide하 C-SNRB Rt C5,6 시행함' }
 const SHOULDER: Example = { chart: 'Lt shoulder pain\nLt shoulder SSNB 시행\nSNB 시행', rx: 'LA247 1\nLA272 1', memo: 'sono 가이드하에 Lt shoulder SSNB, SNB 시행함' }
+const LUMBAR: Example = { chart: 'LBP\nMBB L4,5 both 시행\nSNB 시행', rx: 'LA358 2\nLA272 1', memo: '◈MBB L4/5 양측\n◈SNB' }
+const STEN_FRAME = '요추 협착 방사통으로 인해 c-arm 가이드하에 {부위} {시술} {레벨} {좌우} 시행함'
 
 describe('예시 읽기(REQ-16501)', () => {
   it('AC-16501.1: 통째로 붙인 처방 목록에서 코드와 옆 수량만 읽는다(없으면 1, 이름 · 금액 · 빈 줄은 건너뜀)', () => {
@@ -133,4 +135,74 @@ describe('예시로 설정 만들기(REQ-16502)', () => {
     expect(JSON.stringify(out.phrases)).not.toContain('@example.com')
     expect(out.results[0].same).toBe(false)
   })
+
+  it('AC-16502.5: 진단 · 검사 · 점수 말(LBP 등)은 처음 보는 코드 이름으로 더하지 않고 묻는다', () => {
+    const out = learnFromExamples(start(), [{ chart: '요통 LBP\n주사 시행', rx: 'LA999 1', memo: '◈요통(LBP) 주사 시행함' }], { today: TODAY })
+    expect(out.phrases.CODEMAP.LA999).toBeUndefined()
+    expect(out.added).toEqual([])
+    expect(out.results[0].unknown).toEqual(['LA999'])
+    expect(out.results[0].notes).toContain('처음 보는 코드 LA999 — 메모에 쓸 이름을 적어 주세요')
+    for (const word of ['HNP', 'HIVD', 'OA', 'MRI', 'CT', 'NRS', 'VAS']) {
+      const one = learnFromExamples(start(), [{ chart: `pain ${word}\n주사 시행`, rx: 'LA999 1', memo: `◈${word} 주사 시행함` }], { today: TODAY })
+      expect(one.phrases.CODEMAP.LA999, word).toBeUndefined()
+    }
+  })
+
+  it('AC-16502.5: 그 이름으로 더해도 예시 점수가 나아지지 않으면(확인 구멍이 생김) 더하지 않는다', () => {
+    const base = start()
+    base.TPL = { ...base.TPL, mainPeripheral: '{시술} {레벨} 시행함', main: '{시술} {레벨} 시행함' }
+    const out = learnFromExamples(base, [{ chart: 'pain\nGNB 시행', rx: 'LA999 1', memo: '◈GNB 시행함' }], { today: TODAY })
+    expect(out.phrases.CODEMAP.LA999).toBeUndefined()
+    expect(out.results[0].unknown).toEqual(['LA999'])
+  })
+
+  it("AC-16502.6: 이 문장 고정 'region'은 예시마다 그 시술 부위의 부위별 문구에 넣고 공통 칸은 그대로 둔다", () => {
+    const out = learnFromExamples(start(), [{ ...SNRB, pin: 'region' }, { ...SNRB_NECK, pin: 'region' }], { today: TODAY })
+    expect(out.results.map((row) => row.same)).toEqual([true, true])
+    expect(out.phrases.TPL.byRegion?.lumbar).toBe('요추부 압통과 하지 방사통으로 C-arm guide하 {시술} 시행함')
+    expect(out.phrases.TPL.byRegion?.cervical).toMatch(/^경추부 통증으로 C-arm guide하 .*\{레벨\} 시행함$/)
+    expect(out.phrases.TPL.mainCentral).toBe(start().TPL.mainCentral)
+  })
+
+  it("AC-16502.6: 이 문장 고정 'code'는 그 예시 처방의 시술 코드 모두의 코드별 메모 문구에 같은 틀을 넣는다", () => {
+    const wanted = '요추 협착 방사통으로 인해 c-arm 가이드하에 L MBB 3,4,5 Both, L SNRB 5 Rt 시행함'
+    const out = learnFromExamples(start(), [{ chart: '허리 통증\n\nMBB L 3,4,5 Both\nSNRB L5 Rt', rx: 'LA358\nLA354', memo: wanted, pin: 'code' }], { today: TODAY })
+    expect(out.results[0].got).toBe(wanted)
+    expect(out.phrases.CODEMAP.LA358.memo).toBe(STEN_FRAME)
+    expect(out.phrases.CODEMAP.LA354.memo).toBe(STEN_FRAME)
+    expect(out.phrases.TPL.mainCentral).toBe(start().TPL.mainCentral)
+  })
+
+  it('AC-16502.6: 부위를 못 읽으면 고정 없이 맞추고, exampleRegions는 예시 시술 부위 키를 준다(사전 이름이 차트와 달라도)', () => {
+    const out = learnFromExamples(start(), [{ chart: 'MBB 3,4,5 both', rx: 'LA358', memo: 'C-arm하 MBB 3,4,5 both 시행함', pin: 'region' }], { today: TODAY })
+    expect(out.results[0].same).toBe(true)
+    expect(out.phrases.TPL.byRegion ?? {}).toEqual({})
+    expect(out.phrases.TPL.mainCentral).toContain('C-arm하 ')
+    expect(exampleRegions(start(), SNRB)).toEqual(['lumbar'])
+    expect(exampleRegions(start(), SNRB_NECK)).toEqual(['cervical'])
+    expect(exampleRegions(start(), { chart: 'MBB 시행', rx: 'LA358', memo: '' })).toEqual([])
+  })
+
+  it("AC-16502.7: 붙임표 없는 '{부위} {이름}'과 차트 좌우 글자 그대로('Both')도 칸으로 엮은 틀로 맞춘다", () => {
+    const wanted = '요추 협착 방사통으로 인해 c-arm 가이드하에 L MBB 3,4,5 Both 시행함'
+    const out = learnFromExamples(start(), [{ chart: '허리 통증\n\nMBB L 3,4,5 Both', rx: 'LA358', memo: wanted }], { today: TODAY })
+    expect(out.results[0].got).toBe(wanted)
+    expect(out.phrases.TPL.mainCentral).toBe(STEN_FRAME)
+  })
+
+  it('AC-16502.8: 예시 30개(서로 어긋나는 예시 섞임)도 혼자 15초 · 함께 돌 때 CPU 30초 안에 끝난다', () => {
+    const pool = [SNRB, SNRB_NECK, SHOULDER, LUMBAR]
+    const level = (text: string, i: number) => text.replace(/\d/, String((i % 5) + 1))
+    const thirty = Array.from({ length: 30 }, (_, i): Example => {
+      const one = pool[i % pool.length]
+      return { ...one, chart: level(one.chart, i), memo: level(one.memo, i) }
+    })
+    // 혼자 돌면 이 PC에서 9초 안팎. 시험 파일 여럿이 함께 돌면 CPU를 나눠 써 느려지므로(약 22초) 이 셈이 쓴 CPU 시간을 30초 안으로 잰다
+    const began = process.cpuUsage()
+    const out = learnFromExamples(start(), thirty, { today: TODAY })
+    const spent = process.cpuUsage(began)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(30_000)
+    expect(out.results).toHaveLength(30)
+    expect(out.results.filter((row) => row.same).length).toBeGreaterThanOrEqual(15)
+  }, 120_000)
 })

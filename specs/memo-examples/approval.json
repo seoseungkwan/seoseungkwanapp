@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-examples",
-  "approved_at": "2026-12-18T08:59:53Z",
+  "approved_at": "2026-12-18T11:57:54Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "9b1eb926245ac82f984fadda0979cc1576c7f553cc56a0aaa5f8a135a9f7d06b",
+  "spec_sha256": "d5261d6b7d633d6906911a881d54e9573dac112d78d9a9c7e67d84b67aa0a1a6",
   "scope": [
     "docs/mockups/memo-periph/**",
     "src/components/settings/HospitalPhrases.test.tsx",
@@ -14,6 +14,7 @@
     "src/components/settings/phrases/ExamplesTab.tsx",
     "src/components/settings/phrases/fieldPlace.test.ts",
     "src/components/settings/phrases/fields.tsx",
+    "src/components/settings/viewMode.test.tsx",
     "src/lib/precheck/memo/examples.test.ts",
     "src/lib/precheck/memo/examples.ts",
     "src/lib/precheck/memo/index.ts",

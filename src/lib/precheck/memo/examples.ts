@@ -151,14 +151,19 @@ function visitRegions(visit: MemoVisit): string[] {
 
 type Drawn = { text: string; origins: LineOrigin[]; facts: LineFact[]; visit: MemoVisit }
 
-/** 설정 하나로 예시를 그리는 셈(엔진은 한 번만 만든다). 덧씌우기는 learnJobs.ts overlayVisit · learnContext와 같은 값이다. 틀린 설정이면 던진다 */
-function drawer(phrases: Phrases): (example: Example, n: number) => Drawn {
+/**
+ * 설정 하나로 예시를 그리는 셈(엔진은 한 번만 만든다). 덧씌우기는 learnJobs.ts overlayVisit · learnContext와 같은 값이다. 틀린 설정이면 던진다.
+ * need 'text' = 글만 쓴다: 켠 학습 줄이 없으면 덧씌우기가 글을 바꾸지 않으므로 줄 정보(lineFacts) · 덧씌우기를 건너뛴다(origins · facts는 빈 목록)
+ */
+function drawer(phrases: Phrases, need: 'all' | 'text' = 'all'): (example: Example, n: number) => Drawn {
   const engine = createMemoEngine(phrases, {})
-  const words = slotWords(phrases)
   const rules = Array.isArray(phrases.learned) ? phrases.learned : []
+  const plain = need === 'text' && !rules.some((rule) => rule.on)
+  const words = plain ? null : slotWords(phrases)
   return (example, n) => {
     const visit = engine.prepareVisit(visitOf(example, phrases, n))
     const text = engine.fullText(visit)
+    if (plain || !words) return { text, origins: [], facts: [], visit }
     const facts = engine.lineFacts(visit)
     const ctx = { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words, facts }
     const out = applyLearned(text, rules, ctx, phrases.TPL.lineJoin, 'origins')
@@ -230,8 +235,8 @@ export function checkExamples(phrases: Phrases, examples: readonly Example[], ad
 
 // ── 처음 보는 코드 이름 붙이기(작은 보탬 셈) ─────────────
 
-/** 시술 이름으로 보지 않을 낱말(좌우 · 가이드 · 등급 말) */
-const NOT_PROC = new Set(['RT', 'LT', 'BOTH', 'BIL', 'SONO', 'GUIDE', 'C-ARM', 'CARM', 'K-L', 'KL', 'GRADE', 'USG', 'US'])
+/** 시술 이름으로 보지 않을 낱말(좌우 · 가이드 · 등급 말, 진단 · 검사 · 점수 말 — AC-16502.5) */
+const NOT_PROC = new Set(['RT', 'LT', 'BOTH', 'BIL', 'SONO', 'GUIDE', 'C-ARM', 'CARM', 'K-L', 'KL', 'GRADE', 'USG', 'US', 'LBP', 'HNP', 'HIVD', 'OA', 'MRI', 'CT', 'NRS', 'VAS'])
 /** 시술 이름 모양: 대문자 두 자 이상(숫자 · 붙임표 섞임 가능), 소문자 없음 — 'GNB' · 'SSNB' · 'C-MBB' (레벨 'L4' · 'C5-6'은 아님) */
 const PROC_WORD = /^[A-Z][A-Z0-9-]*[A-Z0-9]$/
 const isProcWord = (word: string) => PROC_WORD.test(word) && (word.match(/[A-Z]/g)?.length ?? 0) >= 2 && !NOT_PROC.has(word)
@@ -273,10 +278,13 @@ function regionOf(word: string, example: Example, phrases: Phrases): string | nu
 /**
  * 예시 처방의 처음 보는 코드(사전에도 지운 목록에도 없음)에 이름 붙이기. 그 예시에 처음 보는 코드가 하나뿐이고(숫자만인 약 코드는 빼고),
  * 원하는 메모의 시술 이름 낱말 가운데 그 예시의 아는 코드가 이미 설명하지 않는 것(지금 메모 · 아는 코드 이름에 없는 것)이 — 차트 글에도 있는 것을 먼저 — 꼭 하나일 때만
- * 시술(k proc)로 더한다. 부위는 그 낱말이 든 줄의 부위 말, 없으면 비움. 예시끼리 이름이 다르면 더하지 않는다
+ * 시술(k proc)로 더한다. 부위는 그 낱말이 든 줄의 부위 말, 없으면 비움. 예시끼리 이름이 다르면 더하지 않는다.
+ * 더한 뒤 그 코드가 든 예시들의 점수가 나아질 때만 받는다(AC-16502.5: 이름 모양만 보고 엉뚱한 낱말을 붙이지 않게)
  */
 function nameUnknownCodes(phrases: Phrases, examples: readonly Example[]): { phrases: Phrases; added: AddedCode[] } {
   const picks = new Map<string, AddedCode | null>()
+  /** 코드마다 그 코드가 든 예시 차례 */
+  const where = new Map<string, number[]>()
   let draw: ((example: Example, n: number) => Drawn) | null = null
   try {
     draw = drawer(phrases)
@@ -291,6 +299,7 @@ function nameUnknownCodes(phrases: Phrases, examples: readonly Example[]): { phr
       return
     }
     const code = unknown[0]
+    where.set(code, [...(where.get(code) ?? []), n])
     const codemap = phrases.CODEMAP ?? {}
     const explained = new Set<string>()
     for (const word of wordsOf(memoKey(draw!(example, n).text))) explained.add(word.toUpperCase())
@@ -309,10 +318,13 @@ function nameUnknownCodes(phrases: Phrases, examples: readonly Example[]): { phr
   const added: AddedCode[] = []
   for (const pick of picks.values()) {
     if (!pick) continue
+    const own = (where.get(pick.code) ?? []).map((n) => examples[n])
+    const was = scoreOf(next, own)
     for (const rg of pick.rg ? [pick.rg, null] : [null]) {
       const row: MemoCode = { n: pick.n, k: 'proc', rg }
       const tried = { ...next, CODEMAP: { ...next.CODEMAP, [pick.code]: row } }
-      if (!validatePhrases(tried).ok) continue
+      const now = scoreOf(tried, own)
+      if (!was || !now || !better(now, was)) continue
       next = tried
       added.push({ ...pick, rg })
       break
@@ -346,12 +358,13 @@ const setTpl =
     return { ...phrases, TPL: TPL as Phrases['TPL'] }
   }
 
-/** 칸 경로에 값 넣기(TPL.byProc.이름 · CODEMAP.코드.memo) */
+/** 칸 경로에 값 넣기(TPL.byProc.이름 · CODEMAP.코드.memo). 길에 있는 칸만 새로 만들고 나머지는 나눠 쓴다(바탕 설정은 바꾸지 않는다) */
 function setAt(phrases: Phrases, segments: readonly string[], value: unknown): Phrases {
-  const next = clone(phrases) as unknown as Record<string, unknown>
+  const next = { ...phrases } as unknown as Record<string, unknown>
   let at = next
   for (const key of segments.slice(0, -1)) {
-    if (!at[key] || typeof at[key] !== 'object') at[key] = {}
+    const child = at[key]
+    at[key] = child && typeof child === 'object' && !Array.isArray(child) ? { ...(child as Record<string, unknown>) } : {}
     at = at[key] as Record<string, unknown>
   }
   at[segments[segments.length - 1]] = value
@@ -566,7 +579,14 @@ export function exampleRegions(phrases: Phrases, example: Example): string[] {
   }
 }
 
-function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Drawn, today: string | undefined): Step[] {
+/**
+ * 시술 몸 그리기 캐시(AC-16502.8): bodies = '예시 차례 · 조각 · 문구 틀을 뺀 설정' → 시술 몸 줄(맞추기 한 번 동안 바퀴를 넘어 쓴다),
+ * drawers = '조각 · 문구 틀을 뺀 설정' → 그 설정의 그리기(한 바퀴 안에서 예시끼리 나눠 쓴다)
+ */
+type BodyCache = { bodies: Map<string, string[]>; drawers: Map<string, ((example: Example, n: number) => Drawn) | null> }
+const newBodyCache = (): BodyCache => ({ bodies: new Map(), drawers: new Map() })
+
+function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Drawn, today: string | undefined, cache: BodyCache = newBodyCache()): Step[] {
   const steps: Step[] = []
   const words = slotWords(phrases)
   const gotLines = memoKey(drawn.text).split('\n')
@@ -600,21 +620,46 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
   // 부위 고정인데 부위를 못 읽으면 고정 없이 맞춘다(화면이 '부위를 못 읽어 고정 없이 맞춰요'로 알린다)
   const pinRegions = example.pin === 'region' ? regionsOfExample(phrases, example, n, drawn) : []
   const pin = example.pin === 'region' && !pinRegions.length ? undefined : example.pin
-  const bodiesOf = (from: Phrases, part: string): string[] => {
-    try {
-      return memoKey(drawer(bareOf(from, part))(example, n).text).split('\n')
-    } catch {
-      return []
+  /** 문구 틀을 뺀 설정 글(조각 자리는 비움): 이것 · 조각 · 예시가 같으면 시술 몸도 같다 */
+  const bareKeys = new Map<Phrases, string>()
+  const bareKeyOf = (from: Phrases) => {
+    let key = bareKeys.get(from)
+    if (key === undefined) {
+      key = JSON.stringify(bareOf(from, ''))
+      bareKeys.set(from, key)
     }
+    return key
   }
+  const bodiesOf = (from: Phrases, part: string): string[] => {
+    const bare = bareKeyOf(from)
+    const key = `${n}\u0000${part}\u0000${bare}`
+    const hit = cache.bodies.get(key)
+    if (hit) return hit
+    let lines: string[] = []
+    try {
+      const drawKey = `${part}\u0000${bare}`
+      let draw = cache.drawers.get(drawKey)
+      if (draw === undefined) {
+        try {
+          draw = drawer(bareOf(from, part), 'text')
+        } catch {
+          draw = null
+        }
+        cache.drawers.set(drawKey, draw)
+      }
+      if (draw) lines = memoKey(draw(example, n).text).split('\n')
+    } catch {
+      lines = []
+    }
+    cache.bodies.set(key, lines)
+    return lines
+  }
+  const named = fixes.map((fix) => ({ pre: withName(fix), from: withName(fix)(phrases) }))
   for (const part of [...PART_BUILDS, '{시술}']) {
     const plain = bodiesOf(phrases, part)
     const tries: { pre: ((base: Phrases) => Phrases | null) | null; bodies: string[] }[] = [{ pre: null, bodies: plain }]
     if (plain.some((body) => HOLE.test(body) || (body.length >= 2 && !wantedKey.includes(body))))
-      for (const fix of fixes) {
-        const from = withName(fix)(phrases)
-        if (from) tries.push({ pre: withName(fix), bodies: bodiesOf(from, part) })
-      }
+      for (const { pre, from } of named) if (from) tries.push({ pre, bodies: bodiesOf(from, part) })
     for (const { pre, bodies } of tries)
       for (const frame of framesOf(
         example.memo,
@@ -747,38 +792,75 @@ function chartCopies(gotLines: readonly string[], wantLines: readonly string[], 
   }).length
 }
 
+/** 예시 한 건의 점수 줄 */
+type Row = { same: boolean; dist: number; holes: number; extra: number; copies: number }
+const SKIPPED: Row = { same: false, dist: 0, holes: 0, extra: 0, copies: 0 }
+
+function rowOf(text: string, example: Example): Row {
+  const got = memoKey(text)
+  const want = memoKey(example.memo)
+  const gotLines = got ? got.split('\n') : []
+  const wantLines = want ? want.split('\n') : []
+  return {
+    same: got === want,
+    dist: distance(got, want),
+    holes: Math.max(0, holeCount(got) - holeCount(want)),
+    extra: Math.abs(gotLines.length - wantLines.length),
+    copies: chartCopies(gotLines, wantLines, example.chart),
+  }
+}
+
+/**
+ * 설정 하나의 예시 줄 셈(AC-16502.8): 검사 · 엔진은 한 번, 예시마다 그릴 때 한 번만 그리고 기억한다. 틀린 설정이면 invalid.
+ * rows는 이미 그린 줄(같은 설정을 다른 고침이 또 만들면 다시 쓴다). 그리다 오류면 던진다
+ */
+type Rows = { invalid: boolean; rows: Map<number, Row>; at(n: number): Row }
+function rowsFor(phrases: Phrases, examples: readonly Example[]): Rows {
+  let draw: ((example: Example, n: number) => Drawn) | null = null
+  const out: Rows = {
+    invalid: !validatePhrases(phrases).ok,
+    rows: new Map(),
+    at(n) {
+      const hit = out.rows.get(n)
+      if (hit) return hit
+      if (out.invalid) throw new Error('invalid')
+      draw ??= drawer(phrases, 'text')
+      const row = rowOf(draw(examples[n], n).text, examples[n])
+      out.rows.set(n, row)
+      return row
+    },
+  }
+  return out
+}
+
+/** 줄 셈으로 점수 매기기(only = 그 예시 하나만). 그리다 오류면 던진다 */
+function scoreFrom(rows: Rows, count: number, only?: number): Score {
+  const list = Array.from({ length: count }, (_, n) => (only !== undefined && n !== only ? SKIPPED : rows.at(n)))
+  return scoreOfRows(list)
+}
+
 /** 설정의 예시 점수(틀린 설정 · 엔진 오류면 null). only = 그 예시 하나만 */
 function scoreOf(phrases: Phrases, examples: readonly Example[], only?: number): Score | null {
-  if (!validatePhrases(phrases).ok) return null
   try {
-    const draw = drawer(phrases)
-    const rows = examples.map((example, n) => {
-      if (only !== undefined && n !== only) return { same: false, dist: 0, holes: 0, extra: 0, copies: 0 }
-      const got = memoKey(draw(example, n).text)
-      const want = memoKey(example.memo)
-      const gotLines = got ? got.split('\n') : []
-      const wantLines = want ? want.split('\n') : []
-      return {
-        same: got === want,
-        dist: distance(got, want),
-        holes: Math.max(0, holeCount(got) - holeCount(want)),
-        extra: Math.abs(gotLines.length - wantLines.length),
-        copies: chartCopies(gotLines, wantLines, example.chart),
-      }
-    })
-    const sum = (key: 'dist' | 'holes' | 'extra' | 'copies') => rows.reduce((total, row) => total + row[key], 0)
-    return {
-      same: rows.map((row) => row.same),
-      dist: rows.map((row) => row.dist),
-      holes: rows.map((row) => row.holes),
-      sameN: rows.filter((row) => row.same).length,
-      holeN: sum('holes'),
-      extra: sum('extra'),
-      copies: sum('copies'),
-      total: sum('dist'),
-    }
+    const rows = rowsFor(phrases, examples)
+    return rows.invalid ? null : scoreFrom(rows, examples.length, only)
   } catch {
     return null
+  }
+}
+
+/** 줄 점수들을 모아 점수로 */
+function scoreOfRows(rows: readonly Row[]): Score {
+  const sum = (key: 'dist' | 'holes' | 'extra' | 'copies') => rows.reduce((total, row) => total + row[key], 0)
+  return {
+    same: rows.map((row) => row.same),
+    dist: rows.map((row) => row.dist),
+    holes: rows.map((row) => row.holes),
+    sameN: rows.filter((row) => row.same).length,
+    holeN: sum('holes'),
+    extra: sum('extra'),
+    copies: sum('copies'),
+    total: sum('dist'),
   }
 }
 
@@ -859,34 +941,67 @@ export function learnFromExamples(start: Phrases, examples: readonly Example[], 
   let current = base
   let score = scoreOf(current, used)
   const taken: Step[] = []
+  const cache = newBodyCache()
   for (let round = 0; score && round < ROUNDS_MAX && score.sameN < used.length; round++) {
     const draw = drawer(current)
-    const steps = [...options0, ...used.flatMap((example, n) => (score!.same[n] ? [] : exampleSteps(current, example, n, draw(example, n), options.today)))]
+    cache.drawers.clear()
+    const steps = [...options0, ...used.flatMap((example, n) => (score!.same[n] ? [] : exampleSteps(current, example, n, draw(example, n), options.today, cache)))]
     const before = JSON.stringify(current)
+    /** 이 바퀴에서 견준 설정(같은 설정이 된 고침은 줄 셈을 다시 쓴다). 개인정보 모양이면 personal */
+    const tried = new Map<string, { personal: boolean; rows: Rows }>()
     let best: { step: Step; phrases: Phrases; score: Score } | null = null
     for (const step of steps) {
       const next = step.apply(current)
-      if (!next || JSON.stringify(next) === before || leaksPersonal(current, next)) continue
-      let fixes = false
-      if (step.target !== undefined) {
-        const one = scoreOf(next, used, step.target)
-        if (!one || (!one.same[step.target] && one.dist[step.target] >= score.dist[step.target])) continue
-        fixes = one.same[step.target]
+      if (!next) continue
+      const key = JSON.stringify(next)
+      if (key === before) continue
+      let seen = tried.get(key)
+      if (!seen) {
+        const personal = leaksPersonal(current, next)
+        seen = { personal, rows: personal ? { invalid: true, rows: new Map(), at: () => SKIPPED } : rowsFor(next, used) }
+        tried.set(key, seen)
       }
-      const nextScore = scoreOf(next, used)
-      if (!nextScore) continue
-      if (fixes && step.target !== undefined) {
-        // 그 예시를 맞추지만 맞던 다른 예시를 깬다: 받지 않고 어긋남으로 적어 둔다
-        const broken = score.same.flatMap((ok, j) => (ok && !nextScore.same[j] ? [j] : []))
-        if (broken.length) {
-          const labels = [...new Set(diffPhrases(current, next).map((row) => row.label))]
-          const list = conflicts.get(step.target) ?? []
-          for (const j of broken) if (!list.some((item) => item.with === j)) list.push({ with: j, labels })
-          conflicts.set(step.target, list)
+      if (seen.personal || seen.rows.invalid) continue
+      const rows = seen.rows
+      const now = score
+      try {
+        let fixes = false
+        if (step.target !== undefined) {
+          const one = rows.at(step.target)
+          if (!one.same && one.dist >= now.dist[step.target]) continue
+          fixes = one.same
         }
+        if (fixes && step.target !== undefined) {
+          // 그 예시를 맞추지만 맞던 다른 예시를 깬다: 받지 않고 어긋남으로 적어 둔다
+          const broken = now.same.flatMap((ok, j) => (ok && !rows.at(j).same ? [j] : []))
+          if (broken.length) {
+            const labels = [...new Set(diffPhrases(current, next).map((row) => row.label))]
+            const list = conflicts.get(step.target) ?? []
+            for (const j of broken) if (!list.some((item) => item.with === j)) list.push({ with: j, labels })
+            conflicts.set(step.target, list)
+            continue
+          }
+        } else if (now.same.some((ok, j) => ok && !rows.at(j).same)) continue
+        // 맞던 예시를 깨지 않을 때만 나머지 예시를 그린다. 남은 예시가 모두 맞아도 지금 가장 나은 고침보다 맞은 수가 적으면 그만 그린다(견주기는 맞은 수가 먼저)
+        if (best) {
+          const bar = best.score.sameN
+          let sameSoFar = 0
+          let short = false
+          for (let j = 0; j < used.length; j++) {
+            if (sameSoFar + (used.length - j) < bar) {
+              short = true
+              break
+            }
+            if (rows.at(j).same) sameSoFar++
+          }
+          if (short) continue
+        }
+        const nextScore = scoreFrom(rows, used.length)
+        if (!better(nextScore, now)) continue
+        if (!best || better(nextScore, best.score)) best = { step, phrases: next, score: nextScore }
+      } catch {
+        continue
       }
-      if (!better(nextScore, score)) continue
-      if (!best || better(nextScore, best.score)) best = { step, phrases: next, score: nextScore }
     }
     if (!best) break
     taken.push(best.step)

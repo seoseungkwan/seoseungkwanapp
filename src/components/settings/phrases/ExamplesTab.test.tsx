@@ -29,6 +29,13 @@ function Harness({ start = neutralPhrases(), readOnly = false }: { start?: Phras
   seen.draft = draft
   return (
     <ViewingProvider viewing={readOnly ? { hospitalId: 'h2', name: '보기의원' } : null}>
+      {/* 다른 묶음에서 초안을 고친 것처럼(AC-16503.6) */}
+      <button type="button" onClick={() => setDraft((now) => ({ ...now, TPL: { ...now.TPL, mainPeripheral: '{시술}' } }))}>
+        다른 묶음 고침
+      </button>
+      <button type="button" onClick={() => setDraft((now) => ({ ...now, TPL: { ...now.TPL, procToken: 'bad' as never } }))}>
+        틀린 칸 만들기
+      </button>
       <ExamplesTab
         draft={draft}
         today={TODAY}
@@ -234,5 +241,53 @@ describe('AC-16503.5 읽기만', { timeout: 30_000 }, () => {
     rerender(<Harness readOnly />)
     expect((screen.getByRole('button', { name: '되돌리기' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: '예시로 설정 만들기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('AC-16503.6 지금 초안 · 지금 예시로 다시 견줌', { timeout: 30_000 }, () => {
+  it('AC-16503.6: 다른 묶음에서 초안을 고치면 결과와 안내 글의 맞은 수가 바로 바뀌고, 틀린 칸이 생기면 결과 칸에 알린다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    await fill(user, 1, SHOULDER)
+    await make(user)
+    await screen.findByText(note(1, 1), {}, { timeout: 8000 })
+    await user.click(screen.getByRole('button', { name: '다른 묶음 고침' }))
+    expect(screen.getByText(note(1, 0))).toBeTruthy()
+    expect(within(card(1)).getByText('달라요')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '틀린 칸 만들기' }))
+    expect(within(card(1)).getByText('틀린 칸이 있어 메모를 만들 수 없어요.')).toBeTruthy()
+  })
+
+  it('AC-16503.6: 예시 글을 고치면 글자마다가 아니라 멈춘 뒤 다시 견주고, 다르게 바라요 글은 지운다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    await fill(user, 1, { chart: 'LBP c Rad pain\nL-SNRB both 3, S1', rx: 'LA354 4', memo: '* 요추부 압통과 하지 방사통으로 C-arm guide하 L-SNRB both 3, S1 시행함' })
+    await user.click(screen.getByRole('button', { name: '+ 예시 더하기' }))
+    await fill(user, 2, { chart: 'neck pain\nC-SNRB Rt C5,6', rx: 'LA354 2', memo: '* 경추부 통증으로 C-arm guide하 C-SNRB Rt C5,6 시행함' })
+    await make(user)
+    const conflict = '예시 1과 같은 칸(Central 시술 문구)을 다르게 바라요'
+    await within(card(2)).findByText(conflict, {}, { timeout: 8000 })
+    await user.type(within(card(1)).getByLabelText('원하는 메모'), ' 끝')
+    expect(within(card(2)).queryByText(conflict)).toBeNull()
+    // 고친 바로 뒤에는 앞 견줌 그대로, 멈춘 뒤 다시 견준다
+    expect(within(card(1)).getByText('같아요')).toBeTruthy()
+    expect(await within(card(1)).findByText('달라요', {}, { timeout: 3000 })).toBeTruthy()
+  })
+})
+
+describe('AC-16503.7 안내 글 자리 · 초점 · 글 길이', { timeout: 30_000 }, () => {
+  it('AC-16503.7: 안내 글 자리(role=status)는 처음부터 있고, 만들기가 끝나면 초점이 안내 글로 간다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    expect(screen.getByRole('status')).toBeTruthy()
+    await fill(user, 1, SHOULDER)
+    await make(user)
+    const summary = await screen.findByText(note(1, 1), {}, { timeout: 8000 })
+    expect(document.activeElement).toBe(summary)
+  })
+
+  it('AC-16503.7: 예시 칸은 3000자까지 받는다', () => {
+    render(<Harness />)
+    for (const label of ['차트 글', '처방', '원하는 메모']) expect((within(card(1)).getByLabelText(label) as HTMLTextAreaElement).maxLength).toBe(3000)
   })
 })
