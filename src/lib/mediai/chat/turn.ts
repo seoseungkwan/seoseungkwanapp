@@ -103,8 +103,9 @@ export function planTurn(said: string, turns: readonly Turn[], known: TurnKnown)
   // 4. 앞 대화가 있고 못 읽었거나 '언제' · '어느 병원'을 되물었으면 앞 질문에 잇는다
   if (recent.length > 0 && (read === null || (read.kind === 'say' && read.why !== null))) {
     const followed = followUp(spelled, recent.at(-1)!.frame, known)
-    // 코드가 이은 가격 · 계산 글은 그 글만으로 온전하므로 앞 대화 없이 보낸다
-    if (followed?.kind === 'server') return server(followed.text, [], followed.text)
+    // 코드가 이은 가격 · 계산 글은 그 글만으로 온전하므로 앞 대화 없이 보낸다.
+    // 코드가 이미 숫자 · 통계로 읽은 글(되묻기)은 보내지 않는다(이미 정한 것 5, AC-13909.1)
+    if (followed?.kind === 'server' && read === null) return server(followed.text, [], followed.text)
     if (followed?.kind === 'read') {
       const again = readHere(followed.text, known)
       if (again !== null) return here(again, followed.text, followed.text)

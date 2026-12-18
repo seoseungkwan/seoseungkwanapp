@@ -243,6 +243,8 @@ export function followUp(said: string, last: Frame | null, known: Known): Follow
       return readDx(text)?.kind === 'dx' ? read(text) : null
     }
     case 'price':
+      // 숫자 이름(신환 · 매출 …)이나 병원 이름이 든 말은 앞 가격 항목으로 바꾸지 않는다(이미 정한 것 5, AC-13909.1)
+      if (metricSpans(rest).length > 0 || hospitalSpans(rest, hospitals).length > 0 || isHospital(rest, hospitals)) return null
       return followPrice(rest, shaped, last.item, today)
   }
 }

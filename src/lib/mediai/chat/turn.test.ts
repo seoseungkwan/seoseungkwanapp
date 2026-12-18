@@ -79,6 +79,20 @@ describe('planTurn 2~4: 코드가 읽고 잇기', () => {
     expect(plan).toEqual({ go: 'server', text: '소견서 얼마', context: [], heard: '소견서 얼마', frame: { kind: 'price', item: '소견서', text: '소견서 얼마' } })
   })
 
+  it('AC-13909.1: 가격 차례 뒤라도 코드가 숫자 · 통계로 읽은 글은 보내지 않고 화면이 되묻는다', () => {
+    const before = [price('도수 40분', '도수 40분 얼마')]
+    for (const said of ['매출은?', '매출 알려줘', '다라정형외과의원 매출은?']) {
+      const plan = planTurn(said, before, KNOWN)
+      expect(plan.go, said).toBe('here')
+    }
+    expect(planTurn('매출은?', before, { ...KNOWN, isAdmin: false }).go).toBe('here')
+    // 코드가 못 읽는 숫자 말 · 병원 이름도 앞 가격 항목으로 바꿔 '… 얼마'를 만들지 않는다
+    for (const said of ['신환도', '누적 신환은?', '다라정형외과의원은?']) {
+      const plan = planTurn(said, before, KNOWN)
+      expect(plan.go === 'server' && plan.heard !== null, said).toBe(false)
+    }
+  })
+
   it('AC-13901.3: 앞 대화가 없으면(새 대화) 이어 묻기 모양도 잇지 않는다', () => {
     expect(planTurn('그럼 지난달은?', [], KNOWN)).toEqual({ go: 'server', text: '그럼 지난달은?', context: [], heard: null, frame: { kind: 'manual', text: '그럼 지난달은?' } })
   })
