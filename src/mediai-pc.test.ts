@@ -274,3 +274,27 @@ describe('AC-13004.6 README.md', () => {
     expect(part).toContain('LLAMA_ARG_CACHE_RAM')
   })
 })
+
+describe('AC-13908.4 README.md — 새 PC에서 모델 고르기 (specs/mediai-chat)', () => {
+  const part = () => readme().split('\n## ').find((block) => block.startsWith('새 PC에서 모델 고르기')) ?? ''
+
+  it('AC-13908.4: 후보 모델을 켜기 파일로 고른 뒤 같은 대화 시험지로 견주는 명령을 적는다', () => {
+    const text = part()
+    expect(text).not.toBe('')
+    for (const word of ['qwen3.5:9b', 'gemma4:12b', 'qwen3.5:27b', 'gemma4:31b', '-ChatModel', '-Profile quality', 'npx tsx scripts/mediai-chat-eval.ts --model', '--profile quality', 'specs/mediai-chat/eval-set.json', 'specs/mediai-chat/accuracy.md'])
+      expect(text, word).toContain(word)
+  })
+
+  it('AC-13908.4: 알아듣기 · 계산 · 답 만들기가 모두 고른 모델 · 실행 방식을 쓴다고 적는다', () => {
+    for (const word of ['알아듣기', '계산', '답 만들기', '같은 모델']) expect(part(), word).toContain(word)
+  })
+
+  it('AC-13908.4: 고르는 차례는 틀린 금액 · 숫자가 없는 것 → 오답이 가장 적은 것 → 시간이다', () => {
+    inOrder(part(), ['틀린 금액', '오답이 가장 적은', '시간'])
+  })
+
+  it('AC-13908.4: 코드 시험 통과와 실제 AI 답 정확도는 다르다고 적는다', () => {
+    expect(part()).toContain('코드 시험')
+    expect(part()).toContain('실제 AI')
+  })
+})

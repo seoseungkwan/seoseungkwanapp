@@ -60,6 +60,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\start.ps1" -ChatModel
 3. 기존 PC의 AI 창을 닫은 뒤 새 PC에서 `MediAi 켜기`를 실행합니다. 대표 질문의 가격·조건·근거와 응답 시간을 확인합니다. 두 PC의 AI 창을 동시에 운영하지 않습니다.
 4. 새 PC에서 로그인·자동 시작·답변이 되는지 확인하기 전에는 기존 PC의 파일을 지우지 않습니다. 문제가 있으면 새 PC 창을 닫고 기존 PC 창을 다시 켭니다. 이전이 끝나면 기존 PC의 시작 프로그램에 있는 `MediAi 켜기` 바로 가기를 제거해 다시 켜지지 않게 합니다.
 
+## 새 PC에서 모델 고르기
+
+새 PC(그래픽 카드가 있는 컴퓨터)에서 어느 답변 모델을 쓸지는 같은 대화 시험지로 견주어 정합니다. 알아듣기 · 계산 · 답 만들기는 모두 켜기 파일로 고른 같은 모델 · 실행 방식을 씁니다.
+
+1. 후보 모델을 받습니다. 예(2026-12-17 Ollama 목록): `qwen3.5:9b`(6.6GB) · `gemma4:12b`(8GB) · `qwen3.5:27b`(17.5GB) · `gemma4:31b`(20.4GB). 그래픽 카드 메모리에 들어가는 크기만 고릅니다.
+2. 위 절차대로 켜기 파일로 고릅니다: `-ChatModel "qwen3.5:27b" -Profile quality`
+3. 이 저장소를 받은 상태에서 같은 PC의 Ollama로 시험지를 돌립니다: `npx tsx scripts/mediai-chat-eval.ts --model qwen3.5:27b --profile quality`. 시험지는 `specs/mediai-chat/eval-set.json`(지어낸 한 질문 40개 · 대화 12개 35차례)이고, 결과는 `specs/mediai-chat/after-모델-실행방식.json`에 남으며 끝나면 정답 · 오답 · 보류와 걸린 시간이 나옵니다. 판정은 `scripts/mediai-chat-grade.ts`가 합니다.
+4. 고르는 차례: 틀린 금액 · 틀린 숫자가 하나도 없는 것 → 그 가운데 오답이 가장 적은 것 → 같으면 걸린 시간(가운데 · 가장 긴)이 짧은 것. 화면이 기다리는 한도(90초)를 넘긴 차례가 있으면 그 모델은 고르지 않습니다.
+5. 결과는 `specs/mediai-chat/accuracy.md`에 바꾸기 전 · 뒤처럼 나란히 적습니다. 코드 시험(vitest) 통과 수는 실제 AI 답 정확도가 아닙니다. 모델을 바꿨다는 것만으로 좋아졌다고 보지 않습니다.
+
 ## 되돌리는 법
 AI 컴퓨터 창을 닫고 바로 가기 둘과 `%LOCALAPPDATA%\MediAi` 폴더를 지운 뒤, 윈도우 설정에서 '환경 변수'를 찾아 `OLLAMA_ORIGINS`에서 우리 사이트 주소를 빼고 `LLAMA_ARG_CACHE_RAM`을 지웁니다. 바뀐 값은 컴퓨터를 껐다 켜면 먹습니다. Ollama는 윈도우 설정 > 앱에서 지웁니다.
 
