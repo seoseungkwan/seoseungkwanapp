@@ -52,6 +52,15 @@ describe('REQ-16405: 좌우 · 레벨 칸이 있는 틀도 한 문장으로', ()
     expect(out.split('\n')).toHaveLength(2)
   })
 
+  it('AC-16405.1: 줄마다 다른 칸이 없는 틀({시술}뿐)은 그린 뒤 묶지 않는다', () => {
+    const out = memo('shoulder pain\nRt SSNB\nRt ANB', 'LA247 1\nLA346 1', (p) => {
+      p.TPL.mainPeripheral = '{시술}'
+      p.TPL.sideMode = 'chart'
+      p.TPL.joinSameFrame = true
+    })
+    expect(out).toBe('SSNB Rt\nANB Rt')
+  })
+
   it('AC-16405.2: 끄면 지금처럼 줄마다 나온다', () => {
     expect(memo(CHART, RX, frame(false))).toBe('요추부 압통과 하지 방사통으로 C-arm guide하에 L-MBB both 3,4,5 시행함\n요추부 압통과 하지 방사통으로 C-arm guide하에 L-SNRB Rt 5 시행함')
   })
