@@ -557,7 +557,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const matches = allMatches.filter((rule) => !rule.preserve)
     const values = { ...vars }
     const isCartilage = Object.hasOwn(values, '회차')
-    const template = isCartilage ? text(template0) : withDrugSlot(text(template0))
+    // 시술 문구의 {회차} 뒤 '회차' 글자는 칸 값에 이미 들어 있어 지운다(memo-code-text AC-16408.3)
+    const template = isCartilage ? text(template0) : withDrugSlot(text(template0).replace(/\{회차\}\s*회차/g, '{회차}'))
     // {시술}에 넣을 것(memo-code-text REQ-16403 · REQ-16406): 자동이면 좌우 · 레벨 칸이 함께 있을 때 메모 이름만(못 찾으면 제 칸 것만 뺌),
     // 메모 이름만이면 늘 이름만, 차트 줄 그대로면 아무것도 빼지 않는다
     const sideSlot = /\{(?:좌우|영문방향|한글방향)\}/.test(template)
@@ -609,6 +610,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
           }
         }
       }
+    }
+    // 시술 회차 칸(memo-code-text REQ-16408): 차트의 n회차는 {회차}로 보내고 {시술}에서는 뺀다(차트 줄 그대로면 그대로)
+    if (!isCartilage && template.includes('{회차}')) {
+      const round = text(procedure).match(/(\d+)\s*회차/)
+      values['회차'] = round ? `${round[1]}회차` : ''
+      if (round && procMode !== 'line') values['시술'] = text(values['시술']).replace(/\s*\d+\s*회차/, '').replace(/\s{2,}/g, ' ').trim()
     }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {

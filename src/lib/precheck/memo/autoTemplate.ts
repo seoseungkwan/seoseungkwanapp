@@ -206,6 +206,8 @@ function lineBody(line: string, mark: string): string {
 export function toEngineTemplate(bitLine: string, ctx: TemplateCtx, path: FieldPath): string | null {
   if (hasDate(bitLine)) return null
   const allowed = new Set(allowedTokens(dotPath(path), ctx.phrases))
+  // 시술 문구의 {회차}(memo-code-text REQ-16408)는 손으로 쓰는 칸이다: 저절로 만들 때는 전처럼 연골주사 칸에서만 회차로 본다(AC-10704.11)
+  if (!/(^|\.)ara$|\.cartilageMemo$/.test(dotPath(path))) allowed.delete('회차')
   if (!allowed.size) return null
   const words = ctx.words ?? slotWords(ctx.phrases)
   const body = lineBody(bitLine, words.mark)

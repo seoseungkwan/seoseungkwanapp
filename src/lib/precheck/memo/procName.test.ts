@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Visit } from '@/types/precheck'
-import { createMemoEngine, diffPhrases, neutralPhrases, validatePhrases } from './index'
+import { allowedTokens, createMemoEngine, diffPhrases, neutralPhrases, validatePhrases } from './index'
 import type { Phrases } from './types'
 
 // {시술}은 이름만 · 척추 레벨 범위(specs/memo-code-text REQ-16403 · REQ-16404). 가짜 진료만 쓴다
@@ -33,6 +33,10 @@ function memo(chart: string, rx: string, change: (p: Phrases) => void): string {
 }
 const central = (tpl: string) => (p: Phrases) => {
   p.TPL.mainCentral = tpl
+}
+const periph = (tpl: string) => (p: Phrases) => {
+  p.TPL.mainPeripheral = tpl
+  p.TPL.sideMode = 'chart'
 }
 const count = (all: string, part: string) => all.split(part).length - 1
 
@@ -188,5 +192,26 @@ describe('REQ-16407: 숨긴 자동 채움 단추', () => {
     next.TPL.hiddenTokens = Array.from({ length: 50 }, (_, i) => `t${i}`)
     expect(validatePhrases(next).ok).toBe(true)
     expect(diffPhrases(good, next).map((d) => d.label)).toContain('숨긴 자동 채움 단추')
+  })
+})
+
+describe('REQ-16408: 시술 회차 칸', () => {
+  it('AC-16408.1: 시술 문구마다 {회차} 단추가 있다', () => {
+    const p = neutralPhrases()
+    for (const path of ['TPL.main', 'TPL.mainCentral', 'TPL.mainPeripheral', 'TPL.byRegion.lumbar', 'TPL.byProc.SSNB', 'CODEMAP.LA358.memo']) expect(allowedTokens(path, p)).toContain('회차')
+  })
+
+  it('AC-16408.2: 차트의 n회차는 {회차}로 가고 {시술}에서는 빠진다', () => {
+    expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 1', periph('{시술} {영문방향} {회차} 시행'))).toBe('SSNB Rt 2회차 시행')
+    expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 1', periph('{회차} {시술} 시행'))).toBe('2회차 SSNB Rt 시행')
+    expect(memo('shoulder pain\nSSNB 2회차', 'LA247 1', (p) => {
+      p.TPL.mainPeripheral = '{시술} / {회차}'
+      p.TPL.procToken = 'line'
+    })).toBe('SSNB 2회차 / 2회차')
+  })
+
+  it('AC-16408.3: n회차가 없으면 빈칸이고 {회차}회차로 써도 겹치지 않는다', () => {
+    expect(memo('shoulder pain\nSSNB Rt', 'LA247 1', periph('{시술} {회차}회차 시행'))).toBe('SSNB Rt 시행')
+    expect(memo('shoulder pain\nSSNB Rt 3회차', 'LA247 1', periph('{시술} {회차}회차 시행'))).toBe('SSNB Rt 3회차 시행')
   })
 })
