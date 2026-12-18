@@ -78,6 +78,19 @@ describe('REQ-16401 시술 코드의 코드별 메모 문구', () => {
     expect(memo('LBP c Rad pain', 'LA354 4', withOwn)).toBe('* 요추부 압통과 하지 방사통으로 C-arm guide하 SNRB 시행함')
   })
 
+  it('AC-16401.2: 같은 문구를 넣은 두 코드를 한 문장으로 묶으면 따로 줄을 또 내지 않는다', () => {
+    const out = memo('Lt shoulder pain\nLt shoulder SSNB 시행\nSNB 시행', 'LA247 1\nLA272 1', (p) => {
+      p.TPL.joinSameFrame = true
+      p.CODEMAP.LA247 = { ...p.CODEMAP.LA247, memo: 'sono {시술} 시행' }
+      p.CODEMAP.LA272 = { ...p.CODEMAP.LA272, memo: 'sono {시술} 시행' }
+    })
+    expect(out).toBe('* sono Lt shoulder SSNB, SNB 시행')
+  })
+
+  it('AC-16401.3: 처방만 있는 줄도 {표기} · {투여량}을 채운다', () => {
+    expect(memo('LBP c Rad pain', 'LA354 4', (p) => (p.CODEMAP.LA354 = { ...p.CODEMAP.LA354, memo: '{표기} {투여량}회: {시술} 시행함' }))).toBe('* SNRB 4회: SNRB 시행함')
+  })
+
   it('AC-16401.4: 처방하지 않은 코드의 문구는 쓰지 않는다', () => {
     expect(
       memo(LUMBAR, 'LA354 4', (p) => {
@@ -104,5 +117,6 @@ describe('REQ-16402 레벨 시술의 레벨을 빠뜨리지 않음', () => {
   it('AC-16402.2: 처방하지 않은 레벨 시술 줄은 쓰지 않는다', () => {
     expect(plain('LBP\nRt L5 SNRB 시행\nMBB L4,5 both', 'LA358 2')).not.toContain('L5')
     expect(plain('LBP\nMBB L4,5 SNRB', 'LA354 1')).not.toContain('L4')
+    expect(plain('LBP\nL-MBB L4,5 SNRB', 'LA354 1')).not.toContain('L4')
   })
 })

@@ -81,15 +81,15 @@ describe('REQ-16302 같은 틀 시술은 한 문장으로', () => {
     expect(memo(SHOULDER, SHOULDER_RX, on)).toContain('SSNB, SNB')
   })
 
-  it('AC-16302.2: 시술마다 값이 다른 칸({영문방향} 등)이 든 틀은 켜도 묶지 않는다', () => {
+  it('AC-16302.2 AC-16405.1: 시술마다 값이 다른 칸({영문방향} 등)이 든 틀은 줄마다 그린 뒤 앞뒤 같은 말로 묶는다', () => {
     const frame = (p: Phrases) => (p.TPL.mainPeripheral = '{영문방향} sono 가이드하에 {시술} 시행함')
     const off = memo(SHOULDER, 'LA247 1\nLA272 2', frame)
     const on = memo(SHOULDER, 'LA247 1\nLA272 2', (p) => {
       frame(p)
       p.TPL.joinSameFrame = true
     })
-    expect(on).toBe(off)
-    expect(on.split('\n')).toHaveLength(2)
+    expect(off.split('\n')).toHaveLength(2)
+    expect(on).toBe('◈sono 가이드하에 shoulder SSNB, both sono 가이드하에 SNB 시행함')
   })
 
   it('AC-16302.3: 참거짓만 받고 바뀜 목록 이름은 같은 틀 시술 한 문장으로', () => {

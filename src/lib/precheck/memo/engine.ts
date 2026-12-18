@@ -353,8 +353,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return names.some((name) => {
       const found = compiled(`(^|[^A-Z0-9가-힣])(?:${SIDE_WORD}[ \\t]+)?[CTLS][ \\t]*\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*[ \\t]+(?:${SIDE_WORD}[ \\t]+)?${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').exec(raw)
       if (!found) return false
-      const before = raw.slice(0, found.index + found[1].length).trim().split(/[\s,/]+/).pop() || ''
-      return !before || !(segProcNames(before).length || procedureNames().some((proc) => proc.toUpperCase() === before.toUpperCase()))
+      const words = raw.slice(0, found.index + found[1].length).trim().split(/[\s,/]+/).filter(Boolean)
+      // 정리 단계가 L-MBB를 MBB L로 바꾸므로 부위 글자 한 자(C · T · L · S)면 그 앞 낱말까지 본다
+      const near = /^[CTLS]$/i.test(words[words.length - 1] || '') ? words.slice(-2) : words.slice(-1)
+      const isProc = (word: string) => segProcNames(word).length > 0 || procedureNames().some((proc) => proc.toUpperCase() === word.toUpperCase())
+      return !near.some(isProc)
     })
   }
   function filterByRx(value: string, names: Set<string>): string {
@@ -497,9 +500,24 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return text(renderer(template, values)).replace(/\[회차 확인\]\s*회차/g, '[회차 확인]').replace(/\s{2,}/g, ' ').trim()
   }
   /** {레벨}: 차트에 적힌 레벨 숫자만(척추 글자·좌우 없이) */
+  // 척추 부위마다 있는 레벨 숫자(경추 C8은 신경근, memo-code-text REQ-16404)
+  const LEVEL_MAX: Record<string, number> = { C: 8, T: 12, L: 5, S: 5 }
   function levelOf(procedure: unknown): string {
-    const match = normalizeLevelNotation(text(procedure)).match(/(?:^|[^A-Za-z0-9])(?:[CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/i)
-    return match ? match[1].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim() : ''
+    return levelMatch(procedure)?.level || ''
+  }
+  /** 레벨 묶음과 그 묶음이 차트 글에 적힌 모양(부위 글자 포함) */
+  function levelMatch(procedure: unknown): { level: string; raw: string } | null {
+    const found = normalizeLevelNotation(text(procedure)).matchAll(/(?:^|[^A-Za-z0-9])([CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/gi)
+    for (const match of found) {
+      const region = (match[1] || '').trim().charAt(0).toUpperCase()
+      // 부위 글자가 붙은 숫자는 그 부위 범위 안이어야 레벨이다. 밖이면 다음 묶음을 본다
+      const inRange = [...match[2].matchAll(/([CTLS])?[ \t]*(\d+)/gi)].every(([, letter, num]) => {
+        const max = LEVEL_MAX[(letter || region).toUpperCase()]
+        return !max || (Number(num) >= 1 && Number(num) <= max)
+      })
+      if (inRange) return { level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}` }
+    }
+    return null
   }
   /** {코드} {처방명}: 이 시술 줄의 보험 코드와 비트에 등록된 처방 이름 */
   function procedureCodeVars(p: unknown, qmap: QuantityMap | null | undefined, exactCode?: unknown) {
@@ -532,6 +550,23 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const values = { ...vars }
     const isCartilage = Object.hasOwn(values, '회차')
     const template = isCartilage ? text(template0) : withDrugSlot(text(template0))
+    // {시술}과 좌우 · 레벨 칸을 함께 쓰는 틀은 제 칸이 있는 좌우 · 레벨을 {시술}에서 뺀다(memo-code-text REQ-16403)
+    const sideSlot = /\{(?:좌우|영문방향|한글방향)\}/.test(template)
+    let sideOwn = false
+    if (!isCartilage && template.includes('{시술}') && (sideSlot || template.includes('{레벨}')) && text(values['시술']).trim()) {
+      let name = text(values['시술'])
+      const level = template.includes('{레벨}') ? levelMatch(procedure) : null
+      // 2회차처럼 숫자 뒤에 한글이 붙은 것은 레벨이 아니라 빼지 않는다
+      const at = level ? name.indexOf(level.raw) : -1
+      if (level && at >= 0 && !/^[가-힣]/.test(name.slice(at + level.raw.length))) name = name.slice(0, at) + ' ' + name.slice(at + level.raw.length)
+      if (sideSlot) name = name.replace(/(^|[^A-Za-z가-힣])(?:\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi, '$1 ')
+      if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
+      name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+      if (name) {
+        values['시술'] = name
+        sideOwn = sideSlot
+      }
+    }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {
       const found = procedureCodeVars(procedure, qmap, exactCode)
@@ -540,7 +575,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (isCartilage) return cartilageText(template, values, allMatches, renderer)
     if (allMatches.some((rule) => rule.procedureType === 'level' && rule.preserve && !rule.conflict)) {
       const sides = sideTokens(procedure)
-      values['좌우'] = template.includes('{시술}') ? '' : sides.length === 1 ? sides[0] : ''
+      values['좌우'] = template.includes('{시술}') && !sideOwn ? '' : sides.length === 1 ? sides[0] : ''
     }
     if (matches.length) {
       const others = segProcNames(text(procedure)).filter((name) => !matches.some((rule) => rule.names.some((alias) => alias.toUpperCase() === name.toUpperCase())))
@@ -1721,10 +1756,46 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   /** 묶을 수 있는 틀: {시술}이 있고, 시술마다 값이 다른 칸이 없고, 켠 고정 멘트를 글로 바꾸면 {시술} 말고 글이 남는다(memo-periph AC-16302.2) */
   function joinableFrame(frame: string): boolean {
-    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명)\}/.test(frame)) return false
+    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량)\}/.test(frame)) return false
     let rest = frame
     for (const phrase of fixedPhrases()) rest = rest.split(`{${phrase.token}}`).join(phrase.on ? phrase.text : '')
     return rest.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
+  }
+
+  /** 다 그린 시술 줄 가운데 바로 이어진 같은 틀 줄을 앞뒤 같은 낱말은 한 번만 써서 한 문장으로(memo-code-text REQ-16405) */
+  function joinDrawn<T extends { line: string; codes: string[]; cartilage?: boolean; filled?: PrevField[]; frame: string }>(rows: T[]): T[] {
+    if (TPL.joinSameFrame !== true) return rows
+    const out: T[] = []
+    let group: T[] = []
+    const flush = () => {
+      out.push(...mergeDrawn(group))
+      group = []
+    }
+    for (const row of rows) {
+      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== ''
+      if (can && group.length && group[0].frame === row.frame) {
+        group.push(row)
+        continue
+      }
+      flush()
+      if (can) group = [row]
+      else out.push(row)
+    }
+    flush()
+    return out
+  }
+  function mergeDrawn<T extends { line: string; codes: string[] }>(rows: T[]): T[] {
+    if (rows.length < 2) return rows
+    const words = rows.map((row) => row.line.trim().split(/\s+/))
+    const shortest = Math.min(...words.map((w) => w.length))
+    let head = 0
+    while (head < shortest - 1 && words.every((w) => w[head] === words[0][head])) head++
+    let tail = 0
+    while (tail < shortest - head - 1 && words.every((w) => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail++
+    if (!head && !tail) return rows
+    const middles = [...new Set(words.map((w) => w.slice(head, w.length - tail).join(' ')))]
+    const line = [...words[0].slice(0, head), middles.join(', '), ...words[0].slice(words[0].length - tail)].join(' ')
+    return [{ ...rows[0], line, codes: [...new Set(rows.flatMap((row) => row.codes))] }]
   }
 
   /** 원본 compose(규칙 단계 CL은 늘 0이다: 상세 모드는 옮기지 않는다) */
@@ -1742,12 +1813,21 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       진단: '',
       영상: '',
     }
-    const mains = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty).map(({ t: p, cartilage, fill: filled, parts }) => ({
-      line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
-      codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
-      cartilage,
-      filled,
-    }))
+    const joined = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty)
+    // 한 문장으로 묶인 줄의 뒤 코드도 코드 문구를 틀로 쓴 것으로 적는다(따로 줄을 또 내지 않게)
+    joined.forEach(({ parts }) => parts?.slice(1).forEach((part) => codeMemoVars(part, m.rxQty)))
+    const mains = joinDrawn(
+      joined.map(({ t: p, cartilage, fill: filled, parts }) => {
+        const frame = tplForProc(parts ? parts[0] : p, m.rg, m.rxQty)
+        return {
+          line: renderQuantityProcedure(p, frame, { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
+          codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
+          cartilage,
+          filled,
+          frame: text(frame),
+        }
+      }),
+    )
     const cpbSide = m.cpbTxt ? (m.cpbTxt.match(/\b(both|Rt|Lt)\b/i) || [])[1] : null
     const cpbKo = ({ both: '양측', rt: '우측', lt: '좌측' } as Record<string, string>)[String(cpbSide).toLowerCase()] || m.side || ''
     const cpbLine = m.cpbTxt ? renderQuantityProcedure(m.cpbTxt, TPL.cpb, { ...vars, 좌우: cpbKo, 시술: applyRename(sideFix(m.cpbTxt, m.rxQty)) }, m.rxQty) : null
@@ -1904,9 +1984,9 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
           return procLine(markOf() + line, tags)
         }
         const txt = applyRename(icnbFix(sideFix(a.name, v.rxQty), icS))
-        if (a.name === 'SNB') return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, null, v.rxQty), { ...empty, 시술: txt }, v.rxQty), tags)
+        if (a.name === 'SNB') return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, null, v.rxQty), { ...empty, ...codeMemoVars(txt, v.rxQty), 시술: txt }, v.rxQty), tags)
         const ko = a.rg ? siteName(a.rg, RGKO[a.rg]) : ''
-        return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, a.rg, v.rxQty), { ...empty, 부위: ko, 시술: txt }, v.rxQty), tags)
+        return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, a.rg, v.rxQty), { ...empty, ...codeMemoVars(txt, v.rxQty), 부위: ko, 시술: txt }, v.rxQty), tags)
       })
   }
 
