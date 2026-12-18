@@ -340,6 +340,27 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
     expect(lines[8]).toBe('외 2개')
   })
 
+  it('AC-16101.5: 묶음 차례는 걸린 처방 → 추천에서 배제상병만 → 맞음 → 판단 안 함이다(들어온 차례와 상관없이)', () => {
+    const dx = {
+      visitKey: 'v1',
+      missingDx: false,
+      needsCheck: true,
+      issues: [{ code: 'KK090', name: '관절 주사', gosi: true, record: false, rec: [row({})] }],
+      recommendations: [
+        { code: 'P1', name: '판단 안 함', visits: 5, list: [row({ dx: 'S83', nm: '무릎 염좌' })] },
+        { code: 'P2', name: '맞는 처방', visits: 5, list: [row({ dx: 'M751', nm: '회전근개 증후군' })] },
+        { code: 'P3', name: '배제만 맞는 처방', visits: 5, list: [row({ dx: 'M2556', nm: '관절통' })] },
+      ],
+    }
+    const dxNow = [
+      { c: 'M751', n: '회전근개 증후군', m: true as const, s: '', d: '', t: '' },
+      { c: 'M2556', n: '관절통', m: 'x' as const, s: '', d: '', t: '' },
+    ]
+    render(<VisitDetail visit={visit({ dx, dxNow })} titles={TITLES} hasDx />)
+    const names = [...screen.getByRole('list', { name: '추천 상병' }).children].map((item) => (item.querySelector('span') as HTMLElement).textContent)
+    expect(names).toEqual(['관절 주사', '배제만 맞는 처방', '맞는 처방', '판단 안 함'])
+  })
+
   it('AC-16102.3: 추천 상병 · 상병 확인이 점검 경고보다 먼저 나온다', () => {
     render(<VisitDetail visit={visit()} titles={TITLES} hasDx />)
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['추천 상병 · 상병 확인', '점검 경고 3개'])

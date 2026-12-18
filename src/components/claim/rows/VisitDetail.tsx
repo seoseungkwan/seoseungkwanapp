@@ -73,7 +73,7 @@ function ResultChip({ result }: { result: Exclude<DxResult, null> }) {
 }
 
 /** 묶음 차례: 걸린 처방(상병 없음 · 배제상병만) → 추천에서 배제상병만 → 맞음 → 판단 안 함 */
-const ORDER: Record<string, number> = { missing: 0, ruledOut: 0, ruledHint: 1, ok: 2, null: 3 }
+const ORDER: Record<`${DxResult}`, number> = { missing: 0, ruledOut: 0, ruledHint: 1, ok: 2, null: 3 }
 
 /**
  * 추천 상병 묶음(claim-dx-suggest AC-16101.5). 오른쪽 칸이 좁아(화면의 2/5) 네 칸 표 대신 처방마다 묶음으로 보인다.
@@ -82,7 +82,7 @@ const ORDER: Record<string, number> = { missing: 0, ruledOut: 0, ruledHint: 1, o
 function DxTable({ visit }: { visit: ClaimVisitView }) {
   const rows = dxTableRows(visit.dx, visit.dxNow)
     .map((row, index) => ({ row, index }))
-    .sort((a, b) => ORDER[String(a.row.result)] - ORDER[String(b.row.result)] || a.index - b.index)
+    .sort((a, b) => ORDER[`${a.row.result}`] - ORDER[`${b.row.result}`] || a.index - b.index)
     .map(({ row }) => row)
   return (
     <>
