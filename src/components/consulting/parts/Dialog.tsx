@@ -8,7 +8,7 @@ import { ds } from '@/components/ui/classes'
 // 컨설팅 창(과제 · 방문 · 비용 적기, 지우기 확인). 바깥을 눌러도 닫히지 않는다(적은 글이 사라지지 않게) — [닫기] · Esc로만.
 // 저장하는 중(busy)에는 닫히지 않는다. 열면 첫 칸에, 닫으면 누른 단추에 초점
 
-const WIDTH = { md: 'w-128', lg: 'w-160', xl: 'w-240' } as const
+const WIDTH = { md: 'w-128', lg: 'w-160', form: 'w-180', xl: 'w-240' } as const
 
 export function Dialog({ title, onClose, busy = false, width = 'lg', children, footer }: { title: string; onClose: () => void; busy?: boolean; width?: keyof typeof WIDTH; children: ReactNode; footer?: ReactNode }) {
   const headingId = useId()

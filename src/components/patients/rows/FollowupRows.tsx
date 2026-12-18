@@ -3,13 +3,16 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { compareYmd } from '@/lib/analytics/dates'
 import type { FollowupRow, UndecidedRow } from '@/types/patients'
+import { doctorName, type DoctorOption } from '../doctors'
 import { dayLabel } from '../periods'
 
 // F/U 환자 줄(AC-611.5, 목업 fuTool 표·휴대폰 줄, UI_GUIDE '표'). 이름·전화·근거 문구는 여기서만 그린다. 줄은 props로만 받고 밖으로 내보내지 않는다.
 // PC 표와 휴대폰 줄은 칸 차례가 달라 따로 그리고 폭으로 하나만 보인다(연결된 PC의 창이 좁을 때). 표시는 Worker 값 그대로다(눌러도 답이 오기 전에는 체크가 바뀌지 않는다)
 
-const HEADS = ['연락함', '이름', '전화', '마지막 진료', '다음 날짜', '구분', '근거 문구']
-const UNDECIDED_HEADS = ['이름', '전화', '마지막 진료', '근거 문구']
+const HEADS = ['연락함', '이름', '전화', '마지막 진료', '다음 날짜', '구분', '원장님', '근거 문구']
+const UNDECIDED_HEADS = ['이름', '전화', '마지막 진료', '원장님', '근거 문구']
+/** 원장님 칸은 원장님이 두 분 이상일 때만 있다(spec fu-doctor AC-15703.5) */
+const headsOf = (heads: readonly string[], doctors: readonly DoctorOption[]) => heads.filter((head) => doctors.length > 0 || head !== '원장님')
 const MARK_FAILED = '연락함을 저장하지 못했어요. 다시 눌러 주세요.'
 
 // 표 칸 묶음(ds.table)에 없는 두 칸. 체크 칸은 글자('저장 중')가 옆에 놓여 ds.table.check보다 넓다(목업 .chk 96px)
@@ -126,6 +129,7 @@ export function FollowupRows({
   markErrors,
   marksBlocked,
   emptyText,
+  doctors = [],
 }: {
   rows: readonly FollowupRow[]
   today: string
@@ -137,7 +141,10 @@ export function FollowupRows({
   /** 연락 표시를 못 불러왔다(AC-604.8) */
   marksBlocked: boolean
   emptyText: string
+  /** 원장님 단추 목록 */
+  doctors?: readonly DoctorOption[]
 }) {
+  const heads = headsOf(HEADS, doctors)
   const markProps = (row: FollowupRow): MarkProps => ({ row, busy: busyKeys.has(row.key), blocked: marksBlocked, onMark })
   return (
     <>
@@ -145,7 +152,7 @@ export function FollowupRows({
         <table className={ds.table.table}>
           <thead>
             <tr>
-              {HEADS.map((head) => (
+              {heads.map((head) => (
                 <th key={head} scope="col" className={ds.table.th}>
                   {head}
                 </th>
@@ -155,7 +162,7 @@ export function FollowupRows({
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={HEADS.length} className={ds.table.emptyRow}>
+                <td colSpan={heads.length} className={ds.table.emptyRow}>
                   {emptyText}
                 </td>
               </tr>
@@ -182,6 +189,7 @@ export function FollowupRows({
                       </span>
                     </td>
                     <td className={ds.table.tdSub}>{row.visitKind}</td>
+                    {doctors.length > 0 && <td className={ds.table.tdSub}>{doctorName(doctors, row)}</td>}
                     <td className={EVIDENCE_CELL} title={row.evidence}>
                       {row.evidence}
                     </td>
@@ -189,7 +197,7 @@ export function FollowupRows({
                   {code && (
                     <tr>
                       <td className={ERROR_CELL} />
-                      <td className={ERROR_CELL} colSpan={HEADS.length - 1}>
+                      <td className={ERROR_CELL} colSpan={heads.length - 1}>
                         <ErrorLine text={MARK_FAILED} code={code} />
                       </td>
                     </tr>
@@ -235,7 +243,7 @@ export function FollowupRows({
 }
 
 /** 날짜 미정 명단(목업 .und). 연락함 칸이 없다 */
-export function UndecidedRows({ rows }: { rows: readonly UndecidedRow[] }) {
+export function UndecidedRows({ rows, doctors = [] }: { rows: readonly UndecidedRow[]; doctors?: readonly DoctorOption[] }) {
   return (
     <section aria-labelledby="followup-undecided-title" className="mt-8">
       <h3 id="followup-undecided-title" className="text-subtitle font-semibold text-ink">
@@ -246,7 +254,7 @@ export function UndecidedRows({ rows }: { rows: readonly UndecidedRow[] }) {
         <table className={ds.table.table}>
           <thead>
             <tr>
-              {UNDECIDED_HEADS.map((head) => (
+              {headsOf(UNDECIDED_HEADS, doctors).map((head) => (
                 <th key={head} scope="col" className={ds.table.th}>
                   {head}
                 </th>
@@ -263,6 +271,7 @@ export function UndecidedRows({ rows }: { rows: readonly UndecidedRow[] }) {
                   <Phone phone={row.phone} />
                 </td>
                 <td className={ds.table.tdSub}>{dayLabel(row.lastVisit)}</td>
+                {doctors.length > 0 && <td className={ds.table.tdSub}>{doctorName(doctors, row)}</td>}
                 <td className={EVIDENCE_CELL} title={row.evidence}>
                   {row.evidence}
                 </td>

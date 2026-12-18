@@ -1,0 +1,33 @@
+{
+  "status": "approved",
+  "feature": "claim-easy",
+  "approved_at": "2026-12-18T00:07:16Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "2bf178af249f25bf85a358b794a9b15b5d58aa2e24003914712412746ecee1d6",
+  "scope": [
+    "src/components/claim/**",
+    "src/components/claim/ClaimScreen.test.tsx",
+    "src/components/claim/ResultStep.test.tsx",
+    "src/components/claim/ResultStep.tsx",
+    "src/components/claim/memo/MemoPanel.test.tsx",
+    "src/components/claim/memo/useSplitKeys.ts",
+    "src/components/claim/sam/SamScreen.test.tsx",
+    "src/lib/demo/packs/claim/**",
+    "src/lib/precheck/needFindings.ts",
+    "src/lib/precheck/ownDx.test.ts",
+    "src/lib/precheck/ownDx.ts",
+    "src/lib/precheck/sam/dxNames.test.ts",
+    "src/lib/precheck/sam/dxNames.ts",
+    "src/lib/storage/claimRuleHide.test.ts",
+    "src/lib/storage/claimRuleHide.ts",
+    "src/lib/storage/samSettings.test.ts",
+    "src/lib/storage/samSettings.ts",
+    "src/types/precheck.ts",
+    "src/types/sam.ts",
+    "src/workers/precheck/jobs.test.ts",
+    "src/workers/precheck/jobs.ts",
+    "supabase/claimRuleHide.rls.test.ts",
+    "supabase/migrations/20261217230000_claim_hidden_rules.sql"
+  ]
+}

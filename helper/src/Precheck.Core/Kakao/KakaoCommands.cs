@@ -28,9 +28,20 @@ public static class KakaoCommands
             case KakaoAsk.Status: return Reply(read.Do, w => LinkState(w, services, services.Keys.Load(), null));
             case KakaoAsk.Link: return Link(services);
             case KakaoAsk.Ping: return Ping(services);
+            case KakaoAsk.Lookup:
             case KakaoAsk.People: return People(services, read);
             case KakaoAsk.Keep: return Keep(services, read);
             case KakaoAsk.Talks: return Talks(services);
+            case KakaoAsk.Token:
+                var key = services.Keys.Load();
+                if (key == null) throw new KakaoException(KakaoErrors.NoKey);
+                using (var mac = new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(key.Secret)))
+                {
+                    var bytes = mac.ComputeHash(Encoding.UTF8.GetBytes("nmedi/direct/v1:" + read.Phone));
+                    var token = string.Concat(bytes.Take(12).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
+                    return Reply(read.Do, w => w.WriteString("token", token));
+                }
+            case KakaoAsk.Direct:
             case KakaoAsk.Patient: return Sent(read, KakaoLive.Run(services, read));
             default: return Sent(read, KakaoSend.Run(services, read));
         }
@@ -108,16 +119,23 @@ public static class KakaoCommands
     /// </summary>
     private static string People(KakaoServices services, KakaoAsk ask)
     {
+        var charts = ask.Charts;
+        if (ask.Do == KakaoAsk.Lookup)
+        {
+            var today = services.Bit.Today().Date;
+            using (var doc = JsonDocument.Parse(Precheck.Core.Calendar.CalendarTargets.Find(services.Bit, today, today, ask.Name)))
+                charts = doc.RootElement.GetProperty("rows").EnumerateArray().Select(row => row[0].GetString()!).ToArray();
+        }
         Dictionary<string, KakaoPerson> people;
         using (var hospital = HospitalGate.Open(services.Bit))
         {
-            people = KakaoSql.Read(hospital.Db, ask.Charts);
+            people = KakaoSql.Read(hospital.Db, charts);
         }
         var kept = KeptPhones(services);
-        return Reply(KakaoAsk.People, w =>
+        return Reply(ask.Do, w =>
         {
             w.WriteStartArray("people");
-            foreach (var chart in ask.Charts)
+            foreach (var chart in charts)
             {
                 // 차트번호가 휴대폰 꼴이면(잘못 적힌 예약) 웹이 답을 통째로 버리므로 그 줄만 뺀다
                 if (KakaoPhones.HasFullPhone(chart)) continue;

@@ -24,6 +24,9 @@ public sealed class KakaoAsk
     public const string Talk = "talk";
 
     /// <summary>환자에게 알림톡 한 통(spec kakao-fu-send). 받는 번호 · 이름 칸은 없다: 도우미가 비트에서 읽는다.</summary>
+    public const string Direct = "direct";
+    public const string Lookup = "lookup";
+    public const string Token = "token";
     public const string Patient = "patient";
 
     public const int MaxList = 100;
@@ -42,6 +45,9 @@ public sealed class KakaoAsk
             [Send] = (new[] { "id", "text" }, new[] { "name", "chart" }),
             [Talks] = (new string[0], new string[0]),
             [Talk] = (new[] { "id", "channel", "template", "vars" }, new[] { "name", "chart" }),
+            [Lookup] = (new[] { "q" }, new string[0]),
+            [Token] = (new[] { "phone" }, new string[0]),
+            [Direct] = (new[] { "id", "name", "phone", "channel", "template", "vars" }, new string[0]),
             [Patient] = (new[] { "id", "chart", "channel", "template", "vars" }, new string[0]),
         };
 
@@ -105,6 +111,12 @@ public sealed class KakaoAsk
         var read = new KakaoAsk(name);
         switch (name)
         {
+            case Lookup:
+                read.Name = Written(cells["q"], MaxName, false);
+                break;
+            case Token:
+                read.Phone = MobileOf(cells["phone"]);
+                break;
             case People:
                 read.Charts = List(cells["charts"], ChartShape);
                 read.Appts = List(cells["appts"], UuidShape).Select(Lower).Distinct(StringComparer.Ordinal).ToList();
@@ -118,7 +130,9 @@ public sealed class KakaoAsk
                 read.SetLine(cells);
                 break;
             case Talk:
+            case Direct:
             case Patient:
+                if (name == Direct) read.Phone = MobileOf(cells["phone"]);
                 read.Channel = IdOf(cells["channel"]);
                 read.Template = IdOf(cells["template"]);
                 read.Vars = VarsOf(cells["vars"]);

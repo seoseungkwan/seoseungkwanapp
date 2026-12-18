@@ -17,6 +17,7 @@ import type { ClosedInfo } from '@/lib/patients/revisit'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { HelperGate } from '@/types/erp'
 import type { BitListTool } from '@/types/patients'
+import { doctorOptions, type DoctorChoice } from './doctors'
 import { FollowupTool, type AskedPeriod } from './FollowupTool'
 import { GcalTool } from './GcalTool'
 import { useKakaoSetup } from './KakaoPanel'
@@ -306,6 +307,10 @@ export function PatientsScreen({
   const planShown = planOpened && followup !== null
   // 예정 인원에서 F/U 명단을 열 때의 기간. 명단 도구가 새 값일 때만 맞춘다
   const [asked, setAsked] = useState<AskedPeriod | null>(null)
+  // 원장님별로 보기(spec fu-doctor): F/U 명단과 예정 인원이 같은 고르기를 쓴다. 다시 읽어 고른 분이 목록에 없으면 전체다
+  const [doctor, setDoctor] = useState<string | undefined>()
+  const doctorList = useMemo(() => (followup ? doctorOptions(followup, load.later) : []), [followup, load.later])
+  const doctors: DoctorChoice = { options: doctorList, value: doctorList.some(({ code }) => code === doctor) ? doctor : undefined, onPick: setDoctor }
   const labels = shotLabels(injections.plan)
   // 정기 주사의 머리는 처음 열 때 만들어 그 뒤로는 숨기기만 한다([정기 주사 정하기] 칸에서 고치던 것이 남는다)
   const [recallOpened, setRecallOpened] = useState(tool === 'recall')
@@ -333,6 +338,7 @@ export function PatientsScreen({
             past={load.later.past}
             onRetryPast={load.retryLater}
             asked={asked}
+            doctors={doctors}
           />
         </ToolSlot>
       )}
@@ -343,10 +349,12 @@ export function PatientsScreen({
             labels={labels}
             recallOff={recall === null}
             head={<ListHead tool="plan" />}
+            names={{ view: followup, storeCode: views?.codes.recall, post: load.post, listen: load.listen }}
             onList={(from, to) => {
               setAsked({ from, to })
               onTool('followup')
             }}
+            doctors={doctors}
           />
         </ToolSlot>
       )}

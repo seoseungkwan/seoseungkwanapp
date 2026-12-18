@@ -7,7 +7,7 @@ import type { KakaoWorkerMessage } from './messages'
 // kakao 물음 하나에 답 하나(spec kakao-alimtalk AC-11315.4, design.md 3-5) [환자 자료 구역]. 카톡알림 Worker와 예약 Worker가 함께 쓴다.
 // 모아 푼 답은 반드시 readKakaoReply를 거친다. 틀린 답 · 전체 전화번호 꼴이 든 답은 내용 없이 E-BRIDGE-BAD-REPLY만 보낸다
 
-const DOES = { status: true, link: true, ping: true, people: true, keep: true, send: true, talks: true, talk: true, patient: true } satisfies Record<KakaoDo, true>
+const DOES = { status: true, link: true, ping: true, people: true, keep: true, send: true, talks: true, talk: true, patient: true, direct: true, lookup: true, token: true } satisfies Record<KakaoDo, true>
 const isDo = (x: unknown): x is KakaoDo => typeof x === 'string' && Object.hasOwn(DOES, x)
 
 /** take = 그 Worker의 조각 모으기(시간 한도까지 기다림) */

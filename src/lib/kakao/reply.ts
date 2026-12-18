@@ -127,6 +127,9 @@ function read(what: KakaoDo, x: unknown): KakaoReply | null {
     }
     case 'ping':
       return exact(x, what, ['ok', 'code']) && isBool(x.ok) && isCode(x.code) ? { do: what, ok: x.ok, code: x.code } : null
+    case 'token':
+      return exact(x, what, ['token']) && isText(x.token, /^[0-9a-f]{24}$/) ? { do: what, token: x.token } : null
+    case 'lookup':
     case 'people': {
       if (!exact(x, what, ['people', 'kept'])) return null
       const people = listOf(x.people, person)
@@ -146,6 +149,7 @@ function read(what: KakaoDo, x: unknown): KakaoReply | null {
       return channels === null || templates === null ? null : { do: what, code: x.code, channels, templates }
     }
     case 'talk':
+    case 'direct':
     case 'patient': {
       const result = outcome(what, x, ['ATA'])
       return result === null ? null : { do: what, ...result }

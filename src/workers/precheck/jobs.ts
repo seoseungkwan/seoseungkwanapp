@@ -359,6 +359,7 @@ export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSett
       enabledRules: enabledRules(tables, settings.rules),
       memoBlocked: checked.memoBlocked,
       ...(checked.defaultPhrases ? { defaultPhrases: true as const } : {}),
+      rxNames: Object.fromEntries(need.rxNames),
       visits,
       groups: checked.groups
         .map((group) => ({ ...group, grade: gradeOf(group), visitKeys: group.visitKeys.filter((key) => inside.has(key)) }))

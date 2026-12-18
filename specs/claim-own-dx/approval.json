@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "feature": "claim-own-dx",
+  "approved_at": "2026-12-17T13:26:38Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "d62809350085c82644c8afb74152543126d09009d6762ebcee6ca5b31d53bbd4",
+  "scope": [
+    "src/components/claim/ClaimScreen.test.tsx",
+    "src/components/claim/ClaimScreen.tsx",
+    "src/components/claim/OwnDxPanel.tsx",
+    "src/components/claim/ResultStep.tsx",
+    "src/components/claim/rows/FindingRows.tsx",
+    "src/components/claim/rows/OwnDxForm.tsx",
+    "src/components/claim/rows/VisitDetail.tsx",
+    "src/lib/precheck/needFindings.ts",
+    "src/lib/precheck/ownDx.test.ts",
+    "src/lib/precheck/ownDx.ts",
+    "src/lib/precheck/settingsChanged.ts",
+    "src/lib/storage/samSettings.test.ts",
+    "src/lib/storage/samSettings.ts",
+    "src/types/precheck.ts",
+    "src/types/sam.ts",
+    "src/workers/precheck/jobs.ts"
+  ]
+}

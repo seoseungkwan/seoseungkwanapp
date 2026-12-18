@@ -40,6 +40,9 @@ const GOOD: Record<KakaoDo, Rec> = {
   send: { ...head('send'), sent: true, arrived: false, type: 'LMS', code: null },
   talks: { ...head('talks'), code: null, channels: [CHANNEL], templates: [TEMPLATE] },
   talk: { ...head('talk'), sent: true, arrived: true, type: 'ATA', code: null },
+  token: { ...head('token'), token: 'a'.repeat(24) },
+  lookup: { ...head('lookup'), people: ROWS, kept: [] },
+  direct: { ...head('direct'), sent: true, arrived: true, type: 'ATA', code: null },
   patient: { ...head('patient'), sent: true, arrived: false, type: 'ATA', code: null },
 }
 const DOES = Object.keys(GOOD) as KakaoDo[]

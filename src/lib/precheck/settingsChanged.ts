@@ -11,7 +11,7 @@ import { ownRules } from './ownDx'
 //   학습 쪽 칸(learned·learnWait·learnKinds·memoRules.autoLearn)은 settingsChanged가 보지 않고 learningChanged가 따로 본다(specs/claim-memo-tune REQ-9409·AC-9415.3)
 // - 고시로 바뀐 규칙 판(specs/rule-auto AC-7804.4): (changeId, from) 정렬 목록이다. 칸이 없으면 빈 목록. 판 줄은 넣은 뒤 내용이 바뀌지 않으므로
 //   (되돌리기·다시 적용·새 판만 모음을 바꾼다) 규칙 내용은 견주지 않는다
-// - 처방별 필요 상병(specs/claim-own-dx, SAM점검 병원 짝): 청구메모가 쓰는 need 짝을 처방마다 합친 규칙을 순서까지 본다(ok 짝은 SAM점검만 쓴다). 칸이 없으면 빈 목록
+// - 처방별 필요 상병(specs/claim-own-dx, SAM점검 병원 짝): 청구메모가 쓰는 짝(need 짝과 plus가 있는 ok 짝)을 처방마다 합친 규칙을 순서까지 본다(나머지 ok 짝은 SAM점검만 쓴다). 칸이 없으면 빈 목록
 // 환자 자료 구역 안 파일이지만 받는 것은 설정뿐이다
 
 export type SettingsBundle = {

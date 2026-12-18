@@ -168,5 +168,31 @@ export function clinicTables(w: DemoWorld): Record<string, Row[]> {
         updated_at: at(addDays(w.today, -24), 14, 20),
       },
     ],
+    // 실사 대비: 챙겨 둔 서류 셋. 통보는 받은 적이 없다
+    audit_prep: [
+      {
+        docs: {
+          chart: { ok: true, place: '비트 · 엑스레이 프로그램', day: addDays(w.today, -9) },
+          receipt: { ok: true, place: '원무과 캐비닛 2번', day: addDays(w.today, -9) },
+          purchase: { ok: false, place: '거래명세서 파일철', day: addDays(w.today, -9) },
+          device: { ok: true, place: '원무과 컴퓨터 장비 폴더', day: addDays(w.today, -8) },
+        },
+        notice: {},
+        updated_at: at(addDays(w.today, -8), 11, 5),
+      },
+    ],
+    // 실사 대비에 원장이 더한 볼 것 둘과 들은 사례 하나
+    audit_own: [
+      {
+        items: [
+          { id: 'own-demo1', kind: 'word', codes: [{ code: 'KK061', name: '신경간내주사' }], more: [], dx: [], words: ['초음파', 'sono'], max: 0, name: '신경간내주사 날 초음파 글 없음', memo: '초음파를 보고 놓았으면 차트에 한 줄 적기.' },
+          { id: 'own-demo2', kind: 'many', codes: [{ code: 'MM101', name: '단순운동치료' }], more: [], dx: [], words: [], max: 3, name: '단순운동치료 한 달 3번 넘음', memo: '' },
+        ],
+        cases: [
+          { id: 'case-demo1', group: 'pt', title: '치료사가 쉬는 날에도 물리치료를 청구', text: '휴가 날에 다른 직원이 치료하고 청구했다가 걸렸어요.', check: '휴가 날 청구된 물리치료가 있는지 근무표와 맞춰 보세요.', where: '원장 모임에서 들음' },
+        ],
+        updated_at: at(addDays(w.today, -7), 18, 20),
+      },
+    ],
   }
 }

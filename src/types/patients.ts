@@ -26,7 +26,11 @@ export type ChartVisit = {
   next: FuNext
   tx: string
   site: string
+  /** 그날 진료한 원장님 코드(spec fu-doctor). 빈 글은 모름, 칸이 없으면 도우미가 주지 않은 것 */
+  doctor?: string
 }
+/** 원장님 한 분: 비트 코드와 이름(비트에 없으면 null) */
+export type VisitDoctor = { code: string; name: string | null }
 
 export type PreparedSchedule = { visits: ChartVisit[]; latest: Record<string /* 차트번호 */, ChartVisit> }
 
@@ -104,6 +108,8 @@ export type FollowupRow = {
   contacted: boolean
   // '리비짓에 넣음' 표시(contact.marks의 v|줄 열쇠, spec patients-excel AC-9606.5). Worker는 늘 참·거짓을 넣는다
   revisit?: boolean
+  /** 이 예정을 적은 원장님 코드. 빈 글은 모름(spec fu-doctor AC-15702.1) */
+  doctor?: string
 }
 export type UndecidedRow = {
   key: string
@@ -116,6 +122,7 @@ export type UndecidedRow = {
   revisit?: boolean
   /** 병원이 정한 차트 낱말로 가른 종류(spec plan-count AC-14902.4). 정한 낱말이 없으면 없다 */
   visitKind?: VisitKind
+  doctor?: string
 }
 export type FollowupView = {
   read: { from: string; to: string }
@@ -126,6 +133,8 @@ export type FollowupView = {
   marksLoaded: boolean // store.load가 됐는가(AC-604.8)
   /** 31~92일 전 기록까지 이었는가(spec plan-count AC-14905.2). 없거나 거짓이면 최근 30일로만 만든 명단이다 */
   full?: boolean
+  /** 읽은 기록에 있는 원장님. 옛 도우미면 없다(spec fu-doctor) */
+  doctors?: VisitDoctor[]
 }
 export type RecallRow = {
   key: string
@@ -283,7 +292,8 @@ export type ContactStoreData = {
 
 // ── 화면 고르기(다시 읽지 않고 Worker가 거른다, AC-611.1·612.1) ─────────────────────
 
-export type FollowupFilters = { kind: '' | VisitKind; from?: string; to?: string; includeCond: boolean; includePast: boolean }
+// doctor: 원장님 코드. 없으면 모두, 빈 글이면 모르는 줄만
+export type FollowupFilters = { kind: '' | VisitKind; from?: string; to?: string; includeCond: boolean; includePast: boolean; doctor?: string }
 export type RecallFilters = { from: string | null; to: string | null; overdue: boolean }
 
 // 비트 명단 고르기(spec patients-bit-lists, 다시 읽지 않고 Worker가 거른다). day가 null이면 처음 고를 날(firstPick)
@@ -310,8 +320,43 @@ export type LapsedListView = LapsedView & { copy: ListCopy<{ list: string; count
 
 export type PatientsRange = { from: string; to: string }
 // 그날 오실 분의 수(spec plan-count REQ-14906). visit 진료 · inject 주사 · therapy 치료만 · due 정기 주사를 다시 맞을 때. 환자 값은 없다
-export type DayExpect = { day: string; visit: number; inject: number; therapy: number; due: number }
+// came 그날 오신 분 · missed 그날 안 오신 분(오늘 앞의 날만). 둘 다 진료 + 주사에서만 센다(spec fu-missed REQ-15501)
+export type DayExpect = {
+  day: string
+  visit: number
+  inject: number
+  therapy: number
+  due: number
+  came: number
+  missed: number
+  /** missed 가운데 그 뒤에 오신 분(spec fu-late). 그 달 뒤 석 달까지 읽고 셌을 때만 있고, 없으면 모름이다. 안 오신 분 = missed - late */
+  late?: number
+  /** 예정을 적은 원장님 코드마다의 수(빈 글은 모름). 더하면 위의 수와 같다. 원장님을 모르는 기록이면 없다(spec fu-doctor AC-15702.3) */
+  by?: Record<string, DoctorExpect>
+  /** 그날 진료 본 분의 다음 날짜 나눔(spec fu-weekday). 그 달을 늦게 오셨는지까지 셌을 때만, 진료 본 분이 있는 날에만 있다 */
+  next?: NextSpread
+}
+/** 진료 본 분 · 다음 날짜 받은 분 · 다음 날짜 요일마다(7칸, 월 → 일) · 며칠 뒤마다(6칸: 1~6 · 7 · 8~13 · 14 · 15~28 · 29일부터) 수 */
+export type NextSpread = { seen: number; got: number; to: number[]; gap: number[] }
+export type DoctorExpect = Omit<DayExpect, 'day' | 'due' | 'by'>
 export type MonthExpect = { month: string /* YYYY-MM */; days: DayExpect[] }
+// 예정 인원의 이름 명단 한 줄(spec fu-missed REQ-15502). 화면 메모리에만 있다
+// state: came 그날 오심 · late 그 뒤에 오심(cameOn) · missed 그 뒤로도 안 오심 · today 오늘인데 아직 · ahead 앞으로
+export type PlanPersonState = 'came' | 'late' | 'missed' | 'today' | 'ahead'
+export type PlanPerson = {
+  key: string // F/U 명단과 같은 줄 열쇠(f|…)
+  chart: string
+  name: string
+  phone: string
+  day: string // 오실 날
+  kind: 'visit' | 'inject'
+  state: PlanPersonState
+  cameOn: string | null
+  lastVisit: string // 오실 날 앞에 마지막으로 오신 날
+  evidence: string
+  contacted: boolean
+  doctor?: string // 이 예정을 적은 원장님 코드(빈 글은 모름)
+}
 export type TargetsKind = 'followup' | 'injection'
 // 처음 열 때 한 번 읽는 비트 명단 도구(F/U·정기 주사 읽기와 따로다, AC-2802.2)
 export type BitListTool = 'reservations' | 'lapsed'
@@ -327,6 +372,8 @@ export type PatientsScreenMessage =
   | { type: 'past'; from: string; to: string; id?: string; code?: string }
   // 예정 인원: 달(YYYY-MM)마다 날마다의 수를 묻는다. 답은 같은 ask의 expected
   | { type: 'expect'; ask: number; months: string[] }
+  // 예정 인원의 이름 명단(spec fu-missed): 기간(31일까지) 하나. 답은 같은 ask의 people
+  | { type: 'people'; ask: number; from: string; to: string }
   | { type: 'piece'; id?: string; kind: TargetsKind; from: string; to: string; code?: string }
   | { type: 'stored'; id?: string; code?: string }
   | { type: 'reload' }
@@ -386,8 +433,12 @@ export type PatientsWorkerMessage =
   | { type: 'plan'; followup: PatientsRange[]; recall: PatientsRange[] | null; past?: PatientsRange[]; code?: string }
   | { type: 'past'; id?: string | null; from: string; to: string; ok: boolean; code?: string }
   // need: 이 답을 다 만들려면 더 읽어야 할 조각(오래된 것부터). 자료가 다 있는 달만 months에 든다(AC-14906.5)
-  | { type: 'expected'; ask: number; ok: true; today: string; months: MonthExpect[]; need: PatientsRange[] }
+  // doctors: 지금까지 읽은 기록에 있는 원장님
+  | { type: 'expected'; ask: number; ok: true; today: string; months: MonthExpect[]; need: PatientsRange[]; doctors?: VisitDoctor[] }
   | { type: 'expected'; ask: number; ok: false; code: string }
+  // rows가 null이면 아직 다 읽지 않았다(AC-15502.4)
+  | { type: 'people'; ask: number; ok: true; rows: PlanPerson[] | null }
+  | { type: 'people'; ask: number; ok: false; code: string }
   | { type: 'piece'; id: string | null; ok: boolean; code?: string }
   | { type: 'stored'; ok: boolean; code?: string; recall: PatientsRange[] }
   | { type: 'views'; followup: FollowupView | null; recall: RecallView | null; counts: ContactCount | null; codes: ViewCodes; reasons?: ViewReasons }
@@ -416,8 +467,8 @@ export type PlanCounts = {
   months: ReadonlyMap<string /* YYYY-MM */, readonly DayExpect[]>
   /** 읽는 중이면 몇 번째 조각인지(done은 끝난 수) */
   reading: { done: number; total: number } | null
-  /** 못 읽은 번호. retry로 다시 읽는다 */
-  error: string | null
+  /** 못 읽은 달과 그 번호. retry로 다시 읽는다 */
+  errors: ReadonlyMap<string /* YYYY-MM */, string>
   want(months: readonly string[]): void
   retry(): void
 }

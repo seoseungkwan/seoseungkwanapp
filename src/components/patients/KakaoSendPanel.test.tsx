@@ -97,6 +97,9 @@ const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
       calls.push(`ask ${ask.chart}`)
       return answers[ask.chart] ?? { ok: true, reply: went }
     }
+    if (ask.do === 'lookup') return { ok: true, reply: { do: 'lookup', people: [{ chart: '9876', name: '이가상', mask: '010-****-0000', kind: 'm' }], kept: [] } }
+    if (ask.do === 'token') return { ok: true, reply: { do: 'token', token: 'a'.repeat(24) } }
+    if (ask.do === 'direct') return { ok: true, reply: { ...went, do: 'direct' } }
     if (ask.do === 'people') return peopleOf(ask)
     if (ask.do === 'talks') return { ok: true, reply: { do: 'talks', code: null, channels: [], templates: [{ id: 'KA01TP_x', name: '연골주사', state: 'wait', channelId: 'KA01PF1', content: '', title: null, sub: null }] } }
     return { ok: true, reply: { do: 'status', linked: true, pcTag: PC, sender: null, test: null, sentToday: 0 } }
@@ -703,7 +706,6 @@ describe('AC-15005.3 결과', () => {
 })
 
 describe('AC-15004.6 구글 예약 명단의 이름', () => {
-  const asksOf = (own: KakaoHelper, what: KakaoAsk['do']) => vi.mocked(own.ask).mock.calls.map(([ask]) => ask).filter((ask) => ask.do === what)
   const google = (over: Partial<KakaoSendPanelProps> = {}, kakao: Partial<KakaoSetup> = {}) => setup({ src: 'gcal', onSent: undefined, ...over }, kakao)
   const row = (name: string) => [box(`${name} 고르기`).disabled, rowText(name)] as const
 
@@ -840,5 +842,546 @@ describe('AC-15005.1 정기 주사', () => {
     fireEvent.click(screen.getByRole('button', { name: '문구 고르기' }))
     fireEvent.click(screen.getByRole('option', { name: /^지난 예정일 안내/ }))
     expect(box('서하윤 고르기').disabled).toBe(false)
+  })
+})
+
+// ── 보던 명단에 바로 더하기(spec kakao-add-easy, 시안 docs/mockups/claim-kakao-easy 4번) ───────────────
+const TOKEN = `n:@${'a'.repeat(24)}`
+const addBox = () => screen.getByRole('textbox', { name: '받는 분 더하기' }) as HTMLInputElement
+const type = (text: string) => fireEvent.change(addBox(), { target: { value: text } })
+/** 치고 Enter(= [찾기])로 찾는다 */
+const find = async (text: string) => {
+  type(text)
+  fireEvent.submit(addBox().closest('form')!)
+  await flush()
+}
+const addFound = async (name: RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name }))
+  await flush()
+}
+/** 비트 환자를 차트번호로 찾아 더한다 */
+const addChart = async (chart: string, name: string) => {
+  bitNames[chart] = name
+  await find(chart)
+  await addFound(new RegExp(`^${name} .*더하기$`))
+}
+const addPhone = async (phone: string, name: string) => {
+  type(phone)
+  fireEvent.change(screen.getByRole('textbox', { name: '받는 분 이름' }), { target: { value: name } })
+  fireEvent.click(screen.getByRole('button', { name: '더하기' }))
+  await flush()
+}
+/** 저절로 찾기는 치기를 멈춘 뒤다(진짜 시계) */
+const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 700)))
+/** 표의 이름(위에서부터) */
+const people = () => screen.getAllByRole('checkbox').slice(1).map((one) => one.getAttribute('aria-label')!.replace(/ 고르기$/, ''))
+const notice = () => within(region()).getByRole('status', { name: '더하기 알림' }).textContent
+const asksOf = (own: KakaoHelper, what: KakaoAsk['do']) => vi.mocked(own.ask).mock.calls.map(([ask]) => ask).filter((ask) => ask.do === what)
+const answerWith = (own: KakaoHelper, what: KakaoAsk['do'], answer: (ask: KakaoAsk) => unknown) => {
+  const usual = vi.mocked(own.ask).getMockImplementation()!
+  vi.mocked(own.ask).mockImplementation(((ask: KakaoAsk) => (ask.do === what ? answer(ask) : usual(ask))) as never)
+}
+const direct = () => helper({ direct: true })
+const gone = ['+ 받는 분 직접 추가', '직접 선택', '기존 명단', '명단으로 돌아가기', '휴대폰 번호 직접 입력', '비트 환자 검색']
+
+describe('AC-15401.1 명단을 떠나지 않는 칸 하나', () => {
+  it.each(['fu', 'res', 'gcal', 'recall'] as const)('AC-15401.1 %s 명단: 표 위에 더하기 칸 하나가 늘 있고 방식을 바꾸는 단추가 없다', async (src) => {
+    setup(src === 'recall' ? { src, day: null, onDay: undefined } : { src })
+    await flush()
+    expect(addBox().placeholder).toBe('이름 · 차트번호 · 휴대폰 번호')
+    expect(addBox().compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    for (const text of gone) expect(region().textContent).not.toContain(text)
+    expect(people()).toHaveLength(4)
+  })
+
+  it('AC-15401.1 보낼 수 없는 PC에는 없고, 보내는 동안에는 잠긴다', async () => {
+    setup({}, { helper: helper({ link: { linked: true, pcTag: 'b'.repeat(16), sender: null, test: null, sentToday: 0 } }) })
+    await flush()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    cleanup()
+    answers = { '2204': new Promise<never>(() => {}) }
+    setup()
+    await flush()
+    check('박민서')
+    await confirm()
+    expect(addBox().matches(':disabled')).toBe(true)
+  })
+})
+
+describe('AC-15401.2 이름 · 차트번호 · 휴대폰 번호', () => {
+  it('AC-15401.2 이름을 치고 찾으면 이름 · 차트번호 · 가린 번호가 나오고 [더하기]로 더한다', async () => {
+    setup({}, { helper: direct() })
+    await flush()
+    await find('이가')
+    const found = screen.getByRole('button', { name: /더하기$/ })
+    expect(found.textContent).toBe('이가상차트 9876 · 010-****-0000더하기')
+    fireEvent.click(found)
+    await flush()
+    expect(people()).toEqual(['이가상', '박민서', '최유나', '이도윤', '정민호'])
+    expect(addBox().value).toBe('')
+    expect(document.activeElement).toBe(addBox())
+    expect(screen.queryByRole('button', { name: /더하기$/ })).toBeNull()
+  })
+
+  it('AC-15401.2 이름은 치기를 멈추면 저절로 찾고, 고친 뒤 늦게 온 옛 답은 버린다. 차트번호 · 번호는 저절로 찾지 않는다', async () => {
+    const own = direct()
+    const late: Record<string, (people: unknown[]) => void> = {}
+    answerWith(own, 'lookup', (ask) => new Promise((resolve) => (late[(ask as { q: string }).q] = (people) => resolve({ ok: true, reply: { do: 'lookup', people, kept: [] } }))))
+    setup({}, { helper: own })
+    await flush()
+    type('이가')
+    expect(asksOf(own, 'lookup')).toEqual([])
+    await pause()
+    expect(asksOf(own, 'lookup')).toEqual([{ do: 'lookup', q: '이가' }])
+    type('김가')
+    await pause()
+    expect(asksOf(own, 'lookup')).toHaveLength(2)
+    late['김가']!([{ chart: '2', name: '김가상', mask: '010-****-0002', kind: 'm' }])
+    await flush()
+    late['이가']!([{ chart: '1', name: '이가상', mask: '010-****-0001', kind: 'm' }])
+    await flush()
+    expect(screen.getAllByRole('button', { name: /더하기$/ }).map((one) => one.textContent)).toEqual([expect.stringContaining('김가상')])
+    const before = vi.mocked(own.ask).mock.calls.length
+    for (const text of ['4433', '010-0000-1234', '김']) {
+      type(text)
+      await pause()
+    }
+    expect(vi.mocked(own.ask).mock.calls).toHaveLength(before)
+  })
+
+  it('AC-15401.2 휴대폰 번호를 치면 이름 칸이 함께 나오고, 이름까지 적어야 더한다', async () => {
+    const own = direct()
+    setup({}, { helper: own })
+    await flush()
+    type('010-0000')
+    expect(screen.queryByRole('textbox', { name: '받는 분 이름' })).toBeNull()
+    type('010-0000-1234')
+    fireEvent.click(screen.getByRole('button', { name: '더하기' }))
+    await flush()
+    expect(notice()).toContain('받는 분 이름')
+    expect(asksOf(own, 'token')).toEqual([])
+    await addPhone('010-0000-1234', '김가상')
+    expect(people()[0]).toBe('김가상')
+    expect(box('김가상 고르기').checked).toBe(true)
+    expect(rowText('김가상')).toContain('직접 입력')
+    expect(rowText('김가상')).toContain('010-****-1234')
+    expect(screen.queryByRole('textbox', { name: '받는 분 이름' })).toBeNull()
+  })
+
+  it('AC-15401.2 없거나 틀리거나 못 찾으면 까닭을 칸 밑에 알리고, 휴대폰이 없는 분은 더할 수 없다', async () => {
+    const own = direct()
+    setup({}, { helper: own })
+    await flush()
+    for (const [text, part] of [['이', '두 글자'], ['010-0000', '휴대폰 번호'], ['555', '찾지 못했어요']] as const) {
+      await find(text)
+      expect(notice(), text).toContain(part)
+    }
+    answerWith(own, 'lookup', () => Promise.resolve({ ok: false, code: 'E-BIT-READ-FAILED' }))
+    await find('이가')
+    expect(notice()).toContain('E-BIT-READ-FAILED')
+    answerWith(own, 'people', () => Promise.resolve({ ok: true, reply: { do: 'people', people: [{ chart: '555', name: '이가상', mask: '051-***-1105', kind: 't' }], kept: [] } }))
+    await find('555')
+    const found = screen.getByRole('button', { name: /이가상/ }) as HTMLButtonElement
+    expect([found.disabled, found.textContent]).toEqual([true, expect.stringContaining('휴대폰 없음')])
+    type('5556')
+    expect(screen.queryByRole('button', { name: /이가상/ })).toBeNull()
+    expect(people()).toHaveLength(4)
+  })
+})
+
+describe('AC-15401.3 낮은 도우미', () => {
+  it('AC-15401.3 이름 · 번호로 찾으면 도우미 0.26.0 이상이 필요하다고 알리고, 차트번호로는 더할 수 있다', async () => {
+    const { own } = setup()
+    await flush()
+    for (const text of ['이가', '010-0000-1234']) {
+      await find(text)
+      expect(notice(), text).toContain('도우미 0.26.0 이상')
+      expect(notice(), text).toContain('차트번호로는 더할 수 있어요')
+    }
+    expect([...asksOf(own, 'lookup'), ...asksOf(own, 'token')]).toEqual([])
+    await addChart('4433', '이가상')
+    expect(box('이가상 고르기').checked).toBe(true)
+  })
+})
+
+describe('AC-15401.4 이미 명단에 있는 분', () => {
+  it('AC-15401.4 더하면 줄이 늘지 않고 그 줄을 체크한다. 한 번 더 더해도 같다', async () => {
+    setup()
+    await flush()
+    await addChart('02204', '박민서')
+    expect(people()).toEqual(['박민서', '최유나', '이도윤', '정민호'])
+    expect(box('박민서 고르기').checked).toBe(true)
+    expect(notice()).toContain('이미 명단에 있')
+    await addChart('4433', '이가상')
+    fireEvent.click(box('이가상 고르기'))
+    await addChart('4433', '이가상')
+    expect(people()).toHaveLength(5)
+    expect(box('이가상 고르기').checked).toBe(true)
+  })
+
+  it('AC-15401.4 보낼 수 없는 줄이면 체크하지 않고 이미 명단에 있다고 까닭과 함께 알린다', async () => {
+    setup()
+    await flush()
+    await addChart('76', '정민호')
+    expect(people()).toHaveLength(4)
+    expect(box('정민호 고르기').checked).toBe(false)
+    expect(notice()).toContain('이미 명단에 있')
+    expect(notice()).toContain('휴대폰이 아니에요')
+    expect(mainButton().textContent).toBe('보낼 분을 체크해 주세요')
+  })
+
+  it('AC-15401.4 직접 적은 번호: 이름까지 같으면 명단의 그 줄을 체크하고, 끝 번호만 같으면 더하지 않는다', async () => {
+    setup({}, { helper: direct() })
+    await flush()
+    await addPhone('010-0000-2204', '다른분')
+    expect(people()).toHaveLength(4)
+    expect(notice()).toContain('끝 번호가 같은 분')
+    expect(mainButton().textContent).toBe('보낼 분을 체크해 주세요')
+    await addPhone('010-0000-2204', '박민서')
+    expect(people()).toHaveLength(4)
+    expect(box('박민서 고르기').checked).toBe(true)
+  })
+})
+
+describe('AC-15703.6 원장님을 골라 안 보이는 분(spec fu-doctor)', () => {
+  // 박민서 · 이도윤은 다른 원장님 명단이다
+  const only = () => setup({ list: [LIST[1]!], all: LIST }, { helper: direct() })
+
+  it('AC-15703.6 다른 원장님 명단에 있는 분은 차트번호로도 직접 적은 번호로도 더하지 않는다: 같은 분께 두 번 가지 않게', async () => {
+    only()
+    await flush()
+    expect(people()).toEqual(['최유나'])
+    for (const add of [() => addChart('02204', '박민서'), () => addPhone('010-0000-2204', '박민서')]) {
+      await add()
+      expect(people()).toEqual(['최유나'])
+      expect(notice()).toContain('다른 원장님 명단에 있는 분이에요. 원장님을 [전체]로 바꾸면 체크할 수 있어요.')
+    }
+    await addPhone('010-0000-2204', '다른분')
+    expect(people()).toEqual(['최유나'])
+    expect(notice()).toContain('끝 번호가 같은 분이 다른 원장님 명단에 있어요. 원장님을 [전체]로 바꿔 확인해 주세요.')
+    expect(mainButton().textContent).toBe('보낼 분을 체크해 주세요')
+    // 어느 명단에도 없는 분은 그대로 더한다
+    await addChart('4433', '이가상')
+    expect(people()).toEqual(['이가상', '최유나'])
+  })
+
+  it('AC-15703.6 더해 둔 번호가 새 날의 다른 원장님 명단과 끝 번호가 같으면 보낼 수 없다', async () => {
+    const t = setup({ list: [LIST[1]!], all: [LIST[1]!] }, { helper: direct() })
+    await flush()
+    await addPhone('010-0000-2204', '박민서')
+    expect(mainButton().textContent).toBe('1명에게 카톡 보내기')
+    t.rerender(<KakaoSendPanel {...t.props} all={LIST} />)
+    await flush()
+    expect(rowText('박민서')).toContain('끝 번호가 같은 분이 명단에 있어요')
+    expect(box('박민서 고르기').disabled).toBe(true)
+  })
+})
+
+describe('AC-15402.1 더한 분의 줄', () => {
+  it('AC-15402.1 명단보다 위에 [직접 더함] · [빼기]와 함께 체크되어 있고, 앞서 고른 체크는 그대로다. [빼기]는 그 줄만 없앤다', async () => {
+    setup({}, { helper: direct() })
+    await flush()
+    check('최유나')
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    expect(people().slice(0, 2).sort()).toEqual(['김가상', '이가상'])
+    expect(['이가상', '김가상', '최유나', '박민서'].map((name) => box(`${name} 고르기`).checked)).toEqual([true, true, true, false])
+    for (const name of ['이가상', '김가상']) expect(rowText(name)).toContain('직접 더함')
+    expect(rowText('박민서')).not.toContain('직접 더함')
+    expect(screen.getAllByRole('button', { name: /빼기$/ })).toHaveLength(2)
+    expect(mainButton().textContent).toBe('3명에게 카톡 보내기')
+    fireEvent.click(screen.getByRole('button', { name: '이가상 빼기' }))
+    expect(people()).toEqual(['김가상', '박민서', '최유나', '이도윤', '정민호'])
+    expect(mainButton().textContent).toBe('2명에게 카톡 보내기')
+    // 빼고 다시 더하면 새로 체크된다
+    await addChart('4433', '이가상')
+    expect(mainButton().textContent).toBe('3명에게 카톡 보내기')
+  })
+
+  it.each(['res', 'gcal'] as const)('AC-15402.1 %s 명단에서는 더한 분의 그날 예약을 읽은 뒤 체크되고, 예약이 있으면 고를 수 없다', async (src) => {
+    vi.mocked(listDayPeople).mockResolvedValue({ appts: ['4434'], made: [] })
+    const t = setup({ src })
+    await flush()
+    await addChart('4433', '이가상')
+    await addChart('4434', '나가상')
+    expect(listDayPeople).toHaveBeenCalledExactlyOnceWith(DAY)
+    expect(box('이가상 고르기').checked).toBe(true)
+    expect([box('나가상 고르기').disabled, rowText('나가상')]).toEqual([true, expect.stringContaining('구글 예약 명단에 있어요')])
+    // 명단 줄은 예약이 있는 분들이라 그 까닭으로 막지 않는다
+    expect(rowText('박민서')).not.toContain('구글 예약 명단에 있어요')
+    t.unmount()
+  })
+
+  it('AC-15402.1 더한 분의 보낸 기록을 못 읽으면 고를 수 없고 [다시 불러오기]가 있다. 명단은 그대로 쓴다', async () => {
+    vi.mocked(listDayPeople).mockRejectedValueOnce(new KakaoStorageError('offline'))
+    setup({ src: 'res' })
+    await flush()
+    await addChart('4433', '이가상')
+    expect(box('이가상 고르기').disabled).toBe(true)
+    expect(box('박민서 고르기').disabled).toBe(false)
+    expect(region().textContent).toContain('E-KAKAO-READ')
+    vi.mocked(listDayPeople).mockResolvedValue({ appts: [], made: [] })
+    fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    await flush()
+    expect(box('이가상 고르기').checked).toBe(true)
+  })
+})
+
+describe('AC-15402.2 보낼 분이 없는 명단', () => {
+  it('AC-15402.2 한 분을 더하면 빈 글 대신 표가 나오고 보낼 수 있다', async () => {
+    const t = setup({ list: [] })
+    await flush()
+    expect(region().textContent).toContain('이 날 오실 분이 없어요.')
+    expect(screen.queryByRole('table')).toBeNull()
+    await addChart('4433', '이가상')
+    expect(region().textContent).not.toContain('이 날 오실 분이 없어요.')
+    await confirm()
+    await settled()
+    expect(calls).toEqual(['claim 4433', 'ask 4433', 'report id-1 sent'])
+    expect(rowText('이가상')).toContain('보냄')
+    expect(t.onSent).not.toHaveBeenCalled()
+    // 명단에 표시하지 않았으므로 표시했다고 말하지 않는다
+    expect(result()).toBe('1명에게 보냈어요.')
+  })
+})
+
+describe('AC-15402.3 날을 바꾸면', () => {
+  it('AC-15402.3 더한 분은 새 날짜로 남고 체크는 모두 풀린다. 새 명단에 있는 분이면 명단 줄 하나만 남는다', async () => {
+    const t = setup({}, { helper: direct() })
+    await flush()
+    check('박민서')
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    const NEXT = '2026-12-17'
+    t.rerender(<KakaoSendPanel {...t.props} day={NEXT} list={[src('이가상', '4433', { day: NEXT }), src('새분', '8', { day: NEXT })]} />)
+    await flush()
+    expect(people()).toEqual(['김가상', '이가상', '새분'])
+    expect(rowText('이가상')).not.toContain('직접 더함')
+    expect(mainButton().textContent).toBe('보낼 분을 체크해 주세요')
+    check('김가상')
+    await confirm()
+    await settled()
+    expect(vi.mocked(claimSend).mock.calls).toEqual([[PC, 'fu', TOKEN, NEXT, 'fu']])
+  })
+
+  it('AC-15402.3 앞 날짜로 이미 보낸 더한 분은 날을 바꾸면 남지 않고, 안 보낸 더한 분만 남는다', async () => {
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    await confirm()
+    await settled()
+    await addPhone('010-0000-1234', '김가상')
+    expect(rowText('이가상')).toContain('보냄')
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[]} />)
+    await flush()
+    expect(people()).toEqual(['김가상'])
+  })
+
+  it('AC-15402.3 보내는 중에 날을 바꾸면 더한 분은 남지 않는다(다 간 뒤에도)', async () => {
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    let arrive: (answer: { ok: true; reply: PatientReply }) => void = () => {}
+    answers['4433'] = new Promise((resolve) => (arrive = resolve)) as never
+    await confirm()
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[src('새분', '8', { day: '2026-12-17' })]} />)
+    await flush()
+    expect(people()).toEqual(['새분'])
+    arrive({ ok: true, reply: went })
+    await settled()
+    expect(people()).toEqual(['새분'])
+  })
+
+  it('AC-15402.3 앞 날짜에 보낸 기록을 아직 못 읽었으면 날을 바꿀 때 더한 분을 남기지 않는다', async () => {
+    vi.mocked(listSends).mockReturnValueOnce(new Promise(() => {}))
+    const t = setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    t.rerender(<KakaoSendPanel {...t.props} day="2026-12-17" list={[src('새분', '8', { day: '2026-12-17' })]} />)
+    await flush()
+    expect(people()).toEqual(['새분'])
+  })
+})
+
+describe('AC-15402.4 정기 주사 명단', () => {
+  const own = (over: Partial<KakaoSendPanelProps> = {}) => setup({ src: 'recall', day: null, onDay: undefined, ...over })
+
+  it('AC-15401.4 명단에 다른 날로 있는 분을 더하면 그 줄의 날을 함께 알린다', async () => {
+    own()
+    await flush()
+    await addChart('2204', '박민서')
+    expect(box('박민서 고르기').checked).toBe(true)
+    expect(notice()).toContain('이미 명단에 있는 분이라 그 줄(12월 16일 (수))을 체크했어요.')
+  })
+
+  it('AC-15402.4 더하기 칸에서 고른 날이 그분의 날이고(처음은 오늘, 366일 뒤까지), 지난 날은 받지 않는다', async () => {
+    own()
+    await flush()
+    const input = screen.getByLabelText('더할 분의 예정일') as HTMLInputElement
+    expect([input.value, input.min, input.max]).toEqual([TODAY, TODAY, '2027-12-16'])
+    await addChart('4433', '이가상')
+    for (const value of ['2026-12-14', '0002-12-20', '2027-12-17', '2026-12-20']) fireEvent.change(input, { target: { value } })
+    await addChart('4434', '나가상')
+    fireEvent.change(input, { target: { value: '2026-12-14' } })
+    await addChart('4435', '다가상')
+    expect(people().slice(3)).toEqual(['박민서', '최유나', '이도윤', '정민호'])
+    expect(rowText('이가상')).toContain('12월 15일 (화)')
+    expect(rowText('나가상')).toContain('12월 20일 (일)')
+    fireEvent.click(box('박민서 고르기'))
+    fireEvent.click(mainButton())
+    expect(dialog()!.textContent).toContain('나가상 · 차트 4434 · 010-****-0000 · 12월 20일 (일)')
+    fireEvent.click(within(dialog()!).getByRole('button', { name: /명에게 보내기$/ }))
+    await flush()
+    await settled()
+    const claimed = vi.mocked(claimSend).mock.calls.map((args) => args.slice(1)).sort((a, b) => (a[1]! < b[1]! ? -1 : 1))
+    expect(claimed).toEqual([
+      ['recall', '2204', DAY, 'inj'],
+      ['fu', '4433', TODAY, 'inj'],
+      ['fu', '4434', '2026-12-20', 'inj'],
+      ['fu', '4435', '2026-12-20', 'inj'],
+    ])
+  })
+
+  it('AC-15402.4 새 날의 보낸 기록을 읽는 동안에도 명단 표와 체크는 그대로다', async () => {
+    own()
+    await flush()
+    check('박민서')
+    vi.mocked(listSends).mockReturnValue(new Promise<never>(() => {}))
+    await addChart('4433', '이가상')
+    expect(box('박민서 고르기').checked).toBe(true)
+    expect([box('이가상 고르기').disabled, rowText('이가상')]).toEqual([true, expect.stringContaining('보낸 기록을 확인하는 중이에요')])
+    expect(mainButton().textContent).toBe('1명에게 카톡 보내기')
+  })
+})
+
+describe('AC-15403.1 함께 보내기', () => {
+  it('AC-15403.1 AC-15403.5 명단 줄은 그 명단의 종류, 더한 분은 fu로 한 분씩 차지하고, 명단 표시는 명단 줄만 찍는다', async () => {
+    bitNames['4433'] = '이가상'
+    const t = setup({ src: 'res' }, { helper: direct() })
+    await flush()
+    check('박민서')
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    await confirm()
+    await settled()
+    const claimed = vi.mocked(claimSend).mock.calls
+    expect(claimed).toHaveLength(3)
+    expect(claimed).toEqual(expect.arrayContaining([[PC, 'res', '2204', DAY, 'pre'], [PC, 'fu', '4433', DAY, 'pre'], [PC, 'fu', TOKEN, DAY, 'pre']]))
+    expect(t.onSent.mock.calls).toEqual([[['k-2204']]])
+    expect(result()).toBe('3명에게 보냈어요. 명단의 ‘보냄’도 저절로 표시했어요.')
+  })
+
+  it('AC-15403.1 구글 예약 명단: 명단 줄만 비트 이름을 미리 견주고, 더한 분은 fu로 차지하기 바로 전에 이름 · 가린 번호를 다시 확인한다', async () => {
+    const { own } = setup({ src: 'gcal', onSent: undefined })
+    await flush()
+    await addChart('4433', '이가상')
+    await addChart('4434', '나가상')
+    const asked = asksOf(own, 'people').length
+    bitNames['4434'] = '딴사람'
+    await confirm()
+    await settled()
+    expect(calls).toEqual(['claim 4433', 'ask 4433', 'report id-1 sent'])
+    expect(vi.mocked(claimSend).mock.calls[0]).toEqual([PC, 'fu', '4433', DAY, 'pre'])
+    expect(asksOf(own, 'people').slice(asked)).toHaveLength(2)
+    expect(result()).toBe('1명에게 보냈어요. 남은 1명은 보내지 않았어요.')
+    expect([box('나가상 고르기').disabled, rowText('나가상')]).toEqual([true, expect.stringContaining('비트의 이름이나 번호가 달라졌어요')])
+  })
+
+  it('AC-15403.1 갔는지 모르면 멈추고, 더한 분은 다시 고를 수 없으며 뺐다 다시 더해도 같다', async () => {
+    answers = { '4433': { ok: false, code: 'E-BRIDGE-DISCONNECTED' } }
+    setup({ list: [] })
+    await flush()
+    await addChart('4433', '이가상')
+    await confirm()
+    await settled()
+    expect(calls).toEqual(['claim 4433', 'ask 4433', 'report id-1 E-KAKAO-NET'])
+    expect(rowText('이가상')).toContain('보냈는지 확인이 안 돼요')
+    fireEvent.click(screen.getByRole('button', { name: '이가상 빼기' }))
+    await addChart('4433', '이가상')
+    expect([box('이가상 고르기').disabled, box('이가상 고르기').checked]).toEqual([true, false])
+  })
+
+  it('AC-15403.1 더하기만으로는 아무것도 나가지 않고, 확인 창을 연 사이 온 답은 더하지 않는다', async () => {
+    const own = direct()
+    let finish: (answer: unknown) => void = () => {}
+    answerWith(own, 'token', () => new Promise((resolve) => (finish = resolve)))
+    setup({}, { helper: own })
+    await flush()
+    check('박민서')
+    await addPhone('010-0000-1234', '김가상')
+    fireEvent.click(mainButton())
+    finish({ ok: true, reply: { do: 'token', token: 'a'.repeat(24) } })
+    await flush()
+    expect(people()).toHaveLength(4)
+    expect(dialog()!.textContent).toContain('1명에게 진짜 카톡을 보낼까요?')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('AC-15403.2 확인 창의 더한 분', () => {
+  it('AC-15403.2 더한 분은 이름 · 차트번호(또는 직접 입력) · 가린 번호가 함께 보이고 한 번 더 확인하라고 한다', async () => {
+    setup({}, { helper: direct() })
+    await flush()
+    await addChart('4433', '이가상')
+    await addPhone('010-0000-1234', '김가상')
+    check('박민서')
+    fireEvent.click(mainButton())
+    const text = dialog()!.textContent!
+    for (const part of ['이가상 · 차트 4433 · 010-****-0000', '김가상 · 직접 입력 · 010-****-1234', '박민서', '직접 더한 분은 이름과 번호, 날짜를 한 번 더 확인해 주세요.', '리비짓 카톡까지 두 번 받아요']) expect(text).toContain(part)
+    expect(text).not.toContain('박민서 · 차트')
+  })
+})
+
+describe('AC-15403.3 더한 분께 못 쓰는 문구', () => {
+  it('AC-15403.3 구글 예약의 진료항목 문구 · 정기 주사의 지난 예정일 안내를 고르면 더한 분은 까닭과 함께 고를 수 없다', async () => {
+    const pre = linked('pre', { talk: { ...linked('pre').talk!, vars: { 환자명: '환자명', 항목: '진료항목' } } })
+    setup({ src: 'gcal', onSent: undefined }, { templates: [pre, linked('fu')] })
+    await flush()
+    await addChart('4433', '이가상')
+    expect([box('이가상 고르기').disabled, rowText('이가상')]).toEqual([true, expect.stringContaining('진료항목이 없어요')])
+    expect(box('박민서 고르기').disabled).toBe(false)
+    cleanup()
+    setup({ src: 'recall', day: null, onDay: undefined, list: [src('지난분', '5', { day: '2026-12-01' })] }, { templates: [linked('inj'), linked('late')] })
+    await flush()
+    await addChart('4433', '이가상')
+    expect(box('이가상 고르기').checked).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '문구 고르기' }))
+    fireEvent.click(screen.getByRole('option', { name: /^지난 예정일 안내/ }))
+    expect([box('이가상 고르기').disabled, rowText('이가상')]).toEqual([true, expect.stringContaining('지난 예정일 안내는')])
+    expect(box('지난분 고르기').disabled).toBe(false)
+  })
+})
+
+describe('AC-15403.4 직접 입력한 번호', () => {
+  it('AC-15403.4 번호는 도우미 물음(token · direct)에만 가고 서버 · 저장소 · 주소 · 화면 · 로그에는 없다', async () => {
+    const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}))
+    const own = direct()
+    setup({}, { helper: own })
+    await flush()
+    await addPhone('010-0000-1234', '김가상')
+    expect([addBox().form!.getAttribute('autocomplete'), addBox().autocomplete, addBox().getAttribute('spellcheck')]).toEqual(['off', 'off', 'false'])
+    await confirm()
+    await settled()
+    expect(asksOf(own, 'token')).toEqual([{ do: 'token', phone: '01000001234' }])
+    expect(asksOf(own, 'direct')).toMatchObject([{ phone: '01000001234', name: '김가상' }])
+    expect(vi.mocked(claimSend).mock.calls).toEqual([[PC, 'fu', TOKEN, DAY, 'fu']])
+    const out = JSON.stringify([vi.mocked(claimSend).mock.calls, vi.mocked(report).mock.calls, vi.mocked(listSends).mock.calls, vi.mocked(listDayPeople).mock.calls, { ...localStorage }, { ...sessionStorage }, location.href, logs.map((one) => one.mock.calls)])
+    for (const secret of ['0000-1234', '00001234', '김가상']) expect(out).not.toContain(secret)
+    expect(document.body.innerHTML).not.toContain('00001234')
+    for (const one of logs) one.mockRestore()
+  })
+})
+
+describe('AC-15402.2 결과 글', () => {
+  it('AC-15402.2 카톡을 안 쓰는 더한 분은 [명단 복사]에 없으므로 문자로 알리라고만 한다', async () => {
+    answers = { '4433': { ok: true, reply: refused('E-KAKAO-NOTALK') } }
+    setup()
+    await flush()
+    await addChart('4433', '이가상')
+    await confirm()
+    await settled()
+    expect(result()).toBe('보낸 분이 없어요. 1명은 카톡을 안 쓰는 번호라 못 보냈어요. 그분은 문자로 알려 주세요.')
   })
 })

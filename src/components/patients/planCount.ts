@@ -3,6 +3,7 @@ import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange, weekdayOf
 import { HOLIDAY_NAMES } from '@/lib/analytics/holidays'
 import type { DateRange } from '@/types/dates'
 import type { DayExpect, PlanCounts } from '@/types/patients'
+import { lateKnown } from './laterReads'
 import { dayLabel } from './periods'
 
 // 예정 인원(spec plan-count REQ-14907, 시안 docs/mockups/plan-count)의 날짜 셈. 순수 모듈이고 오늘은 인자로 받는다.
@@ -15,7 +16,7 @@ export type PlanSide = 'a' | 'b'
 export type PlanRel = 'last' | 'eve' | 'year'
 /** rel = 눌린 빠른 고르기(비교할 쪽을 직접 골랐으면 null), cal = 달력에 보이는 달(YYYY-MM) */
 export type PlanPick = { unit: PlanUnit; a: string; b: string; rel: PlanRel | null; cal: string }
-export type PlanSum = Pick<DayExpect, 'visit' | 'inject' | 'therapy' | 'due'>
+export type PlanSum = Omit<DayExpect, 'day'>
 
 export const PLAN_UNITS: readonly (readonly [PlanUnit, string])[] = [
   ['day', '하루'],
@@ -93,11 +94,14 @@ export function relFrom(unit: PlanUnit, a: string, rel: PlanRel, today: string):
 
 // ── 고른 것 바꾸기(AC-14907.2 · AC-14907.3) ─────────────────
 
-/** 바로 가기 [오늘] · [내일]처럼. 값은 그 쪽이 든 날이다 */
+/** 바로 가기 [어제] · [오늘] · [내일]처럼. 값은 그 쪽이 든 날이다. 어제가 쉬는 날이면 그 앞 진료일이다(spec fu-missed AC-15504.4) */
 export function jumpsOf(unit: PlanUnit, today: string): [string, string][] {
-  if (unit === 'day') return [['오늘', today], ['내일', addDays(today, 1)]]
-  if (unit === 'week') return [['이번 주', today], ['다음 주', addDays(weekStartOf(today), 7)]]
-  return [['이번 달', today], ['다음 달', `${addMonths(monthOf(today), 1)}-01`]]
+  if (unit === 'day') {
+    const before = stepFrom('day', today, -1, today) ?? today
+    return [[before === addDays(today, -1) ? '어제' : '지난 진료일', before], ['오늘', today], ['내일', addDays(today, 1)]]
+  }
+  if (unit === 'week') return [['지난주', addDays(today, -7)], ['이번 주', today], ['다음 주', addDays(weekStartOf(today), 7)]]
+  return [['지난달', `${addMonths(monthOf(today), -1)}-01`], ['이번 달', today], ['다음 달', `${addMonths(monthOf(today), 1)}-01`]]
 }
 
 /** 처음 보는 쪽: 내일 · 이번 주 · 이번 달, 비교할 쪽은 지난주 같은 요일 · 지난주 · 지난달 */
@@ -179,12 +183,14 @@ type Months = PlanCounts['months']
 export function countOf(months: Months, day: string): DayExpect | null {
   const days = months.get(monthOf(day))
   if (days === undefined) return null
-  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0 }
+  // 늦게 오신 분까지 센 달이면 빠진 날도 늦게 오신 분 0이다(spec fu-late)
+  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...(lateKnown(days) ? { late: 0 } : {}) }
 }
 
-/** 날마다 센 수의 합. 하루라도 모르면 null */
+/** 날마다 센 수의 합. 하루라도 모르면 null. 늦게 오신 분은 하루라도 모르면 없다 */
 export function sumOf(months: Months, range: DateRange): PlanSum | null {
-  const sum: PlanSum = { visit: 0, inject: 0, therapy: 0, due: 0 }
+  const sum: PlanSum = { visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }
+  let late: number | undefined = 0
   for (const day of eachDay(range)) {
     const count = countOf(months, day)
     if (count === null) return null
@@ -192,9 +198,15 @@ export function sumOf(months: Months, range: DateRange): PlanSum | null {
     sum.inject += count.inject
     sum.therapy += count.therapy
     sum.due += count.due
+    sum.came += count.came
+    sum.missed += count.missed
+    late = late === undefined || count.late === undefined ? undefined : late + count.late
   }
-  return sum
+  return late === undefined ? sum : { ...sum, late }
 }
+
+/** 안 오신 분(그 뒤로도 아직 안 오신 분) = 그날 안 오신 분 - 늦게 오신 분. 늦게 왔는지 모르면 null */
+export const stillMissed = (count: { missed: number; late?: number } | null): number | null => (count === null || count.late === undefined ? null : count.missed - count.late)
 
 /** 쉬는 날로 보일 날인가: 일요일 · 공휴일이고 진료 · 주사 예정이 보이지 않을 때. 예정이 있으면 수를 보인다(AC-14907.4) */
 export function isClosed(months: Months, day: string): boolean {

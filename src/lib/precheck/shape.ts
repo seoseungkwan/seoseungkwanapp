@@ -51,7 +51,7 @@ const text = (value: string | undefined) => (value ?? '').trim()
 const compact = (value: string | undefined) => text(value).replace(/\s/g, '')
 const up = (value: unknown) => String(value ?? '').trim().toUpperCase()
 /** 원본 diagnoses chartKey: 앞의 0을 뺀 차트번호 */
-const chartKey = (value: string | undefined) => text(value).replace(/^0+(?=\d)/, '')
+export const chartKey = (value: string | undefined) => text(value).replace(/^0+(?=\d)/, '')
 
 // ── 날짜 칸 ──────────────────────────────────────────────
 
@@ -210,7 +210,8 @@ const rank = (item: DxLine) => (item.m === true ? 0 : item.m === 'x' ? 2 : 1)
 
 type OwnedDx = DxLine & { h: string }
 
-function readDx(rows: GridRow[]): Map<string, OwnedDx[]> {
+/** 실사 대비는 차트 글 없는 내원의 상병도 봐야 해 따로 부른다(audit/days.ts) */
+export function readDx(rows: GridRow[]): Map<string, OwnedDx[]> {
   const map = new Map<string, OwnedDx[]>()
   let read = 0
   for (const row of rows) {

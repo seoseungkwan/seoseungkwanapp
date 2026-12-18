@@ -23,10 +23,10 @@ const TAKEN = {
   id: ID, person: 'c:2204', chart: '2204', name: null, day: DAY, stage: 'send', start_min: null, kinds: null, template: 'fu', due_at: '2026-12-15T05:20:00+00:00',
   state: 'going', why: null, msg_type: null, code: null, done_at: null, appt_id: null, body: FU.body, solapi_id: FU.solapiId, talk: TALK,
 }
-const row = (chart: string): SendRow => ({ key: `c:${chart}|${DAY}`, keys: [chart], name: '박가상', chart, phone: '010-****-8888', mobile: true, day: DAY, time: '', kind: '', note: '', why: null })
+const row = (chart: string, over: Partial<SendRow> = {}): SendRow => ({ src: 'fu', key: `c:${chart}|${DAY}`, keys: [chart], name: '박가상', chart, phone: '010-****-8888', mobile: true, day: DAY, time: '', kind: '', note: '', why: null, ...over })
 
-async function sendWith(text: string) {
-  rpc.mockReset().mockImplementation(async (name: string) => ({ data: name === 'kakao_send_claim' ? TAKEN : true, error: null, status: 200 }))
+async function sendWith(text: string, rows = [row('2204'), row('3120')]) {
+  rpc.mockReset().mockImplementation(async (name: string, args: { p_chart?: string }) => ({ data: name === 'kakao_send_claim' ? { ...TAKEN, chart: args.p_chart, person: `c:${args.p_chart}` } : true, error: null, status: 200 }))
   const ask = vi.fn(async (what: KakaoAsk) => {
     const reply = readKakaoReply(what.do, JSON.parse(text))
     return reply === null ? { ok: false, code: 'E-BRIDGE-BAD-REPLY' } : { ok: true, reply }
@@ -34,7 +34,7 @@ async function sendWith(text: string) {
   const helper: KakaoHelper = { bit: true, talk: true, patient: true, link: { linked: true, pcTag: PC, sender: null, test: null, sentToday: 0 }, phones: null, ask: ask as unknown as KakaoHelper['ask'], look: () => {} }
   const onStep = vi.fn()
   const { result } = renderHook(() => useKakaoSend({ helper, settings: { pcTag: PC }, clinic: { name: '가나의원', tel: null } }, onStep))
-  await act(() => result.current.start({ src: 'fu', template: FU, rows: [row('2204'), row('3120')] }))
+  await act(() => result.current.start({ template: FU, rows }))
   const of = (name: string) => rpc.mock.calls.filter(([called]) => called === name).map(([, args]) => args)
   return { claims: of('kakao_send_claim'), reports: of('kakao_report'), asks: ask.mock.calls.length, steps: onStep.mock.calls.map(([step]) => step), result: result.current.result }
 }
@@ -58,5 +58,13 @@ describe('AC-15003.6 도우미 답 → 서버에 적는 값', () => {
     const { reports, steps } = await sendWith(helperText('E-KAKAO-FAILED'))
     expect(reports).toEqual([{ p_id: ID, p_pc: PC, p_arrived: false, p_type: null, p_code: 'E-KAKAO-FAILED' }])
     expect(steps).toMatchObject([{ line: { state: 'fail' } }])
+  })
+})
+
+describe('AC-15403.1 줄마다 자기 종류', () => {
+  it('AC-15403.1 한 묶음에서 줄마다 그 줄의 종류로 차지한다', async () => {
+    const { claims, result } = await sendWith(helperText('E-KAKAO-NOTALK'), [row('2204', { src: 'res' }), row('3120', { src: 'recall' }), row('2204')])
+    expect(claims.map(({ p_src, p_chart }) => [p_src, p_chart])).toEqual([['res', '2204'], ['recall', '3120'], ['fu', '2204']])
+    expect(result).toMatchObject({ noTalk: 3, added: { sent: 0, noTalk: 0 } })
   })
 })

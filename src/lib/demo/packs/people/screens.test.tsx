@@ -163,14 +163,17 @@ describe('AC-14005.3 카톡알림 · 리비짓', () => {
 describe('AC-14909.2 예정 인원 · 정기 주사 정하기', () => {
   const figures = () => [...document.querySelectorAll('dl dd:first-of-type')].map((node) => node.textContent ?? '')
 
-  it('AC-14909.2: 지어낸 자료로 이번 달 · 지난달을 세어 세 숫자가 다 나오고 오류 카드가 없다', async () => {
+  // 늦게 오신 분 칸이 더해져 여섯 숫자다(spec fu-late AC-15802.1)
+  it('AC-14909.2 AC-15802.1: 지어낸 자료로 이번 달 · 지난달을 세어 여섯 숫자(오실 분 · 진료 · 주사 · 오신 분 · 늦게 오신 분 · 안 오신 분)가 다 나오고 오류 카드가 없다', async () => {
     openTool('plan')
     fireEvent.click(await screen.findByRole('button', { name: '한 달' }, SLOW))
-    // 지난달까지 다 세면 '읽는 중' 글이 없다
+    // 지난달까지 다 세면(늦게 오신 분까지) '읽는 중' 글이 없다
     await waitFor(() => expect(screen.queryByText(/비트에서 지난 기록을 읽는 중이에요/)).toBeNull(), SLOW)
-    expect(figures()).toHaveLength(3)
+    expect(figures()).toHaveLength(6)
     for (const text of figures()) expect(text).toMatch(/^[1-9][\d,]*명$/)
     expect(document.querySelector('[data-tool-slot="plan"]')!.textContent).not.toContain('–명')
+    // 이름 명단(specs/fu-missed AC-15504.1)도 같은 자료로 나온다
+    await waitFor(() => expect(document.querySelectorAll('table[aria-label="오실 분 이름"] tbody tr').length).toBeGreaterThan(20), SLOW)
     noError()
   })
 

@@ -7,6 +7,7 @@ export const DEMO_TITLES = {
   '/stats': '통계',
   '/claim': '청구',
   '/claim/sam': 'SAM점검',
+  '/claim/audit': '실사 대비',
   '/claim/setup': '비트 PC 연결',
   '/notices': '고시·공지',
   '/notices/week': '고시·공지 주간 모음',

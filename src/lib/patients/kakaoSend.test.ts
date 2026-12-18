@@ -7,6 +7,8 @@ import type { FollowupRow, RecallRow, ReservationRow, RevisitGcalRow } from '@/t
 import { timeLabel } from './reservations'
 import { revisitSource } from './revisit'
 import {
+  addedRows,
+  addedSource,
   cellsOf,
   choices,
   COLUMNS,
@@ -23,8 +25,10 @@ import {
   resultText,
   sendButtonText,
   sendRows,
+  twinOf,
   valuesOf,
   warningOf,
+  type AddedSeen,
   type SendSeen,
   type SendSource,
   type SendTally,
@@ -378,5 +382,84 @@ describe('AC-15005.4 저절로 연락함이 찍힌 분과 리비짓 엑셀', () 
   it('AC-15005.4 이미 연락함인 분도 카톡 줄에서 빠지지 않는다', () => {
     const list: SendSource[] = followupSend({ rows: [fu('가', '1', { contacted: true })] }, DAY)
     expect(sendRows('fu', list, SEEN)).toMatchObject([{ name: '가', why: null }])
+  })
+})
+
+// ── 보던 명단에 더한 분(spec kakao-add-easy) ───────────────
+const tokenOf = (last: string) => `n:@${last.repeat(6)}`
+const TOKEN = tokenOf('1234')
+const bit = (name: string, chart: string, day = DAY) => addedSource({ name, chart, mask: `010-****-${chart.padStart(4, '0')}` }, day)
+const typed = (name: string, last: string, day = DAY) => addedSource({ name, chart: tokenOf(last), mask: `010-****-${last}` }, day, `0100000${last}`)
+const ADDED: AddedSeen = { sends: [], appts: new Map([[DAY, []]]), today: TODAY, template: linked('fu') }
+
+describe('AC-15402.1 더한 분의 줄', () => {
+  it('AC-15402.1 AC-15403.1 더한 분은 늘 종류 fu이고 명단 줄 열쇠가 없으며, 명단 줄은 그 명단의 종류다', () => {
+    expect(addedRows([bit('이가상', '4433'), typed('김가상', '1234')], [], ADDED)).toMatchObject([
+      { src: 'fu', manual: true, keys: [], chart: '4433', day: DAY, why: null },
+      { src: 'fu', manual: true, keys: [], chart: TOKEN, directPhone: '01000001234', phone: '010-****-1234', why: null },
+    ])
+    const seen = { ...SEEN, names: new Map([['1920', '백도현']]) }
+    expect(sendRows('gcal', gcalSend([gc('백도현', '1920', '11:00')], DAY), seen)).toMatchObject([{ src: 'gcal', why: null }])
+  })
+
+  it('AC-15401.4 같은 분이 명단에도 있으면 명단 줄 하나만 남는다(앞자리 0 · 예정일이 달라도)', () => {
+    const list = recallSendRows([rc('가', '4433', '2026-12-20')])
+    expect(addedRows([bit('가', '04433'), bit('나', '5')], list, ADDED).map(({ name }) => name)).toEqual(['나'])
+  })
+
+  it('AC-15402.3 이미 보낸 분 · 그날 예약이 있는 분은 고를 수 없고, 보낸 기록을 아직 못 읽은 날이면 기다린다', () => {
+    const why = (seen: Partial<AddedSeen>) => addedRows([bit('이가상', '4433')], [], { ...ADDED, ...seen })[0]!.why?.text
+    expect(why({ sends: [line('4433', { src: 'recall' })] })).toBe('오늘 정기 주사 명단에서 보냄')
+    expect(why({ sends: [line('4433', { state: 'unsure', doneAt: null })] })).toBe('보냈는지 확인이 안 돼요')
+    expect(why({ appts: new Map([[DAY, ['04433']]]) })).toBe('구글 예약 명단에 있어요')
+    expect(why({ appts: new Map([['2026-12-17', []]]) })).toBe('보낸 기록을 확인하는 중이에요')
+    expect(addedRows([typed('김가상', '1234')], [], { ...ADDED, sends: [line(TOKEN)] })[0]!.why?.text).toBe('12월 15일 14:21 보냄')
+  })
+})
+
+describe('AC-15403.3 더한 분께 못 쓰는 문구', () => {
+  it('AC-15403.3 진료항목이 드는 문구 · 지난 예정일 안내 · 지난 날이면 까닭과 함께 고를 수 없다', () => {
+    const why = (seen: Partial<AddedSeen>, day = DAY) => addedRows([bit('이가상', '4433', day)], [], { ...ADDED, ...seen })[0]!.why?.text
+    expect(why({ template: linked('pre', { 환자명: '환자명', 항목: '진료항목' }) })).toBe('이 문구에 넣을 진료항목이 없어요')
+    expect(why({ template: linked('late') })).toBe('지난 예정일 안내는 직접 더한 분께 보낼 수 없어요')
+    // 지난 날은 어느 문구로도 못 보낸다(DB는 종류 fu의 지난 날을 받지 않는다)
+    for (const id of ['fu', 'late']) expect(why({ template: linked(id), appts: new Map([['2026-12-14', []]]) }, '2026-12-14')).toBe('날짜가 지났어요 · 빼고 다시 더해 주세요')
+    expect(why({ template: linked('inj') })).toBeUndefined()
+  })
+})
+
+describe('AC-15401.4 이미 있는 분 찾기', () => {
+  const rows = [...addedRows([typed('김가상', '1234')], [], ADDED), ...sendRows('fu', followupSend({ rows: [fu('박가상', '2204')] }, DAY), SEEN)]
+
+  it('AC-15401.4 차트번호가 같거나(앞자리 0 빼고), 가린 번호와 이름이 같으면 같은 분이다. 끝 번호만 같으면 모르는 것이다', () => {
+    expect(twinOf(rows, bit('박가상', '02204'))).toMatchObject({ row: { chart: '2204' }, same: true })
+    expect(twinOf(rows, typed('박 가상', '2204'))).toMatchObject({ row: { chart: '2204' }, same: true })
+    expect(twinOf(rows, typed('다른분', '2204'))).toMatchObject({ row: { chart: '2204' }, same: false })
+    expect(twinOf(rows, bit('다른분', '1234'))).toMatchObject({ row: { chart: TOKEN }, same: false })
+    expect(twinOf(rows, bit('다른분', '9'))).toBeNull()
+    // 비트 환자끼리는 가족이 한 번호를 쓸 수 있어 끝 번호로 막지 않는다
+    expect(twinOf(rows, addedSource({ name: '가족분', chart: '77', mask: '010-****-2204' }, DAY))).toBeNull()
+  })
+
+  it('AC-15401.4 날을 바꾼 뒤 명단에 끝 번호가 같은 분이 생기면 직접 적은 번호로는 못 보낸다(한 분께 두 번 가지 않게)', () => {
+    const list = followupSend({ rows: [fu('박가상', '1234')] }, DAY)
+    expect(addedRows([typed('김가상', '1234')], list, ADDED)[0]!.why?.text).toBe('끝 번호가 같은 분이 명단에 있어요')
+    expect(addedRows([typed('김가상', '1234'), bit('이가상', '1234')], [], ADDED).map(({ why }) => why?.text)).toEqual(['끝 번호가 같은 분이 명단에 있어요', undefined])
+  })
+})
+
+describe('AC-15403.2 확인 글의 더한 분', () => {
+  it('AC-15403.2 더한 분은 이름 · 차트번호(또는 직접 입력) · 가린 번호가 함께 보이고, 정기 주사에서는 그분의 날도 보인다', () => {
+    const added = addedRows([bit('이가상', '4433'), typed('김가상', '1234')], [], ADDED)
+    const listed = sendRows('fu', followupSend({ rows: [fu('박가상', '2204')] }, DAY), SEEN)
+    expect(confirmOf('fu', [...added, ...listed], '진료 예정일 안내')).toMatchObject({
+      title: '3명에게 진짜 카톡을 보낼까요?',
+      names: '이가상 · 차트 4433 · 010-****-4433, 김가상 · 직접 입력 · 010-****-1234, 박가상',
+      template: '진료 예정일 안내 · 오실 날 12월 16일 (수)',
+    })
+    const recall = confirmOf('recall', added.slice(0, 1), '주사 예정일 안내')
+    expect(recall.names).toBe('이가상 · 차트 4433 · 010-****-4433 · 12월 16일 (수)')
+    expect(recall.template).toBe('주사 예정일 안내 · 저마다 자기 날')
+    expect(JSON.stringify([confirmOf('fu', added, '글'), recall])).not.toContain('01000001234')
   })
 })

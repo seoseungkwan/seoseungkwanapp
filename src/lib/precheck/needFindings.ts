@@ -1,7 +1,7 @@
 import type { CheckGroup, ClaimMonth, DxIssue, DxLink, Finding, Grade, RuleDef, Tables } from '@/types/precheck'
 import type { SamDx } from '@/types/sam'
 import { readDxLinks, type DxRule } from './dx/recommend'
-import { ownVisit, preferredCode, ruleFor, type OwnRule } from './ownDx'
+import { ownVisit, preferredCode, rxLabel, type OwnRule } from './ownDx'
 import type { ResultRow } from './rules/engine'
 import { createRun, type RoleMap } from './rules/run'
 import type { Target } from './rules/types'
@@ -36,6 +36,8 @@ export type NeedResult = {
   covered: Map<string, Set<string>>
   /** 진료 번호 → 등급 '추천'인 처방별 필요 상병의 '상병 없음' 줄 */
   issues: Map<string, DxIssue[]>
+  /** 자료에 나온 처방 코드(비트 · 보험) → 이름 */
+  rxNames: Map<string, string>
 }
 
 const prefixesOf = (rule: RuleDef) => {
@@ -50,7 +52,8 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
   const changed = new Map<Finding, Finding | null>()
   const covered = new Map<string, Set<string>>()
   const issues = new Map<string, DxIssue[]>()
-  if (!month.hasDx) return { findings, groups: [], changed, covered, issues }
+  const rxNames = new Map<string, string>()
+  if (!month.hasDx) return { findings, groups: [], changed, covered, issues, rxNames }
   const run = createRun(month, tables, roles)
   const needs = samNeeds(tables)
   const staff = staffLinks(links)
@@ -69,6 +72,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
 
   for (const visit of month.visits) {
     const context = run.contextOf(visit)
+    for (const line of context.lines) if (line.name) for (const code of [line.code, line.edi]) if (code && !rxNames.has(code)) rxNames.set(code, line.name)
     const dx: SamDx[] = (context.dx ?? []).map((item) => ({ code: item.code, pos: POS[item.pos] }))
     // 급여기준 상병 규칙이 본 줄(대상)은 뺀다. 걸린 글의 코드는 읽지 않는다: 비트 코드는 모양이 제각각이다
     const targets = ruled.get(visit.key) ?? []
@@ -86,21 +90,22 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
     for (const { finding, rule } of required.get(visit.key) ?? []) {
       const target = (rule.params as { target?: Target }).target
       const hit = context.lines.filter((line) => line.benefit && run.matchTarget(line, target))
-      const open = hit.filter((line) => !ruleFor(own, line))
+      const open = hit.filter((line) => !mine.covered.has(line.code))
       if (hit.length && !open.length) changed.set(finding, null)
-      else if (open.length) changed.set(finding, { ...finding, dxNeed: { codes: [...new Set(open.map(preferredCode))], dx: prefixesOf(rule) } }) // 아직 규칙이 없는 처방만 싣는다: [필요 상병 추가]의 처음 처방이다
+      else if (open.length) changed.set(finding, { ...finding, dxNeed: { codes: [...new Set(open.map(preferredCode))], dx: prefixesOf(rule), name: rxLabel(open.map((line) => line.name)) } }) // 아직 규칙이 없는 처방만 싣는다: [필요 상병 추가]의 처음 처방이다
     }
 
-    const misses = new Map<string, NeedMiss & { codes: Set<string>; keys: Set<string> }>()
+    const misses = new Map<string, NeedMiss & { codes: Set<string>; keys: Set<string>; names: string[] }>()
     for (const line of context.lines) {
-      if (!line.benefit || targets.some((target) => run.matchTarget(line, target)) || linked(staff, line.code, dx) || ruleFor(own, line)) continue
+      if (!line.benefit || targets.some((target) => run.matchTarget(line, target)) || linked(staff, line.code, dx) || mine.covered.has(line.code)) continue
       const miss = needs.miss(line.edi, dx)
       if (!miss) continue
       const known = misses.get(miss.need.id)
       if (known) {
         known.codes.add(line.code)
         known.keys.add(preferredCode(line))
-      } else misses.set(miss.need.id, { ...miss, codes: new Set([line.code]), keys: new Set([preferredCode(line)]) })
+        known.names.push(line.name)
+      } else misses.set(miss.need.id, { ...miss, codes: new Set([line.code]), keys: new Set([preferredCode(line)]), names: [line.name] })
     }
     if (!misses.size) {
       if (added.length) findings.set(visit.key, added)
@@ -110,7 +115,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
     const now = dx.filter((item) => item.pos !== '배제').map((item) => item.code)
     findings.set(visit.key, [
       ...added,
-      ...[...misses.values()].map(({ need, sure, site, ruledOut, codes, keys }): Finding => {
+      ...[...misses.values()].map(({ need, sure, site, ruledOut, codes, keys, names }): Finding => {
         const ruleId = `상병:${need.id.slice(need.id.indexOf(':') + 1)}`
         const grade: Grade = sure ? '알림' : '참고'
         // 앱이 이름으로 맞춘 표는 고시 번호가 없다. 화면의 '근거:' 줄이 비지 않게 적는다
@@ -136,10 +141,10 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
           message: `${needMessage(need)} 환자에게 실제로 있는 상병일 때만 넣으세요.`,
           detail: detail.filter(Boolean).join(' · '),
           basis,
-          dxNeed: { codes: [...keys], dx: need.dx.map((item) => item.code) },
+          dxNeed: { codes: [...keys], dx: need.dx.map((item) => item.code), name: rxLabel(names) },
         }
       }),
     ])
   }
-  return { findings, groups: [...groups.values()], changed, covered, issues }
+  return { findings, groups: [...groups.values()], changed, covered, issues, rxNames }
 }

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { utils, write } from 'xlsx'
 import { fakeSam, type FakeClaim } from '../../../../fixtures/precheck/make-fake-sam'
-import type { SamReply, SamRequest, SamSettings } from '@/types/sam'
+import type { SamPair, SamReply, SamRequest, SamSettings } from '@/types/sam'
 
 const store = vi.hoisted(() => ({
   sam: { pairs: [], cuts: [] } as SamSettings,
@@ -194,6 +194,16 @@ describe('SAM점검 화면', () => {
     await waitFor(() => expect(store.sam.pairs).toEqual([]))
   })
 
+  it('AC-15303.3: 여기서 같은 처방 · 상병의 ok 짝을 지워도 청구 점검에서 한 번 눌러 더한 짝은 남는다', async () => {
+    const mine: SamPair = { code: 'MM085', dx: ['M75'], mode: 'ok', plus: true }
+    store.sam = { pairs: [{ code: 'MM085', dx: ['M75'], mode: 'ok' }, mine], cuts: [] }
+    const user = userEvent.setup()
+    await check()
+    await user.click(screen.getByRole('button', { name: '처방별 상병' }))
+    await user.click((await screen.findAllByRole('button', { name: 'MM085 짝 지우기' }))[0])
+    await waitFor(() => expect(store.sam.pairs).toEqual([mine]))
+  })
+
   it('AC-13003.2 · AC-13003.5: 통보서를 읽어 [다음 점검에 넣기]로 이름 없이 저장한다. 칸을 못 찾으면 사람이 고른다', async () => {
     const user = userEvent.setup()
     const sheet = (rows: unknown[][]) => {
@@ -263,7 +273,8 @@ describe('SAM점검 — 이 컴퓨터의 청구 파일', () => {
     const panel = within(screen.getByRole('region', { name: '이 컴퓨터의 청구 파일' }))
     expect(panel.getAllByRole('checkbox').map((box) => [(box as HTMLInputElement).checked, (box as HTMLInputElement).disabled])).toEqual([[true, false], [true, false], [false, true], [false, false]])
     expect(panel.getAllByRole('row').map((row) => row.textContent).filter((text) => text?.includes('파일') && !text.includes('잠긴'))).toEqual(['아직 안 보낸 파일', '보낸 파일'])
-    expect(panel.getByText(/잠긴 파일만 남아 있어 읽을 수 없어요/)).toBeTruthy()
+    expect(panel.getByText('잠긴 파일이에요. 심평원 송신 프로그램의 관리 → 청구파일암호화관리에서 202612 폴더를 고르고, 검색 → 파일 체크 → 복호화를 누르면 풀려요(인증서 필요). 그다음 [다시 찾기]를 누르면 푼 파일이 새 줄로 나와요. 이 줄은 남아 있을 수 있어요.')).toBeTruthy()
+    expect(panel.queryByText(/다시 만들어/)).toBeNull()
     expect(panel.getByText('2개 골랐어요')).toBeTruthy()
     expect(panel.getByRole('button', { name: '목록에 없으면 파일 직접 고르기' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: '청구 파일 넣기' })).toBeNull()

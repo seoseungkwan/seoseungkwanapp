@@ -693,7 +693,7 @@ describe('환자에게 보내기(kakao-fu-send)', () => {
       { chart: '1042', day: '2026-12-15', state: 'arrived', code: null, src: 'res', doneAt: '2026-12-14T05:21:00+00:00' },
       { chart: '88', day: '2026-12-17', state: 'going', code: null, src: null, doneAt: null },
     ])
-    expect(sent[0]?.query).toMatchObject({ select: ['chart,day,state,code,src,done_at'], stage: ['eq.send'], day: ['gte.2026-12-15', 'lte.2026-12-17'] })
+    expect(sent[0]?.query).toMatchObject({ select: ['person,chart,day,state,code,src,done_at'], stage: ['eq.send'], day: ['gte.2026-12-15', 'lte.2026-12-17'] })
     expect(await listSends([])).toEqual([])
     expect(sent).toHaveLength(1)
     await caught(() => listSends(['어제']))

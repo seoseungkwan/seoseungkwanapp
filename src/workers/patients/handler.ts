@@ -1,6 +1,6 @@
-import { isMonth, isYmd } from '@/lib/analytics/dates'
+import { diffDays, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
-import { expectMonth } from '@/lib/patients/expect'
+import { expectMonth, laterSeen, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS, type RecallRule } from '@/lib/patients/recall'
@@ -27,6 +27,7 @@ import type {
   ReservationFilters,
   RevisitGcalAppt,
   ViewCodes,
+  PlanPerson,
   ViewReasons,
 } from '@/types/patients'
 import { createKakaoAnswer } from '../kakao/answer'
@@ -36,6 +37,7 @@ import {
   buildFollowup,
   buildRecall,
   contactCounts,
+  doctorsIn,
   filterFollowup,
   filterRecall,
   fitStore,
@@ -48,6 +50,7 @@ import {
   lapsedListView,
   listExcelSheet,
   mergeRecall,
+  planPeople,
   pruneMarks,
   readRevisitRows,
   readStoreReply,
@@ -60,11 +63,13 @@ import {
   setMark,
   storePayload,
   withMarks,
+  withPeopleMarks,
   withRecallMarks,
   type ContactVisits,
   type ListExcelPick,
+  type TargetsTables,
 } from './jobs'
-import { canExpect, expectPieces, followupPlan, isPastPiece, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
+import { canExpect, expectPieces, followupPlan, isPastPiece, MAX_PIECE_DAYS, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
 
 // 환자 탭 Worker 메시지(design.md 'Worker 메시지 약속') [환자 자료 구역]. patients.worker.ts가 잇기만 하고 시험은 이 함수를 바로 부른다.
 // 화면으로 가는 것은 보기 모양·복사 글·건수·오류 번호뿐이다. 조각 글자와 store.save 글자는 포트로만 오간다(AC-604.4).
@@ -102,7 +107,7 @@ function readPlanInjections(x: unknown): Injections {
 }
 
 type Port = { postMessage(message: unknown): void }
-type Piece = { range: PatientsRange; chart: string[][]; rx: string[][] }
+type Piece = TargetsTables & { range: PatientsRange }
 type ViewKind = 'followup' | 'recall'
 // marks: [보냄으로 표시 (N명)](mark-many)의 열쇠 여럿. 저장 한 번에 넣고 열쇠마다 marked로 답한다
 type Job =
@@ -145,6 +150,7 @@ function followupFilters(x: unknown): FollowupFilters {
     to: typeof f.to === 'string' ? f.to : undefined,
     includeCond: f.includeCond === true,
     includePast: f.includePast === true,
+    ...(typeof f.doctor === 'string' ? { doctor: f.doctor } : {}),
   }
 }
 
@@ -208,6 +214,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let past = new Map<string, ContactVisits>()
   // 이번 읽기에서 센 달. 화면은 조각을 읽을 때마다 다시 묻는데, 자료가 다 있는 달은 정기 주사 명단(due)이 바뀌어야만 달라진다
   let counted = new Map<string, { due: string; value: MonthExpect }>()
+  // 마지막에 물은 이름 명단(spec fu-missed). counted와 같은 때 버린다
+  let people: { span: string; rows: PlanPerson[] } | null = null
   // 이번 읽기에서 실패한 조각의 번호(새 읽기까지 남는다). 보기 모양의 번호(codes)는 build마다 여기서 시작한다
   let pieceCodes: Pick<ViewCodes, ViewKind> = {}
   let codes: ViewCodes = {}
@@ -248,6 +256,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let followupPhoneTable: Record<string, string> = Object.create(null)
   let lastGcal: { ask: number; day: string; appts: RevisitGcalAppt[] } | null = null
   const gcalKeys = new Set<string>()
+  // 예정 인원의 이름 명단으로 보낸 적 있는 줄 열쇠(연락함을 받는 조건, spec fu-missed AC-15503.2)
+  const peopleKeys = new Set<string>()
 
   // 진행 중인 take. build는 이것들이 끝난 뒤에 만든다
   const working = new Set<Promise<unknown>>()
@@ -481,6 +491,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     recent = null
     past = new Map()
     counted = new Map()
+    people = null
     pieceCodes = {}
     codes = {}
     reasons = {}
@@ -530,6 +541,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
             // 다시 받은 조각이면 앞에 푼 내원과 센 수는 옛것이다
             recent = null
             counted = new Map()
+            people = null
           }
           post({ type: 'piece', id: replyId, ok: true })
         } catch (error) {
@@ -707,15 +719,34 @@ export function createHandler(deps: { post(message: unknown): void }) {
     return (range.to === plannedDay() ? recentVisits() : null) ?? past.get(rangeKey(range.from, range.to)) ?? null
   }
 
+  // 그 달 예정에 늦게 왔는지까지 세는 데 읽을 조각: 그 달과 그 뒤 석 달(오늘까지)의 조각(spec fu-late)
+  function laterPieces(month: string, day: string): PatientsRange[] {
+    const { from, to } = monthRange(month)
+    return expectPieces(peopleMonths(from, to, day), day)
+  }
+
+  // 그 뒤 조각까지 다 읽었으면 늦게 오신 분(late)도 센다. 캐시는 그 여부까지 본다
   function countMonth(month: string, day: string): MonthExpect {
     const dues = (views.recall?.rows ?? []).filter((row) => row.due.startsWith(month))
-    const due = dues.map((row) => `${row.chart}|${row.due}`).join()
+    const later = laterPieces(month, day)
+    const full = later.every((range) => visitsIn(range))
+    const due = `${dues.map((row) => `${row.chart}|${row.due}`).join()}${full ? '|late' : ''}`
     const before = counted.get(month)
     if (before?.due === due) return before.value
-    const visits = joinVisits(expectPieces([month], day).flatMap((range) => visitsIn(range) ?? []))
-    const value = expectMonth({ visits, dues, month, today: day, words: injections.words })
+    const visits = joinVisits((full ? later : expectPieces([month], day)).flatMap((range) => visitsIn(range) ?? []))
+    const value = expectMonth({ visits, dues, month, today: day, words: injections.words, ...(full ? { seen: laterSeen(month, day) } : {}) })
     counted.set(month, { due, value })
     return value
+  }
+
+  // 모자란 조각(오래된 것부터): 그 달 조각이 모자라면 그 달 것만(숫자가 먼저 나오게), 셌으면 늦게 왔는지 볼 그 뒤 조각
+  function needOf(months: readonly string[], day: string): PatientsRange[] {
+    const need = new Map<string, PatientsRange>()
+    for (const month of months) {
+      const own = expectPieces([month], day)
+      for (const range of own.every((one) => visitsIn(one)) ? laterPieces(month, day) : own) if (!visitsIn(range)) need.set(rangeKey(range.from, range.to), range)
+    }
+    return [...need.values()].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
   }
 
   // 예정 인원 묻기(AC-14906.1~14906.6). 자료가 다 있는 달만 세고, 모자란 조각은 need로 알린다. ask가 정수가 아니면 답하지 않는다
@@ -729,11 +760,34 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     try {
       const wanted = [...new Set(asked)]
-      const need = expectPieces(wanted, day).filter((range) => !visitsIn(range))
+      const need = needOf(wanted, day)
       const ready = wanted.filter((month) => expectPieces([month], day).every((range) => visitsIn(range)))
-      post({ type: 'expected', ask, ok: true, today: day, months: ready.map((month) => countMonth(month, day)), need })
+      const near = recentVisits()
+      const doctors = doctorsIn([...past.values(), ...(near ? [near] : [])])
+      post({ type: 'expected', ask, ok: true, today: day, months: ready.map((month) => countMonth(month, day)), need, ...(doctors ? { doctors } : {}) })
     } catch {
       post({ type: 'expected', ask, ok: false, code: BAD_REPLY })
+    }
+  }
+
+  // 예정 인원의 이름 명단(spec fu-missed REQ-15502). 세는 코드가 같아 수와 늘 맞는다. 조각이 모자라면 rows가 null이다
+  function onPeople(m: Record<string, unknown>) {
+    const { ask, from, to } = m
+    if (!isAsk(ask)) return
+    const day = plannedDay()
+    if (!day || !isDay(from) || !isDay(to) || from > to || diffDays(from, to) >= MAX_PIECE_DAYS || !canExpect(monthOf(from), day) || !canExpect(monthOf(to), day)) {
+      return post({ type: 'people', ask, ok: false, code: REJECTED })
+    }
+    try {
+      const parts = expectPieces(peopleMonths(from, to, day), day).map(visitsIn)
+      if (!parts.every((part): part is ContactVisits => part !== null)) return post({ type: 'people', ask, ok: true, rows: null })
+      // 연락함을 누를 때마다 다시 묻는다. 같은 기간이면 다시 만들지 않고 표시만 새로 맞춘다
+      const span = rangeKey(from, to)
+      if (people?.span !== span) people = { span, rows: planPeople(parts, { from, to }, day, injections.words) }
+      for (const row of people.rows) if (row.day >= planMarkFrom(day)) peopleKeys.add(row.key)
+      post({ type: 'people', ask, ok: true, rows: withPeopleMarks(people.rows, loadedMarks() ?? Object.create(null)) })
+    } catch {
+      post({ type: 'people', ask, ok: false, code: BAD_REPLY })
     }
   }
 
@@ -809,6 +863,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     if (key.startsWith('s|')) return !!lists.reservations?.data.rows.some((row) => row.key === key)
     if (key.startsWith('l|')) return !!lists.lapsed?.data.rows.some((row) => row.key === key)
+    if (peopleKeys.has(key)) return true
     const view = key.startsWith('f|') ? views.followup : key.startsWith('r|') ? views.recall : undefined
     if (view === undefined) return false
     return view === null || view.rows.some((row) => row.key === key)
@@ -930,6 +985,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onPast(message)
       case 'expect':
         return onExpect(message)
+      case 'people':
+        return onPeople(message)
       case 'stored':
         return onStored(message)
       case 'reload':

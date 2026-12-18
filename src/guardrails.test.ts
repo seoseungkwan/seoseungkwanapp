@@ -1833,6 +1833,7 @@ describe('AC-11320.4 · AC-15006.2 웹 · SQL 소스에 알림톡 글 · 솔라�
     'src/lib/storage/kakao.ts',
     'src/types/kakao.ts',
     'supabase/migrations/20261215150000_kakao_send.sql',
+    'supabase/migrations/20261217101834_kakao_direct.sql',
   ]
   const TEST_FILE = /\.(test|spec)\.tsx?$/
   const sources = (dir: string, ext: RegExp) =>
@@ -1868,7 +1869,7 @@ describe('AC-11320.4 · AC-15006.2 웹 · SQL 소스에 알림톡 글 · 솔라�
     expect(all.filter((file) => file.text.includes("'kakao_send_claim'")).map((file) => file.name)).toEqual(['src/lib/storage/kakao.ts'])
     const sent = /'kakao_send_claim',\s*\{([^}]*)\}/.exec(text('src/lib/storage/kakao.ts'))![1]!
     expect([...sent.matchAll(/\bp_\w+/g)].map(([name]) => name).sort()).toEqual(['p_chart', 'p_day', 'p_pc', 'p_src', 'p_template']) // p_pc = 보내는 PC의 무작위 표시
-    const files = ['KakaoSendPanel.tsx', 'useKakaoSend.ts', 'rows/KakaoSendRows.tsx', 'rows/KakaoSendConfirm.tsx'].map((name) => `src/components/patients/${name}`)
+    const files = ['KakaoSendPanel.tsx', 'useKakaoSend.ts', 'rows/KakaoSendRows.tsx', 'rows/KakaoSendConfirm.tsx', 'rows/KakaoAddBox.tsx'].map((name) => `src/components/patients/${name}`)
     for (const name of [...files, 'src/lib/patients/kakaoSend.ts']) expect(text(name), name).not.toMatch(/\bconsole\b|\bfetch\(|localStorage|sessionStorage|indexedDB|sendBeacon|XMLHttpRequest/)
   })
 })
@@ -2235,5 +2236,22 @@ describe('AC-11419.2 환자 자료 구역 규칙은 erp-fill 덩어리를 더해
   it('쪽지 검사 파일(src/lib/erp/fillJob.ts)은 아무것도 불러오지 않는다(erp-fill에 앱 코드가 딸려 가지 않게)', () => {
     const code = readFileSync(join(root, 'src/lib/erp/fillJob.ts'), 'utf8')
     expect(code).not.toMatch(/^\s*(import|export\s+.*\sfrom)\s/m)
+  })
+})
+
+describe('AC-15309.1 실사 대비는 이 기능의 Worker에서만 환자 자료를 다룬다', SLOW, () => {
+  const read = (path: string) => readFileSync(join(root, path), 'utf8')
+
+  it('지금 있는 실사 대비 Worker와 셈 파일에 환자 자료 구역 오류가 하나도 없다', async () => {
+    const results = await eslint.lintFiles(['src/lib/precheck/audit/*.ts', 'src/lib/precheck/sheet.ts', 'src/workers/audit*.ts'])
+    expect(results.length).toBeGreaterThan(8)
+    expect(results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`))).toEqual([])
+  })
+
+  it('입구는 audit.worker만 열고, 청구메모 Worker가 하는 일과 저장한 일을 부르지 않는다', () => {
+    expect([...read('src/workers/auditClient.ts').matchAll(/new URL\('([^']+)'/g)].map((m) => m[1])).toEqual(['./audit.worker.ts'])
+    for (const path of ['src/workers/auditClient.ts', 'src/workers/audit.worker.ts', 'src/workers/auditJobs.ts']) {
+      expect(read(path), path).not.toMatch(/precheck\.worker|precheck\/(jobs|learnJobs)|storage|indexedDB/)
+    }
   })
 })
