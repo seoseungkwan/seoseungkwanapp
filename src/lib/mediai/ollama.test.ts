@@ -78,6 +78,42 @@ describe('AC-13003.2 이 컴퓨터의 AI만 부른다', () => {
     expect(payloads()[0].body.format).toEqual({ type: 'object', properties: { asked: { type: 'string', maxLength: 40 }, picks: { type: 'array', items: { type: 'integer' }, maxItems: 5 } }, required: ['asked', 'picks'] })
   })
 
+  it('AC-13904.2: 알아듣기는 다섯 길 가운데 하나 · 바꾼 질문 · 모자란 것만 쓰는 모양으로 묶는다', async () => {
+    const content = '{"tool":"manual","question":"소견서 얼마","missing":null}'
+    const { ai, payloads } = fake((path) => path === '/api/chat' ? { json: complete(content) } : undefined)
+    expect(await ai.chat([{ role: 'user', content: '소견서는?' }], 'understand')).toBe(content)
+    expect(payloads()[0].body.format).toEqual({
+      type: 'object',
+      properties: {
+        tool: { type: 'string', enum: ['manual', 'numbers', 'calc', 'ask', 'other'] },
+        question: { type: 'string' },
+        missing: { enum: ['when', 'which-hospital', 'what', null] },
+      },
+      required: ['tool', 'question', 'missing'],
+    })
+  })
+
+  it('AC-13905.2: 계산 나눔은 근거 문장과 같은 금액끼리 묶은 개수 · 금액(원)만 쓰는 모양으로 묶는다', async () => {
+    const content = '{"line":"진단서는 2만 원이다.","parts":[{"count":1,"amount":20000}]}'
+    const { ai, payloads } = fake((path) => path === '/api/chat' ? { json: complete(content) } : undefined)
+    expect(await ai.chat([{ role: 'user', content: '나눠라' }], 'parts')).toBe(content)
+    expect(payloads()[0].body.format).toEqual({
+      type: 'object',
+      properties: {
+        line: { type: 'string', maxLength: 400 },
+        parts: { type: 'array', items: { type: 'object', properties: { count: { type: 'integer' }, amount: { type: 'integer' } }, required: ['count', 'amount'] }, maxItems: 5 },
+      },
+      required: ['line', 'parts'],
+    })
+  })
+
+  it('AC-13905.3: 따로 묻는 낱개 목록은 하나씩의 금액(원) 목록만 쓰는 모양으로 묶는다', async () => {
+    const content = '{"units":[20000,1000,1000]}'
+    const { ai, payloads } = fake((path) => path === '/api/chat' ? { json: complete(content) } : undefined)
+    expect(await ai.chat([{ role: 'user', content: '적어라' }], 'units')).toBe(content)
+    expect(payloads()[0].body.format).toEqual({ type: 'object', properties: { units: { type: 'array', items: { type: 'integer' }, maxItems: 30 } }, required: ['units'] })
+  })
+
   it('AC-13003.2: 찾기 값은 bge-m3로 만들고 개수와 모양이 맞을 때만 준다', async () => {
     const ok = fake((path) => path === '/api/embed' ? { json: { embeddings: [[0.1, 0.2], [0.3, 0.4]] } } : undefined)
     expect(await ok.ai.embed(['가', '나'])).toEqual([[0.1, 0.2], [0.3, 0.4]])

@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@/types/mediai'
+import { MISSINGS, TOOLS } from './chat/understand'
 import { DEFAULT_RUNTIME, validRuntime, type RuntimeConfig } from './config'
 
 // 이 컴퓨터의 로컬 AI(Ollama) 부르기 한 곳 (spec mediai design.md 5절, ADR-079).
@@ -25,7 +26,24 @@ const CHOICE_SHAPE = {
   properties: { asked: { type: 'string', maxLength: 40 }, picks: { type: 'array', items: { type: 'integer' }, maxItems: 5 } },
   required: ['asked', 'picks'],
 }
-const SHAPES = { reply: REPLY_SHAPE, same: SAME_SHAPE, choice: CHOICE_SHAPE }
+/** 알아듣기 모양: 길 · 바꾼 질문 · 모자란 것(chat/understand.ts readUnderstood, specs/mediai-chat AC-13904.2) */
+const UNDERSTAND_SHAPE = {
+  type: 'object',
+  properties: { tool: { type: 'string', enum: [...TOOLS] }, question: { type: 'string' }, missing: { enum: [...MISSINGS, null] } },
+  required: ['tool', 'question', 'missing'],
+}
+/** 계산 나눔 모양: 근거 문장과 같은 금액끼리 묶은 개수 · 금액(원). 검사 · 셈은 코드가 한다(AC-13905.2) */
+const PARTS_SHAPE = {
+  type: 'object',
+  properties: {
+    line: { type: 'string', maxLength: 400 },
+    parts: { type: 'array', items: { type: 'object', properties: { count: { type: 'integer' }, amount: { type: 'integer' } }, required: ['count', 'amount'] }, maxItems: 5 },
+  },
+  required: ['line', 'parts'],
+}
+/** 따로 묻는 하나씩의 금액(원) 목록(AC-13905.3). 30개를 넘는 개수는 맞춰 볼 수 없어 셈하지 않는다 */
+const UNITS_SHAPE = { type: 'object', properties: { units: { type: 'array', items: { type: 'integer' }, maxItems: 30 } }, required: ['units'] }
+const SHAPES = { reply: REPLY_SHAPE, same: SAME_SHAPE, choice: CHOICE_SHAPE, understand: UNDERSTAND_SHAPE, parts: PARTS_SHAPE, units: UNITS_SHAPE }
 const LOOK_MS = 5_000
 /** 모델이 처음 올라오는 30초쯤을 더한 한도 */
 const WORK_MS = 120_000
