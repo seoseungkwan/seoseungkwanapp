@@ -1,7 +1,7 @@
 import { formatCount } from '@/components/charts/format'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { PlanCounts } from '@/types/patients'
-import { calendarWeeks, countOf, isClosed, longName, markOf, monthTitle, restOf, within, type PlanPick, type PlanSide } from './planCount'
+import { calendarWeeks, countOf, isClosed, longName, markOf, monthTitle, restOf, stillMissed, within, type PlanPick, type PlanSide } from './planCount'
 import { ChevLeft, ChevRight, NAV, SIDE_WORD, Swatch, UNIT_WORD, WEEK_HEAD } from './PlanPicker'
 
 // 예정 인원 달력(spec plan-count AC-14907.4 · 14907.5, 시안 .cal). 칸에 진료 + 주사 수와 그 둘이 있고, 누르면 그 날로 간다.
@@ -95,7 +95,10 @@ function DayCell({ day, pick, today, months, onDay }: Omit<Props, 'onTurn'> & { 
       </div>
     )
   }
-  const said = count === null ? '아직 세지 않았어요' : `진료 ${count.visit}명 주사 ${count.inject}명${count.missed > 0 ? ` 안 오심 ${count.missed}명` : ''}`
+  // 안 오심은 늦게 오신 분을 뺀 수다. 늦게 왔는지 모르면 보이지 않는다(spec fu-late AC-15802.2)
+  const away = stillMissed(count) ?? 0
+  const late = count?.late ?? 0
+  const said = count === null ? '아직 세지 않았어요' : `진료 ${count.visit}명 주사 ${count.inject}명${away > 0 ? ` 안 오심 ${away}명` : ''}${late > 0 ? ` 늦게 오심 ${late}명` : ''}`
   return (
     <button
       type="button"
@@ -109,8 +112,8 @@ function DayCell({ day, pick, today, months, onDay }: Omit<Props, 'onTurn'> & { 
         <>
           <span className="mt-px flex items-baseline justify-between gap-1 whitespace-nowrap">
             <span className={`text-lead font-semibold ${out ? 'text-muted' : 'text-ink'}`}>{formatCount(count.visit + count.inject)}</span>
-            {/* 예정한 날에 안 오신 분(spec fu-missed AC-15504.5) */}
-            {count.missed > 0 && <span className={`text-caption ${out ? 'text-muted' : 'text-negative'}`}>안 오심 {formatCount(count.missed)}</span>}
+            {/* 그 뒤로도 안 오신 분(spec fu-late AC-15802.2) */}
+            {away > 0 && <span className={`text-caption ${out ? 'text-muted' : 'text-negative'}`}>안 오심 {formatCount(away)}</span>}
           </span>
           <span className={`flex items-center gap-1 whitespace-nowrap text-caption ${out ? 'text-muted' : 'text-ink-2'}`}>
             <Swatch of="visit" small />

@@ -24,7 +24,7 @@ function mockDay(day: string): DayExpect | null {
   const far = diffDays(TODAY, day)
   const fill = far <= 1 ? 1 : Math.max(0.03, Math.pow(0.9, far - 1))
   const of = (base: number, k: number, width: number) => Math.round((base + rnd(day, k) * width) * half * fill)
-  return { day, visit: of(12, 1, 7), inject: of(7, 2, 6), therapy: of(2, 3, 4), due: Math.round(rnd(day, 4) * 3), came: 0, missed: 0 }
+  return { day, visit: of(12, 1, 7), inject: of(7, 2, 6), therapy: of(2, 3, 4), due: Math.round(rnd(day, 4) * 3), came: 0, missed: 0, late: 0 }
 }
 const mockMonth = (month: string) => eachDay(monthRange(month)).flatMap((day) => mockDay(day) ?? [])
 const monthsOf = (...months: string[]) => new Map(months.map((month) => [month, mockMonth(month)] as const))

@@ -3,6 +3,7 @@ import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange, weekdayOf
 import { HOLIDAY_NAMES } from '@/lib/analytics/holidays'
 import type { DateRange } from '@/types/dates'
 import type { DayExpect, PlanCounts } from '@/types/patients'
+import { lateKnown } from './laterReads'
 import { dayLabel } from './periods'
 
 // 예정 인원(spec plan-count REQ-14907, 시안 docs/mockups/plan-count)의 날짜 셈. 순수 모듈이고 오늘은 인자로 받는다.
@@ -182,12 +183,14 @@ type Months = PlanCounts['months']
 export function countOf(months: Months, day: string): DayExpect | null {
   const days = months.get(monthOf(day))
   if (days === undefined) return null
-  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }
+  // 늦게 오신 분까지 센 달이면 빠진 날도 늦게 오신 분 0이다(spec fu-late)
+  return days.find((one) => one.day === day) ?? { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...(lateKnown(days) ? { late: 0 } : {}) }
 }
 
-/** 날마다 센 수의 합. 하루라도 모르면 null */
+/** 날마다 센 수의 합. 하루라도 모르면 null. 늦게 오신 분은 하루라도 모르면 없다 */
 export function sumOf(months: Months, range: DateRange): PlanSum | null {
   const sum: PlanSum = { visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }
+  let late: number | undefined = 0
   for (const day of eachDay(range)) {
     const count = countOf(months, day)
     if (count === null) return null
@@ -197,9 +200,13 @@ export function sumOf(months: Months, range: DateRange): PlanSum | null {
     sum.due += count.due
     sum.came += count.came
     sum.missed += count.missed
+    late = late === undefined || count.late === undefined ? undefined : late + count.late
   }
-  return sum
+  return late === undefined ? sum : { ...sum, late }
 }
+
+/** 안 오신 분(그 뒤로도 아직 안 오신 분) = 그날 안 오신 분 - 늦게 오신 분. 늦게 왔는지 모르면 null */
+export const stillMissed = (count: { missed: number; late?: number } | null): number | null => (count === null || count.late === undefined ? null : count.missed - count.late)
 
 /** 쉬는 날로 보일 날인가: 일요일 · 공휴일이고 진료 · 주사 예정이 보이지 않을 때. 예정이 있으면 수를 보인다(AC-14907.4) */
 export function isClosed(months: Months, day: string): boolean {

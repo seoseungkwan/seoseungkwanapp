@@ -9,7 +9,7 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // 예정 인원의 이름 명단 화면(specs/fu-missed REQ-15504). 오늘은 2026-12-14(월). 이름 · 전화는 모두 지어낸 값이다
 
 const TODAY = '2026-12-14'
-const day = (ymd: string, over: Partial<DayExpect> = {}): DayExpect => ({ day: ymd, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...over })
+const day = (ymd: string, over: Partial<DayExpect> = {}): DayExpect => ({ day: ymd, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, late: 0, ...over })
 const person = (n: number, state: PlanPersonState, over: Partial<PlanPerson> = {}): PlanPerson => ({
   key: `f|V${n}|90000${n}|2026-12-12`,
   chart: `90000${n}`,
@@ -26,7 +26,7 @@ const person = (n: number, state: PlanPersonState, over: Partial<PlanPerson> = {
 })
 const SATURDAY = [person(1, 'missed'), person(2, 'late', { cameOn: '2026-12-14' }), person(3, 'came', { cameOn: '2026-12-12', kind: 'inject' })]
 const MONTHS: PlanCounts['months'] = new Map([
-  ['2026-12', [day('2026-12-05', { visit: 4, came: 3, missed: 1 }), day('2026-12-12', { visit: 2, inject: 1, came: 1, missed: 2 }), day(TODAY, { visit: 5, inject: 2, came: 3 }), day('2026-12-15', { visit: 2 })]],
+  ['2026-12', [day('2026-12-05', { visit: 4, came: 3, missed: 1 }), day('2026-12-12', { visit: 2, inject: 1, came: 1, missed: 2, late: 1 }), day(TODAY, { visit: 5, inject: 2, came: 3 }), day('2026-12-15', { visit: 2 })]],
 ])
 
 function setup({ view = {}, storeCode, ...over }: Partial<PlanCounts> & { view?: object; storeCode?: string } = {}) {
@@ -80,11 +80,12 @@ describe('AC-15504.1 처음 보이는 이름 명단', () => {
 })
 
 describe('AC-15504.2 오신 분 · 안 오신 분 숫자', () => {
-  it('AC-15504.2: 앞날만이면 세 칸이고, 지난 날이면 오신 분 · 안 오신 분과 비교할 쪽의 차이가 있다', () => {
+  // 안 오신 분은 늦게 오신 분을 뺀 수로 바뀌었다(spec fu-late AC-15802.1)
+  it('AC-15504.2 AC-15802.1: 앞날만이면 세 칸이고, 지난 날이면 오신 분 · 늦게 오신 분 · 안 오신 분과 비교할 쪽의 차이가 있다', () => {
     setup()
     expect(figures()).toHaveLength(3)
     press('지난 진료일')
-    expect(figures().slice(3)).toEqual(['오신 분 1명 ▼ 2명12월 5일 (토) 3명', '안 오신 분 2명 ▲ 1명12월 5일 (토) 1명'])
+    expect(figures().slice(3)).toEqual(['오신 분 1명 ▼ 2명12월 5일 (토) 3명', '늦게 오신 분 1명 ▲ 1명12월 5일 (토) 0명', '안 오신 분 1명 같음12월 5일 (토) 1명'])
   })
 
   it('AC-15504.2: 오늘 하루면 아직 안 오신 분이고 견주지 않는다', () => {
@@ -95,16 +96,19 @@ describe('AC-15504.2 오신 분 · 안 오신 분 숫자', () => {
 })
 
 describe('AC-15504.3 거르기', () => {
-  it('AC-15504.3 AC-15503.3: 단추마다 사람 수가 있고 누르면 그 줄만 남는다. 오신 분은 연락함 칸이 비어 있다', () => {
+  // [늦게 오신 분]이 따로 생겼다(spec fu-late AC-15802.3)
+  it('AC-15504.3 AC-15503.3 AC-15802.3: 단추마다 사람 수가 있고 누르면 그 줄만 남는다. 오신 분은 연락함 칸이 비어 있다', () => {
     const t = setup()
     press('지난 진료일')
     t.answer(SATURDAY)
     expect(names().map((cells) => [cells[1], cells[5]])).toEqual([['가상환자1', '안 오심'], ['가상환자2', '늦게 오심12월 14일 (월)'], ['가상환자3', '오심']])
-    expect(screen.getByText('안 오신 분은 예정한 날에 안 오신 분이에요. 그 뒤에 오셨으면 온 날을 적어요.')).toBeTruthy()
+    expect(screen.getByText('늦게 오신 분은 예정한 날 뒤에 오신 분이고, 온 날을 적어요. 안 오신 분은 그 뒤로도 아직 안 오신 분이에요.')).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: '가상환자3 연락함' })).toBeNull()
     expect(screen.getByRole('button', { name: '전체 3명' }).getAttribute('aria-pressed')).toBe('true')
-    press('안 오신 분 2명')
-    expect(names().map((cells) => cells[1])).toEqual(['가상환자1', '가상환자2'])
+    press('안 오신 분 1명')
+    expect(names().map((cells) => cells[1])).toEqual(['가상환자1'])
+    press('늦게 오신 분 1명')
+    expect(names().map((cells) => cells[1])).toEqual(['가상환자2'])
     press('오신 분 1명')
     expect(names().map((cells) => cells[1])).toEqual(['가상환자3'])
   })
@@ -124,11 +128,12 @@ describe('AC-15504.3 거르기', () => {
 })
 
 describe('AC-15504.5 달력', () => {
-  it('AC-15504.5: 안 오신 분이 있는 날 칸에만 안 오심 수가 있다', () => {
+  // 안 오심은 늦게 오신 분을 뺀 수다(spec fu-late AC-15802.2)
+  it('AC-15504.5 AC-15802.2: 안 오신 분이 있는 날 칸에만 안 오심 수가 있다', () => {
     setup()
     press('달력 · 견주기')
     const cell = (name: RegExp) => within(screen.getByRole('table', { name: '2026년 12월' })).getByRole('button', { name })
-    expect(cell(/^12월 12일 \(토\) 진료 2명 주사 1명 안 오심 2명/).textContent).toContain('안 오심 2')
+    expect(cell(/^12월 12일 \(토\) 진료 2명 주사 1명 안 오심 1명 늦게 오심 1명/).textContent).toContain('안 오심 1')
     expect(cell(/^12월 14일 \(월\)/).textContent).not.toContain('안 오심')
   })
 })

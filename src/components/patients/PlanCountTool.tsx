@@ -9,6 +9,9 @@ import { josa } from '@/lib/calendar/josa'
 import type { PlanCounts } from '@/types/patients'
 import { DoctorPick } from './DoctorPick'
 import { monthsOfDoctor, NO_DOCTORS, type DoctorChoice } from './doctors'
+import { lateKnown } from './laterReads'
+import { MissAverage } from './MissAverage'
+import { avgWanted, type AvgSpan } from './planAverage'
 import { PlanCalendar } from './PlanCalendar'
 import {
   deltaText,
@@ -25,6 +28,7 @@ import {
   shortName,
   spanOf,
   startPick,
+  stillMissed,
   sumOf,
   turnCal,
   type PlanPick,
@@ -54,6 +58,7 @@ const UNKNOWN = '–'
 const PANES = [
   ['names', '이름 명단'],
   ['calendar', '달력 · 견주기'],
+  ['avg', '안 오심 평균'],
 ] as const
 type Pane = (typeof PANES)[number][0]
 
@@ -126,6 +131,7 @@ export function PlanCountTool({
   const months = useMemo(() => monthsOfDoctor(counts.months, doctor), [counts.months, doctor])
   const [pick, setPick] = useState<PlanPick>(() => startPick('day', today))
   const [pane, setPane] = useState<Pane>('names')
+  const [avgSpan, setAvgSpan] = useState<AvgSpan>('3')
   const { unit, a, b } = pick
   const spanA = spanOf(unit, a)
   const spanB = spanOf(unit, b)
@@ -137,7 +143,9 @@ export function PlanCountTool({
   const wanted = monthsOf(pick)
   // 이름 명단은 늦게 오셨는지 보려고 그 뒤 몇 달을 더 쓴다. 숫자가 먼저 나오게 맨 뒤에 붙인다
   const nameMonths = peopleMonths(spanA.from, spanA.to, today)
-  const asked = [...new Set([...wanted, ...nameMonths])].join()
+  // 안 오심 평균은 그 칸을 열었을 때만 그 기간을 읽는다(spec fu-late AC-15803.5)
+  const avgOf = pane === 'avg' ? avgWanted(today, avgSpan) : []
+  const asked = [...new Set([...wanted, ...nameMonths, ...avgOf])].join()
   const want = useRef(counts.want)
   useEffect(() => {
     want.current = counts.want
@@ -145,8 +153,11 @@ export function PlanCountTool({
   useEffect(() => {
     want.current(asked.split(','))
   }, [asked])
-  // 지금 보는 달이 다 왔으면 읽는 중 · 오류 글이 없다(앞서 보던 기간의 것일 수 있다)
-  const missing = wanted.some((month) => !months.has(month))
+  // 지금 보는 달이 늦게 오신 분까지 다 왔으면 읽는 중 · 오류 글이 없다(앞서 보던 기간의 것일 수 있다, spec fu-late AC-15802.4)
+  const missing = wanted.some((month) => {
+    const days = months.get(month)
+    return days === undefined || !lateKnown(days)
+  })
   // 숫자와 이름 명단은 쓰는 달이 달라 오류도 따로 본다
   const errorOf = (of: readonly string[]) => of.map((month) => errors.get(month)).find((code) => code !== undefined) ?? null
   const error = errorOf(wanted)
@@ -220,24 +231,22 @@ export function PlanCountTool({
       )}
 
       <div className={`mt-4 ${SCROLL}`}>
-        <dl className={`grid ${begun ? 'min-w-220 grid-cols-5' : 'min-w-150 grid-cols-3'}`}>
+        <dl className={`grid ${!begun ? 'min-w-150 grid-cols-3' : todayOnly ? 'min-w-220 grid-cols-5' : 'min-w-240 grid-cols-6'}`}>
           <Figure name="오실 분" a={sumA && sumA.visit + sumA.inject} b={sumB && sumB.visit + sumB.inject} base={base} />
           <Figure name="진료" swatch="visit" a={sumA && sumA.visit} b={sumB && sumB.visit} base={base} />
           <Figure name="주사" swatch="inject" a={sumA && sumA.inject} b={sumB && sumB.inject} base={base} />
           {begun && <Figure name="오신 분" a={sumA && sumA.came} b={pastB && pastB.came} base={todayOnly ? undefined : base} />}
-          {begun && (
-            <Figure
-              name={todayOnly ? '아직 안 오신 분' : '안 오신 분'}
-              a={sumA && (todayOnly ? sumA.visit + sumA.inject - sumA.came : sumA.missed)}
-              b={pastB && pastB.missed}
-              base={todayOnly ? undefined : base}
-              alert={!todayOnly}
-            />
-          )}
+          {todayOnly && <Figure name="아직 안 오신 분" a={sumA && sumA.visit + sumA.inject - sumA.came} b={null} />}
+          {/* 늦게 오신 분을 뺀 안 오신 분(spec fu-late AC-15802.1). 늦게 왔는지 모르면 – */}
+          {begun && !todayOnly && <Figure name="늦게 오신 분" a={sumA?.late ?? null} b={pastB?.late ?? null} base={base} />}
+          {begun && !todayOnly && <Figure name="안 오신 분" a={stillMissed(sumA)} b={stillMissed(pastB)} base={base} alert />}
         </dl>
       </div>
 
       <div className="mt-4 grid gap-0.5 text-small text-muted">
+        {begun && !todayOnly && (
+          <p>늦게 오신 분은 예정한 날 뒤에 오신 분이에요. 안 오신 분은 그 뒤로도 아직 안 오신 분이에요.</p>
+        )}
         {ahead && (
           <p>
             <b className="font-semibold text-ink-2">앞으로 올 날은 더 늘어요.</b> 지금까지 원장님이 차트에 적은 예정만 센 수예요. 지난 날은 그날 아침까지 적혀 있던 예정이에요.
@@ -265,6 +274,9 @@ export function PlanCountTool({
           doctors={doctors}
         />
       </div>
+      {pane === 'avg' && (
+        <MissAverage months={months} today={today} span={avgSpan} onSpan={setAvgSpan} reading={reading} error={errorOf(avgOf)} retry={counts.retry} />
+      )}
       <div hidden={pane !== 'calendar'} className={`mt-4 ${SCROLL}`}>
         <div className="grid min-w-220 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-8">
           <PlanCalendar pick={pick} today={today} months={months} onDay={(day) => setPick(openDay(pick, day, today))} onTurn={(month) => setPick(turnCal(pick, month))} />

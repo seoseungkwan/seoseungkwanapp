@@ -19,12 +19,12 @@ export type { NamesLink }
 const READING = '이름을 불러오고 있어요.'
 const FAILED = '이름 명단을 불러오지 못했어요.'
 const MARKS_BLOCKED = '연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.'
-const HELP = '안 오신 분은 예정한 날에 안 오신 분이에요. 그 뒤에 오셨으면 온 날을 적어요.'
+const HELP = '늦게 오신 분은 예정한 날 뒤에 오신 분이고, 온 날을 적어요. 안 오신 분은 그 뒤로도 아직 안 오신 분이에요.'
 
 const TOO_OLD = '석 달 넘게 지난 예정에는 [연락함]을 표시할 수 없어요.'
 
-type Show = 'all' | 'missed' | 'came'
-const EMPTY: Record<Show, string> = { all: '이 기간에 오실 분이 없어요.', missed: '안 오신 분이 없어요.', came: '오신 분이 없어요.' }
+type Show = 'all' | 'missed' | 'late' | 'came'
+const EMPTY: Record<Show, string> = { all: '이 기간에 오실 분이 없어요.', missed: '안 오신 분이 없어요.', late: '늦게 오신 분이 없어요.', came: '오신 분이 없어요.' }
 
 export function PlanPeople({
   span,
@@ -52,12 +52,16 @@ export function PlanPeople({
   const [show, setShow] = useState<Show>('all')
   const begun = span.from <= today
   const todayOnly = span.from === today && span.to === today
-  // 오늘 하루만 볼 때는 아직 안 오신 분도 안 오신 분 쪽에 보인다. 여러 날이면 오늘은 아직 안 끝나 넣지 않는다
-  const isMissed = ({ state }: PlanPerson) => state === 'missed' || state === 'late' || (todayOnly && state === 'today')
-  const isCame = ({ state }: PlanPerson) => state === 'came'
-  const picked: Show = begun ? show : 'all'
+  // 오늘 하루만 볼 때는 아직 안 오신 분도 안 오신 분 쪽에 보인다. 여러 날이면 오늘은 아직 안 끝나 넣지 않는다.
+  // 늦게 오신 분은 안 오신 분과 따로 본다(spec fu-late AC-15802.3). 오늘 하루면 늦게 오신 분이 생길 수 없어 단추가 없다
+  const tests: Record<Exclude<Show, 'all'>, (row: PlanPerson) => boolean> = {
+    missed: ({ state }) => state === 'missed' || (todayOnly && state === 'today'),
+    late: ({ state }) => state === 'late',
+    came: ({ state }) => state === 'came',
+  }
+  const picked: Show = !begun || (todayOnly && show === 'late') ? 'all' : show
   const rows = people.rows?.filter((row) => isOfDoctor(row, doctors.value)) ?? null
-  const shown = rows?.filter((row) => picked === 'all' || (picked === 'missed' ? isMissed(row) : isCame(row))) ?? []
+  const shown = rows?.filter((row) => picked === 'all' || tests[picked](row)) ?? []
   const count = (test: (row: PlanPerson) => boolean) => (rows === null ? '' : ` ${formatCount(rows.filter(test).length)}명`)
   const markFrom = planMarkFrom(today)
   const code = people.code ?? (ready ? null : error)
@@ -71,8 +75,9 @@ export function PlanPeople({
             label="누구를 볼까요"
             options={[
               ['all', `전체${count(() => true)}`],
-              ['missed', `${todayOnly ? '아직 안 오신 분' : '안 오신 분'}${count(isMissed)}`],
-              ['came', `오신 분${count(isCame)}`],
+              ['missed', `${todayOnly ? '아직 안 오신 분' : '안 오신 분'}${count(tests.missed)}`],
+              ...(todayOnly ? [] : [['late', `늦게 오신 분${count(tests.late)}`] as const]),
+              ['came', `오신 분${count(tests.came)}`],
             ]}
             value={picked}
             onPick={setShow}

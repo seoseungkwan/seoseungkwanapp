@@ -13,8 +13,8 @@ export const NO_DOCTORS: DoctorChoice = { options: [], value: undefined, onPick:
 const UNKNOWN: DoctorOption = { code: '', label: '원장님 모름', name: '–' }
 const isUnknown = ({ doctor }: { doctor?: string }) => doctor === ''
 /** 원장님마다의 수. 나눈 수가 없는 날은 모두 모르는 쪽이다 */
-function byOf({ by, visit, inject, therapy, came, missed }: DayExpect): Record<string, DoctorExpect> {
-  return by ?? (visit + inject + therapy > 0 ? { '': { visit, inject, therapy, came, missed } } : {})
+function byOf({ by, visit, inject, therapy, came, missed, late }: DayExpect): Record<string, DoctorExpect> {
+  return by ?? (visit + inject + therapy > 0 ? { '': { visit, inject, therapy, came, missed, ...(late === undefined ? {} : { late }) } } : {})
 }
 
 /** 단추 목록. 두 분이 안 되면 비어 있다. 지난 기록에만 있는 원장님은 뒤에 온다 */
@@ -34,10 +34,10 @@ export function doctorOptions({ rows, undecided, doctors }: Pick<FollowupView, '
 
 const ZERO: DoctorExpect = { visit: 0, inject: 0, therapy: 0, came: 0, missed: 0 }
 
-/** 날마다의 수를 그 원장님 것으로 바꾼다. 정기 주사는 나누지 않아 0이다 */
+/** 날마다의 수를 그 원장님 것으로 바꾼다. 정기 주사는 나누지 않아 0이다. 그날 늦게 오신 분까지 셌으면 그 원장님 줄이 없는 날도 늦게 오신 분 0이다(spec fu-late) */
 export function monthsOfDoctor(months: PlanCounts['months'], doctor: string | undefined): PlanCounts['months'] {
   if (doctor === undefined) return months
-  const of = (one: DayExpect): DayExpect => ({ day: one.day, due: 0, ...(byOf(one)[doctor] ?? ZERO) })
+  const of = (one: DayExpect): DayExpect => ({ day: one.day, due: 0, ...(byOf(one)[doctor] ?? (one.late === undefined ? ZERO : { ...ZERO, late: 0 })) })
   return new Map([...months].map(([month, days]) => [month, days.map(of)]))
 }
 
