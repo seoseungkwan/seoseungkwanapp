@@ -352,7 +352,7 @@ describe('AC-14905.2 31일 넘게 앞에 잡은 예정도 나온다', () => {
     const views = await h.build()
     expect(views.followup!.full).toBe(true)
     expect(views.followup!.rows.find((row) => row.chart === '900001')!.next).toBe('2027-01-05')
-    expect(h.asked('2027-01').months[0].days).toEqual([{ day: '2027-01-05', visit: 0, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }])
+    expect(h.asked('2027-01').months[0].days).toEqual([{ day: '2027-01-05', visit: 0, inject: 1, therapy: 0, due: 0, came: 0, missed: 0, late: 0 }])
   })
 
   it('AC-14905.2 기록 저장을 기다리는 사이 지난 조각이 다 와도 views는 저장 답 뒤에 한 번, 92일 명단으로 간다', async () => {
@@ -558,7 +558,7 @@ describe('AC-14906 예정 인원 묻기', () => {
     await h.past(PAST_2)
     const both = h.asked('2026-12', '2027-01', '2026-12')
     expect(both.need).toEqual([PAST_3])
-    expect(both.months).toEqual([{ month: '2027-01', days: [{ day: '2027-01-12', visit: 1, inject: 0, therapy: 0, due: 0, came: 0, missed: 0 }] }])
+    expect(both.months).toEqual([{ month: '2027-01', days: [{ day: '2027-01-12', visit: 1, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, late: 0 }] }])
     await h.past(PAST_3)
     expect(h.asked('2026-12', '2027-01').months.map((one) => one.month)).toEqual(['2026-12', '2027-01'])
     expect(h.asked('2026-11').need).toEqual([pastPiece(TODAY, 4)])
@@ -584,10 +584,10 @@ describe('AC-14906 예정 인원 묻기', () => {
     await h.past(PAST_2)
     const [december, november] = await h.count('2026-12', '2026-11')
     expect(december.days).toEqual([
-      { day: '2026-12-03', visit: 1, inject: 0, therapy: 0, due: 0, came: 0, missed: 1 },
-      { day: '2026-12-15', visit: 1, inject: 2, therapy: 0, due: 0, came: 0, missed: 0 },
+      { day: '2026-12-03', visit: 1, inject: 0, therapy: 0, due: 0, came: 0, missed: 1, late: 0 },
+      { day: '2026-12-15', visit: 1, inject: 2, therapy: 0, due: 0, came: 0, missed: 0, late: 0 },
     ])
-    expect(november.days).toEqual([{ day: '2026-11-09', visit: 0, inject: 1, therapy: 0, due: 0, came: 1, missed: 0 }])
+    expect(november.days).toEqual([{ day: '2026-11-09', visit: 0, inject: 1, therapy: 0, due: 0, came: 1, missed: 0, late: 0 }])
     expect(new Set(h.listed({ from: '2026-12-15', to: '2026-12-15' }).rows.map((row) => row.chart)).size).toBe(3)
   })
 
@@ -604,7 +604,7 @@ describe('AC-14906 예정 인원 묻기', () => {
     const views = await h.open({ store: emptyStore({ from: null, readThrough: null }) })
     expect(views.recall!.rows.map((row) => [row.chart, row.due])).toEqual([['900008', '2026-12-13'], ['900001', '2026-12-20'], ['900007', '2026-12-20']])
     const [december] = await h.count('2026-12')
-    expect(december.days.filter((one) => one.due > 0)).toEqual([{ day: '2026-12-20', visit: 0, inject: 0, therapy: 0, due: 2, came: 0, missed: 0 }])
+    expect(december.days.filter((one) => one.due > 0)).toEqual([{ day: '2026-12-20', visit: 0, inject: 0, therapy: 0, due: 2, came: 0, missed: 0, late: 0 }])
   })
 
   it('AC-14906.6 이미 센 달이어도 정기 주사 명단이 새로 나오면 그 수로 답한다', async () => {
@@ -661,7 +661,7 @@ describe('AC-14906 예정 인원 묻기', () => {
     await h.count('2026-12', '2026-11', '2027-01')
     const answers = [...h.all('expected'), ...h.all('past')]
     const allowed = /^(?:expected|past|req-\d+|\d{4}-\d{2}(?:-\d{2})?)$/
-    const keys = new Set(['type', 'ask', 'ok', 'id', 'today', 'months', 'month', 'days', 'day', 'visit', 'inject', 'therapy', 'due', 'came', 'missed', 'need', 'from', 'to'])
+    const keys = new Set(['type', 'ask', 'ok', 'id', 'today', 'months', 'month', 'days', 'day', 'visit', 'inject', 'therapy', 'due', 'came', 'missed', 'late', 'need', 'from', 'to'])
     const walk = (value: unknown) => {
       if (typeof value === 'string') expect(value).toMatch(allowed)
       else if (Array.isArray(value)) value.forEach(walk)

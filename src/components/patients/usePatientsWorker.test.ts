@@ -1032,7 +1032,7 @@ describe('usePatientsWorker: 명단을 보인 뒤 더 읽기 (spec plan-count RE
   const P2 = { from: '2026-08-03', to: '2026-09-02' }
   const P3 = { from: '2026-07-03', to: '2026-08-02' }
   const VIEWS = { type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} } as const
-  const DAY = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 0 }
+  const DAY = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 0, late: 0 }
   const pieces = (t: ReturnType<typeof setup>) => t.bridge.calls.filter((c) => c.cmd === 'contact.targets').map((c) => c.args)
   const last = (t: ReturnType<typeof setup>) => t.worker.posted.at(-1)!
 
@@ -1173,6 +1173,47 @@ describe('usePatientsWorker: 명단을 보인 뒤 더 읽기 (spec plan-count RE
     await answerMonth(t, '2026-11', [P2])
     expect([...t.result.current.later.errors.values()]).toContain('E-BRIDGE-BAD-REPLY')
     expect(pieces(t)).toHaveLength(1)
+  })
+
+  // 그 달은 셌는데 늦게 오셨는지는 아직 모름(late 없음): 숫자는 먼저 싣고 뒤 조각을 마저 읽는다(spec fu-late)
+  const RAW = { day: '2026-11-03', visit: 2, inject: 1, therapy: 0, due: 0, came: 0, missed: 2 }
+  const answerRaw = (t: ReturnType<typeof setup>, month: string, need: { from: string; to: string }[]) => {
+    const { ask } = last(t) as unknown as { ask: number }
+    return t.reply({ type: 'expected', ask, ok: true, today: TODAY, months: [{ month, days: [RAW] }], need })
+  }
+
+  it('AC-15801.3: 늦게 오셨는지 모르는 달은 숫자를 먼저 싣고, 뒤 조각을 읽은 뒤 다시 물어 늦게 오신 분까지 센 달로 바꾼다', async () => {
+    const t = await shown([])
+    act(() => t.result.current.wantMonths(['2026-11']))
+    await flush()
+    await answerRaw(t, '2026-11', [P2])
+    expect(t.result.current.later.months).toEqual(new Map([['2026-11', [RAW]]]))
+    expect(t.result.current.later.reading).toEqual({ done: 0, total: 1 })
+    await readPast(t, 'p2', P2)
+    const settled = { ...RAW, late: 1 }
+    await answerMonth(t, '2026-11', [], [settled])
+    expect(t.result.current.later.months).toEqual(new Map([['2026-11', [settled]]]))
+    expect(t.result.current.later).toMatchObject({ reading: null, errors: new Map() })
+    const before = t.worker.posted.length
+    act(() => t.result.current.wantMonths(['2026-11']))
+    await flush()
+    expect(t.worker.posted).toHaveLength(before)
+  })
+
+  it('AC-15801.3: 뒤 조각을 못 읽으면 그 달에 번호가 남고 숫자는 그대로다. 더 읽을 조각 없이 모른다고 하면 번호로 멈춘다', async () => {
+    const t = await shown([])
+    act(() => t.result.current.wantMonths(['2026-11']))
+    await flush()
+    await answerRaw(t, '2026-11', [P2])
+    await t.refuse(t.lastCall(), 'E-BIT-READ-FAILED')
+    expect(t.result.current.later.errors).toEqual(new Map([['2026-11', 'E-BIT-READ-FAILED']]))
+    expect(t.result.current.later.months.get('2026-11')).toEqual([RAW])
+
+    act(() => t.result.current.wantMonths(['2026-10']))
+    await flush()
+    await answerRaw(t, '2026-10', [])
+    expect(t.result.current.later.errors.get('2026-10')).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.result.current.later.months.get('2026-10')).toEqual([RAW])
   })
 
   it('AC-14905.1: 다시 불러오면 옛 흐름의 조각 · 답은 버리고 처음부터 다시 읽는다', async () => {

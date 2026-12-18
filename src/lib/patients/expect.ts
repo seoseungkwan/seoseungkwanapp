@@ -59,10 +59,19 @@ function plannedIn(visits: readonly ChartVisit[], month: string, today: string, 
   return planned
 }
 
+const LATER_MONTHS = 3
+
+/** 그 달 예정에 늦게 왔는지 볼 끝 날: 그 달 뒤 석 달의 말일과 오늘 가운데 이른 날(spec fu-late, 이름 명단과 같다) */
+export function laterSeen(month: string, today: string): string {
+  const limit = monthRange(addMonths(month, LATER_MONTHS)).to
+  return limit < today ? limit : today
+}
+
 /**
  * 한 달의 날마다 수(모두 0인 날은 뺀다). visits는 prepareSchedule 차례이고 기간 밖의 내원이 섞여 있어도 된다(더 읽었다고 수가 달라지지 않게 걸러 쓴다).
  * dues는 정기 주사 명단의 줄(차트번호 · 다시 맞을 날)이고 오늘부터의 날만 센다.
  * 원장님을 아는 기록이면 예정을 적은 원장님마다의 수(by)도 같이 센다(spec fu-doctor). 정기 주사는 나누지 않는다
+ * seen(laterSeen)을 주면 visits에 그 날까지의 내원이 다 있다고 보고 모든 날 · by 줄에 늦게 오신 분(late)을 싣는다(spec fu-late). 주지 않으면 late가 없다
  */
 export function expectMonth(input: {
   visits: readonly ChartVisit[]
@@ -70,21 +79,26 @@ export function expectMonth(input: {
   month: string
   today: string
   words: ChartWords
+  seen?: string
 }): MonthExpect {
-  const { visits, dues, month, today, words } = input
+  const { visits, dues, month, today, words, seen } = input
   const knows = visits.some(({ doctor }) => doctor !== undefined)
+  const late = seen === undefined ? {} : { late: 0 }
   const days = new Map<string, DayExpect>(
-    eachDay(monthRange(month)).map((day) => [day, { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...(knows ? { by: {} } : {}) }]),
+    eachDay(monthRange(month)).map((day) => [day, { day, visit: 0, inject: 0, therapy: 0, due: 0, came: 0, missed: 0, ...late, ...(knows ? { by: {} } : {}) }]),
   )
-  for (const { day, plan, until } of plannedIn(visits, month, today, words)) {
+  for (const { day, plan, until } of plannedIn(visits, month, today, words, seen)) {
     const count = days.get(day)!
     const counts: DoctorExpect[] = [count]
-    if (count.by) counts.push((count.by[plan.order.visit.doctor ?? ''] ??= { visit: 0, inject: 0, therapy: 0, came: 0, missed: 0 }))
+    if (count.by) counts.push((count.by[plan.order.visit.doctor ?? ''] ??= { visit: 0, inject: 0, therapy: 0, came: 0, missed: 0, ...late }))
     for (const one of counts) {
       one[plan.kind]++
       if (plan.kind === 'therapy') continue
       if (until === day) one.came++
-      else if (day < today) one.missed++
+      else if (day < today) {
+        one.missed++
+        if (one.late !== undefined && until !== null) one.late++
+      }
     }
   }
 
@@ -102,8 +116,6 @@ export function expectMonth(input: {
 
 /** 명단 한 줄. 전화 · 열쇠 · 연락함은 Worker가 붙인다 */
 export type PlannedPerson = Omit<PlanPerson, 'key' | 'phone' | 'contacted'> & { visitNo: string }
-
-const LATER_MONTHS = 3
 
 /** 그 기간의 명단을 만들려면 다 읽어야 하는 달: 기간의 달과, 늦게 오셨는지 볼 그 뒤 석 달(오늘이 든 달까지) */
 export function peopleMonths(from: string, to: string, today: string): string[] {
@@ -123,8 +135,7 @@ export function expectPeople(input: { visits: readonly ChartVisit[]; from: strin
   const { visits, from, to, today, words } = input
   const people: PlannedPerson[] = []
   for (let month = monthOf(from); month <= monthOf(to); month = addMonths(month, 1)) {
-    const limit = monthRange(addMonths(month, LATER_MONTHS)).to
-    for (const { chart, day, plan, last, until } of plannedIn(visits, month, today, words, limit < today ? limit : today)) {
+    for (const { chart, day, plan, last, until } of plannedIn(visits, month, today, words, laterSeen(month, today))) {
       const { kind, order } = plan
       if (kind === 'therapy' || day < from || day > to) continue
       const state = day > today ? 'ahead' : until === day ? 'came' : day === today ? 'today' : until === null ? 'missed' : 'late'

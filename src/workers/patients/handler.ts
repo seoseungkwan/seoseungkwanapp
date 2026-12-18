@@ -1,6 +1,6 @@
-import { diffDays, isMonth, isYmd, monthOf } from '@/lib/analytics/dates'
+import { diffDays, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
-import { expectMonth, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
+import { expectMonth, laterSeen, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS, type RecallRule } from '@/lib/patients/recall'
@@ -719,15 +719,34 @@ export function createHandler(deps: { post(message: unknown): void }) {
     return (range.to === plannedDay() ? recentVisits() : null) ?? past.get(rangeKey(range.from, range.to)) ?? null
   }
 
+  // 그 달 예정에 늦게 왔는지까지 세는 데 읽을 조각: 그 달과 그 뒤 석 달(오늘까지)의 조각(spec fu-late)
+  function laterPieces(month: string, day: string): PatientsRange[] {
+    const { from, to } = monthRange(month)
+    return expectPieces(peopleMonths(from, to, day), day)
+  }
+
+  // 그 뒤 조각까지 다 읽었으면 늦게 오신 분(late)도 센다. 캐시는 그 여부까지 본다
   function countMonth(month: string, day: string): MonthExpect {
     const dues = (views.recall?.rows ?? []).filter((row) => row.due.startsWith(month))
-    const due = dues.map((row) => `${row.chart}|${row.due}`).join()
+    const later = laterPieces(month, day)
+    const full = later.every((range) => visitsIn(range))
+    const due = `${dues.map((row) => `${row.chart}|${row.due}`).join()}${full ? '|late' : ''}`
     const before = counted.get(month)
     if (before?.due === due) return before.value
-    const visits = joinVisits(expectPieces([month], day).flatMap((range) => visitsIn(range) ?? []))
-    const value = expectMonth({ visits, dues, month, today: day, words: injections.words })
+    const visits = joinVisits((full ? later : expectPieces([month], day)).flatMap((range) => visitsIn(range) ?? []))
+    const value = expectMonth({ visits, dues, month, today: day, words: injections.words, ...(full ? { seen: laterSeen(month, day) } : {}) })
     counted.set(month, { due, value })
     return value
+  }
+
+  // 모자란 조각(오래된 것부터): 그 달 조각이 모자라면 그 달 것만(숫자가 먼저 나오게), 셌으면 늦게 왔는지 볼 그 뒤 조각
+  function needOf(months: readonly string[], day: string): PatientsRange[] {
+    const need = new Map<string, PatientsRange>()
+    for (const month of months) {
+      const own = expectPieces([month], day)
+      for (const range of own.every((one) => visitsIn(one)) ? laterPieces(month, day) : own) if (!visitsIn(range)) need.set(rangeKey(range.from, range.to), range)
+    }
+    return [...need.values()].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
   }
 
   // 예정 인원 묻기(AC-14906.1~14906.6). 자료가 다 있는 달만 세고, 모자란 조각은 need로 알린다. ask가 정수가 아니면 답하지 않는다
@@ -741,7 +760,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     try {
       const wanted = [...new Set(asked)]
-      const need = expectPieces(wanted, day).filter((range) => !visitsIn(range))
+      const need = needOf(wanted, day)
       const ready = wanted.filter((month) => expectPieces([month], day).every((range) => visitsIn(range)))
       const near = recentVisits()
       const doctors = doctorsIn([...past.values(), ...(near ? [near] : [])])

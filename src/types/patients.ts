@@ -329,6 +329,8 @@ export type DayExpect = {
   due: number
   came: number
   missed: number
+  /** missed 가운데 그 뒤에 오신 분(spec fu-late). 그 달 뒤 석 달까지 읽고 셌을 때만 있고, 없으면 모름이다. 안 오신 분 = missed - late */
+  late?: number
   /** 예정을 적은 원장님 코드마다의 수(빈 글은 모름). 더하면 위의 수와 같다. 원장님을 모르는 기록이면 없다(spec fu-doctor AC-15702.3) */
   by?: Record<string, DoctorExpect>
 }

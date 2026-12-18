@@ -40,6 +40,8 @@ export const opened = (stream: Promise<{ id: string }>): Promise<Opened> =>
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const keyOf = ({ from, to }: PatientsRange) => `${from}~${to}`
+/** 늦게 오신 분까지 센 달인가(spec fu-late): 모든 날에 late가 있다. 빈 달도 다 센 달이다 */
+export const lateKnown = (days: readonly DayExpect[]): boolean => days.every((one) => one.late !== undefined)
 
 export function laterReads({
   past,
@@ -100,7 +102,9 @@ export function laterReads({
     if (!alive() || reply.type !== 'expected') return
     if (!reply.ok) return void refused.set(month, reply.code)
     const got = reply.months.find((one) => one.month === month)
-    if (got) return set({ months: new Map(state.months).set(month, got.days), ...(reply.doctors ? { doctors: reply.doctors } : {}) })
+    // 숫자는 먼저 싣는다. 늦게 오셨는지 모르면(spec fu-late) 그 뒤 조각을 마저 읽고 다시 묻는다
+    if (got) set({ months: new Map(state.months).set(month, got.days), ...(reply.doctors ? { doctors: reply.doctors } : {}) })
+    if (got && lateKnown(got.days)) return void needs.delete(month)
     const left = reply.need.filter((range) => !done.has(keyOf(range)))
     // 다 읽었는데도 모자라다고 하면 끝없이 묻지 않는다
     if (left.length) needs.set(month, left)
@@ -111,13 +115,18 @@ export function laterReads({
 
   /** 바라는 달을 세는 데 다음으로 읽을 조각. 다 왔거나 더 할 수 없으면 null */
   async function nextForMonths(): Promise<PatientsRange | null> {
+    // 다 센 달: 늦게 오신 분까지 센 달. 숫자만 온 달은 뒤 조각을 마저 읽는다
+    const counted = (month: string) => {
+      const days = state.months.get(month)
+      return days !== undefined && lateKnown(days)
+    }
     for (const month of wanted) {
-      if (state.months.has(month) || refused.has(month)) continue
+      if (counted(month) || refused.has(month)) continue
       if (needs.get(month)?.every((range) => done.has(keyOf(range)))) needs.delete(month)
       if (!needs.has(month)) await askMonth(month)
       if (!alive()) return null
     }
-    const missing = wanted.filter((month) => !state.months.has(month))
+    const missing = wanted.filter((month) => !counted(month))
     const pieces = new Map<string, PatientsRange>()
     for (const month of missing) {
       if (codeOf(month) !== undefined) continue
