@@ -90,15 +90,16 @@ function DxTable({ visit }: { visit: ClaimVisitView }) {
         {rows.map((row) => {
           if (row.result === 'ok')
             return (
-              <li key={row.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-3.5">
+              <li key={row.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-l-2 border-transparent pl-3">
                 <span className="min-w-0 break-all text-ink">{row.name}</span>
                 <ResultChip result="ok" />
                 <span className="text-ink-2">{row.now}</span>
               </li>
             )
+          // 걸린 처방 줄(테두리 2px + pl-3)과 글자 줄을 맞추되 간격 단계 안에서: 투명 테두리 2px + pl-3
           if (row.result === null)
             return (
-              <li key={row.code} className="pl-3.5">
+              <li key={row.code} className="border-l-2 border-transparent pl-3">
                 {row.recommend.length ? (
                   <details>
                     <summary className="cursor-pointer">
