@@ -20,7 +20,9 @@ import type {
 // MediAi 저장 (specs/mediai design.md 6절, REQ-13001, ADR-079). 브라우저 Supabase 클라이언트로만 한다(ADR-004).
 // 메뉴얼 글은 표 둘(mediai_docs · mediai_sections)에서 읽고, 나머지는 모두 정의자 함수로만 읽고 쓴다
 // (supabase/migrations/20261213100000_mediai.sql, 권한은 supabase/mediai.rls.test.ts가 증명).
-// 개인정보 모양(전화 · 주민번호 · 메일)이 든 질문은 보내지 않는다. 화면이 먼저 막고 여기서 한 번 더 본다.
+// 대화로 묻기(specs/mediai-chat design.md 5-1절): 질문과 함께 앞 대화(context)를 보내고, 답의 알아들은 말(heard) · 답 종류 route를 읽는다
+// (supabase/migrations/20261218090000_mediai_chat.sql, supabase/mediai-chat.rls.test.ts).
+// 개인정보 모양(전화 · 주민번호 · 메일)이 든 질문 · 앞 대화 글은 보내지 않는다. 화면이 먼저 막고 여기서 한 번 더 본다.
 // 받은 값은 모양을 검사한다: 목록은 틀린 줄만 버리고, 하나뿐인 답은 틀리면 실패다. 실패는 MediaiError(번호) 하나이고
 // Supabase 오류 글 · 질문 · 답 · 메뉴얼 글은 옮기지 않는다. 콘솔 · 브라우저 저장소를 쓰지 않는다
 
@@ -43,12 +45,16 @@ const INDEX_PAGE = 200 // mediai_index 한 쪽
 const DAY_LIMIT = 'P0429' // mediai_ask: 한 사람이 하루 200번
 const DENIED = '42501'
 const REFUSED = '22023' // 값의 모양이 틀림
+const QUESTION_MAX = 300 // 질문 글 · 앞 대화 한 줄(DB mediai_words)
+const CONTEXT_MAX = 600 // 앞 대화를 줄바꿈으로 이은 글(DB char_length(context) <= 600)
 
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isFilled = (v: unknown): v is string => typeof v === 'string' && v !== ''
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
-const isVerdictKind = (v: unknown): v is VerdictKind => v === 'answer' || v === 'none' || v === 'check' || v === 'ask'
+const isVerdictKind = (v: unknown): v is VerdictKind => v === 'answer' || v === 'none' || v === 'check' || v === 'ask' || v === 'route'
+/** DB char_length처럼 코드포인트로 센다 */
+const lengthOf = (text: string) => [...text].length
 
 // ── 부르기 ──────────────────────────────────────────────
 
@@ -97,13 +103,18 @@ function toCite(v: unknown): Cite | null {
   return { id: v.id, quotes: v.quotes.filter(isFilled) }
 }
 
-/** mediai_my 답 → Mine. 하나라도 틀리면 null */
+/**
+ * mediai_my 답 → Mine. 하나라도 틀리면 null. heard(알아들은 말)는 서버가 준 글 그대로이고,
+ * 칸이 없는 답(옛 서버 · 체험판 팩)은 heard 없이 읽는다(= 친 글 그대로 알아들음)
+ */
 function toMine(v: unknown): Mine | null {
   if (!isRecord(v) || !isCount(v.ahead) || typeof v.on !== 'boolean') return null
-  const { state, kind, answer, cites, ahead, on } = v
+  const { state, kind, answer, cites, heard, ahead, on } = v
+  if (heard !== undefined && typeof heard !== 'string') return null
   if (state === 'wait' || state === 'work' || state === 'gone') return { state, verdict: null, ahead, on }
   if (state !== 'done' || !isVerdictKind(kind) || typeof answer !== 'string' || !Array.isArray(cites)) return null
-  return { state, verdict: { kind, answer, cites: cites.flatMap((cite: unknown) => toCite(cite) ?? []) }, ahead, on }
+  const verdict = { kind, answer, cites: cites.flatMap((cite: unknown) => toCite(cite) ?? []) }
+  return { state, verdict: heard === undefined ? verdict : { ...verdict, heard }, ahead, on }
 }
 
 const toTitle = (v: unknown): TopTitle | null => (isRecord(v) && isFilled(v.id) && isFilled(v.title) ? { id: v.id, title: v.title } : null)
@@ -123,12 +134,15 @@ function toLeft(v: unknown): LeftRow | null {
   return { id: v.id, text: v.text, hospitals: [...v.hospitals], times: v.times, lastAt: v.lastAt }
 }
 
+/** mediai_next 답 → NextJob. 질문의 앞 대화는 서버 글을 줄마다 나눈 목록(칸이 없는 옛 서버 답이면 빈 목록) */
 function toJob(v: unknown): NextJob | null {
   if (!isRecord(v) || !isCount(v.ver) || !isCount(v.todo) || !isCount(v.today)) return null
   const { question, ver, todo, today } = v
   if (question === null) return { question, ver, todo, today }
   if (!isRecord(question) || !isFilled(question.id) || !isFilled(question.text)) return null
-  return { question: { id: question.id, text: question.text }, ver, todo, today }
+  const { context = '' } = question
+  if (typeof context !== 'string') return null
+  return { question: { id: question.id, text: question.text, context: context.split('\n').filter((line) => line !== '') }, ver, todo, today }
 }
 
 /** 찾기 값(int8의 base64) 풀기. 없거나 못 풀면 null */
@@ -148,12 +162,33 @@ function toIndexed(v: unknown): IndexedSection | null {
 
 // ── 묻는 사람 ─────────────────────────────────────────────
 
-/** 질문 보내기. 2~300자가 아니거나 개인정보 모양이면(관리자가 넣은 제목 fromTitle은 안 봄) 보내지 않고 E-MEDIAI-ASK, 하루 한도는 E-MEDIAI-LIMIT */
-export async function ask(text: string, fromTitle = false): Promise<{ id: string; ahead: number }> {
+/**
+ * 앞 대화 글들(최근 것부터) → 서버가 받는 한 글. 글마다 앞뒤 빈칸을 빼고 글 안 줄바꿈은 빈칸으로 바꾸며,
+ * 서버가 거절할 글(2~300자 밖 · 글자나 숫자 없음)과 개인정보 모양은 뺀다. 줄바꿈으로 이어 600자를 넘으면 그 글부터 오래된 것을 뺀다
+ */
+function contextOf(lines: readonly string[]): string {
+  const kept: string[] = []
+  let length = -1 // 이을 때 넣는 줄바꿈을 함께 센다
+  for (const line of lines) {
+    const one = line.replace(/[\r\n]+/g, ' ').trim()
+    const size = lengthOf(one)
+    if (size < 2 || size > QUESTION_MAX || !/[\p{L}\p{N}]/u.test(one) || privacyProblem(one)) continue
+    if (length + 1 + size > CONTEXT_MAX) break
+    kept.push(one)
+    length += 1 + size
+  }
+  return kept.join('\n')
+}
+
+/**
+ * 질문 보내기. 2~300자가 아니거나 개인정보 모양이면(관리자가 넣은 제목 fromTitle은 안 봄) 보내지 않고 E-MEDIAI-ASK, 하루 한도는 E-MEDIAI-LIMIT.
+ * context = 앞 대화 가운데 메뉴얼 · 가격 차례의 알아들은 질문(최근 것부터, specs/mediai-chat AC-13904.1). 줄바꿈으로 이어 보낸다
+ */
+export async function ask(text: string, fromTitle = false, context: readonly string[] = []): Promise<{ id: string; ahead: number }> {
   const question = text.trim()
-  const length = [...question].length // DB char_length처럼 코드포인트로 센다
-  if (length < 2 || length > 300 || (!fromTitle && privacyProblem(question))) throw new MediaiError('E-MEDIAI-ASK')
-  const data = await call('mediai_ask', { p_text: question }, 'E-MEDIAI-ASK')
+  const length = lengthOf(question)
+  if (length < 2 || length > QUESTION_MAX || (!fromTitle && privacyProblem(question))) throw new MediaiError('E-MEDIAI-ASK')
+  const data = await call('mediai_ask', { p_text: question, p_context: contextOf(context) }, 'E-MEDIAI-ASK')
   if (!isRecord(data) || !isFilled(data.id) || !isCount(data.ahead)) throw new MediaiError('E-MEDIAI-ASK')
   return { id: data.id, ahead: data.ahead }
 }
@@ -275,8 +310,8 @@ export function computerStore(): ComputerStore {
       if (job === null) throw new MediaiError('E-MEDIAI-READ')
       return job
     },
-    async answer(id: string, { kind, answer, cites }: Verdict): Promise<void> {
-      const args = { p_id: id, p_kind: kind, p_answer: answer, p_cites: cites.map((cite) => ({ id: cite.id, quotes: cite.quotes })) }
+    async answer(id: string, { kind, answer, cites, heard = '' }: Verdict): Promise<void> {
+      const args = { p_id: id, p_kind: kind, p_answer: answer, p_cites: cites.map((cite) => ({ id: cite.id, quotes: cite.quotes })), p_heard: heard }
       await call('mediai_answer', args, 'E-MEDIAI-SAVE', true)
     },
     async index(): Promise<IndexedSection[]> {
