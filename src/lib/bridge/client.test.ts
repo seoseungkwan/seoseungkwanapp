@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { ArgsOf, BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SendResult, SheetCommand } from '@/types/bridge'
-import { BUSY_RETRY_MS, connectBridge } from './client'
+import { BUSY_RETRY_MS } from './busyRetry'
+import { connectBridge } from './client'
 import { EXTENSION_ID } from './extensionId'
 import { BridgeError } from './protocol'
 import { LATEST_HELPER } from './versions'

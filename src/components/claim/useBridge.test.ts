@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { EXTENSION_ID } from '@/lib/bridge/extensionId'
 import { HELPER_URL } from '@/lib/bridge/helperUrl'
-import { BUSY_RETRY_MS } from '@/lib/bridge/client'
+import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import { borrowScreenCall, enterBackground, enterScreen, leaveScreen, wantBackground } from './bitLane'

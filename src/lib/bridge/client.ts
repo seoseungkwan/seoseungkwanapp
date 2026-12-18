@@ -22,6 +22,7 @@ import type {
   SendResult,
   StreamResult,
 } from '@/types/bridge'
+import { BUSY_RETRY_MS } from './busyRetry'
 import { EXTENSION_ID } from './extensionId'
 import { checkVersions } from './handshake'
 import { HELPER_URL } from './helperUrl'
@@ -44,13 +45,6 @@ const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
 const REJECTED = 'E-BRIDGE-REJECTED'
 const BUSY = 'E-BRIDGE-BUSY'
 const HELPER_MISSING = 'E-HELPER-MISSING'
-
-/**
- * 붙자마자 받은 '다른 창'(E-BRIDGE-BUSY)은 이만큼 쉬고 같은 길로 다시 붙는다(specs/bridge-busy AC-16101.1, 모두 12초).
- * 도우미 · 확장은 하던 명령을 마쳐야 앞 연결 자리를 놓는다. 그래서 화면을 옮기거나 뒤 일이 통로를 넘길 때 앞 연결을 닫자마자 붙으면
- * 다른 창이 없어도 바쁨이 온다. 차례를 다 써도 바쁘면 그때 busy다(AC-16101.3)
- */
-export const BUSY_RETRY_MS: readonly number[] = [300, 700, 1000, 1000, 2000, 2000, 2000, 3000]
 
 /** 답 모양: hello / 숫자·상태 result / 조각(chunk … end) / store.save result */
 type Kind = 'hello' | 'small' | 'stream' | 'save'

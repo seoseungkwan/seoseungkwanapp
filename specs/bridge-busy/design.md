@@ -5,10 +5,10 @@
 - 화면(useBridge · 각 탭 훅)은 고치지 않는다. 다시 붙는 동안 상태가 connecting이라 화면은 지금의 '연결 중'을 그린다
 
 ## 구성 요소 / 인터페이스
-1. `export const BUSY_RETRY_MS: readonly number[] = [300, 700, 1000, 1000, 2000, 2000, 2000, 3000]`
+1. `src/lib/bridge/busyRetry.ts`: `export const BUSY_RETRY_MS: readonly number[] = [300, 700, 1000, 1000, 2000, 2000, 2000, 3000]` — 숫자만 둔 파일이다. `client.ts`는 lib/bridge 밖에서 import할 수 없어서(울타리 그대로), 화면 시험이 다시 붙기 시간을 넘길 때 이 파일만 가져간다
 2. `connectBridge` 안 상태 셋: `reopen`(처음 붙인 길을 다시 붙이는 함수, 확장 · 바로 잇기), `retries`(쓴 차례 수), `retryTimer`
 3. `onMessage`의 `msg.id === ''` + E-BRIDGE-BUSY:
-   - `current === 'connecting'`이고 `retries < BUSY_RETRY_MS.length`이면 `waitAndReopen()`: 지금 관을 이쪽에서 닫고(link = null, 닫은 관의 늦은 알림은 attach의 live()가 버린다) `BUSY_RETRY_MS[retries++]` 뒤 `reopen()` → 기다리던 hello마다 같은 id 봉투를 새 관에 보낸다
+   - `current === 'connecting'`이고 `retries < BUSY_RETRY_MS.length`이면 `onBusy()`: 지금 관을 이쪽에서 닫고(link = null, 닫은 관의 늦은 알림은 attach의 live()가 버린다) `BUSY_RETRY_MS[retries++]` 뒤 `reopen()` → 기다리던 hello마다 같은 id 봉투를 새 관에 보낸다
    - 아니면 지금처럼 `finishAll('busy', BUSY)`
 4. `request`: hello는 관이 있거나 `retryTimer`가 있으면 받는다. 관이 없으면(기다리는 중) 보내지 않고 기다린다(다시 붙을 때 보낸다)
 5. `close()`: `retryTimer`가 있으면 거두고 `finishAll('disconnected', DISCONNECTED)`. 관이 있으면 지금과 같다

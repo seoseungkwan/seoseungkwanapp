@@ -6,6 +6,6 @@
 ## TASK-1: 붙자마자 받은 바쁨은 다시 붙어 본다
 - REQ: REQ-16101
 - AC: AC-16101.1, AC-16101.2, AC-16101.3, AC-16101.4, AC-16101.5
-- Files: src/lib/bridge/client.ts, src/lib/bridge/client.busy.test.ts, src/lib/bridge/client.test.ts, src/components/claim/setup/SetupScreen.test.tsx, src/components/claim/useBridge.test.ts, src/components/dashboard/live/BitDashboard.test.tsx, src/components/dashboard/live/readBitDays.test.ts, src/components/patients/PatientsEntry.test.tsx
+- Files: src/lib/bridge/client.ts, src/lib/bridge/busyRetry.ts, src/lib/bridge/client.busy.test.ts, src/lib/bridge/client.test.ts, src/components/claim/setup/SetupScreen.test.tsx, src/components/claim/useBridge.test.ts, src/components/dashboard/live/BitDashboard.test.tsx, src/components/dashboard/live/readBitDays.test.ts, src/components/patients/PatientsEntry.test.tsx
 - Tests: src/lib/bridge/client.busy.test.ts, src/lib/bridge/client.test.ts
 - TDD: required

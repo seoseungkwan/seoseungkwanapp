@@ -18,7 +18,7 @@ import type { OlderDays, SummarySource } from '@/components/dashboard/summary/so
 import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
-import { BUSY_RETRY_MS } from '@/lib/bridge/client'
+import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { errorInfo } from '@/lib/errors'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'

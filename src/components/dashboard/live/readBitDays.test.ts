@@ -4,7 +4,7 @@ import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DayPayload } from '@/types/payload'
 import type { StatsLoaded, StatsLoadRequest, StatsWorkerMessage } from '@/types/stats'
 import { enterBackground } from '@/components/claim/bitLane'
-import { BUSY_RETRY_MS } from '@/lib/bridge/client'
+import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fakeHelper.test.data'
 import { requestLoad } from '@/workers/statsClient'
 import { LOOKBACK_DAYS, READ_TIMEOUT_MS, readBitDays, type StatsWorkerLike } from './readBitDays'
@@ -399,10 +399,13 @@ describe('readBitDays', () => {
 
     it('AC-601.7·AC-16101.2: 처음 hello만 busy이고 다시 붙은 연결이 답하면 E-BIT-IN-USE가 아니라 끝까지 읽는다', async () => {
       let first = true
-      const busyOnce: Answer = (id) => (first ? ((first = false), otherWindowHasIt(id)) : result(HELLO_OK)(id))
+      const busyOnce: Answer = (id) => {
+        if (!first) return [{ v: 1, id, type: 'result', data: HELLO_OK }]
+        first = false
+        return [{ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' }]
+      }
       const t = setup({ hello: busyOnce })
-      const out = await pastBusyRetries(() => t.read())
-      expect(out.kind).not.toBe('failed')
+      await expect(pastBusyRetries(() => t.read())).resolves.toStrictEqual({ kind: 'days', days: [DAY] })
       expect(t.ports).toHaveLength(2)
       expect(t.ports[1].sent.map((request) => request.cmd)).toEqual(['hello', 'bit.check', 'stats.rows'])
     })

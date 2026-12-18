@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BridgeState, ChromeRuntimeLike, ChunkSink, PortLike } from '@/types/bridge'
-import { BUSY_RETRY_MS, connectBridge } from './client'
+import { BUSY_RETRY_MS } from './busyRetry'
+import { connectBridge } from './client'
 import { BridgeError } from './protocol'
 import { LATEST_HELPER } from './versions'
 
