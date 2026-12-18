@@ -580,7 +580,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
         // 확인 표시([좌우 확인] 등)는 남긴다
         const marks = original.match(/\[[^\]\n]*확인[^\]\n]*\]/g) ?? []
         // 틀에 제 칸이 없는 레벨 · 좌우는 이름 뒤에 붙인다(다른 차트 글은 넣지 않음)
-        const levels = template.includes('{레벨}') ? [] : levelGroups(procedure)
+        // 척추 글자가 붙은 레벨만 붙인다(5 days · VAS 7 · 2회차 숫자는 레벨이 아님)
+        const levels = template.includes('{레벨}') ? [] : levelGroups(procedure).filter((group) => group.lettered)
         const levelPart = levels.length ? levels[0].raw.trim() : ''
         const sidePart = !sideSlot && written.length && !allMatches.some((rule) => rule.mode === 'omit') ? written[0] : ''
         values['시술'] = [applyRename(named[0]), levelPart, sidePart, ...marks].filter(Boolean).join(' ')
