@@ -88,6 +88,7 @@ function DxTable({ visit }: { visit: ClaimVisitView }) {
     <>
       <ul aria-label="추천 상병" className="m-0 flex list-none flex-col gap-2 p-0 text-body">
         {rows.map((row) => {
+          // 맞음 · 판단 안 함 줄은 걸린 처방 줄(테두리 2px + pl-3)과 글자를 맞추되 간격 단계 안에서: 투명 테두리 2px + pl-3
           if (row.result === 'ok')
             return (
               <li key={row.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-l-2 border-transparent pl-3">
@@ -96,7 +97,6 @@ function DxTable({ visit }: { visit: ClaimVisitView }) {
                 <span className="text-ink-2">{row.now}</span>
               </li>
             )
-          // 걸린 처방 줄(테두리 2px + pl-3)과 글자 줄을 맞추되 간격 단계 안에서: 투명 테두리 2px + pl-3
           if (row.result === null)
             return (
               <li key={row.code} className="border-l-2 border-transparent pl-3">
