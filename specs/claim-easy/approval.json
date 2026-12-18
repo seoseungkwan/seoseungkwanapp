@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-easy",
-  "approved_at": "2026-12-17T23:57:59Z",
+  "approved_at": "2026-12-18T00:07:16Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "e720565a84829b25ab7418abd923cfc51848109d4415b67c608cfec8c010b226",
+  "spec_sha256": "2bf178af249f25bf85a358b794a9b15b5d58aa2e24003914712412746ecee1d6",
   "scope": [
     "src/components/claim/**",
     "src/components/claim/ClaimScreen.test.tsx",
@@ -12,7 +12,6 @@
     "src/components/claim/ResultStep.tsx",
     "src/components/claim/memo/MemoPanel.test.tsx",
     "src/components/claim/memo/useSplitKeys.ts",
-    "src/components/claim/rows/VisitRows.tsx",
     "src/components/claim/sam/SamScreen.test.tsx",
     "src/lib/demo/packs/claim/**",
     "src/lib/precheck/needFindings.ts",

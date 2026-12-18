@@ -19,6 +19,6 @@
 ## TASK-3: 점검 결과에서 ↑↓로 환자 옮기기
 - REQ: REQ-15305
 - AC: AC-15305.1, AC-15305.2, AC-15305.3
-- Files: src/components/claim/ResultStep.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/rows/VisitRows.tsx, src/components/claim/memo/useSplitKeys.ts
-- Tests: src/components/claim/ResultStep.test.tsx, src/components/claim/memo/MemoPanel.test.tsx
+- Files: src/components/claim/ResultStep.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/memo/useSplitKeys.ts
+- Tests: src/components/claim/ResultStep.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/memo/MemoPanel.test.tsx
 - TDD: required

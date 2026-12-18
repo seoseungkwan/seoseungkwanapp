@@ -110,7 +110,15 @@ export function ResultStep({
     follow.current = true
     setSelected(next.key)
   }
-  useSplitKeys({ enabled: visits.length > 0, onMove: move })
+  // 자세히에서 필요 상병 칸을 쓰는 중 · 규칙 목록 · 계정 메뉴 · 알림 창이 열려 있으면 키를 그쪽에 둔다(옮기면 쓰던 칸이 사라진다, AC-15305.3)
+  const side = useRef<HTMLDivElement>(null)
+  const filters = useRef<HTMLDivElement>(null)
+  useSplitKeys({
+    enabled: filtered.length > 0,
+    onMove: move,
+    own: 'form, input[type="radio"], [role="menu"], [role="dialog"]',
+    held: () => Boolean(side.current?.querySelector('form') || filters.current?.querySelector('[aria-expanded="true"]') || document.querySelector('[aria-modal="true"], [role="menu"]')),
+  })
   const currentKey = current?.key
   useEffect(() => {
     if (!follow.current) return
@@ -122,7 +130,7 @@ export function ResultStep({
 
   return (
     <>
-      <div className="flex flex-col gap-2">
+      <div ref={filters} className="flex flex-col gap-2">
         <div role="group" aria-label="환자 거르기" className="flex flex-wrap items-center gap-2">
           {FILTERS.map(({ key, label }) => (
             <button
@@ -199,7 +207,7 @@ export function ResultStep({
           )}
         </section>
         {(notice || current) && (
-          <div className="flex min-w-0 flex-col gap-3">
+          <div ref={side} className="flex min-w-0 flex-col gap-3">
             {notice}
             {current && (
               <section className={ds.panel}>
