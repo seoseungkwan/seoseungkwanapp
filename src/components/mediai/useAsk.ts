@@ -3,20 +3,22 @@ import { useDemo } from '@/components/demo/useDemo'
 import { useHiddenTabs } from '@/components/shell/role'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { listViewHospitals } from '@/lib/auth/adminView'
+import { ZERO_DIVIDE } from '@/lib/mediai/chat/calc'
+import { priceItem } from '@/lib/mediai/chat/follow'
+import { planRoute, planTurn, whenOff, type HereRead, type Plan, type TurnKnown } from '@/lib/mediai/chat/turn'
+import { ASK_WHAT } from '@/lib/mediai/chat/understand'
+import type { Frame, Turn } from '@/lib/mediai/chat/types'
 import { asksPrice } from '@/lib/mediai/item'
-import { readNumbers } from '@/lib/mediai/numbers/read'
 import { tellNumbers } from '@/lib/mediai/numbers/tell'
 import type { AskHospital } from '@/lib/mediai/numbers/types'
 import { isPlainAsk, priceAnswer, priceFallback } from '@/lib/mediai/price'
 import { findByWords } from '@/lib/mediai/rank'
 import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/storage/mediai'
 import { loadNumbers } from '@/lib/storage/mediaiNumbers'
-import { privacyProblem } from '@/lib/worklog/notes'
 import type { Cite, Section } from '@/types/mediai'
 import type { DxBook } from './dx/answer'
 import { readDx } from './dx/read'
 import { papersOf, type PaperState } from './Paper'
-import { greets, readStats } from './stats/read'
 import type { StatsAsk } from './stats/types'
 import { ASK, DX_FAILED, errorLine, NUMBERS_FAILED } from './texts'
 
@@ -37,10 +39,14 @@ const STUCK_MS = 30_000
 const STALE_MS = 5 * 60_000
 
 export type Talk = {
+  /** 대화에서 이 차례를 가리키는 번호 */
+  key: number
+  /** 친 글(자주 묻는 것이면 그 제목) */
   question: string
   /** 누른 자주 묻는 것의 꼭지 id */
   top: string | null
-  step: 'wait' | 'answer' | 'check' | 'none' | 'ask' | 'off' | 'failed'
+  /** dropped = 답을 기다리다 새로 물어 거둠(specs/mediai-chat AC-13910.2) */
+  step: 'wait' | 'answer' | 'check' | 'none' | 'ask' | 'off' | 'failed' | 'dropped'
   /** answer의 답 · none의 글(비면 정해 둔 글) · ask의 되묻는 글 · failed의 까닭 */
   text: string
   ahead: number
@@ -49,6 +55,14 @@ export type Talk = {
   paper: PaperState
   /** 메뉴얼이 아닌 찾은 곳(병원 숫자 · 통계 · 처방별 상병 답) */
   found: string | null
+  /** 친 글과 다르게 알아들은 질문(이어 묻기 · 초성 · AI 컴퓨터가 바꾼 질문). 없으면 null */
+  heard: string | null
+  /** 되묻는 글 아래 단추(언제 되묻기만) */
+  choices: readonly string[]
+  /** 계산 답(식 = 값 줄을 굵게) */
+  calc: boolean
+  /** 원문 칸에 보일 근거 꼭지 */
+  cites: readonly Cite[]
 }
 
 /** 화면에서 바로 낸 답 */
@@ -72,18 +86,34 @@ const quietDrop = (id: string) => void dropQuestion(id).catch(() => {})
 /** 글자나 숫자가 든 두 글자부터 물을 수 있다(DB도 같다) */
 const askable = (text: string) => Array.from(text).length >= 2 && /[\p{L}\p{N}]/u.test(text)
 
+/** AI 컴퓨터로 보낸 질문의 뼈대: 가격 질문이면 그 항목, 아니면 메뉴얼 */
+function frameOf(question: string): Frame {
+  const item = priceItem(question)
+  return item === null ? { kind: 'manual', text: question } : { kind: 'price', item, text: question }
+}
+/** 계산 답(엔진이 만든 세 줄: 식 = 값 · 메뉴얼 문장 · 안내)인가 */
+function isCalc(answer: string): boolean {
+  const lines = answer.split('\n')
+  return lines.length === 3 && lines[1]!.startsWith(ASK.calcLine) && lines[2] === ASK.calcNote
+}
+/** 숫자 · 통계 답 끝의 오타를 고친 줄(‘신한’을 ‘신환’으로 보고 답했어요.)을 뺀다 */
+const withoutTypo = (text: string) => text.replace(/\n‘[^\n]*보고 답했어요\.$/, '')
+
 type Who = { isAdmin: boolean; /** 원장의 자기 병원 */ hospitalName: string | null }
 
 export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) => void) {
   const [box, setBoxText] = useState('')
   const [isPrivate, setPrivate] = useState(false)
-  const [talk, setTalk] = useState<Talk | null>(null)
+  /** 쌓인 대화(화면 메모리에만, AC-13901.4) */
+  const [talks, setTalks] = useState<Talk[]>([])
+  /** 원문 칸이 보이는 차례(AC-13906.3) */
+  const [selected, setSelected] = useState<number | null>(null)
   const turn = useRef(0)
+  /** 다음 질문을 읽을 때 쓰는 앞 대화. 차례(key)마다 하나 */
+  const memory = useRef<{ key: number; turn: Turn }[]>([])
   /** 지금 기다리는 질문 글과 서버의 번호(보내는 중이면 번호가 아직 없다) */
   const waiting = useRef<{ question: string; id: string | null } | null>(null)
   const book = useRef<{ at: number; list: Promise<Section[]> } | null>(null)
-  /** 보이는 답의 근거(원문을 다시 불러올 때 쓴다) */
-  const cited = useRef<readonly Cite[]>([])
   // 체험판에서는 막지 않는다: 숨긴 탭은 '관리자만'이 아니라 주 관리자가 끈 탭이고 자료는 모두 지어낸 값이다(specs/demo AC-14009.5)
   const inDemo = useDemo()
   const hidden = useHiddenTabs()
@@ -121,6 +151,13 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
   }, [isAdmin, hospitalName])
   useEffect(() => void readClinics(), [readClinics])
 
+  /** 병원 목록. 못 읽었으면 한 번 더 읽고, 그래도 못 읽거나 멈췄으면 null */
+  async function clinicList(): Promise<AskHospital[] | null> {
+    let list = await within(clinics.current, STUCK_MS)
+    if (list === null) list = await within(readClinics(), STUCK_MS)
+    return list === LATE ? null : list
+  }
+
   function setBox(text: string) {
     setBoxText(text)
     setPrivate(false)
@@ -139,9 +176,8 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     throw new Error('sections')
   }
 
-  /** 근거 꼭지를 원문 칸에. 받아 둔 원문에 없으면(그사이 메뉴얼이 바뀜) 한 번 다시 받는다 */
-  async function showPapers(mine: number, cites: readonly Cite[]) {
-    cited.current = cites
+  /** 그 차례의 근거 꼭지를 원문 칸에. 받아 둔 원문에 없으면(그사이 메뉴얼이 바뀜) 한 번 다시 받는다. 새로 물었어도 앞 차례의 원문은 채운다 */
+  async function showPapers(key: number, cites: readonly Cite[]) {
     let paper: PaperState = 'failed'
     try {
       let list = await sections()
@@ -150,7 +186,7 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
     } catch {
       // 답은 그대로 두고 원문 칸이 알린다
     }
-    if (mine === turn.current) setTalk((now) => now && { ...now, paper })
+    setTalks((list) => list.map((one) => (one.key === key ? { ...one, paper } : one)))
   }
 
   /** 통계 89개 가운데 하나의 답. 읽고 셈하는 코드는 무거워 처음 물을 때 받는다 */
@@ -191,69 +227,105 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
   }
 
   /**
-   * 화면에서 바로 답하는 글(인사 · 병원 숫자 · 처방별 상병 · 통계)이면 그 답, 아니면 null(AI 컴퓨터로).
-   * 차례: 인사 → 다섯 숫자 → 처방별 상병 → 통계 → 숫자 묻기의 정해 둔 글(specs/mediai-stats · specs/mediai-dx design.md 1절). mine은 이 질문의 차례다
+   * 화면 코드가 읽은 것(인사 · 병원 숫자 · 처방별 상병 · 통계 · 정해 둔 글)의 답(specs/mediai-stats · specs/mediai-dx design.md 1절).
+   * question = 읽은 글, list = 병원 목록(못 읽었으면 null), mine = 이 질문의 차례
    */
-  async function answerHere(question: string, mine: number): Promise<Here | null> {
-    if (greets(question)) return { step: 'ask', text: ASK.hello(isAdmin) }
-    let list = await within(clinics.current, STUCK_MS)
-    if (list === null) list = await within(readClinics(), STUCK_MS)
-    const known = { today: todayInKorea(), hospitals: list === LATE ? [] : (list ?? []) }
-    const numbers = readNumbers(question, known)
-    // 병원 자료가 아니라 병원 목록 · 통계 탭이 없어도 답한다. 청구 탭이 가려진 계정은 읽지 않고 지금 길로 간다
-    const dx = numbers?.kind === 'ask' || dxHidden ? null : readDx(question)
-    if (dx) return dx.kind === 'say' ? { step: 'ask', text: dx.text } : dxFor(dx.word, mine)
-    const read = numbers?.kind === 'ask' ? numbers : (readStats(question, { ...known, isAdmin, why: numbers?.why ?? null }) ?? numbers)
-    if (read === null) return null
+  async function answerRead(read: HereRead, question: string, list: AskHospital[] | null, today: string, mine: number): Promise<Here> {
+    if (read.kind === 'hello') return { step: 'ask', text: ASK.hello(isAdmin) }
+    // AI가 돌려준 글을 읽지 못함: 병원 숫자를 읽지 않으므로 숫자 탭 · 병원 목록과 상관없이 '무엇을' 되묻는다(AC-13904.3)
+    if (read.kind === 'say' && read.text === ASK_WHAT) return { step: 'ask', text: read.text }
+    if (read.kind === 'dx') return dxFor(read.word, mine)
+    // 처방별 상병의 정해 둔 글은 병원 자료가 아니라 병원 목록 · 통계 탭이 없어도 답한다
+    if (read.kind === 'say' && !dxHidden && readDx(question)?.kind === 'say') return { step: 'ask', text: read.text }
     if (numbersHidden) return { step: 'ask', text: ASK.numbersHidden }
-    if (list === null || list === LATE) return NO_NUMBERS
-    if (read.kind === 'say') return { step: 'ask', text: read.text }
-    if (read.kind === 'stats') return statsFor(read, known.today, mine)
+    if (list === null) return NO_NUMBERS
+    if (read.kind === 'say') return { step: 'ask', text: read.text, choices: read.why === 'when' ? ASK.when : [] }
+    if (read.kind === 'stats') return statsFor(read.ask, today, mine)
     const rows = await within(
-      loadNumbers(read).catch(() => null),
+      loadNumbers(read.ask).catch(() => null),
       STUCK_MS,
     )
     if (rows === null || rows === LATE) return NO_NUMBERS
-    return { step: 'answer', text: tellNumbers(read, rows, known.today), found: ASK.numbersFrom }
+    return { step: 'answer', text: tellNumbers(read.ask, rows, today), found: ASK.numbersFrom }
+  }
+
+  /** 새 대화(AC-13901.3): 기다리던 질문을 거두고 대화를 비운다 */
+  function reset() {
+    turn.current += 1
+    stopWaiting()
+    memory.current = []
+    setTalks([])
+    setSelected(null)
   }
 
   async function ask(text: string, top: string | null) {
-    const question = text.trim()
-    if (!askable(question)) return
-    // 자주 묻는 것은 관리자가 넣은 제목이라 병원 전화번호가 있어도 묻는다
-    if (top === null && privacyProblem(question)) {
+    const said = text.trim()
+    if (!askable(said)) return
+    const before = memory.current.map((one) => one.turn)
+    const known: TurnKnown = { today: todayInKorea(), hospitals: [], isAdmin, dxHidden }
+    // 개인정보 · 셈 · 인사는 병원 목록을 기다리지 않고 정한다. 자주 묻는 것은 관리자가 넣은 제목이라 병원 전화번호가 있어도 그대로 묻는다
+    const quick = top === null ? planTurn(said, before, known) : null
+    if (quick?.go === 'private') {
       setPrivate(true)
       return
     }
-    if (waiting.current?.question === question) return
+    if (waiting.current?.question === said) return
     setPrivate(false)
     stopWaiting()
     const mine = ++turn.current
-    const now = { question, id: null as string | null }
+    const key = mine
+    const now = { question: said, id: null as string | null }
     waiting.current = now
-    const base: Talk = { question, top, step: 'wait', text: '', ahead: 0, id: null, paper: 'blank', found: null }
-    const show = (next: Partial<Talk>) => setTalk({ ...base, ...next })
+    const base: Talk = { key, question: said, top, step: 'wait', text: '', ahead: 0, id: null, paper: 'blank', found: null, heard: null, choices: [], calc: false, cites: [] }
+    // 답을 기다리던 앞 차례는 거둔 것으로 남는다(AC-13910.2)
+    setTalks((list) => [...list.map((one): Talk => (one.step === 'wait' ? { ...one, step: 'dropped' } : one)), base])
+    setSelected(key)
+    const show = (next: Partial<Talk>) => setTalks((list) => list.map((one) => (one.key === key ? { ...one, ...next } : one)))
+    const remember = (one: Turn) => {
+      if (mine !== turn.current && !memory.current.some((kept) => kept.key === key)) return // 새 대화 뒤에 늦게 온 것
+      memory.current = [...memory.current.filter((kept) => kept.key !== key), { key, turn: one }]
+    }
     /** 답 없이 끝남. 비어 있는 입력칸에 질문을 되돌려 다시 누를 수 있게 한다 */
     const fail = (reason: string) => {
       waiting.current = null
       show({ step: 'failed', text: reason })
-      if (top === null) setBoxText((typed) => (typed.trim() === '' ? question : typed))
+      if (top === null) setBoxText((typed) => (typed.trim() === '' ? said : typed))
     }
-    const clearBox = () => setBoxText((typed) => (typed.trim() === question ? '' : typed))
-    show({})
-
-    if (top === null) {
-      const told = await answerHere(question, mine)
+    const clearBox = () => setBoxText((typed) => (typed.trim() === said ? '' : typed))
+    /** 화면 코드가 읽은 것을 답한다. 알아들은 말 줄이 있으면 오타를 고친 줄은 빼고 이 줄 하나만 보인다 */
+    const tell = async (read: HereRead, heard: string | null, list: AskHospital[] | null) => {
+      const told = await answerRead(read, heard ?? said, list, known.today, mine)
       if (mine !== turn.current) return
-      if (told?.step === 'failed') return fail(told.text)
-      if (told) {
-        waiting.current = null
-        clearBox()
-        return show(told)
-      }
+      if (told.step === 'failed') return fail(told.text)
+      waiting.current = null
+      clearBox()
+      show({ ...told, heard, text: heard === null ? told.text : withoutTypo(told.text) })
     }
 
-    const sending = askQuestion(question, top !== null)
+    let plan: Plan | null = quick
+    let list: AskHospital[] | null = null
+    if (quick !== null && !(quick.go === 'calc' || (quick.go === 'here' && quick.read.kind === 'hello'))) {
+      list = await clinicList()
+      if (mine !== turn.current) return
+      plan = planTurn(said, before, { ...known, hospitals: list ?? [] })
+    }
+
+    if (plan?.go === 'calc') {
+      remember({ said, heard: null, frame: null })
+      waiting.current = null
+      clearBox()
+      return show({ step: 'answer', text: plan.text, calc: plan.text !== ZERO_DIVIDE })
+    }
+    if (plan?.go === 'here') {
+      remember({ said, heard: plan.heard, frame: plan.frame })
+      return tell(plan.read, plan.heard, list)
+    }
+
+    // AI 컴퓨터로. 코드가 이은 글(heard)은 그 글로 묻고, 앞 대화는 메뉴얼 · 가격 차례의 알아들은 질문뿐이다(AC-13904.1)
+    const question = plan?.go === 'server' ? plan.text : said
+    const codeHeard = plan?.go === 'server' ? plan.heard : null
+    remember({ said, heard: codeHeard, frame: plan?.go === 'server' ? plan.frame : frameOf(said) })
+    const sending = askQuestion(question, top !== null, plan?.go === 'server' ? plan.context : [])
     const sent = await within(
       sending.then(
         (value) => ({ value, error: null }),
@@ -288,11 +360,21 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
         if (seen.state === 'done' && seen.verdict) {
           waiting.current = null
           const { kind, answer, cites } = seen.verdict
-          if (kind === 'none') return show({ step: 'none', text: answer, id, paper: [] })
-          // route(숫자 질문으로 알아들음)는 TASK-8 전까지 되물음처럼 글만 보인다(specs/mediai-chat TASK-0)
-          if (kind === 'ask' || kind === 'route') return show({ step: 'ask', text: answer })
-          show({ step: kind, text: answer })
-          return showPapers(mine, cites)
+          // 숫자 질문으로 알아들음: 바꾼 질문을 화면 코드가 읽어 답한다(AC-13904.3)
+          if (kind === 'route') {
+            list ??= await clinicList()
+            if (mine !== turn.current) return
+            const routed = planRoute(answer, { ...known, hospitals: list ?? [] })
+            if (routed.go !== 'here') return
+            remember({ said, heard: routed.heard, frame: routed.frame })
+            return tell(routed.read, routed.heard, list)
+          }
+          const heard = codeHeard ?? (seen.verdict.heard ? seen.verdict.heard : null)
+          if (heard !== codeHeard) remember({ said, heard, frame: frameOf(heard ?? said) })
+          if (kind === 'none') return show({ step: 'none', text: answer, id, paper: [], heard })
+          if (kind === 'ask') return show({ step: 'ask', text: answer, heard })
+          show({ step: kind, text: answer, heard, cites, calc: kind === 'answer' && isCalc(answer) })
+          return showPapers(key, cites)
         }
         if (!seen.on) break
         show({ ahead: seen.ahead })
@@ -301,25 +383,34 @@ export function useAsk({ isAdmin, hospitalName }: Who, onPower: (on: boolean) =>
       if (mine !== turn.current) return
     }
 
-    // AI가 답할 수 없음: 거두고 글자로 찾는다
+    // AI가 답할 수 없음: 거두고 글자로 찾는다. 코드가 이은 글이 있으면 그 글로, 잇지 못한 이어 묻기면 다시 적어 달라고 한다(AC-13904.7)
     stopWaiting()
-    let list: Section[]
+    const off = plan === null ? { text: said } : whenOff(said, plan, before)
+    if ('lost' in off) return show({ step: 'ask', text: ASK.lost })
+    let found: Section[]
     try {
-      list = await sections(STALE_MS)
+      found = await sections(STALE_MS)
     } catch {
       if (mine === turn.current) fail(errorLine(null, 'E-MEDIAI-ASK'))
       return
     }
     if (mine !== turn.current) return
+    const looked = off.text
     // 짧은 가격 질문은 AI 없이도 코드가 읽고, 사정이 섞인 질문은 금액 없이 이름만 보인다. 글자로 찾은 원문에는 다른 항목의 금액이 섞여 있을 수 있다
-    if (asksPrice(question)) {
-      const book = list.map((section) => ({ ...section, vec: null }))
-      const { kind, answer, cites } = (isPlainAsk(question, book) ? priceAnswer(question, book) : null) ?? priceFallback(question, book)
-      return show({ step: kind === 'route' ? 'ask' : kind, text: answer, paper: kind === 'ask' || kind === 'route' ? 'blank' : papersOf(list, cites) })
+    if (asksPrice(looked)) {
+      const priced = found.map((section) => ({ ...section, vec: null }))
+      const { kind, answer, cites } = (isPlainAsk(looked, priced) ? priceAnswer(looked, priced) : null) ?? priceFallback(looked, priced)
+      return show({ step: kind === 'route' ? 'ask' : kind, text: answer, heard: codeHeard, paper: kind === 'ask' || kind === 'route' ? 'blank' : papersOf(found, cites) })
     }
-    const found = findByWords(question, list).map((section) => ({ id: section.id, quotes: [] }))
-    show({ step: 'off', paper: papersOf(list, found) })
+    const near = findByWords(looked, found).map((section) => ({ id: section.id, quotes: [] }))
+    show({ step: 'off', heard: codeHeard, paper: papersOf(found, near) })
   }
 
-  return { box, setBox, isPrivate, talk, ask, readPapers: () => showPapers(turn.current, cited.current) }
+  /** 그 차례의 원문을 다시 불러온다(원문 칸의 [다시 불러오기]) */
+  function readPapers(key: number) {
+    const talk = talks.find((one) => one.key === key)
+    if (talk) void showPapers(key, talk.cites)
+  }
+
+  return { box, setBox, isPrivate, talks, selected, select: setSelected, ask, reset, readPapers }
 }

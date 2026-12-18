@@ -13,6 +13,7 @@ import { AskView } from './AskView'
 import { createDxBook } from './dx/answer'
 import { createAnswer } from './stats/answer'
 import type { StatsAsk, Told } from './stats/types'
+import { ASK } from './texts'
 
 // 물어보기 화면(specs/mediai REQ-13005, design.md 7절 AskView · useAsk, 시안 docs/mockups/mediai/index.html ?s=ask·none·off).
 // 저장 함수와 시계는 가짜다. 메뉴얼 글과 질문은 모두 지어낸 것이다
@@ -50,6 +51,7 @@ const ANSWER: Verdict = { kind: 'answer', answer: '아니요. 5만 원을 넘으
 const NONE: Verdict = { kind: 'none', answer: '', cites: [] }
 
 const LOOKING = '답을 찾고 있어요.'
+const ASK_PAPER_BEFORE = '물어보면 여기에 메뉴얼 원문이 보여요.'
 const NOT_FOUND = '맞는 내용을 찾지 못했어요.'
 const FAILED = '물어보지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'
 const PRIVATE = '전화번호나 주민번호가 들어 있어요. 지우고 다시 물어봐 주세요.'
@@ -99,6 +101,11 @@ const paper = () => screen.getByRole('complementary', { name: '메뉴얼 원문'
 const papers = () => within(paper()).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
 const marks = () => Array.from(paper().querySelectorAll('mark')).map((m) => m.textContent)
 const button = (name: string) => screen.getByRole('button', { name })
+/** 대화 칸의 차례들과 마지막(가장 새) 차례 */
+const turns = () => Array.from(flow().querySelectorAll('section'))
+const last = () => turns().at(-1)!
+/** 언제 되묻기 아래 때 단추들의 글 */
+const CHIPS = '오늘어제이번 주지난주이번 달지난달'
 
 async function show(isAdmin = false, hidden: readonly ('/stats' | '/claim')[] = []) {
   const view = render(
@@ -139,7 +146,7 @@ describe('AC-13005.1: 세 칸', () => {
     expect(TOP.map(({ title }) => button(title).getAttribute('aria-pressed'))).toEqual(['false', 'false'])
     expect(box().placeholder).toBe('궁금한 것을 적어 주세요')
     expect(button('물어보기').getAttribute('type')).toBe('submit')
-    expect(screen.getByText('병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요. 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.')).toBeTruthy()
+    expect(screen.getByText('병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요. 답이 나오기까지 20초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.')).toBeTruthy()
     expect(within(paper()).getByText('물어보면 여기에 메뉴얼 원문이 보여요.')).toBeTruthy()
     expect(flow().textContent).toBe('')
     expect(sections).not.toHaveBeenCalled() // 원문은 처음 필요할 때 받는다
@@ -169,7 +176,7 @@ describe('AC-13005.2: 묻고 답 받기', () => {
   it('AC-13005.2: 1.5초마다 보다가 답이 오면 멈추고 질문 · 답 · 찾은 곳 · 원문(근거 문장만 칠함)을 보인다', async () => {
     await show()
     await put(`  ${Q}  `)
-    expect(send.mock.calls).toEqual([[Q, false]])
+    expect(send.mock.calls).toEqual([[Q, false, []]])
     expect(box().value).toBe('')
     expect(flow().textContent).toBe(`${Q}${LOOKING}`)
     expect(paper().textContent).toBe('메뉴얼 원문')
@@ -252,7 +259,7 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     await put('한 번 더 물어볼게요')
     expect(sections).toHaveBeenCalledTimes(3)
     expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
-    expect(flow().textContent).not.toContain('찾은 곳')
+    expect(last().textContent).not.toContain('찾은 곳')
   })
 
   it('AC-13005.2: 원문을 못 받으면 답은 그대로 두고 원문 칸에서 다시 받을 수 있다', async () => {
@@ -548,12 +555,12 @@ describe('AC-13005.6: 자주 묻는 것', () => {
     fireEvent.change(box(), { target: { value: '적던 글' } })
     fireEvent.click(button('진료 시간'))
     await flush()
-    expect(send).toHaveBeenCalledWith('진료 시간', true)
+    expect(send).toHaveBeenCalledWith('진료 시간', true, [])
     expect(button('진료 시간').getAttribute('aria-pressed')).toBe('true')
     expect(button('수납과 환불').getAttribute('aria-pressed')).toBe('false')
     expect(box().value).toBe('적던 글')
     await put(Q)
-    expect(send).toHaveBeenLastCalledWith(Q, false)
+    expect(send).toHaveBeenLastCalledWith(Q, false, ['진료 시간'])
     expect(button('진료 시간').getAttribute('aria-pressed')).toBe('false')
   })
 
@@ -563,13 +570,13 @@ describe('AC-13005.6: 자주 묻는 것', () => {
     await show()
     fireEvent.click(button(title))
     await flush()
-    expect(send).toHaveBeenCalledWith(title, true)
+    expect(send).toHaveBeenCalledWith(title, true, [])
     expect(screen.queryByText(PRIVATE)).toBeNull()
   })
 })
 
 describe('AC-13005.7: 새로 묻거나 떠나기', () => {
-  it('AC-13005.7: 기다리는 중 새로 물으면 앞 질문을 거두고 늦게 온 앞 답은 버린다', async () => {
+  it('AC-13005.7 · AC-13910.2: 기다리는 중 새로 물으면 앞 질문을 거두고 늦게 온 앞 답은 버리며, 앞 차례는 답을 받지 않았다고 남는다', async () => {
     const late = deferred<Mine | null>()
     mine.mockReturnValueOnce(late.promise)
     await show()
@@ -578,7 +585,7 @@ describe('AC-13005.7: 새로 묻거나 떠나기', () => {
     await put(Q_LUNCH)
     expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
     await act(async () => late.resolve(done(ANSWER)))
-    expect(flow().textContent).toBe(`${Q_LUNCH}${LOOKING}`)
+    expect(turns().map((turn) => turn.textContent)).toEqual([`${Q}답을 받지 않았어요`, `${Q_LUNCH}${LOOKING}`])
     await wait(1500)
     expect(mine).toHaveBeenLastCalledWith('q2')
   })
@@ -592,7 +599,7 @@ describe('AC-13005.7: 새로 묻거나 떠나기', () => {
     await put(Q_LUNCH)
     await act(async () => late.resolve({ id: 'q1', ahead: 0 }))
     expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
-    expect(flow().textContent).toBe(`${Q_LUNCH}${LOOKING}`)
+    expect(turns().map((turn) => turn.textContent)).toEqual([`${Q}답을 받지 않았어요`, `${Q_LUNCH}${LOOKING}`])
   })
 
   it('AC-13005.7: 탭을 떠나면 기다리던 질문을 거두고 더 보지 않는다', async () => {
@@ -638,14 +645,14 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     await put('물금 어제 환자 몇 명 왔어')
     await put('어제 재진 몇 명')
     expect(numbers.mock.calls).toEqual([[asked({ id: 'h-b', name: '물금바른의원', mine: false }, ['visits'])], [asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['returning'])]])
-    expect(flow().textContent).toBe(`어제 재진 몇 명하이튼튼의원 · 12월 12일 토요일\n재진 74건${WHERE}`)
+    expect(last().textContent).toBe(`어제 재진 몇 명하이튼튼의원 · 12월 12일 토요일\n재진 74건${WHERE}`)
     expect(clinics).toHaveBeenCalledTimes(1)
   })
 
   it('AC-13404.1: 정해 둔 글로 답할 때는 숫자를 읽지 않고 찾은 곳도 없다', async () => {
     await show()
     await put('환자 몇 명 왔어?')
-    expect(flow().textContent).toBe('환자 몇 명 왔어?언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
+    expect(flow().textContent).toBe(`환자 몇 명 왔어?언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?${CHIPS}`)
     await put('물금 어제 환자 몇 명 왔어')
     expect(flow().textContent).toContain('‘물금’은 아직 답하지 못해요.')
     expect(numbers).not.toHaveBeenCalled()
@@ -656,12 +663,12 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     await show(false, ['/stats'])
     for (const text of [Q_NEW, '환자 몇 명 왔어?']) {
       await put(text)
-      expect(flow().textContent).toBe(`${text}병원 숫자는 관리자만 물어볼 수 있어요.`)
+      expect(last().textContent).toBe(`${text}병원 숫자는 관리자만 물어볼 수 있어요.`)
     }
     expect(numbers).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
     await put(Q)
-    expect(send.mock.calls).toEqual([[Q, false]])
+    expect(send.mock.calls).toEqual([[Q, false, []]])
   })
 
   it('AC-14009.5: 체험판에서는 통계 탭을 꺼도 병원 숫자를 물으면 숫자로 답한다(관리자만 글 없음)', async () => {
@@ -740,7 +747,7 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     expect(numbers).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
     await put(Q)
-    expect(send.mock.calls).toEqual([[Q, false]]) // 메뉴얼은 병원 목록 없이도 묻는다
+    expect(send.mock.calls).toEqual([[Q, false, []]]) // 메뉴얼은 병원 목록 없이도 묻는다
   })
 
   it('AC-13404.4: 숫자 질문이 아닌 글과 자주 묻는 것은 지금처럼 AI 컴퓨터로 가고, 개인정보 모양은 먼저 막는다', async () => {
@@ -750,8 +757,8 @@ describe('AC-13404: 병원 숫자 묻기', () => {
     fireEvent.click(button(Q_NEW))
     await flush()
     expect(send.mock.calls).toEqual([
-      ['토요일 환자 몇 명까지 받아요', false],
-      [Q_NEW, true],
+      ['토요일 환자 몇 명까지 받아요', false, []],
+      [Q_NEW, true, []],
     ])
     await put('010-0000-0000 어제 신환 몇 명')
     expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
@@ -830,14 +837,14 @@ describe('AC-13505: 통계 89개와 인사', () => {
     expect(create).not.toHaveBeenCalled()
     answer.mockResolvedValue({ text: '‘충격’은 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.', found: null })
     await putStats(Q_WEEK)
-    expect(flow().textContent).toBe(`${Q_WEEK}‘충격’은 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`)
+    expect(last().textContent).toBe(`${Q_WEEK}‘충격’은 이 병원 통계에 없어요. 처방이나 원장님 이름이면 통계 탭에 적힌 이름으로 다시 물어봐 주세요.`)
     quiet()
   })
 
   it('AC-13502.2: 날짜 없는 누적 신환은 숫자나 AI를 부르지 않고 기간을 되묻는다', async () => {
     await show(true)
     await putStats('누적 신환 몇 명')
-    expect(flow().textContent).toBe('누적 신환 몇 명언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?')
+    expect(flow().textContent).toBe(`누적 신환 몇 명언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?${CHIPS}`)
     expect(flow().textContent).not.toContain('찾은 곳')
     expect(paper().textContent).toBe('메뉴얼 원문')
     for (const call of [create, answer, numbers]) expect(call).not.toHaveBeenCalled()
@@ -850,7 +857,7 @@ describe('AC-13505: 통계 89개와 인사', () => {
     expect(flow().textContent).toBe(`${Q_NEW}하이튼튼의원 · 12월 12일 토요일\n신환 9명${WHERE}`)
     for (const text of ['환자 몇 명 왔어?', '매출 얼마야']) {
       await putStats(text)
-      expect(flow().textContent).toBe(`${text}언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?`)
+      expect(last().textContent).toBe(`${text}언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?${CHIPS}`)
     }
     expect(create).not.toHaveBeenCalled()
     quiet()
@@ -865,7 +872,15 @@ describe('AC-13505: 통계 89개와 인사', () => {
       fireEvent.click(button(title))
       await flush()
     }
-    expect(send.mock.calls).toEqual([...manual.map((text) => [text, false]), [Q_WEEK, true], ['안녕하세요', true]])
+    // 앞 메뉴얼 · 가격 차례가 최근 것부터 앞 대화로 간다(AC-13904.1). 자주 묻는 것은 그 제목만 묻는다
+    expect(send.mock.calls).toEqual([
+      ['도수 얼마예요', false, []],
+      ['예약 취소하면 어떻게 해요', false, ['도수 얼마예요']],
+      ['신환 접수 방법', false, ['예약 취소하면 어떻게 해요', '도수 얼마예요']],
+      [Q, false, ['신환 접수 방법', '예약 취소하면 어떻게 해요', '도수 얼마예요']],
+      [Q_WEEK, true, []],
+      ['안녕하세요', true, []],
+    ])
     expect(create).not.toHaveBeenCalled()
     expect(numbers).not.toHaveBeenCalled()
   })
@@ -927,7 +942,7 @@ describe('AC-13505: 통계 89개와 인사', () => {
     ])
     quiet()
     await putStats('독감 주사 얼마')
-    expect(send.mock.calls).toEqual([['독감 주사 얼마', false]])
+    expect(send.mock.calls).toEqual([['독감 주사 얼마', false, []]])
   })
 
   it.each([
@@ -999,11 +1014,11 @@ describe('AC-13505: 통계 89개와 인사', () => {
     expect(flow().textContent).toContain('안녕하세요. 이렇게 물어보세요.')
     quiet()
     await put(Q)
-    expect(send.mock.calls).toEqual([[Q, false]])
+    expect(send.mock.calls).toEqual([[Q, false, []]])
   })
 
   it('AC-13505.3: 질문 칸 아래 글은 관리자면 통계 본보기가 들고 원장 계정은 지금 글 그대로다', async () => {
-    const REST = ' 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.'
+    const REST = ' 답이 나오기까지 20초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.'
     await show(true)
     expect(screen.getByText(`병원 숫자는 ‘어제 신환 몇 명’, ‘지난달 요일별 매출’처럼 물어보세요.${REST}`)).toBeTruthy()
     cleanup()
@@ -1058,7 +1073,7 @@ describe('AC-13604: 처방별 상병 묻기', () => {
     await putDx('S83이면 어떤 처방 넣어')
     expect(flow().textContent).toBe('S83이면 어떤 처방 넣어상병을 보고 처방을 권해 드리지는 않아요. 처방 이름으로 물으면 있어야 할 상병을 알려 드려요. 예: 도수치료 상병 뭐 있어야 해')
     await putDx('상병 뭐 있어야 해')
-    expect(flow().textContent).toBe('상병 뭐 있어야 해어느 처방인지 함께 적어 주세요. 예: 도수치료 상병 뭐 있어야 해')
+    expect(last().textContent).toBe('상병 뭐 있어야 해어느 처방인지 함께 적어 주세요. 예: 도수치료 상병 뭐 있어야 해')
     expect(create).not.toHaveBeenCalled()
     quiet()
   })
@@ -1101,7 +1116,14 @@ describe('AC-13604: 처방별 상병 묻기', () => {
     for (const text of manual) await putDx(text)
     fireEvent.click(button(Q_TPI))
     await flush()
-    expect(send.mock.calls).toEqual([...manual.map((text) => [text, false]), [Q_TPI, true]])
+    expect(send.mock.calls).toEqual([
+      ['상병 코드 어떻게 입력해', false, []],
+      ['진단서 얼마야', false, ['상병 코드 어떻게 입력해']],
+      ['도수치료 얼마야', false, ['진단서 얼마야', '상병 코드 어떻게 입력해']],
+      ['주상병이 뭐야', false, ['도수치료 얼마야', '진단서 얼마야', '상병 코드 어떻게 입력해']],
+      [Q, false, ['주상병이 뭐야', '도수치료 얼마야', '진단서 얼마야']],
+      [Q_TPI, true, []],
+    ])
     await putDx(`010-0000-0000 ${Q_TPI}`)
     expect(screen.getByRole('alert').textContent).toBe(PRIVATE)
     expect(create).not.toHaveBeenCalled()
@@ -1110,7 +1132,7 @@ describe('AC-13604: 처방별 상병 묻기', () => {
   it.each([Q_TPI, 'S83이면 어떤 처방 넣어', '도수치료 상병 알려줘', 'MM131 상병'])('AC-13604.2: 청구 탭이 가려진 계정이면 지금처럼 메뉴얼로 간다(%s)', async (text) => {
     await show(false, ['/claim'])
     await putDx(text)
-    expect(send.mock.calls).toEqual([[text, false]])
+    expect(send.mock.calls).toEqual([[text, false, []]])
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -1141,7 +1163,7 @@ describe('AC-13604: 처방별 상병 묻기', () => {
     expect(box().value).toBe(Q_TPI)
     await wait(100_000)
     await putDx(Q_TPI)
-    expect(flow().textContent).toBe(`${Q_TPI}${TPI}${FROM}`)
+    expect(last().textContent).toBe(`${Q_TPI}${TPI}${FROM}`)
     expect(create).toHaveBeenCalledTimes(times)
     quiet()
   })
@@ -1179,7 +1201,250 @@ describe('AC-13604: 처방별 상병 묻기', () => {
     book.find.mockResolvedValue('관절 MRI 글')
     await putDx('관절 MRI 상병은')
     await act(async () => late.resolve(TPI))
-    expect(flow().textContent).toBe(`관절 MRI 상병은관절 MRI 글${FROM}`)
+    expect(turns().map((turn) => turn.textContent)).toEqual([`${Q_TPI}답을 받지 않았어요`, `관절 MRI 상병은관절 MRI 글${FROM}`])
     expect(book.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('specs/mediai-chat: 대화', () => {
+  // 오늘은 2026-12-13 일요일, 어제는 12월 12일 토요일. 숫자 · 메뉴얼 글은 지어낸 것이다
+  const PAPERS: Section = { ...DOC, id: 'c1', title: '진단서와 소견서 발급', body: '진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다. 소견서는 1만 원이다.' }
+  const LINE = '진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.'
+  const CALC = `2만 원 + 1천 원 × 2 = 22,000원\n메뉴얼 문장: “${LINE}”\n계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.`
+  const HOURS: Verdict = { kind: 'answer', answer: '평일은 오후 6시 30분까지예요.', cites: [{ id: 's2', quotes: ['평일은 오전 9시부터 오후 6시 30분까지다.'] }] }
+  const NEW_TALK = '새 대화'
+  const heardLine = (turn: HTMLElement) => Array.from(turn.querySelectorAll('p')).find((p) => p.textContent?.endsWith('보고 답했어요.'))?.textContent ?? null
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-13T03:00:00Z'))
+  })
+
+  it('AC-13901.1: 이어서 셋을 물으면 질문과 답이 차례로 쌓이고 맨 아래로 내려가 있다', async () => {
+    await show(true)
+    Object.defineProperty(flow(), 'scrollHeight', { configurable: true, value: 900 })
+    await put(Q_NEW)
+    await put('재진은?')
+    mine.mockResolvedValue(done(ANSWER))
+    await put(Q)
+    expect(turns().map((turn) => turn.querySelector('p')!.textContent)).toEqual([Q_NEW, '재진은?', Q])
+    expect(turns()[0]!.textContent).toBe(`${Q_NEW}하이튼튼의원 · 12월 12일 토요일\n신환 9명${WHERE}`)
+    expect(last().textContent).toContain(ANSWER.answer)
+    expect(flow().scrollTop).toBe(900)
+  })
+
+  it('AC-13902.1 · AC-13902.3 · AC-13906.2: 짧은 이어 묻기는 앞 질문에 이어 코드가 답하고 알아들은 말 줄을 보인다(보내지 않음)', async () => {
+    await show(true)
+    await put(Q_NEW)
+    expect(heardLine(last())).toBeNull()
+    await put('재진은?')
+    expect(numbers.mock.calls.at(-1)).toEqual([asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['returning'])])
+    expect(last().textContent).toBe(`재진은?하이튼튼의원 · 12월 12일 토요일\n재진 74건‘어제 재진’으로 보고 답했어요.${WHERE}`)
+    await put('물금은?')
+    expect(numbers.mock.calls.at(-1)).toEqual([asked({ id: 'h-b', name: '물금바른의원', mine: false }, ['returning'])])
+    expect(heardLine(last())).toBe('‘물금 어제 재진’으로 보고 답했어요.')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('AC-13903.2 · AC-13906.2: 초성 때(ㅇㅈ 신환)도 알아들은 말 줄이 있다', async () => {
+    await show(true)
+    await put('ㅇㅈ 신환')
+    expect(numbers.mock.calls).toEqual([[asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['new'])]])
+    expect(heardLine(last())).toBe('‘어제 신환’으로 보고 답했어요.')
+  })
+
+  it('AC-13906.2: 오타를 고친 줄이 함께 있으면 알아들은 말 줄 하나만 보인다', async () => {
+    await show(true)
+    await put('어제 신한 몇 명')
+    expect(last().textContent).toContain('신환 9명\n‘신한’을 ‘신환’으로 보고 답했어요.')
+    await put('그저께는?')
+    expect(Array.from(last().querySelectorAll('p')).map((p) => p.textContent).filter((text) => text?.includes('보고 답했어요'))).toEqual(['‘그저께 신한 몇 명’으로 보고 답했어요.'])
+    expect(last().textContent).not.toContain('‘신한’을')
+  })
+
+  it('AC-13907.2 · AC-13907.3 · AC-13902.7: 언제 되묻기 아래 때 단추가 있고, 누르면 그 말을 친 것과 같이 앞 질문에 넣어 답한다', async () => {
+    await show(true)
+    await put('신환 몇 명 왔어')
+    const chips = within(last()).getAllByRole('button').map((chip) => chip.textContent)
+    expect(chips).toEqual(['오늘', '어제', '이번 주', '지난주', '이번 달', '지난달'])
+    expect(numbers).not.toHaveBeenCalled()
+    fireEvent.click(within(last()).getByRole('button', { name: '어제' }))
+    await flush()
+    expect(turns().map((turn) => turn.querySelector('p')!.textContent)).toEqual(['신환 몇 명 왔어', '어제'])
+    expect(last().textContent).toBe(`어제하이튼튼의원 · 12월 12일 토요일\n신환 9명‘어제 신환 몇 명 왔어’로 보고 답했어요.${WHERE}`)
+    // 단추는 마지막 차례의 되묻기에만 있다
+    expect(within(turns()[0]!).queryAllByRole('button')).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('AC-13901.3: [새 대화]는 대화가 있을 때만 있고, 누르면 대화가 비고 다음 질문은 앞 대화 없이 읽는다', async () => {
+    await show(true)
+    expect(screen.queryByRole('button', { name: NEW_TALK })).toBeNull()
+    await put(Q_NEW)
+    mine.mockResolvedValue(done(ANSWER))
+    await put(Q)
+    fireEvent.click(button(NEW_TALK))
+    await flush()
+    expect(turns()).toEqual([])
+    expect(screen.queryByRole('button', { name: NEW_TALK })).toBeNull()
+    expect(paper().textContent).toContain(ASK_PAPER_BEFORE)
+    // 앞 대화가 없으니 `재진은?`은 앞 숫자 질문에 잇지 않고 친 글 그대로 앞 대화 없이 보낸다
+    await put('재진은?')
+    expect(numbers).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls.at(-1)).toEqual(['재진은?', false, []])
+  })
+
+  it('AC-13901.3: 기다리는 중 [새 대화]를 누르면 질문을 거두고 늦은 답은 버린다', async () => {
+    const late = deferred<Mine | null>()
+    mine.mockReturnValueOnce(late.promise)
+    await show()
+    await put(Q)
+    fireEvent.click(button(NEW_TALK))
+    await flush()
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    await act(async () => late.resolve(done(ANSWER)))
+    expect(flow().textContent).toBe('')
+  })
+
+  it('AC-13904.1: 메뉴얼 차례 뒤 짧은 글은 앞 질문을 앞 대화로 함께 보낸다', async () => {
+    mine.mockResolvedValue(done(ANSWER))
+    await show()
+    await put(Q)
+    await put('카드면?')
+    expect(send.mock.calls).toEqual([
+      [Q, false, []],
+      ['카드면?', false, [Q]],
+    ])
+  })
+
+  it('AC-13902.6 · AC-13910.3: 가격 뒤 다른 항목 이름은 코드가 이은 질문을 앞 대화 없이 보내고, 없음이면 남기기는 알아들은 질문을 남긴다', async () => {
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '진단서는 2만 원이에요.', cites: [{ id: 'c1', quotes: [LINE] }] }))
+    sections.mockResolvedValue([PAPERS, ...SECTIONS])
+    await show()
+    await put('진단서 얼마예요')
+    send.mockResolvedValue({ id: 'q2', ahead: 0 })
+    mine.mockResolvedValue(done(NONE))
+    await put('영문 진단서는?')
+    expect(send.mock.calls.at(-1)).toEqual(['영문 진단서 얼마', false, []])
+    expect(heardLine(last())).toBe('‘영문 진단서 얼마’로 보고 답했어요.')
+    fireEvent.click(button('담당자에게 남기기'))
+    await flush()
+    expect(vi.mocked(leaveQuestion).mock.calls).toEqual([['q2', '영문 진단서 얼마']])
+  })
+
+  it('AC-13906.2 · AC-13910.3: AI 컴퓨터가 바꿔 알아들은 질문은 알아들은 말 줄을 보이고 남기기도 그 글이다', async () => {
+    mine.mockResolvedValue(done({ ...NONE, heard: 'MRI 예약 잡는 방법' }))
+    await show()
+    await put('엠알아이 예약 어케')
+    expect(heardLine(last())).toBe('‘MRI 예약 잡는 방법’으로 보고 답했어요.')
+    fireEvent.click(button('담당자에게 남기기'))
+    await flush()
+    expect(vi.mocked(leaveQuestion).mock.calls).toEqual([['q1', 'MRI 예약 잡는 방법']])
+  })
+
+  it('AC-13904.3 · AC-13906.1: AI 컴퓨터가 숫자 질문으로 돌려주면 화면 코드가 읽어 답하고 알아들은 말과 찾은 곳을 보인다', async () => {
+    mine.mockResolvedValue(done({ kind: 'route', answer: '어제 신환 몇 명', cites: [], heard: '어제 신환 몇 명' }))
+    await show(true)
+    await put('어저께 첫 방문 손님')
+    expect(numbers.mock.calls).toEqual([[asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['new'])]])
+    expect(last().textContent).toBe(`어저께 첫 방문 손님하이튼튼의원 · 12월 12일 토요일\n신환 9명‘어제 신환 몇 명’으로 보고 답했어요.${WHERE}`)
+    // 돌려준 질문에 이어 물을 수 있다
+    await put('재진은?')
+    expect(numbers.mock.calls.at(-1)).toEqual([asked({ id: 'h-a', name: '하이튼튼의원', mine: true }, ['returning'])])
+  })
+
+  it('AC-13901.1: 찾은 곳 · 근거 줄이 늦게 붙어도 맨 아래로 내려가 있다', async () => {
+    const later = deferred<typeof SECTIONS>()
+    sections.mockReturnValue(later.promise)
+    mine.mockResolvedValue(done(ANSWER))
+    await show(true)
+    Object.defineProperty(flow(), 'scrollHeight', { configurable: true, value: 900 })
+    await put(Q)
+    expect(flow().scrollTop).toBe(900)
+    Object.defineProperty(flow(), 'scrollHeight', { configurable: true, value: 1300 })
+    await act(async () => later.resolve(SECTIONS))
+    expect(last().textContent).toContain('근거')
+    expect(flow().scrollTop).toBe(1300)
+  })
+
+  it('AC-13904.3: 숫자 탭이 가려진 계정도 돌려준 글을 읽지 못하면 무엇을 물었는지 되묻는다', async () => {
+    mine.mockResolvedValue(done({ kind: 'route', answer: '바람이 분다', cites: [], heard: '바람이 분다' }))
+    await show(false, ['/stats'])
+    await put('그거 뭐였지')
+    expect(last().textContent).toBe('그거 뭐였지무엇을 물으셨는지 조금 더 적어 주세요. 예: 진단서 얼마예요?')
+  })
+
+  it('AC-13906.2: 알아들은 말 줄의 조사는 받침을 따르고, 한글이 아닌 끝 글자에는 시안처럼 로를 붙인다', () => {
+    expect(ASK.heard('진단서 얼마')).toBe('‘진단서 얼마’로 보고 답했어요.')
+    expect(ASK.heard('어제 신환')).toBe('‘어제 신환’으로 보고 답했어요.')
+    expect(ASK.heard('지난달 매출')).toBe('‘지난달 매출’로 보고 답했어요.')
+    expect(ASK.heard('초음파 CT')).toBe('‘초음파 CT’로 보고 답했어요.')
+    expect(ASK.heard('도수 40분 x2')).toBe('‘도수 40분 x2’로 보고 답했어요.')
+  })
+
+  it('AC-13904.3: 돌려준 글을 읽지 못하면 무엇을 물었는지 되묻는다', async () => {
+    mine.mockResolvedValue(done({ kind: 'route', answer: '바람이 분다', cites: [], heard: '바람이 분다' }))
+    await show(true)
+    await put('그거 뭐였지')
+    expect(last().textContent).toBe('그거 뭐였지무엇을 물으셨는지 조금 더 적어 주세요. 예: 진단서 얼마예요?')
+    expect(numbers).not.toHaveBeenCalled()
+  })
+
+  it('AC-13905.1 · AC-13910.1: 셈만 있는 글은 보내지 않고 식 = 값을 굵게 보인다', async () => {
+    await show()
+    await put('3만5천원 곱하기 12')
+    expect(send).not.toHaveBeenCalled()
+    expect(last().textContent).toBe('3만5천원 곱하기 123만5천원 × 12 = 420,000원')
+    const line = within(last()).getByText('3만5천원 × 12 = 420,000원')
+    expect(line.className).toContain('font-semibold')
+    await put('5만 ÷ 0')
+    expect(last().textContent).toBe('5만 ÷ 00으로 나누는 셈은 하지 않아요.')
+  })
+
+  it('AC-13906.1 · AC-13910.1: 계산 답은 식 · 메뉴얼 문장 · 안내 줄과 찾은 곳을 보이고 근거 줄을 겹쳐 보이지 않는다', async () => {
+    mine.mockResolvedValue(done({ kind: 'answer', answer: CALC, cites: [{ id: 'c1', quotes: [LINE] }] }))
+    sections.mockResolvedValue([PAPERS, ...SECTIONS])
+    await show()
+    await put('진단서 3장 떼면 얼마')
+    expect(last().textContent).toBe(`진단서 3장 떼면 얼마${CALC.replace(/\n/g, '')}찾은 곳 데스크 업무 메뉴얼.hwp > 진단서와 소견서 발급`)
+    expect(within(last()).getByText('2만 원 + 1천 원 × 2 = 22,000원').className).toContain('font-semibold')
+    expect(within(last()).getByText('계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.').className).toContain('text-muted')
+    expect(marks()).toEqual([LINE])
+  })
+
+  it('AC-13906.3: 앞 답의 찾은 곳을 누르면 원문 칸이 그 답의 근거로 바뀐다', async () => {
+    mine.mockResolvedValue(done(ANSWER))
+    await show()
+    await put(Q)
+    send.mockResolvedValue({ id: 'q2', ahead: 0 })
+    mine.mockResolvedValue(done(HOURS))
+    await put('평일은 몇 시까지 해요?')
+    expect(papers()).toEqual(['진료 시간'])
+    const first = within(turns()[0]!).getByRole('button', { name: '데스크 업무 메뉴얼.hwp > 수납과 환불' })
+    const second = within(last()).getByRole('button', { name: '데스크 업무 메뉴얼.hwp > 진료 시간' })
+    expect([first, second].map((one) => one.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    fireEvent.click(first)
+    expect(papers()).toEqual(['수납과 환불'])
+    expect(marks()).toEqual(['5만 원이 넘으면 실장 확인을 받고 한다.'])
+    expect([first, second].map((one) => one.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+  })
+
+  it('AC-13904.7: AI 컴퓨터가 꺼져 있고 잇지 못한 이어 묻기면 다시 적어 달라고 한다', async () => {
+    mine.mockResolvedValue(done(ANSWER))
+    await show()
+    await put(Q)
+    send.mockResolvedValue({ id: 'q2', ahead: 0 })
+    mine.mockResolvedValue(waiting(0, false))
+    await put('카드면?')
+    expect(last().textContent).toBe('카드면?앞 질문에 이어서 물으신 말을 알아듣지 못했어요. 한 문장으로 다시 적어 주세요.')
+  })
+
+  it('AC-13901.4: 쌓인 대화는 저장소에 쓰지 않는다', async () => {
+    const put1 = vi.spyOn(Storage.prototype, 'setItem')
+    mine.mockResolvedValue(done(ANSWER))
+    await show(true)
+    await put(Q_NEW)
+    await put(Q)
+    expect(put1).not.toHaveBeenCalled()
+    put1.mockRestore()
   })
 })
