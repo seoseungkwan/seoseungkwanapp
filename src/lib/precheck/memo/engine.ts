@@ -347,12 +347,16 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     names.some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?![A-Z0-9가-힣])[ \\t]+(?:${SIDE_WORD}[ \\t]+)?(?:[CTLS][ \\t]*)?\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*(?:[ \\t]*(?:levels?|레벨))?${LEVEL_NOTATION_SUFFIX}`, 'i').test(text(value)))
   const hasNumericProcedure = (value: unknown) => procedureNames().some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?=$|[^A-Z0-9가-힣])`, 'i').test(text(value)))
 
+  /** 레벨 · 좌우를 이름 앞에 적은 레벨 시술(`Rt L5 SNRB`, memo-code-text AC-16402.1). 레벨은 C · T · L · S 글자로 시작한다 */
+  const hasLevelsBefore = (value: unknown, names: string[]) =>
+    names.some((name) => compiled(`(^|[^A-Z0-9가-힣])(?:${SIDE_WORD}[ \\t]+)?[CTLS][ \\t]*\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*[ \\t]+(?:${SIDE_WORD}[ \\t]+)?${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').test(text(value)))
+
   function filterByRx(value: string, names: Set<string>): string {
     const filtered = filterByRxOriginal(value, names)
     if (filtered) return filtered
     const prescribed = new Set([...names].map((name) => text(name).toUpperCase()))
     const levelNames = procedureNames(true).filter((name) => prescribed.has(name.toUpperCase()))
-    return hasNamedLevels(value, levelNames) ? value : filtered
+    return hasNamedLevels(value, levelNames) || hasLevelsBefore(value, levelNames) ? value : filtered
   }
 
   function lineKind(value: string, hint: string | null): string {
@@ -699,7 +703,24 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   const mainTpl = (p: unknown, qmap: QuantityMap | null | undefined) =>
     (isCentralProc(p, qmap) ? TPL.mainCentral : isPeripheralProc(p, qmap) ? TPL.mainPeripheral : TPL.main) ?? TPL.main
+  /** 이번 진료에 처방한 시술 코드(procPool과 같은 길이되 모든 코드로 넓히지 않는다) */
+  function prescribedProcs(qmap: QuantityMap | null | undefined): string[] {
+    if (!qmap) return []
+    if (qmap.__nmSideRows && qmap.__nmSideRows.length) return qmap.__nmSideRows.map((r) => r.code)
+    return Object.keys(CODEMAP).filter((c) => CODEMAP[c] && Object.hasOwn(qmap, String(CODEMAP[c].n || '').trim().toUpperCase()))
+  }
+  /** 시술 코드의 코드별 메모 문구(memo-code-text AC-16401.2·4): 처방한 시술 코드 가운데 문구가 있고 메모 이름이 시술 글에 든 코드의 문구 */
+  function codeMemoFrame(p: unknown, qmap: QuantityMap | null | undefined): string | undefined {
+    const up = String(p || '').toUpperCase()
+    for (const code of prescribedProcs(qmap)) {
+      const row = hasCode(code) ? CODEMAP[code] : null
+      if (row && row.k === 'proc' && text(row.memo).trim() && procNamed(row.n, up)) return text(row.memo)
+    }
+    return undefined
+  }
   function tplForProc(p: unknown, rg: string | null | undefined, qmap: QuantityMap | null | undefined): string | undefined {
+    const own = codeMemoFrame(p, qmap)
+    if (own !== undefined) return own
     const upperP = String(p || '').toUpperCase()
     const byP = TPL.byProc || {}
     for (const [, row] of entries) {
@@ -1666,19 +1687,28 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
    */
   function joinSameFrame(lines: ProcText[], rg: string | null | undefined, qmap: QuantityMap | null | undefined): (ProcText & { parts?: string[] })[] {
     if (TPL.joinSameFrame !== true) return lines
-    const out: (ProcText & { parts?: string[]; frame?: string })[] = []
+    const out: (ProcText & { parts?: string[] })[] = []
+    const frames: (string | undefined)[] = []
     for (const line of lines) {
       const frame = line.cartilage || line.fill?.length ? undefined : tplForProc(line.t, rg, qmap)
-      const worded = frame !== undefined && /\{시술\}/.test(frame) && frame.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
+      const usable = frame !== undefined && joinableFrame(frame) ? frame : undefined
       const last = out[out.length - 1]
-      if (worded && last && last.frame === frame) {
+      if (usable !== undefined && last && frames[frames.length - 1] === usable) {
         last.parts = [...(last.parts ?? [last.t]), line.t]
         last.t = last.parts.join(', ')
         continue
       }
-      out.push({ ...line, ...(worded ? { frame } : {}) })
+      out.push({ ...line })
+      frames.push(usable)
     }
-    return out.map(({ frame: _frame, ...line }) => line)
+    return out
+  }
+  /** 묶을 수 있는 틀: {시술}이 있고, 시술마다 값이 다른 칸이 없고, 켠 고정 멘트를 글로 바꾸면 {시술} 말고 글이 남는다(memo-periph AC-16302.2) */
+  function joinableFrame(frame: string): boolean {
+    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명)\}/.test(frame)) return false
+    let rest = frame
+    for (const phrase of fixedPhrases()) rest = rest.split(`{${phrase.token}}`).join(phrase.on ? phrase.text : '')
+    return rest.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
   }
 
   /** 원본 compose(규칙 단계 CL은 늘 0이다: 상세 모드는 옮기지 않는다) */
@@ -1798,6 +1828,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return [...cartilageLine(v, false).map((line) => procLine(line, IA_TAGS, true)), ...araEtcLine(v).map((line) => procLine(line, IA_TAGS))]
   }
 
+  /** 차트 시술 줄(연골주사 · 처방만인 묶음 제외)에 메모 이름 name이 있는가 */
+  function chartNamed(v: MemoVisit, name: unknown): boolean {
+    const has = (m: MemoParts): boolean => (m.sub ? m.sub.some(has) : !m.rxOnly && (m.procList || []).some((t) => procNamed(name, String(t).toUpperCase())))
+    return (v.memos || []).some(has)
+  }
+
   function noteLines(v: MemoVisit): string[] {
     const araVisit = iaKind(v) === 'ara'
     const seen = new Set<string>()
@@ -1808,12 +1844,14 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const C = upper(code)
       if (araVisit && C === 'KK090') return
       if (o.k === 'proc' && (v.rxAdd || []).some((a) => upper(a.code) === C)) return
+      // 차트 시술 줄이 이 코드 문구를 틀로 썼으면 따로 줄을 내지 않는다(memo-code-text AC-16401.2)
+      if (o.k === 'proc' && chartNamed(v, o.n)) return
       const needSite = /\{부위\}/.test(o.memo)
       const needFx = /\{골절\}/.test(o.memo)
       const site = needSite ? pickSites(v, { code: C, words: C === 'C8140010' ? ASPIRATION_WORD : null, prefer: null, dx: null, only: null, finger: false, bare: o.k === 'proc' && stripsSiteSide(o.n, v.rxQty, code, false) }, qty) : null
       // 부위(또는 빈칸)가 둘 이상인 줄이면 수량은 부위 수라 양측 근거가 아니다: 수량 both를 붙이지 않는다(AC-9319.3·AC-9319.7)
       const manySites = !!site?.many
-      const noteVars = { 좌우: qty === 1.5 && !manySites ? 'both' : '', 투여량: qty || '', 코드: C, 표기: o.n || '', 부위: site ? site.text : '', 골절: needFx ? fxOf(v.items || []) : '' }
+      const noteVars = { 좌우: qty === 1.5 && !manySites ? 'both' : '', 투여량: qty || '', 코드: C, 표기: o.n || '', 부위: site ? site.text : '', 골절: needFx ? fxOf(v.items || []) : '', ...(o.k === 'proc' ? { 시술: o.n || '' } : {}) }
       const line = o.k === 'proc' ? renderQuantityProcedure(o.n, o.memo, noteVars, v.rxQty, fill, code, false, manySites) : fill(o.memo, noteVars)
       if (!line || seen.has(line)) return
       if (araVisit && /\bIA\b/i.test(line)) return
