@@ -281,6 +281,51 @@ describe('AC-011.1 visitDxView: 진료 한 건의 보기 모양', () => {
   })
 })
 
+describe('배제상병만 있는 처방 · 진료(claim-dx-suggest REQ-16103)', () => {
+  it('AC-16103.1: 규칙 상병이 배제상병에만 있으면 visitDxView 상병 확인에 그 처방이 ruledOut과 함께 더해진다(원본 dxIssues는 그대로)', () => {
+    const visit = visitOf([rx('A49', HA)], [dx('M545', true), dx('M1700', 'x')])
+    const ctx = ctxOf({ trend: A49_TREND, visits: [visit] })
+    expect(dxIssues(visit, ctx)).toEqual([])
+    expect(needsCheck(visit, ctx)).toBe(false)
+    const view = visitDxView(visit, ctx)
+    expect(view.issues.map((issue) => [issue.code, issue.gosi, issue.ruledOut])).toEqual([['A49', true, ['M1700']]])
+    expect(view.issues[0].rec.map((row) => row.dx)).toContain('M17')
+    expect(view.needsCheck).toBe(true)
+    // 연결표(직접 추가) 처방도 같다
+    const linked = visitOf([rx('B1', '가상약')], [dx('M545', true), dx('K219', 'x'), dx('J00', 'x')])
+    const view2 = visitDxView(linked, ctxOf({ links: [['B1', 'K21', '역류', 0, 's']], visits: [linked] }))
+    expect(view2.issues.map((issue) => [issue.code, issue.ruledOut])).toEqual([['B1', ['K219']]])
+    // 주 · 부상병에 있으면 그대로 통과하고, 원래 걸린 처방은 두 번 넣지 않는다
+    const ok = visitOf([rx('A49', HA)], [dx('M1700', false), dx('M1701', 'x')])
+    expect(visitDxView(ok, ctxOf({ trend: A49_TREND, visits: [ok] })).issues).toEqual([])
+    const already = visitOf([rx('A49', HA)], [dx('K219', true), dx('J00', 'x')])
+    const view3 = visitDxView(already, ctxOf({ trend: A49_TREND, visits: [already] }))
+    expect(view3.issues.map((issue) => [issue.code, issue.ruledOut])).toEqual([['A49', undefined]])
+  })
+
+  it('AC-16103.2: 상병이 모두 배제상병이고 급여 처방이 있으면 onlyRuledOut · needsCheck다', () => {
+    const visit = visitOf([rx('NONE99', '없는 처방')], [dx('M545', 'x')])
+    const view = visitDxView(visit, ctxOf({ visits: [visit] }))
+    expect(view.onlyRuledOut).toBe(true)
+    expect(view.missingDx).toBe(false)
+    expect(view.needsCheck).toBe(true)
+    const unpaid = visitOf([rx('NONE99', '없는 처방', false)], [dx('M545', 'x')])
+    expect(visitDxView(unpaid, ctxOf({ visits: [unpaid] })).onlyRuledOut).toBeUndefined()
+    const memo = visitOf([rx('NONE99', '없는 처방', false)], [dx('M545', 'x')])
+    expect(visitDxView(memo, ctxOf({ visits: [memo], hasMemo: () => true })).onlyRuledOut).toBe(true)
+    const mixed = visitOf([rx('NONE99', '없는 처방')], [dx('M545', true), dx('M546', 'x')])
+    expect(visitDxView(mixed, ctxOf({ visits: [mixed] })).onlyRuledOut).toBeUndefined()
+    expect(visitDxView(visit, ctxOf({ visits: [visit], hasDx: false })).onlyRuledOut).toBeUndefined()
+  })
+
+  it('AC-16103.4: 같은 처방 코드가 이름을 달리해 두 줄이면 규칙이 있는 줄로 본다(원본 dxIssues와 같음)', () => {
+    const twice = visitOf([rx('Z99', '없는 처방'), rx('Z99', HA)], [dx('M545', true), dx('M1700', 'x')])
+    const ctx = ctxOf({ visits: [twice] })
+    expect(dxIssues(visitOf([rx('Z99', '없는 처방'), rx('Z99', HA)], [dx('M545', true)]), ctx).map((issue) => issue.code)).toEqual(['Z99'])
+    expect(visitDxView(twice, ctx).issues.map((issue) => [issue.code, issue.ruledOut])).toEqual([['Z99', ['M1700']]])
+  })
+})
+
 describe('AC-10203.4 상병 연결표의 느낌표 처방 코드', () => {
   it('AC-10203.4: 처방코드 !아클펜 줄을 받고(표 전체를 거절하지 않음), # 든 코드·21자 코드는 지금처럼 거절한다', () => {
     expect(readDxLinks([['!아클펜', 'M5456', '요추 통증', 0, 's'], ['G6604', 'S6350', '', 0, 't']])).toEqual([

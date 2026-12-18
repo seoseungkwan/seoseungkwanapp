@@ -293,7 +293,7 @@ function withOwnDx(view: VisitDxView, need: NeedResult): VisitDxView {
   const added = need.issues.get(view.visitKey) ?? []
   if (!covered && !added.length) return view
   const issues = [...view.issues.filter((issue) => !covered?.has(issue.code)), ...added]
-  return { ...view, issues, needsCheck: view.missingDx || issues.length > 0 }
+  return { ...view, issues, needsCheck: view.missingDx || view.onlyRuledOut === true || issues.length > 0 }
 }
 
 /** 켜진 규칙 수. 엔진과 같은 판단이다: off가 on보다 앞서고 어디에도 없으면 규칙표 기본값 */

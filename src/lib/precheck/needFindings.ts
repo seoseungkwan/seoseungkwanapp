@@ -1,11 +1,12 @@
 import type { CheckGroup, ClaimMonth, DxIssue, DxLink, Finding, Grade, RuleDef, Tables } from '@/types/precheck'
 import type { SamDx } from '@/types/sam'
 import { readDxLinks, type DxRule } from './dx/recommend'
+import { suggestDx } from './dx/suggest'
 import { ownVisit, preferredCode, rxLabel, type OwnRule } from './ownDx'
 import type { ResultRow } from './rules/engine'
 import { createRun, type RoleMap } from './rules/run'
 import type { Target } from './rules/types'
-import { needMessage, needTitle, samNeeds, type NeedMiss } from './sam/needs'
+import { dxName, hasSubCodes, needMessage, needTitle, samNeeds, type NeedMiss } from './sam/needs'
 
 // 비트 진료에 처방마다 있어야 할 상병 표를 댄다(specs/claim-need-dx) [환자 자료 구역]. 표와 판단은 SAM점검의 needs.ts 그대로다.
 // 급여기준(규칙표의 상병 규칙)은 규칙 엔진이 이미 봐서 거기 걸린 처방은 빼고, 설정 '상병 연결표'의 직접 추가 줄에 맞는 처방도 뺀다.
@@ -73,10 +74,14 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
   for (const visit of month.visits) {
     const context = run.contextOf(visit)
     for (const line of context.lines) if (line.name) for (const code of [line.code, line.edi]) if (code && !rxNames.has(code)) rxNames.set(code, line.name)
-    const dx: SamDx[] = (context.dx ?? []).map((item) => ({ code: item.code, pos: POS[item.pos] }))
+    const dx: SamDx[] = (context.dx ?? []).map((item) => ({ code: item.code, pos: POS[item.pos], name: item.name }))
+    // 경고 글의 이름과 넣을 상병(specs/claim-dx-suggest): 이 진료의 비트 상병 이름 → 약 상병표 이름표. 기록은 12개월 상병 추세다
+    const bitNames = new Map(dx.flatMap((item) => (item.name ? [[item.code, item.name] as const] : [])))
+    const nameOf = (code: string) => bitNames.get(code) ?? dxName(code)
+    const suggest = (rx: string[], need: string[]) => suggestDx(rx, need, month.dxTrend, nameOf, hasSubCodes)
     // 급여기준 상병 규칙이 본 줄(대상)은 뺀다. 걸린 글의 코드는 읽지 않는다: 비트 코드는 모양이 제각각이다
     const targets = ruled.get(visit.key) ?? []
-    const mine = ownVisit(visit.key, context.lines, dx, own)
+    const mine = ownVisit(visit.key, context.lines, dx, own, { nameOf, suggest })
     if (mine.covered.size) covered.set(visit.key, mine.covered)
     if (mine.issues.length) issues.set(visit.key, mine.issues)
     const added: Finding[] = []
@@ -92,7 +97,13 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
       const hit = context.lines.filter((line) => line.benefit && run.matchTarget(line, target))
       const open = hit.filter((line) => !mine.covered.has(line.code))
       if (hit.length && !open.length) changed.set(finding, null)
-      else if (open.length) changed.set(finding, { ...finding, dxNeed: { codes: [...new Set(open.map(preferredCode))], dx: prefixesOf(rule), name: rxLabel(open.map((line) => line.name)) } }) // 아직 규칙이 없는 처방만 싣는다: [필요 상병 추가]의 처음 처방이다
+      // 아직 규칙이 없는 처방만 싣는다: [필요 상병 추가]의 처음 처방이다
+      else if (open.length)
+        changed.set(finding, {
+          ...finding,
+          dxNeed: { codes: [...new Set(open.map(preferredCode))], dx: prefixesOf(rule), name: rxLabel(open.map((line) => line.name)) },
+          dxPicks: suggest([...new Set(open.map((line) => line.code))], prefixesOf(rule)),
+        })
     }
 
     const misses = new Map<string, NeedMiss & { codes: Set<string>; keys: Set<string>; names: string[] }>()
@@ -112,7 +123,10 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
       continue
     }
 
-    const now = dx.filter((item) => item.pos !== '배제').map((item) => item.code)
+    const now = dx
+      .filter((item) => item.pos !== '배제')
+      .map((item) => `${item.code} ${nameOf(item.code)}`.trim())
+      .join(', ')
     findings.set(visit.key, [
       ...added,
       ...[...misses.values()].map(({ need, sure, site, ruledOut, codes, keys, names }): Finding => {
@@ -127,9 +141,9 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
           if (grade === '알림') group.grade = grade
         }
         const detail = [
-          `처방 ${[...codes].join('·')}`,
+          `처방 ${[...codes].join('·')}${rxLabel(names) ? ` ${rxLabel(names)}` : ''}`,
           site,
-          `지금 상병 ${now.join(' · ')}`,
+          `지금 상병 ${now}`,
           sure || !site ? '' : '부위를 알 수 없는 상병이 섞여 있어요',
           ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : '',
           `있어야 할 상병 ${need.dx.map((item) => `${item.code} ${item.name}`.trim()).join(', ')}`,
@@ -142,6 +156,7 @@ export function needFindings(month: ClaimMonth, tables: Tables, rows: readonly R
           detail: detail.filter(Boolean).join(' · '),
           basis,
           dxNeed: { codes: [...keys], dx: need.dx.map((item) => item.code), name: rxLabel(names) },
+          dxPicks: suggest([...codes], need.dx.map((item) => item.code)),
         }
       }),
     ])

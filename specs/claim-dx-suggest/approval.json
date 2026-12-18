@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "feature": "claim-dx-suggest",
+  "approved_at": "2026-12-18T05:28:59Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6a297c3a607aecbfdb96a6083f04a63b45fcbdca050c840e484fc7b44e5e7e18",
+  "scope": [
+    "src/components/claim/rows/**",
+    "src/components/claim/rows/FindingRows.test.tsx",
+    "src/lib/demo/packs/claim/**",
+    "src/lib/precheck/dx/recommend.test.ts",
+    "src/lib/precheck/dx/recommend.ts",
+    "src/lib/precheck/dx/suggest.test.ts",
+    "src/lib/precheck/dx/suggest.ts",
+    "src/lib/precheck/needFindings.test.ts",
+    "src/lib/precheck/needFindings.ts",
+    "src/lib/precheck/ownDx.test.ts",
+    "src/lib/precheck/ownDx.ts",
+    "src/lib/precheck/sam/needs.ts",
+    "src/types/precheck.ts",
+    "src/types/sam.ts",
+    "src/workers/precheck/jobs.test.ts",
+    "src/workers/precheck/jobs.ts"
+  ]
+}

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
 
@@ -766,7 +766,7 @@ const LANDING_TSX = [
     .filter((name) => name.endsWith('.tsx') && !/\.test\.tsx$/.test(name))
     .map((name) => join(DIR, name)),
   join(ROOT, 'src/app/page.tsx'),
-].map((path) => ({ name: relative(ROOT, path), body: readFileSync(path, 'utf8') }))
+].map((path) => ({ name: relative(ROOT, path).split(sep).join('/'), body: readFileSync(path, 'utf8') })) // 윈도우 경로 구분 글자도 / 로 맞춘다(AC-16001.4)
 const codeOf = (tsx: string) =>
   tsx
     .replace(/\/\*[\s\S]*?\*\//g, '')

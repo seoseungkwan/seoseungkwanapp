@@ -185,23 +185,59 @@ export function dxIssues(visit: Visit, ctx: DxContext): DxIssue[] {
   for (const item of visit.rx) {
     const code = up(item.code)
     if (!code || seen.has(code) || !item.benefit) continue
-    const need = rulesFor(code, item.name, ctx)
-    if (!need.length) continue
+    const issue = issueFor(code, item.name, have, ctx)
+    if (issue === undefined) continue
     seen.add(code)
-    const gosi = need.some((r) => r.src === 'gosi')
-    if (have.some((c) => need.some((r) => covers(c, r.dx) || (r.src !== 'gosi' && group(c, r.dx))))) continue
-    const rec = recommendDx(code, item.name, ctx).list.filter((r) => !(r.t && r.t.common && !r.src.length))
-    if (!gosi && have.some((c) => rec.some((r) => group(c, r.dx)))) continue
-    out.push({
-      code,
-      name: text(item.name),
-      gosi,
-      record: need.every((r) => r.src === 'record'),
-      rec: rec.filter((r) => !have.some((c) => covers(c, r.dx))).slice(0, TOP),
-    })
+    if (issue) out.push(issue)
   }
   return out
 }
+
+/** 한 처방의 상병 확인(dxIssues의 판단): 규칙이 없으면 undefined, 통과면 null, 아니면 경고 줄. have = 셀 상병 코드(대문자) */
+function issueFor(code: string, name: string, have: readonly string[], ctx: DxContext): DxIssue | null | undefined {
+  const need = rulesFor(code, name, ctx)
+  if (!need.length) return undefined
+  const gosi = need.some((r) => r.src === 'gosi')
+  if (have.some((c) => need.some((r) => covers(c, r.dx) || (r.src !== 'gosi' && group(c, r.dx))))) return null
+  const rec = recommendDx(code, name, ctx).list.filter((r) => !(r.t && r.t.common && !r.src.length))
+  if (!gosi && have.some((c) => rec.some((r) => group(c, r.dx)))) return null
+  return {
+    code,
+    name: text(name),
+    gosi,
+    record: need.every((r) => r.src === 'record'),
+    rec: rec.filter((r) => !have.some((c) => covers(c, r.dx))).slice(0, TOP),
+  }
+}
+
+/**
+ * 배제상병으로만 통과한 처방(claim-dx-suggest AC-16103.1). 원본 dxIssues는 주 · 부 · 배제 어디든 세어 골든 그대로 두고,
+ * 보기 모양(visitDxView)만 주 · 부상병으로 다시 봐서 새로 걸리는 처방을 그 처방을 통과시킨 배제상병 코드와 함께 더한다
+ */
+export function ruledOutIssues(visit: Visit, ctx: DxContext): DxIssue[] {
+  if (!ctx.hasDx) return []
+  const all = visit.dx.map((item) => up(item.c))
+  const used = visit.dx.filter((item) => item.m !== 'x').map((item) => up(item.c))
+  const ruled = visit.dx.filter((item) => item.m === 'x').map((item) => up(item.c))
+  if (!ruled.length) return []
+  const out: DxIssue[] = []
+  const seen = new Set<string>()
+  for (const item of visit.rx) {
+    const code = up(item.code)
+    if (!code || seen.has(code) || !item.benefit) continue
+    const before = issueFor(code, item.name, all, ctx)
+    if (before === undefined) continue // 규칙이 없는 줄. 같은 코드의 다른 이름 줄을 볼 수 있게 seen에 넣지 않는다(dxIssues와 같음, AC-16103.4)
+    seen.add(code)
+    if (before !== null) continue // 원래도 걸린 처방
+    const issue = issueFor(code, item.name, used, ctx)
+    if (issue) out.push({ ...issue, ruledOut: ruled.filter((c) => issueFor(code, item.name, [c], ctx) === null) })
+  }
+  return out
+}
+
+/** 상병 자료가 있는데 진료의 상병이 모두 배제상병이고 시술(메모) · 급여 처방이 있다(claim-dx-suggest AC-16103.2) */
+export const onlyRuledOut = (visit: Visit, ctx: DxContext): boolean =>
+  ctx.hasDx && visit.dx.length > 0 && visit.dx.every((item) => item.m === 'x') && (ctx.hasMemo(visit) || visit.rx.some((item) => item.benefit))
 
 /** 상병 자료가 있는데 시술(메모)·급여 처방 진료에 상병이 없다 */
 export function missingDx(visit: Visit, ctx: DxContext): boolean {
@@ -217,8 +253,10 @@ export function needsCheck(visit: Visit, ctx: DxContext): boolean {
 
 /** 진료 하나의 추천 상병·상병 확인. 처방마다(같은 코드는 한 번) 추천을 싣고, 추천이 없는 처방은 뺀다 */
 export function visitDxView(visit: Visit, ctx: DxContext): VisitDxView {
-  const issues = dxIssues(visit, ctx)
+  // 배제상병으로만 통과한 처방 · 상병이 모두 배제인 진료도 [확인필요]다(claim-dx-suggest REQ-16103)
+  const issues = [...dxIssues(visit, ctx), ...ruledOutIssues(visit, ctx)]
   const missing = missingDx(visit, ctx)
+  const ruledOnly = onlyRuledOut(visit, ctx)
   const recommendations: VisitDxView['recommendations'] = []
   const seen = new Set<string>()
   for (const item of visit.rx) {
@@ -228,5 +266,5 @@ export function visitDxView(visit: Visit, ctx: DxContext): VisitDxView {
     const rec = recommendDx(code, item.name, ctx)
     if (rec.list.length) recommendations.push({ code, name: text(item.name), ...rec })
   }
-  return { visitKey: visit.key, missingDx: missing, needsCheck: missing || issues.length > 0, issues, recommendations }
+  return { visitKey: visit.key, missingDx: missing, needsCheck: missing || ruledOnly || issues.length > 0, issues, recommendations, ...(ruledOnly ? { onlyRuledOut: true as const } : {}) }
 }
