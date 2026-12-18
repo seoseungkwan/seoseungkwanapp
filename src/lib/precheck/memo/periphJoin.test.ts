@@ -89,7 +89,7 @@ describe('REQ-16302 같은 틀 시술은 한 문장으로', () => {
       p.TPL.joinSameFrame = true
     })
     expect(off.split('\n')).toHaveLength(2)
-    expect(on).toBe('◈Lt sono 가이드하에 shoulder SSNB, both sono 가이드하에 SNB 시행함')
+    expect(on).toBe('◈Lt sono 가이드하에 SSNB, both sono 가이드하에 SNB 시행함')
   })
 
   it('AC-16302.3: 참거짓만 받고 바뀜 목록 이름은 같은 틀 시술 한 문장으로', () => {

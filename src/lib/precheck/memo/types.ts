@@ -40,6 +40,10 @@ export type PhraseTemplates = {
   splitEach?: boolean
   /** 같은 틀 시술은 한 문장으로(memo-periph REQ-16302). 없으면 거짓(시술마다 문장) */
   joinSameFrame?: boolean
+  /** {시술}에 넣을 것(memo-code-text REQ-16406): 없거나 auto는 좌우 · 레벨 칸이 함께 있을 때만 메모 이름, name은 늘 메모 이름, line은 늘 차트 줄 그대로 */
+  procToken?: 'auto' | 'name' | 'line'
+  /** 화면의 자동 채움 단추 가운데 숨긴 것(REQ-16407). 메모 글에는 쓰지 않는다 */
+  hiddenTokens?: string[]
   mark?: string
   fixedPhrases?: { token: string; text: string; on?: boolean }[]
   siteNames?: Record<string, string>

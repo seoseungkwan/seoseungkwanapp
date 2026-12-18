@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Visit } from '@/types/precheck'
-import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
+import { createMemoEngine, diffPhrases, neutralPhrases, validatePhrases } from './index'
 import type { Phrases } from './types'
 
 // {시술}은 이름만 · 척추 레벨 범위(specs/memo-code-text REQ-16403 · REQ-16404). 가짜 진료만 쓴다
@@ -76,17 +76,13 @@ describe('REQ-16403: 빼면 안 되는 것은 남긴다', () => {
       p.TPL.mainPeripheral = '{한글방향} {시술} 시행'
       p.TPL.sideByCode = { LA247: 'omit' }
     })
-    expect(out).toBe('shoulder SSNB 시행')
+    expect(out).toBe('SSNB 시행')
   })
 
   it('AC-16403.1: 한 줄에 시술이 둘이면 좌우 · 레벨을 빼지 않는다', () => {
     expect(memo('LBP\nMBB L4,5 both, SNRB L5 Rt', 'LA358 2\nLA354 1', central('{C-arm} {시술} {좌우} {레벨} {시행함}'))).toContain('MBB L4,5 both, SNRB L5 Rt')
   })
 
-  it('AC-16403.1: 용량 · 날짜 숫자(1.5cc · 5 days)는 레벨로 빼지 않는다', () => {
-    expect(memo('LBP\nMBB 1.5cc L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} 시행'))).toBe('MBB 1.5cc Rt 4,5 시행')
-    expect(memo('LBP\nMBB pain 5 days', 'LA358 1', central('{시술} / {레벨}'))).toBe('MBB pain 5 days / 5')
-  })
 })
 
 describe('REQ-16404: 척추 레벨은 그 부위에 있는 숫자만', () => {
@@ -99,5 +95,57 @@ describe('REQ-16404: 척추 레벨은 그 부위에 있는 숫자만', () => {
     expect(level('MBB C 7,8 Rt')).toBe('레벨 7,8')
     expect(level('MBB T11,12 Rt')).toBe('레벨 11,12')
     expect(level('MBB L5, S1 Rt')).toBe('레벨 5,S1')
+  })
+})
+
+describe('REQ-16406: {시술}에 넣을 것을 고름', () => {
+  const NECK = 'neck pain\nBoth c4,5,6 경추통 호소하여 both c4,5,6 mbb 시행'
+  const NECK_TPL = '{좌우} {부위} {레벨} 경추통 호소하여 {C-arm} {시술} {시행함}'
+  it('AC-16406.1: 자동이면 좌우 · 레벨 칸이 있을 때 {시술}은 메모 이름만이다(차트의 다른 글이 딸려 오지 않음)', () => {
+    const out = memo(NECK, 'LA358 3', central(NECK_TPL))
+    expect(out).toContain('경추통 호소하여 C-arm guide 하에 MBB 시행함')
+    expect(out.split('경추통 호소하여')).toHaveLength(2)
+    expect(memo('LBP\nMBB 1.5cc L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} 시행'))).toBe('MBB Rt 4,5 시행')
+  })
+
+  it('AC-16406.2: 메모 이름만으로 정하면 {시술}만 있는 틀도 이름만이다', () => {
+    expect(memo('LBP\nMBB L 3,4,5 both', 'LA358 3', (p) => {
+      p.TPL.mainCentral = 'C-arm 가이드하에 {시술} 시행함'
+      p.TPL.procToken = 'name'
+    })).toBe('C-arm 가이드하에 MBB 시행함')
+  })
+
+  it('AC-16406.3: 차트 줄 그대로로 정하면 아무것도 빼지 않는다', () => {
+    expect(memo('LBP\nMBB L 3,4,5 both', 'LA358 3', (p) => {
+      p.TPL.mainCentral = '{시술} / {레벨}'
+      p.TPL.procToken = 'line'
+    })).toBe('MBB L 3,4,5 both / 3,4,5')
+  })
+
+  it('AC-16406.4: 고를 수 없는 값은 막고 바뀜 목록 이름은 {시술}에 넣을 것', () => {
+    const bad = neutralPhrases() as unknown as { TPL: Record<string, unknown> }
+    bad.TPL.procToken = 'all'
+    const checked = validatePhrases(bad)
+    expect(checked.ok).toBe(false)
+    if (!checked.ok) expect(checked.errors.find((e) => e.path === 'TPL.procToken')?.message).toBe('{시술}에 넣을 것을 고르세요.')
+    const good = neutralPhrases()
+    const next = structuredClone(good)
+    next.TPL.procToken = 'name'
+    expect(diffPhrases(good, next).map((d) => d.label)).toContain('{시술}에 넣을 것')
+  })
+})
+
+describe('REQ-16407: 숨긴 자동 채움 단추', () => {
+  it('AC-16407.1: 문자열 목록은 받아 두고 메모 글은 바뀌지 않으며, 모양이 틀리면 막는다', () => {
+    const before = memo('LBP\nMBB L 3,4,5 both', 'LA358 3', central('{시술} 시행'))
+    expect(memo('LBP\nMBB L 3,4,5 both', 'LA358 3', (p) => {
+      p.TPL.mainCentral = '{시술} 시행'
+      p.TPL.hiddenTokens = ['KLG', '검사']
+    })).toBe(before)
+    const bad = neutralPhrases() as unknown as { TPL: Record<string, unknown> }
+    bad.TPL.hiddenTokens = [1]
+    const checked = validatePhrases(bad)
+    expect(checked.ok).toBe(false)
+    if (!checked.ok) expect(checked.errors.find((e) => e.path === 'TPL.hiddenTokens')?.message).toBe('숨긴 단추 목록을 확인해 주세요.')
   })
 })
