@@ -83,9 +83,9 @@ function tokens(path: string, data: Rec): string[] {
   const extra = /^CODEMAP\..+\.cartilageMemo$/.test(path)
     ? ['회차', '코드']
     : /^CODEMAP\..+\.memo$/.test(path)
-      ? ['투여량', '코드', '표기', '골절']
+      ? ['투여량', '코드', '표기', '골절', '회차']
       : templateKeys.includes(key) || /^(byRegion|byProc)\./.test(key)
-        ? [...(Object.hasOwn(FIELD_TOKENS, key) ? FIELD_TOKENS[key] : []), ...(procedureTemplate(key) ? ['코드', '처방명'] : [])]
+        ? [...(Object.hasOwn(FIELD_TOKENS, key) ? FIELD_TOKENS[key] : []), ...(procedureTemplate(key) ? ['코드', '처방명', '회차'] : [])]
         : null
   return extra ? [...new Set([...baseTokens, ...extra, ...fixedTokens(data)])] : []
 }

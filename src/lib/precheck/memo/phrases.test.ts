@@ -226,7 +226,8 @@ describe('AC-3008.1 allowedTokens: 칸마다 쓸 수 있는 {항목}은 검사�
   it('AC-3008.1: 칸마다 더 쓰는 항목이 다르다', () => {
     const our = ourClinicPhrases()
     expect(allowedTokens('TPL.ara', our)).toContain('회차')
-    expect(allowedTokens('TPL.main', our)).not.toContain('회차')
+    // 시술 문구에도 {회차}가 있다(memo-code-text AC-16408.1)
+    expect(allowedTokens('TPL.main', our)).toContain('회차')
     expect(allowedTokens('TPL.iaEtc', our)).toEqual(expect.arrayContaining(['투여량', '코드', '처방명']))
     expect(allowedTokens('CODEMAP.KK090.memo', our)).toEqual(expect.arrayContaining(['투여량', '코드', '표기', '골절']))
     expect(allowedTokens('TPL.sentence', our)).toContain('시술목록')
