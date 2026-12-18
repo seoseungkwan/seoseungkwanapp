@@ -12,6 +12,6 @@
 ## TASK-2: 청구 탭 단추 · 창
 - REQ: REQ-16203
 - AC: AC-16203.1, AC-16203.2, AC-16203.3, AC-16203.4, AC-16203.5, AC-16203.6
-- Files: src/components/claim/memoFile/**, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/ClaimScreen.tsx, docs/mockups/claim-memo-file/**
-- Tests: src/components/claim/memoFile/MemoFileBar.test.tsx
+- Files: src/components/claim/memoFile/**, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, docs/mockups/claim-memo-file/**
+- Tests: src/components/claim/memoFile/MemoFileBar.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/ClaimScreen.test.tsx
 - TDD: required

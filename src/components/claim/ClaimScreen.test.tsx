@@ -1165,6 +1165,29 @@ describe('AC-013.6 설정이 바뀌었을 때', () => {
     expect(checks[1].check).toBeGreaterThan(checks[0].check)
   })
 
+  it('AC-16203.5: 메모 설정 파일을 저장해 settingsTick이 오르면 달을 다시 받지 않고 새 설정으로 다시 점검한다', async () => {
+    const worker = fakeWorker()
+    const link = bridge()
+    const { channel, rerender } = await toResult(worker, link)
+    const streamed = link.stream.mock.calls.length
+    db.rules = [{ rule_id: 'IJ-05', enabled: false, grade: null, updated_at: '2026-10-28T00:00:00+00:00' }]
+    rerender(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} settingsTick={1} />)
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(link.stream.mock.calls.length).toBe(streamed)
+    expect(worker.of('loadStart')).toHaveLength(1)
+    expect(worker.of('check')[1].settings?.rules.off).toEqual(['IJ-05'])
+  })
+
+  it('AC-16203.5: 불러온 청구가 없으면 settingsTick이 올라도 점검하지 않는다', async () => {
+    const worker = fakeWorker()
+    const link = bridge()
+    const { channel, rerender } = show(worker, link)
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    rerender(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} settingsTick={1} />)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(worker.of('check')).toHaveLength(0)
+  })
+
   it('AC-013.6: 다시 읽기가 실패하면 띠를 띄우지 않는다', async () => {
     await toResult()
     db.failSettings = true

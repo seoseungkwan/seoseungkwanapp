@@ -123,6 +123,18 @@ describe('MemoFileBar', () => {
     expect(onSaved).not.toHaveBeenCalled()
   })
 
+  it('AC-16203.6: 저장된 줄이 망가졌으면 미리 보기 없이 설정 오류, 다음 파일이 읽히면 오류가 걷힌다', async () => {
+    mocks.read.mockResolvedValue({ phrases: { TPL: 3 }, dxLinks: [] })
+    render(<MemoFileBar onSaved={vi.fn()} />)
+    pick(JSON.stringify(changed()))
+    expect(await screen.findByText(/E-SETTINGS-FAILED/)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    mocks.read.mockResolvedValue({ phrases: NOW(), dxLinks: [] })
+    pick(JSON.stringify(changed()))
+    await screen.findByRole('dialog', { name: '메모 설정 파일 확인' })
+    expect(screen.queryByText(/E-SETTINGS-FAILED/)).toBeNull()
+  })
+
   it('AC-16202.1: [지금 설정 받기]는 지금 설정을 감싼 파일로 받는다', async () => {
     render(<MemoFileBar onSaved={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '지금 설정 받기' }))

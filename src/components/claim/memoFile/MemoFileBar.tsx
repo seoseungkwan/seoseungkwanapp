@@ -24,11 +24,13 @@ const OK_BAND = 'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-
 const NOTE = 'rounded-control bg-canvas px-3 py-2.5 text-small text-ink-2'
 const WARN_NOTE = 'rounded-control bg-warning-soft px-3 py-2.5 text-small text-ink-2'
 
-/** 지금 저장된 병원 문구. 줄이 없거나 틀렸으면 새 병원 시작값 */
+/** 지금 저장된 병원 문구. 줄이 없으면 새 병원 시작값, 줄이 있는데 검사에 걸리면(망가진 줄) 던진다: 그 위에 쓰면 학습 쪽이 사라진다(설정 › 병원 문구와 같음) */
 async function currentSettings(): Promise<{ phrases: Phrases; dxLinks: unknown[] }> {
   const now = await readHospitalSettings(supabaseBrowser())
-  const checked = validatePhrases(now?.phrases)
-  return { phrases: checked.ok ? checked.value : neutralPhrases(), dxLinks: now ? (now.dxLinks as unknown[]) : [] }
+  if (!now) return { phrases: neutralPhrases(), dxLinks: [] }
+  const checked = validatePhrases(now.phrases)
+  if (!checked.ok) throw new Error('E-SETTINGS-FAILED')
+  return { phrases: checked.value, dxLinks: now.dxLinks as unknown[] }
 }
 
 export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
@@ -66,6 +68,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
     if (input.current) input.current.value = '' // 같은 파일을 다시 골라도 바뀜이 일어나게
     if (!file) return
     setSaved(null)
+    setDownloadFailed(false)
     const text = file.size > MEMO_FILE_MAX ? ' '.repeat(MEMO_FILE_MAX + 1) : await file.text()
     const read = readMemoFile(text)
     if (!read.ok) {
@@ -91,8 +94,9 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
       const sb = supabaseBrowser()
       // 그때 다시 읽은 값 위에 얹는다: 그사이 다른 PC가 학습한 것 · 상병 연결표를 덮지 않게
       const now = await readHospitalSettings(sb)
-      const latest = validatePhrases(now?.phrases)
-      const before = latest.ok ? latest.value : neutralPhrases()
+      const latest = now ? validatePhrases(now.phrases) : null
+      if (latest && !latest.ok) throw new Error('E-SETTINGS-FAILED') // 그사이 줄이 망가졌다: 그 위에 쓰지 않는다
+      const before = latest ? latest.value : neutralPhrases()
       const merged = validatePhrases(keepLearning(open.phrases, before))
       if (!merged.ok) throw new Error('invalid')
       if (viewing) await adminSavePhrases(sb, merged.value, { before })
