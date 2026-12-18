@@ -309,7 +309,7 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
     expect(screen.getByText('환자에게 실제로 있는 상병만 비트에 넣으세요. 앱이 비트에 넣지는 않아요.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'K219 복사' }))
     expect(writeText).toHaveBeenCalledWith('K219')
-    expect(screen.getByRole('button', { name: 'K219 복사' }).textContent).toBe('복사됨')
+    expect(screen.getByRole('button', { name: 'K219 복사됨' }).textContent).toBe('복사됨')
     expect(screen.queryByRole('alert')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'K30 복사' }))
     expect(screen.getByRole('alert').textContent).toBe('복사하지 못했어요. 코드를 직접 적어 주세요.')
@@ -356,6 +356,26 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
     render(<VisitDetail visit={visit({ dx, dxNow: [{ c: 'M545', n: '허리 통증', m: 'x', s: '', d: '', t: '' }] })} titles={TITLES} hasDx />)
     expect(screen.getByText('이 진료에 배제상병만 있어요. 주상병 · 부상병이 없어요.')).toBeTruthy()
     expect(screen.queryByText('이 환자는 처방과 상병이 맞아요.')).toBeNull()
+  })
+
+  it('AC-16103.4: 환자 목록 추천 상병 칸: 배제상병으로만 걸린 수 · 상병 없음 수 · 모두 배제상병', () => {
+    const base = visit().dx
+    const issue = base.issues[0]
+    const both = { ...base, issues: [issue, { ...issue, code: 'MM010', ruledOut: ['M1710'] }] }
+    const ruledOnly = { ...base, issues: [{ ...issue, ruledOut: ['M1710'] }] }
+    const allRuled = { ...base, issues: [], onlyRuledOut: true as const }
+    render(
+      <table>
+        <tbody>
+          <VisitRows visits={[visit({ dx: both }), visit({ key: 'v2', dx: ruledOnly }), visit({ key: 'v3', dx: allRuled })]} selected={null} onSelect={vi.fn()} />
+        </tbody>
+      </table>,
+    )
+    const cell = (i: number) => within(screen.getAllByRole('row')[i]).getAllByRole('cell')[4]
+    expect(cell(0).textContent).toBe('상병 없음 1배제상병만 1')
+    expect(cell(1).textContent).toBe('배제상병만 1')
+    expect(within(cell(1)).getByText('배제상병만 1').getAttribute('class')).toContain(ds.chip.negative)
+    expect(cell(2).textContent).toBe('배제상병만')
   })
 
   it('AC-16103.3: 규칙 없이 추천만 있는 처방에 맞는 상병이 배제상병뿐이면 지금 상병은 배제상병, 결과는 배제상병만이다', () => {

@@ -317,6 +317,13 @@ describe('배제상병만 있는 처방 · 진료(claim-dx-suggest REQ-16103)', 
     expect(visitDxView(mixed, ctxOf({ visits: [mixed] })).onlyRuledOut).toBeUndefined()
     expect(visitDxView(visit, ctxOf({ visits: [visit], hasDx: false })).onlyRuledOut).toBeUndefined()
   })
+
+  it('AC-16103.4: 같은 처방 코드가 이름을 달리해 두 줄이면 규칙이 있는 줄로 본다(원본 dxIssues와 같음)', () => {
+    const twice = visitOf([rx('Z99', '없는 처방'), rx('Z99', HA)], [dx('M545', true), dx('M1700', 'x')])
+    const ctx = ctxOf({ visits: [twice] })
+    expect(dxIssues(visitOf([rx('Z99', '없는 처방'), rx('Z99', HA)], [dx('M545', true)]), ctx).map((issue) => issue.code)).toEqual(['Z99'])
+    expect(visitDxView(twice, ctx).issues.map((issue) => [issue.code, issue.ruledOut])).toEqual([['Z99', ['M1700']]])
+  })
 })
 
 describe('AC-10203.4 상병 연결표의 느낌표 처방 코드', () => {

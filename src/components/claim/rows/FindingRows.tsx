@@ -58,7 +58,7 @@ function DxPicks({ picks }: { picks: readonly DxPickRow[] }) {
               {pick.more && <span className="text-small text-muted"> · 세부 코드로 넣으세요</span>}
             </span>
             <span className="text-small text-ink-2">{pick.n > 0 ? `우리 의원 ${pick.n}번` : '기준 상병'}</span>
-            <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${pick.code} 복사`} onClick={() => void copy(pick.code)}>
+            <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${pick.code} ${copied === pick.code ? '복사됨' : '복사'}`} onClick={() => void copy(pick.code)}>
               {copied === pick.code ? '복사됨' : '복사'}
             </button>
           </li>

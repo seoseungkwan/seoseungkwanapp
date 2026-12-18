@@ -18,7 +18,7 @@
 
 ## TASK-3: 배제상병만 있는 처방 · 진료
 - REQ: REQ-16103
-- AC: AC-16103.1, AC-16103.2, AC-16103.3
+- AC: AC-16103.1, AC-16103.2, AC-16103.3, AC-16103.4
 - Files: src/types/precheck.ts, src/lib/precheck/dx/recommend.ts, src/lib/precheck/dx/recommend.test.ts, src/components/claim/rows/**, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts
 - Tests: src/lib/precheck/dx/recommend.test.ts, src/workers/precheck/jobs.test.ts, src/components/claim/rows/FindingRows.test.tsx
 - TDD: required

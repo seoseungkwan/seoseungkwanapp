@@ -225,8 +225,10 @@ export function ruledOutIssues(visit: Visit, ctx: DxContext): DxIssue[] {
   for (const item of visit.rx) {
     const code = up(item.code)
     if (!code || seen.has(code) || !item.benefit) continue
+    const before = issueFor(code, item.name, all, ctx)
+    if (before === undefined) continue // 규칙이 없는 줄. 같은 코드의 다른 이름 줄을 볼 수 있게 seen에 넣지 않는다(dxIssues와 같음, AC-16103.4)
     seen.add(code)
-    if (issueFor(code, item.name, all, ctx) !== null) continue // 규칙이 없거나 원래도 걸린 처방
+    if (before !== null) continue // 원래도 걸린 처방
     const issue = issueFor(code, item.name, used, ctx)
     if (issue) out.push({ ...issue, ruledOut: ruled.filter((c) => issueFor(code, item.name, [c], ctx) === null) })
   }
