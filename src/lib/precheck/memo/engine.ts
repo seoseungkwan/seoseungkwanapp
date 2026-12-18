@@ -558,35 +558,50 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const values = { ...vars }
     const isCartilage = Object.hasOwn(values, '회차')
     const template = isCartilage ? text(template0) : withDrugSlot(text(template0))
-    // {시술}과 좌우 · 레벨 칸을 함께 쓰는 틀은 제 칸이 있는 좌우 · 레벨을 {시술}에서 뺀다(memo-code-text REQ-16403)
+    // {시술}에 넣을 것(memo-code-text REQ-16403 · REQ-16406): 자동이면 좌우 · 레벨 칸이 함께 있을 때 메모 이름만(못 찾으면 제 칸 것만 뺌),
+    // 메모 이름만이면 늘 이름만, 차트 줄 그대로면 아무것도 빼지 않는다
     const sideSlot = /\{(?:좌우|영문방향|한글방향)\}/.test(template)
+    const slotted = sideSlot || template.includes('{레벨}')
+    const procMode = TPL.procToken === 'name' || TPL.procToken === 'line' ? TPL.procToken : 'auto'
     let sideOwn = false
     // 한 줄에 시술이 둘 이상이면 좌우 · 레벨이 어느 시술 것인지 몰라 아무것도 빼지 않는다
-    if (!isCartilage && template.includes('{시술}') && (sideSlot || template.includes('{레벨}')) && text(values['시술']).trim() && segProcNames(text(procedure)).length <= 1) {
-      let name = text(values['시술'])
-      const groups = template.includes('{레벨}') ? levelGroups(procedure) : []
-      const level = groups.length === 1 ? groups[0] : null
-      const at = level ? name.indexOf(level.raw) : -1
-      const after = level && at >= 0 ? name.slice(at + level.raw.length) : ''
-      // 부위 글자가 붙은 묶음은 뒤에 한글(2회차)만 아니면, 부위 글자 없는 숫자는 줄 끝 · 쉼표 · 좌우 글 앞일 때만 레벨로 보고 뺀다(5 days · 2회차는 남김)
-      const strip = level && at >= 0 && (level.lettered ? !/^[가-힣]/.test(after) : /^(?:\s*$|\s*[,)]|\s+(?:both|Rt|Lt|right|left|양측|양쪽|우측|좌측)(?![A-Za-z가-힣]))/i.test(after))
-      if (level && strip) name = name.slice(0, at) + ' ' + after
-      // 좌우는 줄에 한 가지일 때만 빼고, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다
+    if (!isCartilage && template.includes('{시술}') && procMode !== 'line' && (procMode === 'name' || slotted) && text(values['시술']).trim() && segProcNames(text(procedure)).length <= 1) {
+      const original = text(values['시술'])
+      const named = memoNamesIn(procedure, qmap)
+      // 좌우는 줄에 한 가지일 때만, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다
       const sides = [...new Set(sideTokens(procedure))]
       const SIDE_IN = /(^|[^A-Za-z가-힣])(\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi
-      const written = sides.length === 1 ? [...name.matchAll(SIDE_IN)].map((found) => found[2]) : []
-      if (sideSlot && written.length) {
-        name = name.replace(SIDE_IN, '$1 ')
-        // 병원이 '좌우 쓰지 않음'으로 정한 코드는 떼기만 하고 칸으로 옮기지 않는다
-        if (!allMatches.some((rule) => rule.mode === 'omit')) {
+      const written = sides.length === 1 ? [...original.matchAll(SIDE_IN)].map((found) => found[2]) : []
+      // 병원이 '좌우 쓰지 않음'으로 정한 코드는 칸으로 옮기지 않는다
+      const moveSide = sideSlot && written.length > 0 && !allMatches.some((rule) => rule.mode === 'omit')
+      if (named.length === 1 && (procMode === 'name' || sideSlot)) {
+        // 확인 표시([좌우 확인] 등)는 남긴다
+        const marks = original.match(/\[[^\]\n]*확인[^\]\n]*\]/g) ?? []
+        values['시술'] = [applyRename(named[0]), ...marks].join(' ')
+        if (moveSide) {
           values['좌우'] = written[0]
           sideOwn = true
         }
+      } else if (slotted) {
+        let name = original
+        const groups = template.includes('{레벨}') ? levelGroups(procedure) : []
+        const level = groups.length === 1 ? groups[0] : null
+        const at = level ? name.indexOf(level.raw) : -1
+        const after = level && at >= 0 ? name.slice(at + level.raw.length) : ''
+        // 부위 글자가 붙은 묶음은 뒤에 한글(2회차)만 아니면, 부위 글자 없는 숫자는 줄 끝 · 쉼표 · 좌우 글 앞일 때만 레벨로 보고 뺀다(5 days · 2회차는 남김)
+        const strip = level && at >= 0 && (level.lettered ? !/^[가-힣]/.test(after) : /^(?:\s*$|\s*[,)]|\s+(?:both|Rt|Lt|right|left|양측|양쪽|우측|좌측)(?![A-Za-z가-힣]))/i.test(after))
+        if (level && strip) name = name.slice(0, at) + ' ' + after
+        if (sideSlot && written.length) name = name.replace(SIDE_IN, '$1 ')
+        if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
+        name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+        if (name) {
+          values['시술'] = name
+          if (moveSide) {
+            values['좌우'] = written[0]
+            sideOwn = true
+          }
+        }
       }
-      if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
-      name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
-      if (name) values['시술'] = name
-      else sideOwn = false
     }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {
@@ -737,6 +752,14 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (!n) return false
     if (!procNameRe.has(n)) procNameRe.set(n, new RegExp(`(^|[^A-Z0-9])${reEsc(n)}([^A-Z0-9]|$)`))
     return procNameRe.get(n)!.test(up)
+  }
+  /** 차트 시술 줄에 든, 처방한 시술 코드의 메모 이름(줄에 나온 차례, 같은 이름은 한 번) */
+  function memoNamesIn(procedure: unknown, qmap: QuantityMap | null | undefined): string[] {
+    const up = text(procedure).toUpperCase()
+    const names = procPool(qmap)
+      .filter((code) => hasCode(code) && CODEMAP[code].k === 'proc' && procNamed(CODEMAP[code].n, up))
+      .map((code) => text(CODEMAP[code].n).trim())
+    return [...new Set(names)].sort((a, b) => up.search(new RegExp(reEsc(a.toUpperCase()))) - up.search(new RegExp(reEsc(b.toUpperCase()))))
   }
   function procPool(qmap: QuantityMap | null | undefined): string[] {
     const pool = qmap && qmap.__nmSideRows && qmap.__nmSideRows.length

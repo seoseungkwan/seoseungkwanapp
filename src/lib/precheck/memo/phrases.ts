@@ -94,7 +94,7 @@ const TPL_KEYS = [
   'main', 'mainCentral', 'mainPeripheral', 'mainCentralCodes', 'mainPeripheralCodes', 'twoSiteRules', 'intervalCodes', 'lidoCodes', 'intervalDays', 'reasonPriority',
   'sideStyle', 'drugWrap', 'drugQty', 'drugUnit', 'drugLocal', 'kneeSetSkipIa', 'splitCpb', 'splitSnb', 'cpb', 'snb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'itv', 'ia2', 'icnb',
   'sideAuto', 'sideKeep', 'sideQuantity', 'sideOmit', 'sideByCode', 'procedureTypes', 'sideRuleVersion', 'sideMode', 'sideSpread', 'cartilageSideLang', 'drugNames', 'drugUnlistedOther',
-  'lineJoin', 'sentence', 'guides', 'levelSep', 'fixedPhrases', 'siteNames', 'rename', 'mark', 'splitEach', 'joinSameFrame', 'byRegion', 'byProc', '__labels', '__catalog', '__codeHistory',
+  'lineJoin', 'sentence', 'guides', 'levelSep', 'fixedPhrases', 'siteNames', 'rename', 'mark', 'splitEach', 'joinSameFrame', 'procToken', 'hiddenTokens', 'byRegion', 'byProc', '__labels', '__catalog', '__codeHistory',
 ]
 const CODE_KEYS = ['n', 'k', 'rg', 'memo', 'add', 'cartilage', 'cartilageMemo', 'displayName', 'bitActive', 'bitName', 'bitKind', 'standardCode', 'steroid', 'localAnesthetic', 'carm', 'injectionDrug', 'pendingReview', 'templateKey']
 
@@ -165,6 +165,8 @@ function validateOriginal(data: unknown): PhraseError[] {
   }
   if (typeof T.splitEach !== 'boolean') err('TPL.splitEach', '줄 나누기 설정을 확인해 주세요.')
   if (T.joinSameFrame !== undefined && typeof T.joinSameFrame !== 'boolean') err('TPL.joinSameFrame', '같은 틀 묶기 설정을 확인해 주세요.')
+  if (T.procToken !== undefined && !oneOf(T.procToken, ['auto', 'name', 'line'])) err('TPL.procToken', '{시술}에 넣을 것을 고르세요.')
+  if (T.hiddenTokens !== undefined && (!Array.isArray(T.hiddenTokens) || T.hiddenTokens.length > 50 || T.hiddenTokens.some((token) => typeof token !== 'string' || !token.trim() || token.length > 20))) err('TPL.hiddenTokens', '숨긴 단추 목록을 확인해 주세요.')
   if (T.sideMode !== undefined && !oneOf(T.sideMode, ['quantity', 'chart'])) err('TPL.sideMode', '좌우 기본 표기는 수량 기준 또는 차트 좌우 그대로 중에서 고르세요.')
   if (T.sideSpread !== undefined && !oneOf(T.sideSpread, ['all', 'adjacent'])) err('TPL.sideSpread', '앞에 한 번 적힌 좌우의 적용 범위를 고르세요.')
   if (T.cartilageSideLang !== undefined && !oneOf(T.cartilageSideLang, ['ko', 'en'])) err('TPL.cartilageSideLang', '연골주사 좌우 표기는 한글 또는 영어 중에서 고르세요.')
@@ -619,7 +621,7 @@ const labels: Record<string, string> = {
   sideStyle: '좌우 표기 모양', drugWrap: '약제 표기 모양', drugQty: '약제 투여량 쓰기', drugUnit: '약제 투여량 단위', drugLocal: '국소마취제도 약제에 쓰기', kneeSetSkipIa: '무릎 세트면 IA 줄 생략',
   splitCpb: '경추 CPB 따로 쓰기', splitSnb: '요추 SNB 따로 쓰기', cpb: '경부 CPB', snb: 'SNB 문구', ara: '연골주사', klg: 'K-L grade', iaAra: '연골주사 포함 IA', iaEtc: '일반 IA', ts: '건초내주사', tsWords: '건초내주사로 알아볼 차트 말',
   itv: '주사 간격 사유', ia2: '2부위 시술 사유', icnb: 'ICNB', sideAuto: '좌우 자동 처리', sideKeep: '좌우 유지', sideQuantity: '수량 1.5 기준 시술', sideOmit: '항상 좌우 미표기', sideByCode: '코드별 좌우 표시',
-  sideRuleVersion: '좌우 적용 규칙', rename: '표기 바꾸기', mark: '줄머리 기호', splitEach: '시술 줄 나누기', joinSameFrame: '같은 틀 시술 한 문장으로', sideMode: '좌우 기본 표기', sideSpread: '앞에 적힌 좌우 적용', cartilageSideLang: '연골주사 좌우 표기',
+  sideRuleVersion: '좌우 적용 규칙', rename: '표기 바꾸기', mark: '줄머리 기호', splitEach: '시술 줄 나누기', joinSameFrame: '같은 틀 시술 한 문장으로', procToken: '{시술}에 넣을 것', hiddenTokens: '숨긴 자동 채움 단추', sideMode: '좌우 기본 표기', sideSpread: '앞에 적힌 좌우 적용', cartilageSideLang: '연골주사 좌우 표기',
   drugUnlistedOther: '목록에 없는 약·처치', lineJoin: '줄 나눔', sentence: '한 줄 문장 틀', guides: '가이드(투시) 문구(이전)', fixedPhrases: '고정 멘트', siteNames: '부위 영어 표기', levelSep: '레벨 구분 기호',
   levelTight: '레벨 글자 붙여 쓰기', siteWords: '부위로 알아볼 차트 말', tsEach: '건초내주사 부위마다 한 줄',
   'drugNames.localAnesthetic': '국소마취제 약 이름', 'drugNames.steroid': '스테로이드 약 이름', 'drugNames.cartilage': '연골주사 약 이름', 'drugNames.injectionDrug': '주사약 약 이름',
@@ -690,6 +692,7 @@ export function diffPhrases(before: Phrases, after: Phrases): PhraseDiff {
     const shown = (value: unknown): string => {
       if (path === 'TPL.sideRuleVersion') return value === 2 ? '코드별 켜기·끄기 규칙' : '이전 좌우 규칙'
       if (path === 'TPL.joinSameFrame') return value === true ? '켬' : '끔'
+      if (path === 'TPL.procToken') return lookup({ auto: '자동', name: '메모 이름만', line: '차트 줄 그대로' }, value, '자동')
       if (procedureType) return lookup({ side: '좌우형', level: '레벨+좌우형' }, value, '기본 분류')
       if (sideCode) return lookup({ omit: '좌우 미표기', quantity: '총투여량 1.5 이상만 both', keep: '차트 Lt/Rt/both 유지' }, value, '기존 규칙 사용')
       if (path === 'TPL.sideMode') return lookup({ quantity: '총투여량 1.5 이상만 both', chart: '차트 Lt/Rt/both 그대로' }, value, '총투여량 1.5 이상만 both')
