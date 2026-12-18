@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -287,5 +287,66 @@ describe('추천 상병만 있는 환자', () => {
     expect(list.getByText('가상환자')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '추천 상병 확인 1' }))
     expect(list.getByText('상병환자')).toBeTruthy()
+  })
+})
+
+describe('키보드로 환자 옮기기', () => {
+  // 경고가 있는 가상 환자 n명(목록은 처음에 8명만 보인다)
+  const people = (n: number): ClaimVisitView[] =>
+    Array.from({ length: n }, (_, i) => ({
+      ...VISIT,
+      key: `k${i}`,
+      chart: `90010${i}`,
+      name: `가상${i}`,
+      findings: [{ visitKey: `k${i}`, ruleId: 'A', grade: '확인필요' as const, message: `경고${i}`, detail: '', basis: [] }],
+    }))
+  const rules = [{ ruleId: 'A', title: '규칙A', visitKeys: [] }]
+  const press = (key: string, init: object = {}, target: Element = document.body) => fireEvent.keyDown(target, { key, ...init })
+  const picked = () => within(screen.getByRole('table', { name: '환자' })).getAllByRole('button', { pressed: true }).map((button) => button.textContent)
+
+  it('AC-15305.1: ↓ · ↑로 다음 · 앞 환자를 고르고 자세히도 바뀐다. 맨 위 · 맨 아래에서는 그대로다', () => {
+    render(<ResultStep visits={people(3)} groups={rules} hasDx />)
+    expect(picked()).toEqual(['가상0'])
+    press('ArrowUp') // 맨 위에서 ↑: 그대로
+    expect(picked()).toEqual(['가상0'])
+    expect(press('ArrowDown')).toBe(false) // 페이지가 내려가지 않게 막는다
+    expect(picked()).toEqual(['가상1'])
+    expect(screen.getByText('경고1')).toBeTruthy()
+    press('ArrowDown')
+    press('ArrowDown')
+    expect(picked()).toEqual(['가상2'])
+    press('ArrowUp')
+    expect(picked()).toEqual(['가상1'])
+    expect(screen.queryByText('경고2')).toBeNull()
+  })
+
+  it('AC-15305.2: 보이는 8명의 끝에서 ↓를 누르면 다음 8명을 더 보이고 그 환자로 가며, 고른 줄이 보이게 움직인다', () => {
+    const scroll = vi.fn()
+    const was = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    try {
+      render(<ResultStep visits={people(10)} groups={rules} hasDx />)
+      expect(screen.getByText('1–8 / 10명')).toBeTruthy()
+      for (let i = 0; i < 8; i += 1) press('ArrowDown')
+      expect(picked()).toEqual(['가상8'])
+      expect(screen.getByText('1–10 / 10명')).toBeTruthy()
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest' })
+      expect(scroll.mock.contexts.at(-1)).toBe(screen.getByRole('button', { name: '가상8' }).closest('tr'))
+    } finally {
+      Element.prototype.scrollIntoView = was
+    }
+  })
+
+  it('AC-15305.3: 글 칸 · 체크 상자에 초점, Ctrl · Alt · ⌘, 한글 조합 중에는 환자를 옮기지 않는다', async () => {
+    render(<ResultStep visits={people(3)} groups={rules} hasDx />)
+    const search = screen.getByLabelText('환자 찾기')
+    expect(press('ArrowDown', {}, search)).toBe(true)
+    press('ArrowDown', { ctrlKey: true })
+    press('ArrowDown', { altKey: true })
+    press('ArrowDown', { metaKey: true })
+    press('ArrowDown', { isComposing: true })
+    await userEvent.setup().click(screen.getByLabelText('규칙으로 거르기'))
+    press('ArrowDown', {}, screen.getByRole('checkbox', { name: /규칙A/ }))
+    expect(picked()).toEqual(['가상0'])
   })
 })

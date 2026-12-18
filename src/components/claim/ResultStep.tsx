@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { ClaimVisitView } from '@/types/precheck'
 import { HiddenRules } from './HiddenRules'
+import { useSplitKeys } from './memo/useSplitKeys'
 import { pickGroups, searchVisits, visitsByFilter, type RuleGroup, type VisitFilter } from './resultFilter'
 import { RulePicker } from './RulePicker'
 import { GRADE_LABEL, GRADES } from './rows/grade'
@@ -97,11 +98,39 @@ export function ResultStep({
         : '조건에 맞는 환자가 없어요.'
   const current = shown.find((visit) => visit.key === selected) ?? shown[0] ?? null
 
+  // ↑↓로 거른 목록의 앞뒤 환자를 고른다(AC-15305). 보이는 끝을 넘으면 다음 8명을 더 보이고, 키로 옮겼을 때만 그 줄이 보이게 움직인다(처음 열 때 화면이 튀지 않게)
+  const table = useRef<HTMLTableElement>(null)
+  const follow = useRef(false)
+  function move(step: 1 | -1) {
+    if (!current) return
+    const at = filtered.findIndex((visit) => visit.key === current.key) + step
+    const next = filtered[at]
+    if (!next) return
+    if (at >= limit) setLimit(limit + PAGE)
+    follow.current = true
+    setSelected(next.key)
+  }
+  // 자세히에서 필요 상병 칸을 쓰는 중 · 규칙 목록 · 계정 메뉴 · 알림 창이 열려 있으면 키를 그쪽에 둔다(옮기면 쓰던 칸이 사라진다, AC-15305.3)
+  const side = useRef<HTMLDivElement>(null)
+  const filters = useRef<HTMLDivElement>(null)
+  useSplitKeys({
+    enabled: filtered.length > 0,
+    onMove: move,
+    own: 'form, input[type="radio"], [role="menu"], [role="dialog"]',
+    held: () => Boolean(side.current?.querySelector('form') || filters.current?.querySelector('[aria-expanded="true"]') || document.querySelector('[aria-modal="true"], [role="menu"]')),
+  })
+  const currentKey = current?.key
+  useEffect(() => {
+    if (!follow.current) return
+    follow.current = false
+    table.current?.querySelector('button[aria-pressed="true"]')?.closest('tr')?.scrollIntoView?.({ block: 'nearest' })
+  }, [currentKey])
+
   if (visits.length === 0) return <p className="text-small text-muted">이 기간에 진료가 없어요.</p>
 
   return (
     <>
-      <div className="flex flex-col gap-2">
+      <div ref={filters} className="flex flex-col gap-2">
         <div role="group" aria-label="환자 거르기" className="flex flex-wrap items-center gap-2">
           {FILTERS.map(({ key, label }) => (
             <button
@@ -146,7 +175,7 @@ export function ResultStep({
             <span className={ds.count} aria-live="polite">{filtered.length === 0 ? '0명' : `1–${shown.length} / ${filtered.length}명`}</span>
           </div>
           <div className={ds.table.wrap}>
-            <table aria-label="환자" className={ds.table.table}>
+            <table ref={table} aria-label="환자" className={ds.table.table}>
               <thead>
                 <tr>
                   <th className={ds.table.th}>진료일</th>
@@ -178,7 +207,7 @@ export function ResultStep({
           )}
         </section>
         {(notice || current) && (
-          <div className="flex min-w-0 flex-col gap-3">
+          <div ref={side} className="flex min-w-0 flex-col gap-3">
             {notice}
             {current && (
               <section className={ds.panel}>

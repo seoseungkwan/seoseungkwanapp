@@ -2740,6 +2740,20 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
 
   const basis = () => form().getByRole('checkbox', { name: /^기본 기준에 맞아도 통과/ }) as HTMLInputElement
 
+  it('AC-15305.3: 자세히에서 필요 상병 칸을 쓰는 중에는 ↑↓로 환자를 옮기지 않고(쓰던 것이 사라지지 않게), 없으면 동그라미는 그 칸이 받는다', async () => {
+    const view = needView({ dxNeed: NEED })
+    const { user } = await toResult(withView({ ...view, visits: [...view.visits, visit('v2', '가상환자B', '00013', [finding('DX-01', '확인필요', 'v2')])] }))
+    const picked = () => within(screen.getByRole('table', { name: '환자' })).getAllByRole('button', { pressed: true }).map((button) => button.textContent)
+    expect(picked()).toEqual(['가상환자A'])
+    await user.click(screen.getByRole('button', { name: '다른 상병 고르기' }))
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowDown' })).toBe(true)
+    await user.click(basis())
+    const radio = within(form().getByRole('radiogroup', { name: '없으면' })).getAllByRole('radio')[0]
+    expect(fireEvent.keyDown(radio, { key: 'ArrowDown' })).toBe(true)
+    expect(picked()).toEqual(['가상환자A'])
+    expect(basis().checked).toBe(false)
+  })
+
   it('AC-15304.6: [다른 상병 고르기]는 기본 기준을 둔 채 열리고, 이름으로 찾아 넣으면 기본 기준에 더해 저장한다', async () => {
     const worker = withView(needView({ dxNeed: { ...NEED, dx: ['M16', 'M17', 'M54', 'M750'] } }))
     const { user } = await toResult(worker)
