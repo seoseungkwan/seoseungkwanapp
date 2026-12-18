@@ -13,8 +13,8 @@
 ## TASK-2: {시술} 이름만 · 척추 레벨 범위
 - REQ: REQ-16403, REQ-16404, REQ-16406, REQ-16407, REQ-16408, REQ-16409
 - AC: AC-16403.1, AC-16403.2, AC-16404.1, AC-16406.1, AC-16406.2, AC-16406.3, AC-16406.4, AC-16407.1, AC-16408.1, AC-16408.2, AC-16408.3, AC-16409.1, AC-16409.2
-- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/procName.test.ts, fixtures/precheck/golden/memo-full-settings.json, fixtures/precheck/golden/memo-text.json, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/types.ts, src/lib/precheck/memo/autoTemplate.ts, src/lib/precheck/memo/phrases.test.ts, src/components/settings/phrases/RulesTab.tsx, src/components/settings/phrases/RulesTab.test.tsx
-- Tests: src/lib/precheck/memo/procName.test.ts, src/components/settings/phrases/RulesTab.test.tsx
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/procName.test.ts, fixtures/precheck/golden/memo-full-settings.json, fixtures/precheck/golden/memo-text.json, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/types.ts, src/lib/precheck/memo/autoTemplate.ts, src/lib/precheck/memo/phrases.test.ts, src/components/settings/phrases/RulesTab.tsx, src/components/settings/phrases/RulesTab.test.tsx, src/lib/precheck/memo/onboarding/answers.ts, src/lib/precheck/memo/onboarding/answers.test.ts, src/components/settings/firstRun/QuestionPage.tsx, src/components/settings/firstRun/FirstRunScreen.test.tsx
+- Tests: src/lib/precheck/memo/procName.test.ts, src/components/settings/phrases/RulesTab.test.tsx, src/lib/precheck/memo/onboarding/answers.test.ts
 - TDD: required
 - 골든: `{시술}`과 좌우 · 레벨 칸을 함께 쓴 지어낸 설정 장면의 기대만 새 규칙대로 바꾼다(다른 장면은 그대로)
 
