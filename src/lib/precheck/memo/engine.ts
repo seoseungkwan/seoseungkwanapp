@@ -577,8 +577,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const written = sides.length === 1 ? [...name.matchAll(SIDE_IN)].map((found) => found[2]) : []
       if (sideSlot && written.length) {
         name = name.replace(SIDE_IN, '$1 ')
-        values['좌우'] = written[0]
-        sideOwn = true
+        // 병원이 '좌우 쓰지 않음'으로 정한 코드는 떼기만 하고 칸으로 옮기지 않는다
+        if (!allMatches.some((rule) => rule.mode === 'omit')) {
+          values['좌우'] = written[0]
+          sideOwn = true
+        }
       }
       if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
       name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')

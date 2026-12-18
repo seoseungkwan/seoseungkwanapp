@@ -71,6 +71,14 @@ describe('REQ-16403: 빼면 안 되는 것은 남긴다', () => {
     expect(out).toBe('SSNB Rt 시행\nANB Lt 시행')
   })
 
+  it('AC-16403.1: 좌우 쓰지 않음으로 정한 코드는 좌우를 칸으로 옮기지 않는다', () => {
+    const out = memo('shoulder pain\nRt shoulder SSNB', 'LA247 1', (p) => {
+      p.TPL.mainPeripheral = '{한글방향} {시술} 시행'
+      p.TPL.sideByCode = { LA247: 'omit' }
+    })
+    expect(out).toBe('shoulder SSNB 시행')
+  })
+
   it('AC-16403.1: 한 줄에 시술이 둘이면 좌우 · 레벨을 빼지 않는다', () => {
     expect(memo('LBP\nMBB L4,5 both, SNRB L5 Rt', 'LA358 2\nLA354 1', central('{C-arm} {시술} {좌우} {레벨} {시행함}'))).toContain('MBB L4,5 both, SNRB L5 Rt')
   })
