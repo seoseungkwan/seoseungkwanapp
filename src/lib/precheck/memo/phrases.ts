@@ -693,7 +693,7 @@ export function diffPhrases(before: Phrases, after: Phrases): PhraseDiff {
       if (path === 'TPL.sideRuleVersion') return value === 2 ? '코드별 켜기·끄기 규칙' : '이전 좌우 규칙'
       if (path === 'TPL.joinSameFrame') return value === true ? '켬' : '끔'
       if (path === 'TPL.procToken') return lookup({ auto: '자동', name: '메모 이름만', line: '차트 줄 그대로' }, value, '자동')
-      if (procedureType) return lookup({ side: '좌우형', level: '레벨+좌우형' }, value, '기본 분류')
+      if (procedureType) return lookup({ side: '양쪽', level: '레벨 수' }, value, '기본 분류')
       if (sideCode) return lookup({ omit: '좌우 미표기', quantity: '총투여량 1.5 이상만 both', keep: '차트 Lt/Rt/both 유지', quantityChart: '1이면 차트 좌우 · 1.5 이상 both' }, value, '기존 규칙 사용')
       if (path === 'TPL.sideMode') return lookup({ quantity: '총투여량 1.5 이상만 both', chart: '차트 Lt/Rt/both 그대로', quantityChart: '1이면 차트 Lt/Rt, 1.5 이상이면 both' }, value, '총투여량 1.5 이상만 both')
       if (path === 'TPL.sideSpread') return lookup({ all: '뒤 시술 모두', adjacent: '바로 옆 시술만' }, value, '뒤 시술 모두')
@@ -704,7 +704,7 @@ export function diffPhrases(before: Phrases, after: Phrases): PhraseDiff {
       return value === undefined ? '(없음)' : typeof value === 'string' ? value : JSON.stringify(value)
     }
     const label = procedureType
-      ? `${path.slice('TPL.procedureTypes.'.length)} · 표기 유형`
+      ? `${path.slice('TPL.procedureTypes.'.length)} · 수량 뜻`
       : sideCode
         ? `${path.slice('TPL.sideByCode.'.length)} · 좌우 표시`
         : lookup(labels, path.replace(/^TPL\./, ''), path)

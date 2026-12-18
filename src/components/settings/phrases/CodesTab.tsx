@@ -3,7 +3,7 @@
 import { Fragment, useId, useMemo, useState } from 'react'
 import { WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
-import type { MemoCode, Phrases } from '@/lib/precheck/memo'
+import { procedureTypeOf, type MemoCode, type Phrases } from '@/lib/precheck/memo'
 import type { DayPayload } from '@/types/payload'
 import { buildCodeRows, type CodeRow } from '../codeCatalog'
 import { ReadOnlyFields } from '../ReadOnlyFields'
@@ -60,6 +60,8 @@ export function CodesTab({
   const order = draft.memoRules?.order ?? {}
 
   const withCodemap = (next: Record<string, MemoCode>) => onChange({ ...draft, CODEMAP: next })
+  /** 시술 코드 수량 뜻(memo-code-text AC-16410.2): 레벨 수면 좌우 규칙을 안 따르고 차트 좌우 그대로 */
+  const setQuantityMeaning = (code: string, value: string) => onChange({ ...draft, TPL: { ...draft.TPL, procedureTypes: { ...(draft.TPL.procedureTypes ?? {}), [code]: value } } })
   /** 코드 줄 고치기. 사전에 없는 새 코드는 비트 이름으로 줄을 만든다(구분은 고를 때까지 비어 검사가 알린다) */
   function edit(row: CodeRow, change: Partial<MemoCode>) {
     const next: MemoCode = { ...(entryOf(row.code) ?? { n: row.bitName || row.code, k: '', rg: null }), ...change }
@@ -199,6 +201,12 @@ export function CodesTab({
                             </select>
                             {role === 'auto' && <span className={`${ds.help} whitespace-nowrap`}>보험코드 성분으로 정해요</span>}
                           </span>
+                        )}
+                        {entry?.k === 'proc' && (
+                          <select aria-label={`${row.code} 수량 뜻`} className={`${ds.input} min-w-32`} value={procedureTypeOf(draft, row.code)} onChange={(event) => setQuantityMeaning(row.code, event.target.value)}>
+                            <option value="level">수량 = 레벨 수</option>
+                            <option value="side">수량 = 양쪽</option>
+                          </select>
                         )}
                       </td>
                       <td className={td}>

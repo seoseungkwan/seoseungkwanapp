@@ -5,7 +5,7 @@ import type { MemoParts, MemoTables, MemoVisit, Phrases, Region } from './types'
 // 청구메모 문장(precheck TASK-14). 순수 함수만 있다. 부르는 곳은 Worker(jobs.ts)와, 문구 검사·기본값만 쓰는 설정 화면(TASK-18)이다 [환자 자료 구역]
 
 export * from './types'
-export { createMemoEngine, FIXED_FALLBACK, SITE_FALLBACK, TS_WORDS_FALLBACK, unfinished, type MemoEngine, type SiteChoice } from './engine'
+export { createMemoEngine, procedureTypeOf, FIXED_FALLBACK, SITE_FALLBACK, TS_WORDS_FALLBACK, unfinished, type MemoEngine, type SiteChoice } from './engine'
 export { allowedTokens, defaultPhrases, diffPhrases, migratePhrases, neutralPhrases, ourClinicPhrases, validatePhrases } from './phrases'
 export { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 /** 코드 부위 찾기가 쓰는 부위 영어 이름(설정 화면 부위로 알아볼 차트 말의 부위 고르기 글·자리 글, claim-memo-tune design.md 14-6) */

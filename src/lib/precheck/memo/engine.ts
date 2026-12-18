@@ -180,6 +180,21 @@ type DrugPlan = {
 }
 
 export type MemoEngine = ReturnType<typeof createMemoEngine>
+
+/**
+ * 수량 뜻(memo-code-text REQ-16410) 화면용: 엔진 procedureType과 같은 차례. 병원이 정한 값(TPL.procedureTypes)이 먼저,
+ * 없으면 믿을 수 있는 기준 코드(시술 줄의 standardCode, 비트에서 가져온 사전이 아니면 코드 자신)가 6개 안이면 레벨 수
+ */
+export function procedureTypeOf(phrases: Pick<Phrases, 'CODEMAP' | 'TPL'>, code: string): 'level' | 'side' {
+  const chosen = phrases.TPL.procedureTypes?.[code]
+  if (chosen === 'level' || chosen === 'side') return chosen
+  const row = Object.hasOwn(phrases.CODEMAP, code) ? phrases.CODEMAP[code] : undefined
+  if (!row || row.k !== 'proc' || row.pendingReview === true) return 'side'
+  const imported = !!phrases.TPL.__catalog || Object.hasOwn(row, 'bitKind')
+  const raw = String(row.standardCode || (!imported ? code : '') || '').trim().toUpperCase()
+  const base = /^(?:LA\d{3}|KK\d{3})$/.test(raw) ? raw : /^LA\d{6}$/.test(raw) ? raw.slice(0, 5) : ''
+  return LEVEL_CODES.has(base) ? 'level' : 'side'
+}
 /** 빈칸([부위 확인])이 난 주사·시술 줄의 후보(siteChoices, claim-learn REQ-9319): code = 그 줄 시술 코드, choices = 후보 부위 글 */
 export type SiteChoice = { code: string; choices: string[] }
 
@@ -268,7 +283,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const imported = !!TPL.__catalog || Object.hasOwn(row, 'bitKind')
     return baseOf(String(row.standardCode || (!imported ? code : '') || '').trim().toUpperCase())
   }
-  const procedureType = (code: unknown) => (LEVEL_CODES.has(trustedProcedureBase(code)) ? 'level' : 'side')
+  /** 수량 뜻(memo-code-text REQ-16410): 병원이 코드마다 정한 값(TPL.procedureTypes)이 먼저, 없으면 기준 코드 6개만 레벨 수 */
+  const procedureType = (code: unknown): 'level' | 'side' => {
+    const chosen = configuredValue(TPL.procedureTypes || {}, code)
+    if (chosen === 'level' || chosen === 'side') return chosen
+    return LEVEL_CODES.has(trustedProcedureBase(code)) ? 'level' : 'side'
+  }
   function sidePolicy(code: unknown): { type: string; enabled: boolean; mode: string } {
     const type = procedureType(code)
     const value = configuredValue(TPL.sideByCode || {}, code)

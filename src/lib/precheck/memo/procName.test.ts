@@ -262,3 +262,41 @@ describe('REQ-16409: 수량 1이면 차트 좌우, 1.5 이상이면 both', () =>
     expect(rows.find((row) => row.path === 'TPL.sideByCode.LA247')?.after).toBe('1이면 차트 좌우 · 1.5 이상 both')
   })
 })
+
+describe('REQ-16410: 시술 코드마다 수량 뜻 고르기', () => {
+  const tpl = '{시술} {영문방향} {레벨} 시행'
+  it('AC-16410.1: 값이 없으면 기준 코드 LA358은 레벨 수라 좌우 규칙을 안 따른다', () => {
+    expect(memo('LBP\nMBB L4,5', 'LA358 2', (p) => {
+      p.TPL.mainCentral = tpl
+      p.TPL.sideByCode = { LA358: 'quantityChart' }
+    })).toBe('MBB 4,5 시행')
+  })
+
+  it('AC-16410.1: LA358을 양쪽으로 고르면 좌우 규칙을 따른다', () => {
+    expect(memo('LBP\nMBB L4,5', 'LA358 2', (p) => {
+      p.TPL.mainCentral = tpl
+      p.TPL.sideByCode = { LA358: 'quantityChart' }
+      p.TPL.procedureTypes = { LA358: 'side' }
+    })).toBe('MBB both 4,5 시행')
+  })
+
+  it('AC-16410.1: 양쪽 코드를 레벨 수로 고르면 수량으로 both를 붙이지 않고 차트 좌우 그대로다', () => {
+    const out = (types?: Record<string, string>) =>
+      memo('shoulder pain\nSSNB Rt', 'LA247 2', (p) => {
+        p.TPL.mainPeripheral = '{시술} {영문방향} 시행'
+        p.TPL.sideByCode = { LA247: 'quantity' }
+        if (types) p.TPL.procedureTypes = types
+      })
+    expect(out()).toBe('SSNB both 시행')
+    expect(out({ LA247: 'level' })).toBe('SSNB Rt 시행')
+  })
+
+  it('AC-16410.2: 바뀜 목록 이름 · 값', () => {
+    const good = neutralPhrases()
+    const next = structuredClone(good)
+    next.TPL.procedureTypes = { LA358: 'side' }
+    const row = diffPhrases(good, next).find((r) => r.path === 'TPL.procedureTypes.LA358')
+    expect(row?.label).toBe('LA358 · 수량 뜻')
+    expect(row?.after).toBe('양쪽')
+  })
+})

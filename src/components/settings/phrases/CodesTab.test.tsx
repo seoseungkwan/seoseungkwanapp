@@ -274,3 +274,17 @@ describe('AC-10504.5 처음 찾기(find)', () => {
     expect(codes()).toEqual(['A55'])
   })
 })
+
+describe('memo-code-text AC-16410.2 시술 코드마다 수량 뜻', () => {
+  it('AC-16410.2: 시술 줄에 수량 뜻 고르기가 있고 지금 값이 골라져 있으며, 고르면 설정에 들어간다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const mbb = within(rowOf('LA358')).getByLabelText('LA358 수량 뜻') as HTMLSelectElement
+    expect([...mbb.options].map((option) => option.textContent)).toEqual(['수량 = 레벨 수', '수량 = 양쪽'])
+    expect(mbb.selectedOptions[0].textContent).toBe('수량 = 레벨 수')
+    expect((within(rowOf('LA247')).getByLabelText('LA247 수량 뜻') as HTMLSelectElement).selectedOptions[0].textContent).toBe('수량 = 양쪽')
+    expect(within(rowOf('A55')).queryByLabelText('A55 수량 뜻')).toBeNull()
+    await user.selectOptions(mbb, 'side')
+    expect(latest.TPL.procedureTypes).toEqual({ LA358: 'side' })
+  })
+})
