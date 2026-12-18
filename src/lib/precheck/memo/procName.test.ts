@@ -105,6 +105,11 @@ describe('REQ-16406: {시술}에 넣을 것을 고름', () => {
 
   it('AC-16406.1: 틀에 {레벨}이 없으면 차트 레벨을 이름 뒤에 붙인다', () => {
     expect(memo('LBP\nMBB L4,5 Rt', 'LA358 2', central('{영문방향} {시술} 시행'))).toBe('Rt MBB L4,5 시행')
+    expect(memo('LBP\nMBB Rt pain 5 days', 'LA358 1', central('{영문방향} {시술} 시행'))).toBe('Rt MBB 시행')
+    expect(memo('LBP\nMBB Rt 2회차', 'LA358 1', (p) => {
+      p.TPL.mainCentral = '{시술} 시행'
+      p.TPL.procToken = 'name'
+    })).toBe('MBB Rt 시행')
   })
 
   it('AC-16406.1: 줄에 좌우 · 레벨이 둘 이상이면 이름만 쓰지 않아 빠지는 것이 없다', () => {
