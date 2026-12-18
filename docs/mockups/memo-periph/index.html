@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 › 병원 문구 · 말초 코드 · 한 문장 · 예시로 만들기 시안</title>
+<!--
+  memo-periph · memo-examples 시안(2026-12-18). 웹앱 설정 › 병원 문구에
+  ① 시술별 문구와 약 탭: Peripheral 시술 처방코드 · 같은 틀 시술 한 문장으로(켜고 끄기)
+  ② 새 탭 '예시로 만들기': 차트 · 처방 · 원하는 메모 예시로 설정을 만든다.
+  상태는 위 단추나 ?s=proc|examples|made 로 고른다. 글은 지어낸 값이다.
+-->
+<style>
+:root { --ink:#111827; --ink-2:#374151; --muted:#6B7280; --line:#E5E7EB; --line-strong:#D1D5DB; --canvas:#F7F8FA; --surface:#FFF; --accent:#2563EB; --accent-soft:#EAF1FE; --stage:#E9ECF1; --ok:#047857; --ok-soft:#ECFDF5; --bad:#B91C1C; --bad-soft:#FEF2F2; --warn-soft:#FEF3C7;
+  --font:"Pretendard","Malgun Gothic",system-ui,sans-serif; }
+* { box-sizing:border-box; } body { margin:0; background:var(--stage); color:var(--ink); font-family:var(--font); word-break:keep-all; }
+button, input, textarea { font:inherit; }
+.page { padding:20px 16px 40px; display:grid; gap:16px; }
+.mock-head { display:flex; justify-content:space-between; align-items:end; gap:12px; max-width:1440px; flex-wrap:wrap; }
+.mock-head h1 { margin:0; font-size:20px; font-weight:600; } .mock-head p { margin:4px 0 0; font-size:13px; color:var(--ink-2); }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; background:#fff; padding:2px; }
+.seg button { border:0; background:none; height:32px; padding:0 14px; border-radius:4px; font-size:13px; color:var(--ink-2); cursor:pointer; }
+.seg button[aria-pressed="true"] { background:var(--ink); color:#fff; }
+.frame { width:1440px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--canvas); }
+.top { height:64px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; font-size:19px; font-weight:600; gap:12px; }
+.top span { font-size:16px; font-weight:500; color:var(--ink-2); }
+.main { padding:24px; }
+.panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px; display:flex; flex-direction:column; gap:16px; }
+.panel h2 { margin:0; font-size:18px; font-weight:600; } .help { margin:0; font-size:13px; color:var(--muted); line-height:20px; }
+.tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); }
+.tab { padding:10px 12px; font-size:14px; color:var(--ink-2); border-bottom:2px solid transparent; }
+.tab.on { color:var(--accent); font-weight:700; border-color:var(--accent); }
+.tab.new::after { content:"새"; margin-left:4px; font-size:11px; background:var(--accent-soft); color:var(--accent); padding:1px 5px; border-radius:4px; }
+.group { border:1px solid var(--line); border-radius:8px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+.group h3 { margin:0; font-size:15px; font-weight:600; }
+.field { display:flex; flex-direction:column; gap:6px; } .field label { font-size:13px; font-weight:600; }
+.input { height:40px; border:1px solid var(--line-strong); border-radius:6px; padding:0 12px; background:#fff; font-size:14px; display:flex; align-items:center; }
+.input.ph { color:var(--muted); }
+.area { min-height:72px; border:1px solid var(--line-strong); border-radius:6px; padding:8px 12px; font-size:14px; white-space:pre-wrap; line-height:22px; background:#fff; }
+.new-mark { outline:2px dashed var(--accent); outline-offset:6px; border-radius:6px; }
+.check { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; } .check i { width:18px; height:18px; border-radius:4px; background:var(--accent); display:inline-block; position:relative; }
+.check i::after { content:"✓"; color:#fff; font-size:13px; position:absolute; left:3px; top:-1px; font-style:normal; }
+.btn { height:36px; padding:0 14px; border-radius:6px; border:1px solid var(--line-strong); background:#fff; font-size:14px; font-weight:500; cursor:pointer; }
+.btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; } .btn.ghost { border-color:transparent; color:var(--ink-2); }
+.ex { border:1px solid var(--line); border-radius:8px; padding:14px; display:grid; grid-template-columns:1fr 160px 1.2fr auto; gap:12px; align-items:start; }
+.ex .n { grid-column:1/-1; display:flex; justify-content:space-between; font-size:13px; font-weight:600; color:var(--ink-2); }
+.res { display:grid; grid-template-columns:1fr 1fr; gap:10px; grid-column:1/-1; }
+.box { background:var(--canvas); border-radius:6px; padding:8px 12px; font-size:14px; white-space:pre-wrap; line-height:22px; }
+.box b { display:block; font-size:12px; color:var(--muted); font-weight:600; margin-bottom:2px; }
+.pill { font-size:12px; font-weight:600; padding:2px 8px; border-radius:4px; } .pill.ok { background:var(--ok-soft); color:var(--ok); } .pill.bad { background:var(--bad-soft); color:var(--bad); }
+table { width:100%; border-collapse:collapse; font-size:14px; } th { text-align:left; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); padding:8px; } td { border-bottom:1px solid var(--line); padding:8px; }
+.bar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.note { font-size:13px; color:var(--ink-2); background:var(--canvas); border-radius:6px; padding:10px 12px; margin:0; }
+.foot { display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--line); padding-top:14px; }
+.hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="mock-head">
+    <div><h1>설정 › 병원 문구 (시안)</h1><p>점선 칸이 새로 생기는 곳이에요. 글은 지어낸 값이에요.</p></div>
+    <div class="seg"><button data-s="proc">시술별 문구: 말초 코드 · 한 문장</button><button data-s="examples">예시로 만들기</button><button data-s="made">예시로 만든 뒤</button></div>
+  </div>
+  <div class="frame">
+    <div class="top">엔메디 <span>샘플정형외과의원</span></div>
+    <div class="main"><section class="panel">
+      <div><h2>병원 문구</h2><p class="help">청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+      <nav class="tabs"><span class="tab">기본</span><span class="tab" id="t-proc">시술별 문구와 약</span><span class="tab">처방코드</span><span class="tab">표기 규칙</span><span class="tab">사유 문장</span><span class="tab">차트 줄임말</span><span class="tab new" id="t-ex">예시로 만들기</span><span class="tab">메모 시험</span><span class="tab">학습</span><span class="tab">지난 메모</span><span class="tab">저절로 바뀐 것</span></nav>
+
+      <div id="v-proc" class="group">
+        <h3>시술 문구</h3>
+        <div class="field"><label>Central 시술 문구</label><div class="input">C-arm 가이드하에 {시술} 시행함</div></div>
+        <div class="field"><label>Central 시술 처방코드</label><div class="input">LA321, LA323, LA326, LA354, LA356, LA357, LA358, LA359</div></div>
+        <div class="field"><label>Peripheral 시술 문구</label><div class="input">sono 가이드하에 {시술} 시행함</div></div>
+        <div class="new-mark" style="display:flex;flex-direction:column;gap:12px">
+          <div class="field"><label>Peripheral 시술 처방코드</label><div class="input">LA247, LA272, LA274, LA346, LA347</div><p class="help">쉼표로 나눠 적어요. 비워 두면 Central이 아닌 시술은 모두 Peripheral 문구를 써요. 적으면 적은 코드만 Peripheral, 나머지는 기본 시술 문구를 써요.</p></div>
+          <label class="check"><i></i>같은 틀 시술 한 문장으로</label>
+          <p class="help">켜면 같은 문구 틀을 쓰는 시술 여럿을 한 문장으로 묶어요. 끄면 시술마다 한 줄씩 나와요.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="box"><b>끔</b>◈sono 가이드하에 Lt shoulder SSNB 시행함
+◈sono 가이드하에 SNB 시행함</div><div class="box"><b>켬</b>◈sono 가이드하에 Lt shoulder SSNB, SNB 시행함</div></div>
+        </div>
+        <div class="field"><label>기본 시술 문구</label><div class="input">{시술}</div></div>
+      </div>
+
+      <div id="v-ex" class="new-mark" style="display:flex;flex-direction:column;gap:14px">
+        <p class="help">설정을 몰라도 돼요. 차트 글과 처방, 그때 비트에 넣고 싶은 메모를 예시로 적고 [예시로 설정 만들기]를 누르면, 그 메모가 나오게 설정을 맞춰요. 차트 칸에는 환자 이름 없이 시술 줄만 적으세요. 예시는 저장하지 않아요.</p>
+        <div class="ex"><div class="n"><span>예시 1</span><button class="btn ghost">지우기</button></div>
+          <div class="field"><label>차트 글</label><div class="area">LBP
+MBB L4,5 both 시행</div></div>
+          <div class="field"><label>처방</label><div class="area">LA358 2
+LA272 1</div></div>
+          <div class="field"><label>원하는 메모</label><div class="area">◈MBB L4/5 양측
+◈SNB</div></div><span></span>
+          <div class="res hidden r"><div class="box"><b>원하는 메모</b>◈MBB L4/5 양측
+◈SNB</div><div class="box"><b>지금 설정 메모 <span class="pill ok">같아요</span></b>◈MBB L4/5 양측
+◈SNB</div></div>
+        </div>
+        <div class="ex"><div class="n"><span>예시 2</span><button class="btn ghost">지우기</button></div>
+          <div class="field"><label>차트 글</label><div class="area">Lt shoulder pain
+Lt shoulder SSNB 시행
+SNB 시행</div></div>
+          <div class="field"><label>처방</label><div class="area">LA247 1
+LA272 1</div></div>
+          <div class="field"><label>원하는 메모</label><div class="area">◈sono 가이드하에 Lt shoulder SSNB, SNB 시행함</div></div><span></span>
+          <div class="res hidden r"><div class="box"><b>원하는 메모</b>◈sono 가이드하에 Lt shoulder SSNB, SNB 시행함</div><div class="box"><b>지금 설정 메모 <span class="pill ok">같아요</span></b>◈sono 가이드하에 Lt shoulder SSNB, SNB 시행함</div></div>
+        </div>
+        <div class="bar"><button class="btn">+ 예시 더하기</button><div style="display:flex;gap:8px"><button class="btn ghost hidden r">되돌리기</button><button class="btn primary">예시로 설정 만들기</button></div></div>
+        <div class="hidden r" style="display:flex;flex-direction:column;gap:8px">
+          <p class="note">예시 2개 가운데 2개가 원하는 메모와 같아요. 아래 칸이 바뀌었어요. [저장]을 눌러야 실제 메모가 바뀌어요.</p>
+          <table><thead><tr><th style="width:34%">바뀐 칸</th><th style="width:30%">전</th><th>뒤</th></tr></thead><tbody>
+            <tr><td>좌우 표기 모양</td><td>Rt·Lt·both</td><td><b>우측·좌측·양측</b></td></tr>
+            <tr><td>표기 바꾸기</td><td>C-MBB &gt; MBB C</td><td><b>C-MBB &gt; MBB C<br>L4,5 &gt; L4/5</b></td></tr>
+            <tr><td>Peripheral 시술 문구</td><td>{시술}</td><td><b>sono 가이드하에 {시술} 시행함</b></td></tr>
+            <tr><td>같은 틀 시술 한 문장으로</td><td>끔</td><td><b>켬</b></td></tr>
+          </tbody></table>
+        </div>
+      </div>
+
+      <div class="foot"><button class="btn">되돌리기</button><button class="btn primary">저장</button></div>
+    </section></div>
+  </div>
+</div>
+<script>
+function show(s) {
+  if (!['proc','examples','made'].includes(s)) s = 'proc'
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === s)))
+  document.getElementById('v-proc').classList.toggle('hidden', s !== 'proc')
+  document.getElementById('v-ex').classList.toggle('hidden', s === 'proc')
+  document.getElementById('t-proc').classList.toggle('on', s === 'proc')
+  document.getElementById('t-ex').classList.toggle('on', s !== 'proc')
+  document.querySelectorAll('.r').forEach(e => e.classList.toggle('hidden', s !== 'made'))
+  history.replaceState(null, '', '?s=' + s)
+}
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => show(b.dataset.s)))
+show(new URLSearchParams(location.search).get('s') || 'proc')
+</script>
+</body>
+</html>
