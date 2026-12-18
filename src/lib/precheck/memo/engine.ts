@@ -353,8 +353,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return names.some((name) => {
       const found = compiled(`(^|[^A-Z0-9가-힣])(?:${SIDE_WORD}[ \\t]+)?[CTLS][ \\t]*\\d+(?:[ \\t]*[,/\\-~][ \\t]*(?:[CTLS][ \\t]*)?\\d+)*[ \\t]+(?:${SIDE_WORD}[ \\t]+)?${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').exec(raw)
       if (!found) return false
-      const before = raw.slice(0, found.index + found[1].length).trim().split(/[\s,/]+/).pop() || ''
-      return !before || !(segProcNames(before).length || procedureNames().some((proc) => proc.toUpperCase() === before.toUpperCase()))
+      const words = raw.slice(0, found.index + found[1].length).trim().split(/[\s,/]+/).filter(Boolean)
+      // 정리 단계가 L-MBB를 MBB L로 바꾸므로 부위 글자 한 자(C · T · L · S)면 그 앞 낱말까지 본다
+      const near = /^[CTLS]$/i.test(words[words.length - 1] || '') ? words.slice(-2) : words.slice(-1)
+      const isProc = (word: string) => segProcNames(word).length > 0 || procedureNames().some((proc) => proc.toUpperCase() === word.toUpperCase())
+      return !near.some(isProc)
     })
   }
   function filterByRx(value: string, names: Set<string>): string {
@@ -1721,7 +1724,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   /** 묶을 수 있는 틀: {시술}이 있고, 시술마다 값이 다른 칸이 없고, 켠 고정 멘트를 글로 바꾸면 {시술} 말고 글이 남는다(memo-periph AC-16302.2) */
   function joinableFrame(frame: string): boolean {
-    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명)\}/.test(frame)) return false
+    if (!/\{시술\}/.test(frame) || /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량)\}/.test(frame)) return false
     let rest = frame
     for (const phrase of fixedPhrases()) rest = rest.split(`{${phrase.token}}`).join(phrase.on ? phrase.text : '')
     return rest.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
@@ -1742,7 +1745,10 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       진단: '',
       영상: '',
     }
-    const mains = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty).map(({ t: p, cartilage, fill: filled, parts }) => ({
+    const joined = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty)
+    // 한 문장으로 묶인 줄의 뒤 코드도 코드 문구를 틀로 쓴 것으로 적는다(따로 줄을 또 내지 않게)
+    joined.forEach(({ parts }) => parts?.slice(1).forEach((part) => codeMemoVars(part, m.rxQty)))
+    const mains = joined.map(({ t: p, cartilage, fill: filled, parts }) => ({
       line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
       codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
       cartilage,
@@ -1904,9 +1910,9 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
           return procLine(markOf() + line, tags)
         }
         const txt = applyRename(icnbFix(sideFix(a.name, v.rxQty), icS))
-        if (a.name === 'SNB') return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, null, v.rxQty), { ...empty, 시술: txt }, v.rxQty), tags)
+        if (a.name === 'SNB') return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, null, v.rxQty), { ...empty, ...codeMemoVars(txt, v.rxQty), 시술: txt }, v.rxQty), tags)
         const ko = a.rg ? siteName(a.rg, RGKO[a.rg]) : ''
-        return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, a.rg, v.rxQty), { ...empty, 부위: ko, 시술: txt }, v.rxQty), tags)
+        return procLine(markOf() + renderQuantityProcedure(txt, tplForProc(txt, a.rg, v.rxQty), { ...empty, ...codeMemoVars(txt, v.rxQty), 부위: ko, 시술: txt }, v.rxQty), tags)
       })
   }
 
