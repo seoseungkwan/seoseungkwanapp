@@ -602,7 +602,10 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const named = memoNamesIn(procedure, qmap)
       // 좌우는 줄에 한 가지일 때만, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다.
       // 메모 이름만에서 수량 규칙이 both로 정한 줄은 차트 좌우 낱말이 있어도 both 한 가지로 본다(AC-16406.2)
-      const quantityBoth = procMode === 'name' && matches.length > 0 && matches.every((rule) => rule.side === 'both')
+      // 차트 좌우 낱말(both 말고)이 둘 이상이거나 회차가 둘 이상인 줄은 어느 것인지 몰라 그대로 둔다(줄 글 그대로)
+      const chartSides = sideTokens(procedure).filter((side) => side !== 'both')
+      const roundCount = new Set([...text(procedure).matchAll(/(\d+)\s*회차/g)].map((found) => found[1])).size
+      const quantityBoth = procMode === 'name' && chartSides.length <= 1 && roundCount <= 1 && matches.length > 0 && matches.every((rule) => rule.side === 'both')
       const sides = quantityBoth ? ['both'] : [...new Set(sideTokens(procedure))]
       const SIDE_IN = /(^|[^A-Za-z가-힣])(\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi
       const written = quantityBoth ? ['both'] : sides.length === 1 ? [...original.matchAll(SIDE_IN)].map((found) => found[2]) : []

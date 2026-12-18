@@ -315,6 +315,12 @@ describe('REQ-16408 · REQ-16406: 수량 both와 회차', () => {
     expect(memo('Rt shoulder pain\nRt shoulder SSNB 2회차 시행', 'LA247 2', us('US guide하 {시술} {회차} 시행함', 'name'))).toBe('US guide하 SSNB both 2회차 시행함')
   })
 
+  it('AC-16406.2: 회차가 둘인 줄은 수량 both여도 이름만 쓰지 않아 회차가 빠지지 않는다', () => {
+    const out = memo('shoulder pain\nSSNB Rt 2회차, Lt 3회차', 'LA247 2', us('{시술} {회차} 시행', 'name'))
+    expect(out).toContain('2회차')
+    expect(out).toContain('3회차')
+  })
+
   it('AC-16408.2: 차트 줄 그대로면 {회차}를 비워 2회차를 두 번 쓰지 않는다', () => {
     expect(memo('shoulder pain\nSSNB Rt 2회차', 'LA247 1', (p) => { us('US guide하 {시술} {회차} 시행함', 'line')(p); p.TPL.sideMode = 'chart' })).toBe('US guide하 SSNB Rt 2회차 시행함')
   })
