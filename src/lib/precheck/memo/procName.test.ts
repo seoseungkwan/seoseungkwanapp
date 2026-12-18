@@ -62,6 +62,25 @@ describe('REQ-16403: {시술}은 이름만, 좌우 · 레벨은 제 칸으로', 
   })
 })
 
+describe('REQ-16403: 빼면 안 되는 것은 남긴다', () => {
+  it('AC-16403.1: 줄마다 좌우가 다르면 그 줄 차트의 좌우를 좌우 칸에 그대로 옮긴다', () => {
+    const out = memo('shoulder pain\nRt SSNB\nLt ANB', 'LA247 1\nLA346 1', (p) => {
+      p.TPL.mainPeripheral = '{시술} {좌우} 시행'
+      p.TPL.sideMode = 'chart'
+    })
+    expect(out).toBe('SSNB Rt 시행\nANB Lt 시행')
+  })
+
+  it('AC-16403.1: 한 줄에 시술이 둘이면 좌우 · 레벨을 빼지 않는다', () => {
+    expect(memo('LBP\nMBB L4,5 both, SNRB L5 Rt', 'LA358 2\nLA354 1', central('{C-arm} {시술} {좌우} {레벨} {시행함}'))).toContain('MBB L4,5 both, SNRB L5 Rt')
+  })
+
+  it('AC-16403.1: 용량 · 날짜 숫자(1.5cc · 5 days)는 레벨로 빼지 않는다', () => {
+    expect(memo('LBP\nMBB 1.5cc L4,5 Rt', 'LA358 2', central('{시술} {영문방향} {레벨} 시행'))).toBe('MBB 1.5cc Rt 4,5 시행')
+    expect(memo('LBP\nMBB pain 5 days', 'LA358 1', central('{시술} / {레벨}'))).toBe('MBB pain 5 days / 5')
+  })
+})
+
 describe('REQ-16404: 척추 레벨은 그 부위에 있는 숫자만', () => {
   const level = (chart: string) => memo(`LBP\n${chart}`, 'LA358 1', central('레벨 {레벨}'))
   it('AC-16404.1: 부위 글자 뒤 숫자가 그 부위 범위 밖이면 건너뛰고 다음 묶음을 본다', () => {

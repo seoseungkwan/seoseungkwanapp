@@ -507,7 +507,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   /** 레벨 묶음과 그 묶음이 차트 글에 적힌 모양(부위 글자 포함) */
   function levelMatch(procedure: unknown): { level: string; raw: string } | null {
-    const found = normalizeLevelNotation(text(procedure)).matchAll(/(?:^|[^A-Za-z0-9])([CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/gi)
+    return levelGroups(procedure)[0] ?? null
+  }
+  /** 차트 줄의 레벨 묶음 모두(부위 범위 밖 · 1.5cc 같은 소수는 뺀다) */
+  function levelGroups(procedure: unknown): { level: string; raw: string; lettered: boolean }[] {
+    const groups: { level: string; raw: string; lettered: boolean }[] = []
+    const source = normalizeLevelNotation(text(procedure))
+    const found = source.matchAll(/(?:^|[^A-Za-z0-9])([CTLS][ \t-]*)?(\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*(?:[ \t]*(?:levels?|레벨))?)(?![A-Za-z0-9])/gi)
     for (const match of found) {
       const region = (match[1] || '').trim().charAt(0).toUpperCase()
       // 부위 글자가 붙은 숫자는 그 부위 범위 안이어야 레벨이다. 밖이면 다음 묶음을 본다
@@ -515,9 +521,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
         const max = LEVEL_MAX[(letter || region).toUpperCase()]
         return !max || (Number(num) >= 1 && Number(num) <= max)
       })
-      if (inRange) return { level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}` }
+      const end = (match.index ?? 0) + match[0].length
+      const decimal = /^\.\d/.test(source.slice(end)) || /\d\.$/.test(source.slice(0, (match.index ?? 0) + match[0].length - match[2].length - (match[1] || '').length))
+      if (inRange && !decimal) groups.push({ level: match[2].replace(/[ \t]*([,/~-])[ \t]*/g, '$1').trim(), raw: `${match[1] || ''}${match[2]}`, lettered: !!match[1] })
     }
-    return null
+    return groups
   }
   /** {코드} {처방명}: 이 시술 줄의 보험 코드와 비트에 등록된 처방 이름 */
   function procedureCodeVars(p: unknown, qmap: QuantityMap | null | undefined, exactCode?: unknown) {
@@ -553,19 +561,29 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     // {시술}과 좌우 · 레벨 칸을 함께 쓰는 틀은 제 칸이 있는 좌우 · 레벨을 {시술}에서 뺀다(memo-code-text REQ-16403)
     const sideSlot = /\{(?:좌우|영문방향|한글방향)\}/.test(template)
     let sideOwn = false
-    if (!isCartilage && template.includes('{시술}') && (sideSlot || template.includes('{레벨}')) && text(values['시술']).trim()) {
+    // 한 줄에 시술이 둘 이상이면 좌우 · 레벨이 어느 시술 것인지 몰라 아무것도 빼지 않는다
+    if (!isCartilage && template.includes('{시술}') && (sideSlot || template.includes('{레벨}')) && text(values['시술']).trim() && segProcNames(text(procedure)).length <= 1) {
       let name = text(values['시술'])
-      const level = template.includes('{레벨}') ? levelMatch(procedure) : null
-      // 2회차처럼 숫자 뒤에 한글이 붙은 것은 레벨이 아니라 빼지 않는다
+      const groups = template.includes('{레벨}') ? levelGroups(procedure) : []
+      const level = groups.length === 1 ? groups[0] : null
       const at = level ? name.indexOf(level.raw) : -1
-      if (level && at >= 0 && !/^[가-힣]/.test(name.slice(at + level.raw.length))) name = name.slice(0, at) + ' ' + name.slice(at + level.raw.length)
-      if (sideSlot) name = name.replace(/(^|[^A-Za-z가-힣])(?:\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi, '$1 ')
+      const after = level && at >= 0 ? name.slice(at + level.raw.length) : ''
+      // 부위 글자가 붙은 묶음은 뒤에 한글(2회차)만 아니면, 부위 글자 없는 숫자는 줄 끝 · 쉼표 · 좌우 글 앞일 때만 레벨로 보고 뺀다(5 days · 2회차는 남김)
+      const strip = level && at >= 0 && (level.lettered ? !/^[가-힣]/.test(after) : /^(?:\s*$|\s*[,)]|\s+(?:both|Rt|Lt|right|left|양측|양쪽|우측|좌측)(?![A-Za-z가-힣]))/i.test(after))
+      if (level && strip) name = name.slice(0, at) + ' ' + after
+      // 좌우는 줄에 한 가지일 때만 빼고, 차트에 적은 그 낱말 그대로 좌우 칸에 옮긴다
+      const sides = [...new Set(sideTokens(procedure))]
+      const SIDE_IN = /(^|[^A-Za-z가-힣])(\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi
+      const written = sides.length === 1 ? [...name.matchAll(SIDE_IN)].map((found) => found[2]) : []
+      if (sideSlot && written.length) {
+        name = name.replace(SIDE_IN, '$1 ')
+        values['좌우'] = written[0]
+        sideOwn = true
+      }
       if (template.includes('{부위}')) name = name.replace(/^\s*[CTLS]\s*-\s*/i, '')
       name = name.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
-      if (name) {
-        values['시술'] = name
-        sideOwn = sideSlot
-      }
+      if (name) values['시술'] = name
+      else sideOwn = false
     }
     if (template.includes('{레벨}') && values['레벨'] === undefined) values['레벨'] = levelOf(procedure) || '[레벨 확인]'
     if (/\{(?:코드|처방명)\}/.test(template)) {
@@ -575,13 +593,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (isCartilage) return cartilageText(template, values, allMatches, renderer)
     if (allMatches.some((rule) => rule.procedureType === 'level' && rule.preserve && !rule.conflict)) {
       const sides = sideTokens(procedure)
-      values['좌우'] = template.includes('{시술}') && !sideOwn ? '' : sides.length === 1 ? sides[0] : ''
+      if (!sideOwn) values['좌우'] = template.includes('{시술}') ? '' : sides.length === 1 ? sides[0] : ''
     }
     if (matches.length) {
       const others = segProcNames(text(procedure)).filter((name) => !matches.some((rule) => rule.names.some((alias) => alias.toUpperCase() === name.toUpperCase())))
       if (!others.length) {
         const sides = new Set(matches.map((rule) => rule.side))
-        values['좌우'] = manySites || matches.some((rule) => rule.procedureType === 'level') ? '' : sides.size === 1 ? [...sides][0] : ''
+        if (!sideOwn) values['좌우'] = manySites || matches.some((rule) => rule.procedureType === 'level') ? '' : sides.size === 1 ? [...sides][0] : ''
         if (values['부위'] && !siteSide) values['부위'] = text(values['부위']).replace(new RegExp(`^\\s*${SIDE_WORD}\\s*`, 'i'), '')
       }
     }
@@ -1772,7 +1790,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       group = []
     }
     for (const row of rows) {
-      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== ''
+      // 줄마다 값이 다른 칸이 든 틀만(그 밖의 틀은 joinSameFrame이 그리기 전에 묶는다)
+      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== '' && /\{(?:영문방향|한글방향|좌우|레벨|코드|처방명|표기|투여량)\}/.test(row.frame)
       if (can && group.length && group[0].frame === row.frame) {
         group.push(row)
         continue
