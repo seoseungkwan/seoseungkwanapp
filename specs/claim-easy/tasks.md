@@ -15,3 +15,10 @@
 - Files: src/lib/precheck/ownDx.ts, src/lib/precheck/ownDx.test.ts, src/lib/precheck/needFindings.ts, src/lib/precheck/sam/dxNames.ts, src/lib/precheck/sam/dxNames.test.ts, src/types/precheck.ts, src/types/sam.ts, src/lib/storage/samSettings.ts, src/lib/storage/samSettings.test.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/components/claim/**, src/lib/demo/packs/claim/**
 - Tests: src/lib/precheck/ownDx.test.ts, src/lib/precheck/sam/dxNames.test.ts, src/lib/storage/samSettings.test.ts, src/components/claim/ClaimScreen.test.tsx, src/components/claim/sam/SamScreen.test.tsx
 - TDD: required
+
+## TASK-3: 점검 결과에서 ↑↓로 환자 옮기기
+- REQ: REQ-15305
+- AC: AC-15305.1, AC-15305.2, AC-15305.3
+- Files: src/components/claim/ResultStep.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/rows/VisitRows.tsx, src/components/claim/memo/useSplitKeys.ts
+- Tests: src/components/claim/ResultStep.test.tsx, src/components/claim/memo/MemoPanel.test.tsx
+- TDD: required
