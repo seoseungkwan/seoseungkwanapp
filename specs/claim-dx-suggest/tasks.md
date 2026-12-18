@@ -11,7 +11,7 @@
 
 ## TASK-2: 넣을 상병 칸 · 큰 글씨
 - REQ: REQ-16101, REQ-16102
-- AC: AC-16101.3, AC-16101.4, AC-16101.5, AC-16102.2
+- AC: AC-16101.3, AC-16101.4, AC-16101.5, AC-16102.2, AC-16102.3
 - Files: src/components/claim/rows/**, src/lib/demo/packs/claim/**
 - Tests: src/components/claim/rows/FindingRows.test.tsx
 - TDD: required

@@ -194,36 +194,35 @@ describe('AC-013.3 VisitDetail: 환자 자세히', () => {
     expect(screen.getByRole('heading', { level: 3, name: '점검 경고 3개' })).toBeTruthy()
   })
 
-  it('AC-013.3: 추천 상병 표: 맞으면 맞음, 빠졌으면 상병 없음, 판단하지 않은 처방은 줄표', () => {
+  it('AC-013.3 · AC-16101.5: 추천 상병 묶음: 걸린 처방은 결과 · 지금 상병 · 필요한 상병, 맞음은 한 줄, 판단하지 않은 처방은 접혀 있다', () => {
     render(<VisitDetail visit={visit()} titles={TITLES} hasDx />)
     expect(screen.getByRole('heading', { level: 3, name: '추천 상병 · 상병 확인' })).toBeTruthy()
-    const table = screen.getByRole('table', { name: '추천 상병' }) // 표마다 이름이 있다(AC-013.3)
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['처방', '필요한 상병(추천)', '지금 상병', '결과'])
-    const rows = within(table).getAllByRole('row').slice(1)
-    const text = (r: HTMLElement) => within(r).getAllByRole('cell').map((c) => c.textContent)
-    // 추천은 줄이지 않고 줄마다 보인다(claim-dx-suggest AC-16101.5)
-    expect(text(rows[0])).toEqual(['관절 주사', 'M17 무릎 관절증M19 관절증', '없음', '상병 없음'])
-    expect(text(rows[1])).toEqual(['체외충격파', 'M751 회전근개 증후군', '주상병', '맞음'])
-    expect(text(rows[2])).toEqual(['온열 치료', 'M17 무릎 관절증', '—', '—'])
+    const rows = [...screen.getByRole('list', { name: '추천 상병' }).children] as HTMLElement[]
+    expect(rows).toHaveLength(3)
+    expect(rows[0].textContent).toBe('관절 주사상병 없음지금 상병없음필요한 상병M17 무릎 관절증M19 관절증')
     expect(within(rows[0]).getByText('상병 없음').getAttribute('class')).toContain(ds.chip.negative)
+    expect(rows[0].getAttribute('class')).toContain('border-negative')
+    expect(within(within(rows[0]).getByRole('list', { name: '필요한 상병' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['M17 무릎 관절증', 'M19 관절증'])
+    expect(rows[1].textContent).toBe('체외충격파맞음주상병')
     expect(within(rows[1]).getByText('맞음').getAttribute('class')).toContain(ds.chip.positive)
+    const folded = rows[2].querySelector('details')
+    expect(folded?.open).toBe(false)
+    expect(folded?.querySelector('summary')?.textContent).toBe('온열 치료추천 1개 보기')
     expect(screen.getByText('추천 상병은 고시 기준과 우리 병원 12개월 기록으로 골라요. 상병은 자동으로 넣지 않아요. 비트에서 직접 고치세요.')).toBeTruthy()
   })
 
-  it('화면 확인: 긴 처방 이름은 줄을 바꿔 결과 칸이 칸 밖으로 밀리지 않는다', () => {
+  it('화면 확인: 긴 처방 이름은 줄을 바꾸고 결과 칩은 줄지 않는다', () => {
     render(<VisitDetail visit={visit()} titles={TITLES} hasDx />)
-    const table = screen.getByRole('table')
-    const [name, , , result] = within(within(table).getAllByRole('row')[1]).getAllByRole('cell')
-    expect(name.getAttribute('class')).toContain('break-all')
-    expect(name.getAttribute('class')).not.toContain('whitespace-nowrap')
-    expect(result.getAttribute('class')).toContain('whitespace-nowrap')
+    const first = screen.getByRole('list', { name: '추천 상병' }).children[0] as HTMLElement
+    expect(within(first).getByText('관절 주사').getAttribute('class')).toContain('break-all')
+    expect(within(first).getByText('상병 없음').getAttribute('class')).toContain('shrink-0')
   })
 
-  it('AC-013.3: 추천이 없는 처방의 상병 경고도 표에 나온다', () => {
+  it('AC-013.3: 추천이 없는 처방의 상병 경고도 묶음에 나온다', () => {
     const dx = { visitKey: 'v1', missingDx: false, needsCheck: true, issues: [{ code: 'KK090', name: '관절 주사', gosi: true, record: false, rec: [] }], recommendations: [] }
     render(<VisitDetail visit={visit({ dx })} titles={TITLES} hasDx />)
-    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
-    expect(within(rows[0]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['관절 주사', '—', '없음', '상병 없음'])
+    const rows = [...screen.getByRole('list', { name: '추천 상병' }).children]
+    expect(rows.map((row) => row.textContent)).toEqual(['관절 주사상병 없음지금 상병없음필요한 상병—'])
   })
 
   it('AC-013.3: 고시 없이 평소 기록과 다른 경고는 그렇게 알린다', () => {
@@ -236,7 +235,7 @@ describe('AC-013.3 VisitDetail: 환자 자세히', () => {
     const dx = { visitKey: 'v1', missingDx: false, needsCheck: false, issues: [], recommendations: [] }
     render(<VisitDetail visit={visit({ dx })} titles={TITLES} hasDx />)
     expect(screen.getByText('이 환자는 처방과 상병이 맞아요.')).toBeTruthy()
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('list', { name: '추천 상병' })).toBeNull()
   })
 
   it('AC-013.3: 진료에 상병이 아예 없으면 경고가 먼저 보이고, 맞다고 하지 않는다', () => {
@@ -330,24 +329,28 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
     expect(screen.getByRole('heading', { level: 2 }).getAttribute('class')).toContain('text-heading-m')
   })
 
-  it('AC-16101.5: 추천 상병 표 칸은 8줄까지 줄마다 보이고, 더 있으면 마지막에 외 N개', () => {
-    const list = Array.from({ length: 10 }, (_, i) => row({ dx: `M17${i}`, nm: `무릎 ${i}` }))
-    const dx = { visitKey: 'v1', missingDx: false, needsCheck: true, issues: [], recommendations: [{ code: 'KK090', name: '관절 주사', visits: 10, list }] }
+  it('AC-16101.5: 필요한 상병은 8개까지 코드 · 이름으로 보이고, 더 있으면 마지막에 외 N개', () => {
+    const rec = Array.from({ length: 10 }, (_, i) => row({ dx: `M17${i}`, nm: `무릎 ${i}` }))
+    const dx = { visitKey: 'v1', missingDx: false, needsCheck: true, issues: [{ code: 'KK090', name: '관절 주사', gosi: true, record: false, rec }], recommendations: [] }
     render(<VisitDetail visit={visit({ dx })} titles={TITLES} hasDx />)
-    const cell = within(within(screen.getByRole('table')).getAllByRole('row')[1]).getAllByRole('cell')[1]
-    const lines = within(cell).getAllByRole('listitem').map((item) => item.textContent)
+    const lines = within(screen.getByRole('list', { name: '필요한 상병' })).getAllByRole('listitem').map((item) => item.textContent)
     expect(lines).toHaveLength(9)
     expect(lines[0]).toBe('M170 무릎 0')
     expect(lines[7]).toBe('M177 무릎 7')
     expect(lines[8]).toBe('외 2개')
   })
 
-  it('AC-16103.1: 배제상병으로만 맞는 처방 줄은 지금 상병 칸에 배제상병 코드, 결과는 배제상병만이고 표 아래 안내가 보인다', () => {
+  it('AC-16102.3: 추천 상병 · 상병 확인이 점검 경고보다 먼저 나온다', () => {
+    render(<VisitDetail visit={visit()} titles={TITLES} hasDx />)
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['추천 상병 · 상병 확인', '점검 경고 3개'])
+  })
+
+  it('AC-16103.1: 배제상병으로만 맞는 처방은 지금 상병에 배제상병 코드, 결과는 배제상병만이고 아래 안내가 보인다', () => {
     const dx = { visitKey: 'v1', missingDx: false, needsCheck: true, issues: [{ code: 'KK090', name: '관절 주사', gosi: true, record: false, rec: [row({})], ruledOut: ['M1710'] }], recommendations: [] }
     render(<VisitDetail visit={visit({ dx })} titles={TITLES} hasDx />)
-    const cells = within(within(screen.getByRole('table')).getAllByRole('row')[1]).getAllByRole('cell').map((c) => c.textContent)
-    expect(cells).toEqual(['관절 주사', 'M17 무릎 관절증', '배제상병 M1710', '배제상병만'])
-    expect(screen.getByText('배제상병만').getAttribute('class')).toContain(ds.chip.negative)
+    const first = screen.getByRole('list', { name: '추천 상병' }).children[0] as HTMLElement
+    expect(first.textContent).toBe('관절 주사배제상병만지금 상병배제상병 M1710필요한 상병M17 무릎 관절증')
+    expect(within(first).getByText('배제상병만').getAttribute('class')).toContain(ds.chip.negative)
     expect(screen.getByText('배제상병은 처방의 근거로 보지 않아요. 환자에게 실제로 있는 상병이면 주상병 · 부상병으로 넣으세요.')).toBeTruthy()
   })
 
@@ -385,8 +388,9 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
       { c: 'M1710', n: '무릎', m: 'x' as const, s: '', d: '', t: '' },
     ]
     render(<VisitDetail visit={visit({ dx, dxNow })} titles={TITLES} hasDx />)
-    const cells = within(within(screen.getByRole('table')).getAllByRole('row')[1]).getAllByRole('cell').map((c) => c.textContent)
-    expect(cells).toEqual(['온열 치료', 'M17 무릎 관절증', '배제상병', '배제상병만'])
+    const first = screen.getByRole('list', { name: '추천 상병' }).children[0] as HTMLElement
+    expect(first.textContent).toBe('온열 치료배제상병만지금 상병배제상병필요한 상병M17 무릎 관절증')
+    expect(within(first).getByText('배제상병만').getAttribute('class')).toContain(ds.chip.warning)
     expect(screen.queryByText('맞음')).toBeNull()
   })
 })
