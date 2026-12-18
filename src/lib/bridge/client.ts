@@ -180,7 +180,13 @@ function directStart({ direct, allowPrompt }: DirectOptions): BridgeState {
 }
 
 export function connectBridge(
-  deps: { runtime: ChromeRuntimeLike | undefined; sink: ChunkSink; newId?: () => string } & DirectOptions,
+  deps: {
+    runtime: ChromeRuntimeLike | undefined
+    sink: ChunkSink
+    newId?: () => string
+    /** 붙자마자 받은 '다른 창'을 다시 붙어 보나(기본 참, AC-16101.1). 뒤에서 도는 일은 거짓 — 지금처럼 곧바로 busy(AC-16102.1) */
+    retryBusy?: boolean
+  } & DirectOptions,
 ): Bridge {
   const { runtime, sink } = deps
   const newId = deps.newId ?? (() => crypto.randomUUID())
@@ -233,7 +239,7 @@ export function connectBridge(
    * 차례를 다 썼거나 붙은 뒤면 지금처럼 busy다(AC-16101.3). 닫은 관의 늦은 끊김 알림은 attach가 버린다
    */
   function onBusy() {
-    const again = reopen
+    const again = deps.retryBusy === false ? null : reopen
     if (current !== 'connecting' || again === null || retries >= BUSY_RETRY_MS.length) return finishAll('busy', BUSY)
     const old = link
     link = null

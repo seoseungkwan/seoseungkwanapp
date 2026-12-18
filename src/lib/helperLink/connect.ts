@@ -27,6 +27,8 @@ export type HelperOptions = {
   runtime?: ChromeRuntimeLike
   /** 안 주면 auto */
   route?: HelperRoute
+  /** 붙자마자 받은 '다른 창'을 다시 붙어 보나(안 주면 참). 뒤에서 도는 일은 거짓 — 다음 차례에 다시 한다(specs/bridge-busy AC-16102.2) */
+  retryBusy?: boolean
 }
 export type OpenedHelper = { bridge: ParkingBridge; link: HelperLinkKind }
 /** 뒤에서 도는 부품이 쓰는 통로: 곧바로 받고, 부르면 연 통로로 보낸다 */
@@ -43,7 +45,7 @@ export function helperLinkKind(runtime: ChromeRuntimeLike | undefined = chromeRu
 }
 
 function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direct: DirectPermission | null): OpenedHelper {
-  const { allowPrompt, worker, wake, onWoke } = opts
+  const { allowPrompt, worker, wake, onWoke, retryBusy } = opts
   const bridge = connectScreenBridge({
     runtime,
     ...(worker ? { worker } : {}),
@@ -51,6 +53,7 @@ function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direc
     ...(onWoke ? { onWoke } : {}),
     ...(direct ? { direct } : {}),
     allowPrompt,
+    ...(retryBusy === undefined ? {} : { retryBusy }),
   })
   return { bridge, link: direct ? 'direct' : 'extension' }
 }

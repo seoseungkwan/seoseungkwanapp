@@ -68,6 +68,8 @@ export function connectScreenBridge(deps: {
   /** 깨어 보낸 hello의 결과 */
   onWoke?: (result: WokeResult) => void
   now?: () => number
+  /** 붙자마자 받은 '다른 창'을 다시 붙어 보나(connectBridge에 그대로, 뒤에서 도는 일은 거짓 — specs/bridge-busy AC-16102.2) */
+  retryBusy?: boolean
 } & DirectOptions): ParkingBridge {
   const now = deps.now ?? Date.now
   let port: MessagePort | null = null
@@ -101,7 +103,14 @@ export function connectScreenBridge(deps: {
 
   // 통로 연결 하나를 연다(처음·깰 때, 확장 길 또는 바로 잇기). 같은 sink(Worker 포트)로 조각이 간다. 지금 연결의 상태·진행 숫자만 듣는 쪽에 넘긴다
   const open = (): Bridge => {
-    const next = connectBridge({ runtime: deps.runtime, sink, newId: deps.newId, direct: deps.direct, allowPrompt: deps.allowPrompt })
+    const next = connectBridge({
+      runtime: deps.runtime,
+      sink,
+      newId: deps.newId,
+      direct: deps.direct,
+      allowPrompt: deps.allowPrompt,
+      retryBusy: deps.retryBusy,
+    })
     next.onState((s) => {
       if (next === conn && !resting) deliver(s)
     })

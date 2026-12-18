@@ -35,7 +35,8 @@ function browserDeps(): SheetAutoDeps {
     canConnect: helperReach(),
     connect: (): SheetBridge => {
       // 수납 명령은 숫자 답뿐이라 Worker 없이 연다(조각이 오면 통로 안에서 버린다)
-      const bridge = openHelper({ allowPrompt: false })
+      // 다른 창이 쥐었으면 다시 붙지 않고 다음 차례에 한다(specs/bridge-busy AC-16102.3)
+      const bridge = openHelper({ allowPrompt: false, retryBusy: false })
       return {
         hello: bridge.hello,
         call: (cmd, args) => bridge.call(cmd as SmallCommand, args as never),

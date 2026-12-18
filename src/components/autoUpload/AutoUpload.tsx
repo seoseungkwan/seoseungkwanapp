@@ -157,7 +157,8 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean, s
     readGroups: readGroupsWithPicks,
     open: () => {
       const worker = createStatsWorker()
-      return { worker, bridge: openHelper({ allowPrompt: false, worker }) }
+      // 다른 창이 쥐었으면 다시 붙지 않고 다음 차례에 한다(specs/bridge-busy AC-16102.3)
+      return { worker, bridge: openHelper({ allowPrompt: false, worker, retryBusy: false }) }
     },
     lane: { enterBackground },
     locks: typeof navigator !== 'undefined' ? navigator.locks : undefined,

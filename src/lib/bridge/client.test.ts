@@ -103,6 +103,8 @@ async function rejectCode(p: Promise<unknown>): Promise<string> {
 }
 
 afterEach(() => {
+  // 다시 붙기 시험(AC-16101.3)이 중간에 실패해도 가짜 시계가 다음 시험으로 새지 않게
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 

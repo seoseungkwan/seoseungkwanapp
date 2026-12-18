@@ -4,6 +4,7 @@ import { BUSY_RETRY_MS } from './busyRetry'
 import { connectBridge } from './client'
 import { BridgeError } from './protocol'
 import { LATEST_HELPER } from './versions'
+import { connectScreenBridge } from './workerSink'
 
 // 붙자마자 받은 '다른 창'(E-BRIDGE-BUSY)은 잠깐 쉬고 다시 붙어 본다 (specs/bridge-busy REQ-16101).
 // 도우미 · 확장은 하던 명령을 마쳐야 앞 연결 자리를 놓아서, 앞 연결을 닫자마자 붙으면 다른 창이 없어도 바쁨이 온다
@@ -154,6 +155,18 @@ describe('AC-16101.1 붙자마자 받은 바쁨은 쉬고 같은 길로 다시 �
     expect(t.ports[1].sent).toEqual([{ v: 1, id: 'req-1', cmd: 'hello', args: {} }])
   })
 
+  it('AC-16101.1 닫은 관에서 늦게 온 답(hello 결과)은 버린다: connecting 그대로이고 hello는 새 관의 답으로 끝난다', async () => {
+    const t = setupExt()
+    const hello = t.bridge.hello()
+    t.ports[0].reply(BUSY)
+    t.ports[0].reply({ v: 1, id: 'req-1', type: 'result', data: EXT_HELLO })
+    expect(t.bridge.state()).toBe('connecting')
+    expect(await peek(hello)).toBe('pending')
+    await vi.advanceTimersByTimeAsync(300)
+    t.ports[1].reply({ v: 1, id: 'req-1', type: 'result', data: { ...EXT_HELLO, extensionVersion: '0.2.0' } })
+    await expect(hello).resolves.toMatchObject({ state: 'ready', extensionVersion: '0.2.0' })
+  })
+
   it('AC-16101.1 바로 잇기: 창구가 바쁨을 주고 닫아도 connecting이고, 300ms 뒤 새 웹소켓이 열리면 같은 hello를 보낸다', async () => {
     const t = setupDirect()
     const hello = t.bridge.hello()
@@ -270,6 +283,50 @@ describe('AC-16101.4 기다리는 중 close() · hello', () => {
     t.ports[1].reply({ v: 1, id: 'req-2', type: 'result', data: EXT_HELLO })
     await expect(first).resolves.toMatchObject({ state: 'ready' })
     await expect(second).resolves.toMatchObject({ state: 'ready' })
+  })
+})
+
+describe('AC-16102.1·AC-16102.2 뒤에서 도는 일(retryBusy: false)은 다시 붙지 않는다', () => {
+  it('AC-16102.1 확장 길: retryBusy false면 첫 바쁨에 곧바로 busy이고 hello도 busy, 더 붙지 않는다', async () => {
+    const fake = fakeRuntime()
+    const bridge = connectBridge({ runtime: fake.runtime, sink, newId: () => 'req-1', retryBusy: false })
+    const hello = bridge.hello()
+    fake.ports[0].reply(BUSY)
+    expect(bridge.state()).toBe('busy')
+    await expect(hello).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.ports).toHaveLength(1)
+  })
+
+  it('AC-16102.1 바로 잇기: retryBusy false면 창구의 첫 바쁨에 곧바로 busy이고 새 웹소켓을 열지 않는다', async () => {
+    FakeSocket.made = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const bridge = connectBridge({ runtime: undefined, sink, newId: () => 'req-1', direct: 'granted', retryBusy: false })
+    const hello = bridge.hello()
+    FakeSocket.made[0].open()
+    FakeSocket.made[0].reply(BUSY)
+    FakeSocket.made[0].drop()
+    await expect(hello).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  it('AC-16102.2 connectScreenBridge도 retryBusy false를 connectBridge까지 넘긴다(안 주면 다시 붙는다)', async () => {
+    const quiet = fakeRuntime()
+    const screen = connectScreenBridge({ runtime: quiet.runtime, retryBusy: false })
+    const hello = screen.hello()
+    quiet.ports[0].reply(BUSY)
+    await expect(hello).resolves.toMatchObject({ state: 'busy' })
+    expect(quiet.ports).toHaveLength(1)
+
+    const retrying = fakeRuntime()
+    const again = connectScreenBridge({ runtime: retrying.runtime })
+    void again.hello()
+    retrying.ports[0].reply(BUSY)
+    expect(again.state()).toBe('connecting')
+    await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS[0])
+    expect(retrying.ports).toHaveLength(2)
+    again.close()
   })
 })
 

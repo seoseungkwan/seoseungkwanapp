@@ -343,7 +343,8 @@ function browserDeps(): RevisitAutoDeps {
     open: () => {
       // 확장은 연결을 하나만 받으므로 통로와 Worker를 함께 만든다(비트 조각은 통로 포트로 이 Worker에 바로 간다)
       const worker = new Worker(new URL('@/workers/revisit.worker.ts', import.meta.url), { type: 'module' })
-      return { worker, bridge: openHelper({ allowPrompt: false, worker }) }
+      // 다른 창이 쥐었으면 다시 붙지 않고 다음 차례에 한다(specs/bridge-busy AC-16102.3)
+      return { worker, bridge: openHelper({ allowPrompt: false, worker, retryBusy: false }) }
     },
     locks: locks ?? null,
     now: () => new Date(),

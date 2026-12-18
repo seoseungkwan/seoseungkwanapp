@@ -17,10 +17,12 @@
 ## 결정과 트레이드오프
 - 다시 붙기는 '붙자마자(connecting) 받은 바쁨'에만 한다. 붙은 뒤에는 바쁨이 오지 않는다(도우미 · 확장은 손잡기 때만 보냄)
 - 12초: 이 PC 재현에서 명령 도중 닫은 자리는 0.1초 만에 풀렸고, 의원 PC의 긴 읽기(달 단위 통계 · 청구 읽기)도 몇 초다. 진짜 다른 창이면 12초 뒤에 지금 카드가 뜬다(그만큼 늦게 뜸 — 받아들임)
-- 뒤 일(저절로 올리기 · 카톡 · 리비짓 · 수납 넣기)도 같은 `connectBridge`를 쓰므로 함께 기다린다. 그사이 화면이 통로를 달라 하면 그 일은 `close()`로 끊고, 5번이 기다림을 거둔다
+- 뒤에서 도는 일 넷(저절로 올리기 · 구글 시트 · 카톡 · 리비짓)은 다시 붙지 않는다(REQ-16102). `connectBridge` 옵션 `retryBusy?: boolean`(기본 참)을 `openHelper` → `connectScreenBridge` → `connectBridge`로 넘기고, 넷은 `retryBusy: false`로 연다. 까닭: 구글 시트 · 카톡 · 리비짓은 화면이 통로를 달라 해도 hello 답을 기다린 뒤에야 놓아서, 다시 붙는 12초 동안 화면을 막는다(진짜 다른 창이면 카드가 24초 뒤). 뒤 일은 다음 차례에 어차피 다시 한다. 화면(설정 · 청구 · 대시보드 · 환자 · SAM · 실사 등)은 기본값대로 다시 붙는다
+- 그래도 화면 쪽 통로를 쉬던 화면이 깰 때 · 저절로 올리기가 화면에 넘길 때 `close()`하면 5번이 기다림을 거둔다
 - 다른 방법: (가) 앞 웹소켓의 close가 끝날 때까지 다음 연결을 미루기 — 확장 길은 볼 수 없고 쉬던 연결의 틈은 남는다. (나) 도우미가 끊긴 연결을 더 빨리 알아채기 — 도우미 새 판이 필요하고 웹 쪽 틈은 남는다. 그래서 웹에서 다시 붙기로 한다
 - 기존 시험(확장 · 창구가 바쁨을 주면 곧바로 busy)은 '차례를 다 쓴 뒤 busy'로 고친다(AC-16101.3). 바쁨을 받는 화면 시험(SetupScreen · useBridge · BitDashboard · readBitDays · PatientsEntry)도 차례를 다 쓴 뒤의 카드 · 상태를 본다
 
 ## 시험 방식
-- `client.busy.test.ts`(새 파일): 가짜 Port · 가짜 웹소켓 + `vi.useFakeTimers()`로 AC-16101.1~5
+- `client.busy.test.ts`(새 파일): 가짜 Port · 가짜 웹소켓 + `vi.useFakeTimers()`로 AC-16101.1~5, AC-16102.1
+- `lib/helperLink/connect.test.ts`: openHelper가 retryBusy를 넘긴다(AC-16102.2). `lib/helperLink/backgroundLanes.test.ts`(새 파일): 뒤 일 네 파일의 openHelper 부름 글자에 `retryBusy: false`가 있다(AC-16102.3)
 - 실제 도우미 재현(이 PC, 읽기만 hello · bit.check): 고치기 전 '명령 도중 닫고 바로 붙기'는 3번 모두 바쁨, 자리는 약 0.1초 뒤 풀림(scratchpad busyrepro)

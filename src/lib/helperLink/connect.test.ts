@@ -260,6 +260,18 @@ describe('openHelper — 뒤에서 도는 부품의 통로 (AC-10804.5)', () => 
     expect(made[0].close).toHaveBeenCalledTimes(1)
   })
 
+  it('AC-16102.2: retryBusy를 주면 확장 길 · 창구 길 모두 그 값을 통로(connectScreenBridge)에 넘기고, 안 주면 넘기지 않는다', async () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    await openHelper({ allowPrompt: false, retryBusy: false }).hello()
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: RUNTIME, allowPrompt: false, retryBusy: false })
+    vi.stubGlobal('chrome', undefined)
+    loopback('granted')
+    await openHelper({ allowPrompt: false, retryBusy: false }).hello()
+    expect(sink.connectScreenBridge.mock.calls[1][0]).toEqual({ runtime: undefined, direct: 'granted', allowPrompt: false, retryBusy: false })
+    await openHelper({ allowPrompt: false }).hello()
+    expect(sink.connectScreenBridge.mock.calls[2][0]).toEqual({ runtime: undefined, direct: 'granted', allowPrompt: false })
+  })
+
   it('AC-10804.1: runtime을 주면 그 확장으로 연다', async () => {
     vi.stubGlobal('chrome', undefined)
     const lane = openHelper({ allowPrompt: false, runtime: RUNTIME })

@@ -23,3 +23,9 @@
 - AC-16101.3: Given 다시 붙기를 차례를 다 쓰도록 계속 E-BRIDGE-BUSY, When 마지막에도 바쁘면, Then 지금과 같이 상태 busy, 기다리던 hello는 `{state: 'busy'}`, 그 뒤 명령은 E-BRIDGE-BUSY다
 - AC-16101.4: Given 다시 붙기를 기다리는 중, When `close()`를 부르면, Then 기다림을 거두어 새 관을 붙이지 않고, 기다리던 hello는 E-BRIDGE-DISCONNECTED로 끝나며 상태는 disconnected다. 기다리는 중에 부른 hello는 새 관이 붙으면 함께 보낸다
 - AC-16101.5: Given 다시 붙인 관이 열리지 못함(도우미 없음) · 확장 연결이 던짐, When 그렇게 되면, Then 지금 규칙 그대로 끝난다(바로 잇기는 no-helper, 확장 연결이 던지면 busy로 끝낸다)
+
+### REQ-16102: 뒤에서 도는 일은 다시 붙지 않고 지금처럼 바로 물러난다
+- 까닭(독립 검토): 구글 시트 · 카톡 · 리비짓 뒤 일은 화면이 통로를 달라 해도 hello 답을 기다린 뒤에야 놓는다. 그 hello가 12초 다시 붙기에 걸리면 화면이 그만큼 더 기다리고, 진짜 다른 창이면 카드가 24초 뒤에 뜬다. 뒤 일은 어차피 다음 차례(30~60초)에 다시 하므로 다시 붙을 까닭이 없다
+- AC-16102.1: Given `connectBridge`에 `retryBusy: false`, When 붙자마자 E-BRIDGE-BUSY가 오면, Then 다시 붙지 않고 지금처럼 곧바로 busy다(hello는 `{state: 'busy'}`). 주지 않으면 REQ-16101대로 다시 붙는다
+- AC-16102.2: Given `openHelper`(뒤 일의 통로)에 `retryBusy: false`, When 통로를 열면, Then 그 값이 `connectBridge`까지 간다
+- AC-16102.3: Given 뒤에서 도는 일 넷(저절로 올리기 `AutoUpload.tsx` · 구글 시트 `GoogleSheetAuto.tsx` · 카톡 `kakao/auto/askLane.ts` · 리비짓 `RevisitAuto.tsx`), When 통로를 열면, Then 모두 `retryBusy: false`로 연다

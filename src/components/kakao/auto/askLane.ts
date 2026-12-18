@@ -16,7 +16,8 @@ const REJECTED = 'E-BRIDGE-REJECTED'
 
 export function openAskLane(): KakaoAutoLane {
   const worker = new Worker(new URL('@/workers/kakao.worker.ts', import.meta.url), { type: 'module' })
-  const bridge = openHelper({ allowPrompt: false, worker })
+  // 다른 창이 쥐었으면 다시 붙지 않고 다음 차례에 한다(specs/bridge-busy AC-16102.3)
+  const bridge = openHelper({ allowPrompt: false, worker, retryBusy: false })
   const waiting = new Map<number, (message: KakaoWorkerMessage) => void>()
   let ticket = 0
   let broken = false

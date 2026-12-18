@@ -1,19 +1,27 @@
 {
   "status": "approved",
   "feature": "bridge-busy",
-  "approved_at": "2026-12-18T05:52:46Z",
+  "approved_at": "2026-12-18T06:24:42Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "ffcc119a2f1c623d6f3e1531ed19234b5f7c001525b34f5755e227c116e06417",
+  "spec_sha256": "4ba9ffedc1eadfa065c08043f5910aaa904e3c832ff001b547c358bddb57bc4a",
   "scope": [
+    "src/components/autoUpload/AutoUpload.tsx",
     "src/components/claim/setup/SetupScreen.test.tsx",
     "src/components/claim/useBridge.test.ts",
     "src/components/dashboard/live/BitDashboard.test.tsx",
     "src/components/dashboard/live/readBitDays.test.ts",
+    "src/components/gsheet/auto/GoogleSheetAuto.tsx",
+    "src/components/kakao/auto/askLane.ts",
     "src/components/patients/PatientsEntry.test.tsx",
+    "src/components/revisit/auto/RevisitAuto.tsx",
     "src/lib/bridge/busyRetry.ts",
     "src/lib/bridge/client.busy.test.ts",
     "src/lib/bridge/client.test.ts",
-    "src/lib/bridge/client.ts"
+    "src/lib/bridge/client.ts",
+    "src/lib/bridge/workerSink.ts",
+    "src/lib/helperLink/backgroundLanes.test.ts",
+    "src/lib/helperLink/connect.test.ts",
+    "src/lib/helperLink/connect.ts"
   ]
 }
