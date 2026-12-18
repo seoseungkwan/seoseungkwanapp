@@ -20,6 +20,7 @@ import { AutoTab, type AutoAnswerOutcome, type AutoLoad, type AutoRevertOutcome 
 import { BasicTab } from './phrases/BasicTab'
 import { BookTab, type BookState } from './phrases/BookTab'
 import { CodesTab, undecidedCodes } from './phrases/CodesTab'
+import { ExamplesTab, firstExamples, type ExampleDraft, type ExampleRun } from './phrases/ExamplesTab'
 import { ErrorList } from './phrases/fields'
 import { LearnTab } from './phrases/LearnTab'
 import { withPhraseChanges } from './phrases/merge'
@@ -40,6 +41,8 @@ import { ReadOnlyFields } from './ReadOnlyFields'
 // 병원 설정 줄이 없거나 검사를 지나지 못하면 잠금 칸이고 저장 단추가 없다(AC-018.18). 잠금 칸은 파란 안내 + [처음 질문 하기](/settings/first-run)·[기본 문구로 바로 시작](중립 기본 문구로
 // 줄을 만들고 다시 읽는다)이다(clinic-profile AC-6607.1·AC-6607.2, design.md 9절). Worker 답 없이 같은 판단을 한다. 환자 자료가 오지 않는다.
 // 묶음 '차트 줄임말'(chartWords, AC-6612.1)은 '메모 시험' 앞에 있다. 숨어 있던 칸(AC-6613)은 사유 문장·시술별 문구와 약 묶음에 있다.
+// 묶음 '예시로 만들기'(memo-examples REQ-16503, '차트 줄임말' 뒤): 예시 글과 마지막 만들기 결과는 여기 화면 메모리에만 둔다(묶음을 옮겨도 남고, 화면을 떠나면 사라진다 —
+// 저장 · 서버 · 브라우저 저장소에 넣지 않는다, AC-16503.4). 만든 설정은 초안(draft)만 바꾸고 같은 [저장] → 바뀐 부분 표로 저장한다. [되돌리기]는 만들기 전 초안으로 돌린다
 // 보는 중(admin-view AC-8011.3, 관리자가 다른 의원을 읽기만)에는 [처음 질문 다시 하기]·[처음 질문 하기]·[기본 문구로 바로 시작]을 그리지 않는다(WriteOnly).
 // memo-book(AC-10505.1·AC-10505.2, ADR-070): 보는 중에도 묶음 단추 · 묶음 판 · 바뀐 부분 · 오류 · 저장 줄은 ViewWritable 안이라 열려 있고(머리의 '처음 질문 다시 하기'는 밖이라 숨긴 채),
 // 묶음 위에 관리자 안내 칸이 있다. [이대로 저장]은 같은 저장 순서(검사 · 다시 읽기 · 고친 칸만 얹기 · 한도 · 개인정보)를 거친 뒤 쓰기만 갈린다 —
@@ -74,6 +77,7 @@ export const TABS: readonly { key: Tab; label: string }[] = [
   { key: 'rules', label: '표기 규칙' },
   { key: 'reason', label: '사유 문장' },
   { key: 'words', label: '차트 줄임말' },
+  { key: 'examples', label: '예시로 만들기' },
   { key: 'try', label: '메모 시험' },
   { key: 'learn', label: '학습' },
   { key: 'book', label: '지난 메모' },
@@ -231,6 +235,9 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
   const [starting, setStarting] = useState(false)
   const [startFailed, setStartFailed] = useState(false)
   const [tryText, setTryText] = useState<TryText>({ chart: TRY_CHART, rx: TRY_RX })
+  /** 예시로 만들기의 예시 글과 마지막 만들기(화면 메모리만, AC-16503.4) */
+  const [examples, setExamples] = useState<ExampleDraft[]>(firstExamples)
+  const [exampleRun, setExampleRun] = useState<ExampleRun | null>(null)
   /** 마지막으로 서버와 맞춘 값: 열 때 읽은 값, 저장한 뒤에는 저장한 값. 무엇을 고쳤는지 이것과 견준다 */
   const opened = useRef<Phrases | null>(null)
   /** opened를 그리기에 쓰는 사본(처방코드 묶음의 '새 코드'는 저장된 사전에 없는 코드다) */
@@ -651,7 +658,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
             })}
           </div>
           <div ref={panelRef} role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>
-            {tab !== 'codes' && tab !== 'try' && tab !== 'book' && tab !== 'auto' && (
+            {tab !== 'codes' && tab !== 'examples' && tab !== 'try' && tab !== 'book' && tab !== 'auto' && (
               <ReadOnlyFields>
                 {tab === 'basic' && <BasicTab draft={draft} errors={errors} onChange={update} />}
                 {tab === 'proc' && <ProcTab draft={draft} errors={errors} onChange={update} />}
@@ -662,6 +669,23 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
               </ReadOnlyFields>
             )}
             {tab === 'codes' && <CodesTab draft={draft} saved={saved ?? draft} errors={errors} onChange={update} days={catalog.days} state={catalog.state} today={today} onRetry={catalog.retry} find={find} />}
+            {tab === 'examples' && (
+              <ExamplesTab
+                draft={draft}
+                today={today}
+                examples={examples}
+                onExamples={setExamples}
+                run={exampleRun}
+                onRun={(next, run) => {
+                  update(next)
+                  setExampleRun(run)
+                }}
+                onUndo={() => {
+                  if (exampleRun) update(exampleRun.before)
+                  setExampleRun(null)
+                }}
+              />
+            )}
             {tab === 'try' && <TryTab draft={draft} text={tryText} onText={setTryText} />}
             {tab === 'book' && <BookTab state={book} viewingName={viewing?.name ?? null} onRetry={() => void readBook()} onOpenCode={openCode} />}
             {tab === 'auto' && (

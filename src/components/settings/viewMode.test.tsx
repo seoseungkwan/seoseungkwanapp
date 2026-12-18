@@ -141,7 +141,8 @@ const DESK_EMAIL = 'desk1@fake.test'
 const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess, saveDemoTabs, adminSavePhrases]
 /** 병원 문구 칸 밖에서 보는 중에도 눌리는 단추(읽기, 첫 화면): 없다 — 설치 파일 칸은 [자료실 열기] 링크 하나다(library AC-8109.1). 병원 문구 묶음 단추는 탭(role=tab)이다 */
 const READ_BUTTONS: string[] = []
-const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
+/** 병원 문구 묶음 탭(memo-examples AC-16503.1: '예시로 만들기'는 '차트 줄임말' 뒤) */
+const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '예시로 만들기', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
 /** 병원 문구 칸 밖에서 보는 중에도 열린 칸(읽기): 점검 규칙 찾기·거르기 */
 const READ_FIELDS = ['규칙 찾기', '묶음', '등급']
 
@@ -219,7 +220,7 @@ describe('AC-8011.3: 보는 중 설정', () => {
   })
 
   // '통계 목표·광고비' 칸(stats-board TASK-18)도 보는 중이면 [다시 읽기]를 포함해 눌리는 단추가 없다(stats-board AC-10027.4) — 이 시험의 가짜 연결은 그 표를 읽지 못한다
-  it('AC-8011.3·AC-8109.1·AC-9304.1·AC-10027.4·AC-10505.1: 병원 문구 칸 밖에는 쓰기 단추가 하나도 없다 — 병원 문구 묶음 탭은 끝에 학습 · 지난 메모, 설치 파일 칸은 [자료실 열기] 링크', async () => {
+  it('AC-8011.3·AC-8109.1·AC-9304.1·AC-10027.4·AC-10505.1·AC-16503.1: 병원 문구 칸 밖에는 쓰기 단추가 하나도 없다 — 병원 문구 묶음 탭은 끝에 학습 · 지난 메모, 설치 파일 칸은 [자료실 열기] 링크', async () => {
     await open(VIEWING)
     expect(enabledButtons().sort()).toEqual([...READ_BUTTONS].sort())
     const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')

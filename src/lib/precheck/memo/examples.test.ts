@@ -67,6 +67,19 @@ describe('예시로 설정 만들기(REQ-16502)', () => {
     const fixed = learnFromExamples(bad, [{ chart, rx: 'LA358', memo: wanted }], { today: TODAY })
     expect(fixed.results[0].got).toBe(wanted)
     expect(fixed.phrases.TPL.mainCentral).toBe(frame)
+    // 예시에 없는 코드(LA354)는 그대로, 처방에 남은 다른 코드도 다른 시술 이름(MBB = LA358)으로 바꾸지 않는다
+    expect(neutral.phrases.CODEMAP.LA354).toEqual(start().CODEMAP.LA354)
+    const wrongRx = learnFromExamples(start(), [{ chart, rx: 'LA354', memo: wanted }], { today: TODAY })
+    expect(wrongRx.phrases.CODEMAP.LA354.n).toBe(start().CODEMAP.LA354.n)
+  })
+
+  it('AC-16502.1: 두 시술을 한 문장으로 바라면 칸으로 엮은 틀에 같은 틀 한 문장으로를 켜고, 차트 낱말과 다른 이름도 같은 걸음에 고친다', () => {
+    const wanted = '요추부 압통과 하지 방사통으로 C-arm guide하에 L-MBB both 3,4,5, L-SNRB Rt 5 시행함'
+    const out = learnFromExamples(start(), [{ chart: '허리 통증\n\nMBB L 3,4,5 both\nSNRB L5 Rt', rx: 'LA358\nLA354', memo: wanted }], { today: TODAY })
+    expect(out.results[0].got).toBe(wanted)
+    expect(out.phrases.TPL.joinSameFrame).toBe(true)
+    expect(out.phrases.CODEMAP.LA354.n).toBe('SNRB')
+    expect(out.phrases.CODEMAP.LA358).toEqual(start().CODEMAP.LA358)
   })
 
   it('AC-16502.2: 같은 칸을 다르게 바라는 뒤 예시는 덮어쓰지 않고 알린다', () => {

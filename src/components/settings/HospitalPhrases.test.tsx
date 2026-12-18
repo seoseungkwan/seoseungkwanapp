@@ -138,7 +138,9 @@ beforeEach(() => {
 afterEach(cleanup)
 
 type User = ReturnType<typeof userEvent.setup>
-const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
+const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '예시로 만들기', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
+/** '예시로 만들기' 안내 글(memo-examples AC-16503.1) */
+const EXAMPLES_GUIDE = '설정을 몰라도 돼요. 차트 글과 처방, 그때 비트에 넣고 싶은 메모를 예시로 적고 [예시로 설정 만들기]를 누르면, 그 메모가 나오게 설정을 맞춰요. 차트 칸에는 환자 이름 없이 시술 줄만 적으세요. 예시는 저장하지 않아요.'
 /** 잠금 칸 글(AC-6607.1) */
 const BLOCKED_TEXT = '아직 병원 문구가 없어요. 처음 질문으로 우리 병원 메모 모양을 맞추거나, 기본 문구로 바로 시작할 수 있어요.'
 /** 학습 탭 '학습 없음' 글(claim-learn notes) */
@@ -152,7 +154,7 @@ async function saveAndConfirm(user: User, button = '저장') {
 const savedPhrases = () => (db.upserts[0] as { phrases: ReturnType<typeof ourClinicPhrases> }).phrases
 
 describe('AC-3007.1 묶음 단추', () => {
-  it("AC-3007.1·AC-6612.1·AC-9304.1·AC-10504.1·AC-10713.1: 묶음 단추 열 개('메모 시험' 앞에 '차트 줄임말', 뒤에 '학습', '지난 메모', 마지막 '저절로 바뀐 것')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다('저절로 바뀐 것'은 저장 줄이 없다)", async () => {
+  it("AC-3007.1·AC-6612.1·AC-9304.1·AC-10504.1·AC-10713.1·AC-16503.1: 묶음 단추 열한 개('차트 줄임말' 다음 '예시로 만들기', 그 뒤 '메모 시험' · '학습' · '지난 메모', 마지막 '저절로 바뀐 것')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다('저절로 바뀐 것'은 저장 줄이 없다)", async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     const tablist = await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -165,6 +167,7 @@ describe('AC-3007.1 묶음 단추', () => {
       '표기 규칙': () => screen.getByLabelText('좌우 기본 표기'),
       '사유 문장': () => screen.getByLabelText('주사 간격 일수'),
       '차트 줄임말': () => screen.getByRole('table', { name: '차트 줄임말' }),
+      '예시로 만들기': () => screen.getByText(EXAMPLES_GUIDE),
       '메모 시험': () => screen.getByRole('button', { name: '메모 만들기' }),
       학습: () => screen.getByText(NO_LEARN_TEXT),
       '지난 메모': () => screen.getByText('아직 올라온 메모가 없어요.'),
@@ -180,7 +183,7 @@ describe('AC-3007.1 묶음 단추', () => {
     expect(screen.queryByText('가입 보기 글')).toBeNull()
   })
 
-  it('AC-3007.1·AC-9304.1·AC-10504.1·AC-10713.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 저절로 바뀐 것, 그 앞은 지난 메모 · 학습)', async () => {
+  it('AC-3007.1·AC-9304.1·AC-10504.1·AC-10713.1·AC-16503.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 저절로 바뀐 것, 그 앞은 지난 메모 · 학습, 차트 줄임말 다음은 예시로 만들기 · 메모 시험)', async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -193,6 +196,81 @@ describe('AC-3007.1 묶음 단추', () => {
     expect(screen.getByRole('tab', { name: /^지난 메모/ }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{ArrowLeft}')
     expect(screen.getByRole('tab', { name: '학습' }).getAttribute('aria-selected')).toBe('true')
+    await user.click(screen.getByRole('tab', { name: '차트 줄임말' }))
+    screen.getByRole('tab', { name: '차트 줄임말' }).focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: '예시로 만들기' }).getAttribute('aria-selected')).toBe('true')
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: '메모 시험' }).getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('memo-examples REQ-16503 예시로 만들기 묶음', { timeout: 30_000 }, () => {
+  // 지어낸 예시(가짜 글)
+  const SHOULDER = { chart: '가짜차트글 Lt shoulder pain\nLt shoulder SSNB 시행\nSNB 시행', rx: 'LA247 1\nLA272 1', memo: 'sono 가이드하에 Lt shoulder SSNB, SNB 시행함' }
+  const DONE = '예시 1개 가운데 1개가 원하는 메모와 같아요. 아래 칸이 바뀌었어요. [저장]을 눌러야 실제 메모가 바뀌어요.'
+  async function fillExample(user: User) {
+    const card = screen.getByRole('region', { name: '예시 1' })
+    for (const [label, text] of [
+      ['차트 글', SHOULDER.chart],
+      ['처방', SHOULDER.rx],
+      ['원하는 메모', SHOULDER.memo],
+    ] as const) {
+      await user.click(within(card).getByLabelText(label))
+      await user.paste(text)
+    }
+  }
+  const chartValue = () => (within(screen.getByRole('region', { name: '예시 1' })).getByLabelText('차트 글') as HTMLTextAreaElement).value
+
+  it('AC-16503.4: 예시 글은 다른 묶음에 갔다 와도 남고 화면을 닫으면 없어진다', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '예시로 만들기')
+    await fillExample(user)
+    await openTab(user, '기본')
+    await openTab(user, '예시로 만들기')
+    expect(chartValue()).toBe(SHOULDER.chart)
+    unmount()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '예시로 만들기')
+    expect(chartValue()).toBe('')
+  })
+
+  it('AC-16503.2·AC-16503.3·AC-16503.4: 만든 고침은 초안에만 들어가고 [저장] → 바뀐 부분 표 → [이대로 저장]으로 저장되며, 예시 글은 저장되지 않는다', async () => {
+    db.row = { phrases: neutralPhrases(), dx_links: [] }
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '예시로 만들기')
+    await fillExample(user)
+    await user.click(screen.getByRole('button', { name: '예시로 설정 만들기' }))
+    expect(await screen.findByText(DONE, {}, { timeout: 8000 })).toBeTruthy()
+    expect(db.upserts).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(within(diff).getByRole('row', { name: 'Peripheral 시술 문구 {시술} sono 가이드하에 {시술} 시행함' })).toBeTruthy()
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().TPL.mainPeripheral).toBe('sono 가이드하에 {시술} 시행함')
+    expect(savedPhrases().TPL.joinSameFrame).toBe(true)
+    expect(JSON.stringify(db.upserts)).not.toContain('가짜차트글')
+  })
+
+  it('AC-16503.3: [되돌리기]는 만들기 전 초안으로 돌려 [저장]해도 바뀐 것이 없다', async () => {
+    db.row = { phrases: neutralPhrases(), dx_links: [] }
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '예시로 만들기')
+    await fillExample(user)
+    await user.click(screen.getByRole('button', { name: '예시로 설정 만들기' }))
+    await screen.findByText(DONE, {}, { timeout: 8000 })
+    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
+    expect(db.upserts).toHaveLength(0)
   })
 })
 

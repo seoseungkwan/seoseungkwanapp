@@ -67,7 +67,7 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
     ])
   })
 
-  it('AC-9306.1·AC-10504.1·AC-10713.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고(지난 메모 뒤 끝 탭은 memo-auto의 저절로 바뀐 것), 모르는 칸은 null이다', () => {
+  it('AC-9306.1·AC-10504.1·AC-10713.1·AC-16503.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고(차트 줄임말 뒤 예시로 만들기, 지난 메모 뒤 끝 탭은 memo-auto의 저절로 바뀐 것), 모르는 칸은 null이다', () => {
     expect(PHRASE_TAB_LABELS).toEqual({
       basic: '기본',
       proc: '시술별 문구와 약',
@@ -75,6 +75,7 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
       rules: '표기 규칙',
       reason: '사유 문장',
       words: '차트 줄임말',
+      examples: '예시로 만들기',
       try: '메모 시험',
       learn: '학습',
       book: '지난 메모',

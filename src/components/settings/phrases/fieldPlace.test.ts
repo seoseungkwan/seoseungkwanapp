@@ -36,6 +36,12 @@ describe('AC-9306.2 출처 표와 설정 화면 이름', () => {
     expect(Object.keys(PHRASE_TAB_LABELS).sort()).toEqual(TABS.map((tab) => tab.key).sort())
   })
 
+  it("AC-16503.1: '예시로 만들기'(키 examples) 묶음은 '차트 줄임말'(키 words) 바로 다음이고 출처 표 이름과 같다", () => {
+    const at = TABS.findIndex((tab) => tab.key === 'words')
+    expect(TABS[at + 1]).toEqual({ key: 'examples', label: '예시로 만들기' })
+    expect(PHRASE_TAB_LABELS.examples).toBe('예시로 만들기')
+  })
+
   it("AC-10504.1·AC-10713.1: 묶음 단추는 '지난 메모'(키 book) 뒤 마지막이 '저절로 바뀐 것'(키 auto)이고 출처 표 이름과 같다", () => {
     expect(TABS.slice(-2)).toEqual([
       { key: 'book', label: '지난 메모' },

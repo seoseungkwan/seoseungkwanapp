@@ -233,6 +233,22 @@ const PROC_WORD = /^[A-Z][A-Z0-9-]*[A-Z0-9]$/
 const isProcWord = (word: string) => PROC_WORD.test(word) && (word.match(/[A-Z]/g)?.length ?? 0) >= 2 && !NOT_PROC.has(word)
 const wordsOf = (text: string) => text.split(/[\s,()/·:;\[\]]+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean)
 const wordIn = (text: string, word: string) => wordsOf(text).some((item) => item.toUpperCase() === word.toUpperCase())
+/** 사전 이름의 몸: 괄호 덧말과 빈칸을 뗀 대문자('SNRB(root)' → 'SNRB') */
+const nameCore = (name: unknown) =>
+  String(name ?? '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, '')
+    .toUpperCase()
+/**
+ * 그 낱말이 다른 시술 코드의 이름인가: 이 코드 이름(n · templateKey)에 그 낱말이 없고, 다른 시술 코드의 이름 몸이 그 낱말과 같다.
+ * 그러면 그 낱말은 다른 시술 몫이라 이 코드 이름으로 쓰지 않는다
+ */
+function nameOfOther(codemap: Readonly<Record<string, MemoCode>>, code: string, word: string): boolean {
+  const up = word.toUpperCase()
+  const own = codemap[code]
+  if ([own?.n, own?.templateKey].some((name) => wordIn(String(name ?? ''), word) || nameCore(name) === up)) return false
+  return Object.entries(codemap).some(([other, row]) => other !== code && row.k === 'proc' && [row.n, row.templateKey].some((name) => nameCore(name) === up))
+}
 
 /** 그 낱말이 든 줄의 부위 말(siteKeyOf) — 차트 줄 → 원하는 메모 줄 → 차트 전체 차례 */
 function regionOf(word: string, example: Example, phrases: Phrases): string | null {
@@ -419,11 +435,12 @@ function bareOf(phrases: Phrases, part = '{시술}'): Phrases {
 
 /**
  * '{시술}' 대신 대 볼 시술 조각: 차트 줄을 그대로 옮기지 않고 이름 · 좌우 · 레벨을 엔진 칸으로 다시 엮는다
- * (예 차트 'MBB L 3,4,5 both' → '{부위}-{처방명} {영문방향} {레벨}' = 'L-MBB both 3,4,5'). '{시술}'은 차트 줄의 딴 낱말까지 옮기므로 이 조각을 먼저 대 본다
+ * (예 차트 'MBB L 3,4,5 both' → '{부위}-{처방명} {영문방향} {레벨}' = 'L-MBB both 3,4,5'). '{시술}'은 차트 줄의 딴 낱말까지 옮기므로 이 조각을 먼저 대 본다.
+ * 엔진은 {시술}과 좌우 · 레벨 칸을 함께 쓰면 제 칸이 있는 좌우 · 레벨(과 {부위}가 있으면 앞 'L-')을 {시술}에서 빼므로 '{부위}-{시술} …'도 대 본다(처방명 조각 뒤)
  */
 const PART_BUILDS: readonly string[] = (() => {
   const out: string[] = []
-  for (const name of ['{부위}-{처방명}', '{처방명}'])
+  for (const name of ['{부위}-{처방명}', '{처방명}', '{부위}-{시술}', '{시술}'])
     for (const side of ['{영문방향}', '{한글방향}'])
       for (const level of ['{레벨}', '{부위}{레벨}'])
         for (const order of [
@@ -482,6 +499,32 @@ function withMark(text: string, mark: string): string {
 }
 
 /** 그 예시에서 나온 후보: 모양 고침(styleChange) · 시술 문구 틀 · 코드별 메모 문구 · 줄 순서 · 학습 줄(autoLearn) */
+/**
+ * 시술 메모 이름(CODEMAP n) 후보 [코드, 낱말]: 차트의 시술 낱말(붙임표 앞뒤 조각 포함)이 원하는 메모에도 있으면 처방에 있는 시술 코드 이름으로 대 본다.
+ * 사전 이름이 차트 낱말과 맞지 않으면 엔진이 차트 글을 옮기지 않고 이름을 찍는다(예 'SNRB(root)' → 'SNRB'면 'L-SNRB both 3, S1'을 옮긴다).
+ * 붙임표 조각('L-SNRB'의 'SNRB')을 먼저 대 본다: 점수가 같으면 먼저 대 본 것을 받으니, 다른 부위('C-SNRB')에도 맞는 짧은 이름이 남는다.
+ * 다른 시술 코드의 이름인 낱말은 이 코드 이름으로 대 보지 않는다(예 처방은 LA354 SNRB(root)인데 차트가 'MBB'면, MBB는 LA358 이름이라 LA354를 MBB로 바꾸지 않는다).
+ * 이 코드 이름에 이미 든 낱말('SNRB(root)'의 'SNRB')은 이 코드 몫이다
+ */
+function nameFixes(phrases: Phrases, example: Example, rxCodes: readonly string[]): [string, string][] {
+  const codemap = phrases.CODEMAP ?? {}
+  const chartWords = new Set<string>()
+  const memoParts = new Set(wordsOf(memoKey(example.memo)).flatMap((word) => [word, ...word.split('-')].map((part) => part.toUpperCase())))
+  for (const word of wordsOf(cleanChart(example.chart))) for (const part of [...word.split('-'), word]) if (isProcWord(part) && memoParts.has(part.toUpperCase())) chartWords.add(part)
+  const out: [string, string][] = []
+  for (const code of new Set(rxCodes)) {
+    const row: MemoCode | undefined = Object.hasOwn(codemap, code) ? codemap[code] : undefined
+    if (!row || row.k !== 'proc') continue
+    for (const word of chartWords) if (word !== row.n && !nameOfOther(codemap, code, word)) out.push([code, word])
+  }
+  return out
+}
+/** 이름 후보 하나를 넣는 고침(그 코드가 사전에 없으면 null) */
+const withName =
+  ([code, word]: [string, string]) =>
+  (base: Phrases): Phrases | null =>
+    Object.hasOwn(base.CODEMAP ?? {}, code) ? setAt(base, ['CODEMAP', code, 'n'], word) : null
+
 function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Drawn, today: string | undefined): Step[] {
   const steps: Step[] = []
   const words = slotWords(phrases)
@@ -509,16 +552,31 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
   }
   const codemap0 = phrases.CODEMAP ?? {}
   const procCodes = [...new Set(rxCodes)].filter((code) => Object.hasOwn(codemap0, code) && codemap0[code].k === 'proc')
-  for (const part of [...PART_BUILDS, '{시술}']) {
-    let bodies: string[] = []
+  // 조각에 [확인] 구멍이 나거나 원하는 메모에 없는 조각이 있으면, 이름을 고친 뒤의 조각으로도 틀을 대 본다(이름 고침 + 틀이 한 걸음 —
+  // 예시마다 한 걸음 거리가 같아야 앞 예시가 먼저 맞는다, AC-16502.2)
+  const fixes = nameFixes(phrases, example, rxCodes)
+  const wantedKey = memoKey(example.memo)
+  const bodiesOf = (from: Phrases, part: string): string[] => {
     try {
-      bodies = memoKey(drawer(bareOf(phrases, part))(example, n).text)
-        .split('\n')
-        .filter((body) => body.length >= 2 && !HOLE.test(body))
+      return memoKey(drawer(bareOf(from, part))(example, n).text).split('\n')
     } catch {
-      bodies = []
+      return []
     }
-    for (const frame of framesOf(example.memo, bodies, part)) {
+  }
+  for (const part of [...PART_BUILDS, '{시술}']) {
+    const plain = bodiesOf(phrases, part)
+    const tries: { pre: ((base: Phrases) => Phrases | null) | null; bodies: string[] }[] = [{ pre: null, bodies: plain }]
+    if (plain.some((body) => HOLE.test(body) || (body.length >= 2 && !wantedKey.includes(body))))
+      for (const fix of fixes) {
+        const from = withName(fix)(phrases)
+        if (from) tries.push({ pre: withName(fix), bodies: bodiesOf(from, part) })
+      }
+    for (const { pre, bodies } of tries)
+      for (const frame of framesOf(
+        example.memo,
+        bodies.filter((body) => body.length >= 2 && !HOLE.test(body)),
+        part,
+      )) {
       const targets: [string[], string][] = [
         ...FRAME_KEYS.map((key): [string[], string] => [['TPL', key], fieldPath('TPL', key)]),
         ...[...byProcPaths].map((text): [string[], string] => {
@@ -532,9 +590,14 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
         const shaped = part === '{시술}' ? toEngineTemplate(frame, { phrases, words }, path) : null
         for (const template of new Set([frame, ...(shaped ? [shaped] : [])])) {
           if (!template.includes(part) || frameFrozen(template, words)) continue
-          const apply = (base: Phrases) => (segments[0] === 'CODEMAP' && !Object.hasOwn(base.CODEMAP ?? {}, segments[1]) ? null : setAt(base, segments, template))
+          const put = (base: Phrases) => (segments[0] === 'CODEMAP' && !Object.hasOwn(base.CODEMAP ?? {}, segments[1]) ? null : setAt(base, segments, template))
+          const apply = (base: Phrases) => {
+            const from = pre ? pre(base) : base
+            return from ? put(from) : null
+          }
           steps.push({ apply, target: n })
-          if (part === '{시술}') steps.push({ apply: (base) => setTpl('joinSameFrame', true)(apply(base) ?? base), target: n })
+          // 같은 틀 한 문장으로: 엔진이 줄마다 그린 뒤 앞뒤 같은 낱말로 묶는다(좌우 · 레벨 칸이 있는 틀도, memo-code-text)
+          steps.push({ apply: (base) => setTpl('joinSameFrame', true)(apply(base) ?? base), target: n })
         }
       }
     }
@@ -554,20 +617,8 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
     }
   }
 
-  // ③-2 시술 메모 이름(CODEMAP n): 차트의 시술 낱말(붙임표 앞뒤 조각 포함)이 원하는 메모에도 있으면 그 낱말을 이름으로 대 본다.
-  // 사전 이름이 차트 낱말과 맞지 않으면 엔진이 차트 글을 옮기지 않고 이름을 찍는다(예 'SNRB(root)' → 'SNRB'면 'L-SNRB both 3, S1'을 옮긴다)
-  const chartWords = new Set<string>()
-  // 붙임표 조각('L-SNRB'의 'SNRB')을 먼저 대 본다: 점수가 같으면 먼저 대 본 것을 받으니, 다른 부위('C-SNRB')에도 맞는 짧은 이름이 남는다
-  const memoParts = new Set(wordsOf(memoKey(example.memo)).flatMap((word) => [word, ...word.split('-')].map((part) => part.toUpperCase())))
-  for (const word of wordsOf(cleanChart(example.chart))) for (const part of [...word.split('-'), word]) if (isProcWord(part) && memoParts.has(part.toUpperCase())) chartWords.add(part)
-  for (const code of new Set(rxCodes)) {
-    const row: MemoCode | undefined = Object.hasOwn(codemap, code) ? codemap[code] : undefined
-    if (!row || row.k !== 'proc') continue
-    for (const word of chartWords) {
-      if (word === row.n) continue
-      steps.push({ apply: (base) => (Object.hasOwn(base.CODEMAP ?? {}, code) ? setAt(base, ['CODEMAP', code, 'n'], word) : null), target: n })
-    }
-  }
+  // ③-2 시술 메모 이름(CODEMAP n) 하나만 고치기(nameFixes)
+  for (const fix of fixes) steps.push({ apply: withName(fix), target: n })
 
   // ④ 줄 순서(memoRules.order): 줄은 같고 차례만 다르면, 원하는 차례대로 그 줄 코드(엔진 lineFacts)에 번호를 준다
   if (gotLines.join('\n') !== wantLines.join('\n') && [...gotLines].sort().join('\n') === [...wantLines].sort().join('\n')) {
@@ -674,8 +725,13 @@ function scoreOf(phrases: Phrases, examples: readonly Example[], only?: number):
 
 /** 맞던 예시를 깨거나, 어느 예시에든 원하는 메모에 없는 확인 구멍을 더 냈다(받지 않는다) */
 const breaks = (a: Score, b: Score) => b.same.some((ok, n) => ok && !a.same[n]) || a.holes.some((count, n) => count > (b.holes[n] ?? 0))
-/** a와 b 견주기(양수 = a가 낫다): 맞은 수 → 구멍 → 남는 줄 → 차트 옮김 → 거리 */
-const compare = (a: Score, b: Score) => a.sameN - b.sameN || b.holeN - a.holeN || b.extra - a.extra || b.copies - a.copies || b.total - a.total
+/** 맞은 수가 같으면 앞 예시가 맞는 쪽(양수 = a): 같은 칸을 다르게 바라면 앞 예시를 따르고 뒤 예시에 알린다(AC-16502.2) */
+const earlier = (a: Score, b: Score) => {
+  const n = a.same.findIndex((ok, i) => ok !== b.same[i])
+  return n < 0 ? 0 : a.same[n] ? 1 : -1
+}
+/** a와 b 견주기(양수 = a가 낫다): 맞은 수 → 앞 예시 → 구멍 → 남는 줄 → 차트 옮김 → 거리 */
+const compare = (a: Score, b: Score) => a.sameN - b.sameN || earlier(a, b) || b.holeN - a.holeN || b.extra - a.extra || b.copies - a.copies || b.total - a.total
 /** a가 b보다 나은가: 맞던 예시를 깨지 않고 구멍을 내지 않으며 견주기에서 앞선다 */
 const better = (a: Score, b: Score) => !breaks(a, b) && compare(a, b) > 0
 /** a가 b보다 못하지 않은가(되대 보기에서 고침을 뺄 때) */

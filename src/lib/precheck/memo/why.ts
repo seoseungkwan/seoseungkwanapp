@@ -8,10 +8,10 @@ import type { MemoCode, Phrases } from './types'
 // 두 곳이 같은지는 TASK-7의 fieldPlace.test.ts가 본다
 
 /** 설정 › 병원 문구의 탭 키(주소 ptab 값) */
-export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'try' | 'learn' | 'book' | 'auto'
+export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'examples' | 'try' | 'learn' | 'book' | 'auto'
 /**
  * 탭 키 → 탭 이름(설정 화면 TABS 그대로, '학습'은 claim-learn, '지난 메모'는 memo-book AC-10504.1, 끝 '저절로 바뀐 것'은 memo-auto AC-10713.1이 더하는 탭 —
- * 두 탭은 칸이 없어 FIELD_PLACE에는 없다)
+ * 두 탭은 칸이 없어 FIELD_PLACE에는 없다. '예시로 만들기'는 memo-examples AC-16503.1이 더하는 탭이고 저장하는 칸이 없어 FIELD_PLACE에 없다)
  */
 export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = {
   basic: '기본',
@@ -20,6 +20,7 @@ export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = {
   rules: '표기 규칙',
   reason: '사유 문장',
   words: '차트 줄임말',
+  examples: '예시로 만들기',
   try: '메모 시험',
   learn: '학습',
   book: '지난 메모',
