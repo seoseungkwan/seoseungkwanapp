@@ -418,8 +418,22 @@ describe('AC-014.3 원본 claim_hospital_settings의 defaults·validate·diff와
     else expect(migratePhrases(input)).toEqual(out)
   })
 
+  // knownDiffs 'procedureTypes 이름·값'(memo-code-text AC-16410.2): 원본 글 '· 표기 유형' · '좌우형' · '레벨+좌우형'을 우리 글로 바꿔 견준다
+  const TYPE_WORDS: Record<string, string> = { 좌우형: '양쪽', '레벨+좌우형': '레벨 수' }
+  const oursDiff = (rows: { path: string; label: string; before: string; after: string }[]) =>
+    rows.map((row) =>
+      row.path.startsWith('TPL.procedureTypes.')
+        ? { ...row, label: row.label.replace(/ · 표기 유형$/, ' · 수량 뜻'), before: TYPE_WORDS[row.before] ?? row.before, after: TYPE_WORDS[row.after] ?? row.after }
+        : row,
+    )
+
+  it('AC-16410.2: 골든의 원본 수량 뜻 글은 우리 글로 바뀌어 견줘진다', () => {
+    expect(phrasesGolden.diff.some((c) => c.out.some((row: { path: string }) => row.path.startsWith('TPL.procedureTypes.')))).toBe(true)
+    expect(phrasesGolden.knownDiffs.map((d: { where: string }) => d.where)).toContain('procedureTypes 이름·값')
+  })
+
   it.each(phrasesGolden.diff)('AC-014.3: diffPhrases($name)', ({ before, after, out }) => {
-    expect(diffPhrases(before as Phrases, after as Phrases)).toEqual(out)
+    expect(diffPhrases(before as Phrases, after as Phrases)).toEqual(oursDiff(out))
   })
 
   it('AC-014.3: 원본이 하지 않는 약 칸 차이는 따로 보인다(knownDiffs)', () => {

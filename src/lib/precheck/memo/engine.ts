@@ -186,9 +186,15 @@ export type MemoEngine = ReturnType<typeof createMemoEngine>
  * 없으면 믿을 수 있는 기준 코드(시술 줄의 standardCode, 비트에서 가져온 사전이 아니면 코드 자신)가 6개 안이면 레벨 수
  */
 export function procedureTypeOf(phrases: Pick<Phrases, 'CODEMAP' | 'TPL'>, code: string): 'level' | 'side' {
-  const chosen = phrases.TPL.procedureTypes?.[code]
+  const pick = <T,>(map: Record<string, T> | undefined): T | undefined => {
+    if (!map) return undefined
+    if (Object.hasOwn(map, code)) return map[code]
+    const same = Object.keys(map).filter((key) => key.toUpperCase() === code.toUpperCase())
+    return same.length === 1 ? map[same[0]] : undefined
+  }
+  const chosen = pick(phrases.TPL.procedureTypes)
   if (chosen === 'level' || chosen === 'side') return chosen
-  const row = Object.hasOwn(phrases.CODEMAP, code) ? phrases.CODEMAP[code] : undefined
+  const row = pick(phrases.CODEMAP)
   if (!row || row.k !== 'proc' || row.pendingReview === true) return 'side'
   const imported = !!phrases.TPL.__catalog || Object.hasOwn(row, 'bitKind')
   const raw = String(row.standardCode || (!imported ? code : '') || '').trim().toUpperCase()
