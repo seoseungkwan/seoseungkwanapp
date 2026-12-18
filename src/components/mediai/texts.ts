@@ -9,6 +9,14 @@ import type { ErrorCode } from '@/types/errors'
 /** 답이 나오기까지 걸리는 시간(초). 정확도 시험(design.md 8절)에서 잰 값으로 바꾼다 */
 export const ANSWER_SECONDS = 20
 
+/** '로' · '으로'. 받침이 없거나 ㄹ 받침이면 '로'(지난달 신환 몇명으로 · 소견서 얼마로) */
+const toward = (word: string) => {
+  const at = word.charCodeAt(word.length - 1) - 0xac00
+  // 받침 없음 · ㄹ 받침 · 한글이 아닌 끝 글자(CT · x2)는 '로'(시안과 같다)
+  const last = at >= 0 && at < 11172 ? at % 28 : 0
+  return last === 0 || last === 8 ? '로' : '으로'
+}
+
 const line = (code: ErrorCode) => {
   const { what, fix } = errorInfo(code)
   return `${what}. ${fix}`
@@ -27,7 +35,7 @@ export const NO_DOCS = '아직 넣은 메뉴얼이 없어요.'
 
 export const ASK = {
   hint: (isAdmin: boolean) =>
-    `병원 숫자는 ‘어제 신환 몇 명’${isAdmin ? ', ‘지난달 요일별 매출’처럼' : '처럼 날짜와 함께'} 물어보세요. 답이 나오기까지 ${ANSWER_SECONDS}초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.`,
+    `병원 숫자는 ‘어제 신환 몇 명’${isAdmin ? ', ‘지난달 요일별 매출’처럼' : '처럼 날짜와 함께'} 물어보세요. 답이 나오기까지 ${ANSWER_SECONDS}초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.`,
   /** 인사만 적었을 때 */
   hello: (isAdmin: boolean) =>
     ['안녕하세요. 이렇게 물어보세요.', '어제 신환 몇 명', ...(isAdmin ? ['지난달 요일별 매출', '지난달 도수 몇 건'] : ['지난달 매출 얼마']), '독감 주사 얼마'].join('\n· '),
@@ -46,6 +54,19 @@ export const ASK = {
   dxFrom: 'SAM점검 ‘처방별 상병’',
   numbersHidden: '병원 숫자는 관리자만 물어볼 수 있어요.',
   putFirst: ' 메뉴얼 관리에서 넣어 주세요.',
+  // 대화(specs/mediai-chat requirements.md '화면 글자')
+  newTalk: '새 대화',
+  /** 친 글과 다르게 알아들었을 때 답 아래 줄 */
+  heard: (text: string) => `‘${text}’${toward(text)} 보고 답했어요.`,
+  /** 언제 되묻기 아래 단추 */
+  when: ['오늘', '어제', '이번 주', '지난주', '이번 달', '지난달'],
+  /** 답을 기다리다 새로 물어 거둔 차례 */
+  dropped: '답을 받지 않았어요',
+  /** AI 컴퓨터가 답할 수 없는데 이어 묻기를 코드가 잇지 못했을 때 */
+  lost: '앞 질문에 이어서 물으신 말을 알아듣지 못했어요. 한 문장으로 다시 적어 주세요.',
+  /** 계산 답의 셋째 줄. AI 컴퓨터의 엔진(src/lib/mediai/engine.ts CALC_NOTE)이 같은 글로 답한다 */
+  calcNote: '계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.',
+  calcLine: '메뉴얼 문장: “',
 } as const
 
 /** 파일을 읽지 못한 까닭(AC-13006.2) */

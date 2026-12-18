@@ -50,6 +50,8 @@ const ADMIN_ONLY = '이 통계는 아직 관리자만 물어볼 수 있어요. �
 const UNCLEAR = '어떤 통계인지 알아듣지 못했어요. 이 가운데 하나로 다시 물어봐 주세요.'
 const TOO_MANY = '통계는 한 번에 열 병원까지 물어볼 수 있어요. 병원 이름을 적어 다시 물어봐 주세요.'
 const say = (text: string): Say => ({ kind: 'say', text })
+/** answer가 누적의 시작을 되물었다는 표. readPlain이 지금 글(WHEN)로 바꿔 내보내므로 밖으로 나가지 않는다 */
+const STARTLESS: Say = say(WHEN)
 const lines = (first: string, items: readonly string[]) => [first, ...items.map((one) => `· ${one}`)].join('\n')
 
 /** 인사만 적은 글인가(AC-13501.8) */
@@ -228,6 +230,8 @@ const HOWTO = new RegExp(
     '(?:챙겨|보내|돌려|넣어|남겨|떼\\s?줘|눕혀|붙여|불러|적어\\s?(?:놔|둬)|줄여|취소해\\s?줘|등록해|신청해|설명해|안내해|연락해|전화해|준비해)(?:\\s?(?:놔|둬|줘|야지))?\\s*[?]*$',
     '필요(?!한\\s?(?:시간|때|요일))|인센티브|수당|뜻이|무슨\\s?뜻|지나야',
     '^[가-힣]{2,4}(?:이|가|은|는)?\\s?(?:뭐(?:야|예요|에요|지|임|고|죠)|뭔가요|뭐죠)\\s*\\??$', // 신환이 뭐야
+    // 충격파 며칠 간격으로 해 · 한 부위에 최대 몇 번 · 몇 번까지 돼: 규칙을 묻는 말이다. 최대 몇 번을 지난 일로 물으면 자료다(spec mediai-chat AC-13903.4)
+    '간격으로\\s?(?:해|하나|돼)요?(?![가-힣])|최대\\s?몇\\s?(?:번|회)(?!.*[았었였했왔갔봤됐])|몇\\s?(?:번|회)까지\\s?(?:해|돼|가능)',
   ].join('|'),
 )
 /** 하는 일을 묻는 끝말 */
@@ -574,7 +578,9 @@ const LOWER: readonly [RegExp, Put][] = [
   [/(받|맞)으(?![가-힣])/g, '$1은'],
   [/(오|가|보|하|내|쓰|다니)시(?=는|던|고|나(?!요)|지|다가?(?![가-힣])|다가|면)/g, '$1'],
   [/(오|가|하|보|내)셔(?![가-힣])/g, (word) => ({ 오셔: '와', 가셔: '가', 하셔: '해', 보셔: '봐', 내셔: '내' })[word]!],
-  [/(?:올\s?해\s?)?(?:연초|1월\s?1일)부터(?:\s?(?:지금|오늘|어제|현재)까지)?/g, '올해'],
+  // 1월 1일부터 3월 31일까지처럼 끝 날짜를 적었으면 올해로 바꾸지 않고 적은 기간으로 읽는다(spec mediai-chat AC-13903.7)
+  [/연초부터(?=\s?\d)/g, '1월 1일부터'],
+  [/(?<!\d)(?:올\s?해\s?)?(?:연초|1월\s?1일)부터(?!\s?\d)(?:\s?(?:지금|오늘|어제|현재)까지)?/g, '올해'],
   [/오신(?![가-힣])|오신(?=분|환자)/g, '온'],
   [/가신(?![가-힣])|가신(?=분|환자)/g, '간'],
   [/하신(?![가-힣])|하신(?=분|환자)/g, '한'],
@@ -590,16 +596,17 @@ const LOWER: readonly [RegExp, Put][] = [
 /** 높임말을 예사말로 낮춘다(오신 분 → 온 분). 뜻 낱말 표가 두 벌이 되지 않게 글을 먼저 고른다 */
 const lowered = (text: string) => LOWER.reduce((now, [words, put]) => (typeof put === 'string' ? now.replace(words, put) : now.replace(words, put)), text)
 
-/** read = 읽은 결과 · left = 못 알아들은 말(text 속 자리). 오타인지 견줘 본다 */
-type Plain = { read: StatsRead; text: string; left: Word[] }
+/** read = 읽은 결과 · left = 못 알아들은 말(text 속 자리). 오타인지 견줘 본다 · startless = 누적의 시작을 되물었다 */
+type Plain = { read: StatsRead; text: string; left: Word[]; startless: boolean }
 export type StatsKnown = Known & { isAdmin: boolean; why: Why | null }
 
 function readPlain(question: string, known: StatsKnown): Plain {
   const { today } = known
   const typed = lowered(fixTypos(question.normalize('NFKC').replace(/\|/g, ' ')))
   const { text } = dayNamesIn(typed, findDays(hideDayNames(typed), today).text)
+  const plain = (read: StatsRead, left: readonly Word[]): Plain => ({ read: read === STARTLESS ? say(WHEN) : read, text, left: left.map((one) => wordAt(text, one)), startless: read === STARTLESS })
   const list = listOf(text, today)
-  if (list !== null) return { read: list, text, left: [] }
+  if (list !== null) return plain(list, [])
   const title = titleOf(text)
   if (title !== null) {
     const masked = text.slice(0, title.at) + '|'.repeat(title.end - title.at) + text.slice(title.end)
@@ -607,11 +614,11 @@ function readPlain(question: string, known: StatsKnown): Plain {
     const own = RECIPES[title.id]!
     if ([...sifted.found].every((idea) => ANY.has(idea) || own.some((recipe) => allows(recipe, idea))) && !(title.short && (sifted.left.length > 0 || sifted.hits.some(({ word }) => word !== null)))) {
       const read = answer(text, sifted, title.id, known)
-      if (read !== null) return { read, text, left: sifted.left.map((one) => wordAt(text, one)) }
+      if (read !== null) return plain(read, sifted.left)
     }
   }
   const sifted = sift(text, known)
-  return { read: answer(text, sifted, null, known), text, left: sifted.left.map((one) => wordAt(text, one)) }
+  return plain(answer(text, sifted, null, known), sifted.left)
 }
 
 const TOGETHER = /(?:이?랑|하고|[와과])$/
@@ -801,6 +808,10 @@ function answer(text: string, sifted: Sifted, titled: ItemId | null, { today, is
     return say(lines(UNCLEAR, [title, ...nearOf(found, card).filter((one) => one !== title)].slice(0, NEAR)))
   }
   if (vague) return say(WHEN)
+  // 누적의 시작을 지난달로 짐작하지 않는다. 올해 매출처럼 기간이 정해진 통계는 그대로다.
+  // 견주는 말(작년보다 · 지난달보다)이나 달마다가 있으면 그 말이 정한 기간으로 답한다(spec mediai-chat AC-13903.6)
+  const ruled = compared.cmp === 'yoy' || compared.than !== null || found.has('달마다')
+  if (days === null && found.has('누적') && !ruled && BOARD_ITEMS.find(({ id }) => id === card)!.period === 'view') return STARTLESS
   if (asking.length === 0) return say(WHICH)
   if (asking.length > MAX_HOSPITALS) return say(TOO_MANY)
 
@@ -839,7 +850,10 @@ export function readStats(question: string, known: StatsKnown): StatsRead {
   return read === null || known.isAdmin ? read : say(ADMIN_ONLY)
 }
 
-/** 그대로 읽고, 통계를 못 골랐거나 모르는 말이 남으면 오타를 고쳐 다시 읽어 본다. 고쳐 읽어 나아질 때만 쓴다(AC-13501.9) */
+/**
+ * 그대로 읽고, 통계를 못 골랐거나 모르는 말이 남으면 오타를 고쳐 다시 읽어 본다. 고쳐 읽어 나아질 때만 쓴다(AC-13501.9).
+ * 정해 둔 글 가운데는 누적의 시작을 되묻는 글만 쓴다: 그대로는 못 읽고 고쳐 읽어 남은 말 없이 닿았을 때다(spec mediai-chat AC-13903.5)
+ */
 function readMended(question: string, known: StatsKnown): StatsRead {
   const first = readPlain(question, known)
   if (first.read?.kind === 'stats' && first.left.length === 0) return first.read
@@ -852,6 +866,7 @@ function readMended(question: string, known: StatsKnown): StatsRead {
     if (now !== first && now.read?.kind === 'stats' && (best === null || now.left.length < best.left)) {
       best = { read: { ...now.read, heard: typed === null ? [...heard] : [{ from: '', to: now.text }] }, left: now.left.length }
     }
+    if (now !== first && first.read === null && now.startless && now.left.length === 0) return now.read
     const next = now.left.length === 0 ? null : mend(now.text, now.left, names, LEXICON)
     if (next === null) break
     heard.push(...next.heard)

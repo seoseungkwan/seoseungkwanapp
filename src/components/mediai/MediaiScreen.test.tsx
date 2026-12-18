@@ -153,6 +153,24 @@ describe('AC-13505.3: 질문 칸 아래 글', () => {
     [false, '병원 숫자는 ‘어제 신환 몇 명’처럼 날짜와 함께 물어보세요.'],
   ])('AC-13505.3: 관리자인지(%s)를 물어보기로 넘겨 저마다의 글이 보인다', async (isAdmin, text) => {
     await show(isAdmin)
-    expect(screen.getByText(`${text} 답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.`)).toBeTruthy()
+    expect(screen.getByText(`${text} 답이 나오기까지 20초쯤 걸려요. 이어서 물어봐도 돼요(예: 그럼 지난달은?). 환자 이름이나 주민번호는 적지 마세요.`)).toBeTruthy()
+  })
+})
+
+describe('AC-13901.3: 탭을 떠났다 돌아오면 대화가 빈다', () => {
+  it('AC-13901.3: [메뉴얼 관리]에 갔다 [물어보기]로 돌아오면 쌓인 대화와 [새 대화]가 없다', async () => {
+    await show(true)
+    const box = () => screen.getByRole('textbox', { name: '질문' }) as HTMLInputElement
+    fireEvent.change(box(), { target: { value: '안녕' } })
+    fireEvent.submit(box().form!)
+    await flush()
+    expect(screen.getByText(/^안녕하세요\. 이렇게 물어보세요\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '새 대화' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '메뉴얼 관리' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '물어보기' }))
+    await flush()
+    expect(screen.queryByText(/^안녕하세요\. 이렇게 물어보세요\./)).toBeNull()
+    expect(screen.queryByRole('button', { name: '새 대화' })).toBeNull()
   })
 })

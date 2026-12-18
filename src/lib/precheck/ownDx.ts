@@ -1,4 +1,4 @@
-import type { Basis, DxIssue, Finding, Grade } from '@/types/precheck'
+import type { Basis, DxIssue, DxPickRow, Finding, Grade } from '@/types/precheck'
 import type { OwnGrade, SamDx, SamPair } from '@/types/sam'
 import { codeFits, hasDx } from './sam/pairs'
 
@@ -146,6 +146,14 @@ export function ruleFor(rules: readonly OwnRule[], line: Pick<OwnLine, 'code' | 
 /** [필요 상병 정하기]의 처음 처방 코드: 보험코드 모양이면 보험코드, 아니면 비트 코드 */
 export const preferredCode = (line: Pick<OwnLine, 'code' | 'edi'>) => (INSURANCE_CODE.test(line.edi) ? line.edi : line.code)
 
+/** 경고 글의 이름과 넣을 상병(specs/claim-dx-suggest). 없으면 지금 글 그대로이고 넣을 상병을 싣지 않는다(SAM점검 · 실사 대비) */
+export type OwnVisitOptions = {
+  /** 상병 코드 → 이름(모르면 빈 글). 상병 줄에 비트 이름이 있으면 그것이 먼저다 */
+  nameOf?: (code: string) => string
+  /** 걸린 줄의 비트 처방 코드 · 있어야 할 상병 → 넣을 상병(dx/suggest.ts) */
+  suggest?: (rx: string[], need: string[]) => DxPickRow[]
+}
+
 export type OwnVisit = {
   /** 규칙이 맡은 급여 줄의 비트 코드. 이 처방은 다른 상병 경고(필수 상병 규칙 · 표 점검 · 상병 확인)를 내지 않는다(AC-15202.1) */
   covered: Set<string>
@@ -160,7 +168,7 @@ export type OwnVisit = {
  * 같은 규칙에 걸린 처방은 한 줄이다. 배제상병은 세지 않고, 맞는 상병이 배제상병으로만 있으면 그 코드를 적는다.
  * 기본 기준에 더한 규칙(등급 null, claim-easy AC-15303.4)은 더한 상병이 있을 때만 통과시키고, 없으면 기본 기준과 그 경고에 맡긴다
  */
-export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readonly SamDx[], rules: readonly OwnRule[]): OwnVisit {
+export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readonly SamDx[], rules: readonly OwnRule[], options: OwnVisitOptions = {}): OwnVisit {
   const covered = new Set<string>()
   const findings: OwnVisit['findings'] = []
   const issues: DxIssue[] = []
@@ -175,7 +183,10 @@ export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readon
     covered.add(line.code)
     if (!passed) hit.set(rule, [...(hit.get(rule) ?? []), line])
   }
-  const now = dx.filter((item) => item.pos !== '배제').map((item) => item.code)
+  const { nameOf, suggest } = options
+  const named = (code: string, name = '') => (nameOf ? `${code} ${name || nameOf(code)}`.trim() : code)
+  const used = dx.filter((item) => item.pos !== '배제')
+  const now = nameOf ? used.map((item) => named(item.code, item.name)).join(', ') : used.map((item) => item.code).join(' · ')
   for (const [rule, found] of hit) {
     const name = found.find((line) => line.name)?.name ?? ''
     if (rule.grade === '추천') {
@@ -190,11 +201,13 @@ export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readon
       continue
     }
     const ruledOut = dx.filter((item) => item.pos === '배제' && rule.dx.some((prefix) => item.code.startsWith(prefix))).map((item) => item.code)
+    const rx = [...new Set(found.map((line) => line.code))]
+    const rxName = nameOf ? rxLabel(found.map((line) => line.name)) : undefined
     const detail = [
-      `처방 ${[...new Set(found.map((line) => line.code))].join('·')}`,
-      `지금 상병 ${now.length ? now.join(' · ') : '없음'}`,
+      `처방 ${rx.join('·')}${rxName ? ` ${rxName}` : ''}`,
+      `지금 상병 ${now || '없음'}`,
       ruledOut.length ? `맞는 상병(${ruledOut.join('·')})이 배제된 상병으로만 들어 있어요` : '',
-      `있어야 할 상병 ${rule.dx.join(', ')}`,
+      `있어야 할 상병 ${rule.dx.map((code) => named(code)).join(', ')}`,
     ]
     findings.push({
       title: `${name || rule.code} 필요 상병(우리 의원)`,
@@ -206,6 +219,7 @@ export function ownVisit(visitKey: string, lines: readonly OwnLine[], dx: readon
         detail: detail.filter(Boolean).join(' · '),
         basis: [OWN_BASIS],
         dxNeed: { codes: [rule.code], dx: rule.dx, name: rxLabel(found.map((line) => line.name)) },
+        ...(suggest ? { dxPicks: suggest(rx, rule.dx) } : {}),
       },
     })
   }

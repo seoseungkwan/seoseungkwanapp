@@ -8,11 +8,22 @@ import { GRADE_LABEL, GRADES, gradeChip } from './grade'
 
 const countOf = (visit: ClaimVisitView, grade: Grade) => visit.findings.filter((finding) => finding.grade === grade).length
 
-/** 추천 상병 칸: 맞는 상병이 없는 처방 수. 진료에 상병이 아예 없으면 '상병 없음' */
+/**
+ * 추천 상병 칸: 맞는 상병이 없는 처방 수 · 배제상병으로만 맞는 처방 수(claim-dx-suggest AC-16103.4).
+ * 진료에 상병이 아예 없으면 '상병 없음', 모두 배제상병이면 '배제상병만'
+ */
 function DxCell({ visit }: { visit: ClaimVisitView }) {
-  const missing = visit.dx.issues.length
-  if (missing > 0) return <span className={ds.chip.negative}>상병 없음 {missing}</span>
+  const ruled = visit.dx.issues.filter((issue) => issue.ruledOut?.length).length
+  const missing = visit.dx.issues.length - ruled
+  if (missing > 0 || ruled > 0)
+    return (
+      <span className="inline-flex flex-wrap gap-1">
+        {missing > 0 && <span className={ds.chip.negative}>상병 없음 {missing}</span>}
+        {ruled > 0 && <span className={ds.chip.negative}>배제상병만 {ruled}</span>}
+      </span>
+    )
   if (visit.dx.missingDx) return <span className={ds.chip.negative}>상병 없음</span>
+  if (visit.dx.onlyRuledOut) return <span className={ds.chip.negative}>배제상병만</span>
   return <span className="text-muted">—</span>
 }
 

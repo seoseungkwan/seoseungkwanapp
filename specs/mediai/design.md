@@ -166,12 +166,12 @@ export function tellChoice(question: string, picked: readonly Choice[], all: rea
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
 export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[], shape?: 'reply' | 'same' | 'choice'): Promise<string> }
-export function ollama(fetcher?: typeof fetch): Ollama
+export function ollama(fetcher?: typeof fetch, config?: RuntimeConfig | null): Ollama
 // engine.ts
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict>
 export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (s: EngineState) => void; sleep?: (ms: number) => Promise<void> }): () => void
 ```
-- 값: 답 모델 `qwen3.5:4b`, `think: false`, `temperature: 0`, `num_ctx: 4096`, `num_predict: 300`, `keep_alive: '24h'`. 바닥 값 · 글자 겹침 무게 · 지시 글은 accuracy 시험으로 정하고 `accuracy.md`에 적는다. AI 답 모양은 `{line, found, answer}`로 묶는다: 근거 문장을 먼저 글자 그대로 옮기고 그것만 보고 답한다. 물은 것이 둘이면 둘 다, 순서를 물으면 끝까지, 값 · 시간 · 조건을 빠뜨리지 않게.
+- 기본값: 답 모델 `qwen3.5:4b`, `think: false`, `temperature: 0`, `num_ctx: 4096`, `num_predict: 300`, `keep_alive: '24h'`. 다른 로컬 모델과 quality 선택은 11절을 따른다. 바닥 값 · 글자 겹침 무게 · 지시 글은 accuracy 시험으로 정하고 `accuracy.md`에 적는다. AI 답 모양은 `{line, found, answer}`로 묶는다: 근거 문장을 먼저 글자 그대로 옮기고 그것만 보고 답한다. 물은 것이 둘이면 둘 다, 순서를 물으면 끝까지, 값 · 시간 · 조건을 빠뜨리지 않게.
 - 속도: 이 PC에서 읽기가 1초에 45토큰쯤이라 넣는 글이 길면 답이 1분 가까이 늦는다. 그래서 꼭지 500자 · 합 1,000자로 묶는다. 시험 메뉴얼에는 500자를 채운 꼭지도 넣어 시간을 잰다.
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
@@ -238,3 +238,16 @@ computerStore(): ComputerStore       // next · answer · index(모든 쪽) · s
 
 ## 10. ADR-079
 `docs/ADR.md`에 명세와 함께 더했다.
+
+## 11. 새 PC에서 답변 모델 바꾸기 (2026-12-17)
+사용자 요청: “어차피 나중에 pc바꿀거니까 좋게만들어줘”. 기존 로컬 AI 실행을 확장한다. 새 화면 · 외부 AI 연결 · DB 변경 · 큰 모델 자동 설치는 포함하지 않는다.
+
+- `lib/mediai/config.ts`: 순수 함수로 `{ model, profile }`만 검사한다. 모델 이름은 120자 이내의 제한된 ASCII이고 URL · 경로 우회 · cloud 표기는 받지 않는다. 비어 있는 주소 조각은 기존 기본값, 설정이 있는데 깨졌으면 실패다. 기본값으로 조용히 바꾸지 않는다.
+- `standard`: 기존 context 4096 · 출력 300토큰. `quality`: context 8192 · 출력 768토큰. 온도 0, JSON 답 모양, 기존 근거 · 금액 검사를 유지한다. 큰 모델의 실제 정확도와 속도는 별도 비교 시험 결과로 판단한다. 자료를 더 많이 공급하는 검색 변경은 하지 않는다.
+- 켜기 파일이 `%LOCALAPPDATA%\MediAi\settings.json`에 모델 이름과 profile 두 값만 보관한다. 선택 인자는 저장값을 덮고, 인자가 없으면 저장값을 이어받는다. 검사와 모델 확인이 성공해야 저장한다. 기존 바로 가기와 시작 프로그램도 같은 파일을 읽는다.
+- 창 주소 `#model=…&profile=…`는 HTTP 요청에 실리지 않는다. `ComputerWindow`는 창을 열 때 한 번만 읽어 `ollama(undefined, runtime)`에 준다. 질문을 처리하다 설정이 바뀌지 않으며, 하루 한 번 새로 고칠 때도 주소가 그대로다. 브라우저 저장소 예외는 추가하지 않는다.
+- `ollama.ts`는 질문 · 메뉴얼을 싣기 전에 `/api/tags`와 `/api/show`로 답변 모델 · 찾기 모델의 로컬 실행과 기능을 확인한다. `bge-m3`는 고정한다. 따라서 답변 모델을 바꿔도 1024차원 검색 색인에 영향을 주지 않는다. 이미 올라온 답변 모델이 있어도 찾기 모델 확인을 생략하지 않는다. 리디렉션은 거부한다.
+- 잘린 답(`done_reason: length`)이나 끝나지 않은 답(`done: false`)은 거절한다. chat의 `truncate: false` · `shift: false`, embed의 `truncate: false`로 입력 초과 때 앞 글을 버리지 않도록 요청한다. 예열 뒤 `/api/ps`에서 실제 모델 digest와 문맥 길이를 다시 확인한다. 이 API를 지원하는 최신 Ollama를 사용한다. 지원하는 모델은 생각 모드를 끄며, 과거 Ollama가 선택적 thinking 설명을 주지 않으면 기존 `think: false` 동작과 호환한다. 기존 대기 한도는 늘리지 않는다.
+- 정확도 시험은 `--model` · `--profile`로 같은 설정을 색인 · 답변에 전달한다. 각 결과에 설정을 기록하고, 이어 쓸 때 다른 설정이나 설정 없는 기존 결과와 섞지 않는다. 예제 자료만 사용하며 이 변경으로 실제 모델 정확도가 높아졌다고 주장하지 않는다.
+
+API 근거: [Ollama 모델 설명](https://docs.ollama.com/api-reference/show-model-details), [thinking 제어](https://docs.ollama.com/capabilities/thinking), [공식 OpenAPI](https://github.com/ollama/ollama/blob/main/docs/openapi.yaml). 2026-12-17 확인.

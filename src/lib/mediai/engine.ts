@@ -1,15 +1,19 @@
+import { todayInKorea } from '@/lib/analytics/dates'
 import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
+import { agree, checkParts, countIn, pricedFor, showCalc, withoutCount } from './chat/calc'
+import { fixedReply, partsMessages, readUnderstood, TOOLS, understandMessages, unitsMessages, type Tool, type Understood } from './chat/understand'
 import { citesOf, flippedNot, foreignLetters, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
 import { agreeOn, choicesFor, type Choice } from './choose'
 import { asksAlso, asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
-import { amountsIn, isPlainAsk, ownPrice, priceAnswer, priceFallback, saysNoAmount } from './price'
+import { amountsIn, askAgain, isPlainAsk, ownPrice, priceAnswer, priceFallback, pricedKinds, saysNoAmount } from './price'
 import { callsAi, choiceOf, messagesOf, readChoice, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
 import { sentences } from './text'
 import { near, packVec, unpackVec } from './vec'
 
 // AI 컴퓨터가 하는 일: 질문 하나 답하기 · 질문 가져오기 되풀이 (spec mediai design.md 5절, REQ-13003 · REQ-13004, ADR-079).
+// 대화로 묻기(spec mediai-chat design.md 5-4절): 알아듣기 → 길마다 메뉴얼 답 · 계산 · 숫자 질문 돌려주기
 // 질문 · 답 · 메뉴얼 글은 어디에도 남기지 않고, 오류는 종류(status)만 화면에 준다
 
 const REST_MS = 3_000
@@ -125,6 +129,86 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   return all === null ? { kind: 'answer', answer: reply.answer, cites } : { kind: 'answer', answer: full, cites: all }
 }
 
+// ── 대화로 묻기 (specs/mediai-chat design.md 5-3 · 5-4절) ─────────────────────
+
+const CALC_NOTE = '계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.'
+
+/** 알아듣기 답이 정해 둔 모양부터 깨졌나(JSON이 아니거나 tool · question이 없음). 모양은 맞는데 검사에 걸린 답은 다시 묻지 않는다(AC-13904.5) */
+function broken(raw: string): boolean {
+  try {
+    const data: unknown = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''))
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return true
+    const { tool, question } = data as Record<string, unknown>
+    return !TOOLS.includes(tool as Tool) || typeof question !== 'string'
+  } catch {
+    return true
+  }
+}
+
+/** 로컬 AI가 알아들은 것. 두 번 깨졌거나 검사에 걸렸거나 AI가 멈췄으면 null(친 글로 메뉴얼을 찾는다) */
+async function understand(text: string, context: readonly string[], ai: Ollama): Promise<Understood | null> {
+  for (let tries = 0; tries < 2; tries++) {
+    const raw = await ai.chat(understandMessages(text, context), 'understand').catch(() => null)
+    if (raw === null) return null
+    const got = readUnderstood(raw, text, context)
+    if (got !== null || !broken(raw)) return got
+  }
+  return null
+}
+
+/**
+ * 메뉴얼 금액이 드는 계산(AC-13905.2 · AC-13905.3). 숫자는 AI가 말하지 않는다:
+ * AI는 근거와 나눔을 쓰고, 코드가 원문 · 항목 이름 · 조건으로 다시 보고, 따로 쓴 낱개 목록과 맞을 때만 코드가 셈한다
+ */
+async function calcOne(question: string, sections: readonly IndexedSection[], ai: Ollama, today: string): Promise<Verdict> {
+  const count = countIn(question)
+  if (count === null) return answerOne(question, sections, ai)
+  const bare = withoutCount(question)
+  const kinds = pricedKinds(bare, sections)
+  // 바로 그 개수의 값이 적힌 줄(두 곳 · 10회 묶음)이면 셈하지 않고 지금 가격 코드의 답이다
+  if (pricedFor(count, [...pricedKinds(question, sections).lines, ...kinds.lines])) {
+    const told = priceAnswer(question, sections)
+    return told?.kind === 'answer' ? told : answerOne(question, sections, ai)
+  }
+  // 개수를 뺀 질문의 가격 줄이 여럿이면(도수치료 40분 · 60분) 어느 것인지 묻는다
+  if (kinds.lines.length > 1) return askAgain(question, kinds.units, '')
+  const qvec = await ai.embed([question]).then(
+    ([v]) => unpackVec(packVec(v)),
+    () => null,
+  )
+  const picked = pick(question, qvec, sections).map(withoutOrders)
+  if (picked.length === 0) return answerOne(question, sections, ai)
+  // AI에게 줄만 골라 준 꼭지도 근거가 이어졌는지 · 누구 값인지는 원래 글에서 본다(골라낸 줄끼리는 이어진 글이 아니다)
+  const whole = picked.map((p) => withoutOrders(sections.find((s) => s.id === p.id) ?? p))
+  const split = checkParts(await ai.chat(partsMessages(question, picked), 'parts'), whole, question, today)
+  if (split === null) return answerOne(question, sections, ai)
+  // 첫 나눔을 보이지 않고 따로 하나씩의 금액을 쓰게 한다
+  const line = split.quotes.join(' ')
+  if (!agree(split.parts, await ai.chat(unitsMessages(question, count.n, picked), 'units'), line, count.n)) return answerOne(question, sections, ai)
+  const { shown } = showCalc(line, split.parts)
+  return { kind: 'answer', answer: `${shown}\n메뉴얼 문장: “${line}”\n${CALC_NOTE}`, cites: [{ id: split.section.id, quotes: split.quotes }] }
+}
+
+/**
+ * 대화로 묻기의 질문 하나(AC-13904.2~6). 짧은 가격은 알아듣기 전에 코드가 답하고,
+ * 그 밖은 로컬 AI가 알아들은 길로 간다: numbers → 바꾼 질문 글만 route(화면이 읽는다) · manual → 메뉴얼 답 · calc → 계산 · ask · other → 정해 둔 글.
+ * heard = 친 글과 다르게 알아들은 질문(같거나 못 알아들었으면 빈 글)
+ */
+export async function answerJob(job: { text: string; context: readonly string[] }, sections: readonly IndexedSection[], ai: Ollama, today = todayInKorea()): Promise<Verdict> {
+  const { text, context } = job
+  const read = priceAnswer(text, sections)
+  if (read && read.kind !== 'none' && countIn(text) === null && isPlainAsk(text, sections)) return { ...read, heard: '' }
+  const got = await understand(text, context, ai)
+  if (got === null) return { ...(await answerOne(text, sections, ai)), heard: '' }
+  const fixed = fixedReply(got.tool)
+  if (fixed !== null) return fixed
+  const { question } = got
+  if (got.tool === 'numbers') return { kind: 'route', answer: question, cites: [], heard: question }
+  const heard = question === text ? '' : question
+  const told = got.tool === 'calc' ? await calcOne(question, sections, ai, today) : await answerOne(question, sections, ai)
+  return { ...told, heard }
+}
+
 class AiError extends Error {}
 const fromAi = <T>(work: Promise<T>): Promise<T> =>
   work.catch(() => {
@@ -132,7 +216,7 @@ const fromAi = <T>(work: Promise<T>): Promise<T> =>
   })
 const isLogin = (error: unknown) => typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'E-MEDIAI-LOGIN'
 
-type Held = { id: string; text: string; since: number; tries: number; verdict: Verdict | null }
+type Held = { id: string; text: string; context: readonly string[]; since: number; tries: number; verdict: Verdict | null }
 
 /** 되풀이 시작. 돌려준 함수를 부르면 더는 질문을 가져가지 않는다(이미 답하던 것은 마저 보낸다) */
 export function startEngine(deps: {
@@ -215,7 +299,7 @@ export function startEngine(deps: {
     show({ busy: true })
     if (!job.verdict) {
       job.tries++
-      job.verdict = await fromAi(alive(answerOne(job.text, sections, ai)))
+      job.verdict = await fromAi(alive(answerJob(job, sections, ai)))
     }
     await store.answer(job.id, job.verdict)
     held = null
@@ -232,7 +316,7 @@ export function startEngine(deps: {
     if (held && (Date.now() - held.since > HOLD_MS || (!held.verdict && held.tries >= AI_TRIES))) held = null
     const job = await store.next(!held)
     show({ status: 'on', today: job.today })
-    if (job.question) held = { ...job.question, since: Date.now(), tries: 0, verdict: null }
+    if (job.question) held = { id: job.question.id, text: job.question.text, context: job.question.context ?? [], since: Date.now(), tries: 0, verdict: null }
     if (job.ver !== ver) await load(job.ver)
     if (held) {
       await answerHeld(held)

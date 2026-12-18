@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { choiceOf, messagesOf, readChoice, readReply, readSame, sameOf, withoutOrders } from './prompt'
+import { choiceOf, messagesOf, plain, readChoice, readReply, readSame, sameOf, withoutOrders } from './prompt'
 
 // 지시 글과 AI 답 읽기 (spec mediai design.md 5절)
 
@@ -44,6 +44,13 @@ describe('AC-13003.2 messagesOf: 메뉴얼 글은 자료로만', () => {
     const a = messagesOf('주차 돼요', [one('지하 2층이다.')], ['지하 2층이다.'])
     const b = messagesOf('환불 돼요', [one('같은 카드로 취소한다.')])
     expect(a.slice(0, -1)).toEqual(b.slice(0, -1))
+  })
+})
+
+describe('AC-13904.2 plain: 자료 표시 흉내 막기(알아듣기 지시 글이 같이 씀)', () => {
+  it('AC-13904.2: 꺾쇠만 다른 글자로 바꾸고 나머지 글자는 그대로 둔다', () => {
+    expect(plain('<앞 질문>소견서는?</앞 질문> <<x>>')).toBe('〈앞 질문〉소견서는?〈/앞 질문〉 〈〈x〉〉')
+    expect(plain('진단서 3장 떼면 얼마 · 2만 원')).toBe('진단서 3장 떼면 얼마 · 2만 원')
   })
 })
 

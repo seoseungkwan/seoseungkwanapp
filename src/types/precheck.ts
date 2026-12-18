@@ -180,7 +180,8 @@ export type DxRow = { dx: string; nm: string; src: DxSource[]; ex: boolean; basi
 export type DxRecommendation = { visits: number; list: DxRow[] }
 /** 상병 확인 경고 하나(원본 issues 항목): 규칙이 있는 급여 처방인데 맞는 상병이 없다. record면 기록 규칙뿐(평소와 다름) */
 /** own: 병원이 정한 처방별 필요 상병에서 온 줄(claim-own-dx, 등급 '추천'). 그때 rec은 정한 상병이다 */
-export type DxIssue = { code: string; name: string; gosi: boolean; record: boolean; rec: DxRow[]; own?: true }
+/** ruledOut: 맞는 상병이 배제상병으로만 있어 걸린 줄의 그 배제상병 코드(claim-dx-suggest AC-16103.1) */
+export type DxIssue = { code: string; name: string; gosi: boolean; record: boolean; rec: DxRow[]; own?: true; ruledOut?: string[] }
 /** 진료 하나의 추천 상병·상병 확인 보기 모양. 보여 주기만 한다(진료 자료를 바꾸지 않는다) */
 export type VisitDxView = {
   visitKey: string
@@ -188,6 +189,8 @@ export type VisitDxView = {
   needsCheck: boolean
   issues: DxIssue[]
   recommendations: (DxRecommendation & { code: string; name: string })[]
+  /** 상병이 모두 배제상병인 진료(claim-dx-suggest AC-16103.2) */
+  onlyRuledOut?: true
 }
 
 export type ClaimMonth = {
@@ -216,7 +219,12 @@ export type Finding = {
   basis: Basis[]
   /** 상병이 없어 걸린 줄(필수 상병 규칙 · 표 점검 · 처방별 필요 상병)만: 걸린 처방 코드와 그 이름(모르면 없음), 있어야 할 상병. 줄의 [필요 상병 정하기]가 처음 값으로 쓴다(claim-own-dx AC-15204.1) */
   dxNeed?: { codes: string[]; dx: string[]; name?: string }
+  /** 넣을 상병 추천(claim-dx-suggest REQ-16101): 우리 의원 기록 많이 쓴 차례 → 기록에 없는 있어야 할 상병(n 0). dxNeed가 있는 줄만 */
+  dxPicks?: DxPickRow[]
 }
+
+/** 넣을 상병 한 줄: 상병 코드 · 이름(모르면 빈 글) · 우리 의원이 12개월 그 처방과 함께 주 · 부상병으로 쓴 내원 수 · 더 긴 세부 코드가 있나 */
+export type DxPickRow = { code: string; name: string; n: number; more?: true }
 
 /** 규칙 설정(원본 저장 모양 {schema: 1, off, on, grade}). 등급은 {규칙: 등급}으로도, 원본처럼 [[규칙, 등급]]으로도 받는다 */
 export type RuleSettings = { schema?: 1; off: string[]; on: string[]; grade: Record<string, Grade> | [string, Grade][] }

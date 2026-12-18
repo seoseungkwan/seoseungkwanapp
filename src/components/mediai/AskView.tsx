@@ -10,38 +10,49 @@ import { useSave } from './SmallDialogs'
 import { AGAIN, ASK, NO_DOCS, READ_FAILED } from './texts'
 import { useAsk, type Talk } from './useAsk'
 
-// 물어보기(specs/mediai REQ-13005, design.md 7절 AskView, 시안 ?s=ask·none·off). 세 칸이 저마다 밀린다: 자주 묻는 것 · 질문과 답 · 메뉴얼 원문.
-// 묻고 기다리는 일은 useAsk가 한다. 답이 오면 화면 읽기 프로그램이 읽게 가운데 칸은 늘 aria-live다
+// 물어보기(specs/mediai REQ-13005, design.md 7절 AskView, 시안 ?s=ask·none·off · specs/mediai-chat 시안 docs/mockups/mediai-chat ?s=talk·calc·when). 세 칸이 저마다 밀린다: 자주 묻는 것 · 대화 · 메뉴얼 원문.
+// 대화 칸은 질문과 답이 차례로 쌓이고 맨 아래가 가장 새 것이다. 묻고 기다리는 일은 useAsk가 한다. 답이 오면 화면 읽기 프로그램이 읽게 대화 칸은 늘 aria-live다
 
 const QUESTION_MAX = 300
 
-/** 가운데 칸의 답 글 */
+/** 대화 칸의 답 글 */
 function answerOf(talk: Talk): string {
   switch (talk.step) {
     case 'wait':
       return ASK.looking(talk.ahead)
+    case 'dropped':
+      return ASK.dropped
     case 'check':
       return ASK.check
     case 'none':
       return talk.text || ASK.none
     case 'off':
-      return talk.paper.length > 0 ? ASK.offFound : ASK.offNothing
+      return Array.isArray(talk.paper) && talk.paper.length > 0 ? ASK.offFound : ASK.offNothing
     default:
       return talk.text
   }
 }
 
+/** 알아들은 말 줄에는 끝의 물음표 · 마침표를 뗀다(‘지난달 신환 몇명’으로) */
+const heardText = (heard: string) => heard.replace(/[\s?？!.~]+$/, '')
+
 export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; hospitalName: string | null; onPower(on: boolean): void }) {
   const id = useId()
   const flow = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   const tops = useRows(topTitles)
-  const { box, setBox, isPrivate, talk, ask, readPapers } = useAsk({ isAdmin, hospitalName }, onPower)
-  const found = talk && Array.isArray(talk.paper) ? talk.paper : []
+  const { box, setBox, isPrivate, talks, selected, select, ask, reset, readPapers } = useAsk({ isAdmin, hospitalName }, onPower)
+  const latest = talks.at(-1) ?? null
+  const shown = talks.find((talk) => talk.key === selected) ?? null
 
-  const question = talk?.question
+  // 새 차례가 붙거나 마지막 차례의 답 · 원문(찾은 곳 · 근거 줄)이 오면 맨 아래로 내린다(AC-13901.1)
+  const count = talks.length
+  const step = latest?.step
+  const text = latest?.text
+  const paper = latest?.paper
   useEffect(() => {
-    if (flow.current) flow.current.scrollTop = 0
-  }, [question])
+    if (flow.current) flow.current.scrollTop = flow.current.scrollHeight
+  }, [count, step, text, paper])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -63,7 +74,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
           )}
           {!tops.failed &&
             tops.rows?.map((top) => {
-              const on = talk?.top === top.id
+              const on = latest?.top === top.id
               return (
                 <button
                   key={top.id}
@@ -81,47 +92,36 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
         </div>
 
         <div className="flex min-h-0 flex-col">
-          <div ref={flow} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto px-12 py-10">
-            {talk === null && tops.rows?.length === 0 && !tops.failed && (
-              <p className="text-muted">
+          {talks.length > 0 && (
+            <div className="flex h-12 flex-none items-center justify-end border-b border-line px-12">
+              <button
+                type="button"
+                onClick={() => {
+                  reset()
+                  input.current?.focus() // 단추가 사라지며 잃은 초점은 입력칸으로
+                }}
+                className={look.buttonSmall}
+              >
+                {ASK.newTalk}
+              </button>
+            </div>
+          )}
+          <div ref={flow} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto px-12 pt-2 pb-8">
+            {talks.length === 0 && tops.rows?.length === 0 && !tops.failed && (
+              <p className="mt-8 text-muted">
                 {NO_DOCS}
                 {isAdmin && ASK.putFirst}
               </p>
             )}
-            {talk && (
-              <>
-                <p className="text-title font-semibold text-balance wrap-anywhere text-ink">{talk.question}</p>
-                <p className={`mt-4 max-w-[36em] text-lead leading-7 break-keep wrap-anywhere whitespace-pre-line ${talk.step === 'wait' ? 'text-muted' : 'text-ink'}`}>{answerOf(talk)}</p>
-                {found.map(({ key, title, docName, parts }) => (
-                  <div key={key} className="mt-5 max-w-[46em] text-small wrap-anywhere text-muted">
-                    <p>
-                      찾은 곳{' '}
-                      <span className="font-medium text-accent">
-                        {docName} &gt; {title}
-                      </span>
-                    </p>
-                    {parts
-                      .flatMap((part) => part.quotes)
-                      .map((quote, i) => (
-                        <p key={i} className="mt-1 break-keep">
-                          근거 <span className="text-ink-2">{quote}</span>
-                        </p>
-                      ))}
-                  </div>
-                ))}
-                {talk.found && (
-                  <p className="mt-5 text-small text-muted">
-                    찾은 곳 <span className="font-medium text-accent">{talk.found}</span>
-                  </p>
-                )}
-                {talk.step === 'none' && talk.id && <Leave key={talk.id} id={talk.id} question={talk.question} />}
-              </>
-            )}
+            {talks.map((talk) => (
+              <Turn key={talk.key} talk={talk} latest={talk === latest} pressed={talk.key === selected} onSelect={() => select(talk.key)} onAsk={(word) => void ask(word, null)} />
+            ))}
           </div>
 
           <form onSubmit={submit} className="flex-none border-t border-line px-12 pt-5 pb-6">
             <div className="flex gap-2">
               <input
+                ref={input}
                 type="text"
                 value={box}
                 onChange={(event) => setBox(event.target.value)}
@@ -151,9 +151,78 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
           </form>
         </div>
 
-        <PaperPane state={talk?.paper ?? 'before'} onAgain={() => void readPapers()} />
+        <PaperPane state={shown?.paper ?? 'before'} onAgain={() => shown && readPapers(shown.key)} />
       </div>
     </div>
+  )
+}
+
+/** 찾은 곳의 단추: 누르면 원문 칸이 이 차례의 근거가 된다(AC-13906.3) */
+const sourceButton = `cursor-pointer font-medium text-accent hover:underline aria-pressed:underline ${ds.focusRing}`
+
+/** 대화 한 차례: 질문 → 답 → 알아들은 말 → 찾은 곳 → 남기기 · 때 단추. 앞 차례는 글자를 조금 작고 옅게 한다 */
+function Turn({ talk, latest, pressed, onSelect, onAsk }: { talk: Talk; latest: boolean; pressed: boolean; onSelect(): void; onAsk(word: string): void }) {
+  const found = Array.isArray(talk.paper) ? talk.paper : []
+  const quiet = talk.step === 'wait' || talk.step === 'dropped'
+  const size = latest ? 'text-lead leading-7' : 'text-st-15 leading-6.5'
+  const tone = quiet ? 'text-muted' : latest ? 'text-ink' : 'text-ink-2'
+  const [formula, line, note] = talk.text.split('\n')
+  return (
+    <section className="border-b border-line py-7 last:border-b-0">
+      <p className={`font-semibold text-balance wrap-anywhere ${latest ? 'text-title text-ink' : 'text-lead text-ink-2'}`}>{talk.question}</p>
+      {talk.calc ? (
+        <div className={`mt-3 max-w-[36em] break-keep wrap-anywhere tabular-nums ${size} ${tone}`}>
+          <p className="font-semibold">{formula}</p>
+          {line && <p>{line}</p>}
+          {note && <p className="mt-1 text-small text-muted">{note}</p>}
+        </div>
+      ) : (
+        <p className={`mt-3 max-w-[36em] break-keep wrap-anywhere whitespace-pre-line ${size} ${tone}`}>{answerOf(talk)}</p>
+      )}
+      {talk.heard && !quiet && <p className="mt-3 text-small text-muted">{ASK.heard(heardText(talk.heard))}</p>}
+      {found.map(({ key, title, docName, parts }) => (
+        <div key={key} className="mt-2 max-w-[46em] text-small wrap-anywhere text-muted">
+          <p>
+            찾은 곳{' '}
+            <button type="button" aria-pressed={pressed} onClick={onSelect} className={sourceButton}>
+              {docName} &gt; {title}
+            </button>
+          </p>
+          {/* 계산 답은 메뉴얼 문장을 이미 보였다 */}
+          {!talk.calc &&
+            parts
+              .flatMap((part) => part.quotes)
+              .map((quote, i) => (
+                <p key={i} className="mt-1 break-keep">
+                  근거 <span className="text-ink-2">{quote}</span>
+                </p>
+              ))}
+        </div>
+      ))}
+      {talk.found && (
+        <p className="mt-2 text-small text-muted">
+          찾은 곳{' '}
+          <button type="button" aria-pressed={pressed} onClick={onSelect} className={sourceButton}>
+            {talk.found}
+          </button>
+        </p>
+      )}
+      {talk.step === 'none' && talk.id && <Leave key={talk.id} id={talk.id} question={talk.heard ?? talk.question} />}
+      {latest && talk.choices.length > 0 && (
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          {talk.choices.map((word) => (
+            <button
+              key={word}
+              type="button"
+              onClick={() => onAsk(word)}
+              className={`h-8 cursor-pointer rounded-full border border-line-strong bg-surface px-3.5 text-body text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-ink ${ds.focusRing}`}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 

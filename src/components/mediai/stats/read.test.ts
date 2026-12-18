@@ -710,6 +710,49 @@ describe('AC-13501.2: 처방 코드와 영상 검사는 처방 골라 보기로 
   })
 })
 
+describe('AC-13502.2: 기간 없이 누적한 숫자를 물으면 언제부터인지 되묻는다', () => {
+  const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
+
+  it.each(['누적 신환 몇 명', '누계 신환 몇 명', '통산 신환 몇 명', '누적 재진 몇 명'])('AC-13502.2: 지난달 숫자로 바꾸지 않는다 — %s', (text) => {
+    expect(read(text)).toEqual({ kind: 'say', text: WHEN })
+  })
+
+  it.each<[string, StatsAsk['days']]>([
+    ['올해 누적 신환 몇 명', { from: '2026-01-01', to: TODAY }],
+    ['지난달 누적 신환 몇 명', { from: '2026-11-01', to: '2026-11-30' }],
+    ['11월 누적 신환 몇 명', { from: '2026-11-01', to: '2026-11-30' }],
+  ])('AC-13502.2: 적은 누적 기간은 그대로 넘긴다 — %s', (text, days) => {
+    expect(asked(text)).toMatchObject({ card: 'c18', days, words: [] })
+  })
+
+  it('AC-13502.2: 누적을 묻지 않은 신환 통계는 기존 기본 기간을 쓴다', () => {
+    expect(asked('신환 수')).toMatchObject({ card: 'c18', days: null, recent: null })
+  })
+
+  it.each(['11월 1일부터 11월 30일까지', '올해 11월 1일부터 11월 30일까지'])(
+    'AC-13502.1: 11월을 연초로 바꾸지 않고 적은 누적 기간을 쓴다 — %s',
+    (period) => {
+      expect(asked(`${period} 누적 신환 몇 명`)).toMatchObject({ card: 'c18', days: { from: '2026-11-01', to: '2026-11-30' }, words: [] })
+    },
+  )
+
+  it('AC-13502.1: 연초부터 현재까지라는 표현은 계속 올해로 읽는다', () => {
+    expect(asked('연초부터 현재까지 누적 신환 몇 명')).toMatchObject({ card: 'c18', days: { from: '2026-01-01', to: TODAY } })
+    expect(asked('올해 1월 1일부터 현재까지 누적 신환 몇 명')).toMatchObject({ card: 'c18', days: { from: '2026-01-01', to: TODAY } })
+  })
+
+  it('AC-13502.2: 기간이 올해로 정해진 누적 매출은 그대로 답한다', () => {
+    expect(asked('누적 매출')).toMatchObject({ card: 'c89', days: null, recent: null })
+    expect(asked('올해 누적 매출')).toMatchObject({ card: 'c89', days: { from: '2026-01-01', to: TODAY } })
+  })
+
+  it('AC-13502.2 · AC-13503.4: 원장 계정의 통계 접근은 넓히지 않는다', () => {
+    expect(owner('누적 신환 몇 명')).toEqual({ kind: 'say', text: ADMIN_ONLY })
+    expect(owner('올해 누적 신환 몇 명')).toEqual({ kind: 'say', text: ADMIN_ONLY })
+    expect(owner('어제 신환 몇 명')).toBe('numbers')
+  })
+})
+
 describe('AC-13502.4: 견주는 말은 날짜와 따로 둔다', () => {
   const NOV = { from: '2026-11-01', to: '2026-11-30' }
   const OCT = { from: '2026-10-01', to: '2026-10-31' }
@@ -773,5 +816,59 @@ describe('AC-13501.2: 화면과 함께 받는 가벼운 코드다', () => {
       const light = ['./words', '@/components/stats/board/registry', '@/lib/mediai/numbers/read', '@/lib/mediai/numbers/days', '@/lib/mediai/numbers/typos']
       expect(froms.filter((from) => !light.includes(from)), file).toEqual([])
     }
+  })
+})
+
+// 대화로 물을 때 걸리던 읽기(spec mediai-chat REQ-13903, design.md 4-2절). 관리자 · 원장 모두 본다
+describe('AC-13903.4: 규칙을 묻는 말로 끝난 메뉴얼 질문은 통계가 아니다', () => {
+  it.each(['충격파 며칠 간격으로 해', '한 부위에 최대 몇번?', '주사 며칠 간격으로 해요', '도수 최대 몇 회?', '충격파 몇 번까지 가능해'])('AC-13903.4: 메뉴얼 찾기로 보낸다 — %s', (text) => {
+    expect(read(text)).toBeNull()
+    expect(owner(text)).toBeNull()
+  })
+  it.each(['같은 치료 사이 며칠 걸려', '충격파 다시 오기까지 며칠'])('AC-13903.4: 자료를 묻는 말은 지금처럼 통계다 — %s', (text) => {
+    expect(asked(text)).toMatchObject({ card: 'c41' })
+    expect(owner(text)).toEqual({ kind: 'say', text: ADMIN_ONLY })
+  })
+})
+
+describe('AC-13903.5: 오타를 고쳐 읽은 누적 질문도 오타 없는 글과 같다', () => {
+  const WHEN = '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?'
+  it.each(['누적 신한 몇 명', '누적 환쟈 몇 명'])('AC-13903.5: %s', (text) => {
+    expect(read(text)).toEqual({ kind: 'say', text: WHEN })
+    expect(read(text)).toEqual(read('누적 신환 몇 명'))
+    expect(owner(text)).toEqual({ kind: 'say', text: ADMIN_ONLY })
+    expect(owner(text)).toEqual(owner('누적 신환 몇 명'))
+  })
+})
+
+describe('AC-13903.6: 누적에 견주는 말이나 기간을 정하는 말이 있으면 되묻지 않는다', () => {
+  const NOV = { from: '2026-11-01', to: '2026-11-30' }
+  it.each<[string, string, Partial<StatsAsk>]>([
+    ['누적 신환 작년보다 늘었어?', '신환 작년보다 늘었어?', { card: 'c18', days: null, cmp: 'yoy', than: null }],
+    ['누적 신환 지난달보다 늘었어?', '신환 지난달보다 늘었어?', { card: 'c18', days: null, cmp: 'prev', than: NOV }],
+    ['달마다 누적 신환', '달마다 신환', { card: 'c18', days: { from: '2025-12-13', to: '2026-12-12' }, recent: { n: 12, unit: 'month' } }],
+  ])('AC-13903.6: %s', (text, plain, want) => {
+    expect(read(text)).toEqual(read(plain))
+    expect(asked(text)).toMatchObject({ kind: 'stats', words: [], ...want })
+    expect(owner(text)).toEqual({ kind: 'say', text: ADMIN_ONLY })
+  })
+  it('AC-13903.6: 날짜도 그런 말도 없으면 지금처럼 되묻는다', () => {
+    expect(read('누적 신환 몇 명')).toEqual({ kind: 'say', text: '언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?' })
+  })
+})
+
+describe('AC-13903.7: 1월 1일부터 끝 날짜까지 적은 기간은 올해로 바꾸지 않는다', () => {
+  it.each<[string, ItemId, StatsAsk['days']]>([
+    ['1월 1일부터 3월 31일까지 누적 신환', 'c18', { from: '2026-01-01', to: '2026-03-31' }],
+    ['1월 1일부터 11월 30일까지 요일별 매출', 'c8', { from: '2026-01-01', to: '2026-11-30' }],
+    ['연초부터 3월 31일까지 누적 신환', 'c18', { from: '2026-01-01', to: '2026-03-31' }],
+    ['1월 1일부터 지금까지 누적 신환', 'c18', { from: '2026-01-01', to: TODAY }],
+    ['1월 1일부터 어제까지 누적 신환', 'c18', { from: '2026-01-01', to: TODAY }],
+    ['1월 1일부터 누적 신환', 'c18', { from: '2026-01-01', to: TODAY }],
+    ['연초부터 현재까지 누적 신환 몇 명', 'c18', { from: '2026-01-01', to: TODAY }],
+    ['올해 1월 1일부터 현재까지 누적 신환 몇 명', 'c18', { from: '2026-01-01', to: TODAY }],
+  ])('AC-13903.7: %s', (text, card, days) => {
+    expect(asked(text)).toMatchObject({ card, days, words: [] })
+    expect(owner(text)).toEqual({ kind: 'say', text: ADMIN_ONLY })
   })
 })

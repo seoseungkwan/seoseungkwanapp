@@ -162,7 +162,8 @@ describe('AC-13004.6 start.ps1 — 하는 일', () => {
 
   it('AC-13004.6: 모델 둘(qwen3.5:4b · bge-m3)은 없을 때만 받고, 오래 걸린다고 알리며, 끊기면 다시 누르라고 알린다', () => {
     const src = code()
-    expect(src).toContain("$Models = @('qwen3.5:4b', 'bge-m3')")
+    expect(src).toContain("$DefaultModel = 'qwen3.5:4b'")
+    expect(src).toContain("$models = @($safe.model, 'bge-m3')")
     expect(src).toContain('/api/tags')
     expect(src).toMatch(/if \(\$need\.Count -eq 0\) \{ return \}/)
     inOrder(src, ['if ($need.Count -eq 0) { return }', '오래 걸려요', "'ollama.exe') pull $model", 'if ($LASTEXITCODE -ne 0)', '인터넷', '다시 눌러 주세요'])
@@ -223,7 +224,7 @@ describe('AC-13004.6 start.ps1 — 사람이 읽는 글', () => {
 
   it('AC-13004.6: 멈춘 때에도 다 된 때에도 엔터를 기다려 글을 읽을 수 있다. 윈도우를 켤 때 저절로 돌아 잘된 때만 스스로 닫힌다', () => {
     const src = code()
-    expect(src).toMatch(/param\(\[switch\]\$AtLogon\)/)
+    expect(src).toMatch(/param\(\[switch\]\$AtLogon, \[string\]\$ChatModel, \[string\]\$Profile\)/)
     expect(src).toContain("' -AtLogon'")
     expect(src.match(/Read-Host/g)).toHaveLength(1)
     inOrder(body(), ['Open-Window', 'if ($AtLogon) { exit 0 }', 'catch {', 'Read-Host'])
@@ -241,6 +242,26 @@ describe('AC-13004.6 start.ps1 — 사람이 읽는 글', () => {
   })
 })
 
+describe('AC-13004.10 start.ps1 — 선택한 로컬 AI', () => {
+  it('AC-13004.10: 설정이 틀리면 컴퓨터를 바꾸기 전에 멈추고 설치 확인 뒤에만 두 값을 저장하고 창을 연다', () => {
+    inOrder(body(), ['Resolve-Settings', 'Get-ComputerUrl', 'Find-Ollama', 'Set-Origin', 'Install-Models $ollama $settings', 'Save-Settings $settings', 'Save-Starter', 'Open-Window'])
+    expect(code()).toContain("$settings = Resolve-Settings (Join-Path $Place 'settings.json') $PSBoundParameters")
+    expect(code()).toContain("$ComputerUrl = Get-ComputerUrl $settings")
+  })
+
+  it('AC-13004.10: Ollama는 숨긴 창으로 켜고 대용량 선택은 설치된 목록에서만 확인한다', () => {
+    expect(code()).toMatch(/Start-Process -FilePath \(Join-Path \$Folder 'ollama app\.exe'\)[^\n]*-WindowStyle Hidden/)
+    expect(code()).toContain('$need = @(Get-MissingModels $Settings $have)')
+    expect(code().match(/\bpull\b/g)).toHaveLength(1)
+  })
+
+  it('AC-13004.10: README에 새 PC 이전·명시적 선택·설정 복구·로그인 자리 보호를 설명한다', () => {
+    const text = readme()
+    for (const word of ['새 컴퓨터로 옮길 때', '-ChatModel', '-Profile', 'quality', 'standard', 'settings.json', '설정 복구', 'bge-m3', '브라우저 로그인 폴더', '정확도', '응답 시간'])
+      expect(text, word).toContain(word)
+  })
+})
+
 describe('AC-13004.6 README.md', () => {
   it('AC-13004.6: 켜는 법 · 로그인한 뒤 한 번 더 · 이 기기 연결 허용 · 바뀌는 것 · 되돌리는 법을 적는다', () => {
     const text = readme()
@@ -251,5 +272,29 @@ describe('AC-13004.6 README.md', () => {
     const part = readme().split('\n## ').find((block) => block.startsWith(title)) ?? ''
     expect(part).toContain('OLLAMA_ORIGINS')
     expect(part).toContain('LLAMA_ARG_CACHE_RAM')
+  })
+})
+
+describe('AC-13908.4 README.md — 새 PC에서 모델 고르기 (specs/mediai-chat)', () => {
+  const part = () => readme().split('\n## ').find((block) => block.startsWith('새 PC에서 모델 고르기')) ?? ''
+
+  it('AC-13908.4: 후보 모델을 켜기 파일로 고른 뒤 같은 대화 시험지로 견주는 명령을 적는다', () => {
+    const text = part()
+    expect(text).not.toBe('')
+    for (const word of ['qwen3.5:9b', 'gemma4:12b', 'qwen3.5:27b', 'gemma4:31b', '-ChatModel', '-Profile quality', 'npx tsx scripts/mediai-chat-eval.ts --model', '--profile quality', 'specs/mediai-chat/eval-set.json', 'specs/mediai-chat/accuracy.md'])
+      expect(text, word).toContain(word)
+  })
+
+  it('AC-13908.4: 알아듣기 · 계산 · 답 만들기가 모두 고른 모델 · 실행 방식을 쓴다고 적는다', () => {
+    for (const word of ['알아듣기', '계산', '답 만들기', '같은 모델']) expect(part(), word).toContain(word)
+  })
+
+  it('AC-13908.4: 고르는 차례는 틀린 금액 · 숫자가 없는 것 → 오답이 가장 적은 것 → 시간이다', () => {
+    inOrder(part(), ['틀린 금액', '오답이 가장 적은', '시간'])
+  })
+
+  it('AC-13908.4: 코드 시험 통과와 실제 AI 답 정확도는 다르다고 적는다', () => {
+    expect(part()).toContain('코드 시험')
+    expect(part()).toContain('실제 AI')
   })
 })

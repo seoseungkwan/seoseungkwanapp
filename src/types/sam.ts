@@ -6,7 +6,8 @@ import type { Basis, Grade, RuleSettings, RuleUpdate } from '@/types/precheck'
 export type SamKind = '건강보험' | '의료급여' | '자동차보험'
 
 /** 상병 한 줄. pos: 주 · 부 · 배제 */
-export type SamDx = { code: string; pos: '주' | '부' | '배제' }
+/** name = 비트 상병 이름(청구 점검만, claim-dx-suggest AC-16102.1). SAM 파일에는 없다 */
+export type SamDx = { code: string; pos: '주' | '부' | '배제'; name?: string }
 /** 처방 한 줄. amt는 가산 전 금액(원외처방은 0), full = 전액 본인부담(U항), out = 원외처방 */
 export type SamItem = { code: string; qty: number; amt: number; full: boolean; out: boolean }
 

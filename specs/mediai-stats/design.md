@@ -70,6 +70,7 @@ export type Told = { text: string; found: string | null }
 
 ## 4. 기간 (`when.ts`)
 `whenOf(ask, item, spec, today): StatsWhen`
+- 날짜 없이 `누적` · `누계` · `통산`을 물은 가변기간 통계(`period: 'view'`)는 `read.ts`에서 기존 `WHEN` 글로 되묻는다. 자료를 읽거나 기본 지난달을 고르기 전에 멈추며, 고정기간 통계와 명시한 기간은 그대로 둔다.
 - `components/admin/compare/stats/period.ts`의 `Span`에 `{ kind: 'range'; from; to }` 하나를 더한다(통계 탭의 '직접 고르기'와 같은 `boardPeriod({ key: 'custom' })`). 의원 비교 화면은 이것을 만들지 않는다. 고칠 곳은 넷이다: `pickOf`(캐스트를 없앤다), `compareRange`(`QUICK` 앞에 range 갈래), `useCompareStats.ts`의 `periodKey`(첫날 · 끝 날을 열쇠에 넣는다), `testParts.ts`의 `pickOf`.
 - `findDays`는 `recent: { n; unit: 'day' | 'week' | 'month' | 'year' } | null`을 함께 돌려준다(날짜 말 하나가 `최근 N…`일 때). 날짜 → `Span` 차례:
   1. `recent`가 7일 · 1주 → `q7d`, 30일 · 1달 → `q30d`, 90일 · 3달 → `q90d`, 12달 · 1년 → `q12m`.

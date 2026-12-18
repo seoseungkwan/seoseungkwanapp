@@ -1,0 +1,1013 @@
+{
+ "note": "바꾸기 전 코드에 큰 모델(qwen3.5:9b)로 같은 시험지를 넣은 날 답(새 PC 급 모델이 지금 구조에서 얼마나 나아지는지 보려고). 이 컨테이너는 GPU가 없어 9B가 느리고, 세 차례는 시간이 넘어 답이 없었다(kind error). T11.1은 before.json과 같은 까닭으로 바꾼 글의 코드 답을 넣었다.",
+ "commit": "47421425e143e41eeff2a3be725c8c36f4985744",
+ "model": "qwen3.5:9b",
+ "profile": "standard",
+ "embed": "bge-m3",
+ "ollama": "0.40.23",
+ "machine": "이 컨테이너 CPU 4코어(GPU 없음)",
+ "role": "admin",
+ "date": "2026-12-17",
+ "rows": [
+  {
+   "id": "N01",
+   "say": "어제 신환 몇명?",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "new"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N02",
+   "say": "어제 사람 많았어?",
+   "seconds": 65.1,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "N03",
+   "say": "오늘 몇명 왔어",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "visits"
+     ],
+     "from": "2026-12-17",
+     "to": "2026-12-17",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N04",
+   "say": "ㅇㅈ 신환",
+   "seconds": 71.5,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "처음 오신 분은 신분증을 먼저 확인해 주세요.",
+    "cites": [
+     "신환 접수"
+    ]
+   }
+  },
+  {
+   "id": "N05",
+   "say": "어제 매출 얼마 찍혔어",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "revenue"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N06",
+   "say": "이번주 신환 몇명이야",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "new"
+     ],
+     "from": "2026-12-14",
+     "to": "2026-12-17",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N07",
+   "say": "지난주 재진",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "returning"
+     ],
+     "from": "2026-12-07",
+     "to": "2026-12-13",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N08",
+   "say": "다라 어제 신환",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "new"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h2"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N09",
+   "say": "마바 이번달 매출",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "revenue"
+     ],
+     "from": "2026-12-01",
+     "to": "2026-12-17",
+     "hospitals": [
+      "h3"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N10",
+   "say": "요일별 매출 보여줘",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "stats": {
+     "card": "c8",
+     "from": null,
+     "to": null,
+     "hospitals": [
+      "h1"
+     ],
+     "words": []
+    }
+   }
+  },
+  {
+   "id": "N11",
+   "say": "지난달 도수 매출 얼마나 나왔어",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "stats": {
+     "card": "c4",
+     "from": "2026-11-01",
+     "to": "2026-11-30",
+     "hospitals": [
+      "h1"
+     ],
+     "words": [
+      "도수"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N12",
+   "say": "어제 신한 몇명",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "new"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N13",
+   "say": "그제 매출",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "revenue"
+     ],
+     "from": "2026-12-15",
+     "to": "2026-12-15",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N14",
+   "say": "12월 3일 내원 몇건",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "visits"
+     ],
+     "from": "2026-12-03",
+     "to": "2026-12-03",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "N15",
+   "say": "신환 몇명왔어",
+   "seconds": 0,
+   "got": {
+    "route": "ask",
+    "text": "언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?"
+   }
+  },
+  {
+   "id": "N16",
+   "say": "지난달 원장님별 신환",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "stats": {
+     "card": "c24",
+     "from": "2026-11-01",
+     "to": "2026-11-30",
+     "hospitals": [
+      "h1"
+     ],
+     "words": []
+    }
+   }
+  },
+  {
+   "id": "N17",
+   "say": "어제 손님 많았나",
+   "seconds": 101.8,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "N18",
+   "say": "TPI 상병 뭐 넣어",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "dx": "TPI"
+   }
+  },
+  {
+   "id": "M01",
+   "say": "주차 몇시간 공짜?",
+   "seconds": 162.1,
+   "got": {
+    "route": "ai",
+    "kind": "error",
+    "answer": "Error: 로컬 AI가 답하지 않았다"
+   }
+  },
+  {
+   "id": "M02",
+   "say": "토욜 몇시까지 해요",
+   "seconds": 111,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.”",
+    "cites": [
+     "진료 시간"
+    ]
+   }
+  },
+  {
+   "id": "M03",
+   "say": "평일 점심시간 언제",
+   "seconds": 128.5,
+   "got": {
+    "route": "ai",
+    "kind": "error",
+    "answer": "Error: 로컬 AI가 답하지 않았다"
+   }
+  },
+  {
+   "id": "M04",
+   "say": "진단서 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.”",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   }
+  },
+  {
+   "id": "M05",
+   "say": "소견서 가격",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “소견서는 1만 원이다.”",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   }
+  },
+  {
+   "id": "M06",
+   "say": "충격파 몇일 간격",
+   "seconds": 129,
+   "got": {
+    "route": "ai",
+    "kind": "error",
+    "answer": "Error: 로컬 AI가 답하지 않았다"
+   }
+  },
+  {
+   "id": "M07",
+   "say": "연차 언제까지 내야돼",
+   "seconds": 43.8,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "연차는 2주 전까지 실장에게 신청해야 해요.",
+    "cites": [
+     "직원 연차 신청"
+    ]
+   }
+  },
+  {
+   "id": "M08",
+   "say": "월급날 언제",
+   "seconds": 20.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "월급은 매달 10일에 들어와요.",
+    "cites": [
+     "급여일"
+    ]
+   }
+  },
+  {
+   "id": "M09",
+   "say": "반차 쓰려면 언제 말해",
+   "seconds": 22.7,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "반차는 3일 전까지 팀장에게 말해야 해요.",
+    "cites": [
+     "반차와 조퇴"
+    ]
+   }
+  },
+  {
+   "id": "M10",
+   "say": "도수 40분 얼마",
+   "seconds": 0.1,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "도수치료 40분\n1회: 8만 원\n10회 묶음: 72만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  },
+  {
+   "id": "M11",
+   "say": "카드 무이자 몇개월",
+   "seconds": 26.3,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "카드 할부는 3개월까지 이자가 없어요.",
+    "cites": [
+     "수납 방법"
+    ]
+   }
+  },
+  {
+   "id": "M12",
+   "say": "신분증 안가져왔대요",
+   "seconds": 22.1,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "모바일 건강보험증이나 모바일 신분증으로 확인해 주세요.",
+    "cites": [
+     "신분증을 안 가져온 경우"
+    ]
+   }
+  },
+  {
+   "id": "M13",
+   "say": "휠체어 빌려줘도 돼?",
+   "seconds": 21.3,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "병원 안에서만 써야 해요. 밖으로는 빌려주지 않아요.",
+    "cites": [
+     "휠체어 빌려 갈 수 있어요?"
+    ]
+   }
+  },
+  {
+   "id": "M14",
+   "say": "MRI 가격",
+   "seconds": 14,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 MRI 가격을 확인하지 못했습니다.",
+    "cites": []
+   }
+  },
+  {
+   "id": "M15",
+   "say": "코로나 검사 돼요?",
+   "seconds": 24.3,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "M16",
+   "say": "직원 회식비 얼마까지 써",
+   "seconds": 13.6,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 회식비 가격을 확인하지 못했습니다.",
+    "cites": []
+   }
+  },
+  {
+   "id": "M17",
+   "say": "골밀도 굶고와야돼?",
+   "seconds": 17.2,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "굶지 않아도 돼요.",
+    "cites": [
+     "골밀도 검사"
+    ]
+   }
+  },
+  {
+   "id": "M18",
+   "say": "목발 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "목발 한 쌍 가격은 2만 원이에요.",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  },
+  {
+   "id": "C01",
+   "say": "진단서 3장 떼면 얼마",
+   "seconds": 14.7,
+   "got": {
+    "route": "ai",
+    "kind": "ask",
+    "answer": "어떤 것인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: 진단서, 진단서와 소견서 발급, 소견서",
+    "cites": []
+   }
+  },
+  {
+   "id": "C02",
+   "say": "도수 60분 3번이면 얼마야",
+   "seconds": 16.7,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 도수 60분 3번 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 도수치료 40분, 도수치료 60분",
+    "cites": []
+   }
+  },
+  {
+   "id": "C03",
+   "say": "차트 사본 8장이면 얼마",
+   "seconds": 15.2,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 차트 사본 8장 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 영상 CD는",
+    "cites": []
+   }
+  },
+  {
+   "id": "C04",
+   "say": "3만5천원 곱하기 12",
+   "seconds": 26.6,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T01.1",
+   "say": "어제 신환 몇명?",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "new"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "T01.2",
+   "say": "그럼 지난달은?",
+   "seconds": 25.8,
+   "got": {
+    "route": "ai",
+    "kind": "check",
+    "answer": "",
+    "cites": [
+     "급여일"
+    ]
+   }
+  },
+  {
+   "id": "T01.3",
+   "say": "재진은?",
+   "seconds": 31.6,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "다시 온 환자는 이름과 생년월일만 확인해요.",
+    "cites": [
+     "재진 접수"
+    ]
+   }
+  },
+  {
+   "id": "T01.4",
+   "say": "다라는?",
+   "seconds": 12.1,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T02.1",
+   "say": "이번달 매출 얼마야",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "revenue"
+     ],
+     "from": "2026-12-01",
+     "to": "2026-12-17",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "T02.2",
+   "say": "지난달은",
+   "seconds": 22.9,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "지난 5년 것까지 세부내역서를 뽑을 수 있어요.",
+    "cites": [
+     "영수증과 세부내역서"
+    ]
+   }
+  },
+  {
+   "id": "T02.3",
+   "say": "마바도 알려줘",
+   "seconds": 14.7,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T03.1",
+   "say": "진단서 얼마예요",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.”",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   }
+  },
+  {
+   "id": "T03.2",
+   "say": "소견서는?",
+   "seconds": 20.7,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "소견서는 1만 원이에요.",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   }
+  },
+  {
+   "id": "T03.3",
+   "say": "영문 진단서는?",
+   "seconds": 23.1,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "영문 진단서는 3일 걸리고 3만 원이에요.",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   }
+  },
+  {
+   "id": "T04.1",
+   "say": "토요일 몇시까지 해요",
+   "seconds": 25.5,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.”",
+    "cites": [
+     "진료 시간"
+    ]
+   }
+  },
+  {
+   "id": "T04.2",
+   "say": "점심시간은?",
+   "seconds": 25.2,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "평일 점심시간은 오후 1시부터 2시까지예요.",
+    "cites": [
+     "진료 시간"
+    ]
+   }
+  },
+  {
+   "id": "T04.3",
+   "say": "일요일은?",
+   "seconds": 23.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "일요일에는 쉬어요.",
+    "cites": [
+     "마감 순서"
+    ]
+   }
+  },
+  {
+   "id": "T05.1",
+   "say": "도수치료 60분 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "도수치료 60분\n1회: 12만 원\n10회 묶음: 108만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  },
+  {
+   "id": "T05.2",
+   "say": "10회 묶음은?",
+   "seconds": 28.3,
+   "got": {
+    "route": "ai",
+    "kind": "check",
+    "answer": "",
+    "cites": [
+     "충격파 간격과 횟수"
+    ]
+   }
+  },
+  {
+   "id": "T05.3",
+   "say": "그거 가족이랑 나눠 써도 돼?",
+   "seconds": 20.2,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T06.1",
+   "say": "충격파 며칠 간격으로 해",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "stats": {
+     "card": "c41",
+     "from": null,
+     "to": null,
+     "hospitals": [
+      "h1"
+     ],
+     "words": [
+      "충격파",
+      "해"
+     ]
+    }
+   }
+  },
+  {
+   "id": "T06.2",
+   "say": "한 부위에 최대 몇번?",
+   "seconds": 0,
+   "got": {
+    "route": "ask",
+    "text": "어떤 통계인지 알아듣지 못했어요. 이 가운데 하나로 다시 물어봐 주세요.\n· 아픈 부위별 환자·매출\n· 지난달 신환, 그 뒤 어땠나\n· 치료를 몇 번까지 받나\n· 부위마다 많이 받는 치료"
+   }
+  },
+  {
+   "id": "T06.3",
+   "say": "처음엔 몇회 묶음이야",
+   "seconds": 25.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "처음에는 5회를 한 묶음으로 해요.",
+    "cites": [
+     "충격파 간격과 횟수"
+    ]
+   }
+  },
+  {
+   "id": "T07.1",
+   "say": "연차 언제까지 신청해",
+   "seconds": 21.9,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "연차는 2주 전까지 실장에게 신청해요.",
+    "cites": [
+     "직원 연차 신청"
+    ]
+   }
+  },
+  {
+   "id": "T07.2",
+   "say": "반차는?",
+   "seconds": 17.3,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "반차는 3일 전까지 팀장에게 말해요.",
+    "cites": [
+     "반차와 조퇴"
+    ]
+   }
+  },
+  {
+   "id": "T07.3",
+   "say": "조퇴 세번 하면?",
+   "seconds": 19.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "조퇴가 한 달에 세 번이면 반차 하나로 쳐요.",
+    "cites": [
+     "반차와 조퇴"
+    ]
+   }
+  },
+  {
+   "id": "T08.1",
+   "say": "어제 매출",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "numbers": {
+     "metrics": [
+      "revenue"
+     ],
+     "from": "2026-12-16",
+     "to": "2026-12-16",
+     "hospitals": [
+      "h1"
+     ]
+    }
+   }
+  },
+  {
+   "id": "T08.2",
+   "say": "그저께는?",
+   "seconds": 19.4,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T08.3",
+   "say": "신환도",
+   "seconds": 20.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "처음 오신 분은 신분증을 먼저 확인해 주세요.",
+    "cites": [
+     "신환 접수"
+    ]
+   }
+  },
+  {
+   "id": "T09.1",
+   "say": "TPI 상병 뭐 넣어야 돼",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "dx": "TPI"
+   }
+  },
+  {
+   "id": "T09.2",
+   "say": "체외충격파는?",
+   "seconds": 38.5,
+   "got": {
+    "route": "ai",
+    "kind": "check",
+    "answer": "",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  },
+  {
+   "id": "T10.1",
+   "say": "MRI 얼마예요",
+   "seconds": 13.5,
+   "got": {
+    "route": "ai",
+    "kind": "ask",
+    "answer": "어떤 MRI인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: 형제자매와 그 밖의 사람",
+    "cites": []
+   }
+  },
+  {
+   "id": "T10.2",
+   "say": "그럼 초음파는?",
+   "seconds": 22.3,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "근육과 힘줄 초음파는 굶지 않아도 돼요.",
+    "cites": [
+     "초음파 검사 준비"
+    ]
+   }
+  },
+  {
+   "id": "T10.3",
+   "say": "두 곳이면?",
+   "seconds": 21.8,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T11.1",
+   "say": "신환 몇명왔어",
+   "seconds": 0.0,
+   "got": {
+    "route": "ask",
+    "text": "언제인지 함께 적어 다시 물어봐 주세요. 예: 12월 3일 환자 몇 명 왔어?"
+   }
+  },
+  {
+   "id": "T11.2",
+   "say": "어제",
+   "seconds": 17.6,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   }
+  },
+  {
+   "id": "T12.1",
+   "say": "도수 40분 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "도수치료 40분\n1회: 8만 원\n10회 묶음: 72만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  },
+  {
+   "id": "T12.2",
+   "say": "5번 받으면?",
+   "seconds": 33.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "처음에는 5회를 한 묶음으로 해요. 5회가 끝나면 원장님 진료를 보고 더 할지 정해요.",
+    "cites": [
+     "충격파 간격과 횟수"
+    ]
+   }
+  },
+  {
+   "id": "T12.3",
+   "say": "10회 묶음이랑 비교하면 뭐가 싸",
+   "seconds": 47,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "도수치료 60분은 10회 묶음이 108만 원이고, 운동치료 30분은 10회 묶음이 45만 원이에요.",
+    "cites": [
+     "비급여 가격표"
+    ]
+   }
+  }
+ ]
+}

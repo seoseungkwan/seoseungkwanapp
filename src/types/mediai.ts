@@ -8,9 +8,13 @@ export type Section = { id: string; docId: string; docName: string; title: strin
 export type IndexedSection = { id: string; title: string; body: string; vec: Int8Array | null }
 /** 근거: 꼭지 id와 그 안에 그대로 있는 문장 */
 export type Cite = { id: string; quotes: string[] }
-/** answer = 답함 · none = 메뉴얼에 없음 · check = 답을 믿기 어려워 원문만 보임 · ask = 어떤 항목인지 되물음 */
-export type VerdictKind = 'answer' | 'none' | 'check' | 'ask'
-export type Verdict = { kind: VerdictKind; answer: string; cites: Cite[] }
+/**
+ * answer = 답함 · none = 메뉴얼에 없음 · check = 답을 믿기 어려워 원문만 보임 · ask = 어떤 항목인지 되물음
+ * route = 숫자 질문으로 알아들음. answer는 바꾼 질문 글이고 화면의 읽기 코드가 다시 읽는다(specs/mediai-chat AC-13904.3)
+ */
+export type VerdictKind = 'answer' | 'none' | 'check' | 'ask' | 'route'
+/** heard = 친 글과 다르게 알아들은 질문(없으면 친 글 그대로 알아들음, specs/mediai-chat AC-13904.4) */
+export type Verdict = { kind: VerdictKind; answer: string; cites: Cite[]; heard?: string }
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 
 /** 내 질문의 지금. ahead = 앞에 기다리는 수, on = AI 컴퓨터가 켜져 있음 */
@@ -24,7 +28,8 @@ export type LeftRow = { id: string; text: string; hospitals: string[]; times: nu
 export type NoteRow = { id: string; title: string; body: string }
 
 /** AI 컴퓨터가 3초마다 받는 것. ver가 바뀌면 꼭지를 다시 받고, todo = 찾기 값을 만들 꼭지 수, today = 오늘 답한 수 */
-export type NextJob = { question: { id: string; text: string } | null; ver: number; todo: number; today: number }
+/** question.context = 앞 대화 가운데 메뉴얼 · 가격 차례의 알아들은 질문(최근 것부터, specs/mediai-chat AC-13904.1). 옛 서버 답에는 없다 */
+export type NextJob = { question: { id: string; text: string; context?: string[] } | null; ver: number; todo: number; today: number }
 export type ComputerStore = {
   next(take: boolean): Promise<NextJob>
   answer(id: string, verdict: Verdict): Promise<void>

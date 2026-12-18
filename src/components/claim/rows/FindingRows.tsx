@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import { ruleFor, type OwnRule } from '@/lib/precheck/ownDx'
 import type { DxPick } from '@/lib/precheck/sam/dxNames'
-import type { Basis, Finding } from '@/types/precheck'
+import type { Basis, DxPickRow, Finding } from '@/types/precheck'
+import { copyText } from '../memo/copyMemo'
 import { GRADE_LABEL, gradeChip, gradeEdge } from './grade'
 import { OwnDxForm, type OwnDxSave, type OwnDxStart } from './OwnDxForm'
 
 // 점검 경고 줄(AC-013.3, 목업 화면 3 '.warn-item'): 등급 칩 · 규칙 제목 → 내용 · 세부 → 근거 한 줄과 [근거 보기]. 줄은 props로만 받는다.
+// 넣을 상병(dxPicks, specs/claim-dx-suggest)은 코드 · 이름 · 우리 의원 쓴 수와 [복사]를 줄마다 크게 보인다. 상병은 사람이 비트에 넣는다.
 // 있어야 할 상병이 실린 줄(dxNeed)은 이 환자의 상병을 한 번 눌러 그 처방의 필요 상병으로 넣거나(specs/claim-easy AC-15303.1) [다른 상병 고르기]로 고친다(specs/claim-own-dx AC-15204.2). 저장은 own이 한다
 
 /** 처방별 필요 상병 고치기: 병원 규칙 · 이 진료의 지금 상병 · 저장 · 한 번 눌러 넣기 */
@@ -32,6 +34,46 @@ export function ownStart(finding: Finding, rules: readonly OwnRule[]): OwnDxStar
 
 const dxText = ({ code, name }: DxPick) => `${code} ${name}`.trim()
 
+/** 넣을 상병 칸(AC-16101.3 · AC-16101.4): 줄마다 코드 · 이름 · 우리 의원 쓴 수 · [복사] */
+function DxPicks({ picks }: { picks: readonly DxPickRow[] }) {
+  const [copied, setCopied] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  // 복사는 청구 화면의 한 곳(memo/copyMemo.ts)으로만 한다(AC-3107.3)
+  const copy = async (code: string) => {
+    const done = await copyText(code)
+    setCopied(done ? code : null)
+    setFailed(!done)
+  }
+  return (
+    <div role="group" aria-label="넣을 상병" className="mt-1 flex flex-col gap-2 rounded-control border border-accent bg-accent-soft px-3 py-3">
+      <p className="text-body font-semibold text-ink">
+        넣을 상병 <span className="text-small font-normal text-ink-2">우리 의원이 이 처방에 많이 쓴 차례예요</span>
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {picks.map((pick) => (
+          <li key={pick.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-surface px-3 py-2">
+            <b className="min-w-16 font-semibold text-subtitle text-ink">{pick.code}</b>
+            <span className="min-w-0 flex-1 text-subtitle text-ink">
+              {pick.name}
+              {pick.more && <span className="text-small text-muted"> · 세부 코드로 넣으세요</span>}
+            </span>
+            <span className="text-small text-ink-2">{pick.n > 0 ? `우리 의원 ${pick.n}번` : '기준 상병'}</span>
+            <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${pick.code} ${copied === pick.code ? '복사됨' : '복사'}`} onClick={() => void copy(pick.code)}>
+              {copied === pick.code ? '복사됨' : '복사'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {failed && (
+        <p role="alert" className={ds.fieldError}>
+          복사하지 못했어요. 코드를 직접 적어 주세요.
+        </p>
+      )}
+      <p className={ds.help}>환자에게 실제로 있는 상병만 비트에 넣으세요. 앱이 비트에 넣지는 않아요.</p>
+    </div>
+  )
+}
+
 /** 시안 2의 상자: 이 환자의 상병마다 단추 하나 */
 function OwnDxAsk({ start, own, onMore }: { start: OwnDxStart; own: OwnDxEdit; onMore(): void }) {
   const [adding, setAdding] = useState(false)
@@ -45,7 +87,7 @@ function OwnDxAsk({ start, own, onMore }: { start: OwnDxStart; own: OwnDxEdit; o
   }
   return (
     <div role="group" aria-label={`${name} 필요 상병`} className="mt-1 flex flex-col gap-2 rounded-control border border-line bg-canvas px-3 py-3">
-      <p className="text-small text-ink-2">
+      <p className="text-body text-ink-2">
         {own.picks.length > 0 ? (
           <>
             이 환자의 상병을 <b className="font-semibold text-ink">{name}</b>에 맞는 상병으로 넣을까요?
@@ -94,15 +136,16 @@ function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: 
     <li className={`flex flex-col gap-1 border-l-2 pl-3 ${gradeEdge(finding.grade)}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={gradeChip(finding.grade)}>{GRADE_LABEL[finding.grade]}</span>
-        <span className="min-w-0 flex-1 text-small font-semibold text-ink">{title}</span>
+        <span className="min-w-0 flex-1 text-subtitle font-semibold text-ink">{title}</span>
         {onHide && (
           <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${title} 안 보기`} onClick={() => onHide(finding.ruleId)}>
             이 규칙 안 보기
           </button>
         )}
       </div>
-      <p className="text-small text-ink-2">{finding.message}</p>
-      {finding.detail && <p className="text-caption text-muted">{finding.detail}</p>}
+      <p className="text-body text-ink-2">{finding.message}</p>
+      {finding.detail && <p className="text-small text-muted">{finding.detail}</p>}
+      {finding.dxPicks && finding.dxPicks.length > 0 && <DxPicks picks={finding.dxPicks} />}
       {first && (
         <div className="flex flex-wrap items-center gap-2 text-caption text-muted">
           <span>
@@ -149,7 +192,7 @@ function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: 
 
 export function FindingRows({ findings, titles, onHide, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; onHide?: HideRule; own?: OwnDxEdit }) {
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {findings.map((finding, index) => (
         // 같은 규칙이 같은 글로 두 번 걸릴 수 있어 차례를 함께 쓴다. 고른 진료가 바뀌면 부모가 key로 새로 그린다
         <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} onHide={onHide} own={own} />

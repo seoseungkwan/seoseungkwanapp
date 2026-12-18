@@ -109,3 +109,11 @@
 - Files: src/components/mediai/AskView.tsx, src/components/mediai/AskView.test.tsx, src/components/mediai/useAsk.ts, src/components/mediai/texts.ts, src/components/mediai/Paper.tsx
 - Tests: src/components/mediai/AskView.test.tsx
 - TDD: required — design.md 7절, requirements '화면 글자'.
+
+## TASK-12: PC 교체에 맞춘 로컬 모델 설정과 실행 검증
+- Phase: 3
+- AC: AC-13003.11, AC-13004.10
+- REQ: REQ-13003, REQ-13004
+- Files: src/lib/mediai/config.ts, src/lib/mediai/ollama.ts, src/components/mediai/computer/ComputerWindow.tsx, tools/mediai-pc/start.ps1, tools/mediai-pc/README.md, scripts/mediai-accuracy.ts, scripts/mediai-accuracy-options.ts
+- Tests: src/lib/mediai/config.test.ts, src/lib/mediai/ollama.test.ts, src/components/mediai/computer/ComputerWindow.test.tsx, src/mediai-pc.test.ts, src/mediai-pc-settings.test.ts, scripts/mediai-accuracy-options.test.ts
+- TDD: required — design.md 11절. 기존 가격 · 근거 · 저장소 금지 검사를 함께 통과해야 한다. 실제 새 PC 모델의 정확도 · 속도 측정은 실행 환경이 있을 때 별도 기록한다.

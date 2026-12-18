@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { CatalogCode, CheckSettings, CheckView, ClaimMonth, ClaimView, DxLine, RuleSettings, Tables, Visit } from '@/types/precheck'
+import type { CatalogCode, CheckSettings, CheckView, ClaimMonth, ClaimView, DxLine, RuleSettings, Tables, TrendDiagnosis, Visit } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { checkMonth, claimView, readCheckSettings } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
@@ -151,7 +151,8 @@ describe('처방별 필요 상병으로 점검', { timeout: 30_000 }, () => {
     }
     const finding = findingOf(check(seeds, [need('MM410', ['M751'], '알림')]), 'excluded', '직접:MM410')!
     expect(finding.message).toBe('우리 의원이 정한 상병(M751) 가운데 하나가 있어야 해요. 환자에게 실제로 있는 상병일 때만 넣으세요.')
-    expect(finding.detail).toBe('처방 MM410 · 지금 상병 K219 · 맞는 상병(M7510)이 배제된 상병으로만 들어 있어요 · 있어야 할 상병 M751')
+    // 이름은 claim-dx-suggest AC-16102.1: 비트 이름이 없으면 약 상병표 이름표
+    expect(finding.detail).toBe('처방 MM410 가상처방 MM410 · 지금 상병 K219 식도염을 동반하지 않은 위-식도역류병 · 맞는 상병(M7510)이 배제된 상병으로만 들어 있어요 · 있어야 할 상병 M751 회전근개증후군')
     expect(finding.basis).toEqual([{ doc: '우리 의원 설정', number: '처방별 필요 상병' }])
     expect(finding.dxNeed).toEqual({ codes: ['MM410'], dx: ['M751'], name: '가상처방 MM410' })
     totalsMatch(check(seeds, [need('MM410', ['M751'], '알림')]))
@@ -224,6 +225,52 @@ describe('처방별 필요 상병으로 점검', { timeout: 30_000 }, () => {
     expect(findingOf(partly, 'nerve', 'LA-26')!.dxNeed!.codes).toEqual(['LA341'])
     expect(ids(partly, 'nerve')).not.toContain('직접:LA340')
     expect(findingOf(check(seeds, [need('LA340', ['K21']), need('LA341', ['K21'])]), 'nerve', 'LA-26')).toBeUndefined()
+  })
+})
+
+describe('넣을 상병 추천 · 경고 글 이름(claim-dx-suggest)', { timeout: 30_000 }, () => {
+  const d = (c: string, nm: string, m: number, s = 0, x = 0): TrendDiagnosis => ({ c, nm, m, s, x, l: null })
+  /** 비트 상병 이름과 우리 의원 기록(12개월 상병 추세)을 더한 달 */
+  function named(seeds: Seed[], names: Record<string, string>, codes: Record<string, TrendDiagnosis[]>): ClaimMonth {
+    const base = month(seeds)
+    for (const visit of base.visits) visit.dx = visit.dx.map((line) => ({ ...line, n: names[line.c] ?? '' }))
+    return { ...base, dxTrend: { ...base.dxTrend, codes: new Map(Object.entries(codes).map(([code, list]) => [code, { n: 100, d: list }])) } }
+  }
+  const run = (value: ClaimMonth, pairs: SamPair[] = []) => checkMonth(value, tables, NONE, { phrases: null }, [], pairs)
+
+  it('AC-16101.1 · AC-16102.1: 처방별 필요 상병 경고에 넣을 상병과 이름 붙은 세부 줄이 실린다', () => {
+    const value = named([{ key: 'gi', rx: ['C1'], dx: ['J00', 'M545'] }], { J00: '급성 비인두염' }, { C1: [d('K219', '기록 역류', 10, 20), d('M545', '요통', 50)] })
+    const finding = findingOf(run(value, [need('C1', ['K21', 'K30'])]), 'gi', '직접:C1')!
+    expect(finding.dxPicks).toEqual([
+      { code: 'K219', name: '기록 역류', n: 30 },
+      { code: 'K30', name: '기능성 소화불량', n: 0 },
+    ])
+    expect(finding.detail).toBe('처방 C1 가상처방 C1 · 지금 상병 J00 급성 비인두염, M545 요통 · 있어야 할 상병 K21 위-식도역류병, K30 기능성 소화불량')
+  })
+
+  it('AC-16101.1: 약 상병표 · 필수 상병 규칙 경고에도 넣을 상병이 실린다', () => {
+    const value = named(
+      [
+        { key: 'drug', rx: ['C1'], dx: ['K219'] },
+        { key: 'shoulder', rx: ['MM410'], dx: ['K219'] },
+      ],
+      {},
+      { C1: [d('M545', '요통', 5), d('M542', '', 0, 2), d('K219', '역류', 99)], MM410: [d('M7500', '오십견 세부', 7)] },
+    )
+    const result = run(value)
+    const drug = findingOf(result, 'drug', '상병:eperisone')!
+    expect(drug.dxPicks!.map((row) => row.code)).toEqual(['M545', 'M542', 'M531', 'M75', 'M544', 'M791', 'S335', 'S134'])
+    expect(drug.dxPicks![0]).toEqual({ code: 'M545', name: '요통', n: 5 })
+    expect(drug.dxPicks![1].n).toBe(2)
+    expect(drug.dxPicks!.slice(2).every((row) => row.n === 0 && row.name !== '')).toBe(true)
+    expect(drug.detail).toMatch(/^처방 C1 가상처방 C1 · 지금 상병 K219 \S/)
+    expect(findingOf(result, 'shoulder', 'HD-01')!.dxPicks).toEqual([{ code: 'M7500', name: '오십견 세부', n: 7 }])
+  })
+
+  it('AC-16102.1: 이름 함수 없이 부른 계산은 지금 글 그대로이고 넣을 상병을 싣지 않는다', () => {
+    const { findings } = ownVisit('v', [{ code: 'MM410', edi: 'MM410', name: '가상처방', benefit: true }], [{ code: 'K219', pos: '주' }], [{ code: 'MM410', dx: ['M751'], grade: '알림' }])
+    expect(findings[0].finding.detail).toBe('처방 MM410 · 지금 상병 K219 · 있어야 할 상병 M751')
+    expect(findings[0].finding.dxPicks).toBeUndefined()
   })
 })
 

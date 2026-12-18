@@ -19,6 +19,9 @@ const TABLE = dxNeeds as { names: Record<string, string>; drugs: Drug[] }
 
 /** 상병 앞자리 → 보여 줄 코드와 이름 */
 const dxList = (codes: readonly string[]) => [...new Set(codes)].map((code) => ({ code, name: Object.hasOwn(TABLE.names, code) ? TABLE.names[code] : '' }))
+/** 이름표에 더 긴 코드가 있는 앞자리(넣을 상병의 '세부 코드로 넣으세요', claim-dx-suggest AC-16101.3) */
+const PARENTS = new Set(Object.keys(TABLE.names).flatMap((code) => Array.from({ length: code.length - 1 }, (_, i) => code.slice(0, i + 1))))
+export const hasSubCodes = (code: string) => PARENTS.has(code)
 /** 상병 코드 → 이름(표에 있는 가장 긴 앞자리) */
 export const dxName = (code: string) => [code, code.slice(0, 4), code.slice(0, 3)].map((key) => (Object.hasOwn(TABLE.names, key) ? TABLE.names[key] : '')).find(Boolean) ?? ''
 const own = (doc: string): Basis[] => [{ doc, number: '' }]

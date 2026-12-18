@@ -168,7 +168,7 @@ describe('AC-13001.3 ask', () => {
     const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 2 } } })
     expect(await ask(`  ${QUESTION}\n`)).toEqual({ id: Q_ID, ahead: 2 })
     expect(targets(calls)).toEqual(['rpc:mediai_ask'])
-    expect(argsOf(calls)).toEqual({ p_text: QUESTION })
+    expect(argsOf(calls)).toEqual({ p_text: QUESTION, p_context: '' })
   })
 
   it('AC-13001.3: 하루 한도(P0429)는 E-MEDIAI-LIMIT이다', async () => {
@@ -362,7 +362,7 @@ describe('AC-13001.5 AC-13001.6 computerStore', () => {
   it('AC-13001.5: next는 질문 하나(또는 null)와 판 번호 · 할 것 · 오늘 답한 수를 준다', async () => {
     const calls = fake({ 'rpc:mediai_next': [{ data: job }, { data: { ...job, question: null } }] })
     const store = computerStore()
-    expect(await store.next(true)).toEqual(job)
+    expect(await store.next(true)).toEqual({ ...job, question: { ...job.question, context: [] } })
     expect(await store.next(false)).toEqual({ ...job, question: null })
     expect(calls.map((call) => call.steps[0][1])).toEqual([{ p_take: true }, { p_take: false }])
     for (const bad of [null, { ...job, ver: null }, { ...job, question: { id: Q_ID } }, { ...job, todo: -1 }, { ...job, today: undefined }]) {
@@ -374,7 +374,7 @@ describe('AC-13001.5 AC-13001.6 computerStore', () => {
   it('AC-13001.6: answer는 종류 · 답 · 근거(id와 문장만)를 보낸다', async () => {
     const calls = fake({})
     await computerStore().answer(Q_ID, { ...VERDICT, cites: [{ ...VERDICT.cites[0], extra: 1 } as Verdict['cites'][number]] })
-    expect(argsOf(calls)).toEqual({ p_id: Q_ID, p_kind: 'answer', p_answer: VERDICT.answer, p_cites: VERDICT.cites })
+    expect(argsOf(calls)).toEqual({ p_id: Q_ID, p_kind: 'answer', p_answer: VERDICT.answer, p_cites: VERDICT.cites, p_heard: '' })
   })
 
   it('AC-13004.2: 모양 문제로 거절된 답과 찾기 값(22023)은 다시 보내도 같으므로 보낸 것으로 친다. 끊긴 것은 실패다', async () => {
@@ -410,6 +410,136 @@ describe('AC-13001.5 AC-13001.6 computerStore', () => {
     await store.setVecs([])
     await store.setVecs([{ id: S_1, vec: 'AAAA', extra: 1 } as { id: string; vec: string }])
     expect(calls.map((call) => call.steps[0][1])).toEqual([{ p_rows: [{ id: S_1, vec: 'AAAA' }] }])
+  })
+})
+
+// ── 대화로 묻기(specs/mediai-chat TASK-4, design.md 5-1절) ─────────────────────────────
+describe('AC-13904.1 ask의 앞 대화', () => {
+  const sent = (calls: Call[]) => calls.map((call) => call.steps[0][1])
+
+  it('AC-13904.1: 앞 대화 글을 받은 차례(최근 것부터) 그대로 줄바꿈으로 이어 p_context로 보내고, 없으면 빈 글이다', async () => {
+    const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 0 } } })
+    expect(await ask(' 소견서는? ', false, ['진단서 얼마예요', '주차는 어디에 하나요'])).toEqual({ id: Q_ID, ahead: 0 })
+    await ask(QUESTION, false, [])
+    await ask(QUESTION)
+    expect(sent(calls)).toEqual([
+      { p_text: '소견서는?', p_context: '진단서 얼마예요\n주차는 어디에 하나요' },
+      { p_text: QUESTION, p_context: '' },
+      { p_text: QUESTION, p_context: '' },
+    ])
+  })
+
+  it('AC-13904.1: 글마다 앞뒤 빈칸을 빼고 글 안 줄바꿈은 빈칸으로 바꾸며, 빈 글 · 2~300자 밖 · 글자나 숫자가 없는 글 · 개인정보 모양은 빼고 보낸다', async () => {
+    const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 0 } } })
+    const context = [
+      '  진단서 얼마예요 ',
+      '',
+      ' \n ',
+      '가',
+      '?!',
+      '가'.repeat(301),
+      '010-0000-1234 환자 소견서',
+      '900101-1234567 환자 진단서',
+      'fake@fake.test로 보내요',
+      '주차는\n어디에 하나요',
+      '😀가'.repeat(150), // 300자(UTF-16으로는 450)
+    ]
+    await ask('소견서는?', false, context)
+    expect(sent(calls)).toEqual([{ p_text: '소견서는?', p_context: `진단서 얼마예요\n주차는 어디에 하나요\n${'😀가'.repeat(150)}` }])
+  })
+
+  it('AC-13904.1: 자주 묻는 것(관리자가 넣은 제목)이어도 앞 대화의 개인정보 모양 글은 뺀다', async () => {
+    const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 0 } } })
+    await ask('대표번호 02-000-0000 안내', true, ['대표번호 02-000-0000 안내', '주차는 어디에 하나요'])
+    expect(sent(calls)).toEqual([{ p_text: '대표번호 02-000-0000 안내', p_context: '주차는 어디에 하나요' }])
+  })
+
+  it('AC-13904.1: 이은 글이 600자(글자 수)를 넘으면 오래된 글(뒤쪽)부터 빼고, 꼭 600자는 그대로 보낸다', async () => {
+    const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 0 } } })
+    const [a, b, c] = ['가'.repeat(300), '나'.repeat(299), '다다']
+    await ask('소견서는?', false, [a, b])
+    await ask('소견서는?', false, [a, b, c])
+    await ask('소견서는?', false, [a, '나'.repeat(300), c])
+    expect(sent(calls).map((args) => (args as { p_context: string }).p_context)).toEqual([`${a}\n${b}`, `${a}\n${b}`, a])
+  })
+
+  it('AC-13904.1: 질문이 보내지 않는 글이면 앞 대화와 상관없이 보내지 않는다', async () => {
+    const calls = fake({})
+    for (const text of ['010-0000-1234 환자요', '가']) expect(await codeOf(() => ask(text, false, ['진단서 얼마예요']))).toBe('E-MEDIAI-ASK')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('AC-13909.2 readMine의 route · heard', () => {
+  const row = { state: 'done', kind: 'answer', answer: VERDICT.answer, cites: VERDICT.cites, ahead: 0, on: true }
+
+  it('AC-13909.2: 답 종류 route(바꾼 질문 · 근거 없음)와 알아들은 말(heard)을 그대로 읽는다', async () => {
+    fake({
+      'rpc:mediai_my': [
+        { data: { ...row, kind: 'route', answer: '지난달 신환 몇명', cites: [], heard: '지난달 신환 몇명' } },
+        { data: { ...row, heard: '소견서 얼마' } },
+        { data: { ...row, heard: '' } },
+        { data: { ...row, state: 'wait', kind: null, answer: '', cites: [], heard: '' } },
+      ],
+    })
+    expect(await readMine(Q_ID)).toEqual({ state: 'done', verdict: { kind: 'route', answer: '지난달 신환 몇명', cites: [], heard: '지난달 신환 몇명' }, ahead: 0, on: true })
+    expect((await readMine(Q_ID))?.verdict).toEqual({ ...VERDICT, heard: '소견서 얼마' })
+    expect((await readMine(Q_ID))?.verdict).toStrictEqual({ ...VERDICT, heard: '' })
+    expect(await readMine(Q_ID)).toEqual({ state: 'wait', verdict: null, ahead: 0, on: true })
+  })
+
+  it('AC-13909.2: heard가 없는 답(옛 서버 · 체험판 팩)도 실패하지 않고 알아들은 말 없이(친 글 그대로) 읽는다', async () => {
+    fake({ 'rpc:mediai_my': { data: row } })
+    const verdict = (await readMine(Q_ID))?.verdict
+    expect(verdict).toStrictEqual(VERDICT)
+    expect(verdict?.heard ?? '').toBe('')
+  })
+
+  it('AC-13909.2: heard가 글이 아니면 실패다', async () => {
+    for (const heard of [3, null, ['소견서 얼마'], {}]) {
+      fake({ 'rpc:mediai_my': { data: { ...row, heard } } })
+      expect(await codeOf(() => readMine(Q_ID)), JSON.stringify(heard)).toBe('E-MEDIAI-READ')
+    }
+  })
+})
+
+describe('AC-13904.1 AC-13909.2 computerStore의 context · heard', () => {
+  const job = { question: { id: Q_ID, text: '소견서는?' }, ver: 4, todo: 2, today: 7 }
+
+  it('AC-13904.1: next는 질문의 앞 대화(서버 글)를 줄마다 나눠 주고, 없거나 빈 글이면 빈 목록이다', async () => {
+    fake({
+      'rpc:mediai_next': [
+        { data: { ...job, question: { ...job.question, context: '진단서 얼마예요\n주차는 어디에 하나요' } } },
+        { data: { ...job, question: { ...job.question, context: '진단서 얼마예요\n\n' } } },
+        { data: { ...job, question: { ...job.question, context: '' } } },
+        { data: job },
+      ],
+    })
+    const store = computerStore()
+    expect(await store.next(true)).toEqual({ ...job, question: { ...job.question, context: ['진단서 얼마예요', '주차는 어디에 하나요'] } })
+    expect((await store.next(true)).question?.context).toEqual(['진단서 얼마예요'])
+    expect((await store.next(true)).question?.context).toEqual([])
+    expect((await store.next(true)).question?.context).toEqual([])
+  })
+
+  it('AC-13904.1: 앞 대화가 글이 아니면 실패다', async () => {
+    for (const context of [3, null, ['진단서 얼마예요'], {}]) {
+      fake({ 'rpc:mediai_next': { data: { ...job, question: { ...job.question, context } } } })
+      expect(await codeOf(() => computerStore().next(true)), JSON.stringify(context)).toBe('E-MEDIAI-READ')
+    }
+  })
+
+  it('AC-13909.2: answer는 알아들은 말을 p_heard로 보내고(없으면 빈 글), route는 바꾼 질문을 근거 없이 보낸다', async () => {
+    const calls = fake({})
+    const store = computerStore()
+    await store.answer(Q_ID, { ...VERDICT, heard: '소견서 얼마' })
+    await store.answer(Q_ID, { kind: 'route', answer: '지난달 신환 몇명', cites: [], heard: '지난달 신환 몇명' })
+    await store.answer(Q_ID, VERDICT)
+    expect(calls.map((call) => call.steps[0][1])).toEqual([
+      { p_id: Q_ID, p_kind: 'answer', p_answer: VERDICT.answer, p_cites: VERDICT.cites, p_heard: '소견서 얼마' },
+      { p_id: Q_ID, p_kind: 'route', p_answer: '지난달 신환 몇명', p_cites: [], p_heard: '지난달 신환 몇명' },
+      { p_id: Q_ID, p_kind: 'answer', p_answer: VERDICT.answer, p_cites: VERDICT.cites, p_heard: '' },
+    ])
   })
 })
 
