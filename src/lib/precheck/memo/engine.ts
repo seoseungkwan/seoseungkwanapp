@@ -574,10 +574,16 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const written = sides.length === 1 ? [...original.matchAll(SIDE_IN)].map((found) => found[2]) : []
       // 병원이 '좌우 쓰지 않음'으로 정한 코드는 칸으로 옮기지 않는다
       const moveSide = sideSlot && written.length > 0 && !allMatches.some((rule) => rule.mode === 'omit')
-      if (named.length === 1 && (procMode === 'name' || sideSlot)) {
+      // 좌우가 두 가지 이상이거나 레벨 묶음이 둘 이상이면 어느 것인지 몰라 이름만 쓰지 않는다
+      const plainLine = sides.length <= 1 && new Set(levelGroups(procedure).map((group) => group.level)).size <= 1
+      if (named.length === 1 && plainLine && (procMode === 'name' || sideSlot)) {
         // 확인 표시([좌우 확인] 등)는 남긴다
         const marks = original.match(/\[[^\]\n]*확인[^\]\n]*\]/g) ?? []
-        values['시술'] = [applyRename(named[0]), ...marks].join(' ')
+        // 틀에 제 칸이 없는 레벨 · 좌우는 이름 뒤에 붙인다(다른 차트 글은 넣지 않음)
+        const levels = template.includes('{레벨}') ? [] : levelGroups(procedure)
+        const levelPart = levels.length ? levels[0].raw.trim() : ''
+        const sidePart = !sideSlot && written.length && !allMatches.some((rule) => rule.mode === 'omit') ? written[0] : ''
+        values['시술'] = [applyRename(named[0]), levelPart, sidePart, ...marks].filter(Boolean).join(' ')
         if (moveSide) {
           values['좌우'] = written[0]
           sideOwn = true
@@ -753,13 +759,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     if (!procNameRe.has(n)) procNameRe.set(n, new RegExp(`(^|[^A-Z0-9])${reEsc(n)}([^A-Z0-9]|$)`))
     return procNameRe.get(n)!.test(up)
   }
-  /** 차트 시술 줄에 든, 처방한 시술 코드의 메모 이름(줄에 나온 차례, 같은 이름은 한 번) */
+  /** 차트 시술 줄에 든, 처방한 시술 코드의 메모 이름(같은 이름은 한 번) */
   function memoNamesIn(procedure: unknown, qmap: QuantityMap | null | undefined): string[] {
     const up = text(procedure).toUpperCase()
-    const names = procPool(qmap)
+    const names = prescribedProcs(qmap)
       .filter((code) => hasCode(code) && CODEMAP[code].k === 'proc' && procNamed(CODEMAP[code].n, up))
       .map((code) => text(CODEMAP[code].n).trim())
-    return [...new Set(names)].sort((a, b) => up.search(new RegExp(reEsc(a.toUpperCase()))) - up.search(new RegExp(reEsc(b.toUpperCase()))))
+    return [...new Set(names)]
   }
   function procPool(qmap: QuantityMap | null | undefined): string[] {
     const pool = qmap && qmap.__nmSideRows && qmap.__nmSideRows.length
