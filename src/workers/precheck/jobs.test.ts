@@ -1107,15 +1107,17 @@ describe('AC-011 dxViews: 진료마다 추천 상병과 상병 확인 경고가 
     expect(first.recommendations.find((r) => r.code === 'A49')?.list[0].nm).toBe('상병 M17') // 이름은 그 달 진료의 상병에서 찾는다
   })
 
-  it('AC-011.2: 상병 확인 경고(issues·missingDx·needsCheck)가 들어간다. 추천은 진료 자료를 바꾸지 않는다', () => {
+  it('AC-011.2 · AC-16103.1: 상병 확인 경고(issues·missingDx·needsCheck)가 들어간다. 추천은 진료 자료를 바꾸지 않는다', () => {
     const month = dxMonth()
     const before = structuredClone(month.visits)
     const views = dxViews(month, [])
     const of = (id: string) => views.find((v) => v.visitKey === id)!
     expect(of('d01').issues.map((x) => x.code)).toEqual(['A49'])
     expect(of('d01').needsCheck).toBe(true)
-    expect(of('d02').issues).toEqual([])
-    expect(of('d02').needsCheck).toBe(false)
+    // d02는 히알루론산(A49)의 무릎 상병이 배제상병(M1710)으로만 있다: 원본은 통과였고 claim-dx-suggest AC-16103.1부터 걸린다
+    expect(of('d02').issues.map((x) => [x.code, x.ruledOut])).toEqual([['A49', ['M1710']]])
+    expect(of('d02').needsCheck).toBe(true)
+    expect(of('d03').issues).toEqual([])
     expect(of('d16').missingDx).toBe(true)
     expect(of('d16').needsCheck).toBe(true)
     expect(month.visits).toEqual(before)
