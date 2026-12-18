@@ -1762,6 +1762,42 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return rest.replace(/\{[^}]*\}/g, '').replace(/[\s,.·()]/g, '') !== ''
   }
 
+  /** 다 그린 시술 줄 가운데 바로 이어진 같은 틀 줄을 앞뒤 같은 낱말은 한 번만 써서 한 문장으로(memo-code-text REQ-16405) */
+  function joinDrawn<T extends { line: string; codes: string[]; cartilage?: boolean; filled?: PrevField[]; frame: string }>(rows: T[]): T[] {
+    if (TPL.joinSameFrame !== true) return rows
+    const out: T[] = []
+    let group: T[] = []
+    const flush = () => {
+      out.push(...mergeDrawn(group))
+      group = []
+    }
+    for (const row of rows) {
+      const can = !row.cartilage && !row.filled?.length && row.line.trim() !== ''
+      if (can && group.length && group[0].frame === row.frame) {
+        group.push(row)
+        continue
+      }
+      flush()
+      if (can) group = [row]
+      else out.push(row)
+    }
+    flush()
+    return out
+  }
+  function mergeDrawn<T extends { line: string; codes: string[] }>(rows: T[]): T[] {
+    if (rows.length < 2) return rows
+    const words = rows.map((row) => row.line.trim().split(/\s+/))
+    const shortest = Math.min(...words.map((w) => w.length))
+    let head = 0
+    while (head < shortest - 1 && words.every((w) => w[head] === words[0][head])) head++
+    let tail = 0
+    while (tail < shortest - head - 1 && words.every((w) => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail++
+    if (!head && !tail) return rows
+    const middles = [...new Set(words.map((w) => w.slice(head, w.length - tail).join(' ')))]
+    const line = [...words[0].slice(0, head), middles.join(', '), ...words[0].slice(words[0].length - tail)].join(' ')
+    return [{ ...rows[0], line, codes: [...new Set(rows.flatMap((row) => row.codes))] }]
+  }
+
   /** 원본 compose(규칙 단계 CL은 늘 0이다: 상세 모드는 옮기지 않는다) */
   function compose(m: MemoParts, cartilageDrug = ''): string {
     if (m.rxOnly) return ''
@@ -1780,12 +1816,18 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const joined = joinSameFrame(procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug), m.rg, m.rxQty)
     // 한 문장으로 묶인 줄의 뒤 코드도 코드 문구를 틀로 쓴 것으로 적는다(따로 줄을 또 내지 않게)
     joined.forEach(({ parts }) => parts?.slice(1).forEach((part) => codeMemoVars(part, m.rxQty)))
-    const mains = joined.map(({ t: p, cartilage, fill: filled, parts }) => ({
-      line: renderQuantityProcedure(p, tplForProc(parts ? parts[0] : p, m.rg, m.rxQty), { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
-      codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
-      cartilage,
-      filled,
-    }))
+    const mains = joinDrawn(
+      joined.map(({ t: p, cartilage, fill: filled, parts }) => {
+        const frame = tplForProc(parts ? parts[0] : p, m.rg, m.rxQty)
+        return {
+          line: renderQuantityProcedure(p, frame, { ...vars, ...codeMemoVars(parts ? parts[0] : p, m.rxQty), 시술: p }, m.rxQty),
+          codes: cartilage ? IA_TAGS : parts ? [...new Set(parts.flatMap((part) => lineCodes(part, m.rxQty)))] : lineCodes(p, m.rxQty),
+          cartilage,
+          filled,
+          frame: text(frame),
+        }
+      }),
+    )
     const cpbSide = m.cpbTxt ? (m.cpbTxt.match(/\b(both|Rt|Lt)\b/i) || [])[1] : null
     const cpbKo = ({ both: '양측', rt: '우측', lt: '좌측' } as Record<string, string>)[String(cpbSide).toLowerCase()] || m.side || ''
     const cpbLine = m.cpbTxt ? renderQuantityProcedure(m.cpbTxt, TPL.cpb, { ...vars, 좌우: cpbKo, 시술: applyRename(sideFix(m.cpbTxt, m.rxQty)) }, m.rxQty) : null
