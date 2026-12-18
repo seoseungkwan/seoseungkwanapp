@@ -5,13 +5,13 @@ import { ds } from '@/components/ui/classes'
 import { DEFAULT_MAIN_CENTRAL_CODES, TS_WORDS_FALLBACK, type PhraseTemplates } from '@/lib/precheck/memo'
 import { ProcedureDrugs } from '../ProcedureDrugs'
 import { FIXED_MAX, fixedOf, REGIONS } from './constants'
-import { ErrorList, errorOf, errorsUnder, Group, withRule, withTpl, type TabProps } from './fields'
+import { CheckField, ErrorList, errorOf, errorsUnder, Group, withRule, withTpl, type TabProps } from './fields'
 import { DefaultedField, withTplOrDefault } from './ReasonTab'
 import { TemplateField } from './TemplateField'
 
 // '시술별 문구와 약' 묶음(memo-settings AC-3007.3, 시안 #proc): 시술 문구 11칸·시술 이름별 문구(byProc)·부위별 문구(byRegion 12칸)·고정 멘트(fixedPhrases, 30개까지)·시술별 약.
 // 틀 글 칸은 모두 TemplateField다. 고정 멘트를 고치면 draft가 바뀌어 모든 칸의 '자동 채움 넣기' 단추가 바로 바뀐다.
-// 'Central 시술 문구' 바로 아래에 숨어 있던 'Central 시술 처방코드'(mainCentralCodes, clinic-profile AC-6613.2). 엔진이 읽지 않는 lidoCodes와 청구메모 설정 HTML · JSON으로 고치는 mainPeripheralCodes · joinSameFrame(memo-periph)은 꺼내지 않는다.
+// 'Central 시술 문구' 바로 아래에 숨어 있던 'Central 시술 처방코드'(mainCentralCodes, clinic-profile AC-6613.2). 엔진이 읽지 않는 lidoCodes는 꺼내지 않는다. 'Peripheral 시술 문구' 아래에는 말초 처방코드 · 같은 틀 시술 한 문장으로(memo-periph REQ-16303).
 // '건초내주사' 바로 아래에 '건초내주사로 알아볼 차트 말'(TPL.tsWords, claim-learn AC-9308.4). 비우면 칸을 지워 엔진이 지금 말(TS_WORDS_FALLBACK, 흐린 글)을 쓴다
 
 type Key = keyof PhraseTemplates
@@ -188,6 +188,32 @@ export function ProcTab({ draft, errors, onChange }: TabProps) {
                     placeholder={TS_WORDS_FALLBACK}
                     error={errorOf(errors, 'TPL.tsWords')}
                     onChange={(value) => onChange(withTplOrDefault(draft, 'tsWords', value))}
+                  />
+                </div>
+              )
+            }
+            if (key === 'mainPeripheral') {
+              return (
+                <div key={key} className="flex flex-col gap-3">
+                  {text}
+                  <DefaultedField
+                    label="Peripheral 시술 처방코드"
+                    help="쉼표로 나눠 적어요. 비워 두면 Central이 아닌 시술은 모두 Peripheral 문구를 써요. 적으면 적은 코드만 Peripheral, 나머지는 기본 시술 문구를 써요."
+                    value={String(draft.TPL.mainPeripheralCodes ?? '')}
+                    placeholder="비워 두면 Central이 아닌 시술 모두"
+                    error={errorOf(errors, 'TPL.mainPeripheralCodes')}
+                    onChange={(value) => onChange(withTplOrDefault(draft, 'mainPeripheralCodes', value))}
+                  />
+                  <CheckField
+                    label="같은 틀 시술 한 문장으로"
+                    help="켜면 같은 문구 틀을 쓰는 시술 여럿을 한 문장으로 묶어요. 끄면 시술마다 한 줄씩 나와요."
+                    checked={draft.TPL.joinSameFrame === true}
+                    error={errorOf(errors, 'TPL.joinSameFrame')}
+                    onChange={(on) => {
+                      const TPL = { ...draft.TPL, joinSameFrame: true }
+                      if (!on) delete (TPL as Partial<typeof TPL>).joinSameFrame
+                      onChange({ ...draft, TPL })
+                    }}
                   />
                 </div>
               )

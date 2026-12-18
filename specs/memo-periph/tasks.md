@@ -9,3 +9,11 @@
 - Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/types.ts, src/lib/precheck/memo/periphJoin.test.ts, src/components/settings/phrases/ProcTab.tsx
 - Tests: src/lib/precheck/memo/periphJoin.test.ts
 - TDD: required
+
+## TASK-2: 설정 화면 두 칸
+- REQ: REQ-16303
+- AC: AC-16303.1, AC-16303.2
+- Files: src/components/settings/phrases/ProcTab.tsx, src/components/settings/phrases/ProcTab.test.tsx, docs/mockups/memo-periph/**
+- Tests: src/components/settings/phrases/ProcTab.test.tsx
+- TDD: required
+- 메모: 기존 AC-6613.2 시험의 'Peripheral 시술 처방코드 칸은 없다' 기대는 이 명세(사용자 요청)로 바뀌어 지운다

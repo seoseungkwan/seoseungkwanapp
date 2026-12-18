@@ -10,5 +10,7 @@
 2. `phrases.ts`: `TPL_KEYS`에 `joinSameFrame`, 값은 참거짓만('같은 틀 묶기 설정을 확인해 주세요.'), 이름표 '같은 틀 시술 한 문장으로', 바뀜 값 켬/끔
 3. `engine.ts`: `inCodes(set, p, qmap)`로 Central 판정을 나누고 `mainTpl`에 말초 목록, `compose`에 묶기
 
+4. `ProcTab.tsx`: 'Peripheral 시술 문구' 다음에 `DefaultedField` 'Peripheral 시술 처방코드'(도움말 '쉼표로 나눠 적어요. 비워 두면 Central이 아닌 시술은 모두 Peripheral 문구를 써요. 적으면 적은 코드만 Peripheral, 나머지는 기본 시술 문구를 써요.', 흐린 글 '비워 두면 Central이 아닌 시술 모두')와 `CheckField` '같은 틀 시술 한 문장으로'
+
 ## 기본값
-- 웹앱 설정 화면은 두 칸을 보이지 않는다(ProcTab 주석의 '엔진이 읽지 않는 mainPeripheralCodes'는 고친다)
+- 시안의 끔 · 켬 보기 상자는 화면에 두지 않는다(메모 시험 탭에서 본다)

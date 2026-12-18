@@ -1,11 +1,13 @@
 {
   "status": "approved",
   "feature": "memo-periph",
-  "approved_at": "2026-12-18T08:24:20Z",
+  "approved_at": "2026-12-18T08:34:47Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "06d21233ad2c3a780cb08edc9f3b0df6efb83514d065267cde123167374626fe",
+  "spec_sha256": "eadbbac92951acfdda1ea2774cb15210f2888938c8f796c0d03dbf7443a1858f",
   "scope": [
+    "docs/mockups/memo-periph/**",
+    "src/components/settings/phrases/ProcTab.test.tsx",
     "src/components/settings/phrases/ProcTab.tsx",
     "src/lib/precheck/memo/engine.ts",
     "src/lib/precheck/memo/periphJoin.test.ts",

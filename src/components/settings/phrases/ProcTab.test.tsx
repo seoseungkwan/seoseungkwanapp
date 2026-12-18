@@ -115,14 +115,13 @@ describe('AC-3007.3 시술별 문구와 약', () => {
 describe('AC-6613.2 Central 시술 처방코드', () => {
   const follows = (a: HTMLElement, b: HTMLElement) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
-  it("AC-6613.2: 'Central 시술 문구' 칸 바로 아래에 'Central 시술 처방코드' 칸이 있고, 엔진이 읽지 않는 리도카인·Peripheral 코드 칸은 없다", () => {
+  it("AC-6613.2: 'Central 시술 문구' 칸 바로 아래에 'Central 시술 처방코드' 칸이 있고, 엔진이 읽지 않는 리도카인 칸은 없다", () => {
     render(<Harness />)
     const codes = screen.getByLabelText('Central 시술 처방코드') as HTMLInputElement
     expect(codes.value).toBe('LA321, LA323, LA326, LA354, LA356, LA357, LA358, LA359')
     expect(follows(screen.getByLabelText('Central 시술 문구'), codes)).toBe(true)
     expect(follows(codes, screen.getByLabelText('Peripheral 시술 문구'))).toBe(true)
     expect(screen.queryByLabelText('리도카인(국소마취제) 처방코드')).toBeNull()
-    expect(screen.queryByLabelText('Peripheral 시술 처방코드')).toBeNull()
   })
 
   it('AC-6613.2: 고치면 TPL.mainCentralCodes에 들어가고, 비우면 칸을 지워 엔진 기본값이 흐린 글로 보인다', async () => {
@@ -175,5 +174,32 @@ describe('AC-9308.4 건초내주사로 알아볼 차트 말', () => {
     const words = screen.getByLabelText(LABEL)
     expect(words.getAttribute('aria-invalid')).toBe('true')
     expect(follows(words, screen.getByText('건초 말 오류'))).toBe(true)
+  })
+})
+
+describe('REQ-16303 Peripheral 시술 처방코드 · 같은 틀 시술 한 문장으로', () => {
+  const follows = (a: HTMLElement, b: HTMLElement) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+  it('AC-16303.1: Peripheral 시술 문구 바로 아래에 처방코드 칸과 한 문장 체크 · 안내가 있고, 비우면 칸을 지운다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const codes = screen.getByLabelText('Peripheral 시술 처방코드') as HTMLInputElement
+    expect(follows(screen.getByLabelText('Peripheral 시술 문구'), codes)).toBe(true)
+    expect(screen.getByText('켜면 같은 문구 틀을 쓰는 시술 여럿을 한 문장으로 묶어요. 끄면 시술마다 한 줄씩 나와요.')).toBeTruthy()
+    await user.type(codes, 'LA247, LA272')
+    expect(latest.TPL.mainPeripheralCodes).toBe('LA247, LA272')
+    await user.clear(codes)
+    expect(Object.hasOwn(latest.TPL, 'mainPeripheralCodes')).toBe(false)
+  })
+
+  it('AC-16303.2: 켜면 joinSameFrame 참, 끄면 칸이 없어진다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const box = screen.getByLabelText('같은 틀 시술 한 문장으로') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    await user.click(box)
+    expect(latest.TPL.joinSameFrame).toBe(true)
+    await user.click(box)
+    expect(Object.hasOwn(latest.TPL, 'joinSameFrame')).toBe(false)
   })
 })
