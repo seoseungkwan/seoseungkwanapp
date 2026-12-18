@@ -11,6 +11,7 @@ import { DoctorPick } from './DoctorPick'
 import { monthsOfDoctor, NO_DOCTORS, type DoctorChoice } from './doctors'
 import { lateKnown } from './laterReads'
 import { MissAverage } from './MissAverage'
+import { NextDays } from './NextDays'
 import { avgWanted, type AvgSpan } from './planAverage'
 import { PlanCalendar } from './PlanCalendar'
 import {
@@ -59,6 +60,7 @@ const PANES = [
   ['names', '이름 명단'],
   ['calendar', '달력 · 견주기'],
   ['avg', '안 오심 평균'],
+  ['next', '다음 날짜 요일'],
 ] as const
 type Pane = (typeof PANES)[number][0]
 
@@ -143,8 +145,8 @@ export function PlanCountTool({
   const wanted = monthsOf(pick)
   // 이름 명단은 늦게 오셨는지 보려고 그 뒤 몇 달을 더 쓴다. 숫자가 먼저 나오게 맨 뒤에 붙인다
   const nameMonths = peopleMonths(spanA.from, spanA.to, today)
-  // 안 오심 평균은 그 칸을 열었을 때만 그 기간을 읽는다(spec fu-late AC-15803.5)
-  const avgOf = pane === 'avg' ? avgWanted(today, avgSpan) : []
+  // 안 오심 평균 · 다음 날짜 요일은 그 칸을 열었을 때만 그 기간을 읽는다(spec fu-late AC-15803.5 · fu-weekday AC-15902.5)
+  const avgOf = pane === 'avg' || pane === 'next' ? avgWanted(today, avgSpan) : []
   const asked = [...new Set([...wanted, ...nameMonths, ...avgOf])].join()
   const want = useRef(counts.want)
   useEffect(() => {
@@ -277,6 +279,7 @@ export function PlanCountTool({
       {pane === 'avg' && (
         <MissAverage months={months} today={today} span={avgSpan} onSpan={setAvgSpan} reading={reading} error={errorOf(avgOf)} retry={counts.retry} />
       )}
+      {pane === 'next' && <NextDays months={months} today={today} span={avgSpan} onSpan={setAvgSpan} reading={reading} error={errorOf(avgOf)} retry={counts.retry} />}
       <div hidden={pane !== 'calendar'} className={`mt-4 ${SCROLL}`}>
         <div className="grid min-w-220 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-8">
           <PlanCalendar pick={pick} today={today} months={months} onDay={(day) => setPick(openDay(pick, day, today))} onTurn={(month) => setPick(turnCal(pick, month))} />

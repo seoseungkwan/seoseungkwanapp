@@ -13,8 +13,10 @@ export const NO_DOCTORS: DoctorChoice = { options: [], value: undefined, onPick:
 const UNKNOWN: DoctorOption = { code: '', label: '원장님 모름', name: '–' }
 const isUnknown = ({ doctor }: { doctor?: string }) => doctor === ''
 /** 원장님마다의 수. 나눈 수가 없는 날은 모두 모르는 쪽이다 */
-function byOf({ by, visit, inject, therapy, came, missed, late }: DayExpect): Record<string, DoctorExpect> {
-  return by ?? (visit + inject + therapy > 0 ? { '': { visit, inject, therapy, came, missed, ...(late === undefined ? {} : { late }) } } : {})
+function byOf({ by, visit, inject, therapy, came, missed, late, next }: DayExpect): Record<string, DoctorExpect> {
+  if (by) return by
+  // 진료만 본 날도 다음 날짜 나눔(spec fu-weekday)을 싣는다
+  return visit + inject + therapy > 0 || (next?.seen ?? 0) > 0 ? { '': { visit, inject, therapy, came, missed, ...(late === undefined ? {} : { late }), ...(next ? { next } : {}) } } : {}
 }
 
 /** 단추 목록. 두 분이 안 되면 비어 있다. 지난 기록에만 있는 원장님은 뒤에 온다 */
