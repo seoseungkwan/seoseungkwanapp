@@ -20,11 +20,11 @@ const { world } = vi.hoisted(() => ({
   world: {
     boxes: [] as { takes: number; beats: number; answers: unknown[] }[],
     ready: async (): Promise<boolean> => true,
-    chat: async (): Promise<string> => '',
+    chat: async (shape?: string): Promise<string> => shape ?? '',
     fail: null as unknown,
     slow: null as Promise<void> | null,
     today: 0,
-    questions: [] as { id: string; text: string }[],
+    questions: [] as { id: string; text: string; context?: string[] }[],
   },
 }))
 
@@ -62,7 +62,7 @@ vi.mock('@/lib/mediai/ollama', () => ({
     embed: async () => {
       throw new Error('찾기 값 없이 글자로 찾는다')
     },
-    chat: () => world.chat(),
+    chat: (_messages, shape) => world.chat(shape),
   })),
 }))
 
@@ -163,6 +163,25 @@ describe('AC-13004.10: 켜기 파일이 정한 모델', () => {
     expect(statusOf(view)).not.toContain('저절로 이어져요')
     expect(ollama).not.toHaveBeenCalled()
     expect(world.boxes).toHaveLength(0)
+  })
+})
+
+describe('mediai-chat AC-13908.4: 켜기 파일의 AI 하나로 알아듣기 · 답하기를 모두 한다', () => {
+  it('AC-13908.4: 고른 모델 · 실행 방식의 AI 하나가 알아듣기와 답 만들기를 하고, 알아들은 말을 답과 함께 보낸다', async () => {
+    location.hash = '#model=clinic%2Fanswer%3Alatest&profile=quality'
+    const shapes: (string | undefined)[] = []
+    world.chat = async (shape) => {
+      shapes.push(shape)
+      return shape === 'understand' ? JSON.stringify({ tool: 'manual', question: '진단서 떼는 곳 어디', missing: null }) : reply
+    }
+    world.questions = [{ ...QUESTION, text: '진단서 어디', context: ['진단서 얼마예요'] }]
+    await open()
+    await pass(3_000)
+    expect(ollama).toHaveBeenCalledTimes(1)
+    expect(ollama).toHaveBeenCalledWith(undefined, { model: 'clinic/answer:latest', profile: 'quality' })
+    expect(shapes[0]).toBe('understand')
+    expect(shapes).toContain(undefined)
+    expect(world.boxes[0]!.answers).toEqual([expect.objectContaining({ kind: 'answer', heard: '진단서 떼는 곳 어디' })])
   })
 })
 
