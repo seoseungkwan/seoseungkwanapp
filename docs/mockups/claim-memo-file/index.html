@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>청구 탭 · 메모 설정 파일 올리기 시안</title>
+<!--
+  claim-memo-file 시안(2026-12-18). 청구 탭에서 메모 설정 JSON 파일을 올려 그 병원 청구메모 설정(병원 문구)을 바꾸고,
+  지금 설정을 파일로 받는다. 상태는 위 단추나 ?s=idle|preview|error|same|saved 로 고른다. 숫자 · 병원 이름은 지어낸 값이다.
+-->
+<style>
+:root {
+  --ink:#111827; --ink-2:#374151; --muted:#6B7280; --line:#E5E7EB; --line-strong:#D1D5DB;
+  --canvas:#F7F8FA; --surface:#FFFFFF; --accent:#2563EB; --accent-soft:#EAF1FE; --stage:#E9ECF1;
+  --ok:#047857; --ok-soft:#ECFDF5; --warn:#B45309; --warn-soft:#FEF3C7; --bad:#B91C1C; --bad-soft:#FEF2F2;
+  --font:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--stage); color:var(--ink); font-family:var(--font); word-break:keep-all; }
+button { font:inherit; cursor:pointer; }
+.page { padding:20px 16px 40px; display:grid; gap:16px; }
+.mock-head { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:12px; max-width:1440px; }
+.mock-head h1 { margin:0; font-size:20px; line-height:28px; font-weight:600; }
+.mock-head p { margin:4px 0 0; font-size:13px; line-height:20px; color:var(--ink-2); }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; background:var(--surface); padding:2px; }
+.seg button { border:0; background:none; height:32px; padding:0 14px; border-radius:4px; font-size:13px; font-weight:500; color:var(--ink-2); }
+.seg button[aria-pressed="true"] { background:var(--ink); color:var(--surface); }
+.frame-wrap { overflow-x:auto; }
+.frame { position:relative; width:1440px; min-height:860px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--canvas); }
+.top { height:64px; padding:0 24px; background:var(--surface); border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; }
+.brand { display:flex; align-items:center; gap:12px; font-size:19px; font-weight:600; }
+.brand .vr { width:1px; height:22px; background:var(--line); }
+.brand .hosp { font-size:16px; font-weight:500; }
+.viewing { height:28px; padding:0 10px; border-radius:6px; background:var(--warn-soft); color:var(--warn); font-size:13px; font-weight:600; display:flex; align-items:center; }
+.tabs { background:var(--surface); border-bottom:1px solid var(--line); display:flex; padding:0 4px; }
+.tab { position:relative; height:50px; padding:0 20px; display:flex; align-items:center; font-size:15px; font-weight:500; color:var(--ink-2); }
+.tab.on { color:var(--accent); font-weight:700; }
+.tab.on::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:3px; border-radius:2px 2px 0 0; background:var(--accent); }
+.main { padding:24px; display:flex; flex-direction:column; gap:16px; }
+.flow-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.flow { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); }
+.flow b { color:var(--ink); font-weight:600; }
+.flow .dot { width:4px; height:4px; border-radius:2px; background:var(--line-strong); }
+.file-row { display:flex; align-items:center; gap:8px; }
+.file-row .lab { font-size:13px; color:var(--muted); margin-right:4px; }
+.btn { height:36px; padding:0 14px; border-radius:6px; border:1px solid var(--line-strong); background:var(--surface); font-size:14px; font-weight:500; color:var(--ink); }
+.btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.btn.ghost { border-color:transparent; color:var(--ink-2); }
+.panel { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:20px; }
+.panel h2 { margin:0 0 4px; font-size:17px; font-weight:600; }
+.help { font-size:13px; line-height:20px; color:var(--muted); margin:0; }
+.dates { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; margin-top:14px; }
+.date { height:64px; border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:13px; color:var(--ink-2); }
+.date b { display:block; font-size:15px; color:var(--ink); }
+.band { display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:6px; font-size:14px; }
+.band.ok { background:var(--ok-soft); color:var(--ink); }
+.band.ok b { color:var(--ok); }
+.band .sub { color:var(--ink-2); font-size:13px; }
+.result { display:grid; gap:8px; margin-top:12px; }
+.memo-row { display:grid; grid-template-columns:120px 1fr 160px; gap:12px; align-items:start; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.memo-row pre { margin:0; font-family:var(--font); white-space:pre-wrap; }
+.memo-row .st { font-size:13px; color:var(--muted); }
+.shade { position:absolute; inset:0; background:rgb(17 24 39 / 40%); display:flex; align-items:flex-start; justify-content:center; padding-top:96px; }
+.dialog { width:760px; background:var(--surface); border-radius:10px; box-shadow:0 10px 30px rgb(17 24 39 / 25%); display:flex; flex-direction:column; max-height:720px; }
+.dialog header { padding:20px 24px 12px; border-bottom:1px solid var(--line); }
+.dialog h3 { margin:0; font-size:18px; font-weight:600; }
+.dialog .body { padding:16px 24px; overflow:auto; display:flex; flex-direction:column; gap:14px; }
+.dialog footer { padding:14px 24px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.facts { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font-size:14px; }
+.facts dt { color:var(--muted); }
+.facts dd { margin:0; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+th { text-align:left; font-weight:500; color:var(--muted); height:36px; border-bottom:1px solid var(--line); padding:0 8px; }
+td { border-bottom:1px solid var(--line); padding:8px; vertical-align:top; }
+td code, td .v { font-family:var(--font); white-space:pre-wrap; }
+td.after { color:var(--ink); font-weight:600; }
+td.before { color:var(--ink-2); }
+.note { font-size:13px; line-height:20px; color:var(--ink-2); background:var(--canvas); border-radius:6px; padding:10px 12px; margin:0; }
+.note.warn { background:var(--warn-soft); }
+.errs { margin:0; padding:0; list-style:none; display:grid; gap:6px; }
+.errs li { background:var(--bad-soft); color:var(--bad); border-radius:6px; padding:8px 12px; font-size:14px; }
+.errs li span { color:var(--ink-2); }
+.hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="mock-head">
+    <div>
+      <h1>청구 탭 · 메모 설정 파일 올리기 (시안)</h1>
+      <p>메모 설정 파일(JSON)을 올리면 바뀌는 칸을 보여 주고, [저장하고 메모 다시 만들기]를 누르면 그 병원 청구메모 설정이 바뀝니다. 숫자 · 병원 이름은 지어낸 값이에요.</p>
+    </div>
+    <div class="seg" role="group" aria-label="상태">
+      <button data-s="idle">단추 자리</button>
+      <button data-s="preview">올린 뒤 확인</button>
+      <button data-s="error">파일이 틀림</button>
+      <button data-s="same">바뀌는 칸 없음</button>
+      <button data-s="saved">저장 뒤</button>
+    </div>
+  </div>
+
+  <div class="frame-wrap"><div class="frame">
+    <div class="top">
+      <div class="brand">엔메디 <span class="vr"></span> <span class="hosp">샘플정형외과의원</span></div>
+      <span class="viewing">관리자 보기 중</span>
+    </div>
+    <nav class="tabs">
+      <span class="tab">대시보드</span><span class="tab">통계</span><span class="tab on">청구</span><span class="tab">수납일지</span><span class="tab">예약</span><span class="tab">환자</span><span class="tab">설정</span>
+    </nav>
+
+    <div class="main">
+      <div class="flow-row">
+        <div class="flow"><b>날짜 고르기</b><span class="dot"></span>점검 결과<span class="dot"></span>메모 입력</div>
+        <div class="file-row">
+          <span class="lab">메모 설정 파일</span>
+          <button class="btn" id="open-btn">파일 올리기</button>
+          <button class="btn ghost">지금 설정 받기</button>
+        </div>
+      </div>
+
+      <div class="band ok hidden" id="saved-band" role="status">
+        <b>메모 설정을 바꿨어요</b>
+        <span class="sub">샘플정형외과의원 · 바뀐 칸 6개 · 불러온 청구를 새 설정으로 다시 점검했어요.</span>
+      </div>
+
+      <section class="panel" id="dates-panel">
+        <h2>날짜 고르기</h2>
+        <p class="help">점검할 진료일을 고르고 [자료 불러오기]를 누르세요.</p>
+        <div class="dates">
+          <div class="date"><b>12월 15일</b>월 · 84명</div><div class="date"><b>12월 16일</b>화 · 77명</div><div class="date"><b>12월 17일</b>수 · 81명</div><div class="date"><b>12월 18일</b>목 · 46명</div><div class="date"><b>12월 12일</b>금 · 90명</div><div class="date"><b>12월 13일</b>토 · 52명</div><div class="date"><b>12월 11일</b>목 · 79명</div>
+        </div>
+      </section>
+
+      <section class="panel hidden" id="memo-panel">
+        <h2>메모 입력</h2>
+        <p class="help">새 설정으로 다시 만든 메모예요.</p>
+        <div class="result">
+          <div class="memo-row"><span class="st">진료 1</span><pre>◈MBB L4/5 양측
+◈SNB</pre><span class="st">입력 전</span></div>
+          <div class="memo-row"><span class="st">진료 2</span><pre>◈우측 L5 PDNB, MBB L4/5/6 양측</pre><span class="st">입력 전</span></div>
+          <div class="memo-row"><span class="st">진료 3</span><pre>◈IA injection of - 우측 knee(트리암)</pre><span class="st">입력 전</span></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 올린 뒤 확인 -->
+    <div class="shade hidden" id="d-preview"><div class="dialog" role="dialog" aria-labelledby="t1">
+      <header><h3 id="t1">메모 설정 파일 확인</h3><p class="help">아래 칸이 바뀌어요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></header>
+      <div class="body">
+        <dl class="facts">
+          <dt>파일</dt><dd>샘플정형외과의원-청구메모설정-20261218-1730.json</dd>
+          <dt>파일에 적힌 병원</dt><dd>샘플정형외과의원 · 2026-12-18 17:30에 만듦</dd>
+          <dt>저장할 병원</dt><dd><b>샘플정형외과의원</b> (관리자 보기 중인 병원)</dd>
+        </dl>
+        <table>
+          <thead><tr><th style="width:30%">바뀌는 칸</th><th style="width:35%">지금</th><th>바뀐 뒤</th></tr></thead>
+          <tbody>
+            <tr><td>좌우 표기 모양</td><td class="before">Rt·Lt·both</td><td class="after">우측·좌측·양측</td></tr>
+            <tr><td>표기 바꾸기</td><td class="before"><span class="v">C-MBB &gt; MBB C</span></td><td class="after"><span class="v">C-MBB &gt; MBB C
+L4,5 &gt; L4/5
+L4,5,6 &gt; L4/5/6</span></td></tr>
+            <tr><td>처방코드 LA272 · 차트에 없을 때</td><td class="before">기본</td><td class="after">넣음</td></tr>
+            <tr><td>처방코드 ZZ101 (새 코드)</td><td class="before">없음</td><td class="after">트리암 · 약 · 스테로이드</td></tr>
+            <tr><td>IA·건초내주사 줄에 좌우 넣기</td><td class="before">끔</td><td class="after">켬</td></tr>
+            <tr><td>차트 줄임말</td><td class="before">없음</td><td class="after">엠비비 → MBB</td></tr>
+          </tbody>
+        </table>
+        <p class="note">학습 목록(학습한 메모 고침)은 파일에 상관없이 지금 것을 그대로 둬요. 파일로 바꾼 칸은 사람이 정한 칸이 되어, 메모 설정 저절로 맞추기가 덮어쓰지 않아요.</p>
+        <p class="note warn">되돌리려면 저장하기 전에 [지금 설정 받기]로 지금 설정을 파일로 받아 두세요. 그 파일을 다시 올리면 지금 모양으로 돌아가요.</p>
+      </div>
+      <footer>
+        <button class="btn ghost">지금 설정 받기</button>
+        <div style="display:flex;gap:8px"><button class="btn">취소</button><button class="btn primary">저장하고 메모 다시 만들기</button></div>
+      </footer>
+    </div></div>
+
+    <!-- 파일이 틀림 -->
+    <div class="shade hidden" id="d-error"><div class="dialog" role="dialog" aria-labelledby="t2">
+      <header><h3 id="t2">이 파일은 쓸 수 없어요</h3><p class="help">아래 칸을 고친 파일을 다시 올려 주세요. 지금 설정은 바뀌지 않았어요.</p></header>
+      <div class="body">
+        <dl class="facts"><dt>파일</dt><dd>다라정형외과의원-청구메모설정-20261218-1702.json</dd></dl>
+        <ul class="errs">
+          <li>좌우 표기 모양 <span>· 좌우 표기는 정해 둔 모양 가운데 하나여야 해요.</span></li>
+          <li>처방코드 LA35 8 <span>· 처방코드 형식 또는 중복을 확인해 주세요.</span></li>
+          <li>한 줄 문장 틀 <span>· {차트시술}처럼 정해 둔 빈칸 글자만 쓸 수 있어요.</span></li>
+        </ul>
+        <p class="note">메모 설정 파일은 '청구메모 설정 만들기' 파일에서 [JSON 파일 받기]로 받은 파일이나, 여기 [지금 설정 받기]로 받은 파일이에요.</p>
+      </div>
+      <footer><span></span><div style="display:flex;gap:8px"><button class="btn">닫기</button><button class="btn primary">다른 파일 고르기</button></div></footer>
+    </div></div>
+
+    <!-- 바뀌는 칸 없음 -->
+    <div class="shade hidden" id="d-same"><div class="dialog" role="dialog" aria-labelledby="t3">
+      <header><h3 id="t3">바뀌는 칸이 없어요</h3><p class="help">이 파일의 설정이 지금 샘플정형외과의원 설정과 같아요. 저장할 것이 없어요.</p></header>
+      <div class="body"><dl class="facts"><dt>파일</dt><dd>샘플정형외과의원-청구메모설정-20261218-1650.json</dd></dl></div>
+      <footer><span></span><button class="btn primary">닫기</button></footer>
+    </div></div>
+  </div></div>
+</div>
+<script>
+const states = ['idle', 'preview', 'error', 'same', 'saved']
+function show(s) {
+  if (!states.includes(s)) s = 'idle'
+  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === s)))
+  document.getElementById('d-preview').classList.toggle('hidden', s !== 'preview')
+  document.getElementById('d-error').classList.toggle('hidden', s !== 'error')
+  document.getElementById('d-same').classList.toggle('hidden', s !== 'same')
+  document.getElementById('saved-band').classList.toggle('hidden', s !== 'saved')
+  document.getElementById('memo-panel').classList.toggle('hidden', s !== 'saved')
+  document.getElementById('dates-panel').classList.toggle('hidden', s === 'saved')
+  history.replaceState(null, '', '?s=' + s)
+}
+document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => show(b.dataset.s)))
+document.getElementById('open-btn').addEventListener('click', () => show('preview'))
+show(new URLSearchParams(location.search).get('s') || 'idle')
+</script>
+</body>
+</html>

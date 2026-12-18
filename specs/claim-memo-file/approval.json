@@ -1,0 +1,18 @@
+{
+  "status": "approved",
+  "feature": "claim-memo-file",
+  "approved_at": "2026-12-18T08:00:54Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6eb805cdc6762e43b0a2ec48c4603ec5b15f5235cac54d20ba46d4ed01333b58",
+  "scope": [
+    "docs/mockups/claim-memo-file/**",
+    "src/components/claim/ClaimScreen.tsx",
+    "src/components/claim/memoFile/**",
+    "src/components/claim/memoFile/MemoFileBar.test.tsx",
+    "src/components/claim/memoFile/file.test.ts",
+    "src/components/claim/memoFile/file.ts",
+    "src/components/claim/setup/ClaimEntry.test.tsx",
+    "src/components/claim/setup/ClaimEntry.tsx"
+  ]
+}
