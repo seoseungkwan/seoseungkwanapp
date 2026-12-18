@@ -1,12 +1,13 @@
 {
   "status": "approved",
   "feature": "memo-periph",
-  "approved_at": "2026-12-18T08:34:47Z",
+  "approved_at": "2026-12-18T08:55:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "eadbbac92951acfdda1ea2774cb15210f2888938c8f796c0d03dbf7443a1858f",
+  "spec_sha256": "767b790ad7f5583cf1ba4b1c079333a7d7003501e64258da14b4aa4c99d2dda5",
   "scope": [
     "docs/mockups/memo-periph/**",
+    "src/components/settings/HospitalPhrases.tsx",
     "src/components/settings/phrases/ProcTab.test.tsx",
     "src/components/settings/phrases/ProcTab.tsx",
     "src/lib/precheck/memo/engine.ts",
