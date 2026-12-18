@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { isPlainAsk, ownPrice, priceAnswer, priceFallback } from './price'
+import { isPlainAsk, ownPrice, ownSubject, priceAnswer, priceFallback, pricedKinds } from './price'
 import { pricedOf } from './units'
 
 // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 (spec mediai design.md 5절, 2026-12-13 독감 주사 값 → 폐렴 주사 값 오류)
@@ -704,5 +704,60 @@ describe('AC-13003.7 isPlainAsk: AI 없이 코드만 믿어도 되는 짧은 질
     const book = [sec('요금', '백신: 독감, 1회 요금: 42,500원\n시간: 50분, 평일: 103,000원, 토요일: 116,000원')]
     for (const q of ['독감 주사 값?', '토욜 도수 50분 얼마임']) expect(isPlainAsk(q, book), q).toBe(true)
     for (const q of ['소견서 첨 떼는건데 얼마', '독감 예방접종 얼마에요? 지금 전화 와있어요']) expect(isPlainAsk(q, book), q).toBe(false)
+  })
+})
+
+// specs/mediai-chat AC-13905.2: 계산하기 전에 질문의 가격 줄을 센다. 메뉴얼은 scripts/mediai-accuracy.ts BOOK의 꼭지를 글자 그대로 옮겼다
+describe('mediai-chat AC-13905.2 pricedKinds · ownSubject', () => {
+  const papers = sec(
+    '진단서와 소견서 발급',
+    `진단서는 원장님 진료를 본 날에만 새로 발급한다. 진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다. 소견서는 1만 원이다. 진료확인서는 3천 원이고 진료 없이도 데스크에서 바로 발급한다.
+본인이 오면 신분증을 확인한다. 가족이 대신 오면 환자 신분증 사본, 온 사람 신분증, 가족관계증명서, 환자가 서명한 동의서를 모두 받는다. 가족이 아닌 사람이 오면 가족관계증명서 대신 위임장을 받는다. 하나라도 없으면 발급하지 않고 필요한 서류를 종이에 적어 드린다.
+회사에 낼 진단서는 쉬어야 하는 기간을 적어야 하는지 진료 전에 미리 묻고 접수 메모에 적는다. 발급한 뒤 글을 고쳐 달라고 하면 데스크에서 고치지 않고 원장님 진료를 다시 잡는다. 영문 진단서는 3일 걸리고 3만 원이다. 발급한 서류는 발급 대장에 이름, 서류 종류, 장수를 적고 받은 사람 서명을 받는다.`,
+  )
+  const copies = sec(
+    '진료기록 사본 발급',
+    '차트 사본은 본인, 배우자, 부모, 자녀에게만 준다. 본인은 신분증, 가족은 가족관계증명서와 환자 동의서를 가져와야 한다. 형제자매와 그 밖의 사람은 위임장과 동의서가 있어야 한다. 5장까지 장마다 1천 원, 6장부터 장마다 100원이다. 엑스레이 영상 CD는 1만 원이다.',
+  )
+  const prices = sec(
+    '비급여 가격표',
+    `항목: 도수치료 40분, 1회: 8만 원, 10회 묶음: 72만 원
+항목: 도수치료 60분, 1회: 12만 원, 10회 묶음: 108만 원
+항목: 체외충격파, 1회: 7만 원, 5회 묶음: 32만 원
+항목: 증식주사, 1회: 6만 원, 묶음: 없음
+항목: 영양수액 기본, 1회: 5만 원, 묶음: 없음
+항목: 영양수액 고함량, 1회: 9만 원, 5회 묶음: 40만 원
+항목: 신경차단술 초음파 유도료, 1회: 4만 원, 묶음: 없음
+항목: 콜라겐 주사, 1회: 15만 원, 묶음: 없음
+항목: 관절 연골주사(건강보험 안 될 때), 1회: 8만 원, 3회 묶음: 22만 원
+항목: 운동치료 30분, 1회: 5만 원, 10회 묶음: 45만 원
+묶음은 산 날부터 6개월까지 쓴다. 가족끼리 나눠 쓸 수 없다.`,
+  )
+  const book = [papers, copies, prices]
+  const ROW40 = '항목: 도수치료 40분, 1회: 8만 원, 10회 묶음: 72만 원'
+  const ROW60 = '항목: 도수치료 60분, 1회: 12만 원, 10회 묶음: 108만 원'
+
+  it('AC-13905.2: 물은 항목의 서로 다른 가격 줄을 센다(도수 2 · 도수 60분 1 · 차트 사본 0)', () => {
+    expect(pricedKinds('도수 얼마야', book).lines).toEqual([ROW40, ROW60])
+    expect(pricedKinds('도수 60분 받으면 얼마', book).lines).toEqual([ROW60])
+    expect(pricedKinds('도수 60분 얼마야', book).lines).toEqual([ROW60])
+    // 지금 가격 코드는 이어지는 문장(5장까지 장마다 1천 원)의 주어를 앞 문장(형제자매와 그 밖의 사람은)으로 잡아 차트 사본 값이 없다
+    expect(pricedKinds('차트 사본 얼마', book)).toEqual({ units: [], lines: [] })
+  })
+
+  it('AC-13905.2: 한 문장의 두 금액(2만 · 1천)은 한 줄이다', () => {
+    const { units, lines } = pricedKinds('진단서 떼면 얼마', book)
+    expect(lines).toEqual(['진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다.'])
+    expect(units.map((u) => u.value)).toEqual(['진단서는 2만 원이고', '같은 진단서를 한 장 더 뽑으면 1천 원이다.'])
+  })
+
+  it('AC-13905.2: 개수가 든 질문은 개수가 셈이 달라 줄이 없다(그래서 계산은 개수를 뺀 질문으로 센다)', () => {
+    expect(pricedKinds('진단서 3장 떼면 얼마', book).lines).toEqual([])
+    expect(pricedKinds('도수 60분 3번이면 얼마야', book).lines).toEqual([])
+  })
+
+  it('AC-13905.2: ownSubject는 제 주어(…은 · …는)가 있는 문장이다', () => {
+    for (const line of ['엑스레이 영상 CD는 1만 원이다.', '차트 사본은 본인, 배우자, 부모, 자녀에게만 준다.', '영상 CD는 따로 신청한다.']) expect(ownSubject(line), line).toBe(true)
+    for (const line of ['5장까지 장마다 1천 원, 6장부터 장마다 100원이다.', '엑스레이 영상 CD가 1만 원이다.', '장마다 1천 원이다.', '받을 경우는 따로 적는다.']) expect(ownSubject(line), line).toBe(false)
   })
 })

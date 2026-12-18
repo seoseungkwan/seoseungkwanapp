@@ -104,6 +104,8 @@ export const takenOut = (question: string, unit: Priced, all: readonly Priced[])
   (unlike(question, unit.around) && !all.some((o) => o.section.id === unit.section.id && withoutIn(question).some((w) => missing([w], o.own).length === 0)))
 /** 글에서 앞 마디가 말한 몸 이름. 이 마디가 스스로 몸을 말하거나 '도수치료는'처럼 새로 말을 꺼내지 않았을 때만 */
 const STARTS = /(?<!것|거|경우|때)(?:은|는)(?:\s|$)/
+/** 제 주어(…은 · …는)가 있는 문장인가 (specs/mediai-chat AC-13905.2 ④) */
+export const ownSubject = (line: string): boolean => STARTS.test(line)
 export const bodiesOf = ({ own, before, around, row }: Priced): string[] => [bodiesIn(own), row || STARTS.test(own) ? [] : bodiesIn(before), bodiesIn(around)].find((b) => b.length > 0) ?? []
 
 /** 제목 · 표 이름 가운데 빌려 온 말이 든 토막 */
@@ -422,6 +424,19 @@ export function priceAnswer(question: string, sections: readonly IndexedSection[
   if (!asksPrice(question) || asksMore(question)) return null
   return tell(partsOf(question, sections), sections)
 }
+/**
+ * 질문의 가격 줄 (specs/mediai-chat design.md 5-3절). 물은 바로 그 항목의 자리(없으면 말이 더 붙은 자리)와 그 서로 다른 줄 · 문장.
+ * 줄이 둘 이상이면(도수치료 40분 · 60분) 계산하지 않고 어느 것인지 되묻는다
+ */
+/** 물은 항목 바로 그 자리로 읽은 가격 줄 · 마디만(exact). 묻지 않은 말이 더 붙은 자리(close, 영문 진단서)는 넣지 않는다 — 계산 검사(AC-13905.2 ④)가 쓴다 */
+export const pricedExact = (question: string, sections: readonly IndexedSection[]): Priced[] => find({ text: question }, sections).exact
+
+export function pricedKinds(question: string, sections: readonly IndexedSection[]): { units: Priced[]; lines: string[] } {
+  const { exact, close } = find({ text: question }, sections)
+  const units = exact.length > 0 ? exact : close
+  return { units, lines: unique(units.map((u) => u.quotes[0])) }
+}
+
 function tell(parts: readonly Part[], sections: readonly IndexedSection[]): Verdict | null {
   if (parts.length === 0) return null
   const found = parts.map((part) => find(part, sections))
