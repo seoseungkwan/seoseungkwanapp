@@ -1,0 +1,23 @@
+{
+  "status": "approved",
+  "feature": "fu-late",
+  "approved_at": "2026-12-18T00:19:40Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "ca0631bdaca1a9f590e5cee5424667842a6754e2749aa1c31bed3064be8bc9f9",
+  "scope": [
+    "docs/mockups/fu-late/**",
+    "src/components/patients/**",
+    "src/components/patients/late.test.tsx",
+    "src/components/patients/laterReads.ts",
+    "src/components/patients/planAverage.test.ts",
+    "src/components/patients/usePatientsWorker.test.ts",
+    "src/lib/demo/**",
+    "src/lib/patients/expect.ts",
+    "src/lib/patients/expectLate.test.ts",
+    "src/lib/patients/expectPeople.test.ts",
+    "src/types/patients.ts",
+    "src/workers/patients/**",
+    "src/workers/patients/late.test.ts"
+  ]
+}
