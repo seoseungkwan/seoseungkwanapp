@@ -44,6 +44,14 @@ describe('REQ-16405: 좌우 · 레벨 칸이 있는 틀도 한 문장으로', ()
     expect(memo(CHART, RX, frame(true))).toBe('요추부 압통과 하지 방사통으로 C-arm guide하에 L-MBB both 3,4,5, L-SNRB Rt 5 시행함')
   })
 
+  it('AC-16405.1: 문구의 앞뒤 고정 글만 한 번 쓰고, 칸에서 온 같은 글(부위 L)은 줄마다 남긴다', () => {
+    const out = memo('LBP\nMBB L 3,4,5 both\nSNRB L5 Rt', RX, (p) => {
+      p.TPL.byRegion = { lumbar: '요추 협착 방사통으로 인해 c-arm 가이드하에 {부위} {시술} {레벨} {영문방향} 시행함' }
+      p.TPL.joinSameFrame = true
+    })
+    expect(out).toBe('요추 협착 방사통으로 인해 c-arm 가이드하에 L MBB 3,4,5 both, L SNRB 5 Rt 시행함')
+  })
+
   it('AC-16405.1: 앞뒤에 같은 낱말이 없으면 묶지 않는다', () => {
     const out = memo(CHART, RX, (p) => {
       p.TPL.mainCentral = '{영문방향} {시술}'
