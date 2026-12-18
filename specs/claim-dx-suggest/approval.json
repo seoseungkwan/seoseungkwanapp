@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-dx-suggest",
-  "approved_at": "2026-12-18T05:28:59Z",
+  "approved_at": "2026-12-18T05:52:04Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6a297c3a607aecbfdb96a6083f04a63b45fcbdca050c840e484fc7b44e5e7e18",
+  "spec_sha256": "6d97a13911bc548aac4276d0b24b2432f1f8c80b7a450484982c78d56f02d5d6",
   "scope": [
     "src/components/claim/rows/**",
     "src/components/claim/rows/FindingRows.test.tsx",

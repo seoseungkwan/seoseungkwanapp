@@ -49,7 +49,7 @@ function DxPicks({ picks }: { picks: readonly DxPickRow[] }) {
       <p className="text-body font-semibold text-ink">
         넣을 상병 <span className="text-small font-normal text-ink-2">우리 의원이 이 처방에 많이 쓴 차례예요</span>
       </p>
-      <ul className="flex flex-col gap-1">
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {picks.map((pick) => (
           <li key={pick.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-surface px-3 py-2">
             <b className="min-w-16 font-semibold text-subtitle text-ink">{pick.code}</b>
@@ -192,7 +192,7 @@ function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: 
 
 export function FindingRows({ findings, titles, onHide, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; onHide?: HideRule; own?: OwnDxEdit }) {
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {findings.map((finding, index) => (
         // 같은 규칙이 같은 글로 두 번 걸릴 수 있어 차례를 함께 쓴다. 고른 진료가 바뀌면 부모가 key로 새로 그린다
         <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} onHide={onHide} own={own} />

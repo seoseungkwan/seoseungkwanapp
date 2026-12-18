@@ -6,7 +6,7 @@ import type { ClaimVisitView, DxLine, DxRow, VisitDxView } from '@/types/prechec
 import { dayLabel } from '../dateList'
 import { FindingRows, type OwnDxEdit } from './FindingRows'
 
-// 환자 자세히(AC-013.3, 목업 화면 3 오른쪽 칸): 이름 → 처방·상병 → 점검 경고 → 추천 상병·상병 확인. 줄은 props로만 받는다.
+// 환자 자세히(AC-013.3, 목업 화면 3 오른쪽 칸): 이름 → 처방·상병 → 추천 상병·상병 확인(claim-dx-suggest AC-16102.3, 덜 내리게) → 점검 경고. 줄은 props로만 받는다.
 // 아래에 메모 초안과 [메모 확인에서 고치기]가 있다(TASK-18). 메모를 만들지 않는 병원은 없다(AC-018.18)
 
 const DX_ROLE = (line: DxLine) => (line.m === true ? '주상병' : line.m === false ? '부상병' : line.m === 'x' ? '배제상병' : '상병')
@@ -14,18 +14,18 @@ const DX_ROLE = (line: DxLine) => (line.m === true ? '주상병' : line.m === fa
 /** 추천 상병 칸에 줄마다 보일 수(claim-dx-suggest AC-16101.5). 더 있으면 마지막 줄이 '외 N개'다 */
 const SHOWN = 8
 
-/** 추천 상병 칸: 줄마다 코드 · 이름. 없으면 줄표 */
+/** 필요한 상병: 코드 · 이름을 옆으로 이어 8개까지(좁은 칸에서 덜 내리게). 없으면 줄표 */
 function RecommendList({ list }: { list: readonly DxRow[] }) {
   if (!list.length) return <>—</>
   const rest = list.length - SHOWN
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul aria-label="필요한 상병" className="m-0 flex list-none flex-wrap gap-1 p-0">
       {list.slice(0, SHOWN).map((row) => (
-        <li key={row.dx}>
-          <b className="font-semibold">{row.dx}</b> {row.nm}
+        <li key={row.dx} className="rounded-control bg-canvas px-2 py-0.5">
+          <b className="font-semibold text-ink">{row.dx}</b> {row.nm}
         </li>
       ))}
-      {rest > 0 && <li className="text-muted">외 {rest}개</li>}
+      {rest > 0 && <li className="px-1 py-0.5 text-muted">외 {rest}개</li>}
     </ul>
   )
 }
@@ -61,46 +61,77 @@ function dxTableRows(dx: VisitDxView, now: readonly DxLine[]): DxTableRow[] {
   return rows
 }
 
-// 이 표는 패널 안쪽에 있어 양 끝 여백을 패널이 준다. 처방 이름이 길어(공백 없는 약 이름) ds.table의 줄바꿈 없는 칸이면 결과 칸이 밀려 안 보인다
-const dxHead = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
-const dxCell = 'border-b border-line px-2 py-2 first:pl-0 last:pr-0'
-const dxText = `${dxCell} break-all text-ink`
-const dxFixed = `${dxCell} whitespace-nowrap text-ink-2`
+const RESULT_CHIP: Record<Exclude<DxResult, null>, [string, string]> = {
+  missing: [ds.chip.negative, '상병 없음'],
+  ruledOut: [ds.chip.negative, '배제상병만'],
+  ruledHint: [ds.chip.warning, '배제상병만'],
+  ok: [ds.chip.positive, '맞음'],
+}
+function ResultChip({ result }: { result: Exclude<DxResult, null> }) {
+  const [chip, label] = RESULT_CHIP[result]
+  return <span className={`${chip} shrink-0 whitespace-nowrap`}>{label}</span>
+}
 
+/** 묶음 차례: 걸린 처방(상병 없음 · 배제상병만) → 추천에서 배제상병만 → 맞음 → 판단 안 함 */
+const ORDER: Record<`${DxResult}`, number> = { missing: 0, ruledOut: 0, ruledHint: 1, ok: 2, null: 3 }
+
+/**
+ * 추천 상병 묶음(claim-dx-suggest AC-16101.5). 오른쪽 칸이 좁아(화면의 2/5) 네 칸 표 대신 처방마다 묶음으로 보인다.
+ * 걸린 처방만 크게(왼쪽 선 · 지금 상병 · 필요한 상병), 맞음은 한 줄, 판단 안 함은 접어 둔다
+ */
 function DxTable({ visit }: { visit: ClaimVisitView }) {
   const rows = dxTableRows(visit.dx, visit.dxNow)
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => ORDER[`${a.row.result}`] - ORDER[`${b.row.result}`] || a.index - b.index)
+    .map(({ row }) => row)
   return (
     <>
-      <div className={ds.table.wrap}>
-        <table aria-label="추천 상병" className={ds.table.table}>
-          <thead>
-            <tr>
-              <th className={dxHead}>처방</th>
-              <th className={dxHead}>필요한 상병(추천)</th>
-              <th className={dxHead}>지금 상병</th>
-              <th className={dxHead}>결과</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.code} className={ds.table.row}>
-                <td className={dxText}>{row.name}</td>
-                <td className={dxText}>
+      <ul aria-label="추천 상병" className="m-0 flex list-none flex-col gap-2 p-0 text-body">
+        {rows.map((row) => {
+          if (row.result === 'ok')
+            return (
+              <li key={row.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-3.5">
+                <span className="min-w-0 break-all text-ink">{row.name}</span>
+                <ResultChip result="ok" />
+                <span className="text-ink-2">{row.now}</span>
+              </li>
+            )
+          if (row.result === null)
+            return (
+              <li key={row.code} className="pl-3.5">
+                {row.recommend.length ? (
+                  <details>
+                    <summary className="cursor-pointer">
+                      <span className="break-all text-ink">{row.name}</span>
+                      <span className="ml-2 text-small text-muted">추천 {row.recommend.length}개 보기</span>
+                    </summary>
+                    <div className="mt-1 text-ink-2">
+                      <RecommendList list={row.recommend} />
+                    </div>
+                  </details>
+                ) : (
+                  <span className="break-all text-ink">{row.name}</span>
+                )}
+              </li>
+            )
+          return (
+            <li key={row.code} className={`flex flex-col gap-1 border-l-2 pl-3 ${row.result === 'ruledHint' ? 'border-warning' : 'border-negative'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 break-all font-semibold text-ink">{row.name}</span>
+                <ResultChip result={row.result} />
+              </div>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                <dt className="whitespace-nowrap text-muted">지금 상병</dt>
+                <dd className="min-w-0 text-ink-2">{row.now}</dd>
+                <dt className="whitespace-nowrap text-muted">필요한 상병</dt>
+                <dd className="min-w-0 text-ink-2">
                   <RecommendList list={row.recommend} />
-                </td>
-                <td className={dxFixed}>{row.now}</td>
-                <td className={dxFixed}>
-                  {row.result === 'missing' && <span className={ds.chip.negative}>상병 없음</span>}
-                  {row.result === 'ruledOut' && <span className={ds.chip.negative}>배제상병만</span>}
-                  {row.result === 'ruledHint' && <span className={ds.chip.warning}>배제상병만</span>}
-                  {row.result === 'ok' && <span className={ds.chip.positive}>맞음</span>}
-                  {row.result === null && <span className="text-muted">—</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                </dd>
+              </dl>
+            </li>
+          )
+        })}
+      </ul>
       {rows.some((row) => row.record) && <p className="text-small text-ink-2">평소 기록과 달라요</p>}
       {rows.some((row) => row.own) && <p className="text-small text-ink-2">우리 의원이 정한 상병이 없어요. 환자에게 실제로 있는 상병일 때만 넣으세요.</p>}
       {rows.some((row) => row.result === 'ruledOut' || row.result === 'ruledHint') && (
@@ -165,6 +196,8 @@ export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo,
         <Fact name="처방">{visit.rx.length ? visit.rx.join(' · ') : '없음'}</Fact>
         <Fact name="상병">{dxNowText(visit.dxNow)}</Fact>
       </dl>
+      <h3 className="mt-1 text-body font-semibold text-ink">추천 상병 · 상병 확인</h3>
+      <DxSection visit={visit} hasDx={hasDx} />
       <h3 className="mt-1 text-body font-semibold text-ink">
         점검 경고 <span className="text-small font-normal text-muted">{visit.findings.length}개{hiddenCount > 0 && ` · 안 보는 경고 ${hiddenCount}개`}</span>
       </h3>
@@ -173,8 +206,6 @@ export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo,
       ) : (
         <p className="text-small text-muted">{hiddenCount ? '선택한 규칙에 해당하는 경고가 없어요.' : '걸린 규칙이 없어요.'}</p>
       )}
-      <h3 className="mt-1 text-body font-semibold text-ink">추천 상병 · 상병 확인</h3>
-      <DxSection visit={visit} hasDx={hasDx} />
       {visit.memo && (
         <>
           <h3 className="mt-1 text-body font-semibold text-ink">메모 초안</h3>

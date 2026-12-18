@@ -19,7 +19,7 @@
 
 ## 화면
 - `components/claim/rows/FindingRows.tsx`: 글씨 크기(AC-16102.2), `DxPicks` 칸(AC-16101.3 · .4). 복사는 청구 화면 한 곳 `components/claim/memo/copyMemo.ts`의 `copyText`(AC-3107.3)
-- `components/claim/rows/VisitDetail.tsx`: 환자 이름 크기, 추천 상병 표의 '필요한 상병(추천)' 칸을 8줄까지 펼침(AC-16101.5)
+- `components/claim/rows/VisitDetail.tsx`: 환자 이름 크기. '추천 상병 · 상병 확인'을 '점검 경고' 위로(AC-16102.3). 오른쪽 칸이 좁아(화면의 2/5) 표 대신 처방 묶음 `<ul aria-label="추천 상병">`: 걸린 처방은 왼쪽 선(상병 없음 · 배제상병만 빨강, 추천에서 배제상병만 노랑) + 이름 · 칩 · 지금 상병 · 필요한 상병 칩 8개, 맞음 · 판단 안 함은 한 줄(판단 안 함은 `<details>` [추천 N개 보기])(AC-16101.5)
 
 ## 검증
 - 계산: `dx/suggest.test.ts`, `needFindings.test.ts`, `ownDx.test.ts`
