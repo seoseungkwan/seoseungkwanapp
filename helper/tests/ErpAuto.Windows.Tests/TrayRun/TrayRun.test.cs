@@ -670,4 +670,31 @@ public class TrayRunTests
         Assert.Equal(0, person.Agent.Cancels);
         Assert.Equal(DayStatus.Done, person.Day(Today)!.S);
     }
+
+    // ---- 명세 고침 7 ----
+
+    [Fact]
+    public void AC_17013_4_fill_now_overwrites_confirmed_days_while_auto_and_range_skip_them()
+    {
+        var rig = new Rig();
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Handle(UiCommand.Of(UiCommandKind.FillNow));
+        Assert.False(rig.Erp.Opens[0].options.SkipConfirmed);
+        rig.Engine.Handle(new UiCommand { Kind = UiCommandKind.FillRange, Day = "2026-12-17", End = "2026-12-17" });
+        Assert.True(rig.Erp.Opens[1].options.SkipConfirmed);
+    }
+
+    [Fact]
+    public void AC_17002_6_a_range_day_done_also_opens_the_turn_on_gate()
+    {
+        var rig = new Rig();
+        rig.Store.Settings.Auto.On = false;
+        rig.Store.State.FirstNowDone = false;
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Handle(new UiCommand { Kind = UiCommandKind.FillRange, Day = "2026-12-18", End = "2026-12-18" });
+        Assert.Equal(RunHow.Range, rig.Day("2026-12-18")!.How);
+        Assert.True(rig.Store.State.FirstNowDone);
+        Assert.True(rig.Last!.CanTurnOn);
+    }
 }

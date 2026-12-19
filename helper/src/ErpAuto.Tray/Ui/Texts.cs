@@ -296,10 +296,18 @@ public static class Texts
     private const string StopInFill = "ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.";
     private const string PersonHelp = "직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요.";
 
+    /// <summary>남은 분(AC-17016.2): 받기 단계면 (받을 수 − 다 받은 수) × 30초 + 1분을 분으로 올림, 셈 · ERP 단계면 1분</summary>
+    public static int MinutesLeft(RunView run)
+    {
+        if (run.Step != RunStep.Export) return 1;
+        var left = Math.Max(0, run.ReportsTotal - run.ReportsDone);
+        return (left * 30 + 60 + 59) / 60;
+    }
+
     public static string RunHelp(RunView run)
     {
         if (run.StopAsked && run.Step == RunStep.Fill) return StopInFill;
-        var n = Math.Max(1, run.MinutesLeft);
+        var n = MinutesLeft(run);
         return run.ByPerson
             ? $"{PersonHelp} 약 {n}분 남음."
             : $"마우스와 키보드를 만지지 마세요. 만지면 잠깐 멈췄다가 이어서 해요. 약 {n}분 남음.";

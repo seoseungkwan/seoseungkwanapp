@@ -523,7 +523,7 @@ public sealed class RunEngine
                 {
                     runView.Step = RunStep.Fill;
                     Publish();
-                    var opened = p.Erp.Open(jobJson.ToJsonString(), new FillOptions { Auto = true, SkipConfirmed = true });
+                    var opened = p.Erp.Open(jobJson.ToJsonString(), new FillOptions { Auto = true, SkipConfirmed = job.How != RunHow.Now });
                     if (opened != null)
                     {
                         outcome = DayOutcome.Fail(opened == ErpErrors.Busy ? AutoErrors.Busy : AutoErrors.ErpStopped);
@@ -573,7 +573,7 @@ public sealed class RunEngine
         var tries = Math.Min(RetryRule.MaxTries, (old?.Tries ?? 0) + 1);
         st.Days[job.Day] = new DayState { S = o.Status, Tries = tries, Cells = o.Cells, Code = o.Code, How = job.How };
         var good = o.Status == DayStatus.Done || o.Status == DayStatus.Zero || o.Status == DayStatus.Skipped;
-        if (job.How == RunHow.Now && good) st.FirstNowDone = true;
+        if ((job.How == RunHow.Now || job.How == RunHow.Range) && good) st.FirstNowDone = true;
         p.Store.WriteState(st, today);
         pending.Remove(job.Day);
         if (o.Held) Hold(job.Day, today);

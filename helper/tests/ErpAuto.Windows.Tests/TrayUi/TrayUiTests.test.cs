@@ -433,4 +433,18 @@ public class TrayUiTests
         var views = typeof(TrayView).Assembly.GetTypes().Where(t => t.IsClass && !t.IsAbstract && typeof(ITrayView).IsAssignableFrom(t)).ToList();
         Assert.Single(views);
     }
+
+    [Fact]
+    public void AC_17016_2_minutes_left_counts_the_reports_still_to_get()
+    {
+        var run = new RunView { Day = "2026-12-19", Step = RunStep.Export, ReportsDone = 0, ReportsTotal = 6 };
+        Assert.EndsWith("약 4분 남음.", Texts.RunHelp(run));
+        run.ReportsDone = 5;
+        Assert.EndsWith("약 2분 남음.", Texts.RunHelp(run));
+        run.ReportsDone = 6;
+        Assert.EndsWith("약 1분 남음.", Texts.RunHelp(run));
+        run.Step = RunStep.Fill;
+        run.ReportsDone = 0;
+        Assert.EndsWith("약 1분 남음.", Texts.RunHelp(run));
+    }
 }
