@@ -110,7 +110,7 @@
 
 ## TASK-14: 기간 채우기 (1판, 2026-12-19)
 - Phase: 2
-- AC: AC-17023.1, AC-17023.2, AC-17023.3, AC-17023.4, AC-17023.5, AC-17023.6, AC-17014.2, AC-17009.3
+- AC: AC-17023.1, AC-17023.2, AC-17023.3, AC-17023.4, AC-17023.5, AC-17023.6, AC-17014.2, AC-17009.3, AC-17002.6, AC-17013.4, AC-17016.2
 - REQ: REQ-17023, REQ-17014
 - Files: helper/src/ErpAuto.Core/Contracts/State.cs, helper/src/ErpAuto.Core/Contracts/Tray.cs, helper/src/ErpAuto.Core/Contracts/LogLine.cs, helper/src/ErpAuto.Core/Schedule/ScheduleRules.cs, helper/tests/erp-auto-core.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Windows.Tests/TrayRun/**, helper/tests/ErpAuto.Windows.Tests/TrayUi/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, docs/mockups/erp-auto/**
 - Tests: helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
