@@ -242,6 +242,8 @@ beforeAll(async () => {
   }
   await db.exec(MIGRATION)
   await db.exec(MIGRATION)
+  // 그 뒤 자르기 도우미를 고친 파일(신환 재방문 요일 칸, fresh-weekday AC-16603.1) — 운영과 같은 함수로 견준다
+  await db.exec(read('./migrations/20261219100000_compare_cut_weekday.sql'))
   await db.exec('truncate auth.users cascade')
   for (const name of NAMES) await seedClinic(name)
   await db.query('insert into public.admins (user_id) values ($1)', [ADMIN])

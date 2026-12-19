@@ -8,13 +8,13 @@
 1. `src/lib/analytics/board/retention.ts` [환자 자료 구역]: `ByWeekday = { all: Record<string, FreshCounts>; byDoc: Record<string, Record<string, FreshCounts>> }`(열쇠 '1' 월 ~ '7' 일, `weekdayOf`). `RetentionTotals.freshWd?: { cur: ByWeekday; prev: ByWeekday | null }`. `freshWdOf(mem, range)`는 `freshOf`와 같은 무리(`finishedNewcomers`)와 같은 칸 셈(`countFresh`로 함께 씀), 원장님은 첫날 `dayAt(...).doc`
 2. `src/lib/payload/board/retention.ts`: 옛 열쇠 11개 그대로이거나 + `freshWd`(cur · prev, 요일 열쇠 `/^[1-7]$/`, 원장님 열쇠 `isDocKey`)
 3. `src/lib/analytics/board/rebase.ts`: `now.freshWd`가 있으면 `{ cur: now.freshWd.cur, prev: base?.freshWd?.cur ?? null }`, 없으면 열쇠를 만들지 않는다(모양 검사가 열쇠 수를 본다)
-4. `src/components/stats/board/pairViz.ts`: 28만(첫 탭 = 탭 없는 그림) 한쪽만 탭이면 탭 없는 쪽 그림을 첫 탭으로 보고 짝짓는다. 다른 탭 카드(39 등)는 탭이 하나로 줄면 첫 탭이 아니라서 넣지 않는다
-5. `supabase/migrations/20261219100000_compare_cut_weekday.sql`: `compare_board_cut`을 다시 만든다(이름 · 인자 · 권한 그대로). 기간 조각은 `freshWd.cur.byDoc` · `freshWd.prev.byDoc`을 `{}`로(없는 칸은 만들지 않음), 달 조각은 `freshWd`를 뺀다. `supabase/compareAll.rls.test.ts`는 compare_all.sql 뒤에 이 파일을 넣고 §4-3 기대 값에 같은 규칙을 더한다
+4. `src/components/stats/board/pairViz.ts`: 28만(첫 탭 = 탭 없는 그림) 한쪽만 탭이면 탭 없는 쪽 그림을 첫 탭으로 보고 짝짓는다. 다른 탭 카드(39 등)는 탭이 하나로 줄면 첫 탭이 아니라서 넣지 않는다. 이름 맞추기(`matchNames`)는 모든 이름이 '월요일' ~ '일요일'이어도 월 → 일로 줄 세운다(짧은 '월' ~ '일' 규칙과 날짜 거르기 `datedOnly`는 그대로)
+5. `supabase/migrations/20261219100000_compare_cut_weekday.sql`: `compare_board_cut`을 다시 만든다(이름 · 인자 · 권한 그대로). 기간 조각은 `freshWd.cur.byDoc` · `freshWd.prev.byDoc`을 `{}`로(없는 칸은 만들지 않음), 달 조각은 `freshWd`를 뺀다. `supabase/compareAll.rls.test.ts`와 `supabase/compareAllCut.rls.test.ts`는 compare_all.sql 뒤에 이 파일을 넣고, 앞 것은 §4-3 기대 값에 같은 규칙을 더한다
 6. `src/components/stats/board/models/retention.ts`: c28 그림 = 처방 '전체'이고 요일 막대가 있으면 `{ kind: 'tabs', tabs: [{ name: '며칠 안에', viz: 지금 막대 }, { name: '처음 온 요일별', viz: hbars, note }] }`, 아니면 지금 막대. 요일 막대는 `finishedPair(data, freshWd)`의 cur에서 원장님 거르기(`byDoc[docKey]`)를 따른다. 큰 숫자 · 글 · 표는 그대로
 
 ## 셈
 - 요일 칸이 있고 처방 '전체'면 탭은 늘 둘(두 쪽 모양이 같아야 견줄 때 짝이 맞는다). 줄이 없으면 빈 가로 막대 + 작은 글 `요일별로 셀 신환(첫 내원 뒤 30일 지남)이 아직 없어요`
-- 줄 = n > 0인 요일만, 월 → 일 차례. value = `rate(d30, n)`(소수 첫째 자리 버림), text = `{pctText(value)} · {n}명 중 {d30}명`
+- 줄 = n > 0인 요일만, 월 → 일 차례. 막대 기준은 100%(`max: 100`, 같은 파일의 다른 비율 막대와 같음). value = `rate(d30, n)`(소수 첫째 자리 버림), text = `{pctText(value)} · {n}명 중 {d30}명`
 - 최근 30일은 비교 기간 칸을 지금으로(28과 같은 `finishedPair`)
 
 ## 결정과 트레이드오프

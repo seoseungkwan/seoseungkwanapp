@@ -14,6 +14,8 @@ export type Span = 'day' | 'week' | 'month'
 export type PairView = { span: Span | undefined; name: string; nowName: string; now: DateRange; was: DateRange | null; total: number | null }
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일']
+/** 긴 요일 이름(28 [처음 온 요일별], fresh-weekday AC-16602.6) — 줄 세우기만, 날짜 거르기(datedOnly)는 짧은 이름만 */
+const LONG_WEEKDAYS = WEEKDAYS.map((day) => `${day}요일`)
 const WEEK = 7
 const DAILY_BARS: ItemId = 'c2'
 const DAILY_STACK: ItemId = 'c19'
@@ -38,7 +40,7 @@ function keysOf(labels: readonly string[]): string[] {
 
 const hourOf = (label: string): number => Number(/^(\d{1,2})시$/.exec(label)?.[1] ?? Number.NaN)
 
-/** 보는 쪽 차례 + 비교할 쪽에만 있는 이름(뒤). 모두 요일이면 월~일, 모두 'N시'면 이른 시각부터. 값은 각 쪽의 자리(없으면 null) */
+/** 보는 쪽 차례 + 비교할 쪽에만 있는 이름(뒤). 모두 요일('월' 또는 '월요일')이면 월~일, 모두 'N시'면 이른 시각부터. 값은 각 쪽의 자리(없으면 null) */
 export function matchNames(now: readonly string[], was: readonly string[]): NameSlot[] {
   const there = new Map(keysOf(was).map((key, i) => [key, i]))
   const slots = keysOf(now).map((key, i): NameSlot => {
@@ -49,7 +51,9 @@ export function matchNames(now: readonly string[], was: readonly string[]): Name
   for (const at of there.values()) slots.push({ label: was[at]!, now: null, was: at })
   const rank = slots.every((slot) => WEEKDAYS.includes(slot.label))
     ? (slot: NameSlot) => WEEKDAYS.indexOf(slot.label)
-    : slots.every((slot) => !Number.isNaN(hourOf(slot.label)))
+    : slots.every((slot) => LONG_WEEKDAYS.includes(slot.label))
+      ? (slot: NameSlot) => LONG_WEEKDAYS.indexOf(slot.label)
+      : slots.every((slot) => !Number.isNaN(hourOf(slot.label)))
       ? (slot: NameSlot) => hourOf(slot.label)
       : null
   return rank === null ? slots : slots.sort((a, b) => rank(a) - rank(b))

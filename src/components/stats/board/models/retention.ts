@@ -191,7 +191,7 @@ function weekdayTab(data: BoardData, ctx: BoardCtx, slice: RetentionSlice): { na
     const c = set[String(i + 1)]
     if (c === undefined || c.n === 0) return []
     const value = rate(c.d30, c.n) ?? 0
-    return [{ label, value, text: `${pctText(value)} · ${people(c.n)} 중 ${people(c.d30)}` }]
+    return [{ label, value, text: `${pctText(value)} · ${people(c.n)} 중 ${people(c.d30)}`, max: 100 }]
   })
   return { name: '처음 온 요일별', viz: { kind: 'hbars', rows }, note: rows.length === 0 ? WEEKDAY_NONE : WEEKDAY_NOTE }
 }

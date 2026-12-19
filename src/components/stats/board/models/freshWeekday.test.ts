@@ -54,6 +54,9 @@ describe('AC-16602.2 [처음 온 요일별]: 신환이 있던 요일만, 30일 �
       { label: '토요일', value: 0, text: '0.0% · 1명 중 0명' },
     ])
     expect(tabsOf(m.viz)[1]!.note).toBe(NOTE)
+    const week = tabsOf(m.viz)[1]!.viz
+    if (week.kind !== 'hbars') throw new Error('가로 막대가 아님')
+    expect(week.rows.map((row) => row.max)).toEqual([100, 100, 100, 100]) // 막대 기준은 100%
   })
 })
 
@@ -128,6 +131,22 @@ describe('AC-16602.6 견줄 때 28은 한쪽만 요일 칸이 있어도 [며칠 
     if (week.kind !== 'hbars') throw new Error('가로 막대가 아님')
     expect(week.pairNames).toEqual(['10월', '11월'])
     expect(week.rows.map((row) => row.prev?.value)).toEqual(week.rows.map((row) => row.value))
+  })
+  it('AC-16602.6: 두 쪽 요일이 달라도 줄은 월 → 일 차례(한쪽에만 있는 요일도 제자리)', () => {
+    const row = (label: string, value: number) => ({ label, value, text: `${value}%`, max: 100 })
+    const side = (rows: ReturnType<typeof row>[]): Viz => ({ kind: 'tabs', tabs: [{ name: '며칠 안에', viz: tabsOf(tabs)[0]!.viz }, { name: '처음 온 요일별', viz: { kind: 'hbars', rows } }] })
+    const now = side([row('월요일', 50), row('화요일', 40), row('목요일', 30), row('토요일', 20)])
+    const was = side([row('월요일', 10), row('수요일', 20), row('목요일', 30), row('일요일', 5)])
+    const week = tabsOf(pairViz('c28', now, was, VIEW))[1]!.viz
+    if (week.kind !== 'hbars') throw new Error('가로 막대가 아님')
+    expect(week.rows.map((r) => [r.label, r.prev?.value ?? null])).toEqual([
+      ['월요일', 10],
+      ['화요일', null],
+      ['수요일', 20],
+      ['목요일', 30],
+      ['토요일', null],
+      ['일요일', 5],
+    ])
   })
   it('AC-16602.6: 다른 탭 카드(39)는 한쪽만 탭이면 짝짓지 않는다(지금 그대로)', () => {
     const one: Viz = { kind: 'hbars', rows: [{ label: '도수', value: 50, text: '1/2건' }] }

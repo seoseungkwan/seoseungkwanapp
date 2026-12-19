@@ -20,6 +20,6 @@
 ## TASK-3: 의원 비교 조각
 - REQ: REQ-16603
 - AC: AC-16603.1
-- Files: supabase/migrations/20261219100000_compare_cut_weekday.sql, supabase/compareAll.rls.test.ts
+- Files: supabase/migrations/20261219100000_compare_cut_weekday.sql, supabase/compareAll.rls.test.ts, supabase/compareAllCut.rls.test.ts
 - Tests: supabase/compareAll.rls.test.ts
 - TDD: required
