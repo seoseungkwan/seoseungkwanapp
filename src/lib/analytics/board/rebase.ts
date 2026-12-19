@@ -158,6 +158,8 @@ function retentionOf(now: RetentionTotals | null, base: RetentionTotals | null):
     fates: { cur: now.fates.cur, prev: base?.fates.cur ?? null },
     keep: { cur: now.keep.cur, prev: base?.keep.cur ?? null },
     comeBack: { cur: now.comeBack.cur, prev: base?.comeBack.cur ?? null },
+    // 요일 칸(fresh-weekday AC-16601.3)은 지금 합계에 있을 때만 — 옛 합계에 열쇠를 만들면 모양 검사가 열쇠 수로 버린다
+    ...(now.freshWd === undefined ? {} : { freshWd: { cur: now.freshWd.cur, prev: base?.freshWd?.cur ?? null } }),
   }
 }
 

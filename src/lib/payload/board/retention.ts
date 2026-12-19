@@ -43,7 +43,11 @@ const keepCounts = shape({ n: count, kept: count })
 const keep = shape({ all: keepCounts, byDoc: record(keepCounts, isDocKey), byGrp: record(keepCounts) })
 const comeBack = shape({ n7: count, k7: count, n14: count, k14: count, n30: count, k30: count })
 
-const TOTALS = shape({
+const weekday = (name: string) => /^[1-7]$/.test(name)
+// 28 처음 온 요일별(fresh-weekday AC-16601.2): 요일 열쇠 '1' ~ '7', 원장님 열쇠 'd:' + 코드
+const byWeekday = shape({ all: record(fresh, weekday), byDoc: record(record(fresh, weekday), isDocKey) })
+
+const FIELDS = {
   fresh: curPrev(split(fresh)),
   again: curPrev(byRx(again)),
   gaps: byRx(gap),
@@ -55,8 +59,11 @@ const TOTALS = shape({
   lost: shape({ all: record(count), byDoc: record(record(count), isDocKey) }),
   keep: curPrev(keep),
   comeBack: curPrev(comeBack),
-})
+}
+// 옛 저장본(열쇠 11개) 또는 + freshWd
+const OLD_TOTALS = shape(FIELDS)
+const TOTALS = shape({ ...FIELDS, freshWd: curPrev(byWeekday) })
 
 export function checkRetentionTotals(value: unknown): value is RetentionTotals | null {
-  return value === null || TOTALS(value)
+  return value === null || TOTALS(value) || OLD_TOTALS(value)
 }

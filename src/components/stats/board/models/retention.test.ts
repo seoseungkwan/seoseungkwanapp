@@ -99,7 +99,10 @@ describe('AC-10013.1 28·29 신환 재방문: 지금 셈(revisitRates)과 같은
     const m = ok(model('c28', ALL, retentionBoard(Q30)))
     expect(m.num).toEqual({ value: rateOf(rates.d30.within, rates.d30.cohort), unit: '%', digits: 1 })
     expect(m.compare).toBe(`7·14·30일 모두 같은 신환 ${rates.d30.cohort}명(첫 내원 뒤 30일 지남)으로 셌어요`)
-    const viz = m.viz as Extract<Viz, { kind: 'bars' }>
+    // 요일 칸이 있는 합계면 그림은 카드 안 탭이고 첫 탭이 이 막대다(fresh-weekday AC-16602.1)
+    const shown = m.viz?.kind === 'tabs' ? m.viz.tabs[0]!.viz : m.viz
+    const viz = shown as Extract<Viz, { kind: 'bars' }>
+    expect(viz.kind).toBe('bars')
     expect(viz.labels).toEqual(['7일 안', '14일 안', '30일 안'])
     expect(viz.values[0]!).toBeLessThanOrEqual(viz.values[1]!)
     expect(viz.values[1]!).toBeLessThanOrEqual(viz.values[2]!)

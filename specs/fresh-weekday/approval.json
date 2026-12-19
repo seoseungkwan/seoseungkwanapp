@@ -1,0 +1,28 @@
+{
+  "status": "approved",
+  "feature": "fresh-weekday",
+  "approved_at": "2026-12-19T01:14:23Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "fe464db04e37fec35d76609d342c9615235b26af8cea8fd515aae731c65c80d9",
+  "scope": [
+    "src/components/admin/compare/stats/**/*.test.ts",
+    "src/components/mediai/**/*.test.ts",
+    "src/components/mediai/**/*.test.tsx",
+    "src/components/stats/board/**/*.test.ts",
+    "src/components/stats/board/**/*.test.tsx",
+    "src/components/stats/board/models/freshWeekday.test.ts",
+    "src/components/stats/board/models/retention.test.ts",
+    "src/components/stats/board/models/retention.ts",
+    "src/components/stats/board/pairViz.ts",
+    "src/lib/analytics/board/freshWeekday.test.ts",
+    "src/lib/analytics/board/rebase.test.ts",
+    "src/lib/analytics/board/rebase.ts",
+    "src/lib/analytics/board/retention.test.ts",
+    "src/lib/analytics/board/retention.ts",
+    "src/lib/payload/board/retention.test.ts",
+    "src/lib/payload/board/retention.ts",
+    "supabase/compareAll.rls.test.ts",
+    "supabase/migrations/20261219100000_compare_cut_weekday.sql"
+  ]
+}

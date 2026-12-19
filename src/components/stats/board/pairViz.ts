@@ -19,6 +19,8 @@ const DAILY_BARS: ItemId = 'c2'
 const DAILY_STACK: ItemId = 'c19'
 const HOUR_TABS: ItemId = 'c25'
 const HOUR_TAB = '시간별'
+/** 첫 탭이 탭 없는 그림과 같은 카드(28 [며칠 안에 · 처음 온 요일별], fresh-weekday AC-16602.6): 한쪽만 탭이면(요일 칸 없는 옛 저장본) 첫 탭끼리 짝짓는다 */
+const FIRST_TAB_PLAIN: ReadonlySet<ItemId> = new Set(['c28'])
 
 // ── 이름 맞추기 ───────────────────────────────────────────
 
@@ -185,6 +187,10 @@ export function pairViz(id: ItemId, now: Viz | null, was: Viz | null, view: Pair
   if (now === null) return null
   if (id === DAILY_BARS && now.kind === 'bars') return pairDailyBars(now, was?.kind === 'bars' ? was : null, view)
   if (id === DAILY_STACK && now.kind === 'stack') return pairVisits(now, was?.kind === 'stack' ? was : null, view)
+  if (FIRST_TAB_PLAIN.has(id) && was !== null) {
+    if (now.kind === 'tabs' && was.kind !== 'tabs') return pairViz(id, now, { kind: 'tabs', tabs: [{ name: now.tabs[0]?.name ?? '', viz: was }] }, view)
+    if (now.kind !== 'tabs' && was.kind === 'tabs') return pairViz(id, now, was.tabs[0]?.viz ?? null, view)
+  }
   if (now.kind === 'tabs') {
     const pairTab = (tab: (typeof now.tabs)[number]) => {
       const other = was?.kind === 'tabs' ? was.tabs.find((one) => one.name === tab.name) : undefined

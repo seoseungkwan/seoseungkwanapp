@@ -34,6 +34,8 @@ const CHAIN_NAMES = readdirSync(fileOf('./migrations/'))
 const PATH = fileOf(`./migrations/${FILE_NAME}`)
 // 파일이 아직 없으면 빈 글자로 돌아, 시험마다 '함수가 없다'로 실패한다(무엇이 빠졌는지 시험별로 보인다)
 const MIGRATION = existsSync(PATH) ? readFileSync(PATH, 'utf-8') : ''
+// 그 뒤 자르기 도우미를 고친 파일(신환 재방문 요일 칸, fresh-weekday AC-16603.1) — 이 파일 두 번 뒤에 넣는다
+const WEEKDAY_CUT = read('./migrations/20261219100000_compare_cut_weekday.sql')
 // 주석을 뺀 SQL 글자, 그리고 함수 몸통($$ … $$)까지 뺀 글자(맨 위 문장만 본다)
 const SQL = MIGRATION.split('\n')
   .map((line) => line.replace(/--.*$/, ''))
@@ -280,6 +282,12 @@ const VARIANTS: [string, BoardTotals][] = [
       t.ops!.stays = null
     }),
   ],
+  [
+    '요일 칸이 없는 옛 줄',
+    changed((t) => {
+      delete t.retention!.freshWd
+    }),
+  ],
   ['탭을 모두 세지 못함', { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }],
 ]
 
@@ -305,6 +313,8 @@ const PERIOD_CUT: { [T in BoardTotalsTab]: (tab: NonNullable<BoardTotals[T]>) =>
     fates: both(t.fates, (one) => ({ ...one, byRx: {} })),
     lost: { ...t.lost, byDoc: {} },
     keep: { cur: t.keep.cur, prev: t.keep.prev === null ? null : { ...t.keep.prev, byDoc: {}, byGrp: {} } },
+    // 요일 칸(fresh-weekday AC-16603.1): 원장님 나눔만 비운다. 옛 줄에는 만들지 않는다
+    ...(t.freshWd === undefined ? {} : { freshWd: both(t.freshWd, (one) => ({ ...one, byDoc: {} })) }),
   }),
   rx: (t) => ({ ...t, byDoc: {} }),
   people: (t) => ({ docs: t.docs, rx: {}, long: t.long, hours: { docs: t.hours.docs, rx: {} }, once: { all: t.once.all, rx: {} }, inj: t.inj, staff: [] }),
@@ -602,6 +612,7 @@ beforeAll(async () => {
   first = await shapeOf(db)
   await db.exec(MIGRATION)
   second = await shapeOf(db)
+  await db.exec(WEEKDAY_CUT)
   postCounts = await tableCounts()
 }, 300_000)
 
@@ -926,6 +937,26 @@ describe('AC-12502.3 조각 열둘이 모두 앱의 저장본 검사를 지남',
     }
     expect(await opsKeys(VARIANTS[2]![1])).toEqual(['appts', 'arrivals', 'prevAppts', 'prevArrivals'])
     expect(await opsKeys(FULL)).toEqual(['appts', 'arrivals', 'prevAppts', 'prevArrivals', 'prevStays', 'stays'])
+  })
+})
+
+describe('AC-16603.1 요일 칸: 기간 조각은 원장님 나눔만 비우고 달 조각은 뺀다', SLOW, () => {
+  it('AC-16603.1: 병원 전체 요일 칸은 그대로, 원장님 나눔은 빈 칸, 달 조각에는 없음, 옛 줄은 그대로 없음', async () => {
+    const retentionOf = async (totals: BoardTotals, key: string) => {
+      await operator()
+      await db.query(`update public.stats_snapshots set body = $2 where hospital_id = $1 and part = 'board'`, [HV, JSON.stringify({ v: 1, totals })])
+      await become(A)
+      return totalsOf((await snapshotRows([HV], key, 'board:retention'))[0]!).retention as Json
+    }
+    const wd = FULL.retention!.freshWd!
+    expect(Object.keys(wd.cur.all).length).toBeGreaterThan(0)
+    expect(Object.keys(wd.cur.byDoc).length).toBeGreaterThan(0)
+    expect((await retentionOf(FULL, 'q30d')).freshWd).toEqual({ cur: { all: wd.cur.all, byDoc: {} }, prev: wd.prev === null ? null : { all: wd.prev.all, byDoc: {} } })
+    expect(await retentionOf(FULL, 'months')).not.toHaveProperty('freshWd')
+    const old = changed((t) => {
+      delete t.retention!.freshWd
+    })
+    expect(await retentionOf(old, 'q30d')).not.toHaveProperty('freshWd')
   })
 })
 

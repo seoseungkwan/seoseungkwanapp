@@ -3,7 +3,7 @@ import type { ConsumptionRow, PatientIds } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
 import type { DropoffLine } from '@/types/stats'
 import { toConsumptionRows, toFirstVisits, toPatientDays, toStatsExtra } from '@/workers/stats/helperData'
-import { addDays, addMonths, compareYmd, diffDays, monthOf, monthRange } from '../dates'
+import { addDays, addMonths, compareYmd, diffDays, monthOf, monthRange, weekdayOf } from '../dates'
 import { seenDays } from '../doctorRx'
 import { codesByDay, dropoffLines } from '../dropoff'
 import { doctorLabel } from '../injWeek'
@@ -56,6 +56,8 @@ export type ComeBackCounts = { n7: number; k7: number; n14: number; k14: number;
 /** 처방 · 원장님 거르기 나눔. byRx 열쇠 = 묶음 열쇠 또는 'code:' 코드, byDoc 열쇠 = 'd:' 원장님 */
 export type Split<V> = { all: V; byRx: Record<string, V>; byDoc: Record<string, V>; byDocRx: Record<string, Record<string, V>> }
 export type ByRx<V> = { all: Record<string, V>; byDoc: Record<string, Record<string, V>> }
+/** 28 요일별(spec fresh-weekday REQ-16601): 열쇠 = 처음 온 요일 '1' 월 ~ '7' 일, byDoc = 첫날 접수 원장님 'd:' 열쇠 */
+export type ByWeekday = { all: Record<string, FreshCounts>; byDoc: Record<string, Record<string, FreshCounts>> }
 export type FateSet = { all: FateRow[]; byRx: Record<string, FateRow[]> }
 export type KeepSet = { all: KeepCounts; byDoc: Record<string, KeepCounts>; byGrp: Record<string, KeepCounts> }
 
@@ -71,6 +73,8 @@ export type RetentionTotals = {
   lost: { all: Record<string, number>; byDoc: Record<string, Record<string, number>> } // 열쇠 = 묶음 열쇠 또는 NO_GROUP
   keep: { cur: KeepSet; prev: KeepSet | null }
   comeBack: { cur: ComeBackCounts; prev: ComeBackCounts | null }
+  /** 28 처음 온 요일별(fresh-weekday). 옛 저장본에는 없다 */
+  freshWd?: { cur: ByWeekday; prev: ByWeekday | null }
 }
 
 // ── Worker 메모리 ─────────────────────────────────────────
@@ -202,21 +206,41 @@ function finishedNewcomers(mem: Mem, range: DateRange): { person: Person; first:
   })
 }
 
+const blankFresh = (): FreshCounts => ({ n: 0, d7: 0, d14: 0, d30: 0, later: 0 })
+/** 신환 한 명(다음 내원까지 gap일, 안 왔으면 null)을 칸에 더한다 */
+function countFresh(c: FreshCounts, gap: number | null) {
+  c.n++
+  if (gap === null) return
+  if (gap <= NEAR[0]) c.d7++
+  if (gap <= NEAR[1]) c.d14++
+  if (gap <= NEAR[2]) c.d30++
+  else c.later++
+}
+const gapAfter = (person: Person, first: string) => {
+  const next = nextAfter(person, first)
+  return next === undefined ? null : diffDays(first, next.d)
+}
+
 function freshOf(mem: Mem, range: DateRange): Split<FreshCounts> {
-  const { split, add } = splitter<FreshCounts>(() => ({ n: 0, d7: 0, d14: 0, d30: 0, later: 0 }))
+  const { split, add } = splitter<FreshCounts>(blankFresh)
   for (const { person, first } of finishedNewcomers(mem, range)) {
-    const next = nextAfter(person, first)
-    const gap = next === undefined ? null : diffDays(first, next.d)
-    add(dayAt(person, first), (c) => {
-      c.n++
-      if (gap === null) return
-      if (gap <= NEAR[0]) c.d7++
-      if (gap <= NEAR[1]) c.d14++
-      if (gap <= NEAR[2]) c.d30++
-      else c.later++
-    })
+    const gap = gapAfter(person, first)
+    add(dayAt(person, first), (c) => countFresh(c, gap))
   }
   return split
+}
+
+/** 28과 같은 무리 · 같은 칸을 처음 온 요일마다(fresh-weekday AC-16601.1) */
+function freshWdOf(mem: Mem, range: DateRange): ByWeekday {
+  const out: ByWeekday = { all: {}, byDoc: {} }
+  for (const { person, first } of finishedNewcomers(mem, range)) {
+    const gap = gapAfter(person, first)
+    const wd = String(weekdayOf(first))
+    countFresh(cell(out.all, wd, blankFresh), gap)
+    const doc = dayAt(person, first)?.doc ?? null
+    if (doc !== null) countFresh(cell(cell(out.byDoc, docKey(doc), () => ({})), wd, blankFresh), gap)
+  }
+  return out
 }
 
 // ── 30 같은 처방 재방문 ────────────────────────────────────
@@ -479,6 +503,7 @@ export function computeRetention(input: BoardComputeInput): RetentionTotals | nu
     lost: lostOf(mem, range),
     keep: { cur: keepOf(input, mem, range), prev: prev === null ? null : keepOf(input, mem, prev) },
     comeBack: { cur: comeBackOf(input, mem, range), prev: prev === null ? null : comeBackOf(input, mem, prev) },
+    freshWd: { cur: freshWdOf(mem, range), prev: prev === null ? null : freshWdOf(mem, prev) },
   }
 }
 

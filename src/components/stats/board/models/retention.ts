@@ -172,6 +172,30 @@ function revisitOf(data: BoardData, ctx: BoardCtx, slice: RetentionSlice): Revis
   return saved === null ? null : 'none'
 }
 
+const WEEKDAYS = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일']
+const WEEKDAY_NOTE = '그 요일에 처음 온 신환(첫 내원 뒤 30일 지남) 가운데 30일 안에 다시 온 비율이에요'
+const WEEKDAY_NONE = '요일별로 셀 신환(첫 내원 뒤 30일 지남)이 아직 없어요'
+
+/**
+ * 28 [처음 온 요일별] 탭(spec fresh-weekday REQ-16602): 처방 '전체'이고 요일 칸이 있을 때만. 원장님 거르기 · 최근 30일 무리는 28과 같다.
+ * 셀 신환이 없어도 탭은 둔다(견줄 때 두 쪽 모양이 같아야 짝이 맞는다, AC-16602.6)
+ */
+function weekdayTab(data: BoardData, ctx: BoardCtx, slice: RetentionSlice): { name: string; viz: Viz; note: string } | null {
+  const wd = slice.totals?.freshWd
+  if (ctx.rx.kind !== 'all' || wd === undefined) return null
+  const { cur } = finishedPair(data, wd)
+  if (cur === null) return null
+  const doc = docKeyOf(ctx)
+  const set = doc === null ? cur.all : (cur.byDoc[doc] ?? {})
+  const rows = WEEKDAYS.flatMap((label, i) => {
+    const c = set[String(i + 1)]
+    if (c === undefined || c.n === 0) return []
+    const value = rate(c.d30, c.n) ?? 0
+    return [{ label, value, text: `${pctText(value)} · ${people(c.n)} 중 ${people(c.d30)}` }]
+  })
+  return { name: '처음 온 요일별', viz: { kind: 'hbars', rows }, note: rows.length === 0 ? WEEKDAY_NONE : WEEKDAY_NOTE }
+}
+
 const c28: ModelFn = card((data, ctx, slice) => {
   const src = revisitOf(data, ctx, slice)
   if (src === null) return null
@@ -179,11 +203,13 @@ const c28: ModelFn = card((data, ctx, slice) => {
   const { cur, prev } = src
   const values = [cur.d7, cur.d14, cur.d30].map((k) => rate(k, cur.n) ?? 0)
   const d30 = values[2]!
+  const bars: Viz = { kind: 'bars', labels: ['7일 안', '14일 안', '30일 안'], values, unit: '%', partialLast: false }
+  const byDay = weekdayTab(data, ctx, slice)
   return ok({
     num: { value: d30, unit: '%', digits: 1 },
     phrase: `첫 내원 뒤 30일이 지난 신환 ${cur.n}명 중 ${cur.d30}명이 30일 안에 다시 왔어요`,
     delta: rateDelta(d30, prev === null ? null : rate(prev.d30, prev.n), 'up'),
-    viz: { kind: 'bars', labels: ['7일 안', '14일 안', '30일 안'], values, unit: '%', partialLast: false },
+    viz: byDay === null ? bars : { kind: 'tabs', tabs: [{ name: '며칠 안에', viz: bars }, byDay] },
     compare: src.noYoy ? NO_YOY : `7·14·30일 모두 같은 신환 ${cur.n}명(첫 내원 뒤 30일 지남)으로 셌어요`,
     table: {
       head: ['며칠 안에', '다시 온 신환', '다시 온 비율'],
