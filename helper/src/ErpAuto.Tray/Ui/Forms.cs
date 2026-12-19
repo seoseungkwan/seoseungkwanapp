@@ -163,7 +163,13 @@ public sealed class SettingsForm : Form
 
         hour.ValueChanged += (_, _) => Changed(() => edit.Auto.Hour = (int)hour.Value);
         minute.ValueChanged += (_, _) => Changed(() => edit.Auto.Minute = (int)minute.Value / 5 * 5);
-        foreach (var d in days) d.CheckedChanged += (_, _) => Changed(() => edit.Auto.Days = days.Select((c, i) => (c, i)).Where(x => x.c.Checked).Select(x => x.i + 1).ToArray());
+        foreach (var d in days)
+        {
+            // 평평한 단추 꼴 체크는 켜졌을 때 CheckedBackColor로 칠한다 — BackColor만 바꾸면 켜진 요일이 안 보인다
+            d.FlatAppearance.CheckedBackColor = Look.Accent;
+            d.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#D1D5DB");
+            d.CheckedChanged += (_, _) => { DayLook(d); Changed(() => edit.Auto.Days = days.Select((c, i) => (c, i)).Where(x => x.c.Checked).Select(x => x.i + 1).ToArray()); };
+        }
         same.CheckedChanged += (_, _) => Changed(() => edit.Auto.Which = same.Checked ? FillWhich.SameDay : FillWhich.PrevDay);
         missed.CheckedChanged += (_, _) => Changed(() => edit.Auto.Missed = missed.Checked);
         on.Click += (_, _) => ToggleOn();
@@ -306,6 +312,13 @@ public sealed class SettingsForm : Form
         finally { quiet = false; }
     }
 
+    private static void DayLook(CheckBox d)
+    {
+        d.BackColor = Color.White;
+        d.ForeColor = d.Checked ? Color.White : Look.Ink;
+        d.Font = d.Checked ? Look.Bold : Look.Font;
+    }
+
     private static string DayItem(string ymd) => $"{ymd} ({Texts.Weekdays[Ymd.Weekday(ymd) - 1]})";
 
     private static ErpAutoSettings Copy(ErpAutoSettings s) => SettingsFile.Parse(SettingsFile.ToJson(s)) ?? ErpAutoSettings.Defaults();
@@ -319,7 +332,7 @@ public sealed class SettingsForm : Form
         for (var i = 0; i < 7; i++)
         {
             days[i].Checked = s.Auto.Days.Contains(i + 1);
-            days[i].BackColor = days[i].Checked ? Look.AccentSoft : Color.White;
+            DayLook(days[i]);
         }
         same.Checked = s.Auto.Which == FillWhich.SameDay;
         prev.Checked = s.Auto.Which == FillWhich.PrevDay;
