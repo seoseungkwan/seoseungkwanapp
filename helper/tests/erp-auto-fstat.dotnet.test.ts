@@ -118,15 +118,17 @@ describe.skipIf(!ON_WINDOWS)('REQ-17011 · REQ-17022 (C# ErpAuto.Fstat.Tests, �
 })
 
 describe('REQ-17011 · REQ-17022 소스 글자', () => {
-  it('AC-17011.9 btnExcel2는 보고서 표의 4 · 6 줄에만 있고 엑셀 단추는 그 표로만 고른다', () => {
+  it('AC-17011.9 아래쪽 표 엑셀 단추(FstatGrid.Lower)는 보고서 표의 4 · 6 줄에만 있고 엑셀 단추는 그 표로만 고른다', () => {
     const lines = [...sources().entries()].flatMap(([name, text]) =>
-      text.split('\n').filter((l) => l.includes('btnExcel2')).map((l) => `${name}: ${l.trim()}`),
+      text.split('\n').filter((l) => l.includes('FstatGrid.Lower')).map((l) => `${name}: ${l.trim()}`),
     )
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toMatch(/FstatReports\.cs: new FstatReport\(4,/)
-    expect(lines[1]).toMatch(/FstatReports\.cs: new FstatReport\(6,/)
+    const table = lines.filter((l) => l.includes('new FstatReport('))
+    expect(table).toHaveLength(2)
+    expect(table[0]).toMatch(/FstatReports\.cs: new FstatReport\(4,/)
+    expect(table[1]).toMatch(/FstatReports\.cs: new FstatReport\(6,/)
     const all = [...sources().values()].join('\n')
-    expect(all).not.toMatch(/"btnExcel"\s*\+|\$"btnExcel|"btnExcel" *\+/)
+    expect(all).not.toContain('btnExcel2')
+    expect(all).toMatch(/new FstatReport\(1, "수입통계", "일일수입통계", "frmTwoGrid", FstatGrid\.Upper\)/)
   })
 
   it('AC-17011.5 메뉴 환경설정 · 종료와 다른 단추 이름을 부르지 않고 쓰는 패턴은 정해 둔 것뿐', () => {

@@ -163,8 +163,8 @@ internal sealed class ReportForm : Form
 {
     private readonly string _report;
     private readonly int _kind;
-    private readonly DateTimePicker _from = new DateTimePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
-    private readonly DateTimePicker _to = new DateTimePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
+    private readonly DateTimePicker _from = new DateTimePicker { Name = "dateTimePicker1", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
+    private readonly DateTimePicker _to = new DateTimePicker { Name = "dateTimePicker2", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
     private readonly Button _search = new Button { Name = "btnSearch", Text = "검색(&S)", Left = 820, Top = 6, Width = 80 };
     private readonly List<GridBox> _grids = new List<GridBox>();
     private Form? _busy;
