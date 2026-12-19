@@ -1,0 +1,116 @@
+using System.Collections.Generic;
+
+namespace ErpAuto.Core.Contracts;
+
+/// <summary>
+/// 까닭 번호와 글(spec erp-auto design.md 9절 표). '지금 글'은 알림 본문 · 다시 할 것이 남은 기록 줄,
+/// '지난 글'은 끝난 실패 기록 줄 · 마지막 알림, '짧은 글'은 기록 '자세히' 3번
+/// </summary>
+public static class AutoErrors
+{
+    public const string UisLogin = "E-AUTO-UIS-LOGIN";
+    public const string UisScreen = "E-AUTO-UIS-SCREEN";
+    public const string UisWindow = "E-AUTO-UIS-WINDOW";
+    public const string UisDateSet = "E-AUTO-UIS-DATE-SET";
+    public const string UisSave = "E-AUTO-UIS-SAVE";
+    public const string UisSlow = "E-AUTO-UIS-SLOW";
+    public const string UisFormat = "E-AUTO-UIS-FORMAT";
+    public const string UisWrongDay = "E-AUTO-UIS-WRONG-DAY";
+    public const string NoValues = "E-AUTO-NO-VALUES";
+    public const string ErpLogin = "E-AUTO-ERP-LOGIN";
+    public const string ErpStopped = "E-AUTO-ERP-STOPPED";
+    public const string ErpSave = "E-AUTO-ERP-SAVE";
+    public const string ErpBlocked = "E-AUTO-ERP-BLOCKED";
+    public const string ErpTodayOnly = "E-AUTO-ERP-TODAY-ONLY";
+    public const string ErpPage = "E-AUTO-ERP-PAGE";
+    public const string ErpHospital = "E-AUTO-ERP-HOSPITAL";
+    public const string NotIdle = "E-AUTO-NOT-IDLE";
+    public const string Locked = "E-AUTO-LOCKED";
+    public const string Busy = "E-AUTO-BUSY";
+    public const string Agent = "E-AUTO-AGENT";
+    public const string Folder = "E-AUTO-FOLDER";
+    public const string Cancelled = "E-AUTO-CANCELLED";
+    public const string DateRange = "E-AUTO-DATE-RANGE";
+    public const string PipeBad = "E-AUTO-PIPE-BAD";
+    public const string PipePeer = "E-AUTO-PIPE-PEER";
+    public const string UpdateOld = "E-AUTO-UPDATE-OLD";
+    public const string UpdateProduct = "E-AUTO-UPDATE-PRODUCT";
+    public const string UpdateBad = "E-AUTO-UPDATE-BAD";
+
+    private sealed class Texts
+    {
+        public Texts(string now, string past, string shortText, bool retry)
+        {
+            Now = now;
+            Past = past;
+            Short = shortText;
+            Retry = retry;
+        }
+
+        public string Now { get; }
+        public string Past { get; }
+        public string Short { get; }
+        public bool Retry { get; }
+    }
+
+    private const string AgentNow = "의사랑을 누르는 도우미를 켜지 못했어요. 프로그램을 다시 깔아 주세요";
+    private const string AgentPast = "의사랑을 누르는 도우미를 켜지 못했어요";
+    private const string AgentShort = "도우미 못 켬";
+
+    private static Texts Same(string text, string shortText, bool retry) => new(text, text, shortText, retry);
+
+    private static readonly Dictionary<string, Texts> Table = new()
+    {
+        [UisLogin] = new("의사랑 통계에 로그인이 안 돼 있어요", "의사랑 통계에 로그인이 안 돼 있었어요", "의사랑 통계 로그인 안 됨", true),
+        [UisScreen] = Same("의사랑 통계 화면이 달라 누르지 않았어요", "의사랑 통계 화면 다름", false),
+        [UisWindow] = Same("의사랑 통계에 모르는 창이 떠서 멈췄어요", "모르는 창", true),
+        [UisDateSet] = Same("의사랑 통계에 날짜를 넣지 못했어요", "날짜 못 넣음", true),
+        [UisSave] = Same("의사랑 엑셀을 저장하지 못했어요", "엑셀 저장 못 함", true),
+        [UisSlow] = new("의사랑 통계가 응답하지 않아요", "의사랑 통계가 응답하지 않았어요", "의사랑 통계 응답 없음", true),
+        [UisFormat] = Same("받은 엑셀 꼴을 읽지 못했어요", "엑셀 꼴 모름", true),
+        [UisWrongDay] = Same("받은 엑셀 날짜가 달라 쓰지 않았어요", "엑셀 날짜 다름", true),
+        [NoValues] = new("받은 엑셀에 채울 숫자가 없어요", "받은 엑셀에 채울 숫자가 없었어요", "채울 숫자 없음", true),
+        [ErpLogin] = new("ERP 로그인이 풀렸어요. ERP 창에서 한 번 로그인해 주세요", "ERP 로그인이 풀려 있었어요", "ERP 로그인 풀림", true),
+        [ErpStopped] = new("ERP 창이 응답하지 않아요", "ERP 창이 응답하지 않았어요", "ERP 창 응답 없음", true),
+        [ErpSave] = new("ERP에 저장하지 못한 날이 있어요", "ERP에 저장하지 못한 날이 있었어요", "ERP 저장 못 함", true),
+        [ErpBlocked] = Same("ERP 화면이 막혀 채우지 못했어요", "ERP 화면 막힘", true),
+        [ErpTodayOnly] = Same("ERP가 오늘 날짜만 고칠 수 있게 되어 있어 이 날은 못 채웠어요", "ERP 오늘만", false),
+        [ErpPage] = new("ERP 창이 마감일지 화면이 아니에요", "ERP 창이 마감일지 화면이 아니었어요", "ERP 다른 화면", true),
+        [ErpHospital] = Same("ERP에 로그인한 병원이 처음과 달라 멈췄어요", "ERP 병원 다름", false),
+        [NotIdle] = Same("PC를 계속 쓰는 중이라 못 했어요", "PC 쓰는 중", true),
+        [Locked] = Same("PC가 잠겨 있어 못 했어요", "PC 잠김", true),
+        [Busy] = new("다른 채우기가 도는 중이에요", "다른 채우기가 도는 중이었어요", "다른 채우기 중", true),
+        [Agent] = new(AgentNow, AgentPast, AgentShort, true),
+        [Folder] = new(AgentNow, AgentPast, AgentShort, true),
+        // 기록에만 남는 번호: 화면에는 E-AUTO-AGENT 글
+        [Cancelled] = new(AgentNow, AgentPast, AgentShort, true),
+        [DateRange] = new(AgentNow, AgentPast, AgentShort, false),
+        [PipeBad] = new(AgentNow, AgentPast, AgentShort, true),
+        [PipePeer] = new(AgentNow, AgentPast, AgentShort, false),
+        [UpdateOld] = new(AgentNow, AgentPast, AgentShort, false),
+        [UpdateProduct] = new(AgentNow, AgentPast, AgentShort, false),
+        [UpdateBad] = new(AgentNow, AgentPast, AgentShort, false),
+    };
+
+    /// <summary>번호 전부(정한 차례)</summary>
+    public static IReadOnlyList<string> All { get; } = new List<string>(Table.Keys);
+
+    public static bool IsKnown(string? code) => code != null && Table.ContainsKey(code);
+
+    private static Texts Of(string code) => Table.TryGetValue(code, out var t) ? t : Table[Agent];
+
+    public static string Now(string code) => Of(code).Now;
+
+    public static string Past(string code) => Of(code).Past;
+
+    public static string Short(string code) => Of(code).Short;
+
+    /// <summary>
+    /// 이 까닭이면 10분 뒤 다시 하고 놓친 날로도 채우나(design.md 8절 표). 엑셀 받기 단계 까닭은 `E-AUTO-UIS-SCREEN`만 빼고 다시.
+    /// `E-AUTO-ERP-BLOCKED`는 다시로 둔다(readOnly로 막힌 날의 '다시 안 함'은 그 회차가 정한다)
+    /// </summary>
+    public static bool Retryable(string code) => Table.TryGetValue(code, out var t) && t.Retry;
+
+    /// <summary>로그인해 두면 다음에 될 까닭(알림 본문 `로그인해 두시면`)</summary>
+    public static bool IsLogin(string code) => code == UisLogin || code == ErpLogin;
+}

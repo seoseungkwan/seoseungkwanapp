@@ -1,0 +1,117 @@
+using System;
+using System.IO;
+using System.Text;
+using ErpAuto.Core.Contracts;
+using Xunit;
+
+namespace ErpAuto.Core.Tests;
+
+public class AgentMessagesTests
+{
+    [Fact]
+    public void AC_17003_1_only_five_commands()
+    {
+        Assert.Equal(new[] { "check", "export", "codes", "cancel", "update" }, AgentMessages.Commands);
+        Assert.Equal(AgentCommand.Check, AgentMessages.ParseRequest("{\"v\":1,\"id\":1,\"cmd\":\"check\"}").Request!.Command);
+        var export = AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"export\",\"date\":\"2026-12-18\"}").Request!;
+        Assert.Equal(AgentCommand.Export, export.Command);
+        Assert.Equal(7, export.Id);
+        Assert.Equal("2026-12-18", export.Date);
+        Assert.Equal(AgentCommand.Codes, AgentMessages.ParseRequest("{\"v\":1,\"id\":2,\"cmd\":\"codes\"}").Request!.Command);
+        Assert.Equal(AgentCommand.Cancel, AgentMessages.ParseRequest("{\"v\":1,\"id\":3,\"cmd\":\"cancel\"}").Request!.Command);
+    }
+
+    [Theory]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"run\"}")]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"check\",\"path\":\"C:\\\\x\"}")]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"export\",\"date\":\"2026-12-18\",\"script\":\"x\"}")]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"export\"}")]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"export\",\"date\":\"12/18\"}")]
+    [InlineData("{\"v\":2,\"id\":1,\"cmd\":\"check\"}")]
+    [InlineData("{\"v\":1,\"id\":0,\"cmd\":\"check\"}")]
+    [InlineData("{\"v\":1,\"cmd\":\"check\"}")]
+    [InlineData("not json")]
+    [InlineData("[1]")]
+    [InlineData("{\"v\":1,\"id\":1,\"cmd\":\"update\",\"version\":\"1.0.1\",\"sha256\":\"a\",\"sig\":\"b\",\"zip\":\"AA==\"}")]
+    public void AC_17003_1_unknown_command_or_field_is_pipe_bad(string line)
+    {
+        var parsed = AgentMessages.ParseRequest(line);
+        Assert.Null(parsed.Request);
+        Assert.Equal("E-AUTO-PIPE-BAD", parsed.Code);
+    }
+
+    [Fact]
+    public void AC_17003_1_update_shape_only_when_allowed()
+    {
+        var line = "{\"v\":1,\"id\":1,\"cmd\":\"update\",\"version\":\"1.0.1\",\"sha256\":\"ab\",\"sig\":\"cd\",\"zip\":\"AA==\"}";
+        var parsed = AgentMessages.ParseRequest(line, allowUpdate: true);
+        Assert.Equal(AgentCommand.Update, parsed.Request!.Command);
+        Assert.Equal("1.0.1", parsed.Request.Version);
+    }
+
+    [Theory]
+    [InlineData("2026-12-20", "E-AUTO-DATE-RANGE")]
+    [InlineData("2026-10-17", "E-AUTO-DATE-RANGE")]
+    [InlineData("2026-10-18", null)]
+    [InlineData("2026-12-19", null)]
+    public void AC_17003_2_export_date_range(string date, string? code)
+    {
+        Assert.Equal(code, AgentMessages.CheckExportDate(date, "2026-12-19"));
+    }
+
+    [Fact]
+    public void AC_17003_1_replies_round_trip_and_fail_has_only_code()
+    {
+        Assert.Equal("{\"v\":1,\"id\":4,\"ok\":false,\"code\":\"E-AUTO-BUSY\"}", AgentMessages.Fail(4, "E-AUTO-BUSY"));
+        var check = AgentMessages.ParseReply(AgentMessages.CheckReply(1, FstatState.Running, "6.0.0.9", true))!;
+        Assert.True(check.Ok);
+        Assert.Equal(FstatState.Running, check.Fstat);
+        Assert.Equal("6.0.0.9", check.FstatVersion);
+        var progress = AgentMessages.ParseReply(AgentMessages.Progress(2, 3, 6, 4, 1234))!;
+        Assert.True(progress.IsProgress);
+        Assert.Equal(3, progress.Done);
+        Assert.Equal(1234, progress.InputAt);
+        var files = new[] { new ExportFile { Report = 1, ReadJson = "{\"kind\":\"income\"}" }, new ExportFile { Report = 5, Code = "E-AUTO-UIS-SCREEN" } };
+        var export = AgentMessages.ParseReply(AgentMessages.ExportReply(2, files))!;
+        Assert.Equal(2, export.Files!.Count);
+        Assert.Equal("{\"kind\":\"income\"}", export.Files[0].ReadJson);
+        Assert.Equal("E-AUTO-UIS-SCREEN", export.Files[1].Code);
+        var codes = AgentMessages.ParseReply(AgentMessages.CodesReply(3, new[] { new CodeRow { Code = "AA100", Name = "가짜 처방", Qty = 2.5 } }))!;
+        Assert.Equal("가짜 처방", codes.Rows![0].Name);
+        var fail = AgentMessages.ParseReply(AgentMessages.Fail(9, "E-AUTO-UIS-LOGIN"))!;
+        Assert.False(fail.Ok);
+        Assert.Equal("E-AUTO-UIS-LOGIN", fail.Code);
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":1,\"ok\":false,\"code\":\"E-AUTO-X\",\"message\":\"C:\\\\가짜\"}"));
+    }
+
+    [Fact]
+    public void AC_17003_7_pipe_line_reads_up_to_max()
+    {
+        var data = Encoding.UTF8.GetBytes("{\"a\":\"가\"}\n{\"b\":1}\n");
+        using var ok = new MemoryStream(data);
+        Assert.Equal("{\"a\":\"가\"}", PipeLine.Read(ok, 64));
+        Assert.Equal("{\"b\":1}", PipeLine.Read(ok, 64));
+        Assert.Null(PipeLine.Read(ok, 64));
+
+        using var big = new MemoryStream(Encoding.UTF8.GetBytes(new string('x', 100) + "\n"));
+        Assert.Throws<InvalidDataException>(() => PipeLine.Read(big, 64));
+
+        using var cut = new MemoryStream(Encoding.UTF8.GetBytes("{\"a\":1}"));
+        Assert.Throws<InvalidDataException>(() => PipeLine.Read(cut, 64));
+
+        Assert.Equal(64 * 1024, PipeLine.RequestMax);
+        Assert.Equal(64 * 1024 * 1024, PipeLine.UpdateMax);
+        Assert.Equal(1024 * 1024, PipeLine.ReplyMax);
+    }
+
+    [Fact]
+    public void AC_17003_7_request_over_64k_is_refused_unless_update()
+    {
+        var line = "{\"v\":1,\"id\":1,\"cmd\":\"check\",\"pad\":\"" + new string('x', 70 * 1024) + "\"}";
+        Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest(line).Code);
+        using var output = new MemoryStream();
+        PipeLine.Write(output, "{\"v\":1}");
+        Assert.Equal("{\"v\":1}\n", Encoding.UTF8.GetString(output.ToArray()));
+        Assert.Throws<InvalidDataException>(() => PipeLine.Write(new MemoryStream(), "a\nb"));
+    }
+}
