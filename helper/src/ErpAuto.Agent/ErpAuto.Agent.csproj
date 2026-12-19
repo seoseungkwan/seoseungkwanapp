@@ -7,6 +7,8 @@
     <TargetFramework>net48</TargetFramework>
     <RootNamespace>ErpAuto.Agent</RootNamespace>
     <AssemblyName>ErpAutoAgent</AssemblyName>
+    <!-- ErpAuto.Fstat(x86)을 싣는다: 일꾼도 x86으로 돈다(AnyCPU면 64비트로 떠서 운전기를 못 실음) -->
+    <PlatformTarget>x86</PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>
