@@ -1,0 +1,16 @@
+{
+  "status": "approved",
+  "feature": "tab-steady",
+  "approved_at": "2026-12-19T22:25:27Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "5cad0818b5d685ca4b14c5d27f3d89d43b5d43bb0fba105ee10f8c2088e9a3d3",
+  "scope": [
+    "src/components/shell/AppShell.tsx",
+    "src/components/shell/TabBar.tsx",
+    "src/components/shell/ViewBand.test.tsx",
+    "src/components/shell/ViewBand.tsx",
+    "src/components/shell/shell.test.tsx",
+    "src/components/shell/tabSteady.test.tsx"
+  ]
+}
