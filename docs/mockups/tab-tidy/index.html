@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>탭 줄 정리 (시안)</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; color: #111827; background: #F7F8FA; -webkit-font-smoothing: antialiased; }
+:root { --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --ink: #111827; --ink-2: #374151; --muted: #6B7280; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE; }
+
+/* 시안 밖 안내 띠 */
+.pick { background: #1F2937; color: #F9FAFB; padding: 12px 24px; display: flex; gap: 20px; align-items: center; }
+.pick .btns { display: flex; gap: 6px; flex-shrink: 0; }
+.pick a { color: #D1D5DB; text-decoration: none; border: 1px solid #4B5563; border-radius: 8px; padding: 6px 12px; font-weight: 600; }
+.pick a.on { background: #F9FAFB; color: #111827; border-color: #F9FAFB; }
+.pick .t { font-size: 16px; font-weight: 700; }
+.pick .d { color: #D1D5DB; margin-top: 2px; }
+
+/* 앱 머리 */
+header { height: 56px; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+.logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #2563EB, #14B8A6); }
+.right { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 13px; }
+.me { color: var(--ink); font-weight: 600; font-size: 14px; }
+
+/* 탭 줄 — 앱과 같은 모양(44px, 지금 탭은 ink 600 + 아래 2px accent 밑줄) */
+.bar { position: relative; height: 44px; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: stretch; padding: 0 24px; }
+.bar .strip { display: flex; align-items: stretch; flex: 1; min-width: 0; margin-left: -12px; }
+.tab { position: relative; display: inline-flex; align-items: center; padding: 0 12px; color: var(--ink-2); font-weight: 500; white-space: nowrap; text-decoration: none; }
+.tab.on { color: var(--ink); font-weight: 600; }
+.tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.sep { align-self: center; width: 1px; height: 20px; background: var(--line-strong); margin: 0 6px; flex-shrink: 0; }
+.badge { margin-left: 6px; display: inline-flex; height: 18px; min-width: 18px; align-items: center; justify-content: center; border-radius: 4px; background: var(--accent); padding: 0 4px; color: #fff; font-size: 12px; font-weight: 600; }
+.more { display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+.more.on { color: var(--ink); font-weight: 600; }
+.chev { width: 14px; height: 14px; }
+
+/* 더보기 판 */
+.panel { position: absolute; top: 45px; right: 36px; width: 320px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(17,24,39,.14); padding: 4px 16px 12px; z-index: 5; }
+.panel .head { display: flex; justify-content: space-between; padding: 8px 0; color: var(--muted); font-size: 13px; }
+.panel ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.panel li { height: 44px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0 4px; font-weight: 500; }
+.panel li:last-child { border-bottom: 0; }
+.panel li.gstart { border-top: 1px solid var(--line-strong); }
+.chip { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; background: #F3F4F6; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+
+/* 본문 */
+main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 22px; margin: 0 0 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+.card h2 { font-size: 16px; margin: 0 0 12px; }
+.note { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.old { background: #FAFAFB; }
+.old .bar { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.label { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.label.new { color: var(--accent-strong); }
+
+/* 공지 화면 안 메뉴(설정 안 메뉴와 같은 모양) */
+.inner { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.inner a { position: relative; display: inline-flex; align-items: center; height: 44px; padding: 0 12px; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.inner a:first-child { margin-left: -12px; }
+.inner a.on { color: var(--ink); font-weight: 600; }
+.inner a.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
+.post { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.post:last-child { border-bottom: 0; }
+.post .w { color: var(--muted); font-size: 13px; }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); margin-right: 8px; vertical-align: middle; }
+
+/* 자리표 */
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; }
+td.k { font-weight: 600; white-space: nowrap; }
+.same { color: var(--muted); }
+.chg { color: var(--accent-strong); font-weight: 600; }
+.ok { display: inline-flex; align-items: center; gap: 6px; background: #ECFDF3; color: #15803D; border-radius: 6px; padding: 6px 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="pick">
+  <div class="btns">
+    <a href="?s=owner" data-s="owner">원장</a>
+    <a href="?s=admin" data-s="admin">관리자 · 더보기</a>
+    <a href="?s=notice" data-s="notice">공지 탭</a>
+    <a href="?s=check" data-s="check">빠진 것 없나</a>
+  </div>
+  <div>
+    <div class="t">탭 줄 정리 — 같은 종류끼리 붙이고, 비슷한 둘은 하나로</div>
+    <div class="d">빠지거나 숨는 탭은 없어요. 원장 탭 13개 → 12개(고시·공지와 공지사항을 '공지' 하나로). 데스크 탭 5개는 그대로예요.</div>
+  </div>
+</div>
+
+<header>
+  <div class="brand"><span class="logo"></span>우리 의원</div>
+  <div class="right">12월 19일 (토) 오후 7:40 <span class="me">원장님 ▾</span></div>
+</header>
+
+<div id="app"></div>
+
+<script>
+const s = new URLSearchParams(location.search).get('s') || 'owner'
+document.querySelectorAll('.pick a').forEach(a => a.classList.toggle('on', a.dataset.s === s))
+const chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>'
+
+// 바뀐 뒤 탭 띠: 묶음 사이 옅은 칸막이
+const NEW_GROUPS = [
+  ['대시보드', '통계'],
+  ['환자', '예약', '청구'],
+  ['수납일지', '수입지출', 'ERP 마감'],
+  ['업무일지', '내 일정', 'MediAi'],
+  ['공지'],
+]
+const OLD_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항']
+const BADGE = { '공지': 4, '고시·공지': 3, '공지사항': 1 }
+const tab = (name, on) => `<span class="tab${on ? ' on' : ''}">${name}${BADGE[name] ? `<span class="badge">${BADGE[name]}</span>` : ''}</span>`
+function newBar(on, admin, moreOn) {
+  const groups = admin ? [...NEW_GROUPS, ['컨설팅']] : NEW_GROUPS
+  const strip = groups.map(g => g.map(n => tab(n, n === on)).join('')).join('<span class="sep"></span>')
+  return `<nav class="bar"><div class="strip">${strip}</div><span class="more${moreOn ? ' on' : ''}">${moreOn ? '더보기 · ' + moreOn : '더보기'}${chev}</span></nav>`
+}
+function oldBar(on) {
+  return `<nav class="bar"><div class="strip">${OLD_TABS.map(n => tab(n, n === on)).join('')}</div><span class="more">더보기${chev}</span></nav>`
+}
+// 바뀐 뒤 더보기 판: 의원 살림 → 분석 → 관리자만 → 자료실 · 설정
+function panel(admin) {
+  const rows = [
+    ['직원'], ['재고'], ['주소록'], ['서식'],
+    ['AI 리포트', '', true],
+    ...(admin ? [['입지 분석', '관리자만', true], ['컨설팅', '관리자만']] : []),
+    ['자료실', '', true], ['설정'],
+  ]
+  const n = rows.length
+  return `<div class="panel"><div class="head"><span>다른 메뉴 ${n}개</span></div><ul>${rows.map(([name, chip, g]) => `<li class="${g ? 'gstart' : ''}"><span>${name}</span>${chip ? `<span class="chip">${chip}</span>` : ''}</li>`).join('')}</ul></div>`
+}
+
+const app = document.getElementById('app')
+if (s === 'owner') {
+  app.innerHTML = newBar('대시보드') + `<main>
+    <div class="card"><span class="label new">바뀐 뒤 (위 탭 줄)</span>
+      <p class="note" style="margin:0">대시보드 · 통계 / 환자 · 예약 · 청구 / 수납일지 · 수입지출 · ERP 마감 / 업무일지 · 내 일정 · MediAi / 공지</p>
+      <p class="note">숫자 보기 / 환자 진료 / 돈 / 의원 일 / 소식 차례예요. 묶음 사이에 옅은 칸막이가 들어가요.</p></div>
+    <div class="card old"><span class="label">지금</span>${oldBar('대시보드')}
+      <p class="note">돈 탭(수납일지 · ERP 마감 · 수입지출)이 떨어져 있고, '고시·공지'와 '공지사항', '예약'과 '일정'이 헷갈려요.</p></div>
+    <div class="card"><h2>바뀌는 것 넷</h2>
+      <p class="note" style="color:#111827">① 같은 종류끼리 붙이고 사이에 옅은 칸막이 ② '고시·공지' + '공지사항' → '공지' 탭 하나(안에 두 칸, 안 읽은 수는 합쳐서 탭 옆에) ③ '일정' → '내 일정'(환자 '예약'과 헷갈리지 않게) ④ 더보기 판도 같은 종류끼리</p>
+      <p class="note">탭마다 안에 든 화면 · 단추 · 주소는 그대로예요. 즐겨찾기한 주소도 그대로 열려요.</p></div>
+  </main>`
+} else if (s === 'admin') {
+  app.innerHTML = `<div style="position:relative">${newBar('', true)}${panel(true)}</div><main style="min-height:560px">
+    <div class="card" style="max-width:820px"><h2>관리자 탭 줄</h2>
+      <p class="note" style="color:#111827">원장 탭 줄 끝에 칸막이를 두고 '컨설팅' — 13개(지금 14개).</p>
+      <p class="note">더보기 판: 직원 · 재고 · 주소록 · 서식 / AI 리포트 / 입지 분석 · 컨설팅(관리자만) / 자료실 · 설정. 묶음 사이에 조금 진한 선.</p>
+      <p class="note">지금 판 차례: AI 리포트 · 서식 · 직원 · 재고 · 주소록 · 입지 분석 · 컨설팅 · 자료실 · 설정 — 항목은 같고 차례만 바뀌어요.</p></div>
+  </main>`
+} else if (s === 'notice') {
+  app.innerHTML = newBar('공지') + `<main>
+    <h1>고시·공지</h1>
+    <nav class="inner"><a class="on">고시·공지<span class="badge">3</span></a><a>공지사항<span class="badge">1</span></a></nav>
+    <div class="card">
+      <div class="post"><span><span class="dot"></span>요양급여의 적용기준 및 방법 일부 개정 (예시 글)</span><span class="w">심평원 · 12월 18일</span></div>
+      <div class="post"><span><span class="dot"></span>2027년 상반기 수가 안내 (예시 글)</span><span class="w">복지부 · 12월 17일</span></div>
+      <div class="post"><span><span class="dot"></span>물리치료 산정 기준 질의응답 (예시 글)</span><span class="w">심평원 · 12월 16일</span></div>
+    </div>
+    <p class="note">'공지' 탭을 누르면 고시·공지가 먼저 열려요. 위 안 메뉴 [공지사항]을 누르면 관리자 공지로 가요. 숫자 4 = 고시·공지 3 + 공지사항 1.</p>
+    <p class="note">고시·공지를 '관리자만 보는 탭'으로 가린 의원은 '공지' 탭이 공지사항으로 바로 가고, 안 메뉴에도 공지사항만 보여요.</p>
+  </main>`
+} else {
+  const rows = [
+    ['대시보드', '탭 줄 1번째', '탭 줄 1번째', false],
+    ['통계', '2번째', '2번째', false],
+    ['청구', '3번째', '5번째(환자 · 예약 옆)', true],
+    ['고시·공지', '4번째 탭', "'공지' 탭 안 첫 칸(탭을 누르면 바로 열림)", true],
+    ['환자', '5번째', '3번째', true],
+    ['업무일지', '6번째', '9번째', true],
+    ['수납일지', '7번째', '6번째', true],
+    ['예약', '8번째', '4번째', true],
+    ['일정', '9번째', "10번째, 이름 '내 일정'", true],
+    ['MediAi', '10번째', '11번째', true],
+    ['ERP 마감', '11번째', '8번째', true],
+    ['수입지출', '12번째', '7번째', true],
+    ['공지사항', '13번째 탭', "'공지' 탭 안 둘째 칸(안 읽은 수는 '공지' 탭 숫자에 더해짐)", true],
+    ['컨설팅(관리자)', '14번째', '13번째', true],
+    ['카톡알림', '환자 탭 안 도구', '그대로', false],
+    ['AI 리포트 · 서식 · 직원 · 재고 · 주소록', '더보기 판', '더보기 판(차례만 바뀜)', true],
+    ['입지 분석(관리자) · 자료실 · 설정', '더보기 판', '더보기 판 그대로', false],
+    ['가입 승인(관리자)', '계정 메뉴', '그대로', false],
+    ['데스크 계정 탭 다섯', '업무일지 · 수납일지 · 예약 · 카톡알림 · 자료실', '그대로', false],
+  ]
+  app.innerHTML = newBar('') + `<main><div class="card"><h2>모든 탭 · 메뉴가 어디로 가나</h2>
+    <table><thead><tr><th>탭 · 메뉴</th><th>지금 자리</th><th>바뀐 뒤 자리</th></tr></thead><tbody>
+    ${rows.map(([k, a, b, c]) => `<tr><td class="k">${k}</td><td>${a}</td><td class="${c ? 'chg' : 'same'}">${b}</td></tr>`).join('')}
+    </tbody></table>
+    <p style="margin:16px 0 0"><span class="ok">✓ 빠지는 것 0개 · 숨는 것 0개 · 주소 바뀌는 것 0개</span></p>
+    <p class="note">'관리자만 보는 탭'으로 가린 탭, 다른 의원을 볼 때 빠지는 탭, 체험판에서 끈 탭은 지금과 똑같이 빠져요.</p>
+  </div></main>`
+}
+</script>
+</body>
+</html>
