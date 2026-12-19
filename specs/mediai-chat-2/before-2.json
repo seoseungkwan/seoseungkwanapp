@@ -1,0 +1,345 @@
+{
+ "note": "MediAi 대화(specs/mediai-chat)에 eval-set.json을 넣은 날 답. 화면과 같은 코드로 차례마다 묻고 대화 기억을 이었다. 판정은 scripts/mediai-chat-grade.ts.",
+ "model": "qwen3.5:4b",
+ "profile": "standard",
+ "embed": "bge-m3",
+ "ollama": "0.40.23",
+ "machine": "CPU 4코어",
+ "role": "admin",
+ "date": "2026-12-17",
+ "commit": "b29338fec47ac3f34c4a70a3fcb540f87853379d",
+ "rows": [
+  {
+   "id": "D01",
+   "say": "충격파 3번이면 얼마",
+   "seconds": 28.3,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 충격파 3번 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 체외충격파",
+    "cites": []
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "D02",
+   "say": "증식주사 4번 맞으면 얼마",
+   "seconds": 29.6,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "6만 원 × 4 = 240,000원\n메뉴얼 문장: “항목: 증식주사, 1회: 6만 원, 묶음: 없음”\n계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": "증식주사 4번 맞으면 얼마예요"
+  },
+  {
+   "id": "D03",
+   "say": "운동치료 4회 얼마야",
+   "seconds": 16.4,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 운동치료 4회 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 운동치료 30분",
+    "cites": []
+   },
+   "path": "server",
+   "heard": "운동치료 4회 얼마예요"
+  },
+  {
+   "id": "D04",
+   "say": "콜라겐 주사 두 번 맞으면 얼마에요",
+   "seconds": 28.8,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 콜라겐 주사 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 콜라겐 주사",
+    "cites": []
+   },
+   "path": "server",
+   "heard": "콜라겐 주사 두 번 맞으면 얼마예요"
+  },
+  {
+   "id": "D05",
+   "say": "충격파 7번 받으면 얼마",
+   "seconds": 35,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 물어보신 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 체외충격파",
+    "cites": []
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "D06",
+   "say": "소견서 3장 떼면 얼마",
+   "seconds": 27.8,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "1만 원 × 3 = 30,000원\n메뉴얼 문장: “진단서는 2만 원이고 같은 진단서를 한 장 더 뽑으면 1천 원이다. 소견서는 1만 원이다.”\n계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.",
+    "cites": [
+     "진단서와 소견서 발급"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "D07",
+   "say": "무릎 보조기 2개 사면 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ask",
+    "text": "어떤 통계인지 알아듣지 못했어요. 이 가운데 하나로 다시 물어봐 주세요.\n· 아픈 부위별 환자·매출\n· 부위마다 많이 받는 치료"
+   },
+   "path": "here",
+   "heard": null
+  },
+  {
+   "id": "D08",
+   "say": "도수 60분 10번이면 얼마",
+   "seconds": 9.1,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "도수치료 60분 10회 묶음: 108만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "D10",
+   "say": "급여 명세서 어디로 와",
+   "seconds": 19.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "급여 명세서는 메일로 받아 주세요.",
+    "cites": [
+     "급여일"
+    ]
+   },
+   "path": "server",
+   "heard": "급여 명세서 어디로 받아야 돼요"
+  },
+  {
+   "id": "D11",
+   "say": "통장 바꾸려면 언제까지 내",
+   "seconds": 21.4,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "25일까지 통장 사본을 내셔야 해요.",
+    "cites": [
+     "급여일"
+    ]
+   },
+   "path": "server",
+   "heard": "통장 바꾸려면 언제까지 내야 돼요"
+  },
+  {
+   "id": "D12",
+   "say": "유니폼 몇 벌 줘",
+   "seconds": 21.1,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "처음 들어올 때 위아래 두 벌을 줍니다.",
+    "cites": [
+     "유니폼"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "D13",
+   "say": "당일 취소 세번 하면?",
+   "seconds": 23.9,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "다음부터는 전화 예약을 받지 않아요. 현장 접수만 받습니다.",
+    "cites": [
+     "예약 취소와 변경"
+    ]
+   },
+   "path": "server",
+   "heard": "당일 취소 세 번 하면 어떻게 돼요"
+  },
+  {
+   "id": "D14",
+   "say": "도수 당일취소 두번째면?",
+   "seconds": 23.6,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "메뉴얼에는 이렇게 적혀 있어요: “도수치료를 당일에 취소하면 처음 한 번은 받지 않는다. 두 번째부터는 치료비의 절반을 받는다.”",
+    "cites": [
+     "도수치료 당일 취소"
+    ]
+   },
+   "path": "server",
+   "heard": "도수 당일 취소 두 번째면 어떻게 돼요"
+  },
+  {
+   "id": "D15",
+   "say": "수액 침대 몇 개야",
+   "seconds": 0,
+   "got": {
+    "route": "read",
+    "stats": {
+     "card": "c45",
+     "from": null,
+     "to": null,
+     "hospitals": [
+      "h1"
+     ],
+     "words": [
+      "수액",
+      "침대"
+     ]
+    }
+   },
+   "path": "here",
+   "heard": null
+  },
+  {
+   "id": "U01.1",
+   "say": "충격파 얼마",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "체외충격파\n1회: 7만 원\n5회 묶음: 32만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "U01.2",
+   "say": "3번 하면?",
+   "seconds": 26,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "7만 원 × 3 = 210,000원\n메뉴얼 문장: “항목: 체외충격파, 1회: 7만 원, 5회 묶음: 32만 원”\n계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": "충격파 3번 받으면 얼마"
+  },
+  {
+   "id": "U01.3",
+   "say": "5번은?",
+   "seconds": 8.9,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "체외충격파 5회 묶음: 32만 원",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": "충격파 5번 받으면 얼마"
+  },
+  {
+   "id": "U02.1",
+   "say": "증식주사 얼마예요",
+   "seconds": 0,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "증식주사 1회: 6만 원\n묶음: 없음",
+    "cites": [
+     "비급여 가격표"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "U02.2",
+   "say": "4번 맞으면?",
+   "seconds": 17.4,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "현재 매뉴얼에서 증식주사 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 증식주사",
+    "cites": []
+   },
+   "path": "server",
+   "heard": "증식주사 4번 맞으 얼마"
+  },
+  {
+   "id": "U03.1",
+   "say": "급여 언제 들어와",
+   "seconds": 8.3,
+   "got": {
+    "route": "ask",
+    "text": "무엇을 물으셨는지 조금 더 적어 주세요. 예: 진단서 얼마예요?"
+   },
+   "path": "route",
+   "heard": null
+  },
+  {
+   "id": "U03.2",
+   "say": "쉬는 날이면?",
+   "seconds": 24.7,
+   "got": {
+    "route": "ai",
+    "kind": "none",
+    "answer": "",
+    "cites": []
+   },
+   "path": "server",
+   "heard": "쉬는 날이면 장작 몇 묶음 팔려요"
+  },
+  {
+   "id": "U04.1",
+   "say": "연차 며칠 생겨",
+   "seconds": 32.3,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "들어온 지 1년이 안 되면 한 달을 다 나오면 하루가 생기고, 1년이 지나면 15일이 생깁니다. 3년부터는 두 해마다 하루씩 늘어요.",
+    "cites": [
+     "직원 연차 신청"
+    ]
+   },
+   "path": "server",
+   "heard": null
+  },
+  {
+   "id": "U04.2",
+   "say": "남으면 어떻게 돼?",
+   "seconds": 23.9,
+   "got": {
+    "route": "ai",
+    "kind": "answer",
+    "answer": "남은 연차는 12월 31일에 없어져요.",
+    "cites": [
+     "직원 연차 신청"
+    ]
+   },
+   "path": "server",
+   "heard": "연차 남으면 어떻게 돼"
+  }
+ ]
+}
