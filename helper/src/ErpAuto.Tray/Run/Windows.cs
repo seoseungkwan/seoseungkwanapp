@@ -531,9 +531,9 @@ public sealed class TrayRun : ITrayRun
             {
                 action(engine);
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException || e is JsonException)
+            catch (Exception)
             {
-                // 한 번 못 함: 다음 Tick에 다시 본다(글 · 경로는 남기지 않음)
+                // 한 번 못 함: 다음 Tick에 다시 본다(글 · 경로는 남기지 않음). 어떤 예외든 여기서 받아 트레이가 조용히 죽어 저절로 채우기가 멈추지 않게 한다
             }
         }
     }

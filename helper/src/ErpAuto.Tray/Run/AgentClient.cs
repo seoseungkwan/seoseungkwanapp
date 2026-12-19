@@ -59,6 +59,8 @@ public sealed class AgentClient : IAgentLink
         return 1;
     }
 
+    internal static TimeSpan CancelGrace = TimeSpan.FromMinutes(2);
+
     public void Cancel()
     {
         var pipe = current;
@@ -68,6 +70,12 @@ public sealed class AgentClient : IAgentLink
         try
         {
             lock (writeLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, AgentCommand.Cancel));
+            // 운전기가 cancel을 못 듣고 멈춰 있으면 2시간 기다리지 않는다: 2분 뒤에도 같은 관이면 끊는다(끊김 = cancel)
+            new Thread(() =>
+            {
+                Thread.Sleep(CancelGrace);
+                if (ReferenceEquals(current, pipe)) { try { pipe.Dispose(); } catch (IOException) { } catch (ObjectDisposedException) { } }
+            }) { IsBackground = true, Name = "ErpAuto.CancelGrace" }.Start();
         }
         catch (Exception e) when (e is IOException || e is InvalidDataException || e is ObjectDisposedException || e is NotSupportedException)
         {
