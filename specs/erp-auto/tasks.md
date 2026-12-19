@@ -55,7 +55,7 @@
 
 ## TASK-4: 가짜 FStat + FStat 운전기
 - Phase: 1
-- AC: AC-17011.1, AC-17011.2, AC-17011.3, AC-17011.4, AC-17011.5, AC-17011.6, AC-17011.7, AC-17011.8, AC-17011.9, AC-17011.10, AC-17011.11, AC-17011.12, AC-17022.2, AC-17022.5
+- AC: AC-17011.1, AC-17011.2, AC-17011.3, AC-17011.4, AC-17011.5, AC-17011.6, AC-17011.7, AC-17011.8, AC-17011.9, AC-17011.10, AC-17011.11, AC-17011.12, AC-17011.13, AC-17022.2, AC-17022.5
 - REQ: REQ-17011, REQ-17022
 - Files: helper/src/ErpAuto.Fstat/**, helper/tests/FakeFStat/**, helper/tests/ErpAuto.Fstat.Tests/**, helper/tests/erp-auto-fstat.dotnet.test.ts
 - Tests: helper/tests/erp-auto-fstat.dotnet.test.ts
@@ -97,6 +97,15 @@
 - Tests: helper/tests/erp-auto-install.test.ts, helper/tests/erp-auto-guard.test.ts, src/guardrails.test.ts
 - TDD: required
 - 메모: `설치.cmd`(UAC 한 번) → `install.ps1`: 앱 폴더 복사 · 예약 작업 둘(XML: 폴더 `\Seoseungkwan\` · SDDL · Tray PT0S · Agent PT2H · IgnoreNew · 배터리 깃발 false) · `%ProgramData%\Seoseungkwan\ErpAuto\out` 줄 만들거나 다시 맞추기(주인 BA · 물려받기 끊음 · SY/BA · Users는 맨 위 읽기만) · WER 빼기 두 키. `uninstall.ps1`. `make-zip.ps1`이 이 PC에서 `erp-auto-1.0.0.zip`(서명 없음)을 만든다. 시험은 XML · SDDL · 레지스트리 줄을 글자로 본다. 울타리: 트레이 HTTP 없음 · 비밀번호 · 로그인 칸 없음 · 의사랑 쓰기 · 레지스트리 쓰기 없음(설치 스크립트 WER 줄만) · 일꾼이 `Precheck.Core.dll`을 싣지 않음 · CLAUDE.md · ADR-093 줄 있음.
+
+## TASK-13: 의원 PC 첫 돌림 고침 (1판, 2026-12-19)
+- Phase: 2
+- AC: AC-17011.13, AC-17011.14, AC-17014.4, AC-17017.2
+- REQ: REQ-17011, REQ-17014, REQ-17017
+- Files: helper/src/ErpAuto.Core/Contracts/AutoErrors.cs, helper/src/ErpAuto.Agent/ExportRun.cs, helper/src/ErpAuto.Fstat/FstatDriver.cs, helper/tests/ErpAuto.Fstat.Tests/FstatDriver.test.cs, helper/tests/erp-auto-fstat.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/erp-auto-fixes.dotnet.test.ts
+- Tests: helper/tests/erp-auto-fixes.dotnet.test.ts
+- TDD: required
+- 메모: 의원 PC에서 사용자가 기다리는 동안 먼저 고친 것(단계 번호 · 백업 번호 · [다시 하기] = 지금 채우기 · [ERP 창 열기] 주소 · [멈추기] 2분 뒤 관 끊기 · 트레이 일 고리 예외 · 켠 요일 색)에 시험을 붙인다. 시험이 먼저가 아니었던 것은 사용자에게 알렸다
 
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
