@@ -117,6 +117,23 @@ public class FstatDriverTests
         Assert.Contains("report=일일수입통계\n", Read(file));
     }
 
+    [Fact(DisplayName = "AC-17011.8 의사랑 백업 알림('정보')이 뜨면 아무것도 누르지 않고 사라질 때까지 기다린 뒤(한도 멈춤) 이어서 받는다")]
+    public void AC_17011_8_backup_wait()
+    {
+        using var fake = new FakeFstatProcess("--backup-ms=5000");
+        using var driver = new FstatDriver(Quiet(o => { o.ReportLimit = TimeSpan.FromSeconds(30); o.BackupPoll = TimeSpan.FromMilliseconds(500); }));
+        var file = driver.Export(1, Day, fake.Out, CancellationToken.None);
+        Assert.Contains("report=일일수입통계\n", Read(file));
+        var lines = fake.Lines().ToList();
+        Assert.Contains("backup-shown", lines);
+        Assert.True(lines.IndexOf("backup-gone") < lines.IndexOf("press:btnSearch"), string.Join(",", lines));
+
+        using var fake2 = new FakeFstatProcess("--backup-ms=20000");
+        using var d2 = new FstatDriver(Quiet(o => { o.BackupWait = TimeSpan.FromSeconds(2); o.BackupPoll = TimeSpan.FromMilliseconds(500); }));
+        Assert.Equal(FstatCodes.Backup, Fails(() => d2.Export(1, Day, fake2.Out, CancellationToken.None)).Code);
+        Assert.DoesNotContain("press:btnSearch", fake2.Presses());
+    }
+
     [Fact(DisplayName = "AC-17011.5 정해 둔 이름만 누른다(환경설정 · 종료 · 다른 단추 없음)")]
     public void AC_17011_5_presses_only_named()
     {

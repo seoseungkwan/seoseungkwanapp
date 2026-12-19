@@ -65,6 +65,10 @@ public static class FstatNames
     public const string PrivacyCancel = "btnCancel";
     /// <summary>사유 칸에 넣는 글은 이것 하나뿐이다</summary>
     public const string PrivacyReason = "ERP 마감일지 집계(자동, 읽은 뒤 바로 지움)";
+    /// <summary>의사랑 백업 알림 창(의원 PC 13:2x): 제목 · 글 일부(읽기만, 누르지 않음) · 의사랑 폴더</summary>
+    public const string BackupTitle = "정보";
+    public const string BackupText = "백업이 진행 중";
+    public const string UisFolder = @"C:\ysr2000";
     /// <summary>덮어쓰기 물음 창의 '아니요' 단추 이름 앞</summary>
     public const string OverwriteNo = "아니요";
 
