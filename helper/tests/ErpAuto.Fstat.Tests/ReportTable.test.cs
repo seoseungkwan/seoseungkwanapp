@@ -12,9 +12,9 @@ public class ReportTableTests
         Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, FstatReports.All.Select(r => r.No).ToArray());
         var income = FstatReports.Of(1);
         Assert.Equal("일일수입통계", income.Tree);
-        Assert.Equal("btnExcel1", income.Excel);
+        Assert.Equal(FstatGrid.Upper, income.Excel);
         Assert.False(income.Lower);
-        Assert.Equal(new[] { 4, 6 }, FstatReports.All.Where(r => r.Excel == "btnExcel2").Select(r => r.No).ToArray());
+        Assert.Equal(new[] { 4, 6 }, FstatReports.All.Where(r => r.Excel == FstatGrid.Lower).Select(r => r.No).ToArray());
         Assert.Equal(new[] { 4, 6 }, FstatReports.All.Where(r => r.Lower).Select(r => r.No).ToArray());
     }
 
@@ -24,12 +24,12 @@ public class ReportTableTests
         var rows = FstatReports.All.Select(r => $"{r.No}|{r.Menu}|{r.Tree}|{r.Form}|{r.Excel}").ToArray();
         Assert.Equal(new[]
         {
-            "1|수입통계|일일수입통계|frmTwoGrid|btnExcel1",
-            "2|진료통계|기간별처방통계|frmThreeGrid|btnExcel1",
-            "3|인원통계|내원일별환자현황|frmTwoGrid|btnExcel1",
-            "4|인원통계|내원일별환자현황|frmTwoGrid|btnExcel2",
-            "5|인원통계|예약환자통계|frmTwoGrid|btnExcel1",
-            "6|인원통계|예약환자통계|frmTwoGrid|btnExcel2",
+            "1|수입통계|일일수입통계|frmTwoGrid|Upper",
+            "2|진료통계|기간별처방통계|frmThreeGrid|Upper",
+            "3|인원통계|내원일별환자현황|frmTwoGrid|Upper",
+            "4|인원통계|내원일별환자현황|frmTwoGrid|Lower",
+            "5|인원통계|예약환자통계|frmTwoGrid|Upper",
+            "6|인원통계|예약환자통계|frmTwoGrid|Lower",
         }, rows);
         Assert.Throws<ArgumentOutOfRangeException>(() => FstatReports.Of(7));
     }
@@ -39,14 +39,20 @@ public class ReportTableTests
     {
         Assert.Equal(new[]
         {
-            "toolBar1", "trView", "frmTwoGrid", "frmThreeGrid", "cbxDura", "dateTimePicker", "pnlDate", "cbxOI", "cbxCli",
-            "btnSearch", "frmSearch", "FGridOne", "btnExcel1", "btnExcel2", "1001", "1", "2",
+            "toolBar", "trView", "frmTwoGrid", "frmThreeGrid", "cbxDura", "dateTimePicker", "pnlDate", "cbxOI", "cbxCli",
+            "btnSearch", "frmSearch", "FGridOne", "btnExcel", "1001", "1", "2",
             "frmPrivacyMemo", "tBPrivacyMemo", "btnOK", "btnCancel",
         }, FstatNames.Allowed.ToArray());
         Assert.Equal(new[] { "수입통계", "진료통계", "인원통계" }, FstatNames.Menus.ToArray());
-        foreach (var bad in new[] { "btnPrint1", "btnOut1", "btnExcel", "환경설정", "종료", "FGridTwo" })
+        foreach (var bad in new[] { "btnPrint1", "btnOut1", "btnExcelX", "환경설정", "종료", "FGridTwo" })
             Assert.Throws<InvalidOperationException>(() => FstatNames.Check(bad));
         FstatNames.Check("btnSearch");
+        FstatNames.Check("dateTimePicker2");
+        Assert.True(FstatNames.Matches("dateTimePicker3", "dateTimePicker"));
+        Assert.True(FstatNames.Matches("btnExcel2", "btnExcel"));
+        Assert.True(FstatNames.Matches("toolBar1", "toolBar1"));
+        Assert.False(FstatNames.Matches("btnExcelX", "btnExcel"));
+        Assert.False(FstatNames.Matches("1001", "1"));
         Assert.Equal("인원통계", FstatNames.Norm("인원통계(&P)"));
         Assert.Equal("검색", FstatNames.Norm(" 검색(S) "));
         Assert.Equal("수입통계", FstatNames.Norm("&수입통계"));

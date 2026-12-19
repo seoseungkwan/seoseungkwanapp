@@ -81,7 +81,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             s.Step("search");
             Search(s, main);
             s.Step("excel");
-            PressPosted(ById(form, r.Excel, FindWait));
+            PressPosted(ExcelButton(form, r.Excel));
             return SaveAs(s, folder, r.Lower);
         });
     }
@@ -106,9 +106,25 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             InputSent?.Invoke(at);
             Thread.Sleep(Settle);
             s.Step("excel");
-            PressPosted(ById(form, r.Excel, FindWait));
+            PressPosted(ExcelButton(form, r.Excel));
             return SaveAs(s, folder, r.Lower);
         });
+    }
+
+    /// <summary>보고서 창의 btnExcel*를 화면 위에서부터 줄 세워 위쪽 표 = 첫째, 아래쪽 표 = 둘째. 일일수입통계(1)는 위쪽만(AC-17011.9)</summary>
+    private static AutomationElement ExcelButton(AutomationElement form, FstatGrid grid)
+    {
+        var until = DateTime.UtcNow + FindWait;
+        for (;;)
+        {
+            var buttons = All(form, "btnExcel")
+                .OrderBy(b => b.BoundingRectangle.Top)
+                .ToArray();
+            var index = grid == FstatGrid.Upper ? 0 : 1;
+            if (buttons.Length > index) return buttons[index];
+            if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
+            Thread.Sleep(100);
+        }
     }
 
     public void Dispose() => _uia.Dispose();
@@ -162,9 +178,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     private void Conditions(AutomationElement main, string day)
     {
         Combo(ById(main, "cbxDura", FindWait), "일");
-        var pickers = All(main, "dateTimePicker");
+        var pickers = Pickers(main);
         var panel = ById(main, "pnlDate", FindWait) ?? throw new FstatException(FstatCodes.Screen);
-        var end = ById(panel, "dateTimePicker", TimeSpan.Zero);
+        var inPanel = Pickers(panel);
+        var end = inPanel.Length == 1 ? inPanel[0] : null;
         if (pickers.Length != 2 || end == null) throw new FstatException(FstatCodes.Screen);
         var start = pickers.FirstOrDefault(p => !p.Equals(end)) ?? throw new FstatException(FstatCodes.Screen);
         foreach (var picker in new[] { start, end })
@@ -311,15 +328,29 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
 
     // ---- 찾기 · 누르기 ----
 
+    /// <summary>날짜 칸: AutomationId dateTimePicker* 이거나 창 종류가 SysDateTimePick32인 것</summary>
+    private static AutomationElement[] Pickers(AutomationElement parent) =>
+        parent.FindAllDescendants().Where(e =>
+        {
+            var id = e.Properties.AutomationId.ValueOrDefault;
+            var cls = e.Properties.ClassName.ValueOrDefault ?? "";
+            return FstatNames.Matches(id, "dateTimePicker") || cls.IndexOf("SysDateTimePick32", StringComparison.Ordinal) >= 0;
+        }).ToArray();
+
+    /// <summary>이름으로 찾기. 꼭 같은 이름이 없으면 같은 이름 + 숫자도 본다(의원 PC의 dateTimePicker# · btnExcel# 꼴)</summary>
     private static AutomationElement? ById(AutomationElement parent, string id, TimeSpan wait, ControlType? type = null)
     {
         FstatNames.Check(id);
         var until = DateTime.UtcNow + wait;
+        var loose = !id.All(char.IsDigit);
         for (;;)
         {
             var found = type is ControlType t
                 ? parent.FindFirstDescendant(cf => cf.ByAutomationId(id).And(cf.ByControlType(t)))
                 : parent.FindFirstDescendant(cf => cf.ByAutomationId(id));
+            if (found == null && loose)
+                found = parent.FindAllDescendants().FirstOrDefault(e =>
+                    FstatNames.Matches(e.Properties.AutomationId.ValueOrDefault, id) && (type == null || e.ControlType == type));
             if (found != null || DateTime.UtcNow >= until) return found;
             Thread.Sleep(100);
         }
@@ -328,6 +359,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     private static AutomationElement[] All(AutomationElement parent, string id)
     {
         FstatNames.Check(id);
+        if (!id.All(char.IsDigit))
+            return parent.FindAllDescendants().Where(e => FstatNames.Matches(e.Properties.AutomationId.ValueOrDefault, id)).ToArray();
         return parent.FindAllDescendants(cf => cf.ByAutomationId(id));
     }
 
