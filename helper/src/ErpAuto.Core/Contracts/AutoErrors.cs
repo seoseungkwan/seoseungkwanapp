@@ -11,6 +11,8 @@ public static class AutoErrors
 {
     public const string UisLogin = "E-AUTO-UIS-LOGIN";
     public const string UisScreen = "E-AUTO-UIS-SCREEN";
+    /// <summary>의사랑 백업 안내 창('백업이 진행 중')이 30분 넘게 떠 있음(2026-12-19 의원 PC)</summary>
+    public const string UisBackup = "E-AUTO-UIS-BACKUP";
     /// <summary>화면 다름의 단계(운전기 단계 이름 → 번호, 2026-12-19 의원 PC 첫 돌림이 어느 단계인지 몰라 더함). 단계 이름은 정한 낱말뿐</summary>
     public static readonly IReadOnlyDictionary<string, (string Code, string Where)> ScreenSteps = new Dictionary<string, (string, string)>
     {
@@ -92,6 +94,7 @@ public static class AutoErrors
         ["E-AUTO-UIS-SCREEN-COND"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 조건)", "화면 다름(검색 조건)", false),
         ["E-AUTO-UIS-SCREEN-SEARCH"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 단추)", "화면 다름(검색 단추)", false),
         ["E-AUTO-UIS-SCREEN-EXCEL"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(엑셀 단추)", "화면 다름(엑셀 단추)", false),
+        [UisBackup] = new("의사랑이 백업 중이라 기다리다 멈췄어요", "의사랑이 백업 중이라 기다리다 멈췄었어요", "의사랑 백업 중", true),
         [UisWindow] = Same("의사랑 통계에 모르는 창이 떠서 멈췄어요", "모르는 창", true),
         [UisDateSet] = Same("의사랑 통계에 날짜를 넣지 못했어요", "날짜 못 넣음", true),
         [UisSave] = Same("의사랑 엑셀을 저장하지 못했어요", "엑셀 저장 못 함", true),
