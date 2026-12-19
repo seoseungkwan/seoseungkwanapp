@@ -17,6 +17,7 @@
 > | 1판 | 2 | TASK-6 | 트레이 화면: 설정 창 네 탭 · 코드 고르기 · 알림 · 기록 탭 + 화면 사진 |
 > | 1판 | 2 | TASK-7 | 트레이 돌리기: 시간표 · 쉬기 · 일꾼 부르기 · ERP 창 · 받은 것 → 상태 · 기록 · 코드 목록 |
 > | 1판 | 2 | TASK-8 | `설치.cmd` · 지우기 · 예약 작업 XML · 폴더 줄 · zip + 울타리 시험 · 문서 |
+> | 1판 | 2 | TASK-14 | 기간 채우기: '지금 채우기'에 하루 / 기간 · 날마다 차례로 · 두 날 잇달아 못 하면 멈춤 · 알림 둘 · 기록 `기간 채우기 (k/n)` |
 > | 2판 | 3 | TASK-9 | 스스로 새 판 · 제품 이름표 · CI(`erp-auto.yml`) · 서명 |
 > | 2판 | 3 | TASK-10 | 코드 목록 30일 · 끝에서 끝 시험(같은 프로세스) |
 > | 2판 | 4 (의원 PC 확인 뒤) | TASK-11 | 운전기 마무리: U4 · U6 · U13 |
@@ -106,6 +107,15 @@
 - Tests: helper/tests/erp-auto-fixes.dotnet.test.ts, helper/tests/erp-auto-fstat.dotnet.test.ts
 - TDD: required
 - 메모: 마지막 독립 검토 고침(12-19 14:40)도 이 TASK다 — 운전기(조건 칸 창 말 · SendMessageTimeout · 늦은 창 닫기 · 모르는 창 여럿 · 보고서 창 한 번 보기 · 엑셀 단추 수 · 줄 클릭 다시 보기 · 아니요 주인 · Guard 예외)는 Fstat 시험(`helper/tests/erp-auto-fstat.dotnet.test.ts`), 트레이(비동기 관 · [멈추기] 굳지 않음 · 5 · 6 단계 번호 기록)는 이 TASK 시험. 의원 PC에서 사용자가 기다리는 동안 먼저 고친 것(단계 번호 · 백업 번호 · [다시 하기] = 지금 채우기 · [ERP 창 열기] 주소 · [멈추기] 2분 뒤 관 끊기 · 트레이 일 고리 예외 · 켠 요일 색)에 시험을 붙인다. 시험이 먼저가 아니었던 것은 사용자에게 알렸다
+
+## TASK-14: 기간 채우기 (1판, 2026-12-19)
+- Phase: 2
+- AC: AC-17023.1, AC-17023.2, AC-17023.3, AC-17023.4, AC-17023.5, AC-17023.6, AC-17014.2, AC-17009.3
+- REQ: REQ-17023, REQ-17014
+- Files: helper/src/ErpAuto.Core/Contracts/State.cs, helper/src/ErpAuto.Core/Contracts/Tray.cs, helper/src/ErpAuto.Core/Contracts/LogLine.cs, helper/src/ErpAuto.Core/Schedule/ScheduleRules.cs, helper/tests/erp-auto-core.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Windows.Tests/TrayRun/**, helper/tests/ErpAuto.Windows.Tests/TrayUi/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, docs/mockups/erp-auto/**
+- Tests: helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
+- TDD: required
+- 메모: 시안 `docs/mockups/erp-auto/range.html`(승인 12-19 "ㅇㅋ"). 한 날은 [지금 채우기]와 같은 길이라 일꾼 · 운전기는 고치지 않는다. TASK-13 트레이 고침 뒤에 한다(같은 `RunEngine.cs`)
 
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
