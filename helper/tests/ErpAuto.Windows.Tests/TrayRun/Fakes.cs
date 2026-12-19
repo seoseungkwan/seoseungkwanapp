@@ -37,11 +37,33 @@ internal sealed class FakeAgent : IAgentLink
     public FakeAwake? Awake;
     public bool HeldDuringExport;
 
+    /// <summary>export 중 보낼 progress(처음 값: 보고서 1 끝 하나)</summary>
+    public List<AgentReply> Steps = new() { Step(1) };
+    /// <summary>progress i를 보내기 바로 전(시험이 사람 입력 · [멈추기]를 넣는 자리)</summary>
+    public Action<int>? Before;
+    public int Cancels;
+    /// <summary>보낸 progress 수(마지막 export)</summary>
+    public int Sent;
+
+    public static AgentReply Step(int done, long inputAt = 0) => new() { IsProgress = true, Done = done, Total = 6, Report = done, InputAt = inputAt };
+
+    public void Cancel() => Cancels++;
+
     public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress)
     {
         Calls.Add((command, date));
         if (command == AgentCommand.Export && Awake != null) HeldDuringExport = Awake.Held;
-        progress?.Invoke(new AgentReply { IsProgress = true, Done = 1, Total = 6, Report = 1 });
+        var cancelsBefore = Cancels;
+        Sent = 0;
+        for (var i = 0; i < Steps.Count; i++)
+        {
+            Before?.Invoke(i);
+            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = AutoErrors.Cancelled };
+            progress?.Invoke(Steps[i]);
+            Sent++;
+            // 일꾼은 cancel을 받으면 보고서 하나 끝에서 E-AUTO-CANCELLED로 끝낸다
+            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = AutoErrors.Cancelled };
+        }
         return Answer(command, date);
     }
 

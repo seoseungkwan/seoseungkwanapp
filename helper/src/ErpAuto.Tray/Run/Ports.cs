@@ -31,6 +31,9 @@ public interface IAwake
 public interface IAgentLink
 {
     AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress);
+
+    /// <summary>도는 일을 지금 멈춘다: 같은 관에 `cancel`, 못 쓰면 관을 끊는다(일꾼은 끊김을 cancel과 같이 함, AC-17011.8). 아무 스레드에서</summary>
+    void Cancel();
 }
 
 /// <summary>트레이가 쥔 ERP 창(ErpWindow)</summary>
