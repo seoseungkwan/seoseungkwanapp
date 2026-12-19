@@ -30,6 +30,8 @@ public sealed class FakeOptions
     public bool MenuKeys;
     /// <summary>보고서 창이 열린 뒤 의사랑 백업 알림('정보')을 이 ms 동안 띄움</summary>
     public int BackupMs;
+    /// <summary>예약환자통계 창을 다른 꼴로: cbxOI · cbxCli · pnlDate 없이 날짜 칸 둘을 나란히</summary>
+    public bool RsvBare;
 
     public static FakeOptions Parse(string[] args)
     {
@@ -52,6 +54,7 @@ public sealed class FakeOptions
                 case "--privacy-upper": o.PrivacyUpper = true; break;
                 case "--menu-keys": o.MenuKeys = true; break;
                 case "--backup-ms": o.BackupMs = int.Parse(value); break;
+                case "--rsv-bare": o.RsvBare = true; break;
             }
         }
         return o;
@@ -209,7 +212,17 @@ internal sealed class ReportForm : Form
         var add = new CheckBox { Name = "ckbAdd", Text = "과세포함", Left = 720, Top = 8, Width = 90 };
         add.CheckedChanged += (_, _) => Program.Log("press:ckbAdd");
         _search.Click += (_, _) => Search();
-        bar.Controls.AddRange(new Control[] { dura, _from, pnlDate, oi, cli, add, _search });
+        if (Program.Options.RsvBare && report == "예약환자통계")
+        {
+            pnlDate.Controls.Remove(_to);
+            _to.Left = 350;
+            _to.Top = 8;
+            bar.Controls.AddRange(new Control[] { dura, _from, _to, add, _search });
+        }
+        else
+        {
+            bar.Controls.AddRange(new Control[] { dura, _from, pnlDate, oi, cli, add, _search });
+        }
         Decoy(bar, "btnAgo", 910);
         Decoy(bar, "btnNext", 940);
 

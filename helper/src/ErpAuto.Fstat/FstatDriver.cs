@@ -76,8 +76,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             }
             s.Step("form");
             if (form == null) throw new FstatException(FstatCodes.Screen);
-            s.Step("conditions");
-            Conditions(main, day);
+            Conditions(s, main, form, day);
             s.Step("search");
             Search(s, main);
             s.Step("excel");
@@ -175,29 +174,61 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             ?? throw new FstatException(FstatCodes.Screen);
     }
 
-    private void Conditions(AutomationElement main, string day)
+    /// <summary>검색 조건. 단계를 잘게(cond-dura · cond-pickers · cond-oi · cond-cli) 나눠 어디서 멈췄는지 알린다</summary>
+    private void Conditions(Session s, AutomationElement main, AutomationElement form, string day)
     {
-        Combo(ById(main, "cbxDura", FindWait), "일");
-        var pickers = Pickers(main);
-        var panel = ById(main, "pnlDate", FindWait) ?? throw new FstatException(FstatCodes.Screen);
-        var inPanel = Pickers(panel);
-        var end = inPanel.Length == 1 ? inPanel[0] : null;
-        if (pickers.Length != 2 || end == null) throw new FstatException(FstatCodes.Screen);
-        var start = pickers.FirstOrDefault(p => !p.Equals(end)) ?? throw new FstatException(FstatCodes.Screen);
-        foreach (var picker in new[] { start, end })
+        s.Step("cond-dura");
+        OptionalCombo(main, "cbxDura", "일");
+        s.Step("cond-pickers");
+        var pickers = DatePickers(main, form);
+        foreach (var picker in pickers)
         {
             if (!picker.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Screen);
             if (string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
             TypeDate(picker, day);
         }
         Thread.Sleep(100);
-        foreach (var picker in new[] { start, end })
+        foreach (var picker in pickers)
         {
             if (!string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal))
                 throw new FstatException(FstatCodes.DateSet);
         }
-        Combo(ById(main, "cbxOI", FindWait), "전체");
-        Combo(ById(main, "cbxCli", FindWait), "전체");
+        s.Step("cond-oi");
+        OptionalCombo(main, "cbxOI", "전체");
+        s.Step("cond-cli");
+        OptionalCombo(main, "cbxCli", "전체");
+    }
+
+    /// <summary>조건 칸이 없거나 꺼져 있으면 건너뛴다(처음 값이 이미 맞음). 있고 켜져 있는데 못 맞추면 SCREEN</summary>
+    private static void OptionalCombo(AutomationElement main, string id, string want)
+    {
+        var combo = ById(main, id, TimeSpan.FromSeconds(1));
+        if (combo == null || !combo.IsEnabled || combo.IsOffscreen) return;
+        Combo(combo, want);
+    }
+
+    /// <summary>
+    /// 날짜 칸 고르기: pnlDate 안에 하나 + 밖에 하나면 밖 = 시작 · 안 = 끝. 아니면 보이고 켜진 칸을 (MDI 자식 밖 먼저) 왼쪽부터 —
+    /// 둘이면 왼쪽 = 시작 · 오른쪽 = 끝, 하나면 그것만. 0개 · 3개 이상은 SCREEN
+    /// </summary>
+    private static AutomationElement[] DatePickers(AutomationElement main, AutomationElement form)
+    {
+        var usable = Pickers(main).Where(p => p.IsEnabled && !p.IsOffscreen).ToArray();
+        var panel = ById(main, "pnlDate", TimeSpan.FromSeconds(1));
+        if (panel != null && usable.Length == 2)
+        {
+            var inPanel = Pickers(panel).Where(p => usable.Any(u => u.Equals(p))).ToArray();
+            if (inPanel.Length == 1)
+            {
+                var start = usable.First(p => !p.Equals(inPanel[0]));
+                return new[] { start, inPanel[0] };
+            }
+        }
+        var inForm = Pickers(form);
+        var outside = usable.Where(p => !inForm.Any(f => f.Equals(p))).ToArray();
+        var chosen = (outside.Length > 0 ? outside : usable).OrderBy(p => p.BoundingRectangle.Left).ToArray();
+        if (chosen.Length == 1 || chosen.Length == 2) return chosen;
+        throw new FstatException(FstatCodes.Screen);
     }
 
     /// <summary>
