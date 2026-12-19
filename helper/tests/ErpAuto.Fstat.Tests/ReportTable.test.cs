@@ -40,7 +40,7 @@ public class ReportTableTests
         Assert.Equal(new[]
         {
             "toolBar", "trView", "frmTwoGrid", "frmThreeGrid", "cbxDura", "dateTimePicker", "pnlDate", "cbxOI", "cbxCli",
-            "btnSearch", "frmSearch", "FGridOne", "btnExcel", "1001", "1", "2",
+            "btnSearch", "btnAgo", "btnNext", "frmSearch", "FGridOne", "btnExcel", "1001", "1", "2",
             "frmPrivacyMemo", "tBPrivacyMemo", "btnOK", "btnCancel",
         }, FstatNames.Allowed.ToArray());
         Assert.Equal(new[] { "수입통계", "진료통계", "인원통계" }, FstatNames.Menus.ToArray());

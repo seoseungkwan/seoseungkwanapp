@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -52,35 +53,17 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         {
             var main = s.Attach();
             s.Step("menu");
-            Press(Menu(main, r.Menu));
+            s.Press(Menu(main, r.Menu));
             Thread.Sleep(300);
             s.Step("tree");
-            var before = ById(main, r.Form, TimeSpan.Zero)?.Properties.NativeWindowHandle.ValueOrDefault ?? IntPtr.Zero;
-            AutomationElement? form = null;
-            // 나무 항목 고르기가 화면이 막 바뀐 참이면 안 먹을 때가 있어 한 번 더 고른다(같은 항목을 다시 고르는 것뿐)
-            for (var attempt = 0; attempt < 2 && form == null; attempt++)
-            {
-                var item = Retry(s, () => main.FindAllDescendants(cf => cf.ByControlType(ControlType.TreeItem))
-                    .FirstOrDefault(e => string.Equals(Norm(e.Name), r.Tree, StringComparison.Ordinal)));
-                if (item == null || !item.Patterns.SelectionItem.IsSupported) throw new FstatException(FstatCodes.Screen);
-                // 같은 종류 창(frmTwoGrid)끼리 바뀔 때 앞 창을 잡지 않게: 항목이 이미 골라져 있지 않았으면 새 창(다른 손잡이)을 기다린다
-                var wasSelected = item.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault;
-                Run(() => item.Patterns.SelectionItem.Pattern.Select());
-                Thread.Sleep(300);
-                form = Retry(s, () =>
-                {
-                    var f = ById(main, r.Form, TimeSpan.Zero);
-                    if (f == null) return null;
-                    return !wasSelected && before != IntPtr.Zero && f.Properties.NativeWindowHandle.ValueOrDefault == before ? null : f;
-                });
-            }
+            var form = OpenForm(s, main, r);
             s.Step("form");
             if (form == null) throw new FstatException(FstatCodes.Screen);
             Conditions(s, main, form, day);
             s.Step("search");
             Search(s, main);
             s.Step("excel");
-            PressPosted(ExcelButton(form, r.Excel));
+            s.PressExcel(ExcelButton(form, r));
             return SaveAs(s, folder, r.Lower);
         });
     }
@@ -99,31 +82,48 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             var gridHwnd = grid.Properties.NativeWindowHandle.ValueOrDefault;
             if (gridHwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
             s.Step("click");
-            if (!RowClicker.Click(s.MainHwnd, gridHwnd, row, _o, s.CheckStop, ref _lastClickTick)) return null;
+            // 모르는 창이 떠 있는 동안에는 누르지 않는다(s.Clear가 사라지기를 기다리고, 300ms 넘으면 WINDOW)
+            if (!RowClicker.PressRow(s.MainHwnd, gridHwnd, row, _o, s.Clear, ref _lastClickTick)) return null;
             var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Interlocked.Exchange(ref _lastInputAt, at);
             InputSent?.Invoke(at);
             Thread.Sleep(Settle);
             s.Step("excel");
-            PressPosted(ExcelButton(form, r.Excel));
+            s.PressExcel(ExcelButton(form, r));
             return SaveAs(s, folder, r.Lower);
         });
     }
 
-    /// <summary>보고서 창의 btnExcel*를 화면 위에서부터 줄 세워 위쪽 표 = 첫째, 아래쪽 표 = 둘째. 일일수입통계(1)는 위쪽만(AC-17011.9)</summary>
-    private static AutomationElement ExcelButton(AutomationElement form, FstatGrid grid)
+    /// <summary>
+    /// 보고서 창의 btnExcel* 가운데 화면 안에 있고 보이고 켜진 것만 위에서부터 줄 세워 위쪽 표 = 첫째, 아래쪽 표 = 둘째.
+    /// 그 수가 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 고르고 아니면 SCREEN(다른 꼴 창에서 엉뚱한 표를 받지 않게).
+    /// 일일수입통계(1)는 위쪽만(AC-17011.9)
+    /// </summary>
+    private static AutomationElement ExcelButton(AutomationElement form, FstatReport r)
     {
+        var want = string.Equals(r.Form, "frmThreeGrid", StringComparison.Ordinal) ? 3 : 2;
+        var index = r.Excel == FstatGrid.Upper ? 0 : 1;
         var until = DateTime.UtcNow + FindWait;
         for (;;)
         {
             var buttons = All(form, "btnExcel")
+                .Where(Shown)
                 .OrderBy(b => b.BoundingRectangle.Top)
                 .ToArray();
-            var index = grid == FstatGrid.Upper ? 0 : 1;
-            if (buttons.Length > index) return buttons[index];
+            if (buttons.Length == want) return buttons[index];
             if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
             Thread.Sleep(100);
         }
+    }
+
+    /// <summary>화면 안(가려진 자리 아님)이고 보이고 켜진 단추</summary>
+    private static bool Shown(AutomationElement button)
+    {
+        if (button.IsOffscreen || !button.IsEnabled) return false;
+        var box = button.BoundingRectangle;
+        if (box.Width <= 0 || box.Height <= 0) return false;
+        var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
+        return hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd);
     }
 
     public void Dispose() => _uia.Dispose();
@@ -142,8 +142,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             s.Abort();
             throw;
         }
-        catch (Exception e) when (e is not ArgumentException)
+        catch (Exception)
         {
+            // UIA가 던지는 것(창이 막 닫히면 E_INVALIDARG = ArgumentException · COMException · ElementNotAvailableException ·
+            // TimeoutException 등)도 같은 멈추기를 지나 화면 다름과 선 단계로 끝낸다(AC-17011.8)
             s.Abort();
             throw new FstatException(FstatCodes.Screen) { Step = s.LastStep };
         }
@@ -174,36 +176,127 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             ?? throw new FstatException(FstatCodes.Screen);
     }
 
+    /// <summary>
+    /// 나무 항목을 골라 그 보고서 창을 받는다. 항목이 이미 골라져 있었는지는 고르기 전에 한 번만 보고, 아니었으면
+    /// 처음 고르기 뒤에 뜬 새 창(고르기 전 같은 종류 창과 다른 손잡이)만 받는다 — 어제 남은 다른 보고서 창을 받지 않음(AC-17011.4)
+    /// </summary>
+    private static AutomationElement? OpenForm(Session s, AutomationElement main, FstatReport r)
+    {
+        var before = ById(main, r.Form, TimeSpan.Zero)?.Properties.NativeWindowHandle.ValueOrDefault ?? IntPtr.Zero;
+        var item = TreeItem(s, main, r);
+        var wasSelected = item.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault;
+        AutomationElement? form = null;
+        // 나무 항목 고르기가 화면이 막 바뀐 참이면 안 먹을 때가 있어 한 번 더 고른다(같은 항목을 다시 고르는 것뿐)
+        for (var attempt = 0; attempt < 2 && form == null; attempt++)
+        {
+            if (attempt > 0) item = TreeItem(s, main, r);
+            var pick = item;
+            s.Clear();
+            Run(() => pick.Patterns.SelectionItem.Pattern.Select());
+            Thread.Sleep(300);
+            form = Retry(s, () =>
+            {
+                var f = ById(main, r.Form, TimeSpan.Zero);
+                if (f == null) return null;
+                return !wasSelected && before != IntPtr.Zero && f.Properties.NativeWindowHandle.ValueOrDefault == before ? null : f;
+            });
+        }
+        return form;
+    }
+
+    private static AutomationElement TreeItem(Session s, AutomationElement main, FstatReport r)
+    {
+        var item = Retry(s, () => main.FindAllDescendants(cf => cf.ByControlType(ControlType.TreeItem))
+            .FirstOrDefault(e => string.Equals(Norm(e.Name), r.Tree, StringComparison.Ordinal)));
+        if (item == null || !item.Patterns.SelectionItem.IsSupported) throw new FstatException(FstatCodes.Screen);
+        return item;
+    }
+
     /// <summary>검색 조건. 단계를 잘게(cond-dura · cond-pickers · cond-oi · cond-cli) 나눠 어디서 멈췄는지 알린다</summary>
     private void Conditions(Session s, AutomationElement main, AutomationElement form, string day)
     {
         s.Step("cond-dura");
-        OptionalCombo(main, "cbxDura", "일");
+        OptionalCombo(s, main, "cbxDura", "일");
         s.Step("cond-pickers");
         var pickers = DatePickers(main, form);
         foreach (var picker in pickers)
         {
             if (!picker.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Screen);
             if (string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
+            s.Clear();
             TypeDate(picker, day);
         }
         Thread.Sleep(100);
+        if (!pickers.All(p => PickerText(p) == day)) DateButtons(s, main, pickers, day);
         foreach (var picker in pickers)
         {
-            if (!string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal))
+            if (!string.Equals(PickerText(picker), day, StringComparison.Ordinal))
                 throw new FstatException(FstatCodes.DateSet);
         }
         s.Step("cond-oi");
-        OptionalCombo(main, "cbxOI", "전체");
+        OptionalCombo(s, main, "cbxOI", "전체");
         s.Step("cond-cli");
-        OptionalCombo(main, "cbxCli", "전체");
+        OptionalCombo(s, main, "cbxCli", "전체");
+    }
+
+    /// <summary>날짜 단추로 옮기는 가장 많은 날(AC-17011.7)</summary>
+    private const int MaxDateSteps = 31;
+
+    /// <summary>
+    /// 날짜 칸 키 말로 맞지 않을 때(AC-17011.7): `cbxDura`가 '일'이면 검색 줄의 btnAgo(하루 앞) · btnNext(하루 뒤)를 한 번씩 BM_CLICK으로 눌러 맞춘다.
+    /// 누를 때마다 두 칸을 다시 읽어 함께 하루 옮겨졌을 때만 다음을 누르고, 아니면(갈라짐 · 안 움직임 · 31번 넘게 필요) 그 자리에서 DATE-SET
+    /// </summary>
+    private static void DateButtons(Session s, AutomationElement main, AutomationElement[] pickers, string day)
+    {
+        var dura = ById(main, "cbxDura", TimeSpan.FromSeconds(1));
+        if (dura == null || ComboText(dura) != "일") throw new FstatException(FstatCodes.DateSet);
+        var now = Together(pickers) ?? throw new FstatException(FstatCodes.DateSet);
+        var target = DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var steps = (int)Math.Round((target - now).TotalDays);
+        if (steps == 0 || Math.Abs(steps) > MaxDateSteps) throw new FstatException(FstatCodes.DateSet);
+        var button = ById(main, steps < 0 ? "btnAgo" : "btnNext", TimeSpan.FromSeconds(1));
+        if (button == null || !Shown(button)) throw new FstatException(FstatCodes.DateSet);
+        var move = Math.Sign(steps);
+        for (var i = 0; i < Math.Abs(steps); i++)
+        {
+            var want = now.AddDays(move);
+            s.PressButton(button);
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            for (;;)
+            {
+                var days = pickers.Select(PickerDay).ToArray();
+                if (days.All(d => d != now))
+                {
+                    if (days.All(d => d == want)) break;
+                    throw new FstatException(FstatCodes.DateSet); // 두 칸이 다른 날로 갈라짐 · 하루가 아니게 옮겨짐
+                }
+                if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.DateSet); // 안 움직였거나 한 칸만 움직임
+                s.CheckStop();
+                Thread.Sleep(50);
+            }
+            now = want;
+        }
+    }
+
+    private static string PickerText(AutomationElement picker) => picker.Patterns.Value.Pattern.Value.ValueOrDefault ?? "";
+
+    private static DateTime? PickerDay(AutomationElement picker) =>
+        DateTime.TryParseExact(PickerText(picker), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null;
+
+    /// <summary>날짜 칸이 모두 같은 날이면 그날, 아니면 null</summary>
+    private static DateTime? Together(AutomationElement[] pickers)
+    {
+        var days = pickers.Select(PickerDay).ToArray();
+        return days.Length > 0 && days.All(d => d != null && d == days[0]) ? days[0] : null;
     }
 
     /// <summary>조건 칸이 없거나 꺼져 있으면 건너뛴다(처음 값이 이미 맞음). 있고 켜져 있는데 못 맞추면 SCREEN</summary>
-    private static void OptionalCombo(AutomationElement main, string id, string want)
+    private static void OptionalCombo(Session s, AutomationElement main, string id, string want)
     {
         var combo = ById(main, id, TimeSpan.FromSeconds(1));
         if (combo == null || !combo.IsEnabled || combo.IsOffscreen) return;
+        if (ComboText(combo) == want) return;
+        s.Clear();
         Combo(combo, want);
     }
 
@@ -233,7 +326,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
 
     /// <summary>
     /// 날짜 칸(SysDateTimePick32)에 그 칸에만 가는 키 말로 yyyy-MM-dd를 넣는다: 왼쪽 셋(연 칸으로) · 연 숫자 · 오른쪽 · 월 · 오른쪽 · 일.
-    /// UIA Value 쓰기는 WinForms 날짜 칸이 조용히 무시한다(이 PC 12:3x). 넣은 뒤 다시 읽어 견주는 것은 부른 쪽이 한다
+    /// UIA Value 쓰기는 WinForms 날짜 칸이 조용히 무시한다(이 PC 12:3x). 넣은 뒤 다시 읽어 견주는 것은 부른 쪽이 한다.
+    /// 키 말마다 2초까지만 답을 기다린다(답이 없으면 E-AUTO-UIS-SLOW)
     /// </summary>
     private static void TypeDate(AutomationElement picker, string day)
     {
@@ -248,13 +342,30 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         Native.Chars(hwnd, parts[2]);
     }
 
-    private static void Combo(AutomationElement? combo, string want)
+    /// <summary>
+    /// 검색 조건 칸(cbxDura · cbxOI · cbxCli)을 목록을 펼치지 않고 정한 글로 고른다(AC-17011.5): CB_FINDSTRINGEXACT로 그 글의 번호를 찾아
+    /// CB_SETCURSEL, 사람이 고를 때처럼 그 부모에 CBN_SELCHANGE를 알린 뒤 다시 읽는다. FlaUI ComboBox.Select는 목록을 펼친 채 두고
+    /// (펼친 목록은 FStat의 새 맨 위 창 → WINDOW), 접기 · 펴기 패턴은 진짜 마우스를 써서 부르지 않는다
+    /// </summary>
+    private static void Combo(AutomationElement combo, string want)
     {
-        if (combo == null) throw new FstatException(FstatCodes.Screen);
-        if (ComboText(combo) == want) return;
-        try { combo.AsComboBox().Select(want); }
-        catch (Exception e) when (e is not FstatException) { throw new FstatException(FstatCodes.Screen); }
-        if (ComboText(combo) != want) throw new FstatException(FstatCodes.Screen);
+        var hwnd = combo.Properties.NativeWindowHandle.ValueOrDefault;
+        var cls = hwnd == IntPtr.Zero ? "" : Native.ClassOf(hwnd);
+        // WinForms ComboBox는 UIA 요소의 창 번호가 그 칸 자체다(WindowsForms10.COMBOBOX…)
+        if (cls.IndexOf("COMBOBOX", StringComparison.OrdinalIgnoreCase) < 0 || cls.IndexOf("COMBOBOXEX", StringComparison.OrdinalIgnoreCase) >= 0)
+            throw new FstatException(FstatCodes.Screen);
+        var index = (int)Native.SendText(hwnd, Native.CB_FINDSTRINGEXACT, new IntPtr(-1), want).ToInt64();
+        if (index < 0) throw new FstatException(FstatCodes.Screen);
+        if ((int)Native.Send(hwnd, Native.CB_SETCURSEL, new IntPtr(index), IntPtr.Zero).ToInt64() != index) throw new FstatException(FstatCodes.Screen);
+        var parent = Native.GetParent(hwnd);
+        if (parent == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+        Native.Send(parent, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(hwnd), Native.CBN_SELCHANGE), hwnd);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        while (ComboText(combo) != want)
+        {
+            if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
+            Thread.Sleep(50);
+        }
     }
 
     private static string ComboText(AutomationElement combo)
@@ -268,20 +379,30 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return "";
     }
 
-    /// <summary>btnSearch → frmSearch가 떴다 닫히고 btnSearch가 다시 켜지면 끝(U5)</summary>
-    private void Search(Session s, AutomationElement main)
+    /// <summary>검색을 누른 뒤 검색한 표시를 기다리는 한도(AC-17011.4)</summary>
+    private static readonly TimeSpan SearchSeen = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// btnSearch(BM_CLICK) 뒤 10초 안에 검색한 표시(btnSearch 꺼짐 · frmSearch 뜸)를 한 번이라도 보고 그 표시가 사라지면 끝(U5).
+    /// 못 보면 엑셀을 누르지 않고 SCREEN(단계 search → E-AUTO-UIS-SCREEN-SEARCH) — 검색 안 된 표를 받지 않게(AC-17011.4, 의원 PC 12-19)
+    /// </summary>
+    private static void Search(Session s, AutomationElement main)
     {
         var button = ById(main, "btnSearch", FindWait) ?? throw new FstatException(FstatCodes.Screen);
-        Press(button);
-        var started = DateTime.UtcNow;
-        var busySeen = false;
+        var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
+        if (hwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+        s.PressButton(button);
+        var until = DateTime.UtcNow + SearchSeen;
+        var seen = false;
         for (;;)
         {
+            // 창 꺼짐은 FStat 화면 줄에 묻지 않고 읽는다(검색 중 화면 줄이 바빠도 빨리 봄)
+            var busy = !Native.IsWindowEnabled(hwnd) || s.SearchWindowOpen();
+            if (busy) seen = true;
+            else if (seen) return;
+            else if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
             s.CheckStop();
-            var busy = !button.IsEnabled || s.SearchWindowOpen();
-            busySeen |= busy;
-            if (!busy && (busySeen || DateTime.UtcNow - started > TimeSpan.FromSeconds(1.5))) return;
-            Thread.Sleep(50);
+            Thread.Sleep(20);
         }
     }
 
@@ -297,6 +418,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         s.Step("save-name");
         // 저장 창은 뜬 뒤 미리 든 이름을 늦게 채운다. 가라앉은 뒤 넣고, 잠깐 뒤 다시 읽는다
         Thread.Sleep(1000);
+        s.Clear();
         SetFileName(name, path);
         Thread.Sleep(300);
         if (!string.Equals(name.Patterns.Value.Pattern.Value.ValueOrDefault, path, StringComparison.Ordinal))
@@ -304,7 +426,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var last = _o.LastInputTick();
         if (last != 0 && unchecked((int)(last - baseline)) > 0) throw new FstatException(FstatCodes.Save);
         s.Step("save-press");
-        PressPosted(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
+        s.PressSave(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
         var until = DateTime.UtcNow + _o.SaveWait;
         long size = -1;
         var stableSince = DateTime.MaxValue;
@@ -329,23 +451,31 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     }
 
     /// <summary>
-    /// 파일 이름 칸(1001 Edit ⊂ ComboBox ⊂ ComboBoxEx32)에 경로를 넣는다. 글만 바꾸면 저장 창은 미리 든 이름을 그대로 쓰므로
-    /// 사람이 칠 때 가는 알림(CBN_EDITCHANGE)을 콤보 → 그 부모로 함께 보낸다
+    /// 파일 이름 칸을 품는 틀: 윈도 저장 창(.NET SaveFileDialog)은 Edit 1001 ⊂ ComboBox ⊂ FloatNotifySink ⊂ DirectUIHWND다
+    /// (이 PC 윈도 11, 12-19 창 나무 확인 — ComboBoxEx32는 주소 줄 것). 옛 꼴 공용 저장 창은 ComboBox ⊂ ComboBoxEx32
+    /// </summary>
+    private static readonly string[] NameBoxHosts = { "FloatNotifySink", "ComboBoxEx32" };
+
+    /// <summary>
+    /// 파일 이름 칸(Edit 1001 ⊂ ComboBox ⊂ <see cref="NameBoxHosts"/>)에 경로를 넣는다. 그 꼴이 아닌 저장 창이면 넣지 않고 SAVE —
+    /// 멈추기가 우리 저장 창의 취소를 누른다(AC-17011.10). 글만 바꾸면 저장 창은 미리 든 이름을 그대로 쓰므로
+    /// 사람이 칠 때 가는 알림(CBN_EDITCHANGE)을 콤보 → 틀 → 그 부모로 함께 보낸다(답은 2초까지만 기다림)
     /// </summary>
     private static void SetFileName(AutomationElement name, string path)
     {
         var edit = name.Properties.NativeWindowHandle.ValueOrDefault;
         if (edit == IntPtr.Zero) throw new FstatException(FstatCodes.Save);
-        name.Patterns.Value.Pattern.SetValue(path);
         var combo = Native.GetParent(edit);
-        var comboEx = combo == IntPtr.Zero ? IntPtr.Zero : Native.GetParent(combo);
-        if (combo != IntPtr.Zero && comboEx != IntPtr.Zero)
-        {
-            Native.SendMessage(comboEx, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(combo), Native.CBN_EDITCHANGE), combo);
-            var host = Native.GetParent(comboEx);
-            if (host != IntPtr.Zero)
-                Native.SendMessage(host, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(comboEx), Native.CBN_EDITCHANGE), comboEx);
-        }
+        var box = combo == IntPtr.Zero ? IntPtr.Zero : Native.GetParent(combo);
+        if (box == IntPtr.Zero
+            || !string.Equals(Native.ClassOf(combo), "ComboBox", StringComparison.Ordinal)
+            || !NameBoxHosts.Contains(Native.ClassOf(box)))
+            throw new FstatException(FstatCodes.Save);
+        name.Patterns.Value.Pattern.SetValue(path);
+        Native.Send(box, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(combo), Native.CBN_EDITCHANGE), combo);
+        var host = Native.GetParent(box);
+        if (host != IntPtr.Zero)
+            Native.Send(host, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(box), Native.CBN_EDITCHANGE), box);
     }
 
     private static bool Readable(string path)
@@ -411,14 +541,14 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         }
     }
 
-    /// <summary>Invoke. 모달 창을 여는 단추는 Invoke가 돌아오지 않을 수 있어 따로 부르고 잠깐만 기다린다</summary>
-    private static void Press(AutomationElement? element)
+    /// <summary>Invoke. 모달 창을 여는 단추는 Invoke가 돌아오지 않을 수 있어 따로 부르고 잠깐만 기다린다. 차례 단추는 <see cref="Session.Press"/>로 부른다</summary>
+    private static void Tap(AutomationElement? element)
     {
         if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
         Run(() => element.Patterns.Invoke.Pattern.Invoke());
     }
 
-    /// <summary>모달 창을 열거나 닫는 단추(엑셀 · 사유 창 확인 · 저장 · 덮어쓰기 아니요): UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
+    /// <summary>모달 창을 열거나 닫는 단추(엑셀 · 사유 창 확인 · 취소 · 저장 · 우리 저장 창 취소 · 덮어쓰기 아니요): UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
     private static void PressPosted(AutomationElement? element)
     {
         if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
@@ -493,6 +623,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// <summary>회차 하나(보고서 하나)의 멈추기 규칙</summary>
     private sealed class Session
     {
+        /// <summary>잠깐 떴다 사라지는 창(검색 중 그림 창 등)은 넘긴다: 이보다 오래 떠 있으면 모르는 창</summary>
+        private static readonly TimeSpan UnknownGrace = TimeSpan.FromMilliseconds(300);
+        /// <summary>엑셀 단추를 누른 뒤 멈추면 늦게 뜨는 저장 창 · 사유 창을 더 찾는 시간(AC-17011.8)</summary>
+        private static readonly TimeSpan LateWait = TimeSpan.FromSeconds(3);
         private readonly FstatDriver _d;
         private readonly CancellationToken _cancel;
         private DateTime _deadline;
@@ -500,6 +634,17 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         public IntPtr MainHwnd { get; private set; }
         public IntPtr DialogHwnd { get; private set; }
         private AutomationElement? _dialog;
+        /// <summary>우리 저장 창의 주인(보통 FStat 주 창). 저장 뒤 같은 이름 확인 창의 주인을 견줄 때</summary>
+        private IntPtr _dialogOwner;
+        /// <summary>엑셀 단추를 눌렀나 · 그 뒤 우리 저장 창을 받았나(늦은 창 닫기)</summary>
+        private bool _excelPressed;
+        private bool _dialogSeen;
+        /// <summary>저장을 누를 때 이미 떠 있던 맨 위 창(같은 이름 확인 창은 그 뒤에 뜬 것만)</summary>
+        private HashSet<IntPtr>? _beforeSave;
+        /// <summary>지금 떠 있는 모르는 창과 처음 본 때(몇 개든)</summary>
+        private readonly Dictionary<IntPtr, DateTime> _unknown = new Dictionary<IntPtr, DateTime>();
+        /// <summary>이미 취소를 누른 창(두 번 누르지 않게)</summary>
+        private readonly HashSet<IntPtr> _cancelled = new HashSet<IntPtr>();
         public string? Target { get; set; }
 
         public Session(FstatDriver d, CancellationToken cancel)
@@ -544,40 +689,117 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
 
         public void CheckStop() => CheckStop(false);
 
-        /// <summary>멈출 일: 취소 · 한도 넘음 · 모르는 창(주 창 · frmSearch · 우리 저장 창 말고).
-        /// 저장을 누른 뒤 뜬 #32770은 덮어쓰기 물음으로 보고 '아니요'만 누르고 멈춘다(늘 빈 폴더에 새 이름이라 뜨지 않아야 함)</summary>
+        /// <summary>멈출 일: 취소 · 한도 넘음 · 모르는 창(주 창 · frmSearch · 우리 저장 창 말고) — 몇 개든 하나라도 300ms 넘게 떠 있으면 WINDOW.
+        /// 저장을 누른 뒤 새로 뜬 같은 이름 확인 창(우리 저장 창 · FStat 주 창이 주인)은 다른 모르는 창이 없을 때 '아니요'만 누르고 SAVE
+        /// (늘 빈 폴더에 새 이름이라 뜨지 않아야 함)</summary>
         public void CheckStop(bool afterSave)
         {
             CheckCancel();
             WaitBackup();
             if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
+            var unknown = new List<IntPtr>();
+            var confirm = IntPtr.Zero;
+            AutomationElement? no = null;
             foreach (var hwnd in Native.TopWindows(_pid))
             {
                 if (hwnd == MainHwnd || hwnd == DialogHwnd || IsSearchWindow(hwnd)) continue;
-                if (afterSave && Native.ClassOf(hwnd) == "#32770")
+                if (afterSave && confirm == IntPtr.Zero && OverwriteNo(hwnd) is AutomationElement button)
                 {
-                    AnswerNo(_d._uia.FromHandle(hwnd));
+                    confirm = hwnd;
+                    no = button;
+                    continue;
+                }
+                unknown.Add(hwnd);
+            }
+            if (no != null)
+            {
+                if (unknown.Count == 0)
+                {
+                    PressNo(no);
                     throw new FstatException(FstatCodes.Save);
                 }
-                // 잠깐 떴다 사라지는 창(검색 중 그림 창 등)은 넘긴다: 같은 창이 0.3초 뒤에도 있으면 모르는 창
-                if (_suspect != hwnd) { _suspect = hwnd; _suspectAt = DateTime.UtcNow; continue; }
-                if (DateTime.UtcNow - _suspectAt < TimeSpan.FromMilliseconds(300)) continue;
-                if (Privacy(hwnd) is AutomationElement privacy)
-                {
-                    PressCancel(privacy, FstatNames.PrivacyCancel);
-                }
-                throw new FstatException(FstatCodes.Window);
+                unknown.Add(confirm); // 다른 모르는 창과 함께면 그것도 누르지 않는다
+            }
+            if (!Track(unknown)) return;
+            foreach (var hwnd in unknown)
+            {
+                if (Privacy(hwnd) is AutomationElement privacy) CancelPrivacy(hwnd, privacy);
+            }
+            throw new FstatException(FstatCodes.Window);
+        }
+
+        /// <summary>지금 뜬 모르는 창을 처음 본 때와 함께 적는다(사라진 것은 뺀다). 하나라도 300ms 넘게 떠 있으면 true</summary>
+        private bool Track(List<IntPtr> now)
+        {
+            var at = DateTime.UtcNow;
+            foreach (var gone in _unknown.Keys.Where(h => !now.Contains(h)).ToList()) _unknown.Remove(gone);
+            foreach (var hwnd in now)
+            {
+                if (!_unknown.ContainsKey(hwnd)) _unknown[hwnd] = at;
+            }
+            return _unknown.Values.Any(first => at - first > UnknownGrace);
+        }
+
+        /// <summary>단추를 누르거나 칸에 넣기 바로 전: 모르는 창이 떠 있으면 누르지 않고 사라지기를 기다린다(300ms 넘으면 CheckStop이 WINDOW)</summary>
+        public void Clear()
+        {
+            for (;;)
+            {
+                CheckStop();
+                if (_unknown.Count == 0) return;
+                Thread.Sleep(50);
             }
         }
 
-        private IntPtr _suspect;
-        private DateTime _suspectAt;
-
-        private static void AnswerNo(AutomationElement confirm)
+        /// <summary>차례 단추(메뉴 · 검색): 모르는 창이 없을 때만 Invoke</summary>
+        public void Press(AutomationElement? element)
         {
-            var no = confirm.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
-                .FirstOrDefault(b => (b.Name ?? "").StartsWith(FstatNames.OverwriteNo, StringComparison.Ordinal));
-            if (no == null) return;
+            Clear();
+            Tap(element);
+        }
+
+        /// <summary>검색 줄 단추(btnSearch · btnAgo · btnNext): 모르는 창이 없을 때만 BM_CLICK(AC-17011.5)</summary>
+        public void PressButton(AutomationElement button)
+        {
+            Clear();
+            PressPosted(button);
+        }
+
+        /// <summary>엑셀 단추: 모르는 창이 없을 때만 누르고, 누른 뒤 멈추면 늦게 뜨는 창을 닫도록 적어 둔다</summary>
+        public void PressExcel(AutomationElement button)
+        {
+            Clear();
+            PressPosted(button);
+            _excelPressed = true;
+        }
+
+        /// <summary>저장 단추: 모르는 창이 없을 때만 누르고, 그때 떠 있던 창을 적어 둔다(같은 이름 확인 창은 그 뒤에 뜬 것만)</summary>
+        public void PressSave(AutomationElement? button)
+        {
+            Clear();
+            _beforeSave = new HashSet<IntPtr>(Native.TopWindows(_pid));
+            PressPosted(button);
+        }
+
+        /// <summary>
+        /// 저장 뒤 같은 이름 확인 창(#32770)의 '아니요': 저장을 누른 뒤에 새로 떴고, 주인이 우리 저장 창 · 그 주인 · FStat 주 창인 창만(AC-17011.10).
+        /// 아니면 null(모르는 창으로 본다)
+        /// </summary>
+        private AutomationElement? OverwriteNo(IntPtr hwnd)
+        {
+            if (_beforeSave == null || _beforeSave.Contains(hwnd) || Native.ClassOf(hwnd) != "#32770") return null;
+            var owner = Native.GetWindow(hwnd, Native.GW_OWNER);
+            if (owner == IntPtr.Zero || (owner != MainHwnd && owner != DialogHwnd && owner != _dialogOwner)) return null;
+            try
+            {
+                return _d._uia.FromHandle(hwnd).FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
+                    .FirstOrDefault(b => (b.Name ?? "").StartsWith(FstatNames.OverwriteNo, StringComparison.Ordinal));
+            }
+            catch (Exception e) when (e is not FstatException) { return null; }
+        }
+
+        private static void PressNo(AutomationElement no)
+        {
             if (no.Properties.NativeWindowHandle.ValueOrDefault != IntPtr.Zero) PressPosted(no);
             else if (no.Patterns.Invoke.IsSupported) Run(() => no.Patterns.Invoke.Pattern.Invoke());
         }
@@ -592,19 +814,31 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             catch (Exception) { return null; }
         }
 
+        /// <summary>사유 창의 취소(btnCancel). 한 창에 한 번만</summary>
+        private void CancelPrivacy(IntPtr hwnd, AutomationElement privacy)
+        {
+            if (_cancelled.Add(hwnd)) PressCancel(privacy, FstatNames.PrivacyCancel);
+        }
+
+        /// <summary>우리 저장 창의 취소(id 2). 한 창에 한 번만</summary>
+        private void CancelDialog(IntPtr hwnd, AutomationElement dialog)
+        {
+            if (_cancelled.Add(hwnd)) PressCancel(dialog, FstatNames.CancelButton);
+        }
+
         private static void PressCancel(AutomationElement window, string id)
         {
             try
             {
                 var cancel = ById(window, id, TimeSpan.FromSeconds(1), ControlType.Button);
-                // 사유 창은 모달이라 UIA Invoke가 먹지 않는다(확인 단추와 같음) → 그 단추에만 BM_CLICK
+                // 사유 창 · 저장 창은 모달이라 UIA Invoke가 먹지 않는다(확인 단추와 같음) → 그 단추에만 BM_CLICK
                 if (cancel != null) PressPosted(cancel);
             }
             catch (Exception) { }
         }
 
         /// <summary>아래쪽 표 엑셀 단추 뒤 개인정보 다운로드 사유 창(frmPrivacyMemo): 정한 글만 넣고 확인. 못 넣으면 취소하고 멈춤</summary>
-        private void AnswerPrivacy(AutomationElement privacy)
+        private void AnswerPrivacy(IntPtr hwnd, AutomationElement privacy)
         {
             var memo = ById(privacy, FstatNames.PrivacyMemo, TimeSpan.FromSeconds(2));
             var ok = ById(privacy, FstatNames.PrivacyOk, TimeSpan.Zero, ControlType.Button);
@@ -618,7 +852,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             }
             catch (Exception)
             {
-                PressCancel(privacy, FstatNames.PrivacyCancel);
+                CancelPrivacy(hwnd, privacy);
                 throw new FstatException(FstatCodes.Window);
             }
             PressPosted(ok); // 확인 뒤 저장 창(모달)이 그 단추 처리 안에서 열리므로 Invoke가 막힌다
@@ -641,7 +875,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             }
             var waited = DateTime.UtcNow - started;
             _deadline += waited;
-            _suspect = IntPtr.Zero;
+            _unknown.Clear();
             return waited;
         }
 
@@ -662,7 +896,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             return false;
         }
 
-        public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(IsSearchWindow);
+        public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(h => h != MainHwnd && IsSearchWindow(h));
 
         /// <summary>검색 중 그림 창(frmSearch, 288x40 — 의원 PC)</summary>
         private bool IsSearchWindow(IntPtr hwnd)
@@ -672,7 +906,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             catch (Exception) { return false; }
         }
 
-        /// <summary>엑셀 단추 뒤 새 창: 파일 이름 칸(1001)이 있는 #32770이면 우리 저장 창, 아니면 누르지 않고 멈춤</summary>
+        /// <summary>
+        /// 엑셀 단추 뒤 새 창: 파일 이름 칸(1001)이 있는 #32770이면 우리 저장 창, 아래쪽 표면 그 앞 사유 창에 정한 글.
+        /// 그 밖의 창이 떠 있는 동안에는 사유 창 확인도 저장 창 받기도 하지 않고, 300ms 넘게 떠 있으면 WINDOW
+        /// </summary>
         public AutomationElement WaitSaveDialog(bool lower)
         {
             var until = DateTime.UtcNow + _d._o.SaveWait;
@@ -680,32 +917,57 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             while (DateTime.UtcNow < until)
             {
                 CheckCancel();
-                var waited = WaitBackup();
-                until += waited;
+                until += WaitBackup();
                 if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
+                AutomationElement? privacy = null;
+                var privacyHwnd = IntPtr.Zero;
+                var candidate = IntPtr.Zero;
+                var unknown = new List<IntPtr>();
                 foreach (var hwnd in Native.TopWindows(_pid))
                 {
                     if (hwnd == MainHwnd || IsSearchWindow(hwnd)) continue;
-                    if (Privacy(hwnd) is AutomationElement privacy)
+                    if (privacy == null && Privacy(hwnd) is AutomationElement p)
                     {
-                        if (!lower || privacyDone)
-                        {
-                            PressCancel(privacy, FstatNames.PrivacyCancel);
-                            throw new FstatException(FstatCodes.Window);
-                        }
-                        AnswerPrivacy(privacy);
-                        privacyDone = true;
-                        var gone = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-                        while (Native.Alive(hwnd) && DateTime.UtcNow < gone) Thread.Sleep(50);
-                        break;
+                        privacy = p;
+                        privacyHwnd = hwnd;
+                        continue;
                     }
-                    if (Native.ClassOf(hwnd) != "#32770") throw new FstatException(FstatCodes.Window);
-                    var dialog = _d._uia.FromHandle(hwnd);
+                    if (candidate == IntPtr.Zero && Native.ClassOf(hwnd) == "#32770")
+                    {
+                        candidate = hwnd;
+                        continue;
+                    }
+                    unknown.Add(hwnd);
+                }
+                if (Track(unknown)) throw new FstatException(FstatCodes.Window);
+                if (unknown.Count > 0)
+                {
+                    Thread.Sleep(50);
+                    continue;
+                }
+                if (privacy != null)
+                {
+                    if (!lower || privacyDone)
+                    {
+                        CancelPrivacy(privacyHwnd, privacy);
+                        throw new FstatException(FstatCodes.Window);
+                    }
+                    AnswerPrivacy(privacyHwnd, privacy);
+                    privacyDone = true;
+                    var gone = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+                    while (Native.Alive(privacyHwnd) && DateTime.UtcNow < gone) Thread.Sleep(50);
+                    continue;
+                }
+                if (candidate != IntPtr.Zero)
+                {
+                    var dialog = _d._uia.FromHandle(candidate);
                     if (ById(dialog, FstatNames.FileName, TimeSpan.FromSeconds(3), ControlType.Edit) == null
                         || ById(dialog, FstatNames.SaveButton, TimeSpan.Zero, ControlType.Button) == null)
                         throw new FstatException(FstatCodes.Window);
-                    DialogHwnd = hwnd;
+                    DialogHwnd = candidate;
                     _dialog = dialog;
+                    _dialogSeen = true;
+                    _dialogOwner = Native.GetWindow(candidate, Native.GW_OWNER);
                     return dialog;
                 }
                 Thread.Sleep(100);
@@ -719,24 +981,62 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             DialogHwnd = IntPtr.Zero;
         }
 
-        /// <summary>멈추기: 우리가 연 저장 창이 떠 있으면 그 취소(id 2), 우리가 만들던 파일은 지움</summary>
+        /// <summary>
+        /// 멈추기: 우리가 연 저장 창이 떠 있으면 그 취소(id 2). 엑셀 단추를 누른 뒤 저장 창을 받기 전에 멈췄으면 늦게 뜨는 저장 창 · 사유 창을
+        /// 3초 더 찾아 닫는다. 우리가 만들던 파일은 지움
+        /// </summary>
         public void Abort()
         {
             try
             {
                 if (_dialog != null && Native.Alive(DialogHwnd))
                 {
-                    var cancel = ById(_dialog, FstatNames.CancelButton, TimeSpan.FromSeconds(1), ControlType.Button);
-                    // 저장 창도 모달이라 그 취소 단추에만 BM_CLICK(저장 단추와 같음)
-                    if (cancel != null) PressPosted(cancel);
+                    CancelDialog(DialogHwnd, _dialog);
                     var until = DateTime.UtcNow + TimeSpan.FromSeconds(3);
                     while (Native.Alive(DialogHwnd) && DateTime.UtcNow < until) Thread.Sleep(100);
+                }
+                else if (_excelPressed && !_dialogSeen)
+                {
+                    CloseLate();
                 }
             }
             catch (Exception) { }
             try { if (Target != null && File.Exists(Target)) File.Delete(Target); }
             catch (Exception) { }
             Done();
+        }
+
+        /// <summary>
+        /// 엑셀 단추 뒤 늦게 뜨는 우리 저장 창(파일 이름 칸 1001 · 저장 단추가 있는 #32770)과 사유 창(frmPrivacyMemo)을 3초 동안 찾아
+        /// 그 취소로 닫는다 — 열린 저장 창이 남아 사람이 [저장]을 누르면 환자 표가 다운로드 폴더에 생길 수 있어서(AC-17011.8).
+        /// 그 밖의 창은 누르지 않는다
+        /// </summary>
+        private void CloseLate()
+        {
+            var until = DateTime.UtcNow + LateWait;
+            while (DateTime.UtcNow < until)
+            {
+                foreach (var hwnd in Native.TopWindows(_pid))
+                {
+                    if (hwnd == MainHwnd || _cancelled.Contains(hwnd)) continue;
+                    try
+                    {
+                        if (Privacy(hwnd) is AutomationElement privacy)
+                        {
+                            CancelPrivacy(hwnd, privacy);
+                            continue;
+                        }
+                        if (Native.ClassOf(hwnd) != "#32770") continue;
+                        var dialog = _d._uia.FromHandle(hwnd);
+                        if (ById(dialog, FstatNames.FileName, TimeSpan.Zero, ControlType.Edit) == null
+                            || ById(dialog, FstatNames.SaveButton, TimeSpan.Zero, ControlType.Button) == null) continue;
+                        CancelDialog(hwnd, dialog);
+                        return; // 저장 창을 닫으면 그 뒤에 뜰 것이 없다
+                    }
+                    catch (Exception e) when (e is not FstatException) { }
+                }
+                Thread.Sleep(100);
+            }
         }
     }
 }

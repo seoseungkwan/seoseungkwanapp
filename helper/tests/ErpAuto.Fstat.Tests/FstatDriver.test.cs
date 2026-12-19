@@ -326,6 +326,237 @@ public class FstatDriverTests
         Assert.Equal(0, busy.LastInputAt);
     }
 
+    // ---- 마지막 독립 검토 고침(TASK-13, 2026-12-19 14:40) ----
+
+    [Fact(DisplayName = "AC-17011.4 검색 조건 칸이 다른 값이면 목록을 펼치지 않고 '일' · '전체'로 맞춘 뒤 그 값으로 검색한다")]
+    public void AC_17011_4_combos_set_without_dropdown()
+    {
+        using var fake = new FakeFstatProcess("--combos-off");
+        using var driver = new FstatDriver(Quiet());
+        var text = Read(driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Contains("report=일일수입통계\n", text);
+        Assert.Contains("dura=일\n", text);
+        Assert.Contains("oi=전체\n", text);
+        Assert.Contains("cli=전체\n", text);
+        var lines = fake.Lines();
+        foreach (var picked in new[] { "combo:cbxDura:일", "combo:cbxOI:전체", "combo:cbxCli:전체" })
+        {
+            Assert.Contains(picked, lines);
+            Assert.True(Array.IndexOf(lines, picked) < Array.IndexOf(lines, "press:btnSearch"), string.Join(",", lines));
+        }
+        Assert.DoesNotContain(lines, l => l.StartsWith("dropdown:", StringComparison.Ordinal));
+    }
+
+    [Fact(DisplayName = "AC-17011.5 답을 기다리는 창 말은 2초까지만: FStat이 답하지 않으면 일꾼이 멈추지 않고 E-AUTO-UIS-SLOW")]
+    public void AC_17011_5_send_message_timeout()
+    {
+        using var fake = new FakeFstatProcess("--hang-ms=8000");
+        var at = DateTime.MaxValue;
+        using var driver = new FstatDriver(Quiet(o => o.Stepped = step => { if (step == "cond-pickers") at = DateTime.UtcNow; }));
+        var e = Fails(() => driver.Export(1, "2026-12-17", fake.Out, CancellationToken.None));
+        var took = DateTime.UtcNow - at;
+        Assert.Equal(FstatCodes.Slow, e.Code);
+        Assert.Equal("cond-pickers", e.Step);
+        Assert.True(took < TimeSpan.FromSeconds(5), took.ToString());
+        Assert.DoesNotContain("press:btnSearch", fake.Presses());
+    }
+
+    [Fact(DisplayName = "AC-17011.8 엑셀을 누른 뒤 멈추면 늦게 뜬 저장 창 · 사유 창을 3초 더 찾아 취소한다(파일 없음)")]
+    public void AC_17011_8_late_dialogs_cancelled()
+    {
+        foreach (var (report, button, closed) in new[] { (1, "press:btnExcel1", "dialog-cancel"), (4, "press:btnExcel2", "privacy-cancel") })
+        {
+            using var fake = new FakeFstatProcess("--dialog-delay-ms=2000");
+            using var cts = new CancellationTokenSource();
+            using var driver = new FstatDriver(Quiet(o => o.Stepped = step => { if (step == "excel") cts.CancelAfter(500); }));
+            Assert.Equal(FstatCodes.Cancelled, Fails(() => driver.Export(report, Day, fake.Out, cts.Token)).Code);
+            Thread.Sleep(500);
+            var lines = fake.Lines();
+            Assert.Contains(button, lines);
+            Assert.Contains(closed, lines);
+            Assert.DoesNotContain(lines, l => l.StartsWith("save:", StringComparison.Ordinal) || l.StartsWith("privacy:", StringComparison.Ordinal));
+            Assert.Empty(Directory.GetFiles(fake.Out));
+        }
+    }
+
+    // 이 PC 윈도 11의 진짜 저장 창(.NET SaveFileDialog): 파일 이름 칸 Edit 1001 ⊂ ComboBox ⊂ FloatNotifySink ⊂ DirectUIHWND (ComboBoxEx32는 주소 줄 것).
+    // 가짜의 --odd-dialog는 Edit 1001 ⊂ ComboBox ⊂ 저장 창(#32770) 바로 — 그 꼴이 아닌 저장 창이다
+    [Fact(DisplayName = "AC-17011.10 다른 꼴 저장 창(파일 이름 칸이 ComboBox 안이지만 그 위가 저장 창 이름 칸 꼴이 아님)은 넣지 않고 취소 · E-AUTO-UIS-SAVE")]
+    public void AC_17011_10_save_dialog_shape()
+    {
+        using var fake = new FakeFstatProcess("--odd-dialog");
+        using var driver = new FstatDriver(Quiet());
+        var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.Save, e.Code);
+        Assert.Equal("save-name", e.Step);
+        Thread.Sleep(500);
+        Assert.Contains("dialog-cancel", fake.Lines());
+        Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("save:", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(fake.Out));
+    }
+
+    [Fact(DisplayName = "AC-17011.8 모르는 창이 둘 떠 있으면 다음 단추(엑셀)를 누르지 않고 E-AUTO-UIS-WINDOW")]
+    public void AC_17011_8_several_unknown_windows()
+    {
+        using var fake = new FakeFstatProcess("--strays=2");
+        using var driver = new FstatDriver(Quiet());
+        Assert.Equal(FstatCodes.Window, Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None)).Code);
+        Thread.Sleep(300);
+        var lines = fake.Lines();
+        Assert.Contains("press:btnSearch", lines);
+        Assert.Equal(2, lines.Count(l => l.StartsWith("stray-shown:", StringComparison.Ordinal)));
+        Assert.DoesNotContain(lines, l => l.StartsWith("press:btnExcel", StringComparison.Ordinal) || l.StartsWith("stray-closed:", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(fake.Out));
+    }
+
+    [Fact(DisplayName = "AC-17011.4 어제 남은 같은 종류 보고서 창은 받지 않고, 처음 고르기 뒤 늦게 뜬 새 창을 기다려 받는다")]
+    public void AC_17011_4_new_report_window_only()
+    {
+        using var fake = new FakeFstatProcess("--open-ms=6500");
+        using var driver = new FstatDriver(Quiet());
+        Assert.Contains("report=내원일별환자현황\n", Read(driver.Export(3, Day, fake.Out, CancellationToken.None)));
+        var text = Read(driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Contains("report=일일수입통계\n", text);
+        Assert.Contains("grid=1\n", text);
+        Assert.Contains("from=" + Day + "\n", text);
+    }
+
+    [Fact(DisplayName = "AC-17011.8 UIA 예외(창이 막 닫힘 E_INVALIDARG · COM · 요소 없음 · 시간 초과)도 같은 멈추기를 지나 E-AUTO-UIS-SCREEN과 선 단계로 끝난다")]
+    public void AC_17011_8_guard_uia_exceptions()
+    {
+        using var fake = new FakeFstatProcess();
+        foreach (var (step, error) in new (string, Exception)[]
+        {
+            ("save-name", new ArgumentException("E_INVALIDARG")),
+            ("cond-oi", new COMException("UIA", unchecked((int)0x80070057))),
+            ("cond-dura", new FlaUI.Core.Exceptions.ElementNotAvailableException()),
+            ("search", new TimeoutException()),
+        })
+        {
+            using var driver = new FstatDriver(Quiet(o => o.Stepped = s => { if (s == step) throw error; }));
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.Screen, e.Code);
+            Assert.Equal(step, e.Step);
+        }
+        Thread.Sleep(500);
+        Assert.Contains("dialog-cancel", fake.Lines());
+        Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("save:", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(fake.Out));
+    }
+
+    [Fact(DisplayName = "AC-17011.4 엑셀 단추는 보이고 켜진 것만 세어 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 누른다(아니면 E-AUTO-UIS-SCREEN)")]
+    public void AC_17011_4_excel_button_count()
+    {
+        using var fake = new FakeFstatProcess("--excel-off");
+        using var driver = new FstatDriver(Quiet());
+        var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.Screen, e.Code);
+        Assert.Equal("excel", e.Step);
+        Assert.DoesNotContain(fake.Presses(), p => p.StartsWith("press:btnExcel", StringComparison.Ordinal));
+        // 세 표 보고서(기간별처방통계)는 단추 셋이 다 켜져 있어 받는다
+        Assert.Contains("report=기간별처방통계\n", Read(driver.Export(2, Day, fake.Out, CancellationToken.None)));
+    }
+
+    [Fact(DisplayName = "AC-17011.10 저장 뒤 뜬 #32770이 우리 저장 창 · FStat 주 창 것이 아니면 아니요를 누르지 않고 E-AUTO-UIS-WINDOW")]
+    public void AC_17011_10_overwrite_owner()
+    {
+        using var fake = new FakeFstatProcess("--after-excel=confirm-stray");
+        using var driver = new FstatDriver(Quiet());
+        Assert.Equal(FstatCodes.Window, Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None)).Code);
+        Thread.Sleep(300);
+        Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("confirm:", StringComparison.Ordinal));
+        Assert.Contains("#32770", fake.PopupClasses()); // 그 창은 그대로 떠 있다(누르지 않음)
+    }
+
+    // 이 PC에서는 FStat을 앞으로 못 올려(앞 창이 비트) 옛 코드도 누르지 않는다 — 앞 창이 올라오는 PC에서 다시 보기를 증명한다
+    [Fact(DisplayName = "AC-17022.5 줄 클릭은 누르기 바로 전 조건을 다시 본다: 기다리는 사이 사람이 만지면 누르지 않는다")]
+    public void AC_17022_5_click_rechecks_before_send()
+    {
+        using var fake = new FakeFstatProcess("--upper=가짜줄가|가짜줄나|가짜줄다");
+        using var driver = new FstatDriver(Quiet());
+        driver.Export(4, Day, fake.Out, CancellationToken.None);
+        var calls = 0;
+        using var late = new FstatDriver(Quiet(o =>
+        {
+            o.IdleTime = () => Interlocked.Increment(ref calls) <= 2 ? TimeSpan.FromMinutes(5) : TimeSpan.Zero;
+            o.ClickWait = TimeSpan.FromSeconds(2);
+        }));
+        Assert.Null(late.PickRow(4, 1, fake.Out, CancellationToken.None));
+        Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("click:", StringComparison.Ordinal));
+        Assert.Equal(0, late.LastInputAt);
+    }
+
+    // 명세 고침 5(6aa48bfb): 의원 PC 12-19 15:00 "검색도 안 하고 끝났어" — 1.5초 지나면 넘어가던 검색 끝 판정
+    [Fact(DisplayName = "AC-17011.4 검색한 표시(btnSearch 꺼짐 · frmSearch)를 10초 안에 못 보면 엑셀을 누르지 않고 E-AUTO-UIS-SCREEN(search)")]
+    public void AC_17011_4_search_must_be_seen()
+    {
+        using (var fake = new FakeFstatProcess())
+        {
+            using var driver = new FstatDriver(Quiet());
+            var file = driver.Export(1, Day, fake.Out, CancellationToken.None);
+            Assert.Contains("from=" + Day + "\n", Read(file));
+            Assert.Contains("press:btnSearch", fake.Presses());
+            Assert.DoesNotContain("export:unsearched", fake.Lines());
+        }
+        using (var fake = new FakeFstatProcess("--search-ignored"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            var started = DateTime.UtcNow;
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.Screen, e.Code);
+            Assert.Equal("search", e.Step);
+            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30), "10초 기다린 뒤 바로 멈춘다");
+            Thread.Sleep(500);
+            Assert.Contains("search-ignored", fake.Lines());
+            Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("press:btnExcel", StringComparison.Ordinal) || l == "export:unsearched");
+            Assert.Empty(Directory.GetFiles(fake.Out));
+        }
+    }
+
+    // 명세 고침 5: 오늘이 아닌 날은 날짜 칸 키 말이 의원에서 확인된 적 없음 → 안 되면 검색 줄 btnAgo · btnNext로(cbxDura '일'일 때만)
+    [Fact(DisplayName = "AC-17011.7 날짜 칸이 키 말을 안 받으면 btnAgo를 한 번씩 눌러 두 칸을 그날로 맞추고 그 날로 검색한다")]
+    public void AC_17011_7_date_buttons()
+    {
+        using var fake = new FakeFstatProcess("--dtp-keys-dead", "--date-max=2026-12-19");
+        using var driver = new FstatDriver(Quiet());
+        var file = driver.Export(1, Day, fake.Out, CancellationToken.None);
+        Assert.Contains("from=" + Day + "\n", Read(file));
+        Assert.Contains("to=" + Day + "\n", Read(file));
+        Assert.Equal(1, fake.Presses().Count(p => p == "press:btnAgo"));
+        Assert.DoesNotContain("press:btnNext", fake.Presses());
+        var three = driver.Export(3, "2026-12-15", fake.Out, CancellationToken.None);
+        Assert.Contains("from=2026-12-15\n", Read(three));
+        Assert.Contains("to=2026-12-15\n", Read(three));
+        Assert.Equal(1 + 4, fake.Presses().Count(p => p == "press:btnAgo"));
+        var lines = fake.Lines();
+        Assert.True(Array.IndexOf(lines, "press:btnAgo") < Array.IndexOf(lines, "press:btnSearch"));
+    }
+
+    [Fact(DisplayName = "AC-17011.7 날짜 단추: 31번 넘게 눌러야 하거나 두 칸이 함께 움직이지 않으면 그 자리에서 서고 E-AUTO-UIS-DATE-SET")]
+    public void AC_17011_7_date_buttons_stop()
+    {
+        using (var fake = new FakeFstatProcess("--dtp-keys-dead", "--date-max=2026-12-19"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            var e = Fails(() => driver.Export(1, "2026-11-09", fake.Out, CancellationToken.None)); // 40일 앞
+            Assert.Equal(FstatCodes.DateSet, e.Code);
+            Assert.Equal("cond-pickers", e.Step);
+            Assert.True(fake.Presses().Count(p => p == "press:btnAgo") <= 31);
+            Assert.DoesNotContain("press:btnSearch", fake.Presses());
+            Assert.Empty(Directory.GetFiles(fake.Out));
+        }
+        using (var fake = new FakeFstatProcess("--dtp-keys-dead", "--date-max=2026-12-19", "--date-buttons=split"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            var e = Fails(() => driver.Export(1, "2026-12-16", fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.DateSet, e.Code);
+            Assert.Equal("cond-pickers", e.Step);
+            Assert.Equal(1, fake.Presses().Count(p => p == "press:btnAgo")); // 첫 누름에 두 칸이 갈라졌으면 더 누르지 않는다
+            Assert.DoesNotContain("press:btnSearch", fake.Presses());
+            Assert.Empty(Directory.GetFiles(fake.Out));
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X; public int Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
 }

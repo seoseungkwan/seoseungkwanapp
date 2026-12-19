@@ -63,9 +63,10 @@ function runTests(timeoutMs: number): Run {
   }
 }
 
+// 화면 시험이 35개 남짓(하나 9~40초)이라 한 번 돌리는 데 15분 가까이 걸린다 — 잠금 기다림까지 넉넉히
 beforeAll(() => {
-  if (ON_WINDOWS) run = runTests(420_000)
-}, 450_000)
+  if (ON_WINDOWS) run = runTests(1_800_000)
+}, 1_860_000)
 
 function tail(text: string): string {
   return text.split('\n').slice(-60).join('\n')
@@ -134,7 +135,8 @@ describe('REQ-17011 · REQ-17022 소스 글자', () => {
 
   it('AC-17011.5 메뉴 환경설정 · 종료와 다른 단추 이름을 부르지 않고 쓰는 패턴은 정해 둔 것뿐', () => {
     const all = [...sources().values()].join('\n')
-    for (const bad of ['환경설정', '종료', 'btnOut', 'btnGraph', 'btnLarge', 'btnPrint', 'btnAgo', 'btnNext', 'ckbAdd', 'FGridTwo', 'Keyboard', 'Toggle()']) {
+    // btnAgo · btnNext는 날짜 칸 키 말이 안 될 때 날짜 맞추기에만 부른다(명세 고침 5, AC-17011.7)
+    for (const bad of ['환경설정', '종료', 'btnOut', 'btnGraph', 'btnLarge', 'btnPrint', 'ckbAdd', 'FGridTwo', 'Keyboard', 'Toggle()']) {
       expect(all, bad).not.toContain(bad)
     }
     expect(all).not.toMatch(/\.Text\s*=|Enter\(|SendKeys|LegacyIAccessible|Patterns\.Text\b|\.Patterns\.Grid|\.Patterns\.Table/)
@@ -150,6 +152,17 @@ describe('REQ-17011 · REQ-17022 소스 글자', () => {
   it('AC-17011.12 FStat 표 창에 GetScrollBarInfo · SBM_ 말을 부르지 않는다(의원 PC에서 FStat이 AccessViolation)', () => {
     const all = [...sources().values()].join('\n')
     expect(all).not.toMatch(/GetScrollBarInfo|GetScrollInfo|SBM_|ScrollBar/)
+  })
+
+  it('AC-17011.5 답을 기다리는 창 말은 SendMessageTimeout(SMTO_ABORTIFHUNG, 2초)뿐이고 검색 조건 칸은 목록을 펼치지 않고 CB_SETCURSEL로 고른다', () => {
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/\bSendMessage\s*\(/)
+    expect(all).toMatch(/SendMessageTimeout/)
+    expect(all).toMatch(/SMTO_ABORTIFHUNG/)
+    expect(all).toMatch(/MessageWaitMs\s*=\s*2000\b/)
+    // FlaUI ComboBox.Select는 목록을 펼친 채 두고 Expand · Collapse는 진짜 마우스를 쓴다
+    expect(all).not.toMatch(/\.Expand\(|\.Collapse\(|AsComboBox|ExpandCollapse/)
+    for (const message of ['CB_FINDSTRINGEXACT', 'CB_SETCURSEL', 'CBN_SELCHANGE', 'GW_OWNER']) expect(all, message).toContain(message)
   })
 
   it('AC-17011.5 운전기는 네트워크를 쓰지 않는다', () => {

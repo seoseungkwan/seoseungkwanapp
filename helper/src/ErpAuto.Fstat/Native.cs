@@ -112,25 +112,56 @@ internal static class Native
     public const uint WM_KEYUP = 0x0101;
     public const uint WM_CHAR = 0x0102;
     public const int CBN_EDITCHANGE = 5;
+    public const int CBN_SELCHANGE = 1;
+    public const uint CB_FINDSTRINGEXACT = 0x0158;
+    public const uint CB_SETCURSEL = 0x014E;
+    public const uint GW_OWNER = 4;
     public const int VK_LEFT = 0x25;
     public const int VK_RIGHT = 0x27;
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    /// <summary>답이 없는(멈춘) 창이면 기다리지 않고 바로 돌아온다</summary>
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
+    /// <summary>답을 기다리는 창 말 하나에 기다리는 한도(AC-17011.5). 넘으면 E-AUTO-UIS-SLOW</summary>
+    public const uint MessageWaitMs = 2000;
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
 
     public static IntPtr MakeWParam(int low, int high) => new IntPtr((high << 16) | (low & 0xFFFF));
 
+    /// <summary>
+    /// 답을 기다리는 창 말: 2초까지만 기다리고(멈춘 창이면 바로) 답이 없으면 E-AUTO-UIS-SLOW — 일꾼이 FStat을 기다리며 멈추지 않게.
+    /// 그 창이 이미 없으면 화면이 바뀐 것이라 E-AUTO-UIS-SCREEN
+    /// </summary>
+    public static IntPtr Send(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (SendMessageTimeout(hwnd, msg, wParam, lParam, SMTO_ABORTIFHUNG, MessageWaitMs, out var result) == IntPtr.Zero)
+            throw new FstatException(IsWindow(hwnd) ? FstatCodes.Slow : FstatCodes.Screen);
+        return result;
+    }
+
+    /// <summary><see cref="Send(IntPtr, uint, IntPtr, IntPtr)"/>와 같고 lParam이 글(CB_FINDSTRINGEXACT 등 — 다른 프로세스로는 윈도가 옮겨 줌)</summary>
+    public static IntPtr SendText(IntPtr hwnd, uint msg, IntPtr wParam, string text)
+    {
+        if (SendMessageTimeout(hwnd, msg, wParam, text, SMTO_ABORTIFHUNG, MessageWaitMs, out var result) == IntPtr.Zero)
+            throw new FstatException(IsWindow(hwnd) ? FstatCodes.Slow : FstatCodes.Screen);
+        return result;
+    }
+
     /// <summary>그 칸 하나에만 키 하나(누름 · 뗌). 전체 입력이 아니다</summary>
     public static void Key(IntPtr hwnd, int vk)
     {
-        SendMessage(hwnd, WM_KEYDOWN, new IntPtr(vk), IntPtr.Zero);
-        SendMessage(hwnd, WM_KEYUP, new IntPtr(vk), new IntPtr(unchecked((int)0xC0000001)));
+        Send(hwnd, WM_KEYDOWN, new IntPtr(vk), IntPtr.Zero);
+        Send(hwnd, WM_KEYUP, new IntPtr(vk), new IntPtr(unchecked((int)0xC0000001)));
     }
 
     /// <summary>그 칸 하나에만 글자들</summary>
     public static void Chars(IntPtr hwnd, string text)
     {
-        foreach (var c in text) SendMessage(hwnd, WM_CHAR, new IntPtr(c), IntPtr.Zero);
+        foreach (var c in text) Send(hwnd, WM_CHAR, new IntPtr(c), IntPtr.Zero);
     }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -143,6 +174,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    /// <summary>창 꺼짐 읽기(창 모양 글자만 봄 — 그 창 화면 줄에 묻지 않음)</summary>
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
