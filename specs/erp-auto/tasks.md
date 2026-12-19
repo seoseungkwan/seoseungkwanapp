@@ -55,7 +55,7 @@
 
 ## TASK-4: 가짜 FStat + FStat 운전기
 - Phase: 1
-- AC: AC-17011.1, AC-17011.2, AC-17011.3, AC-17011.4, AC-17011.5, AC-17011.6, AC-17011.7, AC-17011.8, AC-17011.9, AC-17011.10, AC-17022.2, AC-17022.5
+- AC: AC-17011.1, AC-17011.2, AC-17011.3, AC-17011.4, AC-17011.5, AC-17011.6, AC-17011.7, AC-17011.8, AC-17011.9, AC-17011.10, AC-17011.11, AC-17011.12, AC-17022.2, AC-17022.5
 - REQ: REQ-17011, REQ-17022
 - Files: helper/src/ErpAuto.Fstat/**, helper/tests/FakeFStat/**, helper/tests/ErpAuto.Fstat.Tests/**, helper/tests/erp-auto-fstat.dotnet.test.ts
 - Tests: helper/tests/erp-auto-fstat.dotnet.test.ts

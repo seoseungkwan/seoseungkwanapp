@@ -104,12 +104,14 @@
 - AC-17011.2: Given FStat이 없거나 로그인 창, When 회차가 돌면, Then FStat을 켜거나 글을 넣지 않고 `E-AUTO-UIS-LOGIN`(`의사랑 통계에 로그인이 안 돼 있어요`)으로 끝난다
 - AC-17011.3: Given 화면 지문이 다름(판이 바뀜 등), When 돌면, Then 아무것도 누르지 않고 `E-AUTO-UIS-SCREEN`이다
 - AC-17011.4: Given 보고서 하나, When 받으면, Then design.md 6절 차례다 — `toolBar1` 단추 → `trView` 항목을 **이름 그대로** 고름(`일일수입통계`이지 `일별수입통계`가 아님) → 보고서 창 종류 확인(일일수입통계 · 내원일별환자현황 `frmTwoGrid`, 기간별처방통계 `frmThreeGrid`) → `cbxDura` '일' → 두 `dateTimePicker`에 `yyyy-MM-dd` → `cbxOI` · `cbxCli` '전체' → `btnSearch` → `frmSearch`가 닫히고 `btnSearch`가 다시 켜짐 → `btnExcel1` → 저장 창. 가짜 FStat에서 보고서 1 ~ 6이 받아진다(4 · 6은 REQ-17022)
-- AC-17011.5: Given 누르기, When 보면, Then 부르는 AutomationId · 창 번호는 design.md 6절 목록뿐이고 Invoke · Select · Value · ExpandCollapse · (읽기) Toggle만 쓴다. 저장 창의 `취소`(id 2)는 **우리가 연 저장 창**에만 누른다. 메뉴 '환경설정' · '종료'와 그 밖의 단추는 부르지 않는다(이름 목록 시험)
-- AC-17011.6: Given 저장 창이 아닌 새 창, When 뜨면, Then 그 창은 누르지 않고 멈추고 `E-AUTO-UIS-WINDOW`다(의원 PC에서는 저장 창만 떴다 — 지킴이로 둔다)
+- AC-17011.5: Given 누르기, When 보면, Then 부르는 AutomationId · 창 번호는 design.md 6절 목록뿐이고 Invoke · Select · Value · ExpandCollapse · (읽기) Toggle만 쓴다. 저장 창의 `취소`(id 2)는 **우리가 연 저장 창**에만 누른다. 더해서 아래쪽 표 엑셀 뒤 개인정보 사유 창(`frmPrivacyMemo`)의 `tBPrivacyMemo`(Value로 정해 둔 글 넣기) · `btnOK` · `btnCancel`, 저장 뒤 같은 이름 확인 창의 `아니요(N)`만 부를 수 있다(AC-17011.6 · 17011.11). 메뉴 '환경설정' · '종료'와 그 밖의 단추는 부르지 않는다(이름 목록 시험)
+- AC-17011.6: Given 저장 창도, 아래쪽 표 엑셀 뒤의 개인정보 다운로드 사유 창(AC-17011.11)도 아닌 새 창, When 뜨면, Then 그 창은 누르지 않고 멈추고 `E-AUTO-UIS-WINDOW`다(의원 PC에서는 이 두 창만 떴다 — 지킴이로 둔다). 저장 뒤 같은 이름 확인 창(#32770 `예(Y)` · `아니요(N)`)이 뜨면 `아니요`를 누르고 `E-AUTO-UIS-SAVE`다(빈 폴더 · 새 이름이라 뜨지 않아야 함)
 - AC-17011.7: Given 날짜를 넣음, When 두 칸을 다시 읽은 값이 요청한 날과 다르면, Then 검색하지 않고 `E-AUTO-UIS-DATE-SET`이다
-- AC-17011.8: Given 멈출 일(`cancel` · [멈추기] · 관 끊김 · 보고서 하나 2분 넘음 · 모르는 창), When 생기면, Then 규칙 하나로 멈춘다 — 다음 단추를 누르기 전에 서고, 우리가 연 저장 창이 떠 있으면 그 `취소`를 누르고, 회차 폴더를 지운다. 까닭은 `E-AUTO-CANCELLED` · `E-AUTO-UIS-SLOW` · `E-AUTO-UIS-WINDOW`다
+- AC-17011.8: Given 멈출 일(`cancel` · [멈추기] · 관 끊김 · 보고서 하나 2분 넘음 · 모르는 창), When 생기면, Then 규칙 하나로 멈춘다 — 다음 단추를 누르기 전에 서고, 우리가 연 저장 창이 떠 있으면 그 `취소`를, 개인정보 사유 창이 떠 있으면 그 `btnCancel`을 누르고, 회차 폴더를 지운다. 까닭은 `E-AUTO-CANCELLED` · `E-AUTO-UIS-SLOW` · `E-AUTO-UIS-WINDOW`다
 - AC-17011.9: Given 일일수입통계, When 받으면, Then `btnExcel2`(아래쪽 표, 환자 줄)를 **절대** 누르지 않는다. 운전기는 보고서마다 누를 엑셀 단추를 정한 표 하나로만 고르고, 시험이 그 표와 소스 글자를 본다
 - AC-17011.10: Given 저장 창, When [저장]을 누르기 바로 전, Then 파일 이름 칸(id 1001)을 다시 읽어 우리가 넣은 전체 경로와 같고 그 사이 사람 입력이 없을 때만 누른다. 아니면 `취소`를 누르고 `E-AUTO-UIS-SAVE`다. 누른 뒤에는 그 경로에 파일이 생겼는지 확인하고, 없으면 `E-AUTO-UIS-SAVE`다
+- AC-17011.11: Given 보고서 4 · 6(아래쪽 표)의 `btnExcel2`를 누름, When 저장 창 전에 `frmPrivacyMemo`(개인정보 다운로드 사유, 의원 PC 2026-12-19 12:19)가 뜨면, Then `tBPrivacyMemo`에 정해 둔 글 `ERP 마감일지 집계(자동, 읽은 뒤 바로 지움)`(코드 안 상수 하나, 설정 · 파일로 못 바꿈)만 넣고 다시 읽어 같을 때만 `btnOK`를 누른다. 글을 못 넣거나 다르면 `btnCancel`을 누르고 `E-AUTO-UIS-WINDOW`다. 보고서 1 · 2 · 3 · 5(위쪽 표)에서 이 창이 뜨면 `btnCancel` + `E-AUTO-UIS-WINDOW`다. 의사랑에 넣는 글은 이 사유 하나뿐이다
+- AC-17011.12: Given FStat 창, When 운전기 · 일꾼이 보면, Then `GetScrollBarInfo` · `SBM_*` 같은 스크롤 막대 묻기를 하지 않는다(의원 PC에서 따라 보기 도구가 이것으로 AccessViolation 멈춤, 2026-12-19). 위쪽 표 줄 클릭 자리는 표 왼쪽 위 기준 x 60 · y 27 + 19×k(k 0 ~ 4)다
 
 ### REQ-17012: 받은 엑셀 지키기 [1판]
 - AC-17012.1: Given 받는 폴더 줄 `%ProgramData%\Seoseungkwan\ErpAuto\out`, When 설치가 만들면, Then 세 칸 모두 주인 Administrators · 물려받기 끊음이고, `ErpAuto` · `out`은 SYSTEM · Administrators 모두 권한만(Users 없음), `Seoseungkwan`은 거기에 Users 읽기만 더한다. 이미 있던 폴더도 이렇게 다시 맞춘다
