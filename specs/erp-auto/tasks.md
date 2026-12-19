@@ -100,7 +100,7 @@
 
 ## TASK-13: 의원 PC 첫 돌림 고침 (1판, 2026-12-19)
 - Phase: 2
-- AC: AC-17011.4, AC-17011.5, AC-17011.8, AC-17011.10, AC-17011.13, AC-17011.14, AC-17014.4, AC-17016.2, AC-17017.2
+- AC: AC-17011.4, AC-17011.5, AC-17011.7, AC-17011.8, AC-17011.10, AC-17011.13, AC-17011.14, AC-17014.4, AC-17016.2, AC-17017.2
 - REQ: REQ-17011, REQ-17014, REQ-17017
 - Files: helper/src/ErpAuto.Core/Contracts/AutoErrors.cs, helper/src/ErpAuto.Agent/ExportRun.cs, helper/src/ErpAuto.Fstat/**, helper/tests/ErpAuto.Fstat.Tests/**, helper/tests/FakeFStat/**, helper/tests/erp-auto-fstat.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/erp-auto-fixes.dotnet.test.ts
 - Tests: helper/tests/erp-auto-fixes.dotnet.test.ts, helper/tests/erp-auto-fstat.dotnet.test.ts
