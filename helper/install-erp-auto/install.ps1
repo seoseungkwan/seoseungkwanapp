@@ -1,0 +1,174 @@
+﻿# ERP 자동 마감 설치 (spec erp-auto AC-17019.1 · .2, AC-17012.1 · .5, design.md 15절)
+# - 설치.cmd가 부른다. 보통 권한으로 켜지면 그 사용자 SID를 들고 UAC를 꼭 한 번 물어 높은 권한으로 다시 켠다
+# - 높은 권한 쪽 차례: 돌던 것 끄기 → 앱 폴더 복사 → 받는 폴더 줄 → 오류 보고 빼기 → 예약 작업 둘 → 트레이 켜기(첫 설정 창)
+# - 레지스트리는 오류 보고 빼기 두 자리만 쓴다(AC-17021.2)
+# - 윈도우 PowerShell 5.1에서 돈다. 한글 문구가 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
+param(
+    [string]$UserSid = '',
+    [string]$UserName = ''
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3.0
+
+$appSource = Join-Path $PSScriptRoot 'app'
+$taskXmlDir = Join-Path $PSScriptRoot 'tasks'
+$taskFolder = '\Seoseungkwan'
+$taskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;__USER_SID__)'
+# 받는 폴더 줄 권한(AC-17012.1): 세 칸 모두 주인 BA · 물려받기 끊음 · SY/BA 모두. 맨 위(Seoseungkwan)만 Users 읽기(이 폴더만)
+$topSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
+$innerSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+# 오류 보고 빼기(AC-17012.5): 일꾼이 죽어도 메모리 덤프가 남거나 보내지지 않게
+$werExcluded = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\ExcludedApplications'
+$werDumps = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAutoAgent.exe'
+
+function Test-Admin {
+    $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+    return $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# 1. 보통 권한이면: 이 사용자 SID를 적어 들고 UAC 한 번으로 높은 권한 PowerShell을 켠 뒤 끝난다
+if (-not (Test-Admin)) {
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-UserSid', $sid, '-UserName', ('"' + $identity.Name + '"'))
+    try {
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait
+    }
+    catch {
+        Write-Host ''
+        Write-Host '설치하지 못했습니다. 관리자 허락 창에서 [예]를 눌러야 설치됩니다.' -ForegroundColor Red
+        Write-Host ''
+        [void](Read-Host '엔터를 누르면 이 창이 닫힙니다')
+        exit 1
+    }
+    exit 0
+}
+
+function Assert-NotReparse([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force
+    if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "폴더 $Path 가 다른 곳을 가리키는 이음점이라 멈췄습니다. 이 창을 사진으로 찍어 보내 주세요."
+    }
+}
+
+# 한 칸: 다시 지점이 아닌지 보고, 없으면 만들고, 있든 없든 권한을 SDDL 그대로 다시 맞춘다
+function Set-ErpFolder([string]$Parent, [string]$Name, [string]$sddl) {
+    Assert-NotReparse $Parent
+    $path = Join-Path $Parent $Name
+    Assert-NotReparse $path
+    if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
+    Assert-NotReparse $path
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    $security.SetSecurityDescriptorSddlForm($sddl)
+    (Get-Item -LiteralPath $path -Force).SetAccessControl($security)
+    return $path
+}
+
+# 받는 폴더 줄: %ProgramData% → Seoseungkwan → ErpAuto → out
+function Set-OutChain {
+    $programData = $env:ProgramData
+    if (-not $programData) { throw 'ProgramData 폴더를 찾지 못했습니다.' }
+    Assert-NotReparse $programData
+    $top = Set-ErpFolder $programData 'Seoseungkwan' $topSddl
+    $mid = Set-ErpFolder $top 'ErpAuto' $innerSddl
+    $out = Set-ErpFolder $mid 'out' $innerSddl
+    return $out
+}
+
+function Set-WerExclusion {
+    if (-not (Test-Path -LiteralPath $werExcluded)) { New-Item -Path $werExcluded -Force | Out-Null }
+    New-ItemProperty -LiteralPath $werExcluded -Name 'ErpAutoAgent.exe' -Value 1 -PropertyType DWord -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $werDumps)) { New-Item -Path $werDumps -Force | Out-Null }
+    New-ItemProperty -LiteralPath $werDumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force | Out-Null
+}
+
+function Get-ErpTaskFolder($service) {
+    $root = $service.GetFolder('\')
+    try { return $service.GetFolder($taskFolder) }
+    catch { return $root.CreateFolder('Seoseungkwan', $null) }
+}
+
+# 예약 작업 하나: XML 틀의 SID · 앱 폴더 자리를 채워 작업 폴더 \Seoseungkwan\에 같은 보안 글로 적는다
+function Register-ErpTask([string]$Name, [string]$Xml) {
+    $file = Join-Path $taskXmlDir $Xml
+    $xml = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+    $xml = $xml.Replace('__USER_SID__', $UserSid).Replace('__APP_DIR__', $appDir)
+    $sddl = $taskSddl.Replace('__USER_SID__', $UserSid)
+    $service = New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $folder = Get-ErpTaskFolder $service
+    # 6 = 만들거나 바꾸기, 3 = 로그인한 그 사용자 토큰
+    [void]$folder.RegisterTask($Name, $xml, 6, $null, $null, 3, $sddl)
+    return $folder
+}
+
+# 돌던 트레이 · 일꾼을 끈다(켜져 있으면 파일을 덮어쓸 수 없다)
+function Stop-ErpAuto {
+    $service = New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    try {
+        $folder = $service.GetFolder($taskFolder)
+        foreach ($name in @('ErpAuto Tray', 'ErpAuto Agent')) {
+            try { $folder.GetTask($name).Stop(0) } catch { Write-Verbose "작업 $name 없음" }
+        }
+    }
+    catch { Write-Verbose '작업 폴더 없음(처음 설치)' }
+    $running = @(Get-Process -Name 'ErpAuto', 'ErpAutoAgent' -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $running | Stop-Process -Force
+        $running | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+    }
+}
+
+$exitCode = 0
+try {
+    if ($UserSid -notmatch '^S-1-5-21-[0-9-]+$') { throw '설치할 사용자를 알지 못했습니다. 설치.cmd를 두 번 눌러 다시 해 주세요.' }
+    foreach ($exe in @('ErpAuto.exe', 'ErpAutoAgent.exe')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $appSource $exe))) {
+            throw "설치할 파일이 없습니다. 받은 zip을 오른쪽 클릭 → '모두 압축 풀기'를 한 뒤, 푼 폴더에서 설치.cmd를 누르세요."
+        }
+    }
+    $appDir = Join-Path ${env:ProgramFiles(x86)} 'Seoseungkwan\ErpAuto\app'
+    $productDir = Split-Path -Parent $appDir
+
+    # 2. 돌던 것 끄기
+    Stop-ErpAuto
+
+    # 3. 앱 폴더 복사(Program Files 아래라 관리자만 고칠 수 있다). 옛 파일은 지우고 새로 넣는다
+    New-Item -ItemType Directory -Force -Path $productDir | Out-Null
+    if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
+    Copy-Item -LiteralPath $appSource -Destination $appDir -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'uninstall.ps1') -Destination $productDir -Force
+    Get-ChildItem -LiteralPath $appDir -File -Recurse | Unblock-File
+
+    # 4. 받는 폴더 줄과 권한
+    [void](Set-OutChain)
+
+    # 5. 오류 보고 빼기
+    Set-WerExclusion
+
+    # 6. 예약 작업 둘
+    [void](Register-ErpTask -Name 'ErpAuto Agent' -Xml 'agent.xml')
+    $folder = Register-ErpTask -Name 'ErpAuto Tray' -Xml 'tray.xml'
+
+    # 7. 트레이를 그 사용자의 보통 권한으로 켠다(첫 설정 창이 뜬다)
+    [void]$folder.GetTask('ErpAuto Tray').Run($null)
+
+    Write-Host ''
+    Write-Host 'ERP 자동 마감을 설치했습니다.' -ForegroundColor Green
+    Write-Host "설치한 곳: $appDir"
+    Write-Host '오른쪽 아래에 ERP 자동 마감 아이콘과 설정 창이 뜹니다. 컴퓨터를 켤 때마다 저절로 켜집니다.'
+    Write-Host '자동 채우기는 꺼진 채로 깔립니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
+}
+catch {
+    $exitCode = 1
+    Write-Host ''
+    Write-Host '설치하지 못했습니다.' -ForegroundColor Red
+    Write-Host $_.Exception.Message
+    Write-Host '이 창을 사진으로 찍어 보내 주세요.'
+}
+
+Write-Host ''
+[void](Read-Host '엔터를 누르면 이 창이 닫힙니다')
+exit $exitCode
