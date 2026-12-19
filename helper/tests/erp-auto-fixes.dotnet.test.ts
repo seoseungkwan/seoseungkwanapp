@@ -35,7 +35,7 @@ beforeAll(() => {
 const count = (prefix: 'Passed' | 'Failed', ac: string) =>
   (run.output.match(new RegExp(`^\\s*${prefix} .*\\b${ac.replace(/[-.]/g, '_')}_`, 'gm')) ?? []).length
 
-const ACS = ['AC-17011.13', 'AC-17011.14', 'AC-17014.4', 'AC-17017.2']
+const ACS = ['AC-17011.13', 'AC-17011.14', 'AC-17014.4', 'AC-17016.2', 'AC-17017.2']
 
 describe('erp-auto 의원 PC 첫 돌림 고침 C#', () => {
   it('dotnet test가 모두 지난다', () => {

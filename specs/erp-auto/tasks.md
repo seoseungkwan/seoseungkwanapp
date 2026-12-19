@@ -100,12 +100,12 @@
 
 ## TASK-13: 의원 PC 첫 돌림 고침 (1판, 2026-12-19)
 - Phase: 2
-- AC: AC-17011.13, AC-17011.14, AC-17014.4, AC-17017.2
+- AC: AC-17011.4, AC-17011.5, AC-17011.8, AC-17011.10, AC-17011.13, AC-17011.14, AC-17014.4, AC-17016.2, AC-17017.2
 - REQ: REQ-17011, REQ-17014, REQ-17017
-- Files: helper/src/ErpAuto.Core/Contracts/AutoErrors.cs, helper/src/ErpAuto.Agent/ExportRun.cs, helper/src/ErpAuto.Fstat/FstatDriver.cs, helper/tests/ErpAuto.Fstat.Tests/FstatDriver.test.cs, helper/tests/erp-auto-fstat.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/erp-auto-fixes.dotnet.test.ts
-- Tests: helper/tests/erp-auto-fixes.dotnet.test.ts
+- Files: helper/src/ErpAuto.Core/Contracts/AutoErrors.cs, helper/src/ErpAuto.Agent/ExportRun.cs, helper/src/ErpAuto.Fstat/**, helper/tests/ErpAuto.Fstat.Tests/**, helper/tests/FakeFStat/**, helper/tests/erp-auto-fstat.dotnet.test.ts, helper/src/ErpAuto.Tray/Run/**, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/erp-auto-fixes.dotnet.test.ts
+- Tests: helper/tests/erp-auto-fixes.dotnet.test.ts, helper/tests/erp-auto-fstat.dotnet.test.ts
 - TDD: required
-- 메모: 의원 PC에서 사용자가 기다리는 동안 먼저 고친 것(단계 번호 · 백업 번호 · [다시 하기] = 지금 채우기 · [ERP 창 열기] 주소 · [멈추기] 2분 뒤 관 끊기 · 트레이 일 고리 예외 · 켠 요일 색)에 시험을 붙인다. 시험이 먼저가 아니었던 것은 사용자에게 알렸다
+- 메모: 마지막 독립 검토 고침(12-19 14:40)도 이 TASK다 — 운전기(조건 칸 창 말 · SendMessageTimeout · 늦은 창 닫기 · 모르는 창 여럿 · 보고서 창 한 번 보기 · 엑셀 단추 수 · 줄 클릭 다시 보기 · 아니요 주인 · Guard 예외)는 Fstat 시험(`helper/tests/erp-auto-fstat.dotnet.test.ts`), 트레이(비동기 관 · [멈추기] 굳지 않음 · 5 · 6 단계 번호 기록)는 이 TASK 시험. 의원 PC에서 사용자가 기다리는 동안 먼저 고친 것(단계 번호 · 백업 번호 · [다시 하기] = 지금 채우기 · [ERP 창 열기] 주소 · [멈추기] 2분 뒤 관 끊기 · 트레이 일 고리 예외 · 켠 요일 색)에 시험을 붙인다. 시험이 먼저가 아니었던 것은 사용자에게 알렸다
 
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3

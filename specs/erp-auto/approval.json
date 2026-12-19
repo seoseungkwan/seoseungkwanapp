@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-auto",
-  "approved_at": "2026-12-19T05:00:21Z",
+  "approved_at": "2026-12-19T05:15:01Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "b41e8eacd1595caf9f86fed13794b40607d909731017fffb817b62ef5b995b63",
+  "spec_sha256": "0cd7616670bf0273aca1e4c64558a4cdc9fd6951353ead9334ba374a19344eb0",
   "scope": [
     ".github/workflows/erp-auto.yml",
     "docs/ARCHITECTURE.md",
@@ -28,7 +28,6 @@
     "helper/src/ErpAuto.Core/Contracts/AutoErrors.cs",
     "helper/src/ErpAuto.Core/Update/**",
     "helper/src/ErpAuto.Fstat/**",
-    "helper/src/ErpAuto.Fstat/FstatDriver.cs",
     "helper/src/ErpAuto.Tray/ErpAuto.Tray.csproj",
     "helper/src/ErpAuto.Tray/Program.cs",
     "helper/src/ErpAuto.Tray/Run/**",
@@ -46,7 +45,6 @@
     "helper/src/Precheck.Windows/Update/**",
     "helper/tests/ErpAuto.Core.Tests/**",
     "helper/tests/ErpAuto.Fstat.Tests/**",
-    "helper/tests/ErpAuto.Fstat.Tests/FstatDriver.test.cs",
     "helper/tests/ErpAuto.Uis.Tests/**",
     "helper/tests/ErpAuto.Windows.Tests/**",
     "helper/tests/ErpAuto.Windows.Tests/Agent/**",
