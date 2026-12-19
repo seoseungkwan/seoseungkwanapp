@@ -3,7 +3,7 @@ import { readDx } from '@/components/mediai/dx/read'
 import { readStats } from '@/components/mediai/stats/read'
 import { readNumbers } from '@/lib/mediai/numbers/read'
 import type { AskHospital, Metric } from '@/lib/mediai/numbers/types'
-import { followUp, looksFollow, priceItem, spellTimes } from './follow'
+import { followUp, looksFollow, priceItem, spellTimes, withoutPrice } from './follow'
 import type { Frame } from './types'
 
 // 코드가 앞 질문에 잇기 · 초성 때 (specs/mediai-chat design.md 4-1절). 병원 이름 · 메뉴얼 말은 모두 지어낸 것이다. 오늘은 2026-12-17 목요일
@@ -341,5 +341,83 @@ describe('AC-13904.7: 이어 묻기 모양', () => {
 
   it.each(['주차 어디야', '독감 주사 얼마', '10회 묶음이랑 비교하면?', '진단서 떼려면 뭐가 필요해?'])('AC-13904.7: 이어 묻기 모양이 아니다(`%s`)', (said) => {
     expect(looksFollow(said)).toBe(false)
+  })
+})
+
+// ── 2차 (specs/mediai-chat-2 design.md 2-4절): 움직임 말 걷기 · 끝말 붙여 잇기 · 끝의 값 말 떼기 ──
+describe('AC-16701.6: 개수와 움직임 말만 친 이어 묻기', () => {
+  const server = (text: string) => ({ text, kind: 'server' })
+  const dosu = price('도수 60분 얼마')
+
+  it('AC-16701.6: 새 움직임 말(맞으면 · 사면 · 떼면 · 뽑으면 · 끊으면)은 친 말 그대로 잇는다', () => {
+    expect(followUp('4번 맞으면?', price('증식주사 얼마예요'), ADMIN)).toEqual(server('증식주사 4번 맞으면 얼마'))
+    expect(followUp('2개 사면?', price('무릎 보조기 얼마'), ADMIN)).toEqual(server('무릎 보조기 2개 사면 얼마'))
+    expect(followUp('3장 떼면?', price('진단서 얼마'), ADMIN)).toEqual(server('진단서 3장 떼면 얼마'))
+    expect(followUp('3장 뽑으면?', price('진단서 얼마'), ADMIN)).toEqual(server('진단서 3장 뽑으면 얼마'))
+    expect(followUp('10번 끊으면?', dosu, ADMIN)).toEqual(server('도수 60분 10번 끊으면 얼마'))
+  })
+
+  it('AC-16701.6: 받으면 · 하면 · 이면 · 은은 1차 그대로 `받으면 얼마`로 잇는다', () => {
+    expect(followUp('3번 하면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 받으면 얼마'))
+    expect(followUp('5번 받으면?', dosu, ADMIN)).toEqual(server('도수 60분 5번 받으면 얼마'))
+    expect(followUp('5번은?', dosu, ADMIN)).toEqual(server('도수 60분 5번 받으면 얼마'))
+    expect(followUp('5번이면?', dosu, ADMIN)).toEqual(server('도수 60분 5번 받으면 얼마'))
+    expect(followUp('두 곳이면?', price('초음파 얼마'), ADMIN)).toEqual(server('초음파 두 곳 받으면 얼마'))
+  })
+
+  it('AC-16701.6: 새 다섯 낱말은 따로 선 낱말일 때만 걷는다(주사면 · 검사면 · 약사면의 사면은 아니다)', () => {
+    expect(followUp('콜라겐 주사면?', dosu, ADMIN)).toEqual(server('콜라겐 주사 얼마'))
+    expect(followUp('초음파 검사면?', dosu, ADMIN)).toEqual(server('초음파 검사 얼마'))
+    expect(followUp('영양주사면?', dosu, ADMIN)).toEqual(server('영양주사 얼마'))
+    expect(followUp('약사면?', dosu, ADMIN)).toEqual(server('약사 얼마'))
+    expect(followUp('증식주사면?', { kind: 'dx', word: 'TPI' }, ADMIN)).toEqual({ text: '증식주사 상병 뭐 있어야 해', kind: 'read' })
+    expect(followUp('주사면?', { kind: 'dx', word: 'TPI' }, ADMIN)).toEqual({ text: '주사 상병 뭐 있어야 해', kind: 'read' })
+  })
+
+  it('AC-16701.6: 개수 없이 따로 서서 끝난 `약 사면?`은 그 낱말을 걷는다', () => {
+    expect(followUp('약 사면?', dosu, ADMIN)).toEqual(server('약 얼마'))
+  })
+
+  it('AC-16701.6: 이어 묻기 모양 판정은 바뀌지 않는다', () => {
+    for (const said of ['4번 맞으면?', '2개 사면?', '3번 못 받으면?', '콜라겐 주사면?', '약 사면?']) expect(looksFollow(said), said).toBe(true)
+    expect(looksFollow('도수 60분 3번 못 받으면?')).toBe(false)
+  })
+})
+
+describe('AC-16701.7: 다른 말이 하나 더 있는 이어 묻기는 끝말을 걷지 않고 잇는다', () => {
+  const server = (text: string) => ({ text, kind: 'server' })
+  const dosu = price('도수 60분 얼마')
+
+  it('AC-16701.7: 안 · 못 · 덜이 든 글은 친 글 그대로 잇는다(뜻이 다른 글이 짧은 계산 질문처럼 보이지 않게)', () => {
+    expect(followUp('3번 못 받으면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 못 받으면 얼마'))
+    expect(followUp('3번 안 하면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 안 하면 얼마'))
+    expect(followUp('3번 덜 받으면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 덜 받으면 얼마'))
+    expect(followUp('4번 안 맞으면?', price('증식주사 얼마예요'), ADMIN)).toEqual(server('증식주사 4번 안 맞으면 얼마'))
+  })
+
+  it('AC-16701.7: 목록 밖의 …면 낱말도 잘라 내지 않는다', () => {
+    expect(followUp('3번 늦으면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 늦으면 얼마'))
+    expect(followUp('3번 예약하면?', dosu, ADMIN)).toEqual(server('도수 60분 3번 예약하면 얼마'))
+  })
+
+  it('AC-16701.7: 이면 · 은 · 는으로 끝난 글은 1차 그대로다', () => {
+    expect(followUp('토요일 3번이면?', dosu, ADMIN)).toEqual(server('도수 60분 토요일 3번 얼마'))
+    expect(followUp('10회 묶음이면?', dosu, ADMIN)).toEqual(server('도수 60분 10회 묶음 얼마'))
+    expect(followUp('10회 묶음은?', dosu, ADMIN)).toEqual(server('도수 60분 10회 묶음 얼마'))
+  })
+})
+
+describe('AC-16704.1 · 16704.2: 끝의 값 말 떼기 (withoutPrice)', () => {
+  it('AC-16704.1: 글 끝의 값 말과 끝말을 뗀다. …면 낱말은 그대로 둔다', () => {
+    expect(withoutPrice('조퇴 3번 하면 얼마예요')).toBe('조퇴 3번 하면')
+    expect(withoutPrice('지각하면 얼마야?')).toBe('지각하면')
+    expect(withoutPrice('연차 남으면 비용은요')).toBe('연차 남으면')
+    expect(withoutPrice('조퇴 세 번 하면 가격')).toBe('조퇴 세 번 하면')
+  })
+
+  it('AC-16704.2: 값 말이 글 끝에 없거나 남는 글이 없으면 null', () => {
+    expect(withoutPrice('얼마나 걸려')).toBeNull()
+    expect(withoutPrice('얼마예요')).toBeNull()
+    expect(withoutPrice('조퇴 3번 하면')).toBeNull()
   })
 })

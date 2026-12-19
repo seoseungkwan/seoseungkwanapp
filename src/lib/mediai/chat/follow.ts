@@ -15,14 +15,16 @@ export type Followed = { text: string; kind: 'read' | 'server' }
 
 const LEAD = /^(?:그럼|그러면|그건|그거|거기서)(?:[\s,]+|$)/
 const ASK_TAIL = /\s*(?:좀\s?)?알려\s?(?:줘|주세요|줄래)요?$/
+/** 따로 선 낱말일 때만 걷는 움직임 말(mediai-chat-2 AC-16701.6). `주사면` · `검사면`의 사면은 아니다 */
+const TAKES_APART = ['맞으면', '사면', '떼면', '뽑으면', '끊으면']
 /** 가장 긴 것부터 */
-const IF_TAIL = /(?:받으면|하면|이면|면)$/
+const IF_TAIL = new RegExp(`(?:(?<=^|\\s)(?:${TAKES_APART.join('|')})|받으면|하면|이면|면)$`)
 const ALSO_TAIL = /(?:도요|도)$/
 const TOPIC_TAIL = /(?:은|는)$/
 const LOOKS = /^(.*?)(?:받으면|하면|이면|면|도요|도|은|는)\s*[?？]$/
 
-/** 앞뒤의 이어 묻기 말을 걷은 것. shaped = 이어 묻기 말이 있었음 · also = `도`로 붙였음 */
-type Stripped = { rest: string; shaped: boolean; also: boolean; cut: string }
+/** 앞뒤의 이어 묻기 말을 걷은 것. shaped = 이어 묻기 말이 있었음 · also = `도`로 붙였음 · whole = `이면`이 아닌 `…면` 끝말을 걷기 전 글 */
+type Stripped = { rest: string; shaped: boolean; also: boolean; cut: string; whole: string }
 
 function strip(said: string): Stripped {
   let text = said.normalize('NFKC').trim()
@@ -34,10 +36,10 @@ function strip(said: string): Stripped {
   }
   for (const [tail, also] of [[IF_TAIL, false], [ALSO_TAIL, true], [TOPIC_TAIL, false]] as const) {
     const m = tail.exec(text)
-    if (m !== null && m.index > 0) return { rest: text.slice(0, m.index).trim(), shaped: true, also, cut: m[0] }
+    if (m !== null && m.index > 0) return { rest: text.slice(0, m.index).trim(), shaped: true, also, cut: m[0], whole: tail === IF_TAIL && m[0] !== '이면' ? text : '' }
   }
   // '어제요'의 요는 이어 묻기 말이 아니다
-  return { rest: text.replace(/(?<=.)요$/, '').trim(), shaped, also: false, cut: '' }
+  return { rest: text.replace(/(?<=.)요$/, '').trim(), shaped, also: false, cut: '', whole: '' }
 }
 
 /**
@@ -198,14 +200,22 @@ export function priceItem(question: string): string | null {
   return item === '' ? null : item
 }
 
-function followPrice(rest: string, shaped: boolean, priced: string, today: string): Followed | null {
+/** 글 끝의 값 말(얼마예요 · 가격 …)을 뗀 글(mediai-chat-2 AC-16704.1). `…면` 낱말은 그대로 둔다. 값 말이 끝에 없거나 남는 글이 없으면 null */
+export function withoutPrice(question: string): string | null {
+  const rest = PRICE_END.exec(question.normalize('NFKC').trim())?.[1]?.trim() ?? ''
+  return rest === '' ? null : rest
+}
+
+function followPrice(rest: string, shaped: boolean, priced: string, today: string, cut: string, whole: string): Followed | null {
   const count = COUNT.exec(rest)
   if (count !== null) {
     // 새 개수가 오면 앞 항목의 개수는 뺀다(`도수 40분 5번` 뒤 `10번 받으면?` → `도수 40분 10번`)
     const item = priced.replace(new RegExp(COUNT.source, 'g'), ' ').replace(/\s+/g, ' ').trim() || priced
     const other = (rest.slice(0, count.index) + rest.slice(count.index + count[0].length)).trim()
-    if (other === '') return { text: `${item} ${count[0]} 받으면 얼마`, kind: 'server' }
-    return other.split(/\s+/).length <= 1 && !NOT_NAME.test(other) ? { text: `${item} ${rest} 얼마`, kind: 'server' } : null
+    // 새 움직임 말은 친 말 그대로, 그 밖은 `받으면`(mediai-chat-2 AC-16701.6)
+    if (other === '') return { text: `${item} ${count[0]} ${TAKES_APART.includes(cut) ? cut : '받으면'} 얼마`, kind: 'server' }
+    // 다른 말이 있으면 `…면` 끝말을 잘라 내지 않는다(`3번 못 받으면?`이 `3번 못 얼마`가 되지 않게, AC-16701.7)
+    return other.split(/\s+/).length <= 1 && !NOT_NAME.test(other) ? { text: `${item} ${whole || rest} 얼마`, kind: 'server' } : null
   }
   if (!shaped || rest.split(/\s+/).length > 3 || NOT_NAME.test(rest)) return null
   // 항목 이름이 없는 조건 · 때 · 일(60분 · 토요일 · 야간 · 재발급 · 지난달)만 적은 글은 앞 항목을 빼게 되므로 잇지 않는다
@@ -218,7 +228,7 @@ function followPrice(rest: string, shaped: boolean, priced: string, today: strin
 /** 앞 질문의 뼈대에 짧은 글을 이어 온전한 질문을 만든다. 이을 수 없으면 null */
 export function followUp(said: string, last: Frame | null, known: Known): Followed | null {
   if (last === null || last.kind === 'manual') return null
-  const { rest, shaped, also, cut } = strip(said)
+  const { rest, shaped, also, cut, whole } = strip(said)
   if (rest === '') return null
   const { today, hospitals } = known
   const read = (text: string): Followed => ({ text, kind: 'read' })
@@ -245,7 +255,7 @@ export function followUp(said: string, last: Frame | null, known: Known): Follow
     case 'price':
       // 숫자 이름(신환 · 매출 …)이나 병원 이름이 든 말은 앞 가격 항목으로 바꾸지 않는다(이미 정한 것 5, AC-13909.1)
       if (metricSpans(rest).length > 0 || hospitalSpans(rest, hospitals).length > 0 || isHospital(rest, hospitals)) return null
-      return followPrice(rest, shaped, last.item, today)
+      return followPrice(rest, shaped, last.item, today, cut, whole)
   }
 }
 
