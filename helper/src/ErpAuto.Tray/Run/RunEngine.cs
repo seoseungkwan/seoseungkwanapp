@@ -1,0 +1,590 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
+using ErpAuto.Uis;
+using Precheck.Core.Erp;
+
+namespace ErpAuto.Tray.Run;
+
+/// <summary>
+/// 트레이 돌리기 몸통(spec erp-auto TASK-7, design.md 7 · 8절). 한 스레드에서만 부른다(Tick · Handle).
+/// 시간표 규칙(TASK-1) → 쉬기 · 잠김 → 일꾼 export → UisJob.Of → ErpWindow.Open(auto) · 최소화 → report → 상태 · 다시 하기 · 기록.
+/// 트레이로는 합계 숫자 · 칸 수 · 번호만 온다. 기록 줄에는 날짜 · 결과 · 칸 수만 쓴다
+/// </summary>
+public sealed class RunEngine
+{
+    /// <summary>ERP 단계에서 report:를 기다리는 시간(AC-17013.8)</summary>
+    public static readonly TimeSpan FillWait = TimeSpan.FromMinutes(10);
+    public const string HeldFile = "held.json";
+
+    private sealed class Pending
+    {
+        public Pending(DateTimeOffset at, RetryFrom from, List<ErpUisRead>? reads)
+        {
+            At = at;
+            From = from;
+            Reads = reads;
+        }
+
+        public DateTimeOffset At { get; }
+        public RetryFrom From { get; }
+        public List<ErpUisRead>? Reads { get; }
+    }
+
+    private sealed class DayJob
+    {
+        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads)
+        {
+            Day = day;
+            How = how;
+            From = from;
+            Reads = reads;
+        }
+
+        public string Day { get; }
+        public RunHow How { get; }
+        public RetryFrom From { get; }
+        public List<ErpUisRead>? Reads { get; }
+    }
+
+    private readonly RunParts p;
+    private readonly Dictionary<string, Pending> pending = new(StringComparer.Ordinal);
+    /// <summary>오늘 더 시도하지 않을 날(다시 하기를 다 썼음). 날이 바뀌면 비운다</summary>
+    private readonly HashSet<string> spent = new(StringComparer.Ordinal);
+    private string spentOn = "";
+    private HashSet<string>? held;
+
+    private ErpLink erp = ErpLink.Unknown;
+    private DateTimeOffset? erpAt;
+    private TrayPhase phase = TrayPhase.Idle;
+    private RunView? runView;
+    private WaitView? waitView;
+    private DoneView? doneView;
+    private FailView? failView;
+    private string? waitDay;
+    private DateTimeOffset? waitSince;
+    private int runNo;
+    private volatile bool stopAsked;
+
+    public RunEngine(RunParts parts)
+    {
+        p = parts ?? throw new ArgumentNullException(nameof(parts));
+    }
+
+    public event Action<TrayState>? Changed;
+
+    /// <summary>다시 할 날과 그 때</summary>
+    public IReadOnlyDictionary<string, DateTimeOffset> RetryAt => pending.ToDictionary(k => k.Key, v => v.Value.At, StringComparer.Ordinal);
+
+    /// <summary>[멈추기]: 지금 날이 끝나면 남은 날을 시작하지 않는다(아무 스레드에서)</summary>
+    public void AskStop() => stopAsked = true;
+
+    private string Today => Ymd.Today(p.Clock.Now);
+
+    // ---- 시간표 ----
+
+    /// <summary>1분마다 · 깸 · 시계 바뀜에 부른다</summary>
+    public void Tick()
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = p.Store.ReadSettings();
+        var st = p.Store.ReadState(today);
+        if (spentOn != today)
+        {
+            spent.Clear();
+            spentOn = today;
+        }
+        if (s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule())
+        {
+            Publish(ScheduleText.OtherOwner);
+            return;
+        }
+        var locked = p.Idle.Locked;
+        if (waitDay != null)
+        {
+            var give = ScheduleRules.GiveUpCode(waitDay, now, locked);
+            if (give != null)
+            {
+                GiveUp(ScheduleRules.TargetDay(s.Auto, waitDay), give, now);
+                waitDay = null;
+                waitSince = null;
+                waitView = null;
+                st = p.Store.ReadState(today);
+            }
+        }
+        var jobs = DueJobs(s, st, now);
+        if (jobs.Count == 0)
+        {
+            if (phase == TrayPhase.Waiting) phase = TrayPhase.Idle;
+            waitView = null;
+            waitDay = null;
+            waitSince = null;
+            Publish();
+            return;
+        }
+        if (IdleGate.Decide(now, p.Idle.LastInput, locked) == IdleDecision.Wait)
+        {
+            waitDay ??= today;
+            waitSince ??= now;
+            phase = TrayPhase.Waiting;
+            waitView = new WaitView { Day = jobs[jobs.Count - 1].Day, Since = waitSince.Value };
+            Publish();
+            return;
+        }
+        var waited = waitSince == null ? 0 : (int)Math.Max(0, (now - waitSince.Value).TotalMinutes);
+        waitDay = null;
+        waitSince = null;
+        waitView = null;
+        RunDays(jobs, byPerson: false, waited);
+    }
+
+    private HashSet<string> Held()
+    {
+        if (held != null) return held;
+        held = new HashSet<string>(StringComparer.Ordinal);
+        var text = p.Store.ReadText(HeldFile);
+        if (text == null) return held;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.TryGetProperty("days", out var days) && days.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var d in days.EnumerateArray())
+                {
+                    if (d.ValueKind == JsonValueKind.String && Ymd.IsValid(d.GetString())) held.Add(d.GetString()!);
+                }
+            }
+        }
+        catch (JsonException) { }
+        return held;
+    }
+
+    private void Hold(string day, string today)
+    {
+        var set = Held();
+        set.Add(day);
+        var oldest = Ymd.AddDays(today, -StateFile.KeepDays);
+        set.RemoveWhere(d => Ymd.Compare(d, oldest) < 0);
+        var root = new JsonObject { ["v"] = 1, ["days"] = new JsonArray(set.OrderBy(d => d, StringComparer.Ordinal).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray()) };
+        p.Store.WriteText(HeldFile, root.ToJsonString());
+    }
+
+    /// <summary>지금 돌릴 날: 때가 된 다시 하기 + (때 됨이면) 놓친 날 · 오늘 것. readOnly로 막힌 날 · 기다리는 다시 하기 · 오늘 다 쓴 날은 뺀다</summary>
+    private List<DayJob> DueJobs(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
+    {
+        var list = new List<DayJob>();
+        var heldDays = Held();
+        foreach (var pair in pending.Where(x => x.Value.At <= now).OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            list.Add(new DayJob(pair.Key, RunHow.Retry, pair.Value.From, pair.Value.Reads));
+        }
+        if (ScheduleRules.IsDue(s, st, now))
+        {
+            var target = ScheduleRules.TargetDay(s.Auto, Ymd.Today(now));
+            foreach (var day in ScheduleRules.DaysToFill(s, st, now))
+            {
+                if (heldDays.Contains(day) || pending.ContainsKey(day) || spent.Contains(day)) continue;
+                list.Add(new DayJob(day, Ymd.Compare(day, target) < 0 ? RunHow.Missed : RunHow.Auto, RetryFrom.Export, null));
+            }
+        }
+        return list;
+    }
+
+    private void GiveUp(string day, string code, DateTimeOffset now)
+    {
+        var today = Ymd.Today(now);
+        var st = p.Store.ReadState(today);
+        st.Days.TryGetValue(day, out var old);
+        if (old != null && ScheduleRules.IsFinished(old)) return;
+        st.Days[day] = new DayState { S = DayStatus.Failed, Tries = old?.Tries ?? 0, Cells = 0, Code = code, How = RunHow.Auto };
+        p.Store.WriteState(st, today);
+        Log(new LogLine { At = now, Run = ++runNo, Step = LogStep.Wait, Day = day, Status = code, How = RunHow.Auto });
+        phase = TrayPhase.Failed;
+        failView = new FailView { Day = day, Code = code, Final = true };
+    }
+
+    private void RunDays(IReadOnlyList<DayJob> jobs, bool byPerson, int waited)
+    {
+        stopAsked = false;
+        var start = p.Clock.Now;
+        runNo++;
+        foreach (var job in jobs)
+        {
+            if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
+            RunDay(job, byPerson, waited);
+        }
+        stopAsked = false;
+        Publish();
+    }
+
+    // ---- 날 하나 ----
+
+    private static UisErpSettings CodeSettings(ErpAutoSettings s)
+    {
+        if (s.CodesJson == null) return UisSettings.Empty();
+        try
+        {
+            using var doc = JsonDocument.Parse(s.CodesJson);
+            return UisSettings.Read(doc.RootElement);
+        }
+        catch (JsonException)
+        {
+            return UisSettings.Empty();
+        }
+    }
+
+    /// <summary>쪽지가 null일 때: 받은 것이 모두 진료 0건이면 zero</summary>
+    private static bool IsZero(IReadOnlyList<ErpUisRead> reads)
+    {
+        var seen = false;
+        foreach (var r in reads)
+        {
+            switch (r)
+            {
+                case VisitsRead v:
+                    if (v.People != 0) return false;
+                    seen = true;
+                    break;
+                case IncomeRead i:
+                    if (i.Heads != 0) return false;
+                    seen = true;
+                    break;
+                case VisitPatientsRead vp:
+                    if (vp.Rows != 0) return false;
+                    seen = true;
+                    break;
+            }
+        }
+        return seen;
+    }
+
+    private void RunDay(DayJob job, bool byPerson, int waited)
+    {
+        var t0 = p.Clock.Now;
+        var today = Ymd.Today(t0);
+        var s = p.Store.ReadSettings();
+        runView = new RunView { Day = job.Day, Step = RunStep.Export, ByPerson = byPerson, How = job.How };
+        phase = TrayPhase.Running;
+        Publish();
+
+        DayOutcome? outcome = null;
+        var reads = job.From == RetryFrom.Fill ? job.Reads : null;
+        var files = 0;
+        var blank = 0;
+        p.Awake.Hold();
+        try
+        {
+            if (reads == null)
+            {
+                var reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
+                {
+                    var view = runView;
+                    if (view == null) return;
+                    view.ReportsDone = pr.Done;
+                    view.ReportsTotal = pr.Total;
+                    Publish();
+                });
+                if (!reply.Ok)
+                {
+                    outcome = DayOutcome.Fail(reply.Code ?? AutoErrors.Agent);
+                }
+                else
+                {
+                    var list = new List<ErpUisRead>();
+                    string? code = null;
+                    foreach (var f in reply.Files ?? Array.Empty<ExportFile>())
+                    {
+                        if (f.Code != null)
+                        {
+                            // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2)
+                            if ((f.Report == 5 || f.Report == 6) && f.Code == AutoErrors.UisScreen)
+                            {
+                                blank++;
+                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = AutoErrors.UisScreen, How = job.How });
+                                continue;
+                            }
+                            code ??= f.Code;
+                            continue;
+                        }
+                        if (f.ReadJson == null) continue;
+                        try
+                        {
+                            list.Add(UisRead.FromJson(f.ReadJson));
+                            files++;
+                        }
+                        catch (Exception e) when (e is JsonException || e is FormatException || e is InvalidOperationException || e is KeyNotFoundException)
+                        {
+                            code ??= AutoErrors.UisFormat;
+                        }
+                    }
+                    if (code != null) outcome = DayOutcome.Fail(code);
+                    else
+                    {
+                        reads = list;
+                        PutCodes(job.Day, list, today);
+                    }
+                }
+            }
+
+            if (outcome == null && reads != null)
+            {
+                runView.Step = RunStep.Plan;
+                var jobJson = UisJob.Of(reads, CodeSettings(s), JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
+                if (jobJson == null)
+                {
+                    outcome = IsZero(reads) ? new DayOutcome(DayStatus.Zero, null, false) : DayOutcome.Fail(AutoErrors.NoValues);
+                }
+                else
+                {
+                    runView.Step = RunStep.Fill;
+                    Publish();
+                    var opened = p.Erp.Open(jobJson.ToJsonString(), new FillOptions { Auto = true, SkipConfirmed = true });
+                    if (opened != null)
+                    {
+                        outcome = DayOutcome.Fail(opened == ErpErrors.Busy ? AutoErrors.Busy : AutoErrors.ErpStopped);
+                    }
+                    else
+                    {
+                        p.Erp.Minimize();
+                        var report = p.Erp.WaitReport(FillWait);
+                        if (report == null) p.Erp.Drop();
+                        else
+                        {
+                            erp = report.Status == "login" ? ErpLink.LoginNeeded : ErpLink.LoggedIn;
+                            erpAt = p.Clock.Now;
+                        }
+                        outcome = ReportMap.Of(report);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            p.Awake.Release();
+        }
+        Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, waited, t0);
+    }
+
+    private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, int waited, DateTimeOffset t0)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var st = p.Store.ReadState(today);
+        st.Days.TryGetValue(job.Day, out var old);
+        var tries = Math.Min(RetryRule.MaxTries, (old?.Tries ?? 0) + 1);
+        st.Days[job.Day] = new DayState { S = o.Status, Tries = tries, Cells = o.Cells, Code = o.Code, How = job.How };
+        var good = o.Status == DayStatus.Done || o.Status == DayStatus.Zero || o.Status == DayStatus.Skipped;
+        if (job.How == RunHow.Now && good) st.FirstNowDone = true;
+        p.Store.WriteState(st, today);
+        pending.Remove(job.Day);
+        if (o.Held) Hold(job.Day, today);
+
+        runView = null;
+        if (good)
+        {
+            phase = TrayPhase.Done;
+            doneView = new DoneView { Day = job.Day, Cells = o.Cells, ManualCells = o.Missed, BlankCells = blank };
+            failView = null;
+        }
+        else if (o.Status == DayStatus.Stopped)
+        {
+            phase = TrayPhase.Idle;
+        }
+        else
+        {
+            var code = o.Code ?? AutoErrors.Agent;
+            var plan = o.Retry ? RetryRule.After(code, tries, job.How, now) : new RetryPlan(false, null, 0);
+            if (plan.Retry && plan.At != null) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads);
+            else spent.Add(job.Day);
+            phase = TrayPhase.Failed;
+            failView = new FailView { Day = job.Day, Code = code, RetryAt = plan.At, Left = plan.Left, Final = !plan.Retry };
+        }
+
+        Log(new LogLine
+        {
+            At = now,
+            Run = runNo,
+            Step = LogStep.Done,
+            Day = job.Day,
+            Status = o.Code ?? o.Status.ToString().ToLowerInvariant(),
+            Files = files,
+            Cells = o.Cells,
+            NotPut = o.Missed,
+            Blank = blank,
+            WaitedMinutes = waited,
+            Ms = (long)(now - t0).TotalMilliseconds,
+            Try = tries,
+            How = job.How,
+        });
+    }
+
+    private void Log(LogLine line)
+    {
+        try
+        {
+            p.Store.Append(line);
+        }
+        catch (IOException) { }
+    }
+
+    /// <summary>그날 기간별처방통계(보고서 2) 코드 줄을 codes.json에(AC-17015.2)</summary>
+    private void PutCodes(string day, IReadOnlyList<ErpUisRead> reads, string today)
+    {
+        var rx = reads.OfType<RxRead>().FirstOrDefault(r => r.Date == day) ?? reads.OfType<RxRead>().FirstOrDefault();
+        if (rx == null) return;
+        p.Store.WriteText(CodesFile.FileName, CodesFile.Put(p.Store.ReadText(CodesFile.FileName), day, CodesFile.Of(rx), today));
+    }
+
+    // ---- 화면 명령 ----
+
+    public void Handle(UiCommand c)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = p.Store.ReadSettings();
+        var st = p.Store.ReadState(today);
+        switch (c.Kind)
+        {
+            case UiCommandKind.SaveSettings:
+                if (c.Settings != null)
+                {
+                    c.Settings.Auto.On = s.Auto.On;
+                    c.Settings.ScheduleOwner = s.ScheduleOwner;
+                    p.Store.WriteSettings(c.Settings);
+                }
+                break;
+            case UiCommandKind.TurnOn:
+                if (AutoSwitch.TurnOn(s, st, today).Ok)
+                {
+                    p.Store.WriteSettings(s);
+                    p.Store.WriteState(st, today);
+                }
+                break;
+            case UiCommandKind.TurnOff:
+                AutoSwitch.TurnOff(s, st);
+                p.Store.WriteSettings(s);
+                p.Store.WriteState(st, today);
+                pending.Clear();
+                break;
+            case UiCommandKind.FillNow:
+                RunDays(new[] { new DayJob(ScheduleRules.TargetDay(s.Auto, today), RunHow.Now, RetryFrom.Export, null) }, byPerson: true, 0);
+                return;
+            case UiCommandKind.StartNow:
+                {
+                    var jobs = ScheduleRules.DaysToFill(s, st, now).Where(d => !Held().Contains(d))
+                        .Select(d => new DayJob(d, RunHow.Auto, RetryFrom.Export, null)).ToList();
+                    waitDay = null;
+                    waitSince = null;
+                    waitView = null;
+                    if (jobs.Count > 0) RunDays(jobs, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.SkipToday:
+                ScheduleRules.SkipDay(st, ScheduleRules.TargetDay(s.Auto, today), RunHow.Auto);
+                p.Store.WriteState(st, today);
+                waitDay = null;
+                waitSince = null;
+                waitView = null;
+                if (phase == TrayPhase.Waiting) phase = TrayPhase.Idle;
+                break;
+            case UiCommandKind.Stop:
+                AskStop();
+                break;
+            case UiCommandKind.RetryNow:
+            case UiCommandKind.RetryDay:
+                {
+                    var day = c.Kind == UiCommandKind.RetryDay && Ymd.IsValid(c.Day) ? c.Day! : failView?.Day ?? ScheduleRules.TargetDay(s.Auto, today);
+                    pending.TryGetValue(day, out var had);
+                    pending.Remove(day);
+                    spent.Remove(day);
+                    held?.Remove(day);
+                    RunDays(new[] { new DayJob(day, RunHow.Retry, had?.From ?? RetryFrom.Export, had?.Reads) }, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.OpenErpWindow:
+                {
+                    var tab = p.Erp.OnErp();
+                    if (tab != null)
+                    {
+                        erp = tab.Value ? ErpLink.LoggedIn : ErpLink.LoginNeeded;
+                        erpAt = p.Clock.Now;
+                    }
+                    break;
+                }
+            case UiCommandKind.RefreshCodes:
+                {
+                    // 1판: 일꾼 codes = 어제 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
+                    var reply = p.Agent.Call(AgentCommand.Codes, null, null);
+                    if (reply.Ok && reply.Rows != null)
+                    {
+                        var day = Ymd.AddDays(today, -1);
+                        var rows = reply.Rows.Select(r => new DayCode(r.Code, r.Name, r.Qty, 0));
+                        p.Store.WriteText(CodesFile.FileName, CodesFile.Put(p.Store.ReadText(CodesFile.FileName), day, rows, today));
+                    }
+                    break;
+                }
+            case UiCommandKind.ExportSettings:
+                // 가져오기는 화면(Ui)이 한다. 내보내기는 화면이 실어 보낸 설정(없으면 저장된 것)을 사람이 고른 파일에
+                if (c.File != null) ExportSettings(c.Settings ?? s, c.File);
+                break;
+        }
+        Publish();
+    }
+
+    /// <summary>`ERP자동마감_설정.json` = `{ v: 1, auto, codes }`(UTF-8, scheduleOwner 빼고)</summary>
+    public static void ExportSettings(ErpAutoSettings s, string file)
+    {
+        try
+        {
+            var node = JsonNode.Parse(SettingsFile.ToJson(s))!.AsObject();
+            node.Remove("scheduleOwner");
+            File.WriteAllText(file, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) { }
+    }
+
+    // ---- 화면에 알리기 ----
+
+    private string NextLine(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
+    {
+        if (phase == TrayPhase.Running && runView != null) return ScheduleText.Running(runView.Day);
+        if (phase == TrayPhase.Waiting && waitView != null) return ScheduleText.Waiting(waitView.Day, waitView.Since);
+        if (pending.Count > 0) return ScheduleText.Retry(pending.Values.Min(x => x.At), now);
+        var next = ScheduleRules.NextAt(s, st, now);
+        return next == null ? ScheduleText.Off : ScheduleText.Next(next.Value, now);
+    }
+
+    /// <summary>지금 상태를 화면에 보낸다(둘째 트레이가 첫째를 부를 때도)</summary>
+    public void Publish(string? nextLine = null)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = p.Store.ReadSettings();
+        var st = p.Store.ReadState(today);
+        var codes = CodesFile.Group(p.Store.ReadText(CodesFile.FileName), today, out var codesAt);
+        var state = new TrayState
+        {
+            Settings = s,
+            CanTurnOn = st.FirstNowDone,
+            Erp = erp,
+            ErpCheckedAt = erpAt,
+            NextLine = nextLine ?? NextLine(s, st, now),
+            Phase = phase,
+            Run = runView,
+            Wait = waitView,
+            Done = doneView,
+            Fail = failView,
+            Log = p.Store.Log,
+            Codes = codes,
+            CodesAt = codesAt,
+        };
+        Changed?.Invoke(state);
+    }
+}
