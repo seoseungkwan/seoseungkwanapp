@@ -343,6 +343,8 @@ public sealed class RunEngine
             foreach (var job in jobs)
             {
                 if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
+                // 도는 중에 끄기를 눌렀으면 남은 저절로 날(다시 하기 · 놓친 날 · 그날 것)은 하지 않는다(설정은 바로 적용, AC-17023.3)
+                if (IsAutoHow(job.How) && !AutoOnNow()) break;
                 last = job.Day;
                 // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
                 if (!RunDay(job, byPerson, waited)) break;
@@ -788,15 +790,33 @@ public sealed class RunEngine
         {
             var code = o.Code ?? AutoErrors.Agent;
             var plan = o.Retry ? RetryRule.After(code, tries, job.How, now) : new RetryPlan(false, null, 0);
-            // 도는 중에 끄기를 눌렀으면 10분 뒤 다시 하지 않는다(설정은 바로 적용, AC-17023.3 · 17009.1은 저절로 회차만)
-            if (plan.Retry && !store.ReadSettings().Auto.On) plan = new RetryPlan(false, null, 0);
-            if (plan.Retry && plan.At != null)
+            lock (gate)
             {
-                lock (gate) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads);
+                // 도는 중에 끄기를 눌렀으면 10분 뒤 다시 하지 않는다(설정은 바로 적용, AC-17023.3 · 17009.1은 저절로 회차만).
+                // 끈 탓이면 오늘 다 쓴 날로 두지 않는다: 같은 날 다시 켜면 그날을 다시 채운다. 끄기(ApplySettings)와 같은 잠금 안에서 보고 쓴다
+                var off = plan.Retry && !AutoOnNow();
+                if (off) plan = new RetryPlan(false, null, 0);
+                if (plan.Retry && plan.At != null) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads);
+                else if (!off) spent.Add(job.Day);
             }
-            else spent.Add(job.Day);
             phase = TrayPhase.Failed;
             failView = new FailView { Day = job.Day, Code = code, RetryAt = plan.At, Left = plan.Left, Final = !plan.Retry };
+        }
+    }
+
+    /// <summary>저절로 회차의 날(시간표 · 놓친 날 · 10분 뒤 다시 · [지금 시작])</summary>
+    private static bool IsAutoHow(RunHow how) => how == RunHow.Auto || how == RunHow.Missed || how == RunHow.Retry;
+
+    /// <summary>지금 켜기가 켜져 있나(설정 파일을 못 읽으면 켜짐으로 — 예전처럼 다시 하기를 남김)</summary>
+    private bool AutoOnNow()
+    {
+        try
+        {
+            return store.ReadSettings().Auto.On;
+        }
+        catch (Exception)
+        {
+            return true;
         }
     }
 
