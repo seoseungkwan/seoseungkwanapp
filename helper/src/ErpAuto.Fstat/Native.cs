@@ -149,6 +149,33 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool on);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
+
+    /// <summary>
+    /// 줄 클릭 전 FStat 주 창을 맨 앞으로(REQ-17022). 윈도는 뒤에서 도는 프로그램(예약 작업 일꾼)의 SetForegroundWindow를
+    /// 무시하므로 지금 앞 창의 입력 줄에 잠깐 붙었다가(AttachThreadInput) 올리고 바로 뗀다. 키 · 마우스 넣기는 없다
+    /// </summary>
+    public static void BringForward(IntPtr hwnd)
+    {
+        // 응답 없는 창에 붙거나 올리면 일꾼이 그 창을 기다리며 멈출 수 있다 → FStat이 응답 없으면 올리지 않고, 앞 창이 응답 없으면 붙지 않는다
+        if (IsHungAppWindow(hwnd)) return;
+        var fg = GetForegroundWindow();
+        var me = GetCurrentThreadId();
+        var other = fg == IntPtr.Zero ? 0u : GetWindowThreadProcessId(fg, out _);
+        var attached = other != 0 && other != me && !IsHungAppWindow(fg) && AttachThreadInput(me, other, true);
+        try
+        {
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(me, other, false);
+        }
+    }
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);

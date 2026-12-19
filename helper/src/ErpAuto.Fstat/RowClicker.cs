@@ -39,7 +39,7 @@ public static class RowClicker
             checkStop();
             if (!asked && options.IdleTime() >= Quiet)
             {
-                Native.SetForegroundWindow(main);
+                Native.BringForward(main);
                 asked = true;
             }
             if (Ready(main, grid, row, options, out var point))

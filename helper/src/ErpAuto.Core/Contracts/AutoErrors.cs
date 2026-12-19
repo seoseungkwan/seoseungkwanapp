@@ -16,14 +16,11 @@ public static class AutoErrors
     /// <summary>화면 다름의 단계(운전기 단계 이름 → 번호, 2026-12-19 의원 PC 첫 돌림이 어느 단계인지 몰라 더함). 단계 이름은 정한 낱말뿐</summary>
     public static readonly IReadOnlyDictionary<string, (string Code, string Where)> ScreenSteps = new Dictionary<string, (string, string)>
     {
-        ["attach-window"] = ("E-AUTO-UIS-SCREEN-MAIN", "통계 첫 화면"),
-        ["attach-toolbar"] = ("E-AUTO-UIS-SCREEN-MAIN", "통계 첫 화면"),
         ["attach-menus"] = ("E-AUTO-UIS-SCREEN-MENU", "위 단추 줄"),
         ["attach-tree"] = ("E-AUTO-UIS-SCREEN-TREE", "왼쪽 목록"),
         ["menu"] = ("E-AUTO-UIS-SCREEN-MENU", "위 단추 줄"),
         ["tree"] = ("E-AUTO-UIS-SCREEN-TREE", "왼쪽 목록"),
         ["form"] = ("E-AUTO-UIS-SCREEN-FORM", "보고서 창"),
-        ["conditions"] = ("E-AUTO-UIS-SCREEN-COND", "검색 조건"),
         ["cond-dura"] = ("E-AUTO-UIS-SCREEN-COND-DURA", "검색 기간 칸"),
         ["cond-pickers"] = ("E-AUTO-UIS-SCREEN-COND-DATE", "날짜 칸"),
         ["cond-oi"] = ("E-AUTO-UIS-SCREEN-COND-OI", "외래 · 입원 칸"),
@@ -91,11 +88,9 @@ public static class AutoErrors
     {
         [UisLogin] = new("의사랑 통계에 로그인이 안 돼 있어요", "의사랑 통계에 로그인이 안 돼 있었어요", "의사랑 통계 로그인 안 됨", true),
         [UisScreen] = Same("의사랑 통계 화면이 달라 누르지 않았어요", "의사랑 통계 화면 다름", false),
-        ["E-AUTO-UIS-SCREEN-MAIN"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(통계 첫 화면)", "화면 다름(통계 첫 화면)", false),
         ["E-AUTO-UIS-SCREEN-MENU"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(위 단추 줄)", "화면 다름(위 단추 줄)", false),
         ["E-AUTO-UIS-SCREEN-TREE"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(왼쪽 목록)", "화면 다름(왼쪽 목록)", false),
         ["E-AUTO-UIS-SCREEN-FORM"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(보고서 창)", "화면 다름(보고서 창)", false),
-        ["E-AUTO-UIS-SCREEN-COND"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 조건)", "화면 다름(검색 조건)", false),
         ["E-AUTO-UIS-SCREEN-COND-DURA"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 기간 칸)", "화면 다름(검색 기간 칸)", false),
         ["E-AUTO-UIS-SCREEN-COND-DATE"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(날짜 칸)", "화면 다름(날짜 칸)", false),
         ["E-AUTO-UIS-SCREEN-COND-OI"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(외래 · 입원 칸)", "화면 다름(외래 · 입원 칸)", false),

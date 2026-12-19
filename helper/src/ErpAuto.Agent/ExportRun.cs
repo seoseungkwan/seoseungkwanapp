@@ -24,7 +24,8 @@ public static class ExportRun
     public const int Picks = 5;
 
     /// <summary>회차 전체를 멈추는 까닭(나머지는 그 보고서만 번호)</summary>
-    private static bool Fatal(string code) => code == AutoErrors.Cancelled || code == AutoErrors.UisLogin;
+    /// <summary>회차 전체를 멈출 번호: 멈추기 · 로그인 · 의사랑 백업(30분 기다려도 안 끝남 — 다음 보고서가 또 30분 기다리지 않게, AC-17011.13)</summary>
+    private static bool Fatal(string code) => code == AutoErrors.Cancelled || code == AutoErrors.UisLogin || code == AutoErrors.UisBackup;
 
     /// <summary>읽기 까닭 번호를 관 번호로: 알려진 번호는 그대로, 날짜 까닭은 WRONG-DAY, 나머지는 FORMAT</summary>
     internal static string Map(string? code)

@@ -310,6 +310,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var stableSince = DateTime.MaxValue;
         while (DateTime.UtcNow < until)
         {
+            // 저장 중 백업 알림이 뜨면 기다린 만큼 저장 기다림도 늘린다(AC-17011.13)
+            until += s.WaitBackup();
             s.CheckStop(afterSave: true);
             if (!Native.Alive(s.DialogHwnd) && File.Exists(path))
             {
@@ -595,7 +597,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             try
             {
                 var cancel = ById(window, id, TimeSpan.FromSeconds(1), ControlType.Button);
-                if (cancel != null && cancel.Patterns.Invoke.IsSupported) Run(() => cancel.Patterns.Invoke.Pattern.Invoke());
+                // 사유 창은 모달이라 UIA Invoke가 먹지 않는다(확인 단추와 같음) → 그 단추에만 BM_CLICK
+                if (cancel != null) PressPosted(cancel);
             }
             catch (Exception) { }
         }
@@ -724,7 +727,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 if (_dialog != null && Native.Alive(DialogHwnd))
                 {
                     var cancel = ById(_dialog, FstatNames.CancelButton, TimeSpan.FromSeconds(1), ControlType.Button);
-                    if (cancel != null && cancel.Patterns.Invoke.IsSupported) Run(() => cancel.Patterns.Invoke.Pattern.Invoke());
+                    // 저장 창도 모달이라 그 취소 단추에만 BM_CLICK(저장 단추와 같음)
+                    if (cancel != null) PressPosted(cancel);
                     var until = DateTime.UtcNow + TimeSpan.FromSeconds(3);
                     while (Native.Alive(DialogHwnd) && DateTime.UtcNow < until) Thread.Sleep(100);
                 }

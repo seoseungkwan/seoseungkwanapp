@@ -117,8 +117,8 @@ public class FstatDriverTests
         Assert.Contains("report=일일수입통계\n", Read(file));
     }
 
-    [Fact(DisplayName = "AC-17011.8 의사랑 백업 알림('정보')이 뜨면 아무것도 누르지 않고 사라질 때까지 기다린 뒤(한도 멈춤) 이어서 받는다")]
-    public void AC_17011_8_backup_wait()
+    [Fact(DisplayName = "AC-17011.13 의사랑 백업 알림('정보')이 뜨면 아무것도 누르지 않고 사라질 때까지 기다린 뒤(한도 멈춤) 이어서 받는다")]
+    public void AC_17011_13_backup_wait()
     {
         using var fake = new FakeFstatProcess("--backup-ms=5000");
         using var driver = new FstatDriver(Quiet(o => { o.ReportLimit = TimeSpan.FromSeconds(30); o.BackupPoll = TimeSpan.FromMilliseconds(500); }));

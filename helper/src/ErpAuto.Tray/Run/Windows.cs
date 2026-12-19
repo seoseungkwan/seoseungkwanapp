@@ -387,16 +387,7 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         if (!Ensure() || cdp == null) return null;
         try
         {
-            var result = cdp.Call("Target.getTargets", null, null, TimeSpan.FromSeconds(5));
-            if (!result.TryGetProperty("targetInfos", out var infos) || infos.ValueKind != JsonValueKind.Array) return false;
-            foreach (var t in infos.EnumerateArray())
-            {
-                var url = t.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
-                if (url != null && url.StartsWith(FillScript.Origin, StringComparison.Ordinal)) return true;
-            }
-            // [ERP 창 열기]: ERP 쪽이 없으면 마감일지 주소로 새 탭을 연다(로그인은 그 창에서 사람이). 빈 첫 탭은 채우기 쪽지용으로 그대로 둔다
-            cdp.Call("Target.createTarget", w => w.WriteString("url", FillScript.ClosingUrl), null, TimeSpan.FromSeconds(5));
-            return false;
+            return ErpTabs.LookOrOpen(cdp, TimeSpan.FromSeconds(5));
         }
         catch (CdpException)
         {

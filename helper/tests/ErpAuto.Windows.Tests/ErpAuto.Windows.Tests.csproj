@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- [ERP 창 열기] 시험(ClinicFixes/, TASK-13)이 도우미 시험의 가짜 브라우저를 같이 쓴다 -->
+    <Compile Include="../Precheck.Core.Tests/Erp/FakeBrowser.test.cs" Link="Shared/FakeBrowser.test.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/ErpAuto.Core/ErpAuto.Core.csproj" />
     <ProjectReference Include="../../src/ErpAuto.Uis/ErpAuto.Uis.csproj" />
     <ProjectReference Include="../../src/ErpAuto.Fstat/ErpAuto.Fstat.csproj" />
