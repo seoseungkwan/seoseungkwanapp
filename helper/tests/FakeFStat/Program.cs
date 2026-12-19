@@ -15,6 +15,8 @@ namespace FakeFStat;
 ///       --upper=가|나|다(두 표 보고서 위 표 줄) · --files=폴더(있으면 "보고서-표-줄.xls" 바이트를 그대로 씀) ·
 ///       --combos-off · --dialog-delay-ms=n · --odd-dialog · --strays=n · --open-ms=n · --excel-off · --hang-ms=n (TASK-13 마지막 검토) ·
 ///       --search-ignored[=n] · --dtp-keys-dead · --date-buttons=both|split (명세 고침 5)
+/// --search-ms가 100 미만이면 btnSearch만 꼭 그 ms 동안 꺼지는 짧은 검색(0건 날 흉내, frmSearch 없음, 명세 고침 8).
+/// 시험 말(FakeFstatProcess.Hold): 주 창에 <see cref="MainForm.HoldMessage"/> — 단추 하나를 정한 ms 동안 꺼 둠(hold: · release:)
 /// </summary>
 public sealed class FakeOptions
 {
@@ -126,6 +128,9 @@ internal static class Program
 
 internal sealed class MainForm : Form
 {
+    /// <summary>시험 말(WM_APP + 0x31): wParam = 단추(1 btnSearch · 2 위쪽 표 엑셀 단추), lParam = 꺼 둘 ms. 껐으면 1</summary>
+    public const int HoldMessage = 0x8000 + 0x31;
+
     private static readonly Dictionary<string, string[]> Trees = new Dictionary<string, string[]>
     {
         ["인원통계"] = new[] { "내원일별환자현황", "예약환자통계", "가짜인원통계" },
@@ -170,6 +175,17 @@ internal sealed class MainForm : Form
         Controls.Add(_tree);
         Controls.Add(bar);
         FillTree("인원통계", Trees["인원통계"]);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == HoldMessage)
+        {
+            var report = ActiveMdiChild as ReportForm ?? MdiChildren.OfType<ReportForm>().LastOrDefault();
+            m.Result = new IntPtr(report != null && report.Hold(m.WParam.ToInt32(), m.LParam.ToInt32()) ? 1 : 0);
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     private void FillTree(string category, string[] items)
@@ -229,8 +245,10 @@ internal sealed class ReportForm : Form
     private readonly DateTimePicker _to = new FakePicker { Name = "dateTimePicker2", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
     /// <summary>검색이 한 번이라도 끝났나(아니면 표가 비어 있다 — 그대로 내보내면 export:unsearched)</summary>
     private bool _searched;
-    private readonly Button _search = new Button { Name = "btnSearch", Text = "검색(&S)", Left = 820, Top = 6, Width = 80 };
+    private readonly Button _search = new FakeButton { Name = "btnSearch", Text = "검색(&S)", Left = 820, Top = 6, Width = 80 };
     private readonly List<GridBox> _grids = new List<GridBox>();
+    /// <summary>표마다 엑셀 단추(위에서부터)</summary>
+    private readonly List<Button> _excel = new List<Button>();
     private Form? _busy;
     private string _searchedFrom = "";
     private string _searchedTo = "";
@@ -304,8 +322,9 @@ internal sealed class ReportForm : Form
             var x = 960;
             foreach (var b in new[] { "btnExcel", "btnOut", "btnGraph", "btnLarge", "btnPrint" })
             {
-                var button = new Button { Name = b + suffix, Text = "", Left = x, Top = 1, Width = 23, Height = 23 };
+                var button = new FakeButton { Name = b + suffix, Text = "", Left = x, Top = 1, Width = 23, Height = 23 };
                 x += 25;
+                if (b == "btnExcel") _excel.Add(button);
                 if (b == "btnExcel" && kind == 2 && no == 2 && Program.Options.ExcelOff) button.Enabled = false;
                 if (b == "btnExcel") button.Click += (_, _) => Excel(button, no);
                 else button.Click += (_, _) => Program.Log("press:" + button.Name);
@@ -361,34 +380,84 @@ internal sealed class ReportForm : Form
             return;
         }
         Program.Log("press:btnSearch");
+        var ms = Program.Options.SearchMs;
+        if (ms < 100)
+        {
+            // 0건 날처럼 아주 짧은 검색: btnSearch가 꼭 그 ms 동안만 꺼진다(그림 창 frmSearch는 뜨기 전에 끝남).
+            // 창 타이머는 15ms보다 짧게 못 재므로 표는 먼저 채우고 화면 줄에서 그 ms만 돈다(진짜 FStat도 검색 중 화면 줄이 바쁘다 —
+            // 창 꺼짐은 창 모양 글자라 그동안에도 읽힌다)
+            Searched();
+            _search.Enabled = false;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalMilliseconds < ms) System.Threading.Thread.SpinWait(20);
+            _search.Enabled = true;
+            Program.Log("search-done");
+            ShowStrays();
+            return;
+        }
         _search.Enabled = false;
         _busy = new Form { Name = "frmSearch", FormBorderStyle = FormBorderStyle.None, Size = new Size(288, 40), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Text = "" };
         _busy.Show(TopLevelControl as Form);
-        var timer = new Timer { Interval = Math.Max(50, Program.Options.SearchMs) };
+        var timer = new Timer { Interval = ms };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
             timer.Dispose();
-            _busy?.Close();
-            _busy = null;
-            _searchedFrom = DateText(_from);
-            _searchedTo = DateText(_to);
-            _searchedDura = Convert.ToString(_dura.SelectedItem) ?? "";
-            _searchedOi = Convert.ToString(_oi.SelectedItem) ?? "";
-            _searchedCli = Convert.ToString(_cli.SelectedItem) ?? "";
-            _searched = true;
-            var upper = _report switch
-            {
-                "일일수입통계" => new[] { "직장조합", "국민공단", "의료급여1종", "의료급여2종", "자보", "합계" },
-                "기간별처방통계" => new[] { "가짜코드A", "가짜코드B" },
-                _ => Program.Options.Upper ?? new[] { _searchedFrom },
-            };
-            _grids[0].SetRows(upper);
-            _grids[0].Pick(0);
-            _search.Enabled = true;
-            ShowStrays();
+            SearchDone();
         };
         timer.Start();
+    }
+
+    private void SearchDone()
+    {
+        _busy?.Close();
+        _busy = null;
+        Searched();
+        _search.Enabled = true;
+        Program.Log("search-done");
+        ShowStrays();
+    }
+
+    /// <summary>검색한 조건을 적고 위 표를 채운다</summary>
+    private void Searched()
+    {
+        _searchedFrom = DateText(_from);
+        _searchedTo = DateText(_to);
+        _searchedDura = Convert.ToString(_dura.SelectedItem) ?? "";
+        _searchedOi = Convert.ToString(_oi.SelectedItem) ?? "";
+        _searchedCli = Convert.ToString(_cli.SelectedItem) ?? "";
+        _searched = true;
+        var upper = _report switch
+        {
+            "일일수입통계" => new[] { "직장조합", "국민공단", "의료급여1종", "의료급여2종", "자보", "합계" },
+            "기간별처방통계" => new[] { "가짜코드A", "가짜코드B" },
+            _ => Program.Options.Upper ?? new[] { _searchedFrom },
+        };
+        _grids[0].SetRows(upper);
+        _grids[0].Pick(0);
+    }
+
+    /// <summary>
+    /// 시험 말: 단추 하나(1 = btnSearch, 2 = 위쪽 표 엑셀 단추)를 ms 동안 꺼 둔다 — 누르기 전부터 바쁜 FStat · 빈 표 단추 흉내.
+    /// 꺼짐 = hold:이름, 다시 켜짐 = release:이름
+    /// </summary>
+    public bool Hold(int which, int ms)
+    {
+        Button? found = which switch { 1 => _search, 2 => _excel.FirstOrDefault(), _ => null };
+        if (found == null || ms <= 0) return false;
+        Button target = found;
+        target.Enabled = false;
+        Program.Log("hold:" + target.Name);
+        var timer = new Timer { Interval = ms };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            target.Enabled = true;
+            Program.Log("release:" + target.Name);
+        };
+        timer.Start();
+        return true;
     }
 
     /// <summary>모르는 창(--strays=n): 검색이 끝날 때 한 번 띄우고 그대로 둔다(운전기가 누르거나 닫으면 안 됨)</summary>
@@ -605,6 +674,19 @@ internal static class OddSaveDialog
             }
         }
         return IntPtr.Zero;
+    }
+}
+
+/// <summary>
+/// 단추. 꺼진 채 BM_CLICK을 받으면 dropped:이름을 적는다 — 꺼진 WinForms 단추는 그 누름을 버린다(검색이 돌지 않음).
+/// 누르기 전부터 바쁜 btnSearch를 운전기가 눌렀는지 시험이 본다
+/// </summary>
+internal sealed class FakeButton : Button
+{
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x00F5 /* BM_CLICK */ && !Enabled) Program.Log("dropped:" + Name);
+        base.WndProc(ref m);
     }
 }
 

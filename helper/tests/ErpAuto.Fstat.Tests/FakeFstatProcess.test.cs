@@ -63,6 +63,22 @@ public sealed class FakeFstatProcess : IDisposable
 
     public string[] Presses() => Lines().Where(l => l.StartsWith("press:", StringComparison.Ordinal)).ToArray();
 
+    /// <summary>
+    /// 가짜에 시험 말: 지금 보고서 창의 단추 하나(btnSearch · btnExcel1)를 <paramref name="ms"/> 동안 꺼 둔다(누르기 전부터 바쁜 FStat 흉내).
+    /// 돌아오면 이미 꺼져 있다(가짜가 hold:이름 · 다시 켜면 release:이름을 적음)
+    /// </summary>
+    public void Hold(string button, int ms)
+    {
+        var which = button switch { "btnSearch" => 1, "btnExcel1" => 2, _ => throw new ArgumentOutOfRangeException(nameof(button)) };
+        _process.Refresh();
+        var main = _process.MainWindowHandle;
+        if (main == IntPtr.Zero || SendMessage(main, HoldMessage, new IntPtr(which), new IntPtr(ms)) != new IntPtr(1))
+            throw new InvalidOperationException("가짜 FStat이 단추를 끄지 못했다");
+    }
+
+    /// <summary>가짜 FStat MainForm.HoldMessage(WM_APP + 0x31)</summary>
+    private const uint HoldMessage = 0x8000 + 0x31;
+
     /// <summary>가짜의 창(주 창 말고) 가운데 보이는 것의 클래스 이름</summary>
     public string[] PopupClasses()
     {
@@ -106,5 +122,6 @@ public sealed class FakeFstatProcess : IDisposable
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
 }

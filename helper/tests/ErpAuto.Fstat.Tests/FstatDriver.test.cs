@@ -444,15 +444,36 @@ public class FstatDriverTests
         Assert.Empty(Directory.GetFiles(fake.Out));
     }
 
-    [Fact(DisplayName = "AC-17011.4 엑셀 단추는 보이고 켜진 것만 세어 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 누른다(아니면 E-AUTO-UIS-SCREEN)")]
+    // 명세 고침 8: 빈 표(아래쪽)의 엑셀 단추는 꺼져 있을 수 있다 — 켜짐까지 세면 위쪽 표 보고서 1 · 3이 SCREEN으로 막혔다
+    [Fact(DisplayName = "AC-17011.4 엑셀 단추는 보이는 것만 세어(켜짐은 안 셈) frmTwoGrid 2개 · frmThreeGrid 3개일 때만 고르고, 켜짐은 고른 단추만 5초 기다린다(꺼진 채면 누르지 않고 E-AUTO-UIS-SCREEN-EXCEL)")]
     public void AC_17011_4_excel_button_count()
     {
         using var fake = new FakeFstatProcess("--excel-off");
-        using var driver = new FstatDriver(Quiet());
-        var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        var excelAt = DateTime.MaxValue;
+        using var driver = new FstatDriver(Quiet(o => o.Stepped = step => { if (step == "excel") excelAt = DateTime.UtcNow; }));
+        // 아래쪽 표 엑셀 단추가 꺼져 있어도(빈 표) 위쪽 표를 받는 1 · 3은 받는다
+        var one = Read(driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Contains("report=일일수입통계\n", one);
+        Assert.Contains("grid=1\n", one);
+        var three = Read(driver.Export(3, Day, fake.Out, CancellationToken.None));
+        Assert.Contains("report=내원일별환자현황\n", three);
+        Assert.Contains("grid=1\n", three);
+        // 고른 단추가 잠깐 꺼져 있으면 켜질 때까지 기다렸다 누른다
+        using (var late = new FstatDriver(Quiet(o => o.Stepped = step => { if (step == "excel") fake.Hold("btnExcel1", 1500); })))
+        {
+            var text = Read(late.Export(3, Day, fake.Out, CancellationToken.None));
+            Assert.Contains("grid=1\n", text);
+            var lines = fake.Lines();
+            var released = Array.IndexOf(lines, "release:btnExcel1");
+            Assert.True(released >= 0 && released < Array.LastIndexOf(lines, "press:btnExcel1"), string.Join(",", lines));
+            Assert.DoesNotContain("dropped:btnExcel1", lines);
+        }
+        // 고른 단추(아래쪽 표)가 5초 안에 켜지지 않으면 누르지 않는다
+        var e = Fails(() => driver.Export(4, Day, fake.Out, CancellationToken.None));
         Assert.Equal(FstatCodes.Screen, e.Code);
         Assert.Equal("excel", e.Step);
-        Assert.DoesNotContain(fake.Presses(), p => p.StartsWith("press:btnExcel", StringComparison.Ordinal));
+        Assert.True(DateTime.UtcNow - excelAt >= TimeSpan.FromSeconds(4.5), "고른 단추가 켜지기를 5초 기다린다");
+        Assert.DoesNotContain(fake.Lines(), l => l == "press:btnExcel2" || l == "dropped:btnExcel2");
         // 세 표 보고서(기간별처방통계)는 단추 셋이 다 켜져 있어 받는다
         Assert.Contains("report=기간별처방통계\n", Read(driver.Export(2, Day, fake.Out, CancellationToken.None)));
     }
@@ -510,6 +531,66 @@ public class FstatDriverTests
             Assert.Contains("search-ignored", fake.Lines());
             Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("press:btnExcel", StringComparison.Ordinal) || l == "export:unsearched");
             Assert.Empty(Directory.GetFiles(fake.Out));
+        }
+    }
+
+    // 명세 고침 8: 0건 날 검색은 매우 짧다. 보는 틈(멈출 일 보기 수십 ms) 안에 끝나면 거짓 SCREEN-SEARCH → 기간 채우기에서 두 번이면 기간 전체가 섰다
+    [Fact(DisplayName = "AC-17011.4 아주 짧은 검색(50ms · 5ms)도 검색한 표시를 놓치지 않고 받는다(누른 뒤 2초는 쉬지 않고 봄)")]
+    public void AC_17011_4_short_search_seen()
+    {
+        foreach (var ms in new[] { 50, 5 })
+        {
+            using var fake = new FakeFstatProcess("--search-ms=" + ms);
+            using var driver = new FstatDriver(Quiet());
+            foreach (var report in new[] { 1, 3 })
+            {
+                var text = Read(driver.Export(report, Day, fake.Out, CancellationToken.None));
+                Assert.Contains("from=" + Day + "\n", text);
+                Assert.Contains("to=" + Day + "\n", text);
+            }
+            var lines = fake.Lines();
+            Assert.Equal(2, lines.Count(l => l == "press:btnSearch"));
+            Assert.Equal(2, lines.Count(l => l == "search-done"));
+            Assert.DoesNotContain("export:unsearched", lines);
+        }
+    }
+
+    // 명세 고침 8: 누르기 전부터 btnSearch가 꺼져 있으면 BM_CLICK은 버려지고, 그 바쁨을 '검색한 표시'로 치면 검색 안 된 표를 받는다
+    [Fact(DisplayName = "AC-17011.4 누르기 전부터 바쁘면(btnSearch 꺼짐) 켜질 때까지 10초 기다린 뒤 누르고 그 바쁨은 검색한 표시로 치지 않는다 · 그래도 바쁘면 누르지 않고 E-AUTO-UIS-SCREEN-SEARCH")]
+    public void AC_17011_4_search_busy_before_press()
+    {
+        using var fake = new FakeFstatProcess();
+        using (var driver = new FstatDriver(Quiet(o => o.Stepped = step => { if (step == "search") fake.Hold("btnSearch", 500); })))
+        {
+            var text = Read(driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Contains("from=" + Day + "\n", text);
+            var lines = fake.Lines();
+            var held = Array.IndexOf(lines, "hold:btnSearch");
+            var released = Array.IndexOf(lines, "release:btnSearch");
+            var pressed = Array.IndexOf(lines, "press:btnSearch");
+            Assert.True(held >= 0 && held < released && released < pressed, string.Join(",", lines));
+            Assert.DoesNotContain("dropped:btnSearch", lines);
+            Assert.DoesNotContain("export:unsearched", lines);
+        }
+        var heldAt = DateTime.MaxValue;
+        using (var driver = new FstatDriver(Quiet(o => o.Stepped = step =>
+        {
+            if (step != "search") return;
+            fake.Hold("btnSearch", 15000);
+            heldAt = DateTime.UtcNow;
+        })))
+        {
+            var e = Fails(() => driver.Export(3, Day, fake.Out, CancellationToken.None));
+            var waited = DateTime.UtcNow - heldAt;
+            Assert.Equal(FstatCodes.Screen, e.Code);
+            Assert.Equal("search", e.Step);
+            Assert.True(waited >= TimeSpan.FromSeconds(9.5) && waited < TimeSpan.FromSeconds(14), "10초 기다린 뒤 누르지 않고 멈춘다: " + waited);
+            var lines = fake.Lines();
+            Assert.Equal(1, lines.Count(l => l == "press:btnSearch")); // 처음 보고서 것만
+            Assert.Equal(1, lines.Count(l => l.StartsWith("press:btnExcel", StringComparison.Ordinal)));
+            Assert.DoesNotContain("dropped:btnSearch", lines);
+            Assert.DoesNotContain("export:unsearched", lines);
+            Assert.Single(Directory.GetFiles(fake.Out));
         }
     }
 

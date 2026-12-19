@@ -63,7 +63,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             s.Step("search");
             Search(s, main);
             s.Step("excel");
-            s.PressExcel(ExcelButton(form, r));
+            s.PressExcel(ExcelButton(s, form, r));
             return SaveAs(s, folder, r.Lower);
         });
     }
@@ -89,42 +89,63 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             InputSent?.Invoke(at);
             Thread.Sleep(Settle);
             s.Step("excel");
-            s.PressExcel(ExcelButton(form, r));
+            s.PressExcel(ExcelButton(s, form, r));
             return SaveAs(s, folder, r.Lower);
         });
     }
 
+    /// <summary>고른 엑셀 단추가 켜지기를 기다리는 한도(AC-17011.4)</summary>
+    private static readonly TimeSpan ExcelEnabledWait = TimeSpan.FromSeconds(5);
+
     /// <summary>
-    /// 보고서 창의 btnExcel* 가운데 화면 안에 있고 보이고 켜진 것만 위에서부터 줄 세워 위쪽 표 = 첫째, 아래쪽 표 = 둘째.
-    /// 그 수가 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 고르고 아니면 SCREEN(다른 꼴 창에서 엉뚱한 표를 받지 않게).
-    /// 일일수입통계(1)는 위쪽만(AC-17011.9)
+    /// 보고서 창의 btnExcel* 가운데 화면 안에 있고 보이는 것만(켜짐은 세지 않음 — 빈 표의 단추는 꺼져 있을 수 있다) 위에서부터 줄 세워
+    /// 위쪽 표 = 첫째, 아래쪽 표 = 둘째. 그 수가 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 고르고 아니면 SCREEN(다른 꼴 창에서 엉뚱한 표를 받지 않게).
+    /// 켜짐은 고른 단추만 보고 5초 안에 켜져야 돌려준다(아니면 SCREEN → 단계 excel = E-AUTO-UIS-SCREEN-EXCEL). 일일수입통계(1)는 위쪽만(AC-17011.9)
     /// </summary>
-    private static AutomationElement ExcelButton(AutomationElement form, FstatReport r)
+    private static AutomationElement ExcelButton(Session s, AutomationElement form, FstatReport r)
     {
         var want = string.Equals(r.Form, "frmThreeGrid", StringComparison.Ordinal) ? 3 : 2;
         var index = r.Excel == FstatGrid.Upper ? 0 : 1;
         var until = DateTime.UtcNow + FindWait;
+        AutomationElement chosen;
         for (;;)
         {
             var buttons = All(form, "btnExcel")
-                .Where(Shown)
+                .Where(Visible)
                 .OrderBy(b => b.BoundingRectangle.Top)
                 .ToArray();
-            if (buttons.Length == want) return buttons[index];
+            if (buttons.Length == want)
+            {
+                chosen = buttons[index];
+                break;
+            }
             if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
+            s.CheckStop();
             Thread.Sleep(100);
         }
+        var hwnd = chosen.Properties.NativeWindowHandle.ValueOrDefault;
+        var enabled = DateTime.UtcNow + ExcelEnabledWait;
+        while (!(Native.IsWindowEnabled(hwnd) && chosen.IsEnabled))
+        {
+            if (DateTime.UtcNow >= enabled) throw new FstatException(FstatCodes.Screen);
+            s.CheckStop();
+            Thread.Sleep(100);
+        }
+        return chosen;
     }
 
-    /// <summary>화면 안(가려진 자리 아님)이고 보이고 켜진 단추</summary>
-    private static bool Shown(AutomationElement button)
+    /// <summary>화면 안(가려진 자리 아님)이고 보이는 단추(켜짐은 안 봄)</summary>
+    private static bool Visible(AutomationElement button)
     {
-        if (button.IsOffscreen || !button.IsEnabled) return false;
+        if (button.IsOffscreen) return false;
         var box = button.BoundingRectangle;
         if (box.Width <= 0 || box.Height <= 0) return false;
         var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
         return hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd);
     }
+
+    /// <summary>보이고 켜진 단추(날짜 단추 btnAgo · btnNext)</summary>
+    private static bool Shown(AutomationElement button) => button.IsEnabled && Visible(button);
 
     public void Dispose() => _uia.Dispose();
 
@@ -379,30 +400,54 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return "";
     }
 
-    /// <summary>검색을 누른 뒤 검색한 표시를 기다리는 한도(AC-17011.4)</summary>
+    /// <summary>검색 누르기 전 btnSearch가 켜지기를 · 누른 뒤 검색한 표시를 기다리는 한도(AC-17011.4)</summary>
     private static readonly TimeSpan SearchSeen = TimeSpan.FromSeconds(10);
+    /// <summary>누른 뒤 쉬지 않고 보는 동안(0건 날 검색은 매우 짧다)</summary>
+    private static readonly TimeSpan SearchTight = TimeSpan.FromSeconds(2);
+    /// <summary>쉬지 않고 보는 동안 멈출 일(창 훑기 · UIA · 백업 알림 — 수십 ms)을 보는 간격</summary>
+    private static readonly TimeSpan SearchStopEvery = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// btnSearch(BM_CLICK) 뒤 10초 안에 검색한 표시(btnSearch 꺼짐 · frmSearch 뜸)를 한 번이라도 보고 그 표시가 사라지면 끝(U5).
-    /// 못 보면 엑셀을 누르지 않고 SCREEN(단계 search → E-AUTO-UIS-SCREEN-SEARCH) — 검색 안 된 표를 받지 않게(AC-17011.4, 의원 PC 12-19)
+    /// 검색(AC-17011.4, U5). 누르기 전: btnSearch가 켜져 있고 frmSearch가 없을 때까지 10초 기다린다(꺼진 단추에 간 BM_CLICK은 버려진다).
+    /// 그래도 바쁘면 누르지 않고 SCREEN(단계 search → E-AUTO-UIS-SCREEN-SEARCH) — 누르기 전부터 있던 바쁨은 검색한 표시로 치지 않는다.
+    /// 누른 뒤(BM_CLICK): 10초 안에 검색한 표시(btnSearch 꺼짐 · frmSearch 뜸)를 한 번이라도 보고 그 표시가 사라지면 끝. 0건 날 검색은 매우 짧아
+    /// 누른 뒤 2초는 쉬지 않고(Thread.Sleep(0)) 보고 멈출 일은 100ms마다만 본다 — 그 틈에 끝난 검색을 놓치면 거짓 SCREEN-SEARCH.
+    /// 못 보면 엑셀을 누르지 않고 SCREEN — 검색 안 된 표를 받지 않게(의원 PC 12-19)
     /// </summary>
     private static void Search(Session s, AutomationElement main)
     {
         var button = ById(main, "btnSearch", FindWait) ?? throw new FstatException(FstatCodes.Screen);
         var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
         if (hwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
-        s.PressButton(button);
-        var until = DateTime.UtcNow + SearchSeen;
-        var seen = false;
+        var ready = DateTime.UtcNow + SearchSeen;
         for (;;)
         {
-            // 창 꺼짐은 FStat 화면 줄에 묻지 않고 읽는다(검색 중 화면 줄이 바빠도 빨리 봄)
-            var busy = !Native.IsWindowEnabled(hwnd) || s.SearchWindowOpen();
+            s.Clear(); // 멈출 일을 보고, 모르는 창이 없을 때만 누른다
+            if (Native.IsWindowEnabled(hwnd) && !s.SearchWindowOpen()) break;
+            if (DateTime.UtcNow >= ready) throw new FstatException(FstatCodes.Screen);
+            Thread.Sleep(50);
+        }
+        PressPosted(button);
+        var clock = Stopwatch.StartNew();
+        var seen = false;
+        var stopAt = SearchStopEvery; // 누른 바로 뒤에는 멈출 일 보기(수십 ms)를 하지 않는다 — 그 틈에 끝나는 검색이 있다
+        for (;;)
+        {
+            var now = clock.Elapsed;
+            var tight = now < SearchTight;
+            var full = !tight || now >= stopAt;
+            // 창 꺼짐 · 창 크기는 FStat 화면 줄에 묻지 않고 읽는다(검색 중 화면 줄이 바빠도 봄). 쉬지 않고 볼 때 frmSearch는 창 크기로만(UIA 없음)
+            var busy = !Native.IsWindowEnabled(hwnd) || s.SearchWindowOpen(quick: !full);
             if (busy) seen = true;
-            else if (seen) return;
-            else if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);
-            s.CheckStop();
-            Thread.Sleep(20);
+            else if (seen && (full || !s.SearchWindowOpen())) return;
+            else if (!seen && now >= SearchSeen) throw new FstatException(FstatCodes.Screen);
+            if (full)
+            {
+                s.CheckStop();
+                stopAt = clock.Elapsed + SearchStopEvery;
+            }
+            if (tight) Thread.Sleep(0);
+            else Thread.Sleep(20);
         }
     }
 
@@ -758,7 +803,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             Tap(element);
         }
 
-        /// <summary>검색 줄 단추(btnSearch · btnAgo · btnNext): 모르는 창이 없을 때만 BM_CLICK(AC-17011.5)</summary>
+        /// <summary>날짜 단추(btnAgo · btnNext): 모르는 창이 없을 때만 BM_CLICK(AC-17011.5). btnSearch는 켜지기를 기다려 <see cref="Search"/>가 누른다</summary>
         public void PressButton(AutomationElement button)
         {
             Clear();
@@ -896,12 +941,14 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             return false;
         }
 
-        public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(h => h != MainHwnd && IsSearchWindow(h));
+        /// <summary>frmSearch가 떠 있나. <paramref name="quick"/>이면 창 크기로만 본다(UIA를 부르지 않음 — 검색 뒤 쉬지 않고 볼 때)</summary>
+        public bool SearchWindowOpen(bool quick = false) => Native.TopWindows(_pid).Any(h => h != MainHwnd && IsSearchWindow(h, quick));
 
         /// <summary>검색 중 그림 창(frmSearch, 288x40 — 의원 PC)</summary>
-        private bool IsSearchWindow(IntPtr hwnd)
+        private bool IsSearchWindow(IntPtr hwnd, bool quick = false)
         {
             if (Native.GetWindowRect(hwnd, out var r) && r.Right - r.Left == 288 && r.Bottom - r.Top == 40) return true;
+            if (quick) return false;
             try { return _d._uia.FromHandle(hwnd).Properties.AutomationId.ValueOrDefault == "frmSearch"; }
             catch (Exception) { return false; }
         }
