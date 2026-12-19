@@ -1,0 +1,216 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using ErpAuto.Core.Contracts;
+using ErpAuto.Fstat;
+using ErpAuto.Uis;
+
+namespace ErpAuto.Agent;
+
+/// <summary>FStat 누르기 뮤텍스(AC-17010.3). 이미 잡혀 있으면 `E-AUTO-BUSY`</summary>
+public static class FstatLock
+{
+    public const string Name = @"Global\Seoseungkwan.ErpAuto.Fstat";
+
+    private sealed class Held : IDisposable
+    {
+        private readonly Mutex _mutex;
+        public Held(Mutex mutex) => _mutex = mutex;
+
+        public void Dispose()
+        {
+            _mutex.ReleaseMutex();
+            _mutex.Dispose();
+        }
+    }
+
+    public static IDisposable? TryTake()
+    {
+        var mutex = new Mutex(false, Name);
+        bool got;
+        try
+        {
+            got = mutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            got = true;
+        }
+        if (got) return new Held(mutex);
+        mutex.Dispose();
+        return null;
+    }
+}
+
+/// <summary>한 회차의 바꿔 넣을 것(같은 프로세스 시험). exe는 늘 처음 값이다(명령 줄 깃발 없음, AC-17021.5)</summary>
+public sealed class AgentOptions
+{
+    public AgentOptions(IFstatDriver driver, RunFolders folders)
+    {
+        Driver = driver;
+        Folders = folders;
+    }
+
+    public IFstatDriver Driver { get; }
+    public RunFolders Folders { get; }
+    public UisReader? Reader { get; set; }
+    public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
+}
+
+/// <summary>
+/// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `cancel`, `update`(2판)와 표 밖은 `E-AUTO-PIPE-BAD`.
+/// 답은 숫자 · 번호뿐(AC-17003.3). 관이 끊기면 `cancel`과 같이 멈추고 회차 폴더를 지운다(AC-17003.8)
+/// </summary>
+public sealed class AgentSession
+{
+    private readonly Stream _pipe;
+    private readonly AgentOptions _o;
+    private readonly object _write = new();
+
+    public AgentSession(Stream pipe, AgentOptions options)
+    {
+        _pipe = pipe;
+        _o = options;
+    }
+
+    private UisReader Reader => _o.Reader ?? ((bytes, day) => UisErpRead.ReadFor(bytes, _o.Today(), day));
+
+    private void Send(string line)
+    {
+        if (Encoding.UTF8.GetByteCount(line) + 1 > PipeLine.ReplyMax) line = AgentMessages.Fail(1, AutoErrors.Agent);
+        lock (_write)
+        {
+            try
+            {
+                PipeLine.Write(_pipe, line);
+            }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    public void Run()
+    {
+        CancellationTokenSource? work = null;
+        Task? running = null;
+        try
+        {
+            for (;;)
+            {
+                string? line;
+                try
+                {
+                    line = PipeLine.Read(_pipe, PipeLine.RequestMax);
+                }
+                catch (Exception e) when (e is IOException || e is ObjectDisposedException || e is InvalidOperationException)
+                {
+                    break;
+                }
+                if (line == null) break;
+                var parsed = AgentMessages.ParseRequest(line);
+                var request = parsed.Request;
+                if (request == null)
+                {
+                    if (parsed.Id == 0) break;
+                    Send(AgentMessages.Fail(parsed.Id, parsed.Code ?? AutoErrors.PipeBad));
+                    continue;
+                }
+                switch (request.Command)
+                {
+                    case AgentCommand.Check:
+                        Send(Check(request.Id));
+                        break;
+                    case AgentCommand.Cancel:
+                        work?.Cancel();
+                        Send(AgentMessages.Ok(request.Id));
+                        break;
+                    case AgentCommand.Export:
+                    case AgentCommand.Codes:
+                        if (running != null && !running.IsCompleted)
+                        {
+                            Send(AgentMessages.Fail(request.Id, AutoErrors.Busy));
+                            break;
+                        }
+                        if (request.Command == AgentCommand.Export)
+                        {
+                            var bad = AgentMessages.CheckExportDate(request.Date!, _o.Today());
+                            if (bad != null)
+                            {
+                                Send(AgentMessages.Fail(request.Id, bad));
+                                break;
+                            }
+                        }
+                        work?.Dispose();
+                        work = new CancellationTokenSource();
+                        var token = work.Token;
+                        running = Task.Run(() => Work(request, token));
+                        break;
+                    default:
+                        Send(AgentMessages.Fail(request.Id, AutoErrors.PipeBad));
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            // 관 끊김 = cancel: 도는 일을 멈추고 회차 폴더가 지워질 때까지 기다린다
+            work?.Cancel();
+            try
+            {
+                running?.Wait(TimeSpan.FromMinutes(3));
+            }
+            catch (AggregateException) { }
+            work?.Dispose();
+        }
+    }
+
+    private static readonly string[] States = { "running", "login", "none" };
+
+    private string Check(int id)
+    {
+        try
+        {
+            var c = _o.Driver.Check();
+            var i = Array.IndexOf(States, c.Fstat);
+            return AgentMessages.CheckReply(id, i < 0 ? FstatState.None : (FstatState)i, c.Version, c.Screen);
+        }
+        catch (FstatException e)
+        {
+            return AgentMessages.Fail(id, ExportRun.Map(e.Code));
+        }
+        catch (Exception)
+        {
+            return AgentMessages.Fail(id, AutoErrors.Agent);
+        }
+    }
+
+    private void Work(AgentRequest request, CancellationToken cancel)
+    {
+        string reply;
+        try
+        {
+            using var held = FstatLock.TryTake() ?? throw new AgentException(AutoErrors.Busy);
+            using var run = _o.Folders.Create();
+            ProgressSink progress = (done, total, report, inputAt) => Send(AgentMessages.Progress(request.Id, done, total, report, inputAt));
+            reply = request.Command == AgentCommand.Export
+                ? AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress))
+                : AgentMessages.CodesReply(request.Id, ExportRun.Codes(_o.Driver, run, Reader, _o.Today(), cancel, progress));
+        }
+        catch (AgentException e)
+        {
+            reply = AgentMessages.Fail(request.Id, e.Code);
+        }
+        catch (FstatException e)
+        {
+            reply = AgentMessages.Fail(request.Id, ExportRun.Map(e.Code));
+        }
+        catch (Exception)
+        {
+            reply = AgentMessages.Fail(request.Id, cancel.IsCancellationRequested ? AutoErrors.Cancelled : AutoErrors.Agent);
+        }
+        Send(reply);
+    }
+}
