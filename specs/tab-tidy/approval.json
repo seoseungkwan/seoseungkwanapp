@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "tab-tidy",
-  "approved_at": "2026-12-19T12:37:55Z",
+  "approved_at": "2026-12-19T13:57:53Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2a351e2d6f3329b80b66a03c270f099a89be78221986b34e2809b0deec1b82de",
+  "spec_sha256": "a6cc8ca0384e9d76d6c2c90731bf8406f76c5b439aca9ed394ce143262b8042e",
   "scope": [
     "docs/mockups/tab-tidy/**",
     "e2e/demo.spec.ts",
