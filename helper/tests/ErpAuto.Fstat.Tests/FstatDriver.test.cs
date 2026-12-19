@@ -134,6 +134,24 @@ public class FstatDriverTests
         Assert.DoesNotContain("press:btnSearch", fake2.Presses());
     }
 
+    [Fact(DisplayName = "AC-17011.4 예약환자통계가 다른 꼴(cbxOI · cbxCli · pnlDate 없음, 날짜 칸 둘 나란히)이어도 5 · 6을 받는다")]
+    public void AC_17011_4_rsv_bare_layout()
+    {
+        using var fake = new FakeFstatProcess("--rsv-bare");
+        var steps = new System.Collections.Generic.List<string>();
+        using var driver = new FstatDriver(Quiet(o => o.Stepped = steps.Add));
+        foreach (var (no, grid) in new[] { (5, 1), (6, 2) })
+        {
+            var text = Read(driver.Export(no, Day, fake.Out, CancellationToken.None));
+            Assert.Contains("report=예약환자통계\n", text);
+            Assert.Contains("grid=" + grid + "\n", text);
+            Assert.Contains("from=" + Day + "\n", text);
+            Assert.Contains("to=" + Day + "\n", text);
+        }
+        Assert.Contains("cond-pickers", steps);
+        Assert.Contains("cond-cli", steps);
+    }
+
     [Fact(DisplayName = "AC-17011.5 정해 둔 이름만 누른다(환경설정 · 종료 · 다른 단추 없음)")]
     public void AC_17011_5_presses_only_named()
     {
@@ -200,7 +218,7 @@ public class FstatDriverTests
         using var driver = new FstatDriver(Quiet());
         var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
         Assert.Equal(FstatCodes.DateSet, e.Code);
-        Assert.Equal("conditions", e.Step);
+        Assert.Equal("cond-pickers", e.Step);
         Assert.DoesNotContain("press:btnSearch", fake.Presses());
     }
 
