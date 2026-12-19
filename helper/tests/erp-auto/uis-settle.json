@@ -1,0 +1,390 @@
+{
+ "cases": [
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "one",
+   "output": [
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     },
+     "status": "read"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "same-twice",
+   "output": [
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     },
+     "status": "read"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "visits",
+     "status": "same"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 98
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "differ-twice",
+   "output": [
+    {
+     "code": "E-UIS-TWICE",
+     "kind": "visits",
+     "span": {
+      "from": "2026-11-23",
+      "to": "2026-11-23"
+     },
+     "status": "refused"
+    },
+    {
+     "code": "E-UIS-TWICE",
+     "kind": "visits",
+     "span": {
+      "from": "2026-11-23",
+      "to": "2026-11-23"
+     },
+     "status": "refused"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-24",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 98
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "other-days",
+   "output": [
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     },
+     "status": "read"
+    },
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-24",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 98
+     },
+     "status": "read"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "code": "E-UIS-DATE",
+      "kind": "income",
+      "span": null,
+      "status": "refused"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "fresh": 7,
+       "kind": "visits",
+       "people": 97
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "refused-kept",
+   "output": [
+    {
+     "code": "E-UIS-DATE",
+     "kind": "income",
+     "span": null,
+     "status": "refused"
+    },
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     },
+     "status": "read"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "visits",
+     "status": "same"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "kind": "rx",
+       "rows": [
+        {
+         "amount": 50,
+         "code": "A1",
+         "name": null,
+         "qty": 1
+        },
+        {
+         "amount": 50,
+         "code": "B2",
+         "name": null,
+         "qty": 2
+        }
+       ],
+       "sum": 100
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "kind": "rx",
+       "rows": [
+        {
+         "amount": 50,
+         "code": "B2",
+         "name": null,
+         "qty": 2
+        },
+        {
+         "amount": 50,
+         "code": "A1",
+         "name": null,
+         "qty": 1
+        }
+       ],
+       "sum": 100
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "rx-order-free",
+   "output": [
+    {
+     "read": {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 50,
+        "code": "A1",
+        "name": null,
+        "qty": 1
+       },
+       {
+        "amount": 50,
+        "code": "B2",
+        "name": null,
+        "qty": 2
+       }
+      ],
+      "sum": 100
+     },
+     "status": "read"
+    },
+    {
+     "date": "2026-11-23",
+     "kind": "rx",
+     "status": "same"
+    }
+   ]
+  },
+  {
+   "input": {
+    "files": [
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "kind": "rx",
+       "rows": [
+        {
+         "amount": 50,
+         "code": "A1",
+         "name": null,
+         "qty": 1
+        }
+       ],
+       "sum": 100
+      },
+      "status": "read"
+     },
+     {
+      "read": {
+       "columns": [],
+       "date": "2026-11-23",
+       "kind": "rx",
+       "rows": [
+        {
+         "amount": 50,
+         "code": "A1",
+         "name": null,
+         "qty": 2
+        }
+       ],
+       "sum": 100
+      },
+      "status": "read"
+     }
+    ]
+   },
+   "name": "rx-differ",
+   "output": [
+    {
+     "code": "E-UIS-TWICE",
+     "kind": "rx",
+     "span": {
+      "from": "2026-11-23",
+      "to": "2026-11-23"
+     },
+     "status": "refused"
+    },
+    {
+     "code": "E-UIS-TWICE",
+     "kind": "rx",
+     "span": {
+      "from": "2026-11-23",
+      "to": "2026-11-23"
+     },
+     "status": "refused"
+    }
+   ]
+  }
+ ],
+ "fake": [
+  "홍길동",
+  "김가짜",
+  "이가명",
+  "900101",
+  "1234567",
+  "010-0000-0000",
+  "010-1111-2222",
+  "서울시 가짜동",
+  "880077",
+  "880078",
+  "880079",
+  "건강보험",
+  "제1진료실"
+ ],
+ "made": "helper/tests/erp-auto-vectors.test.ts",
+ "v": 1
+}
