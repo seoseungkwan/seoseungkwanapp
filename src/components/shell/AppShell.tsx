@@ -35,7 +35,7 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // 위쪽 띠(흰·56px, 폰 48px): 병원 로고(없으면 기본 그림·병원 이름, HospitalBrand) | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
 // 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 1280 폭·가운데·좌우 24px(폰 16px). 폰은 서랍 없음.
 // 넓힘(claim-memo-fit REQ-4801): 뿌리는 이름 붙은 묶음 group/app(이름 없는 group은 안쪽 group-hover를 앱 전체에 걸어 쓰지 않는다).
-// 1024px 이상에서 앱 안에 [data-wide-page](메모 칸)가 있으면 감싸개 넷(띠 안쪽·탭 줄 둘·본문 안쪽)이 같이 1280 제한을 풀어 왼쪽 끝이 맞는다.
+// 1024px 이상에서 앱 안에 [data-wide-page](메모 칸 등 넓게 쓰는 화면)가 있으면 본문 안쪽만 1280 제한을 푼다. 위쪽 띠·보는 의원 띠·탭 줄은 늘 1280 가운데라 화면마다 옮겨 다니지 않는다(tab-steady AC-17001.1·AC-17001.3).
 // 관리자 여부는 계정 메뉴([가입 승인])와 탭 줄에 넘긴다. 탭 줄은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(tab-frame REQ-303·304, specs/location AC-7901.1)
 // 데스크 계정(desk 참, desk-feedback REQ-6306): 탭 셋·계정 칩 '데스크', 본문은 RoleProvider desk(useDesk 참) + DeskGate(주소마다 본문·막힌 화면·수납일지로 바꾸기).
 // desk가 없거나 거짓이면 지금 그대로다(감싸개 없음)
@@ -103,7 +103,7 @@ export function AppShell({
       <div className="sticky top-0 z-10 print:hidden">
         {viewing && <ViewBand viewing={viewing} />}
         <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex h-14 w-full max-w-7xl items-center lg:group-has-[[data-wide-page]]/app:max-w-none justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
+          <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
             <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
               {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo) */}
               <HospitalBrand name={viewing?.name ?? hospitalName} logo={!viewing}>
