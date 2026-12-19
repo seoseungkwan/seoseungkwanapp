@@ -496,7 +496,7 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
     expect(MORE_MENU.filter((m) => !m.ready)).toHaveLength(NOT_READY_FEATURES.length)
   })
 
-  it('AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1: 원장·관리자 앱 틀 — 탭 띠의 일정·MediAi·ERP 마감·수입지출 다음에 공지사항 링크(/announce)가 있고(관리자는 그 뒤 맨 끝에 컨설팅 하나 더, AC-13201.1), /announce에서는 그 탭이 지금 탭이며 [더보기] 단추는 "더보기" 그대로다(판 머리 수는 원장 7·관리자 9)', () => {
+  it('AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1·AC-16901.1·AC-16902.1·AC-16902.2: 원장·관리자 앱 틀 — 탭 띠는 묶음 다섯이고 맨 끝 공지 자리(고시·공지 + 공지사항, 둘 다 보이면 /notices)가 공지사항으로 가는 길이며(관리자는 그 뒤 맨 끝에 컨설팅 하나 더, AC-13201.1), /announce에서는 그 자리가 지금 탭이고 [더보기] 단추는 "더보기" 그대로다(판 머리 수는 원장 7·관리자 9)', () => {
     const shellAs = (isAdmin: boolean) =>
       renderToStaticMarkup(
         <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={isAdmin}>
@@ -509,13 +509,14 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
       for (const isAdmin of [false, true]) {
         const html = shellAs(isAdmin)
         const strip = stripOf(html)
-        // schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1·cashbook AC-13501.1: 예약 다음·공지사항 앞에 일정·MediAi·ERP 마감·수입지출이 낀다(공지사항은 그대로 맨 끝). 카톡알림은 환자 탭 안이다(kakao-alimtalk AC-11301.1)
-        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', ...(isAdmin ? ['컨설팅'] : [])])
-        expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(isAdmin ? ['컨설팅', '/consulting'] : ['공지사항', '/announce'])
+        // 묶음 차례(tab-tidy AC-16901.1): 내 일정(schedule AC-10111.2) · MediAi(mediai AC-13007.1)는 업무일지 묶음, ERP 마감(erp-tab AC-11409.1) · 수입지출(cashbook AC-13501.1)은 수납일지 묶음. 카톡알림은 환자 탭 안이다(kakao-alimtalk AC-11301.1)
+        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '환자', '예약', '청구', '수납일지', '수입지출', 'ERP 마감', '업무일지', '내 일정', 'MediAi', '공지', ...(isAdmin ? ['컨설팅'] : [])])
+        expect(strip.at(isAdmin ? -2 : -1), `${path} ${isAdmin}`).toEqual(['공지', '/notices'])
+        if (isAdmin) expect(strip.at(-1), path).toEqual(['컨설팅', '/consulting'])
         expect(plain(html), `${path} ${isAdmin}`).toContain('더보기')
         expect(plain(html), `${path} ${isAdmin}`).not.toContain('더보기 · 공지사항')
         const current = /<a\b[^>]*aria-current="page"[^>]*>\s*<span data-label="([^"]+)"/.exec(html)?.[1]
-        expect(current, `${path} ${isAdmin}`).toBe(path === '/announce' ? '공지사항' : '대시보드')
+        expect(current, `${path} ${isAdmin}`).toBe(path === '/announce' ? '공지' : '대시보드')
       }
     }
   })

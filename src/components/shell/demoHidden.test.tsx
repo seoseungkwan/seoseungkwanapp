@@ -42,14 +42,14 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('AC-14009.5 메뉴', () => {
-  it('AC-14009.5: 꺼 둔 탭이 탭 띠에 없고 나머지는 차례 그대로다(공지사항 · 일정도 숨긴다)', () => {
+  it('AC-14009.5·AC-16901.3: 꺼 둔 탭이 탭 띠에 없고 나머지는 묶음 차례 그대로다(공지사항 · 내 일정도 숨긴다 — 공지 자리는 고시·공지만)', () => {
     shell(['/claim', '/schedule', '/cashbook', '/announce'])
-    expect(strip()).toEqual(['/dashboard', '/stats', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/mediai', '/erp'])
+    expect(strip()).toEqual(['/dashboard', '/stats', '/patients', '/calendar', '/sunap', '/erp', '/worklog', '/mediai', '/notices'])
   })
 
-  it('AC-14009.5: [더보기] 판에서도 빠진다(자료실 · 설정도 숨긴다)', async () => {
+  it('AC-14009.5·AC-16904.3: [더보기] 판에서도 빠진다(자료실 · 설정도 숨긴다)', async () => {
     shell(['/staff', '/library', '/settings'])
-    expect(await panel()).toEqual(['/ai-report', '/forms', '/inventory', '/contacts'])
+    expect(await panel()).toEqual(['/inventory', '/contacts', '/forms', '/ai-report'])
   })
 
   it('AC-14009.5: 모두 끄면 대시보드만 남고 [더보기]도 없다', () => {
@@ -67,10 +67,15 @@ describe('AC-14009.5 메뉴', () => {
     expect(demo).toEqual([strip(), await panel()])
   })
 
-  it('AC-14009.5: 로그인한 사람의 메뉴는 그대로다 — 자료실 · 공지사항은 늘 보인다', async () => {
+  it('AC-14009.5·AC-16902.1: 로그인한 사람의 메뉴는 그대로다 — 자료실 · 공지사항은 늘 보인다(공지사항은 공지 자리에 남아, 고시·공지까지 숨기면 공지가 /announce로 간다)', async () => {
     shell(['/announce', '/library'], false)
-    expect(strip()).toContain('/announce')
+    expect(strip()).toContain('/notices')
+    expect(within(nav()).getByRole('link', { name: '공지' }).getAttribute('href')).toBe('/notices')
     expect(await panel()).toContain('/library')
+    cleanup()
+    shell(['/notices', '/announce', '/library'], false)
+    expect(strip()).toContain('/announce')
+    expect(within(nav()).getByRole('link', { name: '공지' }).getAttribute('href')).toBe('/announce')
   })
 })
 

@@ -46,18 +46,20 @@ const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다
 const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
-// 원장·관리자 탭 띠: 주요 메뉴 여덟(카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정(예약 바로 다음) + MediAi(mediai AC-13007.1) + ERP 마감(erp-tab AC-11409.1) + 수입지출(cashbook AC-13501.1) + 공지사항 — 열셋
-const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/cashbook', '/announce']
-// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다
+// 원장·관리자 탭 띠(specs/tab-tidy AC-16901.1): 대시보드 · 통계 | 환자 · 예약 · 청구 | 수납일지 · 수입지출 · ERP 마감 | 업무일지 · 내 일정 · MediAi | 공지 — 열둘(카톡알림은 환자 탭 도구 줄, kakao-alimtalk AC-11301.1).
+// 일정은 이름이 '내 일정'(AC-16903.1)이고 업무일지 묶음의 업무일지 다음 · MediAi 앞이다
+const STRIP = ['대시보드', '통계', '환자', '예약', '청구', '수납일지', '수입지출', 'ERP 마감', '업무일지', '내 일정', 'MediAi', '공지']
+const STRIP_HREFS = ['/dashboard', '/stats', '/patients', '/calendar', '/claim', '/sunap', '/cashbook', '/erp', '/worklog', '/schedule', '/mediai', '/notices']
+// consulting AC-13201.1: 관리자에게만 공지 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다(칸막이 뒤, AC-16901.2)
 const stripFor = (isAdmin: boolean) => (isAdmin ? [...STRIP, '컨설팅'] : STRIP)
 const hrefsFor = (isAdmin: boolean) => (isAdmin ? [...STRIP_HREFS, '/consulting'] : STRIP_HREFS)
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감·MediAi·수입지출이 빠진다(공지사항은 수납일지 다음)
+// 보는 중: 청구·환자·예약·카톡알림·내 일정·ERP 마감·MediAi·수입지출이 빠진다(빈 묶음은 사라지고 공지는 업무일지 다음, AC-16901.3)
 // 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(consulting AC-13201.1)
-const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
-const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
-const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정']
+const VIEW_STRIP = ['대시보드', '통계', '수납일지', '업무일지', '공지', '컨설팅']
+// [더보기] 판 묶음 차례(AC-16904.1·AC-16904.2)
+const OWNER_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '자료실', '설정']
+const ADMIN_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '입지 분석', '컨설팅', '자료실', '설정']
 // '관리자만 보는 탭' 16개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감·수입지출, mediai AC-13007.2·erp-tab AC-11409.4·cashbook AC-13501.2)
 const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/cashbook', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
@@ -79,7 +81,7 @@ const nav = () => screen.getByRole('navigation', { name: '메뉴' })
 const strip = () => (nav().firstElementChild as HTMLElement).firstElementChild as HTMLElement
 const stripLinks = () => Array.from(strip().querySelectorAll<HTMLAnchorElement>('a'))
 const stripLabels = () => stripLinks().map((a) => a.querySelector('span[data-label]')?.textContent)
-const scheduleLink = () => within(strip()).getByRole('link', { name: '일정' })
+const scheduleLink = () => within(strip()).getByRole('link', { name: '내 일정' })
 const moreButton = () => within(nav()).getByRole('button', { name: /^더보기/ })
 const panel = () => {
   const id = moreButton().getAttribute('aria-controls')
@@ -96,9 +98,10 @@ const shell = (props: ShellProps = {}) => (
 )
 
 describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
-  it("AC-10111.1: SCHEDULE_TAB = { label: '일정', path: '/schedule', href: '/schedule', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS·TAB_ACCESS_MENU 밖이다(그 목록들은 그대로)", () => {
-    expect(scheduleTab()).toEqual({ label: '일정', path: '/schedule', href: '/schedule', ready: true, primary: false })
+  it("AC-10111.1·AC-16903.1: SCHEDULE_TAB = { label: '내 일정', path: '/schedule', href: '/schedule', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS·TAB_ACCESS_MENU 밖이다(그 목록들은 그대로)", () => {
+    expect(scheduleTab()).toEqual({ label: '내 일정', path: '/schedule', href: '/schedule', ready: true, primary: false })
     for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS, TAB_ACCESS_MENU]) {
+      expect(list.map((m) => m.label as string)).not.toContain('내 일정')
       expect(list.map((m) => m.label as string)).not.toContain('일정')
       expect(list.map((m) => m.path as string)).not.toContain('/schedule')
       expect(list).not.toContain(scheduleTab())
@@ -110,9 +113,9 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
     expect(TAB_ACCESS_MENU.map((m) => m.path)).toEqual(TAB_PATHS)
   })
 
-  it("AC-10111.1: 지금 탭 — /schedule과 그 아래는 '일정'이고 /schedules·/schedule-x·/staff/schedule은 일정이 아니다(직원 근무표는 직원)", () => {
-    expect(currentMenuLabel('/schedule')).toBe('일정')
-    expect(currentMenuLabel('/schedule/x')).toBe('일정')
+  it("AC-10111.1·AC-16903.1: 지금 탭 — /schedule과 그 아래는 '내 일정'이고 /schedules·/schedule-x·/staff/schedule은 내 일정이 아니다(직원 근무표는 직원)", () => {
+    expect(currentMenuLabel('/schedule')).toBe('내 일정')
+    expect(currentMenuLabel('/schedule/x')).toBe('내 일정')
     for (const path of ['/schedules', '/schedule-x', '/schedulex']) expect(currentMenuLabel(path), path).toBeNull()
     expect(currentMenuLabel('/staff/schedule')).toBe('직원')
   })
@@ -137,18 +140,18 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
 })
 
 describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () => {
-  it.each([false, true])('AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항(관리자는 맨 끝에 컨설팅 하나 더, consulting AC-13201.1) — 일정은 예약 바로 다음·MediAi 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-10111.2·AC-11409.1·AC-13007.1·AC-13501.1·AC-16901.1·AC-16903.1: 원장·관리자(관리자 %s) 탭 띠는 묶음 다섯(관리자는 맨 끝에 컨설팅 하나 더, consulting AC-13201.1) — 내 일정은 업무일지 바로 다음·MediAi 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(stripFor(isAdmin))
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(hrefsFor(isAdmin))
     const link = scheduleLink()
     expect(link.getAttribute('href')).toBe('/schedule')
-    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '예약' }))
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '업무일지' }))
     expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: 'MediAi' }))
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(link.getAttribute('class')).toBe(within(strip()).getByRole('link', { name: '청구' }).getAttribute('class'))
-    expect(link.textContent).toBe('일정')
-    expect(link.firstElementChild?.getAttribute('data-label')).toBe('일정')
+    expect(link.textContent).toBe('내 일정')
+    expect(link.firstElementChild?.getAttribute('data-label')).toBe('내 일정')
     expect(strip().nextElementSibling).toBe(moreButton().parentElement)
     expect(moreButton().textContent).toBe('더보기')
   })
@@ -157,7 +160,7 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     [false, '/schedule', OWNER_MORE],
     [false, '/schedule/x', OWNER_MORE],
     [true, '/schedule', ADMIN_MORE],
-  ] as const)('AC-10111.2: 관리자 %s가 %s에 있으면 탭 띠의 일정이 지금 탭(aria-current 하나)이고 [더보기]는 "더보기", 판은 그대로(원장 7·관리자 9, 일정 없음)', async (isAdmin, path, more) => {
+  ] as const)('AC-10111.2·AC-16904.1: 관리자 %s가 %s에 있으면 탭 띠의 내 일정이 지금 탭(aria-current 하나)이고 [더보기]는 "더보기", 판은 그대로(원장 7·관리자 9, 일정 없음)', async (isAdmin, path, more) => {
     pathname.mockReturnValue(path)
     render(<TabBar isAdmin={isAdmin} />)
     expect(scheduleLink().getAttribute('aria-current')).toBe('page')
@@ -170,32 +173,33 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-10111.2·AC-11409.4: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 16개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-10111.2·AC-11409.4·AC-16901.3: 관리자만 보는 탭으로 숨긴 탭이 있어도 내 일정은 남는다 — 예약을 숨기면 그 자리만 빠지고, 16개를 모두 숨기면 대시보드·내 일정·공지. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={['/calendar']} />)
-    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '통계', '환자', '청구', '수납일지', '수입지출', 'ERP 마감', '업무일지', '내 일정', 'MediAi', '공지'])
     cleanup()
     render(<TabBar hidden={TAB_PATHS} />)
-    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '내 일정', '공지'])
     expect(scheduleLink().getAttribute('href')).toBe('/schedule')
     await userEvent.setup().click(moreButton())
     expect(panelLabels()).toEqual(['자료실', '설정'])
   })
 
-  it.each([false, true])('AC-10111.2: 원장·관리자(관리자 %s) 앱 틀은 /schedule에서 본문을 그대로 그리고(숨긴 탭이 있어도 TabGate가 돌려보내지 않음) 탭 띠의 일정이 지금 탭이다', (isAdmin) => {
+  it.each([false, true])('AC-10111.2·AC-16903.1: 원장·관리자(관리자 %s) 앱 틀은 /schedule에서 본문을 그대로 그리고(숨긴 탭이 있어도 TabGate가 돌려보내지 않음) 탭 띠의 내 일정이 지금 탭이다', (isAdmin) => {
     pathname.mockReturnValue('/schedule')
     for (const hiddenTabs of [[], TAB_PATHS] as MenuPath[][]) {
       render(shell({ isAdmin, hiddenTabs }))
       expect(mainHeading(), hiddenTabs.join()).toBe('일정 본문')
       expect(router.replace).not.toHaveBeenCalled()
-      expect(stripLabels()).toContain('일정')
+      expect(stripLabels()).toContain('내 일정')
       expect(scheduleLink().getAttribute('aria-current')).toBe('page')
       cleanup()
     }
   })
 
-  it('AC-10111.2·AC-11409.1·AC-13007.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 SCHEDULE_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 일정을 모른다', () => {
+  it('AC-10111.2·AC-11409.1·AC-13007.1·AC-16901.1: 원장 탭 띠 묶음(menu.ts OWNER_TAB_GROUPS)의 업무일지 묶음에 SCHEDULE_TAB이 있고, TabBar 소스는 그 묶음으로 띠를 그리며 누른 탭 찾기(TABS)에 SCHEDULE_TAB을 넣고, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 일정을 모른다', () => {
+    expect(menuModule.OWNER_TAB_GROUPS[3]).toEqual([MENU.find((m) => m.path === '/worklog'), scheduleTab(), menuModule.MEDIAI_TAB])
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
-    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB\]/)
+    expect(src).toMatch(/\(isAdmin \? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS\)/)
     expect(src).toMatch(/const TABS = \[[^\]]*\bSCHEDULE_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
     expect(neverHidden).toBeDefined()
@@ -214,6 +218,7 @@ describe('일정 탭 — 데스크 (schedule AC-10111.3)', () => {
         const labels = stripLabels()
         if (hidden.length === 0) expect(labels, path).toEqual(DESK_STRIP)
         expect(labels, `${path} ${hidden.join()}`).not.toContain('일정')
+        expect(labels, `${path} ${hidden.join()}`).not.toContain('내 일정')
         expect(nav().querySelector('a[href="/schedule"]'), `${path} ${hidden.join()}`).toBeNull()
         if (path === '/schedule') expect(nav().querySelectorAll('[aria-current]')).toHaveLength(0)
         cleanup()
@@ -257,7 +262,7 @@ describe('일정 탭 — 관리자가 다른 의원 보는 중 (schedule AC-1011
     for (const path of ['/schedules', '/schedule-x', '/staff/schedule', '/announce', '/dashboard']) expect(isViewBlockedPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-10111.4: 보는 중(관리자, 숨긴 탭 %s) 탭 띠에 예약·일정이 없고 공지사항은 수납일지 다음이다(맨 끝은 관리자의 컨설팅, consulting AC-13201.1)', (withHidden) => {
+  it.each([false, true])('AC-10111.4·AC-16901.3: 보는 중(관리자, 숨긴 탭 %s) 탭 띠에 예약·내 일정이 없고 공지는 업무일지 다음이다(맨 끝은 관리자의 컨설팅, consulting AC-13201.1)', (withHidden) => {
     render(shell({ isAdmin: true, viewing: VIEWING, hiddenTabs: withHidden ? ['/stats'] : [] }))
     const labels = within(nav()).getAllByRole('link').map((a) => a.textContent)
     expect(labels).toEqual(withHidden ? VIEW_STRIP.filter((l) => l !== '통계') : VIEW_STRIP)

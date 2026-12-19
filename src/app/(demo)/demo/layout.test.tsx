@@ -56,11 +56,12 @@ describe('AC-14002.1: 로그인한 원장과 같은 앱 틀', () => {
 })
 
 describe('AC-14002.2 · AC-14009.5: 주 관리자가 끄지 않은 탭이 모두 보인다', () => {
-  it("AC-14002.2: '관리자만 보는 탭' 설정을 읽지 않는다. 끈 탭이 없으면 탭 띠 열셋이 차례대로이고 관리자 탭(컨설팅 · 입지 분석 · 가입 승인)은 없다", async () => {
+  it("AC-14002.2·AC-16901.1: '관리자만 보는 탭' 설정을 읽지 않는다. 끈 탭이 없으면 탭 띠 열둘(묶음 다섯, 고시·공지 · 공지사항은 공지 자리 하나)이 차례대로이고 관리자 탭(컨설팅 · 입지 분석 · 가입 승인)은 없다", async () => {
     const gate = await gateOf()
     const html = renderToStaticMarkup(<>{gate.props.children}</>)
     const tabs = [...html.matchAll(/data-label="([^"]+)"/g)].map(([, label]) => label).filter((label) => label !== '더보기')
-    expect(tabs).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항'])
+    expect(tabs).toEqual(['대시보드', '통계', '환자', '예약', '청구', '수납일지', '수입지출', 'ERP 마감', '업무일지', '내 일정', 'MediAi', '공지'])
+    expect(html.match(/aria-hidden="true" class="[^"]*\bw-px\b/g)).toHaveLength(4)
     for (const label of ['컨설팅', '입지 분석', '가입 승인']) expect(html).not.toContain(label)
     expect(readTabAccessRows).not.toHaveBeenCalled()
     expect(gate.props.children.props.hiddenTabs).toEqual([])

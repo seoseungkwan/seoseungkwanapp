@@ -154,7 +154,10 @@ test('AC-14009.5: 주 관리자가 끈 탭은 메뉴 · 목차에 없고 주소�
   await start(page)
   await settle(page)
   await expect(link('청구')).toHaveCount(1)
-  for (const name of ['통계', '공지사항']) await expect(link(name)).toHaveCount(0)
+  await expect(link('통계')).toHaveCount(0)
+  // 공지사항은 탭 띠의 공지 자리 안에 있다(tab-tidy AC-16902.1) — 끄면 공지 자리는 고시·공지(/notices)로만 가고 /announce 링크가 없다
+  await expect(page.getByRole('navigation', { name: '메뉴' }).locator('a:has(> span[data-label="공지"])')).toHaveAttribute('href', '/notices')
+  await expect(page.getByRole('navigation', { name: '메뉴' }).locator('a[href="/announce"]')).toHaveCount(0)
   await expect(page.getByRole('list', { name: '기능', exact: true }).locator('a[href="/stats"]')).toHaveCount(0)
   await page.getByRole('button', { name: /^더보기/ }).click()
   await expect(link('서식')).toHaveCount(1)

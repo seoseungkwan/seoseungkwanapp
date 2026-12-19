@@ -6,13 +6,14 @@ import { DEMO_TAB_MENU, hiddenDemoTabs, isHiddenDemoPath, toDemoTabRows } from '
 import type { MenuPath } from './menu'
 
 // 체험판에 보이는 탭 셈 (specs/demo REQ-14009, design.md 10절)
-const LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', 'AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
+// 설정 목록 차례는 이 기능 전 탭 띠 → [더보기] 차례 그대로다. 탭 줄 정리(specs/tab-tidy AC-16903.1)는 이름만 '일정' → '내 일정'으로 바꾼다(고시·공지 · 공지사항 이름은 그대로, AC-16902.5)
+const LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '내 일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항', 'AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const PATHS = DEMO_TAB_MENU.map((item) => item.path)
 const FIRST = '/stats /claim /notices /patients /worklog /sunap /calendar /schedule /mediai /erp /cashbook /announce /ai-report /forms /staff /inventory /contacts /library /settings'.split(' ')
 const all = (off: readonly string[] = []) => PATHS.map((path) => ({ path, shown: !off.includes(path) }))
 
 describe('AC-14009.3 고르는 탭 목록', () => {
-  it('AC-14009.3: 열아홉이고 탭 띠 → [더보기] 차례다. 대시보드 · 카톡알림은 없다', () => {
+  it("AC-14009.3·AC-16903.1: 열아홉이고 (이 기능 전) 탭 띠 → [더보기] 차례다. 일정 이름은 '내 일정'이다. 대시보드 · 카톡알림은 없다", () => {
     expect(DEMO_TAB_MENU.map((item) => item.label)).toEqual(LABELS)
     expect(PATHS).not.toContain('/dashboard')
     expect(PATHS).not.toContain('/kakao')

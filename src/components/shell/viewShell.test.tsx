@@ -34,9 +34,11 @@ const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
 // erp-tab AC-11409.1·AC-11409.3: 일정 다음에 ERP 마감이 끼고, 보는 중에는 ERP 마감도 빠진다(VIEW_HIDDEN_TABS의 /erp) — 보는 중 띠는 그대로
 // mediai AC-13007.1·AC-13007.4: 일정 다음·ERP 마감 앞에 MediAi가 끼고, 보는 중에는 MediAi도 빠진다(VIEW_HIDDEN_TABS의 /mediai) — 보는 중 띠는 그대로
 // cashbook AC-13501.1·AC-13501.4: ERP 마감 다음에 수입지출이 끼고, 보는 중에는 수입지출도 빠진다(VIEW_HIDDEN_TABS 끝 /cashbook) — 보는 중 띠는 그대로
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '수입지출', '공지사항']
+// tab-tidy AC-16901.1·AC-16901.3: 탭 띠는 묶음 차례(대시보드 · 통계 | 환자 · 예약 · 청구 | 수납일지 · 수입지출 · ERP 마감 | 업무일지 · 내 일정 · MediAi | 공지)이고,
+// 고시·공지 · 공지사항은 '공지' 자리 하나다. 보는 중에는 빠진 탭의 빈 묶음이 사라진다(칸막이는 링크가 아니라 tabs()에 들지 않는다)
+const ALL_TABS = ['대시보드', '통계', '환자', '예약', '청구', '수납일지', '수입지출', 'ERP 마감', '업무일지', '내 일정', 'MediAi', '공지']
 // consulting AC-13201.1: 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(보는 의원과 상관없는 관리자 화면)
-const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
+const VIEW_TABS = ['대시보드', '통계', '수납일지', '업무일지', '공지', '컨설팅']
 
 let cookie = ''
 let writes: string[] = []
@@ -146,7 +148,7 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
 })
 
 describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환자·청구 빼기', () => {
-  it('AC-8006.3·AC-2759.2: 보는 중 탭 띠에 청구·환자·예약이 없다(차례는 그대로, 공지사항은 수납일지 다음, 맨 끝은 관리자의 컨설팅)', () => {
+  it('AC-8006.3·AC-2759.2·AC-16901.3: 보는 중 탭 띠에 청구·환자·예약이 없다(묶음 차례 그대로, 공지는 업무일지 다음, 맨 끝은 관리자의 컨설팅)', () => {
     render(shell({ viewing: VIEWING }))
     expect(tabs()).toEqual(VIEW_TABS)
   })
@@ -176,20 +178,20 @@ describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환�
     expect(router.replace).not.toHaveBeenCalled()
   })
 
-  it('AC-8006.3·AC-2759.2: 관리자만 보는 탭 숨김(hiddenTabs)과 함께 빼도 둘 다 빠진다(공지사항은 남는다)', () => {
+  it('AC-8006.3·AC-2759.2·AC-16901.3: 관리자만 보는 탭 숨김(hiddenTabs)과 함께 빼도 둘 다 빠진다(공지는 남는다)', () => {
     render(shell({ viewing: VIEWING, hiddenTabs: ['/sunap'] }))
-    expect(tabs()).toEqual(['대시보드', '통계', '고시·공지', '업무일지', '공지사항', '컨설팅'])
+    expect(tabs()).toEqual(['대시보드', '통계', '업무일지', '공지', '컨설팅'])
   })
 })
 
 // 자료실(library AC-8108.4)은 보는 중에도 [더보기]에 있고 /library는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
 describe('AC-8108.4 AppShell viewing — 자료실은 그대로', () => {
-  it('AC-8108.4: 보는 중 [더보기] 판에 자료실(/library)이 입지 분석·컨설팅 다음·설정 앞에 있다', async () => {
+  it('AC-8108.4·AC-16904.2: 보는 중 [더보기] 판에 자료실(/library)이 입지 분석·컨설팅 다음·설정 앞에 있다', async () => {
     const user = userEvent.setup()
     render(shell({ viewing: VIEWING }))
     await user.click(within(nav()).getByRole('button', { name: /더보기/ }))
     const panelLinks = Array.from(nav().querySelectorAll('ul a'))
-    expect(panelLinks.map((a) => a.firstElementChild?.textContent)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정'])
+    expect(panelLinks.map((a) => a.firstElementChild?.textContent)).toEqual(['직원', '재고', '주소록', '서식', 'AI 리포트', '입지 분석', '컨설팅', '자료실', '설정'])
     expect(nav().querySelector('a[href="/library"]')?.textContent).toBe('자료실')
   })
 
@@ -203,17 +205,18 @@ describe('AC-8108.4 AppShell viewing — 자료실은 그대로', () => {
   })
 })
 
-// 공지사항(announce AC-2759.2)은 보는 중에도 탭 띠 맨 끝(수납일지 다음)에 있고 /announce는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
+// 공지사항(announce AC-2759.2)은 보는 중에도 탭 띠의 '공지' 자리(tab-tidy AC-16902.1)에 있고 /announce는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
 describe('AC-2759.2 AppShell viewing — 공지사항 탭은 그대로', () => {
-  it.each(['/announce', '/announce/x'])('AC-2759.2: 보는 중 %s은 돌려보내지 않고 본문(읽기만)을 그린다. 탭 띠의 공지사항이 지금 탭이고 [더보기]는 "더보기"다', (path) => {
+  it.each(['/announce', '/announce/x'])('AC-2759.2·AC-16902.2: 보는 중 %s은 돌려보내지 않고 본문(읽기만)을 그린다. 탭 띠의 공지가 지금 탭이고 [더보기]는 "더보기"다', (path) => {
     pathname.mockReturnValue(path)
     render(shell({ viewing: VIEWING }))
     expect(within(screen.getByRole('main')).getByTestId('probe').textContent).toBe('다라 정형외과의원|읽기만')
     expect(router.replace).not.toHaveBeenCalled()
     expect(band()).toBeTruthy()
     expect(tabs()).toEqual(VIEW_TABS)
-    const link = within(nav()).getByRole('link', { name: '공지사항' })
-    expect(link.getAttribute('href')).toBe('/announce')
+    // 공지 자리는 고시·공지(/notices)가 먼저다 — 보는 중에도 둘 다 보여 /notices로 간다
+    const link = within(nav()).getByRole('link', { name: '공지' })
+    expect(link.getAttribute('href')).toBe('/notices')
     expect(link.getAttribute('aria-current')).toBe('page')
     expect(within(nav()).getByRole('button', { name: /더보기/ }).textContent).toBe('더보기')
   })

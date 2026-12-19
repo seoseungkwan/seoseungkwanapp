@@ -3,7 +3,7 @@ import { ANNOUNCE_TAB, CASHBOOK_TAB, ERP_TAB, LIBRARY_TAB, MEDIAI_TAB, MORE_MENU
 // 체험판에 보이는 탭 (specs/demo REQ-14009, design.md 10절, ADR-086). 주 관리자가 설정에서 고르고, 목록은 공용 표 demo_tabs(경로 · 보임 참거짓)다.
 // 로그인한 사람의 '관리자만 보는 탭'(menu.ts TAB_ACCESS_MENU · tab_access)과는 따로다. 순수 함수만 둔다
 
-/** 고르는 탭 열아홉: 탭 띠 차례(일정 ~ 공지사항 포함) 다음 [더보기] 차례(설정 앞 자료실). 대시보드는 늘 보여 없고, 카톡알림은 환자를 따라가 없다 */
+/** 고르는 탭 열아홉: 탭 줄 정리(specs/tab-tidy) 전 탭 띠 차례(내 일정 ~ 공지사항 포함) 다음 [더보기] 차례(설정 앞 자료실) — 설정 목록 차례는 그대로 둔다. 대시보드는 늘 보여 없고, 카톡알림은 환자를 따라가 없다 */
 export const DEMO_TAB_MENU: readonly MenuItem[] = [
   ...PRIMARY_MENU.filter((item) => item.path !== '/dashboard' && accessPath(item.path) === item.path),
   SCHEDULE_TAB,

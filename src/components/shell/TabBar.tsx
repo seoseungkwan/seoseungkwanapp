@@ -1,30 +1,50 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
 import { useDemo } from '@/components/demo/useDemo'
 import { fillStatus } from '@/lib/gsheet/status'
-import { AnnounceBadge } from './AnnounceBadge'
 import { LoadBar } from './LoadBar'
-import { ANNOUNCE_TAB, CASHBOOK_TAB, CONSULTING_TAB, DESK_TABS, ERP_TAB, LIBRARY_TAB, LOCATION_TAB, MEDIAI_TAB, MENU, PRIMARY_MENU, SCHEDULE_TAB, currentMenuLabel, type MenuPath } from './menu'
+import {
+  ADMIN_TAB_GROUPS,
+  ANNOUNCE_TAB,
+  CASHBOOK_TAB,
+  CONSULTING_TAB,
+  DESK_TABS,
+  ERP_TAB,
+  LIBRARY_TAB,
+  LOCATION_TAB,
+  MEDIAI_TAB,
+  MENU,
+  NOTICE_MEMBERS,
+  NOTICE_TAB_LABEL,
+  OWNER_TAB_GROUPS,
+  SCHEDULE_TAB,
+  currentMenuLabel,
+  type MenuItem,
+  type MenuPath,
+} from './menu'
 import { MoreMenu, ShellLink } from './MoreMenu'
-import { NoticeBadge } from './NoticeBadge'
+import { NoticeSumBadge } from './NoticeSumBadge'
 
 // 탭 줄 (tab-frame REQ-303, AC-008.7, b2b-redesign AC-218.2, ui-90 REQ-405, dashboard-ux REQ-2702, UI_GUIDE '앱 화면' 탭 줄·누른 탭 먼저).
 // 44px·흰 바탕·아래 1px 선. 위쪽 띠와 함께 AppShell의 붙는 묶음 안에 있다(이 nav 자신은 붙지 않는다).
-// nav 안: 탭 줄 감싸개(첫 자식 — 탭 띠(주요 메뉴 여섯) · [더보기] 단추와 판(MoreMenu, 모든 폭)) · 불러오기 줄(LoadBar, 맨 끝).
+// nav 안: 탭 줄 감싸개(첫 자식 — 탭 띠 · [더보기] 단추와 판(MoreMenu, 모든 폭)) · 불러오기 줄(LoadBar, 맨 끝).
 // 탭 줄 감싸개는 1024px 이상 본문과 같은 1280 폭 가운데라 첫 탭 글자는 로고와, [더보기] 글자·판 끝은 본문 오른쪽 정렬선과 맞는다(dashboard-ux AC-2702.4).
 // 감싸개는 자리 기준(position)이 아니어서 768px 미만 판은 그대로 nav 기준 전체 폭이다.
 // 모두 자기 주소로 가는 링크다. 화면이 아직 없는 기능은 [더보기] 판에 있고, 준비 중임은 판의 칩과 그 주소의 준비 중 화면이 알린다.
 // 넘치면 어느 폭에서나 탭 띠만 옆으로 밀린다(얇은 스크롤바·줄바꿈 없음. 관리자 탭 열넷은 1024px에서도 넘친다, specs/cashbook AC-13501.1). 띠 끝 흐림은 넣지 않는다(UI_GUIDE '탭 줄', 시안의 끝 흐림과 다르다)
-// 원장·관리자 탭 띠 = 주요 메뉴 여덟(끝이 예약), 그다음의 일정(SCHEDULE_TAB, specs/schedule AC-10111.2), 그다음 MediAi(MEDIAI_TAB, specs/mediai AC-13007.1), 그다음 ERP 마감(ERP_TAB, specs/erp-tab AC-11409.1), 그다음 수입지출(CASHBOOK_TAB, specs/cashbook AC-13501.1),
-// 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열셋. 관리자는 그다음 맨 끝에 컨설팅(CONSULTING_TAB, specs/consulting AC-13201.1) — 열넷.
+// 원장·관리자 탭 띠 = 같은 종류끼리 묶음 다섯(menu.ts OWNER_TAB_GROUPS, specs/tab-tidy AC-16901.1, 시안 docs/mockups/tab-tidy ?s=owner):
+// 대시보드 · 통계 | 환자 · 예약 · 청구 | 수납일지 · 수입지출 · ERP 마감 | 업무일지 · 내 일정 · MediAi | 공지. 관리자는 그 뒤 칸막이와 컨설팅(ADMIN_TAB_GROUPS, AC-16901.2).
+// 묶음 사이에는 칸막이(글자 없는 aria-hidden span, 1px × 20px line-strong · 좌우 6px · 세로 가운데)를 둔다. 숨김으로 빈 묶음은 버리고 남은 묶음 사이에만 그린다 — 맨 앞 · 맨 끝 · 이어진 칸막이가 없다(AC-16901.3).
+// '공지' 자리(AC-16902.1): 고시·공지(/notices)와 공지사항(/announce, ANNOUNCE_TAB) 가운데 보이는 것들(NOTICE_MEMBERS 차례). 이름 '공지', 주소는 보이는 첫 항목(고시·공지가 숨김이면 /announce),
+// 둘 다 숨김(체험판에서 둘 다 끔)이면 자리가 없다. 지금 탭은 지금 탭 이름이 보이는 둘 가운데 하나일 때(/notices · /notices/week · /announce와 그 아래, AC-16902.2), 누른 탭은 누른 주소가 보이는 둘 가운데 하나일 때다.
+// 옆 숫자는 보이는 쪽의 안 읽은 수 합(NoticeSumBadge, AC-16902.3). 수납일지 옆에는 넣기 멈춤 점. 다른 탭에는 붙는 것이 없다.
 // 주요 메뉴 가운데 카톡알림은 환자 탭 도구 줄에 있어 여기에는 없다(specs/kakao-alimtalk AC-11301.1).
-// 공지사항 옆에는 안 읽은 수(AnnounceBadge). 일정·MediAi·ERP 마감·수입지출에는 붙는 것이 없다.
-// 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 [더보기]가 없다(공지사항·숫자 없음, AC-2759.4).
+// 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 칸막이 · [더보기]가 없다(공지 · 숫자 없음, AC-2759.4 · AC-16901.4).
 // 관리자 값(isAdmin)은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(specs/location AC-7901.1). 데스크에게는 관리자 값이 참이어도 둘 다 없다.
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3): 숨긴 탭은 탭 띠와 [더보기] 판에서 뺀다. 없거나 비면 지금 그대로다. 자료실·공지사항은 늘 보이는 탭이라 빼지 않는다
-// (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·일정·ERP 마감·MediAi·수입지출도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정은 관리자만 보는 탭 목록 밖이라
+// (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·내 일정·ERP 마감·MediAi·수입지출도 hidden으로 온다). 내 일정은 관리자만 보는 탭 목록 밖이라
 // 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠지고, MediAi·ERP 마감·수입지출은 목록에 들어 관리자만 보는 숨김으로도 빠진다 → 넷 다 NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/mediai AC-13007.2·AC-13007.4, specs/erp-tab AC-11409.3·AC-11409.4, specs/cashbook AC-13501.2·AC-13501.4)
 // 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보인다
 
@@ -66,12 +86,15 @@ function SheetStopDot() {
   )
 }
 
-/** 탭 이름 뒤에 붙는 것: 원장 고시·공지의 안 읽은 수, 원장 공지사항의 안 읽은 공지 수, 원장·데스크 수납일지의 넣기 멈춤 점 */
-function badgeOf(path: string, desk: boolean): ReactNode {
+/** 탭 이름 뒤에 붙는 것: 원장·데스크 수납일지의 넣기 멈춤 점. 원장 '공지' 자리의 합 숫자는 그 자리가 붙인다(NoticeSumBadge) */
+function badgeOf(path: string): ReactNode {
   if (path === '/sunap') return <SheetStopDot />
-  if (!desk && path === '/notices') return <NoticeBadge />
-  if (!desk && path === ANNOUNCE_TAB.path) return <AnnounceBadge />
   return null
+}
+
+// 묶음 사이 칸막이(specs/tab-tidy AC-16901.1, 시안 .sep): 1px × 20px line-strong, 좌우 6px, 세로 가운데. 글자가 없고 화면 읽기가 읽지 않는다
+function GroupSep() {
+  return <span aria-hidden="true" className="mx-1.5 h-5 w-px shrink-0 self-center bg-line-strong" />
 }
 
 function TabLink({
@@ -97,7 +120,7 @@ function TabLink({
   pending: boolean
   onPress: (e: MouseEvent<HTMLAnchorElement>, href: string) => void
   onFocus: (e: FocusEvent<HTMLAnchorElement>) => void
-  /** 이름 뒤에 붙는 것(고시·공지·공지사항의 안 읽은 수·수납일지 넣기 멈춤 점). 링크 글자 안이라 화면 읽기가 이름과 함께 읽는다 */
+  /** 이름 뒤에 붙는 것('공지' 자리의 안 읽은 수 합·수납일지 넣기 멈춤 점). 링크 글자 안이라 화면 읽기가 이름과 함께 읽는다 */
   badge?: ReactNode
 }) {
   return (
@@ -129,14 +152,13 @@ function revealInStrip(strip: HTMLElement | null, item: Element | null | undefin
 // 새 탭·새 창으로 여는 누름(보조키·왼쪽 아닌 단추)은 이 창의 경로를 바꾸지 않는다 → 누른 탭으로 정하지 않는다
 const opensElsewhere = (e: MouseEvent) => e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
 
-// 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석·컨설팅, 모두의 자료실, 원장·관리자의 일정·MediAi·ERP 마감·수입지출·공지사항
+// 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석·컨설팅, 모두의 자료실, 원장·관리자의 내 일정·MediAi·ERP 마감·수입지출·공지사항
 const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB, CONSULTING_TAB]
-// 원장·관리자 탭 띠: 주요 메뉴(환자 탭 안에 있는 카톡알림은 그릴 때 뺀다, kakao-alimtalk AC-11301.1) + 그다음 일정(AC-10111.2) + MediAi(mediai AC-13007.1) + ERP 마감(erp-tab AC-11409.1) + 수입지출(cashbook AC-13501.1) + 맨 끝 공지사항(AC-2759.2)
-const OWNER_TABS = [...PRIMARY_MENU, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB]
-// 관리자 탭 띠: 원장 탭 띠 + 맨 끝 컨설팅(specs/consulting AC-13201.1). 컨설팅은 숨김 목록(TAB_ACCESS_MENU·VIEW_HIDDEN_TABS) 밖이라 관리자에게 늘 보인다
-const ADMIN_TABS = [...OWNER_TABS, CONSULTING_TAB]
 // 숨김(hidden)에서 빼지 않는 늘 보이는 탭. 체험판에서는 주 관리자가 이 둘도 끌 수 있다(specs/demo AC-14009.5)
 const NEVER_HIDDEN = [LIBRARY_TAB, ANNOUNCE_TAB]
+
+/** 탭 띠에 그릴 칸 하나: 탭 하나, 또는 '공지' 자리(보이는 둘, 1개 이상) */
+type StripSlot = { kind: 'tab'; item: MenuItem } | { kind: 'notice'; members: readonly MenuItem[] }
 
 export function TabBar({
   desk = false,
@@ -150,7 +172,20 @@ export function TabBar({
 } = {}) {
   const pathname = usePathname()
   const inDemo = useDemo()
-  const tabs = (desk ? DESK_TABS : isAdmin ? ADMIN_TABS : OWNER_TABS).filter((item) => (!inDemo && NEVER_HIDDEN.includes(item)) || (!hidden.includes(item.path) && (desk || item.path !== '/kakao')))
+  // 보이는 탭: 늘 보이는 탭(체험판 밖)이거나 숨김에 없는 탭 — 지금 거르기 그대로
+  const shownTab = (item: MenuItem) => (!inDemo && NEVER_HIDDEN.includes(item)) || !hidden.includes(item.path)
+  // 탭 띠의 묶음: 데스크는 칸막이 없는 한 묶음(DESK_TABS), 원장·관리자는 묶음마다 보이는 칸만 남기고 빈 묶음은 버린다(AC-16901.3)
+  const groups: StripSlot[][] = desk
+    ? [DESK_TABS.filter(shownTab).map((item) => ({ kind: 'tab', item }))]
+    : (isAdmin ? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS)
+        .map((group) =>
+          group.flatMap((slot): StripSlot[] => {
+            if (slot !== 'notice') return shownTab(slot) ? [{ kind: 'tab', item: slot }] : []
+            const members = NOTICE_MEMBERS.filter(shownTab)
+            return members.length > 0 ? [{ kind: 'notice', members }] : []
+          }),
+        )
+        .filter((group) => group.length > 0)
   const stripRef = useRef<HTMLDivElement>(null)
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)
@@ -197,24 +232,52 @@ export function TabBar({
     <nav aria-label="메뉴" className="relative flex border-b border-line bg-surface">
       {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 본문과 같은 1280 폭 가운데. position이 없어 폰 판의 기준은 nav 그대로다 */}
       <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none">
-        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 수입지출 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-13007.1·AC-11409.1·AC-13501.1·AC-2759.2), 관리자는 + 컨설팅(AC-13201.1). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
+        {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
         <div ref={stripRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
           {/* 탭 줄 하나(감싸개를 더하지 않는다). 1024px 이상은 위쪽 띠 안쪽과 같은 1280 폭·좌우 24px로 가운데에 놓인다.
               첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다(모든 폭, 시안의 폰 줄도 글자 16px로 맞음) */}
           <div className="flex w-max min-w-full items-stretch px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none [&>:first-child]:-ml-3">
-            {tabs.map((item) => (
-              <TabLink
-                key={item.label}
-                label={item.label}
-                href={item.path}
-                from={pathname}
-                current={current === item.label}
-                shown={pendingHref === null ? current === item.label : pendingHref === item.path}
-                pending={pendingHref === item.path}
-                onPress={press}
-                onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
-                badge={badgeOf(item.path, desk)}
-              />
+            {groups.map((group, at) => (
+              <Fragment key={at}>
+                {at > 0 && <GroupSep />}
+                {group.map((slot) => {
+                  if (slot.kind === 'tab') {
+                    const { item } = slot
+                    return (
+                      <TabLink
+                        key={item.label}
+                        label={item.label}
+                        href={item.path}
+                        from={pathname}
+                        current={current === item.label}
+                        shown={pendingHref === null ? current === item.label : pendingHref === item.path}
+                        pending={pendingHref === item.path}
+                        onPress={press}
+                        onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
+                        badge={badgeOf(item.path)}
+                      />
+                    )
+                  }
+                  // '공지' 자리: 보이는 첫 항목의 주소로 가고, 지금 탭 · 누른 탭은 보이는 둘 가운데 하나일 때다(AC-16902.1·AC-16902.2)
+                  const { members } = slot
+                  const isCurrent = members.some((m) => m.label === current)
+                  const isPending = pendingHref !== null && members.some((m) => m.path === pendingHref)
+                  return (
+                    <TabLink
+                      key={NOTICE_TAB_LABEL}
+                      label={NOTICE_TAB_LABEL}
+                      href={members[0]!.path}
+                      from={pathname}
+                      current={isCurrent}
+                      shown={pendingHref === null ? isCurrent : isPending}
+                      pending={isPending}
+                      onPress={press}
+                      onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
+                      badge={<NoticeSumBadge notices={members.includes(NOTICE_MEMBERS[0]!)} announce={members.includes(ANNOUNCE_TAB)} />}
+                    />
+                  )
+                })}
+              </Fragment>
             ))}
           </div>
         </div>
