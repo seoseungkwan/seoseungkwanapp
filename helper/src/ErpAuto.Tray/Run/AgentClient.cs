@@ -59,7 +59,8 @@ public sealed class AgentPipe : IDisposable
 /// <summary>
 /// 일꾼 부르기(AC-17019.3 · AC-17003.5): 관이 없으면 예약 작업 `ErpAuto Agent`를 부르고(UAC 없음) 다시 붙는다.
 /// 상대가 설치 폴더의 ErpAutoAgent.exe이고 관 주인이 Administrators일 때만 말한다. export · codes는 트레이 쪽에서도 2시간(일꾼 작업 PT2H)까지만 기다린다.
-/// [멈추기](AC-17016.2)는 부른 스레드(화면 줄)를 막지 않는다: cancel은 다른 스레드가 쓰고, 2분 안에 일꾼 답이 없으면 관을 끊는다
+/// [멈추기](AC-17016.2)는 부른 스레드(화면 줄)를 막지 않는다: cancel은 다른 스레드가 쓰고, 2분 안에 일꾼 답이 없으면 관을 끊는다.
+/// 일꾼에 붙는 중(예약 작업으로 띄우는 30초)이거나 요청을 쓰는 중에 눌러도 남겨 두었다가 붙은 바로 뒤 보낸다
 /// </summary>
 public sealed class AgentClient : IAgentLink
 {
@@ -70,15 +71,23 @@ public sealed class AgentClient : IAgentLink
     public static readonly TimeSpan CancelGrace = TimeSpan.FromMinutes(2);
     /// <summary>cancel 한 줄 쓰기가 이 안에 안 끝나면(관이 막힘) 더 기다리지 않고 끊는다</summary>
     public static readonly TimeSpan CancelWriteWait = TimeSpan.FromSeconds(5);
+    /// <summary>답 읽기 버퍼: 비동기 관에서 한 바이트씩 읽으면(바이트마다 BeginRead/EndRead) 1MB 답에 수십 초가 걸린다(AC-17003.7)</summary>
+    public const int ReadBuffer = 64 * 1024;
 
     private readonly Func<AgentPipe?> connect;
     private readonly Action startTask;
     private readonly string installDir;
     private readonly TimeSpan exportTimeout;
     private readonly TimeSpan cancelGrace;
+    /// <summary>calling · stopPending · current를 함께 바꾼다</summary>
+    private readonly object gate = new();
     private int lastId;
     private volatile AgentPipe? current;
     private volatile int cancelId;
+    /// <summary>Call이 도는 중(붙기 · 요청 쓰기 포함)</summary>
+    private bool calling;
+    /// <summary>관이 붙기 전에 누른 [멈추기]: 붙은 바로 뒤 cancel을 보낸다</summary>
+    private bool stopPending;
 
     public AgentClient(Func<AgentPipe?> connect, Action startTask, string installDir, TimeSpan? exportTimeout = null, TimeSpan? cancelGrace = null)
     {
@@ -106,16 +115,33 @@ public sealed class AgentClient : IAgentLink
         return thread;
     }
 
-    /// <summary>아무 스레드에서(화면 줄 포함) 바로 돌아온다. 도는 일이 없으면 아무것도 하지 않는다</summary>
+    /// <summary>
+    /// 아무 스레드에서(화면 줄 포함) 바로 돌아온다. 붙는 중 · 요청을 쓰는 중이면 남겨 두고(붙은 바로 뒤 보냄),
+    /// 도는 일이 없으면 아무것도 하지 않는다(다음 일에 남지 않음)
+    /// </summary>
     public void Cancel()
     {
-        var pipe = current;
-        if (pipe == null) return;
+        AgentPipe? pipe;
+        lock (gate)
+        {
+            pipe = current;
+            if (pipe == null)
+            {
+                if (calling) stopPending = true;
+                return;
+            }
+        }
+        SendCancel(pipe, inline: false);
+    }
+
+    /// <summary>cancel 한 줄을 보낸다. 재기를 쓰기보다 먼저 건다: 쓰기가 막혀도, 일꾼이 답하지 않아도 그 때가 지나면 관을 끊는다(끊김 = cancel)</summary>
+    private void SendCancel(AgentPipe pipe, bool inline)
+    {
         var id = NextId();
         cancelId = id;
         var sent = new ManualResetEventSlim(false);
         var grace = cancelGrace;
-        // 재기를 쓰기보다 먼저 건다: 쓰기가 막혀도, 일꾼이 답하지 않아도(FStat 응답 없음 · 백업 기다림) 그 때가 지나면 관을 끊는다(끊김 = cancel)
+        // FStat 응답 없음 · 백업 기다림이어도 그 때가 지나면 관을 끊는다
         Spawn("ErpAuto.CancelGrace", () =>
         {
             var watch = Stopwatch.StartNew();
@@ -126,8 +152,7 @@ public sealed class AgentClient : IAgentLink
             }
             if (ReferenceEquals(current, pipe)) pipe.Cut();
         });
-        // cancel 한 줄은 화면 줄이 아닌 곳에서 쓴다(관이 바쁘면 쓰기가 기다릴 수 있다)
-        pipe.Sender = Spawn("ErpAuto.CancelWrite", () =>
+        void Write()
         {
             try
             {
@@ -139,7 +164,11 @@ public sealed class AgentClient : IAgentLink
                 // 못 썼으면 관을 끊는다: 일꾼은 끊김을 cancel과 같이 하고 회차 폴더를 지운다(어떤 예외든 트레이를 죽이지 않음)
                 pipe.Cut();
             }
-        });
+        }
+        // 화면 줄에서 누른 cancel 한 줄은 다른 스레드에서 쓴다(관이 바쁘면 쓰기가 기다릴 수 있다).
+        // 붙은 바로 뒤 보내는 남은 cancel은 부른 스레드(회차 스레드)에서 읽기 전에 쓴다
+        if (inline) Write();
+        else pipe.Sender = Spawn("ErpAuto.CancelWrite", Write);
     }
 
     private AgentPipe? Connect()
@@ -158,6 +187,27 @@ public sealed class AgentClient : IAgentLink
 
     public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress)
     {
+        lock (gate)
+        {
+            calling = true;
+            stopPending = false;
+        }
+        try
+        {
+            return CallOnce(command, date, progress);
+        }
+        finally
+        {
+            lock (gate)
+            {
+                calling = false;
+                stopPending = false;
+            }
+        }
+    }
+
+    private AgentReply CallOnce(AgentCommand command, string? date, Action<AgentReply>? progress)
+    {
         var pipe = Connect();
         if (pipe == null) return Fail(AutoErrors.Agent);
         using (pipe)
@@ -175,13 +225,15 @@ public sealed class AgentClient : IAgentLink
             }
             AgentReply? final = null;
             string? code = null;
+            // 읽기만 버퍼를 거친다(쓰기는 관에 바로, 줄마다 WriteLock). 한도 1MiB는 PipeLine.Read가 그대로 본다
+            var input = new BufferedStream(pipe.Stream, ReadBuffer);
             var reader = new Thread(() =>
             {
                 try
                 {
                     for (;;)
                     {
-                        var line = PipeLine.Read(pipe.Stream, PipeLine.ReplyMax);
+                        var line = PipeLine.Read(input, PipeLine.ReplyMax);
                         if (line == null)
                         {
                             code = AutoErrors.Agent;
@@ -215,12 +267,20 @@ public sealed class AgentClient : IAgentLink
                 }
             })
             { IsBackground = true, Name = "ErpAuto.AgentRead" };
-            current = pipe;
-            reader.Start();
+            bool stopNow;
+            lock (gate)
+            {
+                current = pipe;
+                stopNow = stopPending;
+                stopPending = false;
+            }
             var timeout = command == AgentCommand.Export || command == AgentCommand.Codes ? exportTimeout : ShortTimeout;
             // 멈춘 일꾼: 관을 놓으면 일꾼은 cancel과 같이 하고 회차 폴더를 지운다(design.md 4절)
             try
             {
+                // 붙는 중 · 요청을 쓰는 중에 누른 [멈추기](AC-17016.2): 읽기 전에 바로 보낸다
+                if (stopNow) SendCancel(pipe, inline: true);
+                reader.Start();
                 if (!reader.Join(timeout)) return Fail(AutoErrors.UisSlow);
                 // [멈추기] 뒤 답이 없어 이 쪽이 끊었으면 cancel로 끝난 것
                 if (final == null && pipe.WasCut) return Fail(AutoErrors.Cancelled);
@@ -228,7 +288,7 @@ public sealed class AgentClient : IAgentLink
             }
             finally
             {
-                current = null;
+                lock (gate) current = null;
                 // 막 보낸 cancel 한 줄은 관을 닫기 전에 잠깐 기다려 내보낸다
                 pipe.Sender?.Join(CancelWriteWait);
             }

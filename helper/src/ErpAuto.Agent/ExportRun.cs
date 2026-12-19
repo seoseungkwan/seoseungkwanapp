@@ -35,7 +35,12 @@ public static class ExportRun
         return AutoErrors.UisFormat;
     }
 
-    public static IReadOnlyList<ExportFile> Run(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, ProgressSink progress)
+    /// <summary>
+    /// rxRows: 보고서 2(기간별처방통계)를 읽은 바로 뒤 그 코드 줄(코드 · 이름 · 총투여량)을 받는다 — 뒤 보고서에서 회차 전체가 멈춰도
+    /// (백업 · 로그인 · 멈추기) 실패 답에 싣게(AC-17015.2)
+    /// </summary>
+    public static IReadOnlyList<ExportFile> Run(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, ProgressSink progress,
+        Action<IReadOnlyList<CodeRow>>? rxRows = null)
     {
         var files = new List<ExportFile>();
         var reads = new Dictionary<int, ErpUisRead>();
@@ -53,6 +58,7 @@ public static class ExportRun
                     ? Lower(driver, run, reader, date, cancel, report.No, reads.TryGetValue(report.No - 1, out var top) ? top : null)
                     : Upper(driver, run, reader, date, cancel, report.No, reads);
                 files.Add(file);
+                if (report.No == 2 && reads.TryGetValue(2, out var two) && two is RxRead rx) rxRows?.Invoke(CodeRows(rx));
                 done++;
                 progress(done, Total, report.No, driver.LastInputAt);
             }
@@ -144,6 +150,10 @@ public static class ExportRun
         if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
         progress(1, 1, 2, driver.LastInputAt);
         if (file.Status != "read" || file.Read is not RxRead rx) throw new AgentException(Map(file.Code));
-        return UisCodes.Of(new ErpUisRead[] { rx }).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+        return CodeRows(rx);
     }
+
+    /// <summary>보고서 2 → 웹 uisCodes 묶음(코드 · 이름 · 총투여량만, 금액 · 글 없음)</summary>
+    internal static List<CodeRow> CodeRows(RxRead rx) =>
+        UisCodes.Of(new ErpUisRead[] { rx }).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
 }

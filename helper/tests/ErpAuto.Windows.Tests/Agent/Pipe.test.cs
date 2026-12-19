@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ErpAuto.Agent;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Fstat;
 using Xunit;
 
 namespace ErpAuto.Windows.Tests.Agent;
@@ -122,6 +123,83 @@ public class PipeTests
         Assert.DoesNotContain("Seoseungkwan", all);
         Assert.Contains("\"type\":\"progress\"", all);
         Assert.Empty(Directory.GetFileSystemEntries(wire.Folders.Out));
+    }
+
+    [Fact]
+    public void AC_17015_2_fatal_failure_after_report_2_carries_only_its_code_rows_on_the_fail_reply()
+    {
+        // 의원 PC 13:25: 보고서 3에서 의사랑 백업을 30분 기다리다 회차 전체가 멈춤. 읽은 보고서 2의 코드 줄은 실패 답에 싣는다
+        var driver = new FakeDriver();
+        driver.Fail[3] = FstatCodes.Backup;
+        using var wire = new Wire(driver);
+        wire.Send(Export(21, AgentKit.Day));
+        var reply = wire.Final(21);
+        Assert.False(reply.Ok);
+        Assert.Equal(AutoErrors.UisBackup, reply.Code);
+        Assert.Null(reply.Files);
+        Assert.NotNull(reply.Rows);
+        Assert.Equal(new[] { "MM001", "AA222" }, reply.Rows!.Select(r => r.Code).ToArray());
+        Assert.Equal(new[] { "물리치료", "주사" }, reply.Rows!.Select(r => r.Name).ToArray());
+        Assert.Equal(new[] { 2.0, 1.5 }, reply.Rows!.Select(r => r.Qty).ToArray());
+        // 실패 답은 번호와 코드 줄(코드 · 이름 · 총투여량)뿐: 가짜 환자 글 · 경로 · 파일 이름 · 금액 칸이 없다(AC-17003.3)
+        var all = string.Join("\n", wire.Lines);
+        foreach (var fake in AgentKit.FakeTexts) Assert.DoesNotContain(fake, all);
+        Assert.DoesNotContain(".xls", all);
+        Assert.DoesNotContain(wire.Temp.Replace("\\", "\\\\"), all);
+        Assert.DoesNotContain("amount", all);
+        var fail = wire.Lines.Last();
+        using (var doc = System.Text.Json.JsonDocument.Parse(fail))
+        {
+            Assert.Equal(new[] { "v", "id", "ok", "code", "rows" }, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
+            foreach (var row in doc.RootElement.GetProperty("rows").EnumerateArray())
+                Assert.Equal(new[] { "code", "name", "qty" }, row.EnumerateObject().Select(p => p.Name).ToArray());
+        }
+        Assert.Empty(Directory.GetFileSystemEntries(wire.Folders.Out));
+    }
+
+    [Fact]
+    public void AC_17015_2_login_or_stop_after_report_2_carries_the_rows_and_a_failure_before_it_has_none()
+    {
+        var login = new FakeDriver();
+        login.Fail[4] = FstatCodes.Login;
+        using (var wire = new Wire(login))
+        {
+            wire.Send(Export(22, AgentKit.Day));
+            var reply = wire.Final(22);
+            Assert.Equal(AutoErrors.UisLogin, reply.Code);
+            Assert.NotNull(reply.Rows);
+            Assert.Equal(new[] { "MM001", "AA222" }, reply.Rows!.Select(r => r.Code).ToArray());
+        }
+
+        // [멈추기]: 보고서 3을 받는 중 cancel
+        var stop = new FakeDriver { BlockOn = 3 };
+        using (var wire = new Wire(stop))
+        {
+            wire.Send(Export(23, AgentKit.Day));
+            Assert.True(stop.Blocking.Wait(10000));
+            wire.Send(AgentMessages.Request(24, AgentCommand.Cancel));
+            AgentReply? stopped = null;
+            while (stopped == null)
+            {
+                var r = AgentMessages.ParseReply(wire.Next())!;
+                if (!r.IsProgress && r.Id == 23) stopped = r;
+            }
+            Assert.Equal(AutoErrors.Cancelled, stopped.Code);
+            Assert.NotNull(stopped.Rows);
+            Assert.Equal(new[] { "MM001", "AA222" }, stopped.Rows!.Select(r => r.Code).ToArray());
+        }
+
+        // 보고서 2를 읽기 전 멈춤: 코드 줄 없이 번호만
+        var early = new FakeDriver();
+        early.Fail[1] = FstatCodes.Backup;
+        using (var wire = new Wire(early))
+        {
+            wire.Send(Export(25, AgentKit.Day));
+            var reply = wire.Final(25);
+            Assert.Equal(AutoErrors.UisBackup, reply.Code);
+            Assert.Null(reply.Rows);
+            Assert.Equal("{\"v\":1,\"id\":25,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\"}", wire.Lines.Last());
+        }
     }
 
     [Fact]

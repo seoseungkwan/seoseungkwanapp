@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -190,26 +191,28 @@ public sealed class AgentSession
     private void Work(AgentRequest request, CancellationToken cancel)
     {
         string reply;
+        // export가 보고서 2를 읽었으면 그 코드 줄: 회차가 실패 · 멈춤으로 끝나도 실패 답에 싣는다(코드 · 이름 · 총투여량만, AC-17015.2 · 17003.3)
+        IReadOnlyList<CodeRow>? rows = null;
         try
         {
             using var held = FstatLock.TryTake() ?? throw new AgentException(AutoErrors.Busy);
             using var run = _o.Folders.Create();
             ProgressSink progress = (done, total, report, inputAt) => Send(AgentMessages.Progress(request.Id, done, total, report, inputAt));
             reply = request.Command == AgentCommand.Export
-                ? AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress))
+                ? AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r))
                 : AgentMessages.CodesReply(request.Id, ExportRun.Codes(_o.Driver, run, Reader, _o.Today(), cancel, progress));
         }
         catch (AgentException e)
         {
-            reply = AgentMessages.Fail(request.Id, e.Code);
+            reply = AgentMessages.Fail(request.Id, e.Code, rows);
         }
         catch (FstatException e)
         {
-            reply = AgentMessages.Fail(request.Id, ExportRun.Map(e.Code));
+            reply = AgentMessages.Fail(request.Id, ExportRun.Map(e.Code), rows);
         }
         catch (Exception)
         {
-            reply = AgentMessages.Fail(request.Id, cancel.IsCancellationRequested ? AutoErrors.Cancelled : AutoErrors.Agent);
+            reply = AgentMessages.Fail(request.Id, cancel.IsCancellationRequested ? AutoErrors.Cancelled : AutoErrors.Agent, rows);
         }
         Send(reply);
     }

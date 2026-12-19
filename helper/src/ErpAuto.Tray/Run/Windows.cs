@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -419,14 +418,12 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
 }
 
 /// <summary>
-/// ITrayRun 구현(spec erp-auto TASK-7). 트레이 Program이 어셈블리에서 찾아 잇는다. 돌리기는 한 일꾼 스레드에서만(SetThreadExecutionState ·
+/// ITrayRun 구현(spec erp-auto TASK-7). 트레이 Program이 어셈블리에서 찾아 잇는다. 돌리기는 한 일꾼 스레드(RunQueue)에서만(SetThreadExecutionState ·
 /// 시간표 뮤텍스가 스레드에 붙으므로), 1분마다 · 깸 · 시계 바뀜에 Tick
 /// </summary>
 public sealed class TrayRun : ITrayRun
 {
-    private readonly BlockingCollection<Action<RunEngine>> work = new();
-    private RunEngine? engine;
-    private Thread? worker;
+    private RunQueue? queue;
     private Timer? timer;
     private IDisposable? trayLock;
     private SingleInstance? scheduleLock;
@@ -448,7 +445,7 @@ public sealed class TrayRun : ITrayRun
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         erp = new ErpBrowserPort(dir);
-        engine = new RunEngine(new RunParts
+        var engine = new RunEngine(new RunParts
         {
             Clock = new SystemClock(),
             Idle = new Win32Idle(),
@@ -460,14 +457,14 @@ public sealed class TrayRun : ITrayRun
             Random8 = JobId.Random8,
         });
         engine.Changed += s => Changed?.Invoke(s);
-        worker = new Thread(Loop) { IsBackground = true, Name = "ErpAuto.Run" };
-        worker.Start();
+        var run = new RunQueue(engine);
+        queue = run;
         show = new EventWaitHandle(false, EventResetMode.AutoReset, TrayGate.ShowEvent);
         var listener = new Thread(() =>
         {
             try
             {
-                while (show.WaitOne()) Post(e => e.Publish());
+                while (show.WaitOne()) run.Post(e => e.Publish());
             }
             catch (ObjectDisposedException) { }
         })
@@ -475,8 +472,8 @@ public sealed class TrayRun : ITrayRun
         listener.Start();
         SystemEvents.PowerModeChanged += OnPower;
         SystemEvents.TimeChanged += OnTime;
-        Post(e => e.Publish());
-        timer = new Timer(_ => Post(e => e.Tick()), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
+        run.Post(e => e.Publish());
+        timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
     }
 
     private static void BringFirst()
@@ -507,53 +504,21 @@ public sealed class TrayRun : ITrayRun
 
     private void OnPower(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) Post(x => x.Tick());
+        if (e.Mode == PowerModes.Resume) queue?.Tick();
     }
 
-    private void OnTime(object? sender, EventArgs e) => Post(x => x.Tick());
-
-    private void Post(Action<RunEngine> action)
-    {
-        if (Volatile.Read(ref disposed) != 0 || work.IsAddingCompleted) return;
-        try
-        {
-            work.Add(action);
-        }
-        catch (InvalidOperationException) { }
-    }
-
-    private void Loop()
-    {
-        foreach (var action in work.GetConsumingEnumerable())
-        {
-            if (engine == null) continue;
-            try
-            {
-                action(engine);
-            }
-            catch (Exception)
-            {
-                // 한 번 못 함: 다음 Tick에 다시 본다(글 · 경로는 남기지 않음). 어떤 예외든 여기서 받아 트레이가 조용히 죽어 저절로 채우기가 멈추지 않게 한다
-            }
-        }
-    }
+    private void OnTime(object? sender, EventArgs e) => queue?.Tick();
 
     public void Handle(UiCommand command)
     {
         if (command == null) return;
-        if (command.Kind == UiCommandKind.Stop)
-        {
-            engine?.AskStop();
-            return;
-        }
         if (command.Kind == UiCommandKind.Exit)
         {
             System.Windows.Forms.Application.Exit();
             return;
         }
-        // 도는 중(기간 채우기 등)에 누른 채우기 · 코드 받기는 줄 세우지 않는다(끝난 뒤 저절로 돌지 않게, AC-17023.3)
-        if (engine != null && engine.Busy && RunEngine.StartsRun(command.Kind)) return;
-        Post(e => e.Handle(command));
+        if (Volatile.Read(ref disposed) != 0) return;
+        queue?.Handle(command);
     }
 
     public void Dispose()
@@ -562,8 +527,7 @@ public sealed class TrayRun : ITrayRun
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.TimeChanged -= OnTime;
         timer?.Dispose();
-        work.CompleteAdding();
-        worker?.Join(TimeSpan.FromSeconds(5));
+        queue?.Dispose();
         show?.Dispose();
         erp?.Dispose();
         scheduleLock?.Dispose();

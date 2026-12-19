@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using ErpAuto.Core.Contracts;
 using Xunit;
@@ -82,6 +83,29 @@ public class AgentMessagesTests
         Assert.False(fail.Ok);
         Assert.Equal("E-AUTO-UIS-LOGIN", fail.Code);
         Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":1,\"ok\":false,\"code\":\"E-AUTO-X\",\"message\":\"C:\\\\가짜\"}"));
+    }
+
+    [Fact]
+    public void AC_17003_3_fail_reply_carries_only_the_code_and_the_report_2_code_rows()
+    {
+        // 명세 고침 8(AC-17015.2): 실패 답은 번호와, 보고서 2를 읽었으면 그 코드 줄(코드 · 이름 · 총투여량)만
+        var line = "{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"물리치료\",\"qty\":2},{\"code\":\"AA222\",\"name\":\"주사\",\"qty\":1.5}]}";
+        var fail = AgentMessages.ParseReply(line);
+        Assert.NotNull(fail);
+        Assert.False(fail!.Ok);
+        Assert.Equal("E-AUTO-UIS-BACKUP", fail.Code);
+        Assert.Equal(new[] { "MM001", "AA222" }, fail.Rows!.Select(r => r.Code).ToArray());
+        Assert.Equal("주사", fail.Rows![1].Name);
+        Assert.Equal(1.5, fail.Rows![1].Qty);
+        Assert.Null(fail.Files);
+
+        // 그 밖의 칸(글 · 파일 · 경로)은 실패 답에 여전히 없다
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[],\"message\":\"C:\\\\가짜\"}"));
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"files\":[]}"));
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"x\"}]}"));
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"x\",\"qty\":1,\"path\":\"C:\\\\x.xls\"}]}"));
+        // 코드 줄이 없으면 지금 모양 그대로
+        Assert.Equal("{\"v\":1,\"id\":4,\"ok\":false,\"code\":\"E-AUTO-BUSY\"}", AgentMessages.Fail(4, "E-AUTO-BUSY"));
     }
 
     [Fact]

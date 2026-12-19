@@ -169,13 +169,52 @@ public static class AgentMessages
         w.WriteEndObject();
     });
 
-    public static string Fail(int id, string code) => Reply(id, w =>
+    /// <summary>
+    /// 실패 답: 번호와, export가 보고서 2를 읽은 뒤 멈췄으면 그 코드 줄(코드 · 이름 · 총투여량)만(AC-17003.3 · 17015.2).
+    /// 코드 줄이 없으면 `{ ok: false, code }` 그대로
+    /// </summary>
+    public static string Fail(int id, string code, IEnumerable<CodeRow>? rows = null)
     {
-        w.WriteBoolean("ok", false);
-        w.WriteString("code", AutoErrors.IsKnown(code) ? code : AutoErrors.Agent);
-    });
+        var list = rows == null ? null : new List<CodeRow>(rows);
+        return Reply(id, w =>
+        {
+            w.WriteBoolean("ok", false);
+            w.WriteString("code", AutoErrors.IsKnown(code) ? code : AutoErrors.Agent);
+            if (list != null && list.Count > 0) WriteRows(w, list);
+        });
+    }
 
     public static string Ok(int id) => Reply(id, w => w.WriteBoolean("ok", true));
+
+    private static void WriteRows(Utf8JsonWriter w, IEnumerable<CodeRow> rows)
+    {
+        w.WriteStartArray("rows");
+        foreach (var r in rows)
+        {
+            w.WriteStartObject();
+            w.WriteString("code", r.Code);
+            w.WriteString("name", r.Name);
+            w.WriteNumber("qty", r.Qty);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    /// <summary>코드 줄 읽기: 줄마다 code · name · qty(수)만. 모양이 아니면 null</summary>
+    private static List<CodeRow>? ReadRows(JsonElement rows)
+    {
+        var list = new List<CodeRow>();
+        foreach (var r in rows.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("qty", out var qty) || qty.ValueKind != JsonValueKind.Number) return null;
+            foreach (var p in r.EnumerateObject())
+            {
+                if (p.Name != "code" && p.Name != "name" && p.Name != "qty") return null;
+            }
+            list.Add(new CodeRow { Code = Json.Str(r, "code") ?? "", Name = Json.Str(r, "name") ?? "", Qty = qty.GetDouble() });
+        }
+        return list;
+    }
 
     private static readonly string[] FstatNames = { "running", "login", "none" };
 
@@ -219,21 +258,12 @@ public static class AgentMessages
     public static string CodesReply(int id, IEnumerable<CodeRow> rows) => Reply(id, w =>
     {
         w.WriteBoolean("ok", true);
-        w.WriteStartArray("rows");
-        foreach (var r in rows)
-        {
-            w.WriteStartObject();
-            w.WriteString("code", r.Code);
-            w.WriteString("name", r.Name);
-            w.WriteNumber("qty", r.Qty);
-            w.WriteEndObject();
-        }
-        w.WriteEndArray();
+        WriteRows(w, rows);
     });
 
     // ---- 답 읽기(트레이) ----
 
-    /// <summary>답 한 줄 읽기. 모양이 아니면(실패 답에 글 칸이 붙는 것도) null</summary>
+    /// <summary>답 한 줄 읽기. 모양이 아니면(실패 답에 번호 · 코드 줄 밖의 칸이 붙는 것도) null</summary>
     public static AgentReply? ParseReply(string line)
     {
         try
@@ -261,11 +291,18 @@ public static class AgentMessages
             {
                 foreach (var p in root.EnumerateObject())
                 {
-                    if (p.Name != "v" && p.Name != "id" && p.Name != "ok" && p.Name != "code") return null;
+                    if (p.Name != "v" && p.Name != "id" && p.Name != "ok" && p.Name != "code" && p.Name != "rows") return null;
                 }
                 var code = Json.Str(root, "code");
                 if (!AutoErrors.IsKnown(code)) return null;
                 reply.Code = code;
+                // 보고서 2를 읽은 뒤 멈춘 export: 그 코드 줄(AC-17015.2)
+                if (root.TryGetProperty("rows", out var failRows))
+                {
+                    if (failRows.ValueKind != JsonValueKind.Array) return null;
+                    reply.Rows = ReadRows(failRows);
+                    if (reply.Rows == null) return null;
+                }
                 return reply;
             }
             var fstat = Json.Str(root, "fstat");
@@ -295,13 +332,8 @@ public static class AgentMessages
             }
             if (root.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
             {
-                var list = new List<CodeRow>();
-                foreach (var r in rows.EnumerateArray())
-                {
-                    if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("qty", out var qty) || qty.ValueKind != JsonValueKind.Number) return null;
-                    list.Add(new CodeRow { Code = Json.Str(r, "code") ?? "", Name = Json.Str(r, "name") ?? "", Qty = qty.GetDouble() });
-                }
-                reply.Rows = list;
+                reply.Rows = ReadRows(rows);
+                if (reply.Rows == null) return null;
             }
             return reply;
         }
