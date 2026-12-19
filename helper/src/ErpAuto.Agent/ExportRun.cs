@@ -84,7 +84,8 @@ public static class ExportRun
         catch (FstatException e)
         {
             if (Fatal(e.Code)) throw new AgentException(e.Code);
-            return Coded(report, Map(e.Code));
+            // 화면 다름은 운전기가 선 단계까지 번호로 싣는다(정한 낱말 → 정한 번호만, 글 · 값 없음)
+            return Coded(report, AutoErrors.ScreenAt(Map(e.Code), e.Step));
         }
         catch (AgentException e) when (e.Code != AutoErrors.Folder)
         {

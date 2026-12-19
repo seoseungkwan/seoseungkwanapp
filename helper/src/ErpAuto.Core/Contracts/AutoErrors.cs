@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace ErpAuto.Core.Contracts;
@@ -10,6 +11,27 @@ public static class AutoErrors
 {
     public const string UisLogin = "E-AUTO-UIS-LOGIN";
     public const string UisScreen = "E-AUTO-UIS-SCREEN";
+    /// <summary>화면 다름의 단계(운전기 단계 이름 → 번호, 2026-12-19 의원 PC 첫 돌림이 어느 단계인지 몰라 더함). 단계 이름은 정한 낱말뿐</summary>
+    public static readonly IReadOnlyDictionary<string, (string Code, string Where)> ScreenSteps = new Dictionary<string, (string, string)>
+    {
+        ["attach-window"] = ("E-AUTO-UIS-SCREEN-MAIN", "통계 첫 화면"),
+        ["attach-toolbar"] = ("E-AUTO-UIS-SCREEN-MAIN", "통계 첫 화면"),
+        ["attach-menus"] = ("E-AUTO-UIS-SCREEN-MENU", "위 단추 줄"),
+        ["attach-tree"] = ("E-AUTO-UIS-SCREEN-TREE", "왼쪽 목록"),
+        ["menu"] = ("E-AUTO-UIS-SCREEN-MENU", "위 단추 줄"),
+        ["tree"] = ("E-AUTO-UIS-SCREEN-TREE", "왼쪽 목록"),
+        ["form"] = ("E-AUTO-UIS-SCREEN-FORM", "보고서 창"),
+        ["conditions"] = ("E-AUTO-UIS-SCREEN-COND", "검색 조건"),
+        ["search"] = ("E-AUTO-UIS-SCREEN-SEARCH", "검색 단추"),
+        ["excel"] = ("E-AUTO-UIS-SCREEN-EXCEL", "엑셀 단추"),
+    };
+
+    /// <summary>운전기 단계가 있으면 단계 번호, 없으면 그대로</summary>
+    public static string ScreenAt(string code, string? step) =>
+        code == UisScreen && step != null && ScreenSteps.TryGetValue(step, out var s) ? s.Code : code;
+
+    /// <summary>화면 다름(단계 번호 포함)</summary>
+    public static bool IsScreen(string? code) => code != null && (code == UisScreen || code.StartsWith(UisScreen + "-", StringComparison.Ordinal));
     public const string UisWindow = "E-AUTO-UIS-WINDOW";
     public const string UisDateSet = "E-AUTO-UIS-DATE-SET";
     public const string UisSave = "E-AUTO-UIS-SAVE";
@@ -63,6 +85,13 @@ public static class AutoErrors
     {
         [UisLogin] = new("의사랑 통계에 로그인이 안 돼 있어요", "의사랑 통계에 로그인이 안 돼 있었어요", "의사랑 통계 로그인 안 됨", true),
         [UisScreen] = Same("의사랑 통계 화면이 달라 누르지 않았어요", "의사랑 통계 화면 다름", false),
+        ["E-AUTO-UIS-SCREEN-MAIN"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(통계 첫 화면)", "화면 다름(통계 첫 화면)", false),
+        ["E-AUTO-UIS-SCREEN-MENU"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(위 단추 줄)", "화면 다름(위 단추 줄)", false),
+        ["E-AUTO-UIS-SCREEN-TREE"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(왼쪽 목록)", "화면 다름(왼쪽 목록)", false),
+        ["E-AUTO-UIS-SCREEN-FORM"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(보고서 창)", "화면 다름(보고서 창)", false),
+        ["E-AUTO-UIS-SCREEN-COND"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 조건)", "화면 다름(검색 조건)", false),
+        ["E-AUTO-UIS-SCREEN-SEARCH"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(검색 단추)", "화면 다름(검색 단추)", false),
+        ["E-AUTO-UIS-SCREEN-EXCEL"] = Same("의사랑 통계 화면이 달라 누르지 않았어요(엑셀 단추)", "화면 다름(엑셀 단추)", false),
         [UisWindow] = Same("의사랑 통계에 모르는 창이 떠서 멈췄어요", "모르는 창", true),
         [UisDateSet] = Same("의사랑 통계에 날짜를 넣지 못했어요", "날짜 못 넣음", true),
         [UisSave] = Same("의사랑 엑셀을 저장하지 못했어요", "엑셀 저장 못 함", true),

@@ -362,7 +362,7 @@ public sealed class RunEngine
                         if (f.Code != null)
                         {
                             // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2)
-                            if ((f.Report == 5 || f.Report == 6) && f.Code == AutoErrors.UisScreen)
+                            if ((f.Report == 5 || f.Report == 6) && AutoErrors.IsScreen(f.Code))
                             {
                                 blank++;
                                 Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = AutoErrors.UisScreen, How = job.How });
