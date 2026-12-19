@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ERP 자동 마감 일꾼(높은 권한, 창 없음, spec erp-auto design.md 1절). 관 서버 · FStat 운전기 · 받는 폴더(TASK-5).
+       네트워크 DLL을 싣지 않는다: Precheck.Core · Precheck.Windows를 참조하지 않는다(새 판 확인 파일은 TASK-9가 소스로만 잇는다) -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>ErpAuto.Agent</RootNamespace>
+    <AssemblyName>ErpAutoAgent</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ErpAuto.Core/ErpAuto.Core.csproj" />
+    <ProjectReference Include="../ErpAuto.Uis/ErpAuto.Uis.csproj" />
+    <ProjectReference Include="../ErpAuto.Fstat/ErpAuto.Fstat.csproj" />
+  </ItemGroup>
+</Project>

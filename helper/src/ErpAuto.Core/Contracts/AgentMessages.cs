@@ -1,0 +1,317 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
+
+namespace ErpAuto.Core.Contracts;
+
+public enum AgentCommand { Check, Export, Codes, Cancel, Update }
+
+public enum FstatState { Running, Login, None }
+
+/// <summary>트레이 → 일꾼 요청. 경로 · 화면 이름 · 글 · 스크립트를 받는 칸이 없다(AC-17003.1)</summary>
+public sealed class AgentRequest
+{
+    public int Id { get; set; }
+    public AgentCommand Command { get; set; }
+    /// <summary>export만: yyyy-MM-dd</summary>
+    public string? Date { get; set; }
+    /// <summary>update만(2판)</summary>
+    public string? Version { get; set; }
+    public string? Sha256 { get; set; }
+    public string? Sig { get; set; }
+    public string? Zip { get; set; }
+}
+
+/// <summary>요청 읽은 것: Request 아니면 Code(`E-AUTO-PIPE-BAD`)</summary>
+public sealed class ParsedRequest
+{
+    public ParsedRequest(AgentRequest? request, string? code, int id)
+    {
+        Request = request;
+        Code = code;
+        Id = id;
+    }
+
+    public AgentRequest? Request { get; }
+    public string? Code { get; }
+    /// <summary>읽을 수 있었던 요청 번호(없으면 0) — 실패 답에 쓴다</summary>
+    public int Id { get; }
+}
+
+/// <summary>export 답의 보고서 하나. read는 원 JSON(트레이가 TASK-2 UisRead.FromJson으로 다시 봄)</summary>
+public sealed class ExportFile
+{
+    public int Report { get; set; }
+    public string? ReadJson { get; set; }
+    public string? Code { get; set; }
+}
+
+/// <summary>코드 목록 한 줄(codes 답 · codes.json)</summary>
+public sealed class CodeRow
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double Qty { get; set; }
+}
+
+/// <summary>일꾼 → 트레이 답(진행 또는 마지막 답)</summary>
+public sealed class AgentReply
+{
+    public int Id { get; set; }
+    public bool IsProgress { get; set; }
+    public bool Ok { get; set; }
+    public string? Code { get; set; }
+    // check
+    public FstatState? Fstat { get; set; }
+    public string? FstatVersion { get; set; }
+    public bool? Screen { get; set; }
+    // progress
+    public int Done { get; set; }
+    public int Total { get; set; }
+    public int Report { get; set; }
+    public long InputAt { get; set; }
+    // export · codes
+    public IReadOnlyList<ExportFile>? Files { get; set; }
+    public IReadOnlyList<CodeRow>? Rows { get; set; }
+}
+
+/// <summary>관 말(design.md 4절). 모든 말에 `v: 1` · `id`(1 ~ 2^31-1). 실패 답은 `{ ok: false, code }`뿐</summary>
+public static class AgentMessages
+{
+    public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update" };
+    public const int MaxDaysBack = 62;
+
+    private static readonly Dictionary<string, (AgentCommand cmd, string[] fields)> Shapes = new()
+    {
+        ["check"] = (AgentCommand.Check, new string[0]),
+        ["export"] = (AgentCommand.Export, new[] { "date" }),
+        ["codes"] = (AgentCommand.Codes, new string[0]),
+        ["cancel"] = (AgentCommand.Cancel, new string[0]),
+        ["update"] = (AgentCommand.Update, new[] { "version", "sha256", "sig", "zip" }),
+    };
+
+    private static ParsedRequest Bad(int id) => new(null, AutoErrors.PipeBad, id);
+
+    /// <summary>요청 한 줄 읽기. 표 밖 명령 · 칸 · 모양은 `E-AUTO-PIPE-BAD`. 1판 일꾼은 allowUpdate 없이 불러 update도 거절한다</summary>
+    public static ParsedRequest ParseRequest(string line, bool allowUpdate = false)
+    {
+        var bytes = Encoding.UTF8.GetByteCount(line);
+        if (bytes > PipeLine.UpdateMax) return Bad(0);
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return Bad(0);
+            var id = Json.TryInt(root, "id", out var n) && n >= 1 ? n : 0;
+            if (id == 0) return Bad(0);
+            if (!Json.TryInt(root, "v", out var v) || v != 1) return Bad(id);
+            var cmd = Json.Str(root, "cmd");
+            if (cmd == null || !Shapes.TryGetValue(cmd, out var shape)) return Bad(id);
+            if (shape.cmd == AgentCommand.Update ? !allowUpdate : bytes > PipeLine.RequestMax) return Bad(id);
+            var allowed = new HashSet<string>(shape.fields) { "v", "id", "cmd" };
+            foreach (var p in root.EnumerateObject())
+            {
+                if (!allowed.Contains(p.Name)) return Bad(id);
+            }
+            var request = new AgentRequest { Id = id, Command = shape.cmd };
+            foreach (var field in shape.fields)
+            {
+                var value = Json.Str(root, field);
+                if (string.IsNullOrEmpty(value)) return Bad(id);
+                switch (field)
+                {
+                    case "date": request.Date = value; break;
+                    case "version": request.Version = value; break;
+                    case "sha256": request.Sha256 = value; break;
+                    case "sig": request.Sig = value; break;
+                    case "zip": request.Zip = value; break;
+                }
+            }
+            if (request.Command == AgentCommand.Export && !Ymd.IsValid(request.Date)) return Bad(id);
+            return new ParsedRequest(request, null, id);
+        }
+        catch (JsonException)
+        {
+            return Bad(0);
+        }
+    }
+
+    /// <summary>export 날짜 검사(AC-17003.2): 오늘보다 뒤거나 62일보다 앞이면 `E-AUTO-DATE-RANGE`, 아니면 null</summary>
+    public static string? CheckExportDate(string date, string today)
+    {
+        if (!Ymd.IsValid(date)) return AutoErrors.PipeBad;
+        if (Ymd.Compare(date, today) > 0) return AutoErrors.DateRange;
+        if (Ymd.Compare(date, Ymd.AddDays(today, -MaxDaysBack)) < 0) return AutoErrors.DateRange;
+        return null;
+    }
+
+    // ---- 요청 쓰기(트레이) ----
+
+    public static string Request(int id, AgentCommand command, string? date = null) => Json.Write(w =>
+    {
+        w.WriteStartObject();
+        w.WriteNumber("v", 1);
+        w.WriteNumber("id", id);
+        w.WriteString("cmd", Commands[(int)command]);
+        if (command == AgentCommand.Export) w.WriteString("date", date ?? throw new ArgumentNullException(nameof(date)));
+        w.WriteEndObject();
+    });
+
+    // ---- 답 쓰기(일꾼) ----
+
+    private static string Reply(int id, Action<Utf8JsonWriter> body) => Json.Write(w =>
+    {
+        w.WriteStartObject();
+        w.WriteNumber("v", 1);
+        w.WriteNumber("id", id);
+        body(w);
+        w.WriteEndObject();
+    });
+
+    public static string Fail(int id, string code) => Reply(id, w =>
+    {
+        w.WriteBoolean("ok", false);
+        w.WriteString("code", AutoErrors.IsKnown(code) ? code : AutoErrors.Agent);
+    });
+
+    public static string Ok(int id) => Reply(id, w => w.WriteBoolean("ok", true));
+
+    private static readonly string[] FstatNames = { "running", "login", "none" };
+
+    public static string CheckReply(int id, FstatState fstat, string? version, bool screen) => Reply(id, w =>
+    {
+        w.WriteBoolean("ok", true);
+        w.WriteString("fstat", FstatNames[(int)fstat]);
+        if (version == null) w.WriteNull("version"); else w.WriteString("version", version);
+        w.WriteBoolean("screen", screen);
+    });
+
+    public static string Progress(int id, int done, int total, int report, long inputAt) => Reply(id, w =>
+    {
+        w.WriteString("type", "progress");
+        w.WriteNumber("done", done);
+        w.WriteNumber("total", total);
+        w.WriteNumber("report", report);
+        w.WriteNumber("inputAt", inputAt);
+    });
+
+    public static string ExportReply(int id, IEnumerable<ExportFile> files) => Reply(id, w =>
+    {
+        w.WriteBoolean("ok", true);
+        w.WriteStartArray("files");
+        foreach (var f in files)
+        {
+            w.WriteStartObject();
+            w.WriteNumber("report", f.Report);
+            if (f.ReadJson != null)
+            {
+                w.WritePropertyName("read");
+                using var read = JsonDocument.Parse(f.ReadJson);
+                read.RootElement.WriteTo(w);
+            }
+            if (f.Code != null) w.WriteString("code", f.Code);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    });
+
+    public static string CodesReply(int id, IEnumerable<CodeRow> rows) => Reply(id, w =>
+    {
+        w.WriteBoolean("ok", true);
+        w.WriteStartArray("rows");
+        foreach (var r in rows)
+        {
+            w.WriteStartObject();
+            w.WriteString("code", r.Code);
+            w.WriteString("name", r.Name);
+            w.WriteNumber("qty", r.Qty);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    });
+
+    // ---- 답 읽기(트레이) ----
+
+    /// <summary>답 한 줄 읽기. 모양이 아니면(실패 답에 글 칸이 붙는 것도) null</summary>
+    public static AgentReply? ParseReply(string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!Json.TryInt(root, "v", out var v) || v != 1) return null;
+            if (!Json.TryInt(root, "id", out var id) || id < 1) return null;
+            var reply = new AgentReply { Id = id };
+            if (Json.Str(root, "type") == "progress")
+            {
+                if (!Json.TryInt(root, "done", out var done) || !Json.TryInt(root, "total", out var total) || !Json.TryInt(root, "report", out var report)) return null;
+                if (!root.TryGetProperty("inputAt", out var input) || !input.TryGetInt64(out var inputAt)) return null;
+                reply.IsProgress = true;
+                reply.Done = done;
+                reply.Total = total;
+                reply.Report = report;
+                reply.InputAt = inputAt;
+                return reply;
+            }
+            if (!Json.TryBool(root, "ok", out var ok)) return null;
+            reply.Ok = ok;
+            if (!ok)
+            {
+                foreach (var p in root.EnumerateObject())
+                {
+                    if (p.Name != "v" && p.Name != "id" && p.Name != "ok" && p.Name != "code") return null;
+                }
+                var code = Json.Str(root, "code");
+                if (!AutoErrors.IsKnown(code)) return null;
+                reply.Code = code;
+                return reply;
+            }
+            var fstat = Json.Str(root, "fstat");
+            if (fstat != null)
+            {
+                var i = Array.IndexOf(FstatNames, fstat);
+                if (i < 0) return null;
+                reply.Fstat = (FstatState)i;
+                reply.FstatVersion = Json.Str(root, "version");
+                reply.Screen = Json.TryBool(root, "screen", out var screen) && screen;
+            }
+            if (root.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<ExportFile>();
+                foreach (var f in files.EnumerateArray())
+                {
+                    if (f.ValueKind != JsonValueKind.Object || !Json.TryInt(f, "report", out var report) || report < 1 || report > 6) return null;
+                    var code = Json.Str(f, "code");
+                    list.Add(new ExportFile
+                    {
+                        Report = report,
+                        ReadJson = f.TryGetProperty("read", out var read) && read.ValueKind == JsonValueKind.Object ? read.GetRawText() : null,
+                        Code = AutoErrors.IsKnown(code) ? code : null,
+                    });
+                }
+                reply.Files = list;
+            }
+            if (root.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<CodeRow>();
+                foreach (var r in rows.EnumerateArray())
+                {
+                    if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("qty", out var qty) || qty.ValueKind != JsonValueKind.Number) return null;
+                    list.Add(new CodeRow { Code = Json.Str(r, "code") ?? "", Name = Json.Str(r, "name") ?? "", Qty = qty.GetDouble() });
+                }
+                reply.Rows = list;
+            }
+            return reply;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+}

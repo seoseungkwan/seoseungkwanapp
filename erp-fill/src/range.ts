@@ -100,6 +100,8 @@ export async function runRange(
   onProgress: (saved: number, current: string) => void,
   stop: () => boolean,
   prior?: RunSummary,
+  /** skipConfirmed = 채우기 바로 전에 다시 읽어 ERP에서 확정된 날이면 건너뜀(ERP 자동 마감, spec erp-auto AC-17013.4) */
+  options: { skipConfirmed?: boolean } = {},
 ): Promise<{ run: RunSummary; outcome: 'end' | 'stopped' | 'blocked'; block?: Block } | { gone: true }> {
   const run: RunSummary = {
     from: prior?.from ?? days[0] ?? '',
@@ -133,6 +135,11 @@ export async function runRange(
       }
       const block = deps.blocker()
       if (block) return halt(block)
+      if (options.skipConfirmed && deps.readJournal().status === 'confirmed') {
+        run.skipped.push({ date, why: 'confirmed' })
+        done()
+        continue
+      }
       if (deps.draftNotice()) {
         run.skipped.push({ date, why: 'draft' })
         done()

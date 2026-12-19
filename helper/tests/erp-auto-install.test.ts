@@ -1,0 +1,234 @@
+// ERP 자동 마감 설치 · 지우기 · zip 스크립트(spec erp-auto TASK-8: AC-17019.1 · .2 · .4)를 글자로 읽어 본다.
+// - 윈도에서 실제로 도는지는 의원 PC에서 본다. 이 시험은 스크립트 · 예약 작업 XML · 권한 글(SDDL) · 레지스트리 줄의 약속만 본다
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const DIR = 'helper/install-erp-auto'
+const CMD = `${DIR}/설치.cmd`
+const INSTALL = `${DIR}/install.ps1`
+const UNINSTALL = `${DIR}/uninstall.ps1`
+const MAKE_ZIP = `${DIR}/make-zip.ps1`
+const README = `${DIR}/README.md`
+const AGENT_XML = `${DIR}/tasks/agent.xml`
+const TRAY_XML = `${DIR}/tasks/tray.xml`
+
+/** 예약 작업 보안 글(AC-17019.2). 그 사용자 SID 자리는 설치가 채운다 */
+const TASK_SDDL = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;__USER_SID__)'
+/** 받는 폴더 줄 권한 글(AC-17012.1): 맨 위만 Users 읽기 */
+const TOP_SDDL = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
+const INNER_SDDL = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+const WER_EXCLUDED = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\ExcludedApplications'
+const WER_DUMPS = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\ErpAutoAgent.exe'
+
+function raw(rel: string): Buffer {
+  const file = path.join(ROOT, rel)
+  if (!existsSync(file)) throw new Error(`${rel} 파일이 없다`)
+  return readFileSync(file)
+}
+function read(rel: string): string {
+  return raw(rel).toString('utf8').replace(/^\uFEFF/, '')
+}
+/** 주석(<# … #>, # 로 시작하는 줄)을 뺀 PowerShell 코드 */
+function psCode(text: string): string {
+  return text
+    .replace(/<#[\s\S]*?#>/g, '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+}
+function count(text: string, re: RegExp): number {
+  return [...text.matchAll(new RegExp(re.source, `${re.flags.replace('g', '')}g`))].length
+}
+function inOrder(code: string, list: RegExp[]): void {
+  const at = list.map((re) => {
+    const i = code.search(re)
+    expect(i, `${re} 이 없다`).toBeGreaterThanOrEqual(0)
+    return i
+  })
+  expect([...at].sort((a, b) => a - b)).toEqual(at)
+}
+/** XML 한 칸의 글 */
+function tag(xml: string, name: string): string[] {
+  return [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map((m) => m[1].trim())
+}
+
+describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
+  it('AC-17019.1 설치.cmd는 글자가 모두 ASCII라 코드 페이지와 상관없이 읽히고, install.ps1을 PowerShell로 부르기만 한다', () => {
+    const bytes = raw(CMD)
+    expect([...bytes].every((b) => b < 0x80), '설치.cmd에 ASCII 밖 글자가 있다').toBe(true)
+    const text = bytes.toString('ascii')
+    expect(text).toMatch(/powershell(\.exe)? -NoProfile -ExecutionPolicy Bypass -File "%~dp0install\.ps1"/i)
+  })
+
+  it('AC-17019.1 UAC는 꼭 한 번 — 설치.cmd · install.ps1을 통틀어 -Verb RunAs가 한 번이고, 높은 권한 쪽은 다시 묻지 않는다', () => {
+    const all = `${read(CMD)}\n${psCode(read(INSTALL))}`
+    expect(count(all, /-Verb\s+RunAs/i)).toBe(1)
+    const code = psCode(read(INSTALL))
+    // 높은 권한인지 보고, 아니면 그 사용자 SID를 들고 한 번만 올라간다
+    expect(code).toMatch(/IsInRole\(\[System\.Security\.Principal\.WindowsBuiltInRole\]::Administrator\)/)
+    expect(code).toMatch(/WindowsIdentity\]::GetCurrent\(\)\.User\.Value/)
+    expect(code).toMatch(/Start-Process[^\n]*-Verb RunAs[^\n]*-Wait/)
+    expect(code).toMatch(/'-UserSid'/)
+    // SID는 S-1-5-21-… 꼴만 받는다(예약 작업 XML · 권한 글에 그대로 들어가므로)
+    expect(code).toMatch(/\$UserSid -notmatch '\^S-1-5-21-\[0-9-\]\+\$'/)
+  })
+
+  it('AC-17019.1 install.ps1 차례: 돌던 것 끄기 → 앱 폴더 복사 → 받는 폴더 줄 → 오류 보고 빼기 → 예약 작업 둘 → 트레이 켜기', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toMatch(/Join-Path \$\{env:ProgramFiles\(x86\)\} 'Seoseungkwan\\ErpAuto\\app'/)
+    // 함수 정의(function …)가 아니라 부르는 줄의 차례를 본다
+    inOrder(code, [
+      /^\s+Stop-ErpAuto\s*$/m,
+      /Copy-Item -LiteralPath \$appSource\b/,
+      /^\s+\[void\]\(Set-OutChain\)\s*$/m,
+      /^\s+Set-WerExclusion\s*$/m,
+      /Register-ErpTask -Name 'ErpAuto Agent'/,
+      /Register-ErpTask -Name 'ErpAuto Tray'/,
+      /\.GetTask\('ErpAuto Tray'\)\.Run\(\$null\)/,
+      /Write-Host 'ERP 자동 마감을 설치했습니다\.'/,
+    ])
+    // 앱은 zip의 app\ 안 exe 둘이 있어야 깐다
+    expect(code).toContain("'ErpAuto.exe'")
+    expect(code).toContain("'ErpAutoAgent.exe'")
+  })
+
+  it('AC-17019.1 받는 폴더 줄(AC-17012.1): ProgramData부터 칸마다 다시 지점이면 멈추고, 세 칸 모두 주인 BA · 물려받기 끊음 · SY/BA 모두, Users 읽기는 맨 위만', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toContain(`$topSddl = '${TOP_SDDL}'`)
+    expect(code).toContain(`$innerSddl = '${INNER_SDDL}'`)
+    // 칸: ProgramData → Seoseungkwan(맨 위) → ErpAuto → out
+    expect(code).toMatch(/\$env:ProgramData/)
+    expect(code).toMatch(/Set-ErpFolder[^\n]*'Seoseungkwan'[^\n]*\$topSddl/)
+    expect(code).toMatch(/Set-ErpFolder[^\n]*'ErpAuto'[^\n]*\$innerSddl/)
+    expect(code).toMatch(/Set-ErpFolder[^\n]*'out'[^\n]*\$innerSddl/)
+    // 다시 지점 검사: ProgramData 자체와 각 칸(만들기 · 권한 바꾸기 전)
+    expect(count(code, /Assert-NotReparse\b/)).toBeGreaterThanOrEqual(3)
+    expect(code).toMatch(/\[System\.IO\.FileAttributes\]::ReparsePoint/)
+    // 권한은 SDDL 그대로 넣는다(이미 있던 폴더도 다시 맞춤)
+    expect(code).toMatch(/SetSecurityDescriptorSddlForm\(\$sddl\)/)
+    expect(code).toMatch(/\.SetAccessControl\(\$security\)/)
+  })
+
+  it('AC-17019.1 오류 보고 빼기(AC-17012.5): ExcludedApplications에 ErpAutoAgent.exe = 1, LocalDumps\\ErpAutoAgent.exe의 DumpCount = 0 — 레지스트리 줄은 이 둘뿐', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toContain(`$werExcluded = '${WER_EXCLUDED}'`)
+    expect(code).toContain(`$werDumps = '${WER_DUMPS}'`)
+    expect(code).toMatch(/New-ItemProperty -LiteralPath \$werExcluded -Name 'ErpAutoAgent\.exe' -Value 1 -PropertyType DWord -Force/)
+    expect(code).toMatch(/New-ItemProperty -LiteralPath \$werDumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force/)
+    // 다른 레지스트리 자리(시작 프로그램 Run 등)는 없다
+    const hives = [...code.matchAll(/'(HK(?:LM|CU|CR|U)[^']*|Registry::[^']*)'/g)].map((m) => m[1])
+    expect(hives.sort()).toEqual([WER_DUMPS, WER_EXCLUDED].sort())
+    expect(code).not.toMatch(/\breg(\.exe)?\s+add\b/i)
+  })
+})
+
+describe('REQ-17019 예약 작업 XML', () => {
+  for (const [name, file] of [
+    ['ErpAuto Agent', AGENT_XML],
+    ['ErpAuto Tray', TRAY_XML],
+  ] as const) {
+    it(`AC-17019.2 ${name}: 보안 글 · IgnoreNew · 배터리 깃발 거짓 · 그 사용자 SID · 로그인했을 때만`, () => {
+      const xml = read(file)
+      expect(tag(xml, 'SecurityDescriptor')).toEqual([TASK_SDDL])
+      expect(tag(xml, 'MultipleInstancesPolicy')).toEqual(['IgnoreNew'])
+      expect(tag(xml, 'DisallowStartIfOnBatteries')).toEqual(['false'])
+      expect(tag(xml, 'StopIfGoingOnBatteries')).toEqual(['false'])
+      expect(tag(xml, 'UserId')).toContain('__USER_SID__')
+      expect(tag(xml, 'LogonType')).toEqual(['InteractiveToken'])
+      expect(xml).toContain('xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"')
+    })
+  }
+
+  it('AC-17019.2 ErpAuto Agent: 가장 높은 권한 · 트리거 없음 · PT2H · ErpAutoAgent.exe', () => {
+    const xml = read(AGENT_XML)
+    expect(tag(xml, 'RunLevel')).toEqual(['HighestAvailable'])
+    expect(xml).toMatch(/<Triggers\s*\/>/)
+    expect(xml).not.toMatch(/Trigger>/)
+    expect(tag(xml, 'ExecutionTimeLimit')).toEqual(['PT2H'])
+    expect(tag(xml, 'Command')).toEqual(['"__APP_DIR__\\ErpAutoAgent.exe"'])
+    expect(tag(xml, 'Arguments')).toEqual([])
+  })
+
+  it('AC-17019.2 ErpAuto Tray: 로그인 때 · 보통 권한 · PT0S(끝없음) · ErpAuto.exe', () => {
+    const xml = read(TRAY_XML)
+    expect(tag(xml, 'RunLevel')).toEqual(['LeastPrivilege'])
+    expect(xml).toMatch(/<LogonTrigger>[\s\S]*<UserId>__USER_SID__<\/UserId>[\s\S]*<\/LogonTrigger>/)
+    expect(tag(xml, 'ExecutionTimeLimit')).toEqual(['PT0S'])
+    expect(tag(xml, 'Command')).toEqual(['"__APP_DIR__\\ErpAuto.exe"'])
+    expect(tag(xml, 'Arguments')).toEqual([])
+  })
+
+  it('AC-17019.2 install.ps1은 두 XML을 작업 폴더 \\Seoseungkwan\\에 같은 보안 글로 적는다', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toContain("$taskFolder = '\\Seoseungkwan'")
+    expect(code).toContain(`$taskSddl = '${TASK_SDDL}'`)
+    expect(code).toMatch(/Register-ErpTask -Name 'ErpAuto Agent' -Xml 'agent\.xml'/)
+    expect(code).toMatch(/Register-ErpTask -Name 'ErpAuto Tray' -Xml 'tray\.xml'/)
+    // 자리 채우기는 SID · 앱 폴더 둘뿐
+    expect(code).toMatch(/\.Replace\('__USER_SID__', \$UserSid\)/)
+    expect(code).toMatch(/\.Replace\('__APP_DIR__', \$appDir\)/)
+    // 작업 스케줄러 COM: 만들거나 바꾸기(6) · 로그인한 사용자 토큰(3) · 보안 글
+    expect(code).toMatch(/\.RegisterTask\(\$Name, \$xml, 6, \$null, \$null, 3, \$sddl\)/)
+  })
+})
+
+describe('REQ-17019 지우기 — uninstall.ps1', () => {
+  it('AC-17019.4 작업 둘 · 앱 폴더 · 받는 폴더 · 오류 보고 빼기 줄을 지우고, 설정 · 기록 · 브라우저 프로필은 물은 뒤에만 지운다', () => {
+    const code = psCode(read(UNINSTALL))
+    expect(code).toMatch(/DeleteTask\('ErpAuto Agent', 0\)/)
+    expect(code).toMatch(/DeleteTask\('ErpAuto Tray', 0\)/)
+    expect(code).toMatch(/Join-Path \$\{env:ProgramFiles\(x86\)\} 'Seoseungkwan\\ErpAuto'/)
+    expect(code).toMatch(/Join-Path \$env:ProgramData 'Seoseungkwan\\ErpAuto'/)
+    expect(code).toContain(`$werExcluded = '${WER_EXCLUDED}'`)
+    expect(code).toContain(`$werDumps = '${WER_DUMPS}'`)
+    expect(code).toMatch(/Remove-ItemProperty -LiteralPath \$werExcluded -Name 'ErpAutoAgent\.exe'/)
+    expect(code).toMatch(/Remove-Item -LiteralPath \$werDumps -Recurse -Force/)
+    // 지울 때 다시 지점을 따라가지 않는다(rd는 이음점을 따라가지 않음)
+    expect(code).toMatch(/\[System\.IO\.FileAttributes\]::ReparsePoint/)
+    expect(code).toMatch(/cmd\.exe \/c rd \/s \/q/)
+    // 설정 · 기록 · 브라우저 프로필(%LOCALAPPDATA%\Seoseungkwan\ErpAuto)은 묻고 지운다
+    const ask = code.search(/Read-Host '설정 · 기록 · ERP 창 로그인도 지울까요\? \(y\/n\)'/)
+    const userData = code.search(/Join-Path \$UserLocalAppData 'Seoseungkwan\\ErpAuto'/)
+    expect(ask).toBeGreaterThan(0)
+    expect(userData).toBeGreaterThan(0)
+    const removeUser = code.search(/cmd\.exe \/c rd \/s \/q "\$userData"/)
+    expect(removeUser).toBeGreaterThan(ask)
+  })
+
+  it('AC-17019.4 지우기의 레지스트리 줄도 오류 보고 빼기 둘뿐이다', () => {
+    const code = psCode(read(UNINSTALL))
+    const hives = [...code.matchAll(/'(HK(?:LM|CU|CR|U)[^']*|Registry::[^']*)'/g)].map((m) => m[1])
+    expect(hives.sort()).toEqual([WER_DUMPS, WER_EXCLUDED].sort())
+  })
+})
+
+describe('REQ-17019 zip — make-zip.ps1', () => {
+  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.0.zip을 만든다', () => {
+    const code = psCode(read(MAKE_ZIP))
+    expect(code).toMatch(/\[string\]\$Version = '1\.0\.0'/)
+    expect(code).toContain("'helper/src/ErpAuto.Tray/bin/Release/net48'")
+    expect(code).toContain("'helper/src/ErpAuto.Agent/bin/Release/net48'")
+    expect(code).toMatch(/dotnet build helper\/ErpAuto\.sln -c Release/)
+    expect(code).toMatch(/"erp-auto-\$Version\.zip"/)
+    expect(code).toMatch(/Compress-Archive -Path "\$stage\\\*" -DestinationPath \$zip/)
+    // zip 맨 위: 설치.cmd · install.ps1 · uninstall.ps1 · README.md · tasks\ · app\
+    for (const name of ['설치.cmd', 'install.ps1', 'uninstall.ps1', 'README.md']) expect(code).toContain(`'${name}'`)
+    expect(code).toMatch(/'tasks'/)
+    expect(code).toMatch(/'app'/)
+    // exe 둘이 없으면 만들지 않는다
+    expect(code).toContain("'ErpAuto.exe'")
+    expect(code).toContain("'ErpAutoAgent.exe'")
+    // 1판은 서명하지 않는다
+    expect(code).not.toMatch(/openssl|\.sig\b|SignData|HELPER_SIGN_KEY/i)
+  })
+
+  it('AC-17019.1 README는 설치.cmd를 두 번 누르고 [예]를 한 번 누른다고 쉬운 말로 적는다', () => {
+    const md = read(README)
+    expect(md).toContain('설치.cmd')
+    expect(md).toContain('[예]')
+    expect(md).toContain('uninstall.ps1')
+  })
+})

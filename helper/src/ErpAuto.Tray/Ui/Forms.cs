@@ -1,0 +1,810 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using ErpAuto.Core.Contracts;
+
+namespace ErpAuto.Tray.Ui;
+
+/// <summary>시안 색(docs/mockups/erp-auto/index.html :root)</summary>
+internal static class Look
+{
+    public static readonly Color Canvas = ColorTranslator.FromHtml("#F7F8FA");
+    public static readonly Color Line = ColorTranslator.FromHtml("#E5E7EB");
+    public static readonly Color Muted = ColorTranslator.FromHtml("#6B7280");
+    public static readonly Color Ink = ColorTranslator.FromHtml("#111827");
+    public static readonly Color Accent = ColorTranslator.FromHtml("#2563EB");
+    public static readonly Color AccentSoft = ColorTranslator.FromHtml("#EAF1FE");
+    public static readonly Color AccentStrong = ColorTranslator.FromHtml("#1D4ED8");
+    public static readonly Color Positive = ColorTranslator.FromHtml("#15803D");
+    public static readonly Color Negative = ColorTranslator.FromHtml("#C2410C");
+    public static readonly Color Warning = ColorTranslator.FromHtml("#B45309");
+    public static readonly Font Font = new("맑은 고딕", 9.75f);
+    public static readonly Font Bold = new("맑은 고딕", 9.75f, FontStyle.Bold);
+    public static readonly Font Small = new("맑은 고딕", 9f);
+
+    public static Color Of(Tone t) => t switch
+    {
+        Tone.Ok => Positive,
+        Tone.Bad => Negative,
+        Tone.Warn => Warning,
+        _ => Accent,
+    };
+
+    public static Label Text(string text, Color? color = null, Font? font = null) =>
+        new() { Text = text, AutoSize = true, ForeColor = color ?? Ink, Font = font ?? Font, Margin = new Padding(0, 6, 10, 0) };
+
+    public static Button Button(string text, bool primary = false)
+    {
+        var b = new Button { Text = text, AutoSize = true, Height = 30, Font = primary ? Bold : Font, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 8, 0) };
+        b.FlatAppearance.BorderColor = primary ? Accent : ColorTranslator.FromHtml("#D1D5DB");
+        b.BackColor = primary ? Accent : Color.White;
+        b.ForeColor = primary ? Color.White : Ink;
+        return b;
+    }
+
+    public static FlowLayoutPanel Row(params Control[] items)
+    {
+        var p = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 4, 0, 4) };
+        p.Controls.AddRange(items);
+        return p;
+    }
+
+    public static Label Lab(string text) => new() { Text = text, Width = 110, Font = Font, ForeColor = ColorTranslator.FromHtml("#374151"), Margin = new Padding(0, 6, 10, 0) };
+
+    public static GroupBox Group(string title, params Control[] rows)
+    {
+        var g = new GroupBox { Text = title, Font = Bold, Width = 850, AutoSize = true, Padding = new Padding(12, 8, 12, 8), Margin = new Padding(0, 0, 0, 12) };
+        var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Font = Font };
+        col.Controls.AddRange(rows);
+        g.Controls.Add(col);
+        return g;
+    }
+
+    public static IEnumerable<string> Walk(Control c)
+    {
+        if (!string.IsNullOrEmpty(c.Text)) yield return c.Text;
+        if (c is ListView lv)
+        {
+            foreach (ColumnHeader h in lv.Columns) yield return h.Text;
+            foreach (ListViewItem it in lv.Items)
+                foreach (ListViewItem.ListViewSubItem s in it.SubItems) yield return s.Text;
+        }
+        if (c is TabControl tc) foreach (TabPage p in tc.TabPages) yield return p.Text;
+        foreach (Control child in c.Controls)
+            foreach (var t in Walk(child)) yield return t;
+    }
+}
+
+/// <summary>설정 창(AC-17014.*, 시안 ① ② ④ ⑤). TrayState만 그리고 UiCommand만 낸다</summary>
+public sealed class SettingsForm : Form
+{
+    public event Action<UiCommand>? Command;
+
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Font = Look.Font };
+    private readonly Label uisDot = new() { Text = "●", AutoSize = true, Margin = new Padding(0, 6, 2, 0) };
+    private readonly Label uisText = Look.Text("", Look.Muted);
+    private readonly Label erpDot = new() { Text = "●", AutoSize = true, Margin = new Padding(0, 6, 2, 0) };
+    private readonly Label erpText = Look.Text("", Look.Muted);
+    private readonly Label next = new() { AutoSize = true, BackColor = Look.AccentSoft, ForeColor = Look.AccentStrong, Font = Look.Bold, Padding = new Padding(8, 3, 8, 3), Margin = new Padding(40, 2, 0, 0) };
+    private readonly Label version = Look.Text("", Look.Muted, Look.Small);
+
+    private readonly CheckBox on = new() { Appearance = Appearance.Button, AutoSize = true, Font = Look.Bold, FlatStyle = FlatStyle.Flat };
+    private readonly Label needFirst = Look.Text("", Look.Muted, Look.Small);
+    private readonly NumericUpDown hour = new() { Minimum = 0, Maximum = 23, Width = 56 };
+    private readonly NumericUpDown minute = new() { Minimum = 0, Maximum = 55, Increment = 5, Width = 56 };
+    private readonly CheckBox[] days = Texts.Weekdays.Select(d => new CheckBox { Text = d, Appearance = Appearance.Button, Width = 34, Height = 28, TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat }).ToArray();
+    private readonly RadioButton same = new() { Text = Texts.SameDay, AutoSize = true };
+    private readonly RadioButton prev = new() { Text = Texts.PrevDay, AutoSize = true, Margin = new Padding(14, 3, 0, 0) };
+    private readonly CheckBox missed = new() { Text = Texts.MissedText, AutoSize = true };
+    private readonly ComboBox nowDay = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+    private readonly Button fillNow = Look.Button(Texts.FillNow, true);
+
+    private readonly Label codesTop = Look.Text("", null, Look.Bold);
+    private readonly Label codesAt = Look.Text("", Look.Muted);
+    private readonly FlowLayoutPanel codesBody = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Width = 856, Height = 400, BorderStyle = BorderStyle.FixedSingle };
+
+    private readonly Label erpPill = Look.Text("", null, Look.Bold);
+    private readonly Label erpAt = Look.Text("", Look.Muted);
+    private readonly Label uisPill = Look.Text("", null, Look.Bold);
+
+    private readonly ListView log = new() { View = View.Details, FullRowSelect = true, Width = 856, Height = 400, HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.None };
+    private readonly Button retryDay = Look.Button(Texts.RetryDay);
+
+    private TrayState state = new();
+    private ErpAutoSettings edit = ErpAutoSettings.Defaults();
+    private bool quiet;
+
+    public bool Dirty { get; private set; }
+    public IReadOnlyList<string> TabNames => tabs.TabPages.Cast<TabPage>().Select(p => p.Text).ToArray();
+    public bool FillNowEnabled => fillNow.Enabled;
+
+    public SettingsForm()
+    {
+        Text = Texts.Title;
+        Font = Look.Font;
+        BackColor = Color.White;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(900, 640);
+        ShowInTaskbar = true;
+
+        var status = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, BackColor = Look.Canvas, Padding = new Padding(16, 6, 16, 0), WrapContents = false };
+        status.Controls.AddRange(new Control[] { uisDot, Look.Text("의사랑", null, Look.Bold), uisText, erpDot, Look.Text("ERP", null, Look.Bold), erpText, next });
+
+        tabs.TabPages.Add(Page(Texts.Tabs[0], AutoTab()));
+        tabs.TabPages.Add(Page(Texts.Tabs[1], CodesTab()));
+        tabs.TabPages.Add(Page(Texts.Tabs[2], ErpTab()));
+        tabs.TabPages.Add(Page(Texts.Tabs[3], LogTab()));
+
+        var export = Look.Button(Texts.Export);
+        var import = Look.Button(Texts.Import);
+        var save = Look.Button(Texts.Save, true);
+        export.Click += (_, _) => DoExport();
+        import.Click += (_, _) => DoImport();
+        save.Click += (_, _) => ClickSave();
+        var foot = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 54, BackColor = Look.Canvas, ColumnCount = 5, Padding = new Padding(16, 12, 16, 8) };
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foot.Controls.Add(export, 0, 0);
+        foot.Controls.Add(import, 1, 0);
+        foot.Controls.Add(version, 3, 0);
+        foot.Controls.Add(save, 4, 0);
+
+        Controls.Add(tabs);
+        Controls.Add(status);
+        Controls.Add(foot);
+
+        hour.ValueChanged += (_, _) => Changed(() => edit.Auto.Hour = (int)hour.Value);
+        minute.ValueChanged += (_, _) => Changed(() => edit.Auto.Minute = (int)minute.Value / 5 * 5);
+        foreach (var d in days) d.CheckedChanged += (_, _) => Changed(() => edit.Auto.Days = days.Select((c, i) => (c, i)).Where(x => x.c.Checked).Select(x => x.i + 1).ToArray());
+        same.CheckedChanged += (_, _) => Changed(() => edit.Auto.Which = same.Checked ? FillWhich.SameDay : FillWhich.PrevDay);
+        missed.CheckedChanged += (_, _) => Changed(() => edit.Auto.Missed = missed.Checked);
+        on.Click += (_, _) => ToggleOn();
+        fillNow.Click += (_, _) => ClickFillNow();
+        retryDay.Click += (_, _) =>
+        {
+            if (log.SelectedItems.Count == 1 && log.SelectedItems[0].Tag is string day) Emit(new UiCommand { Kind = UiCommandKind.RetryDay, Day = day });
+        };
+    }
+
+    private static TabPage Page(string title, Control body)
+    {
+        var p = new TabPage(title) { BackColor = Color.White, Padding = new Padding(18, 14, 18, 10) };
+        body.Dock = DockStyle.Fill;
+        p.Controls.Add(body);
+        return p;
+    }
+
+    private static FlowLayoutPanel Column(params Control[] items)
+    {
+        var c = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+        c.Controls.AddRange(items);
+        return c;
+    }
+
+    private Control AutoTab()
+    {
+        var dayRow = Look.Row(Look.Lab(Texts.DaysLabel));
+        dayRow.Controls.AddRange(days);
+        var help = Look.Text(Texts.AutoHelp1 + "\n" + Texts.AutoHelp2, Look.Muted, Look.Small);
+        help.MaximumSize = new Size(820, 0);
+        return Column(
+            Look.Group(Texts.AutoGroup,
+                Look.Row(Look.Lab(Texts.OnLabel), on, needFirst),
+                Look.Row(Look.Lab(Texts.TimeLabel), hour, Look.Text(Texts.HourUnit), minute, Look.Text(Texts.MinuteUnit)),
+                dayRow,
+                Look.Row(Look.Lab(Texts.WhichLabel), same, prev),
+                Look.Row(Look.Lab(Texts.MissedLabel), missed),
+                help),
+            Look.Group(Texts.NowGroup,
+                Look.Row(Look.Lab(Texts.DateLabel), nowDay, fillNow),
+                Look.Text(Texts.NowHelp, Look.Muted, Look.Small)));
+    }
+
+    private Control CodesTab()
+    {
+        var refresh = Look.Button(Texts.RefreshCodes);
+        refresh.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.RefreshCodes));
+        return Column(Look.Row(codesTop, codesAt, refresh, Look.Text(Texts.CodesHelp, Look.Muted, Look.Small)), codesBody);
+    }
+
+    private Control ErpTab()
+    {
+        var open = Look.Button(Texts.OpenErp);
+        open.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.OpenErpWindow));
+        return Column(
+            Look.Group(Texts.ErpGroup,
+                Look.Row(Look.Lab(Texts.StateLabel), erpPill, erpAt),
+                Look.Row(Look.Lab(""), open),
+                Look.Text(Texts.ErpHelp1 + "\n" + Texts.ErpHelp2, Look.Muted, Look.Small)),
+            Look.Group(Texts.UisGroup,
+                Look.Row(Look.Lab(Texts.StatLabel), uisPill),
+                Look.Text(Texts.UisHelp1 + "\n" + Texts.UisHelp2, Look.Muted, Look.Small)));
+    }
+
+    private Control LogTab()
+    {
+        var widths = new[] { 110, 120, 140, 160, 320 };
+        for (var i = 0; i < Texts.LogHeads.Count; i++) log.Columns.Add(Texts.LogHeads[i], widths[i]);
+        retryDay.Visible = false;
+        log.SelectedIndexChanged += (_, _) => retryDay.Visible = log.SelectedItems.Count == 1 && log.SelectedItems[0].Tag is string;
+        return Column(log, Look.Row(retryDay), Look.Text(Texts.LogNote, Look.Muted, Look.Small));
+    }
+
+    private void Changed(Action apply)
+    {
+        if (quiet) return;
+        apply();
+        Dirty = true;
+    }
+
+    private void Emit(UiCommand c) => Command?.Invoke(c);
+
+    public void SelectTab(int i) => tabs.SelectedIndex = i;
+
+    public void Render(TrayState s)
+    {
+        state = s;
+        quiet = true;
+        try
+        {
+            var u = Texts.UisStatus(s.Uis);
+            uisDot.ForeColor = Look.Of(u.Tone);
+            uisText.Text = u.Text;
+            var e = Texts.ErpStatus(s.Erp);
+            erpDot.ForeColor = Look.Of(e.Tone);
+            erpText.Text = e.Text;
+            next.Text = s.NextLine;
+            version.Text = Texts.VersionLine(s.Version);
+
+            if (!Dirty) edit = Copy(s.Settings);
+            on.Checked = s.Settings.Auto.On && s.CanTurnOn;
+            on.Text = on.Checked ? Texts.On : Texts.Off;
+            on.BackColor = on.Checked ? Look.Accent : Color.White;
+            on.ForeColor = on.Checked ? Color.White : Look.Ink;
+            needFirst.Text = s.CanTurnOn ? "" : Texts.NeedFirstNow;
+            ShowSettings(edit);
+
+            var today = Ymd.Today(DateTimeOffset.UtcNow);
+            if (nowDay.Items.Count == 0 || (string)nowDay.Items[0] != DayItem(today))
+            {
+                nowDay.Items.Clear();
+                for (var i = 0; i <= Texts.NowMaxBack; i++) nowDay.Items.Add(DayItem(Ymd.AddDays(today, -i)));
+                nowDay.SelectedIndex = 0;
+            }
+            fillNow.Enabled = s.Phase != TrayPhase.Running;
+
+            codesTop.Text = Texts.CodesTop(s.Codes.Count);
+            codesAt.Text = Texts.CodesAt(s.CodesAt);
+            RenderCodes();
+
+            var ep = Texts.ErpPill(s.Erp);
+            erpPill.Text = ep.Text;
+            erpPill.ForeColor = Look.Of(ep.Tone);
+            erpAt.Text = s.ErpCheckedAt == null ? "" : Texts.CheckedAt(s.ErpCheckedAt.Value);
+            var up = Texts.UisPill(s.Uis);
+            uisPill.Text = up.Text;
+            uisPill.ForeColor = Look.Of(up.Tone);
+
+            log.BeginUpdate();
+            log.Items.Clear();
+            foreach (var r in Texts.LogRows(s.Log))
+            {
+                var it = new ListViewItem(new[] { r.Day, r.When, r.How, r.Result.Text, r.Detail }) { UseItemStyleForSubItems = false, Tag = r.CanRetry ? r.RetryDay : null };
+                it.SubItems[3].ForeColor = Look.Of(r.Result.Tone);
+                log.Items.Add(it);
+            }
+            log.EndUpdate();
+        }
+        finally { quiet = false; }
+    }
+
+    private static string DayItem(string ymd) => $"{ymd} ({Texts.Weekdays[Ymd.Weekday(ymd) - 1]})";
+
+    private static ErpAutoSettings Copy(ErpAutoSettings s) => SettingsFile.Parse(SettingsFile.ToJson(s)) ?? ErpAutoSettings.Defaults();
+
+    private void ShowSettings(ErpAutoSettings s)
+    {
+        var q = quiet;
+        quiet = true;
+        hour.Value = s.Auto.Hour;
+        minute.Value = Math.Min(55, s.Auto.Minute);
+        for (var i = 0; i < 7; i++)
+        {
+            days[i].Checked = s.Auto.Days.Contains(i + 1);
+            days[i].BackColor = days[i].Checked ? Look.AccentSoft : Color.White;
+        }
+        same.Checked = s.Auto.Which == FillWhich.SameDay;
+        prev.Checked = s.Auto.Which == FillWhich.PrevDay;
+        missed.Checked = s.Auto.Missed;
+        quiet = q;
+    }
+
+    private void RenderCodes()
+    {
+        codesBody.SuspendLayout();
+        codesBody.Controls.Clear();
+        var first = true;
+        foreach (var sec in Texts.Sections)
+        {
+            var title = Look.Text(sec.Title, null, Look.Bold);
+            title.Margin = new Padding(0, first ? 0 : 14, 0, 2);
+            first = false;
+            var about = Look.Text(sec.About, Look.Muted, Look.Small);
+            about.MaximumSize = new Size(820, 0);
+            codesBody.Controls.Add(title);
+            codesBody.Controls.Add(about);
+            if (sec == Texts.Sections[0])
+                codesBody.Controls.Add(Look.Row(Cell(Texts.RowHead, 150), Cell(Texts.CountHead, 320), Cell(Texts.SalesHead, 320)));
+            foreach (var r in sec.Rows)
+            {
+                var name = r.Etc ? $"{r.Name}{(Texts.EtcName(edit.CodesJson, r.Key) is { Length: > 0 } n ? " · " + n : "")}" : r.Name;
+                var row = Look.Row(Cell(name, 150));
+                if (sec == Texts.Sections[0]) row.Controls.Add(r.Count ? Codes(r, true) : Cell(Texts.NoLine, 320));
+                if (r.Sales || sec != Texts.Sections[0]) row.Controls.Add(r.Sales ? Codes(r, false) : Codes(r, true));
+                codesBody.Controls.Add(row);
+            }
+        }
+        codesBody.ResumeLayout();
+    }
+
+    private static Label Cell(string text, int width) =>
+        new() { Text = text, Width = width, Height = 26, ForeColor = text == Texts.NoLine ? Look.Muted : Look.Ink, Margin = new Padding(0, 4, 10, 0), Font = Look.Font };
+
+    private Control Codes(CodeLine r, bool count)
+    {
+        var list = Texts.CodesOf(edit.CodesJson, r.Key, count);
+        var p = new FlowLayoutPanel { Width = 320, Height = 30, WrapContents = false, Margin = new Padding(0, 0, 10, 0) };
+        if (list.Count == 0) p.Controls.Add(Look.Text(Texts.NoCodes, Look.Muted));
+        foreach (var chip in Texts.Chips(list))
+            p.Controls.Add(new Label { Text = chip, AutoSize = true, BackColor = Look.Canvas, BorderStyle = BorderStyle.FixedSingle, Font = Look.Small, Margin = new Padding(0, 4, 4, 0) });
+        var pick = Look.Button(Texts.PickButton);
+        pick.Height = 26;
+        pick.Click += (_, _) => OpenPicker(r, count);
+        p.Controls.Add(pick);
+        return p;
+    }
+
+    private void OpenPicker(CodeLine r, bool count)
+    {
+        using var dlg = new CodePickerForm(r.Name, count, state.Codes, Texts.CodesOf(edit.CodesJson, r.Key, count));
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        edit.CodesJson = Texts.WithCodes(edit.CodesJson, r.Key, count, dlg.Picked);
+        Dirty = true;
+        RenderCodes();
+    }
+
+    private void ToggleOn()
+    {
+        var want = !(state.Settings.Auto.On && state.CanTurnOn);
+        if (want && !state.CanTurnOn)
+        {
+            needFirst.Text = Texts.NeedFirstNow;
+            Render(state);
+            return;
+        }
+        Emit(UiCommand.Of(want ? UiCommandKind.TurnOn : UiCommandKind.TurnOff));
+    }
+
+    public void SetHour(int h) => hour.Value = h;
+
+    public void PickNowDay(string ymd)
+    {
+        var i = nowDay.Items.IndexOf(DayItem(ymd));
+        if (i >= 0) nowDay.SelectedIndex = i;
+        else
+        {
+            nowDay.Items.Add(DayItem(ymd));
+            nowDay.SelectedIndex = nowDay.Items.Count - 1;
+        }
+    }
+
+    public void ClickFillNow()
+    {
+        if (!fillNow.Enabled || nowDay.SelectedItem is not string item) return;
+        Emit(new UiCommand { Kind = UiCommandKind.FillNow, Day = item.Substring(0, 10) });
+    }
+
+    public void ClickSave()
+    {
+        var s = Copy(edit);
+        s.Auto.On = state.Settings.Auto.On;
+        s.ScheduleOwner = state.Settings.ScheduleOwner;
+        Emit(new UiCommand { Kind = UiCommandKind.SaveSettings, Settings = s });
+        Dirty = false;
+    }
+
+    /// <summary>[설정 가져오기]: 맞으면 화면에만 넣는다([저장]을 눌러야 저장). 아니면 false · 아무것도 안 바꿈</summary>
+    public bool ApplyImport(byte[] bytes)
+    {
+        var got = Texts.ImportSettings(bytes, edit);
+        if (got == null) return false;
+        edit = got;
+        ShowSettings(edit);
+        RenderCodes();
+        Dirty = true;
+        return true;
+    }
+
+    private void DoImport()
+    {
+        using var dlg = new OpenFileDialog { Filter = "설정 파일 (*.json)|*.json", FileName = Texts.ExportFileName };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var bytes = Texts.ReadImport(dlg.FileName);
+        if (bytes == null || !ApplyImport(bytes)) MessageBox.Show(this, Texts.ImportBad, Texts.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private void DoExport()
+    {
+        using var dlg = new SaveFileDialog { Filter = "설정 파일 (*.json)|*.json", FileName = Texts.ExportFileName };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        Emit(new UiCommand { Kind = UiCommandKind.ExportSettings, File = dlg.FileName, Settings = Copy(edit) });
+    }
+
+    public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing)
+        {
+            if (Dirty)
+            {
+                var a = MessageBox.Show(this, Texts.CloseAsk, Texts.Title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (a == DialogResult.Cancel)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                if (a == DialogResult.Yes) ClickSave();
+                else
+                {
+                    Dirty = false;
+                    Render(state);
+                }
+            }
+            // 닫아도 트레이는 남는다
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+}
+
+/// <summary>코드 고르기 작은 창(AC-17015.3 · 17015.6, 시안 ③)</summary>
+public sealed class CodePickerForm : Form
+{
+    private readonly IReadOnlyList<CodeRow> codes;
+    private readonly List<string> picked;
+    private readonly TextBox search = new() { Width = 360 };
+    private readonly Label found = Look.Text("", Look.Muted);
+    private readonly ListView list = new() { View = View.Details, CheckBoxes = true, FullRowSelect = true, Width = 488, Height = 230, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+    private readonly Button ok = Look.Button("", true);
+    private IReadOnlyList<PickRow> rows = Array.Empty<PickRow>();
+    private bool quiet;
+
+    public CodePickerForm(string row, bool count, IReadOnlyList<CodeRow> codes, IReadOnlyList<string> picked)
+    {
+        this.codes = codes;
+        this.picked = picked.ToList();
+        Text = Texts.PickTitle(row, count);
+        Font = Look.Font;
+        BackColor = Color.White;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(520, 340);
+        var widths = new[] { 30, 110, 200, 140 };
+        for (var i = 0; i < Texts.PickHeads.Count; i++) list.Columns.Add(Texts.PickHeads[i], widths[i]);
+        var close = Look.Button(Texts.Close);
+        close.Click += (_, _) => { DialogResult = DialogResult.Cancel; };
+        ok.Click += (_, _) => { DialogResult = DialogResult.OK; };
+        search.TextChanged += (_, _) => Search(search.Text);
+        list.ItemChecked += (_, e) =>
+        {
+            if (quiet) return;
+            Toggle(e.Item.Index, e.Item.Checked);
+        };
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Width = 488, Height = 40 };
+        buttons.Controls.Add(ok);
+        buttons.Controls.Add(close);
+        var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(14) };
+        col.Controls.Add(Look.Row(search, found));
+        col.Controls.Add(list);
+        col.Controls.Add(buttons);
+        Controls.Add(col);
+        Search(row);
+        search.Text = row;
+    }
+
+    public IReadOnlyList<string> Picked => picked;
+    public string FoundText => found.Text;
+    public string OkText => ok.Text;
+    public IReadOnlyList<string> Heads => list.Columns.Cast<ColumnHeader>().Select(c => c.Text).ToArray();
+
+    public void Search(string q)
+    {
+        rows = Texts.PickRows(codes, q);
+        quiet = true;
+        list.BeginUpdate();
+        list.Items.Clear();
+        foreach (var r in rows)
+            list.Items.Add(new ListViewItem(new[] { "", r.Manual ? "" : r.Code, r.Name, r.Qty }) { Checked = picked.Contains(r.Code) });
+        list.EndUpdate();
+        quiet = false;
+        found.Text = Texts.Found(rows.Count(r => !r.Manual));
+        ok.Text = Texts.PickOk(picked.Count);
+    }
+
+    public void Toggle(int index) => Toggle(index, !picked.Contains(rows[index].Code));
+
+    private void Toggle(int index, bool want)
+    {
+        var code = rows[index].Code;
+        if (want && !picked.Contains(code) && picked.Count < Texts.PickMax) picked.Add(code);
+        if (!want) picked.Remove(code);
+        quiet = true;
+        list.Items[index].Checked = picked.Contains(code);
+        quiet = false;
+        ok.Text = Texts.PickOk(picked.Count);
+    }
+
+    public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
+}
+
+/// <summary>오른쪽 아래 알림(AC-17016.*, 시안 tWait · tRun · tDone · tFail). 초점을 빼앗지 않는다</summary>
+public sealed class ToastForm : Form
+{
+    public event Action<UiCommand>? Command;
+
+    private readonly Label dot = new() { Text = "●", AutoSize = true, Margin = new Padding(0, 2, 4, 0) };
+    private readonly Label head = new() { AutoSize = true, Font = Look.Bold, Margin = new Padding(0, 2, 0, 0) };
+    private readonly FlowLayoutPanel body = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Width = 372 };
+    private readonly FlowLayoutPanel buttons = new() { FlowDirection = FlowDirection.RightToLeft, Width = 372, Height = 36 };
+    private readonly Timer closeTimer = new() { Interval = Texts.DoneCloseMs };
+    private readonly List<string> buttonTexts = new();
+
+    public string Head => head.Text;
+    public string Body { get; private set; } = "";
+    public IReadOnlyList<string> Buttons => buttonTexts;
+    public bool AutoClose => closeTimer.Enabled;
+    public bool NoActivate => ShowWithoutActivation;
+
+    public ToastForm()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Color.White;
+        Font = Look.Font;
+        Width = 400;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var top = new FlowLayoutPanel { AutoSize = true, Width = 400, Padding = new Padding(14, 10, 14, 8), WrapContents = false };
+        top.Controls.Add(dot);
+        top.Controls.Add(head);
+        var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Padding = new Padding(14, 4, 14, 10) };
+        col.Controls.Add(body);
+        col.Controls.Add(buttons);
+        var all = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BorderStyle = BorderStyle.FixedSingle };
+        all.Controls.Add(top);
+        all.Controls.Add(col);
+        Controls.Add(all);
+        closeTimer.Tick += (_, _) =>
+        {
+            closeTimer.Stop();
+            Hide();
+        };
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int WS_EX_NOACTIVATE = 0x08000000;
+            const int WS_EX_TOOLWINDOW = 0x00000080;
+            var cp = base.CreateParams;
+            cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            return cp;
+        }
+    }
+
+    private void Line(string text, Color? color = null, Font? font = null)
+    {
+        var l = Look.Text(text, color, font);
+        l.MaximumSize = new Size(372, 0);
+        body.Controls.Add(l);
+    }
+
+    private void AddButton(string text, UiCommandKind kind, bool primary)
+    {
+        var b = Look.Button(text, primary); b.Tag = kind;
+        b.Height = 26;
+        b.Click += (_, _) => Command?.Invoke(UiCommand.Of(kind));
+        buttons.Controls.Add(b);
+        buttonTexts.Insert(0, text);
+    }
+
+    /// <summary>단추를 누른 것처럼(시험 · 키보드 없는 길)</summary>
+    public void Press(string text)
+    {
+        foreach (var b in buttons.Controls.OfType<Button>().Where(b => b.Text == text && b.Tag is UiCommandKind)) Command?.Invoke(UiCommand.Of((UiCommandKind)b.Tag));
+    }
+
+    public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
+
+    /// <summary>상태를 그린다. 보일 것이 없으면 false(숨김)</summary>
+    public bool Render(TrayState s)
+    {
+        SuspendLayout();
+        body.Controls.Clear();
+        buttons.Controls.Clear();
+        buttonTexts.Clear();
+        closeTimer.Stop();
+        Body = "";
+        var shown = true;
+        switch (s.Phase)
+        {
+            case TrayPhase.Waiting when s.Wait != null:
+                dot.ForeColor = Look.Warning;
+                head.Text = Texts.WaitHead(s.Wait.Day);
+                Body = Texts.WaitBody;
+                Line(Body);
+                AddButton(Texts.StartNow, UiCommandKind.StartNow, true);
+                AddButton(Texts.SkipToday, UiCommandKind.SkipToday, false);
+                break;
+            case TrayPhase.Running when s.Run != null:
+                dot.ForeColor = Look.Accent;
+                head.Text = Texts.RunHead(s.Run.Day);
+                Step(1, s.Run.Step == RunStep.Export, s.Run.Step > RunStep.Export, Texts.ExportStep(s.Run), s.Run.Step == RunStep.Export ? Texts.ReportName(s.Run.ReportsDone) : "");
+                Step(2, s.Run.Step == RunStep.Plan, s.Run.Step > RunStep.Plan, Texts.PlanStep, "");
+                Step(3, s.Run.Step == RunStep.Fill, false, Texts.FillStep, "");
+                body.Controls.Add(new ProgressBar { Width = 372, Height = 6, Value = Math.Max(0, Math.Min(100, Texts.Progress(s.Run))), Margin = new Padding(0, 8, 0, 4) });
+                Body = Texts.RunHelp(s.Run);
+                Line(Body, Look.Muted, Look.Small);
+                AddButton(Texts.Stop, UiCommandKind.Stop, false);
+                break;
+            case TrayPhase.Done when s.Done != null:
+                dot.ForeColor = Look.Positive;
+                head.Text = Texts.DoneHead(s.Done.Day);
+                Body = Texts.DoneBody(s.Done);
+                Line(Body);
+                if (s.Done.ManualCells > 0)
+                {
+                    body.Controls.Add(Look.Row(Look.Text(Texts.ManualHead(s.Done.ManualCells), Look.Warning), Look.Text(Texts.ManualLine())));
+                }
+                if (s.Done.BlankCells > 0) Line(Texts.BlankLine(s.Done.BlankCells), Look.Warning);
+                AddButton(Texts.OpenErpShort, UiCommandKind.OpenErpWindow, true);
+                AddButton(Texts.ShowLog, UiCommandKind.Exit, false);
+                closeTimer.Start();
+                break;
+            case TrayPhase.Failed when s.Fail != null:
+                dot.ForeColor = Look.Negative;
+                head.Text = Texts.FailHead(s.Fail.Day);
+                Body = Texts.FailBody(s.Fail);
+                Line(Body);
+                var final = Texts.FailButtons(s.Fail)[0] == Texts.ShowLog;
+                AddButton(Texts.RetryNow, UiCommandKind.RetryNow, true);
+                if (final) AddButton(Texts.ShowLog, UiCommandKind.Exit, false);
+                else AddButton(Texts.SkipToday, UiCommandKind.SkipToday, false);
+                break;
+            default:
+                shown = false;
+                break;
+        }
+        ResumeLayout(true);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 900);
+        Location = new Point(area.Right - Width - 28, area.Bottom - Height - 28);
+        return shown;
+    }
+
+    private void Step(int n, bool now, bool done, string text, string sub)
+    {
+        var mark = new Label { Text = done ? "✓" : n.ToString(), AutoSize = true, Font = Look.Bold, ForeColor = Color.White, BackColor = done ? Look.Positive : now ? Look.Accent : Look.Line, Padding = new Padding(4, 1, 4, 1), Margin = new Padding(0, 4, 8, 0) };
+        var row = Look.Row(mark, Look.Text(text, null, now ? Look.Bold : Look.Font));
+        if (sub.Length > 0) row.Controls.Add(Look.Text(sub, Look.Muted));
+        body.Controls.Add(row);
+    }
+
+    /// <summary>[기록 보기]를 누르면(트레이가 설정 창 기록 탭을 연다)</summary>
+    public event Action? ShowLogAsked;
+
+    internal void WireShowLog()
+    {
+        foreach (var b in buttons.Controls.OfType<Button>().Where(b => b.Text == Texts.ShowLog))
+            b.Click += (_, _) => ShowLogAsked?.Invoke();
+    }
+}
+
+/// <summary>
+/// ITrayView 구현(spec erp-auto TASK-6): 트레이 아이콘 · 설정 창 · 알림. TrayState만 받아 그리고 UiCommand만 낸다.
+/// Show는 아무 스레드에서 불려도 화면 스레드로 옮긴다
+/// </summary>
+public sealed class TrayView : ITrayView
+{
+    public event Action<UiCommand>? Command;
+
+    private readonly Control pump = new();
+    private readonly NotifyIcon icon = new() { Text = Texts.Title, Icon = SystemIcons.Application, Visible = true };
+    private readonly SettingsForm settings = new();
+    private readonly ToastForm toast = new();
+    private TrayState last = new();
+    private TrayPhase shownPhase = TrayPhase.Idle;
+
+    public TrayView()
+    {
+        pump.CreateControl();
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("설정 열기", null, (_, _) => OpenSettings(0));
+        menu.Items.Add("끝내기", null, (_, _) => Command?.Invoke(UiCommand.Of(UiCommandKind.Exit)));
+        icon.ContextMenuStrip = menu;
+        icon.DoubleClick += (_, _) => OpenSettings(0);
+        settings.Command += c => Command?.Invoke(c);
+        toast.Command += c =>
+        {
+            if (c.Kind == UiCommandKind.Exit) return; // [기록 보기] 자리 — 설정 창을 연다
+            if (c.Kind == UiCommandKind.SkipToday || c.Kind == UiCommandKind.RetryNow) toast.Hide();
+            Command?.Invoke(c);
+        };
+        toast.ShowLogAsked += () =>
+        {
+            toast.Hide();
+            OpenSettings(3);
+        };
+    }
+
+    private void OpenSettings(int tab)
+    {
+        settings.Render(last);
+        settings.SelectTab(tab);
+        settings.Show();
+        settings.Activate();
+    }
+
+    public void Show(TrayState state)
+    {
+        if (pump.InvokeRequired)
+        {
+            pump.BeginInvoke(new Action(() => Show(state)));
+            return;
+        }
+        last = state;
+        if (settings.Visible) settings.Render(state);
+        if (state.Phase != shownPhase || state.Phase == TrayPhase.Running)
+        {
+            if (toast.Render(state))
+            {
+                toast.WireShowLog();
+                if (!toast.Visible) toast.Show();
+            }
+            else toast.Hide();
+            shownPhase = state.Phase;
+        }
+    }
+
+    public void Run()
+    {
+        Application.Run();
+    }
+
+    public void Dispose()
+    {
+        icon.Visible = false;
+        icon.Dispose();
+        toast.Dispose();
+        settings.Dispose();
+        pump.Dispose();
+    }
+}

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-auto",
-  "approved_at": "2026-12-19T03:08:54Z",
+  "approved_at": "2026-12-19T03:38:33Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "5b958bd0b3f231e57f3a1909800e6dd3a4e05c15029518410796e3af40bd4b7e",
+  "spec_sha256": "0072b2c75545c8e95e53ad075a9a2301be8d7ae798e238199816d575df0e5b2d",
   "scope": [
     ".github/workflows/erp-auto.yml",
     "docs/ARCHITECTURE.md",

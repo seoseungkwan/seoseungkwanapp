@@ -21,7 +21,9 @@ var sskErpFillStart = (() => {
   // erp-fill/src/main.ts
   var main_exports = {};
   __export(main_exports, {
+    AUTO_TEXT: () => AUTO_TEXT,
     OPENING_MS: () => OPENING_MS,
+    REPORT_WHY: () => REPORT_WHY,
     WATCH_MS: () => WATCH_MS,
     sskErpFillStart: () => sskErpFillStart,
     startPage: () => startPage
@@ -108,6 +110,7 @@ var sskErpFillStart = (() => {
   function count(n) {
     return n.toLocaleString("ko-KR");
   }
+  var AUTO_TEXT = "ERP 자동 마감이 채우는 중이에요. 끝날 때까지 이 창은 그대로 두세요.";
   var RANGE_TEXT = {
     /** 머리 작은 글(.pt) */
     head: {
@@ -390,7 +393,14 @@ var sskErpFillStart = (() => {
         stop.textContent = t.stopping;
       };
       if (v.stopping) stopping();
-      return [lead(t.lead(v.total, v.saved)), progress(v.saved, v.total), small(t.now(dayLabel(v.current))), small(t.help), acts(stop)];
+      return [
+        lead(t.lead(v.total, v.saved)),
+        v.auto && small(AUTO_TEXT),
+        progress(v.saved, v.total),
+        small(t.now(dayLabel(v.current))),
+        small(t.help),
+        acts(stop)
+      ];
     }
     function parts(v) {
       switch (v.kind) {
@@ -401,6 +411,7 @@ var sskErpFillStart = (() => {
         case "scanning":
           return [
             lead(RANGE_TEXT.scanning.lead),
+            v.auto && small(AUTO_TEXT),
             progress(v.done, v.total),
             small(RANGE_TEXT.scanning.count(v.total, v.done)),
             small(RANGE_TEXT.scanning.help),
@@ -932,7 +943,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     w1: { error: "w1Error", timeout: "w1Timeout", missing: "w1Missing" },
     w2: { error: "w2Error", timeout: "w2Timeout", missing: "w2Missing" }
   };
-  async function runRange(days, deps, onProgress, stop, prior) {
+  async function runRange(days, deps, onProgress, stop, prior, options = {}) {
     const run = {
       from: prior?.from ?? days[0] ?? "",
       to: prior?.to ?? days[days.length - 1] ?? "",
@@ -963,6 +974,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         }
         const block = deps.blocker();
         if (block) return halt(block);
+        if (options.skipConfirmed && deps.readJournal().status === "confirmed") {
+          run.skipped.push({ date, why: "confirmed" });
+          done();
+          continue;
+        }
         if (deps.draftNotice()) {
           run.skipped.push({ date, why: "draft" });
           done();
@@ -1002,6 +1018,20 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   // erp-fill/src/main.ts
+  var REPORT_WHY = [
+    "dialog",
+    "todayOnly",
+    "noSaveBar",
+    "readOnly",
+    "noSaveButton",
+    "dateChanged",
+    "cellsMissing",
+    "unexpected",
+    "load",
+    "w1",
+    "w2",
+    "none"
+  ];
   var WATCH_MS = 500;
   var OPENING_MS = 1e4;
   var CLOSING = new URL(ERP_URL);
@@ -1009,6 +1039,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   var at = (win, path) => win.location.pathname === path || win.location.pathname === `${path}/`;
   function startPage(win, job, signal, options = {}) {
     const doc = win.document;
+    const auto = options.auto;
     const open = options.open ?? (() => win.location.assign(ERP_URL));
     const days = splitDays(job.days);
     const plans = new Map(
@@ -1021,6 +1052,29 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     let flow = null;
     let busy = false;
     let ended = false;
+    let reported = false;
+    function finish(s, run, why) {
+      if (!auto || reported || ended) return;
+      reported = true;
+      setBusy(false);
+      const saved = new Set(run?.saved ?? []);
+      const kept = run?.kept.length ?? 0;
+      const first = run?.failed[0]?.why;
+      const report = {
+        s,
+        days: saved.size,
+        cells: [...saved].reduce((n, date) => n + planOf(date).length, 0) - kept,
+        skipped: run?.skipped.length ?? 0,
+        failed: run?.failed.length ?? 0,
+        missed: kept,
+        why: why ?? (first === void 0 ? "none" : first === "load" ? "load" : first.startsWith("w1") ? "w1" : "w2")
+      };
+      const used = win;
+      used.sskErpFillUsed = [...used.sskErpFillUsed ?? [], job.id];
+      end();
+      auto.report(`report:${JSON.stringify(report)}`);
+      signal("drop");
+    }
     function setBusy(on) {
       if (on === busy) return;
       busy = on;
@@ -1050,10 +1104,12 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     }
     function lost(f) {
       if (flow !== f) return;
+      if (auto) return finish("elsewhere");
       leave();
       watch();
     }
     function pause(f, block, run) {
+      if (auto) return finish("blocked", run, block.kind);
       f.phase = "paused";
       f.run = run;
       const total = days.open.length;
@@ -1065,7 +1121,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       f.phase = "scanning";
       const total = days.open.length;
       const progress = (done) => {
-        if (flow === f) dock.show({ kind: "scanning", total, done });
+        if (flow === f) dock.show({ kind: "scanning", total, done, ...auto ? { auto: true } : {} });
       };
       progress(0);
       if (total > 0) {
@@ -1081,8 +1137,19 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       if ("gone" in out || flow !== f) return lost(f);
       if ("block" in out) return pause(f, out.block);
       f.scan = out.scan;
+      if (auto) return autoStart(f, out.scan);
       f.phase = "confirm";
       dock.show({ kind: "confirm", hospital: job.hospital, scan: out.scan });
+    }
+    function autoStart(f, scan) {
+      const confirmed = new Set(auto?.skipConfirmed ? scan.written.filter((w) => w.status === "confirmed").map((w) => w.date) : []);
+      const todo = scan.fill.filter((date) => !confirmed.has(date));
+      const skipped = [
+        ...scan.zero.map((date) => ({ date, why: "zero" })),
+        ...scan.empty.map((date) => ({ date, why: "empty" })),
+        ...[...confirmed].map((date) => ({ date, why: "confirmed" }))
+      ];
+      void fillFlow(f, todo, { from: scan.from, to: scan.to, total: todo.length, saved: [], skipped, failed: [], kept: [], remaining: [...todo] });
     }
     async function fillFlow(f, rest, prior) {
       f.phase = "running";
@@ -1092,13 +1159,19 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         rest,
         depsFor(f),
         (saved, current) => {
-          if (flow === f) dock.show({ kind: "running", total: prior.total, saved, current, stopping: f.halt });
+          if (flow === f) dock.show({ kind: "running", total: prior.total, saved, current, stopping: f.halt, ...auto ? { auto: true } : {} });
         },
         () => f.halt,
-        prior
+        prior,
+        auto ? { skipConfirmed: auto.skipConfirmed } : void 0
       );
       if ("gone" in out || flow !== f) return lost(f);
       setBusy(false);
+      if (auto) {
+        if (out.outcome === "blocked") return finish("blocked", out.run, out.block?.kind ?? "unexpected");
+        if (out.outcome === "stopped") return finish("stopped", out.run);
+        return finish(out.run.saved.length === 0 && out.run.failed.length > 0 ? "failed" : "done", out.run);
+      }
       if (out.outcome === "blocked" && out.block) return pause(f, out.block, out.run);
       f.run = out.run;
       f.phase = out.outcome === "stopped" ? "paused" : "done";
@@ -1127,6 +1200,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
           return;
         case "close":
           if (ended || f?.phase === "running") return;
+          if (auto) return finish("stopped", f?.run);
           end();
           signal("drop");
           return;
@@ -1142,7 +1216,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       ended = true;
       flow = null;
       win.clearInterval(timer);
-      win.removeEventListener("pagehide", leave);
+      win.removeEventListener("pagehide", hide);
       dock.remove();
     }
     function placeNow() {
@@ -1158,6 +1232,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       const now = placeNow();
       if (now === "opening") openingFor += WATCH_MS;
       if (now === place) return;
+      if (auto && now !== "opening" && now !== "closing") return finish(now === "login" ? "login" : "elsewhere");
       leave();
       place = now;
       if (now === "login") dock.show({ kind: "login", hospital: job.hospital });
@@ -1168,14 +1243,19 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       }
     }
     const timer = win.setInterval(watch, WATCH_MS);
-    win.addEventListener("pagehide", leave);
+    const hide = auto ? () => flow ? finish("elsewhere") : void 0 : leave;
+    win.addEventListener("pagehide", hide);
     watch();
     return { stop: end };
   }
-  function sskErpFillStart(raw, channel, win = window) {
+  function sskErpFillStart(raw, channel, third, fourth) {
+    const given = isWindow(third) ? third : fourth;
+    const win = given ?? window;
     if (win.top !== win || win.location.origin !== CLOSING.origin) return;
     const job = readFillJob(raw);
     if (!job) return;
+    const options = isWindow(third) ? null : readAutoOptions(third);
+    if (options && win.sskErpFillUsed?.includes(job.id)) return;
     const signal = (word) => {
       if (typeof channel !== "function") return;
       try {
@@ -1183,11 +1263,27 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       } catch {
       }
     };
+    const report = (text2) => {
+      if (typeof channel !== "function" || !text2.startsWith("report:")) return;
+      try {
+        channel(text2);
+      } catch {
+      }
+    };
+    const auto = options ? { skipConfirmed: options.skipConfirmed, report } : void 0;
     const begin = () => {
-      if (!win.document.getElementById(HOST_ID)) startPage(win, job, signal);
+      if (!win.document.getElementById(HOST_ID)) startPage(win, job, signal, auto ? { auto } : {});
     };
     if (win.document.readyState === "loading") win.addEventListener("DOMContentLoaded", begin, { once: true });
     else begin();
+  }
+  function isWindow(value) {
+    return typeof value === "object" && value !== null && "document" in value && "location" in value;
+  }
+  function readAutoOptions(value) {
+    if (typeof value !== "object" || value === null) return null;
+    const o = value;
+    return o.auto === true ? { skipConfirmed: o.skipConfirmed === true } : null;
   }
   return __toCommonJS(main_exports);
 })();
