@@ -159,8 +159,8 @@ internal sealed class ReportForm : Form
 {
     private readonly string _report;
     private readonly int _kind;
-    private readonly DateTimePicker _from = new FakeDatePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
-    private readonly DateTimePicker _to = new FakeDatePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
+    private readonly DateTimePicker _from = new DateTimePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
+    private readonly DateTimePicker _to = new DateTimePicker { Name = "dateTimePicker", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
     private readonly Button _search = new Button { Name = "btnSearch", Text = "검색(&S)", Left = 820, Top = 6, Width = 80 };
     private readonly List<GridBox> _grids = new List<GridBox>();
     private Form? _busy;
@@ -407,31 +407,6 @@ internal sealed class GridBox : Control
             var y = 18 + i * 19;
             if (i == _selected) g.FillRectangle(Brushes.LightBlue, 0, y, Width, 19);
             g.DrawString(_rows[i], Font, Brushes.Black, 4, y + 2);
-        }
-    }
-}
-
-/// <summary>날짜 칸. 진짜(따라 보기 1.1)처럼 UIA Value로 yyyy-MM-dd를 쓸 수 있게 한다(범위 밖은 안 바뀜)</summary>
-internal sealed class FakeDatePicker : DateTimePicker
-{
-    protected override AccessibleObject CreateAccessibilityInstance() => new Accessible(this);
-
-    private sealed class Accessible : ControlAccessibleObject
-    {
-        private readonly FakeDatePicker _picker;
-        public Accessible(FakeDatePicker picker) : base(picker) { _picker = picker; }
-
-        public override AccessibleRole Role => AccessibleRole.Text;
-
-        public override string Value
-        {
-            get => _picker.Value.ToString("yyyy-MM-dd");
-            set
-            {
-                if (!DateTime.TryParseExact(value, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var day)) return;
-                if (day < _picker.MinDate || day > _picker.MaxDate) return;
-                _picker.Value = day;
-            }
         }
     }
 }

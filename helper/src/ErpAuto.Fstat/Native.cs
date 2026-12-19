@@ -66,6 +66,31 @@ internal static class Native
     public struct INPUT { public uint type; public MOUSEINPUT mi; }
 
     public const uint BM_CLICK = 0x00F5;
+    public const uint WM_COMMAND = 0x0111;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_KEYUP = 0x0101;
+    public const uint WM_CHAR = 0x0102;
+    public const int CBN_EDITCHANGE = 5;
+    public const int VK_LEFT = 0x25;
+    public const int VK_RIGHT = 0x27;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
+
+    public static IntPtr MakeWParam(int low, int high) => new IntPtr((high << 16) | (low & 0xFFFF));
+
+    /// <summary>그 칸 하나에만 키 하나(누름 · 뗌). 전체 입력이 아니다</summary>
+    public static void Key(IntPtr hwnd, int vk)
+    {
+        SendMessage(hwnd, WM_KEYDOWN, new IntPtr(vk), IntPtr.Zero);
+        SendMessage(hwnd, WM_KEYUP, new IntPtr(vk), new IntPtr(unchecked((int)0xC0000001)));
+    }
+
+    /// <summary>그 칸 하나에만 글자들</summary>
+    public static void Chars(IntPtr hwnd, string text)
+    {
+        foreach (var c in text) SendMessage(hwnd, WM_CHAR, new IntPtr(c), IntPtr.Zero);
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     public const uint INPUT_MOUSE = 0;

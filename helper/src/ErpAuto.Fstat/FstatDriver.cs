@@ -152,8 +152,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         foreach (var picker in new[] { start, end })
         {
             if (!picker.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Screen);
-            try { picker.Patterns.Value.Pattern.SetValue(day); }
-            catch (Exception e) when (e is not FstatException) { throw new FstatException(FstatCodes.DateSet); }
+            if (string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
+            TypeDate(picker, day);
         }
         Thread.Sleep(100);
         foreach (var picker in new[] { start, end })
@@ -163,6 +163,23 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         }
         Combo(ById(main, "cbxOI", FindWait), "전체");
         Combo(ById(main, "cbxCli", FindWait), "전체");
+    }
+
+    /// <summary>
+    /// 날짜 칸(SysDateTimePick32)에 그 칸에만 가는 키 말로 yyyy-MM-dd를 넣는다: 왼쪽 셋(연 칸으로) · 연 숫자 · 오른쪽 · 월 · 오른쪽 · 일.
+    /// UIA Value 쓰기는 WinForms 날짜 칸이 조용히 무시한다(이 PC 12:3x). 넣은 뒤 다시 읽어 견주는 것은 부른 쪽이 한다
+    /// </summary>
+    private static void TypeDate(AutomationElement picker, string day)
+    {
+        var hwnd = picker.Properties.NativeWindowHandle.ValueOrDefault;
+        if (hwnd == IntPtr.Zero || Native.ClassOf(hwnd).IndexOf("SysDateTimePick32", StringComparison.Ordinal) < 0) throw new FstatException(FstatCodes.DateSet);
+        var parts = day.Split('-');
+        for (var i = 0; i < 3; i++) Native.Key(hwnd, Native.VK_LEFT);
+        Native.Chars(hwnd, parts[0]);
+        Native.Key(hwnd, Native.VK_RIGHT);
+        Native.Chars(hwnd, parts[1]);
+        Native.Key(hwnd, Native.VK_RIGHT);
+        Native.Chars(hwnd, parts[2]);
     }
 
     private static void Combo(AutomationElement? combo, string want)
@@ -214,8 +231,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         s.Step("save-name");
         // 저장 창은 뜬 뒤 미리 든 이름을 늦게 채운다. 가라앉은 뒤 넣고, 잠깐 뒤 다시 읽는다
         Thread.Sleep(1000);
-        name.Patterns.Value.Pattern.SetValue(path);
-        Thread.Sleep(400);
+        SetFileName(name, path);
+        Thread.Sleep(300);
         if (!string.Equals(name.Patterns.Value.Pattern.Value.ValueOrDefault, path, StringComparison.Ordinal))
             throw new FstatException(FstatCodes.Save);
         var last = _o.LastInputTick();
@@ -241,6 +258,26 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             Thread.Sleep(100);
         }
         throw new FstatException(FstatCodes.Save);
+    }
+
+    /// <summary>
+    /// 파일 이름 칸(1001 Edit ⊂ ComboBox ⊂ ComboBoxEx32)에 경로를 넣는다. 글만 바꾸면 저장 창은 미리 든 이름을 그대로 쓰므로
+    /// 사람이 칠 때 가는 알림(CBN_EDITCHANGE)을 콤보 → 그 부모로 함께 보낸다
+    /// </summary>
+    private static void SetFileName(AutomationElement name, string path)
+    {
+        var edit = name.Properties.NativeWindowHandle.ValueOrDefault;
+        if (edit == IntPtr.Zero) throw new FstatException(FstatCodes.Save);
+        name.Patterns.Value.Pattern.SetValue(path);
+        var combo = Native.GetParent(edit);
+        var comboEx = combo == IntPtr.Zero ? IntPtr.Zero : Native.GetParent(combo);
+        if (combo != IntPtr.Zero && comboEx != IntPtr.Zero)
+        {
+            Native.SendMessage(comboEx, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(combo), Native.CBN_EDITCHANGE), combo);
+            var host = Native.GetParent(comboEx);
+            if (host != IntPtr.Zero)
+                Native.SendMessage(host, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(comboEx), Native.CBN_EDITCHANGE), comboEx);
+        }
     }
 
     private static bool Readable(string path)
