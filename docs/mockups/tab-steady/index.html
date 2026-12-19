@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>탭 줄 자리 고정 (시안)</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; font-size: 14px; color: #111827; background: #E5E7EB; -webkit-font-smoothing: antialiased; }
+:root { --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --ink: #111827; --ink-2: #374151; --muted: #6B7280; --accent: #2563EB; --soft: #F3F4F6; --guide: #EF4444; }
+
+.pick { background: #1F2937; color: #F9FAFB; padding: 14px 24px; display: flex; gap: 20px; align-items: center; }
+.pick .btns { display: flex; gap: 6px; flex-shrink: 0; }
+.pick a { color: #D1D5DB; text-decoration: none; border: 1px solid #4B5563; border-radius: 8px; padding: 6px 12px; font-weight: 600; }
+.pick a.on { background: #F9FAFB; color: #111827; border-color: #F9FAFB; }
+.pick .t { font-size: 18px; font-weight: 700; }
+.pick .d { color: #D1D5DB; margin-top: 3px; font-size: 15px; }
+
+.win { position: relative; margin: 18px 0 0; background: var(--surface); border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+.win-name { position: absolute; top: -13px; left: 16px; background: #111827; color: #fff; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 6px; z-index: 2; }
+
+.wrap { width: 100%; padding: 0 24px; }
+.cap { max-width: 1280px; margin: 0 auto; }
+.left { max-width: 1280px; margin: 0; }
+header .wrap { height: 56px; display: flex; align-items: center; justify-content: space-between; }
+header { border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+.logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #EAB308, #84CC16); }
+.right { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; }
+.chipbtn { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; color: var(--ink-2); }
+
+.bar { border-bottom: 1px solid var(--line); }
+.bar .wrap { height: 44px; display: flex; align-items: stretch; justify-content: space-between; }
+.strip { position: relative; display: flex; align-items: stretch; margin-left: -12px; }
+.tab { position: relative; display: inline-flex; align-items: center; padding: 0 11px; color: var(--ink-2); font-weight: 500; white-space: nowrap; font-size: 13px; }
+.tab.on { color: var(--ink); font-weight: 600; }
+.tab.on::after { content: ''; position: absolute; left: 11px; right: 11px; bottom: 0; height: 2px; background: var(--accent); }
+.sep { align-self: center; width: 1px; height: 20px; background: var(--line-strong); margin: 0 6px; }
+.badge { margin-left: 5px; display: inline-flex; height: 17px; min-width: 17px; align-items: center; justify-content: center; border-radius: 4px; background: var(--accent); padding: 0 4px; color: #fff; font-size: 11px; font-weight: 700; }
+.more { display: inline-flex; align-items: center; color: var(--ink-2); font-size: 13px; }
+.mark { position: absolute; left: 12px; top: -64px; bottom: -6px; border-left: 2px dashed var(--guide); pointer-events: none; }
+.mark span { position: absolute; top: -2px; left: 6px; background: var(--guide); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 5px; white-space: nowrap; }
+
+.body { padding: 22px 24px 26px; }
+h1 { font-size: 19px; margin: 0 0 14px; }
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--line); border-radius: 10px; }
+.stats div { padding: 14px; border-left: 1px solid var(--line); color: var(--muted); font-size: 12px; height: 74px; }
+.stats div:first-child { border-left: 0; }
+.list { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.list p { margin: 0; height: 26px; border-bottom: 1px solid var(--line); }
+.list p:last-child { border-bottom: 0; }
+.tools { display: flex; gap: 8px; margin-bottom: 14px; }
+.tools span { height: 30px; width: 110px; border: 1px solid var(--line); border-radius: 6px; }
+.tools span.b { width: 90px; background: #BFDBFE; border-color: #BFDBFE; }
+.table { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.table p { margin: 0; height: 30px; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(90deg, transparent 0 150px, var(--line) 150px 151px); }
+.table p:first-child { background-color: var(--soft); }
+.table p:last-child { border-bottom: 0; }
+.why { margin: 18px 24px 0; padding: 14px 18px; background: var(--surface); border-radius: 10px; border: 1px solid var(--line-strong); font-size: 15px; line-height: 1.6; }
+.why b { color: var(--ink); }
+.foot { height: 18px; }
+</style>
+</head>
+<body>
+<div class="pick">
+  <div class="btns">
+    <a href="?s=now" data-s="now">지금</a>
+    <a href="?s=a" data-s="a">1안</a>
+    <a href="?s=b" data-s="b">2안</a>
+  </div>
+  <div>
+    <div class="t" id="t"></div>
+    <div class="d" id="d"></div>
+  </div>
+</div>
+<div id="app"></div>
+<div class="why" id="why"></div>
+<div class="foot"></div>
+<script>
+const S = new URLSearchParams(location.search).get('s') || 'now'
+document.querySelectorAll('.pick a').forEach(a => a.classList.toggle('on', a.dataset.s === S))
+const TEXT = {
+  now: ['지금 — 탭 줄이 화면마다 옮겨 다녀요', '빨간 점선이 첫 탭(대시보드) 자리예요. 대시보드에서는 가운데, ERP 마감에서는 왼쪽 끝이에요.',
+    '예약 · 청구 · 수납일지 · ERP 마감 · 내 일정 · 컨설팅 여섯 화면은 넓게 쓰는 화면이라, 그 화면에 가면 탭 줄도 같이 넓어져 왼쪽 끝으로 가요. 다른 화면으로 가면 가운데로 돌아와요.'],
+  a: ['1안 — 탭 줄은 늘 가운데 (추천)', '어느 화면이든 탭 줄과 맨 위 줄은 지금 대시보드 자리에 그대로 있어요. 넓은 화면은 표만 넓게 써요.',
+    '<b>바뀌는 것:</b> 여섯 넓은 화면에서 탭 줄 · 병원 이름 · 계정 단추만 가운데로 와요. 표 · 내용은 지금처럼 넓게 그대로예요.<br><b>그대로:</b> 대시보드 · 통계 · 환자 등 나머지 화면은 하나도 안 바뀌어요.'],
+  b: ['2안 — 모두 왼쪽 끝에 맞춤', '탭 줄은 늘 왼쪽 끝이고, 대시보드 같은 화면도 왼쪽으로 붙어요.',
+    '<b>바뀌는 것:</b> 대시보드 · 통계 · 환자 등 나머지 화면의 내용과 탭 줄이 모두 왼쪽으로 가고, 큰 모니터에서는 오른쪽이 비어요.<br><b>그대로:</b> 여섯 넓은 화면은 지금과 같아요.'],
+}
+document.getElementById('t').textContent = TEXT[S][0]
+document.getElementById('d').textContent = TEXT[S][1]
+document.getElementById('why').innerHTML = TEXT[S][2]
+
+const GROUPS = [['대시보드', '통계'], ['환자', '예약', '청구'], ['수납일지', '수입지출', 'ERP 마감'], ['업무일지', '내 일정', 'MediAi'], ['공지'], ['컨설팅']]
+function strip(on) {
+  return GROUPS.map(g => g.map(n => `<span class="tab${n === on ? ' on' : ''}">${n}${n === '공지' ? '<span class="badge">22</span>' : ''}</span>`).join('')).join('<span class="sep"></span>')
+}
+// frame: 'cap'(가운데 1280) | 'full'(왼쪽 끝부터) ; body: 'cap' | 'left' | 'full'
+function win(name, on, frame, body, inner) {
+  const f = frame === 'cap' ? 'cap' : ''
+  const b = body === 'cap' ? 'cap' : body === 'left' ? 'left' : ''
+  return `<div class="win"><span class="win-name">${name} 화면</span>
+    <header><div class="wrap"><div class="${f}" style="display:flex;justify-content:space-between;align-items:center;width:100%;${f ? 'height:56px' : ''}">
+      <div class="brand"><span class="logo"></span>양지바른정형외과</div>
+      <div class="right"><span class="chipbtn">보는 의원</span><span>2026년 12월 20일 (일) 07:13 (KST)</span><span class="chipbtn">계정</span></div></div></div></header>
+    <div class="bar"><div class="wrap"><div class="${f}" style="display:flex;justify-content:space-between;width:100%;height:44px">
+      <div class="strip"><span class="mark"><span>첫 탭 자리</span></span>${strip(on)}</div>
+      <span class="more">더보기 ▾</span></div></div></div>
+    <div class="body"><div class="${b}">${inner}</div></div></div>`
+}
+const DASH = `<h1>대시보드</h1><div class="stats"><div>오늘 환자 수</div><div>신환</div><div>90일초진</div><div>재진</div><div>물리치료</div><div>지난주 같은 요일보다</div></div>
+  <div class="list"><p></p><p></p><p></p></div>`
+const ERP = `<h1>ERP 마감</h1><div class="tools"><span></span><span></span><span class="b"></span></div>
+  <div class="table"><p></p><p></p><p></p><p></p><p></p></div>`
+const CASE = { now: [['cap', 'cap'], ['full', 'full']], a: [['cap', 'cap'], ['cap', 'full']], b: [['full', 'left'], ['full', 'full']] }[S]
+document.getElementById('app').innerHTML =
+  win('대시보드', '대시보드', CASE[0][0], CASE[0][1], DASH) + win('ERP 마감', 'ERP 마감', CASE[1][0], CASE[1][1], ERP)
+</script>
+</body>
+</html>
