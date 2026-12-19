@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
 import { sourceOf } from '../check'
 import { pricedKinds } from '../price'
-import { agree, checkParts, countIn, dividesByZero, plainCalc, pricedFor, showCalc, withoutCount, ZERO_DIVIDE, type Part } from './calc'
+import { agree, checkParts, countIn, directCalc, dividesByZero, plainCalc, plainCount, pricedFor, shortAsk, showCalc, TAKES, withoutCount, ZERO_DIVIDE, type Part } from './calc'
 
 // 계산 (specs/mediai-chat design.md 5-3절, AC-13905.1 · 13905.2 · 13905.3 · 13905.5).
 // 메뉴얼은 scripts/mediai-accuracy.ts BOOK의 꼭지를 글자 그대로 옮겼다(모두 지어낸 것). 그 스크립트는 import하면 main()이 돌아 옮겨 쓴다
@@ -433,4 +433,274 @@ describe('AC-13905.2 · 13905.3 · 13905.5 시험지 계산 문항', () => {
       expect(agree(got!.parts, { units }, original, countIn(question)!.n)).toBe(true)
       expect(showCalc(original, got!.parts)).toEqual({ shown, value, line: original })
     })
+})
+
+// ── 2차 (specs/mediai-chat-2 design.md 2-1절): 표의 낱개 값 계산은 코드가 바로 셈한다 ──
+// 표 줄은 모두 지어낸 것이다
+
+/** 한 줄짜리 가격표 꼭지. lead는 표 앞 글(단위 적음) */
+const table = (cells: string, lead = '') => [sec('비급여 가격표', `${lead}${cells}`, 't')]
+const direct = (question: string, sections: readonly IndexedSection[] = BOOK) => directCalc(question, sections, TODAY)
+/** 셈했으면 식, 묶음이 걸렸으면 'bundle', 코드가 셈하지 않으면 null */
+const reckoned = (question: string, sections: readonly IndexedSection[] = BOOK): string | null => {
+  const got = direct(question, sections)
+  if (got === null) return null
+  return got.kind === 'calc' ? showCalc(got.line, got.parts).shown : got.kind
+}
+const DOSU = '도수치료 3번 얼마'
+
+describe('AC-16701.1 표 낱개 값 바로 셈하기 (directCalc)', () => {
+  it('AC-16701.1: 물은 항목의 표 줄 하나에 낱개 칸이 하나면 낱개 값 × 개수를 셈한다(줄 · 꼭지 · 나눔)', () => {
+    expect(direct(C02)).toEqual({ kind: 'calc', section: PRICES, line: ROW60, parts: [{ count: 3, amount: 120000, shown: '12만 원' }] })
+    expect(reckoned(C02)).toBe('12만 원 × 3 = 360,000원')
+    expect(reckoned(T12_2)).toBe('8만 원 × 5 = 400,000원')
+    expect(reckoned('도수 60분 세 번 하면 얼마에요')).toBe('12만 원 × 3 = 360,000원')
+  })
+
+  it('AC-16701.1: 나머지 금액 칸이 없거나(묶음: 없음) 묶음 개수가 질문보다 크고 낱개 합이 묶음 값보다 작으면 셈한다', () => {
+    expect(reckoned('증식주사 4번 맞으면 얼마')).toBe('6만 원 × 4 = 240,000원')
+    expect(reckoned('충격파 3번이면 얼마')).toBe('7만 원 × 3 = 210,000원')
+    expect(reckoned('콜라겐 주사 두 번 맞으면 얼마에요')).toBe('15만 원 × 2 = 300,000원')
+    expect(reckoned('영양수액 고함량 3번 얼마')).toBe('9만 원 × 3 = 270,000원')
+    expect(reckoned('도수치료 7번 얼마', table('항목: 도수치료, 1회: 8만 원, 10회 묶음: 60만 원'))).toBe('8만 원 × 7 = 560,000원')
+  })
+
+  it('AC-16701.1: 낱개 열 이름은 1회 · 한 번 · 1회당 · 1장이고 금액은 칸에 적힌 모양 그대로 쓴다', () => {
+    expect(reckoned(DOSU, table('항목: 도수치료, 1회: 8만 원, 10회 묶음: 72만 원'))).toBe('8만 원 × 3 = 240,000원')
+    expect(reckoned(DOSU, table('항목: 도수치료, 1회당: 80,000원'))).toBe('80,000원 × 3 = 240,000원')
+    expect(reckoned(DOSU, table('항목: 도수치료, 한 번: 8만 원, 5회권: 35만 원'))).toBe('8만 원 × 3 = 240,000원')
+    expect(reckoned('진단서 3장 얼마', table('항목: 진단서, 1장: 2만 원'))).toBe('2만 원 × 3 = 60,000원')
+  })
+
+  it('AC-16701.1: 덧칸이 없음 · -면 셈한다', () => {
+    expect(reckoned(DOSU, table('항목: 도수치료, 1회: 8만 원, 묶음: 없음, 비고: -'))).toBe('8만 원 × 3 = 240,000원')
+    expect(reckoned(DOSU, table('항목: 도수치료, 1회: 8만 원, 10회 묶음: 72만 원, 비고: 없음'))).toBe('8만 원 × 3 = 240,000원')
+  })
+
+  it('AC-16701.1: 낱말 맞춤 — 줄 이름에 시간 길이만 더 있거나 물은 말에 토씨가 붙었거나 한 글자 이름이어도 셈한다', () => {
+    expect(reckoned('운동치료 4회 얼마야')).toBe('5만 원 × 4 = 200,000원')
+    expect(reckoned('도수치료는 3번 얼마', table('항목: 도수치료, 1회: 8만 원'))).toBe('8만 원 × 3 = 240,000원')
+    expect(reckoned('침 3번 얼마', table('항목: 침, 1회: 1만 원'))).toBe('1만 원 × 3 = 30,000원')
+    expect(reckoned('침 3번 얼마', table('항목: 침(30분), 1회: 1만 원'))).toBe('1만 원 × 3 = 30,000원')
+    expect(reckoned(DOSU, table('항목: 도수치료(30분), 1회: 8만 원'))).toBe('8만 원 × 3 = 240,000원')
+    expect(reckoned('비급여 도수 60분 3번 얼마')).toBe('12만 원 × 3 = 360,000원')
+  })
+
+  it('AC-16701.1: 값 말은 정해 둔 끝말로 끝난 꼴이면 셈한다', () => {
+    for (const tail of ['얼마', '얼마야', '얼마 정도', '얼마죠', '얼마인가요?', '가격은', '얼마예요?', '비용이요', '얼마임', '얼마지', '얼마일까요'])
+      expect(reckoned(`도수 60분 3번이면 ${tail}`), tail).toBe('12만 원 × 3 = 360,000원')
+  })
+})
+
+describe('AC-16701.2 묶음이 걸리는 개수 (directCalc)', () => {
+  it('AC-16701.2: 질문보다 작은 묶음이 있으면 셈하지 않고 bundle이다', () => {
+    expect(direct('충격파 7번 받으면 얼마')).toEqual({ kind: 'bundle' })
+    expect(reckoned('도수 60분 12번이면 얼마')).toBe('bundle')
+    expect(reckoned('도수치료 7번 얼마', table('항목: 도수치료, 한 번: 8만 원, 5회권: 35만 원'))).toBe('bundle')
+  })
+
+  it('AC-16701.2: 묶음 개수가 더 커도 묶음 값이 낱개 값 × 개수와 같거나 작으면 bundle이다', () => {
+    // 9 × 12만 원 = 10회 묶음 108만 원
+    expect(reckoned('도수 60분 9번이면 얼마')).toBe('bundle')
+    expect(reckoned('도수 60분 8번이면 얼마')).toBe('12만 원 × 8 = 960,000원')
+    expect(reckoned('도수치료 8번 얼마', table('항목: 도수치료, 1회: 8만 원, 10회 묶음: 60만 원'))).toBe('bundle')
+  })
+
+  it('AC-16701.2: 그 개수의 묶음 칸이 있으면 1차의 가격 답 길이라 null이다', () => {
+    expect(direct('충격파 5번이면 얼마')).toBeNull()
+    expect(direct('도수 60분 10번이면 얼마')).toBeNull()
+  })
+})
+
+describe('AC-16701.3 코드가 바로 셈하지 않는 것 (directCalc → null)', () => {
+  const nulls = (questions: readonly string[], sections: readonly IndexedSection[] = BOOK) => {
+    for (const q of questions) expect(reckoned(q, sections), q).toBeNull()
+  }
+  const rows = (question: string, lines: readonly string[], lead = '') => {
+    for (const line of lines) expect(reckoned(question, table(line, lead)), line).toBeNull()
+  }
+
+  it('AC-16701.3 ⓐ: 짧은 계산 질문이 아니다 — 값 말 없음 · 다른 것도 물음 · 안 · 못 · 덜 · 목록 밖의 …면', () => {
+    nulls(['도수 60분 6번 예약', '도수 60분 3번', '충격파 3회', '도수 60분 3번 얼마 며칠'])
+    nulls(['도수 60분 3번 안 받으면 얼마', '도수 60분 3번 못 받으면 얼마', '도수 60분 3번 덜 받으면 얼마', '도수 60분 3번 안 하면 얼마'])
+    nulls(['도수 60분 3번 늦으면 얼마', '도수 60분 3번 남으면 얼마', '도수 60분 3번 예약하면 얼마', '토요일이면 도수 60분 3번 얼마', '수면 내시경 3번 얼마'])
+    // 옛 화면이 끝말을 잘라 이은 글
+    nulls(['증식주사 4번 못 얼마', '도수 60분 3번 안 얼마', '증식주사 4번 맞으 얼마'])
+  })
+
+  it('AC-16701.3 ⓐ: 여럿을 뜻하는 말 · 씩 · 권 · 짜리가 있거나 가격 답이 answer가 아니다', () => {
+    nulls(['둘이 도수 60분 3번 받으면 얼마', '가족이랑 도수 60분 3번 받으면 얼마', '두 사람이 도수 60분 3번 받으면 얼마', '각각 도수 60분 3번 받으면 얼마'])
+    nulls(['증식주사 하루 3번씩 얼마', '도수 60분 3번씩 얼마', '도수 60분 3회권 얼마', '도수 60분 3회짜리 얼마'])
+    nulls(['조퇴 3번 하면 얼마예요', C03])
+  })
+
+  it('AC-16701.3 ⓑ: 물은 항목 바로 그 값 자리가 없거나 글 문장이거나 줄이 여럿이거나 열 이름이 없는 줄이다', () => {
+    nulls([C01, '소견서 3장 떼면 얼마', '무릎 보조기 2개 사면 얼마'])
+    // 40분 · 60분 두 줄
+    nulls(['도수 3번이면 얼마야'])
+    nulls(['진단서 3장 얼마'], table('항목: 영문 진단서, 1장: 3만 원'))
+    nulls([DOSU], table('도수치료 / 8만 원'))
+    nulls([DOSU], [sec('비급여 가격표', '항목: 도수치료, 1회: 8만 원', 'a'), sec('토요일 가격표', '항목: 도수치료, 1회: 9만 원', 'b')])
+  })
+
+  it('AC-16701.3 ⓒ: 낱개 칸이 없거나 둘 이상이거나 열 이름에 다른 말이 있거나 단위가 다르다', () => {
+    rows(DOSU, ['항목: 도수치료, 가격: 8만 원', '항목: 도수치료, 1회: 8만 원, 1회당: 9만 원', '항목: 도수치료, 초진 1회: 10만 원', '항목: 도수치료, 1회차: 10만 원'])
+    rows(DOSU, ['항목: 도수치료, 30분 1회: 10만 원', '항목: 도수치료, 평일 1회: 8만 원, 토요일 1회: 10만 원', '항목: 도수치료, 1장: 8만 원'])
+  })
+
+  it('AC-16701.3 ⓒ: 낱개 칸 글이 금액 글 하나가 아니거나 0원이다', () => {
+    for (const text of ['8~10만 원', '8-10만 원', '5만~8만 원', '8만 원부터', '8만 원 이상', '최대 8만 원', '약 8만 원', '8만 원 내외', '8만원~', '8만 원 + 재료비', '8만 원(부가세 별도)', '8만 원(초진 10만 원)', '무료'])
+      expect(reckoned(DOSU, table(`항목: 도수치료, 1회: ${text}, 10회 묶음: 72만 원`)), text).toBeNull()
+  })
+
+  it('AC-16701.3 ⓒ: 잘못 적어 수 하나로 읽을 수 없는 금액 글(점 · 쉼표 · 빈칸 · 금액 둘 · 원 미만 · 두 자리 넘는 소수)로는 셈하지 않는다', () => {
+    const texts = ['120.000원', '1.200.000원', '8,0000원', '1,20,000원', '100,00원', '8,10만 원', '120 000원', '8 10만 원', '8만 10만 원', '10만 8 원', '1만천 원', '0.5원', '1.5원', '3.55555만 원', '08만 원', '2026.10.01 8만 원', '8천 1만 원', '1.200만 원', '1.000만 원', '1.500천 원', '12.345만 원', '8.10만 원', '3.50만 원', '3.0만 원', '0.05만 원']
+    for (const text of texts) {
+      expect(direct(DOSU, table(`항목: 도수치료, 1회: ${text}`)), text).toBeNull()
+      expect(direct('도수치료 2번 얼마', table(`항목: 도수치료, 1회: ${text}`)), text).toBeNull()
+      // 묶음 칸도 같은 기준이다
+      expect(direct(DOSU, table(`항목: 도수치료, 1회: 8만 원, 10회 묶음: ${text}`)), `묶음 ${text}`).toBeNull()
+    }
+  })
+
+  it('AC-16701.1: 바르게 적은 금액 글 하나(숫자 · 쉼표 세 자리 · 만 천 단위 · 한 자리 소수 · 한글 수)는 원 단위 정수로 읽어 셈한다', () => {
+    const rows = [
+      ['12만 원', '12만 원 × 3 = 360,000원'],
+      ['80,000원', '80,000원 × 3 = 240,000원'],
+      ['80000원', '80000원 × 3 = 240,000원'],
+      ['3.5만 원', '3.5만 원 × 3 = 105,000원'],
+      ['1.1만 원', '1.1만 원 × 3 = 33,000원'],
+      ['0.5만 원', '0.5만 원 × 3 = 15,000원'],
+      ['10.5만 원', '10.5만 원 × 3 = 315,000원'],
+      ['1.5천 원', '1.5천 원 × 3 = 4,500원'],
+      ['8만 5천 원', '8만 5천 원 × 3 = 255,000원'],
+      ['8만5천원', '8만5천원 × 3 = 255,000원'],
+      ['팔만 원', '팔만 원 × 3 = 240,000원'],
+      ['만 원', '만 원 × 3 = 30,000원'],
+      ['만오천 원', '만오천 원 × 3 = 45,000원'],
+    ] as const
+    for (const [text, shown] of rows) expect(reckoned(DOSU, table(`항목: 도수치료, 1회: ${text}`)), text).toBe(shown)
+  })
+
+  it('AC-16701.3 ⓒ: 단위를 따로 적은 꼭지 · 열 이름의 숫자로는 셈하지 않는다', () => {
+    const ask = '줄기세포 주사 2번 얼마'
+    rows(ask, ['항목: 줄기세포 주사, 1회: 1,500, 3회 묶음: 4,000', '항목: 줄기세포 주사, 1회: 1,500원, 3회 묶음: 4,000원'], '(단위: 천원)\n')
+    rows(ask, ['항목: 줄기세포 주사, 1회(천원): 1,500, 3회 묶음(천원): 4,000'])
+    rows(ask, ['항목: 줄기세포 주사, 1회: 150, 3회 묶음: 400'], '단위: 만원\n')
+  })
+
+  it('AC-16701.3 ⓓ: 낱개 칸 · 묶음 칸이 아닌 금액 칸이 있다', () => {
+    rows(DOSU, ['항목: 도수치료, 1회: 8만 원, 토요일: 13만 원', '항목: 도수치료, 1회: 8만 원, 6회부터: 7만 원', '항목: 도수치료, 1~4회: 8만 원, 5회부터: 7만 원'])
+    rows(DOSU, ['항목: 도수치료, 1회: 8만 원, 비고: 10월 전에는 7만 원', '항목: 도수치료, 1회: 8만 원, 10회 묶음: 약 70만 원', '항목: 도수치료, 1회: 8만 원, 10회 세트: 70만 원'])
+    rows(DOSU, ['항목: 도수치료, 1회: 8만 원, 묶음: 5회 32만 원', '항목: 도수치료, 1회: 8만 원, 1개월권: 50만 원', '항목: 도수치료, 1회: 8만 원, 10+1회: 80만 원'])
+  })
+
+  it('AC-16701.3 ⓔ: 덧칸에 글이 있으면 조건인지 가리지 않고 셈하지 않는다', () => {
+    rows(DOSU, ['항목: 도수치료, 조건: 5회 이상, 1회: 7만 원', '항목: 도수치료, 1회: 8만 원, 비고: 2회차부터 절반만 받는다', '항목: 도수치료, 1회: 8만 원, 비고: 첫 회만 이 가격'])
+    rows(DOSU, ['항목: 도수치료, 1회: 8만 원, 비고: 두 번째부터 반값', '항목: 도수치료, 1회: 8만 원, 비고: 재방문 시 절반', '항목: 도수치료, 1회: 8만 원, 비고: 초진만'])
+    rows(DOSU, ['항목: 도수치료, 1회: 8만 원, 비고: 예약 필수', '항목: 도수치료, 1회: 8만 원, 비고: 3회부터 10% 할인', '항목: 도수치료, 1회: 8만 원, 10회 패키지: 72만 원, 비고: 예약 필수'])
+    rows('충격파 7번 얼마', ['항목: 충격파, 1회: 7만 원, 비고: 5회 묶음은 따로 문의'])
+  })
+
+  it('AC-16701.3 ⓗ: 낱말 맞춤 — 줄 이름에 묻지 않은 말이 있다', () => {
+    rows(DOSU, ['항목: 도수치료(초진), 1회: 10만 원', '항목: 도수치료 초진, 1회: 10만 원', '항목: 도수치료 5회 이상, 1회: 7만 원'])
+    rows(DOSU, ['항목: 도수치료, 대상: 65세 이상, 1회: 8만 원', '항목: 도수치료, 구분: 초진, 1회: 8만 원', '구분: 초진, 항목: 도수치료, 1회: 8만 원'])
+    nulls(['관절 연골주사 2번 얼마', '영양수액 3번 얼마'])
+  })
+
+  it('AC-16701.3 ⓗ: 낱말 맞춤 — 줄 이름에 글자 · 숫자 · 빈칸 · 둥근 괄호가 아닌 기호가 있다', () => {
+    rows(DOSU, ['항목: 도수치료[초진], 1회: 8만 원', '항목: 도수치료★, 1회: 8만 원', '항목: 도수치료 *, 1회: 8만 원', '항목: 도수치료 30분/60분, 1회: 8만 원', '항목: 도수치료㉮, 1회: 8만 원'])
+    rows('증식주사 4번 얼마', ['항목: 증식주사:직원가, 1회: 3만 원', '항목: 증식주사【야간】, 1회: 8만 원', '항목: 증식주사_2회차부터, 1회: 4만 원'])
+    rows('충격파 3번 얼마', ['항목: 체외충격파_토요일, 1회: 9만 원'])
+  })
+
+  it('AC-16701.3 ⓗ: 낱말 맞춤 — 질문에 줄 이름 · 꼭지 제목에 없는 말이 있다', () => {
+    nulls(['도수 60분 3번 예약 얼마', '도수 60분 3번 미리 얼마', '우리 둘 도수 60분 3번 얼마', '도수 60분 3번이면 전부 얼마야', '도수 60분 3번 더 받으면 얼마', '도수 60분 3번 늦으 얼마', '어깨 충격파 3번 얼마'])
+  })
+
+  it('AC-16701.3 ⓗ: 낱말 맞춤 — 값 말 뒤에 목록 밖의 말이 있거나 값 말이 다른 낱말의 앞머리거나 물은 말이 없다', () => {
+    nulls(['도수 60분 3번 얼마 더', '도수 60분 3번 얼마 싸', '도수 60분 3번 얼마 인당', '도수 60분 3번 얼마 무료', '도수 60분 3번 비용 청구'])
+    nulls(['도수 60분 3번 얼마까지', '도수 60분 3번 얼마부터', '도수 60분 3번 가격대', '도수 60분 3번 가격인상', '도수 60분 3번 값어치'])
+    nulls(['가격 3번', '가격 도수 60분 3번', '도수 60분 3번 얼마나 해요'])
+  })
+
+  it('AC-16701.3 ⓕ: 항목 질문의 조건 · 일이 그 줄과 어긋나거나 적혀 있지 않다', () => {
+    nulls(['토요일에 도수 60분 3번 얼마', '어린이 도수 60분 3번 얼마', '진단서 재발급 3장 얼마', '도수 30분 3번 얼마'])
+  })
+
+  it('AC-16701.3 ⓖ: 개수가 1이거나 틀림없이 셈할 수 있는 정수 범위를 넘는다', () => {
+    nulls(['도수 60분 1번이면 얼마', '증식주사 9007199254740993번 얼마'])
+  })
+})
+
+describe('AC-16701.1 · 16701.3 움직임 말 빼기 · 짧은 계산 질문 (plainCount · shortAsk)', () => {
+  it('AC-16701.1: 움직임 말은 일곱 낱말뿐이다', () => {
+    expect([...TAKES]).toEqual(['받으면', '맞으면', '하면', '사면', '떼면', '뽑으면', '끊으면'])
+  })
+
+  it('AC-16701.1: 개수 말과 값 말 바로 앞의 움직임 말 하나를 뺀다', () => {
+    expect(plainCount('도수 40분 5번 받으면 얼마')).toBe('도수 40분 얼마')
+    expect(plainCount('콜라겐 주사 두 번 맞으면 얼마에요')).toBe('콜라겐 주사 얼마에요')
+    expect(plainCount('무릎 보조기 2개 사면 얼마')).toBe('무릎 보조기 얼마')
+    expect(plainCount(C02)).toBe('도수 60분 얼마야')
+  })
+
+  it('AC-16701.3 ⓐ: 값 말 앞이 아닌 움직임 말과 안 · 못 · 덜 뒤의 움직임 말은 빼지 않는다', () => {
+    expect(plainCount('도수 60분 3번 하면 며칠 걸려')).toBe('도수 60분 하면 며칠 걸려')
+    expect(plainCount('도수 60분 3번 안 받으면 얼마')).toBe('도수 60분 안 받으면 얼마')
+    expect(plainCount('도수 60분 3번 못 받으면 얼마')).toBe('도수 60분 못 받으면 얼마')
+  })
+
+  it('AC-16701.3 ⓐ: 짧은 계산 질문이면 항목 질문을, 아니면 null을 준다', () => {
+    expect(shortAsk(C02, BOOK)).toBe('도수 60분 얼마야')
+    expect(shortAsk('무릎 보조기 2개 사면 얼마', BOOK)).toBe('무릎 보조기 얼마')
+    expect(shortAsk('도수 60분 12번이면 얼마', BOOK)).toBe('도수 60분 얼마')
+    // 가격 답이 없어요 · 되묻기 · 개수 없음
+    expect(shortAsk('조퇴 3번 하면 얼마예요', BOOK)).toBeNull()
+    // 줄이 둘인 항목(40분 · 60분)은 짧은 계산 질문이지만 directCalc가 셈하지 않는다(ⓑ)
+    expect(shortAsk('도수 3번이면 얼마야', BOOK)).toBe('도수 얼마야')
+    expect(shortAsk('도수 60분 얼마', BOOK)).toBeNull()
+    expect(shortAsk('도수 60분 3번 늦으면 얼마', BOOK)).toBeNull()
+    expect(shortAsk('둘이 도수 60분 3번 받으면 얼마', BOOK)).toBeNull()
+  })
+})
+
+describe('AC-16706 범위 · 어림 값과 단위 표의 숫자로는 셈하지 않는다 (checkParts)', () => {
+  const told = (body: string, amount: number, question = DOSU) => check(question, body, [{ count: countIn(question)!.n, amount }], [sec('비급여 안내', body, 'r')])
+
+  it('AC-16706.1: 근거에 범위로만 적힌 금액의 나눔은 쓰지 않는다', () => {
+    for (const body of ['도수치료는 8~10만 원이다.', '도수치료는 8–10만 원이다.', '도수치료는 8—10만 원이다.', '도수치료는 8〜10만 원이다.', '도수치료는 8～10만 원이다.', '항목: 도수치료, 1회: 8~10만 원'])
+      expect(told(body, 100000), body).toBeNull()
+    for (const body of ['도수치료는 8만 원~10만 원이다.', '도수치료는 8만원-10만원이다.', '도수치료는 80,000원~100,000원이다.', '도수치료는 8만 원에서 10만 원이다.']) {
+      expect(told(body, 80000), body).toBeNull()
+      expect(told(body, 100000), body).toBeNull()
+    }
+  })
+
+  it('AC-16706.1: 근거에 어림으로만 적힌 금액의 나눔은 쓰지 않는다', () => {
+    for (const body of ['도수치료는 8만 원부터 받는다.', '도수치료는 약 8만 원이다.', '도수치료는 8만 원 내외다.', '도수치료는 8만 원대다.', '도수치료는 8만 원선이다.', '도수치료는 8만 원 미만이다.'])
+      expect(told(body, 80000), body).toBeNull()
+    for (const body of ['도수치료는 최대 8만 원이다.', '도수치료는 8만 원 이상이다.', '도수치료는 8만 원 + 재료비다.', '도수치료는 ~8만 원이다.', '도수치료는 평균 8만 원이다.', '항목: 도수치료, 1회: 약 8만 원', '항목: 도수치료, 1회: 8만 원부터'])
+      expect(told(body, 80000), body).toBeNull()
+  })
+
+  it('AC-16706.1: 그 금액이 표시 없이 적힌 자리가 근거에 하나라도 있으면 지금처럼 쓴다', () => {
+    expect(told('도수치료는 8만 원이다.', 80000)?.parts).toEqual([{ count: 3, amount: 80000, shown: '8만 원' }])
+    expect(told('도수치료는 10만 원이다. 10만 원 이상은 할부가 된다.', 100000)?.parts.map((p) => p.amount)).toEqual([100000])
+    // 표시 없이 적힌 자리가 다른 항목의 문장이면 1차 검사 ④가 거른다
+    expect(told('도수치료는 8~10만 원이다. 충격파는 10만 원이다.', 100000)).toBeNull()
+    // 1차 시험지의 나눔(장마다 100원 · 5장까지 1천 원)
+    expect(check(C01, PAPER_LINE, C01_PARTS)).not.toBeNull()
+    expect(check(C03, COPY_LINE, C03_PARTS)).not.toBeNull()
+    expect(check(C02, ROW60, [{ count: 3, amount: 120000 }])).not.toBeNull()
+  })
+
+  it('AC-16706.2: 표 줄의 금액은 가격 코드가 그 줄에서 읽은 값에 있어야 한다(단위를 따로 적은 표의 1,500)', () => {
+    const row = '항목: 줄기세포 주사, 1회: 1,500, 3회 묶음: 4,000'
+    const unit = [sec('비급여 가격표', `(단위: 천원)\n${row}`, 'u')]
+    expect(checkParts({ line: row, parts: [{ count: 2, amount: 1500 }] }, unit, '줄기세포 주사 2번 얼마', TODAY)).toBeNull()
+    // 단위를 따로 적지 않은 표의 같은 모양은 1차 그대로 지난다
+    const plain = '항목: 줄기세포 주사, 1회: 1,500원, 3회 묶음: 4,000원'
+    expect(checkParts({ line: plain, parts: [{ count: 2, amount: 1500 }] }, [sec('비급여 가격표', plain, 'p')], '줄기세포 주사 2번 얼마', TODAY)?.parts.map((p) => p.amount)).toEqual([1500])
+  })
 })
