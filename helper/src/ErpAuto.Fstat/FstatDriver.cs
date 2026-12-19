@@ -34,13 +34,13 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
 
     public FstatCheck Check()
     {
-        var process = FindProcess();
-        if (process == null) return new FstatCheck("none", null, false);
-        var version = VersionOf(process);
-        var main = _uia.FromHandle(process.MainWindowHandle);
-        var bar = ById(main, "toolBar1", TimeSpan.Zero);
-        if (bar == null) return new FstatCheck("login", version, false);
-        return new FstatCheck("running", version, Fingerprint(main, bar));
+        var f = Locate();
+        if (f.Why == "process") return new FstatCheck("none", null, false, f.Why);
+        var version = f.Process == null ? null : VersionOf(f.Process);
+        if (f.Why == "window") return new FstatCheck("none", version, false, f.Why);
+        if (f.Why == "toolbar" || f.Main == null || f.Bar == null) return new FstatCheck("login", version, false, "toolbar");
+        var why = Fingerprint(f.Main, f.Bar);
+        return new FstatCheck("running", version, why == null, why);
     }
 
     public string Export(int report, string date, string folder, CancellationToken cancel)
@@ -55,13 +55,27 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             Press(Menu(main, r.Menu));
             Thread.Sleep(300);
             s.Step("tree");
-            var item = Retry(s, () => main.FindAllDescendants(cf => cf.ByControlType(ControlType.TreeItem))
-                .FirstOrDefault(e => string.Equals(e.Name, r.Tree, StringComparison.Ordinal)));
-            if (item == null || !item.Patterns.SelectionItem.IsSupported) throw new FstatException(FstatCodes.Screen);
-            Run(() => item.Patterns.SelectionItem.Pattern.Select());
-            Thread.Sleep(300);
+            var before = ById(main, r.Form, TimeSpan.Zero)?.Properties.NativeWindowHandle.ValueOrDefault ?? IntPtr.Zero;
+            AutomationElement? form = null;
+            // 나무 항목 고르기가 화면이 막 바뀐 참이면 안 먹을 때가 있어 한 번 더 고른다(같은 항목을 다시 고르는 것뿐)
+            for (var attempt = 0; attempt < 2 && form == null; attempt++)
+            {
+                var item = Retry(s, () => main.FindAllDescendants(cf => cf.ByControlType(ControlType.TreeItem))
+                    .FirstOrDefault(e => string.Equals(Norm(e.Name), r.Tree, StringComparison.Ordinal)));
+                if (item == null || !item.Patterns.SelectionItem.IsSupported) throw new FstatException(FstatCodes.Screen);
+                // 같은 종류 창(frmTwoGrid)끼리 바뀔 때 앞 창을 잡지 않게: 항목이 이미 골라져 있지 않았으면 새 창(다른 손잡이)을 기다린다
+                var wasSelected = item.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault;
+                Run(() => item.Patterns.SelectionItem.Pattern.Select());
+                Thread.Sleep(300);
+                form = Retry(s, () =>
+                {
+                    var f = ById(main, r.Form, TimeSpan.Zero);
+                    if (f == null) return null;
+                    return !wasSelected && before != IntPtr.Zero && f.Properties.NativeWindowHandle.ValueOrDefault == before ? null : f;
+                });
+            }
             s.Step("form");
-            var form = Retry(s, () => ById(main, r.Form, TimeSpan.Zero)) ?? throw new FstatException(FstatCodes.Screen);
+            if (form == null) throw new FstatException(FstatCodes.Screen);
             s.Step("conditions");
             Conditions(main, day);
             s.Step("search");
@@ -107,15 +121,16 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         {
             return body();
         }
-        catch (FstatException)
+        catch (FstatException e)
         {
+            e.Step ??= s.LastStep;
             s.Abort();
             throw;
         }
         catch (Exception e) when (e is not ArgumentException)
         {
             s.Abort();
-            throw new FstatException(FstatCodes.Screen);
+            throw new FstatException(FstatCodes.Screen) { Step = s.LastStep };
         }
     }
 
@@ -126,18 +141,21 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return date;
     }
 
-    private bool Fingerprint(AutomationElement main, AutomationElement bar)
+    /// <summary>화면 지문: 맞으면 null, 아니면 까닭(tree · menus)</summary>
+    private static string? Fingerprint(AutomationElement main, AutomationElement bar)
     {
-        if (ById(main, "trView", TimeSpan.Zero) == null) return false;
-        var names = bar.FindAllChildren().Select(e => e.Name).ToArray();
-        return FstatNames.Menus.All(m => names.Contains(m));
+        if (ById(main, "trView", AttachWait) == null) return "tree";
+        var names = bar.FindAllChildren().Select(e => Norm(e.Name)).ToArray();
+        return FstatNames.Menus.All(m => names.Contains(m)) ? null : "menus";
     }
+
+    private static string Norm(string? name) => FstatNames.Norm(name);
 
     private static AutomationElement Menu(AutomationElement main, string name)
     {
         FstatNames.CheckMenu(name);
         var bar = ById(main, "toolBar1", FindWait) ?? throw new FstatException(FstatCodes.Screen);
-        return bar.FindAllChildren().FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.Ordinal))
+        return bar.FindAllChildren().FirstOrDefault(e => string.Equals(Norm(e.Name), name, StringComparison.Ordinal))
             ?? throw new FstatException(FstatCodes.Screen);
     }
 
@@ -238,7 +256,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var last = _o.LastInputTick();
         if (last != 0 && unchecked((int)(last - baseline)) > 0) throw new FstatException(FstatCodes.Save);
         s.Step("save-press");
-        Press(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
+        PressPosted(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
         var until = DateTime.UtcNow + _o.SaveWait;
         long size = -1;
         var stableSince = DateTime.MaxValue;
@@ -334,7 +352,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         Run(() => element.Patterns.Invoke.Pattern.Invoke());
     }
 
-    /// <summary>모달 창을 여는 엑셀 단추: UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
+    /// <summary>모달 창을 열거나 닫는 단추(엑셀 · 사유 창 확인 · 저장 · 덮어쓰기 아니요): UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
     private static void PressPosted(AutomationElement? element)
     {
         if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
@@ -350,12 +368,50 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         catch (AggregateException) { throw new FstatException(FstatCodes.Screen); }
     }
 
-    private Process? FindProcess()
+    private static readonly TimeSpan AttachWait = TimeSpan.FromSeconds(3);
+
+    private sealed class Found
     {
-        var session = Process.GetCurrentProcess().SessionId;
-        return Process.GetProcessesByName(_o.ProcessName)
-            .Where(p => p.SessionId == session)
-            .FirstOrDefault(p => { p.Refresh(); return p.MainWindowHandle != IntPtr.Zero; });
+        public Process? Process;
+        public IntPtr Hwnd;
+        public AutomationElement? Main;
+        public AutomationElement? Bar;
+        /// <summary>못 붙은 까닭: process · window · toolbar (붙었으면 null)</summary>
+        public string? Why;
+    }
+
+    /// <summary>FStat 프로세스(켜진 콘솔 세션 먼저 · 내 세션 · 나머지)에서 toolBar1을 품은 맨 위 창을 찾는다.
+    /// MainWindowHandle은 잠깐 뜬 창(frmSearch 등)일 수 있어 맨 위 창을 다 본다</summary>
+    private Found Locate()
+    {
+        var console = (int)Native.WTSGetActiveConsoleSessionId();
+        var own = Process.GetCurrentProcess().SessionId;
+        var processes = Process.GetProcessesByName(_o.ProcessName)
+            .OrderBy(p => p.SessionId == console ? 0 : p.SessionId == own ? 1 : 2)
+            .ToArray();
+        if (processes.Length == 0) return new Found { Why = "process" };
+        var anyWindow = false;
+        foreach (var wait in new[] { TimeSpan.Zero, AttachWait })
+        {
+            foreach (var p in processes)
+            {
+                p.Refresh();
+                var windows = Native.TopWindows(p.Id);
+                if (p.MainWindowHandle != IntPtr.Zero && !windows.Contains(p.MainWindowHandle)) windows.Add(p.MainWindowHandle);
+                anyWindow |= windows.Count > 0;
+                foreach (var hwnd in windows)
+                {
+                    try
+                    {
+                        var main = _uia.FromHandle(hwnd);
+                        var bar = ById(main, "toolBar1", wait);
+                        if (bar != null) return new Found { Process = p, Hwnd = hwnd, Main = main, Bar = bar };
+                    }
+                    catch (Exception e) when (e is not InvalidOperationException) { }
+                }
+            }
+        }
+        return new Found { Process = processes[0], Why = anyWindow ? "toolbar" : "window" };
     }
 
     private static string? VersionOf(Process process)
@@ -387,20 +443,30 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             _deadline = DateTime.UtcNow + d._o.ReportLimit;
         }
 
+        /// <summary>마지막으로 들어간 단계 이름(실패 알림용, 정해 둔 낱말)</summary>
+        public string LastStep { get; private set; } = "attach";
+
         public AutomationElement Attach()
         {
             CheckCancel();
-            var process = _d.FindProcess() ?? throw new FstatException(FstatCodes.Login);
-            _pid = process.Id;
-            MainHwnd = process.MainWindowHandle;
-            var main = _d._uia.FromHandle(MainHwnd);
-            var bar = ById(main, "toolBar1", TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Login);
-            if (!_d.Fingerprint(main, bar)) throw new FstatException(FstatCodes.Screen);
-            return main;
+            var f = _d.Locate();
+            if (f.Why != null || f.Process == null || f.Main == null || f.Bar == null)
+                throw new FstatException(FstatCodes.Login) { Step = "attach-" + (f.Why ?? "toolbar") };
+            _pid = f.Process.Id;
+            MainHwnd = f.Hwnd;
+            var why = Fingerprint(f.Main, f.Bar);
+            if (why != null) throw new FstatException(FstatCodes.Screen) { Step = "attach-" + why };
+            if (Native.IsIconic(MainHwnd))
+            {
+                Native.ShowWindow(MainHwnd, Native.SW_RESTORE); // 최소화돼 있으면 한 번만 되살린다
+                Thread.Sleep(500);
+            }
+            return f.Main;
         }
 
         public void Step(string name)
         {
+            LastStep = name;
             CheckStop();
             _d._o.Stepped?.Invoke(name);
         }
@@ -444,7 +510,9 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         {
             var no = confirm.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
                 .FirstOrDefault(b => (b.Name ?? "").StartsWith(FstatNames.OverwriteNo, StringComparison.Ordinal));
-            if (no != null && no.Patterns.Invoke.IsSupported) Run(() => no.Patterns.Invoke.Pattern.Invoke());
+            if (no == null) return;
+            if (no.Properties.NativeWindowHandle.ValueOrDefault != IntPtr.Zero) PressPosted(no);
+            else if (no.Patterns.Invoke.IsSupported) Run(() => no.Patterns.Invoke.Pattern.Invoke());
         }
 
         private AutomationElement? Privacy(IntPtr hwnd)
@@ -485,7 +553,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 PressCancel(privacy, FstatNames.PrivacyCancel);
                 throw new FstatException(FstatCodes.Window);
             }
-            Run(() => ok.Patterns.Invoke.Pattern.Invoke());
+            PressPosted(ok); // 확인 뒤 저장 창(모달)이 그 단추 처리 안에서 열리므로 Invoke가 막힌다
         }
 
         public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(IsSearchWindow);

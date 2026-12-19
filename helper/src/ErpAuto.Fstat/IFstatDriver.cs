@@ -24,12 +24,16 @@ public interface IFstatDriver
 
 public sealed class FstatCheck
 {
-    public FstatCheck(string fstat, string? version, bool screen)
+    public FstatCheck(string fstat, string? version, bool screen, string? why = null)
     {
         Fstat = fstat;
         Version = version;
         Screen = screen;
+        Why = why;
     }
+
+    /// <summary>안 된 까닭(정해 둔 낱말): process · window · toolbar · tree · menus. 맞으면 null</summary>
+    public string? Why { get; }
 
     /// <summary>running · login · none</summary>
     public string Fstat { get; }
@@ -53,6 +57,9 @@ public sealed class FstatException : Exception
 {
     public FstatException(string code) : base(code) { Code = code; }
     public string Code { get; }
+    /// <summary>멈춘 단계(정해 둔 낱말: attach · attach-process · attach-window · attach-toolbar · attach-tree · attach-menus ·
+    /// menu · tree · form · conditions · search · excel · save-name · save-press · click). 글 · 값 없음</summary>
+    public string? Step { get; internal set; }
 }
 
 public sealed class FstatOptions

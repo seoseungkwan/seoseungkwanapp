@@ -73,6 +73,14 @@ public static class FstatNames
 
     public static readonly IReadOnlyList<string> Menus = FstatReports.All.Select(r => r.Menu).Distinct().ToArray();
 
+    /// <summary>이름 견주기 전 다듬기: '&amp;' 빼고, 끝의 단축키 '(X)' · '(&amp;X)' 빼고, 앞뒤 빈칸 뺌</summary>
+    public static string Norm(string? name)
+    {
+        var t = (name ?? "").Replace("&", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s*\([A-Za-z0-9]\)\s*$", "");
+        return t.Trim();
+    }
+
     public static void Check(string id)
     {
         if (!Allowed.Contains(id)) throw new InvalidOperationException("부르지 않는 이름");

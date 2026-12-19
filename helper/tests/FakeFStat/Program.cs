@@ -26,6 +26,8 @@ public sealed class FakeOptions
     public string? Files;
     /// <summary>위쪽 표 엑셀 단추에도 개인정보 사유 창을 띄움(진짜에는 없음 — 멈춤 시험용)</summary>
     public bool PrivacyUpper;
+    /// <summary>메뉴 단추 글 끝에 단축키(예 '인원통계(&amp;P)')</summary>
+    public bool MenuKeys;
 
     public static FakeOptions Parse(string[] args)
     {
@@ -46,6 +48,7 @@ public sealed class FakeOptions
                 case "--upper": o.Upper = value.Split('|'); break;
                 case "--files": o.Files = value; break;
                 case "--privacy-upper": o.PrivacyUpper = true; break;
+                case "--menu-keys": o.MenuKeys = true; break;
             }
         }
         return o;
@@ -113,11 +116,12 @@ internal sealed class MainForm : Form
         }
         var bar = new ToolBar { Name = "toolBar1", Appearance = ToolBarAppearance.Flat, ShowToolTips = false };
         foreach (var t in new[] { "인원통계", "진료통계", "수입통계", "청구통계", "경영통계", "적정성평가", "사용자", "환경설정", "종료" })
-            bar.Buttons.Add(new ToolBarButton(t));
+            bar.Buttons.Add(new ToolBarButton(Program.Options.MenuKeys ? t + "(&P)" : t));
         bar.ButtonClick += (_, e) =>
         {
-            Program.Log("press:toolBar1:" + e.Button.Text);
-            if (Trees.TryGetValue(e.Button.Text, out var items)) FillTree(e.Button.Text, items);
+            var text = e.Button.Text.Replace("(&P)", "");
+            Program.Log("press:toolBar1:" + text);
+            if (Trees.TryGetValue(text, out var items)) FillTree(text, items);
         };
         _tree.AfterSelect += (_, e) =>
         {

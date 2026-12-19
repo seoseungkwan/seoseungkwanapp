@@ -38,6 +38,7 @@ public class FstatDriverTests
         using var fake = new FakeFstatProcess();
         using var driver = new FstatDriver(Quiet());
         var check = driver.Check();
+        Assert.Null(check.Why);
         Assert.Equal("running", check.Fstat);
         Assert.Equal("6.0.0.9", check.Version);
         Assert.True(check.Screen);
@@ -50,12 +51,18 @@ public class FstatDriverTests
         using (var driver = new FstatDriver(Quiet()))
         {
             Assert.Equal("none", driver.Check().Fstat);
-            Assert.Equal(FstatCodes.Login, Fails(() => driver.Export(1, Day, Path.GetTempPath(), CancellationToken.None)).Code);
+            Assert.Equal("process", driver.Check().Why);
+            var none = Fails(() => driver.Export(1, Day, Path.GetTempPath(), CancellationToken.None));
+            Assert.Equal(FstatCodes.Login, none.Code);
+            Assert.Equal("attach-process", none.Step);
         }
         using var fake = new FakeFstatProcess("--login");
         using var d2 = new FstatDriver(Quiet());
         Assert.Equal("login", d2.Check().Fstat);
-        Assert.Equal(FstatCodes.Login, Fails(() => d2.Export(1, Day, fake.Out, CancellationToken.None)).Code);
+        Assert.Equal("toolbar", d2.Check().Why);
+        var login = Fails(() => d2.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.Login, login.Code);
+        Assert.Equal("attach-toolbar", login.Step);
         Assert.Empty(fake.Presses());
         Assert.DoesNotContain(fake.Lines(), l => l.StartsWith("text:", StringComparison.Ordinal));
     }
@@ -66,7 +73,10 @@ public class FstatDriverTests
         using var fake = new FakeFstatProcess("--screen=old");
         using var driver = new FstatDriver(Quiet());
         Assert.False(driver.Check().Screen);
-        Assert.Equal(FstatCodes.Screen, Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None)).Code);
+        Assert.Equal("tree", driver.Check().Why);
+        var screen = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.Screen, screen.Code);
+        Assert.Equal("attach-tree", screen.Step);
         Assert.Empty(fake.Presses());
     }
 
@@ -95,6 +105,16 @@ public class FstatDriverTests
         // 차례: 메뉴 → 나무 → 검색 → 엑셀 → 저장
         var first = fake.Lines().Where(l => l.StartsWith("press:") || l.StartsWith("tree:") || l.StartsWith("save:")).Take(5).ToArray();
         Assert.Equal(new[] { "press:toolBar1:수입통계", "tree:일일수입통계", "press:btnSearch", "press:btnExcel1", "save:1" }, first.Select(l => l.Split('|')[0]).ToArray());
+    }
+
+    [Fact(DisplayName = "AC-17011.4 메뉴 단추 글에 단축키 '(&P)'가 붙어도 같은 단추로 보고 받는다")]
+    public void AC_17011_4_menu_accelerators()
+    {
+        using var fake = new FakeFstatProcess("--menu-keys");
+        using var driver = new FstatDriver(Quiet());
+        Assert.True(driver.Check().Screen);
+        var file = driver.Export(1, Day, fake.Out, CancellationToken.None);
+        Assert.Contains("report=일일수입통계\n", Read(file));
     }
 
     [Fact(DisplayName = "AC-17011.5 정해 둔 이름만 누른다(환경설정 · 종료 · 다른 단추 없음)")]
@@ -161,7 +181,9 @@ public class FstatDriverTests
     {
         using var fake = new FakeFstatProcess("--date-max=2026-01-31");
         using var driver = new FstatDriver(Quiet());
-        Assert.Equal(FstatCodes.DateSet, Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None)).Code);
+        var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.DateSet, e.Code);
+        Assert.Equal("conditions", e.Step);
         Assert.DoesNotContain("press:btnSearch", fake.Presses());
     }
 

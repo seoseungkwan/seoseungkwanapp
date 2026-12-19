@@ -47,6 +47,10 @@ public class ReportTableTests
         foreach (var bad in new[] { "btnPrint1", "btnOut1", "btnExcel", "환경설정", "종료", "FGridTwo" })
             Assert.Throws<InvalidOperationException>(() => FstatNames.Check(bad));
         FstatNames.Check("btnSearch");
+        Assert.Equal("인원통계", FstatNames.Norm("인원통계(&P)"));
+        Assert.Equal("검색", FstatNames.Norm(" 검색(S) "));
+        Assert.Equal("수입통계", FstatNames.Norm("&수입통계"));
+        Assert.Equal("일별수입통계", FstatNames.Norm("일별수입통계"));
         Assert.Equal("ERP 마감일지 집계(자동, 읽은 뒤 바로 지움)", FstatNames.PrivacyReason);
     }
 

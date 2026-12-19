@@ -66,6 +66,10 @@ internal static class Native
     public struct INPUT { public uint type; public MOUSEINPUT mi; }
 
     public const uint BM_CLICK = 0x00F5;
+    public const int SW_RESTORE = 9;
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
     public const uint WM_COMMAND = 0x0111;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
