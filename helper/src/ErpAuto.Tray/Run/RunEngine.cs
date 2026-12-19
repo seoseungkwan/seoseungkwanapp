@@ -361,11 +361,12 @@ public sealed class RunEngine
                     {
                         if (f.Code != null)
                         {
-                            // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2)
+                            // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2).
+                            // 기록에는 일꾼이 실은 단계 번호 그대로(AC-17011.14, 예 E-AUTO-UIS-SCREEN-COND-DATE. IsScreen이라 정한 번호뿐)
                             if ((f.Report == 5 || f.Report == 6) && AutoErrors.IsScreen(f.Code))
                             {
                                 blank++;
-                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = AutoErrors.UisScreen, How = job.How });
+                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How });
                                 continue;
                             }
                             code ??= f.Code;
@@ -382,12 +383,11 @@ public sealed class RunEngine
                             code ??= AutoErrors.UisFormat;
                         }
                     }
+                    // 그날 기간별처방통계(보고서 2)를 읽었으면 다른 보고서가 못 해 그날이 못 함이어도 코드 줄은 둔다
+                    // (코드 · 이름 · 총투여량뿐, AC-17015.2. 의원 PC 13:26 보고서 5에서 멈춰 코드 고르기가 비었음)
+                    PutCodes(job.Day, list, today);
                     if (code != null) outcome = DayOutcome.Fail(code);
-                    else
-                    {
-                        reads = list;
-                        PutCodes(job.Day, list, today);
-                    }
+                    else reads = list;
                 }
             }
 

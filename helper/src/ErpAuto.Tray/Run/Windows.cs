@@ -148,7 +148,7 @@ internal sealed class Win32Awake : IAwake
 }
 
 /// <summary>일꾼 관 붙기 · 예약 작업 부르기</summary>
-internal static class AgentPipes
+public static class AgentPipes
 {
     public static string Name()
     {
@@ -157,9 +157,16 @@ internal static class AgentPipes
         return $"seoseungkwan-erpauto-agent-{me.User?.Value}-{self.SessionId}";
     }
 
-    public static AgentPipe? Connect()
+    public static AgentPipe? Connect() => Connect(Name());
+
+    /// <summary>
+    /// 이름의 관에 붙는다(트레이는 Name(), 시험은 저만의 이름). 못 붙으면 null.
+    /// 비동기로 연다(AC-17016.2): 동기 손잡이는 I/O를 하나씩 해서, 읽는 스레드가 일꾼 답을 기다리는 동안 cancel 쓰기가 그 뒤에 줄 서고
+    /// 끊기(Dispose)도 걸린 읽기를 풀지 못한다
+    /// </summary>
+    public static AgentPipe? Connect(string name)
     {
-        var client = new NamedPipeClientStream(".", Name(), PipeDirection.InOut, PipeOptions.None);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {
             client.Connect(1000);
