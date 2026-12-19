@@ -78,7 +78,7 @@ internal sealed class FakeErp : IErpPort
     public TimeSpan? LastWait;
     public int Drops;
     public bool? Tab;
-    public string? OpenError;
+    public string? OpenError = null;
 
     public string? Open(string jobJson, FillOptions options)
     {
