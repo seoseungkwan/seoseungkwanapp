@@ -39,18 +39,50 @@ public sealed class RunEngine
 
     private sealed class DayJob
     {
-        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads)
+        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads, int k = 0, int n = 0)
         {
             Day = day;
             How = how;
             From = from;
             Reads = reads;
+            K = k;
+            N = n;
         }
 
         public string Day { get; }
         public RunHow How { get; }
         public RetryFrom From { get; }
         public List<ErpUisRead>? Reads { get; }
+        /// <summary>기간 채우기의 몇째 날 · 날 수(그 밖은 0)</summary>
+        public int K { get; }
+        public int N { get; }
+    }
+
+    /// <summary>도는 기간 채우기(REQ-17023). 알릴 때는 RangeView로 새로 만든다</summary>
+    private sealed class RangeRun
+    {
+        public string Start = "";
+        public string End = "";
+        public int K;
+        public int N;
+        public int Filled;
+        public int Skipped;
+        public readonly List<RangeFail> Failed = new();
+        public readonly List<string> NotRun = new();
+        public bool Finished;
+
+        public RangeView View() => new()
+        {
+            Start = Start,
+            End = End,
+            K = K,
+            N = N,
+            Filled = Filled,
+            Skipped = Skipped,
+            Failed = Failed.Select(f => new RangeFail { Day = f.Day, Code = f.Code }).ToArray(),
+            NotRun = NotRun.ToArray(),
+            Finished = Finished,
+        };
     }
 
     private readonly RunParts p;
@@ -69,7 +101,12 @@ public sealed class RunEngine
     private FailView? failView;
     private string? waitDay;
     private DateTimeOffset? waitSince;
+    private RangeRun? range;
     private int runNo;
+    /// <summary>회차가 도는 중(그동안 시간표 · 다른 채우기는 시작하지 않음, AC-17023.3)</summary>
+    private volatile bool busy;
+    /// <summary>잠들지 않게 쥔 겹 수(기간 채우기는 기간 끝까지 한 번, AC-17023.3)</summary>
+    private int awakeDepth;
     private volatile bool stopAsked;
     /// <summary>엑셀 받기 중(일꾼 export가 도는 중)</summary>
     private volatile bool exporting;
@@ -84,6 +121,17 @@ public sealed class RunEngine
     }
 
     public event Action<TrayState>? Changed;
+
+    /// <summary>회차가 도는 중</summary>
+    public bool Busy => busy;
+
+    /// <summary>회차를 시작하는 명령(도는 중에는 받지 않음 — 화면도 단추를 끈다)</summary>
+    public static bool StartsRun(UiCommandKind kind) => kind switch
+    {
+        UiCommandKind.FillNow or UiCommandKind.FillRange or UiCommandKind.RetryRange or UiCommandKind.StartNow
+            or UiCommandKind.RetryNow or UiCommandKind.RetryDay or UiCommandKind.RefreshCodes => true,
+        _ => false,
+    };
 
     /// <summary>다시 할 날과 그 때</summary>
     public IReadOnlyDictionary<string, DateTimeOffset> RetryAt => pending.ToDictionary(k => k.Key, v => v.Value.At, StringComparer.Ordinal);
@@ -111,6 +159,8 @@ public sealed class RunEngine
     /// <summary>1분마다 · 깸 · 시계 바뀜에 부른다</summary>
     public void Tick()
     {
+        // 기간 채우기 등이 도는 중이면 시간표는 그 회차가 끝난 뒤 다음 Tick에 쉬는지 본다(AC-17023.3)
+        if (busy) return;
         var now = p.Clock.Now;
         var today = Ymd.Today(now);
         var s = p.Store.ReadSettings();
@@ -232,16 +282,86 @@ public sealed class RunEngine
     private void RunDays(IReadOnlyList<DayJob> jobs, bool byPerson, int waited)
     {
         stopAsked = false;
+        busy = true;
+        range = null;
         var start = p.Clock.Now;
         runNo++;
-        foreach (var job in jobs)
+        try
         {
-            if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
-            // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
-            if (!RunDay(job, byPerson, waited)) break;
+            foreach (var job in jobs)
+            {
+                if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
+                // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
+                if (!RunDay(job, byPerson, waited)) break;
+            }
         }
-        stopAsked = false;
+        finally
+        {
+            busy = false;
+            stopAsked = false;
+        }
         Publish();
+    }
+
+    /// <summary>
+    /// [기간 채우기](AC-17023.3 ~ 17023.5): 옛날 날부터 하루씩 [지금 채우기]와 같은 한 날을 한 회차로 돈다. 40분 한도 없음 · 다시 하기 없음.
+    /// 못 한 날은 기록하고 다음 날로, 같은 까닭 번호로 두 날 잇달아 못 하거나 [멈추기]면 남은 날은 '안 한 날'(기록 · 상태 줄 없음)
+    /// </summary>
+    private void RunRange(IReadOnlyList<string> days)
+    {
+        if (days.Count == 0) return;
+        stopAsked = false;
+        busy = true;
+        runNo++;
+        var r = new RangeRun { Start = days[0], End = days[days.Count - 1], N = days.Count };
+        range = r;
+        AwakeOn();
+        try
+        {
+            string? lastCode = null;
+            for (var i = 0; i < days.Count; i++)
+            {
+                if (stopAsked)
+                {
+                    r.NotRun.AddRange(days.Skip(i));
+                    break;
+                }
+                r.K = i + 1;
+                var failedBefore = r.Failed.Count;
+                RunDay(new DayJob(days[i], RunHow.Range, RetryFrom.Export, null, i + 1, days.Count), byPerson: true, 0);
+                if (r.Failed.Count > failedBefore)
+                {
+                    var code = r.Failed[r.Failed.Count - 1].Code;
+                    if (code == lastCode)
+                    {
+                        r.NotRun.AddRange(days.Skip(i + 1));
+                        break;
+                    }
+                    lastCode = code;
+                }
+                else lastCode = null;
+            }
+        }
+        finally
+        {
+            AwakeOff();
+            busy = false;
+            stopAsked = false;
+        }
+        r.Finished = true;
+        runView = null;
+        phase = TrayPhase.RangeDone;
+        Publish();
+    }
+
+    private void AwakeOn()
+    {
+        if (awakeDepth++ == 0) p.Awake.Hold();
+    }
+
+    private void AwakeOff()
+    {
+        if (awakeDepth > 0 && --awakeDepth == 0) p.Awake.Release();
     }
 
     // ---- 날 하나 ----
@@ -300,7 +420,7 @@ public sealed class RunEngine
         var files = 0;
         var blank = 0;
         var paused = false;
-        p.Awake.Hold();
+        AwakeOn();
         try
         {
             if (reads == null)
@@ -366,7 +486,7 @@ public sealed class RunEngine
                             if ((f.Report == 5 || f.Report == 6) && AutoErrors.IsScreen(f.Code))
                             {
                                 blank++;
-                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How });
+                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How, RangeK = job.K, RangeN = job.N });
                                 continue;
                             }
                             code ??= f.Code;
@@ -425,7 +545,7 @@ public sealed class RunEngine
         }
         finally
         {
-            p.Awake.Release();
+            AwakeOff();
         }
         if (paused)
         {
@@ -436,7 +556,7 @@ public sealed class RunEngine
             waitDay = Ymd.Today(now);
             waitSince = now;
             waitView = new WaitView { Day = job.Day, Since = now };
-            Log(new LogLine { At = now, Run = runNo, Step = LogStep.Wait, Day = job.Day, Status = "-", Ms = (long)(now - t0).TotalMilliseconds, How = job.How });
+            Log(new LogLine { At = now, Run = runNo, Step = LogStep.Wait, Day = job.Day, Status = "-", Ms = (long)(now - t0).TotalMilliseconds, How = job.How, RangeK = job.K, RangeN = job.N });
             Publish();
             return false;
         }
@@ -458,6 +578,46 @@ public sealed class RunEngine
         pending.Remove(job.Day);
         if (o.Held) Hold(job.Day, today);
 
+        if (job.How == RunHow.Range && range != null)
+        {
+            // 기간 채우기: 날마다 알림을 바꾸지 않고 센다(끝 알림은 RunRange가). 다시 하기 없음 — 오늘 다시 시도하지 않을 날로
+            if (o.Status == DayStatus.Done || o.Status == DayStatus.Zero) range.Filled++;
+            else if (o.Status == DayStatus.Skipped) range.Skipped++;
+            else if (o.Status == DayStatus.Stopped) range.NotRun.Add(job.Day);
+            else
+            {
+                range.Failed.Add(new RangeFail { Day = job.Day, Code = o.Code ?? AutoErrors.Agent });
+                spent.Add(job.Day);
+            }
+        }
+        else
+        {
+            Finish(job, o, reads, blank, tries, now, good);
+        }
+
+        Log(new LogLine
+        {
+            At = now,
+            Run = runNo,
+            Step = LogStep.Done,
+            Day = job.Day,
+            Status = o.Code ?? o.Status.ToString().ToLowerInvariant(),
+            Files = files,
+            Cells = o.Cells,
+            NotPut = o.Missed,
+            Blank = blank,
+            WaitedMinutes = waited,
+            Ms = (long)(now - t0).TotalMilliseconds,
+            Try = tries,
+            How = job.How,
+            RangeK = job.K,
+            RangeN = job.N,
+        });
+    }
+
+    /// <summary>한 날 회차(기간 채우기 밖)의 알림 · 다시 하기</summary>
+    private void Finish(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int blank, int tries, DateTimeOffset now, bool good)
+    {
         runView = null;
         if (good)
         {
@@ -478,23 +638,6 @@ public sealed class RunEngine
             phase = TrayPhase.Failed;
             failView = new FailView { Day = job.Day, Code = code, RetryAt = plan.At, Left = plan.Left, Final = !plan.Retry };
         }
-
-        Log(new LogLine
-        {
-            At = now,
-            Run = runNo,
-            Step = LogStep.Done,
-            Day = job.Day,
-            Status = o.Code ?? o.Status.ToString().ToLowerInvariant(),
-            Files = files,
-            Cells = o.Cells,
-            NotPut = o.Missed,
-            Blank = blank,
-            WaitedMinutes = waited,
-            Ms = (long)(now - t0).TotalMilliseconds,
-            Try = tries,
-            How = job.How,
-        });
     }
 
     private void Log(LogLine line)
@@ -516,8 +659,14 @@ public sealed class RunEngine
 
     // ---- 화면 명령 ----
 
+    /// <summary>[지금 채우기]로 고를 수 있는 날: 오늘부터 62일 전까지(AC-17014.3)</summary>
+    private static bool Pickable(string? day, string today) =>
+        Ymd.IsValid(day) && Ymd.Compare(day!, today) <= 0 && Ymd.Compare(day!, Ymd.AddDays(today, -RangeRule.BackDays)) >= 0;
+
     public void Handle(UiCommand c)
     {
+        // 도는 중에는 다른 채우기 · 코드 받기를 시작하지 않는다(화면도 단추를 끔, AC-17023.3)
+        if (busy && StartsRun(c.Kind)) return;
         var now = p.Clock.Now;
         var today = Ymd.Today(now);
         var s = p.Store.ReadSettings();
@@ -546,8 +695,32 @@ public sealed class RunEngine
                 pending.Clear();
                 break;
             case UiCommandKind.FillNow:
-                RunDays(new[] { new DayJob(ScheduleRules.TargetDay(s.Auto, today), RunHow.Now, RetryFrom.Export, null) }, byPerson: true, 0);
-                return;
+                {
+                    // 고른 날(없거나 고를 수 없는 날이면 오늘 채울 날)
+                    var day = Pickable(c.Day, today) ? c.Day! : ScheduleRules.TargetDay(s.Auto, today);
+                    RunDays(new[] { new DayJob(day, RunHow.Now, RetryFrom.Export, null) }, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.FillRange:
+                if (RangeRule.IsValid(c.Day, c.End, today))
+                {
+                    RunRange(RangeRule.Days(c.Day!, c.End!));
+                    return;
+                }
+                break;
+            case UiCommandKind.RetryRange:
+                {
+                    // [못 한 날 다시]: 그 날들만 옛날부터(없으면 지난 기간의 못 한 날 · 안 한 날)
+                    var days = (c.Days ?? range?.View().RetryDays ?? Array.Empty<string>())
+                        .Where(d => Pickable(d, today)).Distinct(StringComparer.Ordinal).OrderBy(d => d, StringComparer.Ordinal)
+                        .Take(RangeRule.MaxDays).ToList();
+                    if (days.Count > 0)
+                    {
+                        RunRange(days);
+                        return;
+                    }
+                    break;
+                }
             case UiCommandKind.StartNow:
                 {
                     var jobs = ScheduleRules.DaysToFill(s, st, now).Where(d => !Held().Contains(d))
@@ -654,6 +827,7 @@ public sealed class RunEngine
             Wait = waitView,
             Done = doneView,
             Fail = failView,
+            Range = range?.View(),
             Log = p.Store.Log,
             Codes = codes,
             CodesAt = codesAt,

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Core.Contracts;
 
@@ -29,9 +30,23 @@ public sealed class LogLine
     public long Ms { get; set; }
     public int Try { get; set; }
     public RunHow How { get; set; }
+    /// <summary>[기간 채우기]의 몇째 날(How = Range일 때만, 1 ≤ k ≤ n ≤ 31). 기록 칸 `range:{k}/{n}` — 기간의 시작 · 끝은 두지 않는다(AC-17023.6)</summary>
+    public int RangeK { get; set; }
+    /// <summary>[기간 채우기]의 날 수</summary>
+    public int RangeN { get; set; }
 
     private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:sszzz";
     private static readonly Regex Steps = new("^(wait|export|plan|fill|done)$", RegexOptions.CultureInvariant);
+    private static readonly Regex RangeHow = new("^range:([1-9][0-9]?)/([1-9][0-9]?)$", RegexOptions.CultureInvariant);
+
+    private static bool RangeOk(int k, int n) => n >= 1 && n <= RangeRule.MaxDays && k >= 1 && k <= n;
+
+    private string HowField(CultureInfo c)
+    {
+        if (How != RunHow.Range) return StateFile.Name(How);
+        if (!RangeOk(RangeK, RangeN)) throw new ArgumentException("기간 칸은 1 ≤ k ≤ n ≤ 31");
+        return "range:" + RangeK.ToString(c) + "/" + RangeN.ToString(c);
+    }
 
     public static bool IsStatus(string? text) =>
         text == "-" || StateFile.StatusOf(text) != null || AutoErrors.IsKnown(text);
@@ -60,7 +75,7 @@ public sealed class LogLine
             Count(WaitedMinutes).ToString(c),
             (Ms < 0 ? 0 : Ms).ToString(c),
             Count(Try).ToString(c),
-            StateFile.Name(How));
+            HowField(c));
     }
 
     /// <summary>한 줄을 다시 읽는다. 모양이 아니면 null(기록 탭은 그 줄을 건너뜀)</summary>
@@ -73,8 +88,22 @@ public sealed class LogLine
         if (!Steps.IsMatch(f[2])) return null;
         if (f[3] != "-" && !Ymd.IsValid(f[3])) return null;
         if (!IsStatus(f[5])) return null;
-        var how = StateFile.HowOf(f[13]);
-        if (how == null) return null;
+        int rangeK = 0, rangeN = 0;
+        var range = RangeHow.Match(f[13]);
+        RunHow? how;
+        if (range.Success)
+        {
+            rangeK = int.Parse(range.Groups[1].Value, NumberStyles.None, c);
+            rangeN = int.Parse(range.Groups[2].Value, NumberStyles.None, c);
+            if (!RangeOk(rangeK, rangeN)) return null;
+            how = RunHow.Range;
+        }
+        else
+        {
+            how = StateFile.HowOf(f[13]);
+            // 기록의 기간 줄은 늘 `range:{k}/{n}`(상태 파일만 `range`)
+            if (how == null || how == RunHow.Range) return null;
+        }
         foreach (var i in new[] { 1, 4, 6, 7, 8, 9, 10, 12 })
         {
             if (!int.TryParse(f[i], NumberStyles.None, c, out _)) return null;
@@ -98,6 +127,8 @@ public sealed class LogLine
             Ms = ms,
             Try = N(12),
             How = how.Value,
+            RangeK = rangeK,
+            RangeN = rangeN,
         };
     }
 

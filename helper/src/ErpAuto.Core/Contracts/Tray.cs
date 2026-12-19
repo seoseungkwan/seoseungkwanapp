@@ -9,7 +9,8 @@ public enum UisLink { Unknown, Ok, NotRunning, NotLoggedIn }
 
 public enum ErpLink { Unknown, LoggedIn, LoginNeeded }
 
-public enum TrayPhase { Idle, Waiting, Running, Done, Failed }
+/// <summary>RangeDone = [기간 채우기]가 끝남(알림 '기간 끝', 저절로 닫히지 않음)</summary>
+public enum TrayPhase { Idle, Waiting, Running, Done, Failed, RangeDone }
 
 public enum RunStep { Export, Plan, Fill }
 
@@ -57,6 +58,38 @@ public sealed class FailView
     public bool Final { get; set; }
 }
 
+/// <summary>기간 채우기의 못 한 날 하나(날 · 까닭 번호)</summary>
+public sealed class RangeFail
+{
+    public string Day { get; set; } = "";
+    public string Code { get; set; } = AutoErrors.Agent;
+}
+
+/// <summary>
+/// 기간 채우기(REQ-17023, 알림 '기간 채우는 중' · '기간 끝'). 날짜 · 수 · 까닭 번호만. 돌리기가 알릴 때마다 새로 만든다(화면이 읽는 동안 바뀌지 않게)
+/// </summary>
+public sealed class RangeView
+{
+    /// <summary>첫 날 · 끝 날(yyyy-MM-dd)</summary>
+    public string Start { get; set; } = "";
+    public string End { get; set; } = "";
+    /// <summary>지금 몇째 날(1부터) · 날 수</summary>
+    public int K { get; set; }
+    public int N { get; set; }
+    /// <summary>채운 날(진료 0건인 날 포함)</summary>
+    public int Filled { get; set; }
+    /// <summary>ERP에서 확정돼 건너뛴 날</summary>
+    public int Skipped { get; set; }
+    public IReadOnlyList<RangeFail> Failed { get; set; } = Array.Empty<RangeFail>();
+    /// <summary>안 한 날([멈추기]로 멈춘 날 · 두 날 잇달아 못 해 하지 않은 날)</summary>
+    public IReadOnlyList<string> NotRun { get; set; } = Array.Empty<string>();
+    public bool Finished { get; set; }
+
+    /// <summary>[못 한 날 다시]로 다시 할 날: 못 한 날 + 안 한 날(옛날부터)</summary>
+    public IReadOnlyList<string> RetryDays =>
+        Failed.Select(f => f.Day).Concat(NotRun).Distinct(StringComparer.Ordinal).OrderBy(d => d, StringComparer.Ordinal).ToArray();
+}
+
 /// <summary>
 /// 트레이 화면이 그리는 것 전부(TASK-6 ITrayView는 이것만 받아 그린다). 숫자 값 · 이름은 없고 칸 수 · 상태 · 번호만 있다
 /// </summary>
@@ -80,6 +113,8 @@ public sealed class TrayState
     public WaitView? Wait { get; set; }
     public DoneView? Done { get; set; }
     public FailView? Fail { get; set; }
+    /// <summary>기간 채우기 중이거나 끝난 뒤(다른 회차가 시작하면 null)</summary>
+    public RangeView? Range { get; set; }
     public IReadOnlyList<LogLine> Log { get; set; } = Array.Empty<LogLine>();
     public IReadOnlyList<CodeRow> Codes { get; set; } = Array.Empty<CodeRow>();
     /// <summary>코드 목록 받은 날(yyyy-MM-dd)</summary>
@@ -102,6 +137,10 @@ public enum UiCommandKind
     ImportSettings,
     ExportSettings,
     Exit,
+    /// <summary>[기간 채우기 시작]: Day ~ End(REQ-17023)</summary>
+    FillRange,
+    /// <summary>[못 한 날 다시]: Days(없으면 지난 기간의 못 한 날 · 안 한 날)</summary>
+    RetryRange,
 }
 
 /// <summary>화면이 내는 것(TASK-6 → TASK-7)</summary>
@@ -110,8 +149,12 @@ public sealed class UiCommand
     public UiCommandKind Kind { get; set; }
     /// <summary>SaveSettings</summary>
     public ErpAutoSettings? Settings { get; set; }
-    /// <summary>RetryDay: yyyy-MM-dd</summary>
+    /// <summary>RetryDay · FillNow · FillRange(시작): yyyy-MM-dd</summary>
     public string? Day { get; set; }
+    /// <summary>FillRange: 끝 날 yyyy-MM-dd</summary>
+    public string? End { get; set; }
+    /// <summary>RetryRange: 다시 할 날들</summary>
+    public IReadOnlyList<string>? Days { get; set; }
     /// <summary>ImportSettings · ExportSettings: 사람이 고른 파일(트레이 안에서만 씀)</summary>
     public string? File { get; set; }
 

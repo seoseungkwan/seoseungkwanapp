@@ -70,6 +70,75 @@ public class ShotTests
         });
     }
 
+    /// <summary>기간 채우기 시안(range.html) 넷: range · rangerun · rangedone · rangelog</summary>
+    [Fact]
+    public void AC_17023_1_기간_채우기_화면_사진_넷()
+    {
+        var dir = Environment.GetEnvironmentVariable("ERP_AUTO_SHOTS");
+        if (string.IsNullOrEmpty(dir)) return;
+        Directory.CreateDirectory(dir);
+        TrayUiTests.Sta(() =>
+        {
+            using (var f = new SettingsForm { Clock = () => TrayUiTests.At })
+            {
+                var st = TrayUiTests.Sample();
+                st.Log = RangeLog();
+                f.Render(st);
+                f.Show();
+                f.PickRange(true);
+                Save(f, dir!, "r1-range");
+                f.SelectTab(3);
+                Save(f, dir!, "r4-rangelog");
+                f.Hide();
+            }
+            var fails = new[]
+            {
+                new RangeFail { Day = "2026-12-05", Code = "E-AUTO-UIS-SCREEN-COND-DATE" },
+                new RangeFail { Day = "2026-12-07", Code = AutoErrors.ErpTodayOnly },
+            };
+            var states = new (string Name, Action<TrayState> Set)[]
+            {
+                ("r2-rangerun", s =>
+                {
+                    s.Phase = TrayPhase.Running;
+                    s.Run = new RunView { Day = "2026-12-06", ReportsDone = 3, ByPerson = true, How = RunHow.Range };
+                    s.Range = new RangeView { Start = "2026-12-01", End = "2026-12-18", K = 6, N = 18, Filled = 4, Failed = new[] { fails[0] } };
+                }),
+                ("r3-rangedone", s =>
+                {
+                    s.Phase = TrayPhase.RangeDone;
+                    s.Range = new RangeView { Start = "2026-12-01", End = "2026-12-18", K = 18, N = 18, Filled = 16, Failed = fails, Finished = true };
+                }),
+            };
+            foreach (var (name, set) in states)
+            {
+                using var t = new ToastForm();
+                var st = TrayUiTests.Sample();
+                set(st);
+                t.Render(st);
+                t.Show();
+                Save(t, dir!, name);
+                t.Hide();
+            }
+        });
+    }
+
+    private static LogLine[] RangeLog()
+    {
+        var at = new DateTimeOffset(2026, 12, 19, 15, 2, 0, TimeSpan.FromHours(9));
+        LogLine L(string day, int k, int minutes, string status, int cells = 46, int notPut = 3) =>
+            new() { Run = 8, Day = day, At = at.AddMinutes(minutes), Step = LogStep.Done, Status = status, How = RunHow.Range, RangeK = k, RangeN = 18, Try = 1, Cells = cells, Files = 6, NotPut = notPut };
+        return new[]
+        {
+            L("2026-12-01", 1, 0, "done"),
+            L("2026-12-05", 5, 17, "E-AUTO-UIS-SCREEN-COND-DATE", cells: 0),
+            L("2026-12-07", 7, 25, AutoErrors.ErpTodayOnly, cells: 0),
+            L("2026-12-16", 16, 62, "done", cells: 45, notPut: 4),
+            L("2026-12-17", 17, 66, "done"),
+            L("2026-12-18", 18, 70, "done"),
+        };
+    }
+
     private static LogLine[] ShotLog()
     {
         var at = TrayUiTests.At;

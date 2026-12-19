@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Tray.Ui;
 
@@ -101,6 +102,16 @@ public sealed class SettingsForm : Form
     private readonly CheckBox missed = new() { Text = Texts.MissedText, AutoSize = true };
     private readonly ComboBox nowDay = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     private readonly Button fillNow = Look.Button(Texts.FillNow, true);
+    // 기간 채우기(AC-17023.1 · 17023.2): 고른 것은 설정에 두지 않는다
+    private readonly RadioButton oneDay = new() { Text = Texts.OneDay, AutoSize = true, Checked = true };
+    private readonly RadioButton manyDays = new() { Text = Texts.RangeWord, AutoSize = true, Margin = new Padding(14, 3, 0, 0) };
+    private readonly ComboBox rangeFrom = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+    private readonly ComboBox rangeTo = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+    private readonly Label rangeInfo = Look.Text("", Look.Muted);
+    private readonly Button rangeGo = Look.Button(Texts.RangeGo, true);
+    private readonly FlowLayoutPanel dayPanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+    private readonly FlowLayoutPanel rangePanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+    private readonly Button refresh = Look.Button(Texts.RefreshCodes);
 
     private readonly Label codesTop = Look.Text("", null, Look.Bold);
     private readonly Label codesAt = Look.Text("", Look.Muted);
@@ -120,6 +131,15 @@ public sealed class SettingsForm : Form
     public bool Dirty { get; private set; }
     public IReadOnlyList<string> TabNames => tabs.TabPages.Cast<TabPage>().Select(p => p.Text).ToArray();
     public bool FillNowEnabled => fillNow.Enabled;
+    /// <summary>오늘(시험이 바꿔 넣음)</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+    public bool RangeOn => manyDays.Checked;
+    public string? RangeStart => Picked(rangeFrom);
+    public string? RangeEnd => Picked(rangeTo);
+    public string RangeInfo => rangeInfo.Text;
+    public Color RangeInfoColor => rangeInfo.ForeColor;
+    public bool RangeStartEnabled => rangeGo.Enabled;
+    public bool RefreshEnabled => refresh.Enabled;
 
     public SettingsForm()
     {
@@ -174,6 +194,11 @@ public sealed class SettingsForm : Form
         missed.CheckedChanged += (_, _) => Changed(() => edit.Auto.Missed = missed.Checked);
         on.Click += (_, _) => ToggleOn();
         fillNow.Click += (_, _) => ClickFillNow();
+        manyDays.CheckedChanged += (_, _) => ShowMode();
+        rangeFrom.SelectedIndexChanged += (_, _) => UpdateRange();
+        rangeTo.SelectedIndexChanged += (_, _) => UpdateRange();
+        rangeGo.Click += (_, _) => ClickRangeStart();
+        refresh.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.RefreshCodes));
         retryDay.Click += (_, _) =>
         {
             if (log.SelectedItems.Count == 1 && log.SelectedItems[0].Tag is string day) Emit(new UiCommand { Kind = UiCommandKind.RetryDay, Day = day });
@@ -209,15 +234,26 @@ public sealed class SettingsForm : Form
                 Look.Row(Look.Lab(Texts.WhichLabel), same, prev),
                 Look.Row(Look.Lab(Texts.MissedLabel), missed),
                 help),
-            Look.Group(Texts.NowGroup,
-                Look.Row(Look.Lab(Texts.DateLabel), nowDay, fillNow),
-                Look.Text(Texts.NowHelp, Look.Muted, Look.Small)));
+            Look.Group(Texts.NowGroup, NowRows()));
+    }
+
+    /// <summary>'지금 채우기' 묶음: 맨 위 `채울 날`(하루 · 기간), 하루면 날짜 · [지금 채우기], 기간이면 시작 ~ 끝 · [기간 채우기 시작](시안 range.html)</summary>
+    private Control[] NowRows()
+    {
+        dayPanel.Controls.Add(Look.Row(Look.Lab(Texts.DateLabel), nowDay, fillNow));
+        dayPanel.Controls.Add(Look.Text(Texts.NowHelp, Look.Muted, Look.Small));
+        var help = Look.Text(Texts.RangeHelp1 + "\n" + Texts.RangeHelp2 + "\n" + Texts.RangeHelp3, Look.Muted, Look.Small);
+        // 위 '저절로 채우기' 묶음 너비 안에서 줄을 바꾼다(창 900 너비에 가로 막대가 생기지 않게)
+        help.MaximumSize = new Size(700, 0);
+        rangePanel.Controls.Add(Look.Row(Look.Lab(Texts.RangeWord), rangeFrom, Look.Text(Texts.RangeTilde), rangeTo, rangeInfo));
+        rangePanel.Controls.Add(Look.Row(Look.Lab(""), rangeGo));
+        rangePanel.Controls.Add(help);
+        rangePanel.Visible = false;
+        return new Control[] { Look.Row(Look.Lab(Texts.WhichLabel), oneDay, manyDays), dayPanel, rangePanel };
     }
 
     private Control CodesTab()
     {
-        var refresh = Look.Button(Texts.RefreshCodes);
-        refresh.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.RefreshCodes));
         return Column(Look.Row(codesTop, codesAt, refresh, Look.Text(Texts.CodesHelp, Look.Muted, Look.Small)), codesBody);
     }
 
@@ -278,14 +314,21 @@ public sealed class SettingsForm : Form
             needFirst.Text = s.CanTurnOn ? "" : Texts.NeedFirstNow;
             ShowSettings(edit);
 
-            var today = Ymd.Today(DateTimeOffset.UtcNow);
+            var today = Ymd.Today(Clock());
             if (nowDay.Items.Count == 0 || (string)nowDay.Items[0] != DayItem(today))
             {
                 nowDay.Items.Clear();
                 for (var i = 0; i <= Texts.NowMaxBack; i++) nowDay.Items.Add(DayItem(Ymd.AddDays(today, -i)));
                 nowDay.SelectedIndex = 0;
             }
-            fillNow.Enabled = s.Phase != TrayPhase.Running;
+            // 창을 다시 열면(숨긴 창에 그림) 하루 · 처음 기간으로(AC-17023.1)
+            if (!Visible || rangeFrom.Items.Count == 0 || (string)rangeFrom.Items[0] != DayItem(today)) ResetRange(today);
+            if (!Visible) oneDay.Checked = true;
+            var running = s.Phase == TrayPhase.Running;
+            fillNow.Enabled = !running;
+            refresh.Enabled = !running;
+            UpdateRange();
+            ShowMode();
 
             codesTop.Text = Texts.CodesTop(s.Codes.Count);
             codesAt.Text = Texts.CodesAt(s.CodesAt);
@@ -320,6 +363,71 @@ public sealed class SettingsForm : Form
     }
 
     private static string DayItem(string ymd) => $"{ymd} ({Texts.Weekdays[Ymd.Weekday(ymd) - 1]})";
+
+    private static string? Picked(ComboBox box) => box.SelectedItem is string item && item.Length >= 10 ? item.Substring(0, 10) : null;
+
+    private static void Pick(ComboBox box, string ymd)
+    {
+        var i = box.Items.IndexOf(DayItem(ymd));
+        if (i < 0)
+        {
+            box.Items.Add(DayItem(ymd));
+            i = box.Items.Count - 1;
+        }
+        box.SelectedIndex = i;
+    }
+
+    /// <summary>오늘부터 62일 전까지, 처음 값은 이달(어제가 든 달) 1일 ~ 어제(AC-17023.2)</summary>
+    private void ResetRange(string today)
+    {
+        foreach (var box in new[] { rangeFrom, rangeTo })
+        {
+            box.Items.Clear();
+            for (var i = 0; i <= RangeRule.BackDays; i++) box.Items.Add(DayItem(Ymd.AddDays(today, -i)));
+        }
+        var end = RangeRule.DefaultEnd(today);
+        Pick(rangeTo, end);
+        Pick(rangeFrom, RangeRule.DefaultStart(end));
+    }
+
+    private void UpdateRange()
+    {
+        var today = Ymd.Today(Clock());
+        var a = Picked(rangeFrom);
+        var b = Picked(rangeTo);
+        var ok = RangeRule.IsValid(a, b, today);
+        rangeInfo.Text = ok ? Texts.RangeInfo(RangeRule.Count(a!, b!)) : Texts.RangeBad;
+        rangeInfo.ForeColor = ok ? Look.Muted : Look.Negative;
+        rangeGo.Enabled = ok && state.Phase != TrayPhase.Running;
+    }
+
+    private void ShowMode()
+    {
+        dayPanel.Visible = !manyDays.Checked;
+        rangePanel.Visible = manyDays.Checked;
+    }
+
+    /// <summary>`채울 날` 하루(false) · 기간(true)</summary>
+    public void PickRange(bool on)
+    {
+        if (on) manyDays.Checked = true;
+        else oneDay.Checked = true;
+        ShowMode();
+    }
+
+    /// <summary>기간의 시작 · 끝을 고른다(목록에 없으면 더해서)</summary>
+    public void PickRange(string start, string end)
+    {
+        Pick(rangeFrom, start);
+        Pick(rangeTo, end);
+        UpdateRange();
+    }
+
+    public void ClickRangeStart()
+    {
+        if (!rangeGo.Enabled || RangeStart is not string start || RangeEnd is not string end) return;
+        Emit(new UiCommand { Kind = UiCommandKind.FillRange, Day = start, End = end });
+    }
 
     private static ErpAutoSettings Copy(ErpAutoSettings s) => SettingsFile.Parse(SettingsFile.ToJson(s)) ?? ErpAutoSettings.Defaults();
 
@@ -591,6 +699,7 @@ public sealed class ToastForm : Form
     public IReadOnlyList<string> Buttons => buttonTexts;
     public bool AutoClose => closeTimer.Enabled;
     public bool NoActivate => ShowWithoutActivation;
+    public Color DotColor => dot.ForeColor;
 
     public ToastForm()
     {
@@ -641,11 +750,14 @@ public sealed class ToastForm : Form
         body.Controls.Add(l);
     }
 
-    private void AddButton(string text, UiCommandKind kind, bool primary)
+    private void AddButton(string text, UiCommandKind kind, bool primary) => AddButton(text, UiCommand.Of(kind), primary);
+
+    private void AddButton(string text, UiCommand command, bool primary)
     {
-        var b = Look.Button(text, primary); b.Tag = kind;
+        var b = Look.Button(text, primary);
+        b.Tag = command;
         b.Height = 26;
-        b.Click += (_, _) => Command?.Invoke(UiCommand.Of(kind));
+        b.Click += (_, _) => Command?.Invoke(command);
         buttons.Controls.Add(b);
         buttonTexts.Insert(0, text);
     }
@@ -653,7 +765,10 @@ public sealed class ToastForm : Form
     /// <summary>단추를 누른 것처럼(시험 · 키보드 없는 길)</summary>
     public void Press(string text)
     {
-        foreach (var b in buttons.Controls.OfType<Button>().Where(b => b.Text == text && b.Tag is UiCommandKind)) Command?.Invoke(UiCommand.Of((UiCommandKind)b.Tag));
+        foreach (var b in buttons.Controls.OfType<Button>().Where(b => b.Text == text))
+        {
+            if (b.Tag is UiCommand c) Command?.Invoke(c);
+        }
     }
 
     public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
@@ -678,12 +793,16 @@ public sealed class ToastForm : Form
                 AddButton(Texts.StartNow, UiCommandKind.StartNow, true);
                 AddButton(Texts.SkipToday, UiCommandKind.SkipToday, false);
                 break;
+            case TrayPhase.Running when s.Run != null && s.Run.How == RunHow.Range && s.Range != null:
+                RangeRun(s.Run, s.Range);
+                break;
+            case TrayPhase.RangeDone when s.Range != null:
+                RangeDone(s.Range);
+                break;
             case TrayPhase.Running when s.Run != null:
                 dot.ForeColor = Look.Accent;
                 head.Text = Texts.RunHead(s.Run.Day);
-                Step(1, s.Run.Step == RunStep.Export, s.Run.Step > RunStep.Export, Texts.ExportStep(s.Run), s.Run.Step == RunStep.Export ? Texts.ReportName(s.Run.ReportsDone) : "");
-                Step(2, s.Run.Step == RunStep.Plan, s.Run.Step > RunStep.Plan, Texts.PlanStep, "");
-                Step(3, s.Run.Step == RunStep.Fill, false, Texts.FillStep, "");
+                Steps(s.Run);
                 body.Controls.Add(new ProgressBar { Width = 372, Height = 6, Value = Math.Max(0, Math.Min(100, Texts.Progress(s.Run))), Margin = new Padding(0, 8, 0, 4) });
                 Body = Texts.RunHelp(s.Run);
                 Line(Body, Look.Muted, Look.Small);
@@ -721,6 +840,51 @@ public sealed class ToastForm : Form
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 900);
         Location = new Point(area.Right - Width - 28, area.Bottom - Height - 28);
         return shown;
+    }
+
+    private void Steps(RunView run)
+    {
+        Step(1, run.Step == RunStep.Export, run.Step > RunStep.Export, Texts.ExportStep(run), run.Step == RunStep.Export ? Texts.ReportName(run.ReportsDone) : "");
+        Step(2, run.Step == RunStep.Plan, run.Step > RunStep.Plan, Texts.PlanStep, "");
+        Step(3, run.Step == RunStep.Fill, false, Texts.FillStep, "");
+    }
+
+    /// <summary>기간 채우는 중(AC-17023.4, 시안 rangerun): 채우는 중 꼴 + 첫 줄 `날 k/n · 날짜` · `채움 a · 못 함 b`</summary>
+    private void RangeRun(RunView run, RangeView r)
+    {
+        dot.ForeColor = Look.Accent;
+        head.Text = Texts.RangeRunHead(r);
+        body.Controls.Add(Look.Row(Look.Text(Texts.RangeDayLine(r, run.Day), null, Look.Bold), Look.Text(Texts.RangeCounts(r), Look.Muted)));
+        Steps(run);
+        body.Controls.Add(new ProgressBar { Width = 372, Height = 6, Value = Texts.RangeProgress(run, r), Margin = new Padding(0, 8, 0, 4) });
+        Body = Texts.RangeRunHelp(run, r);
+        Line(Body, Look.Muted, Look.Small);
+        AddButton(Texts.Stop, UiCommandKind.Stop, false);
+    }
+
+    /// <summary>기간 끝(AC-17023.5, 시안 rangedone). 저절로 닫히지 않는다</summary>
+    private void RangeDone(RangeView r)
+    {
+        var bad = r.Failed.Count > 0 || r.NotRun.Count > 0;
+        dot.ForeColor = bad ? Look.Warning : Look.Positive;
+        head.Text = Texts.RangeDoneHead(r);
+        var counts = Look.Row(Look.Text(Texts.RangeFilled(r.Filled), null, Look.Bold));
+        if (r.Skipped > 0) counts.Controls.AddRange(new Control[] { Look.Text("·", Look.Muted), Look.Text(Texts.RangeSkipped(r.Skipped)) });
+        if (r.Failed.Count > 0) counts.Controls.AddRange(new Control[] { Look.Text("·", Look.Muted), Look.Text(Texts.RangeFailed(r.Failed.Count), Look.Negative) });
+        body.Controls.Add(counts);
+        foreach (var f in r.Failed.Take(Texts.RangeFailLines))
+        {
+            var why = Look.Text(AutoErrors.Past(f.Code));
+            why.MaximumSize = new Size(280, 0);
+            body.Controls.Add(Look.Row(Look.Text(Texts.DayText(f.Day), Look.Negative), why));
+        }
+        if (r.Failed.Count > Texts.RangeFailLines) Line(Texts.RangeMore(r.Failed.Count - Texts.RangeFailLines), Look.Negative);
+        if (r.NotRun.Count > 0) Line(Texts.RangeNotRun(r.NotRun.Count));
+        Body = Texts.RangeEnd;
+        Line(Body);
+        AddButton(Texts.OpenErpShort, UiCommandKind.OpenErpWindow, true);
+        if (bad) AddButton(Texts.RetryRange, new UiCommand { Kind = UiCommandKind.RetryRange, Days = r.RetryDays }, false);
+        AddButton(Texts.ShowLog, UiCommandKind.Exit, false);
     }
 
     private void Step(int n, bool now, bool done, string text, string sub)
@@ -768,7 +932,9 @@ public sealed class TrayView : ITrayView
         toast.Command += c =>
         {
             if (c.Kind == UiCommandKind.Exit) return; // [기록 보기] 자리 — 설정 창을 연다
-            if (c.Kind == UiCommandKind.SkipToday || c.Kind == UiCommandKind.RetryNow) toast.Hide();
+            if (c.Kind == UiCommandKind.SkipToday || c.Kind == UiCommandKind.RetryNow || c.Kind == UiCommandKind.RetryRange) toast.Hide();
+            // 기간 끝 알림은 저절로 닫히지 않으니 [ERP 열기]를 누르면 닫는다
+            if (c.Kind == UiCommandKind.OpenErpWindow && shownPhase == TrayPhase.RangeDone) toast.Hide();
             Command?.Invoke(c);
         };
         toast.ShowLogAsked += () =>

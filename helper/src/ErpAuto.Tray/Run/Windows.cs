@@ -551,6 +551,8 @@ public sealed class TrayRun : ITrayRun
             System.Windows.Forms.Application.Exit();
             return;
         }
+        // 도는 중(기간 채우기 등)에 누른 채우기 · 코드 받기는 줄 세우지 않는다(끝난 뒤 저절로 돌지 않게, AC-17023.3)
+        if (engine != null && engine.Busy && RunEngine.StartsRun(command.Kind)) return;
         Post(e => e.Handle(command));
     }
 

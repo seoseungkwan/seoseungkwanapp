@@ -8,8 +8,8 @@ namespace ErpAuto.Core.Contracts;
 
 public enum DayStatus { Done, Zero, Skipped, Stopped, Failed, Partial }
 
-/// <summary>어떻게 돈 회차인가(기록 · 상태 `how`)</summary>
-public enum RunHow { Auto, Missed, Now, Retry }
+/// <summary>어떻게 돈 회차인가(기록 · 상태 `how`). Range = [기간 채우기](REQ-17023, 사람이 누른 회차 규칙)</summary>
+public enum RunHow { Auto, Missed, Now, Retry, Range }
 
 /// <summary>날 하나의 상태. 금액 · 인원 · 이름은 없다(AC-17009.5)</summary>
 public sealed class DayState
@@ -66,6 +66,7 @@ public static class StateFile
         RunHow.Missed => "missed",
         RunHow.Now => "now",
         RunHow.Retry => "retry",
+        RunHow.Range => "range",
         _ => "auto",
     };
 
@@ -75,6 +76,7 @@ public static class StateFile
         "missed" => RunHow.Missed,
         "now" => RunHow.Now,
         "retry" => RunHow.Retry,
+        "range" => RunHow.Range,
         _ => null,
     };
 

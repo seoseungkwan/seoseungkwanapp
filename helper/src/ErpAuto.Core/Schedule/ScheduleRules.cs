@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using ErpAuto.Core.Contracts;
 
@@ -63,8 +64,8 @@ public static class ScheduleRules
     }
 
     /// <summary>
-    /// 이번 회차에 채울 날(옛날부터, AC-17009.3): 놓친 날 켬이면 최근 7일 안 · autoOnSince부터 · 켜진 요일 · 끝나지 않은 날,
-    /// 그 뒤 오늘 채울 날(끝나지 않았으면)
+    /// 이번 회차에 채울 날(옛날부터, AC-17009.3): 놓친 날 켬이면 최근 7일 안 · autoOnSince부터 · 켜진 요일 · 끝나지 않은 날
+    /// (기간 채우기로 못 한 날은 빼고 — 사람이 누른 일이라 놓친 날이 되지 않음, AC-17023.3), 그 뒤 오늘 채울 날(끝나지 않았으면)
     /// </summary>
     public static IReadOnlyList<string> DaysToFill(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
     {
@@ -78,6 +79,7 @@ public static class ScheduleRules
                 if (Ymd.Compare(d, st.AutoOnSince) < 0) continue;
                 if (!s.Auto.Days.Contains(Ymd.Weekday(d))) continue;
                 if (Finished(st, d)) continue;
+                if (st.Days.TryGetValue(d, out var was) && was.How == RunHow.Range) continue;
                 list.Add(d);
             }
         }
@@ -114,6 +116,51 @@ public static class ScheduleRules
 
     /// <summary>40분 안이면 다음 날을 시작해도 된다(AC-17007.5)</summary>
     public static bool KeepGoing(DateTimeOffset runStart, DateTimeOffset now) => now - runStart < RunLimit;
+}
+
+/// <summary>
+/// [기간 채우기] 고르기 규칙(AC-17023.2): 오늘부터 62일 전까지 · 시작 ≤ 끝 · 31일까지. 걸릴 때는 하루 4분, 10분 미만이 아니면 10분 단위 반올림
+/// </summary>
+public static class RangeRule
+{
+    public const int MaxDays = 31;
+    /// <summary>[지금 채우기]와 같은 62일(AC-17014.3)</summary>
+    public const int BackDays = 62;
+    public const int MinutesPerDay = 4;
+
+    /// <summary>처음 끝 날 = 어제</summary>
+    public static string DefaultEnd(string today) => Ymd.AddDays(today, -1);
+
+    /// <summary>처음 시작 날 = 끝 날이 든 달의 1일</summary>
+    public static string DefaultStart(string end) => end.Substring(0, 8) + "01";
+
+    private static DateTime Date(string ymd) => DateTime.ParseExact(ymd, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>시작 ~ 끝 날 수(끝 포함). 시작이 끝 뒤면 0</summary>
+    public static int Count(string start, string end) => Ymd.Compare(start, end) > 0 ? 0 : (int)(Date(end) - Date(start)).TotalDays + 1;
+
+    public static bool IsValid(string? start, string? end, string today)
+    {
+        if (!Ymd.IsValid(start) || !Ymd.IsValid(end)) return false;
+        if (Ymd.Compare(end!, today) > 0 || Ymd.Compare(start!, Ymd.AddDays(today, -BackDays)) < 0) return false;
+        var n = Count(start!, end!);
+        return n >= 1 && n <= MaxDays;
+    }
+
+    /// <summary>시작부터 끝까지 옛날 날부터 하루씩</summary>
+    public static IReadOnlyList<string> Days(string start, string end)
+    {
+        var list = new List<string>();
+        for (var d = start; Ymd.Compare(d, end) <= 0 && list.Count <= MaxDays; d = Ymd.AddDays(d, 1)) list.Add(d);
+        return list;
+    }
+
+    /// <summary>걸릴 분: 하루 4분, 10분 미만이면 그대로, 아니면 10분 단위 반올림(18일 → 70)</summary>
+    public static int Minutes(int days)
+    {
+        var m = Math.Max(0, days) * MinutesPerDay;
+        return m < 10 ? m : (int)Math.Round(m / 10.0, MidpointRounding.AwayFromZero) * 10;
+    }
 }
 
 public enum IdleDecision { Start, Wait }
@@ -160,11 +207,11 @@ public static class RetryRule
         AutoErrors.ErpSave, AutoErrors.ErpBlocked, AutoErrors.ErpLogin, AutoErrors.ErpPage, AutoErrors.ErpStopped,
     };
 
-    /// <summary>tries = 이번 실패까지 그날 시도 수. [지금 채우기]는 다시 하지 않는다</summary>
+    /// <summary>tries = 이번 실패까지 그날 시도 수. [지금 채우기] · [기간 채우기]는 다시 하지 않는다</summary>
     public static RetryPlan After(string code, int tries, RunHow how, DateTimeOffset now)
     {
         var left = Math.Max(0, MaxTries - tries);
-        if (how == RunHow.Now || !AutoErrors.Retryable(code) || left == 0) return new RetryPlan(false, null, 0);
+        if (how == RunHow.Now || how == RunHow.Range || !AutoErrors.Retryable(code) || left == 0) return new RetryPlan(false, null, 0);
         return new RetryPlan(true, now + Wait, left);
     }
 

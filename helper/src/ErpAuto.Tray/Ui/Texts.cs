@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Tray.Ui;
 
@@ -122,6 +123,29 @@ public static class Texts
     public const string FillNow = "지금 채우기";
     public const string NowHelp = "ERP에 이미 적어 둔 날도 새 숫자로 덮어써요.";
     public const int NowMaxBack = 62;
+
+    // 기간 채우기(AC-17023.1 · 17023.2, 시안 range.html)
+    public const string OneDay = "하루";
+    public const string RangeWord = "기간";
+    public const string RangeTilde = "~";
+    public const string RangeGo = "기간 채우기 시작";
+    public const string RangeHelp1 = "오래된 날부터 하루씩 차례로 의사랑 엑셀을 받아 ERP에 채우고 저장해요. 하루에 3~5분쯤 걸리고, 그동안 의사랑 통계 화면이 저절로 움직여요.";
+    public const string RangeHelp2 = "한 번에 31일까지, 오늘까지만 고를 수 있어요. 하루가 못 되면 그날은 기록에 남기고 다음 날로 넘어가요. ERP에 이미 적어 둔 날도 새 숫자로 덮어써요.";
+    public const string RangeHelp3 = "오래 걸리니 PC를 안 쓰는 때(점심 · 진료 뒤)에 눌러 주세요.";
+    public const string RangeBad = "고를 수 없는 기간이에요 (31일까지 · 오늘까지 · 62일 전부터)";
+
+    /// <summary>걸릴 때: `약 {m}분` · `약 {h}시간` · `약 {h}시간 {m}분`(하루 4분, RangeRule.Minutes)</summary>
+    public static string RangeTime(int days)
+    {
+        var m = RangeRule.Minutes(days);
+        var h = m / 60;
+        var rest = m % 60;
+        if (h == 0) return $"약 {rest}분";
+        return rest == 0 ? $"약 {h}시간" : $"약 {h}시간 {rest}분";
+    }
+
+    /// <summary>`18일 · 약 1시간 10분`</summary>
+    public static string RangeInfo(int days) => $"{days}일 · {RangeTime(days)}";
 
     // 코드 설정 탭(AC-17015.1)
     public static string CodesTop(int count) => $"의사랑 코드 목록 {count}개";
@@ -269,14 +293,49 @@ public static class Texts
     public const string PlanStep = "마감 숫자 계산";
     public const string FillStep = "ERP에 채우기";
 
+    private const string StopInFill = "ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.";
+    private const string PersonHelp = "직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요.";
+
     public static string RunHelp(RunView run)
     {
-        if (run.StopAsked && run.Step == RunStep.Fill) return "ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.";
+        if (run.StopAsked && run.Step == RunStep.Fill) return StopInFill;
         var n = Math.Max(1, run.MinutesLeft);
         return run.ByPerson
-            ? $"직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 {n}분 남음."
+            ? $"{PersonHelp} 약 {n}분 남음."
             : $"마우스와 키보드를 만지지 마세요. 만지면 잠깐 멈췄다가 이어서 해요. 약 {n}분 남음.";
     }
+
+    // 기간 채우는 중 · 기간 끝 알림(AC-17023.4 · 17023.5, 시안 rangerun · rangedone)
+    private static string Span(RangeView r) => $"({Mmdd(r.Start)} ~ {Mmdd(r.End)})";
+    public static string RangeRunHead(RangeView r) => $"ERP 자동 마감 · 기간 채우는 중 {Span(r)}";
+    public static string RangeDayLine(RangeView r, string day) => $"날 {r.K}/{r.N} · {DayText(day)}";
+    public static string RangeCounts(RangeView r) => $"채움 {r.Filled} · 못 함 {r.Failed.Count}";
+
+    /// <summary>사람이 누른 회차 글(AC-17016.2), 남은 때는 남은 날(그날 포함) × 4분</summary>
+    public static string RangeRunHelp(RunView run, RangeView r)
+    {
+        if (run.StopAsked && run.Step == RunStep.Fill) return StopInFill;
+        return $"{PersonHelp} {RangeTime(Math.Max(1, r.N - r.K + 1))} 남음.";
+    }
+
+    /// <summary>진행 막대 0~100: 기간 전체(끝난 날 + 그날 진행)</summary>
+    public static int RangeProgress(RunView run, RangeView r)
+    {
+        if (r.N <= 0) return Progress(run);
+        var done = Math.Max(0, Math.Min(r.N, r.K) - 1) * 100 + Progress(run);
+        return Math.Max(0, Math.Min(100, (int)Math.Round(done / (double)r.N, MidpointRounding.AwayFromZero)));
+    }
+
+    public static string RangeDoneHead(RangeView r) => $"기간 채우기를 마쳤어요 {Span(r)}";
+    public static string RangeFilled(int n) => $"채움 {n}일";
+    public static string RangeSkipped(int n) => $"건너뜀 {n}일";
+    public static string RangeFailed(int n) => $"못 함 {n}일";
+    /// <summary>못 한 날 줄은 다섯까지, 넘으면 `외 {n}일`</summary>
+    public const int RangeFailLines = 5;
+    public static string RangeMore(int n) => $"외 {n}일";
+    public static string RangeNotRun(int n) => $"남은 {n}일은 하지 않았어요.";
+    public static string RangeEnd => $"받은 엑셀은 모두 지웠어요. 직접 넣을 칸은 날마다 {ManualNames.Count}개씩 남아요({ManualLine()}).";
+    public const string RetryRange = "못 한 날 다시";
 
     /// <summary>진행 막대 0~100(시안 3/6 = 38)</summary>
     public static int Progress(RunView run) => run.Step switch
@@ -320,20 +379,27 @@ public static class Texts
     public static readonly IReadOnlyList<string> LogHeads = new[] { "채운 날", "언제", "어떻게", "결과", "자세히" };
     public const string LogNote = "🔒 기록에는 날짜 · 결과 · 칸 수만 남아요. 받은 엑셀은 이 PC 안에서 읽은 뒤 바로 지우고, 밖으로 보내지 않아요.";
 
-    public static string DayText(string ymd) => $"{Ymd.MonthDay(ymd)} ({Weekdays[Ymd.Weekday(ymd) - 1]})";
+    /// <summary>`12/01`(두 자리 달 / 두 자리 날, 시안 range.html)</summary>
+    public static string Mmdd(string ymd) => ymd.Substring(5, 2) + "/" + ymd.Substring(8, 2);
+
+    public static string DayText(string ymd) => $"{Mmdd(ymd)} ({Weekdays[Ymd.Weekday(ymd) - 1]})";
     public static string WhenText(DateTimeOffset at) => $"{Ymd.MonthDay(Ymd.Today(at))} {Ymd.Clock(at)}";
 
     private static bool IsFail(string status) => AutoErrors.IsKnown(status);
 
+    /// <summary>기간 줄은 날마다 한 줄(AC-17023.6), 그 밖은 회차마다 한 줄</summary>
+    private static string RowKey(LogLine l) =>
+        l.How == RunHow.Range ? l.Run.ToString(CultureInfo.InvariantCulture) + "|" + l.Day : l.Run.ToString(CultureInfo.InvariantCulture);
+
     private static bool RetryLeft(LogLine l) =>
         IsFail(l.Status) && (l.How == RunHow.Auto || l.How == RunHow.Retry) && AutoErrors.Retryable(l.Status) && l.Try < 3;
 
-    /// <summary>회차마다 한 줄(그 회차의 마지막 줄), 최근 것이 위</summary>
+    /// <summary>회차마다 한 줄(그 회차의 마지막 줄, 기간 채우기는 날마다), 최근 것이 위</summary>
     public static IReadOnlyList<LogRow> LogRows(IReadOnlyList<LogLine> lines)
     {
         var runs = lines
             .Where(l => l.Day != null)
-            .GroupBy(l => l.Run)
+            .GroupBy(RowKey, StringComparer.Ordinal)
             .Select(g => g.OrderBy(l => l.At).Last())
             .OrderBy(l => l.At)
             .ToList();
@@ -371,6 +437,8 @@ public static class Texts
             row.Detail = all.Any(p => p.Day == l.Day && p.Run != l.Run) ? "그날 못 했음" : "그날 PC가 꺼져 있었음";
         else if (l.Status == "skipped") row.Detail = "ERP에서 확정된 날이라 건너뜀";
         else if (l.How == RunHow.Now) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
+        // 기간 채우기: 10절 6번은 직접 넣을 칸이 늘 있는 세 칸보다 많을 때만(AC-17023.6)
+        else if (l.How == RunHow.Range && l.NotPut > ManualNames.Count) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
         else row.Detail = $"엑셀 {l.Files}개 받음 · 읽은 뒤 지움";
         return row;
     }
@@ -379,6 +447,7 @@ public static class Texts
     {
         RunHow.Missed => "놓친 날",
         RunHow.Now => "지금 채우기",
+        RunHow.Range => $"기간 채우기 ({l.RangeK}/{l.RangeN})",
         _ => l.Try switch
         {
             <= 1 => left ? "저절로 (첫 번째)" : "저절로",
