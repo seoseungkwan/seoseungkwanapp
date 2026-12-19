@@ -1,6 +1,8 @@
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
-import { agree, checkParts, countIn, pricedFor, showCalc, withoutCount } from './chat/calc'
+import { agree, checkParts, countIn, directCalc, pricedFor, shortAsk, showCalc, withoutCount, type Part } from './chat/calc'
+import { withoutPrice } from './chat/follow'
+import { readsAsNumbers } from './chat/turn'
 import { fixedReply, partsMessages, readUnderstood, TOOLS, understandMessages, unitsMessages, type Tool, type Understood } from './chat/understand'
 import { citesOf, flippedNot, foreignLetters, lostNot, missedLine, mixedRows, sourceOf, strayNumbers, withoutBlame } from './check'
 import { agreeOn, choicesFor, type Choice } from './choose'
@@ -14,6 +16,7 @@ import { near, packVec, unpackVec } from './vec'
 
 // AI 컴퓨터가 하는 일: 질문 하나 답하기 · 질문 가져오기 되풀이 (spec mediai design.md 5절, REQ-13003 · REQ-13004, ADR-079).
 // 대화로 묻기(spec mediai-chat design.md 5-4절): 알아듣기 → 길마다 메뉴얼 답 · 계산 · 숫자 질문 돌려주기
+// 대화 2차(spec mediai-chat-2 design.md 2-2절): 표 낱개 값은 코드가 바로 셈하고, 셈하지 못하면 메뉴얼의 값을 보이고, 잘못 알아들어 없음이면 한 번 더 찾는다
 // 질문 · 답 · 메뉴얼 글은 어디에도 남기지 않고, 오류는 종류(status)만 화면에 준다
 
 const REST_MS = 3_000
@@ -132,6 +135,23 @@ export async function answerOne(question: string, sections: readonly IndexedSect
 // ── 대화로 묻기 (specs/mediai-chat design.md 5-3 · 5-4절) ─────────────────────
 
 const CALC_NOTE = '계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.'
+const CALC_FAILED = '셈은 하지 못했어요. 메뉴얼에 적힌 값을 그대로 보여 드려요.'
+
+/** 계산 답 세 줄: 식 = 값 · 메뉴얼 문장 · 덧붙임 */
+function calcVerdict(section: IndexedSection, quotes: string[], parts: readonly Part[]): Verdict {
+  const line = quotes.join(' ')
+  const { shown } = showCalc(line, parts)
+  return { kind: 'answer', answer: `${shown}\n메뉴얼 문장: “${line}”\n${CALC_NOTE}`, cites: [{ id: section.id, quotes }] }
+}
+
+/** 계산하지 못했을 때 보일 메뉴얼의 값(AC-16702.1). 짧은 계산 질문이 아니면 null */
+function shownInstead(question: string, sections: readonly IndexedSection[]): Verdict | null {
+  const plain = shortAsk(question, sections)
+  const told = plain === null ? null : priceAnswer(plain, sections)
+  if (told?.kind !== 'answer') return null
+  const full = `${CALC_FAILED}\n${told.answer}`
+  return { kind: 'answer', answer: full.length > ANSWER_MAX ? told.answer : full, cites: told.cites }
+}
 
 /** 알아듣기 답이 정해 둔 모양부터 깨졌나(JSON이 아니거나 tool · question이 없음). 모양은 맞는데 검사에 걸린 답은 다시 묻지 않는다(AC-13904.5) */
 function broken(raw: string): boolean {
@@ -158,7 +178,8 @@ async function understand(text: string, context: readonly string[], ai: Ollama):
 
 /**
  * 메뉴얼 금액이 드는 계산(AC-13905.2 · AC-13905.3). 숫자는 AI가 말하지 않는다:
- * AI는 근거와 나눔을 쓰고, 코드가 원문 · 항목 이름 · 조건으로 다시 보고, 따로 쓴 낱개 목록과 맞을 때만 코드가 셈한다
+ * 표 줄의 낱개 값은 코드가 바로 셈하고(AC-16701.5), 그 밖은 AI가 근거와 나눔을 쓰고 코드가 원문 · 항목 이름 · 조건으로 다시 보고,
+ * 따로 쓴 낱개 목록과 맞을 때만 코드가 셈한다. 개수는 읽었는데 셈하지 못하면 메뉴얼에 적힌 값을 먼저 보인다(AC-16702.1)
  */
 async function calcOne(question: string, sections: readonly IndexedSection[], ai: Ollama, today: string): Promise<Verdict> {
   const count = countIn(question)
@@ -172,41 +193,56 @@ async function calcOne(question: string, sections: readonly IndexedSection[], ai
   }
   // 개수를 뺀 질문의 가격 줄이 여럿이면(도수치료 40분 · 60분) 어느 것인지 묻는다
   if (kinds.lines.length > 1) return askAgain(question, kinds.units, '')
+  /** 셈하지 못했다. 짧은 계산 질문이면 그 항목의 가격 답을, 아니면 1차 그대로 메뉴얼 답을 준다 */
+  const failed = async () => shownInstead(question, sections) ?? (await answerOne(question, sections, ai))
+  const direct = directCalc(question, sections, today)
+  if (direct?.kind === 'calc') return calcVerdict(direct.section, [direct.line], direct.parts)
+  // 묶음이 걸리는 개수는 어느 값을 받을지 코드가 정하지 않는다(AC-16701.2)
+  if (direct?.kind === 'bundle') return failed()
   const qvec = await ai.embed([question]).then(
     ([v]) => unpackVec(packVec(v)),
     () => null,
   )
   const picked = pick(question, qvec, sections).map(withoutOrders)
-  if (picked.length === 0) return answerOne(question, sections, ai)
+  if (picked.length === 0) return failed()
   // AI에게 줄만 골라 준 꼭지도 근거가 이어졌는지 · 누구 값인지는 원래 글에서 본다(골라낸 줄끼리는 이어진 글이 아니다)
   const whole = picked.map((p) => withoutOrders(sections.find((s) => s.id === p.id) ?? p))
   const split = checkParts(await ai.chat(partsMessages(question, picked), 'parts'), whole, question, today)
-  if (split === null) return answerOne(question, sections, ai)
+  if (split === null) return failed()
   // 첫 나눔을 보이지 않고 따로 하나씩의 금액을 쓰게 한다
   const line = split.quotes.join(' ')
-  if (!agree(split.parts, await ai.chat(unitsMessages(question, count.n, picked), 'units'), line, count.n)) return answerOne(question, sections, ai)
-  const { shown } = showCalc(line, split.parts)
-  return { kind: 'answer', answer: `${shown}\n메뉴얼 문장: “${line}”\n${CALC_NOTE}`, cites: [{ id: split.section.id, quotes: split.quotes }] }
+  if (!agree(split.parts, await ai.chat(unitsMessages(question, count.n, picked), 'units'), line, count.n)) return failed()
+  return calcVerdict(split.section, split.quotes, split.parts)
 }
 
 /**
- * 대화로 묻기의 질문 하나(AC-13904.2~6). 짧은 가격은 알아듣기 전에 코드가 답하고,
- * 그 밖은 로컬 AI가 알아들은 길로 간다: numbers → 바꾼 질문 글만 route(화면이 읽는다) · manual → 메뉴얼 답 · calc → 계산 · ask · other → 정해 둔 글.
+ * 대화로 묻기의 질문 하나(AC-13904.2~6). 짧은 가격 · 표 낱개 값 계산(AC-16701.4)은 알아듣기 전에 코드가 답하고,
+ * 그 밖은 로컬 AI가 알아들은 길로 간다: numbers → 바꾼 질문 글만 route(화면이 읽는다. 숫자로 읽을 만한 글이 아니면 메뉴얼 답, AC-16703.1)
+ * · manual → 메뉴얼 답 · calc → 계산 · ask · other → 정해 둔 글.
+ * 친 글 · 앞 대화에 없던 값 말로 찾아 없음이면 그 말을 떼고 한 번 더 찾는다(AC-16704.1).
  * heard = 친 글과 다르게 알아들은 질문(같거나 못 알아들었으면 빈 글)
  */
 export async function answerJob(job: { text: string; context: readonly string[] }, sections: readonly IndexedSection[], ai: Ollama, today = todayInKorea()): Promise<Verdict> {
   const { text, context } = job
   const read = priceAnswer(text, sections)
   if (read && read.kind !== 'none' && countIn(text) === null && isPlainAsk(text, sections)) return { ...read, heard: '' }
+  const direct = directCalc(text, sections, today)
+  if (direct?.kind === 'calc') return { ...calcVerdict(direct.section, [direct.line], direct.parts), heard: '' }
+  const instead = direct?.kind === 'bundle' ? shownInstead(text, sections) : null
+  if (instead !== null) return { ...instead, heard: '' }
   const got = await understand(text, context, ai)
   if (got === null) return { ...(await answerOne(text, sections, ai)), heard: '' }
   const fixed = fixedReply(got.tool)
   if (fixed !== null) return fixed
   const { question } = got
-  if (got.tool === 'numbers') return { kind: 'route', answer: question, cites: [], heard: question }
+  // 숫자 이름 말도 때 말도 없고 읽기 코드도 못 읽는 글(월급날 언제)은 숫자 질문으로 돌려주지 않는다
+  if (got.tool === 'numbers' && readsAsNumbers(question, today)) return { kind: 'route', answer: question, cites: [], heard: question }
   const heard = question === text ? '' : question
   const told = got.tool === 'calc' ? await calcOne(question, sections, ai, today) : await answerOne(question, sections, ai)
-  return { ...told, heard }
+  // AI가 없던 값 말을 붙여(조퇴 세번 하면? → … 얼마예요) 가격을 못 찾았으면, 그 말을 떼고 한 번만 더 찾는다
+  if (told.kind !== 'none' || !asksPrice(question) || [text, ...context].some(asksPrice)) return { ...told, heard }
+  const cut = withoutPrice(question)
+  return { ...(await answerOne(cut ?? text, sections, ai)), heard: cut === null || cut === text ? '' : cut }
 }
 
 class AiError extends Error {}

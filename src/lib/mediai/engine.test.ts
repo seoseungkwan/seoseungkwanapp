@@ -896,7 +896,7 @@ describe('answerJob: 계산 (mediai-chat REQ-13905)', () => {
     expect(units).not.toContain(JSON.stringify(c01))
   })
 
-  it('AC-13905.3: 낱개 목록이 나눔과 다르면 값 없이 메뉴얼 답으로 간다(둘이 같은 금액일 때만)', async () => {
+  it('AC-13905.3 · AC-16702.1: 낱개 목록이 나눔과 다르면 셈하지 않고 메뉴얼에 적힌 값만 보인다(둘이 같은 금액일 때만 셈한다)', async () => {
     const wrong = { line: PAPER_LINE, parts: [{ count: 3, amount: 20000 }] }
     const t = talker({ understand: [calc('진단서 3장 떼면 얼마')], parts: [JSON.stringify(wrong)], units: [JSON.stringify({ units: [20000, 1000, 1000] })] })
     const got = await answerJob(job('진단서 3장 떼면 얼마'), CHAT_BOOK, t.ai, TODAY)
@@ -904,7 +904,7 @@ describe('answerJob: 계산 (mediai-chat REQ-13905)', () => {
     expect(t.shapes()).toContain('units')
   })
 
-  it('AC-13905.2: 나눔이 검사(근거에 없는 금액)를 어기면 낱개 목록을 묻지 않고 값 없이 메뉴얼 답으로 간다', async () => {
+  it('AC-13905.2 · AC-16702.1: 나눔이 검사(근거에 없는 금액)를 어기면 낱개 목록을 묻지 않고, 셈하지 않고 메뉴얼에 적힌 값만 보인다', async () => {
     const stray = { line: PAPER_LINE, parts: [{ count: 1, amount: 25000 }, { count: 2, amount: 1000 }] }
     const t = talker({ understand: [calc('진단서 3장 떼면 얼마')], parts: [JSON.stringify(stray)] })
     const got = await answerJob(job('진단서 3장 떼면 얼마'), CHAT_BOOK, t.ai, TODAY)
@@ -935,14 +935,14 @@ describe('answerJob: 계산 (mediai-chat REQ-13905)', () => {
     expect(t.shapes()).toEqual(['understand'])
   })
 
-  it('AC-13905.2: 줄이 하나로 정해지는 C02는 계산으로 간다', async () => {
+  it('AC-13905.2 · AC-16701.4: 줄이 하나로 정해지는 C02는 알아듣기 전에 코드가 셈한다', async () => {
     const parts = { line: '항목: 도수치료 60분, 1회: 12만 원, 10회 묶음: 108만 원', parts: [{ count: 3, amount: 120000 }] }
     const t = talker({ understand: [calc('도수 60분 3번이면 얼마야')], parts: [JSON.stringify(parts)], units: [JSON.stringify({ units: [120000, 120000, 120000] })] })
     const got = await answerJob(job('도수 60분 3번이면 얼마야'), CHAT_BOOK, t.ai, TODAY)
     expect(got.answer.split('\n')[0]).toBe('12만 원 × 3 = 360,000원')
   })
 
-  it('AC-13905.2 ④: 다른 꼭지에 물은 항목 값이 있어도, 묻지 않은 말이 더 붙은 항목(영문 진단서)의 금액으로는 셈하지 않는다', async () => {
+  it('AC-13905.2 ④ · AC-16702.1: 다른 꼭지에 물은 항목 값이 있어도, 묻지 않은 말이 더 붙은 항목(영문 진단서)의 금액으로는 셈하지 않고 메뉴얼에 적힌 값만 보인다', async () => {
     const book: IndexedSection[] = [
       { id: 'papers', title: '진단서 발급', body: '진단서는 원장님 진료를 본 날에만 발급한다. 진단서는 2만 원이다.', vec: vec(0) },
       { id: 'english', title: '영문 서류', body: '영문 진단서는 3일 걸리고 3만 원이다. 영문 소견서는 2만 원이다.', vec: vec(0) },
@@ -996,6 +996,280 @@ describe('answerJob: 한 AI · 남기지 않기 (mediai-chat REQ-13908 · REQ-13
       expect(spy).not.toHaveBeenCalled()
       spy.mockRestore()
     }
+  })
+})
+
+// ── 대화 2차 (specs/mediai-chat-2 design.md 2-2절, TASK-4) ──────────────────
+// 표 낱개 값은 코드가 바로 셈하고, 셈하지 못하면 메뉴얼의 값을 보이고, 숫자 · 값으로 잘못 알아들은 글은 메뉴얼에서 한 번 더 찾는다
+
+const SHOTS: IndexedSection = { id: 'shots', title: '주사 가격표', body: '항목: 증식주사, 1회: 5만 원\n항목: 콜라겐주사, 1회: 9만 원', vec: null }
+const LEAVE: IndexedSection = {
+  id: 'leave',
+  title: '반차와 조퇴',
+  body: '반차는 3일 전까지 팀장에게 말한다. 갑자기 아파서 조퇴할 때는 팀장에게 말하고 가고, 다음 날 조퇴 신청서를 쓴다. 조퇴가 한 달에 세 번이면 반차 하나로 친다.',
+  vec: null,
+}
+const PAY: IndexedSection = { id: 'pay', title: '급여일', body: '월급은 매달 10일에 들어온다. 10일이 쉬는 날이면 그 앞 평일에 들어온다.', vec: null }
+const BOOK_2 = [...CHAT_BOOK, SHOTS, LEAVE, PAY]
+const CALC_FAILED = '셈은 하지 못했어요. 메뉴얼에 적힌 값을 그대로 보여 드려요.'
+const CALC_NOTE = '계산은 메뉴얼 금액으로 한 거예요. 할인 · 감면은 넣지 않았어요.'
+const ROW_40 = '항목: 도수치료 40분, 1회: 8만 원, 10회 묶음: 72만 원'
+const ROW_60 = '항목: 도수치료 60분, 1회: 12만 원, 10회 묶음: 108만 원'
+const ROW_WAVE = '항목: 체외충격파, 1회: 7만 원, 5회 묶음: 32만 원'
+const ROW_BRACE = '항목: 무릎 보조기, 가격: 8만 원'
+const BRACE_TOLD = '무릎 보조기 가격은 8만 원이에요.'
+
+/** 로컬 AI를 부른 횟수까지 세는 가짜(대화 + 찾기 값) */
+function watched(answers: Parameters<typeof talker>[0] = {}) {
+  const t = talker(answers)
+  let embeds = 0
+  const ai: Ollama = { ...t.ai, embed: (texts) => (embeds++, t.ai.embed(texts)) }
+  return { ...t, ai, used: () => t.calls.length + embeds }
+}
+
+describe('answerJob: 표 낱개 값 바로 셈하기 (mediai-chat-2 REQ-16701)', () => {
+  it('AC-16701.4: 짧은 계산 질문은 알아듣기 전에 코드가 셈한다(로컬 AI 0번, 알아들은 말 없음)', async () => {
+    const rows = [
+      ['도수 60분 3번이면 얼마야', '12만 원 × 3 = 360,000원', 'prices', ROW_60],
+      ['도수 40분 5번 받으면 얼마', '8만 원 × 5 = 400,000원', 'prices', ROW_40],
+      ['증식주사 4번 맞으면 얼마', '5만 원 × 4 = 200,000원', 'shots', '항목: 증식주사, 1회: 5만 원'],
+    ] as const
+    for (const [text, shown, id, line] of rows) {
+      const t = watched()
+      const got = await answerJob(job(text), BOOK_2, t.ai, TODAY)
+      expect(got, text).toEqual({ kind: 'answer', answer: `${shown}\n메뉴얼 문장: “${line}”\n${CALC_NOTE}`, cites: [{ id, quotes: [line] }], heard: '' })
+      expect(t.used(), text).toBe(0)
+    }
+  })
+
+  it('AC-16701.4 · AC-16702.1: 묶음이 걸리는 개수는 알아듣기 전에 첫 줄과 가격 답을 보인다(로컬 AI 0번, 식 · 값 줄 없음)', async () => {
+    const rows = [
+      ['충격파 7번 받으면 얼마', '체외충격파\n1회: 7만 원\n5회 묶음: 32만 원', ROW_WAVE],
+      // 낱개 합(12만 원 × 9)이 10회 묶음 값과 같다
+      ['도수 60분 9번이면 얼마', '도수치료 60분\n1회: 12만 원\n10회 묶음: 108만 원', ROW_60],
+    ] as const
+    for (const [text, told, line] of rows) {
+      const t = watched()
+      const got = await answerJob(job(text), BOOK_2, t.ai, TODAY)
+      expect(got, text).toEqual({ kind: 'answer', answer: `${CALC_FAILED}\n${told}`, cites: [{ id: 'prices', quotes: [line] }], heard: '' })
+      expect(got.answer, text).not.toContain('=')
+      expect(t.used(), text).toBe(0)
+    }
+  })
+
+  it('AC-16701.4: 코드가 바로 셈하지 않는 글은 지금처럼 알아듣기부터 한다', async () => {
+    const texts = [
+      '충격파 5번이면 얼마', // 그 개수의 값이 적힌 줄
+      '도수 3번이면 얼마야', // 가격 줄이 둘
+      '진단서 3장 떼면 얼마', // 표가 아니라 글 문장
+      '도수 60분 6번 예약', // 값 말 없음
+      '도수 60분 3번 안 받으면 얼마',
+      '도수 60분 3번 남으면 얼마',
+      // 화면이 이은 글
+      '도수 60분 3번 못 받으면 얼마',
+      '도수 60분 3번 안 하면 얼마',
+      '도수 60분 3번 늦으면 얼마',
+      // 옛 방식으로 이은 글
+      '증식주사 4번 못 얼마',
+      '도수 60분 3번 늦으 얼마',
+      '둘이 도수 60분 3번 받으면 얼마',
+      '우리 둘 도수 60분 3번 얼마',
+      '도수 60분 3번 예약 얼마',
+    ]
+    for (const text of texts) {
+      const t = watched({ understand: [heard('ask', '')] })
+      const got = await answerJob(job(text), BOOK_2, t.ai, TODAY)
+      expect(t.shapes(), text).toEqual(['understand'])
+      expect(got, text).toEqual({ kind: 'ask', answer: ASK_WHAT, cites: [] })
+    }
+  })
+
+  it('AC-16701.5: AI가 calc로 알아들은 짧은 계산 질문은 나눔 · 낱개 목록을 부르지 않고 코드가 셈한다', async () => {
+    const t = watched({ understand: [heard('calc', '도수 60분 세 번 하면 얼마에요')] })
+    const got = await answerJob(job('세 번 하면?', ['도수 60분 어떻게 해요']), BOOK_2, t.ai, TODAY)
+    expect(got).toEqual({
+      kind: 'answer',
+      answer: `12만 원 × 3 = 360,000원\n메뉴얼 문장: “${ROW_60}”\n${CALC_NOTE}`,
+      cites: [{ id: 'prices', quotes: [ROW_60] }],
+      heard: '도수 60분 세 번 하면 얼마에요',
+    })
+    expect(t.used()).toBe(1)
+    expect(t.shapes()).toEqual(['understand'])
+  })
+
+  it('AC-16701.5: 계산 길에서 묶음이 걸리면 AI 나눔을 부르지 않고 첫 줄과 가격 답이다', async () => {
+    const t = watched({ understand: [heard('calc', '충격파 7번 받으면 얼마')] })
+    const got = await answerJob(job('7번 받으면?', ['충격파 어떻게 받아요']), BOOK_2, t.ai, TODAY)
+    expect(got).toEqual({ kind: 'answer', answer: `${CALC_FAILED}\n체외충격파\n1회: 7만 원\n5회 묶음: 32만 원`, cites: [{ id: 'prices', quotes: [ROW_WAVE] }], heard: '충격파 7번 받으면 얼마' })
+    expect(t.shapes()).toEqual(['understand'])
+  })
+
+  it('AC-16701.5: 그 개수의 값 줄 · 가격 줄 둘 검사가 표 낱개 셈보다 먼저다', async () => {
+    const exact = watched({ understand: [heard('calc', '충격파 5번이면 얼마')] })
+    const told = await answerJob(job('5번이면?', ['충격파 어떻게 받아요']), BOOK_2, exact.ai, TODAY)
+    expect(told.answer).toContain('32만 원')
+    expect(told.answer).not.toMatch(/=|셈은 하지 못했어요/)
+    const two = watched({ understand: [heard('calc', '도수 3번이면 얼마야')] })
+    expect(await answerJob(job('3번이면?', ['도수 어떻게 받아요']), BOOK_2, two.ai, TODAY)).toMatchObject({ kind: 'ask', cites: [] })
+    expect([...exact.shapes(), ...two.shapes()]).toEqual(['understand', 'understand'])
+  })
+})
+
+describe('answerJob: 셈하지 못했을 때 메뉴얼의 값 (mediai-chat-2 REQ-16702)', () => {
+  const calc = (question: string) => heard('calc', question)
+  const BRACE = '무릎 보조기 2개 사면 얼마'
+  const shown = { kind: 'answer', answer: `${CALC_FAILED}\n${BRACE_TOLD}`, cites: [{ id: 'goods', quotes: [ROW_BRACE] }], heard: '' }
+
+  it('AC-16702.1: AI 나눔이 검사에 걸리면 첫 줄과 그 항목의 가격 답 · 그 근거를 준다(식 · 값 줄 없음)', async () => {
+    const stray = { line: ROW_BRACE, parts: [{ count: 2, amount: 90000 }] }
+    const t = watched({ understand: [calc(BRACE)], parts: [JSON.stringify(stray)] })
+    const got = await answerJob(job(BRACE), BOOK_2, t.ai, TODAY)
+    expect(got).toEqual(shown)
+    expect(got.answer).not.toMatch(/=|160,000|180,000/)
+    expect(t.shapes()).toEqual(['understand', 'parts'])
+  })
+
+  it('AC-16702.1: 낱개 목록이 나눔과 맞지 않아도 같은 답이다', async () => {
+    const parts = { line: ROW_BRACE, parts: [{ count: 2, amount: 80000 }] }
+    const t = watched({ understand: [calc(BRACE)], parts: [JSON.stringify(parts)], units: [JSON.stringify({ units: [80000, 160000] })] })
+    expect(await answerJob(job(BRACE), BOOK_2, t.ai, TODAY)).toEqual(shown)
+    expect(t.shapes()).toEqual(['understand', 'parts', 'units'])
+  })
+
+  it('AC-16702.1: 나눔과 낱개 목록이 맞으면 지금처럼 셈한다(첫 줄 없음)', async () => {
+    const parts = { line: ROW_BRACE, parts: [{ count: 2, amount: 80000 }] }
+    const t = watched({ understand: [calc(BRACE)], parts: [JSON.stringify(parts)], units: [JSON.stringify({ units: [80000, 80000] })] })
+    const got = await answerJob(job(BRACE), BOOK_2, t.ai, TODAY)
+    expect(got.answer).toBe(`8만 원 × 2 = 160,000원\n메뉴얼 문장: “${ROW_BRACE}”\n${CALC_NOTE}`)
+  })
+
+  it('AC-16702.1: 첫 줄을 붙인 글이 1000자를 넘으면 가격 답 글만 준다', async () => {
+    const row = `${ROW_BRACE}, 비고: ${'색은 검정과 살색 가운데 고른다 '.repeat(53).trim()}`
+    const book: IndexedSection[] = [{ id: 'goods', title: '비급여 가격표', body: row, vec: null }]
+    const stray = { line: row, parts: [{ count: 2, amount: 90000 }] }
+    const t = watched({ understand: [calc(BRACE)], parts: [JSON.stringify(stray)] })
+    const got = await answerJob(job(BRACE), book, t.ai, TODAY)
+    expect(got.kind).toBe('answer')
+    expect(got.answer.startsWith(`${BRACE_TOLD}\n비고: 색은 검정과 살색 가운데 고른다`)).toBe(true)
+    expect(got.answer).not.toContain('셈은 하지 못했어요')
+    expect(got.answer.length).toBeLessThanOrEqual(1000)
+    expect(`${CALC_FAILED}\n${got.answer}`.length).toBeGreaterThan(1000)
+    expect(got.cites).toEqual([{ id: 'goods', quotes: [row] }])
+  })
+
+  it('AC-16702.2: 짧은 계산 질문이 아니면(가격 답이 없음) 1차 그대로 알아들은 질문으로 메뉴얼 답을 한다', async () => {
+    const leaning = unpackVec(packVec([0.5, 0.866, 0, 0, 0, 0, 0, 0]))
+    const book: IndexedSection[] = [
+      { id: 'desk', title: '차트 사본 발급', body: '차트 사본은 데스크에서 뗀다. 차트 사본은 원무과 일이다.', vec: vec(0) },
+      { id: 'fees', title: '서류 값', body: '차트 사본은 8장까지 본인에게만 준다. 엑스레이 영상 CD는 따로 신청한다. 8장이면 장마다 1만 원이다.', vec: leaning },
+    ]
+    const split = { line: '차트 사본은 8장까지 본인에게만 준다. 8장이면 장마다 1만 원이다.', parts: [{ count: 8, amount: 10000 }] }
+    const question = '차트 사본 8장이면 얼마'
+    const t = watched({ understand: [calc(question)], parts: [JSON.stringify(split)] })
+    const got = await answerJob(job(question), book, t.ai, TODAY)
+    const plain = await answerOne(question, book, watched().ai)
+    expect(got).toEqual({ ...plain, heard: '' })
+    expect(JSON.stringify(got)).not.toContain('셈은 하지 못했어요')
+  })
+
+  it('AC-16702.3: 개수가 없는 calc는 1차 그대로 메뉴얼 답이다(첫 줄을 붙이지 않는다)', async () => {
+    const question = '무릎 보조기 사면 얼마'
+    const t = watched({ understand: [calc(question)] })
+    // 친 글에 값 말이 있어 다시 찾기(REQ-16704)에는 들지 않는다
+    const got = await answerJob(job('보조기 사면 얼마?', ['무릎 아픈 분 뭐 권해요']), BOOK_2, t.ai, TODAY)
+    const plain = await answerOne(question, BOOK_2, watched().ai)
+    expect(got).toEqual({ ...plain, heard: question })
+    expect(JSON.stringify(got)).not.toContain('셈은 하지 못했어요')
+    expect(t.shapes()).not.toContain('parts')
+  })
+})
+
+describe('answerJob: 숫자로 잘못 알아들은 글 (mediai-chat-2 REQ-16703)', () => {
+  const said = reply('월급은 매달 10일에 들어와요.', true, '월급은 매달 10일에 들어온다.')
+
+  it('AC-16703.1: numbers로 알아들었어도 숫자로 읽을 만한 글이 아니면 route가 아니라 메뉴얼 답이다(친 글과 같으면 알아들은 말 없음)', async () => {
+    const t = watched({ understand: [heard('numbers', '월급날 언제', 'when')], reply: [said] })
+    const got = await answerJob(job('월급날 언제'), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('10일'), cites: [{ id: 'pay' }], heard: '' })
+    expect(JSON.stringify(t.calls.find((c) => c.shape === 'reply')!.messages)).toContain('월급날 언제')
+  })
+
+  it('AC-16703.1: 바꾼 질문이 친 글과 다르면 알아들은 말을 함께 준다', async () => {
+    const t = watched({ understand: [heard('numbers', '급여 언제 들어와')], reply: [said] })
+    const got = await answerJob(job('급여는?'), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', heard: '급여 언제 들어와' })
+  })
+
+  it('AC-16703.2: 숫자 이름 말 · 때 말이 있으면 1차 그대로 route다(병원 이름이 들어도)', async () => {
+    for (const question of ['어제 신환', '다라 어제 신환', '다라 어제 어땠어']) {
+      const t = watched({ understand: [heard('numbers', question)] })
+      const got = await answerJob(job(question), BOOK_2, t.ai, TODAY)
+      expect(got, question).toEqual({ kind: 'route', answer: question, cites: [], heard: question })
+      expect(t.used(), question).toBe(1)
+    }
+  })
+})
+
+describe('answerJob: 값을 물은 것으로 잘못 알아들은 글 (mediai-chat-2 REQ-16704)', () => {
+  const TYPED = '조퇴 세번 하면?'
+  const HEARD = '조퇴 3번 하면 얼마예요'
+  const said = reply('조퇴가 한 달에 세 번이면 반차 하나로 쳐요.', true, '조퇴가 한 달에 세 번이면 반차 하나로 친다.')
+  const replies = (t: ReturnType<typeof watched>) => t.calls.filter((c) => c.shape === 'reply')
+
+  it('AC-16704.1: 친 글 · 앞 대화에 없던 값 말로 찾아 없음이면, 끝의 값 말을 뗀 글로 메뉴얼 답을 한 번 더 한다(알아들은 말은 뗀 글)', async () => {
+    // 전제: 알아들은 질문 그대로는 가격을 못 찾아 없음이다
+    expect((await answerOne(HEARD, BOOK_2, watched({ reply: [said] }).ai)).kind).toBe('none')
+    const t = watched({ understand: [heard('manual', HEARD)], reply: [said] })
+    const got = await answerJob(job(TYPED), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('반차 하나'), cites: [{ id: 'leave' }], heard: '조퇴 3번 하면' })
+    expect(replies(t)).toHaveLength(1)
+    const asked = replies(t)[0]!.messages.at(-1)!.content
+    expect(asked).toContain('조퇴 3번 하면')
+    expect(asked).not.toContain('얼마')
+  })
+
+  it('AC-16704.1: 계산 길로 가서 없음이어도 같다', async () => {
+    const none = { line: '조퇴가 한 달에 세 번이면 반차 하나로 친다.', parts: [] }
+    const t = watched({ understand: [heard('calc', HEARD)], parts: [JSON.stringify(none)], reply: [said] })
+    const got = await answerJob(job(TYPED), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('반차 하나'), heard: '조퇴 3번 하면' })
+    expect(replies(t)).toHaveLength(1)
+  })
+
+  it('AC-16704.1: numbers로 알아들어 메뉴얼로 돌린 글이 없음이어도 같다', async () => {
+    const t = watched({ understand: [heard('numbers', HEARD)], reply: [said] })
+    const got = await answerJob(job(TYPED), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('반차 하나'), heard: '조퇴 3번 하면' })
+  })
+
+  it('AC-16704.2: 값 말이 글 끝에 있지 않아 떼지 못하면 친 글로 한 번 더 찾는다(알아들은 말 없음)', async () => {
+    const t = watched({ understand: [heard('manual', '조퇴 3번 하면 얼마 깎여요')], reply: [said] })
+    const got = await answerJob(job(TYPED), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('반차 하나'), heard: '' })
+    expect(replies(t)).toHaveLength(1)
+    expect(replies(t)[0]!.messages.at(-1)!.content).toContain(TYPED)
+  })
+
+  it('AC-16704.3: 친 글이나 앞 대화에 값 말이 있으면 다시 찾지 않는다', async () => {
+    const typed = watched({ understand: [heard('manual', HEARD)], reply: [said] })
+    expect(await answerJob(job('조퇴 세번 하면 얼마?'), BOOK_2, typed.ai, TODAY)).toMatchObject({ kind: 'none', heard: HEARD })
+    const before = watched({ understand: [heard('manual', HEARD)], reply: [said] })
+    expect(await answerJob(job(TYPED, ['진단서 얼마예요']), BOOK_2, before.ai, TODAY)).toMatchObject({ kind: 'none', heard: HEARD })
+    expect([...replies(typed), ...replies(before)]).toHaveLength(0)
+  })
+
+  it('AC-16704.3: 첫 답이 없음이 아니면 다시 찾지 않는다(알아들은 말은 바꾼 질문 그대로)', async () => {
+    const t = watched({ understand: [heard('manual', '소견서 얼마')] })
+    const got = await answerJob(job('소견서는?'), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('1만 원'), heard: '소견서 얼마' })
+    expect(t.shapes()).toEqual(['understand'])
+  })
+
+  it('AC-16704.3: 다시 찾은 답이 또 없음이어도 한 번뿐이다', async () => {
+    const t = watched({ understand: [heard('manual', HEARD)], reply: [reply('', false)] })
+    const got = await answerJob(job(TYPED), BOOK_2, t.ai, TODAY)
+    expect(got).toMatchObject({ kind: 'none', heard: '조퇴 3번 하면' })
+    expect(replies(t)).toHaveLength(1)
   })
 })
 
