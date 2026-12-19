@@ -1,0 +1,528 @@
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.UIA3;
+
+namespace ErpAuto.Fstat;
+
+/// <summary>
+/// 의사랑 통계(FStat) 운전기(design.md 6절). 이름 목록(<see cref="FstatNames"/>)의 보통 단추 · 칸만 UIA 패턴으로 부르고,
+/// 표 글은 읽지 않으며, 저장 창으로 부른 쪽이 준 폴더에만 받는다. 멈출 일은 <see cref="Session.CheckStop"/> 하나로 본다
+/// </summary>
+public sealed class FstatDriver : IFstatDriver, IDisposable
+{
+    private static readonly TimeSpan FindWait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(700);
+    private readonly FstatOptions _o;
+    private readonly UIA3Automation _uia = new UIA3Automation();
+    private long _lastInputAt;
+    private long _lastClickTick;
+
+    public FstatDriver(FstatOptions? options = null)
+    {
+        _o = options ?? new FstatOptions();
+    }
+
+    public long LastInputAt => Interlocked.Read(ref _lastInputAt);
+    public event Action<long>? InputSent;
+
+    public FstatCheck Check()
+    {
+        var process = FindProcess();
+        if (process == null) return new FstatCheck("none", null, false);
+        var version = VersionOf(process);
+        var main = _uia.FromHandle(process.MainWindowHandle);
+        var bar = ById(main, "toolBar1", TimeSpan.Zero);
+        if (bar == null) return new FstatCheck("login", version, false);
+        return new FstatCheck("running", version, Fingerprint(main, bar));
+    }
+
+    public string Export(int report, string date, string folder, CancellationToken cancel)
+    {
+        var r = FstatReports.Of(report);
+        var day = ParseDay(date);
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            var main = s.Attach();
+            s.Step("menu");
+            Press(Menu(main, r.Menu));
+            Thread.Sleep(300);
+            s.Step("tree");
+            var item = Retry(s, () => main.FindAllDescendants(cf => cf.ByControlType(ControlType.TreeItem))
+                .FirstOrDefault(e => string.Equals(e.Name, r.Tree, StringComparison.Ordinal)));
+            if (item == null || !item.Patterns.SelectionItem.IsSupported) throw new FstatException(FstatCodes.Screen);
+            Run(() => item.Patterns.SelectionItem.Pattern.Select());
+            Thread.Sleep(300);
+            s.Step("form");
+            var form = Retry(s, () => ById(main, r.Form, TimeSpan.Zero)) ?? throw new FstatException(FstatCodes.Screen);
+            s.Step("conditions");
+            Conditions(main, day);
+            s.Step("search");
+            Search(s, main);
+            s.Step("excel");
+            PressPosted(ById(form, r.Excel, FindWait));
+            return SaveAs(s, folder, r.Lower);
+        });
+    }
+
+    public string? PickRow(int report, int row, string folder, CancellationToken cancel)
+    {
+        var r = FstatReports.Of(report);
+        if (!r.Lower) throw new ArgumentOutOfRangeException(nameof(report));
+        if (row < 0 || row >= RowClicker.Rows) throw new ArgumentOutOfRangeException(nameof(row));
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            var main = s.Attach();
+            var form = ById(main, r.Form, TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+            var grid = ById(form, "FGridOne", TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+            var gridHwnd = grid.Properties.NativeWindowHandle.ValueOrDefault;
+            if (gridHwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+            s.Step("click");
+            if (!RowClicker.Click(s.MainHwnd, gridHwnd, row, _o, s.CheckStop, ref _lastClickTick)) return null;
+            var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Interlocked.Exchange(ref _lastInputAt, at);
+            InputSent?.Invoke(at);
+            Thread.Sleep(Settle);
+            s.Step("excel");
+            PressPosted(ById(form, r.Excel, FindWait));
+            return SaveAs(s, folder, r.Lower);
+        });
+    }
+
+    public void Dispose() => _uia.Dispose();
+
+    // ---- 차례 ----
+
+    private T Guard<T>(Session s, Func<T> body)
+    {
+        try
+        {
+            return body();
+        }
+        catch (FstatException)
+        {
+            s.Abort();
+            throw;
+        }
+        catch (Exception e) when (e is not ArgumentException)
+        {
+            s.Abort();
+            throw new FstatException(FstatCodes.Screen);
+        }
+    }
+
+    private static string ParseDay(string date)
+    {
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            throw new ArgumentException("날짜 꼴", nameof(date));
+        return date;
+    }
+
+    private bool Fingerprint(AutomationElement main, AutomationElement bar)
+    {
+        if (ById(main, "trView", TimeSpan.Zero) == null) return false;
+        var names = bar.FindAllChildren().Select(e => e.Name).ToArray();
+        return FstatNames.Menus.All(m => names.Contains(m));
+    }
+
+    private static AutomationElement Menu(AutomationElement main, string name)
+    {
+        FstatNames.CheckMenu(name);
+        var bar = ById(main, "toolBar1", FindWait) ?? throw new FstatException(FstatCodes.Screen);
+        return bar.FindAllChildren().FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.Ordinal))
+            ?? throw new FstatException(FstatCodes.Screen);
+    }
+
+    private void Conditions(AutomationElement main, string day)
+    {
+        Combo(ById(main, "cbxDura", FindWait), "일");
+        var pickers = All(main, "dateTimePicker");
+        var panel = ById(main, "pnlDate", FindWait) ?? throw new FstatException(FstatCodes.Screen);
+        var end = ById(panel, "dateTimePicker", TimeSpan.Zero);
+        if (pickers.Length != 2 || end == null) throw new FstatException(FstatCodes.Screen);
+        var start = pickers.FirstOrDefault(p => !p.Equals(end)) ?? throw new FstatException(FstatCodes.Screen);
+        foreach (var picker in new[] { start, end })
+        {
+            if (!picker.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Screen);
+            try { picker.Patterns.Value.Pattern.SetValue(day); }
+            catch (Exception e) when (e is not FstatException) { throw new FstatException(FstatCodes.DateSet); }
+        }
+        Thread.Sleep(100);
+        foreach (var picker in new[] { start, end })
+        {
+            if (!string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal))
+                throw new FstatException(FstatCodes.DateSet);
+        }
+        Combo(ById(main, "cbxOI", FindWait), "전체");
+        Combo(ById(main, "cbxCli", FindWait), "전체");
+    }
+
+    private static void Combo(AutomationElement? combo, string want)
+    {
+        if (combo == null) throw new FstatException(FstatCodes.Screen);
+        if (ComboText(combo) == want) return;
+        try { combo.AsComboBox().Select(want); }
+        catch (Exception e) when (e is not FstatException) { throw new FstatException(FstatCodes.Screen); }
+        if (ComboText(combo) != want) throw new FstatException(FstatCodes.Screen);
+    }
+
+    private static string ComboText(AutomationElement combo)
+    {
+        if (combo.Patterns.Value.IsSupported) return combo.Patterns.Value.Pattern.Value.ValueOrDefault ?? "";
+        if (combo.Patterns.Selection.IsSupported)
+        {
+            var picked = combo.Patterns.Selection.Pattern.Selection.ValueOrDefault;
+            if (picked != null && picked.Length > 0) return picked[0].Name ?? "";
+        }
+        return "";
+    }
+
+    /// <summary>btnSearch → frmSearch가 떴다 닫히고 btnSearch가 다시 켜지면 끝(U5)</summary>
+    private void Search(Session s, AutomationElement main)
+    {
+        var button = ById(main, "btnSearch", FindWait) ?? throw new FstatException(FstatCodes.Screen);
+        Press(button);
+        var started = DateTime.UtcNow;
+        var busySeen = false;
+        for (;;)
+        {
+            s.CheckStop();
+            var busy = !button.IsEnabled || s.SearchWindowOpen();
+            busySeen |= busy;
+            if (!busy && (busySeen || DateTime.UtcNow - started > TimeSpan.FromSeconds(1.5))) return;
+            Thread.Sleep(50);
+        }
+    }
+
+    /// <summary>우리가 연 저장 창에 전체 경로를 넣고, 다시 읽어 같고 사람 입력이 없을 때만 저장(AC-17011.10)</summary>
+    private string SaveAs(Session s, string folder, bool lower)
+    {
+        if (!Directory.Exists(folder)) throw new FstatException(FstatCodes.Save);
+        var dialog = s.WaitSaveDialog(lower);
+        var name = ById(dialog, FstatNames.FileName, FindWait, ControlType.Edit) ?? throw new FstatException(FstatCodes.Window);
+        var path = Path.Combine(folder, Guid.NewGuid().ToString("N").Substring(0, 12) + ".xls");
+        s.Target = path;
+        var baseline = unchecked((uint)Environment.TickCount);
+        s.Step("save-name");
+        // 저장 창은 뜬 뒤 미리 든 이름을 늦게 채운다. 가라앉은 뒤 넣고, 잠깐 뒤 다시 읽는다
+        Thread.Sleep(1000);
+        name.Patterns.Value.Pattern.SetValue(path);
+        Thread.Sleep(400);
+        if (!string.Equals(name.Patterns.Value.Pattern.Value.ValueOrDefault, path, StringComparison.Ordinal))
+            throw new FstatException(FstatCodes.Save);
+        var last = _o.LastInputTick();
+        if (last != 0 && unchecked((int)(last - baseline)) > 0) throw new FstatException(FstatCodes.Save);
+        s.Step("save-press");
+        Press(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
+        var until = DateTime.UtcNow + _o.SaveWait;
+        long size = -1;
+        var stableSince = DateTime.MaxValue;
+        while (DateTime.UtcNow < until)
+        {
+            s.CheckStop(afterSave: true);
+            if (!Native.Alive(s.DialogHwnd) && File.Exists(path))
+            {
+                var now = new FileInfo(path).Length;
+                if (now != size) { size = now; stableSince = DateTime.UtcNow; }
+                else if (DateTime.UtcNow - stableSince >= TimeSpan.FromSeconds(1) && Readable(path))
+                {
+                    s.Done();
+                    return path;
+                }
+            }
+            Thread.Sleep(100);
+        }
+        throw new FstatException(FstatCodes.Save);
+    }
+
+    private static bool Readable(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    // ---- 찾기 · 누르기 ----
+
+    private static AutomationElement? ById(AutomationElement parent, string id, TimeSpan wait, ControlType? type = null)
+    {
+        FstatNames.Check(id);
+        var until = DateTime.UtcNow + wait;
+        for (;;)
+        {
+            var found = type is ControlType t
+                ? parent.FindFirstDescendant(cf => cf.ByAutomationId(id).And(cf.ByControlType(t)))
+                : parent.FindFirstDescendant(cf => cf.ByAutomationId(id));
+            if (found != null || DateTime.UtcNow >= until) return found;
+            Thread.Sleep(100);
+        }
+    }
+
+    private static AutomationElement[] All(AutomationElement parent, string id)
+    {
+        FstatNames.Check(id);
+        return parent.FindAllDescendants(cf => cf.ByAutomationId(id));
+    }
+
+    private static T? Retry<T>(Session s, Func<T?> find) where T : class
+    {
+        var until = DateTime.UtcNow + FindWait;
+        for (;;)
+        {
+            T? found;
+            try { found = find(); }
+            catch (Exception e) when (e is not FstatException && e is not InvalidOperationException) { found = null; } // 바뀌는 중인 화면(사라진 요소)
+            if (found != null || DateTime.UtcNow >= until) return found;
+            s.CheckStop();
+            Thread.Sleep(100);
+        }
+    }
+
+    /// <summary>Invoke. 모달 창을 여는 단추는 Invoke가 돌아오지 않을 수 있어 따로 부르고 잠깐만 기다린다</summary>
+    private static void Press(AutomationElement? element)
+    {
+        if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
+        Run(() => element.Patterns.Invoke.Pattern.Invoke());
+    }
+
+    /// <summary>모달 창을 여는 엑셀 단추: UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
+    private static void PressPosted(AutomationElement? element)
+    {
+        if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
+        var hwnd = element.Properties.NativeWindowHandle.ValueOrDefault;
+        if (hwnd == IntPtr.Zero || !Native.PostMessage(hwnd, Native.BM_CLICK, IntPtr.Zero, IntPtr.Zero)) throw new FstatException(FstatCodes.Screen);
+    }
+
+    private static void Run(Action action)
+    {
+        var task = Task.Run(action);
+        task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        try { task.Wait(TimeSpan.FromSeconds(1)); }
+        catch (AggregateException) { throw new FstatException(FstatCodes.Screen); }
+    }
+
+    private Process? FindProcess()
+    {
+        var session = Process.GetCurrentProcess().SessionId;
+        return Process.GetProcessesByName(_o.ProcessName)
+            .Where(p => p.SessionId == session)
+            .FirstOrDefault(p => { p.Refresh(); return p.MainWindowHandle != IntPtr.Zero; });
+    }
+
+    private static string? VersionOf(Process process)
+    {
+        try
+        {
+            var file = process.MainModule?.FileName;
+            return file == null ? null : FileVersionInfo.GetVersionInfo(file).FileVersion;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>회차 하나(보고서 하나)의 멈추기 규칙</summary>
+    private sealed class Session
+    {
+        private readonly FstatDriver _d;
+        private readonly CancellationToken _cancel;
+        private readonly DateTime _deadline;
+        private int _pid;
+        public IntPtr MainHwnd { get; private set; }
+        public IntPtr DialogHwnd { get; private set; }
+        private AutomationElement? _dialog;
+        public string? Target { get; set; }
+
+        public Session(FstatDriver d, CancellationToken cancel)
+        {
+            _d = d;
+            _cancel = cancel;
+            _deadline = DateTime.UtcNow + d._o.ReportLimit;
+        }
+
+        public AutomationElement Attach()
+        {
+            CheckCancel();
+            var process = _d.FindProcess() ?? throw new FstatException(FstatCodes.Login);
+            _pid = process.Id;
+            MainHwnd = process.MainWindowHandle;
+            var main = _d._uia.FromHandle(MainHwnd);
+            var bar = ById(main, "toolBar1", TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Login);
+            if (!_d.Fingerprint(main, bar)) throw new FstatException(FstatCodes.Screen);
+            return main;
+        }
+
+        public void Step(string name)
+        {
+            CheckStop();
+            _d._o.Stepped?.Invoke(name);
+        }
+
+        private void CheckCancel()
+        {
+            if (_cancel.IsCancellationRequested) throw new FstatException(FstatCodes.Cancelled);
+        }
+
+        public void CheckStop() => CheckStop(false);
+
+        /// <summary>멈출 일: 취소 · 한도 넘음 · 모르는 창(주 창 · frmSearch · 우리 저장 창 말고).
+        /// 저장을 누른 뒤 뜬 #32770은 덮어쓰기 물음으로 보고 '아니요'만 누르고 멈춘다(늘 빈 폴더에 새 이름이라 뜨지 않아야 함)</summary>
+        public void CheckStop(bool afterSave)
+        {
+            CheckCancel();
+            if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
+            foreach (var hwnd in Native.TopWindows(_pid))
+            {
+                if (hwnd == MainHwnd || hwnd == DialogHwnd || IsSearchWindow(hwnd)) continue;
+                if (afterSave && Native.ClassOf(hwnd) == "#32770")
+                {
+                    AnswerNo(_d._uia.FromHandle(hwnd));
+                    throw new FstatException(FstatCodes.Save);
+                }
+                // 잠깐 떴다 사라지는 창(검색 중 그림 창 등)은 넘긴다: 같은 창이 0.3초 뒤에도 있으면 모르는 창
+                if (_suspect != hwnd) { _suspect = hwnd; _suspectAt = DateTime.UtcNow; continue; }
+                if (DateTime.UtcNow - _suspectAt < TimeSpan.FromMilliseconds(300)) continue;
+                if (Privacy(hwnd) is AutomationElement privacy)
+                {
+                    PressCancel(privacy, FstatNames.PrivacyCancel);
+                }
+                throw new FstatException(FstatCodes.Window);
+            }
+        }
+
+        private IntPtr _suspect;
+        private DateTime _suspectAt;
+
+        private static void AnswerNo(AutomationElement confirm)
+        {
+            var no = confirm.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
+                .FirstOrDefault(b => (b.Name ?? "").StartsWith(FstatNames.OverwriteNo, StringComparison.Ordinal));
+            if (no != null && no.Patterns.Invoke.IsSupported) Run(() => no.Patterns.Invoke.Pattern.Invoke());
+        }
+
+        private AutomationElement? Privacy(IntPtr hwnd)
+        {
+            try
+            {
+                var e = _d._uia.FromHandle(hwnd);
+                return e.Properties.AutomationId.ValueOrDefault == FstatNames.Privacy ? e : null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static void PressCancel(AutomationElement window, string id)
+        {
+            try
+            {
+                var cancel = ById(window, id, TimeSpan.FromSeconds(1), ControlType.Button);
+                if (cancel != null && cancel.Patterns.Invoke.IsSupported) Run(() => cancel.Patterns.Invoke.Pattern.Invoke());
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>아래쪽 표 엑셀 단추 뒤 개인정보 다운로드 사유 창(frmPrivacyMemo): 정한 글만 넣고 확인. 못 넣으면 취소하고 멈춤</summary>
+        private void AnswerPrivacy(AutomationElement privacy)
+        {
+            var memo = ById(privacy, FstatNames.PrivacyMemo, TimeSpan.FromSeconds(2));
+            var ok = ById(privacy, FstatNames.PrivacyOk, TimeSpan.Zero, ControlType.Button);
+            try
+            {
+                if (memo == null || ok == null || !memo.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Window);
+                memo.Patterns.Value.Pattern.SetValue(FstatNames.PrivacyReason);
+                Thread.Sleep(100);
+                if (!string.Equals(memo.Patterns.Value.Pattern.Value.ValueOrDefault, FstatNames.PrivacyReason, StringComparison.Ordinal))
+                    throw new FstatException(FstatCodes.Window);
+            }
+            catch (Exception)
+            {
+                PressCancel(privacy, FstatNames.PrivacyCancel);
+                throw new FstatException(FstatCodes.Window);
+            }
+            Run(() => ok.Patterns.Invoke.Pattern.Invoke());
+        }
+
+        public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(IsSearchWindow);
+
+        /// <summary>검색 중 그림 창(frmSearch, 288x40 — 의원 PC)</summary>
+        private bool IsSearchWindow(IntPtr hwnd)
+        {
+            if (Native.GetWindowRect(hwnd, out var r) && r.Right - r.Left == 288 && r.Bottom - r.Top == 40) return true;
+            try { return _d._uia.FromHandle(hwnd).Properties.AutomationId.ValueOrDefault == "frmSearch"; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>엑셀 단추 뒤 새 창: 파일 이름 칸(1001)이 있는 #32770이면 우리 저장 창, 아니면 누르지 않고 멈춤</summary>
+        public AutomationElement WaitSaveDialog(bool lower)
+        {
+            var until = DateTime.UtcNow + _d._o.SaveWait;
+            var privacyDone = false;
+            while (DateTime.UtcNow < until)
+            {
+                CheckCancel();
+                if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
+                foreach (var hwnd in Native.TopWindows(_pid))
+                {
+                    if (hwnd == MainHwnd || IsSearchWindow(hwnd)) continue;
+                    if (Privacy(hwnd) is AutomationElement privacy)
+                    {
+                        if (!lower || privacyDone)
+                        {
+                            PressCancel(privacy, FstatNames.PrivacyCancel);
+                            throw new FstatException(FstatCodes.Window);
+                        }
+                        AnswerPrivacy(privacy);
+                        privacyDone = true;
+                        var gone = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+                        while (Native.Alive(hwnd) && DateTime.UtcNow < gone) Thread.Sleep(50);
+                        break;
+                    }
+                    if (Native.ClassOf(hwnd) != "#32770") throw new FstatException(FstatCodes.Window);
+                    var dialog = _d._uia.FromHandle(hwnd);
+                    if (ById(dialog, FstatNames.FileName, TimeSpan.FromSeconds(3), ControlType.Edit) == null
+                        || ById(dialog, FstatNames.SaveButton, TimeSpan.Zero, ControlType.Button) == null)
+                        throw new FstatException(FstatCodes.Window);
+                    DialogHwnd = hwnd;
+                    _dialog = dialog;
+                    return dialog;
+                }
+                Thread.Sleep(100);
+            }
+            throw new FstatException(FstatCodes.Window);
+        }
+
+        public void Done()
+        {
+            _dialog = null;
+            DialogHwnd = IntPtr.Zero;
+        }
+
+        /// <summary>멈추기: 우리가 연 저장 창이 떠 있으면 그 취소(id 2), 우리가 만들던 파일은 지움</summary>
+        public void Abort()
+        {
+            try
+            {
+                if (_dialog != null && Native.Alive(DialogHwnd))
+                {
+                    var cancel = ById(_dialog, FstatNames.CancelButton, TimeSpan.FromSeconds(1), ControlType.Button);
+                    if (cancel != null && cancel.Patterns.Invoke.IsSupported) Run(() => cancel.Patterns.Invoke.Pattern.Invoke());
+                    var until = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+                    while (Native.Alive(DialogHwnd) && DateTime.UtcNow < until) Thread.Sleep(100);
+                }
+            }
+            catch (Exception) { }
+            try { if (Target != null && File.Exists(Target)) File.Delete(Target); }
+            catch (Exception) { }
+            Done();
+        }
+    }
+}

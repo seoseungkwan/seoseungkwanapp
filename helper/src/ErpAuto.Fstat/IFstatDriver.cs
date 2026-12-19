@@ -1,0 +1,73 @@
+using System;
+using System.Threading;
+
+namespace ErpAuto.Fstat;
+
+/// <summary>일꾼이 아는 FStat 운전기 틀(design.md 6절). 시험은 가짜 운전기를 끼운다</summary>
+public interface IFstatDriver
+{
+    /// <summary>FStat이 떠 있나 · 판 · 화면 지문(AC-17011.1). 아무것도 누르지 않는다</summary>
+    FstatCheck Check();
+
+    /// <summary>보고서 하나(1 ~ 6)를 그날 하루로 검색해 저장 창으로 <paramref name="folder"/>에 받고 그 경로를 돌려준다. 실패는 <see cref="FstatException"/></summary>
+    string Export(int report, string date, string folder, CancellationToken cancel);
+
+    /// <summary>보고서 4 · 6만: 위 표 줄 <paramref name="row"/>(0 ~ 4)를 한 번 클릭하고 아래 표를 다시 받는다. 클릭 조건이 한도 안에 안 맞으면 누르지 않고 null(AC-17022.5)</summary>
+    string? PickRow(int report, int row, string folder, CancellationToken cancel);
+
+    /// <summary>운전기가 마지막으로 넣은 입력(클릭) 시각(유닉스 ms, 없으면 0)</summary>
+    long LastInputAt { get; }
+
+    /// <summary>입력을 넣을 때마다 그 시각</summary>
+    event Action<long>? InputSent;
+}
+
+public sealed class FstatCheck
+{
+    public FstatCheck(string fstat, string? version, bool screen)
+    {
+        Fstat = fstat;
+        Version = version;
+        Screen = screen;
+    }
+
+    /// <summary>running · login · none</summary>
+    public string Fstat { get; }
+    public string? Version { get; }
+    public bool Screen { get; }
+}
+
+public static class FstatCodes
+{
+    public const string Login = "E-AUTO-UIS-LOGIN";
+    public const string Screen = "E-AUTO-UIS-SCREEN";
+    public const string Window = "E-AUTO-UIS-WINDOW";
+    public const string DateSet = "E-AUTO-UIS-DATE-SET";
+    public const string Save = "E-AUTO-UIS-SAVE";
+    public const string Slow = "E-AUTO-UIS-SLOW";
+    public const string Cancelled = "E-AUTO-CANCELLED";
+}
+
+/// <summary>번호만 싣는 실패(글 · 경로 · 예외 글 없음, AC-17012.5)</summary>
+public sealed class FstatException : Exception
+{
+    public FstatException(string code) : base(code) { Code = code; }
+    public string Code { get; }
+}
+
+public sealed class FstatOptions
+{
+    public string ProcessName { get; set; } = "FStat";
+    /// <summary>보고서 하나 한도(AC-17011.8)</summary>
+    public TimeSpan ReportLimit { get; set; } = TimeSpan.FromMinutes(2);
+    /// <summary>클릭 조건을 기다리는 한도(AC-17022.5)</summary>
+    public TimeSpan ClickWait { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>저장 창이 뜨고 파일이 생기기를 기다리는 한도</summary>
+    public TimeSpan SaveWait { get; set; } = TimeSpan.FromSeconds(15);
+    /// <summary>사람이 마우스 · 키를 안 쓴 시간</summary>
+    public Func<TimeSpan> IdleTime { get; set; } = Native.IdleTime;
+    /// <summary>마지막 입력 틱(GetLastInputInfo)</summary>
+    public Func<uint> LastInputTick { get; set; } = Native.LastInputTick;
+    /// <summary>단계마다(시험용): menu · tree · form · conditions · search · excel · save-name · save-press · click</summary>
+    public Action<string>? Stepped { get; set; }
+}

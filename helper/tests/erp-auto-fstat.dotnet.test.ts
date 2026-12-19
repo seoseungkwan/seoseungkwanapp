@@ -1,0 +1,156 @@
+// spec erp-auto TASK-4(REQ-17011 · REQ-17022): FStat 운전기(helper/src/ErpAuto.Fstat)와 가짜 FStat(helper/tests/FakeFStat)을 감싼다.
+// - C# ErpAuto.Fstat.Tests(net48 · x86): 보고서 표 · 이름 목록 단위 시험 + 이 PC 화면에 가짜 FStat을 띄워 운전기를 돌리는 시험. 윈도우에서만 돈다
+// - 소스 글자(AC-17011.9 · .5 · .12 · AC-17022.5): btnExcel2는 보고서 표의 4 · 6 줄에만, 메뉴 '환경설정' · '종료' · 다른 단추 이름 · 두 번 누르기 · 네트워크가 없다
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { takeOverStaleLock } from './runDotnet'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SRC = path.join(ROOT, 'helper', 'src', 'ErpAuto.Fstat')
+const TESTS = path.join('helper', 'tests', 'ErpAuto.Fstat.Tests')
+const LOCK = path.join(os.tmpdir(), 'precheck-dotnet.lock')
+const ON_WINDOWS = process.platform === 'win32'
+
+type Run = { code: number; output: string }
+let run: Run = { code: -1, output: '' }
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/** runDotnet.ts와 같은 잠금 폴더 안에서 시험 프로젝트를 돌린다 */
+function runTests(timeoutMs: number): Run {
+  const started = Date.now()
+  for (;;) {
+    try {
+      mkdirSync(LOCK)
+      writeFileSync(path.join(LOCK, 'pid.tmp'), String(process.pid))
+      renameSync(path.join(LOCK, 'pid.tmp'), path.join(LOCK, 'pid'))
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (takeOverStaleLock(LOCK)) continue
+    if (Date.now() - started > timeoutMs) throw new Error(`잠금 폴더 ${LOCK}을 ${timeoutMs}ms 동안 잡지 못했다`)
+    sleep(250)
+  }
+  try {
+    const dotnet = path.join(os.homedir(), '.dotnet', 'dotnet.exe')
+    const result = spawnSync(dotnet, ['test', TESTS, '--logger', 'console;verbosity=normal'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: Math.max(1_000, timeoutMs - (Date.now() - started)),
+      maxBuffer: 64 * 1024 * 1024,
+      env: {
+        ...process.env,
+        PATH: `${path.join(os.homedir(), '.dotnet')}${path.delimiter}${process.env.PATH ?? ''}`,
+        DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+        DOTNET_NOLOGO: '1',
+        DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1',
+        DOTNET_CLI_UI_LANGUAGE: 'en',
+        VSLANG: '1033',
+      },
+    })
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
+    if (result.error) return { code: -1, output: `${output}\n${result.error.message}` }
+    return { code: result.status ?? -1, output }
+  } finally {
+    rmSync(LOCK, { recursive: true, force: true })
+  }
+}
+
+beforeAll(() => {
+  if (ON_WINDOWS) run = runTests(420_000)
+}, 450_000)
+
+function tail(text: string): string {
+  return text.split('\n').slice(-60).join('\n')
+}
+
+function count(prefix: 'Passed' | 'Failed', ac: string): number {
+  const escaped = ac.replace(/\./g, '\\.')
+  return (run.output.match(new RegExp(`^\\s*${prefix} .*\\b${escaped}(?![0-9])`, 'gm')) ?? []).length
+}
+
+function expectAc(ac: string) {
+  expect(run.code, tail(run.output)).toBe(0)
+  expect(count('Failed', ac), tail(run.output)).toBe(0)
+  expect(count('Passed', ac), `${ac} 시험이 돌지 않았다\n${tail(run.output)}`).toBeGreaterThan(0)
+}
+
+/** 운전기 C# 글 전부(주석 뺌) */
+function sources(): Map<string, string> {
+  if (!existsSync(SRC)) throw new Error('helper/src/ErpAuto.Fstat 폴더가 없다')
+  const files = new Map<string, string>()
+  for (const name of readdirSync(SRC).filter((n) => n.endsWith('.cs'))) {
+    const text = readFileSync(path.join(SRC, name), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+    files.set(name, text)
+  }
+  if (files.size === 0) throw new Error('운전기 C# 파일이 없다')
+  return files
+}
+
+describe.skipIf(!ON_WINDOWS)('REQ-17011 · REQ-17022 (C# ErpAuto.Fstat.Tests, 가짜 FStat)', () => {
+  for (const [ac, what] of [
+    ['AC-17011.1', 'check: 판 · 화면 지문'],
+    ['AC-17011.2', 'FStat 없음 · 로그인 창 → E-AUTO-UIS-LOGIN'],
+    ['AC-17011.3', '화면 지문 다름 → 안 누르고 E-AUTO-UIS-SCREEN'],
+    ['AC-17011.4', '보고서 1 ~ 6을 6절 차례로 받음'],
+    ['AC-17011.5', '정해 둔 이름만 누름'],
+    ['AC-17011.6', '모르는 창 → 안 누르고 E-AUTO-UIS-WINDOW'],
+    ['AC-17011.7', '날짜 다시 읽기 다름 → E-AUTO-UIS-DATE-SET'],
+    ['AC-17011.8', '멈추기 규칙 하나(취소 · 한도)'],
+    ['AC-17011.9', '일일수입통계 btnExcel2 금지'],
+    ['AC-17011.10', '저장 전 다시 읽기 · 사람 입력 · 파일 확인 · 덮어쓰기 물음 아니요'],
+    ['AC-17011.11', '아래쪽 표 사유 창: 정한 글만 넣고 확인, 다른 때는 취소'],
+    ['AC-17011.12', '줄 클릭 자리 x 60 · y 27 + 19k'],
+    ['AC-17022.2', '위 표 한 번 클릭으로 아래 표 다시 받기'],
+    ['AC-17022.5', 'SendInput 한 번 · 두 번 누르기 없음 · 커서 되돌림 · 조건'],
+  ] as const) {
+    it(`${ac} ${what}`, () => expectAc(ac))
+  }
+})
+
+describe('REQ-17011 · REQ-17022 소스 글자', () => {
+  it('AC-17011.9 btnExcel2는 보고서 표의 4 · 6 줄에만 있고 엑셀 단추는 그 표로만 고른다', () => {
+    const lines = [...sources().entries()].flatMap(([name, text]) =>
+      text.split('\n').filter((l) => l.includes('btnExcel2')).map((l) => `${name}: ${l.trim()}`),
+    )
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatch(/FstatReports\.cs: new FstatReport\(4,/)
+    expect(lines[1]).toMatch(/FstatReports\.cs: new FstatReport\(6,/)
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/"btnExcel"\s*\+|\$"btnExcel|"btnExcel" *\+/)
+  })
+
+  it('AC-17011.5 메뉴 환경설정 · 종료와 다른 단추 이름을 부르지 않고 쓰는 패턴은 정해 둔 것뿐', () => {
+    const all = [...sources().values()].join('\n')
+    for (const bad of ['환경설정', '종료', 'btnOut', 'btnGraph', 'btnLarge', 'btnPrint', 'btnAgo', 'btnNext', 'ckbAdd', 'FGridTwo', 'Keyboard', 'Toggle()']) {
+      expect(all, bad).not.toContain(bad)
+    }
+    expect(all).not.toMatch(/\.Text\s*=|Enter\(|SendKeys|LegacyIAccessible|Patterns\.Text\b|\.Patterns\.Grid|\.Patterns\.Table/)
+  })
+
+  it('AC-17022.5 두 번 누르기가 없고 SendInput 한 곳에서만 누른다', () => {
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/(?<!Get)DoubleClick(?!Time)|mouse_event|Mouse\.Click|\.Click\(|DBLCLK/)
+    expect(all.match(/SendInput\(/g) ?? []).toHaveLength(2) // 선언 하나 + 부르기 하나
+    expect(all.match(/MOUSEEVENTF_LEFTDOWN/g)?.length).toBeGreaterThan(0)
+  })
+
+  it('AC-17011.12 FStat 표 창에 GetScrollBarInfo · SBM_ 말을 부르지 않는다(의원 PC에서 FStat이 AccessViolation)', () => {
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/GetScrollBarInfo|GetScrollInfo|SBM_|ScrollBar/)
+  })
+
+  it('AC-17011.5 운전기는 네트워크를 쓰지 않는다', () => {
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/System\.Net|HttpClient|WebClient|Socket|WebRequest/)
+  })
+})
