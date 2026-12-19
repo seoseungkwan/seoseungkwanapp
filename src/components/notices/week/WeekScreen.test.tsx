@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { isValidElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NoticesWeekPage, { dynamic, metadata } from '@/app/(app)/notices/week/page'
+import { DemoContext } from '@/components/demo/useDemo'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import type { Me } from '@/lib/auth/hospital.server'
 import { readWeek } from '@/lib/storage/notices'
 import type { NoticeWeek, WeekItem } from '@/types/notices'
@@ -11,7 +13,10 @@ import { WeekScreen } from './WeekScreen'
 
 // 고시·공지 주간 모음 /notices/week (specs/notices TASK-19 · REQ-7421, design 10절, 시안 docs/mockups/notices ?s=weekly).
 // 저장소만 가짜이고 글자 도구(lib/notices/view)·날짜(lib/analytics/dates)는 진짜다. 글 제목·요약·숫자는 지어낸 예시이고 환자 자료가 없다
-vi.mock('@/lib/storage/notices', () => ({ readWeek: vi.fn() }))
+// 공지 안 메뉴(specs/tab-tidy AC-16902.4)의 고시·공지 칸 숫자가 unreadCount · NOTICES_CHANGED를 읽는다 — 이 시험에서는 모름(숫자 없음)
+vi.mock('@/lib/storage/notices', () => ({ readWeek: vi.fn(), NOTICES_CHANGED: 'notices:changed', unreadCount: vi.fn(async () => 'failed') }))
+// 공지 안 메뉴가 지금 칸을 고르는 주소(이 화면은 /notices/week)
+vi.mock('next/navigation', () => ({ usePathname: () => '/notices/week', useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }))
 // 쪽 파일의 문지기 읽기(요청 안 한 번)는 가짜다. 문지기와 앱 틀(데스크 막힌 화면)은 (app)/layout·DeskGate 시험이 본다
 const { currentMe } = vi.hoisted(() => ({ currentMe: vi.fn<() => Promise<Me>>() }))
 vi.mock('@/app/(app)/currentMe.server', () => ({ currentMe }))
@@ -293,6 +298,45 @@ describe('AC-7421.1: 모음이 있는 주', () => {
   })
 })
 
+// 탭 줄 정리(specs/tab-tidy): 공지 안 메뉴가 제목 줄 바로 아래에 오고, 인쇄에는 나오지 않는다(A4 한 장 그대로)
+describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
+  it('AC-16902.4: 제목 줄(제목 · 안내 글) 바로 아래 · 작은 탭 [글 목록 | 주간 모음] 위에 공지 안 메뉴가 있고 /notices/week에서도 고시·공지가 지금 칸이다', async () => {
+    await shown()
+    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).parentElement as HTMLElement
+    const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
+    const tabs = screen.getByRole('navigation', { name: '고시·공지' })
+    expect(title.nextElementSibling).toBe(sw)
+    expect(sw.nextElementSibling).toBe(tabs)
+    expect(within(sw).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['고시·공지', '/notices'],
+      ['공지사항', '/announce'],
+    ])
+    expect(within(sw).getByRole('link', { name: '고시·공지' }).getAttribute('aria-current')).toBe('page')
+    expect(tabs.getAttribute('class')).toBe('mt-4 flex gap-1 border-b border-line print:hidden')
+  })
+
+  it('AC-16902.5: 공지 안 메뉴는 인쇄에 나오지 않는다(print:hidden) — 인쇄되는 모음(article)은 그대로이고 그 안에 안 메뉴 링크가 없다', async () => {
+    await shown()
+    const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
+    expect(sw.closest('.print\\:hidden')).not.toBeNull()
+    const sheet = screen.getByRole('article')
+    expect(sheet.contains(sw)).toBe(false)
+    expect(within(sheet).queryByRole('link', { name: '공지사항' })).toBeNull()
+  })
+
+  it('AC-16902.4: 공지사항이 보이지 않으면(체험판에서 끔) 안 메뉴가 없다', async () => {
+    render(
+      <DemoContext.Provider value>
+        <HiddenTabsProvider hidden={['/announce']}>
+          <WeekScreen hospitalName={NAME} today={TODAY} />
+        </HiddenTabsProvider>
+      </DemoContext.Provider>,
+    )
+    await screen.findByRole('heading', { level: 2, name: '고시·공지 주간 모음' })
+    expect(screen.queryByRole('navigation', { name: '공지 안 메뉴' })).toBeNull()
+  })
+})
+
 describe('AC-7421.2: 모음이 없는 주 · 아직 없음', () => {
   it('AC-7421.2: 모음이 하나도 없으면 안내 글이고, 주 이름은 다음 모음이 나올 주(지난주)다', async () => {
     read.mockResolvedValue(null)
@@ -408,12 +452,12 @@ describe('AC-7421.1·AC-7421.3: 그릴 수 없는 주 · 인쇄 여백 · 밑줄
     expect(container.contains(pageRules[0]!)).toBe(true)
   })
 
-  it('AC-7421.1·AC-7421.3: 모든 링크에 밑줄이 없고(no-underline) 모든 목록에 점이 없다(list-none)', async () => {
+  it('AC-7421.1·AC-7421.3·AC-16902.4: 모든 링크에 밑줄이 없고(no-underline) 모든 목록에 점이 없다(list-none)', async () => {
     read.mockResolvedValue({ ...WEEK, weekStart: '2026-11-02', createdAt: '2026-11-08T22:05:00Z' })
     const { container } = await shown({ week: '2026-11-02' })
     const links = Array.from(container.querySelectorAll('a'))
-    // 글 목록 · 주간 모음 · 지난주 · 다음 주
-    expect(links).toHaveLength(4)
+    // 공지 안 메뉴 고시·공지 · 공지사항(specs/tab-tidy AC-16902.4) · 글 목록 · 주간 모음 · 지난주 · 다음 주
+    expect(links).toHaveLength(6)
     for (const a of links) expect(classesOf(a), a.textContent ?? '').toContain('no-underline')
     // 꼭 알 것 3가지 · 글별 요약 · 그 밖의 글
     const lists = Array.from(container.querySelectorAll('ul, ol'))

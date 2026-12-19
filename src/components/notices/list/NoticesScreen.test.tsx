@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DemoContext } from '@/components/demo/useDemo'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { fillProgress, listNotices, setStar, sourceStates } from '@/lib/storage/notices'
 import type { FillProgress, NoticeFilter, NoticePage, NoticeView, SourceView } from '@/types/notices'
@@ -15,7 +17,11 @@ vi.mock('@/lib/storage/notices', () => ({
   setStar: vi.fn(),
   sourceStates: vi.fn(),
   fillProgress: vi.fn(),
+  // 공지 안 메뉴(specs/tab-tidy AC-16902.4)의 고시·공지 칸 숫자가 읽는다 — 이 시험에서는 모름(숫자 없음)
+  unreadCount: vi.fn(async () => 'failed'),
 }))
+// 공지 안 메뉴가 지금 칸을 고르는 주소(이 화면은 /notices)
+vi.mock('next/navigation', () => ({ usePathname: () => '/notices', useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }))
 
 const list = vi.mocked(listNotices)
 const star = vi.mocked(setStar)
@@ -249,7 +255,7 @@ describe('AC-7419.1: 머리 · 작은 탭 · 고르기 줄', () => {
     expect((group.getAttribute('class') ?? '').split(/\s+/)).toContain('inline-flex')
   })
 
-  it('AC-7419.1·AC-7419.2·AC-7419.6: 링크는 모두 밑줄이 없고(no-underline) 목록은 모두 점이 없다(list-none) — 앱에는 a 밑줄·목록 점을 지우는 바탕 규칙이 없다(시안 a·ul 초기화)', async () => {
+  it('AC-7419.1·AC-7419.2·AC-7419.6·AC-16902.4: 링크는 모두 밑줄이 없고(no-underline) 목록은 모두 점이 없다(list-none) — 앱에는 a 밑줄·목록 점을 지우는 바탕 규칙이 없다(시안 a·ul 초기화)', async () => {
     states.mockResolvedValue([
       okSource('hira_notice'),
       okSource('hira_crtr'),
@@ -258,12 +264,45 @@ describe('AC-7419.1: 머리 · 작은 탭 · 고르기 줄', () => {
     const { container } = await shown()
     await screen.findByRole('link', { name: '보건복지부 게시판 열기' })
     const links = Array.from(container.querySelectorAll('a'))
-    // 작은 탭 둘 · 글 줄마다 하나 · 게시판 열기 하나
-    expect(links).toHaveLength(2 + ROWS.length + 1)
+    // 공지 안 메뉴 둘(specs/tab-tidy AC-16902.4) · 작은 탭 둘 · 글 줄마다 하나 · 게시판 열기 하나
+    expect(links).toHaveLength(2 + 2 + ROWS.length + 1)
     for (const a of links) expect((a.getAttribute('class') ?? '').split(/\s+/), a.textContent ?? '').toContain('no-underline')
     const lists = Array.from(container.querySelectorAll('ul, ol'))
     expect(lists.length).toBeGreaterThan(0)
     for (const list of lists) expect((list.getAttribute('class') ?? '').split(/\s+/)).toContain('list-none')
+  })
+})
+
+// 탭 줄 정리(specs/tab-tidy): 탭 띠의 '공지' 자리 하나로 두 화면을 잇는 공지 안 메뉴가 제목 줄 바로 아래에 온다. 화면 제목 · 글 · 작은 탭은 그대로다
+describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
+  it('AC-16902.4·AC-16902.5: 제목 줄(제목 · 안내 글) 바로 아래 · 작은 탭 [글 목록 | 주간 모음] 위에 공지 안 메뉴 [고시·공지 | 공지사항]이 있고 고시·공지가 지금 칸이다. 작은 탭은 그대로 그 아래 16px(mt-4)', async () => {
+    await shown()
+    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).parentElement as HTMLElement
+    const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
+    const tabs = screen.getByRole('navigation', { name: '고시·공지' })
+    expect(title.nextElementSibling).toBe(sw)
+    expect(sw.nextElementSibling).toBe(tabs)
+    expect(within(sw).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['고시·공지', '/notices'],
+      ['공지사항', '/announce'],
+    ])
+    expect(within(sw).getByRole('link', { name: '고시·공지' }).getAttribute('aria-current')).toBe('page')
+    expect(within(sw).getByRole('link', { name: '공지사항' }).hasAttribute('aria-current')).toBe(false)
+    expect(tabs.getAttribute('class')).toBe('mt-4 flex gap-1 border-b border-line')
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['글 목록', '주간 모음'])
+  })
+
+  it('AC-16902.4: 공지사항이 보이지 않으면(체험판에서 끔) 안 메뉴가 없고 제목 줄 바로 아래가 작은 탭이다(지금 화면 그대로)', async () => {
+    await shown(
+      <DemoContext.Provider value>
+        <HiddenTabsProvider hidden={['/announce']}>
+          <NoticesScreen />
+        </HiddenTabsProvider>
+      </DemoContext.Provider>,
+    )
+    expect(screen.queryByRole('navigation', { name: '공지 안 메뉴' })).toBeNull()
+    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).parentElement as HTMLElement
+    expect(title.nextElementSibling).toBe(screen.getByRole('navigation', { name: '고시·공지' }))
   })
 })
 

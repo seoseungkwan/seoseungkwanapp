@@ -9,7 +9,8 @@ import { ScheduleScreen } from '@/components/schedule/ScheduleScreen'
 export const dynamic = 'force-dynamic'
 
 // 브라우저 탭 이름
-export const metadata: Metadata = { title: '일정' }
+// 탭 띠 이름과 같은 '내 일정'(specs/tab-tidy AC-16903.2). 화면 안 글('일정 추가' 등)은 그대로다
+export const metadata: Metadata = { title: '내 일정' }
 
 export default function SchedulePage() {
   return <ScheduleScreen />

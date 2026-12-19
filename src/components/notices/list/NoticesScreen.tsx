@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { ds } from '@/components/ui/classes'
 import { monthText, SOURCES, sourceName } from '@/lib/notices/view'
 import { fillProgress, listNotices, NOTICES_CHANGED, setStar, sourceStates } from '@/lib/storage/notices'
@@ -15,6 +16,7 @@ import { BackfillBand, CheckedLine, filling, StoppedBand } from './SourceBands'
 // 자료는 lib/storage/notices로만 읽고 쓴다. 받은 줄을 related로 다시 거르지 않는다 — 꼭 볼 글(내 낱말)은 DB가 관련 글만 보기에 넣는다.
 // 내 낱말 단추·칸은 쪽 파일이 keywords로 넣는다(이 폴더는 components/notices/keywords를 import하지 않는다). 그 칸은 고르기 첫 줄(flex-wrap)의
 // 바로 아래로 펼쳐지므로 감싸지 않고 '별표만' 바로 뒤에 그대로 둔다. 모든 글은 글자 노드로만 그린다(HTML 해석 없음)
+// 제목 줄 바로 아래 · 작은 탭 위에 공지 안 메뉴 [고시·공지 | 공지사항](specs/tab-tidy AC-16902.4, 둘 다 보일 때만 — 탭 띠의 '공지' 자리 하나로 두 화면을 잇는다)
 
 type Choice = Omit<NoticeFilter, 'offset'>
 // read: 이 쪽을 만든 읽기 번호, choice: 이 쪽의 고르기. 지난 글 더 보기는 이 둘에 묶는다(다시 읽는 동안 남은 앞 쪽의 줄 수로 새 고르기를 읽지 않게)
@@ -168,6 +170,7 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
         <h1 className="text-heading-m font-semibold text-ink">고시·공지</h1>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
+      <NoticeSwitch />
       <nav aria-label="고시·공지" className="mt-4 flex gap-1 border-b border-line">
         <Link
           href="/notices"

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { ds } from '@/components/ui/classes'
 import { addDays, compareYmd, isYmd, weekdayOf, weekStartOf } from '@/lib/analytics/dates'
 import { dateText, dayText, sourcesText, weekPeriodText, ymdOf } from '@/lib/notices/view'
@@ -19,6 +20,7 @@ import { InfoIcon, LeftIcon, PrintIcon, RightIcon } from './icons'
 // 쓰이게 부품 안 <style>로 둔다(서식 화면과 같은 방식, globals.css는 고치지 않는다, 기본값 24).
 // 앱에는 링크 밑줄·목록 점을 지우는 초기화가 없다 → 링크마다 no-underline, 목록마다 list-none을 직접 준다(시안에 밑줄·점 없음)
 // 관련 글 = related 참인 글. 관련 아님·관련 여부 모름(요약 전·실패)은 '그 밖의 글'에 제목만 적는다. 모든 글은 글자 노드로만 그린다(HTML 해석 없음)
+// 쪽 머리 바로 아래 · 작은 탭 위에 공지 안 메뉴 [고시·공지 | 공지사항](specs/tab-tidy AC-16902.4, 둘 다 보일 때만) — 그 부품도 print:hidden이라 인쇄는 그대로다
 
 type Props = {
   /** 내 병원 이름(문지기가 읽은 줄). 비면 ' · {병원 이름}'을 뺀다(기본값 15) */
@@ -89,6 +91,7 @@ export function WeekScreen({ hospitalName, today, week }: Props) {
         <h1 className="text-heading-m font-semibold text-ink">고시·공지</h1>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
+      <NoticeSwitch />
       <nav aria-label="고시·공지" className="mt-4 flex gap-1 border-b border-line print:hidden">
         <Link href="/notices" className={`${SUBTAB} -ml-3 font-medium text-ink-2 hover:text-ink ${ds.focusRing}`}>
           글 목록

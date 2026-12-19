@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
 import { look } from '@/components/library/look'
+import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { useReadOnly } from '@/components/shell/viewing'
 import { listOrder, type Announcement } from '@/lib/announce/announce'
 import { announceLive, requestAnnounceCheck } from '@/lib/announce/live'
@@ -23,6 +24,7 @@ import { WriteDialog } from './WriteDialog'
 // readClinics도 부르지 않으며, 보는 중에는 글을 열어도 읽음 함수를 부르지 않는다. 읽는 중에는 h1·안내만, 못 읽으면 카드(640) + [다시 읽기].
 // 다른 곳(뜨는 창·다른 탭)에서 안 읽음이 바뀌면(announceLive) 지금 표와 다를 때만 표를 그대로 둔 채 조용히 다시 읽는다.
 // 공지사항은 모든 의원이 같은 하나다 — 병원 id를 다루지 않는다. 화면 글자는 requirements.md '화면 글자' 그대로다. 폰 전용 모양은 없다
+// 목록 보기의 제목 줄(제목 · [새 공지] · 안내 글) 바로 아래에 공지 안 메뉴 [고시·공지 | 공지사항](specs/tab-tidy AC-16902.4, 둘 다 보일 때만). 글 읽기에는 없다
 
 const LEAD = '관리자가 올린 안내를 여기서 봐요.'
 const FOOT =
@@ -156,6 +158,7 @@ export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
             )}
           </div>
           <p className="mt-1 text-body text-ink-2">{LEAD}</p>
+          <NoticeSwitch />
 
           {load.status === 'failed' && (
             <>

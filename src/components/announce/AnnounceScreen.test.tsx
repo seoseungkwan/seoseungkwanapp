@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DemoContext } from '@/components/demo/useDemo'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { ANNOUNCE_CHECK, announceLive } from '@/lib/announce/live'
 import {
@@ -51,6 +53,8 @@ vi.mock('next/navigation', async () => {
   }
 })
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ fake: 'client' }) }))
+// 공지 안 메뉴(specs/tab-tidy AC-16902.4)의 고시·공지 칸 숫자가 읽는다 — 이 시험에서는 모름(숫자 없음)
+vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', unreadCount: vi.fn(async () => 'failed') }))
 vi.mock('@/lib/storage/announce', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/announce')>()),
   listAnnouncements: vi.fn(),
@@ -123,6 +127,67 @@ describe('AC-2755.1: 목록 화면 차례 — 머리 · 안내 · 표', () => {
     const t = await table()
     expect(classes(t.parentElement!)).toContain('overflow-x-auto')
     expect(phoneClasses(container)).toEqual([])
+  })
+})
+
+// 탭 줄 정리(specs/tab-tidy): 탭 띠의 '공지' 자리 하나로 두 화면을 잇는 공지 안 메뉴가 목록 보기의 제목 줄 바로 아래에 온다. 글 읽기에는 없다
+describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
+  it.each([false, true])('AC-16902.4·AC-16902.5: 목록 보기(관리자 %s)는 제목 줄(제목 · [새 공지] · 안내 글) 바로 아래 · 표 위에 공지 안 메뉴 [고시·공지 | 공지사항]이 있고 공지사항이 지금 칸이다. 제목 · 안내 · 표는 그대로', async (isAdmin) => {
+    show(isAdmin)
+    const t = await table()
+    const lead = screen.getByText(LEAD)
+    const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
+    expect(lead.nextElementSibling).toBe(sw)
+    expect(before(sw, t)).toBe(true)
+    expect(before(screen.getByRole('heading', { level: 1, name: '공지사항' }), sw)).toBe(true)
+    if (isAdmin) expect(before(screen.getByRole('button', { name: '새 공지' }), sw)).toBe(true)
+    expect(within(sw).getAllByRole('link').map((a) => [a.firstChild?.textContent, a.getAttribute('href')])).toEqual([
+      ['고시·공지', '/notices'],
+      ['공지사항', '/announce'],
+    ])
+    expect(within(sw).getByRole('link', { name: /^공지사항/ }).getAttribute('aria-current')).toBe('page')
+    expect(within(sw).getByRole('link', { name: '고시·공지' }).hasAttribute('aria-current')).toBe(false)
+  })
+
+  it('AC-16902.4: 안 메뉴의 공지사항 칸에는 안 읽은 공지 수가 탭과 같은 숫자로 붙는다(announceLive)', async () => {
+    act(() => announceLive.set(['n1', 'n2']))
+    show(false)
+    await table()
+    const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
+    expect(within(sw).getByRole('link', { name: /^공지사항/ }).textContent).toBe('공지사항2안 읽은 공지 2개')
+  })
+
+  it('AC-16902.4: 글 읽기(?id=)에는 안 메뉴가 없다(지금 [목록] 길 그대로)', async () => {
+    show(false, { search: 'id=n2' })
+    await article()
+    expect(screen.queryByRole('navigation', { name: '공지 안 메뉴' })).toBeNull()
+  })
+
+  it('AC-16902.4: 고시·공지가 숨김이면(관리자만 보는 탭) 안 메뉴가 없다 — 탭 띠의 공지 자리가 바로 공지사항이다', async () => {
+    nav.set('')
+    render(
+      <HiddenTabsProvider hidden={['/notices']}>
+        <ViewingProvider viewing={null}>
+          <AnnounceScreen isAdmin={false} />
+        </ViewingProvider>
+      </HiddenTabsProvider>,
+    )
+    await table()
+    expect(screen.queryByRole('navigation', { name: '공지 안 메뉴' })).toBeNull()
+    expect(screen.getByText(LEAD).nextElementSibling?.tagName).not.toBe('NAV')
+  })
+
+  it('AC-16902.4: 체험판에서 고시·공지를 끄지 않았으면 체험판에도 안 메뉴가 있다', async () => {
+    nav.set('')
+    render(
+      <DemoContext.Provider value>
+        <ViewingProvider viewing={null}>
+          <AnnounceScreen isAdmin={false} />
+        </ViewingProvider>
+      </DemoContext.Provider>,
+    )
+    await table()
+    expect(screen.getByRole('navigation', { name: '공지 안 메뉴' })).toBeTruthy()
   })
 })
 

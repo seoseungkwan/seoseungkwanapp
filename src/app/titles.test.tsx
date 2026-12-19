@@ -2,6 +2,7 @@
 import type { Metadata } from 'next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { notReadyFeature, type NotReadyPath } from '@/components/common/notReadyFeatures'
+import { DEMO_TITLES } from '@/components/demo/paths'
 import { MENU } from '@/components/shell/menu'
 import { guardPage } from '@/lib/auth/guard.server'
 import type { Hospital, Me } from '@/lib/auth/hospital.server'
@@ -94,7 +95,7 @@ const APP_PAGES: Array<{ path: string; title: string; load: () => Promise<{ meta
   { path: '/location', title: '입지 분석', load: () => import('./(app)/location/page') }, // 관리자만(location AC-7901.2)
   { path: '/library', title: '자료실', load: () => import('./(app)/library/page') }, // 승인된 사람 모두(library AC-8105.1)
   { path: '/announce', title: '공지사항', load: () => import('./(app)/announce/page') }, // 원장·관리자(announce AC-2755.1, 데스크는 DeskGate가 막음)
-  { path: '/schedule', title: '일정', load: () => import('./(app)/schedule/page') }, // 원장·관리자 자기 일정(schedule AC-10111.5, 데스크는 DeskGate·보는 중은 ViewGate가 막음)
+  { path: '/schedule', title: '내 일정', load: () => import('./(app)/schedule/page') }, // 원장·관리자 자기 일정(schedule AC-10111.5, 이름 '내 일정' tab-tidy AC-16903.2, 데스크는 DeskGate·보는 중은 ViewGate가 막음)
   { path: '/erp', title: 'ERP 마감', load: () => import('./(app)/erp/page') }, // 원장·관리자(erp-tab AC-11420.1, 데스크는 DeskGate·보는 중은 ViewGate가 막음)
   { path: '/mediai', title: 'MediAi', load: () => import('./(app)/mediai/page') }, // 원장·관리자(mediai AC-13005.1, 데스크는 DeskGate·보는 중은 ViewGate가 막음)
   { path: '/cashbook', title: '수입지출', load: () => import('./(app)/cashbook/page') }, // 원장·관리자(cashbook AC-13501.1, 데스크는 DeskGate·보는 중은 ViewGate가 막음)
@@ -129,11 +130,17 @@ describe('AC-402.4: 앱 페이지의 탭 이름', () => {
     expect(titles).not.toContain('매출')
   })
 
-  it('AC-10111.5: /schedule 페이지의 metadata.title은 준비 중 자료가 아니라 페이지가 직접 적은 "일정"이고 표에 한 줄이다', async () => {
+  it('AC-10111.5·AC-16903.2: /schedule 페이지의 metadata.title은 준비 중 자료가 아니라 페이지가 직접 적은 "내 일정"이고 표에 한 줄이다', async () => {
     const { metadata } = await import('./(app)/schedule/page')
-    expect(metadata.title).toBe('일정')
+    expect(metadata.title).toBe('내 일정')
     expect(notReadyFeature('/schedule' as NotReadyPath)).toBeUndefined()
-    expect(APP_PAGES.filter((p) => p.path === '/schedule').map((p) => p.title)).toEqual(['일정'])
+    expect(APP_PAGES.filter((p) => p.path === '/schedule').map((p) => p.title)).toEqual(['내 일정'])
+  })
+
+  it("AC-16903.2: 체험판 /schedule의 브라우저 탭 이름도 '내 일정'이다(앱 · 체험판 같다). 직원 근무표(/staff/schedule)는 '직원' 그대로", () => {
+    expect(DEMO_TITLES['/schedule']).toBe('내 일정')
+    expect(DEMO_TITLES['/staff/schedule']).toBe('직원')
+    expect(Object.values(DEMO_TITLES)).not.toContain('일정')
   })
 
   it('AC-11301.2: /kakao 페이지의 metadata.title은 페이지가 직접 적은 "카톡알림"이다(?s= 안 탭도 같은 이름)', async () => {

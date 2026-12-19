@@ -16,7 +16,7 @@ export const DEMO_TITLES = {
   '/sunap': '수납일지',
   '/calendar': '예약',
   '/kakao': '카톡알림',
-  '/schedule': '일정',
+  '/schedule': '내 일정', // 앱 페이지와 같다(specs/tab-tidy AC-16903.2)
   '/mediai': 'MediAi',
   '/erp': 'ERP 마감',
   '/cashbook': '수입지출',
