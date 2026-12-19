@@ -1,7 +1,8 @@
 import { readDx } from '@/components/mediai/dx/read'
 import { greets, readStats } from '@/components/mediai/stats/read'
 import type { StatsAsk } from '@/components/mediai/stats/types'
-import { readNumbers, WHEN, WHICH } from '@/lib/mediai/numbers/read'
+import { findDays } from '@/lib/mediai/numbers/days'
+import { HOW_MANY, readNumbers, WHATS, WHEN, WHICH } from '@/lib/mediai/numbers/read'
 import type { Ask, AskHospital } from '@/lib/mediai/numbers/types'
 import { privacyProblem } from '@/lib/worklog/notes'
 import { dividesByZero, plainCalc, ZERO_DIVIDE } from './calc'
@@ -47,6 +48,18 @@ function readHere(question: string, known: TurnKnown): HereRead | null {
   if (read === null) return null
   if (read.kind === 'say') return { kind: 'say', text: read.text, why: whyOf(read.text) }
   return read.kind === 'stats' ? { kind: 'stats', ask: read } : { kind: 'numbers', ask: read }
+}
+
+/**
+ * AI가 숫자 질문이라 한 글을 화면의 읽기 코드가 읽을 만한가(specs/mediai-chat-2 REQ-16703): 숫자 이름 말(신환 · 매출 · 몇 명 …)이나
+ * 때 말(어제 · 지난달)이 있거나 읽기 코드가 읽는다(되묻는 글 포함). AI 컴퓨터가 쓰는 순수 코드라 글과 오늘만 받고 병원 목록 · 집계를 읽지 않는다
+ */
+export function readsAsNumbers(text: string, today: string): boolean {
+  // HOW_MANY는 g 깃발이 있어 그대로 test하면 부를 때마다 답이 달라진다
+  const word = WHATS.some(([, words]) => new RegExp(words.source).test(text)) || new RegExp(HOW_MANY.source).test(text)
+  if (word || findDays(text, today).days !== null) return true
+  // 병원 목록 없이 관리자 기준으로: '읽을 수 있는 글인가'만 본다. 누가 볼 수 있는지는 화면(planRoute)이 정한다
+  return readHere(text, { today, hospitals: [], isAdmin: true, dxHidden: false }) !== null
 }
 
 /** 다음 질문을 이을 뼈대. text = 알아들은 온전한 질문 */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AskHospital, Metric } from '@/lib/mediai/numbers/types'
 import { ASK_WHAT } from './understand'
 import { ZERO_DIVIDE } from './calc'
-import { contextOf, planRoute, planTurn, whenOff, type Plan, type TurnKnown } from './turn'
+import { contextOf, planRoute, planTurn, readsAsNumbers, whenOff, type Plan, type TurnKnown } from './turn'
 import type { Frame, Turn } from './types'
 
 // 대화 두뇌 (specs/mediai-chat design.md 2 · 6절, TASK-7). 병원 이름 · 질문은 모두 지어낸 것이다. 오늘은 2026-12-17 목요일
@@ -168,5 +168,32 @@ describe('whenOff: AI 컴퓨터가 답하지 못할 때 (AC-13904.7)', () => {
     for (const said of ['소견서는?', '5번 받으면?', '그거 몇 시까지야']) expect(whenOff(said, planTurn(said, turns, KNOWN), turns), said).toEqual({ lost: true })
     for (const said of ['주차 어디야', '독감 주사 얼마']) expect(whenOff(said, planTurn(said, turns, KNOWN), turns), said).toEqual({ text: said })
     expect(whenOff('소견서는?', planTurn('소견서는?', [], KNOWN), [])).toEqual({ text: '소견서는?' })
+  })
+})
+
+// ── 2차 (specs/mediai-chat-2 design.md 2-3절): AI가 숫자 질문이라 한 글을 화면의 읽기 코드가 읽을 만한가 ──
+describe('REQ-16703 숫자로 읽을 만한 글인가 (readsAsNumbers)', () => {
+  const TODAY = '2026-12-17'
+
+  it('AC-16703.1: 숫자 이름 말도 때 말도 없고 읽기 코드도 읽지 못하는 글은 거짓이다(메뉴얼로 답할 글)', () => {
+    for (const text of ['월급날 언제', '급여 언제 들어와', '급여 명세서 어디로 와', '통장 바꾸려면 언제까지 내', '쉬는 날이면 급여 언제 들어와']) expect(readsAsNumbers(text, TODAY), text).toBe(false)
+  })
+
+  it('AC-16703.2: 숫자 이름 말(신환 · 매출 · 몇 명)이 있으면 참이다', () => {
+    for (const text of ['어제 신환', '지난달 매출 얼마야', '어제 몇 명 왔어', '직원 몇 명이야', '매출']) expect(readsAsNumbers(text, TODAY), text).toBe(true)
+  })
+
+  it('AC-16703.2: 병원 이름이 든 글은 병원 목록 없이도 숫자 이름 말 · 때 말로 참이다', () => {
+    for (const text of ['다라 어제 신환', '다라 어제 어땠어', '지난달 어땠어']) expect(readsAsNumbers(text, TODAY), text).toBe(true)
+  })
+
+  it('AC-16703.2: 읽기 코드가 읽는 글(인사 · 상병 · 통계, 되묻는 글도)은 참이다', () => {
+    for (const text of ['안녕', '도수치료 상병 뭐 있어야 해', '노쇼율 알려줘']) expect(readsAsNumbers(text, TODAY), text).toBe(true)
+  })
+
+  it('AC-16703.3: 같은 글로 여러 번 불러도 답이 같고 인자는 글과 오늘뿐이다', () => {
+    for (const text of ['어제 몇 명 왔어', '직원 몇 명이야', '몇 명 왔어']) expect([1, 2, 3, 4].map(() => readsAsNumbers(text, TODAY)), text).toEqual([true, true, true, true])
+    expect([1, 2, 3].map(() => readsAsNumbers('월급날 언제', TODAY))).toEqual([false, false, false])
+    expect(readsAsNumbers.length).toBe(2)
   })
 })
