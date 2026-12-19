@@ -37,6 +37,9 @@ public sealed class AgentClient : IAgentLink
     private readonly string installDir;
     private readonly TimeSpan exportTimeout;
     private int lastId;
+    private readonly object writeLock = new();
+    private volatile AgentPipe? current;
+    private volatile int cancelId;
 
     public AgentClient(Func<AgentPipe?> connect, Action startTask, string installDir, TimeSpan? exportTimeout = null)
     {
@@ -47,6 +50,31 @@ public sealed class AgentClient : IAgentLink
     }
 
     private static AgentReply Fail(string code) => new() { Ok = false, Code = code };
+
+    private int NextId()
+    {
+        var id = Interlocked.Increment(ref lastId);
+        if (id > 0) return id;
+        Interlocked.Exchange(ref lastId, 1);
+        return 1;
+    }
+
+    public void Cancel()
+    {
+        var pipe = current;
+        if (pipe == null) return;
+        var id = NextId();
+        cancelId = id;
+        try
+        {
+            lock (writeLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, AgentCommand.Cancel));
+        }
+        catch (Exception e) when (e is IOException || e is InvalidDataException || e is ObjectDisposedException || e is NotSupportedException)
+        {
+            // 못 썼으면 관을 끊는다: 일꾼은 끊김을 cancel과 같이 하고 회차 폴더를 지운다
+            try { pipe.Dispose(); } catch (IOException) { }
+        }
+    }
 
     private AgentPipe? Connect()
     {
@@ -70,15 +98,10 @@ public sealed class AgentClient : IAgentLink
         {
             var peer = PeerRule.Check(pipe.ServerExe, installDir, pipe.OwnerSid);
             if (peer != null) return Fail(peer);
-            var id = Interlocked.Increment(ref lastId);
-            if (id <= 0)
-            {
-                Interlocked.Exchange(ref lastId, 1);
-                id = 1;
-            }
+            var id = NextId();
             try
             {
-                PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date));
+                lock (writeLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date));
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is ObjectDisposedException)
             {
@@ -99,6 +122,8 @@ public sealed class AgentClient : IAgentLink
                             return;
                         }
                         var reply = AgentMessages.ParseReply(line);
+                        // cancel 요청의 답({ ok })은 건너뛴다. 도는 일의 답은 E-AUTO-CANCELLED로 온다
+                        if (reply != null && reply.Id != id && reply.Id == cancelId) continue;
                         if (reply == null || reply.Id != id)
                         {
                             code = AutoErrors.PipeBad;
@@ -123,11 +148,19 @@ public sealed class AgentClient : IAgentLink
                 }
             })
             { IsBackground = true, Name = "ErpAuto.AgentRead" };
+            current = pipe;
             reader.Start();
             var timeout = command == AgentCommand.Export || command == AgentCommand.Codes ? exportTimeout : ShortTimeout;
             // 멈춘 일꾼: 관을 놓으면 일꾼은 cancel과 같이 하고 회차 폴더를 지운다(design.md 4절)
-            if (!reader.Join(timeout)) return Fail(AutoErrors.UisSlow);
-            return final ?? Fail(code ?? AutoErrors.Agent);
+            try
+            {
+                if (!reader.Join(timeout)) return Fail(AutoErrors.UisSlow);
+                return final ?? Fail(code ?? AutoErrors.Agent);
+            }
+            finally
+            {
+                current = null;
+            }
         }
     }
 }

@@ -71,6 +71,12 @@ public sealed class RunEngine
     private DateTimeOffset? waitSince;
     private int runNo;
     private volatile bool stopAsked;
+    /// <summary>엑셀 받기 중(일꾼 export가 도는 중)</summary>
+    private volatile bool exporting;
+    /// <summary>이번 export에 [멈추기]로 cancel을 보냄</summary>
+    private volatile bool stopSent;
+    /// <summary>이번 export에 사람 입력으로 cancel을 보냄(AC-17008.3)</summary>
+    private volatile bool pauseSent;
 
     public RunEngine(RunParts parts)
     {
@@ -82,8 +88,21 @@ public sealed class RunEngine
     /// <summary>다시 할 날과 그 때</summary>
     public IReadOnlyDictionary<string, DateTimeOffset> RetryAt => pending.ToDictionary(k => k.Key, v => v.Value.At, StringComparer.Ordinal);
 
-    /// <summary>[멈추기]: 지금 날이 끝나면 남은 날을 시작하지 않는다(아무 스레드에서)</summary>
-    public void AskStop() => stopAsked = true;
+    /// <summary>
+    /// [멈추기](아무 스레드에서): 엑셀 받기 중이면 일꾼에게 지금 cancel을 보내고 그날은 '멈춤'(다시 안 함, AC-17016.2 · 17011.8).
+    /// ERP 단계는 끊지 않고 그 단계가 끝난 뒤 남은 날을 시작하지 않는다
+    /// </summary>
+    public void AskStop()
+    {
+        stopAsked = true;
+        var view = runView;
+        if (view != null) view.StopAsked = true;
+        if (exporting && !stopSent)
+        {
+            stopSent = true;
+            p.Agent.Cancel();
+        }
+    }
 
     private string Today => Ymd.Today(p.Clock.Now);
 
@@ -218,7 +237,8 @@ public sealed class RunEngine
         foreach (var job in jobs)
         {
             if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
-            RunDay(job, byPerson, waited);
+            // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
+            if (!RunDay(job, byPerson, waited)) break;
         }
         stopAsked = false;
         Publish();
@@ -265,7 +285,8 @@ public sealed class RunEngine
         return seen;
     }
 
-    private void RunDay(DayJob job, bool byPerson, int waited)
+    /// <summary>날 하나. 사람 입력으로 엑셀 받기를 멈췄으면 false(그날은 기록하지 않고 2분 쉬기 뒤 받기부터 다시)</summary>
+    private bool RunDay(DayJob job, bool byPerson, int waited)
     {
         var t0 = p.Clock.Now;
         var today = Ymd.Today(t0);
@@ -278,20 +299,57 @@ public sealed class RunEngine
         var reads = job.From == RetryFrom.Fill ? job.Reads : null;
         var files = 0;
         var blank = 0;
+        var paused = false;
         p.Awake.Hold();
         try
         {
             if (reads == null)
             {
-                var reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
+                var sinceMs = t0.ToUnixTimeMilliseconds();
+                var lastDone = 0;
+                var inputSeen = false;
+                stopSent = false;
+                pauseSent = false;
+                exporting = true;
+                AgentReply reply;
+                try
                 {
-                    var view = runView;
-                    if (view == null) return;
-                    view.ReportsDone = pr.Done;
-                    view.ReportsTotal = pr.Total;
-                    Publish();
-                });
-                if (!reply.Ok)
+                    reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
+                    {
+                        var view = runView;
+                        if (view != null)
+                        {
+                            view.ReportsDone = pr.Done;
+                            view.ReportsTotal = pr.Total;
+                        }
+                        // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
+                        if (!stopSent && !pauseSent)
+                        {
+                            if (ScheduleRules.PauseForInput(byPerson, RunStep.Export, p.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, pr.InputAt)) inputSeen = true;
+                            var boundary = pr.Done > lastDone;
+                            if (inputSeen && boundary)
+                            {
+                                pauseSent = true;
+                                p.Agent.Cancel();
+                            }
+                        }
+                        if (pr.Done > lastDone) lastDone = pr.Done;
+                        Publish();
+                    });
+                }
+                finally
+                {
+                    exporting = false;
+                }
+                if (stopSent)
+                {
+                    outcome = new DayOutcome(DayStatus.Stopped, null, false);
+                }
+                else if (pauseSent && !reply.Ok)
+                {
+                    paused = true;
+                }
+                else if (!reply.Ok)
                 {
                     outcome = DayOutcome.Fail(reply.Code ?? AutoErrors.Agent);
                 }
@@ -333,7 +391,7 @@ public sealed class RunEngine
                 }
             }
 
-            if (outcome == null && reads != null)
+            if (!paused && outcome == null && reads != null)
             {
                 runView.Step = RunStep.Plan;
                 var jobJson = UisJob.Of(reads, CodeSettings(s), JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
@@ -369,7 +427,21 @@ public sealed class RunEngine
         {
             p.Awake.Release();
         }
+        if (paused)
+        {
+            // 1판: 이어 받기 대신 2분 쉰 뒤 그날 받기를 처음부터 다시(받은 파일은 일꾼이 지움)
+            var now = p.Clock.Now;
+            runView = null;
+            phase = TrayPhase.Waiting;
+            waitDay = Ymd.Today(now);
+            waitSince = now;
+            waitView = new WaitView { Day = job.Day, Since = now };
+            Log(new LogLine { At = now, Run = runNo, Step = LogStep.Wait, Day = job.Day, Status = "-", Ms = (long)(now - t0).TotalMilliseconds, How = job.How });
+            Publish();
+            return false;
+        }
         Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, waited, t0);
+        return true;
     }
 
     private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, int waited, DateTimeOffset t0)

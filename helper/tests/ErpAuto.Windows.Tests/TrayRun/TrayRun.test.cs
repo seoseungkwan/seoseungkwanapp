@@ -524,4 +524,150 @@ public class TrayRunTests
             File.Delete(file);
         }
     }
+    // ---- AC-17016.2 · AC-17011.8: [멈추기]는 엑셀 받기 중이면 일꾼을 지금 멈춘다 ----
+
+    [Fact]
+    public void AC_17016_2_stop_during_excel_stage_cancels_the_agent_now_and_marks_the_day_stopped()
+    {
+        var rig = new Rig();
+        rig.Agent.Steps = new List<AgentReply> { FakeAgent.Step(1), FakeAgent.Step(2), FakeAgent.Step(3) };
+        rig.Agent.Before = i => { if (i == 1) rig.Engine.AskStop(); };
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Cancels);
+        Assert.Empty(rig.Erp.Opens);
+        var day = rig.Day(Today)!;
+        Assert.Equal(DayStatus.Stopped, day.S);
+        Assert.Null(day.Code);
+        Assert.False(rig.Engine.RetryAt.ContainsKey(Today));
+
+        // 10분 뒤에도 다시 하지 않는다
+        rig.Agent.Before = null;
+        rig.Later(TimeSpan.FromMinutes(10));
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Exports);
+    }
+
+    [Fact]
+    public void AC_17016_2_stop_during_erp_stage_does_not_cancel_and_stops_the_remaining_days()
+    {
+        var rig = new Rig();
+        rig.Store.Settings.Auto.Missed = true;
+        rig.Store.State.AutoOnSince = "2026-12-18";
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        var first = true;
+        rig.Agent.Answer = (cmd, date) => Reads.Day(date!);
+        rig.Engine.Changed += st =>
+        {
+            if (first && st.Run?.Step == RunStep.Fill) { first = false; rig.Engine.AskStop(); }
+        };
+        rig.Engine.Tick();
+        Assert.Equal(0, rig.Agent.Cancels);
+        Assert.Equal(DayStatus.Done, rig.Day("2026-12-18")!.S);
+        Assert.Null(rig.Day(Today));
+        Assert.Equal(1, rig.Agent.Exports);
+    }
+
+    [Fact]
+    public void AC_17016_2_cancel_on_the_pipe_and_close_the_pipe_when_the_write_fails()
+    {
+        var reply = AgentMessages.Progress(1, 1, 6, 1, 0) + "\n";
+        var stream = new Duplex(reply);
+        AgentClient? client = null;
+        client = new AgentClient(() => new AgentPipe(stream, AgentExe, PeerRule.Administrators), () => { }, Install, TimeSpan.FromSeconds(5));
+        var got = client.Call(AgentCommand.Export, Today, _ => client.Cancel());
+        Assert.False(got.Ok);
+        var written = System.Text.Encoding.UTF8.GetString(stream.Written.ToArray());
+        Assert.Contains("\"cmd\":\"export\"", written);
+        Assert.Contains("\"cmd\":\"cancel\"", written);
+
+        var broken = new Broken(AgentMessages.Progress(1, 1, 6, 1, 0) + "\n");
+        var client2 = new AgentClient(() => new AgentPipe(broken, AgentExe, PeerRule.Administrators), () => { }, Install, TimeSpan.FromSeconds(5));
+        client2.Call(AgentCommand.Export, Today, _ => client2.Cancel());
+        Assert.True(broken.Disposed);
+    }
+
+    private sealed class Broken : Stream
+    {
+        private readonly MemoryStream input;
+        private int writes;
+        public bool Disposed;
+        public Broken(string replies) => input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(replies));
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => input.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => 0;
+        public override void SetLength(long value) { }
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (++writes > 1) throw new IOException("끊김");
+        }
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    // ---- AC-17008.3: 저절로 회차의 엑셀 받기 중 사람 입력 → 보고서 하나 끝에서 멈추고 2분 쉬면 처음부터 다시 ----
+
+    [Fact]
+    public void AC_17008_3_person_input_cancels_at_the_next_report_boundary_and_reruns_after_two_idle_minutes()
+    {
+        var rig = new Rig();
+        rig.Agent.Steps = new List<AgentReply> { FakeAgent.Step(1), FakeAgent.Step(1), FakeAgent.Step(2), FakeAgent.Step(3) };
+        rig.Agent.Before = i =>
+        {
+            if (i == 1)
+            {
+                rig.Clock.Now = rig.Clock.Now.AddSeconds(20);
+                rig.Idle.LastInput = rig.Clock.Now;
+            }
+        };
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Cancels);
+        // 입력은 둘째 progress(보고서 1 안)에서 보았고, cancel은 다음 보고서 끝(셋째 progress, done 2)에서
+        Assert.Equal(3, rig.Agent.Sent);
+        Assert.Null(rig.Day(Today));
+        Assert.Empty(rig.Erp.Opens);
+        Assert.Equal(TrayPhase.Waiting, rig.Last!.Phase);
+
+        // 아직 2분 안 쉼: 다시 시작하지 않는다
+        rig.Agent.Before = null;
+        rig.Clock.Now = rig.Clock.Now.AddMinutes(1);
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Exports);
+
+        // 2분 넘게 쉼: 그날 받기를 처음부터 다시
+        rig.Later(TimeSpan.FromMinutes(3));
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Tick();
+        Assert.Equal(2, rig.Agent.Exports);
+        Assert.Equal(DayStatus.Done, rig.Day(Today)!.S);
+        Assert.Equal(1, rig.Day(Today)!.Tries);
+    }
+
+    [Fact]
+    public void AC_17008_3_agent_input_within_one_second_and_person_runs_do_not_pause()
+    {
+        var rig = new Rig();
+        var inputAt = rig.Clock.Now.AddSeconds(20);
+        rig.Agent.Steps = new List<AgentReply> { FakeAgent.Step(1), FakeAgent.Step(2, inputAt.ToUnixTimeMilliseconds()), FakeAgent.Step(3, inputAt.ToUnixTimeMilliseconds()) };
+        rig.Agent.Before = i => { if (i == 1) rig.Idle.LastInput = inputAt.AddMilliseconds(500); };
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Tick();
+        Assert.Equal(0, rig.Agent.Cancels);
+        Assert.Equal(DayStatus.Done, rig.Day(Today)!.S);
+
+        var person = new Rig();
+        person.Agent.Steps = new List<AgentReply> { FakeAgent.Step(1), FakeAgent.Step(2), FakeAgent.Step(3) };
+        person.Agent.Before = i => { if (i == 1) person.Idle.LastInput = person.Clock.Now.AddSeconds(10); };
+        person.Erp.Reports.Enqueue(Reads.Report("done"));
+        person.Engine.Handle(UiCommand.Of(UiCommandKind.FillNow));
+        Assert.Equal(0, person.Agent.Cancels);
+        Assert.Equal(DayStatus.Done, person.Day(Today)!.S);
+    }
 }
