@@ -17,6 +17,9 @@ function count(n: number): string {
   return n.toLocaleString('ko-KR')
 }
 
+/** ERP 자동 마감이 넣은 쪽지일 때 병원 줄 대신 보이는 글(spec erp-auto AC-17013.7) */
+export const AUTO_TEXT = 'ERP 자동 마감이 채우는 중이에요. 끝날 때까지 이 창은 그대로 두세요.'
+
 export const RANGE_TEXT = {
   /** 머리 작은 글(.pt) */
   head: {
@@ -341,7 +344,14 @@ export function renderRange(doc: Document, view: RangeView, act: (action: RangeA
       stop.textContent = t.stopping
     }
     if (v.stopping) stopping()
-    return [lead(t.lead(v.total, v.saved)), progress(v.saved, v.total), small(t.now(dayLabel(v.current))), small(t.help), acts(stop)]
+    return [
+      lead(t.lead(v.total, v.saved)),
+      v.auto && small(AUTO_TEXT),
+      progress(v.saved, v.total),
+      small(t.now(dayLabel(v.current))),
+      small(t.help),
+      acts(stop),
+    ]
   }
 
   function parts(v: RangeView): Child[] {
@@ -353,6 +363,7 @@ export function renderRange(doc: Document, view: RangeView, act: (action: RangeA
       case 'scanning':
         return [
           lead(RANGE_TEXT.scanning.lead),
+          v.auto && small(AUTO_TEXT),
           progress(v.done, v.total),
           small(RANGE_TEXT.scanning.count(v.total, v.done)),
           small(RANGE_TEXT.scanning.help),

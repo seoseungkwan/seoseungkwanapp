@@ -25,6 +25,7 @@ public class ErpWindowTests
             Window = new ErpWindow(Cdp, new ErpWindowParts
             {
                 Script = job => "쪽지:" + job,
+                AutoScript = (job, options) => "auto쪽지:" + job + (options.SkipConfirmed ? "+확정 건너뜀" : ""),
                 Now = () =>
                 {
                     lock (clock) return now;
@@ -410,5 +411,93 @@ public class ErpWindowTests
 
         go.Set();
         Assert.Null(await open);
+    }
+    /// <summary>신호 글을 가짜 크롬의 JSON 글자 값 안에 넣을 수 있게 싼다.</summary>
+    private static string Quote(string json) => json.Replace("\"", "\\\"");
+
+    private const string DoneReport = "report:{\"s\":\"done\",\"days\":2,\"cells\":46,\"skipped\":1,\"failed\":0,\"missed\":0,\"why\":\"none\"}";
+
+    [Fact(DisplayName = "AC-17013.1 Open(job, options): 회차마다 그 쪽지 · 옵션으로 글을 만들어 넣고, auto면 Page.bringToFront를 부르지 않는다")]
+    public void AutoOpen()
+    {
+        using var rig = new Rig();
+
+        Assert.Null(rig.Window.Open("A", new FillOptions { Auto = true, SkipConfirmed = true }));
+
+        Assert.Equal(new[]
+        {
+            "Target.getTargets", "Target.attachToTarget", "Page.enable", "Runtime.enable", "Runtime.addBinding",
+            "Page.addScriptToEvaluateOnNewDocument", "Page.navigate",
+        }, rig.Browser.Methods);
+        Assert.Equal(new[] { "auto쪽지:A+확정 건너뜀" }, rig.Browser.Scripts);
+
+        // 옵션 없는 열기(사람 길)는 그대로 앞으로 가져온다
+        Assert.Null(rig.Window.Open("B"));
+        Assert.Equal("Page.bringToFront", rig.Browser.Methods.Last());
+        Assert.Equal(new[] { "쪽지:B" }, rig.Browser.Scripts);
+        Assert.Null(rig.Window.Open("C", null));
+        Assert.Equal("Page.bringToFront", rig.Browser.Methods.Last());
+    }
+
+    [Fact(DisplayName = "AC-17013.1 창의 처음 값: auto 글은 FillScript.Build(job, options) 그대로")]
+    public void AutoDefaults()
+    {
+        var parts = new ErpWindowParts();
+        var job = FillJobCheck.Read(Jobs.Json())!;
+        var options = new FillOptions { Auto = true, SkipConfirmed = true };
+
+        Assert.Equal(FillScript.Build(job, options), parts.AutoScript(job, options));
+    }
+
+    [Fact(DisplayName = "AC-17013.3 report:를 받으면 Reported로 알리고, 그때 넣은 프로그램을 지운다(30분을 기다리지 않음). 뒤의 drop은 아무것도 하지 않는다")]
+    public void Reported()
+    {
+        using var rig = new Rig();
+        var got = new System.Collections.Concurrent.ConcurrentQueue<ErpReport>();
+        rig.Window.Reported += got.Enqueue;
+        Assert.Null(rig.Window.Open("A", new FillOptions { Auto = true }));
+        rig.Say("running");
+        Assert.True(rig.Window.IsBusy);
+
+        rig.Say(Quote(DoneReport));
+
+        Assert.True(Soon.Is(() => got.Count == 1));
+        Assert.True(Soon.Is(() => rig.Browser.Scripts.Length == 0));
+        Assert.False(rig.Window.HasJob);
+        Assert.False(rig.Window.IsBusy);
+        Assert.True(got.TryPeek(out var report));
+        Assert.Equal("done", report!.Status);
+        Assert.Equal(2, report.Days);
+        Assert.Equal(46, report.Cells);
+        Assert.Equal(1, report.Skipped);
+        Assert.Equal(0, report.Failed);
+        Assert.Equal(0, report.Missed);
+        Assert.Equal("none", report.Why);
+
+        rig.Say("drop");
+        rig.Settle();
+        Assert.Single(got);
+        Assert.False(rig.Browser.LetGo);
+        Assert.Equal(1, rig.Browser.Methods.Count(m => m == "Page.removeScriptToEvaluateOnNewDocument"));
+    }
+
+    [Theory(DisplayName = "AC-17013.3 모양이 아닌 report:는 버린다: 알리지 않고 프로그램도 그대로다")]
+    [InlineData("report:")]
+    [InlineData("report:{}")]
+    [InlineData("report:{\"s\":\"won\",\"days\":0,\"cells\":0,\"skipped\":0,\"failed\":0,\"missed\":0,\"why\":\"none\"}")]
+    [InlineData("report:{\"s\":\"done\",\"days\":0,\"cells\":0,\"skipped\":0,\"failed\":0,\"missed\":0,\"why\":\"none\",\"hospital\":\"x\"}")]
+    public void BadReport(string word)
+    {
+        using var rig = new Rig();
+        var got = 0;
+        rig.Window.Reported += _ => Interlocked.Increment(ref got);
+        Assert.Null(rig.Window.Open("A", new FillOptions { Auto = true }));
+
+        rig.Say(Quote(word));
+        Thread.Sleep(100);
+
+        Assert.Equal(0, got);
+        Assert.Equal(new[] { "auto쪽지:A" }, rig.Browser.Scripts);
+        Assert.True(rig.Window.HasJob);
     }
 }
