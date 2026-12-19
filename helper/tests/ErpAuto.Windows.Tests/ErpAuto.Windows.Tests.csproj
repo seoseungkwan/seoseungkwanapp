@@ -7,6 +7,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>ErpAuto.Windows.Tests</RootNamespace>
+    <!-- 운전기(ErpAuto.Fstat) · 일꾼이 x86이라 시험 호스트도 x86 -->
+    <PlatformTarget>x86</PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>
