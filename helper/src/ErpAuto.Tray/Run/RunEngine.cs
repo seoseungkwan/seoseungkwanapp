@@ -382,6 +382,8 @@ public sealed class RunEngine
                             code ??= AutoErrors.UisFormat;
                         }
                     }
+                    // 받은 엑셀이 하나도 없으면 '채움 0칸'이 아니라 못 함이다(의원 PC 13:07에 빈 답이 채움으로 남음)
+                    if (code == null && list.Count == 0) code = AutoErrors.Agent;
                     if (code != null) outcome = DayOutcome.Fail(code);
                     else
                     {
@@ -577,7 +579,8 @@ public sealed class RunEngine
                     pending.Remove(day);
                     spent.Remove(day);
                     held?.Remove(day);
-                    RunDays(new[] { new DayJob(day, RunHow.Retry, had?.From ?? RetryFrom.Export, had?.Reads) }, byPerson: true, 0);
+                    // 사람이 누른 [다시 하기]는 '지금 채우기'와 같이 센다: 기록 글이 '저절로'가 되지 않고, 못 해도 저절로 다시 하지 않는다
+                    RunDays(new[] { new DayJob(day, RunHow.Now, had?.From ?? RetryFrom.Export, had?.Reads) }, byPerson: true, 0);
                     return;
                 }
             case UiCommandKind.OpenErpWindow:
