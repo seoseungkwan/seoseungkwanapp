@@ -161,8 +161,8 @@ internal sealed class Rig
     public readonly RunEngine Engine;
     public TrayState? Last;
 
-    /// <summary>2026-12-19(토) 19:31 KST, 켜짐 · 첫 [지금 채우기] 끝남 · 마지막 입력 5분 전</summary>
-    public Rig(DateTimeOffset? now = null)
+    /// <summary>2026-12-19(토) 19:31 KST, 켜짐 · 첫 [지금 채우기] 끝남 · 마지막 입력 5분 전. agent를 주면 가짜 대신 그것(진짜 AgentClient 시험)</summary>
+    public Rig(DateTimeOffset? now = null, IAgentLink? agent = null)
     {
         Clock.Now = now ?? new DateTimeOffset(2026, 12, 19, 19, 31, 0, TimeSpan.FromHours(9));
         Idle.LastInput = Clock.Now.AddMinutes(-5);
@@ -177,7 +177,7 @@ internal sealed class Rig
             Clock = Clock,
             Idle = Idle,
             Awake = Awake,
-            Agent = Agent,
+            Agent = agent ?? Agent,
             Erp = Erp,
             Store = Store,
             OwnSchedule = () => OwnSchedule,

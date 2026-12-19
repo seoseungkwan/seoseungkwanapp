@@ -89,6 +89,27 @@ public class ClinicFixesTests
     }
 
     [Fact]
+    public void AC_17011_14_report_5_and_6_blank_keeps_the_step_code_in_the_log_line()
+    {
+        var rig = new Rig();
+        rig.Agent.Answer = (cmd, date) => Reads.Export(
+            Reads.File(1, Reads.Income(date!)), Reads.File(2, Reads.Rx(date!)), Reads.File(3, Reads.Visits(date!)),
+            Reads.File(5, null, "E-AUTO-UIS-SCREEN-COND-DATE"), Reads.File(6, null, "E-AUTO-UIS-SCREEN-SEARCH"));
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Tick();
+        Assert.Equal(DayStatus.Done, rig.Day(Today)!.S);
+        var five = Assert.Single(rig.Store.Lines, l => l.Step == LogStep.Export && l.Report == 5);
+        var six = Assert.Single(rig.Store.Lines, l => l.Step == LogStep.Export && l.Report == 6);
+        Assert.Equal("E-AUTO-UIS-SCREEN-COND-DATE", five.Status);
+        Assert.Equal("E-AUTO-UIS-SCREEN-SEARCH", six.Status);
+        // 기록 파일에 쓰고 다시 읽어도 단계 번호가 남고, 그 번호의 기록 글은 자리 낱말을 보인다
+        var back = LogLine.Parse(five.Format())!;
+        Assert.Equal("E-AUTO-UIS-SCREEN-COND-DATE", back.Status);
+        Assert.Equal("의사랑 통계 화면이 달라 누르지 않았어요(날짜 칸)", AutoErrors.Past(back.Status));
+        Assert.Equal(2, rig.Store.Lines.Last().Blank);
+    }
+
+    [Fact]
     public void AC_17011_14_step_screen_code_on_another_report_fails_the_day_with_that_code()
     {
         var rig = new Rig();
@@ -96,6 +117,30 @@ public class ClinicFixesTests
         rig.Engine.Tick();
         Assert.Equal("E-AUTO-UIS-SCREEN-COND-DATE", rig.Day(Today)!.Code);
         Assert.Empty(rig.Erp.Opens);
+    }
+
+    [Fact]
+    public void AC_17015_2_codes_are_kept_when_a_later_report_fails()
+    {
+        // 의원 PC 13:26: 보고서 1 ~ 4는 읽었고 보고서 5에서 멈춤. 그날은 못 함이어도 읽은 보고서 2의 코드 줄(코드 · 이름 · 총투여량)은 둔다
+        var rig = new Rig();
+        rig.Agent.Answer = (cmd, date) => Reads.Export(
+            Reads.File(1, Reads.Income(date!)), Reads.File(2, Reads.Rx(date!, ("INJ9", "주사", 3, 30000))), Reads.File(3, Reads.Visits(date!)),
+            Reads.File(5, null, AutoErrors.UisSave));
+        rig.Engine.Tick();
+        Assert.Equal(AutoErrors.UisSave, rig.Day(Today)!.Code);
+        Assert.Empty(rig.Erp.Opens);
+        Assert.True(rig.Store.Texts.ContainsKey(CodesFile.FileName));
+        Assert.Equal("INJ9", Assert.Single(rig.Last!.Codes).Code);
+        Assert.Equal(Today, rig.Last.CodesAt);
+
+        // 보고서 2를 읽은 뒤 다른 보고서(3)가 저장에서 못 해도 같다
+        var other = new Rig();
+        other.Agent.Answer = (cmd, date) => Reads.Export(
+            Reads.File(1, Reads.Income(date!)), Reads.File(2, Reads.Rx(date!, ("MM002", "도수2", 1, 50000))), Reads.File(3, null, AutoErrors.UisSave));
+        other.Engine.Tick();
+        Assert.Equal(AutoErrors.UisSave, other.Day(Today)!.Code);
+        Assert.Equal("MM002", Assert.Single(other.Last!.Codes).Code);
     }
 
     [Fact]
