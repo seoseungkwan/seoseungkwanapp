@@ -28,6 +28,8 @@ public sealed class FakeOptions
     public bool PrivacyUpper;
     /// <summary>메뉴 단추 글 끝에 단축키(예 '인원통계(&amp;P)')</summary>
     public bool MenuKeys;
+    /// <summary>보고서 창이 열린 뒤 의사랑 백업 알림('정보')을 이 ms 동안 띄움</summary>
+    public int BackupMs;
 
     public static FakeOptions Parse(string[] args)
     {
@@ -49,6 +51,7 @@ public sealed class FakeOptions
                 case "--files": o.Files = value; break;
                 case "--privacy-upper": o.PrivacyUpper = true; break;
                 case "--menu-keys": o.MenuKeys = true; break;
+                case "--backup-ms": o.BackupMs = int.Parse(value); break;
             }
         }
         return o;
@@ -155,6 +158,17 @@ internal sealed class MainForm : Form
         };
         var form = new ReportForm(name, kind) { MdiParent = this };
         form.Show();
+        if (Program.Options.BackupMs > 0)
+        {
+            var box = new Form { Text = "정보", Size = new Size(400, 120), FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, ControlBox = false };
+            box.Controls.Add(new Label { Text = "백업이 진행 중입니다. 잠시만 기다려 주세요. 데이터양에 따라 수분에서 수십 분 정도 소요됩니다.", Left = 10, Top = 10, Width = 370, Height = 60 });
+            box.Show(this);
+            Program.Log("backup-shown");
+            var timer = new Timer { Interval = Program.Options.BackupMs };
+            timer.Tick += (_, _) => { timer.Stop(); timer.Dispose(); box.Close(); Program.Log("backup-gone"); };
+            timer.Start();
+            Program.Options.BackupMs = 0;
+        }
     }
 }
 

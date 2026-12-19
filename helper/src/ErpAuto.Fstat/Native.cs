@@ -35,6 +35,43 @@ internal static class Native
         return list;
     }
 
+    /// <summary>제목이 꼭 <paramref name="title"/>인 보이는 맨 위 창(모든 프로세스)</summary>
+    public static List<IntPtr> TitledWindows(string title)
+    {
+        var list = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (IsWindowVisible(hwnd))
+            {
+                var text = new StringBuilder(64);
+                GetWindowText(hwnd, text, text.Capacity);
+                if (text.ToString() == title) list.Add(hwnd);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    /// <summary>pid의 exe가 <paramref name="folder"/> 아래인가</summary>
+    public static bool UnderFolder(int pid, string folder)
+    {
+        var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            var path = new StringBuilder(1024);
+            var size = path.Capacity;
+            if (!QueryFullProcessImageName(handle, 0, path, ref size)) return false;
+            return path.ToString().StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
     public static string ClassOf(IntPtr hwnd)
     {
         var name = new StringBuilder(256);

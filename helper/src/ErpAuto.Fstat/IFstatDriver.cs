@@ -50,6 +50,8 @@ public static class FstatCodes
     public const string Save = "E-AUTO-UIS-SAVE";
     public const string Slow = "E-AUTO-UIS-SLOW";
     public const string Cancelled = "E-AUTO-CANCELLED";
+    /// <summary>의사랑 백업이 끝나기를 한도까지 기다렸는데 안 끝남</summary>
+    public const string Backup = "E-AUTO-UIS-BACKUP";
 }
 
 /// <summary>번호만 싣는 실패(글 · 경로 · 예외 글 없음, AC-17012.5)</summary>
@@ -71,6 +73,9 @@ public sealed class FstatOptions
     public TimeSpan ClickWait { get; set; } = TimeSpan.FromSeconds(30);
     /// <summary>저장 창이 뜨고 파일이 생기기를 기다리는 한도</summary>
     public TimeSpan SaveWait { get; set; } = TimeSpan.FromSeconds(15);
+    /// <summary>의사랑 백업 알림이 사라지기를 기다리는 한도 · 보는 간격</summary>
+    public TimeSpan BackupWait { get; set; } = TimeSpan.FromMinutes(30);
+    public TimeSpan BackupPoll { get; set; } = TimeSpan.FromSeconds(2);
     /// <summary>사람이 마우스 · 키를 안 쓴 시간</summary>
     public Func<TimeSpan> IdleTime { get; set; } = Native.IdleTime;
     /// <summary>마지막 입력 틱(GetLastInputInfo)</summary>

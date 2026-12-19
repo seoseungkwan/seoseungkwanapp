@@ -462,7 +462,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     {
         private readonly FstatDriver _d;
         private readonly CancellationToken _cancel;
-        private readonly DateTime _deadline;
+        private DateTime _deadline;
         private int _pid;
         public IntPtr MainHwnd { get; private set; }
         public IntPtr DialogHwnd { get; private set; }
@@ -516,6 +516,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         public void CheckStop(bool afterSave)
         {
             CheckCancel();
+            WaitBackup();
             if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
             foreach (var hwnd in Native.TopWindows(_pid))
             {
@@ -589,6 +590,44 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             PressPosted(ok); // 확인 뒤 저장 창(모달)이 그 단추 처리 안에서 열리므로 Invoke가 막힌다
         }
 
+        /// <summary>
+        /// 의사랑 백업 알림(제목 '정보' · 글에 '백업이 진행 중')이 떠 있으면 아무것도 누르지 않고 사라질 때까지 2초마다 본다.
+        /// 그동안 보고서 한도는 멈춘다. 한도(처음 30분)를 넘으면 E-AUTO-UIS-BACKUP. 기다린 시간을 돌려준다
+        /// </summary>
+        public TimeSpan WaitBackup()
+        {
+            if (!BackupShowing()) return TimeSpan.Zero;
+            var started = DateTime.UtcNow;
+            var until = started + _d._o.BackupWait;
+            while (BackupShowing())
+            {
+                CheckCancel();
+                if (DateTime.UtcNow > until) throw new FstatException(FstatCodes.Backup);
+                Thread.Sleep(_d._o.BackupPoll);
+            }
+            var waited = DateTime.UtcNow - started;
+            _deadline += waited;
+            _suspect = IntPtr.Zero;
+            return waited;
+        }
+
+        private bool BackupShowing()
+        {
+            foreach (var hwnd in Native.TitledWindows(FstatNames.BackupTitle))
+            {
+                Native.GetWindowThreadProcessId(hwnd, out var pid);
+                if (pid != _pid && !Native.UnderFolder(pid, FstatNames.UisFolder)) continue;
+                try
+                {
+                    var box = _d._uia.FromHandle(hwnd);
+                    if (box.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        .Any(t => (t.Name ?? "").IndexOf(FstatNames.BackupText, StringComparison.Ordinal) >= 0)) return true;
+                }
+                catch (Exception e) when (e is not FstatException) { }
+            }
+            return false;
+        }
+
         public bool SearchWindowOpen() => Native.TopWindows(_pid).Any(IsSearchWindow);
 
         /// <summary>검색 중 그림 창(frmSearch, 288x40 — 의원 PC)</summary>
@@ -607,6 +646,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             while (DateTime.UtcNow < until)
             {
                 CheckCancel();
+                var waited = WaitBackup();
+                until += waited;
                 if (DateTime.UtcNow > _deadline) throw new FstatException(FstatCodes.Slow);
                 foreach (var hwnd in Native.TopWindows(_pid))
                 {
