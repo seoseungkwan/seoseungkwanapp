@@ -382,8 +382,6 @@ public sealed class RunEngine
                             code ??= AutoErrors.UisFormat;
                         }
                     }
-                    // 받은 엑셀이 하나도 없으면 '채움 0칸'이 아니라 못 함이다(의원 PC 13:07에 빈 답이 채움으로 남음)
-                    if (code == null && list.Count == 0) code = AutoErrors.Agent;
                     if (code != null) outcome = DayOutcome.Fail(code);
                     else
                     {
