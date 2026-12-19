@@ -297,7 +297,7 @@ public sealed class RunEngine
         var heldDays = Held();
         lock (gate)
         {
-            foreach (var pair in pending.Where(x => x.Value.At <= now).OrderBy(x => x.Key, StringComparer.Ordinal))
+            foreach (var pair in pending.Where(x => s.Auto.On && x.Value.At <= now).OrderBy(x => x.Key, StringComparer.Ordinal))
             {
                 list.Add(new DayJob(pair.Key, RunHow.Retry, pair.Value.From, pair.Value.Reads));
             }
@@ -608,6 +608,11 @@ public sealed class RunEngine
                 {
                     outcome = IsZero(reads) ? new DayOutcome(DayStatus.Zero, null, false) : DayOutcome.Fail(AutoErrors.NoValues);
                 }
+                else if (stopAsked)
+                {
+                    // ERP를 열기 전(화면은 아직 엑셀 받기 · 셈 단계)에 누른 [멈추기]: ERP를 열지 않고 '멈춤'(AC-17016.2. ERP 단계부터는 AC-17013.9)
+                    outcome = new DayOutcome(DayStatus.Stopped, null, false);
+                }
                 else
                 {
                     runView.Step = RunStep.Fill;
@@ -783,6 +788,8 @@ public sealed class RunEngine
         {
             var code = o.Code ?? AutoErrors.Agent;
             var plan = o.Retry ? RetryRule.After(code, tries, job.How, now) : new RetryPlan(false, null, 0);
+            // 도는 중에 끄기를 눌렀으면 10분 뒤 다시 하지 않는다(설정은 바로 적용, AC-17023.3 · 17009.1은 저절로 회차만)
+            if (plan.Retry && !store.ReadSettings().Auto.On) plan = new RetryPlan(false, null, 0);
             if (plan.Retry && plan.At != null)
             {
                 lock (gate) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads);
