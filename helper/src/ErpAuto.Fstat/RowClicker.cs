@@ -29,8 +29,11 @@ public static class RowClicker
         return new Point(x, y);
     }
 
-    /// <summary>조건이 맞을 때까지 기다렸다가 한 번 누른다. 한도 안에 안 맞으면 false(누르지 않음)</summary>
-    internal static bool Click(IntPtr main, IntPtr grid, int row, FstatOptions options, Action checkStop, ref long lastClickTick)
+    /// <summary>
+    /// 조건이 맞을 때까지 기다렸다가 한 번 누른다. 한도 안에 안 맞으면 false(누르지 않음).
+    /// 두 번 누르기 틈을 기다린 뒤와 커서를 옮긴 뒤에 조건을 다시 본다 — 그사이 사람이 만지거나 다른 창이 앞에 오면 누르지 않고 커서를 돌린 뒤 계속 기다린다
+    /// </summary>
+    internal static bool PressRow(IntPtr main, IntPtr grid, int row, FstatOptions options, Action checkStop, ref long lastClickTick)
     {
         var until = DateTime.UtcNow + options.ClickWait;
         var asked = false;
@@ -42,15 +45,19 @@ public static class RowClicker
                 Native.BringForward(main);
                 asked = true;
             }
-            if (Ready(main, grid, row, options, out var point))
+            if (Ready(main, grid, row, options, out _))
             {
                 // 앞 클릭과 붙어 두 번 누르기가 되지 않게 두 번 누르기 시간보다 길게 띄운다
                 var gap = (long)Native.GetDoubleClickTime() + 150;
                 var since = Environment.TickCount - lastClickTick;
                 if (lastClickTick != 0 && since >= 0 && since < gap) Thread.Sleep((int)(gap - since));
-                Send(point);
-                lastClickTick = Environment.TickCount;
-                return true;
+                checkStop();
+                if (Ready(main, grid, row, options, out var point)
+                    && Send(point, () => Ready(main, grid, row, options, out var again) && again == point))
+                {
+                    lastClickTick = Environment.TickCount;
+                    return true;
+                }
             }
             Thread.Sleep(200);
         }
@@ -69,13 +76,15 @@ public static class RowClicker
         return hit == grid;
     }
 
-    private static void Send(Point point)
+    /// <summary>커서를 그 자리로 옮기고, 조건을 한 번 더 본 뒤 맞을 때만 누른다. 누르든 말든 커서는 제자리로(커서 옮기기는 사람 입력 시각을 바꾸지 않음)</summary>
+    private static bool Send(Point point, Func<bool> stillReady)
     {
         Native.GetCursorPos(out var saved);
         try
         {
             Native.SetCursorPos(point.X, point.Y);
             Thread.Sleep(30);
+            if (!stillReady()) return false;
             var inputs = new[]
             {
                 new Native.INPUT { type = Native.INPUT_MOUSE, mi = new Native.MOUSEINPUT { dwFlags = Native.MOUSEEVENTF_LEFTDOWN } },
@@ -83,6 +92,7 @@ public static class RowClicker
             };
             Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
             Thread.Sleep(150);
+            return true;
         }
         finally
         {

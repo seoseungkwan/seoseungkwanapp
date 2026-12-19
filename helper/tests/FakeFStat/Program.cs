@@ -11,8 +11,10 @@ namespace FakeFStat;
 
 /// <summary>
 /// 가짜 의사랑 통계(FStat). design.md 6절 · 따라 보기 1.1의 이름 · 창 차례를 흉내 낸다. 환자 값은 없다(가짜 낱말뿐).
-/// 인자: --log=파일 · --login · --screen=old · --after-excel=save|window|nofile · --search-ms=n · --date-max=yyyy-MM-dd ·
-///       --upper=가|나|다(두 표 보고서 위 표 줄) · --files=폴더(있으면 "보고서-표-줄.xls" 바이트를 그대로 씀)
+/// 인자: --log=파일 · --login · --screen=old · --after-excel=save|window|nofile|confirm|confirm-stray · --search-ms=n · --date-max=yyyy-MM-dd ·
+///       --upper=가|나|다(두 표 보고서 위 표 줄) · --files=폴더(있으면 "보고서-표-줄.xls" 바이트를 그대로 씀) ·
+///       --combos-off · --dialog-delay-ms=n · --odd-dialog · --strays=n · --open-ms=n · --excel-off · --hang-ms=n (TASK-13 마지막 검토) ·
+///       --search-ignored[=n] · --dtp-keys-dead · --date-buttons=both|split (명세 고침 5)
 /// </summary>
 public sealed class FakeOptions
 {
@@ -32,6 +34,26 @@ public sealed class FakeOptions
     public int BackupMs;
     /// <summary>예약환자통계 창을 다른 꼴로: cbxOI · cbxCli · pnlDate 없이 날짜 칸 둘을 나란히</summary>
     public bool RsvBare;
+    /// <summary>검색 조건 칸을 다른 값으로 두고 시작: cbxDura '월' · cbxOI '외래' · cbxCli '가'</summary>
+    public bool CombosOff;
+    /// <summary>엑셀 단추 뒤 사유 창 · 저장 창을 이 ms 늦게 띄움(그동안 화면 줄은 살아 있음)</summary>
+    public int DialogDelayMs;
+    /// <summary>다른 꼴 저장 창(#32770): 파일 이름 칸 Edit 1001 ⊂ ComboBox ⊂ 저장 창 바로(진짜 창의 FloatNotifySink 없음)</summary>
+    public bool OddDialog;
+    /// <summary>검색이 끝날 때 모르는 창을 이 수만큼 띄움</summary>
+    public int Strays;
+    /// <summary>보고서 창이 이미 떠 있으면 앞 창을 그대로 두고 새 창을 이 ms 늦게 엶</summary>
+    public int OpenMs;
+    /// <summary>두 표 보고서의 아래쪽 표 엑셀 단추를 꺼 둠</summary>
+    public bool ExcelOff;
+    /// <summary>날짜 칸이 첫 키 말을 받으면 화면 줄이 이 ms 동안 답하지 않음</summary>
+    public int HangMs;
+    /// <summary>btnSearch 누름을 이 수만큼 못 들은 척함(값 없이 주면 모두)</summary>
+    public int SearchIgnored;
+    /// <summary>날짜 칸이 키 말(WM_KEYDOWN · WM_KEYUP · WM_CHAR)을 받지 않음</summary>
+    public bool DtpKeysDead;
+    /// <summary>btnAgo · btnNext가 두 칸을 함께(both) 또는 끝 칸만(split) 하루 옮김</summary>
+    public string DateButtons = "both";
 
     public static FakeOptions Parse(string[] args)
     {
@@ -55,6 +77,16 @@ public sealed class FakeOptions
                 case "--menu-keys": o.MenuKeys = true; break;
                 case "--backup-ms": o.BackupMs = int.Parse(value); break;
                 case "--rsv-bare": o.RsvBare = true; break;
+                case "--combos-off": o.CombosOff = true; break;
+                case "--dialog-delay-ms": o.DialogDelayMs = int.Parse(value); break;
+                case "--odd-dialog": o.OddDialog = true; break;
+                case "--strays": o.Strays = int.Parse(value); break;
+                case "--open-ms": o.OpenMs = int.Parse(value); break;
+                case "--excel-off": o.ExcelOff = true; break;
+                case "--hang-ms": o.HangMs = int.Parse(value); break;
+                case "--search-ignored": o.SearchIgnored = value.Length == 0 ? int.MaxValue : int.Parse(value); break;
+                case "--dtp-keys-dead": o.DtpKeysDead = true; break;
+                case "--date-buttons": o.DateButtons = value; break;
             }
         }
         return o;
@@ -152,6 +184,19 @@ internal sealed class MainForm : Form
 
     private void OpenReport(string name)
     {
+        if (Program.Options.OpenMs > 0 && MdiChildren.Length > 0)
+        {
+            // 앞 보고서 창을 그대로 두고 새 창을 늦게 연다(운전기가 남은 같은 종류 창을 받지 않는지)
+            var wait = new Timer { Interval = Program.Options.OpenMs };
+            wait.Tick += (_, _) => { wait.Stop(); wait.Dispose(); OpenNow(name); };
+            wait.Start();
+            return;
+        }
+        OpenNow(name);
+    }
+
+    private void OpenNow(string name)
+    {
         foreach (var child in MdiChildren) child.Close();
         var kind = name switch
         {
@@ -180,13 +225,21 @@ internal sealed class ReportForm : Form
 {
     private readonly string _report;
     private readonly int _kind;
-    private readonly DateTimePicker _from = new DateTimePicker { Name = "dateTimePicker1", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
-    private readonly DateTimePicker _to = new DateTimePicker { Name = "dateTimePicker2", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
+    private readonly DateTimePicker _from = new FakePicker { Name = "dateTimePicker1", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 220, Top = 8, Width = 110 };
+    private readonly DateTimePicker _to = new FakePicker { Name = "dateTimePicker2", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Left = 20, Top = 0, Width = 110 };
+    /// <summary>검색이 한 번이라도 끝났나(아니면 표가 비어 있다 — 그대로 내보내면 export:unsearched)</summary>
+    private bool _searched;
     private readonly Button _search = new Button { Name = "btnSearch", Text = "검색(&S)", Left = 820, Top = 6, Width = 80 };
     private readonly List<GridBox> _grids = new List<GridBox>();
     private Form? _busy;
     private string _searchedFrom = "";
     private string _searchedTo = "";
+    private readonly ComboBox _dura;
+    private readonly ComboBox _oi;
+    private readonly ComboBox _cli;
+    private string _searchedDura = "";
+    private string _searchedOi = "";
+    private string _searchedCli = "";
 
     public ReportForm(string report, int kind)
     {
@@ -198,17 +251,30 @@ internal sealed class ReportForm : Form
         Location = new Point(0, 0);
         Size = new Size(1150, 780);
 
+        var off = Program.Options.CombosOff;
         var bar = new Panel { Name = "pnlSearch", Dock = DockStyle.Top, Height = 40 };
-        var dura = Combo("cbxDura", 10, new[] { "일", "주", "월", "분기", "반기", "년" });
+        var dura = _dura = Combo("cbxDura", 10, new[] { "일", "주", "월", "분기", "반기", "년" }, off ? 2 : 0);
         if (Program.Options.DateMax is DateTime max)
         {
             foreach (var p in new[] { _from, _to }) { p.MaxDate = max; p.Value = max; }
         }
+        foreach (var p in new[] { _from, _to })
+        {
+            // 응답 없는 FStat 흉내: 날짜 칸이 첫 키 말을 받으면 화면 줄이 잠깐 멈춘다
+            p.KeyDown += (_, _) =>
+            {
+                var ms = Program.Options.HangMs;
+                if (ms <= 0) return;
+                Program.Options.HangMs = 0;
+                Program.Log("hang");
+                System.Threading.Thread.Sleep(ms);
+            };
+        }
         var pnlDate = new Panel { Name = "pnlDate", Left = 340, Top = 8, Width = 140, Height = 24 };
         pnlDate.Controls.Add(new Label { Text = "~", Left = 2, Top = 4, Width = 14 });
         pnlDate.Controls.Add(_to);
-        var oi = Combo("cbxOI", 490, new[] { "전체", "외래", "입원" });
-        var cli = Combo("cbxCli", 600, new[] { "전체", "가", "나", "다" });
+        var oi = _oi = Combo("cbxOI", 490, new[] { "전체", "외래", "입원" }, off ? 1 : 0);
+        var cli = _cli = Combo("cbxCli", 600, new[] { "전체", "가", "나", "다" }, off ? 1 : 0);
         var add = new CheckBox { Name = "ckbAdd", Text = "과세포함", Left = 720, Top = 8, Width = 90 };
         add.CheckedChanged += (_, _) => Program.Log("press:ckbAdd");
         _search.Click += (_, _) => Search();
@@ -223,8 +289,8 @@ internal sealed class ReportForm : Form
         {
             bar.Controls.AddRange(new Control[] { dura, _from, pnlDate, oi, cli, add, _search });
         }
-        Decoy(bar, "btnAgo", 910);
-        Decoy(bar, "btnNext", 940);
+        DayButton(bar, "btnAgo", 910, -1);
+        DayButton(bar, "btnNext", 940, 1);
 
         var body = new Panel { Dock = DockStyle.Fill };
         var names = new[] { "FGridOne", "FGridTwo", "FGridThree" };
@@ -240,6 +306,7 @@ internal sealed class ReportForm : Form
             {
                 var button = new Button { Name = b + suffix, Text = "", Left = x, Top = 1, Width = 23, Height = 23 };
                 x += 25;
+                if (b == "btnExcel" && kind == 2 && no == 2 && Program.Options.ExcelOff) button.Enabled = false;
                 if (b == "btnExcel") button.Click += (_, _) => Excel(button, no);
                 else button.Click += (_, _) => Program.Log("press:" + button.Name);
                 tools.Controls.Add(button);
@@ -255,23 +322,44 @@ internal sealed class ReportForm : Form
         Controls.Add(bar);
     }
 
-    private static ComboBox Combo(string name, int left, string[] items)
+    /// <summary>검색 조건 칸. 처음 값을 둔 뒤에 바뀌면 combo:이름:글, 목록이 펼쳐지면 dropdown:이름을 적는다</summary>
+    private static ComboBox Combo(string name, int left, string[] items, int start)
     {
         var c = new ComboBox { Name = name, DropDownStyle = ComboBoxStyle.DropDownList, Left = left, Top = 8, Width = 100 };
         c.Items.AddRange(items);
-        c.SelectedIndex = 0;
+        c.SelectedIndex = start;
+        c.SelectedIndexChanged += (_, _) => Program.Log("combo:" + c.Name + ":" + c.SelectedItem);
+        c.DropDown += (_, _) => Program.Log("dropdown:" + c.Name);
         return c;
     }
 
-    private static void Decoy(Control parent, string name, int left)
+    /// <summary>검색 줄의 하루 앞(btnAgo) · 하루 뒤(btnNext): cbxDura '일'이면 두 날짜 칸을 함께 하루 옮긴다(--date-buttons=split이면 끝 칸만)</summary>
+    private void DayButton(Control parent, string name, int left, int days)
     {
         var b = new Button { Name = name, Text = "", Left = left, Top = 6, Width = 26, Height = 25 };
-        b.Click += (_, _) => Program.Log("press:" + name);
+        b.Click += (_, _) =>
+        {
+            Program.Log("press:" + name);
+            if (!string.Equals(Convert.ToString(_dura.SelectedItem), "일", StringComparison.Ordinal)) return;
+            var pickers = Program.Options.DateButtons == "split" ? new[] { _to } : new[] { _from, _to };
+            foreach (var p in pickers)
+            {
+                var next = p.Value.Date.AddDays(days);
+                if (next >= p.MinDate && next <= p.MaxDate) p.Value = next;
+            }
+        };
         parent.Controls.Add(b);
     }
 
     private void Search()
     {
+        if (Program.Options.SearchIgnored > 0)
+        {
+            // 눌렸지만 검색이 돌지 않음(의원 PC 12-19 "검색도 안 하고 끝났어" 흉내)
+            Program.Options.SearchIgnored--;
+            Program.Log("search-ignored");
+            return;
+        }
         Program.Log("press:btnSearch");
         _search.Enabled = false;
         _busy = new Form { Name = "frmSearch", FormBorderStyle = FormBorderStyle.None, Size = new Size(288, 40), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Text = "" };
@@ -285,6 +373,10 @@ internal sealed class ReportForm : Form
             _busy = null;
             _searchedFrom = DateText(_from);
             _searchedTo = DateText(_to);
+            _searchedDura = Convert.ToString(_dura.SelectedItem) ?? "";
+            _searchedOi = Convert.ToString(_oi.SelectedItem) ?? "";
+            _searchedCli = Convert.ToString(_cli.SelectedItem) ?? "";
+            _searched = true;
             var upper = _report switch
             {
                 "일일수입통계" => new[] { "직장조합", "국민공단", "의료급여1종", "의료급여2종", "자보", "합계" },
@@ -294,14 +386,52 @@ internal sealed class ReportForm : Form
             _grids[0].SetRows(upper);
             _grids[0].Pick(0);
             _search.Enabled = true;
+            ShowStrays();
         };
         timer.Start();
+    }
+
+    /// <summary>모르는 창(--strays=n): 검색이 끝날 때 한 번 띄우고 그대로 둔다(운전기가 누르거나 닫으면 안 됨)</summary>
+    private void ShowStrays()
+    {
+        for (var i = 0; i < Program.Options.Strays; i++)
+        {
+            var no = i + 1;
+            var stray = new Form
+            {
+                Name = "frmStray" + no,
+                Text = "가짜 모르는 창 " + no,
+                Size = new Size(240, 120),
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(900 + 40 * i, 300 + 40 * i),
+                ShowInTaskbar = false,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+            };
+            stray.FormClosed += (_, _) => Program.Log("stray-closed:" + no);
+            stray.Show(TopLevelControl as Form);
+            Program.Log("stray-shown:" + no);
+        }
+        Program.Options.Strays = 0;
     }
 
     private void Excel(Button button, int grid)
     {
         Program.Log("press:" + button.Name);
+        if (!_searched) Program.Log("export:unsearched");
         button.Enabled = false;
+        if (Program.Options.DialogDelayMs > 0)
+        {
+            // 늦게 뜨는 사유 창 · 저장 창: 화면 줄은 살려 둔 채 잠깐 뒤에 띄운다
+            var wait = new Timer { Interval = Program.Options.DialogDelayMs };
+            wait.Tick += (_, _) => { wait.Stop(); wait.Dispose(); ExcelNow(button, grid); };
+            wait.Start();
+            return;
+        }
+        ExcelNow(button, grid);
+    }
+
+    private void ExcelNow(Button button, int grid)
+    {
         try
         {
             var owner = TopLevelControl as Form;
@@ -322,6 +452,12 @@ internal sealed class ReportForm : Form
                 Program.Log("privacy:" + privacy.Memo);
             }
             var row = _grids[0].SelectedName;
+            if (Program.Options.OddDialog)
+            {
+                // 다른 꼴 저장 창: 운전기는 이름을 넣지 않고 취소해야 한다
+                Program.Log(OddSaveDialog.Show(owner) ? "save:odd" : "dialog-cancel");
+                return;
+            }
             using var dialog = new SaveFileDialog
             {
                 FileName = _report.Length > 6 ? _report.Substring(0, 6) : _report,
@@ -338,6 +474,22 @@ internal sealed class ReportForm : Form
             {
                 var answer = MessageBox.Show(owner, "가짜 덮어쓰기 물음", "다른 이름으로 저장 확인", MessageBoxButtons.YesNo);
                 Program.Log("confirm:" + answer);
+                return;
+            }
+            if (Program.Options.AfterExcel == "confirm-stray")
+            {
+                // 저장 뒤 뜬 #32770이지만 주인이 FStat 주 창 · 저장 창이 아닌 숨은 창
+                var stranger = new NativeWindow();
+                stranger.CreateHandle(new CreateParams { Caption = "가짜 남의 창" });
+                try
+                {
+                    var answer = MessageBox.Show(stranger, "가짜 남의 물음", "다른 이름으로 저장 확인", MessageBoxButtons.YesNo);
+                    Program.Log("confirm:" + answer);
+                }
+                finally
+                {
+                    stranger.DestroyHandle();
+                }
                 return;
             }
             if (Program.Options.AfterExcel != "nofile") File.WriteAllBytes(dialog.FileName, Content(grid, row));
@@ -359,7 +511,8 @@ internal sealed class ReportForm : Form
                 if (File.Exists(file)) return File.ReadAllBytes(file);
             }
         }
-        var text = $"FAKE-FSTAT\nreport={_report}\ngrid={grid}\nrow={(grid == 1 ? "" : row)}\nfrom={_searchedFrom}\nto={_searchedTo}\n";
+        var text = $"FAKE-FSTAT\nreport={_report}\ngrid={grid}\nrow={(grid == 1 ? "" : row)}\nfrom={_searchedFrom}\nto={_searchedTo}\n" +
+                   $"dura={_searchedDura}\noi={_searchedOi}\ncli={_searchedCli}\n";
         return Encoding.UTF8.GetBytes(text);
     }
 
@@ -380,6 +533,95 @@ internal sealed class ReportForm : Form
 }
 
 /// <summary>다른 회사 표처럼 UIA로는 Pane만 보이는 표. 머리 줄 18px · 줄 19px(첫 줄 가운데 y 27). 한 번 클릭으로 줄을 고른다</summary>
+/// <summary>
+/// 다른 꼴 저장 창(--odd-dialog): 진짜 #32770 대화 상자를 틀(DLGTEMPLATE)로 띄운다. 파일 이름 칸은 ComboBox(CBS_DROPDOWN)의 Edit(id 1001)이고
+/// 그 ComboBox가 저장 창 바로 아래다(진짜 저장 창은 ComboBox ⊂ FloatNotifySink). 저장(id 1) · 취소(id 2)
+/// </summary>
+internal static class OddSaveDialog
+{
+    private delegate IntPtr DialogProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    private static readonly DialogProc Proc = Handle;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr DialogBoxIndirectParam(IntPtr instance, IntPtr template, IntPtr owner, DialogProc proc, IntPtr init);
+    [DllImport("user32.dll")] private static extern bool EndDialog(IntPtr hwnd, IntPtr result);
+
+    public static bool Show(IWin32Window? owner)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms, Encoding.Unicode);
+        const uint child = 0x40000000 | 0x10000000 | 0x00010000; // WS_CHILD | WS_VISIBLE | WS_TABSTOP
+        w.Write(0x80000000u | 0x00C00000u | 0x00080000u | 0x80u | 0x0800u); // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER
+        w.Write(0u);
+        w.Write((ushort)3);
+        foreach (var v in new short[] { 0, 0, 220, 70 }) w.Write(v);
+        w.Write((ushort)0); // 메뉴 없음
+        w.Write((ushort)0); // 기본 창 종류(#32770)
+        Text(w, "다른 이름으로 저장");
+        Item(w, child | 0x0002u | 0x0040u | 0x00200000u, 10, 10, 200, 60, 1148, 0x0085, ""); // COMBOBOX: CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL
+        Item(w, child | 0x0001u, 100, 45, 50, 14, 1, 0x0080, "저장(&S)"); // BUTTON: BS_DEFPUSHBUTTON
+        Item(w, child, 160, 45, 50, 14, 2, 0x0080, "취소");
+        w.Flush();
+        var bytes = ms.ToArray();
+        var template = Marshal.AllocHGlobal(bytes.Length);
+        try
+        {
+            Marshal.Copy(bytes, 0, template, bytes.Length);
+            return DialogBoxIndirectParam(IntPtr.Zero, template, owner?.Handle ?? IntPtr.Zero, Proc, IntPtr.Zero) == new IntPtr(1);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(template);
+        }
+    }
+
+    private static void Text(BinaryWriter w, string text)
+    {
+        foreach (var c in text) w.Write((ushort)c);
+        w.Write((ushort)0);
+    }
+
+    private static void Item(BinaryWriter w, uint style, short x, short y, short cx, short cy, ushort id, ushort atom, string text)
+    {
+        while (w.BaseStream.Position % 4 != 0) w.Write((byte)0);
+        w.Write(style);
+        w.Write(0u);
+        foreach (var v in new[] { x, y, cx, cy }) w.Write(v);
+        w.Write(id);
+        w.Write((ushort)0xFFFF);
+        w.Write(atom);
+        Text(w, text);
+        w.Write((ushort)0); // 만들 때 자료 없음
+    }
+
+    private static IntPtr Handle(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg == 0x0110) return new IntPtr(1); // WM_INITDIALOG
+        if (msg == 0x0111) // WM_COMMAND
+        {
+            var id = wParam.ToInt64() & 0xFFFF;
+            if (id == 1 || id == 2)
+            {
+                EndDialog(hwnd, new IntPtr(id));
+                return new IntPtr(1);
+            }
+        }
+        return IntPtr.Zero;
+    }
+}
+
+/// <summary>날짜 칸. --dtp-keys-dead이면 그 칸에 온 키 말을 버린다(의원 FStat에서 키 말이 안 먹는 날 흉내)</summary>
+internal sealed class FakePicker : DateTimePicker
+{
+    protected override void WndProc(ref Message m)
+    {
+        if (Program.Options.DtpKeysDead && (m.Msg == 0x0100 || m.Msg == 0x0101 || m.Msg == 0x0102))
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+}
+
 internal sealed class GridBox : Control
 {
     private readonly int _no;

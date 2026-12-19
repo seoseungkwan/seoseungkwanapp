@@ -75,7 +75,8 @@ public static class FstatNames
     public static readonly IReadOnlyList<string> Allowed = new[]
         {
             "toolBar", "trView", "frmTwoGrid", "frmThreeGrid", "cbxDura", "dateTimePicker", "pnlDate", "cbxOI", "cbxCli",
-            "btnSearch", "frmSearch", "FGridOne", "btnExcel",
+            // btnAgo · btnNext: 날짜 칸 키 말이 안 될 때 cbxDura '일'에서 날짜 맞추기만(AC-17011.7)
+            "btnSearch", "btnAgo", "btnNext", "frmSearch", "FGridOne", "btnExcel",
         }
         .Concat(new[] { FileName, SaveButton, CancelButton, Privacy, PrivacyMemo, PrivacyOk, PrivacyCancel })
         .ToArray();
