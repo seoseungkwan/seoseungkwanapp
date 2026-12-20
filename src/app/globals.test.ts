@@ -95,6 +95,7 @@ const MOCKB_KEYFRAMES = [
 const MOCKB_ANIMATIONS: Array<[string, string]> = [
   ['[role="dialog"][aria-modal="true"]', `ui-rise 260ms ${UI_EASE}`],
   ['[data-fade]', 'ui-fade 480ms ease-out backwards'],
+  ['[data-skeleton]', 'ui-fade 240ms ease-out 200ms backwards'],
   ['[data-track]:hover::before, [data-track]:hover::after', 'ui-fade 180ms both'],
   ['[data-grow]', `ui-grow 540ms ${UI_EASE} calc(150ms + var(--i, 0) * 80ms) backwards`],
   ['[data-pop]', `ui-pop 420ms ${UI_EASE} 80ms backwards`],

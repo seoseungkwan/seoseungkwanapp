@@ -17,8 +17,8 @@ const CARD = `${ds.panel} px-6 py-5.5`
 
 export function DashboardSkeleton() {
   return (
-    // 본문 여백은 DashboardHome과 같다(그려지면 자리가 밀리지 않게)
-    <div className="pt-2 pb-4 max-md:pt-1 max-md:pb-0">
+    // 본문 여백은 DashboardHome과 같다(그려지면 자리가 밀리지 않게). data-skeleton: 200ms 늦게 나타난다(motion-smooth AC-17404.1 — 숫자가 빨리 오면 번쩍이지 않게)
+    <div data-skeleton="" className="pt-2 pb-4 max-md:pt-1 max-md:pb-0">
       <p role="status" className="sr-only">
         대시보드 숫자를 불러오고 있어요
       </p>

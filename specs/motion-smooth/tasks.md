@@ -17,3 +17,10 @@
 - Files: src/components/ui/CountUp.tsx, src/components/ui/CountUp.test.tsx
 - Tests: src/components/ui/CountUp.test.tsx
 - TDD: required
+
+## TASK-3: 뼈대가 번쩍이지 않는다
+- REQ: REQ-17404
+- AC: AC-17404.1
+- Files: src/app/globals.css, src/components/dashboard/live/DashboardSkeleton.tsx, src/components/dashboard/live/DashboardSkeleton.test.tsx, src/app/motionSmooth.test.ts, src/app/globals.test.ts, src/app/mockbBase.test.ts, src/app/motionCss.test.ts, src/app/paperFence.test.tsx, src/app/theme.test.ts, src/app/adrUiGlow.test.ts, specs/ui-mockb/design.md
+- Tests: src/app/motionSmooth.test.ts, src/components/dashboard/live/DashboardSkeleton.test.tsx
+- TDD: required

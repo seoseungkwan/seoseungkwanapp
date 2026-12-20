@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "motion-smooth",
-  "approved_at": "2026-12-20T23:07:53Z",
+  "approved_at": "2026-12-20T23:27:30Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "c975d1fb683e5a4a2eda5bb3356d30234ce1d3be5b0db46d9a692d2d167e9047",
+  "spec_sha256": "6ee8b0db362efa8cef642a4b91445cbd28f62bbe1017d15954b174cafe6b59c9",
   "scope": [
     "specs/ui-mockb/design.md",
     "src/app/adrUiGlow.test.ts",
@@ -19,6 +19,8 @@
     "src/app/theme.test.ts",
     "src/components/auth/LoginCard.test.tsx",
     "src/components/auth/LoginCard.tsx",
+    "src/components/dashboard/live/DashboardSkeleton.test.tsx",
+    "src/components/dashboard/live/DashboardSkeleton.tsx",
     "src/components/shell/ShellRoot.tsx",
     "src/components/shell/mockbShell.test.tsx",
     "src/components/ui/CountUp.test.tsx",

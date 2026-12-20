@@ -33,3 +33,13 @@ describe('AC-2701.1: 저장 숫자를 읽는 동안의 뼈대', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 })
+
+describe('AC-17404.1: 뼈대가 번쩍이지 않는다', () => {
+  it('AC-17404.1: 뼈대 겉 칸 하나에 data-skeleton이 있고(늦게 나타나기 — globals.css), 화면 읽기 글은 그 안에 그대로 있다', () => {
+    const { container } = render(<DashboardSkeleton />)
+    const root = container.firstElementChild as HTMLElement
+    expect(root.hasAttribute('data-skeleton')).toBe(true)
+    expect(container.querySelectorAll('[data-skeleton]')).toHaveLength(1)
+    expect(root.contains(screen.getByRole('status'))).toBe(true)
+  })
+})

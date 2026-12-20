@@ -92,3 +92,10 @@ describe('REQ-17402 누른 직후 멈추지 않게', () => {
     expect(rulesOf('[data-leaving] [data-lift]')).toEqual([[[`@media (${NO_PREF})`], { animation: 'ui-lift 440ms ease-in both' }]])
   })
 })
+
+describe('REQ-17404 뼈대가 번쩍이지 않는다', () => {
+  it('AC-17404.1: 뼈대는 움직임을 켠 기기 블록 안에서만 200ms 늦게 240ms에 나타나고(ui-fade, 새 키프레임 없음), 맨 위 규칙이 없어 움직임 줄이기면 곧바로 보인다', () => {
+    expect(rulesOf('[data-skeleton]')).toEqual([[[`@media (${NO_PREF})`], { animation: 'ui-fade 240ms ease-out 200ms backwards' }]])
+    expect(keyframes('ui-fade')).toEqual({ from: { opacity: '0' } })
+  })
+})

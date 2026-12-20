@@ -1611,6 +1611,11 @@ body {
     animation: ui-fade 480ms ease-out backwards;
   }
 
+  /* 대시보드 뼈대(motion-smooth AC-17404.1): 200ms 늦게 나타난다 — 숫자가 빨리 오면 뼈대가 한 장만 번쩍이지 않고 바로 숫자 화면이 나온다 */
+  [data-skeleton] {
+    animation: ui-fade 240ms ease-out 200ms backwards;
+  }
+
   [data-track]:hover::before,
   [data-track]:hover::after {
     animation: ui-fade 180ms both;
