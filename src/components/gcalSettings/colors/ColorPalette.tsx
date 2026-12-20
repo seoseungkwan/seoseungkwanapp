@@ -18,7 +18,7 @@ export function ColorDot({ color, size = 12 }: { color: KindColor; size?: 12 | 2
   const box = size === 26 ? 'size-6.5 shadow-[0_0_0_2px_var(--surface),0_0_0_3px_var(--line-strong)]' : 'size-3'
   const dot = CAL_TONES[color ?? 'flamingo'].dot
   return (
-    <span aria-hidden="true" data-dot="" className={`inline-block shrink-0 overflow-hidden rounded-full ${box} ${dot}`}>
+    <span aria-hidden="true" data-dot="" className={`inline-block shrink-0 overflow-clip rounded-full ${box} ${dot}`}>
       {color === null && (
         <svg viewBox="0 0 20 20" className="size-full">
           <path className="fill-cal-lavender" d="M10 10V0H20V16Z" />

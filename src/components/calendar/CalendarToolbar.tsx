@@ -54,7 +54,7 @@ const FOLLOW: readonly CalPaint[] = ['lavender', 'banana', 'flamingo', 'basil']
 export function Swatch({ color, className = '' }: { color: KindColor; className?: string }) {
   if (color === null) {
     return (
-      <span aria-hidden="true" data-swatch="follow" className={`inline-grid size-2.5 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-control ${className}`}>
+      <span aria-hidden="true" data-swatch="follow" className={`inline-grid size-2.5 shrink-0 grid-cols-2 grid-rows-2 overflow-clip rounded-control ${className}`}>
         {FOLLOW.map((c) => (
           <span key={c} className={CAL_TONES[c].dot} />
         ))}
