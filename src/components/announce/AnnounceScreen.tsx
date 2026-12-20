@@ -3,11 +3,12 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
-import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
+import { useShortNotice } from '@/components/library/ShortNotice'
 import { look } from '@/components/library/look'
 import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { useReadOnly } from '@/components/shell/viewing'
 import { PageHeadline } from '@/components/ui/PageHeadline'
+import { Toast } from '@/components/ui/Toast'
 import { listOrder, type Announcement } from '@/lib/announce/announce'
 import { announceLive, requestAnnounceCheck } from '@/lib/announce/live'
 import { markAnnouncementRead } from '@/lib/storage/announce'
@@ -42,6 +43,10 @@ function sameIds(a: ReadonlySet<string>, b: readonly string[]): boolean {
   const set = new Set(b)
   return set.size === a.size && [...set].every((id) => a.has(id))
 }
+
+// 창을 멈췄을 때 짧은 알림 글(그대로)
+const STOPPED_EDIT = '저장을 멈췄어요. 고치기 전 글 그대로예요.'
+const STOPPED_NEW = '올리기를 멈췄어요. 아무것도 올라가지 않았어요.'
 
 export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
   const readOnly = useReadOnly()
@@ -145,6 +150,7 @@ export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
       ) : (
         <>
           <PageHeadline
+            size="hero"
             eyebrow="공지사항"
             aside={
               load.status === 'ready' && (count > 0 || canWrite) ? (
@@ -192,11 +198,12 @@ export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
           item={dialog.item}
           onSaved={(id) => saved(id, dialog.item !== null)}
           onClose={() => setDialog(null)}
-          onStopped={() => say(dialog.item ? '저장을 멈췄어요. 고치기 전 글 그대로예요.' : '올리기를 멈췄어요. 아무것도 올라가지 않았어요.')}
+          onStopped={() => say(dialog.item ? STOPPED_EDIT : STOPPED_NEW)}
         />
       )}
       {canWrite && dialog?.kind === 'delete' && <DeleteDialog item={dialog.item} onDone={() => deleted(dialog.item)} onClose={() => setDialog(null)} />}
-      <ShortNotice notice={notice} />
+      {/* 짧은 알림 = 공용 알림 띠(ui-mockb AC-17208.2). 멈춘 일은 정보(i) 그림 */}
+      {notice && <Toast key={notice.n} text={notice.text} tone={notice.text === STOPPED_EDIT || notice.text === STOPPED_NEW ? 'info' : 'ok'} />}
     </div>
   )
 }

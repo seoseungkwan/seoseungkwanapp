@@ -76,7 +76,7 @@ export function BitListPanel({ bit, gate, gateCode, onRecheck, firstTime, onOpen
     <div className="grid min-w-0 grid-cols-1 gap-4">
       {firstTime && <FirstTimeBand onOpenSettings={onOpenSettings} />}
 
-      <section aria-label="기간" className="grid gap-1.5 border-b border-line pb-4">
+      <section aria-label="기간" className={`grid gap-1.5 px-6 pt-4.25 pb-5.5 ${ds.panel}`}>
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-small font-semibold text-ink">
             시작일

@@ -37,11 +37,11 @@ export function FootNote() {
   return <p className="text-caption text-muted">비어 있는 칸과 직접 입력 줄(담당자 · 지출 · 특이사항 등)은 ERP에 채우지 않아요. 적어 둔 것이 그대로 남아요.</p>
 }
 
-/** 파란 안내(시안 .info): 굵은 첫 줄 → 작은 글 → 단추 */
+/** 파란 안내(시안 .info → 시안 B 생각 상자 ds.insight, ui-mockb AC-17208.1): 굵은 첫 줄 → 작은 글 → 단추 */
 export function InfoCard({ icon, title, children, action }: { icon: 'info' | 'monitor'; title: string; children: ReactNode; action?: ReactNode }) {
   const titleId = useId()
   return (
-    <section aria-labelledby={titleId} className="flex max-w-180 gap-2 rounded-control bg-accent-soft px-4 py-3 text-ink">
+    <section aria-labelledby={titleId} className={`flex max-w-180 gap-2 ${ds.insight}`}>
       <Icon name={icon} className="mt-0.5 shrink-0 text-accent-strong" />
       <div className="min-w-0">
         <p id={titleId} className="text-body font-semibold">

@@ -21,11 +21,11 @@ const AUTO = [
   { name: '자잘한 지출', text: '수납일지에 적은 그날 지출', when: '날마다' },
 ]
 
-const HEAD = 'h-10 border-b border-line px-3 font-medium whitespace-nowrap text-muted first:pl-0'
+const HEAD = 'h-10 border-b border-line bg-field px-3 font-medium whitespace-nowrap text-ink-2'
 const TH = `${HEAD} text-left`
-const TD = 'h-11 px-3 py-2 first:pl-0'
+const TD = 'h-11 px-3 py-2'
 const ACTS = 'h-11 pl-3 text-right whitespace-nowrap'
-const SUM = 'h-11 border-t border-line-strong px-3 font-semibold text-ink first:pl-0'
+const SUM = 'h-11 border-t border-line-strong px-3 font-semibold text-ink'
 
 type FixedViewProps = { data: CashData; month: string; today: string; book: Cashbook; say: CashSay }
 
@@ -86,7 +86,7 @@ export function FixedView({ data, month, today, book, say }: FixedViewProps) {
               {rows.map((row) => {
                 const { fixed, step, next } = row
                 return (
-                  <tr key={fixed.id} className="*:border-b *:border-line hover:bg-canvas last:*:border-b-0">
+                  <tr key={fixed.id} className="*:border-b *:border-line hover:bg-hover last:*:border-b-0">
                     <td className={`${TD} text-ink`}>{fixed.name}</td>
                     <td className={`${TD} text-right whitespace-nowrap tabular-nums text-ink`}>{won(step.amount)}</td>
                     <td className={`${TD} whitespace-nowrap text-ink`}>{payDayText(fixed.payDay)}</td>

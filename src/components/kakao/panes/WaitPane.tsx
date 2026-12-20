@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
@@ -97,8 +97,8 @@ export function WaitPane({ settings, templates, due, until, done, usual, now, cl
       <DayPick today={today} day={day} home={home} onPick={(next) => setChosen(next === home ? null : next)} logHref={logHref} />
       {picked !== undefined && (
         <div className="grid grid-cols-4 gap-3">
-          {tiles.map((tile) => (
-            <Tile key={tile.sub} tile={tile} />
+          {tiles.map((tile, i) => (
+            <Tile key={tile.sub} tile={tile} at={i} />
           ))}
         </div>
       )}
@@ -210,16 +210,24 @@ function useRowSave() {
   return { busy, failed, setFailed, run }
 }
 
-/** 요약 한 칸(모양은 리비짓 넣기 네 칸과 같다) */
-function Tile({ tile: { label, value, unit, sub, warn } }: { tile: KakaoTile }) {
+/** 요약 한 칸(모양은 리비짓 넣기 네 칸과 같다). 시안 B 숫자 카드(ui-mockb AC-17208.1): 첫 칸이 대표, 살펴볼 칸은 주황 테두리, 차례로 떠오른다 */
+function Tile({ tile: { label, value, unit, sub, warn }, at }: { tile: KakaoTile; at: number }) {
+  const featured = at === 0
   return (
-    <div data-tile="" className={`rounded-float border px-4 py-3 ${warn ? 'border-warning/30 bg-warning-soft/40' : 'border-line'}`}>
-      <p className="text-caption font-medium text-muted">{label}</p>
-      <p className="mt-0.5 text-title font-semibold text-ink tabular-nums">
+    <div
+      data-tile=""
+      data-track=""
+      data-rise=""
+      data-featured={featured ? '' : undefined}
+      style={{ '--rise-delay': `${160 + at * 83}ms` } as CSSProperties}
+      className={`${ds.metric.card} ${featured ? ds.metric.featured : warn ? ds.edge.attention : ds.metric.plain}`}
+    >
+      <p className={ds.metric.label}>{label}</p>
+      <p className={`${ds.metric.number} ${featured ? ds.metric.numberFeatured : ds.metric.numberPlain} tabular-nums`}>
         {value}
-        <small className="ml-0.5 text-small font-medium text-muted">{unit}</small>
+        <small className={`${ds.metric.unit} text-muted`}>{unit}</small>
       </p>
-      <p className="mt-0.5 text-caption text-muted">{sub}</p>
+      <p className={ds.metric.sub}>{sub}</p>
     </div>
   )
 }

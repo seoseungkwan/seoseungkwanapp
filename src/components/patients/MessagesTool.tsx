@@ -34,11 +34,11 @@ const ADD_KINDS: readonly (readonly [TemplateKind, string])[] = [
 // 입력란과 같은 모양인데 높이만 줄 수(rows)로 정한다(목업 textarea.inp)
 const TEXTAREA = `${ds.input.replace('h-11 ', '')} resize-y py-2`
 const AFTER_CARD = 'mt-3 flex flex-wrap items-center gap-x-3 gap-y-2'
-const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full max-md:auto-cols-fr max-md:grid-flow-col'
-const SEG_BUTTON =
-  'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-2'
-const SEG_ON = 'bg-accent-soft font-semibold text-accent-strong'
-const SEG_OFF = 'font-medium text-ink-2 transition hover:bg-canvas'
+// 시안 B 나눔 단추(ui-mockb AC-17208.1): 홈(well) 안 알약 — ds.segment 그대로, 휴대폰은 칸이 같은 폭으로 줄을 채운다
+const SEG_GROUP = `${ds.segment.group} max-md:auto-cols-fr max-md:grid-flow-col`
+const SEG_BUTTON = `${ds.segment.button} whitespace-nowrap`
+const SEG_ON = ds.segment.on
+const SEG_OFF = ds.segment.off
 
 /** 도구 머리(목업 head). right는 [저장] */
 function Head({ right }: { right?: ReactNode }) {

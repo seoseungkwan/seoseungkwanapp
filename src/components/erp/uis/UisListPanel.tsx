@@ -44,7 +44,7 @@ const REPORTS: readonly Report[] = [
   { menu: '인원통계', name: '예약환자통계', table: '위쪽 표', must: false, person: false },
   { menu: '인원통계', name: '예약환자통계', table: '아래쪽 표', must: true, person: true },
 ]
-const TH = 'h-8 border-b border-line px-3 text-left font-medium whitespace-nowrap text-muted'
+const TH = 'h-8 border-b border-line bg-field px-3 text-left font-medium whitespace-nowrap text-ink-2'
 const TD = 'h-9 border-b border-line px-3 whitespace-nowrap text-ink'
 
 function ReportTable() {

@@ -1,4 +1,5 @@
-import { Fragment, useId, type ReactNode } from 'react'
+import { Fragment, useId, type CSSProperties, type ReactNode } from 'react'
+import { ds } from '@/components/ui/classes'
 import { SPEND_KINDS, type SpendKind, type SunapSpend } from '@/lib/storage/sunap'
 import type { SunapTotals } from '@/types/sunap'
 import { pct, won } from './labels'
@@ -35,10 +36,19 @@ function Kv({ lines }: { lines: Line[] }) {
   )
 }
 
-function Card({ title, small, children }: { title: string; small?: string; children: ReactNode }) {
+/** 요약 카드 하나. 시안 B 숫자 카드 틀(ui-mockb AC-17208.1, ds.metric): 여백 · 모서리 · 마우스 빛 · 차례 등장, 첫 칸(수납)이 대표 */
+function Card({ title, small, at, children }: { title: string; small?: string; at: number; children: ReactNode }) {
   const id = useId()
+  const featured = at === 0
   return (
-    <section aria-labelledby={id} className="grid min-w-0 content-start gap-3 rounded-control border border-line bg-surface px-5 py-4">
+    <section
+      aria-labelledby={id}
+      data-track=""
+      data-rise=""
+      data-featured={featured ? '' : undefined}
+      style={{ '--rise-delay': `${160 + at * 83}ms` } as CSSProperties}
+      className={`grid min-w-0 content-start gap-3 ${ds.metric.card} ${featured ? ds.metric.featured : ds.metric.plain}`}
+    >
       <h3 id={id} className="flex items-baseline justify-between gap-2 text-body font-semibold text-ink">
         {title} {small !== undefined && <small className="text-caption font-medium text-muted">{small}</small>}
       </h3>
@@ -105,7 +115,7 @@ export function SunapCards({
 
   return (
     <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-md:grid-cols-1">
-      <Card title="수납" small={`${won(payCount)}건`}>
+      <Card title="수납" small={`${won(payCount)}건`} at={0}>
         <Big value={won(payTotal)} unit="원" />
         <Kv
           lines={[
@@ -115,11 +125,11 @@ export function SunapCards({
           ]}
         />
       </Card>
-      <Card title="지출" small={`${won(spends.length)}건`}>
+      <Card title="지출" small={`${won(spends.length)}건`} at={1}>
         <Big value={won(spendTotal)} unit="원" />
         <Kv lines={spend.map(([name, n, w]): Line => ({ name, mid: `${won(n)}건`, value: won(w), tone: w ? undefined : 'zero' }))} />
       </Card>
-      <Card title="내원" small="총 내원 대비">
+      <Card title="내원" small="총 내원 대비" at={2}>
         <Big value={won(t.visits)} unit="명" />
         <Kv
           lines={[
@@ -132,7 +142,7 @@ export function SunapCards({
           ]}
         />
       </Card>
-      <Card title="예약 · Block 전환">
+      <Card title="예약 · Block 전환" at={3}>
         <Rate name="신환 예약률" a={t.rsv_first} b={t.first_n} note={`신환 ${won(t.first_n)}명 중 ${won(t.rsv_first)}명 · ${reservedText(reserved)}`} />
         <Rate name="90일 예약률" a={t.rsv_d90} b={t.d90_n} note={`90일초진 ${won(t.d90_n)}명 중 ${won(t.rsv_d90)}명`} teal />
         <Kv

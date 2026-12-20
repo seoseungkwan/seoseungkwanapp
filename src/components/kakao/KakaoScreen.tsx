@@ -34,11 +34,9 @@ const TABS: readonly { tab: KakaoTab; label: string; owner?: true }[] = [
   { tab: 'set', label: '설정', owner: true },
 ]
 
-// 모양은 직원 안 메뉴(staff/StaffNav)와 같다
-const subBase =
-  'relative inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+// 시안 B 작은 탭(ui-mockb AC-17208.1, ds.tabs.pill): 34px 알약 · 줄 아래 line-strong 선. 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const subIdle = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap no-underline`
+const subCurrent = `${subIdle.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 
 export function KakaoScreen({ tab, logToday = false }: { tab: KakaoTab; logToday?: boolean }) {
   const worker = useKakaoWorker()
@@ -97,7 +95,7 @@ export function KakaoView({ tab, logToday, heading, hrefOf, withHelper }: ViewPr
         <p className="text-body text-ink-2">원장 계정으로 카톡알림을 한 번 열면 시작돼요.</p>
       ) : (
         <>
-          <nav aria-label="카톡알림 안 메뉴" className="flex border-b border-line">
+          <nav aria-label="카톡알림 안 메뉴" className={ds.tabs.pill.row}>
             {tabs.map((one) => (
               <Link key={one.tab} href={hrefOf(one.tab)} aria-current={one.tab === current ? 'page' : undefined} className={one.tab === current ? subCurrent : subIdle}>
                 {one.label}

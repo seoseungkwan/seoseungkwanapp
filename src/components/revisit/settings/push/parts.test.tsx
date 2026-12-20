@@ -315,7 +315,7 @@ describe('마지막 넣기 · 네 칸 — LastRun · RunTiles (AC-9705.1 · AC-9
     expect(text(container)).toBe('아직 넣지 않았어요.')
   })
 
-  it('AC-9705.2 · AC-9705.6: 네 칸 — 이름 · 숫자(쉼표) + 명 · 아래 글, 뺀 분 칸은 노랑', () => {
+  it('AC-9705.2 · AC-9705.6: 네 칸 — 이름 · 숫자(쉼표) + 명 · 아래 글, 뺀 분 칸은 살펴볼 칸(주황 테두리)', () => {
     const counts = { ...ZERO, created: 5961, updated: 1200, same: 3, noPhone: 250, rejected: 3, tagOnly: 1021 }
     const { container } = render(<RunTiles counts={counts} />)
     const tiles = [...container.firstElementChild!.children]
@@ -325,8 +325,9 @@ describe('마지막 넣기 · 네 칸 — LastRun · RunTiles (AC-9705.1 · AC-9
       '고친 분 1,200명 마지막 내원일 · 꼬리표 등을 고침',
       '뺀 분 253명 휴대폰 없음 250 · 리비짓이 안 받음 3',
     ])
-    expect(tiles[3].className).toContain('bg-warning-soft')
-    expect(tiles[0].className).not.toContain('bg-warning-soft')
+    // 시안 B 숫자 카드(ui-mockb AC-17208.1): 살펴볼 칸은 주황 테두리(ds.edge.attention)
+    expect(tiles[3].className).toContain('border-warning-edge')
+    expect(tiles[0].className).not.toContain('border-warning-edge')
   })
 })
 

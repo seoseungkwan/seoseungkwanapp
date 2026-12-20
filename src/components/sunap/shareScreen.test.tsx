@@ -347,15 +347,16 @@ describe('AC-1106.2 [저장] 단추', () => {
     expect(saveButton().disabled).toBe(false)
   })
 
-  it('AC-1106.2: 알림은 화면 아래 가운데 짧은 알림(role=status)으로 뜬다', async () => {
+  it('AC-1106.2 · AC-17208.2: 알림은 화면 아래 가운데 짧은 알림(role=status, 공용 알림 띠)으로 뜬다', async () => {
     share.save.mockImplementation(async () => shareInput().say(SAVED_TEXT))
     const user = await open()
     await user.click(saveButton())
     const notice = await screen.findByText(SAVED_TEXT)
     expect(notice.getAttribute('role')).toBe('status')
+    expect(notice.hasAttribute('data-toast')).toBe(true)
     expect(notice.className).toContain('fixed')
-    expect(notice.className).toContain('bottom-6')
-    expect(notice.className).toContain('left-1/2')
+    expect(notice.className).toContain('bottom-8.5')
+    expect(notice.className).toContain('mx-auto')
   })
 })
 

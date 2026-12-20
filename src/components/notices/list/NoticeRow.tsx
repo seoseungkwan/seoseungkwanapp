@@ -59,7 +59,7 @@ export function NoticeRow({ n, onStar }: { n: NoticeView; onStar: (id: string, s
   const line = lineOf(n)
   const slot = numberSlot(n)
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_44px] items-start border-b border-line transition hover:bg-canvas">
+    <li className="grid grid-cols-[minmax(0,1fr)_44px] items-start border-b border-line transition hover:bg-hover">
       <Link
         href={`/notices?id=${encodeURIComponent(n.id)}`}
         prefetch={false}

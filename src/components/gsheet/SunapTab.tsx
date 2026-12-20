@@ -52,12 +52,9 @@ const RUNS_DAYS = 7
 const DAY_MS = 24 * 60 * 60_000
 const OLD = 'E-GSHEET-EXT'
 
-// 시안 .tabhead · .pseg: 칸 사이 12px, 두 칸 고르기(1px line-strong 테두리 · 좌우 14px · small 500, 고른 칸 accent-soft · accent-strong 600)
-const segGroup = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
-const segButton =
-  'h-7.5 cursor-pointer border-l border-line-strong px-3.5 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const segOn = 'bg-accent-soft font-semibold text-accent-strong'
-const segOff = 'bg-surface font-medium text-ink-2 transition hover:bg-canvas'
+// 두 칸 고르기 = 시안 B 작은 탭(ui-mockb AC-17208.1, ds.tabs.pill): 34px 알약 · 줄 아래 line-strong 선. 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const segButton = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
+const segOn = `${segButton.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 // 구글 시트 칸: 머리 57px · 탭 줄 45px · 본문 위 24px · 아래 48px을 뺀 높이를 다 쓴다(틀은 가장 작아도 520px — SheetView)
 const SHEET_ROOT = 'flex min-h-[calc(100dvh-174px)] flex-col gap-2.5'
 const WEB_ROOT = 'flex flex-col gap-3'
@@ -281,7 +278,7 @@ export function SunapTab({ initialToday }: { initialToday: string }) {
     <div data-wide-page={sheet ? '' : undefined} className={sheet ? SHEET_ROOT : WEB_ROOT}>
       <div className="flex flex-none items-center gap-3">
         {sheet && <h1 className="sr-only">{TITLE}</h1>}
-        <div role="tablist" aria-label={TABLIST_LABEL} className={segGroup}>
+        <div role="tablist" aria-label={TABLIST_LABEL} className={`min-w-0 flex-1 ${ds.tabs.pill.row}`}>
           {VIEWS.map(({ key, label }) => (
             <button
               key={key}
@@ -296,7 +293,7 @@ export function SunapTab({ initialToday }: { initialToday: string }) {
               tabIndex={view === key ? 0 : -1}
               onClick={() => setView(key)}
               onKeyDown={onKey}
-              className={`${segButton} ${view === key ? segOn : segOff}`}
+              className={view === key ? segOn : segButton}
             >
               {label}
             </button>

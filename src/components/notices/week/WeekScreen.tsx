@@ -34,7 +34,9 @@ type Props = {
 
 type Got = { key: string; value: NoticeWeek | null | 'failed' }
 
-const SUBTAB = 'relative inline-flex h-10 items-center px-3 whitespace-nowrap no-underline'
+// 작은 탭(글 목록 · 주간 모음) = 시안 B 알약(ui-mockb AC-17208.1, ds.tabs.pill). 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const SUBTAB = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap no-underline`
+const SUBTAB_ON = `${SUBTAB.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 // 인쇄 종이: A4 한 장, 시안 @media print의 @page 여백 14mm
 const PRINT_PAGE = '@media print { @page { size: A4 portrait; margin: 14mm } }'
 const SUMMARY_LINES: readonly [keyof Omit<NoticeSummary, 'related' | 'amends'>, string][] = [
@@ -89,19 +91,15 @@ export function WeekScreen({ hospitalName, today, week }: Props) {
     <div>
       <style>{PRINT_PAGE}</style>
       <div className="print:hidden">
-        <PageHeadline eyebrow="고시·공지">고시·공지</PageHeadline>
+        <PageHeadline size="hero" eyebrow="고시·공지">고시·공지</PageHeadline>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
       <NoticeSwitch />
-      <nav aria-label="고시·공지" className="mt-4 flex gap-1 border-b border-line print:hidden">
-        <Link href="/notices" className={`${SUBTAB} -ml-3 font-medium text-ink-2 hover:text-ink ${ds.focusRing}`}>
+      <nav aria-label="고시·공지" className={`mt-4 ${ds.tabs.pill.row} print:hidden`}>
+        <Link href="/notices" className={SUBTAB}>
           글 목록
         </Link>
-        <Link
-          href="/notices/week"
-          aria-current="page"
-          className={`${SUBTAB} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
-        >
+        <Link href="/notices/week" aria-current="page" className={SUBTAB_ON}>
           주간 모음
         </Link>
       </nav>

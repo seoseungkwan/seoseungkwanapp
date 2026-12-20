@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { ds } from '@/components/ui/classes'
 import { lastLine, REVISIT_TEXT, tileTexts } from '@/lib/revisit/text'
 import type { RevisitCounts, RevisitRun } from '@/types/revisit'
@@ -5,8 +6,6 @@ import { Rich } from './bits'
 import { failedAfter, lastOkRun } from './model'
 
 // 마지막 넣기 줄 · 네 칸(spec revisit-sync AC-9705.1 · AC-9705.2 · AC-9705.6, 시안 tiles()). 숫자는 천 단위 쉼표(text.ts)
-
-const TILE = 'rounded-float border px-4 py-3'
 
 /** 마지막 넣기 줄. 없으면 '아직 넣지 않았어요.', 그 뒤 오류로 끝난 넣기가 있으면 칩 '그 뒤로 못 넣음' */
 export function LastRun({ runs }: { runs: readonly RevisitRun[] }) {
@@ -25,18 +24,25 @@ export function LastRun({ runs }: { runs: readonly RevisitRun[] }) {
   )
 }
 
-/** 네 칸: 보낸 분 · 넣은 분(새로) · 고친 분 · 뺀 분(노랑) */
+/** 네 칸: 보낸 분 · 넣은 분(새로) · 고친 분 · 뺀 분(주황 테두리). 시안 B 숫자 카드(ui-mockb AC-17208.1) — 첫 칸이 대표, 차례로 떠오른다 */
 export function RunTiles({ counts }: { counts: RevisitCounts }) {
   return (
     <div className="grid grid-cols-4 gap-3">
-      {tileTexts(counts).map((tile) => (
-        <div key={tile.label} className={`${TILE} ${tile.warn ? 'border-warning/30 bg-warning-soft/40' : 'border-line'}`}>
-          <p className="text-caption font-medium text-muted">{tile.label}</p>
-          <p className="mt-0.5 text-title font-semibold tabular-nums text-ink">
+      {tileTexts(counts).map((tile, i) => (
+        <div
+          key={tile.label}
+          data-track=""
+          data-rise=""
+          data-featured={i === 0 ? '' : undefined}
+          style={{ '--rise-delay': `${160 + i * 83}ms` } as CSSProperties}
+          className={`${ds.metric.card} ${i === 0 ? ds.metric.featured : tile.warn ? ds.edge.attention : ds.metric.plain}`}
+        >
+          <p className={ds.metric.label}>{tile.label}</p>
+          <p className={`${ds.metric.number} ${i === 0 ? ds.metric.numberFeatured : ds.metric.numberPlain} tabular-nums`}>
             {tile.value}
-            <small className="ml-0.5 text-small font-medium text-muted">명</small>
+            <small className={`${ds.metric.unit} text-muted`}>명</small>
           </p>
-          <p className="mt-0.5 text-caption text-muted">{tile.sub}</p>
+          <p className={ds.metric.sub}>{tile.sub}</p>
         </div>
       ))}
     </div>

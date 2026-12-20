@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NoticesWeekPage, { dynamic, metadata } from '@/app/(app)/notices/week/page'
 import { DemoContext } from '@/components/demo/useDemo'
 import { HiddenTabsProvider } from '@/components/shell/role'
+import { ds } from '@/components/ui/classes'
 import type { Me } from '@/lib/auth/hospital.server'
 import { readWeek } from '@/lib/storage/notices'
 import type { NoticeWeek, WeekItem } from '@/types/notices'
@@ -145,16 +146,16 @@ afterEach(() => {
 })
 
 describe('AC-17117.1: 주간 모음 머리말', () => {
-  it('AC-17117.1: h1 "고시·공지"는 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 안내 글은 그 바로 아래 그대로, 지금 작은 탭 글자는 강조색', async () => {
+  it('AC-17117.1: h1 "고시·공지"는 PageHeadline(hero, 시안 B 큰 머리말 — ui-mockb AC-17208.1) 머리말이고 탭 이름과 같아 eyebrow가 없다. 안내 글은 그 바로 아래 그대로, 지금 작은 탭은 강조색 알약(시안 B 작은 탭 켜짐)', async () => {
     await shown()
     const h1 = screen.getByRole('heading', { level: 1, name: '고시·공지' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()
     expect(head.nextElementSibling?.textContent).toBe('심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.')
     const mine = within(screen.getByRole('navigation', { name: '고시·공지' })).getByRole('link', { name: '주간 모음' })
-    expect([...mine.classList]).toEqual(expect.arrayContaining(['font-semibold', 'text-accent', 'after:bg-accent']))
+    expect([...mine.classList]).toEqual(expect.arrayContaining(['font-semibold', 'text-accent', 'bg-accent-soft']))
   })
 })
 
@@ -326,7 +327,7 @@ describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
       ['공지사항', '/announce'],
     ])
     expect(within(sw).getByRole('link', { name: '고시·공지' }).getAttribute('aria-current')).toBe('page')
-    expect(tabs.getAttribute('class')).toBe('mt-4 flex gap-1 border-b border-line print:hidden')
+    expect(tabs.getAttribute('class')).toBe(`mt-4 ${ds.tabs.pill.row} print:hidden`)
   })
 
   it('AC-16902.5: 공지 안 메뉴는 인쇄에 나오지 않는다(print:hidden) — 인쇄되는 모음(article)은 그대로이고 그 안에 안 메뉴 링크가 없다', async () => {

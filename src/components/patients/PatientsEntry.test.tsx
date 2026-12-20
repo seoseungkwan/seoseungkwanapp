@@ -168,11 +168,11 @@ describe('PatientsEntry: 틀', () => {
     ])
   })
 
-  it('AC-17117.1: h1 "환자"는 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 도구 단추 줄은 그 아래 그대로', () => {
+  it('AC-17117.1: h1 "환자"는 PageHeadline(hero, 시안 B 큰 머리말 — ui-mockb AC-17208.1) 머리말이고 탭 이름과 같아 eyebrow가 없다. 도구 단추 줄은 그 아래 그대로', () => {
     withState('ready')
     render(<PatientsEntry tool="followup" />)
     const h1 = screen.getByRole('heading', { level: 1, name: '환자' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

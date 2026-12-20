@@ -38,11 +38,11 @@ export function Section({ title, side, className = '', children }: { title: stri
 }
 export const SIDE = 'text-small text-muted'
 
-// 표: 첫 칸 왼쪽과 끝 칸 오른쪽 여백이 없다(상자가 없어 제목 줄과 맞춘다)
+// 표: 머리 칸은 시안 B 칠한 머리(field 바탕 · ink-2, ds.table.th와 같은 색, ui-mockb AC-17208.1)라 칸마다 좌우 12px을 둔다
 export const TABLE = 'w-full border-collapse text-small tabular-nums text-ink'
-export const TH = 'h-10 border-b border-line px-3 text-left font-medium whitespace-nowrap text-muted first:pl-0 last:pr-0'
-export const TD = 'h-11 border-b border-line px-3 text-left font-normal first:pl-0 last:pr-0'
-export const TR = 'hover:bg-canvas last:*:border-b-0'
+export const TH = 'h-10 border-b border-line bg-field px-3 text-left font-medium whitespace-nowrap text-ink-2'
+export const TD = 'h-11 border-b border-line px-3 text-left font-normal'
+export const TR = 'hover:bg-hover last:*:border-b-0'
 export const NUM = 'text-right! whitespace-nowrap'
 
 export const UNKNOWN = '–'

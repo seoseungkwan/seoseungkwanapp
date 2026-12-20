@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { ToolRow } from './ToolRow'
 
 // 도구 단추 줄(AC-610.2, 목업 .tools·.tool). 나중에 다른 탭도 쓸 수 있게 props는 일반 모양이다
@@ -34,26 +35,26 @@ describe('ToolRow', () => {
     expect(screen.getByRole('link', { name: '나' }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('AC-610.2: 고른 항목은 accent 테두리·accent-soft 바탕·accent-strong 600, 나머지는 line-strong·surface·ink 500 (목업 .tool)', () => {
+  it('AC-610.2 · AC-17208.1: 고른 항목은 시안 B 작은 탭 켜짐(accent-soft 바탕 · 강조 글자), 나머지는 알약 기본(ink-2 · 올리면 field)', () => {
     render(<ToolRow label="환자 도구" items={ITEMS} current="a" />)
     const on = screen.getByRole('link', { name: '가' })
     const off = screen.getByRole('link', { name: '나' })
-    hasAll(on, 'border-accent bg-accent-soft text-accent-strong font-semibold')
-    hasNone(on, 'border-line-strong bg-surface text-ink font-medium')
-    hasAll(off, 'border-line-strong bg-surface text-ink font-medium hover:bg-canvas')
-    hasNone(off, 'border-accent bg-accent-soft text-accent-strong font-semibold')
-    // 공통: 36px(휴대폰 44px)·좌우 16·사이 8·4px·body·초점 고리
-    for (const link of [on, off]) hasAll(link, 'h-9 max-md:h-11 px-4 gap-2 rounded-control border text-body shrink-0 focus-visible:outline-2')
+    hasAll(on, ds.tabs.pill.on)
+    hasNone(on, 'text-ink-2 hover:bg-field')
+    hasAll(off, 'text-ink-2 hover:bg-field')
+    hasNone(off, ds.tabs.pill.on)
+    // 공통(ds.tabs.pill.item): 34px(휴대폰 44px)·좌우 13px·사이 7px·모서리 10px·body 600·초점 고리
+    for (const link of [on, off]) hasAll(link, 'h-8.5 max-md:h-11 px-3.25 gap-1.75 rounded-tile text-body font-semibold shrink-0 focus-visible:outline-2')
   })
 
   it('AC-11301.1: 도구가 일곱이라 좁은 PC 화면(1024)에서는 다음 줄로 접힌다(쪽이 옆으로 넘치지 않게). 휴대폰은 접지 않고 줄만 민다', () => {
     render(<ToolRow label="환자 도구" items={ITEMS} current="a" />)
-    hasAll(screen.getByRole('navigation'), 'md:flex-wrap')
+    hasAll(screen.getByRole('navigation'), 'flex-wrap max-md:flex-nowrap')
   })
 
-  it('AC-610.2: 줄은 사이 8px, 휴대폰은 본문 여백을 넘어 옆으로 밀린다(목업 .is-ph .tools)', () => {
+  it('AC-610.2 · AC-17208.1: 줄은 사이 6px · 아래 line-strong 선(시안 B 작은 탭 줄), 휴대폰은 본문 여백을 넘어 옆으로 밀린다(목업 .is-ph .tools)', () => {
     render(<ToolRow label="환자 도구" items={ITEMS} current="a" />)
-    hasAll(screen.getByRole('navigation'), 'flex gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:py-0.5')
+    hasAll(screen.getByRole('navigation'), `${ds.tabs.pill.row} max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:pt-0.5`)
   })
 
   it('AC-610.2: 아이콘을 주면 꾸밈으로 글자 앞에 그린다(글자 이름은 그대로)', () => {
