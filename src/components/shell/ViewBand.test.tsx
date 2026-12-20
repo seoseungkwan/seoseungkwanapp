@@ -103,10 +103,10 @@ describe('AC-8006.2 ViewBand — 글·차례', () => {
 })
 
 describe('AC-8006.2·AC-8006.7 ViewBand — 모양(시안 .band, 토큰만)', () => {
-  it('AC-8006.2: 44px · warning-soft 바탕 + 아래 1px line, 안쪽은 1280 폭·좌우 24px·사이 8px', () => {
+  it('AC-8006.2·AC-17202.1: 44px · warning-soft 바탕 + 아래 1px line, 안쪽은 위쪽 띠 · 탭 줄 · 본문과 같은 min(89%, 1540px) 가운데 · 사이 8px', () => {
     render(<ViewBand viewing={VIEWING} />)
     hasAll(band(), 'border-b border-line bg-warning-soft')
-    hasAll(band().firstElementChild!, 'mx-auto flex h-11 w-full max-w-7xl items-center gap-2 px-6')
+    hasAll(band().firstElementChild!, 'mx-auto flex h-11 w-[min(89%,1540px)] items-center gap-2')
   })
 
   it('AC-8006.2: 눈 아이콘 warning · 의원 이름 600 · 읽기만 600 warning · 안내 small ink-2 · [내 의원으로] ds.button.secondarySmall 오른쪽 끝', () => {

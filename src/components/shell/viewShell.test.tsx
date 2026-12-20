@@ -86,12 +86,14 @@ const nav = () => screen.getByRole('navigation', { name: '메뉴' })
 const tabs = () => within(nav()).getAllByRole('link').map((a) => a.textContent)
 const stickyGroup = () => screen.getByRole('banner').parentElement as HTMLElement
 const band = () => document.querySelector('[data-view-band]')
+// 맨 위 띠(ui-mockb AC-17202.6): 탭 줄 바로 다음, 위에 붙는 묶음의 끝 자식(창 맨 위에 고정)
+const track = () => document.querySelector('[data-progress]')?.parentElement
 
 describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기만 본문', () => {
   it('AC-8006.2: 위에 붙는 묶음 맨 위가 띠이고 그다음 머리·탭 줄이다. 머리 이름은 보는 의원, 계정 단추는 내 메일 그대로', () => {
     render(shell({ viewing: VIEWING }))
     const group = stickyGroup()
-    expect(Array.from(group.children)).toEqual([band(), screen.getByRole('banner'), nav()])
+    expect(Array.from(group.children)).toEqual([band(), screen.getByRole('banner'), nav(), track()])
     expect(band()!.textContent).toContain('다라 정형외과의원 보는 중 · 읽기만')
     const banner = screen.getByRole('banner')
     expect(within(banner).getByText('다라 정형외과의원')).toBeTruthy()
@@ -99,14 +101,16 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
     expect(within(banner).getByRole('button', { name: `${EMAIL} 계정 메뉴` })).toBeTruthy()
   })
 
-  it('AC-8006.2: 계정 메뉴 머리는 내 메일과 내 의원 이름이다(계정은 내 것)', async () => {
+  it('AC-8006.2·AC-17202.7: 계정 메뉴 머리는 내 메일과 내 의원 이름이다(계정은 내 것) — 시안 B 계정 창은 의원 이름이 창 제목, 메일이 그 아래 머리 줄', async () => {
     const user = userEvent.setup()
     render(shell({ viewing: VIEWING }))
     await user.click(screen.getByRole('button', { name: `${EMAIL} 계정 메뉴` }))
     const menu = screen.getByRole('menu', { name: '계정' })
     const head = document.getElementById(menu.getAttribute('aria-describedby')!) as HTMLElement
     expect(head.textContent).toContain(EMAIL)
-    expect(head.textContent).toContain(HOSPITAL)
+    const dialog = menu.closest('[role="dialog"]') as HTMLElement
+    expect(within(dialog).getByRole('heading').textContent).toBe(HOSPITAL)
+    expect(dialog.textContent).not.toContain('다라 정형외과의원')
   })
 
   it('AC-8006.2: 본문은 ViewingProvider 안이다(보는 의원·읽기만)', () => {
@@ -118,14 +122,14 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
     pathname.mockReturnValue(path)
     render(shell({ viewing: VIEWING }))
     expect(band()).toBeNull()
-    expect(Array.from(stickyGroup().children)).toEqual([screen.getByRole('banner'), nav()])
+    expect(Array.from(stickyGroup().children)).toEqual([screen.getByRole('banner'), nav(), track()])
     expect(screen.getByTestId('probe').textContent).toBe('없음|쓰기')
     expect(router.replace).not.toHaveBeenCalled()
   })
 
-  it('AC-8006.2: 띠가 있으면 본문 건너뛰기 자리(scroll-margin)가 띠 45px만큼 길다(102 → 147px), 띠가 없는 관리자 화면은 그대로', () => {
+  it('AC-8006.2·AC-17202.1: 띠가 있으면 본문 건너뛰기 자리(scroll-margin)가 띠 45px만큼 길다(시안 B 117 → 162px), 띠가 없는 관리자 화면은 그대로', () => {
     render(shell({ viewing: VIEWING }))
-    expect(screen.getByRole('main').className.split(/\s+/)).toContain('group-has-[[data-view-band]]/app:scroll-mt-36.75')
+    expect(screen.getByRole('main').className.split(/\s+/)).toContain('group-has-[[data-view-band]]/app:scroll-mt-40.5')
   })
 
   it('AC-8006.2: viewing이 없으면(undefined·null) 띠가 없고 앱 틀의 글자·차례·클래스가 viewing을 주지 않은 지금 앱 틀과 같다', () => {
@@ -141,10 +145,10 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
       expect(plain).toContain('없음|쓰기')
     }
     render(shell({ isAdmin: false }))
-    expect(Array.from(stickyGroup().children)).toEqual([screen.getByRole('banner'), nav()])
+    expect(Array.from(stickyGroup().children)).toEqual([screen.getByRole('banner'), nav(), track()])
     expect(tabs()).toEqual(ALL_TABS)
-    // main 바탕은 어두운 canvas(ui-glow AC-17107.1, 옛 ui-90 AC-404.1의 surface를 갈음)
-    expect(screen.getByRole('main').className).toBe('flex-1 scroll-mt-25.5 bg-canvas focus:outline-none max-md:scroll-mt-23.5')
+    // main 바탕은 어두운 canvas(ui-glow AC-17107.1, 옛 ui-90 AC-404.1의 surface를 갈음). 건너뛰기 자리는 시안 B 묶음 높이 117px(폰 101px, ui-mockb AC-17202.1)
+    expect(screen.getByRole('main').className).toBe('flex-1 scroll-mt-29.25 bg-canvas focus:outline-none max-md:scroll-mt-25.25')
   })
 })
 
@@ -233,7 +237,7 @@ describe('AC-8006.4 AppShell — 머리의 "보는 의원" 단추', () => {
     const order = Array.from(right.children)
     expect(order).toHaveLength(3)
     expect(order[0]!.contains(picker)).toBe(true)
-    expect(order[1]!.textContent).toMatch(/\(KST\)$/)
+    expect(order[1]!.textContent).toMatch(/\(한국 시간\)$/)
     expect(order[2]!.contains(account)).toBe(true)
     expect(listViewHospitals).not.toHaveBeenCalled()
   })
@@ -296,10 +300,11 @@ describe('AC-8006.5 AppShell — 남은 보기 쿠키', () => {
 })
 
 describe('AC-8006.7 AppShell — 폰 전용 모양 없음 · 토큰 색만', () => {
-  it('AC-8006.7: AppShell의 max-md: 클래스 수는 이 기능 전과 같다(9개) — 새 폰 전용 모양이 없다', () => {
-    // 이름 글자 줄은 HospitalBrand로 옮겼다(header-logo) — 둘을 합쳐 센다
+  it('AC-8006.7·AC-17202.1: AppShell의 max-md: 클래스는 이 기능 전 9개에서 늘지 않는다(7개) — 새 폰 전용 모양이 없다', () => {
+    // 이름 글자 줄은 HospitalBrand로 옮겼다(header-logo) — 둘을 합쳐 센다.
+    // 시안 B(ui-mockb AC-17202.1)는 위쪽 띠 안쪽 · 본문 안쪽의 폰 좌우 16px(max-md:px-4 둘)을 뺐다 — 좌우 여백은 모든 폭에서 같은 min(89%, 1540px)이 준다
     const source = ['AppShell.tsx', 'HospitalBrand.tsx'].map((name) => readFileSync(join(process.cwd(), 'src/components/shell', name), 'utf8')).join('\n')
-    expect(source.match(/max-md:/g) ?? []).toHaveLength(9)
+    expect(source.match(/max-md:/g) ?? []).toHaveLength(7)
     expect(source).not.toMatch(/\[#|\b(?:rgba?|hsla?|oklch|color-mix)\(/)
   })
 })

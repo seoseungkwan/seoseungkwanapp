@@ -242,7 +242,10 @@ describe('수입지출 탭 — 원장·관리자 탭 띠 (cashbook AC-13501.1·A
   })
 
   it('AC-13501.1: TabBar 소스는 수입지출을 늘 보이는 탭(NEVER_HIDDEN)에 넣지 않고, MoreMenu는 수입지출을 모른다', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    // 띠 칸 고르기(묶음 · 늘 보이는 탭)는 TabBar가 부르는 tabSlots.ts에 있다(ui-mockb AC-17202.6 — 맨 위 띠 채움과 같은 차례) → 두 소스를 함께 본다
+    const bar = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    expect(bar).toMatch(/import \{[^}]*\bstripGroups\b[^}]*\} from '\.\/tabSlots'/)
+    const src = `${bar}\n${readFileSync(join(process.cwd(), 'src/components/shell/tabSlots.ts'), 'utf8')}`
     expect(src).toMatch(/const TABS = \[[^\]]*\bCASHBOOK_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
     expect(neverHidden).toBeDefined()

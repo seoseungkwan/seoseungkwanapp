@@ -47,19 +47,19 @@ const showWindow = (state: DocumentVisibilityState) =>
   })
 
 describe('NoticeBadge (AC-7423.3)', () => {
-  it('AC-7423.3: 열 때 unreadCount를 한 번 읽고, 3이면 파란 동그라미 "3"(aria-hidden)과 화면 읽기 "안 읽은 관련 글 3건"이 있다', async () => {
+  it('AC-7423.3·AC-17202.5: 열 때 unreadCount를 한 번 읽고, 3이면 빨간 네모 "3"(aria-hidden)과 화면 읽기 "안 읽은 관련 글 3건"이 있다', async () => {
     count.mockResolvedValue(3)
     mount()
     await waitFor(() => expect(dot(tabEl())?.textContent).toBe('3'))
     expect(count).toHaveBeenCalledTimes(1)
     expect(srText(tabEl())).toBe('안 읽은 관련 글 3건')
-    // 시안 .badge: 18px 높이·최소 18px 폭의 accent 바탕, 흰 글자 600, 가운데. 모서리·간격은 앱 토큰(classes.test.ts AC-204.6)으로 —
-    // 모서리 rounded-control(칩·키 표시와 같다, rounded-full 아님), 좌우 4px(px-1, 간격 단계 안)
+    // 시안 B .badge(ui-mockb AC-17202.5): 18px 높이·최소 18px 폭의 빨간 alert(#C32E40) 바탕, 흰 글자 600, 가운데. 모서리·간격은 앱 토큰(classes.test.ts AC-204.6)으로 —
+    // 모서리 6px rounded-input(네모, rounded-full 아님), 좌우 4px(px-1, 간격 단계 안)
     const circle = dot(tabEl())!
     expect(circle.tagName).toBe('SPAN')
     const classes = (circle.getAttribute('class') ?? '').split(/\s+/)
-    expect(classes).toEqual(expect.arrayContaining(['rounded-control', 'px-1', 'bg-accent', 'text-surface', 'font-semibold', 'h-4.5', 'min-w-4.5', 'tabular-nums']))
-    expect(classes.filter((c) => c.startsWith('rounded-') && c !== 'rounded-control')).toEqual([])
+    expect(classes).toEqual(expect.arrayContaining(['rounded-input', 'px-1', 'bg-alert', 'text-on-action', 'font-semibold', 'h-4.5', 'min-w-4.5', 'tabular-nums']))
+    expect(classes.filter((c) => c.startsWith('rounded-') && c !== 'rounded-input')).toEqual([])
     // 화면 읽기 글은 보이지 않는다(sr-only) — 보이는 숫자는 읽지 않는다(aria-hidden)
     expect(tabEl().textContent).toBe('고시·공지3안 읽은 관련 글 3건')
   })

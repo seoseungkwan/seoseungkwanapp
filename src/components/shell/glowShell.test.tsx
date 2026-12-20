@@ -43,7 +43,9 @@ const panel = () => {
   return id ? document.getElementById(id) : null
 }
 const runner = () => nav().querySelector<HTMLElement>('[data-tab-runner]')
-const loadBar = () => nav().querySelector<HTMLElement>('[data-loadbar]')
+// 불러오기 줄(시안 B 맨 위 띠, ui-mockb AC-17202.6): 탭 줄(nav) 바로 다음 span(track)과 그 안 채움([data-progress])
+const loadBar = () => nav().nextElementSibling as HTMLElement | null
+const fill = () => loadBar()?.querySelector<HTMLElement>('[data-progress]') ?? null
 
 // 가짜 자리(px). 탭 줄(nav)은 창 왼쪽 40px에서, 탭 띠의 보이는 칸은 40~1040px, 탭은 차례대로 100px 간격 · 90px 폭, [더보기]는 1100px · 120px
 const NAV_LEFT = 40
@@ -65,8 +67,14 @@ function fakeRects() {
     return left === undefined ? box(0, 0) : box(left, 90)
   })
 }
-// 옛 밑줄(after:inset-x-3)처럼 좌우 12px 안쪽, nav 기준 자리
-const spotOf = (left: number, width: number) => ({ transform: `translateX(${left + 12 - NAV_LEFT}px)`, width: `${width - 24}px` })
+// 시안 B 밑줄(ui-mockb AC-17202.5, 시안 #runner offsetLeft + 10 · width − 20): 좌우 10px 안쪽, nav 기준 자리.
+// 탭 띠 첫 탭은 왼쪽 안쪽이 없어(padding-left 0) 왼쪽 0, [더보기]는 오른쪽 안쪽이 2px이라 오른쪽 0
+type Edge = 'first' | 'more' | undefined
+const spotOf = (left: number, width: number, edge?: Edge) => {
+  const from = left + (edge === 'first' ? 0 : 10)
+  const to = left + width - (edge === 'more' ? 0 : 10)
+  return { transform: `translateX(${from - NAV_LEFT}px)`, width: `${to - from}px` }
+}
 const spotNow = () => ({ transform: runner()!.style.transform, width: runner()!.style.width })
 
 // requestAnimationFrame을 손으로 돌린다(data-still은 다음 프레임에 떨어진다)
@@ -127,17 +135,18 @@ describe('REQ-17107 위쪽 띠 (AC-17107.1)', () => {
     hasAll(root, 'group/app app-ui flex min-h-dvh flex-col text-ink')
   })
 
-  it('AC-17107.1: 위쪽 띠 묶음(sticky · 띠와 탭 줄 두 자식)이 data-app-header를 가지고, 묶음 자신 · 띠 · 탭 줄에는 흐림 · 바탕 class가 없다', () => {
+  it('AC-17107.1·AC-17202.1: 위쪽 띠 묶음(sticky · 띠와 탭 줄, 그 뒤 맨 위 띠)이 data-app-header를 가지고, 묶음 자신 · 띠 · 탭 줄에는 흐림 · 바탕 class가 없다', () => {
     shell()
     const banner = screen.getByRole('banner')
     const group = banner.parentElement as HTMLElement
     expect(group.hasAttribute('data-app-header')).toBe(true)
-    expect(Array.from(group.children)).toEqual([banner, nav()])
+    expect(Array.from(group.children)).toEqual([banner, nav(), loadBar()])
     hasAll(group, 'sticky top-0 z-10 print:hidden')
     for (const el of [group, banner, nav()]) {
       expect(classesOf(el).filter((c) => /(?:^|:)(?:backdrop-|blur|bg-|filter|transform)/.test(c)), el.tagName).toEqual([])
     }
-    hasAll(banner, 'border-b border-line')
+    // 시안 B: 가로 선은 탭 줄 아래 하나(위쪽 띠 아래 선 없음)
+    hasNone(banner, 'border-b border-line')
     hasAll(nav(), 'relative flex border-b border-line')
     // 앱 틀에 data-app-header는 하나뿐이다
     expect(document.querySelectorAll('[data-app-header]')).toHaveLength(1)
@@ -171,7 +180,7 @@ describe('REQ-17107 탭 글자 · 밑줄 자리 (AC-17107.2)', () => {
     }
   })
 
-  it('AC-17107.2: 밑줄은 nav의 맨 끝 자식 하나 — aria-hidden span(data-tab-runner, 높이 2px · bg-accent, 누름을 가로채지 않음, 글자 없음)', () => {
+  it('AC-17107.2·AC-17202.5: 밑줄은 nav의 맨 끝 자식 하나 — aria-hidden span(data-tab-runner, 높이 2px · bg-accent · 탭 줄 아래 선에 겹침, 누름을 가로채지 않음, 글자 없음)', () => {
     tabBar()
     const bar = runner()!
     expect(nav().lastElementChild).toBe(bar)
@@ -179,16 +188,16 @@ describe('REQ-17107 탭 글자 · 밑줄 자리 (AC-17107.2)', () => {
     expect(bar.tagName).toBe('SPAN')
     expect(bar.getAttribute('aria-hidden')).toBe('true')
     expect(bar.textContent).toBe('')
-    hasAll(bar, 'pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent')
+    hasAll(bar, 'pointer-events-none absolute -bottom-px left-0 h-0.5 bg-accent')
     // 미끄러짐은 class가 아니라 globals.css(250ms, 움직임을 켠 기기에서만)
     expect(motionOf(bar)).toEqual([])
     expect(line().contains(bar)).toBe(false)
   })
 
-  it('AC-17107.2: 밑줄은 지금 탭 아래에 그 글자 폭(좌우 12px 안쪽)으로 놓인다', () => {
+  it('AC-17107.2·AC-17202.5: 밑줄은 지금 탭 아래에 그 글자 폭(좌우 10px 안쪽, 첫 탭은 왼쪽 0)으로 놓인다', () => {
     tabBar()
     expect(runner()!.hidden).toBe(false)
-    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90))
+    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90, 'first'))
   })
 
   it('AC-17107.2: 누른 탭이 있으면 누른 탭 아래로 간다(경로는 아직 그대로)', async () => {
@@ -208,7 +217,7 @@ describe('REQ-17107 탭 글자 · 밑줄 자리 (AC-17107.2)', () => {
     tabBar()
     expect(moreButton().textContent).toBe(`더보기 · ${label}`)
     hasAll(moreButton(), 'text-accent font-semibold')
-    expect(spotNow()).toEqual(spotOf(1080, 160))
+    expect(spotNow()).toEqual(spotOf(1080, 160, 'more'))
   })
 
   it.each(['/admin', '/admin/compare'])('AC-17107.2: 지금 탭이 없는 화면(%s)에서는 밑줄이 숨는다', (path) => {
@@ -232,7 +241,7 @@ describe('REQ-17107 탭 글자 · 밑줄 자리 (AC-17107.2)', () => {
     // 공지는 띠 끝(보이는 칸 오른쪽 끝 1040px)을 넘는 자리로 옮긴다
     tabLefts.set('공지', 1000)
     act(() => void window.dispatchEvent(new Event('resize')))
-    expect(spotNow()).toEqual({ transform: `translateX(${1012 - NAV_LEFT}px)`, width: `${STRIP_RIGHT - 1012}px` })
+    expect(spotNow()).toEqual({ transform: `translateX(${1010 - NAV_LEFT}px)`, width: `${STRIP_RIGHT - 1010}px` })
     tabLefts.set('공지', 1200)
     act(() => void window.dispatchEvent(new Event('resize')))
     expect(runner()!.hidden).toBe(true)
@@ -241,7 +250,7 @@ describe('REQ-17107 탭 글자 · 밑줄 자리 (AC-17107.2)', () => {
   it('AC-17107.2: 탭 링크끼리의 차례 · 이웃 · 묶음은 그대로다 — 밑줄은 탭 줄 감싸개 밖 nav 끝이라 탭 띠 · [더보기] 감싸개에 끼지 않는다', () => {
     tabBar({ isAdmin: true })
     expect(Array.from(line().children)).toEqual([strip(), moreButton().parentElement])
-    expect(Array.from(nav().children)).toEqual([line(), loadBar(), runner()])
+    expect(Array.from(nav().children)).toEqual([line(), runner()])
     // 묶음 끝 탭 다음은 칸막이, 그다음이 다음 묶음 첫 탭
     expect(link('통계').nextElementSibling?.getAttribute('aria-hidden')).toBe('true')
     expect(link('통계').nextElementSibling?.nextElementSibling).toBe(link('환자'))
@@ -256,7 +265,7 @@ describe('REQ-17107 밑줄 미끄러짐 (AC-17107.3)', () => {
     expect(runner()!.hasAttribute('data-still')).toBe(true)
     nextFrame()
     expect(runner()!.hasAttribute('data-still')).toBe(false)
-    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90))
+    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90, 'first'))
   })
 
   it('AC-17107.3: 다른 탭으로 옮기면 transform · width 인라인 값이 새 자리로 바뀌고 data-still이 없다(미끄러짐은 globals.css)', () => {
@@ -269,7 +278,7 @@ describe('REQ-17107 밑줄 미끄러짐 (AC-17107.3)', () => {
     pathname.mockReturnValue('/settings')
     view.rerender(<TabBar />)
     expect(runner()!.hasAttribute('data-still')).toBe(false)
-    expect(spotNow()).toEqual(spotOf(1100, 120))
+    expect(spotNow()).toEqual(spotOf(1100, 120, 'more'))
   })
 
   it('AC-17107.3: 창 크기가 바뀌어 자리가 바뀌면 data-still이 붙어 미끄러지지 않고 새 자리에 바로 선다', () => {
@@ -278,7 +287,7 @@ describe('REQ-17107 밑줄 미끄러짐 (AC-17107.3)', () => {
     for (const [label, at] of tabLefts) tabLefts.set(label, at + 30)
     act(() => void window.dispatchEvent(new Event('resize')))
     expect(runner()!.hasAttribute('data-still')).toBe(true)
-    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90))
+    expect(spotNow()).toEqual(spotOf(tabLefts.get('대시보드')!, 90, 'first'))
     nextFrame()
     expect(runner()!.hasAttribute('data-still')).toBe(false)
   })
@@ -286,10 +295,11 @@ describe('REQ-17107 밑줄 미끄러짐 (AC-17107.3)', () => {
   it('AC-17107.3: 탭 띠가 옆으로 밀리면(scroll) 밑줄도 data-still로 바로 따라간다', () => {
     tabBar()
     nextFrame()
-    tabLefts.set('대시보드', 20 + 12)
+    // 첫 탭이 보이는 칸 왼쪽(40px) 밖으로 8px 밀렸다 → 보이는 칸 왼쪽부터 그 탭 오른쪽 안쪽(32 + 90 − 10)까지
+    tabLefts.set('대시보드', 32)
     act(() => void fireEvent.scroll(strip()))
     expect(runner()!.hasAttribute('data-still')).toBe(true)
-    expect(spotNow()).toEqual({ transform: `translateX(${44 - NAV_LEFT}px)`, width: '66px' })
+    expect(spotNow()).toEqual({ transform: `translateX(${40 - NAV_LEFT}px)`, width: '72px' })
   })
 
   it('AC-17107.3: 자리가 그대로면 창 크기 알림이 와도 아무것도 바꾸지 않는다(미끄러지는 중에 끊지 않는다)', () => {
@@ -324,29 +334,32 @@ describe('REQ-17107 밑줄 미끄러짐 (AC-17107.3)', () => {
   })
 })
 
-describe('REQ-17107 불러오기 줄 (AC-17107.4)', () => {
-  it('AC-17107.4: 평소에는 TabBar 안 aria-hidden 줄(data-loadbar)이 창 맨 위(fixed inset-x-0 top-0) 3px에 숨어 있다 — 바탕 class 없음(그라데이션은 globals.css)', () => {
+describe('REQ-17107 불러오기 줄 (AC-17107.4 · AC-17202.6)', () => {
+  it('AC-17107.4·AC-17202.6: 불러오기 줄은 TabBar가 탭 줄 바로 다음에 그리는 aria-hidden 줄 하나 — 창 맨 위(fixed inset-x-0 top-0) 3px, 시안 B는 늘 보이고 채움은 지금 탭 차례다(그라데이션은 globals.css)', () => {
     tabBar()
     const bar = loadBar()!
-    expect(nav().querySelectorAll('[data-loadbar]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-progress]')).toHaveLength(1)
     expect(bar.tagName).toBe('SPAN')
     expect(bar.getAttribute('aria-hidden')).toBe('true')
     expect(bar.textContent).toBe('')
-    hasAll(bar, 'pointer-events-none fixed inset-x-0 top-0 h-0.75 origin-left transition scale-x-100 opacity-0')
-    hasNone(bar, 'absolute bottom-0 h-0.5 bg-accent scale-x-80 duration-700 ease-out')
-    expect(classesOf(bar).filter((c) => /^(?:bg-|from-|via-|to-|shadow)/.test(c))).toEqual([])
+    hasAll(bar, 'pointer-events-none fixed inset-x-0 top-0 h-0.75')
+    hasNone(bar, 'absolute bottom-0 h-0.5 bg-accent opacity-0')
+    // 평소(누른 탭 없음): 불러오는 중 표시 없이 대시보드 차례(1 / 13)까지 채운다
+    expect(fill()!.hasAttribute('data-loading')).toBe(false)
+    expect(Number(fill()!.style.getPropertyValue('--to'))).toBeCloseTo(1 / 13, 6)
+    for (const el of [bar, fill()!]) expect(classesOf(el).filter((c) => /^(?:bg-(?:linear|gradient)|from-|via-|to-|shadow)/.test(c))).toEqual([])
   })
 
-  it('AC-17107.4: 누른 뒤 경로가 그대로인 동안 700ms 감속 80%로 차오르고, 경로가 바뀌면 사라진다', async () => {
+  it('AC-17107.4·AC-17202.6: 누른 뒤 경로가 그대로인 동안 누른 탭 차례까지 채우며 불러오는 중(data-loading)이고, 경로가 바뀌면 그 표시가 사라진다', async () => {
     const user = userEvent.setup()
     const view = tabBar()
     await user.click(link('통계'))
-    hasAll(loadBar()!, 'fixed inset-x-0 top-0 h-0.75 origin-left transition scale-x-80 duration-700 ease-out starting:scale-x-0')
-    hasNone(loadBar()!, 'opacity-0')
+    expect(fill()!.hasAttribute('data-loading')).toBe(true)
+    expect(Number(fill()!.style.getPropertyValue('--to'))).toBeCloseTo(2 / 13, 6)
     pathname.mockReturnValue('/stats')
     view.rerender(<TabBar />)
-    hasAll(loadBar()!, 'transition opacity-0')
-    hasNone(loadBar()!, 'duration-700 ease-out starting:scale-x-0')
+    expect(fill()!.hasAttribute('data-loading')).toBe(false)
+    expect(Number(fill()!.style.getPropertyValue('--to'))).toBeCloseTo(2 / 13, 6)
   })
 
   it('AC-17107.4: 앱 틀 안에서 줄의 조상(위쪽 띠 묶음 · 탭 줄)에 fixed 기준을 바꾸는 class(흐림 · 변형 · 거르기)가 없다', () => {
@@ -358,17 +371,17 @@ describe('REQ-17107 불러오기 줄 (AC-17107.4)', () => {
 })
 
 describe('REQ-17107 [더보기] 판 (AC-17107.5)', () => {
-  it('AC-17107.5: 판은 ds.layer 모양이고, 768px 미만 판 모양(전체 폭 · 아래 선만 · 모서리 없음)은 그대로다', async () => {
+  it('AC-17107.5·AC-17202.7: 판은 ds.layer 모양이고, 시안 B는 모든 폭에서 화면 가운데 창(폭 min(490px, 88%))이다 — 폰 전용 판 모양이 없다', async () => {
     const user = userEvent.setup()
     tabBar()
     await user.click(moreButton())
     const p = panel()!
     hasAll(p, ds.layer)
-    hasAll(p, 'absolute top-full right-0 mt-px md:right-3 md:w-80 md:max-w-[calc(100vw-3rem)]')
-    hasAll(p, 'max-md:inset-x-0 max-md:border-b max-md:pb-4 max-md:rounded-none max-md:border-x-0 max-md:border-t-0')
+    hasAll(p, 'fixed top-1/2 left-1/2 w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2')
+    expect(classesOf(p).filter((c) => c.startsWith('max-md:') || c.startsWith('md:'))).toEqual([])
   })
 
-  it('AC-17107.5: 지금 화면 항목은 border-accent-rim bg-accent-soft text-accent이고 다른 항목은 기본 모양이다. 항목 · 차례는 그대로다', async () => {
+  it('AC-17107.5·AC-17202.7: 지금 화면 항목은 border-accent-rim bg-accent-soft text-accent이고 다른 항목은 기본 모양이다. 항목 · 차례는 그대로다', async () => {
     pathname.mockReturnValue('/contacts')
     const user = userEvent.setup()
     tabBar()
@@ -378,10 +391,11 @@ describe('REQ-17107 [더보기] 판 (AC-17107.5)', () => {
     const current = links.filter((a) => a.getAttribute('aria-current') === 'page')
     expect(current.map((a) => a.getAttribute('href'))).toEqual(['/contacts'])
     hasAll(current[0]!, 'border border-accent-rim bg-accent-soft text-accent font-semibold')
-    hasNone(current[0]!, 'text-accent-strong before:bg-accent before:w-0.5 border-line')
+    hasNone(current[0]!, 'text-accent-strong before:bg-accent before:w-0.5 border-line border-line-strong')
+    // 다른 항목은 시안 B 기본 단추(.more-tabs .btn): 1px line-strong 테두리 · field 바탕 · ink 600
     for (const a of links.filter((x) => x !== current[0])) {
-      hasAll(a, 'border-b border-line text-ink font-medium')
-      hasNone(a, 'border-accent-rim bg-accent-soft text-accent font-semibold')
+      hasAll(a, 'border border-line-strong bg-field text-ink font-semibold')
+      hasNone(a, 'border-accent-rim bg-accent-soft text-accent')
     }
   })
 

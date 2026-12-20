@@ -43,9 +43,9 @@ describe('AnnounceBadge (AC-2759.3)', () => {
     expect(Array.from(tabEl().children).map((el) => el.tagName)).toEqual(['SPAN', 'SPAN'])
   })
 
-  it('AC-2759.3: BADGE_CLASS는 시안 .badge 모양(18px·accent 바탕·흰 글자 600·rounded-control·이름과 6px)이다', () => {
+  it('AC-2759.3·AC-17202.5: BADGE_CLASS는 시안 B .badge 모양(18px·빨간 alert 바탕·흰 글자 600·모서리 6px rounded-input·이름과 6px)이다', () => {
     const classes = noticeBadge.BADGE_CLASS.split(/\s+/)
-    expect(classes).toEqual(expect.arrayContaining(['ml-1.5', 'h-4.5', 'min-w-4.5', 'rounded-control', 'bg-accent', 'text-surface', 'font-semibold', 'tabular-nums']))
+    expect(classes).toEqual(expect.arrayContaining(['ml-1.5', 'h-4.5', 'min-w-4.5', 'rounded-input', 'bg-alert', 'text-on-action', 'font-semibold', 'tabular-nums']))
   })
 
   it('AC-2759.3: announceLive가 바뀌면 바로 따라 바뀐다 — 1 → 3 → 0(없음) → 1', () => {

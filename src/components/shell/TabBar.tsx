@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type FocusEvent,
   type MouseEvent,
   type ReactNode,
@@ -18,11 +19,9 @@ import { useDemo } from '@/components/demo/useDemo'
 import { fillStatus } from '@/lib/gsheet/status'
 import { LoadBar } from './LoadBar'
 import {
-  ADMIN_TAB_GROUPS,
   ANNOUNCE_TAB,
   CASHBOOK_TAB,
   CONSULTING_TAB,
-  DESK_TABS,
   ERP_TAB,
   LIBRARY_TAB,
   LOCATION_TAB,
@@ -30,14 +29,13 @@ import {
   MENU,
   NOTICE_MEMBERS,
   NOTICE_TAB_LABEL,
-  OWNER_TAB_GROUPS,
   SCHEDULE_TAB,
   currentMenuLabel,
-  type MenuItem,
   type MenuPath,
 } from './menu'
 import { MoreMenu, ShellLink } from './MoreMenu'
 import { NoticeSumBadge } from './NoticeSumBadge'
+import { VIEW_SHIFT, barSlots, moreGroups, stripGroups } from './tabSlots'
 
 // 탭 줄 (tab-frame REQ-303, AC-008.7, b2b-redesign AC-218.2, ui-90 REQ-405, dashboard-ux REQ-2702, UI_GUIDE '앱 화면' 탭 줄·누른 탭 먼저).
 // 44px·아래 1px 선. 위쪽 띠와 함께 AppShell의 붙는 묶음 안에 있다(이 nav 자신은 붙지 않는다). 바탕은 그 묶음의 흐림 칸이다(ui-glow AC-17107.1).
@@ -59,11 +57,21 @@ import { NoticeSumBadge } from './NoticeSumBadge'
 // (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·내 일정·ERP 마감·MediAi·수입지출도 hidden으로 온다). 내 일정은 관리자만 보는 탭 목록 밖이라
 // 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠지고, MediAi·ERP 마감·수입지출은 목록에 들어 관리자만 보는 숨김으로도 빠진다 → 넷 다 NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/mediai AC-13007.2·AC-13007.4, specs/erp-tab AC-11409.3·AC-11409.4, specs/cashbook AC-13501.2·AC-13501.4)
 // 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보인다
+// 시안 B(ui-mockb REQ-17202 AC-17202.5 · AC-17202.6 · AC-17202.8 · AC-17202.9, 시안 docs/mockups/ui-glow/b nav · .nav-tab · #runner · #progress · changeView):
+// 탭 줄 52px(탭 · [더보기] h-13), 감싸개는 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데, 글자 15px(감싸개 한 곳의 인라인 글자 크기 — 15px 글자 토큰이 없다).
+// 탭 좌우 16px(시안 clamp(12px, 1.12vw, 20px)의 1440 값), 첫 탭은 왼쪽 0(글자가 로고 왼쪽 끝과 맞음), 칸 사이 5px, 칸막이 1px × 16px line · 좌우 6px.
+// 지금 탭 모양 요소(누른 탭, 없으면 지금 탭, 더보기 안이면 [더보기] 단추)에 data-current(globals.css 글자 빛).
+// 맨 위 3px 띠(LoadBar)는 nav 바로 뒤 형제다(첫 진입에 nav가 옆에서 들어와도 창 맨 위에 그대로) — 채움 = (지금 탭 모양 칸 차례 + 1) / 칸 수, 누른 뒤 경로가 그대로인 동안 data-loading.
+// 탭을 누르면 경로가 바뀌기를 기다리지 않고 본문 무대([data-view-stage], ViewStage)에 data-depart와 --shift(누른 칸이 앞이면 -90px, 뒤면 90px)를 단다.
+// 경로가 바뀌면 ViewStage가 떼고 data-arrive로 들여보낸다. 누름을 막거나 늦추지 않는다(이 파일에 타이머가 없다).
+// 첫 진입 표시(ShellRoot의 data-enter) 아래 움직임이 잡을 표시: nav data-tabbar, 탭 · [더보기] data-tab + 차례 --i, 밑줄 data-runner
 
-// 탭 공통: 모든 폭 44px·좌우 12px·body, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리). 올림 글자색은 짧게 바뀐다(transition 150ms, UI_GUIDE '짧은 반응 허용').
+// 탭 공통: 모든 폭 52px·좌우 16px·글자 15px(탭 줄 감싸개가 준다), 키보드 초점은 탭 안쪽 2px accent 고리(control 모서리). 올림 글자색은 짧게 바뀐다(transition 150ms, UI_GUIDE '짧은 반응 허용').
 // 굵기·글자색은 종류마다 하나씩 준다. 전역 a 규칙·브라우저 기본 밑줄에 기대지 않게 글자색·no-underline을 직접 준다
 const tabBase =
-  'inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+  'inline-flex h-13 shrink-0 items-center whitespace-nowrap rounded-control px-4 no-underline transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+/** 탭 줄 글자 15px(시안 .nav-tab font-size). 글자 크기 토큰에 15px이 없어 감싸개 한 곳에 인라인으로 주고 탭 · [더보기]는 물려받는다 */
+const TAB_FONT = { fontSize: '15px' } as const
 // 기본: muted 500, 올림 ink(ui-glow AC-17107.2)
 const tabIdle = `${tabBase} font-medium text-muted hover:text-ink`
 // 지금(또는 방금 누른) 탭: accent 600. 아래 2px 밑줄은 탭 자신이 아니라 nav 끝 탭 밑줄 하나가 이 탭 아래로 온다(data-tab-shown, AC-17107.2)
@@ -104,9 +112,9 @@ function badgeOf(path: string): ReactNode {
   return null
 }
 
-// 묶음 사이 칸막이(specs/tab-tidy AC-16901.1, 시안 .sep): 1px × 20px line-strong, 좌우 6px, 세로 가운데. 글자가 없고 화면 읽기가 읽지 않는다
+// 묶음 사이 칸막이(specs/tab-tidy AC-16901.1, 시안 B .sep): 1px × 16px line, 좌우 6px, 세로 가운데. 글자가 없고 화면 읽기가 읽지 않는다
 function GroupSep() {
-  return <span aria-hidden="true" className="mx-1.5 h-5 w-px shrink-0 self-center bg-line-strong" />
+  return <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 self-center bg-line" />
 }
 
 function TabLink({
@@ -116,6 +124,7 @@ function TabLink({
   current,
   shown,
   pending,
+  order,
   onPress,
   onFocus,
   badge,
@@ -130,6 +139,8 @@ function TabLink({
   shown: boolean
   /** 방금 누른 탭(data-pending) */
   pending: boolean
+  /** 탭 줄 안 차례(첫 진입 등장 --i, 0부터 — [더보기]가 마지막) */
+  order: number
   onPress: (e: MouseEvent<HTMLAnchorElement>, href: string) => void
   onFocus: (e: FocusEvent<HTMLAnchorElement>) => void
   /** 이름 뒤에 붙는 것('공지' 자리의 안 읽은 수 합·수납일지 넣기 멈춤 점). 링크 글자 안이라 화면 읽기가 이름과 함께 읽는다 */
@@ -142,6 +153,9 @@ function TabLink({
       aria-current={current ? 'page' : undefined}
       data-pending={pending ? 'true' : undefined}
       data-tab-shown={shown ? '' : undefined}
+      data-current={shown ? '' : undefined}
+      data-tab=""
+      style={{ '--i': order } as CSSProperties}
       onClick={(e) => onPress(e, href)}
       onFocus={onFocus}
       className={shown ? tabCurrent : tabIdle}
@@ -163,24 +177,37 @@ function revealInStrip(strip: HTMLElement | null, item: Element | null | undefin
 }
 
 // 탭 밑줄 (ui-glow AC-17107.2·AC-17107.3, design.md §7, 시안 docs/mockups/ui-glow/b #runner). nav 맨 끝 자식 하나(aria-hidden span)이고,
-// 지금 탭 모양 요소(data-tab-shown — 누른 탭, 없으면 지금 탭, 더보기 안 탭이면 [더보기] 단추) 아래 옛 밑줄 자리(좌우 12px 안쪽 = 글자 폭)에 놓인다.
+// 지금 탭 모양 요소(data-tab-shown — 누른 탭, 없으면 지금 탭, 더보기 안 탭이면 [더보기] 단추) 아래 시안 자리(좌우 10px 안쪽 — 첫 탭은 왼쪽 0, [더보기]는 오른쪽 0)에 놓인다.
+// 시안처럼 nav 아래 1px 선 위에 겹친다(-bottom-px). 첫 진입(data-enter)의 등장 움직임이 탭을 옮기는(transform) 동안 재도 그 옮김을 빼고 제자리를 잰다.
 // 탭 줄 감싸개 밖이라 탭 링크끼리의 차례 · 이웃은 그대로다. 그런 자리가 없으면(/admin 등) 숨는다.
 // 탭 띠가 넘쳐 밀린 탭이면 띠의 보이는 칸만큼만, 다 밀려 안 보이면 숨는다(옛 밑줄이 띠에 잘리던 것과 같다).
 // 자리는 nav 기준 화면 자리(getBoundingClientRect)로 잰다 — 띠가 옆으로 밀려도, [더보기] 단추처럼 자리 기준 상자가 달라도 같은 셈이다.
 // 다른 탭으로 옮기면 인라인 transform · width만 바뀌고 미끄러짐(250ms)은 globals.css가 움직임을 켠 기기에서만 준다(class · 타이머 없음).
 // 처음 놓을 때 · 숨었다 다시 놓을 때 · 창 크기나 탭 폭이 바뀌거나 띠가 밀릴 때는 data-still을 붙여 그 자리에 바로 세우고 다음 프레임에 뗀다.
 // 자리가 그대로면 아무것도 바꾸지 않는다(미끄러지는 중에 끊지 않는다)
-const RUNNER_INSET = 12
-const RUNNER_CLASS = 'pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent'
+const RUNNER_INSET = 10
+const RUNNER_CLASS = 'pointer-events-none absolute -bottom-px left-0 h-0.5 bg-accent'
 
 type RunnerSpot = { left: number; width: number }
+
+// 그 요소 자신의 옮김(transform translateX)만큼. 움직임이 없으면(jsdom · 평소) 0
+function shiftOf(el: HTMLElement): number {
+  const transform = getComputedStyle(el).transform
+  if (!transform || transform === 'none' || typeof DOMMatrixReadOnly === 'undefined') return 0
+  return new DOMMatrixReadOnly(transform).m41
+}
 
 function runnerSpot(nav: HTMLElement, strip: HTMLElement | null): RunnerSpot | null {
   const target = nav.querySelector<HTMLElement>('[data-tab-shown]')
   if (target === null) return null
   const box = target.getBoundingClientRect()
-  let left = box.left + RUNNER_INSET
-  let right = box.left + box.width - RUNNER_INSET
+  const at = box.left - shiftOf(target)
+  // 첫 탭은 왼쪽 여백이 없고(시안 dashboard padding-left 0), [더보기]는 오른쪽 여백이 2px이다(시안 :last-of-type)
+  const more = target.tagName === 'BUTTON'
+  // [더보기]도 자기 감싸개의 첫 자식이라 첫 탭 셈에서 뺀다(첫 탭은 탭 띠 줄의 첫 링크뿐)
+  const first = !more && target.parentElement?.firstElementChild === target
+  let left = at + (first ? 0 : RUNNER_INSET)
+  let right = at + box.width - (more ? 0 : RUNNER_INSET)
   if (strip?.contains(target)) {
     const view = strip.getBoundingClientRect()
     left = Math.max(left, view.left)
@@ -249,11 +276,9 @@ const opensElsewhere = (e: MouseEvent) => e.defaultPrevented || e.button !== 0 |
 
 // 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석·컨설팅, 모두의 자료실, 원장·관리자의 내 일정·MediAi·ERP 마감·수입지출·공지사항
 const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, MEDIAI_TAB, ERP_TAB, CASHBOOK_TAB, ANNOUNCE_TAB, CONSULTING_TAB]
-// 숨김(hidden)에서 빼지 않는 늘 보이는 탭. 체험판에서는 주 관리자가 이 둘도 끌 수 있다(specs/demo AC-14009.5)
-const NEVER_HIDDEN = [LIBRARY_TAB, ANNOUNCE_TAB]
 
-/** 탭 띠에 그릴 칸 하나: 탭 하나, 또는 '공지' 자리(보이는 둘, 1개 이상) */
-type StripSlot = { kind: 'tab'; item: MenuItem } | { kind: 'notice'; members: readonly MenuItem[] }
+/** 본문 무대(ViewStage의 [data-view-stage]). 앱 틀 밖(탭 줄만 그린 시험)에는 없다 */
+const viewStage = () => document.querySelector<HTMLElement>('[data-view-stage]')
 
 export function TabBar({
   desk = false,
@@ -267,20 +292,13 @@ export function TabBar({
 } = {}) {
   const pathname = usePathname()
   const inDemo = useDemo()
-  // 보이는 탭: 늘 보이는 탭(체험판 밖)이거나 숨김에 없는 탭 — 지금 거르기 그대로
-  const shownTab = (item: MenuItem) => (!inDemo && NEVER_HIDDEN.includes(item)) || !hidden.includes(item.path)
-  // 탭 띠의 묶음: 데스크는 칸막이 없는 한 묶음(DESK_TABS), 원장·관리자는 묶음마다 보이는 칸만 남기고 빈 묶음은 버린다(AC-16901.3)
-  const groups: StripSlot[][] = desk
-    ? [DESK_TABS.filter(shownTab).map((item) => ({ kind: 'tab', item }))]
-    : (isAdmin ? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS)
-        .map((group) =>
-          group.flatMap((slot): StripSlot[] => {
-            if (slot !== 'notice') return shownTab(slot) ? [{ kind: 'tab', item: slot }] : []
-            const members = NOTICE_MEMBERS.filter(shownTab)
-            return members.length > 0 ? [{ kind: 'notice', members }] : []
-          }),
-        )
-        .filter((group) => group.length > 0)
+  // 탭 띠의 묶음(tabSlots — 데스크는 칸막이 없는 한 묶음, 원장·관리자는 빈 묶음을 버린 묶음 다섯(+ 컨설팅), AC-16901.3)과 맨 위 띠 칸 차례
+  const options = { desk, isAdmin, hidden, inDemo }
+  const groups = stripGroups(options)
+  const bar = barSlots(options)
+  // [더보기] 단추의 등장 차례: 탭 띠 탭 수(칸막이 빼고) 다음. 데스크 · 빈 [더보기]는 없다
+  const tabCount = groups.reduce((sum, group) => sum + group.length, 0)
+  const hasMore = moreGroups(options).length > 0
   const navRef = useRef<HTMLElement>(null)
   const stripRef = useRef<HTMLDivElement>(null)
   // 탭 띠 칸(묶음 · 주소). 바뀌면 탭 밑줄이 지켜볼 탭을 다시 고른다
@@ -296,8 +314,12 @@ export function TabBar({
   // 누른 주소의 탭 이름과, 지금 탭 모양으로 보일 이름(누른 탭이 있으면 그것, 없으면 지금 탭) — [더보기] 단추가 쓴다
   const pendingLabel = pendingHref === null ? null : (TABS.find((item) => item.path === pendingHref)?.label ?? null)
   const shownLabel = pendingHref === null ? current : pendingLabel
-  // 누를 때마다 새 불러오기 줄을 그려 0에서 다시 차오르게 한다(LoadBar)
-  const [presses, setPresses] = useState(0)
+  // 맨 위 띠 채움(AC-17202.6): 지금 탭 모양 칸 차례 + 1 / 칸 수. 칸이 없는 화면(/admin)은 0
+  const shownOrder = bar.orderOf(shownLabel)
+  const fill = shownOrder < 0 || bar.count === 0 ? 0 : (shownOrder + 1) / bar.count
+  // 본문 나감(AC-17202.8): 다른 탭을 눌렀으면 누른 칸이 앞이면 왼쪽(-90px), 뒤면 오른쪽(90px)으로 — 경로가 바뀌면(누른 탭이 지워지면) 거둔다
+  const departShift =
+    pendingLabel === null || pendingLabel === current ? null : bar.orderOf(pendingLabel) < bar.orderOf(current) ? `-${VIEW_SHIFT}` : VIEW_SHIFT
 
   const press = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
     if (opensElsewhere(e)) return
@@ -308,7 +330,6 @@ export function TabBar({
       return
     }
     setPending({ href, from: pathname })
-    setPresses((n) => n + 1)
   }
 
   // 새 문서로 떠난 뒤(입지 분석을 오가는 링크) 뒤로 가기로 이 화면이 그대로 돌아오면(뒤로 가기 캐시, pageshow persisted)
@@ -329,63 +350,84 @@ export function TabBar({
     place(false)
   }, [pathname, pendingHref, slots, place])
 
+  // 본문 나감 표시(data-depart · --shift)는 React가 그리지 않는 값이라 여기서 단다. 나가는 동안 지난 들어옴(data-arrive)은 뗀다(CSS가 들어옴을 이기게 두지 않는다).
+  // 그리기 전에 한다: 누른 그 프레임부터 나가기 시작한다. 경로가 바뀐 뒤 들여보내기는 ViewStage가 한다
+  useLayoutEffect(() => {
+    const stage = viewStage()
+    if (stage === null) return
+    if (departShift === null) {
+      stage.removeAttribute('data-depart')
+      return
+    }
+    stage.style.setProperty('--shift', departShift)
+    stage.removeAttribute('data-arrive')
+    stage.setAttribute('data-depart', '')
+  }, [departShift])
+
+  // 탭의 등장 차례(--i): 앞 묶음들의 탭 수 + 묶음 안 차례(칸막이는 세지 않는다)
+  const startOf = (at: number) => groups.slice(0, at).reduce((sum, group) => sum + group.length, 0)
   return (
-    <nav ref={navRef} aria-label="메뉴" className="relative flex border-b border-line">
-      {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 1280 폭 가운데(넓게 쓰는 화면에서도 그대로, tab-steady AC-17001.1). position이 없어 폰 판의 기준은 nav 그대로다 */}
-      <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl">
-        {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
-        <div ref={stripRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
-          {/* 탭 줄 하나(감싸개를 더하지 않는다). 1024px 이상은 위쪽 띠 안쪽과 같은 1280 폭·좌우 24px로 가운데에 놓인다.
-              첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다(모든 폭, 시안의 폰 줄도 글자 16px로 맞음) */}
-          <div className="flex w-max min-w-full items-stretch px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl [&>:first-child]:-ml-3">
-            {groups.map((group, at) => (
-              <Fragment key={at}>
-                {at > 0 && <GroupSep />}
-                {group.map((slot) => {
-                  if (slot.kind === 'tab') {
-                    const { item } = slot
+    <>
+      <nav ref={navRef} aria-label="메뉴" data-tabbar="" className="relative flex border-b border-line">
+        {/* 탭 줄 감싸개: 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데(넓게 쓰는 화면에서도 그대로, tab-steady AC-17001.1 · ui-mockb AC-17202.1). 글자 15px은 여기 한 곳 */}
+        <div className="mx-auto flex w-[min(89%,1540px)] min-w-0" style={TAB_FONT}>
+          {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
+          <div ref={stripRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+            {/* 탭 줄 하나(감싸개를 더하지 않는다). 칸 사이 5px(시안 nav gap). 첫 탭은 왼쪽 여백이 없어 글자가 로고 왼쪽 끝과 맞는다(시안 dashboard padding-left 0) */}
+            <div className="flex w-max min-w-full items-stretch gap-1.25 [&>:first-child]:pl-0">
+              {groups.map((group, at) => (
+                <Fragment key={at}>
+                  {at > 0 && <GroupSep />}
+                  {group.map((slot, index) => {
+                    if (slot.kind === 'tab') {
+                      const { item } = slot
+                      return (
+                        <TabLink
+                          key={item.label}
+                          label={item.label}
+                          href={item.path}
+                          from={pathname}
+                          current={current === item.label}
+                          shown={pendingHref === null ? current === item.label : pendingHref === item.path}
+                          pending={pendingHref === item.path}
+                          order={startOf(at) + index}
+                          onPress={press}
+                          onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
+                          badge={badgeOf(item.path)}
+                        />
+                      )
+                    }
+                    // '공지' 자리: 보이는 첫 항목의 주소로 가고, 지금 탭 · 누른 탭은 보이는 둘 가운데 하나일 때다(AC-16902.1·AC-16902.2)
+                    const { members } = slot
+                    const isCurrent = members.some((m) => m.label === current)
+                    const isPending = pendingHref !== null && members.some((m) => m.path === pendingHref)
                     return (
                       <TabLink
-                        key={item.label}
-                        label={item.label}
-                        href={item.path}
+                        key={NOTICE_TAB_LABEL}
+                        label={NOTICE_TAB_LABEL}
+                        href={members[0]!.path}
                         from={pathname}
-                        current={current === item.label}
-                        shown={pendingHref === null ? current === item.label : pendingHref === item.path}
-                        pending={pendingHref === item.path}
+                        current={isCurrent}
+                        shown={pendingHref === null ? isCurrent : isPending}
+                        pending={isPending}
+                        order={startOf(at) + index}
                         onPress={press}
                         onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
-                        badge={badgeOf(item.path)}
+                        badge={<NoticeSumBadge notices={members.includes(NOTICE_MEMBERS[0]!)} announce={members.includes(ANNOUNCE_TAB)} />}
                       />
                     )
-                  }
-                  // '공지' 자리: 보이는 첫 항목의 주소로 가고, 지금 탭 · 누른 탭은 보이는 둘 가운데 하나일 때다(AC-16902.1·AC-16902.2)
-                  const { members } = slot
-                  const isCurrent = members.some((m) => m.label === current)
-                  const isPending = pendingHref !== null && members.some((m) => m.path === pendingHref)
-                  return (
-                    <TabLink
-                      key={NOTICE_TAB_LABEL}
-                      label={NOTICE_TAB_LABEL}
-                      href={members[0]!.path}
-                      from={pathname}
-                      current={isCurrent}
-                      shown={pendingHref === null ? isCurrent : isPending}
-                      pending={isPending}
-                      onPress={press}
-                      onFocus={(e) => revealInStrip(stripRef.current, e.currentTarget)}
-                      badge={<NoticeSumBadge notices={members.includes(NOTICE_MEMBERS[0]!)} announce={members.includes(ANNOUNCE_TAB)} />}
-                    />
-                  )
-                })}
-              </Fragment>
-            ))}
+                  })}
+                </Fragment>
+              ))}
+            </div>
           </div>
+          {!desk && hasMore && (
+            <MoreMenu pathname={pathname} current={current} shown={shownLabel} pending={pendingLabel} onPress={press} isAdmin={isAdmin} hidden={hidden} order={tabCount} />
+          )}
         </div>
-        {!desk && <MoreMenu pathname={pathname} current={current} shown={shownLabel} pending={pendingLabel} onPress={press} isAdmin={isAdmin} hidden={hidden} />}
-      </div>
-      <LoadBar key={presses} active={pending !== null} />
-      <span ref={runnerRef} aria-hidden="true" data-tab-runner="" className={RUNNER_CLASS} />
-    </nav>
+        <span ref={runnerRef} aria-hidden="true" data-tab-runner="" data-runner="" className={RUNNER_CLASS} />
+      </nav>
+      <LoadBar fill={fill} loading={pending !== null} />
+    </>
   )
 }

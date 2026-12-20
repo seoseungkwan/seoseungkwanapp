@@ -70,7 +70,6 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['erp/list/ErpTable', 'table'],
   ['kakao/TalkBubble', 'div', (node) => attribute(node, 'className')?.getText().includes('bg-talk-bg') === true],
   ['gcalSettings/colors/ColorPalette', 'span', attr('data-chip')],
-  ['settings/ClinicProfileCard', 'div', (node) => attribute(node, 'className')?.getText().includes('h-20 w-48') === true],
 ]
 
 const parts = [
@@ -169,15 +168,20 @@ describe('밝은 울타리 목록과 소스', () => {
   it('AC-17102.4 PAPER_ROOTS가 설계의 파일과 실제 뿌리 태그를 빠짐없이 가리킨다', async () => {
     const { PAPER_ROOTS } = await paperList()
     const tags = new Map(roots.map(([path, tag]) => [component(path), tag]))
-    // 로고 판은 TASK-3이 표시와 목록을 함께 더한다.
-    const brand = component('shell/HospitalBrand')
-    if (app.jsx.has(brand)) tags.set(brand, 'span')
     expect(new Set(PAPER_ROOTS.map(({ file }) => file))).toEqual(new Set(tags.keys()))
     for (const { file, root } of PAPER_ROOTS) {
       expect(root, file).toMatch(new RegExp(`\\b${tags.get(file)}\\b`))
       const labels = app.names.get(file)
       if (labels) expect([...labels].some((name) => root.includes(name)), `${file} ${root}`).toBe(true)
       expect(app.jsx.has(file), file).toBe(true)
+    }
+  })
+
+  it('AC-17202.3 위쪽 띠 로고 · 설정 로고 미리 보기는 밝은 울타리가 아니다(어두운 작은 판 규칙, 목록 · JSX 표시 모두 없음)', async () => {
+    const { PAPER_ROOTS } = await paperList()
+    for (const file of [component('shell/HospitalBrand'), component('settings/ClinicProfileCard')]) {
+      expect(app.jsx.has(file), file).toBe(false)
+      expect(PAPER_ROOTS.map((root) => root.file), file).not.toContain(file)
     }
   })
 

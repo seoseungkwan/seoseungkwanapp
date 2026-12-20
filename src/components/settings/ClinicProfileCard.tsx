@@ -6,6 +6,7 @@ import { CalIcon, Swatch } from '@/components/calendar/CalendarToolbar'
 import { CAL_COLOR_LABEL, CAL_TONES } from '@/components/calendar/colors'
 import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { LogoPlate, useLogoView } from '@/components/common/LogoPlate'
 import { Icon } from '@/components/common/Icon'
 import { useDesk } from '@/components/shell/role'
 import { WriteOnly } from '@/components/shell/viewing'
@@ -420,6 +421,7 @@ function ProfileForm({ view }: { view: ClinicProfileView }) {
   }
 
   const preview = logo.kind === 'new' || logo.kind === 'saved' ? logo.url : null
+  const previewView = useLogoView(preview)
   const hasLogo = logo.kind === 'new' || logo.kind === 'saved'
 
   return (
@@ -441,10 +443,13 @@ function ProfileForm({ view }: { view: ClinicProfileView }) {
 
           <Field titleId={ids.logo} title="로고" help={LOGO_HELP}>
             <div className="flex flex-wrap items-center gap-3">
-              <div data-paper="" className="grid h-20 w-48 place-items-center overflow-clip rounded-control border border-line bg-canvas p-2">
-                {preview !== null ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- 작은 그림 data: 주소(이미지 최적화 대상이 아니다)
-                  <img src={preview} alt="로고 미리보기" className="max-h-full max-w-full object-contain" />
+              {/* 위쪽 띠와 같은 판 규칙(ui-mockb AC-17202.3): 흰 종이 판 없이 어두운 칸, 어두운 로고만 어두운 작은 판(LogoPlate) 위에 다듬은 그림으로 */}
+              <div className="grid h-20 w-48 place-items-center overflow-clip rounded-control border border-line bg-canvas p-2">
+                {previewView !== null ? (
+                  <LogoPlate tone={previewView.tone} className="max-h-full max-w-full">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- 작은 그림 data: 주소(이미지 최적화 대상이 아니다) */}
+                    <img src={previewView.url} alt="로고 미리보기" className="max-h-full max-w-full object-contain" />
+                  </LogoPlate>
                 ) : (
                   <span className="text-small text-muted">{logo.kind === 'saved' ? '미리보기를 불러오지 못했어요' : '로고 없음'}</span>
                 )}

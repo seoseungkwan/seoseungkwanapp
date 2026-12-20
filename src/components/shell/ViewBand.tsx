@@ -45,7 +45,8 @@ export function ViewBand({ viewing }: { viewing: Viewing }) {
 
   return (
     <div role="status" data-view-band="" className="border-b border-line bg-warning-soft">
-      <div className="mx-auto flex h-11 w-full max-w-7xl items-center gap-2 px-6">
+      {/* 안쪽은 위쪽 띠 · 탭 줄 · 본문과 같은 min(89%, 1540px) 가운데(ui-mockb AC-17202.1) */}
+      <div className="mx-auto flex h-11 w-[min(89%,1540px)] items-center gap-2">
         <Icon name="eye" className="shrink-0 text-warning" />
         <p className="min-w-0 truncate text-body text-ink">
           <b className="font-semibold">{viewing.name}</b> {TEXT.watching} · <span className="font-semibold text-warning">{TEXT.readOnly}</span>

@@ -179,6 +179,16 @@ const panel = () => {
   const id = moreButton().getAttribute('aria-controls')
   return id ? document.getElementById(id) : null
 }
+// 시안 B(ui-mockb AC-17202.7)부터 판은 화면 가운데 창 '더보기'(ShellDialog, role dialog): 제목 줄(제목 · [닫기]) → 몸(머리 글자 p → 묶음마다 두 칸 격자 ul).
+// 묶음 사이 선은 둘째 묶음부터 ul 위(border-t line-strong). 창 바로 앞 형제가 흐린 가림막(data-scrim)이다
+const moreBody = () => (panel() as HTMLElement).lastElementChild as HTMLElement
+const moreHead = () => moreBody().firstElementChild as HTMLElement
+const moreLists = () => within(panel() as HTMLElement).getAllByRole('list')
+const moreItems = () => moreLists().flatMap((list) => within(list).getAllByRole('listitem'))
+const moreLinks = () => moreLists().flatMap((list) => within(list).getAllByRole('link'))
+// 묶음 첫 줄(맨 첫 묶음 빼고, 위에 선이 있는 ul)의 첫 링크 이름
+const moreGroupStarts = () => moreLists().filter((list) => classesOf(list).includes('border-t')).map((list) => list.querySelector('a')?.firstElementChild?.textContent)
+const scrim = () => document.querySelector<HTMLElement>('[data-scrim]')
 // 화면이 있는 탭(MENU ready: true) — 대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약·AI 리포트·서식·직원·재고·주소록·설정(MENU 차례)
 const READY_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정']
 // 준비 중 탭(MENU ready: false). 수는 NOT_READY_FEATURES에서 센다
@@ -190,8 +200,15 @@ const IDLE_LOOK = 'text-muted font-medium hover:text-ink'
 const OLD_UNDERLINE = 'after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent'
 // [더보기] 판 지금 항목 모양(ui-glow AC-17107.5)
 const CURRENT_ITEM = 'border border-accent-rim bg-accent-soft text-accent font-semibold'
-// 불러오기 줄: TabBar 안 data-loadbar 줄(aria-hidden span, ui-glow AC-17107.4)과 nav 맨 끝 탭 밑줄(data-tab-runner, AC-17107.2)
-const loadBar = () => nav().querySelector('[data-loadbar]') as HTMLElement
+// 불러오기 줄: 시안 B(ui-mockb AC-17202.6)부터 nav 바로 뒤 형제인 맨 위 3px 띠(LoadBar) — 바탕 칸(track, aria-hidden span) 안 채움(data-progress).
+// 누른 뒤 경로가 그대로인 동안(옛 '줄이 보임')은 채움에 data-loading이 붙는다. nav 맨 끝 탭 밑줄(data-tab-runner, ui-glow AC-17107.2)
+const loadBar = () => document.querySelector('[data-progress]') as HTMLElement
+const loadTrack = () => loadBar().parentElement as HTMLElement
+// 누른 탭을 기다리는 중(옛 data-loadbar 줄이 있던 때)
+const loading = () => loadBar().hasAttribute('data-loading')
+// 채움 폭(0~1) = (지금 탭 모양 칸 차례 + 1) / 칸 수. 원장 칸 = 탭 띠 열둘 + [더보기] 하나
+const fillTo = () => Number(loadBar().style.getPropertyValue('--to'))
+const slotFill = (label: string, slots = STRIP.length + 1) => (label === '더보기' ? slots : STRIP.indexOf(label) + 1) / slots
 const runner = () => nav().querySelector('[data-tab-runner]') as HTMLElement
 // 움직임에 드는 클래스(transition·duration·ease·delay·animate·옮김·돌림·크기·투명도, 변형 앞말 포함)
 const motionOf = (el: Element) =>
@@ -509,22 +526,25 @@ describe('TabBar', () => {
     }
   })
 
-  it('AC-218.2·AC-17107.2: 탭 모양 — 44px·좌우 12px·body 500 muted, 올림 ink, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리)', () => {
+  // 시안 B(ui-mockb AC-17202.5): 탭은 52px(h-13)·좌우 16px(px-4)이고 글자 15px은 탭 줄 감싸개 한 곳의 인라인 크기를 물려받는다(탭 자신에는 글자 크기 class가 없다)
+  it('AC-218.2·AC-17107.2·AC-17202.5: 탭 모양 — 52px·좌우 16px·15px(탭 줄 감싸개) 500 muted, 올림 ink, 키보드 초점은 탭 안쪽 2px accent 고리(control 모서리)', () => {
     pathname.mockReturnValue('/dashboard')
     render(<TabBar />)
     const idle = within(nav()).getByRole('link', { name: '통계' })
-    hasAll(idle, 'h-11 px-3 text-body font-medium text-muted hover:text-ink whitespace-nowrap')
+    hasAll(idle, 'h-13 px-4 font-medium text-muted hover:text-ink whitespace-nowrap')
+    expect(line().style.fontSize).toBe('15px')
     for (const item of [idle, tab('통계')]) {
-      hasAll(item, 'h-11 px-3 text-body font-medium')
+      hasAll(item, 'h-13 px-4 font-medium')
       hasAll(item, 'rounded-control focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
-      hasNone(item, 'h-12.5 px-5 text-tab rounded-chip text-accent font-bold font-semibold')
+      hasNone(item, 'h-11 px-3 text-body h-12.5 px-5 text-tab rounded-chip text-accent font-bold font-semibold')
+      expect(classesOf(item).filter((c) => /^text-(?:body|small|caption|tab|subtitle)$/.test(c)), item.textContent ?? '').toEqual([])
     }
   })
 
-  it('AC-218.2·AC-17107.2: 지금 탭은 accent 600이고, 아래 2px accent 밑줄은 탭 자신이 아니라 nav 끝 밑줄 하나(data-tab-runner, 모서리 없음)다', () => {
+  it('AC-218.2·AC-17107.2·AC-17202.5: 지금 탭은 accent 600이고, 아래 2px accent 밑줄은 탭 자신이 아니라 nav 끝 밑줄 하나(data-tab-runner, 모서리 없음)다', () => {
     render(<TabBar />)
     const current = within(nav()).getByRole('link', { name: '대시보드' })
-    hasAll(current, 'h-11 px-3 text-body text-accent font-semibold')
+    hasAll(current, 'h-13 px-4 text-accent font-semibold')
     hasNone(current, `text-ink font-bold font-medium text-ink-2 text-muted hover:text-ink ${OLD_UNDERLINE} after:inset-x-2.5 after:h-0.75 after:rounded-t-xs`)
     hasAll(runner(), 'h-0.5 bg-accent')
     expect(classesOf(runner()).filter((c) => c.startsWith('rounded'))).toEqual([])
@@ -556,24 +576,30 @@ describe('TabBar', () => {
     for (const item of tabItems()) hasAll(item, 'whitespace-nowrap shrink-0')
   })
 
-  it('AC-008.7·AC-218.2: 탭은 모든 폭에서 44px·좌우 12px·body다(폰만 다른 크기가 없다)', () => {
+  it('AC-008.7·AC-218.2·AC-17202.5: 탭은 모든 폭에서 52px·좌우 16px·15px다(폰만 다른 크기가 없다)', () => {
     render(<TabBar />)
+    expect(line().style.fontSize).toBe('15px')
     for (const item of tabItems()) {
-      hasAll(item, 'h-11 px-3 text-body')
+      hasAll(item, 'h-13 px-4')
       expect(classesOf(item).filter((c) => /^max-md:(?:h|px|text)-/.test(c)), item.textContent ?? '').toEqual([])
     }
   })
 
-  it('AC-218.2·AC-2702.1·AC-2702.4·AC-17107.2: 탭 줄 — 탭 띠 안 줄 하나에 1280 폭·좌우 24px(폰 16px), 첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다. nav 자식은 탭 줄 감싸개(탭 띠 · [더보기] 감싸개) · 불러오기 줄 · 탭 밑줄(맨 끝)', () => {
+  // 시안 B(ui-mockb AC-17202.1·AC-17202.5·AC-17202.6): 폭은 탭 줄 감싸개가 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데로 주고(옛 줄의 1280 · 좌우 24px 없음),
+  // 첫 탭은 왼쪽 여백 0(옛 -12px 당김 대신)이라 글자가 로고 왼쪽 끝과 맞는다. 맨 위 3px 띠(LoadBar)는 nav 안이 아니라 nav 바로 뒤 형제다
+  it('AC-218.2·AC-2702.1·AC-2702.4·AC-17107.2·AC-17202.1·AC-17202.6: 탭 줄 — 탭 줄 감싸개가 min(89%, 1540px) 가운데, 탭 띠 안 줄 하나는 칸 사이 5px·첫 탭 왼쪽 여백 0이라 글자가 로고 왼쪽 끝과 맞는다. nav 자식은 탭 줄 감싸개(탭 띠 · [더보기] 감싸개) · 탭 밑줄(맨 끝), 불러오기 줄은 nav 바로 뒤', () => {
     render(<TabBar />)
-    expect(Array.from(nav().children)).toEqual([line(), loadBar(), runner()])
+    expect(Array.from(nav().children)).toEqual([line(), runner()])
+    expect(nav().nextElementSibling).toBe(loadTrack())
     expect(Array.from(line().children)).toEqual([strip(), moreWrap()])
+    hasAll(line(), 'mx-auto flex w-[min(89%,1540px)] min-w-0')
     expect(strip().children).toHaveLength(1)
     const row = strip().firstElementChild as HTMLElement
-    hasAll(row, 'flex w-max min-w-full items-stretch px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl')
-    hasAll(row, '[&>:first-child]:-ml-3')
-    // 탭 사이 틈이 없다(탭 좌우 12px가 사이를 만든다)
-    expect(classesOf(row).filter((c) => /(?:^|:)gap-/.test(c))).toEqual([])
+    hasAll(row, 'flex w-max min-w-full items-stretch gap-1.25 [&>:first-child]:pl-0')
+    // 옛 1280 줄(좌우 24px · lg 가운데 · 첫 탭 -12px)은 없다
+    hasNone(row, 'px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl [&>:first-child]:-ml-3')
+    // 칸 사이 틈은 5px 하나뿐이다
+    expect(classesOf(row).filter((c) => /(?:^|:)gap-/.test(c))).toEqual(['gap-1.25'])
     // 줄 안에 감싸개를 따로 두지 않는다 — 탭이 줄의 바로 아래 자식이다
     expect(row.firstElementChild).toBe(within(nav()).getByRole('link', { name: '대시보드' }))
     expect(tab('통계').parentElement).toBe(row)
@@ -684,9 +710,10 @@ describe('TabBar', () => {
     expect(within(nav()).getAllByRole('link')).toEqual(links)
     expect(within(nav()).queryAllByRole('button')).toEqual([])
     expect(within(nav()).queryByText(/더보기/)).toBeNull()
-    // 탭 줄 감싸개 안에는 탭 띠 하나뿐이다([더보기] 감싸개 없음). 불러오기 줄 · 탭 밑줄은 그대로 nav 끝(ui-glow AC-17107.2)
+    // 탭 줄 감싸개 안에는 탭 띠 하나뿐이다([더보기] 감싸개 없음). 탭 밑줄은 그대로 nav 끝(ui-glow AC-17107.2), 불러오기 줄은 nav 바로 뒤(ui-mockb AC-17202.6)
     expect(Array.from(line().children)).toEqual([strip()])
-    expect(Array.from(nav().children)).toEqual([line(), loadBar(), runner()])
+    expect(Array.from(nav().children)).toEqual([line(), runner()])
+    expect(nav().nextElementSibling).toBe(loadTrack())
     expect(within(strip()).getByRole('link', { name: '수납일지' }).getAttribute('aria-current')).toBe('page')
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
     hasAll(within(strip()).getByRole('link', { name: '업무일지' }), IDLE_LOOK)
@@ -722,12 +749,13 @@ describe('TabBar', () => {
     expect(label!.getAttribute('data-label')).toBe('공지')
     expect(dot!.getAttribute('aria-hidden')).toBe('true')
     expect(dot!.textContent).toBe('3')
-    hasAll(dot!, 'rounded-control bg-accent text-surface')
+    // 숫자 모양은 시안 B .badge(alert 바탕 · 흰 글자 · rounded-input, ui-mockb AC-17202.5)
+    hasAll(dot!, 'rounded-input bg-alert text-on-action')
     expect(sr!.textContent).toBe('안 읽은 관련 글 3건')
     hasAll(sr!, 'sr-only')
     expect(within(nav()).getByRole('link', { name: /^공지/ })).toBe(link)
     // 숫자는 공지 자리 옆 하나뿐이다
-    expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(1)
+    expect(nav().querySelectorAll('.bg-alert.text-on-action')).toHaveLength(1)
     for (const other of STRIP.filter((l) => l !== '공지')) expect(tab(other).textContent, other).toBe(other)
   })
 
@@ -766,11 +794,12 @@ describe('TabBar', () => {
 
 // ── dashboard-ux REQ-2702 [더보기] (design.md §3, 시안 docs/mockups/dashboard-ux .more·.morewrap·.morepanel). 옛 [전체 메뉴](ui-90 REQ-416)를 바꾼다
 describe('MoreMenu', () => {
-  it('AC-2702.1: [더보기] 단추는 탭 띠 밖·띠 바로 다음(오른쪽)의 감싸개 안에 있고 모든 폭에서 보인다 — 44px·좌우 12px·body, 꾸밈 chev(글자 뒤)·aria-expanded false', () => {
+  it('AC-2702.1·AC-17202.5·AC-17202.7: [더보기] 단추는 탭 띠 밖·띠 바로 다음(오른쪽)의 감싸개 안에 있고 모든 폭에서 보인다 — 52px·왼쪽 16px·오른쪽 2px·15px(탭 줄 감싸개), 꾸밈 chev(글자 뒤)·aria-haspopup="dialog"·aria-expanded false', () => {
     render(<TabBar />)
     const button = moreButton()
     expect(button.tagName).toBe('BUTTON')
     expect(button.getAttribute('type')).toBe('button')
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog')
     expect(button.textContent).toBe('더보기')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     // 닫혀 있으면 판이 없다(열릴 때만 그린다) → aria-controls도 열렸을 때만
@@ -783,7 +812,9 @@ describe('MoreMenu', () => {
     expect(line().parentElement).toBe(nav())
     // 어느 폭에서도 숨기지 않는다(옛 [전체 메뉴]의 lg:hidden 같은 숨김 없음)
     for (const el of [moreWrap(), button]) expect(classesOf(el).filter((c) => /(?:^|:)(?:hidden|sr-only)$/.test(c))).toEqual([])
-    hasAll(button, 'min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-body')
+    hasAll(button, 'h-13 shrink-0 items-center whitespace-nowrap pl-4 pr-0.5')
+    hasNone(button, 'min-h-11 px-3 text-body')
+    expect(line().style.fontSize).toBe('15px')
     hasAll(button, 'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
     const svg = button.lastElementChild as SVGElement
     expect(svg.tagName.toLowerCase()).toBe('svg')
@@ -792,16 +823,17 @@ describe('MoreMenu', () => {
     expect(svg.innerHTML).toBe(iconInner('chev'))
   })
 
-  it('AC-2702.2·AC-5801.2·AC-7423.1·AC-7611.5·AC-8108.2·AC-16904.1: 열면 판 머리 "다른 메뉴 7개"·"준비 중 N개"(N = 판 안 ready=false 수, 0이면 "준비 중" 칸 없음), 목록(ul) 링크가 판 묶음 차례(직원 · 재고 · 주소록 · 서식 | AI 리포트 | 자료실 · 설정)·path·44px이고 준비 중 항목만 링크 글자 안에 "준비 중" 칩이 있다(화면 읽기가 이름과 함께 읽는다)', async () => {
+  it('AC-2702.2·AC-5801.2·AC-7423.1·AC-7611.5·AC-8108.2·AC-16904.1·AC-17202.7: 열면 창 "더보기"의 머리 "다른 메뉴 7개"·"준비 중 N개"(N = 판 안 ready=false 수, 0이면 "준비 중" 칸 없음), 묶음 목록(ul) 링크가 판 묶음 차례(직원 · 재고 · 주소록 · 서식 | AI 리포트 | 자료실 · 설정)·path·46px이고 준비 중 항목만 링크 글자 안에 "준비 중" 칩이 있다(화면 읽기가 이름과 함께 읽는다)', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(moreButton())
     expect(moreButton().getAttribute('aria-expanded')).toBe('true')
     const p = panel() as HTMLElement
     expect(p).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: '더보기' })).toBe(p)
     expect(moreWrap().contains(p)).toBe(true)
     expect(strip().contains(p)).toBe(false)
-    const head = p.firstElementChild as HTMLElement
+    const head = moreHead()
     expect(Array.from(head.children).map((s) => s.textContent)).toEqual(
       NOT_READY_FEATURES.length === 0
         ? [`다른 메뉴 ${PANEL_PATHS.length}개`]
@@ -812,17 +844,26 @@ describe('MoreMenu', () => {
       expect(p.textContent).not.toContain('준비 중 0개')
       expect(head.textContent).not.toContain('준비 중')
     }
-    const list = within(p).getByRole('list')
-    expect(list.tagName).toBe('UL')
-    expect(head.nextElementSibling).toBe(list)
-    const items = within(list).getAllByRole('listitem')
+    // 묶음마다 ul 하나(직원 · 재고 · 주소록 · 서식 | AI 리포트 | 자료실 · 설정), 머리 바로 다음부터 차례로 이어진다
+    const lists = moreLists()
+    expect(lists).toHaveLength(3)
+    for (const list of lists) expect(list.tagName).toBe('UL')
+    expect(head.nextElementSibling).toBe(lists[0])
+    expect(lists[0]!.nextElementSibling).toBe(lists[1])
+    expect(lists[1]!.nextElementSibling).toBe(lists[2])
+    const items = moreItems()
     expect(items).toHaveLength(PANEL_PATHS.length)
-    const links = within(list).getAllByRole('link')
+    const links = moreLinks()
     expect(links.map((a) => [a.firstElementChild?.textContent, a.getAttribute('href')])).toEqual(PANEL_PATHS)
+    expect(lists.map((list) => within(list).getAllByRole('link').length)).toEqual([4, 1, 2])
+    // 묶음 사이 선(AC-16904.1): 둘째 묶음부터 ul 위 line-strong 선 — 맨 첫 묶음 위에는 없다
+    expect(moreGroupStarts()).toEqual(['AI 리포트', '자료실'])
+    for (const list of lists.slice(1)) hasAll(list, 'border-t border-line-strong')
+    hasNone(lists[0]!, 'border-t')
     for (const [i, a] of links.entries()) {
       const label = a.firstElementChild?.textContent ?? ''
       expect(a.parentElement, `${label} li`).toBe(items[i])
-      hasAll(a, 'flex h-11 items-center no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
+      hasAll(a, 'flex min-h-11.5 items-center no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
       if (NOT_READY_TABS.includes(label)) {
         expect(a.children, label).toHaveLength(2)
         const chip = a.lastElementChild as HTMLElement
@@ -830,7 +871,7 @@ describe('MoreMenu', () => {
         expect(chip.textContent, label).toBe('준비 중')
         hasAll(chip, ds.chip.neutral)
         // 칩은 링크 글자 안이다 → 링크 이름이 "{이름} 준비 중"
-        expect(within(list).getByRole('link', { name: `${label} 준비 중` }), label).toBe(a)
+        expect(within(a.closest('ul') as HTMLElement).getByRole('link', { name: `${label} 준비 중` }), label).toBe(a)
       } else {
         expect([...READY_TABS, LIBRARY_TAB.label], label).toContain(label)
         expect(a.children, label).toHaveLength(1)
@@ -853,7 +894,7 @@ describe('MoreMenu', () => {
     ['/claim/setup', '설정'],
     ['/contacts', '주소록'],
     ['/ai-report', 'AI 리포트'],
-  ])('AC-2702.3·AC-17107.5: %s에서는 [더보기] 단추가 지금 탭 모양(accent 600)이고 글자가 "더보기 · %s"이며, 판 안 그 링크에만 aria-current="page"가 있다. 탭 띠에는 지금 탭이 없다', async (path, label) => {
+  ])('AC-2702.3·AC-17107.5·AC-17202.7: %s에서는 [더보기] 단추가 지금 탭 모양(accent 600)이고 글자가 "더보기 · %s"이며, 판 안 그 링크에만 aria-current="page"가 있다. 탭 띠에는 지금 탭이 없다', async (path, label) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(<TabBar />)
@@ -868,9 +909,10 @@ describe('MoreMenu', () => {
     const current = links.filter((a) => a.getAttribute('aria-current') === 'page')
     expect(current.map((a) => a.firstElementChild?.textContent)).toEqual([label])
     hasAll(current[0] as HTMLElement, CURRENT_ITEM)
+    // 다른 칸은 창 단추 기본 모양(시안 B .more-tabs .btn — line-strong 테두리 · ink 13px 600)
     for (const a of links.filter((x) => !current.includes(x))) {
-      hasAll(a, 'text-ink font-medium')
-      hasNone(a, CURRENT_ITEM)
+      hasAll(a, 'border-line-strong text-ink font-semibold')
+      hasNone(a, 'border-accent-rim bg-accent-soft text-accent')
     }
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
   })
@@ -1004,7 +1046,10 @@ describe('MoreMenu', () => {
     expect(link.textContent).toBe('주소록')
   })
 
-  it('AC-2702.4: 누르면 aria-expanded가 true가 되고 aria-controls가 판의 id를 가리키며 초점은 단추에 남는다. 판은 나타날 때만 150ms 흐림 → 보임, 꺾쇠는 열린 동안 180° 돈다. 다시 누르면 닫힌다', async () => {
+  // 시안 B(ui-mockb AC-17202.7): 판이 가운데 창(aria-modal)이 되어 초점은 단추에 남지 않고 창 안 지금 항목(없으면 첫 항목)으로 간다.
+  // 나타남(올라옴 260ms)은 class가 아니라 globals.css의 [role="dialog"][aria-modal="true"]가 움직임을 켠 기기에서만 준다 — 창 class의 옮김은 가운데 놓기(-1/2)뿐이다.
+  // 창이 가림막 위에 떠 있어 단추를 다시 누를 수 없다 → 다시 닫기는 [닫기]로 본다
+  it('AC-2702.4·AC-17202.7: 누르면 aria-expanded가 true가 되고 aria-controls가 창(dialog, aria-modal)의 id를 가리키며 초점은 창 안 첫 항목으로 간다. 창은 class 움직임 없이 가운데 놓이고, 꺾쇠는 열린 동안 180° 돈다. [닫기]로 닫히면 초점은 단추로 돌아온다', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(moreButton())
@@ -1012,13 +1057,18 @@ describe('MoreMenu', () => {
     const id = moreButton().getAttribute('aria-controls')
     expect(id).toBeTruthy()
     expect(document.getElementById(id as string)).toBe(panel())
-    expect(document.activeElement).toBe(moreButton())
     const p = panel() as HTMLElement
-    expect(motionOf(p)).toEqual(['transition', 'starting:opacity-0'])
+    expect(p.getAttribute('role')).toBe('dialog')
+    expect(p.getAttribute('aria-modal')).toBe('true')
+    // 지금 항목이 없는 /dashboard → 첫 항목(직원)
+    expect(document.activeElement).toBe(moreLinks()[0])
+    expect(moreLinks()[0]!.firstElementChild?.textContent).toBe(PANEL_PATHS[0]![0])
+    expect(motionOf(p)).toEqual(['-translate-x-1/2', '-translate-y-1/2'])
     hasAll(moreButton().querySelector('svg') as SVGElement, 'transition rotate-180')
-    await user.click(moreButton())
+    await user.click(within(p).getByRole('button', { name: '닫기' }))
     expect(panel()).toBeNull()
     expect(moreButton().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(moreButton())
     hasNone(moreButton().querySelector('svg') as SVGElement, 'rotate-180')
   })
 
@@ -1033,7 +1083,8 @@ describe('MoreMenu', () => {
     expect(document.activeElement).toBe(moreButton())
   })
 
-  it('AC-2702.4: 판 밖을 누르면 닫히고, 판 안(머리)을 눌러서는 닫히지 않는다', async () => {
+  // 시안 B(ui-mockb AC-17202.7): '판 밖'은 창 뒤 흐린 가림막(data-scrim)이다 — 창 밖을 누르면 그 가림막이 받는다
+  it('AC-2702.4·AC-17202.7: 창 밖(가림막)을 누르면 닫히고 초점이 [더보기]로 돌아온다. 창 안(머리)을 눌러서는 닫히지 않는다', async () => {
     const user = userEvent.setup()
     render(
       <div>
@@ -1041,12 +1092,32 @@ describe('MoreMenu', () => {
         <TabBar />
       </div>,
     )
+    expect(scrim()).toBeNull()
     await user.click(moreButton())
     await user.click(within(panel() as HTMLElement).getByText(`다른 메뉴 ${PANEL_PATHS.length}개`))
     expect(panel()).not.toBeNull()
-    await user.click(screen.getByText('바깥'))
+    const cover = scrim() as HTMLElement
+    expect(cover.getAttribute('aria-hidden')).toBe('true')
+    expect(cover.nextElementSibling).toBe(panel())
+    await user.click(cover)
     expect(panel()).toBeNull()
+    expect(scrim()).toBeNull()
     expect(moreButton().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(moreButton())
+  })
+
+  it('AC-2702.4·AC-17202.7: 창이 열린 동안 Tab은 창 안에서만 돈다(마지막 항목에서 Tab이면 [닫기]로, [닫기]에서 Shift+Tab이면 마지막 항목으로)', async () => {
+    const user = userEvent.setup()
+    render(<TabBar />)
+    await user.click(moreButton())
+    const close = within(panel() as HTMLElement).getByRole('button', { name: '닫기' })
+    const last = moreLinks()[moreLinks().length - 1] as HTMLElement
+    act(() => last.focus())
+    await user.tab()
+    expect(document.activeElement).toBe(close)
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(last)
+    expect(panel()).not.toBeNull()
   })
 
   it('AC-2702.4: 판 안 링크를 누르면 닫힌다(링크 이동은 막지 않는다)', async () => {
@@ -1082,31 +1153,30 @@ describe('MoreMenu', () => {
     expect(panel()).toBeNull()
   })
 
-  it('AC-2702.4: 판 자리 — 768px 이상은 오른쪽 끝을 본문 오른쪽 정렬선에 맞춘 320px 떠 있는 판(화면 폭 − 좌우 24px을 넘지 않는다), 768px 미만은 감싸개가 static이라 nav 전체 폭(inset-x-0) 두 칸 판이다', async () => {
+  // 시안 B(ui-mockb AC-17202.7): 옛 판 자리(단추 아래 오른쪽 320px · 폰 nav 전체 폭)는 화면 가운데 창 하나가 됐다 — 모든 폭에서 같고 폰만 다른 배치가 없다
+  it('AC-2702.4·AC-17202.7: 판 자리 — 모든 폭에서 흐린 가림막(창 전체) 위 화면 가운데 창(폭 min(490px, 88%) · ds.layer)이고, 묶음 목록은 두 칸 격자(사이 8px)다. 폰만 다른 배치가 없다', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(moreButton())
     const p = panel() as HTMLElement
-    hasAll(moreWrap(), 'relative max-md:static')
-    hasAll(p, 'absolute top-full right-0 border-line-strong bg-surface shadow-float')
-    // 본문 오른쪽 정렬선(앱 틀 본문 max-w-7xl·좌우 24px): 탭 줄 감싸개가 1024px 이상 본문과 같은 1280 폭 가운데이고,
-    // [더보기] 감싸개를 오른쪽 12px 띄워(md:mr-3) 단추 글자 끝이, 판을 단추 끝에서 12px 안쪽(md:right-3)에 맞춰 판 끝이 그 선에 온다
-    hasAll(line(), 'flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl')
-    // 탭 줄 감싸개는 자리 기준이 아니다 → 768px 미만 판의 기준은 그대로 nav(relative)다
+    // 감싸개는 단추 자리만 잡는다(옛 768px 미만 static · md:mr-3 없음)
+    hasAll(moreWrap(), 'relative flex shrink-0')
+    hasNone(moreWrap(), 'max-md:static md:mr-3')
+    // 탭 줄 감싸개는 자리 기준이 아니다
     hasNone(line(), 'relative absolute fixed sticky')
-    hasAll(moreWrap(), 'md:mr-3')
-    hasAll(p, 'md:right-3')
-    // 768px 미만 배치는 그대로: 폰 쪽 여백·오른쪽 맞춤을 더하지 않는다
-    expect(classesOf(moreWrap()).filter((c) => /^(?:max-md:)?m[rx]-/.test(c))).toEqual([])
-    expect(classesOf(p).filter((c) => /^max-md:(?:right|left|m[rx])-/.test(c))).toEqual([])
-    // 768px 이상 판은 ds.layer 모양(ui-glow AC-17107.5: float 모서리 · 1px line 테두리 · surface · 떠 있는 그림자), 768px 미만은 지금처럼 모서리 없이 아래 선만
-    hasAll(p, `${ds.layer} md:w-80 md:max-w-[calc(100vw-3rem)]`)
-    hasAll(p, 'max-md:inset-x-0 max-md:border-b max-md:rounded-none max-md:border-x-0 max-md:border-t-0')
-    // 옛 [전체 메뉴] 판처럼 1024px 이상에서 숨거나 왼쪽 끝에 붙지 않는다
-    hasNone(p, 'lg:hidden left-0 inset-x-0 w-80')
-    const list = within(p).getByRole('list')
-    hasAll(list, 'grid list-none max-md:grid-cols-2')
-    hasNone(list, 'grid-cols-2')
+    hasAll(p, `${ds.layer} fixed top-1/2 left-1/2 z-50 w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2`)
+    hasAll(scrim() as HTMLElement, 'fixed inset-0 z-40')
+    // 옛 떠 있는 판 자리 · 폰 판 class는 없다
+    hasNone(p, 'absolute top-full right-0 md:right-3 md:w-80 md:max-w-[calc(100vw-3rem)] max-md:inset-x-0 max-md:border-b max-md:rounded-none lg:hidden')
+    expect(classesOf(p).filter((c) => /^(?:max-md|md|lg):/.test(c))).toEqual([])
+    // 제목 '더보기'(aria-labelledby)
+    const title = document.getElementById(p.getAttribute('aria-labelledby') as string) as HTMLElement
+    expect(title.tagName).toBe('H2')
+    expect(title.textContent).toBe('더보기')
+    for (const list of moreLists()) {
+      hasAll(list, 'grid list-none grid-cols-2 gap-2')
+      expect(classesOf(list).filter((c) => /^(?:max-md|md|lg):/.test(c))).toEqual([])
+    }
   })
 })
 
@@ -1161,15 +1231,15 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     hasAll(stripLink('통계'), IDLE_LOOK)
   })
 
-  it('AC-405.2: 지금 탭을 다시 누르면 아무것도 바뀌지 않는다(누른 탭·불러오기 줄 없음)', async () => {
+  it('AC-405.2·AC-17202.6: 지금 탭을 다시 누르면 아무것도 바뀌지 않는다(누른 탭·불러오기 표시 없음, 맨 위 띠 그대로)', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
-    const before = loadBar().getAttribute('class')
+    const before = loadTrack().outerHTML
     await user.click(stripLink('대시보드'))
     expect(pendings()).toEqual([])
     hasAll(stripLink('대시보드'), CURRENT_LOOK)
-    expect(loadBar().getAttribute('class')).toBe(before)
-    hasAll(loadBar(), 'opacity-0')
+    expect(loadTrack().outerHTML).toBe(before)
+    expect(loading()).toBe(false)
   })
 
   it('AC-405.2: 누른 뒤 경로가 그대로일 때 지금 탭을 누르면 data-pending과 줄이 사라진다', async () => {
@@ -1183,8 +1253,8 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     hasAll(stripLink('통계'), IDLE_LOOK)
     hasAll(stripLink('대시보드'), CURRENT_LOOK)
     expect(stripLink('대시보드').getAttribute('aria-current')).toBe('page')
-    hasAll(loadBar(), 'opacity-0')
-    hasNone(loadBar(), 'duration-700 ease-out scale-x-80')
+    expect(loading()).toBe(false)
+    expect(fillTo()).toBeCloseTo(slotFill('대시보드'))
   })
 
   it.each([
@@ -1199,10 +1269,11 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     expect(pendings()).toEqual([])
     hasAll(stripLink('통계'), IDLE_LOOK)
     hasAll(stripLink('대시보드'), CURRENT_LOOK)
-    hasAll(loadBar(), 'opacity-0')
+    expect(loading()).toBe(false)
+    expect(fillTo()).toBeCloseTo(slotFill('대시보드'))
   })
 
-  it('AC-2702.5: [더보기] 판의 링크를 누르면 판이 닫히고 [더보기] 단추가 누른 탭(data-pending="true"·지금 탭 모양·"더보기 · 그 이름")이 되며 불러오기 줄이 차오른다. 앞서 누른 띠의 탭과 옛 지금 탭은 기본 모양, aria-current는 아직 그대로', async () => {
+  it('AC-2702.5·AC-17202.6: [더보기] 판의 링크를 누르면 판이 닫히고 [더보기] 단추가 누른 탭(data-pending="true"·지금 탭 모양·"더보기 · 그 이름")이 되며 불러오기 표시(data-loading)가 붙고 맨 위 띠가 [더보기] 칸(끝)까지 찬다. 앞서 누른 띠의 탭과 옛 지금 탭은 기본 모양, aria-current는 아직 그대로', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(stripLink('통계'))
@@ -1216,10 +1287,11 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     hasAll(stripLink('통계'), IDLE_LOOK)
     hasAll(stripLink('대시보드'), IDLE_LOOK)
     expect(stripLink('대시보드').getAttribute('aria-current')).toBe('page')
-    hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+    expect(loading()).toBe(true)
+    expect(fillTo()).toBeCloseTo(slotFill('더보기'))
   })
 
-  it('AC-2702.5: 경로가 바뀌면 data-pending이 사라지고 [더보기]는 그 경로의 지금 탭 표시("더보기 · 재고")로 남으며 줄이 사라진다', async () => {
+  it('AC-2702.5·AC-17202.6: 경로가 바뀌면 data-pending이 사라지고 [더보기]는 그 경로의 지금 탭 표시("더보기 · 재고")로 남으며 불러오기 표시가 떨어진다(띠는 [더보기] 칸에 남는다)', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<TabBar />)
     await user.click(moreButton())
@@ -1229,7 +1301,8 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     expect(pendings()).toEqual([])
     expect(moreButton().textContent).toBe('더보기 · 재고')
     hasAll(moreButton(), CURRENT_LOOK)
-    hasAll(loadBar(), 'opacity-0')
+    expect(loading()).toBe(false)
+    expect(fillTo()).toBeCloseTo(slotFill('더보기'))
     expect(strip().querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
@@ -1250,82 +1323,107 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     expect(pendings()).toEqual([])
     expect(moreButton().textContent).toBe('더보기 · AI 리포트')
     hasAll(moreButton(), CURRENT_LOOK)
-    hasAll(loadBar(), 'opacity-0')
+    expect(loading()).toBe(false)
   })
 
-  it('AC-405.3·AC-17107.4: 불러오기 줄은 TabBar 안 aria-hidden span(data-loadbar) — 창 맨 위 3px(왼쪽 기준, 띠 색은 globals.css), 평소에는 숨음(opacity-0)', () => {
+  // 시안 B(ui-mockb AC-17202.6): 옛 '누를 때만 80%까지 차오르는 줄'은 늘 보이는 맨 위 3px 띠가 됐다 — 바탕 칸(track) 안 채움(data-progress)이
+  // 지금 탭 모양 칸 자리((차례 + 1) / 칸 수)까지 차 있고, 누른 뒤 경로가 그대로인 동안(옛 '줄이 보임')은 채움에 data-loading(흰 빛 꼬리)이 붙는다.
+  // 채움 색 · 차오름(690ms) · 따라감(530ms) · 빛 꼬리는 globals.css [data-progress]가 움직임을 켠 기기에서만 준다(채움에 움직임 class 없음)
+  it('AC-405.3·AC-17107.4·AC-17202.6: 불러오기 줄은 TabBar(nav 바로 뒤)의 aria-hidden span — 창 맨 위 3px 바탕 칸(누름 가로채지 않음 · 인쇄 숨김) 안 채움(data-progress) 하나. 평소에는 지금 탭 자리까지 차 있고 불러오기 표시(data-loading)가 없다', () => {
     render(<TabBar />)
+    const track = loadTrack()
+    expect(track.tagName).toBe('SPAN')
+    expect(track.getAttribute('aria-hidden')).toBe('true')
+    expect(track.textContent).toBe('')
+    expect(Array.from(track.children)).toEqual([loadBar()])
+    expect(nav().contains(track)).toBe(false)
+    hasAll(track, 'pointer-events-none fixed inset-x-0 top-0 h-0.75 bg-raised print:hidden')
+    hasNone(track, 'opacity-0 origin-left scale-x-80 absolute bottom-0 h-0.5 bg-accent')
     const bar = loadBar()
     expect(bar.tagName).toBe('SPAN')
-    expect(bar.getAttribute('aria-hidden')).toBe('true')
-    expect(bar.textContent).toBe('')
     expect(bar.children).toHaveLength(0)
-    hasAll(bar, 'pointer-events-none fixed inset-x-0 top-0 h-0.75 origin-left transition opacity-0')
-    hasNone(bar, 'scale-x-80 duration-700 ease-out absolute bottom-0 h-0.5 bg-accent')
+    hasAll(bar, 'block h-full')
+    expect(motionOf(bar)).toEqual([])
+    expect(loading()).toBe(false)
+    expect(fillTo()).toBeCloseTo(slotFill('대시보드'))
   })
 
-  it('AC-405.3: 누른 뒤 경로가 그대로인 동안 줄이 보이고 왼쪽에서 80%까지 700ms 감속하며 차오른다(scale-x-80 duration-700 ease-out, 0에서 시작)', async () => {
+  it('AC-405.3·AC-17202.6: 누른 뒤 경로가 그대로인 동안 불러오기 표시(data-loading)가 붙고 채움은 누른 탭 자리로 간다. 바탕 칸은 처음 나타날 때만 700ms 감속(starting:opacity-0)이고 delay가 없다', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(stripLink('통계'))
-    const bar = loadBar()
-    expect(bar.getAttribute('aria-hidden')).toBe('true')
-    hasAll(bar, 'fixed inset-x-0 top-0 h-0.75 origin-left transition scale-x-80 duration-700 ease-out starting:scale-x-0')
-    hasNone(bar, 'opacity-0')
-    expect(classesOf(bar).filter((c) => /(?:^|:)delay-/.test(c))).toEqual([])
+    expect(loading()).toBe(true)
+    expect(fillTo()).toBeCloseTo(slotFill('통계'))
+    hasAll(loadTrack(), 'transition duration-700 ease-out starting:opacity-0')
+    for (const el of [loadTrack(), loadBar()]) expect(classesOf(el).filter((c) => /(?:^|:)delay-/.test(c))).toEqual([])
   })
 
-  it('AC-405.3: 경로가 바뀌면 줄은 150ms(기본 transition)에 사라진다 — 700ms·감속·delay가 없다', async () => {
+  it('AC-405.3·AC-17202.6: 경로가 바뀌면 불러오기 표시가 바로 떨어지고 채움은 그 경로 탭 자리에 남는다 — 채움에 700ms·감속·delay class가 없다', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<TabBar />)
     await user.click(stripLink('통계'))
     pathname.mockReturnValue('/stats')
     rerender(<TabBar />)
-    const bar = loadBar()
-    hasAll(bar, 'transition opacity-0')
-    hasNone(bar, 'duration-700 ease-out starting:scale-x-0')
-    expect(classesOf(bar).filter((c) => /(?:^|:)(?:delay-|duration-|ease-)/.test(c))).toEqual([])
+    expect(loading()).toBe(false)
+    expect(fillTo()).toBeCloseTo(slotFill('통계'))
+    expect(classesOf(loadBar()).filter((c) => /(?:^|:)(?:delay-|duration-|ease-)/.test(c))).toEqual([])
   })
 
-  it('AC-405.3·AC-4110.1: 다시 누르면 줄이 0에서 다시 차오른다(새 줄)', async () => {
+  // 옛 줄은 누를 때마다 새로 만들어(key) 0에서 다시 찼다. 시안 B의 띠는 늘 같은 채움 하나가 새 자리로 따라가고 불러오기 표시만 다시 붙는다
+  it('AC-405.3·AC-4110.1·AC-17202.6: 다시 누르면 같은 채움이 새로 누른 탭 자리로 가고 불러오기 표시가 다시 붙는다', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<TabBar />)
     await user.click(stripLink('통계'))
     const first = loadBar()
     pathname.mockReturnValue('/stats')
     rerender(<TabBar />)
+    expect(loading()).toBe(false)
     await user.click(stripLink('환자'))
-    expect(loadBar()).not.toBe(first)
-    hasAll(loadBar(), 'scale-x-80 duration-700 ease-out starting:scale-x-0')
+    expect(loadBar()).toBe(first)
+    expect(loading()).toBe(true)
+    expect(fillTo()).toBeCloseTo(slotFill('환자'))
   })
 })
 
 describe('AccountMenu', () => {
   const button = () => screen.getByRole('button', { name: new RegExp(EMAIL) })
+  // 시안 B(ui-mockb AC-17202.4): 단추 맨 앞은 병원 이름 첫 글자 동그라미(꾸밈, aria-hidden)
+  const INITIAL = Array.from(HOSPITAL)[0] as string
+  const avatar = () => button().querySelector('[data-avatar]') as HTMLElement
+  // 시안 B(ui-mockb AC-17202.7): 메뉴는 화면 가운데 창(ShellDialog) 안이고, 그 창의 제목이 병원 이름이다
+  const accountDialog = () => screen.getByRole('dialog', { name: HOSPITAL })
 
-  it('AC-008.3: 계정 단추에 로그인한 구글 이메일, 메뉴 단추(aria-haspopup="menu"), 처음엔 닫혀 있다', () => {
+  it('AC-008.3·AC-17202.4·AC-17202.7: 계정 단추에 로그인한 구글 이메일(앞에 병원 이름 첫 글자 동그라미, 읽지 않음), 창 단추(aria-haspopup="dialog"), 처음엔 닫혀 있다', () => {
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin={false} />)
-    expect(button().textContent).toBe(EMAIL)
+    expect(button().textContent).toBe(`${INITIAL}${EMAIL}`)
+    expect(avatar().textContent).toBe(INITIAL)
+    expect(avatar().getAttribute('aria-hidden')).toBe('true')
+    expect(within(button()).getByText(EMAIL).tagName).toBe('SPAN')
+    expect(button().getAttribute('aria-label')).toBe(`${EMAIL} 계정 메뉴`)
     expect(button().getAttribute('type')).toBe('button')
-    expect(button().getAttribute('aria-haspopup')).toBe('menu')
+    expect(button().getAttribute('aria-haspopup')).toBe('dialog')
     expect(button().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('AC-008.3: 누르면 메뉴(이메일·병원 이름)와 [로그아웃]이 열리고 [로그아웃]에 초점이 간다', async () => {
+  it('AC-008.3·AC-17202.7: 누르면 창(제목 병원 이름) 안 메뉴(머리 이메일)와 [로그아웃]이 열리고 [로그아웃]에 초점이 간다', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin={false} />)
     await user.click(button())
     expect(button().getAttribute('aria-expanded')).toBe('true')
-    const menu = screen.getByRole('menu', { name: '계정' })
-    expect(button().getAttribute('aria-controls')).toBe(menu.id)
+    const dialog = accountDialog()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(button().getAttribute('aria-controls')).toBe(dialog.id)
+    const menu = within(dialog).getByRole('menu', { name: '계정' })
     const items = within(menu).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual(['로그아웃'])
     expect(document.activeElement).toBe(items[0])
-    // 머리(이메일·병원 이름)는 메뉴의 설명으로 읽힌다
+    // 머리(동그라미 · 이메일)는 메뉴의 설명으로 읽히고, 병원 이름은 창 제목(h2)이다
     const head = document.getElementById(menu.getAttribute('aria-describedby') as string) as HTMLElement
+    expect(dialog.contains(head)).toBe(true)
     expect(within(head).getByText(EMAIL)).toBeTruthy()
-    expect(within(head).getByText(HOSPITAL)).toBeTruthy()
+    expect(within(dialog).getByRole('heading', { name: HOSPITAL }).tagName).toBe('H2')
     expect(within(head).queryByText('관리자 계정')).toBeNull()
   })
 
@@ -1347,7 +1445,8 @@ describe('AccountMenu', () => {
     expect(document.activeElement).toBe(button())
   })
 
-  it('AC-008.3: 바깥을 누르면 닫히고, 메뉴 안(머리)을 눌러서는 닫히지 않는다', async () => {
+  // 시안 B(ui-mockb AC-17202.7): '바깥'은 창 뒤 흐린 가림막(data-scrim)이다
+  it('AC-008.3·AC-17202.7: 바깥(가림막)을 누르면 닫히고 초점이 계정 단추로 돌아온다. 창 안(제목 · 머리)을 눌러서는 닫히지 않는다', async () => {
     const user = userEvent.setup()
     render(
       <div>
@@ -1357,10 +1456,25 @@ describe('AccountMenu', () => {
     )
     await user.click(button())
     await user.click(screen.getByText(HOSPITAL))
+    await user.click(within(accountDialog()).getAllByText(EMAIL)[0] as HTMLElement)
     expect(screen.getByRole('menu')).toBeTruthy()
-    await user.click(screen.getByText('바깥'))
+    const cover = scrim() as HTMLElement
+    expect(cover.nextElementSibling).toBe(accountDialog())
+    await user.click(cover)
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(scrim()).toBeNull()
     expect(button().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button())
+  })
+
+  it('AC-008.3·AC-17202.7: 창의 [닫기]로 닫히고 초점이 계정 단추로 돌아온다', async () => {
+    const user = userEvent.setup()
+    render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin={false} />)
+    await user.click(button())
+    await user.click(within(accountDialog()).getByRole('button', { name: '닫기' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(button().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button())
   })
 
   it('AC-008.3: 계정 단추를 다시 누르면 닫힌다', async () => {
@@ -1382,46 +1496,57 @@ describe('AccountMenu', () => {
     expect(signOut).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-218.3: 계정 단추는 ds.button.secondarySmall(32px) 모양에 사람 아이콘 16 + 이메일 + 아래 화살표. 메뉴는 ds.layer(8px·그림자)·폭 240px', async () => {
+  // 시안 B(ui-mockb AC-17202.4 · AC-17202.7): 옛 보조 단추(테두리 · 사람 아이콘)는 테두리 없는 단추(29px 동그라미 + 메일 + ▾)가 됐고,
+  // 옛 단추 아래 240px 메뉴 층은 화면 가운데 창(ds.layer · 폭 min(490px, 88%)) 안 두 칸 격자 메뉴가 됐다
+  it('AC-218.3·AC-17202.4·AC-17202.7: 계정 단추는 테두리 없는 13px ink-2 단추에 29px 동그라미(첫 글자, accent-soft · accent 600) + 이메일 + 아래 화살표(chev 16). 메뉴는 가운데 창(ds.layer · 폭 min(490px, 88%)) 안 두 칸 격자이고 머리는 이메일 13px 500 ink', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin={false} />)
-    hasAll(button(), ds.button.secondarySmall)
-    hasNone(button(), 'h-9.5 rounded-card border-line text-body shadow-float')
-    // 단추 안: 공통 아이콘(Icon) 사람 16 · 이메일 · 아래 화살표(chev) 차례
-    const [person, mail, chev] = Array.from(button().children)
+    hasAll(button(), 'inline-flex h-9 items-center gap-2 border-0 bg-transparent text-small font-medium text-ink-2 rounded-control')
+    // 옛 보조 단추 모양(테두리 · 바탕)은 없다
+    hasNone(button(), 'h-7.5 px-2.5 border-line-strong bg-field h-9.5 rounded-card border-line text-body shadow-float')
+    // 단추 안: 동그라미 · 이메일 · 아래 화살표(chev) 차례. 사람 아이콘은 없다
+    const [circle, mail, chev] = Array.from(button().children)
     expect(button().children).toHaveLength(3)
-    for (const [svg, name] of [[person, 'user'], [chev, 'chev']] as const) {
-      expect(svg?.tagName.toLowerCase(), name).toBe('svg')
-      expect([svg?.getAttribute('width'), svg?.getAttribute('height'), svg?.getAttribute('viewBox')], name).toEqual(['16', '16', '0 0 16 16'])
-      expect(svg?.innerHTML, name).toBe(iconInner(name))
-    }
+    expect(circle).toBe(avatar())
+    hasAll(circle as HTMLElement, 'size-7.25 shrink-0 place-items-center bg-accent-soft text-small font-semibold text-accent')
+    expect((circle as HTMLElement).style.borderRadius).toBe('50%')
+    expect(chev?.tagName.toLowerCase()).toBe('svg')
+    expect([chev?.getAttribute('width'), chev?.getAttribute('height'), chev?.getAttribute('viewBox')]).toEqual(['16', '16', '0 0 16 16'])
+    expect(chev?.innerHTML).toBe(iconInner('chev'))
+    expect(button().querySelectorAll('svg')).toHaveLength(1)
+    expect(button().innerHTML).not.toContain(iconInner('user'))
     expect(mail?.textContent).toBe(EMAIL)
     await user.click(button())
-    const layer = screen.getByRole('menu').parentElement as HTMLElement
+    const layer = accountDialog()
     hasAll(layer, ds.layer)
-    hasAll(layer, 'absolute w-60 p-1')
-    hasNone(layer, 'rounded-card')
+    hasAll(layer, 'fixed top-1/2 left-1/2 w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2')
+    hasNone(layer, 'absolute w-60 p-1 rounded-card')
+    expect(layer.contains(screen.getByRole('menu'))).toBe(true)
     const head = document.getElementById(screen.getByRole('menu').getAttribute('aria-describedby') as string) as HTMLElement
     expect(layer.contains(head)).toBe(true)
-    hasAll(within(head).getByText(EMAIL), 'text-small font-medium text-ink')
-    hasAll(within(head).getByText(HOSPITAL), 'text-caption text-muted')
-    hasAll(screen.getByRole('menu'), 'border-t border-line')
-    hasAll(screen.getByRole('menuitem'), 'h-9 w-full text-body text-ink hover:bg-canvas')
+    hasAll(head, 'text-small')
+    hasAll(within(head).getByText(EMAIL), 'font-medium text-ink')
+    hasAll(within(layer).getByRole('heading', { name: HOSPITAL }), 'text-card-title font-semibold')
+    hasAll(screen.getByRole('menu'), 'grid grid-cols-2 gap-2')
+    hasAll(screen.getByRole('menuitem'), 'min-h-11.5 w-full text-small font-semibold text-ink hover:bg-hover')
   })
 
-  it('AC-008.7·AC-013.4: 폰은 44×44 아이콘 단추(테두리 없음) — 이메일·화살표는 숨기고 aria-label에 이메일, 메뉴 항목 44px', async () => {
+  // 시안 B(ui-mockb AC-17202.4): 폰 단추는 옛 44×44 사람 아이콘 대신 동그라미만 남는 44px 높이 단추다(테두리는 어느 폭에서나 없다). 창 항목은 모든 폭 46px
+  it('AC-008.7·AC-013.4·AC-17202.4: 폰은 44px 높이 동그라미 단추(테두리 없음) — 이메일·화살표는 숨기고 aria-label에 이메일, 메뉴 항목 46px(44px 이상)', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin={false} />)
     expect(button().getAttribute('aria-label')).toContain(EMAIL)
-    hasAll(button(), 'max-md:size-11 max-md:border-transparent max-md:justify-center')
+    hasAll(button(), 'max-md:h-11 border-0')
     hasAll(within(button()).getByText(EMAIL), 'max-md:hidden truncate')
     const icons = button().querySelectorAll('svg')
-    expect(icons).toHaveLength(2) // 사람 아이콘 + 아래 화살표
+    expect(icons).toHaveLength(1) // 아래 화살표
     for (const svg of icons) expect(svg.getAttribute('aria-hidden')).toBe('true')
-    hasAll(icons[1], 'max-md:hidden')
-    hasNone(icons[0], 'max-md:hidden')
+    hasAll(icons[0], 'max-md:hidden')
+    // 동그라미는 폰에서도 보인다
+    hasNone(avatar(), 'max-md:hidden hidden')
     await user.click(button())
-    hasAll(screen.getByRole('menuitem'), 'max-md:h-11')
+    hasAll(screen.getByRole('menuitem'), 'min-h-11.5')
+    expect(classesOf(screen.getByRole('menuitem')).filter((c) => /^max-md:(?:h|min-h)-/.test(c))).toEqual([])
   })
 
   const openMenu = async (isAdmin: boolean) => {
@@ -1432,7 +1557,7 @@ describe('AccountMenu', () => {
   }
   const menuItems = () => within(screen.getByRole('menu', { name: '계정' })).getAllByRole('menuitem')
 
-  it('AC-304.1: 관리자면 메뉴 항목이 위에서부터 [가입 승인](/admin 링크, menuitem, 왼쪽 꾸밈 아이콘 userCheck 16) · [로그아웃]이고, 메뉴 머리는 그대로다', async () => {
+  it('AC-304.1·AC-17202.7: 관리자면 메뉴 항목이 위에서부터 [가입 승인](/admin 링크, menuitem, 왼쪽 꾸밈 아이콘 userCheck 16) · [로그아웃]이고, 메뉴 머리 · 창 제목(병원 이름)은 그대로다', async () => {
     await openMenu(true)
     const items = menuItems()
     expect(items.map((i) => i.textContent)).toEqual(['가입 승인', '로그아웃'])
@@ -1448,10 +1573,10 @@ describe('AccountMenu', () => {
     expect(svg.getAttribute('aria-hidden')).toBe('true')
     expect(svg.innerHTML).toBe(iconInner('userCheck'))
     hasAll(svg, 'shrink-0 text-ink-2')
-    // 메뉴 머리(이메일·병원 이름·"관리자 계정" 칩)
+    // 메뉴 머리(이메일·"관리자 계정" 칩)와 창 제목(병원 이름, ui-mockb AC-17202.7)
     const head = document.getElementById(screen.getByRole('menu').getAttribute('aria-describedby') as string) as HTMLElement
     expect(within(head).getByText(EMAIL)).toBeTruthy()
-    expect(within(head).getByText(HOSPITAL)).toBeTruthy()
+    expect(within(accountDialog()).getByRole('heading', { name: HOSPITAL })).toBeTruthy()
     hasAll(within(head).getByText('관리자 계정'), ds.chip.neutral)
   })
 
@@ -1515,17 +1640,26 @@ describe('AccountMenu', () => {
     expect(document.activeElement).toBe(logout)
   })
 
-  it('AC-304.2: Esc는 닫고 계정 단추로 초점을 돌려주고, Tab은 닫는다(↓로 옮긴 뒤에도)', async () => {
+  // 옛 판: Tab은 메뉴를 닫았다. 시안 B(ui-mockb AC-17202.7)부터 메뉴는 가운데 창(aria-modal) 안이라 Tab은 닫지 않고 창 안에서만 돈다
+  it('AC-304.2·AC-17202.7: Esc는 닫고 계정 단추로 초점을 돌려주고(↓로 옮긴 뒤에도), Tab은 닫지 않고 창 안에서만 돈다(마지막 항목에서 Tab이면 [닫기]로)', async () => {
     const user = await openMenu(true)
     await user.keyboard('{ArrowDown}')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(button())
     await user.click(button())
-    expect(document.activeElement).toBe(menuItems()[0])
+    const [admin, logout] = menuItems()
+    expect(document.activeElement).toBe(admin)
     await user.keyboard('{Tab}')
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(button().getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(button().getAttribute('aria-expanded')).toBe('true')
+    expect(accountDialog().contains(document.activeElement)).toBe(true)
+    act(() => logout!.focus())
+    await user.keyboard('{Tab}')
+    expect(document.activeElement).toBe(within(accountDialog()).getByRole('button', { name: '닫기' }))
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(document.activeElement).toBe(logout)
+    expect(screen.getByRole('menu')).toBeTruthy()
   })
 
   it('AC-304.3: [가입 승인]을 누르면 메뉴가 닫히고 /admin으로 간다(링크 이동을 막지 않는다)', async () => {
@@ -1547,30 +1681,35 @@ describe('AccountMenu', () => {
     expect(button().getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('AC-304.3: [가입 승인]은 [로그아웃]과 같은 메뉴 항목 모양(36px·폰 44px·올림 canvas·누름 아래 1px·안쪽 초점 고리)', async () => {
+  it('AC-304.3·AC-17202.7: [가입 승인]은 [로그아웃]과 같은 메뉴 항목 모양(창 단추 46px·13px 600·올림 hover 바탕·누름 아래 1px·안쪽 초점 고리)', async () => {
     await openMenu(true)
     const [admin, logout] = menuItems()
     expect(classesOf(admin)).toEqual(classesOf(logout))
     for (const item of [admin, logout]) {
-      hasAll(item, 'h-9 max-md:h-11 w-full text-body text-ink hover:bg-canvas active:translate-y-px transition')
+      hasAll(item, 'min-h-11.5 w-full text-small font-semibold text-ink hover:bg-hover active:translate-y-px transition')
       hasAll(item, 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
     }
   })
 
-  it('AC-304.4·AC-17106.1: 계정 단추는 올림에 테두리 강조(ds 보조 단추)와 열린 동안 바탕 canvas(색 150ms), 메뉴 층은 나타날 때만 투명·위 4px에서 제자리로 150ms, 닫으면 바로 없어진다', async () => {
+  // 시안 B(ui-mockb AC-17202.4 · AC-17202.7): 테두리 없는 단추라 올림 · 열림 표시는 강조 글자다. 창이 나타날 때의 올라옴(260ms)은 class가 아니라
+  // globals.css의 [role="dialog"][aria-modal="true"]가 움직임을 켠 기기에서만 준다(옛 메뉴 층의 starting: class 없음)
+  it('AC-304.4·AC-17106.1·AC-17202.7: 계정 단추는 올림과 열린 동안 강조 글자(색 150ms), 창은 class 움직임 없이 가운데 놓이고, 닫으면 바로 없어진다', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin />)
-    hasAll(button(), 'transition not-disabled:not-aria-disabled:hover:border-accent-rim aria-expanded:bg-canvas')
+    hasAll(button(), 'transition hover:text-accent aria-expanded:text-accent')
+    hasNone(button(), 'not-disabled:not-aria-disabled:hover:border-accent-rim aria-expanded:bg-canvas')
     await user.click(button())
     expect(button().getAttribute('aria-expanded')).toBe('true')
-    const layer = screen.getByRole('menu').parentElement as HTMLElement
-    hasAll(layer, 'transition starting:opacity-0 starting:-translate-y-1')
+    const layer = accountDialog()
+    expect(layer.getAttribute('aria-modal')).toBe('true')
+    expect(classesOf(layer).filter((c) => /(?:^|:)(?:starting:|transition|animate-)/.test(c))).toEqual([])
     // 움직임은 짧은 반응(transition 기본 150ms)뿐이다
     for (const el of [button(), layer, ...Array.from(layer.querySelectorAll('*'))]) {
       expect(classesOf(el).filter((c) => /(?:^|:)(?:animate-|transition-|duration-|delay-|ease-)/.test(c))).toEqual([])
     }
     await user.click(button())
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.querySelector('[class*="starting:opacity-0"]')).toBeNull()
   })
 
@@ -1585,23 +1724,24 @@ describe('AccountMenu', () => {
     expect(classesOf(chip).filter((c) => /(?:^|:)(?:hidden|sr-only)$/.test(c))).toEqual([])
     const mail = within(button()).getByText(EMAIL)
     expect(chip.compareDocumentPosition(mail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(button().textContent).toBe(`데스크${EMAIL}`)
-    // 사람 아이콘 · 칩 · 이메일 · 아래 화살표
-    expect(Array.from(button().children).map((el) => el.tagName.toLowerCase())).toEqual(['svg', 'span', 'span', 'svg'])
-    hasAll(button(), `${ds.button.secondarySmall} max-md:h-11 max-md:border-transparent`)
+    expect(button().textContent).toBe(`${INITIAL}데스크${EMAIL}`)
+    // 동그라미(옛 사람 아이콘 자리, ui-mockb AC-17202.4) · 칩 · 이메일 · 아래 화살표
+    expect(Array.from(button().children).map((el) => el.tagName.toLowerCase())).toEqual(['span', 'span', 'span', 'svg'])
+    expect(button().firstElementChild).toBe(avatar())
+    hasAll(button(), 'max-md:h-11 border-0')
     hasNone(button(), 'max-md:size-11')
     // 화면 읽기 이름은 이메일로 시작한다
     expect(button().getAttribute('aria-label')?.startsWith(EMAIL)).toBe(true)
   })
 
   // 항목은 desk-setup AC-7003.1부터 [비트 PC 연결]·[로그아웃](옛: [로그아웃] 하나·링크 없음)
-  it('AC-6306.2·AC-7003.1: desk면 메뉴 머리(이메일·병원 이름)에도 warning 칩 "데스크"가 있고, 관리자 값이 참이어도 [가입 승인]·"관리자 계정"이 없다(항목은 [비트 PC 연결]·[로그아웃], 링크는 /claim/setup 하나)', async () => {
+  it('AC-6306.2·AC-7003.1·AC-17202.7: desk면 메뉴 머리(이메일 — 병원 이름은 창 제목)에도 warning 칩 "데스크"가 있고, 관리자 값이 참이어도 [가입 승인]·"관리자 계정"이 없다(항목은 [비트 PC 연결]·[로그아웃], 링크는 /claim/setup 하나)', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin desk />)
     await user.click(button())
     const head = menuHead()
     expect(within(head).getByText(EMAIL)).toBeTruthy()
-    expect(within(head).getByText(HOSPITAL)).toBeTruthy()
+    expect(within(accountDialog()).getByRole('heading', { name: HOSPITAL })).toBeTruthy()
     hasAll(within(head).getByText('데스크'), ds.chip.warning)
     expect(within(head).queryByText('관리자 계정')).toBeNull()
     expect(menuItems().map((i) => i.textContent)).toEqual(['비트 PC 연결', '로그아웃'])
@@ -1672,12 +1812,13 @@ describe('AccountMenu', () => {
     }
   })
 
-  it('AC-6306.2: desk가 없거나 거짓이면 계정 단추·메뉴 머리에 "데스크" 칩이 없고 단추는 지금 모양(폰 44×44)이다', async () => {
+  it('AC-6306.2: desk가 없거나 거짓이면 계정 단추·메뉴 머리에 "데스크" 칩이 없고 단추는 지금 모양(동그라미 · 이메일, 폰 44px 높이)이다', async () => {
     for (const desk of [undefined, false]) {
       const user = userEvent.setup()
       render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin desk={desk} />)
-      expect(button().textContent).toBe(EMAIL)
-      hasAll(button(), 'max-md:size-11')
+      expect(button().textContent).toBe(`${INITIAL}${EMAIL}`)
+      expect(button().getAttribute('aria-label')).toBe(`${EMAIL} 계정 메뉴`)
+      hasAll(button(), 'max-md:h-11')
       await user.click(button())
       expect(within(menuHead()).queryByText('데스크')).toBeNull()
       expect(menuItems().map((i) => i.textContent)).toEqual(['가입 승인', '로그아웃'])
@@ -1686,27 +1827,31 @@ describe('AccountMenu', () => {
   })
 })
 
+// 시안 B(ui-mockb AC-17202.4): 시계 글은 kstClock — 날짜와 시각 사이 전각 빈칸(U+3000), 끝은 옛 '(KST)' 대신 '(한국 시간)'. 앞에 꾸밈 시계 그림 15px
+const clockText = (date: string, time: string) => `${date}\u3000${time} (한국 시간)`
+const CLOCK_END = /\(한국 시간\)$/
+
 describe('KstClock', () => {
-  it('AC-008.6: 한국 시각을 그리고 1분마다(분이 바뀔 때) 새 값으로 바꾼다', () => {
+  it('AC-008.6·AC-17202.4: 한국 시각을 그리고 1분마다(분이 바뀔 때) 새 값으로 바꾼다', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T00:42:30Z')) // 한국 09:42:30
     render(<KstClock />)
-    const time = () => screen.getByText(/\(KST\)$/)
+    const time = () => screen.getByText(CLOCK_END)
     expect(time().tagName).toBe('TIME')
-    expect(time().textContent).toBe('2026년 10월 29일 (목) 09:42 (KST)')
+    expect(time().textContent).toBe(clockText('2026년 10월 29일 (목)', '09:42'))
     act(() => vi.advanceTimersByTime(29_000))
-    expect(time().textContent).toBe('2026년 10월 29일 (목) 09:42 (KST)')
+    expect(time().textContent).toBe(clockText('2026년 10월 29일 (목)', '09:42'))
     act(() => vi.advanceTimersByTime(1_000))
-    expect(time().textContent).toBe('2026년 10월 29일 (목) 09:43 (KST)')
+    expect(time().textContent).toBe(clockText('2026년 10월 29일 (목)', '09:43'))
     act(() => vi.advanceTimersByTime(60_000))
-    expect(time().textContent).toBe('2026년 10월 29일 (목) 09:44 (KST)')
+    expect(time().textContent).toBe(clockText('2026년 10월 29일 (목)', '09:44'))
   })
 
   it('AC-008.6: <time dateTime>은 같은 순간(분 단위)을 기계가 읽는 값으로 둔다', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T00:42:30Z'))
     render(<KstClock />)
-    expect(screen.getByText(/\(KST\)$/).getAttribute('datetime')).toBe('2026-10-29T00:42:00.000Z')
+    expect(screen.getByText(CLOCK_END).getAttribute('datetime')).toBe('2026-10-29T00:42:00.000Z')
   })
 
   it('AC-008.6: 앱 화면을 떠나면(unmount) 타이머가 풀린다', () => {
@@ -1724,24 +1869,32 @@ describe('KstClock', () => {
     const container = document.createElement('div')
     container.innerHTML = renderToString(<KstClock />)
     document.body.appendChild(container)
-    expect(container.textContent).toBe('2026년 10월 29일 (목) 09:41 (KST)')
+    expect(container.textContent).toBe(clockText('2026년 10월 29일 (목)', '09:41'))
     vi.setSystemTime(new Date('2026-10-29T00:42:01Z')) // 브라우저가 붙인 때: 09:42
     let root: Root | undefined
     await act(async () => {
       root = hydrateRoot(container, <KstClock />)
     })
     const time = container.querySelector('time') as HTMLElement
-    expect(time.textContent).toBe('2026년 10월 29일 (목) 09:42 (KST)')
+    expect(time.textContent).toBe(clockText('2026년 10월 29일 (목)', '09:42'))
     expect(time.getAttribute('datetime')).toBe('2026-10-29T00:42:00.000Z')
     act(() => root?.unmount())
     container.remove()
   })
 
-  it('AC-008.6·AC-008.7·AC-218.1: small 글자 muted, 폰(768px 미만)에서만 숨긴다', () => {
+  // 글자 모양 class는 <time>이 아니라 시계 그림과 함께 감싼 span에 있다(시안 B .row.sub — 그림 15px · 사이 10px)
+  it('AC-008.6·AC-008.7·AC-218.1·AC-17202.4: small 글자 muted, 폰(768px 미만)에서만 숨긴다 — 앞에 꾸밈 시계 그림 15px(사이 10px)', () => {
     render(<KstClock />)
-    hasAll(screen.getByText(/\(KST\)$/), 'text-small text-muted whitespace-nowrap max-md:hidden')
-    hasNone(screen.getByText(/\(KST\)$/), 'text-table')
-    hasNone(screen.getByText(/\(KST\)$/), 'max-lg:hidden')
+    const time = screen.getByText(CLOCK_END)
+    const wrap = time.parentElement as HTMLElement
+    hasAll(wrap, 'flex items-center gap-2.5 text-small text-muted whitespace-nowrap max-md:hidden')
+    hasNone(wrap, 'text-table')
+    hasNone(wrap, 'max-lg:hidden')
+    expect(Array.from(wrap.children).map((el) => el.tagName.toLowerCase())).toEqual(['svg', 'time'])
+    const svg = wrap.firstElementChild as SVGElement
+    expect(svg.getAttribute('aria-hidden')).toBe('true')
+    expect([svg.getAttribute('width'), svg.getAttribute('height')]).toEqual(['15', '15'])
+    expect(svg.innerHTML).toBe(iconInner('clock'))
   })
 })
 
@@ -1753,34 +1906,38 @@ describe('AppShell', () => {
       </AppShell>,
     )
 
-  // 안쪽 감싸개 셋(띠·탭 줄·본문)의 1280 폭·좌우 여백
-  const wrapper = 'max-w-7xl px-6 max-md:px-4'
+  // 안쪽 감싸개 셋(띠·탭 줄·본문)의 같은 폭: 시안 B(ui-mockb AC-17202.1)부터 옛 1280 · 좌우 24px(폰 16px) 대신 min(89%, 1540px) 가운데 — 좌우 여백은 이 폭이 준다
+  const wrapper = 'mx-auto w-[min(89%,1540px)]'
+  const OLD_WRAPPER = 'max-w-7xl px-6 max-md:px-4 w-full'
   const stickyGroup = () => screen.getByRole('banner').parentElement as HTMLElement
 
-  it('AC-008.3·AC-218.1: 위쪽 띠 왼쪽 로고(24)·병원 이름, 오른쪽 한국 시각·계정 단추(이메일). [서비스 이름]과 세로 구분선이 없다', () => {
+  it('AC-008.3·AC-218.1·AC-17202.2·AC-17202.4: 위쪽 띠 왼쪽 로고(31)·병원 이름, 오른쪽 한국 시각·계정 단추(동그라미 첫 글자 · 이메일). [서비스 이름]과 세로 구분선이 없다', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T00:42:30Z'))
     shell()
     const banner = screen.getByRole('banner')
-    expect(banner.textContent).toBe(`${HOSPITAL}2026년 10월 29일 (목) 09:42 (KST)${EMAIL}`)
+    expect(banner.textContent).toBe(`${HOSPITAL}${clockText('2026년 10월 29일 (목)', '09:42')}${Array.from(HOSPITAL)[0]}${EMAIL}`)
     const logo = banner.querySelector('svg') as SVGElement
     expect(logo.getAttribute('aria-hidden')).toBe('true')
     expect(logo.getAttribute('viewBox')).toBe('0 0 30 30')
-    expect([logo.getAttribute('width'), logo.getAttribute('height')]).toEqual(['24', '24'])
+    expect([logo.getAttribute('width'), logo.getAttribute('height')]).toEqual(['31', '31'])
     expect(within(banner).queryByText('[서비스 이름]')).toBeNull()
-    expect(banner.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(0)
+    // 읽지 않는 span은 계정 단추의 동그라미 하나뿐이다(구분선 span 없음)
+    expect(Array.from(banner.querySelectorAll('span[aria-hidden="true"]'))).toEqual([banner.querySelector('[data-avatar]')])
     expect(banner.querySelectorAll('.w-px')).toHaveLength(0)
-    expect(within(banner).getByRole('button', { name: new RegExp(EMAIL) }).getAttribute('aria-haspopup')).toBe('menu')
+    expect(within(banner).getByRole('button', { name: new RegExp(EMAIL) }).getAttribute('aria-haspopup')).toBe('dialog')
     // 띠에는 메뉴 탭이 없다(탭은 띠 아래 nav)
     expect(within(banner).queryByRole('navigation')).toBeNull()
   })
 
-  it('AC-008.1·AC-218.1: 띠와 탭 줄(nav "메뉴")이 붙는 묶음 하나의 두 자식이고, 그 묶음 다음이 본문(main)이다. 본문에 페이지를 그린다', () => {
+  // 시안 B(ui-mockb AC-17202.6): 탭 줄 바로 뒤에 맨 위 3px 띠(LoadBar, fixed라 묶음 안 자리를 차지하지 않는다)가 함께 있다
+  it('AC-008.1·AC-218.1·AC-17202.6: 띠와 탭 줄(nav "메뉴")이 붙는 묶음 하나의 자식(그 뒤 맨 위 3px 띠)이고, 그 묶음 다음이 본문(main)이다. 본문에 페이지를 그린다', () => {
     shell()
     const banner = screen.getByRole('banner')
     const main = screen.getByRole('main')
     const group = stickyGroup()
-    expect(Array.from(group.children)).toEqual([banner, nav()])
+    expect(Array.from(group.children)).toEqual([banner, nav(), loadTrack()])
+    hasAll(loadTrack(), 'fixed')
     expect(group.nextElementSibling).toBe(main)
     expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('본문 제목')
     expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
@@ -1803,7 +1960,7 @@ describe('AppShell', () => {
   })
 
   // 바탕 A(ui-90 REQ-404, tab-frame AC-303.6 대체): 모든 앱 화면이 흰 바탕 한 장. 페이지 표시(data-page-surface)와 상관없다
-  it('AC-404.1·AC-17107.1: 뿌리와 main이 bg-canvas이고 bg-surface·has-[[data-page-surface]]: 클래스가 없다. 본문 감싸개(1280·좌우 24·위 24·아래 48, 폰 16·16·32)는 그대로', () => {
+  it('AC-404.1·AC-17107.1·AC-17202.1: 뿌리와 main이 bg-canvas이고 bg-surface·has-[[data-page-surface]]: 클래스가 없다. 본문 감싸개(min(89%, 1540px) 가운데·위 24·아래 48, 폰 16·32)는 그대로', () => {
     const { container } = shell()
     const root = container.firstElementChild as HTMLElement
     const main = screen.getByRole('main')
@@ -1817,7 +1974,8 @@ describe('AppShell', () => {
     expect(container.innerHTML).not.toContain('data-page-surface')
     expect(Array.from(container.querySelectorAll('.bg-canvas'))).toEqual([root, main])
     expect(main.children).toHaveLength(1)
-    hasAll(main.firstElementChild as HTMLElement, `mx-auto w-full ${wrapper} pt-6 pb-12 max-md:pt-4 max-md:pb-8`)
+    hasAll(main.firstElementChild as HTMLElement, `${wrapper} pt-6 pb-12 max-md:pt-4 max-md:pb-8`)
+    hasNone(main.firstElementChild as HTMLElement, OLD_WRAPPER)
   })
 
   it('AC-404.1: 페이지가 옛 표시(data-page-surface)를 달아도 main 클래스는 표시 없는 페이지와 같다(TASK-11 전 대시보드)', () => {
@@ -1853,15 +2011,16 @@ describe('AppShell', () => {
     expect(document.activeElement).toBe(link)
   })
 
-  it('AC-403.1: main은 id="main"·tabIndex -1 — 링크가 가리키는 곳이 본문이다', () => {
+  it('AC-403.1·AC-17202.1: main은 id="main"·tabIndex -1 — 링크가 가리키는 곳이 본문이다', () => {
     shell()
     const main = screen.getByRole('main')
     expect(main.id).toBe('main')
     expect(main.getAttribute('tabindex')).toBe('-1')
     expect(document.getElementById('main')).toBe(main)
     expect(document.querySelectorAll('#main')).toHaveLength(1)
-    // 옮겨도 첫 줄이 붙는 묶음(띠 + 탭 줄 = 102px, 768px 미만 94px)에 가리지 않고, 본문 둘레에 초점 고리를 그리지 않는다
-    hasAll(main, 'scroll-mt-25.5 max-md:scroll-mt-23.5 focus:outline-none')
+    // 옮겨도 첫 줄이 붙는 묶음(띠 64 + 탭 줄 53 = 117px, 768px 미만 48 + 53 = 101px — ui-mockb AC-17202.1)에 가리지 않고, 본문 둘레에 초점 고리를 그리지 않는다
+    hasAll(main, 'scroll-mt-29.25 max-md:scroll-mt-25.25 focus:outline-none')
+    hasNone(main, 'scroll-mt-25.5 max-md:scroll-mt-23.5')
   })
 
   it('AC-403.1: 평소에는 sr-only, 키보드 초점이면 보인다 — 왼쪽 위 띠 위, 44px, surface, 1px line, rounded-float, shadow-float, body 600, 2px accent 초점 고리', () => {
@@ -1892,50 +2051,57 @@ describe('AppShell', () => {
     hasNone(nav(), 'sticky')
   })
 
-  it('AC-218.1·AC-17107.1: 띠는 아래 1px line·56px(폰 48px, 바탕은 묶음의 흐림 칸이라 바탕 class 없음), 안쪽 감싸개는 1280·가운데·좌우 24px(폰 16px), 오른쪽 시각·계정 단추 사이 16px', () => {
+  // 시안 B(ui-mockb AC-17202.1): 가로 선은 탭 줄 아래 하나뿐이라 띠 아래 선이 없다. 띠 64px(폰 48px), 시각 · 계정 단추 사이 20px
+  it('AC-218.1·AC-17107.1·AC-17202.1: 띠는 아래 선 없이 64px(폰 48px, 바탕은 묶음의 흐림 칸이라 바탕 class 없음), 안쪽 감싸개는 min(89%, 1540px) 가운데, 오른쪽 시각·계정 단추 사이 20px', () => {
     shell()
     const banner = screen.getByRole('banner')
-    hasAll(banner, 'border-b border-line')
-    hasNone(banner, 'bg-surface')
+    hasNone(banner, 'border-b border-line bg-surface')
+    expect(classesOf(banner).filter((c) => /(?:^|:)border/.test(c))).toEqual([])
     expect(banner.children).toHaveLength(1)
     const inner = banner.firstElementChild as HTMLElement
-    hasAll(inner, `mx-auto w-full ${wrapper} h-14 max-md:h-12 flex items-center justify-between`)
-    hasNone(inner, 'h-16 gap-5')
-    const end = within(banner).getByText(/\(KST\)$/).parentElement as HTMLElement
+    hasAll(inner, `${wrapper} h-16 max-md:h-12 flex items-center justify-between`)
+    hasNone(inner, `h-14 ${OLD_WRAPPER}`)
+    // 시각(그림 + <time>)을 감싼 칸의 부모가 오른쪽 묶음이다
+    const end = (within(banner).getByText(CLOCK_END).parentElement as HTMLElement).parentElement as HTMLElement
     expect(end.contains(within(banner).getByRole('button', { name: new RegExp(EMAIL) }))).toBe(true)
-    hasAll(end, 'flex items-center gap-4 shrink-0')
-    hasNone(end, 'gap-6')
+    hasAll(end, 'flex items-center gap-5 shrink-0')
+    hasNone(end, 'gap-4 gap-6')
   })
 
-  it('AC-218.1·AC-416.1: 1280 감싸개 셋 — 띠 안쪽·탭 줄(탭 띠 안 줄)·본문 안쪽이 같은 최대 폭(max-w-7xl)·좌우 24px(폰 16px)이고 가운데에 놓인다', () => {
+  // 시안 B(ui-mockb AC-17202.1): 같은 폭은 탭 띠 안 줄이 아니라 탭 줄 감싸개(nav 첫 자식)가 진다 — 띠가 넘치면 감싸개 안에서 탭 띠만 밀린다
+  it('AC-218.1·AC-416.1·AC-17202.1: 같은 폭 감싸개 셋 — 띠 안쪽·탭 줄 감싸개·본문 안쪽이 같은 min(89%, 1540px)이고 가운데에 놓인다', () => {
     shell()
     const headerInner = screen.getByRole('banner').firstElementChild as HTMLElement
     const tabRow = strip().firstElementChild as HTMLElement
     const mainInner = screen.getByRole('main').firstElementChild as HTMLElement
-    for (const el of [headerInner, mainInner]) hasAll(el, `mx-auto w-full ${wrapper}`)
-    // 탭 줄은 1024px 미만에서 옆으로 밀리므로(w-max) 가운데 놓기·1280 폭 맞춤은 1024px 이상에서만. 좌우 여백은 같다
-    hasAll(tabRow, 'px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl')
+    for (const el of [headerInner, line(), mainInner]) {
+      hasAll(el, wrapper)
+      hasNone(el, OLD_WRAPPER)
+    }
+    // 탭 줄은 옆으로 밀리는 줄(w-max)일 뿐 폭 · 여백 class를 따로 갖지 않는다
+    hasNone(tabRow, 'px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl')
   })
 
   // claim-memo-fit REQ-4801: 앱 안에 [data-wide-page](메모 칸 등 넓게 쓰는 화면)가 있으면 1024px 이상에서 1280 폭 제한을 푼다.
   // tab-steady AC-17001.1·AC-17001.3(사용자 "탭이왔다갔다해" → 시안 1안): 넓어지는 것은 본문 안쪽 하나뿐이고, 위쪽 띠 안쪽·탭 줄 감싸개·탭 줄은 늘 1280 가운데다
-  const WIDE = 'lg:group-has-[[data-wide-page]]/app:max-w-none'
+  // 시안 B(ui-mockb AC-17202.1): 넓힘은 본문 안쪽의 폭 제한(min(89%, 1540px))을 창 폭 · 좌우 24px로 푼다(w-full · px-6) — 옛 max-w-none 자리
+  const WIDE = 'lg:group-has-[[data-wide-page]]/app:w-full lg:group-has-[[data-wide-page]]/app:px-6'
 
-  it('AC-4801.2 · AC-17001.3: 뿌리에 이름 붙은 묶음 group/app이 있고, max-w-7xl 감싸개 넷(띠 안쪽·탭 줄 감싸개·탭 줄·본문 안쪽) 가운데 넓힘 class는 본문 안쪽에만 있다. 그 밖의 class는 그대로다', () => {
+  it('AC-4801.2 · AC-17001.3 · AC-17202.1: 뿌리에 이름 붙은 묶음 group/app이 있고, 같은 폭 감싸개 셋(띠 안쪽·탭 줄 감싸개·본문 안쪽) 가운데 넓힘 class는 본문 안쪽에만 있다. 그 밖의 class는 그대로다', () => {
     const { container } = shell()
     const root = container.firstElementChild as HTMLElement
     hasAll(root, 'group/app app-ui bg-canvas text-ink min-h-dvh')
     const headerInner = screen.getByRole('banner').firstElementChild as HTMLElement
     const tabRow = strip().firstElementChild as HTMLElement
     const mainInner = screen.getByRole('main').firstElementChild as HTMLElement
-    hasAll(headerInner, `mx-auto w-full ${wrapper} h-14 max-md:h-12`)
-    hasAll(mainInner, `${WIDE} mx-auto w-full ${wrapper} pt-6 pb-12`)
-    hasAll(line(), 'flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl')
-    hasAll(tabRow, 'px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl')
+    hasAll(headerInner, `${wrapper} h-16 max-md:h-12`)
+    hasAll(mainInner, `${WIDE} ${wrapper} pt-6 pb-12`)
+    hasAll(line(), `flex min-w-0 ${wrapper}`)
     for (const el of [headerInner, line(), tabRow]) hasNone(el, WIDE)
-    // 1280 폭 감싸개는 이 넷뿐이고, 넓힘 class는 본문 안쪽 하나에만 있다(넓은 화면에서도 탭 줄이 옮겨 다니지 않게)
-    const capped = Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).some((c) => /(?:^|:)max-w-7xl$/.test(c)))
-    expect(capped).toEqual([headerInner, line(), tabRow, mainInner])
+    // 같은 폭 감싸개는 이 셋뿐이고(옛 max-w-7xl은 어디에도 없다), 넓힘 class는 본문 안쪽 하나에만 있다(넓은 화면에서도 탭 줄이 옮겨 다니지 않게)
+    const capped = Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).includes('w-[min(89%,1540px)]'))
+    expect(capped).toEqual([headerInner, line(), mainInner])
+    expect(Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).some((c) => /(?:^|:)max-w-7xl$/.test(c)))).toEqual([])
     const widened = Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).some((c) => c.includes('group-has-[[data-wide-page]]')))
     expect(widened).toEqual([mainInner])
   })
@@ -1947,7 +2113,7 @@ describe('AppShell', () => {
     expect(classesOf(root).filter((c) => c === 'group' || c.startsWith('group/'))).toEqual(['group/app'])
   })
 
-  it('AC-218.1: 병원 이름은 subtitle 600(넘치면 말줄임), 로고 옆 12px(폰 8px)', () => {
+  it('AC-218.1·AC-17202.2: 병원 이름은 subtitle 600(넘치면 말줄임), 로고 옆 11px(폰 8px)', () => {
     shell()
     const banner = screen.getByRole('banner')
     const name = within(banner).getByText(HOSPITAL)
@@ -1955,7 +2121,8 @@ describe('AppShell', () => {
     hasNone(name, 'text-lead font-medium')
     const start = name.parentElement as HTMLElement
     expect(start.contains(banner.querySelector('svg'))).toBe(true)
-    hasAll(start, 'flex items-center gap-3 max-md:gap-2 min-w-0')
+    hasAll(start, 'flex items-center gap-2.75 max-md:gap-2 min-w-0')
+    hasNone(start, 'gap-3')
   })
 
   it('AC-008.3·AC-416.6: 계정 단추 이메일 칸은 768px 이상에서 최대 240px(md:max-w-60, 그보다 길 때만 말줄임), 병원 이름은 80px 아래로 줄지 않고 말줄임', () => {
@@ -1968,21 +2135,24 @@ describe('AppShell', () => {
     expect(within(banner).getByRole('button', { name: new RegExp(EMAIL) }).getAttribute('aria-label')?.startsWith(EMAIL)).toBe(true)
   })
 
-  it('AC-218.1: 본문(main) 안쪽 감싸개는 좌우 24px·위 24px·아래 48px(폰 좌우 16·위 16·아래 32)', () => {
+  // 시안 B(ui-mockb AC-17202.1): 좌우 여백은 min(89%, 1540px) 폭이 준다(옛 좌우 24px · 폰 16px class 없음)
+  it('AC-218.1·AC-17202.1: 본문(main) 안쪽 감싸개는 min(89%, 1540px) 가운데·위 24px·아래 48px(폰 위 16·아래 32)', () => {
     shell()
     const main = screen.getByRole('main')
     expect(main.children).toHaveLength(1)
     const inner = main.firstElementChild as HTMLElement
-    hasAll(inner, 'px-6 pt-6 pb-12 max-md:px-4 max-md:pt-4 max-md:pb-8')
+    hasAll(inner, `${wrapper} pt-6 pb-12 max-md:pt-4 max-md:pb-8`)
+    hasNone(inner, 'px-6 max-md:px-4')
     expect(within(inner).getByRole('heading', { level: 1 }).textContent).toBe('본문 제목')
     hasNone(main, 'px-6 pt-6 pb-7')
   })
 
-  it('AC-008.7·AC-218.1: 폰 — 띠 48px·좌우 16px, 로고·병원 이름(body 600)·계정 단추만 보이고 시각은 숨긴다', () => {
+  it('AC-008.7·AC-218.1·AC-17202.1: 폰 — 띠 48px(좌우 여백은 89% 폭), 로고·병원 이름(body 600)·계정 단추만 보이고 시각은 숨긴다', () => {
     shell()
     const banner = screen.getByRole('banner')
-    hasAll(banner.firstElementChild as HTMLElement, 'max-md:h-12 max-md:px-4')
-    hasAll(within(banner).getByText(/\(KST\)$/), 'max-md:hidden')
+    hasAll(banner.firstElementChild as HTMLElement, `max-md:h-12 ${wrapper}`)
+    hasNone(banner.firstElementChild as HTMLElement, 'max-md:px-4')
+    hasAll(within(banner).getByText(CLOCK_END).parentElement as HTMLElement, 'max-md:hidden')
     hasAll(within(banner).getByText(HOSPITAL), 'max-md:text-body font-semibold')
     hasNone(within(banner).getByText(HOSPITAL), 'max-md:hidden')
     hasNone(banner.querySelector('svg') as SVGElement, 'max-md:hidden')
@@ -2094,8 +2264,8 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
   // 관리자 판(AC-16904.2): AI 리포트 묶음 다음 · 자료실 앞에 입지 분석 · 컨설팅 묶음
   const AT = PANEL_PATHS.findIndex(([label]) => label === 'AI 리포트') + 1
   const ADMIN_MORE_PATHS = [...PANEL_PATHS.slice(0, AT), ['입지 분석', '/location'] as const, CONSULTING_PATH, ...PANEL_PATHS.slice(AT)]
-  const panelLinks = () => within(within(panel() as HTMLElement).getByRole('list')).getAllByRole('link')
-  const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
+  const panelLinks = () => moreLinks()
+  const panelHead = () => moreHead()
   const locationLink = () => (panel() as HTMLElement).querySelector<HTMLAnchorElement>('a[href="/location"]')
 
   // 진짜 next/link에 Next 길잡이(router)를 준다 → <Link>는 누르면 기본 이동을 막고 push로 이 창 안에서 옮긴다(새 문서 없음 → CSP 그대로).
@@ -2170,7 +2340,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     expect(within(panel() as HTMLElement).queryAllByText('준비 중')).toHaveLength(NOT_READY_FEATURES.length)
     const links = panelLinks()
     expect(links.map((a) => [a.firstElementChild?.textContent, a.getAttribute('href')])).toEqual(ADMIN_MORE_PATHS)
-    expect(within(within(panel() as HTMLElement).getByRole('list')).getAllByRole('listitem')).toHaveLength(ADMIN_MORE_PATHS.length)
+    expect(moreItems()).toHaveLength(ADMIN_MORE_PATHS.length)
     const location = links[AT] as HTMLElement
     expect(location).toBe(locationLink())
     expect(location.children).toHaveLength(2)
@@ -2180,7 +2350,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     hasAll(chip, ds.chip.neutral)
     // 칩은 링크 글자 안이다 → 링크 이름이 "입지 분석 관리자만"
     expect(within(panel() as HTMLElement).getByRole('link', { name: '입지 분석 관리자만' })).toBe(location)
-    hasAll(location, 'flex h-11 items-center no-underline text-ink font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
+    hasAll(location, 'flex min-h-11.5 items-center no-underline text-ink font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
     expect(location.hasAttribute('aria-current')).toBe(false)
     // 바로 다음 컨설팅에도 같은 칩이 있고(consulting AC-13201.1), 다른 칸에는 "관리자만" 칩이 없다
     const consulting = links[AT + 1] as HTMLElement
@@ -2275,7 +2445,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
       expect(moreButton().getAttribute('data-pending')).toBe('true')
       hasAll(moreButton(), CURRENT_LOOK)
       hasAll(within(strip()).getByRole('link', { name: '대시보드' }), IDLE_LOOK)
-      hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+      expect(loading()).toBe(true)
     } finally {
       document.removeEventListener('click', stop)
     }
@@ -2299,7 +2469,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
       })
       expect(document.querySelectorAll('[data-pending]')).toHaveLength(0)
       expect(moreButton().textContent).toBe('더보기 · 입지 분석')
-      hasAll(loadBar(), 'opacity-0')
+      expect(loading()).toBe(false)
     } finally {
       document.removeEventListener('click', stop)
     }
@@ -2375,9 +2545,10 @@ describe('자료실 탭 (library REQ-8108)', () => {
   const OWNER_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '자료실', '설정']
   const ADMIN_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '입지 분석', '컨설팅', '자료실', '설정'] // 컨설팅은 consulting AC-13201.1
   const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-  const panelList = () => within(panel() as HTMLElement).getByRole('list')
+  // 묶음 목록들을 담은 창 몸(머리 글자 · ul들, ui-mockb AC-17202.7) — 링크는 모두 그 안이다
+  const panelList = () => moreBody()
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
-  const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
+  const panelHead = () => moreHead()
   const libraryLink = () => (panel() as HTMLElement).querySelector<HTMLAnchorElement>('a[href="/library"]')
 
   it("AC-8108.1: LIBRARY_TAB = { label: '자료실', path: '/library', href: '/library', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU 밖이다(MENU 15개·MORE_MENU 여섯·DESK_MENU 셋 그대로)", () => {
@@ -2409,7 +2580,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
     expect(link.children).toHaveLength(1)
     expect(link.textContent).toBe('자료실')
     expect(within(panelList()).getByRole('link', { name: '자료실' })).toBe(link)
-    hasAll(link, 'flex h-11 items-center no-underline text-ink font-medium')
+    hasAll(link, 'flex min-h-11.5 items-center no-underline text-ink font-semibold')
     expect(link.hasAttribute('aria-current')).toBe(false)
   })
 
@@ -2455,7 +2626,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
       expect(moreButton().textContent).toBe('더보기 · 자료실')
       expect(moreButton().getAttribute('data-pending')).toBe('true')
       hasAll(moreButton(), CURRENT_LOOK)
-      hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+      expect(loading()).toBe(true)
     } finally {
       document.removeEventListener('click', stop)
     }
@@ -2504,9 +2675,10 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
   const OWNER_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '자료실', '설정']
   const ADMIN_MORE = ['직원', '재고', '주소록', '서식', 'AI 리포트', '입지 분석', '컨설팅', '자료실', '설정'] // 컨설팅은 consulting AC-13201.1
   const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-  const panelList = () => within(panel() as HTMLElement).getByRole('list')
+  // 묶음 목록들을 담은 창 몸(머리 글자 · ul들, ui-mockb AC-17202.7) — 링크는 모두 그 안이다
+  const panelList = () => moreBody()
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
-  const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
+  const panelHead = () => moreHead()
   // 탭 줄 정리(specs/tab-tidy AC-16902.1)부터 공지사항은 고시·공지와 함께 탭 띠의 '공지' 자리 하나로 간다 — 둘 다 보이면 /notices, 고시·공지를 숨기면 /announce
   const announceLink = () => tab('공지') as HTMLAnchorElement
 
@@ -2596,7 +2768,7 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
         hasAll(within(strip()).getByRole('link', { name: '대시보드' }), IDLE_LOOK)
         expect(moreButton().textContent).toBe('더보기')
         expect(moreButton().hasAttribute('data-pending')).toBe(false)
-        hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+        expect(loading()).toBe(true)
         cleanup()
       }
     } finally {
@@ -2614,10 +2786,11 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     expect(label!.getAttribute('data-label')).toBe('공지')
     expect(dot!.getAttribute('aria-hidden')).toBe('true')
     expect(dot!.textContent).toBe('2')
-    hasAll(dot!, 'rounded-control bg-accent text-surface')
+    // 숫자 모양은 시안 B .badge(alert 바탕 · 흰 글자 · rounded-input, ui-mockb AC-17202.5)
+    hasAll(dot!, 'rounded-input bg-alert text-on-action')
     expect(sr!.textContent).toBe('안 읽은 공지 2개')
     hasAll(sr!, 'sr-only')
-    expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(1)
+    expect(nav().querySelectorAll('.bg-alert.text-on-action')).toHaveLength(1)
     for (const other of STRIP.filter((l) => l !== '공지')) expect(tab(other).textContent, other).toBe(other)
     expect(moreButton().textContent).toBe('더보기')
     act(() => announceLive.set(['n1']))
@@ -2632,7 +2805,10 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
     expect([...src.matchAll(/<NoticeSumBadge\b/g)]).toHaveLength(1)
     expect(src).not.toMatch(/<AnnounceBadge\b/)
-    expect(src).toMatch(/\(isAdmin \? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS\)/)
+    // 묶음 고르기는 탭 띠 · [더보기] · 맨 위 띠가 같이 쓰는 tabSlots 한 곳이다(ui-mockb AC-17202.6) — TabBar는 그 셈을 쓴다
+    expect(src).toMatch(/import \{[^}]*\bstripGroups\b[^}]*\} from '\.\/tabSlots'/)
+    const slots = readFileSync(join(process.cwd(), 'src/components/shell/tabSlots.ts'), 'utf8')
+    expect(slots).toMatch(/\(isAdmin \? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS\)/)
     const sum = readFileSync(join(process.cwd(), 'src/components/shell/NoticeSumBadge.tsx'), 'utf8')
     expect(sum).toMatch(/import \{[^}]*\buseAnnounceUnread\b[^}]*\} from '\.\/AnnounceBadge'/)
     const more = readFileSync(join(process.cwd(), 'src/components/shell/MoreMenu.tsx'), 'utf8')
@@ -2754,7 +2930,7 @@ describe('컨설팅 탭 (consulting REQ-13201)', () => {
         hasAll(stripLink(), CURRENT_LOOK)
         expect(moreButton().textContent, from).toBe('더보기')
         expect(moreButton().hasAttribute('data-pending'), from).toBe(false)
-        hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+        expect(loading()).toBe(true)
         cleanup()
       }
     } finally {
