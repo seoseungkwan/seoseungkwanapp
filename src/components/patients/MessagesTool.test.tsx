@@ -221,6 +221,16 @@ describe('MessagesTool: 처음 열기 (AC-613.1)', () => {
   })
 })
 
+describe('MessagesTool: 내용 칸 모양 (ui-mockb AC-17210.2)', () => {
+  it('AC-17210.2: 내용 칸은 공용 입력 칸 모양에 세로 늘이기만 더하고, 깨진 class 글(max-md:max-md: · 겹친 py)이 없다', async () => {
+    await open()
+    const words = [...bodies()[0]!.classList]
+    expect(words.some((word) => word.startsWith('max-md:max-md:'))).toBe(false)
+    expect(words.filter((word) => /^py-/.test(word))).toEqual(['py-2'])
+    expect(words).toEqual(expect.arrayContaining(['w-full', 'rounded-input', 'border-line-strong', 'bg-field', 'text-body', 'resize-y']))
+  })
+})
+
 describe('MessagesTool: 날짜 칸 (AC-613.1)', () => {
   it('AC-613.1: 날짜 칸은 오른쪽 칸 폭을 다 쓴다(목업 .fld 안 .inp.dt: PC는 세로 flex가 늘리고 휴대폰은 100%). 폭을 정하는 감싸개가 없다', async () => {
     await open()

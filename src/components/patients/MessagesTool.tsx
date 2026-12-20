@@ -32,7 +32,8 @@ const ADD_KINDS: readonly (readonly [TemplateKind, string])[] = [
 ]
 
 // 입력란과 같은 모양인데 높이만 줄 수(rows)로 정한다(목업 textarea.inp)
-const TEXTAREA = `${ds.input.replace('h-11 ', '')} resize-y py-2`
+// 공용 입력 칸에서 휴대폰 높이(max-md:h-11)만 빼고 위아래 안쪽을 py-2로 바꾼 여러 줄 칸
+const TEXTAREA = `${ds.input.replace('max-md:h-11 ', '').replace('py-1.75', 'py-2')} resize-y`
 const AFTER_CARD = 'mt-3 flex flex-wrap items-center gap-x-3 gap-y-2'
 // 시안 B 나눔 단추(ui-mockb AC-17208.1): 홈(well) 안 알약 — ds.segment 그대로, 휴대폰은 칸이 같은 폭으로 줄을 채운다
 const SEG_GROUP = `${ds.segment.group} max-md:auto-cols-fr max-md:grid-flow-col`
