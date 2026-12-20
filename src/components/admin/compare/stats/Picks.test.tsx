@@ -433,12 +433,15 @@ describe('AC-12508.5 바로가기', () => {
 })
 
 describe('AC-12518.1 모양', () => {
-  it('AC-12518.1: 폰 전용 모양(화면 폭 접두사)이 없고, 바로가기는 머리줄 아래 102px에 붙는다', () => {
+  it('AC-12518.1·AC-17202.1: 폰 전용 모양(화면 폭 접두사)이 없고, 바로가기는 머리 묶음 아래 117px에 붙으며 본문 폭 밖으로 넓히지 않는다', () => {
     const source = readFileSync(join(process.cwd(), 'src/components/admin/compare/stats/Picks.tsx'), 'utf8')
     expect(source).not.toMatch(/(?:max-|min-)?(?:sm|md|lg|xl):|(?:max|min)-\[[^\]]*\]:/)
     expect(source).not.toMatch(/ds\.(?:button|segment|textButton|input)/) // 폰 모양이 든 공통 묶음
     draw()
     const toc = screen.getByRole('navigation', { name: '의원 비교 바로가기' }).className.split(' ')
-    expect(toc).toEqual(expect.arrayContaining(['sticky', 'top-25.5']))
+    expect(toc).toEqual(expect.arrayContaining(['sticky', 'top-29.25']))
+    expect(toc).not.toContain('top-25.5')
+    // 본문 안쪽 감싸개에 좌우 여백이 없다(ui-mockb INNER) → 옛 좌우 24px 넓힘(-mx-6 · px-6)이 없다
+    expect(toc.filter((t) => /^-?m[xlr]-|^p[xlr]-/.test(t))).toEqual([])
   })
 })

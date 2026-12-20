@@ -166,9 +166,11 @@ const CARD = `${ds.panel} px-6 pt-5.5 pb-5`
 
 /**
  * 환자 수 추이 카드(숫자가 있는 대시보드 왼쪽 칸, AC-17204.1): 구역 이름은 그대로 "기간별 흐름"이고, 제목 줄 오른쪽에 추이 조회 기간 묶음(빠른 단추 ds.segment ·
- * 달 넘기기 · 직접 날짜)과 "통계에서 보기"(/stats, 시안 .link) → [옛 기간 읽기 실패] → 환자 수 추이 그래프(쌓은 막대 그대로) + 그 아래 [표로 보기]
+ * 달 넘기기 · 직접 날짜)과 "통계에서 보기"(/stats, 시안 .link) → [옛 기간 읽기 실패] → 환자 수 추이 그래프(쌓은 막대 그대로) + 그 아래 [표로 보기].
+ * statsLink가 거짓이면(이 계정에게 통계 탭이 숨겨짐 — 관리자만 보는 탭, 부르는 쪽 BitDashboard가 useHiddenTabs로 정함) "통계에서 보기"는 없다 — 눌러도 TabGate가 대시보드로 되돌린다.
+ * 이 폴더는 앱 틀(shell)을 불러오지 않아(DashboardAnalysis.test 불러오기 울타리) 참거짓만 받는다
  */
-export function FlowTrendCard({ state }: { state: FlowState }) {
+export function FlowTrendCard({ state, statsLink = true }: { state: FlowState; statsLink?: boolean }) {
   const { flow, period, retry } = state
   const flowId = useId()
   return (
@@ -182,10 +184,12 @@ export function FlowTrendCard({ state }: { state: FlowState }) {
         </div>
         <div className="ml-auto flex flex-wrap items-start justify-end gap-x-4 gap-y-2">
           <FlowPeriod state={state} showPicker />
-          <Link href="/stats" prefetch={false} className={`${ds.link} no-underline`}>
-            통계에서 보기
-            <Icon name="arrow" size={15} />
-          </Link>
+          {statsLink && (
+            <Link href="/stats" prefetch={false} className={`${ds.link} no-underline`}>
+              통계에서 보기
+              <Icon name="arrow" size={15} />
+            </Link>
+          )}
         </div>
       </div>
       {period.kind === 'failed' && <PeriodReadFailed retrying={period.retrying} onRetry={retry} />}

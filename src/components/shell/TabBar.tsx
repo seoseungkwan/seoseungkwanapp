@@ -33,7 +33,7 @@ import {
   currentMenuLabel,
   type MenuPath,
 } from './menu'
-import { MoreMenu, ShellLink } from './MoreMenu'
+import { MoreMenu, ShellLink, opensNewDocument } from './MoreMenu'
 import { NoticeSumBadge } from './NoticeSumBadge'
 import { VIEW_SHIFT, barSlots, moreGroups, stripGroups } from './tabSlots'
 
@@ -56,7 +56,9 @@ import { VIEW_SHIFT, barSlots, moreGroups, stripGroups } from './tabSlots'
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3): 숨긴 탭은 탭 띠와 [더보기] 판에서 뺀다. 없거나 비면 지금 그대로다. 자료실·공지사항은 늘 보이는 탭이라 빼지 않는다
 // (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·내 일정·ERP 마감·MediAi·수입지출도 hidden으로 온다). 내 일정은 관리자만 보는 탭 목록 밖이라
 // 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠지고, MediAi·ERP 마감·수입지출은 목록에 들어 관리자만 보는 숨김으로도 빠진다 → 넷 다 NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/mediai AC-13007.2·AC-13007.4, specs/erp-tab AC-11409.3·AC-11409.4, specs/cashbook AC-13501.2·AC-13501.4)
-// 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보인다
+// 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보이고, 본문 나감(data-depart)은 하지 않는다
+// (떠나기를 취소하면 — 업무일지 저장 안 됨 물음(beforeunload) — 경로가 그대로이고 pageshow도 없어 나감 표시가 남으면 본문이 안 보이고 눌리지 않는다).
+// 뒤로 · 앞으로 가기(popstate)가 오면 누른 탭을 거둔다(그 이동은 버려진다 — 경로가 그대로여도 남지 않게)
 // 시안 B(ui-mockb REQ-17202 AC-17202.5 · AC-17202.6 · AC-17202.8 · AC-17202.9, 시안 docs/mockups/ui-glow/b nav · .nav-tab · #runner · #progress · changeView):
 // 탭 줄 52px(탭 · [더보기] h-13), 감싸개는 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데, 글자 15px(감싸개 한 곳의 인라인 글자 크기 — 15px 글자 토큰이 없다).
 // 탭 좌우 16px(시안 clamp(12px, 1.12vw, 20px)의 1440 값), 첫 탭은 왼쪽 0(글자가 로고 왼쪽 끝과 맞음), 칸 사이 5px, 칸막이 1px × 16px line · 좌우 6px.
@@ -307,8 +309,8 @@ export function TabBar({
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)
 
-  // 누른 탭(ui-90 AC-405.2): 누른 주소와 누를 때의 경로. 경로가 바뀌면(이동이 끝나면) 지운다
-  const [pending, setPending] = useState<{ href: string; from: string } | null>(null)
+  // 누른 탭(ui-90 AC-405.2): 누른 주소와 누를 때의 경로, 새 문서로 가는 누름인지(doc). 경로가 바뀌면(이동이 끝나면) 지운다
+  const [pending, setPending] = useState<{ href: string; from: string; doc: boolean } | null>(null)
   if (pending !== null && pending.from !== pathname) setPending(null)
   const pendingHref = pending?.href ?? null
   // 누른 주소의 탭 이름과, 지금 탭 모양으로 보일 이름(누른 탭이 있으면 그것, 없으면 지금 탭) — [더보기] 단추가 쓴다
@@ -317,9 +319,14 @@ export function TabBar({
   // 맨 위 띠 채움(AC-17202.6): 지금 탭 모양 칸 차례 + 1 / 칸 수. 칸이 없는 화면(/admin)은 0
   const shownOrder = bar.orderOf(shownLabel)
   const fill = shownOrder < 0 || bar.count === 0 ? 0 : (shownOrder + 1) / bar.count
-  // 본문 나감(AC-17202.8): 다른 탭을 눌렀으면 누른 칸이 앞이면 왼쪽(-90px), 뒤면 오른쪽(90px)으로 — 경로가 바뀌면(누른 탭이 지워지면) 거둔다
+  // 본문 나감(AC-17202.8): 다른 탭을 눌렀으면 누른 칸이 앞이면 왼쪽(-90px), 뒤면 오른쪽(90px)으로 — 경로가 바뀌면(누른 탭이 지워지면) 거둔다.
+  // 새 문서로 가는 누름(pending.doc)은 내보내지 않는다: 옛 화면은 새 문서가 올 때까지 그대로 보이고, 떠나기를 취소해도 본문이 남는다
   const departShift =
-    pendingLabel === null || pendingLabel === current ? null : bar.orderOf(pendingLabel) < bar.orderOf(current) ? `-${VIEW_SHIFT}` : VIEW_SHIFT
+    pending === null || pending.doc || pendingLabel === null || pendingLabel === current
+      ? null
+      : bar.orderOf(pendingLabel) < bar.orderOf(current)
+        ? `-${VIEW_SHIFT}`
+        : VIEW_SHIFT
 
   const press = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
     if (opensElsewhere(e)) return
@@ -329,17 +336,22 @@ export function TabBar({
       setPending(null)
       return
     }
-    setPending({ href, from: pathname })
+    setPending({ href, from: pathname, doc: opensNewDocument(pathname, href) })
   }
 
   // 새 문서로 떠난 뒤(입지 분석을 오가는 링크) 뒤로 가기로 이 화면이 그대로 돌아오면(뒤로 가기 캐시, pageshow persisted)
-  // 경로가 그대로라 누른 탭·불러오기 줄이 남는다 → 거둔다
+  // 경로가 그대로라 누른 탭·불러오기 줄이 남는다 → 거둔다. 누른 뒤 뒤로 · 앞으로 가기(popstate)가 와도 그 이동은 버려진다 → 거둔다(안전망)
   useEffect(() => {
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) setPending(null)
     }
+    const onPopState = () => setPending(null)
     window.addEventListener('pageshow', onPageShow)
-    return () => window.removeEventListener('pageshow', onPageShow)
+    window.addEventListener('popstate', onPopState)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('popstate', onPopState)
+    }
   }, [])
 
   // 지금 탭(누른 탭이 있으면 그 탭)이 밀려 안 보이면 보이게 옮기고(AC-008.7), 옮긴 띠에서 탭 밑줄을 새 자리로 보낸다(ui-glow AC-17107.3).

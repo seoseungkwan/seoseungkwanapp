@@ -35,8 +35,8 @@ const EMPTY = '아직 만든 묶음이 없어요.'
 const READING = '묶음을 읽는 중이에요'
 const SAVED = '저장했어요. 바뀐 묶음 숫자는 [이 기간 불러오기]를 다시 누르면 나와요.'
 const SAVE_FAILED = '처방별 추세 묶음을 저장하지 못했어요'
-// GroupBlock의 SCROLL_MARGIN과 같은 class(붙는 머리줄 · 탭 줄 아래로 가리지 않게)
-const SCROLL_MARGIN = 'scroll-mt-45 group-has-[[data-view-band]]/app:scroll-mt-56.25'
+// GroupBlock의 SCROLL_MARGIN과 같은 class(붙는 머리 묶음 117 · 작은 탭 줄 54 · 여백 24 = 195px 아래로 가리지 않게, 보는 중 띠가 있으면 + 45 = 240px — ui-mockb AC-17202.1)
+const SCROLL_MARGIN = 'scroll-mt-48.75 group-has-[[data-view-band]]/app:scroll-mt-60'
 
 const group = (name: string, codes: string[], sortOrder: number, id: string | null = `g${sortOrder}`): StatsRxGroup => ({ id, name, codes, sortOrder })
 const SHOCK = group('충격파', ['ESWT1', 'ESWT7'], 0)
@@ -348,7 +348,7 @@ describe('AC-10045.5 처음 그릴 때 초점(종이에서 옴)', () => {
     expect(nameFields()).toHaveLength(0)
   })
 
-  it('AC-10045.5: 제목은 GroupBlock과 같은 스크롤 여백 class이고 코드로 옮긴 초점이라 고리를 그리지 않는다', () => {
+  it('AC-10045.5·AC-17202.1: 제목은 GroupBlock과 같은 스크롤 여백 class이고 코드로 옮긴 초점이라 고리를 그리지 않는다', () => {
     drawCard()
     hasAll(heading(), `${SCROLL_MARGIN} focus:outline-none`)
     expect(heading().tabIndex).toBe(-1)

@@ -26,7 +26,8 @@ import { ADMIN_ONLY, inMore, moreGroups } from './tabSlots'
 // 셸 링크 하나(탭 띠·[더보기] 판이 같이 쓴다, specs/location AC-7901.1). /location만 자기 CSP(카카오 origin, next.config.ts)를 쓴다.
 // Next <Link>는 문서를 새로 받지 않고 옮겨 첫 문서의 CSP가 그대로 남는다 — 다른 탭에서 넘어가면 지도가 막히고, /location에서 떠나면 넓은 CSP가 남는다.
 // 그래서 /location으로 가는 링크와 /location(그 아래) 화면 안의 링크는 평범한 <a>다(브라우저가 새 문서를 받아 그 주소의 머리를 쓴다). 나머지는 지금처럼 <Link>
-const opensNewDocument = (from: string, href: string) => isUnder(href, LOCATION_TAB.path) || isUnder(from, LOCATION_TAB.path)
+// 탭 줄(TabBar)도 이 규칙으로 새 문서로 가는 누름을 가른다(그때는 본문을 내보내지 않는다)
+export const opensNewDocument = (from: string, href: string) => isUnder(href, LOCATION_TAB.path) || isUnder(from, LOCATION_TAB.path)
 
 export function ShellLink({
   from,

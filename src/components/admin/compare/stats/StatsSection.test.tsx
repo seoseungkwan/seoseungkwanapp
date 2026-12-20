@@ -160,7 +160,8 @@ it('AC-17209.1 의원 비교 표는 화면에 보이는 머리 칸을 칠하고 
   expect(order()).toEqual(PLAIN)
   const headers = section().querySelectorAll('table[aria-hidden="true"] thead th')
   expect(headers).toHaveLength(2 + FOUR.length)
-  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  // 칠한 머리 모양은 그대로이고, 줄바꿈만 칸마다 다르다(안내 글 · 의원 이름 칸은 줄을 바꾼다 — StatsTable.test AC-17209.1)
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left' && c !== 'whitespace-nowrap')
   for (const th of headers) expect([...th.classList]).toEqual(expect.arrayContaining(header))
 })
 

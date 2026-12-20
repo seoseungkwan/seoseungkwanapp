@@ -71,13 +71,13 @@ describe('AC-4002.6: 목차 자리(SectionAnchor)', () => {
     expect(tokens[2]).toMatch(/^group-has-\[\[data-view-band\]\]\/app:scroll-mt-/)
   })
 
-  it('AC-4002.6·AC-4411.2: 카드는 바로가기 띠 아래 9px에 선다 — 머리줄 102 + 띠 53(위아래 8 + 링크 36 + 선 1) + 9 = 164px, 휴대폰 94 + 57(6 + 44 + 6 + 1) + 9 = 160px(시안 .s-card scroll-margin 164)', () => {
-    expect(tocTokens().slice(0, 2)).toEqual(['scroll-mt-41', 'max-md:scroll-mt-40'])
+  it('AC-4002.6·AC-4411.2·AC-17202.1: 카드는 바로가기 띠 아래 9px에 선다 — 머리 묶음 117 + 띠 53(위아래 8 + 링크 36 + 선 1) + 9 = 179px, 휴대폰 101 + 57(6 + 44 + 6 + 1) + 9 = 167px(시안 .s-card scroll-margin 164는 옛 머리 102 기준)', () => {
+    expect(tocTokens().slice(0, 2)).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-41.75'])
   })
 
-  it('AC-8008.1: 보는 중 띠(45px)가 있으면 바로가기 띠가 147px에 붙는 만큼(StatsToc top-36.75) 카드도 45px 더 내려 164 + 45 = 209px에 선다', () => {
-    expect(tocTokens()[2]).toBe('group-has-[[data-view-band]]/app:scroll-mt-52.25')
-    expect(52.25 * 4).toBe(41 * 4 + 45)
+  it('AC-8008.1·AC-17202.1: 보는 중 띠(45px)가 있으면 바로가기 띠가 162px에 붙는 만큼(UNDER_HEADER top-40.5) 카드도 45px 더 내려 179 + 45 = 224px에 선다', () => {
+    expect(tocTokens()[2]).toBe('group-has-[[data-view-band]]/app:scroll-mt-56')
+    expect(56 * 4).toBe(44.75 * 4 + 45)
   })
 
   it('AC-4002.6: id는 안쪽 Section에 넘기지 않는다(겹친 id 없음). 감싸지 않은 Section에는 id·scroll-margin이 없다', () => {
@@ -287,7 +287,7 @@ describe('AC-4411.3: 큰 카드 StatsCard', () => {
     expect(classesOf(h2)).toContain('focus:outline-none')
   })
 
-  it('AC-9102.4: 카드(id 있음)는 탭 줄에 가리지 않는 scroll-margin(지금 TOC_SCROLL 값 그대로)을 가진다 — 탭 줄 높이가 띠와 같다(위아래 8 + 탭 36 + 선 1 = 53px → 102 + 53 + 9 = 164px)', () => {
+  it('AC-9102.4·AC-17202.1: 카드(id 있음)는 탭 줄에 가리지 않는 scroll-margin(지금 TOC_SCROLL 값 그대로)을 가진다 — 탭 줄 높이가 띠와 같다(위아래 8 + 탭 36 + 선 1 = 53px → 117 + 53 + 9 = 179px)', () => {
     render(
       <StatsCard id="stats-doctors" title="가짜 카드">
         <p>카드 내용</p>
@@ -295,8 +295,8 @@ describe('AC-4411.3: 큰 카드 StatsCard', () => {
     )
     const section = document.getElementById('stats-doctors')!
     expect(classesOf(section)).toEqual(expect.arrayContaining(tocTokens()))
-    expect(tocTokens()).toEqual(['scroll-mt-41', 'max-md:scroll-mt-40', 'group-has-[[data-view-band]]/app:scroll-mt-52.25'])
-    expect(41 * 4).toBe(102 + (8 + 36 + 8 + 1) + 9)
+    expect(tocTokens()).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-41.75', 'group-has-[[data-view-band]]/app:scroll-mt-56'])
+    expect(44.75 * 4).toBe(117 + (8 + 36 + 8 + 1) + 9)
   })
 
   it('AC-4411.3: 카드는 네 변 테두리 상자가 아니다 — 안에 테두리 칸이 있어도 상자 안 상자가 없다', () => {

@@ -344,6 +344,7 @@ export function BitDashboard({
         dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay ? null : day)} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
+        statsLink={!hiddenTabs.includes('/stats')}
       />
     ) : (
       <DashboardAnalysis today={today} day={selected} source={source} {...look} />

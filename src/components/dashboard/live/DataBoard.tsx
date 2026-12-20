@@ -37,9 +37,11 @@ export type DataBoardProps = {
   rules?: ReactNode
   /** 오른쪽 칸 무상 수리 카드(WarrantyNotice look="card") */
   notice?: ReactNode
+  /** 환자 수 추이 카드의 "통계에서 보기"를 그리나(통계 탭이 숨겨진 계정이면 거짓, ui-mockb AC-17204.1). 없으면 그린다 */
+  statsLink?: boolean
 }
 
-export function DataBoard({ today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice }: DataBoardProps) {
+export function DataBoard({ today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice, statsLink }: DataBoardProps) {
   const flow = useFlow(today, source)
   return (
     <>
@@ -62,7 +64,7 @@ export function DataBoard({ today, selected, days, source, honorific, uis, ptKey
           <div {...riseAt(RISE.report)}>
             <ReportBlock key={selected} today={today} days={days} selected={selected} uis={uis} />
           </div>
-          <FlowTrendCard state={flow} />
+          <FlowTrendCard state={flow} statsLink={statsLink} />
         </div>
         <div data-part="side" className="flex min-w-0 flex-1 flex-col gap-4.25 empty:hidden">
           {/* 재고 칸(inventory AC-7512.4): 날짜와 상관없이 그대로다(다시 읽지 않는다). 알림이 없으면 그리지 않는다 */}

@@ -74,7 +74,8 @@ function Ready({ input, today, baseline }: { input: ClinicInput; today: string; 
         <div className="col-span-2 min-w-0">
           <LeverList levers={levers} onSet={set} onClear={() => setLevers({})} />
         </div>
-        <div className="sticky top-31.5 col-span-3 flex min-w-0 flex-col gap-4">
+        {/* 결과 칸은 앱 머리 묶음(117px, shell/headerSize) 아래 24px = 141px에 붙는다 */}
+        <div className="sticky top-35.25 col-span-3 flex min-w-0 flex-col gap-4">
           <ResultCard result={result} cases={cases} onCases={setCases} levers={levers} />
           <SavedCard clinicId={input.clinic.id} state={{ levers, cases, typed }} baseline={baseline} onOpen={open} />
         </div>

@@ -94,11 +94,14 @@ describe('AC-10002.1 탭 줄', () => {
     expect(within(bar).getByRole('tab', { name: '보고 3' }).getAttribute('aria-selected')).toBe('false')
   })
 
-  it('AC-10002.1: 화면을 내려도 위에 붙어 있고(sticky) 오른쪽에 기간 글이 있다', () => {
+  it('AC-10002.1·AC-17202.1: 화면을 내려도 머리 묶음(117px, 보는 중 띠가 있으면 162px) 바로 아래 붙어 있고(sticky) 오른쪽에 기간 글이 있다', () => {
     draw()
     const bar = screen.getByRole('tablist', { name: '통계 탭' })
     const strip = bar.parentElement!
-    expect(tokens(strip)).toEqual(expect.arrayContaining(['sticky', 'top-25.5']))
+    expect(tokens(strip)).toEqual(expect.arrayContaining(['sticky', 'top-29.25', 'group-has-[[data-view-band]]/app:top-40.5']))
+    expect(tokens(strip)).not.toContain('top-25.5')
+    // 본문 안쪽 감싸개에 좌우 여백이 없으므로(시안 .wrap · .subtabs) 띠를 그 밖으로 넓히지 않는다 — 넓히면 양쪽 24px이 본문 폭 밖으로 나간다
+    expect(tokens(strip).filter((t) => /^-?m[xlr]-|^p[xlr]-/.test(t))).toEqual([])
     // 기간 이름만 굵게(시안 .plabel b) — 글 전체는 한 칸 안에 있다
     const label = within(strip).getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '최근 30일 · 11/5–12/4 · 지난 30일과 비교')
     expect(label.parentElement).toBe(strip)

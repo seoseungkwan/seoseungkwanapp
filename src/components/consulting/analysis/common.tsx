@@ -23,9 +23,9 @@ export const fullWon = (won: number) => `${Math.trunc(won).toLocaleString('ko-KR
 /** 카드 안 글 목록. 앱 초기화가 안쪽 여백을 0으로 하므로 점이 들어갈 자리를 준다 */
 export const LIST = 'grid list-disc gap-1 pl-5'
 
-/** 바로가기가 멈추는 자리(위에 붙은 탭 띠만큼 띄움) */
+/** 바로가기가 멈추는 자리(위에 붙은 앱 머리 묶음 117px(shell/headerSize) + 26px = 143px만큼 띄움) */
 export const Anchor = ({ id, children }: { id: string; children: ReactNode }) => (
-  <div id={id} className="min-w-0 scroll-mt-32">
+  <div id={id} className="min-w-0 scroll-mt-35.75">
     {children}
   </div>
 )
