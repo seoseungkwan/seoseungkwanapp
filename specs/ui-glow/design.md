@@ -92,7 +92,7 @@
 ### 2. 밝은 울타리 목록(`src/components/ui/paperRoots.ts`, TASK-2)
 - `PAPER_ROOTS: readonly { file: string; root: string }[]` — 저장소 기준 파일 경로와 그 파일 안 뿌리 JSX(태그 이름 + `aria-label` 또는 감싸는 부품 이름). 그 요소에 `data-paper=""`를 단다
 - `PAPER_PARTS: readonly string[]` — 스스로는 `data-paper`가 없지만 늘 울타리 안에서만 그려지는 파일(시험이 import 관계로 확인: 이 파일을 부르는 파일이 모두 `PAPER_ROOTS`나 `PAPER_PARTS`에 있다). 뒤집힘 훑기(Phase 3 · 4)는 이 목록을 `classTextsOf`의 `skipFiles`로 넘겨 이 파일들과 `data-paper` 요소 아래 JSX만 건너뛴다. `darkRules.ts`(TASK-1)는 이 파일을 import하지 않는다(Phase 1 두 TASK가 서로 기대지 않게)
-- 울타리 뿌리가 상자를 새로 만드는 곳은 `contents`를 쓰지 않는다 — 상자 밖 글이 어두운 바탕 위 짙은 글자가 되기 때문. 새 감싸개는 `flex flex-col gap-3 rounded-card p-4`(울타리 흰 바탕은 `@layer base`가 칠함)
+- 울타리 뿌리가 상자를 새로 만드는 곳은 `contents`를 쓰지 않는다 — 상자 밖 글이 어두운 바탕 위 짙은 글자가 되기 때문. 새 감싸개는 `flex flex-col gap-3 rounded-card p-4`(울타리 흰 바탕은 `@layer base`가 칠함). 업무일지만 `p-4` 없이 `flex flex-col gap-3 rounded-card` — 양식 종이(`sheet.module.css` `.paper`)가 스스로 24px 흰 여백을 두고 바깥 폭 737px(옛 AC-010.1) · 인쇄 폭을 그대로 써야 해서다(예전 판 대조에서 찾음, TASK-15)
 
 | 파일 | 뿌리 | 무엇 |
 |---|---|---|

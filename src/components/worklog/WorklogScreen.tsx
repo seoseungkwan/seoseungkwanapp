@@ -259,7 +259,7 @@ export function WorklogScreen({ initialToday }: { initialToday: string }) {
         memoFont={viewOnly ? null : { pt: memoFontPt, disabled: readOnly, overflow: memoOverflow, onStep: onMemoFont }}
       />
       <BitNotice status={bit.status} lastReadAt={bitHere ? bit.lastReadAt : null} onReload={bit.reload} />
-      <div data-paper="" className="flex flex-col gap-3 rounded-card p-4">
+      <div data-paper="" className="flex flex-col gap-3 rounded-card">
         <div ref={sheetArea} onBlur={onSheetBlur}>
           <WorklogSheet
             ymd={ymd}

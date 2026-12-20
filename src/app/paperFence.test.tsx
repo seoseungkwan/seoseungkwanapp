@@ -273,6 +273,14 @@ function bundle(container: HTMLElement, ...inside: Element[]) {
   expect(root.classList.contains('contents')).toBe(false)
 }
 
+// 업무일지 묶음만 안쪽 여백이 없다: 양식 종이가 스스로 24px 흰 여백을 두고 737px 폭 · 인쇄 폭을 그대로 쓴다(design.md §2, TASK-15)
+function sheetBundle(container: HTMLElement, ...inside: Element[]) {
+  const root = paper(container, ...inside)
+  expect([...root.classList]).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-3', 'rounded-card']))
+  expect([...root.classList].filter((name) => /^(?:p|px|py|pl|pr|pt|pb)-/.test(name))).toEqual([])
+  expect(root.classList.contains('contents')).toBe(false)
+}
+
 function outside(...elements: Element[]) {
   for (const element of elements) expect(element.closest('[data-paper]')).toBeNull()
 }
@@ -286,7 +294,7 @@ it('AC-17102.5 업무일지 양식·비트 칸 설명·시재만 묶고 날짜�
   const { container } = render(<WorklogScreen initialToday={today} />)
   const legend = await screen.findByText('표시한 칸은 비트에서 불러온 숫자예요')
   outside(screen.getByLabelText('날짜 고르기'), screen.getByText('비트 PC가 연결되지 않아 직접 적어요'))
-  bundle(
+  sheetBundle(
     container,
     screen.getByRole('table', { name: '업무일지' }),
     legend,

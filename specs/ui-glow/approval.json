@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "ui-glow",
-  "approved_at": "2026-12-20T08:22:01Z",
+  "approved_at": "2026-12-20T09:10:39Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "31a1daa5f88bd9f977b5f6149507c98c02e4bc4d9b8c4cc73e46d8104562f766",
+  "spec_sha256": "81fe719df8b9509ed956e013923bbfc4d87de07ba6aa57f65ad376c2be6998a1",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

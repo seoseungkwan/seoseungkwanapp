@@ -547,9 +547,9 @@ describe('AC-204.3: 입력 모양 — input·readonly·label·labelHint·help·f
     expect(baseTokens(dsAt('field')).filter((t) => t.startsWith('gap-'))).toHaveLength(1)
   })
 
-  it('AC-204.3: ds.checkbox는 16px·rounded-control·1px line-strong → 체크하면 accent 바탕 + 흰 체크(checkboxMark)', () => {
+  it('AC-204.3·AC-17119.1: ds.checkbox는 16px·네모(rounded-none — ui-glow의 7px rounded-control이면 동그라미처럼 보인다)·1px line-strong → 체크하면 accent 바탕 + 흰 체크(checkboxMark)', () => {
     const value = dsAt('checkbox')
-    expect(has(value, 'peer', 'size-4', 'appearance-none', 'rounded-control', 'border', 'border-line-strong', 'bg-surface')).toBe(true)
+    expect(has(value, 'peer', 'size-4', 'appearance-none', 'rounded-none', 'border', 'border-line-strong', 'bg-surface')).toBe(true)
     expect(has(value, 'checked:bg-accent', 'checked:border-accent')).toBe(true)
     for (const token of tokens(value).filter((t) => t.includes('accent'))) {
       const { variants } = parseClass(token)

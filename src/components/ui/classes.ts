@@ -92,9 +92,9 @@ export const ds = {
   help: 'text-caption text-muted',
   fieldError: 'text-caption font-medium text-negative',
 
-  // 체크 상자: 16px·4px·1px line-strong → 체크하면 accent 바탕 + 흰 체크(checkboxMark).
+  // 체크 상자: 16px·네모(rounded-none — 7px 모서리면 16px 칸이 동그라미처럼 보인다, ui-glow TASK-15)·1px line-strong → 체크하면 accent 바탕 + 흰 체크(checkboxMark).
   // <span class={checkboxWrap}><input class={checkbox} /><svg class={checkboxMark} /></span> — 체크 그림은 input 바로 뒤(peer)
-  checkbox: `peer size-4 shrink-0 cursor-pointer appearance-none rounded-control border border-line-strong bg-surface checked:border-accent checked:bg-accent aria-invalid:border-negative ${focusRing} ${disabled}`,
+  checkbox: `peer size-4 shrink-0 cursor-pointer appearance-none rounded-none border border-line-strong bg-surface checked:border-accent checked:bg-accent aria-invalid:border-negative ${focusRing} ${disabled}`,
   checkboxWrap: 'relative inline-flex size-4 shrink-0',
   checkboxMark: 'pointer-events-none absolute inset-0 hidden size-4 text-surface peer-checked:block',
 

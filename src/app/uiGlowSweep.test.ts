@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { classTextsOf, darkBreaks } from '@/components/ui/darkRules'
 import { PAPER_PARTS } from '@/components/ui/paperRoots'
 
@@ -124,5 +125,22 @@ describe('AC-17102.4 · AC-17118.4: 장부 위 작은 판은 울타리 안 부�
     for (const file of ['src/components/sunap/rows/Pop.tsx', 'src/components/sunap/rows/RsvPicker.tsx', 'src/components/sunap/rows/SortMenu.tsx']) {
       expect(PAPER_PARTS, file).toContain(file)
     }
+  })
+})
+
+// 예전 판(771b2597)과 1440 사진을 견줘 찾은 두 곳(사용자 지시: 전에 있던 것은 다 있어야 한다)
+describe('AC-17102.5 · AC-17119.1: 예전 판 대조에서 찾은 모양 두 곳', () => {
+  it('AC-17102.5: 업무일지 종이 칸은 장부 폭(바깥 max-w-184.25) 그대로 — 울타리 감싸개에 좌우 안쪽 여백이 없어 오른쪽이 잘리지 않는다', () => {
+    const source = read('src/components/worklog/WorklogScreen.tsx')
+    expect(source).toContain('max-w-184.25')
+    const wrap = source.match(/<div data-paper="" className="([^"]*)"/)
+    expect(wrap, '업무일지 울타리 감싸개').not.toBeNull()
+    expect(wrap![1].split(' ').filter((word) => /^(?:p|px|pl|pr|ps|pe)-/.test(word))).toEqual([])
+  })
+
+  it('AC-17119.1: 체크 상자는 네모(rounded-none) — 7px 모서리(rounded-control)면 16px 칸이 동그라미처럼 보여 하나만 고르는 단추로 헷갈린다', () => {
+    const words = ds.checkbox.split(' ')
+    expect(words).toContain('rounded-none')
+    expect(words).not.toContain('rounded-control')
   })
 })
