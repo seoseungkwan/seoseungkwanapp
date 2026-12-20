@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useReadOnly } from '@/components/shell/viewing'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import {
   CATEGORY_LABEL,
   categoryCounts,
@@ -110,18 +111,24 @@ export function LibraryScreen({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h1 className="text-title font-semibold text-ink">자료실</h1>
-          {load.status === 'ready' && count > 0 && <span className="text-small whitespace-nowrap text-muted">{`파일 ${count}개`}</span>}
-        </div>
-        {canEdit && load.status === 'ready' && (
-          <button type="button" onClick={openUpload} className={look.primary}>
-            <Icon name="upload" />
-            파일 올리기
-          </button>
-        )}
-      </div>
+      <PageHeadline
+        eyebrow="자료실"
+        aside={
+          load.status === 'ready' && (count > 0 || canEdit) ? (
+            <>
+              {count > 0 && <span className="text-small whitespace-nowrap text-muted">{`파일 ${count}개`}</span>}
+              {canEdit && (
+                <button type="button" onClick={openUpload} className={look.primary}>
+                  <Icon name="upload" />
+                  파일 올리기
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        자료실
+      </PageHeadline>
       <p className="mt-1 text-ink-2">의원 PC에 깔 파일과 설명서를 여기서 받아요.</p>
 
       {load.status === 'failed' && (

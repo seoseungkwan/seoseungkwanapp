@@ -159,7 +159,7 @@ export function WriteDialog({ item, onSaved, onClose, onStopped }: WriteDialogPr
   return (
     <>
       {/* 바깥 누름으로 닫지 않는다(적은 글이 사라지지 않게) */}
-      <div data-scrim aria-hidden="true" className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="dialog"
         aria-modal="true"

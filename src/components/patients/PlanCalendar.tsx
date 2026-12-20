@@ -1,4 +1,5 @@
 import { formatCount } from '@/components/charts/format'
+import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { PlanCounts } from '@/types/patients'
 import { calendarWeeks, countOf, isClosed, longName, markOf, monthTitle, restOf, stillMissed, within, type PlanPick, type PlanSide } from './planCount'
@@ -80,7 +81,7 @@ function DayCell({ day, pick, today, months, onDay }: Omit<Props, 'onTurn'> & { 
     <span className="flex h-4.5 items-center gap-1 text-caption text-muted">
       {day === today ? (
         <>
-          <b className="inline-grid h-4.5 min-w-4.5 place-items-center rounded-float bg-ink font-semibold text-surface">{number}</b>오늘
+          <b className={`inline-grid h-4.5 min-w-4.5 place-items-center rounded-float font-semibold ${ds.tone.badge}`}>{number}</b>오늘
         </>
       ) : (
         number

@@ -9,6 +9,7 @@ import { helperGate } from '@/components/erp/gate'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
 import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { BridgeState } from '@/types/bridge'
 import { CountsOnly } from './CountsOnly'
@@ -197,7 +198,7 @@ export function PatientsEntry({ tool: asked, kakao = KAKAO_FIRST }: { tool: Pati
   if (tool === 'messages' && !messagesOpened) setMessagesOpened(true)
   return (
     <div>
-      <h1 className="text-title font-semibold text-ink">환자</h1>
+      <PageHeadline eyebrow="환자">환자</PageHeadline>
       <div className="mt-3">
         <ToolRow label="환자 도구" items={items} current={tool} />
       </div>

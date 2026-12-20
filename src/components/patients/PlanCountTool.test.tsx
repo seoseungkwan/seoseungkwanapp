@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { diffDays, eachDay, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { ds } from '@/components/ui/classes'
 import type { DayExpect, PlanCounts } from '@/types/patients'
 import { PLAN_HEAD, PlanCountTool } from './PlanCountTool'
 import type { NamesLink } from './PlanPeople'
@@ -269,6 +270,17 @@ describe('AC-14907.4 숫자 · 글 · 달력 · 견주기', () => {
     expect(cells.find((one) => one.textContent === '25성탄절')?.querySelector('button')).toBeNull()
     expect(cells.find((one) => one.textContent === '1새해')).toBeTruthy()
     expect(cells.find((one) => one.textContent === '20')?.querySelector('button')).toBeNull()
+  })
+
+  it('AC-17118.4: 달력의 오늘 날짜 표지는 글자 표지 모양(ds.tone.badge)이고 숫자 · "오늘" 글은 그대로다', () => {
+    setup()
+    const today = cell(/^12월 14일 \(월\)/)
+    expect(today.textContent).toBe('14오늘32239')
+    const badge = within(today).getByText('14')
+    expect(badge.tagName).toBe('B')
+    expect([...badge.classList]).toEqual(expect.arrayContaining(ds.tone.badge.split(' ')))
+    expect([...badge.classList]).not.toContain('bg-ink')
+    expect([...badge.classList]).not.toContain('text-surface')
   })
 
   it('AC-14907.4: 쉬는 날인데 예정이 있으면 달력에도 수가 보이고 누를 수 있다', () => {

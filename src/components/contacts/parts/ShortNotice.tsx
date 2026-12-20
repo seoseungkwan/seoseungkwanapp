@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { ds } from '@/components/ui/classes'
 
 // 짧은 알림(spec contacts '화면 글자' 알림 — 저장했어요. · 담당자를 지웠어요. · {이름}을(를) 지웠어요. · 주소록-양식.xlsx를 받았어요., 시안 .toast).
 // 아래 가운데에 잠깐(3.2초, 시안 값) 떴다 사라진다. 새 알림은 앞 알림을 바꾸고 시간을 새로 센다. 엑셀 넣은 뒤 초록 줄은 이것이 아니다(TASK-5 ImportDoneNotice)
@@ -28,7 +29,7 @@ export function ShortNotice({ notice }: { notice: Notice | null }) {
       key={notice.n}
       role="status"
       aria-live="polite"
-      className="fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-float bg-ink px-4 py-2.5 text-small text-surface shadow-float"
+      className={`fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-float px-4 py-2.5 text-small ${ds.tone.toast}`}
     >
       {notice.text}
     </div>

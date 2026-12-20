@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import {
   CATEGORY_LABEL,
   DESCRIPTION_MAX,
@@ -127,7 +128,7 @@ export function UploadDialog({ files, onDone, onClose, onStopped }: UploadDialog
 
   return (
     <>
-      <div data-scrim aria-hidden="true" onClick={uploading ? undefined : onClose} className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" onClick={uploading ? undefined : onClose} className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="dialog"
         aria-modal="true"

@@ -323,7 +323,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
   }
 
   return (
-    <div onClick={closeOnBackdrop} className="fixed inset-0 z-40 flex items-center justify-center bg-ink/20 px-4 py-6">
+    <div onClick={closeOnBackdrop} className={`fixed inset-0 z-40 flex items-center justify-center ${ds.tone.scrimSoft} px-4 py-6`}>
       <div
         ref={dialogRef}
         role="dialog"

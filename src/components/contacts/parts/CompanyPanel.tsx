@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import { CONTACT_CATEGORIES } from '@/lib/contacts/categories'
 import { cleanText, CONTACT_LIMITS, FIELD_LABELS } from '@/lib/contacts/fields'
 import type { Company, CompanyFields, ContactCategory } from '@/types/contacts'
@@ -146,7 +147,7 @@ export function CompanyPanel({ mode, company, category, companies, onSave, onClo
 
   return (
     <>
-      <div data-scrim aria-hidden="true" onClick={onClose} className="fixed inset-0 z-40 bg-ink/18" />
+      <div data-scrim aria-hidden="true" onClick={onClose} className={`fixed inset-0 z-40 ${ds.tone.scrimSoft}`} />
       <aside
         role="dialog"
         aria-modal="true"

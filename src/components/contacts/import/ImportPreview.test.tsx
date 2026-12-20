@@ -124,6 +124,20 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('AC-17117.1 ImportPreview 머리말', () => {
+  it('AC-17117.1: h1 "엑셀 미리 보기"는 PageHeadline(page)이고 그 위 eyebrow는 탭 이름 "주소록", [그만두기] · [넣기]는 오른쪽 그대로', () => {
+    draw()
+    const h1 = screen.getByRole('heading', { level: 1, name: '엑셀 미리 보기' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    const eyebrow = within(head).getByText('주소록', { selector: 'p' })
+    expect([...eyebrow.classList]).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-accent']))
+    expect(eyebrow.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['그만두기', '넣기'])
+  })
+})
+
 describe('AC-6506.3 ImportPreview — 화면 글자 그대로', () => {
   it('AC-6506.3: h1·파일 줄·숫자 칸·규칙 글', () => {
     draw()

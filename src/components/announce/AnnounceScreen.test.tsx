@@ -364,6 +364,21 @@ describe('AC-2755.4: 글 읽기 — 날짜 줄 · 내용 · 붙은 파일', () =
   })
 })
 
+describe('AC-17117.1: 공지사항 머리말', () => {
+  it('AC-17117.1: h1 "공지사항"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 글 {n}개 · [새 공지]는 머리말 오른쪽, 안내 글은 그 바로 아래 그대로', async () => {
+    show(true)
+    await table()
+    const h1 = screen.getByRole('heading', { level: 1, name: '공지사항' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+    expect(head.contains(screen.getByText(/^글 \d+개/))).toBe(true)
+    expect(head.contains(screen.getByRole('button', { name: '새 공지' }))).toBe(true)
+    expect(head.nextElementSibling).toBe(screen.getByText(LEAD))
+  })
+})
+
 describe('AC-2755.5: 읽는 중 · 못 읽음 · 빈 목록', () => {
   it('AC-2755.5: 읽는 동안은 h1·안내 글만 있다(글 수·표·[새 공지] 없음)', () => {
     vi.mocked(listAnnouncements).mockReturnValue(new Promise(() => {}))

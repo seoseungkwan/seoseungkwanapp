@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { ds } from '@/components/ui/classes'
 import { particle } from '@/lib/contacts/korean'
 import { keepTabInside, useReturnFocus } from './formBits'
 import { look } from './look'
@@ -83,7 +84,7 @@ export function DeleteDialog({ target, onCancel, onConfirm, onDone }: DeleteDial
 
   return (
     <>
-      <div data-scrim aria-hidden="true" onClick={onCancel} className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" onClick={onCancel} className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="alertdialog"
         aria-modal="true"

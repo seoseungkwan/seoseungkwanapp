@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, typ
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { monthText, SOURCES, sourceName } from '@/lib/notices/view'
 import { fillProgress, listNotices, NOTICES_CHANGED, setStar, sourceStates } from '@/lib/storage/notices'
 import type { FillProgress, NoticeFilter, NoticeSource, NoticeView, SourceView } from '@/types/notices'
@@ -167,7 +168,7 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
   return (
     <div>
       <div>
-        <h1 className="text-heading-m font-semibold text-ink">고시·공지</h1>
+        <PageHeadline eyebrow="고시·공지">고시·공지</PageHeadline>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
       <NoticeSwitch />
@@ -175,7 +176,7 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
         <Link
           href="/notices"
           aria-current="page"
-          className={`${SUBTAB} -ml-3 font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
+          className={`${SUBTAB} -ml-3 font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
         >
           글 목록
         </Link>

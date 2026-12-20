@@ -6,6 +6,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import type { IconName } from '@/components/common/Icon'
 import { ToolRow } from '@/components/patients/ToolRow'
 import { useReadOnly } from '@/components/shell/viewing'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { AlertBar } from './AlertBar'
 import { BitCodePicker } from './BitCodePicker'
 import { CountTool } from './CountTool'
@@ -159,7 +160,7 @@ export function InventoryScreen({ today }: { today: string }) {
 
   return (
     <div ref={screenRef}>
-      <h1 className="text-title font-semibold text-ink">재고</h1>
+      <PageHeadline eyebrow="재고">재고</PageHeadline>
       <div className="mt-3">
         <ToolRow label="재고 도구" items={TOOL_ITEMS} current={tool} />
       </div>
