@@ -65,7 +65,7 @@ describe('AC-711.1: 확인 창', () => {
     const classes = dialog.getAttribute('class') ?? ''
     expect(classes).toContain(ds.layer)
     expect(classes.split(' ')).toContain('max-w-100')
-    expect(dialog.parentElement?.getAttribute('class')?.split(' ')).toEqual(expect.arrayContaining(['fixed', 'inset-0', 'z-30', 'bg-ink/36', 'p-4']))
+    expect(dialog.parentElement?.getAttribute('class')?.split(' ')).toEqual(expect.arrayContaining(['fixed', 'inset-0', 'z-30', ds.tone.scrim, 'p-4']))
   })
 
   it('AC-711.1: 휴대폰 폭에서 두 단추가 나란히 반씩이다', () => {

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { WriteOnly } from '@/components/shell/viewing'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { fieldPlace, PHRASE_TAB_LABELS, type PhraseTab } from '@/lib/precheck/memo'
 import { CashFloatSetting } from './CashFloatSetting'
 import { ClinicProfileCard } from './ClinicProfileCard'
@@ -28,7 +29,7 @@ import { DemoTabsSettings, TabAccessSettings } from './TabAccessSettings'
 const subBase =
   'relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
 const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 // 셋째 칸 [구글 캘린더] 옆 작은 꼬리표 '새'(spec google-link AC-8528.1, 시안 calendar.html .newb — 16px 알약, accent-soft 바탕 accent-strong 600)
 const newBadge = 'rounded-float bg-accent-soft px-1.5 text-caption leading-4 font-semibold text-accent-strong'
 
@@ -59,7 +60,7 @@ export function SettingsPage({ open = null }: { open?: PhraseOpen | null } = {})
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
       <div className="flex flex-col gap-3">
-        <h1 className="text-title font-semibold text-ink">설정</h1>
+        <PageHeadline>설정</PageHeadline>
         <nav aria-label="설정 안 메뉴" className="flex border-b border-line">
           <Link href="/settings" aria-current="page" className={subCurrent}>
             설정

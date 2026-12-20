@@ -43,7 +43,7 @@ export function DeleteClinicDialog({ row, onCancel, onConfirm }: { row: Applicat
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/36 p-4">
+    <div className={`fixed inset-0 z-30 flex items-center justify-center ${ds.tone.scrim} p-4`}>
       <div
         role="dialog"
         aria-modal="true"

@@ -628,7 +628,7 @@ describe('AC-709.6: 복사', () => {
     copyFails()
     await click(copyButton())
     const { className } = screen.getByText(COPY_FAILED)
-    for (const token of ['fixed', 'bottom-6', 'left-1/2', '-translate-x-1/2', 'z-30', 'rounded-float', 'bg-ink', 'px-4', 'py-2', 'text-small', 'text-surface', 'whitespace-nowrap']) {
+    for (const token of ['fixed', 'bottom-6', 'left-1/2', '-translate-x-1/2', 'z-30', 'rounded-float', ...ds.tone.toast.split(' '), 'px-4', 'py-2', 'text-small', 'whitespace-nowrap']) {
       expect(className.split(/\s+/)).toContain(token)
     }
   })

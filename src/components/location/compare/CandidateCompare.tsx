@@ -56,7 +56,7 @@ const TEXT_BTN = `inline-flex cursor-pointer items-center whitespace-nowrap roun
 const SMALL_BTN = `inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3 text-small font-medium text-ink transition hover:bg-canvas ${ds.focusRing}`
 // [지우기]: 작은 단추에 붉은 글(앱 위험 색 text-negative)
 const SMALL_DANGER = `inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-control border border-line-strong bg-surface px-3 text-small font-medium text-negative transition hover:bg-canvas ${ds.focusRing}`
-const LETTER = 'inline-grid size-5.5 shrink-0 place-items-center rounded-control bg-ink text-caption font-semibold text-surface'
+const LETTER = `inline-grid size-5.5 shrink-0 place-items-center rounded-control text-caption font-semibold ${ds.tone.badge}`
 const PICK_BTN = `inline-flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control border border-line-strong bg-surface px-3 text-small text-ink-2 hover:bg-canvas aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-accent disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
 const TABLE = 'w-full border-collapse text-small'
 const TH = 'h-10 whitespace-nowrap border-b border-line px-3 text-left align-middle font-medium text-muted first:pl-0 last:pr-0'

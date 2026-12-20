@@ -5,6 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { addMonths, monthOf, todayInKorea } from '@/lib/analytics/dates'
 import { bookRows } from '@/lib/cashbook/book'
 import { careRows } from '@/lib/cashbook/care'
@@ -99,7 +100,7 @@ export function CashbookScreen() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <div>
-            <h1 className="text-title font-semibold text-ink">수입지출</h1>
+            <PageHeadline>수입지출</PageHeadline>
             <p className="mt-0.5 text-body text-ink-2">의원에 들어온 돈과 나간 돈, 남은 돈을 달마다 봐요.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -128,9 +129,9 @@ export function CashbookScreen() {
         {note === null ? null : (
           <p
             key={note.n}
-            className="fixed bottom-6 left-1/2 z-60 flex w-max max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-2 rounded-control bg-ink px-4 py-3 text-small font-semibold text-surface shadow-float"
+            className={`fixed bottom-6 left-1/2 z-60 flex w-max max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-2 rounded-control px-4 py-3 text-small font-semibold ${ds.tone.toast}`}
           >
-            <span aria-hidden="true" className={`grid size-4.5 shrink-0 place-items-center rounded-control ${note.tone === 'good' ? 'bg-positive' : 'bg-negative'}`}>
+            <span aria-hidden="true" className={`grid size-4.5 shrink-0 place-items-center rounded-control ${note.tone === 'good' ? 'bg-positive text-surface' : 'bg-negative text-surface'}`}>
               <Icon name={note.tone === 'good' ? 'check' : 'x'} size={12} />
             </span>
             {note.text}

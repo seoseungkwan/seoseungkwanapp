@@ -5,7 +5,7 @@ import { ds } from '@/components/ui/classes'
 import { EARTH_R } from '@/lib/location/coords'
 import type { LngLat } from '@/lib/location/regions'
 import type { Point } from '@/types/location'
-import { fromLatLng, toLatLng, tokenColor, type KEventType, type KLayer, type KMap, type KMouseEvent } from './kakao'
+import { fromLatLng, toLatLng, tokenColor, type KakaoMaps, type KEventType, type KLayer, type KMap, type KMouseEvent } from './kakao'
 import { MapFallback } from './MapFallback'
 import { useKakaoSdk } from './useKakaoSdk'
 
@@ -62,7 +62,7 @@ const DOT: Record<'rival' | 'korean' | 'other', string> = {
 }
 const DIM = ' opacity-40'
 
-function markElement(mark: MapMark): HTMLElement {
+function markElement(mark: MapMark, stationClass: string): HTMLElement {
   const el = document.createElement('div')
   el.dataset.mark = mark.id
   el.dataset.kind = mark.kind
@@ -75,7 +75,7 @@ function markElement(mark: MapMark): HTMLElement {
     el.className = `flex items-center gap-1 whitespace-nowrap${dim}`
     const square = document.createElement('span')
     square.dataset.shape = 'square'
-    square.className = 'block size-3 border border-surface bg-ink'
+    square.className = stationClass
     const name = document.createElement('span')
     name.className = 'rounded-control bg-surface px-1 text-caption font-medium text-ink'
     name.textContent = mark.label
@@ -115,6 +115,37 @@ function circleCorners(c: Point, r: number): [Point, Point] {
   ]
 }
 
+// 카카오에 넘기는 표시도 밝은 지도 안에 그린다. 역 네모의 class는 data-paper 아래에서 받는다.
+function MapMarks({ map, maps, marks, stationClass }: {
+  map: KMap
+  maps: KakaoMaps
+  marks: readonly MapMark[]
+  stationClass: string
+}) {
+  const latest = useRef(marks)
+  useEffect(() => {
+    latest.current = marks
+  }, [marks])
+  const marksKey = JSON.stringify(marks)
+  useEffect(() => {
+    const layers = latest.current.map((mark) => {
+      const overlay = new maps.CustomOverlay({
+        position: toLatLng(maps, mark.at),
+        content: markElement(mark, stationClass),
+        xAnchor: 0.5,
+        yAnchor: 0.5,
+        zIndex: Z[mark.kind],
+      })
+      overlay.setMap(map)
+      return overlay
+    })
+    return () => {
+      for (const layer of layers) layer.setMap(null)
+    }
+  }, [map, maps, marksKey, stationClass])
+  return null
+}
+
 export function KakaoMap({
   label,
   center,
@@ -134,12 +165,11 @@ export function KakaoMap({
   const [view, setView] = useState<MapView>(startView)
 
   // 지금 props. 아래 그리기는 값이 바뀐 때만(글자 열쇠로) 다시 하고, 그때 여기서 읽는다 — 부르는 쪽이 매번 새 배열·함수를 줘도 다시 그리지 않는다
-  const latest = useRef({ center, marks, areas, onPick, onArea })
+  const latest = useRef({ center, areas, onPick, onArea })
   useEffect(() => {
-    latest.current = { center, marks, areas, onPick, onArea }
+    latest.current = { center, areas, onPick, onArea }
   })
   const { lat, lng } = center
-  const marksKey = JSON.stringify(marks)
   const fitKey = areas.map((a) => a.id).join('|')
   const areasKey = JSON.stringify(areas.map((a) => [a.id, a.tone, a.selected === true, a.text ?? '', a.name, a.rings.length]))
   const picking = onPick !== undefined
@@ -209,25 +239,6 @@ export function KakaoMap({
     return () => circle.setMap(null)
   }, [map, maps, lat, lng, radiusM])
 
-  // 표시
-  useEffect(() => {
-    if (!map || !maps) return
-    const layers = latest.current.marks.map((mark) => {
-      const overlay = new maps.CustomOverlay({
-        position: toLatLng(maps, mark.at),
-        content: markElement(mark),
-        xAnchor: 0.5,
-        yAnchor: 0.5,
-        zIndex: Z[mark.kind],
-      })
-      overlay.setMap(map)
-      return overlay
-    })
-    return () => {
-      for (const layer of layers) layer.setMap(null)
-    }
-  }, [map, maps, marksKey])
-
   // 동 다각형 + 마우스를 올리면 뜨는 이름·점수
   useEffect(() => {
     if (!map || !maps) return
@@ -293,6 +304,7 @@ export function KakaoMap({
       style={{ height }}
     >
       {showMap ? <div ref={box} className="absolute inset-0 z-0" /> : null}
+      {map && maps ? <MapMarks map={map} maps={maps} marks={marks} stationClass="block size-3 border border-surface bg-ink" /> : null}
       {map && !broken ? <ViewSwitch view={view} onChange={setView} /> : null}
       {sdk.state === 'no-key' ? <MapFallback kind="no-key" /> : null}
       {failed ? <MapFallback kind="failed" /> : null}

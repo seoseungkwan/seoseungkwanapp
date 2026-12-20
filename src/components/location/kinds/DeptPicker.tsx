@@ -107,7 +107,7 @@ export function DeptPicker({ rule, counts, letter, radiusM, open, onChange, onSa
 
   return (
     <>
-      <div data-testid="kinds-scrim" aria-hidden="true" className="fixed inset-0 z-40 bg-ink/36" onClick={onClose} />
+      <div data-testid="kinds-scrim" aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrim}`} onClick={onClose} />
       <aside
         ref={panel}
         tabIndex={-1}

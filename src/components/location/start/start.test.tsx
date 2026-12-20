@@ -307,7 +307,8 @@ describe('AC-7920.1: 처음 화면의 처음 안내 한 장·머리 [분석 방�
   it('AC-7920.1: 머리 [분석 방법]은 글 단추(링크) — 누르면 판을 열지 않고 그 장으로 내려간다', () => {
     renderEmpty()
     const link = screen.getByRole('link', { name: '분석 방법' })
-    const head = screen.getByRole('heading', { level: 1, name: '입지 분석' }).closest('div')!.parentElement!
+    // 머리말 부품(PageHeadline, ui-glow AC-17117.1)이 h1을 감싼다 — 그 바깥 머리 줄이 [분석 방법]을 품는다
+    const head = screen.getByRole('heading', { level: 1, name: '입지 분석' }).closest('[data-rise="0"]')!.parentElement!.parentElement!
     expect(head.contains(link)).toBe(true)
     const target = document.getElementById(link.getAttribute('href')!.slice(1))!
     expect(link.getAttribute('href')).toMatch(/^#[\w-]+$/)

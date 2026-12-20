@@ -201,7 +201,8 @@ const currentNav = () =>
     .filter((a) => a.getAttribute('aria-current') === 'page')
     .map((a) => a.textContent)
 /** 제목 '직원'·작은 메뉴·페이지를 감싼 staff/layout 바깥 칸 */
-const layoutRoot = () => screen.getByRole('heading', { level: 1, name: '직원' }).parentElement!.parentElement!
+// 머리말 부품(PageHeadline, ui-glow AC-17117.1)이 h1을 두 겹 감싼다 — 그 바깥 제목 묶음의 부모가 틀 뿌리다
+const layoutRoot = () => screen.getByRole('heading', { level: 1, name: '직원' }).closest('[data-rise="0"]')!.parentElement!.parentElement!
 const cellTexts = (tr: Element) => [...tr.querySelectorAll('th, td')].map((c) => c.textContent?.trim() ?? '')
 const bodyRows = (table: HTMLElement) => [...table.querySelectorAll('tbody tr')]
 const headIndex = (table: HTMLElement, head: string) => [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim()).indexOf(head)

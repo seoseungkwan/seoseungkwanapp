@@ -5,6 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { StatsCard } from '@/components/stats/sections/parts'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { AdminNav } from '../AdminNav'
 import { PayTable } from './PayTable'
 import { RankTable, tableEmpty } from './RankTable'
@@ -50,17 +51,20 @@ function WaitingCard({ id, title, desc }: { id: string; title: string; desc: str
   )
 }
 
-// 처음 읽는 동안·처음 읽기 실패 때의 머리(Picks 머리와 같은 모양: 작은 '관리자' → h1 → 안쪽 메뉴)
+// 처음 읽는 동안·처음 읽기 실패 때의 머리(Picks 머리와 같은 모양: 관리자 윗줄 → h1 → 안쪽 메뉴)
 function Head({ nav }: { nav: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="flex items-center gap-1.5 text-small font-semibold text-muted">
-          <Icon name="userCheck" size={14} className="shrink-0" />
-          관리자
-        </p>
-        <h1 className="text-title font-semibold text-ink">의원 비교</h1>
-      </div>
+      <PageHeadline
+        eyebrow={
+          <>
+            <Icon name="userCheck" size={14} className="shrink-0" />
+            관리자
+          </>
+        }
+      >
+        의원 비교
+      </PageHeadline>
       {nav}
     </div>
   )

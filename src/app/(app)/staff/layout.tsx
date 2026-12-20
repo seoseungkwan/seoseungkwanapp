@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { StaffNav } from '@/components/staff/StaffNav'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { currentMe } from '../currentMe.server'
 
 // 직원 탭 틀 (staff REQ-7611, design.md 6절): /staff(명단)·/staff/schedule·/staff/leave·/staff/pay가 함께 쓴다.
@@ -19,7 +20,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
     // min-w-0: 안의 넓은 표가 페이지 폭을 늘리지 않게(표는 TableScroll 칸만 옆으로 밀린다, AC-7611.4)
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <h1 className="text-title font-semibold text-ink">직원</h1>
+        <PageHeadline>직원</PageHeadline>
         <StaffNav />
       </div>
       {children}

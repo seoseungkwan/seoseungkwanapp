@@ -194,11 +194,11 @@ function fieldBox(panel: HTMLElement, label: string): HTMLElement | null {
   return hit?.parentElement ?? null
 }
 
-// 화면 안 탭(관리자 화면과 같은 모양): 40px·body(휴대폰 44px), 탭 줄 아래 1px line. 지금 탭은 ink 600 + 아래 2px accent 밑줄
+// 화면 안 탭(관리자 화면과 같은 모양): 40px·body(휴대폰 44px), 탭 줄 아래 1px line. 지금 탭은 accent 600 + 아래 2px accent 밑줄
 const tabBase =
   'relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
 const tabIdle = `${tabBase} font-medium text-ink-2 hover:text-ink`
-const tabCurrent = `${tabBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const tabCurrent = `${tabBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 
 /** 잠금 칸(AC-018.18·AC-6607.1): 파란 안내이고 오류 번호가 없다. 시작에 실패하면 저장 실패와 같은 오류 칸이 아래에 뜬다 */
 function StartChoice({ busy, failed, onStart }: { busy: boolean; failed: boolean; onStart(): void }) {

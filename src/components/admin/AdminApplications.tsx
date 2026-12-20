@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
@@ -114,8 +115,8 @@ type FailCode = 'E-ADMIN-FAILED' | 'E-ADMIN-ROLE' | 'E-VIEW-START' | 'E-REGION-S
 const tabBase =
   'relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
 const tabIdle = `${tabBase} font-medium text-ink-2 hover:text-ink`
-// 지금: ink 600 + 아래 2px accent 밑줄(글자 폭, 탭 줄 선 위에 겹침)
-const tabCurrent = `${tabBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+// 지금 탭은 accent 600 + 아래 2px accent 밑줄(글자 폭, 탭 줄 선 위에 겹침)
+const tabCurrent = `${tabBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 
 // 표는 패널 틀 없이 본문 위에 바로 둔다: surface 띠 + 위아래 1px line(모서리 없음). PC 몸 줄 56px·body 글자.
 // 휴대폰(768px 미만): 표 머리를 숨기고 줄마다 네 줄 격자로 쌓는다. 띠는 본문 좌우 여백(16px)만큼 밖으로 나가 화면 끝까지 닿고,
@@ -297,7 +298,7 @@ function ConfirmDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/36 p-4">
+    <div className={`fixed inset-0 z-30 flex items-center justify-center ${ds.tone.scrim} p-4`}>
       <div
         role="dialog"
         aria-modal="true"
@@ -649,16 +650,18 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
 
   return (
     <div aria-busy={rows === null} className="flex flex-col gap-4 max-md:gap-3">
-      {/* 머리(시안 .ahead): 제목 묶음(.loc · .ad-h1 — 작은 "관리자" 표시(small 600 muted + userCheck 14) → h1, 사이 4px) → 안쪽 메뉴(사이 12px, admin-view AC-8012.4).
-          읽는 중에도 그린다. 안내(시안 .intro)는 그 아래 16px, 최대 폭은 시안 40em × body 14px = 560px → max-w-140 */}
+      {/* 관리자 표시와 제목은 읽는 중에도 안쪽 메뉴 위에 둔다(AC-8012.4). */}
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-1.5 text-small font-semibold text-muted">
-            <Icon name="userCheck" size={14} className="shrink-0" />
-            관리자
-          </p>
-          <h1 className="text-title font-semibold text-ink">가입 승인</h1>
-        </div>
+        <PageHeadline
+          eyebrow={
+            <>
+              <Icon name="userCheck" size={14} className="shrink-0" />
+              관리자
+            </>
+          }
+        >
+          가입 승인
+        </PageHeadline>
         <AdminNav current="/admin" />
       </div>
       <p className="max-w-140 text-body text-ink-2">{INTRO}</p>
@@ -688,7 +691,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                   {/* 굵기가 바뀌어도 탭 폭이 흔들리지 않게 지금 탭(600) 글자 폭을 보이지 않는 ::after로 미리 잡는다 */}
                   <span
                     data-label={t.label}
-                    className="inline-flex flex-col items-center after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]"
+                    className="inline-flex flex-col items-center after:invisible after:h-0 after:overflow-clip after:font-semibold after:content-[attr(data-label)]"
                   >
                     {t.label}
                   </span>{' '}

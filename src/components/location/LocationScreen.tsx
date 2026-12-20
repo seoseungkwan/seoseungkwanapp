@@ -24,6 +24,7 @@ import { Icon } from '@/components/common/Icon'
 import { shrinkPhoto } from '@/components/inventory/photo'
 import { useReadOnly, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { rivalShortText } from '@/lib/location/depts'
 import { candidateListing, scoreFactsOf, shownValue, sourceAsOf } from '@/lib/location/facts'
@@ -104,9 +105,11 @@ const T = {
 
 // 모양(시안 .ltop·.subtabs·.candbar·.cb·.btn 값). 폰 전용 모양 없음 — 폭 따라 바뀌는 공용 묶음은 쓰지 않는다
 const BUTTON = `inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border border-line-strong bg-surface px-4 text-body font-medium text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
-const TAB = `relative h-10 shrink-0 cursor-pointer whitespace-nowrap px-3 text-body font-medium text-ink-2 hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-3 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent ${ds.focusRing}`
+const TAB = `relative h-10 shrink-0 cursor-pointer whitespace-nowrap px-3 text-body ${ds.focusRing}`
+const TAB_IDLE = `${TAB} font-medium text-ink-2 hover:text-ink`
+const TAB_CURRENT = `${TAB} font-semibold text-accent after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent`
 const CAND = `inline-flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control border border-line-strong bg-surface px-3 text-body text-ink-2 hover:bg-canvas aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] ${ds.focusRing}`
-const LETTER = 'inline-grid size-5.5 place-items-center rounded-control bg-ink text-caption font-semibold text-surface'
+const LETTER = `inline-grid size-5.5 place-items-center rounded-control text-caption font-semibold ${ds.tone.badge}`
 /** 두 칸 틀 감싸개: 최소 폭 976px(창 1024에서 셸 본문 폭), 좁으면 이 안에서만 옆으로 밀린다(AC-7901.4) */
 function Wide({ children }: { children: ReactNode }) {
   return (
@@ -301,7 +304,7 @@ export function LocationScreen({ tab: startTab, candidateId: startId, hospitalNa
     <div className="min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 print:hidden">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="text-title font-semibold text-ink">입지 분석</h1>
+          <PageHeadline>입지 분석</PageHeadline>
           <span className={ds.chip.neutral}>{T.admin}</span>
           <span className="whitespace-nowrap text-small text-muted">{T.count(live.length)}</span>
         </div>
@@ -322,7 +325,7 @@ export function LocationScreen({ tab: startTab, candidateId: startId, hospitalNa
 
       <nav aria-label={T.tabs} className="mt-3 flex gap-1 overflow-x-auto border-b border-line print:hidden">
         {TABS.map((t) => (
-          <button key={t.id} type="button" className={TAB} aria-current={currentTab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
+          <button key={t.id} type="button" className={currentTab === t.id ? TAB_CURRENT : TAB_IDLE} aria-current={currentTab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
             {t.label}
             {t.id === 'listings' || t.id === 'compare' ? (
               <span className="ml-1 font-medium text-muted tabular-nums">{t.id === 'listings' ? api.listings.length : live.length}</span>

@@ -5,6 +5,7 @@ import Loading from '@/app/(app)/loading'
 import type { GcalTab } from '@/components/gcalSettings/frame/GcalFrame'
 import { kakaoFrom, toolFrom } from '@/components/patients/tools'
 import { StaffNav } from '@/components/staff/StaffNav'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { DEMO_HOSPITAL } from '@/lib/demo/mode'
 import { DEMO_TITLES, type DemoPath } from './paths'
 
@@ -164,7 +165,7 @@ export const FRAMES: Record<'/staff', (parts: { children: ReactNode }) => ReactE
   '/staff': ({ children }) => (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <h1 className="text-title font-semibold text-ink">직원</h1>
+        <PageHeadline>직원</PageHeadline>
         <StaffNav />
       </div>
       {children}

@@ -5,6 +5,8 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBridge } from '@/components/claim/useBridge'
+import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import { addMonths } from '@/lib/analytics/dates'
 import { errorInfo } from '@/lib/errors'
 import { ComparePage } from './ComparePage'
@@ -152,6 +154,35 @@ const check = (name: string) => screen.getByRole('checkbox', { name: new RegExp(
 const regionSelect = () => screen.getByRole('combobox', { name: '지역' })
 
 describe('AC-8017.1 · AC-8015.5 화면 짜임', () => {
+  it.each(['읽는 중', '읽기 실패'])('AC-17117.1: %s에도 의원 비교 위에 userCheck와 관리자 한 줄만 보인다', async (state) => {
+    firstMonthReply = () => state === '읽는 중' ? new Promise<Reply>(() => {}) : Promise.resolve({ data: null, error: { message: '가짜 실패' } })
+    render(<ComparePage today={TODAY} />)
+    if (state === '읽기 실패') await screen.findByRole('alert')
+    else expect(screen.getByText('불러오는 중')).toBeTruthy()
+
+    const h1 = screen.getByRole('heading', { level: 1 })
+    const label = screen.getByText('관리자')
+    expect(h1.textContent).toBe('의원 비교')
+    expect(h1.previousElementSibling).toBe(label)
+    expect(label.textContent).toBe('관리자')
+    const icon = render(<Icon name="userCheck" size={14} />).container.querySelector('svg')!
+    const svg = label.querySelector('svg')
+    expect(svg?.innerHTML).toBe(icon.innerHTML)
+    expect(svg?.getAttribute('aria-hidden')).toBe('true')
+    expect([svg?.getAttribute('width'), svg?.getAttribute('height')]).toEqual(['14', '14'])
+    expect(h1.classList).toContain('text-display-m')
+    expect(h1.closest('[data-rise="0"]')?.querySelectorAll('p')).toHaveLength(1)
+    expect([...label.classList]).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-accent']))
+  })
+
+  it('AC-17118.4: 통계 나란히 보기에서 선택한 탭은 ds.tone.on 모양이다', async () => {
+    render(<ComparePage today={TODAY} />)
+    await ready()
+    const current = within(card('cmp-side')).getByRole('tab', { selected: true })
+    const classes = [...current.classList].map((token) => token.replace(/^aria-selected:/, ''))
+    expect(classes).toEqual(expect.arrayContaining(ds.tone.on.split(' ')))
+  })
+
   it('AC-8017.1·AC-8015.5: 통계 화면과 같은 회색 바탕(data-st-canvas) 위에 관리자 · h1 의원 비교 · 관리자 안 메뉴(의원 비교가 지금) · 안내 · 고르기 · 바로가기, 그 아래 순위 → 나란히 보기 → 월급 → 매출(시안 차례)', async () => {
     const { container } = render(<ComparePage today={TODAY} />)
     await ready()

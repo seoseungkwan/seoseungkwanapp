@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { keepTabInside, useEscape, useReturnFocus } from '@/components/library/dialogBits'
 import { look } from '@/components/library/look'
+import { ds } from '@/components/ui/classes'
 import { closeLeft, dropDoc, listNotes, saveNote, writeAnswer } from '@/lib/storage/mediai'
 import type { DocRow, LeftRow, NoteRow } from '@/types/mediai'
 import { AGAIN, errorLine, READ_FAILED } from './texts'
@@ -59,7 +60,7 @@ export function Dialog({ title, kind = 'dialog', width, busy, written = false, o
         aria-hidden="true"
         onMouseDown={(event: MouseEvent) => event.preventDefault()}
         onClick={busy || written ? undefined : onClose}
-        className="fixed inset-0 z-40 bg-ink/36"
+        className={`fixed inset-0 z-40 ${ds.tone.scrim}`}
       />
       <div
         ref={panel}

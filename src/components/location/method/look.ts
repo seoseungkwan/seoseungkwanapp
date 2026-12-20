@@ -36,7 +36,7 @@ export const look = {
   textButton: `inline-flex cursor-pointer items-center gap-1 rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`,
   help: ds.help,
   // 오른쪽 판(.drawer.wide 760px · .dwh · .dwb · .dwf)
-  scrim: 'fixed inset-0 z-40 bg-ink/36',
+  scrim: `fixed inset-0 z-40 ${ds.tone.scrim}`,
   panel: 'fixed top-0 right-0 bottom-0 z-50 flex w-190 max-w-full flex-col border-l border-line-strong bg-surface shadow-float focus:outline-none',
   panelHead: 'flex items-center justify-between gap-2 border-b border-line py-2 pr-3 pl-6',
   panelTitle: 'text-subtitle font-semibold text-ink',

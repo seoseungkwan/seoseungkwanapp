@@ -323,7 +323,7 @@ function Figures({ row, goal, monthName, onPay }: { row: CareRow; goal: number; 
   )
 }
 
-/** 비율 막대(시안 .in)와 검은 목표 선. 같은 값을 옆 칸 글이 말하므로 화면 읽기에는 숨긴다 */
+/** 비율 막대(시안 .in)와 목표 선. 같은 값을 옆 칸 글이 말하므로 화면 읽기에는 숨긴다 */
 function RatioBar({ ratio, goal, over }: { ratio: number; goal: number; over: boolean }) {
   const end = Math.max(BAR_END, goal + 10)
   return (
@@ -331,7 +331,7 @@ function RatioBar({ ratio, goal, over }: { ratio: number; goal: number; over: bo
       <span className="absolute inset-0 overflow-clip rounded-control bg-canvas">
         <span data-fill className={`absolute inset-y-0 left-0 ${over ? 'bg-warning' : 'bg-chart-3'}`} style={{ width: `${Math.min(100, (ratio * 10) / end)}%` }} />
       </span>
-      <span data-goal className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `${(goal * 100) / end}%` }} />
+      <span data-goal className={`absolute -inset-y-1 w-0.5 ${ds.tone.mark}`} style={{ left: `${(goal * 100) / end}%` }} />
     </span>
   )
 }
