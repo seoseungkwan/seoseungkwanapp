@@ -41,7 +41,7 @@ export const look = {
   fieldError: ds.fieldError,
   focusRing: ds.focusRing,
   // 시안 .dscrim·.dlg(공지사항 지우기 창과 같은 모양, 폭 400)
-  dialogScrim: 'fixed inset-0 z-60 bg-ink/36',
+  dialogScrim: `fixed inset-0 z-60 ${ds.tone.scrim}`,
   dialog: `fixed top-1/2 left-1/2 z-70 grid max-h-[calc(100vh-32px)] w-100 max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto p-6 text-body outline-none ${ds.layer}`,
   dialogTitle: 'text-subtitle font-semibold wrap-anywhere text-ink',
   dialogFoot: 'mt-2 flex flex-wrap justify-end gap-2',

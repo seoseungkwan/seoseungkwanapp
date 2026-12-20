@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
+import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { weekdayOf } from '@/lib/analytics/dates'
 import type { CalSettings, KindColor } from '@/types/calendar'
 import type { GcalLook } from '@/types/gcal'
@@ -29,7 +30,7 @@ export const weekdayName = (ymd: string) => WEEKDAY[weekdayOf(ymd) - 1]!
 /** '11월 18일 (수)' */
 export const dayLabel = (ymd: string) => `${month(ymd)}월 ${date(ymd)}일 (${weekdayName(ymd)})`
 
-// 기간 글을 [해, 나머지] 둘로(폰 도구 줄은 해를 숨긴다)
+// 기간 글을 [해, 나머지] 둘로(머리말은 나머지를 Accent로 그린다)
 function periodParts(view: CalView, from: string, to: string): [string, string] {
   const head = `${year(from)}년 `
   if (view === 'month') return [head, `${month(from)}월`]
@@ -149,6 +150,9 @@ export const iconButton = (bordered: boolean) =>
 // ── 도구 줄 ─────────────────────────────────────────────────
 
 const UNIT: Record<CalView, string> = { day: '날', week: '주', month: '달' }
+// 머리말 eyebrow의 보기 이름(ui-glow design.md §10 — 가운뎃점 묶음은 전각 빈칸 · 가운뎃점 · 전각 빈칸)
+const VIEW_WORD: Record<CalView, string> = { day: '일', week: '주', month: '월' }
+const DOT = '　·　'
 const VIEWS: readonly [CalView, string][] = [
   ['day', '일'],
   ['week', '주'],
@@ -166,12 +170,13 @@ type ToolbarProps = {
   onAdd(): void
 }
 
-/** [오늘]·◀▶·기간 제목 | [일·주·월]·[설정]·[+ 예약 더하기]. 폰은 두 줄(제목의 해는 숨김, 단추 글은 '예약') */
+/** 머리말(ui-glow AC-17114.1): eyebrow '예약 · {일|주|월} 보기', 제목은 기간 글 그대로('YYYY년 ' + 기간, 기간이 Accent).
+ * 도구는 머리말 오른쪽(aside)에 그대로: [오늘]·◀▶ | [일·주·월]·[설정]·[+ 예약 더하기] */
 export function CalendarToolbar({ view, from, to, onView, onToday, onPrev, onNext, onAdd }: ToolbarProps) {
   const [head, rest] = periodParts(view, from, to)
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="flex min-w-0 items-center gap-1.5 max-md:w-full">
+  const tools = (
+    <>
+      <div className="flex items-center gap-1.5">
         <button type="button" className={ds.button.secondary} onClick={onToday}>
           오늘
         </button>
@@ -181,12 +186,8 @@ export function CalendarToolbar({ view, from, to, onView, onToday, onPrev, onNex
         <button type="button" aria-label={`다음 ${UNIT[view]}`} className={iconButton(false)} onClick={onNext}>
           <CalIcon name="right" size={18} />
         </button>
-        <h1 className="ml-1.5 min-w-0 truncate text-title font-semibold text-ink tabular-nums max-md:ml-0.5 max-md:flex-1 max-md:text-lead max-md:font-semibold">
-          <span className="max-md:hidden">{head}</span>
-          {rest}
-        </h1>
       </div>
-      <div className="flex min-w-0 items-center gap-2 max-md:w-full">
+      <div className="flex items-center gap-2">
         <div role="group" aria-label="보기" className={`${ds.segment.group} max-md:flex-1 max-md:grid-cols-3`}>
           {VIEWS.map(([value, label]) => (
             <button
@@ -209,7 +210,13 @@ export function CalendarToolbar({ view, from, to, onView, onToday, onPrev, onNex
           <span className="md:hidden">예약</span>
         </button>
       </div>
-    </div>
+    </>
+  )
+  return (
+    <PageHeadline size="hero" eyebrow={`예약${DOT}${VIEW_WORD[view]} 보기`} aside={tools} className="flex-wrap">
+      {head}
+      <Accent>{rest}</Accent>
+    </PageHeadline>
   )
 }
 

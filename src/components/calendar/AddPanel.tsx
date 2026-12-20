@@ -93,7 +93,7 @@ export function Drawer({
   }, [onClose])
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-40 bg-ink/20" onClick={onClose} />
+      <div aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrimSoft}`} onClick={onClose} />
       <aside
         role="dialog"
         aria-modal="true"

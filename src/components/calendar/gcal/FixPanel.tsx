@@ -296,7 +296,7 @@ function SkipAllAsk({
   }
 
   return (
-    <div className="fixed inset-0 z-55 flex items-center justify-center bg-ink/36 p-4">
+    <div className={`fixed inset-0 z-55 flex items-center justify-center p-4 ${ds.tone.scrim}`}>
       <div
         role="alertdialog"
         aria-modal="true"

@@ -5,6 +5,7 @@ import { Fragment, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { useDesk } from '@/components/shell/role'
 import { WriteOnly } from '@/components/shell/viewing'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { BIT_PC_HREF, FRAME_TEXT, GCAL_HREF, SETTINGS_HREF } from './labels'
 
 // 설정 › 구글 캘린더 안 메뉴 틀 (spec google-link REQ-8528 AC-8528.1, notes-calendar '공통', 시안 calendar.html settingsHead·flowBar).
@@ -13,6 +14,7 @@ import { BIT_PC_HREF, FRAME_TEXT, GCAL_HREF, SETTINGS_HREF } from './labels'
 // 어느 칸을 그릴지·처음 잇기인지·닫아 둘 칸은 화면 묶음(GcalSettingsScreen, TASK-23)이 정해 props로 준다. 안 메뉴는 onTab만 부른다(주소 ?tab= 바꾸기는 묶음 몫).
 // 데스크(useDesk)는 보기만: 데스크가 열 수 없는 '설정'(/settings) 칸은 그리지 않고, 안 메뉴로 다른 칸을 보는 것은 된다(칸·단추 잠금은 각 화면이 한다).
 // 관리자가 다른 의원을 보는 중이면 설정 화면과 같이 '비트 PC 연결' 칸을 그리지 않는다(WriteOnly). PC 화면만(폰 전용 모양 없음)
+// 제목 '설정'은 머리말(ui-glow AC-17114.3, PageHeadline page — 탭 이름과 같은 글이라 eyebrow 없음). 지금 설정 안 메뉴 칸은 앱 틀 탭 줄처럼 강조색 글자 + 밑줄(어두운 화면)
 
 /** 구글 캘린더 화면 칸. import는 처음 잇기 ③(안 메뉴에는 '잇기'로 보인다) */
 export type GcalTab = 'connect' | 'colors' | 'import' | 'rules'
@@ -26,7 +28,7 @@ const FLOW: readonly Exclude<GcalTab, 'rules'>[] = ['connect', 'colors', 'import
 const subBase =
   'relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 const newBadge = 'rounded-full bg-accent-soft px-1.5 text-caption font-semibold text-accent-strong'
 
 // 구글 캘린더 안 메뉴(시안 .gtop .vseg): 34px·좌우 18px·body 500, 눌린 칸 accent-soft·accent-strong 600
@@ -84,7 +86,7 @@ export function GcalFrame({ tab, firstRun, onTab, closedTabs = [], children }: G
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <h1 className="text-title font-semibold text-ink">{FRAME_TEXT.title}</h1>
+        <PageHeadline size="page">{FRAME_TEXT.title}</PageHeadline>
         <nav aria-label={FRAME_TEXT.settingsNav} className="flex border-b border-line">
           {!desk && (
             <Link href={SETTINGS_HREF} className={subIdle}>
