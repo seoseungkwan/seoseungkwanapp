@@ -8,6 +8,8 @@ import { plotY, SIZE, STATE_TEXT, tickText, TrendLine, type ChartTrend } from '.
 // 점: 칸마다 HTML 자리(bottom %) 안 8px 원(accent 면 + 2px surface 테두리). 원 모양은 svg circle이 준다(모서리 클래스는 토큰 둘뿐이라 둥근 클래스를 쓰지 않는다).
 // dense가 아니면 점 위에 'x.x%'(소수 첫째 자리까지 버림). 추세선은 막대 그림과 같은 TrendLine이고 눈금은 점 값으로만 잡는다.
 // 그림 전체는 꾸밈(aria-hidden)이고 숫자는 sr-only 표 '기간 | 총환자 대비 | 상태'가 준다(값 없으면 '–'). 서버에서 그대로 그린다(훅·움직임 없음). 색은 토큰 클래스로만 준다
+// 선 긋기 표시(data-draw, ui-glow)는 달지 않는다: 늘려 맞춘 그림 + non-scaling-stroke 선이라 크롬이 pathLength 대시를 화면 길이로 셈하지 않아
+// 긋는 동안 선이 토막 나 보인다(drawLine.test). 선은 지금처럼 처음부터 다 보인다
 
 // value: 총환자 대비 %(0~100). null = 총환자 0인 칸(점 없음)
 export type RatePoint = { key: string; label: string; rangeLabel: string; value: number | null; partial: boolean }

@@ -10,7 +10,9 @@ import { labelWidth, NARROW_LABEL, roomyLabels, scaled, type VizScale } from './
 // SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
 // 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
 // 끝나지 않는 수 · null은 그리지 않는다(AC-10004.7). 집계 중 마지막 막대는 같은 그림 안 빗금 무늬 + 흐리게(AC-10003.4).
-// 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20)
+// 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20, 받은 파일에서만)
+// 앱 화면 선 긋기(ui-glow AC-17109.1): 여러 줄 선의 실선 .gl에만 data-draw(globals.css ui-draw, 움직임 줄이기면 없음). 덜 끝난 구간 점선(data-partial)과
+// 늘려 맞춘 작은 선(vectorEffect non-scaling-stroke — 크롬이 대시를 화면 길이로 셈하지 않아 긋는 동안 토막 나 보임)에는 달지 않는다. 받은 파일에서는 카드가 보일 때 .gl 전환이 같은 값을 이겨 지금처럼 긋는다
 // 마우스를 대면 숫자(REQ-10031, design.md §16): 막대 · 쌓은 막대(x마다) · 도넛 조각에 <title>, 여러 줄 선은 x마다 보이지 않는 세로 칸 + <title>.
 // 글은 그림 자료에 있는 이름 · 값만, 숫자는 화면 글과 같은 단위 · 모양. 범례 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title)
 // 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값(선은 작은 값도) 대신 쓴다. 통계 탭은 주지 않는다
@@ -530,6 +532,7 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
               <path
                 className="gl"
                 pathLength={1}
+                data-draw=""
                 d={`M${pts.map(([x, y]) => `${px(x)},${px(y)}`).join('L')}`}
                 fill="none"
                 stroke="currentColor"
