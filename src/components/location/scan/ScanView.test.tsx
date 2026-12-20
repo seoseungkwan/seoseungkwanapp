@@ -13,7 +13,8 @@ import { CHAMI, DONGS, GARAM, GARAM_FACTS, HANEUL, INDEX, noRivals, noTransit, S
 // 부품은 props·콜백만: 시도·시군구를 고르면 onPickSgg(부르기)만, 무게를 바꾸면 다시 부르지 않고 색·순위·점수가 바로 바뀐다.
 // 카카오 지도는 흉내 부품으로 바꿔 넘긴 동(색 칸·글·고름)을 본다
 
-vi.mock('@/components/location/map/KakaoMap', () => ({
+vi.mock('@/components/location/map/KakaoMap', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/components/location/map/KakaoMap')>(),
   KakaoMap: (p: KakaoMapProps) => (
     <div data-testid="map" aria-label={p.label}>
       {(p.areas ?? []).map((a) => (
@@ -121,6 +122,16 @@ describe('AC-7907.1: 시·도 → 시·군·구를 고르면 동마다 색·순�
     expect(screen.getByText('행정동 3곳 · 2026년 11월 22일 10:40에 받은 자료로 매겼어요')).toBeTruthy()
     const link = screen.getByRole('link', { name: '점수 매기는 법과 출처 보기' })
     expect(link.getAttribute('href')).toBe('/location?tab=sources#src-score')
+  })
+
+  it('AC-17102.4 점수 범례의 색 칸도 지도처럼 밝은 울타리 안에서 1~5 순서로 그린다', () => {
+    setup()
+    const labels = ['59 아래', '60~69', '70~74', '75~79', '80 넘게']
+    labels.forEach((label, index) => {
+      const swatch = screen.getByText(label).querySelector('i')!
+      expect(swatch.closest('[data-paper]')).not.toBeNull()
+      expect(swatch.classList).toContain(`bg-chart-${index + 1}`)
+    })
   })
 
   it('AC-7907.1: 동마다 점수 색 칸으로 지도에 칠하고 이름 아래 점수를 적는다(처음 고른 동 = 1위)', () => {

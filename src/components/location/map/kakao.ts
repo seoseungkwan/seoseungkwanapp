@@ -76,10 +76,10 @@ export const fromLatLng = (p: KLatLng): Point => ({ lat: round6(p.getLat()), lng
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6
 
 /**
- * 앱 색 토큰(globals.css :root의 --이름) 값. 카카오 원·다각형은 색 글자를 받는다 → 토큰을 그 자리에서 읽는다(색 글자를 코드에 두지 않는다).
+ * 카카오 원·다각형은 색 글자를 받는다. 지도 칸에 적용된 밝은 울타리의 토큰 값을 읽는다.
  * 못 읽으면 undefined — 카카오 기본 색으로 그린다
  */
-export function tokenColor(name: `--${string}`): string | undefined {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+export function tokenColor(style: CSSStyleDeclaration, name: `--${string}`): string | undefined {
+  const value = style.getPropertyValue(name).trim()
   return value || undefined
 }

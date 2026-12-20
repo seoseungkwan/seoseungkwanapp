@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import type { InputTargets, MemoScreenView, MemoTableRow, TargetRow } from '@/types/precheck'
+import { inputTargets } from '@/lib/precheck/inputTargets'
+import type { InputSelection, InputTargets, MemoScreenView, MemoTableRow, TargetRow } from '@/types/precheck'
 
 // 구현 전에도 각 경우를 수집한다. 파일이 생기면 실제 모듈을 읽고, 그 안의 오류는 그대로 드러낸다.
 const file = './headline.ts'
@@ -43,6 +44,43 @@ function view(table: MemoTableRow[], targets: Partial<InputTargets> = {}): MemoS
 const finished = row('완료', { done: true })
 const noMemo = row('없음', { hasMemo: false })
 const empty = row('빈 글', { text: '' })
+
+function selected(table: MemoTableRow[], selection: Partial<InputSelection> = {}, keep?: Set<string>) {
+  const targets = inputTargets(
+    table.map(target),
+    { mode: 'date', ...period, typed: '', chip: '', kind: 'range', day: period.from, rangeFrom: period.from, rangeTo: period.to, ...selection },
+    { visible: period, done: new Set(table.filter((r) => r.done).map((r) => r.key)), held: new Map(), foundByPc: new Set(), codeInfo: () => null, keep },
+  )
+  return view(table, targets)
+}
+
+describe('실제 inputTargets의 안내와 메모 머리말', () => {
+  it.each([noMemo, empty])('AC-17115.3 미완료 진료가 $key 뿐이라 입력 대상이 없으면 완료다', (item) => {
+    const data = selected([finished, item])
+    expect(data.targets.problem).toContain('입력할 환자가 없습니다')
+    expect(data.targets.left.map((group) => group.reason)).toEqual(['done', 'nomemo'])
+    expect(headline(data)).toStrictEqual({ kind: 'done' })
+  })
+
+  it('AC-17115.3 코드로 골랐을 때 자리를 지키는 완료 줄만 있어도 완료다', () => {
+    const data = selected([finished], { mode: 'code', typed: 'TEST1' }, new Set([finished.key]))
+    expect(data.targets.problem).toContain('처방코드 TEST1로 입력할 환자가 없습니다')
+    expect(data.targets.batch[0]?.done).toBe(true)
+    expect(headline(data)).toStrictEqual({ kind: 'done' })
+  })
+
+  it.each([{ rangeFrom: '' }, { mode: 'code', typed: '!' }] as const)('AC-17115.4 날짜·코드 오류는 완료가 아니다 (%j)', (selection) => {
+    const data = selected([finished], selection)
+    expect(data.targets.problem).not.toBeNull()
+    expect(headline(data)).toStrictEqual({ kind: 'plain' })
+  })
+
+  it('AC-17115.4 필요한 메모가 처음부터 없는 경우는 같은 안내가 있어도 완료가 아니다', () => {
+    const data = selected([noMemo, empty])
+    expect(data.targets.problem).toContain('입력할 환자가 없습니다')
+    expect(headline(data)).toStrictEqual({ kind: 'plain' })
+  })
+})
 
 describe('청구 메모 확인 머리말', () => {
   it('AC-17115.4 준비 중에는 메모 확인이다', () => {

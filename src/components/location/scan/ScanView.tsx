@@ -12,7 +12,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { SourceLine } from '@/components/location/common/SourceLine'
 import { RETRY_LABEL } from '@/components/location/common/text'
 import { WhyLine } from '@/components/location/common/WhyLine'
-import { KakaoMap, type MapArea, type MapMark } from '@/components/location/map/KakaoMap'
+import { KakaoMap, MapSwatch, type MapArea, type MapMark } from '@/components/location/map/KakaoMap'
 import { ScoreWeights } from '@/components/location/weights/ScoreWeights'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
@@ -74,8 +74,6 @@ const SOURCES_HREF = '/location?tab=sources#src-score'
 const RANK_SHORT = 6
 const MAP_HEIGHT = 476
 const GROUP_NAME = Object.fromEntries(SCORE_GROUPS.map((g) => [g.id, g.name])) as Record<string, string>
-// Tailwind가 소스 글자에서 클래스를 찾으므로 통째로 적는다(색 칸 0~4 = --chart-1~5, 지도와 같음)
-const SWATCH = ['bg-chart-1', 'bg-chart-2', 'bg-chart-3', 'bg-chart-4', 'bg-chart-5'] as const
 const BAR = 'relative h-2 bg-canvas shadow-[inset_0_0_0_1px_var(--line)]'
 const BAR_FILL = 'absolute inset-y-0 left-0 bg-accent'
 const RANK_BUTTON = `grid w-full cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-0.5 py-2.5 pr-2 text-left text-body hover:bg-canvas aria-[current=true]:bg-accent-soft aria-[current=true]:shadow-[inset_2px_0_0_var(--accent)] ${ds.focusRing}`
@@ -474,7 +472,7 @@ function ScanLeft({ data, rows, selected, whys, geo, center, candidates, chips, 
         <span>{T.legend}</span>
         {TONE_LABELS.map((label, i) => (
           <span key={label} className="inline-flex items-center gap-1">
-            <i aria-hidden="true" className={`inline-block h-2.5 w-3.5 border border-line ${SWATCH[i]}`} />
+            <MapSwatch tone={i} />
             {label}
           </span>
         ))}
