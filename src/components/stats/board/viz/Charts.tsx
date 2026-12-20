@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
 import { MINUS, NONE, autoDigits, fmtMan, fmtNumber, fmtValue } from '../format'
@@ -17,6 +17,9 @@ import { labelWidth, NARROW_LABEL, roomyLabels, scaled, type VizScale } from './
 // 글은 그림 자료에 있는 이름 · 값만, 숫자는 화면 글과 같은 단위 · 모양. 범례 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title)
 // 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값(선은 작은 값도) 대신 쓴다. 통계 탭은 주지 않는다
 // 막대 · 쌓은 막대의 선택 칸 prev(비교할 쪽, stats-compare REQ-12609): 있으면 칸마다 회색 막대를 나란히 세운다(PairColumns). 없으면 지금 그림 그대로다
+// 시안 B 그래프(ui-mockb AC-17205.4, 시안 plot()): 한 줄 선은 3.3 굵기 그라데이션 선(data-line-grad 빛) + 면 그라데이션 채움(data-fill) + 흰 빛(data-trace, 투명),
+// 가로 눈금 점선 · 마지막 x 글자 강조, 마우스를 댄 x(없으면 마지막 점)에 세로 점선 + 강조 점, 마우스를 대면 말풍선(data-tip). 여러 줄은 줄 색 그대로(2.2) + 같은 점선 · 말풍선.
+// 세로 막대(.gb)는 data-grow(바닥에서 솟음, fill-box), 가로 막대(.gw)는 data-stretch — 차례는 지금 --i. 받은 파일은 .gb · .gw · .gl 전환을 그대로 쓴다
 
 type Bars = Extract<Viz, { kind: 'bars' }>
 type Spark = Extract<Viz, { kind: 'spark' }>
@@ -166,10 +169,33 @@ function Hatch({ id }: { id: string }) {
   )
 }
 const useHatchId = () => `sbhatch${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+const useGradId = () => `plot${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+
+// 시안 B 선 · 면 그라데이션(시안 plot() defs): 선 = accent → accent(.42) → tail, 면 = 위 accent .29 → tail .11(.72) → 아래 tail .02
+function PlotGradients({ id }: { id: string }) {
+  return (
+    <defs>
+      <linearGradient id={`${id}-stroke`}>
+        <stop offset="0" stopColor="var(--accent)" />
+        <stop offset="0.42" stopColor="var(--accent)" />
+        <stop offset="1" stopColor="var(--tail)" />
+      </linearGradient>
+      <linearGradient id={`${id}-fade`} x2="0" y2="1">
+        <stop offset="0" stopColor="var(--accent)" stopOpacity="0.29" />
+        <stop offset="0.72" stopColor="var(--tail)" stopOpacity="0.11" />
+        <stop offset="1" stopColor="var(--tail)" stopOpacity="0.02" />
+      </linearGradient>
+    </defs>
+  )
+}
+
+// 세로 막대 솟기(data-grow): 제 칸 바닥에서(transform-box fill-box)
+const GROW = '[transform-box:fill-box]'
 
 // ── 작은 선 ─────────────────────────────────────────────
 
 export function SparkChart({ viz, size, scale }: ChartProps<Spark>) {
+  const grad = useGradId()
   const W = WIDTH[size]
   const H = 48
   const n = viz.values.length
@@ -190,8 +216,9 @@ export function SparkChart({ viz, size, scale }: ChartProps<Spark>) {
   const tail = xy[xy.length - 1]!
   return (
     <Svg w={W} h={H} none>
+      <PlotGradients id={grad} />
       <g className="text-accent">
-        <path className="gf" d={area} fill="currentColor" fillOpacity="0.08" />
+        <path className="gf" data-fill="" d={area} fill={`url(#${grad}-fade)`} />
         <path className="gf" d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         {partial ? (
           <path
@@ -295,7 +322,7 @@ function PairColumns({
             <g key={i}>
               <title>{col.lines.join('\n')}</title>
               {prevH > 0 ? (
-                <rect className="gb text-chart-prev" style={order(i)} x={px(mid - gap / 2 - bw)} y={px(base - prevH)} width={px(bw)} height={px(prevH)} rx="2" fill="currentColor" />
+                <rect data-grow="" className={`gb text-chart-prev ${GROW}`} style={order(i)} x={px(mid - gap / 2 - bw)} y={px(base - prevH)} width={px(bw)} height={px(prevH)} rx="2" fill="currentColor" />
               ) : null}
               {nowH > 0
                 ? col.parts.map((part, k) => {
@@ -305,7 +332,8 @@ function PairColumns({
                     return (
                       <rect
                         key={k}
-                        className={cx('gb', part.tone)}
+                        data-grow=""
+                        className={cx('gb', part.tone, GROW)}
                         style={order(i)}
                         x={px(mid + gap / 2)}
                         y={px(y0)}
@@ -442,7 +470,8 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
         return (
           <g key={i}>
             <rect
-              className={cx('gb', color)}
+              data-grow=""
+              className={cx('gb', color, GROW)}
               style={order(i)}
               x={px(x)}
               y={px(y)}
@@ -476,13 +505,23 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
 
 // ── 여러 줄 선 ──────────────────────────────────────────
 
+// 말풍선 자리(시안 .chart-tip): 점 위 14px, 가장자리 21% 안쪽이면 점에서 오른쪽(앞) · 왼쪽(끝)으로 붙여 카드 밖으로 나가지 않는다
+const TIP_W = 260
+const TIP_H = 48
+const TIP_EDGE = 16
+type TipSide = 'start' | 'middle' | 'end'
+const TIP_JUSTIFY: Readonly<Record<TipSide, string>> = { start: 'justify-start', middle: 'justify-center', end: 'justify-end' }
+
 export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Lines>) {
+  const grad = useGradId()
+  const [hover, setHover] = useState<number | null>(null)
   const n = Math.max(viz.labels.length, ...viz.series.map((s) => s.values.length), 0)
   const all = viz.series.flatMap((s) => s.values.filter(fin))
   if (n === 0 || all.length === 0) return null
   const W = WIDTH[size]
   const H = LINE_H[size]
   const small = size === 'S'
+  const one = viz.series.length === 1
   const pl = small ? 2 : 46
   const pr = small ? 2 : 12
   const pt = small ? 4 : 10
@@ -505,10 +544,26 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
     return fin(v) ? fmtValue(v, viz.unit) : NONE
   }
   const tipAt = (i: number) => [viz.labels[i] ?? '', ...viz.series.map((s) => `${s.name} ${valueAt(s.values, i)}`)].join('\n')
+  // 말풍선 글(시안 `{이름}　{값}`): 한 줄은 값만, 여러 줄은 줄 이름 + 값
+  const tipLine = (i: number) =>
+    `${viz.labels[i] ?? ''}　${one ? valueAt(viz.series[0]!.values, i) : viz.series.map((s) => `${s.name} ${valueAt(s.values, i)}`).join(' · ')}`
+  // 강조할 x: 마우스를 댄 x, 없으면 값이 있는 마지막 x(시안: 마지막 점 표시는 처음부터 보임)
+  const has = (i: number) => viz.series.some((s) => fin(s.values[i]))
+  const lastAt = Array.from({ length: n }, (_, i) => i).filter(has).at(-1) ?? n - 1
+  const focus = hover !== null && has(hover) ? hover : lastAt
+  const focusDots = viz.series.flatMap((s, si) => {
+    const v = s.values[focus]
+    return fin(v) ? [{ si, y: Y(v) }] : []
+  })
+  const topY = Math.min(...focusDots.map((dot) => dot.y))
+  const fx = X(focus)
+  const side: TipSide = n > 1 && (fx - pl) / (W - pl - pr) < 0.21 ? 'start' : n > 1 && (fx - pl) / (W - pl - pr) > 0.79 ? 'end' : 'middle'
+  const tipX = side === 'start' ? fx - TIP_EDGE : side === 'end' ? fx - TIP_W + TIP_EDGE : fx - TIP_W / 2
   return (
-    <div>
+    <div onMouseLeave={() => setHover(null)}>
       {viz.series.length > 1 ? <Legend names={viz.series.map((s) => s.name)} /> : null}
       <Svg w={W} h={H}>
+        {one ? <PlotGradients id={grad} /> : null}
         {small
           ? null
           : [0, 1, 2].map((k) => {
@@ -516,7 +571,7 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
               const y = Y(v)
               return (
                 <g key={k}>
-                  <line x1={pl} x2={W - pr} y1={px(y)} y2={px(y)} stroke="currentColor" className="text-st-line" />
+                  <line x1={pl} x2={W - pr} y1={px(y)} y2={px(y)} stroke="currentColor" strokeDasharray="3 4" className="text-st-line" />
                   <text data-part="ytick" x={pl - 6} y={px(y + 4)} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
                     {tickText(v)}
                   </text>
@@ -527,38 +582,83 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
           const pts = s.values.flatMap((v, i) => (fin(v) ? [[X(i), Y(v)] as const] : []))
           if (pts.length === 0) return null
           const end = pts[pts.length - 1]!
+          const d = `M${pts.map(([x, y]) => `${px(x)},${px(y)}`).join('L')}`
+          if (!one) {
+            return (
+              <g key={si} className={seriesAt(si).text}>
+                <path className="gl" pathLength={1} data-draw="" d={d} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+                <circle className="gf fill-surface" cx={px(end[0])} cy={px(end[1])} r="3.5" stroke="currentColor" strokeWidth="2" />
+              </g>
+            )
+          }
+          const first = pts[0]!
           return (
-            <g key={si} className={seriesAt(si).text}>
+            <g key={si} className="text-accent">
+              {pts.length > 1 ? <path className="gf" data-fill="" d={`${d}L${px(end[0])},${px(H - pb)}L${px(first[0])},${px(H - pb)}Z`} fill={`url(#${grad}-fade)`} /> : null}
               <path
                 className="gl"
                 pathLength={1}
                 data-draw=""
-                d={`M${pts.map(([x, y]) => `${px(x)},${px(y)}`).join('L')}`}
+                data-line-grad=""
+                d={d}
                 fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
+                stroke={`url(#${grad}-stroke)`}
+                strokeWidth="3.3"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
+              {pts.length > 1 ? <path data-trace="" pathLength={1} d={d} fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" className="text-ink opacity-0" /> : null}
               <circle className="gf fill-surface" cx={px(end[0])} cy={px(end[1])} r="3.5" stroke="currentColor" strokeWidth="2" />
             </g>
           )
         })}
+        {small || focusDots.length === 0 ? null : (
+          // 세로 점선 + 강조 점(시안 .crosshair): 점에서 바닥 눈금까지, 점은 빛 고리 + 바탕색 테두리
+          <g data-focus={focus} className="pointer-events-none">
+            <line x1={px(fx)} x2={px(fx)} y1={px(topY)} y2={px(H - pb)} stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" className="text-accent" />
+            {focusDots.map(({ si, y }) => (
+              <g key={si} className={one ? 'text-accent' : seriesAt(si).text}>
+                <circle cx={px(fx)} cy={px(y)} r="9" fill="currentColor" className="opacity-20" />
+                <circle cx={px(fx)} cy={px(y)} r="5" fill="currentColor" strokeWidth="2" className="stroke-surface" />
+              </g>
+            ))}
+          </g>
+        )}
         {small
           ? null
           : Array.from({ length: n }, (_, i) =>
               shows(i) ? (
-                // 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤이라 긴 이름도 카드 밖으로 나가지 않는다(AC-10037.10)
-                <text key={i} data-part="xlabel" x={px(X(i))} y={H - 6} textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'} fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
+                // 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤이라 긴 이름도 카드 밖으로 나가지 않는다(AC-10037.10). 마지막 x 글자는 강조(시안 .x-mark:last-of-type)
+                <text
+                  key={i}
+                  data-part="xlabel"
+                  x={px(X(i))}
+                  y={H - 6}
+                  textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'}
+                  fontSize="11"
+                  fill="currentColor"
+                  className={i === n - 1 ? 'text-accent font-semibold' : 'text-st-muted'}
+                  {...narrowLabel(narrow)}
+                >
                   {viz.labels[i]}
                 </text>
               ) : null,
             )}
         {Array.from({ length: n }, (_, i) => (
-          <rect key={`x${i}`} x={edge(i).toFixed(1)} y="0" width={(edge(i + 1) - edge(i)).toFixed(1)} height={H} fill="transparent">
+          <rect key={`x${i}`} x={edge(i).toFixed(1)} y="0" width={(edge(i + 1) - edge(i)).toFixed(1)} height={H} fill="transparent" onMouseEnter={() => setHover(i)}>
             <title>{tipAt(i)}</title>
           </rect>
         ))}
+        {small || hover === null || focus !== hover || focusDots.length === 0 ? null : (
+          // 말풍선(시안 .chart-tip, data-tip 그림자 · 떠오름): 마우스를 댄 x만
+          <foreignObject x={px(tipX)} y={px(topY - TIP_H - 12)} width={TIP_W} height={TIP_H} className="pointer-events-none overflow-visible">
+            <div className={`flex h-full items-end ${TIP_JUSTIFY[side]}`}>
+              <div data-tip="" className="rounded-control border border-accent-rim bg-tip-bg px-2.75 py-1.75 text-small font-semibold whitespace-nowrap text-ink">
+                {tipLine(focus)}
+              </div>
+            </div>
+          </foreignObject>
+        )}
       </Svg>
     </div>
   )
@@ -602,7 +702,7 @@ export function StackChart({ viz, size, scale, narrow = false }: ChartProps<Stac
                 const h = ((H - pt - pb) * at(s.values, i)) / max
                 if (h <= 0) return null
                 y0 -= h
-                return <rect key={si} className={cx('gb', seriesAt(si).text)} style={order(k++ % 40)} x={px(x)} y={px(y0)} width={px(bw)} height={px(h)} fill="currentColor" />
+                return <rect key={si} data-grow="" className={cx('gb', seriesAt(si).text, GROW)} style={order(k++ % 40)} x={px(x)} y={px(y0)} width={px(bw)} height={px(h)} fill="currentColor" />
               })}
               {!small && shows(i) ? (
                 <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
@@ -676,6 +776,7 @@ export function WaterfallChart({ viz, size, scale }: ChartProps<Waterfall>) {
             )}
             {w > 0 ? (
               <rect
+                data-stretch=""
                 className={cx('gw', tone)}
                 style={{ ...order(i), transformBox: 'fill-box', transformOrigin: v > 0 ? '0% 50%' : '100% 50%' }}
                 x={px(v > 0 ? mid : mid - w)}

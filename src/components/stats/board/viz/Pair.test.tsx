@@ -453,9 +453,12 @@ const BEFORE: [string, VizModel, string][] = [
   ],
 ]
 
+// 시안 B(ui-mockb AC-17205.4)는 막대에 움직임 표시(세로 막대 data-grow + 제 칸 바닥 fill-box · 가로 막대 data-stretch)만 더했다 → 그 표시를 빼고 견준다
+const withoutMockb = (text: string) => text.replace(/ data-(?:grow|stretch)=""/g, '').replace(/ \[transform-box:fill-box\]/g, '')
+
 describe('AC-12609.2: 비교할 쪽이 없는 그림은 이 기능 앞과 한 글자도 같다(여러 날 · 보고 · 받는 HTML)', () => {
   for (const [name, viz, before] of BEFORE)
-    it(`AC-12609.2: ${name}`, () => {
-      for (const mode of ['stats', 'preview', 'report'] as const) expect(html(viz, 'M', mode), mode).toBe(before)
+    it(`AC-12609.2 · AC-17205.4: ${name}`, () => {
+      for (const mode of ['stats', 'preview', 'report'] as const) expect(withoutMockb(html(viz, 'M', mode)), mode).toBe(before)
     })
 })

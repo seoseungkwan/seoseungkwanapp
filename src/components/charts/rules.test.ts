@@ -78,8 +78,9 @@ const ST_MOTION_FILES = ['src/components/charts/DonutChart.tsx', 'src/components
 const ST_MOTIONS = new Set(['st-move-period', 'st-move-heat', 'st-move-toggle', 'st-donut', 'st-rise', 'st-tag-in', 'st-flash'])
 const ST_MOTION_CLASS = /^!?st-/
 // 빛결 나이트 움직임 표시(ui-glow AC-17109.3 · AC-17104.3, design.md §4): 움직임은 globals.css가 하고 차트는 실선 주 선(path · polyline)에 data-draw 표시만 단다.
+// 시안 B(ui-mockb AC-17205.4): 총환자 대비 꺾은선은 끝점 % 선분(line)으로 긋는다 — 실선 선분 line도 된다.
 // 그 밖의 태그 · 점선(strokeDasharray)의 data-draw와 다른 움직임 표시는 차트 폴더에서 잡는다(움직임 class · 타이머 금지는 그대로)
-const DRAW_TAGS = new Set(['path', 'polyline'])
+const DRAW_TAGS = new Set(['path', 'polyline', 'line'])
 const MOTION_MARKS = new Set(['data-rise', 'data-reveal', 'data-drift', 'data-login-glow', 'data-leaving', 'data-tab-runner', 'data-loadbar', 'data-qband'])
 
 // 소스 하나가 어긴 규칙(없으면 빈 배열)

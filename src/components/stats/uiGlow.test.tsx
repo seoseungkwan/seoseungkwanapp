@@ -143,7 +143,8 @@ describe('AC-17113 통계 머리말', () => {
     plainHeadline(root)
   })
 
-  it('AC-17113.4 기간 줄과 불러오기 줄은 탭 앞에 있고 두 줄의 이 기간 불러오기 단추가 남는다', () => {
+  // 시안 B(ui-mockb AC-17205.1): 기간 줄의 단추는 머리말 오른쪽 주 단추로 옮겼다 → 머리말 단추가 기간 고르기보다 앞이다
+  it('AC-17113.4 · AC-17205.1 기간 줄과 불러오기 줄은 탭 앞에 있고 두 곳(머리말 · 불러오기 칸)의 이 기간 불러오기 단추가 남는다', () => {
     const root = draw(days)
     const ui = within(root)
     const picker = ui.getByRole('combobox', { name: '보는 기간' })
@@ -153,7 +154,7 @@ describe('AC-17113 통계 머리말', () => {
     expect(within(load).getByRole('button', { name: '이 기간 불러오기' })).toBe(buttons[1])
     expect(within(load).getByRole('checkbox', { name: '오늘 진료 끝' })).toBeTruthy()
     expect(within(load).getByRole('button', { name: '더 불러오기' })).toBeTruthy()
-    const order = [heading(root), picker, buttons[0]!, ui.getByRole('group', { name: '비교할 기간' }), load, ui.getByRole('tablist', { name: '통계 탭' })]
+    const order = [heading(root), buttons[0]!, picker, ui.getByRole('group', { name: '비교할 기간' }), load, ui.getByRole('tablist', { name: '통계 탭' })]
     order.slice(1).forEach((node, i) => expect(order[i]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy())
   })
 
@@ -165,10 +166,10 @@ describe('AC-17113 통계 머리말', () => {
   })
 })
 
-function expectSelectedTone(tabs: HTMLElement) {
+function expectSelectedTone(tabs: HTMLElement, on: string = ds.tone.on) {
   const current = within(tabs).getByRole('tab', { selected: true })
   const active = [...current.classList].map((token) => token.replace(/^aria-selected:/, ''))
-  expect(active).toEqual(expect.arrayContaining(ds.tone.on.split(' ')))
+  expect(active).toEqual(expect.arrayContaining(on.split(' ')))
 }
 
 describe('AC-17118 통계의 어두운 화면', () => {
@@ -183,9 +184,10 @@ describe('AC-17118 통계의 어두운 화면', () => {
     expect(hits).toEqual([])
   })
 
-  it('AC-17118.4 통계 보드에서 고른 탭은 ds.tone.on 모양이다', () => {
+  // 시안 B(ui-mockb AC-17205.5): 통계 보드 탭은 34px 알약 — 고른 탭은 알약 켜짐(ds.tabs.pill.on) 모양이다
+  it('AC-17118.4 · AC-17205.5 통계 보드에서 고른 탭은 ds.tabs.pill.on 모양이다', () => {
     const tabs = within(draw(days)).getByRole('tablist', { name: '통계 탭' })
-    expectSelectedTone(tabs)
+    expectSelectedTone(tabs, ds.tabs.pill.on)
   })
 
   it('AC-17118.4 통계 나눠 보기에서 고른 탭은 ds.tone.on 모양이다', () => {

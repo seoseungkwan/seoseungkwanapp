@@ -42,17 +42,17 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
 const tabDomId = (view: BoardViewId) => `board-tab-${view}`
 const panelDomId = 'board-tabpanel'
 
-// 탭 줄(시안 .stabs): 앱 머리줄(102px) 바로 아래 붙는다. 앱 틀 안쪽 여백(24px)까지 넓혀 아래 선이 끝까지 간다.
+// 탭 줄(시안 B .subtabs, ui-mockb AC-17205.5): 34px 알약(ds.tabs.pill) + 이름 옆 수, 아래 line-strong 선, 오른쪽 끝 기간 글.
+// 앱 머리줄(102px) 바로 아래 붙는다. 앱 틀 안쪽 여백(24px)까지 넓혀 아래 선이 끝까지 간다.
 // 다른 의원 보는 중 띠(45px)가 있으면 그만큼 내려 붙는다(StatsToc와 같은 값). z-9 = 머리줄(z-10) 아래
 const STRIP =
-  'sticky top-25.5 z-9 -mx-6 mt-4 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 group-has-[[data-view-band]]/app:top-36.75'
-const TAB =
-  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const TAB_IDLE = 'border-transparent font-semibold text-st-ink-2 hover:bg-st-line'
-const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-accent-strong'
+  'sticky top-25.5 z-9 -mx-6 mt-4.25 flex items-center gap-4 border-b border-line-strong bg-st-canvas px-6 pt-2 pb-2.75 group-has-[[data-view-band]]/app:top-36.75'
+const TAB = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
+// 고른 탭: 알약 글자색(ink-2) · 올림 바탕은 빼고 켜짐 색만(같은 속성 class 둘이면 글자 차례로 뒤 것이 이겨서)
+const TAB_ON = `${TAB.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 // 보고 탭 앞 세로 줄(시안 .stab.rep::before)
 const REPORT_TAB_EDGE =
-  "relative ml-1.5 before:absolute before:top-2.25 before:bottom-2.25 before:-left-1.25 before:w-px before:bg-st-line-2 before:content-['']"
+  "relative ml-1.5 before:absolute before:top-2.25 before:bottom-2.25 before:-left-1.25 before:w-px before:bg-line-strong before:content-['']"
 
 type Props = {
   view: BoardViewId
@@ -161,7 +161,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
     <div>
       <div className={STRIP}>
         {/* 탭 줄은 제 폭(자리가 모자랄 때만 줄어 옆으로 밀림), 기간 글은 남는 자리에서 낱말 단위로 두 줄까지 — 좁은 PC(1024px)에서 보고 탭이 잘리지 않게 */}
-        <div role="tablist" aria-label="통계 탭" className="flex min-w-0 flex-[0_1_auto] gap-0.5 overflow-x-auto [scrollbar-width:none]">
+        <div role="tablist" aria-label="통계 탭" className="flex min-w-0 flex-[0_1_auto] gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -171,14 +171,14 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
               aria-selected={view === tab.id}
               aria-controls={panelDomId}
               onClick={() => onView(tab.id)}
-              className={`${TAB} ${view === tab.id ? ds.tone.on : TAB_IDLE}${tab.id === REPORT_TAB.id ? ` ${REPORT_TAB_EDGE}` : ''}`}
+              className={`${view === tab.id ? TAB_ON : TAB}${tab.id === REPORT_TAB.id ? ` ${REPORT_TAB_EDGE}` : ''}`}
             >
-              {tab.name} <span className={TAB_COUNT}>{tab.count}</span>
+              {tab.name} <span className={ds.tabs.pill.count}>{tab.count}</span>
             </button>
           ))}
         </div>
-        <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-caption break-keep text-st-muted">
-          <b className="font-semibold text-st-ink-2">{nameOf}</b>
+        <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-small break-keep text-muted">
+          <b className="font-semibold text-ink-2">{nameOf}</b>
           {restOf}
         </span>
       </div>
@@ -238,33 +238,34 @@ function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hook
   const allFolded = ids.length > 0 && ids.every((id) => folded.has(id))
 
   return (
-    <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(tab)} className="mt-5 grid grid-cols-1 items-start lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6">
-      <BoardToc tabName={tabName} groups={toc} allFolded={allFolded} onFoldAll={() => onFold(foldAll(folded, ids, !allFolded))} />
-      <div className="min-w-0">
-        <div className="mb-3 flex items-center gap-3">
-          <h2 className="text-st-18 font-semibold text-st-ink">{tabName}</h2>
-          <span className="text-small text-st-muted">
+    <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(tab)} className="mt-4 min-w-0">
+      {/* 요약 줄(시안 .summary-nav, AC-17205.2): 왼쪽 탭 이름 + 수 / 오른쪽 묶음 링크 모두 + [모두 접기] — 옆 막대 없음 */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-title font-semibold text-ink">{tabName}</h2>
+          <span className="text-small text-muted">
             카드 {items.length}개 · 묶음 {groups.length}개
           </span>
         </div>
-        {tab === 'people' && single ? <OneDoctorNote /> : <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />}
-        {picked === null ? null : <RxBanner name={picked} onClear={onRxClear} />}
-        {lead === null ? null : <div className="mt-8">{lead}</div>}
-        {groups.map((group) => (
-          <GroupBlock
-            key={group.id}
-            group={group}
-            items={byGroup.get(group.id) ?? []}
-            folded={folded.has(group.id)}
-            onFold={() => onFold(toggleFold(folded, group.id))}
-            data={data}
-            ctx={ctx}
-            renderCard={renderCard}
-            renderValue={renderValue}
-            hooks={hooks}
-          />
-        ))}
+        <BoardToc tabName={tabName} groups={toc} allFolded={allFolded} onFoldAll={() => onFold(foldAll(folded, ids, !allFolded))} />
       </div>
+      {tab === 'people' && single ? <OneDoctorNote /> : <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />}
+      {picked === null ? null : <RxBanner name={picked} onClear={onRxClear} />}
+      {lead === null ? null : <div className="mt-8">{lead}</div>}
+      {groups.map((group) => (
+        <GroupBlock
+          key={group.id}
+          group={group}
+          items={byGroup.get(group.id) ?? []}
+          folded={folded.has(group.id)}
+          onFold={() => onFold(toggleFold(folded, group.id))}
+          data={data}
+          ctx={ctx}
+          renderCard={renderCard}
+          renderValue={renderValue}
+          hooks={hooks}
+        />
+      ))}
     </div>
   )
 }

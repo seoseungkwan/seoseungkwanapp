@@ -8,7 +8,8 @@ import { Legend, PREV_BG } from './Charts'
 import { scaled, type VizScale } from './scale'
 
 // HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
-// 글자는 format 한 곳을 지나 NaN이 없다(AC-10004.7). 움직임 자리 클래스: 가로 막대 채움 .gw · 칸 · 줄 .gf · 숫자 .cnt, 차례는 style --i(CSS는 TASK-20)
+// 글자는 format 한 곳을 지나 NaN이 없다(AC-10004.7). 움직임 자리 클래스: 가로 막대 채움 .gw · 칸 · 줄 .gf · 숫자 .cnt, 차례는 style --i(CSS는 TASK-20).
+// 앱 화면에서 가로 막대 채움은 왼쪽에서 늘어난다(data-stretch, ui-mockb AC-17205.4)
 // 마우스를 대면 숫자 · 뜻(REQ-10031, design.md §16): 가로 막대 줄 · 칸 그림 칸 · 목표 막대 줄에 title(그림 자료의 이름 · 값만),
 // 가로 막대 이름 · 네 칸 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title). 네 칸 숫자 · 목록에는 숫자 글 상자가 없다
 // 가로 막대 · 칸 그림의 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값 대신 쓴다. 통계 탭은 주지 않는다
@@ -78,12 +79,12 @@ export function HBarsBlock({ viz, scale }: { viz: HBars; scale?: VizScale | null
               {row.text}
             </span>
             <span className={`${keep ? KEEP.bar : 'col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1'}${at.bar}`}>
-              <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
+              <span data-stretch="" className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
             </span>
             {pair === undefined ? null : (
               <>
                 <span className={`${keep ? 'basis-full' : 'col-span-2 @2xs:col-span-1'} ${PAIR_AT.prevBar}`}>
-                  <span className={`gw block h-full ${PREV_BG}`} style={order(i, { width: widthOf(row.prev?.value ?? 0, max) })} />
+                  <span data-stretch="" className={`gw block h-full ${PREV_BG}`} style={order(i, { width: widthOf(row.prev?.value ?? 0, max) })} />
                 </span>
                 <span className={`${keep ? 'basis-full' : 'col-span-2 @2xs:col-span-1'} ${PAIR_AT.prevText}`}>
                   <span className="sr-only">{pair[0]} </span>
@@ -191,7 +192,7 @@ export function ProgressBlock({ viz }: { viz: Progress }) {
               </em>
             </div>
             <div className="relative mt-1 h-2.5 overflow-clip bg-st-h0">
-              <span className="gw absolute inset-y-0 left-0 bg-accent" style={order(i, { width: pct === null ? '0%' : widthOf(pct, 100) })} />
+              <span data-stretch="" className="gw absolute inset-y-0 left-0 bg-accent" style={order(i, { width: pct === null ? '0%' : widthOf(pct, 100) })} />
             </div>
           </div>
         )

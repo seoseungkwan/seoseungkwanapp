@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { BoardToc } from './BoardToc'
 import { groupDomId } from './GroupBlock'
 
-// 묶음 차례(spec stats-board AC-10002.3 · AC-10027.4, '시안과 다르게 정한 것' 16 — 시안 1280px 대신 1024px(lg)).
-// 1024px 이상이면 왼쪽 200px 차례가 따라 붙고(lg:sticky · lg:grid), 1024px 미만이면 탭 줄 아래 칩 한 줄(flex-wrap)이다.
-// jsdom은 너비를 계산하지 않으므로 갈래는 클래스로, 묶음으로 가기는 scrollIntoView로 본다
+// 묶음 차례(spec stats-board AC-10002.3 · AC-10027.4 → ui-mockb AC-17205.2): 옆 막대 없이 요약 줄 오른쪽 한 줄(`{탭} 묶음` · 링크 · [모두 접기]).
+// jsdom은 너비를 계산하지 않으므로 모양은 클래스로, 묶음으로 가기는 scrollIntoView로 본다
 
 const GROUPS = [
   { id: 'r1', name: '한눈에', count: 4 },
@@ -44,12 +44,14 @@ describe('AC-10002.3 묶음 차례', () => {
     expect(within(nav).getByRole('button', { name: '모두 접기' })).toBeTruthy()
   })
 
-  it('AC-10002.3·AC-10027.4: 1024px 이상(lg)은 왼쪽에 붙어 따라오는 차례, 1024px 미만은 칩 한 줄이고 xl 접두사는 없다', () => {
+  it('AC-10002.3 · AC-17205.2: 차례는 붙어 따라오는 옆 막대가 아니라 한 줄 글 링크(ds.link)이고 [모두 접기]는 작은 보조 단추다', () => {
     const { nav } = draw()
-    expect(tokens(nav)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'lg:sticky', 'lg:grid']))
+    expect(tokens(nav)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-center']))
+    expect(tokens(nav).some((token) => /sticky/.test(token))).toBe(false)
     const link = within(nav).getAllByRole('link')[0]!
-    expect(tokens(link)).toEqual(expect.arrayContaining(['rounded-full', 'border', 'lg:border-0']))
-    expect(nav.outerHTML).not.toMatch(/(?:^|\s|")xl:/)
+    expect(tokens(link)).toEqual(expect.arrayContaining(ds.link.split(' ')))
+    expect(tokens(within(nav).getByRole('button', { name: '모두 접기' }))).toEqual(expect.arrayContaining(ds.button.compact.split(' ')))
+    expect(nav.outerHTML).not.toMatch(/(?:^|\s|")(?:xl|lg):/)
   })
 
   it('AC-10002.3: 차례·칩을 누르면 그 묶음 제목으로 간다(주소는 바꾸지 않음)', () => {

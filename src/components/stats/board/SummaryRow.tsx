@@ -1,17 +1,19 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
+import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import type { BoardCtx, BoardItem, BoardTabId, CardModel, Delta, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
+import { deltaView } from './format'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
 import { pairValue, salesGap } from './pairCard'
 import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue, ValueParts } from './StatsBoard'
 
-// 탭 위 4칸(spec stats-board AC-10002.7, 시안 index.html .sumrow · notes.md '탭마다 위 4칸').
+// 탭 위 4칸(spec stats-board AC-10002.7 → 떨어진 숫자 카드 넷 ui-mockb AC-17205.3, 시안 B .stats-cards · notes.md '탭마다 위 4칸').
 // 숫자는 따로 셈하지 않고 그 칸 카드 모델(cardModel)을 다시 읽는다 → 카드와 위 칸 숫자가 다르게 나오지 않는다.
 // pick 'num' = 모델 num(없으면 한 줄 글), 그 밖 = 모델이 내놓는 stat4 칸 이름(그림 · 다른 그림 · 카드 안 탭 어디든).
 // docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다.
@@ -60,7 +62,7 @@ function aliasOf(pick: string, data: BoardData, doctors: readonly { name: string
   return null
 }
 
-type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null }
+type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null; spark: number[] }
 
 // 원장님 다섯 분부터 위 칸(AC-10052.3): 카드 50 원장님 매출 칸(만원)에서 큰 세 분 + 그 밖 k분
 const DOC_CARD: ItemId = 'c50'
@@ -150,7 +152,7 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
       const { now, was, dim } = cardOf(DOC_CARD)
       const deltaOf = ({ label, num, delta }: Stat4Cell) =>
         versus(itemById(DOC_CARD), data, { num, phrase: null, delta }, was === null ? null : pickValue(was, label, null))?.delta ?? null
-      return topCells(now, named, deltaOf).map((cell) => ({ item: DOC_CARD, ...cell, dim }))
+      return topCells(now, named, deltaOf).map((cell) => ({ item: DOC_CARD, ...cell, dim, spark: [] }))
     }
   }
   const names = { doctors: doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
@@ -164,20 +166,73 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
         const value = model?.kind !== 'ok' || !from ? null : rxSummaryCell(from, use, cell.pick)
         return value === null ? null : { num: value.num, phrase: null, delta: value.delta }
       }
-      return { item: cell.item, name, value: versus(item, data, read(shown, data), read(was, data.base?.data)), dim }
+      return { item: cell.item, name, value: versus(item, data, read(shown, data), read(was, data.base?.data)), dim, spark: [] }
     }
-    if (cell.pick === 'num') return { item: cell.item, name, value: pickValue(shown, cell.pick, null), dim }
+    if (cell.pick === 'num') return { item: cell.item, name, value: pickValue(shown, cell.pick, null), dim, spark: sparkOf(shown) }
     const alias = aliasOf(cell.pick, data, doctors)
-    return { item: cell.item, name, value: versus(item, data, pickValue(now, cell.pick, alias), was === null ? null : pickValue(was, cell.pick, alias)), dim }
+    return { item: cell.item, name, value: versus(item, data, pickValue(now, cell.pick, alias), was === null ? null : pickValue(was, cell.pick, alias)), dim, spark: [] }
   })
 }
 
-const CELL =
-  'relative min-w-0 cursor-pointer rounded-st px-5 py-4 text-left transition hover:bg-st-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-// 칸 사이 세로 줄(시안 .scell + .scell::before)
-const DIVIDER = "before:absolute before:top-3.5 before:bottom-3.5 before:left-0 before:w-px before:bg-st-line before:content-['']"
+// 떨어진 숫자 카드 넷(ui-mockb AC-17205.3, 시안 B .stats-cards · .metric): 사이 14px 격자, 카드마다 숫자 카드 모양(ds.metric.card) · 마우스 빛(data-track) ·
+// 등장(data-rise, 160 + i·94ms) · 늘고 준 뜻 테두리(좋아짐 positive · 나빠짐 negative · 그 밖 plain) · 작은 선(그 칸 카드 그림의 값, 두 점 이상일 때만).
+// 카드는 지금처럼 누르는 단추(그 카드로 가기)이고 이름 · 값 글 · 흐림(거르기를 못 따르는 칸)은 그대로다
+const CARD = `${ds.metric.card} cursor-pointer text-left transition hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
 // 칸 수만큼 줄을 나눈다(원장님 탭은 원장님 수에 따라 1~4칸)
 const COLS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'] as const
+const RISE_MS = 160
+const RISE_STEP_MS = 94
+
+type Tone = 'good' | 'bad' | 'flat'
+const FRAME: Record<Tone, string> = { good: ds.edge.positive, bad: ds.edge.negative, flat: ds.metric.plain }
+const SPARK: Record<Tone, string> = { good: 'stroke-positive', bad: 'stroke-negative', flat: 'stroke-accent' }
+
+function toneOf(value: ValueParts | null): Tone {
+  if (value === null || value.delta === null) return 'flat'
+  return deltaView(value.delta, value.num?.value ?? null)?.tone ?? 'flat'
+}
+
+/** 작은 선 값: 큰 숫자 칸(pick 'num')의 카드 그림이 그 숫자의 흐름일 때(작은 선 · 막대 · 한 줄 선)만 — 유한한 값만 */
+function sparkOf(model: CardModel): number[] {
+  if (model.kind !== 'ok' || model.viz === null) return []
+  const viz = model.viz
+  const values = viz.kind === 'spark' || viz.kind === 'bars' ? viz.values : viz.kind === 'lines' && viz.series.length === 1 ? viz.series[0]!.values : []
+  return values.filter((one): one is number => typeof one === 'number' && Number.isFinite(one))
+}
+
+// 작은 선(시안 B spark · curve): 600×200 칸에 곡선(dx = 칸 사이 × .38), 위아래 1씩 여유. 칸 비율(3:1)이 그림과 같아 늘리지 않으므로 선 긋기가 토막 나지 않는다
+function curve(values: readonly number[]): string {
+  const lo = Math.min(...values) - 1
+  const hi = Math.max(...values) + 1
+  const x = (i: number) => (i * 600) / (values.length - 1)
+  const y = (i: number) => ((hi - values[i]!) * 200) / (hi - lo)
+  const r = (v: number) => Math.round(v * 10) / 10
+  return values
+    .map((_, i) => {
+      if (i === 0) return `M0 ${r(y(0))}`
+      const dx = (x(i) - x(i - 1)) * 0.38
+      return `C${r(x(i - 1) + dx)} ${r(y(i - 1))} ${r(x(i) - dx)} ${r(y(i))} ${r(x(i))} ${r(y(i))}`
+    })
+    .join(' ')
+}
+
+function Spark({ values, tone, at }: { values: readonly number[]; tone: Tone; at: number }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 600 200" className="pointer-events-none absolute right-4.5 bottom-3.75 aspect-[3/1] w-[28%] overflow-visible">
+      <path
+        data-draw=""
+        pathLength={1}
+        d={curve(values)}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="12"
+        strokeLinecap="round"
+        className={SPARK[tone]}
+        style={{ '--draw-at': `${at + 150}ms` } as CSSProperties}
+      />
+    </svg>
+  )
+}
 
 type Props = { tab: BoardTabId; data: BoardData; ctx: BoardCtx; renderValue: RenderValue; onJump: (item: ItemId) => void }
 
@@ -185,21 +240,29 @@ export function SummaryRow({ tab, data, ctx, renderValue, onJump }: Props) {
   const cells = useMemo(() => cellsOf(tab, data, ctx), [tab, data, ctx])
   const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
   return (
-    <div role="group" aria-label={`${tabName} 위 ${cells.length}칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} rounded-st bg-surface shadow-st-card`}>
-      {cells.map((cell, i) => (
-        <button
-          key={`${cell.item}:${i}`}
-          type="button"
-          title={cell.dim === null ? undefined : DIM_WHY[cell.dim]}
-          onClick={() => onJump(cell.item)}
-          className={`${CELL}${i > 0 ? ` ${DIVIDER}` : ''}${cell.dim === null ? '' : ' opacity-40'}`}
-        >
-          <span className="block text-small font-medium text-st-ink-2">{cell.name}</span>
-          <span className="mt-0.5 block whitespace-nowrap">
-            {cell.value === null ? <span className="text-st-22 font-semibold text-st-muted">–</span> : renderValue(cell.value, 'summary')}
-          </span>
-        </button>
-      ))}
+    <div role="group" aria-label={`${tabName} 위 ${cells.length}칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} gap-3.5`}>
+      {cells.map((cell, i) => {
+        const tone = toneOf(cell.value)
+        const delay = RISE_MS + i * RISE_STEP_MS
+        return (
+          <button
+            key={`${cell.item}:${i}`}
+            type="button"
+            data-track=""
+            data-rise=""
+            style={{ '--rise-delay': `${delay}ms` } as CSSProperties}
+            title={cell.dim === null ? undefined : DIM_WHY[cell.dim]}
+            onClick={() => onJump(cell.item)}
+            className={`${CARD} ${FRAME[tone]}${cell.dim === null ? '' : ' opacity-40'}`}
+          >
+            <span className="block text-st-15 font-medium text-ink">{cell.name}</span>
+            <span className="mt-1.75 mb-2 block whitespace-nowrap">
+              {cell.value === null ? <span className="text-heading font-semibold text-muted">–</span> : renderValue(cell.value, 'summary')}
+            </span>
+            {cell.spark.length >= 2 ? <Spark values={cell.spark} tone={tone} at={delay} /> : null}
+          </button>
+        )
+      })}
     </div>
   )
 }
