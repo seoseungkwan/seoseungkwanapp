@@ -370,8 +370,12 @@ describe('AC-314.1: KpiStat emptyText — 값이 null일 때 "–" 아래 글', 
   // ui-90 AC-407.2가 빈 값 "–"의 글자색 하나(faint → muted)를 바꿨다 → 그 한 클래스만 되돌리면 REQ-314 전 마크업과 한 글자도 같다
   const DASH_NOW = 'text-muted">–<'
   const DASH_BEFORE = 'text-faint">–<'
-  it('AC-314.1·AC-407.2: emptyText를 주지 않은 마크업은 REQ-314 전과 한 글자도 같다(sha256, 빈 값은 "–" 글자색 faint → muted 하나만 다르다)', async () => {
-    expect(await sha256(markup())).toBe(BEFORE_REQ_314.base)
+  // ui-glow AC-17109.1이 작은 선 polyline에 선 긋기 표시 둘(pathLength · data-draw)을 더했다 → 그 표시만 빼면 REQ-314 전 마크업과 한 글자도 같다
+  const DRAW_NOW = ' pathLength="1" data-draw=""'
+  it('AC-314.1·AC-407.2·AC-17109.1: emptyText를 주지 않은 마크업은 REQ-314 전과 한 글자도 같다(sha256, 빈 값은 "–" 글자색 faint → muted, 작은 선은 선 긋기 표시 하나만 다르다)', async () => {
+    const base = markup()
+    expect(base.split(DRAW_NOW)).toHaveLength(2)
+    expect(await sha256(base.replace(DRAW_NOW, ''))).toBe(BEFORE_REQ_314.base)
     for (const [props, before] of [
       [{ value: null }, BEFORE_REQ_314.empty],
       [{ value: null, size: 'sm' as const }, BEFORE_REQ_314.emptySmall],

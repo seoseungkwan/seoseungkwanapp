@@ -1,6 +1,7 @@
 // 작은 선 그래프 (b2b-redesign REQ-205 AC-205.2, UI_GUIDE '차트'). 그림은 승인 시안 docs/mockups/b2b-redesign/parts.mjs의 spark다.
 // 늘 꾸밈이다(aria-hidden) — 숫자는 옆의 값 글자가 준다. 면(accent-soft) → 선(accent 1.5) → 끝점(accent, 테두리 surface) 순서.
-// 색은 토큰 클래스로만 준다(fill·stroke 속성은 none뿐). 서버에서 그대로 그린다(훅·움직임 없음)
+// 색은 토큰 클래스로만 준다(fill·stroke 속성은 none뿐). 서버에서 그대로 그린다(훅·타이머 없음).
+// 선(polyline)만 pathLength="1" · data-draw 표시를 달아 globals.css의 선 긋기(ui-draw, 움직임 줄이기면 없음)가 한 번 긋는다 — 면 · 끝점은 그대로(ui-glow AC-17109.1)
 
 const SIZES = { md: { w: 88, h: 28 }, sm: { w: 56, h: 22 } } as const
 const PAD = 3
@@ -22,7 +23,7 @@ export function Sparkline({ values, size = 'md' }: { values: number[]; size?: 'm
   return (
     <svg aria-hidden="true" width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block shrink-0">
       <path d={`M${x(0)},${h} L${points.join(' L')} L${x(last)},${h} Z`} className="fill-accent-soft" />
-      <polyline points={points.join(' ')} fill="none" strokeWidth="1.5" strokeLinejoin="round" className="stroke-accent" />
+      <polyline points={points.join(' ')} pathLength="1" data-draw="" fill="none" strokeWidth="1.5" strokeLinejoin="round" className="stroke-accent" />
       <circle cx={x(last)} cy={y(values[last]!)} r="2.75" strokeWidth="1.5" className="fill-accent stroke-surface" />
     </svg>
   )
