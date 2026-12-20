@@ -1,8 +1,7 @@
 'use client'
 
-import { Fragment, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { formatCount } from '@/components/charts/format'
-import { ds } from '@/components/ui/classes'
 import { rateSummary, ratePct } from '@/lib/calendar/counts'
 import type { CalCountRow, CalSettings } from '@/types/calendar'
 import { periodLabel, type CalView } from './CalendarToolbar'
@@ -11,7 +10,9 @@ import { RateBreakdown } from './RateTable'
 // 보이는 기간 합계 줄 + 나눠 보기 (spec clinic-calendar AC-5907.2, 시안 ?s=summary).
 // `이 주 합계  예약 N · 취소 N (x.x%) · 변경 N (x.x%) · 안 옴 N (x.x%)   시행자·종류별 ▾`, 누르면 아래에 시행자별·종류별 표.
 // 수는 lib/calendar rateSummary(취소 포함·지운 것 빼고, 비트 예약 칸은 줄에 없다). 받은 줄만 센다(읽기는 화면이 한다).
-// 구글과 이은 병원(linked, spec google-link AC-8545.1)은 '변경'에 g_moved인 예약만 센다
+// 구글과 이은 병원(linked, spec google-link AC-8545.1)은 '변경'에 g_moved인 예약만 센다.
+// 시안 B(ui-mockb AC-17206.2, 시안 .week-info): 예약표 카드 안 맨 위 줄(아래 선, 둘레 테두리 없음) — 굵은 '이 주 합계' · 이름 + 큰 수 · 오른쪽 글 링크 모양 [시행자·종류별 ▾].
+// 줄 전체가 그대로 단추이고(누르면 펼침), 나눠 보기는 그 줄 바로 아래에 펼쳐진다
 
 const PER: Record<CalView, string> = { day: '이 날', week: '이 주', month: '이 달' }
 const HINT = '예약 수는 취소 포함·지운 것 빼고 · 비율은 그 줄 예약 수로 나눠요 · 안 옴은 시간이 지난 예약만 · 비트 예약 칸은 세지 않아요'
@@ -39,36 +40,31 @@ export function SummaryLine({ view, from, to, rows, settings, linked = false, de
   ]
 
   return (
-    <div className="grid gap-1">
+    <div className="grid">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        className={`flex min-h-10 w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-control border bg-surface px-3 py-2 text-left text-body text-ink-2 ${ds.focusRing} ${
-          open ? 'border-accent ring-1 ring-accent ring-inset' : 'border-line hover:border-line-strong'
+        className={`group flex min-h-12 w-full cursor-pointer flex-wrap items-center gap-x-4.25 gap-y-1 border-b border-line px-4.25 py-3.25 text-left text-small text-muted transition hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+          open ? 'bg-hover' : ''
         }`}
         onClick={() => setOpen((now) => !now)}
       >
-        <span className="text-caption whitespace-nowrap text-muted">{`${PER[view]} 합계`}</span>
-        <span className="flex flex-wrap items-baseline tabular-nums">
-          {items.map(([name, n, rate], i) => (
-            <Fragment key={name}>
-              {i > 0 && (
-                <span aria-hidden="true" className="mx-2 text-muted">
-                  ·
-                </span>
-              )}
-              <span data-item className="whitespace-nowrap">
-                {name} <b className="font-semibold text-ink">{formatCount(n)}</b>
-                {rate !== null && <span className="text-muted">{` (${rate})`}</span>}
-              </span>
-            </Fragment>
+        <span className="text-body font-semibold whitespace-nowrap text-ink">{`${PER[view]} 합계`}</span>
+        <span className="flex flex-wrap items-baseline gap-x-4.25 gap-y-1 tabular-nums">
+          {items.map(([name, n, rate]) => (
+            <span key={name} data-item className="whitespace-nowrap">
+              {name} <b className="ml-0.5 text-lead font-semibold text-ink">{formatCount(n)}</b>
+              {rate !== null && <span>{` (${rate})`}</span>}
+            </span>
           ))}
         </span>
-        <span className="ml-auto text-small font-semibold whitespace-nowrap text-accent">{open ? '접기 ▴' : '시행자·종류별 ▾'}</span>
+        <span className="ml-auto inline-flex items-center gap-1 px-0.75 py-1.25 text-small font-semibold whitespace-nowrap text-accent underline-offset-4 group-hover:underline">
+          {open ? '접기 ▴' : '시행자·종류별 ▾'}
+        </span>
       </button>
       {open && (
-        <section id={panelId} aria-label={`${PER[view]} 나눠 보기`} className="grid min-w-0 gap-3 rounded-control border border-line bg-surface px-4 pt-3 pb-4">
+        <section id={panelId} aria-label={`${PER[view]} 나눠 보기`} className="grid min-w-0 gap-3 border-b border-line px-4.25 pt-3 pb-4">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <h3 className="text-body font-semibold text-ink">{`${periodLabel(view, from, to)} · 나눠 보기`}</h3>
             <span className="text-caption text-muted">{HINT}</span>

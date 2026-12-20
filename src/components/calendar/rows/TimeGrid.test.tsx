@@ -199,9 +199,9 @@ describe('AC-5905.1: 주 보기 시간 표(10분 = 20px, 보이는 시간, 오�
     expect(place(/^23580 정○○/)).toEqual(['0', '1', '1'])
   })
 
-  it('AC-5905.1: 주 보기 칸 글은 `차트번호 이름 종류 (표시)` + 길이이고, 전체 글은 이름표(마우스 올림·화면 읽기)에 있다', () => {
+  it('AC-5905.1·AC-17206.3: 주 보기 칸 글은 `이름 차트번호` + `종류 (표시)` + 길이이고(시안 B 차례), 전체 글은 이름표(마우스 올림·화면 읽기)에 있다', () => {
     renderGrid()
-    expect(text(block(/^27741 홍○○/))).toBe('27741 홍○○ 도수 (가) 30분')
+    expect(text(block(/^27741 홍○○/))).toBe('홍○○ 27741 도수 (가) 30분')
     expect(block(/^27741 홍○○/).getAttribute('title')).toBe('27741 홍○○ 도수 (가) 15:00–15:30 30분')
     expect(block(/^10231 김○○/).getAttribute('aria-label')).toBe('10231 김○○ 도수 (가) 09:30–10:00 30분 · 왔음 · 변경 (원래 11/18 (수) 15:00)')
     expect(block(/^23580 정○○/).getAttribute('aria-label')).toBe('23580 정○○ 자보도수 (나) 09:00–09:30 30분 · 안 옴')
@@ -234,7 +234,7 @@ describe('AC-5905.1: 주 보기 시간 표(10분 = 20px, 보이는 시간, 오�
   it('AC-8503.3: 시행자 없는 예약(세 칸 null)은 칸 글에 (표시)가 없고, 시행자 색 따름 종류면 캘린더 기본 색이다', () => {
     renderGrid({ appts: [appt({ id: 'a-none', start: 600, chart: '40001', name: '무○○', staffId: null, staffName: null, staffMark: null })] })
     const none = block(/^40001 무○○/)
-    expect(text(none)).toBe('40001 무○○ 도수 30분')
+    expect(text(none)).toBe('무○○ 40001 도수 30분')
     expect(none.getAttribute('title')).toBe('40001 무○○ 도수 10:00–10:30 30분')
     expect(none.className).toContain('bg-cal-default')
   })
@@ -322,7 +322,7 @@ describe('AC-5905.1: 일 보기(하루, 칸마다 시간·길이·메모)', () =
     expect(within(moved).getByText('· 허리 · 3회차')).toBeTruthy()
     expect(moved.querySelector('br')).not.toBeNull()
     const inj = block(/^30117 송○○/)
-    expect(text(inj)).toBe('30117 송○○ 주사 (원) 10:20–10:30 · 10분')
+    expect(text(inj)).toBe('송○○ 30117 주사 (원) 10:20–10:30 · 10분')
     expect(inj.querySelector('br')).toBeNull()
   })
 
@@ -673,7 +673,7 @@ describe('AC-8532.2: 칸 색은 구글 색 차례로 꽉 채우고 글자색은 
     const plain = block(/^27741 홍○○/)
     expect(plain.className).toContain('bg-cal-blueberry')
     expect(plain.className).toContain('text-cal-blueberry-on')
-    expect(text(plain)).toBe('27741 홍○○ 도수 (가) 30분')
+    expect(text(plain)).toBe('홍○○ 27741 도수 (가) 30분')
     expect(plain.getAttribute('aria-label')).toBe('27741 홍○○ 도수 (가) 15:00–15:30 30분')
     expect(block(/^30117 송○○/).className).toContain('bg-cal-flamingo')
   })
@@ -684,7 +684,7 @@ describe('AC-8532.2: 칸 색은 구글 색 차례로 꽉 채우고 글자색은 
     expect(orange.className).toContain('bg-cal-tangerine')
     expect(orange.className).toContain('text-cal-tangerine-on')
     expect(orange.className).not.toContain('bg-cal-blueberry')
-    expect(text(orange)).toBe('27750 정모○ 도수 (가) 30분')
+    expect(text(orange)).toBe('정모○ 27750 도수 (가) 30분')
     expect(block(/^84560 윤모○/).className).toContain('bg-cal-default')
     expect(block(/^84560 윤모○/).className).toContain('text-cal-default-on')
   })
@@ -729,7 +729,7 @@ describe('AC-8532.2: 칸 색은 구글 색 차례로 꽉 채우고 글자색은 
     expect(clock.querySelector('svg')).not.toBeNull()
     expect(clock.className).toContain('text-negative')
     expect(wait.getAttribute('aria-label')).toBe('27741 홍○○ 도수 (가) 15:00–15:30 30분 · 구글에 아직 못 보냄')
-    expect(text(wait)).toBe('27741 홍○○ 도수 (가) 30분')
+    expect(text(wait)).toBe('홍○○ 27741 도수 (가) 30분')
     expect(block(/^18842 문○○/).getAttribute('aria-label')).toBe('18842 문○○ 도수 (다) 10:00–10:30 30분 · 취소 · 구글에 아직 못 보냄')
     expect(within(block(/^10231 김○○/)).queryByTitle('구글에 아직 못 보냄')).toBeNull()
   })
@@ -908,7 +908,7 @@ describe('AC-8532.5: 시행자 없는 지난 예약', () => {
       google: linked(),
     })
     const past = block(/^73450 한예○/)
-    expect(text(past)).toBe('73450 한예○ 도수 30분')
+    expect(text(past)).toBe('한예○ 73450 도수 30분')
     expect(past.getAttribute('aria-label')).toBe('73450 한예○ 도수 10:00–10:30 30분')
     expect(past.className).toContain('bg-cal-banana')
     expect(past.className).toContain('text-cal-banana-on')
@@ -945,19 +945,19 @@ const OWN = (over: Partial<CalAppt>) =>
   appt({ id: 'own', day: TODAY, start: 600, chart: '1234', name: '홍길동', staffId: 'ga', staffName: '정호연', staffMark: '호', kindId: 'dosu30ho', kindName: '도수 30분(호)', ...over })
 
 describe('AC-8548.2: 칸 글은 종류 이름에 든 시행자 표시·길이를 겹쳐 적지 않는다', () => {
-  it('AC-8548.2: `도수 30분(호)`·(호)·30분 → 칸 `1234 홍길동 도수 30분(호)`, 이름표에도 표시·길이를 다시 적지 않는다', () => {
+  it('AC-8548.2: `도수 30분(호)`·(호)·30분 → 칸 `홍길동 1234 도수 30분(호)`, 이름표에도 표시·길이를 다시 적지 않는다', () => {
     renderGrid({ appts: [OWN({})] })
     const cell = block(/^1234 홍길동/)
-    expect(text(cell)).toBe('1234 홍길동 도수 30분(호)')
+    expect(text(cell)).toBe('홍길동 1234 도수 30분(호)')
     expect(cell.getAttribute('aria-label')).toBe('1234 홍길동 도수 30분(호) 10:00–10:30')
   })
 
-  it('AC-8548.2: 시행자가 (원)이면 `1234 홍길동 도수 30분(호) (원)`, 길이가 이름과 다르면(40분) 끝 길이는 적는다', () => {
+  it('AC-8548.2: 시행자가 (원)이면 `홍길동 1234 도수 30분(호) (원)`, 길이가 이름과 다르면(40분) 끝 길이는 적는다', () => {
     renderGrid({ appts: [OWN({ staffName: '박지원', staffMark: '원' })] })
-    expect(text(block(/^1234 홍길동/))).toBe('1234 홍길동 도수 30분(호) (원)')
+    expect(text(block(/^1234 홍길동/))).toBe('홍길동 1234 도수 30분(호) (원)')
     cleanup()
     renderGrid({ appts: [OWN({ staffName: '박지원', staffMark: '원', len: 40 })] })
-    expect(text(block(/^1234 홍길동/))).toBe('1234 홍길동 도수 30분(호) (원) 40분')
+    expect(text(block(/^1234 홍길동/))).toBe('홍길동 1234 도수 30분(호) (원) 40분')
     expect(block(/^1234 홍길동/).getAttribute('aria-label')).toBe('1234 홍길동 도수 30분(호) (원) 10:00–10:40 40분')
   })
 
@@ -973,9 +973,9 @@ describe('AC-8548.2: 칸 글은 종류 이름에 든 시행자 표시·길이를
     expect(text(day)).not.toContain('30분 ·')
   })
 
-  it('AC-8548.3: 지금 기본 종류(이름에 길이·표시 없음)는 칸 글이 지금과 같다(`1234 홍길동 도수 (호) 30분`)', () => {
+  it('AC-8548.3: 지금 기본 종류(이름에 길이·표시 없음)는 칸 글이 지금과 같다(`홍길동 1234 도수 (호) 30분`)', () => {
     renderGrid({ appts: [OWN({ kindId: 'dosu', kindName: '도수' })] })
-    expect(text(block(/^1234 홍길동/))).toBe('1234 홍길동 도수 (호) 30분')
+    expect(text(block(/^1234 홍길동/))).toBe('홍길동 1234 도수 (호) 30분')
     expect(block(/^1234 홍길동/).getAttribute('aria-label')).toBe('1234 홍길동 도수 (호) 10:00–10:30 30분')
     cleanup()
     renderGrid({ days: [TODAY], appts: [OWN({ kindId: 'dosu', kindName: '도수', memo: '자보' })] })

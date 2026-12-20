@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type MouseEvent } from 'react'
+import { useState, type CSSProperties, type MouseEvent } from 'react'
 import { ds } from '@/components/ui/classes'
 import { hoursOn, isClosedOn } from '@/lib/calendar/clinic'
 import { apptPaint } from '@/lib/calendar/gpaint'
@@ -24,6 +24,8 @@ import { dateNum, dayChips, dayLabel, FIX_LOOK, fixLabel, FixText, Hatch, hm, SL
 // 못 보낸 예약(waiting)은 주황 시계, 고쳐야 할 구글 일정(fixes)은 노란 빗금 칸(시간 있음 → 예약 칸과 나란히, 하루 종일 → 종일 줄 칩, 누르면 onFix),
 // 종일 줄은 하루 종일 휴무 한 칩·반차 흰 칩·메모 캘린더 기본 색(parts dayChips). google이 없으면 지금 모양 그대로.
 // 시작은 5분 단위(09:15)도 그 분 자리에 놓고, 시간 표 칸·누름·마우스 올림은 10분 그대로다(AC-8532.4)
+// 시안 B(ui-mockb AC-17206.2 · AC-17206.4): 이 표는 화면의 예약표 카드 안(맨 위 줄 = 합계)에 놓여 둘레 테두리가 없다. 날 칸마다 --col(요일 차례)을 주고
+// 예약 · 비트 예약 · 고쳐야 할 칸은 data-slot + --row로 처음 그릴 때 위에서 떨어진다(움직임은 globals.css, 움직임 줄이기면 없음)
 
 export type GridDraft = { day: string; start: number; len: number; editing: boolean; warn: boolean }
 
@@ -121,7 +123,8 @@ export function TimeGrid({
     return bands.filter((band) => band.from < band.to)
   }
 
-  function column(day: string) {
+  // col = 보이는 요일 차례(0부터) — 칸 떨어짐 차례 --col(ui-mockb AC-17206.4)
+  function column(day: string, col: number) {
     // 같은 시각·같은 길이면 시행자 차례(시안 lay), 비트 예약 칸은 뒤
     const list = appts.filter((a) => a.day === day).sort((a, b) => staffOrder(a.staffId) - staffOrder(b.staffId))
     const dayGhosts = ghosts.filter((g) => g.day === day)
@@ -147,6 +150,7 @@ export function TimeGrid({
         data-slot-day={day}
         data-today={isToday ? 'true' : undefined}
         data-closed={isClosedOn(settings, day) ? 'true' : undefined}
+        style={{ '--col': col } as CSSProperties}
         className={`relative min-w-0 flex-1 cursor-pointer border-l border-line ${isToday ? 'bg-accent-soft/40' : ''}`}
         onClick={(e) => {
           if (!onBlock(e)) onSlot(day, slotAt(e))
@@ -250,8 +254,8 @@ export function TimeGrid({
   }
 
   return (
-    <section aria-label="예약표" className="relative min-w-0 overflow-clip rounded-control border border-line bg-surface">
-      <div className="sticky top-0 z-8 flex border-b border-line bg-surface">
+    <section aria-label="예약표" className="relative min-w-0 overflow-clip bg-surface">
+      <div className="sticky top-0 z-8 flex border-b border-line bg-field">
         <div className={GUTTER} />
         {days.map((day) => {
           const isToday = day === today
@@ -264,7 +268,7 @@ export function TimeGrid({
               aria-label={`${dayLabel(day)}${isToday ? ' 오늘' : ''}${closed ? ' 휴진' : ''} 예약 ${count}`}
               tabIndex={mode === 'day' ? -1 : undefined}
               onClick={() => onDay(day)}
-              className={`flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-l border-line px-2 py-1.5 text-left hover:bg-canvas ${ds.focusRing}`}
+              className={`flex min-h-11.75 min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-l border-line px-2 py-1.5 text-left ${isToday ? 'bg-accent-soft' : 'hover:bg-hover'} ${ds.focusRing}`}
             >
               <span
                 className={

@@ -1,7 +1,7 @@
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
+import { Accent } from '@/components/ui/PageHeadline'
 import { weekdayOf } from '@/lib/analytics/dates'
 import type { CalSettings, KindColor } from '@/types/calendar'
 import type { GcalLook } from '@/types/gcal'
@@ -14,6 +14,7 @@ import { FIX_LOOK, WaitMark } from './rows/parts'
 // 이 파일 아래쪽은 예약 판 부품(AddPanel·DetailPanel·AllDayPanel·RateTable·SummaryLine·gcal/)이 같이 쓰는 작은 조각이다:
 // 시각·날짜 글, 색 표시(--cal-* 토큰 이름만 쓴다, 값은 globals.css :root), 도착·변경 표시, 아이콘. 다른 부품 파일은 글(gcal/labels)·표시(rows/parts)만 import한다(순환 없음).
 // 톱니(예약 설정)는 설정 › 구글 캘린더 › 시행자·종류로 가는 링크다(google-link AC-8529.3 — 옛 예약 설정 서랍은 지웠다)
+// 시안 B(ui-mockb AC-17206.1): 머리는 32px 제목 바로 옆 ‹ › [오늘] / 오른쪽 일·주·월 나눔 단추(ds.seg) · 톱니 그림 단추(ds.iconButton) · [+ 예약 더하기](data-sheen)
 
 export type CalView = 'day' | 'week' | 'month'
 
@@ -141,12 +142,6 @@ export function CalIcon({ name, size = 16, className = '' }: { name: CalIconName
   )
 }
 
-/** 아이콘만 있는 단추(36px, 폰 44px). bordered = 테두리 있는 보조 모양 */
-export const iconButton = (bordered: boolean) =>
-  `inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-control border text-ink-2 transition not-disabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 max-md:size-11 ${ds.focusRing} ${
-    bordered ? 'border-line-strong bg-surface' : 'border-transparent'
-  }`
-
 // ── 도구 줄 ─────────────────────────────────────────────────
 
 const UNIT: Record<CalView, string> = { day: '날', week: '주', month: '달' }
@@ -170,60 +165,94 @@ type ToolbarProps = {
   onAdd(): void
 }
 
-/** 머리말(ui-glow AC-17114.1): eyebrow '예약 · {일|주|월} 보기', 제목은 기간 글 그대로('YYYY년 ' + 기간, 기간이 Accent).
- * 도구는 머리말 오른쪽(aside)에 그대로: [오늘]·◀▶ | [일·주·월]·[설정]·[+ 예약 더하기] */
+// 머리말 eyebrow 타자 단계 수(PageHeadline과 같은 셈: 글자 수 + 2, 적어도 4)
+const typeChars = (label: string) => ({ '--chars': Math.max(4, [...label].length + 2) }) as CSSProperties
+
+/** 예약 · 내 일정 머리(ui-mockb AC-17206.1 · AC-17206.5, 시안 B calendar() .heading): 뿌리 data-rise ·
+ * 왼쪽 = eyebrow(data-type 타자) 위, 아래 줄에 32px 제목(headline-page) 바로 옆 nav(‹ › [오늘]) / 오른쪽 = tools 한 줄.
+ * PageHeadline은 제목 옆 칸이 없어 같은 모양을 여기서 짓는다(글자 · 색 · 움직임 표시는 PageHeadline과 같은 이름) */
+export function NavHeadline({ eyebrow, title, nav, tools }: { eyebrow: string; title: ReactNode; nav: ReactNode; tools: ReactNode }) {
+  return (
+    <div data-rise="0" className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <p
+          data-type=""
+          style={typeChars(eyebrow)}
+          className="relative mb-1.5 flex w-fit items-center gap-3 whitespace-nowrap pr-1.5 text-small font-semibold text-accent before:h-0.5 before:w-5.5 before:shrink-0 before:bg-current"
+        >
+          {eyebrow}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h1 className="mr-2.5 text-headline-page font-semibold text-ink">{title}</h1>
+          {nav}
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">{tools}</div>
+    </div>
+  )
+}
+
+/** 머리말(ui-mockb AC-17206.1): eyebrow '예약 · {일|주|월} 보기', 제목은 기간 글 그대로('YYYY년 ' + 기간, 기간이 Accent, 32px).
+ * 제목 바로 옆 [이전] [다음] [오늘] | 오른쪽 [일·주·월] · [예약 설정](그림 단추, 같은 링크) · [+ 예약 더하기] */
 export function CalendarToolbar({ view, from, to, onView, onToday, onPrev, onNext, onAdd }: ToolbarProps) {
   const [head, rest] = periodParts(view, from, to)
+  const nav = (
+    <>
+      <button type="button" aria-label={`이전 ${UNIT[view]}`} className={ds.iconButton} onClick={onPrev}>
+        <CalIcon name="left" size={18} />
+      </button>
+      <button type="button" aria-label={`다음 ${UNIT[view]}`} className={ds.iconButton} onClick={onNext}>
+        <CalIcon name="right" size={18} />
+      </button>
+      <button type="button" className={ds.button.compact} onClick={onToday}>
+        오늘
+      </button>
+    </>
+  )
   const tools = (
     <>
-      <div className="flex items-center gap-1.5">
-        <button type="button" className={ds.button.secondary} onClick={onToday}>
-          오늘
-        </button>
-        <button type="button" aria-label={`이전 ${UNIT[view]}`} className={iconButton(false)} onClick={onPrev}>
-          <CalIcon name="left" size={18} />
-        </button>
-        <button type="button" aria-label={`다음 ${UNIT[view]}`} className={iconButton(false)} onClick={onNext}>
-          <CalIcon name="right" size={18} />
-        </button>
+      <div role="group" aria-label="보기" className={ds.seg.track}>
+        {VIEWS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={view === value}
+            className={`${ds.seg.item} ${view === value ? ds.seg.on : ds.seg.off}`}
+            onClick={() => onView(value)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
-      <div className="flex items-center gap-2">
-        <div role="group" aria-label="보기" className={`${ds.segment.group} max-md:flex-1 max-md:grid-cols-3`}>
-          {VIEWS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={view === value}
-              className={`${ds.segment.button} ${view === value ? ds.segment.on : ds.segment.off}`}
-              onClick={() => onView(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <Link href={G.GCAL_COLORS_HREF} aria-label="예약 설정" title="예약 설정 (설정 › 구글 캘린더 › 시행자·종류)" className={iconButton(true)}>
-          <CalIcon name="gear" size={18} />
-        </Link>
-        <button type="button" aria-label="예약 더하기" className={ds.button.primary} onClick={onAdd}>
-          <CalIcon name="plus" />
-          <span className="max-md:hidden">예약 더하기</span>
-          <span className="md:hidden">예약</span>
-        </button>
-      </div>
+      <Link href={G.GCAL_COLORS_HREF} aria-label="예약 설정" title="예약 설정 (설정 › 구글 캘린더 › 시행자·종류)" className={ds.iconButton}>
+        <CalIcon name="gear" size={18} />
+      </Link>
+      <button type="button" aria-label="예약 더하기" data-sheen="" className={ds.button.primary} onClick={onAdd}>
+        <CalIcon name="plus" />
+        <span className="max-md:hidden">예약 더하기</span>
+        <span className="md:hidden">예약</span>
+      </button>
     </>
   )
   return (
-    <PageHeadline size="hero" eyebrow={`예약${DOT}${VIEW_WORD[view]} 보기`} aside={tools} className="flex-wrap">
-      {head}
-      <Accent>{rest}</Accent>
-    </PageHeadline>
+    <NavHeadline
+      eyebrow={`예약${DOT}${VIEW_WORD[view]} 보기`}
+      title={
+        <>
+          {head}
+          <Accent>{rest}</Accent>
+        </>
+      }
+      nav={nav}
+      tools={tools}
+    />
   )
 }
 
 // ── 안내 줄 ─────────────────────────────────────────────────
 
 const GROUP = 'inline-flex flex-wrap items-center gap-x-3 gap-y-1'
-const GROUP_NAME = 'font-semibold text-ink-2'
+const GROUP_NAME = 'font-semibold text-ink'
 const ITEM = 'inline-flex items-center gap-1 whitespace-nowrap'
 
 /** 이은 병원의 안내 줄(google-link AC-8532.1, notes-calendar `week` 안내 줄): 색 묶음이 '색 (구글과 같음)'이고 휴무·반차·취소·변경·캘린더 기본 색을 더한다.
@@ -234,7 +263,7 @@ function LegendBody({ settings, bit, google }: { settings: CalSettings; bit: boo
   const fixed = settings.kinds.filter((kind) => kind.color !== null)
   const follow = settings.kinds.filter((kind) => kind.color === null).map((kind) => kind.name)
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-caption text-muted">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-ink-2">
       {bit ? (
         <span className="inline-flex h-5.5 items-center gap-1.5 rounded-control bg-positive-soft px-2 font-semibold whitespace-nowrap text-positive">
           <svg aria-hidden="true" width="6" height="6" viewBox="0 0 6 6" className="shrink-0">
@@ -333,7 +362,7 @@ function LegendBody({ settings, bit, google }: { settings: CalSettings; bit: boo
   )
 }
 
-/** 도구 줄 아래 안내 줄: 비트 연결 · 색 · 도착 · 변경. 폰은 [색·도착 표시 보기]로 접어 둔다(시안 기본값 23) */
+/** 도구 줄 아래 안내 줄: 비트 연결 · 색 · 도착 · 변경. 폰은 [색·도착 표시 보기]로 접어 둔다(시안 기본값 23). 글자 · 사이는 시안 B .cal-key(12px · ink-2 · 12px) */
 export function CalendarLegend({ settings, bit, google = null }: { settings: CalSettings; bit: boolean; google?: LegendGoogle | null }): ReactNode {
   return (
     <>

@@ -95,7 +95,7 @@ afterEach(() => {
 })
 
 describe('AC-10106.1: 처음 화면', () => {
-  it('AC-10106.1: 열면 한국 날짜 오늘(12월 7일)이 든 달의 월 보기이고, 도구 줄 차례가 [오늘] [‹] [›] 기간 h1 | [일|주|월] [일정 추가]이며 넓은 화면(data-wide-page)이다', async () => {
+  it('AC-10106.1·AC-17206.5: 열면 한국 날짜 오늘(12월 7일)이 든 달의 월 보기이고, 도구 줄 차례가 기간 h1 [‹] [›] [오늘] | [일|주|월] [일정 추가](시안 B 예약 머리와 같음)이며 넓은 화면(data-wide-page)이다', async () => {
     const board = await open()
     const root = document.querySelector('[data-wide-page]')
     expect(root).not.toBeNull()
@@ -104,10 +104,10 @@ describe('AC-10106.1: 처음 화면', () => {
       .getAllByRole('button')
       .slice(0, 7)
       .map((b) => b.getAttribute('aria-label') ?? b.textContent)
-    expect(names).toEqual(['오늘', '이전 달', '다음 달', '일', '주', '월', '일정 추가'])
+    expect(names).toEqual(['이전 달', '다음 달', '오늘', '일', '주', '월', '일정 추가'])
     const h1 = screen.getByRole('heading', { level: 1 })
-    expect(before(screen.getByRole('button', { name: '다음 달' }), h1)).toBe(true)
-    expect(before(h1, screen.getByRole('group', { name: '보기' }))).toBe(true)
+    expect(before(h1, screen.getByRole('button', { name: '이전 달' }))).toBe(true)
+    expect(before(screen.getByRole('button', { name: '오늘' }), screen.getByRole('group', { name: '보기' }))).toBe(true)
     expect(before(screen.getByRole('button', { name: '일정 추가' }), board)).toBe(true)
     expect(screen.getByRole('button', { name: '월' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: '주' }).getAttribute('aria-pressed')).toBe('false')

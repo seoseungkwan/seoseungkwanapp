@@ -312,11 +312,11 @@ describe('AC-5905.1 예약표 보기', () => {
     expect(document.querySelector('[data-today="true"]')?.getAttribute('data-slot-day')).toBe(TODAY)
   })
 
-  it('AC-5905.1: 칸 글은 `차트번호 이름 종류 (표시)` + 길이, 같은 날 예약이 그 날 칸에 있다', async () => {
+  it('AC-5905.1·AC-17206.3: 칸 글은 `이름 차트번호` + `종류 (표시)` + 길이(시안 B 차례), 같은 날 예약이 그 날 칸에 있다', async () => {
     await open()
     const a1 = block(/^10231 김○○ 도수 \(가\) 09:30–10:00 30분/)
     expect(a1.closest('[data-slot-day]')?.getAttribute('data-slot-day')).toBe(TODAY)
-    expect(text(a1)).toContain('10231 김○○ 도수 (가) 30분')
+    expect(text(a1)).toContain('김○○ 10231 도수 (가) 30분')
   })
 
   it('AC-5905.1: 설정이 일요일 보기를 켜면 주 보기는 월~일이다', async () => {
@@ -651,6 +651,47 @@ describe('AC-5907.2 합계 줄', () => {
     fireEvent.click(screen.getByRole('button', { name: '월' }))
     await screen.findByRole('region', { name: '월 보기' })
     expect(items(screen.getByRole('button', { name: /이 달 합계/ }))[0]).toBe('예약 4')
+  })
+})
+
+describe('AC-17206.2 이 주 합계는 예약표 카드 안 맨 위 줄 (ui-mockb, 시안 B week-card)', () => {
+  const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+  it('AC-17206.2: 안내 줄 → 예약표 카드 차례이고, 카드 맨 위 줄이 이 주 합계 · 그 아래가 예약표다', async () => {
+    await open()
+    const line = screen.getByRole('button', { name: /이 주 합계/ })
+    const card = line.closest<HTMLElement>('[data-week-card]')
+    expect(card, '예약표 카드').not.toBeNull()
+    const grid = screen.getByRole('region', { name: '예약표' })
+    expect(card!.contains(grid)).toBe(true)
+    expect(card!.firstElementChild!.contains(line)).toBe(true)
+    expect(follows(line, grid)).toBe(true)
+    const legend = screen.getAllByText('비트 없는 기기')[0]!
+    expect(card!.contains(legend)).toBe(false)
+    expect(follows(legend, card!)).toBe(true)
+    expect(line.textContent).toContain('시행자·종류별 ▾')
+  })
+
+  it('AC-17206.2: [시행자·종류별 ▾]를 누르면 그 줄 바로 아래(예약표 위, 카드 안)로 펼쳐진다', async () => {
+    await open()
+    const line = screen.getByRole('button', { name: /이 주 합계/ })
+    fireEvent.click(within(line).getByText('시행자·종류별 ▾'))
+    const panel = screen.getByRole('region', { name: '이 주 나눠 보기' })
+    const card = line.closest<HTMLElement>('[data-week-card]')!
+    expect(card.contains(panel)).toBe(true)
+    expect(follows(line, panel)).toBe(true)
+    expect(follows(panel, screen.getByRole('region', { name: '예약표' }))).toBe(true)
+    expect(line.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('AC-17206.2: 월 보기도 이 달 합계가 카드 맨 위 줄이고 그 아래가 월 칸이다', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: '월' }))
+    const month = await screen.findByRole('region', { name: '월 보기' })
+    const line = screen.getByRole('button', { name: /이 달 합계/ })
+    const card = line.closest<HTMLElement>('[data-week-card]')!
+    expect(card.contains(month)).toBe(true)
+    expect(card.firstElementChild!.contains(line)).toBe(true)
   })
 })
 

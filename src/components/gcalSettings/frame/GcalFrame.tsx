@@ -5,6 +5,7 @@ import { Fragment, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { useDesk } from '@/components/shell/role'
 import { WriteOnly } from '@/components/shell/viewing'
+import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
 import { BIT_PC_HREF, FRAME_TEXT, GCAL_HREF, SETTINGS_HREF } from './labels'
 
@@ -31,12 +32,11 @@ const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
 const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 const newBadge = 'rounded-full bg-accent-soft px-1.5 text-caption font-semibold text-accent-strong'
 
-// 구글 캘린더 안 메뉴(시안 .gtop .vseg): 34px·좌우 18px·body 500, 눌린 칸 accent-soft·accent-strong 600
-const segGroup = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
-const segButton =
-  'h-8.5 cursor-pointer border-l border-line-strong px-4.5 text-body first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40'
-const segOn = 'bg-accent-soft font-semibold text-accent-strong'
-const segOff = 'font-medium text-ink-2 transition not-disabled:hover:bg-canvas'
+// 구글 캘린더 안 메뉴: 시안 B 나눔 단추(ds.seg — 홈 안 알약, ui-mockb design.md §5 '내 일정 · 구글 캘린더 설정 머리도 같은 모양'). 닫아 둔 칸은 흐리게
+const segGroup = ds.seg.track
+const segButton = `${ds.seg.item} disabled:cursor-not-allowed disabled:opacity-40`
+const segOn = ds.seg.on
+const segOff = ds.seg.off
 
 // 차례 띠(시안 .flow): 28px 둥근 칩, 지난 것 positive, 지금 것 accent 바탕 흰 글자
 const flowItem = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5'
