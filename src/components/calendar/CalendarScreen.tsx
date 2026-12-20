@@ -162,7 +162,7 @@ const countRow = ({ day, staffId, staffName, kindId, kindName, status, auto, ori
 
 // 고치는 예약(spec gcal-move-week REQ-17301): 지금 보는 기간 목록의 (다시 읽은) 모습이 먼저, 날짜를 보는 기간 밖으로 바꿔 목록에서 빠졌으면
 // 판이 열린 동안 마지막으로 본 모습(seen, AC-17301.4 — 그사이 생긴 구글 짝을 새 일정 id로 덮지 않게), 그것도 없으면 판을 연 때의 모습.
-// 저장 쓰기의 구글 보낼 것(googlePatch)과 판의 시행자 '없음'(allowNoStaff)이 같은 차례를 본다
+// 저장 쓰기의 구글 보낼 것(googlePatch)은 셋을 다 보고, 판의 시행자 '없음'(allowNoStaff)은 그리기라 seen을 빼고(null) 목록 · 연 때 모습만 본다
 type AddLayer = Extract<Layer, { kind: 'add' }>
 function editTarget(layer: AddLayer | null, appts: readonly CalAppt[], seen: CalAppt | null): CalAppt | null {
   if (layer === null || layer.editId === null) return null
