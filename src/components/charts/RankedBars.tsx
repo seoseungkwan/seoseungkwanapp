@@ -3,6 +3,7 @@ import { formatCount, formatRate, percentOf } from './format'
 // 순위 막대 (b2b-redesign REQ-205 AC-205.6, design.md '차트 부품', UI_GUIDE '차트'·'순위 막대'). 그림은 승인 시안 docs/mockups/b2b-redesign/parts.mjs의 regionsChart다.
 // HTML 막대다: 막대 폭만 % inline style(width)이고 글자는 HTML 글자라 칸 폭이 바뀌어도 크기가 그대로다.
 // 보이는 글자(이름·값·몫)가 곧 정보이고 막대는 꾸밈(aria-hidden)이다. 상자가 아니다(테두리 없음). 서버에서 그대로 그린다(훅·움직임 없음)
+// 앱 화면에서 막대는 왼쪽에서 늘어난다(data-stretch, ui-mockb AC-17205.4 · 시안 .bar). 랜딩 미리보기도 이 부품을 쓰므로 inline style은 폭 % 하나 그대로다(차례 --i 없음)
 
 export type RankedItem = { name: string; value: number; rest?: boolean } // rest = '그 밖'·'주소 없음'
 
@@ -29,6 +30,7 @@ export function RankedBars({ title, unit, items, showShare = false }: Props) {
           <span className={`w-20 shrink-0 truncate text-small ${item.rest ? 'text-muted' : 'text-ink-2'}`}>{item.name}</span>
           <div aria-hidden="true" className="min-w-0 flex-1">
             <div
+              data-stretch=""
               className={`h-2.5 ${item.rest ? 'bg-line-strong' : 'bg-accent'}`}
               style={{ width: `${percentOf(item.value, max)}%` }}
             />

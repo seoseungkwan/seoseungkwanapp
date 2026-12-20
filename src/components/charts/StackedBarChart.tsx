@@ -7,7 +7,8 @@ import { niceScale } from './scale'
 // 그림 전체는 꾸밈(aria-hidden)이고 숫자는 sr-only 표가 준다. 가로 눈금선만 있다(세로 선·바깥 테두리 없음).
 // 집계 중·일부 기간 칸은 한 막대 + 빗금(viewBox 없는 svg 안 path 하나, currentColor) + 1px accent 테두리. 패턴·id를 쓰지 않아 한 쪽에 차트가 둘이어도 겹치지 않는다.
 // 다만 그 칸 합이 0 이하이면 다 센 0 칸과 똑같이 테두리·빗금 없이 그린다(bar-scale AC-5703.1, 막대 위 글은 그대로).
-// 서버에서 그대로 그린다(훅·움직임 없음). 색은 토큰 클래스로만 준다
+// 서버에서 그대로 그린다(훅·움직임 없음). 색은 토큰 클래스로만 준다. 앱 화면에서 막대 · 비교 막대는 바닥에서 솟는다(data-grow, ui-mockb AC-17205.4).
+// 랜딩 미리보기도 이 부품을 쓰므로 inline style은 높이 · 위치 % 하나씩 그대로다(칸 차례 --i 없이 함께 솟는다)
 
 // hatch-warning: 구분 없음 조각(rx-picker AC-806.4). warning-soft 바탕 + 1px warning 테두리(시안 .s-gap) + text-warning 빗금이다
 // 통계 화면(first90 design.md 5-4): f90 = 90일초진(bg-st-f90), ret = 재진(bg-st-ret), rough = 참고 금액(st-ref-2 바탕 + text-st-ref 3px 빗금 svg, 그라데이션 없음)
@@ -188,7 +189,7 @@ export function StackedBarChart({
                   ) : bucket.blank === 'future' ? null : (
                     <>
                       {typeof bucket.comparison === 'number' && (
-                        <div className={`w-1/6 max-w-2.5 bg-faint${move}`} style={{ height: at(bucket.comparison, scale.max) }} />
+                        <div data-grow="" className={`w-1/6 max-w-2.5 bg-faint${move}`} style={{ height: at(bucket.comparison, scale.max) }} />
                       )}
                       {bucket.mark === 'unchecked' ? (
                         <UncheckedBox width={size.bar} noLabel={dense} labelScreen={labelScreen} />
@@ -327,13 +328,13 @@ function Bar({ bucket, series, total, max, width, compact, noLabel, strong, moti
     // 합이 0 이하이면 다 센 0 칸과 똑같다 — 테두리·빗금·조각 없이 감싸개와 막대 위 글만(bar-scale AC-5703.1)
     if (!(total > 0)) {
       return (
-        <div className={stack} style={{ height: at(total, max) }}>
+        <div data-grow="" className={stack} style={{ height: at(total, max) }}>
           {label}
         </div>
       )
     }
     return (
-      <div className={`relative w-1/2 ${width} border border-accent bg-surface${move}`} style={{ height: at(total, max) }}>
+      <div data-grow="" className={`relative w-1/2 ${width} border border-accent bg-surface${move}`} style={{ height: at(total, max) }}>
         <HatchLines color="text-accent" />
         {label}
       </div>
@@ -342,7 +343,7 @@ function Bar({ bucket, series, total, max, width, compact, noLabel, strong, moti
 
   // 첫 계열이 맨 위(flex-col 첫째), 계열 사이 2px. 0인 계열은 그리지 않는다(빈 틈이 생기지 않게)
   return (
-    <div className={stack} style={{ height: at(total, max) }}>
+    <div data-grow="" className={stack} style={{ height: at(total, max) }}>
       {label}
       {series.map((s, i) => {
         const value = bucket.values[i] ?? 0

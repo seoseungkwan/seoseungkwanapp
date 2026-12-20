@@ -22,9 +22,12 @@ const html = (viz: VizModel, scale?: VizScale | null, size: ItemSize = 'M', mode
   renderToStaticMarkup(<Viz viz={viz} size={size} ctx={ALL} mode={mode} readOnly={false} scale={scale} />)
 const bare = (viz: VizModel, size: ItemSize = 'M', mode: VizMode = 'stats') => renderToStaticMarkup(<Viz viz={viz} size={size} ctx={ALL} mode={mode} readOnly={false} />)
 
+// 여러 줄 선의 강조 x 표시(세로 점선 + 강조 점, 시안 B ui-mockb AC-17205.4)는 그림 자료가 아니라 마우스 자리라 뺀다
+const FOCUS = /<g data-focus="[^"]*"[^>]*>(?:<line[^>]*><\/line>|<g[^>]*>(?:<circle[^>]*><\/circle>)*<\/g>)*<\/g>/g
+
 /** 그림의 자리 · 크기만: 네모 'x,y 폭x높이' · 선 d · 점 'x,y' · 가로 막대 폭 % · 칸 그림 단계 */
 function marks(text: string): string[] {
-  return [...text.matchAll(/<(path|rect|circle)\b[^>]*>|width:([\d.]+%)|<td[^>]*\bbg-st-(h\d)\b/g)].flatMap((found) => {
+  return [...text.replace(FOCUS, '').matchAll(/<(path|rect|circle)\b[^>]*>|width:([\d.]+%)|<td[^>]*\bbg-st-(h\d)\b/g)].flatMap((found) => {
     const only = found[2] ?? found[3]
     if (only !== undefined) return [only]
     const at = (name: string) => new RegExp(` ${name}="([^"]*)"`).exec(found[0])?.[1] ?? ''

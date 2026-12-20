@@ -495,11 +495,14 @@ describe('AC-3709.4: [총환자 대비 %] 꺾은선', () => {
     const { root } = pctOf(sevenInput())
     const figure = figureOf(root)
     expect(within(figure).getByText('(%)')).toBeTruthy()
-    const polyline = figure.querySelector('polyline')!
-    expect(polyline.getAttribute('class')!.split(/\s+/)).toContain('stroke-accent')
+    // 시안 B(ui-mockb AC-17205.4): 꺾은선은 값 있는 점 사이 선분(끝점 % = (칸 + 0.5) ÷ 7)
+    const segments = [...figure.querySelectorAll('line[data-draw]')]
+    for (const one of segments) expect(one.getAttribute('class')!.split(/\s+/)).toContain('stroke-accent')
     // 쉬는 날(셋째 칸)을 건너 여섯 점을 잇는다
-    expect(polyline.getAttribute('points')!.split(' ').map((p) => p.split(',')[0])).toEqual(['0.5', '1.5', '3.5', '4.5', '5.5', '6.5'])
-    expect(figure.querySelectorAll('circle')).toHaveLength(6)
+    const xs = [segments[0]!.getAttribute('x1'), ...segments.map((one) => one.getAttribute('x2'))]
+    expect(xs).toEqual(['0.5', '1.5', '3.5', '4.5', '5.5', '6.5'].map((at) => `${Number(((Number(at) / 7) * 100).toFixed(2))}%`))
+    // 칸마다 점(8px) 하나 — 마우스를 대면 보이는 강조 점(data-cross)은 빼고 센다
+    expect([...figure.querySelectorAll('circle')].filter((one) => one.closest('[data-cross]') === null)).toHaveLength(6)
     expect(trendLineOf(root)).not.toBeNull()
     expect(columnsOf(root)).toHaveLength(7)
   })

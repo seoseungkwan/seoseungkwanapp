@@ -16,8 +16,9 @@ import { TrendLine } from './StackedBarChart'
 // 덜 끝난 구간 점선(data-partial · strokeDasharray) · 추세 점선 · 범례 점선에는 달지 않는다(점선 무늬를 움직임이 덮지 않게).
 // 늘려 맞춘 그림(viewBox를 preserveAspectRatio none으로 늘리고 vectorEffect="non-scaling-stroke")의 선에도 달지 않는다 — 크롬은 pathLength를
 // 그림 좌표 길이로 셈하고 대시는 화면 길이로 그어서, 긋는 동안 선이 토막 난 점선처럼 기어가다 끝에 한꺼번에 붙는다(1440 크롬에서 확인).
-// 그래서 지금 긋는 선은 작은 선(Sparkline) · 보드 여러 줄 선(LinesChart)이고, 총환자 대비 꺾은선(RateLineChart) · 보드 작은 선(SparkChart)은 지금처럼 그대로다.
-// 선 요소의 종류와 좌표(points · d)는 바뀌지 않는다. 값 · 이름은 모두 지어낸 것이다
+// 그래서 긋는 선은 작은 선(Sparkline) · 보드 여러 줄 선(LinesChart)이고, 보드 작은 선(SparkChart)은 지금처럼 그대로다.
+// 총환자 대비 꺾은선(RateLineChart)은 시안 B(ui-mockb AC-17205.4)에서 늘려 맞춤을 그만두고 끝점 % 선분(<line>)으로 그려 선분마다 긋는다(실제 px라 토막 나지 않음).
+// 보드 작은 선의 면은 그라데이션 채움(data-fill)이다. 선 요소의 좌표(points · d)는 바뀌지 않는다. 값 · 이름은 모두 지어낸 것이다
 
 afterEach(cleanup)
 
@@ -77,7 +78,7 @@ describe('AC-17109.1: 실선 주 선만 pathLength="1" · data-draw를 가진다
     for (const el of container.querySelectorAll('circle, line, rect, text')) expect(draws(el)).toBe(false)
   })
 
-  it('AC-17109.1: 통계 보드 작은 선(SparkChart) — 덜 끝난 구간 점선(data-partial · strokeDasharray)과 면에는 없고, 늘려 맞춘 선이라 주 선도 지금처럼 그대로다', () => {
+  it('AC-17109.1 · AC-17205.4: 통계 보드 작은 선(SparkChart) — 덜 끝난 구간 점선(data-partial · strokeDasharray)과 면에는 없고, 늘려 맞춘 선이라 주 선도 지금처럼 그대로다(면은 그라데이션 채움)', () => {
     const { container } = render(<SparkChart viz={{ kind: 'spark', values: [3, 5, 4, 8, 6], partialLast: true }} size="S" />)
     const partial = container.querySelector('path[data-partial="true"]')!
     expect(partial.getAttribute('stroke-dasharray')).toBe('3 3')
@@ -86,10 +87,11 @@ describe('AC-17109.1: 실선 주 선만 pathLength="1" · data-draw를 가진다
     expect(main!.getAttribute('d')).toBe('M2.0,42.0L71.3,26.8L140.5,34.4L209.8,4.0')
     expect(main!.getAttribute('vector-effect')).toBe('non-scaling-stroke')
     expect(drawnIn(container)).toEqual([])
-    expect(area!.getAttribute('fill-opacity')).toBe('0.08')
+    expect(area!.hasAttribute('data-fill')).toBe(true)
+    expect(area!.getAttribute('fill')).toMatch(/^url\(#.+-fade\)$/)
   })
 
-  it('AC-17109.1: 총환자 대비 꺾은선(RateLineChart) — 늘려 맞춘 polyline이라 지금처럼 그대로(좌표 · 굵기 맞춤 그대로), 점선 추세선에도 없다', () => {
+  it('AC-17109.1 · AC-17205.4: 총환자 대비 꺾은선(RateLineChart) — 값 있는 점 사이 실선 선분(<line>, 끝점 %)마다 있고 늘려 맞춤이 없으며, 점선 추세선에는 없다', () => {
     const points: RatePoint[] = [
       { key: 'a', label: '1', rangeLabel: '11월 1일', value: 10, partial: false },
       { key: 'b', label: '2', rangeLabel: '11월 2일', value: null, partial: false },
@@ -97,12 +99,21 @@ describe('AC-17109.1: 실선 주 선만 pathLength="1" · data-draw를 가진다
       { key: 'd', label: '4', rangeLabel: '11월 4일', value: 15, partial: true },
     ]
     const { container } = render(<RateLineChart title="총환자 대비" points={points} trend={{ from: { at: 0, value: 10 }, to: { at: 3, value: 18 } }} />)
-    const line = container.querySelector('polyline')!
-    expect(line.getAttribute('points')).toBe('0.5,50 2.5,0 3.5,25')
-    expect(line.getAttribute('vector-effect')).toBe('non-scaling-stroke')
-    const trend = container.querySelector('line')!
+    expect(container.querySelector('polyline')).toBeNull()
+    const segments = [...container.querySelectorAll('line[data-draw]')]
+    expect(segments.map((one) => ['x1', 'y1', 'x2', 'y2'].map((name) => one.getAttribute(name)))).toEqual([
+      ['12.5%', '50%', '62.5%', '0%'],
+      ['62.5%', '0%', '87.5%', '25%'],
+    ])
+    for (const one of segments) {
+      expect(one.getAttribute('pathLength')).toBe('1')
+      expect(one.hasAttribute('vector-effect')).toBe(false)
+      expect(one.getAttribute('stroke-dasharray')).toBeNull()
+    }
+    const trend = [...container.querySelectorAll('line')].find((one) => one.hasAttribute('stroke-dasharray'))!
     expect(trend.getAttribute('stroke-dasharray')).toBe('6 4')
-    expect(drawnIn(container)).toEqual([])
+    expect(draws(trend)).toBe(false)
+    expect(drawnIn(container)).toEqual(segments)
   })
 
   it('AC-17109.1: 추세선(TrendLine) · 범례의 추세 점선 · 꺾은선 표시에는 없다', () => {
@@ -154,22 +165,23 @@ function drawElements(file: string): Draw[] {
 }
 function drawProblems(d: Draw): string[] {
   const out: string[] = []
-  if (d.tag !== 'path' && d.tag !== 'polyline') out.push(`<${d.tag}>`)
+  if (d.tag !== 'path' && d.tag !== 'polyline' && d.tag !== 'line') out.push(`<${d.tag}>`)
   if (d.attrs.get('pathLength') !== '1') out.push('pathLength 1 없음')
   for (const name of ['strokeDasharray', 'data-partial', 'vectorEffect']) if (d.attrs.has(name)) out.push(name)
   return out
 }
 
 describe('AC-17109.1 · AC-17109.3: 차트 · 보드 그림 소스의 선 긋기 표시', () => {
-  it('AC-17109.1: data-draw는 Sparkline · 보드 Charts 두 파일에만 있고, 모두 pathLength 1인 실선 path · polyline이다(점선 · 덜 끝남 · 늘려 맞춤 없음)', () => {
+  it('AC-17109.1 · AC-17205.4: data-draw는 총환자 대비 꺾은선 · Sparkline · 보드 Charts 세 파일에만 있고, 모두 pathLength 1인 실선 path · polyline · line이다(점선 · 덜 끝남 · 늘려 맞춤 없음)', () => {
     const all = sources().flatMap(drawElements)
-    expect([...new Set(all.map((d) => d.file))]).toEqual(['src/components/charts/Sparkline.tsx', 'src/components/stats/board/viz/Charts.tsx'])
+    expect([...new Set(all.map((d) => d.file))]).toEqual(['src/components/charts/RateLineChart.tsx', 'src/components/charts/Sparkline.tsx', 'src/components/stats/board/viz/Charts.tsx'])
     for (const d of all) expect(drawProblems(d), `${d.file} <${d.tag}>`).toEqual([])
   })
 
   it('AC-17109.1: 규칙이 잘못된 표시를 잡는다', () => {
     const bad = (tag: string, attrs: Record<string, string | null>) => drawProblems({ file: 'bad.tsx', tag, attrs: new Map(Object.entries({ 'data-draw': '', ...attrs })) })
     expect(bad('rect', { pathLength: '1' })).toEqual(['<rect>'])
+    expect(bad('line', { pathLength: '1' })).toEqual([])
     expect(bad('path', {})).toEqual(['pathLength 1 없음'])
     expect(bad('path', { pathLength: '1', strokeDasharray: '3 3' })).toEqual(['strokeDasharray'])
     expect(bad('path', { pathLength: '1', 'data-partial': 'true' })).toEqual(['data-partial'])

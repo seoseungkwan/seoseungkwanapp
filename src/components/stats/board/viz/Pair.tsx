@@ -40,7 +40,7 @@ export function PairBars({ viz }: { viz: Pair }) {
             <span className={at.name.trim()}>{thin(row.name)}</span>
             <b className={`text-right font-semibold ${i === last ? 'text-st-ink' : 'text-st-ink-2'}${at.text}`}>{row.text}</b>
             <span className={`col-span-2 mt-0.5 block h-1.5 overflow-clip rounded-full bg-st-h0${at.bar}`}>
-              <span className={`gw block h-full rounded-full ${i === last ? 'bg-accent' : PREV_BG}`} style={order(i, { width: widthOf(row.value) })} />
+              <span data-stretch="" className={`gw block h-full rounded-full ${i === last ? 'bg-accent' : PREV_BG}`} style={order(i, { width: widthOf(row.value) })} />
             </span>
           </div>
         ))}
@@ -69,7 +69,7 @@ function WideBars({ viz, last, widthOf }: { viz: Pair; last: number; widthOf: (v
             >
               <span>{row.name}</span>
               <span className="flex items-center gap-2 pr-24">
-                <span className="gw flex h-5.5 flex-none" style={order(i, { width: widthOf(row.value) })}>
+                <span data-stretch="" className="gw flex h-5.5 flex-none" style={order(i, { width: widthOf(row.value) })}>
                   {fills.map(({ value, bg }, k) => (
                     <span key={k} className={`block h-full ${bg}`} style={{ flex: `${value} 0 0` }} />
                   ))}

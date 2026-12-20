@@ -29,8 +29,9 @@ import {
   type ViewPick,
 } from './viewPick'
 
-// 기간 줄(spec stats-compare REQ-12603 · REQ-12604, 시안 docs/mockups/stats-compare .pbox): 흰 상자 하나에 두 줄과 안내 줄.
-// 첫 줄 = 보는 쪽(얼마씩 볼까요 · 기간 또는 날짜) · 칩 · 의사랑 상태 · [이 기간 불러오기](비트 PC만), 둘째 줄 = 비교할 쪽.
+// 기간 칸(spec stats-compare REQ-12603 · REQ-12604, 시안 docs/mockups/stats-compare .pbox → ui-mockb AC-17205.1 시안 B .filters 왼쪽 칸): 두 줄과 안내 줄.
+// 거르기 카드 하나(화면 StatsScreen) 왼쪽에 놓여 카드 모양은 화면이 준다. 첫 줄 = 보는 쪽(얼마씩 볼까요 · 기간 또는 날짜) · 칩 · 의사랑 상태, 둘째 줄 = 비교할 쪽.
+// [이 기간 불러오기]는 이 칸에 두지 않는다 — 머리말 오른쪽 주 단추(PeriodHead)가 같은 일(같은 함수)을 한다(AC-17205.1).
 // 여러 날은 지금 방식(spec stats-board AC-10003.1 · AC-10003.3) 그대로이고 비교할 쪽만 [바로 앞 | 작년 같은 때]를 고른다.
 // 칩: 저장본으로 그리면 `● 비트 PC 저장본 {M/D HH:MM}`(period.savedAt), 이 창에 불러온 자료면 지금 '비트 자료' 줄 글.
 // 직접 고르기(비트 PC만)는 날짜 두 칸이 열리고 맞는 날짜일 때만 고른다(지금 통계 직접 날짜 검사 checkCustom 그대로)
@@ -38,20 +39,16 @@ import {
 // 의사랑이면 화면이 loadedAt={null}(비트 칩 없음)과 status={uisMergeItem(...)}을 준다. 주지 않으면 지금 그림 그대로다
 
 const MONTHS_LABEL = '저장본에 있는 달'
-// [이 기간 불러오기](AC-10027.7): 칩 뒤, 불러오는 동안 `불러오는 중…`으로 막힌다(지금 불러오기 줄 단추와 같은 일)
-const LOAD = '이 기간 불러오기'
-const LOADING = '불러오는 중…'
 const PARTIAL = ' · 이번 달은 아직 세는 중' // 쉬운 말(AC-10037.5)
-const LOAD_MARK = `[${LOAD}]`
+const LOAD_MARK = '[이 기간 불러오기]'
 
-const BOX = 'mt-4 grid gap-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card'
-const ROW = 'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2'
-const CAP = 'w-17 whitespace-nowrap font-semibold text-st-ink'
-const SEG = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
-const SEG_BUTTON =
-  'h-7.5 cursor-pointer whitespace-nowrap border-l border-line-strong px-3 text-small first:border-l-0 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 시안 B .filters .stack(사이 9px → 간격 단계 8px) · .row(사이 12px, 이름 75px 13px 600)
+const BOX = 'grid min-w-0 content-start gap-2 text-small text-ink-2'
+const ROW = 'flex min-h-8.75 flex-wrap items-center gap-x-3 gap-y-2'
+const CAP = 'min-w-18.75 whitespace-nowrap text-small font-semibold text-ink'
+const SEG_BUTTON = `${ds.seg.item} whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40`
 const FIELD =
-  'h-8 cursor-pointer rounded-control border border-line-strong bg-surface px-3 text-small font-medium text-st-ink-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+  'h-8.75 cursor-pointer rounded-input border border-line-strong bg-field px-2.5 text-small font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-full bg-positive-soft px-3 text-small font-semibold text-positive'
 // 상태 칸 점(시안 .sitem i): ok 초록 · part 노랑 · none 회색
 const DOT = { ok: 'bg-positive', part: 'bg-warning', none: 'bg-faint' } as const
@@ -63,12 +60,10 @@ type Props = {
   period: BoardPeriod // 화면이 그리는 기간(비교할 쪽은 period.prev)
   choices: readonly PeriodChoice[] // periods.ts periodChoices
   loadedAt: string | null // 이 창에서 비트를 불러온 시각 'HH:MM'(저장본으로 그리면 쓰지 않음)
-  canLoad: boolean // 비트 PC(이 기기에서 불러올 수 있음)
-  loading?: boolean
-  onLoad?: () => void
-  need?: boolean // 두 쪽 가운데 이 창에 없는 쪽이 있음: [이 기간 불러오기]가 파란 단추다(AC-12603.4)
   notes?: readonly ViewNote[]
   status?: StatusItem | null // 상태 칸 하나(의사랑 합친 자료). 없으면 그리지 않는다
+  /** 이 칸 하나가 곧 거르기 카드일 때(불러오기 칸이 없는 화면): 카드 이름(section aria-label)과 카드 모양 class */
+  card?: { label: string; className: string }
 }
 
 function Chip({ text }: { text: string }) {
@@ -93,16 +88,9 @@ function Status({ item }: { item: StatusItem }) {
 type SegItem = { key: string; name: string; on: boolean; disabled?: boolean; onPick: () => void }
 function Segment({ label, items }: { label: string; items: readonly SegItem[] }) {
   return (
-    <span role="group" aria-label={label} className={SEG}>
+    <span role="group" aria-label={label} className={ds.seg.track}>
       {items.map(({ key, name, on, disabled = false, onPick }) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={on}
-          disabled={disabled}
-          onClick={onPick}
-          className={`${SEG_BUTTON} ${on ? 'bg-accent-soft font-semibold text-accent-strong' : 'font-medium text-ink-2 not-disabled:hover:bg-canvas'}`}
-        >
+        <button key={key} type="button" aria-pressed={on} disabled={disabled} onClick={onPick} className={`${SEG_BUTTON} ${on ? ds.seg.on : ds.seg.off}`}>
           {name}
         </button>
       ))}
@@ -231,13 +219,14 @@ const quickOf = (view: ViewPick, unit: SpanUnit, clock: SpanClock, onView: (view
   }))
 }
 
-export function PeriodLine({ view, onView, clock, period, choices, loadedAt, canLoad, loading = false, onLoad, need = false, notes = [], status = null }: Props) {
+export function PeriodLine({ view, onView, clock, period, choices, loadedAt, notes = [], status = null, card }: Props) {
   const { unit } = view
   const word = unitWord(unit)
   const chip = period.savedAt !== null ? `비트 PC 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
   const compare = period.prev === null ? '' : compareText(period)
+  const Root = card === undefined ? 'div' : 'section'
   return (
-    <div className={BOX}>
+    <Root aria-label={card?.label} className={card === undefined ? BOX : `${BOX} ${card.className}`}>
       <div className={ROW}>
         <span className={CAP}>보는 {word}</span>
         <Segment label="얼마씩 볼까요" items={UNITS.map((one) => ({ key: one.unit, name: one.name, on: one.unit === unit, onPick: () => onView(setUnit(view, one.unit, clock)) }))} />
@@ -246,7 +235,6 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, can
         ) : (
           <SpanPicker key={unit} view={view} unit={unit} side="a" clock={clock} onView={onView} />
         )}
-        <span className="flex-1" />
         {chip === null ? null : <Chip text={chip} />}
         {status === null ? null : (
           <>
@@ -254,19 +242,6 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, can
             <Status item={status} />
           </>
         )}
-        {canLoad && onLoad !== undefined ? (
-          <button
-            type="button"
-            aria-busy={loading ? true : undefined}
-            aria-disabled={loading ? true : undefined}
-            onClick={() => {
-              if (!loading) onLoad()
-            }}
-            className={need ? ds.button.primarySmall : ds.button.secondarySmall}
-          >
-            {loading ? LOADING : LOAD}
-          </button>
-        ) : null}
       </div>
       <div className={ROW}>
         <span className={CAP}>비교할 {word}</span>
@@ -297,6 +272,6 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, can
         )}
       </div>
       {notes.length === 0 ? null : <Notes notes={notes} />}
-    </div>
+    </Root>
   )
 }

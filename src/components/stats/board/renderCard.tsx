@@ -123,7 +123,7 @@ export const renderValue: RenderValue = (value, place): ReactNode => {
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       {num !== null ? (
-        <span className={summary ? 'text-st-22 font-semibold text-st-ink' : 'font-semibold text-st-ink'}>
+        <span className={summary ? 'text-heading font-semibold text-st-ink' : 'font-semibold text-st-ink'}>
           {num.text}
           {num.unit !== '' ? <small className="ml-0.5 text-small font-semibold text-st-ink-2">{num.unit}</small> : null}
         </span>

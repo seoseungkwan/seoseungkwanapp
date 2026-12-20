@@ -107,8 +107,9 @@ describe('AC-205.7: InlineBar — aria-hidden 감싸개(140×12) 안에 이번 �
 })
 
 // ── first90 REQ-4417 줄 안 막대 움직임 (design.md 5-4·5-3): motion이면 막대에 st-move-period(폭 300ms, globals.css CSS만). 주지 않으면 지금 마크업 그대로
+// 이번 막대는 앱 화면에서 왼쪽에서 늘어난다(data-stretch 표시 하나, ui-mockb AC-17205.4)
 const NOW_86 =
-  '<span aria-hidden="true" class="relative block h-3 w-35 shrink-0"><span class="absolute top-0.5 left-0 h-2 bg-accent" style="width:21.39%"></span><span class="absolute top-0 h-3 w-0.5 -translate-x-1/2 bg-faint" style="left:18.41%"></span></span>'
+  '<span aria-hidden="true" class="relative block h-3 w-35 shrink-0"><span data-stretch="" class="absolute top-0.5 left-0 h-2 bg-accent" style="width:21.39%"></span><span class="absolute top-0 h-3 w-0.5 -translate-x-1/2 bg-faint" style="left:18.41%"></span></span>'
 
 describe('AC-4417.2: InlineBar motion — 막대 폭이 바뀌면 st-move-period로 움직인다', () => {
   it('AC-4417.2: motion을 주지 않거나 false면 마크업이 지금과 한 글자도 같다(st- 이름 없음)', () => {

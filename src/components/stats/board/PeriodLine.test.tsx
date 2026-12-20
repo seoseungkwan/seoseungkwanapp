@@ -3,12 +3,15 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardPeriod } from '@/types/statsBoard'
 import { uisMergeItem, type StatusItem } from '../tabs/statsTabs'
+import { ds } from '@/components/ui/classes'
+import { PeriodHead } from './PeriodHead'
 import { PeriodLine } from './PeriodLine'
 import { boardPeriod, periodChoices, type PeriodPick } from './periods'
 import { START_VIEW, setUnit, viewPlan, type SpanClock, type ViewNote, type ViewPick, type ViewUnit } from './viewPick'
 
 // 기간 줄(spec stats-board AC-10003.1 · AC-10003.3 — 여러 날은 지금 방식 그대로, spec stats-compare REQ-12603 · REQ-12604 — 두 줄과 안내 줄,
-// 시안 docs/mockups/stats-compare .pbox). 첫 줄 보는 쪽 · 칩 · [이 기간 불러오기](비트 PC만), 둘째 줄 비교할 쪽
+// 시안 docs/mockups/stats-compare .pbox). 첫 줄 보는 쪽 · 칩, 둘째 줄 비교할 쪽.
+// 시안 B(ui-mockb AC-17205.1): [이 기간 불러오기](비트 PC만)는 기간 칸에서 머리말 오른쪽 칸(PeriodHead: 기간 글 · 비교 글 · 주 단추)으로 옮겼다
 
 const TODAY = '2026-12-05'
 const SAVED_AT = '2026-12-04T23:55:00.000Z' // 한국 시간 12/5 08:55
@@ -19,11 +22,10 @@ afterEach(cleanup)
 const CLOCK: SpanClock = { today: TODAY, open: (day) => new Date(`${day}T00:00:00Z`).getUTCDay() !== 0 }
 const viewOf = (unit: ViewUnit): ViewPick => setUnit(START_VIEW, unit, CLOCK)
 
-type Draw = { pick?: PeriodPick; view?: ViewPick; period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; loading?: boolean; need?: boolean; notes?: ViewNote[]; status?: StatusItem | null }
+type Draw = { pick?: PeriodPick; view?: ViewPick; period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; notes?: ViewNote[]; status?: StatusItem | null }
 function draw(o: Draw = {}) {
   const canLoad = o.canLoad ?? true
   const onView = vi.fn()
-  const onLoad = vi.fn()
   const view = o.view ?? { ...START_VIEW, pick: o.pick ?? { key: 'q30d' } }
   const { container } = render(
     <PeriodLine
@@ -33,25 +35,28 @@ function draw(o: Draw = {}) {
       period={o.period ?? (o.view === undefined ? at(view.pick) : viewPlan(view, CLOCK, null).period)}
       choices={periodChoices({ today: TODAY, savedMonths: ['2026-10', '2026-09'], canCustom: canLoad })}
       loadedAt={o.loadedAt ?? null}
-      canLoad={canLoad}
-      loading={o.loading ?? false}
-      onLoad={onLoad}
-      {...(o.need === undefined ? {} : { need: o.need })}
       {...(o.notes === undefined ? {} : { notes: o.notes })}
       {...(o.status === undefined ? {} : { status: o.status })}
     />,
   )
   const line = container.firstElementChild as HTMLElement
-  return { onView, onPick: () => onView.mock.calls.map(([next]) => (next as ViewPick).pick), onLoad, line, rows: [...line.children] as HTMLElement[], select: screen.queryByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement }
+  return { onView, onPick: () => onView.mock.calls.map(([next]) => (next as ViewPick).pick), line, rows: [...line.children] as HTMLElement[], select: screen.queryByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement }
+}
+// 머리말 오른쪽 칸(PeriodHead): 화면은 기간 칸과 같은 기간 · 비트 PC 여부 · 불러오는 중 · 같은 불러오기 함수를 준다
+function head(o: { period?: BoardPeriod; canLoad?: boolean; loading?: boolean } = {}) {
+  const onLoad = vi.fn()
+  const { container } = render(<PeriodHead period={o.period ?? at({ key: 'q30d' })} canLoad={o.canLoad ?? true} loading={o.loading ?? false} onLoad={onLoad} />)
+  return { onLoad, container }
 }
 const names = (group: HTMLElement) => within(group).getAllByRole('button').map((one) => one.textContent)
 const on = (group: HTMLElement) => within(group).getAllByRole('button').filter((one) => one.getAttribute('aria-pressed') === 'true').map((one) => one.textContent)
 
 describe('AC-10003.1 기간 줄 차례', () => {
-  it('AC-10003.1 · AC-12603.1: 첫 줄은 `보는 기간` · 고르기 · 범위 · 저장본 칩 · [이 기간 불러오기], 둘째 줄은 `비교할 기간` · 비교 글 차례다', () => {
+  it('AC-10003.1 · AC-12603.1 · AC-17205.1: 첫 줄은 `보는 기간` · 고르기 · 범위 · 저장본 칩, 둘째 줄은 `비교할 기간` · 비교 글 차례이고 [이 기간 불러오기]는 이 칸에 없다', () => {
     const { line } = draw()
     const text = line.textContent ?? ''
-    const parts = ['보는 기간', '11/5–12/4', '비트 PC 저장본 12/5 08:55', '이 기간 불러오기', '비교할 기간', '지난 30일(10/6–11/4)과 비교']
+    expect(within(line).queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
+    const parts = ['보는 기간', '11/5–12/4', '비트 PC 저장본 12/5 08:55', '비교할 기간', '지난 30일(10/6–11/4)과 비교']
     const seen = parts.map((part) => text.indexOf(part))
     expect(seen.every((at) => at >= 0)).toBe(true)
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
@@ -115,18 +120,19 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect((screen.getByLabelText('끝 날짜') as HTMLInputElement).value).toBe('2026-11-12')
   })
 
-  it('AC-10003.1: [이 기간 불러오기]는 비트 PC에서만 있고 누르면 onLoad다', () => {
-    const { onLoad } = draw()
+  it('AC-10003.1: [이 기간 불러오기](머리말 칸)는 비트 PC에서만 있고 누르면 onLoad다', () => {
+    const { onLoad } = head()
     fireEvent.click(screen.getByRole('button', { name: '이 기간 불러오기' }))
     expect(onLoad).toHaveBeenCalledTimes(1)
     cleanup()
+    head({ canLoad: false })
     draw({ canLoad: false })
     expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
     expect(screen.queryByRole('option', { name: '직접 고르기' })).toBeNull()
   })
 
   it('AC-10003.1·AC-10027.7: 불러오는 동안 단추는 `불러오는 중…`으로 막히고(기다림 표시) 다시 눌러도 부르지 않는다', () => {
-    const { onLoad } = draw({ loading: true })
+    const { onLoad } = head({ loading: true })
     expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
     const button = screen.getByRole('button', { name: '불러오는 중…' })
     expect(button.getAttribute('aria-busy')).toBe('true')
@@ -135,11 +141,16 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect(onLoad).not.toHaveBeenCalled()
   })
 
-  it('AC-10027.7: 단추는 저장본 칩 뒤에 있다', () => {
-    draw()
-    const chip = screen.getByText('비트 PC 저장본 12/5 08:55')
+  it('AC-10027.7 · AC-17205.1: 머리말 칸은 기간 글(굵게) · 비교 글 · 단추 차례이고 단추는 빛줄기(data-sheen) 주 단추다', () => {
+    const { container } = head()
+    const text = container.textContent ?? ''
+    const seen = ['11/5–12/4', '지난 30일(10/6–11/4)과 비교', '이 기간 불러오기'].map((part) => text.indexOf(part))
+    expect(seen.every((one) => one >= 0)).toBe(true)
+    expect([...seen].sort((a, b) => a - b)).toEqual(seen)
+    expect(screen.getByText('11/5–12/4').tagName).toBe('B')
     const button = screen.getByRole('button', { name: '이 기간 불러오기' })
-    expect(chip.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.hasAttribute('data-sheen')).toBe(true)
+    expect(button.className).toBe(ds.button.primary)
   })
 })
 
@@ -280,11 +291,9 @@ describe('REQ-12603 두 줄', () => {
     expect(on(screen.getByRole('group', { name: '비교할 기간' }))).toEqual(['바로 앞'])
   })
 
-  it('AC-12603.4: 이 창에 없는 쪽이 있으면 [이 기간 불러오기]가 파란 단추다', () => {
-    draw({ need: true })
+  it('AC-12603.4 · AC-17205.1: [이 기간 불러오기]는 머리말 주 단추라 이 창에 없는 쪽이 있을 때도 늘 파란 단추다', () => {
+    head()
     expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).toContain('bg-action ')
-    cleanup()
-    draw()
     expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).not.toContain('bg-accent ')
   })
 })

@@ -308,12 +308,14 @@ describe('AC-12603.4 비트 PC', () => {
     return { port, sent }
   }
 
-  it('AC-12603.4 · AC-12604.2 · AC-12605.2: 이 창에 없으면 파란 단추와 어림 시간이 있고, 불러오면 앞 쪽 달 1일부터 읽어 두 쪽을 따로 세고 안내가 사라진다', async () => {
+  // 시안 B(ui-mockb AC-17205.1): 기간 줄 단추는 머리말 주 단추로 옮겨 늘 파란 단추다(이 창에 없을 때도 · 불러온 뒤에도)
+  it('AC-12603.4 · AC-12604.2 · AC-12605.2 · AC-17205.1: 이 창에 없으면 파란 단추와 어림 시간이 있고, 불러오면 앞 쪽 달 1일부터 읽어 두 쪽을 따로 세고 안내가 사라진다', async () => {
     const { port, sent } = await openBitPc()
     const plain = lineButton().className
+    expect(plain).toContain('bg-action ')
     press('하루')
     await waitFor(() => expect(pageText()).toContain('보는 날은 아직 이 창에 없어요. [이 기간 불러오기]를 누르면 나머지 비교까지 다 보여요'))
-    expect(lineButton().className).not.toBe(plain)
+    expect(lineButton().className).toContain('bg-action ')
     fireEvent.click(lineButton())
     await waitFor(() => expect(port.last().cmd).toBe('stats.rows'))
     expect((port.last().args as { from: string }).from).toBe('2026-11-01')

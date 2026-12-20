@@ -57,7 +57,8 @@ const TAG_TONE: Readonly<Record<TagKind, string>> = {
   state: 'bg-st-h0 font-medium text-st-muted',
   dim: 'bg-st-h0 font-medium text-st-muted',
 }
-const ICON_BUTTON = `inline-grid size-7 cursor-pointer place-items-center rounded-control text-st-muted hover:bg-st-canvas hover:text-st-ink aria-expanded:bg-accent-soft aria-expanded:text-accent-strong ${ds.focusRing}`
+// 카드 머리 ? · ··· · 처방 · 빼기: 시안 B 그림 단추(ds.iconButton 33px, ui-mockb design.md §5 · gap 3-3). 열린 것은 강조 바탕
+const ICON_BUTTON = `${ds.iconButton} aria-expanded:bg-accent-soft aria-expanded:text-accent-strong`
 const MENU_ITEM = `block h-8.5 w-full cursor-pointer rounded-control px-2 text-left text-small text-ink-2 hover:bg-canvas hover:text-ink ${ds.focusRing}`
 const DIM_WHY = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' } as const
 

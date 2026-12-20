@@ -11,6 +11,8 @@ import { StackedBarChart } from './StackedBarChart'
 // 값 있는 점을 차례로 잇는 accent 2px 선(값 없는 칸은 건너 이음), HTML 점(8px, accent + 2px surface 테두리), dense가 아니면 점 위 'x.x%' 글.
 // 그림은 aria-hidden, 화면 읽기 표는 '기간 | 총환자 대비 | 상태'(값 없으면 '–'). 모양은 시안 docs/mockups/group-exclude/index.html의 polyline·.dot.
 // 서버에서 그대로 그리는 부품 → renderToStaticMarkup으로 그린 마크업을 jsdom에 넣어 짜임·클래스·글자·inline style을 본다. 값은 모두 지어낸 것이다
+// 시안 B(ui-mockb AC-17205.4): 선은 늘려 맞춘 polyline 대신 값 있는 점 사이 선분(<line>, 끝점 %) — 3.3px · 둥근 끝 · 선 긋기(data-draw) · 빛(data-line-grad).
+// 칸마다 점 자리 뒤에 마우스를 대면 보이는 세로 점선 + 강조 점 + 말풍선(data-cross · data-tip)이 붙는다
 
 // 7칸: 셋째 칸은 쉬는 날(총환자 0 → 값 없음), 마지막 칸은 일부 기간. 최대 30.1 → niceScale 간격 10, 최대 40
 const POINTS: RatePoint[] = [
@@ -69,19 +71,17 @@ const cellsOf = (root: Element) => {
   expectClasses(layer, 'absolute', 'inset-0', 'flex')
   return Array.from(layer!.children)
 }
-// 점 자리(bottom % 하나를 가진 칸 안 요소)
-const spotsOf = (root: Element) => cellsOf(root).flatMap((cell) => Array.from(cell.children))
+// 점 자리(bottom % 하나를 가진 칸 안 요소 — 마우스를 대면 보이는 세로 점선 data-cross는 빼고)
+const spotIn = (cell: Element) => Array.from(cell.children).filter((el) => !el.hasAttribute('data-cross'))
+const spotsOf = (root: Element) => cellsOf(root).flatMap(spotIn)
 const dotOf = (spot: Element) => {
   const dot = spot.querySelector('svg')
   expect(dot).toBeTruthy()
   return dot!
 }
-const polylines = (root: Element) => Array.from(figureOf(root).querySelectorAll('polyline'))
-const pointsOf = (polyline: Element) =>
-  (polyline.getAttribute('points') ?? '')
-    .trim()
-    .split(/\s+/)
-    .map((pair) => pair.split(',').map(Number))
+// 꺾은선 선분(선 긋기 표시가 있는 line)
+const segmentsOf = (root: Element) => Array.from(figureOf(root).querySelectorAll('line[data-draw]'))
+const pctOf = (el: Element, name: string) => Number((el.getAttribute(name) ?? '').replace(/%$/, ''))
 // 그림 칸 바로 안 svg 가운데 점선(stroke-dasharray) line을 가진 것
 const trendLines = (root: Element) =>
   Array.from(plotOf(root).children)
@@ -202,48 +202,60 @@ describe('AC-3709.4: RateLineChart 틀 — StackedBarChart compact와 같은 단
   })
 })
 
-describe('AC-3709.4: RateLineChart 꺾은선 — 값 있는 점만 차례로 잇는 accent 2px 선(값 없는 칸은 건너 이음)', () => {
-  it('AC-3709.4: 선은 그림 칸 안 aria-hidden svg 하나(absolute inset-0, viewBox 0 0 7 100, preserveAspectRatio none)의 polyline 하나다', () => {
+describe('AC-3709.4: RateLineChart 꺾은선 — 값 있는 점만 차례로 잇는 accent 선(값 없는 칸은 건너 이음)', () => {
+  it('AC-3709.4 · AC-17205.4: 선은 그림 칸 안 aria-hidden svg 하나(absolute inset-0, viewBox 없음 — 늘려 맞추지 않음)의 선분들이다', () => {
     const { root } = chart()
-    const lines = polylines(root)
-    expect(lines).toHaveLength(1)
-    const svg = lines[0]!.parentElement!
+    const segments = segmentsOf(root)
+    expect(segments).toHaveLength(VALUED.length - 1)
+    const svg = segments[0]!.parentElement!
+    for (const one of segments) expect(one.parentElement).toBe(svg)
     expect(svg.tagName.toLowerCase()).toBe('svg')
     expect(svg.parentElement).toBe(plotOf(root))
     expect(svg.getAttribute('aria-hidden')).toBe('true')
     expectClasses(svg, 'absolute', 'inset-0', 'size-full')
-    expect(svg.getAttribute('viewBox')).toBe('0 0 7 100')
-    expect(svg.getAttribute('preserveAspectRatio')).toBe('none')
+    expect(svg.hasAttribute('viewBox')).toBe(false)
+    expect(svg.hasAttribute('preserveAspectRatio')).toBe(false)
     expect(svg.hasAttribute('style')).toBe(false)
   })
 
-  it('AC-3709.4: 점은 값 있는 칸만 x = 칸 + 0.5, y = 100 − 값 ÷ 눈금 최대(40) × 100 — 셋째 칸(값 없음)은 건너뛴다', () => {
-    const points = pointsOf(polylines(chart().root)[0]!)
-    expect(points).toEqual(VALUED.map((at, i) => [at + 0.5, Y[i]]))
+  it('AC-3709.4: 점은 값 있는 칸만 x = (칸 + 0.5) ÷ 7 %, y = 100 − 값 ÷ 눈금 최대(40) × 100 % — 셋째 칸(값 없음)은 건너뛴다', () => {
+    const ends = segmentsOf(chart().root).flatMap((one, i, list) => [
+      [pctOf(one, 'x1'), pctOf(one, 'y1')],
+      ...(i === list.length - 1 ? [[pctOf(one, 'x2'), pctOf(one, 'y2')]] : []),
+    ])
+    expect(ends).toEqual(VALUED.map((at, i) => [Number((((at + 0.5) / 7) * 100).toFixed(2)), Y[i]]))
+    for (const [one, next] of segmentsOf(chart().root).map((el, i, list) => [el, list[i + 1]] as const)) {
+      if (next) expect([pctOf(one, 'x2'), pctOf(one, 'y2')]).toEqual([pctOf(next, 'x1'), pctOf(next, 'y1')])
+    }
   })
 
-  it('AC-3709.4: 선은 2px · vector-effect non-scaling-stroke · 둥근 꺾임 · stroke-accent(토큰 클래스)이고 면·색 속성이 없다', () => {
-    const line = polylines(chart().root)[0]!
-    expect(line.getAttribute('fill')).toBe('none')
-    expect(line.getAttribute('stroke-width')).toBe('2')
-    expect(line.getAttribute('vector-effect')).toBe('non-scaling-stroke')
-    expect(line.getAttribute('stroke-linejoin')).toBe('round')
-    expectClasses(line, 'stroke-accent')
-    expect(line.hasAttribute('stroke')).toBe(false)
-    expect(line.hasAttribute('stroke-dasharray')).toBe(false)
+  it('AC-3709.4 · AC-17205.4: 선분은 3.3px · 둥근 끝 · stroke-accent(토큰 클래스)이고 색 속성 · 늘려 맞춤 · 점선이 없으며, 앞 선분부터 차례로 긋는다(--draw-at)', () => {
+    const segments = segmentsOf(chart().root)
+    for (const line of segments) {
+      expect(line.getAttribute('stroke-width')).toBe('3.3')
+      expect(line.getAttribute('stroke-linecap')).toBe('round')
+      expect(line.getAttribute('pathLength')).toBe('1')
+      expect(line.hasAttribute('vector-effect')).toBe(false)
+      expectClasses(line, 'stroke-accent')
+      expect(line.hasAttribute('stroke')).toBe(false)
+      expect(line.hasAttribute('stroke-dasharray')).toBe(false)
+    }
+    const at = segments.map((line) => Number(/^--draw-at:(\d+)ms$/.exec(styleOf(line))?.[1]))
+    expect(at[0]).toBe(380)
+    for (let i = 1; i < at.length; i += 1) expect(at[i]!).toBeGreaterThan(at[i - 1]!)
   })
 
   it('AC-3709.4: 값 있는 칸이 하나뿐이면 선이 없고 점 하나만 있다', () => {
     const one = POINTS.map((p, i) => (i === 3 ? p : { ...p, value: null }))
     const { root } = chart({ points: one })
-    expect(polylines(root)).toHaveLength(0)
+    expect(segmentsOf(root)).toHaveLength(0)
     expect(spotsOf(root)).toHaveLength(1)
   })
 
   it('AC-3709.4: 값이 모두 없으면 선·점·점 글이 없고 눈금은 0 한 줄이며 NaN·Infinity가 없다', () => {
     const none = POINTS.map((p) => ({ ...p, value: null }))
     const { root, html } = chart({ points: none })
-    expect(polylines(root)).toHaveLength(0)
+    expect(segmentsOf(root)).toHaveLength(0)
     expect(spotsOf(root)).toHaveLength(0)
     expect(cellsOf(root)).toHaveLength(7)
     expect(gridlines(figureOf(root)).map(styleOf)).toEqual(['bottom:0%'])
@@ -257,7 +269,7 @@ describe('AC-3709.4: RateLineChart 점 — 칸마다 HTML 점(8px, accent + 2px 
     const { root } = chart()
     const cells = cellsOf(root)
     expect(cells).toHaveLength(7)
-    expect(cells.map((cell) => cell.children.length)).toEqual([1, 1, 0, 1, 1, 1, 1])
+    expect(cells.map((cell) => spotIn(cell).length)).toEqual([1, 1, 0, 1, 1, 1, 1])
     for (const cell of cells) expectClasses(cell, 'relative', 'h-full', 'min-w-0', 'flex-1')
     expect(spotsOf(root).map(styleOf)).toEqual(BOTTOM.map((b) => `bottom:${b}`))
   })
@@ -303,7 +315,7 @@ describe('AC-3709.4: RateLineChart 점 — 칸마다 HTML 점(8px, accent + 2px 
     expect(figureOf(dense.root).outerHTML).toBe(figureOf(base.root).outerHTML)
     for (const t of TEXT) expect(leafByText(figureOf(dense.root), t), t).toHaveLength(0)
     expect(spotsOf(dense.root)).toHaveLength(6)
-    expect(polylines(dense.root)).toHaveLength(1)
+    expect(segmentsOf(dense.root)).toHaveLength(5)
   })
 
   it('AC-3709.4: 점은 선과 추세선 위에 그린다(점 칸 줄이 그림 칸의 마지막)', () => {
@@ -364,13 +376,17 @@ describe('AC-3709.4: RateLineChart 추세선 — 막대와 같은 점선(ink 2px
   })
 })
 
-describe('AC-3709.4: RateLineChart 모양 규칙 — inline style은 bottom %뿐, pattern·id·상자 없음, 움직임 없음', () => {
-  it('AC-3709.4: style은 bottom %(0~100, 소수 둘째 자리)뿐이고 svg에는 style이 없다', () => {
+describe('AC-3709.4: RateLineChart 모양 규칙 — inline style은 bottom · height %와 선 긋기 시각뿐, pattern·id·상자 없음, 움직임 class 없음', () => {
+  it('AC-3709.4 · AC-17205.4: style은 점 자리 bottom % · 세로 점선 height %(0~100, 소수 둘째 자리) · 선분 --draw-at(ms)뿐이고 svg에는 style이 없다', () => {
     const { root } = chart({ trend: { from: { at: 0, value: 20 }, to: { at: 6, value: 22 } } })
     const styled = all(root).filter((el) => el.hasAttribute('style'))
     expect(styled.length).toBeGreaterThan(0)
     for (const el of styled) {
-      const m = /^bottom:(\d+(?:\.\d{1,2})?)%$/.exec(styleOf(el))
+      if (el.hasAttribute('data-draw')) {
+        expect(styleOf(el)).toMatch(/^--draw-at:\d+ms$/)
+        continue
+      }
+      const m = (el.hasAttribute('data-cross') ? /^height:(\d+(?:\.\d{1,2})?)%$/ : /^bottom:(\d+(?:\.\d{1,2})?)%$/).exec(styleOf(el))
       expect(m, styleOf(el)).toBeTruthy()
       expect(Number(m![1])).toBeLessThanOrEqual(100)
     }

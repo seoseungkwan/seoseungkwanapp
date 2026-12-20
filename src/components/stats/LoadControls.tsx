@@ -14,6 +14,7 @@ import type { StatsJob } from './SourcePicker'
 import type { StatsRange } from './view'
 
 // 기간 카드의 불러오기 칸 (stats-tabs REQ-9105 AC-9105.3 ~ 9105.8, REQ-9110 AC-9110.1, design.md §5 'LoadControls.tsx', 시안 docs/mockups/stats-tabs notes.md §4).
+// 시안 B(ui-mockb AC-17205.1 .load-panel): 거르기 카드 오른쪽 칸에 놓이고 [이 기간 불러오기]는 작은 보조 단추(compact) · [더 불러오기]는 글 링크(ds.link)다 — 주 단추는 머리말 오른쪽.
 // 비트 PC 'ready' = 오늘 진료 끝 · [이 기간 불러오기](지금 '불러올 기간: 지금 보는 기간'과 같은 일) · [더 불러오기 ▾].
 // 아니면 [이 기간 불러오기] 자리에 지금 연결 안내(SourcePicker 글 그대로, 글 안 [비트에서 불러오기]만 [이 기간 불러오기]) + [더 불러오기 ▾].
 // [더 불러오기] 판 = 넓은 불러오기 셋(누르자마자 시작) · 파일 칸 · 매출 줄 · 개인정보 줄(ready가 아니면 파일 칸·개인정보 줄만). 열었는지는 이 부품 상태에만 둔다.
@@ -167,7 +168,7 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
       {ready ? (
         <>
-          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-body font-medium text-ink">
+          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-small font-medium text-ink">
             <span className={ds.checkboxWrap}>
               <input type="checkbox" checked={closeToday} disabled={busy} onChange={(event) => onCloseToday(event.target.checked)} className={ds.checkbox} />
               <svg aria-hidden="true" className={ds.checkboxMark} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -176,7 +177,7 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
             </span>
             오늘 진료 끝
           </label>
-          <button type="button" aria-disabled={busy || undefined} className={ds.button.primary} onClick={busy ? undefined : () => onLoad('view')}>
+          <button type="button" aria-disabled={busy || undefined} className={ds.button.compact} onClick={busy ? undefined : () => onLoad('view')}>
             <Icon name="monitor" />
             {job === 'bit' ? '불러오는 중' : '이 기간 불러오기'}
           </button>
@@ -185,7 +186,7 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
         <Connection state={state} helloError={helloError} onRetry={onRetry} />
       )}
       <div ref={wrap} className="relative">
-        <button ref={moreRef} type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} className={`${ds.textButton} min-h-9`}>
+        <button ref={moreRef} type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} className={ds.link}>
           <span>더 불러오기</span>
           <Icon name="chev" size={14} className={open ? 'rotate-180 transition' : 'transition'} />
         </button>

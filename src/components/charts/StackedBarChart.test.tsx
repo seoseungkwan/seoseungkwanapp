@@ -451,7 +451,10 @@ describe('AC-205.4: StackedBarChart 합계가 모두 0인 차트', () => {
 
 const sha256 = async (text: string) => (await import('node:crypto')).createHash('sha256').update(text).digest('hex')
 // AC-601.18이 표를 감싼 칸 하나만 더했다. 그 칸을 되돌리면 아래 고정값과 한 글자도 같아야 한다(다른 곳이 같이 바뀌면 잡는다)
-const withoutTableBox = (html: string) => html.replace('<div class="sr-only"><table class="sr-only">', '<table class="sr-only">').replace('</table></div>', '</table>')
+// 시안 B(ui-mockb AC-17205.4)는 막대마다 솟는 표시(data-grow)만 더했다 → 그 표시도 되돌려 견준다
+const withoutGrow = (html: string) => html.replace(/ data-grow=""/g, '')
+const withoutTableBox = (html: string) =>
+  withoutGrow(html).replace('<div class="sr-only"><table class="sr-only">', '<table class="sr-only">').replace('</table></div>', '</table>')
 // REQ-314 전 마크업의 sha256(BUCKETS 기본 · compact)
 const BEFORE_REQ_314 = {
   md: 'd6d72732841dc07a6bad0bd93d754c501380b1f689e7f70060abf7e323fe87df',

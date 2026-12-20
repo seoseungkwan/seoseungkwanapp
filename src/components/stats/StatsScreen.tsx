@@ -36,6 +36,7 @@ import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
 import { useGroupPick } from './board/groupPick'
 import { cardModel } from './board/models'
+import { PeriodHead } from './board/PeriodHead'
 import { PeriodLine } from './board/PeriodLine'
 import { boardPeriod, periodChoices, savedSales, statsChoiceOf, type PeriodPick } from './board/periods'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
@@ -46,7 +47,7 @@ import { StayCodesContext } from './board/stay/context'
 import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
 import { closedDay, lackOf, tooFar, useBaseAnswers, withBase, workedDays } from './board/useBaseBoard'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
-import { needsLoad, openDays, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
+import { openDays, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
@@ -79,7 +80,7 @@ import { useWideDays } from './useWideDays'
 import { periodVisits, rangeOf, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
-// 위에서부터: 제목 → 기간 줄(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩 · 비트 PC면 [이 기간 불러오기]) → 불러오기 줄(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
+// 위에서부터: 제목(오른쪽 칸 PeriodHead: 기간 글 · 비교 글 · 비트 PC면 주 단추 [이 기간 불러오기]) → 거르기 카드 하나(ui-mockb AC-17205.1) = 왼쪽 기간 칸(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩) · 오른쪽 불러오기 칸(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
 // 파일, 비트 의원이고 보는 중이 아닐 때만) → 읽는 중 줄 · 상자 · 오류 카드 → 저장본 상자 · 확인 필요 경고 → 새 탭 틀(StatsBoard: 일곱 탭 + 보고).
 // 카드는 renderCard(registry 항목 + 모으기 결과 BoardData + MODELS → BoardCard)로 그린다. 화면 자료는 useBoardSources가 지금 훅들(useStatsData ·
 // useStatsRevenue · useStatsCalendar · useStatsGoals · useStatsSunap · useWideDays · useSavedSnapshot · useStatsRxGroups · useClinicProfile)과
@@ -173,6 +174,9 @@ function IncompleteCard({ note, latest }: { note: Incomplete; latest: SavedLates
 }
 
 // 끝난·멈춘 나눠 읽기(stats-load-range AC-3303.5·AC-3303.6). 화면 상태에만 두고 기억하지 않는다
+// 거르기 카드(시안 B .filters, ui-mockb AC-17205.1): 테두리 카드 · 안쪽 16px 22px
+const FILTER_CARD = 'mt-1 rounded-card border border-line bg-surface px-5.5 py-4'
+
 type LoadRun = { plan: LoadPlan; done: number; savedTo: string; closeToday: boolean; stop: string | null }
 
 function LoadRunBox({ run, busy, onResume }: { run: LoadRun; busy: boolean; onResume(): void }) {
@@ -858,10 +862,30 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       }
     : {}
 
+  // 기간 · 비교 칸(PeriodLine): 불러오기 칸이 없으면 이 칸이 곧 거르기 카드(이름 · 카드 모양)다
+  const periodLine = (
+    <PeriodLine
+      view={picked}
+      onView={setPicked}
+      clock={clock}
+      period={linePeriod}
+      choices={choices}
+      loadedAt={!uis && loads > 0 ? loadedAt : null}
+      notes={notes}
+      status={uis ? uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt }) : null}
+      {...(loadRow ? {} : { card: { label: '거르기', className: FILTER_CARD } })}
+    />
+  )
   // 통계 바탕(first90 AC-4411.1): 맨 바깥 표시 하나만 둔다(회색은 globals.css의 #main:has(이 표시)가 칠한다)
   const screen = (
     <div data-st-canvas="">
-      <PageHeadline size="hero" eyebrow={visits === null ? undefined : `통계　·　${periodLabel}`}>
+      {/* 머리말 오른쪽 세로 칸(ui-mockb AC-17205.1): 기간 글 · 비교 글 · 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 주 단추 [이 기간 불러오기]
+          = 지금 기간 줄 단추와 같은 일(AC-10027.7, 지금 보는 기간 · 오늘 진료 끝 값) */}
+      <PageHeadline
+        size="hero"
+        eyebrow={visits === null ? undefined : `통계　·　${periodLabel}`}
+        aside={<PeriodHead period={linePeriod} canLoad={loadable} loading={job === 'bit'} onLoad={() => loadFromBit(closeToday, 'view')} />}
+      >
         {visits === null ? (
           '통계'
         ) : (
@@ -870,44 +894,33 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           </>
         )}
       </PageHeadline>
-      {/* 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 칩 뒤 [이 기간 불러오기] = 불러오기 줄 단추와 같은 일(AC-10027.7) */}
-      <PeriodLine
-        view={picked}
-        onView={setPicked}
-        clock={clock}
-        period={linePeriod}
-        choices={choices}
-        loadedAt={!uis && loads > 0 ? loadedAt : null}
-        canLoad={loadable}
-        loading={job === 'bit'}
-        onLoad={() => loadFromBit(closeToday, 'view')}
-        need={needsLoad({ plan, reach, source, closed })}
-        notes={notes}
-        status={uis ? uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt }) : null}
-      />
-      {loadRow && (
-        <section aria-label="불러오기" className="mt-3 rounded-st bg-surface px-6 py-4 shadow-st-card" {...dropping}>
-          <LoadControls
-            state={state}
-            helloError={helloError}
-            today={today}
-            range={range}
-            job={job}
-            closeToday={closeToday}
-            onCloseToday={setCloseToday}
-            onLoad={(span) => loadFromBit(closeToday, span)}
-            onFiles={takeFiles}
-            onRetry={() => {
-              setActionError((c) => (c === 'E-BRIDGE-DISCONNECTED' ? null : c))
-              retry()
-            }}
-          />
-          {state === 'ready' && (
-            <div className="mt-3 border-t border-st-line pt-3">
-              <LoadHints today={today} range={range} closeToday={closeToday} cover={spanOf(period)} />
-            </div>
-          )}
+      {/* 거르기 카드 하나(시안 B .filters, AC-17205.1): 왼쪽 기간 · 비교 칸(PeriodLine) / 오른쪽 왼쪽 선 불러오기 칸(오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] · 설명).
+          불러오기 칸은 비트 의원이고 보는 중이 아닐 때만(지금 불러오기 줄과 같은 조건)이고, 파일을 끌어다 놓는 자리도 그대로 그 칸이다.
+          불러오기 칸이 없으면(의사랑 · 보는 중 · 데스크) 기간 칸 하나가 곧 거르기 카드다 — 합치기 칸은 지금처럼 기간 칸 바로 아래 */}
+      {loadRow ? (
+        <section aria-label="거르기" className={`${FILTER_CARD} grid grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)] gap-6`}>
+          {periodLine}
+          <section aria-label="불러오기" className="grid min-w-0 content-start gap-1.75 border-l border-line pl-6" {...dropping}>
+            <LoadControls
+              state={state}
+              helloError={helloError}
+              today={today}
+              range={range}
+              job={job}
+              closeToday={closeToday}
+              onCloseToday={setCloseToday}
+              onLoad={(span) => loadFromBit(closeToday, span)}
+              onFiles={takeFiles}
+              onRetry={() => {
+                setActionError((c) => (c === 'E-BRIDGE-DISCONNECTED' ? null : c))
+                retry()
+              }}
+            />
+            {state === 'ready' && <LoadHints today={today} range={range} closeToday={closeToday} cover={spanOf(period)} />}
+          </section>
         </section>
+      ) : (
+        periodLine
       )}
       {/* 다른 의원을 보는 중(admin-view AC-8008.1 · uis-merge AC-11101.8)이면 합치기 칸·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만).
           합치기 칸은 데스크 계정에도 없다(지금 의사랑 칸과 같음). 보는 범위를 합친 자료가 다 덮을 때만 접는다(AC-11102.6) */}
