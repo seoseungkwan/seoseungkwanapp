@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
@@ -144,31 +145,51 @@ const HELPER_STOPPED = 'E-HELPER-STOPPED'
 const monthText = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`
 const WARN_BAND = 'rounded-control bg-warning-soft px-4 py-3 text-small text-ink'
 
+/** 청구 안 나눔 오른쪽 날짜 고르기 단추에 줄 것(ui-mockb AC-17207.1) */
+export type DatePick = { label: string; open(): void }
+/** 불러온 기간 글: 하루면 '10/28 (수)', 여러 날이면 '10/28 (수) ~ 10/29 (목)' */
+const periodText = (period: DateRange) => (period.from === period.to ? dayLabel(period.from) : `${dayLabel(period.from)} ~ ${dayLabel(period.to)}`)
+
 function flowStep(page: ClaimPage, stage: InputStage): FlowStep {
   if (page !== 'memo' || stage === 'pick') return page
   return stage === 'result' ? 'inputResult' : 'input'
 }
 
+// 단계 줄(시안 B ui-mockb AC-17207.2, 시안 .steps): 26px 동그라미를 1px 선으로 잇는다. 지금 단계는 action 채움 + 4px 옅은 고리 · 강조 글자,
+// 끝난 단계는 초록 옅은 바탕 · 체크 그림, 남은 단계는 field 바탕 · 1px 테두리 고리 · 번호. 동그라미는 인라인 50%(모서리 토큰에 원이 없다)
+const STEP_ORDER: readonly FlowStep[] = ['dates', 'result', 'memo', 'input', 'inputResult']
+const ROUND = { borderRadius: '50%' } as const
+const CIRCLE = {
+  done: 'bg-positive-soft text-positive',
+  current: 'bg-action text-on-action ring-4 ring-accent-soft',
+  todo: 'bg-field ring-1 ring-line-strong',
+} as const
+
 function Flow({ current, hasResult, onPage }: { current: FlowStep; hasResult: boolean; onPage(next: ClaimPage): void }) {
   const locked = current === 'input'
-  const step = (name: FlowStep, no: number, enabled: boolean) => (
-    <li>
-      <button
-        type="button"
-        disabled={!enabled}
-        aria-current={current === name ? 'step' : undefined}
-        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control text-small text-muted aria-[current=step]:font-semibold aria-[current=step]:text-ink disabled:cursor-not-allowed ${ds.focusRing} max-md:min-h-11`}
-        onClick={() => name !== 'input' && name !== 'inputResult' && onPage(name)}
-      >
-        <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-control border border-line text-caption">
-          {no}
-        </span>
-        {STEP_LABELS[name]}
-      </button>
-    </li>
-  )
+  const at = STEP_ORDER.indexOf(current)
+  const step = (name: FlowStep, no: number, enabled: boolean) => {
+    const state = no - 1 < at ? 'done' : no - 1 === at ? 'current' : 'todo'
+    return (
+      <li className="flex min-w-0 flex-1 items-center gap-3.5 last:flex-none">
+        <button
+          type="button"
+          disabled={!enabled}
+          aria-current={current === name ? 'step' : undefined}
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control text-body font-medium text-muted transition aria-[current=step]:font-semibold aria-[current=step]:text-accent disabled:cursor-not-allowed ${ds.focusRing} max-md:min-h-11`}
+          onClick={() => name !== 'input' && name !== 'inputResult' && onPage(name)}
+        >
+          <span aria-hidden="true" style={ROUND} className={`grid size-6.5 shrink-0 place-items-center text-small ${CIRCLE[state]}`}>
+            {state === 'done' ? <Icon name="check" /> : no}
+          </span>
+          {STEP_LABELS[name]}
+        </button>
+        {no < STEP_ORDER.length && <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-line" />}
+      </li>
+    )
+  }
   return (
-    <ol className="flex list-none flex-wrap items-center gap-3">
+    <ol className="flex list-none items-center gap-3.5">
       {step('dates', 1, !locked)}
       {step('result', 2, hasResult && !locked)}
       {step('memo', 3, hasResult && !locked)}
@@ -209,6 +230,7 @@ export function ClaimScreen({
   helperVersion,
   onWorking,
   onHeadline,
+  onDatePick,
   reconnect,
   settingsTick = 0,
 }: {
@@ -221,6 +243,8 @@ export function ClaimScreen({
   /** 일하는 중(불러오기·비트 메모 읽기·입력)인가를 위로 알린다(AC-9315.1). 그동안 ClaimEntry는 연결 화면으로 옮기지 않는다 */
   onWorking?(working: boolean): void
   onHeadline?(headline: ClaimHeadline | null): void
+  /** 청구 안 나눔 오른쪽 날짜 고르기 단추(ui-mockb AC-17207.1): 불러온 기간 글과 [날짜 고르기]로 가는 길. 날짜 고르기 · 비트에 입력 중이면 null */
+  onDatePick?(pick: DatePick | null): void
   /** 도우미가 멈춘 뒤 다시 붙는다(AC-9315.1). 붙으면 참. 없으면 붙어 있는 것으로 본다 */
   reconnect?(): Promise<boolean>
   /** 청구 탭 메모 설정 파일을 저장할 때마다 오른다(claim-memo-file AC-16203.5). 오르면 불러온 결과를 새 설정으로 다시 점검한다 */
@@ -712,6 +736,12 @@ export function ClaimScreen({
     onHeadline?.(verifying ? null : current === 'memo' ? memoTitle : { kind: current })
   }, [onHeadline, verifying, current, memoTitle])
   useEffect(() => () => onHeadline?.(null), [onHeadline])
+  // 날짜 고르기 단추는 단계 줄의 [날짜 고르기]와 같은 길이다(입력 중에는 단계 줄처럼 막는다)
+  const pickLabel = !verifying && view && !onDates && current !== 'input' ? periodText(view.period) : null
+  useEffect(() => {
+    onDatePick?.(pickLabel === null ? null : { label: pickLabel, open: () => setPage('dates') })
+  }, [onDatePick, pickLabel])
+  useEffect(() => () => onDatePick?.(null), [onDatePick])
 
   // 날짜 칸으로 돌아오면 다시 묻는다. 화면을 열 때는 loadDates가 묻는다
   const wasOnDates = useRef(onDates)
@@ -800,17 +830,24 @@ export function ClaimScreen({
             </p>
           )}
           {excelError && <ExcelError code={excelError} />}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-small text-ink-2">
-              {dayLabel(view.period.from)} ~ {dayLabel(view.period.to)} · 환자 {view.visits.length}명 · {checkedAtText(result.at).slice(-5)}에 점검함 · 켜진 규칙 {view.enabledRules}개
-            </p>
-            <div className="flex flex-wrap items-center gap-2 max-md:w-full">
-              <button type="button" className={`${ds.button.secondarySmall} max-md:w-full`} disabled={!hasFindings} aria-busy={excelBusy || undefined} onClick={() => void downloadExcel()}>
+          {/* 시안 B(ui-mockb AC-17207.3): 요약 줄은 숫자 상자 카드 맨 위, [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 카드 아래 오른쪽 주 단추.
+              처방별 필요 상병은 펼치면 적는 칸이 나오는 접힌 카드라 표 카드 바로 위에 따로 둔다 */}
+          <ResultStep
+            summary={
+              <p className="text-small text-ink-2">
+                {dayLabel(view.period.from)} ~ {dayLabel(view.period.to)} · 환자 {view.visits.length}명 · {checkedAtText(result.at).slice(-5)}에 점검함 · 켜진 규칙 {view.enabledRules}개
+              </p>
+            }
+            tools={
+              <button type="button" className={ds.button.compact} disabled={!hasFindings} aria-busy={excelBusy || undefined} onClick={() => void downloadExcel()}>
                 {excelBusy ? '만드는 중…' : '엑셀 내려받기'}
               </button>
+            }
+            next={
               <button
                 type="button"
-                className={`${ds.button.primarySmall} max-md:w-full`}
+                data-sheen=""
+                className={ds.button.primary}
                 onClick={() => {
                   setFocusMemo(null)
                   setPage('memo')
@@ -818,10 +855,8 @@ export function ClaimScreen({
               >
                 다음: 메모 확인
               </button>
-            </div>
-          </div>
-          {ownPanel}
-          <ResultStep
+            }
+            beforeTable={ownPanel}
             visits={view.visits}
             groups={view.groups}
             hasDx={view.hasDx}

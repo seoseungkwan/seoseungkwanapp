@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import { neutralPhrases } from '@/lib/precheck/memo'
 import { MEMO_FILE_KIND } from './file'
 
@@ -142,5 +145,20 @@ describe('MemoFileBar', () => {
     const [bytes, name] = mocks.save.mock.calls[0]
     expect(name).toMatch(/^가나정형외과-청구메모설정-\d{8}-\d{4}\.json$/)
     expect(JSON.parse(new TextDecoder().decode(bytes))).toMatchObject({ kind: MEMO_FILE_KIND, hospital: '가나정형외과' })
+  })
+})
+
+describe('ui-mockb AC-17207.5 메모 설정 파일 줄', () => {
+  it('AC-17207.5: "메모 설정 파일" 글 옆 [⬆ 파일 올리기](보조 단추) · [⬇ 지금 설정 받기](글 링크)이고 그림은 꾸밈이다', () => {
+    render(<MemoFileBar onSaved={vi.fn()} />)
+    const up = screen.getByRole('button', { name: '파일 올리기' })
+    const down = screen.getByRole('button', { name: '지금 설정 받기' })
+    expect(up.className).toBe(ds.button.secondary)
+    expect(down.className).toBe(ds.link)
+    expect(up.querySelector('svg')?.outerHTML).toBe(renderToStaticMarkup(<Icon name="upload" size={15} />))
+    expect(down.querySelector('svg')?.outerHTML).toBe(renderToStaticMarkup(<Icon name="download" size={15} />))
+    expect(up.textContent).toBe('파일 올리기')
+    expect(down.textContent).toBe('지금 설정 받기')
+    expect(screen.getByText('메모 설정 파일').compareDocumentPosition(up) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

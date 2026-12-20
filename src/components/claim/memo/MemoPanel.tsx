@@ -30,6 +30,7 @@ import { memoHeadline, type MemoHeadline } from './headline'
 import { defaultSelection, InputMode } from './InputMode'
 import { InputResults } from './InputResults'
 import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
+import { ProgressRing } from './ProgressRing'
 import { useFitHeight } from './useFitHeight'
 import { useMemoDrafts } from './useMemoDrafts'
 import { useLearned, type DrugBand, type LearnBand } from './useLearned'
@@ -878,6 +879,7 @@ function Panel(props: MemoPanelProps) {
   if (!view || !targets) return viewFailed || <p className="text-small text-muted">메모를 준비하는 중이에요…</p>
   const { stuck, noAsk } = view
   const leftCount = targets.left.reduce((sum, group) => sum + group.rows.length, 0)
+  const listCounts = showCounts(targets)
   const replacingText = targets.replacing > 0 ? ` 다른 메모 ${targets.replacing}명은 우리 메모로 바뀌고, 원래 메모는 기록에 남아요.` : ''
   const sideText = demo
     ? '체험판에서는 비트에 넣지 않아요.'
@@ -1093,9 +1095,17 @@ function Panel(props: MemoPanelProps) {
         />
       ) : (
         <>
-          {/* 위 도구 줄(AC-3106.1): 첫 줄 요약 · [비트 메모 전체 불러오기] · 흰 [비트에 입력 (N명)], 그 아래 입력 방식 한 줄 */}
-          <section aria-label="입력 도구" className="flex min-w-0 flex-col gap-2 rounded-control border border-line bg-canvas px-4 py-3">
+          {/* 위 도구 줄(AC-3106.1): 첫 줄 요약 · [비트 메모 전체 불러오기] · 흰 [비트에 입력 (N명)], 그 아래 입력 방식 한 줄.
+              시안 B(ui-mockb AC-17207.4, 시안 .review-top): 강조 바탕 카드(data-featured)이고 맨 앞에 진행 고리(완료 수 / 전체). 모두 완료면 data-done 빛.
+              표시만 달고 움직임은 globals.css가 돌린다. 빛이 카드 밖으로 번지지 않게 overflow-clip(안에 떠 있는 창은 없다) */}
+          <section
+            aria-label="입력 도구"
+            data-featured=""
+            data-done={listCounts.all > 0 && listCounts.todo === 0 ? '' : undefined}
+            className={`${ds.panel} flex flex-col gap-3 overflow-clip px-5.75 py-5`}
+          >
             <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
+              <ProgressRing done={listCounts.done} all={listCounts.all} />
               <p className="self-center text-small text-ink-2">
                 <b className="text-subtitle font-semibold text-ink">{batch.length}명</b> 입력해요 · 그중{' '}
                 <span className="inline-flex items-center gap-0.5 font-semibold text-positive">
@@ -1177,7 +1187,7 @@ function Panel(props: MemoPanelProps) {
           <div ref={splitRef} className={SPLIT} style={fitHeight === undefined ? undefined : { height: fitHeight }}>
             <div className="flex min-h-0 min-w-0 flex-col border-line max-lg:max-h-[40dvh] max-lg:border-b lg:border-r">
               {/* 맞춘 높이를 주면 높이가 맞춰진 뒤 고른 줄이 보이게 목록을 한 번 더 움직인다(AC-3101.4: 점검 결과에서 온 아래쪽 사람이 숨지 않는다) */}
-              <MemoList groups={groups} counts={showCounts(targets)} show={show} selectedKey={shownKey} failed={failed} empty={targets.problem ?? EMPTY[show]} fitHeight={fitHeight} onShow={changeShow} onPick={pick} />
+              <MemoList groups={groups} counts={listCounts} show={show} selectedKey={shownKey} failed={failed} empty={targets.problem ?? EMPTY[show]} fitHeight={fitHeight} onShow={changeShow} onPick={pick} />
             </div>
             {/* lg 이상은 세로 flex라 상세(머리 한 줄 + 세 칸)가 이 높이를 채우고 칸마다 스크롤된다. 넘치면 예전처럼 이 칸이 스크롤된다(AC-4803.7) */}
             <section ref={detailRef} aria-label="고른 환자 메모" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 lg:flex lg:flex-col lg:py-3">

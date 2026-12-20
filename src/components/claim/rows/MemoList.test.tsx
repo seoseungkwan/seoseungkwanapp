@@ -430,3 +430,20 @@ describe('AC-9307.1·AC-9302.6·AC-9309.1 목록 줄의 학습 표시', () => {
     expect(line.textContent).toBe('1가상환자A11/2 (월)9001새 메모확인 필요학습: LA358 · 허리하루 두 번')
   })
 })
+
+// 시안 B 확인 표 줄(ui-mockb AC-17207.4): 완료가 된 줄에 표시만 단다. 움직임은 globals.css가 돌린다(타이머 · 상태 없음)
+describe('ui-mockb AC-17207.4 완료 줄 표시', () => {
+  it('AC-17207.4: 완료한 사람 줄(li)에는 data-checked가, 완료 꼬리표의 ✓에는 data-verify가 붙는다. 완료가 아닌 줄에는 없다', () => {
+    show([group('batch', [row('A', { done: true }), row('B')])])
+    const done = lineOf('A').closest('li')!
+    const todo = lineOf('B').closest('li')!
+    expect(done.hasAttribute('data-checked')).toBe(true)
+    expect(todo.hasAttribute('data-checked')).toBe(false)
+    const chip = within(lineOf('A')).getByText('완료')
+    const verify = chip.querySelector('[data-verify]')
+    expect(verify?.querySelector('svg')?.outerHTML).toBe(icon('check'))
+    expect(lineOf('B').querySelector('[data-verify]')).toBeNull()
+    // 줄 글은 그대로다(AC-3101.3)
+    expect(lineOf('A').textContent).toBe('1가상환자A11/2 (월)9001완료새 메모')
+  })
+})

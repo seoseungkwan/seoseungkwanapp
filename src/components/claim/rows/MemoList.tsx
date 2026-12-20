@@ -42,7 +42,10 @@ export function RowTags({ row, group, failed }: { row: TargetRow; group: ListGro
       )}
       {row.done && (
         <span className={ds.chip.positive}>
-          <Icon name="check" size={12} />
+          {/* 시안 B(ui-mockb AC-17207.4): 체크 그림이 튀어나오는 표시. 움직임은 globals.css가 돌린다 */}
+          <span data-verify="" className="inline-flex">
+            <Icon name="check" size={12} />
+          </span>
           완료
         </span>
       )}
@@ -120,8 +123,9 @@ export function MemoList(props: {
                 {group.rows.map((row) => {
                   const on = row.key === selectedKey
                   const small = on ? 'text-ink-2' : 'text-muted'
+                  // 완료한 줄은 data-checked(시안 B ui-mockb AC-17207.4): 칸이 잠깐 초록이 된다. 표시만 달고 움직임은 globals.css가 돌린다
                   return (
-                    <li key={row.key}>
+                    <li key={row.key} data-checked={row.done ? '' : undefined}>
                       <button type="button" ref={on ? selected : undefined} aria-current={on ? 'true' : 'false'} className={`${rowButton} ${on ? rowOn : rowOff}`} onClick={() => onPick(row.key)}>
                         <span className={`w-5 shrink-0 text-right text-caption tabular-nums ${small}`}>{group.id === 'batch' ? row.no : null}</span>
                         {/* lg(목록 272px)에서는 이름 묶음과 꼬리표 묶음을 한 줄 상자로 감싸 꼬리표가 넘치면 이름 아래 둘째 줄로 감긴다(claim-learn: '확인 필요'·'학습: {이름}'·'하루 두 번'이 잘리지 않게).

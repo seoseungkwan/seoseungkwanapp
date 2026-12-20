@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@/components/common/Icon'
 import { RoleProvider } from '@/components/shell/role'
+import { ds } from '@/components/ui/classes'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
 import type { DayCount } from '@/types/bridge'
@@ -13,6 +14,7 @@ import * as claimLoad from './claimLoad'
 import { claimChannel } from './claimLoad'
 import { SETUP_CODES } from './ClaimError'
 import { ClaimScreen } from './ClaimScreen'
+import { dayLabel } from './dateList'
 import { ClaimEntry } from './setup/ClaimEntry'
 import * as bridgeHooks from './useBridge'
 
@@ -454,6 +456,94 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     await user.click(back)
     await screen.findByRole('button', { name: '자료 불러오기' })
     expectHero('날짜 고르기')
+  })
+
+  // ── 시안 B 청구(ui-mockb REQ-17207). 기능은 그대로이고 자리 · 모양만 시안 차례다
+  const navRow = () => screen.getByRole('navigation', { name: '청구 안 메뉴' }).parentElement!
+  const classesOf = (element: Element) => element.className.split(/\s+/)
+
+  it('AC-17207.1: 결과가 있으면 청구 안 나눔 오른쪽에 불러온 기간 단추가 있고, 누르면 날짜 고르기로 간다(날짜 고르기에서는 없다)', async () => {
+    const { user } = open()
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    expect(within(navRow()).queryAllByRole('button')).toEqual([])
+    await user.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('button', { name: '다음: 메모 확인' })
+    const [pick, ...rest] = within(navRow()).getAllByRole('button')
+    expect(rest).toEqual([])
+    expect(pick!.textContent).toBe(`${dayLabel(VIEW.period.from)} ~ ${dayLabel(VIEW.period.to)}`)
+    expect(classesOf(pick!)).toEqual(expect.arrayContaining(ds.button.compact.split(' ')))
+    expect(screen.getByRole('navigation', { name: '청구 안 메뉴' }).compareDocumentPosition(pick!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await user.click(pick!)
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    expect(screen.getByRole('button', { name: '날짜 고르기' }).getAttribute('aria-current')).toBe('step')
+    expect(within(navRow()).queryAllByRole('button')).toEqual([])
+  })
+
+  it('AC-17207.2: 단계 줄은 26px 동그라미를 선으로 잇고, 지금 단계는 채움 + 옅은 고리, 끝난 단계는 초록 ✓, 남은 단계는 번호다', async () => {
+    const { user } = open()
+    await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('button', { name: '다음: 메모 확인' })
+    const names = ['날짜 고르기', '점검 결과', '메모 확인', '비트에 입력', '입력 결과']
+    const steps = screen.getByRole('button', { name: '날짜 고르기' }).closest('ol')!
+    const circle = (name: string) => screen.getByRole('button', { name }).querySelector('span[aria-hidden="true"]') as HTMLElement
+    for (const name of names) {
+      expect(classesOf(circle(name))).toEqual(expect.arrayContaining(['grid', 'size-6.5', 'shrink-0', 'place-items-center']))
+      expect(circle(name).style.borderRadius).toBe('50%')
+    }
+    // 지금(점검 결과): action 채움 · 흰 글자 · 4px 옅은 고리, 단추 글자 강조
+    expect(classesOf(circle('점검 결과'))).toEqual(expect.arrayContaining(['bg-action', 'text-on-action', 'ring-4', 'ring-accent-soft']))
+    expect(circle('점검 결과').textContent).toBe('2')
+    expect(classesOf(screen.getByRole('button', { name: '점검 결과' }))).toEqual(expect.arrayContaining(['aria-[current=step]:text-accent', 'aria-[current=step]:font-semibold']))
+    // 끝남(날짜 고르기): 초록 옅은 바탕 · 초록 ✓(번호 없음)
+    expect(classesOf(circle('날짜 고르기'))).toEqual(expect.arrayContaining(['bg-positive-soft', 'text-positive']))
+    expect(circle('날짜 고르기').textContent).toBe('')
+    expect(circle('날짜 고르기').querySelector('svg')?.innerHTML).toBe(render(<Icon name="check" />).container.querySelector('svg')!.innerHTML)
+    // 남음: field 바탕 · 1px 테두리 고리 · 번호
+    for (const [name, no] of [['메모 확인', '3'], ['비트에 입력', '4'], ['입력 결과', '5']]) {
+      expect(classesOf(circle(name!))).toEqual(expect.arrayContaining(['bg-field', 'ring-1', 'ring-line-strong']))
+      expect(circle(name!).textContent).toBe(no)
+    }
+    // 단계 사이 선 넷(1px line, 남은 폭을 나눠 가짐)
+    const lines = [...steps.querySelectorAll(':scope > li > span[aria-hidden="true"]')]
+    expect(lines).toHaveLength(4)
+    for (const line of lines) expect(classesOf(line)).toEqual(expect.arrayContaining(['h-px', 'flex-1', 'bg-line']))
+  })
+
+  it('AC-17207.3: 점검 결과의 [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 카드 아래 오른쪽 주 단추(data-sheen)다', async () => {
+    const { user } = open()
+    await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    const next = await screen.findByRole('button', { name: '다음: 메모 확인' })
+    const card = screen.getByRole('table', { name: '환자' }).closest('section')!
+    const head = within(card).getByRole('heading', { name: '환자' }).parentElement!
+    expect(head.contains(screen.getByRole('button', { name: '엑셀 내려받기' }))).toBe(true)
+    expect(card.contains(next)).toBe(false)
+    expect(card.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(classesOf(next)).toEqual(expect.arrayContaining(ds.button.primary.split(' ')))
+    expect(next.hasAttribute('data-sheen')).toBe(true)
+    expect(classesOf(next.parentElement!)).toEqual(expect.arrayContaining(['flex', 'justify-end']))
+    // 숫자 상자는 요약 줄 아래
+    const summary = screen.getByText(/켜진 규칙/)
+    expect(summary.compareDocumentPosition(screen.getByRole('group', { name: '환자 거르기' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-17207.5: 메모 확인 머리말은 남은 수가 있으면 "확인할 메모가 N건 남았어요."이고 오른쪽 세로 칸에 메모 설정 파일 [파일 올리기] · [지금 설정 받기]가 있다', async () => {
+    await review(memos(3))
+    const heading = expectHero('확인할 메모가 3건 남았어요.', '메모 확인')
+    const root = heading.closest('[data-rise="0"]')!
+    const aside = root.lastElementChild!
+    expect(aside.contains(heading)).toBe(false)
+    expect(classesOf(aside)).toEqual(expect.arrayContaining(['flex-col', 'items-end']))
+    expect(within(aside as HTMLElement).getByText('메모 설정 파일')).toBeTruthy()
+    expect(classesOf(within(aside as HTMLElement).getByRole('button', { name: '파일 올리기' }))).toEqual(expect.arrayContaining(ds.button.secondary.split(' ')))
+    expect(classesOf(within(aside as HTMLElement).getByRole('button', { name: '지금 설정 받기' }))).toEqual(expect.arrayContaining(ds.link.split(' ')))
+  })
+
+  it('AC-17207.5: 남은 수가 없으면 "모든 메모를 확인했어요."이고 설정 파일 단추는 같은 자리다', async () => {
+    await review(memos(1, true))
+    const heading = expectHero('모든 메모를 확인했어요.', '메모 확인')
+    const aside = heading.closest('[data-rise="0"]')!.lastElementChild as HTMLElement
+    expect(within(aside).getByRole('button', { name: '파일 올리기' })).toBeTruthy()
+    expect(within(aside).getByRole('button', { name: '지금 설정 받기' })).toBeTruthy()
   })
 })
 
