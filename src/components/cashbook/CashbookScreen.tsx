@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
-import { Icon } from '@/components/common/Icon'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
+import { Toast } from '@/components/ui/Toast'
 import { addMonths, monthOf, todayInKorea } from '@/lib/analytics/dates'
 import { bookRows } from '@/lib/cashbook/book'
 import { careRows } from '@/lib/cashbook/care'
@@ -17,11 +17,14 @@ import { CareView } from './care/CareView'
 import { FixedView } from './fixed/FixedView'
 import { HomeView } from './home/HomeView'
 import { StartView } from './home/StartView'
-import { Segment } from './parts/Segment'
 import { useCareCodes, useCashbook } from './useCashbook'
 
 // 수입지출 화면(specs/cashbook REQ-13508, design.md §6, 시안 docs/mockups/cashbook). 고른 달 · 안쪽 메뉴 · 쪽지 하나를 쥐고 네 화면에 자료를 내려 준다.
 // 처음은 다 찬 달인 지난달이고 이번 달 다음으로는 못 간다. 오늘은 화면을 켤 때 한 번 정한다
+
+// 안쪽 메뉴 알약(시안 B .subtabs): 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const MENU = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
+const MENU_ON = `${MENU.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 
 const VIEWS: readonly { value: CashView; name: string }[] = [
   { value: 'home', name: '한눈에' },
@@ -98,46 +101,46 @@ export function CashbookScreen() {
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-          <div>
-            <PageHeadline>수입지출</PageHeadline>
-            <p className="mt-0.5 text-body text-ink-2">의원에 들어온 돈과 나간 돈, 남은 돈을 달마다 봐요.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="달 고르기" className="inline-flex items-center gap-1">
-              <button type="button" aria-label="앞 달" onClick={() => goMonth(addMonths(month, -1))} className={`${ds.button.secondary} w-9 px-0!`}>
-                <span aria-hidden="true">◀</span>
-              </button>
-              <b aria-live="polite" className="min-w-28 text-center text-subtitle font-semibold tabular-nums text-ink">
-                {monthName(month)}
-              </b>
-              <button type="button" aria-label="다음 달" disabled={month >= thisMonth} onClick={() => goMonth(addMonths(month, 1))} className={`${ds.button.secondary} w-9 px-0!`}>
-                <span aria-hidden="true">▶</span>
-              </button>
-            </div>
-            <button type="button" disabled={data === null || codes.state === 'loading'} aria-busy={making} onClick={onExcel} className={ds.button.secondary}>
-              엑셀로 받기
-            </button>
-          </div>
-        </div>
         <div>
-          <Segment label="수입지출 안쪽 메뉴" options={VIEWS} value={view} onChange={goView} />
+          {/* 시안 B 머리말(ui-mockb AC-17208.1): 큰 머리말 · 오른쪽 세로 칸에 달 고르기와 [엑셀로 받기] */}
+          <PageHeadline
+            size="hero"
+            className="mb-0"
+            aside={
+              <>
+                <div role="group" aria-label="달 고르기" className="inline-flex items-center gap-1">
+                  <button type="button" aria-label="앞 달" onClick={() => goMonth(addMonths(month, -1))} className={`${ds.button.secondary} w-9 px-0!`}>
+                    <span aria-hidden="true">◀</span>
+                  </button>
+                  <b aria-live="polite" className="min-w-28 text-center text-subtitle font-semibold tabular-nums text-ink">
+                    {monthName(month)}
+                  </b>
+                  <button type="button" aria-label="다음 달" disabled={month >= thisMonth} onClick={() => goMonth(addMonths(month, 1))} className={`${ds.button.secondary} w-9 px-0!`}>
+                    <span aria-hidden="true">▶</span>
+                  </button>
+                </div>
+                <button type="button" disabled={data === null || codes.state === 'loading'} aria-busy={making} onClick={onExcel} className={ds.button.secondary}>
+                  엑셀로 받기
+                </button>
+              </>
+            }
+          >
+            수입지출
+          </PageHeadline>
+          <p className="mt-0.5 text-body text-ink-2">의원에 들어온 돈과 나간 돈, 남은 돈을 달마다 봐요.</p>
+        </div>
+        {/* 안쪽 메뉴 = 시안 B 작은 탭(ds.tabs.pill). 고르기 단추 묶음(aria-pressed) 그대로 */}
+        <div role="group" aria-label="수입지출 안쪽 메뉴" className={ds.tabs.pill.row}>
+          {VIEWS.map((option) => (
+            <button key={option.value} type="button" aria-pressed={option.value === view} onClick={() => goView(option.value)} className={option.value === view ? MENU_ON : MENU}>
+              {option.name}
+            </button>
+          ))}
         </div>
         {body()}
       </div>
-      <div role="status">
-        {note === null ? null : (
-          <p
-            key={note.n}
-            className={`fixed bottom-6 left-1/2 z-60 flex w-max max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-2 rounded-control px-4 py-3 text-small font-semibold ${ds.tone.toast}`}
-          >
-            <span aria-hidden="true" className={`grid size-4.5 shrink-0 place-items-center rounded-control ${note.tone === 'good' ? 'bg-positive text-surface' : 'bg-negative text-surface'}`}>
-              <Icon name={note.tone === 'good' ? 'check' : 'x'} size={12} />
-            </span>
-            {note.text}
-          </p>
-        )}
-      </div>
+      {/* 쪽지 = 공용 알림 띠(ui-mockb AC-17208.2). 실패는 정보(i) 그림 */}
+      {note === null ? null : <Toast key={note.n} text={note.text} tone={note.tone === 'good' ? 'ok' : 'info'} />}
     </>
   )
 }

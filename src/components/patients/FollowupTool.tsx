@@ -76,11 +76,11 @@ const ACTION_GROUP = 'inline-flex flex-wrap items-center gap-x-3 gap-y-2 max-md:
 const DATE_FIELD = 'w-40 max-md:w-full'
 
 // 기간 단추 묶음(목업 .seg, 대시보드 기간 단추와 같은 모양). 휴대폰은 칸이 같은 폭으로 줄을 채운다
-const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full max-md:auto-cols-fr max-md:grid-flow-col'
-const SEG_BUTTON =
-  'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-2'
-const SEG_ON = 'bg-accent-soft font-semibold text-accent-strong'
-const SEG_OFF = 'font-medium text-ink-2 transition hover:bg-canvas'
+// 시안 B 나눔 단추(ui-mockb AC-17208.1): 홈(well) 안 알약 — ds.segment 그대로, 휴대폰은 칸이 같은 폭으로 줄을 채운다
+const SEG_GROUP = `${ds.segment.group} max-md:auto-cols-fr max-md:grid-flow-col`
+const SEG_BUTTON = `${ds.segment.button} whitespace-nowrap`
+const SEG_ON = ds.segment.on
+const SEG_OFF = ds.segment.off
 
 function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange(next: T): void }) {
   return (

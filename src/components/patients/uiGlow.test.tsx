@@ -72,8 +72,12 @@ function jsxOf(file: string) {
   return found
 }
 
-describe('AC-17117.1: 묶음 1 화면 머리말은 PageHeadline(page) · 글 그대로 · eyebrow는 탭 이름', () => {
-  it.each(HEADLINES)('AC-17117.1: $file — 맨 h1 없이 PageHeadline 하나, 머리 글 "$title" 그대로, eyebrow는 탭 이름, page 크기', ({ file, tab, title }) => {
+// ui-mockb(design.md §1 · §6, AC-17208.1): 다른 탭 묶음 1 화면(환자 · 고시·공지 · 공지사항)의 머리말은 큰 머리말(hero = --text-headline)로 바뀌었다.
+// 재고 · 주소록 · 서식 · 자료실은 다른 탭 묶음 2(TASK-9)가 정한다 — 여기서는 크기를 묻지 않는다
+const MOCKB_TABS1 = ['src/components/patients/', 'src/components/notices/', 'src/components/announce/']
+
+describe('AC-17117.1: 묶음 1 화면 머리말은 PageHeadline · 글 그대로 · eyebrow는 탭 이름', () => {
+  it.each(HEADLINES)('AC-17117.1 · AC-17208.1: $file — 맨 h1 없이 PageHeadline 하나, 머리 글 "$title" 그대로, eyebrow는 탭 이름, 다른 탭 묶음 1은 hero 크기', ({ file, tab, title }) => {
     const elements = jsxOf(file)
     expect(elements.filter((one) => one.tag === 'h1'), '맨 h1이 남았다').toEqual([])
     const heads = elements.filter((one) => one.tag === 'PageHeadline')
@@ -81,8 +85,9 @@ describe('AC-17117.1: 묶음 1 화면 머리말은 PageHeadline(page) · 글 그
     const [head] = heads
     expect(head!.text).toBe(title)
     expect(head!.attrs.get('eyebrow')).toBe(tabName(tab))
-    // page가 기본이다: hero로 키우지 않는다
-    expect([undefined, 'page']).toContain(head!.attrs.get('size'))
+    // 다른 탭 묶음 1은 시안 B 큰 머리말(hero), 나머지는 page(기본) 또는 그 묶음이 고른 크기
+    if (MOCKB_TABS1.some((dir) => file.startsWith(dir))) expect(head!.attrs.get('size')).toBe('hero')
+    else expect([undefined, 'page', 'hero']).toContain(head!.attrs.get('size'))
     expect(read(file)).toMatch(/import \{[^}]*\bPageHeadline\b[^}]*\} from '@\/components\/ui\/PageHeadline'/)
   })
 

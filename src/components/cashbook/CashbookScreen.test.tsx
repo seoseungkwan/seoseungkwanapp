@@ -48,7 +48,8 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', {
 const menu = () => within(screen.getByRole('group', { name: '수입지출 안쪽 메뉴' })).getAllByRole('button')
 const picked = () => menu().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
 const numbers = (month: string) => screen.queryByRole('region', { name: `${month} 숫자` })
-const note = () => screen.getByRole('status').textContent
+// 쪽지 = 공용 알림 띠(ui-mockb AC-17208.2): 뜰 때만 role=status가 있다. 없으면 빈 글
+const note = () => screen.queryByRole('status')?.textContent ?? ''
 
 describe('달 고르기와 안쪽 메뉴 (AC-13508.1)', () => {
   it('AC-13508.1: 처음 열면 지난달의 한눈에이고 안쪽 메뉴는 넷이다', async () => {

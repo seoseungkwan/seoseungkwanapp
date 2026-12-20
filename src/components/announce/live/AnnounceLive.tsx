@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
+import { useShortNotice } from '@/components/library/ShortNotice'
+import { Toast } from '@/components/ui/Toast'
 import { LIVE_MS, WAIT_MS, syncQueue, toFetch, type Announcement, type PopupState } from '@/lib/announce/announce'
 import { ANNOUNCE_CHECK, addLater, announceLive, readLater, requestAnnounceCheck } from '@/lib/announce/live'
 import { listAnnouncements, markAnnouncementRead, unreadAnnouncementIds } from '@/lib/storage/announce'
@@ -32,6 +33,9 @@ const isOpen = (state: PopupState) => state.index < state.queue.length
 /** 같은 글 묶음·같은 자리(바뀐 것 없음) */
 const sameState = (a: PopupState, b: PopupState) =>
   a.index === b.index && a.queue.length === b.queue.length && a.queue.every((n, i) => n.id === b.queue[i]?.id)
+
+/** [나중에] 뒤 짧은 알림 글(그대로) */
+const LATER_TEXT = '다음에 웹앱을 켜면 다시 떠요.'
 
 export function AnnounceLive({ viewing }: { viewing: boolean }) {
   const [popup, setPopupState] = useState<PopupState>(CLOSED)
@@ -179,7 +183,7 @@ export function AnnounceLive({ viewing }: { viewing: boolean }) {
     if (!isOpen(cur)) return
     addLater(cur.queue.slice(cur.index).map((n) => n.id))
     setPopup({ queue: cur.queue, index: cur.queue.length })
-    say('다음에 웹앱을 켜면 다시 떠요.')
+    say(LATER_TEXT)
   }
 
   const current = popup.queue[popup.index]
@@ -188,7 +192,8 @@ export function AnnounceLive({ viewing }: { viewing: boolean }) {
       {open && ready && current !== undefined && (
         <AnnouncePopup item={current} index={popup.index} total={popup.queue.length} onOk={ok} onLater={later} />
       )}
-      <ShortNotice notice={notice} />
+      {/* 짧은 알림 = 공용 알림 띠(ui-mockb AC-17208.2). [나중에]는 정보(i) 그림 */}
+      {notice && <Toast key={notice.n} text={notice.text} tone={notice.text === LATER_TEXT ? 'info' : 'ok'} />}
     </>
   )
 }

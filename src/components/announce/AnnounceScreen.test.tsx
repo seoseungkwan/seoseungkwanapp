@@ -365,11 +365,11 @@ describe('AC-2755.4: 글 읽기 — 날짜 줄 · 내용 · 붙은 파일', () =
 })
 
 describe('AC-17117.1: 공지사항 머리말', () => {
-  it('AC-17117.1: h1 "공지사항"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 글 {n}개 · [새 공지]는 머리말 오른쪽, 안내 글은 그 바로 아래 그대로', async () => {
+  it('AC-17117.1: h1 "공지사항"은 PageHeadline(hero, 시안 B 큰 머리말 — ui-mockb AC-17208.1) 머리말이고 탭 이름과 같아 eyebrow가 없다. 글 {n}개 · [새 공지]는 머리말 오른쪽, 안내 글은 그 바로 아래 그대로', async () => {
     show(true)
     await table()
     const h1 = screen.getByRole('heading', { level: 1, name: '공지사항' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

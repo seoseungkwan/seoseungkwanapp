@@ -157,30 +157,29 @@ function useMenu(): Menu {
 
 // ── 틀 ────────────────────────────────────────────────
 
-// 안 메뉴(시안 .segg): 30px · 좌우 12px · small, 켜진 칸 accent-soft · accent-strong 600
-const SEG = 'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const SEG_ON = `${SEG} bg-accent-soft font-semibold text-accent-strong`
-const SEG_OFF = `${SEG} font-medium text-ink-2 hover:bg-canvas`
+// 안 메뉴 = 시안 B 작은 탭(ui-mockb AC-17208.1, ds.tabs.pill). 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const SEG_OFF = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
+const SEG_ON = `${SEG_OFF.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 
 /** 머리(제목 · 설명 · 안 메뉴 · 숫자가 어디서 오나) + 몸. emr · menu는 쓸 수 있는 의원일 때만 */
 function Page({ emr, menu, children }: { emr?: keyof typeof SOURCE; menu?: Menu; children: ReactNode }) {
   return (
     <div data-wide-page="" className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div>
-          <PageHeadline>ERP 마감</PageHeadline>
-          <p className="mt-0.5 text-body text-ink-2">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p>
-        </div>
-        {menu !== undefined && (
-          <nav aria-label="ERP 마감 안 메뉴" className="inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface">
-            {VIEWS.map(({ view, name }) => (
-              <button key={view} type="button" aria-current={menu.view === view ? 'page' : undefined} onClick={() => menu.go(view)} className={menu.view === view ? SEG_ON : SEG_OFF}>
-                {name}
-              </button>
-            ))}
-          </nav>
-        )}
+      <div>
+        <PageHeadline size="hero" className="mb-0">
+          ERP 마감
+        </PageHeadline>
+        <p className="mt-0.5 text-body text-ink-2">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p>
       </div>
+      {menu !== undefined && (
+        <nav aria-label="ERP 마감 안 메뉴" className={ds.tabs.pill.row}>
+          {VIEWS.map(({ view, name }) => (
+            <button key={view} type="button" aria-current={menu.view === view ? 'page' : undefined} onClick={() => menu.go(view)} className={menu.view === view ? SEG_ON : SEG_OFF}>
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
       {emr !== undefined && (
         <div className="flex flex-wrap items-center gap-2 text-small text-muted">
           <span className={ds.chip.neutral}>{SOURCE[emr].chip}</span>

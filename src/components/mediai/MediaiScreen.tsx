@@ -17,6 +17,13 @@ const frame = '-mt-6 -mb-12 mx-[max(-24px,calc(50%-50vw))] flex flex-col'
 // 머리 줄 아래 선은 본문 폭을 넘어 화면 양 끝까지 잇는다(옆으로 밀리지 않게 그림자로 긋고 위아래만 자른다)
 const fullLine = 'h-px flex-none bg-line shadow-[0_0_0_100vmax_var(--line)] [clip-path:inset(0_-100vmax)]'
 
+// 휴대폰 높이(44px)는 뺀다: MediAi는 폰 전용 모양을 두지 않는다(AC-13006.1)
+const MENU = `${ds.tabs.pill.item
+  .split(' ')
+  .filter((name) => !name.startsWith('max-'))
+  .join(' ')} shrink-0 whitespace-nowrap`
+const MENU_ON = `${MENU.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
+
 const VIEWS = [
   { view: 'ask', name: '물어보기' },
   { view: 'book', name: '메뉴얼 관리' },
@@ -52,16 +59,15 @@ export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hosp
       <div className="flex h-14 flex-none items-center gap-8 px-6">
         <PageHeadline>MediAi</PageHeadline>
         {isAdmin && (
-          <nav aria-label="MediAi 안 메뉴" className="flex h-full gap-6">
+          // 안 메뉴 = 시안 B 작은 탭 알약(ui-mockb AC-17208.1). 줄 아래 선은 머리 줄 아래 화면 끝까지 잇는 선(fullLine)이 맡는다
+          <nav aria-label="MediAi 안 메뉴" className="flex items-center gap-1.5">
             {VIEWS.map(({ view: to, name }) => (
               <button
                 key={to}
                 type="button"
                 aria-current={view === to ? 'page' : undefined}
                 onClick={() => setView(to)}
-                className={`h-full cursor-pointer border-b-2 px-0.5 text-body ${ds.focusRing} ${
-                  view === to ? 'border-accent font-semibold text-ink' : 'border-transparent text-ink-2 hover:text-ink'
-                }`}
+                className={view === to ? MENU_ON : MENU}
               >
                 {name}
               </button>

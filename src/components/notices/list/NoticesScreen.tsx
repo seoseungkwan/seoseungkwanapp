@@ -39,9 +39,9 @@ function monthHead(n: NoticeView): string {
 
 // 관련 글만·전체 묶음(시안 .seg): 묶음 36px(단추 34px + 1px 테두리)·4px·1px line-strong, 단추 좌우 14px·small. 눌린 것은 ds.segment.on 그대로.
 // ds.segment.group·button은 쓰지 않는다 — 그 둘의 휴대폰 전체 폭 칸 나눔(max-md:)이 PC 배치 하나 규칙(2026-11-21)에 어긋난다
-const SEGMENT_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
-const SEGMENT_BUTTON =
-  'h-8.5 cursor-pointer border-l border-line-strong px-3.5 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 시안 B 나눔 단추(ui-mockb AC-17208.1, ds.seg): 홈(well) 안 알약. 폰 높이(max-md:h-11)는 뺀다
+const SEGMENT_GROUP = ds.seg.track
+const SEGMENT_BUTTON = ds.seg.item.replace(' max-md:h-11', '')
 // 고르기 줄 모양(시안 .tog·.src·.search). 눌린 별표만은 노랑, 켜진 출처는 옅은 파랑
 const TOGGLE = `inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control border px-3 text-small transition ${ds.focusRing}`
 const TOGGLE_ON = 'border-warning bg-warning-soft font-semibold text-warning'
@@ -54,7 +54,9 @@ const SEARCH_INPUT =
 // 시안 .btn.outline(기본 크기): 테두리·글자 accent, 600
 const OUTLINE_BUTTON = `inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border border-accent bg-surface px-4 text-body font-semibold text-accent transition hover:bg-accent-soft ${ds.focusRing}`
 // 작은 탭(시안 .subtabs a). 앱에는 a 밑줄을 지우는 바탕 규칙이 없어 링크마다 no-underline을 준다(목록은 list-none)
-const SUBTAB = 'relative inline-flex h-10 items-center px-3 whitespace-nowrap no-underline'
+// 작은 탭(글 목록 · 주간 모음) = 시안 B 알약(ui-mockb AC-17208.1, ds.tabs.pill). 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
+const SUBTAB = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap no-underline`
+const SUBTAB_ON = `${SUBTAB.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 
 export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
   const [choice, setChoice] = useState<Choice>(FIRST_CHOICE)
@@ -168,19 +170,15 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
   return (
     <div>
       <div>
-        <PageHeadline eyebrow="고시·공지">고시·공지</PageHeadline>
+        <PageHeadline size="hero" eyebrow="고시·공지">고시·공지</PageHeadline>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
       <NoticeSwitch />
-      <nav aria-label="고시·공지" className="mt-4 flex gap-1 border-b border-line">
-        <Link
-          href="/notices"
-          aria-current="page"
-          className={`${SUBTAB} -ml-3 font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
-        >
+      <nav aria-label="고시·공지" className={`mt-4 ${ds.tabs.pill.row}`}>
+        <Link href="/notices" aria-current="page" className={SUBTAB_ON}>
           글 목록
         </Link>
-        <Link href="/notices/week" className={`${SUBTAB} font-medium text-ink-2 hover:text-ink ${ds.focusRing}`}>
+        <Link href="/notices/week" className={SUBTAB}>
           주간 모음
         </Link>
       </nav>
@@ -192,7 +190,7 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
               type="button"
               aria-pressed={choice.related}
               onClick={() => pick({ related: true })}
-              className={`${SEGMENT_BUTTON} ${choice.related ? ds.segment.on : ds.segment.off}`}
+              className={`${SEGMENT_BUTTON} ${choice.related ? ds.seg.on : ds.seg.off}`}
             >
               관련 글만
             </button>
@@ -200,7 +198,7 @@ export function NoticesScreen({ keywords }: { keywords?: ReactNode }) {
               type="button"
               aria-pressed={!choice.related}
               onClick={() => pick({ related: false })}
-              className={`${SEGMENT_BUTTON} ${choice.related ? ds.segment.off : ds.segment.on}`}
+              className={`${SEGMENT_BUTTON} ${choice.related ? ds.seg.off : ds.seg.on}`}
             >
               전체
             </button>

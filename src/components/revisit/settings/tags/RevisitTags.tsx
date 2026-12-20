@@ -43,8 +43,9 @@ const FOOT =
   '꼬리표를 더하거나 바꾸면 다음 넣기 때 붙을 분이 달라진 분을 모두 다시 넣어요. 처음 꼬리표 3개(F/U · 정기주사 · 장기미방문)도 고치고 지울 수 있어요.'
 const NEW_NAME = '새 꼬리표'
 
-const TH = 'h-9 whitespace-nowrap border-b border-line px-3 text-left font-medium text-muted first:pl-0'
-const TD = 'h-12 border-b border-line px-3 align-middle first:pl-0'
+// 머리 칸은 시안 B 칠한 머리(field 바탕 · ink-2, ui-mockb AC-17208.1)라 첫 칸도 좌우 12px을 둔다
+const TH = 'h-9 whitespace-nowrap border-b border-line bg-field px-3 text-left font-medium text-ink-2'
+const TD = 'h-12 border-b border-line px-3 align-middle'
 const FADE = 'opacity-50'
 const TAG_NAME =
   "inline-flex h-6 items-center whitespace-nowrap rounded-full border border-line-strong bg-canvas px-2 text-small font-semibold text-ink before:mr-0.5 before:font-medium before:text-muted before:content-['#']"

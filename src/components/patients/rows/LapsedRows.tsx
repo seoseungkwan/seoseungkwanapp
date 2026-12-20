@@ -18,7 +18,7 @@ const SHOWN = 10
 // 표 칸 묶음(ds.table)에 없는 칸. 체크 칸은 글자('저장 중')가 옆에 놓여 ds.table.check보다 넓다(시안 .mkc 96px). 내원 횟수 머리는 숫자 칸처럼 오른쪽(시안 th.num)
 const CHECK_CELL = 'h-11 w-24 whitespace-nowrap border-b border-line pr-1 pl-5'
 const ERROR_CELL = 'border-b border-line px-3 py-2 first:pl-5 last:pr-5'
-const TH_NUM = 'h-10 whitespace-nowrap border-b border-line px-3 text-right font-medium text-muted first:pl-5 last:pr-5'
+const TH_NUM = 'h-10 whitespace-nowrap border-b border-line bg-field px-3 text-right font-medium text-ink-2 first:pl-5 last:pr-5'
 const TABLE_WRAP = `${ds.table.wrap} mt-3 max-md:hidden`
 // 앱 초기화(.app-ui)에 목록 점·글자 크기가 없어 여기서 준다(시안 .pl)
 const PHONE_LIST = 'mt-3 list-none border-t border-line text-body md:hidden'

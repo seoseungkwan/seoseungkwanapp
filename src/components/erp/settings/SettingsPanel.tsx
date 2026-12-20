@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
+import { Toast } from '@/components/ui/Toast'
 import { MAX_CODES, MAX_ETC_NAME, bitProblems, readBitSettings, readUisSettings, uisProblems } from '@/lib/erp/settings'
 import type { UisCodeRow } from '@/lib/erp/uisDay'
 import { EXCLUDE_KEYS, GROUP_NAMES, RSV_NAMES, RSV_ROWS, type EtcKey, type GroupKey, type RsvRow } from '@/types/closing'
@@ -275,19 +276,8 @@ function Frame({ emr, firstTime, source, form, children }: FrameProps) {
           저장
         </button>
       </div>
-      <div role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2">
-        {done && (
-          <p className={`flex items-center gap-3 rounded-control px-4 py-2.5 text-small ${ds.tone.toast}`}>
-            <b className="inline-flex items-center gap-2 font-semibold">
-              <span className="inline-grid size-4.5 place-items-center rounded-full bg-positive text-surface">
-                <Icon name="check" size={12} />
-              </span>
-              {SAVE.done}
-            </b>
-            <span className="text-ink-2">{SAVE.doneNote}</span>
-          </p>
-        )}
-      </div>
+      {/* 저장한 뒤 쪽지 = 공용 알림 띠(ui-mockb AC-17208.2). 없앨 때(1.8초)는 저장 묶음이 정한다 */}
+      {done && <Toast text={`${SAVE.done} · ${SAVE.doneNote}`} />}
     </div>
   )
 }

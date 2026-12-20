@@ -10,7 +10,7 @@ import { useSend } from './useSend'
 
 // 장부 표(specs/cashbook AC-13509.3, 시안 .book): 날마다 한 묶음. 매출 줄은 단추가 없고, 다른 탭에서 온 줄은 [빼기], 직접 적은 줄은 [고치기] · [지우기]
 
-const HEAD = 'h-10 border-b border-line px-3 font-medium whitespace-nowrap text-muted'
+const HEAD = 'h-10 border-b border-line bg-field px-3 font-medium whitespace-nowrap text-ink-2'
 const TH = `${HEAD} text-left`
 const TD = 'h-11 px-3 py-2'
 const ACTS = 'h-11 px-3 text-right whitespace-nowrap'
@@ -65,7 +65,7 @@ export function BookTable({ label, days, freshId, onSkip, onEdit, onDelete, say 
               const off = row.skipped ? 'text-muted line-through' : ''
               const name = `${dayName(row.day)} ${row.item} ${row.text}`
               return (
-                <tr key={row.key} className={`${row.lineId !== null && row.lineId === freshId ? 'bg-accent-soft' : 'hover:bg-canvas'} ${row === lastRow ? '' : '*:border-b *:border-line'}`}>
+                <tr key={row.key} className={`${row.lineId !== null && row.lineId === freshId ? 'bg-accent-soft' : 'hover:bg-hover'} ${row === lastRow ? '' : '*:border-b *:border-line'}`}>
                   <td className={`${TD} ${off || 'text-ink'}`}>
                     {row.item}
                     {row.skipped ? <span className="sr-only">뺀 줄</span> : null}

@@ -1,7 +1,9 @@
+import { ds } from '@/components/ui/classes'
+
 // 예정 인원의 고르기 단추 묶음(시안 docs/mockups/plan-count .seg). 고르기 줄과 이름 명단이 같이 쓴다
 
-const SEG_BUTTON =
-  'h-7.5 cursor-pointer whitespace-nowrap border-l border-line-strong px-3 text-small first:border-l-0 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 시안 B 나눔 단추(ui-mockb AC-17208.1): 홈(well) 안 알약(ds.seg). 휴대폰도 PC 모양 그대로
+const SEG_BUTTON = `${ds.seg.item.replace(' max-md:h-11', '')} whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40`
 
 type SegmentProps<T extends string> = {
   label: string
@@ -13,7 +15,7 @@ type SegmentProps<T extends string> = {
 }
 export function Segment<T extends string>({ label, options, value, off, onPick }: SegmentProps<T>) {
   return (
-    <span role="group" aria-label={label} className="inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface">
+    <span role="group" aria-label={label} className={ds.seg.track}>
       {options.map(([option, text]) => (
         <button
           key={option}
@@ -21,7 +23,7 @@ export function Segment<T extends string>({ label, options, value, off, onPick }
           aria-pressed={option === value}
           disabled={off?.(option)}
           onClick={() => onPick(option)}
-          className={`${SEG_BUTTON} ${option === value ? 'bg-accent-soft font-semibold text-accent-strong' : 'font-medium text-ink-2 not-disabled:hover:bg-canvas'}`}
+          className={`${SEG_BUTTON} ${option === value ? ds.seg.on : 'font-medium text-muted transition not-disabled:hover:bg-hover'}`}
         >
           {text}
         </button>

@@ -81,8 +81,8 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
                   type="button"
                   aria-pressed={on}
                   onClick={() => void ask(top.title, top.id)}
-                  className={`block w-full cursor-pointer px-6 py-2.25 text-left text-body wrap-anywhere focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-                    on ? 'bg-accent-soft font-medium text-ink' : 'text-ink-2 hover:bg-canvas'
+                  className={`${ds.listLine.row} w-full cursor-pointer px-6 text-left text-body wrap-anywhere focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                    on ? 'bg-accent-soft font-medium text-ink' : 'text-ink-2'
                   }`}
                 >
                   {top.title}

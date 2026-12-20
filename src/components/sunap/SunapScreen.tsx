@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBridge } from '@/components/claim/useBridge'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
-import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
+import { useShortNotice } from '@/components/library/ShortNotice'
 import { useReadOnly } from '@/components/shell/viewing'
 import { groupDefs } from '@/components/stats/treatmentView'
 import { ds } from '@/components/ui/classes'
+import { Toast } from '@/components/ui/Toast'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { SUNAP_HELPER } from '@/lib/bridge/versions'
@@ -400,7 +401,8 @@ function LedgerView({
       {settingsOpen && settings && groups && (
         <SunapSettings settings={settings} groups={groups} onSave={saveSettings} onClose={() => setSettingsOpen(false)} />
       )}
-      <ShortNotice notice={notice} />
+      {/* 짧은 알림 = 공용 알림 띠(ui-mockb AC-17208.2). 두 알림(함께 저장 · 이 PC에만 저장) 다 저장한 알림이라 체크 그림 */}
+      {notice && <Toast key={notice.n} text={notice.text} />}
     </>
   )
 }

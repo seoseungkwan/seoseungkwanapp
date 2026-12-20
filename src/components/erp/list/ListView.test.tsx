@@ -70,7 +70,8 @@ const cell = (name: string, at: number) => {
   return within(head.closest('tr')!).getAllByRole('button')[at] as HTMLButtonElement
 }
 const press = (el: HTMLElement) => act(async () => void fireEvent.click(el))
-const notice = () => screen.getByRole('status', { name: '알림' })
+// 쪽지 = 공용 알림 띠(ui-mockb AC-17208.2, data-toast): 뜰 때만 있다. 글은 '무엇 · 어디'(AC-11412.2)
+const notice = () => ({ textContent: document.querySelector('[data-toast]')?.textContent ?? '' })
 
 describe('요약 · 확인할 것 · 까닭', () => {
   it('AC-11412.1: 기간 · 날 수 · 칸 수 · 만든 때(한국 시각)와 안내가 보인다', () => {
@@ -114,7 +115,7 @@ describe('복사', () => {
     const value = 'value' in row.cells[0]! ? row.cells[0].value : ''
     await press(cell('도수치료', 0))
     expect(written).toEqual([value])
-    expect(notice().textContent).toBe(`복사했어요11/2 · 치료현황 도수치료 · ${value}`)
+    expect(notice().textContent).toBe(`복사했어요 · 11/2 · 치료현황 도수치료 · ${value}`)
     act(() => void vi.advanceTimersByTime(1_799))
     expect(notice().textContent).not.toBe('')
     act(() => void vi.advanceTimersByTime(1))
@@ -126,7 +127,7 @@ describe('복사', () => {
     show(list)
     const head = screen.getAllByRole('rowheader').find((th) => th.textContent === '씨암(주사) 90일초진')!
     await press(within(head.closest('tr')!).getAllByRole('button')[1]!)
-    expect(notice().textContent).toBe('복사했어요11/3 · 치료별 건수 씨암(주사) 90일초진 · 200')
+    expect(notice().textContent).toBe('복사했어요 · 11/3 · 치료별 건수 씨암(주사) 90일초진 · 200')
   })
 
   it('AC-11412.2: 새로 누른 칸은 파란 테두리, 앞서 누른 칸은 초록 ✓로 바뀐다', async () => {
@@ -156,7 +157,7 @@ describe('복사', () => {
     await press(cell('도수치료', 0))
     const row = rowsNamed(list, '치료현황', '도수치료')[0]!
     const value = 'value' in row.cells[0]! ? row.cells[0].value : ''
-    expect(notice().textContent).toBe(`복사하지 못했어요. 다시 누르거나 숫자를 보고 직접 적어 주세요.11/2 · 치료현황 도수치료 · ${value}`)
+    expect(notice().textContent).toBe(`복사하지 못했어요. 다시 누르거나 숫자를 보고 직접 적어 주세요. · 11/2 · 치료현황 도수치료 · ${value}`)
     expect(cell('도수치료', 0).className).not.toContain('ring-accent')
     expect(cell('도수치료', 0).textContent).not.toContain('✓')
   })
@@ -173,7 +174,7 @@ describe('엑셀로 받기', () => {
     expect(book.SheetNames).toHaveLength(1)
     const sheet = book.Sheets[book.SheetNames[0]!]!
     expect([sheet.A1?.v, sheet.B1?.v, sheet.D1?.v]).toEqual(['항목', '11/2 (월)', '빈 칸 까닭'])
-    await vi.waitFor(() => expect(notice().textContent).toBe(`엑셀 파일을 받았어요${name}`))
+    await vi.waitFor(() => expect(notice().textContent).toBe(`엑셀 파일을 받았어요 · ${name}`))
   })
 
   it('AC-11408.1: 만드는 동안 다시 눌러도 파일은 하나다', async () => {

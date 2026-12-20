@@ -247,7 +247,7 @@ const orDash = (value: number | null) => (value === null ? '–' : won(value))
 
 function CareLine({ row, goal, monthName, onOpen }: { row: CareRow; goal: number; monthName: string; onOpen(act: Act): void }) {
   return (
-    <tr className="last:*:border-b-0 hover:bg-canvas">
+    <tr className="last:*:border-b-0 hover:bg-hover">
       <td className={`min-w-28 wrap-anywhere ${TD}`}>{row.name}</td>
       <td className={TD_NUM}>{won(row.count)}</td>
       <Figures row={row} goal={goal} monthName={monthName} onPay={() => onOpen('pay')} />
