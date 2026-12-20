@@ -3057,3 +3057,60 @@ describe('memo-auto REQ-10712 고친 자리 단추', () => {
     expect(within(band()).getByText('우리 메모 a → 우리 메모 a더')).toBeTruthy()
   })
 })
+
+// 시안 B 메모 확인 위 칸(ui-mockb AC-17207.4, 시안 .review-top): 화면은 data-* 표시와 숫자 변수(--from · --to)만 달고 움직임 · 빛은 globals.css가 돌린다
+describe('ui-mockb AC-17207.4 메모 확인 위 칸', () => {
+  const ringOf = () => toolbar().querySelector('[data-ring]') as HTMLElement
+  const both = (done: boolean) => {
+    const view = memoView()
+    view.targets.batch = [row('a', { done: true }), row('b', { done })]
+    return view
+  }
+
+  it('AC-17207.4: 위 칸은 강조 바탕 카드이고 동그라미 진행(data-ring: 완료 수 / 전체, --to 0~1)과 지금 단추들 · 입력 방식이 있다', async () => {
+    panel({}, both(false))
+    const tools = await screen.findByRole('region', { name: '입력 도구' })
+    expect(tools.hasAttribute('data-featured')).toBe(true)
+    expect(tools.className.split(/\s+/)).toEqual(expect.arrayContaining(ds.panel.split(' ')))
+    const ring = ringOf()
+    expect(ring.textContent).toBe('1/2')
+    expect(ring.style.getPropertyValue('--to')).toBe('0.5')
+    expect(ring.style.getPropertyValue('--from')).toBe('0')
+    expect(ring.style.borderRadius).toBe('')
+    expect(ring.className.split(/\s+/)).toEqual(expect.arrayContaining(['size-13.25']))
+    for (const name of ['비트 메모 전체 불러오기', '처음 학습', '비트에 입력 (1명)']) expect(within(tools).getByRole('button', { name })).toBeTruthy()
+    expect(within(tools).getByRole('region', { name: '입력 방식' })).toBeTruthy()
+    expect(tools.hasAttribute('data-done')).toBe(false)
+    // 고리 왼쪽, 단추는 그 뒤(시안 차례)
+    expect(ring.compareDocumentPosition(within(tools).getByRole('button', { name: '처음 학습' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 거르기 나눔 단추(전체 · 미완료 · 완료)는 위 칸 바로 아래 목록 머리(환자 줄 울타리 안 그대로)
+    const seg = within(list()).getByRole('group', { name: '완료로 골라 보기' })
+    expect(within(seg).getAllByRole('button').map((button) => button.textContent)).toEqual(['전체 2', '미완료 1', '완료 1'])
+  })
+
+  it('AC-17207.4: 모두 완료면 위 칸에 data-done 빛이 붙고 고리는 가득(2/2, --to 1)이다', async () => {
+    panel({}, both(true))
+    const tools = await screen.findByRole('region', { name: '입력 도구' })
+    expect(tools.hasAttribute('data-done')).toBe(true)
+    expect(ringOf().textContent).toBe('2/2')
+    expect(ringOf().style.getPropertyValue('--to')).toBe('1')
+  })
+
+  it('AC-17207.4: 한 사람이 완료가 되면 그 줄에 data-checked · ✓ data-verify가 붙고, 고리는 앞 값(--from)에서 새 값(--to)으로 다시 채워진다', async () => {
+    const { user } = await toMemo(live(memoView()))
+    fakeClipboard()
+    const before = ringOf()
+    expect(before.textContent).toBe('0/2')
+    expect(rowOf('가상환자a').closest('li')!.hasAttribute('data-checked')).toBe(false)
+    await user.click(copyButton())
+    await waitFor(() => expect(rowOf('가상환자a').closest('li')!.hasAttribute('data-checked')).toBe(true))
+    expect(within(rowOf('가상환자a')).getByText('완료').querySelector('[data-verify] svg')).not.toBeNull()
+    expect(rowOf('가상환자b').closest('li')!.hasAttribute('data-checked')).toBe(false)
+    const after = ringOf()
+    expect(after.textContent).toBe('1/2')
+    expect(after.style.getPropertyValue('--from')).toBe('0')
+    expect(after.style.getPropertyValue('--to')).toBe('0.5')
+    expect(after).not.toBe(before) // 새로 그려 움직임을 다시 튼다
+    expect(toolbar().hasAttribute('data-done')).toBe(false)
+  })
+})

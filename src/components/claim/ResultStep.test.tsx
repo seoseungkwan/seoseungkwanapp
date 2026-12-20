@@ -350,3 +350,78 @@ describe('키보드로 환자 옮기기', () => {
     expect(picked()).toEqual(['가상0'])
   })
 })
+
+describe('ui-mockb AC-17207.3 점검 결과 숫자 상자', () => {
+  const classes = (element: Element) => element.className.split(/\s+/)
+  const following = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('AC-17207.3: 거르기 꼬리표의 수가 둘씩 숫자 상자(이름 왼쪽 · 큰 수 오른쪽)로 보이고, 지금 거르기 상자만 눌린 모양(accent-rim)이다', () => {
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    const box = screen.getByRole('group', { name: '환자 거르기' })
+    expect(classes(box)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2']))
+    const buttons = within(box).getAllByRole('button')
+    expect(buttons.map((button) => button.textContent)).toEqual(['경고 있는 환자 2', '확인 필요 2', '알림 0', '참고 0', '추천 상병 확인 0', '경고 없음 1'])
+    for (const button of buttons) {
+      expect(classes(button)).toEqual(expect.arrayContaining(['flex', 'justify-between', 'bg-field', 'aria-pressed:border-accent-rim']))
+      expect(classes(button.querySelector('b')!)).toEqual(expect.arrayContaining(['text-heading-m', 'font-semibold']))
+    }
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false'])
+  })
+
+  it('AC-17207.3: 숫자 상자를 누르면 지금 꼬리표와 같은 거르기가 된다(새 거르기 규칙 없음)', async () => {
+    const user = userEvent.setup()
+    render(<ResultStep visits={visits} groups={groups} hasDx />)
+    const box = within(screen.getByRole('group', { name: '환자 거르기' }))
+    const list = within(screen.getByRole('table', { name: '환자' }))
+    expect(list.queryByText('정상환자')).toBeNull()
+    await user.click(box.getByRole('button', { name: '경고 없음 1' }))
+    expect(box.getByRole('button', { name: '경고 없음 1' }).getAttribute('aria-pressed')).toBe('true')
+    expect(list.getByText('정상환자')).toBeTruthy()
+    expect(list.queryByText('다른환자')).toBeNull()
+    await user.click(box.getByRole('button', { name: '확인 필요 2' }))
+    expect(list.getByText('다른환자')).toBeTruthy()
+    expect(list.queryByText('정상환자')).toBeNull()
+  })
+
+  it('AC-17207.3: 위 요약 · 숫자 상자 → 규칙 거르기 · 찾기 한 줄 → 환자 표(제목 줄 오른쪽에 도구) + 자세히 → 카드 아래 오른쪽 다음 단추 차례다', () => {
+    render(
+      <ResultStep
+        visits={visits}
+        groups={groups}
+        hasDx
+        summary={<p>가상 요약 줄</p>}
+        tools={<button type="button">가상 엑셀</button>}
+        next={<button type="button">가상 다음</button>}
+      />,
+    )
+    const summary = screen.getByText('가상 요약 줄')
+    const box = screen.getByRole('group', { name: '환자 거르기' })
+    const picker = screen.getByLabelText('규칙으로 거르기')
+    const search = screen.getByLabelText('환자 찾기')
+    const table = screen.getByRole('table', { name: '환자' })
+    const card = table.closest('section')!
+    const tools = screen.getByRole('button', { name: '가상 엑셀' })
+    const next = screen.getByRole('button', { name: '가상 다음' })
+    expect(following(summary, box)).toBe(true)
+    expect(following(box, picker)).toBe(true)
+    // 규칙 거르기 · 찾기는 한 줄(같은 칸)
+    const line = search.parentElement!
+    expect(line.contains(picker)).toBe(true)
+    expect(following(picker, table)).toBe(true)
+    // 도구는 표 카드 제목 줄 오른쪽(제목 '환자'와 같은 줄)
+    const head = within(card).getByRole('heading', { name: '환자' }).parentElement!
+    expect(head.contains(tools)).toBe(true)
+    // 다음 단추는 카드(와 자세히) 아래 오른쪽
+    expect(card.contains(next)).toBe(false)
+    expect(following(card, next)).toBe(true)
+    expect(classes(next.parentElement!)).toEqual(expect.arrayContaining(['flex', 'justify-end']))
+    expect(screen.getByText('경고A')).toBeTruthy() // 자세히 그대로
+  })
+
+  it('AC-17207.3: 진료가 없어도 요약 · 도구 · 다음 단추는 그대로 있다', () => {
+    render(<ResultStep visits={[]} groups={[]} hasDx summary={<p>가상 요약 줄</p>} tools={<button type="button">가상 엑셀</button>} next={<button type="button">가상 다음</button>} />)
+    expect(screen.getByText('이 기간에 진료가 없어요.')).toBeTruthy()
+    for (const name of ['가상 엑셀', '가상 다음']) expect(screen.getByRole('button', { name })).toBeTruthy()
+    expect(screen.getByText('가상 요약 줄')).toBeTruthy()
+  })
+})

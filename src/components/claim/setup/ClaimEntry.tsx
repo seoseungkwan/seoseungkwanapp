@@ -13,7 +13,7 @@ import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { ClaimNav } from '../ClaimNav'
-import { ClaimScreen } from '../ClaimScreen'
+import { ClaimScreen, type DatePick } from '../ClaimScreen'
 import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
@@ -135,6 +135,8 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
   const [headline, setHeadline] = useState<ClaimHeadline | null>(null)
+  /** 청구 화면이 알린 날짜 고르기 단추(ui-mockb AC-17207.1). 날짜 고르기 · 입력 중이면 없다 */
+  const [datePick, setDatePick] = useState<DatePick | null>(null)
   /** 메모 설정 파일을 저장할 때마다 오른다: 청구 화면이 불러온 청구를 새 설정으로 다시 점검한다(AC-16203.5) */
   const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
@@ -196,12 +198,21 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
       </div>
     )
 
+  // 청구 안 나눔 오른쪽 날짜 고르기(시안 B .seg 옆 btn compact): 불러온 기간을 보이고, 누르면 단계 줄 [날짜 고르기]와 같이 날짜 칸으로 간다
+  const pickButton = datePick && (state === 'ready' || keep) && (
+    <button type="button" className={ds.button.compact} onClick={datePick.open}>
+      <Icon name="cal" size={15} />
+      {datePick.label}
+      <Icon name="chev" size={14} />
+    </button>
+  )
+
   return (
     <div className={frameClass}>
       <PageHeadline size={state === 'busy' && countsOnly ? 'page' : 'hero'} eyebrow="청구" aside={fileBar} className="flex-wrap">
         {titleOf(state === 'ready' || keep ? headline : null)}
       </PageHeadline>
-      <ClaimNav current="/claim" />
+      <ClaimNav current="/claim" aside={pickButton || undefined} />
       {/* 연결을 확인하는 동안(AC-9313.2). 붙잡아 둔 청구 화면이 있으면 그 화면이 알린다 */}
       {state === 'connecting' && helloError === null && !keep && checkingLine}
       {/* helperVersion: [뒤에 붙이기]는 도우미 판이 APPEND_HELPER 이상일 때만 보인다(clinic-profile AC-6611.1). 판을 모르면 숨긴다 */}
@@ -215,6 +226,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             helperVersion={hello?.helperVersion}
             onWorking={setWorking}
             onHeadline={setHeadline}
+            onDatePick={setDatePick}
             reconnect={reconnect}
             settingsTick={settingsTick}
           />

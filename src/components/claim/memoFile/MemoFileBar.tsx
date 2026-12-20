@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { Icon } from '@/components/common/Icon'
 import { saveFile } from '@/components/patients/saveFile'
 import { useViewing } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
@@ -119,10 +120,13 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
     <div className="flex flex-col items-end gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-small text-muted">메모 설정 파일</span>
+        {/* 시안 B(ui-mockb AC-17207.5): [⬆ 파일 올리기]는 보조 단추, [⬇ 지금 설정 받기]는 글 링크. 그림은 꾸밈이라 이름은 그대로다 */}
         <button type="button" className={ds.button.secondary} onClick={() => input.current?.click()}>
+          <Icon name="upload" size={15} />
           파일 올리기
         </button>
-        <button type="button" className={ds.button.ghost} onClick={() => void download()}>
+        <button type="button" className={ds.link} onClick={() => void download()}>
+          <Icon name="download" size={15} />
           지금 설정 받기
         </button>
         <input ref={input} type="file" accept=".json,application/json" className="hidden" aria-label="메모 설정 파일 고르기" onChange={(event) => void picked(event.target.files?.[0])} />
