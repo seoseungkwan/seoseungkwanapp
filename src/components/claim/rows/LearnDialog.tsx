@@ -104,7 +104,7 @@ export function LearnDialog({
   const shownError = personal ? 'E-LEARN-PERSONAL' : error
   return (
     // 창은 화면 높이를 넘지 않는다(max-h-full): 머리와 [취소]·[저장] 줄(저장 실패 안내 포함)은 늘 보이고 가운데 내용만 세로로 스크롤된다(시안 ?s=learn)
-    <div className="fixed inset-0 z-30 flex items-start justify-center bg-ink/36 p-4 pt-8" onKeyDown={(event) => event.key === 'Escape' && onCancel()}>
+    <div className={`fixed inset-0 z-30 flex items-start justify-center ${ds.tone.scrim} p-4 pt-8`} onKeyDown={(event) => event.key === 'Escape' && onCancel()}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={`${ds.layer} flex max-h-full w-215 max-w-full flex-col`}>
         <header className="flex shrink-0 flex-col gap-1 border-b border-line px-5 pt-4 pb-2">
           <h2 id={titleId} className="text-subtitle font-semibold text-ink">

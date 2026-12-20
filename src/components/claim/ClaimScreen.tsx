@@ -22,7 +22,9 @@ import { ClaimError, ExcelError, SetupLink } from './ClaimError'
 import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
 import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
 import { DateStep, type CloseState, type DatesState, type LoadingStep } from './DateStep'
+import { STEP_LABELS, type ClaimHeadline, type FlowStep } from './flow'
 import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
+import type { MemoHeadline } from './memo/headline'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
 import { OwnDxAdded } from './OwnDxAdded'
@@ -142,12 +144,14 @@ const HELPER_STOPPED = 'E-HELPER-STOPPED'
 const monthText = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`
 const WARN_BAND = 'rounded-control bg-warning-soft px-4 py-3 text-small text-ink'
 
-type FlowStep = ClaimPage | 'input' | 'inputResult'
+function flowStep(page: ClaimPage, stage: InputStage): FlowStep {
+  if (page !== 'memo' || stage === 'pick') return page
+  return stage === 'result' ? 'inputResult' : 'input'
+}
 
-function Flow({ page, stage, hasResult, onPage }: { page: ClaimPage; stage: InputStage; hasResult: boolean; onPage(next: ClaimPage): void }) {
-  const locked = stage === 'wait' || stage === 'run'
-  const current: FlowStep = page !== 'memo' || stage === 'pick' ? page : stage === 'result' ? 'inputResult' : 'input'
-  const step = (name: FlowStep, no: number, label: string, enabled: boolean) => (
+function Flow({ current, hasResult, onPage }: { current: FlowStep; hasResult: boolean; onPage(next: ClaimPage): void }) {
+  const locked = current === 'input'
+  const step = (name: FlowStep, no: number, enabled: boolean) => (
     <li>
       <button
         type="button"
@@ -159,17 +163,17 @@ function Flow({ page, stage, hasResult, onPage }: { page: ClaimPage; stage: Inpu
         <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-control border border-line text-caption">
           {no}
         </span>
-        {label}
+        {STEP_LABELS[name]}
       </button>
     </li>
   )
   return (
     <ol className="flex list-none flex-wrap items-center gap-3">
-      {step('dates', 1, '날짜 고르기', !locked)}
-      {step('result', 2, '점검 결과', hasResult && !locked)}
-      {step('memo', 3, '메모 확인', hasResult && !locked)}
-      {step('input', 4, '비트에 입력', false)}
-      {step('inputResult', 5, '입력 결과', false)}
+      {step('dates', 1, !locked)}
+      {step('result', 2, hasResult && !locked)}
+      {step('memo', 3, hasResult && !locked)}
+      {step('input', 4, false)}
+      {step('inputResult', 5, false)}
     </ol>
   )
 }
@@ -204,6 +208,7 @@ export function ClaimScreen({
   onProgress,
   helperVersion,
   onWorking,
+  onHeadline,
   reconnect,
   settingsTick = 0,
 }: {
@@ -215,6 +220,7 @@ export function ClaimScreen({
   helperVersion?: string
   /** 일하는 중(불러오기·비트 메모 읽기·입력)인가를 위로 알린다(AC-9315.1). 그동안 ClaimEntry는 연결 화면으로 옮기지 않는다 */
   onWorking?(working: boolean): void
+  onHeadline?(headline: ClaimHeadline | null): void
   /** 도우미가 멈춘 뒤 다시 붙는다(AC-9315.1). 붙으면 참. 없으면 붙어 있는 것으로 본다 */
   reconnect?(): Promise<boolean>
   /** 청구 탭 메모 설정 파일을 저장할 때마다 오른다(claim-memo-file AC-16203.5). 오르면 불러온 결과를 새 설정으로 다시 점검한다 */
@@ -224,6 +230,7 @@ export function ClaimScreen({
   const [period, setPeriod] = useState<DateRange>({ from: '', to: '' })
   const [page, setPage] = useState<ClaimPage>('dates')
   const [memoStage, setMemoStage] = useState<InputStage>('pick')
+  const [memoTitle, setMemoTitle] = useState<MemoHeadline>({ kind: 'plain' })
   /** 달 칸 저장이 막혔다(AC-018.17). 달 칸 store.load가 다음에 성공할 때까지 남는다 */
   const [storeStuck, setStoreStuck] = useState(false)
   /** 저장 파일이 깨져 빈 채로 시작한 달(AC-9315.2). 이 불러오기 동안만 남는다 */
@@ -700,6 +707,11 @@ export function ClaimScreen({
   const view = result?.view
   const hasFindings = (view?.groups.length ?? 0) > 0
   const onDates = !showResult && !showMemo
+  const current = flowStep(showMemo ? 'memo' : showResult ? 'result' : 'dates', memoStage)
+  useEffect(() => {
+    onHeadline?.(verifying ? null : current === 'memo' ? memoTitle : { kind: current })
+  }, [onHeadline, verifying, current, memoTitle])
+  useEffect(() => () => onHeadline?.(null), [onHeadline])
 
   // 날짜 칸으로 돌아오면 다시 묻는다. 화면을 열 때는 loadDates가 묻는다
   const wasOnDates = useRef(onDates)
@@ -723,7 +735,7 @@ export function ClaimScreen({
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
-      <Flow page={showMemo ? 'memo' : showResult ? 'result' : 'dates'} stage={memoStage} hasResult={result !== null} onPage={setPage} />
+      <Flow current={current} hasResult={result !== null} onPage={setPage} />
 
       {result && settingsStale && <SettingsChangedBanner onRecheck={() => void recheck(result)} busy={rechecking} />}
       {storeStuck && <StoreBlockedCard />}
@@ -859,6 +871,7 @@ export function ClaimScreen({
           onDates={() => setPage('dates')}
           onBitReading={setBitReading}
           onStage={setMemoStage}
+          onHeadline={setMemoTitle}
           flushRef={flushDrafts}
           focusKey={focusMemo}
           savedMode={savedMode}

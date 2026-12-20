@@ -14,7 +14,7 @@ const LINKS: readonly { href: ClaimPath; label: string }[] = [
 const base =
   'relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const idle = `${base} font-medium text-ink-2 hover:text-ink`
-const current = `${base} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const current = `${base} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 
 export function ClaimNav({ current: here }: { current: ClaimPath }) {
   return (

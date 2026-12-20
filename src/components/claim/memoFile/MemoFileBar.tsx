@@ -138,7 +138,7 @@ export function MemoFileBar({ onSaved }: { onSaved: () => void }) {
       )}
 
       {open && (
-        <div className="fixed inset-0 z-30 flex items-start justify-center bg-ink/36 p-4 pt-24" onKeyDown={(event) => event.key === 'Escape' && close()}>
+        <div className={`fixed inset-0 z-30 flex items-start justify-center ${ds.tone.scrim} p-4 pt-24`} onKeyDown={(event) => event.key === 'Escape' && close()}>
           <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={`${ds.layer} flex max-h-full w-190 max-w-full flex-col`}>
             {open.kind === 'preview' && (
               <>

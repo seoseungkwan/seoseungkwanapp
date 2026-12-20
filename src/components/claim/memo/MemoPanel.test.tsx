@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { errorInfo } from '@/lib/errors'
@@ -2864,30 +2865,68 @@ describe('claim-memo-tune 빈칸 [빼기] (REQ-9419)', () => {
   })
 })
 
+/** 메모 칸만 바로 그린다. 머리말 알림은 ClaimScreen에 닿기 전에 검사한다. */
+function panel(over: { autoBand?: ReactNode; hideDefaultBand?: boolean; onHeadline?(value: unknown): void } = {}, view: MemoScreenView = memoView({ defaultPhrases: true })) {
+  const worker = fakeWorker(() => view)
+  return render(
+    <MemoPanel
+      channel={claimChannel(worker)}
+      stream={vi.fn() as never}
+      load={1}
+      check={1}
+      visible={PERIOD}
+      loadedAt="09:00"
+      memoBlocked={null}
+      settingsStale={false}
+      storeStuck={false}
+      onStoreStuck={() => {}}
+      checkFresh={() => Promise.resolve(true)}
+      onLoadRange={() => {}}
+      onReload={() => {}}
+      {...over}
+    />,
+  )
+}
+
+describe('청구 메모 머리말 알림', () => {
+  it.each([
+    { kind: 'left', expected: { kind: 'left', count: 2 } },
+    { kind: 'done', expected: { kind: 'done' } },
+    { kind: 'plain', expected: { kind: 'plain' } },
+  ])('AC-17115.6 $kind 알림은 종류와 필요한 경우 숫자만 올린다', async ({ kind, expected }) => {
+    const onHeadline = vi.fn()
+    const done = kind !== 'left'
+    const view = memoView({
+      table: [tableRow('a', { done }), tableRow('b', { done: true }), tableRow('c', { done, date: PERIOD.to })],
+    })
+    view.targets.range = { from: PERIOD.from, to: PERIOD.from }
+    view.targets.batch = [row('a', { done }), row('b', { done: true })]
+    if (kind === 'plain') view.targets.problem = '가상 문제'
+    panel({ onHeadline }, view)
+    await screen.findByRole('region', { name: '입력 도구' })
+    expect(inputButton(done ? 0 : 1)).toBeTruthy()
+    expect(onHeadline.mock.calls.at(-1)).toStrictEqual([expected])
+    for (const args of onHeadline.mock.calls) {
+      expect(args).toHaveLength(1)
+      const [value] = args
+      expect(Reflect.ownKeys(value).sort()).toEqual(value.kind === 'left' ? ['count', 'kind'] : ['kind'])
+      expect(['plain', 'done', 'left']).toContain(value.kind)
+      if (value.kind === 'left') expect(value.count).toBeTypeOf('number')
+    }
+  })
+
+  it('AC-17118.4 확인 표시가 남은 사람을 알리는 창 뒤에는 공통 가림막을 쓴다', async () => {
+    const view = memoView()
+    view.targets.left = [{ reason: 'mark', rows: [row('m', { unfinished: true, chip: null })] }]
+    const { user } = await toMemo(view)
+    await user.click(inputButton())
+    const dialog = screen.getByRole('dialog', { name: '메모에 확인 표시가 남은 사람이 1명 있어요' })
+    expect(dialog.parentElement?.classList.contains(ds.tone.scrim)).toBe(true)
+  })
+})
+
 describe('memo-auto REQ-10711 메모 설정 띠 자리', () => {
   const DEFAULT_BAND = '아직 우리 병원 문구가 없어 기본 문구로 만들었어요. 처음 학습을 하면 우리 병원 메모 모양에 맞춰져요.'
-  /** 메모 칸만 바로 그린다(띠는 ClaimScreen이 AutoBand로 그려 넘긴다 — TASK-8) */
-  function panel(over: { autoBand?: ReactNode; hideDefaultBand?: boolean } = {}, view: MemoScreenView = memoView({ defaultPhrases: true })) {
-    const worker = fakeWorker(() => view)
-    return render(
-      <MemoPanel
-        channel={claimChannel(worker)}
-        stream={vi.fn() as never}
-        load={1}
-        check={1}
-        visible={PERIOD}
-        loadedAt="09:00"
-        memoBlocked={null}
-        settingsStale={false}
-        storeStuck={false}
-        onStoreStuck={() => {}}
-        checkFresh={() => Promise.resolve(true)}
-        onLoadRange={() => {}}
-        onReload={() => {}}
-        {...over}
-      />,
-    )
-  }
 
   it('AC-10711.4: autoBand는 메모 칸 맨 위(단계 표시 아래) · 도구 줄 위에 선다', async () => {
     panel({ autoBand: <section aria-label="띠 시험">띠</section> })

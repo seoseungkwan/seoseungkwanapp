@@ -8,6 +8,7 @@ import { DownloadButton } from '@/components/install/DownloadButton'
 import { MENU } from '@/components/shell/menu'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
@@ -58,7 +59,7 @@ const subBase =
 // 기본: ink-2 500, 올림 ink
 const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
 // 지금: ink 600 + 아래 2px accent 밑줄(글자 폭, 줄 선 위에 겹침)
-const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:border-b-2 after:border-accent`
 // [설정]은 설정 탭이 가리키는 화면(menu.ts, AC-012.6, 이름은 settings-tab-name AC-5201.2, 옛 [청구]는 clinic-profile AC-6602.1에서 설정 화면 메뉴와 같은 이름으로)
 const SETTINGS_HREF = MENU.find((m) => m.label === '설정')?.href ?? '/settings'
 // 셋째 칸 설정 › 구글 캘린더(spec google-link AC-8528.1) + 작은 꼬리표 '새'(시안 calendar.html .newb — 16px 알약, 설정 화면 메뉴와 같은 모양)
@@ -87,10 +88,10 @@ function SettingsSubnav() {
 
 /** 제목 '설정' → 안쪽 메뉴(사이 12px). 데스크는 설정 탭을 못 열어 제목 '비트 PC 연결' 하나(안쪽 메뉴 없음, desk-setup AC-7002.1) */
 function Head({ desk }: { desk: boolean }) {
-  if (desk) return <h1 className="text-title font-semibold text-ink">비트 PC 연결</h1>
+  if (desk) return <PageHeadline>비트 PC 연결</PageHeadline>
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="text-title font-semibold text-ink">설정</h1>
+      <PageHeadline>설정</PageHeadline>
       <SettingsSubnav />
     </div>
   )
