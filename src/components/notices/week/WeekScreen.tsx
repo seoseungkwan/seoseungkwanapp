@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { addDays, compareYmd, isYmd, weekdayOf, weekStartOf } from '@/lib/analytics/dates'
 import { dateText, dayText, sourcesText, weekPeriodText, ymdOf } from '@/lib/notices/view'
 import { readWeek } from '@/lib/storage/notices'
@@ -88,7 +89,7 @@ export function WeekScreen({ hospitalName, today, week }: Props) {
     <div>
       <style>{PRINT_PAGE}</style>
       <div className="print:hidden">
-        <h1 className="text-heading-m font-semibold text-ink">고시·공지</h1>
+        <PageHeadline eyebrow="고시·공지">고시·공지</PageHeadline>
         <p className="mt-1 text-body text-ink-2">심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.</p>
       </div>
       <NoticeSwitch />
@@ -99,7 +100,7 @@ export function WeekScreen({ hospitalName, today, week }: Props) {
         <Link
           href="/notices/week"
           aria-current="page"
-          className={`${SUBTAB} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
+          className={`${SUBTAB} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent ${ds.focusRing}`}
         >
           주간 모음
         </Link>

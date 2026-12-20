@@ -17,10 +17,16 @@ const FAILED = '이 기간을 다 읽지 못했어요.'
 const NOTE = '진료 본 분은 차트에 글이 있는 진료만 세고, 하루 평균은 그 요일에 진료가 있던 날로 나눴어요. 원장님을 고르면 그 원장님이 적은 다음 날짜만 세요.'
 const TH_NUM = ds.table.th.replace('text-left', 'text-right')
 
-/** % 칸 바탕: 클수록 진하다(5% 아래는 없음) */
-const shade = (text: string) => {
-  const p = Number(text.replace('%', ''))
-  return text.endsWith('%') && p >= 5 ? { backgroundColor: `color-mix(in srgb, var(--accent) ${Math.round(Math.min(32, p / 2 + 2))}%, transparent)` } : undefined
+/** % 칸 바탕 네 단계(ui-glow AC-17118.3): 옅음 → 진함. 옛 섞은 색(5~32%)에 가까운 단계를 고른다. Tailwind가 소스 글자에서 찾게 통째로 적는다 */
+export const NEXT_SHADES = ['bg-accent/10', 'bg-accent/15', 'bg-accent/20', 'bg-accent/30'] as const
+
+/** % 칸 바탕: 클수록 진하다(5% 아래 · % 칸이 아니면 없음) */
+export const shadeOf = (text: string): (typeof NEXT_SHADES)[number] | null => {
+  const hit = /^(\d+(?:\.\d+)?)%$/.exec(text)
+  if (hit === null) return null
+  const p = Number(hit[1])
+  if (p < 5) return null
+  return NEXT_SHADES[p < 20 ? 0 : p < 30 ? 1 : p < 45 ? 2 : 3]
 }
 
 function SpreadTable({ name, heads, rows, from }: { name: string; heads: string[]; rows: string[][]; from: number }) {
@@ -43,7 +49,7 @@ function SpreadTable({ name, heads, rows, from }: { name: string; heads: string[
                 {label}
               </th>
               {cells.map((text, i) => (
-                <td key={heads[i + 1]} style={i + 1 >= from ? shade(text) : undefined} className={`${ds.table.tdNum} ${i + 1 === from ? 'border-l border-line-strong' : ''}`}>
+                <td key={heads[i + 1]} className={`${ds.table.tdNum} ${i + 1 === from ? 'border-l border-line-strong' : ''} ${(i + 1 >= from && shadeOf(text)) || ''}`}>
                   {text}
                 </td>
               ))}

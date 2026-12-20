@@ -32,6 +32,20 @@ describe('AC-6505.1: 머리 줄 — h1 주소록 · 업체 {n}곳 · 단추 자�
     expect(screen.getByRole('button', { name: '엑셀 올리기' })).toBeTruthy()
   })
 
+  it('AC-17117.1: h1 "주소록"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 업체 {n}곳 · 단추는 머리말 오른쪽 그대로', () => {
+    render(<ContactsHeader count={8} actions={<button type="button">엑셀 올리기</button>} />)
+    const h1 = screen.getByRole('heading', { level: 1, name: '주소록' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+    const count = screen.getByText('업체 8곳')
+    const button = screen.getByRole('button', { name: '엑셀 올리기' })
+    expect(head.contains(count) && head.contains(button)).toBe(true)
+    expect(h1.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(count.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('AC-6505.8: 업체가 0곳이면 업체 {n}곳이 없다(h1만)', () => {
     const { container } = render(<ContactsHeader count={0} />)
     expect(screen.getByRole('heading', { level: 1, name: '주소록' })).toBeTruthy()

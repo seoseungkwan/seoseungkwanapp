@@ -199,6 +199,15 @@ describe('AC-7512.3: 재고 화면 짜임 — h1 → 도구 단추 줄 → 고�
     ])
   })
 
+  it('AC-17117.1: h1 "재고"는 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다', () => {
+    draw()
+    const h1 = screen.getByRole('heading', { level: 1, name: '재고' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+  })
+
   it.each([
     ['', 'items', '목록'],
     ['?tool=list', 'items', '목록'],

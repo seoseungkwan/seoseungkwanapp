@@ -177,6 +177,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('AC-17117.1: 고시·공지 머리말', () => {
+  it('AC-17117.1: h1 "고시·공지"는 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 안내 글은 그 바로 아래 그대로, 지금 작은 탭 글자는 강조색', async () => {
+    await shown()
+    const h1 = screen.getByRole('heading', { level: 1, name: '고시·공지' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+    expect(head.nextElementSibling?.textContent).toBe('심평원·보건복지부 새 글을 매일 아침 모아 AI가 요약해요.')
+    const mine = within(screen.getByRole('navigation', { name: '고시·공지' })).getByRole('link', { name: '글 목록' })
+    expect([...mine.classList]).toEqual(expect.arrayContaining(['font-semibold', 'text-accent', 'after:bg-accent']))
+  })
+})
+
 describe('AC-7419.1: 머리 · 작은 탭 · 고르기 줄', () => {
   it('AC-7419.1: 제목·안내·작은 탭(글 목록 지금 쪽, 주간 모음 링크)이 있다', async () => {
     await shown()
@@ -277,7 +291,7 @@ describe('AC-7419.1: 머리 · 작은 탭 · 고르기 줄', () => {
 describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
   it('AC-16902.4·AC-16902.5: 제목 줄(제목 · 안내 글) 바로 아래 · 작은 탭 [글 목록 | 주간 모음] 위에 공지 안 메뉴 [고시·공지 | 공지사항]이 있고 고시·공지가 지금 칸이다. 작은 탭은 그대로 그 아래 16px(mt-4)', async () => {
     await shown()
-    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).parentElement as HTMLElement
+    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).closest('[data-rise]')?.parentElement as HTMLElement // 제목 줄(머리말 + 안내 글, ui-glow AC-17117.1)
     const sw = screen.getByRole('navigation', { name: '공지 안 메뉴' })
     const tabs = screen.getByRole('navigation', { name: '고시·공지' })
     expect(title.nextElementSibling).toBe(sw)
@@ -301,7 +315,7 @@ describe('AC-16902.4·AC-16902.5: 공지 안 메뉴 자리', () => {
       </DemoContext.Provider>,
     )
     expect(screen.queryByRole('navigation', { name: '공지 안 메뉴' })).toBeNull()
-    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).parentElement as HTMLElement
+    const title = screen.getByRole('heading', { level: 1, name: '고시·공지' }).closest('[data-rise]')?.parentElement as HTMLElement // 제목 줄(머리말 + 안내 글, ui-glow AC-17117.1)
     expect(title.nextElementSibling).toBe(screen.getByRole('navigation', { name: '고시·공지' }))
   })
 })

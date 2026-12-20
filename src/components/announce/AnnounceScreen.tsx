@@ -7,6 +7,7 @@ import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
 import { look } from '@/components/library/look'
 import { NoticeSwitch } from '@/components/shell/NoticeSwitch'
 import { useReadOnly } from '@/components/shell/viewing'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { listOrder, type Announcement } from '@/lib/announce/announce'
 import { announceLive, requestAnnounceCheck } from '@/lib/announce/live'
 import { markAnnouncementRead } from '@/lib/storage/announce'
@@ -143,20 +144,24 @@ export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="text-title font-semibold text-ink">공지사항</h1>
-              {load.status === 'ready' && count > 0 && (
-                <span className="text-small whitespace-nowrap text-muted">{`글 ${count}개${unread > 0 ? ` · 새 글 ${unread}개` : ''}`}</span>
-              )}
-            </div>
-            {canWrite && load.status === 'ready' && (
-              <button type="button" onClick={openNew} className={look.primary}>
-                <PlusIcon />
-                새 공지
-              </button>
-            )}
-          </div>
+          <PageHeadline
+            eyebrow="공지사항"
+            aside={
+              load.status === 'ready' && (count > 0 || canWrite) ? (
+                <>
+                  {count > 0 && <span className="text-small whitespace-nowrap text-muted">{`글 ${count}개${unread > 0 ? ` · 새 글 ${unread}개` : ''}`}</span>}
+                  {canWrite && (
+                    <button type="button" onClick={openNew} className={look.primary}>
+                      <PlusIcon />
+                      새 공지
+                    </button>
+                  )}
+                </>
+              ) : undefined
+            }
+          >
+            공지사항
+          </PageHeadline>
           <p className="mt-1 text-body text-ink-2">{LEAD}</p>
           <NoticeSwitch />
 

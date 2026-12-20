@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { ds } from '@/components/ui/classes'
 import { deleteNote, KIND_LABEL, type LibraryFile } from '@/lib/library/files'
 import { deleteLibraryFile } from '@/lib/storage/library'
 import { keepTabInside, useEscape, useReturnFocus } from './dialogBits'
@@ -65,7 +66,7 @@ export function DeleteDialog({ file, files, onDone, onClose }: DeleteDialogProps
 
   return (
     <>
-      <div data-scrim aria-hidden="true" onClick={close} className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" onClick={close} className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="alertdialog"
         aria-modal="true"

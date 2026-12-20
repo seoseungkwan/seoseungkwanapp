@@ -227,6 +227,20 @@ describe('AC-8105.5: 빈 자료실(관리자 아님)', () => {
   })
 })
 
+describe('AC-17117.1: 자료실 머리말', () => {
+  it('AC-17117.1: h1 "자료실"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 파일 {n}개 · [파일 올리기]는 머리말 오른쪽 그대로', async () => {
+    show(true)
+    await table()
+    const h1 = screen.getByRole('heading', { level: 1, name: '자료실' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+    expect(head.contains(screen.getByText('파일 8개'))).toBe(true)
+    expect(head.contains(screen.getByRole('button', { name: '파일 올리기' }))).toBe(true)
+  })
+})
+
 describe('AC-8105.6: 읽는 중 · 읽기 실패 · [다시 읽기]', () => {
   it('AC-8105.6: 읽는 중에는 h1·안내 글만 있다(칩·표·파일 수·[파일 올리기] 없음)', async () => {
     vi.mocked(listLibraryFiles).mockReturnValue(new Promise(() => {}))

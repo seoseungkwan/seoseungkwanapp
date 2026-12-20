@@ -26,7 +26,7 @@ export function KakaoSendConfirm({ text, warning, onSend, onClose }: { text: Sen
   }
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-ink/36 p-6">
+    <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-canvas/72 p-6">
       <div role="dialog" aria-modal="true" aria-label="카톡 보내기 확인" tabIndex={-1} onKeyDown={onKeyDown} className={`${look.layer} grid w-full max-w-130 gap-3.5 px-6 py-5.5 outline-hidden`}>
         <h2 className="text-subtitle font-semibold text-ink">{text.title}</h2>
         <dl className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-small text-ink">

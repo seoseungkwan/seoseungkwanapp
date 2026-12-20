@@ -80,7 +80,7 @@ export function OverwriteDialog({ start, today, min, onCancel, onPick }: Props) 
   }
 
   return (
-    <div onClick={closeOnBackdrop} className="fixed inset-0 z-30 flex items-start justify-center bg-ink/18 px-4 pt-24">
+    <div onClick={closeOnBackdrop} className={`fixed inset-0 z-30 flex items-start justify-center ${ds.tone.scrimSoft} px-4 pt-24`}>
       <div
         role="dialog"
         aria-modal="true"

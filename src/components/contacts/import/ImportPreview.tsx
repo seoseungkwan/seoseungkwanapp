@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { categoryLabel } from '@/lib/contacts/categories'
 import { isEmptyPayload, type ImportPlan, type RowProblem } from '@/lib/contacts/plan'
 import { look } from '../parts/look'
@@ -50,10 +51,9 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
 
   return (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <h1 className="text-title font-semibold text-ink">엑셀 미리 보기</h1>
-        {actions}
-      </div>
+      <PageHeadline eyebrow="주소록" aside={actions}>
+        엑셀 미리 보기
+      </PageHeadline>
       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2">
         <FileIcon className="shrink-0 text-positive" />
         <span className="min-w-0 break-all">{fileName}</span>

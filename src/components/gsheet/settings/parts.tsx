@@ -165,7 +165,7 @@ export function Dialog({
     if (event.target === event.currentTarget) onClose()
   }
   return (
-    <div className="fixed inset-0 z-20 grid place-items-start justify-center bg-ink/20 pt-24" onMouseDown={closeOnBackdrop}>
+    <div className={`fixed inset-0 z-20 grid place-items-start justify-center ${ds.tone.scrimSoft} pt-24`} onMouseDown={closeOnBackdrop}>
       <div
         ref={ref}
         role="dialog"

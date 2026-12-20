@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { memoProblem } from '@/lib/forms/ai'
 import type { PosterLogo } from '@/lib/forms/layout'
@@ -260,7 +261,7 @@ export function FormsScreen({ today }: { today?: string }) {
     <>
       <style>{PRINT_PAGE}</style>
       <div className="print:hidden">
-        <h1 className="text-title font-semibold text-ink">서식</h1>
+        <PageHeadline eyebrow="서식">서식</PageHeadline>
         <div role="group" aria-label="서식 도구" className={`${ds.segment.group} mt-3 max-md:grid-cols-2`}>
           {TOOLS.map(([id, name]) => (
             <button

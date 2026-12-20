@@ -147,6 +147,16 @@ describe('AC-3501.3: 화면 머리', () => {
     const buttons = within(tools).getAllByRole('button')
     expect(buttons.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['휴진 안내', 'true'], ['환자 안내문', 'false']])
   })
+
+  it('AC-17117.1: h1 "서식"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 인쇄 때 숨는 자리 그대로', async () => {
+    await open()
+    const h1 = screen.getByRole('heading', { level: 1, name: '서식' })
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    const head = h1.closest('[data-rise="0"]') as HTMLElement
+    expect(head).not.toBeNull()
+    expect(head.querySelector('p')).toBeNull()
+    expect(head.closest('.print\\:hidden')).not.toBeNull()
+  })
 })
 
 describe('AC-3502.1~AC-3502.7: 대충 적고 AI로 정리하기', () => {

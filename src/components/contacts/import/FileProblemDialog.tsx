@@ -79,7 +79,7 @@ export function FileProblemDialog({
   }
 
   return (
-    <div onClick={closeOnBackdrop} className="fixed inset-0 z-30 flex items-center justify-center bg-ink/36 p-4">
+    <div onClick={closeOnBackdrop} className={`fixed inset-0 z-30 flex items-center justify-center ${ds.tone.scrim} p-4`}>
       <div
         ref={boxRef}
         role="alertdialog"

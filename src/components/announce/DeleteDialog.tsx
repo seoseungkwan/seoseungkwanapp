@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { ds } from '@/components/ui/classes'
 import { keepTabInside, useEscape, useReturnFocus } from '@/components/library/dialogBits'
 import { look } from '@/components/library/look'
 import type { Announcement } from '@/lib/announce/announce'
@@ -54,7 +55,7 @@ export function DeleteDialog({ item, onDone, onClose }: DeleteDialogProps) {
 
   return (
     <>
-      <div data-scrim aria-hidden="true" onClick={close} className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" onClick={close} className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="alertdialog"
         aria-modal="true"
