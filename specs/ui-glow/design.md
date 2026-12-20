@@ -107,17 +107,15 @@
 | `src/components/consulting/meeting/Slide.tsx` | `section[data-board-card]` | 경영 미팅 발표 장 전부(핵심 숫자 · 원장님별 · 치료별 · 왜 · 문제 · 제안 · 정한 일이 모두 이 부품을 씀) |
 | `src/components/consulting/meeting/slides.tsx` | 표지 `section[aria-label="표지"]` | 발표 표지 |
 | `src/components/worklog/WorklogScreen.tsx` | 새 감싸개(양식 칸 `sheetArea` + `BitSheetNotes` + `CashFloatBox`) | 업무일지 양식 묶음 — 날짜 줄 · 비트 안내 줄(`WorklogToolbar` · `BitNotice`)은 어두운 앱 모양 |
-| `src/components/sunap/SunapScreen.tsx` | 새 감싸개(그날 장부 묶음: `SunapCards` · `LedgerRows` · `DoctorTable` · 미수 입금 · 지출 · 서버 실패 칸) | 수납일지 장부 — 위 띠 · 안내 줄은 어두운 앱 모양 |
-| `src/components/sunap/RemoteView.tsx` | 새 감싸개(준비된 합계 카드 + `SpendList`) | 다른 PC 수납일지 합계 · 지출 — 잠금 줄 · 실패 알림은 어두운 앱 모양 |
 | `src/components/erp/list/ErpTable.tsx` | 표 | ERP 마감일지 표 |
 | `src/components/kakao/TalkBubble.tsx` | 말풍선 | 카톡 화면을 본뜸(`--talk-*` 위 `--ink` 글자) |
 | `src/components/shell/HospitalBrand.tsx` | 로고 판 `span` | 위쪽 띠의 올린 병원 로고(TASK-3이 이 줄을 더함) |
 | `src/components/gcalSettings/colors/ColorPalette.tsx` | 구글 미리 보기 칩 `span[data-chip]`(`GoogleChip`) | 구글 캘린더 화면을 본뜸 — 구글 색으로 꽉 채우고 흰 글자, 바나나만 검정(예전 판 그대로, 마지막 검토에서 더함) |
 | `src/components/settings/ClinicProfileCard.tsx` | 로고 미리보기 칸 `div`(`h-20 w-48`) | 올린 로고를 예전 밝은 바탕(`bg-canvas`) 그대로 — 투명한 짙은 로고가 어두운 바탕에 묻히지 않게(마지막 검토에서 더함) |
 
-- `PAPER_PARTS`(열, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`) · 장부 위 작은 판 `sunap/rows/Pop.tsx`(← `LedgerRows` · `RsvPicker` · `SortMenu`) · `sunap/rows/RsvPicker.tsx`(← `LedgerRows`) · `sunap/rows/SortMenu.tsx`(← `LedgerRows`) — 셋은 TASK-15에서 더함: 장부 울타리 안에서만 열려 가림막이 밝은 값이 되므로 옛 class(`bg-ink/20`) 그대로 둔다
-- 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀) · `sunap/DoctorTable.tsx`(`stats/sections/SunapSection.tsx`가 통계 화면에서 그림). 두 파일에는 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
-- 환자 줄 화면(`sunap/rows/**`)은 고치지 않는다: 뿌리를 그 위 `SunapScreen`에 둔다
+- `PAPER_PARTS`(열, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`)
+- 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀). 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
+- 수납일지(AC-17102.8): 처음엔 그날 장부 묶음 · 다른 PC 합계 · 지출을 울타리로 감쌌으나, 사용자가 배포 전 미리 보기를 보고 어두운 모양을 골랐다(2026-12-20 "이것도 테마 맞춰줄수있나"). 감싸개를 빼고 이 명세 전 JSX 짜임으로 되돌리며, 수납일지 파일은 `PAPER_ROOTS` · `PAPER_PARTS`에 두지 않는다. 뒤집히는 class 넷만 갈음한다: 환자 장부 고르기 단추의 켜짐(`border-ink bg-ink text-surface` → `ds.tone.on`), 장부 위 작은 판 가림막(`bg-ink/20` → `ds.tone.scrimSoft`), 체크 표시(그림의 `text-surface`를 채움 칸 class로 옮김 — 그림은 `currentColor`). 체크 상자 모서리는 앱 체크 상자(`ds.checkbox`)와 같게 `rounded-none`(울타리 밖에선 `rounded-control`이 7px라 18px 칸이 동그라미처럼 보인다). 환자 줄 화면 폴더(`sunap/rows/**`)는 class만 바꾸고 import · 네트워크 · 저장소 · console은 더하지 않는다. 업무일지 양식은 그대로 울타리다
 - 통계 보드 받은 파일: 목록이 아니라 `stats/board/export/html.ts`의 `buildHtml`이 `<html data-paper>`로 쓴다(TASK-5). 울타리 시험은 `<`가 든 마크업 글 안의 `data-paper`를 찾고, 이 파일을 그 유일한 예외로 이름을 적는다(속성 이름만 든 글은 대상 아님)
 - 구글 시트 틀(`gsheet/view/SheetView.tsx` iframe) · 구글 캘린더 화면은 바깥 화면이라 손대지 않는다
 
@@ -165,7 +163,7 @@
 | 켜짐(눌린 고르기 단추) | `border-ink bg-ink text-surface` | `ds.tone.on` | `border-accent-rim bg-accent-soft font-semibold text-accent-strong` |
 | 글자 표지(번호 · 글자 동그라미) | `bg-ink text-surface` | `ds.tone.badge` | `border border-line-strong bg-raised text-ink` |
 | 표시 선(목표 선 · 기준 선) | `bg-ink` | `ds.tone.mark` | `bg-ink-2` |
-- 울타리 안(`data-paper` 아래 · `PAPER_PARTS`)의 `bg-ink`는 밝은 값이라 그대로 둔다(예: 수납일지 장부의 켜짐 단추 · 카카오 지도 네모)
+- 울타리 안(`data-paper` 아래 · `PAPER_PARTS`)의 `bg-ink`는 밝은 값이라 그대로 둔다(예: 카카오 지도 네모)
 - 모양은 지금 크기 · 자리 · `fixed` · `z-*` · 모서리를 그대로 두고 색 class만 갈음한다
 
 ### 6. 뒤집힘 규칙(`src/components/ui/darkRules.ts`, TASK-1)
@@ -248,7 +246,7 @@
 ## 결정과 트레이드오프
 - 토큰 이름은 그대로, 값만 바꾼다: 9천 곳 남짓을 고치지 않아 기능 · 글이 그대로 남는다. 대신 이름과 실제 색이 어긋나는 곳(`text-surface` = 이제 검정에 가까움)이 생겨 뒤집힘 규칙(§6)과 마지막 사진 훑기로 막는다
 - 밝은 울타리는 토큰을 다시 적는 방식이라 울타리 안 class를 하나도 고치지 않는다. 블록이 셋(`:root` · `[data-paper]` · 인쇄)이 되어 ADR-019 '한 곳'을 이기고, 셋의 이름 모음 · 값을 시험이 묶는다
-- 울타리 뿌리는 양식 묶음 통째(업무일지 양식 + 시재 칸, 수납일지 그날 장부 묶음, 발표 장 부품)에 둔다: 부품 하나하나에 달면 빠진 칸이 생기기 쉽고, 환자 줄 화면 폴더(`sunap/rows`)를 고치지 않아도 된다
+- 울타리 뿌리는 양식 묶음 통째(업무일지 양식 + 시재 칸, 발표 장 부품)에 둔다: 부품 하나하나에 달면 빠진 칸이 생기기 쉽다. 수납일지 장부는 처음엔 울타리였으나 사용자가 미리 보기를 보고 어두운 모양을 골랐다(2026-12-20, AC-17102.8) — 대신 환자 줄 화면 폴더(`sunap/rows`)의 class 넷을 고친다
 - 장식 · 움직임은 globals.css의 정한 선택자에만: Tailwind class 규칙(AC-204.6 · AC-313.2)은 거의 그대로 둘 수 있고, 무엇이 움직이는지 한 파일에서 다 보인다
 - 흐림은 위쪽 띠의 `::before`에: 불러오기 줄을 옮기지 않아도 되고(서버 부품 `AppShell`에 상태를 넣지 않음) `fixed` 기준이 그대로다
 - 입력란은 `--surface`(조정 결정), 시안의 단추 바탕 `#1C1C21`만 `--raised`로 받았다. 옛 `hover:bg-canvas`(앱 곳곳)는 어두운 데서 더 어두워지는 올림이 되지만 읽기에는 문제가 없어 그대로 둔다(ds 안만 `bg-raised`)
@@ -278,7 +276,7 @@
 - `src/components/stats/headline.test.ts`(새, TASK-9): AC-17113.2 — 날이 둘 이상인 기간에서 `periodVisits`가 평균 칸 값과 다르고 날 칸 합과 같음, partial 칸 포함, 칸 없음 `null`
 - `src/components/claim/memo/headline.test.ts`(새, TASK-11): AC-17115.2~.4 — 경우마다 하나(준비 중 · N건 · 메모 없는 진료는 N에 안 듦 · 모두 확인 · 메모 없는 진료만 남음 → 모두 확인 · problem · 메모가 필요한 줄 0 · 남은 묶음 다섯). `MemoPanel.test.tsx`(고침): AC-17115.6 — `onHeadline` 값의 열쇠가 `kind` · `count`뿐
 - Phase 3 묶음마다 `uiGlow.test.tsx`(새): 그 화면 머리말 AC와 그 폴더의 AC-17118.2(`classTextsOf`에 `PAPER_PARTS`를 `skipFiles`로 넘김)
-- `src/app/uiGlowSweep.test.ts`(새, TASK-15): AC-17118.2(앱 전체) · AC-17118.3 · AC-17119.2 · AC-17119.3. AC-17119.1은 전체 시험(`verify`)으로 증명한다
+- `src/app/uiGlowSweep.test.ts`(새, TASK-15): AC-17102.8 · AC-17118.2(앱 전체) · AC-17118.3 · AC-17119.2 · AC-17119.3. AC-17119.1은 전체 시험(`verify`)으로 증명한다
 - 시험 자료는 모두 지어낸 값이다. 화면 사진은 1440 폭만 찍는다 — 체험판(로그인 · Supabase · 비트 없음)이 여는 화면은 체험판으로, 체험판이 막는 관리자 · 입지 분석 · 컨설팅은 시험 틀(`e2e/uiGlowShots.spec.ts` + `src/test/shots/*.tsx`, 지어낸 자료)로
 
 ## 바뀌는 옛 기준

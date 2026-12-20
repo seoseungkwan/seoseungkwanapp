@@ -118,13 +118,22 @@ describe('AC-17118.3: 인라인 style 색은 var(--토큰)뿐', () => {
   }, 60_000)
 })
 
-describe('AC-17102.4 · AC-17118.4: 장부 위 작은 판은 울타리 안 부품이라 옛 가림막 그대로', () => {
-  it('AC-17102.4: 수납일지 장부의 작은 판(Pop) 가림막은 옛 bg-ink/20 — 밝은 장부 위에서 옅게 어두워진다', () => {
-    const source = read('src/components/sunap/rows/Pop.tsx')
-    expect(source).toContain('className="fixed inset-0 z-40 bg-ink/20"')
-    for (const file of ['src/components/sunap/rows/Pop.tsx', 'src/components/sunap/rows/RsvPicker.tsx', 'src/components/sunap/rows/SortMenu.tsx']) {
-      expect(PAPER_PARTS, file).toContain(file)
-    }
+// 사용자가 배포 전 미리 보기를 보고 "이것도 테마 맞춰줄수있나"(2026-12-20) — 수납일지 장부도 어두운 앱 모양
+describe('AC-17102.8: 수납일지 장부는 울타리 밖 어두운 앱 모양', () => {
+  const SUNAP = 'src/components/sunap/'
+  it('AC-17102.8: 수납일지 파일은 PAPER_ROOTS · PAPER_PARTS에 없고, 두 화면에 data-paper가 없다', () => {
+    expect(PAPER_ROOTS.map((entry) => entry.file).filter((file) => file.startsWith(SUNAP))).toEqual([])
+    expect(PAPER_PARTS.filter((file) => file.startsWith(SUNAP))).toEqual([])
+    for (const file of ['src/components/sunap/SunapScreen.tsx', 'src/components/sunap/RemoteView.tsx']) expect(read(file), file).not.toContain('data-paper')
+  })
+
+  it('AC-17102.8: 장부의 켜짐 단추 · 작은 판 가림막 · 체크 표시는 어두운 갈음 모양', () => {
+    const rows = read('src/components/sunap/rows/LedgerRows.tsx')
+    expect(rows).toContain("on ? ds.tone.on :")
+    expect(rows).not.toContain('border-ink bg-ink text-surface')
+    expect(rows).toContain("'border-accent bg-accent text-surface'")
+    expect(rows).toContain('rounded-none border-[1.5px]')
+    expect(read('src/components/sunap/rows/Pop.tsx')).toContain('className={`fixed inset-0 z-40 ${ds.tone.scrimSoft}`}')
   })
 })
 

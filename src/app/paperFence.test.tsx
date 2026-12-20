@@ -68,8 +68,6 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['consulting/meeting/Slide', 'section', attr('data-board-card')],
   ['consulting/meeting/slides', 'section', attr('aria-label', '표지')],
   ['worklog/WorklogScreen', 'div', wraps('CashFloatBox')],
-  ['sunap/SunapScreen', 'div', wraps('SunapCards')],
-  ['sunap/RemoteView', 'div', wraps('SpendList')],
   ['erp/list/ErpTable', 'table'],
   ['kakao/TalkBubble', 'div', (node) => attribute(node, 'className')?.getText().includes('bg-talk-bg') === true],
   ['gcalSettings/colors/ColorPalette', 'span', attr('data-chip')],
@@ -77,10 +75,7 @@ const roots: [path: string, tag: string, match?: Match][] = [
 ]
 
 const parts = [
-  'sunap/rows/LedgerRows', 'sunap/rows/PaidRows', 'sunap/SunapCards',
-  'sunap/SpendPanel', 'worklog/CashFloatBox', 'forms/guidePictures', 'forms/GuidePoster',
-  // 장부 위 작은 판 셋(TASK-15): 장부 울타리 안에서만 열린다
-  'sunap/rows/Pop', 'sunap/rows/RsvPicker', 'sunap/rows/SortMenu',
+  'worklog/CashFloatBox', 'forms/guidePictures', 'forms/GuidePoster',
 ].map(component)
 
 // 목록이 아직 없어도 독립적인 JSX 검사와 그리기 시험은 모두 실행한다.
@@ -269,12 +264,6 @@ function paper(container: HTMLElement, ...inside: Element[]) {
   return root
 }
 
-function bundle(container: HTMLElement, ...inside: Element[]) {
-  const root = paper(container, ...inside)
-  expect([...root.classList]).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-3', 'rounded-card', 'p-4']))
-  expect(root.classList.contains('contents')).toBe(false)
-}
-
 // 업무일지 묶음만 안쪽 여백이 없다: 양식 종이가 스스로 24px 흰 여백을 두고 737px 폭 · 인쇄 폭을 그대로 쓴다(design.md §2, TASK-15)
 function sheetBundle(container: HTMLElement, ...inside: Element[]) {
   const root = paper(container, ...inside)
@@ -305,28 +294,30 @@ it('AC-17102.5 업무일지 양식·비트 칸 설명·시재만 묶고 날짜�
   )
 })
 
-it('AC-17102.5 접수 PC 합계·장부·원장님별 표·미수 입금·지출은 한 묶음이고 날짜와 안내는 밖이다', async () => {
+// 수납일지는 사용자가 배포 전 미리 보기를 보고 어두운 앱 모양을 골랐다(2026-12-20 "이것도 테마 맞춰줄수있나") — 칸은 다 그대로 보이고 울타리만 없다
+it('AC-17102.8 접수 PC 합계·장부·원장님별 표·미수 입금·지출이 다 보이고 모두 울타리 밖이다', async () => {
   const { container } = render(<SunapScreen initialToday={today} />)
   const spend = await screen.findByDisplayValue('시험용 문구')
-  outside(screen.getByLabelText('전날'), screen.getByText(/환자 이름은 이 PC에서/))
-  bundle(container, ...cards(), screen.getByText('시험환자A'), screen.getByText('가상원장가'), screen.getByText('시험입금자'), spend)
+  expect(container.querySelector('[data-paper]')).toBeNull()
+  outside(screen.getByLabelText('전날'), screen.getByText(/환자 이름은 이 PC에서/), ...cards(), screen.getByText('시험환자A'), screen.getByText('가상원장가'), screen.getByText('시험입금자'), spend)
 })
 
-it('AC-17102.5 접수 PC의 지출·마감 조회 실패 칸도 장부 안에 둔다', async () => {
+it('AC-17102.8 접수 PC의 지출·마감 조회 실패 칸도 장부와 함께 보이고 울타리 밖이다', async () => {
   vi.mocked(listSpends).mockRejectedValueOnce(new Error('시험용 읽기 실패'))
   const { container } = render(<SunapScreen initialToday={today} />)
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toContain('지출·마감을 읽지 못했어요')
-  bundle(container, screen.getByText('시험환자A'), alert, screen.getByText('다시 불러오기'))
+  expect(container.querySelector('[data-paper]')).toBeNull()
+  outside(screen.getByText('시험환자A'), alert, screen.getByText('다시 불러오기'))
 })
 
-it('AC-17102.5 다른 PC의 준비된 합계와 지출만 묶고 잠금 줄과 실패 알림은 밖에 둔다', () => {
+it('AC-17102.8 다른 PC의 합계·지출 · 잠금 줄 · 실패 알림이 다 보이고 모두 울타리 밖이다', () => {
   const closed = { day: today, closedAt: '2026-06-11T09:00:00Z', late: false, totals }
   const { container, rerender } = render(<RemoteView server={{ status: 'failed', closed: null, spends: [] }} reason="device" onRetry={vi.fn()} />)
   outside(screen.getByRole('alert'), screen.getByText('다시 불러오기'))
   rerender(<RemoteView server={{ status: 'ready', closed, spends }} reason="device" onRetry={vi.fn()} />)
-  outside(screen.getByText(/이 기기에서는 마감한 날/), screen.getByText('환자 장부는 접수 PC에서만 보여요'))
-  bundle(container, ...cards(), screen.getByRole('region', { name: '지출 목록' }), screen.getByText('시험용 문구'))
+  expect(container.querySelector('[data-paper]')).toBeNull()
+  outside(screen.getByText(/이 기기에서는 마감한 날/), screen.getByText('환자 장부는 접수 PC에서만 보여요'), ...cards(), screen.getByRole('region', { name: '지출 목록' }), screen.getByText('시험용 문구'))
 })
 
 it('AC-17102.5 ERP 마감일지 표 자체가 항목과 숫자 칸의 뿌리다', () => {

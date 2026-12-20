@@ -101,17 +101,15 @@ export function RemoteView({ server, reason, onRetry }: { server: ServerDayView;
           </button>
         </div>
       )}
-      {server.status === 'ready' && !server.closed && (
-        <section className="grid justify-items-center gap-2 rounded-control border border-line bg-surface px-5 py-6 text-center">
-          <b className="text-body font-semibold text-ink">아직 마감 전이에요</b>
-        </section>
-      )}
-      {server.status === 'ready' && (
-        <div data-paper="" className="flex flex-col gap-3 rounded-card p-4">
-          {server.closed && <SunapCards totals={server.closed.totals} spends={server.spends} reserved={null} />}
-          <SpendList spends={server.spends} />
-        </div>
-      )}
+      {server.status === 'ready' &&
+        (server.closed ? (
+          <SunapCards totals={server.closed.totals} spends={server.spends} reserved={null} />
+        ) : (
+          <section className="grid justify-items-center gap-2 rounded-control border border-line bg-surface px-5 py-6 text-center">
+            <b className="text-body font-semibold text-ink">아직 마감 전이에요</b>
+          </section>
+        ))}
+      {server.status === 'ready' && <SpendList spends={server.spends} />}
       <section className="grid justify-items-center gap-2 rounded-control border border-line bg-surface px-5 py-6 text-center">
         <Icon name="lock" className="text-muted" />
         <b className="text-body font-semibold text-ink">{away.title}</b>

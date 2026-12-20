@@ -383,7 +383,7 @@ function LedgerView({
           </p>
         )
       ) : (
-        <div data-paper="" className="flex flex-col gap-3 rounded-card p-4">
+        <>
           <SunapCards totals={view.totals} spends={server.spends} reserved={kinds.filter((kind) => kind.counts).map((kind) => kind.label)} />
           <LedgerRows rows={view.rows} totals={view.totals} kinds={kinds} editable={editable} closed={closed} onEdit={edit} />
           {view.doctors !== null && <DoctorTable data={view.doctors} hint={DOCTOR_HINT} />}
@@ -394,7 +394,7 @@ function LedgerView({
             )}
             {server.status === 'failed' && <ServerFailed date={date} onRetry={server.retry} />}
           </div>
-        </div>
+        </>
       )}
 
       {settingsOpen && settings && groups && (

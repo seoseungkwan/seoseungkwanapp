@@ -120,7 +120,7 @@ function RsvView({ row, kinds, caret }: { row: LedgerRow; kinds: readonly RsvKin
 }
 
 function CheckBox({ on, teal, label, editable, onToggle }: { on: boolean; teal?: boolean; label: string; editable: boolean; onToggle(): void }) {
-  const tone = on ? (teal ? 'border-cat-2 bg-cat-2' : 'border-accent bg-accent') : 'border-line-strong bg-surface'
+  const tone = on ? (teal ? 'border-cat-2 bg-cat-2 text-surface' : 'border-accent bg-accent text-surface') : 'border-line-strong bg-surface'
   return (
     <button
       type="button"
@@ -129,10 +129,10 @@ function CheckBox({ on, teal, label, editable, onToggle }: { on: boolean; teal?:
       aria-label={label}
       disabled={!editable}
       onClick={onToggle}
-      className={`inline-grid size-4.5 place-items-center rounded-control border-[1.5px] align-middle ${tone} ${ds.focusRing} enabled:cursor-pointer`}
+      className={`inline-grid size-4.5 place-items-center rounded-none border-[1.5px] align-middle ${tone} ${ds.focusRing} enabled:cursor-pointer`}
     >
       {on && (
-        <svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" className="text-surface">
+        <svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M2.5 6.2 5 8.5l4.5-5" />
         </svg>
       )}
@@ -429,7 +429,7 @@ export function LedgerRows({
                 aria-pressed={on}
                 onClick={() => setFilter(key)}
                 className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-control border px-3 text-caption ${ds.focusRing} ${
-                  on ? 'border-ink bg-ink text-surface' : 'border-line-strong bg-surface text-ink-2 hover:bg-canvas'
+                  on ? ds.tone.on : 'border-line-strong bg-surface text-ink-2 hover:bg-canvas'
                 }`}
               >
                 {label} <b className="font-semibold">{rows.filter(match).length}</b>

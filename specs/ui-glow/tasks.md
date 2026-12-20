@@ -53,7 +53,7 @@
 - Files: src/components/ui/paperRoots.ts, src/app/paperFence.test.tsx, src/components/claim/audit/ReportDialog.tsx, src/components/forms/Poster.tsx, src/components/forms/GuidePoster.tsx, src/components/forms/PreviewPanel.tsx, src/components/forms/FormsScreen.tsx, src/components/forms/GuideWorkspace.tsx, src/components/inventory/CountSheet.tsx, src/components/location/report/OnePageReport.tsx, src/components/location/map/KakaoMap.tsx, src/components/notices/week/WeekScreen.tsx, src/components/staff/pay/PaySlip.tsx, src/components/staff/pay/SlipPart.tsx, src/components/stats/report/InjWeekPaper.tsx, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/MonthlyReport.tsx, src/components/stats/sections/ReportSection.tsx, src/components/stats/board/report/Preview.tsx, src/components/consulting/report/ReportPaper.tsx, src/components/consulting/work/BriefView.tsx, src/components/consulting/meeting/Slide.tsx, src/components/consulting/meeting/slides.tsx, src/components/worklog/WorklogScreen.tsx, src/components/sunap/SunapScreen.tsx, src/components/sunap/RemoteView.tsx, src/components/erp/list/ErpTable.tsx, src/components/kakao/TalkBubble.tsx
 - Tests: src/app/paperFence.test.tsx
 - TDD: required
-- 할 일: `design.md` §2. 표에 적은 뿌리에 `data-paper=""`를 단다. 업무일지 · 수납일지 · 다른 PC 수납일지는 새 감싸개(`flex flex-col gap-3 rounded-card p-4`, `contents` 금지)로 묶음 통째를 감싸고, 날짜 줄 · 안내 줄 · 잠금 줄 · 실패 알림은 밖에 둔다. 환자 줄 폴더(`sunap/rows/**`)는 고치지 않는다. 시험은 TypeScript AST로(시험 파일 `*.test.*`은 보지 않음 — TASK-1의 지어낸 소스가 걸리지 않게) (1) `PAPER_ROOTS`의 파일마다 그 뿌리 JSX에 `data-paper`가 있음, (2) `data-paper` JSX가 있는 앱 파일은 모두 목록에 있음, (3) `<`가 든 마크업 글 안의 `data-paper`는 `stats/board/export/html.ts` 하나(이름 적은 예외, 속성 이름만 든 `darkRules.ts`의 글은 대상 아님), (4) `PAPER_PARTS` 일곱(`design.md` §2, `GuidePoster`는 옛 AC-4504.1 때문에 뿌리가 아니라 부품, `WorklogSheet` · `DoctorTable`은 울타리 밖에서도 쓰여 넣지 않음)의 파일을 부르는 파일이 모두 `PAPER_ROOTS` · `PAPER_PARTS`에 있음을 본다. 그리기 시험은 업무일지 양식 묶음(시재 칸 포함) · 수납일지 그날 장부 묶음 · 다른 PC 합계 · 지출 · ERP 마감일지 표 · 월간 보고서 종이 · 발표 장 · 카톡 말풍선을 지어낸 값으로 그려 안쪽 표 · 칸이 뿌리 아래에 있음을 본다. 글 · 동작은 바꾸지 않는다
+- 할 일: `design.md` §2. 표에 적은 뿌리에 `data-paper=""`를 단다. 업무일지 · 수납일지 · 다른 PC 수납일지는 새 감싸개(`flex flex-col gap-3 rounded-card p-4`, `contents` 금지)로 묶음 통째를 감싸고, 날짜 줄 · 안내 줄 · 잠금 줄 · 실패 알림은 밖에 둔다. 환자 줄 폴더(`sunap/rows/**`)는 고치지 않는다(수납일지 둘은 뒤에 사용자 요청으로 울타리에서 뺐다 — TASK-15 · AC-17102.8). 시험은 TypeScript AST로(시험 파일 `*.test.*`은 보지 않음 — TASK-1의 지어낸 소스가 걸리지 않게) (1) `PAPER_ROOTS`의 파일마다 그 뿌리 JSX에 `data-paper`가 있음, (2) `data-paper` JSX가 있는 앱 파일은 모두 목록에 있음, (3) `<`가 든 마크업 글 안의 `data-paper`는 `stats/board/export/html.ts` 하나(이름 적은 예외, 속성 이름만 든 `darkRules.ts`의 글은 대상 아님), (4) `PAPER_PARTS` 일곱(`design.md` §2, `GuidePoster`는 옛 AC-4504.1 때문에 뿌리가 아니라 부품, `WorklogSheet` · `DoctorTable`은 울타리 밖에서도 쓰여 넣지 않음)의 파일을 부르는 파일이 모두 `PAPER_ROOTS` · `PAPER_PARTS`에 있음을 본다. 그리기 시험은 업무일지 양식 묶음(시재 칸 포함) · 수납일지 그날 장부 묶음 · 다른 PC 합계 · 지출 · ERP 마감일지 표 · 월간 보고서 종이 · 발표 장 · 카톡 말풍선을 지어낸 값으로 그려 안쪽 표 · 칸이 뿌리 아래에 있음을 본다. 글 · 동작은 바꾸지 않는다
 
 ## Phase 2 — 틀 · 조각 (TASK 다섯 병렬)
 
@@ -184,8 +184,8 @@
 ## TASK-15: 앱 전체 뒤집힘 · 인라인 색 시험 · 1440 사진 훑기
 - Step: Phase 4
 - 맡음: 클로드
-- REQ: REQ-17118, REQ-17119
-- AC: AC-17118.2, AC-17118.3, AC-17118.4, AC-17119.1, AC-17119.2, AC-17119.3
+- REQ: REQ-17102, REQ-17118, REQ-17119
+- AC: AC-17102.8, AC-17118.2, AC-17118.3, AC-17118.4, AC-17119.1, AC-17119.2, AC-17119.3
 - Files: src/app/uiGlowSweep.test.ts, src/test/shots/*.tsx, e2e/uiGlowShots.spec.ts, src/components/**, src/app/**
 - Tests: src/app/uiGlowSweep.test.ts, src/guardrails.test.ts
 - TDD: required
