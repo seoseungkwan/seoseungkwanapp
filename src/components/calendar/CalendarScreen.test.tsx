@@ -1377,6 +1377,33 @@ describe('google-link 예약 탭', () => {
     expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual(expect.objectContaining({ day: '2026-11-24', staffId: null, staffName: null, staffMark: null }))
   })
 
+  it("AC-17301.4: 짝 없는 예약의 판을 연 뒤 다시 읽기로 구글 짝이 생기면, 다음 주로 옮겨 저장할 때 새 일정 id를 싣지 않고 g_wait 'move'만 싣는다", async () => {
+    linkGoogle()
+    await open()
+    await screen.findByRole('button', { name: '지금 맞추기' })
+    fireEvent.click(block(/^10231 김○○ 도수/))
+    fireEvent.click(within(dialog('예약')).getByRole('button', { name: '고치기' }))
+    const panel = dialog('예약 고치기')
+    // 다른 PC가 a1을 구글 일정과 이었다 → rev가 바뀌고 화면이 다시 읽는다
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
+    vi.mocked(loadCalendarRev).mockResolvedValue(2)
+    const reads = vi.mocked(listAppts).mock.calls.length
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(vi.mocked(listAppts).mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => {})
+    fireEvent.change(within(panel).getByLabelText('날짜'), { target: { value: '2026-11-24' } })
+    await waitFor(() => expect(listAppts).toHaveBeenCalledWith(CLIENT, '2026-11-23', '2026-11-29'))
+    await waitFor(() => expect(columns()).toContain('2026-11-24'))
+    await act(async () => {})
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    const patch = vi.mocked(updateAppt).mock.calls[0]![2]
+    expect(patch).toEqual(expect.objectContaining({ day: '2026-11-24', gWait: 'move', gMoved: true }))
+    expect(patch).not.toHaveProperty('gEventId')
+  })
+
   it("AC-17301.3: 이은 병원에서 같은 주 다른 날로 옮겨 저장하면 지금과 같이 g_wait 'move' · g_moved 참을 싣고 구글에 보낸다", async () => {
     linkGoogle()
     db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
