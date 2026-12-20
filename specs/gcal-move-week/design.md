@@ -24,4 +24,4 @@
   - .1: 구글과 이은 병원, 구글 짝 있는 예약 → `updateAppt` 셋째 값에 `gWait: 'move'` · `gMoved: true`, `sendAppt`가 불림
   - .2: 시행자 없는 예약 → 판에 '없음'이 눌려 있음(aria-pressed), 저장하면 `staffId` · `staffName` · `staffMark` null
   - .4: 짝 없는 a1의 판을 연 뒤 rev를 바꾸고 visibilitychange로 다시 읽게 해 a1에 짝이 생긴 뒤 다음 주로 옮겨 저장 → `gWait` 'move' · `gMoved` 참, `gEventId` 칸 없음
-  - .3: 같은 주 다른 날(11/19)로 옮김 → .1과 같은 쓰기 · 보내기(지금 동작 그대로). '목록 것을 먼저'는 판을 연 뒤 다시 읽기를 시험에서 일으키기 어려워(5초 다시 읽기) 코드 차례로만 지킨다
+  - .3: 짝 없는 a1의 판을 연 뒤 .4처럼 다시 읽어 a1에 짝이 생긴 뒤 같은 주 다른 날(11/19)로 옮김 → 목록(짝 있음) 모습을 써서 `gWait` 'move' · `gMoved` 참, `gEventId` 칸 없음, 구글에 보냄. 연 때 모습을 먼저 쓰면 새 일정 id가 실려 실패한다(독립 검토)
