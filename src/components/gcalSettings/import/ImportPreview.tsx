@@ -71,7 +71,7 @@ function byWhen(a: ImportRow, b: ImportRow): number {
 const CARD = 'grid min-w-0 gap-4 rounded-float border border-line bg-surface px-6 py-5'
 const NOTE_BOX = 'flex items-start gap-2 rounded-control bg-accent-soft px-3 py-2.5 text-small text-ink-2'
 const filterButton = (on: boolean) =>
-  `h-8 cursor-pointer rounded-full border px-3 text-small whitespace-nowrap ${ds.focusRing} ${on ? 'border-ink bg-ink font-semibold text-surface' : 'border-line-strong bg-surface text-ink-2 hover:bg-canvas'}`
+  `h-8 cursor-pointer rounded-full border px-3 text-small whitespace-nowrap ${ds.focusRing} ${on ? ds.tone.on : 'border-line-strong bg-surface text-ink-2 hover:bg-canvas'}`
 const TAG = 'mr-1 inline-block rounded-control px-1 align-[1px] text-caption leading-4 font-semibold whitespace-nowrap'
 
 function Pieces({ of }: { of: readonly Piece[] }) {

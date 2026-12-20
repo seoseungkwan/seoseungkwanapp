@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { keepTabInside, useEscape } from '@/components/library/dialogBits'
+import { ds } from '@/components/ui/classes'
 import { canSave, deletePlan, draftProblems, savePlan, type RunPlan } from '@/lib/schedule/draft'
 import type { ScheduleErrorKind } from '@/lib/storage/schedule'
 import type { ChangeScope, Draft, Occurrence } from '@/types/schedule'
@@ -125,7 +126,7 @@ export function EventDrawer({ state, onDraftChange, onEdit, onClose, onRun }: Ev
   const occ = state.occ
   return (
     <>
-      <div data-scrim="drawer" aria-hidden="true" onClick={close} className="fixed inset-0 z-40 bg-ink/20" />
+      <div data-scrim="drawer" aria-hidden="true" onClick={close} className={`fixed inset-0 z-40 ${ds.tone.scrimSoft}`} />
       <aside
         role="dialog"
         aria-modal="true"
