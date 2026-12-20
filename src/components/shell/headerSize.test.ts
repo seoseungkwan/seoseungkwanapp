@@ -86,8 +86,13 @@ const CASES: readonly { file: string; why: string; has: readonly string[]; gone:
   },
   {
     file: 'src/components/stats/board/report/ReportTab.tsx',
-    why: '보고 체크 목록 = 머리 + 작은 탭 줄 54px + 16px, 높이는 창 − 그 자리 − 아래 16px',
-    has: [`top-${sp(H + 54 + 16)}`, `max-h-[calc(100vh-${H + 54 + 16 + 16}px)]`],
+    why: '보고 체크 목록 = 머리 + 작은 탭 줄 54px + 16px, 높이는 창 − 그 자리 − 아래 16px. 보는 중이면 작은 탭 줄이 띠만큼 내려 붙으니 + 45',
+    has: [
+      `top-${sp(H + 54 + 16)}`,
+      `max-h-[calc(100vh-${H + 54 + 16 + 16}px)]`,
+      `group-has-[[data-view-band]]/app:top-${sp(H + 54 + 16 + B)}`,
+      `group-has-[[data-view-band]]/app:max-h-[calc(100vh-${H + 54 + 16 + 16 + B}px)]`,
+    ],
     gone: ['top-43', 'max-h-[calc(100vh-188px)]'],
   },
   {

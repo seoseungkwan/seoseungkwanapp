@@ -155,6 +155,20 @@ describe('SAM점검 화면', () => {
     expect(screen.getByRole('button', { name: '되돌리기' })).toBeTruthy()
   })
 
+  it.each([
+    [60, true],
+    [-40, true],
+    [200, false],
+  ])('AC-17202.1: 묶음을 누를 때 오른쪽 칸 머리가 화면 위 %ipx면(붙은 앱 머리 117px 밑이면 가려짐) 끌어올림은 %s다', async (top, lifts) => {
+    await check()
+    const right = screen.getByRole('button', { name: '가상환자01 명세서 펼치기' }).closest('[class*="scroll-mt-"]') as HTMLElement
+    const lift = vi.fn()
+    right.scrollIntoView = lift
+    right.getBoundingClientRect = () => ({ top, bottom: top + 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: top, toJSON: () => ({}) })
+    fireEvent.click(groups()[0]!)
+    expect(lift).toHaveBeenCalledTimes(lifts ? 1 : 0)
+  })
+
   it('AC-13005.5: 보험 종류와 이름으로 거른다', async () => {
     const user = userEvent.setup()
     await check([samFile(), carFile()])

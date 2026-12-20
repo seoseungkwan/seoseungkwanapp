@@ -5,6 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { useFileDrop } from '@/components/erp/uis/useFileDrop'
+import { APP_HEADER_PX } from '@/components/shell/headerSize'
 import { ds } from '@/components/ui/classes'
 import type { SamResult } from '@/types/sam'
 import { SamClaims } from '../rows/SamClaims'
@@ -79,8 +80,9 @@ function Checked({ sam, result }: { sam: Sam; result: SamResult }) {
   const group = groups.find((item) => item.id === picked) ?? groups[0]
   const pick = (id: string) => {
     setPicked(id)
-    // 왼쪽 목록을 한참 내려 누르면 오른쪽 머리가 화면 위로 사라져 있다: 그때만 끌어올린다(붙은 앱 머리 묶음 117px(shell/headerSize) + 16px = 133px 아래에 선다)
-    if ((right.current?.getBoundingClientRect().top ?? 0) < 0) right.current?.scrollIntoView({ block: 'start' })
+    // 왼쪽 목록을 한참 내려 누르면 오른쪽 머리가 화면 위로 사라졌거나 붙은 앱 머리 묶음(117px, shell/headerSize) 밑에 가려져 있다:
+    // 그때만 끌어올린다(머리 묶음 + 16px = 133px 아래에 선다)
+    if ((right.current?.getBoundingClientRect().top ?? APP_HEADER_PX) < APP_HEADER_PX) right.current?.scrollIntoView({ block: 'start' })
   }
 
   return (
