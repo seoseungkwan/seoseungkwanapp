@@ -204,7 +204,7 @@ describe('AC-2755.2: 줄 차례·칩·굵기', () => {
     const cells = Array.from(row.querySelectorAll('td'))
     expect(cells.map((td) => td.textContent)).toEqual([`고정${N1.title}2개 파일 붙음새 글`, '12월 4일'])
     const pin = within(row).getByText('고정')
-    expect(classes(pin)).toEqual(expect.arrayContaining(['bg-canvas', 'text-ink-2']))
+    expect(classes(pin)).toEqual(expect.arrayContaining(['bg-tag', 'text-ink-2']))
     expect(pin.querySelector('svg')).not.toBeNull()
     const link = within(row).getByRole('link', { name: N1.title })
     expect(classes(link)).toEqual(expect.arrayContaining(['font-semibold', 'no-underline', 'hover:underline']))
@@ -213,7 +213,7 @@ describe('AC-2755.2: 줄 차례·칩·굵기', () => {
     expect(clip.textContent).toBe('2개 파일 붙음')
     expect(clip.querySelector('svg')).not.toBeNull()
     expect(classes(clip.querySelector('span')!)).toContain('sr-only')
-    expect(classes(within(row).getByText('새 글'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
+    expect(classes(within(row).getByText('새 글'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent']))
     // 차례: 고정 → 제목 → 클립 → 새 글
     expect(before(pin, link) && before(link, clip) && before(clip, within(row).getByText('새 글'))).toBe(true)
   })
@@ -369,7 +369,7 @@ describe('AC-17117.1: 공지사항 머리말', () => {
     show(true)
     await table()
     const h1 = screen.getByRole('heading', { level: 1, name: '공지사항' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

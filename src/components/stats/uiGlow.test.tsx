@@ -86,7 +86,7 @@ const heading = (root: HTMLElement) => within(root).getByRole('heading', { level
 
 function expectHero(h1: HTMLElement) {
   expect(h1.closest('[data-rise="0"]'), 'PageHeadline').not.toBeNull()
-  expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display', 'font-semibold', 'text-ink']))
+  expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
 }
 
 function plainHeadline(root: HTMLElement) {

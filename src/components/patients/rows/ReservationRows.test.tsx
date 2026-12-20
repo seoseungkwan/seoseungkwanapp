@@ -163,7 +163,7 @@ describe('MissedRows: 지난 예약 · 안 오신 분 (AC-2803.5·2803.6)', () =
 
   it('AC-2803.5: 비트 표시는 예약 취소 회색 칩·예약 그대로 주황 칩, 그 뒤는 오신 날 초록·아직 안 오심 흐림', () => {
     render(<MissedRows rows={MISSED} expanded={false} emptyText={MISSED_EMPTY} />)
-    expect(table().getAllByText('예약 취소')[0]!.className).toContain('bg-canvas')
+    expect(table().getAllByText('예약 취소')[0]!.className).toContain('bg-tag')
     expect(table().getByText('예약 그대로').className).toContain('bg-warning-soft')
     expect(table().getByText('11월 5일에 오심').className).toContain('text-positive')
     expect(table().getAllByText('아직 안 오심')[0]!.className).toContain('text-muted')

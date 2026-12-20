@@ -84,12 +84,12 @@ const classesOf = (el: Element | null | undefined) => (el?.getAttribute('class')
 
 describe('TASK-5: 단추 모양 글 — 통계 화면 빠른 단추와 같은 값을 이 파일이 내보낸다', () => {
   it('AC-1703.2: PERIOD_GROUP·PERIOD_BUTTON·PERIOD_ON·PERIOD_OFF는 지금 빠른 단추 모양 그대로다', () => {
-    expect(PERIOD_GROUP).toBe('inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full max-md:grid-cols-4')
+    expect(PERIOD_GROUP).toBe('inline-flex shrink-0 gap-0.5 rounded-seg border border-line bg-well p-0.75 max-md:grid max-md:w-full max-md:grid-cols-4')
     expect(PERIOD_BUTTON).toBe(
-      'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
+      'h-7 cursor-pointer rounded-tag px-3.25 text-small focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
     )
-    expect(PERIOD_ON).toBe('bg-accent-soft font-semibold text-accent-strong')
-    expect(PERIOD_OFF).toBe('font-medium text-ink-2 transition hover:bg-raised') // ds.segment.off(ui-glow AC-17106.3)
+    expect(PERIOD_ON).toBe('bg-accent-soft font-semibold text-accent')
+    expect(PERIOD_OFF).toBe('font-medium text-muted transition hover:bg-hover') // ds.segment.off(ui-glow AC-17106.3 · 시안 B ui-mockb)
   })
 })
 
@@ -585,7 +585,7 @@ describe('AC-1703.5: 768px 미만 — 한 줄씩 전체 폭·44px, 판은 단추
     const panelButtons = within(dialog()).getAllByRole('button')
     expect(panelButtons.length).toBe(7) // 단위 셋 · 경고 둘 · 닫기 · 이 기간 보기
     for (const button of panelButtons) expect(classesOf(button), button.textContent ?? '').toContain('max-md:h-11')
-    for (const input of [startInput(), endInput()]) expect(classesOf(input)).toContain('h-11')
+    for (const input of [startInput(), endInput()]) expect(classesOf(input)).toContain('max-md:h-11')
   })
 
   it('AC-1703.5: 판은 768px 이상에서 단추 아래 뜬 판(absolute top-full, 층 그림자)이고 미만에서는 문서 흐름 안(max-md:static, 전체 폭)이다', () => {

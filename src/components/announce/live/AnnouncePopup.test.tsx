@@ -135,7 +135,7 @@ describe('AC-2758.1 뜨는 창 — 시안 popHtml 글자·차례', () => {
   it('AC-2758.1: 창 모양은 시안 .dlg.pop(폭 600 · 화면 높이 − 64 · 세로 쌓기 사이 16 · 안쪽 24 · 떠 있는 층)이고, 낮은 화면에서는 창이 세로로 밀려 단추 줄이 잘리지 않는다', () => {
     render(popup())
     expect(dialog().className.split(/\s+/)).not.toContain('overflow-clip')
-    hasAll(dialog(), 'fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-150 max-w-[calc(100%-32px)] max-h-[calc(100vh-64px)] flex flex-col gap-4 overflow-y-auto p-6 rounded-float border border-line bg-surface shadow-float')
+    hasAll(dialog(), 'fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-150 max-w-[calc(100%-32px)] max-h-[calc(100vh-64px)] flex flex-col gap-4 overflow-y-auto p-6 rounded-float border border-line-strong bg-surface shadow-float')
     hasAll(within(dialog()).getByRole('heading', { level: 2 }), 'text-title font-semibold text-ink wrap-anywhere')
   })
 
@@ -158,7 +158,7 @@ describe('AC-2758.1 뜨는 창 — 시안 popHtml 글자·차례', () => {
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['다음에 보기', '확인'])
     expect(row).toBe(dialog().lastElementChild)
     hasAll(okButton(), 'bg-action text-on-action h-9')
-    hasAll(laterButton(), 'border-line-strong bg-raised text-ink h-9')
+    hasAll(laterButton(), 'border-line-strong bg-field text-ink h-9')
     for (const b of [okButton(), laterButton()]) {
       expect(b.getAttribute('type')).toBe('button')
       expect(classes(b).filter((c) => c.startsWith('max-md:'))).toEqual([])

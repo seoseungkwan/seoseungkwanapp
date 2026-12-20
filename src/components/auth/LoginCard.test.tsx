@@ -548,7 +548,7 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
     const button = demoButton()
     expect(button.getAttribute('type')).toBe('button')
     hasAll(button, ds.button.secondaryLarge)
-    expectClasses(button, 'w-full', 'bg-raised', 'border-line-strong')
+    expectClasses(button, 'w-full', 'bg-field', 'border-line-strong')
     // 크기 낱말(높이 · 너비 · 글자)이 앞말까지 똑같다
     const size = (el: Element) => classesOf(el).filter((token) => /^(?:[\w-]+:)?(?:h-|w-|px-|text-(?:body|lead|small)$)/.test(token)).sort()
     expect(size(button)).toEqual(size(googleButton()))

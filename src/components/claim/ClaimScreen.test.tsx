@@ -349,7 +349,7 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     expect(screen.getByRole('button', { name: step }).getAttribute('aria-current')).toBe('step')
     const heading = screen.getByRole('heading', { level: 1 })
     expect(heading.textContent).toBe(title)
-    expect([...heading.classList]).toEqual(expect.arrayContaining(['text-display', 'font-semibold', 'text-ink']))
+    expect([...heading.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const root = heading.closest('[data-rise="0"]')
     expect(root?.querySelector('p.text-accent')?.textContent).toBe('청구')
     return heading

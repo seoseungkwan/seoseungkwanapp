@@ -172,7 +172,7 @@ describe('PatientsEntry: 틀', () => {
     withState('ready')
     render(<PatientsEntry tool="followup" />)
     const h1 = screen.getByRole('heading', { level: 1, name: '환자' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

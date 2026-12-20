@@ -159,8 +159,9 @@ const rootVars = (() => {
 })()
 // 색 토큰: 값이 16진수인 변수(차트·항목 색 포함)
 const COLOR_TOKENS = new Set([...rootVars].filter(([, v]) => /^#[0-9a-f]{3,8}$/i.test(v)).map(([k]) => k))
-// 옛 이름 별칭: TASK-23이 globals.css :root에서 지운 옛 랜딩 변수(b2b-redesign AC-221.1). 모듈이 쓰면 '옛 별칭'으로 잡는다
-const ALIASES = new Set(['ok', 'ok-soft', 'danger', 'danger-soft', 'accent-tint', 'field', 'content-max', 'font-sans'])
+// 옛 이름 별칭: TASK-23이 globals.css :root에서 지운 옛 랜딩 변수(b2b-redesign AC-221.1). 모듈이 쓰면 '옛 별칭'으로 잡는다.
+// 'field'는 시안 B(ui-mockb design.md §1, ADR-094)가 단추 · 입력 바탕 토큰 이름으로 다시 쓰므로 뺐다
+const ALIASES = new Set(['ok', 'ok-soft', 'danger', 'danger-soft', 'accent-tint', 'content-max', 'font-sans'])
 
 // ---------- AC-212.1 규칙 ----------
 

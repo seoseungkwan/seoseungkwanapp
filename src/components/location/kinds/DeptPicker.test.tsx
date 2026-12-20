@@ -106,7 +106,7 @@ describe('AC-7921.1: 과목 고르기 판 — 오른쪽 판·과목 스물하나
     for (const name of NAMES) {
       const chip = within(rowOf(name)).queryByText('처음 경쟁')
       expect(chip !== null, name).toBe(FIRST_RIVAL.includes(name))
-      if (chip) expect(chip.className).toMatch(/\bbg-canvas\b/)
+      if (chip) expect(chip.className).toMatch(/\bbg-tag\b/)
     }
     expect(within(rowOf('한의원')).getByText('처음엔 경쟁 수에 넣지 않고 따로 한 줄')).toBeTruthy()
     expect(within(dialog()).getAllByText('처음엔 경쟁 수에 넣지 않고 따로 한 줄')).toHaveLength(1)

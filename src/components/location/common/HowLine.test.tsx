@@ -55,8 +55,8 @@ describe("AC-7920.2: '이렇게 봤어요' 한 줄 HowLine", () => {
     expect(chips.map((c) => c.textContent)).toEqual(labels)
     chips.forEach((c, i) => {
       expect(c.getAttribute('data-chip')).toBe(tones[i])
-      expect(c.className).toContain(tones[i] === 'accent' ? 'bg-accent-soft' : 'bg-canvas')
-      expect(c.className).toContain(tones[i] === 'accent' ? 'text-accent-strong' : 'text-ink-2')
+      expect(c.className).toContain(tones[i] === 'accent' ? 'bg-accent-soft' : 'bg-tag')
+      expect(c.className).toContain(tones[i] === 'accent' ? 'text-accent' : 'text-ink-2')
     })
     // 칩은 한 줄 끝(왜 중요한가 다음), [더 보기] 단추 앞
     const button = screen.getByRole('button', { name: '더 보기' })

@@ -82,7 +82,7 @@ function headline(root: HTMLElement, title: string, eyebrow?: string) {
   expect([...root.querySelectorAll('h1')].map((node) => node.textContent)).toEqual([title])
   const h1 = root.querySelector('h1')!
   expect(h1.closest('[hidden], [aria-hidden="true"], .sr-only, .hidden')).toBeNull()
-  expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+  expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
   const head = h1.closest('[data-rise="0"]')
   expect(head).not.toBeNull()
   const labels = [...h1.parentElement!.querySelectorAll(':scope > p')]

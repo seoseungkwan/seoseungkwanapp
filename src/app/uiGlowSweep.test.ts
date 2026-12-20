@@ -51,6 +51,10 @@ const COLOR_FN = /\b(?:rgba?|hsla?|color-mix|oklch|oklab|lab|lch|hwb)\(/i
 const NAMED = /\b(?:white|black|red|blue|green|gray|grey|yellow|orange|purple|pink|silver|navy|teal)\b/i
 // 색을 받는 style 칸 이름
 const COLOR_KEY = /color|background|fill|stroke|shadow|border|outline|caret|accent/i
+// ui-mockb(design.md §2 '인라인 CSS 변수', ADR-094): 화면이 style로 줄 수 있는 움직임 · 장식 변수 열일곱. 값은 숫자 · px · ms · % · vw · vh만(색 없음).
+// 이 이름에 소스로 적은 글자는 숫자 조각(템플릿의 `${…}ms`처럼 앞뒤 글 포함)이어야 하고, 다른 이름은 지금처럼 색 글자만 막는다
+const MOTION_VARS = new Set(['--i', '--col', '--row', '--chars', '--rise-delay', '--draw-at', '--shift', '--from', '--to', '--mx', '--my', '--vx', '--vy', '--sx', '--sy', '--dx', '--dy'])
+const MOTION_VALUE = /^-?(?:\d+(?:\.\d+)?|\.\d+)?(?:px|ms|%|vw|vh)?$/
 
 /** 식에서 소스에 글자로 적힌 조각만(삼항 · 그리고/또는 양쪽 포함). 변수 · 함수 부름 · 속성 읽기는 자료라 뺀다 */
 function literalBits(node: ts.Expression): string[] {
@@ -62,16 +66,38 @@ function literalBits(node: ts.Expression): string[] {
   return []
 }
 
-/** 한 파일의 인라인 style 색 위반: JSX style={{ … }}와 CSSProperties로 적은 객체 */
+/** 식 안의 객체 글(괄호 · as · satisfies · 삼항 · 그리고/또는 양쪽을 벗겨서) */
+function objectsIn(node: ts.Expression): ts.ObjectLiteralExpression[] {
+  if (ts.isObjectLiteralExpression(node)) return [node]
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return objectsIn(node.expression)
+  if (ts.isConditionalExpression(node)) return [...objectsIn(node.whenTrue), ...objectsIn(node.whenFalse)]
+  if (ts.isBinaryExpression(node)) return [...objectsIn(node.left), ...objectsIn(node.right)]
+  return []
+}
+
+/** 한 파일의 인라인 style 색 위반: JSX style={{ … }}(as CSSProperties로 감싼 것 포함)와 CSSProperties로 적은 객체 · 바꾼 객체(`{ … } as CSSProperties`) */
 function inlineColorBreaks(source: string, file: string): string[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const out: string[] = []
+  const seen = new Set<ts.ObjectLiteralExpression>()
   const check = (object: ts.ObjectLiteralExpression) => {
+    if (seen.has(object)) return
+    seen.add(object)
     for (const prop of object.properties) {
       if (!ts.isPropertyAssignment(prop)) continue
       const key = prop.name.getText(tree).replace(/^['"]|['"]$/g, '')
       for (const bit of literalBits(prop.initializer)) {
-        const why = HEX.test(bit) ? '16진수 색' : COLOR_FN.test(bit) ? '함수 색' : COLOR_KEY.test(key) && NAMED.test(bit) ? '이름 색' : null
+        const why = MOTION_VARS.has(key)
+          ? MOTION_VALUE.test(bit.trim())
+            ? null
+            : '움직임 변수 값은 숫자 · px · ms · % · vw · vh만'
+          : HEX.test(bit)
+            ? '16진수 색'
+            : COLOR_FN.test(bit)
+              ? '함수 색'
+              : COLOR_KEY.test(key) && NAMED.test(bit)
+                ? '이름 색'
+                : null
         if (why) out.push(`${file}:${tree.getLineAndCharacterOfPosition(prop.getStart(tree)).line + 1} ${key}: '${bit}' — ${why}(var(--토큰)을 쓴다)`)
       }
     }
@@ -79,11 +105,10 @@ function inlineColorBreaks(source: string, file: string): string[] {
   const visit = (node: ts.Node): void => {
     if (ts.isJsxAttribute(node) && node.name.getText(tree) === 'style' && node.initializer && ts.isJsxExpression(node.initializer)) {
       const expr = node.initializer.expression
-      if (expr && ts.isObjectLiteralExpression(expr)) check(expr)
+      if (expr) objectsIn(expr).forEach(check)
     }
-    if (ts.isVariableDeclaration(node) && node.type?.getText(tree).includes('CSSProperties') && node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
-      check(node.initializer)
-    }
+    if (ts.isVariableDeclaration(node) && node.type?.getText(tree).includes('CSSProperties') && node.initializer) objectsIn(node.initializer).forEach(check)
+    if (ts.isAsExpression(node) && node.type.getText(tree) === 'CSSProperties') objectsIn(node.expression).forEach(check)
     ts.forEachChild(node, visit)
   }
   visit(tree)
@@ -98,6 +123,12 @@ describe('AC-17118.3: 인라인 style 색은 var(--토큰)뿐', () => {
       "<p style={{ borderColor: 'white' }} />",
       "<p style={{ boxShadow: `0 0 4px rgb(0 0 0 / 0.2)` }} />",
       "<p style={{ color: on ? 'black' : 'var(--ink)' }} />",
+      // ui-mockb 움직임 변수에 색 · 다른 글은 못 준다
+      "<p style={{ '--to': 'white' }} />",
+      "<p style={{ '--mx': 'var(--accent)' }} />",
+      "<p style={{ '--draw-at': '#ffffff' }} />",
+      "<p style={{ '--rise-delay': `${delay}ms ease` }} />",
+      "<i style={{ '--shift': 'calc(1px + 2px)' } as CSSProperties} />",
     ]
     for (const text of bad) expect(inlineColorBreaks(text, 'x.tsx'), text).toHaveLength(1)
     const ok = [
@@ -107,6 +138,10 @@ describe('AC-17118.3: 인라인 style 색은 var(--토큰)뿐', () => {
       '<p style={{ color: logoColor(hospital) }} />',
       "<p style={{ width: '40%', borderColor: 'transparent', color: 'currentColor' }} />",
       "<p style={{ backgroundColor: user.color ?? 'var(--accent)' }} />",
+      // ui-mockb 움직임 변수 열일곱은 숫자 · px · ms · % · vw · vh 값을 받는다
+      "<p style={{ '--i': 3, '--col': col, '--row': Math.min(row, 20), '--chars': 7 }} />",
+      "<p style={{ '--rise-delay': `${delay}ms`, '--draw-at': '380ms', '--shift': '-90px', '--from': 0, '--to': '0.5' }} />",
+      "<p style={{ '--mx': '12px', '--my': `${y}px`, '--vx': '-4vw', '--vy': '2vh', '--sx': '.4', '--sy': 1, '--dx': '0px', '--dy': `${dy}%` }} />",
     ]
     for (const text of ok) expect(inlineColorBreaks(text, 'x.tsx'), text).toEqual([])
   })

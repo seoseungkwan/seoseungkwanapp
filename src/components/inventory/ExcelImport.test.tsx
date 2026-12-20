@@ -412,8 +412,8 @@ describe('AC-7509.3: 미리 보기 — 줄마다 엑셀 줄·상태 칩·여덟 
     const chip = (name: string) => within(rowOf(name)).getAllByRole('cell')[1].firstElementChild?.className ?? ''
     expect(chip('테이핑 테이프 5cm')).toContain('bg-accent-soft')
     expect(chip('리도카인 주사 2% 20mL')).toContain('bg-warning-soft')
-    expect(chip('히알루론산 주사 2mL')).toContain('bg-canvas')
-    expect(chip('발목 보조기 M')).toContain('bg-canvas')
+    expect(chip('히알루론산 주사 2mL')).toContain('bg-tag')
+    expect(chip('발목 보조기 M')).toContain('bg-tag')
 
     // 바뀐 칸만 굵게
     const cells = within(rowOf('리도카인 주사 2% 20mL')).getAllByRole('cell')

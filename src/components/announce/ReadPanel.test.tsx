@@ -34,7 +34,7 @@ describe('AC-2757.2: 읽은 의원 칸', () => {
     expect(names(left!)).toEqual([DARA, BASA])
     expect(right!.querySelector('h3')!.textContent).toBe('읽은 의원 3')
     expect(names(right!)).toEqual([`${SAMPLE}올린 의원12월 4일 (금) 17:50`, `${GANA}12월 4일 (금) 18:02`, `${AJA}12월 5일 (토) 08:47`])
-    expect(classes(within(right!).getByText('올린 의원'))).toEqual(expect.arrayContaining(['bg-canvas', 'text-ink-2']))
+    expect(classes(within(right!).getByText('올린 의원'))).toEqual(expect.arrayContaining(['bg-tag', 'text-ink-2']))
     expect(before(left!, right!)).toBe(true)
     const foot = within(container).getByText(FOOT)
     expect(before(right!, foot)).toBe(true)

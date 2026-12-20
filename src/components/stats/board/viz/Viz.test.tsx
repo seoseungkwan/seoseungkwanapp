@@ -561,7 +561,7 @@ describe('REQ-10030 카드 안 나눠 보기 칸', () => {
     render(<Viz viz={MANY} size="M" ctx={ALL} mode="stats" readOnly={false} />)
     const at = (name: string) => screen.getByRole('button', { name })
     expect(at('도수치료').getAttribute('aria-pressed')).toBe('true')
-    expect(classOf(at('도수치료'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong', 'border-accent']))
+    expect(classOf(at('도수치료'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent', 'border-accent']))
     expect(classOf(at('C-arm'))).toContain('border-line-strong')
     expect(classOf(at('C-arm'))).not.toContain('border-accent')
     fireEvent.click(at('C-arm'))

@@ -59,10 +59,26 @@
   --color-q-ink: var(--q-ink);
   --color-q-mark: var(--q-mark);
   --color-q-link: var(--q-link);
+  /* 시안 B 새 색(ui-mockb design.md §1): 입력 · 단추 바탕 · 올림 바탕 · 나눔 단추 홈 · 꼬리표 둘 · 알림 띠 둘 · 그래프 말풍선 · 안 읽은 수 네모 */
+  --color-field: var(--field);
+  --color-hover: var(--hover);
+  --color-well: var(--well);
+  --color-tag: var(--tag);
+  --color-tag-ink: var(--tag-ink);
+  --color-toast-bg: var(--toast-bg);
+  --color-toast-edge: var(--toast-edge);
+  --color-tip-bg: var(--tip-bg);
+  --color-alert: var(--alert);
 
   --radius-*: initial;
   --radius-control: var(--r-control);
   --radius-float: var(--r-float);
+  /* 시안 B 모서리(ui-mockb design.md §3): 꼬리표 5 · 입력 6 · 나눔 단추 홈 8 · 숫자 카드 · 작은 탭 10 · 알림 띠 13 */
+  --radius-tag: var(--r-tag);
+  --radius-input: var(--r-input);
+  --radius-seg: var(--r-seg);
+  --radius-tile: var(--r-tile);
+  --radius-toast: var(--r-toast);
 
   /* 떠 있는 층(계정 메뉴·툴팁·확인 창)에만. glow는 초점 · 기본 단추 올림의 빛(ui-glow, ADR-093) */
   --shadow-*: initial;
@@ -81,8 +97,10 @@
   --text-lead--line-height: var(--lh-lead);
   --text-subtitle: var(--fs-subtitle);
   --text-subtitle--line-height: var(--lh-subtitle);
+  --text-subtitle--letter-spacing: var(--ls-title);
   --text-title: var(--fs-title);
   --text-title--line-height: var(--lh-title);
+  --text-title--letter-spacing: var(--ls-title);
   --text-heading-m: var(--fs-heading-m);
   --text-heading-m--line-height: var(--lh-heading-m);
   --text-heading-m--letter-spacing: var(--ls-heading);
@@ -98,6 +116,19 @@
   --text-display: var(--fs-display);
   --text-display--line-height: var(--lh-display);
   --text-display--letter-spacing: var(--ls-display);
+  /* 시안 B 머리말 · 로그인 큰 제목 · 카드 제목(ui-mockb design.md §1 · §3) */
+  --text-headline: var(--fs-headline);
+  --text-headline--line-height: var(--lh-headline);
+  --text-headline--letter-spacing: var(--ls-display);
+  --text-headline-page: var(--fs-headline-page);
+  --text-headline-page--line-height: var(--lh-headline-page);
+  --text-headline-page--letter-spacing: var(--ls-display);
+  --text-login: var(--fs-login);
+  --text-login--line-height: var(--lh-login);
+  --text-login--letter-spacing: var(--ls-login);
+  --text-card-title: var(--fs-card-title);
+  --text-card-title--line-height: var(--lh-card-title);
+  --text-card-title--letter-spacing: var(--ls-title);
 
   --font-sans: var(--font-ui);
 
@@ -239,6 +270,39 @@
     letter-spacing: inherit;
     background-color: transparent;
   }
+
+  /* 시안 B 자간(ui-mockb design.md §1): 본문 -0.018em은 앱 뿌리에, 제목 -0.035em은 h1~h3에. 밝은 울타리 안은 --ls-body · --ls-title이 normal이라 이 명세 전 그대로다
+     (자간 em은 선언한 요소에서 길이로 셈해 물려주므로 울타리 뿌리에서 다시 적는다). layer 안이라 화면의 tracking-* · text-* class가 이긴다 */
+  .app-ui {
+    letter-spacing: var(--ls-body);
+  }
+
+  .app-ui :where([data-paper]) {
+    letter-spacing: var(--ls-body);
+  }
+
+  .app-ui :where(h1, h2, h3) {
+    letter-spacing: var(--ls-title);
+  }
+
+  /* 시안 B 장식 · 움직임 표시의 자리 잡기(ui-mockb design.md §2): 안쪽 ::before · ::after가 그 요소에 붙는다. layer 안이라 화면의 absolute · fixed class가 이긴다 */
+  .app-ui :where([data-track], [data-sheen], [data-glint], [data-pulse], [data-breath], [data-done], [data-type], [data-progress]) {
+    position: relative;
+  }
+
+  .app-ui :where([data-sheen], [data-glint]) {
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .app-ui :where([data-done]) {
+    isolation: isolate;
+  }
+
+  .app-ui :where([data-word-light]) {
+    position: relative;
+    display: inline-block;
+  }
 }
 
 /* 디자인 토큰 (ADR-019 · ADR-093, specs/b2b-redesign REQ-202 · specs/ui-glow REQ-17101 · REQ-17102).
@@ -315,20 +379,58 @@
   --lh-heading-m: 32px;
   --fs-heading: 28px;
   --lh-heading: 36px;
-  --fs-metric: 28px;
-  --lh-metric: 36px;
+  --fs-metric: clamp(34px, 2.65vw, 45px);
+  --lh-metric: 1.3;
   --fs-display-m: 32px;
   --lh-display-m: 40px;
   --fs-display: 48px;
   --lh-display: 56px;
-  --ls-heading: -0.01em;
-  --ls-display: -0.02em;
+  --ls-heading: -0.035em;
+  --ls-display: -0.035em;
+  /* 시안 B(ui-mockb design.md §1): 본문 · 제목 · 로그인 자간, 머리말 · 예약 머리말 · 로그인 큰 제목 · 카드 제목 크기 */
+  --ls-body: -0.018em;
+  --ls-title: -0.035em;
+  --ls-login: -0.058em;
+  --fs-headline: clamp(40px, 3.46vw, 62px);
+  --lh-headline: 1.23;
+  --fs-headline-page: 32px;
+  --lh-headline-page: 40px;
+  --fs-login: clamp(58px, 5.08vw, 87px);
+  --lh-login: 1.16;
+  --fs-card-title: 19px;
+  --lh-card-title: 24px;
 
-  /* 모서리(단추 · 칸 7px, 떠 있는 층 12px, 패널 · 카드 11px)·떠 있는 층 그림자(1px 테두리 + 깊은 그림자) */
+  /* 모서리(단추 · 칸 7px, 떠 있는 층 · 창 14px, 패널 · 카드 11px)·떠 있는 층 그림자(1px 테두리 + 깊은 그림자) */
   --r-control: 7px;
-  --r-float: 12px;
+  --r-float: 14px;
   --r-card: 11px;
   --elev-float: 0 0 0 1px #3C3C46, 0 14px 40px rgb(0 0 0 / 0.55);
+  /* 시안 B 모서리(꼬리표 · 입력 · 나눔 단추 홈 · 숫자 카드와 작은 탭 · 알림 띠)와 알림 띠 · 그래프 말풍선 그림자 */
+  --r-tag: 5px;
+  --r-input: 6px;
+  --r-seg: 8px;
+  --r-tile: 10px;
+  --r-toast: 13px;
+  --elev-toast: 0 8px 24px rgb(0 0 0 / 0.53);
+  --elev-tip: 0 4px 12px rgb(0 0 0 / 0.4);
+
+  /* 시안 B 바탕 · 꼬리표 · 알림 띠 · 말풍선 색(ui-mockb design.md §1) */
+  --field: #1C1C21;
+  --hover: #222229;
+  --well: #0F0F13;
+  --tag: #25252D;
+  --tag-ink: #CCCCD9;
+  --toast-bg: #27272E;
+  --toast-edge: #47474E;
+  --tip-bg: #24242C;
+  --alert: #C32E40;
+  /* 장식 선택자 안에서만 쓰는 빛(Tailwind 이름 없음): 단추 빛줄기 · 흰 빛 · 다 확인한 초록 빛 셋 · 확인한 줄 바탕 */
+  --shine: #FFFFFF96;
+  --spark: #FFFFFF;
+  --done-glow: #6BFFB047;
+  --done-ring: #77FFA7AB;
+  --done-edge: #77FFBA88;
+  --checked-bg: #16422E;
 
   /* Q 띠(질문 한 줄 띠, ui-glow design.md §8): 바탕 둘 · 테두리 · 글자 · 강조 글자 · 링크 */
   --q-bg: #1A1629;
@@ -512,6 +614,33 @@
   --r-float: 8px;
   --r-card: 4px;
   --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  --fs-metric: 28px;
+  --lh-metric: 36px;
+  --ls-heading: -0.01em;
+  --ls-display: -0.02em;
+  --ls-body: normal;
+  --ls-title: normal;
+  --r-tag: 4px;
+  --r-input: 4px;
+  --r-seg: 4px;
+  --r-tile: 4px;
+  --r-toast: 8px;
+  --elev-toast: none;
+  --elev-tip: none;
+  --field: #FFFFFF;
+  --hover: #F7F8FA;
+  --well: #F7F8FA;
+  --tag: #F7F8FA;
+  --tag-ink: #374151;
+  --toast-bg: #FFFFFF;
+  --toast-edge: #D1D5DB;
+  --tip-bg: #FFFFFF;
+  --shine: transparent;
+  --spark: transparent;
+  --done-glow: transparent;
+  --done-ring: transparent;
+  --done-edge: transparent;
+  --checked-bg: #ECF7EF;
   --q-bg: #F5F3FF;
   --q-bg-2: #F5F3FF;
   --q-edge: #DDD6FE;
@@ -648,6 +777,33 @@ body {
     --r-float: 8px;
     --r-card: 4px;
     --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+    --fs-metric: 28px;
+    --lh-metric: 36px;
+    --ls-heading: -0.01em;
+    --ls-display: -0.02em;
+    --ls-body: normal;
+    --ls-title: normal;
+    --r-tag: 4px;
+    --r-input: 4px;
+    --r-seg: 4px;
+    --r-tile: 4px;
+    --r-toast: 8px;
+    --elev-toast: none;
+    --elev-tip: none;
+    --field: #FFFFFF;
+    --hover: #F7F8FA;
+    --well: #F7F8FA;
+    --tag: #F7F8FA;
+    --tag-ink: #374151;
+    --toast-bg: #FFFFFF;
+    --toast-edge: #D1D5DB;
+    --tip-bg: #FFFFFF;
+    --shine: transparent;
+    --spark: transparent;
+    --done-glow: transparent;
+    --done-ring: transparent;
+    --done-edge: transparent;
+    --checked-bg: #ECF7EF;
     --q-bg: #F5F3FF;
     --q-bg-2: #F5F3FF;
     --q-edge: #DDD6FE;
@@ -807,6 +963,198 @@ body {
 /* 탭 밑줄: 빛(밝은 울타리 안에서는 none) */
 [data-tab-runner] {
   box-shadow: var(--elev-glow);
+}
+
+/* 시안 B 장식 열일곱 (ui-mockb design.md §2 '장식 선택자 목록', ADR-094). ui-glow 여섯과 같은 방식이다: 화면은 data-* 표시와 숫자 CSS 변수(--to · --mx · --my 등)만 단다.
+   색은 모두 토큰(var)이고 밝은 울타리 안에서는 빛 토큰이 transparent · none이라 장식이 사라진다. 움직임은 아래 움직임을 켠 기기 블록에 있다 */
+/* 숫자 변수: 고리 채움(--charge, 0~1)과 윗글 타자(--typed)가 사이 값을 셈하게 */
+@property --charge {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --typed {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+/* 맨 위 진행 띠: 채움 --to(0~1) 폭, 강조색에서 꼬리색 + 빛. 읽는 중(data-loading)에는 끝에 흰 빛 꼬리 */
+[data-progress] {
+  width: calc(var(--to, 0) * 100%);
+  transform-origin: left;
+  background: linear-gradient(90deg, var(--accent), var(--tail));
+  box-shadow: var(--elev-glow);
+}
+
+[data-progress][data-loading]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -1px;
+  width: 96px;
+  height: 5px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--spark));
+  filter: drop-shadow(0 0 7px var(--accent));
+}
+
+/* 지금 탭 글자 빛 */
+[data-current] {
+  text-shadow: 0 0 14px var(--glow);
+}
+
+/* 주 단추 빛줄기: 올리면 왼쪽에서 오른쪽으로 한 번 지나간다(움직임 블록) */
+[data-sheen]::after {
+  content: "";
+  position: absolute;
+  inset: -30% auto -30% 0;
+  width: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-130%) skewX(-24deg);
+  background: linear-gradient(90deg, transparent, var(--shine), transparent);
+}
+
+/* 마우스 빛: PointerGlow가 적은 --mx · --my 자리에서 안쪽 옅은 빛(::before)과 테두리 빛(::after) */
+[data-track]:hover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(185px circle at var(--mx) var(--my), var(--glow), transparent);
+}
+
+[data-track]:hover::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 4;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(190px circle at var(--mx) var(--my), var(--spark) 0%, var(--accent) 27%, transparent 100%);
+  -webkit-mask: linear-gradient(var(--ink) 0 0) content-box, linear-gradient(var(--ink) 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* 대표 숫자 카드 바탕 */
+[data-featured] {
+  background: linear-gradient(130deg, var(--surface) 40%, var(--accent-soft));
+}
+
+/* 창 뒤 가림막 흐림 */
+[data-scrim] {
+  backdrop-filter: blur(4px);
+}
+
+/* 로그인 빛 무대: 떠다니는 큰 빛(크기 · 자리는 그 화면이 준다) */
+[data-roam] {
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+}
+
+/* 로그인 들어가기 가림막: 평소에는 안 보이고(움직임 줄이기에서도), data-on일 때 움직임 블록이 잠깐 보인다 */
+[data-veil] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-veil] [data-mark] {
+  filter: drop-shadow(0 0 24px var(--glow));
+}
+
+/* 들어가기: 미리보기 카드 자리에서 온 화면으로 커지는 판 */
+[data-expand] {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at center, var(--accent-soft), var(--surface) 72%);
+  box-shadow: 0 0 54px var(--glow), inset 0 0 0 2px var(--accent);
+}
+
+/* 들어가기: 가운데로 모이는 빛줄기 */
+[data-ray] {
+  position: absolute;
+  width: 32vw;
+  height: 32vw;
+  border-radius: 50%;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(closest-side, var(--accent), transparent);
+}
+
+/* 로그인 강조 낱말 위를 지나가는 흰 빛(낱말 글은 data-word-light 값) */
+[data-word-light]::after {
+  content: attr(data-word-light);
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 39%, var(--spark) 49%, var(--spark) 51%, transparent 62%) 100% 50% / 320% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 8px var(--shine));
+}
+
+/* 그래프 선 빛(선 그라데이션은 SVG linearGradient) */
+[data-line-grad] {
+  filter: drop-shadow(0 1px 5px var(--glow));
+}
+
+/* 다시 읽는 뼈대 반짝임 */
+[data-glint]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, var(--line) 36%, var(--line-strong) 50%, var(--line) 64%) 100% 0 / 280% 100%;
+}
+
+/* 다 확인했을 때: 위 칸 빛 퍼짐(::before)과 칸 둘레 초록 빛(::after) */
+[data-done]::before {
+  content: "";
+  position: absolute;
+  inset: -135% 0;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 4% 50%;
+  background: radial-gradient(ellipse at 5% 50%, var(--done-glow), transparent 76%);
+}
+
+[data-done]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* 청구 진행 고리: --to(0~1)만큼 강조색 */
+[data-ring] {
+  --charge: var(--to, 0);
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--charge) * 100%), var(--accent-soft) 0);
+}
+
+/* 알림 띠 · 그래프 말풍선 그림자 */
+[data-toast] {
+  box-shadow: var(--elev-toast);
+}
+
+[data-tip] {
+  box-shadow: var(--elev-tip);
 }
 
 /* 통계 화면 바탕 (first90 AC-4411.1, design.md 5-5 '화면 바탕'). StatsScreen 맨 바깥의 data-st-canvas 표시가 있으면 앱 본문 main#main을 회색으로 칠한다
@@ -1182,34 +1530,35 @@ body {
     }
   }
 
-  /* 등장: 아래 32px · 98.4%에서 590ms. data-rise="1"~"5"는 60ms씩 늦게("0"과 값 없음은 바로) */
+  /* 등장: 아래 32px · 98.4%에서 590ms. data-rise="1"~"5"는 60ms씩 늦게("0"과 값 없음은 바로). 화면이 --rise-delay(ms)를 주면 그 값만큼 늦게(ui-mockb) */
   [data-rise] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 0ms) backwards;
   }
 
   [data-rise="1"] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 60ms backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 60ms) backwards;
   }
 
   [data-rise="2"] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 120ms backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 120ms) backwards;
   }
 
   [data-rise="3"] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 180ms backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 180ms) backwards;
   }
 
   [data-rise="4"] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 240ms backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 240ms) backwards;
   }
 
   [data-rise="5"] {
-    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 300ms backwards;
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) var(--rise-delay, 300ms) backwards;
   }
 
-  /* 선 긋기: 실선 주 선(path · polyline, pathLength 1)이 680ms 한 번 그려진다. 대시 값은 keyframes 안에만 있어 끝나면 원래 실선이다 */
+  /* 선 긋기: 실선 주 선(path · polyline, pathLength 1)이 680ms 한 번 그려진다. 대시 값은 keyframes 안에만 있어 끝나면 원래 실선이다.
+     시작은 --draw-at(기본 380ms, ui-mockb) — 면 채움(data-fill) · 흰 빛(data-trace)이 같은 시각을 따른다 */
   [data-draw] {
-    animation: ui-draw 680ms cubic-bezier(.19, .8, .22, 1) backwards;
+    animation: ui-draw 680ms cubic-bezier(.19, .8, .22, 1) var(--draw-at, 380ms) backwards;
   }
 
   /* 로그인 머리말: 가림 칸(data-reveal)마다 안쪽 줄이 아래에서 올라온다. 둘째 줄은 180ms 늦게 */
@@ -1242,6 +1591,254 @@ body {
   /* 로그인 나가기: 380ms 왼쪽으로 빠지며 사라지고 그대로 남는다. data-leaving이 빠지면 움직임도 빠져 곧바로 원래 자리 */
   [data-login-root][data-leaving] {
     animation: ui-leave 380ms ease-in forwards;
+  }
+
+  /* ── 시안 B 움직임 (ui-mockb design.md §2 움직임 표, ADR-094). 값은 notes/gap.md §2 같은 번호 줄. 화면은 data-* 표시와 숫자 CSS 변수만 단다 */
+  /* 창: 열 때 260ms 등장 */
+  [role="dialog"][aria-modal="true"] {
+    animation: ui-rise 260ms cubic-bezier(.19, .8, .22, 1);
+  }
+
+  /* 나타남(2): 지난 기간 선 · 세로 점선 등. 마우스 빛은 올릴 때 180ms */
+  [data-fade] {
+    animation: ui-fade 480ms ease-out backwards;
+  }
+
+  [data-track]:hover::before,
+  [data-track]:hover::after {
+    animation: ui-fade 180ms both;
+  }
+
+  /* 세로 막대(4): 아래에서 솟음, 150ms + 차례(--i) · 80ms */
+  [data-grow] {
+    transform-origin: bottom;
+    animation: ui-grow 540ms cubic-bezier(.19, .8, .22, 1) calc(150ms + var(--i, 0) * 80ms) backwards;
+  }
+
+  /* 톡 나타남(5): 확인한 줄 꼬리표 420ms(+80ms), 알림 띠 그림 320ms(+160ms) */
+  [data-pop] {
+    animation: ui-pop 420ms cubic-bezier(.19, .8, .22, 1) 80ms backwards;
+  }
+
+  [data-toast] [data-pop] {
+    animation: ui-pop 320ms cubic-bezier(.19, .8, .22, 1) 160ms backwards;
+  }
+
+  /* 옆에서 들어옴(6): 로그인 미리보기 장 */
+  [data-slide] {
+    animation: ui-slide 450ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  /* 뼈대 반짝임(7): 다시 읽는 동안 660ms마다 지나간다 */
+  [data-glint]::after {
+    animation: ui-glint 660ms linear infinite;
+  }
+
+  /* 들어가기(10 · 30): 세 카드 · 개인정보 띠는 위로, 미리보기 카드는 커지며 흐려진다 */
+  [data-leaving] [data-lift] {
+    animation: ui-lift 440ms ease-in both;
+  }
+
+  [data-leaving] [data-dissolve] {
+    animation: ui-dissolve 400ms ease-in both;
+  }
+
+  /* 들어가기 가림막(11 · 14 · 29 · 31): 14~70%만 보이고, 빛줄기가 모이고, 판이 커지고, 로고 표시가 날아온다(--dx · --dy · --vx · --vy · --sx · --sy) */
+  [data-veil][data-on] {
+    animation: ui-cross 680ms ease-in-out;
+  }
+
+  [data-veil][data-on] [data-ray] {
+    animation: ui-gather 570ms cubic-bezier(.19, .8, .22, 1) both;
+  }
+
+  [data-veil][data-on] [data-expand] {
+    animation: ui-expand 550ms cubic-bezier(.54, .04, .19, 1) both;
+  }
+
+  [data-veil][data-on] [data-mark] {
+    animation: ui-mark-in 680ms cubic-bezier(.19, .8, .22, 1);
+  }
+
+  /* 끝 점 고리(12): 2.6초마다 260%로 퍼지며 사라짐(움직임 줄이기면 고리 자체가 없다) */
+  [data-pulse]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    height: 100%;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: ui-pulse 2.6s infinite;
+  }
+
+  /* 가로 막대(13): 왼쪽에서 늘어남, 180ms + 차례(--i) · 90ms */
+  [data-stretch] {
+    transform-origin: left;
+    animation: ui-stretch 560ms cubic-bezier(.19, .8, .22, 1) calc(180ms + var(--i, 0) * 90ms) backwards;
+  }
+
+  /* 맨 위 진행 띠(16 · 17): 처음 0에서 차오르고, --to가 바뀌면 폭이 530ms 따라간다. 읽는 중에는 빛 꼬리가 지나간다 */
+  [data-progress] {
+    transition: width 530ms cubic-bezier(.19, .8, .22, 1);
+    animation: ui-progress 690ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  [data-progress][data-loading]::after {
+    animation: ui-trail 690ms linear infinite;
+  }
+
+  /* 로그인 빛 무대(18): 11초 왕복, 둘째는 반대로 6초 앞서 */
+  [data-roam] {
+    animation: ui-roam 11s ease-in-out infinite alternate;
+  }
+
+  [data-roam]:nth-child(2n) {
+    animation: ui-roam 11s ease-in-out -6s infinite alternate-reverse;
+  }
+
+  /* 로그인 강조 낱말 흰 빛(21): 820ms 뒤 한 번 */
+  [data-word-light]::after {
+    animation: ui-word-light 700ms ease-in-out 820ms;
+  }
+
+  /* 작은 윗글 타자(22 · 23): 글자 수(--chars)만큼 한 칸씩 드러나고 커서가 따라간다. 다시 그릴 때(data-settled)는 하지 않는다 */
+  [data-type] {
+    clip-path: inset(0 calc(100% - var(--typed)) 0 0);
+    animation: ui-type 580ms steps(var(--chars, 10), end) 100ms backwards;
+  }
+
+  [data-type]::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--typed) - 2px);
+    width: 2px;
+    height: 74%;
+    opacity: 0;
+    pointer-events: none;
+    background: currentColor;
+    animation: ui-caret 650ms step-end 100ms;
+  }
+
+  [data-settled] [data-type] {
+    clip-path: none;
+    animation: none;
+  }
+
+  [data-settled] [data-type]::after {
+    animation: none;
+  }
+
+  /* 탭 바꿈(24 · 25): 본문이 반대쪽으로 나가고(160ms) 탭 차례 쪽에서 들어온다(490ms, --shift ±90px) */
+  [data-depart] {
+    pointer-events: none;
+    animation: ui-depart 160ms ease-in both;
+  }
+
+  [data-arrive] {
+    animation: ui-arrive 490ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  /* 첫 진입(26 · 27 · 28 · 34): 머리 띠는 위에서, 탭 줄은 왼쪽에서, 탭은 차례(--i) · 37ms로, 탭 밑줄은 0에서 늘어난다 */
+  [data-enter] [data-app-header] {
+    animation: ui-drop 480ms cubic-bezier(.19, .8, .22, 1) 80ms backwards;
+  }
+
+  [data-enter] [data-tabbar] {
+    animation: ui-nav-in 620ms cubic-bezier(.19, .8, .22, 1) 90ms backwards;
+  }
+
+  [data-enter] [data-tab] {
+    animation: ui-tab-in 470ms cubic-bezier(.19, .8, .22, 1) calc(80ms + var(--i, 0) * 37ms) backwards;
+  }
+
+  [data-enter] [data-runner] {
+    transform-origin: left;
+    animation: ui-run-in 520ms cubic-bezier(.19, .8, .22, 1) 320ms backwards;
+  }
+
+  /* 주 단추 빛줄기(32): 올리거나 초점이 오면 한 번 */
+  [data-sheen]:hover::after {
+    animation: ui-sheen 580ms ease-out;
+  }
+
+  [data-sheen]:focus-visible::after {
+    animation: ui-sheen 580ms ease-out;
+  }
+
+  /* 출처 점 고리(33): 2.1초마다 퍼짐(움직임 줄이기면 고리 자체가 없다) */
+  [data-breath]::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: 1px solid;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: ui-breath 2.1s ease-out infinite;
+  }
+
+  /* 그래프 면 · 흰 빛(35 · 36): 선 긋기 시각(--draw-at)에 맞춘다. 흰 빛 선은 화면이 투명(opacity-0)으로 둔다 */
+  [data-fill] {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: ui-fill 660ms cubic-bezier(.19, .8, .22, 1) calc(var(--draw-at, 380ms) + 210ms) backwards;
+  }
+
+  [data-trace] {
+    animation: ui-trace 680ms cubic-bezier(.19, .8, .22, 1) var(--draw-at, 380ms);
+  }
+
+  /* 그래프 말풍선(37) */
+  [data-tip] {
+    animation: ui-tip 180ms cubic-bezier(.19, .8, .22, 1);
+  }
+
+  /* 예약 칸 떨어짐(38): 160ms + 열(--col) · 84ms + 시각 줄(--row, 20까지) · 11ms */
+  [data-slot] {
+    animation: ui-slot 530ms cubic-bezier(.16, .76, .3, 1) calc(160ms + var(--col, 0) * 84ms + min(var(--row, 0), 20) * 11ms) backwards;
+  }
+
+  /* 청구 진행 고리(40): 앞 값(--from)에서 지금 값(--to)까지 */
+  [data-ring] {
+    animation: ui-ring-fill 700ms cubic-bezier(.19, .8, .22, 1) 220ms backwards;
+  }
+
+  /* 다 확인함(45 · 46 · 47): 고리 물결 · 위 칸 빛 퍼짐 · 칸 둘레 초록 빛 */
+  [data-done] [data-ring] {
+    animation: ui-ring-fill 460ms cubic-bezier(.19, .8, .22, 1) backwards, ui-ring-wave 690ms ease-out;
+  }
+
+  [data-done]::before {
+    animation: ui-bloom 700ms ease-out both;
+  }
+
+  [data-done]::after {
+    animation: ui-halo 700ms ease-out;
+  }
+
+  /* 청구 줄(41 · 42 · 43 · 44): 확인 누름에 접히고, 다시 그려진 줄은 펼쳐지고, ✓가 튀어나오고, 칸이 잠깐 초록 */
+  [data-fold] {
+    pointer-events: none;
+    animation: ui-fold 180ms ease-in both;
+  }
+
+  [data-flip] {
+    animation: ui-flip 430ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  [data-verify] {
+    animation: ui-verify 550ms cubic-bezier(.19, .8, .22, 1) 160ms backwards;
+  }
+
+  [data-checked] > * {
+    animation: ui-checked 680ms ease-out;
+  }
+
+  /* 알림 띠(48): 아래 100px · 95%에서, 67%에 6px 넘침 */
+  [data-toast] {
+    animation: ui-toast 440ms cubic-bezier(.19, .8, .22, 1);
   }
 
   /* 탭 밑줄: 고른 탭으로 250ms 미끄러진다. 처음 그릴 때 · 창 크기가 바뀔 때(data-still)는 미끄러지지 않는다 */
@@ -1302,6 +1899,396 @@ body {
     to {
       opacity: 0;
       transform: translateX(-38px);
+    }
+  }
+
+  /* 시안 B 키프레임 40 (ui-mockb design.md §2) */
+  @keyframes ui-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-grow {
+    from {
+      transform: scaleY(0);
+    }
+  }
+
+  @keyframes ui-pop {
+    from {
+      opacity: 0;
+      transform: scale(.65);
+    }
+    65% {
+      transform: scale(1.07);
+    }
+  }
+
+  @keyframes ui-slide {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+
+  @keyframes ui-glint {
+    from {
+      background-position: 110% 0;
+    }
+    to {
+      background-position: -30% 0;
+    }
+  }
+
+  @keyframes ui-lift {
+    to {
+      opacity: 0;
+      transform: translateY(-12px) scale(1.05);
+    }
+  }
+
+  @keyframes ui-cross {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    14%,
+    70% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes ui-pulse {
+    0% {
+      opacity: .48;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    80%,
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(2.6);
+    }
+  }
+
+  @keyframes ui-stretch {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes ui-gather {
+    0% {
+      opacity: .22;
+      transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(1.3);
+    }
+    54% {
+      opacity: .32;
+    }
+    72% {
+      opacity: .43;
+      transform: translate(0, 0) scale(.38);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(0, 0) scale(.12);
+    }
+  }
+
+  @keyframes ui-progress {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes ui-trail {
+    10%,
+    67% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes ui-roam {
+    from {
+      transform: translate(-20%, 6%) scale(.92);
+    }
+    to {
+      transform: translate(38%, 15%) scale(1.25);
+    }
+  }
+
+  @keyframes ui-word-light {
+    0% {
+      opacity: 0;
+      background-position: 100% 50%;
+    }
+    15%,
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      background-position: 0 50%;
+    }
+  }
+
+  @keyframes ui-type {
+    from {
+      --typed: 0%;
+    }
+    to {
+      --typed: 100%;
+    }
+  }
+
+  @keyframes ui-caret {
+    0%,
+    80% {
+      opacity: 1;
+    }
+    70%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-depart {
+    to {
+      transform: translateX(calc(-.7 * var(--shift, 90px)));
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-arrive {
+    from {
+      transform: translateX(var(--shift, 90px));
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-28px);
+    }
+  }
+
+  @keyframes ui-nav-in {
+    from {
+      opacity: 0;
+      transform: translateX(-68px);
+    }
+  }
+
+  @keyframes ui-tab-in {
+    from {
+      opacity: 0;
+      transform: translateX(-18px) translateY(10px);
+    }
+  }
+
+  @keyframes ui-run-in {
+    from {
+      scale: 0 1;
+    }
+  }
+
+  @keyframes ui-expand {
+    from {
+      opacity: .12;
+      transform: translate(var(--vx, 0px), var(--vy, 0px)) scale(var(--sx, 1), var(--sy, 1));
+    }
+    26% {
+      opacity: 1;
+    }
+    to {
+      opacity: 1;
+      transform: translate(-2px, -2px) scale(1.01);
+      border-radius: 0;
+      box-shadow: 0 0 0 transparent;
+    }
+  }
+
+  @keyframes ui-dissolve {
+    to {
+      opacity: 0;
+      transform: scale(1.16);
+      filter: blur(4px);
+    }
+  }
+
+  @keyframes ui-mark-in {
+    0% {
+      opacity: 0;
+      transform: translate(var(--dx, 0px), var(--dy, 0px)) rotate(-48deg) scale(.55);
+    }
+    30% {
+      opacity: 1;
+    }
+    72% {
+      transform: translate(0, 0) rotate(0) scale(1.13);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(.8);
+    }
+  }
+
+  @keyframes ui-sheen {
+    0% {
+      opacity: 0;
+    }
+    18%,
+    65% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(250%) skewX(-24deg);
+    }
+  }
+
+  @keyframes ui-breath {
+    0% {
+      opacity: .92;
+      transform: scale(.85);
+    }
+    70%,
+    100% {
+      opacity: 0;
+      transform: scale(2.35);
+    }
+  }
+
+  @keyframes ui-fill {
+    from {
+      opacity: 0;
+      transform: scaleY(.04);
+    }
+  }
+
+  @keyframes ui-trace {
+    0% {
+      stroke-dasharray: .021 .979;
+      stroke-dashoffset: 1;
+    }
+    12%,
+    82% {
+      stroke-dasharray: .021 .979;
+      opacity: 1;
+    }
+    100% {
+      stroke-dasharray: .021 .979;
+      stroke-dashoffset: .021;
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-tip {
+    from {
+      opacity: .5;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes ui-slot {
+    from {
+      opacity: 0;
+      transform: translateY(-39px) scale(.95);
+    }
+    66% {
+      opacity: 1;
+      transform: translateY(4px) scale(1.01);
+    }
+    86% {
+      transform: translateY(-2px);
+    }
+  }
+
+  @keyframes ui-ring-fill {
+    from {
+      --charge: var(--from, 0);
+    }
+    to {
+      --charge: var(--to, 0);
+    }
+  }
+
+  @keyframes ui-fold {
+    to {
+      transform: perspective(860px) rotateX(-87deg);
+      opacity: .4;
+    }
+  }
+
+  @keyframes ui-flip {
+    0% {
+      transform: perspective(860px) rotateX(88deg);
+    }
+    65% {
+      transform: perspective(860px) rotateX(-9deg);
+    }
+  }
+
+  @keyframes ui-verify {
+    from {
+      opacity: 0;
+      transform: scale(.15) rotate(-35deg);
+    }
+    46% {
+      transform: scale(1.9) rotate(6deg);
+      filter: drop-shadow(0 0 5px var(--positive));
+    }
+    72% {
+      transform: scale(.9) rotate(0);
+    }
+  }
+
+  @keyframes ui-checked {
+    0%,
+    40% {
+      background-color: var(--checked-bg);
+    }
+  }
+
+  @keyframes ui-ring-wave {
+    from {
+      box-shadow: 0 0 0 0 var(--done-ring);
+    }
+    to {
+      box-shadow: 0 0 0 54px transparent;
+    }
+  }
+
+  @keyframes ui-bloom {
+    0% {
+      opacity: 0;
+      transform: scaleX(.01);
+    }
+    37% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: scaleX(1.6);
+    }
+  }
+
+  @keyframes ui-halo {
+    35% {
+      box-shadow: 0 0 52px var(--done-glow);
+      border-color: var(--done-edge);
+    }
+  }
+
+  @keyframes ui-toast {
+    0% {
+      opacity: 0;
+      transform: translateY(100px) scale(.95);
+    }
+    67% {
+      opacity: 1;
+      transform: translateY(-6px);
     }
   }
 }

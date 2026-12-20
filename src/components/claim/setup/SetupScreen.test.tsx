@@ -217,7 +217,7 @@ const primaries = () =>
     const c = classesOf(el)
     return c.includes('bg-action') && c.includes('text-on-action')
   })
-const isSecondary = (el: Element) => classesOf(el).includes('border-line-strong') && classesOf(el).includes('bg-raised')
+const isSecondary = (el: Element) => classesOf(el).includes('border-line-strong') && classesOf(el).includes('bg-field')
 
 // 공용 Icon 그림(common/Icon.tsx SHAPES). 청구 화면은 직접 그린 svg·✓·✗ 글자 대신 이 아이콘을 쓴다 (ui-90 AC-408.2)
 const CHECK_D = 'm3.5 8.25 2.9 2.9 6.1-6.65'
@@ -1368,7 +1368,7 @@ describe('AC-7002.1·AC-7002.2 데스크로 연 연결 화면', () => {
     await screen.findByText('준비됨')
     const h1s = screen.getAllByRole('heading', { level: 1 })
     expect(h1s.map((h) => h.textContent)).toEqual(['비트 PC 연결'])
-    hasAll(h1s[0], 'text-display-m font-semibold text-ink')
+    hasAll(h1s[0], 'text-headline-page font-semibold text-ink')
     expect(screen.queryByRole('heading', { level: 1, name: '설정' })).toBeNull()
     expect(screen.queryByRole('navigation', { name: '설정 안 메뉴' })).toBeNull()
     expect(screen.queryAllByRole('navigation')).toEqual([])

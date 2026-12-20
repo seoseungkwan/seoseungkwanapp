@@ -530,8 +530,11 @@ function splitClass(token: string): { variants: string[]; utility: string } {
   }
   return { variants: parts, utility: now.replace(/^!/, '').replace(/^-/, '') }
 }
-const SPACE_STEPS = new Set(['0', '0.5', '1', '1.5', '2', '3', '4', '5', '6', '8', '12', '16', '24', 'px'])
+// 시안 B(ui-mockb design.md §3, ADR-094) 간격 단계 0.75 … 5.75를 더했다(components/ui/classes.test.ts SPACE_STEPS와 같은 단계)
+const SPACE_STEPS = new Set(['0', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.5', '2.75', '3', '3.25', '3.5', '3.75', '4', '4.25', '5', '5.25', '5.5', '5.75', '6', '8', '12', '16', '24', 'px'])
 const SPACING = /^(?:gap-x|gap-y|gap|space-x|space-y|px|py|pt|pr|pb|pl|p|mx|my|mt|mr|mb|ml|m)-(.+)$/
+// 모서리는 control과 시안 B 토큰(꼬리표 tag · 입력 input · 나눔 홈 seg · 숫자 카드 tile · 알림 toast)
+const RADIUS_OK = new Set(['rounded-control', 'rounded-tag', 'rounded-input', 'rounded-seg', 'rounded-tile', 'rounded-toast'])
 const TEXT_OK = /^text-(?:caption|small|body|lead|subtitle|title|heading-m|heading|metric|display-m|display|canvas|surface|muted|ink-2|ink|accent|accent-strong|positive|negative|warning|left|center|right|wrap|nowrap|balance)$/
 function classBreaks(root: Element): string[] {
   const out: string[] = []
@@ -541,7 +544,7 @@ function classBreaks(root: Element): string[] {
       const spacing = utility.match(SPACING)
       if (spacing && !SPACE_STEPS.has(spacing[1]!) && spacing[1] !== 'auto') out.push(`${token} 간격`)
       if (/^text-/.test(utility) && !TEXT_OK.test(utility)) out.push(`${token} 글자`)
-      if (/^rounded/.test(utility) && utility !== 'rounded-control') out.push(`${token} 모서리`)
+      if (/^rounded/.test(utility) && !RADIUS_OK.has(utility)) out.push(`${token} 모서리`)
       // 초점 · 올림 빛(shadow-glow, ds 단추 · 초점 고리)만 지나간다(ui-glow AC-17106.2, ADR-093)
       const glow = utility === 'shadow-glow' && ['focus-visible', 'hover'].includes(variants.at(-1) ?? '')
       if (/^(?:bg-(?:linear|radial|conic|gradient)|from-|via-|to-|backdrop-|blur|animate-|shadow)/.test(utility) && !glow) out.push(`${token} 꾸밈`)

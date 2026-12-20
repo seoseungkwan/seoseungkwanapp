@@ -445,8 +445,9 @@ describe('DashboardHome: 단추 반응 (AC-306.7)', () => {
       'not-disabled:active:translate-y-px',
       'group-hover:translate-x-0.5',
       'group-open:rotate-180',
-      // ds.button에서 온 누름(ui-90 AC-406.1): 막히지도 기다리지도 않을 때만 아래 1px
-      'not-disabled:not-aria-disabled:not-aria-busy:active:translate-y-px',
+      // ds.button에서 온 누름(ui-90 AC-406.1 · 시안 B ui-mockb): 막히지도 기다리지도 않을 때만 96.8% 줄임, 기본 단추 올림은 1px 위
+      'not-disabled:not-aria-disabled:not-aria-busy:active:scale-[.968]',
+      'not-disabled:not-aria-disabled:hover:-translate-y-px',
       // 휴대폰 아래 단추(StickyConnect): 아래에서 올라옴 200ms
       'duration-200',
       'translate-y-full',

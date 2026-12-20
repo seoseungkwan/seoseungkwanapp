@@ -1088,7 +1088,7 @@ describe('MoreMenu', () => {
     await user.click(moreButton())
     const p = panel() as HTMLElement
     hasAll(moreWrap(), 'relative max-md:static')
-    hasAll(p, 'absolute top-full right-0 border-line bg-surface shadow-float')
+    hasAll(p, 'absolute top-full right-0 border-line-strong bg-surface shadow-float')
     // 본문 오른쪽 정렬선(앱 틀 본문 max-w-7xl·좌우 24px): 탭 줄 감싸개가 1024px 이상 본문과 같은 1280 폭 가운데이고,
     // [더보기] 감싸개를 오른쪽 12px 띄워(md:mr-3) 단추 글자 끝이, 판을 단추 끝에서 12px 안쪽(md:right-3)에 맞춰 판 끝이 그 선에 온다
     hasAll(line(), 'flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl')

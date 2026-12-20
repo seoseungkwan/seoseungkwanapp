@@ -573,7 +573,7 @@ describe('AC-1212.2: 휴대폰 모양(768px 미만)', () => {
     draw()
     await openAdder(user, 0)
     for (const field of [...nameFields(), search()]) {
-      hasAll(field, 'h-11 w-full max-md:text-lead')
+      hasAll(field, 'max-md:h-11 w-full max-md:text-lead')
       expect(classOf(field).filter((name) => /max-w-/.test(name) && !/^md:/.test(name))).toEqual([])
     }
     hasAll(search().parentElement!, 'max-md:max-w-none')

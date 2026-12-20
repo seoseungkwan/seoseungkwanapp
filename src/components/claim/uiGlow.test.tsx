@@ -37,7 +37,7 @@ describe('청구 안 다른 화면', () => {
     expect(headings).toHaveLength(1)
     expect(headings[0].textContent).toBe(title)
     expect(headings[0].closest('[data-rise="0"]')).not.toBeNull()
-    expect([...headings[0].classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    expect([...headings[0].classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
   })
 })
 

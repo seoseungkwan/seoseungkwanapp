@@ -190,7 +190,7 @@ describe('AC-2755.4 FileList — 붙은 파일 칸(시안 .files·.fl)', () => {
     expect(classes(li)).toEqual(expect.arrayContaining(['flex', 'items-center', 'gap-2', 'min-h-13', 'px-5', 'py-2', 'border-b', 'border-line', 'last:border-b-0']))
     expect(classes(within(li).getByText(ZIP.name))).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'wrap-anywhere', 'font-medium', 'text-ink']))
     expect(classes(within(li).getByText('1.2MB'))).toEqual(expect.arrayContaining(['text-small', 'whitespace-nowrap', 'text-muted']))
-    expect(classes(within(li).getByRole('button'))).toEqual(expect.arrayContaining(['h-8', 'px-3', 'text-small']))
+    expect(classes(within(li).getByRole('button'))).toEqual(expect.arrayContaining(['h-7.5', 'px-2.5', 'text-small']))
     for (const el of [container.firstElementChild!, ...container.querySelectorAll('[class]')]) {
       expect(classes(el).filter((c) => c.startsWith('max-md:'))).toEqual([])
     }

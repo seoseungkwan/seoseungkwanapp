@@ -134,8 +134,8 @@ describe('대시보드 머리말 (AC-17112.1)', () => {
     const h1 = headline()
     expect(spoken(h1)).toBe('오늘 환자는 1,284명이에요.')
     expect(screen.getByRole('heading', { level: 1, name: '오늘 환자는 1,284명이에요.' })).toBe(h1)
-    hasAll(h1, 'text-display font-semibold text-ink')
-    expect(classesOf(h1)).not.toContain('text-display-m')
+    hasAll(h1, 'text-headline font-semibold text-ink')
+    expect(classesOf(h1)).not.toContain('text-headline-page')
     // eyebrow "대시보드"는 h1 위 줄(강조색)이다
     const eyebrow = within(headRoot()).getByText('대시보드', { selector: 'p' })
     hasAll(eyebrow, 'text-body font-semibold text-accent')

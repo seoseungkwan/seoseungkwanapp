@@ -9,7 +9,15 @@ const ROOT = process.cwd()
 const GLOBALS = join(ROOT, 'src/app/globals.css')
 
 // 새 움직임을 다는 표시(design.md §4) — 이 표시가 든 선택자는 모두 본다
-const NEW_MARKS = ['[data-rise', '[data-draw', '[data-reveal', '[data-drift', '[data-login-glow', '[data-leaving', '[data-tab-runner']
+const GLOW_MARKS = ['[data-rise', '[data-draw', '[data-reveal', '[data-drift', '[data-login-glow', '[data-leaving', '[data-tab-runner']
+// ui-mockb(design.md §2 움직임 표, ADR-094): 시안 B 움직임 40개를 트는 표시(과 창 열기). 모두 움직임을 켠 기기 블록 안에만 움직임이 있다
+const MOCKB_MARKS = [
+  '[role="dialog"]', '[data-fade', '[data-track', '[data-grow', '[data-pop', '[data-toast', '[data-slide', '[data-glint', '[data-lift', '[data-dissolve',
+  '[data-veil', '[data-ray', '[data-expand', '[data-mark', '[data-pulse', '[data-stretch', '[data-progress', '[data-roam', '[data-word-light', '[data-type',
+  '[data-depart', '[data-arrive', '[data-enter', '[data-sheen', '[data-breath', '[data-fill', '[data-trace', '[data-tip', '[data-slot', '[data-ring',
+  '[data-done', '[data-fold', '[data-flip', '[data-verify', '[data-checked',
+]
+const NEW_MARKS = [...GLOW_MARKS, ...MOCKB_MARKS]
 // 움직임 선언: animation · transition과 그 낱개(접두사 포함)
 const MOTION_PROP = /^(?:-webkit-)?(?:animation|transition)(?:-|$)/
 
@@ -63,7 +71,7 @@ describe('AC-17104.4: 움직임 줄이기 미디어를 켜면 새 선택자의 �
     expect(mediaMatches('(max-width: 767.98px)', 'reduce')).toBe(true)
   })
 
-  it('AC-17104.4: 움직임을 켠 기기에서는 일곱 표시(등장 · 선 긋기 · 머리말 · 입자 · 바탕 빛 · 나가기 · 탭 밑줄)가 모두 움직임 선언을 가진다', async () => {
+  it('AC-17104.4·AC-17201.1: 움직임을 켠 기기에서는 일곱 표시(등장 · 선 긋기 · 머리말 · 입자 · 바탕 빛 · 나가기 · 탭 밑줄)와 시안 B 표시가 모두 움직임 선언을 가진다', async () => {
     const motions = await motionsFor('no-preference')
     for (const mark of NEW_MARKS) expect(motions.filter((line) => line.includes(mark)).length, mark).toBeGreaterThan(0)
     expect(motions.some((line) => /\[data-rise\] \{ animation: ui-rise /.test(line))).toBe(true)

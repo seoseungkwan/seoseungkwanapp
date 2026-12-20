@@ -75,7 +75,7 @@ describe('AC-12508.1 처음 화면', () => {
     expect(svg?.innerHTML).toBe(icon.innerHTML)
     expect(svg?.getAttribute('aria-hidden')).toBe('true')
     expect([svg?.getAttribute('width'), svg?.getAttribute('height')]).toEqual(['14', '14'])
-    expect(h1.classList).toContain('text-display-m')
+    expect(h1.classList).toContain('text-headline-page')
     expect(h1.closest('[data-rise="0"]')?.querySelectorAll('p')).toHaveLength(1)
     expect([...label.classList]).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-accent']))
   })

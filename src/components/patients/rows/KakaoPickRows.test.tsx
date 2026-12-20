@@ -53,7 +53,7 @@ describe('KakaoPickRows', () => {
   it('AC-11317.2 까닭이 있는 줄은 문구 자리에 까닭 칩이 있고 골라지지 않으며 흐리다', () => {
     setup()
     for (const [name, why, chip] of [
-      ['김하늘', '예약 있음 · 예약 안내에 있어요', 'bg-canvas'],
+      ['김하늘', '예약 있음 · 예약 안내에 있어요', 'bg-tag'],
       ['최유나', '12월 12일 시험 · 환자에게 안 나감', 'bg-warning-soft'],
       ['정민호', '휴대폰이 아니에요', 'bg-negative-soft'],
     ] as const) {

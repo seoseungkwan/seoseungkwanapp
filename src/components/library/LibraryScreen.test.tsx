@@ -232,7 +232,7 @@ describe('AC-17117.1: 자료실 머리말', () => {
     show(true)
     await table()
     const h1 = screen.getByRole('heading', { level: 1, name: '자료실' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

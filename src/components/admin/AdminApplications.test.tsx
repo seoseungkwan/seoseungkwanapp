@@ -613,7 +613,7 @@ describe('AdminApplications: 폰(768px 미만)', () => {
   it('AC-007.7·AC-013.4·AC-17117.1: 화면 안 탭은 폰에서 높이 44px, 제목은 display-m', async () => {
     await renderLoaded()
     for (const t of within(tablist()).getAllByRole('tab')) hasAll(t, 'max-md:h-11')
-    hasAll(screen.getByRole('heading', { level: 1 }), 'text-display-m font-semibold text-ink')
+    hasAll(screen.getByRole('heading', { level: 1 }), 'text-headline-page font-semibold text-ink')
     hasNone(screen.getByRole('heading', { level: 1 }), 'max-md:text-title-sm')
   })
 
@@ -629,7 +629,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const { container } = render(<AdminApplications />)
     await screen.findByRole('tablist', { name: '신청 상태' })
     const h1 = screen.getByRole('heading', { level: 1 })
-    hasAll(h1, 'text-display-m font-semibold text-ink')
+    hasAll(h1, 'text-headline-page font-semibold text-ink')
     const intro = screen.getByText(INTRO)
     expect(intro.tagName).toBe('P')
     hasAll(intro, 'text-body text-ink-2')
@@ -793,7 +793,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const user = await renderLoaded()
     await user.click(within(rowOf('가나 정형외과의원')).getByRole('button', { name: '거절' }))
     const d = dialog()
-    hasAll(d, 'rounded-float shadow-float border border-line bg-surface w-full max-w-100 p-6')
+    hasAll(d, 'rounded-float shadow-float border border-line-strong bg-surface w-full max-w-100 p-6')
     expect(classesOf(d).filter((t) => /^(?:md|max-md|lg|max-lg):p[xytblr]?-/.test(t))).toEqual([])
     hasAll(d.parentElement as Element, ds.tone.scrim)
     const [cancel, confirm] = within(d).getAllByRole('button')
@@ -816,8 +816,8 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const withShadow = all.filter((el) => classesOf(el).some((t) => t.split(':').pop()?.startsWith('shadow') && !glow(t)))
     expect(withShadow).toEqual([dialog()])
     const isFocus = (t: string) => t.split(':').some((v) => v === 'focus-visible' || v === 'focus' || v === 'focus-within')
-    // ds 보조 단추의 올림 테두리(hover:border-accent-rim, ui-glow AC-17106.1)는 강조가 아니라 올림 반응이다
-    const isRim = (t: string) => /(?:^|:)hover:border-accent-rim$/.test(t)
+    // ds 보조 단추의 올림 테두리(hover:border-accent-rim, ui-glow AC-17106.1) · 올림 글자(hover:text-accent, 시안 B ui-mockb)는 강조가 아니라 올림 반응이다
+    const isRim = (t: string) => /(?:^|:)hover:(?:border-accent-rim|text-accent)$/.test(t)
     const withAccent = all.filter((el) => classesOf(el).some((t) => !isFocus(t) && !isRim(t) && /accent/.test(t)))
     const approves = within(table()).getAllByRole('button', { name: '승인' })
     expect(approves).toHaveLength(2)

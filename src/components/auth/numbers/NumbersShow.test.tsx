@@ -193,7 +193,7 @@ describe('AC-9803.1: 여섯 장의 글과 숫자(시안 그대로)', () => {
   it('AC-9803.1: 4장 — 41 % 물리치료 칩·비교 문장, 도넛 가운데 3,912 처방 건수, 범례 다섯 줄', () => {
     const four = slides(staticShow())[3]!
     textsIn(four, ['2026년 11월 · 처방 3,912건', '처방 비중', '41', '%', '물리치료가 가장 많고, 주사는 10월보다 3%p 늘었어요', '3,912', '처방 건수'])
-    const chip = within(four).getAllByText('물리치료').find((el) => tokens(el).includes('rounded-control'))!
+    const chip = within(four).getAllByText('물리치료').find((el) => tokens(el).includes('rounded-tag'))!
     hasAll(chip, ds.chip.accent)
     const rows = [...four.querySelectorAll('.ln-fade')].map((row) => [...row.children].map((c) => c.textContent))
     expect(rows).toEqual([

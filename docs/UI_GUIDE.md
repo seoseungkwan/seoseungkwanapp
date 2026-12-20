@@ -150,15 +150,19 @@
 | `small` | 13/20 | 400 | 표, 칸 이름(600), KPI 이름, 보조 글, 범례, 작은 단추, 한국 시각 |
 | `body` | 14/22 | 400 | 기본 본문, 단추, 탭, 입력(PC), 랜딩 메뉴 링크 |
 | `lead` | 16/24 | 400 | 히어로 안내 문장, 휴대폰 입력 글자 |
-| `subtitle` | 16/24 | 600 | 패널 제목, h3, 앱 띠 의원 이름, 빈 상태 제목 |
-| `title` | 20/28 | 600 | 앱 페이지 제목(대시보드·관리자·앱 안 없는 주소), 랜딩 기능 01 h3 |
-| `heading-m` | 24/32 | 600, -0.01em | 휴대폰 섹션 제목·인증 화면 h1, 작은 KPI 값 |
-| `heading` | 28/36 | 600, -0.01em | 랜딩 섹션 제목(h2), 인증 화면 h1 |
-| `metric` | 28/36 | 600, -0.01em, 고정폭 | KPI 값 |
-| `display-m` | 32/40 | 600, -0.02em | 휴대폰 히어로 제목, 개인정보 "0건" |
-| `display` | 48/56 | 600, -0.02em | 히어로 제목, 개인정보 "0건" |
+| `subtitle` | 16/24 | 600, -0.035em | 패널 제목, h3, 앱 띠 의원 이름, 빈 상태 제목 |
+| `title` | 20/28 | 600, -0.035em | 앱 페이지 제목(대시보드·관리자·앱 안 없는 주소), 랜딩 기능 01 h3 |
+| `card-title` | 19/24 | 600, -0.035em | 카드 제목(`ds.panelTitle`, 시안 B) |
+| `heading-m` | 24/32 | 600, -0.035em | 휴대폰 섹션 제목·인증 화면 h1, 작은 KPI 값 |
+| `heading` | 28/36 | 600, -0.035em | 랜딩 섹션 제목(h2), 인증 화면 h1 |
+| `metric` | clamp(34px, 2.65vw, 45px)/1.3 | 600, -0.035em, 고정폭 | 숫자 카드 숫자(`ds.metric.number`) |
+| `headline-page` | 32/40 | 600, -0.035em | 예약 · 내 일정 머리말(`PageHeadline size="page"`) |
+| `headline` | clamp(40px, 3.46vw, 62px)/1.23 | 600, -0.035em | 머리말(`PageHeadline size="hero"`, 대시보드 · 통계 · 청구 · 다른 탭) |
+| `login` | clamp(58px, 5.08vw, 87px)/1.16 | 600, -0.058em | 로그인 큰 제목 |
+| `display-m` | 32/40 | 600, -0.035em | 휴대폰 히어로 제목, 개인정보 "0건" |
+| `display` | 48/56 | 600, -0.035em | 히어로 제목, 개인정보 "0건" |
 
-- 자간 토큰: `--ls-heading`(-0.01em, heading·heading-m·metric), `--ls-display`(-0.02em, display·display-m)
+- 자간 토큰(시안 B, ADR-094): `--ls-body`(-0.018em, 앱 뿌리 `.app-ui`의 본문), `--ls-title`(-0.035em, h1~h3 · title · subtitle · card-title), `--ls-heading`(-0.035em, heading·heading-m·metric), `--ls-display`(-0.035em, display·display-m·headline·headline-page), `--ls-login`(-0.058em). 밝은 울타리(`[data-paper]` · 인쇄) 안에서는 이 명세 전 값(본문 · 제목 normal, heading -0.01em, display -0.02em, metric 28/36)이다
 - 큰 제목은 `text-wrap: balance`이고 줄바꿈 태그를 넣지 않는다
 
 ## 간격
@@ -166,7 +170,8 @@
   - Tailwind로는 `0`·`0.5`·`1`·`1.5`·`2`·`3`·`4`·`5`·`6`·`8`·`12`·`16`·`24`와 `px`(1px)다
   - 사용자 표 9단계(4·8·12·16·24·32·48·64·96)에 패널 안쪽 20, 칩·툴팁 안쪽 2·6을 더했다
   - 랜딩 CSS는 이 밖에 `scroll-margin-top`의 72·80과 `%`·`auto`·`var(--gutter*)`만 쓴다
-- 대괄호 임의 값(`gap-[10px]`)과 단계 밖 값(`p-2.5`)은 쓰지 않는다. 시안의 9·10·11·14px은 가까운 단계나 고정 높이로 바꿨다
+- 대괄호 임의 값(`gap-[10px]`)과 단계 밖 값은 쓰지 않는다. 시안의 9·10·11·14px은 가까운 단계나 고정 높이로 바꿨다
+  - 시안 B(ADR-094)는 시안 값 그대로 `0.75`·`1.25`·`1.75`·`2.5`·`2.75`·`3.25`·`3.5`·`3.75`·`4.25`·`5.25`·`5.5`·`5.75`(3·5·7·10·11·13·14·15·17·21·22·23px)와 숫자 카드 안쪽 `px-[clamp(14px,1.4vw,25px)]` 하나를 더한다(`ds`와 공용 조각이 쓴다)
 - 높이(단추 32·36·44px, 표 줄 44px 등)는 간격이 아니라 조작 요소 크기다
 - 자주 쓰는 자리: 앱 본문 좌우 24(휴대폰 16), 대시보드 덩어리 사이 48(휴대폰 32, 선 하나로 나눔), 패널 안쪽 좌우 20, 폼 칸 사이 20, 랜딩 섹션 위아래 48 → 64 → 96
 
@@ -175,6 +180,7 @@
   - `rounded-control`(`--r-control` 4px): 단추·입력·체크 상자·칩·패널·오류 카드·미리보기 상자
   - `rounded-float`(`--r-float` 8px): 떠 있는 층(계정 메뉴·확인 창)·툴팁·건너뛰기 링크
   - 그 밖은 `rounded-none`이다
+  - 어두운 화면 값(ADR-093 · ADR-094): `--r-control` 7px · `--r-card` 11px(`rounded-card`) · `--r-float` 14px. 시안 B가 더한 것: `rounded-tag`(5px, 꼬리표 · 나눔 단추 알약) · `rounded-input`(6px, 입력) · `rounded-seg`(8px, 나눔 단추 홈) · `rounded-tile`(10px, 숫자 카드 · 작은 탭) · `rounded-toast`(13px, 알림 띠). 밝은 울타리 안에서는 모두 4px(알림 띠 8px)
   - 모서리 안 넘침 자르기는 `overflow-clip`으로 한다. `overflow-hidden` 클래스는 쓰지 않는다: 시험 파일이 '없어야 할 클래스'로 그 글자를 쓰고(Tailwind는 시험 파일을 읽지 않는다) `src/app/theme.test.ts`가 그 클래스가 CSS에 만들어지지 않는 것을 본다. 화면 소스에 쓰면 그 클래스가 만들어져 시험이 깨진다(`overflow-clip`은 같은 자르기이고 스크롤 상자를 만들지 않는다)
 - 선: 1px `line`이 기본이고, 조작 요소 테두리는 1px `line-strong`이다
   - 굵은 선은 지금 탭 밑줄(2px `accent`) 하나다(앱 탭·관리자 화면 안 탭·미리보기 탭)
@@ -200,9 +206,13 @@
 ### 단추
 | 크기 | 높이 | 좌우 | 글자 |
 |------|------|------|------|
-| 기본(`primary`·`secondary`·`danger`) | 36px | 16px | body 500 |
-| 작은(`…Small`) | 32px | 12px | small 500 |
+| 기본(`primary`·`secondary`·`danger`) | 36px | 14px | small 600 |
+| 작은(`…Small`·`compact`) | 30px | 10px | small 600 |
 | 큰(`…Large`) | 44px | 20px | body 600 |
+| 그림 단추(`ds.iconButton`) | 33×33 | — | 투명 → 올림 `hover` 바탕 · 강조 글자 |
+| 글 링크(`ds.link`) | — | 3px(위아래 5px) | small 600 강조 → 올림 밑줄(4px 띄움) |
+
+- 시안 B 값(ADR-094). 아래 '종류' 표의 `raised`/`surface` 바탕은 이제 `field`, 올림 `canvas`·`raised`는 `hover`이고 보조 · 위험 · 글자만 단추는 올리면 강조 글자, 주 단추는 1px 위로 뜬다. 누름은 96.8%(`active:scale-[.968]`), 빛줄기는 화면이 다는 `data-sheen`
 
 - 휴대폰(768px 미만)에서는 모든 단추가 44px다(`max-md:h-11`)
 
@@ -222,10 +232,11 @@
 - 막힘: 40% 흐림 + `not-allowed` 커서. 대시보드에는 아직 없는 기능의 막힌 단추가 없다 — 기능 목차 칸과 탭은 모두 링크이고, 화면이 없는 기능은 그 주소의 준비 중 화면으로 간다. 대시보드에서 막히는 것은 연결 뒤 오늘 자료가 없을 때의 [복사] 하나다(`aria-disabled` + 툴팁 "문장이 생기면 복사할 수 있어요"). 탭 줄에는 막힌 탭·툴팁이 없다
 - 기다림(누른 뒤 답을 기다리는 동안): `aria-busy="true"` → 60% 흐림 + `progress` 커서(`aria-busy:opacity-60 aria-busy:cursor-progress`). `disabled`를 쓰지 않아 막힘(40%)과 겹치지 않고, 누름 처리 함수가 기다리는 동안 다시 누름을 무시한다. 글자도 바꾼다("구글로 넘어가는 중…"·"보내는 중…"·"확인 중…")
 - 쓰는 곳 예: 관리자 [승인] 강조 테두리 작은 · [거절]·[되돌리기] 보조 작은 / 승인 대기 위 줄 [로그아웃] 글자만 작은 / [가입 신청]·[상태 다시 확인] 주 큰 / 오류 화면 [다시 시도] 주 · [대시보드로] 보조 · [로그아웃] 글자만 기본 / 확인 창 [취소] 보조 · [거절] 위험
-- 반응은 `ds` 안에 있다: `ds.button`의 모든 키와 `ds.textButton`이 `transition`(150ms)을 갖고, 단추 키는 막히지도 기다리지도 않을 때만 누름 아래 1px(`not-disabled:not-aria-disabled:not-aria-busy:active:translate-y-px`)이다. 화면 파일이 따로 붙이지 않는다(tab-frame 화면 파일이 붙여 둔 같은 클래스는 같은 값이라 그대로 둬도 된다). '움직임 › 짧은 반응 허용'을 따른다
+- 반응은 `ds` 안에 있다: `ds.button`의 모든 키와 `ds.textButton`이 `transition`(150ms)을 갖고, 단추 키는 막히지도 기다리지도 않을 때만 누름 96.8%(`not-disabled:not-aria-disabled:not-aria-busy:active:scale-[.968]`, 시안 B · ADR-094 — 그 전에는 아래 1px)이다. 화면 파일이 따로 붙이지 않는다(tab-frame 화면 파일이 붙여 둔 같은 클래스는 같은 값이라 그대로 둬도 된다). '움직임 › 짧은 반응 허용'을 따른다
 
 ### 칩
 - 모두 20px(`h-5`), 좌우 6px, caption 500, `rounded-control`, 1px 테두리, 아이콘(12px)과 글자 사이 4px
+- 시안 B(ADR-094): 테두리 없음 · 위아래 4px · 좌우 8px · `rounded-tag`. `neutral`은 `tag` 바탕 · `ink-2` 글자, `accent`는 `accent` 글자(아래 표의 바탕 · 글자색 줄은 그 밖 그대로)
 
 | 종류 | 바탕 / 테두리 / 글자 | 쓰는 곳 |
 |------|------|------|
@@ -241,25 +252,26 @@
 - 관리자 화면 안 탭의 개수는 칩이 아니라 글자(muted 500)다
 
 ### 입력
-- `ds.input`: 44px(모든 폭), 좌우 12px, `surface`, 1px `line-strong`, body(휴대폰 16px `text-lead`, 아이폰 확대 방지), `rounded-control`
-  - 올림: 테두리 `muted`. 초점: 테두리 `accent` + 1px `accent` 고리. 오류(`aria-invalid`): 테두리 `negative`
+- `ds.input`(시안 B, ADR-094): 최소 35px(휴대폰 44px), 위아래 7px · 좌우 10px, `field`, 1px `line-strong`, body(휴대폰 16px `text-lead`, 아이폰 확대 방지), `rounded-input`
+  - 올림: 테두리 `muted`. 초점: 2px `accent` 테두리(outline) 3px 띄움. 오류(`aria-invalid`): 테두리 `negative`
 - `ds.readonly`(읽기 전용 칸): 44px 이상, `canvas`, 1px `line`, `ink-2`. 안쪽에 초점이 오면 `accent` 테두리 + 1px 고리
 - `ds.label`: 칸 이름 small 600 ink. 옆 `ds.labelHint` "필수"·"선택" caption 400 muted
 - `ds.help`: 도움말 caption muted. `ds.fieldError`: 칸 아래 오류 문구 caption 500 negative
 - `ds.checkbox`: 16px, `rounded-control`, 1px `line-strong` → 체크하면 `accent` 바탕 + 흰 체크
 
 ### 표
-- 머리 칸: 40px, small 500 muted, 아래 1px line
+- 머리 칸: 40px, `field` 바탕, small 500 `ink-2`, 아래 1px line(시안 B)
 - 몸 칸: 44px, small ink, 아래 1px line. 마지막 줄 아래에는 선이 없다
-- 칸 좌우 12px, 첫 칸 왼쪽·끝 칸 오른쪽 20px(패널 안쪽과 맞춤). 숫자 칸은 오른쪽 정렬·고정폭
-- 줄무늬·모서리·바깥 테두리가 없다. 줄 올림은 `canvas`
+- 칸 좌우 14px, 첫 칸 왼쪽·끝 칸 오른쪽 24px(카드 안쪽과 맞춤). 숫자 칸은 오른쪽 정렬·고정폭
+- 줄무늬·모서리·바깥 테두리가 없다. 줄 올림은 `hover`
 - 빈 탭은 머리를 두고 칸 전체를 잇는 한 줄에 안내 문구를 둔다(지금 그대로)
 
 ### 패널·떠 있는 층
-- `ds.panel`: `surface`, 1px line, `rounded-control`, 그림자 없음
-  - `ds.panelHead`: 좌우 20px, 위 16px(휴대폰 16·12). 제목 `ds.panelTitle` subtitle 600 ink, 보조 글 small muted
-  - `ds.panelBody`: 좌우 20px, 위 16px, 아래 20px(휴대폰 16·8·16)
-- `ds.layer`(떠 있는 층: 계정 메뉴·확인 창): `surface`, 1px line, `rounded-float`, `shadow-float`
+- `ds.panel`: `surface`, 1px line, `rounded-card`, 그림자 없음
+  - `ds.panelHead`(시안 B): 최소 30px, 좌우 24px, 위 22px(휴대폰 16·12). 제목 `ds.panelTitle` card-title(19px) 600 ink, 보조 글 small muted
+  - `ds.panelBody`(시안 B): 좌우 24px, 위 17px, 아래 22px(휴대폰 16·8·16)
+- `ds.layer`(떠 있는 층: 계정 메뉴·확인 창): `surface`, 1px `line-strong`, `rounded-float`(14px), `shadow-float`. 안쪽 여백은 놓는 자리가 준다
+- 시안 B가 더한 모양(ADR-094): 숫자 카드 `ds.metric`(+ 공용 `MetricCard`), 테두리 뜻 `ds.edge.positive`·`negative`·`attention`, 목록 줄 `ds.listLine`, 생각 상자 `ds.insight`, 나눔 단추 `ds.seg`(= `ds.segment`의 알약 모양), 작은 탭 `ds.tabs.pill`, 알림 띠 공용 `Toast`, 가림막 `ds.tone.scrim`은 `canvas` 60% + 흐림 `data-scrim`
 - 대시보드(1안 오늘 브리핑)는 패널 상자 없이 흰 바탕 위에서 선으로 나눈다(아래 '대시보드'). 패널 묶음(`panel`·`panelHead`·`panelTitle`·`panelBody`·`count`)과 표의 `tdNum`·`check`, `button.primarySmall`은 대시보드에서 쓰지 않는다. 준비 중 화면도 바깥 상자가 없다(아래 '빈 상태'). `ds.panel` 틀은 앱 안 없는 주소 화면이 쓴다(아래 '오류 카드·확인 창')
   - 비트 PC 연결 화면(`/claim/setup`의 준비 순서·이 PC·이렇게 지켜요)이 패널 묶음과 `button.primarySmall`을 쓴다(`specs/precheck` REQ-034)
 - 카드 모양은 없다. 인증 화면·랜딩 목록은 상자 없이 선과 여백으로 나눈다
@@ -566,6 +578,7 @@
 - 제목과 랜딩 약속 문구에 줄바꿈 태그를 넣지 않는다
 
 ## 움직임
+- ADR-094(`specs/ui-mockb`): 시안 B 움직임 40개(`ui-fade` · `ui-grow` · `ui-pop` · `ui-slide` · `ui-glint` · `ui-lift` · `ui-cross` · `ui-pulse` · `ui-stretch` · `ui-gather` · `ui-progress` · `ui-trail` · `ui-roam` · `ui-word-light` · `ui-type` · `ui-caret` · `ui-depart` · `ui-arrive` · `ui-drop` · `ui-nav-in` · `ui-tab-in` · `ui-run-in` · `ui-expand` · `ui-dissolve` · `ui-mark-in` · `ui-sheen` · `ui-breath` · `ui-fill` · `ui-trace` · `ui-tip` · `ui-slot` · `ui-ring-fill` · `ui-fold` · `ui-flip` · `ui-verify` · `ui-checked` · `ui-ring-wave` · `ui-bloom` · `ui-halo` · `ui-toast`)가 더해져 `@keyframes`는 52개다. 트는 표시 · CSS 변수는 `specs/ui-mockb/design.md` §2 표 그대로이고, 모두 아래와 같이 `prefers-reduced-motion: no-preference` 블록 안에만 있다. 아래 ADR-093 줄 · 옛 줄은 이 이름들에서 ADR-094가 이긴다
 - ADR-093(`specs/ui-glow`): 정한 움직임 이름은 `ui-rise`(등장, `data-rise`) · `ui-draw`(선 긋기, `data-draw`) · `ui-reveal`(로그인 머리말) · `ui-drift`(로그인 입자) · `ui-breathe`(로그인 바탕 빛) · `ui-leave`(로그인 나가기) 여섯과 탭 밑줄 `[data-tab-runner]`의 미끄러짐 전환이다. 모두 `globals.css`의 `@media (prefers-reduced-motion: no-preference)` 블록 안에만 있고 `!important`가 없다. 움직임 줄이기 기기에서는 하나도 시작하지 않는다(전역 끄기 규칙도 그대로)
 - 아래 옛 줄(장식 움직임 · 숫자 순환 없음, 정한 이름 밖 keyframes 없음)은 지우지 않는다. 위 정한 이름과 머리말 숫자 한 번 세기(`CountUp`)에서만 ADR-093이 이긴다
 - 장식으로 움직이는 것이 없다. 히어로 숫자 순환·장식 애니메이션·`animate-*`가 없고, `@keyframes`는 아래 '비트 읽는 표시' 둘과 통계 화면 셋(`st-donut`·`st-rise`·`st-in`, 아래 '통계 화면(first90)')·로그인 숫자 슬라이드쇼 하나(`ln-pulse`) 밖에 없다
@@ -576,7 +589,7 @@
   - 앱·인증 화면: 단추·글자 단추·탭·[전체 메뉴]·기간 단추·목차 칸·계정 단추·메뉴 항목. 단추 반응은 `ds` 안에 있다(위 '단추')
   - 랜딩: `.btn`(바탕·테두리·글자 색·투명도·누름 1px)과 메뉴 링크·로고 링크(글자 색·투명도)만, 모두 150ms(위 '랜딩 짜임'의 허용 목록)
 - 바뀌어도 되는 것: 색(`color`·`background-color`·`border-color`·`text-decoration-color`), 투명도(`opacity`), 작은 옮김(`translate`·`rotate`)
-  - 옮김 크기: 누름 아래로 1px(`active:translate-y-px`), 단추 안 화살표 오른쪽 2px(`group-hover:translate-x-0.5`), 접는 칸 꺾쇠 180°, 떠 있는 층이 나타날 때 위 4px(툴팁 아래 2px)에서 제자리
+  - 옮김 크기: 누름 아래로 1px(`active:translate-y-px`, 시안 B `ds` 단추는 96.8% 줄임 `active:scale-[.968]`과 주 단추 올림 1px 위로 — ADR-094), 단추 안 화살표 오른쪽 2px(`group-hover:translate-x-0.5`), 접는 칸 꺾쇠 180°, 떠 있는 층이 나타날 때 위 4px(툴팁 아래 2px)에서 제자리
   - 바뀌면 안 되는 것: 크기·높이·폭·여백·글자 크기·그림자 크기. 내용이 펼쳐질 때 높이를 움직이지 않는다
 - 시간: 150ms(Tailwind `transition` 기본값 `--default-transition-duration`, 곡선 기본값). 휴대폰 아래 단추가 올라올 때만 200ms(`duration-200`). 120~200ms 밖은 쓰지 않는다(아래 불러오기 줄과 비트 읽는 표시만 예외)
 - 클래스: `transition`(기본 속성 목록)과 `duration-200`, 나타남은 `starting:` 변형. `transition-all`·`delay-*`·`ease-*` 임의 곡선·`animate-*`는 쓰지 않는다(비트 읽는 표시도 `animate-*`를 쓰지 않는다)

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { isValidElement, type CSSProperties, type ReactNode } from 'react'
 
 type PageHeadlineProps = {
   eyebrow?: ReactNode
@@ -8,21 +8,37 @@ type PageHeadlineProps = {
   className?: string
 }
 
+// 글자만 모은다(아이콘 같은 빈 요소는 0자). 작은 윗글 타자 단계 수(--chars)를 셈한다
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children)
+  return ''
+}
+
+// 페이지 머리말 (ui-glow AC-17108 · ui-mockb AC-17201.8, 시안 .headline · .eyebrow): 작은 윗글(한 글자씩 쳐짐, data-type + --chars = 글자 수 + 2, 적어도 4) ·
+// 큰 제목(hero = --text-headline, page = --text-headline-page) · 오른쪽 칸(세로로 쌓아 오른쪽 끝). 아래 여백 23px(놓는 자리가 mb-*를 주면 그것)
 export function PageHeadline({ eyebrow, children, size = 'page', aside, className = '' }: PageHeadlineProps) {
   const label = typeof eyebrow === 'string' && eyebrow === children ? null : eyebrow
-  const headingSize = size === 'hero' ? 'text-display' : 'text-display-m'
+  const headingSize = size === 'hero' ? 'text-headline' : 'text-headline-page'
+  const margin = /(?:^|\s)(?:mb|my|m)-/.test(className) ? '' : 'mb-5.75'
+  const chars = { '--chars': Math.max(4, [...textOf(label)].length + 2) } as CSSProperties
 
   return (
-    <div data-rise="0" className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${className}`}>
+    <div data-rise="0" className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${margin} ${className}`}>
       <div className="min-w-0">
         {label ? (
-          <p className="mb-2 flex items-center gap-3 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:shrink-0 before:bg-current">
+          <p
+            data-type=""
+            style={chars}
+            className="relative mb-2 flex w-fit items-center gap-3 whitespace-nowrap pr-1.5 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:shrink-0 before:bg-current"
+          >
             {label}
           </p>
         ) : null}
         <h1 className={`${headingSize} font-semibold text-ink`}>{children}</h1>
       </div>
-      {aside ? <div className="flex min-w-0 flex-wrap items-center gap-3">{aside}</div> : null}
+      {aside ? <div className="flex min-w-0 flex-col items-end gap-2">{aside}</div> : null}
     </div>
   )
 }

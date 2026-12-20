@@ -213,6 +213,34 @@ const DS_KEYS = [
   'tone.on',
   'tone.badge',
   'tone.mark',
+  // ui-mockb(design.md §3, ADR-094): 시안 B가 더한 모양
+  'button.compact',
+  'iconButton',
+  'link',
+  'seg.track',
+  'seg.item',
+  'seg.on',
+  'seg.off',
+  'tabs.pill.row',
+  'tabs.pill.item',
+  'tabs.pill.on',
+  'tabs.pill.count',
+  'edge.positive',
+  'edge.negative',
+  'edge.attention',
+  'metric.card',
+  'metric.plain',
+  'metric.featured',
+  'metric.label',
+  'metric.number',
+  'metric.numberPlain',
+  'metric.numberFeatured',
+  'metric.unit',
+  'metric.sub',
+  'listLine.row',
+  'listLine.name',
+  'listLine.value',
+  'insight',
 ] as const
 
 // ds의 끝 값 하나(없으면 빈 글자)
@@ -273,32 +301,35 @@ describe('AC-204.1·AC-204.2·AC-204.3·AC-204.4·AC-204.5: ds 키는 design.md 
 
 // ── dashboard-ux AC-2703.2·AC-2703.3 (design.md §8 'ds: segment'): 기간 단추 묶음 하나를 대시보드 추이 빠른 단추·통계 기간 고르기가 같이 쓴다
 describe('AC-2703.2·AC-2703.3: ds.segment — 기간 단추 묶음(group·button·on·off)', () => {
-  it('AC-2703.2·AC-2703.3·AC-17106.3: 값은 통계 기간 고르기 단추의 지금 모양 그대로(올림 바탕만 bg-raised)이고, 휴대폰 칸 수(max-md:grid-cols-N)는 단추 수에 맞춰 놓는 자리가 준다', () => {
+  // ui-mockb(design.md §3 ds.seg, ADR-094): 시안 B 나눔 단추 — 홈(well · 1px line · 모서리 8px · 안 3px · 사이 2px) 안 알약(28px · 모서리 5px · 13px)
+  it('AC-2703.2·AC-2703.3·AC-17106.3·AC-17201.4: 값은 시안 B 나눔 단추 모양(홈 well · 알약, 눌린 것 accent-soft · 강조 600, 안 눌린 것 muted → 올림 hover)이고, 휴대폰 칸 수(max-md:grid-cols-N)는 단추 수에 맞춰 놓는 자리가 준다', () => {
     expect(ds.segment).toEqual({
-      group: 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full',
+      group: 'inline-flex shrink-0 gap-0.5 rounded-seg border border-line bg-well p-0.75 max-md:grid max-md:w-full',
       button:
-        'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
-      on: 'bg-accent-soft font-semibold text-accent-strong',
-      off: 'font-medium text-ink-2 transition hover:bg-raised',
+        'h-7 cursor-pointer rounded-tag px-3.25 text-small focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
+      on: 'bg-accent-soft font-semibold text-accent',
+      off: 'font-medium text-muted transition hover:bg-hover',
     })
     expect(tokens(dsAt('segment.group')).filter((t) => /grid-cols-/.test(t))).toEqual([])
   })
 })
 
 describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
+  // ui-mockb(design.md §3, ADR-094): 시안 B 단추 — 기본 36px · 좌우 14px · 13px 600, 작은 · compact 30px · 좌우 10px, 글자만 작은 30px · 좌우 8px. 큰 단추는 그대로
   const SIZE: Record<string, { h: string; px: string; text: string; weight: string }> = {
-    'button.primary': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' },
-    'button.secondary': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' },
-    'button.danger': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' },
-    'button.primarySmall': { h: 'h-8', px: 'px-3', text: 'text-small', weight: 'font-medium' },
-    'button.secondarySmall': { h: 'h-8', px: 'px-3', text: 'text-small', weight: 'font-medium' },
-    'button.accentOutlineSmall': { h: 'h-8', px: 'px-3', text: 'text-small', weight: 'font-semibold' },
-    'button.ghost': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' }, // ui-90 AC-406.2 글자만 기본
-    'button.ghostSmall': { h: 'h-8', px: 'px-2', text: 'text-small', weight: 'font-medium' },
+    'button.primary': { h: 'h-9', px: 'px-3.5', text: 'text-small', weight: 'font-semibold' },
+    'button.secondary': { h: 'h-9', px: 'px-3.5', text: 'text-small', weight: 'font-semibold' },
+    'button.danger': { h: 'h-9', px: 'px-3.5', text: 'text-small', weight: 'font-semibold' },
+    'button.primarySmall': { h: 'h-7.5', px: 'px-2.5', text: 'text-small', weight: 'font-semibold' },
+    'button.secondarySmall': { h: 'h-7.5', px: 'px-2.5', text: 'text-small', weight: 'font-semibold' },
+    'button.accentOutlineSmall': { h: 'h-7.5', px: 'px-2.5', text: 'text-small', weight: 'font-semibold' },
+    'button.compact': { h: 'h-7.5', px: 'px-2.5', text: 'text-small', weight: 'font-semibold' }, // ui-mockb 작은 보조 단추
+    'button.ghost': { h: 'h-9', px: 'px-3.5', text: 'text-small', weight: 'font-semibold' }, // ui-90 AC-406.2 글자만 기본
+    'button.ghostSmall': { h: 'h-7.5', px: 'px-2', text: 'text-small', weight: 'font-semibold' },
     'button.primaryLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' },
     'button.googleLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' },
     'button.secondaryLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' }, // dashboard-ux AC-2707.5
-    'button.dangerSolid': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' }, // ui-glow AC-17106.1: primary 크기
+    'button.dangerSolid': { h: 'h-9', px: 'px-3.5', text: 'text-small', weight: 'font-semibold' }, // ui-glow AC-17106.1: primary 크기
   }
 
   it('AC-204.1: 크기 표는 단추 키 전부를 덮는다', () => {
@@ -306,7 +337,7 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
   })
 
   it.each(Object.entries(SIZE))(
-    'AC-204.1·AC-406.2: %s는 높이·좌우 여백·글자·굵기가 표대로이고 같은 속성 클래스가 겹치지 않는다(기본 36·16·body 500 / Small 32·12·small / Large 44·20·body 600 / 강조 테두리 600 / 글자만 작은 좌우 8 / 글자만 기본 36·16)',
+    'AC-204.1·AC-406.2·AC-17201.4: %s는 높이·좌우 여백·글자·굵기가 표대로이고 같은 속성 클래스가 겹치지 않는다(시안 B: 기본 36·14·small 600 / Small · compact 30·10·small 600 / Large 44·20·body 600 / 글자만 작은 30·8 / 글자만 기본 36·14)',
     (key, want) => {
       const value = dsAt(key)
       expect(has(value, want.h, want.px, want.text, want.weight), key).toBe(true)
@@ -340,46 +371,51 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
     expect(darkBreaks(value)).toEqual([])
   })
 
-  // ui-glow AC-17106.1: 보조 · 위험 · 구글 · 보조 큰 단추의 바탕은 surface → raised, 올림은 canvas 바탕 → accent-rim 테두리로 바뀌었다
-  it('AC-204.1·AC-17106.1: 보조 단추(secondary·secondarySmall·secondaryLarge)는 raised·1px line-strong·ink → 올림 accent-rim 테두리', () => {
-    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge']) {
+  // ui-glow AC-17106.1: 보조 · 위험 · 구글 · 보조 큰 단추의 바탕은 surface → raised, 올림은 canvas 바탕 → accent-rim 테두리로 바뀌었다.
+  // ui-mockb(design.md §3, ADR-094): 바탕은 시안 B field, 올림은 hover 바탕 + accent-rim 테두리 + 강조 글자
+  it('AC-204.1·AC-17106.1·AC-17201.4: 보조 단추(secondary·secondarySmall·secondaryLarge · compact)는 field·1px line-strong·ink → 올림 accent-rim 테두리 · hover 바탕 · 강조 글자', () => {
+    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge', 'button.compact']) {
       const value = dsAt(key)
-      expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-ink'), key).toBe(true)
+      expect(has(value, 'border', 'border-line-strong', 'bg-field', 'text-ink'), key).toBe(true)
       expect(withVariant(value, 'hover', 'border-accent-rim'), key).toBe(true)
+      expect(withVariant(value, 'hover', 'bg-hover'), key).toBe(true)
+      expect(withVariant(value, 'hover', 'text-accent'), key).toBe(true)
       expect(has(value, 'bg-surface'), key).toBe(false)
     }
   })
 
-  it('AC-204.1·AC-17106.1: 강조 테두리(accentOutlineSmall)는 raised·1px accent·accent 글자 600 → 올림 accent-soft', () => {
+  it('AC-204.1·AC-17106.1·AC-17201.4: 강조 테두리(accentOutlineSmall)는 field·1px accent·accent 글자 600 → 올림 accent-soft', () => {
     const value = dsAt('button.accentOutlineSmall')
-    expect(has(value, 'border', 'border-accent', 'bg-raised', 'text-accent', 'font-semibold')).toBe(true)
+    expect(has(value, 'border', 'border-accent', 'bg-field', 'text-accent', 'font-semibold')).toBe(true)
     expect(withVariant(value, 'hover', 'bg-accent-soft')).toBe(true)
   })
 
-  it('AC-204.1·AC-17106.1: 글자만(ghostSmall)은 투명 테두리·ink-2·좌우 8px·바탕 없음 → 올림 raised', () => {
+  it('AC-204.1·AC-17106.1·AC-17201.4: 글자만(ghostSmall)은 투명 테두리·ink-2·좌우 8px·바탕 없음 → 올림 hover 바탕 · 강조 글자', () => {
     const value = dsAt('button.ghostSmall')
     expect(has(value, 'border', 'border-transparent', 'text-ink-2', 'px-2')).toBe(true)
     expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual([])
-    expect(withVariant(value, 'hover', 'bg-raised')).toBe(true)
+    expect(withVariant(value, 'hover', 'bg-hover')).toBe(true)
+    expect(withVariant(value, 'hover', 'text-accent')).toBe(true)
   })
 
-  it('AC-406.2·AC-17106.1: 글자만 기본(ghost)은 ghostSmall과 같은 색 — 투명 테두리·ink-2·바탕 없음 → 올림 raised, 기본 크기(36px·좌우 16px·body 500)', () => {
+  it('AC-406.2·AC-17106.1·AC-17201.4: 글자만 기본(ghost)은 ghostSmall과 같은 색 — 투명 테두리·ink-2·바탕 없음 → 올림 hover, 기본 크기(36px·좌우 14px·small 600)', () => {
     const value = dsAt('button.ghost')
-    expect(has(value, 'border', 'border-transparent', 'text-ink-2', 'h-9', 'px-4', 'text-body', 'font-medium', 'max-md:h-11')).toBe(true)
+    expect(has(value, 'border', 'border-transparent', 'text-ink-2', 'h-9', 'px-3.5', 'text-small', 'font-semibold', 'max-md:h-11')).toBe(true)
     expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual([])
-    expect(withVariant(value, 'hover', 'bg-raised')).toBe(true)
+    expect(withVariant(value, 'hover', 'bg-hover')).toBe(true)
   })
 
-  it('AC-204.1·AC-17106.1: 위험(danger)은 보조 모양 + negative 글자', () => {
+  it('AC-204.1·AC-17106.1·AC-17201.4: 위험(danger)은 보조 모양 + negative 글자', () => {
     const value = dsAt('button.danger')
-    expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-negative')).toBe(true)
+    expect(has(value, 'border', 'border-line-strong', 'bg-field', 'text-negative')).toBe(true)
     expect(has(value, 'text-ink')).toBe(false)
     expect(withVariant(value, 'hover', 'border-accent-rim')).toBe(true)
+    expect(withVariant(value, 'hover', 'bg-hover')).toBe(true)
   })
 
-  it('AC-204.1·AC-17106.1: 구글(googleLarge)은 보조 모양 + 44px·가운데 정렬·사이 8px·600', () => {
+  it('AC-204.1·AC-17106.1·AC-17201.4: 구글(googleLarge)은 보조 모양 + 44px·가운데 정렬·사이 8px·600', () => {
     const value = dsAt('button.googleLarge')
-    expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-ink', 'h-11', 'justify-center', 'gap-2', 'font-semibold')).toBe(true)
+    expect(has(value, 'border', 'border-line-strong', 'bg-field', 'text-ink', 'h-11', 'justify-center', 'gap-2', 'font-semibold')).toBe(true)
     expect(withVariant(value, 'hover', 'border-accent-rim')).toBe(true)
   })
 
@@ -399,7 +435,7 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
   it('AC-204.1·AC-17106.2: 초점 고리 ds.focusRing은 2px accent, 2px 띄움 + 초점 빛(focus-visible:shadow-glow) — 단추·글자 단추·체크 상자가 같이 쓴다', () => {
     expect(tokens(dsAt('focusRing')).sort()).toEqual(['focus-visible:outline-2', 'focus-visible:outline-accent', 'focus-visible:outline-offset-2', 'focus-visible:shadow-glow'])
     expect(dsAt('focusRing')).toBe('focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:shadow-glow')
-    for (const key of [...DS_BUTTONS, 'textButton', 'checkbox']) {
+    for (const key of [...DS_BUTTONS, 'textButton', 'checkbox', 'iconButton', 'link']) {
       expect(has(dsAt(key), ...tokens(dsAt('focusRing'))), key).toBe(true)
     }
   })
@@ -439,11 +475,12 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
 
 // ── AC-406.1·AC-406.2 (ui-90 REQ-406, design.md '`ds` 반응 · 기다림 · 대비', UI_GUIDE '단추'): 짧은 반응과 기다림 모양이 ds 안에 있다.
 // 화면 파일이 따로 붙이지 않아도 모든 단추가 같은 반응을 갖는다. 규칙(AC-204.6·AC-313.2)은 위 it.each(DS_KEYS)가 그대로 본다
-const PRESS_DOWN = 'not-disabled:not-aria-disabled:not-aria-busy:active:translate-y-px'
+// ui-mockb(design.md §3, ADR-094): 누름은 시안 B 96.8% 줄임(scale(.968)). 옛 아래 1px(active:translate-y-px)을 갈음한다
+const PRESS_DOWN = 'not-disabled:not-aria-disabled:not-aria-busy:active:scale-[.968]'
 const BUSY = ['aria-busy:cursor-progress', 'aria-busy:opacity-60']
 
-describe('AC-406.1·AC-406.2: ds 단추 — 짧은 반응(transition·누름 1px)과 기다림(aria-busy 60%·progress 커서)', () => {
-  it.each(DS_BUTTONS)('AC-406.1: %s는 transition(150ms 기본)과 막히지도 기다리지도 않을 때만 누름 아래 1px이다', (key) => {
+describe('AC-406.1·AC-406.2: ds 단추 — 짧은 반응(transition·누름 96.8%)과 기다림(aria-busy 60%·progress 커서)', () => {
+  it.each(DS_BUTTONS)('AC-406.1·AC-17201.4: %s는 transition(150ms 기본)과 막히지도 기다리지도 않을 때만 누름 96.8%(시안 B)이다', (key) => {
     const value = dsAt(key)
     expect(has(value, 'transition', PRESS_DOWN), key).toBe(true)
     // 누름 옮김은 이 한 클래스뿐이다(막힘·기다림 조건 없는 active:가 없다)
@@ -478,10 +515,11 @@ describe('AC-204.1·AC-204.3: 휴대폰(768px 미만) 누름 영역 44px', () =>
     expect(has(value, 'max-md:h-11') || has(value, 'max-md:min-h-11')).toBe(true)
   })
 
-  it('AC-204.3: 입력란은 모든 폭에서 44px(h-11, 폭마다 다른 높이 없음), 읽기 전용 칸은 44px 이상(min-h-11)', () => {
+  // ui-mockb(design.md §1 '입력 높이', ADR-094): PC는 시안 B 최소 35px, 휴대폰은 그대로 44px
+  it('AC-204.3·AC-17201.4: 입력란은 PC에서 최소 35px(min-h-[35px], 시안 B)이고 휴대폰에서 44px(max-md:h-11), 읽기 전용 칸은 44px 이상(min-h-11)', () => {
     const input = dsAt('input')
-    expect(baseTokens(input).filter((t) => /^(?:min-)?h-/.test(t))).toEqual(['h-11'])
-    expect(tokens(input).filter((t) => parseClass(t).variants.length > 0 && /^(?:min-)?h-/.test(parseClass(t).utility))).toEqual([])
+    expect(baseTokens(input).filter((t) => /^(?:min-)?h-/.test(t))).toEqual(['min-h-[35px]'])
+    expect(tokens(input).filter((t) => parseClass(t).variants.length > 0 && /^(?:min-)?h-/.test(parseClass(t).utility))).toEqual(['max-md:h-11'])
     expect(has(dsAt('readonly'), 'min-h-11')).toBe(true)
   })
 
@@ -491,39 +529,42 @@ describe('AC-204.1·AC-204.3: 휴대폰(768px 미만) 누름 영역 44px', () =>
   })
 })
 
-describe('AC-204.2: ds.chip — 20px·좌우 6px·caption 500·4px·1px 테두리·사이 4px', () => {
-  it.each(DS_CHIPS)('AC-204.2: %s는 h-5·px-1.5·text-caption·font-medium·rounded-control·border·gap-1', (key) => {
+// ui-mockb(design.md §3 ds.chip, ADR-094): 시안 B 꼬리표 — 테두리 없음 · 12px 500 · 위아래 4px · 좌우 8px · 모서리 5px(rounded-tag)
+describe('AC-204.2·AC-17201.4: ds.chip — 시안 B 꼬리표(테두리 없음·caption 500·4px 8px·rounded-tag·사이 4px)', () => {
+  it.each(DS_CHIPS)('AC-204.2·AC-17201.4: %s는 px-2·py-1·text-caption·font-medium·rounded-tag·gap-1이고 테두리가 없다', (key) => {
     const value = dsAt(key)
-    expect(has(value, 'inline-flex', 'items-center', 'whitespace-nowrap', 'h-5', 'px-1.5', 'text-caption', 'font-medium', 'rounded-control', 'border', 'gap-1'), key).toBe(true)
+    expect(has(value, 'inline-flex', 'items-center', 'whitespace-nowrap', 'px-2', 'py-1', 'text-caption', 'font-medium', 'rounded-tag', 'gap-1'), key).toBe(true)
+    expect(tokens(value).filter((t) => /^border(?:-|$)/.test(parseClass(t).utility)), key).toEqual([])
     expect(shadowsOf(value), key).toEqual([])
   })
 
-  it.each<[string, string, string, string]>([
-    ['chip.neutral', 'bg-canvas', 'border-line', 'text-ink-2'],
-    ['chip.accent', 'bg-accent-soft', 'border-transparent', 'text-accent-strong'],
-    ['chip.positive', 'bg-positive-soft', 'border-transparent', 'text-positive'],
-    ['chip.negative', 'bg-negative-soft', 'border-transparent', 'text-negative'],
-    ['chip.warning', 'bg-warning-soft', 'border-transparent', 'text-warning'],
-  ])('AC-204.2: %s는 바탕 %s · 테두리 %s · 글자 %s', (key, bg, border, text) => {
+  it.each<[string, string, string]>([
+    ['chip.neutral', 'bg-tag', 'text-ink-2'],
+    ['chip.accent', 'bg-accent-soft', 'text-accent'],
+    ['chip.positive', 'bg-positive-soft', 'text-positive'],
+    ['chip.negative', 'bg-negative-soft', 'text-negative'],
+    ['chip.warning', 'bg-warning-soft', 'text-warning'],
+  ])('AC-204.2·AC-17201.4: %s는 바탕 %s · 글자 %s', (key, bg, text) => {
     const value = dsAt(key)
-    expect(has(value, bg, border, text), key).toBe(true)
+    expect(has(value, bg, text), key).toBe(true)
     expect(baseTokens(value).filter((t) => t.startsWith('bg-')), key).toEqual([bg])
     expect(baseTokens(value).filter((t) => /^text-(?!caption$)/.test(t)), key).toEqual([text])
   })
 })
 
 describe('AC-204.3: 입력 모양 — input·readonly·label·labelHint·help·fieldError·checkbox', () => {
-  it('AC-204.3: ds.input은 좌우 12px·surface·1px line-strong·rounded-control·전체 폭', () => {
-    expect(has(dsAt('input'), 'w-full', 'min-w-0', 'px-3', 'bg-surface', 'border', 'border-line-strong', 'rounded-control', 'text-ink')).toBe(true)
+  // ui-mockb(design.md §3 ds.input, ADR-094): 시안 B 입력 — field 바탕 · 모서리 6px · 7px 10px, 초점 2px 강조 테두리 3px 띄움
+  it('AC-204.3·AC-17201.4: ds.input은 위아래 7px · 좌우 10px·field·1px line-strong·rounded-input·전체 폭', () => {
+    expect(has(dsAt('input'), 'w-full', 'min-w-0', 'px-2.5', 'py-1.75', 'bg-field', 'border', 'border-line-strong', 'rounded-input', 'text-ink')).toBe(true)
     expect(shadowsOf(dsAt('input'))).toEqual([])
   })
 
-  it('AC-204.3: ds.input 올림은 muted 테두리, 초점은 accent 테두리 + 1px accent 고리', () => {
+  it('AC-204.3·AC-17201.4: ds.input 올림은 muted 테두리, 초점은 2px accent 바깥선 3px 띄움', () => {
     const value = dsAt('input')
     expect(withVariant(value, 'hover', 'border-muted')).toBe(true)
-    expect(withVariant(value, FOCUS, 'border-accent')).toBe(true)
-    expect(withVariant(value, FOCUS, 'ring-1')).toBe(true)
-    expect(withVariant(value, FOCUS, 'ring-accent')).toBe(true)
+    expect(withVariant(value, FOCUS, 'outline-2')).toBe(true)
+    expect(withVariant(value, FOCUS, 'outline-offset-3')).toBe(true)
+    expect(withVariant(value, FOCUS, 'outline-accent')).toBe(true)
   })
 
   it('AC-204.3: ds.readonly는 canvas·1px line·ink-2, 안쪽 초점이면 accent 테두리 + 1px accent 고리', () => {
@@ -568,14 +609,15 @@ describe('AC-204.4: ds.table — 머리 40px·몸 44px·선만', () => {
     expect(has(dsAt('table.wrap'), 'min-w-0', 'overflow-x-auto')).toBe(true)
   })
 
-  it('AC-204.4: 머리 칸은 40px·500 muted·아래 1px line·왼쪽 정렬, 칸 좌우 12px·첫 칸 왼쪽·끝 칸 오른쪽 20px', () => {
+  // ui-mockb(design.md §3 ds.table, ADR-094): 시안 B 표 — 머리 칸 field 바탕 · ink-2 13px 500, 칸 좌우 14px(끝 칸 24px = 카드 안쪽), 줄 올림 hover
+  it('AC-204.4·AC-17201.4: 머리 칸은 40px·field 바탕·500 ink-2·아래 1px line·왼쪽 정렬, 칸 좌우 14px·첫 칸 왼쪽·끝 칸 오른쪽 24px', () => {
     const value = dsAt('table.th')
-    expect(has(value, 'h-10', 'font-medium', 'text-muted', 'border-b', 'border-line', 'text-left', 'px-3', 'first:pl-5', 'last:pr-5')).toBe(true)
-    expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual([])
+    expect(has(value, 'h-10', 'font-medium', 'text-ink-2', 'border-b', 'border-line', 'text-left', 'px-3.5', 'first:pl-6', 'last:pr-6')).toBe(true)
+    expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual(['bg-field'])
   })
 
-  it.each(CELLS)('AC-204.4: %s는 44px·아래 1px line·칸 좌우 12px·첫 칸 왼쪽·끝 칸 오른쪽 20px', (key) => {
-    expect(has(dsAt(key), 'h-11', 'border-b', 'border-line', 'px-3', 'first:pl-5', 'last:pr-5'), key).toBe(true)
+  it.each(CELLS)('AC-204.4·AC-17201.4: %s는 44px·아래 1px line·칸 좌우 14px·첫 칸 왼쪽·끝 칸 오른쪽 24px', (key) => {
+    expect(has(dsAt(key), 'h-11', 'border-b', 'border-line', 'px-3.5', 'first:pl-6', 'last:pr-6'), key).toBe(true)
   })
 
   it('AC-204.4: 몸 칸 글자는 ink(보조 칸 ink-2), 숫자 칸은 오른쪽 정렬·고정폭', () => {
@@ -584,19 +626,19 @@ describe('AC-204.4: ds.table — 머리 40px·몸 44px·선만', () => {
     expect(has(dsAt('table.tdNum'), 'text-right', 'tabular-nums', 'text-ink')).toBe(true)
   })
 
-  it('AC-204.4: 체크 칸은 44px·아래 1px line·왼쪽 20px(첫 칸)', () => {
-    expect(has(dsAt('table.check'), 'h-11', 'border-b', 'border-line', 'pl-5')).toBe(true)
+  it('AC-204.4·AC-17201.4: 체크 칸은 44px·아래 1px line·왼쪽 24px(첫 칸)', () => {
+    expect(has(dsAt('table.check'), 'h-11', 'border-b', 'border-line', 'pl-6')).toBe(true)
   })
 
-  it('AC-204.4·AC-17106.3: 줄 올림은 raised이고 마지막 줄 아래 선이 없다', () => {
-    expect(withVariant(dsAt('table.row'), 'hover', 'bg-raised')).toBe(true)
+  it('AC-204.4·AC-17106.3·AC-17201.4: 줄 올림은 hover이고 마지막 줄 아래 선이 없다', () => {
+    expect(withVariant(dsAt('table.row'), 'hover', 'bg-hover')).toBe(true)
     expect(withVariant(dsAt('table.row'), 'hover', 'bg-canvas')).toBe(false)
     expect(has(dsAt('table.row'), 'last:*:border-b-0')).toBe(true)
   })
 
-  it('AC-204.4: 빈 탭 줄(늘 마지막 줄)은 아래 선이 없고 muted·좌우 20px', () => {
+  it('AC-204.4·AC-17201.4: 빈 탭 줄(늘 마지막 줄)은 아래 선이 없고 muted·좌우 24px', () => {
     const value = dsAt('table.emptyRow')
-    expect(has(value, 'text-muted', 'px-5')).toBe(true)
+    expect(has(value, 'text-muted', 'px-6')).toBe(true)
     expect(tokens(value).filter((t) => /^border/.test(parseClass(t).utility))).toEqual([])
   })
 
@@ -619,22 +661,23 @@ describe('AC-204.5: ds.panel·layer — 패널은 선, 그림자는 떠 있는 �
     expect(shadowsOf(dsAt('panel'))).toEqual([])
   })
 
-  it('AC-204.5: ds.panelHead는 좌우 20px·위 16px(휴대폰 16·12)', () => {
-    expect(has(dsAt('panelHead'), 'px-5', 'pt-4', 'max-md:px-4', 'max-md:pt-3')).toBe(true)
+  // ui-mockb(design.md §3 ds.panel*, ADR-094): 시안 B 카드 — 안 여백 22px 24px, 제목 줄 최소 30px · 아래 17px · 제목 19px 600
+  it('AC-204.5·AC-17201.4: ds.panelHead는 최소 30px·좌우 24px·위 22px(휴대폰 16·12)', () => {
+    expect(has(dsAt('panelHead'), 'min-h-7.5', 'px-6', 'pt-5.5', 'max-md:px-4', 'max-md:pt-3')).toBe(true)
   })
 
-  it('AC-204.5: 제목 ds.panelTitle은 subtitle 600 ink, 보조 글 ds.count는 small muted', () => {
-    expect(has(dsAt('panelTitle'), 'text-subtitle', 'font-semibold', 'text-ink')).toBe(true)
+  it('AC-204.5·AC-17201.4: 제목 ds.panelTitle은 card-title(19px) 600 ink, 보조 글 ds.count는 small muted', () => {
+    expect(has(dsAt('panelTitle'), 'text-card-title', 'font-semibold', 'text-ink')).toBe(true)
     expect(has(dsAt('count'), 'text-small', 'text-muted')).toBe(true)
   })
 
-  it('AC-204.5: ds.panelBody는 좌우 20px·위 16px·아래 20px(휴대폰 16·8·16)', () => {
-    expect(has(dsAt('panelBody'), 'px-5', 'pt-4', 'pb-5', 'max-md:px-4', 'max-md:pt-2', 'max-md:pb-4')).toBe(true)
+  it('AC-204.5·AC-17201.4: ds.panelBody는 좌우 24px·위 17px·아래 22px(휴대폰 16·8·16)', () => {
+    expect(has(dsAt('panelBody'), 'px-6', 'pt-4.25', 'pb-5.5', 'max-md:px-4', 'max-md:pt-2', 'max-md:pb-4')).toBe(true)
   })
 
-  it('AC-204.5·AC-17106.3: ds.layer는 surface·1px line·rounded-float(12px)·shadow-float 하나(글 그대로)', () => {
-    expect(dsAt('layer')).toBe('rounded-float border border-line bg-surface shadow-float')
-    expect(has(dsAt('layer'), 'bg-surface', 'border', 'border-line', 'rounded-float')).toBe(true)
+  it('AC-204.5·AC-17106.3·AC-17201.4: ds.layer는 surface·1px line-strong·rounded-float(시안 B 14px)·shadow-float 하나(글 그대로, 안쪽 여백은 놓는 자리가 준다)', () => {
+    expect(dsAt('layer')).toBe('rounded-float border border-line-strong bg-surface shadow-float')
+    expect(has(dsAt('layer'), 'bg-surface', 'border', 'border-line-strong', 'rounded-float')).toBe(true)
     expect(shadowsOf(dsAt('layer'))).toEqual(['shadow-float'])
   })
 
@@ -704,9 +747,14 @@ function piecesOf(text: string, file: string): string[] {
   return pieces
 }
 
-const SPACE_STEPS = new Set(['0', '0.5', '1', '1.5', '2', '3', '4', '5', '6', '8', '12', '16', '24', 'px'])
+// ui-mockb(design.md §3, ADR-094): 시안 B 값 그대로의 단계(3·5·7·10·11·13·14·15·17·21·22·23px)와 숫자 카드 안쪽 clamp 하나를 더한다
+const SPACE_STEPS = new Set([
+  '0', '0.5', '1', '1.5', '2', '3', '4', '5', '6', '8', '12', '16', '24', 'px',
+  '0.75', '1.25', '1.75', '2.5', '2.75', '3.25', '3.5', '3.75', '4.25', '5.25', '5.5', '5.75', '[clamp(14px,1.4vw,25px)]',
+])
 const SPACING = /^-?(gap-x|gap-y|gap|space-x|space-y|px|py|pt|pr|pb|pl|ps|pe|p|mx|my|mt|mr|mb|ml|ms|me|m)-(.+)$/
-const FONT_SIZES = ['caption', 'small', 'body', 'lead', 'subtitle', 'title', 'heading-m', 'heading', 'metric', 'display-m', 'display']
+// ui-mockb(design.md §1, ADR-094): 시안 B 글자 넷(카드 제목 · 머리말 둘 · 로그인 큰 제목)을 더한다
+const FONT_SIZES = ['caption', 'small', 'body', 'lead', 'subtitle', 'title', 'heading-m', 'heading', 'metric', 'display-m', 'display', 'card-title', 'headline', 'headline-page', 'login']
 const TOKEN_COLORS = [
   'canvas', 'surface', 'line', 'line-strong', 'faint', 'muted', 'ink-2', 'ink',
   'accent', 'accent-strong', 'accent-soft', 'positive', 'positive-soft', 'negative', 'negative-soft', 'warning', 'warning-soft',
@@ -714,12 +762,15 @@ const TOKEN_COLORS = [
   // ui-glow AC-17101.2 새 색 토큰(Tailwind 이름이 있는 것)
   'raised', 'accent-rim', 'action', 'action-hover', 'on-action', 'positive-edge', 'negative-edge', 'warning-edge',
   'q-bg', 'q-edge', 'q-ink', 'q-mark', 'q-link',
+  // ui-mockb(design.md §1, ADR-094) 새 색 토큰
+  'field', 'hover', 'well', 'tag', 'tag-ink', 'toast-bg', 'toast-edge', 'tip-bg', 'alert',
   'current', 'inherit', 'transparent',
 ]
 const TEXT_OTHER = ['left', 'center', 'right', 'justify', 'start', 'end', 'wrap', 'nowrap', 'balance', 'pretty', 'ellipsis', 'clip']
 const TEXT_OK = new Set([...FONT_SIZES, ...TOKEN_COLORS, ...TEXT_OTHER])
 // ui-glow AC-17103.3: 카드 모서리 rounded-card(--r-card 11px)를 더한다
-const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-card', 'rounded-none'])
+// ui-mockb(ADR-094): 시안 B 모서리 다섯(꼬리표 5 · 입력 6 · 나눔 단추 홈 8 · 숫자 카드 10 · 알림 띠 13px)을 더한다
+const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-card', 'rounded-none', 'rounded-tag', 'rounded-input', 'rounded-seg', 'rounded-tile', 'rounded-toast'])
 const SCREEN_OK = new Set(['md', 'lg', 'max-md', 'max-lg'])
 const DECORATION = /^(?:bg-(?:linear|radial|conic|gradient)(?:-|$)|(?:from|via|to)-|backdrop-|blur(?:-|$)|animate-)/
 // 굵기는 400·500·600뿐이다(AC-203.3, first90 AC-4416.3 — 통계 화면 예외 파일에서도 그대로)
@@ -846,19 +897,19 @@ describe('AC-204.6: 규칙 — 간격 단계·토큰 모서리·그림자·글�
   })
 
   it.each([
-    'p-2.5',
+    'p-2.25', // ui-mockb(ADR-094): 2.5 · 3.5는 시안 B 단계가 되어 단계 밖 예는 2.25 · 4.5 · 6.5로
     'gap-[10px]',
     'rounded-lg',
     'text-sm',
     'bg-linear-to-r',
     'sm:flex',
     'overflow-hidden',
-    'px-3.5',
+    'px-4.5',
     'mt-[3px]',
     'p-(--gutter)',
     '-mt-7',
     'space-y-10',
-    'gap-x-2.5',
+    'gap-x-6.5',
     'rounded',
     'rounded-[6px]',
     'rounded-xl', // ui-glow AC-17103.3: 큰 둥글기는 여전히 토큰 밖
@@ -952,8 +1003,8 @@ describe('AC-204.6: 규칙 — 간격 단계·토큰 모서리·그림자·글�
 
   it('AC-204.6: 문자열 조각만 읽는다 — 주석·JSX 본문 글자는 들지 않고 className·템플릿 글자는 든다', () => {
     const pieces = (text: string) => piecesOf(text, 'x.tsx').flatMap(breaksIn)
-    expect(pieces('// p-2.5 rounded-lg\nexport const A = () => <p>text-sm 글자</p>')).toEqual([])
-    expect(pieces('export const A = () => <p className="p-2.5">x</p>')).toEqual(['p-2.5 (간격 단계 밖)'])
+    expect(pieces('// p-2.25 rounded-lg\nexport const A = () => <p>text-sm 글자</p>')).toEqual([])
+    expect(pieces('export const A = () => <p className="p-2.25">x</p>')).toEqual(['p-2.25 (간격 단계 밖)'])
     expect(pieces('const x = 1\nexport const c = `rounded-lg ${x} sm:flex`')).toEqual(['rounded-lg (모서리 토큰 밖)', 'sm:flex (화면 폭 접두사 sm:)'])
   })
 })
@@ -1133,7 +1184,7 @@ describe('AC-4416.2·AC-4416.3: 규칙 — 통계 화면 예외는 정한 파일
       expect(ruleFiles(), file).toContain(file)
       expect(isStatsScreenFile(file), file).toBe(true)
       expect(fileBreaksIn(file, STATS_ALLOWED_SAMPLE.join(' ')), file).toEqual([])
-      for (const bad of ['rounded-lg', 'shadow-md', 'font-bold', 'p-2.5', 'animate-pulse', 'overflow-hidden']) expect(fileBreaksIn(file, bad).length, `${file}: ${bad}`).toBeGreaterThan(0)
+      for (const bad of ['rounded-lg', 'shadow-md', 'font-bold', 'p-2.25', 'animate-pulse', 'overflow-hidden']) expect(fileBreaksIn(file, bad).length, `${file}: ${bad}`).toBeGreaterThan(0)
     }
     for (const file of ['src/components/consulting/ConsultingNav.test.tsx', 'src/components/consultingx/A.tsx', 'src/app/(app)/consulting/page.tsx']) expect(isStatsScreenFile(file), file).toBe(false)
   })
@@ -1201,7 +1252,7 @@ describe('AC-4416.2·AC-4416.3: 규칙 — 통계 화면 예외는 정한 파일
     'st-move',
     'st-spin',
     'st-donut-x',
-    'p-2.5',
+    'p-2.25',
     'overflow-hidden',
   ])('AC-4416.3: 통계 화면 파일에서도 %s는 잡는다', (bad) => {
     for (const file of ['src/components/stats/sections/A.tsx', 'src/components/revenue/B.tsx', 'src/components/charts/DonutChart.tsx']) {
@@ -1464,6 +1515,13 @@ const INSIDE_OTHER_KEYS = ['focusRing']
 const NEXT_DASHBOARD_KEYS = ['button.primarySmall', 'panel', 'panelHead', 'panelTitle', 'panelBody', 'count', 'table.tdNum', 'table.check', 'button.ghost']
 // ui-glow(AC-17106.5): 어두운 갈음 표 여섯은 TASK-1이 만들고 Phase 3 화면 TASK들이 옛 bg-ink 자리에 단다 — 그 전까지 쓰는 화면이 없어도 된다(쓰면 실패하지 않는다)
 const GLOW_LATER_KEYS = ['tone.scrim', 'tone.scrimSoft', 'tone.toast', 'tone.on', 'tone.badge', 'tone.mark']
+// ui-mockb(design.md §3): TASK-1이 만들고 화면 TASK(2~8)들이 다는 시안 B 모양 — 그 전까지 쓰는 화면이 없어도 된다(쓰면 실패하지 않는다).
+// edge.*는 MetricCard가 ds.edge[edge]로 부르므로 이름 그대로 부르는 곳이 없을 수 있다
+const MOCKB_LATER_KEYS = [
+  'button.compact', 'iconButton', 'link', 'seg.track', 'seg.item', 'seg.on', 'seg.off',
+  'tabs.pill.row', 'tabs.pill.item', 'tabs.pill.on', 'tabs.pill.count',
+  'edge.positive', 'edge.negative', 'edge.attention', 'listLine.row', 'listLine.name', 'listLine.value', 'insight',
+]
 
 describe('AC-221.1: 옛 모양 묶음 ui는 대시보드 빈 자리가 쓰는 세 키만 남는다', () => {
   it('AC-221.1·AC-17106.4: ui의 키는 card·panel·panelTitle 셋뿐이고 값은 한 글자도 바뀌지 않았다(rounded-card는 globals.css가 --r-card로 가리킨다)', () => {
@@ -1495,7 +1553,7 @@ describe('AC-221.1: 옛 모양 묶음 ui는 대시보드 빈 자리가 쓰는 �
       .filter((f) => f !== CLASSES_FILE)
       .map((f) => code(f))
     const unused = DS_KEYS.filter((key) => !texts.some((text) => callsKey(text, key)))
-    const allowed = new Set([...INSIDE_OTHER_KEYS, ...NEXT_DASHBOARD_KEYS, ...GLOW_LATER_KEYS])
+    const allowed = new Set([...INSIDE_OTHER_KEYS, ...NEXT_DASHBOARD_KEYS, ...GLOW_LATER_KEYS, ...MOCKB_LATER_KEYS])
     expect(unused.filter((key) => !allowed.has(key))).toEqual([])
     // 예외 목록은 ds에 있는 키다(지운 키를 적어 두지 않는다)
     for (const key of allowed) expect(DS_KEYS as readonly string[], key).toContain(key)
@@ -1741,17 +1799,18 @@ describe('AC-17103.3: 규칙 — 모서리는 rounded-card까지, 그림자는 s
 })
 
 describe('AC-17106.1~.5: ds — 어두운 앱의 단추 · 초점 · 패널 · 갈음 표', () => {
-  it('AC-17106.1: 기본 단추 톤은 design.md §5 글 그대로이고, 크기 · 글자 · 누름 · 기다림은 이 명세 전과 같다', () => {
-    const TONE = 'border-transparent bg-action text-on-action not-disabled:not-aria-disabled:hover:bg-action-hover not-disabled:not-aria-disabled:hover:shadow-glow'
+  // ui-mockb(design.md §3, ADR-094): 기본 단추는 올리면 1px 위로, 보조 · 위험 · 강조 테두리는 field 바탕, 글자만은 올림 hover, 누름은 96.8%
+  it('AC-17106.1·AC-17201.4: 기본 단추 톤은 design.md §5 글에 시안 B 올림 1px 위로를 더한 것이고, 바탕 · 올림 · 누름은 시안 B 값이다', () => {
+    const TONE = 'border-transparent bg-action text-on-action not-disabled:not-aria-disabled:hover:bg-action-hover not-disabled:not-aria-disabled:hover:shadow-glow not-disabled:not-aria-disabled:hover:-translate-y-px'
     for (const key of ['button.primary', 'button.primarySmall', 'button.primaryLarge']) expect(dsAt(key).endsWith(TONE), key).toBe(true)
-    expect(dsAt('button.dangerSolid').endsWith('border-transparent bg-negative text-surface not-disabled:not-aria-disabled:hover:shadow-glow')).toBe(true)
-    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge', 'button.googleLarge']) {
-      expect(dsAt(key), key).toContain('border-line-strong bg-raised text-ink not-disabled:not-aria-disabled:hover:border-accent-rim')
+    expect(dsAt('button.dangerSolid').endsWith('border-transparent bg-negative text-surface not-disabled:not-aria-disabled:hover:shadow-glow not-disabled:not-aria-disabled:hover:-translate-y-px')).toBe(true)
+    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge', 'button.googleLarge', 'button.compact']) {
+      expect(dsAt(key), key).toContain('border-line-strong bg-field text-ink not-disabled:not-aria-disabled:hover:border-accent-rim')
     }
-    expect(dsAt('button.danger')).toContain('border-line-strong bg-raised text-negative not-disabled:not-aria-disabled:hover:border-accent-rim')
-    expect(dsAt('button.accentOutlineSmall')).toContain('border-accent bg-raised text-accent not-disabled:not-aria-disabled:hover:bg-accent-soft')
-    expect(dsAt('button.ghost')).toContain('border-transparent text-ink-2 not-disabled:not-aria-disabled:hover:bg-raised')
-    // 누름 1px · 기다림 60%는 모든 단추에 그대로
+    expect(dsAt('button.danger')).toContain('border-line-strong bg-field text-negative not-disabled:not-aria-disabled:hover:border-accent-rim')
+    expect(dsAt('button.accentOutlineSmall')).toContain('border-accent bg-field text-accent not-disabled:not-aria-disabled:hover:bg-accent-soft')
+    expect(dsAt('button.ghost')).toContain('border-transparent text-ink-2 not-disabled:not-aria-disabled:hover:bg-hover')
+    // 누름 96.8% · 기다림 60%는 모든 단추에 그대로
     for (const key of DS_BUTTONS) expect(has(dsAt(key), PRESS_DOWN, ...BUSY), key).toBe(true)
   })
 
@@ -1760,18 +1819,19 @@ describe('AC-17106.1~.5: ds — 어두운 앱의 단추 · 초점 · 패널 · �
     for (const key of [...DS_BUTTONS, 'textButton', 'checkbox']) expect(dsAt(key), key).toContain(dsAt('focusRing'))
   })
 
-  it('AC-17106.3: panel은 rounded-card, layer는 rounded-float, table.row · segment.off 올림은 bg-raised, segment.on과 칩 다섯은 글 그대로다', () => {
+  it('AC-17106.3·AC-17201.4: panel은 rounded-card, layer는 rounded-float · line-strong, table.row · segment.off 올림은 시안 B bg-hover, segment.on은 강조 글자, 칩 다섯에는 올림 · 빛이 없다', () => {
     expect(dsAt('panel')).toBe('min-w-0 rounded-card border border-line bg-surface')
-    expect(dsAt('layer')).toBe('rounded-float border border-line bg-surface shadow-float')
-    expect(dsAt('table.row')).toBe('hover:bg-raised last:*:border-b-0')
-    expect(dsAt('segment.on')).toBe('bg-accent-soft font-semibold text-accent-strong')
-    expect(dsAt('segment.off')).toBe('font-medium text-ink-2 transition hover:bg-raised')
+    expect(dsAt('layer')).toBe('rounded-float border border-line-strong bg-surface shadow-float')
+    expect(dsAt('table.row')).toBe('hover:bg-hover last:*:border-b-0')
+    expect(dsAt('segment.on')).toBe('bg-accent-soft font-semibold text-accent')
+    expect(dsAt('segment.off')).toBe('font-medium text-muted transition hover:bg-hover')
     for (const key of DS_CHIPS) expect(dsAt(key), key).not.toMatch(/raised|action|glow/)
   })
 
-  it('AC-17106.5: ds.tone은 어두운 갈음 표 여섯 그대로다', () => {
+  // ui-mockb(design.md §3 ds.tone.scrim, ADR-094): 가림막은 시안 B canvas 60%(흐림은 data-scrim)
+  it('AC-17106.5·AC-17201.4: ds.tone은 어두운 갈음 표 여섯이고 가림막만 시안 B 60%다', () => {
     expect(ds.tone).toEqual({
-      scrim: 'bg-canvas/72',
+      scrim: 'bg-canvas/60',
       scrimSoft: 'bg-canvas/56',
       toast: 'border border-line-strong bg-raised text-ink shadow-float',
       on: 'border-accent-rim bg-accent-soft font-semibold text-accent-strong',

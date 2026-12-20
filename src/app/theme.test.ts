@@ -157,14 +157,15 @@ const COLOR_TOKENS: Record<string, string> = {
   'cat-5': '#6B7280',
 }
 
-// 글자 11단계: [크기 px, 줄 높이 px, 자간 토큰(--ls-heading·--ls-display) 또는 없음]
-const TYPE: Record<string, [number, number, 'heading' | 'display' | null]> = {
+// 글자 11단계: [크기 px, 줄 높이 px, 자간 토큰(--ls-heading·--ls-display·--ls-title) 또는 없음]
+// ui-mockb(ADR-094): title · subtitle은 제목 자간 --ls-title(-0.035em, 밝은 울타리 normal)을 받는다. 크기 · 줄 높이는 그대로
+const TYPE: Record<string, [number, number, 'heading' | 'display' | 'title' | null]> = {
   caption: [12, 16, null],
   small: [13, 20, null],
   body: [14, 22, null],
   lead: [16, 24, null],
-  subtitle: [16, 24, null],
-  title: [20, 28, null],
+  subtitle: [16, 24, 'title'],
+  title: [20, 28, 'title'],
   'heading-m': [24, 32, 'heading'],
   heading: [28, 36, 'heading'],
   metric: [28, 36, 'heading'],
@@ -373,8 +374,13 @@ const DARK_CHANGED: Record<string, string> = {
   '--cat-4': '#BB96FF',
   '--cat-5': '#ACACB9',
   '--r-control': '7px',
-  '--r-float': '12px',
+  '--r-float': '14px', // ui-mockb(ADR-094): 시안 B 창 모서리 14px(ui-glow 12px)
   '--elev-float': ELEV_FLOAT_DARK,
+  // ui-mockb(ADR-094): 숫자 카드 숫자 · 제목 자간은 시안 B 값. 울타리에는 이 명세 전 값(28px · 36px · -0.01em · -0.02em)이 다시 적힌다
+  '--fs-metric': 'clamp(34px, 2.65vw, 45px)',
+  '--lh-metric': '1.3',
+  '--ls-heading': '-0.035em',
+  '--ls-display': '-0.035em',
   '--st-canvas': '#0A0B0E',
   '--st-ink': '#F8F8FB',
   '--st-ink-2': '#D3D3DB',
@@ -436,17 +442,61 @@ const NEW_TOKENS: Record<string, [string, string | null]> = {
 }
 // 새 색 토큰 가운데 Tailwind 색 이름이 되는 것(--canvas-veil · --glow · --tail · --q-bg-2는 장식 선택자 안에서만 쓴다)
 const NEW_COLOR_NAMES = ['raised', 'accent-rim', 'action', 'action-hover', 'on-action', 'positive-edge', 'negative-edge', 'warning-edge', 'q-bg', 'q-edge', 'q-ink', 'q-mark', 'q-link', ...CAL_PAINTS.map((color) => `cal-${color}-soft`)]
+// ui-mockb 새 토큰(specs/ui-mockb design.md §1 · §2, ADR-094): 이름 → [어두운 값(:root), 밝은 값(울타리) 또는 null(울타리에 적지 않음)].
+// 글자 크기 · 줄 높이 · 로그인 자간은 울타리 안에서 쓰지 않아 다시 적지 않는다. 빛 색(--shine · --spark · --done-*)은 울타리 안에서 transparent라 장식이 사라진다
+const MOCKB_TOKENS: Record<string, [string, string | null]> = {
+  '--ls-body': ['-0.018em', 'normal'],
+  '--ls-title': ['-0.035em', 'normal'],
+  '--ls-login': ['-0.058em', null],
+  '--fs-headline': ['clamp(40px, 3.46vw, 62px)', null],
+  '--lh-headline': ['1.23', null],
+  '--fs-headline-page': ['32px', null],
+  '--lh-headline-page': ['40px', null],
+  '--fs-login': ['clamp(58px, 5.08vw, 87px)', null],
+  '--lh-login': ['1.16', null],
+  '--fs-card-title': ['19px', null],
+  '--lh-card-title': ['24px', null],
+  '--r-tag': ['5px', '4px'],
+  '--r-input': ['6px', '4px'],
+  '--r-seg': ['8px', '4px'],
+  '--r-tile': ['10px', '4px'],
+  '--r-toast': ['13px', '8px'],
+  '--elev-toast': ['0 8px 24px rgb(0 0 0 / 0.53)', 'none'],
+  '--elev-tip': ['0 4px 12px rgb(0 0 0 / 0.4)', 'none'],
+  '--field': ['#1C1C21', '#FFFFFF'],
+  '--hover': ['#222229', '#F7F8FA'],
+  '--well': ['#0F0F13', '#F7F8FA'],
+  '--tag': ['#25252D', '#F7F8FA'],
+  '--tag-ink': ['#CCCCD9', '#374151'],
+  '--toast-bg': ['#27272E', '#FFFFFF'],
+  '--toast-edge': ['#47474E', '#D1D5DB'],
+  '--tip-bg': ['#24242C', '#FFFFFF'],
+  '--alert': ['#C32E40', null],
+  '--shine': ['#FFFFFF96', 'transparent'],
+  '--spark': ['#FFFFFF', 'transparent'],
+  '--done-glow': ['#6BFFB047', 'transparent'],
+  '--done-ring': ['#77FFA7AB', 'transparent'],
+  '--done-edge': ['#77FFBA88', 'transparent'],
+  '--checked-bg': ['#16422E', '#ECF7EF'],
+}
+// ui-mockb 새 색 가운데 Tailwind 색 이름이 되는 아홉과, 장식 선택자 · 키프레임 안에서만 쓰는 여섯
+const MOCKB_COLOR_NAMES = ['field', 'hover', 'well', 'tag', 'tag-ink', 'toast-bg', 'toast-edge', 'tip-bg', 'alert']
+const MOCKB_DECOR_COLORS = ['shine', 'spark', 'done-glow', 'done-ring', 'done-edge', 'checked-bg']
+// ui-mockb 새 글자 단계: 이름 → 자간 토큰(크기 · 줄 높이는 --fs-이름 · --lh-이름)
+const MOCKB_TYPE: Record<string, 'display' | 'login' | 'title'> = { headline: 'display', 'headline-page': 'display', login: 'login', 'card-title': 'title' }
 // layer 밖 :root 전부(어두운 값)
 const ROOT_TOKENS: Record<string, string> = {
   ...PRE_TOKENS,
   ...DARK_CHANGED,
   ...Object.fromEntries(Object.entries(NEW_TOKENS).map(([name, [dark]]) => [name, dark])),
+  ...Object.fromEntries(Object.entries(MOCKB_TOKENS).map(([name, [dark]]) => [name, dark])),
 }
 // 밝은 울타리([data-paper] · 인쇄 :root)의 이름 · 값: 바뀐 옛 토큰은 옛 값, 섞은 옛 토큰(--leave-*-soft)은 같은 식, 새 토큰은 밝은 값
 const PAPER_TOKENS: Record<string, string> = {
   ...Object.fromEntries(Object.keys(DARK_CHANGED).map((name) => [name, PRE_TOKENS[name]!])),
   ...Object.fromEntries(Object.entries(LEAVE_SOFT_TOKENS).map(([name, value]) => [`--${name}`, value])),
   ...Object.fromEntries(Object.entries(NEW_TOKENS).flatMap(([name, [, light]]) => (light === null ? [] : [[name, light]]))),
+  ...Object.fromEntries(Object.entries(MOCKB_TOKENS).flatMap(([name, [, light]]) => (light === null ? [] : [[name, light]]))),
 }
 
 // 16진수만 대문자로(글꼴 이름 같은 글자는 그대로 비교한다)
@@ -454,9 +504,9 @@ const upperHex = (value: string) => value.replace(/#[0-9a-f]{3,8}\b/gi, (hex) =>
 const normalized = (entries: Array<[string, string]> | Record<string, string>) =>
   Object.fromEntries((Array.isArray(entries) ? entries : Object.entries(entries)).map(([name, value]) => [name, upperHex(value)]))
 
-// 글자 단계 하나의 @theme 선언: 크기·줄 높이(+ 자간)
-const textTheme = (name: string, step: string): Array<[string, string]> => {
-  const [, , spacing] = TYPE[step]
+// 글자 단계 하나의 @theme 선언: 크기·줄 높이(+ 자간). 자간은 표 값(시안 B 새 단계는 MOCKB_TYPE), 옛 별칭은 null을 준다
+const spacingOf = (step: string): string | null => (step in MOCKB_TYPE ? MOCKB_TYPE[step]! : TYPE[step]![2])
+const textTheme = (name: string, step: string, spacing: string | null = spacingOf(step)): Array<[string, string]> => {
   return [
     [`--text-${name}`, `var(--fs-${step})`],
     [`--text-${name}--line-height`, `var(--lh-${step})`],
@@ -588,9 +638,10 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
       ...Object.fromEntries(Object.keys(ST_COLOR_TOKENS).map((name) => [`--color-${name}`, `var(--${name})`])),
       ...Object.fromEntries(Object.keys(CAL_ALL).map((name) => [`--color-${name}`, `var(--${name})`])),
       ...Object.fromEntries(NEW_COLOR_NAMES.map((name) => [`--color-${name}`, `var(--${name})`])),
+      ...Object.fromEntries(MOCKB_COLOR_NAMES.map((name) => [`--color-${name}`, `var(--${name})`])),
     })
-    // 장식 선택자 안에서만 쓰는 넷은 Tailwind 이름이 없다
-    for (const name of ['canvas-veil', 'glow', 'tail', 'q-bg-2']) expect(names, name).not.toContain(`--color-${name}`)
+    // 장식 선택자 안에서만 쓰는 넷(+ ui-mockb 빛 색 여섯)은 Tailwind 이름이 없다
+    for (const name of ['canvas-veil', 'glow', 'tail', 'q-bg-2', ...MOCKB_DECOR_COLORS]) expect(names, name).not.toContain(`--color-${name}`)
   })
 
   it('AC-202.2·AC-4416.1·AC-17101.2: 모서리는 control·float(+ 카드 모서리 card는 새 --r-card)와 통계 화면 st·st-sm, 그림자는 float · glow(--elev-glow)와 통계 화면 카드(st-card)다', () => {
@@ -599,6 +650,8 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     expect(Object.fromEntries(radii)).toEqual({
       '--radius-control': 'var(--r-control)',
       '--radius-float': 'var(--r-float)',
+      // ui-mockb(ADR-094): 꼬리표 · 입력 · 나눔 단추 홈 · 숫자 카드 · 알림 띠 모서리
+      ...Object.fromEntries(['tag', 'input', 'seg', 'tile', 'toast'].map((name) => [`--radius-${name}`, `var(--r-${name})`])),
       ...Object.fromEntries(Object.entries(OLD_RADII).map(([old, token]) => [`--radius-${old}`, `var(--${token})`])),
       '--radius-st': 'var(--st-r)',
       '--radius-st-sm': 'var(--st-r-sm)',
@@ -611,14 +664,15 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     ])
   })
 
-  it('AC-202.2·AC-4416.1: 글자는 11단계(크기·줄 높이, heading·heading-m·metric은 --ls-heading, display·display-m은 --ls-display)와 통계 화면 크기 여섯(st-15·17·18·22·34·40, 크기만)이고, 옛 별칭은 표의 단계를 그대로 가리킨다', () => {
+  it('AC-202.2·AC-4416.1·AC-17201.3: 글자는 11단계(크기·줄 높이, heading·heading-m·metric은 --ls-heading, display·display-m은 --ls-display, title·subtitle은 --ls-title)와 시안 B 넷(headline · headline-page · login · card-title), 통계 화면 크기 여섯(st-15·17·18·22·34·40, 크기만)이고, 옛 별칭은 표의 단계 크기 · 줄 높이를 그대로 가리킨다(자간 없음)', () => {
     const texts = themeDecls().filter(([name]) => name.startsWith('--text-') && name !== '--text-*')
     const names = texts.map(([name]) => name)
     expect(names.length, '같은 글자 이름을 두 번 선언했다').toBe(new Set(names).size)
     expect(Object.fromEntries(texts)).toEqual(
       Object.fromEntries([
         ...Object.keys(TYPE).flatMap((step) => textTheme(step, step)),
-        ...Object.entries(OLD_TEXT).flatMap(([old, step]) => textTheme(old, step)),
+        ...Object.keys(MOCKB_TYPE).flatMap((step) => textTheme(step, step)),
+        ...Object.entries(OLD_TEXT).flatMap(([old, step]) => textTheme(old, step, null)),
         ...ST_TEXT_SIZES.map((size) => [`--text-st-${size}`, `var(--fs-st-${size})`]),
       ]),
     )
@@ -691,7 +745,7 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
   })
 
   it('AC-202.2·AC-17106.4: 실제 Tailwind로 돌리면 토큰 클래스는 var(토큰)을 쓰고(rounded-card는 --r-card), 지운 기본 이름(text-sm·rounded-lg·shadow-md·bg-blue-500)은 만들어지지 않는다', async () => {
-    const steps = Object.keys(TYPE)
+    const steps = [...Object.keys(TYPE), ...Object.keys(MOCKB_TYPE)]
     const olds = Object.keys(OLD_TEXT)
     const css = await tailwindCss([
       ...steps.map((s) => `text-${s}`),
@@ -712,12 +766,12 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     expect(small, '.text-small이 없다').not.toBeNull()
     expect(small).toContain('font-size: var(--fs-small)')
     expect(small).toMatch(/line-height: [^;]*var\(--lh-small\)/)
-    for (const [name, step] of [...steps.map((s) => [s, s]), ...Object.entries(OLD_TEXT)]) {
+    // 옛 별칭(table · panel · title-sm)은 크기 · 줄 높이만 가리킨다
+    for (const [name, step, spacing] of [...steps.map((s) => [s, s, spacingOf(s)]), ...Object.entries(OLD_TEXT).map(([old, s]) => [old, s, null])] as Array<[string, string, string | null]>) {
       const rule = utility(css, `.text-${name}`)
       expect(rule, `.text-${name}가 없다`).not.toBeNull()
       expect(rule, name).toContain(`font-size: var(--fs-${step})`)
       expect(rule, name).toMatch(new RegExp(`line-height: [^;]*var\\(--lh-${step}\\)`))
-      const spacing = TYPE[step][2]
       if (spacing) expect(rule, name).toMatch(new RegExp(`letter-spacing: [^;]*var\\(--ls-${spacing}\\)`))
       else expect(rule, name).not.toContain('letter-spacing')
     }
@@ -1078,8 +1132,8 @@ const inDashboard = (rel: string) => DASHBOARD_DIRS.some((dir) => rel.startsWith
 // ui-glow(AC-17106.3 · AC-17106.4): rounded-card는 새 토큰 --r-card(카드 11px)라 옛 이름이 아니다 — rounded-chip만 남는다
 const OLD_CLASS =
   /(?<![\w-])(?:text-(?:table|tab|panel|logo|title-sm|kpi-sm|kpi)|rounded-chip|(?:bg|text|border(?:-[trblxyse])?|outline|ring(?:-offset)?|fill|stroke|divide|decoration|accent|caret|shadow|placeholder|from|via|to)-(?:ok-soft|ok|danger-soft|danger|warn))(?:\/\d+)?(?![\w-])/g
-// 옛 랜딩 :root 변수를 쓰는 곳
-const OLD_VAR = /var\(\s*--(?:ok-soft|ok|danger-soft|danger|accent-tint|field|content-max|font-sans)\s*\)/g
+// 옛 랜딩 :root 변수를 쓰는 곳. --field는 ui-mockb가 새 토큰(입력 · 단추 바탕, design.md §1, ADR-094)으로 다시 쓰는 이름이라 뺀다
+const OLD_VAR = /var\(\s*--(?:ok-soft|ok|danger-soft|danger|accent-tint|content-max|font-sans)\s*\)/g
 // 대시보드 빈 자리가 쓰는 ui 세 키의 값(classes.ts 안 글자)은 이 검사에서 뺀다
 const KEPT_UI_VALUES = [ui.card, ui.panel, ui.panelTitle]
 // 검사할 글자: globals.css는 @theme 블록(별칭 선언 자체는 아래 시험이 본다)을, classes.ts는 남는 ui 세 키 값을 뺀 나머지
@@ -1119,7 +1173,8 @@ const KEPT_THEME: Record<string, string> = {
   '--text-title-sm': 'var(--fs-title)',
   '--text-title-sm--line-height': 'var(--lh-title)',
 }
-const GONE_ROOT = ['--ok', '--ok-soft', '--danger', '--danger-soft', '--accent-tint', '--field', '--content-max', '--font-sans']
+// --field는 ui-mockb 새 토큰(입력 · 단추 바탕, ADR-094)이라 옛 별칭 목록에서 뺀다 — 값은 MOCKB_TOKENS가 본다
+const GONE_ROOT = ['--ok', '--ok-soft', '--danger', '--danger-soft', '--accent-tint', '--content-max', '--font-sans']
 
 describe('AC-221.1: 옮기는 동안 둔 옛 이름이 없다(대시보드 두 폴더 빼고)', () => {
   it('AC-221.1: 검사 규칙 자체가 잡아야 할 것을 잡고, 새 이름·@theme 선언은 잡지 않는다', () => {
@@ -1181,7 +1236,7 @@ describe('AC-221.1: 옮기는 동안 둔 옛 이름이 없다(대시보드 두 �
     expect(Object.fromEntries(Object.keys(KEPT_THEME).map((name) => [name, decls[name]]))).toEqual(KEPT_THEME)
   })
 
-  it('AC-221.1: :root에 옛 랜딩 별칭(--ok·--ok-soft·--danger·--danger-soft·--accent-tint·--field·--content-max·--font-sans)이 없다', () => {
+  it('AC-221.1: :root에 옛 랜딩 별칭(--ok·--ok-soft·--danger·--danger-soft·--accent-tint·--content-max·--font-sans)이 없다(--field는 시안 B 새 토큰)', () => {
     const names = declarations(rootBodies().join('\n')).map(([name]) => name)
     expect(GONE_ROOT.filter((name) => names.includes(name))).toEqual([])
   })
@@ -1198,6 +1253,43 @@ const GRADIENT_SELECTORS = ['[data-loadbar]', '[data-qband]', '[data-login-glow]
 const BLUR_SELECTORS = ['[data-app-header]::before']
 const GLOW_SHADOW_SELECTORS = ['[data-loadbar]', '[data-tab-runner]']
 const GLOW_RULES = ['[data-loadbar]', '[data-qband]', '[data-login-glow]', '[data-drift]', '[data-app-header]', '[data-app-header]::before', '[data-tab-runner]']
+// ui-mockb(ADR-094): 시안 B 장식 열일곱의 layer 밖 맨 위 규칙(design.md §2 '장식 선택자 목록')과 숫자 변수 @property 둘, 파일 차례
+const MOCKB_RULES = [
+  '@property --charge',
+  '@property --typed',
+  '[data-progress]',
+  '[data-progress][data-loading]::after',
+  '[data-current]',
+  '[data-sheen]::after',
+  '[data-track]:hover::before',
+  '[data-track]:hover::after',
+  '[data-featured]',
+  '[data-scrim]',
+  '[data-roam]',
+  '[data-veil]',
+  '[data-veil] [data-mark]',
+  '[data-expand]',
+  '[data-ray]',
+  '[data-word-light]::after',
+  '[data-line-grad]',
+  '[data-glint]::after',
+  '[data-done]::before',
+  '[data-done]::after',
+  '[data-ring]',
+  '[data-toast]',
+  '[data-tip]',
+]
+// 그 가운데 그라데이션을 가진 것 · 흐림을 가진 것 · 빛 그림자(drop-shadow)를 가진 것 · box-shadow를 가진 것
+const MOCKB_GRADIENTS = ['[data-progress]', '[data-progress][data-loading]::after', '[data-sheen]::after', '[data-track]:hover::before', '[data-track]:hover::after', '[data-featured]', '[data-roam]', '[data-expand]', '[data-ray]', '[data-word-light]::after', '[data-glint]::after', '[data-done]::before', '[data-ring]']
+const MOCKB_BLURS = ['[data-scrim]']
+const MOCKB_DROP_SHADOWS = ['[data-progress][data-loading]::after', '[data-veil] [data-mark]', '[data-word-light]::after', '[data-line-grad]']
+const MOCKB_BOX_SHADOWS = ['[data-progress]', '[data-expand]', '[data-toast]', '[data-tip]']
+// 움직임을 켠 기기 블록 안 키프레임 가운데 흐림 · 빛 그림자 · box-shadow를 움직이는 단계: [키프레임, 단계]
+const NO_PREF = '@media (prefers-reduced-motion: no-preference)'
+const frame = ([name, step]: [string, string]): [string[], string] => [[NO_PREF, `@keyframes ${name}`], step]
+const MOCKB_BLUR_FRAMES: Array<[string, string]> = [['ui-dissolve', 'to']]
+const MOCKB_DROP_FRAMES: Array<[string, string]> = [['ui-verify', '46%']]
+const MOCKB_BOX_FRAMES: Array<[string, string]> = [['ui-expand', 'to'], ['ui-ring-wave', 'from'], ['ui-ring-wave', 'to'], ['ui-halo', '35%']]
 // 토큰 블록 넷(AC-17102.1 · AC-17102.2 · AC-17101.4)
 const TOKEN_BLOCKS = [':root', '[data-paper]', '@media print', '[data-cal-root]']
 // 모든 규칙(중첩 포함): [머리 이어 붙인 것, 몸통의 바로 아래 선언 글]
@@ -1211,43 +1303,52 @@ function allRulesOf(css: string, at: string[] = []): Array<[string[], string, st
 const SHADOW_LIKE = /(?:^|,\s*)-?\d+(?:px)?\s+-?\d+(?:px)?\s+-?\d+px/
 
 describe('AC-202.4·AC-17103.1·AC-17103.2: globals.css 장식은 정한 선택자에만 있고 body는 토큰 글꼴', () => {
-  it('AC-17103.1: gradient(은 정한 넷([data-loadbar] · [data-qband] · [data-login-glow] · [data-drift]) 안에만, backdrop-filter · blur(는 [data-app-header]::before 안에만 있고, 그 안 색은 var(토큰)뿐이다', () => {
+  it('AC-17103.1·AC-17201.2: gradient(은 정한 넷([data-loadbar] · [data-qband] · [data-login-glow] · [data-drift])과 시안 B 장식 맨 위 규칙 안에만, backdrop-filter는 [data-app-header]::before · [data-scrim] 안에만, blur(는 그 둘과 ui-dissolve 끝 단계에만 있고, 그 안 색은 var(토큰)뿐이다', () => {
     const all = allRulesOf(globals())
-    const where = (pattern: RegExp) => all.filter(([, , body]) => pattern.test(body)).map(([, head]) => head)
+    const where = (pattern: RegExp) => all.filter(([, , body]) => pattern.test(body))
     const gradients = where(/gradient\(/i)
-    expect(gradients.filter((head) => !GRADIENT_SELECTORS.includes(head))).toEqual([])
-    // 불러오기 줄 · Q 띠 · 로그인 바탕 빛은 실제로 그라데이션이다(빈 검사가 아니다)
-    expect(gradients).toEqual(expect.arrayContaining(['[data-loadbar]', '[data-qband]', '[data-login-glow]']))
-    expect(where(/backdrop-filter/i)).toEqual(BLUR_SELECTORS)
-    expect(where(/blur\(/i)).toEqual(BLUR_SELECTORS)
-    // 장식 선택자(맨 위 규칙)의 색은 var(토큰)뿐이다
-    for (const [, head, body] of all.filter(([at, h]) => at.length === 0 && [...GRADIENT_SELECTORS, ...BLUR_SELECTORS].includes(h))) {
+    expect(gradients.filter(([at, head]) => !(at.length === 0 && [...GRADIENT_SELECTORS, ...MOCKB_GRADIENTS].includes(head))).map(([at, head]) => [at, head])).toEqual([])
+    // 불러오기 줄 · Q 띠 · 로그인 바탕 빛과 시안 B 장식은 실제로 그라데이션이다(빈 검사가 아니다)
+    expect(gradients.map(([, head]) => head)).toEqual(expect.arrayContaining(['[data-loadbar]', '[data-qband]', '[data-login-glow]', ...MOCKB_GRADIENTS]))
+    expect(where(/backdrop-filter/i).map(([at, head]) => [at, head])).toEqual([...BLUR_SELECTORS, ...MOCKB_BLURS].map((head) => [[], head]))
+    expect(where(/blur\(/i).map(([at, head]) => [at, head])).toEqual([...[...BLUR_SELECTORS, ...MOCKB_BLURS].map((head): [string[], string] => [[], head]), ...MOCKB_BLUR_FRAMES.map(frame)])
+    // 장식 선택자(맨 위 규칙)의 색은 var(토큰)뿐이다(시안 B 장식에는 색 없이 투명도 · 자리만 가진 것도 있다)
+    for (const [, head, body] of all.filter(([at, h]) => at.length === 0 && [...GRADIENT_SELECTORS, ...BLUR_SELECTORS, ...MOCKB_RULES].includes(h))) {
       expect(body.match(HEX), head).toBeNull()
       expect(body.match(COLOR_FN), head).toBeNull()
-      expect(body, head).toMatch(/var\(--[\w-]+\)/)
+      if (!MOCKB_RULES.includes(head)) expect(body, head).toMatch(/var\(--[\w-]+\)/)
     }
     // 장식 선택자는 layer 밖 맨 위에 한 번씩이다(움직임 블록 안 같은 선택자는 움직임만 가진다 — globals.test가 본다)
     const top = rules(outsideLayers(globals())).map(([sel]) => sel.replace(/\s+/g, ' '))
-    for (const sel of GLOW_RULES) expect(top.filter((s) => s === sel), sel).toHaveLength(1)
+    for (const sel of [...GLOW_RULES, ...MOCKB_RULES]) expect(top.filter((s) => s === sel), sel).toHaveLength(1)
   })
 
-  it('AC-202.4·AC-4416.1·AC-17103.2: 그림자 값은 토큰 --elev-float · --st-card-shadow · --elev-glow(와 그 밝은 값)뿐이고, box-shadow는 [data-loadbar] · [data-tab-runner]의 var(--elev-glow)뿐이다(text-shadow · drop-shadow 없음)', () => {
+  it('AC-202.4·AC-4416.1·AC-17103.2·AC-17201.2: 그림자 값은 토큰 --elev-float · --st-card-shadow · --elev-glow · --elev-toast · --elev-tip(와 그 밝은 값)뿐이고, box-shadow는 [data-loadbar] · [data-tab-runner]와 시안 B 장식 넷 · 키프레임 넷 단계뿐, text-shadow는 [data-current] 하나, drop-shadow는 시안 B 장식 넷과 ui-verify 한 단계뿐이다', () => {
     // @theme inline의 이름(--shadow-*)은 토큰을 가리키기만 한다(AC-202.2 시험) — 값 자리만 본다
     const css = removeBlocks(globals(), /@theme\b[^{;]*\{/)
-    expect(css).not.toMatch(/text-shadow\s*:/i)
-    expect(css).not.toMatch(/drop-shadow/i)
+    const all = allRulesOf(css)
+    const at = (pattern: RegExp) => all.filter(([, , body]) => pattern.test(body)).map(([where, head]) => [where, head])
+    expect(at(/text-shadow\s*:/i)).toEqual([[[], '[data-current]']])
+    expect(at(/drop-shadow/i)).toEqual([...MOCKB_DROP_SHADOWS.map((head): [string[], string] => [[], head]), ...MOCKB_DROP_FRAMES.map(frame)])
     const shadowLike = allDeclarations(css).filter(([prop, value]) => /shadow|^--elev-/.test(prop) || SHADOW_LIKE.test(value) || /rgba?\(/.test(value))
     const props = [...new Set(shadowLike.map(([prop]) => prop))].sort()
-    expect(props).toEqual(['--elev-float', '--elev-glow', '--st-card-shadow', 'box-shadow'])
+    expect(props).toEqual(['--elev-float', '--elev-glow', '--elev-tip', '--elev-toast', '--st-card-shadow', 'box-shadow', 'text-shadow'])
     const valuesOf = (prop: string) => [...new Set(shadowLike.filter(([p]) => p === prop).map(([, value]) => value))].sort()
     expect(valuesOf('--elev-float')).toEqual([ELEV_FLOAT_DARK, ELEV_FLOAT].sort())
     expect(valuesOf('--st-card-shadow')).toEqual([ST_CARD_SHADOW_DARK, ST_CARD_SHADOW].sort())
     expect(valuesOf('--elev-glow')).toEqual(['0 0 20px var(--glow)', 'none'].sort())
-    expect(valuesOf('box-shadow')).toEqual(['var(--elev-glow)'])
+    expect(valuesOf('--elev-toast')).toEqual([MOCKB_TOKENS['--elev-toast']![0], 'none'].sort())
+    expect(valuesOf('--elev-tip')).toEqual([MOCKB_TOKENS['--elev-tip']![0], 'none'].sort())
+    expect(valuesOf('text-shadow')).toEqual(['0 0 14px var(--glow)'])
+    // box-shadow 값의 색은 토큰(var)이나 transparent뿐이다
+    for (const value of valuesOf('box-shadow')) {
+      expect(value.match(HEX), value).toBeNull()
+      expect(value.match(COLOR_FN), value).toBeNull()
+      expect(value, value).toMatch(/var\(--[\w-]+\)|transparent/)
+    }
     // 토큰은 :root · [data-paper] · 인쇄 :root에 한 번씩
-    for (const prop of ['--elev-float', '--st-card-shadow', '--elev-glow']) expect(shadowLike.filter(([p]) => p === prop), prop).toHaveLength(3)
-    const boxShadows = allRulesOf(css).filter(([, , body]) => /box-shadow\s*:/.test(body))
-    expect(boxShadows.map(([at, head]) => [at, head])).toEqual(GLOW_SHADOW_SELECTORS.map((head) => [[], head]))
+    for (const prop of ['--elev-float', '--st-card-shadow', '--elev-glow', '--elev-toast', '--elev-tip']) expect(shadowLike.filter(([p]) => p === prop), prop).toHaveLength(3)
+    expect(at(/box-shadow\s*:/)).toEqual([...[...GLOW_SHADOW_SELECTORS, ...MOCKB_BOX_SHADOWS].map((head): [string[], string] => [[], head]), ...MOCKB_BOX_FRAMES.map(frame)])
   })
 
   it('AC-202.4·AC-17101.3: body는 하나이고 바탕 canvas·글자 ink·글꼴 var(--font-ui)·keep-all·가로 넘침 clip이다', () => {
@@ -1277,15 +1378,16 @@ describe('AC-202.4·AC-17103.1·AC-17103.2: globals.css 장식은 정한 선택�
     '@media (prefers-reduced-motion: no-preference)',
   ]
 
-  it('AC-202.4·AC-601.17·AC-4417.4·AC-17103.1: layer 밖 선택자는 토큰 블록 넷(:root · [data-paper] · 인쇄 · [data-cal-root])·body·모션 줄이기 블록과 비트 읽는 표시 둘(과 그 @keyframes), 통계 화면 움직임·휴대폰 값, 허용 장식 선택자뿐이고, 모션 줄이기는 모든 animation·transition을 끈다', () => {
+  it('AC-202.4·AC-601.17·AC-4417.4·AC-17103.1·AC-17201.2: layer 밖 선택자는 토큰 블록 넷(:root · [data-paper] · 인쇄 · [data-cal-root])·body·모션 줄이기 블록과 비트 읽는 표시 둘(과 그 @keyframes), 통계 화면 움직임·휴대폰 값, 허용 장식 선택자(시안 B 장식 · @property 둘 포함)뿐이고, 모션 줄이기는 모든 animation·transition을 끈다', () => {
     const outside = outsideLayers(globals())
     const selectors = rules(outside).map(([s]) => s.replace(/\s+/g, ' '))
-    const allowed = new Set([...TOKEN_BLOCKS, 'body', '@media (prefers-reduced-motion: reduce)', ...BIT_READ_RULES, ...ST_RULES, ST_PHONE_HEAD, ...GLOW_RULES])
+    const allowed = new Set([...TOKEN_BLOCKS, 'body', '@media (prefers-reduced-motion: reduce)', ...BIT_READ_RULES, ...ST_RULES, ST_PHONE_HEAD, ...GLOW_RULES, ...MOCKB_RULES])
     expect(selectors.filter((s) => !allowed.has(s))).toEqual([])
     expect(selectors.filter((s) => BIT_READ_RULES.includes(s))).toEqual(BIT_READ_RULES)
     expect(selectors.filter((s) => ST_RULES.includes(s))).toEqual(ST_RULES)
     expect(selectors.filter((s) => TOKEN_BLOCKS.includes(s))).toEqual(TOKEN_BLOCKS)
     expect(selectors.filter((s) => GLOW_RULES.includes(s))).toEqual(GLOW_RULES)
+    expect(selectors.filter((s) => MOCKB_RULES.includes(s))).toEqual(MOCKB_RULES)
     // 움직임을 켠 기기 블록(no-preference, 통계 화면 바탕 강조)과 헷갈리지 않게 reduce 블록을 찾는다
     const motion = rules(outside).find(([s]) => /prefers-reduced-motion:\s*reduce/.test(s))?.[1] ?? ''
     expect(motion).toMatch(/\*\s*,\s*\*::before\s*,\s*\*::after\s*\{/)
@@ -1308,6 +1410,7 @@ describe('AC-17101.1~.4 · AC-17102.1~.3: 어두운 앱 토큰과 밝은 울타�
     const root = Object.fromEntries(declarations(rootBodies().join('\n')).map(([name, value]) => [name, upperHex(value)]))
     for (const [name, value] of Object.entries(DARK_CHANGED)) expect(root[name], name).toBe(upperHex(value))
     for (const [name, [dark]] of Object.entries(NEW_TOKENS)) expect(root[name], name).toBe(upperHex(dark))
+    for (const [name, [dark]] of Object.entries(MOCKB_TOKENS)) expect(root[name], name).toBe(upperHex(dark))
     const untouched = Object.keys(PRE_TOKENS).filter((name) => !(name in DARK_CHANGED))
     expect(untouched).toEqual(expect.arrayContaining(['--fs-body', '--lh-body', '--w-app', '--gutter', '--font-ui', '--st-t-toggle', '--talk-bg', '--cal-sage', '--cal-default', '--leave-annual-soft']))
     for (const name of untouched) expect(root[name], name).toBe(upperHex(PRE_TOKENS[name]!))

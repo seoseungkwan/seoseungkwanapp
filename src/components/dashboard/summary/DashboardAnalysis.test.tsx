@@ -1144,16 +1144,17 @@ describe('짜임 — 폭별 칸 (AC-311.7)', () => {
     draw(NONE)
     const group = screen.getByRole('group', { name: '기간' })
     hasAll(group, `${ds.segment.group} max-md:grid-cols-3`)
-    hasAll(group, 'inline-flex overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full max-md:grid-cols-3')
-    for (const b of periodButtons()) hasAll(b, 'h-7.5 px-3 text-small max-md:h-11')
+    hasAll(group, 'inline-flex gap-0.5 rounded-seg border border-line bg-well p-0.75 max-md:grid max-md:w-full max-md:grid-cols-3')
+    for (const b of periodButtons()) hasAll(b, 'h-7 px-3.25 text-small max-md:h-11')
     const [b7, b30, b90] = periodButtons()
-    hasAll(b30!, 'bg-accent-soft text-accent-strong font-semibold')
+    hasAll(b30!, 'bg-accent-soft text-accent font-semibold')
     for (const b of [b7!, b90!]) {
-      hasAll(b, 'font-medium text-ink-2')
+      hasAll(b, 'font-medium text-muted')
       expect(classesOf(b)).not.toContain('bg-accent-soft')
     }
-    // 단추 사이 1px 세로선(첫 단추는 없음)
-    for (const b of periodButtons()) hasAll(b, 'border-l border-line-strong first:border-l-0')
+    // 단추 사이(시안 B .seg): 세로선 대신 홈 안 알약(모서리 5px) 사이 2px
+    for (const b of periodButtons()) hasAll(b, 'rounded-tag')
+    hasAll(screen.getByRole('group', { name: '기간' }), 'gap-0.5')
     hasAll(within(region('기간별 흐름')).getByText('10월 1일 – 10월 30일'), 'ml-auto whitespace-nowrap text-small text-muted')
   })
 
@@ -1319,7 +1320,7 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
     const check = () => {
       for (const b of periodButtons()) {
         if (b.getAttribute('aria-pressed') === 'true') expect(classesOf(b)).not.toContain('transition')
-        else hasAll(b, 'transition hover:bg-raised') // ds.segment.off(ui-glow AC-17106.3)
+        else hasAll(b, 'transition hover:bg-hover') // ds.segment.off(ui-glow AC-17106.3 · 시안 B hover)
         hasAll(b, 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
         expect(classesOf(b).filter((t) => /^(?:duration|delay|ease|transition-)/.test(t))).toEqual([])
       }

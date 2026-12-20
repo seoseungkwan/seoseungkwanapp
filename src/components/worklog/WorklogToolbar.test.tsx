@@ -276,10 +276,11 @@ describe('AC-009.4 단추', () => {
     expect(screen.getAllByRole('button')).toHaveLength(names.length)
   })
 
-  it('AC-009.4: 날짜 칸은 ds.input이고 모든 폭에서 44px이다', () => {
+  it('AC-009.4: 날짜 칸은 ds.input이고 휴대폰에서 44px이다(넓은 화면은 ds.input 시안 B 최소 35px)', () => {
     setup()
     expect(hasClasses(dateInput(), ds.input)).toBe(true)
-    expect(dateInput().classList.contains('h-11')).toBe(true)
+    expect(dateInput().classList.contains('max-md:h-11')).toBe(true)
+    expect(dateInput().classList.contains('min-h-[35px]')).toBe(true)
   })
 })
 

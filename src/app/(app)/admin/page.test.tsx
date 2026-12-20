@@ -178,7 +178,7 @@ describe('/admin 페이지 이름 (ui-90 REQ-417)', () => {
     const html = renderToStaticMarkup((await AdminPage()) as ReactElement)
     expect(html.match(/<h1\b/g)).toHaveLength(1)
     expect(html.match(/관리자<\/p>/g)).toHaveLength(1)
-    expect(html).toMatch(/<p\b[^>]*\btext-accent\b[^>]*><svg\b[^>]*>.*?<\/svg>관리자<\/p><h1\b[^>]*\btext-display-m\b[^>]*>가입 승인<\/h1>/)
+    expect(html).toMatch(/<p\b[^>]*\btext-accent\b[^>]*><svg\b[^>]*>.*?<\/svg>관리자<\/p><h1\b[^>]*\btext-headline-page\b[^>]*>가입 승인<\/h1>/)
   })
 
   it('AC-417.1: 탭 이름(metadata)과 h1이 같은 "가입 승인"이고 h1 바로 위에 "관리자" 표시가 있다. "가입 신청" h1·"병원 이름"·"니다." 글자가 없다', async () => {

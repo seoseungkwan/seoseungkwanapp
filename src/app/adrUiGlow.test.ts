@@ -28,10 +28,10 @@ describe('AC-17103.4: docs/ADR.md의 ADR-093', () => {
     return section(doc, heads[0]!)
   }
 
-  it('AC-17103.4: ADR-093은 문서 맨 끝(ADR-092 다음)에 결정 · 이유 · 트레이드오프로 적혀 있다', () => {
+  it('AC-17103.4: ADR-093은 ADR-092 다음에 결정 · 이유 · 트레이드오프로 적혀 있고, 그 뒤에는 이 결정을 바꾼 ADR-094(ui-mockb)만 있다', () => {
     const doc = read('docs/ADR.md')
     expect(doc.indexOf('### ADR-093')).toBeGreaterThan(doc.indexOf('### ADR-092'))
-    expect(doc.slice(doc.indexOf('### ADR-093') + 1)).not.toMatch(/\n### ADR-/)
+    expect([...doc.slice(doc.indexOf('### ADR-093') + 1).matchAll(/\n### (ADR-\d+)/g)].map((m) => m[1])).toEqual(['ADR-094'])
     for (const word of ['**결정**', '**이유**', '**트레이드오프**']) expect(adr(), word).toContain(word)
   })
 
