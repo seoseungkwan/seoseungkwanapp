@@ -218,10 +218,11 @@ describe('AC-17102.5 · AC-17119.1: 예전 판 대조에서 찾은 모양 두 �
 
 // 마지막 독립 검토 · 코덱스 검토에서 찾은 곳(사용자 지시: 전에 있던 것은 다 보여야 한다)
 describe('AC-17102.4 · AC-17108.1 · AC-17108.3: 마지막 검토에서 찾은 곳', () => {
-  it('AC-17102.4: 구글 미리 보기 칩 · 설정 로고 미리보기 칸은 밝은 울타리(예전 모양 그대로)', () => {
-    expect(PAPER_ROOTS.map(({ file }) => file)).toEqual(
-      expect.arrayContaining(['src/components/gcalSettings/colors/ColorPalette.tsx', 'src/components/settings/ClinicProfileCard.tsx']),
-    )
+  it('AC-17102.4 · AC-17202.3: 구글 미리 보기 칩은 밝은 울타리(예전 모양 그대로), 설정 로고 미리보기 칸은 ui-mockb에서 앱 모양으로 나왔다', () => {
+    const files = PAPER_ROOTS.map(({ file }) => file)
+    expect(files).toEqual(expect.arrayContaining(['src/components/gcalSettings/colors/ColorPalette.tsx']))
+    // ui-mockb AC-17202.3: 로고는 흰 판 없이 앱 머리 띠와 같은 바탕에서 미리 본다(어두운 로고만 작은 판)
+    expect(files).not.toContain('src/components/settings/ClinicProfileCard.tsx')
   })
 
   it('AC-17108.1 · AC-17108.3: 머리말 · Q 띠는 좁으면 줄을 바꿔(예전 머리 줄 · 알림 띠의 flex-wrap) 오른쪽 단추가 잘리지 않는다', () => {
