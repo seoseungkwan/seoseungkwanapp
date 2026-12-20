@@ -37,8 +37,9 @@ describe('AC-17118.2 · AC-17118.4: 앱 전체 뒤집힘 규칙 0건(울타리 �
 
   it('AC-17118.2: 훑기가 정말 본다 — 울타리 밖 파일에 옛 class를 넣으면 잡힌다', () => {
     const file = 'src/components/library/ShortNotice.tsx'
-    const old = read(file).replace('${ds.tone.toast}', 'bg-ink text-surface shadow-float')
-    expect(old).not.toBe(read(file))
+    // ui-mockb: 알림이 공용 Toast로 옮겨 가 갈아 끼울 글이 없어졌다 — 옛 class 줄을 파일 끝에 더해 본다
+    const old = `${read(file)}\nexport const OldNotice = () => <div className="bg-ink text-surface shadow-float" />\n`
+    expect(classTextsOf(read(file), file, PAPER_PARTS).flatMap(darkBreaks)).toEqual([])
     expect(classTextsOf(old, file, PAPER_PARTS).flatMap(darkBreaks).length).toBeGreaterThan(0)
   })
 })
