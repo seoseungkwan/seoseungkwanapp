@@ -80,6 +80,8 @@ const UI_GLOW_TRANSITIONS: Array<[string, string]> = [
   ['[data-tab-runner]', `transform 250ms ${UI_EASE}, width 250ms ${UI_EASE}`],
   ['[data-tab-runner][data-still]', 'none'],
 ]
+// 밝은 울타리 · 인쇄 움직임 끄기(ui-mockb '지키는 것' · AC-17210.2): 움직임 블록 안 탭 밑줄 다음, 키프레임 앞. 값은 paperFence.test.tsx가 본다
+const PAPER_MOTION_OFF = ['[data-paper], [data-paper] *, [data-paper] *::before, [data-paper] *::after', '[data-paper] [data-pulse]::after, [data-paper] [data-breath]::after', '@media print']
 // 시안 B 움직임(ui-mockb design.md §2, ADR-094): 새 키프레임 40개와 그 규칙 [선택자, animation 값](no-preference 블록 안 글 차례).
 // 표시 · 키프레임 표는 mockbBase.test.ts가 박고, 여기서는 전체 움직임 목록 · 차례를 지금 글과 맞춘다
 const MOCKB_KEYFRAMES = [
@@ -167,6 +169,9 @@ describe('AC-601.17·AC-4417.1·AC-9805.3·AC-17104.1: 움직이는 것은 비�
       'animation: ln-pulse 1.4s ease-out 1.3s infinite',
       ...UI_GLOW_ANIMATIONS.map(([, value]) => `animation: ${value}`),
       ...MOCKB_ANIMATIONS.map(([, value]) => `animation: ${value}`),
+      // 밝은 울타리 · 인쇄 움직임 끄기(AC-17210.2): 종이 안 · 인쇄 둘, 그 뒤 모션 줄이기 전역 끄기
+      'animation: none !important',
+      'animation: none !important',
       'animation: none !important',
     ])
   })
@@ -292,6 +297,7 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
       ...UI_GLOW_ANIMATIONS.map(([selector]) => selector),
       ...MOCKB_ANIMATIONS.map(([selector]) => selector),
       ...UI_GLOW_TRANSITIONS.map(([selector]) => selector),
+      ...PAPER_MOTION_OFF,
       ...UI_GLOW_KEYFRAMES.map((name) => `@keyframes ${name}`),
       ...MOCKB_KEYFRAMES.map((name) => `@keyframes ${name}`),
     ])

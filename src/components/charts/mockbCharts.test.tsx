@@ -48,6 +48,39 @@ describe('AC-17205.4 여러 줄 선(LinesChart) 한 줄', () => {
     expect(stops.map((stop) => stop.getAttribute('offset'))).toEqual(['0', '0.42', '1'])
   })
 
+  // 평평한 한 줄(값이 모두 같음)의 선은 높이 0 상자다. 기본 objectBoundingBox 그라데이션은 SVG 규격상 그런 상자에 칠하지 않아 추이 선이 사라진다 —
+  // 선 그라데이션은 그림 좌표(userSpaceOnUse)로 그 선의 x 범위(첫 점 → 끝 점, 지금 모양과 같은 자리)에 건다
+  it.each([
+    ['5, 5, 5', [5, 5, 5]],
+    ['0, 0, 0', [0, 0, 0]],
+    ['오르내림', [410, 455, 430, 502]],
+  ])('AC-17205.4: 한 줄 선(%s)의 그라데이션은 그림 좌표(userSpaceOnUse)이고 x1 · x2가 선의 첫 점 · 끝 점 x(끝 있는 수, 가로)라 평평해도 칠해진다', (_name, values) => {
+    const labels = values.map((_, i) => `${i + 1}월`)
+    const { container } = render(<LinesChart viz={{ kind: 'lines', labels, series: [{ name: '내원', values }], unit: '건' }} size="M" />)
+    const line = container.querySelector('path.gl')!
+    const gradient = gradientOf(container, line.getAttribute('stroke'))
+    expect(gradient.getAttribute('gradientUnits')).toBe('userSpaceOnUse')
+    const [x1, x2, y1, y2] = ['x1', 'x2', 'y1', 'y2'].map((name) => Number(gradient.getAttribute(name)))
+    for (const value of [x1, x2, y1, y2]) expect(Number.isFinite(value), String(value)).toBe(true)
+    expect(y1).toBe(y2)
+    // 선 d의 첫 점 · 끝 점 x
+    const xs = [...line.getAttribute('d')!.matchAll(/[ML]([\d.-]+),/g)].map((m) => Number(m[1]))
+    expect(x1).toBe(xs[0])
+    expect(x2).toBe(xs.at(-1))
+    expect(x2).toBeGreaterThan(x1!)
+  })
+
+  it('AC-17205.4: 선 그라데이션(…-stroke)은 그 그라데이션을 쓰는 그림(한 줄 선)에만 있고 모두 그림 좌표다 — 작은 선(SparkChart)은 면 채움만 쓴다', () => {
+    const spark = render(<SparkChart viz={{ kind: 'spark', values: [4, 4, 4], partialLast: false }} size="S" />)
+    expect(spark.container.querySelector('linearGradient[id$="-stroke"]')).toBeNull()
+    expect(spark.container.querySelector('path[data-fill]')).not.toBeNull()
+    cleanup()
+    const lines = render(<LinesChart viz={ONE} size="M" />)
+    const strokes = [...lines.container.querySelectorAll('linearGradient[id$="-stroke"]')]
+    expect(strokes).toHaveLength(1)
+    for (const one of strokes) expect(one.getAttribute('gradientUnits')).toBe('userSpaceOnUse')
+  })
+
   it('AC-17205.4: 면은 선 아래 그라데이션 채움(.29 → .11 → .02, data-fill)이고 흰 빛 선(data-trace)은 같은 길에 투명으로 있다', () => {
     const { container } = render(<LinesChart viz={ONE} size="M" />)
     const line = container.querySelector('path.gl')!

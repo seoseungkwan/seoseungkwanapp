@@ -1850,6 +1850,34 @@ body {
     transition: none;
   }
 
+  /* 밝은 울타리 · 인쇄(ui-mockb '지키는 것': 종이 · 보고서는 그대로): 종이(data-paper) 안과 인쇄에는 움직임이 없다 — 종이 안 그래프가 덜 그려진 채 찍히지 않게.
+     모든 키프레임은 쉬는 모양이 다 그린 모양이라(backwards 채움 · 끝 값 없는 키프레임, 끝 모양을 남기는 것은 나가는 장면뿐) animation: none이 곧 끝 모양이다.
+     표시 규칙의 선택자 무게와 상관없이 이기게 !important(모션 줄이기 전역 끄기와 같은 값). 움직임으로만 있는 고리 둘(끝 점 · 출처 점)은 그리지 않는다 */
+  [data-paper],
+  [data-paper] *,
+  [data-paper] *::before,
+  [data-paper] *::after {
+    animation: none !important;
+  }
+
+  [data-paper] [data-pulse]::after,
+  [data-paper] [data-breath]::after {
+    content: none;
+  }
+
+  @media print {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+    }
+
+    [data-pulse]::after,
+    [data-breath]::after {
+      content: none;
+    }
+  }
+
   @keyframes ui-rise {
     from {
       opacity: 0;
@@ -2191,10 +2219,13 @@ body {
     }
   }
 
+  /* 기다리는 동안(지연 + backwards) 칸은 from 자리(위로 39px)에 선다 — 보이지 않는 칸이 아래 칸의 누름을 가로채지 않게 from은 visibility: hidden.
+     visibility는 사이 값이 visible이라 움직이기 시작하면 곧바로 보이고 눌린다(AC-17206.4) */
   @keyframes ui-slot {
     from {
       opacity: 0;
       transform: translateY(-39px) scale(.95);
+      visibility: hidden;
     }
     66% {
       opacity: 1;

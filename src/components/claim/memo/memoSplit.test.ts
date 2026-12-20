@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InputTargets, LeftReason, MemoCompare, TargetRow } from '@/types/precheck'
-import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
+import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts, watchDone, type DoneWatch } from './memoSplit'
 
 // 두 칸 보기의 목록 펼치기·옮기기·상태 줄 고르기(AC-3101.2·AC-3101.3·AC-3101.5·AC-3101.6·AC-3101.8·AC-3102.2·AC-3103.5~AC-3103.8). 순수 함수다. 이름·차트는 지어낸 것이다
 
@@ -187,5 +187,50 @@ describe('AC-3103.5~AC-3103.8 복사할 수 있나와 상태 줄', () => {
     expect(copyStatus({ ...base, ...all, editing: true, locked: true, storeStuck: true })).toBe('editing')
     expect(copyStatus({ ...base, ...all, locked: true, storeStuck: true })).toBe('locked')
     expect(copyStatus({ ...base, ...all, storeStuck: true })).toBe('stuck')
+  })
+})
+
+// 완료가 "된" 줄(ui-mockb AC-17207.4: "한 사람이 완료가 되면 그 줄에 data-checked · ✓ data-verify"). 바로 앞 그림에서 미완료로 보이던 줄이 같은 보기에서 완료로 보이면 그 줄이다.
+// 처음 그림 · 보기를 바꾼 그림(줄이 새로 그려진다) · 보이지 않을 때 완료된 줄은 아니다. 움직이는 동안 다른 것이 바뀌어도(고른 사람 옮김 등) 보이고 완료인 동안은 그대로다
+describe('ui-mockb AC-17207.4 완료가 "된" 줄(watchDone)', () => {
+  const look = (before: DoneWatch | null, batch: TargetRow[], show: 'all' | 'todo' | 'done' = 'all', stayKey: string | null = null) => watchDone(before, listGroups(targets(batch), show, stayKey), show)
+  const fresh = (watch: DoneWatch) => [...watch.fresh].sort()
+
+  it('AC-17207.4: 처음 그림에서는 이미 완료인 줄도 완료가 "된" 줄이 아니다(불러올 때 한꺼번에 번쩍이지 않는다)', () => {
+    expect(fresh(look(null, [row('a', { done: true }), row('b')]))).toEqual([])
+  })
+
+  it('AC-17207.4: 앞 그림에서 미완료로 보이던 줄이 같은 보기에서 완료로 보이면 그 줄만 완료가 "된" 줄이다', () => {
+    const first = look(null, [row('a'), row('b'), row('c', { done: true })])
+    expect(fresh(look(first, [row('a', { done: true }), row('b'), row('c', { done: true })]))).toEqual(['a'])
+  })
+
+  it('AC-17207.4: 완료가 "된" 줄은 보이고 완료인 동안 다음 그림에도 그대로다(고른 사람을 옮겨도 움직임이 끊기지 않는다). 완료가 풀리면 빠진다', () => {
+    const first = look(null, [row('a'), row('b')])
+    const doneA = look(first, [row('a', { done: true }), row('b')])
+    const moved = look(doneA, [row('a', { done: true }), row('b')])
+    expect(fresh(moved)).toEqual(['a'])
+    expect(fresh(look(moved, [row('a'), row('b')]))).toEqual([])
+  })
+
+  it('AC-17207.4: 보기를 바꾸면(전체 → 미완료 → 전체) 완료가 "된" 줄은 없다 — 다시 그려진 완료 줄이 번쩍이지 않는다', () => {
+    const first = look(null, [row('a'), row('b')])
+    const doneA = look(first, [row('a', { done: true }), row('b')])
+    expect(fresh(doneA)).toEqual(['a'])
+    const todo = look(doneA, [row('a', { done: true }), row('b')], 'todo')
+    expect(fresh(todo)).toEqual([])
+    expect(fresh(look(todo, [row('a', { done: true }), row('b')], 'all'))).toEqual([])
+  })
+
+  it('AC-17207.4: 보이지 않는 동안 완료된 줄(미완료 보기에서 빠진 사람 · 목록이 없던 때)은 다시 보여도 완료가 "된" 줄이 아니다. 미완료 보기에서 고른 채 완료된 사람(머물 사람)은 보이므로 그 줄이다', () => {
+    const todo = look(null, [row('a'), row('b')], 'todo')
+    // 고른 a가 완료 — 머물 사람이라 미완료 보기에도 남아 보인다
+    const stay = look(todo, [row('a', { done: true }), row('b')], 'todo', 'a')
+    expect(fresh(stay)).toEqual(['a'])
+    // 다음 사람으로 옮기면 a는 빠지고, b가 보이지 않는 동안 완료돼도 그 줄이 아니다
+    const gone = look(stay, [row('a', { done: true }), row('b')], 'todo', 'b')
+    expect(fresh(gone)).toEqual([])
+    const hidden = watchDone(gone, [], 'todo')
+    expect(fresh(look(hidden, [row('a', { done: true }), row('b', { done: true })], 'todo', 'b'))).toEqual([])
   })
 })

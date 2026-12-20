@@ -171,15 +171,19 @@ function Hatch({ id }: { id: string }) {
 const useHatchId = () => `sbhatch${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 const useGradId = () => `plot${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
-// 시안 B 선 · 면 그라데이션(시안 plot() defs): 선 = accent → accent(.42) → tail, 면 = 위 accent .29 → tail .11(.72) → 아래 tail .02
-function PlotGradients({ id }: { id: string }) {
+// 시안 B 선 · 면 그라데이션(시안 plot() defs): 선 = accent → accent(.42) → tail, 면 = 위 accent .29 → tail .11(.72) → 아래 tail .02.
+// 선(line, 선을 그리는 그림만 줌)은 그림 좌표(userSpaceOnUse)로 그 선의 첫 점 → 끝 점 x에 건다 — 기본 objectBoundingBox는 평평한 선(높이 0 상자)에
+// 칠하지 않아(SVG 규격) 추이 선이 사라진다. 자리는 선 상자의 가로 범위와 같아 지금 모양 그대로다. 면은 높이가 늘 있어(선 → 바닥) 상자 그대로 둔다
+function PlotGradients({ id, line }: { id: string; line?: { x1: number; x2: number } }) {
   return (
     <defs>
-      <linearGradient id={`${id}-stroke`}>
-        <stop offset="0" stopColor="var(--accent)" />
-        <stop offset="0.42" stopColor="var(--accent)" />
-        <stop offset="1" stopColor="var(--tail)" />
-      </linearGradient>
+      {line ? (
+        <linearGradient id={`${id}-stroke`} gradientUnits="userSpaceOnUse" x1={px(line.x1)} y1="0" x2={px(line.x2)} y2="0">
+          <stop offset="0" stopColor="var(--accent)" />
+          <stop offset="0.42" stopColor="var(--accent)" />
+          <stop offset="1" stopColor="var(--tail)" />
+        </linearGradient>
+      ) : null}
       <linearGradient id={`${id}-fade`} x2="0" y2="1">
         <stop offset="0" stopColor="var(--accent)" stopOpacity="0.29" />
         <stop offset="0.72" stopColor="var(--tail)" stopOpacity="0.11" />
@@ -559,11 +563,13 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
   const fx = X(focus)
   const side: TipSide = n > 1 && (fx - pl) / (W - pl - pr) < 0.21 ? 'start' : n > 1 && (fx - pl) / (W - pl - pr) > 0.79 ? 'end' : 'middle'
   const tipX = side === 'start' ? fx - TIP_EDGE : side === 'end' ? fx - TIP_W + TIP_EDGE : fx - TIP_W / 2
+  // 한 줄 선의 x 범위(선 그라데이션 자리): 값 있는 첫 점 → 끝 점
+  const oneXs = one ? viz.series[0]!.values.flatMap((v, i) => (fin(v) ? [X(i)] : [])) : []
   return (
     <div onMouseLeave={() => setHover(null)}>
       {viz.series.length > 1 ? <Legend names={viz.series.map((s) => s.name)} /> : null}
       <Svg w={W} h={H}>
-        {one ? <PlotGradients id={grad} /> : null}
+        {one ? <PlotGradients id={grad} line={oneXs.length > 0 ? { x1: oneXs[0]!, x2: oneXs.at(-1)! } : undefined} /> : null}
         {small
           ? null
           : [0, 1, 2].map((k) => {

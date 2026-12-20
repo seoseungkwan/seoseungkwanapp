@@ -48,7 +48,7 @@ const left = (key: string, over: Partial<ListRow> = {}) => row(key, { chip: null
 type Props = Parameters<typeof MemoList>[0]
 function show(groups: ListGroup[], over: Partial<Props> = {}) {
   const on = { onShow: vi.fn(), onPick: vi.fn() }
-  const props: Props = { groups, counts: { all: 5, todo: 3, done: 2 }, show: 'all', selectedKey: null, failed: new Set(), empty: '이 조건에 맞는 진료가 없어요.', ...on, ...over }
+  const props: Props = { groups, counts: { all: 5, todo: 3, done: 2 }, show: 'all', selectedKey: null, failed: new Set(), fresh: new Set(), empty: '이 조건에 맞는 진료가 없어요.', ...on, ...over }
   const view = render(<MemoList {...props} />)
   return { on, view, props }
 }
@@ -337,7 +337,7 @@ describe('AC-3107.3 환자 줄 울타리', () => {
 
   it('AC-3107.3: 같은 props면 같은 목록이다(안에 쥔 자료가 없다)', () => {
     const groups = SAMPLE()
-    const props: Props = { groups, counts: { all: 4, todo: 3, done: 1 }, show: 'all', selectedKey: 'B', failed: new Set(['A']), empty: '', onShow: () => {}, onPick: () => {} }
+    const props: Props = { groups, counts: { all: 4, todo: 3, done: 1 }, show: 'all', selectedKey: 'B', failed: new Set(['A']), fresh: new Set(), empty: '', onShow: () => {}, onPick: () => {} }
     const first = render(<MemoList {...props} />).container.innerHTML
     cleanup()
     expect(render(<MemoList {...props} />).container.innerHTML).toBe(first)
@@ -431,32 +431,40 @@ describe('AC-9307.1·AC-9302.6·AC-9309.1 목록 줄의 학습 표시', () => {
   })
 })
 
-// 시안 B 확인 표 줄(ui-mockb AC-17207.4): 완료가 된 줄에 표시만 단다. 움직임은 globals.css가 돌린다(타이머 · 상태 없음)
+// 시안 B 확인 표 줄(ui-mockb AC-17207.4): 완료가 "된" 줄에 표시만 단다. 움직임은 globals.css가 돌린다(타이머 · 상태 없음).
+// 완료가 "된" 판단(앞 그림에서 미완료로 보이던 줄)은 화면(MemoPanel · memoSplit.watchDone)이 하고 fresh로 준다 — 환자 줄 울타리(rows)는 class · data-* · CSS 변수만 그린다
 describe('ui-mockb AC-17207.4 완료 줄 표시', () => {
-  it('AC-17207.4: 완료가 "된" 줄(li)에만 data-checked가, 그 완료 꼬리표의 ✓에 data-verify가 붙는다. 완료가 아닌 줄에는 없다', () => {
-    const { view, props } = show([group('batch', [row('A'), row('B')])])
-    view.rerender(<MemoList {...props} groups={[group('batch', [row('A', { done: true }), row('B')])]} />)
+  it('AC-17207.4: 화면이 준 fresh(완료가 "된" 줄)에 든 완료 줄(li)에만 data-checked가, 그 완료 꼬리표의 ✓에 data-verify가 붙는다. 완료가 아닌 줄 · fresh 밖 완료 줄에는 없다', () => {
+    show([group('batch', [row('A', { done: true }), row('B'), row('C', { done: true })])], { fresh: new Set(['A', 'B']) })
     const done = lineOf('A').closest('li')!
-    const todo = lineOf('B').closest('li')!
     expect(done.hasAttribute('data-checked')).toBe(true)
-    expect(todo.hasAttribute('data-checked')).toBe(false)
-    const chip = within(lineOf('A')).getByText('완료')
-    const verify = chip.querySelector('[data-verify]')
+    const verify = within(lineOf('A')).getByText('완료').querySelector('[data-verify]')
     expect(verify?.querySelector('svg')?.outerHTML).toBe(icon('check'))
-    expect(lineOf('B').querySelector('[data-verify]')).toBeNull()
-    // 줄 글은 그대로다(AC-3101.3)
+    for (const key of ['B', 'C']) {
+      expect(lineOf(key).closest('li')!.hasAttribute('data-checked'), key).toBe(false)
+      expect(lineOf(key).querySelector('[data-verify]'), key).toBeNull()
+    }
+    // 완료 꼬리표 · 줄 글은 그대로다(AC-3101.3)
+    expect(within(lineOf('C')).getByText('완료').querySelector('svg')?.outerHTML).toBe(icon('check'))
     expect(lineOf('A').textContent).toBe('1가상환자A11/2 (월)9001완료새 메모')
   })
 
-  it('AC-17207.4: 목록을 처음 그릴 때 이미 완료인 줄은 움직이지 않는다(완료 꼬리표 · 글은 그대로) — 불러올 때 · 보기를 바꿀 때 줄이 한꺼번에 번쩍이지 않게', () => {
+  it('AC-17207.4: fresh가 없으면 완료 줄도 움직이지 않는다 — 목록은 스스로 기억해 판단하지 않아, 미완료로 그렸던 줄이 완료로 다시 그려져도 화면이 fresh를 줄 때만 움직인다', () => {
     const { view, props } = show([group('batch', [row('A', { done: true }), row('B', { done: true })])])
     for (const key of ['A', 'B']) {
       expect(lineOf(key).closest('li')!.hasAttribute('data-checked')).toBe(false)
       expect(lineOf(key).querySelector('[data-verify]')).toBeNull()
       expect(within(lineOf(key)).getByText('완료').querySelector('svg')?.outerHTML).toBe(icon('check'))
     }
-    // 처음부터 완료였던 줄은 다시 그려도 그대로 가만히 있다
+    view.rerender(<MemoList {...props} groups={[group('batch', [row('A'), row('B', { done: true })])]} />)
     view.rerender(<MemoList {...props} groups={[group('batch', [row('A', { done: true }), row('B', { done: true })])]} />)
     expect(lineOf('A').closest('li')!.hasAttribute('data-checked')).toBe(false)
+    view.rerender(<MemoList {...props} groups={[group('batch', [row('A', { done: true }), row('B', { done: true })])]} fresh={new Set(['A'])} />)
+    expect(lineOf('A').closest('li')!.hasAttribute('data-checked')).toBe(true)
+  })
+
+  it('AC-17207.4: 목록 파일은 완료 판단을 기억하지 않는다 — 훅은 고른 줄 스크롤의 ref 하나 · effect 하나뿐이다(환자 줄 울타리는 class · data-* · CSS 변수만)', () => {
+    const source = readFileSync(join(process.cwd(), 'src/components/claim/rows/MemoList.tsx'), 'utf8')
+    expect(source.match(/\buse(?:Ref|Effect|LayoutEffect|State|Memo|Reducer|Callback)(?=\s*[<(])/g)).toEqual(['useRef', 'useEffect'])
   })
 })
