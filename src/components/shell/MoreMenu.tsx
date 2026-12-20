@@ -57,26 +57,29 @@ const ADMIN_MORE: readonly (readonly MenuItem[])[] = [HOUSE, ANALYSIS, ADMIN_ONL
 const wrapClass = 'relative flex shrink-0 md:mr-3 max-md:static'
 // 단추: 탭과 같은 크기(44px·좌우 12px·body), 키보드 초점은 단추 안쪽 2px accent 고리(4px 모서리). 올림 글자색은 짧게 바뀐다
 const buttonBase =
-  'relative inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-control px-3 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-// 기본: 탭 기본 모양(ink-2 500, 올림 ink)
-const buttonIdle = `${buttonBase} font-medium text-ink-2 hover:text-ink`
-// 지금(또는 방금 누른) 항목이 판 안에 있다: 탭 지금 모양(ink 600 + 아래 2px accent 밑줄, 좌우 12px 안쪽)
-const buttonCurrent = `${buttonBase} font-semibold text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent`
-// 판: surface·shadow-float(떠 있는 층). top-full은 nav 아래 1px 선 위에서 시작하므로 1px 내려(mt-px) 선이 보이게 한다.
-// 768px 이상 320px·8px 모서리·1px line 테두리·안쪽 위 4px·좌우 16px·아래 12px / 768px 미만 nav 전체 폭·아래 1px line·아래 16px
-const panelClass =
-  'absolute top-full right-0 mt-px md:right-3 border-line bg-surface px-4 pt-1 shadow-float transition starting:opacity-0 md:w-80 md:max-w-[calc(100vw-3rem)] md:rounded-float md:border md:pb-3 max-md:inset-x-0 max-md:border-b max-md:pb-4'
+  'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-control px-3 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 기본: 탭 기본 모양(muted 500, 올림 ink — ui-glow AC-17107.2)
+const buttonIdle = `${buttonBase} font-medium text-muted hover:text-ink`
+// 지금(또는 방금 누른) 항목이 판 안에 있다: 탭 지금 모양(accent 600). 아래 2px 밑줄은 TabBar의 탭 밑줄 하나가 이 단추 아래로 온다(data-tab-shown, ui-glow AC-17107.2)
+const buttonCurrent = `${buttonBase} font-semibold text-accent`
+// 판: 떠 있는 층 ds.layer(ui-glow AC-17107.5 — float 모서리 · 1px line 테두리 · surface · 떠 있는 그림자). top-full은 nav 아래 1px 선 위에서 시작하므로 1px 내려(mt-px) 선이 보이게 한다.
+// 768px 이상 320px·안쪽 위 4px·좌우 16px·아래 12px / 768px 미만은 지금 모양 그대로(nav 전체 폭·모서리 없음·아래 1px line만·아래 16px)
+const panelClass = `${ds.layer} absolute top-full right-0 mt-px md:right-3 px-4 pt-1 transition starting:opacity-0 md:w-80 md:max-w-[calc(100vw-3rem)] md:pb-3 max-md:inset-x-0 max-md:rounded-none max-md:border-x-0 max-md:border-t-0 max-md:border-b max-md:pb-4`
 // 목록: 위 1px line. 768px 이상 한 칸(마지막 항목 아래 선 없음), 미만 두 칸(칸 사이 16px)
 const listClass = 'grid list-none border-t border-line max-md:grid-cols-2 max-md:gap-x-4'
 const itemWrap = 'md:last:*:border-b-0'
 // 묶음 첫 줄(맨 첫 묶음 빼고): 위 1px line-strong 선(시안 li.gstart, AC-16904.1)
 const groupStartWrap = `${itemWrap} border-t border-line-strong`
-// 판 링크: 44px·좌우 4px·아래 1px line·body, 올림 canvas·누름 아래 1px(150ms)
+// 지금 항목의 줄은 마지막이어도 테두리 아래 선을 지우지 않는다(네 변 테두리 그대로)
+const wrapOf = (groupStart: boolean, isCurrent: boolean) =>
+  isCurrent ? (groupStart ? 'border-t border-line-strong' : undefined) : groupStart ? groupStartWrap : itemWrap
+// 판 링크: 44px·좌우 4px·body, 누름 아래 1px(150ms)
 const itemBase =
-  'flex h-11 items-center justify-between gap-1.5 border-b border-line px-1 text-body no-underline transition hover:bg-canvas active:translate-y-px focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const itemIdle = `${itemBase} font-medium text-ink`
-// 지금 항목: accent-strong 600 + 왼쪽 2px accent 막대(20px, 안쪽 여백만큼 왼쪽으로 당긴다)
-const itemCurrent = `${itemBase} font-semibold text-accent-strong before:-ml-1 before:h-5 before:w-0.5 before:shrink-0 before:bg-accent`
+  'flex h-11 items-center justify-between gap-1.5 px-1 text-body no-underline transition active:translate-y-px focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 기본: 아래 1px line · ink 500, 올림 canvas
+const itemIdle = `${itemBase} border-b border-line font-medium text-ink hover:bg-canvas`
+// 지금 항목(ui-glow AC-17107.5, 시안 .more-tabs .btn[aria-current]): accent-rim 테두리 · accent-soft 바탕 · accent 600 글자
+const itemCurrent = `${itemBase} rounded-control border border-accent-rim bg-accent-soft font-semibold text-accent`
 
 // 단추가 이름을 보일 판 항목. 탭 띠에도 있는 컨설팅은 뺀다(지금 탭 모양이 둘이 되지 않게)
 const inMore = (items: readonly MenuItem[], label: MenuLabel | null) => items.find((m) => m !== CONSULTING_TAB && m.label === label) ?? null
@@ -152,6 +155,7 @@ export function MoreMenu({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         data-pending={inMore(items, pending) !== null ? 'true' : undefined}
+        data-tab-shown={shownItem !== null ? '' : undefined}
         onClick={() => setOpenAt(open ? null : pathname)}
         className={shownItem !== null ? buttonCurrent : buttonIdle}
       >
@@ -166,7 +170,7 @@ export function MoreMenu({
           </p>
           <ul className={listClass}>
             {items.map((item) => (
-              <li key={item.label} className={groupStarts.has(item) ? groupStartWrap : itemWrap}>
+              <li key={item.label} className={wrapOf(groupStarts.has(item), current === item.label)}>
                 <ShellLink
                   from={pathname}
                   href={item.path}

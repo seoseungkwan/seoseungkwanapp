@@ -183,11 +183,16 @@ const panel = () => {
 const READY_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정']
 // 준비 중 탭(MENU ready: false). 수는 NOT_READY_FEATURES에서 센다
 const NOT_READY_TABS = LABELS.filter((l) => !READY_TABS.includes(l))
-// 지금 탭 모양(ink 600 + 아래 2px accent 밑줄)과 기본 모양(ink-2 500)
-const CURRENT_LOOK = 'text-ink font-semibold after:absolute after:bottom-0 after:h-0.5 after:bg-accent'
-const IDLE_LOOK = 'text-ink-2 font-medium hover:text-ink'
-// 불러오기 줄: nav의 마지막 자식(aria-hidden span)
-const loadBar = () => nav().lastElementChild as HTMLElement
+// 지금 탭 모양(accent 600 — 밑줄은 nav 끝 밑줄 하나가 그 탭 아래로 온다, ui-glow AC-17107.2)과 기본 모양(muted 500)
+const CURRENT_LOOK = 'text-accent font-semibold'
+const IDLE_LOOK = 'text-muted font-medium hover:text-ink'
+// 옛 탭 밑줄(after:) class — 이제 어느 탭 · 단추에도 없다(ui-glow AC-17107.2)
+const OLD_UNDERLINE = 'after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent'
+// [더보기] 판 지금 항목 모양(ui-glow AC-17107.5)
+const CURRENT_ITEM = 'border border-accent-rim bg-accent-soft text-accent font-semibold'
+// 불러오기 줄: TabBar 안 data-loadbar 줄(aria-hidden span, ui-glow AC-17107.4)과 nav 맨 끝 탭 밑줄(data-tab-runner, AC-17107.2)
+const loadBar = () => nav().querySelector('[data-loadbar]') as HTMLElement
+const runner = () => nav().querySelector('[data-tab-runner]') as HTMLElement
 // 움직임에 드는 클래스(transition·duration·ease·delay·animate·옮김·돌림·크기·투명도, 변형 앞말 포함)
 const motionOf = (el: Element) =>
   classesOf(el).filter((c) => /(?:^|:)(?:animate-|transition|duration-|delay-|ease-|-?translate-|-?rotate-|-?scale-|opacity-)/.test(c))
@@ -456,7 +461,7 @@ describe('TabBar', () => {
     const claim = within(nav()).getByRole('link', { name: '청구' })
     expect(claim.getAttribute('href')).toBe('/claim')
     expect(claim.getAttribute('aria-current')).toBe('page')
-    hasAll(claim, 'text-ink font-semibold after:bg-accent')
+    hasAll(claim, CURRENT_LOOK)
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
   })
 
@@ -470,8 +475,8 @@ describe('TabBar', () => {
     const current = within(strip()).getByRole('link', { name: label })
     expect(current.getAttribute('href')).toBe(href)
     expect(current.getAttribute('aria-current')).toBe('page')
-    hasAll(current, 'text-ink font-semibold after:absolute after:bottom-0 after:h-0.5 after:bg-accent')
-    hasNone(current, 'text-faint text-ink-2 font-medium')
+    hasAll(current, CURRENT_LOOK)
+    hasNone(current, `text-faint text-ink-2 text-muted font-medium ${OLD_UNDERLINE}`)
     expect(current.hasAttribute('aria-describedby')).toBe(false)
     for (const other of ['청구', '대시보드']) expect(within(nav()).getByRole('link', { name: other }).hasAttribute('aria-current'), other).toBe(false)
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
@@ -494,7 +499,7 @@ describe('TabBar', () => {
       const item = tab(label)
       expect(item.tagName, label).toBe('A')
       expect(classesOf(item), label).toEqual(classesOf(ready))
-      hasAll(item, 'text-ink-2 hover:text-ink transition')
+      hasAll(item, 'text-muted hover:text-ink transition')
       hasNone(item, 'text-faint')
     }
     for (const item of tabItems()) {
@@ -504,11 +509,11 @@ describe('TabBar', () => {
     }
   })
 
-  it('AC-218.2: 탭 모양 — 44px·좌우 12px·body 500 ink-2, 올림 ink, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리)', () => {
+  it('AC-218.2·AC-17107.2: 탭 모양 — 44px·좌우 12px·body 500 muted, 올림 ink, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리)', () => {
     pathname.mockReturnValue('/dashboard')
     render(<TabBar />)
     const idle = within(nav()).getByRole('link', { name: '통계' })
-    hasAll(idle, 'h-11 px-3 text-body font-medium text-ink-2 hover:text-ink whitespace-nowrap')
+    hasAll(idle, 'h-11 px-3 text-body font-medium text-muted hover:text-ink whitespace-nowrap')
     for (const item of [idle, tab('통계')]) {
       hasAll(item, 'h-11 px-3 text-body font-medium')
       hasAll(item, 'rounded-control focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
@@ -516,12 +521,13 @@ describe('TabBar', () => {
     }
   })
 
-  it('AC-218.2: 지금 탭은 ink 600 + 아래 2px accent 밑줄(좌우 12px 안쪽, 모서리 없음), 밑줄 장식 없음', () => {
+  it('AC-218.2·AC-17107.2: 지금 탭은 accent 600이고, 아래 2px accent 밑줄은 탭 자신이 아니라 nav 끝 밑줄 하나(data-tab-runner, 모서리 없음)다', () => {
     render(<TabBar />)
     const current = within(nav()).getByRole('link', { name: '대시보드' })
-    hasAll(current, 'h-11 px-3 text-body text-ink font-semibold')
-    hasAll(current, 'relative after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent')
-    hasNone(current, 'text-accent font-bold font-medium text-ink-2 hover:text-ink after:inset-x-2.5 after:h-0.75 after:rounded-t-xs')
+    hasAll(current, 'h-11 px-3 text-body text-accent font-semibold')
+    hasNone(current, `text-ink font-bold font-medium text-ink-2 text-muted hover:text-ink ${OLD_UNDERLINE} after:inset-x-2.5 after:h-0.75 after:rounded-t-xs`)
+    hasAll(runner(), 'h-0.5 bg-accent')
+    expect(classesOf(runner()).filter((c) => c.startsWith('rounded'))).toEqual([])
     // 랜딩 a 규칙(teal 글자·브라우저 밑줄)이 앱 탭에 닿지 않게 글자색과 no-underline을 직접 준다
     hasAll(current, 'no-underline')
   })
@@ -538,7 +544,9 @@ describe('TabBar', () => {
 
   it('AC-008.7·AC-416.1·AC-13501.1: 탭이 넘치면 어느 폭에서나 탭 띠(nav 첫 자식)만 옆으로 밀린다(얇은 스크롤바, 줄바꿈 없음 — 관리자 탭이 1024px에서도 [더보기]와 겹치지 않게). nav 자신은 밀리지 않는다', () => {
     render(<TabBar />)
-    hasAll(nav(), 'relative flex bg-surface border-b border-line')
+    // 바탕은 위쪽 띠 묶음의 흐림 칸(ui-glow AC-17107.1)이라 탭 줄 자신에는 바탕 class가 없다
+    hasAll(nav(), 'relative flex border-b border-line')
+    hasNone(nav(), 'bg-surface')
     hasNone(nav(), 'overflow-x-auto overflow-hidden [scrollbar-width:thin]')
     hasAll(strip(), 'min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]')
     hasNone(strip(), 'overflow-hidden')
@@ -556,9 +564,9 @@ describe('TabBar', () => {
     }
   })
 
-  it('AC-218.2·AC-2702.1·AC-2702.4: 탭 줄 — 탭 띠 안 줄 하나에 1280 폭·좌우 24px(폰 16px), 첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다. nav 자식은 탭 줄 감싸개(탭 띠 · [더보기] 감싸개) · 불러오기 줄', () => {
+  it('AC-218.2·AC-2702.1·AC-2702.4·AC-17107.2: 탭 줄 — 탭 띠 안 줄 하나에 1280 폭·좌우 24px(폰 16px), 첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다. nav 자식은 탭 줄 감싸개(탭 띠 · [더보기] 감싸개) · 불러오기 줄 · 탭 밑줄(맨 끝)', () => {
     render(<TabBar />)
-    expect(Array.from(nav().children)).toEqual([line(), loadBar()])
+    expect(Array.from(nav().children)).toEqual([line(), loadBar(), runner()])
     expect(Array.from(line().children)).toEqual([strip(), moreWrap()])
     expect(strip().children).toHaveLength(1)
     const row = strip().firstElementChild as HTMLElement
@@ -676,9 +684,9 @@ describe('TabBar', () => {
     expect(within(nav()).getAllByRole('link')).toEqual(links)
     expect(within(nav()).queryAllByRole('button')).toEqual([])
     expect(within(nav()).queryByText(/더보기/)).toBeNull()
-    // 탭 줄 감싸개 안에는 탭 띠 하나뿐이다([더보기] 감싸개 없음). 불러오기 줄은 그대로 nav 끝
+    // 탭 줄 감싸개 안에는 탭 띠 하나뿐이다([더보기] 감싸개 없음). 불러오기 줄 · 탭 밑줄은 그대로 nav 끝(ui-glow AC-17107.2)
     expect(Array.from(line().children)).toEqual([strip()])
-    expect(Array.from(nav().children)).toEqual([line(), loadBar()])
+    expect(Array.from(nav().children)).toEqual([line(), loadBar(), runner()])
     expect(within(strip()).getByRole('link', { name: '수납일지' }).getAttribute('aria-current')).toBe('page')
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
     hasAll(within(strip()).getByRole('link', { name: '업무일지' }), IDLE_LOOK)
@@ -845,24 +853,24 @@ describe('MoreMenu', () => {
     ['/claim/setup', '설정'],
     ['/contacts', '주소록'],
     ['/ai-report', 'AI 리포트'],
-  ])('AC-2702.3: %s에서는 [더보기] 단추가 지금 탭 모양(600·아래 2px accent)이고 글자가 "더보기 · %s"이며, 판 안 그 링크에만 aria-current="page"가 있다. 탭 띠에는 지금 탭이 없다', async (path, label) => {
+  ])('AC-2702.3·AC-17107.5: %s에서는 [더보기] 단추가 지금 탭 모양(accent 600)이고 글자가 "더보기 · %s"이며, 판 안 그 링크에만 aria-current="page"가 있다. 탭 띠에는 지금 탭이 없다', async (path, label) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(<TabBar />)
     const button = moreButton()
     expect(button.textContent).toBe(`더보기 · ${label}`)
-    hasAll(button, `${CURRENT_LOOK} relative after:inset-x-3`)
-    hasNone(button, 'text-ink-2 font-medium')
+    hasAll(button, CURRENT_LOOK)
+    hasNone(button, `text-ink-2 text-muted font-medium ${OLD_UNDERLINE}`)
     expect(strip().querySelectorAll('[aria-current]')).toHaveLength(0)
     for (const item of tabItems()) hasAll(item, IDLE_LOOK)
     await user.click(button)
     const links = within(panel() as HTMLElement).getAllByRole('link')
     const current = links.filter((a) => a.getAttribute('aria-current') === 'page')
     expect(current.map((a) => a.firstElementChild?.textContent)).toEqual([label])
-    hasAll(current[0] as HTMLElement, 'text-accent-strong font-semibold before:h-5 before:w-0.5 before:bg-accent')
+    hasAll(current[0] as HTMLElement, CURRENT_ITEM)
     for (const a of links.filter((x) => !current.includes(x))) {
       hasAll(a, 'text-ink font-medium')
-      hasNone(a, 'text-accent-strong font-semibold before:bg-accent')
+      hasNone(a, CURRENT_ITEM)
     }
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
   })
@@ -872,13 +880,13 @@ describe('MoreMenu', () => {
     ['/stats/x', '통계'],
     ['/claim', '청구'],
     ['/worklog', '업무일지'],
-  ])('AC-2702.3·AC-5801.3: %s에서는 탭 띠의 [%s]이 지금 탭이고 [더보기] 단추는 "더보기"·기본 모양(ink-2 500)이며 판에는 지금 항목이 없다', async (path, label) => {
+  ])('AC-2702.3·AC-5801.3: %s에서는 탭 띠의 [%s]이 지금 탭이고 [더보기] 단추는 "더보기"·기본 모양(muted 500)이며 판에는 지금 항목이 없다', async (path, label) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(<TabBar />)
     expect(moreButton().textContent).toBe('더보기')
     hasAll(moreButton(), IDLE_LOOK)
-    hasNone(moreButton(), 'text-ink font-semibold after:bg-accent')
+    hasNone(moreButton(), `text-accent font-semibold ${OLD_UNDERLINE}`)
     expect(within(strip()).getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page')
     await user.click(moreButton())
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
@@ -1091,8 +1099,9 @@ describe('MoreMenu', () => {
     // 768px 미만 배치는 그대로: 폰 쪽 여백·오른쪽 맞춤을 더하지 않는다
     expect(classesOf(moreWrap()).filter((c) => /^(?:max-md:)?m[rx]-/.test(c))).toEqual([])
     expect(classesOf(p).filter((c) => /^max-md:(?:right|left|m[rx])-/.test(c))).toEqual([])
-    hasAll(p, 'md:w-80 md:max-w-[calc(100vw-3rem)] md:rounded-float md:border')
-    hasAll(p, 'max-md:inset-x-0 max-md:border-b')
+    // 768px 이상 판은 ds.layer 모양(ui-glow AC-17107.5: float 모서리 · 1px line 테두리 · surface · 떠 있는 그림자), 768px 미만은 지금처럼 모서리 없이 아래 선만
+    hasAll(p, `${ds.layer} md:w-80 md:max-w-[calc(100vw-3rem)]`)
+    hasAll(p, 'max-md:inset-x-0 max-md:border-b max-md:rounded-none max-md:border-x-0 max-md:border-t-0')
     // 옛 [전체 메뉴] 판처럼 1024px 이상에서 숨거나 왼쪽 끝에 붙지 않는다
     hasNone(p, 'lg:hidden left-0 inset-x-0 w-80')
     const list = within(p).getByRole('list')
@@ -1118,13 +1127,13 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     await user.click(stripLink('통계'))
     const pressed = stripLink('통계')
     expect(pressed.getAttribute('data-pending')).toBe('true')
-    hasAll(pressed, `${CURRENT_LOOK} after:inset-x-3`)
-    hasNone(pressed, 'text-ink-2 font-medium')
+    hasAll(pressed, CURRENT_LOOK)
+    hasNone(pressed, `text-ink-2 text-muted font-medium ${OLD_UNDERLINE}`)
     expect(pressed.hasAttribute('aria-current')).toBe(false)
     const old = stripLink('대시보드')
     expect(old.getAttribute('aria-current')).toBe('page')
     hasAll(old, IDLE_LOOK)
-    hasNone(old, 'text-ink font-semibold after:bg-accent')
+    hasNone(old, CURRENT_LOOK)
     expect(old.hasAttribute('data-pending')).toBe(false)
     expect(pendings()).toEqual([pressed])
   })
@@ -1244,15 +1253,15 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     hasAll(loadBar(), 'opacity-0')
   })
 
-  it('AC-405.3: 불러오기 줄은 nav 맨 끝의 aria-hidden span — 탭 줄 맨 아래 2px accent(왼쪽 기준), 평소에는 숨음(opacity-0)', () => {
+  it('AC-405.3·AC-17107.4: 불러오기 줄은 TabBar 안 aria-hidden span(data-loadbar) — 창 맨 위 3px(왼쪽 기준, 띠 색은 globals.css), 평소에는 숨음(opacity-0)', () => {
     render(<TabBar />)
     const bar = loadBar()
     expect(bar.tagName).toBe('SPAN')
     expect(bar.getAttribute('aria-hidden')).toBe('true')
     expect(bar.textContent).toBe('')
     expect(bar.children).toHaveLength(0)
-    hasAll(bar, 'pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-accent transition opacity-0')
-    hasNone(bar, 'scale-x-80 duration-700 ease-out')
+    hasAll(bar, 'pointer-events-none fixed inset-x-0 top-0 h-0.75 origin-left transition opacity-0')
+    hasNone(bar, 'scale-x-80 duration-700 ease-out absolute bottom-0 h-0.5 bg-accent')
   })
 
   it('AC-405.3: 누른 뒤 경로가 그대로인 동안 줄이 보이고 왼쪽에서 80%까지 700ms 감속하며 차오른다(scale-x-80 duration-700 ease-out, 0에서 시작)', async () => {
@@ -1261,7 +1270,7 @@ describe('TabBar 누른 탭 · 불러오기 줄', () => {
     await user.click(stripLink('통계'))
     const bar = loadBar()
     expect(bar.getAttribute('aria-hidden')).toBe('true')
-    hasAll(bar, 'absolute inset-x-0 bottom-0 h-0.5 origin-left bg-accent transition scale-x-80 duration-700 ease-out starting:scale-x-0')
+    hasAll(bar, 'fixed inset-x-0 top-0 h-0.75 origin-left transition scale-x-80 duration-700 ease-out starting:scale-x-0')
     hasNone(bar, 'opacity-0')
     expect(classesOf(bar).filter((c) => /(?:^|:)delay-/.test(c))).toEqual([])
   })
@@ -1794,19 +1803,19 @@ describe('AppShell', () => {
   })
 
   // 바탕 A(ui-90 REQ-404, tab-frame AC-303.6 대체): 모든 앱 화면이 흰 바탕 한 장. 페이지 표시(data-page-surface)와 상관없다
-  it('AC-404.1: 뿌리와 main이 bg-surface이고 bg-canvas·has-[[data-page-surface]]: 클래스가 없다. 본문 감싸개(1280·좌우 24·위 24·아래 48, 폰 16·16·32)는 그대로', () => {
+  it('AC-404.1·AC-17107.1: 뿌리와 main이 bg-canvas이고 bg-surface·has-[[data-page-surface]]: 클래스가 없다. 본문 감싸개(1280·좌우 24·위 24·아래 48, 폰 16·16·32)는 그대로', () => {
     const { container } = shell()
     const root = container.firstElementChild as HTMLElement
     const main = screen.getByRole('main')
     for (const el of [root, main]) {
-      hasAll(el, 'bg-surface')
-      expect(classesOf(el), 'bg-canvas').not.toContain('bg-canvas')
+      hasAll(el, 'bg-canvas')
+      expect(classesOf(el), 'bg-surface').not.toContain('bg-surface')
       expect(classesOf(el).filter((c) => c.includes('data-page-surface')), 'has-[[data-page-surface]]:').toEqual([])
     }
     hasAll(main, 'flex-1')
-    // 앱 틀 어디에도 옛 표시 클래스·회색 판 바탕이 없다
+    // 앱 틀 어디에도 옛 표시 클래스가 없고, 어두운 바탕(canvas)은 뿌리와 main 둘뿐이다
     expect(container.innerHTML).not.toContain('data-page-surface')
-    expect(container.querySelectorAll('.bg-canvas')).toHaveLength(0)
+    expect(Array.from(container.querySelectorAll('.bg-canvas'))).toEqual([root, main])
     expect(main.children).toHaveLength(1)
     hasAll(main.firstElementChild as HTMLElement, `mx-auto w-full ${wrapper} pt-6 pb-12 max-md:pt-4 max-md:pb-8`)
   })
@@ -1823,7 +1832,7 @@ describe('AppShell', () => {
     cleanup()
     shell()
     expect(classesOf(screen.getByRole('main'))).toEqual(marked)
-    expect(marked).toContain('bg-surface')
+    expect(marked).toContain('bg-canvas')
   })
 
   // 건너뛰기 링크(ui-90 REQ-403, 시안 docs/mockups/ui-90/app '.skip'): 왼쪽 위 띠 위(위 6px·왼쪽 8px·z 12 > 붙는 묶음 z 10)
@@ -1871,10 +1880,10 @@ describe('AppShell', () => {
     hasNone(link, 'not-sr-only absolute inline-flex h-11')
   })
 
-  it('AC-218.1·AC-404.1: 앱 뿌리 .app-ui·surface 바탕. 위에 붙는 묶음(sticky·top 0·z 10)이 띠와 탭 줄을 함께 붙인다 — 띠·탭 줄 자신은 붙지 않는다', () => {
+  it('AC-218.1·AC-404.1·AC-17107.1: 앱 뿌리 .app-ui·canvas 바탕. 위에 붙는 묶음(sticky·top 0·z 10, data-app-header)이 띠와 탭 줄을 함께 붙인다 — 띠·탭 줄 자신은 붙지 않는다', () => {
     const { container } = shell()
     const root = container.firstElementChild as HTMLElement
-    hasAll(root, 'app-ui bg-surface text-ink min-h-dvh')
+    hasAll(root, 'app-ui bg-canvas text-ink min-h-dvh')
     const group = stickyGroup()
     expect(group.parentElement).toBe(root)
     expect(group.tagName).toBe('DIV')
@@ -1883,10 +1892,11 @@ describe('AppShell', () => {
     hasNone(nav(), 'sticky')
   })
 
-  it('AC-218.1: 띠는 surface·아래 1px line·56px(폰 48px), 안쪽 감싸개는 1280·가운데·좌우 24px(폰 16px), 오른쪽 시각·계정 단추 사이 16px', () => {
+  it('AC-218.1·AC-17107.1: 띠는 아래 1px line·56px(폰 48px, 바탕은 묶음의 흐림 칸이라 바탕 class 없음), 안쪽 감싸개는 1280·가운데·좌우 24px(폰 16px), 오른쪽 시각·계정 단추 사이 16px', () => {
     shell()
     const banner = screen.getByRole('banner')
-    hasAll(banner, 'bg-surface border-b border-line')
+    hasAll(banner, 'border-b border-line')
+    hasNone(banner, 'bg-surface')
     expect(banner.children).toHaveLength(1)
     const inner = banner.firstElementChild as HTMLElement
     hasAll(inner, `mx-auto w-full ${wrapper} h-14 max-md:h-12 flex items-center justify-between`)
@@ -1914,7 +1924,7 @@ describe('AppShell', () => {
   it('AC-4801.2 · AC-17001.3: 뿌리에 이름 붙은 묶음 group/app이 있고, max-w-7xl 감싸개 넷(띠 안쪽·탭 줄 감싸개·탭 줄·본문 안쪽) 가운데 넓힘 class는 본문 안쪽에만 있다. 그 밖의 class는 그대로다', () => {
     const { container } = shell()
     const root = container.firstElementChild as HTMLElement
-    hasAll(root, 'group/app app-ui bg-surface text-ink min-h-dvh')
+    hasAll(root, 'group/app app-ui bg-canvas text-ink min-h-dvh')
     const headerInner = screen.getByRole('banner').firstElementChild as HTMLElement
     const tabRow = strip().firstElementChild as HTMLElement
     const mainInner = screen.getByRole('main').firstElementChild as HTMLElement
@@ -2205,12 +2215,12 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     const user = userEvent.setup()
     render(<TabBar isAdmin />)
     expect(moreButton().textContent).toBe('더보기 · 입지 분석')
-    hasAll(moreButton(), `${CURRENT_LOOK} relative after:inset-x-3`)
+    hasAll(moreButton(), CURRENT_LOOK)
     expect(strip().querySelectorAll('[aria-current]')).toHaveLength(0)
     await user.click(moreButton())
     const current = panelLinks().filter((a) => a.getAttribute('aria-current') === 'page')
     expect(current.map((a) => a.getAttribute('href'))).toEqual(['/location'])
-    hasAll(current[0] as HTMLElement, 'text-accent-strong font-semibold before:h-5 before:w-0.5 before:bg-accent')
+    hasAll(current[0] as HTMLElement, CURRENT_ITEM)
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
   })
 
@@ -2427,7 +2437,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
         .getAllByRole('link')
         .filter((a) => a.getAttribute('aria-current') === 'page')
       expect(current).toEqual([libraryLink()])
-      hasAll(current[0] as HTMLElement, 'text-accent-strong font-semibold before:bg-accent')
+      hasAll(current[0] as HTMLElement, CURRENT_ITEM)
       expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
       cleanup()
     }
@@ -2558,8 +2568,8 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     render(<TabBar isAdmin={isAdmin} />)
     const link = announceLink()
     expect(link.getAttribute('aria-current')).toBe('page')
-    hasAll(link, `${CURRENT_LOOK} after:inset-x-3`)
-    hasNone(link, 'text-ink-2 font-medium')
+    hasAll(link, CURRENT_LOOK)
+    hasNone(link, `text-ink-2 text-muted font-medium ${OLD_UNDERLINE}`)
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
     expect(moreButton().textContent).toBe('더보기')
     hasAll(moreButton(), IDLE_LOOK)

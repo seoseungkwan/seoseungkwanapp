@@ -104,7 +104,8 @@ describe('tab-steady REQ-17001 앱 틀 위쪽은 늘 1280 가운데, 넓힘은 �
     ['src/components/consulting/ConsultingFrame.tsx', '<div data-wide-page="" data-st-canvas="" className="flex flex-wrap items-start gap-6 print:block">'],
   ]
   it.each(WIDE_SCREENS)('AC-17001.4: %s는 지금처럼 뿌리에 data-wide-page를 단다', (file, root) => {
-    const source = readFileSync(join(process.cwd(), file), 'utf8')
+    // 예약 뿌리에 병원 기본 색 표시(data-cal-root, ui-glow AC-17110.5)가 더해져도 넓힘 표시 자리는 같다 — 그 표시만 빼고 견준다
+    const source = readFileSync(join(process.cwd(), file), 'utf8').replace(/ data-cal-root(?:=""|=\{[^}]*\})?/g, '')
     expect(source).toContain(root)
   })
 })

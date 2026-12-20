@@ -97,7 +97,8 @@ describe('AC-12601.2 길지 않은 로고', () => {
     render(brand())
     await waitFor(() => expect(picked()).not.toBeNull())
     expect(picked()!.getAttribute('alt')).toBe('')
-    expect(picked()!.nextElementSibling!.textContent).toBe(NAME)
+    // 로고는 밝은 판(ui-glow AC-17107.6) 안이고, 이름 글자는 그 판 바로 다음이다
+    expect(picked()!.parentElement!.nextElementSibling!.textContent).toBe(NAME)
     expect(screen.getByText(NAME).className).toBe('min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body')
     expect(screen.queryByTestId('mark')).toBeNull()
     // 자리가 좁으면 이름이 줄고 로고는 그대로다
@@ -127,6 +128,67 @@ describe('AC-12601.3 로고가 없거나 못 읽음', () => {
     expectName()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.body.textContent).toBe(NAME)
+  })
+})
+
+// 빛결 나이트(ui-glow REQ-17107 AC-17107.6, design.md §2 · §7): 어두운 위쪽 띠에서도 올린 로고가 보이게 로고 img를 밝은 울타리 판(data-paper) 안에 둔다.
+// 판은 울타리 흰 바탕(globals.css @layer base [data-paper])이라 흰 바탕을 지운 짙은 로고도 보인다. img class · 이름 글 · 말줄임 · 크기는 그대로다
+describe('AC-17107.6 로고는 밝은 판 안', () => {
+  const plate = () => picked()!.parentElement as HTMLElement
+  const PLATE = ['inline-flex', 'rounded-control', 'px-1.5', 'py-1']
+
+  it('AC-17107.6: 흰 바탕을 지운 짙은 로고(투명 바탕 위 검정)는 data-paper 판(rounded-control px-1.5 py-1) 안에 있고, 앱 틀 위쪽 띠 안이다', async () => {
+    // 투명 바탕(알파 0) 위 검은 네모 — 흰 바탕을 지운 로고
+    const data = new Uint8ClampedArray(120 * 20 * 4)
+    for (let y = 0; y < 20; y++) for (let x = 10; x < 110; x++) data.set([17, 24, 39, 255], (y * 120 + x) * 4)
+    vi.mocked(readLogoBitmap).mockResolvedValue({ data, width: 120, height: 20 })
+    render(
+      <AppShell hospitalName={NAME} email="a@example.com" isAdmin={false}>
+        <p>본문</p>
+      </AppShell>,
+    )
+    const img = await screen.findByRole('img', { name: NAME })
+    expect(plate().tagName).toBe('SPAN')
+    expect(plate().getAttribute('data-paper')).toBe('')
+    expect(plate().className.split(' ')).toEqual(expect.arrayContaining(PLATE))
+    expect(plate().children).toHaveLength(1)
+    expect(screen.getByRole('banner').contains(plate())).toBe(true)
+    // 판 밖 앱 틀에는 다른 울타리가 없다(로고 판 하나뿐)
+    expect(screen.getByRole('banner').querySelectorAll('[data-paper]')).toHaveLength(1)
+    expect(img.className.split(' ')).toEqual(expect.arrayContaining(['h-auto', 'w-auto', 'max-h-8', 'max-w-60', 'min-w-0']))
+  })
+
+  it('AC-17107.6: 가로로 긴 로고는 판 안 로고 하나만 보이고(이름 글자 없음, 대체 글은 병원 이름) 판이 띠에서 줄어들 수 있다', async () => {
+    render(brand())
+    const img = await screen.findByRole('img', { name: NAME })
+    expect(img.parentElement).toBe(plate())
+    expect(plate().getAttribute('data-paper')).toBe('')
+    expect(plate().className.split(' ')).toEqual(expect.arrayContaining([...PLATE, 'min-w-0']))
+    expect(plate().nextElementSibling).toBeNull()
+    expect(screen.queryByText(NAME)).toBeNull()
+  })
+
+  it('AC-17107.6: 길지 않은 로고는 판이 줄지 않고(shrink-0) 그 옆에 지금처럼 이름 글자가 있다', async () => {
+    vi.mocked(readLogoBitmap).mockResolvedValue(picture(20, 20))
+    render(brand())
+    await waitFor(() => expect(picked()).not.toBeNull())
+    expect(plate().getAttribute('data-paper')).toBe('')
+    expect(plate().className.split(' ')).toEqual(expect.arrayContaining([...PLATE, 'shrink-0']))
+    expect(plate().nextElementSibling!.className).toBe('min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body')
+  })
+
+  it('AC-17107.6: 로고가 없거나 다 지워진 로고면 판이 없고 지금처럼 기본 그림과 이름 글자다', async () => {
+    for (const arrange of [
+      () => vi.mocked(loadLogo).mockResolvedValue(null),
+      () => vi.mocked(readLogoBitmap).mockResolvedValue({ data: new Uint8ClampedArray(60 * 20 * 4).fill(255), width: 60, height: 20 }),
+    ]) {
+      arrange()
+      const { container } = render(brand())
+      await settle()
+      expectName()
+      expect(container.querySelector('[data-paper]')).toBeNull()
+      cleanup()
+    }
   })
 })
 

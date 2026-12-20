@@ -25,14 +25,16 @@ import type { Viewing } from './viewing'
 const SKIP_LINK =
   'sr-only rounded-float border-line bg-surface text-body font-semibold text-ink no-underline shadow-float focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1.5 focus-visible:left-2 focus-visible:z-12 focus-visible:inline-flex focus-visible:h-11 focus-visible:items-center focus-visible:border focus-visible:px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent print:hidden'
 
-// 본문(main) 모양. 띠가 보이면(보는 중, 관리자 화면 밖) 건너뛰기 자리만 띠 45px(44 + 아래 선 1)만큼 더 내린다
-const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:scroll-mt-23.5'
+// 본문(main) 모양. 바탕은 어두운 canvas(ui-glow AC-17107.1 — 카드 · 패널이 surface). 띠가 보이면(보는 중, 관리자 화면 밖) 건너뛰기 자리만 띠 45px(44 + 아래 선 1)만큼 더 내린다
+const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-canvas focus:outline-none max-md:scroll-mt-23.5'
 
 // 앱 화면 틀 (REQ-008, b2b-redesign AC-218.1, UI_GUIDE '앱 화면' 앱 틀·폰). 앱 초기화 범위(.app-ui).
-// 바탕 A(ui-90 AC-404.1): 뿌리와 본문 모두 흰 바탕(surface) 한 장이고, 어느 페이지에서나 같다.
+// 바탕 A(ui-90 AC-404.1 → 빛결 나이트 ui-glow AC-17107.1): 뿌리와 본문 모두 어두운 바탕(canvas) 한 장이고, 어느 페이지에서나 같다.
 // 첫 조작 요소는 건너뛰기 링크(ui-90 AC-403.1) → 본문 main#main.
 // 위에 붙는 묶음 하나(sticky·top 0·z 10)에 위쪽 띠와 탭 줄이 함께 있다. 그 아래 본문.
-// 위쪽 띠(흰·56px, 폰 48px): 병원 로고(없으면 기본 그림·병원 이름, HospitalBrand) | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
+// 묶음의 data-app-header 표시(ui-glow AC-17107.1, design.md §3): 흐린 바탕은 globals.css의 [data-app-header]::before가 칠하고 띠 · 탭 줄 자신은 바탕이 없다.
+// 흐림이 묶음 자신이 아니라 ::before에 있어 탭 줄 안 불러오기 줄(fixed)의 기준은 창 그대로다
+// 위쪽 띠(56px, 폰 48px): 병원 로고(없으면 기본 그림·병원 이름, HospitalBrand) | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
 // 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 1280 폭·가운데·좌우 24px(폰 16px). 폰은 서랍 없음.
 // 넓힘(claim-memo-fit REQ-4801): 뿌리는 이름 붙은 묶음 group/app(이름 없는 group은 안쪽 group-hover를 앱 전체에 걸어 쓰지 않는다).
 // 1024px 이상에서 앱 안에 [data-wide-page](메모 칸 등 넓게 쓰는 화면)가 있으면 본문 안쪽만 1280 제한을 푼다. 위쪽 띠·보는 의원 띠·탭 줄은 늘 1280 가운데라 화면마다 옮겨 다니지 않는다(tab-steady AC-17001.1·AC-17001.3).
@@ -86,7 +88,7 @@ export function AppShell({
   const body = viewing ? <ViewGate viewing={viewing}>{gated}</ViewGate> : gated
   const hidden = viewing ? [...hiddenTabs, ...VIEW_HIDDEN_TABS.filter((path) => !hiddenTabs.includes(path))] : hiddenTabs
   return (
-    <div className="group/app app-ui flex min-h-dvh flex-col bg-surface text-ink">
+    <div className="group/app app-ui flex min-h-dvh flex-col bg-canvas text-ink">
       {/* 평소에는 화면 읽기에만. 키보드 초점이면 왼쪽 위 띠 위에 뜬다(시안 .skip: 위 6px·왼쪽 8px·붙는 묶음 z 10 위).
           not-sr-only가 0으로 돌리는 테두리 두께·안쪽 여백·크기는 초점일 때 다시 준다(같은 변형에서 뒤에 온다) */}
       <a href="#main" className={SKIP_LINK}>
@@ -100,9 +102,9 @@ export function AppShell({
       <KakaoAuto />
       <OpenTabsAnswer />
       {!desk && <AnnounceLive viewing={viewing !== null} />}
-      <div className="sticky top-0 z-10 print:hidden">
+      <div data-app-header="" className="sticky top-0 z-10 print:hidden">
         {viewing && <ViewBand viewing={viewing} />}
-        <header className="border-b border-line bg-surface">
+        <header className="border-b border-line">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
             <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
               {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo) */}

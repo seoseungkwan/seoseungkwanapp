@@ -65,8 +65,11 @@ export function HospitalBrand({
       {shown === null ? (
         children
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element -- data: 주소라 next/image가 줄일 것이 없다
-        <img src={shown.url} alt={shown.wide ? name : ''} className={`h-auto max-h-8 w-auto max-w-60 ${shown.wide ? 'min-w-0' : 'shrink-0'}`} />
+        // 빛결 나이트(ui-glow AC-17107.6, design.md §2 · §7): 어두운 띠에서도 짙은 로고가 보이게 밝은 울타리 판(data-paper — 흰 바탕 · 짙은 글자) 안에 둔다
+        <span data-paper="" className={`inline-flex rounded-control px-1.5 py-1 ${shown.wide ? 'min-w-0' : 'shrink-0'}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- data: 주소라 next/image가 줄일 것이 없다 */}
+          <img src={shown.url} alt={shown.wide ? name : ''} className={`h-auto max-h-8 w-auto max-w-60 ${shown.wide ? 'min-w-0' : 'shrink-0'}`} />
+        </span>
       )}
       {/* 넘치면 말줄임. 좁은 PC 띠(768~1023px)에서도 80px 아래로는 줄지 않는다 */}
       {!shown?.wide && <span className="min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body">{name}</span>}

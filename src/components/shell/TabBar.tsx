@@ -1,7 +1,19 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useDemo } from '@/components/demo/useDemo'
 import { fillStatus } from '@/lib/gsheet/status'
 import { LoadBar } from './LoadBar'
@@ -28,8 +40,8 @@ import { MoreMenu, ShellLink } from './MoreMenu'
 import { NoticeSumBadge } from './NoticeSumBadge'
 
 // 탭 줄 (tab-frame REQ-303, AC-008.7, b2b-redesign AC-218.2, ui-90 REQ-405, dashboard-ux REQ-2702, UI_GUIDE '앱 화면' 탭 줄·누른 탭 먼저).
-// 44px·흰 바탕·아래 1px 선. 위쪽 띠와 함께 AppShell의 붙는 묶음 안에 있다(이 nav 자신은 붙지 않는다).
-// nav 안: 탭 줄 감싸개(첫 자식 — 탭 띠 · [더보기] 단추와 판(MoreMenu, 모든 폭)) · 불러오기 줄(LoadBar, 맨 끝).
+// 44px·아래 1px 선. 위쪽 띠와 함께 AppShell의 붙는 묶음 안에 있다(이 nav 자신은 붙지 않는다). 바탕은 그 묶음의 흐림 칸이다(ui-glow AC-17107.1).
+// nav 안: 탭 줄 감싸개(첫 자식 — 탭 띠 · [더보기] 단추와 판(MoreMenu, 모든 폭)) · 불러오기 줄(LoadBar, 창 맨 위 fixed) · 탭 밑줄(TabRunner, 맨 끝).
 // 탭 줄 감싸개는 1024px 이상 본문과 같은 1280 폭 가운데라 첫 탭 글자는 로고와, [더보기] 글자·판 끝은 1280 화면에서 본문 오른쪽 정렬선과 맞는다(dashboard-ux AC-2702.4). 넓게 쓰는 화면에서도 탭 줄은 1280 가운데 그대로다(tab-steady AC-17001.1).
 // 감싸개는 자리 기준(position)이 아니어서 768px 미만 판은 그대로 nav 기준 전체 폭이다.
 // 모두 자기 주소로 가는 링크다. 화면이 아직 없는 기능은 [더보기] 판에 있고, 준비 중임은 판의 칩과 그 주소의 준비 중 화면이 알린다.
@@ -51,11 +63,11 @@ import { NoticeSumBadge } from './NoticeSumBadge'
 // 탭 공통: 모든 폭 44px·좌우 12px·body, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리). 올림 글자색은 짧게 바뀐다(transition 150ms, UI_GUIDE '짧은 반응 허용').
 // 굵기·글자색은 종류마다 하나씩 준다. 전역 a 규칙·브라우저 기본 밑줄에 기대지 않게 글자색·no-underline을 직접 준다
 const tabBase =
-  'relative inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-// 기본: ink-2 500, 올림 ink
-const tabIdle = `${tabBase} font-medium text-ink-2 hover:text-ink`
-// 지금(또는 방금 누른) 탭: ink 600 + 아래 2px accent 밑줄(좌우 12px 안쪽 = 글자 폭)
-const tabCurrent = `${tabBase} font-semibold text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent`
+  'inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 기본: muted 500, 올림 ink(ui-glow AC-17107.2)
+const tabIdle = `${tabBase} font-medium text-muted hover:text-ink`
+// 지금(또는 방금 누른) 탭: accent 600. 아래 2px 밑줄은 탭 자신이 아니라 nav 끝 탭 밑줄 하나가 이 탭 아래로 온다(data-tab-shown, AC-17107.2)
+const tabCurrent = `${tabBase} font-semibold text-accent`
 
 // 굵기가 바뀌어도 탭 폭이 흔들리지 않게, 지금 탭 굵기(600) 글자 폭을 보이지 않는 ::after로 미리 잡는다
 function TabLabel({ label }: { label: string }) {
@@ -129,6 +141,7 @@ function TabLink({
       href={href}
       aria-current={current ? 'page' : undefined}
       data-pending={pending ? 'true' : undefined}
+      data-tab-shown={shown ? '' : undefined}
       onClick={(e) => onPress(e, href)}
       onFocus={onFocus}
       className={shown ? tabCurrent : tabIdle}
@@ -147,6 +160,88 @@ function revealInStrip(strip: HTMLElement | null, item: Element | null | undefin
   const box = item.getBoundingClientRect()
   if (box.left < bar.left) strip.scrollLeft += box.left - bar.left
   else if (box.right > bar.right) strip.scrollLeft += box.right - bar.right
+}
+
+// 탭 밑줄 (ui-glow AC-17107.2·AC-17107.3, design.md §7, 시안 docs/mockups/ui-glow/b #runner). nav 맨 끝 자식 하나(aria-hidden span)이고,
+// 지금 탭 모양 요소(data-tab-shown — 누른 탭, 없으면 지금 탭, 더보기 안 탭이면 [더보기] 단추) 아래 옛 밑줄 자리(좌우 12px 안쪽 = 글자 폭)에 놓인다.
+// 탭 줄 감싸개 밖이라 탭 링크끼리의 차례 · 이웃은 그대로다. 그런 자리가 없으면(/admin 등) 숨는다.
+// 탭 띠가 넘쳐 밀린 탭이면 띠의 보이는 칸만큼만, 다 밀려 안 보이면 숨는다(옛 밑줄이 띠에 잘리던 것과 같다).
+// 자리는 nav 기준 화면 자리(getBoundingClientRect)로 잰다 — 띠가 옆으로 밀려도, [더보기] 단추처럼 자리 기준 상자가 달라도 같은 셈이다.
+// 다른 탭으로 옮기면 인라인 transform · width만 바뀌고 미끄러짐(250ms)은 globals.css가 움직임을 켠 기기에서만 준다(class · 타이머 없음).
+// 처음 놓을 때 · 숨었다 다시 놓을 때 · 창 크기나 탭 폭이 바뀌거나 띠가 밀릴 때는 data-still을 붙여 그 자리에 바로 세우고 다음 프레임에 뗀다.
+// 자리가 그대로면 아무것도 바꾸지 않는다(미끄러지는 중에 끊지 않는다)
+const RUNNER_INSET = 12
+const RUNNER_CLASS = 'pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent'
+
+type RunnerSpot = { left: number; width: number }
+
+function runnerSpot(nav: HTMLElement, strip: HTMLElement | null): RunnerSpot | null {
+  const target = nav.querySelector<HTMLElement>('[data-tab-shown]')
+  if (target === null) return null
+  const box = target.getBoundingClientRect()
+  let left = box.left + RUNNER_INSET
+  let right = box.left + box.width - RUNNER_INSET
+  if (strip?.contains(target)) {
+    const view = strip.getBoundingClientRect()
+    left = Math.max(left, view.left)
+    right = Math.min(right, view.left + view.width)
+  }
+  return right > left ? { left: left - nav.getBoundingClientRect().left, width: right - left } : null
+}
+
+/** 탭 밑줄을 놓는다. place(false)는 새 자리로 미끄러지게, place(true)는 그 자리에 바로 세운다. watch가 바뀌면(탭 띠 칸이 바뀜) 지켜볼 탭을 다시 고른다 */
+function useTabRunner(navRef: RefObject<HTMLElement | null>, stripRef: RefObject<HTMLElement | null>, watch: string) {
+  const runnerRef = useRef<HTMLSpanElement>(null)
+  const last = useRef<RunnerSpot | null>(null)
+  const frame = useRef(0)
+
+  // 밑줄의 hidden · data-still · 인라인 자리는 React가 그리지 않는 값이라 여기서만 바꾼다(다시 그려도 지워지지 않는다)
+  const place = useCallback(
+    (still: boolean) => {
+      const runner = runnerRef.current
+      const nav = navRef.current
+      if (runner === null || nav === null) return
+      const spot = runnerSpot(nav, stripRef.current)
+      if (spot === null) {
+        runner.hidden = true
+        last.current = null
+        return
+      }
+      const prev = last.current
+      if (prev !== null && prev.left === spot.left && prev.width === spot.width) return
+      last.current = spot
+      const stand = still || prev === null
+      if (stand) runner.setAttribute('data-still', '')
+      runner.hidden = false
+      runner.style.transform = `translateX(${spot.left}px)`
+      runner.style.width = `${spot.width}px`
+      if (!stand) return
+      // 선 자리를 data-still인 채로 먼저 셈하게 한다 → 다음 프레임에 data-still을 떼도 움직이지 않는다
+      void runner.offsetWidth
+      cancelAnimationFrame(frame.current)
+      frame.current = requestAnimationFrame(() => runner.removeAttribute('data-still'))
+    },
+    [navRef, stripRef],
+  )
+
+  // 창 크기 · 탭 줄과 탭 · [더보기] 단추 폭(글꼴 · 숫자 · 넣기 멈춤 점) · 띠 밀림이 바뀌면 그 자리에 바로 다시 세운다
+  useEffect(() => {
+    const nav = navRef.current
+    const strip = stripRef.current
+    const stand = () => place(true)
+    window.addEventListener('resize', stand)
+    strip?.addEventListener('scroll', stand, { passive: true })
+    const sizes = typeof ResizeObserver === 'undefined' || nav === null ? null : new ResizeObserver(stand)
+    if (sizes !== null && nav !== null) for (const el of [nav, ...Array.from(nav.querySelectorAll('a, button'))]) sizes.observe(el)
+    return () => {
+      window.removeEventListener('resize', stand)
+      strip?.removeEventListener('scroll', stand)
+      sizes?.disconnect()
+    }
+  }, [navRef, stripRef, place, watch])
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+  return { runnerRef, place }
 }
 
 // 새 탭·새 창으로 여는 누름(보조키·왼쪽 아닌 단추)은 이 창의 경로를 바꾸지 않는다 → 누른 탭으로 정하지 않는다
@@ -186,7 +281,11 @@ export function TabBar({
           }),
         )
         .filter((group) => group.length > 0)
+  const navRef = useRef<HTMLElement>(null)
   const stripRef = useRef<HTMLDivElement>(null)
+  // 탭 띠 칸(묶음 · 주소). 바뀌면 탭 밑줄이 지켜볼 탭을 다시 고른다
+  const slots = groups.map((group) => group.map((slot) => (slot.kind === 'tab' ? slot.item.path : slot.members.map((m) => m.path).join('+'))).join(',')).join('|')
+  const { runnerRef, place } = useTabRunner(navRef, stripRef, slots)
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)
 
@@ -222,14 +321,16 @@ export function TabBar({
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
-  // 지금 탭(누른 탭이 있으면 그 탭)이 밀려 안 보이면 보이게 옮긴다(AC-008.7)
-  useEffect(() => {
+  // 지금 탭(누른 탭이 있으면 그 탭)이 밀려 안 보이면 보이게 옮기고(AC-008.7), 옮긴 띠에서 탭 밑줄을 새 자리로 보낸다(ui-glow AC-17107.3).
+  // 그리기 전에 한다: 밑줄이 옛 자리로 한 번 보였다가 옮겨 가지 않는다
+  useLayoutEffect(() => {
     const strip = stripRef.current
     revealInStrip(strip, strip?.querySelector('[data-pending="true"]') ?? strip?.querySelector('[aria-current="page"]'))
-  }, [pathname, pendingHref])
+    place(false)
+  }, [pathname, pendingHref, slots, place])
 
   return (
-    <nav aria-label="메뉴" className="relative flex border-b border-line bg-surface">
+    <nav ref={navRef} aria-label="메뉴" className="relative flex border-b border-line">
       {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 1280 폭 가운데(넓게 쓰는 화면에서도 그대로, tab-steady AC-17001.1). position이 없어 폰 판의 기준은 nav 그대로다 */}
       <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl">
         {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
@@ -284,6 +385,7 @@ export function TabBar({
         {!desk && <MoreMenu pathname={pathname} current={current} shown={shownLabel} pending={pendingLabel} onPress={press} isAdmin={isAdmin} hidden={hidden} />}
       </div>
       <LoadBar key={presses} active={pending !== null} />
+      <span ref={runnerRef} aria-hidden="true" data-tab-runner="" className={RUNNER_CLASS} />
     </nav>
   )
 }

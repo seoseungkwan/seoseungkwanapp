@@ -143,7 +143,8 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
     render(shell({ isAdmin: false }))
     expect(Array.from(stickyGroup().children)).toEqual([screen.getByRole('banner'), nav()])
     expect(tabs()).toEqual(ALL_TABS)
-    expect(screen.getByRole('main').className).toBe('flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:scroll-mt-23.5')
+    // main 바탕은 어두운 canvas(ui-glow AC-17107.1, 옛 ui-90 AC-404.1의 surface를 갈음)
+    expect(screen.getByRole('main').className).toBe('flex-1 scroll-mt-25.5 bg-canvas focus:outline-none max-md:scroll-mt-23.5')
   })
 })
 

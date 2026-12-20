@@ -88,6 +88,8 @@ const groupStarts = () =>
     .map((li) => li.querySelector('a')?.firstElementChild?.textContent)
 const classesOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 const hasAll = (el: Element, classes: string) => expect(classesOf(el)).toEqual(expect.arrayContaining(classes.split(/\s+/)))
+// 지금 탭 모양(ui-glow AC-17107.2: accent 600 — 밑줄은 nav 끝 밑줄 하나가 그 탭 아래로 온다)
+const CURRENT_LOOK = 'text-accent font-semibold'
 
 const inDemo = (ui: ReactElement) => <DemoContext.Provider value>{ui}</DemoContext.Provider>
 // 링크를 눌러도 jsdom이 옮기지 않게 문서에서 막는다(React가 먼저 누름을 받는다 — 셸 시험과 같은 방법)
@@ -287,7 +289,7 @@ describe('REQ-16901 탭 띠 묶음 — TabBar', () => {
       pathname.mockReturnValue(path)
       render(<TabBar />)
       expect(link(label).getAttribute('aria-current'), path).toBe('page')
-      hasAll(link(label), 'text-ink font-semibold after:bg-accent')
+      hasAll(link(label), CURRENT_LOOK)
       expect(nav().querySelectorAll('[aria-current]'), path).toHaveLength(1)
       cleanup()
     }
@@ -298,10 +300,10 @@ describe('REQ-16901 탭 띠 묶음 — TabBar', () => {
     const user = userEvent.setup()
     await pressWithoutLeaving(() => user.click(link('ERP 마감')))
     expect(link('ERP 마감').getAttribute('data-pending')).toBe('true')
-    hasAll(link('ERP 마감'), 'text-ink font-semibold after:bg-accent')
+    hasAll(link('ERP 마감'), CURRENT_LOOK)
     expect(link('대시보드').getAttribute('aria-current')).toBe('page')
-    hasAll(link('대시보드'), 'text-ink-2 font-medium')
-    hasAll(nav().lastElementChild as HTMLElement, 'scale-x-80 duration-700 ease-out')
+    hasAll(link('대시보드'), 'text-muted font-medium')
+    hasAll(nav().querySelector('[data-loadbar]') as HTMLElement, 'scale-x-80 duration-700 ease-out')
   })
 
   it('AC-16901.5: 넘치면 띠만 옆으로 밀리는 감싸개 · 수납일지 넣기 멈춤 점은 지금 그대로다', () => {
@@ -348,7 +350,7 @@ describe('REQ-16902 공지 자리 — TabBar', () => {
     pathname.mockReturnValue(path)
     render(<TabBar />)
     expect(link('공지').getAttribute('aria-current')).toBe('page')
-    hasAll(link('공지'), 'text-ink font-semibold after:absolute after:bottom-0 after:h-0.5 after:bg-accent')
+    hasAll(link('공지'), CURRENT_LOOK)
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
     expect(moreButton().textContent).toBe('더보기')
   })
@@ -366,7 +368,7 @@ describe('REQ-16902 공지 자리 — TabBar', () => {
       render(<TabBar />)
       await pressWithoutLeaving(() => user.click(link('공지')))
       expect(link('공지').getAttribute('data-pending'), from).toBe('true')
-      hasAll(link('공지'), 'text-ink font-semibold after:bg-accent')
+      hasAll(link('공지'), CURRENT_LOOK)
       expect(nav().querySelectorAll('[data-pending="true"]'), from).toHaveLength(1)
       expect(moreButton().textContent, from).toBe('더보기')
       cleanup()
