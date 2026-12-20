@@ -433,8 +433,9 @@ describe('AC-9307.1·AC-9302.6·AC-9309.1 목록 줄의 학습 표시', () => {
 
 // 시안 B 확인 표 줄(ui-mockb AC-17207.4): 완료가 된 줄에 표시만 단다. 움직임은 globals.css가 돌린다(타이머 · 상태 없음)
 describe('ui-mockb AC-17207.4 완료 줄 표시', () => {
-  it('AC-17207.4: 완료한 사람 줄(li)에는 data-checked가, 완료 꼬리표의 ✓에는 data-verify가 붙는다. 완료가 아닌 줄에는 없다', () => {
-    show([group('batch', [row('A', { done: true }), row('B')])])
+  it('AC-17207.4: 완료가 "된" 줄(li)에만 data-checked가, 그 완료 꼬리표의 ✓에 data-verify가 붙는다. 완료가 아닌 줄에는 없다', () => {
+    const { view, props } = show([group('batch', [row('A'), row('B')])])
+    view.rerender(<MemoList {...props} groups={[group('batch', [row('A', { done: true }), row('B')])]} />)
     const done = lineOf('A').closest('li')!
     const todo = lineOf('B').closest('li')!
     expect(done.hasAttribute('data-checked')).toBe(true)
@@ -445,5 +446,17 @@ describe('ui-mockb AC-17207.4 완료 줄 표시', () => {
     expect(lineOf('B').querySelector('[data-verify]')).toBeNull()
     // 줄 글은 그대로다(AC-3101.3)
     expect(lineOf('A').textContent).toBe('1가상환자A11/2 (월)9001완료새 메모')
+  })
+
+  it('AC-17207.4: 목록을 처음 그릴 때 이미 완료인 줄은 움직이지 않는다(완료 꼬리표 · 글은 그대로) — 불러올 때 · 보기를 바꿀 때 줄이 한꺼번에 번쩍이지 않게', () => {
+    const { view, props } = show([group('batch', [row('A', { done: true }), row('B', { done: true })])])
+    for (const key of ['A', 'B']) {
+      expect(lineOf(key).closest('li')!.hasAttribute('data-checked')).toBe(false)
+      expect(lineOf(key).querySelector('[data-verify]')).toBeNull()
+      expect(within(lineOf(key)).getByText('완료').querySelector('svg')?.outerHTML).toBe(icon('check'))
+    }
+    // 처음부터 완료였던 줄은 다시 그려도 그대로 가만히 있다
+    view.rerender(<MemoList {...props} groups={[group('batch', [row('A', { done: true }), row('B', { done: true })])]} />)
+    expect(lineOf('A').closest('li')!.hasAttribute('data-checked')).toBe(false)
   })
 })

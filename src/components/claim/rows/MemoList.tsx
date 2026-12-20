@@ -28,7 +28,7 @@ const SHOWS: readonly (readonly [Show, string])[] = [
  * claim-learn: 빈칸([… 확인]) 있는 메모는 '! 확인 필요' 대신 '빈칸 {n}'(AC-9307.1). 학습이 쓰인 메모는 남은 확인이 있으면 '확인 필요'(노랑)와 첫 학습 이름 꼬리표,
  * 없으면 꼬리표만(AC-9302.6). 같은 차트·같은 날 진료가 둘 이상이면 '하루 두 번'(빨강, AC-9309.1)
  */
-export function RowTags({ row, group, failed }: { row: TargetRow; group: ListGroup['id']; failed: boolean }) {
+export function RowTags({ row, group, failed, fresh = false }: { row: TargetRow; group: ListGroup['id']; failed: boolean; fresh?: boolean }) {
   const batch = group === 'batch'
   const holes = row.holes ?? 0
   const learned = row.learned ?? []
@@ -43,7 +43,7 @@ export function RowTags({ row, group, failed }: { row: TargetRow; group: ListGro
       {row.done && (
         <span className={ds.chip.positive}>
           {/* 시안 B(ui-mockb AC-17207.4): 체크 그림이 튀어나오는 표시. 움직임은 globals.css가 돌린다 */}
-          <span data-verify="" className="inline-flex">
+          <span data-verify={fresh ? '' : undefined} className="inline-flex">
             <Icon name="check" size={12} />
           </span>
           완료
@@ -89,6 +89,12 @@ export function MemoList(props: {
   const { counts, show, selectedKey, failed, empty, fitHeight, onShow, onPick } = props
   const groups = props.groups.filter((group) => group.rows.length > 0)
   const selected = useRef<HTMLButtonElement>(null)
+  // 미완료로 그린 적 있는 줄(ui-mockb AC-17207.4: "한 사람이 완료가 되면" 움직인다). 처음부터 완료인 줄은 불러올 때 · 보기를 바꿀 때 한꺼번에 번쩍이지 않는다.
+  // 그린 뒤 적어 두고 다음 그림에서 읽는다 — 타이머 · 저장소 없음
+  const todoSeen = useRef(new Set<string>())
+  useEffect(() => {
+    for (const group of groups) for (const row of group.rows) if (!row.done) todoSeen.current.add(row.key)
+  })
 
   // 고른 사람이 바뀔 때와 두 칸 높이가 맞춰지거나 바뀔 때만 그 줄이 보이게 목록을 움직인다(AC-3101.4).
   // 처음 열 때(점검 결과에서 온 사람 등) 높이는 이 움직임 뒤에 맞춰져 목록이 줄어든다: 줄어든 높이로 한 번 더 움직여야 아래쪽 줄이 숨지 않는다.
@@ -123,9 +129,10 @@ export function MemoList(props: {
                 {group.rows.map((row) => {
                   const on = row.key === selectedKey
                   const small = on ? 'text-ink-2' : 'text-muted'
-                  // 완료한 줄은 data-checked(시안 B ui-mockb AC-17207.4): 칸이 잠깐 초록이 된다. 표시만 달고 움직임은 globals.css가 돌린다
+                  // 완료가 된 줄은 data-checked(시안 B ui-mockb AC-17207.4): 칸이 잠깐 초록이 된다. 표시만 달고 움직임은 globals.css가 돌린다
+                  const fresh = row.done && todoSeen.current.has(row.key)
                   return (
-                    <li key={row.key} data-checked={row.done ? '' : undefined}>
+                    <li key={row.key} data-checked={fresh ? '' : undefined}>
                       <button type="button" ref={on ? selected : undefined} aria-current={on ? 'true' : 'false'} className={`${rowButton} ${on ? rowOn : rowOff}`} onClick={() => onPick(row.key)}>
                         <span className={`w-5 shrink-0 text-right text-caption tabular-nums ${small}`}>{group.id === 'batch' ? row.no : null}</span>
                         {/* lg(목록 272px)에서는 이름 묶음과 꼬리표 묶음을 한 줄 상자로 감싸 꼬리표가 넘치면 이름 아래 둘째 줄로 감긴다(claim-learn: '확인 필요'·'학습: {이름}'·'하루 두 번'이 잘리지 않게).
@@ -137,7 +144,7 @@ export function MemoList(props: {
                             <span className={`whitespace-nowrap text-caption ${small}`}>{row.chart}</span>
                           </span>
                           <span className="flex shrink-0 flex-wrap justify-end gap-1 lg:min-w-0 lg:shrink lg:justify-start">
-                            <RowTags row={row} group={group.id} failed={failed.has(row.key)} />
+                            <RowTags row={row} group={group.id} failed={failed.has(row.key)} fresh={fresh} />
                           </span>
                         </span>
                       </button>
