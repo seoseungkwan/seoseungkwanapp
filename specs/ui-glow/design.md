@@ -270,7 +270,7 @@
 - `src/components/stats/board/export/html.test.ts`(고침, TASK-5): AC-17102.6
 - `src/components/shell/glowShell.test.tsx`(새, TASK-3): AC-17107.1~.6 (+ 옛 `shell.test.tsx` · `viewShell.test.tsx` · `tabSteady.test.tsx` · `tabTidy.test.tsx` · `HospitalBrand` 시험 · `app/(app)/tabFrame.test.tsx` 고침)
 - `src/components/ui/PageHeadline.test.tsx` · `QBand.test.tsx` · `CountUp.test.tsx`(새, TASK-4): AC-17108.1~.5 — 가짜 rAF · `matchMedia`
-- `src/components/charts/drawLine.test.tsx`(새, TASK-5) · `src/components/stats/sections/DoctorBars.test.tsx`(고침): AC-17109.1~.3 — 점선 · `data-partial` 선에 `data-draw` 없음, `polyline` 좌표 그대로
+- `src/components/charts/drawLine.test.tsx`(새, TASK-5) · `src/components/stats/sections/DoctorBars.test.tsx`(고침): AC-17109.1~.3 — 점선 · `data-partial` 선 · 굵기 고정 선(`non-scaling-stroke`)에 `data-draw` 없음, `polyline` 좌표 그대로
 - `src/components/calendar/colors.test.ts` · `src/lib/schedule/text.test.ts`(고침) · `src/components/calendar/calTint.test.tsx`(새, TASK-6): AC-17110.1~.5 — 기본이 아닌 병원 색으로 `data-cal-root` 셈 확인, 휴가 칩 진한 바탕 + `-on` 짝 없음
 - `src/components/landing/rules.test.ts`(고침, TASK-7): AC-17111.1~.2
 - `src/components/stats/headline.test.ts`(새, TASK-9): AC-17113.2 — 날이 둘 이상인 기간에서 `periodVisits`가 평균 칸 값과 다르고 날 칸 합과 같음, partial 칸 포함, 칸 없음 `null`

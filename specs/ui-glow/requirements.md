@@ -81,7 +81,7 @@
 - AC-17108.5: Given `CountUp`, When 그리면, Then 눈에 보이는 숫자는 `aria-hidden`이고 같은 자리에 `sr-only` 마지막 값 글이 늘 있다(읽기 프로그램은 세는 중간 숫자를 읽지 않는다)
 
 ### REQ-17109: 통계 · 차트 어두운 고침
-- AC-17109.1: Given 꺾은선 차트(`RateLineChart`) · 작은 선(`Sparkline`) · 통계 보드 선 차트, When 그리면, Then 실선 주 선(`path` 또는 `polyline`)만 `pathLength="1"`과 `data-draw` 표시를 가지고, `strokeDasharray` · `data-partial`이 있는 선(덜 끝난 구간 점선 등)에는 없다. 선 요소의 종류와 좌표(`points` · `d`)는 지금 그대로다
+- AC-17109.1: Given 꺾은선 차트(`RateLineChart`) · 작은 선(`Sparkline`) · 통계 보드 선 차트, When 그리면, Then 실선 주 선(`path` 또는 `polyline`)만 `pathLength="1"`과 `data-draw` 표시를 가지고, `strokeDasharray` · `data-partial`이 있는 선(덜 끝난 구간 점선 등)과 굵기 고정 선(`vectorEffect="non-scaling-stroke"`, 예: `RateLineChart` · 보드 `SparkChart` — 늘려 맞춘 그림에서는 `pathLength` 대시 길이가 화면 길이와 어긋나 긋는 동안 토막 점선처럼 보인다)에는 없고, 그 선은 처음부터 다 보인다. 선 요소의 종류와 좌표(`points` · `d`)는 지금 그대로다
 - AC-17109.2: Given 원장님별 막대 · 열지도(`DoctorBars`의 `HEAT_TONE` · `CAT_FILL`), When 읽으면, Then 칸마다 글자 토큰과 바탕 토큰 짝이 '대비 짝' 표나 밝은 채움 목록에 있고(어두운 값 4.5:1 이상), `text-surface`는 밝은 바탕(`st-h4` · `st-h5`)에만 쓴다
 - AC-17109.3: Given `src/components/charts/` · `src/components/stats/board/viz/` 소스, When 뒤집힘 규칙(AC-17118.1)을 돌리면, Then 걸리는 것이 없다. 차트 폴더 규칙 시험은 `data-draw` 표시를 `path` · `polyline`에서만 허용하고 그 밖의 움직임 class · 타이머 금지는 그대로다
 
