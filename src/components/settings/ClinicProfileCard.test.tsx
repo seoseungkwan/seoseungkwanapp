@@ -13,6 +13,7 @@ import {
   saveClinicProfile,
   uploadLogo,
 } from '@/lib/storage/clinicProfile'
+import { bitmapToPngUrl, readLogoBitmap } from '@/lib/forms/png'
 import { CAL_COLORS } from '@/types/calendar'
 import { CLINIC_LOGO_CHANGED, DEFAULT_HOURS, type ClinicProfile, type ClinicStaff } from '@/types/clinicProfile'
 import { ClinicProfileCard } from './ClinicProfileCard'
@@ -33,6 +34,12 @@ vi.mock('@/lib/storage/clinicProfile', async (importOriginal) => ({
   uploadLogo: vi.fn(),
   removeLogo: vi.fn(),
   normalizeLogo: vi.fn(),
+}))
+// 로고 판 규칙(ui-mockb AC-17202.3): canvas가 드는 두 함수만 가짜다(jsdom은 그림을 읽지 못한다). 기본은 못 읽음 → 원래 로고 · 판 없음
+vi.mock('@/lib/forms/png', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/forms/png')>()),
+  readLogoBitmap: vi.fn(async () => null),
+  bitmapToPngUrl: vi.fn(() => null),
 }))
 const client = vi.hoisted(() => ({ client: 'browser' }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => client }))
@@ -108,6 +115,8 @@ function pngFile(name = 'logo.png') {
 }
 
 beforeEach(() => {
+  vi.mocked(readLogoBitmap).mockReset().mockResolvedValue(null)
+  vi.mocked(bitmapToPngUrl).mockReset().mockReturnValue(null)
   vi.mocked(loadClinicProfile).mockReset().mockResolvedValue(null)
   vi.mocked(loadSignup).mockReset().mockResolvedValue(SIGNUP)
   vi.mocked(downloadLogo).mockReset().mockResolvedValue(SAVED_LOGO)
@@ -469,12 +478,46 @@ describe('AC-12601.5 로고가 바뀌었다는 알림', () => {
     expect(heard).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-17102.4: 로고 미리보기 칸은 밝은 울타리(data-paper) — 예전 밝은 바탕 그대로라 투명한 짙은 로고도 어두운 바탕에 묻히지 않는다', async () => {
+  // 투명 바탕에 rgb 색 네모(자르면 그 네모만 남는다)
+  const logoPicture = (rgb: readonly [number, number, number]) => {
+    const data = new Uint8ClampedArray(12 * 8 * 4)
+    for (let y = 2; y < 6; y++) for (let x = 2; x < 10; x++) data.set([...rgb, 255], (y * 12 + x) * 4)
+    return { data, width: 12, height: 8 }
+  }
+  const previewBox = (img: HTMLElement) => img.closest('.h-20') as HTMLElement
+
+  it('AC-17202.3: 로고 미리보기 칸은 흰 종이 판(data-paper)이 아니고 어두운 칸이다 — 그림을 못 읽으면 원래 로고 그대로 판 없이', async () => {
     const user = await renderReady(null)
     await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
-    const box = (await screen.findByRole('img', { name: '로고 미리보기' })).parentElement!
-    expect(box.getAttribute('data-paper')).toBe('')
+    const img = await screen.findByRole('img', { name: '로고 미리보기' })
+    const box = previewBox(img)
+    expect(box.hasAttribute('data-paper')).toBe(false)
+    expect(document.querySelector('[data-paper]')).toBeNull()
     expect([...box.classList]).toEqual(expect.arrayContaining(['bg-canvas', 'border-line']))
+    expect((img as HTMLImageElement).src.startsWith('data:image/png;base64,')).toBe(true)
+    expect(img.parentElement!.classList.contains('bg-raised')).toBe(false)
+  })
+
+  it('AC-17202.3: 어두운 로고는 위쪽 띠와 같은 어두운 작은 판(bg-raised · 1px line · 모서리 control) 위, 다듬은 그림으로 보인다', async () => {
+    vi.mocked(readLogoBitmap).mockResolvedValue(logoPicture([20, 24, 40]))
+    vi.mocked(bitmapToPngUrl).mockReturnValue('data:image/png;base64,Q1VU')
+    const user = await renderReady(null)
+    await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
+    await waitFor(() => expect(screen.getByRole('img', { name: '로고 미리보기' }).getAttribute('src')).toBe('data:image/png;base64,Q1VU'))
+    const img = screen.getByRole('img', { name: '로고 미리보기' })
+    expect([...img.parentElement!.classList]).toEqual(expect.arrayContaining(['rounded-control', 'border', 'border-line', 'bg-raised']))
+    expect(previewBox(img).hasAttribute('data-paper')).toBe(false)
+  })
+
+  it('AC-17202.3: 밝은 로고는 판 없이 칸 위에 바로 놓인다', async () => {
+    vi.mocked(readLogoBitmap).mockResolvedValue(logoPicture([250, 210, 60]))
+    vi.mocked(bitmapToPngUrl).mockReturnValue('data:image/png;base64,Q1VU')
+    const user = await renderReady(null)
+    await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
+    await waitFor(() => expect(screen.getByRole('img', { name: '로고 미리보기' }).getAttribute('src')).toBe('data:image/png;base64,Q1VU'))
+    const img = screen.getByRole('img', { name: '로고 미리보기' })
+    expect(img.parentElement!.classList.contains('bg-raised')).toBe(false)
+    expect(img.parentElement!.classList.contains('border')).toBe(false)
   })
 })
 

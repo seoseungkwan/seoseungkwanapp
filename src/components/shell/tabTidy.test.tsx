@@ -81,11 +81,12 @@ const openMore = async () => {
 }
 const panelItems = () => within(panel() as HTMLElement).getAllByRole('listitem')
 const panelLabels = () => within(panel() as HTMLElement).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
-// 묶음 첫 줄 위 선(line-strong)이 있는 판 항목 이름
+// 묶음 첫 줄 위 선(line-strong)이 있는 판 항목 이름. 시안 B(ui-mockb AC-17202.7) 판은 묶음마다 두 칸 격자(ul)이고 선은 그 묶음(ul) 위에 있다 → 선 있는 묶음의 첫 항목
+const groupLists = () => Array.from((panel() as HTMLElement).querySelectorAll('ul'))
 const groupStarts = () =>
-  panelItems()
-    .filter((li) => (li.getAttribute('class') ?? '').split(/\s+/).includes('border-line-strong'))
-    .map((li) => li.querySelector('a')?.firstElementChild?.textContent)
+  groupLists()
+    .filter((ul) => (ul.getAttribute('class') ?? '').split(/\s+/).includes('border-line-strong'))
+    .map((ul) => ul.querySelector('li a')?.firstElementChild?.textContent)
 const classesOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 const hasAll = (el: Element, classes: string) => expect(classesOf(el)).toEqual(expect.arrayContaining(classes.split(/\s+/)))
 // 지금 탭 모양(ui-glow AC-17107.2: accent 600 — 밑줄은 nav 끝 밑줄 하나가 그 탭 아래로 온다)
@@ -113,8 +114,8 @@ const ADMIN_SEQ = [...OWNER_SEQ, '|', '컨설팅']
 const ADMIN_HREFS = [...OWNER_HREFS, '/consulting']
 // 관리자만 보는 탭 목록 16개(menu.ts TAB_ACCESS_MENU 차례)
 const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/cashbook', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
-// 칸막이 모양(design.md 2절): 1px × 20px line-strong, 좌우 6px, 세로 가운데, 줄지 않음
-const SEP_LOOK = 'h-5 w-px shrink-0 self-center bg-line-strong mx-1.5'
+// 칸막이 모양(design.md 2절, 시안 B .sep — ui-mockb AC-17202.5): 1px × 16px line, 좌우 6px, 세로 가운데, 줄지 않음
+const SEP_LOOK = 'h-4 w-px shrink-0 self-center bg-line mx-1.5'
 
 describe('REQ-16901 탭 띠 묶음 — menu.ts', () => {
   const labelsOf = (groups: typeof OWNER_TAB_GROUPS) => groups.map((g) => g.map((slot) => (slot === 'notice' ? NOTICE_TAB_LABEL : slot.label)))
@@ -165,7 +166,7 @@ describe('REQ-16901 탭 띠 묶음 — TabBar', () => {
     expect(moreButton().textContent).toBe('더보기')
   })
 
-  it('AC-16901.1: 칸막이는 묶음 사이 넷뿐이고 글자 없는 span(aria-hidden="true") — 1px × 20px line-strong, 좌우 6px, 세로 가운데. 화면 읽기 · 키보드가 닿지 않는다', () => {
+  it('AC-16901.1·AC-17202.5: 칸막이는 묶음 사이 넷뿐이고 글자 없는 span(aria-hidden="true") — 1px × 16px line, 좌우 6px, 세로 가운데. 화면 읽기 · 키보드가 닿지 않는다', () => {
     render(<TabBar />)
     expect(seps()).toHaveLength(4)
     for (const sep of seps()) {
@@ -177,7 +178,7 @@ describe('REQ-16901 탭 띠 묶음 — TabBar', () => {
       expect(sep.hasAttribute('role')).toBe(false)
       hasAll(sep, SEP_LOOK)
     }
-    // 첫 자식은 늘 링크다(첫 탭을 왼쪽으로 12px 당기는 [&>:first-child]:-ml-3이 칸막이에 닿지 않는다)
+    // 첫 자식은 늘 링크다(첫 탭의 왼쪽 안쪽을 빼는 [&>:first-child]:pl-0이 칸막이에 닿지 않는다)
     expect(row().firstElementChild?.tagName).toBe('A')
     expect(row().lastElementChild?.tagName).toBe('A')
   })
@@ -303,7 +304,8 @@ describe('REQ-16901 탭 띠 묶음 — TabBar', () => {
     hasAll(link('ERP 마감'), CURRENT_LOOK)
     expect(link('대시보드').getAttribute('aria-current')).toBe('page')
     hasAll(link('대시보드'), 'text-muted font-medium')
-    hasAll(nav().querySelector('[data-loadbar]') as HTMLElement, 'scale-x-80 duration-700 ease-out')
+    // 불러오기 줄 = 탭 줄 바로 다음 맨 위 띠의 채움(ui-mockb AC-17202.6) — 누른 동안 data-loading
+    expect(nav().nextElementSibling?.querySelector('[data-progress]')?.hasAttribute('data-loading')).toBe(true)
   })
 
   it('AC-16901.5: 넘치면 띠만 옆으로 밀리는 감싸개 · 수납일지 넣기 멈춤 점은 지금 그대로다', () => {
@@ -385,9 +387,10 @@ describe('REQ-16902 공지 자리 — TabBar', () => {
     expect(label!.getAttribute('data-label')).toBe('공지')
     expect(dot!.getAttribute('aria-hidden')).toBe('true')
     expect(dot!.textContent).toBe('4')
-    hasAll(dot!, 'rounded-control bg-accent text-surface')
+    // 시안 B 숫자는 빨간 네모(ui-mockb AC-17202.5)
+    hasAll(dot!, 'rounded-input bg-alert text-on-action')
     hasAll(sr!, 'sr-only')
-    expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(1)
+    expect(nav().querySelectorAll('.bg-alert.text-on-action')).toHaveLength(1)
     for (const other of OWNER_SEQ.filter((l) => l !== '|' && l !== '공지')) expect(link(other).textContent, other).toBe(other)
   })
 
@@ -436,7 +439,7 @@ describe('REQ-16902 공지 자리 — TabBar', () => {
     render(<TabBar desk />)
     await act(async () => {})
     expect(unreadCount).not.toHaveBeenCalled()
-    expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(0)
+    expect(nav().querySelectorAll('.bg-alert.text-on-action')).toHaveLength(0)
   })
 
   it('AC-16902.3: TabBar 소스는 공지 자리에만 NoticeSumBadge를 한 번 붙이고, 탭 띠에 NoticeBadge · AnnounceBadge를 따로 붙이지 않는다', () => {
@@ -480,16 +483,22 @@ describe("REQ-16903 '내 일정' — 탭 이름이 나오는 곳", () => {
 })
 
 describe('REQ-16904 [더보기] 판 묶음 차례', () => {
-  it('AC-16904.1: 원장 판은 직원 · 재고 · 주소록 · 서식 | AI 리포트 | 자료실 · 설정 이고 묶음 첫 줄(AI 리포트 · 자료실) li 위에만 line-strong 선이 있다', async () => {
+  it('AC-16904.1·AC-17202.7: 원장 판은 직원 · 재고 · 주소록 · 서식 | AI 리포트 | 자료실 · 설정 이고 묶음 첫 줄(AI 리포트 · 자료실) 위에만 line-strong 선이 있다', async () => {
     render(<TabBar />)
     await openMore()
     expect(panelLabels()).toEqual(['직원', '재고', '주소록', '서식', 'AI 리포트', '자료실', '설정'])
     expect(within(panel() as HTMLElement).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/staff', '/inventory', '/contacts', '/forms', '/ai-report', '/library', '/settings'])
     expect(groupStarts()).toEqual(['AI 리포트', '자료실'])
+    // 선은 묶음 첫 줄 위에만: 선 있는 묶음(ul)은 그 첫 항목부터 시작하고, 맨 위 묶음과 항목(li) 자신에는 선이 없다
+    expect(classesOf(groupLists()[0]!)).not.toContain('border-t')
     for (const li of panelItems()) {
       const name = li.querySelector('a')?.firstElementChild?.textContent ?? ''
-      if (groupStarts().includes(name)) hasAll(li, 'border-t border-line-strong')
-      else expect(classesOf(li), name).not.toContain('border-t')
+      const list = li.parentElement as HTMLElement
+      if (groupStarts().includes(name)) {
+        hasAll(list, 'border-t border-line-strong')
+        expect(list.firstElementChild, name).toBe(li)
+      }
+      expect(classesOf(li), name).not.toContain('border-t')
     }
   })
 

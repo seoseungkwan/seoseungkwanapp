@@ -177,8 +177,9 @@ describe('공지 안 메뉴 — 이름 · 주소 · 모양 그대로 (AC-16902.5
     expect(src).toMatch(/useHiddenTabs\(\)/)
     expect(src).toMatch(/useDemo\(\)/)
     expect(src).toMatch(/\(!inDemo && item === ANNOUNCE_TAB\) \|\| !hidden\.includes\(item\.path\)/)
-    // 탭 띠(TabBar)의 거르기와 같은 말이다(NEVER_HIDDEN 가운데 공지 자리에 드는 것은 ANNOUNCE_TAB 하나)
-    const bar = read('src/components/shell/TabBar.tsx')
+    // 탭 띠(TabBar)의 거르기와 같은 말이다(NEVER_HIDDEN 가운데 공지 자리에 드는 것은 ANNOUNCE_TAB 하나). 거르기는 TabBar가 부르는 tabSlots.ts에 있다(ui-mockb AC-17202.6)
+    expect(read('src/components/shell/TabBar.tsx')).toMatch(/import \{[^}]*\bstripGroups\b[^}]*\} from '\.\/tabSlots'/)
+    const bar = read('src/components/shell/tabSlots.ts')
     expect(bar).toMatch(/\(!inDemo && NEVER_HIDDEN\.includes\(item\)\) \|\| !hidden\.includes\(item\.path\)/)
     expect(/const NEVER_HIDDEN = \[([^\]]*)\]/.exec(bar)?.[1]?.split(',').map((s) => s.trim())).toEqual(['LIBRARY_TAB', 'ANNOUNCE_TAB'])
     // 서식 · 글자 · 색 값을 새로 짓지 않는다

@@ -25,17 +25,20 @@ const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 const classesOf = (el: Element) => tokens(el.getAttribute('class') ?? '')
 // class 모음이 글자 그대로 같다(차례는 보지 않는다)
 const same = (el: Element, classes: string) => expect([...classesOf(el)].sort()).toEqual([...tokens(classes)].sort())
-const WIDE = 'lg:group-has-[[data-wide-page]]/app:max-w-none'
+// 넓힘: 시안 B(ui-mockb AC-17202.1)에서는 본문 안쪽만 폭 제한(min(89%, 1540px))을 풀고 창 폭 · 좌우 24px이 된다
+const WIDE = 'lg:group-has-[[data-wide-page]]/app:w-full lg:group-has-[[data-wide-page]]/app:px-6'
 const isWide = (c: string) => c.includes('group-has-[[data-wide-page]]')
 const wideOnes = (root: Element) => Array.from(root.querySelectorAll('*')).filter((el) => classesOf(el).some(isWide))
 
-// 지금 class에서 넓힘 class만 뺀 것(그 밖의 class는 한 글자도 그대로)
-const HEADER_INNER = 'mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4'
-const TAB_LINE = 'flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl'
-const TAB_ROW = 'flex w-max min-w-full items-stretch px-6 max-md:px-4 lg:mx-auto lg:w-full lg:min-w-0 lg:max-w-7xl [&>:first-child]:-ml-3'
-const BAND_INNER = 'mx-auto flex h-11 w-full max-w-7xl items-center gap-2 px-6'
+// 지금 class에서 넓힘 class만 뺀 것(그 밖의 class는 한 글자도 그대로). 시안 B(ui-mockb AC-17202.1): 1280 · 좌우 24px 대신 모든 감싸개가 같은 min(89%, 1540px) 가운데
+const CAP = 'w-[min(89%,1540px)]'
+const HEADER_INNER = `mx-auto ${CAP} flex h-16 items-center justify-between gap-4 max-md:h-12 max-md:gap-2`
+const TAB_LINE = `mx-auto flex ${CAP} min-w-0`
+// 탭 줄(옆으로 밀리는 칸 안)은 감싸개 폭을 채운다 — 폭 제한은 감싸개 한 곳
+const TAB_ROW = 'flex w-max min-w-full items-stretch gap-1.25 [&>:first-child]:pl-0'
+const BAND_INNER = `mx-auto flex h-11 ${CAP} items-center gap-2`
 // 본문 안쪽은 넓힘 class까지 지금 그대로
-const MAIN_INNER = `mx-auto w-full max-w-7xl px-6 pt-6 ${WIDE} pb-12 max-md:px-4 max-md:pt-4 max-md:pb-8 print:p-0`
+const MAIN_INNER = `mx-auto ${CAP} pt-6 ${WIDE} pb-12 max-md:pt-4 max-md:pb-8 print:w-full print:p-0`
 
 type Viewing = typeof VIEWING | undefined
 const shell = (viewing: Viewing) =>
@@ -61,7 +64,7 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
-describe('tab-steady REQ-17001 앱 틀 위쪽은 늘 1280 가운데, 넓힘은 본문만', () => {
+describe('tab-steady REQ-17001 · ui-mockb AC-17202.1 앱 틀 위쪽은 늘 같은 폭 가운데, 넓힘은 본문만', () => {
   it.each([
     ['보는 의원 없음', undefined],
     ['다른 의원 보는 중', VIEWING],
@@ -73,7 +76,7 @@ describe('tab-steady REQ-17001 앱 틀 위쪽은 늘 1280 가운데, 넓힘은 �
     for (const el of [headerInner(), tabLine(), tabRow()]) expect(classesOf(el).filter(isWide)).toEqual([])
   })
 
-  it('AC-17001.2: 보는 의원 띠 안쪽은 지금 class(mx-auto flex h-11 w-full max-w-7xl items-center gap-2 px-6) 그대로이고 넓힘 class가 없다', () => {
+  it('AC-17001.2·AC-17202.1: 보는 의원 띠 안쪽은 지금 class(mx-auto flex h-11 w-[min(89%,1540px)] items-center gap-2) 그대로이고 넓힘 class가 없다', () => {
     shell(VIEWING)
     expect(bandInner()).toBeTruthy()
     same(bandInner(), BAND_INNER)
@@ -89,9 +92,10 @@ describe('tab-steady REQ-17001 앱 틀 위쪽은 늘 1280 가운데, 넓힘은 �
     expect(classesOf(root).filter((c) => c === 'group' || c.startsWith('group/'))).toEqual(['group/app'])
     same(mainInner(), MAIN_INNER)
     expect(wideOnes(container)).toEqual([mainInner()])
-    // 1280 감싸개는 지금처럼 그대로 있다(위쪽 띠 안쪽 · 탭 줄 감싸개 · 탭 줄 · 본문 안쪽, 보는 중이면 띠 안쪽까지)
-    const capped = Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).some((c) => /(?:^|:)max-w-7xl$/.test(c)))
-    expect(capped).toEqual(viewing ? [bandInner(), headerInner(), tabLine(), tabRow(), mainInner()] : [headerInner(), tabLine(), tabRow(), mainInner()])
+    // 같은 폭 감싸개는 그대로 있다(위쪽 띠 안쪽 · 탭 줄 감싸개 · 본문 안쪽, 보는 중이면 띠 안쪽까지). 옛 1280(max-w-7xl)은 없다
+    const capped = Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).includes(CAP))
+    expect(capped).toEqual(viewing ? [bandInner(), headerInner(), tabLine(), mainInner()] : [headerInner(), tabLine(), mainInner()])
+    expect(Array.from(container.querySelectorAll('*')).filter((el) => classesOf(el).some((c) => /(?:^|:)max-w-7xl$/.test(c)))).toEqual([])
   })
 
   // 넓게 쓰는 화면 여섯은 고치지 않는다 — 뿌리의 data-wide-page가 지금 자리 그대로다(청구는 메모 칸, 수납일지는 시트를 띄울 때만)

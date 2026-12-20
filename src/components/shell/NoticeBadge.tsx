@@ -11,11 +11,10 @@ import { NOTICES_CHANGED, unreadCount } from '@/lib/storage/notices'
 // 탭 띠의 '공지' 자리는 이 읽기(useNoticeUnread)를 합 숫자(NoticeSumBadge)로 쓰고, 이 부품은 고시·공지 화면 위 공지 안 메뉴의 고시·공지 칸에 놓는다(specs/tab-tidy).
 // 데스크 탭 띠에는 둘 다 없어 읽지도 그리지도 않는다
 
-// 시안 .badge: 18px 높이·최소 18px 폭, accent 바탕에 흰 글자 600, 가운데. 이름과는 6px 띄운다(시안 .tab gap).
-// 모서리·간격은 앱 토큰만 쓴다(classes.test.ts AC-204.6): 모서리 rounded-control(칩·키 표시와 같다), 좌우 4px(px-1 — 시안 5px에 가장 가까운 간격 단계).
-// 공지사항 탭 숫자(AnnounceBadge, specs/announce AC-2759.3)도 같은 모양이라 내보낸다
+// 시안 B .badge(ui-mockb AC-17202.5): 빨간 네모 — 18px 높이·최소 18px 폭·모서리 6px(rounded-input), --alert 바탕에 흰 글자(on-action) 12px 600, 가운데.
+// 이름과는 6px 띄운다(시안 .tab gap). 좌우 4px(px-1). 공지사항 탭 숫자(AnnounceBadge, specs/announce AC-2759.3)도 같은 모양이라 내보낸다
 export const BADGE_CLASS =
-  'ml-1.5 inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-control bg-accent px-1 text-caption leading-4.5 font-semibold text-surface tabular-nums'
+  'ml-1.5 inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-input bg-alert px-1 text-caption leading-4.5 font-semibold text-on-action tabular-nums'
 
 /** 안 읽은 관련 글 수(모름 · 읽는 중 · 실패면 null). 위 규칙(열 때 한 번 · notices:changed · 창이 다시 보일 때, 늦은 답 버림)으로 읽는다.
  *  enabled가 거짓이면 읽지도 듣지도 않고 null이다 — 탭 띠 '공지' 자리의 합 숫자(NoticeSumBadge)가 고시·공지가 숨김인 계정에서 끈다(specs/tab-tidy AC-16902.3) */

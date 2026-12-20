@@ -183,7 +183,7 @@ describe('AC-7706.3 데스크 탭 띠 hidden', () => {
 
 describe('AC-7706.3 숨김이 없으면 지금과 같다', () => {
   // 판 id(useId)는 그릴 때마다 다를 수 있다 → 견줄 때만 지운다
-  const withoutIds = (html: string) => html.replace(/ (id|aria-controls)="[^"]*"/g, '')
+  const withoutIds = (html: string) => html.replace(/ (id|aria-controls|aria-labelledby)="[^"]*"/g, '')
 
   it('AC-7706.3·AC-16901.1: TabBar — hidden이 없을 때와 빈 목록일 때 탭 띠의 글자·차례·클래스가 같다(원장·데스크)', () => {
     expect(renderToStaticMarkup(<TabBar hidden={[]} />)).toBe(renderToStaticMarkup(<TabBar />))

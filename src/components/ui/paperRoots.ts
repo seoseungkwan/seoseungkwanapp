@@ -1,4 +1,5 @@
 // ui-glow 설계 §2. file은 저장소 기준 경로, root는 해당 파일에서 data-paper를 단 JSX다.
+// 위쪽 띠 로고 · 설정 로고 미리 보기는 울타리가 아니다 — 어두운 작은 판 규칙(LogoPlate · lib/forms/logoTone, ui-mockb AC-17202.3)
 export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/claim/audit/ReportDialog.tsx', root: 'Paper div[data-print-audit-report]' },
   { file: 'src/components/forms/Poster.tsx', root: 'Poster svg[aria-label={label}]' },
@@ -22,9 +23,7 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/worklog/WorklogScreen.tsx', root: 'WorklogScreen div[ref={sheetArea}] (양식 칸만 — 설명 줄 · 시재는 밖, AC-17102.9)' },
   { file: 'src/components/erp/list/ErpTable.tsx', root: 'ErpTable table' },
   { file: 'src/components/kakao/TalkBubble.tsx', root: 'TalkBubble div (말풍선 바탕 칸)' },
-  { file: 'src/components/shell/HospitalBrand.tsx', root: 'HospitalBrand span (로고 판, ui-glow AC-17107.6)' },
   { file: 'src/components/gcalSettings/colors/ColorPalette.tsx', root: 'GoogleChip span[data-chip] (구글 미리 보기 칩)' },
-  { file: 'src/components/settings/ClinicProfileCard.tsx', root: 'ClinicProfileCard div (로고 미리보기 칸)' },
 ]
 
 // 항상 울타리 안에서만 쓰는 부품. WorklogSheet는 밖에서도 쓴다. 수납일지 부품은 울타리 밖 어두운 앱 모양이다(사용자 2026-12-20, AC-17102.8).

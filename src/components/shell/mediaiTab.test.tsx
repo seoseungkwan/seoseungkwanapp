@@ -236,7 +236,10 @@ describe('MediAi 탭 — 원장·관리자 탭 띠 (mediai AC-13007.1·AC-13007.
   it('AC-13007.1·AC-16901.1: 원장 탭 띠 묶음(menu.ts OWNER_TAB_GROUPS)의 업무일지 묶음 끝에 MEDIAI_TAB이 있고, TabBar 소스는 그 묶음으로 띠를 그리며 누른 탭 찾기(TABS)에 MEDIAI_TAB을 넣고, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 MediAi를 모른다', () => {
     expect(menuModule.OWNER_TAB_GROUPS[3]?.at(-1)).toBe(mediaiTab())
     expect(menuModule.OWNER_TAB_GROUPS.flat().filter((slot) => slot === mediaiTab())).toHaveLength(1)
-    const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    // 띠 칸 고르기(묶음 · 늘 보이는 탭)는 TabBar가 부르는 tabSlots.ts에 있다(ui-mockb AC-17202.6 — 맨 위 띠 채움과 같은 차례) → 두 소스를 함께 본다
+    const bar = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    expect(bar).toMatch(/import \{[^}]*\bstripGroups\b[^}]*\} from '\.\/tabSlots'/)
+    const src = `${bar}\n${readFileSync(join(process.cwd(), 'src/components/shell/tabSlots.ts'), 'utf8')}`
     expect(src).toMatch(/\(isAdmin \? ADMIN_TAB_GROUPS : OWNER_TAB_GROUPS\)/)
     expect(src).toMatch(/const TABS = \[[^\]]*\bMEDIAI_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]

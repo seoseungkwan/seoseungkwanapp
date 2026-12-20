@@ -6,6 +6,7 @@ import { GcalSync } from '@/components/gcal/GcalSync'
 import { GoogleSheetAuto } from '@/components/gsheet/auto/GoogleSheetAuto'
 import { KakaoAuto } from '@/components/kakao/auto/KakaoAuto'
 import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
+import { PointerGlow } from '@/components/ui/PointerGlow'
 import { AccountMenu } from './AccountMenu'
 import { DeskGate } from './DeskGate'
 import { HospitalBrand } from './HospitalBrand'
@@ -13,11 +14,13 @@ import { KstClock } from './KstClock'
 import type { MenuPath } from './menu'
 import { OpenTabsAnswer } from './OtherTabsLine'
 import { HiddenTabsProvider, RoleProvider } from './role'
+import { ShellRoot } from './ShellRoot'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 import { ViewBand, ViewCookieSync } from './ViewBand'
 import { ViewGate } from './ViewGate'
 import { ViewPicker } from './ViewPicker'
+import { ViewStage } from './ViewStage'
 import { VIEW_HIDDEN_TABS } from './viewPaths'
 import type { Viewing } from './viewing'
 
@@ -26,7 +29,9 @@ const SKIP_LINK =
   'sr-only rounded-float border-line bg-surface text-body font-semibold text-ink no-underline shadow-float focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1.5 focus-visible:left-2 focus-visible:z-12 focus-visible:inline-flex focus-visible:h-11 focus-visible:items-center focus-visible:border focus-visible:px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent print:hidden'
 
 // 본문(main) 모양. 바탕은 어두운 canvas(ui-glow AC-17107.1 — 카드 · 패널이 surface). 띠가 보이면(보는 중, 관리자 화면 밖) 건너뛰기 자리만 띠 45px(44 + 아래 선 1)만큼 더 내린다
-const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-canvas focus:outline-none max-md:scroll-mt-23.5'
+const MAIN_CLASS = 'flex-1 scroll-mt-29.25 bg-canvas focus:outline-none max-md:scroll-mt-25.25'
+// 안쪽 너비(ui-mockb AC-17202.1, 시안 .wrap): 위쪽 띠 · 탭 줄 · 본문이 모든 탭에서 같은 min(89%, 1540px) 가운데. 좌우 여백은 이 폭이 준다(옛 1280 · 좌우 24px 없음)
+const INNER = 'mx-auto w-[min(89%,1540px)]'
 
 // 앱 화면 틀 (REQ-008, b2b-redesign AC-218.1, UI_GUIDE '앱 화면' 앱 틀·폰). 앱 초기화 범위(.app-ui).
 // 바탕 A(ui-90 AC-404.1 → 빛결 나이트 ui-glow AC-17107.1): 뿌리와 본문 모두 어두운 바탕(canvas) 한 장이고, 어느 페이지에서나 같다.
@@ -34,10 +39,13 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-canvas focus:outline-none max-md:sc
 // 위에 붙는 묶음 하나(sticky·top 0·z 10)에 위쪽 띠와 탭 줄이 함께 있다. 그 아래 본문.
 // 묶음의 data-app-header 표시(ui-glow AC-17107.1, design.md §3): 흐린 바탕은 globals.css의 [data-app-header]::before가 칠하고 띠 · 탭 줄 자신은 바탕이 없다.
 // 흐림이 묶음 자신이 아니라 ::before에 있어 탭 줄 안 불러오기 줄(fixed)의 기준은 창 그대로다
-// 위쪽 띠(56px, 폰 48px): 병원 로고(없으면 기본 그림·병원 이름, HospitalBrand) | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
-// 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 1280 폭·가운데·좌우 24px(폰 16px). 폰은 서랍 없음.
+// 위쪽 띠(64px, 폰 48px, 아래 선 없음 — 가로 선은 탭 줄 아래 하나): 병원 로고(없으면 31px 기본 그림·병원 이름, HospitalBrand, 사이 11px) | 한국 시각·계정 단추(사이 20px).
+// [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
+// 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 min(89%, 1540px) 가운데(ui-mockb AC-17202.1, 시안 .wrap). 폰은 서랍 없음.
+// 시안 B 움직임(ui-mockb AC-17202.8 · AC-17202.9): 뿌리는 ShellRoot(로그인에서 막 들어오면 data-enter 한 번), 본문 안쪽은 ViewStage(탭을 옮기면 data-arrive).
+// 마우스 빛(PointerGlow — data-track 카드의 --mx · --my)은 앱 틀에 하나만 둔다
 // 넓힘(claim-memo-fit REQ-4801): 뿌리는 이름 붙은 묶음 group/app(이름 없는 group은 안쪽 group-hover를 앱 전체에 걸어 쓰지 않는다).
-// 1024px 이상에서 앱 안에 [data-wide-page](메모 칸 등 넓게 쓰는 화면)가 있으면 본문 안쪽만 1280 제한을 푼다. 위쪽 띠·보는 의원 띠·탭 줄은 늘 1280 가운데라 화면마다 옮겨 다니지 않는다(tab-steady AC-17001.1·AC-17001.3).
+// 1024px 이상에서 앱 안에 [data-wide-page](메모 칸 등 넓게 쓰는 화면)가 있으면 본문 안쪽만 폭 제한을 풀어 창 폭 · 좌우 24px이 된다. 위쪽 띠·보는 의원 띠·탭 줄은 늘 같은 폭 가운데라 화면마다 옮겨 다니지 않는다(tab-steady AC-17001.1·AC-17001.3).
 // 관리자 여부는 계정 메뉴([가입 승인])와 탭 줄에 넘긴다. 탭 줄은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(tab-frame REQ-303·304, specs/location AC-7901.1)
 // 데스크 계정(desk 참, desk-feedback REQ-6306): 탭 셋·계정 칩 '데스크', 본문은 RoleProvider desk(useDesk 참) + DeskGate(주소마다 본문·막힌 화면·수납일지로 바꾸기).
 // desk가 없거나 거짓이면 지금 그대로다(감싸개 없음)
@@ -88,7 +96,7 @@ export function AppShell({
   const body = viewing ? <ViewGate viewing={viewing}>{gated}</ViewGate> : gated
   const hidden = viewing ? [...hiddenTabs, ...VIEW_HIDDEN_TABS.filter((path) => !hiddenTabs.includes(path))] : hiddenTabs
   return (
-    <div className="group/app app-ui flex min-h-dvh flex-col bg-canvas text-ink">
+    <ShellRoot className="group/app app-ui flex min-h-dvh flex-col bg-canvas text-ink">
       {/* 평소에는 화면 읽기에만. 키보드 초점이면 왼쪽 위 띠 위에 뜬다(시안 .skip: 위 6px·왼쪽 8px·붙는 묶음 z 10 위).
           not-sr-only가 0으로 돌리는 테두리 두께·안쪽 여백·크기는 초점일 때 다시 준다(같은 변형에서 뒤에 온다) */}
       <a href="#main" className={SKIP_LINK}>
@@ -102,18 +110,19 @@ export function AppShell({
       <KakaoAuto />
       <OpenTabsAnswer />
       {!desk && <AnnounceLive viewing={viewing !== null} />}
+      <PointerGlow />
       <div data-app-header="" className="sticky top-0 z-10 print:hidden">
         {viewing && <ViewBand viewing={viewing} />}
-        <header className="border-b border-line">
-          <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
-            <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
+        <header>
+          <div className={`${INNER} flex h-16 items-center justify-between gap-4 max-md:h-12 max-md:gap-2`}>
+            <div className="flex min-w-0 items-center gap-2.75 max-md:gap-2">
               {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo) */}
               <HospitalBrand name={viewing?.name ?? hospitalName} logo={!viewing}>
                 {/* 기본 그림은 랜딩·인증 화면과 같은 LogoMark. LogoMark가 정한 고정 두 색(로고 C③)으로 그리고 읽지 않는다 */}
-                <LogoMark size={24} className="shrink-0" />
+                <LogoMark size={31} className="shrink-0" />
               </HospitalBrand>
             </div>
-            <div className="flex shrink-0 items-center gap-4">
+            <div className="flex shrink-0 items-center gap-5">
               {isAdmin && !desk && <ViewPicker viewing={viewing} />}
               <KstClock />
               <AccountMenu email={email} hospitalName={hospitalName} isAdmin={isAdmin} desk={desk} />
@@ -123,17 +132,22 @@ export function AppShell({
         <TabBar desk={desk} isAdmin={isAdmin} hidden={hidden} />
       </div>
       {/* 건너뛰기 링크가 가리키는 본문. 초점을 받을 수 있게 tabIndex -1(Tab 차례에는 들지 않는다).
-          옮겨도 첫 줄이 붙는 묶음에 가리지 않게 scroll-margin = 묶음 높이: 띠 57(56 + 아래 선 1) + 탭 줄 45(44 + 아래 선 1) = 102px,
-          768px 미만은 띠 49(48 + 1) + 45 = 94px. 코드로 옮긴 초점이라 본문 둘레 초점 고리는 그리지 않는다(건너뛰기 링크 자신의 고리는 그대로) */}
+          옮겨도 첫 줄이 붙는 묶음에 가리지 않게 scroll-margin = 묶음 높이: 띠 64 + 탭 줄 53(52 + 아래 선 1) = 117px,
+          768px 미만은 띠 48 + 53 = 101px. 코드로 옮긴 초점이라 본문 둘레 초점 고리는 그리지 않는다(건너뛰기 링크 자신의 고리는 그대로) */}
       <main
         id="main"
         tabIndex={-1}
-        className={viewing ? `${MAIN_CLASS} group-has-[[data-view-band]]/app:scroll-mt-36.75` : MAIN_CLASS}
+        className={viewing ? `${MAIN_CLASS} group-has-[[data-view-band]]/app:scroll-mt-40.5` : MAIN_CLASS}
       >
-        <div className="mx-auto w-full max-w-7xl px-6 pt-6 lg:group-has-[[data-wide-page]]/app:max-w-none pb-12 max-md:px-4 max-md:pt-4 max-md:pb-8 print:p-0">
+        <ViewStage
+          desk={desk}
+          isAdmin={isAdmin}
+          hidden={hidden}
+          className={`${INNER} pt-6 lg:group-has-[[data-wide-page]]/app:w-full lg:group-has-[[data-wide-page]]/app:px-6 pb-12 max-md:pt-4 max-md:pb-8 print:w-full print:p-0`}
+        >
           <HiddenTabsProvider hidden={hiddenTabs}>{body}</HiddenTabsProvider>
-        </div>
+        </ViewStage>
       </main>
-    </div>
+    </ShellRoot>
   )
 }
