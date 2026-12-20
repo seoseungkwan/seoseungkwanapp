@@ -2,15 +2,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Icon } from '@/components/common/Icon'
 import { RoleProvider } from '@/components/shell/role'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
 import type { DayCount } from '@/types/bridge'
 import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
-import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
+import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, MemoTableRow, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
+import * as claimLoad from './claimLoad'
 import { claimChannel } from './claimLoad'
 import { SETUP_CODES } from './ClaimError'
 import { ClaimScreen } from './ClaimScreen'
+import { ClaimEntry } from './setup/ClaimEntry'
+import * as bridgeHooks from './useBridge'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => '/claim' }))
 
 // 청구 화면(REQ-013). 가짜 통로·가짜 Worker로 화면만 본다. 이름·차트번호는 모두 지어낸 것이다. 실제 DB에 붙지 않는다
 
@@ -293,6 +299,162 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+describe('청구 입구에서 보는 단계별 머리말', () => {
+  // 날짜별로 첫날 한 명만 입력할 수 있다. 표의 다른 날 진료도 머리말에는 들어간다.
+  function memos(count = 1, done = false): MemoScreenView {
+    const table = Array.from({ length: count }, (_, i): MemoTableRow => ({
+      key: `v${i}`, chart: `가상번호${i}`, name: `가상환자${i}`, date: i ? VIEW.period.to : VIEW.period.from,
+      rxNames: ['가상시술'], hasMemo: true, text: '가상 메모', compare: '비트에 없음',
+      unfinished: false, edited: false, missing: [], done, unsaved: false, afterEntry: false,
+    }))
+    return {
+      period: VIEW.period, memoBlocked: null, noAsk: false, table, stuck: null,
+      bit: { has: true, count: 1, period: VIEW.period },
+      targets: {
+        problem: null, range: { from: VIEW.period.from, to: VIEW.period.from }, code: null,
+        chips: [], typedOverChip: false, replacing: 0, left: [],
+        batch: [{ ...table[0], rx: ['TEST1'], warned: false, chartLines: [], rxRows: [], sameDay: 1, foundByPc: false, chip: '새 메모' }],
+      },
+    }
+  }
+
+  function open(view: MemoScreenView | null = null) {
+    const worker = fakeWorker({
+      memoView: ({ ask }) => view && { type: 'memoView', ask, ok: true, view },
+      buildInputBatch: ({ run }) => ({ type: 'inputStart', run, ok: true, count: 1, askPc: true }),
+    })
+    const link = bridge()
+    const onProgress = vi.fn<bridgeHooks.UseBridge['onProgress']>(() => () => {})
+    vi.spyOn(claimLoad, 'openClaimChannel').mockReturnValue(claimChannel(worker))
+    vi.spyOn(bridgeHooks, 'useBridge').mockReturnValue({
+      state: 'ready', hello: null, helloError: null, helperUpdateAvailable: false, link: 'extension',
+      call: link.call as never, stream: link.stream as never, retry: vi.fn(), close: vi.fn(), onProgress,
+    })
+    render(<ClaimEntry />)
+    return { worker, user: userEvent.setup(), onProgress }
+  }
+
+  async function review(view: MemoScreenView | null) {
+    const made = open(view)
+    await made.user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await made.user.click(await screen.findByRole('button', { name: '다음: 메모 확인' }))
+    if (view) await screen.findByRole('region', { name: '입력 도구' })
+    else await screen.findByText('메모를 준비하는 중이에요…')
+    return made
+  }
+
+  function expectHero(title: string, step = title) {
+    expect(screen.getByRole('button', { name: step }).getAttribute('aria-current')).toBe('step')
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading.textContent).toBe(title)
+    expect([...heading.classList]).toEqual(expect.arrayContaining(['text-display', 'font-semibold', 'text-ink']))
+    const root = heading.closest('[data-rise="0"]')
+    expect(root?.querySelector('p.text-accent')?.textContent).toBe('청구')
+    return heading
+  }
+
+  it('AC-17115.1 날짜 고르기 위의 청구와 단계 줄, 청구 안 메뉴, 메모 설정 파일 줄을 유지한다', async () => {
+    open()
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    const menu = screen.getByRole('navigation', { name: '청구 안 메뉴' })
+    expect(within(menu).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['청구메모', '/claim'], ['SAM점검', '/claim/sam'], ['실사 대비', '/claim/audit'],
+    ])
+    expect(screen.getByText('메모 설정 파일')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '파일 올리기' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '지금 설정 받기' })).toBeTruthy()
+    const steps = screen.getByRole('button', { name: '날짜 고르기' }).closest('ol')!
+    expect(within(steps).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '1날짜 고르기', '2점검 결과', '3메모 확인', '4비트에 입력', '5입력 결과',
+    ])
+    const heading = expectHero('날짜 고르기')
+    expect(heading.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-17115.1 불러온 뒤에는 점검 결과가 제목이다', async () => {
+    const { user } = open()
+    await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('button', { name: '다음: 메모 확인' })
+    expectHero('점검 결과')
+  })
+
+  it('AC-17115.4 메모 보기 답이 오기 전에는 메모 확인이다', async () => {
+    await review(null)
+    expectHero('메모 확인')
+  })
+
+  it('AC-17115.4 메모 보기를 받지 못해도 메모 확인이다', async () => {
+    const { worker } = await review(null)
+    const { ask } = worker.of('memoView').at(-1)!
+    await act(async () => worker.emit({ type: 'memoView', ask, ok: false, code: 'E-CLAIM-PARTIAL' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('E-CLAIM-PARTIAL')
+    expectHero('메모 확인')
+  })
+
+  it('AC-17115.2 표 전체 1,234건을 강조해도 비트에 입력 단추는 고른 1명이다', async () => {
+    await review(memos(1234))
+    expect(screen.getByRole('button', { name: '비트에 입력 (1명)' })).toBeTruthy()
+    const heading = expectHero('확인할 메모가 1,234건 남았어요.', '메모 확인')
+    expect(heading.querySelector('span.text-accent.whitespace-nowrap.tabular-nums')?.textContent).toBe('1,234건')
+  })
+
+  it('AC-17115.3 모두 확인하면 완료 글과 그 앞의 체크 아이콘을 보인다', async () => {
+    await review(memos(1, true))
+    const heading = expectHero('모든 메모를 확인했어요.', '메모 확인')
+    const positive = heading.matches('.text-positive') ? heading : heading.querySelector('.text-positive')
+    expect(positive?.textContent).toContain('확인했어요.')
+    const check = heading.querySelector('svg[aria-hidden="true"]')
+    expect(check?.innerHTML).toBe(render(<Icon name="check" />).container.querySelector('svg')!.innerHTML)
+    const after = document.createRange()
+    after.selectNodeContents(heading)
+    after.setStartAfter(check!)
+    expect(after.toString()).toContain('확인했어요.')
+  })
+
+  it('AC-17115.4 남은 건수가 0이어도 입력 대상에 문제가 있으면 메모 확인이다', async () => {
+    const view = memos(1, true)
+    view.targets.problem = '가상 문제'
+    await review(view)
+    expectHero('메모 확인')
+  })
+
+  async function startInput() {
+    const made = await review(memos())
+    await made.user.click(screen.getByRole('button', { name: '비트에 입력 (1명)' }))
+    await screen.findByRole('status', { name: '입력 진행' })
+    return made
+  }
+
+  it('AC-17115.1 PC 확인을 기다릴 때 제목은 비트에 입력이다', async () => {
+    await startInput()
+    expectHero('비트에 입력')
+  })
+
+  it('AC-17115.1 입력이 진행될 때 제목은 비트에 입력이다', async () => {
+    const { onProgress } = await startInput()
+    await act(async () => onProgress.mock.calls.at(-1)![0]({ id: '가상입력', done: 1, total: 1 }))
+    expect(screen.getByRole('status', { name: '입력 진행' }).textContent).toContain('입력 중')
+    expectHero('비트에 입력')
+  })
+
+  it('AC-17115.1 입력이 끝나면 입력 결과, 날짜 목록으로 돌아가면 날짜 고르기다', async () => {
+    const { worker, user } = await startInput()
+    const { run } = worker.of('buildInputBatch').at(-1)!
+    await act(async () => worker.emit({
+      type: 'inputDone', run, ok: true,
+      result: {
+        status: 'finished', code: null, reason: null, fields: [], done: [], check: [], skipped: [],
+        uncounted: 0, retry: 0, entered: 1, left: 0, firstNoAsk: null,
+      },
+    }))
+    const back = await screen.findByRole('button', { name: '날짜 목록으로' })
+    expectHero('입력 결과')
+    await user.click(back)
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    expectHero('날짜 고르기')
+  })
 })
 
 describe('AC-013.1 날짜 목록', () => {

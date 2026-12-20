@@ -3,15 +3,18 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { ClaimNav } from '../ClaimNav'
 import { ClaimScreen } from '../ClaimScreen'
+import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
 import { useBridge } from '../useBridge'
@@ -36,7 +39,24 @@ const TO_SETUP: ReadonlySet<BridgeState> = new Set(['no-helper', 'update-helper'
 const whyOf = (state: BridgeState): ClaimWhy =>
   state === 'no-helper' || state === 'update-helper' || state === 'update-extension' || state === 'not-allowed' ? state : 'disconnected'
 
-const titleClass = 'text-title font-semibold text-ink'
+function titleOf(headline: ClaimHeadline | null) {
+  if (!headline) return '청구'
+  switch (headline.kind) {
+    case 'left':
+      return <>확인할 메모가 <Accent>{formatCount(headline.count)}건</Accent> 남았어요.</>
+    case 'done':
+      return (
+        <>
+          모든 메모를 <span className="whitespace-nowrap text-positive"><Icon name="check" size={26} className="mr-2 inline-block align-middle" />확인했어요.</span>
+        </>
+      )
+    case 'plain':
+      return STEP_LABELS.memo
+    default:
+      return STEP_LABELS[headline.kind]
+  }
+}
+
 const frameClass = 'flex flex-col gap-4 max-md:gap-3'
 /** 연결을 확인하는 동안의 한 줄(AC-9313.2) */
 const checkingLine = <p className="text-small text-muted">이 PC 연결을 확인하는 중…</p>
@@ -45,12 +65,12 @@ const chipLine = 'flex flex-wrap items-center gap-x-2 gap-y-1.5 text-small text-
 
 // 확장 없는 곳·휴대폰(시안 claim_body): h1 → 점 목록 둘 → [이 PC를 비트 PC로 연결] → 위 1px line 아래 건수 줄 → 건수(AC-019.5).
 // 건수는 600px 자리 안에 둔다: 네 칸 표가 그 폭에 들어가 윗부분과 폭을 맞춘다.
-// 시안 단계 밖 값은 가까운 단계로(design.md '시안과 다른 점' 2): 22/30 제목 → heading-m, 15px 글자 → body, 점 사이 10 → 8 (준비 중 화면과 같다)
+// 안내 글자와 점 사이 간격은 준비 중 화면과 같다.
 function ClaimOffline() {
   return (
     // 최대 폭 600px(시안 .cl), 위 8
     <div className="max-w-150 pt-2">
-      <h1 className="text-heading-m font-semibold text-balance text-ink md:text-heading">이 PC에서는 청구 점검을 열 수 없어요</h1>
+      <PageHeadline>이 PC에서는 청구 점검을 열 수 없어요</PageHeadline>
       <ul className="mt-4 flex flex-col gap-2">
         {['환자 정보와 삭감 경고는 비트 PC(비트가 깔린 의원 PC)에서만 보여요.', '이 PC는 아직 비트 PC로 연결되지 않았어요.'].map((line) => (
           // 꾸밈 점 6px accent: 첫 줄(22px) 가운데에 오게 위 8, 글은 점 왼쪽 끝에서 22px(시안 14px 칸 + 8)
@@ -102,7 +122,7 @@ export function ClaimEntry() {
   if (deciding)
     return (
       <div className={frameClass}>
-        <h1 className={titleClass}>청구</h1>
+        <PageHeadline size="hero">청구</PageHeadline>
         <ClaimNav current="/claim" />
         {checkingLine}
       </div>
@@ -114,6 +134,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const { state, hello, helloError, retry, call, stream, onProgress } = useBridge({ worker: channel?.worker })
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
+  const [headline, setHeadline] = useState<ClaimHeadline | null>(null)
   /** 메모 설정 파일을 저장할 때마다 오른다: 청구 화면이 불러온 청구를 새 설정으로 다시 점검한다(AC-16203.5) */
   const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
@@ -177,17 +198,26 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
 
   return (
     <div className={frameClass}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className={titleClass}>청구</h1>
-        {fileBar}
-      </div>
+      <PageHeadline size={state === 'busy' && countsOnly ? 'page' : 'hero'} eyebrow="청구" aside={fileBar} className="flex-wrap">
+        {titleOf(state === 'ready' || keep ? headline : null)}
+      </PageHeadline>
       <ClaimNav current="/claim" />
       {/* 연결을 확인하는 동안(AC-9313.2). 붙잡아 둔 청구 화면이 있으면 그 화면이 알린다 */}
       {state === 'connecting' && helloError === null && !keep && checkingLine}
       {/* helperVersion: [뒤에 붙이기]는 도우미 판이 APPEND_HELPER 이상일 때만 보인다(clinic-profile AC-6611.1). 판을 모르면 숨긴다 */}
       {(state === 'ready' || keep) &&
         (channel ? (
-          <ClaimScreen channel={channel} call={call} stream={stream} onProgress={onProgress} helperVersion={hello?.helperVersion} onWorking={setWorking} reconnect={reconnect} settingsTick={settingsTick} />
+          <ClaimScreen
+            channel={channel}
+            call={call}
+            stream={stream}
+            onProgress={onProgress}
+            helperVersion={hello?.helperVersion}
+            onWorking={setWorking}
+            onHeadline={setHeadline}
+            reconnect={reconnect}
+            settingsTick={settingsTick}
+          />
         ) : (
           <ErrorCard code="E-RULES-LOAD-FAILED" />
         ))}

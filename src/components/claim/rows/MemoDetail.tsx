@@ -47,7 +47,7 @@ const RX_LABEL: Record<RxRow['kind'], string> = { proc: '시술', drug: '약제'
 
 const kbd = 'inline-block min-w-4.5 rounded-control border border-b-2 px-1 text-center font-sans text-caption font-semibold'
 const kbdPlain = `${kbd} border-line-strong bg-surface text-ink-2`
-const kbdOnGreen = `${kbd} border-surface/55 bg-surface/20 text-surface`
+const kbdOnGreen = `${kbd} border-surface/55 bg-surface/20`
 // 초록 복사 단추(시안 .btn.go): ds 단추와 같은 틀에 positive 바탕·흰 글자
 const copyButton = `inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border border-positive bg-positive px-4 text-body font-semibold text-surface transition not-disabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 max-md:h-11 ${ds.focusRing}`
 // 단추 상자의 그 밖의 단추: lg 이상은 복사 단추 아래 줄에 나란히 나눠 선다(AC-4803.4)

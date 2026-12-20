@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { ClaimNav } from '../ClaimNav'
 import { SamFiles } from './SamFiles'
 import { SamNotice } from './SamNotice'
@@ -24,7 +25,7 @@ export function SamScreen() {
   const [view, setView] = useState<View>('files')
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-title font-semibold text-ink">청구</h1>
+      <PageHeadline>청구</PageHeadline>
       <ClaimNav current="/claim/sam" />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-body text-ink-2">심평원에 보내기 전에 청구 파일(SAM)에서 깎일 만한 곳을 찾아요. 파일은 이 컴퓨터 안에서만 읽어요.</p>

@@ -26,6 +26,7 @@ import { WhyTable } from '../rows/WhyTable'
 import type { UseBridge } from '../useBridge'
 import { BitMemoButton, useBitMemo } from './BitMemoButton'
 import { copyText } from './copyMemo'
+import { memoHeadline, type MemoHeadline } from './headline'
 import { defaultSelection, InputMode } from './InputMode'
 import { InputResults } from './InputResults'
 import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
@@ -106,6 +107,7 @@ export type MemoPanelProps = {
   onLoadRange(range: DateRange): void
   onReload(): void
   onStage?(stage: InputStage): void
+  onHeadline?(headline: MemoHeadline): void
   /** 남은 고친 글을 Worker에 보낸다([다시 점검] 앞, AC-014.11) */
   flushRef?: MutableRefObject<(() => void) | null>
   /** [메모 확인에서 고치기]로 온 사람: 골라 두고 고치는 칸을 연다(AC-3105.6) */
@@ -420,13 +422,18 @@ export function MemoPanel(props: MemoPanelProps) {
 
 function Panel(props: MemoPanelProps) {
   const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
-  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false } = props
+  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false, onHeadline } = props
   /** 체험판(specs/demo AC-14005.2): [비트에 입력]은 보이지만 눌리지 않는다. 진짜 화면에서는 늘 거짓이다 */
   const demo = useDemo()
   const kept = useRef(channel.keptMemo())
   const [selection, setSelection] = useState<InputSelection>(() => defaultSelection(visible, savedMode))
   const [view, setView] = useState<MemoScreenView | null>(null)
   const [viewError, setViewError] = useState<string | null>(null)
+  // 메모 보기는 이 칸에 두고, 위에는 종류와 남은 건수만 알린다.
+  useEffect(() => {
+    onHeadline?.(memoHeadline(viewError ? null : view))
+  }, [onHeadline, view, viewError])
+  useEffect(() => () => onHeadline?.({ kind: 'plain' }), [onHeadline])
   const [stage, setStage] = useState<InputStage>(kept.current?.result ? 'result' : 'pick')
   const [result, setResult] = useState<InputResultView | null>(kept.current?.result ?? null)
   const [progress, setProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 })
@@ -1191,7 +1198,7 @@ function Panel(props: MemoPanelProps) {
         />
       )}
       {dialog && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/36 p-4" onKeyDown={(event) => event.key === 'Escape' && setDialog(false)}>
+        <div className={`fixed inset-0 z-30 flex items-center justify-center ${ds.tone.scrim} p-4`} onKeyDown={(event) => event.key === 'Escape' && setDialog(false)}>
           <div role="dialog" aria-modal="true" aria-labelledby="mark-title" className={`${ds.layer} flex w-100 max-w-full flex-col gap-2 p-6`}>
             <h3 id="mark-title" className="text-subtitle font-semibold text-ink">
               메모에 확인 표시가 남은 사람이 {marks.length}명 있어요
