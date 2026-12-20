@@ -2,8 +2,8 @@
 
 import { useRouter } from 'next/navigation'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { CalIcon, Swatch, calVar } from '@/components/calendar/CalendarToolbar'
-import { CAL_COLOR_LABEL } from '@/components/calendar/colors'
+import { CalIcon, Swatch } from '@/components/calendar/CalendarToolbar'
+import { CAL_COLOR_LABEL, CAL_TONES } from '@/components/calendar/colors'
 import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -247,8 +247,7 @@ function Palette({ color, onPick }: { color: CalColor; onPick(color: CalColor): 
           aria-label={CAL_COLOR_LABEL[c]}
           title={CAL_COLOR_LABEL[c]}
           aria-pressed={color === c}
-          className={`size-7 cursor-pointer rounded-control border-2 border-surface ${ds.focusRing} max-md:size-11 ${color === c ? 'ring-2 ring-ink' : 'ring-1 ring-line-strong'}`}
-          style={{ backgroundColor: calVar(c) }}
+          className={`size-7 cursor-pointer rounded-control border-2 border-surface ${CAL_TONES[c].dot} ${ds.focusRing} max-md:size-11 ${color === c ? 'ring-2 ring-ink' : 'ring-1 ring-line-strong'}`}
           onClick={() => onPick(c)}
         />
       ))}

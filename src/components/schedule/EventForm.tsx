@@ -343,11 +343,11 @@ export function EventForm({ draft, mode, repeating, busy, error, onChange, onSav
                   aria-label={COLOR_NAMES[color]}
                   title={COLOR_NAMES[color]}
                   className={swatch(pressed)}
-                  style={colorVars(color)}
+                  style={{ background: colorVars(color).borderLeftColor }}
                   disabled={busy}
                   onClick={() => onChange({ ...draft, color })}
                 >
-                  {pressed && <CheckIcon />}
+                  {pressed && <CheckIcon className="rounded-full bg-surface text-ink" />}
                 </button>
               )
             })}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { useViewing } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
@@ -11,7 +11,7 @@ import type { ClinicProfile, ClinicStaff } from '@/types/clinicProfile'
 import type { ErrorCode } from '@/types/errors'
 import type { DayChange, Leave, LeaveKind, StaffMember, StaffSettings, WeekPlan } from '@/types/staff'
 import { LEAVE_KIND_LABEL, jobLabel } from '../labels'
-import { GcalOffResult } from './GcalOffResult'
+import { GcalOffChip, GcalOffResult } from './GcalOffResult'
 import {
   HALF_HEAD,
   LINKED_HEAD,
@@ -100,22 +100,13 @@ type LeaveEditorProps = {
 }
 
 const rowLabel = 'pt-2 text-small font-semibold text-ink-2'
-const offChip = 'inline-block max-w-full truncate rounded-control px-2 py-0.5 text-caption font-semibold'
+const offChip = 'inline-block max-w-full truncate rounded-control py-0.5 pr-2 pl-[5px] text-caption font-semibold'
 const formRow = 'grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3'
 const dateInput = `${ds.input} w-auto max-w-50`
 
 /** 지금 글은 받침 있으면 '과'(한글 아닌 끝 글자도 '과'), 이은 병원은 조사 규칙(josa — 한글 아닌 끝 글자는 받침 없음, design.md 2절 표 7) */
 const linkText = (link: ClinicStaff, linked: boolean) =>
   `(예약 시행자 (${link.mark}) ${linked ? `${link.name}${josa(link.name, '와/과')}` : withAnd(link.name)} 이어져 있어요)`
-
-function GoogleChip({ text, off }: { text: string; off: OffCtx }) {
-  const style: CSSProperties = { background: `var(--cal-${off.info.offColor})`, color: `var(--cal-${off.info.offColor}-on)` }
-  return (
-    <span className={offChip} style={style}>
-      {text}
-    </span>
-  )
-}
 
 type Saved = { views: DayPreview[] | null; sentAt: string | null }
 
@@ -346,7 +337,7 @@ export function LeaveEditor({
                     <>
                       <dt>{NOW_LABEL}</dt>{' '}
                       <dd className="min-w-0">
-                        <GoogleChip text={titles.now} off={off} />
+                        <GcalOffChip className={offChip} text={titles.now} color={off.info.offColor} />
                       </dd>{' '}
                     </>
                   ) : null}
@@ -354,7 +345,7 @@ export function LeaveEditor({
                     <>
                       <dt>{NEXT_LABEL}</dt>{' '}
                       <dd className="min-w-0">
-                        <GoogleChip text={titles.next} off={off} />
+                        <GcalOffChip className={offChip} text={titles.next} color={off.info.offColor} />
                       </dd>
                     </>
                   ) : null}

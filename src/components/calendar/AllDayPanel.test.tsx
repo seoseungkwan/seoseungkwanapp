@@ -45,7 +45,7 @@ describe('AC-5905.4: 종일 판', () => {
   it('AC-5905.4: 휴무 항목은 그 시행자 색 표시(--cal-* 토큰)', () => {
     draw()
     const off = screen.getAllByRole('listitem')[1]!
-    expect(off.querySelector<HTMLElement>('[data-swatch]')!.style.backgroundColor).toBe('var(--cal-basil)')
+    expect([...off.querySelector<HTMLElement>('[data-swatch]')!.classList]).toContain('bg-cal-basil')
   })
 
   it('AC-5905.4: 메모(기본)는 20자까지 적고 [더하기]로 넣는다. 빈 메모는 넣지 않는다', () => {

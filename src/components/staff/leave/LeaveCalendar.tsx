@@ -1,5 +1,6 @@
 'use client'
 
+import { CAL_TONES } from '@/components/calendar/colors'
 import { ReadOnlyFields } from '@/components/staff/ReadOnlyFields'
 import { ds } from '@/components/ui/classes'
 import { monthOf } from '@/lib/analytics/dates'
@@ -162,7 +163,8 @@ export function LeaveCalendar({ month, today, leaves, members, profile, off: gca
                                       <span className="flex flex-wrap items-center gap-1">
                                         {reserve}
                                         {tag === 'off' ? (
-                                          <span className={ds.chip.neutral} style={{ color: `var(--cal-${gcal.info.offColor})` }}>
+                                          <span className={ds.chip.neutral.replace('text-ink-2', 'text-ink')}>
+                                            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${CAL_TONES[gcal.info.offColor].dot}`} />
                                             {GOOGLE_OFF_TAG}
                                           </span>
                                         ) : (

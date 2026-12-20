@@ -363,7 +363,7 @@ export function StaffKinds({ profile, settings, link, deps, band, today, onBack,
   const shownProblem = attempted ? problem : null
 
   return (
-    <div data-gcal-colors="" className="grid min-w-0 gap-4" style={rootStyle}>
+    <div data-gcal-colors="" data-cal-root="" className="grid min-w-0 gap-4" style={rootStyle}>
       {mode === 'first' && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control border border-line bg-positive-soft px-3.5 py-3 text-small text-ink-2">
           <span>

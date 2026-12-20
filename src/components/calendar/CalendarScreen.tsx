@@ -168,7 +168,7 @@ export function CalendarScreen({ initialToday }: { initialToday: string }) {
   // 캘린더 기본 색(구글이 정한 그 캘린더 색)을 예약표·안내 줄 토큰으로(storage가 #RRGGBB만 준다)
   const style = gcal.view ? ({ '--cal-default': gcal.view.defaultHex } as CSSProperties) : undefined
   return (
-    <div data-wide-page="" style={style} className="grid gap-3 max-md:gap-2">
+    <div data-wide-page="" data-cal-root="" style={style} className="grid gap-3 max-md:gap-2">
       {worker ? (
         <Board worker={worker} gcal={gcal} initialToday={initialToday} />
       ) : (

@@ -1,7 +1,6 @@
 'use client'
 
-import type { CSSProperties } from 'react'
-import { CAL_COLOR_LABEL, CAL_DEFAULT_LABEL, CAL_FOLLOW_LABEL, kindColorLabel, type CalPaint } from '@/components/calendar/colors'
+import { CAL_COLOR_LABEL, CAL_DEFAULT_LABEL, CAL_FOLLOW_LABEL, CAL_TONES, kindColorLabel, type CalPaint } from '@/components/calendar/colors'
 import { ds } from '@/components/ui/classes'
 import type { CalColor, KindColor } from '@/types/calendar'
 import { ARIA } from './labels'
@@ -14,23 +13,25 @@ import { ARIA } from './labels'
 /** 구글 캘린더 일정 색 고르기 화면 차례 */
 export const PALETTE_ORDER: readonly CalColor[] = ['tomato', 'flamingo', 'tangerine', 'banana', 'sage', 'basil', 'peacock', 'blueberry', 'lavender', 'grape', 'graphite']
 
-const colorVar = (color: CalPaint) => `var(--cal-${color})`
-
-/** 색 점 바탕: 11색은 그 색, 캘린더 기본 색은 기본 색 위 흰 빗금, 시행자 색 따름은 세 색 나눔(시안 i.gsw.none·follow) */
-function dotStyle(color: KindColor): CSSProperties {
-  if (color === null) {
-    return { backgroundImage: 'conic-gradient(var(--cal-lavender) 0 33%, var(--cal-banana) 0 66%, var(--cal-flamingo) 0)' }
-  }
-  if (color === 'default') {
-    return { backgroundColor: colorVar('default'), backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, var(--surface) 3px 5px)' }
-  }
-  return { backgroundColor: colorVar(color) }
-}
-
-/** 색 동그라미. size 12(단추·줄) 또는 26(색판) */
+/** 색 동그라미. 시행자 색 따름은 세 색으로 나누고 캘린더 기본 색에는 빗금을 겹친다. */
 export function ColorDot({ color, size = 12 }: { color: KindColor; size?: 12 | 26 }) {
   const box = size === 26 ? 'size-6.5 shadow-[0_0_0_2px_var(--surface),0_0_0_3px_var(--line-strong)]' : 'size-3'
-  return <span aria-hidden="true" data-dot="" className={`inline-block shrink-0 rounded-full ${box}`} style={dotStyle(color)} />
+  const dot = CAL_TONES[color ?? 'flamingo'].dot
+  return (
+    <span aria-hidden="true" data-dot="" className={`inline-block shrink-0 overflow-hidden rounded-full ${box} ${dot}`}>
+      {color === null && (
+        <svg viewBox="0 0 20 20" className="size-full">
+          <path className="fill-cal-lavender" d="M10 10V0H20V16Z" />
+          <path className="fill-cal-banana" d="M10 10L20 16V20H0V16Z" />
+        </svg>
+      )}
+      {color === 'default' && (
+        <svg className="size-full stroke-surface" strokeWidth="2">
+          <path d="M0 7L7 0M0 14L14 0M0 21L21 0M0 28L28 0M0 35L35 0M0 42L42 0M0 49L49 0" />
+        </svg>
+      )}
+    </span>
+  )
 }
 
 const PICK = `grid cursor-pointer justify-items-center gap-1 rounded-control border px-0.5 pt-1.5 pb-1 text-caption ${ds.focusRing}`
@@ -81,14 +82,14 @@ export function ColorButton({ value, label, open, disabled = false, onToggle }: 
   )
 }
 
-/** 구글 캘린더 일정 모양 칩(시안 .gev): 그 색으로 꽉 채우고 구글 화면처럼 흰 글자, 바나나만 검정 */
+/** 구글 캘린더 미리 보기 칩도 예약 칸과 같은 색 짝을 쓴다. */
 export function GoogleChip({ color, text, bold = false }: { color: CalPaint; text: string; bold?: boolean }) {
+  const tone = CAL_TONES[color]
   return (
     <span
       data-chip=""
       title={text}
-      className={`block truncate rounded-control px-2 py-0.5 text-caption ${bold ? 'font-semibold' : 'font-medium'} ${color === 'banana' ? 'text-ink' : 'text-surface'}`}
-      style={{ backgroundColor: colorVar(color) }}
+      className={`block truncate rounded-control border-l-3 py-0.5 pr-2 pl-[5px] text-caption ${bold ? 'font-semibold' : 'font-medium'} ${tone.fill} ${tone.on} ${tone.edge}`}
     >
       {text}
     </span>

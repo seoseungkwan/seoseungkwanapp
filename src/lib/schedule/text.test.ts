@@ -235,18 +235,22 @@ describe('AC-10104.4 색', () => {
     expect(Object.keys(COLOR_NAMES)).toEqual([...SCHEDULE_COLORS])
   })
 
-  it('AC-10104.4: 모두 예약 색판 CAL_COLORS 안이고 토큰 --cal-{색}·--cal-{색}-on이 globals.css에 있다', () => {
+  it('AC-10104.4·AC-17110.3: 모두 CAL_COLORS 안이고 테두리·옅은 바탕·글자 토큰이 globals.css에 있다', () => {
     const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8')
     for (const color of SCHEDULE_COLORS) {
       expect(CAL_COLORS).toContain(color)
       expect(css).toMatch(new RegExp(`--cal-${color}:`))
+      expect(css).toMatch(new RegExp(`--cal-${color}-soft:`))
       expect(css).toMatch(new RegExp(`--cal-${color}-on:`))
     }
   })
 
-  it('AC-10104.4: colorVars = var(--cal-{색})·var(--cal-{색}-on)', () => {
-    expect(colorVars('peacock')).toEqual({ background: 'var(--cal-peacock)', color: 'var(--cal-peacock-on)' })
-    expect(colorVars('tomato')).toEqual({ background: 'var(--cal-tomato)', color: 'var(--cal-tomato-on)' })
+  it.each(SCHEDULE_COLORS)('AC-10104.4·AC-17110.3: colorVars(%s)는 옅은 바탕·글자·왼쪽 테두리 토큰을 돌려준다', (color) => {
+    expect(colorVars(color)).toEqual({
+      background: `var(--cal-${color}-soft)`,
+      color: `var(--cal-${color}-on)`,
+      borderLeftColor: `var(--cal-${color})`,
+    })
   })
 
   it("AC-10104.4: docs/UI_GUIDE.md '예약 색판' 절에 일정 탭 여섯 색이 적혀 있다", () => {

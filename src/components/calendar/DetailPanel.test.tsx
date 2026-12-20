@@ -370,7 +370,7 @@ describe("AC-8545.1: 이은 병원 자세히의 '변경' 줄은 g_moved만", () 
     drawLinked({ ...FROM_WEB, origDay: '2026-11-18', origStart: 900, gMoved: false }, GOOGLE, SETTINGS)
     expect(dl().map(([dt]) => dt)).toEqual(['날짜', '시간', '메모'])
     expect(Object.fromEntries(gdl())['색']).toBe('블루베리 설정의 시행자·종류 색')
-    expect(bar().style.backgroundColor).toBe('var(--cal-blueberry)')
+    expect([...bar().classList]).toContain('bg-cal-blueberry')
   })
 
   it("AC-8545.1: g_moved가 참이고 처음 자리가 있으면 '원래 …', 처음 자리가 없으면 '구글에서 변경 색으로 바뀜'", () => {
@@ -400,7 +400,7 @@ describe('AC-8549: 이은 병원 자세히의 취소 — 진한 취소 색 막�
 
   it('AC-8549.1: 자세히의 색 막대는 흐림 없는 취소 색(토마토)이다', () => {
     drawLinked({ ...FROM_GOOGLE, status: 'cancel' })
-    expect(bar().style.backgroundColor).toBe('var(--cal-tomato)')
+    expect([...bar().classList]).toContain('bg-cal-tomato')
     expect(bar().className).not.toMatch(/opacity/)
     expect(bar().style.opacity).toBe('')
   })

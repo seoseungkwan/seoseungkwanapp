@@ -17,7 +17,7 @@ type EventDetailProps = {
 
 export function EventDetail({ occ, onEdit, onDelete }: EventDetailProps) {
   const editRef = useRef<HTMLButtonElement>(null)
-  const paint = colorVars(occ.event.color).background
+  const paint = colorVars(occ.event.color).borderLeftColor
 
   useEffect(() => {
     editRef.current?.focus()

@@ -98,13 +98,13 @@ describe('MonthView — 일정 줄·막대 (AC-10107.2)', () => {
     const bar = screen.getByRole('button', { name: '직원 연말정산 서류 받기 · 12월 7일 (월) ~ 9일 (수) 하루 종일' })
     expect(bar.getAttribute('title')).toBe('직원 연말정산 서류 받기 · 12월 7일 (월) ~ 9일 (수) 하루 종일')
     expect(bar.textContent).toBe('직원 연말정산 서류 받기')
-    expect(bar.style.background).toBe('var(--cal-banana)')
+    expect(bar.style.background).toBe('var(--cal-banana-soft)')
     expect(bar.style.color).toBe('var(--cal-banana-on)')
     expect(bar.style.gridColumn).toBe('1 / 4')
     expect(bar.style.gridRow).toBe('2')
     const monthly = screen.getByRole('button', { name: '청구 마감 · 하루 종일 · 매달 10일' })
     expect(monthly.style.gridColumn).toBe('4 / 5')
-    expect(monthly.style.background).toBe('var(--cal-tomato)')
+    expect(monthly.style.background).toBe('var(--cal-tomato-soft)')
   })
 
   it('AC-10107.2: 주가 바뀌는 여러 날 막대는 다음 줄에서 이어지고 끊긴 쪽이 표시된다', () => {

@@ -225,7 +225,9 @@ describe('AC-5905.1: 주 보기 시간 표(10분 = 20px, 보이는 시간, 오�
     expect(block(/^신○○/).className).toContain('bg-cal-default')
     expect(block(/^신○○/).className).toContain('text-cal-default-on')
     for (const name of [/^10231 김○○/, /^23580 정○○/, /^30117 송○○/, /^신○○/]) {
-      expect(block(name).className, String(name)).not.toMatch(/-soft\b|border-cal-|ring-cal-|\btext-ink\b/)
+      expect(block(name).className, String(name)).toMatch(/\bbg-cal-\w+-soft\b/)
+      expect(block(name).className, String(name)).toMatch(/\bborder-cal-\w+\b/)
+      expect(block(name).className, String(name)).not.toMatch(/ring-cal-|\btext-ink\b/)
     }
   })
 
@@ -287,7 +289,8 @@ describe('AC-5905.1: 주 보기 시간 표(10분 = 20px, 보이는 시간, 오�
     const off = screen.getByRole('button', { name: '(나) 윤○○ 휴무' })
     expect(off.className).toContain('bg-cal-basil')
     expect(off.className).toContain('text-cal-basil-on')
-    expect(off.className).not.toMatch(/-soft\b|border-cal-/)
+    expect(off.className).toContain('bg-cal-basil-soft')
+    expect(off.className).toContain('border-cal-basil')
     expect(screen.getByRole('button', { name: '퇴사○○ 휴무' }).className).toContain('bg-cal-default')
     fireEvent.click(off)
     expect(props.onAllDay).toHaveBeenCalledTimes(1)

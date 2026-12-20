@@ -6,19 +6,20 @@ import type { CalAppt } from '@/types/calendar'
 import { CAL_TONES, type CalPaint } from '../colors'
 import { apptLabel, Hatch, hm, isMoved, kindBits, linkedApptLabel, MovedMark, StatusMark, WaitMark } from './parts'
 
-// 예약 칸 하나(spec clinic-calendar AC-5905.1·AC-5906.2 · google-link AC-8503.2, 시안 .ev·evHTML). 색으로 꽉 채운 칸(종류 색 또는 시행자 색)에
+// 예약 칸 하나(spec clinic-calendar AC-5905.1·AC-5906.2 · google-link AC-8503.2). 옅은 바탕과 색 테두리(종류 색 또는 시행자 색)에
 // 그 색의 글자색(--cal-<이름>-on), 차트번호·시간·길이·메모는 같은 글자색을 조금 흐리게(시안 .tk opacity .82).
 // 글은 `차트번호 이름 종류 (표시)` + 길이(일 보기는 둘째 줄에 시간·길이·메모). 시행자 없는 예약은 (표시) 없이. 칸이 좁으면 낱말 사이에서 줄을 바꾸고,
 // 다 안 들어가면 끝을 자른다(전체 글은 마우스 올림·화면 읽기). 취소 = 흰 바탕·흐린 글·가운데 줄, 안 옴 = 옅은 빗금.
 // 구글과 이은 병원(google 있음, spec google-link AC-8532.2·AC-8545.1·AC-8549.1, 시안 evHTML·week 2차): 색은 부르는 쪽이 apptPaint로 고른 색(취소 > 변경 > 구글 일정 색 > 설정 색),
-// 취소 = 취소 색으로 꽉 채움(흐리게 칠하지 않음) + 그 색의 글자색 + 가운데 줄 + 흰 바탕 '취소' 표시, '변경' 꼬리표는 g_moved만, 못 보냄 = 주황 시계.
+// 취소 = 취소 색 칸 + 가운데 줄 + '취소' 표시, '변경' 꼬리표는 g_moved만, 못 보냄 = 주황 시계.
 // 칸 글은 종류 이름에 든 시행자 표시·길이를 겹쳐 적지 않는다(parts kindBits, AC-8548.2 — 잇지 않은 병원도 같다)
 
 export type BlockMode = 'week' | 'day'
 
 // 줄 높이(px): 주 보기 14, 일 보기 16 — 아래 leading-3.5·leading-4와 같다
 const LINE = { week: 14, day: 16 } as const
-const PAD = { week: 'py-px pr-0.5 pl-1 leading-3.5', day: 'py-0.5 pr-1.5 pl-1.5 leading-4' } as const
+// 왼쪽 테두리 3px만큼 여백을 줄여 좁은 칸에도 글이 전과 같은 폭으로 들어간다.
+const PAD = { week: 'py-px pr-0.5 pl-px leading-3.5', day: 'py-0.5 pr-1.5 pl-[3px] leading-4' } as const
 
 /** 날 칸 오른쪽에 늘 비워 두는 줄 폭(px). 그 줄을 누르면 예약이 있는 시간에도 더하기(spec calendar-colors AC-6003.1·AC-6003.2) */
 export const BLOCK_GUTTER_PX = 20
@@ -61,7 +62,7 @@ export function ApptBlock({
   const tone = CAL_TONES[color]
   const lines = linesFor(height, mode)
   const label = google ? linkedApptLabel(appt, shown, google.waiting) : apptLabel(appt, shown)
-  const look = !cancel || google ? `${tone.fill} ${tone.on}` : 'bg-surface text-muted ring-1 ring-line-strong ring-inset'
+  const look = !cancel || google ? `${tone.fill} ${tone.on} ${tone.edge}` : 'border-transparent bg-surface text-muted ring-1 ring-line-strong ring-inset'
   const bits = kindBits(appt)
   const tk = (extra = '') => `whitespace-nowrap ${!cancel ? extra : google ? `line-through ${extra}` : 'text-muted line-through'}`
   const end = appt.start + appt.len
@@ -104,9 +105,9 @@ export function ApptBlock({
       title={label}
       onClick={() => onOpen(appt.id)}
       style={placeStyle(place, top, height)}
-      className={`absolute z-1 flex cursor-pointer flex-col overflow-clip rounded-control text-left text-caption hover:z-4 hover:shadow-float focus-visible:z-4 ${PAD[mode]} ${look} ${ds.focusRing}`}
+      className={`absolute z-1 flex cursor-pointer flex-col overflow-clip rounded-control border-l-3 text-left text-caption hover:z-4 hover:shadow-float focus-visible:z-4 ${PAD[mode]} ${look} ${ds.focusRing}`}
     >
-      {shown === 'noshow' ? <Hatch kind="noshow" className="text-surface opacity-60" /> : null}
+      {shown === 'noshow' ? <Hatch kind="noshow" className="text-ink opacity-10" /> : null}
       <span className="relative line-clamp-1" style={{ WebkitLineClamp: lines }}>
         <StatusMark status={shown} filled={google !== null} />
         {google?.waiting ? <WaitMark /> : null}

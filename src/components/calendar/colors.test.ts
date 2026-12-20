@@ -62,7 +62,7 @@ describe('AC-8503.5: 목록에서 지운 시행자·종류의 예약은 캘린�
   })
 })
 
-describe('AC-8503.1·AC-8503.2: 11색 모양 묶음은 globals.css --cal-* 토큰 클래스만 쓰고 칸을 꽉 채운다', () => {
+describe('AC-8503.1·AC-8503.2·AC-17110.1: 예약 색판은 globals.css의 --cal-* 토큰 클래스를 쓴다', () => {
   const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8')
   const source = readFileSync(join(process.cwd(), 'src/components/calendar/colors.ts'), 'utf8')
 
@@ -90,17 +90,23 @@ describe('AC-8503.1·AC-8503.2: 11색 모양 묶음은 globals.css --cal-* 토�
     expect(CAL_FOLLOW_LABEL).toBe('시행자 색 따름')
   })
 
-  it.each(PAINTS)('AC-8503.1: %s 묶음은 꽉 채운 바탕(bg-cal-*)과 글자색(text-cal-*-on) 클래스를 통째로 적고, 그 토큰이 @theme inline에 있다', (color) => {
-    expect(CAL_TONES[color]).toEqual({ fill: `bg-cal-${color}`, on: `text-cal-${color}-on` })
-    expect(source).toContain(`'bg-cal-${color}'`)
-    expect(source).toContain(`'text-cal-${color}-on'`)
+  it.each(PAINTS)('AC-8503.1·AC-17110.1: %s의 옅은 바탕·글자·테두리·점 클래스는 통째로 적고 @theme inline에 토큰이 있다', (color) => {
+    const tone = {
+      fill: `bg-cal-${color}-soft`,
+      on: `text-cal-${color}-on`,
+      edge: `border-cal-${color}`,
+      dot: `bg-cal-${color}`,
+    }
+    expect(CAL_TONES[color]).toEqual(tone)
+    for (const name of Object.values(tone)) expect(source).toMatch(new RegExp(`['"\x60]${name}['"\x60]`))
     expect(css).toContain(`--color-cal-${color}: var(--cal-${color});`)
+    expect(css).toContain(`--color-cal-${color}-soft: var(--cal-${color}-soft);`)
     expect(css).toContain(`--color-cal-${color}-on: var(--cal-${color}-on);`)
   })
 
-  it('AC-8503.1: CAL_TONES는 11색 + 캘린더 기본 색을 같은 차례로 덮고, 옛 옅은 바탕·띠·테두리 클래스는 없다', () => {
+  it('AC-8503.1·AC-17110.1: CAL_TONES는 11색 + 캘린더 기본 색을 같은 차례로 덮고 옛 ring 띠는 없다', () => {
     expect(Object.keys(CAL_TONES)).toEqual([...PAINTS])
-    expect(source).not.toMatch(/-soft\b|border-cal-|ring-cal-/)
+    expect(source).not.toContain('ring-cal-')
   })
 
   it('AC-5905.1: colors.ts에는 16진수·rgb(·color-mix( 색 글자가 없다(값은 :root 한 곳)', () => {

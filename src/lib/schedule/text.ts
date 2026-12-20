@@ -23,8 +23,12 @@ export const COLOR_NAMES: Readonly<Record<ScheduleColor, string>> = {
 }
 
 /** 인라인 색(예약 색판 토큰만 같이 쓴다 — 예약 CAL_TONES 클래스는 빌리지 않는다) */
-export function colorVars(color: ScheduleColor): { background: string; color: string } {
-  return { background: `var(--cal-${color})`, color: `var(--cal-${color}-on)` }
+export function colorVars(color: ScheduleColor) {
+  return {
+    background: `var(--cal-${color}-soft)`,
+    color: `var(--cal-${color}-on)`,
+    borderLeftColor: `var(--cal-${color})`,
+  }
 }
 
 // ── 기간 ────────────────────────────────────────────────
