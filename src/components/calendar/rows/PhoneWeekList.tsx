@@ -15,7 +15,7 @@ import { apptLabel, dateNum, dayChips, dayLabel, ghostLabel, hm, isMoved, kindBi
 // 날짜별 목록: 날짜 줄(요약) + 종일 칩 + 펼치면 그날 예약 줄. 처음에는 오늘만 펼친다. 울타리 안 부품: props로만 받고 누름은 콜백으로만 넘긴다.
 // 받은 휴진일(closedDates, spec clinic-profile AC-6603.3)은 날짜 줄에 '휴진' + 카드 회색. 펼치기·예약 줄·+ 종일은 그대로다.
 // 반차 휴무 칩은 같은 모양에 글만 '오전 휴무'·'오후 휴무'(parts allDayText, spec staff AC-7616.1).
-// 구글과 이은 병원(google: RowsGoogle, spec google-link AC-8532.2·AC-8532.3): 지금 목록 모양 그대로 색 띠만 apptPaint, '변경' 꼬리표는 gMoved에도,
+// 구글과 이은 병원(google: RowsGoogle, spec google-link AC-8532.2·AC-8532.3): 칸과 색 띠는 apptPaint, '변경' 꼬리표는 gMoved에도,
 // 못 보낸 예약은 주황 시계, 종일 칩은 예약표와 같다(parts dayChips). 고쳐야 할 구글 일정은 이 목록에 넣지 않는다(띠의 고쳐야 할 판에서 본다).
 // 이은 병원의 '변경' 꼬리표는 g_moved만(google-link AC-8545.1). 종류 줄은 종류 이름에 든 시행자 표시를 다시 적지 않는다(parts kindBits, AC-8548.2)
 
@@ -40,7 +40,7 @@ const STATUS_CHIP: Record<ShownStatus, { text: string; cls: string } | null> = {
   none: null,
 }
 
-const ROW = `flex min-h-13 w-full cursor-pointer items-center gap-2.5 border-b border-line px-3 py-1.5 text-left last:border-b-0 hover:bg-canvas ${ds.focusRing}`
+const ROW = `flex min-h-13 w-full cursor-pointer items-center gap-2.5 border-b border-b-line px-3 py-1.5 text-left last:border-b-0 hover:bg-canvas ${ds.focusRing}`
 
 type Line = { at: number; order: number; appt: CalAppt | null; ghost: BitGhost | null }
 
@@ -205,15 +205,16 @@ function ApptRow({
   const chip = STATUS_CHIP[shown]
   const label = google ? linkedApptLabel(appt, shown, google.waiting) : apptLabel(appt, shown)
   const { mark } = kindBits(appt)
+  const tone = CAL_TONES[color]
   return (
-    <button type="button" aria-label={label} title={label} onClick={() => onOpen(appt.id)} className={ROW}>
-      <span className={`w-11 shrink-0 text-body leading-4.5 font-semibold tabular-nums ${cancel ? 'text-muted line-through' : 'text-ink'}`}>
+    <button type="button" aria-label={label} title={label} onClick={() => onOpen(appt.id)} className={`${ROW} border-l-3 pl-[9px] ${tone.fill} ${tone.on} ${tone.edge}`}>
+      <span className={`w-11 shrink-0 text-body leading-4.5 font-semibold tabular-nums ${cancel ? 'text-muted line-through' : ''}`}>
         {hm(appt.start)}
         <small className="block text-caption font-normal text-muted no-underline">{appt.len}분</small>
       </span>
-      <span data-bar className={`w-1 shrink-0 self-stretch rounded-control ${CAL_TONES[color].fill}`} />
+      <span data-bar className={`w-1 shrink-0 self-stretch rounded-control ${tone.dot}`} />
       <span className="min-w-0 flex-1 leading-4.5">
-        <b className={`block truncate text-body font-semibold ${cancel ? 'text-muted line-through' : 'text-ink'}`}>
+        <b className={`block truncate text-body font-semibold ${cancel ? 'text-muted line-through' : ''}`}>
           {google?.waiting ? <WaitMark /> : null}
           {isMoved(appt, google !== null) ? <MovedMark /> : null}
           {appt.chart ? (

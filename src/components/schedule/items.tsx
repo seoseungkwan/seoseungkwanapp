@@ -37,11 +37,11 @@ export const look = {
 type Open = (occ: Occurrence) => void
 type BarSize = 'cell' | 'pop' | 'row'
 
-// 크기(시안 .mi 20px · .pop .mi 28px · .adgrid .mi 22px). 바깥 여백은 끊긴 쪽만 0
+// 왼쪽 여백 3px을 테두리로 바꿔 제목 폭을 유지한다. 바깥 여백은 끊긴 쪽만 0
 const BAR_SIZE: Record<BarSize, string> = {
-  cell: 'h-5 px-1.5 text-caption',
-  pop: 'h-7 px-2 text-small',
-  row: 'pointer-events-auto h-5.5 px-1.5 text-caption',
+  cell: 'h-5 pr-1.5 pl-[3px] text-caption',
+  pop: 'h-7 pr-2 pl-[5px] text-small',
+  row: 'pointer-events-auto h-5.5 pr-1.5 pl-[3px] text-caption',
 }
 
 function barCorners(size: BarSize, cutLeft: boolean, cutRight: boolean): string {
@@ -78,7 +78,7 @@ export function AllDayBar({ occ, size, style, cutLeft = false, cutRight = false,
         event.stopPropagation()
         onOpen(occ)
       }}
-      className={`z-1 flex min-w-0 cursor-pointer items-center gap-1 self-start overflow-clip text-left font-semibold whitespace-nowrap hover:shadow-float ${BAR_SIZE[size]} ${barCorners(size, cutLeft, cutRight)} ${ds.focusRing}`}
+      className={`z-1 flex min-w-0 cursor-pointer items-center gap-1 self-start overflow-clip border-l-3 text-left font-semibold whitespace-nowrap hover:shadow-float ${BAR_SIZE[size]} ${barCorners(size, cutLeft, cutRight)} ${ds.focusRing}`}
     >
       <span className="min-w-0 truncate">{occ.event.title}</span>
       {range && occ.span > 1 ? <span className="shrink-0 font-medium opacity-82">{barRange(occ.day, occ.endDay)}</span> : null}
@@ -105,7 +105,7 @@ export function MonthItem({ occ, size, style, cutLeft = false, cutRight = false,
         size === 'pop' ? 'h-7 px-2 text-small' : 'mx-1 h-5 px-1 text-caption'
       } ${ds.focusRing}`}
     >
-      <span aria-hidden="true" data-square className="size-2 shrink-0 rounded-[2px]" style={{ background: colorVars(occ.event.color).background }} />
+      <span aria-hidden="true" data-square className="size-2 shrink-0 rounded-[2px]" style={{ background: colorVars(occ.event.color).borderLeftColor }} />
       <span className="shrink-0 text-ink-2">{hm(occ.event.startMin ?? 0)}</span>
       <span className="min-w-0 truncate font-medium">{occ.event.title}</span>
     </button>
@@ -143,8 +143,8 @@ export function TimeBlock({ occ, place, mode, onOpen }: { occ: Occurrence; place
         width: `calc((100% - ${GUTTER_PX}px) * ${part(place.span)} - 2px)`,
         ...colorVars(color),
       }}
-      className={`absolute z-1 flex cursor-pointer flex-col overflow-clip rounded-control text-left text-caption hover:z-4 hover:shadow-float focus-visible:z-4 focus-visible:shadow-float ${
-        mode === 'day' ? 'px-1.5 py-0.5 leading-4' : 'py-px pr-0.5 pl-1 leading-3.5'
+      className={`absolute z-1 flex cursor-pointer flex-col overflow-clip rounded-control border-l-3 text-left text-caption hover:z-4 hover:shadow-float focus-visible:z-4 focus-visible:shadow-float ${
+        mode === 'day' ? 'py-0.5 pr-1.5 pl-[3px] leading-4' : 'py-px pr-0.5 pl-px leading-3.5'
       } ${ds.focusRing}`}
     >
       <span className="line-clamp-1 break-keep" style={{ WebkitLineClamp: lines }}>

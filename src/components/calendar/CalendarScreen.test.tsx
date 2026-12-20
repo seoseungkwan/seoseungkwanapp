@@ -1198,11 +1198,11 @@ describe('google-link 예약 탭', () => {
     const dots = [...document.querySelectorAll<HTMLElement>('[data-swatch="tomato"]')]
     expect(dots.length).toBeGreaterThan(0)
     for (const dot of dots) {
-      expect(dot.style.backgroundColor).toBe('var(--cal-tomato)')
+      expect([...dot.classList]).toContain('bg-cal-tomato')
       expect(dot.className).not.toMatch(/opacity/)
     }
     const cancel = block(/^18842 문○○/)
-    expect(cancel.className).toContain('bg-cal-tomato')
+    expect(cancel.className).toContain('bg-cal-tomato-soft')
     expect(cancel.className).not.toMatch(/opacity-/)
   })
 

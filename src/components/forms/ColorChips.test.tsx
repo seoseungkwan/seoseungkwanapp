@@ -67,12 +67,20 @@ describe('AC-6801.3: 색 고르기 차례와 이름', () => {
     expect(colorInput('로고 색').getAttribute('aria-label')).toBe('로고 색 직접 고르기')
   })
 
-  it('AC-6801.3: 칩 바탕은 그 칩 색이고 사용자 색은 style 속성으로만 넣는다(클래스에 색 글자가 없다)', () => {
+  it('AC-6801.3·AC-17110.4: 칩 바탕은 그 칩 색이고 사용자 색은 style 속성으로만 넣는다(클래스에 색 글자가 없다)', () => {
     draw()
     const chip = within(box()).getByRole('button', { name: '제목 글씨 색 빨강' })
     expect(chip.style.backgroundColor).toBe('rgb(220, 38, 38)') // #dc2626
     expect(within(box()).getByRole('button', { name: '제목 글씨 색 로고 색 1' }).style.backgroundColor).toBe('rgb(31, 95, 191)')
     for (const el of [...box().querySelectorAll('*')]) expect(el.getAttribute('class') ?? '').not.toMatch(/#[0-9a-f]{3,8}/i)
+  })
+
+  it('AC-17110.4: 병원 로고 색이 바뀌면 실제 RGB가 따라 바뀌고 직접 고른 값은 그대로다', () => {
+    const { rerender } = draw({ value: OWN })
+    rerender({ logoSwatches: ['#2b8a91'] })
+    const logo = within(box()).getByRole('button', { name: '제목 글씨 색 로고 색 1' })
+    expect(logo.style.backgroundColor).toBe('rgb(43, 138, 145)')
+    expect(colorInput().value).toBe(OWN)
   })
 
   it('AC-6801.3: 값이 null이면 첫 단추만 눌려 있고 색 칸은 시작 색, 눌린 표시(data-own)가 없다', () => {

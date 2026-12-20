@@ -9,18 +9,25 @@ import { RESULT_AFTER, RESULT_BEFORE, RESULT_NOTES, ROW_HEAD, mdw, rangeHint, se
 // 미리 보기 넷째 날의 예약 탭 종일 줄(메모 · off 칩 하나 · 반차 흰 칩)과 구글 캘린더 하루 종일 줄(메모 · off 줄),
 // 구글에 적었으면 '구글 캘린더에도 적었어요 · {HH:mm}', 아래 안내 넷. 색은 예약 색판 토큰(--cal-*)이고 캘린더 기본 색은 그 병원 값으로 덮는다
 
-const offVar = (color: GColor, on = false) => `var(--cal-${color}${on ? '-on' : ''})`
-const chipBase = 'block rounded-control px-1.5 py-0.5 text-caption font-semibold break-words'
+const chipBase = 'block rounded-control py-0.5 pr-1.5 text-caption font-semibold break-words'
 
-function ChipView({ chip, offColor }: { chip: Chip; offColor: GColor }) {
-  if (chip.kind === 'half') return <span className={`${chipBase} bg-surface font-medium text-ink-2 ring-1 ring-line-strong ring-inset`}>{chip.text}</span>
-  const style: CSSProperties =
-    chip.kind === 'off' ? { background: offVar(offColor), color: offVar(offColor, true) } : { background: 'var(--cal-default)', color: 'var(--cal-default-on)' }
+/** 휴가 편집과 저장 전후 미리 보기가 같은 구글 색 칩을 쓴다. */
+export function GcalOffChip({ color, text, className }: { color: GColor | 'default'; text: string; className: string }) {
+  const style: CSSProperties = {
+    background: `var(--cal-${color}-soft)`,
+    color: `var(--cal-${color}-on)`,
+    borderLeftColor: `var(--cal-${color})`,
+  }
   return (
-    <span className={chipBase} style={style}>
-      {chip.text}
+    <span className={`${className} border-l-3`} style={style}>
+      {text}
     </span>
   )
+}
+
+function ChipView({ chip, offColor }: { chip: Chip; offColor: GColor }) {
+  if (chip.kind === 'half') return <span className={`${chipBase} bg-surface pl-1.5 font-medium text-ink-2 ring-1 ring-line-strong ring-inset`}>{chip.text}</span>
+  return <GcalOffChip className={`${chipBase} pl-[3px]`} color={chip.kind === 'off' ? offColor : 'default'} text={chip.text} />
 }
 
 function MiniCal({ label, days, today, cells, offColor }: { label: ReactNode; days: readonly string[]; today: string; cells: readonly Chip[][]; offColor: GColor }) {
@@ -80,7 +87,7 @@ export function GcalOffResult({ info, days, views, today, saved, sentAt }: GcalO
   const style = { '--cal-default': info.defaultHex } as CSSProperties
   const cellsOf = (side: 'app' | 'google') => days.map((day) => views?.find((v) => v.day === day)?.[side] ?? [])
   return (
-    <section aria-labelledby={headId} style={style} className="grid min-w-0 content-start gap-3 rounded-control border border-line bg-surface p-4">
+    <section aria-labelledby={headId} data-cal-root="" style={style} className="grid min-w-0 content-start gap-3 rounded-control border border-line bg-surface p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h3 id={headId} className="text-lead font-semibold text-ink">
           {saved ? RESULT_AFTER : RESULT_BEFORE}

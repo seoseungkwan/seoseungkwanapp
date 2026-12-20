@@ -55,14 +55,15 @@ describe('AC-8529.1: 색판 — 종류', () => {
     expect(onPick.mock.calls).toEqual([[null], ['default'], ['tomato']])
   })
 
-  it('AC-8529.1: 동그라미 색은 토큰 var(--cal-*)이고 16진수 글이 없다', () => {
+  it('AC-8529.1·AC-17110.2: 구글 11색과 기본 색은 글자 없는 동그라미에만 진한 점 클래스를 쓴다', () => {
     render(<ColorPalette value={null} forKind onPick={() => {}} />)
-    for (const name of GOOGLE_ORDER) {
-      const dot = within(palette()).getByRole('button', { name }).querySelector('[data-dot]') as HTMLElement
-      expect(dot.style.background || dot.style.backgroundColor).toContain(`var(--cal-${TOKEN[name]})`)
+    for (const [name, color] of Object.entries({ ...TOKEN, '캘린더 기본 색': 'default' })) {
+      const button = within(palette()).getByRole('button', { name })
+      const dot = button.querySelector('[data-dot]')!
+      expect(dot.textContent).toBe('')
+      expect([...dot.classList]).toContain(`bg-cal-${color}`)
+      expect([...button.classList]).not.toContain(`bg-cal-${color}`)
     }
-    const fallback = within(palette()).getByRole('button', { name: '캘린더 기본 색' }).querySelector('[data-dot]') as HTMLElement
-    expect(fallback.getAttribute('style')).toContain('var(--cal-default)')
     expect(palette().outerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i)
   })
 })
@@ -79,13 +80,13 @@ describe('AC-8529.1: 색판 — 시행자·휴무 줄·취소·변경', () => {
 })
 
 describe('AC-8529.1: 색 단추', () => {
-  it('AC-8529.1: 색 단추는 색 점 + 색 이름 + ▼이고, 열림을 aria-expanded로 알리며 누르면 onToggle', () => {
+  it('AC-8529.1·AC-17110.2: 색 단추는 색 점 + 색 이름 + ▼이고, 열림을 aria-expanded로 알리며 누르면 onToggle', () => {
     const onToggle = vi.fn()
     const { rerender } = render(<ColorButton value="lavender" label="(호) 정호연 구글 색" open={false} onToggle={onToggle} />)
     const button = screen.getByRole('button', { name: /^\(호\) 정호연 구글 색/ })
     expect(button.textContent).toBe('라벤더▼')
     expect(button.getAttribute('aria-expanded')).toBe('false')
-    expect((button.querySelector('[data-dot]') as HTMLElement).style.backgroundColor).toBe('var(--cal-lavender)')
+    expect([...button.querySelector('[data-dot]')!.classList]).toContain('bg-cal-lavender')
     fireEvent.click(button)
     expect(onToggle).toHaveBeenCalledTimes(1)
     rerender(<ColorButton value={null} label="도수 구글 색" open onToggle={onToggle} />)
@@ -96,7 +97,7 @@ describe('AC-8529.1: 색 단추', () => {
 })
 
 describe('AC-8529.1: 구글 모양 칩(미리 보기)', () => {
-  it('AC-8529.1: 칩은 그 색으로 꽉 채우고 구글 화면처럼 흰 글자, 바나나만 검정 글자다', () => {
+  it('AC-8529.1·AC-17110.2·AC-17110.4: 구글 미리 보기 칩도 옅은 바탕·on 글자·왼쪽 3px 색 테두리다', () => {
     render(
       <>
         <GoogleChip color="lavender" text="1234 홍길동 도수 30분 (호)" />
@@ -104,12 +105,24 @@ describe('AC-8529.1: 구글 모양 칩(미리 보기)', () => {
         <GoogleChip color="default" text="원장님 학회" />
       </>,
     )
-    const chip = (text: string) => screen.getByText(text)
-    expect(chip('1234 홍길동 도수 30분 (호)').style.backgroundColor).toBe('var(--cal-lavender)')
-    expect(chip('1234 홍길동 도수 30분 (호)').className).toContain('text-surface')
-    expect(chip('2087 이보기 자보도수 30분 (원)').className).toContain('text-ink')
-    expect(chip('2087 이보기 자보도수 30분 (원)').className).not.toContain('text-surface')
-    expect(chip('원장님 학회').style.backgroundColor).toBe('var(--cal-default)')
-    expect(chip('원장님 학회').getAttribute('title')).toBe('원장님 학회')
+    for (const [text, color] of [
+      ['1234 홍길동 도수 30분 (호)', 'lavender'],
+      ['2087 이보기 자보도수 30분 (원)', 'banana'],
+      ['원장님 학회', 'default'],
+    ] as const) {
+      const chip = screen.getByText(text)
+      expect(chip.getAttribute('title')).toBe(text)
+      const classes = [...chip.classList]
+      expect(classes).toContain('border-l-3')
+      expect(classes).not.toContain('text-surface')
+      expect(classes).not.toContain(`bg-cal-${color}`)
+      const { background, backgroundColor, borderLeftColor, color: ink } = chip.style
+      if (background || backgroundColor) expect(background || backgroundColor).toBe(`var(--cal-${color}-soft)`)
+      else expect(classes).toContain(`bg-cal-${color}-soft`)
+      if (ink) expect(ink).toBe(`var(--cal-${color}-on)`)
+      else expect(classes).toContain(`text-cal-${color}-on`)
+      if (borderLeftColor) expect(borderLeftColor).toBe(`var(--cal-${color})`)
+      else expect(classes).toContain(`border-cal-${color}`)
+    }
   })
 })

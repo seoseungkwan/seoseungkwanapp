@@ -1,29 +1,29 @@
 import type { CalAppt, CalColor, CalSettings, CalStaff, KindColor } from '@/types/calendar'
 
 // 예약 색(spec clinic-calendar design.md '화면' colors.ts · google-link design.md 10-1, ADR-055).
-// 구글 일정 11색 + 캘린더 기본 색. 칸은 색으로 꽉 채우고 글자는 그 색의 글자색(--cal-<이름>-on)이다.
+// 구글 일정 11색 + 캘린더 기본 색. 칸은 옅은 바탕과 전용 글자색을 쓰고 테두리와 점만 원색이다.
 // 값은 globals.css :root의 --cal-* 토큰 한 곳이고(UI_GUIDE '예약 색판'), 여기에는 Tailwind 클래스 이름만 둔다.
 // Tailwind는 소스 글자에서 클래스를 찾으므로 이름을 늘 통째로 적는다(조각을 이어 붙이지 않는다)
 
 /** 칠하는 색: 11색 또는 캘린더 기본 색('default', 구글 colorId 없음) */
 export type CalPaint = CalColor | 'default'
 
-/** 한 색의 클래스 묶음: 꽉 채운 바탕 · 그 위 글자색 */
-export type CalTone = { fill: string; on: string }
+/** 한 색의 클래스 묶음: 옅은 바탕 · 글자 · 테두리 · 글자 없는 점 */
+export type CalTone = { fill: string; on: string; edge: string; dot: string }
 
 export const CAL_TONES: Record<CalPaint, CalTone> = {
-  lavender: { fill: 'bg-cal-lavender', on: 'text-cal-lavender-on' },
-  sage: { fill: 'bg-cal-sage', on: 'text-cal-sage-on' },
-  grape: { fill: 'bg-cal-grape', on: 'text-cal-grape-on' },
-  flamingo: { fill: 'bg-cal-flamingo', on: 'text-cal-flamingo-on' },
-  banana: { fill: 'bg-cal-banana', on: 'text-cal-banana-on' },
-  tangerine: { fill: 'bg-cal-tangerine', on: 'text-cal-tangerine-on' },
-  peacock: { fill: 'bg-cal-peacock', on: 'text-cal-peacock-on' },
-  graphite: { fill: 'bg-cal-graphite', on: 'text-cal-graphite-on' },
-  blueberry: { fill: 'bg-cal-blueberry', on: 'text-cal-blueberry-on' },
-  basil: { fill: 'bg-cal-basil', on: 'text-cal-basil-on' },
-  tomato: { fill: 'bg-cal-tomato', on: 'text-cal-tomato-on' },
-  default: { fill: 'bg-cal-default', on: 'text-cal-default-on' },
+  lavender: { fill: 'bg-cal-lavender-soft', on: 'text-cal-lavender-on', edge: 'border-cal-lavender', dot: 'bg-cal-lavender' },
+  sage: { fill: 'bg-cal-sage-soft', on: 'text-cal-sage-on', edge: 'border-cal-sage', dot: 'bg-cal-sage' },
+  grape: { fill: 'bg-cal-grape-soft', on: 'text-cal-grape-on', edge: 'border-cal-grape', dot: 'bg-cal-grape' },
+  flamingo: { fill: 'bg-cal-flamingo-soft', on: 'text-cal-flamingo-on', edge: 'border-cal-flamingo', dot: 'bg-cal-flamingo' },
+  banana: { fill: 'bg-cal-banana-soft', on: 'text-cal-banana-on', edge: 'border-cal-banana', dot: 'bg-cal-banana' },
+  tangerine: { fill: 'bg-cal-tangerine-soft', on: 'text-cal-tangerine-on', edge: 'border-cal-tangerine', dot: 'bg-cal-tangerine' },
+  peacock: { fill: 'bg-cal-peacock-soft', on: 'text-cal-peacock-on', edge: 'border-cal-peacock', dot: 'bg-cal-peacock' },
+  graphite: { fill: 'bg-cal-graphite-soft', on: 'text-cal-graphite-on', edge: 'border-cal-graphite', dot: 'bg-cal-graphite' },
+  blueberry: { fill: 'bg-cal-blueberry-soft', on: 'text-cal-blueberry-on', edge: 'border-cal-blueberry', dot: 'bg-cal-blueberry' },
+  basil: { fill: 'bg-cal-basil-soft', on: 'text-cal-basil-on', edge: 'border-cal-basil', dot: 'bg-cal-basil' },
+  tomato: { fill: 'bg-cal-tomato-soft', on: 'text-cal-tomato-on', edge: 'border-cal-tomato', dot: 'bg-cal-tomato' },
+  default: { fill: 'bg-cal-default-soft', on: 'text-cal-default-on', edge: 'border-cal-default', dot: 'bg-cal-default' },
 }
 
 /** 색판 이름(시안 이름, 구글 colorId 1~11 차례) */

@@ -179,11 +179,14 @@ function personLabel(id: string, name: string, staff: readonly GStaff[]): ReactN
 }
 
 function People({ people, ctx }: { people: readonly { id: string; name: string }[]; ctx: ImportRowsProps['ctx'] }) {
-  const color = `var(--cal-${ctx.look.offColor})`
+  const color = ctx.look.offColor
   return people.map((p, i) => (
     <span key={p.id}>
       {i > 0 && ' '}
-      <span className="inline-flex h-5.5 items-center rounded-control bg-canvas px-2 text-caption font-semibold" style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
+      <span
+        className="inline-flex h-5.5 items-center rounded-control border-l-3 pr-2 pl-[5px] text-caption font-semibold"
+        style={{ background: `var(--cal-${color}-soft)`, color: `var(--cal-${color}-on)`, borderLeftColor: `var(--cal-${color})` }}
+      >
         {personLabel(p.id, p.name, ctx.staff)}
       </span>
     </span>

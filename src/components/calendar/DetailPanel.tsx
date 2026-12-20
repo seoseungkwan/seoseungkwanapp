@@ -5,9 +5,9 @@ import { ds } from '@/components/ui/classes'
 import { nextWeek, shownStatus, slotLabel } from '@/lib/calendar/rules'
 import type { CalAppt, CalSettings } from '@/types/calendar'
 import type { GcalLook } from '@/types/gcal'
-import { apptColor } from './colors'
+import { apptColor, CAL_TONES } from './colors'
 import { Drawer } from './AddPanel'
-import { CalIcon, CameMark, CancelTag, NoshowMark, calVar, dayLabel, hm } from './CalendarToolbar'
+import { CalIcon, CameMark, CancelTag, NoshowMark, dayLabel, hm } from './CalendarToolbar'
 import { apptGooglePaint } from './gcal/apptGoogle'
 import { GoogleSection } from './gcal/DetailGoogle'
 import { ARRIVAL_NOT_SENT, MOVED_BY_GOOGLE, MOVED_UNKNOWN } from './gcal/labels'
@@ -150,7 +150,7 @@ export function DetailPanel({
   return (
     <Drawer title="예약" onClose={onClose} foot={foot}>
       <div className="grid grid-cols-[6px_minmax(0,1fr)] gap-3">
-        <span aria-hidden="true" className="rounded-control" style={{ backgroundColor: calVar(bar) }} />
+        <span aria-hidden="true" className={`rounded-control ${CAL_TONES[bar].dot}`} />
         <div className="min-w-0">
           <p className="text-heading-m font-semibold text-ink">
             <span className="mr-2 text-ink-2 tabular-nums">{appt.chart ?? '차트번호 없음'}</span>

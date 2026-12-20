@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStaffBase } from '@/components/staff/useStaffBase'
 import { StaffStoreError } from '@/lib/storage/staff'
+import { LEAVE_CHIP } from '../labels'
 import { LEAVES, TODAY, clinicProfile, fakeGcal, leave, makeBase } from './testData'
 import { LeaveScreen } from './LeaveScreen'
 import { useGcalOff } from './useGcalOff'
@@ -324,6 +325,61 @@ const NOTES = [
   '구글에서 off 줄을 고치면 예약 탭 휴무는 바뀌지만, 직원 탭 휴가 기록은 바꾸지 않아요.',
 ]
 const cellTexts = (table: HTMLElement) => within(table).getAllByRole('cell').map((c) => [...c.children].map((chip) => flat(chip)))
+
+describe('AC-17110.2·AC-17110.4: 휴가 색', () => {
+  function expectChip(chip: HTMLElement, color: string) {
+    expect.soft(chip.style.background).toBe(`var(--cal-${color}-soft)`)
+    expect.soft(chip.style.color).toBe(`var(--cal-${color}-on)`)
+    expect.soft(chip.style.borderLeftColor).toBe(`var(--cal-${color})`)
+    expect.soft([...chip.classList]).toContain('border-l-3')
+  }
+
+  it('AC-17110.2: 휴가 종류 여섯은 기존 글자·옅은 바탕·왼쪽 테두리 짝을 유지한다', () => {
+    for (const kind of ['annual', 'half', 'family', 'sick', 'maternity', 'unpaid'] as const) {
+      expect(LEAVE_CHIP[kind].split(/\s+/)).toEqual(expect.arrayContaining([
+        `text-leave-${kind}`, `bg-leave-${kind}-soft`, 'border-l-3', `border-leave-${kind}`,
+      ]))
+    }
+  })
+
+  it('AC-17110.2: 휴가 편집의 지금·저장하면 칩은 병원이 고른 휴무 색을 옅게 쓴다', async () => {
+    const { q, pick, day } = await openLinked(fakeGcal({ offColor: 'basil' }))
+    pick('m-lee')
+    day('2026-11-27')
+    const box = within(offBox(q, LINKED_HEAD))
+    expectChip(await box.findByText('정유나 off'), 'basil')
+    expectChip(box.getByText('이도윤, 정유나 off'), 'basil')
+  })
+
+  it('AC-17110.2·AC-17110.4: 예약·구글 미리 보기에서 휴무와 기본 색 메모 모두 진한 바탕 위에 on 글자를 올리지 않는다', async () => {
+    const { q, pick, day } = await openLinked()
+    pick('m-lee')
+    day('2026-11-27')
+    const result = within(await q.findByRole('region', { name: '저장하면 이렇게 바뀌어요' }))
+    const tables = result.getAllByRole('table')
+    expect(tables).toHaveLength(2)
+    for (const table of tables) {
+      expectChip(await within(table).findByText('이도윤, 정유나 off'), 'grape')
+      expectChip(within(table).getByText('원장님 학회'), 'default')
+    }
+  })
+
+  it('AC-17110.4: 휴가 달력에서 구글 off 줄은 text-ink 글자와 별도의 진한 색 점이다', async () => {
+    vi.mocked(useGcalOff).mockReturnValue(fakeGcal({ offColor: 'tomato' }) as never)
+    vi.mocked(useStaffBase).mockReturnValue(makeBase() as never)
+    render(<LeaveScreen today={TODAY} />)
+    const cal = await screen.findByRole('region', { name: '휴가 달력' })
+    const tags = await within(cal).findAllByText('구글 off 줄')
+    for (const tag of tags) {
+      expect(tag.style.color).toBe('')
+      expect([...tag.classList]).toContain('text-ink')
+      const dot = tag.querySelector<HTMLElement>('.bg-cal-tomato, [style*="var(--cal-tomato)"]')!
+      expect(dot).not.toBeNull()
+      expect(dot.textContent).toBe('')
+      if (!dot.classList.contains('bg-cal-tomato')) expect(dot.style.background || dot.style.backgroundColor).toBe('var(--cal-tomato)')
+    }
+  })
+})
 
 describe('AC-8537.1: 이은 병원 — 휴가 넣기 파란 상자', () => {
   it('AC-8537.1: 예약 시행자와 이어진 사람의 하루 종일 휴가 — 글 · 지금 [정유나 off] → 저장하면 [이도윤, 정유나 off] · 하루 종일 줄', async () => {

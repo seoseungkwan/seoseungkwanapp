@@ -96,6 +96,11 @@ export type DayChip = { key: string; text: string; title?: string; cls: string }
 
 const HALF_TEXT = { am: '오전', pm: '오후' } as const
 
+function dayChipClass(color: GColor | 'default') {
+  const tone = CAL_TONES[color]
+  return `${tone.fill} ${tone.on} border-l-3 pl-[3px] ${tone.edge}`
+}
+
 /**
  * 그날 종일 칩들. RowsGoogle이 없으면(잇지 않은 병원) 지금 그대로 항목마다 한 칩(allDayText·allDayChipClass).
  * 이은 병원(spec google-link AC-8532.3, 시안 adHTML): 메모 = 구글 일정 색 칩(색 없음·모름 = 캘린더 기본 색, AC-8554.1) →하루 종일 휴무는 한 칩 `{이름}, {이름} {offWord}`(휴무 줄 색) →
@@ -114,16 +119,15 @@ export function dayChips(
       const text = it.memo ?? ''
       // 3차(REQ-8554 AC-8554.1): 구글 일정 색이 있는 메모는 그 색 그대로, 'default'·모름(null)은 캘린더 기본 색
       const color = it.gColor && it.gColor !== 'default' ? it.gColor : null
-      if (color) return { key: it.id, text, title: `${text} · 구글 일정 색 그대로`, cls: `${CAL_TONES[color].fill} ${CAL_TONES[color].on}` }
-      return { key: it.id, text, title: `${text} · 캘린더 기본 색`, cls: `${CAL_TONES.default.fill} ${CAL_TONES.default.on}` }
+      if (color) return { key: it.id, text, title: `${text} · 구글 일정 색 그대로`, cls: dayChipClass(color) }
+      return { key: it.id, text, title: `${text} · 캘린더 기본 색`, cls: dayChipClass('default') }
     })
   const offs = items.filter((it) => it.type === 'off')
   const whole = offs.filter((it) => !it.part)
   const out = [...memos]
   if (whole.length > 0) {
     const text = `${whole.map((it) => it.staffName ?? '').join(', ')} ${google.offWord}`
-    const tone = CAL_TONES[google.offColor]
-    out.push({ key: `off:${whole[0].id}`, text, title: google.same === false ? text : `${text} · 구글 하루 종일 줄과 같아요`, cls: `${tone.fill} ${tone.on}` })
+    out.push({ key: `off:${whole[0].id}`, text, title: google.same === false ? text : `${text} · 구글 하루 종일 줄과 같아요`, cls: dayChipClass(google.offColor) })
   }
   for (const it of offs) {
     if (!it.part) continue
@@ -138,7 +142,7 @@ export function dayChips(
 export const ghostLabel = (g: BitGhost) => ['비트 예약', hm(g.start), g.chart, g.name].filter(Boolean).join(' ') + ' · 보기만 해요'
 
 // 도착 표시(시안 기본값 10번): 초록 ✓ = 왔음, 주황 ! = 안 옴, 회색 '취소', 표시 없음 = 아직.
-// filled = 취소 색으로 꽉 채운 칸(구글과 이은 병원, google-link AC-8549.1): '취소'는 흰 바탕 + 빨강 글자(시안의 진한 빨강은 앱 토큰이 아니라 가장 가까운 text-negative)
+// filled = 취소 색 칸(구글과 이은 병원, google-link AC-8549.1). '취소'는 surface 위 빨강 글자
 export function StatusMark({ status, filled = false }: { status: ShownStatus; filled?: boolean }) {
   if (status === 'came') {
     return (
@@ -217,9 +221,8 @@ export function allDayText(item: CalAllDay, staff: readonly CalStaff[]): string 
   return `${mark ? `(${mark}) ` : ''}${item.staffName ?? ''} ${offText(item.part)}`
 }
 
-/** 종일 칩 모양(글자색 포함): 메모 = 회색 바탕 검정 글, 휴무 = 그 시행자 색으로 꽉 채움 + 그 색의 글자색(google-link AC-8503.2, 목록에 없는 시행자 = 캘린더 기본 색) */
+/** 종일 칩 모양: 메모 = 일반 칸, 휴무 = 시행자 색 칸(google-link AC-8503.2, 목록에 없는 시행자 = 캘린더 기본 색) */
 export function allDayChipClass(item: CalAllDay, staff: readonly CalStaff[]): string {
   if (item.type === 'memo') return 'bg-canvas text-ink ring-1 ring-line-strong ring-inset'
-  const tone = CAL_TONES[staffColor(item.staffId, staff)]
-  return `${tone.fill} ${tone.on}`
+  return dayChipClass(staffColor(item.staffId, staff))
 }

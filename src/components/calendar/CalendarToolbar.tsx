@@ -4,7 +4,7 @@ import { ds } from '@/components/ui/classes'
 import { weekdayOf } from '@/lib/analytics/dates'
 import type { CalSettings, KindColor } from '@/types/calendar'
 import type { GcalLook } from '@/types/gcal'
-import type { CalPaint } from './colors'
+import { CAL_TONES, type CalPaint } from './colors'
 import * as G from './gcal/labels'
 import { FIX_LOOK, WaitMark } from './rows/parts'
 
@@ -47,8 +47,6 @@ export function periodLabel(view: CalView, from: string, to: string): string {
 
 // ── 색(--cal-* 토큰) ─────────────────────────────────────────
 
-/** 예약 색 11색·캘린더 기본 색의 화면 값. 토큰 이름만 쓰고 값은 globals.css :root에 있다 */
-export const calVar = (color: CalPaint) => `var(--cal-${color})`
 // '시행자 색 따름' 표시의 네 조각(시안 google-link i.gsw.follow의 라벤더·바나나·플라밍고 + 바질, 그라데이션 대신 네 칸)
 const FOLLOW: readonly CalPaint[] = ['lavender', 'banana', 'flamingo', 'basil']
 
@@ -56,14 +54,14 @@ const FOLLOW: readonly CalPaint[] = ['lavender', 'banana', 'flamingo', 'basil']
 export function Swatch({ color, className = '' }: { color: KindColor; className?: string }) {
   if (color === null) {
     return (
-      <svg aria-hidden="true" data-swatch="follow" width="10" height="10" viewBox="0 0 10 10" className={`shrink-0 rounded-control ${className}`}>
-        {FOLLOW.map((c, i) => (
-          <rect key={c} x={i % 2 === 0 ? 0 : 5} y={i < 2 ? 0 : 5} width="5" height="5" fill="currentColor" style={{ color: calVar(c) }} />
+      <span aria-hidden="true" data-swatch="follow" className={`inline-grid size-2.5 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-control ${className}`}>
+        {FOLLOW.map((c) => (
+          <span key={c} className={CAL_TONES[c].dot} />
         ))}
-      </svg>
+      </span>
     )
   }
-  return <span aria-hidden="true" data-swatch={color} className={`inline-block size-2.5 shrink-0 rounded-control ${className}`} style={{ backgroundColor: calVar(color) }} />
+  return <span aria-hidden="true" data-swatch={color} className={`inline-block size-2.5 shrink-0 rounded-control ${CAL_TONES[color].dot} ${className}`} />
 }
 
 // ── 도착·변경 표시(시안 .mk) ──────────────────────────────────

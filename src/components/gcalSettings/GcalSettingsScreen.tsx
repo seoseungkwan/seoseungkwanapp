@@ -330,7 +330,7 @@ export function GcalSettingsScreen({ initialTab }: { initialTab: GcalTab | null 
   const rootStyle = hex === null ? undefined : ({ '--cal-default': hex } as CSSProperties)
 
   return (
-    <div style={rootStyle}>
+    <div data-cal-root="" style={rootStyle}>
       <GcalFrame
         tab={tab}
         firstRun={ready && !linked && (tab === 'connect' || chosenOf(view))}
