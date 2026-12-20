@@ -148,9 +148,7 @@ const TONE_SPOTS: readonly [file: string, tone: keyof typeof ds.tone][] = [
   ['src/components/contacts/import/FileProblemDialog.tsx', 'scrim'],
   ['src/components/contacts/parts/CompanyPanel.tsx', 'scrimSoft'],
   ['src/components/contacts/parts/DeleteDialog.tsx', 'scrim'],
-  ['src/components/contacts/parts/ShortNotice.tsx', 'toast'],
   ['src/components/library/DeleteDialog.tsx', 'scrim'],
-  ['src/components/library/ShortNotice.tsx', 'toast'],
   ['src/components/library/UploadDialog.tsx', 'scrim'],
   ['src/components/announce/DeleteDialog.tsx', 'scrim'],
   ['src/components/announce/live/AnnouncePopup.tsx', 'scrim'],
@@ -176,11 +174,12 @@ describe('AC-17118.4: 옛 bg-ink 자리는 ds.tone의 그 종류 모양', () => 
   it.each([
     ['주소록', ContactsNotice],
     ['자료실', LibraryNotice],
-  ] as const)('AC-17118.4: %s 짧은 알림은 떠 있는 작은 칸(ds.tone.toast)이고 글 · 자리 그대로다', (_name, Notice) => {
+  ] as const)('AC-17118.4: %s 짧은 알림은 공용 알림 띠(data-toast)이고 글 그대로다', (_name, Notice) => {
+    // ui-mockb AC-17209.1: 주소록 · 자료실 짧은 알림은 옛 ds.tone.toast 상자 대신 공용 Toast가 그린다(TASK-9)
     render(<Notice notice={{ text: '저장했어요.', n: 1 }} />)
     const box = screen.getByRole('status')
     expect(box.textContent).toBe('저장했어요.')
-    expect([...box.classList]).toEqual(expect.arrayContaining([...ds.tone.toast.split(' '), 'fixed', 'bottom-6', 'left-1/2', 'z-60', 'rounded-float']))
+    expect(box.hasAttribute('data-toast')).toBe(true)
     expect(darkBreaks(box.className)).toEqual([])
   })
 })

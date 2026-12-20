@@ -360,9 +360,10 @@ describe('진행 상태 · 개원 준비 (AC-7913.4 · AC-7914.1)', () => {
 
 describe('PC 배치 · 링크 · 같은 id (AC-7901.4)', () => {
   it('AC-7901.4: 동네 훑기·후보 자세히 두 칸 틀은 최소 폭 976px(창 1024 − 셸 좌우 여백 24px×2)이고 넘치면 제 감싸개 안에서만 옆으로 밀린다', async () => {
-    // 셸(AppShell)은 옆 막대 없이 위 막대만 있고, 본문 감싸개 좌우 여백이 px-6(24px)씩이다 → 창 1024에서 본문 폭 976px(시안처럼 딱 맞음)
+    // 셸(AppShell)은 옆 막대 없이 위 막대만 있다. ui-mockb TASK-2부터 본문 감싸개는 시안 B 폭(창의 89%, 1540px까지)이라
+    // 창 1024에서 본문이 976px보다 좁다 — 두 칸 틀은 그래도 976px을 지키고 제 감싸개 안에서만 옆으로 밀린다
     const shell = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
-    expect(shell).toMatch(/<div className="mx-auto w-full max-w-7xl px-6 /)
+    expect(shell).toContain("const INNER = 'mx-auto w-[min(89%,1540px)]'")
     expect(SOURCE).not.toMatch(/min-w-\[1024px\]/)
     await open({ tab: 'detail', candidateId: CAND_ID })
     const wide = (el: Element | null) => el?.closest('.min-w-\\[976px\\]') ?? null

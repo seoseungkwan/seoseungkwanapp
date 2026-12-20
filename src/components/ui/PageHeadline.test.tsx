@@ -112,3 +112,10 @@ it('AC-17201.8: 머리말은 §1 머리말 크기(hero = text-headline, page = t
   expect(end.classList.contains('flex-wrap')).toBe(false)
   expect(end.classList.contains('items-center')).toBe(false)
 })
+
+it('AC-17201.8: 크기를 주지 않으면 큰 머리말(hero = text-headline)이다 — 다른 탭 기본(design.md §1 · §4). page는 넘긴 곳(예약 · 내 일정 · MediAi)만', () => {
+  render(<PageHeadline>재고</PageHeadline>)
+  const title = screen.getByRole('heading', { level: 1 })
+  expectClasses(title, 'text-headline font-semibold text-ink')
+  expect(title.classList.contains('text-headline-page')).toBe(false)
+})

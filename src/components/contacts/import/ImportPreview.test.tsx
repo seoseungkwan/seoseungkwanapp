@@ -142,7 +142,7 @@ describe('AC-17117.1 ImportPreview 머리말', () => {
   it('AC-17117.1: h1 "엑셀 미리 보기"는 PageHeadline(page)이고 그 위 eyebrow는 탭 이름 "주소록", [그만두기] · [넣기]는 오른쪽 그대로', () => {
     draw()
     const h1 = screen.getByRole('heading', { level: 1, name: '엑셀 미리 보기' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     const eyebrow = within(head).getByText('주소록', { selector: 'p' })

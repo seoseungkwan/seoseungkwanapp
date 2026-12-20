@@ -93,11 +93,12 @@ function draw(page: ReactElement) {
   return root
 }
 
+// ui-mockb §1: 다른 탭 머리말은 큰 크기(hero = text-headline). MediAi만 대화 창 높이 때문에 page 크기다
 function headline(root: HTMLElement, title: string, eyebrow?: string) {
   expect([...root.querySelectorAll('h1')].map((node) => node.textContent)).toEqual([title])
   const h1 = root.querySelector('h1')!
   expect(h1.closest('[hidden], [aria-hidden="true"], .sr-only, .hidden')).toBeNull()
-  expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+  expect([...h1.classList]).toEqual(expect.arrayContaining([title === 'MediAi' ? 'text-headline-page' : 'text-headline', 'font-semibold', 'text-ink']))
   const head = h1.closest('[data-rise="0"]')
   expect(head).not.toBeNull()
   const labels = [...h1.parentElement!.querySelectorAll(':scope > p')]
@@ -231,8 +232,11 @@ describe('밝은 울타리 밖의 ds.tone', () => {
 
   it.each([
     ['ERP', <Toast key="r218c13" note={{ ok: true, head: '예시', tail: '완료' }} />],
-  ] as const)('AC-17118.4: %s 알림은 toast다', (_, notice) => {
-    hasTone(draw(notice).querySelector('.fixed.bottom-6'), 'toast')
+  ] as const)('AC-17118.4: %s 알림은 공용 알림 띠(data-toast)다', (_, notice) => {
+    // ui-mockb AC-17208.2: ERP 쪽지는 공용 Toast가 그린다(옛 .fixed.bottom-6 상자 대신)
+    const toast = draw(notice).querySelector('[role="status"][data-toast]')
+    expect(toast).not.toBeNull()
+    expect(toast!.textContent).toContain('예시 · 완료')
   })
 
   // ui-mockb: 휴가 알림은 공용 Toast의 표시 방식과 종료 시간을 따른다.
@@ -354,10 +358,13 @@ describe('묶음 2 소스 검사', () => {
     expect(code).toMatch(/<Toast\b[^>]*\btext=\{COPY_FAILED_TEXT\}/)
   })
 
+  // ui-mockb AC-17208.2: 묶음 1의 잠깐 뜨는 알림은 공용 Toast가 그린다
   it.each(['cashbook/CashbookScreen', 'erp/settings/SettingsPanel'])(
-    'AC-17118.4: %s의 잠깐 뜨는 알림도 ds.tone.toast를 쓴다',
+    'AC-17118.4: %s의 잠깐 뜨는 알림도 공용 Toast를 쓴다',
     (name) => {
-      expect(/\bds\.tone\.toast\b/.test(source(prefix + name + '.tsx')), name).toBe(true)
+      const code = source(prefix + name + '.tsx')
+      expect(code, name).toMatch(/import\s*\{\s*Toast\s*\}\s*from\s*['"]@\/components\/ui\/Toast['"]/)
+      expect(code, name).toMatch(/<Toast\b/)
     },
   )
 })

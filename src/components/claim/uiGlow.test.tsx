@@ -29,7 +29,7 @@ describe('청구 안 다른 화면', () => {
     { name: 'SAM점검', page: <SamScreen />, title: '청구' },
     { name: '원장 설정', page: <SetupScreen clinicName="가상의원" />, title: '설정' },
     { name: '데스크 설정', page: <RoleProvider desk><SetupScreen clinicName="가상의원" /></RoleProvider>, title: '비트 PC 연결' },
-  ])('AC-17115.5 $name 화면은 기존 글 "$title"을 page 머리말로 그린다', ({ page, title }) => {
+  ])('AC-17115.5 $name 화면은 기존 글 "$title"을 큰 머리말(ui-mockb §1 hero)로 그린다', ({ page, title }) => {
     // 연결과 자료 읽기 효과를 실행하지 않고 실제 화면의 첫 마크업만 본다.
     const root = document.createElement('div')
     root.innerHTML = renderToStaticMarkup(page)
@@ -37,7 +37,7 @@ describe('청구 안 다른 화면', () => {
     expect(headings).toHaveLength(1)
     expect(headings[0].textContent).toBe(title)
     expect(headings[0].closest('[data-rise="0"]')).not.toBeNull()
-    expect([...headings[0].classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...headings[0].classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
   })
 })
 

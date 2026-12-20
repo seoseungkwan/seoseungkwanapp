@@ -1368,7 +1368,7 @@ describe('AC-7002.1·AC-7002.2 데스크로 연 연결 화면', () => {
     await screen.findByText('준비됨')
     const h1s = screen.getAllByRole('heading', { level: 1 })
     expect(h1s.map((h) => h.textContent)).toEqual(['비트 PC 연결'])
-    hasAll(h1s[0], 'text-headline-page font-semibold text-ink')
+    hasAll(h1s[0], 'text-headline font-semibold text-ink')
     expect(screen.queryByRole('heading', { level: 1, name: '설정' })).toBeNull()
     expect(screen.queryByRole('navigation', { name: '설정 안 메뉴' })).toBeNull()
     expect(screen.queryAllByRole('navigation')).toEqual([])

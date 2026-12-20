@@ -637,7 +637,7 @@ describe('AdminApplications: 폰(768px 미만)', () => {
   it('AC-007.7·AC-013.4·AC-17117.1: 화면 안 탭은 폰에서 높이 44px, 제목은 display-m', async () => {
     await renderLoaded()
     for (const t of within(tablist()).getAllByRole('tab')) hasAll(t, 'max-md:h-11')
-    hasAll(screen.getByRole('heading', { level: 1 }), 'text-headline-page font-semibold text-ink')
+    hasAll(screen.getByRole('heading', { level: 1 }), 'text-headline font-semibold text-ink')
     hasNone(screen.getByRole('heading', { level: 1 }), 'max-md:text-title-sm')
   })
 
@@ -653,7 +653,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const { container } = render(<AdminApplications />)
     await screen.findByRole('tablist', { name: '신청 상태' })
     const h1 = screen.getByRole('heading', { level: 1 })
-    hasAll(h1, 'text-headline-page font-semibold text-ink')
+    hasAll(h1, 'text-headline font-semibold text-ink')
     const intro = screen.getByText(INTRO)
     expect(intro.tagName).toBe('P')
     hasAll(intro, 'text-body text-ink-2')

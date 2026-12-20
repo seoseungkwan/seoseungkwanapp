@@ -151,7 +151,7 @@ describe('AC-3501.3: 화면 머리', () => {
   it('AC-17117.1: h1 "서식"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 인쇄 때 숨는 자리 그대로', async () => {
     await open()
     const h1 = screen.getByRole('heading', { level: 1, name: '서식' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

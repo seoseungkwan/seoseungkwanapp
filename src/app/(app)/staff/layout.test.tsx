@@ -105,7 +105,7 @@ describe('AC-7611.2: 원장 — 제목 "직원" 아래 작은 메뉴, 그 아래
   it('AC-7611.2 · AC-17117.1: 원장 화면의 제목은 다른 탭 제목과 같은 모양(display-m 600 ink)이다', async () => {
     render(await layout())
     const h1 = screen.getByRole('heading', { level: 1, name: '직원' })
-    expect((h1.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect((h1.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     expect(h1.closest('[data-rise="0"]')).not.toBeNull()
     expect(h1.previousElementSibling).toBeNull()
   })

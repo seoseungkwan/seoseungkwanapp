@@ -35,7 +35,7 @@ describe('AC-6505.1: 머리 줄 — h1 주소록 · 업체 {n}곳 · 단추 자�
   it('AC-17117.1: h1 "주소록"은 PageHeadline(page) 머리말이고 탭 이름과 같아 eyebrow가 없다. 업체 {n}곳 · 단추는 머리말 오른쪽 그대로', () => {
     render(<ContactsHeader count={8} actions={<button type="button">엑셀 올리기</button>} />)
     const h1 = screen.getByRole('heading', { level: 1, name: '주소록' })
-    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline-page', 'font-semibold', 'text-ink']))
+    expect([...h1.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
     const head = h1.closest('[data-rise="0"]') as HTMLElement
     expect(head).not.toBeNull()
     expect(head.querySelector('p')).toBeNull()

@@ -57,7 +57,8 @@ export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hosp
   return (
     <div className={view === 'ask' ? `${frame} h-[calc(100dvh-102px)] min-h-120` : frame}>
       <div className="flex h-14 flex-none items-center gap-8 px-6">
-        <PageHeadline>MediAi</PageHeadline>
+        {/* 대화 창 높이가 머리말 높이에 맞춰져 있어 작은 크기 그대로(ui-mockb TASK-8) */}
+        <PageHeadline size="page">MediAi</PageHeadline>
         {isAdmin && (
           // 안 메뉴 = 시안 B 작은 탭 알약(ui-mockb AC-17208.1). 줄 아래 선은 머리 줄 아래 화면 끝까지 잇는 선(fullLine)이 맡는다
           <nav aria-label="MediAi 안 메뉴" className="flex items-center gap-1.5">

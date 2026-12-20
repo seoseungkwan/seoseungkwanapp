@@ -17,8 +17,8 @@ function textOf(node: ReactNode): string {
 }
 
 // 페이지 머리말 (ui-glow AC-17108 · ui-mockb AC-17201.8, 시안 .headline · .eyebrow): 작은 윗글(한 글자씩 쳐짐, data-type + --chars = 글자 수 + 2, 적어도 4) ·
-// 큰 제목(hero = --text-headline, page = --text-headline-page) · 오른쪽 칸(세로로 쌓아 오른쪽 끝). 아래 여백 23px(놓는 자리가 mb-*를 주면 그것)
-export function PageHeadline({ eyebrow, children, size = 'page', aside, className = '' }: PageHeadlineProps) {
+// 큰 제목(기본 hero = --text-headline — 다른 탭 모두, page = --text-headline-page — 예약 · 내 일정 · MediAi) · 오른쪽 칸(세로로 쌓아 오른쪽 끝). 아래 여백 23px(놓는 자리가 mb-*를 주면 그것)
+export function PageHeadline({ eyebrow, children, size = 'hero', aside, className = '' }: PageHeadlineProps) {
   const label = typeof eyebrow === 'string' && eyebrow === children ? null : eyebrow
   const headingSize = size === 'hero' ? 'text-headline' : 'text-headline-page'
   const margin = /(?:^|\s)(?:mb|my|m)-/.test(className) ? '' : 'mb-5.75'

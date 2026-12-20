@@ -139,7 +139,7 @@ describe('/claim 자리', () => {
     const h1s = screen.getAllByRole('heading', { level: 1 })
     expect(h1s).toHaveLength(1)
     expect(textOf(h1s[0])).toBe('이 PC에서는 청구 점검을 열 수 없어요')
-    expectClasses(h1s[0], 'text-headline-page font-semibold text-ink')
+    expectClasses(h1s[0], 'text-headline font-semibold text-ink')
     expect(h1s[0].closest('[data-rise="0"]')).not.toBeNull()
 
     // 점 목록 두 줄(시안 글자 그대로), 꾸밈 점은 accent
@@ -320,6 +320,7 @@ describe('AC-019.5 /claim의 건수 자리', () => {
     expect(textOf(container)).toContain('마지막으로 바뀐 시각 11월 4일 (수) 16:41')
     expect(screen.getAllByRole('heading', { level: 1 }).map(textOf)).toEqual(['청구'])
     expect(screen.getAllByText('청구')).toHaveLength(1)
+    // 건수만 보며 읽는 동안은 작은 머리말 그대로(ui-mockb TASK-7 ClaimEntry)
     expectClasses(screen.getByRole('heading', { level: 1 }), 'text-headline-page font-semibold text-ink')
     expect(screen.getByText('건수만 볼 수 있어요')).toBeTruthy()
     const again = screen.getByRole('button', { name: '다시 확인' })
