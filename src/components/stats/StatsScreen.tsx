@@ -177,11 +177,11 @@ function IncompleteCard({ note, latest }: { note: Incomplete; latest: SavedLates
 // 거르기 카드(시안 B .filters, ui-mockb AC-17205.1): 테두리 카드 · 안쪽 16px 22px
 const FILTER_CARD = 'mt-1 rounded-card border border-line bg-surface px-5.5 py-4'
 // 거르기 카드 두 칸(시안 .filters minmax(540px,1.3fr) / minmax(390px,1fr), 사이 24px)은 카드 폭 540 + 390 + 24 + 안쪽 22·22 + 테두리 1·1 = 1000px이 들어야 한다.
-// 본문 폭은 창(세로 막대 17px을 뺀 폭)의 89%(앱 틀 min(89%, 1540px)) → 창 1141px부터 두 칸, 그보다 좁은 PC 창은 한 칸으로 쌓고 불러오기 칸은 왼쪽 선 대신 위 선이다
+// 본문 폭은 창(세로 막대 17px을 뺀 폭)의 89%(앱 틀 min(89%, 1540px)) → 창 1141px부터 두 칸이 든다. 경계는 통계 화면 경계 넷(classes.test AC-4412.4) 가운데 그보다 넓은 것 중 가장 좁은 1200px — 그보다 좁은 PC 창은 한 칸으로 쌓고 불러오기 칸은 왼쪽 선 대신 위 선이다
 // (body overflow-x: clip이라 넘친 오른쪽 칸은 잘려 누를 수 없게 된다). 폰 모양이 아니라 이 카드가 드는 폭 하나로 정한 경계다
-const FILTER_GRID = 'grid grid-cols-1 gap-4 min-[1141px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)] min-[1141px]:gap-6'
+const FILTER_GRID = 'grid grid-cols-1 gap-4 min-[1200px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)] min-[1200px]:gap-6'
 const LOAD_COLUMN =
-  'grid min-w-0 content-start gap-1.75 border-t border-line pt-4 min-[1141px]:border-t-0 min-[1141px]:border-l min-[1141px]:pt-0 min-[1141px]:pl-6'
+  'grid min-w-0 content-start gap-1.75 border-t border-line pt-4 min-[1200px]:border-t-0 min-[1200px]:border-l min-[1200px]:pt-0 min-[1200px]:pl-6'
 
 type LoadRun = { plan: LoadPlan; done: number; savedTo: string; closeToday: boolean; stop: string | null }
 
@@ -901,7 +901,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         )}
       </PageHeadline>
       {/* 거르기 카드 하나(시안 B .filters, AC-17205.1): 왼쪽 기간 · 비교 칸(PeriodLine) / 오른쪽 왼쪽 선 불러오기 칸(오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] · 설명).
-          두 칸이 다 들지 않는 좁은 PC 창(1141px 미만)은 위아래로 쌓는다(FILTER_GRID).
+          두 칸이 다 들지 않는 좁은 PC 창(1200px 미만)은 위아래로 쌓는다(FILTER_GRID).
           불러오기 칸은 비트 의원이고 보는 중이 아닐 때만(지금 불러오기 줄과 같은 조건)이고, 파일을 끌어다 놓는 자리도 그대로 그 칸이다.
           불러오기 칸이 없으면(의사랑 · 보는 중 · 데스크) 기간 칸 하나가 곧 거르기 카드다 — 합치기 칸은 지금처럼 기간 칸 바로 아래 */}
       {loadRow ? (

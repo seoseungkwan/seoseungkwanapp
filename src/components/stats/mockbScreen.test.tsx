@@ -83,13 +83,13 @@ describe('AC-17205.1 머리말 오른쪽 세로 칸과 거르기 카드 하나',
   it('AC-17205.1: 기간 · 비교 칸과 불러오기 칸이 거르기 카드 하나(넓은 창은 두 칸 격자, 오른쪽은 왼쪽 선)에 있고 지금 칸 · 단추가 모두 있다', () => {
     const root = draw()
     const filters = within(root).getByRole('region', { name: '거르기' })
-    hasAll(filters, 'grid min-[1141px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)]')
+    hasAll(filters, 'grid min-[1200px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)]')
     const box = within(filters)
     expect(box.getByRole('combobox', { name: '보는 기간' })).toBeTruthy()
     expect(box.getByRole('group', { name: '얼마씩 볼까요' })).toBeTruthy()
     expect(box.getByRole('group', { name: '비교할 기간' })).toBeTruthy()
     const load = box.getByRole('region', { name: '불러오기' })
-    hasAll(load, 'min-[1141px]:border-l')
+    hasAll(load, 'min-[1200px]:border-l')
     const panel = within(load)
     expect(panel.getByRole('checkbox', { name: '오늘 진료 끝' })).toBeTruthy()
     hasAll(panel.getByRole('button', { name: LOAD }), ds.button.compact)
@@ -122,13 +122,15 @@ describe('AC-17205.1 좁은 PC 창의 거르기 카드', () => {
     const filters = within(root).getByRole('region', { name: '거르기' })
     const load = within(filters).getByRole('region', { name: '불러오기' })
     // 두 칸에 드는 폭: 540 + 390 + 사이 24 + 좌우 안쪽 22 · 22 + 테두리 1 · 1 = 1000px.
-    // 본문 폭은 창(세로 막대 17px을 뺀 폭)의 89%(앱 틀 min(89%, 1540px)) → 창 1141px부터 두 칸이 다 든다
+    // 본문 폭은 창(세로 막대 17px을 뺀 폭)의 89%(앱 틀 min(89%, 1540px)) → 창 1141px부터 두 칸이 다 든다.
+    // 경계는 통계 화면이 쓰는 경계 넷(classes.test AC-4412.4) 가운데 그보다 넓은 것 중 가장 좁은 min-[1200px]이다
     hasAll(filters, 'border px-5.5')
     expect(540 + 390 + 24 + 22 * 2 + 1 * 2).toBe(1000)
     expect(Math.ceil(1000 / 0.89 + 17)).toBe(1141)
-    hasAll(filters, 'grid grid-cols-1 gap-4 min-[1141px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)] min-[1141px]:gap-6')
+    expect(Math.min(...[1100, 1200].filter((w) => w >= 1141))).toBe(1200)
+    hasAll(filters, 'grid grid-cols-1 gap-4 min-[1200px]:grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)] min-[1200px]:gap-6')
     expect(tokens(filters)).not.toContain('grid-cols-[minmax(540px,1.3fr)_minmax(390px,1fr)]')
-    hasAll(load, 'border-t border-line pt-4 min-[1141px]:border-t-0 min-[1141px]:border-l min-[1141px]:pt-0 min-[1141px]:pl-6')
+    hasAll(load, 'border-t border-line pt-4 min-[1200px]:border-t-0 min-[1200px]:border-l min-[1200px]:pt-0 min-[1200px]:pl-6')
     expect(tokens(load).filter((t) => t === 'border-l' || t === 'pl-6')).toEqual([])
     // 폰 전용 모양(화면 폭 이름 접두사)이 아니라 이 카드가 드는 폭 하나로 정한다
     expect([...tokens(filters), ...tokens(load)].filter((t) => /^(?:max-)?(?:sm|md|lg|xl|2xl):/.test(t))).toEqual([])

@@ -79,7 +79,7 @@ export function MemoList(props: {
   show: Show
   selectedKey: string | null
   failed: ReadonlySet<string>
-  /** 완료가 "된" 사람(ui-mockb AC-17207.4): 그 완료 줄에 data-checked · ✓ data-verify. 앞 그림과 견주는 판단은 화면(memoSplit.watchDone)이 한다 */
+  /** 완료가 "된" 사람(ui-mockb AC-17207.4): 그 완료 줄에 data-checked · 확인 그림 data-verify. 앞 그림과 견주는 판단은 화면(memoSplit.watchDone)이 한다 */
   fresh: ReadonlySet<string>
   /** 보일 사람이 없을 때의 까닭 글(AC-3101.7). 어느 글인지는 화면이 정한다 */
   empty: string

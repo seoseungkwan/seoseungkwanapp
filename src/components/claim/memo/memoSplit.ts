@@ -43,7 +43,7 @@ export function listGroups(targets: InputTargets, show: Show, stayKey: string | 
 export type DoneWatch = { show: Show; todo: ReadonlySet<string>; fresh: ReadonlySet<string> }
 
 /**
- * 완료가 "된" 줄(ui-mockb AC-17207.4: 한 사람이 완료가 되면 그 줄에 data-checked · ✓ data-verify). groups는 지금 목록에 보이는 묶음이다(목록이 없으면 빈 배열).
+ * 완료가 "된" 줄(ui-mockb AC-17207.4: 한 사람이 완료가 되면 그 줄에 data-checked · 확인 그림 data-verify). groups는 지금 목록에 보이는 묶음이다(목록이 없으면 빈 배열).
  * 바로 앞 그림에서 미완료로 보이던 사람이 같은 보기에서 완료로 보이면 그 사람이다. 이미 그 사람이면 보이고 완료인 동안 그대로다(고른 사람을 옮겨도 움직임이 끊기지 않는다).
  * 처음 그림(before 없음) · 보기를 바꾼 그림(줄이 새로 그려진다) · 보이지 않는 동안 완료된 사람은 아니다 — 그래서 불러올 때나 보기를 오가도 완료 줄이 다시 번쩍이지 않는다
  */
