@@ -12,7 +12,7 @@ import type { ToastNote } from './Toast'
 /** 쪽지가 보이는 시간(AC-11412.2) */
 export const TOAST_MS = 1_800
 /** 실패 글은 읽고 적을 동안 더 둔다 */
-const FAILED_MS = 6_000
+export const FAILED_MS = 6_000
 
 /** 줄 열쇠 → 날 → 그때 복사한 글자 */
 export type Copied = Readonly<Record<string, Readonly<Record<string, string>>>>

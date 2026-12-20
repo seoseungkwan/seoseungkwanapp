@@ -55,6 +55,20 @@ describe('AC-17201.5: Toast — 상태 알림 · 그림 · 2.1초 뒤 사라짐'
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('AC-17201.5 · AC-17210.1: 길게 읽어야 하는 실패 글은 놓는 자리가 준 시간(ms)만큼 남는다 — 옛 화면이 주던 읽을 시간을 줄이지 않는다', () => {
+    const onDone = vi.fn()
+    render(<Toast text="복사하지 못했어요. 다시 누르거나 숫자를 보고 직접 적어 주세요." tone="info" ms={6000} onDone={onDone} />)
+    act(() => {
+      vi.advanceTimersByTime(5999)
+    })
+    expect(screen.queryByRole('status')).not.toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('AC-17201.5: 시안 모양 — 아래 34px 가운데, 13px 21px, toast-bg 바탕 · toast-edge 테두리 · 모서리 13px · 14px 500', () => {
     render(<Toast text="저장했어요" tone="ok" onDone={() => {}} />)
     const toast = screen.getByRole('status')

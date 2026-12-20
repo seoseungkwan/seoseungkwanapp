@@ -161,6 +161,17 @@ describe('복사', () => {
     expect(cell('도수치료', 0).className).not.toContain('ring-accent')
     expect(cell('도수치료', 0).textContent).not.toContain('✓')
   })
+
+  it('AC-11412.2 · AC-17210.1: 복사가 안 된 쪽지는 공용 알림 띠가 되어도 옛 쪽지처럼 6초 남는다(읽고 적을 시간)', async () => {
+    clipboard(async () => Promise.reject(new Error('막힘')))
+    show(twoDays())
+    vi.useFakeTimers()
+    await press(cell('도수치료', 0))
+    act(() => void vi.advanceTimersByTime(5_900))
+    expect(notice().textContent).toContain('복사하지 못했어요')
+    act(() => void vi.advanceTimersByTime(200))
+    expect(notice().textContent).toBe('')
+  })
 })
 
 describe('엑셀로 받기', () => {
