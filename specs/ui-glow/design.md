@@ -97,7 +97,7 @@
 | 파일 | 뿌리 | 무엇 |
 |---|---|---|
 | `src/components/claim/audit/ReportDialog.tsx` | 인쇄 면 | 실사 대비 보고서 |
-| `src/components/forms/Poster.tsx` · `GuidePoster.tsx` · `PreviewPanel.tsx`(미리보기 A4 칸) · `FormsScreen.tsx` · `GuideWorkspace.tsx`(`data-print-copy` 사본) | 종이 칸 | 서식(`guidePictures.tsx`는 PAPER_PARTS) |
+| `src/components/forms/Poster.tsx` · `PreviewPanel.tsx`(미리보기 A4 칸) · `FormsScreen.tsx` · `GuideWorkspace.tsx`(`data-print-copy` 사본) | 종이 칸 | 서식(`GuidePoster.tsx` · `guidePictures.tsx`는 PAPER_PARTS — 환자 안내문 SVG는 옛 AC-4504.1이 승인 시안과 속성까지 같기를 요구해 표시를 달지 않고, 늘 `GuideWorkspace` · `PreviewPanel` 울타리 안에서 그려진다) |
 | `src/components/inventory/CountSheet.tsx` | 종이 | 재고 세기 |
 | `src/components/location/report/OnePageReport.tsx` · `location/map/KakaoMap.tsx` | 종이 · 지도 칸 | 입지 첫 장 · 카카오 지도(지도 그림이 밝다) |
 | `src/components/notices/week/WeekScreen.tsx` | 인쇄되는 부분만(쪽 머리 · 작은 탭 · 주 옮기기 줄 밖) | 고시 주간 인쇄 면 |
@@ -113,7 +113,7 @@
 | `src/components/kakao/TalkBubble.tsx` | 말풍선 | 카톡 화면을 본뜸(`--talk-*` 위 `--ink` 글자) |
 | `src/components/shell/HospitalBrand.tsx` | 로고 판 `span` | 위쪽 띠의 올린 병원 로고(TASK-3이 이 줄을 더함) |
 
-- `PAPER_PARTS`(여섯, 부르는 파일을 코드로 확인함): `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`)
+- `PAPER_PARTS`(일곱, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`)
 - 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀) · `sunap/DoctorTable.tsx`(`stats/sections/SunapSection.tsx`가 통계 화면에서 그림). 두 파일에는 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
 - 환자 줄 화면(`sunap/rows/**`)은 고치지 않는다: 뿌리를 그 위 `SunapScreen`에 둔다
 - 통계 보드 받은 파일: 목록이 아니라 `stats/board/export/html.ts`의 `buildHtml`이 `<html data-paper>`로 쓴다(TASK-5). 울타리 시험은 `<`가 든 마크업 글 안의 `data-paper`를 찾고, 이 파일을 그 유일한 예외로 이름을 적는다(속성 이름만 든 글은 대상 아님)

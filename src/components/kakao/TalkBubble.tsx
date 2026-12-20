@@ -42,7 +42,7 @@ export function TalkBubble({
         {action}
       </div>
       {children}
-      <div className="rounded-float bg-talk-bg px-3 py-4">
+      <div data-paper="" className="rounded-float bg-talk-bg px-3 py-4">
         <p className="mb-1 text-caption text-ink-2">{clinic}</p>
         <div className="overflow-clip rounded-float border border-line bg-surface text-small text-ink">
           <p className="bg-talk-head px-3 py-2 text-caption font-semibold">알림톡 도착</p>

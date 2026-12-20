@@ -408,7 +408,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
   const colors = view.rooms.map((room) => room.color)
   if (!split(view)) {
     return (
-      <article data-print-inj="" data-sheet="week" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="week" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={view.band} />
         <div className={BODY}>
           {kpis}
@@ -423,7 +423,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
   }
   return (
     <>
-      <article data-print-inj="" data-sheet="summary" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="summary" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={view.band} />
         <div className={BODY}>
           {kpis}
@@ -433,7 +433,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
         <Foot text={view.foot} no={pageNo(view, 1)} />
       </article>
       {chunks(view.rooms, ROOMS_PER_SHEET).map((rooms, s) => (
-        <article key={s} data-print-inj="" data-sheet="rooms" aria-label={`${view.band.title} · 원장님 표`} className={PAPER} style={PAPER_STYLE}>
+        <article key={s} data-paper="" data-print-inj="" data-sheet="rooms" aria-label={`${view.band.title} · 원장님 표`} className={PAPER} style={PAPER_STYLE}>
           <Band band={view.band} />
           <div className={BODY}>
             {s === 0 && <Guide text={view.guide} />}
@@ -677,7 +677,7 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
   const side = paper.side !== null && <Side side={paper.side} />
   if (!split(view)) {
     return (
-      <article data-print-inj="" data-sheet="compare" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="compare" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={paper.band} />
         <div className={BODY_2}>
           {side}
@@ -691,7 +691,7 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
   }
   return (
     <>
-      <article data-print-inj="" data-sheet="compare-a" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="compare-a" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={paper.band} />
         <div className={BODY_2}>
           {side}
@@ -699,7 +699,7 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
         </div>
         <Foot text={paper.foot} no={pageNo(view, first)} />
       </article>
-      <article data-print-inj="" data-sheet="compare-b" aria-label={`${paper.band.title} · 이어서`} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="compare-b" aria-label={`${paper.band.title} · 이어서`} className={PAPER} style={PAPER_STYLE}>
         <Band band={paper.band} />
         <div className={BODY_2}>
           <Once once={paper.once} />
@@ -912,7 +912,7 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
     // AC-2575.2: 머리 띠 제목만 ' · 신환 따라가기'를 더하고 꼬리표 · 오른쪽 두 줄은 원장님별 치료율 그대로
     const band: InjBand = { ...rate.band, title: `${rate.band.title} · ${cohort.title}` }
     return (
-      <article data-print-inj="" data-sheet="rates" aria-label={band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="rates" aria-label={band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={band} />
         <div className={BODY_PAIR}>
           <RatesSection rate={rate} />
@@ -925,14 +925,14 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
   // AC-2575.3 · AC-2595.2: 원장님 셋 이상 — 원장님별 치료율 장(treat-rate 그대로) 다음 신환 따라가기 한 장
   return (
     <>
-      <article data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={rate.band} />
         <div className={BODY}>
           <RatesSection rate={rate} />
         </div>
         <Foot no={`${last - 1} / ${last}`} />
       </article>
-      <article data-print-inj="" data-sheet="cohort" aria-label={cohort.band.title} className={PAPER} style={PAPER_STYLE}>
+      <article data-paper="" data-print-inj="" data-sheet="cohort" aria-label={cohort.band.title} className={PAPER} style={PAPER_STYLE}>
         <Band band={cohort.band} />
         <div className={BODY_2}>
           <CohortSection cohort={cohort} />

@@ -334,7 +334,7 @@ export function FormsScreen({ today }: { today?: string }) {
       </div>
       {/* 인쇄 사본: 휴진 안내가 보일 때만. 화면에는 숨기고 인쇄 면에만 A4(210×297mm) 한 장으로 나온다 */}
       {tool === 'closure' && (
-        <div data-print-copy="" aria-hidden="true" className="hidden print:block">
+        <div data-paper="" data-print-copy="" aria-hidden="true" className="hidden print:block">
           <div className="h-[297mm] w-[210mm] *:block *:size-full">
             <Poster notice={preview} theme={look.theme} art={look.art} background={look.background} logo={logo} logoColors={logoColors} />
           </div>

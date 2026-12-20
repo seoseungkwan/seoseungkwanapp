@@ -38,7 +38,7 @@ export function PreviewPanel(props: Props) {
       <h2 className="text-body font-semibold text-ink">
         미리보기 <span className="text-caption font-normal text-muted">A4 세로</span>
       </h2>
-      <div className="relative mt-3 overflow-clip rounded-control border border-line">
+      <div data-paper="" className="relative mt-3 overflow-clip rounded-control border border-line">
         <div ref={posterRef} className="*:block *:h-auto *:w-full">
           {poster}
         </div>

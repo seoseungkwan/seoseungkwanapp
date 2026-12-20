@@ -108,13 +108,13 @@ export function SlipPart(props: SlipPartProps) {
                 )
               })}
             </div>
-            <div className="min-w-0 max-w-170 rounded-control border border-line bg-canvas p-3">{slipOf(person, 'block h-auto w-full', shown)}</div>
+            <div data-paper="" className="min-w-0 max-w-170 rounded-control border border-line bg-canvas p-3">{slipOf(person, 'block h-auto w-full', shown)}</div>
           </div>
         )}
       </div>
       <style>{PRINT_CSS}</style>
       {person !== null && (
-        <div data-print-copy="" aria-hidden="true" className="hidden print:block">
+        <div data-paper="" data-print-copy="" aria-hidden="true" className="hidden print:block">
           {slipOf(person, 'block h-auto w-full')}
         </div>
       )}

@@ -285,6 +285,7 @@ export function KakaoMap({
   const showMap = (sdk.state === 'loading' || sdk.state === 'ready') && !broken
   return (
     <div
+      data-paper=""
       role="group"
       aria-label={label}
       aria-busy={sdk.state === 'loading' || undefined}

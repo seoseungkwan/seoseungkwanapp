@@ -169,6 +169,7 @@ function WeekSheet({ week, hospitalName }: { week: NoticeWeek; hospitalName: str
   const made = safeText(() => dateText(ymdOf(week.createdAt)))
   return (
     <article
+      data-paper=""
       className={`${ds.panel} mt-4 grid max-w-220 gap-6 p-8 print:mt-0 print:max-w-none print:gap-4 print:border-0 print:p-0`}
     >
       <header className="grid gap-1 border-b-2 border-ink pb-4">
