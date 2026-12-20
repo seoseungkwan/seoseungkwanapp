@@ -37,6 +37,27 @@ const split = () =>
 
 afterEach(cleanup)
 
+describe('AC-17116.3: 로그인 큰 화면의 꾸밈', () => {
+  it.each([
+    ['바탕 빛', '[data-login-glow]'],
+    ['입자', '[data-drift]'],
+  ])('AC-17116.3: %s은 큰 화면에서만 보이고 읽기 프로그램에는 숨는다', (_, selector) => {
+    const { container } = split()
+    const decorations = container.querySelectorAll(selector)
+    expect(decorations.length, selector).toBeGreaterThan(0)
+    for (const el of decorations) {
+      expect(el.closest('[data-login-root]')).not.toBeNull()
+      expect(el.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(el.closest('[class~="max-lg:hidden"], .hidden[class~="lg:block"], .hidden[class~="lg:flex"]')).not.toBeNull()
+    }
+  })
+
+  it('AC-17116.3: 가입·승인 대기용 한 칸에는 로그인 뿌리와 꾸밈이 없다', () => {
+    const { container } = column()
+    expect(container.querySelector('[data-login-root], [data-login-glow], [data-drift]')).toBeNull()
+  })
+})
+
 describe('AC-213.1: 한 칸(aside 없음 — 가입 신청·승인 대기·거절·오류)', () => {
   it('AC-213.1: .app-ui 뿌리(surface 바탕) 안에 가운데 480px 한 칸이 있다(768px 미만 좌우 16px)', () => {
     const { container } = column()

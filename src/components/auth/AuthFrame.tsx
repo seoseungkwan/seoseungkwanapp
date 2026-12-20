@@ -44,9 +44,20 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
     )
   }
   return (
-    <div className="app-ui min-h-dvh bg-surface text-ink lg:grid lg:grid-cols-2">
+    <div data-login-root className="app-ui relative isolate min-h-dvh bg-surface text-ink lg:grid lg:grid-cols-2">
       <div>
-        <div className="mx-auto flex min-h-dvh w-full flex-col max-md:px-4 md:max-w-100 lg:w-4/5 lg:max-w-none lg:py-8">
+        {/* 로그인 두 칸의 바탕에만 빛을 둔다. 커지는 빛은 이 안에서만 잘라 본문과 초점 고리는 가리지 않는다. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-clip max-lg:hidden">
+          <div data-login-glow className="absolute inset-0" />
+          <span data-drift className="absolute top-[15%] left-[9%] size-1" />
+          <span data-drift className="absolute top-[9%] left-[38%] size-0.5" />
+          <span data-drift className="absolute top-[32%] left-[46%] size-1" />
+          <span data-drift className="absolute bottom-[18%] left-[5%] size-0.5" />
+          <span data-drift className="absolute top-[8%] right-[18%] size-1" />
+          <span data-drift className="absolute right-[2%] bottom-[28%] size-0.5" />
+          <span data-drift className="absolute right-[36%] bottom-[7%] size-1" />
+        </div>
+        <div className="relative mx-auto flex min-h-dvh w-full flex-col max-md:px-4 md:max-w-100 lg:w-4/5 lg:max-w-none lg:py-8">
           {header}
           {main}
           <p className="text-caption text-muted max-lg:hidden">통증 의원 관리자를 위한 AI 업무 도구</p>
@@ -54,7 +65,7 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
       </div>
       {/* 1024px 미만은 숨는다(display: none → 화면 읽기에서도 빠진다). 좁은 1024 폭에서도 넘치지 않게 좌우 24px */}
       <aside aria-label="미리보기" className="items-center justify-center border-l border-line bg-canvas px-6 py-8 max-lg:hidden lg:flex">
-        <div className="ln-zoom w-full max-w-140">{aside}</div>
+        <div className="ln-zoom relative w-full max-w-140">{aside}</div>
       </aside>
     </div>
   )

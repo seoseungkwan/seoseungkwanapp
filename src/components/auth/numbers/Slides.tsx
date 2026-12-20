@@ -117,7 +117,7 @@ function VisitsLine() {
           <span className="ln-dot absolute top-0 left-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-float border-2 border-surface bg-accent outline-1 outline-accent" />
         </span>
         <span className="absolute" style={at}>
-          <span className="ln-tip absolute right-0 bottom-3 whitespace-nowrap rounded-control bg-ink px-2 py-1 text-caption font-semibold text-surface">
+          <span className={`ln-tip absolute right-0 bottom-3 whitespace-nowrap rounded-control px-2 py-1 text-caption font-semibold ${ds.tone.toast}`}>
             {VISIT_MONTHS[LAST]} {fmt(VISITS[LAST])}명
           </span>
         </span>
