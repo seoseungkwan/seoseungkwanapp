@@ -81,6 +81,8 @@ const UI_GLOW_TRANSITIONS: Array<[string, string]> = [
   ['[data-tab-runner][data-still]', 'none'],
 ]
 // 밝은 울타리 · 인쇄 움직임 끄기(ui-mockb '지키는 것' · AC-17210.2): 움직임 블록 안 탭 밑줄 다음, 키프레임 앞. 값은 paperFence.test.tsx가 본다
+// 들어온 뒤 덮개(motion-smooth AC-17401.3): 막 들어온 화면에서 덮고(opacity 1) 뗄 때 240ms 전환 — 탭 밑줄 전환 바로 뒤
+const ARRIVAL_RULES = ['[data-arriving] [data-arrival]', '[data-arrival]']
 const PAPER_MOTION_OFF = ['[data-paper], [data-paper] *, [data-paper] *::before, [data-paper] *::after', '[data-paper] [data-pulse]::after, [data-paper] [data-breath]::after', '@media print']
 // 시안 B 움직임(ui-mockb design.md §2, ADR-094): 새 키프레임 40개와 그 규칙 [선택자, animation 값](no-preference 블록 안 글 차례).
 // 표시 · 키프레임 표는 mockbBase.test.ts가 박고, 여기서는 전체 움직임 목록 · 차례를 지금 글과 맞춘다
@@ -101,7 +103,7 @@ const MOCKB_ANIMATIONS: Array<[string, string]> = [
   ['[data-glint]::after', 'ui-glint 660ms linear infinite'],
   ['[data-leaving] [data-lift]', 'ui-lift 440ms ease-in both'],
   ['[data-leaving] [data-dissolve]', 'ui-dissolve 400ms ease-in both'],
-  ['[data-veil][data-on]', 'ui-cross 680ms ease-in-out'],
+  ['[data-veil][data-on]', 'ui-cross 680ms ease-in-out forwards'],
   ['[data-veil][data-on] [data-ray]', `ui-gather 570ms ${UI_EASE} both`],
   ['[data-veil][data-on] [data-expand]', 'ui-expand 550ms cubic-bezier(.54, .04, .19, 1) both'],
   ['[data-veil][data-on] [data-mark]', `ui-mark-in 680ms ${UI_EASE}`],
@@ -297,6 +299,7 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
       ...UI_GLOW_ANIMATIONS.map(([selector]) => selector),
       ...MOCKB_ANIMATIONS.map(([selector]) => selector),
       ...UI_GLOW_TRANSITIONS.map(([selector]) => selector),
+      ...ARRIVAL_RULES,
       ...PAPER_MOTION_OFF,
       ...UI_GLOW_KEYFRAMES.map((name) => `@keyframes ${name}`),
       ...MOCKB_KEYFRAMES.map((name) => `@keyframes ${name}`),

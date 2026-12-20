@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "motion-smooth",
-  "approved_at": "2026-12-20T22:45:51Z",
+  "approved_at": "2026-12-20T22:51:30Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "3f23c5c834a4b4ae013d1e067e1cd1ca24e50dca0b74221e4813999e47803d98",
+  "spec_sha256": "f39d814cb13eb13d077b039a798b4778ce22c6152cc9c9347936db1877ea3703",
   "scope": [
     "specs/ui-mockb/design.md",
     "src/app/adrUiGlow.test.ts",

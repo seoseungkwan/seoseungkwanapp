@@ -114,6 +114,7 @@ const MOCKB_DECORATIONS = [
   '[data-roam]',
   '[data-veil]',
   '[data-expand]',
+  '[data-arrival]',
   '[data-ray]',
   '[data-word-light]',
   '[data-line-grad]',

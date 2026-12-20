@@ -12,10 +12,11 @@
 | 앱 틀이 뜸(ShellRoot 그리기 전) | data-enter로 머리 · 탭 들어옴 | 같고, `data-arriving`을 떼어 덮개가 240ms에 걷힘 |
 
 - 덮개 모양은 로그인 판(`[data-expand]`)이 다 펼친 끝 모습(가운데 accent-soft → 72%부터 surface, 모서리 · 빛 그림자 없음)과 같다 → 두 페이지 사이에서 바뀌는 것이 보이지 않는다
-- `<head>` 글: 바깥 파일 없이 짧은 글 하나(React 19 `<script>` 자식 글 — `dangerouslySetInnerHTML` 금지 규칙 그대로). CSP `script-src 'unsafe-inline'`라 돈다. 값은 고정 글이고 사용자 자료를 담지 않는다. `<html>`에는 `suppressHydrationWarning`(그리기 전에 다는 속성 하나라 붙이는 것)
+- `<head>` 글: 바깥 파일 없이 짧은 글 하나(React 19 `<script>` 자식 글 — `dangerouslySetInnerHTML` 금지 규칙 그대로). CSP `script-src 'unsafe-inline'`라 돈다. 값은 고정 글이고 사용자 자료를 담지 않는다. `<html>`은 지금 글 그대로 둔다(그리기 전에 다는 속성 하나는 개발 모드 경고만 낼 수 있고 운영에는 영향이 없다)
 - 가입 · 승인 기다림(`/pending` · `/signup`)처럼 앱 틀이 없는 화면은 덮지 않는다. 그래도 남으면 2초 뒤 스스로 뗀다
 - 움직임 줄이기: 로그인은 표시를 남기지 않고(지금 그대로), 덮개의 opacity 1도 움직임을 켠 기기 블록 안에만 있어 덮이지 않는다
 - 시안 B 장식 선택자 목록(ui-mockb design.md §2)에 `[data-arrival]`(그라데이션) 하나를 더한다 — 판과 같은 그라데이션
+- 덮개 규칙 둘은 움직임 블록 안 탭 밑줄 전환 바로 뒤에 둔다. 선택자는 `[data-arriving] [data-arrival]`(`:root`를 쓰지 않음 — `:root` 규칙 수를 박은 시험이 있다)
 
 ## 2. 누른 직후 멈춤 (REQ-17402)
 - 새로 켠 브라우저(엣지)에서 누르면 그래픽 처리(GPU 그리기)가 0.4~0.8초 걸려 그 사이 프레임이 없다(notes/measure.md). 같은 브라우저에서 두 번째부터는 없다

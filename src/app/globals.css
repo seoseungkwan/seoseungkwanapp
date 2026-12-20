@@ -1080,6 +1080,13 @@ body {
   box-shadow: 0 0 54px var(--glow), inset 0 0 0 2px var(--accent);
 }
 
+/* 들어온 뒤 덮개(motion-smooth AC-17401.3): 로그인 판(data-expand)이 다 펼친 끝 모습과 같은 바탕. 평소에는 안 보이고, 막 들어온 화면에서만 잠깐 덮는다 */
+[data-arrival] {
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, var(--accent-soft), var(--surface) 72%);
+}
+
 /* 들어가기: 가운데로 모이는 빛줄기 */
 [data-ray] {
   position: absolute;
@@ -1643,9 +1650,10 @@ body {
     animation: ui-dissolve 400ms ease-in both;
   }
 
-  /* 들어가기 가림막(11 · 14 · 29 · 31): 14~70%만 보이고, 빛줄기가 모이고, 판이 커지고, 로고 표시가 날아온다(--dx · --dy · --vx · --vy · --sx · --sy) */
+  /* 들어가기 가림막(11 · 14 · 29 · 31): 14%에 다 덮고 화면이 바뀔 때까지 그대로 덮는다(motion-smooth AC-17401.1 — 새 화면의 [data-arrival]이 이어 덮다가 걷힌다).
+     빛줄기가 모이고, 판이 커지고, 로고 표시가 날아온다(--dx · --dy · --vx · --vy · --sx · --sy) */
   [data-veil][data-on] {
-    animation: ui-cross 680ms ease-in-out;
+    animation: ui-cross 680ms ease-in-out forwards;
   }
 
   [data-veil][data-on] [data-ray] {
@@ -1850,6 +1858,16 @@ body {
     transition: none;
   }
 
+  /* 들어온 뒤 덮개(motion-smooth AC-17401.3): 막 들어온 화면(<html data-arriving>, 뿌리 레이아웃 <head> 글이 그리기 전에 단다)이면 처음 그림부터 덮고,
+     앱 틀이 표시를 떼면 240ms에 걷힌다. 이 블록 안에만 있어 움직임 줄이기면 덮지 않는다 */
+  [data-arriving] [data-arrival] {
+    opacity: 1;
+  }
+
+  [data-arrival] {
+    transition: opacity 240ms ease-out;
+  }
+
   /* 밝은 울타리 · 인쇄(ui-mockb '지키는 것': 종이 · 보고서는 그대로): 종이(data-paper) 안과 인쇄에는 움직임이 없다 — 종이 안 그래프가 덜 그려진 채 찍히지 않게.
      모든 키프레임은 쉬는 모양이 다 그린 모양이라(backwards 채움 · 끝 값 없는 키프레임, 끝 모양을 남기는 것은 나가는 장면뿐) animation: none이 곧 끝 모양이다.
      표시 규칙의 선택자 무게와 상관없이 이기게 !important(모션 줄이기 전역 끄기와 같은 값). 움직임으로만 있는 고리 둘(끝 점 · 출처 점)은 그리지 않는다 */
@@ -1969,20 +1987,20 @@ body {
     }
   }
 
+  /* 커짐(scale)은 뺐다: 새로 켠 브라우저에서 누른 직후 그리기가 멈추는 큰 몫이었다(motion-smooth AC-17402.1, notes/measure.md) */
   @keyframes ui-lift {
     to {
       opacity: 0;
-      transform: translateY(-12px) scale(1.05);
+      transform: translateY(-12px);
     }
   }
 
   @keyframes ui-cross {
-    0%,
-    100% {
+    0% {
       opacity: 0;
     }
     14%,
-    70% {
+    100% {
       opacity: 1;
     }
   }
@@ -2137,11 +2155,11 @@ body {
     }
   }
 
+  /* 흐림(blur)은 뺐다: 새로 켠 브라우저에서 누른 직후 그리기가 멈추는 큰 몫이었다(motion-smooth AC-17402.1, notes/measure.md) */
   @keyframes ui-dissolve {
     to {
       opacity: 0;
       transform: scale(1.16);
-      filter: blur(4px);
     }
   }
 

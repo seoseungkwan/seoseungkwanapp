@@ -580,6 +580,23 @@ describe('AC-17202.9 첫 진입', () => {
     hasAll(root, 'group/app app-ui flex min-h-dvh flex-col bg-canvas text-ink')
   })
 
+  it('AC-17401.4: 앱 틀을 처음 그리면 <html>의 막 들어옴 덮개 표시(data-arriving)를 뗀다 — 막 들어옴 표시가 있을 때', () => {
+    document.documentElement.setAttribute('data-arriving', '')
+    sessionStorage.setItem('nmedi-enter', '1')
+    const { container } = shell()
+    expect(document.documentElement.hasAttribute('data-arriving')).toBe(false)
+    // 지금 있는 첫 진입은 그대로다(AC-17202.9)
+    expect((container.firstElementChild as HTMLElement).hasAttribute('data-enter')).toBe(true)
+    expect(sessionStorage.getItem('nmedi-enter')).toBeNull()
+  })
+
+  it('AC-17401.4: 막 들어옴 표시가 없어도 data-arriving을 뗀다(덮개가 남지 않게)', () => {
+    document.documentElement.setAttribute('data-arriving', '')
+    const { container } = shell()
+    expect(document.documentElement.hasAttribute('data-arriving')).toBe(false)
+    expect((container.firstElementChild as HTMLElement).hasAttribute('data-enter')).toBe(false)
+  })
+
   it('AC-17202.9: 표시가 없으면 data-enter가 없다(새로 고침 · 다른 화면에서 옴)', () => {
     const { container } = shell()
     expect((container.firstElementChild as HTMLElement).hasAttribute('data-enter')).toBe(false)

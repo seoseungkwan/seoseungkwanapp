@@ -18,7 +18,7 @@
 ### REQ-17401: 로그인에서 앱으로 끊김 없이 이어 그린다
 - AC-17401.1: Given 움직임을 켠 기기, When 로그인 들어가기 가림막이 켜지면(`[data-veil][data-on]`), Then 가림막은 시작 14%(95ms)에 다 덮은 뒤 걷히지 않고 그대로 덮는다(`ui-cross` 680ms, 끝 단계도 opacity 1, `forwards`). 판 펼침 · 빛줄기 · 표시 움직임과 470ms 뒤 이동은 지금과 같다
 - AC-17401.2: Given 뿌리 레이아웃(`src/app/layout.tsx`), When 화면 HTML을 그리면, Then `<head>` 안 짧은 글(script) 하나가 sessionStorage `nmedi-enter`가 `1`이고 주소가 `/login` · `/pending` · `/signup`(과 그 아래)이 아니면 `<html>`에 `data-arriving`을 달고 2초 뒤 스스로 뗀다. 표시는 지우지 않고(앱 틀이 지운다), 저장소를 못 쓰면 아무것도 하지 않는다. `<body>` 맨 앞에 들어온 뒤 덮개(`data-arrival`, `aria-hidden`)가 하나 있다
-- AC-17401.3: Given `globals.css`, When 읽으면, Then `[data-arrival]`은 layer 밖 맨 위 규칙 하나로 평소 opacity 0 · pointer-events none이고 바탕은 로그인 판(`[data-expand]`)과 같은 `radial-gradient(ellipse at center, var(--accent-soft), var(--surface) 72%)`이다. 움직임을 켠 기기 블록 안에서만 `:root[data-arriving] [data-arrival]`이 opacity 1이고 `[data-arrival]`이 `opacity 240ms ease-out` 전환을 가진다 — 움직임 줄이기면 덮개가 보이지 않는다
+- AC-17401.3: Given `globals.css`, When 읽으면, Then `[data-arrival]`은 layer 밖 맨 위 규칙 하나로 평소 opacity 0 · pointer-events none이고 바탕은 로그인 판(`[data-expand]`)과 같은 `radial-gradient(ellipse at center, var(--accent-soft), var(--surface) 72%)`이다. 움직임을 켠 기기 블록 안에서만 `[data-arriving] [data-arrival]`이 opacity 1이고 `[data-arrival]`이 `opacity 240ms ease-out` 전환을 가진다 — 움직임 줄이기면 덮개가 보이지 않는다
 - AC-17401.4: Given 앱 틀(`ShellRoot`), When 처음 그리면(그리기 전), Then `<html>`의 `data-arriving`을 뗀다(덮개가 240ms에 걷힌다). 막 들어옴 표시가 있든 없든 뗀다. 지금 있는 첫 진입(AC-17202.9 — data-enter를 한 번 달고 표시를 지움, 1.5초 뒤 뗌)은 그대로다
 
 ### REQ-17402: 들어가기 단추를 누른 직후 멈추지 않게 한다

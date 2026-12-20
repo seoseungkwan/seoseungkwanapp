@@ -27,9 +27,11 @@ function takeEnterMark(): boolean {
 export function ShellRoot({ className, children }: { className: string; children: ReactNode }) {
   const [enter, setEnter] = useState(false)
 
-  // 그리기 전에 읽는다: 머리 띠 · 탭이 제자리에 한 번 보였다가 움직이지 않게
+  // 그리기 전에 읽는다: 머리 띠 · 탭이 제자리에 한 번 보였다가 움직이지 않게.
+  // 뿌리 레이아웃의 막 들어옴 덮개(<html data-arriving>, motion-smooth AC-17401.4)도 이때 뗀다 → 머리 · 탭이 들어오는 동안 240ms에 걷힌다(표시가 없어도 뗀다)
   useLayoutEffect(() => {
     if (takeEnterMark()) setEnter(true)
+    document.documentElement.removeAttribute('data-arriving')
   }, [])
 
   useEffect(() => {

@@ -1269,6 +1269,7 @@ const MOCKB_RULES = [
   '[data-veil]',
   '[data-veil] [data-mark]',
   '[data-expand]',
+  '[data-arrival]',
   '[data-ray]',
   '[data-word-light]::after',
   '[data-line-grad]',
@@ -1280,14 +1281,15 @@ const MOCKB_RULES = [
   '[data-tip]',
 ]
 // 그 가운데 그라데이션을 가진 것 · 흐림을 가진 것 · 빛 그림자(drop-shadow)를 가진 것 · box-shadow를 가진 것
-const MOCKB_GRADIENTS = ['[data-progress]', '[data-progress][data-loading]::after', '[data-sheen]::after', '[data-track]:hover::before', '[data-track]:hover::after', '[data-featured]', '[data-roam]', '[data-expand]', '[data-ray]', '[data-word-light]::after', '[data-glint]::after', '[data-done]::before', '[data-ring]']
+const MOCKB_GRADIENTS = ['[data-progress]', '[data-progress][data-loading]::after', '[data-sheen]::after', '[data-track]:hover::before', '[data-track]:hover::after', '[data-featured]', '[data-roam]', '[data-expand]', '[data-arrival]', '[data-ray]', '[data-word-light]::after', '[data-glint]::after', '[data-done]::before', '[data-ring]']
 const MOCKB_BLURS = ['[data-scrim]']
 const MOCKB_DROP_SHADOWS = ['[data-progress][data-loading]::after', '[data-veil] [data-mark]', '[data-word-light]::after', '[data-line-grad]']
 const MOCKB_BOX_SHADOWS = ['[data-progress]', '[data-expand]', '[data-toast]', '[data-tip]']
 // 움직임을 켠 기기 블록 안 키프레임 가운데 흐림 · 빛 그림자 · box-shadow를 움직이는 단계: [키프레임, 단계]
 const NO_PREF = '@media (prefers-reduced-motion: no-preference)'
 const frame = ([name, step]: [string, string]): [string[], string] => [[NO_PREF, `@keyframes ${name}`], step]
-const MOCKB_BLUR_FRAMES: Array<[string, string]> = [['ui-dissolve', 'to']]
+// ui-dissolve 끝 단계의 흐림은 뺐다(motion-smooth AC-17402.1) — 키프레임 안 흐림은 없다
+const MOCKB_BLUR_FRAMES: Array<[string, string]> = []
 const MOCKB_DROP_FRAMES: Array<[string, string]> = [['ui-verify', '46%']]
 const MOCKB_BOX_FRAMES: Array<[string, string]> = [['ui-expand', 'to'], ['ui-ring-wave', 'from'], ['ui-ring-wave', 'to'], ['ui-halo', '35%']]
 // 토큰 블록 넷(AC-17102.1 · AC-17102.2 · AC-17101.4)
@@ -1303,7 +1305,7 @@ function allRulesOf(css: string, at: string[] = []): Array<[string[], string, st
 const SHADOW_LIKE = /(?:^|,\s*)-?\d+(?:px)?\s+-?\d+(?:px)?\s+-?\d+px/
 
 describe('AC-202.4·AC-17103.1·AC-17103.2: globals.css 장식은 정한 선택자에만 있고 body는 토큰 글꼴', () => {
-  it('AC-17103.1·AC-17201.2: gradient(은 정한 넷([data-loadbar] · [data-qband] · [data-login-glow] · [data-drift])과 시안 B 장식 맨 위 규칙 안에만, backdrop-filter는 [data-app-header]::before · [data-scrim] 안에만, blur(는 그 둘과 ui-dissolve 끝 단계에만 있고, 그 안 색은 var(토큰)뿐이다', () => {
+  it('AC-17103.1·AC-17201.2: gradient(은 정한 넷([data-loadbar] · [data-qband] · [data-login-glow] · [data-drift])과 시안 B 장식 맨 위 규칙 안에만, backdrop-filter는 [data-app-header]::before · [data-scrim] 안에만, blur(는 그 둘에만 있고(ui-dissolve 흐림은 motion-smooth AC-17402.1로 뺌), 그 안 색은 var(토큰)뿐이다', () => {
     const all = allRulesOf(globals())
     const where = (pattern: RegExp) => all.filter(([, , body]) => pattern.test(body))
     const gradients = where(/gradient\(/i)

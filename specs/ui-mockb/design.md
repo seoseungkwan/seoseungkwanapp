@@ -63,7 +63,7 @@
 
 ### 장식 선택자 목록(그라데이션 · 흐림 · 빛 · text-shadow는 여기만)
 ui-glow 여섯(`[data-loadbar]` · `[data-qband]` · `[data-login-glow]` · `[data-drift]` · 탭 밑줄 · 머리 띠 `::before`)에 더해:
-`[data-progress]` · `[data-current]`(탭 글자 빛) · `[data-sheen]` · `[data-track]`(마우스 빛: `radial-gradient(190px at var(--mx) var(--my), …)` 테두리 + 안쪽, `[data-track]:hover`에서 .18s) · `[data-featured]`(숫자 카드 `linear-gradient(130deg, surface 40%, accent-soft)`) · `[data-scrim]`(흐림 4px) · `[data-roam]` · `[data-veil]` · `[data-expand]` · `[data-ray]` · `[data-word-light]` · `[data-line-grad]`(차트 선 그라데이션은 SVG `<linearGradient>`라 CSS 밖 — 차트 안 `defs`는 허용 목록에 이름 적음) · `[data-glint]` · `[data-done]` · `[data-ring]`(conic) · `[data-toast]`(그림자) · `[data-tip]`(그림자)
+`[data-progress]` · `[data-current]`(탭 글자 빛) · `[data-sheen]` · `[data-track]`(마우스 빛: `radial-gradient(190px at var(--mx) var(--my), …)` 테두리 + 안쪽, `[data-track]:hover`에서 .18s) · `[data-featured]`(숫자 카드 `linear-gradient(130deg, surface 40%, accent-soft)`) · `[data-scrim]`(흐림 4px) · `[data-roam]` · `[data-veil]` · `[data-expand]` · `[data-arrival]`(들어온 뒤 덮개, motion-smooth AC-17401.3 — 판과 같은 그라데이션) · `[data-ray]` · `[data-word-light]` · `[data-line-grad]`(차트 선 그라데이션은 SVG `<linearGradient>`라 CSS 밖 — 차트 안 `defs`는 허용 목록에 이름 적음) · `[data-glint]` · `[data-done]` · `[data-ring]`(conic) · `[data-toast]`(그림자) · `[data-tip]`(그림자)
 - 정확한 선택자 글은 TASK-1이 쓰고, 시험(`motionCss.test.ts` · `adrUiGlow.test.ts`)이 이 목록을 핀으로 박는다
 
 ### 인라인 CSS 변수 (화면이 `style`로 줄 수 있는 것)
