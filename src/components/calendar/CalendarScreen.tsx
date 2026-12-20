@@ -160,6 +160,15 @@ const countRow = ({ day, staffId, staffName, kindId, kindName, status, auto, ori
   gMoved,
 })
 
+// 고치는 예약(spec gcal-move-week REQ-17301): 지금 보는 기간 목록의 (다시 읽은) 모습이 먼저, 날짜를 보는 기간 밖으로 바꿔 목록에서 빠졌으면
+// 판을 연 때의 모습. 저장 쓰기의 구글 보낼 것(googlePatch)과 판의 시행자 '없음'(allowNoStaff)이 같은 것을 본다
+type AddLayer = Extract<Layer, { kind: 'add' }>
+function editTarget(layer: AddLayer | null, appts: readonly CalAppt[]): CalAppt | null {
+  if (layer === null || layer.editId === null) return null
+  const id = layer.editId
+  return appts.find((a) => a.id === id) ?? (layer.appt?.id === id ? layer.appt : null)
+}
+
 const fixCell = ({ id, day, start, len, allDay, gTitle, gColor }: GcalFix): FixCell => ({ id, day, start, len, allDay, gTitle, gColor })
 
 export function CalendarScreen({ initialToday }: { initialToday: string }) {
@@ -421,7 +430,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
   function saveAdd(fields: AddFields) {
     if (layer?.kind !== 'add') return
     const { editId, from } = layer
-    const before = editId === null ? null : (appts.find((a) => a.id === editId) ?? null)
+    const before = editTarget(layer, appts)
     const talk = kakao.take() // 판이 닫히기 전에 고른 것을 꺼내 둔다(카톡 칸이 없으면 null)
     void run(async () => {
       const saved =
@@ -551,7 +560,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
   const detail = layer?.kind === 'detail' ? (appts.find((a) => a.id === layer.id) ?? null) : null
   const detailGoogle: DetailGoogle | null =
     g && detail ? { look: g.look, arrival: g.rules.arrival, calendarId: g.calendarId, lastOkAt, waiting: gs.waitingIds.has(detail.id), send: sends } : null
-  const editedAppt = editing?.editId ? (appts.find((a) => a.id === editing.editId) ?? null) : null
+  const editedAppt = editTarget(editing, appts)
   const openFix = () => openLayer({ kind: 'fix' })
 
   const lookup =

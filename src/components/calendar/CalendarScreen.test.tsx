@@ -1338,6 +1338,56 @@ describe('google-link 예약 탭', () => {
     expect(screen.getByRole('button', { name: '고쳐야 할 구글 예약 2개' })).toBeTruthy()
     expect(document.querySelectorAll('[data-block="fix"]')).toHaveLength(1)
   })
+
+  // ── 보는 주 밖으로 옮긴 고치기(spec gcal-move-week REQ-17301): 날짜를 바꾸면 화면이 그 주를 다시 읽어 a1이 목록에서 빠진다 ──
+  /** a1을 [고치기]로 열고 날짜를 day로 바꾼 뒤, 그 주를 다 읽을 때까지 기다린다 */
+  async function moveA1(day: string, from: string, to: string) {
+    fireEvent.click(block(/^10231 김○○ 도수/))
+    fireEvent.click(within(dialog('예약')).getByRole('button', { name: '고치기' }))
+    const panel = dialog('예약 고치기')
+    fireEvent.change(within(panel).getByLabelText('날짜'), { target: { value: day } })
+    await waitFor(() => expect(listAppts).toHaveBeenCalledWith(CLIENT, from, to))
+    await waitFor(() => expect(columns()).toContain(day))
+    await act(async () => {})
+    return panel
+  }
+
+  it("AC-17301.1: 이은 병원에서 [고치기]로 날짜를 다음 주로 옮겨 저장하면 같은 쓰기에 g_wait 'move' · g_moved 참을 싣고 구글에 보낸다", async () => {
+    linkGoogle()
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
+    await open()
+    await screen.findByRole('button', { name: '지금 맞추기' })
+    const panel = await moveA1('2026-11-24', '2026-11-23', '2026-11-29')
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]!.slice(1, 2)).toEqual(['a1'])
+    expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual(expect.objectContaining({ day: '2026-11-24', gWait: 'move', gMoved: true }))
+    await waitFor(() => expect(sendAppt).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1', day: '2026-11-24', gWait: 'move' })))
+  })
+
+  it("AC-17301.2: 시행자 없는 예약을 다음 주로 옮겨도 담당 맨 앞 '없음'이 눌려 있고, 그대로 저장하면 시행자 세 칸이 비어 간다", async () => {
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, staffId: null, staffName: null, staffMark: null } : a))
+    await open()
+    const panel = await moveA1('2026-11-24', '2026-11-23', '2026-11-29')
+    const first = within(within(panel).getByRole('group', { name: '담당' })).getAllByRole('button')[0]!
+    expect(first.textContent).toBe('없음')
+    expect(first.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual(expect.objectContaining({ day: '2026-11-24', staffId: null, staffName: null, staffMark: null }))
+  })
+
+  it("AC-17301.3: 이은 병원에서 같은 주 다른 날로 옮겨 저장하면 지금과 같이 g_wait 'move' · g_moved 참을 싣고 구글에 보낸다", async () => {
+    linkGoogle()
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
+    await open()
+    await screen.findByRole('button', { name: '지금 맞추기' })
+    const panel = await moveA1('2026-11-19', '2026-11-16', '2026-11-22')
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual(expect.objectContaining({ day: '2026-11-19', gWait: 'move', gMoved: true }))
+    await waitFor(() => expect(sendAppt).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1', day: '2026-11-19', gWait: 'move' })))
+  })
 })
 
 // ── 예약 더하기 · 고치기 판 '카톡 안내'(spec kakao-alimtalk REQ-11316, 시안 ?s=add|addnew, TASK-13) ──────────
