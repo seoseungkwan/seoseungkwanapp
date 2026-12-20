@@ -67,7 +67,7 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['consulting/work/BriefView', 'div', wraps('Panel')],
   ['consulting/meeting/Slide', 'section', attr('data-board-card')],
   ['consulting/meeting/slides', 'section', attr('aria-label', '표지')],
-  ['worklog/WorklogScreen', 'div', wraps('CashFloatBox')],
+  ['worklog/WorklogScreen', 'div', (node) => attribute(node, 'ref')?.getText().includes('sheetArea') === true],
   ['erp/list/ErpTable', 'table'],
   ['kakao/TalkBubble', 'div', (node) => attribute(node, 'className')?.getText().includes('bg-talk-bg') === true],
   ['gcalSettings/colors/ColorPalette', 'span', attr('data-chip')],
@@ -75,7 +75,7 @@ const roots: [path: string, tag: string, match?: Match][] = [
 ]
 
 const parts = [
-  'worklog/CashFloatBox', 'forms/guidePictures', 'forms/GuidePoster',
+  'forms/guidePictures', 'forms/GuidePoster',
 ].map(component)
 
 // 목록이 아직 없어도 독립적인 JSX 검사와 그리기 시험은 모두 실행한다.
@@ -264,14 +264,6 @@ function paper(container: HTMLElement, ...inside: Element[]) {
   return root
 }
 
-// 업무일지 묶음만 안쪽 여백이 없다: 양식 종이가 스스로 24px 흰 여백을 두고 737px 폭 · 인쇄 폭을 그대로 쓴다(design.md §2, TASK-15)
-function sheetBundle(container: HTMLElement, ...inside: Element[]) {
-  const root = paper(container, ...inside)
-  expect([...root.classList]).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-3', 'rounded-card']))
-  expect([...root.classList].filter((name) => /^(?:p|px|py|pl|pr|pt|pb)-/.test(name))).toEqual([])
-  expect(root.classList.contains('contents')).toBe(false)
-}
-
 function outside(...elements: Element[]) {
   for (const element of elements) expect(element.closest('[data-paper]')).toBeNull()
 }
@@ -280,14 +272,21 @@ function cards() {
   return [/^수납 /, /^지출 \d/, /^내원 /, /^예약 · Block 전환/].map((name) => screen.getByRole('region', { name }))
 }
 
-it('AC-17102.5 업무일지 양식·비트 칸 설명·시재만 묶고 날짜와 비트 안내는 밖에 둔다', async () => {
+// 양식 칸만 흰 종이: 사용자가 미리 보기를 보고 "업무일지 양식밑에 시재도"(2026-12-20) — 설명 줄 · 시재는 어두운 앱 모양
+it('AC-17102.5 AC-17102.9 업무일지 양식 칸만 울타리이고 날짜 · 비트 안내 · 비트 칸 설명 · 시재는 밖이다', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   const { container } = render(<WorklogScreen initialToday={today} />)
   const legend = await screen.findByText('표시한 칸은 비트에서 불러온 숫자예요')
-  outside(screen.getByLabelText('날짜 고르기'), screen.getByText('비트 PC가 연결되지 않아 직접 적어요'))
-  sheetBundle(
-    container,
-    screen.getByRole('table', { name: '업무일지' }),
+  const marked = container.querySelectorAll('[data-paper]')
+  expect(marked, 'data-paper 뿌리').toHaveLength(1)
+  const root = marked[0]
+  const sheet = screen.getByRole('table', { name: '업무일지' })
+  expect(root.contains(sheet)).toBe(true)
+  expect([...root.classList]).toContain('rounded-card')
+  expect([...root.classList].filter((name) => /^(?:p|px|py|pl|pr|pt|pb)-/.test(name))).toEqual([])
+  outside(
+    screen.getByLabelText('날짜 고르기'),
+    screen.getByText('비트 PC가 연결되지 않아 직접 적어요'),
     legend,
     screen.getByRole('region', { name: '현금 시재' }),
     screen.getByLabelText('5만원권 장수'),

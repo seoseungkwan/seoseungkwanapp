@@ -259,38 +259,36 @@ export function WorklogScreen({ initialToday }: { initialToday: string }) {
         memoFont={viewOnly ? null : { pt: memoFontPt, disabled: readOnly, overflow: memoOverflow, onStep: onMemoFont }}
       />
       <BitNotice status={bit.status} lastReadAt={bitHere ? bit.lastReadAt : null} onReload={bit.reload} />
-      <div data-paper="" className="flex flex-col gap-3 rounded-card">
-        <div ref={sheetArea} onBlur={onSheetBlur}>
-          <WorklogSheet
-            ymd={ymd}
-            day={day}
-            readOnly={readOnly}
-            blockedCells={blockedCellKeys(day)}
-            bitFields={bitFields}
-            memoFontPt={memoFontPt}
-            onMemoOverflow={setMemoOverflow}
-            onCell={onCell}
-            onFocusCell={(key) => {
-              focusCell.current = key
-            }}
-          />
-        </div>
-        <BitSheetNotes day={day} bitFields={bitFields ?? []} differs={differs} onTake={onTakeBit} />
-        {/* 날짜마다 새로 그린다: 저장하지 않은 [이 날만 고치기] 칸이 다른 날로 넘어가지 않게(AC-1605.8) */}
-        <CashFloatBox
-          key={ymd}
-          mode={viewOnly ? 'view' : readOnly ? 'locked' : 'edit'}
+      <div data-paper="" className="rounded-card" ref={sheetArea} onBlur={onSheetBlur}>
+        <WorklogSheet
+          ymd={ymd}
           day={day}
-          cash={cash}
-          floatWon={cash.floatWon ?? setting.won}
-          floatSetting={setting.status}
-          guess={guess}
-          saveText={statusText(toolbar, snapshot.savedAt)}
-          onCash={onCash}
-          onTakeBitCash={() => onTakeBit('cashIn')}
-          onReloadFloat={setting.reload}
+          readOnly={readOnly}
+          blockedCells={blockedCellKeys(day)}
+          bitFields={bitFields}
+          memoFontPt={memoFontPt}
+          onMemoOverflow={setMemoOverflow}
+          onCell={onCell}
+          onFocusCell={(key) => {
+            focusCell.current = key
+          }}
         />
       </div>
+      <BitSheetNotes day={day} bitFields={bitFields ?? []} differs={differs} onTake={onTakeBit} />
+      {/* 날짜마다 새로 그린다: 저장하지 않은 [이 날만 고치기] 칸이 다른 날로 넘어가지 않게(AC-1605.8) */}
+      <CashFloatBox
+        key={ymd}
+        mode={viewOnly ? 'view' : readOnly ? 'locked' : 'edit'}
+        day={day}
+        cash={cash}
+        floatWon={cash.floatWon ?? setting.won}
+        floatSetting={setting.status}
+        guess={guess}
+        saveText={statusText(toolbar, snapshot.savedAt)}
+        onCash={onCash}
+        onTakeBitCash={() => onTakeBit('cashIn')}
+        onReloadFloat={setting.reload}
+      />
     </div>
   )
 }

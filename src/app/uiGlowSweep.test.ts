@@ -137,6 +137,16 @@ describe('AC-17102.8: 수납일지 장부는 울타리 밖 어두운 앱 모양'
   })
 })
 
+// 사용자가 미리 보기를 보고 "업무일지 양식밑에 시재도"(2026-12-20) — 양식 칸만 흰 종이, 설명 줄 · 시재는 어두운 앱 모양
+describe('AC-17102.9: 업무일지는 양식 칸만 울타리', () => {
+  it('AC-17102.9: 울타리 표시는 양식 칸(sheetArea) 하나에만 있고 시재 칸은 PAPER_PARTS가 아니다', () => {
+    const source = read('src/components/worklog/WorklogScreen.tsx')
+    expect(source.match(/data-paper=""/g)).toHaveLength(1)
+    expect(source).toContain('<div data-paper="" className="rounded-card" ref={sheetArea} onBlur={onSheetBlur}>')
+    expect(PAPER_PARTS).not.toContain('src/components/worklog/CashFloatBox.tsx')
+  })
+})
+
 // 예전 판(771b2597)과 1440 사진을 견줘 찾은 두 곳(사용자 지시: 전에 있던 것은 다 있어야 한다)
 describe('AC-17102.5 · AC-17119.1: 예전 판 대조에서 찾은 모양 두 곳', () => {
   it('AC-17102.5: 업무일지 종이 칸은 장부 폭(바깥 max-w-184.25) 그대로 — 울타리 감싸개에 좌우 안쪽 여백이 없어 오른쪽이 잘리지 않는다', () => {

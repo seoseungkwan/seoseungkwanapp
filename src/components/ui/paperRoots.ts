@@ -20,7 +20,7 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/consulting/work/BriefView.tsx', root: 'Sheet div (Panel)' },
   { file: 'src/components/consulting/meeting/Slide.tsx', root: 'Slide section[data-board-card]' },
   { file: 'src/components/consulting/meeting/slides.tsx', root: 'section[aria-label="표지"]' },
-  { file: 'src/components/worklog/WorklogScreen.tsx', root: 'WorklogScreen div (sheetArea, BitSheetNotes, CashFloatBox)' },
+  { file: 'src/components/worklog/WorklogScreen.tsx', root: 'WorklogScreen div[ref={sheetArea}] (양식 칸만 — 설명 줄 · 시재는 밖, AC-17102.9)' },
   { file: 'src/components/erp/list/ErpTable.tsx', root: 'ErpTable table' },
   { file: 'src/components/kakao/TalkBubble.tsx', root: 'TalkBubble div (말풍선 바탕 칸)' },
   { file: 'src/components/shell/HospitalBrand.tsx', root: 'HospitalBrand span (로고 판, ui-glow AC-17107.6)' },
@@ -31,7 +31,6 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
 // 항상 울타리 안에서만 쓰는 부품. WorklogSheet는 밖에서도 쓴다. 수납일지 부품은 울타리 밖 어두운 앱 모양이다(사용자 2026-12-20, AC-17102.8).
 // GuidePoster는 승인 시안과 SVG 속성까지 같아야 해서(옛 AC-4504.1) 표시를 달지 않고, GuideWorkspace · PreviewPanel 울타리 안에서만 그려진다.
 export const PAPER_PARTS: readonly string[] = [
-  'src/components/worklog/CashFloatBox.tsx',
   'src/components/forms/guidePictures.tsx',
   'src/components/forms/GuidePoster.tsx',
 ]
