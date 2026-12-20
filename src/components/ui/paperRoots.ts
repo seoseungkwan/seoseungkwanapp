@@ -15,7 +15,6 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/stats/report/InjWeekSection.tsx', root: 'InjWeekSection div[ref={papersBox}]' },
   { file: 'src/components/stats/report/MonthlyReport.tsx', root: 'MonthlyReport article[data-print-report]' },
   { file: 'src/components/stats/sections/ReportSection.tsx', root: 'ReportText div[id={boxId}]' },
-  { file: 'src/components/stats/board/report/Preview.tsx', root: 'section[aria-label="보고 미리 보기"]' },
   { file: 'src/components/consulting/report/ReportPaper.tsx', root: 'ReportPaper div[data-board-preview]' },
   { file: 'src/components/consulting/work/BriefView.tsx', root: 'Sheet div (Panel)' },
   { file: 'src/components/consulting/meeting/Slide.tsx', root: 'Slide section[data-board-card]' },

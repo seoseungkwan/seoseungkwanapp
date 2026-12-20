@@ -62,7 +62,6 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['stats/report/InjWeekSection', 'div', attr('ref', 'papersBox')],
   ['stats/report/MonthlyReport', 'article', attr('data-print-report')],
   ['stats/sections/ReportSection', 'div', attr('className', 'TEXT_BOX')],
-  ['stats/board/report/Preview', 'section', attr('data-board-preview')],
   ['consulting/report/ReportPaper', 'div', attr('data-board-preview')],
   ['consulting/work/BriefView', 'div', wraps('Panel')],
   ['consulting/meeting/Slide', 'section', attr('data-board-card')],
@@ -182,9 +181,8 @@ describe('밝은 울타리 목록과 소스', () => {
     }
   })
 
-  it('AC-17102.7 JSX 표시는 목록 안에만, 마크업 글의 표시는 통계 보드 받은 파일에만 쓴다', async () => {
-    // 받은 파일에 실제로 표시를 다는 시점은 TASK-5다.
-    expect([...app.markup].filter((file) => file !== 'src/components/stats/board/export/html.ts')).toEqual([])
+  it('AC-17102.7 JSX 표시는 목록 안에만, 마크업 글에는 표시가 없다(받은 파일도 어두운 모양, AC-17102.6)', async () => {
+    expect([...app.markup]).toEqual([])
     const { PAPER_ROOTS } = await paperList()
     const allowed = new Set(PAPER_ROOTS.map(({ file }) => file))
     expect([...app.jsx].filter((file) => !allowed.has(file))).toEqual([])

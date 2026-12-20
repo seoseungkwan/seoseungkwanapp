@@ -33,10 +33,11 @@
 - AC-17102.3: Given `@layer base`, When 읽으면, Then `[data-paper]` 요소는 글자 `var(--ink)` · 바탕 `var(--surface)`를 받고(울타리 안 값), 그 요소의 Tailwind 바탕 · 글자 class가 있으면 그 class가 이긴다
 - AC-17102.4: Given `design.md` '밝은 울타리 목록'의 파일들, When TypeScript AST로 읽으면, Then 파일마다 목록에 적힌 뿌리 JSX 요소가 `data-paper` 속성을 가지고, 목록은 `src/components/ui/paperRoots.ts`의 `PAPER_ROOTS`(파일 × 뿌리 이름)에 적혀 있다
 - AC-17102.5: Given 밝은 울타리 부품(업무일지 양식 · ERP 마감일지 표 · 월간 보고서 종이 · 컨설팅 발표 장 · 카톡 말풍선), When 지어낸 값으로 그리면, Then 그 묶음의 뿌리 요소가 `data-paper` 속성을 가지고 묶음 안 표 · 칸이 모두 그 아래에 있다
-- AC-17102.6: Given 통계 보드 받은 파일(`buildHtml`), When 만들면, Then `<html>`에 `data-paper`가 붙어 받은 파일은 지금처럼 밝은 모양으로 열린다
-- AC-17102.7: Given 앱 소스 전체(시험 파일 `*.test.*` 빼고), When AST로 읽으면, Then JSX `data-paper` 속성이 있는 파일은 모두 `PAPER_ROOTS`에 있고, `<`가 든 마크업 글(문자열 · 템플릿 글) 안에 `data-paper`를 쓰는 곳은 받은 파일 `stats/board/export/html.ts` 하나뿐이다(시험에 이름을 적은 예외). 속성 이름만 든 글(`'data-paper'`, 예: `darkRules.ts`)은 이 검사의 대상이 아니다
+- AC-17102.6: Given 통계 보드 받은 파일(`buildHtml`), When 만들면, Then `<html>`에 `data-paper`가 없어 받은 파일도 앱처럼 어두운 모양으로 열린다(사용자 2026-12-20 "받은파일도 테마 맞추고") — 받은 CSS는 그대로 담고, 받은 파일을 인쇄하면 인쇄 블록의 밝은 값이라 흰 종이다
+- AC-17102.7: Given 앱 소스 전체(시험 파일 `*.test.*` 빼고), When AST로 읽으면, Then JSX `data-paper` 속성이 있는 파일은 모두 `PAPER_ROOTS`에 있고, `<`가 든 마크업 글(문자열 · 템플릿 글) 안에는 `data-paper`를 쓰는 곳이 없다(받은 파일도 어두운 모양, AC-17102.6). 속성 이름만 든 글(`'data-paper'`, 예: `darkRules.ts`)은 이 검사의 대상이 아니다
 - AC-17102.8: Given 수납일지 화면의 그날 장부 묶음(합계 카드 · 환자 장부 · 원장님별 · 미수 입금 · 지출)과 다른 PC 수납일지 합계 · 지출(사용자가 2026-12-20 미리 보기를 보고 "이것도 테마 맞춰줄수있나"), When 그리면, Then 밝은 울타리 밖에서 어두운 앱 모양으로 그려진다 — `SunapScreen.tsx` · `RemoteView.tsx`에 `data-paper`가 없고, `PAPER_ROOTS` · `PAPER_PARTS`에 `src/components/sunap/` 파일이 없으며, 장부의 켜짐 단추는 `ds.tone.on`, 장부 위 작은 판 가림막은 `ds.tone.scrimSoft`, 체크 표시 글자색은 밝은 채움 칸 위 `text-surface`다. 칸 · 글 · 단추 · 기능은 그대로다
 - AC-17102.9: Given 업무일지 화면의 양식 아래 비트 칸 설명 줄과 현금 시재 칸(사용자가 2026-12-20 미리 보기를 보고 "업무일지 양식밑에 시재도"), When 그리면, Then 밝은 울타리는 양식 칸(`sheetArea`) 하나에만 있고 비트 칸 설명 줄 · 현금 시재 칸은 그 밖 어두운 앱 모양이며, `PAPER_PARTS`에 `src/components/worklog/CashFloatBox.tsx`가 없다. 양식 · 칸 · 글 · 단추 · 기능은 그대로다
+- AC-17102.10: Given 통계 › 보고 탭의 보고 미리 보기(`stats/board/report/Preview.tsx`, 사용자가 2026-12-20 실제 화면을 보고 "보고 테마 맞추고"), When 그리면, Then 밝은 울타리 밖 어두운 앱 모양이고 `PAPER_ROOTS`에 그 파일이 없다. 카드 · 글 · 단추 · 기능은 그대로이고, [PDF로 받기](인쇄)는 인쇄 블록의 밝은 값이라 흰 종이다
 
 ### REQ-17103: 허용하는 장식과 규칙 문서
 - AC-17103.1: Given `globals.css`, When 읽으면, Then `gradient(`은 정한 선택자(`[data-loadbar]` · `[data-qband]` · `[data-login-glow]` · `[data-drift]`) 안에만, `backdrop-filter` · `blur(`는 `[data-app-header]::before` 안에만 있고, 그 안 색은 `var(토큰)`뿐이다. 16진수 · `rgb(` · `color-mix(`는 토큰 블록(`:root` · `[data-paper]` · 인쇄 `:root` · `[data-cal-root]`) 밖에 없다

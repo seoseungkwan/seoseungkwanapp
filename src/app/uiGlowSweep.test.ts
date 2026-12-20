@@ -147,6 +147,23 @@ describe('AC-17102.9: 업무일지는 양식 칸만 울타리', () => {
   })
 })
 
+// 사용자가 실제 화면을 보고 "보고 테마 맞추고" · "받은파일도 테마 맞추고"(2026-12-20) — 보고 미리 보기와 받은 HTML 파일도 어두운 앱 모양
+describe('AC-17102.10 · AC-17102.6: 보고 미리 보기 · 받은 파일은 울타리 밖', () => {
+  it('AC-17102.10: 보고 미리 보기는 PAPER_ROOTS에 없고 data-paper가 없다(인쇄 표시 data-board-preview는 그대로)', () => {
+    const file = 'src/components/stats/board/report/Preview.tsx'
+    expect(PAPER_ROOTS.map((entry) => entry.file)).not.toContain(file)
+    const source = read(file)
+    expect(source).not.toContain('data-paper')
+    expect(source).toContain('aria-label="보고 미리 보기" data-board-preview=""')
+  })
+
+  it('AC-17102.6: 받은 파일의 <html>에 data-paper가 없다', () => {
+    const source = read('src/components/stats/board/export/html.ts')
+    expect(source).toContain('`<html lang="ko"${cls}>`')
+    expect(source).not.toContain(' data-paper>')
+  })
+})
+
 // 예전 판(771b2597)과 1440 사진을 견줘 찾은 두 곳(사용자 지시: 전에 있던 것은 다 있어야 한다)
 describe('AC-17102.5 · AC-17119.1: 예전 판 대조에서 찾은 모양 두 곳', () => {
   it('AC-17102.5: 업무일지 종이 칸은 장부 폭(바깥 max-w-184.25) 그대로 — 울타리 감싸개에 좌우 안쪽 여백이 없어 오른쪽이 잘리지 않는다', () => {

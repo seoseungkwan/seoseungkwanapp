@@ -185,7 +185,7 @@
 - Step: Phase 4
 - 맡음: 클로드
 - REQ: REQ-17102, REQ-17118, REQ-17119
-- AC: AC-17102.8, AC-17102.9, AC-17118.2, AC-17118.3, AC-17118.4, AC-17119.1, AC-17119.2, AC-17119.3
+- AC: AC-17102.8, AC-17102.9, AC-17102.10, AC-17118.2, AC-17118.3, AC-17118.4, AC-17119.1, AC-17119.2, AC-17119.3
 - Files: src/app/uiGlowSweep.test.ts, src/test/shots/*.tsx, e2e/uiGlowShots.spec.ts, src/components/**, src/app/**
 - Tests: src/app/uiGlowSweep.test.ts, src/guardrails.test.ts
 - TDD: required

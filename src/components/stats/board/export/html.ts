@@ -5,7 +5,7 @@ import type { BoardData } from '../collect'
 // <!doctype html> 한 장에 <style> · <div id="board-root"> · <script type="application/json" id="board-data"> · <script>보기 꾸러미를 넣는다.
 // 자료 글은 '<'를 모두 <로 바꿔(JSON.parse로는 같은 값) script를 벗어나지 못한다. 꾸러미 · CSS 안 '</script' · '</style' · '<!--'도 벗어나지 못하게 바꾼다.
 // 폰 전용 모양을 만들지 않는다(viewport meta 없음 — 폰에서도 PC 화면 그대로). 담는 것은 기간마다 합계(BoardData)뿐이다(AC-10024.1)
-// 앱은 어두운 화면이지만 받은 파일은 지금처럼 밝게 연다: <html data-paper>라 앱 CSS의 [data-paper] 블록(밝은 토큰 값)이 문서 전체에 걸린다(ui-glow AC-17102.6).
+// 받은 파일도 앱처럼 어두운 모양으로 연다: 앱 CSS의 :root(어두운 값)가 그대로 걸리고, 인쇄하면 인쇄 블록의 밝은 값이라 흰 종이다(ui-glow AC-17102.6, 사용자 2026-12-20 "받은파일도 테마 맞추고").
 // 앱 CSS의 선 긋기(data-draw, ui-draw)도 함께 담기지만, 카드가 보일 때 .gl 전환(anim.ts)이 같은 값을 이기므로 받은 파일 선은 지금처럼 긋는다(크롬에서 되감김 없음 확인)
 
 export const MAX_BYTES = 5 * 1024 * 1024
@@ -85,7 +85,7 @@ export function buildHtml({ title, css, script, payload, rootClass = '' }: HtmlP
   const cls = rootClass.trim() === '' ? '' : ` class="${escapeHtml(rootClass.trim())}"`
   return [
     '<!doctype html>',
-    `<html lang="ko"${cls} data-paper>`,
+    `<html lang="ko"${cls}>`,
     '<head>',
     '<meta charset="utf-8">',
     `<title>${escapeHtml(title)}</title>`,

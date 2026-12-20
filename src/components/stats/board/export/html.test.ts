@@ -48,20 +48,20 @@ describe('AC-10022.1: 파일 한 장', () => {
     expect(doc.title).toBe(`${evil} 보고`)
   })
 
-  // ui-glow AC-17102.6: 앱은 어두운 화면이지만 받은 파일은 지금처럼 밝게 연다 — 앱 CSS의 [data-paper] 블록(밝은 토큰 값)이 <html>부터 걸린다
-  it('AC-17102.6: buildHtml은 <html>에 data-paper를 붙인다 — lang ko · 화면 class는 그대로다', () => {
+  // ui-glow AC-17102.6: 받은 파일도 앱처럼 어두운 모양(사용자 2026-12-20 "받은파일도 테마 맞추고") — <html>에 울타리 표시가 없어 앱 CSS의 :root 값이 걸린다
+  it('AC-17102.6: buildHtml의 <html>에는 data-paper가 없다 — lang ko · 화면 class는 그대로다', () => {
     const doc = parse(buildHtml({ title: 't', css: '', script: '', payload: payload(), rootClass: 'font-x' }))
-    expect(doc.documentElement.getAttribute('data-paper')).toBe('')
+    expect(doc.documentElement.hasAttribute('data-paper')).toBe(false)
     expect(doc.documentElement.getAttribute('lang')).toBe('ko')
     expect(doc.documentElement.className).toBe('font-x')
     const plain = buildHtml({ title: 't', css: '', script: '', payload: payload() })
-    expect(plain.split('\n')[1]).toBe('<html lang="ko" data-paper>')
+    expect(plain.split('\n')[1]).toBe('<html lang="ko">')
     expect(parse(plain).documentElement.hasAttribute('class')).toBe(false)
-    // 그릴 자리 · 자료는 울타리(html) 안에 있다
-    expect(parse(plain).querySelector('[data-paper] #board-root')).not.toBeNull()
+    expect(parse(plain).querySelector('[data-paper]')).toBeNull()
+    expect(parse(plain).querySelector('#board-root')).not.toBeNull()
   })
 
-  it('AC-17102.6: 받은 CSS는 더하거나 빼지 않고 그대로 담는다(밝은 모양은 <html data-paper>가 준다)', () => {
+  it('AC-17102.6: 받은 CSS는 더하거나 빼지 않고 그대로 담는다(어두운 모양은 앱 CSS의 :root가 준다)', () => {
     const appCss = '[data-paper] { --surface: #FFFFFF; }\nbody.anim [data-anim-card] .gl { stroke-dasharray: 1; }'
     expect(parse(buildHtml({ title: 't', css: appCss, script: '', payload: payload() })).querySelector('style')!.textContent).toBe(appCss)
   })

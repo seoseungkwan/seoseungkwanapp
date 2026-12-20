@@ -102,7 +102,7 @@
 | `src/components/location/report/OnePageReport.tsx` · `location/map/KakaoMap.tsx` | 종이 · 지도 칸 | 입지 첫 장 · 카카오 지도(지도 그림이 밝다) |
 | `src/components/notices/week/WeekScreen.tsx` | 인쇄되는 부분만(쪽 머리 · 작은 탭 · 주 옮기기 줄 밖) | 고시 주간 인쇄 면 |
 | `src/components/staff/pay/PaySlip.tsx` · `SlipPart.tsx` | 명세서 | 급여 명세서 |
-| `src/components/stats/report/InjWeekPaper.tsx` · `InjWeekSection.tsx`(인쇄 면) · `MonthlyReport.tsx` · `stats/sections/ReportSection.tsx` · `stats/board/report/Preview.tsx` | 종이 | 통계 종이 · 보고 카드 · 보드 보고서 미리보기 |
+| `src/components/stats/report/InjWeekPaper.tsx` · `InjWeekSection.tsx`(인쇄 면) · `MonthlyReport.tsx` · `stats/sections/ReportSection.tsx` | 종이 | 통계 종이 · 보고 카드(보드 보고서 미리보기 `stats/board/report/Preview.tsx`는 사용자 요청으로 뺐다 — 어두운 앱 모양, AC-17102.10) |
 | `src/components/consulting/report/ReportPaper.tsx` · `consulting/work/BriefView.tsx`(인쇄 면) | 종이 | 컨설팅 보고서 |
 | `src/components/consulting/meeting/Slide.tsx` | `section[data-board-card]` | 경영 미팅 발표 장 전부(핵심 숫자 · 원장님별 · 치료별 · 왜 · 문제 · 제안 · 정한 일이 모두 이 부품을 씀) |
 | `src/components/consulting/meeting/slides.tsx` | 표지 `section[aria-label="표지"]` | 발표 표지 |
@@ -116,7 +116,7 @@
 - `PAPER_PARTS`(열, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `forms/guidePictures.tsx`(← `GuidePoster`)
 - 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀). 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
 - 수납일지(AC-17102.8): 처음엔 그날 장부 묶음 · 다른 PC 합계 · 지출을 울타리로 감쌌으나, 사용자가 배포 전 미리 보기를 보고 어두운 모양을 골랐다(2026-12-20 "이것도 테마 맞춰줄수있나"). 감싸개를 빼고 이 명세 전 JSX 짜임으로 되돌리며, 수납일지 파일은 `PAPER_ROOTS` · `PAPER_PARTS`에 두지 않는다. 뒤집히는 class 넷만 갈음한다: 환자 장부 고르기 단추의 켜짐(`border-ink bg-ink text-surface` → `ds.tone.on`), 장부 위 작은 판 가림막(`bg-ink/20` → `ds.tone.scrimSoft`), 체크 표시(그림의 `text-surface`를 채움 칸 class로 옮김 — 그림은 `currentColor`). 체크 상자 모서리는 앱 체크 상자(`ds.checkbox`)와 같게 `rounded-none`(울타리 밖에선 `rounded-control`이 7px라 18px 칸이 동그라미처럼 보인다). 환자 줄 화면 폴더(`sunap/rows/**`)는 class만 바꾸고 import · 네트워크 · 저장소 · console은 더하지 않는다. 업무일지 양식은 그대로 울타리다
-- 통계 보드 받은 파일: 목록이 아니라 `stats/board/export/html.ts`의 `buildHtml`이 `<html data-paper>`로 쓴다(TASK-5). 울타리 시험은 `<`가 든 마크업 글 안의 `data-paper`를 찾고, 이 파일을 그 유일한 예외로 이름을 적는다(속성 이름만 든 글은 대상 아님)
+- 통계 보드 받은 파일: 처음엔 `buildHtml`이 `<html data-paper>`로 써서 밝게 열었으나, 사용자가 "받은파일도 테마 맞추고"(2026-12-20)라 표시를 뺐다 — 받은 파일도 앱 CSS의 `:root`(어두운 값)로 열리고, 인쇄하면 인쇄 블록으로 흰 종이다(AC-17102.6). 울타리 시험은 `<`가 든 마크업 글 안의 `data-paper`가 하나도 없음을 본다(속성 이름만 든 글은 대상 아님)
 - 구글 시트 틀(`gsheet/view/SheetView.tsx` iframe) · 구글 캘린더 화면은 바깥 화면이라 손대지 않는다
 
 ### 3. 장식 선택자(`globals.css`, TASK-1, ADR-093 허용 여섯)
