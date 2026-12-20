@@ -23,6 +23,48 @@ const panels = () => [...document.querySelectorAll<HTMLElement>('[role="tabpanel
 const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 const currentSlide = () => [...document.querySelectorAll('section[aria-roledescription="장"]')].findIndex((s) => s.classList.contains('ln-on')) + 1
 
+describe('시안 B 미리보기', () => {
+  const activeSlide = () => {
+    const show = screen.getByRole('region', { name: '숫자로 보는 우리 의원' })
+    const active = show.querySelectorAll('[aria-roledescription="장"]:not([inert])')
+    expect(active).toHaveLength(1)
+    return active[0]
+  }
+
+  it('AC-17203.3 내원 환자 곡선은 굵기 3.3의 그라데이션이고 같은 선 위에 빛, 아래에 면, 끝 점에 고리가 있다', () => {
+    render(<LoginPreview />)
+    const first = activeSlide()
+    const trace = first.querySelector('svg path[data-trace]')
+    const line = first.querySelector('svg path[stroke-width="3.3"]:not([data-trace])')
+    expect.soft(trace, '선 위 빛 data-trace').not.toBeNull()
+    expect.soft(first.querySelector('[data-pulse]'), '끝 점 고리 data-pulse').not.toBeNull()
+    expect.soft(first.querySelector('svg path[data-fill]'), '면 채움 data-fill').not.toBeNull()
+    expect(line, '굵기 3.3의 선').not.toBeNull()
+    expect(line?.getAttribute('d')).toMatch(/[CQST]/i)
+    expect(trace?.getAttribute('d')).toBe(line?.getAttribute('d'))
+    const gradients = [...first.querySelectorAll('svg linearGradient[id]')].map((g) => `url(#${g.id})`)
+    expect(gradients).toContain(line?.getAttribute('stroke'))
+  })
+
+  it('AC-17203.3 6.5초마다 다음 장으로 넘어가며 새 장에 data-slide가 붙는다', () => {
+    render(<LoginPreview />)
+    const first = activeSlide()
+    expect(first.getAttribute('aria-label')).toBe('1 / 6 내원 환자')
+    tick(6499)
+    expect(activeSlide().getAttribute('aria-label'), '6,499ms').toBe('1 / 6 내원 환자')
+    // 첫 프레임에 시계를 시작하고 경계를 지난 다음 프레임에 그리는 경우까지 허용한다.
+    tick(33)
+    expect(activeSlide().getAttribute('aria-label')).toBe('2 / 6 신환과 재진')
+    expect(activeSlide().hasAttribute('data-slide')).toBe(true)
+    expect(first.isConnected && first.hasAttribute('data-slide')).toBe(false)
+    tick(6467) // 시작 후 12,999ms
+    expect(activeSlide().getAttribute('aria-label'), '12,999ms').toBe('2 / 6 신환과 재진')
+    tick(49)
+    expect(activeSlide().getAttribute('aria-label')).toBe('3 / 6 매출')
+    expect(activeSlide().hasAttribute('data-slide')).toBe(true)
+  })
+})
+
 describe('AC-13102.1: 탭 줄과 칸', () => {
   it('AC-13102.1: 상자 맨 위가 탭 줄이고 [의원 통계]가 골라져 있으며, 탭과 칸이 서로 이어진다', () => {
     const { container } = render(<LoginPreview />)

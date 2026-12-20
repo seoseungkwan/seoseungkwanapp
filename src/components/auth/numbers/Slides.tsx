@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useId, type CSSProperties, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import {
   BUSY_DAYS,
@@ -52,12 +52,15 @@ const vars = (values: Record<string, string>) => values as CSSProperties
 
 const grew = (now: number, prev: number) => (now >= prev ? '늘었어요' : '줄었어요')
 
-// 작은 머리 글 + 오른쪽 '예시 데이터' 칩(장마다)
+// 미리보기에서는 탭 줄에 한 번, 단독 슬라이드쇼에서는 장마다 '예시 데이터'를 붙인다.
+const Preview = createContext(false)
+
 function Eyebrow({ children }: { children: string }) {
+  const preview = useContext(Preview)
   return (
     <div className="flex items-center justify-between gap-3">
       <p className="text-caption text-muted">{children}</p>
-      <span className={ds.chip.accent}>{EXAMPLE_LABEL}</span>
+      {!preview && <span className={ds.chip.accent}>{EXAMPLE_LABEL}</span>}
     </div>
   )
 }
@@ -99,7 +102,42 @@ const POINTS = VISITS.map((v, i) => `${two(X(i))},${two(Y(v))}`)
 const LINE = `M${POINTS.join(' L')}`
 const AREA = `${LINE} L${two(X(LAST))},100 L${two(X(0))},100 Z`
 
+// 시안의 curve처럼 각 달 양옆의 제어점을 월 간격의 38%만큼 수평으로 뻗는다.
+const DX = (X(1) - X(0)) * 0.38
+const CURVE = VISITS.map((value, i) => i === 0 ? `M${POINTS[0]}` :
+  `C${two(X(i - 1) + DX)},${two(Y(VISITS[i - 1]!))} ${two(X(i) - DX)},${two(Y(value))} ${POINTS[i]}`).join(' ')
+
+function PreviewLine() {
+  const id = useId()
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      className="absolute inset-0 size-full overflow-visible"
+      style={{ '--draw-at': '520ms' } as CSSProperties}
+    >
+      <defs>
+        <linearGradient id={`${id}-area`} x2="0" y2="1">
+          <stop stopColor="var(--accent)" stopOpacity=".29" />
+          <stop offset=".72" stopColor="var(--chart-5)" stopOpacity=".11" />
+          <stop offset="1" stopColor="var(--chart-3)" stopOpacity=".02" />
+        </linearGradient>
+        <linearGradient id={`${id}-line`}>
+          <stop stopColor="var(--accent-strong)" />
+          <stop offset=".42" stopColor="var(--accent)" />
+          <stop offset="1" stopColor="var(--chart-5)" />
+        </linearGradient>
+      </defs>
+      <path data-fill d={`${CURVE} L${two(X(LAST))},100 L${two(X(0))},100 Z`} fill={`url(#${id}-area)`} />
+      <path data-draw data-line-grad d={CURVE} pathLength="1" fill="none" stroke={`url(#${id}-line)`} strokeWidth="3.3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path data-trace d={CURVE} pathLength="1" fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" vectorEffect="non-scaling-stroke" className="text-ink opacity-0" />
+    </svg>
+  )
+}
+
 function VisitsLine() {
+  const preview = useContext(Preview)
   const at = { left: `${two(X(LAST))}%`, top: `${two(Y(VISITS[LAST]))}%` }
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[40px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]">
@@ -109,12 +147,17 @@ function VisitsLine() {
             <span className="absolute right-full -top-2 mr-2 whitespace-nowrap text-caption text-muted">{fmt(g)}</span>
           </div>
         ))}
-        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="ln-line absolute inset-0 size-full overflow-visible text-accent">
-          <path d={AREA} fill="currentColor" fillOpacity="0.1" />
-          <path d={LINE} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        </svg>
+        {preview ? <PreviewLine /> : (
+          <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="ln-line absolute inset-0 size-full overflow-visible text-accent">
+            <path d={AREA} fill="currentColor" fillOpacity="0.1" />
+            <path d={LINE} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        )}
         <span className="absolute" style={at}>
-          <span className="ln-dot absolute top-0 left-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-float border-2 border-surface bg-accent outline-1 outline-accent" />
+          <span
+            data-pulse={preview ? '' : undefined}
+            className={`${preview ? '' : 'ln-dot'} absolute top-0 left-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-float border-2 border-surface bg-accent outline-1 outline-accent`}
+          />
         </span>
         <span className="absolute" style={at}>
           <span className={`ln-tip absolute right-0 bottom-3 whitespace-nowrap rounded-control px-2 py-1 text-caption font-semibold ${ds.tone.toast}`}>
@@ -135,7 +178,7 @@ function VisitsLine() {
 
 // ── 2·3장: 6달 막대(위에 값 글, 아래 달). 막대 높이는 --h, 차례대로 0.09s씩 늦게
 const NOW = SIX_MONTHS.length - 1
-const barDelay = (i: number) => `${two(i * 0.09)}s`
+const barDelay = (i: number) => `${i * 90}ms`
 
 function Columns({ values, bar }: { values: readonly number[]; bar: (value: number, i: number) => ReactNode }) {
   return (
@@ -208,7 +251,7 @@ function RxDonut() {
               pathLength="100"
               strokeDashoffset={-RX_STARTS[i]!}
               className={`ln-seg ${RX_STROKE[i]}`}
-              style={vars({ '--p': `${RX_SHARES[i]! - 0.6}`, '--d': `${two(0.15 + i * 0.22)}s` })}
+              style={vars({ '--p': `${RX_SHARES[i]! - 0.6}`, '--d': `${150 + i * 220}ms` })}
             />
           ))}
         </svg>
@@ -224,7 +267,7 @@ function RxDonut() {
           <div
             key={r.name}
             className="ln-fade grid grid-cols-[10px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-line py-1.5 text-small"
-            style={vars({ '--d': `${two(0.3 + i * 0.12)}s` })}
+            style={vars({ '--d': `${300 + i * 120}ms` })}
           >
             <span aria-hidden="true" className={`size-2.5 ${RX_FILL[i]}`} />
             <span>{r.name}</span>
@@ -260,7 +303,7 @@ function BusyGrid() {
             <span className="self-center text-caption text-muted">{day}</span>
             {BUSY_HOURS.map((hour, h) => {
               const value = busyAt(d, h)
-              const delay = `${two(h * 0.06 + d * 0.04)}s`
+              const delay = `${h * 60 + d * 40}ms`
               if (value === null) {
                 return (
                   <span key={hour} title="휴진" className="ln-cell relative overflow-clip rounded-control border border-line" style={vars({ '--a': '1', '--d': delay })}>
@@ -307,14 +350,14 @@ function RevisitBars() {
             <span className="relative h-5.5 rounded-control bg-canvas">
               <span
                 className={`ln-fill absolute inset-y-0 left-0 rounded-control ${i === 0 ? 'bg-accent' : 'bg-chart-3'}`}
-                style={vars({ '--w': `${r.rate}%`, '--d': `${two(0.15 + i * 0.12)}s` })}
+                style={vars({ '--w': `${r.rate}%`, '--d': `${150 + i * 120}ms` })}
               />
             </span>
             <span className="text-right font-semibold">{r.rate}%</span>
           </div>
         ))}
         <span className="absolute top-0.5 -bottom-1.5" style={{ left: AVERAGE_AT }}>
-          <span className="ln-fade absolute inset-y-0 left-0 border-l-[1.5px] border-dashed border-ink-2" style={vars({ '--d': '1.3s' })}>
+          <span className="ln-fade absolute inset-y-0 left-0 border-l-[1.5px] border-dashed border-ink-2" style={vars({ '--d': '1300ms' })}>
             <span className="absolute -top-4.5 left-0 -translate-x-1/2 whitespace-nowrap text-caption font-semibold text-ink-2">의원 평균 {REVISIT.now}%</span>
           </span>
         </span>
@@ -408,8 +451,8 @@ function RevenueSlide() {
         <Columns values={REVENUE} bar={RevenueBar} />
         <div className="mt-3 flex flex-col gap-1.5">
           <div className="flex h-2.5 overflow-clip rounded-float bg-line">
-            <span className="ln-fill block bg-accent" style={vars({ '--w': share(REVENUE_SPLIT.covered), '--d': '1.1s' })} />
-            <span className="ln-fill block bg-chart-3" style={vars({ '--w': share(REVENUE_SPLIT.uncovered), '--d': '1.1s' })} />
+            <span className="ln-fill block bg-accent" style={vars({ '--w': share(REVENUE_SPLIT.covered), '--d': '1100ms' })} />
+            <span className="ln-fill block bg-chart-3" style={vars({ '--w': share(REVENUE_SPLIT.uncovered), '--d': '1100ms' })} />
           </div>
           <div className="flex justify-between text-caption text-muted">
             <span>
@@ -471,20 +514,20 @@ function RevisitSlide() {
 
 const BODIES = [VisitsSlide, PatientsSlide, RevenueSlide, RxSlide, BusySlide, RevisitSlide]
 
-export function Slides() {
+export function Slides({ preview = false }: { preview?: boolean }) {
   return (
-    <>
+    <Preview value={preview}>
       {BODIES.map((Body, i) => (
         <section
           key={SLIDE_NAMES[i]}
           aria-roledescription="장"
           aria-label={`${i + 1} / ${N} ${SLIDE_NAMES[i]}`}
           inert={i !== 0}
-          className={`ln-slide absolute inset-0 flex flex-col gap-3 px-4 py-3${i === 0 ? ' ln-on ln-go' : ''}`}
+          className={`${preview ? 'inert:hidden' : 'ln-slide'} absolute inset-0 flex flex-col gap-3 px-4 py-3${i === 0 ? ' ln-on ln-go' : ''}`}
         >
           <Body />
         </section>
       ))}
-    </>
+    </Preview>
   )
 }

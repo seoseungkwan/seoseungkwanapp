@@ -1,8 +1,10 @@
 'use client'
 
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { ds } from '@/components/ui/classes'
 import { DirectorReport } from './numbers/DirectorReport'
 import { NumbersShow } from './numbers/NumbersShow'
+import { EXAMPLE_LABEL, SLIDE_MS } from './numbers/data'
 
 // 로그인 오른쪽 탭 상자 (login-report REQ-13102): [의원 통계](처음) · [원장님 보고 예시]. 탭 모양·키보드는 관리자 화면 안 탭과 같다.
 // 두 칸을 모두 붙여 두고 hidden으로 숨긴다 — 보고서를 보고 돌아와도 슬라이드쇼의 지금 장·남은 시간·[멈추기]가 남는다.
@@ -10,6 +12,7 @@ import { NumbersShow } from './numbers/NumbersShow'
 
 const TABS = ['의원 통계', '원장님 보고 예시'] as const
 const STATS = 0
+const PREVIEW_MS = 6500
 
 const TAB =
   'relative inline-flex h-11 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
@@ -19,7 +22,8 @@ const TAB_ON = `${TAB} font-semibold text-accent after:absolute after:inset-x-3 
 const TAB_LABEL = 'inline-flex flex-col items-center after:invisible after:h-0 after:overflow-clip after:font-semibold after:content-[attr(data-label)]'
 const PANEL = 'h-105 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 
-export function LoginPreview() {
+export function LoginPreview({ layout }: { layout?: 'compact' | 'page' } = {}) {
+  const compact = layout === 'compact'
   const [selected, setSelected] = useState(STATS)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const base = useId()
@@ -37,8 +41,13 @@ export function LoginPreview() {
   }
 
   return (
-    <div data-rise="1" className="min-w-0 rounded-card border border-line bg-surface">
-      <div role="tablist" aria-label="미리보기 고르기" onKeyDown={onKeyDown} className="flex border-b border-line px-4">
+    <div
+      data-rise="1"
+      data-track={compact ? undefined : ''}
+      style={compact ? undefined : { '--rise-delay': '240ms' } as CSSProperties}
+      className={`relative ${ds.panel} ${compact ? '' : 'px-3.5'}`}
+    >
+      <div role="tablist" aria-label="미리보기 고르기" onKeyDown={onKeyDown} className={`flex items-center border-b border-line px-4 ${compact ? '' : 'h-14 [&>button]:h-full [&>button]:text-lead'}`}>
         {TABS.map((name, i) => {
           const on = i === selected
           return (
@@ -63,12 +72,18 @@ export function LoginPreview() {
           )
         })}
       </div>
+      {!compact && <span className={`${ds.chip.accent} absolute top-7 right-[clamp(22px,2.12vw,36px)] -translate-y-1/2`}>{EXAMPLE_LABEL}</span>}
       <div role="tabpanel" id={panelId(STATS)} aria-labelledby={tabId(STATS)} hidden={selected !== STATS} className={PANEL}>
-        <NumbersShow active={selected === STATS} />
+        <NumbersShow
+          active={selected === STATS}
+          preview={!compact}
+          autoMs={compact ? SLIDE_MS : PREVIEW_MS}
+          manualMs={layout === 'page' ? PREVIEW_MS : SLIDE_MS}
+        />
       </div>
       {/* 안에 누를 것이 없는 칸이라 칸 자체가 초점을 받는다(키보드·화면 읽기로 보고서에 들어간다) */}
       <div role="tabpanel" id={panelId(1)} aria-labelledby={tabId(1)} hidden={selected === STATS} tabIndex={0} className={PANEL}>
-        <DirectorReport />
+        <DirectorReport showLabel={compact} />
       </div>
     </div>
   )

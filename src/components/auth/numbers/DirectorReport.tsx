@@ -7,13 +7,13 @@ import { EXAMPLE_LABEL, directorReport } from './data'
 const CELL = 'h-11 border-b border-line text-body tabular-nums'
 const NUMBER = 'pl-3 text-right'
 
-export function DirectorReport() {
+export function DirectorReport({ showLabel = true }: { showLabel?: boolean } = {}) {
   const { title, period, months, summary, rows, point } = directorReport()
   return (
     <article className="flex flex-col px-4 py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-title font-semibold text-ink">{title}</h2>
-        <span className={ds.chip.accent}>{EXAMPLE_LABEL}</span>
+        {showLabel && <span className={ds.chip.accent}>{EXAMPLE_LABEL}</span>}
       </div>
       <p className="mt-1 flex gap-2 text-small text-muted">
         <span>보고 기간</span>

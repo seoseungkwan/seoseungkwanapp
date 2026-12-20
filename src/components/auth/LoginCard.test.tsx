@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import LoginPage from '@/app/login/page'
 import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { isBorderBox, nestedBoxes } from '@/testing/boxes'
@@ -596,6 +597,85 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
     render(<LoginCard failed={false} />)
     await user.click(googleButton())
     expect(steps).toEqual([CLEAR, 'google'])
+  })
+
+  describe('시안 B 로그인에서 들어가는 장면', () => {
+    const veil = '[data-veil][data-on]'
+    const key = 'nmedi-enter'
+    const sceneOn = () => !!document.querySelector(`[data-leaving], ${veil}`)
+    const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+    const oauth = { provider: 'google', options: { redirectTo: 'https://example.test/auth/callback' } }
+
+    async function openPage(preference: 'reduce' | 'no-preference' = 'no-preference') {
+      vi.useFakeTimers()
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: media.replace(/\s/g, '') === `(prefers-reduced-motion:${preference})`,
+      }))
+      render(await LoginPage({ searchParams: Promise.resolve({}) }))
+      expect(sceneOn()).toBe(false)
+      expect(sessionStorage.getItem(key)).toBeNull()
+    }
+
+    afterEach(() => {
+      sessionStorage.removeItem(key)
+      vi.useRealTimers()
+    })
+
+    function expectScene() {
+      const selectors = [
+        '[data-leaving]', '[data-leaving] [data-dissolve]', '[data-leaving] [data-lift]',
+        veil, `${veil} [data-expand]`, `${veil} [data-ray]`, `${veil} [data-mark]`,
+      ]
+      expect.soft(selectors.filter((selector) => !document.querySelector(selector)), '빠진 진입 표시').toEqual([])
+    }
+
+    it.each([DEMO, '체험판 둘러보기'])('AC-17203.4 [%s] 장면을 시작하고 진입 표시를 적은 뒤 470ms에 /dashboard로 한 번 이동한다', async (label) => {
+      await openPage()
+      const assign = vi.spyOn(window.location, 'assign')
+      const write = vi.spyOn(Storage.prototype, 'setItem')
+      const trigger = label === DEMO ? demoButton() : within(screen.getByRole('list', { name: '함께 쓰는 기능' })).getByRole('button', { name: /^체험판 둘러보기/ })
+      fireEvent.click(trigger)
+      expectScene()
+      tick(469)
+      expect.soft(assign, '469ms까지 대기').not.toHaveBeenCalled()
+      tick(1)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      expect(sessionStorage.getItem(key), key).toBe('1')
+      expect(write).toHaveBeenCalledWith(key, '1')
+      expect(write).toHaveBeenCalledBefore(assign)
+      expect(signInWithOAuth).not.toHaveBeenCalled()
+    })
+
+    it('AC-17203.4 구글도 같은 장면과 진입 표시 뒤 체험 쿠키를 지운 상태로 기존 로그인 흐름을 부른다', async () => {
+      await openPage()
+      const write = vi.spyOn(Storage.prototype, 'setItem')
+      fireEvent.click(googleButton())
+      expectScene()
+      tick(470)
+      expect(steps).toEqual([CLEAR, 'google'])
+      expect(signInWithOAuth).toHaveBeenCalledExactlyOnceWith(oauth)
+      expect(googleButton({ name: GOING }).getAttribute('aria-busy')).toBe('true')
+      expect(sessionStorage.getItem(key), key).toBe('1')
+      expect(write).toHaveBeenCalledWith(key, '1')
+      expect(write).toHaveBeenCalledBefore(signInWithOAuth)
+    })
+
+    it.each([DEMO, GOOGLE.name])('AC-17203.5 움직임 줄이기에서 [%s]는 장면이나 저장 표시 없이 즉시 한 번만 시작한다', async (name) => {
+      await openPage('reduce')
+      const write = vi.spyOn(Storage.prototype, 'setItem')
+      fireEvent.click(screen.getByRole('button', { name }))
+      const expected = name === DEMO ? [SET, 'assign /dashboard'] : [CLEAR, 'google']
+      expect(steps).toEqual(expected)
+      if (name === DEMO) expect(signInWithOAuth).not.toHaveBeenCalled()
+      else expect(signInWithOAuth).toHaveBeenCalledExactlyOnceWith(oauth)
+      expect.soft(sceneOn(), '누른 직후의 진입 표시').toBe(false)
+      tick(800)
+      expect(steps).toEqual(expected)
+      expect(write).not.toHaveBeenCalledWith(key, '1')
+      expect(sessionStorage.getItem(key)).toBeNull()
+      expect(sceneOn(), '800ms 뒤의 진입 표시').toBe(false)
+    })
   })
 
   describe('로그인 화면에서 나가기와 뒤로 가기', () => {

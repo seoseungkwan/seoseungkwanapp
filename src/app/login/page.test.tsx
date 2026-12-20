@@ -51,7 +51,8 @@ describe('/login 화면', () => {
   it('AC-003.1·AC-419.1·AC-419.2: 위쪽 띠(로고 링크)와 본문(main) 틀 안에 로그인 폼, 옆 칸(aside "미리보기") 안에 탭 상자와 기능 카드가 있다(login-report가 소개 문장을 뺐다)', async () => {
     await pageWith({})
     const banner = screen.getByRole('banner')
-    expect(banner.textContent).toBe('')
+    // ui-mockb AC-17203.1: 위 줄은 처음 화면 링크 + 한 줄 소개 글(단추 없음)
+    expect(banner.textContent).toBe('통증 의원 관리자를 위한 AI 업무 도구')
     expect(banner.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     // 시안 머리띠에는 메뉴·단추가 없고 로고가 처음 화면 링크 하나다(AC-419.1)
     expect(within(banner).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
@@ -63,8 +64,11 @@ describe('/login 화면', () => {
     expect(within(main).getByRole('region', { name: '로그인' })).toBeTruthy()
     const aside = screen.getByRole('complementary', { name: '미리보기' })
     expect(within(aside).getByRole('tab', { name: '의원 통계' }).getAttribute('aria-selected')).toBe('true')
-    expect(isBefore(within(aside).getByRole('tablist'), within(aside).getByRole('list', { name: '함께 쓰는 기능' }))).toBe(true)
-    expect(aside.contains(main) || main.contains(aside)).toBe(false)
+    // ui-mockb AC-17203.1: 기능 카드 세 장은 미리보기 아래 온 너비 줄로 나왔다 — 탭 상자 다음 차례는 그대로
+    expect(isBefore(within(aside).getByRole('tablist'), screen.getByRole('list', { name: '함께 쓰는 기능' }))).toBe(true)
+    // ui-mockb AC-17203.1: 한 바탕이라 미리보기도 본문 안에 놓인다 — 미리보기와 로그인 칸은 서로 겹치지 않는다
+    const form = within(main).getByRole('region', { name: '로그인' })
+    expect(aside.contains(form) || form.contains(aside)).toBe(false)
   })
 
   it('AC-003.1: error 쿼리가 없으면 오류 카드 없이 [구글로 시작하기]', async () => {
@@ -120,7 +124,8 @@ describe('AC-419.6: 로그인 화면 글자', () => {
   it('AC-13105.3: 로그인 전 화면 글에 특정 EMR 업체명이 없고, 예시 데이터 표시는 장 여섯 + 보고서 하나다 (login-report)', async () => {
     await pageWith({})
     expect(document.body.textContent).not.toMatch(/비트|의사랑|유비케어|DrBIT|이지스|닥터팔레트/i)
-    expect(screen.getAllByText('예시 데이터')).toHaveLength(7)
+    // ui-mockb design §5: 미리보기 카드 머리 줄 오른쪽 꼬리표 하나가 여섯 장 · 보고 예시를 함께 덮는다
+    expect(screen.getAllByText('예시 데이터')).toHaveLength(1)
   })
 })
 // 승인 대기·거절 화면(목업 Pending·Rejected)은 머리띠 오른쪽 끝에 [로그아웃]을 둔다 → 틀이 그 자리를 마련한다
@@ -174,18 +179,14 @@ describe('AC-213.3: 로그인·가입 신청·승인 대기 페이지 파일은 
     file: 'src/app/login/page.tsx',
     imports: [
       "import type { Metadata } from 'next'",
-      "import { AuthFrame } from '@/components/auth/AuthFrame'",
-      "import { LoginAside } from '@/components/auth/LoginAside'",
       "import { LoginCard } from '@/components/auth/LoginCard'",
+      "import { LoginPreview } from '@/components/auth/LoginPreview'",
     ],
+    // ui-mockb AC-17203.1: 로그인은 두 칸 틀 대신 한 바탕(LoginCard가 위 줄 · 본문 · 미리보기 자리를 그린다)
     rest: `export const metadata: Metadata = { title: '로그인' }
     export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
       const { error } = await searchParams
-      return (
-        <AuthFrame aside={<LoginAside />}>
-          <LoginCard failed={error === '1'} />
-        </AuthFrame>
-      )
+      return <LoginCard failed={error === '1'} preview={<LoginPreview layout="page" />} />
     }`,
   }
   const SIGNUP = {

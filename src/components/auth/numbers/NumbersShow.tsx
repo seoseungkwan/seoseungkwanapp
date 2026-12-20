@@ -7,7 +7,7 @@ import { Slides } from './Slides'
 // 로그인 오른쪽 '숫자로 보는 우리 의원' 슬라이드쇼 (login-numbers REQ-9802·REQ-9804·REQ-9805, design.md '상태와 시간').
 // 짜임은 승인 시안 docs/mockups/login-numbers/index.html이고, 바깥 상자와 머리 줄은 login-report가 탭 상자(LoginPreview)로 옮겼다:
 // 장(376px) → 아래 줄("n / 6 이름" · [앞 장] [멈추기] [다음 장]). 2판: 머리 아래 진행 칸을 뺐다(AC-9802.2). 숫자는 모두 예시이고 실제 자료를 읽지 않는다.
-// 서버 그림은 1장 끝 모습이다(Slides). 브라우저에서 모션 줄이기가 아니면 첫 프레임에 1장을 다시 들여 움직이고, 4초(2판)마다 다음 장으로 간다.
+// 서버 그림은 1장 끝 모습이다(Slides). 다음 장까지의 시간은 놓는 곳이 정한다(로그인 6.5초, 단독 4초).
 // 흐른 시간은 requestAnimationFrame으로 더한다 — [멈추기]·마우스 올림·상자 안 키보드 초점·가려진 탭이면 더하지 않는다(벗어나면 남은 시간부터).
 // 장 바꾸기(go)는 장 묶음의 이름(ln-on·ln-go·ln-out)·inert·큰 숫자 글을 직접 바꾼다. 장 묶음은 처음 한 번만 그려 React가 되돌리지 않는다.
 // 움직임은 globals.css의 ln-* 규칙이 하고, 모션 줄이기면 저절로 넘어가지 않고 [멈추기]가 없으며 숫자는 처음부터 끝 값이다
@@ -65,6 +65,7 @@ function settle(slide: HTMLElement) {
 type Run = {
   cur: number
   elapsed: number
+  manual: boolean
   last: number | null
   paused: boolean
   hover: boolean
@@ -77,12 +78,19 @@ type Run = {
 }
 
 // active 거짓 = 다른 탭(원장님 보고 예시)을 보는 중 → 시간을 세지 않는다. 지금 장·남은 시간·[멈추기]는 남는다(login-report AC-13102.3)
-export function NumbersShow({ active = true }: { active?: boolean }) {
+type NumbersShowProps = {
+  active?: boolean
+  preview?: boolean
+  autoMs?: number
+  manualMs?: number
+}
+
+export function NumbersShow({ active = true, preview = false, autoMs = SLIDE_MS, manualMs = SLIDE_MS }: NumbersShowProps) {
   const [cur, setCur] = useState(0)
   const [paused, setPaused] = useState(false)
   const [reduce, setReduce] = useState(false)
   const view = useRef<HTMLDivElement>(null)
-  const run = useRef<Run>({ cur: 0, elapsed: 0, last: null, paused: false, hover: false, touch: false, focus: false, reduce: false, frame: 0, count: 0, out: undefined })
+  const run = useRef<Run>({ cur: 0, elapsed: 0, manual: false, last: null, paused: false, hover: false, touch: false, focus: false, reduce: false, frame: 0, count: 0, out: undefined })
 
   const countUp = useCallback((slide: HTMLElement) => {
     const r = run.current
@@ -103,7 +111,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
   }, [])
 
   const go = useCallback(
-    (next: number) => {
+    (next: number, manual = false) => {
       const r = run.current
       const slides = view.current ? ([...view.current.children] as HTMLElement[]) : []
       if (slides.length !== N) return
@@ -112,6 +120,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
       cancelAnimationFrame(r.count)
       if (r.cur !== i) {
         const old = slides[r.cur]!
+        old.removeAttribute('data-slide')
         old.classList.remove('ln-on', 'ln-go')
         old.classList.add('ln-out')
         old.setAttribute('inert', '')
@@ -124,18 +133,21 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
         slide.classList.add('ln-on', 'ln-go')
         showEnds(slide)
       } else {
-        settle(slide)
+        // 미리보기는 inert가 풀릴 때 선·면·빛도 새로 시작한다. finish()로 함께 끝내지 않는다.
+        if (preview) slide.setAttribute('data-slide', '')
+        else settle(slide)
         slide.classList.add('ln-on')
         r.frame = requestAnimationFrame(() => slide.classList.add('ln-go'))
         countUp(slide)
       }
       r.cur = i
+      r.manual = manual
       r.elapsed = 0
       clearTimeout(r.out)
       r.out = setTimeout(() => slides.forEach((s, k) => k !== run.current.cur && s.classList.remove('ln-out')), OUT_MS)
       setCur(i)
     },
-    [countUp],
+    [countUp, preview],
   )
 
   // 처음 그린 뒤 모션 줄이기를 읽는다. 아니면 1장(서버 그림의 끝 모습)을 다시 들여 움직인다
@@ -167,7 +179,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
       r.last = now
       if (!r.paused && !r.hover && !r.focus && !document.hidden) {
         r.elapsed += dt
-        if (r.elapsed >= SLIDE_MS) go(r.cur + 1)
+        if (r.elapsed >= (r.manual ? manualMs : autoMs) && !view.current?.closest('[data-leaving]')) go(r.cur + 1)
       }
       id = requestAnimationFrame(frame)
     }
@@ -181,7 +193,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
       cancelAnimationFrame(id)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [reduce, active, go])
+  }, [reduce, active, autoMs, manualMs, go])
 
   const togglePause = () => {
     const r = run.current
@@ -216,7 +228,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
       onBlur={onBlur}
     >
       <div ref={view} aria-live="off" className="relative h-94 overflow-clip">
-        <StillSlides />
+        <StillSlides preview={preview} />
       </div>
 
       <div className="flex h-11 items-center justify-between gap-3 border-t border-line pr-2 pl-4">
@@ -224,8 +236,24 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
           {cur + 1} / {N}
           <span className="ml-1.5 font-semibold text-ink">{SLIDE_NAMES[cur]}</span>
         </span>
+        {preview && (
+          <span className="flex items-center">
+            {SLIDE_NAMES.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                aria-label={`${i + 1}장: ${name}`}
+                aria-current={cur === i ? 'true' : undefined}
+                className="flex h-8 cursor-pointer items-center rounded-control px-0.75 focus-visible:outline-2 focus-visible:outline-accent"
+                onClick={() => go(i, true)}
+              >
+                <span className={`h-1.5 rounded-float ${cur === i ? 'w-5.5 bg-accent' : 'w-1.5 bg-line-strong'}`} />
+              </button>
+            ))}
+          </span>
+        )}
         <span className="flex gap-0.5">
-          <button type="button" aria-label="앞 장" onClick={() => go(run.current.cur - 1)} className={NAV_BUTTON}>
+          <button type="button" aria-label="앞 장" onClick={() => go(run.current.cur - 1, true)} className={NAV_BUTTON}>
             <Icon d={PREV} />
           </button>
           {!reduce && (
@@ -233,7 +261,7 @@ export function NumbersShow({ active = true }: { active?: boolean }) {
               <Icon d={paused ? PLAY : PAUSE} />
             </button>
           )}
-          <button type="button" aria-label="다음 장" onClick={() => go(run.current.cur + 1)} className={NAV_BUTTON}>
+          <button type="button" aria-label="다음 장" onClick={() => go(run.current.cur + 1, true)} className={NAV_BUTTON}>
             <Icon d={NEXT} />
           </button>
         </span>
