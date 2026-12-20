@@ -1,0 +1,128 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+import { classTextsOf, darkBreaks } from '@/components/ui/darkRules'
+import { PAPER_PARTS } from '@/components/ui/paperRoots'
+
+// ui-glow TASK-15(Phase 4): 앱 전체 훑기 — 어두운 화면에서 뒤집히는 색 0건(AC-17118.2 · AC-17118.4)과
+// 인라인 style 색은 var(--토큰)뿐(AC-17118.3). 밝은 울타리(data-paper 아래 · PAPER_PARTS)는 밝은 값이라 뺀다.
+// 구글 · 병원 · 사용자가 준 색 값(변수 · 식)은 자료라 지나간다
+
+const ROOT = process.cwd()
+const read = (file: string) => readFileSync(join(ROOT, file), 'utf8')
+
+/** 앱 화면 소스: src/components · src/app 아래 시험 밖 .ts · .tsx (저장소 기준 경로) */
+function sources(dir: string): string[] {
+  return readdirSync(join(ROOT, dir)).flatMap((name) => {
+    const rel = `${dir}/${name}`
+    if (statSync(join(ROOT, rel)).isDirectory()) return sources(rel)
+    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !/\.d\.ts$/.test(name) ? [rel] : []
+  })
+}
+const APP_FILES = [...sources('src/components'), ...sources('src/app')]
+
+describe('AC-17118.2 · AC-17118.4: 앱 전체 뒤집힘 규칙 0건(울타리 밖)', () => {
+  it('AC-17118.2: 훑는 파일이 앱 전체다(빈 검사가 아니다)', () => {
+    expect(APP_FILES.length).toBeGreaterThan(800)
+    expect(APP_FILES).toContain('src/components/claim/ClaimScreen.tsx')
+    expect(APP_FILES).toContain('src/app/(app)/staff/layout.tsx')
+  })
+
+  it('AC-17118.2 · AC-17118.4: src/components · src/app 어디에도 걸리는 class 글이 없다(옛 bg-ink 자리는 ds.tone)', () => {
+    const breaks = APP_FILES.flatMap((file) => classTextsOf(read(file), file, PAPER_PARTS).flatMap((text) => darkBreaks(text).map((why) => `${file}: ${why}`)))
+    expect(breaks).toEqual([])
+  }, 60_000)
+
+  it('AC-17118.2: 훑기가 정말 본다 — 울타리 밖 파일에 옛 class를 넣으면 잡힌다', () => {
+    const file = 'src/components/library/ShortNotice.tsx'
+    const old = read(file).replace('${ds.tone.toast}', 'bg-ink text-surface shadow-float')
+    expect(old).not.toBe(read(file))
+    expect(classTextsOf(old, file, PAPER_PARTS).flatMap(darkBreaks).length).toBeGreaterThan(0)
+  })
+})
+
+// ---------- AC-17118.3: 인라인 style 색 ----------
+
+// 소스에 글자로 적은 색: 16진수 · 함수 색 · 이름 색. var(--토큰) · transparent · currentColor · inherit는 지나간다
+const HEX = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/i
+const COLOR_FN = /\b(?:rgba?|hsla?|color-mix|oklch|oklab|lab|lch|hwb)\(/i
+const NAMED = /\b(?:white|black|red|blue|green|gray|grey|yellow|orange|purple|pink|silver|navy|teal)\b/i
+// 색을 받는 style 칸 이름
+const COLOR_KEY = /color|background|fill|stroke|shadow|border|outline|caret|accent/i
+
+/** 식에서 소스에 글자로 적힌 조각만(삼항 · 그리고/또는 양쪽 포함). 변수 · 함수 부름 · 속성 읽기는 자료라 뺀다 */
+function literalBits(node: ts.Expression): string[] {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text]
+  if (ts.isTemplateExpression(node)) return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)]
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return literalBits(node.expression)
+  if (ts.isConditionalExpression(node)) return [...literalBits(node.whenTrue), ...literalBits(node.whenFalse)]
+  if (ts.isBinaryExpression(node)) return [...literalBits(node.left), ...literalBits(node.right)]
+  return []
+}
+
+/** 한 파일의 인라인 style 색 위반: JSX style={{ … }}와 CSSProperties로 적은 객체 */
+function inlineColorBreaks(source: string, file: string): string[] {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: string[] = []
+  const check = (object: ts.ObjectLiteralExpression) => {
+    for (const prop of object.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue
+      const key = prop.name.getText(tree).replace(/^['"]|['"]$/g, '')
+      for (const bit of literalBits(prop.initializer)) {
+        const why = HEX.test(bit) ? '16진수 색' : COLOR_FN.test(bit) ? '함수 색' : COLOR_KEY.test(key) && NAMED.test(bit) ? '이름 색' : null
+        if (why) out.push(`${file}:${tree.getLineAndCharacterOfPosition(prop.getStart(tree)).line + 1} ${key}: '${bit}' — ${why}(var(--토큰)을 쓴다)`)
+      }
+    }
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && node.name.getText(tree) === 'style' && node.initializer && ts.isJsxExpression(node.initializer)) {
+      const expr = node.initializer.expression
+      if (expr && ts.isObjectLiteralExpression(expr)) check(expr)
+    }
+    if (ts.isVariableDeclaration(node) && node.type?.getText(tree).includes('CSSProperties') && node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
+      check(node.initializer)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return out
+}
+
+describe('AC-17118.3: 인라인 style 색은 var(--토큰)뿐', () => {
+  it('AC-17118.3: 검사 규칙이 잡아야 할 것을 잡고, 자료 값은 지나보낸다', () => {
+    const bad = [
+      "<p style={{ color: '#ffffff' }} />",
+      "<p style={{ background: 'color-mix(in srgb, var(--accent) 20%, transparent)' }} />",
+      "<p style={{ borderColor: 'white' }} />",
+      "<p style={{ boxShadow: `0 0 4px rgb(0 0 0 / 0.2)` }} />",
+      "<p style={{ color: on ? 'black' : 'var(--ink)' }} />",
+    ]
+    for (const text of bad) expect(inlineColorBreaks(text, 'x.tsx'), text).toHaveLength(1)
+    const ok = [
+      "<p style={{ color: 'var(--ink)' }} />",
+      "<p style={{ background: `var(--cal-${kind})` }} />",
+      '<p style={{ color: event.hex }} />',
+      '<p style={{ color: logoColor(hospital) }} />',
+      "<p style={{ width: '40%', borderColor: 'transparent', color: 'currentColor' }} />",
+      "<p style={{ backgroundColor: user.color ?? 'var(--accent)' }} />",
+    ]
+    for (const text of ok) expect(inlineColorBreaks(text, 'x.tsx'), text).toEqual([])
+  })
+
+  it('AC-17118.3: src/components · src/app 인라인 style에 소스로 적은 색 글자가 없다(울타리 밖)', () => {
+    const skip = new Set(PAPER_PARTS)
+    const breaks = APP_FILES.filter((file) => !skip.has(file)).flatMap((file) => inlineColorBreaks(read(file), file))
+    expect(breaks).toEqual([])
+  }, 60_000)
+})
+
+describe('AC-17102.4 · AC-17118.4: 장부 위 작은 판은 울타리 안 부품이라 옛 가림막 그대로', () => {
+  it('AC-17102.4: 수납일지 장부의 작은 판(Pop) 가림막은 옛 bg-ink/20 — 밝은 장부 위에서 옅게 어두워진다', () => {
+    const source = read('src/components/sunap/rows/Pop.tsx')
+    expect(source).toContain('className="fixed inset-0 z-40 bg-ink/20"')
+    for (const file of ['src/components/sunap/rows/Pop.tsx', 'src/components/sunap/rows/RsvPicker.tsx', 'src/components/sunap/rows/SortMenu.tsx']) {
+      expect(PAPER_PARTS, file).toContain(file)
+    }
+  })
+})

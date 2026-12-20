@@ -31,7 +31,7 @@ const classesOf = (el: Element) => tokens(el.getAttribute('class') ?? '')
 // 설정 칸의 폰 전용 높이(max-md:h-11)는 새 화면에 폰 전용 모양을 만들지 않는 규칙(2026-11-21)이라 뺀다 — 모든 폭에서 PC 모양 그대로
 const BASE = tokens(SETTINGS_BASE).filter((c) => c !== 'gap-1.5' && c !== 'max-md:h-11')
 const IDLE = [...BASE, 'font-medium', 'text-ink-2', 'hover:text-ink']
-const CURRENT = [...BASE, 'font-semibold', 'text-ink', 'after:absolute', 'after:inset-x-3', 'after:-bottom-px', 'after:h-0.5', 'after:bg-accent']
+const CURRENT = [...BASE, 'font-semibold', 'text-accent', 'after:absolute', 'after:inset-x-3', 'after:-bottom-px', 'after:h-0.5', 'after:bg-accent']
 
 const sw = () => screen.queryByRole('navigation', { name: '공지 안 메뉴' })
 const cells = () => within(sw()!).getAllByRole('link')

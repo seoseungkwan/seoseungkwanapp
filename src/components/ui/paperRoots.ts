@@ -38,4 +38,8 @@ export const PAPER_PARTS: readonly string[] = [
   'src/components/worklog/CashFloatBox.tsx',
   'src/components/forms/guidePictures.tsx',
   'src/components/forms/GuidePoster.tsx',
+  // 장부 위 작은 판 셋(TASK-15): LedgerRows 안에서만 열려 가림막 · 칸이 밝은 값이 된다 — 옛 class 그대로 둔다
+  'src/components/sunap/rows/Pop.tsx',
+  'src/components/sunap/rows/RsvPicker.tsx',
+  'src/components/sunap/rows/SortMenu.tsx',
 ]

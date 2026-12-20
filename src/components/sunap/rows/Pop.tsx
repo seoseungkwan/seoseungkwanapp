@@ -27,7 +27,7 @@ export function Pop({ anchor, titleId, onClose, children }: { anchor: Anchor; ti
   const left = Math.max(16, Math.min(anchor.left, window.innerWidth - 356))
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-40 bg-canvas/56" onClick={onClose} />
+      <div aria-hidden="true" className="fixed inset-0 z-40 bg-ink/20" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"

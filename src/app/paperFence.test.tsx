@@ -77,6 +77,8 @@ const roots: [path: string, tag: string, match?: Match][] = [
 const parts = [
   'sunap/rows/LedgerRows', 'sunap/rows/PaidRows', 'sunap/SunapCards',
   'sunap/SpendPanel', 'worklog/CashFloatBox', 'forms/guidePictures', 'forms/GuidePoster',
+  // 장부 위 작은 판 셋(TASK-15): 장부 울타리 안에서만 열린다
+  'sunap/rows/Pop', 'sunap/rows/RsvPicker', 'sunap/rows/SortMenu',
 ].map(component)
 
 // 목록이 아직 없어도 독립적인 JSX 검사와 그리기 시험은 모두 실행한다.
@@ -191,7 +193,7 @@ describe('밝은 울타리 목록과 소스', () => {
     expect([...app.jsx].filter((file) => !allowed.has(file))).toEqual([])
   })
 
-  it('AC-17102.4 AC-17102.7 PAPER_PARTS 일곱은 뿌리나 다른 내부 부품에서만 불러 쓴다', async () => {
+  it('AC-17102.4 AC-17102.7 PAPER_PARTS 열은 뿌리나 다른 내부 부품에서만 불러 쓴다', async () => {
     const { PAPER_ROOTS, PAPER_PARTS } = await paperList()
     expect([...PAPER_PARTS].sort()).toEqual([...parts].sort())
     const allowed = new Set([...PAPER_ROOTS.map(({ file }) => file), ...PAPER_PARTS])

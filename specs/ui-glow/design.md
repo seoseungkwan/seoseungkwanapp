@@ -113,7 +113,7 @@
 | `src/components/kakao/TalkBubble.tsx` | 말풍선 | 카톡 화면을 본뜸(`--talk-*` 위 `--ink` 글자) |
 | `src/components/shell/HospitalBrand.tsx` | 로고 판 `span` | 위쪽 띠의 올린 병원 로고(TASK-3이 이 줄을 더함) |
 
-- `PAPER_PARTS`(일곱, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`)
+- `PAPER_PARTS`(열, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`) · 장부 위 작은 판 `sunap/rows/Pop.tsx`(← `LedgerRows` · `RsvPicker` · `SortMenu`) · `sunap/rows/RsvPicker.tsx`(← `LedgerRows`) · `sunap/rows/SortMenu.tsx`(← `LedgerRows`) — 셋은 TASK-15에서 더함: 장부 울타리 안에서만 열려 가림막이 밝은 값이 되므로 옛 class(`bg-ink/20`) 그대로 둔다
 - 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀) · `sunap/DoctorTable.tsx`(`stats/sections/SunapSection.tsx`가 통계 화면에서 그림). 두 파일에는 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
 - 환자 줄 화면(`sunap/rows/**`)은 고치지 않는다: 뿌리를 그 위 `SunapScreen`에 둔다
 - 통계 보드 받은 파일: 목록이 아니라 `stats/board/export/html.ts`의 `buildHtml`이 `<html data-paper>`로 쓴다(TASK-5). 울타리 시험은 `<`가 든 마크업 글 안의 `data-paper`를 찾고, 이 파일을 그 유일한 예외로 이름을 적는다(속성 이름만 든 글은 대상 아님)

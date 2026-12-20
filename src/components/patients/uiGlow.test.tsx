@@ -149,7 +149,7 @@ const TONE_SPOTS: readonly [file: string, tone: keyof typeof ds.tone][] = [
   ['src/components/announce/DeleteDialog.tsx', 'scrim'],
   ['src/components/announce/live/AnnouncePopup.tsx', 'scrim'],
   ['src/components/announce/WriteDialog.tsx', 'scrim'],
-  ['src/components/sunap/rows/Pop.tsx', 'scrimSoft'],
+  // sunap/rows/Pop.tsx는 장부 울타리 안 부품(PAPER_PARTS, TASK-15)이라 옛 bg-ink/20 그대로다(app/uiGlowSweep.test.ts)
   ['src/components/sunap/SunapSettings.tsx', 'scrimSoft'],
   ['src/components/gsheet/settings/parts.tsx', 'scrimSoft'],
   ['src/components/gsheet/view/OverwriteDialog.tsx', 'scrimSoft'],
