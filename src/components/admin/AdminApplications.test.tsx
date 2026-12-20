@@ -610,10 +610,10 @@ describe('AdminApplications: 폰(768px 미만)', () => {
     hasAll(restore.parentElement as Element, 'flex justify-end gap-2')
   })
 
-  it('AC-007.7·AC-013.4: 화면 안 탭은 폰에서 높이 44px, 제목은 title', async () => {
+  it('AC-007.7·AC-013.4·AC-17117.1: 화면 안 탭은 폰에서 높이 44px, 제목은 display-m', async () => {
     await renderLoaded()
     for (const t of within(tablist()).getAllByRole('tab')) hasAll(t, 'max-md:h-11')
-    hasAll(screen.getByRole('heading', { level: 1 }), 'text-title font-semibold text-ink')
+    hasAll(screen.getByRole('heading', { level: 1 }), 'text-display-m font-semibold text-ink')
     hasNone(screen.getByRole('heading', { level: 1 }), 'max-md:text-title-sm')
   })
 
@@ -625,17 +625,18 @@ describe('AdminApplications: 폰(768px 미만)', () => {
 })
 
 describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
-  it('AC-220.1·AC-417.1·AC-8012.4: h1 "가입 승인"(title 600) → 안쪽 메뉴(위 12px) → 안내(시안 문구, ink-2, 위 16px) → 화면 안 탭(위 16px) → 표(위 16px)', async () => {
+  it('AC-220.1·AC-417.1·AC-8012.4·AC-17117.1: h1 "가입 승인"(display-m 600) → 안쪽 메뉴(위 12px) → 안내(시안 문구, ink-2, 위 16px) → 화면 안 탭(위 16px) → 표(위 16px)', async () => {
     const { container } = render(<AdminApplications />)
     await screen.findByRole('tablist', { name: '신청 상태' })
     const h1 = screen.getByRole('heading', { level: 1 })
-    hasAll(h1, 'text-title font-semibold text-ink')
+    hasAll(h1, 'text-display-m font-semibold text-ink')
     const intro = screen.getByText(INTRO)
     expect(intro.tagName).toBe('P')
     hasAll(intro, 'text-body text-ink-2')
-    // 제목 묶음(관리자 · 가입 승인, 사이 4px) → 안쪽 메뉴(사이 12px)가 머리 하나(시안 .ahead), 안내는 그 아래(시안 .intro, 사이 16px)
-    const titleGroup = h1.parentElement as Element
-    hasAll(titleGroup, 'flex flex-col gap-1')
+    // PageHeadline(관리자 · 가입 승인) → 안쪽 메뉴(사이 12px) → 안내(사이 16px)
+    const titleGroup = h1.closest('[data-rise="0"]') as Element
+    expect(titleGroup).not.toBeNull()
+    hasAll(titleGroup, 'flex items-end justify-between gap-6')
     const head = titleGroup.parentElement as Element
     hasAll(head, 'flex flex-col gap-3')
     expect(Array.from(head.children)).toEqual([titleGroup, screen.getByRole('navigation', { name: '관리자 안 메뉴' })])
@@ -648,12 +649,12 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     expect(screen.getByRole('tabpanel').parentElement).toBe(root)
   })
 
-  it('AC-220.1: 화면 안 탭 — 40px·body·아래 1px line, 지금 탭 ink 600 + 아래 2px accent 밑줄, 나머지 ink-2 500, 개수는 글자(muted 500, 칩 아님)', async () => {
+  it('AC-220.1·AC-17118.2: 화면 안 탭 — 40px·body·아래 1px line, 지금 탭 accent 600 + 아래 2px accent 밑줄, 나머지 ink-2 500, 개수는 글자(muted 500, 칩 아님)', async () => {
     await renderLoaded()
     hasAll(tablist(), 'flex border-b border-line')
     const current = tabNamed('대기')
-    hasAll(current, 'h-10 text-body font-semibold text-ink after:absolute after:h-0.5 after:bg-accent')
-    hasNone(current, 'text-accent font-bold after:h-0.75')
+    hasAll(current, 'h-10 text-body font-semibold text-accent after:absolute after:h-0.5 after:bg-accent')
+    hasNone(current, 'text-ink font-bold after:h-0.75')
     hasAll(current, 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
     for (const idle of [tabNamed('승인'), tabNamed('거절')]) {
       hasAll(idle, 'h-10 text-body font-medium text-ink-2 hover:text-ink')
@@ -666,7 +667,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
       for (const chip of Object.values(ds.chip)) expect(tokens(chip).every((c) => classesOf(count).includes(c))).toBe(false)
       hasNone(count, 'border rounded-control rounded-chip h-5 h-5.5')
       // 굵기가 바뀌어도 폭이 흔들리지 않게 잡는 글자도 600(700 없음)
-      hasAll(t.querySelector('span:first-child') as Element, 'after:font-semibold')
+      hasAll(t.querySelector('span:first-child') as Element, 'after:font-semibold after:overflow-clip')
       hasNone(t.querySelector('span:first-child') as Element, 'after:font-bold')
     }
   })
@@ -774,12 +775,12 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     expect(status().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
   })
 
-  it('AC-013.3: 확인 창 — 떠 있는 층(ds.layer, shadow-float)·폭 400px·안쪽 24px, 뒤 가림막 ink 36%, [취소] 보조·[거절] 위험, 오른쪽 끝', async () => {
+  it('AC-013.3·AC-17118.4: 확인 창 — 떠 있는 층(ds.layer, shadow-float)·폭 400px·안쪽 24px, 뒤 가림막 ds.tone.scrim, [취소] 보조·[거절] 위험, 오른쪽 끝', async () => {
     const user = await renderLoaded()
     await user.click(within(rowOf('가나 정형외과의원')).getByRole('button', { name: '거절' }))
     const d = dialog()
     hasAll(d, `${ds.layer} w-full max-w-100 p-6`)
-    hasAll(d.parentElement as Element, 'fixed inset-0 bg-ink/36 flex items-center justify-center')
+    hasAll(d.parentElement as Element, `fixed inset-0 ${ds.tone.scrim} flex items-center justify-center`)
     hasAll(within(d).getByRole('heading', { name: '이 신청을 거절할까요?' }), 'text-lead font-semibold text-ink')
     hasAll(within(d).getByText(CONFIRM_BODY), 'text-body text-ink-2')
     const [cancel, confirm] = within(d).getAllByRole('button')
@@ -788,13 +789,13 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     hasAll(cancel.parentElement as Element, 'flex justify-end gap-2')
   })
 
-  it('AC-220.3: 거절 확인 창 — ds.layer(8px·그림자)·폭 400px·안쪽 24px(폭마다 같음), 뒤 가림막 ink 36%, [취소] ds.button.secondary · [거절] ds.button.danger(폰 나란히 반씩 44px)', async () => {
+  it('AC-220.3·AC-17118.4: 거절 확인 창 — ds.layer·폭 400px·안쪽 24px(폭마다 같음), 뒤 가림막 ds.tone.scrim, [취소] ds.button.secondary · [거절] ds.button.danger(폰 나란히 반씩 44px)', async () => {
     const user = await renderLoaded()
     await user.click(within(rowOf('가나 정형외과의원')).getByRole('button', { name: '거절' }))
     const d = dialog()
     hasAll(d, 'rounded-float shadow-float border border-line bg-surface w-full max-w-100 p-6')
     expect(classesOf(d).filter((t) => /^(?:md|max-md|lg|max-lg):p[xytblr]?-/.test(t))).toEqual([])
-    hasAll(d.parentElement as Element, 'bg-ink/36')
+    hasAll(d.parentElement as Element, ds.tone.scrim)
     const [cancel, confirm] = within(d).getAllByRole('button')
     expect([cancel.textContent, confirm.textContent]).toEqual(['취소', '거절'])
     hasAll(cancel, `${ds.button.secondary} max-md:flex-1`)
@@ -822,7 +823,10 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     expect(approves).toHaveLength(2)
     // 안쪽 메뉴의 지금 링크 밑줄(admin-view AC-8012.4)도 같은 accent 밑줄이다
     const navCurrent = within(screen.getByRole('navigation', { name: '관리자 안 메뉴' })).getByRole('link', { name: '가입 승인' })
-    expect(withAccent).toEqual([navCurrent, tabNamed('대기'), ...approves])
+    // h1 위 '관리자' 윗줄(eyebrow)도 시안대로 accent 글자다(ui-glow AC-17117.1 · AC-17108.1)
+    const eyebrow = screen.getByRole('heading', { level: 1 }).previousElementSibling as HTMLElement
+    expect(withAccent.filter((el) => el !== eyebrow)).toEqual([navCurrent, tabNamed('대기'), ...approves])
+    expect(withAccent).toContain(eyebrow)
   })
 
   it('AC-204.7: 상자 안 상자가 없다 — 세 탭(대기·승인·거절)과 확인 창', async () => {
@@ -839,7 +843,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
 })
 
 describe('AdminApplications: 가입 승인 이름·말투 (ui-90 REQ-417)', () => {
-  it('AC-417.1: h1 위에 작은 "관리자" 표시 — 제목 묶음의 첫 줄, Icon userCheck 14(꾸밈) + small muted', async () => {
+  it('AC-417.1·AC-17117.1: h1 위 "관리자" 표시 — 제목 묶음의 첫 줄, Icon userCheck 14(꾸밈) + body accent', async () => {
     await renderLoaded()
     const h1 = screen.getByRole('heading', { level: 1 })
     expect(h1.textContent).toBe('가입 승인')
@@ -848,7 +852,8 @@ describe('AdminApplications: 가입 승인 이름·말투 (ui-90 REQ-417)', () =
     expect(loc.tagName).toBe('P')
     expect(loc.textContent).toBe('관리자')
     expect(h1.parentElement?.firstElementChild).toBe(loc)
-    hasAll(loc, 'flex items-center gap-1.5 text-small font-semibold text-muted')
+    hasAll(loc, 'flex items-center gap-3 text-body font-semibold text-accent')
+    expect(h1.closest('[data-rise="0"]')?.querySelectorAll('p')).toHaveLength(1)
     const svg = loc.querySelector('svg')
     if (svg === null) throw new Error('"관리자" 아이콘 없음')
     expect(svg.getAttribute('aria-hidden')).toBe('true')

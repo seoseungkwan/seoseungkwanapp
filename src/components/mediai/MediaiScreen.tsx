@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { isOn } from '@/lib/storage/mediai'
 import { AskView } from './AskView'
 import { BookView } from './BookView'
@@ -49,7 +50,7 @@ export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hosp
   return (
     <div className={view === 'ask' ? `${frame} h-[calc(100dvh-102px)] min-h-120` : frame}>
       <div className="flex h-14 flex-none items-center gap-8 px-6">
-        <h1 className="text-subtitle font-semibold text-ink">MediAi</h1>
+        <PageHeadline>MediAi</PageHeadline>
         {isAdmin && (
           <nav aria-label="MediAi 안 메뉴" className="flex h-full gap-6">
             {VIEWS.map(({ view: to, name }) => (

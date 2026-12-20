@@ -72,7 +72,7 @@ describe('AC-7611.2: StaffNav — 작은 메뉴 명단 · 근무표 · 휴가 ·
     expect(classesOf(nav())).toEqual(expect.arrayContaining(['flex', 'border-b', 'border-line']))
     for (const a of links()) {
       const on = a.getAttribute('aria-current') === 'page'
-      const look = on ? ['font-semibold', 'text-ink', 'after:bg-accent', 'after:h-0.5'] : ['font-medium', 'text-ink-2']
+      const look = on ? ['font-semibold', 'text-accent', 'after:bg-accent', 'after:h-0.5'] : ['font-medium', 'text-ink-2']
       expect(classesOf(a), a.textContent ?? '').toEqual(expect.arrayContaining(look))
       expect(classesOf(a), a.textContent ?? '').toEqual(expect.arrayContaining(['no-underline', 'whitespace-nowrap']))
       if (!on) expect(classesOf(a), a.textContent ?? '').not.toContain('after:bg-accent')

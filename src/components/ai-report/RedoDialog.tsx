@@ -56,7 +56,7 @@ export function RedoDialog({ month, onCancel, onConfirm }: { month: string; onCa
   }
 
   return (
-    <div onClick={closeOnBackdrop} className="fixed inset-0 z-30 flex items-center justify-center bg-ink/36 p-4">
+    <div onClick={closeOnBackdrop} className={`fixed inset-0 z-30 flex items-center justify-center ${ds.tone.scrim} p-4`}>
       <div
         role="dialog"
         aria-modal="true"

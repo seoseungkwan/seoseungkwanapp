@@ -6,6 +6,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ConfirmDialog } from '@/components/staff/roster/ConfirmDialog'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { uisCodes } from '@/lib/erp/uisDay'
 import { chromeRuntime } from '@/lib/helperLink/connect'
 import type { ErpList } from '@/types/erp'
@@ -167,7 +168,7 @@ function Page({ emr, menu, children }: { emr?: keyof typeof SOURCE; menu?: Menu;
     <div data-wide-page="" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
-          <h1 className="text-title font-semibold text-ink">ERP 마감</h1>
+          <PageHeadline>ERP 마감</PageHeadline>
           <p className="mt-0.5 text-body text-ink-2">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p>
         </div>
         {menu !== undefined && (

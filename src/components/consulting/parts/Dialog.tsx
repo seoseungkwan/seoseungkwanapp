@@ -21,7 +21,7 @@ export function Dialog({ title, onClose, busy = false, width = 'lg', children, f
   }, [])
   return (
     <>
-      <div data-scrim aria-hidden="true" className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         ref={box}
         role="dialog"

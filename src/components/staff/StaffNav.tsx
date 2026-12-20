@@ -19,7 +19,7 @@ const ITEMS = [
 const subBase =
   'relative inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 
 function currentHref(pathname: string): string | null {
   let best: string | null = null

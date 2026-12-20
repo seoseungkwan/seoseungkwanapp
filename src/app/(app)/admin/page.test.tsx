@@ -174,6 +174,13 @@ describe('/admin 페이지 그리기', () => {
 })
 
 describe('/admin 페이지 이름 (ui-90 REQ-417)', () => {
+  it('AC-17117.1: 목록이 오기 전에도 관리자 윗줄과 가입 승인 머리말이 한 번씩 나온다', async () => {
+    const html = renderToStaticMarkup((await AdminPage()) as ReactElement)
+    expect(html.match(/<h1\b/g)).toHaveLength(1)
+    expect(html.match(/관리자<\/p>/g)).toHaveLength(1)
+    expect(html).toMatch(/<p\b[^>]*\btext-accent\b[^>]*><svg\b[^>]*>.*?<\/svg>관리자<\/p><h1\b[^>]*\btext-display-m\b[^>]*>가입 승인<\/h1>/)
+  })
+
   it('AC-417.1: 탭 이름(metadata)과 h1이 같은 "가입 승인"이고 h1 바로 위에 "관리자" 표시가 있다. "가입 신청" h1·"병원 이름"·"니다." 글자가 없다', async () => {
     expect(metadata.title).toBe('가입 승인')
     // 서버 그리기(effect 없음) → 목록은 읽지 않고 제목 묶음만 나온다

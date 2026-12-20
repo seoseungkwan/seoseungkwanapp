@@ -193,8 +193,8 @@ describe('AC-14003.6: 체험 화면 표는 화면마다 따로 받는다', () =>
   it('AC-14003.6: 표 파일은 화면 부품을 정적으로 가져오지 않고 화면마다 import()로만 받는다(모든 화면이 한 덩어리로 내려오지 않게)', () => {
     const source = readFileSync(join(process.cwd(), 'src/components/demo/screens.tsx'), 'utf8')
     const fixed = [...source.matchAll(/^import (?!type )[^\n]* from '([^']+)'/gm)].map(([, from]) => from)
-    // 작은 공용 부품만: 여는 중 모양 · 주소 판정 · 직원 메뉴
-    expect(fixed.sort()).toEqual(['./paths', '@/app/(app)/loading', '@/components/patients/tools', '@/components/staff/StaffNav', '@/lib/demo/mode', 'react'])
+    // 작은 공용 부품만: 여는 중 모양 · 주소 판정 · 직원 메뉴 · 머리말(ui-glow AC-17117.1)
+    expect(fixed.sort()).toEqual(['./paths', '@/app/(app)/loading', '@/components/patients/tools', '@/components/staff/StaffNav', '@/components/ui/PageHeadline', '@/lib/demo/mode', 'react'])
     expect([...source.matchAll(/import\('@\/components\//g)].length).toBeGreaterThanOrEqual(PATHS.length)
   })
 })

@@ -102,6 +102,13 @@ describe('AC-8017.1 /admin/compare 문지기', () => {
 })
 
 describe('AC-8017.1 /admin/compare 그리기', () => {
+  it('AC-17117.1: 의원 자료가 오기 전에도 관리자 윗줄과 의원 비교 머리말이 한 번씩 나온다', async () => {
+    const html = renderToStaticMarkup((await AdminComparePage()) as ReactElement)
+    expect(html.match(/<h1\b/g)).toHaveLength(1)
+    expect(html.match(/관리자<\/p>/g)).toHaveLength(1)
+    expect(html).toMatch(/<p\b[^>]*\btext-accent\b[^>]*><svg\b[^>]*>.*?<\/svg>관리자<\/p><h1\b[^>]*\btext-display-m\b[^>]*>의원 비교<\/h1>/)
+  })
+
   it("AC-8017.1: 브라우저 탭 이름은 '화면 글자'의 제목 `의원 비교`이고, 요청의 로그인 세션으로만 그린다(force-dynamic)", () => {
     expect(metadata.title).toBe('의원 비교')
     expect(dynamic).toBe('force-dynamic')

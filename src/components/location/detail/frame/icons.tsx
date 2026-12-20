@@ -1,5 +1,5 @@
 // 후보 자세히 틀의 그림(시안 docs/mockups/location/index.html ICON.flag·warn·clock·print 그대로).
-// 늘 꾸밈이다(aria-hidden). 색은 글자색(currentColor) — 경고 세모 안의 느낌표만 바탕색 토큰(text-surface)
+// 늘 꾸밈이다(aria-hidden). 색은 글자색(currentColor) — 경고 세모 안의 느낌표만 바탕색 토큰(stroke-surface · fill-surface)
 
 export function FlagIcon({ className = '' }: { className?: string }) {
   return (
@@ -14,8 +14,8 @@ export function WarnIcon({ className = '' }: { className?: string }) {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" className={`shrink-0 ${className}`}>
       <path d="M8 1.8 15 14H1z" fill="currentColor" />
-      <path d="M8 6v3.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="text-surface" />
-      <circle cx="8" cy="11.7" r=".9" fill="currentColor" className="text-surface" />
+      <path d="M8 6v3.6" strokeWidth="1.6" strokeLinecap="round" className="stroke-surface" />
+      <circle cx="8" cy="11.7" r=".9" className="fill-surface" />
     </svg>
   )
 }

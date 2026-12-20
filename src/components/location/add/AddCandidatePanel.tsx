@@ -271,7 +271,7 @@ export function AddCandidatePanel({ today, center, listings, way: startWay = 'ad
 
   return (
     <>
-      <div data-testid="add-scrim" aria-hidden="true" className="fixed inset-0 z-40 bg-ink/36" onClick={onClose} />
+      <div data-testid="add-scrim" aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrim}`} onClick={onClose} />
       <aside
         role="dialog"
         aria-modal="true"

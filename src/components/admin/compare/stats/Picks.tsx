@@ -3,6 +3,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { nearestMonth, type CompareMonths } from '@/lib/admin/compare/months'
 import { ownFirst } from '@/lib/admin/compare/sort'
 import { REGION_UNKNOWN, SIDO_LIST, type Sido } from '@/lib/admin/region'
@@ -78,7 +79,7 @@ const TEXT_BUTTON = `h-7 cursor-pointer whitespace-nowrap rounded-control px-2 t
 const TOC = 'sticky top-25.5 z-9 -mx-6 mt-3 flex gap-1 border-b border-st-line bg-st-canvas px-6 py-2'
 const TOC_LINK = `inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-body font-semibold no-underline transition ${INNER_RING}`
 const TOC_IDLE = `${TOC_LINK} text-st-ink-2 hover:bg-st-line`
-const TOC_CURRENT = `${TOC_LINK} bg-st-ink text-surface`
+const TOC_CURRENT = `${TOC_LINK} ${ds.tone.on}`
 
 type Props = ComparePick & {
   /** 한국 날짜 'YYYY-MM-DD' */
@@ -118,13 +119,16 @@ export function Picks({ region, span, off, today, months, hospitals, onChange, n
   return (
     <div className="flex flex-col">
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-1.5 text-small font-semibold text-muted">
-            <Icon name="userCheck" size={14} className="shrink-0" />
-            관리자
-          </p>
-          <h1 className="text-title font-semibold text-ink">의원 비교</h1>
-        </div>
+        <PageHeadline
+          eyebrow={
+            <>
+              <Icon name="userCheck" size={14} className="shrink-0" />
+              관리자
+            </>
+          }
+        >
+          의원 비교
+        </PageHeadline>
         {nav}
       </div>
       <p className="mt-4 max-w-190 text-body text-ink-2">{TEXT.intro}</p>

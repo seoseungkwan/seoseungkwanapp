@@ -5,6 +5,7 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
 import { WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { canGoNext, canGoPrev, compareLine, firstMonth, longMonth, reportCopyText } from '@/lib/ai/reportScreen'
 import { addMonths } from '@/lib/analytics/dates'
 import type { AiErrorCode, ReportView, ShownReport } from '@/types/aiReport'
@@ -185,7 +186,7 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-line-strong pb-5">
         <div>
-          <h1 className="text-title font-semibold text-ink">AI 리포트</h1>
+          <PageHeadline>AI 리포트</PageHeadline>
           <p className="mt-0.5 text-small text-muted">{compareLine(month)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-md:w-full">
@@ -262,7 +263,7 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
       {copyFailed && (
         <p
           role="status"
-          className="fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-float bg-ink px-4 py-2 text-small whitespace-nowrap text-surface"
+          className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-float px-4 py-2 text-small whitespace-nowrap ${ds.tone.toast}`}
         >
           {COPY_FAILED_TEXT}
         </p>

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { neutralPhrases, validatePhrases, type Phrases } from '@/lib/precheck/memo'
 import { applyAnswers, answersOf, type Answers } from '@/lib/precheck/memo/onboarding/answers'
 import { NONE_PRESET, PRESETS } from '@/lib/precheck/memo/onboarding/presets'
@@ -165,7 +166,7 @@ export function FirstRunScreen() {
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
-      <h1 className="text-title font-semibold text-ink">우리 병원 메모 모양 맞추기</h1>
+      <PageHeadline eyebrow="설정">우리 병원 메모 모양 맞추기</PageHeadline>
 
       {load.kind === 'loading' && <p className="text-small text-muted">병원 문구를 읽는 중이에요…</p>}
       {load.kind === 'failed' && (

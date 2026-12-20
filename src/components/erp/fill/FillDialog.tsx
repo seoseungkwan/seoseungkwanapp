@@ -7,6 +7,7 @@ import { Icon } from '@/components/common/Icon'
 import { useDemo } from '@/components/demo/useDemo'
 import { keepTabInside, useEscape, useReturnFocus } from '@/components/library/dialogBits'
 import { look } from '@/components/library/look'
+import { ds } from '@/components/ui/classes'
 import { isErrorCode } from '@/lib/errors'
 import { dayHead } from '@/lib/erp/text'
 import type { ErpList, HelperGate } from '@/types/erp'
@@ -154,7 +155,7 @@ export function FillDialog({ list, hospital, gate, helloError, call, onRetry, on
   }
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-ink/36 p-6">
+    <div className={`fixed inset-0 z-40 grid place-items-center overflow-y-auto ${ds.tone.scrim} p-6`}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown} className={`${look.layer} grid w-full max-w-130 gap-3 px-6 py-5 outline-hidden`}>
         <div aria-live="polite" className="grid gap-3">
           <h2 id={titleId} className="text-subtitle font-semibold text-ink">

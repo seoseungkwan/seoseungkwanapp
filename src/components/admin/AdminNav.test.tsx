@@ -51,8 +51,8 @@ describe('AC-8012.4 관리자 화면 안쪽 메뉴', () => {
   it('AC-8012.4: 지금 링크는 ink 600 + 아래 2px accent 밑줄, 다른 링크는 ink-2 500 → 올림 ink(설정 안쪽 메뉴 값 그대로)', () => {
     render(<AdminNav current="/admin/compare" />)
     const [apply, compare] = links()
-    hasAll(compare, 'font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent')
-    hasNone(compare, 'font-medium text-ink-2 font-bold text-accent')
+    hasAll(compare, 'font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent')
+    hasNone(compare, 'font-medium text-ink-2 font-bold text-ink')
     hasAll(apply, 'font-medium text-ink-2 hover:text-ink')
     hasNone(apply, 'font-semibold after:bg-accent text-accent')
   })

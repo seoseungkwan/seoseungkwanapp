@@ -277,14 +277,14 @@ function Frame({ emr, firstTime, source, form, children }: FrameProps) {
       </div>
       <div role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2">
         {done && (
-          <p className="flex items-center gap-3 rounded-control bg-ink px-4 py-2.5 text-small text-surface shadow-float">
+          <p className={`flex items-center gap-3 rounded-control px-4 py-2.5 text-small ${ds.tone.toast}`}>
             <b className="inline-flex items-center gap-2 font-semibold">
-              <span className="inline-grid size-4.5 place-items-center rounded-full bg-positive">
+              <span className="inline-grid size-4.5 place-items-center rounded-full bg-positive text-surface">
                 <Icon name="check" size={12} />
               </span>
               {SAVE.done}
             </b>
-            <span className="text-surface/80">{SAVE.doneNote}</span>
+            <span className="text-ink-2">{SAVE.doneNote}</span>
           </p>
         )}
       </div>

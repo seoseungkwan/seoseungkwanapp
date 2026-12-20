@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { PageHeadline } from '@/components/ui/PageHeadline'
 import { ConsultingNav, consultingPageOf } from './ConsultingNav'
 import { ConsultingProvider, useConsulting } from './provider'
 import type { ConsultingStore } from './store'
@@ -28,7 +29,7 @@ function Frame({ children }: { children: ReactNode }) {
       <ConsultingNav badge={badge} />
       {/* min-w-0: 안의 넓은 표가 페이지 폭을 늘리지 않게(표 칸만 옆으로 밀린다) */}
       <div className="flex min-w-0 flex-1 basis-160 flex-col gap-4">
-        <h1 className="text-title font-semibold text-ink">{page.label}</h1>
+        <PageHeadline eyebrow="컨설팅">{page.label}</PageHeadline>
         {children}
       </div>
     </div>

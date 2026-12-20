@@ -51,7 +51,7 @@ export function AskDelete({ title, text, check, onClose, onDelete }: AskDeletePr
 
   return (
     <>
-      <div data-scrim aria-hidden="true" className="fixed inset-0 z-40 bg-ink/36" />
+      <div data-scrim aria-hidden="true" className={`fixed inset-0 z-40 ${ds.tone.scrim}`} />
       <div
         role="alertdialog"
         aria-modal="true"

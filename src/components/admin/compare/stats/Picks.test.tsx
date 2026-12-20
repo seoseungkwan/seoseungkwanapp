@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import { compareMonths } from '@/lib/admin/compare/months'
 import { SIDO_LIST } from '@/lib/admin/region'
 import { COMPARE_SECTIONS, firstPick, hospitalsIn, pickedHospitals, Picks, type ComparePick } from './Picks'
@@ -61,6 +63,29 @@ const links = () => within(screen.getByRole('navigation', { name: '의원 비교
 const lit = () => links().filter((link) => link.getAttribute('aria-current') === 'true').map((link) => link.textContent)
 
 describe('AC-12508.1 처음 화면', () => {
+  it('AC-17117.1: 고르기가 열린 뒤에도 의원 비교 위에 userCheck와 관리자 한 줄만 보인다', () => {
+    draw()
+    const h1 = screen.getByRole('heading', { level: 1 })
+    const label = screen.getByText('관리자')
+    expect(h1.textContent).toBe('의원 비교')
+    expect(h1.previousElementSibling).toBe(label)
+    expect(label.textContent).toBe('관리자')
+    const icon = render(<Icon name="userCheck" size={14} />).container.querySelector('svg')!
+    const svg = label.querySelector('svg')
+    expect(svg?.innerHTML).toBe(icon.innerHTML)
+    expect(svg?.getAttribute('aria-hidden')).toBe('true')
+    expect([svg?.getAttribute('width'), svg?.getAttribute('height')]).toEqual(['14', '14'])
+    expect(h1.classList).toContain('text-display-m')
+    expect(h1.closest('[data-rise="0"]')?.querySelectorAll('p')).toHaveLength(1)
+    expect([...label.classList]).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-accent']))
+  })
+
+  it('AC-17118.4: 지금 보고 있는 구역의 바로가기에만 ds.tone.on이 붙는다', () => {
+    draw()
+    const on = ds.tone.on.split(' ')
+    expect(links().filter((a) => on.every((token) => a.classList.contains(token)))).toEqual([links()[0]])
+  })
+
   it('AC-12508.1: 처음 고른 것 = 지역 전체 · 지난달 · 뺀 의원 없음', () => {
     expect(firstPick(TODAY)).toEqual({ region: '전체', span: { kind: 'month', month: '2026-11' }, off: new Set() })
     expect(firstPick('2027-01-05').span).toEqual({ kind: 'month', month: '2026-12' })

@@ -102,14 +102,28 @@ describe('AC-7611.2: 원장 — 제목 "직원" 아래 작은 메뉴, 그 아래
     expect(screen.getByText('직원 페이지 본문')).toBeTruthy()
   })
 
-  it('AC-7611.2: 원장 화면의 제목은 다른 탭 제목과 같은 모양(title 600 ink)이다', async () => {
+  it('AC-7611.2 · AC-17117.1: 원장 화면의 제목은 다른 탭 제목과 같은 모양(display-m 600 ink)이다', async () => {
     render(await layout())
     const h1 = screen.getByRole('heading', { level: 1, name: '직원' })
-    expect((h1.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['text-title', 'font-semibold', 'text-ink']))
+    expect((h1.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['text-display-m', 'font-semibold', 'text-ink']))
+    expect(h1.closest('[data-rise="0"]')).not.toBeNull()
+    expect(h1.previousElementSibling).toBeNull()
   })
 })
 
 describe('AC-7611.3: 데스크 — 막힌 화면(DeskGate)만, 직원 페이지는 그리지도 읽지도 않는다', () => {
+  it('AC-17117.2: 데스크 막힘 안내 제목은 직원 탭 머리말로 바뀌지 않는다', async () => {
+    currentMe.mockResolvedValue(DESK)
+    render(
+      <AppShell hospitalName="가나 의원" email="desk@example.com" isAdmin={false} desk>
+        {await layout()}
+      </AppShell>,
+    )
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(h1.textContent).toBe('데스크 계정은 볼 수 없는 화면이에요')
+    expect(h1.closest('[data-rise="0"]')).toBeNull()
+  })
+
   it.each(PAGES)('AC-7611.3: %s는 데스크가 열 수 있는 주소가 아니다(isDeskPath 거짓)', (path) => {
     expect(isDeskPath(path)).toBe(false)
   })
