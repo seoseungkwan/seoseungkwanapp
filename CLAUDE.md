@@ -9,7 +9,7 @@
 - 시험: Vitest 4 (node 환경, `TZ=Asia/Seoul`). E2E 도구: `@playwright/test` 1.64.1 (`npm run e2e`, `npm test`와 따로, ADR-017)
 - 파일 읽기: SheetJS `xlsx` 0.20.3 (CDN 패키지)
 - Supabase(서울, 무료 플랜) · 구글 OAuth · Vercel · Claude API — 패키지는 쓰는 기능에서 넣는다
-- 스타일링: 앱 화면은 Tailwind CSS v4(`@theme inline`은 토큰을 `var()`로만 가리킴, 반복 모양은 `components/ui/classes.ts`), 랜딩은 CSS Modules(`*.module.css`). 토큰은 `src/app/globals.css` `:root` 한 곳(ADR-019). 글꼴은 `next/font/local`의 Pretendard (ADR-014·ADR-015·ADR-019)
+- 스타일링: 앱 화면은 Tailwind CSS v4(`@theme inline`은 토큰을 `var()`로만 가리킴, 반복 모양은 `components/ui/classes.ts`), 랜딩은 CSS Modules(`*.module.css`). 토큰은 `src/app/globals.css` — `:root`(어두운 값)와 밝은 울타리 `[data-paper]` · 인쇄 블록(ADR-019 · ADR-093). 글꼴은 `next/font/local`의 Pretendard (ADR-014·ADR-015·ADR-019)
 - 청구 사전점검(ADR-016): 크롬 확장 Manifest V3(`extension/`, 웹스토어 비공개 등록, 권한은 `nativeMessaging`만) · 네이티브 메시징 도우미 C#/.NET Framework 4.8(`helper/`, 윈도우 기본 탑재. 비트의 .NET Framework DLL을 그대로 불러 쓰려고. FlaUI·DPAPI). 확장이 없으면 도우미 창구 모드(`--serve`, 윈도 시작 프로그램)가 `ws://127.0.0.1:47613`으로 사이트와 바로 잇고, 서명한 새 판(`/helper-update/latest.json` → GitHub 릴리스 zip)을 스스로 받아 바뀐다(ADR-072). 도우미는 GitHub Actions 윈도우 빌드(`.github/workflows/helper.yml`, exe 서명 없음 · 판 zip은 비밀값 `HELPER_SIGN_KEY`로 서명)로 만든다. 플랫폼과 상관없는 부분(`Precheck.Core`, netstandard2.0)은 이 서버에서 .NET 10 SDK로 시험한다(`dotnet test`, vitest 감싸개 `helper/tests/*.dotnet.test.ts`로 부름)
 
 ## 아키텍처 규칙

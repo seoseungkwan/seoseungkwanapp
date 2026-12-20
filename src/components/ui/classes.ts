@@ -1,10 +1,12 @@
 // 앱 화면 공통 모양 — docs/UI_GUIDE.md '공통 모양'(단추·글자 단추·입력·칩·표·패널·떠 있는 층)을 Tailwind 클래스 묶음 ds로 (ADR-015·ADR-019, b2b-redesign REQ-204).
-// 색·글자·모서리·그림자는 globals.css @theme 토큰만 쓴다(기본 색 팔레트는 지웠다. 흰 글자는 text-surface).
+// 색·글자·모서리·그림자는 globals.css @theme 토큰만 쓴다(기본 색 팔레트는 지웠다. 기본 단추 글자는 text-on-action, 밝은 채움 위 글자는 text-surface).
+// 빛결 나이트(ui-glow design.md §5, ADR-093): 앱은 어두운 화면이다. 올림 바탕은 raised, 초점 · 기본 단추 올림에는 빛(shadow-glow)이 붙는다.
+// 어두운 데서 뒤집히는 짝(bg-ink 바탕 · 밝은 채움 없는 text-surface 등)은 darkRules.ts가 잡는다
 // Tailwind는 소스 글자에서 클래스 이름을 찾는다 → 이름은 늘 통째로 적는다(조각을 이어 붙여 만들지 않는다).
 // 같은 속성의 클래스를 한 요소에 둘 겹치면 어느 쪽이 이길지 모른다 → 크기·종류가 다르면 묶음을 따로 둔다(button.primary / primarySmall)
 
-// 초점(키보드): 2px accent 고리, 2px 띄움. 모든 조작 요소 공통
-const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+// 초점(키보드): 2px accent 고리, 2px 띄움 + 빛(ui-glow AC-17106.2). 모든 조작 요소 공통
+const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:shadow-glow'
 
 // 막힘(disabled·aria-disabled 준비 전): 40% 흐림 + not-allowed 커서. 올림 변화는 각 묶음이 not-disabled:not-aria-disabled:로만 준다
 const disabled =
@@ -31,7 +33,7 @@ export const ui = {
 // 간격은 단계 0·0.5·1·1.5·2·3·4·5·6·8·12·16·24와 px뿐이다(classes.test.ts AC-204.6 규칙 시험). 넘침 자르기는 overflow-clip.
 // 표의 tdNum·check는 아직 쓰는 화면이 없다 — 다음 대시보드 명세가 쓴다(차트 부품과 같다). button.ghost는 오류 화면 [로그아웃]이 쓴다(ui-90 TASK-8)
 
-// 단추 공통: 4px 모서리, 1px 테두리(색은 종류마다), 가운데 정렬, 사이 8px, 줄바꿈 없음, 그림자 없음, 짧은 반응·기다림 모양.
+// 단추 공통: control 모서리, 1px 테두리(색은 종류마다), 가운데 정렬, 사이 8px, 줄바꿈 없음, 늘 붙은 그림자 없음(초점 · 올림 빛만), 짧은 반응·기다림 모양.
 // 굵기·높이·좌우 여백은 크기·종류 묶음이 하나씩만 준다(같은 속성 클래스가 겹치지 않게). flex 크기는 놓는 자리가 정한다
 const dsButtonBase = `inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border ${focusRing} ${disabled} ${dsPress} ${dsBusy}`
 // 기본 36px·좌우 16px·body 500 / 작은 32px·좌우 12px·small 500 / 큰 44px·좌우 20px·body 600 / 글자만 작은 32px·좌우 8px. 휴대폰은 모두 44px
@@ -40,12 +42,15 @@ const dsSizeSmall = 'h-8 px-3 text-small font-medium max-md:h-11'
 const dsSizeSmallBold = 'h-8 px-3 text-small font-semibold max-md:h-11'
 const dsSizeGhost = 'h-8 px-2 text-small font-medium max-md:h-11'
 const dsSizeLarge = 'h-11 px-5 text-body font-semibold max-md:h-11'
-// 올림 색은 막히지 않았을 때만
-const dsPrimaryTone = 'border-transparent bg-accent text-surface not-disabled:not-aria-disabled:hover:bg-accent-strong'
-const dsSecondaryTone = 'border-line-strong bg-surface text-ink not-disabled:not-aria-disabled:hover:bg-canvas'
-const dsAccentOutlineTone = 'border-accent bg-surface text-accent not-disabled:not-aria-disabled:hover:bg-accent-soft'
-const dsGhostTone = 'border-transparent text-ink-2 not-disabled:not-aria-disabled:hover:bg-canvas'
-const dsDangerTone = 'border-line-strong bg-surface text-negative not-disabled:not-aria-disabled:hover:bg-canvas'
+// 올림 색은 막히지 않았을 때만. 기본 단추는 action 바탕 + on-action 글자(4.5:1 이상) → 올림 action-hover + 빛,
+// 보조 · 위험 · 구글은 raised 바탕 → 올림 accent-rim 테두리(ui-glow AC-17106.1)
+const dsPrimaryTone =
+  'border-transparent bg-action text-on-action not-disabled:not-aria-disabled:hover:bg-action-hover not-disabled:not-aria-disabled:hover:shadow-glow'
+const dsDangerSolidTone = 'border-transparent bg-negative text-surface not-disabled:not-aria-disabled:hover:shadow-glow'
+const dsSecondaryTone = 'border-line-strong bg-raised text-ink not-disabled:not-aria-disabled:hover:border-accent-rim'
+const dsAccentOutlineTone = 'border-accent bg-raised text-accent not-disabled:not-aria-disabled:hover:bg-accent-soft'
+const dsGhostTone = 'border-transparent text-ink-2 not-disabled:not-aria-disabled:hover:bg-raised'
+const dsDangerTone = 'border-line-strong bg-raised text-negative not-disabled:not-aria-disabled:hover:border-accent-rim'
 
 // 칩: 20px·좌우 6px·caption 500·4px·1px 테두리(없으면 투명)·아이콘(12px)과 글자 사이 4px
 const dsChipBase = 'inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-control border px-1.5 text-caption font-medium'
@@ -68,6 +73,8 @@ export const ds = {
     ghostSmall: `${dsButtonBase} ${dsSizeGhost} ${dsGhostTone}`, // 승인 대기 위 줄 [로그아웃]
     googleLarge: `${dsButtonBase} ${dsSizeLarge} ${dsSecondaryTone}`, // [구글로 시작하기] — 안에 GoogleMark 18. 로그인 카드만 쓴다(dashboard-ux AC-2707.5)
     secondaryLarge: `${dsButtonBase} ${dsSizeLarge} ${dsSecondaryTone}`, // 보조 큰 단추(보조 색 × 큰 크기, dashboard-ux AC-2707.5): 연결 확인·로그인으로 같은 일반 용도
+    // 지우기 확인(예약 [지우기], ui-glow AC-17106.1): primary 크기 · 글자 · 누름 · 기다림에 negative 채움 + 흰 글자(밝은 채움 위 --surface 9.49:1)
+    dangerSolid: `${dsButtonBase} ${dsSize} ${dsDangerSolidTone}`,
   },
 
   // 글자 단추·링크: 바탕 없음·accent·body 500 → 올림 밑줄(아래 3px), 색 150ms(transition). 휴대폰은 44px 높이
@@ -99,8 +106,8 @@ export const ds = {
     warning: `${dsChipBase} border-transparent bg-warning-soft text-warning`, // 승인 대기·살펴볼 것
   },
 
-  // 패널: surface·1px line·4px·그림자 없음. 안쪽은 머리(panelHead)와 몸(panelBody)이 준다
-  panel: 'min-w-0 rounded-control border border-line bg-surface',
+  // 패널: surface·1px line·카드 모서리(rounded-card, ui-glow AC-17106.3)·그림자 없음. 안쪽은 머리(panelHead)와 몸(panelBody)이 준다
+  panel: 'min-w-0 rounded-card border border-line bg-surface',
   // 머리 줄: 제목(panelTitle) 왼쪽 · 보조 글(count) 오른쪽. 좌우 20px·위 16px(휴대폰 16·12)
   panelHead: 'flex items-center justify-between gap-3 px-5 pt-4 max-md:px-4 max-md:pt-3',
   panelTitle: 'text-subtitle font-semibold text-ink',
@@ -108,13 +115,13 @@ export const ds = {
   // 몸: 좌우 20px·위 16px·아래 20px(휴대폰 16·8·16)
   panelBody: 'px-5 pt-4 pb-5 max-md:px-4 max-md:pt-2 max-md:pb-4',
 
-  // 표: 감싸개가 옆으로 밀린다. 머리 40px(small 500 muted·아래 선), 몸 44px(ink), 줄 올림 canvas, 마지막 줄 아래 선 없음.
+  // 표: 감싸개가 옆으로 밀린다. 머리 40px(small 500 muted·아래 선), 몸 44px(ink), 줄 올림 raised, 마지막 줄 아래 선 없음.
   // 줄무늬·모서리·바깥 테두리가 없다
   table: {
     wrap: 'min-w-0 overflow-x-auto',
     table: 'w-full border-collapse text-small',
     th: 'h-10 whitespace-nowrap border-b border-line px-3 text-left font-medium text-muted first:pl-5 last:pr-5',
-    row: 'hover:bg-canvas last:*:border-b-0',
+    row: 'hover:bg-raised last:*:border-b-0',
     td: `${dsCell} text-ink`,
     tdSub: `${dsCell} text-ink-2`, // 보조 칸(규격·시각)
     tdNum: `${dsCell} text-right tabular-nums text-ink`, // 숫자 칸
@@ -123,7 +130,7 @@ export const ds = {
     emptyRow: 'h-12 px-5 text-muted',
   },
 
-  // 떠 있는 층(계정 메뉴·확인 창): 8px 모서리. 그림자는 여기(와 툴팁)에만
+  // 떠 있는 층(계정 메뉴·확인 창): float 모서리(어두운 12px). 그림자는 여기(와 툴팁 · tone.toast)에만
   layer: 'rounded-float border border-line bg-surface shadow-float',
 
   // 기간 단추 묶음(dashboard-ux AC-2703.2·AC-2707.4, 시안 .seg): 대시보드 추이 빠른 단추·통계 기간 고르기가 같이 쓴다. 값은 통계 기간 고르기 단추 그대로다.
@@ -134,7 +141,18 @@ export const ds = {
     button:
       'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
     on: 'bg-accent-soft font-semibold text-accent-strong',
-    off: 'font-medium text-ink-2 transition hover:bg-canvas',
+    off: 'font-medium text-ink-2 transition hover:bg-raised',
+  },
+
+  // 어두운 갈음 표(ui-glow design.md §5, AC-17106.5): 어두운 데서 옛 bg-ink 자리를 갈음하는 모양 여섯. 크기 · 자리 · fixed · z-* · 모서리는 놓는 자리가 그대로 준다.
+  // 밝은 울타리(data-paper) 안의 bg-ink는 밝은 값이라 그대로 둔다
+  tone: {
+    scrim: 'bg-canvas/72', // 가림막(확인 창 · 판 뒤) — 옛 bg-ink/36
+    scrimSoft: 'bg-canvas/56', // 옅은 가림막 — 옛 bg-ink/20 · bg-ink/18
+    toast: 'border border-line-strong bg-raised text-ink shadow-float', // 떠 있는 작은 칸(알림 · 팁 · 짧은 알림) — 옛 bg-ink text-surface shadow-float
+    on: 'border-accent-rim bg-accent-soft font-semibold text-accent-strong', // 켜짐(눌린 고르기 단추) — 옛 border-ink bg-ink text-surface
+    badge: 'border border-line-strong bg-raised text-ink', // 글자 표지(번호 · 글자 동그라미) — 옛 bg-ink text-surface
+    mark: 'bg-ink-2', // 표시 선(목표 선 · 기준 선) — 옛 bg-ink
   },
 
   // 막대 그래프를 감싸는 칸(dashboard-ux AC-2707.4): 칸이 날짜 글자보다 좁아도 글자가 오른쪽으로 넘쳐 휴대폰 쪽이 옆으로 밀리지 않게 한다(tab-frame AC-311.7).

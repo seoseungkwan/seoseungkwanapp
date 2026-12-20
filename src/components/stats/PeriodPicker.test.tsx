@@ -89,7 +89,7 @@ describe('TASK-5: 단추 모양 글 — 통계 화면 빠른 단추와 같은 �
       'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
     )
     expect(PERIOD_ON).toBe('bg-accent-soft font-semibold text-accent-strong')
-    expect(PERIOD_OFF).toBe('font-medium text-ink-2 transition hover:bg-canvas')
+    expect(PERIOD_OFF).toBe('font-medium text-ink-2 transition hover:bg-raised') // ds.segment.off(ui-glow AC-17106.3)
   })
 })
 

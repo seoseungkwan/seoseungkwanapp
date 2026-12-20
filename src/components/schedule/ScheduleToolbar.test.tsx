@@ -68,7 +68,7 @@ describe('ScheduleToolbar — 차례·글자 (AC-10106.2)', () => {
   it('AC-10106.2: [일정 추가]는 주 단추이고 앞에 더하기 그림(aria-hidden)이 있다', () => {
     draw('month')
     const add = screen.getByRole('button', { name: '일정 추가' })
-    expect(add.className).toContain('bg-accent')
+    expect(add.className).toContain('bg-action')
     const svg = add.querySelector('svg')
     expect(svg?.getAttribute('aria-hidden')).toBe('true')
     expect(svg?.querySelector('path')?.getAttribute('d')).toBe('M8 3v10M3 8h10')

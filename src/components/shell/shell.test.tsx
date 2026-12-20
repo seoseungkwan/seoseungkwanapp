@@ -1548,10 +1548,10 @@ describe('AccountMenu', () => {
     }
   })
 
-  it('AC-304.4: 계정 단추는 올림과 열린 동안 바탕 canvas(색 150ms), 메뉴 층은 나타날 때만 투명·위 4px에서 제자리로 150ms, 닫으면 바로 없어진다', async () => {
+  it('AC-304.4·AC-17106.1: 계정 단추는 올림에 테두리 강조(ds 보조 단추)와 열린 동안 바탕 canvas(색 150ms), 메뉴 층은 나타날 때만 투명·위 4px에서 제자리로 150ms, 닫으면 바로 없어진다', async () => {
     const user = userEvent.setup()
     render(<AccountMenu email={EMAIL} hospitalName={HOSPITAL} isAdmin />)
-    hasAll(button(), 'transition not-disabled:not-aria-disabled:hover:bg-canvas aria-expanded:bg-canvas')
+    hasAll(button(), 'transition not-disabled:not-aria-disabled:hover:border-accent-rim aria-expanded:bg-canvas')
     await user.click(button())
     expect(button().getAttribute('aria-expanded')).toBe('true')
     const layer = screen.getByRole('menu').parentElement as HTMLElement

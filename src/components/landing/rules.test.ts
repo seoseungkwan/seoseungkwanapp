@@ -649,14 +649,15 @@ describe('AC-212.2: base.module.css — 요소 초기화는 @layer base 안, 틀
     for (const bp of [768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', size], SIZE_KEYS, bp), `@${bp}`).toEqual(want)
   })
 
-  const TONES: Array<[string, keyof typeof ds.button]> = [
-    ['.btnPrimary', 'primary'],
-    ['.btnSecondary', 'secondary'],
+  // ui-glow TASK-1이 ds 단추 색을 어두운 모양(--action · --raised)으로 바꿨다. 랜딩 단추는 Phase 2 TASK-7(AC-17111.1)이 바꾸므로,
+  // 그때까지 이 시험은 ds와 견주지 않고 ui-glow 전 ds 단추 색(= 지금 랜딩 값)을 글자 그대로 박는다
+  const TONES: Array<[string, Record<string, string>]> = [
+    ['.btnPrimary', { background: 'var(--accent)', color: 'var(--surface)', 'border-color': 'transparent', 'hover:background': 'var(--accent-strong)' }],
+    ['.btnSecondary', { background: 'var(--surface)', color: 'var(--ink)', 'border-color': 'var(--line-strong)', 'hover:background': 'var(--canvas)' }],
   ]
-  it.each(TONES)('AC-212.2: 단추 .btn + %s의 바탕·글자·테두리 색과 올림 바탕은 ds.button.%s와 같다', (tone, key) => {
+  it.each(TONES)('AC-212.2: 단추 .btn + %s의 바탕·글자·테두리 색과 올림 바탕은 ui-glow 전 ds 단추 값 그대로다(TASK-7 AC-17111.1 전까지)', (tone, want) => {
     const keys = [...TONE_KEYS, 'hover:background']
-    const want = only(dsValues(ds.button[key]), keys)
-    expect(Object.keys(want).sort(), `ds.button.${key}에서 읽은 색 값`).toEqual([...keys].sort())
+    expect(Object.keys(want).sort()).toEqual([...keys].sort())
     for (const bp of [0, 768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', tone], keys, bp), `@${bp}`).toEqual(want)
   })
 

@@ -11,7 +11,8 @@
 > 시안과 명세가 다르면 명세가 이긴다(`specs/b2b-redesign/design.md` '시안과 다른 점'). 부딪히면 plan.md가 이긴다. 사용자가 따로 줄 UI/UX md 파일(plan.md §12)이 오면 보강한다.
 
 ## 원칙
-1. 밝은 화면만 쓴다. 다크 모드는 만들지 않는다 **(사용자)**
+1. 앱은 어두운 화면 하나, 기존 양식 · 종이 · 인쇄는 밝은 울타리(`data-paper`) 안에서 지금 모양 그대로다. 밝은 판 · 다크 모드 고르기 단추는 만들지 않는다 **(사용자, 2026-12-20, `specs/ui-glow`, ADR-093)**
+   - 옛 원칙 "밝은 화면만 쓴다. 다크 모드는 만들지 않는다" **(사용자)** — ADR-093이 이긴다(앱 틀 · 탭 · 로그인 · 랜딩은 어두운 값, 양식 · 종이 · 인쇄만 밝은 값)
 2. 데이터가 주인공이다. 대시보드와 통계 차트가 중심 그림이고 장식은 없다(Linear의 절제, Stripe 대시보드의 데이터 중심, 토스의 정돈) **(사용자, 2026-10-30)**
 3. 상자 대신 선으로 나눈다. 덩어리는 1px 선과 여백으로 나누고, 테두리 상자는 꼭 필요한 곳에 하나만 둔다
 4. 색은 중립 회색 + 강조색 파랑 하나다. 상태 색(늘어남·줄어듦·주의)은 글자·기호와 함께만 쓴다. 로고만 예외다
@@ -21,6 +22,8 @@
 8. 휴대폰과 PC를 모두 맞춘다. 휴대폰은 한 줄 배치와 44px 누름 영역, PC는 12칸이다
 
 ## 하지 마라
+> ADR-093(`specs/ui-glow`)이 이 표의 몇 줄을 이긴다. 옛 줄은 지우지 않는다. 그라데이션 · 원형 빛 · 유리 효과(흐림) · 빛 그림자는 정한 장식 여섯 `[data-loadbar]` · `[data-qband]` · `[data-login-glow]` · `[data-drift]` · `[data-app-header]`(흐림은 `::before`에만) · `shadow-glow`에서만 이긴다(값은 모두 `var(토큰)`, `globals.css`의 그 선택자 안에만, class로는 여전히 금지). 모서리는 `rounded-card`가 더해진다. 움직임은 아래 '움직임'의 정한 이름에서만 이긴다. '제목 반쪽' 색칠은 머리말의 강조 낱말 하나를 강조색 글자(`text-accent`, 그라데이션 글자는 여전히 금지)로 쓰는 것만, '숫자 순환'은 머리말 숫자 하나가 0에서 마지막 값까지 한 번 세는 것(`CountUp`)만 ADR-093이 이긴다
+
 | 금지 | 이유 |
 |------|------|
 | 그라데이션(바탕·글자·선), 원형 빛, 격자 바탕, 유리 효과(blur·`backdrop-filter`), `filter` | 장식이다. "AI가 만든 템플릿" 느낌 **(사용자)** |
@@ -39,6 +42,7 @@
 | `[서비스 이름]`·`[금액]` 같은 빈칸 글자 | 자연스러운 문구로 바꿨다(아래 '문구') |
 
 ## 토큰 (`src/app/globals.css` `:root`)
+- ADR-093(`specs/ui-glow`): 토큰 이름은 그대로이고 값만 바뀌었다. layer 밖 `:root`가 어두운 값(`color-scheme: dark`), 밝은 울타리 `[data-paper]`가 이 결정 전 밝은 값을 글자 그대로 다시 적고(`color-scheme: light`), `@media print`의 `:root`가 같은 밝은 값으로 돌아간다. 예약 화면 뿌리 `[data-cal-root]`는 병원 기본 색으로 옅은 바탕 하나만 다시 셈한다. 토큰 블록은 이 넷이고 이름 모음 · 값은 `src/app/theme.test.ts`가 묶는다. 아래 표의 16진수는 밝은 값이다(어두운 값은 `globals.css` `:root`와 `specs/ui-glow/design.md` §1)
 - 값은 layer 밖 `:root` 한 곳에 CSS 변수로 둔다(ADR-019). 16진수·`rgb(`·`color-mix(`는 이 블록 밖에 없다(로고·구글 마크 빼고)
 - 앱(Tailwind v4)은 `@theme inline`이 이 변수를 `var()`로만 가리킨다. Tailwind 기본 색·모서리·그림자·글자 크기는 `initial`로 지워서 토큰 이름만 클래스가 된다(`text-ink`·`bg-canvas`·`rounded-control`·`shadow-float`·`text-small`). 흰 글자는 `text-surface`
 - 랜딩(CSS Modules)은 같은 변수를 `var(--ink)`처럼 바로 쓴다
@@ -118,6 +122,7 @@
 | `talk-mark` | `#FFF3B0` | 저절로 채운 칸의 칠. 글은 `ink` |
 
 ### 대비 (흰 바탕)
+- ADR-093: 앱의 어두운 바탕(`--canvas` · `--surface` · `--raised`) 위 글자 토큰과 정한 짝(칩 · 기본 단추 `--on-action`/`--action` · 예약 옅은 칸 · 휴가 칩 · Q 띠 · 열지도)은 모두 4.5:1 이상이다. 밝은 채움(`BRIGHT_FILLS`, `components/ui/darkRules.ts`) 위 글자는 `text-surface`이고 4.5:1 이상인 색만 목록에 든다. `src/app/contrast.test.ts`가 `globals.css` 값(`color-mix` 포함)을 읽어 셈한다. 아래 줄은 밝은 울타리 안(밝은 값)의 대비다
 - 글자 색 ink·ink-2·muted·accent·negative·warning은 4.5:1 이상이다. positive는 옅은 바탕 위에서 4.58:1로 겨우 넘는다 → 칩 글자는 500 이상
 - `chart-3`(재진 막대)·`chart-prev`·`faint`는 3:1이 안 된다. 차트 값은 늘 글자와 화면 읽기 표로도 준다
 - **글자는 `muted` 이상이다.** `faint`는 차트 표시(`bg-faint`)에만 쓰고 글자색으로 쓰지 않는다. 규칙 시험(`components/ui/classes.test.ts`)이 글자색 `text-faint`(변형 앞말 포함)를 잡는다. 값 없음 "–"·날짜 줄 "·"·기능 목차 "준비 중"·미리보기의 지금 아닌 탭은 `muted`다 (ui-90, 총괄 결정)
@@ -336,6 +341,7 @@
 - 관리자 빈 탭: 표 머리를 두고 한 줄 안내(시안 문구, "대기 중인 신청이 없어요" 등)
 
 ## 앱 틀 (붙는 띠 + 탭)
+- ADR-093(`specs/ui-glow`): 위쪽 띠 묶음은 `data-app-header` 표시를 달고, 흐림(`backdrop-filter`)과 반투명 바탕은 `globals.css`의 `[data-app-header]::before`에만 있다. 지금 탭 밑줄은 `data-tab-runner` 한 줄이 탭 사이를 미끄러지고(빛 `var(--elev-glow)`), 불러오기 줄은 `data-loadbar`(그라데이션 + 빛)다. 모양은 class가 아니라 이 표시의 선택자에만 있다
 - **건너뛰기 링크**: 문서 순서로 첫 조작 요소가 `<a href="#main">본문으로 건너뛰기</a>`다. 평소에는 `sr-only`, 키보드 초점이면 왼쪽 위 띠 위에 보인다(높이 44px, `surface`, 1px `line`, `rounded-float`, `shadow-float`, body 600, 2px `accent` 초점 고리). 본문 `main`은 `id="main"`·`tabIndex={-1}`이다
 - **탭 이름**(브라우저 탭): 앱 화면은 "화면 이름 · 의원 이름"(`(app)/layout.tsx`의 `generateMetadata`, 레이아웃과 같은 요청 안 캐시 읽기 `currentMe`). 화면 이름은 대시보드·통계·청구·환자·매출·AI 리포트·서식·비트 PC 연결·가입 승인·업무일지와 준비 중 기능의 이름이고 모두 다르다. 앱 밖은 "화면 이름 · 병원 업무 도구"(뿌리 `title.template`): 처음 화면 "숫자로 보는 우리 의원" · 로그인 · 가입 신청 · 승인 대기 / 가입 승인 안 됨 · 없는 주소 "찾는 화면이 없어요" · 오류 화면 "오류 · 병원 업무 도구"
 - 위쪽 띠와 탭 줄이 한 묶음으로 화면 위에 붙어 따라온다(`sticky top-0 z-10`). 위쪽 가로 탭을 그대로 쓴다 **(사용자, 2026-10-30)**
@@ -560,6 +566,8 @@
 - 제목과 랜딩 약속 문구에 줄바꿈 태그를 넣지 않는다
 
 ## 움직임
+- ADR-093(`specs/ui-glow`): 정한 움직임 이름은 `ui-rise`(등장, `data-rise`) · `ui-draw`(선 긋기, `data-draw`) · `ui-reveal`(로그인 머리말) · `ui-drift`(로그인 입자) · `ui-breathe`(로그인 바탕 빛) · `ui-leave`(로그인 나가기) 여섯과 탭 밑줄 `[data-tab-runner]`의 미끄러짐 전환이다. 모두 `globals.css`의 `@media (prefers-reduced-motion: no-preference)` 블록 안에만 있고 `!important`가 없다. 움직임 줄이기 기기에서는 하나도 시작하지 않는다(전역 끄기 규칙도 그대로)
+- 아래 옛 줄(장식 움직임 · 숫자 순환 없음, 정한 이름 밖 keyframes 없음)은 지우지 않는다. 위 정한 이름과 머리말 숫자 한 번 세기(`CountUp`)에서만 ADR-093이 이긴다
 - 장식으로 움직이는 것이 없다. 히어로 숫자 순환·장식 애니메이션·`animate-*`가 없고, `@keyframes`는 아래 '비트 읽는 표시' 둘과 통계 화면 셋(`st-donut`·`st-rise`·`st-in`, 아래 '통계 화면(first90)')·로그인 숫자 슬라이드쇼 하나(`ln-pulse`) 밖에 없다
 - 모션 줄이기 전역 규칙(`globals.css`)은 그대로 둔다. 아래 짧은 반응과 비트 읽는 표시, 통계 화면 움직임, 로그인 숫자 슬라이드쇼도 이 규칙이 모두 끈다
 

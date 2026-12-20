@@ -26,8 +26,8 @@ const ARRIVALS: readonly [ArrivalPick, string][] = [
   ['noshow', '안 옴'],
 ]
 const AUTO_HELP = '자동: 같은 날 같은 차트번호로 비트 접수가 있으면 왔음, 예약 시간이 끝나도 없으면 안 옴. 손으로 고르면 그 값이 먼저예요.'
-// 확인 [지우기]: 기본 단추 모양에 negative 바탕(같은 속성 클래스가 겹치지 않게 accent 색 묶음만 갈아 끼운다)
-const DELETE_NOW = ds.button.primary.replace('bg-accent text-surface not-disabled:not-aria-disabled:hover:bg-accent-strong', 'bg-negative text-surface')
+// 확인 [지우기]: 기본 단추와 같은 크기 · 누름 · 기다림에 negative 채움(ui-glow AC-17106.1 · AC-17106.6 — 기본 단추 글을 바꿔 끼우지 않고 ds 키를 쓴다)
+const DELETE_NOW = ds.button.dangerSolid
 
 function arrivalText(appt: CalAppt, linked: boolean): { now: ReactNode; why: string } {
   const shown = shownStatus(appt)

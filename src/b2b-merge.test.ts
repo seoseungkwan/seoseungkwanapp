@@ -21,9 +21,10 @@ function sources(dir: string): string[] {
 const CLAIM_DIR = 'src/components/claim'
 const SETUP_FILES = ['SetupScreen.tsx', 'SetupAlert.tsx', 'StepGuide.tsx', 'ClaimEntry.tsx'].map((f) => `${CLAIM_DIR}/setup/${f}`)
 
-// b2b src/app/theme.test.ts(AC-221.1)의 옛 Tailwind 이름 정규식과 같은 목록
+// b2b src/app/theme.test.ts(AC-221.1)의 옛 Tailwind 이름 정규식과 같은 목록.
+// rounded-card는 ui-glow(AC-17106.3 · AC-17106.4)부터 새 토큰 --r-card(카드 11px)라 옛 이름이 아니다 — rounded-chip만 남는다
 const OLD_CLASS =
-  /(?<![\w-])(?:text-(?:table|tab|panel|logo|title-sm|kpi-sm|kpi)|rounded-(?:card|chip)|(?:bg|text|border(?:-[trblxyse])?|outline|ring(?:-offset)?|fill|stroke|divide|decoration|accent|caret|shadow|placeholder|from|via|to)-(?:ok-soft|ok|danger-soft|danger|warn))(?:\/\d+)?(?![\w-])/g
+  /(?<![\w-])(?:text-(?:table|tab|panel|logo|title-sm|kpi-sm|kpi)|rounded-chip|(?:bg|text|border(?:-[trblxyse])?|outline|ring(?:-offset)?|fill|stroke|divide|decoration|accent|caret|shadow|placeholder|from|via|to)-(?:ok-soft|ok|danger-soft|danger|warn))(?:\/\d+)?(?![\w-])/g
 // b2b src/app/fonts.test.ts(AC-203.3)의 굵기 규칙: 400·500·600 밖의 굵기 클래스(+ 숫자를 바로 적은 굵기)
 const BAD_WEIGHT = /(?<![\w-])font-(?:extrabold|bold|black|extralight|light|thin|\[(?!(?:400|500|600)\])[^\]]*\])(?![\w-])/g
 // ui 참조(ui.chip…)와 classes에서 불러오는 이름
@@ -36,7 +37,6 @@ const classesImports = (text: string) => [...text.matchAll(CLASSES_IMPORT)].map(
 describe('AC-034.3: 청구 화면 폴더(시험 밖)는 ds만 쓰고 옛 이름·400~600 밖 굵기가 없다', () => {
   it('AC-034.3: 검사 규칙 자체가 잡아야 할 것을 잡고, 새 이름은 잡지 않는다', () => {
     for (const bad of [
-      'rounded-card',
       'rounded-chip',
       'text-table',
       'text-tab',
@@ -60,6 +60,7 @@ describe('AC-034.3: 청구 화면 폴더(시험 밖)는 ds만 쓰고 옛 이름�
     }
     for (const ok of [
       'rounded-control',
+      'rounded-card', // ui-glow AC-17106.3: 패널 카드 모서리(--r-card)
       'text-small',
       'text-body',
       'text-subtitle',
@@ -277,13 +278,17 @@ describe('AC-034.5: 합친 뒤 설정 파일', () => {
     expect(text).toContain('helper/tests/*.test.ts(도우미 C# 시험 감싸개)')
   })
 
-  it('AC-034.5: CLAUDE.md 기술 줄에 b2b 스타일링 줄(:root 한 곳·Pretendard, ADR-019)과 청구 줄(ADR-016)이 둘 다 있다', () => {
+  it('AC-034.5·AC-17103.6: CLAUDE.md 기술 줄에 스타일링 줄(:root 어두운 값 + 밝은 울타리 [data-paper] · 인쇄 블록 · Pretendard, ADR-019 · ADR-093)과 청구 줄(ADR-016)이 둘 다 있다', () => {
     const doc = read('CLAUDE.md')
     expect(doc).not.toMatch(/^(<<<<<<<|=======|>>>>>>>)/m)
     const tech = doc.slice(doc.indexOf('## 기술 스택'), doc.indexOf('## 아키텍처 규칙')).split('\n')
     const styling = tech.filter((l) => l.startsWith('- 스타일링:'))
     expect(styling).toHaveLength(1)
-    for (const part of ['`src/app/globals.css` `:root` 한 곳(ADR-019)', 'Pretendard']) expect(styling[0]).toContain(part)
+    // ui-glow AC-17103.6: 옛 글 '`:root` 한 곳(ADR-019)'은 어두운 :root와 밝은 울타리 · 인쇄 블록으로 바뀌었다
+    for (const part of ['토큰은 `src/app/globals.css` — `:root`(어두운 값)와 밝은 울타리 `[data-paper]` · 인쇄 블록(ADR-019 · ADR-093)', 'Pretendard']) {
+      expect(styling[0]).toContain(part)
+    }
+    expect(styling[0]).not.toContain('`:root` 한 곳(ADR-019)')
     const claim = tech.filter((l) => l.startsWith('- 청구 사전점검(ADR-016):'))
     expect(claim).toHaveLength(1)
     expect(claim[0]).toContain('크롬 확장 Manifest V3')

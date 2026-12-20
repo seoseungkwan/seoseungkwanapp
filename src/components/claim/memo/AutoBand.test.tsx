@@ -310,7 +310,7 @@ describe('AC-10711.7 물음 띠', () => {
     const buttons = within(row).getAllByRole('button')
     expect(buttons.map((button) => button.textContent)).toEqual(['Rt knee로', '우측 무릎으로'])
     for (const button of buttons) {
-      expect(button.className).toContain('bg-surface')
+      expect(button.className).toContain('bg-raised')
       expect(button.className).not.toContain('bg-accent ')
     }
   })

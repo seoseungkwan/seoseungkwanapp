@@ -86,7 +86,7 @@ describe('AC-10109.1: 칸 글자·자리표시·차례', () => {
     for (let i = 1; i < labels.length; i++) expect(before(labels[i - 1]!, labels[i]!), names[i]).toBe(true)
     const buttons = within(container).getAllByRole('button').slice(-2)
     expect(buttons.map((b) => b.textContent)).toEqual(['취소', '저장'])
-    expect(classes(buttons[1]!)).toContain('bg-accent')
+    expect(classes(buttons[1]!)).toContain('bg-action')
   })
 
   it('AC-10109.1: 고치기는 draftOf 값 그대로다(하루 종일 여러 날은 시간 칸이 없다)', () => {

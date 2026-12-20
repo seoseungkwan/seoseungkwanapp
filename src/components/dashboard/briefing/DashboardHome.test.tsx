@@ -457,10 +457,11 @@ describe('DashboardHome: 단추 반응 (AC-306.7)', () => {
         .flatMap(classesOf)
         .filter((t) => /(?:^|:)-?(?:transition|duration|delay|ease|animate|translate|rotate|scale|skew)(?:-|$)/.test(t))
       expect([...new Set(moving)].filter((t) => !ALLOWED.has(t))).toEqual([])
-      // 올림·누름·열림 변형에 크기·높이·폭·여백·글자 크기·그림자가 바뀌지 않는다
+      // 올림·누름·열림 변형에 크기·높이·폭·여백·글자 크기·그림자가 바뀌지 않는다(ds 주 단추 올림 빛 shadow-glow만 지나감, ui-glow AC-17106.1 · ADR-093)
       const changing = Array.from(container.querySelectorAll('*'))
         .flatMap(classesOf)
         .filter((t) => /(?:^|:)(?:hover|active|focus|group-hover|group-open|open):(?:-?(?:m|p)[trblxyse]?-|w-|h-|size-|min-|max-|text-(?:caption|small|body|lead|subtitle|title|heading|metric|display)|shadow)/.test(t))
+        .filter((t) => !/(?:^|:)hover:shadow-glow$/.test(t))
       expect(changing).toEqual([])
     })
   })

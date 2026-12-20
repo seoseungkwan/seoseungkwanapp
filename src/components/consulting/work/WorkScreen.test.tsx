@@ -358,7 +358,7 @@ describe('모양과 글', () => {
     for (const name of ['달력', '과제', '타임라인', '방문 전 한 장', '의원 정보와 비용']) {
       see(name)
       expect(nestedBoxes(container), name).toEqual([])
-      expect([...container.querySelectorAll('button')].filter((b) => b.className.split(' ').includes('bg-accent')).map((b) => b.textContent), name).toEqual(['방문 적기'])
+      expect([...container.querySelectorAll('button')].filter((b) => b.className.split(' ').includes('bg-action')).map((b) => b.textContent), name).toEqual(['방문 적기'])
       expect(container.textContent, name).not.toMatch(/병원|F\/U|니다[.\s]/)
       expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
     }

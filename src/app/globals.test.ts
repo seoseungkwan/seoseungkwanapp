@@ -50,10 +50,40 @@ const declsOf = (text: string, selector: string): Record<string, string> => {
 
 // 비트 읽는 표시 둘 (bit-dashboard AC-601.17, design.md '결정'): 사용자 결정으로 이 둘만 @keyframes를 쓴다. 값은 시안 docs/mockups/bit-dashboard/css_extra.css.
 // first90(design.md 5-3, AC-4417.1·AC-4417.3)이 통계 화면 움직임 키프레임 셋(st-donut·st-rise·st-in)을 더했다.
-// login-numbers(design.md '움직임', AC-9805.3)가 로그인 숫자 슬라이드쇼 끝 점 깜빡임(ln-pulse) 하나를 더했다. 그 밖의 키프레임은 없다
-describe('AC-601.17·AC-4417.1·AC-9805.3: 움직이는 것은 비트 읽는 표시 둘과 통계 화면 움직임, 로그인 숫자 슬라이드쇼뿐이다', () => {
-  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3: @keyframes는 정확히 bit-read-bar·bit-read-spin과 통계 화면 셋(st-donut·st-rise·st-in), 끝 점 깜빡임(ln-pulse)이다', () => {
-    expect([...css().matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])).toEqual(['bit-read-bar', 'bit-read-spin', 'st-donut', 'st-rise', 'st-in', 'ln-pulse'])
+// login-numbers(design.md '움직임', AC-9805.3)가 로그인 숫자 슬라이드쇼 끝 점 깜빡임(ln-pulse) 하나를 더했다.
+// ui-glow(design.md §4, AC-17104.1)가 ADR-093의 허용 움직임 여섯(ui-rise · ui-draw · ui-reveal · ui-drift · ui-breathe · ui-leave)을 더했다. 그 밖의 키프레임은 없다
+const UI_GLOW_KEYFRAMES = ['ui-rise', 'ui-draw', 'ui-reveal', 'ui-drift', 'ui-breathe', 'ui-leave']
+// ui-glow 움직임 규칙(design.md §4, AC-17104.3): [선택자, animation 값]. 모두 움직임을 켠 기기(no-preference) 블록 안이다
+const UI_EASE = 'cubic-bezier(.19, .8, .22, 1)'
+const REVEAL_EASE = 'cubic-bezier(.18, .78, .2, 1)'
+const UI_GLOW_ANIMATIONS: Array<[string, string]> = [
+  // 등장: 590ms, 아래 32px · 98.4%에서. data-rise="1"~"5"는 60ms씩 늦게("0"과 값 없음은 바로)
+  ['[data-rise]', `ui-rise 590ms ${UI_EASE} backwards`],
+  ...[1, 2, 3, 4, 5].map((n): [string, string] => [`[data-rise="${n}"]`, `ui-rise 590ms ${UI_EASE} ${n * 60}ms backwards`]),
+  // 선 긋기: 680ms 한 번(되풀이 없음), 시작 전에도 첫 모습(backwards)
+  ['[data-draw]', `ui-draw 680ms ${UI_EASE} backwards`],
+  // 로그인 머리말: 가림 칸마다 안쪽 줄이 아래에서 올라온다. 둘째 줄은 180ms 늦게
+  ['[data-reveal] > *', `ui-reveal 670ms ${REVEAL_EASE} backwards`],
+  ['[data-reveal] + [data-reveal] > *', `ui-reveal 670ms ${REVEAL_EASE} 180ms backwards`],
+  // 로그인 입자: 6~12초 천천히 떠오른다(점마다 길이 · 시작을 다르게)
+  ['[data-drift]', 'ui-drift 9s ease-in-out infinite'],
+  ['[data-drift]:nth-child(2n)', 'ui-drift 12s ease-in-out -4s infinite'],
+  ['[data-drift]:nth-child(3n)', 'ui-drift 6s ease-in-out -2s infinite'],
+  // 로그인 바탕 빛: 8초 커졌다 작아짐
+  ['[data-login-glow]', 'ui-breathe 8s ease-in-out infinite alternate'],
+  // 로그인 나가기: 380ms 왼쪽으로 빠지며 사라지고 그대로 남는다(forwards)
+  ['[data-login-root][data-leaving]', 'ui-leave 380ms ease-in forwards'],
+]
+// 탭 밑줄 미끄러짐(AC-17104.3): transform · width 250ms. 처음 그릴 때 · 창 크기가 바뀔 때(data-still)는 미끄러지지 않는다
+const UI_GLOW_TRANSITIONS: Array<[string, string]> = [
+  ['[data-tab-runner]', `transform 250ms ${UI_EASE}, width 250ms ${UI_EASE}`],
+  ['[data-tab-runner][data-still]', 'none'],
+]
+describe('AC-601.17·AC-4417.1·AC-9805.3·AC-17104.1: 움직이는 것은 비트 읽는 표시 둘과 통계 화면 움직임, 로그인 숫자 슬라이드쇼와 빛결 나이트 움직임뿐이다', () => {
+  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3·AC-17104.1: @keyframes는 정확히 bit-read-bar·bit-read-spin과 통계 화면 셋(st-donut·st-rise·st-in), 끝 점 깜빡임(ln-pulse)과 ui-* 여섯, 모두 열둘이다', () => {
+    const names = [...css().matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])
+    expect(names).toEqual(['bit-read-bar', 'bit-read-spin', 'st-donut', 'st-rise', 'st-in', 'ln-pulse', ...UI_GLOW_KEYFRAMES])
+    expect(new Set(names).size).toBe(12)
   })
 
   // animation 선언 찾기: (속성, 값). 접두사 붙은 것도 같은 선언이다(landing/rules.test.ts의 BANNED_PROP과 같다)
@@ -68,7 +98,7 @@ describe('AC-601.17·AC-4417.1·AC-9805.3: 움직이는 것은 비트 읽는 표
     expect(props('.a { color: var(--ink); }')).toEqual([])
   })
 
-  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3: animation 선언은 두 표시의 것과 통계 화면 셋(도넛·빗금 막대·꼬리표), 끝 점 깜빡임과 모션 줄이기 전체 끄기뿐이고, animation-* 낱개 선언이 없다', () => {
+  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3·AC-17104.3: animation 선언은 두 표시의 것과 통계 화면 셋(도넛·빗금 막대·꼬리표), 끝 점 깜빡임, 빛결 나이트 움직임(UI_GLOW_ANIMATIONS)과 모션 줄이기 전체 끄기뿐이고, animation-* 낱개 선언이 없다', () => {
     const found = [...css().matchAll(ANIMATION_DECL)].map((m) => `${m[1]}: ${m[2].trim().replace(/\s+/g, ' ')}`)
     expect(found).toEqual([
       'animation: bit-read-bar 1.6s ease-in-out infinite',
@@ -77,6 +107,7 @@ describe('AC-601.17·AC-4417.1·AC-9805.3: 움직이는 것은 비트 읽는 표
       'animation: st-rise var(--st-t-toggle) ease-out',
       'animation: st-in var(--st-t-toggle) ease-out',
       'animation: ln-pulse 1.4s ease-out 1.3s infinite',
+      ...UI_GLOW_ANIMATIONS.map(([, value]) => `animation: ${value}`),
       'animation: none !important',
     ])
   })
@@ -190,12 +221,19 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
     expect(css().replace(/\s+/g, ' ')).toContain('@keyframes st-in { from { opacity: 0; } to { opacity: 1; } }')
   })
 
-  it('AC-4417.3·AC-4417.4·AC-9805.3: 매출 요약 칸 바탕 강조(.st-flash)는 옅은 파랑(--accent-soft)이고, 움직임을 켠 기기(no-preference) 블록 하나 안에만 있다', () => {
+  it('AC-4417.3·AC-4417.4·AC-9805.3·AC-17104.2: 매출 요약 칸 바탕 강조(.st-flash)는 옅은 파랑(--accent-soft)이고, 움직임을 켠 기기(no-preference) 블록 하나 안에만 있다', () => {
     const blocks = noPreferenceBlocks()
     expect(blocks).toHaveLength(1)
     expect(declsOf(blocks[0]!, '.st-flash')).toEqual({ 'background-color': 'var(--accent-soft)' })
-    // 블록 안에는 .st-flash와 로그인 숫자 슬라이드쇼 끝 점 깜빡임 둘(규칙·@keyframes, AC-9805.3)뿐이고, 블록 밖에는 .st-flash 규칙이 없다
-    expect(topRules(blocks[0]!).map(([head]) => head)).toEqual(['.st-flash', '.ln-go .ln-dot::after', '@keyframes ln-pulse'])
+    // 블록 안에는 .st-flash와 로그인 숫자 슬라이드쇼 끝 점 깜빡임 둘(규칙·@keyframes, AC-9805.3), 빛결 나이트 움직임(규칙 · 탭 밑줄 전환 · @keyframes ui-*, AC-17104.2)뿐이고, 블록 밖에는 .st-flash 규칙이 없다
+    expect(topRules(blocks[0]!).map(([head]) => head)).toEqual([
+      '.st-flash',
+      '.ln-go .ln-dot::after',
+      '@keyframes ln-pulse',
+      ...UI_GLOW_ANIMATIONS.map(([selector]) => selector),
+      ...UI_GLOW_TRANSITIONS.map(([selector]) => selector),
+      ...UI_GLOW_KEYFRAMES.map((name) => `@keyframes ${name}`),
+    ])
     const outside = topRules(css())
       .filter(([head]) => head !== NO_PREFERENCE)
       .map(([head, body]) => `${head}{${body}}`)
@@ -377,7 +415,11 @@ describe('AC-4411.1: 통계 화면 바탕(#main:has([data-st-canvas]))', () => {
     const screenBody = inUtilities[0]!.match(new RegExp(`@media\\s+screen\\s*\\{\\s*${escapeRe(CANVAS_RULE)}\\s*\\{([^{}]*)\\}\\s*\\}`))?.[1]
     expect(screenBody, '@media screen 안에 있다(인쇄는 흰 바탕)').toBeDefined()
     expect(declsOf(`${CANVAS_RULE} {${screenBody}}`, CANVAS_RULE)).toEqual({ 'background-color': 'var(--st-canvas)' })
-    expect(text).not.toMatch(/@media\s+print/)
+    // 인쇄 블록은 ui-glow 밝은 토큰 블록 하나(AC-17102.2: :root · body)뿐이고 이 규칙은 거기에 없다
+    const prints = topRules(text).filter(([head]) => /^@media print\b/.test(head))
+    expect(prints).toHaveLength(1)
+    expect(topRules(prints[0]![1]).map(([head]) => head)).toEqual([':root', 'body'])
+    expect(prints[0]![1]).not.toContain(CANVAS_RULE)
   })
 
   it('AC-4411.1: 실제 Tailwind로 돌린 CSS에서도 그 규칙이 main의 .bg-surface와 같은 utilities layer에 남는다(id 선택자라 클래스를 이긴다)', async () => {
@@ -396,5 +438,51 @@ describe('AC-005.3: 금지한 장식', () => {
     for (const path of landingCss()) {
       expect(withoutComments(read(path)), path).not.toMatch(/background-clip:\s*text/)
     }
+  })
+})
+
+// ── 빛결 나이트 움직임 (ui-glow REQ-17104 AC-17104.2 · AC-17104.3, design.md §4, ADR-093). 움직임은 CSS만 하고 화면은 data-* 표시만 단다.
+// 실제 Tailwind로 돌려 모션 줄이기에서 꺼지는지는 motionCss.test.ts(AC-17104.4)가 본다
+describe('AC-17104.2·AC-17104.3: 빛결 나이트 움직임은 움직임을 켠 기기 블록 안의 정한 값뿐이다', () => {
+  const noPref = () => noPreferenceBlocks()[0] ?? ''
+  const at = (selector: string) => allRules(css()).filter((r) => r.head === selector)
+
+  it('AC-17104.2: 새 이름(ui-*)을 쓰는 animation 선언과 탭 밑줄 transition은 모두 no-preference 블록 안에만 있다', () => {
+    const uses = allRules(css()).filter((r) => !r.head.startsWith('@') && /\b(?:animation|transition)\s*:/.test(r.body) && (/\bui-[\w-]+/.test(r.body) || /data-tab-runner/.test(r.head)))
+    expect(uses.map((r) => r.head)).toEqual([...UI_GLOW_ANIMATIONS, ...UI_GLOW_TRANSITIONS].map(([selector]) => selector))
+    for (const rule of uses) expect(rule.at, rule.head).toEqual([NO_PREFERENCE])
+    for (const name of UI_GLOW_KEYFRAMES) expect(at(`@keyframes ${name}`).map((r) => r.at), name).toEqual([[NO_PREFERENCE]])
+    // 모션 줄이기 전역 규칙은 그대로다(전체 끄기 + 멈춘 막대)
+    expect(topRules(motionBlock()).map(([head]) => head)).toEqual(['*, *::before, *::after', '.bit-read-bar::after'])
+  })
+
+  it('AC-17104.3: 등장 590ms(0~300ms 늦게) · 선 긋기 680ms backwards 한 번 · 머리말 670ms(둘째 줄 +180ms) · 입자 6~12초 · 바탕 빛 8초 · 나가기 380ms forwards다', () => {
+    for (const [selector, animation] of UI_GLOW_ANIMATIONS) expect(declsOf(noPref(), selector), selector).toEqual({ animation })
+    const RISE = /^ui-rise 590ms cubic-bezier\(\.19, \.8, \.22, 1\)(?: (\d+)ms)? backwards$/
+    const delays = UI_GLOW_ANIMATIONS.filter(([selector]) => selector.startsWith('[data-rise')).map(([, value]) => RISE.exec(value)?.[1] ?? (RISE.test(value) ? '0' : 'x'))
+    expect(delays).toEqual(['0', '60', '120', '180', '240', '300'])
+    expect(at('[data-rise="0"]'), '"0"은 따로 적지 않아도 바로 시작한다').toEqual([])
+    // 움직임 선언에는 !important가 없어 모션 줄이기 전역 끄기가 이긴다
+    for (const [selector] of [...UI_GLOW_ANIMATIONS, ...UI_GLOW_TRANSITIONS]) expect(declsOf(noPref(), selector)[selector.includes('tab-runner') ? 'transition' : 'animation'], selector).not.toContain('!important')
+  })
+
+  it('AC-17104.3: keyframes 값 — 등장은 투명 · 아래 32px · 98.4%에서, 선 긋기는 대시 1을 keyframes 안에서만(끝나면 실선), 머리말은 115% 아래에서, 나가기는 왼쪽 38px · 투명으로', () => {
+    const flat = noPref().replace(/\s+/g, ' ')
+    expect(flat).toContain('@keyframes ui-rise { from { opacity: 0; transform: translateY(32px) scale(.984); } }')
+    expect(flat).toContain('@keyframes ui-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }')
+    expect(flat).toContain('@keyframes ui-reveal { from { transform: translateY(115%); } }')
+    expect(flat).toContain('@keyframes ui-leave { to { opacity: 0; transform: translateX(-38px); } }')
+    for (const name of ['ui-drift', 'ui-breathe']) expect(at(`@keyframes ${name}`)[0]?.body ?? '', name).toMatch(/transform:/)
+    // stroke-dasharray는 ui-draw keyframes 안에만 있다(규칙 선언 자리에는 없다 — 통계 · 로그인 움직임 값은 그대로)
+    const dashOutside = allRules(css())
+      .filter((r) => !r.head.startsWith('@') && /stroke-dasharray\s*:/.test(r.body))
+      .filter((r) => !r.at.some((head) => head.startsWith('@keyframes')))
+      .map((r) => r.head)
+    expect(dashOutside).toEqual(['.ln-seg', '.ln-go .ln-seg'])
+    expect(allRules(css()).filter((r) => !r.head.startsWith('@') && /stroke-dasharray\s*:\s*1\b/.test(r.body)).map((r) => r.at[r.at.length - 1])).toEqual(['@keyframes ui-draw', '@keyframes ui-draw'])
+  })
+
+  it('AC-17104.3: 탭 밑줄은 transform · width 250ms로 미끄러지고, data-still이면 전환이 없다', () => {
+    for (const [selector, transition] of UI_GLOW_TRANSITIONS) expect(declsOf(noPref(), selector), selector).toEqual({ transition })
   })
 })

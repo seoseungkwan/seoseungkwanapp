@@ -1,7 +1,8 @@
 /* 앱 화면: Tailwind CSS v4 (ADR-015, docs/UI_GUIDE.md '앱 화면'). theme·utilities만 불러온다.
    Preflight(기본 초기화)는 넣지 않는다 — 랜딩 CSS가 브라우저 기본값에 기대고 있다. 앱 초기화는 아래 @layer base의 .app-ui 안에만 둔다.
    layer 밖 CSS(아래 토큰 블록·body, 랜딩 CSS Module)는 Tailwind보다 늘 이긴다.
-   랜딩 a는 @layer base 안에 둬서 앱 <a>의 Tailwind 글자색이 이긴다 */
+   랜딩 a는 @layer base 안에 둬서 앱 <a>의 Tailwind 글자색이 이긴다.
+   빛결 나이트(ui-glow, ADR-093): 앱은 어두운 화면 하나(:root = 어두운 값), 기존 양식 · 종이 · 인쇄는 밝은 울타리(data-paper 표시 · 인쇄 블록) 안에서 지금 값 그대로다 */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("../");
@@ -43,14 +44,30 @@
   --color-cat-3: var(--cat-3);
   --color-cat-4: var(--cat-4);
   --color-cat-5: var(--cat-5);
+  /* 빛결 나이트 새 색(ui-glow design.md §1): 올림 바탕 · 바깥선 · 기본 단추 셋 · 상태 테두리 셋 · Q 띠 다섯.
+     --canvas-veil · --glow · --tail · --q-bg-2는 장식 선택자 안에서만 쓰므로 이름을 만들지 않는다 */
+  --color-raised: var(--raised);
+  --color-accent-rim: var(--accent-rim);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-positive-edge: var(--positive-edge);
+  --color-negative-edge: var(--negative-edge);
+  --color-warning-edge: var(--warning-edge);
+  --color-q-bg: var(--q-bg);
+  --color-q-edge: var(--q-edge);
+  --color-q-ink: var(--q-ink);
+  --color-q-mark: var(--q-mark);
+  --color-q-link: var(--q-link);
 
   --radius-*: initial;
   --radius-control: var(--r-control);
   --radius-float: var(--r-float);
 
-  /* 떠 있는 층(계정 메뉴·툴팁·확인 창)에만 */
+  /* 떠 있는 층(계정 메뉴·툴팁·확인 창)에만. glow는 초점 · 기본 단추 올림의 빛(ui-glow, ADR-093) */
   --shadow-*: initial;
   --shadow-float: var(--elev-float);
+  --shadow-glow: var(--elev-glow);
 
   /* 글자 11단계. 768px 미만은 -m 단계, 이상은 PC 단계 */
   --text-*: initial;
@@ -84,8 +101,9 @@
 
   --font-sans: var(--font-ui);
 
-  /* 옛 이름 별칭 넷 — 대시보드 빈 자리가 쓴다 — 다음 대시보드 명세에서 지움 (b2b-redesign design.md '대시보드 본문 빼기') */
-  --radius-card: var(--r-control);
+  /* 옛 이름 별칭 넷 — 대시보드 빈 자리가 쓴다 — 다음 대시보드 명세에서 지움 (b2b-redesign design.md '대시보드 본문 빼기').
+     카드 모서리(rounded-card)는 ui-glow부터 새 토큰 --r-card(패널 · 카드, AC-17106.3 · AC-17106.4)를 가리킨다 */
+  --radius-card: var(--r-card);
   --text-table: var(--fs-small);
   --text-table--line-height: var(--lh-small);
   --text-panel: var(--fs-subtitle);
@@ -161,6 +179,19 @@
   --color-cal-tomato-on: var(--cal-tomato-on);
   --color-cal-default: var(--cal-default);
   --color-cal-default-on: var(--cal-default-on);
+  /* 예약 칸 옅은 바탕 열둘(ui-glow AC-17101.4): 칸은 옅은 바탕 + 색 테두리 + --ink 글자 */
+  --color-cal-lavender-soft: var(--cal-lavender-soft);
+  --color-cal-sage-soft: var(--cal-sage-soft);
+  --color-cal-grape-soft: var(--cal-grape-soft);
+  --color-cal-flamingo-soft: var(--cal-flamingo-soft);
+  --color-cal-banana-soft: var(--cal-banana-soft);
+  --color-cal-tangerine-soft: var(--cal-tangerine-soft);
+  --color-cal-peacock-soft: var(--cal-peacock-soft);
+  --color-cal-graphite-soft: var(--cal-graphite-soft);
+  --color-cal-blueberry-soft: var(--cal-blueberry-soft);
+  --color-cal-basil-soft: var(--cal-basil-soft);
+  --color-cal-tomato-soft: var(--cal-tomato-soft);
+  --color-cal-default-soft: var(--cal-default-soft);
   /* 직원 탭 휴가 칩·근무표 점·입지 지도 둘레 점 전용(옛 예약 색 값 그대로, UI_GUIDE '예약 색판' 직원·지도 전용 토큰 줄) */
   --color-leave-annual: var(--leave-annual);
   --color-leave-annual-soft: var(--leave-annual-soft);
@@ -210,46 +241,62 @@
   }
 }
 
-/* 디자인 토큰 한 곳 (ADR-019, specs/b2b-redesign REQ-202 AC-202.1). 값은 승인 시안 docs/mockups/b2b-redesign 그대로.
-   앱은 위 @theme inline이, 랜딩 CSS Module은 이 변수를 바로 쓴다. 16진수 색은 이 블록 밖에 두지 않는다.
+/* 디자인 토큰 (ADR-019 · ADR-093, specs/b2b-redesign REQ-202 · specs/ui-glow REQ-17101 · REQ-17102).
+   :root는 어두운 값(앱 화면 하나), 바로 아래 [data-paper] 블록과 인쇄 블록은 밝은 값(이 명세 전 :root 값 그대로)이다. 셋의 이름 모음은 theme.test.ts가 묶는다.
+   앱은 위 @theme inline이, 랜딩 CSS Module은 이 변수를 바로 쓴다. 16진수 색은 이 토큰 블록들 밖에 두지 않는다.
    이름은 Tailwind 이름 공간(--color-*·--text-*·--radius-*·--shadow-*) 밖이라 위에서 자기 자신을 가리키지 않는다.
+   섞은 값(var()를 쓰는 토큰)은 선언한 요소에서 셈해 물려주므로, 울타리 블록은 섞은 토큰도 모두 다시 적는다(울타리 안 밝은 --surface로 다시 셈).
    글꼴: layout.tsx의 next/font/local이 --font-pretendard(Pretendard)를 넣고 여기서 --font-ui로 잇는다 */
 :root {
-  /* 바탕·선·글자 */
-  --canvas: #F7F8FA;
-  --surface: #FFFFFF;
-  --line: #E5E7EB;
-  --line-strong: #D1D5DB;
-  --faint: #9CA3AF;
-  --muted: #6B7280;
-  --ink-2: #374151;
-  --ink: #111827;
+  color-scheme: dark;
 
-  /* 강조 */
-  --accent: #2563EB;
-  --accent-strong: #1D4ED8;
-  --accent-soft: #EAF1FE;
+  /* 바탕·선·글자(빛결 나이트 시안 B) */
+  --canvas: #0A0B0E;
+  --surface: #141417;
+  --raised: #1C1C21;
+  --canvas-veil: color-mix(in srgb, var(--canvas) 92%, transparent);
+  --line: #2C2C34;
+  --line-strong: #3C3C46;
+  --faint: #6E6E7A;
+  --muted: #ACACB9;
+  --ink-2: #D3D3DB;
+  --ink: #F8F8FB;
 
-  /* 상태 */
-  --positive: #15803D;
-  --positive-soft: #ECF7EF;
-  --negative: #C2410C;
-  --negative-soft: #FDF0EA;
-  --warning: #B45309;
-  --warning-soft: #FDF4E3;
+  /* 강조: 글자 · 선은 accent, 기본 단추 바탕은 action(흰 글자 on-action 4.5:1 이상), 올림 빛은 glow */
+  --accent: #5B9BFF;
+  --accent-strong: #93BDFF;
+  --accent-soft: #1C2330;
+  --accent-rim: #2F4467;
+  --action: #2B70E6;
+  --action-hover: #2765D0;
+  --on-action: #FFFFFF;
+  --glow: color-mix(in srgb, var(--accent) 17%, transparent);
+  --elev-glow: 0 0 20px var(--glow);
+  --tail: #8B9CFF;
 
-  /* 차트: 크기(파랑 줄)·지난 기간·항목 구분 */
-  --chart-1: #DBE7FD;
-  --chart-2: #B4CDFA;
-  --chart-3: #8DB0F4;
-  --chart-4: #2563EB;
-  --chart-5: #1D4ED8;
-  --chart-prev: #9CA3AF;
-  --cat-1: #2563EB;
-  --cat-2: #0F766E;
-  --cat-3: #B45309;
-  --cat-4: #6D28D9;
-  --cat-5: #6B7280;
+  /* 상태: 글자 · 옅은 바탕 · 테두리 */
+  --positive: #90EDAC;
+  --positive-soft: #143124;
+  --positive-edge: #244439;
+  --negative: #FF9FB0;
+  --negative-soft: #3B1E27;
+  --negative-edge: #502D37;
+  --warning: #FFD477;
+  --warning-soft: #382A17;
+  --warning-edge: #524024;
+
+  /* 차트: 크기(파랑 줄, 1이 가장 약함)·지난 기간·항목 구분 */
+  --chart-1: #1C2A42;
+  --chart-2: #24406E;
+  --chart-3: #2F5FAE;
+  --chart-4: #5B9BFF;
+  --chart-5: #93BDFF;
+  --chart-prev: #8A8A96;
+  --cat-1: #5B9BFF;
+  --cat-2: #52E5C4;
+  --cat-3: #FFAC58;
+  --cat-4: #BB96FF;
+  --cat-5: #ACACB9;
 
   /* 글자 크기/줄 높이·자간 */
   --fs-caption: 12px;
@@ -277,10 +324,19 @@
   --ls-heading: -0.01em;
   --ls-display: -0.02em;
 
-  /* 모서리·그림자(ink 6%·10%) */
-  --r-control: 4px;
-  --r-float: 8px;
-  --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  /* 모서리(단추 · 칸 7px, 떠 있는 층 12px, 패널 · 카드 11px)·떠 있는 층 그림자(1px 테두리 + 깊은 그림자) */
+  --r-control: 7px;
+  --r-float: 12px;
+  --r-card: 11px;
+  --elev-float: 0 0 0 1px #3C3C46, 0 14px 40px rgb(0 0 0 / 0.55);
+
+  /* Q 띠(질문 한 줄 띠, ui-glow design.md §8): 바탕 둘 · 테두리 · 글자 · 강조 글자 · 링크 */
+  --q-bg: #1A1629;
+  --q-bg-2: #201B33;
+  --q-edge: #393052;
+  --q-ink: #E3DFF0;
+  --q-mark: #BA97FF;
+  --q-link: #C4AAFF;
 
   /* 틀 */
   --w-landing: 1200px;
@@ -291,13 +347,177 @@
   /* 글꼴 */
   --font-ui: var(--font-pretendard), 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 
-  /* 업무일지 양식 칸 전용 — UI_GUIDE '업무일지 양식' */
+  /* 업무일지 양식 칸 전용 — UI_GUIDE '업무일지 양식'(밝은 울타리 안에서만 쓴다) */
   --xl-ink: #000000;
   --xl-lav: #CCCCFF;
   --xl-gray: #D9D9D9;
   --xl-focus: #107C41;
 
-  /* 통계 화면 — first90 design.md 5-1, UI_GUIDE '통계 화면(first90)'. 신환은 위 --accent, 옅은 노랑은 위 --warning-soft를 쓴다 */
+  /* 통계 화면 — first90 design.md 5-1, UI_GUIDE '통계 화면(first90)'. 신환은 위 --accent, 옅은 노랑은 위 --warning-soft를 쓴다. 어두운 값(ui-glow) */
+  --st-canvas: #0A0B0E;
+  --st-ink: #F8F8FB;
+  --st-ink-2: #D3D3DB;
+  --st-muted: #ACACB9;
+  --st-line: #2C2C34;
+  --st-line-2: #3C3C46;
+  --st-f90: #52E5C4;
+  --st-ret: #809BFF;
+  --st-ref: #FFAC58;
+  --st-ref-2: #5A4424;
+  --st-warn-ink: #FFD477;
+  --st-h0: #1A1A20;
+  --st-h1: #1C2A42;
+  --st-h2: #24406E;
+  --st-h3: #2F5FAE;
+  --st-h4: #5B9BFF;
+  --st-h5: #93BDFF;
+  /* 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 사용자 '상승 빨간'). 내림(▼)은 accent. 다른 통계 칸은 positive/negative 그대로 */
+  --st-up: #FF9FB0;
+  --st-up-soft: #3B1E27;
+  /* 원장님 색 12가지(stats-board REQ-10048): 여러 줄 · 쌓은 칸 · 원 그래프 색 차례와 주차별 종이 원장님 색(앞 10색). 어두운 바탕에서 갈리는 밝은 색(ui-glow) */
+  --st-doc-1: #5B9BFF;
+  --st-doc-2: #52E5C4;
+  --st-doc-3: #FF8465;
+  --st-doc-4: #FF6FA8;
+  --st-doc-5: #E879FF;
+  --st-doc-6: #C5EF5D;
+  --st-doc-7: #BB96FF;
+  --st-doc-8: #FFAC58;
+  --st-doc-9: #61CCFF;
+  --st-doc-10: #F4DFAA;
+  --st-doc-11: #FF8BD6;
+  --st-doc-12: #90EDAC;
+  --st-r: 14px;
+  --st-r-sm: 8px;
+  --st-card-shadow: 0 0 0 1px var(--st-line);
+  --fs-st-15: 15px;
+  --fs-st-17: 17px;
+  --fs-st-18: 18px;
+  --fs-st-22: 22px;
+  --fs-st-34: 34px;
+  --fs-st-40: 40px;
+  /* 움직임 시간(아래 .st-* 규칙만 쓴다) */
+  --st-t-toggle: 200ms;
+  --st-t-period: 300ms;
+  --st-t-first: 450ms;
+
+  /* 예약 색판 = 구글 일정 11색(차례 = 구글 colorId 1~11, 이름은 types/calendar.ts CAL_COLORS) + 캘린더 기본 색(--cal-default, 예약 탭 뿌리가
+     그 병원 값으로 덮어쓸 수 있다 — 없으면 구글 기본 파랑 = 66·133·244를 hsl로 적은 값. 16진수 글은 구글 상표 색이라 GoogleMark.tsx에만 둔다(AC-214.4)).
+     어두운 화면에서 칸은 옅은 바탕(-soft, 그 색 24%를 --surface에 섞음) + 색 테두리이고 글자색 -on은 모두 --ink다(ui-glow AC-17101.4).
+     옛 검정 · 흰 글자색은 밝은 울타리 블록에 그대로 있다 */
+  --cal-lavender: #7986CB;
+  --cal-sage: #33B679;
+  --cal-grape: #8E24AA;
+  --cal-flamingo: #E67C73;
+  --cal-banana: #F6BF26;
+  --cal-tangerine: #F4511E;
+  --cal-peacock: #039BE5;
+  --cal-graphite: #616161;
+  --cal-blueberry: #3F51B5;
+  --cal-basil: #0B8043;
+  --cal-tomato: #D50000;
+  --cal-lavender-on: var(--ink);
+  --cal-sage-on: var(--ink);
+  --cal-grape-on: var(--ink);
+  --cal-flamingo-on: var(--ink);
+  --cal-banana-on: var(--ink);
+  --cal-tangerine-on: var(--ink);
+  --cal-peacock-on: var(--ink);
+  --cal-graphite-on: var(--ink);
+  --cal-blueberry-on: var(--ink);
+  --cal-basil-on: var(--ink);
+  --cal-tomato-on: var(--ink);
+  --cal-default: hsl(217.4157 89% 60.7843%);
+  --cal-default-on: var(--ink);
+  --cal-lavender-soft: color-mix(in srgb, var(--cal-lavender) 24%, var(--surface));
+  --cal-sage-soft: color-mix(in srgb, var(--cal-sage) 24%, var(--surface));
+  --cal-grape-soft: color-mix(in srgb, var(--cal-grape) 24%, var(--surface));
+  --cal-flamingo-soft: color-mix(in srgb, var(--cal-flamingo) 24%, var(--surface));
+  --cal-banana-soft: color-mix(in srgb, var(--cal-banana) 24%, var(--surface));
+  --cal-tangerine-soft: color-mix(in srgb, var(--cal-tangerine) 24%, var(--surface));
+  --cal-peacock-soft: color-mix(in srgb, var(--cal-peacock) 24%, var(--surface));
+  --cal-graphite-soft: color-mix(in srgb, var(--cal-graphite) 24%, var(--surface));
+  --cal-blueberry-soft: color-mix(in srgb, var(--cal-blueberry) 24%, var(--surface));
+  --cal-basil-soft: color-mix(in srgb, var(--cal-basil) 24%, var(--surface));
+  --cal-tomato-soft: color-mix(in srgb, var(--cal-tomato) 24%, var(--surface));
+  --cal-default-soft: color-mix(in srgb, var(--cal-default) 24%, var(--surface));
+  /* 직원 탭 휴가 칩(연차·반차·경조사·병가·출산·육아휴직·무급)·근무표 바꾼 날 점·입지 지도 둘레 다른 과 점 — 어두운 바탕에서 갈리는 밝은 색(ui-glow).
+     옅은 바탕(-soft)은 그 색을 --surface에 13% 섞는다. 섞기는 토큰 블록 안에서만 한다 */
+  --leave-annual: #5B9BFF;
+  --leave-half: #52E5C4;
+  --leave-family: #BB96FF;
+  --leave-sick: #FF8BD6;
+  --leave-maternity: #90EDAC;
+  --leave-unpaid: #ACACB9;
+  --leave-annual-soft: color-mix(in srgb, var(--leave-annual) 13%, var(--surface));
+  --leave-half-soft: color-mix(in srgb, var(--leave-half) 13%, var(--surface));
+  --leave-family-soft: color-mix(in srgb, var(--leave-family) 13%, var(--surface));
+  --leave-sick-soft: color-mix(in srgb, var(--leave-sick) 13%, var(--surface));
+  --leave-maternity-soft: color-mix(in srgb, var(--leave-maternity) 13%, var(--surface));
+  --leave-unpaid-soft: color-mix(in srgb, var(--leave-unpaid) 13%, var(--surface));
+  --staff-dot: #FF8465;
+  --map-other: #BB96FF;
+  --map-other-ring: #9D7BEF;
+  /* 카톡 말풍선 미리 보기(승인된 시안 값): 대화 바탕 · '알림톡 도착' 줄 · 저절로 채운 칸. components/kakao/TalkBubble.tsx만 쓴다(밝은 울타리 안) */
+  --talk-bg: #BACEE0;
+  --talk-head: #FEE500;
+  --talk-mark: #FFF3B0;
+}
+
+/* 밝은 울타리 (ui-glow REQ-17102 AC-17102.1, ADR-093): data-paper 표시가 붙은 요소 아래는 이 명세 전 밝은 값 그대로다 —
+   업무일지 양식 · 수납일지 장부 · 지출 묶음 · ERP 마감일지 표 · 월간 보고서 종이 · 컨설팅 발표 장 · 카톡 말풍선 · 받은 보드 파일.
+   이름 모음은 위 :root에서 값이 바뀐 이름 전부와 섞은 토큰(color-mix · var)이다. 아래 인쇄 블록의 :root와 이름 · 값이 같다 */
+[data-paper] {
+  color-scheme: light;
+  --canvas: #F7F8FA;
+  --surface: #FFFFFF;
+  --raised: #FFFFFF;
+  --canvas-veil: color-mix(in srgb, var(--canvas) 92%, transparent);
+  --line: #E5E7EB;
+  --line-strong: #D1D5DB;
+  --faint: #9CA3AF;
+  --muted: #6B7280;
+  --ink-2: #374151;
+  --ink: #111827;
+  --accent: #2563EB;
+  --accent-strong: #1D4ED8;
+  --accent-soft: #EAF1FE;
+  --accent-rim: #2563EB;
+  --action: #2563EB;
+  --action-hover: #1D4ED8;
+  --glow: transparent;
+  --elev-glow: none;
+  --tail: #2563EB;
+  --positive: #15803D;
+  --positive-soft: #ECF7EF;
+  --positive-edge: #CFE8D7;
+  --negative: #C2410C;
+  --negative-soft: #FDF0EA;
+  --negative-edge: #F6D3C2;
+  --warning: #B45309;
+  --warning-soft: #FDF4E3;
+  --warning-edge: #F3DDB3;
+  --chart-1: #DBE7FD;
+  --chart-2: #B4CDFA;
+  --chart-3: #8DB0F4;
+  --chart-4: #2563EB;
+  --chart-5: #1D4ED8;
+  --chart-prev: #9CA3AF;
+  --cat-1: #2563EB;
+  --cat-2: #0F766E;
+  --cat-3: #B45309;
+  --cat-4: #6D28D9;
+  --cat-5: #6B7280;
+  --r-control: 4px;
+  --r-float: 8px;
+  --r-card: 4px;
+  --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  --q-bg: #F5F3FF;
+  --q-bg-2: #F5F3FF;
+  --q-edge: #DDD6FE;
+  --q-ink: #374151;
+  --q-mark: #6D28D9;
+  --q-link: #6D28D9;
   --st-canvas: #F4F6F9;
   --st-ink: #172B4D;
   --st-ink-2: #3B4A63;
@@ -315,11 +535,8 @@
   --st-h3: #7FA9F1;
   --st-h4: #3F7BE6;
   --st-h5: #1D4ED8;
-  /* 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 사용자 '상승 빨간'). 내림(▼)은 accent. 다른 통계 칸은 positive/negative 그대로 */
   --st-up: #C81E1E;
   --st-up-soft: #FDECEC;
-  /* 원장님 색 12가지(stats-board REQ-10048, 시안 board-many-doctors '정한 것' 1): 여러 줄 · 쌓은 칸 · 원 그래프 색 차례와 주차별 종이 원장님 색(앞 10색).
-     1 · 2번은 위 --accent · --st-f90과 같은 값, 앞 4색은 색이 약한 눈에도 잘 갈린다 */
   --st-doc-1: #2563EB;
   --st-doc-2: #0D9488;
   --st-doc-3: #EA580C;
@@ -332,33 +549,7 @@
   --st-doc-10: #92400E;
   --st-doc-11: #DB2777;
   --st-doc-12: #15803D;
-  --st-r: 14px;
-  --st-r-sm: 8px;
   --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
-  --fs-st-15: 15px;
-  --fs-st-17: 17px;
-  --fs-st-18: 18px;
-  --fs-st-22: 22px;
-  --fs-st-34: 34px;
-  --fs-st-40: 40px;
-  /* 움직임 시간(아래 .st-* 규칙만 쓴다) */
-  --st-t-toggle: 200ms;
-  --st-t-period: 300ms;
-  --st-t-first: 450ms;
-
-  /* 예약 색판 = 구글 일정 11색(차례 = 구글 colorId 1~11, 이름은 types/calendar.ts CAL_COLORS) + 캘린더 기본 색(--cal-default, 예약 탭 뿌리가
-     그 병원 값으로 덮어쓸 수 있다 — 없으면 구글 기본 파랑 = 66·133·244를 hsl로 적은 값. 16진수 글은 구글 상표 색이라 GoogleMark.tsx에만 둔다(AC-214.4), rgb(는 그림자 둘만(AC-202.4)). 칸은 꽉 채우고 글자색은 색마다 -on: 검정 = --ink, 흰 = #FFFFFF(시안 .ev.dk). google-link design.md 10-1 색 표 */
-  --cal-lavender: #7986CB;
-  --cal-sage: #33B679;
-  --cal-grape: #8E24AA;
-  --cal-flamingo: #E67C73;
-  --cal-banana: #F6BF26;
-  --cal-tangerine: #F4511E;
-  --cal-peacock: #039BE5;
-  --cal-graphite: #616161;
-  --cal-blueberry: #3F51B5;
-  --cal-basil: #0B8043;
-  --cal-tomato: #D50000;
   --cal-lavender-on: var(--ink);
   --cal-sage-on: var(--ink);
   --cal-grape-on: #FFFFFF;
@@ -370,10 +561,19 @@
   --cal-blueberry-on: #FFFFFF;
   --cal-basil-on: #FFFFFF;
   --cal-tomato-on: #FFFFFF;
-  --cal-default: hsl(217.4157 89% 60.7843%);
   --cal-default-on: var(--ink);
-  /* 직원 탭 휴가 칩(연차·반차·경조사·병가·출산·육아휴직·무급)·근무표 바꾼 날 점·입지 지도 둘레 다른 과 점 — 옛 예약 색 값 그대로라 그 화면은 바뀌지 않는다.
-     옅은 바탕(-soft)은 그 색을 흰 바탕에 13% 섞는다. 섞기는 이 블록 안에서만 한다 */
+  --cal-lavender-soft: color-mix(in srgb, var(--cal-lavender) 24%, var(--surface));
+  --cal-sage-soft: color-mix(in srgb, var(--cal-sage) 24%, var(--surface));
+  --cal-grape-soft: color-mix(in srgb, var(--cal-grape) 24%, var(--surface));
+  --cal-flamingo-soft: color-mix(in srgb, var(--cal-flamingo) 24%, var(--surface));
+  --cal-banana-soft: color-mix(in srgb, var(--cal-banana) 24%, var(--surface));
+  --cal-tangerine-soft: color-mix(in srgb, var(--cal-tangerine) 24%, var(--surface));
+  --cal-peacock-soft: color-mix(in srgb, var(--cal-peacock) 24%, var(--surface));
+  --cal-graphite-soft: color-mix(in srgb, var(--cal-graphite) 24%, var(--surface));
+  --cal-blueberry-soft: color-mix(in srgb, var(--cal-blueberry) 24%, var(--surface));
+  --cal-basil-soft: color-mix(in srgb, var(--cal-basil) 24%, var(--surface));
+  --cal-tomato-soft: color-mix(in srgb, var(--cal-tomato) 24%, var(--surface));
+  --cal-default-soft: color-mix(in srgb, var(--cal-default) 24%, var(--surface));
   --leave-annual: #2563EB;
   --leave-half: #0F766E;
   --leave-family: #7C3AED;
@@ -389,10 +589,142 @@
   --staff-dot: #EA580C;
   --map-other: #A78BFA;
   --map-other-ring: #7C3AED;
-  /* 카톡 말풍선 미리 보기(승인된 시안 값): 대화 바탕 · '알림톡 도착' 줄 · 저절로 채운 칸. components/kakao/TalkBubble.tsx만 쓴다 */
-  --talk-bg: #BACEE0;
-  --talk-head: #FEE500;
-  --talk-mark: #FFF3B0;
+}
+
+/* 인쇄 (ui-glow AC-17102.2): 종이에는 늘 밝은 값이다. :root를 울타리와 같은 값으로 다시 적고 body 바탕은 흰색(--surface) */
+@media print {
+  :root {
+    color-scheme: light;
+    --canvas: #F7F8FA;
+    --surface: #FFFFFF;
+    --raised: #FFFFFF;
+    --canvas-veil: color-mix(in srgb, var(--canvas) 92%, transparent);
+    --line: #E5E7EB;
+    --line-strong: #D1D5DB;
+    --faint: #9CA3AF;
+    --muted: #6B7280;
+    --ink-2: #374151;
+    --ink: #111827;
+    --accent: #2563EB;
+    --accent-strong: #1D4ED8;
+    --accent-soft: #EAF1FE;
+    --accent-rim: #2563EB;
+    --action: #2563EB;
+    --action-hover: #1D4ED8;
+    --glow: transparent;
+    --elev-glow: none;
+    --tail: #2563EB;
+    --positive: #15803D;
+    --positive-soft: #ECF7EF;
+    --positive-edge: #CFE8D7;
+    --negative: #C2410C;
+    --negative-soft: #FDF0EA;
+    --negative-edge: #F6D3C2;
+    --warning: #B45309;
+    --warning-soft: #FDF4E3;
+    --warning-edge: #F3DDB3;
+    --chart-1: #DBE7FD;
+    --chart-2: #B4CDFA;
+    --chart-3: #8DB0F4;
+    --chart-4: #2563EB;
+    --chart-5: #1D4ED8;
+    --chart-prev: #9CA3AF;
+    --cat-1: #2563EB;
+    --cat-2: #0F766E;
+    --cat-3: #B45309;
+    --cat-4: #6D28D9;
+    --cat-5: #6B7280;
+    --r-control: 4px;
+    --r-float: 8px;
+    --r-card: 4px;
+    --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+    --q-bg: #F5F3FF;
+    --q-bg-2: #F5F3FF;
+    --q-edge: #DDD6FE;
+    --q-ink: #374151;
+    --q-mark: #6D28D9;
+    --q-link: #6D28D9;
+    --st-canvas: #F4F6F9;
+    --st-ink: #172B4D;
+    --st-ink-2: #3B4A63;
+    --st-muted: #5B6B82;
+    --st-line: #E5EAF1;
+    --st-line-2: #CBD3DF;
+    --st-f90: #0D9488;
+    --st-ret: #6B89BF;
+    --st-ref: #B7791F;
+    --st-ref-2: #E9C98F;
+    --st-warn-ink: #975A16;
+    --st-h0: #F1F4F8;
+    --st-h1: #DCE8FC;
+    --st-h2: #B5CEF8;
+    --st-h3: #7FA9F1;
+    --st-h4: #3F7BE6;
+    --st-h5: #1D4ED8;
+    --st-up: #C81E1E;
+    --st-up-soft: #FDECEC;
+    --st-doc-1: #2563EB;
+    --st-doc-2: #0D9488;
+    --st-doc-3: #EA580C;
+    --st-doc-4: #9F1239;
+    --st-doc-5: #C026D3;
+    --st-doc-6: #65A30D;
+    --st-doc-7: #7C3AED;
+    --st-doc-8: #B7791F;
+    --st-doc-9: #0284C7;
+    --st-doc-10: #92400E;
+    --st-doc-11: #DB2777;
+    --st-doc-12: #15803D;
+    --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+    --cal-lavender-on: var(--ink);
+    --cal-sage-on: var(--ink);
+    --cal-grape-on: #FFFFFF;
+    --cal-flamingo-on: var(--ink);
+    --cal-banana-on: var(--ink);
+    --cal-tangerine-on: var(--ink);
+    --cal-peacock-on: var(--ink);
+    --cal-graphite-on: #FFFFFF;
+    --cal-blueberry-on: #FFFFFF;
+    --cal-basil-on: #FFFFFF;
+    --cal-tomato-on: #FFFFFF;
+    --cal-default-on: var(--ink);
+    --cal-lavender-soft: color-mix(in srgb, var(--cal-lavender) 24%, var(--surface));
+    --cal-sage-soft: color-mix(in srgb, var(--cal-sage) 24%, var(--surface));
+    --cal-grape-soft: color-mix(in srgb, var(--cal-grape) 24%, var(--surface));
+    --cal-flamingo-soft: color-mix(in srgb, var(--cal-flamingo) 24%, var(--surface));
+    --cal-banana-soft: color-mix(in srgb, var(--cal-banana) 24%, var(--surface));
+    --cal-tangerine-soft: color-mix(in srgb, var(--cal-tangerine) 24%, var(--surface));
+    --cal-peacock-soft: color-mix(in srgb, var(--cal-peacock) 24%, var(--surface));
+    --cal-graphite-soft: color-mix(in srgb, var(--cal-graphite) 24%, var(--surface));
+    --cal-blueberry-soft: color-mix(in srgb, var(--cal-blueberry) 24%, var(--surface));
+    --cal-basil-soft: color-mix(in srgb, var(--cal-basil) 24%, var(--surface));
+    --cal-tomato-soft: color-mix(in srgb, var(--cal-tomato) 24%, var(--surface));
+    --cal-default-soft: color-mix(in srgb, var(--cal-default) 24%, var(--surface));
+    --leave-annual: #2563EB;
+    --leave-half: #0F766E;
+    --leave-family: #7C3AED;
+    --leave-sick: #DB2777;
+    --leave-maternity: #166534;
+    --leave-unpaid: #6B7280;
+    --leave-annual-soft: color-mix(in srgb, var(--leave-annual) 13%, var(--surface));
+    --leave-half-soft: color-mix(in srgb, var(--leave-half) 13%, var(--surface));
+    --leave-family-soft: color-mix(in srgb, var(--leave-family) 13%, var(--surface));
+    --leave-sick-soft: color-mix(in srgb, var(--leave-sick) 13%, var(--surface));
+    --leave-maternity-soft: color-mix(in srgb, var(--leave-maternity) 13%, var(--surface));
+    --leave-unpaid-soft: color-mix(in srgb, var(--leave-unpaid) 13%, var(--surface));
+    --staff-dot: #EA580C;
+    --map-other: #A78BFA;
+    --map-other-ring: #7C3AED;
+  }
+
+  body {
+    background: var(--surface);
+  }
+}
+
+/* 예약 색 뿌리 (ui-glow AC-17101.4): 예약 화면 뿌리가 병원 기본 색을 인라인 --cal-default로 덮으면, 그 뿌리(data-cal-root)에서 옅은 바탕을 다시 셈한다 */
+[data-cal-root] {
+  --cal-default-soft: color-mix(in srgb, var(--cal-default) 24%, var(--surface));
 }
 
 /* 통계 화면 휴대폰(768px 미만) 값: 카드 모서리와 큰 숫자만 줄인다. 다른 토큰은 바꾸지 않는다 */
@@ -406,7 +738,7 @@
 
 body {
   margin: 0;
-  background: var(--surface);
+  background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-ui);
   word-break: keep-all;
@@ -419,6 +751,61 @@ body {
   a {
     color: var(--accent);
   }
+
+  /* 밝은 울타리(ui-glow AC-17102.3): 그 요소가 울타리 안 밝은 글자 · 흰 바탕을 받는다. layer 안이라 그 요소의 Tailwind 바탕 · 글자 class가 이긴다 */
+  [data-paper] {
+    color: var(--ink);
+    background-color: var(--surface);
+  }
+}
+
+/* 빛결 나이트 허용 장식 여섯 (ui-glow design.md §3, ADR-093). 화면은 data-* 표시만 달고 모양은 이 선택자들만 준다 — 그라데이션 · 흐림 · 빛 그림자 class는 쓰지 않는다.
+   색은 모두 토큰(var)이다. 움직임(바탕 빛 숨쉬기 · 입자 떠오름 · 탭 밑줄 미끄러짐)은 아래 움직임을 켠 기기 블록에 있다 */
+/* 불러오기 줄: 강조색에서 꼬리색으로 가는 띠 + 빛 */
+[data-loadbar] {
+  background: linear-gradient(90deg, var(--accent), var(--tail));
+  box-shadow: var(--elev-glow);
+}
+
+/* Q 띠: 질문 한 줄 띠 바탕 · 테두리 · 카드 모서리 */
+[data-qband] {
+  background: linear-gradient(98deg, var(--q-bg-2), var(--q-bg) 70%);
+  border: 1px solid var(--q-edge);
+  border-radius: var(--r-card);
+}
+
+/* 로그인 바탕 빛: 옅은 강조 빛 둘 */
+[data-login-glow] {
+  background:
+    radial-gradient(60% 55% at 18% 12%, var(--glow), transparent 70%),
+    radial-gradient(50% 45% at 88% 92%, var(--glow), transparent 70%);
+}
+
+/* 로그인 입자: 작은 점 몇 개(크기 · 자리는 그 화면이 준다) */
+[data-drift] {
+  background: var(--accent);
+  border-radius: 50%;
+  opacity: .35;
+}
+
+/* 위쪽 띠: 흐림은 ::before에만 둔다 — backdrop-filter를 가진 요소는 그 안 fixed 요소의 기준이 되므로, 띠 자신에는 흐림이 없어 불러오기 줄(fixed)은 창 기준 그대로다 */
+[data-app-header] {
+  position: sticky;
+  isolation: isolate;
+}
+
+[data-app-header]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--canvas-veil);
+  backdrop-filter: blur(16px);
+}
+
+/* 탭 밑줄: 빛(밝은 울타리 안에서는 none) */
+[data-tab-runner] {
+  box-shadow: var(--elev-glow);
 }
 
 /* 통계 화면 바탕 (first90 AC-4411.1, design.md 5-5 '화면 바탕'). StatsScreen 맨 바깥의 data-st-canvas 표시가 있으면 앱 본문 main#main을 회색으로 칠한다
@@ -772,7 +1159,8 @@ body {
 }
 
 /* 움직임을 켠 기기에서만: 매출 요약 칸 바탕 강조(칸이 250ms 동안 이 이름을 붙였다 뗀다, RevenueSummary)와
-   로그인 숫자 슬라이드쇼 1장 끝 점 깜빡임(login-numbers AC-9805.3) */
+   로그인 숫자 슬라이드쇼 1장 끝 점 깜빡임(login-numbers AC-9805.3), 빛결 나이트 움직임(ui-glow design.md §4, ADR-093).
+   빛결 나이트 움직임은 화면이 data-* 표시만 달고, 모두 animation 줄임 글(낱개 animation-* 없음)이며 !important가 없어 모션 줄이기 전역 끄기가 이긴다 */
 @media (prefers-reduced-motion: no-preference) {
   .st-flash {
     background-color: var(--accent-soft);
@@ -790,6 +1178,129 @@ body {
     100% {
       opacity: 0;
       transform: scale(1.8);
+    }
+  }
+
+  /* 등장: 아래 32px · 98.4%에서 590ms. data-rise="1"~"5"는 60ms씩 늦게("0"과 값 없음은 바로) */
+  [data-rise] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  [data-rise="1"] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 60ms backwards;
+  }
+
+  [data-rise="2"] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 120ms backwards;
+  }
+
+  [data-rise="3"] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 180ms backwards;
+  }
+
+  [data-rise="4"] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 240ms backwards;
+  }
+
+  [data-rise="5"] {
+    animation: ui-rise 590ms cubic-bezier(.19, .8, .22, 1) 300ms backwards;
+  }
+
+  /* 선 긋기: 실선 주 선(path · polyline, pathLength 1)이 680ms 한 번 그려진다. 대시 값은 keyframes 안에만 있어 끝나면 원래 실선이다 */
+  [data-draw] {
+    animation: ui-draw 680ms cubic-bezier(.19, .8, .22, 1) backwards;
+  }
+
+  /* 로그인 머리말: 가림 칸(data-reveal)마다 안쪽 줄이 아래에서 올라온다. 둘째 줄은 180ms 늦게 */
+  [data-reveal] > * {
+    animation: ui-reveal 670ms cubic-bezier(.18, .78, .2, 1) backwards;
+  }
+
+  [data-reveal] + [data-reveal] > * {
+    animation: ui-reveal 670ms cubic-bezier(.18, .78, .2, 1) 180ms backwards;
+  }
+
+  /* 로그인 입자: 6~12초 천천히 떠다닌다(점마다 길이 · 시작을 다르게) */
+  [data-drift] {
+    animation: ui-drift 9s ease-in-out infinite;
+  }
+
+  [data-drift]:nth-child(2n) {
+    animation: ui-drift 12s ease-in-out -4s infinite;
+  }
+
+  [data-drift]:nth-child(3n) {
+    animation: ui-drift 6s ease-in-out -2s infinite;
+  }
+
+  /* 로그인 바탕 빛: 8초 커졌다 작아진다 */
+  [data-login-glow] {
+    animation: ui-breathe 8s ease-in-out infinite alternate;
+  }
+
+  /* 로그인 나가기: 380ms 왼쪽으로 빠지며 사라지고 그대로 남는다. data-leaving이 빠지면 움직임도 빠져 곧바로 원래 자리 */
+  [data-login-root][data-leaving] {
+    animation: ui-leave 380ms ease-in forwards;
+  }
+
+  /* 탭 밑줄: 고른 탭으로 250ms 미끄러진다. 처음 그릴 때 · 창 크기가 바뀔 때(data-still)는 미끄러지지 않는다 */
+  [data-tab-runner] {
+    transition: transform 250ms cubic-bezier(.19, .8, .22, 1), width 250ms cubic-bezier(.19, .8, .22, 1);
+  }
+
+  [data-tab-runner][data-still] {
+    transition: none;
+  }
+
+  @keyframes ui-rise {
+    from {
+      opacity: 0;
+      transform: translateY(32px) scale(.984);
+    }
+  }
+
+  @keyframes ui-draw {
+    from {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes ui-reveal {
+    from {
+      transform: translateY(115%);
+    }
+  }
+
+  @keyframes ui-drift {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-14px);
+    }
+  }
+
+  @keyframes ui-breathe {
+    from {
+      opacity: .7;
+      transform: scale(1);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+  }
+
+  @keyframes ui-leave {
+    to {
+      opacity: 0;
+      transform: translateX(-38px);
     }
   }
 }

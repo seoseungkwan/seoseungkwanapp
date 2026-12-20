@@ -476,7 +476,7 @@ describe('AC-2756.1·AC-2757.1: 관리자 목록', () => {
     const t = await table()
     const add = screen.getByRole('button', { name: '새 공지' })
     expect(add.querySelector('svg')).not.toBeNull()
-    expect(classes(add)).toContain('bg-accent')
+    expect(classes(add)).toContain('bg-action')
     expect(before(screen.getByRole('heading', { level: 1 }), add) && before(add, t)).toBe(true)
     const heads = within(t).getAllByRole('columnheader')
     expect(heads.map((h) => h.textContent)).toEqual(['제목', '읽은 의원', '올린 날'])

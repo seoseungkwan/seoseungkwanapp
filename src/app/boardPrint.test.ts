@@ -77,8 +77,14 @@ describe('AC-10023.1: [PDF로 받기] 인쇄 — A4 세로, 미리 보기의 고
     expect(found.length).toBeGreaterThan(0)
     for (const r of found) expect(r.at, r.head).toEqual(['@layer utilities'])
     for (const r of found.filter((x) => !x.head.startsWith('@'))) expect(r.head, r.head).toMatch(/^body\.board-print(?![\w-])/)
-    // 인쇄 전용 블록(@media print)은 globals.css에 두지 않는다 — 규칙은 board-print가 붙은 동안(인쇄 창이 열린 동안)만 걸린다
-    expect(css()).not.toMatch(/@media\s+print/)
+    // 인쇄 전용 블록(@media print)에 board-print 규칙을 두지 않는다 — 규칙은 board-print가 붙은 동안(인쇄 창이 열린 동안)만 걸린다.
+    // ui-glow(AC-17102.2)부터 @media print는 밝은 토큰 블록 하나(:root · body)뿐이다
+    const prints = topRules(css()).filter(([head]) => /^@media\s+print\b/.test(head))
+    expect(prints.length).toBeLessThanOrEqual(1)
+    for (const [, body] of prints) {
+      expect(topRules(body).map(([head]) => head)).toEqual([':root', 'body'])
+      expect(body).not.toMatch(/board-print|data-board/)
+    }
   })
 
   it('AC-10023.1: 쪽은 이름 있는 쪽 board(A4 세로 · 여백 12mm)이고 board-print일 때만 그 쪽을 쓴다 — 이름 없는 @page는 없어 다른 인쇄 화면의 쪽은 그대로다', () => {

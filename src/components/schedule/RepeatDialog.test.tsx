@@ -42,7 +42,7 @@ describe('AC-10109.6: 반복 일정 고칠 때 창', () => {
     expect(radio(/^앞으로 모두/).checked).toBe(false)
     const buttons = within(dialog).getAllByRole('button')
     expect(buttons.map((b) => b.textContent)).toEqual(['취소', '저장'])
-    expect(classes(buttons[1]!)).toContain('bg-accent')
+    expect(classes(buttons[1]!)).toContain('bg-action')
     expect(document.activeElement).toBe(buttons[0])
   })
 

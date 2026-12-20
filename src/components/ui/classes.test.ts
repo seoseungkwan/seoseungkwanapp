@@ -16,6 +16,7 @@ import { AppShell } from '@/components/shell/AppShell'
 import PageError from '@/app/error'
 import { isBorderBox, nestedBoxes } from '@/testing/boxes'
 import { ds, ui } from './classes'
+import { darkBreaks } from './darkRules'
 
 // 앱 화면 공통 모양 (REQ-013, docs/UI_GUIDE.md '앱 화면', specs/auth/design.md '모양 시험은 클래스로').
 // jsdom은 CSS를 계산하지 않는다 → 정해 둔 클래스가 있는지, 쓰면 안 되는 클래스가 없는지를 본다. 보이는 모양은 스크린샷(TASK-18)
@@ -168,6 +169,7 @@ const DS_KEYS = [
   'button.ghostSmall',
   'button.googleLarge',
   'button.secondaryLarge',
+  'button.dangerSolid', // ui-glow AC-17106.1: 예약 확인 [지우기]
   'textButton',
   'field',
   'label',
@@ -204,6 +206,13 @@ const DS_KEYS = [
   'segment.on',
   'segment.off',
   'chartNoSideScroll',
+  // ui-glow AC-17106.5: 어두운 데서 옛 bg-ink를 갈음하는 모양 여섯(어두운 갈음 표)
+  'tone.scrim',
+  'tone.scrimSoft',
+  'tone.toast',
+  'tone.on',
+  'tone.badge',
+  'tone.mark',
 ] as const
 
 // ds의 끝 값 하나(없으면 빈 글자)
@@ -253,8 +262,9 @@ describe('AC-204.1·AC-204.2·AC-204.3·AC-204.4·AC-204.5: ds 키는 design.md 
     expect(tokens(dsAt(key)).length, key).toBeGreaterThan(0)
   })
 
-  it('AC-204.1·AC-204.2·AC-204.3·AC-204.4·AC-204.5: 옛 별칭 이름(ok·danger·warn·rounded-card·rounded-chip·text-table·text-panel)을 쓰지 않는다', () => {
-    const OLD = /-(?:ok|danger|warn)(?:-soft)?(?:\/\d+)?$|^rounded-(?:card|chip)$|^text-(?:table|tab|panel|logo|title-sm|kpi|kpi-sm)$/
+  // rounded-card는 ui-glow(AC-17106.3)부터 새 토큰 --r-card(카드 11px)라 옛 별칭이 아니다
+  it('AC-204.1·AC-204.2·AC-204.3·AC-204.4·AC-204.5·AC-17106.3: 옛 별칭 이름(ok·danger·warn·rounded-chip·text-table·text-panel)을 쓰지 않는다', () => {
+    const OLD = /-(?:ok|danger|warn)(?:-soft)?(?:\/\d+)?$|^rounded-chip$|^text-(?:table|tab|panel|logo|title-sm|kpi|kpi-sm)$/
     for (const [path, value] of DS_ALL()) {
       expect(tokens(value).filter((t) => OLD.test(parseClass(t).utility)), path).toEqual([])
     }
@@ -263,13 +273,13 @@ describe('AC-204.1·AC-204.2·AC-204.3·AC-204.4·AC-204.5: ds 키는 design.md 
 
 // ── dashboard-ux AC-2703.2·AC-2703.3 (design.md §8 'ds: segment'): 기간 단추 묶음 하나를 대시보드 추이 빠른 단추·통계 기간 고르기가 같이 쓴다
 describe('AC-2703.2·AC-2703.3: ds.segment — 기간 단추 묶음(group·button·on·off)', () => {
-  it('AC-2703.2·AC-2703.3: 값은 통계 기간 고르기 단추의 지금 모양 그대로이고, 휴대폰 칸 수(max-md:grid-cols-N)는 단추 수에 맞춰 놓는 자리가 준다', () => {
+  it('AC-2703.2·AC-2703.3·AC-17106.3: 값은 통계 기간 고르기 단추의 지금 모양 그대로(올림 바탕만 bg-raised)이고, 휴대폰 칸 수(max-md:grid-cols-N)는 단추 수에 맞춰 놓는 자리가 준다', () => {
     expect(ds.segment).toEqual({
       group: 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface max-md:grid max-md:w-full',
       button:
         'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-1',
       on: 'bg-accent-soft font-semibold text-accent-strong',
-      off: 'font-medium text-ink-2 transition hover:bg-canvas',
+      off: 'font-medium text-ink-2 transition hover:bg-raised',
     })
     expect(tokens(dsAt('segment.group')).filter((t) => /grid-cols-/.test(t))).toEqual([])
   })
@@ -288,6 +298,7 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
     'button.primaryLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' },
     'button.googleLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' },
     'button.secondaryLarge': { h: 'h-11', px: 'px-5', text: 'text-body', weight: 'font-semibold' }, // dashboard-ux AC-2707.5
+    'button.dangerSolid': { h: 'h-9', px: 'px-4', text: 'text-body', weight: 'font-medium' }, // ui-glow AC-17106.1: primary 크기
   }
 
   it('AC-204.1: 크기 표는 단추 키 전부를 덮는다', () => {
@@ -307,65 +318,87 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
     },
   )
 
-  it('AC-204.1: 주 단추(primary·primarySmall·primaryLarge)는 accent 바탕·surface 글자·투명 테두리 → 올림 accent-strong', () => {
+  // ui-glow AC-17106.1: 옛 accent 바탕 · surface 글자 → 올림 accent-strong은 action 셋(--action · --on-action · --action-hover) + 올림 빛으로 바뀌었다
+  it('AC-204.1·AC-17106.1: 주 단추(primary·primarySmall·primaryLarge)는 action 바탕·on-action 글자·투명 테두리 → 올림 action-hover · shadow-glow', () => {
     for (const key of ['button.primary', 'button.primarySmall', 'button.primaryLarge']) {
       const value = dsAt(key)
-      expect(has(value, 'border', 'border-transparent', 'bg-accent', 'text-surface'), key).toBe(true)
-      expect(withVariant(value, 'hover', 'bg-accent-strong'), key).toBe(true)
+      expect(has(value, 'border', 'border-transparent', 'bg-action', 'text-on-action'), key).toBe(true)
+      expect(withVariant(value, 'hover', 'bg-action-hover'), key).toBe(true)
+      expect(withVariant(value, 'hover', 'shadow-glow'), key).toBe(true)
+      expect(has(value, 'bg-accent') || has(value, 'text-surface'), key).toBe(false)
     }
   })
 
-  it('AC-204.1: 보조 단추(secondary·secondarySmall)는 surface·1px line-strong·ink → 올림 canvas', () => {
-    for (const key of ['button.secondary', 'button.secondarySmall']) {
+  it('AC-17106.1: 새 dangerSolid는 primary와 같은 크기 · 글자 · 누름 · 기다림에 border-transparent bg-negative text-surface, 올리면 shadow-glow', () => {
+    const value = dsAt('button.dangerSolid')
+    expect(has(value, 'border', 'border-transparent', 'bg-negative', 'text-surface'), value).toBe(true)
+    expect(withVariant(value, 'hover', 'shadow-glow')).toBe(true)
+    expect(tokens(value).filter((t) => /(?:^|:)(?:bg-action|text-on-action|bg-action-hover)$/.test(t))).toEqual([])
+    // 색 묶음을 뺀 나머지(크기 · 글자 · 누름 · 기다림 · 초점)는 primary와 글자 그대로 같다
+    const shape = (v: string) => tokens(v).filter((t) => !/^(?:border-transparent|bg-[\w-]+|text-(?:on-action|surface)|shadow-glow)$/.test(parseClass(t).utility) || parseClass(t).variants.some((x) => FOCUS.has(x)))
+    expect(shape(value)).toEqual(shape(dsAt('button.primary')))
+    expect(darkBreaks(value)).toEqual([])
+  })
+
+  // ui-glow AC-17106.1: 보조 · 위험 · 구글 · 보조 큰 단추의 바탕은 surface → raised, 올림은 canvas 바탕 → accent-rim 테두리로 바뀌었다
+  it('AC-204.1·AC-17106.1: 보조 단추(secondary·secondarySmall·secondaryLarge)는 raised·1px line-strong·ink → 올림 accent-rim 테두리', () => {
+    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge']) {
       const value = dsAt(key)
-      expect(has(value, 'border', 'border-line-strong', 'bg-surface', 'text-ink'), key).toBe(true)
-      expect(withVariant(value, 'hover', 'bg-canvas'), key).toBe(true)
+      expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-ink'), key).toBe(true)
+      expect(withVariant(value, 'hover', 'border-accent-rim'), key).toBe(true)
+      expect(has(value, 'bg-surface'), key).toBe(false)
     }
   })
 
-  it('AC-204.1: 강조 테두리(accentOutlineSmall)는 surface·1px accent·accent 글자 600 → 올림 accent-soft', () => {
+  it('AC-204.1·AC-17106.1: 강조 테두리(accentOutlineSmall)는 raised·1px accent·accent 글자 600 → 올림 accent-soft', () => {
     const value = dsAt('button.accentOutlineSmall')
-    expect(has(value, 'border', 'border-accent', 'bg-surface', 'text-accent', 'font-semibold')).toBe(true)
+    expect(has(value, 'border', 'border-accent', 'bg-raised', 'text-accent', 'font-semibold')).toBe(true)
     expect(withVariant(value, 'hover', 'bg-accent-soft')).toBe(true)
   })
 
-  it('AC-204.1: 글자만(ghostSmall)은 투명 테두리·ink-2·좌우 8px·바탕 없음 → 올림 canvas', () => {
+  it('AC-204.1·AC-17106.1: 글자만(ghostSmall)은 투명 테두리·ink-2·좌우 8px·바탕 없음 → 올림 raised', () => {
     const value = dsAt('button.ghostSmall')
     expect(has(value, 'border', 'border-transparent', 'text-ink-2', 'px-2')).toBe(true)
     expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual([])
-    expect(withVariant(value, 'hover', 'bg-canvas')).toBe(true)
+    expect(withVariant(value, 'hover', 'bg-raised')).toBe(true)
   })
 
-  it('AC-406.2: 글자만 기본(ghost)은 ghostSmall과 같은 색 — 투명 테두리·ink-2·바탕 없음 → 올림 canvas, 기본 크기(36px·좌우 16px·body 500)', () => {
+  it('AC-406.2·AC-17106.1: 글자만 기본(ghost)은 ghostSmall과 같은 색 — 투명 테두리·ink-2·바탕 없음 → 올림 raised, 기본 크기(36px·좌우 16px·body 500)', () => {
     const value = dsAt('button.ghost')
     expect(has(value, 'border', 'border-transparent', 'text-ink-2', 'h-9', 'px-4', 'text-body', 'font-medium', 'max-md:h-11')).toBe(true)
     expect(baseTokens(value).filter((t) => t.startsWith('bg-'))).toEqual([])
-    expect(withVariant(value, 'hover', 'bg-canvas')).toBe(true)
+    expect(withVariant(value, 'hover', 'bg-raised')).toBe(true)
   })
 
-  it('AC-204.1: 위험(danger)은 보조 모양 + negative 글자', () => {
+  it('AC-204.1·AC-17106.1: 위험(danger)은 보조 모양 + negative 글자', () => {
     const value = dsAt('button.danger')
-    expect(has(value, 'border', 'border-line-strong', 'bg-surface', 'text-negative')).toBe(true)
+    expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-negative')).toBe(true)
     expect(has(value, 'text-ink')).toBe(false)
-    expect(withVariant(value, 'hover', 'bg-canvas')).toBe(true)
+    expect(withVariant(value, 'hover', 'border-accent-rim')).toBe(true)
   })
 
-  it('AC-204.1: 구글(googleLarge)은 보조 모양 + 44px·가운데 정렬·사이 8px·600', () => {
+  it('AC-204.1·AC-17106.1: 구글(googleLarge)은 보조 모양 + 44px·가운데 정렬·사이 8px·600', () => {
     const value = dsAt('button.googleLarge')
-    expect(has(value, 'border', 'border-line-strong', 'bg-surface', 'text-ink', 'h-11', 'justify-center', 'gap-2', 'font-semibold')).toBe(true)
-    expect(withVariant(value, 'hover', 'bg-canvas')).toBe(true)
+    expect(has(value, 'border', 'border-line-strong', 'bg-raised', 'text-ink', 'h-11', 'justify-center', 'gap-2', 'font-semibold')).toBe(true)
+    expect(withVariant(value, 'hover', 'border-accent-rim')).toBe(true)
   })
 
-  it.each(DS_BUTTONS)('AC-204.1: %s는 rounded-control·1px 테두리·줄바꿈 없음·초점 고리·막힘 40% + not-allowed이고 그림자가 없다', (key) => {
+  // ui-glow AC-17106.1 · AC-17106.2: 그림자는 올림 · 초점의 빛(shadow-glow, 변형 앞말이 붙은 것)뿐이다 — 늘 붙은 그림자는 없다
+  it.each(DS_BUTTONS)('AC-204.1·AC-17106.2: %s는 rounded-control·1px 테두리·줄바꿈 없음·초점 고리·막힘 40% + not-allowed이고 그림자는 초점 · 올림의 shadow-glow뿐이다', (key) => {
     const value = dsAt(key)
     expect(has(value, 'rounded-control', 'border', 'whitespace-nowrap', 'inline-flex', 'items-center'), key).toBe(true)
-    expect(has(value, 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-accent'), key).toBe(true)
+    expect(has(value, 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-accent', 'focus-visible:shadow-glow'), key).toBe(true)
     expect(has(value, 'disabled:opacity-40', 'disabled:cursor-not-allowed', 'aria-disabled:opacity-40', 'aria-disabled:cursor-not-allowed'), key).toBe(true)
-    expect(shadowsOf(value), key).toEqual([])
+    for (const token of shadowsOf(value)) {
+      const { variants, utility } = parseClass(token)
+      expect(utility, `${key}: ${token}`).toBe('shadow-glow')
+      expect(variants.includes('hover') || variants.includes('focus-visible'), `${key}: ${token}`).toBe(true)
+    }
   })
 
-  it('AC-204.1: 초점 고리 ds.focusRing은 2px accent, 2px 띄움 — 단추·글자 단추·체크 상자가 같이 쓴다', () => {
-    expect(tokens(dsAt('focusRing')).sort()).toEqual(['focus-visible:outline-2', 'focus-visible:outline-accent', 'focus-visible:outline-offset-2'])
+  it('AC-204.1·AC-17106.2: 초점 고리 ds.focusRing은 2px accent, 2px 띄움 + 초점 빛(focus-visible:shadow-glow) — 단추·글자 단추·체크 상자가 같이 쓴다', () => {
+    expect(tokens(dsAt('focusRing')).sort()).toEqual(['focus-visible:outline-2', 'focus-visible:outline-accent', 'focus-visible:outline-offset-2', 'focus-visible:shadow-glow'])
+    expect(dsAt('focusRing')).toBe('focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:shadow-glow')
     for (const key of [...DS_BUTTONS, 'textButton', 'checkbox']) {
       expect(has(dsAt(key), ...tokens(dsAt('focusRing'))), key).toBe(true)
     }
@@ -393,7 +426,8 @@ describe('AC-204.1: ds.button — 크기·종류·공통 모양', () => {
     expect(has(value, 'text-accent', 'text-body', 'font-medium', 'rounded-control')).toBe(true)
     expect(tokens(value).filter((t) => parseClass(t).utility.startsWith('bg-'))).toEqual([])
     expect(withVariant(value, 'hover', 'underline')).toBe(true)
-    expect(shadowsOf(value)).toEqual([])
+    // 그림자는 초점 빛(ds.focusRing 안, AC-17106.2) 하나뿐이다
+    expect(shadowsOf(value)).toEqual(['focus-visible:shadow-glow'])
   })
 
   it('AC-204.1: 입력 오류 테두리는 aria-invalid:border-negative다(옛 border-danger 아님)', () => {
@@ -554,8 +588,9 @@ describe('AC-204.4: ds.table — 머리 40px·몸 44px·선만', () => {
     expect(has(dsAt('table.check'), 'h-11', 'border-b', 'border-line', 'pl-5')).toBe(true)
   })
 
-  it('AC-204.4: 줄 올림은 canvas이고 마지막 줄 아래 선이 없다', () => {
-    expect(withVariant(dsAt('table.row'), 'hover', 'bg-canvas')).toBe(true)
+  it('AC-204.4·AC-17106.3: 줄 올림은 raised이고 마지막 줄 아래 선이 없다', () => {
+    expect(withVariant(dsAt('table.row'), 'hover', 'bg-raised')).toBe(true)
+    expect(withVariant(dsAt('table.row'), 'hover', 'bg-canvas')).toBe(false)
     expect(has(dsAt('table.row'), 'last:*:border-b-0')).toBe(true)
   })
 
@@ -578,8 +613,9 @@ describe('AC-204.4: ds.table — 머리 40px·몸 44px·선만', () => {
 })
 
 describe('AC-204.5: ds.panel·layer — 패널은 선, 그림자는 떠 있는 층에만', () => {
-  it('AC-204.5: ds.panel은 surface·1px line·rounded-control·그림자 없음', () => {
-    expect(has(dsAt('panel'), 'bg-surface', 'border', 'border-line', 'rounded-control')).toBe(true)
+  it('AC-204.5·AC-17106.3: ds.panel은 surface·1px line·rounded-card(카드 11px)·그림자 없음', () => {
+    expect(has(dsAt('panel'), 'bg-surface', 'border', 'border-line', 'rounded-card')).toBe(true)
+    expect(has(dsAt('panel'), 'rounded-control')).toBe(false)
     expect(shadowsOf(dsAt('panel'))).toEqual([])
   })
 
@@ -596,16 +632,26 @@ describe('AC-204.5: ds.panel·layer — 패널은 선, 그림자는 떠 있는 �
     expect(has(dsAt('panelBody'), 'px-5', 'pt-4', 'pb-5', 'max-md:px-4', 'max-md:pt-2', 'max-md:pb-4')).toBe(true)
   })
 
-  it('AC-204.5: ds.layer는 surface·1px line·rounded-float·shadow-float 하나', () => {
+  it('AC-204.5·AC-17106.3: ds.layer는 surface·1px line·rounded-float(12px)·shadow-float 하나(글 그대로)', () => {
+    expect(dsAt('layer')).toBe('rounded-float border border-line bg-surface shadow-float')
     expect(has(dsAt('layer'), 'bg-surface', 'border', 'border-line', 'rounded-float')).toBe(true)
     expect(shadowsOf(dsAt('layer'))).toEqual(['shadow-float'])
   })
 
-  it('AC-204.5: layer 밖의 ds에는 그림자와 rounded-float가 없다', () => {
+  // ui-glow: 초점 · 올림 빛(shadow-glow, AC-17106.1 · AC-17106.2)과 떠 있는 작은 칸(tone.toast, AC-17106.5)의 shadow-float만 더 있다
+  it('AC-204.5·AC-17106.2·AC-17106.5: layer 밖의 ds에는 rounded-float가 없고, 그림자는 변형 앞말이 붙은 shadow-glow와 tone.toast의 shadow-float뿐이다', () => {
     for (const [path, value] of DS_ALL()) {
       if (path === 'layer') continue
-      expect(shadowsOf(value), path).toEqual([])
       expect(has(value, 'rounded-float'), path).toBe(false)
+      if (path === 'tone.toast') {
+        expect(shadowsOf(value), path).toEqual(['shadow-float'])
+        continue
+      }
+      for (const token of shadowsOf(value)) {
+        const { variants, utility } = parseClass(token)
+        expect(utility, `${path}: ${token}`).toBe('shadow-glow')
+        expect(variants.includes('hover') || variants.includes('focus-visible'), `${path}: ${token}`).toBe(true)
+      }
     }
   })
 })
@@ -665,11 +711,15 @@ const TOKEN_COLORS = [
   'canvas', 'surface', 'line', 'line-strong', 'faint', 'muted', 'ink-2', 'ink',
   'accent', 'accent-strong', 'accent-soft', 'positive', 'positive-soft', 'negative', 'negative-soft', 'warning', 'warning-soft',
   'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-prev', 'cat-1', 'cat-2', 'cat-3', 'cat-4', 'cat-5',
+  // ui-glow AC-17101.2 새 색 토큰(Tailwind 이름이 있는 것)
+  'raised', 'accent-rim', 'action', 'action-hover', 'on-action', 'positive-edge', 'negative-edge', 'warning-edge',
+  'q-bg', 'q-edge', 'q-ink', 'q-mark', 'q-link',
   'current', 'inherit', 'transparent',
 ]
 const TEXT_OTHER = ['left', 'center', 'right', 'justify', 'start', 'end', 'wrap', 'nowrap', 'balance', 'pretty', 'ellipsis', 'clip']
 const TEXT_OK = new Set([...FONT_SIZES, ...TOKEN_COLORS, ...TEXT_OTHER])
-const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-none'])
+// ui-glow AC-17103.3: 카드 모서리 rounded-card(--r-card 11px)를 더한다
+const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-card', 'rounded-none'])
 const SCREEN_OK = new Set(['md', 'lg', 'max-md', 'max-lg'])
 const DECORATION = /^(?:bg-(?:linear|radial|conic|gradient)(?:-|$)|(?:from|via|to)-|backdrop-|blur(?:-|$)|animate-)/
 // 굵기는 400·500·600뿐이다(AC-203.3, first90 AC-4416.3 — 통계 화면 예외 파일에서도 그대로)
@@ -697,7 +747,8 @@ function ruleBreaks(token: string): string[] {
     if (!ok) breaks.push('간격 단계 밖')
   }
   if (/^rounded(?:-|$)/.test(bare) && !RADIUS_OK.has(bare)) breaks.push('모서리 토큰 밖')
-  if (/^(?:inset-|drop-)?shadow(?:-|$)/.test(bare) && bare !== 'shadow-float') breaks.push('그림자 토큰 밖')
+  // ui-glow AC-17103.3: 그림자는 떠 있는 층(shadow-float)과 빛(shadow-glow = --elev-glow)뿐이다
+  if (/^(?:inset-|drop-)?shadow(?:-|$)/.test(bare) && bare !== 'shadow-float' && bare !== 'shadow-glow') breaks.push('그림자 토큰 밖')
   if (/^text-/.test(bare) && !TEXT_OK.has(bare.slice('text-'.length).replace(/\/\d+$/, ''))) breaks.push('글자 크기 11단계·토큰 색 밖')
   // 대비(AC-407.1): 글자는 muted 이상. faint는 차트 표시(bg-faint)에만 쓴다
   if (/^text-faint(?:\/\d+)?$/.test(bare)) breaks.push('대비 — 글자는 muted 이상')
@@ -809,8 +860,19 @@ describe('AC-204.6: 규칙 — 간격 단계·토큰 모서리·그림자·글�
     'space-y-10',
     'gap-x-2.5',
     'rounded',
-    'rounded-card',
     'rounded-[6px]',
+    'rounded-xl', // ui-glow AC-17103.3: 큰 둥글기는 여전히 토큰 밖
+    'shadow-lg',
+    'shadow-glow/50',
+    'bg-linear-90',
+    'bg-conic',
+    'bg-conic-180',
+    'bg-radial-[at_50%_50%]',
+    'via-tail',
+    'to-accent/0',
+    'backdrop-blur-md',
+    'backdrop-brightness-50',
+    'blur-md',
     'shadow-md',
     'shadow',
     'drop-shadow-sm',
@@ -848,6 +910,19 @@ describe('AC-204.6: 규칙 — 간격 단계·토큰 모서리·그림자·글�
     'rounded-float',
     'rounded-none',
     'shadow-float',
+    // ui-glow AC-17103.3 · AC-17101.2: 카드 모서리 · 빛 그림자와 새 색 토큰
+    'rounded-card',
+    'shadow-glow',
+    'not-disabled:not-aria-disabled:hover:shadow-glow',
+    'focus-visible:shadow-glow',
+    'text-on-action',
+    'bg-action',
+    'hover:bg-action-hover',
+    'bg-raised',
+    'border-accent-rim',
+    'text-q-ink',
+    'text-q-mark',
+    'bg-cal-sage-soft',
     'text-small',
     'text-heading-m',
     'max-md:text-lead',
@@ -1387,9 +1462,11 @@ const INSIDE_OTHER_KEYS = ['focusRing']
 // 차트 부품처럼 다음 대시보드 명세가 쓴다 — 그때 이 목록을 비운다
 // ui-90: button.ghost(AC-406.2)는 ② TASK-8 오류 화면 [로그아웃]이 쓰기 전까지 쓰는 화면이 없다(목록에 있어도 쓰면 실패하지 않는다)
 const NEXT_DASHBOARD_KEYS = ['button.primarySmall', 'panel', 'panelHead', 'panelTitle', 'panelBody', 'count', 'table.tdNum', 'table.check', 'button.ghost']
+// ui-glow(AC-17106.5): 어두운 갈음 표 여섯은 TASK-1이 만들고 Phase 3 화면 TASK들이 옛 bg-ink 자리에 단다 — 그 전까지 쓰는 화면이 없어도 된다(쓰면 실패하지 않는다)
+const GLOW_LATER_KEYS = ['tone.scrim', 'tone.scrimSoft', 'tone.toast', 'tone.on', 'tone.badge', 'tone.mark']
 
 describe('AC-221.1: 옛 모양 묶음 ui는 대시보드 빈 자리가 쓰는 세 키만 남는다', () => {
-  it('AC-221.1: ui의 키는 card·panel·panelTitle 셋뿐이고 값은 한 글자도 바뀌지 않았다', () => {
+  it('AC-221.1·AC-17106.4: ui의 키는 card·panel·panelTitle 셋뿐이고 값은 한 글자도 바뀌지 않았다(rounded-card는 globals.css가 --r-card로 가리킨다)', () => {
     expect(leaves(ui)).toEqual(Object.entries(KEPT_UI))
   })
 
@@ -1418,7 +1495,7 @@ describe('AC-221.1: 옛 모양 묶음 ui는 대시보드 빈 자리가 쓰는 �
       .filter((f) => f !== CLASSES_FILE)
       .map((f) => code(f))
     const unused = DS_KEYS.filter((key) => !texts.some((text) => callsKey(text, key)))
-    const allowed = new Set([...INSIDE_OTHER_KEYS, ...NEXT_DASHBOARD_KEYS])
+    const allowed = new Set([...INSIDE_OTHER_KEYS, ...NEXT_DASHBOARD_KEYS, ...GLOW_LATER_KEYS])
     expect(unused.filter((key) => !allowed.has(key))).toEqual([])
     // 예외 목록은 ds에 있는 키다(지운 키를 적어 두지 않는다)
     for (const key of allowed) expect(DS_KEYS as readonly string[], key).toContain(key)
@@ -1625,5 +1702,145 @@ describe('보조 큰 단추 이름 (dashboard-ux AC-2707.5)', () => {
       .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && f !== CLASSES_FILE && existsSync(join(ROOT, f)))
       .filter((f) => readFileSync(join(ROOT, f), 'utf8').includes('button.googleLarge'))
     expect(users).toEqual(['src/components/auth/LoginCard.tsx'])
+  })
+})
+
+// ── 빛결 나이트 공통 모양 (ui-glow REQ-17103 AC-17103.3 · REQ-17106 AC-17106.1~.6, design.md §5, ADR-093)
+describe('AC-17103.3: 규칙 — 모서리는 rounded-card까지, 그림자는 shadow-glow까지 통과하고 장식 class는 지금처럼 잡는다', () => {
+  it.each(['rounded-card', 'rounded-control', 'rounded-float', 'rounded-none', 'shadow-float', 'shadow-glow', 'hover:shadow-glow', 'focus-visible:shadow-glow', 'not-disabled:not-aria-disabled:hover:shadow-glow'])(
+    'AC-17103.3: %s는 통과한다',
+    (ok) => {
+      expect(ruleBreaks(ok), ok).toEqual([])
+    },
+  )
+
+  it.each([
+    'rounded-xl',
+    'rounded-lg',
+    'rounded-[11px]',
+    'shadow-md',
+    'shadow-[0_0_20px_var(--glow)]',
+    'shadow-glow/40',
+    'inset-shadow-glow',
+    'drop-shadow-glow',
+    'bg-linear-90',
+    'bg-linear-to-r',
+    'bg-radial',
+    'bg-radial-[at_50%_0%]',
+    'bg-conic-90',
+    'from-accent',
+    'via-tail',
+    'to-transparent',
+    'backdrop-blur',
+    'backdrop-blur-lg',
+    'blur-sm',
+    'hover:blur',
+  ])('AC-17103.3: %s는 잡는다', (bad) => {
+    expect(ruleBreaks(bad), bad).not.toEqual([])
+  })
+})
+
+describe('AC-17106.1~.5: ds — 어두운 앱의 단추 · 초점 · 패널 · 갈음 표', () => {
+  it('AC-17106.1: 기본 단추 톤은 design.md §5 글 그대로이고, 크기 · 글자 · 누름 · 기다림은 이 명세 전과 같다', () => {
+    const TONE = 'border-transparent bg-action text-on-action not-disabled:not-aria-disabled:hover:bg-action-hover not-disabled:not-aria-disabled:hover:shadow-glow'
+    for (const key of ['button.primary', 'button.primarySmall', 'button.primaryLarge']) expect(dsAt(key).endsWith(TONE), key).toBe(true)
+    expect(dsAt('button.dangerSolid').endsWith('border-transparent bg-negative text-surface not-disabled:not-aria-disabled:hover:shadow-glow')).toBe(true)
+    for (const key of ['button.secondary', 'button.secondarySmall', 'button.secondaryLarge', 'button.googleLarge']) {
+      expect(dsAt(key), key).toContain('border-line-strong bg-raised text-ink not-disabled:not-aria-disabled:hover:border-accent-rim')
+    }
+    expect(dsAt('button.danger')).toContain('border-line-strong bg-raised text-negative not-disabled:not-aria-disabled:hover:border-accent-rim')
+    expect(dsAt('button.accentOutlineSmall')).toContain('border-accent bg-raised text-accent not-disabled:not-aria-disabled:hover:bg-accent-soft')
+    expect(dsAt('button.ghost')).toContain('border-transparent text-ink-2 not-disabled:not-aria-disabled:hover:bg-raised')
+    // 누름 1px · 기다림 60%는 모든 단추에 그대로
+    for (const key of DS_BUTTONS) expect(has(dsAt(key), PRESS_DOWN, ...BUSY), key).toBe(true)
+  })
+
+  it('AC-17106.2: ds.focusRing은 옛 2px accent 바깥선 셋 + focus-visible:shadow-glow이고, 단추 · 글자 단추 · 체크 상자가 그 글을 그대로 담는다', () => {
+    expect(dsAt('focusRing')).toBe('focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:shadow-glow')
+    for (const key of [...DS_BUTTONS, 'textButton', 'checkbox']) expect(dsAt(key), key).toContain(dsAt('focusRing'))
+  })
+
+  it('AC-17106.3: panel은 rounded-card, layer는 rounded-float, table.row · segment.off 올림은 bg-raised, segment.on과 칩 다섯은 글 그대로다', () => {
+    expect(dsAt('panel')).toBe('min-w-0 rounded-card border border-line bg-surface')
+    expect(dsAt('layer')).toBe('rounded-float border border-line bg-surface shadow-float')
+    expect(dsAt('table.row')).toBe('hover:bg-raised last:*:border-b-0')
+    expect(dsAt('segment.on')).toBe('bg-accent-soft font-semibold text-accent-strong')
+    expect(dsAt('segment.off')).toBe('font-medium text-ink-2 transition hover:bg-raised')
+    for (const key of DS_CHIPS) expect(dsAt(key), key).not.toMatch(/raised|action|glow/)
+  })
+
+  it('AC-17106.5: ds.tone은 어두운 갈음 표 여섯 그대로다', () => {
+    expect(ds.tone).toEqual({
+      scrim: 'bg-canvas/72',
+      scrimSoft: 'bg-canvas/56',
+      toast: 'border border-line-strong bg-raised text-ink shadow-float',
+      on: 'border-accent-rim bg-accent-soft font-semibold text-accent-strong',
+      badge: 'border border-line-strong bg-raised text-ink',
+      mark: 'bg-ink-2',
+    })
+  })
+
+  it('AC-17106.5·AC-17118.1: ds 값은 모두 뒤집힘 규칙(darkBreaks)에 걸리지 않는다', () => {
+    for (const [path, value] of DS_ALL()) expect(darkBreaks(value), path).toEqual([])
+  })
+})
+
+// ds.<키>.replace(앞, 뒤) 부르기: [파일, 키 경로, 앞 글]. 첫 인자가 글자(따옴표 · 템플릿 없는 글)가 아니면 앞 글은 null
+function replaceCallsIn(text: string, file: string): Array<[string, string, string | null]> {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: Array<[string, string, string | null]> = []
+  const pathOf = (node: ts.Expression): string | null => {
+    const names: string[] = []
+    let at: ts.Expression = node
+    while (ts.isPropertyAccessExpression(at)) {
+      names.unshift(at.name.text)
+      at = at.expression
+    }
+    return ts.isIdentifier(at) && at.text === 'ds' && names.length > 0 ? names.join('.') : null
+  }
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'replace') {
+      const key = pathOf(node.expression.expression)
+      if (key) {
+        const first = node.arguments[0]
+        out.push([file, key, first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first)) ? first.text : null])
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return out
+}
+const dsReplaceCalls = (file: string) => replaceCallsIn(readFileSync(join(ROOT, file), 'utf8'), file)
+
+describe('AC-17106.6: ds.<키>.replace(앞, …)의 앞 글은 지금 ds 값 안에 늘 있다', () => {
+  it('AC-17106.6: 모으기 자체가 맞다 — ds.가 아닌 replace · 다른 이름 아래 ds는 모으지 않고, 글자가 아닌 앞 글은 null로 남긴다', () => {
+    const file = 'src/components/sample/replace.ts'
+    const sample = [
+      "const a = ds.table.th.replace('text-left', 'text-right')",
+      "const b = 'x'.replace('a', 'b')",
+      "const c = cls.ds.input.replace('h-11 ', '')",
+      "const d = ds.input.replace(re, '')",
+      'const e = `${ds.textButton.replace(`text-body`, \'text-small\')}`',
+    ].join('\n')
+    expect(replaceCallsIn(sample, file)).toEqual([
+      [file, 'table.th', 'text-left'],
+      [file, 'input', null],
+      [file, 'textButton', 'text-body'],
+    ])
+  })
+
+  it('AC-17106.6: 앱 소스의 부르기는 열 곳 이상이고, 모두 글자 앞 글을 쓰며 그 글이 그 ds 값 안에 있다', () => {
+    const calls = srcSources().flatMap(dsReplaceCalls)
+    expect(calls.length).toBeGreaterThanOrEqual(10)
+    const missing = calls.filter(([, key, before]) => before === null || !(DS_KEYS as readonly string[]).includes(key) || !dsAt(key).includes(before))
+    expect(missing).toEqual([])
+  })
+
+  it('AC-17106.6: 예약 확인 [지우기](DetailPanel.tsx DELETE_NOW)는 replace가 아니라 ds.button.dangerSolid를 쓴다', () => {
+    const file = 'src/components/calendar/DetailPanel.tsx'
+    const text = code(file)
+    expect(text).toMatch(/const DELETE_NOW = ds\.button\.dangerSolid\b/)
+    expect(dsReplaceCalls(file).filter(([, key]) => key.startsWith('button.'))).toEqual([])
   })
 })

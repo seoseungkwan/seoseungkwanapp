@@ -1319,7 +1319,7 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
     const check = () => {
       for (const b of periodButtons()) {
         if (b.getAttribute('aria-pressed') === 'true') expect(classesOf(b)).not.toContain('transition')
-        else hasAll(b, 'transition hover:bg-canvas')
+        else hasAll(b, 'transition hover:bg-raised') // ds.segment.off(ui-glow AC-17106.3)
         hasAll(b, 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
         expect(classesOf(b).filter((t) => /^(?:duration|delay|ease|transition-)/.test(t))).toEqual([])
       }

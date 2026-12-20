@@ -157,8 +157,8 @@ describe('AC-2758.1 뜨는 창 — 시안 popHtml 글자·차례', () => {
     const row = help.parentElement as HTMLElement
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['다음에 보기', '확인'])
     expect(row).toBe(dialog().lastElementChild)
-    hasAll(okButton(), 'bg-accent text-surface h-9')
-    hasAll(laterButton(), 'border-line-strong bg-surface text-ink h-9')
+    hasAll(okButton(), 'bg-action text-on-action h-9')
+    hasAll(laterButton(), 'border-line-strong bg-raised text-ink h-9')
     for (const b of [okButton(), laterButton()]) {
       expect(b.getAttribute('type')).toBe('button')
       expect(classes(b).filter((c) => c.startsWith('max-md:'))).toEqual([])

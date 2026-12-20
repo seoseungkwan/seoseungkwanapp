@@ -810,10 +810,14 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     const user = await renderLoaded()
     await user.click(within(rowOf('가나 정형외과의원')).getByRole('button', { name: '거절' }))
     const all = Array.from(document.body.querySelectorAll('*'))
-    const withShadow = all.filter((el) => classesOf(el).some((t) => t.split(':').pop()?.startsWith('shadow')))
+    // 초점 · 올림 빛(focus-visible · hover의 shadow-glow, ds 단추 · 초점 고리)은 그림자가 아니다(ui-glow AC-17106.2, ADR-093)
+    const glow = (t: string) => /(?:^|:)(?:focus-visible|hover):shadow-glow$/.test(t)
+    const withShadow = all.filter((el) => classesOf(el).some((t) => t.split(':').pop()?.startsWith('shadow') && !glow(t)))
     expect(withShadow).toEqual([dialog()])
     const isFocus = (t: string) => t.split(':').some((v) => v === 'focus-visible' || v === 'focus' || v === 'focus-within')
-    const withAccent = all.filter((el) => classesOf(el).some((t) => !isFocus(t) && /accent/.test(t)))
+    // ds 보조 단추의 올림 테두리(hover:border-accent-rim, ui-glow AC-17106.1)는 강조가 아니라 올림 반응이다
+    const isRim = (t: string) => /(?:^|:)hover:border-accent-rim$/.test(t)
+    const withAccent = all.filter((el) => classesOf(el).some((t) => !isFocus(t) && !isRim(t) && /accent/.test(t)))
     const approves = within(table()).getAllByRole('button', { name: '승인' })
     expect(approves).toHaveLength(2)
     // 안쪽 메뉴의 지금 링크 밑줄(admin-view AC-8012.4)도 같은 accent 밑줄이다

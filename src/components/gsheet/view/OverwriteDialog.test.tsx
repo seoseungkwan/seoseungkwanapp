@@ -43,7 +43,7 @@ describe('AC-8515.3: 덮어쓰기 창 글', () => {
     renderDialog()
     const foot = [...screen.getByTestId('overwrite-foot').querySelectorAll('button')].map((b) => b.textContent)
     expect(foot).toEqual(['취소', '빈 칸만 채우기', '덮어쓰기'])
-    expect(screen.getByRole('button', { name: '덮어쓰기' }).className).toContain('bg-accent')
+    expect(screen.getByRole('button', { name: '덮어쓰기' }).className).toContain('bg-action')
   })
 })
 

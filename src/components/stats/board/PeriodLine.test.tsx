@@ -282,7 +282,7 @@ describe('REQ-12603 두 줄', () => {
 
   it('AC-12603.4: 이 창에 없는 쪽이 있으면 [이 기간 불러오기]가 파란 단추다', () => {
     draw({ need: true })
-    expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).toContain('bg-accent ')
+    expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).toContain('bg-action ')
     cleanup()
     draw()
     expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).not.toContain('bg-accent ')

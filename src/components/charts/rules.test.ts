@@ -77,6 +77,10 @@ const utilityOf = (token: string) => token.split(':').pop() ?? ''
 const ST_MOTION_FILES = ['src/components/charts/DonutChart.tsx', 'src/components/charts/StackedBarChart.tsx', 'src/components/charts/InlineBar.tsx']
 const ST_MOTIONS = new Set(['st-move-period', 'st-move-heat', 'st-move-toggle', 'st-donut', 'st-rise', 'st-tag-in', 'st-flash'])
 const ST_MOTION_CLASS = /^!?st-/
+// 빛결 나이트 움직임 표시(ui-glow AC-17109.3 · AC-17104.3, design.md §4): 움직임은 globals.css가 하고 차트는 실선 주 선(path · polyline)에 data-draw 표시만 단다.
+// 그 밖의 태그 · 점선(strokeDasharray)의 data-draw와 다른 움직임 표시는 차트 폴더에서 잡는다(움직임 class · 타이머 금지는 그대로)
+const DRAW_TAGS = new Set(['path', 'polyline'])
+const MOTION_MARKS = new Set(['data-rise', 'data-reveal', 'data-drift', 'data-login-glow', 'data-leaving', 'data-tab-runner', 'data-loadbar', 'data-qband'])
 
 // 소스 하나가 어긴 규칙(없으면 빈 배열)
 function violations(text: string, file: string): string[] {
@@ -114,7 +118,11 @@ function violations(text: string, file: string): string[] {
           found.push(`<${tag} ${name}=${value ?? '{식}'}>`)
         }
         if (name === 'role' && value === 'img') found.push('role="img"')
+        if (MOTION_MARKS.has(name)) found.push(`움직임 표시 ${name}`)
       }
+      const draws = attrs.some((a) => ts.isJsxAttribute(a) && attrName(a) === 'data-draw')
+      if (draws && !DRAW_TAGS.has(tag)) found.push(`<${tag} data-draw>`)
+      if (draws && attrs.some((a) => ts.isJsxAttribute(a) && attrName(a) === 'strokeDasharray')) found.push(`<${tag} data-draw strokeDasharray>`)
       if (tag === 'svg') {
         const hidden = attrs.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && attrName(a) === 'aria-hidden')
         if (!hidden || attrValue(hidden) !== 'true') found.push('aria-hidden 없는 <svg>')
@@ -200,7 +208,13 @@ describe('AC-205.8: 차트 폴더 소스 규칙 — 서버에서 그대로 그�
     ['차트 라이브러리', "import type { BarProps } from 'recharts'\nexport type A = BarProps"],
     ['export from 밖', "export { x } from '@/lib/analytics/compare'"],
     ['동적 import', "export const A = () => import('@/lib/analytics/compare')"],
-  ])('AC-205.8: 규칙이 잘못된 예(%s)를 잡는다', (_name, text) => {
+    // ui-glow AC-17109.3: data-draw는 실선 주 선(path · polyline)에만, 다른 움직임 표시는 차트에 없다
+    ['rect의 data-draw', 'export const A = () => <svg aria-hidden="true"><rect data-draw="" /></svg>'],
+    ['div의 data-draw', 'export const A = () => <div data-draw="" />'],
+    ['점선의 data-draw', 'export const A = () => <svg aria-hidden="true"><path data-draw="" strokeDasharray="4 3" /></svg>'],
+    ['data-rise', 'export const A = () => <div data-rise="1" />'],
+    ['data-reveal', 'export const A = () => <span data-reveal="" />'],
+  ])('AC-205.8·AC-17109.3: 규칙이 잘못된 예(%s)를 잡는다', (_name, text) => {
     expect(violations(text, 'bad.tsx').length).toBeGreaterThan(0)
   })
 
@@ -223,6 +237,20 @@ describe('AC-205.8: 차트 폴더 소스 규칙 — 서버에서 그대로 그�
       ')',
     ].join('\n')
     expect(violations(ok, 'ok.tsx')).toEqual([])
+  })
+
+  it('AC-17109.3: 실선 주 선(path · polyline)의 data-draw 표시는 허용한다 — 움직임 class · 타이머 금지는 그대로다', () => {
+    const ok = [
+      'export const A = () => (',
+      '  <svg aria-hidden="true" viewBox="0 0 10 10">',
+      '    <path d="M0 0L10 10" pathLength="1" data-draw="" fill="none" className="stroke-accent" />',
+      '    <polyline points="0,0 5,5" pathLength={1} data-draw fill="none" className="stroke-accent" />',
+      '  </svg>',
+      ')',
+    ].join('\n')
+    expect(violations(ok, 'ok.tsx')).toEqual([])
+    expect(violations('export const A = () => <svg aria-hidden="true"><path data-draw="" className="transition" /></svg>', 'bad.tsx')).toEqual(['움직임 클래스 transition'])
+    expect(violations('export function A() { setTimeout(() => 0, 680); return <svg aria-hidden="true"><path data-draw="" /></svg> }', 'bad.tsx')).toEqual(['타이머'])
   })
 })
 

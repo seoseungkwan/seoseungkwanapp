@@ -310,7 +310,7 @@ describe('AC-8106.1: 관리자(보는 중 아님) 화면', () => {
     show(true)
     const t = await table()
     const upload = screen.getByRole('button', { name: '파일 올리기' })
-    expect(upload.className).toContain('bg-accent')
+    expect(upload.className).toContain('bg-action')
     expect(upload.querySelector('svg')).not.toBeNull()
     // 머리 줄(h1과 같은 줄) 안, 안내 글보다 앞
     expect(before(upload, screen.getByText(LEAD))).toBe(true)
@@ -330,7 +330,7 @@ describe('AC-8106.1: 관리자(보는 중 아님) 화면', () => {
     expect(within(cell).getByText('아직 올린 파일이 없어요')).toBeTruthy()
     expect(within(cell).getByText('[파일 올리기]로 첫 파일을 올려 보세요. 올린 파일은 모든 의원이 여기서 받아요.')).toBeTruthy()
     const inside = within(cell).getByRole('button', { name: '파일 올리기' })
-    expect(inside.className).toContain('bg-accent')
+    expect(inside.className).toContain('bg-action')
     expect(within(cell).queryByText('관리자가 파일을 올리면 여기에 보여요.')).toBeNull()
     expect(screen.queryByText(FOOT)).toBeNull()
     fireEvent.click(inside)

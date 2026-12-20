@@ -542,7 +542,9 @@ function classBreaks(root: Element): string[] {
       if (spacing && !SPACE_STEPS.has(spacing[1]!) && spacing[1] !== 'auto') out.push(`${token} 간격`)
       if (/^text-/.test(utility) && !TEXT_OK.test(utility)) out.push(`${token} 글자`)
       if (/^rounded/.test(utility) && utility !== 'rounded-control') out.push(`${token} 모서리`)
-      if (/^(?:bg-(?:linear|radial|conic|gradient)|from-|via-|to-|backdrop-|blur|animate-|shadow)/.test(utility)) out.push(`${token} 꾸밈`)
+      // 초점 · 올림 빛(shadow-glow, ds 단추 · 초점 고리)만 지나간다(ui-glow AC-17106.2, ADR-093)
+      const glow = utility === 'shadow-glow' && ['focus-visible', 'hover'].includes(variants.at(-1) ?? '')
+      if (/^(?:bg-(?:linear|radial|conic|gradient)|from-|via-|to-|backdrop-|blur|animate-|shadow)/.test(utility) && !glow) out.push(`${token} 꾸밈`)
       if (utility === 'overflow-hidden') out.push(`${token} overflow-clip`)
       for (const v of variants) if (/^(?:max-|min-)?(?:sm|xl|\d*xl)$/.test(v) || /^(?:min|max)-\[/.test(v)) out.push(`${token} 폭 접두사`)
     }

@@ -211,13 +211,13 @@ const hasAll = (el: Element, classes: string) => expect(classesOf(el)).toEqual(e
 const hasNone = (el: Element, classes: string) => {
   for (const t of tokens(classes)) expect(classesOf(el), t).not.toContain(t)
 }
-/** 주 단추(accent 바탕·surface 글자의 a·button) */
+/** 주 단추(action 바탕·on-action 글자의 a·button, ui-glow AC-17106.1) */
 const primaries = () =>
   Array.from(document.body.querySelectorAll('a, button')).filter((el) => {
     const c = classesOf(el)
-    return c.includes('bg-accent') && c.includes('text-surface')
+    return c.includes('bg-action') && c.includes('text-on-action')
   })
-const isSecondary = (el: Element) => classesOf(el).includes('border-line-strong') && classesOf(el).includes('bg-surface')
+const isSecondary = (el: Element) => classesOf(el).includes('border-line-strong') && classesOf(el).includes('bg-raised')
 
 // 공용 Icon 그림(common/Icon.tsx SHAPES). 청구 화면은 직접 그린 svg·✓·✗ 글자 대신 이 아이콘을 쓴다 (ui-90 AC-408.2)
 const CHECK_D = 'm3.5 8.25 2.9 2.9 6.1-6.65'

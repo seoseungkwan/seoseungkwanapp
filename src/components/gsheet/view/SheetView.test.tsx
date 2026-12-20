@@ -126,7 +126,7 @@ describe('AC-8514.2: 구글 연결 전(none)', () => {
   it('AC-8514.2: [설정 열기](파란)는 onOpenSettings, [안내문 보기]는 onOpenGuide', () => {
     const { props } = renderView({ saved: { ...SAVED, secretTag: null } })
     const open = screen.getByRole('button', { name: '설정 열기' })
-    expect(open.className).toContain('bg-accent')
+    expect(open.className).toContain('bg-action')
     fireEvent.click(open)
     fireEvent.click(screen.getByRole('button', { name: '안내문 보기' }))
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1)
@@ -310,7 +310,7 @@ describe('AC-8514.4: 지난 달 파일 보기(pastmonth)', () => {
     const past = screen.getByTestId('past-month')
     expect(norm(past)).toBe('지난 달 파일을 보고 있어요 · 저절로 넣기는 이번 달 파일에만 해요. 여기서 고친 칸은 10월 파일에 바로 저장돼요. 이번 달로')
     expect(within(past).getByText('지난 달 파일을 보고 있어요').tagName).toBe('B')
-    expect(within(past).getByRole('button', { name: '이번 달로' }).className).toContain('bg-accent')
+    expect(within(past).getByRole('button', { name: '이번 달로' }).className).toContain('bg-action')
   })
 
   it('AC-8514.4: [이번 달로]를 누르면 이번 달 오늘 시트로 돌아온다', () => {
@@ -380,7 +380,7 @@ describe('AC-8514.5: 틀이 20초 안에 열리지 않음(err-frame)', () => {
     expect(open.getAttribute('href')).toBe(`https://docs.google.com/spreadsheets/d/${NOV}/edit#gid=123456`)
     expect(open.getAttribute('target')).toBe('_blank')
     expect(open.getAttribute('rel')).toContain('noopener')
-    expect(open.className).toContain('bg-accent')
+    expect(open.className).toContain('bg-action')
     fireEvent.click(within(panel).getByRole('button', { name: '다시 열기' }))
     expect(frame()?.getAttribute('src')).toBe(NOV_FRAME)
     expect(screen.queryByTestId('frame-failed')).toBeNull()

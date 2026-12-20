@@ -95,7 +95,7 @@ describe('AC-10110.1: 일정 보기 칸', () => {
     const buttons = within(panel).getAllByRole('button').slice(-2)
     expect(buttons.map((b) => b.textContent)).toEqual(['지우기', '고치기'])
     expect(classes(buttons[0]!)).toContain('text-negative')
-    expect(classes(buttons[1]!)).toContain('bg-accent')
+    expect(classes(buttons[1]!)).toContain('bg-action')
     expect(document.activeElement).toBe(buttons[1])
   })
 

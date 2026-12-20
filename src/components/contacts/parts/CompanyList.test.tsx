@@ -43,7 +43,7 @@ describe('AC-6505.1: 머리 줄 — h1 주소록 · 업체 {n}곳 · 단추 자�
     render(<AddCompanyButton onClick={onClick} />)
     const button = screen.getByRole('button', { name: '업체 더하기' })
     expect(button.querySelector('svg')).toBeTruthy()
-    expect(button.className).toContain('bg-accent')
+    expect(button.className).toContain('bg-action')
     fireEvent.click(button)
     expect(onClick).toHaveBeenCalledOnce()
   })

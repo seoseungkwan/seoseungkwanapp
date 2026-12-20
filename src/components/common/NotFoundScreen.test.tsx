@@ -162,8 +162,8 @@ describe('AC-410.2: 밖 없는 주소 — 칩 → h1 → 안내 → 열려던 �
     expectClasses(row, 'mt-6 flex flex-wrap gap-2')
     const [home, login] = links
     expectClasses(home, ds.button.primaryLarge)
-    // 보조 큰 = 보조 색(line-strong 테두리 · surface · ink) + 큰 크기(44px · 좌우 20 · 600)
-    expectClasses(login, 'h-11 px-5 font-semibold border-line-strong bg-surface text-ink')
+    // 보조 큰 = 보조 색(line-strong 테두리 · raised · ink, ui-glow AC-17106.1) + 큰 크기(44px · 좌우 20 · 600)
+    expectClasses(login, 'h-11 px-5 font-semibold border-line-strong bg-raised text-ink')
     expect(classesOf(login)).not.toContain('bg-accent')
     // 휴대폰은 두 단추가 140px부터 나눠 늘어난다(시안 .col480.ph .btns .btn). 단추 모양 링크라 밑줄이 없다
     for (const link of links) expectClasses(link, 'max-md:flex-[1_1_140px] no-underline')

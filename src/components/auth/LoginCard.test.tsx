@@ -526,12 +526,12 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
     expect(loginSection().contains(demoButton())).toBe(true)
   })
 
-  it('AC-14001.1: 단추 모양은 보조 큰 단추(흰 바탕 · 테두리)이고 높이 · 너비 · 글자 크기가 구글 단추와 같다', () => {
+  it('AC-14001.1·AC-17106.1: 단추 모양은 보조 큰 단추(올린 바탕 · 테두리)이고 높이 · 너비 · 글자 크기가 구글 단추와 같다', () => {
     render(<LoginCard failed={false} />)
     const button = demoButton()
     expect(button.getAttribute('type')).toBe('button')
     hasAll(button, ds.button.secondaryLarge)
-    expectClasses(button, 'w-full', 'bg-surface', 'border-line-strong')
+    expectClasses(button, 'w-full', 'bg-raised', 'border-line-strong')
     // 크기 낱말(높이 · 너비 · 글자)이 앞말까지 똑같다
     const size = (el: Element) => classesOf(el).filter((token) => /^(?:[\w-]+:)?(?:h-|w-|px-|text-(?:body|lead|small)$)/.test(token)).sort()
     expect(size(button)).toEqual(size(googleButton()))

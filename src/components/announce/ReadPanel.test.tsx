@@ -20,7 +20,7 @@ describe('AC-2757.2: 읽은 의원 칸', () => {
     const { container } = show(N1_CLINICS)
     const details = container.querySelector('details')!
     expect(details.open).toBe(true)
-    expect(classes(details)).toEqual(expect.arrayContaining(['rounded-control', 'border', 'border-line', 'mt-4']))
+    expect(classes(details)).toEqual(expect.arrayContaining(['rounded-card', 'border', 'border-line', 'mt-4'])) // ds.panel(ui-glow AC-17106.3)
     const summary = details.querySelector('summary')!
     expect(summary.textContent).toBe('읽은 의원 3 / 5안 읽은 의원 2곳')
     expect(classes(within(summary).getByText('3 / 5'))).toContain('font-semibold')
