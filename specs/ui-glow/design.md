@@ -112,6 +112,8 @@
 | `src/components/erp/list/ErpTable.tsx` | 표 | ERP 마감일지 표 |
 | `src/components/kakao/TalkBubble.tsx` | 말풍선 | 카톡 화면을 본뜸(`--talk-*` 위 `--ink` 글자) |
 | `src/components/shell/HospitalBrand.tsx` | 로고 판 `span` | 위쪽 띠의 올린 병원 로고(TASK-3이 이 줄을 더함) |
+| `src/components/gcalSettings/colors/ColorPalette.tsx` | 구글 미리 보기 칩 `span[data-chip]`(`GoogleChip`) | 구글 캘린더 화면을 본뜸 — 구글 색으로 꽉 채우고 흰 글자, 바나나만 검정(예전 판 그대로, 마지막 검토에서 더함) |
+| `src/components/settings/ClinicProfileCard.tsx` | 로고 미리보기 칸 `div`(`h-20 w-48`) | 올린 로고를 예전 밝은 바탕(`bg-canvas`) 그대로 — 투명한 짙은 로고가 어두운 바탕에 묻히지 않게(마지막 검토에서 더함) |
 
 - `PAPER_PARTS`(열, 부르는 파일을 코드로 확인함): `forms/GuidePoster.tsx`(← `GuideWorkspace`) · `sunap/rows/LedgerRows.tsx`(← `SunapScreen`) · `sunap/rows/PaidRows.tsx`(← `SunapScreen`) · `sunap/SunapCards.tsx`(← `SunapScreen` · `RemoteView` · `SpendPanel`) · `sunap/SpendPanel.tsx`(← `SunapScreen`) · `worklog/CashFloatBox.tsx`(← `WorklogScreen`) · `forms/guidePictures.tsx`(← `GuidePoster`) · 장부 위 작은 판 `sunap/rows/Pop.tsx`(← `LedgerRows` · `RsvPicker` · `SortMenu`) · `sunap/rows/RsvPicker.tsx`(← `LedgerRows`) · `sunap/rows/SortMenu.tsx`(← `LedgerRows`) — 셋은 TASK-15에서 더함: 장부 울타리 안에서만 열려 가림막이 밝은 값이 되므로 옛 class(`bg-ink/20`) 그대로 둔다
 - 넣지 않는 것: `worklog/WorklogSheet.tsx`(`worklog/BitNotice.tsx`가 `BitMark`를 울타리 밖에서 씀) · `sunap/DoctorTable.tsx`(`stats/sections/SunapSection.tsx`가 통계 화면에서 그림). 두 파일에는 뒤집히는 class가 없어 훑기 대상으로 두어도 고칠 것이 없다
@@ -186,9 +188,9 @@
 - `HospitalBrand`: 올린 로고 `img`를 `span[data-paper]`(`inline-flex rounded-control px-1.5 py-1`) 안에 둔다 — 로고 흰 바탕을 지우는 `fitLogo`는 그대로이고, 판이 울타리 흰 바탕이라 짙은 로고도 보인다. `img` class(`max-h-8 max-w-60` 등) · 이름 글 · 로고 없을 때 이름 글자는 그대로
 
 ### 8. 공통 조각(`src/components/ui/`, TASK-4)
-- `PageHeadline.tsx`: `{ eyebrow?: ReactNode; children: ReactNode; size?: 'hero' | 'page'; aside?: ReactNode; className?: string }`. 뿌리 `div[data-rise="0"] flex items-end justify-between gap-6`. eyebrow `p.flex items-center gap-2.5 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:bg-current`. h1 hero `text-display font-semibold text-ink`, page `text-display-m font-semibold text-ink`. eyebrow가 글이고 머리말 글(children이 글일 때)과 같으면 그리지 않는다
+- `PageHeadline.tsx`: `{ eyebrow?: ReactNode; children: ReactNode; size?: 'hero' | 'page'; aside?: ReactNode; className?: string }`. 뿌리 `div[data-rise="0"] flex flex-wrap items-end justify-between gap-x-6 gap-y-3`, aside `div.flex min-w-0 flex-wrap items-center gap-3` — 폭이 모자라면 aside가 아랫줄로, 그 안 단추도 줄을 바꾼다(예전 머리 줄의 `flex-wrap`; 몸통 `overflow-x: clip`에 잘려 안 보이는 일이 없게, 마지막 검토에서 고침). eyebrow `p.flex items-center gap-2.5 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:bg-current`. h1 hero `text-display font-semibold text-ink`, page `text-display-m font-semibold text-ink`. eyebrow가 글이고 머리말 글(children이 글일 때)과 같으면 그리지 않는다
 - `Accent`: 같은 파일, `span.text-accent whitespace-nowrap tabular-nums`
-- `QBand.tsx`: `{ question: string; children: ReactNode; chip?: ReactNode; action?: ReactNode; icon?: ReactNode; role?: 'status' }`. 뿌리 `div[data-qband] flex items-center gap-4 px-6 py-4`, "Q" `span[aria-hidden] text-title font-semibold text-q-mark`, 질문 `strong.text-subtitle text-ink`, 본문 `div.text-body text-q-ink`(줄 여럿 가능), 동작 `ml-auto text-q-link`
+- `QBand.tsx`: `{ question: string; children: ReactNode; chip?: ReactNode; action?: ReactNode; icon?: ReactNode; role?: 'status' }`. 뿌리 `div[data-qband] flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4`(좁으면 줄을 바꿈 — 예전 점검 알림 띠처럼, 마지막 검토에서 고침), "Q" `span[aria-hidden] text-title font-semibold text-q-mark`, 질문 `strong.text-subtitle text-ink`, 본문 `div.min-w-64 flex-1 text-body text-q-ink`(줄 여럿 가능, 256px보다 좁아지면 제 줄로 내려감), 동작 `ml-auto text-q-link`
 - `CountUp.tsx`: `useCountUp(value: number, duration = 700): number`(requestAnimationFrame · 감속, 움직임 줄이기면 곧바로 `value`) · `CountUp({ value, format = formatCount })` = `<span aria-hidden>{format(shown)}</span><span className="sr-only">{format(value)}</span>`. `formatCount`는 `components/charts/format.ts`의 천 단위 쉼표
 - 시험 자리를 위해 `matchMedia`가 없는 곳(시험 환경)에서는 움직임 줄이기로 본다
 

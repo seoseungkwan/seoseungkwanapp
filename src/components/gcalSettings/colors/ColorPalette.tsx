@@ -82,14 +82,15 @@ export function ColorButton({ value, label, open, disabled = false, onToggle }: 
   )
 }
 
-/** 구글 캘린더 미리 보기 칩도 예약 칸과 같은 색 짝을 쓴다. */
+/** 구글 캘린더 일정 모양 칩(시안 .gev): 구글 화면을 본뜬 밝은 울타리(ui-glow) — 그 색으로 꽉 채우고 구글 화면처럼 흰 글자, 바나나만 검정(예전 판 그대로) */
 export function GoogleChip({ color, text, bold = false }: { color: CalPaint; text: string; bold?: boolean }) {
-  const tone = CAL_TONES[color]
   return (
     <span
       data-chip=""
+      data-paper=""
       title={text}
-      className={`block truncate rounded-control border-l-3 py-0.5 pr-2 pl-[5px] text-caption ${bold ? 'font-semibold' : 'font-medium'} ${tone.fill} ${tone.on} ${tone.edge}`}
+      className={`block truncate rounded-control px-2 py-0.5 text-caption ${bold ? 'font-semibold' : 'font-medium'} ${color === 'banana' ? 'text-ink' : 'text-surface'}`}
+      style={{ backgroundColor: `var(--cal-${color})` }}
     >
       {text}
     </span>

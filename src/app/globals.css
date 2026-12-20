@@ -591,6 +591,16 @@
   --map-other-ring: #7C3AED;
 }
 
+/* 공통 body. 아래 인쇄 블록의 body(같은 세기)가 이기도록 인쇄 블록보다 앞에 둔다(ui-glow AC-17102.2) */
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  word-break: keep-all;
+  overflow-x: clip; /* 넓은 표·미리보기가 옆으로 삐져나가도 가로 스크롤이 생기지 않게. clip은 sticky 메뉴를 깨지 않는다 */
+}
+
 /* 인쇄 (ui-glow AC-17102.2): 종이에는 늘 밝은 값이다. :root를 울타리와 같은 값으로 다시 적고 body 바탕은 흰색(--surface) */
 @media print {
   :root {
@@ -734,15 +744,6 @@
     --fs-st-34: 28px;
     --fs-st-40: 34px;
   }
-}
-
-body {
-  margin: 0;
-  background: var(--canvas);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  word-break: keep-all;
-  overflow-x: clip; /* 넓은 표·미리보기가 옆으로 삐져나가도 가로 스크롤이 생기지 않게. clip은 sticky 메뉴를 깨지 않는다 */
 }
 
 /* 랜딩 링크 색. 앱 화면 <a>에도 닿는 요소 규칙이라 @layer base에 둔다 — 앱의 Tailwind 글자색 클래스(utilities)가 이기게.

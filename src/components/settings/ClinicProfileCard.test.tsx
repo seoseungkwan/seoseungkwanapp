@@ -468,6 +468,14 @@ describe('AC-12601.5 로고가 바뀌었다는 알림', () => {
     await screen.findByText(/E-CLINIC-LOGO-FAILED/)
     expect(heard).toHaveBeenCalledTimes(1)
   })
+
+  it('AC-17102.4: 로고 미리보기 칸은 밝은 울타리(data-paper) — 예전 밝은 바탕 그대로라 투명한 짙은 로고도 어두운 바탕에 묻히지 않는다', async () => {
+    const user = await renderReady(null)
+    await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
+    const box = (await screen.findByRole('img', { name: '로고 미리보기' })).parentElement!
+    expect(box.getAttribute('data-paper')).toBe('')
+    expect([...box.classList]).toEqual(expect.arrayContaining(['bg-canvas', 'border-line']))
+  })
 })
 
 describe('AC-6602.6 로고', () => {

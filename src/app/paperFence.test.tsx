@@ -72,6 +72,8 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['sunap/RemoteView', 'div', wraps('SpendList')],
   ['erp/list/ErpTable', 'table'],
   ['kakao/TalkBubble', 'div', (node) => attribute(node, 'className')?.getText().includes('bg-talk-bg') === true],
+  ['gcalSettings/colors/ColorPalette', 'span', attr('data-chip')],
+  ['settings/ClinicProfileCard', 'div', (node) => attribute(node, 'className')?.getText().includes('h-20 w-48') === true],
 ]
 
 const parts = [

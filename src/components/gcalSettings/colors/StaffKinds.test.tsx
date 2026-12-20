@@ -175,7 +175,7 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
       expect(within(table).getByText(tail)).toBeTruthy()
     }
     const sample = within(table).getByText('1234 홍길동 도수 30분 (호)')
-    expect([...sample.classList]).toContain('bg-cal-lavender-soft')
+    expect(sample.style.backgroundColor).toBe('var(--cal-lavender)')
     expect(warnings()).toEqual([])
   })
 
@@ -281,15 +281,15 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
     ).toBeTruthy()
     expect(preview().textContent).toContain('구글 캘린더에서는 이렇게 보여요 (미리 보기)')
     expect(previewChips().map((c) => c.textContent)).toEqual(PREVIEW)
-    expect(previewChips().map((c) => [...c.classList].find((cls) => cls.startsWith('bg-cal-')))).toEqual([
-      'bg-cal-grape-soft',
-      'bg-cal-lavender-soft',
-      'bg-cal-banana-soft',
-      'bg-cal-sage-soft',
-      'bg-cal-flamingo-soft',
-      'bg-cal-blueberry-soft',
-      'bg-cal-tomato-soft',
-      'bg-cal-graphite-soft',
+    expect(previewChips().map((c) => c.style.backgroundColor)).toEqual([
+      'var(--cal-grape)',
+      'var(--cal-lavender)',
+      'var(--cal-banana)',
+      'var(--cal-sage)',
+      'var(--cal-flamingo)',
+      'var(--cal-blueberry)',
+      'var(--cal-tomato)',
+      'var(--cal-graphite)',
     ])
     expect(within(preview()).getByText('↑ 취소한 예약 (토마토)')).toBeTruthy()
     expect(within(preview()).getByText('↑ 날짜·시간을 옮긴 예약 (흑연)')).toBeTruthy()
@@ -383,8 +383,8 @@ describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () =
     expect(screen.queryByRole('group', { name: '구글 색 고르기' })).toBeNull()
     expect(colorButton('(호) 정호연 구글 색').textContent).toBe('공작▼')
     expect(screen.getByText('제목 끝 (호) · 색 공작')).toBeTruthy()
-    expect([...previewChips()[1]!.classList]).toContain('bg-cal-peacock-soft')
-    expect([...previewChips()[6]!.classList]).toContain('bg-cal-tomato-soft') // 취소한 예약은 그대로 취소 색
+    expect(previewChips()[1]!.style.backgroundColor).toBe('var(--cal-peacock)')
+    expect(previewChips()[6]!.style.backgroundColor).toBe('var(--cal-tomato)') // 취소한 예약은 그대로 취소 색
   })
 
   it('AC-8529.1: 종류 색판은 시행자 색 따름 + 11색 + 캘린더 기본 색, 표시·이름을 고치면 미리 보기도 바뀐다', () => {
@@ -392,7 +392,7 @@ describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () =
     fireEvent.click(colorButton('도수 구글 색'))
     expect(within(screen.getByRole('group', { name: '구글 색 고르기' })).getAllByRole('button')).toHaveLength(13)
     fireEvent.click(within(screen.getByRole('group', { name: '구글 색 고르기' })).getByRole('button', { name: '바질' }))
-    expect([...previewChips()[1]!.classList]).toContain('bg-cal-basil-soft')
+    expect(previewChips()[1]!.style.backgroundColor).toBe('var(--cal-basil)')
     type(screen.getAllByRole('textbox', { name: '표시 한 글자' })[0]!, '정')
     type(screen.getAllByRole('textbox', { name: '종류 이름' })[0]!, '도수치료')
     expect(previewChips()[1]!.textContent).toBe('1234 홍길동 도수치료 30분 (정)')
@@ -425,9 +425,9 @@ describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () =
     type(screen.getByRole('textbox', { name: '휴무 줄 끝 글' }), '휴무')
     const chips = previewChips()
     expect(chips[0]!.textContent).toBe('김예시, 박지원 휴무')
-    expect([...chips[0]!.classList]).toContain('bg-cal-peacock-soft')
-    expect([...chips[6]!.classList]).toContain('bg-cal-basil-soft')
-    expect([...chips[7]!.classList]).toContain('bg-cal-tangerine-soft')
+    expect(chips[0]!.style.backgroundColor).toBe('var(--cal-peacock)')
+    expect(chips[6]!.style.backgroundColor).toBe('var(--cal-basil)')
+    expect(chips[7]!.style.backgroundColor).toBe('var(--cal-tangerine)')
     expect(within(preview()).getByText('↑ 취소한 예약 (바질)')).toBeTruthy()
     expect(within(preview()).getByText('↑ 날짜·시간을 옮긴 예약 (귤)')).toBeTruthy()
   })

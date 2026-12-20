@@ -636,7 +636,7 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     // PageHeadline(관리자 · 가입 승인) → 안쪽 메뉴(사이 12px) → 안내(사이 16px)
     const titleGroup = h1.closest('[data-rise="0"]') as Element
     expect(titleGroup).not.toBeNull()
-    hasAll(titleGroup, 'flex items-end justify-between gap-6')
+    hasAll(titleGroup, 'flex flex-wrap items-end justify-between gap-x-6 gap-y-3')
     const head = titleGroup.parentElement as Element
     hasAll(head, 'flex flex-col gap-3')
     expect(Array.from(head.children)).toEqual([titleGroup, screen.getByRole('navigation', { name: '관리자 안 메뉴' })])

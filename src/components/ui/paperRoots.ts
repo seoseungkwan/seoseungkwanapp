@@ -26,6 +26,8 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/erp/list/ErpTable.tsx', root: 'ErpTable table' },
   { file: 'src/components/kakao/TalkBubble.tsx', root: 'TalkBubble div (말풍선 바탕 칸)' },
   { file: 'src/components/shell/HospitalBrand.tsx', root: 'HospitalBrand span (로고 판, ui-glow AC-17107.6)' },
+  { file: 'src/components/gcalSettings/colors/ColorPalette.tsx', root: 'GoogleChip span[data-chip] (구글 미리 보기 칩)' },
+  { file: 'src/components/settings/ClinicProfileCard.tsx', root: 'ClinicProfileCard div (로고 미리보기 칸)' },
 ]
 
 // 항상 울타리 안에서만 쓰는 부품. WorklogSheet와 DoctorTable은 밖에서도 쓴다.

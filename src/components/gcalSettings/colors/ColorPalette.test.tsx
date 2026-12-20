@@ -97,7 +97,7 @@ describe('AC-8529.1: 색 단추', () => {
 })
 
 describe('AC-8529.1: 구글 모양 칩(미리 보기)', () => {
-  it('AC-8529.1·AC-17110.2·AC-17110.4: 구글 미리 보기 칩도 옅은 바탕·on 글자·왼쪽 3px 색 테두리다', () => {
+  it('AC-8529.1·AC-17102.4: 칩은 구글 화면을 본뜬 밝은 울타리(data-paper)이고, 그 색으로 꽉 채우고 구글 화면처럼 흰 글자, 바나나만 검정 글자다(예전 판 그대로)', () => {
     render(
       <>
         <GoogleChip color="lavender" text="1234 홍길동 도수 30분 (호)" />
@@ -105,24 +105,16 @@ describe('AC-8529.1: 구글 모양 칩(미리 보기)', () => {
         <GoogleChip color="default" text="원장님 학회" />
       </>,
     )
-    for (const [text, color] of [
-      ['1234 홍길동 도수 30분 (호)', 'lavender'],
-      ['2087 이보기 자보도수 30분 (원)', 'banana'],
-      ['원장님 학회', 'default'],
-    ] as const) {
-      const chip = screen.getByText(text)
-      expect(chip.getAttribute('title')).toBe(text)
-      const classes = [...chip.classList]
-      expect(classes).toContain('border-l-3')
-      expect(classes).not.toContain('text-surface')
-      expect(classes).not.toContain(`bg-cal-${color}`)
-      const { background, backgroundColor, borderLeftColor, color: ink } = chip.style
-      if (background || backgroundColor) expect(background || backgroundColor).toBe(`var(--cal-${color}-soft)`)
-      else expect(classes).toContain(`bg-cal-${color}-soft`)
-      if (ink) expect(ink).toBe(`var(--cal-${color}-on)`)
-      else expect(classes).toContain(`text-cal-${color}-on`)
-      if (borderLeftColor) expect(borderLeftColor).toBe(`var(--cal-${color})`)
-      else expect(classes).toContain(`border-cal-${color}`)
+    const chip = (text: string) => screen.getByText(text)
+    for (const text of ['1234 홍길동 도수 30분 (호)', '2087 이보기 자보도수 30분 (원)', '원장님 학회']) {
+      expect(chip(text).getAttribute('data-paper'), text).toBe('')
     }
+    expect(chip('1234 홍길동 도수 30분 (호)').style.backgroundColor).toBe('var(--cal-lavender)')
+    expect(chip('1234 홍길동 도수 30분 (호)').className).toContain('text-surface')
+    expect(chip('2087 이보기 자보도수 30분 (원)').className).toContain('text-ink')
+    expect(chip('2087 이보기 자보도수 30분 (원)').className).not.toContain('text-surface')
+    expect(chip('원장님 학회').style.backgroundColor).toBe('var(--cal-default)')
+    expect(chip('원장님 학회').getAttribute('title')).toBe('원장님 학회')
   })
 })
+

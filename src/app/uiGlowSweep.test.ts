@@ -4,7 +4,7 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import { classTextsOf, darkBreaks } from '@/components/ui/darkRules'
-import { PAPER_PARTS } from '@/components/ui/paperRoots'
+import { PAPER_PARTS, PAPER_ROOTS } from '@/components/ui/paperRoots'
 
 // ui-glow TASK-15(Phase 4): 앱 전체 훑기 — 어두운 화면에서 뒤집히는 색 0건(AC-17118.2 · AC-17118.4)과
 // 인라인 style 색은 var(--토큰)뿐(AC-17118.3). 밝은 울타리(data-paper 아래 · PAPER_PARTS)는 밝은 값이라 뺀다.
@@ -142,5 +142,19 @@ describe('AC-17102.5 · AC-17119.1: 예전 판 대조에서 찾은 모양 두 �
     const words = ds.checkbox.split(' ')
     expect(words).toContain('rounded-none')
     expect(words).not.toContain('rounded-control')
+  })
+})
+
+// 마지막 독립 검토 · 코덱스 검토에서 찾은 곳(사용자 지시: 전에 있던 것은 다 보여야 한다)
+describe('AC-17102.4 · AC-17108.1 · AC-17108.3: 마지막 검토에서 찾은 곳', () => {
+  it('AC-17102.4: 구글 미리 보기 칩 · 설정 로고 미리보기 칸은 밝은 울타리(예전 모양 그대로)', () => {
+    expect(PAPER_ROOTS.map(({ file }) => file)).toEqual(
+      expect.arrayContaining(['src/components/gcalSettings/colors/ColorPalette.tsx', 'src/components/settings/ClinicProfileCard.tsx']),
+    )
+  })
+
+  it('AC-17108.1 · AC-17108.3: 머리말 · Q 띠는 좁으면 줄을 바꿔(예전 머리 줄 · 알림 띠의 flex-wrap) 오른쪽 단추가 잘리지 않는다', () => {
+    expect(read('src/components/ui/PageHeadline.tsx')).toContain('flex flex-wrap items-end justify-between gap-x-6 gap-y-3')
+    expect(read('src/components/ui/QBand.tsx')).toContain('flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4')
   })
 })

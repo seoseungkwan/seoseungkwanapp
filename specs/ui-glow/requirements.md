@@ -144,7 +144,7 @@
 ### REQ-17119: 기능 · 글 · 울타리는 그대로
 - AC-17119.1: Given 이 명세 전의 화면 시험, When 전체 시험을 돌리면, Then 바뀐 단언은 class 글을 박은 줄과 '새 글' 표의 글을 박은 줄뿐이고, 나머지 단언(보이는 글 · 단추 · 링크 · 이동 · 저장 · 개인정보 울타리)은 그대로 통과한다
 - AC-17119.2: Given 탭 줄 · 더보기 · 경로 권한, When 그리면, Then 탭 차례 · 묶음 · 이름 · 숨김 규칙(tab-tidy · tab-steady · noTabLost 시험)은 그대로 통과한다
-- AC-17119.3: Given 환자 자료 구역과 환자 줄 화면 폴더(`eslint.config.mjs`가 정한 곳 전부, 겹친 `**/rows/**` 포함), When 이 명세의 고침을 보면, Then 그 파일들에는 class와 `data-*` 표시만 바뀌고 import · 네트워크 · 저장소 · console이 더해지지 않으며, `npm run lint`와 `src/guardrails.test.ts`가 그대로 통과한다
+- AC-17119.3: Given 환자 자료 구역과 환자 줄 화면 폴더(`eslint.config.mjs`가 정한 곳 전부, 겹친 `**/rows/**` 포함), When 이 명세의 고침을 보면, Then 그 파일들에는 class · 인라인 style 색 · `data-*` 표시(그 class · 색 값을 고르는 식 포함)만 바뀌고 import · 네트워크 · 저장소 · console이 더해지지 않으며, `npm run lint`와 `src/guardrails.test.ts`가 그대로 통과한다
 
 ## 이 명세가 바꾸는 옛 기준
 - 흰 바탕 하나 · 장식 금지 · 움직임 금지 · 토큰 블록 하나 · 머리 `h1` 글 같은 옛 기준은 이 명세(ADR-093)가 이긴다. 목록은 `design.md` '바뀌는 옛 기준' 표에 있다

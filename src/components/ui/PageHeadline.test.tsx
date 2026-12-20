@@ -20,7 +20,8 @@ it('AC-17108.1: hero는 첫 등장 순서에 짧은 선과 윗글, 큰 제목, �
 
   const root = container.firstElementChild!
   expect(root.matches('div[data-rise="0"]')).toBe(true)
-  expectClasses(root, 'flex items-end justify-between gap-6 mb-4')
+  expectClasses(root, 'flex flex-wrap items-end justify-between gap-x-6 gap-y-3 mb-4')
+  expect(root.classList.contains('gap-6')).toBe(false)
   const eyebrow = screen.getByText('작업 현황', { selector: 'p' })
   expectClasses(eyebrow, 'flex items-center text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:bg-current')
   const title = screen.getByRole('heading', { level: 1, name: '이번 주 기록' })
@@ -30,6 +31,9 @@ it('AC-17108.1: hero는 첫 등장 순서에 짧은 선과 윗글, 큰 제목, �
   expect(eyebrow.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   const end = root.lastElementChild!
   expect(end.contains(screen.getByRole('button', { name: '다시 보기' }))).toBe(true)
+  // 폭이 모자라면 오른쪽 칸이 아랫줄로 내려가고 그 안 단추도 줄을 바꾼다(예전 머리 줄의 flex-wrap — 몸통 overflow-x: clip에 잘려 안 보이는 일이 없게)
+  expectClasses(end, 'flex min-w-0 flex-wrap items-center gap-3')
+  expect(end.classList.contains('shrink-0')).toBe(false)
   expect(end.contains(title)).toBe(false)
 })
 

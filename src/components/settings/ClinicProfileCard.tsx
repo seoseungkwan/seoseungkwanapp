@@ -441,7 +441,7 @@ function ProfileForm({ view }: { view: ClinicProfileView }) {
 
           <Field titleId={ids.logo} title="로고" help={LOGO_HELP}>
             <div className="flex flex-wrap items-center gap-3">
-              <div className="grid h-20 w-48 place-items-center overflow-clip rounded-control border border-line bg-canvas p-2">
+              <div data-paper="" className="grid h-20 w-48 place-items-center overflow-clip rounded-control border border-line bg-canvas p-2">
                 {preview !== null ? (
                   // eslint-disable-next-line @next/next/no-img-element -- 작은 그림 data: 주소(이미지 최적화 대상이 아니다)
                   <img src={preview} alt="로고 미리보기" className="max-h-full max-w-full object-contain" />

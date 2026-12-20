@@ -13,7 +13,7 @@ export function PageHeadline({ eyebrow, children, size = 'page', aside, classNam
   const headingSize = size === 'hero' ? 'text-display' : 'text-display-m'
 
   return (
-    <div data-rise="0" className={`flex items-end justify-between gap-6 ${className}`}>
+    <div data-rise="0" className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${className}`}>
       <div className="min-w-0">
         {label ? (
           <p className="mb-2 flex items-center gap-3 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:shrink-0 before:bg-current">
@@ -22,7 +22,7 @@ export function PageHeadline({ eyebrow, children, size = 'page', aside, classNam
         ) : null}
         <h1 className={`${headingSize} font-semibold text-ink`}>{children}</h1>
       </div>
-      {aside ? <div className="flex shrink-0 items-center gap-3">{aside}</div> : null}
+      {aside ? <div className="flex min-w-0 flex-wrap items-center gap-3">{aside}</div> : null}
     </div>
   )
 }

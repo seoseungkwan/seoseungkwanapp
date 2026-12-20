@@ -1377,6 +1377,11 @@ describe('AC-17101.1~.4 · AC-17102.1~.3: 어두운 앱 토큰과 밝은 울타�
     expect(declarations(printRoot)).toEqual(declarations(paperBody()))
     expect(plainDecls(printRoot)).toEqual(['color-scheme: light'])
     expect(plainDecls(inside[1]![1])).toEqual(['background: var(--surface)'])
+    // 같은 세기의 공통 body 규칙(바탕 var(--canvas))이 인쇄 블록보다 뒤에 있으면 인쇄에서도 그것이 이긴다 → 공통 규칙이 앞에 있어야 한다
+    const css = globals()
+    const plainBody = css.search(/^body \{/m)
+    expect(plainBody, '공통 body 규칙').toBeGreaterThan(-1)
+    expect(plainBody, '공통 body 규칙은 @media print보다 앞').toBeLessThan(css.indexOf('@media print {'))
   })
 
   it('AC-17102.3: @layer base에 [data-paper] { color: var(--ink); background-color: var(--surface) } 한 줄이 있다(layer 안이라 그 요소의 Tailwind class가 이긴다)', () => {
