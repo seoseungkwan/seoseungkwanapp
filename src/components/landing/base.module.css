@@ -116,7 +116,7 @@
   white-space: nowrap;
 }
 
-/* ---------- 단추: 앱 ds.button과 같은 크기·색 (UI_GUIDE '단추') ---------- */
+/* ---------- 단추: 앱 ds.button과 같은 크기 · 기본 단추 색 (UI_GUIDE '단추') ---------- */
 /* 4px 모서리, 1px 테두리(색은 종류마다), 가운데 정렬, 사이 8px, 줄바꿈 없음, 그림자 없음.
    짧은 반응(specs/ui-90 REQ-420, UI_GUIDE '움직임'): 색·투명도·옮김만 150ms, 누르면 아래 1px. 앱 ds.button과 같은 반응이다.
    전환은 rules.test.ts 허용 목록(.btn 이 값 하나)에만 있고, 모션 줄이기 기기에서는 globals.css 전역 규칙이 끈다 */
@@ -155,13 +155,15 @@
   line-height: var(--lh-body);
   font-weight: 600;
 }
+/* 기본 단추는 앱 ds.button.primary와 같은 action 셋이다(specs/ui-glow AC-17111.1). 앱의 올림 빛(shadow-glow)은 랜딩 장식 금지라 쓰지 않는다.
+   보조 단추는 어두운 토큰에서도 깨지지 않아 ui-glow 전 값 그대로 둔다(REQ-17111 '깨지는 곳만') */
 .btnPrimary {
-  background: var(--accent);
+  background: var(--action);
   border-color: transparent;
-  color: var(--surface);
+  color: var(--on-action);
 }
 .btnPrimary:hover {
-  background: var(--accent-strong);
+  background: var(--action-hover);
 }
 .btnSecondary {
   background: var(--surface);
@@ -216,7 +218,8 @@
 /* ---------- 건너뛰기 링크 (specs/ui-90 AC-421.1, 시안 docs/mockups/ui-90/entry .skip) ---------- */
 /* 문서 순서로 첫 조작 요소(page.tsx의 SiteHeader 앞). 평소에는 화면 위 밖으로 옮겨 두고, 키보드 초점이면 메뉴 띠(z-index 20) 위
    왼쪽에 바로 보인다(움직임 없음 — 전환 허용 목록 밖). 초점 고리는 @layer base의 링크 초점 규칙(2px accent)이 그린다.
-   누름 영역은 44px 이상이다(UI_GUIDE '휴대폰', 시안 36px 모양에서 높이만 늘림) */
+   누름 영역은 44px 이상이다(UI_GUIDE '휴대폰', 시안 36px 모양에서 높이만 늘림).
+   색은 raised 바탕 · ink 글자 · 1px line-strong 선이다 — 옛 ink 바탕 · surface 글자는 어두운 토큰에서 흰 덩이가 된다(specs/ui-glow AC-17111.1) */
 .skip {
   position: absolute;
   top: 8px;
@@ -226,9 +229,10 @@
   align-items: center;
   min-height: 44px;
   padding-inline: 16px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-control);
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--raised);
+  color: var(--ink);
   font-weight: 500;
   white-space: nowrap;
   transform: translateY(-64px);

@@ -649,16 +649,22 @@ describe('AC-212.2: base.module.css — 요소 초기화는 @layer base 안, 틀
     for (const bp of [768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', size], SIZE_KEYS, bp), `@${bp}`).toEqual(want)
   })
 
-  // ui-glow TASK-1이 ds 단추 색을 어두운 모양(--action · --raised)으로 바꿨다. 랜딩 단추는 Phase 2 TASK-7(AC-17111.1)이 바꾸므로,
-  // 그때까지 이 시험은 ds와 견주지 않고 ui-glow 전 ds 단추 색(= 지금 랜딩 값)을 글자 그대로 박는다
+  // 단추 색(ui-glow REQ-17111 '깨지는 곳만'): 기본 단추는 ds.button.primary와 같은 action 셋(바탕 action · 글자 on-action ·
+  // 올림 action-hover)이다(AC-17111.1). 올림 빛(ds의 hover:shadow-glow)은 랜딩 장식 금지(AC-212.1)라 따라가지 않는다.
+  // 보조 단추는 어두운 데서도 깨지지 않아(surface 바탕 · ink 글자 · line-strong 선) ui-glow 전 값 그대로 둔다 — ds.button.secondary
+  // (raised 바탕 · 올림 accent-rim 선)와 견주지 않고 글자 그대로 박는다
+  const TONE_WANT = [...TONE_KEYS, 'hover:background']
+  const PRIMARY_TONE = { background: 'var(--action)', color: 'var(--on-action)', 'border-color': 'transparent', 'hover:background': 'var(--action-hover)' }
   const TONES: Array<[string, Record<string, string>]> = [
-    ['.btnPrimary', { background: 'var(--accent)', color: 'var(--surface)', 'border-color': 'transparent', 'hover:background': 'var(--accent-strong)' }],
+    ['.btnPrimary', PRIMARY_TONE],
     ['.btnSecondary', { background: 'var(--surface)', color: 'var(--ink)', 'border-color': 'var(--line-strong)', 'hover:background': 'var(--canvas)' }],
   ]
-  it.each(TONES)('AC-212.2: 단추 .btn + %s의 바탕·글자·테두리 색과 올림 바탕은 ui-glow 전 ds 단추 값 그대로다(TASK-7 AC-17111.1 전까지)', (tone, want) => {
-    const keys = [...TONE_KEYS, 'hover:background']
-    expect(Object.keys(want).sort()).toEqual([...keys].sort())
-    for (const bp of [0, 768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', tone], keys, bp), `@${bp}`).toEqual(want)
+  it('AC-212.2 · AC-17111.1: 기본 단추 색 기준(action 셋)은 ds.button.primary에서 읽은 바탕·글자·테두리·올림 바탕과 같다', () => {
+    expect(only(dsValues(ds.button.primary), TONE_WANT), 'ds.button.primary에서 읽은 색 값').toEqual(PRIMARY_TONE)
+  })
+  it.each(TONES)('AC-212.2 · AC-17111.1: 단추 .btn + %s의 바탕·글자·테두리 색과 올림 바탕(기본 = action 셋, 보조 = ui-glow 전 값)', (tone, want) => {
+    expect(Object.keys(want).sort()).toEqual([...TONE_WANT].sort())
+    for (const bp of [0, 768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', tone], TONE_WANT, bp), `@${bp}`).toEqual(want)
   })
 
   it('AC-212.2: .btn은 ds 단추처럼 사이 8px·4px 모서리(var(--r-control))·1px 테두리·줄바꿈 없음·가운데 정렬이다', () => {
@@ -715,7 +721,8 @@ describe('AC-421.1·AC-421.3: base.module.css — 건너뛰기 링크(.skip)와 
     expect(shown).toEqual(['.skip:focus-visible'])
   })
 
-  it('AC-421.1: .skip은 메뉴 띠(z-index 20) 위에 뜨는 ink 바탕·surface 글자 단추 모양(시안 entry .skip)이고 누름 영역은 44px 이상(min-height), 움직임(transition)이 없다', () => {
+  // ui-glow AC-17111.1: 옛 ink 바탕 · surface 글자는 어두운 토큰에서 흰 덩이가 된다 → raised 바탕 · ink 글자 · 1px line-strong 선
+  it('AC-421.1 · AC-17111.1: .skip은 메뉴 띠(z-index 20) 위에 뜨는 raised 바탕·ink 글자·1px line-strong 선 단추 모양이고 누름 영역은 44px 이상(min-height), 움직임(transition)이 없다', () => {
     expect(valueOf(base(), '.skip', 'height', 0), '고정 높이 없이 min-height로').toBeUndefined()
     expectAt('.skip', 0, {
       top: '8px',
@@ -725,8 +732,10 @@ describe('AC-421.1·AC-421.3: base.module.css — 건너뛰기 링크(.skip)와 
       'min-height': '44px',
       'padding-inline': '16px',
       'border-radius': 'var(--r-control)',
-      background: 'var(--ink)',
-      color: 'var(--surface)',
+      background: 'var(--raised)',
+      color: 'var(--ink)',
+      'border-width': '1px',
+      'border-color': 'var(--line-strong)',
       'font-weight': '500',
       'white-space': 'nowrap',
     })
@@ -1730,9 +1739,9 @@ describe('AC-420.1: 랜딩 단추·메뉴 링크·로고 링크는 150ms로 짧�
     ])
   })
 
-  it('AC-420.1: 올림 바탕은 주 단추(.btnPrimary:hover) accent-strong · 보조 단추(.btnSecondary:hover) canvas다', () => {
+  it('AC-420.1 · AC-17111.1: 올림 바탕은 주 단추(.btnPrimary:hover) action-hover · 보조 단추(.btnSecondary:hover) canvas다', () => {
     for (const bp of BPS) {
-      expect(valueOf(base(), '.btnPrimary:hover', 'background', bp), `.btnPrimary:hover @${bp}`).toBe('var(--accent-strong)')
+      expect(valueOf(base(), '.btnPrimary:hover', 'background', bp), `.btnPrimary:hover @${bp}`).toBe('var(--action-hover)')
       expect(valueOf(base(), '.btnSecondary:hover', 'background', bp), `.btnSecondary:hover @${bp}`).toBe('var(--canvas)')
     }
   })
@@ -1836,5 +1845,104 @@ describe('AC-420.3: 랜딩 TSX에는 클라이언트 코드·타이머·스크�
         /\b(?:useState|useEffect|useLayoutEffect|useReducer|setTimeout|setInterval|requestAnimationFrame)\b|\.animate\(|<script\b/,
       )
     }
+  })
+})
+
+// ---------- ui-glow REQ-17111: 랜딩(`/`) 깨지는 곳만 고침 (specs/ui-glow AC-17111.1 · AC-17111.2) ----------
+// 앱 토큰이 어두운 값(ADR-093)이 되어 ink는 밝은 글자색, surface는 어두운 판이다. 바탕 ink + 글자 surface 짝은 어두운 데서
+// 흰 덩이가 되므로 없어야 한다. 기본 단추는 action 셋, 그 밖은 토큰 값만 바뀐 그대로다
+
+// 한 시트에서 같은 선택자 · 같은 폭(· 같은 layer)의 바탕이 ink이고 글자가 surface인 곳 — 규칙이 나뉘어 있어도 이어서 본다
+function inkSurfacePairs(sheet: Sheet): string[] {
+  const found = new Set<string>()
+  for (const inLayer of [false, true]) {
+    const selectors = [...new Set(sheet.rules.filter((r) => layered(r) === inLayer).flatMap((r) => r.selectors))]
+    for (const selector of selectors) {
+      for (const bp of BPS) {
+        const bg = valueOf(sheet, selector, 'background', bp, inLayer)
+        const color = valueOf(sheet, selector, 'color', bp, inLayer)
+        if (bg === 'var(--ink)' && color === 'var(--surface)') found.add(`${inLayer ? '@layer base ' : ''}${selector}`)
+      }
+    }
+  }
+  return [...found]
+}
+
+describe('AC-17111.1: 랜딩 기본 단추는 action 셋이고, 바탕 var(--ink) + 글자 var(--surface) 짝이 없다', () => {
+  it('AC-17111.1: 랜딩 모듈 어디에도(모든 폭 · layer 안팎) 바탕 var(--ink) + 글자 var(--surface) 짝이 없다', () => {
+    for (const name of CHECKED) expect(inkSurfacePairs(parseCss(readLanding(name))), name).toEqual([])
+  })
+
+  it('AC-17111.1: 기본 단추 .btnPrimary는 모든 폭에서 바탕 action · 글자 on-action · 테두리 transparent, 올리면 action-hover다', () => {
+    for (const bp of BPS) {
+      expect(landingValues(base(), ['.btn', '.btnPrimary'], [...TONE_KEYS, 'hover:background'], bp), `@${bp}`).toEqual({
+        background: 'var(--action)',
+        color: 'var(--on-action)',
+        'border-color': 'transparent',
+        'hover:background': 'var(--action-hover)',
+      })
+    }
+  })
+
+  // 짝 찾기가 헛돌지 않는지
+  const PAIRS: Array<[string, string[]]> = [
+    ['.a { background: var(--ink); color: var(--surface); }', ['.a']],
+    ['.a { background-color: var(--ink); } .a { color: var(--surface); }', ['.a']],
+    ['.a { color: var(--surface); } @media (min-width: 768px) { .a { background: var(--ink); } }', ['.a']],
+    ['@layer base { .root :where(kbd) { background: var(--ink); color: var(--surface); } }', ['@layer base .root :where(kbd)']],
+    ['.a { background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); }', []],
+    ['.a { background: var(--ink); color: var(--canvas); } .b { color: var(--surface); }', []],
+  ]
+  it.each(PAIRS)('AC-17111.1: 짝 찾기 %s → %j', (css, want) => {
+    expect(inkSurfacePairs(parseCss(css))).toEqual(want)
+  })
+})
+
+describe('AC-17111.2: 랜딩 규칙 시험은 새 토큰 넷(action · action-hover · on-action · raised)을 쓰는 것만 더 통과시키고 나머지 규칙은 그대로다', () => {
+  // ui-glow 전 랜딩 모듈이 쓰던 색 토큰(base · 섹션 모듈 전체)
+  const BEFORE = ['accent', 'accent-soft', 'accent-strong', 'canvas', 'ink', 'ink-2', 'line', 'line-strong', 'muted', 'negative', 'positive', 'positive-soft', 'surface', 'warning', 'warning-soft']
+  const NEW = ['action', 'action-hover', 'on-action', 'raised']
+  const usedColorTokens = () =>
+    [
+      ...new Set(
+        CHECKED.flatMap((name) => parseCss(readLanding(name)).rules.flatMap((r) => r.decls.flatMap((d) => varNames(d.value))).filter((v) => COLOR_TOKENS.has(v))),
+      ),
+    ].sort()
+
+  it('AC-17111.2: 새 토큰 넷은 globals.css :root(어두운 값)의 색 토큰이다', () => {
+    expect([...COLOR_TOKENS]).toEqual(expect.arrayContaining(NEW))
+  })
+
+  it('AC-17111.2: 랜딩 모듈이 쓰는 색 토큰은 ui-glow 전 목록 + 새 토큰 넷뿐이다(accent-rim · q-* 같은 다른 새 토큰은 쓰지 않는다)', () => {
+    expect(usedColorTokens()).toEqual([...BEFORE, ...NEW].sort())
+  })
+
+  const GOOD_NEW = [
+    '.btnPrimary { background: var(--action); border-color: transparent; color: var(--on-action); } .btnPrimary:hover { background: var(--action-hover); }',
+    '.skip { background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); }',
+  ]
+  it.each(GOOD_NEW)('AC-17111.2: 새 토큰을 쓴 %s 는 통과한다', (css) => {
+    expect(violations(css, 'base.module.css')).toEqual([])
+  })
+
+  // [CSS, 잡는 이유]: 앱 ds에는 있지만 랜딩에서는 그대로 금지인 것(올림 빛 · 색 섞기 · 그라데이션 · 움직임 · 허용 목록 밖 전환)
+  const STILL_CAUGHT: Array<[string, string]> = [
+    ['.btnPrimary:hover { box-shadow: var(--elev-glow); }', '장식'],
+    ['.btnPrimary { animation: ui-rise 400ms; }', '장식'],
+    ['.a { background: color-mix(in srgb, var(--action) 20%, transparent); }', '색 함수'],
+    ['.a { background: linear-gradient(var(--action), var(--raised)); }', '그라데이션'],
+    ['.a { color: var(--elev-glow); }', '색 토큰이 아닌'],
+    [`.btnPrimary:hover { transition: ${BTN_TRANSITION}; }`, '허용 목록 밖 전환'],
+  ]
+  it.each(STILL_CAUGHT)('AC-17111.2: %s 는 그대로 잡는다(%s)', (css, why) => {
+    const found = violations(css, 'base.module.css')
+    expect(found.some((v) => v.includes(why)), `${css} → ${JSON.stringify(found)}`).toBe(true)
+  })
+
+  it('AC-17111.2: 전환 허용 목록은 그대로다(.btn · .navLink · .logo 셋, 값도 그대로)', () => {
+    expect(TRANSITIONS).toEqual({
+      'base.module.css': { '.btn': BTN_TRANSITION },
+      'SiteHeader.module.css': { '.navLink': LINK_TRANSITION, '.logo': LINK_TRANSITION },
+    })
   })
 })
