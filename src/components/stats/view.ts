@@ -249,6 +249,12 @@ function slotsOf(input: StatsInput, span: DateRange): Slot[] {
 
 const cellsIn = (slots: readonly Slot[]) => slots.flatMap((slot) => (slot.cell === null ? [] : [slot.cell]))
 
+// 머리말은 신환·재진 요약처럼 덜 끝난 칸까지 센다. 자료 없는 기간과 0건인 기간을 구분한다.
+export function periodVisits(input: StatsInput): number | null {
+  const cells = cellsIn(slotsOf(input, input.range.current))
+  return cells.length === 0 ? null : sum(cells, (cell) => cell.patients)
+}
+
 const flooredAverage = (cells: readonly Cell[]) => (cells.length === 0 ? null : Math.floor(sum(cells, (cell) => cell.patients) / cells.length))
 
 // ── 환자 요약 (first90 REQ-4403) ──────────────────────────

@@ -282,10 +282,17 @@ afterEach(() => {
 })
 
 describe('AC-10025.1 통계 화면 = 새 탭 틀', () => {
-  it('AC-10025.1: 제목 · 보는 기간 고르기(처음 최근 30일) · 탭 줄(일곱 탭 + 보고)이고 탭별 카드 수는 registry에서 읽는다', async () => {
+  it('AC-10025.1·AC-17113.1·AC-17113.3: 제목 · 보는 기간 고르기(처음 최근 30일) · 탭 줄(일곱 탭 + 보고)이고 탭별 카드 수는 registry에서 읽는다', async () => {
     draw()
-    await ready()
     expect(screen.getByRole('heading', { name: '통계', level: 1 })).toBeTruthy()
+    await ready()
+    await waitFor(() => {
+      const title = screen.getByRole('heading', { level: 1 })
+      expect(title.previousElementSibling?.textContent).toBe('통계　·　최근 30일')
+      const visible = title.cloneNode(true) as HTMLElement
+      visible.querySelector('.sr-only')?.remove() // CountUp의 읽기용 끝값은 한 번 더 세지 않는다.
+      expect(visible.textContent).toBe('내원은 총 20건이에요.')
+    })
     expect(periodSelect().value).toBe('q30d')
     const report = startReport({}).items.length
     expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `보고 ${report}`])

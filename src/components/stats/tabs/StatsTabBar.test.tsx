@@ -287,7 +287,7 @@ describe('AC-9101.5: 모양·붙는 자리는 지금 바로가기 띠 그대로'
     for (const tab of tabs) expect(tokens(tab), tab.textContent!).toContain('shrink-0')
   })
 
-  it('AC-9101.5: 탭은 알약(rounded-full) 14px 600(text-body font-semibold) 36px(h-9)이고, 고르지 않은 탭은 text-st-ink-2 · 올리면 bg-st-line, 고른 탭은 bg-st-ink 흰 글자(text-surface)이고 올려도 그대로다', () => {
+  it('AC-9101.5: 탭은 알약(rounded-full) 14px 600(text-body font-semibold) 36px(h-9)이고, 고르지 않은 탭은 text-st-ink-2 · 올리면 bg-st-line, 고른 탭은 bg-accent-soft 강조 글자(text-accent-strong)이고 올려도 그대로다', () => {
     const { tabs } = draw(PLAIN, 'calendar')
     for (const tab of tabs) {
       expect(tokens(tab), tab.textContent!).toEqual(
@@ -296,11 +296,11 @@ describe('AC-9101.5: 모양·붙는 자리는 지금 바로가기 띠 그대로'
       expect(tokens(tab).filter((t) => SHADOW.test(t) || t.startsWith('after:')), tab.textContent!).toEqual([])
     }
     const current = tabs[4]!
-    expect(tokens(current)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
+    expect(tokens(current)).toEqual(expect.arrayContaining(['border-accent-rim', 'bg-accent-soft', 'text-accent-strong']))
     expect(tokens(current).filter((t) => t.startsWith('hover:'))).toEqual([])
     for (const tab of tabs.filter((t) => t !== current)) {
       expect(tokens(tab), tab.textContent!).toEqual(expect.arrayContaining(['text-st-ink-2', 'hover:bg-st-line']))
-      expect(tokens(tab), tab.textContent!).not.toContain('bg-st-ink')
+      expect(tokens(tab), tab.textContent!).not.toContain('bg-accent-soft')
     }
   })
 })
@@ -373,13 +373,13 @@ describe('AC-9108.2: 탭 이름 점 · 숨은 글 · 풍선 · 오른쪽 풀이'
     expect(sr!.textContent).toBe(DOT_SR)
   })
 
-  it('AC-9108.2·AC-9108.1: 점은 7px(size-1.75) 동그란 주황(bg-warning)이고, 고른 탭에서는 옅은 주황(bg-st-ref-2)이다', () => {
+  it('AC-9108.2·AC-9108.1: 점은 7px(size-1.75) 동그란 주황(bg-warning)이고, 고른 탭에서는 주황(bg-st-ref)이다', () => {
     const { tabs } = draw(DOTS, 'rx')
     const dotOf = (tab: HTMLElement) => tab.querySelector('[aria-hidden="true"]')!
     const idle = dotOf(tabs[1]!)
     expect(tokens(idle)).toEqual(expect.arrayContaining(['size-1.75', 'shrink-0', 'rounded-full', 'bg-warning']))
     const current = dotOf(tabs[5]!)
-    expect(tokens(current)).toEqual(expect.arrayContaining(['size-1.75', 'rounded-full', 'bg-st-ref-2']))
+    expect(tokens(current)).toEqual(expect.arrayContaining(['size-1.75', 'rounded-full', 'bg-st-ref']))
     expect(tokens(current)).not.toContain('bg-warning')
   })
 

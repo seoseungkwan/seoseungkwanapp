@@ -100,7 +100,7 @@ describe('AC-4410.1: 묶음 틀 · 처방 단추 · 범례', () => {
     expect(items.map((li) => li.textContent)).toEqual(['현재까지 1회', '2회 이상'])
     const [once, more] = items.map((li) => li.querySelector('[aria-hidden="true"]')!)
     expect(classes(once!)).toContain('bg-accent')
-    expect(classes(more!)).toContain('bg-st-ink')
+    expect(classes(more!)).toContain('bg-cat-2')
   })
 })
 
@@ -122,18 +122,18 @@ describe('AC-4410.2: 달 줄 · 100% 막대 · 줄 끝 글 · 합계', () => {
     expect(more!.style.flexBasis).toBe('33.33%')
   })
 
-  it('AC-4410.2: 집계가 끝난 달 막대는 1회 파랑 · 2회 이상 짙은 남색 바탕에 흰 숫자다(최근 12개월의 3월)', () => {
+  it('AC-4410.2: 집계가 끝난 달 막대는 1회 파랑 · 2회 이상 청록 바탕에 어두운 숫자다(최근 12개월의 3월)', () => {
     draw([SHOCK], inputOf([day('2026-03-10', [[SHOCK, 4, 1]]), ...DAYS], '12m'))
     const [once, more] = Array.from(barOf(rowOf('3월'))!.children) as HTMLElement[]
     expect(classes(once!)).toEqual(expect.arrayContaining(['bg-accent', 'text-surface']))
-    expect(classes(more!)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
+    expect(classes(more!)).toEqual(expect.arrayContaining(['bg-cat-2', 'text-surface']))
   })
 
-  it('AC-4410.2: 두 갈래 바탕은 막대 안 흰 숫자(text-surface)와 대비 4.5:1 이상이다(1회 파랑 · 2회 이상 짙은 남색)', () => {
+  it('AC-4410.2: 두 갈래 바탕은 막대 안 어두운 숫자(text-surface)와 대비 4.5:1 이상이다(1회 파랑 · 2회 이상 청록)', () => {
     draw([SHOCK], inputOf([day('2026-03-10', [[SHOCK, 4, 1]]), ...DAYS], '12m'))
     const bar = barOf(rowOf('3월'))!
     const tones = (Array.from(bar.children) as HTMLElement[]).map((part) => classes(part).find((name) => name.startsWith('bg-'))!)
-    expect(tones).toEqual(['bg-accent', 'bg-st-ink'])
+    expect(tones).toEqual(['bg-accent', 'bg-cat-2'])
     const surface = tokenColor('surface')
     for (const tone of tones) expect(contrast(tokenColor(tone.slice(3)), surface)).toBeGreaterThanOrEqual(4.5)
   })
@@ -208,7 +208,7 @@ describe('AC-4410.3: 집계 중', () => {
     expect(within(march).queryByText('집계 중')).toBeNull()
     const [once, more] = Array.from(barOf(march)!.children) as HTMLElement[]
     expect(classes(once!)).toEqual(expect.arrayContaining(['bg-accent', 'text-surface']))
-    expect(classes(more!)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
+    expect(classes(more!)).toEqual(expect.arrayContaining(['bg-cat-2', 'text-surface']))
     expect(within(march).getByText('신환 4명 · 1회 25.0%')).toBeTruthy()
     expect(within(section()).getAllByText('집계 중')).toHaveLength(2)
   })

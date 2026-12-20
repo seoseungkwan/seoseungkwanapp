@@ -27,7 +27,7 @@ test.describe('통계 새 탭 틀(실제 Supabase)', () => {
   test('AC-10025.1: 일곱 탭 + 보고이고 탭마다 그 탭 카드가 준비 중 없이 그려진다', async ({ page, context, accounts }) => {
     await accounts.signIn(context, 'approved')
     await page.goto('/stats')
-    await expect(page.getByRole('heading', { name: '통계', level: 1 })).toBeVisible(SLOW)
+    await expect(page.getByRole('heading', { name: /^(?:통계|내원은 총 \d{1,3}(?:,\d{3})*건이에요\.)$/, level: 1 })).toBeVisible(SLOW)
     await expect(page.getByRole('combobox', { name: '보는 기간' })).toBeVisible(SLOW)
     await expect(tabBar(page).getByRole('tab')).toHaveCount(BOARD_TABS.length + 1, SLOW)
     for (const tab of BOARD_TABS) {

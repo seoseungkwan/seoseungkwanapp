@@ -87,7 +87,7 @@ const TABLIST = 'mt-3 flex gap-6 overflow-x-auto border-b border-line [scrollbar
 const TAB_BASE =
   'relative inline-flex h-10 shrink-0 cursor-pointer items-center whitespace-nowrap px-0.5 text-body focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
 const TAB_IDLE = `${TAB_BASE} font-medium text-ink-2 transition hover:text-ink`
-const TAB_ON = `${TAB_BASE} font-semibold text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent`
+const TAB_ON = `${TAB_BASE} font-semibold text-accent-strong after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent`
 // 굵기가 바뀌어도 탭 폭이 흔들리지 않게 지금 탭(600) 글자 폭을 보이지 않는 ::after로 미리 잡는다
 const TAB_LABEL = 'inline-flex flex-col items-center after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]'
 // 1100px 이상 두 열(위에서 아래로 왼쪽 열 먼저). 줄은 열 사이에서 끊기지 않는다

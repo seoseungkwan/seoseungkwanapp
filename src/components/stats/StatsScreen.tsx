@@ -8,6 +8,8 @@ import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
 import { useDesk } from '@/components/shell/role'
 import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { CountUp } from '@/components/ui/CountUp'
+import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { NO_STAY_CODES, type StayCodes } from '@/lib/analytics/board/stays'
@@ -74,7 +76,7 @@ import { useSavedInjWeek } from './useSavedInjWeek'
 import { useSavedSnapshot, type SavedSnapshotState } from './useSavedSnapshot'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
-import { rangeOf, type StatsRange } from './view'
+import { periodVisits, rangeOf, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
 // 위에서부터: 제목 → 기간 줄(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩 · 비트 PC면 [이 기간 불러오기]) → 불러오기 줄(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
@@ -667,6 +669,10 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const groupPick = useGroupPick()
   // 기간 줄 칩: 불러왔어도 Worker 답이 null이라 저장본 합계로 그리면 저장본 칩(AC-10027.3). 기간 범위는 그대로 둔다
   const linePeriod = useMemo(() => (fromSaved && snapKey !== null ? { ...period, savedAt: snapKey.updatedAt } : period), [fromSaved, snapKey, period])
+  // 자료를 바꿔 읽는 동안 또는 읽기 실패 뒤에는 앞 기간의 합을 새 기간 이름과 함께 보이지 않는다.
+  const headlineInput = data.readFailed && data.unsaved === null ? null : dayInput
+  const visits = useMemo(() => (headlineInput === null ? null : periodVisits(headlineInput)), [headlineInput])
+  const periodLabel = plan.sides?.a.long ?? choices.find((option) => option.key === linePeriod.key)?.name ?? linePeriod.name
 
   // 받는 HTML 기간(AC-10027.2): [HTML로 받기]를 누를 때 보는 기간 자료 · 보고 기간 자료 · 저장본 기간(최근 30일 · 달마다 · 올해 누적)과 코드 이름을 준다.
   // 화면이 내려가면 푼다. 합계 · 숫자만 담는다(환자 줄 없음)
@@ -850,7 +856,15 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 통계 바탕(first90 AC-4411.1): 맨 바깥 표시 하나만 둔다(회색은 globals.css의 #main:has(이 표시)가 칠한다)
   const screen = (
     <div data-st-canvas="">
-      <h1 className="text-title font-semibold text-ink">통계</h1>
+      <PageHeadline size="hero" eyebrow={visits === null ? undefined : `통계　·　${periodLabel}`}>
+        {visits === null ? (
+          '통계'
+        ) : (
+          <>
+            내원은 총 <Accent><CountUp value={visits} />건</Accent>이에요.
+          </>
+        )}
+      </PageHeadline>
       {/* 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 칩 뒤 [이 기간 불러오기] = 불러오기 줄 단추와 같은 일(AC-10027.7) */}
       <PeriodLine
         view={picked}

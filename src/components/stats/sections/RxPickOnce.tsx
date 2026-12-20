@@ -16,12 +16,9 @@ const DESC = '첫 내원일에 이 처방을 받은 신환이, 그 날을 비트
 const FOOT = '집계 중 = 이번 달과 지난달. 1회는 각 날을 불러온 때까지 받은 처방으로 세요. 그 뒤에 다시 받으러 온 신환은 그 날을 다시 불러와야 2회 이상으로 옮겨져서, 오래된 달도 다시 불러오면 바뀔 수 있어요. 막대 안 숫자는 실제 인원이에요.'
 const MISSING = "이 기간 일부 날은 1회 신환을 끝까지 세지 못해 비웠어요. 1회를 세기 전에 저장했거나, 2년보다 긴 기간을 나눠 불러온 옛 날이에요. 최근 2년 안의 날은 [더 불러오기]에서 '최근 2년 불러오기'로 다시 불러오면 보여요."
 const NO_VALUE = '–'
-// 두 갈래 색(design.md 5-8): 현재까지 1회 = accent, 2회 이상 = st-ink(짙은 남색). 둘 다 막대 안 흰 숫자와 대비 4.5:1 이상(AC-4410.2)
-// 집계 중 달은 옅은 바탕 + 진한 남색 숫자(AC-4410.3): 1회 st-h2, 2회 이상 st-line-2. 막대 전체를 투명하게 하지 않아 숫자가 흐려지지 않는다
-const ONCE_TONE = 'bg-accent'
-const MORE_TONE = 'bg-st-ink'
-const ONCE_PART = `${ONCE_TONE} text-surface`
-const MORE_PART = `${MORE_TONE} text-surface`
+// 집계가 끝난 막대와 범례는 같은 밝은 채움을 쓰고, 집계 중에는 두 갈래 모두 밝은 숫자를 쓴다.
+const ONCE_PART = 'bg-accent text-surface'
+const MORE_PART = 'bg-cat-2 text-surface'
 const ONCE_SOFT = 'bg-st-h2 text-st-ink'
 const MORE_SOFT = 'bg-st-line-2 text-st-ink'
 
@@ -77,8 +74,8 @@ function Legend() {
   return (
     <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-small text-st-ink-2">
       {[
-        ['현재까지 1회', ONCE_TONE],
-        ['2회 이상', MORE_TONE],
+        ['현재까지 1회', ONCE_PART],
+        ['2회 이상', MORE_PART],
       ].map(([name, tone]) => (
         <li key={name} className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className={`size-2.5 rounded-st-sm ${tone}`} />
