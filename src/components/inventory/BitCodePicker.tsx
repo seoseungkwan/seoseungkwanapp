@@ -30,9 +30,9 @@ const SMALL_FIELD =
   'h-9 min-w-0 rounded-control border border-line-strong bg-surface text-body text-ink placeholder:text-muted hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden'
 // 표 칸: 머리는 스크롤해도 위에 붙는다(시안 .bit-l th sticky). 이름 칸은 40자 이름이 창을 넘지 않게 줄바꿈한다.
 // ds.table.th는 왼쪽 정렬이라 숫자 머리는 따로 둔다(같은 속성 클래스를 겹치지 않게)
-const HEAD_STICKY = 'sticky top-0 z-10 bg-surface'
-const CHECK_HEAD = `h-10 w-10 whitespace-nowrap border-b border-line pr-1 pl-5 ${HEAD_STICKY}`
-const NUM_HEAD = `h-10 whitespace-nowrap border-b border-line px-3 text-right font-medium text-muted first:pl-5 last:pr-5 ${HEAD_STICKY}`
+const HEAD_STICKY = 'sticky top-0 z-10'
+const CHECK_HEAD = `${ds.table.th} w-10 ${HEAD_STICKY}`
+const NUM_HEAD = `${ds.table.th.replace('text-left', 'text-right')} ${HEAD_STICKY}`
 const NAME_CELL = 'h-11 border-b border-line px-3 py-1.5 first:pl-5 last:pr-5'
 const CODE_CELL = 'h-11 whitespace-nowrap border-b border-line px-3 tabular-nums text-muted first:pl-5 last:pr-5'
 

@@ -186,7 +186,7 @@ export function CategoryForm({ categories, items, onDone }: CategoryFormProps) {
           const error = errors[row.key]
           const errorId = `${errorBase}-${row.key}`
           return (
-            <li key={row.key} className="flex flex-col gap-1 border-b border-line py-2 last:border-b-0">
+            <li key={row.key} className={`${ds.listLine.row.replace('items-center', 'items-stretch')} flex-col`}>
               <div className="flex items-center gap-2">
                 <span className="w-6 shrink-0 text-right text-small text-muted tabular-nums">{index + 1}</span>
                 <input

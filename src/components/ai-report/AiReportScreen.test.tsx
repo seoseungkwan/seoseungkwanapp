@@ -5,6 +5,7 @@ import { StrictMode, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { TOAST_MS } from '@/components/ui/Toast'
 import { reportCopyText } from '@/lib/ai/reportScreen'
 import { errorInfo } from '@/lib/errors'
 import type { AiErrorCode, AiUsageView, ReportView, ShownReport } from '@/types/aiReport'
@@ -208,6 +209,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   Reflect.deleteProperty(navigator, 'clipboard')
+})
+
+it('AC-17209.1 AI 리포트는 꼬리표와 문장, 근거를 목록 줄에 담고 달 이동과 다시 분석, 복사를 유지한다', async () => {
+  serve({ [OCT]: viewOf(OCT_REPORT) })
+  await draw()
+  for (const name of ['이전 달', '다음 달', '다시 분석', '복사']) expect(screen.getByRole('button', { name })).toBeTruthy()
+  expect(usageValues()).toEqual(USAGE_TEXT)
+  const rows = within(screen.getByRole('list')).getAllByRole('listitem')
+  expect(rows).toHaveLength(2)
+  rows.forEach((row, index) => {
+    const { text, basis } = OCT_REPORT.cards[index]
+    expect(within(row).getByText(['늘었어요', '살펴볼 것'][index])).toBeTruthy()
+    expect(within(row).getByText(text)).toBeTruthy()
+    expect(within(row).getByText(basis)).toBeTruthy()
+    expect([...row.classList]).toEqual(expect.arrayContaining(ds.listLine.row.split(' ')))
+  })
 })
 
 describe('시안 9상태', () => {
@@ -603,14 +620,15 @@ describe('AC-709.6: 복사', () => {
     copyButton()
   })
 
-  it('AC-709.6: 복사가 실패하면 role=status 글이 2199ms에 있고 2200ms 뒤 없다', async () => {
+  // ui-mockb: 공용 Toast의 종료 직전과 종료 시점에 같은 실패 글을 확인한다.
+  it('AC-709.6: 복사 실패 글은 role=status로 뜨고 공용 알림 시간이 지나면 사라진다', async () => {
     await draw()
     copyFails()
     await click(copyButton())
     const status = screen.getByText(COPY_FAILED)
     expect(status.getAttribute('role')).toBe('status')
     expect(queryCopied()).toBeNull()
-    await advance(2199)
+    await advance(TOAST_MS - 1)
     screen.getByText(COPY_FAILED)
     await advance(1)
     expect(screen.queryByText(COPY_FAILED)).toBeNull()
@@ -623,14 +641,15 @@ describe('AC-709.6: 복사', () => {
     screen.getByText(COPY_FAILED)
   })
 
-  it('AC-709.6: 실패 글은 시안 .toast 모양을 토큰으로 옮겼다', async () => {
+  // ui-mockb: 화면별 고정 상자 대신 공용 알림과 정보 아이콘을 쓴다.
+  it('AC-709.6: 복사 실패 글은 공용 Toast에 정보로 표시한다', async () => {
     await draw()
     copyFails()
     await click(copyButton())
-    const { className } = screen.getByText(COPY_FAILED)
-    for (const token of ['fixed', 'bottom-6', 'left-1/2', '-translate-x-1/2', 'z-30', 'rounded-float', ...ds.tone.toast.split(' '), 'px-4', 'py-2', 'text-small', 'whitespace-nowrap']) {
-      expect(className.split(/\s+/)).toContain(token)
-    }
+    const status = screen.getByText(COPY_FAILED)
+    expect(status.matches('[role="status"][data-toast]')).toBe(true)
+    expect(status.getAttribute('aria-live')).toBe('polite')
+    expect(status.querySelector('[data-icon="info"]')).not.toBeNull()
   })
 
   it('AC-709.6: 다시 복사하면 앞 타이머를 끄고 2000ms를 새로 잰다', async () => {
@@ -645,14 +664,16 @@ describe('AC-709.6: 복사', () => {
     expect(queryCopied()).toBeNull()
   })
 
-  it('AC-709.6: 다시 실패하면 앞 타이머를 끄고 2200ms를 새로 잰다', async () => {
+  // ui-mockb: 같은 실패 글을 다시 띄우면 두 번째 실패부터 공용 시간을 새로 잰다.
+  it('AC-709.6: 다시 실패하면 앞 타이머를 끄고 공용 알림 시간을 새로 잰다', async () => {
     await draw()
     copyFails()
     await click(copyButton())
+    expect(screen.getByText(COPY_FAILED).getAttribute('role')).toBe('status')
     await advance(1500)
     await click(copyButton())
-    await advance(2199)
-    screen.getByText(COPY_FAILED)
+    await advance(TOAST_MS - 1)
+    expect(screen.getByText(COPY_FAILED).getAttribute('role')).toBe('status')
     await advance(1)
     expect(screen.queryByText(COPY_FAILED)).toBeNull()
   })

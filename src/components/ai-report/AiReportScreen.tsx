@@ -1,5 +1,6 @@
 'use client'
 
+import { Toast } from '@/components/ui/Toast'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
@@ -25,7 +26,6 @@ type ReadState = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ok'; view: 
 
 const TICK_MS = 1000
 const COPIED_MS = 2000
-const COPY_FAILED_MS = 2200
 const COPY_FAILED_TEXT = '복사하지 못했어요. 문장을 길게 눌러 직접 복사해 주세요.'
 
 // requirements '화면 글자' AI 경영 리포트: 굵게 제목 + ' · ' + 까닭
@@ -56,7 +56,7 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
   const [error, setError] = useState<AiErrorCode | null>(null)
   const [busySeconds, setBusySeconds] = useState<number | null>(null) // 숫자면 분석을 기다리는 중
   const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
+  const [copyFailed, setCopyFailed] = useState<number | null>(null)
   const [confirming, setConfirming] = useState(false)
 
   const requestNo = useRef(0)
@@ -64,7 +64,6 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
   const waiting = useRef(false) // 상태 값은 같은 틱의 두 번째 누름에 아직 옛값이라 ref로 막는다(AC-710.3)
   const secondsTimer = useRef<ReturnType<typeof setInterval>>(undefined)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const copyFailedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const headButton = useRef<HTMLButtonElement>(null)
   const clinic = useClinicProfile()
   const isUis = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
@@ -78,7 +77,6 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
       copyNo.current += 1
       clearInterval(secondsTimer.current)
       clearTimeout(copiedTimer.current)
-      clearTimeout(copyFailedTimer.current)
     }
   }, [])
 
@@ -94,9 +92,8 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
 
   function clearCopyMarks() {
     clearTimeout(copiedTimer.current)
-    clearTimeout(copyFailedTimer.current)
     setCopied(false)
-    setCopyFailed(false)
+    setCopyFailed(null)
   }
 
   // 달 옮기기와 [다시 읽기]가 같은 길을 탄다
@@ -173,8 +170,7 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
       setCopied(true)
       copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS)
     } else {
-      setCopyFailed(true)
-      copyFailedTimer.current = setTimeout(() => setCopyFailed(false), COPY_FAILED_MS)
+      setCopyFailed(id)
     }
   }
 
@@ -237,7 +233,7 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
         </div>
       </div>
       <div className="grid grid-cols-12 gap-x-6 pt-6">
-        <div className="col-span-full min-w-0 lg:col-span-8">
+        <div data-track="" data-rise="" className={`${ds.panel} col-span-full p-6 max-md:p-4 lg:col-span-8`}>
           <ReportBody
             state={bodyStateOf(read, busySeconds, error, copied)}
             month={month}
@@ -255,19 +251,12 @@ export function AiReportScreen({ today }: { today: string }): JSX.Element {
             </p>
           )}
         </div>
-        <div className="col-span-full mt-8 min-w-0 border-t border-line-strong pt-5 max-md:pt-4 lg:col-span-4 lg:mt-0 lg:border-t-0 lg:border-l lg:border-line lg:pt-0 lg:pl-6">
+        <div data-track="" data-rise="" className="col-span-full mt-8 min-w-0 border-t border-line-strong pt-5 max-md:pt-4 lg:col-span-4 lg:mt-0 lg:border-t-0 lg:border-l lg:border-line lg:pt-0 lg:pl-6">
           <UsageAside usage={read.kind === 'ok' ? read.view.usage : null} />
         </div>
       </div>
       {confirming && <RedoDialog month={month} onCancel={cancelRedo} onConfirm={confirmRedo} />}
-      {copyFailed && (
-        <p
-          role="status"
-          className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-float px-4 py-2 text-small whitespace-nowrap ${ds.tone.toast}`}
-        >
-          {COPY_FAILED_TEXT}
-        </p>
-      )}
+      {copyFailed !== null && <Toast key={copyFailed} text={COPY_FAILED_TEXT} tone="info" onDone={() => setCopyFailed(null)} />}
     </div>
   )
 }

@@ -18,6 +18,7 @@
 // - /location 안에서 다른 탭으로 가는 링크는 평범한 <a href>다(Next Link 없음, design.md 1절 CSP)
 // - 다른 의원을 보는 중(읽기만, admin-view AC-8010.2): [후보 더하기]·[후보로 저장]·[무게 바꾸기]가 없고 후보 더하기 판은 열리지 않는다.
 //   안쪽 부품은 저마다 useReadOnly()로 쓰기 단추를 숨기고 칸을 막는다. 보는 의원의 후보·매물·메모·사진·바깥 자료는 그대로 보인다
+import { desktopTab } from '@/components/preview/desktopTab'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -105,9 +106,6 @@ const T = {
 
 // 모양(시안 .ltop·.subtabs·.candbar·.cb·.btn 값). 폰 전용 모양 없음 — 폭 따라 바뀌는 공용 묶음은 쓰지 않는다
 const BUTTON = `inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border border-line-strong bg-surface px-4 text-body font-medium text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
-const TAB = `relative h-10 shrink-0 cursor-pointer whitespace-nowrap px-3 text-body ${ds.focusRing}`
-const TAB_IDLE = `${TAB} font-medium text-ink-2 hover:text-ink`
-const TAB_CURRENT = `${TAB} font-semibold text-accent after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-accent`
 const CAND = `inline-flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control border border-line-strong bg-surface px-3 text-body text-ink-2 hover:bg-canvas aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] ${ds.focusRing}`
 const LETTER = `inline-grid size-5.5 place-items-center rounded-control text-caption font-semibold ${ds.tone.badge}`
 /** 두 칸 틀 감싸개: 최소 폭 976px(창 1024에서 셸 본문 폭), 좁으면 이 안에서만 옆으로 밀린다(AC-7901.4) */
@@ -323,12 +321,12 @@ export function LocationScreen({ tab: startTab, candidateId: startId, hospitalNa
         </div>
       </header>
 
-      <nav aria-label={T.tabs} className="mt-3 flex gap-1 overflow-x-auto border-b border-line print:hidden">
+      <nav aria-label={T.tabs} className={`${ds.tabs.pill.row} mt-3 print:hidden`}>
         {TABS.map((t) => (
-          <button key={t.id} type="button" className={currentTab === t.id ? TAB_CURRENT : TAB_IDLE} aria-current={currentTab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
+          <button key={t.id} type="button" className={desktopTab(currentTab === t.id)} aria-current={currentTab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
             {t.label}
             {t.id === 'listings' || t.id === 'compare' ? (
-              <span className="ml-1 font-medium text-muted tabular-nums">{t.id === 'listings' ? api.listings.length : live.length}</span>
+              <span className={`${ds.tabs.pill.count} tabular-nums`}>{t.id === 'listings' ? api.listings.length : live.length}</span>
             ) : null}
           </button>
         ))}

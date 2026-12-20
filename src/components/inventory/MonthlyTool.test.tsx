@@ -2,6 +2,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { listCountLines, listReceiptLines, loadInventory } from '@/lib/storage/inventory'
 import type { InvCategory, InvCountLine, InvItem, InvReceiptLine } from '@/types/inventory'
 import { MonthlyTool } from './MonthlyTool'
@@ -117,6 +118,17 @@ beforeEach(() => {
   feed()
 })
 afterEach(cleanup)
+
+it('AC-17209.1 달별 숫자는 구입비를 강조한 MetricCard 세 칸 격자다', async () => {
+  render(<MonthlyTool today={TODAY} />)
+  await ready()
+  const grid = screen.getByRole('list', { name: '11월 숫자' })
+  expect(grid.classList.contains('grid')).toBe(true)
+  const cards = [...grid.querySelectorAll('[data-track][data-rise]')]
+  expect(cards.map((card) => card.querySelector('[data-number]')?.textContent)).toEqual(['213,000원', '2건', '2번'])
+  expect(cards.map((card) => card.hasAttribute('data-featured'))).toEqual([true, false, false])
+  for (const card of cards) expect([...card.classList]).toEqual(expect.arrayContaining(ds.metric.card.split(' ')))
+})
 
 describe('MonthlyTool', () => {
   it('AC-7510.1: 이번 달이 기본이고 ◀ yyyy년 m월 ▶ — 이번 달보다 뒤로는 못 간다', async () => {

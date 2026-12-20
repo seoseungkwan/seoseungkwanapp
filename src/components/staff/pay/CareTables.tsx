@@ -12,7 +12,7 @@ import { WonInput } from './parts'
 // 인센티브 치료 항목 — 이달 건수 표 (incentive-items AC-13804.1~13804.3, 시안 1). 종류마다 표 하나(사람 × 항목), 그 아래 사람별 합계.
 // 표는 그달 급여 줄에 복사해 둔 값(이름·가격·%)으로 만든다 — 지난 달은 그때 값 그대로다. 건수는 칸에서 나가면 그 사람 줄 하나만 저장한다
 
-const th = 'whitespace-nowrap border-b border-line bg-canvas px-3 py-2 text-caption font-semibold text-muted'
+const th = ds.table.th.replace(' text-left', '')
 const td = 'whitespace-nowrap border-b border-line px-3 py-2 text-small text-ink'
 const foot = 'whitespace-nowrap bg-canvas px-3 py-2 text-small font-semibold text-ink'
 

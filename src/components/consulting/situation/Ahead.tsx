@@ -6,7 +6,7 @@ import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { forecast, nextMonthRisk, type Band, type Risk } from '@/lib/consulting/forecast'
 import { oneText, wonShort } from '@/lib/consulting/metrics'
 import { BasisTag, Panel } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { useConsulting } from '../provider'
 
 // 앞으로 30일 내원 예상과 다음 달 위험(AC-13210.6). 모두 추정이라 범위와, 같은 방법을 지난 30일에 맞춰 본 차이를 함께 보인다
@@ -25,7 +25,7 @@ export function Ahead() {
   const month = Number(addMonths(monthOf(today), 1).slice(5))
   return (
     <Panel title="앞으로 30일과 다음 달" desc="지난 8주 흐름 · 요일 · 휴진일 · 작년 같은 때로 어림해요" action={<BasisTag basis="estimate" />}>
-      <DataTable
+      <ScreenTable
         caption="앞으로 30일과 다음 달 예상"
         wrapText
         head={['의원', { name: '30일 내원', num: true }, { name: '30일 매출', num: true }, { name: '지난 30일에 맞춰 보면', num: true }, { name: `${month}월 매출`, num: true }, `${month}월 위험`, '까닭']}

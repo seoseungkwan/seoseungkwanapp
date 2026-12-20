@@ -38,8 +38,7 @@ export type MonthPayProps = {
 }
 
 // 줄맞춤은 칸마다 하나만 붙인다(둘이면 CSS 차례로 엉뚱한 쪽이 이긴다): 머리 첫 줄은 가운데, 항목 머리·금액은 오른쪽, 아래 합계 첫 칸은 왼쪽(시안)
-const th = 'whitespace-nowrap border-b border-line bg-canvas px-1.5 py-1.5 text-caption font-semibold text-muted'
-const thGray = 'whitespace-nowrap border-b border-line bg-canvas px-1.5 py-1.5 text-caption font-medium text-muted'
+const th = ds.table.th.replace(' text-left', '')
 const td = 'whitespace-nowrap border-b border-line px-1 py-1 text-right'
 const tdHours = 'whitespace-nowrap border-b border-line px-2 py-1 text-right text-small text-muted'
 const foot = 'whitespace-nowrap bg-canvas px-1.5 py-2 text-small font-semibold text-ink'
@@ -123,7 +122,7 @@ export function MonthPay(props: MonthPayProps) {
               <th colSpan={shown.length} scope="colgroup" className={`${th} text-center`}>
                 지급 항목 · 실수령 기준 (원)
               </th>
-              <th colSpan={3} scope="colgroup" className={`${thGray} text-center`}>
+              <th colSpan={3} scope="colgroup" className={`${th} text-center`}>
                 더 일한 시간 · 근무표에서 자동 (시간)
               </th>
               <th rowSpan={2} scope="col" className={`${th} text-center`}>
@@ -139,13 +138,13 @@ export function MonthPay(props: MonthPayProps) {
                   {item.name}
                 </th>
               ))}
-              <th scope="col" className={`${thGray} text-right`}>
+              <th scope="col" className={`${th} text-right`}>
                 연장
               </th>
-              <th scope="col" className={`${thGray} text-right`}>
+              <th scope="col" className={`${th} text-right`}>
                 야간
               </th>
-              <th scope="col" className={`${thGray} text-right`}>
+              <th scope="col" className={`${th} text-right`}>
                 휴일
               </th>
             </tr>

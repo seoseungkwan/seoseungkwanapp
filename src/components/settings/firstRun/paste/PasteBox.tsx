@@ -13,7 +13,7 @@ import { answerText, ITEM_LABELS } from '../QuestionPage'
 const NOTE = '환자 이름·번호는 빼고 붙여 주세요. 이 글은 이 PC 밖으로 나가지 않아요.'
 const RESULT = { read: '읽었어요', mixed: '섞여 있어요. 질문에서 골라요', none: '못 찾았어요' } as const
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top text-ink first:pl-0 last:pr-0'
 
 function ReadingTable({ reading }: { reading: MemoReading }) {

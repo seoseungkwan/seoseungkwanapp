@@ -9,7 +9,7 @@ import type { Sum } from '@/lib/consulting/period'
 import type { ClinicInput } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { Loading } from '../parts/LoadState'
 import { useConsulting } from '../provider'
 import { monthName, monthPairOf, sumIn, treatmentNames } from './calc'
@@ -52,7 +52,7 @@ export function WhyPanel({ input, now, prev, sums, same }: Props) {
                 </ul>
               )}
               <div className="mt-3">
-                <DataTable
+                <ScreenTable
                   caption="매출 차이를 나눈 네 몫"
                   head={['무엇이', num('견준 때'), num('이번'), num('매출에 준 몫')]}
                   rows={[
@@ -100,7 +100,7 @@ function Split({ title, text, children }: { title: string; text?: string; childr
 const Reason = ({ children }: { children: ReactNode }) => <p className="mt-1 text-small text-st-ink-2">{children}</p>
 
 const gapTable = (caption: string, first: string, rows: readonly NameRow[]) => (
-  <DataTable
+  <ScreenTable
     caption={caption}
     head={[first, num('견준 때'), num('이번'), num('차이')]}
     rows={rows.map((r) => ({ key: r.key, cells: [r.name, r.prev === null ? '–' : wonShort(r.prev), r.now === null ? '–' : wonShort(r.now), gapWon((r.now ?? 0) - (r.prev ?? 0))] }))}

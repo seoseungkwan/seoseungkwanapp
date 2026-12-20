@@ -173,8 +173,8 @@ function TabChecks({ title, intro, items, read, write }: TabChecksProps) {
         <>
           <ul aria-labelledby={titleId} className="flex max-w-90 list-none flex-col rounded-control border border-line">
             {items.map((item) => (
-              <li key={item.path} className="border-b border-line last:border-b-0">
-                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-body text-ink hover:bg-canvas">
+              <li key={item.path} className={ds.listLine.row.replace('py-2.5', '')}>
+                <label className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-body text-ink">
                   <span className={ds.checkboxWrap}>
                     <input
                       type="checkbox"

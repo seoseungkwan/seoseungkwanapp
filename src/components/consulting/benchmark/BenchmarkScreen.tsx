@@ -35,7 +35,7 @@ export function BenchmarkScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD
       <div className="flex flex-wrap items-center gap-3">
         {owner ? <p className="text-st-18 leading-7 font-semibold text-st-ink">{picked?.name}</p> : <ClinicPicker />}
         <span className="ml-auto">
-          <Segment label="보는 모양" options={VIEWS} value={view} onPick={setView} />
+          <Segment tabs label="보는 모양" options={VIEWS} value={view} onPick={setView} />
         </span>
       </div>
       <ClinicGate>{(input) => <Bench input={input} today={today} owner={owner} ages={ages} onAges={() => setWantAges(true)} />}</ClinicGate>

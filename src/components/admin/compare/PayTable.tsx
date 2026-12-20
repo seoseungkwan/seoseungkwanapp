@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { formatCount } from '@/components/charts/format'
 import { StatsCard } from '@/components/stats/sections/parts'
 import type { JobPay, PayByJob } from '@/lib/admin/compare/pay'
@@ -18,7 +19,7 @@ const TITLE = '직군별 월급'
 const FOOT = '파트타임은 일하는 시간이 달라 평균에 넣지 않고 사람 수만 적어요.'
 
 // 시안 .pay: 칸은 왼쪽 정렬·위 맞춤, 칸 안은 두 줄(600 ink / 12px muted)
-const PAY_TH = 'border-b border-line px-3 py-1.5 text-left align-bottom font-semibold whitespace-nowrap text-muted last:pr-0'
+const PAY_TH = `${ds.table.th} align-bottom`
 const PAY_TD = 'border-b border-line px-3 py-2 text-left align-top whitespace-nowrap group-hover:bg-canvas last:pr-0'
 // 아래 줄: 위 1px line-strong · 600 ink(빈 칸은 600 muted), 아래 선 없음
 const PAY_FOOT = 'border-t border-line-strong px-3 py-2 text-left align-top font-semibold whitespace-nowrap last:pr-0'
@@ -75,7 +76,7 @@ export function PayTable({ month, region, rows, fixed = false, noPick = false }:
               <table aria-label={TITLE} className={TABLE}>
                 <thead>
                   <tr>
-                    <th className={`${STICKY_HEAD} border-b py-1.5 align-bottom font-semibold text-muted`}>의원</th>
+                    <th className={STICKY_HEAD}>의원</th>
                     {STAFF_JOBS.map((job) => (
                       <th key={job} className={PAY_TH}>
                         {job}

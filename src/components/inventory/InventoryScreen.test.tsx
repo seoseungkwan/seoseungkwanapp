@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { downloadTemplate } from './ExcelImport'
 import { INVENTORY_TOOLS, InventoryScreen, inventoryToolFrom, inventoryToolHref } from './InventoryScreen'
@@ -174,6 +175,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+})
+
+it('AC-17209.1 재고 도구 네 개는 작은 탭이고 지금 도구만 강조한다', () => {
+  draw()
+  const links = within(toolNav()).getAllByRole('link')
+  expect(links.map((link) => link.textContent)).toEqual(['목록', '세기', '들어온 기록', '달별'])
+  const pill = ds.tabs.pill
+  expect([...toolNav().classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const link of links) {
+    const active = link.textContent === '목록'
+    const item = pill.item.split(' ')
+    expect([...link.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(link.classList.contains(c), c).toBe(active)
+  }
+  go('?tool=count')
+  expect([...within(toolNav()).getByRole('link', { name: '세기' }).classList]).toEqual(expect.arrayContaining(pill.on.split(' ')))
+  expect(button('입고 적기')).toBeTruthy()
 })
 
 describe('AC-7512.3: 재고 화면 짜임 — h1 → 도구 단추 줄 → 고른 도구', () => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { wonShort } from '@/lib/consulting/metrics'
 import { ledgerOf, outcomesOf, VERDICT_NAMES } from '@/lib/consulting/outcome'
 import type { Clinic, ConsultTask, Saving } from '@/types/consulting'
-import { Empty, Kpi, KpiRow, Panel, Segment } from '../parts/cards'
+import { Empty, Kpi, MetricRow, Panel, Segment } from '../parts/cards'
 import { GoLink } from '../parts/GoLink'
 import { Loading, LoadState, Retry } from '../parts/LoadState'
 import { ClinicPicker } from '../parts/pickers'
@@ -117,7 +117,7 @@ function Outcomes({ today, clinics, all, onClinic }: { today: string; clinics: r
   return (
     <>
       <Panel title="한눈에 보기" desc={all ? `의원 ${clinics.length}곳` : clinics[0]?.name}>
-        <KpiRow>
+        <MetricRow>
           <Kpi label="다 된 과제" value={`${tasks.filter((t) => t.status === 'done').length}건`} sub={`하는 중 ${tasks.filter((t) => t.status === 'doing').length}건`} />
           <Kpi label="결과를 정한 과제" value={`${verdicts.reduce((sum, x) => sum + x.n, 0)}건`} sub={verdicts.map(({ v, n }) => `${VERDICT_NAMES[v]} ${n}`).join(' · ')} />
           <Kpi
@@ -136,7 +136,7 @@ function Outcomes({ today, clinics, all, onClinic }: { today: string; clinics: r
             sub={`과제 ${effects}개의 시행 전후로 어림했어요`}
             help="시행 전후의 차이에서 다른 의원이나 작년 이맘때 변화를 뺀 몫을 금액으로 바꿔 달마다 쌓은 어림값이에요. 실제 절감과 더하지 않아요."
           />
-        </KpiRow>
+        </MetricRow>
       </Panel>
       <LedgerPanel
         ledger={ledger}

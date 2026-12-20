@@ -196,8 +196,8 @@ export function shownOf<T>(got: Got<T>): { v: T; asOf: string } | null {
 export const TABLE = {
   wrap: 'min-w-0 overflow-x-auto',
   table: 'w-full border-collapse text-small',
-  th: 'h-10 whitespace-nowrap border-b border-line px-3 text-left font-medium text-muted first:pl-0 last:pr-0',
-  thNum: 'h-10 whitespace-nowrap border-b border-line px-3 text-right font-medium text-muted first:pl-0 last:pr-0',
+  th: ds.table.th,
+  thNum: ds.table.th.replace('text-left', 'text-right'),
   row: 'hover:bg-canvas',
   rowHere: 'bg-accent-soft',
   td: 'h-11 border-b border-line px-3 py-2 align-middle text-ink first:pl-0 last:pr-0',

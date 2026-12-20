@@ -1,3 +1,4 @@
+import { ds } from '@/components/ui/classes'
 import { Fragment } from 'react'
 import { CONTACT_CATEGORIES } from '@/lib/contacts/categories'
 import { phoneText } from '@/lib/contacts/fields'
@@ -51,36 +52,36 @@ function Row({ result, book, query, today, selected, onSelect }: { result: Searc
       data-company={company.name}
       aria-current={selected ? 'true' : undefined}
       onClick={() => onSelect(company.id)}
-      className={`relative grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 border-b border-line px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-        selected ? 'bg-accent-soft' : 'hover:bg-canvas'
-      }`}
+      className={`${ds.listLine.row} relative w-full cursor-pointer px-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${selected ? 'bg-accent-soft' : ''}`}
     >
       {selected && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-accent" />}
-      <span className="truncate font-semibold text-ink">
-        <Marked text={company.name} query={query} />
+      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5">
+        <span className={`${ds.listLine.name} truncate`}>
+          <Marked text={company.name} query={query} />
+        </span>
+        {soonest ? <WarrantyChip state={{ kind: 'soon', days: soonest.days }} /> : <span />}
+        {(company.work !== '' || phone !== '') && (
+          <span className="col-span-full flex min-w-0 text-small whitespace-nowrap text-muted">
+            {company.work !== '' && (
+              <span className="min-w-0 truncate">
+                <Marked text={company.work} query={query} />
+              </span>
+            )}
+            {company.work !== '' && phone !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
+            {phone !== '' && <span className="shrink-0 text-ink-2 tabular-nums">{phone}</span>}
+          </span>
+        )}
+        {hits.length > 0 && (
+          <span data-hits className="col-span-full truncate text-caption text-ink-2">
+            {hits.map(([kind, name], i) => (
+              <Fragment key={`${kind}-${name}`}>
+                {i > 0 && ' · '}
+                <span className="text-muted">{`${kind}:`}</span> <Marked text={name} query={query} />
+              </Fragment>
+            ))}
+          </span>
+        )}
       </span>
-      {soonest ? <WarrantyChip state={{ kind: 'soon', days: soonest.days }} /> : <span />}
-      {(company.work !== '' || phone !== '') && (
-        <span className="col-span-full flex min-w-0 text-small whitespace-nowrap text-muted">
-          {company.work !== '' && (
-            <span className="min-w-0 truncate">
-              <Marked text={company.work} query={query} />
-            </span>
-          )}
-          {company.work !== '' && phone !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
-          {phone !== '' && <span className="shrink-0 text-ink-2 tabular-nums">{phone}</span>}
-        </span>
-      )}
-      {hits.length > 0 && (
-        <span data-hits className="col-span-full truncate text-caption text-ink-2">
-          {hits.map(([kind, name], i) => (
-            <Fragment key={`${kind}-${name}`}>
-              {i > 0 && ' · '}
-              <span className="text-muted">{`${kind}:`}</span> <Marked text={name} query={query} />
-            </Fragment>
-          ))}
-        </span>
-      )}
     </button>
   )
 }

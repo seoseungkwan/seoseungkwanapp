@@ -25,7 +25,7 @@ type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; items:
 const TITLE = '챙길 것'
 const NONE = '챙길 것이 없어요.'
 // 줄 칸: 칩 112 · 이름 280까지 · 글 · 거래처 160 · 단추 120(시안 .al > li). 줄 묶음은 최소 800px이고 좁으면 제 상자 안에서 옆으로 밀린다
-const ROW = 'grid min-h-12 grid-cols-[112px_minmax(0,280px)_minmax(0,1fr)_160px_120px] items-center gap-x-4 gap-y-1 border-b border-line py-1.5'
+const ROW = `${ds.listLine.row} min-h-12`
 
 // 'YYYY-MM-DD' → 'm월 d일'
 const monthDay = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
@@ -138,7 +138,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
 
   const orderedCount = alerts.rows.filter((row) => row.ordered).length
   return (
-    <section aria-labelledby={titleId}>
+    <section aria-labelledby={titleId} data-track="" data-rise="" className={`${ds.panel.replace('border-line', ds.edge.attention)} px-6 py-4`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {head}
         {alerts.low > 0 && <span className={ds.chip.warning}>{`주문하세요 ${alerts.low}`}</span>}
@@ -159,13 +159,13 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
             const done = row.ordered
             return (
               <li key={`${row.kind}-${item.id}`} className={ROW}>
-                <span className="flex">
+                <span className="flex w-28 shrink-0">
                   <RowChip row={row} />
                 </span>
-                <span className={`text-body ${done ? 'font-normal text-muted' : 'font-medium text-ink'}`}>{item.name}</span>
-                <span className={`text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row)}</span>
-                <span className="text-small text-muted">{item.vendor ?? ''}</span>
-                <span className="justify-self-end">
+                <span className={`w-60 text-body ${done ? 'font-normal text-muted' : ds.listLine.name}`}>{item.name}</span>
+                <span className={`min-w-0 flex-1 text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row)}</span>
+                <span className={`${ds.listLine.value} w-40 text-small`}>{item.vendor ?? ''}</span>
+                <span className="w-30 shrink-0 text-right">
                   {row.kind === 'low' &&
                     !readOnly &&
                     (done ? (

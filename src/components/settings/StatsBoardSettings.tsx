@@ -42,7 +42,7 @@ const COMMAS = new Intl.NumberFormat('ko-KR')
 const GOAL_LABEL: Record<GoalKey, string> = { visits: '내원 (건)', newPatients: '신환 (명)', revenue: '매출 (만 원)' }
 
 const INPUT = `${ds.input} h-9! text-right tabular-nums max-md:h-11!`
-const TH = 'h-10 whitespace-nowrap border-b border-line px-2 text-left text-small font-medium text-muted first:pl-0'
+const TH = ds.table.th
 const TD = 'border-b border-line px-2 py-1.5 align-top first:pl-0'
 
 /** 칸 하나: 광고비(달) · 원장님 목표(달 · 이름 · 지표) · 묶음 목표(열쇠) */

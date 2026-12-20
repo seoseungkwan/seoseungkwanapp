@@ -6,7 +6,7 @@ import { fourWeeks, summaryOf, type SituationInput, type Total } from '@/lib/con
 import { rangeText } from '@/lib/consulting/period'
 import { STATUS_NAMES } from '@/lib/consulting/signals'
 import type { HealthStatus, MetricId } from '@/types/consulting'
-import { Kpi, KpiRow, Panel } from '../parts/cards'
+import { Kpi, MetricRow, Panel } from '../parts/cards'
 import { LoadState } from '../parts/LoadState'
 import { useConsulting } from '../provider'
 import { Ahead } from './Ahead'
@@ -39,14 +39,14 @@ function Situation({ today }: { today: string }) {
   return (
     <>
       <Panel title="한눈에" desc={`최근 4주 ${rangeText(weeks.now)} · 그 앞 4주와 견줘요`}>
-        <KpiRow cols={6}>
+        <MetricRow cols={6}>
           <Kpi label="관리하는 의원" value={`${sum.total}곳`} sub={ORDER.filter((s) => sum.byStatus[s] > 0).map((s) => `${STATUS_NAMES[s]} ${sum.byStatus[s]}`).join(' · ')} />
           <TotalKpi label="최근 4주 매출" id="revenue" total={sum.revenue} sub={sum.counted < sum.total ? `숫자가 다 있는 ${sum.counted}곳 합계` : undefined} />
           <TotalKpi label="신환" id="fresh" total={sum.fresh} />
           <TotalKpi label="재진" id="back" total={sum.back} />
           <Kpi label="열린 과제" value={noted ? `${sum.openTasks}건` : null} why={why} />
           <Kpi label="늦은 과제" value={noted ? `${sum.lateTasks}건` : null} why={why} sub={sum.lateTasks > 0 ? '기한이 지났어요' : undefined} />
-        </KpiRow>
+        </MetricRow>
       </Panel>
       <div className="grid grid-cols-3 items-start gap-4">
         <div className="col-span-2 flex min-w-0 flex-col gap-4">

@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
 import { useId } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { useReadOnly, WriteOnly } from '@/components/shell/viewing'
@@ -75,15 +76,11 @@ export function LeaveRecord({ member, status, leaves, link, leftover, busy, erro
         </WriteOnly>
       </div>
 
-      <div className="grid grid-cols-4 gap-2">
-        {tiles.map((tile) => (
-          <div key={tile.key} className={`${ds.panel} px-3 py-2`}>
-            <p className="text-caption text-muted">{tile.key}</p>
-            <p className={`text-title font-semibold tabular-nums ${tile.tone}`}>{tile.value}</p>
-            {tile.sub !== null ? <p className="text-caption text-muted">{tile.sub}</p> : null}
-          </div>
+      <div className="grid grid-cols-4 gap-3">
+        {tiles.map((tile, index) => (
+          <FormattedMetricCard key={tile.key} label={tile.key} value={tile.value} tone={index === 0 ? undefined : tile.tone} sub={tile.sub ?? undefined} featured={index === 0} />
         ))}
-        <div className={`${ds.panel} px-3 py-2`}>
+        <div data-track="" data-rise="" className={`${ds.panel} px-3 py-2`}>
           <p className="text-caption text-muted">다음 새 연차</p>
           <p className="pt-1 text-body font-semibold text-ink tabular-nums">{next === null ? '—' : `${next.day} ${next.tail}`}</p>
         </div>
@@ -96,7 +93,7 @@ export function LeaveRecord({ member, status, leaves, link, leftover, busy, erro
         <span className="text-caption text-muted">{`이번 연차 기간 ${status.period.from} ~ ${status.period.to}`}</span>
       </div>
       {error !== null ? <ErrorCard code={error} /> : null}
-      <div className={ds.panel}>
+      <div data-track="" data-rise="" className={ds.panel}>
         <TableScroll label="쓴 휴가 표">
           <table aria-labelledby={usedId} className={`${ds.table.table} min-w-160`}>
             <thead>

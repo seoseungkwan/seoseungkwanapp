@@ -102,7 +102,7 @@ export function NoticeEditor({
   const memoLength = Array.from(state.memo).length
 
   return (
-    <div className={`${ds.panel} p-4`}>
+    <div data-track="" data-rise="" className={`${ds.panel} p-4`}>
       <ReadOnlyFields>
         <section aria-label="만들기">
           <div className={ds.field}>

@@ -8,7 +8,7 @@ import { wonShort } from '@/lib/consulting/metrics'
 import { CASE_NAMES, type CaseId, type CaseRates, type CaseResult, type SimResult } from '@/lib/consulting/simulate'
 import type { BoardCtx } from '@/types/statsBoard'
 import { BasisTag, Panel } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { NumberField } from '../parts/fields'
 
 // 세 경우의 결과(AC-13215.3 · AC-13215.4 · AC-13215.7). 지금은 실제 · 세 경우는 추정이다. 낙관 · 보수 비율은 늘어날 매출에만 곱한다
@@ -54,7 +54,7 @@ export function ResultCard({ result, cases, onCases, levers }: { result: SimResu
   })
   return (
     <Panel title="이렇게 돼요" desc="한 달을 기준으로 한 추정이에요" action={<BasisTag basis="estimate" />}>
-      <DataTable
+      <ScreenTable
         caption="지금과 세 경우의 한 달 결과"
         head={['', { name: '지금(실제)', num: true }, ...CASES.map((id) => ({ name: CASE_NAMES[id], num: true }))].map((h) => (h === '' ? { name: '항목', hidden: true } : h))}
         rows={[

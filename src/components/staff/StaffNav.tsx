@@ -1,5 +1,7 @@
 'use client'
 
+import { desktopTab } from '@/components/preview/desktopTab'
+import { ds } from '@/components/ui/classes'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { isUnder } from '@/components/shell/menu'
@@ -16,11 +18,6 @@ const ITEMS = [
   { label: '급여', href: '/staff/pay' },
 ] as const
 
-const subBase =
-  'relative inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
-
 function currentHref(pathname: string): string | null {
   let best: string | null = null
   for (const { href } of ITEMS) if (isUnder(pathname, href) && (best === null || href.length > best.length)) best = href
@@ -30,9 +27,9 @@ function currentHref(pathname: string): string | null {
 export function StaffNav() {
   const current = currentHref(usePathname())
   return (
-    <nav aria-label="직원 안 메뉴" className="flex border-b border-line">
+    <nav aria-label="직원 안 메뉴" className={ds.tabs.pill.row}>
       {ITEMS.map(({ label, href }) => (
-        <Link key={href} href={href} aria-current={href === current ? 'page' : undefined} className={href === current ? subCurrent : subIdle}>
+        <Link key={href} href={href} aria-current={href === current ? 'page' : undefined} className={`${desktopTab(href === current)} no-underline`}>
           {label}
         </Link>
       ))}

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { deleteLibraryFile, downloadLibraryFile, LibraryError, listLibraryFiles, uploadLibraryFile } from '@/lib/storage/library'
 import { LibraryScreen } from './LibraryScreen'
@@ -49,6 +50,46 @@ const rowNames = (t: HTMLElement) =>
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 const chipGroup = () => screen.getByRole('group', { name: '분류' })
 const chip = (label: string) => within(chipGroup()).getByRole('button', { name: new RegExp(`^${label}`) })
+
+it('AC-17209.1 자료실 분류 네 탭은 거른 뒤에도 전체 파일 수를 보이고 고른 탭만 강조한다', async () => {
+  show(false)
+  await table()
+  fireEvent.click(chip('설명서'))
+  const tabs = within(chipGroup()).getAllByRole('button')
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['전체8', '설치 파일6', '설명서1', '그 밖1'])
+  const pill = ds.tabs.pill
+  expect([...chipGroup().classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const tab of tabs) {
+    const active = tab === chip('설명서')
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+    expect([...within(tab).getByText(/^\d+$/).classList]).toEqual(expect.arrayContaining(pill.count.split(' ')))
+  }
+})
+
+it('AC-17209.1 자료실 파일 목록 줄은 이름과 설명, 분류, 크기, 올린 날, 받기를 유지한다', async () => {
+  show(true)
+  const files = await table()
+  expect(screen.getByRole('button', { name: '파일 올리기' })).toBeTruthy()
+  const row = within(files).getByRole('button', { name: `${F1.name} 받기` }).closest('tr')!
+  expect(within(row).getByText(F1.description)).toBeTruthy()
+  for (const value of ['설치 파일', '2.4MB', '11월 25일']) expect(within(row).getByText(value)).toBeTruthy()
+  // 표의 열 맞춤은 유지하고 파일 줄에는 목록의 구분선, 여백, 올림을 쓴다.
+  const line = ds.listLine.row.split(' ').filter((c) => !['flex', 'items-center', 'justify-between', 'gap-3'].includes(c))
+  for (const button of within(files).getAllByRole('button', { name: / 받기$/ })) {
+    expect([...button.closest('tr')!.classList]).toEqual(expect.arrayContaining(line))
+  }
+  expect([...within(row).getByText(F1.name).classList]).toEqual(expect.arrayContaining(ds.listLine.name.split(' ')))
+})
+
+it('AC-17209.1 자료실 표 머리는 다섯 칸 모두 칠한다', async () => {
+  show(false)
+  const heads = within(await table()).getAllByRole('columnheader')
+  expect(heads.map((th) => th.textContent)).toEqual(['이름', '분류', '크기', '올린 날', '받기'])
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  for (const th of heads) expect([...th.classList]).toEqual(expect.arrayContaining(header))
+})
 
 describe('AC-8105.1: 자료실 화면 차례 — 머리 · 칩 · 표', () => {
   it('AC-8105.1: h1 자료실 · 파일 {n}개 · 안내 글 → 분류 칩(전체 눌림) → 표(머리 다섯 칸) 차례다', async () => {

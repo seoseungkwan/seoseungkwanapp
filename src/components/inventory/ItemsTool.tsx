@@ -52,7 +52,7 @@ function GripIcon({ size = 16, className }: { size?: number; className?: string 
 }
 
 const NONE = <span className="text-muted">–</span>
-const NUM_HEAD = `${ds.table.th} text-right`
+const NUM_HEAD = ds.table.th.replace('text-left', 'text-right')
 // 분류 머리 줄(시안 .tb tr.grp): 흰 바탕·아래 선·글은 아래에 붙임. 첫 묶음은 32px, 다음 묶음부터 위 12px 띄워 44px
 const GROUP_HEAD = 'border-b border-line px-3 pl-5 text-left align-bottom font-semibold text-ink'
 // 물품 줄: 마지막 줄도 아래 선을 둔다(ds.table.row는 마지막 줄 선을 지운다)
@@ -319,7 +319,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   return (
     <div className="flex min-w-0 flex-col gap-8">
       {!ordering && alerts}
-      <section className="flex min-w-0 flex-col gap-3">
+      <section data-track="" data-rise="" className={`${ds.panel} flex flex-col gap-3 p-4`}>
         {ordering ? (
           <div data-head className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1">

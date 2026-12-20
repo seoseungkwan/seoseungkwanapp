@@ -36,7 +36,7 @@ type Zoom = { title: string; path: string }
 
 const DAYS = 90 // 오늘까지 90일
 const TD = 'h-11 whitespace-nowrap border-b border-line px-3 text-ink first:pl-5 last:pr-5'
-const TH_BASE = 'h-10 whitespace-nowrap border-b border-line px-3 font-medium text-muted first:pl-5 last:pr-5'
+const TH_BASE = ds.table.th.replace(' text-left', '')
 const TH = `${TH_BASE} text-left`
 const TH_NUM = `${TH_BASE} text-right`
 const GROUP_TH = 'whitespace-nowrap border-b border-line px-3 align-bottom font-semibold text-ink first:pl-5 last:pr-5'

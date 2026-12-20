@@ -4,7 +4,7 @@ import { ds } from '@/components/ui/classes'
 import type { TaskOutcome } from '@/lib/consulting/outcome'
 import type { ConsultTask } from '@/types/consulting'
 import { Empty, Panel } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { GoLink } from '../parts/GoLink'
 import type { LongState } from '../provider'
 import { useMore } from './bits'
@@ -33,7 +33,7 @@ export function MissingPanel({ rows, nameOf, onVerdict }: { rows: readonly Missi
   if (rows.length === 0) return null
   return (
     <Panel title="아직 견줄 수 없는 과제" desc="무엇을 더 적으면 되는지 보고 채워 주세요">
-      <DataTable
+      <ScreenTable
         caption="아직 견줄 수 없는 과제와 까닭"
         wrapText
         head={[...(nameOf ? ['의원'] : []), '과제', '까닭', { name: '하기', hidden: true }]}

@@ -481,7 +481,7 @@ function AliasField({
       {state.kind === 'ready' && state.list.length > 0 && (
         <ul aria-labelledby={labelId} className="flex flex-col">
           {state.list.map(({ alias }) => (
-            <li key={alias} className="flex min-h-10 items-center justify-between gap-2 border-b border-line text-small text-ink last:border-b-0">
+            <li key={alias} className={`${ds.listLine.row} min-h-10 text-small text-ink`}>
               <span className="min-w-0 break-all">{alias}</span>
               <button
                 type="button"

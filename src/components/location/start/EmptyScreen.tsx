@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { useState, type MouseEvent } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { WriteOnly } from '@/components/shell/viewing'
@@ -77,7 +78,7 @@ export function EmptyScreen({ index, keys, mapKey, onScan, onAdd, onOpen, ...met
         </p>
         <ol aria-label="시작하는 차례" className="mt-5 border-t border-line">
           {STEPS.map(([title, text], i) => (
-            <li key={title} className="grid grid-cols-[28px_minmax(0,1fr)] gap-2 border-b border-line py-3">
+            <li key={title} className={`${ds.listLine.row.replace('flex items-center justify-between gap-3 ', '')} grid grid-cols-[28px_minmax(0,1fr)] gap-2`}>
               <span className="font-semibold text-accent-strong tabular-nums">{i + 1}</span>
               <div>
                 <b className="block font-semibold text-ink">{title}</b>

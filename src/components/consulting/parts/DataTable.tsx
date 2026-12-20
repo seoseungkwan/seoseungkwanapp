@@ -13,7 +13,16 @@ const SORT_BUTTON = `inline-flex cursor-pointer items-center gap-1 rounded-contr
 const SORT_NAME = { up: 'ascending', down: 'descending' } as const
 const TD = 'h-11 border-b border-st-line px-3 text-st-ink first:pl-0 last:pr-0'
 
-export function DataTable({ caption, head, rows, empty, wrapText = false }: { caption: string; head: readonly Head[]; rows: readonly Row[]; empty?: ReactNode; /** 글 칸 줄바꿈 허용 */ wrapText?: boolean }) {
+type Props = { caption: string; head: readonly Head[]; rows: readonly Row[]; empty?: ReactNode; /** 글 칸 줄바꿈 허용 */ wrapText?: boolean }
+
+// 발표 자료 안의 표는 원래 머리와 여백으로 둔다.
+export function ScreenTable(props: Props) {
+  return <DataTable {...props} screen />
+}
+
+export function DataTable({ caption, head, rows, empty, wrapText = false, screen }: Props & { screen?: boolean }) {
+  const header = screen ? ds.table.th.replace(' text-left', '') : TH
+  const bodyCell = screen ? ds.table.td : TD
   const heads = head.map((h) => (typeof h === 'string' ? { name: h, num: false, hidden: false, sort: undefined } : { num: false, hidden: false, sort: undefined, ...h }))
   return (
     <div className={ds.table.wrap}>
@@ -22,7 +31,7 @@ export function DataTable({ caption, head, rows, empty, wrapText = false }: { ca
         <thead>
           <tr>
             {heads.map((h, i) => (
-              <th key={`${i}-${h.name}`} scope="col" aria-sort={h.sort ? (h.sort.on ? SORT_NAME[h.sort.on] : 'none') : undefined} className={`${TH} ${h.num ? 'text-right' : 'text-left'}`}>
+              <th key={`${i}-${h.name}`} scope="col" aria-sort={h.sort ? (h.sort.on ? SORT_NAME[h.sort.on] : 'none') : undefined} className={`${header} ${h.num ? 'text-right' : 'text-left'}`}>
                 {h.hidden ? (
                   <span className="sr-only">{h.name}</span>
                 ) : h.sort ? (
@@ -43,7 +52,7 @@ export function DataTable({ caption, head, rows, empty, wrapText = false }: { ca
           {rows.map((row) => (
             <tr key={row.key} aria-selected={row.picked} onClick={row.onPick} className={`last:*:border-b-0 ${row.picked ? 'bg-accent-soft' : 'hover:bg-st-canvas'} ${row.onPick ? 'cursor-pointer' : ''}`}>
               {row.cells.map((cell, i) => (
-                <td key={i} className={`${TD} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2' : 'whitespace-nowrap'}`}>
+                <td key={i} className={`${bodyCell} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2' : 'whitespace-nowrap'}`}>
                   {cell}
                 </td>
               ))}

@@ -9,7 +9,7 @@ const btnBase = `inline-flex cursor-pointer items-center justify-center gap-1.5 
 const btnSecondary = 'border-line-strong bg-surface text-ink hover:bg-canvas'
 const inputBase =
   'w-full min-w-0 rounded-control border border-line-strong bg-surface text-ink placeholder:text-muted hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden aria-invalid:border-negative'
-const thBase = 'h-10 whitespace-nowrap border-b border-line px-3 font-medium text-muted first:pl-0 last:pr-0'
+const thBase = ds.table.th
 const tdBase = 'h-11 border-b border-line px-3 py-2 align-middle text-ink first:pl-0 last:pr-0'
 
 export const look = {
@@ -75,8 +75,8 @@ export const look = {
   // 표(시안 table.t: 머리 40px · 몸 44px · 첫 칸 왼쪽·끝 칸 오른쪽 0)
   tableWrap: 'mt-2 min-w-0 overflow-x-auto',
   table: 'w-full border-collapse text-small',
-  th: `${thBase} text-left`,
-  thNum: `${thBase} text-right`,
+  th: thBase,
+  thNum: thBase.replace('text-left', 'text-right'),
   td: tdBase,
   tdNum: `${tdBase} whitespace-nowrap text-right tabular-nums`,
   tdNoWrap: `${tdBase} whitespace-nowrap`,

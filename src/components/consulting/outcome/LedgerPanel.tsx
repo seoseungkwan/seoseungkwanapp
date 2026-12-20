@@ -7,7 +7,7 @@ import { wonShort } from '@/lib/consulting/metrics'
 import type { Ledger, LedgerMonth } from '@/lib/consulting/outcome'
 import type { ConsultTask, Saving } from '@/types/consulting'
 import { Empty, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { useMore } from './bits'
 
 // 달마다 쌓인 금액(AC-13218.4). 실제 절감(사람이 적은 금액)과 추정 효과(셈)는 모양과 글자로 가르고, 더한 값은 어디에도 만들지 않는다
@@ -60,7 +60,7 @@ export function LedgerPanel({ ledger, savings, tasks, nameOf, busy, onAdd, onEdi
             ) : null}
           </div>
           {open ? (
-            <DataTable
+            <ScreenTable
               caption="달마다 쌓인 실제 절감과 추정 효과"
               head={['달', { name: '그 달 실제 절감', num: true }, { name: '실제 절감 누적', num: true }, { name: '그 달 추정 효과', num: true }, { name: '추정 효과 누적', num: true }]}
               rows={[...months].reverse().map((m) => ({ key: m.month, cells: [yearMonth(m.month), wonShort(m.actual), wonShort(m.actualSum), wonShort(m.estimate), wonShort(m.estimateSum)] }))}
@@ -77,7 +77,7 @@ export function LedgerPanel({ ledger, savings, tasks, nameOf, busy, onAdd, onEdi
         <div className="mt-4 border-t border-st-line pt-4">
           <SubTitle>적어 둔 절감액</SubTitle>
           <div className="mt-2">
-            <DataTable
+            <ScreenTable
               caption="적어 둔 절감액"
               head={['달', ...(nameOf ? ['의원'] : []), '과제', { name: '실제 절감', num: true }, '메모', { name: '고치기', hidden: true }]}
               rows={shown.map((s) => ({

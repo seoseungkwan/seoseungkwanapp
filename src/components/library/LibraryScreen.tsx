@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -41,7 +42,7 @@ export function LibraryScreen({ isAdmin }: { isAdmin: boolean }) {
   const readOnly = useReadOnly()
   const canEdit = isAdmin && !readOnly
   const { load, reload } = useLibrary()
-  const { notice, say } = useShortNotice()
+  const { notice, say, clear: clearNotice } = useShortNotice()
 
   const [filter, setFilter] = useState<LibraryFilter>('all')
   const [open, setOpen] = useState<ReadonlySet<VersionKind>>(() => new Set())
@@ -153,14 +154,14 @@ export function LibraryScreen({ isAdmin }: { isAdmin: boolean }) {
           )}
           {uploaded && <UploadedNotice uploaded={uploaded} />}
           {count > 0 && (
-            <div role="group" aria-label="분류" className="mt-4 flex flex-wrap gap-1.5">
+            <div role="group" aria-label="분류" className={`mt-4 ${ds.tabs.pill.row}`}>
               {FILTERS.map((key) => {
                 const n = counts[key]
                 const on = filter === key
                 return (
                   <button key={key} type="button" aria-pressed={on} onClick={() => setFilter(key)} className={on ? look.choiceOn : look.choice}>
                     {key === 'all' ? '전체' : CATEGORY_LABEL[key]}
-                    <span className={n === 0 ? 'font-medium text-faint' : on ? 'font-medium text-accent-strong' : 'font-medium text-muted'}>{n}</span>
+                    <span className={n === 0 ? ds.tabs.pill.count.replace('text-muted', 'text-faint') : ds.tabs.pill.count}>{n}</span>
                   </button>
                 )
               })}
@@ -188,7 +189,7 @@ export function LibraryScreen({ isAdmin }: { isAdmin: boolean }) {
       {canEdit && dialog?.kind === 'delete' && (
         <DeleteDialog file={dialog.file} files={files} onDone={() => deleteDone(dialog.file)} onClose={() => setDialog(null)} />
       )}
-      <ShortNotice notice={notice} />
+      <ShortNotice notice={notice} onDone={clearNotice} />
     </div>
   )
 }

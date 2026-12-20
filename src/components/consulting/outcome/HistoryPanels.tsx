@@ -7,7 +7,7 @@ import { VERDICT_NAMES, verdictLists, type TaskOutcome } from '@/lib/consulting/
 import type { Clinic, ConsultTask, Saving, TaskVerdict } from '@/types/consulting'
 import { CATEGORY_NAMES } from '@/lib/consulting/timeline'
 import { ChangeText, Empty, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { LINE, useMore, VerdictChip, VERDICTS } from './bits'
 import type { Act } from './OutcomeItem'
 
@@ -82,7 +82,7 @@ export function ClinicsHistory({ clinics, tasks, savings, onClinic }: { clinics:
   })
   return (
     <Panel title="의원별 이력" desc="의원 이름을 누르면 그 의원만 봐요">
-      <DataTable
+      <ScreenTable
         caption="의원마다 다 된 과제와 결과"
         head={['의원', { name: '다 된 과제', num: true }, ...VERDICTS.map((v) => ({ name: VERDICT_NAMES[v], num: true })), { name: '실제 절감 누적', num: true }]}
         empty="아직 다 된 과제나 결과를 정한 과제가 없어요"

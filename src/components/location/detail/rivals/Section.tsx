@@ -61,8 +61,8 @@ export function Section({ id, title, count, after, aside, howId, howCtx, howOpen
 export const TABLE = {
   wrap: 'min-w-0 overflow-x-auto',
   table: 'w-full border-collapse text-small',
-  th: 'h-10 whitespace-nowrap border-b border-line px-3 text-left align-middle font-medium text-muted first:pl-0 last:pr-0',
-  thNum: 'h-10 whitespace-nowrap border-b border-line px-3 text-right align-middle font-medium text-muted first:pl-0 last:pr-0',
+  th: ds.table.th,
+  thNum: ds.table.th.replace('text-left', 'text-right'),
   row: 'hover:bg-canvas',
   td: 'h-11 border-b border-line px-3 py-2 align-middle text-ink first:pl-0 last:pr-0',
   tdNum: 'h-11 whitespace-nowrap border-b border-line px-3 py-2 text-right align-middle tabular-nums text-ink first:pl-0 last:pr-0',

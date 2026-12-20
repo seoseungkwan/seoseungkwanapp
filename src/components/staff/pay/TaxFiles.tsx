@@ -153,14 +153,14 @@ export function TaxFiles({ files, month }: { files: StaffFileStore; month: strin
       {months.slice(0, shown).map((m) => {
         const rows = (list ?? []).filter((file) => file.month === m)
         return (
-          <section key={m} role="group" aria-label={`${m} 세무사 파일`} className={`${ds.panel} rounded-float`}>
+          <section key={m} role="group" aria-label={`${m} 세무사 파일`} data-track="" data-rise="" className={`${ds.panel} rounded-float`}>
             <div className="flex items-center gap-2 border-b border-line bg-canvas px-4 py-2">
               <b className="text-body font-semibold text-ink">{m}</b>
               <small className="text-caption text-muted">{`파일 ${rows.length}개`}</small>
             </div>
             <ul>
               {rows.map((file) => (
-                <li key={file.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2 last:border-b-0">
+                <li key={file.id} className={`${ds.listLine.row} flex-wrap px-4`}>
                   <span data-cell="" className={ds.chip.neutral}>
                     {fileKind(file.name)}
                   </span>

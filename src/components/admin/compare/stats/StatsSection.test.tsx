@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { BOARD_TABS, itemById, itemsOf } from '@/components/stats/board/registry'
 import { errorInfo } from '@/lib/errors'
 import { readAdminRows } from '@/lib/storage/adminRows'
@@ -139,6 +140,29 @@ const button = (name: string) => screen.queryByRole('button', { name })
 const note = () => [...section().querySelectorAll('p')].find((one) => one.textContent!.startsWith(TEXT.midNote))
 const cardsIn = (title: string) => within(rowOf(title).nextElementSibling as HTMLElement).getAllByRole('article').map((one) => one.getAttribute('aria-label'))
 const opened = () => screen.queryAllByRole('article').length > 0
+
+it('AC-17209.1 의원 비교의 통계 탭 일곱 개는 기존 이름과 카드 수를 보이고 요약을 먼저 강조한다', async () => {
+  await draw(FOUR)
+  expect(tabs().map((one) => one.textContent)).toEqual(['요약 8', '매출 16', '환자 15', '재방문·끊김 14', '진료·처방 9', '원장님 15', '운영·예약 12'])
+  const pill = ds.tabs.pill
+  expect([...tabList().classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const one of tabs()) {
+    const active = one === tab('요약')
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...one.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(one.classList.contains(c), c).toBe(active)
+    expect([...within(one).getByText(/^\d+$/).classList]).toEqual(expect.arrayContaining(pill.count.split(' ')))
+  }
+})
+
+it('AC-17209.1 의원 비교 표는 화면에 보이는 머리 칸을 칠하고 의원 차례를 유지한다', async () => {
+  await draw(FOUR)
+  expect(order()).toEqual(PLAIN)
+  const headers = section().querySelectorAll('table[aria-hidden="true"] thead th')
+  expect(headers).toHaveLength(2 + FOUR.length)
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  for (const th of headers) expect([...th.classList]).toEqual(expect.arrayContaining(header))
+})
 
 describe('AC-12513.1 탭 일곱', () => {
   it('AC-12513.1: 탭 이름 옆에 카드 개수가 있고 처음은 요약이다. 카드 제목 · 설명 · 표 이름은 시안 글자다', async () => {

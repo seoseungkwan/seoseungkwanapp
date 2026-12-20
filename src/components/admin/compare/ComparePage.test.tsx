@@ -175,12 +175,17 @@ describe('AC-8017.1 · AC-8015.5 화면 짜임', () => {
     expect([...label.classList]).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-accent']))
   })
 
-  it('AC-17118.4: 통계 나란히 보기에서 선택한 탭은 ds.tone.on 모양이다', async () => {
+  // ui-mockb: 비교 화면도 선택된 통계 탭에만 공용 작은 탭의 강조색을 쓴다.
+  it('AC-17118.4: 통계 나란히 보기에서 선택한 탭만 ds.tabs.pill.on 모양이다', async () => {
     render(<ComparePage today={TODAY} />)
     await ready()
-    const current = within(card('cmp-side')).getByRole('tab', { selected: true })
-    const classes = [...current.classList].map((token) => token.replace(/^aria-selected:/, ''))
-    expect(classes).toEqual(expect.arrayContaining(ds.tone.on.split(' ')))
+    const side = within(card('cmp-side'))
+    const current = side.getByRole('tab', { selected: true })
+    const others = side.getAllByRole('tab', { selected: false })
+    for (const c of ds.tabs.pill.on.split(' ')) {
+      expect(current.classList.contains(c), c).toBe(true)
+      for (const tab of others) expect(tab.classList.contains(c), c).toBe(false)
+    }
   })
 
   it('AC-8017.1·AC-8015.5: 통계 화면과 같은 회색 바탕(data-st-canvas) 위에 관리자 · h1 의원 비교 · 관리자 안 메뉴(의원 비교가 지금) · 안내 · 고르기 · 바로가기, 그 아래 순위 → 나란히 보기 → 월급 → 매출(시안 차례)', async () => {

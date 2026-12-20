@@ -210,7 +210,7 @@ function PastMeetings({ deck: { input, today, draft }, busy, onOpen }: { deck: D
       ) : (
         <ul className="list-none">
           {list.map((v) => (
-            <li key={v.id} className="flex items-center gap-3 border-b border-st-line py-2 last:border-b-0">
+            <li key={v.id} className={`${ds.listLine.row}`}>
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium text-st-ink">
                   {dayText(v.day, today)} · {v.title}

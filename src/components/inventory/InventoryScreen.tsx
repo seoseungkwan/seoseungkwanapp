@@ -3,8 +3,9 @@
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
-import type { IconName } from '@/components/common/Icon'
-import { ToolRow } from '@/components/patients/ToolRow'
+import Link from 'next/link'
+import { Icon, type IconName } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import { useReadOnly } from '@/components/shell/viewing'
 import { PageHeadline } from '@/components/ui/PageHeadline'
 import { AlertBar } from './AlertBar'
@@ -16,7 +17,7 @@ import { MonthlyTool } from './MonthlyTool'
 import { ReceiptsTool } from './ReceiptsTool'
 
 // 재고 화면 (spec inventory REQ-7512 AC-7512.3, design.md 6절 TASK-15, 시안 docs/mockups/inventory ?s=list·count·in-list·month·excel·bit).
-// h1 "재고" → 도구 단추 줄(환자 탭 ToolRow, 주소 ?tool=list|count|in|month, 처음·모르는 값은 목록) → 고른 도구.
+// h1 "재고" → 도구 탭(주소 ?tool=list|count|in|month, 처음·모르는 값은 목록) → 고른 도구.
 // 도구 부품은 서로 부르지 않고 여기서 이어 준다:
 // - 목록: ItemsTool 맨 위 자리에 AlertBar(챙길 것은 목록에만). [양식 받기] = downloadTemplate(실패면 E-INV-READ-FAILED 카드),
 //   [엑셀 올리기]로 고른 파일은 목록 자리(챙길 것 포함)에 ExcelPreview를 열고 [넣기]·[취소] 뒤 목록으로 돌아온다. 다른 도구로 가면 미리 보기는 닫는다(같은 파일을 다시 읽지 않게).
@@ -162,7 +163,15 @@ export function InventoryScreen({ today }: { today: string }) {
     <div ref={screenRef}>
       <PageHeadline eyebrow="재고">재고</PageHeadline>
       <div className="mt-3">
-        <ToolRow label="재고 도구" items={TOOL_ITEMS} current={tool} />
+        <nav aria-label="재고 도구" className={ds.tabs.pill.row}>
+          {TOOL_ITEMS.map(({ id, label, icon, href }) => (
+            <Link key={id} href={href} aria-current={tool === id ? 'page' : undefined}
+              className={`${tool === id ? ds.tabs.pill.item.replace('text-ink-2', ds.tabs.pill.on) : ds.tabs.pill.item} no-underline`}>
+              <Icon name={icon} />
+              {label}
+            </Link>
+          ))}
+        </nav>
       </div>
       <div className="mt-6 max-md:mt-4">
         {/* 세기 도구는 한 번 열면 숨기기만 한다(적던 센 수를 잃지 않게) */}

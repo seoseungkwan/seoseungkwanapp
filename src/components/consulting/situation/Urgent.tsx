@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { useMemo } from 'react'
 import { wonShort } from '@/lib/consulting/metrics'
 import { rankClinics } from '@/lib/consulting/signals'
@@ -26,7 +27,7 @@ export function Urgent() {
             const top = h.signals[0]!
             const won = h.signals.reduce<number | null>((most, s) => (s.won !== null && s.won > (most ?? 0) ? s.won : most), null)
             return (
-              <li key={h.id} className="flex items-start gap-4 border-b border-st-line py-4 first:pt-0 last:border-b-0 last:pb-0">
+              <li key={h.id} className={ds.listLine.row}>
                 <span aria-hidden="true" className="w-6 shrink-0 text-st-18 leading-7 font-semibold text-st-muted tabular-nums">
                   {i + 1}
                 </span>

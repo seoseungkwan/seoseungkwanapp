@@ -81,7 +81,7 @@ function lineOf(item: InvItem, draft: Draft | undefined): InvCountInput | null {
 }
 
 // 표(ds.table 값). 경고가 붙는 줄은 아래 선을 경고 줄로 옮겨야 해서 칸 모양을 여기서 나눠 둔다(같은 속성 클래스를 겹치지 않게)
-const TH = 'h-10 whitespace-nowrap border-b border-line px-3 font-medium text-muted first:pl-5 last:pr-5'
+const TH = ds.table.th.replace(' text-left', '')
 const GROUP = 'border-b border-line px-3 pl-5 text-left align-bottom font-semibold text-ink'
 const CELL = 'h-11 whitespace-nowrap px-3 first:pl-5 last:pr-5'
 const LINE = 'border-b border-line'

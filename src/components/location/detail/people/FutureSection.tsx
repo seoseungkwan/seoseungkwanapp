@@ -2,6 +2,7 @@
 // 줄 차례: 사는 사람 4년 추세(`2022→2026` · `사는 사람 4년 사이 +x%`) → 입주 예정 단지(입주 연월마다) → 재개발·도로(토지이음에서 봐요).
 // 재개발·도로 계획은 이 앱이 받아 오지 않는다(토지이음 링크는 땅 쓰임·계획 묶음). 그날 값(Snapshot)만 받는다(props·콜백만).
 // 제목 아래 '이렇게 봤어요'(AC-7920.2): method.ts HOW.future를 부르는 쪽이 준 howCtx로 채움, 펼침도 props(howOpen·onHow)
+import { ds } from '@/components/ui/classes'
 import type { ReactNode } from 'react'
 import { SourceLine } from '@/components/location/common/SourceLine'
 import { WhyLine } from '@/components/location/common/WhyLine'
@@ -37,7 +38,7 @@ export function FutureSection({ snapshot: s, howCtx, howOpen, onHow, onRetry, on
 // 시안 .tline 줄: 왼쪽 때(120px) · 오른쪽 글
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <li className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-line py-2.5 text-body">
+    <li className={`${ds.listLine.row.replace('flex items-center justify-between gap-3 ', '')} grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-1 text-body`}>
       <span className="font-semibold tabular-nums text-ink">{label}</span>
       <div className="min-w-0 text-ink">{children}</div>
     </li>

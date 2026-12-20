@@ -10,7 +10,7 @@ import { ErrorList, errorOf, type TabProps } from './fields'
 const MAX_ROWS = 100
 const MAX_CHARS = 40
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top first:pl-0 last:pr-0 text-ink'
 
 export function WordsTab({ draft, errors, onChange }: TabProps) {

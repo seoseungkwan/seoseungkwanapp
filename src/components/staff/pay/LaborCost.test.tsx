@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import type { PayMonth } from '@/types/staff'
 import { payDb, renderPay } from './payTestKit'
 
@@ -13,6 +14,28 @@ const cells = (tr: Element) => [...tr.querySelectorAll('th, td')].map((c) => c.t
 const svgTexts = (svg: Element) => [...svg.querySelectorAll('text')].map((t) => t.textContent)
 const svgTitles = (svg: Element) => [...svg.querySelectorAll('title')].map((t) => t.textContent)
 const ready = () => screen.findByRole('table', { name: '사람별 지급 합계 표' })
+
+it('AC-17209.1 인건비는 지급 합계를 강조한 MetricCard 세 칸 격자다', async () => {
+  renderPay({ part: 'cost' })
+  await ready()
+  await waitFor(() => expect(tile('매출 대비 인건비').textContent).toContain('17.5%'))
+  const grid = tile('지급 합계').closest('.grid')!
+  expect(grid).not.toBeNull()
+  const cards = [...grid.querySelectorAll('[data-track][data-rise]')]
+  expect(cards.map((card) => card.querySelector('[data-number]')?.textContent)).toEqual(['18,615,000원', '2,150,000원', '17.5%'])
+  expect(cards.map((card) => card.hasAttribute('data-featured'))).toEqual([true, false, false])
+  for (const card of cards) expect([...card.classList]).toEqual(expect.arrayContaining(ds.metric.card.split(' ')))
+})
+
+it('AC-17209.1 사람별 지급 표는 머리를 칠하고 병원 부담분 입력과 저장 단추를 유지한다', async () => {
+  renderPay({ part: 'cost' })
+  const heads = within(await ready()).getAllByRole('columnheader')
+  expect(heads.map((th) => th.textContent)).toEqual(['이름', '직종 · 근무 형태', '11월 지급 합계 (원)', '그중 인센티브', '10월보다'])
+  expect(screen.getByRole('textbox', { name: '병원 부담분 (11월)' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '저장' })).toBeTruthy()
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  for (const th of heads) expect([...th.classList]).toEqual(expect.arrayContaining(header))
+})
 
 describe('AC-7615.9: 인건비', () => {
   it('AC-7615.9: 숫자 칸 셋(지급 합계·병원 부담분·매출 대비 인건비)이 보인다', async () => {

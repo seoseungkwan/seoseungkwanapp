@@ -24,14 +24,13 @@ export const look = {
   // 단추(시안 .btn 36px · .btn.sm 32px · .btn.danger 빨간 글자)
   button: pc(ds.button.secondary),
   primary: pc(ds.button.primary),
-  buttonSmall: pc(ds.button.secondarySmall),
+  buttonSmall: pc(ds.button.compact),
   danger: pc(ds.button.danger),
   dangerSmall: swap(pc(ds.button.secondarySmall), 'text-ink', 'text-negative'),
   // 옛 판 보기·접기(시안 .tbtn: 28px·좌우 4px·왼쪽 -4px·13px 500 accent, 올림 밑줄)
   toggle: `-ml-1 inline-flex h-7 items-center gap-1 px-1 text-small font-medium text-accent underline-offset-3 hover:underline ${press} ${ds.focusRing}`,
-  // 분류 칩(시안 .fc 36px·좌우 12px·사이 6px): 눌리면 accent 테두리·바탕 + 안쪽 1px 고리
-  choice: `inline-flex h-9 items-center gap-1.5 border px-3 text-body ${press} ${ds.focusRing} border-line-strong bg-surface font-medium text-ink-2 hover:bg-canvas`,
-  choiceOn: `inline-flex h-9 items-center gap-1.5 border px-3 text-body ${press} ${ds.focusRing} border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-accent ring-inset`,
+  choice: pc(ds.tabs.pill.item),
+  choiceOn: pc(ds.tabs.pill.item.replace('text-ink-2', ds.tabs.pill.on)),
   // 올리기 창 분류 단추(시안 .ob): 크기는 칩과 같고 글자는 ink 400, 잠기면 40% 흐림
   option: `inline-flex h-9 items-center border px-3 text-body ${press} ${ds.focusRing} border-line-strong bg-surface font-normal text-ink not-disabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40`,
   optionOn: `inline-flex h-9 items-center border px-3 text-body ${press} ${ds.focusRing} border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-accent ring-inset`,
@@ -48,7 +47,9 @@ export const look = {
   table: ds.table.table,
   th: ds.table.th,
   thNum: swap(ds.table.th, 'text-left', 'text-right'),
-  row: ds.table.row,
+  // 표의 열 너비를 유지하면서 목록 줄의 선과 여백, 올림을 쓴다.
+  row: ds.listLine.row.replace('flex items-center justify-between gap-3 ', ''),
+  fileName: ds.listLine.name,
   td: ds.table.td,
   tdSub: ds.table.tdSub,
   tdNum: ds.table.tdNum,

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import type { TaxSheet } from '@/lib/staff/taxExcel'
 import { payDb, renderPay } from './payTestKit'
 
@@ -28,6 +29,22 @@ afterEach(cleanup)
 
 const menu = () => screen.getByRole('group', { name: '급여 안 메뉴' })
 const pressed = () => within(menu()).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+
+it('AC-17209.1 급여 안 메뉴는 작은 탭 다섯 개와 달 이동 단추를 유지한다', async () => {
+  renderPay()
+  await screen.findByRole('table', { name: '이달 급여 표' })
+  const tabs = within(menu()).getAllByRole('button')
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['이달 급여', '인센티브', '세무사 파일', '인건비', '명세서'])
+  for (const name of ['◀ 10월', '12월 ▶']) expect(screen.getByRole('button', { name })).toBeTruthy()
+  const pill = ds.tabs.pill
+  expect([...menu().classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const tab of tabs) {
+    const active = tab.textContent === '이달 급여'
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+  }
+})
 
 describe('AC-7615.1: 급여 작은 메뉴와 함께 쓰는 달 고르기', () => {
   it('AC-7615.1: 작은 메뉴 다섯이 차례대로 있고 처음은 이달 급여, 달 고르기는 이번 달(◀ 10월 · 2026년 11월 · 12월 ▶)이다', async () => {

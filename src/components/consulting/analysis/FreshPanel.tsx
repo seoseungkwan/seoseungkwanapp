@@ -6,8 +6,8 @@ import { changeOf, METRICS, oneText } from '@/lib/consulting/metrics'
 import { rangeText, type CohortSum, type Sum } from '@/lib/consulting/period'
 import type { ClinicInput } from '@/types/consulting'
 import { spanFor } from '../BoardCards'
-import { Kpi, KpiRow, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { Kpi, MetricRow, Panel, SubTitle } from '../parts/cards'
+import { ScreenTable } from '../parts/DataTable'
 import { Loading, Retry } from '../parts/LoadState'
 import { useConsulting } from '../provider'
 import { useClinicBoard } from '../useClinicBoard'
@@ -30,7 +30,7 @@ export function FreshPanel({ input, now, prev, label }: { input: ClinicInput; no
   const months = useMemo(() => freshMonths(input), [input])
   return (
     <Panel title="신환의 값" desc={`${label}에 처음 온 분이 다시 왔는지, 얼마나 진료받았는지 봐요`}>
-      <KpiRow cols={3}>
+      <MetricRow cols={3}>
         {WAYS.map(({ days, id }) => {
           const [one, before] = [now.cohort[days], prev?.cohort[days] ?? null]
           const value = rateOf(one)
@@ -49,11 +49,11 @@ export function FreshPanel({ input, now, prev, label }: { input: ClinicInput; no
             />
           )
         })}
-      </KpiRow>
+      </MetricRow>
       {months.length > 0 ? (
         <div className="mt-5">
           <SubTitle>달마다 신환과 재방문율</SubTitle>
-          <DataTable
+          <ScreenTable
             caption="달마다 신환과 재방문율"
             head={['달', { name: '신환', num: true }, ...WAYS.map(({ days }) => ({ name: `${days}일 안`, num: true }))]}
             rows={[...months].reverse().map((m) => ({
@@ -106,7 +106,7 @@ function Worth({ input }: { input: ClinicInput }) {
       </p>
       {months.length > 0 ? (
         <div className="mt-3">
-          <DataTable
+          <ScreenTable
             caption="처음 온 달마다 그 달 안에 낸 신환 1명당 진료비"
             head={['처음 온 달', { name: '신환', num: true }, { name: '그 달 안에 낸 1명당 진료비', num: true }]}
             rows={[...months].reverse().map((m) => ({ key: m.month, cells: [monthName(m.month), `${m.n}명`, fullWon(m.average)] }))}

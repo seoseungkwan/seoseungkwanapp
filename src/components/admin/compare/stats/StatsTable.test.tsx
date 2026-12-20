@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { itemById } from '@/components/stats/board/registry'
+import { ds } from '@/components/ui/classes'
 import type { ItemId } from '@/types/statsBoard'
 import { SPECS as OPS } from './cells/ops'
 import { SPECS as REVENUE } from './cells/revenue'
@@ -121,17 +122,19 @@ describe('AC-12513.2 표 너비: 의원 칸은 139px 넘게, 표 칸만 옆으�
     expect(cellsOf('급여·비급여·기타')).toHaveLength(count + 1) // 가운데값 + 의원
   })
 
+  // ui-mockb: 고정 열과 스크롤 범위는 그대로 두고 머리 칸만 공용 표 바탕을 쓴다.
   it('AC-12513.2: 본문 표 칸만 옆으로 밀리고(안 보이는 글도 그 칸 안에 갇힘) 이름 · 가운데값 칸은 왼쪽에 붙는다', () => {
     const { container } = draw()
     const wrap = bodyTable().parentElement!
     expect(tokens(wrap)).toEqual(expect.arrayContaining(['overflow-x-auto', 'relative']))
-    for (const [label, mid] of [
-      [rowNamed('급여·비급여·기타').querySelector('th')!, cellsOf('급여·비급여·기타')[0]!],
-      [headCells(container)[0]!, headCells(container)[1]!],
-    ] as const) {
-      expect(tokens(label)).toEqual(expect.arrayContaining(['sticky', 'left-0', 'bg-surface']))
-      expect(tokens(mid)).toEqual(expect.arrayContaining(['sticky', 'left-61', 'bg-canvas']))
-    }
+    expect([...container.querySelectorAll('.overflow-x-auto, .overflow-x-scroll')]).toEqual([wrap])
+    expect(tokens(headTable(container).parentElement!)).toContain('overflow-x-hidden')
+    const [label, mid] = headCells(container)
+    expect(tokens(label)).toEqual(expect.arrayContaining(['sticky', 'left-0', ...ds.table.th.split(' ')]))
+    expect(tokens(mid)).toEqual(expect.arrayContaining(['sticky', 'left-61', ...ds.table.th.replace('text-left', 'text-right').split(' ')]))
+    const row = '급여·비급여·기타'
+    expect(tokens(rowNamed(row).querySelector('th')!)).toEqual(expect.arrayContaining(['sticky', 'left-0', 'bg-surface']))
+    expect(tokens(cellsOf(row)[0]!)).toEqual(expect.arrayContaining(['sticky', 'left-61', 'bg-canvas']))
   })
 })
 

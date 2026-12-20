@@ -40,9 +40,9 @@ export const look = {
   // 작은 단추(시안 .mini: 28px·좌우 8px·12px 500) — [복사]·[보기]/[가리기]
   mini: `inline-flex h-7 items-center gap-1 border px-2 text-caption font-medium ${press} ${ds.focusRing} border-line-strong bg-surface text-ink-2 hover:bg-canvas`,
   miniDone: `inline-flex h-7 items-center gap-1 border px-2 text-caption font-medium ${press} ${ds.focusRing} border-positive/40 bg-positive-soft text-positive`,
-  // 고르는 단추(시안 .fc 분류 칩 · .ob 판 분류): 36px·좌우 12px, 눌리면 accent 테두리·바탕 + 안쪽 1px 고리
-  choice: `inline-flex h-9 items-center gap-1.5 border px-3 text-body ${press} ${ds.focusRing} border-line-strong bg-surface font-medium text-ink-2 hover:bg-canvas`,
-  choiceOn: `inline-flex h-9 items-center gap-1.5 border px-3 text-body ${press} ${ds.focusRing} border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-accent ring-inset`,
+  importRow: ds.listLine.row.replace('flex items-center justify-between gap-3 ', ''),
+  choice: pc(ds.tabs.pill.item),
+  choiceOn: pc(ds.tabs.pill.item.replace('text-ink-2', ds.tabs.pill.on)),
   // 판 분류 단추(시안 .ob): 크기는 칩과 같고 글자는 ink 400, 눌리면 칩과 같다
   option: `inline-flex h-9 items-center border px-3 text-body ${press} ${ds.focusRing} border-line-strong bg-surface font-normal text-ink hover:bg-canvas`,
   optionOn: `inline-flex h-9 items-center border px-3 text-body ${press} ${ds.focusRing} border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-accent ring-inset`,
@@ -61,7 +61,7 @@ export const look = {
   // 칩(시안 .chip)
   chipNeutral: ds.chip.neutral,
   chipSoon: ds.chip.warning,
-  chipToday: swap(swap(ds.chip.warning, 'border-transparent', 'border-warning/40'), 'font-medium', 'font-semibold'),
+  chipToday: `${swap(ds.chip.warning, 'font-medium', 'font-semibold')} border border-warning/40`,
   chipEnded: swap(swap(ds.chip.neutral, 'text-ink-2', 'text-muted'), 'font-medium', 'font-normal'),
   // 떠 있는 층(확인 창)
   layer: ds.layer,

@@ -194,11 +194,9 @@ function fieldBox(panel: HTMLElement, label: string): HTMLElement | null {
   return hit?.parentElement ?? null
 }
 
-// 화면 안 탭(관리자 화면과 같은 모양): 40px·body(휴대폰 44px), 탭 줄 아래 1px line. 지금 탭은 accent 600 + 아래 2px accent 밑줄
-const tabBase =
-  'relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
-const tabIdle = `${tabBase} font-medium text-ink-2 hover:text-ink`
-const tabCurrent = `${tabBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+// 관리자 화면과 같은 작은 탭. 묶음 수는 보조 꼬리표로 구분한다.
+const tabIdle = ds.tabs.pill.item
+const tabCurrent = tabIdle.replace('text-ink-2', ds.tabs.pill.on)
 
 /** 잠금 칸(AC-018.18·AC-6607.1): 파란 안내이고 오류 번호가 없다. 시작에 실패하면 저장 실패와 같은 오류 칸이 아래에 뜬다 */
 function StartChoice({ busy, failed, onStart }: { busy: boolean; failed: boolean; onStart(): void }) {
@@ -607,7 +605,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
               {' · 관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.'}
             </div>
           )}
-          <div role="tablist" aria-label="병원 문구 묶음" onKeyDown={onTabKeyDown} className="flex flex-wrap border-b border-line">
+          <div role="tablist" aria-label="병원 문구 묶음" onKeyDown={onTabKeyDown} className={ds.tabs.pill.row}>
             {TABS.map((t) => {
               const on = t.key === tab
               return (
@@ -638,7 +636,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
                   {t.key === 'book' && book.kind === 'ready' && (
                     <>
                       {' '}
-                      <span aria-hidden="true" className={ds.chip.neutral}>
+                      <span aria-hidden="true" className={`${ds.tabs.pill.count.replace('text-muted', 'text-ink-2')} rounded-tag bg-tag px-1.5 tabular-nums`}>
                         {book.book.groups.length}
                       </span>
                       <span className="sr-only">처방 묶음 {book.book.groups.length}개</span>

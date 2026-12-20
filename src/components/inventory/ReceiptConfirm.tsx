@@ -220,7 +220,7 @@ const CELL_INPUT =
   'h-9 w-full min-w-0 rounded-control border border-line-strong bg-surface px-2 text-body text-ink placeholder:text-muted hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden aria-invalid:border-negative'
 const CELL_NUMBER = `${CELL_INPUT} min-w-16 text-right tabular-nums`
 const CELL_SELECT = `${CELL_INPUT} block cursor-pointer`
-const TH_BASE = 'h-10 whitespace-nowrap border-b border-line px-3 font-medium text-muted first:pl-5 last:pr-5'
+const TH_BASE = ds.table.th.replace(' text-left', '')
 const TH = `${TH_BASE} text-left`
 const TH_NUM = `${TH_BASE} text-right`
 const TD = 'whitespace-nowrap border-b border-line px-3 py-1.5 align-top text-ink first:pl-5 last:pr-5'
