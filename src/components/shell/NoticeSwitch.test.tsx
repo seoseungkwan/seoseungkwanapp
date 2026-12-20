@@ -5,6 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DemoContext } from '@/components/demo/useDemo'
+import { ds } from '@/components/ui/classes'
 import { announceLive } from '@/lib/announce/live'
 import { unreadCount } from '@/lib/storage/notices'
 import { ANNOUNCE_TAB, MENU, NOTICE_MEMBERS, type MenuPath } from './menu'
@@ -22,16 +23,16 @@ vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', un
 const count = vi.mocked(unreadCount)
 const NOTICES = MENU.find((m) => m.path === '/notices')!
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
-// 설정 안 메뉴(SettingsPage)의 칸 모양 — 같은 줄 · 칸 클래스를 쓴다(design.md 4절)
+// 칸 모양은 설정 안 메뉴(SettingsPage)와 같은 시안 B 작은 탭(알약, ds.tabs.pill — ui-mockb AC-17208.1 '탭 안 나눔은 시안 작은 탭').
+// 설정 안 메뉴 소스가 그 칸을 쓰는지도 본다(같은 줄 · 칸 클래스, design.md 4절)
 const settingsSrc = read('src/components/settings/SettingsPage.tsx')
-const SETTINGS_BASE = /const subBase =\s*'([^']+)'/.exec(settingsSrc)![1]!
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 const classesOf = (el: Element) => tokens(el.getAttribute('class') ?? '')
-// 칸 안 숫자는 BADGE_CLASS의 ml-1.5로 이름과 띄운다(탭과 같다) — 설정 칸의 gap-1.5(꼬리표 '새' 자리)는 숫자와 겹쳐 쓰지 않는다.
-// 설정 칸의 폰 전용 높이(max-md:h-11)는 새 화면에 폰 전용 모양을 만들지 않는 규칙(2026-11-21)이라 뺀다 — 모든 폭에서 PC 모양 그대로
-const BASE = tokens(SETTINGS_BASE).filter((c) => c !== 'gap-1.5' && c !== 'max-md:h-11')
-const IDLE = [...BASE, 'font-medium', 'text-ink-2', 'hover:text-ink']
-const CURRENT = [...BASE, 'font-semibold', 'text-accent', 'after:absolute', 'after:inset-x-3', 'after:-bottom-px', 'after:h-0.5', 'after:bg-accent']
+// 칸 안 숫자는 BADGE_CLASS의 ml-1.5로 이름과 띄운다(탭과 같다) — 알약 칸의 gap-1.75(꼬리표 · 작은 수 자리)는 숫자와 겹쳐 쓰지 않는다.
+// 알약 칸의 폰 전용 높이(max-md:h-11)는 새 화면에 폰 전용 모양을 만들지 않는 규칙(2026-11-21)이라 뺀다 — 모든 폭에서 PC 모양 그대로
+const BASE = tokens(`${ds.tabs.pill.item} whitespace-nowrap no-underline`).filter((c) => c !== 'gap-1.75' && c !== 'max-md:h-11')
+const IDLE = BASE
+const CURRENT = [...BASE.filter((c) => c !== 'text-ink-2'), ...tokens(ds.tabs.pill.on)]
 
 const sw = () => screen.queryByRole('navigation', { name: '공지 안 메뉴' })
 const cells = () => within(sw()!).getAllByRole('link')
@@ -58,6 +59,11 @@ afterEach(() => {
 })
 
 describe('공지 안 메뉴 (AC-16902.4)', () => {
+  it('AC-17208.1: 설정 안 메뉴도 같은 알약 칸(ds.tabs.pill)을 쓴다 — 두 안 메뉴가 같은 모양이다', () => {
+    expect(settingsSrc).toContain('const subIdle = `${ds.tabs.pill.item} whitespace-nowrap no-underline`')
+    expect(settingsSrc).toContain('className={ds.tabs.pill.row}')
+  })
+
   it('AC-16902.4: 둘 다 숨김이 아니면 nav "공지 안 메뉴" 안에 [고시·공지 → /notices] · [공지사항 → /announce] 두 칸이 이 차례로 있다(공지 자리 NOTICE_MEMBERS 차례)', () => {
     mount()
     const nav = sw()!
@@ -67,8 +73,8 @@ describe('공지 안 메뉴 (AC-16902.4)', () => {
       ['공지사항', '/announce'],
     ])
     expect(NOTICE_MEMBERS.map((m) => m.href)).toEqual(['/notices', '/announce'])
-    // 줄 모양: 설정 안 메뉴와 같은 밑줄 줄 + 위 16px(제목 줄 아래), 인쇄에 나오지 않는다(AC-16902.5)
-    expect(classesOf(nav)).toEqual(expect.arrayContaining(['flex', 'border-b', 'border-line', 'mt-4', 'print:hidden']))
+    // 줄 모양: 설정 안 메뉴와 같은 알약 줄(ds.tabs.pill.row, ui-mockb AC-17208.1) + 위 16px(제목 줄 아래), 인쇄에 나오지 않는다(AC-16902.5)
+    expect(classesOf(nav)).toEqual(expect.arrayContaining([...tokens(ds.tabs.pill.row), 'mt-4', 'print:hidden']))
     // 링크만 있고 단추 · 고르기 칸은 없다(페이지 이동 링크라 tablist가 아니다)
     expect(nav.querySelectorAll('button, [role="tab"], [role="tablist"]')).toHaveLength(0)
     // 폰 전용 모양(화면 폭 앞말)이 없다

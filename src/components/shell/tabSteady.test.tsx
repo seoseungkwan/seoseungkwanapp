@@ -105,7 +105,8 @@ describe('tab-steady REQ-17001 · ui-mockb AC-17202.1 앱 틀 위쪽은 늘 같�
     ['src/components/gsheet/SunapTab.tsx', "<div data-wide-page={sheet ? '' : undefined} className={sheet ? SHEET_ROOT : WEB_ROOT}>"],
     ['src/components/erp/ErpScreen.tsx', '<div data-wide-page="" className="grid grid-cols-[minmax(0,1fr)] gap-4">'],
     ['src/components/schedule/ScheduleScreen.tsx', '<div data-wide-page="" className="grid gap-3">'],
-    ['src/components/consulting/ConsultingFrame.tsx', '<div data-wide-page="" data-st-canvas="" className="flex flex-wrap items-start gap-6 print:block">'],
+    // 컨설팅은 ui-mockb AC-17209.1(TASK-9)에서 왼쪽 메뉴가 머리말 아래 작은 탭 줄이 되어 뿌리는 옆 나눔(flex) 없이 한 칸이다 — 넓힘 · 회색 바탕 표시 자리는 같다
+    ['src/components/consulting/ConsultingFrame.tsx', '<div data-wide-page="" data-st-canvas="" className="min-w-0">'],
   ]
   it.each(WIDE_SCREENS)('AC-17001.4: %s는 지금처럼 뿌리에 data-wide-page를 단다', (file, root) => {
     // 예약 뿌리에 병원 기본 색 표시(data-cal-root, ui-glow AC-17110.5)가 더해져도 넓힘 표시 자리는 같다 — 그 표시만 빼고 견준다

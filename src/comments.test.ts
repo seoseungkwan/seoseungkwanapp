@@ -62,7 +62,8 @@ describe('AC-113.2: 옛 주석이 지금 동작과 맞다', () => {
     const used = new Set(tsxFiles().flatMap((rel) => [...read(rel).matchAll(/<LogoMark size=\{(\d+)\}/g)].map((m) => m[1])))
     expect(used.size).toBeGreaterThan(0)
     expect([...listed].sort()).toEqual([...used].sort())
-    for (const place of ['랜딩 메뉴(24)', '바닥글(18)', '미리보기(18)', '앱 틀(24)', '인증 틀(28)']) expect(list, place).toContain(place)
+    // ui-mockb(시안 B 머리 띠 · 로그인, AC-17202.1 · AC-17203.1): 앱 틀 로고는 31, 로그인 머리 31 · 들어가는 빛 가운데 62
+    for (const place of ['랜딩 메뉴(24)', '바닥글(18)', '미리보기(18)', '앱 틀(31)', '인증 틀(28)', '로그인 머리(31)', '로그인 들어가는 빛(62)']) expect(list, place).toContain(place)
     expect(list).toContain('로그인 좁은 화면은 같은 28을 클래스로 24로 줄인다')
     expect(list).not.toContain('옛')
     // 로그인 좁은 화면(1024px 미만)은 인증 틀의 28을 클래스로 24(size-6)로 줄인다

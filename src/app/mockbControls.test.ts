@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 // 체험 자료는 서버 '오늘'에 맞춰 지어지므로 두 판을 같은 날 찍었다(12-21).
 // 목록은 지어낸 체험 자료에서 모았고, 사람 이름(○ 가림) · 메일 모양 줄은 빼고 숫자는 #로 바꿔 두었다(날짜 · 건수 차이를 없앰).
 // 글은 화면에 보이는 글(innerText)이라 aria-hidden 장식(단계 숫자 · 구분점)도 섞인다.
+// 같은 글의 단추가 여럿이면 목록에 그 수만큼 있다 — 같은 이름 단추 둘 가운데 하나가 빠져도 잡는다(예: 통계 [이 기간 불러오기] 둘, AC-17205.1).
 type Controls = { base: string; note: string; screens: Record<string, string[]> }
 
 const read = (name: string): Controls =>
@@ -25,6 +26,26 @@ const RENAMED: Record<string, string> = {
   'button 이 달 합계 예약 # · 취소 # (#.#%) · 변경 # (#.#%) · 안 옴 # (#.#%)': 'button 이 달 합계 예약 # 취소 # (#.#%) 변경 # (#.#%) 안 옴 # (#.#%) 시행자·종류',
 }
 
+const countOf = (rows: readonly string[]) => {
+  const counts = new Map<string, number>()
+  for (const row of rows) counts.set(row, (counts.get(row) ?? 0) + 1)
+  return counts
+}
+
+/** 화면마다 바꾸기 전 글이 바꾼 뒤에 모자라는 것('화면: 글 (전 n → 뒤 m)'). 바뀐 글은 옛 글 수 + 새 글 수로 센다 */
+function missingRows(before: Record<string, readonly string[]>, after: Record<string, readonly string[]>): string[] {
+  const missing: string[] = []
+  for (const [name, rows] of Object.entries(before)) {
+    const now = countOf(after[name] ?? [])
+    for (const [row, need] of countOf(rows)) {
+      const renamed = RENAMED[row]
+      const have = (now.get(row) ?? 0) + (renamed === undefined ? 0 : (now.get(renamed) ?? 0))
+      if (have < need) missing.push(`${name}: ${row} (전 ${need} → 뒤 ${have})`)
+    }
+  }
+  return missing
+}
+
 describe('AC-17210.1: 바꾼 뒤 단추 · 링크 · 입력 칸 목록은 바꾸기 전 목록을 모두 품는다', () => {
   const before = read('controls-before.json')
   const after = read('controls-after.json')
@@ -34,16 +55,21 @@ describe('AC-17210.1: 바꾼 뒤 단추 · 링크 · 입력 칸 목록은 바꾸
     expect(Object.keys(before.screens).filter((name) => !(name in after.screens))).toEqual([])
   })
 
-  it('AC-17210.1: 화면마다 바꾸기 전의 단추 · 링크 · 입력 칸 글이 바꾼 뒤에도 있다(§7 바뀐 글만 예외)', () => {
-    const missing: string[] = []
-    for (const [name, rows] of Object.entries(before.screens)) {
-      const now = new Set(after.screens[name] ?? [])
-      for (const row of rows) {
-        // 바뀐 글은 그 화면에 옛 글이나 새 글 가운데 하나가 있으면 된다(지금 단계는 숫자 그대로라 옛 글 그대로)
-        if (!now.has(row) && !(row in RENAMED && now.has(RENAMED[row]))) missing.push(`${name}: ${row}`)
-      }
+  it('AC-17210.1: 화면마다 바꾸기 전의 단추 · 링크 · 입력 칸 글이 바꾼 뒤에도 그 수만큼 있다(§7 바뀐 글만 예외)', () => {
+    // 바뀐 글은 그 화면에 옛 글과 새 글을 합쳐 그 수만큼 있으면 된다(지금 단계는 숫자 그대로라 옛 글 그대로)
+    expect(missingRows(before.screens, after.screens)).toEqual([])
+  })
+
+  it('AC-17210.1: 같은 글 단추 둘 가운데 하나만 빠져도 견주기가 잡는다', () => {
+    const was = { stats: ['button 이 기간 불러오기', 'button 이 기간 불러오기', 'button 더 불러오기'] }
+    expect(missingRows(was, { stats: ['button 이 기간 불러오기', 'button 더 불러오기'] })).toEqual(['stats: button 이 기간 불러오기 (전 2 → 뒤 1)'])
+    expect(missingRows(was, { stats: ['button 더 불러오기', 'button 이 기간 불러오기', 'button 이 기간 불러오기', 'button 새 단추'] })).toEqual([])
+  })
+
+  it('AC-17210.1: 목록은 같은 글을 그 수만큼 남긴다 — 통계 요약의 [이 기간 불러오기]는 머리말 · 거르기 카드 둘이다', () => {
+    for (const list of [before, after]) {
+      expect((list.screens.stats ?? []).filter((row) => row === 'button 이 기간 불러오기')).toHaveLength(2)
     }
-    expect(missing).toEqual([])
   })
 
   it('AC-17210.1: 목록에는 사람 이름 가림(○) · 메일 모양 줄이 없고 숫자는 #로 바뀌어 있다', () => {
