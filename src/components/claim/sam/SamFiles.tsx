@@ -79,7 +79,7 @@ function Checked({ sam, result }: { sam: Sam; result: SamResult }) {
   const group = groups.find((item) => item.id === picked) ?? groups[0]
   const pick = (id: string) => {
     setPicked(id)
-    // 왼쪽 목록을 한참 내려 누르면 오른쪽 머리가 화면 위로 사라져 있다: 그때만 끌어올린다
+    // 왼쪽 목록을 한참 내려 누르면 오른쪽 머리가 화면 위로 사라져 있다: 그때만 끌어올린다(붙은 앱 머리 묶음 117px(shell/headerSize) + 16px = 133px 아래에 선다)
     if ((right.current?.getBoundingClientRect().top ?? 0) < 0) right.current?.scrollIntoView({ block: 'start' })
   }
 
@@ -122,7 +122,7 @@ function Checked({ sam, result }: { sam: Sam; result: SamResult }) {
           <div className="min-w-0 lg:col-span-4">
             <SamGroups groups={groups} picked={group.id} done={sam.done} onPick={pick} />
           </div>
-          <div ref={right} className="min-w-0 scroll-mt-24 lg:col-span-8">
+          <div ref={right} className="min-w-0 scroll-mt-33.25 lg:col-span-8">
             {/* 묶음이 바뀌면 펼친 줄 · 더 보기를 처음으로 */}
             <SamClaims key={group.id} group={group} claims={result.claims} done={sam.done} onDone={sam.toggleDone} />
           </div>

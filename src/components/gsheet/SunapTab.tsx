@@ -55,8 +55,8 @@ const OLD = 'E-GSHEET-EXT'
 // 두 칸 고르기 = 시안 B 작은 탭(ui-mockb AC-17208.1, ds.tabs.pill): 34px 알약 · 줄 아래 line-strong 선. 고른 것은 알약 글자색 · 올림 바탕을 빼고 켜짐 색만
 const segButton = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
 const segOn = `${segButton.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
-// 구글 시트 칸: 머리 57px · 탭 줄 45px · 본문 위 24px · 아래 48px을 뺀 높이를 다 쓴다(틀은 가장 작아도 520px — SheetView)
-const SHEET_ROOT = 'flex min-h-[calc(100dvh-174px)] flex-col gap-2.5'
+// 구글 시트 칸: 머리 64px · 탭 줄 53px(앱 머리 묶음 117, shell/headerSize) · 본문 위 24px · 아래 48px을 뺀 높이(189px)를 다 쓴다(틀은 가장 작아도 520px — SheetView)
+const SHEET_ROOT = 'flex min-h-[calc(100dvh-189px)] flex-col gap-2.5'
 const WEB_ROOT = 'flex flex-col gap-3'
 
 /** 통로 상태 → 도우미 부르기 오류 번호(붙지 않음) */

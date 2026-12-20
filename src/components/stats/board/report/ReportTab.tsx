@@ -336,8 +336,9 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
           </div>
         )}
       </div>
+      {/* 체크 목록은 앱 머리 묶음(117px, shell/headerSize) + 통계 작은 탭 줄 54px + 16px = 187px에 붙고, 높이는 창 − 187 − 아래 16px */}
       <div className="rlay mt-4 grid grid-cols-[320px_minmax(0,1fr)] items-start gap-6">
-        <aside aria-label="보고에 넣을 항목" className="clist sticky top-43 flex max-h-[calc(100vh-188px)] flex-col rounded-st bg-surface shadow-st-card">
+        <aside aria-label="보고에 넣을 항목" className="clist sticky top-46.75 flex max-h-[calc(100vh-203px)] flex-col rounded-st bg-surface shadow-st-card">
           <Checklist picked={state.items} onPick={(ids, on) => set((now) => pickItems(now, ids, on))} />
         </aside>
         <Preview

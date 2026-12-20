@@ -23,8 +23,8 @@ const MID_WIDTH = 112
 const HOSPITAL_WIDTH = 139
 
 const TABLE = 'w-full table-fixed border-separate border-spacing-0 text-small'
-// 붙는 자리 155px = 바로가기 자리 102 + 높이 53. 옆으로 미는 코드가 있어 clip이 아니라 hidden이다(clip은 scrollLeft가 먹지 않음)
-const HEAD = 'sticky top-38.75 z-8 mt-2 border-b border-st-line-2 bg-surface'
+// 붙는 자리 170px = 바로가기 자리(앱 머리 묶음 117, shell/headerSize) + 바로가기 높이 53. 옆으로 미는 코드가 있어 clip이 아니라 hidden이다(clip은 scrollLeft가 먹지 않음)
+const HEAD = 'sticky top-42.5 z-8 mt-2 border-b border-st-line-2 bg-surface'
 const HEAD_SCROLL = 'overflow-x-hidden overflow-y-hidden'
 // relative: 칸 안 화면 읽기 글(sr-only = absolute)이 이 칸에 갇혀야 페이지가 옆으로 늘어나지 않는다
 const BODY_SCROLL = 'relative overflow-x-auto'
@@ -56,8 +56,8 @@ const END_TONE: Readonly<Record<TableCell['tone'], string>> = {
 }
 
 const FOCUS_INSIDE = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-// 자판으로 위로 올라갈 때 붙은 이름 줄(155px + 머리)에 가리지 않게
-const UNDER_HEAD = 'scroll-mt-60'
+// 자판으로 위로 올라갈 때 붙은 이름 줄(170px + 머리 칸 85px = 255px)에 가리지 않게
+const UNDER_HEAD = 'scroll-mt-63.75'
 const FOLD = `-mt-0.5 inline-grid size-6 flex-none cursor-pointer place-items-center rounded-control text-st-muted hover:bg-st-line hover:text-st-ink aria-expanded:bg-accent-soft aria-expanded:text-accent-strong ${FOCUS_INSIDE} ${UNDER_HEAD}`
 const NAME = 'inline text-left text-small'
 const NAME_BUTTON = `cursor-pointer rounded-control underline-offset-3 hover:text-accent-strong hover:underline ${ds.focusRing} ${UNDER_HEAD}`
@@ -65,6 +65,11 @@ const SMALL_BUTTON = `h-7 cursor-pointer whitespace-nowrap rounded-control px-2 
 const SUB = 'block text-caption text-st-muted'
 
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
+
+// 머리 칸 = 공용 표 머리(ds.table.th: 높이 · field 바탕 · ink-2 13px 500 · 아래 선) 그대로, 다만 한 줄로 막지 않는다(ui-mockb AC-17209.1).
+// 244px 고정 칸의 안내 글과 139px 의원 이름은 넘치면 붙은 가운데값 칸 밑으로 들어가 가려지므로 제 칸 안에서 줄을 바꾼다(낱말 단위 — 앱 뿌리 keep-all).
+// 가운데값 칸('가운데값')은 그대로 한 줄이다
+const WRAP_TH = `${ds.table.th.replace('whitespace-nowrap ', '')} whitespace-normal`
 
 /** 견주는 줄(가운데값 · 높음/낮음 · 줄 세우기가 있음): 숫자 카드이고 끝 묶음이 아니다 */
 const isCompared = (row: TableRow) => row.spec.shape === 'num' && row.spec.tail !== true
@@ -358,7 +363,7 @@ export function StatsTable({ tab, rows, heads, hospitals, period, sort, open, on
             <Columns count={hospitals.length} />
             <thead>
               <tr>
-                <th scope="col" className={`${ds.table.th} sticky left-0 z-3 align-bottom`}>
+                <th scope="col" className={`${WRAP_TH} sticky left-0 z-3 align-bottom`}>
                   {TEXT.head.hint}
                 </th>
                 <th scope="col" className={`${ds.table.th.replace(' text-left', '')} ${MID_STICK} align-bottom`}>
@@ -367,7 +372,7 @@ export function StatsTable({ tab, rows, heads, hospitals, period, sort, open, on
                 {hospitals.map((hospital) => {
                   const head = headOf.get(hospital.id)
                   return (
-                    <th key={hospital.id} scope="col" title={head?.title ?? undefined} className={`${ds.table.th.replace('text-left', 'text-right')} align-bottom`}>
+                    <th key={hospital.id} scope="col" title={head?.title ?? undefined} className={`${WRAP_TH.replace('text-left', 'text-right')} align-bottom`}>
                       <span className="block font-semibold text-st-ink">
                         <NameLines name={hospital.name} />
                       </span>

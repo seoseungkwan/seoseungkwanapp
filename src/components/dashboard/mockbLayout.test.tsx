@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { loadInventory } from '@/lib/storage/inventory'
 import { listNotices, ruleAlerts, sourceStates, unreadCount } from '@/lib/storage/notices'
@@ -227,6 +228,40 @@ describe('대시보드 차례 (AC-17204.1)', () => {
     hasAll(within(flow).getByRole('button', { name: '표로 보기' }), ds.link)
     // 처방 상위 [묶음 고치기]는 그 카드 제목 줄에 그대로다
     expect(within(screen.getByRole('group', { name: '처방 상위' })).getByRole('link', { name: '묶음 만들기' }).getAttribute('href')).toBe('/stats')
+  })
+
+  it('AC-17204.1: 이 계정에게 통계 탭이 숨겨져 있으면(관리자만 보는 탭) 환자 수 추이 카드에 "통계에서 보기"를 그리지 않는다 — 눌러도 대시보드로 되돌아오기 때문', async () => {
+    onBitPc()
+    render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <BitDashboard
+          today={TODAY}
+          initial={{ kind: 'none' }}
+          notice={(look) => <WarrantyNotice items={[WARRANTY]} today={TODAY} look={look} />}
+          rules={(place) => <RuleAlert place={place} />}
+        />
+      </HiddenTabsProvider>,
+    )
+    await answer({ kind: 'days', days: [...DAYS] })
+    await act(async () => {})
+    await act(async () => {})
+    const head = region('기간별 흐름').firstElementChild as HTMLElement
+    expect(within(head).getByRole('group', { name: '추이 조회 기간' })).toBeTruthy() // 기간 단추는 그대로
+    expect(within(head).queryByRole('link', { name: '통계에서 보기' })).toBeNull()
+  })
+
+  it('AC-17204.1: 다른 탭만 숨겨져 있으면 "통계에서 보기"는 그대로 있다', async () => {
+    onBitPc()
+    render(
+      <HiddenTabsProvider hidden={['/ai-report']}>
+        <BitDashboard today={TODAY} initial={{ kind: 'none' }} />
+      </HiddenTabsProvider>,
+    )
+    await answer({ kind: 'days', days: [...DAYS] })
+    await act(async () => {})
+    await act(async () => {})
+    const head = region('기간별 흐름').firstElementChild as HTMLElement
+    expect(within(head).getByRole('link', { name: '통계에서 보기' }).getAttribute('href')).toBe('/stats')
   })
 
   it('AC-17204.1: 다시 읽기 실패 알림은 머리말과 "오늘 하루" 사이 온 너비 카드(테두리 뜻)이고 [다시 확인] · [연결 확인]이 그대로다', async () => {

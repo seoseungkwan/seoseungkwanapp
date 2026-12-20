@@ -130,7 +130,7 @@ describe('AC-12513.2 표 너비: 의원 칸은 139px 넘게, 표 칸만 옆으�
     expect([...container.querySelectorAll('.overflow-x-auto, .overflow-x-scroll')]).toEqual([wrap])
     expect(tokens(headTable(container).parentElement!)).toContain('overflow-x-hidden')
     const [label, mid] = headCells(container)
-    expect(tokens(label)).toEqual(expect.arrayContaining(['sticky', 'left-0', ...ds.table.th.split(' ')]))
+    expect(tokens(label)).toEqual(expect.arrayContaining(['sticky', 'left-0', ...ds.table.th.replace('whitespace-nowrap ', '').split(' ')]))
     expect(tokens(mid)).toEqual(expect.arrayContaining(['sticky', 'left-61', ...ds.table.th.replace('text-left', 'text-right').split(' ')]))
     const row = '급여·비급여·기타'
     expect(tokens(rowNamed(row).querySelector('th')!)).toEqual(expect.arrayContaining(['sticky', 'left-0', 'bg-surface']))
@@ -139,10 +139,11 @@ describe('AC-12513.2 표 너비: 의원 칸은 139px 넘게, 표 칸만 옆으�
 })
 
 describe('AC-12513.3 의원 이름 줄은 바로가기 아래에 붙고 옆으로 같이 밀린다', () => {
-  it('AC-12513.3: 머리 표 상자가 155px 자리에 붙고, 본문을 옆으로 밀면 머리 표도 같은 만큼 밀린다', () => {
+  it('AC-12513.3·AC-17202.1: 머리 표 상자가 170px(머리 묶음 117 + 바로가기 띠 53) 자리에 붙고, 본문을 옆으로 밀면 머리 표도 같은 만큼 밀린다', () => {
     const { container } = draw()
     const headBox = headTable(container).parentElement!
-    expect(tokens(headBox.parentElement!)).toEqual(expect.arrayContaining(['sticky', 'top-38.75', 'bg-surface']))
+    expect(tokens(headBox.parentElement!)).toEqual(expect.arrayContaining(['sticky', 'top-42.5', 'bg-surface']))
+    expect(tokens(headBox.parentElement!)).not.toContain('top-38.75')
     expect(tokens(headBox)).toContain('overflow-x-hidden')
     const wrap = bodyTable().parentElement!
     wrap.scrollLeft = 230
@@ -170,6 +171,23 @@ describe('AC-12513.3 의원 이름 줄은 바로가기 아래에 붙고 옆으�
     expect(wrap.style.getPropertyValue('--cw')).toBe('1184px')
     unmount()
     expect(disconnect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-17209.1 머리 칸 글은 제 칸 안에서 줄을 바꾼다', () => {
+  // 공용 표 머리(ds.table.th)는 한 줄(whitespace-nowrap)이다. 244px 고정 칸의 안내 글과 139px 의원 이름은 넘치면 붙은 가운데값 칸 밑으로 들어가 가려진다
+  it('AC-17209.1: 안내 글 칸과 의원 이름 칸은 한 줄로 막지 않고(whitespace-normal) 표 머리 모양(높이 · 바탕 · 글자 · 아래 선)은 그대로다', () => {
+    const { container } = draw()
+    const [hint, mid, ...hospitals] = headCells(container)
+    expect(hint!.textContent).toBe(TEXT.head.hint)
+    expect(hospitals).toHaveLength(FOUR.length)
+    for (const th of [hint!, ...hospitals]) {
+      expect(tokens(th), th.textContent ?? '').not.toContain('whitespace-nowrap')
+      expect(tokens(th), th.textContent ?? '').toContain('whitespace-normal')
+      expect(tokens(th)).toEqual(expect.arrayContaining(['h-10', 'border-b', 'border-line', 'bg-field', 'font-medium', 'text-ink-2', 'align-bottom']))
+    }
+    // 가운데값 칸(112px, 글 '가운데값')은 그대로 한 줄
+    expect(tokens(mid!)).toContain('whitespace-nowrap')
   })
 })
 

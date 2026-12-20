@@ -520,6 +520,55 @@ describe('AC-17202.8 화면 바뀜', () => {
   })
 })
 
+describe('AC-17202.7 창 높이 · 층 자리', () => {
+  const dialog = () => screen.getByRole('dialog')
+
+  it('AC-17202.7: 창은 화면 높이를 넘지 않고(100dvh 기준 최대 높이) 넘치면 창 안에서 세로로 밀린다 — 짧은 창 · 크게 키운 화면에서도 첫 · 끝 링크에 닿는다', async () => {
+    const user = userEvent.setup()
+    shell({ isAdmin: true })
+    await user.click(moreButton())
+    hasAll(dialog(), 'max-h-[calc(100dvh-32px)] overflow-y-auto')
+    await user.keyboard('{Escape}')
+    await user.click(within(banner()).getByRole('button', { name: `${EMAIL} 계정 메뉴` }))
+    hasAll(dialog(), 'max-h-[calc(100dvh-32px)] overflow-y-auto')
+  })
+})
+
+describe('AC-17202.8 새 문서로 가는 누름 · 뒤로 가기', () => {
+  const dialog = () => screen.getByRole('dialog')
+
+  it('AC-17202.8: 입지 분석으로 가는 링크(새 문서)는 본문을 내보내지 않는다 — 떠나기를 취소해 경로가 그대로여도 본문이 보이고 눌린다(누른 탭 · 불러오기 줄은 그대로)', async () => {
+    const user = userEvent.setup()
+    shell({ isAdmin: true })
+    await user.click(moreButton())
+    await user.click(within(dialog()).getByRole('link', { name: /입지 분석/ }))
+    expect(stage().hasAttribute('data-depart')).toBe(false)
+    expect(fill().hasAttribute('data-loading')).toBe(true)
+  })
+
+  it('AC-17202.8: 입지 분석 화면에서 다른 탭을 누르는 것(새 문서)도 본문을 내보내지 않는다', async () => {
+    const user = userEvent.setup()
+    pathname.mockReturnValue('/location')
+    shell({ isAdmin: true })
+    expect(link('통계').tagName).toBe('A')
+    await user.click(link('통계'))
+    expect(stage().hasAttribute('data-depart')).toBe(false)
+    expect(fill().hasAttribute('data-loading')).toBe(true)
+  })
+
+  it('AC-17202.8: 누른 뒤 뒤로 · 앞으로 가기(popstate)가 오면 누른 탭과 본문 나감 · 읽는 중 반짝임을 거둔다', async () => {
+    const user = userEvent.setup()
+    shell()
+    await user.click(link('청구'))
+    expect(stage().hasAttribute('data-depart')).toBe(true)
+    expect(fill().hasAttribute('data-loading')).toBe(true)
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')))
+    expect(stage().hasAttribute('data-depart')).toBe(false)
+    expect(fill().hasAttribute('data-loading')).toBe(false)
+    expect(link('청구').hasAttribute('data-pending')).toBe(false)
+  })
+})
+
 describe('AC-17202.9 첫 진입', () => {
   it('AC-17202.9: 로그인에서 막 들어옴 표시(nmedi-enter = 1)가 있으면 앱 틀 뿌리에 data-enter를 한 번 달고 표시를 지운다', () => {
     expect(ENTER_KEY).toBe('nmedi-enter')

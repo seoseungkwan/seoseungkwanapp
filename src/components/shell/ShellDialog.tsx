@@ -9,6 +9,7 @@ import { ds } from '@/components/ui/classes'
 // 안쪽 위 23px · 좌우 · 아래 24px(시안 25px에 가장 가까운 간격 단계). 머리 줄 = 제목(19px 600) + [닫기](그림 단추), 아래 17px.
 // 열 때 올라옴(ui-rise 260ms)은 globals.css의 [role="dialog"][aria-modal="true"]가 움직임을 켠 기기에서만 준다.
 // 닫힘: Esc · 가림막 누르기 · [닫기] → onClose(초점을 연 단추로 돌리는 것은 부르는 쪽). Tab은 창 안에서만 돈다. 첫 초점은 부르는 쪽이 정한다
+// 높이는 화면 높이 − 위아래 16px(100dvh)을 넘지 않고 넘치면 창 안에서 세로로 밀린다 — 짧은 창 · 크게 키운 화면에서도 첫 · 끝 항목에 닿는다.
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -68,7 +69,7 @@ export function ShellDialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={keepTabInside}
-        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none`}
+        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none`}
       >
         <div className="mb-4.25 flex min-h-7.5 items-center justify-between gap-3">
           <h2 id={titleId} className="min-w-0 truncate text-card-title font-semibold text-ink">

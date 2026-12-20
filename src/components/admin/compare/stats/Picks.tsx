@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
+import { UNDER_HEADER } from '@/components/shell/headerSize'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
 import { nearestMonth, type CompareMonths } from '@/lib/admin/compare/months'
@@ -75,8 +76,9 @@ const HOSPITAL_OFF = `${HOSPITAL} text-muted`
 const CHECK = `ml-0.5 size-3.75 cursor-pointer accent-accent ${ds.focusRing}`
 const MINE_CHIP = 'inline-flex h-4.5 shrink-0 items-center whitespace-nowrap rounded-control bg-accent-soft px-1.5 text-caption font-medium text-accent-strong'
 const TEXT_BUTTON = `h-7 cursor-pointer whitespace-nowrap rounded-control px-2 text-small font-medium text-accent-strong transition hover:bg-accent-soft ${ds.focusRing}`
-// 시안 .toc: 머리줄(102px) 아래 붙는 회색 띠. 앱 머리줄이 z 10이라 그 아래 9다
-const TOC = 'sticky top-25.5 z-9 -mx-6 mt-3 flex gap-1 border-b border-st-line bg-st-canvas px-6 py-2'
+// 시안 .toc: 앱 머리 묶음(117px — shell/headerSize UNDER_HEADER) 아래 붙는 회색 띠. 앱 머리 묶음이 z 10이라 그 아래 9다.
+// 높이 53px(위아래 8 + 링크 36 + 아래 선 1) — StatsTable 이름 줄이 그 아래 붙는다. 본문 안쪽 감싸개에 좌우 여백이 없어(ui-mockb AC-17202.1) 옆으로 넓히지 않는다
+const TOC = `sticky ${UNDER_HEADER} z-9 mt-3 flex gap-1 border-b border-st-line bg-st-canvas py-2`
 const TOC_LINK = `inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-body font-semibold no-underline transition ${INNER_RING}`
 const TOC_IDLE = `${TOC_LINK} text-st-ink-2 hover:bg-st-line`
 const TOC_CURRENT = `${TOC_LINK} ${ds.tone.on}`
