@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties } from 'react'
+import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import {
   INJ_BADGE,
   INJ_KPI_LEAD,
@@ -67,14 +67,8 @@ const TONE_TEXT: Record<Tone, string> = { up: 'text-st-up', down: 'text-accent-s
 const TONE_PILL: Record<Tone, string> = { up: 'bg-st-up-soft text-st-up', down: 'bg-accent-soft text-accent-strong', flat: 'bg-st-line text-cat-5' }
 // 2장 신환 행방 쌓은 막대 세 칸(같은 원장님 · 다른 원장님 · 안 옴)
 const FATE_BG = ['bg-cat-1', 'bg-map-other-ring', 'bg-st-line-2'] as const
-const FATE_PART: Record<InjFateRow['parts'][number]['kind'], string> = {
-  same: `${FATE_BG[0]} text-surface`,
-  other: `${FATE_BG[1]} text-surface`,
-  none: `${FATE_BG[2]} text-st-ink-2`,
-}
 // 2장 1회 신환 환자 쌓은 막대: 1회 = 원장님 색(흰 글), 다시 받음 = 원장님 색 28%(종이 흰 바탕 위 — 시안 color-mix 28% white, 진한 글)
 const SOFT = ['bg-st-doc-1/28', 'bg-st-doc-2/28', 'bg-st-doc-3/28', 'bg-st-doc-4/28', 'bg-st-doc-5/28', 'bg-st-doc-6/28', 'bg-st-doc-7/28', 'bg-st-doc-8/28', 'bg-st-doc-9/28', 'bg-st-doc-10/28'] as const
-const onceTone = (kind: InjOnceRow['parts'][number]['kind'], color: number) => (kind === 'once' ? `${pick(DOT, color)} text-surface` : `${pick(SOFT, color)} text-st-ink-2`)
 // 짝 막대 글은 진한 막대가 이만큼 넘을 때만 막대 안 흰 글
 const ON_BAR = 0.35
 
@@ -84,30 +78,40 @@ const size = (px: number, lineHeight?: number | string): CSSProperties => (lineH
 
 // ── 같이 쓰는 조각 ──────────────────────────────────────
 
-// 머리 띠(AC-8403.1·8405.1): 단색 st-ink 바탕 흰 글, 꼬리표 넷, 오른쪽 MONTHLY REPORT 표 + 두 줄
-function Band({ band }: { band: InjBand }) {
+// 모든 장은 같은 밝은 종이와 머리 띠를 쓴다. 막대 안의 흰 글자도 이 종이의 surface다.
+type SheetProps = {
+  sheet: string
+  band: InjBand
+  label?: string
+  children: ReactNode | ((onBar: string) => ReactNode)
+}
+
+function Sheet({ sheet, band, label = band.title, children }: SheetProps) {
   return (
-    <header data-part="band" className="flex items-start justify-between gap-6 bg-st-ink px-6 pt-3 pb-3 text-surface">
-      <div className="min-w-0">
-        <h4 className="font-semibold" style={size(21, 1.25)}>
-          {band.title}
-        </h4>
-        <ul className="list-none mt-1.5 flex flex-wrap gap-1.5">
-          {band.chips.map((chip, k) => (
-            <li key={k} data-part="chip" className="rounded-full bg-surface/15 px-2" style={size(10, '16px')}>
-              {chip}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div data-part="band-right" className="shrink-0 text-right text-surface/80" style={size(10, '15px')}>
-        <span data-part="badge" className="inline-block rounded-st-sm border border-surface/60 px-1.5 font-semibold tracking-wide text-surface" style={size(9, '14px')}>
-          {INJ_BADGE}
-        </span>
-        <p className="mt-1">{band.right[0]}</p>
-        <p>{band.right[1]}</p>
-      </div>
-    </header>
+    <article data-paper="" data-print-inj="" data-sheet={sheet} aria-label={label} className={PAPER} style={PAPER_STYLE}>
+      <header data-part="band" className="flex items-start justify-between gap-6 bg-st-ink px-6 pt-3 pb-3 text-surface">
+        <div className="min-w-0">
+          <h4 className="font-semibold" style={size(21, 1.25)}>
+            {band.title}
+          </h4>
+          <ul className="list-none mt-1.5 flex flex-wrap gap-1.5">
+            {band.chips.map((chip, k) => (
+              <li key={k} data-part="chip" className="rounded-full bg-surface/15 px-2" style={size(10, '16px')}>
+                {chip}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div data-part="band-right" className="shrink-0 text-right text-surface/80" style={size(10, '15px')}>
+          <span data-part="badge" className="inline-block rounded-st-sm border border-surface/60 px-1.5 font-semibold tracking-wide text-surface" style={size(9, '14px')}>
+            {INJ_BADGE}
+          </span>
+          <p className="mt-1">{band.right[0]}</p>
+          <p>{band.right[1]}</p>
+        </div>
+      </header>
+      {typeof children === 'function' ? children('text-surface') : children}
+    </article>
   )
 }
 
@@ -408,8 +412,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
   const colors = view.rooms.map((room) => room.color)
   if (!split(view)) {
     return (
-      <article data-paper="" data-print-inj="" data-sheet="week" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={view.band} />
+      <Sheet sheet="week" band={view.band}>
         <div className={BODY}>
           {kpis}
           {view.rooms.length > 0 && <Guide text={view.guide} />}
@@ -418,29 +421,27 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
           <Charts charts={view.charts} doctors={view.doctors} colors={colors} />
         </div>
         <Foot text={view.foot} no={pageNo(view, 1)} />
-      </article>
+      </Sheet>
     )
   }
   return (
     <>
-      <article data-paper="" data-print-inj="" data-sheet="summary" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={view.band} />
+      <Sheet sheet="summary" band={view.band}>
         <div className={BODY}>
           {kpis}
           <Review review={view.review} />
           <Charts charts={view.charts} doctors={view.doctors} colors={colors} square />
         </div>
         <Foot text={view.foot} no={pageNo(view, 1)} />
-      </article>
+      </Sheet>
       {chunks(view.rooms, ROOMS_PER_SHEET).map((rooms, s) => (
-        <article key={s} data-paper="" data-print-inj="" data-sheet="rooms" aria-label={`${view.band.title} · 원장님 표`} className={PAPER} style={PAPER_STYLE}>
-          <Band band={view.band} />
+        <Sheet key={s} sheet="rooms" label={`${view.band.title} · 원장님 표`} band={view.band}>
           <div className={BODY}>
             {s === 0 && <Guide text={view.guide} />}
             {roomList(rooms)}
           </div>
           <Foot text={view.foot} no={pageNo(view, 2 + s)} />
-        </article>
+        </Sheet>
       ))}
     </>
   )
@@ -505,7 +506,12 @@ function Who({ name, color }: { name: string; color: number }) {
 }
 
 // 신환이 다시 왔나(AC-8405.3): 쌓은 막대 세 칸(8% 이상 칸만 글) · 큰 재방문율 · 명수 줄 · 이름표
-function Fate({ fate }: { fate: InjCompareView['fate'] }) {
+function Fate({ fate, onBar }: { fate: InjCompareView['fate']; onBar: string }) {
+  const partTone: Record<InjFateRow['parts'][number]['kind'], string> = {
+    same: `${FATE_BG[0]} ${onBar}`,
+    other: `${FATE_BG[1]} ${onBar}`,
+    none: `${FATE_BG[2]} text-st-ink-2`,
+  }
   return (
     <section data-part="fate" aria-label={fate.title}>
       <Head title={fate.title} sub={fate.sub} />
@@ -523,7 +529,7 @@ function Fate({ fate }: { fate: InjCompareView['fate'] }) {
                       <span
                         key={part.kind}
                         data-part={part.kind}
-                        className={`flex items-center justify-center overflow-clip font-semibold whitespace-nowrap ${FATE_PART[part.kind]}`}
+                        className={`flex items-center justify-center overflow-clip font-semibold whitespace-nowrap ${partTone[part.kind]}`}
                         style={{ ...size(11), width: percent(part.width) }}
                       >
                         {part.label}
@@ -561,7 +567,8 @@ function Fate({ fate }: { fate: InjCompareView['fate'] }) {
 }
 
 // 1회 신환 환자(AC-1905.1~1905.5): 신환이 다시 왔나와 같은 줄 모양(이름 110px · 쌓은 막대 둘 · 큰 글 96px, 명수 줄), 칸 이름표 없음, 줄 아래 작은 글은 늘
-function Once({ once }: { once: InjCompareView['once'] }) {
+function Once({ once, onBar }: { once: InjCompareView['once']; onBar: string }) {
+  const onceTone = (kind: InjOnceRow['parts'][number]['kind'], color: number) => (kind === 'once' ? `${pick(DOT, color)} ${onBar}` : `${pick(SOFT, color)} text-st-ink-2`)
   return (
     <section data-part="once" aria-label={once.title}>
       <Head title={once.title} sub={once.sub} />
@@ -610,7 +617,7 @@ function Once({ once }: { once: InjCompareView['once'] }) {
 }
 
 // 치료한 날 vs 안 한 날 한 줄(AC-8405.4 · AC-1901.3): 막대 둘(안 한 날 = 같은 색 옅게) · 오른쪽 차이 꼬리표
-function FeeRow({ row }: { row: InjFeeRow }) {
+function FeeRow({ row, onBar }: { row: InjFeeRow; onBar: string }) {
   const tone = toneOf(row.diff.dir)
   return (
     <li data-part="fee-row" className="grid grid-cols-[110px_1fr_120px] items-center gap-4">
@@ -622,7 +629,7 @@ function FeeRow({ row }: { row: InjFeeRow }) {
             <div className="relative h-5.5 overflow-clip rounded-st-sm bg-st-canvas">
               <span data-bar="" aria-hidden="true" className={`absolute inset-y-0 left-0 ${pick(DOT, row.color)}${bar.soft ? ' opacity-35' : ''}`} style={{ width: percent(bar.width) }} />
               <span
-                className={`relative flex h-full items-center px-2 font-semibold whitespace-nowrap tabular-nums ${!bar.soft && bar.width >= ON_BAR ? 'text-surface' : 'text-st-ink'}`}
+                className={`relative flex h-full items-center px-2 font-semibold whitespace-nowrap tabular-nums ${!bar.soft && bar.width >= ON_BAR ? onBar : 'text-st-ink'}`}
                 style={size(11)}
               >
                 {bar.text}
@@ -645,7 +652,7 @@ function FeeRow({ row }: { row: InjFeeRow }) {
   )
 }
 
-function Fee({ fee }: { fee: InjCompareView['fee'] }) {
+function Fee({ fee, onBar }: { fee: InjCompareView['fee']; onBar: string }) {
   return (
     <section data-part="fee" aria-label={fee.title}>
       <Head title={fee.title} sub={fee.sub} />
@@ -655,7 +662,7 @@ function Fee({ fee }: { fee: InjCompareView['fee'] }) {
         <>
           <ul className="list-none mt-2 flex flex-col gap-3">
             {fee.rows.map((row) => (
-              <FeeRow key={row.name} row={row} />
+              <FeeRow key={row.name} row={row} onBar={onBar} />
             ))}
           </ul>
           {fee.note !== null && (
@@ -674,39 +681,26 @@ function Fee({ fee }: { fee: InjCompareView['fee'] }) {
 export function InjComparePaper({ view }: { view: InjPaperView }) {
   const paper = view.compare
   const first = weekSheets(view) + 1
-  const side = paper.side !== null && <Side side={paper.side} />
-  if (!split(view)) {
-    return (
-      <article data-paper="" data-print-inj="" data-sheet="compare" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={paper.band} />
-        <div className={BODY_2}>
-          {side}
-          <Fate fate={paper.fate} />
-          <Once once={paper.once} />
-          <Fee fee={paper.fee} />
-        </div>
-        <Foot text={paper.foot} no={pageNo(view, first)} />
-      </article>
-    )
-  }
+  const sheet = (part: 'compare' | 'compare-a' | 'compare-b') => (
+    <Sheet sheet={part} band={paper.band} label={part === 'compare-b' ? `${paper.band.title} · 이어서` : paper.band.title}>
+      {(onBar) => (
+        <>
+          <div className={BODY_2}>
+            {part !== 'compare-b' && paper.side !== null && <Side side={paper.side} />}
+            {part !== 'compare-b' && <Fate fate={paper.fate} onBar={onBar} />}
+            {part !== 'compare-a' && <Once once={paper.once} onBar={onBar} />}
+            {part !== 'compare-a' && <Fee fee={paper.fee} onBar={onBar} />}
+          </div>
+          <Foot text={paper.foot} no={pageNo(view, part === 'compare-b' ? first + 1 : first)} />
+        </>
+      )}
+    </Sheet>
+  )
+  if (!split(view)) return sheet('compare')
   return (
     <>
-      <article data-paper="" data-print-inj="" data-sheet="compare-a" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={paper.band} />
-        <div className={BODY_2}>
-          {side}
-          <Fate fate={paper.fate} />
-        </div>
-        <Foot text={paper.foot} no={pageNo(view, first)} />
-      </article>
-      <article data-paper="" data-print-inj="" data-sheet="compare-b" aria-label={`${paper.band.title} · 이어서`} className={PAPER} style={PAPER_STYLE}>
-        <Band band={paper.band} />
-        <div className={BODY_2}>
-          <Once once={paper.once} />
-          <Fee fee={paper.fee} />
-        </div>
-        <Foot text={paper.foot} no={pageNo(view, first + 1)} />
-      </article>
+      {sheet('compare-a')}
+      {sheet('compare-b')}
     </>
   )
 }
@@ -912,33 +906,30 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
     // AC-2575.2: 머리 띠 제목만 ' · 신환 따라가기'를 더하고 꼬리표 · 오른쪽 두 줄은 원장님별 치료율 그대로
     const band: InjBand = { ...rate.band, title: `${rate.band.title} · ${cohort.title}` }
     return (
-      <article data-paper="" data-print-inj="" data-sheet="rates" aria-label={band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={band} />
+      <Sheet sheet="rates" band={band}>
         <div className={BODY_PAIR}>
           <RatesSection rate={rate} />
           <CohortSection cohort={cohort} />
         </div>
         <Foot no={`${last} / ${last}`} />
-      </article>
+      </Sheet>
     )
   }
   // AC-2575.3 · AC-2595.2: 원장님 셋 이상 — 원장님별 치료율 장(treat-rate 그대로) 다음 신환 따라가기 한 장
   return (
     <>
-      <article data-paper="" data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={rate.band} />
+      <Sheet sheet="rates" band={rate.band}>
         <div className={BODY}>
           <RatesSection rate={rate} />
         </div>
         <Foot no={`${last - 1} / ${last}`} />
-      </article>
-      <article data-paper="" data-print-inj="" data-sheet="cohort" aria-label={cohort.band.title} className={PAPER} style={PAPER_STYLE}>
-        <Band band={cohort.band} />
+      </Sheet>
+      <Sheet sheet="cohort" band={cohort.band}>
         <div className={BODY_2}>
           <CohortSection cohort={cohort} />
         </div>
         <Foot no={`${last} / ${last}`} />
-      </article>
+      </Sheet>
     </>
   )
 }

@@ -125,7 +125,7 @@ describe('AC-4003.2: 처방 칸 — 제목 · tablist · tab · tabpanel', () =>
   it('AC-4003.2: 고른 탭은 ink 600 + 2px accent 밑줄 막대, 나머지는 ink-2 500. 휴대폰 44px, 탭 줄은 그 안에서만 옆으로 밀린다(그림자 없음)', () => {
     draw()
     const [on, off] = tabs()
-    expect(classesOf(on!)).toEqual(expect.arrayContaining(['font-semibold', 'text-ink', 'after:h-0.5', 'after:bg-accent', 'max-md:h-11']))
+    expect(classesOf(on!)).toEqual(expect.arrayContaining(['font-semibold', 'text-accent-strong', 'after:h-0.5', 'after:bg-accent', 'max-md:h-11']))
     expect(classesOf(off!)).toEqual(expect.arrayContaining(['font-medium', 'text-ink-2', 'max-md:h-11']))
     expect(classesOf(off!)).not.toContain('after:bg-accent')
     const list = screen.getByRole('tablist')

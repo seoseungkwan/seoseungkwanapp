@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ds } from '@/components/ui/classes'
 import type { BoardCtx, BoardItem, BoardTabId, BoardViewId, Delta, GroupPicks, ItemId, Num, OnGroupPick, RxPick } from '@/types/statsBoard'
 import { BoardToc, type TocGroup } from './BoardToc'
 import type { BoardData } from './collect'
@@ -46,8 +47,9 @@ const panelDomId = 'board-tabpanel'
 const STRIP =
   'sticky top-25.5 z-9 -mx-6 mt-4 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 group-has-[[data-view-band]]/app:top-36.75'
 const TAB =
-  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-body font-semibold text-st-ink-2 transition hover:bg-st-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:bg-st-ink aria-selected:text-surface aria-selected:hover:bg-st-ink'
-const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-st-line-2'
+  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+const TAB_IDLE = 'border-transparent font-semibold text-st-ink-2 hover:bg-st-line'
+const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-accent-strong'
 // 보고 탭 앞 세로 줄(시안 .stab.rep::before)
 const REPORT_TAB_EDGE =
   "relative ml-1.5 before:absolute before:top-2.25 before:bottom-2.25 before:-left-1.25 before:w-px before:bg-st-line-2 before:content-['']"
@@ -169,7 +171,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
               aria-selected={view === tab.id}
               aria-controls={panelDomId}
               onClick={() => onView(tab.id)}
-              className={tab.id === REPORT_TAB.id ? `${TAB} ${REPORT_TAB_EDGE}` : TAB}
+              className={`${TAB} ${view === tab.id ? ds.tone.on : TAB_IDLE}${tab.id === REPORT_TAB.id ? ` ${REPORT_TAB_EDGE}` : ''}`}
             >
               {tab.name} <span className={TAB_COUNT}>{tab.count}</span>
             </button>

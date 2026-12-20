@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { ds } from '@/components/ui/classes'
 
 // 통계 탭 줄 (stats-tabs REQ-9101 · REQ-9108, design.md §2, 시안 docs/mockups/stats-tabs/index.html .stabs).
 // 지금 바로가기 띠(StatsToc)와 같은 모양·같은 붙는 자리의 진짜 탭이다. 탭 목록·점은 부르는 쪽(통계 화면)이 정해서 주고,
@@ -22,13 +23,13 @@ const NAV =
 const STRIP = 'relative flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]'
 // 탭: 지금 띠 링크와 같은 알약 14px 600 36px. 이름과 점 사이 6px
 const TAB =
-  'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-body font-semibold transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-3'
-const TAB_IDLE = `${TAB} text-st-ink-2 hover:bg-st-line`
-const TAB_CURRENT = `${TAB} bg-st-ink text-surface`
-// 점(7px): 주황, 고른 탭(진한 바탕) 위에서는 옅은 주황
+  'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11 max-md:px-3'
+const TAB_IDLE = `${TAB} border-transparent font-semibold text-st-ink-2 hover:bg-st-line`
+const TAB_CURRENT = `${TAB} ${ds.tone.on}`
+// 점(7px): 고른 탭의 옅은 파랑 위에서도 선명한 주황
 const DOT = 'size-1.75 shrink-0 rounded-full'
 const DOT_IDLE = `${DOT} bg-warning`
-const DOT_CURRENT = `${DOT} bg-st-ref-2`
+const DOT_CURRENT = `${DOT} bg-st-ref`
 // 오른쪽 끝 풀이(시안 .dot-legend 12px)
 const LEGEND = 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-caption text-st-muted'
 
