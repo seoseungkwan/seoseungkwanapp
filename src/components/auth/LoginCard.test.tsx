@@ -647,6 +647,20 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
       expect(signInWithOAuth).not.toHaveBeenCalled()
     })
 
+    it('AC-17401.1: 덮인 채 남는 가림막은 뒤로 가기 캐시로 돌아오면(pageshow persisted) 그 이벤트 안에서 바로 걷히고 진입 표시도 지운다', async () => {
+      await openPage()
+      fireEvent.click(googleButton())
+      tick(470)
+      expect(document.querySelector(veil)).not.toBeNull()
+      expect(sessionStorage.getItem(key)).toBe('1')
+      // act 밖에서 보낸다: 다음 그리기를 기다리지 않고 이벤트가 끝날 때 이미 걷혀 있어야 한다
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      expect(document.querySelector(veil)).toBeNull()
+      expect(document.querySelector('[data-leaving]')).toBeNull()
+      expect(sessionStorage.getItem(key)).toBeNull()
+      expect(googleButton().getAttribute('aria-busy')).not.toBe('true')
+    })
+
     it('AC-17203.4 구글도 같은 장면과 진입 표시 뒤 체험 쿠키를 지운 상태로 기존 로그인 흐름을 부른다', async () => {
       await openPage()
       const write = vi.spyOn(Storage.prototype, 'setItem')

@@ -60,14 +60,26 @@ describe('AC-17401.2 막 들어옴 덮개', () => {
     expect(arriving()).toBe(false)
   })
 
-  it.each(['/login', '/pending', '/signup', '/signup/next', '/pending/'])('AC-17401.2: 앱 틀이 없는 화면(%s)은 덮지 않는다', (path) => {
+  it.each(['/', '/login', '/pending', '/signup', '/signup/next', '/pending/'])('AC-17401.2: 앱 틀이 없는 화면(%s)은 덮지 않고 남은 표시를 지운다(구글 로그인 실패로 돌아온 뒤 첫 화면이 덮이지 않게)', (path) => {
     history.replaceState(null, '', path)
     sessionStorage.setItem('nmedi-enter', '1')
     runHeadScript()
     expect(arriving()).toBe(false)
+    expect(sessionStorage.getItem('nmedi-enter')).toBeNull()
+    vi.advanceTimersByTime(2000)
+    expect(arriving()).toBe(false)
   })
 
-  it.each(['/stats', '/loginx', '/dashboard/'])('AC-17401.2: 앱 주소(%s)는 덮는다', (path) => {
+  it('AC-17401.2: 로그인 실패로 남은 표시를 로그인 화면이 지운 뒤에는 첫 화면도 덮지 않는다', () => {
+    sessionStorage.setItem('nmedi-enter', '1')
+    history.replaceState(null, '', '/login?error=1')
+    runHeadScript()
+    history.replaceState(null, '', '/')
+    runHeadScript()
+    expect(arriving()).toBe(false)
+  })
+
+  it.each(['/stats', '/loginx', '/dashboard/', '/demo/dashboard'])('AC-17401.2: 앱 주소(%s)는 덮는다', (path) => {
     history.replaceState(null, '', path)
     sessionStorage.setItem('nmedi-enter', '1')
     runHeadScript()

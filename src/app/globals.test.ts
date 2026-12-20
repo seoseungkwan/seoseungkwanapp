@@ -106,7 +106,7 @@ const MOCKB_ANIMATIONS: Array<[string, string]> = [
   ['[data-veil][data-on]', 'ui-cross 680ms ease-in-out forwards'],
   ['[data-veil][data-on] [data-ray]', `ui-gather 570ms ${UI_EASE} both`],
   ['[data-veil][data-on] [data-expand]', 'ui-expand 550ms cubic-bezier(.54, .04, .19, 1) both'],
-  ['[data-veil][data-on] [data-mark]', `ui-mark-in 680ms ${UI_EASE}`],
+  ['[data-veil][data-on] [data-mark]', `ui-mark-in 680ms ${UI_EASE} forwards`],
   ['[data-pulse]::after', 'ui-pulse 2.6s infinite'],
   ['[data-stretch]', `ui-stretch 560ms ${UI_EASE} calc(180ms + var(--i, 0) * 90ms) backwards`],
   ['[data-progress]', `ui-progress 690ms ${UI_EASE} backwards`],

@@ -7,8 +7,8 @@
 ## TASK-1: 들어가는 장면 이어 그리기 · 누른 직후 멈춤
 - REQ: REQ-17401, REQ-17402
 - AC: AC-17401.1, AC-17401.2, AC-17401.3, AC-17401.4, AC-17402.1
-- Files: src/app/globals.css, src/app/layout.tsx, src/app/rootLayout.test.tsx, src/app/motionSmooth.test.ts, src/components/shell/ShellRoot.tsx, src/components/shell/mockbShell.test.tsx, src/app/theme.test.ts, src/app/mockbBase.test.ts, src/app/globals.test.ts, src/app/motionCss.test.ts, src/app/adrUiGlow.test.ts, src/app/paperFence.test.tsx, specs/ui-mockb/design.md
-- Tests: src/app/motionSmooth.test.ts, src/app/rootLayout.test.tsx, src/components/shell/mockbShell.test.tsx
+- Files: src/app/globals.css, src/app/layout.tsx, src/app/rootLayout.test.tsx, src/app/motionSmooth.test.ts, src/components/shell/ShellRoot.tsx, src/components/shell/mockbShell.test.tsx, src/app/theme.test.ts, src/app/mockbBase.test.ts, src/app/globals.test.ts, src/app/motionCss.test.ts, src/app/adrUiGlow.test.ts, src/app/paperFence.test.tsx, specs/ui-mockb/design.md, src/components/auth/LoginCard.tsx, src/components/auth/LoginCard.test.tsx
+- Tests: src/app/motionSmooth.test.ts, src/app/rootLayout.test.tsx, src/components/shell/mockbShell.test.tsx, src/components/auth/LoginCard.test.tsx
 - TDD: required
 
 ## TASK-2: 숫자 세기가 건너뛰지 않는다

@@ -50,9 +50,15 @@ function keyframes(name: string): Record<string, Record<string, string>> {
 }
 
 describe('REQ-17401 들어가는 장면 이어 그리기', () => {
-  it('AC-17401.1: 가림막은 14%에 다 덮은 뒤 끝까지 덮고(ui-cross 끝도 1) forwards로 그대로 남는다', () => {
+  it('AC-17401.1: 가림막은 14%에 다 덮은 뒤 끝까지 덮고(ui-cross 끝도 1) forwards로 그대로 남으며, 덮는 동안 누름을 받는다', () => {
     expect(keyframes('ui-cross')).toEqual({ '0%': { opacity: '0' }, '14%, 100%': { opacity: '1' } })
-    expect(rulesOf('[data-veil][data-on]')).toEqual([[[`@media (${NO_PREF})`], { animation: 'ui-cross 680ms ease-in-out forwards' }]])
+    expect(rulesOf('[data-veil][data-on]')).toEqual([[[`@media (${NO_PREF})`], { animation: 'ui-cross 680ms ease-in-out forwards', 'pointer-events': 'auto' }]])
+  })
+
+  it('AC-17401.1: 가운데 로고(ui-mark-in, 끝 opacity 0)도 forwards로 끝 모습을 지켜 가림막이 남은 동안 다시 보이지 않는다', () => {
+    const steps = keyframes('ui-mark-in')
+    expect(steps['100%']?.opacity).toBe('0')
+    expect(rulesOf('[data-veil][data-on] [data-mark]')).toEqual([[[`@media (${NO_PREF})`], { animation: 'ui-mark-in 680ms cubic-bezier(.19, .8, .22, 1) forwards' }]])
   })
 
   it('AC-17401.3: [data-arrival]은 맨 위 규칙 하나로 평소 안 보이고(opacity 0 · pointer-events none) 바탕은 판과 같은 그라데이션이다', () => {
@@ -67,8 +73,8 @@ describe('REQ-17401 들어가는 장면 이어 그리기', () => {
     expect(rulesOf('[data-expand]').find(([at]) => at.length === 0)?.[1].background).toBe(top[0]![1].background)
   })
 
-  it('AC-17401.3: 움직임을 켠 기기 블록 안에서만 막 들어온 화면([data-arriving] — <html>에 단다)이 덮개를 1로 덮고, 뗄 때 240ms에 걷힌다', () => {
-    expect(rulesOf('[data-arriving] [data-arrival]')).toEqual([[[`@media (${NO_PREF})`], { opacity: '1' }]])
+  it('AC-17401.3: 움직임을 켠 기기 블록 안에서만 막 들어온 화면([data-arriving] — <html>에 단다)이 덮개를 1로 덮고 누름을 받으며(아래 링크가 눌리지 않음), 뗄 때 240ms에 걷힌다', () => {
+    expect(rulesOf('[data-arriving] [data-arrival]')).toEqual([[[`@media (${NO_PREF})`], { opacity: '1', 'pointer-events': 'auto' }]])
     const moving = rulesOf('[data-arrival]').filter(([at]) => at.length > 0)
     expect(moving).toEqual([[[`@media (${NO_PREF})`], { transition: 'opacity 240ms ease-out' }]])
     expect(moving.every(([at]) => inMotion(at))).toBe(true)

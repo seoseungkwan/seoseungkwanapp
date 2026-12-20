@@ -1650,10 +1650,11 @@ body {
     animation: ui-dissolve 400ms ease-in both;
   }
 
-  /* 들어가기 가림막(11 · 14 · 29 · 31): 14%에 다 덮고 화면이 바뀔 때까지 그대로 덮는다(motion-smooth AC-17401.1 — 새 화면의 [data-arrival]이 이어 덮다가 걷힌다).
+  /* 들어가기 가림막(11 · 14 · 29 · 31): 14%에 다 덮고 화면이 바뀔 때까지 그대로 덮으며 누름을 받는다(motion-smooth AC-17401.1 — 새 화면의 [data-arrival]이 이어 덮다가 걷힌다).
      빛줄기가 모이고, 판이 커지고, 로고 표시가 날아온다(--dx · --dy · --vx · --vy · --sx · --sy) */
   [data-veil][data-on] {
     animation: ui-cross 680ms ease-in-out forwards;
+    pointer-events: auto;
   }
 
   [data-veil][data-on] [data-ray] {
@@ -1664,8 +1665,9 @@ body {
     animation: ui-expand 550ms cubic-bezier(.54, .04, .19, 1) both;
   }
 
+  /* 가운데 로고: 끝 모습(사라짐)을 지킨다 — 가림막이 남아 있는 동안 다시 튀어나오지 않게(motion-smooth AC-17401.1) */
   [data-veil][data-on] [data-mark] {
-    animation: ui-mark-in 680ms cubic-bezier(.19, .8, .22, 1);
+    animation: ui-mark-in 680ms cubic-bezier(.19, .8, .22, 1) forwards;
   }
 
   /* 끝 점 고리(12): 2.6초마다 260%로 퍼지며 사라짐(움직임 줄이기면 고리 자체가 없다) */
@@ -1859,9 +1861,10 @@ body {
   }
 
   /* 들어온 뒤 덮개(motion-smooth AC-17401.3): 막 들어온 화면(<html data-arriving>, 뿌리 레이아웃 <head> 글이 그리기 전에 단다)이면 처음 그림부터 덮고,
-     앱 틀이 표시를 떼면 240ms에 걷힌다. 이 블록 안에만 있어 움직임 줄이기면 덮지 않는다 */
+     앱 틀이 표시를 떼면 240ms에 걷힌다. 덮는 동안은 누름을 받아 보이지 않는 아래 링크가 눌리지 않는다. 이 블록 안에만 있어 움직임 줄이기면 덮지 않는다 */
   [data-arriving] [data-arrival] {
     opacity: 1;
+    pointer-events: auto;
   }
 
   [data-arrival] {

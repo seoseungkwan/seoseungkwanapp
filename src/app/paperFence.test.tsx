@@ -456,7 +456,7 @@ describe('AC-17210.2 밝은 울타리 · 인쇄에는 시안 B 움직임이 없�
     }
     // 나가는 장면(로그인 나가기 · 들어가기 가림막 · 탭 나감 · 청구 줄 접힘)과 다 확인함 빛 퍼짐(끝도 쉬는 값도 투명) — 종이 · 인쇄 안에 놓이지 않는다
     expect(keeps.sort()).toEqual(
-      ['[data-login-root][data-leaving]', '[data-leaving] [data-lift]', '[data-leaving] [data-dissolve]', '[data-veil][data-on]', '[data-veil][data-on] [data-ray]', '[data-veil][data-on] [data-expand]', '[data-depart]', '[data-done]::before', '[data-fold]'].sort(),
+      ['[data-login-root][data-leaving]', '[data-leaving] [data-lift]', '[data-leaving] [data-dissolve]', '[data-veil][data-on]', '[data-veil][data-on] [data-mark]', '[data-veil][data-on] [data-ray]', '[data-veil][data-on] [data-expand]', '[data-depart]', '[data-done]::before', '[data-fold]'].sort(),
     )
   })
 })

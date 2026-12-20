@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { GoogleMark } from '@/components/common/GoogleMark'
 import { Icon } from '@/components/common/Icon'
@@ -110,11 +111,14 @@ export function LoginCard({ failed, preview }: { failed: boolean; preview?: Reac
   }
 
   // 뒤로 가기 캐시에서 돌아오면 이동 예약도 취소하고 두 단추를 다시 쓸 수 있게 한다.
+  // 가림막은 덮은 채 남으므로(motion-smooth AC-17401.1) 이 이벤트 안에서 바로 그려 걷는다 — 다음 그리기까지 덮인 가림막이 번쩍이지 않게
   useEffect(() => {
     const release = (event: PageTransitionEvent) => {
       if (!event.persisted) return
-      cancelExit()
-      setBusy(false)
+      flushSync(() => {
+        cancelExit()
+        setBusy(false)
+      })
     }
     window.addEventListener('pageshow', release)
     return () => {
