@@ -90,10 +90,11 @@ describe('AC-2706.1: TableToggle — [표로 보기]를 누르면 보이는 표�
     expect(container.innerHTML).toBe(before)
   })
 
-  it('AC-2706.1: 단추는 ds.button.secondarySmall(폰 44px)에 폰 전체 폭이고, 꺾쇠 아이콘(꾸밈)은 펼치면 뒤집힌다', () => {
+  // ui-mockb(AC-17204.1, 시안 B 카드 제목 줄 글 링크): 작은 둘째 단추 → 글 링크 모양(ds.link)
+  it('AC-2706.1·AC-17204.1: 단추는 글 링크 모양(ds.link)이고, 꺾쇠 아이콘(꾸밈)은 펼치면 뒤집힌다', () => {
     draw()
     const b = button()
-    expect(classesOf(b)).toEqual([...tokens(ds.button.secondarySmall), 'max-md:w-full'])
+    expect(classesOf(b)).toEqual(tokens(ds.link))
     const icon = b.querySelector('svg')!
     expect(icon.getAttribute('aria-hidden')).toBe('true')
     expect(classesOf(icon)).not.toContain('rotate-180')

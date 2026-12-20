@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { UnreadableNote } from '@/components/dashboard/live/ReadStatus'
+import { ds } from '@/components/ui/classes'
 import type { WarrantyItem } from '@/types/contacts'
 import { WarrantyNotice } from './WarrantyNotice'
 
@@ -121,9 +122,10 @@ describe('WarrantyNotice: 알릴 것이 없을 때 (AC-6507.2)', () => {
 })
 
 describe('WarrantyNotice: 모양 (AC-6507.1, 시안 .wnote)', () => {
-  it("AC-6507.1: 묶음은 '이 PC에서 비트를 읽을 수 없어요' 안내(UnreadableNote)와 같은 옅은 회색 바탕·모서리·폭·위 간격이고 빨강이 아니다", () => {
+  // ui-mockb(AC-17204.1, 시안 B 카드): 옅은 회색 띠 → UnreadableNote와 같은 주의 테두리 카드(바탕·모서리·테두리·위 간격이 같다)
+  it("AC-6507.1·AC-17204.1: 묶음은 '이 PC에서 비트를 읽을 수 없어요' 안내(UnreadableNote)와 같은 바탕·모서리·테두리·위 간격이고 빨강이 아니다", () => {
     draw([SHOCK, SERVER])
-    const shared = ['mt-3', 'max-w-130', 'rounded-control', 'bg-canvas']
+    const shared = ['mt-4', 'rounded-card', 'border', ds.edge.attention, 'bg-surface']
     expect(tokens(notice())).toEqual(expect.arrayContaining(shared))
     expect(tokens(notice()).join(' ')).not.toMatch(/negative/)
     cleanup()

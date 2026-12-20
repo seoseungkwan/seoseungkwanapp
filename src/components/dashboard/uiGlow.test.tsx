@@ -89,9 +89,10 @@ const hasAll = (el: Element | null, classes: string) => expect(classesOf(el)).to
 const headline = () => screen.getByRole('heading', { level: 1 })
 const headRoot = () => headline().closest('[data-rise="0"]') as HTMLElement
 const pickDay = (value: string) => fireEvent.change(within(screen.getByRole('group', { name: '날짜 고르기' })).getByLabelText('날짜 고르기'), { target: { value } })
+// 첫 숫자 칸의 읽기 프로그램 글(시안 B 숫자 카드, ui-mockb AC-17204.2: 이름 · 값 · 아래 글)
 const firstCell = () => {
   const row = screen.getByRole('region', { name: /하루 분석$/ }).querySelector(':scope > div.grid')!
-  return row.children[0]!.firstElementChild!.textContent
+  return spoken(row.children[0]!)
 }
 const header = (props: Partial<Parameters<typeof StatusHeader>[0]> = {}) =>
   render(<StatusHeader readAt={null} savedAt={null} reading={false} failed={false} onReread={() => {}} bitReadable={false} savedRefresh={null} {...props} />)
@@ -185,7 +186,8 @@ describe('대시보드 머리말 오른쪽 도구 (AC-17112.2)', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1)
     fireEvent.click(within(aside).getByRole('button', { name: '비트에서 다시 읽기' }))
     expect(onReread).toHaveBeenCalledTimes(1)
-    hasAll(within(aside).getByRole('button', { name: '비트에서 다시 읽기' }), ds.button.secondarySmall)
+    // 시안 B 다시 읽기 단추(ui-mockb AC-17204.3): 둘째 단추 36px + 다시 읽기 그림
+    hasAll(within(aside).getByRole('button', { name: '비트에서 다시 읽기' }), ds.button.secondary)
   })
 
   it('AC-17112.2: 비트를 읽을 수 없는 브라우저는 [비트 PC 연결 안내](/claim/setup?next=dashboard)가 aside에 있고, 비트에서 읽었으면 칩 · 읽은 시각이 aside에 있다', () => {
@@ -278,8 +280,10 @@ describe('점검 규칙 띠 → Q 띠 (AC-17112.4)', () => {
   })
 })
 
-describe('큰 칸 등장 차례 (AC-17112.5)', () => {
-  it('AC-17112.5: 숫자 화면은 머리말(data-rise="0") 다음 큰 칸들이 차례로 data-rise "1"~"5"이고 다섯을 넘으면 "5"다 — 일별 현황 · 고시·공지 · AI 요약 · 기간별 흐름 · 지금 바로 · 기능 목차', async () => {
+describe('큰 칸 등장 차례 (AC-17112.5 → ui-mockb AC-17204.5)', () => {
+  // ui-mockb(AC-17204.5): 차례 번호(data-rise "1"~"5") 대신 시안 B 지연(--rise-delay)이다. 머리말은 그대로 data-rise="0"
+  const delayOf = (el: Element) => (el as HTMLElement).style.getPropertyValue('--rise-delay')
+  it('AC-17112.5·AC-17204.5: 숫자 화면은 머리말(data-rise="0") 다음 큰 칸들이 떠오르는 표시(data-rise)와 시안 B 지연을 갖는다 — 일별 현황 · 기간별 흐름 · 고시·공지 · AI 요약 · 지금 바로 · 기능 목차', async () => {
     vi.mocked(unreadCount).mockResolvedValue(0)
     vi.mocked(listNotices).mockResolvedValue({ total: 0, unread: 0, rows: [] })
     vi.mocked(sourceStates).mockResolvedValue([])
@@ -288,14 +292,20 @@ describe('큰 칸 등장 차례 (AC-17112.5)', () => {
     await answer({ kind: 'days', days: [...DAYS] })
     await act(async () => {})
     const risers = Array.from(container.querySelectorAll('[data-rise]'))
-    expect(risers.map((el) => el.getAttribute('data-rise'))).toEqual(['0', '1', '2', '3', '4', '5', '5'])
+    expect(risers[0]!.getAttribute('data-rise')).toBe('0')
     expect(risers[0]!.contains(headline())).toBe(true)
-    expect(risers[1]).toBe(screen.getByRole('region', { name: '오늘 하루 분석' }))
-    expect(risers[2]).toBe(screen.getByRole('region', { name: '고시·공지' }))
-    expect(risers[3]!.contains(screen.getByRole('region', { name: /AI 경영 리포트/ }))).toBe(true)
-    expect(risers[4]).toBe(screen.getByRole('region', { name: '기간별 흐름' }))
-    expect(risers[5]!.contains(screen.getByRole('heading', { level: 2, name: '지금 바로 쓸 수 있어요' }))).toBe(true)
-    expect(risers[6]).toBe(screen.getByRole('region', { name: '기능 목차' }))
+    const riserOf = (el: Element) => risers.find((one) => one === el || one.contains(el)) ?? null
+    const expectDelay = (el: Element, ms: number) => {
+      const riser = el.hasAttribute('data-rise') ? el : riserOf(el)
+      expect(riser, String(ms)).not.toBeNull()
+      expect(delayOf(riser!)).toBe(`${ms}ms`)
+    }
+    expectDelay(screen.getByRole('region', { name: '오늘 하루 분석' }), 35)
+    expectDelay(screen.getByRole('region', { name: '기간별 흐름' }), 640)
+    expectDelay(screen.getByRole('region', { name: '고시·공지' }), 790)
+    expectDelay(screen.getByRole('region', { name: /AI 경영 리포트/ }), 840)
+    expectDelay(screen.getByRole('heading', { level: 2, name: '지금 바로 쓸 수 있어요' }), 1040)
+    expectDelay(screen.getByRole('region', { name: '기능 목차' }), 1090)
   })
 })
 

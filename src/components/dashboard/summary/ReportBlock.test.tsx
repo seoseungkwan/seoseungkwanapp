@@ -90,31 +90,35 @@ const press = async () => {
 }
 
 describe('보고 문장 — 오늘 줄이 있음', () => {
-  it('AC-317.1·AC-2705.1: 머리 줄 "오늘 보고 문장"(small 600 ink) + 칩 "자동 집계 요약"(보조) 왼쪽 · [복사] 오른쪽, 아래 1px line', () => {
+  // ui-mockb(AC-17204.1, 시안 B .report 카드): 패널 카드 · 카드 제목 줄(앞에 꾸밈 문서 그림, 최소 30px) — 아래 선 대신 카드가 나눈다
+  it('AC-317.1·AC-2705.1·AC-17204.1: 카드 제목 줄 "오늘 보고 문장"(카드 제목 600 ink) + 칩 "자동 집계 요약"(보조) 왼쪽 · [복사] 오른쪽', () => {
     draw()
     const name = screen.getByText('오늘 보고 문장')
-    hasAll(name, 'text-small font-semibold text-ink')
+    hasAll(name, 'text-card-title font-semibold text-ink')
+    expect(name.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     const chip = screen.getByText('자동 집계 요약')
     expect(chip.parentElement).toBe(name)
     hasAll(chip, ds.chip.neutral)
     const head = name.parentElement!
-    hasAll(head, 'mt-3 flex items-center justify-between gap-3 border-b border-line pb-2')
+    hasAll(head, 'flex min-h-7.5 items-center justify-between gap-3')
+    hasAll(head.parentElement!, ds.panel)
     expect(head.contains(copyButton())).toBe(true)
     expect(head.firstElementChild).toBe(name)
     expect(screen.queryByText(/원장님 보고 문장|AI|Claude/)).toBeNull()
   })
 
-  it('AC-2705.1: 문장은 h1이 아니라 body 크기 한 단락(ink-2) — 첫 문장 조각(600 ink) · 나머지 조각, display·lead 크기가 없다', () => {
+  // ui-mockb(AC-17204.1, 시안 .report-copy 17px · strong 19px): 한 단락 lead 크기, 첫 조각은 카드 제목 크기
+  it('AC-2705.1·AC-17204.1: 문장은 h1이 아니라 lead 크기 한 단락(ink-2) — 첫 문장 조각(카드 제목 600 ink) · 나머지 조각, display·heading 크기가 없다', () => {
     const { container } = draw()
     const made = reportSentence(todayView(TODAY, DAYS))!
     expect(made.full).toBe(FULL)
     const paragraph = sentence(container)
     expect(paragraph.textContent).toBe(FULL)
-    hasAll(paragraph, 'mt-2 text-body text-ink-2')
-    expect(paragraph.className).not.toMatch(/text-(display|heading|lead|title)/)
+    hasAll(paragraph, 'mt-3.25 text-lead text-ink-2')
+    expect(paragraph.className).not.toMatch(/text-(display|heading|title)/)
     expect(paragraph.children).toHaveLength(2)
     expect(firstOf(container).textContent).toBe('오늘 환자 13명이 왔습니다.')
-    hasAll(firstOf(container), 'font-semibold text-ink')
+    hasAll(firstOf(container), 'text-card-title font-semibold text-ink')
     expect(restOf(container).textContent).toBe('신환 4명, 재진 9명입니다. 지난주 토요일보다 3명 많습니다.')
     expect(container.querySelectorAll('h1, h2, h3')).toHaveLength(0)
   })
@@ -125,11 +129,11 @@ describe('보고 문장 — 오늘 줄이 있음', () => {
     expect(restOf(container).textContent).toBe('신환 1명, 재진 2명입니다.')
   })
 
-  it('AC-317.1: 안심 줄 "보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요."(caption muted, 앞에 꾸밈 shield 14 positive)', () => {
+  it('AC-317.1·AC-17204.1: 안심 줄 "보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요."(small muted — 시안 .report .sub, 앞에 꾸밈 shield 14 positive)', () => {
     draw()
     const text = screen.getByText('보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요.')
     const line = text.parentElement!
-    hasAll(line, 'mt-4 flex items-start gap-1.5 text-caption text-muted')
+    hasAll(line, 'mt-4.25 flex items-start gap-1.5 text-small text-muted')
     expect(line.querySelector('svg')!.outerHTML).toBe(markupOf(<Icon name="shield" size={14} className="mt-px shrink-0 text-positive" />))
   })
 
@@ -234,11 +238,11 @@ describe('[복사]', () => {
 describe('연결 뒤 · 오늘 자료 없음', () => {
   const NO_TODAY = [day('2026-10-30'), day('2026-10-24')]
 
-  it('AC-317.3·AC-2705.1: 한 단락 "오늘 받은 진료 자료가 아직 없어요"(600 ink) + 안내(body ink-2), h1이 없다', () => {
+  it('AC-317.3·AC-2705.1·AC-17204.1: 한 단락 "오늘 받은 진료 자료가 아직 없어요"(600 ink) + 안내(lead ink-2), h1이 없다', () => {
     const { container } = draw(NO_TODAY)
     expect(firstOf(container).textContent).toBe('오늘 받은 진료 자료가 아직 없어요')
     expect(restOf(container).textContent).toBe('오늘 자료가 들어오면 이 자리에 보고 문장이 올라와요.')
-    hasAll(sentence(container), 'text-body text-ink-2')
+    hasAll(sentence(container), 'text-lead text-ink-2')
     expect(screen.getByText('오늘 보고 문장')).toBeTruthy()
     expect(screen.getByText('보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요.')).toBeTruthy()
   })

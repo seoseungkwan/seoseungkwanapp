@@ -1,12 +1,19 @@
-// 저장 숫자를 읽는 동안의 뼈대 (dashboard-ux REQ-2701 AC-2701.1, design.md §2, 시안 docs/mockups/dashboard-ux/index.html skeleton()).
-// 연결 전 화면을 그리지 않는다(읽는 중일 뿐 연결 전이 아니다). 실제 배치와 같은 차례: 머리 줄 · 숫자 칸 6(first90 AC-4404.1, 물리치료 desk-feedback AC-6302.4) · AI 요약 자리 · 그래프 자리.
-// 꾸밈은 모두 aria-hidden이고 글자가 없어 숫자를 지어내지 않는다. 화면 읽기는 role=status 글 하나만 읽는다.
-// 움직임은 없다(새 CSS 애니메이션을 만들지 않는다). 색·모서리는 토큰(bg-line·bg-canvas·rounded-control·rounded-float)만 쓴다. 훅이 없어 서버 그림과 같다
+import { ds } from '@/components/ui/classes'
 
-/** 뼈대 한 토막 */
+// 저장 숫자를 읽는 동안의 뼈대 (dashboard-ux REQ-2701 AC-2701.1, design.md §2, 시안 docs/mockups/dashboard-ux/index.html skeleton()).
+// 연결 전 화면을 그리지 않는다(읽는 중일 뿐 연결 전이 아니다). 꾸밈은 모두 aria-hidden이고 글자가 없어 숫자를 지어내지 않는다. 화면 읽기는 role=status 글 하나만 읽는다.
+// 시안 B(ui-mockb AC-17204.4, design.md §5, 시안 docs/mockups/ui-glow/b .skeleton): 새 배치의 카드 자리 모양 그대로 —
+// 머리 줄(머리말 · 오른쪽 세로 칸) · 숫자 카드 여섯(같은 격자 1.17fr repeat(4,1fr) 1.25fr) · 두 칸(왼쪽 보고 문장 · 환자 수 추이 / 오른쪽 재고 · 무상 수리 · 고시·공지) · AI · 그래프.
+// 토막마다 반짝임(data-glint — globals.css, 움직임 줄이기면 멈춘 바탕만). 색·모서리는 토큰만 쓴다. 훅이 없어 서버 그림과 같다
+
+/** 뼈대 한 토막(반짝임) */
 const BAR = 'block rounded-control bg-line'
+const Bone = ({ className }: { className: string }) => <span data-glint="" className={`${BAR} ${className}`} />
 const NUMBER_CELLS = [0, 1, 2, 3, 4, 5] as const
-const AI_CARDS = [0, 1, 2] as const
+const SIDE_CARDS = [0, 1, 2] as const
+const MORE_CHARTS = [0, 1] as const
+// 카드 자리(시안 .panel): 패널 모양 · 안 22px 24px
+const CARD = `${ds.panel} px-6 py-5.5`
 
 export function DashboardSkeleton() {
   return (
@@ -16,39 +23,67 @@ export function DashboardSkeleton() {
         대시보드 숫자를 불러오고 있어요
       </p>
       <div aria-hidden="true">
-        {/* 머리 줄: 제목 · 상태와 시각 */}
-        <div data-part="header" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-strong pb-4">
-          <span className={`${BAR} h-7 w-30`} />
-          <span className={`${BAR} h-4 w-55 max-w-full`} />
+        {/* 머리 줄: 왼쪽 eyebrow · 머리말, 오른쪽 세로 칸(출처 · 시각 → 다시 읽기 단추) */}
+        <div data-part="header" className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="flex flex-col gap-3">
+            <Bone className="h-4 w-20" />
+            <Bone className="h-12 w-100 max-w-full" />
+          </div>
+          <div className="flex flex-col items-end gap-3">
+            <Bone className="h-6 w-70 max-w-full" />
+            <Bone className="h-9 w-40" />
+          </div>
         </div>
-        {/* 일별 현황: 이름 · 숫자 칸 여섯 · 보고 문장 */}
-        <span className={`${BAR} mt-8 h-5 w-35`} />
-        <div data-part="numbers" className="mt-3 grid grid-cols-2 border-y border-line md:grid-cols-6">
+        {/* 오늘 하루: 제목 줄 · 숫자 카드 여섯 */}
+        <div className="mt-6 flex items-center justify-between gap-4">
+          <Bone className="h-6 w-35" />
+          <Bone className="h-8 w-80 max-w-full" />
+        </div>
+        <div data-part="numbers" className="mt-4.25 grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25">
           {NUMBER_CELLS.map((cell) => (
-            <div key={cell} className="flex flex-col gap-3 py-4 pr-4">
-              <span className={`${BAR} h-3.5 w-3/5`} />
-              <span className={`${BAR} h-7.5 w-2/5`} />
+            <div key={cell} className={`${ds.metric.card} ${ds.metric.plain} flex flex-col gap-3`}>
+              <Bone className="h-4 w-3/5" />
+              <Bone className="h-10 w-2/5" />
+              <Bone className="h-3.5 w-1/2" />
             </div>
           ))}
         </div>
-        <span className={`${BAR} mt-3 h-11`} />
-        {/* AI 경영 리포트 요약 자리 */}
-        <div data-part="ai" className="mt-8 rounded-float bg-canvas p-6 max-md:p-4">
-          <span className={`${BAR} h-6 w-65 max-w-full`} />
-          <span className={`${BAR} mt-4 h-5 w-2/3`} />
-          <div className="mt-4 grid gap-3 md:grid-cols-3">
-            {AI_CARDS.map((card) => (
-              <span key={card} className={`${BAR} h-20`} />
+        {/* 두 칸: 왼쪽(1.67) 보고 문장 · 환자 수 추이 / 오른쪽(1) 재고 · 무상 수리 · 고시·공지 */}
+        <div data-part="board" className="mt-5.25 flex items-start gap-4.25">
+          <div data-part="main" className="flex min-w-0 flex-[1.67] flex-col gap-4.25">
+            <div className={CARD}>
+              <Bone className="h-6 w-45" />
+              <Bone className="mt-4 h-5 w-full" />
+              <Bone className="mt-2 h-5 w-4/5" />
+            </div>
+            <div className={CARD}>
+              <Bone className="h-6 w-40" />
+              <Bone className="mt-4 h-60 w-full" />
+            </div>
+          </div>
+          <div data-part="side" className="flex min-w-0 flex-1 flex-col gap-4.25">
+            {SIDE_CARDS.map((card) => (
+              <div key={card} className={CARD}>
+                <Bone className="h-6 w-25" />
+                <Bone className="mt-4 h-16 w-full" />
+              </div>
             ))}
           </div>
         </div>
-        {/* 추이: 이름 · 그래프 둘 */}
-        <div data-part="charts" className="mt-8">
-          <span className={`${BAR} h-6 w-20`} />
-          <div className="mt-3 grid gap-6 lg:grid-cols-12">
-            <span className={`${BAR} h-60 lg:col-span-8`} />
-            <span className={`${BAR} h-60 lg:col-span-4`} />
-          </div>
+        {/* AI 경영 리포트 자리(온 너비) */}
+        <div data-part="ai" className={`mt-4.25 ${CARD}`}>
+          <Bone className="h-6 w-65 max-w-full" />
+          <Bone className="mt-4 h-5 w-2/3" />
+          <Bone className="mt-4 h-20 w-full" />
+        </div>
+        {/* 나머지 그래프 카드 자리(두 칸 격자) */}
+        <div data-part="charts" className="mt-4.25 grid grid-cols-2 gap-4.25">
+          {MORE_CHARTS.map((chart) => (
+            <div key={chart} className={CARD}>
+              <Bone className="h-6 w-30" />
+              <Bone className="mt-4 h-40 w-full" />
+            </div>
+          ))}
         </div>
       </div>
     </div>

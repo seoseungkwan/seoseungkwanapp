@@ -7,13 +7,8 @@ import { StrictMode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DashboardHome } from '@/components/dashboard/briefing/DashboardHome'
-import { AiBrief } from '@/components/dashboard/ai/AiBrief'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
-import { NoticesCard } from '@/components/dashboard/notices/NoticesCard'
-import { DailySection } from '@/components/dashboard/summary/DailySection'
 import { DashboardAnalysis } from '@/components/dashboard/summary/DashboardAnalysis'
-import { FlowSection } from '@/components/dashboard/summary/FlowSection'
-import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import type { OlderDays, SummarySource } from '@/components/dashboard/summary/source'
 import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider } from '@/components/shell/viewing'
@@ -24,7 +19,7 @@ import { errorInfo } from '@/lib/errors'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import { loadInventory } from '@/lib/storage/inventory'
 import { listNotices, sourceStates, unreadCount } from '@/lib/storage/notices'
-import { nestedBoxes } from '@/testing/boxes'
+import { isBorderBox, nestedBoxes } from '@/testing/boxes'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { ErrorCode } from '@/types/errors'
 import type { InvInventory } from '@/types/inventory'
@@ -32,6 +27,7 @@ import type { DayPayload } from '@/types/payload'
 import type { StatsLoaded, StatsLoadRequest, StatsWorkerMessage } from '@/types/stats'
 import { createStatsWorker } from '@/workers/statsClient'
 import { BitDashboard } from './BitDashboard'
+import { DataBoard } from './DataBoard'
 import { DateControl } from './DateControl'
 import { StatusHeader } from './ReadStatus'
 import { readBitDays, type ReadResult, type StatsWorkerLike } from './readBitDays'
@@ -225,9 +221,21 @@ const bigLine = () => {
 }
 const todaySection = () => region('오늘 하루 분석')
 const flow = () => region('기간별 흐름')
-// 숫자 칸 줄: 일별 현황 구역의 바로 아래 grid(기준일 묶음 다음, dashboard-ux AC-2703.1)
+// 숫자 칸 줄: 일별 현황 구역의 바로 아래 grid(기준일 묶음 다음, dashboard-ux AC-2703.1). 칸은 시안 B 숫자 카드(MetricCard, ui-mockb AC-17204.2)이고
+// 세는 숫자는 보이는 쪽이 aria-hidden이라 읽기 프로그램 글로 본다: 칸마다 aria-hidden을 뺀 복사본(이름 p · 값 p · 아래 글 p)
 const kpiRow = (section: Element) => section.querySelector(':scope > div.grid')!
-const kpiCells = () => Array.from(kpiRow(todaySection()).children)
+const spokenCopy = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy
+}
+const kpiCells = () => Array.from(kpiRow(todaySection()).children).map(spokenCopy)
+// 칸 이름(첫 p)과 이름 + 값(첫 두 p — 칸 아래 글 빼고)
+const kpiLabel = (cell: Element) => cell.firstElementChild?.textContent
+const kpiHead = (cell: Element) => Array.from(cell.children).slice(0, 2).map((part) => part.textContent).join('')
+// 상자 안 상자(UI_GUIDE): 시안 B 카드 안의 조작 묶음(나눔 단추 홈 · 기간 옮기기 · 기간 고르기 창, role group · dialog)은 입력란처럼 조작 요소라 상자로 세지 않는다(ui-mockb AC-17204.1)
+const isContentBox = (el: Element) => isBorderBox(el) && !['group', 'dialog'].includes(el.getAttribute('role') ?? '')
+const contentNested = (root: Element) => nestedBoxes(root, isContentBox)
 const button = (name: string) => screen.getByRole('button', { name })
 const noButton = (name: string) => expect(screen.queryByRole('button', { name })).toBeNull()
 const link = (name: string) => screen.getByRole('link', { name })
@@ -264,8 +272,11 @@ const expectGainsOfReading = () => {
   expect(within(flow()).queryByText(/^연결/)).toBeNull()
   expect(within(flow()).queryByRole('heading', { level: 3 })).toBeNull()
 }
-// 이름으로 찾은 숫자 칸의 KpiStat 글(이름 + 값). 칸 차례와 칸 아래 글(90일초진 칸, first90 AC-4404.1)은 'AC-4404.1' 시험이 본다
-const kpiText = (label: string) => kpiCells().find((cell) => cell.querySelector('span')?.textContent === label)?.firstElementChild?.textContent
+// 이름으로 찾은 숫자 칸의 글(이름 + 값). 칸 차례와 칸 아래 글(90일초진 칸, first90 AC-4404.1)은 'AC-4404.1' 시험이 본다
+const kpiText = (label: string) => {
+  const cell = kpiCells().find((one) => kpiLabel(one) === label)
+  return cell === undefined ? undefined : kpiHead(cell)
+}
 const expectNumbersShown = (patients: number, newPatients: number, returning: number) => {
   expect(kpiText('오늘 환자 수')).toBe(`오늘 환자 수${patients}명`)
   expect(kpiText('신환')).toBe(`신환${newPatients}명`)
@@ -323,49 +334,48 @@ afterEach(() => {
 describe('서버가 그린 첫 모양', () => {
   // 재고 칸 자리(spec inventory AC-7512.4): DashboardHome 앞 자리 하나를 늘 둔다(숫자가 없으면 InventoryAlertCard, 있으면 빈 자리 — 칸은 보고 문장을 감싼다).
   // 서버 그림에서는 재고를 읽기 전이라 그 칸이 아무것도 그리지 않는다
-  it('AC-601.6·AC-601.13·AC-2701.3·AC-2707.2·AC-7512.4: 서버 그림은 initial 그대로다 — 비트 PC에서도 읽는 중을 먼저 그리지 않는다(저장 숫자면 머리 줄 → 일별 현황(기준일·보고 문장) → AI 요약 → 기간별 흐름)', () => {
+  it('AC-601.6·AC-601.13·AC-2701.3·AC-2707.2·AC-7512.4: 서버 그림은 initial 그대로다 — 비트 PC에서도 읽는 중을 먼저 그리지 않는다(저장 숫자면 머리 줄 → DataBoard(오늘 하루 · 두 칸 · AI 요약 · 나머지 그래프))', () => {
     onBitPc()
-    expect(renderToStaticMarkup(<BitDashboard today={TODAY} initial={NONE} />)).toBe(
-      renderToStaticMarkup(
-        <>
-          <InventoryAlertCard today={TODAY} />
-          <DashboardHome today={TODAY} report={null} analysis={<DashboardAnalysis today={TODAY} source={NONE} />} />
-        </>,
+    // useId 값은 BitDashboard 안 짜임(점검 규칙 띠 · 알림 띠 자리)에 따라 달라지므로 빼고 견준다(같은 마크업 · 같은 차례)
+    const withoutIds = (html: string) => html.replace(/«R\w+»/g, '«id»')
+    expect(withoutIds(renderToStaticMarkup(<BitDashboard today={TODAY} initial={NONE} />))).toBe(
+      withoutIds(
+        renderToStaticMarkup(
+          <>
+            <InventoryAlertCard today={TODAY} />
+            <DashboardHome today={TODAY} report={null} analysis={<DashboardAnalysis today={TODAY} source={NONE} />} />
+          </>,
+        ),
       ),
     )
-    expect(renderToStaticMarkup(<BitDashboard today={TODAY} initial={SAVED} />)).toBe(
-      renderToStaticMarkup(
+    expect(withoutIds(renderToStaticMarkup(<BitDashboard today={TODAY} initial={SAVED} />))).toBe(
+      withoutIds(renderToStaticMarkup(
         <>
-          {null /* 숫자가 있으면 맨 위 칸 자리는 비어 있다(같은 짜임이라 useId 값도 같다) */}
+          {null /* 숫자가 있으면 점검 규칙 띠 · 맨 위 칸 자리는 비어 있다 */}
+          {null}
           <DashboardHome
             today={TODAY}
             dateLine={null}
             // 머리말 숫자 = 그날 첫 숫자 칸(오늘 환자 수 5, ui-glow AC-17112.1). 큰 칸은 차례로 data-rise(AC-17112.5)
             report={<StatusHeader readAt={null} savedAt={null} reading={false} failed={false} onReread={() => {}} bitReadable={false} savedRefresh={null} patients={{ when: '오늘', count: 5 }} />}
             analysis={
-              <>
-                <DailySection
-                  rise="1"
-                  today={TODAY}
-                  source={SAVED}
-                  dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
-                  sentence={
-                    <InventoryAlertCard today={TODAY}>
-                      <ReportBlock today={TODAY} days={SAVED.kind === 'data' ? SAVED.days : []} />
-                    </InventoryAlertCard>
-                  }
-                />
-                {/* 고시·공지 칸 자리(notices AC-7422.2): 서버 그림에서는 아직 읽지 않아 아무것도 그리지 않는다 */}
-                <NoticesCard />
-                <div className="mt-12 max-md:mt-8" data-rise="3">
-                  <AiBrief today={TODAY} />
-                </div>
-                <FlowSection rise="4" today={TODAY} source={SAVED} />
-              </>
+              // 시안 B 배치(ui-mockb AC-17204.1): 숫자가 있으면 몸은 DataBoard 하나(오늘 하루 · 두 칸[보고 문장 · 추이 | 재고 · 무상 수리 · 고시·공지] · AI 요약 · 나머지 그래프).
+              // 서버 그림에서는 재고 · 고시·공지를 아직 읽지 않아 오른쪽 칸 카드가 없다
+              <DataBoard
+                today={TODAY}
+                selected={TODAY}
+                days={SAVED.kind === 'data' ? SAVED.days : []}
+                source={SAVED}
+                honorific="원장님"
+                uis={false}
+                ptKey={undefined}
+                dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
+              />
             }
           />
+          {null /* 다시 읽었어요 알림 띠 자리 */}
         </>,
-      ),
+      )),
     )
     expect(renderToStaticMarkup(<BitDashboard today={TODAY} initial={NONE} />)).not.toMatch(/<h2\b[^>]*>재고<\/h2>/) // 재고 칸 제목(기능 목차의 '재고' 줄은 따로다)
     expect(readBitDays).not.toHaveBeenCalled()
@@ -542,8 +552,10 @@ describe('AC-601.1: 열면 저절로 읽는다', () => {
     // 보고 문장 이름 줄과 칩(AC-2705.1)
     expect(screen.getByText('오늘 보고 문장')).toBeTruthy()
     expect(screen.getByText('자동 집계 요약')).toBeTruthy()
-    for (const name of ['환자 수 추이', '신환 재방문율', '요일별 환자 수', '처방 상위']) {
-      expect(within(flow()).getByRole('heading', { level: 3, name })).toBeTruthy()
+    // 시안 B 배치(ui-mockb AC-17204.1): 환자 수 추이는 기간별 흐름 카드 안, 나머지 셋은 AI 요약 아래 두 칸 격자 카드(기간별 흐름 뒤)
+    expect(within(flow()).getByRole('heading', { level: 3, name: '환자 수 추이' })).toBeTruthy()
+    for (const name of ['신환 재방문율', '요일별 환자 수', '처방 상위']) {
+      expectOrder(flow(), screen.getByRole('heading', { level: 3, name }))
     }
     // 연결 뒤 모양: 연결 전 부품이 없고, 지금 바로 묶음은 기간별 흐름 아래 바로 가기 자리다(dashboard-ux AC-2707.2)
     expect(screen.queryByRole('link', { name: '비트 PC 연결 시작' })).toBeNull()
@@ -569,7 +581,7 @@ describe('AC-4404.1·AC-4404.2: 비트 숫자의 90일초진', () => {
     draw()
     await answer(days(V4_DAYS))
     const cells = kpiCells()
-    expect(cells.map((cell) => cell.querySelector('span')?.textContent)).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
+    expect(cells.map((cell) => kpiLabel(cell))).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
     expect(cells.slice(0, 4).map((cell) => cell.textContent)).toEqual(['오늘 환자 수64명', '신환9명', '90일초진5명', '재진50명'])
     expect(bigLine().textContent).toBe('오늘 지금까지 환자 64명이 왔습니다.')
     expect(screen.getByText('신환 9명, 90일초진 5명, 재진 50명입니다.')).toBeTruthy()
@@ -622,9 +634,9 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
     await answer(days(BIT_KEYED))
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
-    expect(cells.map((cell) => cell.querySelector('span')?.textContent)).toEqual(LABELS)
+    expect(cells.map((cell) => kpiLabel(cell))).toEqual(LABELS)
     expect(ptCell().textContent).toBe('물리치료2명')
-    expect(ptCell().children).toHaveLength(1) // KpiStat 하나뿐(칸 아래 글 없음)
+    expect(ptCell().children).toHaveLength(2) // 이름 · 값 두 줄뿐(칸 아래 글 없음)
     noText('재진 중')
     // 비트 읽기에 싣는 묶음 정의는 그대로다(물리치료 묶음도 이미 defs 안에 있다)
     expect(reads[0]!.deps.groups).toEqual(GROUPS.defs)
@@ -642,7 +654,7 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
     await answer(days(BIT_KEYED))
     pickDay('2026-10-26')
     const cells = kpiCellsOf('10월 26일 하루 분석')
-    expect(cells.map((cell) => cell.querySelector('span')?.textContent)).toEqual(['환자 수', ...LABELS.slice(1)])
+    expect(cells.map((cell) => kpiLabel(cell))).toEqual(['환자 수', ...LABELS.slice(1)])
     expect(cells[4]!.textContent).toBe('물리치료20명')
   })
 
@@ -711,36 +723,27 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
     expect(paragraph.textContent).not.toContain('물리치료')
   })
 
-  it('AC-6302.4: 768px 이상 여섯 칸 한 줄(칸 사이 1px line 세로선), 768px 미만 두 칸씩 세 줄 — 셋째 줄 = 물리치료 · 지난주 같은 요일보다', () => {
+  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 모양 — PC 화면만(폰 전용 모양 없음)
+  const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25'
+  it('AC-6302.4·AC-17204.2: 여섯 칸 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
     notBitPc()
     drawWith(SAVED_KEYED, PT_GROUPS)
     const row = kpiRow(todaySection())
-    hasAll(row, 'grid grid-cols-6 border-b border-line max-md:grid-cols-2')
-    expect(tokens(row.getAttribute('class') ?? '')).not.toContain('grid-cols-5')
+    expect(tokens(row.getAttribute('class') ?? '')).toEqual(tokens(METRIC_ROW))
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
-    const LEFT = 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0'
-    const RIGHT = 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4'
-    hasAll(cells[0]!, 'min-w-0 py-4 pr-5 pl-0 max-md:py-3 max-md:pr-4')
-    expect(tokens(cells[0]!.getAttribute('class') ?? '')).not.toContain('border-l')
-    hasAll(cells[1]!, 'min-w-0 border-l border-line py-4 px-5 max-md:py-3 max-md:px-4')
-    hasAll(cells[2]!, LEFT)
-    hasAll(cells[3]!, RIGHT)
-    hasAll(cells[4]!, LEFT)
-    hasAll(cells[5]!, RIGHT)
-    const classes = cells.map((cell) => tokens(cell.getAttribute('class') ?? ''))
-    // 첫 줄은 위 선이 없고, 오른쪽 칸(둘째·넷째·여섯째)은 768px 미만에도 세로선을 지우지 않으며, 두 칸 폭 칸은 없다
-    expect(classes.map((list) => list.includes('max-md:border-t'))).toEqual([false, false, true, true, true, true])
-    expect(classes.map((list) => list.includes('max-md:border-l-0'))).toEqual([false, false, true, false, true, false])
-    for (const list of classes) expect(list).not.toContain('max-md:col-span-2')
+    for (const cell of cells) {
+      hasAll(cell, ds.metric.card)
+      expect(tokens(cell.getAttribute('class') ?? '')).not.toContain('col-span-2')
+    }
   })
 
-  it('AC-6302.4: 숫자가 없을 때도 배치가 같다(여섯 칸 · 두 칸씩)', () => {
+  it('AC-6302.4·AC-17204.2: 숫자가 없을 때도 배치가 같다(여섯 칸 · 같은 격자)', () => {
     notBitPc()
     drawWith(NONE, PT_GROUPS)
-    hasAll(kpiRow(todaySection()), 'grid grid-cols-6 border-b border-line max-md:grid-cols-2')
-    expect(kpiCells().map((cell) => cell.querySelector('span')?.textContent)).toEqual(LABELS)
-    for (const cell of kpiCells()) expect(tokens(cell.getAttribute('class') ?? '')).not.toContain('max-md:col-span-2')
+    expect(tokens(kpiRow(todaySection()).getAttribute('class') ?? '')).toEqual(tokens(METRIC_ROW))
+    expect(kpiCells().map((cell) => kpiLabel(cell))).toEqual(LABELS)
+    for (const cell of kpiCells()) expect(tokens(cell.getAttribute('class') ?? '')).not.toContain('col-span-2')
   })
 })
 
@@ -789,7 +792,7 @@ describe('AC-601.3: 읽기 끝 — 읽은 시각과 [다시 읽기]', () => {
     await answer(days())
     const at = screen.getByText(READ_AT_342)
     expectOrder(at, button(BIT_REREAD), todaySection(), bigLine())
-    hasAll(button(BIT_REREAD), ds.button.secondarySmall)
+    hasAll(button(BIT_REREAD), ds.button.secondary)
     expect(region('오늘 브리핑').contains(at)).toBe(true)
   })
 
@@ -962,8 +965,8 @@ describe('AC-2701.7·AC-2701.8: 손으로 다시 읽기 — 저장된 숫자 새
     const saved = inHeader(SAVED_REFRESH)!
     expect(bit.disabled).toBe(false)
     expect(saved.disabled).toBe(false)
-    hasAll(bit, ds.button.secondarySmall)
-    hasAll(saved, ds.button.secondarySmall)
+    hasAll(bit, ds.button.secondary)
+    hasAll(saved, ds.button.secondary)
     expect(within(header()).queryByRole('link', { name: CONNECT_GUIDE })).toBeNull()
     noText(UNREADABLE) // 저절로 읽은 답은 조용히 둔다(AC-601.16)
     await user.click(bit)
@@ -981,7 +984,7 @@ describe('AC-2701.7·AC-2701.8: 손으로 다시 읽기 — 저장된 숫자 새
     expect(inHeader(BIT_READING)).toBeNull()
     const guide = within(header()).getByRole('link', { name: CONNECT_GUIDE })
     expect(guide.getAttribute('href')).toBe(CONNECT_CHECK)
-    hasAll(guide, ds.button.secondarySmall)
+    hasAll(guide, ds.button.secondary)
     expect(inHeader(SAVED_REFRESH)).toBeTruthy()
     expect(readBitDays).not.toHaveBeenCalled()
     cleanup()
@@ -1221,7 +1224,8 @@ describe('AC-601.16: 숫자가 있는 화면에서 직접 눌렀는데 이 PC에
     await answer(NOT_READY)
 
     noText(UNREADABLE)
-    expect(screen.queryByRole('status')).toBeNull()
+    // 남은 상태 글은 누른 다시 읽기가 끝났다는 알림 띠 "다시 읽었어요"(ui-mockb AC-17204.4) 하나뿐이다
+    expect(screen.queryAllByRole('status').map((one) => one.textContent)).toEqual(['다시 읽었어요'])
   })
 
   it('AC-601.16·AC-601.13: 누른 읽기가 끝나기 전에 날짜가 바뀌면 그 읽기는 취소되고, 저절로 다시 읽은 답이 not-ready여도 안내가 없다', async () => {
@@ -1308,7 +1312,8 @@ describe('AC-601.17: 읽는 동안 움직이는 표시', () => {
     await answer(days())
     await user.click(button(BIT_REREAD))
     await answer(days(NEWER_DAYS))
-    expect(button(BIT_REREAD).firstElementChild).toBeNull()
+    // 단추 앞 다시 읽기 그림(꾸밈, ui-mockb AC-17204.3)은 늘 있고, 도는 표시만 없다
+    expect(button(BIT_REREAD).querySelector('.bit-read-spin')).toBeNull()
     expect(motionMarks(container)).toEqual([])
   })
 })
@@ -1400,7 +1405,8 @@ describe('AC-601.5·AC-601.12: 숫자가 있는 상태에서 다시 읽기 실�
     expect(within(box).getByText('오류 번호 E-BIT-READ-FAILED')).toBeTruthy()
     expect(within(box).getByRole('button', { name: '다시 확인' })).toBeTruthy()
     expect(within(box).getByRole('link', { name: '연결 확인' }).getAttribute('href')).toBe(CONNECT_CHECK)
-    hasAll(box, 'rounded-control bg-negative-soft')
+    // 시안 B 카드(ui-mockb AC-17204.1): 빨강 테두리 카드
+    hasAll(box, `rounded-card border ${ds.edge.negative} bg-surface`)
   })
 
   it('AC-601.5: 이때 [다시 읽기]는 없다', async () => {
@@ -1827,7 +1833,7 @@ describe('모양 규칙', () => {
     expect(headings).toHaveLength(1)
     if (result?.kind === 'days') expect(headings.map(spoken)).toEqual(['오늘 환자는 64명이에요.'])
     else expect(headings.filter(isHeader)).toEqual([])
-    expect(nestedBoxes(container)).toEqual([])
+    expect(contentNested(container)).toEqual([])
     expect(container.innerHTML).not.toMatch(/\banimate-|overflow-hidden|rounded-full/)
     expect(motionMarks(container)).toEqual(marks)
   })
@@ -1837,12 +1843,12 @@ describe('모양 규칙', () => {
     const { container } = draw()
     await answer(days())
     await user.click(button(BIT_REREAD))
-    expect(nestedBoxes(container)).toEqual([])
+    expect(contentNested(container)).toEqual([])
     expect(container.innerHTML).not.toMatch(/\banimate-|overflow-hidden|rounded-full/)
     expect(motionMarks(container)).toEqual(['bit-read-spin'])
 
     await answer(NOT_READY)
-    expect(nestedBoxes(container)).toEqual([])
+    expect(contentNested(container)).toEqual([])
     expect(container.innerHTML).not.toMatch(/\banimate-|overflow-hidden|rounded-full/)
     expect(motionMarks(container)).toEqual([])
   })
@@ -1945,7 +1951,7 @@ describe('AC-605.1·AC-605.7: 날짜 줄', () => {
   })
 })
 
-const kpiCellsOf = (title: string) => Array.from(kpiRow(region(title)).children)
+const kpiCellsOf = (title: string) => Array.from(kpiRow(region(title)).children).map(spokenCopy)
 
 describe('AC-605.2·AC-605.3·AC-605.4: 고른 날로 그린다', () => {
   afterEach(() => setClipboard(undefined))
@@ -2570,10 +2576,10 @@ describe('dashboard-period: 옛 기간 읽기를 source에 실어 넘긴다', ()
 })
 
 describe('dashboard-ux 화면 통합 (TASK-5)', () => {
-  // 머리 줄 h1은 그날 숫자 머리말이다(ui-glow AC-17112.1, 저장 숫자 오늘 5명)
-  const ORDER = ['오늘 환자는', '오늘 하루 분석', '우리 병원 AI 경영 리포트', '기간별 흐름', '지금 바로 쓸 수 있어요']
+  // 머리 줄 h1은 그날 숫자 머리말이다(ui-glow AC-17112.1, 저장 숫자 오늘 5명). 시안 B 차례(ui-mockb AC-17204.1): 기간별 흐름(왼쪽 칸 추이 카드)이 AI 경영 리포트(두 칸 아래 온 너비) 앞이다
+  const ORDER = ['오늘 환자는', '오늘 하루 분석', '기간별 흐름', '우리 병원 AI 경영 리포트', '지금 바로 쓸 수 있어요']
 
-  it('AC-2707.2: 숫자가 있으면 차례가 머리 줄(h1 대시보드) → 오늘 하루 분석(기준일·숫자 칸·보고 문장) → AI 경영 리포트 → 기간별 흐름 → 바로 가기(지금 바로 쓸 수 있어요)이고 h1은 하나다', () => {
+  it('AC-2707.2·AC-17204.1: 숫자가 있으면 차례가 머리 줄(h1 대시보드) → 오늘 하루 분석(기준일·숫자 칸) → 기간별 흐름 → AI 경영 리포트 → 바로 가기(지금 바로 쓸 수 있어요)이고 h1은 하나다', () => {
     notBitPc()
     draw(SAVED)
     expect(screen.getAllByRole('heading', { level: 1 }).map(spoken)).toEqual(['오늘 환자는 5명이에요.'])
@@ -2582,7 +2588,9 @@ describe('dashboard-ux 화면 통합 (TASK-5)', () => {
     const daily = screen.getByRole('region', { name: '오늘 하루 분석' })
     expect(within(daily).getByRole('group', { name: '일별 현황 기준일' })).toBeTruthy()
     expect(within(daily).getByText('오늘 환자 수')).toBeTruthy()
-    expect(within(daily).getByText(REPORT_NAME)).toBeTruthy()
+    // 보고 문장은 숫자 카드 아래 두 칸의 왼쪽 첫 카드다(ui-mockb AC-17204.1)
+    expectOrder(daily, screen.getByText(REPORT_NAME), flow())
+    expect(screen.getByText(REPORT_NAME).closest('[data-part="main"]')).not.toBeNull()
   })
 
   it('AC-2703.1·AC-4404.1·AC-6302.3: 기준일 묶음 "일별 현황 기준일" 안에 날짜 고르기와 적용 글 "숫자 6개와 보고 문장에 적용"이 있다', () => {
@@ -2735,17 +2743,18 @@ describe("고시·공지 칸 자리 (notices TASK-20 · AC-7422.2)", () => {
     vi.mocked(sourceStates).mockResolvedValue([])
   }
 
-  it("AC-7422.2: 숫자가 있으면 '고시·공지' 칸이 일별 현황(오늘 하루 분석) 바로 아래이고 AI 경영 리포트·기간별 흐름 앞이다", async () => {
+  // 시안 B 배치(ui-mockb AC-17204.1): 일별 현황 아래 두 칸의 오른쪽 칸 마지막 카드(재고 · 무상 수리 다음)이고 AI 경영 리포트 앞이다
+  it("AC-7422.2·AC-17204.1: 숫자가 있으면 '고시·공지' 칸이 일별 현황(오늘 하루 분석) 아래 오른쪽 칸이고 AI 경영 리포트 앞이다", async () => {
     answerNotices()
     notBitPc()
     const { container } = draw(SAVED)
     await settle()
     const box = card()!
     expect(box).not.toBeNull()
-    expect(todaySection().nextElementSibling).toBe(box)
-    expectOrder(todaySection(), box, region('우리 병원 AI 경영 리포트'), flow())
+    expect(box.parentElement!.getAttribute('data-part')).toBe('side')
+    expectOrder(todaySection(), box, region('우리 병원 AI 경영 리포트'))
     expect(within(box).getByText('새 관련 글이 없어요')).toBeTruthy()
-    expect(nestedBoxes(container)).toEqual([])
+    expect(contentNested(container)).toEqual([])
   })
 
   it('AC-7422.2: 숫자가 없는 화면(연결 전·읽는 중·처음 읽기 실패)에는 칸을 놓지 않고 읽지도 않는다', async () => {
@@ -2792,24 +2801,27 @@ describe('무상 수리 알림 자리 (contacts AC-6507.1)', () => {
   const drawNotice = (initial: SummarySource = NONE) => render(<BitDashboard today={TODAY} initial={initial} notice={NOTICE} />)
   const headerH1 = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 })
 
-  it('AC-6507.1: 숫자가 있으면 머리 줄(대시보드 · 상태 · 시각 · 읽기 단추) 바로 아래 · 오늘 하루 분석 앞이다', () => {
+  // 시안 B 배치(ui-mockb AC-17204.1): 숫자가 있으면 알림은 일별 현황 아래 두 칸의 오른쪽 칸 카드(재고 다음 · 고시·공지 앞)다 — 맨 위 줄 아래에는 없다
+  const inSide = (el: Element) => el.closest('[data-part="side"]') !== null
+  it('AC-6507.1·AC-17204.1: 숫자가 있으면 오늘 하루 분석 아래 오른쪽 칸이다(머리 줄 아래에는 없다)', () => {
     notBitPc()
     drawNotice(SAVED)
-    expect(noticeEl().previousElementSibling).toBe(headerOf(headerH1()))
-    expectOrder(headerH1(), noticeEl(), todaySection(), flow())
-    expect(region('오늘 브리핑').contains(noticeEl())).toBe(true)
+    expect(inSide(noticeEl())).toBe(true)
+    expect(noticeEl().previousElementSibling).toBeNull() // 재고 알림이 없으면 오른쪽 칸 첫 카드
+    expectOrder(headerH1(), todaySection(), noticeEl(), region('우리 병원 AI 경영 리포트'))
+    expect(region('오늘 브리핑').contains(noticeEl())).toBe(false)
   })
 
-  it('AC-6507.1: 머리 줄 아래 오류 상자(다시 읽기 실패)가 있으면 그 상자 다음이다', async () => {
+  it('AC-6507.1·AC-17204.1: 머리 줄 아래 오류 상자(다시 읽기 실패)가 있어도 오류 상자는 머리 줄 아래, 알림은 오른쪽 칸이다', async () => {
     onBitPc()
     drawNotice(SAVED)
     await answer(failed('E-BIT-READ-FAILED'))
     const alert = screen.getByRole('alert')
-    expect(noticeEl().previousElementSibling).toBe(alert)
-    expectOrder(headerH1(), alert, noticeEl(), todaySection())
+    expect(inSide(noticeEl())).toBe(true)
+    expectOrder(headerH1(), alert, todaySection(), noticeEl())
   })
 
-  it("AC-6507.1: 머리 줄 아래 '이 PC에서 비트를 읽을 수 없어요' 안내가 있으면 그 안내 다음이다", async () => {
+  it("AC-6507.1·AC-17204.1: 머리 줄 아래 '이 PC에서 비트를 읽을 수 없어요' 안내가 있어도 안내는 머리 줄 아래, 알림은 오른쪽 칸이다", async () => {
     onBitPc()
     const user = userEvent.setup({ advanceTimers: () => {} })
     drawNotice()
@@ -2817,8 +2829,8 @@ describe('무상 수리 알림 자리 (contacts AC-6507.1)', () => {
     await user.click(button(BIT_REREAD))
     await answer(NOT_READY)
     const note = screen.getByText(UNREADABLE).closest('[role="status"]')!
-    expect(noticeEl().previousElementSibling).toBe(note)
-    expectOrder(headerH1(), note, noticeEl(), todaySection())
+    expect(inSide(noticeEl())).toBe(true)
+    expectOrder(headerH1(), note, todaySection(), noticeEl())
   })
 
   it('AC-6507.1: 숫자 없이 읽는 중이면 날짜 줄과 읽는 중 블록 다음, 실패면 실패 블록 다음이다', async () => {
@@ -2857,7 +2869,7 @@ describe('무상 수리 알림 자리 (contacts AC-6507.1)', () => {
     expect(screen.getAllByRole('status', { name: NOTICE_NAME })).toHaveLength(1)
     await answer(days())
     expect(screen.getAllByRole('status', { name: NOTICE_NAME })).toHaveLength(1)
-    expectOrder(headerH1(), noticeEl(), todaySection())
+    expectOrder(headerH1(), todaySection(), noticeEl()) // 숫자 화면에서는 오른쪽 칸(ui-mockb AC-17204.1)
   })
 
   it('AC-6507.2: notice를 주지 않으면 지금 그대로다(서버 그림 · 연결 전 · 숫자 화면)', () => {
@@ -2872,7 +2884,9 @@ describe('무상 수리 알림 자리 (contacts AC-6507.1)', () => {
   it('AC-6507.2: BitDashboard는 무상 수리를 읽지 않는다 — 저장 함수·Supabase를 부르지 않고 받은 notice를 DashboardHome에 넘기기만 한다', () => {
     const text = readFileSync(join(process.cwd(), 'src/components/dashboard/live/BitDashboard.tsx'), 'utf8')
     expect(text).not.toMatch(/listWarrantySoon|useWarrantySoon|storage\/contacts|lib\/supabase/)
-    expect(text).toMatch(/notice=\{notice\}/)
+    // 숫자가 있으면 오른쪽 칸 카드(DataBoard), 없으면 맨 위 줄 아래(DashboardHome)로 넘긴다(ui-mockb AC-17204.1)
+    expect(text).toMatch(/notice=\{noticeOf\('card'\)\}/)
+    expect(text).toMatch(/notice=\{status\.kind === 'data' \? null : noticeOf\('line'\)\}/)
   })
 })
 
@@ -2893,7 +2907,7 @@ describe('AC-7512.4: 대시보드 재고 칸 자리', () => {
     return cards[0]!
   }
 
-  it('AC-7512.4·AC-7511.3: 숫자가 있는 일별 현황 — 보고 문장은 왼쪽(1~7), 재고 칸은 오른쪽(9~12)이고 일별 현황 안에 하나뿐이다(맨 위에는 없다)', async () => {
+  it('AC-7512.4·AC-7511.3·AC-17204.1: 숫자가 있으면 — 보고 문장은 왼쪽 칸, 재고 칸은 오른쪽 칸이고 하나뿐이다(맨 위에는 없다)', async () => {
     notBitPc()
     lowStock()
     draw(SAVED)
@@ -2901,13 +2915,17 @@ describe('AC-7512.4: 대시보드 재고 칸 자리', () => {
     const cards = inventoryCards()
     expect(cards).toHaveLength(1)
     const card = cards[0]!
-    expect(todaySection().contains(card)).toBe(true)
+    // 시안 B 배치(ui-mockb AC-17204.1): 일별 현황 아래 두 칸(1.67 : 1) — 왼쪽 칸 첫 카드가 보고 문장, 오른쪽 칸 첫 카드가 재고
+    expectOrder(todaySection(), card)
     const right = card.parentElement!
-    expect(classesOf(right)).toEqual(expect.arrayContaining(['lg:col-span-4', 'lg:col-start-9']))
+    expect(right.getAttribute('data-part')).toBe('side')
+    expect(right.firstElementChild).toBe(card)
+    expect(classesOf(right)).toContain('flex-1')
     const left = right.previousElementSibling!
-    expect(classesOf(left)).toContain('lg:col-span-7')
+    expect(left.getAttribute('data-part')).toBe('main')
+    expect(classesOf(left)).toContain('flex-[1.67]')
     expect(within(left as HTMLElement).getByText(REPORT_NAME)).toBeTruthy()
-    expect(classesOf(right.parentElement!)).toEqual(expect.arrayContaining(['lg:grid', 'lg:grid-cols-12']))
+    expect(right.parentElement!.getAttribute('data-part')).toBe('board')
     expect(loadInventory).toHaveBeenCalledWith({ seed: false })
   })
 
@@ -2932,7 +2950,7 @@ describe('AC-7512.4: 대시보드 재고 칸 자리', () => {
     await settle()
     const cards = inventoryCards()
     expect(cards).toHaveLength(1)
-    expect(todaySection().contains(cards[0]!)).toBe(true)
+    expect(cards[0]!.closest('[data-part="side"]')).not.toBeNull()
   })
 
   it('AC-7512.4: 비트 읽기 실패 — 재고 칸이 맨 위에 하나', async () => {
@@ -2955,7 +2973,7 @@ describe('AC-7512.4: 대시보드 재고 칸 자리', () => {
     render(<BitDashboard today={TODAY} initial={SAVED} inventoryOnTop={false} />)
     await settle()
     expect(inventoryCards()).toHaveLength(1)
-    expect(todaySection().contains(inventoryCards()[0]!)).toBe(true)
+    expect(inventoryCards()[0]!.closest('[data-part="side"]')).not.toBeNull()
   })
 
   it('AC-7512.4: 알림이 없으면 재고 칸이 없고 보고 문장·연결 전 모양은 지금 그대로다(재고를 읽지 못해도)', async () => {
@@ -2976,8 +2994,9 @@ describe('AC-7512.4: 대시보드 재고 칸 자리', () => {
     draw(SAVED)
     await settle()
     expect(inventoryCards()).toHaveLength(0)
-    const report = screen.getByText(REPORT_NAME).closest('div')!.parentElement!
-    expect(report.parentElement).toBe(todaySection())
+    // 보고 문장은 왼쪽 칸 그대로이고, 오른쪽 칸은 비어 접힌다(ui-mockb AC-17204.1)
+    expect(screen.getByText(REPORT_NAME).closest('[data-part="main"]')).not.toBeNull()
+    expect(document.querySelector('[data-part="side"]')!.children).toHaveLength(0)
   })
 })
 
@@ -3001,11 +3020,12 @@ describe('입지 알림 자리 (location AC-7915.2)', () => {
   const watchEl = () => screen.getByRole('status', { name: LOCATION_NAME })
   const headerH1 = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 })
 
-  it('AC-7915.2: 숫자가 있으면 머리 줄 → 무상 수리 알림 → 입지 알림 → 오늘 하루 분석 차례다', () => {
+  // 시안 B 배치(ui-mockb AC-17204.1): 숫자가 있으면 무상 수리 알림은 오른쪽 칸 카드로 옮겨 가고, 입지 알림은 머리 줄 바로 아래 그대로다
+  it('AC-7915.2·AC-17204.1: 숫자가 있으면 머리 줄 → 입지 알림 → 오늘 하루 분석 → (오른쪽 칸) 무상 수리 알림 차례다', () => {
     notBitPc()
     render(<BitDashboard today={TODAY} initial={SAVED} notice={NOTICE} locationNotice={WATCH} />)
-    expect(watchEl().previousElementSibling).toBe(noticeEl())
-    expectOrder(headerH1(), noticeEl(), watchEl(), todaySection(), flow())
+    expect(watchEl().previousElementSibling).toBe(headerOf(headerH1()))
+    expectOrder(headerH1(), watchEl(), todaySection(), noticeEl())
     expect(region('오늘 브리핑').contains(watchEl())).toBe(true)
   })
 
@@ -3040,7 +3060,7 @@ describe('입지 알림 자리 (location AC-7915.2)', () => {
     expect(screen.getAllByRole('status', { name: LOCATION_NAME })).toHaveLength(1)
     await answer(days())
     expect(screen.getAllByRole('status', { name: LOCATION_NAME })).toHaveLength(1)
-    expectOrder(headerH1(), noticeEl(), watchEl(), todaySection())
+    expectOrder(headerH1(), watchEl(), todaySection(), noticeEl())
   })
 
   it('AC-7915.3: locationNotice를 주지 않거나 null이면 지금 그대로다(서버 그림 · 연결 전 · 숫자 화면)', () => {

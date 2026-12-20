@@ -167,8 +167,9 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
 
   return (
     <>
-      {/* 고시·공지 점검 규칙 경고(notices AC-7422.1): 맨 위. 확인할 글이 없거나 읽는 중·실패·데스크면 아무것도 그리지 않는다 */}
-      <RuleAlert />
+      {/* 고시·공지 점검 규칙 경고(notices AC-7422.1 · rule-auto AC-7816): 확인할 글이 없거나 읽는 중·실패·데스크면 아무것도 그리지 않는다.
+          자리는 BitDashboard가 정한다(ui-mockb AC-17204.1: 숫자가 있으면 숫자 카드 아래, 없으면 맨 위). 처음 읽기 실패 카드가 있으면 그 카드보다 위 맨 위 */}
+      {failedCard && <RuleAlert />}
       {failedCard && <InventoryAlertCard today={today} />}
       {/* 오류 카드와 그 아래 [다시 읽기]: 시안에 없어 통계 탭의 같은 카드 모양(StatsScreen ErrorWithAction)을 따른다 */}
       {failedCard && (
@@ -192,7 +193,8 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
         onBitLoaded={markBitLoaded}
         savedRefresh={showsSaved ? { refreshing: drawn.retrying, failed: drawn.failed, onRefresh: readAgain } : undefined}
         inventoryOnTop={!failedCard}
-        notice={<WarrantyNotice items={warranty} today={today} />}
+        notice={(look) => <WarrantyNotice items={warranty} today={today} look={look} />}
+        rules={failedCard ? undefined : (place) => <RuleAlert place={place} />}
         locationNotice={<LocationAlert events={watch.events} onClose={watch.close} />}
         uisUpload={(look) => <UisUpload look={look} upload={upload} />}
       />

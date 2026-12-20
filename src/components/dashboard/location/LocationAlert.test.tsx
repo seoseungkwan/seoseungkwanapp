@@ -218,9 +218,10 @@ describe('LocationAlert: 알릴 것이 없을 때 (AC-7915.3)', () => {
 })
 
 describe('LocationAlert: 모양 (AC-7915.2, 시안 .wnote·.wnr)', () => {
-  it('AC-7915.2: 묶음은 무상 수리 알림과 같은 옅은 회색 바탕·모서리·폭·위 간격이고, 바로 앞이 알림 묶음(role=status)이면 위 간격이 8px(시안 .wnote + .wnote)이다', () => {
+  // ui-mockb(AC-17204.1, 시안 B 카드): 옅은 회색 띠 → 무상 수리 알림과 같은 주의 테두리 카드
+  it('AC-7915.2·AC-17204.1: 묶음은 무상 수리 알림과 같은 바탕·모서리·테두리·위 간격이고, 바로 앞이 알림 묶음(role=status)이면 위 간격이 8px(시안 .wnote + .wnote)이다', () => {
     draw([OPENED])
-    expect(tokens(box())).toEqual(expect.arrayContaining(['mt-3', 'max-w-130', 'rounded-control', 'bg-canvas', '[[role=status]+&]:mt-2']))
+    expect(tokens(box())).toEqual(expect.arrayContaining(['mt-4', 'rounded-card', 'border', 'border-warning-edge', 'bg-surface', '[[role=status]+&]:mt-2']))
     expect(tokens(box()).join(' ')).not.toMatch(/negative/)
   })
 

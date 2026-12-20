@@ -125,8 +125,16 @@ const flow = () => region('기간별 흐름')
 const chart = (name: string) => screen.getByRole('group', { name })
 const link = (name: string) => screen.getByRole('link', { name })
 const noText = (text: string | RegExp) => expect(screen.queryByText(text)).toBeNull()
-const kpiCells = () => Array.from(todaySection().querySelector(':scope > div.grid')!.children)
-const cell = (label: string) => kpiCells().find((c) => c.querySelector('span')?.textContent === label) as HTMLElement
+// 숫자 칸 = 시안 B 숫자 카드(ui-mockb AC-17204.2). 세는 숫자의 보이는 쪽은 aria-hidden이라 읽기 프로그램 글(aria-hidden을 뺀 복사본)로 본다
+const spokenCopy = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy as HTMLElement
+}
+const kpiCells = () => Array.from(todaySection().querySelector(':scope > div.grid')!.children).map(spokenCopy)
+const cell = (label: string) => kpiCells().find((c) => c.firstElementChild?.textContent === label) as HTMLElement
+// 칸 이름 + 값(첫 두 줄 — 칸 아래 글 빼고)
+const headOf = (el: Element) => Array.from(el.children).slice(0, 2).map((part) => part.textContent).join('')
 const textOf = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 const hasAll = (el: Element, classes: string) => expect((el.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(tokens(classes)))
@@ -343,9 +351,9 @@ describe('AC-8811.4: 일별 현황', () => {
       expect(within(cell(label)).getByText('–')).toBeTruthy()
       expect(within(cell(label)).getByText(NA)).toBeTruthy()
     }
-    expect(cell('환자 수').firstElementChild!.textContent).toBe('환자 수132명')
-    expect(cell('신환').firstElementChild!.textContent).toBe('신환9명')
-    expect(cell('재진').firstElementChild!.textContent).toBe('재진123명')
+    expect(headOf(cell('환자 수'))).toBe('환자 수132명')
+    expect(headOf(cell('신환'))).toBe('신환9명')
+    expect(headOf(cell('재진'))).toBe('재진123명')
     expect(textOf(kpiCells()[5]!)).toContain('8명')
     expect(screen.getByText('10월 30일 환자 132명이 왔습니다.')).toBeTruthy()
   })
@@ -469,11 +477,12 @@ describe('AC-8811.7: 비트·이지스·그 밖 의원은 지금 그대로', () 
 })
 
 describe('AC-8811.8: AI 요약', () => {
-  it('AC-8811.8: 의사랑 · 저장된 숫자 있음이면 AI 경영 리포트 요약이 지금 자리(일별 현황 다음 · 기간별 흐름 앞)에 있다', () => {
+  // 시안 B 차례(ui-mockb AC-17204.1): AI 경영 리포트는 두 칸(보고 문장 · 기간별 흐름 | 오른쪽 칸) 아래 온 너비, 나머지 그래프 앞이다
+  it('AC-8811.8·AC-17204.1: 의사랑 · 저장된 숫자 있음이면 AI 경영 리포트 요약이 비트와 같은 자리(기간별 흐름 다음 · 나머지 그래프 앞)에 있다', () => {
     notBitPc()
     draw(SAVED_UIS)
     const brief = screen.getByRole('region', { name: /^우리 병원 AI 경영 리포트/ })
-    expectOrder(todaySection(), brief, flow())
+    expectOrder(todaySection(), flow(), brief, chart('신환 재방문율'))
   })
 })
 

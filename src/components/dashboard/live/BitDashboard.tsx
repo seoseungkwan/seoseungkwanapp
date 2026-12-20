@@ -2,25 +2,25 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
-import { AiBrief } from '@/components/dashboard/ai/AiBrief'
 import { DashboardHome } from '@/components/dashboard/briefing/DashboardHome'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
-import { NoticesCard } from '@/components/dashboard/notices/NoticesCard'
-import { DailySection, sentenceNote } from '@/components/dashboard/summary/DailySection'
+import type { RulePlace } from '@/components/dashboard/notices/RuleAlert'
+import { sentenceNote } from '@/components/dashboard/summary/DailySection'
 import { DashboardAnalysis, type DashboardAnalysisProps } from '@/components/dashboard/summary/DashboardAnalysis'
-import { FlowSection } from '@/components/dashboard/summary/FlowSection'
-import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { isConnected, type OlderDays, type SummarySource } from '@/components/dashboard/summary/source'
 import { longDate, todayView } from '@/components/dashboard/summary/view'
+import type { WarrantyLook } from '@/components/dashboard/warranty/WarrantyNotice'
 import { useDemo } from '@/components/demo/useDemo'
 import { useHiddenTabs } from '@/components/shell/role'
 import { useReadOnly } from '@/components/shell/viewing'
+import { Toast } from '@/components/ui/Toast'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { canReachHelper, chromeRuntime } from '@/lib/helperLink/connect'
 import type { Honorific } from '@/types/clinicProfile'
 import type { ErrorCode } from '@/types/errors'
 import type { DayPayload } from '@/types/payload'
 import { createStatsWorker } from '@/workers/statsClient'
+import { DataBoard } from './DataBoard'
 import { DateControl, inDateRange } from './DateControl'
 import { BIT_IN_USE, ReadFailed, ReadingBlock, RereadAlert, SavedRefreshAlert, StatusHeader, UnreadableNote, type SavedRefresh } from './ReadStatus'
 import { readBitDays, type ReadResult } from './readBitDays'
@@ -154,6 +154,9 @@ function emptyLook(status: Status, honorific: Honorific): EmptyLook {
  * locationNotice: notice 바로 아래 새 경쟁 의원 알림(location AC-7915.2, 관리자만). notice와 같이 LiveDashboard가 읽어 넘기고 그대로 넘기기만 한다(읽지 않음)
  * uisUpload: 의사랑 올리기 칸을 그리는 함수(uisarang-upload design.md §10-1·§10-2). 의사랑 의원 · 보는 중 아님에만 부른다 — 숫자가 있으면 'folded'(머리 줄 아래),
  * 없으면 'open'(시작 칸). 주지 않으면 그 자리에 아무것도 없다. 올리기 상태는 부르는 쪽(LiveDashboard)이 이 컴포넌트의 key 밖에서 든다
+ * 시안 B 배치(ui-mockb AC-17204.1, design.md §5): 숫자가 있으면 몸은 DataBoard다. notice는 그리는 함수로도 받는다 — 숫자가 있으면 'card'(오른쪽 칸 무상 수리 카드),
+ * 없으면 'line'(지금처럼 맨 위 줄 아래). rules: 점검 규칙 띠 묶음(RuleAlert)을 그리는 함수 — 숫자가 있으면 'below'(숫자 카드 아래), 없으면 'top'(맨 위, 재고 칸보다 앞)
+ * [비트에서 다시 읽기] · [저장된 숫자 새로고침]을 눌러 숫자로 끝나면 공용 알림 띠 "다시 읽었어요"(✓)를 띄운다(AC-17204.4, design.md §7). 저절로 읽은 답에는 띄우지 않는다
  */
 export function BitDashboard({
   today,
@@ -167,6 +170,7 @@ export function BitDashboard({
   notice,
   locationNotice,
   uisUpload,
+  rules,
 }: {
   today: string
   initial: SummarySource
@@ -176,9 +180,10 @@ export function BitDashboard({
   onBitLoaded?: () => void
   savedRefresh?: SavedRefresh
   inventoryOnTop?: boolean
-  notice?: ReactNode
+  notice?: ReactNode | ((look: WarrantyLook) => ReactNode)
   locationNotice?: ReactNode
   uisUpload?: (look: UisUploadLook) => ReactNode
+  rules?: (place: RulePlace) => ReactNode
 }) {
   // 체험판에서 주 관리자가 끈 탭은 기능 목차에서도 뺀다(specs/demo AC-14009.5). 로그인한 사람의 목차는 관리자만 보는 탭이 있어도 그대로다
   const hiddenTabs = useHiddenTabs()
@@ -204,6 +209,10 @@ export function BitDashboard({
   const [attempt, setAttempt] = useState(0)
   const [picked, setPicked] = useState<string | null>(null) // 고른 지난 날. null이면 오늘이라, 연 채 날짜가 바뀌어도 오늘을 따라간다
   const pressedNow = useRef(false) // 직접 눌렀다는 표시: 다음 읽기 하나에만 쓴다
+  // 알림 띠 "다시 읽었어요"(AC-17204.4): 올릴 때마다 새로 띄운다(0 = 아직 없음). 새로고침은 누른 뒤 읽는 중 → 끝으로 본다
+  const [toastKey, setToastKey] = useState(0)
+  const [refreshPressed, setRefreshPressed] = useState(false)
+  const [wasRefreshing, setWasRefreshing] = useState(false)
   // 마지막으로 받은 onBitLoaded·묶음 정의. 읽기 효과의 의존에 넣지 않는다(부모가 다시 그려도 읽기를 다시 시작하지 않게)
   const bitLoaded = useRef(onBitLoaded)
   const groupDefs = useRef(defsOf(groups))
@@ -265,6 +274,8 @@ export function BitDashboard({
         if (leaving.signal.aborted) return
         setStatus((current) => finishRead(current, result, Date.now(), pressed))
         if (result.kind === 'days') bitLoaded.current?.()
+        // 직접 누른 다시 읽기가 숫자로 끝남(AC-17204.4): 알림 띠 "다시 읽었어요"
+        if (result.kind === 'days' && pressed) setToastKey((n) => n + 1)
       })
     }
     if (runtime) read()
@@ -284,50 +295,56 @@ export function BitDashboard({
     pressedNow.current = true
     setAttempt((n) => n + 1)
   }
+  // 저장 숫자 새로고침을 직접 눌렀고(refreshPressed) 읽는 중이 끝나 실패가 아니면 알림 띠(AC-17204.4). 그리는 중에 읽는 중 → 끝을 본다(효과 없이)
+  const refreshingNow = savedRefresh?.refreshing === true
+  if (refreshingNow !== wasRefreshing) {
+    setWasRefreshing(refreshingNow)
+    if (!refreshingNow && refreshPressed) {
+      setRefreshPressed(false)
+      if (savedRefresh?.failed !== true) setToastKey((n) => n + 1)
+    }
+  }
+  const refresh: SavedRefresh | null =
+    savedRefresh === undefined
+      ? null
+      : {
+          ...savedRefresh,
+          onRefresh: () => {
+            setRefreshPressed(true)
+            savedRefresh.onRefresh()
+          },
+        }
+  const noticeOf = (look: WarrantyLook) => (typeof notice === 'function' ? notice(look) : notice)
   // 묶음·옛 기간 읽기는 DashboardAnalysis의 새 prop이 아니라 source 안으로 간다(tab-frame AC-312.2)
   const source: SummarySource =
     status.kind === 'data'
       ? { kind: 'data', days: status.days, groups: groups === null || groups === 'pending' ? groups : groups.lines, ...(older === undefined ? {} : { older }) }
       : { kind: 'none' }
 
-  // 숫자가 있는 화면(dashboard-ux AC-2707.2): 머리 줄 → 일별 현황(기준일·숫자 칸·보고 문장) → AI 경영 리포트 요약 → 기간별 흐름.
-  // AI 요약은 일 숫자가 하나라도 있을 때만 놓는다(AC-2704.1: 연결 전·뼈대·읽는 중에는 읽지 않는다)
-  // 큰 칸은 머리말(data-rise="0") 다음 차례로 data-rise "1"~"5"로 떠오른다(ui-glow AC-17112.5, 움직임 줄이기면 없음)
+  // 숫자가 있는 화면(ui-mockb AC-17204.1, design.md §5): 머리 줄 → 알림 줄 → DataBoard(오늘 하루 · Q 띠 · 두 칸 · AI 경영 리포트 · 나머지 그래프) → 사전점검 → 기능 목차.
+  // AI 요약은 일 숫자가 하나라도 있을 때만 놓는다(AC-2704.1: 연결 전·뼈대·읽는 중에는 읽지 않는다). 칸마다 차례로 떠오른다(AC-17204.5, 움직임 줄이기면 없음)
   const look = emptyLook(status, honorific)
-  const { emptyChip, emptyText, emptyNote, ...flowLook } = look
+  const { emptyChip, emptyText, emptyNote } = look
   // 머리말 숫자(ui-glow AC-17112.1): 고른 날 첫 숫자 칸('오늘 환자 수' · '환자 수')과 같은 값(todayView). 그날 줄이 없으면 null → 머리말 "대시보드"(AC-17112.3)
   const selectedPatients = status.kind === 'data' ? (todayView(selected, status.days).counts?.patients ?? null) : null
   const headline = selectedPatients === null ? null : { when: selected === today ? '오늘' : longDate(selected), count: selectedPatients }
   const analysis =
     status.kind === 'data' ? (
-      <>
-        <DailySection
-          rise="1"
-          today={today}
-          day={selected}
-          source={source}
-          emptyChip={emptyChip}
-          emptyText={emptyText}
-          emptyNote={emptyNote}
-          ptKey={ptKeyOf(groups)}
-          uis={isUis}
-          dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay ? null : day)} />}
-          // key: 날짜를 바꾸면 복사 결과 표시가 다른 날 문장에 남지 않는다. 재고 칸은 날짜와 상관없이 그대로다(다시 읽지 않는다)
-          sentence={
-            <InventoryAlertCard today={today}>
-              <ReportBlock key={selected} today={today} days={status.days} selected={selected} uis={isUis} />
-            </InventoryAlertCard>
-          }
-        />
-        {/* 고시·공지 칸(notices AC-7422.2): 일별 현황 바로 아래. 숫자가 있는 화면에만 놓는다 */}
-        <NoticesCard />
-        {status.days.length > 0 && (
-          <div className="mt-12 max-md:mt-8" data-rise="3">
-            <AiBrief today={today} honorific={honorific} />
-          </div>
-        )}
-        <FlowSection rise="4" today={today} source={source} {...flowLook} uis={isUis} />
-      </>
+      <DataBoard
+        today={today}
+        selected={selected}
+        days={status.days}
+        source={source}
+        honorific={honorific}
+        uis={isUis}
+        ptKey={ptKeyOf(groups)}
+        emptyChip={emptyChip}
+        emptyText={emptyText}
+        emptyNote={emptyNote}
+        dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay ? null : day)} />}
+        rules={rules?.('below')}
+        notice={noticeOf('card')}
+      />
     ) : (
       <DashboardAnalysis today={today} day={selected} source={source} {...look} />
     )
@@ -359,7 +376,7 @@ export function BitDashboard({
               failed={status.code !== null}
               onReread={readAgain}
               bitReadable={bitReadable}
-              savedRefresh={savedRefresh ?? null}
+              savedRefresh={refresh}
               variant={isUis ? 'uisarang' : 'bit'}
               lastDay={isUis ? latestDay(status.days, today) : null}
               patients={headline}
@@ -374,7 +391,7 @@ export function BitDashboard({
               />
             )}
             {savedRefresh?.failed === true && status.readAt === null && (
-              <SavedRefreshAlert refreshing={savedRefresh.refreshing} disabled={savedRefresh.refreshing || status.reading} onRetry={savedRefresh.onRefresh} />
+              <SavedRefreshAlert refreshing={savedRefresh.refreshing} disabled={savedRefresh.refreshing || status.reading} onRetry={refresh?.onRefresh ?? savedRefresh.onRefresh} />
             )}
             {status.unreadable && <UnreadableNote />}
             {/* 의사랑 올리기 칸(접은 모양, AC-8811.2): 머리 줄(과 그 아래 오류 상자) 다음 · 알림·일별 현황 앞(시안 ?s=dash-data·?s=dash-ok) */}
@@ -383,17 +400,20 @@ export function BitDashboard({
         )
       }
       analysis={analysis}
-      notice={notice}
+      // 숫자가 있으면 무상 수리 알림은 오른쪽 칸 카드(DataBoard)로 옮긴다 — 맨 위 줄 아래에는 없다
+      notice={status.kind === 'data' ? null : noticeOf('line')}
       locationNotice={locationNotice}
       hiddenFeatures={hiddenFeatures}
     />
   )
-  // 숫자가 없는 모양: 재고 칸이 대시보드 내용 맨 위(AC-7512.4). 자리는 모양과 상관없이 늘 두어(숫자가 있으면 빈 자리)
-  // 읽는 중 → 숫자로 바뀔 때 DashboardHome이 다시 만들어지지 않는다
+  // 숫자가 없는 모양: 점검 규칙 띠 묶음 → 재고 칸이 대시보드 내용 맨 위(notices AC-7422.1 · rule-auto AC-7816.3, inventory AC-7512.4).
+  // 자리는 모양과 상관없이 늘 두어(숫자가 있으면 빈 자리) 읽는 중 → 숫자로 바뀔 때 DashboardHome이 다시 만들어지지 않는다. 알림 띠는 맨 끝 자리(화면 아래 가운데 고정)
   return (
     <>
+      {status.kind !== 'data' ? (rules?.('top') ?? null) : null}
       {status.kind !== 'data' && inventoryOnTop ? <InventoryAlertCard today={today} /> : null}
       {home}
+      {toastKey > 0 ? <Toast key={toastKey} text="다시 읽었어요" /> : null}
     </>
   )
 }

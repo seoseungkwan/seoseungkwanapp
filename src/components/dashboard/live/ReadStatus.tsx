@@ -120,6 +120,10 @@ function uploadedText(savedAt: string | null, lastDay: string | null): string | 
   return `마지막으로 올린 때 ${Number(parts.month)}월 ${Number(parts.day)}일 ${parts.hour}:${parts.minute} · ${longDate(lastDay)}까지 있어요`
 }
 
+// 머리 줄 아래 알림 줄(ui-mockb design.md §5 2, 시안 .panel): 온 너비 카드 — 오류(다시 읽기 · 새로고침 실패)는 나쁨 테두리, 안내(읽을 수 없음)는 주의 테두리. 글 · 단추는 그대로
+const ALERT_CARD = `mt-4 flex items-start gap-2 rounded-card border ${ds.edge.negative} bg-surface px-6 py-4`
+const NOTE_CARD = `mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-card border ${ds.edge.attention} bg-surface px-6 py-4 max-md:grid`
+
 /** 저장 숫자 새로고침(dashboard-ux AC-2701.7·AC-2701.8): LiveDashboard가 저장 숫자를 다시 읽는 중인지·실패했는지와 누름 */
 export type SavedRefresh = { refreshing: boolean; failed: boolean; onRefresh(): void }
 
@@ -138,10 +142,11 @@ export function ReadSpin() {
 }
 
 /** 머리 줄 읽기 단추 하나: 읽는 동안 도는 표시와 바뀐 글, 막힘 */
+// 시안 B(ui-mockb AC-17204.3, 시안 action('reload', sync 아이콘 + 글)): 보통 크기 보조 단추(36px) + 다시 읽기 아이콘. 읽는 동안은 아이콘 대신 도는 표시
 function ReadButton({ label, busyLabel, busy, disabled, onClick }: { label: string; busyLabel: string; busy: boolean; disabled: boolean; onClick(): void }) {
   return (
-    <button type="button" className={`${ds.button.secondarySmall} max-md:w-full`} disabled={disabled} onClick={onClick}>
-      {busy && <span aria-hidden="true" className="bit-read-spin" />}
+    <button type="button" className={`${ds.button.secondary} max-md:w-full`} disabled={disabled} onClick={onClick}>
+      {busy ? <span aria-hidden="true" className="bit-read-spin" /> : <Icon name="reload" size={16} className="shrink-0" />}
       {busy ? busyLabel : label}
     </button>
   )
@@ -195,10 +200,14 @@ export function StatusHeader({
   const showBit = bitReadable && !failed && !readOnly && !uis
   const showConnect = !bitReadable && !readOnly && !uis
   // 오른쪽 도구(시안 .heading-side): 위 줄 칩 · 시각 글, 아래 줄 읽기 단추. 오른쪽 끝에 맞추고 시각 글이 길면 그 줄 안에서 꺾인다
+  // 오른쪽 세로 칸(ui-mockb AC-17204.3, 시안 .heading-side): 출처 꼬리표(앞 점은 숨 쉬는 고리 data-breath, 꾸밈) · 읽은 시각 → 그 아래 읽기 단추
   const aside = (
     <div className="flex max-w-150 flex-col items-end gap-3">
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-        <span className={chip.className}>{chip.text}</span>
+        <span className={chip.className}>
+          <span aria-hidden="true" data-breath="" className="size-1.75 shrink-0 rounded-tag bg-current" />
+          {chip.text}
+        </span>
         {when !== null && (
           <p className="flex min-w-0 items-center gap-1.5 text-small text-ink-2">
             <Icon name="clock" size={14} className="shrink-0 text-muted" />
@@ -213,7 +222,7 @@ export function StatusHeader({
           )}
           {showBit && <ReadButton label="비트에서 다시 읽기" busyLabel="비트에서 읽는 중" busy={reading} disabled={busy} onClick={onReread} />}
           {showConnect && (
-            <Link href={CONNECT_CHECK} className={`${ds.button.secondarySmall} no-underline max-md:w-full`}>
+            <Link href={CONNECT_CHECK} className={`${ds.button.secondary} no-underline max-md:w-full`}>
               비트 PC 연결 안내
             </Link>
           )}
@@ -246,7 +255,7 @@ export function SavedRefreshAlert({ refreshing, disabled, onRetry }: { refreshin
   const code: ErrorCode = 'E-STATS-READ-FAILED'
   const { what, fix } = errorInfo(code)
   return (
-    <div role="alert" className="mt-3 flex max-w-130 items-start gap-2 rounded-control bg-negative-soft px-4 py-3">
+    <div role="alert" className={ALERT_CARD}>
       <Icon name="stop" className="mt-0.5 shrink-0 text-negative" />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="text-body font-semibold text-negative">{what}</p>
@@ -262,10 +271,10 @@ export function SavedRefreshAlert({ refreshing, disabled, onRetry }: { refreshin
   )
 }
 
-/** 숫자가 있는 화면에서 직접 눌렀는데 이 PC에서 읽을 수 없음(AC-601.16): 오류가 아니라 안내다. 바탕은 앱 안 브라우저 안내 상자와 같다(canvas, 테두리 없음, UI_GUIDE '상자 안 상자 금지') */
+/** 숫자가 있는 화면에서 직접 눌렀는데 이 PC에서 읽을 수 없음(AC-601.16): 오류가 아니라 안내다. 시안 B 온 너비 카드 · 주의 테두리(NOTE_CARD) */
 export function UnreadableNote() {
   return (
-    <div role="status" className="mt-3 flex max-w-130 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-control bg-canvas px-4 py-3 max-md:grid">
+    <div role="status" className={NOTE_CARD}>
       <p className="min-w-0 text-body text-ink-2">{UNREADABLE}</p>
       <Link href={CONNECT_CHECK} className={`${ds.button.secondary} no-underline`}>
         연결 확인
@@ -292,7 +301,7 @@ export function RereadAlert({
   const { what, fix } = errorInfo(code)
   const kept = readAt === null ? '아래 숫자는 저장해 둔 그대로예요.' : `아래 숫자는 ${timeText(readAt)}에 읽은 그대로예요.`
   return (
-    <div role="alert" className="mt-3 flex max-w-130 items-start gap-2 rounded-control bg-negative-soft px-4 py-3">
+    <div role="alert" className={ALERT_CARD}>
       <Icon name="stop" className="mt-0.5 shrink-0 text-negative" />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="text-body font-semibold text-negative">{what}</p>

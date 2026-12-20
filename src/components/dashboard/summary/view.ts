@@ -83,6 +83,19 @@ export function todayView(today: string, days: readonly DayPayload[]): TodayView
   }
 }
 
+/**
+ * 숫자 카드 작은 선(ui-mockb AC-17204.2, 시안 '최근 7회 진료일 추이'): upTo 이하에서 환자가 있는 진료일 최근 7개(오랜 것 → 최근)의 pick 값.
+ * 손에 든 날 줄의 숫자만 고른다(새 셈 없음). 한 날이라도 값을 모르거나(undefined) 두 날보다 적으면 null — 작은 선을 그리지 않는다
+ */
+export function recentSpark(days: readonly DayPayload[], upTo: string, pick: (row: DayPayload) => number | undefined): number[] | null {
+  const byDay = new Map<string, DayPayload>()
+  for (const d of days) if (compareYmd(d.day, upTo) <= 0 && d.totals.patients > 0) byDay.set(d.day, d)
+  const recent = [...byDay.values()].sort((a, b) => compareYmd(a.day, b.day)).slice(-7)
+  if (recent.length < 2) return null
+  const values = recent.map(pick)
+  return values.every((v): v is number => typeof v === 'number' && Number.isFinite(v)) ? values : null
+}
+
 // 물리치료 칸(spec desk-feedback AC-6302.2): 그날 줄(todayView와 같은 rowOn — 같은 날은 뒤의 것)에서 물리치료 묶음 열쇠 줄의 환자 수.
 // 열쇠 줄이 없으면 그날 묶음 처방이 없는 것이라 0, 그날 줄이 없으면 null이다
 export function ptCount(day: string, days: readonly DayPayload[], key: string): number | null {

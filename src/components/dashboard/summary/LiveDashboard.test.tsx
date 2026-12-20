@@ -824,7 +824,8 @@ describe('AC-606.8·AC-606.1: 통계 탭 묶음을 저장 숫자 읽기와 함�
     // 숫자 칸·다른 그래프는 저장 숫자로 바로 그린다
     expect(bigLine().textContent).toBe(SAVED_H1)
     // 숫자 칸 줄은 기준일 묶음 다음 grid다(dashboard-ux AC-2703.1)
-    expect(screen.getByRole('region', { name: '오늘 하루 분석' }).querySelector(':scope > div.grid')!.children[0]!.textContent).toBe('오늘 환자 수5명')
+    // 첫 칸은 시안 B 숫자 카드(ui-mockb AC-17204.2) — 세는 숫자의 보이는 쪽(aria-hidden)을 뺀 읽기 프로그램 글로 본다
+    expect(spoken(screen.getByRole('region', { name: '오늘 하루 분석' }).querySelector(':scope > div.grid')!.children[0]!)).toBe('오늘 환자 수5명')
     for (const name of ['환자 수 추이', '신환 재방문율', '요일별 환자 수']) expect(screen.getByRole('group', { name })).toBeTruthy()
     expect(within(rankChart()).getByRole('status').textContent).toBe(GROUPS_PENDING)
     expect(rankChart().querySelector('ol[aria-label]')).toBeNull()
@@ -1028,7 +1029,7 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
     // 체험판(specs/demo)의 둘은 읽는 곳이 아니라 이 표를 흉내 내는 쪽이다(지어낸 줄 · 저장 규칙)
     const demo = ['src/lib/demo/packs/stats/index.ts', 'src/lib/demo/packs/stats/tables.ts']
     expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts'])
-  })
+  }, 60_000) // src 전체 파일을 훑는다 — 여러 시험이 함께 도는 PC에서 기본 5초를 넘는 일이 있어 넉넉히 둔다
 
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {
     const clients = appFiles('src/components/dashboard/briefing').filter(isClient)
@@ -1227,38 +1228,40 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     vi.mocked(ruleChangeAlerts).mockImplementation(pendingRead)
   })
 
-  it('AC-7816.1: 저장 숫자를 읽은 뒤 맨 위(날짜 줄·머리 줄·일별 현황보다 앞)에 노랑 띠를 새 글로 놓는다 — 뼈대 동안은 없다', async () => {
+  // 시안 B 배치(ui-mockb AC-17204.1, design.md §5 5): 숫자가 있으면 띠 묶음은 숫자 카드(오늘 하루 분석) 바로 아래 · 두 칸 앞이다. 숫자가 없는 화면은 지금처럼 맨 위
+  it('AC-7816.1·AC-17204.1: 저장 숫자를 읽은 뒤 숫자 카드(오늘 하루 분석) 바로 아래에 노랑 띠를 새 글로 놓는다 — 뼈대 동안은 없다', async () => {
     vi.mocked(ruleAlerts).mockResolvedValue([ALERT])
     notBitPc()
-    const { container } = draw()
+    draw()
     expect(warning()).toBeNull()
     await savedAnswer(SAVED_ROWS)
     const box = warning()
     expect(box).not.toBeNull()
-    expect(container.firstElementChild?.firstElementChild).toBe(box)
-    expectOrder(box!, screen.getByRole('heading', { level: 1, name: HEADER_H1 }), screen.getByRole('region', { name: '오늘 하루 분석' }))
+    const today = screen.getByRole('region', { name: '오늘 하루 분석' })
+    expect(today.nextElementSibling).toBe(box!.parentElement)
+    expectOrder(screen.getByRole('heading', { level: 1, name: HEADER_H1 }), today, box!, screen.getByRole('region', { name: '기간별 흐름' }))
     expect(box?.textContent).toBe(
       `Q${WARN_TITLE}직접 확인 필요새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.글 보기`,
     )
     expect(within(box as HTMLElement).getByRole('link', { name: '글 보기' }).getAttribute('href')).toBe(`/notices?id=${ALERT.id}`)
   })
 
-  it('AC-7816.2: 둘 다 있으면 맨 위 한 묶음에 노랑 먼저, 파랑 다음이고 둘 다 머리 줄보다 앞이다', async () => {
+  it('AC-7816.2·AC-17204.1: 둘 다 있으면 숫자 카드 아래 한 묶음에 노랑 먼저, 파랑 다음이다', async () => {
     vi.mocked(ruleAlerts).mockResolvedValue([ALERT])
     vi.mocked(ruleChangeAlerts).mockResolvedValue([CHANGE])
     notBitPc()
-    const { container } = draw()
+    draw()
     await savedAnswer(SAVED_ROWS)
-    const top = container.firstElementChild as HTMLElement
-    expect(Array.from(top.children)).toEqual([warning(), changeBand()])
-    expectOrder(warning()!, changeBand()!, screen.getByRole('heading', { level: 1, name: HEADER_H1 }))
+    const group = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
+    expect(Array.from(group.children)).toEqual([warning(), changeBand()])
+    expectOrder(screen.getByRole('heading', { level: 1, name: HEADER_H1 }), warning()!, changeBand()!)
     expect(changeBand()?.textContent).toBe(
       `${CHANGE_TITLE} · 새 고시(보건복지부 고시 제2026-251호)로 점검 규칙 2개가 저절로 바뀌었어요. 틀려 보이면 글 화면에서 되돌릴 수 있어요.바뀐 내용 보기`,
     )
     expect(within(changeBand() as HTMLElement).getByRole('link', { name: '바뀐 내용 보기' }).getAttribute('href')).toBe(`/notices?id=${CHANGE.id}`)
   })
 
-  it('AC-7816.3: 연결 전 화면(저장 숫자 없음)에서도 맨 위에 놓고, 노랑이 0개면 파랑만, 둘 다 0개면 놓지 않는다', async () => {
+  it('AC-7816.3·AC-17204.1: 연결 전 화면(저장 숫자 없음)에서는 맨 위에 놓고, 노랑이 0개면 파랑만(숫자 화면은 숫자 카드 아래), 둘 다 0개면 놓지 않는다', async () => {
     vi.mocked(ruleAlerts).mockResolvedValue([ALERT])
     notBitPc()
     const first = draw()
@@ -1272,7 +1275,7 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     const second = draw()
     await savedAnswer(SAVED_ROWS, 1)
     expect(warning()).toBeNull()
-    expect(second.container.firstElementChild?.firstElementChild).toBe(changeBand())
+    expect(screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling?.firstElementChild).toBe(changeBand())
     second.unmount()
 
     vi.mocked(ruleChangeAlerts).mockResolvedValue([])
@@ -1328,7 +1331,8 @@ describe('무상 수리 알림: LiveDashboard가 한 번 읽어 맨 위 줄 바�
     vi.mocked(supabaseBrowser).mockReturnValue(CLIENT as never)
   })
 
-  it('AC-6507.1: 화면을 열면 supabaseBrowser()와 오늘로 listWarrantySoon을 한 번 읽고, 숫자 화면에서는 머리 줄 바로 아래 · 오늘 하루 분석 앞에 알림을 그린다', async () => {
+  // 시안 B 배치(ui-mockb AC-17204.1): 숫자 화면의 알림은 일별 현황 아래 두 칸의 오른쪽 칸 카드다(머리 줄 아래에는 없다)
+  it('AC-6507.1·AC-17204.1: 화면을 열면 supabaseBrowser()와 오늘로 listWarrantySoon을 한 번 읽고, 숫자 화면에서는 오늘 하루 분석 아래 오른쪽 칸에 알림을 그린다', async () => {
     notBitPc()
     draw()
     await act(async () => {})
@@ -1340,8 +1344,8 @@ describe('무상 수리 알림: LiveDashboard가 한 번 읽어 맨 위 줄 바�
     await savedAnswer(SAVED_ROWS)
     expect(lines().map((a) => a.textContent)).toEqual(LINES)
     expect(lines().map((a) => a.getAttribute('href'))).toEqual(['/contacts?c=c-pc', '/contacts?c=c-medi'])
-    expect(noticeEl().previousElementSibling).toBe(header())
-    expectOrder(headerH1(), noticeEl(), todaySection())
+    expect(noticeEl().closest('[data-part="side"]')).not.toBeNull()
+    expectOrder(headerH1(), todaySection(), noticeEl())
     expect(within(noticeEl()).queryAllByRole('button')).toEqual([]) // [닫기] 없음
     expect(listWarrantySoon).toHaveBeenCalledTimes(1)
   })
@@ -1370,7 +1374,7 @@ describe('무상 수리 알림: LiveDashboard가 한 번 읽어 맨 위 줄 바�
     noNotice()
     expect(warrantyReads).toHaveLength(1)
     await warrantyAnswer(ITEMS)
-    expectOrder(headerH1(), noticeEl(), todaySection())
+    expectOrder(headerH1(), todaySection(), noticeEl()) // 숫자 화면은 오른쪽 칸(ui-mockb AC-17204.1)
     expect(bigLine().textContent).toBe(BIT_H1)
   })
 
@@ -1457,7 +1461,8 @@ describe('무상 수리 알림: LiveDashboard가 한 번 읽어 맨 위 줄 바�
   it('AC-6507.2: LiveDashboard 소스는 useWarrantySoon(today)을 부르고 BitDashboard에 notice로 WarrantyNotice를 넘긴다 — Supabase를 직접 쓰지 않는다', () => {
     const text = readFileSync(join(process.cwd(), 'src/components/dashboard/summary/LiveDashboard.tsx'), 'utf8')
     expect(text).toMatch(/useWarrantySoon\(today\)/)
-    expect(text).toMatch(/notice=\{<WarrantyNotice items=\{warranty\} today=\{today\} \/>\}/)
+    // 모양(look)은 BitDashboard가 정한다: 숫자 화면은 'card'(오른쪽 칸), 없는 화면은 'line'(ui-mockb AC-17204.1)
+    expect(text).toMatch(/notice=\{\(look\) => <WarrantyNotice items=\{warranty\} today=\{today\} look=\{look\} \/>\}/)
     expect(text).not.toMatch(/listWarrantySoon|lib\/supabase/)
   })
 })
@@ -1468,7 +1473,6 @@ describe('AC-7512.4: 대시보드 재고 칸 — 뼈대·읽기 실패 카드', 
   const inventoryCards = () => screen.queryAllByRole('region', { name: '재고' })
   const settle = () => act(async () => {})
   const lowStock = () => vi.mocked(loadInventory).mockResolvedValue(LOW_INVENTORY)
-  const todaySection = () => screen.getByRole('region', { name: '오늘 하루 분석' })
 
   it('AC-7512.4: 저장 숫자를 읽는 동안 — 재고 칸이 뼈대 앞(맨 위)에 하나', async () => {
     notBitPc()
@@ -1496,7 +1500,7 @@ describe('AC-7512.4: 대시보드 재고 칸 — 뼈대·읽기 실패 카드', 
     expectOrder(cards[0]!, savedCard()!, screen.getByRole('region', { name: '오늘 브리핑' }))
   })
 
-  it('AC-7512.4: 읽기 실패 카드 뒤 비트 숫자가 오면 카드가 걷히고 재고 칸은 보고 문장 오른쪽 하나뿐이다', async () => {
+  it('AC-7512.4: 읽기 실패 카드 뒤 비트 숫자가 오면 카드가 걷히고 재고 칸은 오른쪽 칸 하나뿐이다', async () => {
     onBitPc()
     lowStock()
     draw()
@@ -1508,7 +1512,7 @@ describe('AC-7512.4: 대시보드 재고 칸 — 뼈대·읽기 실패 카드', 
     expect(savedCard()).toBeNull()
     const cards = inventoryCards()
     expect(cards).toHaveLength(1)
-    expect(todaySection().contains(cards[0]!)).toBe(true)
+    expect(cards[0]!.closest('[data-part="side"]')).not.toBeNull() // 숫자 화면은 오른쪽 칸 첫 카드(ui-mockb AC-17204.1)
   })
 
   it('AC-7512.4: 저장 숫자가 오면 뼈대 앞 재고 칸은 사라지고 보고 문장 오른쪽 하나뿐이다', async () => {
@@ -1521,7 +1525,7 @@ describe('AC-7512.4: 대시보드 재고 칸 — 뼈대·읽기 실패 카드', 
     await settle()
     const cards = inventoryCards()
     expect(cards).toHaveLength(1)
-    expect(todaySection().contains(cards[0]!)).toBe(true)
+    expect(cards[0]!.closest('[data-part="side"]')).not.toBeNull() // 숫자 화면은 오른쪽 칸 첫 카드(ui-mockb AC-17204.1)
   })
 
   it('AC-7512.4: 알림이 없으면 뼈대·실패 카드 모양은 지금 그대로다(재고 칸 없음)', async () => {
@@ -1605,15 +1609,16 @@ describe('입지 알림: LiveDashboard가 관리자일 때 한 번 읽어 무상
     expect(bigLine().textContent).toBe(SAVED_H1)
   })
 
-  it('AC-7915.2: 관리자면 화면을 열 때 한 번 읽어, 숫자 화면에서 머리 줄 → 무상 수리 알림 → 입지 알림 → 오늘 하루 분석 차례로 그린다(누르면 /location?c=…&tab=detail)', async () => {
+  it('AC-7915.2: 관리자면 화면을 열 때 한 번 읽어, 숫자 화면에서 머리 줄 → 입지 알림 → 오늘 하루 분석 → (오른쪽 칸) 무상 수리 알림 차례로 그린다(누르면 /location?c=…&tab=detail)', async () => {
     notBitPc()
     drawAdmin()
     await settle()
     await warrantyAnswer(WARRANTY)
     await savedAnswer(SAVED_ROWS)
     const warranty = screen.getByRole('status', { name: '무상 수리 알림' })
-    expect(box().previousElementSibling).toBe(warranty)
-    expectOrder(headerH1(), warranty, box(), todaySection())
+    // 시안 B 배치(ui-mockb AC-17204.1): 무상 수리 알림은 오른쪽 칸 카드로 옮겨 가고 입지 알림은 머리 줄 바로 아래 그대로다
+    expect(box().previousElementSibling).toBe(header())
+    expectOrder(headerH1(), box(), todaySection(), warranty)
     expect(rows().map((a) => a.getAttribute('href'))).toEqual([`/location?c=${CAND}&tab=detail`, `/location?c=${CAND}&tab=detail`])
     expect(vi.mocked(listWatchCandidates).mock.calls).toEqual([[CLIENT]])
     expect(listUnseenEvents).toHaveBeenCalledTimes(1)

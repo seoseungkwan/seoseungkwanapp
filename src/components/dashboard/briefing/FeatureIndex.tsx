@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Icon } from '@/components/common/Icon'
 import { DASHBOARD_FEATURES, type FeatureStatus } from './features'
-import { ARROW_MOVE, NOTE, PRESS, SECTION, SECTION_HEAD, SECTION_TITLE, type RiseStep } from './layout'
+import { ARROW_MOVE, NOTE, PRESS, riseAt, SECTION, SECTION_HEAD, SECTION_TITLE } from './layout'
 
 // 기능 목차 (tab-frame AC-316.4, ui-90 AC-414.5, design.md '대시보드 (TASK-11)', 시안 docs/mockups/ui-90/app/gen.py dash_body·FEATS). 연결 전·뒤 모두 맨 아래 섹션.
 // 칸 하나 = 링크 하나(안에 다른 링크·단추 없음). 칸마다 테두리 상자가 없고 위 1px line 하나로 나눈다.
@@ -12,7 +12,8 @@ import { ARROW_MOVE, NOTE, PRESS, SECTION, SECTION_HEAD, SECTION_TITLE, type Ris
 // ready·soon 칸 글·칸 이름·설명·링크·차례는 그대로다. uis를 주지 않으면(비트·이지스·그 밖) 지금 그대로(AC-8818.4)
 // hidden(체험판에서 꺼 둔 탭, demo AC-14009.5)의 칸은 그리지도 세지도 않는다. 남은 칸이 없으면 목차를 그리지 않는다. 주지 않으면 지금 그대로다
 const INDEX_TITLE_ID = 'dashboard-feature-index-title'
-const CELL = `group block border-t border-line pt-3 pb-4 no-underline max-md:min-h-14 max-md:py-3 ${PRESS} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
+// 시안 B(ui-mockb design.md §5 10): 칸 하나 = 46px 이상 단추 모양 타일(바탕 field · 1px line · 조절 모서리, 올리면 테두리 accent-rim). 글 · 차례 · 주소는 그대로
+const CELL = `group block min-h-11.5 rounded-control border border-line bg-field px-3.5 py-2.75 no-underline hover:border-accent-rim max-md:min-h-14 ${PRESS} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
 const STATUS_GO = 'inline-flex shrink-0 items-center gap-0.5 text-small'
 
 function Status({ status, connected }: { status: FeatureStatus; connected: boolean }) {
@@ -33,14 +34,14 @@ function Status({ status, connected }: { status: FeatureStatus; connected: boole
   )
 }
 
-// rise(ui-glow AC-17112.5): 숫자 화면에서 큰 칸 등장 차례. 주지 않으면 data-rise가 없다(지금 그대로)
-export function FeatureIndex({ connected, uis = false, hidden = [], rise }: { connected: boolean; uis?: boolean; hidden?: readonly string[]; rise?: RiseStep }) {
+// delay(ui-mockb AC-17204.5): 숫자 화면에서 등장 늦춤 ms(1090). 주지 않으면 data-rise가 없다(지금 그대로)
+export function FeatureIndex({ connected, uis = false, hidden = [], delay }: { connected: boolean; uis?: boolean; hidden?: readonly string[]; delay?: number }) {
   const features = DASHBOARD_FEATURES.filter((f) => !hidden.includes(f.href))
   if (features.length === 0) return null
   // 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
   const countOf = (status: FeatureStatus) => features.filter((f) => f.status === status).length
   return (
-    <section aria-labelledby={INDEX_TITLE_ID} className={SECTION} data-rise={rise}>
+    <section aria-labelledby={INDEX_TITLE_ID} className={SECTION} {...riseAt(delay)}>
       <div className={SECTION_HEAD}>
         <h2 id={INDEX_TITLE_ID} className={SECTION_TITLE}>
           기능 목차
@@ -51,7 +52,7 @@ export function FeatureIndex({ connected, uis = false, hidden = [], rise }: { co
           </p>
         )}
       </div>
-      <ul aria-label="기능" className="grid list-none gap-x-6 md:grid-cols-2 lg:grid-cols-3">
+      <ul aria-label="기능" className="grid list-none gap-2.5 md:grid-cols-2 lg:grid-cols-3">
         {features.map((feature) => (
           <li key={feature.name}>
             <Link href={feature.href} className={CELL}>

@@ -27,7 +27,11 @@ const COPIED_MS = 2000
 // 막힌 [복사]의 툴팁: 올림·초점에 보인다. 나타날 때만 투명 → 보임 + 아래 2px에서 제자리(150ms), 닫힐 때는 바로
 const TOOLTIP = `${ds.layer} pointer-events-none invisible absolute right-0 bottom-full z-10 mb-1.5 translate-y-0.5 whitespace-nowrap px-2 py-1.5 text-caption font-medium text-ink opacity-0 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-hover:transition group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100 group-focus-within:transition`
 
-/** uis: 의사랑 의원(uisarang-upload AC-8811.4). 그날 줄이 없을 때의 글만 바뀐다. 기본 거짓 = 지금 그대로 */
+/**
+ * uis: 의사랑 의원(uisarang-upload AC-8811.4). 그날 줄이 없을 때의 글만 바뀐다. 기본 거짓 = 지금 그대로.
+ * 모양(ui-mockb AC-17204.1, 시안 .panel.report): 카드(패널) 하나 — 제목 줄(문서 아이콘 · 이름 · 칩 · [복사]) → 보고 문장(lead · 줄 28px, 첫 문장 card-title 19px) → 안심 줄.
+ * 등장 늦춤(AC-17204.5 보고 590ms)은 놓는 쪽(DataBoard)이 감싸서 준다 — 칸은 글자·참거짓 같은 화면 값뿐이다(source.test AC-312.2)
+ */
 export function ReportBlock({ today, days, selected = today, uis = false }: { today: string; days: readonly DayPayload[]; selected?: string; uis?: boolean }) {
   const past = selected !== today
   const sentence = reportSentence(todayView(selected, days), past ? longDate(selected) : undefined)
@@ -75,9 +79,10 @@ export function ReportBlock({ today, days, selected = today, uis = false }: { to
   const tip = blocked && !past
 
   return (
-    <div>
-      <div className="mt-3 flex items-center justify-between gap-3 border-b border-line pb-2">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small font-semibold text-ink">
+    <div className={`${ds.panel} px-6 pt-5.5 pb-5`}>
+      <div className="flex min-h-7.5 items-center justify-between gap-3">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-card-title font-semibold text-ink">
+          <Icon name="doc" size={21} className="shrink-0 text-accent" />
           {`${past ? longDate(selected) : '오늘'} 보고 문장`}
           <span className={ds.chip.neutral}>자동 집계 요약</span>
         </p>
@@ -110,11 +115,11 @@ export function ReportBlock({ today, days, selected = today, uis = false }: { to
       </div>
 
       {/* 한 단락: 첫 문장(600 ink) 다음에 나머지 문장. 큰 문장(h1·display)이 아니다 */}
-      <p className="mt-2 max-w-160 text-body text-ink-2">
-        <span className="font-semibold text-ink">{shown.first}</span> <span>{shown.rest}</span>
+      <p className="mt-3.25 max-w-[96%] text-lead leading-7 text-ink-2">
+        <span className="text-card-title font-semibold text-ink">{shown.first}</span> <span>{shown.rest}</span>
       </p>
 
-      <p className="mt-4 flex items-start gap-1.5 text-caption text-muted">
+      <p className="mt-4.25 flex items-start gap-1.5 text-small text-muted">
         <Icon name="shield" size={14} className="mt-px shrink-0 text-positive" />
         <span>보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요.</span>
       </p>
