@@ -18,20 +18,23 @@ function pcOnly(classes: string): string {
     .join(' ')
 }
 
-/** 보기 판의 반복 모양(시안 .btn·.btn.primary·.ibtn·.gbtn·.tbtn·.segg) */
+/** 보기 판의 반복 모양(시안 .btn·.btn.primary·.ibtn·.gbtn·.tbtn·.segg, 머리는 시안 B .icon-btn·.compact·.seg) */
 export const look = {
   button: pcOnly(ds.button.secondary),
   primary: pcOnly(ds.button.primary),
-  // 아이콘 단추 36px(테두리 없음, 올림 canvas)
-  iconButton: `inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent text-ink-2 transition hover:bg-canvas ${ds.focusRing}`,
+  // 그림 단추(시안 B .icon-btn 33×33 투명, 올림 hover · 강조 글자) — 머리 ‹ ›
+  iconButton: pcOnly(ds.iconButton),
+  // 작은 보조 단추(시안 B .compact 30px) — 머리 [오늘]
+  compact: pcOnly(ds.button.compact),
   // 글자 없는 작은 단추 32px(판의 [닫기])
   closeButton: `inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent px-2 text-muted transition hover:bg-canvas ${ds.focusRing}`,
   // 글자 단추 28px(판 아래 [이날 크게 보기]·[이날 일정 추가])
   textButton: `inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-control px-1 text-small font-medium text-accent underline-offset-3 hover:underline ${ds.focusRing}`,
-  segmentGroup: pcOnly(ds.segment.group),
-  segmentButton: pcOnly(ds.segment.button),
-  segmentOn: ds.segment.on,
-  segmentOff: ds.segment.off,
+  // 나눔 단추(시안 B .seg): 홈 안 알약
+  segmentGroup: pcOnly(ds.seg.track),
+  segmentButton: pcOnly(ds.seg.item),
+  segmentOn: ds.seg.on,
+  segmentOff: ds.seg.off,
 } as const
 
 type Open = (occ: Occurrence) => void

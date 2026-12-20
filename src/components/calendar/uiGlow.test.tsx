@@ -26,17 +26,18 @@ const VIEW_WORD = { day: '일', week: '주', month: '월' } as const
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
-/** h1과 그 머리말 뿌리(PageHeadline data-rise) · h1을 든 글 묶음 · 그 묶음 안 eyebrow 줄 */
+/** h1과 그 머리말 뿌리(data-rise) · 글 묶음(eyebrow + 제목) · eyebrow 줄.
+ * PageHeadline은 h1을 든 칸이 글 묶음이고, 예약 · 내 일정(시안 B, ui-mockb AC-17206.1 · .5)은 eyebrow 아래 제목 줄(h1 + ‹ › [오늘])을 든 칸이 글 묶음이다 */
 function headline() {
   const h1 = screen.getByRole('heading', { level: 1 })
   const root = h1.closest('[data-rise]')
-  expect(root, 'PageHeadline 뿌리(data-rise)').not.toBeNull()
-  const block = h1.parentElement!
-  const eyebrow = [...block.children].find((el) => el !== h1 && el.tagName === 'P') ?? null
+  expect(root, '머리말 뿌리(data-rise)').not.toBeNull()
+  const eyebrow = root!.querySelector('p')
+  const block = eyebrow?.parentElement ?? h1.parentElement!
   return { h1, root: root as HTMLElement, block, eyebrow }
 }
 
-describe('AC-17114.1: 예약 화면 머리말 — hero · eyebrow "예약 · {일|주|월} 보기" · 기간 글 그대로(기간이 Accent) · 도구는 aside', () => {
+describe('AC-17114.1: 예약 화면 머리말 — 32px(ui-mockb AC-17206.1이 hero를 page로 바꿈) · eyebrow "예약 · {일|주|월} 보기" · 기간 글 그대로(기간이 Accent) · 도구는 머리 안', () => {
   const CASES: readonly [CalView, string, string, string][] = [
     ['day', '2026-11-17', '2026-11-17', '11월 17일 (화)'],
     ['week', '2026-11-16', '2026-11-21', '11월 16일 – 21일'],
@@ -47,8 +48,8 @@ describe('AC-17114.1: 예약 화면 머리말 — hero · eyebrow "예약 · {�
     render(<CalendarToolbar view={view} from={from} to={to} onView={vi.fn()} onToday={vi.fn()} onPrev={vi.fn()} onNext={vi.fn()} onAdd={vi.fn()} />)
     const { h1, eyebrow } = headline()
     expect(h1.textContent).toBe(periodLabel(view, from, to))
-    expect(classes(h1)).toContain('text-headline')
-    expect(classes(h1)).not.toContain('text-headline-page')
+    expect(classes(h1)).toContain('text-headline-page')
+    expect(classes(h1)).not.toContain('text-headline')
     expect(eyebrow?.textContent).toBe(`예약${DOT}${VIEW_WORD[view]} 보기`)
     const accent = h1.querySelector('.text-accent')
     expect(accent, '기간 글 Accent').not.toBeNull()
@@ -56,17 +57,16 @@ describe('AC-17114.1: 예약 화면 머리말 — hero · eyebrow "예약 · {�
     expect(h1.firstChild?.textContent).toBe('2026년 ')
   })
 
-  it('AC-17114.1: [오늘] · [이전] · [다음] · 보기 고르기 · [예약 설정] · [예약 더하기]는 모두 머리말 뿌리의 aside(제목 묶음 밖, 그 뒤)에 그대로 있다', () => {
+  it('AC-17114.1: [오늘] · [이전] · [다음] · 보기 고르기 · [예약 설정] · [예약 더하기]는 모두 머리말 뿌리 안에 그대로 있다 — ‹ › [오늘]은 제목 바로 옆, 나머지는 제목 묶음 밖 그 뒤(ui-mockb AC-17206.1)', () => {
     render(<CalendarToolbar view="week" from="2026-11-16" to="2026-11-21" onView={vi.fn()} onToday={vi.fn()} onPrev={vi.fn()} onNext={vi.fn()} onAdd={vi.fn()} />)
-    const { root, block } = headline()
-    const tools = [
-      screen.getByRole('button', { name: '오늘' }),
-      screen.getByRole('button', { name: '이전 주' }),
-      screen.getByRole('button', { name: '다음 주' }),
-      screen.getByRole('group', { name: '보기' }),
-      screen.getByRole('link', { name: '예약 설정' }),
-      screen.getByRole('button', { name: '예약 더하기' }),
-    ]
+    const { h1, root, block } = headline()
+    const nav = [screen.getByRole('button', { name: '이전 주' }), screen.getByRole('button', { name: '다음 주' }), screen.getByRole('button', { name: '오늘' })]
+    for (const tool of nav) {
+      expect(root.contains(tool), tool.textContent ?? '').toBe(true)
+      expect(tool.parentElement, tool.textContent ?? '').toBe(h1.parentElement)
+      expect(follows(h1, tool), tool.textContent ?? '').toBe(true)
+    }
+    const tools = [screen.getByRole('group', { name: '보기' }), screen.getByRole('link', { name: '예약 설정' }), screen.getByRole('button', { name: '예약 더하기' })]
     for (const tool of tools) {
       expect(root.contains(tool), tool.textContent ?? '').toBe(true)
       expect(block.contains(tool), tool.textContent ?? '').toBe(false)
@@ -76,7 +76,7 @@ describe('AC-17114.1: 예약 화면 머리말 — hero · eyebrow "예약 · {�
   })
 })
 
-describe('AC-17114.2: 내 일정 화면 머리말 — page · eyebrow "내 일정 · {일|주|월} 보기" · 기간 글 그대로 · 도구 그대로', () => {
+describe('AC-17114.2: 내 일정 화면 머리말 — page · eyebrow "내 일정 · {일|주|월} 보기" · 기간 글 그대로 · 도구 그대로(차례는 ui-mockb AC-17206.5 예약 머리와 같음)', () => {
   it.each(['day', 'week', 'month'] as const)('AC-17114.2: %s 보기', (view: ScheduleView) => {
     render(<ScheduleToolbar view={view} anchor={TODAY} onToday={vi.fn()} onStep={vi.fn()} onView={vi.fn()} onAdd={vi.fn()} />)
     const { h1, eyebrow } = headline()
@@ -85,10 +85,10 @@ describe('AC-17114.2: 내 일정 화면 머리말 — page · eyebrow "내 일�
     expect(eyebrow?.textContent).toBe(`내 일정${DOT}${VIEW_WORD[view]} 보기`)
     const unit = { day: '날', week: '주', month: '달' }[view]
     const buttons = screen.getAllByRole('button')
-    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['오늘', `이전 ${unit}`, `다음 ${unit}`, '일', '주', '월', '일정 추가'])
-    // 도구 차례 그대로: [오늘] [‹] [›] 기간 h1 | [일|주|월] [일정 추가]
-    expect(follows(buttons[2]!, h1)).toBe(true)
-    expect(follows(h1, buttons[3]!)).toBe(true)
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([`이전 ${unit}`, `다음 ${unit}`, '오늘', '일', '주', '월', '일정 추가'])
+    // 도구 차례(시안 B 예약 머리와 같음): 기간 h1 [‹] [›] [오늘] | [일|주|월] [일정 추가]
+    expect(follows(h1, buttons[0]!)).toBe(true)
+    expect(follows(buttons[2]!, buttons[3]!)).toBe(true)
   })
 })
 

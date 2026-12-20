@@ -12,6 +12,7 @@ import { allDayChipClass, allDayText, dateNum, dayLabel } from './rows/parts'
 // 병원 정보 휴진일(closedDates, spec clinic-profile AC-6603.3)은 칸에 '휴진' + 회색 바탕. 수는 그대로 세고 누르면 그날 일 보기다.
 // 반차 휴무 칩은 '오전 휴무'·'오후 휴무'(rows/parts allDayText, spec staff AC-7616.1)
 // 구글과 이은 병원(linked, spec google-link AC-8545.1)은 `변경 N`에 g_moved인 예약만 센다(처음 자리만 있는 예약은 세지 않음)
+// 시안 B(ui-mockb design.md §5 예약, 시안 .month): 화면의 예약표 카드 안(맨 위 줄 = 합계)에 놓여 둘레 테두리가 없고, 요일 머리는 field 바탕, `예약 N`은 강조 꼬리표
 
 export type MonthGridProps = {
   month: string // 'YYYY-MM'
@@ -42,8 +43,8 @@ export function MonthGrid({ month, rows, allday, settings, today, linked = false
   }
   const closedDates = new Set(settings.closedDates ?? [])
   return (
-    <section aria-label="월 보기" className="min-w-0 overflow-clip rounded-control border border-line bg-surface">
-      <div className="grid grid-cols-7 border-b border-line-strong bg-canvas">
+    <section aria-label="월 보기" className="min-w-0 overflow-clip bg-surface">
+      <div className="grid grid-cols-7 border-b border-line-strong bg-field">
         {WEEK_HEAD.map((w) => (
           <span key={w} className="px-2 py-1.5 text-caption font-semibold text-muted">
             {w}
@@ -68,7 +69,7 @@ export function MonthGrid({ month, rows, allday, settings, today, linked = false
               aria-label={`${dayLabel(cell.day)}${closed ? ' 휴진' : ''} 예약 ${cell.total}`}
               aria-current={isToday ? 'date' : undefined}
               onClick={() => onDay(cell.day)}
-              className={`relative flex min-h-31 min-w-0 cursor-pointer flex-col gap-1 border-b border-line px-2 pt-1.5 pb-2 text-left hover:bg-canvas max-md:min-h-16 max-md:items-center max-md:gap-0.5 max-md:p-1 ${shade} ${(i + 1) % 7 ? 'border-r' : ''} ${ds.focusRing}`}
+              className={`relative flex min-h-31 min-w-0 cursor-pointer flex-col gap-1 border-b border-line px-2 pt-1.5 pb-2 text-left hover:bg-accent-soft max-md:min-h-16 max-md:items-center max-md:gap-0.5 max-md:p-1 ${shade} ${(i + 1) % 7 ? 'border-r' : ''} ${ds.focusRing}`}
             >
               <span className="flex items-center justify-between gap-1">
                 <span
@@ -81,7 +82,7 @@ export function MonthGrid({ month, rows, allday, settings, today, linked = false
                   {dateNum(cell.day)}
                 </span>
                 {closed ? <span className="text-caption font-semibold whitespace-nowrap text-muted">휴진</span> : null}
-                {cell.total ?<span className={`whitespace-nowrap text-small font-semibold max-md:hidden ${out ? 'text-muted' : 'text-ink'}`}>예약 {cell.total}</span> : null}
+                {cell.total ? <span className={`max-md:hidden ${out ? ds.chip.neutral : ds.chip.accent}`}>예약 {cell.total}</span> : null}
               </span>
               {cell.allday.length ? <span aria-hidden="true" className="hidden size-1.5 rounded-full bg-muted max-md:block" /> : null}
               {cell.allday.map((it) => (

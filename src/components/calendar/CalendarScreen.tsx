@@ -35,7 +35,8 @@ import { googleMemo, googleNew, googlePatch, useCalendarData, type CalendarPerio
 import { findQuery, useCalendarWorker, useCalendarWorkerObject, type CalendarWorkerHandle } from './useCalendarWorker'
 
 // 예약 화면 /calendar (spec clinic-calendar REQ-5905·REQ-5906·REQ-5907, design.md '화면', 시안 docs/mockups/clinic-calendar).
-// 도구 줄 → 합계 줄 → 안내 줄 → 일·주(시간 표, 768px 미만 주 보기는 날짜별 목록) 또는 월(수만). 1024px 이상은 앱 폭 제한을 푼다(data-wide-page).
+// 머리(도구 줄) → 안내 줄 → 예약표 카드[맨 위 줄 = 합계 줄(펼치면 그 아래 나눠 보기) → 일·주(시간 표, 768px 미만 주 보기는 날짜별 목록) 또는 월(수만)]
+// (시안 B week-card, ui-mockb AC-17206.2). 1024px 이상은 앱 폭 제한을 푼다(data-wide-page).
 // 읽기·다시 읽기는 useCalendarData(rev 5초), 비트 찾기·도착 auto·비트 예약 칸은 useCalendarWorker(비트 PC만).
 // 저장은 이 화면이 lib/storage/calendar로 바로 하고, 된 값을 지금 기간 자료에 바로 넣은 뒤 rev를 다시 읽는다(다른 PC는 몇 초 안에).
 // 구글 캘린더와 이은 병원(spec google-link REQ-8532~8536, gcal/useGcal): 도구 줄 위 띠(GcalBand)·안내 줄 구글 묶음·예약표 RowsGoogle·
@@ -589,17 +590,11 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
       </p>
     )
   } else {
-    body = (
-      <>
-        <SummaryLine key={`${view}|${shownFrom}`} view={view} from={shownFrom} to={shownTo} rows={summaryRows} settings={settings} linked={g !== null} />
-        <CalendarLegend
-          settings={settings}
-          bit={api.bit}
-          google={g ? { look: g.look, waiting: sends && (gs.waiting > 0 || failing), fixes: gcal.fixes.length > 0 } : null}
-        />
-        {view === 'month' ? (
-          <MonthGrid month={month} rows={snap.counts ?? []} allday={allday} settings={settings} today={today} linked={g !== null} onDay={showDay} />
-        ) : narrow && view === 'week' ? (
+    const grid =
+      view === 'month' ? (
+        <MonthGrid month={month} rows={snap.counts ?? []} allday={allday} settings={settings} today={today} linked={g !== null} onDay={showDay} />
+      ) : narrow && view === 'week' ? (
+        <div className="p-2">
           <PhoneWeekList
             key={days[0]}
             days={days}
@@ -614,27 +609,41 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
             onGhost={() => say(GHOST_NOTE)}
             onAllDay={(day) => openLayer({ kind: 'allday', day })}
           />
-        ) : (
-          <TimeGrid
-            days={days}
+        </div>
+      ) : (
+        <TimeGrid
+          days={days}
+          settings={settings}
+          appts={appts}
+          ghosts={ghosts}
+          allday={allday}
+          today={today}
+          nowMin={nowMin}
+          draft={gridDraft}
+          google={rowsGoogle}
+          offWord={g?.look.offWord}
+          onFix={openFix}
+          onSlot={openAdd}
+          onAppt={(id) => openLayer({ kind: 'detail', id })}
+          onGhost={() => say(GHOST_NOTE)}
+          onAllDay={(day) => openLayer({ kind: 'allday', day })}
+          onDay={showDay}
+          onAdd={openAddNow}
+        />
+      )
+    body = (
+      <>
+        <div data-rise="0">
+          <CalendarLegend
             settings={settings}
-            appts={appts}
-            ghosts={ghosts}
-            allday={allday}
-            today={today}
-            nowMin={nowMin}
-            draft={gridDraft}
-            google={rowsGoogle}
-            offWord={g?.look.offWord}
-            onFix={openFix}
-            onSlot={openAdd}
-            onAppt={(id) => openLayer({ kind: 'detail', id })}
-            onGhost={() => say(GHOST_NOTE)}
-            onAllDay={(day) => openLayer({ kind: 'allday', day })}
-            onDay={showDay}
-            onAdd={openAddNow}
+            bit={api.bit}
+            google={g ? { look: g.look, waiting: sends && (gs.waiting > 0 || failing), fixes: gcal.fixes.length > 0 } : null}
           />
-        )}
+        </div>
+        <div data-week-card="" data-rise="1" className={`${ds.panel} overflow-clip`}>
+          <SummaryLine key={`${view}|${shownFrom}`} view={view} from={shownFrom} to={shownTo} rows={summaryRows} settings={settings} linked={g !== null} />
+          {grid}
+        </div>
       </>
     )
   }

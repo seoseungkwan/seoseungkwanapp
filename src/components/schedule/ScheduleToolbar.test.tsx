@@ -6,7 +6,7 @@ import type { ScheduleView } from '@/types/schedule'
 import { ScheduleToolbar } from './ScheduleToolbar'
 
 // 일정 탭 도구 줄(spec schedule AC-10106.2, design.md 6절 ScheduleToolbar, 시안 ?s=month·week·day toolbarHtml).
-// 차례는 시안 그대로 [오늘] [‹] [›] 기간 h1 | [일|주|월] [일정 추가]. props·콜백만 받는다(보기 바꾸기·옮기기는 화면이 한다)
+// 차례는 시안 B 예약 머리와 같이 기간 h1 [‹] [›] [오늘] | [일|주|월] [일정 추가](ui-mockb AC-17206.5). props·콜백만 받는다(보기 바꾸기·옮기기는 화면이 한다)
 
 afterEach(cleanup)
 
@@ -19,14 +19,14 @@ function draw(view: ScheduleView = 'month', anchor = TODAY) {
 const PHONE_PREFIX = /(^|\s)(sm|md|lg|xl|2xl|max-[a-z0-9]+):/
 
 describe('ScheduleToolbar — 차례·글자 (AC-10106.2)', () => {
-  it('AC-10106.2: 단추 차례는 [오늘] [이전 달] [다음 달] [일] [주] [월] [일정 추가]이고 기간 h1은 화살표와 보기 묶음 사이다', () => {
+  it('AC-10106.2·AC-17206.5: 단추 차례는 [이전 달] [다음 달] [오늘] [일] [주] [월] [일정 추가]이고 기간 h1은 화살표 앞(바로 옆)이다', () => {
     draw('month')
     const buttons = screen.getAllByRole('button')
-    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['오늘', '이전 달', '다음 달', '일', '주', '월', '일정 추가'])
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['이전 달', '다음 달', '오늘', '일', '주', '월', '일정 추가'])
     const h1 = screen.getByRole('heading', { level: 1 })
     expect(h1.textContent).toBe('2026년 12월')
-    expect(buttons[2].compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(h1.compareDocumentPosition(buttons[3]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(h1.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(buttons[2].compareDocumentPosition(buttons[3]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('AC-10106.2: 보기 묶음의 화면 읽기 이름은 `보기`이고 일·주·월 셋이 든다', () => {
