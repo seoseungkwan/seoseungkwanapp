@@ -84,7 +84,7 @@ export function CountSheet({
         </div>
       </div>
       <div className={WRAP}>
-        <article data-print-count-sheet="" aria-label="세기 종이" className={PAPER}>
+        <article data-paper="" data-print-count-sheet="" aria-label="세기 종이" className={PAPER}>
           <div className="flex items-end justify-between gap-4 border-b-2 border-ink pb-2">
             <h3 className="text-title font-semibold">재고 세기</h3>
             <p data-blanks="" className="text-small">

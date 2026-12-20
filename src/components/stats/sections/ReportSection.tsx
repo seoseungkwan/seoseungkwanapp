@@ -126,7 +126,7 @@ function ReportText({ shown }: { shown: Shown }) {
   const long = shown.lines.length > PREVIEW_LINES
   return (
     <>
-      <div id={boxId} className={TEXT_BOX}>
+      <div data-paper="" id={boxId} className={TEXT_BOX}>
         <div className={long && !open ? `${TEXT_LINES} line-clamp-4` : TEXT_LINES}>
           {shown.lines.map((line, i) => (
             <span key={i} className="block min-h-5.5">

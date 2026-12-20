@@ -148,7 +148,7 @@ export function ErpTable({ list, copied, now, onCopy }: { list: ErpList; copied:
     <div className="min-w-0">
       {wide && <p className="mb-2 text-caption text-muted">표를 옆으로 밀면 다른 날짜가 보여요. 항목 칸은 왼쪽에 그대로 있어요.</p>}
       <div ref={box} className="max-h-[calc(100vh-230px)] min-h-80 w-fit max-w-full overflow-auto rounded-control border border-line-strong bg-surface">
-        <table className="border-separate border-spacing-0 text-small">
+        <table data-paper="" className="border-separate border-spacing-0 text-small">
           <thead>
             <tr>
               <th scope="col" className="sticky top-0 left-0 z-4 h-12.5 border-r border-b border-line-strong bg-canvas pr-3 pl-6 text-left font-medium text-muted">

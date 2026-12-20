@@ -702,7 +702,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
               <textarea id={ids.memo} value={note} placeholder={MEMO_PLACEHOLDER} onChange={(e) => setNote(e.target.value)} className={MEMO_FIELD} />
               <p className={CAPTION}>{MEMO_HINT}</p>
             </div>
-            <div className={PAPERS} ref={papersBox}>
+            <div data-paper="" className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
                 {views.map((sheet) =>
                   'missing' in sheet ? (

@@ -173,7 +173,7 @@ export function Poster({ notice, theme, art = 1, background = null, logo, logoCo
   const label = cardsLabel ? `${head}: ${cardsLabel}` : head
 
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${POSTER.width} ${POSTER.height}`} role="img" aria-label={label}>
+    <svg data-paper="" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${POSTER.width} ${POSTER.height}`} role="img" aria-label={label}>
       <style>{FONT_CSS}</style>
       <defs>
         <filter id={shadowId} x="-20%" y="-20%" width="140%" height="150%">

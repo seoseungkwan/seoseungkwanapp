@@ -118,7 +118,7 @@ const box = (on: boolean, text: string) => `${on ? '☑' : '□'} ${text}`
 /** 종이에만 나오는 신고서. 글 · 칸 · 차례는 현지조사 지침(2026. 10.) 서식 제15호와 같다. 빈 칸은 손으로 적는다 */
 function Paper({ form }: { form: Form }) {
   return (
-    <div data-print-audit-report="" aria-hidden="true" className="hidden text-small text-ink print:block">
+    <div data-paper="" data-print-audit-report="" aria-hidden="true" className="hidden text-small text-ink print:block">
       <p>[서식 제15호]</p>
       <p className="mt-2 text-center text-heading font-semibold">자진신고서</p>
       <p className="mt-4">접수번호: &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp; 접수일자:</p>

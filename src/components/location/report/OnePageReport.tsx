@@ -98,7 +98,7 @@ export function OnePageReport({ onBack, ...input }: OnePageReportProps) {
       </p>
 
       <div className={WRAP}>
-        <article aria-label="한 장 보고서" className={PAPER}>
+        <article data-paper="" aria-label="한 장 보고서" className={PAPER}>
           <header className="flex items-start justify-between gap-4 border-b border-ink pb-3">
             <div className="min-w-0">
               <p className="text-muted">{sheet.kicker}</p>
@@ -167,7 +167,7 @@ export function OnePageReport({ onBack, ...input }: OnePageReportProps) {
 // 둘째 장 '이렇게 분석했어요'(시안 reportBasisHtml): 머리 · 점수 매기는 법 세 줄 · 묶음마다 본 자료 표 · 늘 못 보는 셋
 function BasisPaper({ basis }: { basis: Basis }) {
   return (
-    <article aria-label={basis.head.title} className={PAPER2}>
+    <article data-paper="" aria-label={basis.head.title} className={PAPER2}>
       <header className="border-b border-ink pb-3">
         <p className="text-muted">{basis.head.kicker}</p>
         <h2 className="text-title font-semibold text-ink">{basis.head.title}</h2>

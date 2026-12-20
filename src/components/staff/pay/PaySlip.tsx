@@ -179,7 +179,7 @@ export function PaySlip({ hospital, month, member, line, items, overtime, leaves
   const workRows = block(work, 'work', true)
 
   return (
-    <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${member.name} ${title}`} className={className}>
+    <svg data-paper="" ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${member.name} ${title}`} className={className}>
       <style>{STYLE}</style>
       <rect x={0} y={0} width={W} height={H} className="pslip-p" />
       <text x={LEFT} y={100} fontSize={17} className="pslip-t pslip-m">

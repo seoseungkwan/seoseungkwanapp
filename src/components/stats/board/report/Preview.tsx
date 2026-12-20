@@ -56,7 +56,7 @@ export function Preview({ clinicName, templateName, changed, period, items, rend
   }, [skip, picks])
   const count = sections.reduce((sum, section) => sum + section.rows.flat().length, 0)
   return (
-    <section aria-label="보고 미리 보기" data-board-preview="" className="paper min-w-0 rounded-st bg-st-canvas p-5">
+    <section data-paper="" aria-label="보고 미리 보기" data-board-preview="" className="paper min-w-0 rounded-st bg-st-canvas p-5">
       <header className="paper-h rounded-st bg-surface px-5 py-4 shadow-st-card">
         <p className="text-small font-semibold text-st-muted">{clinicName}</p>
         <h2 className="mt-0.5 text-title font-semibold text-st-ink">

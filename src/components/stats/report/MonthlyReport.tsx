@@ -117,7 +117,7 @@ export function MonthlyReport({ data }: { data: MonthlyReportData }) {
   return (
     <>
       <style>{PRINT_CSS}</style>
-      <article data-print-report="" aria-label={data.title} className={PAPER}>
+      <article data-paper="" data-print-report="" aria-label={data.title} className={PAPER}>
         <h4 className={TITLE}>{data.title}</h4>
         <p className={SUB}>{data.sub}</p>
         {data.blocks.map((block) => (

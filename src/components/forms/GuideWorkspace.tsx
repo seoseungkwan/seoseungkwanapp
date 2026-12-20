@@ -258,7 +258,7 @@ export function GuideWorkspace({ hidden, logo, logoColors, logoSwatches, logoTin
       </div>
       {/* 인쇄 사본: 이 도구가 보일 때만. 화면에는 숨기고 인쇄 면에만 A4(210×297mm) 한 장으로 나온다(AC-4509.1) */}
       {!hidden && (
-        <div data-print-copy="" aria-hidden="true" className="hidden print:block">
+        <div data-paper="" data-print-copy="" aria-hidden="true" className="hidden print:block">
           <div className="h-[297mm] w-[210mm] *:block *:size-full">
             <GuidePoster content={state.content} logo={logo} logoColors={logoColors} />
           </div>
