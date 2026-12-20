@@ -4,15 +4,26 @@ import { describe, expect, it } from 'vitest'
 
 // ui-mockb AC-17210.1: 시안 B로 배치 · 움직임 · 장식을 바꾼 뒤에도 기능 · 단추는 하나도 빠지지 않는다
 // (사용자: "Html처럼 만들어 기능은 다.그대로 두고", "배치도 바꿔 기능은 다 똑같이 쓸수있게하고").
-// 바꾸기 전(f5997023 = 89267b5e와 단추 같음)과 뒤의 체험판 1440 사진 훑기에서 모은 화면별 button · a · input 글 목록을 견준다.
+// 바꾸기 전(운영 89267b5e)과 뒤(2a3f4099)의 체험판 1440 사진 훑기에서 모은 화면별 button · a · input 글 목록을 견준다.
+// 체험 자료는 서버 '오늘'에 맞춰 지어지므로 두 판을 같은 날 찍었다(12-21).
 // 목록은 지어낸 체험 자료에서 모았고, 사람 이름(○ 가림) · 메일 모양 줄은 빼고 숫자는 #로 바꿔 두었다(날짜 · 건수 차이를 없앰).
+// 글은 화면에 보이는 글(innerText)이라 aria-hidden 장식(단계 숫자 · 구분점)도 섞인다.
 type Controls = { base: string; note: string; screens: Record<string, string[]> }
 
 const read = (name: string): Controls =>
   JSON.parse(readFileSync(path.join(process.cwd(), 'docs/mockups/ui-mockb', name), 'utf8')) as Controls
 
-// design.md §7 '바뀐 글' 표에 든 단추 · 링크 글만 여기에 적는다(전 → 뒤). 표 밖의 글은 바뀌면 안 된다
-const RENAMED: Record<string, string> = {}
+// design.md §7 '바뀐 글' 표에 든 단추 · 링크 글, 그리고 읽는 이름은 같고 aria-hidden 장식만 바뀐 글만 여기에 적는다(전 → 뒤).
+// 그 밖의 글은 바뀌면 안 된다
+const RENAMED: Record<string, string> = {
+  // 청구 단계 줄(design.md §5 '단계 줄 26px 동그라미'): 끝난 단계는 숫자 대신 ✓ 그림 — 숫자 · 그림은 aria-hidden이라 읽는 이름은 그대로
+  'button # 날짜 고르기': 'button 날짜 고르기',
+  'button # 점검 결과': 'button 점검 결과',
+  // 예약 합계 줄(시안 .week-info, AC-17206.2): 항목 사이 aria-hidden '·' 대신 간격. 사진 훑기는 글을 80자에서 자른다
+  'button 이 주 합계 예약 # · 취소 # (#.#%) · 변경 # (#.#%) · 안 옴 # (#.#%) 시행자': 'button 이 주 합계 예약 # 취소 # (#.#%) 변경 # (#.#%) 안 옴 # (#.#%) 시행자·종류별 ▾',
+  'button 이 날 합계 예약 # · 취소 # (#.#%) · 변경 # (#.#%) · 안 옴 # (#.#%) 시행자': 'button 이 날 합계 예약 # 취소 # (#.#%) 변경 # (#.#%) 안 옴 # (#.#%) 시행자·종류별 ▾',
+  'button 이 달 합계 예약 # · 취소 # (#.#%) · 변경 # (#.#%) · 안 옴 # (#.#%)': 'button 이 달 합계 예약 # 취소 # (#.#%) 변경 # (#.#%) 안 옴 # (#.#%) 시행자·종류',
+}
 
 describe('AC-17210.1: 바꾼 뒤 단추 · 링크 · 입력 칸 목록은 바꾸기 전 목록을 모두 품는다', () => {
   const before = read('controls-before.json')
@@ -28,7 +39,8 @@ describe('AC-17210.1: 바꾼 뒤 단추 · 링크 · 입력 칸 목록은 바꾸
     for (const [name, rows] of Object.entries(before.screens)) {
       const now = new Set(after.screens[name] ?? [])
       for (const row of rows) {
-        if (!now.has(RENAMED[row] ?? row)) missing.push(`${name}: ${row}`)
+        // 바뀐 글은 그 화면에 옛 글이나 새 글 가운데 하나가 있으면 된다(지금 단계는 숫자 그대로라 옛 글 그대로)
+        if (!now.has(row) && !(row in RENAMED && now.has(RENAMED[row]))) missing.push(`${name}: ${row}`)
       }
     }
     expect(missing).toEqual([])
