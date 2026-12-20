@@ -7,7 +7,7 @@ import type { EmrKind } from '@/types/clinicProfile'
 import { ConnectSteps } from './ConnectSteps'
 import { dateLine } from './dateLine'
 import { FeatureIndex } from './FeatureIndex'
-import { ARROW_MOVE, NOTE, PRESS } from './layout'
+import { ARROW_MOVE, NOTE, PRESS, RISE_FEATURES, RISE_READY_NOW, riseAt } from './layout'
 import { ReadyNowRow, ReadyNowSide } from './ReadyNow'
 import { StickyConnect } from './StickyConnect'
 
@@ -180,14 +180,15 @@ export function DashboardHome({
         </section>
         {analysis}
         {/* 큰 칸 등장 차례(ui-glow AC-17112.5): 분석 칸들(1~4) 다음 바로 가기 · 기능 목차는 다섯을 넘어 "5"다 */}
+        {/* 시안 B(ui-mockb design.md §5 9·10): 사전점검은 카드 하나(1040ms), 기능 목차는 46px 단추 격자(1090ms) */}
         {!uis && (
-          <div className="mt-12 border-t border-line-strong pt-5 max-md:mt-8 max-md:pt-4" data-rise="5">
+          <div {...riseAt(RISE_READY_NOW)} className={`${ds.panel} mt-4.25 px-6 py-5.5`}>
             <div className="max-w-130">
               <ReadyNowSide />
             </div>
           </div>
         )}
-        <FeatureIndex connected uis={uis} hidden={hiddenFeatures} rise="5" />
+        <FeatureIndex connected uis={uis} hidden={hiddenFeatures} delay={RISE_FEATURES} />
       </div>
     )
   }

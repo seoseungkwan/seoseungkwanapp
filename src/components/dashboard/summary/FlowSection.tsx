@@ -7,12 +7,14 @@ import { formatRate, percentOf } from '@/components/charts/format'
 import { RankedBars } from '@/components/charts/RankedBars'
 import { StackedBarChart, type BarBucket, type BarSeries } from '@/components/charts/StackedBarChart'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import type { TrendBucket } from '@/types/analysis'
 import type { DayPayload } from '@/types/payload'
 import { NO_DATA, NOTE, SECTION, SECTION_HEAD, SECTION_TITLE, type RiseStep } from './DailySection'
 import { flowBasis, flowDense, flowOf, flowSeries, flowTicks, flowTrend, rankLine, todayFinished, type Flow, type FlowChoice } from './flow'
 import { PeriodButtons } from './PeriodButtons'
+import { REST, RISE, riseAt } from './rise'
 import { isConnected, type RxGroupLine, type SummarySource } from './source'
 import { TableToggle } from './TableToggle'
 import { usePeriodDays, type PeriodDays } from './usePeriodDays'
@@ -33,6 +35,9 @@ import {
 // 상태는 고른 것 하나(빠른 단추 또는 통계 탭 기간 고르기의 고른 기간, 처음 30일)와 옛 기간 읽기(usePeriodDays)뿐이다.
 // 기간 단추·기간 고르기는 "추이 조회 기간" 묶음(PeriodButtons, AC-2703.2) 하나로 그린다. 연결 전에는 "연결하면 생기는 것 4가지" 목록이다(그래프 틀·차트 부품 없음).
 // 그래프는 움직이지 않는다 — 짧은 반응은 기간 단추·[표로 보기]·'처방 상위' 머리 링크(ds.textButton)에만(150ms)
+// 숫자가 있는 대시보드(ui-mockb AC-17204.1, design.md §5 6·8, 시안 .panel.flow)는 이 구역을 두 자리로 나눈다: 왼쪽 칸의 환자 수 추이 카드(FlowTrendCard — 제목 줄에
+// 기간 단추 · 기간 고르기 · "통계에서 보기", 640ms)와 AI 경영 리포트 아래 나머지 그래프 카드 셋(FlowMoreCards, 두 칸 격자). 두 자리는 useFlow 상태 하나를 같이 쓴다.
+// 숫자가 없는 화면(DashboardAnalysis)은 지금처럼 FlowSection 한 구역이다
 
 // 기간 고르기(dashboard-period, design.md '화면'): 그래프 갈래의 머리 줄에만 더한다. 768px 이상 아래 끝 맞춤(통계 탭 StatsScreen의 items-end처럼
 // 빠른 단추가 '기간 골라 보기' 이름 줄 아래 고르기 단추와 끝을 맞춘다) · 다음 줄로 넘어간 고르기 묶음은 오른쪽에 붙음. 768px 미만은 지금 클래스 그대로다
@@ -102,6 +107,28 @@ export type FlowSectionProps = {
   rise?: RiseStep
 }
 
+/** 기간별 흐름 상태: 고른 것 하나(빠른 단추 또는 통계 탭 기간 고르기의 고른 기간)와 옛 기간 읽기. 저장하지 않아 새로 열면 늘 최근 30일이다(AC-1801.1) */
+export function useFlow(today: string, source: SummarySource) {
+  const [choice, setChoice] = useState<FlowChoice>(DEFAULT_PERIOD)
+  const days = isConnected(source) ? source.days : null
+  // 묶음·옛 기간 읽기는 새 prop이 아니라 source 안으로 온다(탭 틀 AC-312.2, bit-dashboard design.md, dashboard-period design.md)
+  const groups = source.kind === 'data' ? source.groups : undefined
+  const older = source.kind === 'data' ? source.older : undefined
+  const held = days ?? NO_ROWS
+  const todayDone = todayFinished(today, held)
+  const flow = flowOf(today, choice, todayDone)
+  const { state: period, retry } = usePeriodDays(held, flow.current, older)
+  return { choice, setChoice, days, groups, todayDone, flow, period, retry }
+}
+
+export type FlowState = ReturnType<typeof useFlow>
+
+/** 추이 조회 기간 묶음(AC-2703.2): 빠른 단추 + 통계 탭 기간 고르기(그래프를 그리는 갈래에만, 판은 오른쪽 맞춤) + 적용 글 */
+function FlowPeriod({ state, showPicker }: { state: FlowState; showPicker: boolean }) {
+  const { choice, setChoice, flow, todayDone } = state
+  return <PeriodButtons choice={choice} onChoose={setChoice} picker={flow.picker} lastDay={flow.lastDay} todayDone={todayDone} showPicker={showPicker} />
+}
+
 export function FlowSection({
   today,
   source,
@@ -112,18 +139,10 @@ export function FlowSection({
   uis = false,
   rise,
 }: FlowSectionProps) {
-  // 고른 것 하나: 빠른 단추(처음 30일) 또는 통계 탭 기간 고르기의 고른 기간(dashboard-period). 저장하지 않아 새로 열면 늘 최근 30일이다(AC-1801.1)
-  const [choice, setChoice] = useState<FlowChoice>(DEFAULT_PERIOD)
+  const state = useFlow(today, source)
+  const { days, groups, flow, period, retry } = state
   const flowId = useId()
   const gainsId = useId()
-  const days = isConnected(source) ? source.days : null
-  // 묶음·옛 기간 읽기는 새 prop이 아니라 source 안으로 온다(탭 틀 AC-312.2, bit-dashboard design.md, dashboard-period design.md)
-  const groups = source.kind === 'data' ? source.groups : undefined
-  const older = source.kind === 'data' ? source.older : undefined
-  const held = days ?? NO_ROWS
-  const todayDone = todayFinished(today, held)
-  const flow = flowOf(today, choice, todayDone)
-  const { state: period, retry } = usePeriodDays(held, flow.current, older)
   const charts = days !== null || emptyCharts
 
   return (
@@ -133,13 +152,67 @@ export function FlowSection({
           기간별 흐름
         </h2>
         <span className="ml-auto whitespace-nowrap text-small text-muted">{flow.head}</span>
-        {/* 추이 조회 기간(AC-2703.2): 빠른 단추 + 통계 탭 기간 고르기(그래프를 그리는 갈래에만, 판은 오른쪽 맞춤) + 적용 글 */}
-        <PeriodButtons choice={choice} onChoose={setChoice} picker={flow.picker} lastDay={flow.lastDay} todayDone={todayDone} showPicker={charts} />
+        <FlowPeriod state={state} showPicker={charts} />
       </div>
 
       {charts && period.kind === 'failed' && <PeriodReadFailed retrying={period.retrying} onRetry={retry} />}
       {charts ? <FlowCharts flow={flow} period={period} groups={groups} uis={uis} /> : <Gains id={gainsId} title={gainsTitle} note={gainsNote} revisitDesc={gainsRevisitDesc} />}
     </section>
+  )
+}
+
+// 카드(시안 .panel): 패널 · 안 22px 24px. 제목 줄(시안 .panel-title)은 최소 30px · 아래 17px
+const CARD = `${ds.panel} px-6 pt-5.5 pb-5`
+
+/**
+ * 환자 수 추이 카드(숫자가 있는 대시보드 왼쪽 칸, AC-17204.1): 구역 이름은 그대로 "기간별 흐름"이고, 제목 줄 오른쪽에 추이 조회 기간 묶음(빠른 단추 ds.segment ·
+ * 달 넘기기 · 직접 날짜)과 "통계에서 보기"(/stats, 시안 .link) → [옛 기간 읽기 실패] → 환자 수 추이 그래프(쌓은 막대 그대로) + 그 아래 [표로 보기]
+ */
+export function FlowTrendCard({ state }: { state: FlowState }) {
+  const { flow, period, retry } = state
+  const flowId = useId()
+  return (
+    <section aria-labelledby={flowId} {...riseAt(RISE.flow)} className={CARD}>
+      <div className="mb-4.25 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="flex min-h-7.5 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 id={flowId} className={ds.panelTitle}>
+            기간별 흐름
+          </h2>
+          <span className="whitespace-nowrap text-small text-muted">{flow.head}</span>
+        </div>
+        <div className="ml-auto flex flex-wrap items-start justify-end gap-x-4 gap-y-2">
+          <FlowPeriod state={state} showPicker />
+          <Link href="/stats" prefetch={false} className={`${ds.link} no-underline`}>
+            통계에서 보기
+            <Icon name="arrow" size={15} />
+          </Link>
+        </div>
+      </div>
+      {period.kind === 'failed' && <PeriodReadFailed retrying={period.retrying} onRetry={retry} />}
+      <TrendChart flow={flow} period={period} className="" />
+    </section>
+  )
+}
+
+/**
+ * 나머지 그래프 카드 셋(AI 경영 리포트 아래, AC-17204.1 · design.md §5 8): 신환 재방문율 · 요일별 환자 수(반반) → 처방 상위(온 너비, [묶음 만들기|고치기] 그대로).
+ * 그래프 칸이 곧 카드이고(시안 .panel) 790 + i·50ms에 차례로 떠오른다. 기간은 환자 수 추이 카드의 추이 조회 기간을 따른다
+ */
+export function FlowMoreCards({ state, uis = false }: { state: FlowState; uis?: boolean }) {
+  return (
+    <div className="mt-4.25 grid grid-cols-2 gap-4.25">
+      <RestCharts
+        flow={state.flow}
+        period={state.period}
+        groups={state.groups}
+        uis={uis}
+        cells={{
+          revisit: { className: CARD, delay: RISE.rest(REST.revisit) },
+          week: { className: CARD, delay: RISE.rest(REST.week) },
+          rank: { className: `${CARD} col-span-2`, delay: RISE.rest(REST.rank) },
+        }}
+      />
+    </div>
   )
 }
 
@@ -190,40 +263,81 @@ const REVISIT_CELL = 'lg:col-span-4 lg:border-l lg:border-line lg:pl-6'
 const RANK_CELL = 'md:col-span-2 lg:col-span-6 lg:border-l lg:border-line lg:pl-6'
 
 function FlowCharts({ flow, period, groups, uis }: { flow: Flow; period: PeriodDays; groups: GroupLines; uis: boolean }) {
-  const days = period.kind === 'ready' ? period.days : NO_ROWS
+  return (
+    <div className="grid gap-y-8 md:grid-cols-2 md:gap-x-6 lg:grid-cols-12">
+      <TrendChart flow={flow} period={period} className="md:col-span-2 lg:col-span-8" />
+      <RestCharts
+        flow={flow}
+        period={period}
+        groups={groups}
+        uis={uis}
+        cells={{ revisit: { className: REVISIT_CELL }, week: { className: 'lg:col-span-6' }, rank: { className: RANK_CELL } }}
+      />
+    </div>
+  )
+}
+
+// 옛 기간을 읽는 중이면 빈 틀 가운데 '읽는 중', 읽기 실패면 줄 없음('자료 없음')
+const periodRows = (period: PeriodDays) => (period.kind === 'ready' ? period.days : NO_ROWS)
+
+// 환자 수 추이 그래프 칸
+function TrendChart({ flow, period, className }: { flow: Flow; period: PeriodDays; className: string }) {
+  const days = periodRows(period)
   const reading = period.kind === 'reading'
-  const empty = reading ? READING : NO_DATA
   const trend = reading ? null : flowTrend(days, flow)
   const series = flowSeries(days, flow) // 읽는 중이면 줄이 없어 지금 두 갈래다
   // 빈 칸(자료 없음·앞으로 올 달)은 빗금 칸이 아니다(통계 탭 PatientTrendSection과 같다)
   const partial = flow.period === null && trend !== null && trend.some((bucket) => !bucket.blank && bucket.state !== 'complete')
+  return (
+    <Chart
+      title="환자 수 추이"
+      desc={withBasis((series.length === 3 ? TREND_DESC_F90 : TREND_DESC)[flow.bucket], flow)}
+      aside={<ChartLegend items={trendLegend(series, partial)} />}
+      className={className}
+    >
+      <TrendBody buckets={trend} series={series} flow={flow} message={reading ? READING : NO_DATA} />
+    </Chart>
+  )
+}
+
+type CellLook = { className: string; delay?: number }
+
+// 재방문율 · 요일별 · 처방 상위 칸. cells = 칸마다 자리 클래스와 등장 늦춤(숫자가 있는 대시보드의 카드만)
+function RestCharts({
+  flow,
+  period,
+  groups,
+  uis,
+  cells: look,
+}: {
+  flow: Flow
+  period: PeriodDays
+  groups: GroupLines
+  uis: boolean
+  cells: { revisit: CellLook; week: CellLook; rank: CellLook }
+}) {
+  const days = periodRows(period)
+  const reading = period.kind === 'reading'
+  const empty = reading ? READING : NO_DATA
   // 빠른 단추는 지금 그대로(30일만 30일 줄을 옮겨 '가장 최근 신환' 글). 고른 기간은 7·14·30일 줄 모두 고른 기간이고 뺀 날이 있으면 줄 아래 글
   const cells = flow.period !== null ? revisitView(days, flow.current, flow.period) : revisitView(days, flow.current)
   const skipped = flow.period === null ? revisitSkipped(days, flow.current) : null
   return (
-    <div className="grid gap-y-8 md:grid-cols-2 md:gap-x-6 lg:grid-cols-12">
-      <Chart
-        title="환자 수 추이"
-        desc={withBasis((series.length === 3 ? TREND_DESC_F90 : TREND_DESC)[flow.bucket], flow)}
-        aside={<ChartLegend items={trendLegend(series, partial)} />}
-        className="md:col-span-2 lg:col-span-8"
-      >
-        <TrendBody buckets={trend} series={series} flow={flow} message={empty} />
-      </Chart>
+    <>
       {uis ? (
-        <Chart title="신환 재방문율" className={REVISIT_CELL}>
+        <Chart title="신환 재방문율" {...look.revisit}>
           <CannotNote why={UIS_WHY_REVISIT} />
         </Chart>
       ) : (
-        <Chart title="신환 재방문율" desc="처음 온 환자가 다시 온 비율" className={REVISIT_CELL}>
+        <Chart title="신환 재방문율" desc="처음 온 환자가 다시 온 비율" {...look.revisit}>
           <RevisitRows cells={cells} skipped={skipped} empty={empty} />
         </Chart>
       )}
-      <Chart title="요일별 환자 수" desc={withBasis(WEEK_DESC, flow)} className="lg:col-span-6">
+      <Chart title="요일별 환자 수" desc={withBasis(WEEK_DESC, flow)} {...look.week}>
         <WeekBody buckets={reading ? null : weekdayBuckets(days, flow.current)} flow={flow} message={empty} />
       </Chart>
       {uis ? (
-        <Chart title="처방 상위" className={RANK_CELL}>
+        <Chart title="처방 상위" {...look.rank}>
           <CannotNote why={UIS_WHY_TOP_RX} />
         </Chart>
       ) : (
@@ -232,7 +346,7 @@ function FlowCharts({ flow, period, groups, uis }: { flow: Flow; period: PeriodD
           desc="통계 탭에서 묶은 치료 중 많이 한 순서예요"
           sub={rankLine(flow, period.kind === 'ready' ? dayCount(days, flow.current) : null)}
           aside={groups === 'pending' ? undefined : <GroupsLink groups={groups} />}
-          className={RANK_CELL}
+          {...look.rank}
         >
           {reading ? (
             <EmptyRank message={READING} />
@@ -244,7 +358,7 @@ function FlowCharts({ flow, period, groups, uis }: { flow: Flow; period: PeriodD
           )}
         </Chart>
       )}
-    </div>
+    </>
   )
 }
 
@@ -274,10 +388,27 @@ function TrendBody({ buckets, series, flow, message }: { buckets: BarBucket[] | 
 
 // 그래프 칸: 제목(h3 subtitle 600) + 옆 보조(범례) → [설명(small muted)] → [설명 바로 아래 한 줄(sub, 같은 글자 + 고정폭 숫자)] → 그림. 이름은 제목이 준다.
 // 설명이 없는 칸은 의사랑 셀 수 없음 칸뿐이다(uisarang-upload AC-8811.5)
-function Chart({ title, desc, sub, aside, className, children }: { title: string; desc?: string; sub?: string; aside?: ReactNode; className: string; children: ReactNode }) {
+// delay: 숫자가 있는 대시보드의 카드 칸 등장 늦춤 ms(AC-17204.5). 주지 않으면 data-rise가 없다
+function Chart({
+  title,
+  desc,
+  sub,
+  aside,
+  className,
+  delay,
+  children,
+}: {
+  title: string
+  desc?: string
+  sub?: string
+  aside?: ReactNode
+  className: string
+  delay?: number
+  children: ReactNode
+}) {
   const id = useId()
   return (
-    <div role="group" aria-labelledby={id} className={`min-w-0 ${className}`}>
+    <div role="group" aria-labelledby={id} {...riseAt(delay)} className={`min-w-0 ${className}`.trim()}>
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 id={id} className="text-subtitle font-semibold text-ink">
           {title}

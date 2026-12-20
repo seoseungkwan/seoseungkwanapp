@@ -211,7 +211,8 @@ describe('SummarySource · isConnected — 자료 모양과 연결 판정', () =
 
 describe('예시 자료 없음 — 가짜 자료는 시험 파일 안에서만', () => {
   it('AC-312.3·AC-516.3·AC-2703.2·AC-2706.1·AC-2707.4: 시험 밖 summary 파일은 열하나(자료 모양·계산·분석 화면과 그 두 구역 DailySection·FlowSection·보고 문장·저장 숫자 읽기 LiveDashboard·고른 기간 잇기 flow·옛 기간 읽기 usePeriodDays·추이 조회 기간 PeriodButtons·표로 보기 TableToggle)이다', () => {
-    expect(appFiles().sort()).toEqual(['DailySection.tsx', 'DashboardAnalysis.tsx', 'FlowSection.tsx', 'LiveDashboard.tsx', 'PeriodButtons.tsx', 'ReportBlock.tsx', 'TableToggle.tsx', 'flow.ts', 'source.ts', 'usePeriodDays.ts', 'view.ts'])
+    // ui-mockb AC-17204.5: 등장 차례 숫자(rise.ts, 화면 값만 — 예시 자료 없음)를 더한다
+    expect(appFiles().sort()).toEqual(['DailySection.tsx', 'DashboardAnalysis.tsx', 'FlowSection.tsx', 'LiveDashboard.tsx', 'PeriodButtons.tsx', 'ReportBlock.tsx', 'TableToggle.tsx', 'flow.ts', 'rise.ts', 'source.ts', 'usePeriodDays.ts', 'view.ts'])
   })
 
   it('AC-312.3: 시험 밖 파일에 DayPayload 값을 만드는 코드(schemaVersion:)와 예시 숫자 자료가 없다', () => {

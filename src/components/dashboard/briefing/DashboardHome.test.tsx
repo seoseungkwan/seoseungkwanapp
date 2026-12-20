@@ -393,11 +393,12 @@ describe('DashboardHome: 폭별 칸·바탕 (AC-306.6·AC-414.6)', () => {
     hasAll(briefRight(), 'max-md:mt-5')
   })
 
-  it('AC-306.6·AC-2707.2: 연결 뒤 바로 가기 자리 — 분석과 같은 덩어리 사이(위 48·1px line-strong·20, 폰 32·16), 글 폭은 520px까지', () => {
+  // ui-mockb(AC-17204.1, 시안 B .panel): 선 나눔 대신 패널 카드(위 17 · 안 22·24)
+  it('AC-306.6·AC-2707.2·AC-17204.1: 연결 뒤 바로 가기 자리 — 분석 아래 패널 카드(위 17 · 안 22·24), 글 폭은 520px까지', () => {
     renderAfter()
     const wrap = readyNow().parentElement as HTMLElement
     hasAll(wrap, 'max-w-130')
-    hasAll(wrap.parentElement as HTMLElement, 'mt-12 border-t border-line-strong pt-5 max-md:mt-8 max-md:pt-4')
+    hasAll(wrap.parentElement as HTMLElement, `${ds.panel} mt-4.25 px-6 py-5.5`)
   })
 
   it('AC-306.6: 가로로 밀리지 않는다 — 고정 폭·화면 폭 클래스·옆 밀기가 없다', () => {
@@ -714,11 +715,11 @@ describe('DashboardHome: 기능 목차 (AC-316.4·AC-414.5)', () => {
     expect(items.map((li) => textOf(li.querySelector('a > span > span')))).toEqual(DASHBOARD_FEATURES.map((f) => f.name))
   })
 
-  it('AC-316.4: 칸 모양 — 위 1px line, 위 12·아래 16(폰 위아래 12·높이 56 이상), 누름 1px, 초점 고리 안쪽(-2px), 테두리 상자 없음', () => {
+  // ui-mockb(AC-17204.1, 시안 B 카드 모양): 위 선 칸 → 1px line 테두리 · field 바탕 · 모서리 control 타일(링크 하나, 상자 태그가 아니다), 올림 accent 테두리
+  it('AC-316.4·AC-17204.1: 칸 모양 — 1px line 테두리 타일(안 11·14, 폰 높이 56 이상), 누름 1px, 초점 고리 안쪽(-2px), 줄(li)은 테두리 상자가 아니다', () => {
     renderBefore()
     for (const link of Array.from(list().querySelectorAll('a'))) {
-      hasAll(link, `group block border-t border-line pt-3 pb-4 max-md:min-h-14 max-md:py-3 ${REACT_PRESS} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`)
-      expect(classesOf(link)).not.toContain('border')
+      hasAll(link, `group block rounded-control border border-line bg-field px-3.5 py-2.75 hover:border-accent-rim max-md:min-h-14 ${REACT_PRESS} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`)
       expect(classesOf(link.parentElement as HTMLElement)).not.toContain('border')
     }
   })
@@ -798,10 +799,10 @@ describe('DashboardHome: 기능 목차 (AC-316.4·AC-414.5)', () => {
     expect(links.filter((a) => textOf(statusOf(a)) === '준비 중')).toHaveLength(featureCount('soon'))
   })
 
-  it('AC-316.4: 1024px 이상 3열(사이 24px) · 768~1023px 2열 · 768px 미만 1열', () => {
+  it('AC-316.4·AC-17204.1: 1024px 이상 3열(타일 사이 10px) · 768~1023px 2열 · 768px 미만 1열', () => {
     renderBefore()
     const ul = list()
-    hasAll(ul, 'grid list-none gap-x-6 md:grid-cols-2 lg:grid-cols-3')
+    hasAll(ul, 'grid list-none gap-2.5 md:grid-cols-2 lg:grid-cols-3')
     for (const t of classesOf(ul)) expect(t, t).not.toMatch(/^grid-cols-/)
   })
 

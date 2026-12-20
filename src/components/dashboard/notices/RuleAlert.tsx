@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
+import { RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { QBand } from '@/components/ui/QBand'
@@ -18,6 +19,8 @@ import { ArrowIcon, WarnIcon } from './icons'
 // 파랑 띠는 글 · 링크 그대로이고 모양만 토큰(어두운 색)이다. 사람이 봐야 함 먼저, 파랑 다음. 띠마다 따로: 읽는 중·0개·읽기 실패인 띠만 없고, 둘 다 없으면 아무것도 그리지 않는다.
 // 그릴 때 한 번, notices:changed(글 화면에서 [확인했어요]·바뀐 내용을 봄·되돌리기 등)마다 둘 다 다시 읽는다. 늦게 온 앞 읽기의 답과 떠난 뒤의 답은 버린다.
 // 데스크 계정(useDesk)에게는 그리지 않고 읽지도 않는다(화면 숨김일 뿐 — 자료는 RLS가 막는다). 글은 ruleView가 만든 글자이고 글자 노드로만 그린다
+// 자리(ui-mockb AC-17204.1, design.md §5 5): 숫자가 있는 대시보드는 숫자 카드 아래('below', 위 21px · 540ms에 떠오름), 숫자가 없는 화면은 지금처럼 맨 위('top')다.
+// 자리는 BitDashboard가 정하고 LiveDashboard가 그리는 함수로 넘긴다
 
 const LIST_HREF = '/notices'
 
@@ -56,7 +59,10 @@ function Band({ tone, icon, title, body, link, href }: BandProps) {
   )
 }
 
-export function RuleAlert() {
+/** 띠 묶음 자리: 'top' = 대시보드 맨 위(아래 12px, 지금 그대로), 'below' = 숫자 카드 아래(위 21px, 시안 .q-band 540ms) */
+export type RulePlace = 'top' | 'below'
+
+export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
   const desk = useDesk()
   // null = 읽는 중이거나 읽지 못함(그 띠를 그리지 않는다)
   const [human, setHuman] = useState<RuleAlertRow[] | null>(null)
@@ -89,7 +95,7 @@ export function RuleAlert() {
   const showChange = changes !== null && changes.length > 0
   if (!showHuman && !showChange) return null
   return (
-    <div className="mb-3 grid gap-2">
+    <div className={place === 'below' ? 'mt-5.25 grid gap-2' : 'mb-3 grid gap-2'} {...riseAt(place === 'below' ? RISE.qBand : undefined)}>
       {showHuman && (
         <QBand
           question="어떤 점검 규칙이 바뀌었나요?"

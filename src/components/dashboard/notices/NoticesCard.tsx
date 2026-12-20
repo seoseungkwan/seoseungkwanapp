@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useId, useState } from 'react'
+import { REST, RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { dateText, SOURCES, sourcesText, whenText } from '@/lib/notices/view'
@@ -84,7 +85,11 @@ function Row({ n }: { n: NoticeView }) {
   )
 }
 
-export function NoticesCard() {
+/**
+ * side: 숫자가 있는 대시보드 오른쪽 칸 카드(ui-mockb AC-17204.1, design.md §5 6): 구역이 곧 패널이고(안 상자 없음) 제목 줄 → 목록 줄 · 빈 글 · 실패 글 그대로.
+ * 790ms(나머지 첫째)에 떠오른다. 주지 않으면 지금 모양(일별 현황 아래 구역)
+ */
+export function NoticesCard({ side = false }: { side?: boolean }) {
   const desk = useDesk()
   const titleId = useId()
   // null = 읽는 중(칸을 그리지 않는다)
@@ -114,9 +119,13 @@ export function NoticesCard() {
   const rest = card === 'failed' ? 0 : card.count - card.rows.length
   return (
     // 큰 칸 등장 차례(ui-glow AC-17112.5): 숫자 화면에서 일별 현황(1) 바로 다음 칸이다(이 칸은 그 자리에만 놓인다)
-    <section aria-labelledby={titleId} className="mt-12" data-rise="2">
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-        <h2 id={titleId} className="text-title font-semibold text-ink">
+    <section
+      aria-labelledby={titleId}
+      className={side ? `${ds.panel} px-6 pt-5.5 pb-2` : 'mt-12'}
+      {...(side ? riseAt(RISE.rest(REST.notices)) : { 'data-rise': '2' })}
+    >
+      <div className={side ? 'flex min-h-7.5 flex-wrap items-center gap-x-3 gap-y-1.5' : 'mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5'}>
+        <h2 id={titleId} className={side ? ds.panelTitle : 'text-title font-semibold text-ink'}>
           고시·공지
         </h2>
         {card !== 'failed' && card.count > 0 && <span className="text-body font-semibold text-accent-strong">{`새 관련 글 ${card.count}건`}</span>}
@@ -125,7 +134,7 @@ export function NoticesCard() {
           <ArrowIcon />
         </Link>
       </div>
-      <div className={`${ds.panel} px-5 py-1`}>
+      <div className={side ? 'mt-1' : `${ds.panel} px-5 py-1`}>
         {card === 'failed' ? (
           <p className="py-3 text-body text-muted">{FAILED}</p>
         ) : card.count === 0 ? (

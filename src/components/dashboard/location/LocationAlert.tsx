@@ -16,6 +16,8 @@ import type { AlertLine } from './alertLines'
 // 모양은 무상 수리 알림(WarrantyNotice)과 같은 옅은 회색 바탕·폭이고, 그 묶음 바로 뒤면 위 간격만 8px(시안 .wnote + .wnote)다. PC 모양 하나
 
 const SHOWN = 3
+// 알림 줄 상자(ui-mockb design.md §5 2, 시안 B 카드): 온 너비 · 카드 모서리 · 주의 테두리. 바로 앞이 다른 알림(role=status)이면 위 8px
+const BOX = `mt-4 rounded-card border ${ds.edge.attention} bg-surface [[role=status]+&]:mt-2`
 
 // 줄 하나 = 링크 + [닫기](시안 .wnr). 줄 사이 1px 선(시안 .wnr + .wnr)
 const LINE = 'grid grid-cols-[minmax(0,1fr)_auto] items-start'
@@ -74,7 +76,7 @@ export function LocationAlert({ events, onClose }: { events: readonly AlertLine[
   const lines = [...events].sort(recentFirst)
   const rest = lines.length - SHOWN
   return (
-    <div role="status" aria-label="입지 알림" className="mt-3 max-w-130 rounded-control bg-canvas [[role=status]+&]:mt-2">
+    <div role="status" aria-label="입지 알림" className={BOX}>
       {lines.slice(0, SHOWN).map((e, i) => (
         <div key={e.id} className={i === 0 ? LINE : `${LINE} ${DIVIDED}`}>
           <a href={detailHref(e.candidateId)} className={ROW}>

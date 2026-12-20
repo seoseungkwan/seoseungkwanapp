@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChartLegend } from '@/components/charts/ChartLegend'
 import { ChartTable } from '@/components/charts/ChartTable'
 import { DeltaText } from '@/components/charts/DeltaText'
-import { KpiStat } from '@/components/charts/KpiStat'
 import { RankedBars } from '@/components/charts/RankedBars'
 import { StackedBarChart, type BarSeries } from '@/components/charts/StackedBarChart'
 import { ErrorCard } from '@/components/common/ErrorCard'
@@ -67,7 +66,9 @@ const line = (name: string, n: number): RxGroupLine => ({ name, key: key(n) })
 // 보조 글(AC-414.6): small(13px) muted + 시안 40em(520px)에 가장 가까운 4px 단위 폭 단계
 const NOTE = 'text-small text-muted max-w-130'
 // 넷째 칸의 증감·"변화 없음" 값(bit-dashboard design.md '### 날짜 고르기', 시안 css_extra.css .kpi-v.sm): PC 20/36, 폰 16/32. 글자 토큰의 줄 높이는 28·24라 줄 높이를 따로 준다
-const DELTA_VALUE = 'text-title leading-9 max-md:text-subtitle max-md:leading-8 font-semibold'
+// 시안 B 숫자 카드 값 줄(ui-mockb AC-17204.2): 카드 안 heading 크기 600
+const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25'
+const DELTA_VALUE = 'mt-2 mb-1.5 flex flex-wrap items-center gap-x-1 text-heading font-semibold tabular-nums'
 // 연결 전 기간별 흐름 (AC-414.4, 시안 gains 글자 그대로)
 const GAINS_TITLE = '연결하면 생기는 것 4가지'
 const GAINS = [
@@ -119,12 +120,6 @@ const KNOWN_DAYS = [
 // 90일초진을 모르는 날의 두 칸(AC-4404.1): 90일초진 "–" + 안내 글, 재진은 지금 값 + "90일초진 포함"
 const F90_UNKNOWN = '새 도우미(0.7.0)면 나와요'
 const RETURNING_NOTE = '90일초진 포함'
-const unknownReturning = (value: number) => (
-  <>
-    <KpiStat label="재진" value={value} format="count" unit="명" />
-    <p className="text-small text-muted">{RETURNING_NOTE}</p>
-  </>
-)
 const WEEK_SERIES: BarSeries[] = [{ name: '환자 수', tone: 'accent' }]
 
 const tokens = (classes: string | null) => (classes ?? '').split(/\s+/).filter(Boolean)
@@ -154,6 +149,22 @@ const kpiRow = () => {
   return row
 }
 const kpiCells = () => Array.from(kpiRow().children)
+// 시안 B 숫자 카드(ui-mockb AC-17204.2): 칸 = 공용 MetricCard(이름 p · 값 p[세는 숫자 + 단위] · 아래 글 p) 또는 같은 모양의 빈 카드(값 "–" · 아래 글 p).
+// 세는 숫자의 보이는 쪽은 aria-hidden이라 읽기 프로그램 글로 본다
+const spokenCopy = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy
+}
+const spokenText = (el: Element) => spokenCopy(el).textContent
+const cardLabel = (cell: Element) => cell.firstElementChild?.textContent
+const cardLines = (cell: Element) => Array.from(spokenCopy(cell).children).map((part) => part.textContent)
+// 값이 있으면 [이름, "{값}명", (아래 글)], 없으면 [이름, "–", 아래 글(주지 않으면 기본 "자료 없음")]
+const expectCard = (cell: Element | undefined, label: string, value: number | null, note?: string) => {
+  expect(cell).toBeTruthy()
+  hasAll(cell!, ds.metric.card)
+  expect(cardLines(cell!)).toEqual(value === null ? [label, '–', note ?? '자료 없음'] : [label, `${value}명`, ...(note === undefined ? [] : [note])])
+}
 const periodButtons = () => within(screen.getByRole('group', { name: '기간' })).getAllByRole('button')
 const pressed = () => periodButtons().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
 const rangeText = () => within(region('기간별 흐름')).getByText(/^\d+월 \d+일 – \d+월 \d+일$/).textContent
@@ -179,19 +190,19 @@ describe('오늘 하루 분석 — 연결 전', () => {
     hasAll(chip, ds.chip.neutral)
     expect(chip.parentElement).toBe(within(section).getByRole('heading', { level: 2 }).parentElement)
     const cells = kpiCells()
-    expect(cells.map((c) => c.querySelector('span')?.textContent)).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
+    expect(cells.map((c) => cardLabel(c))).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
     for (const cell of cells) {
       expect(within(cell as HTMLElement).getByText('–')).toBeTruthy()
       expect(within(cell as HTMLElement).getByText('연결하면 보여요')).toBeTruthy()
     }
   })
 
-  it('AC-311.1·AC-4404.1·AC-6302.3: 여섯 칸은 KpiStat(count · 단위 "명" · emptyText "연결하면 보여요") 그대로다', () => {
+  it('AC-311.1·AC-4404.1·AC-6302.3·AC-17204.2: 여섯 칸은 숫자 카드("–" · emptyText "연결하면 보여요")다', () => {
     draw(NONE)
     const labels = ['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다']
     expect(kpiCells()).toHaveLength(6)
     kpiCells().forEach((cell, i) => {
-      expect(cell.innerHTML).toBe(markupOf(<KpiStat label={labels[i]!} value={null} format="count" unit="명" emptyText="연결하면 보여요" />))
+      expectCard(cell, labels[i]!, null, '연결하면 보여요')
     })
   })
 
@@ -208,15 +219,15 @@ describe('오늘 하루 분석 — 연결 전', () => {
 })
 
 describe('오늘 하루 분석 — 연결 뒤', () => {
-  it('AC-311.2·AC-4404.1: 칩과 아래 한 줄이 없고, 환자 수·신환·재진 칸은 오늘 줄 totals(KpiStat count · "명", 옛 도우미 날 재진은 "90일초진 포함")', () => {
+  it('AC-311.2·AC-4404.1: 칩과 아래 한 줄이 없고, 환자 수·신환·재진 칸은 오늘 줄 totals(숫자 카드 · "명", 옛 도우미 날 재진은 "90일초진 포함")', () => {
     draw(data(FULL_DAYS))
     const section = region('오늘 하루 분석')
     expect(within(section).queryByText('비트 PC 연결 전')).toBeNull()
     expect(within(section).queryByText(/연결하면 이 숫자로/)).toBeNull()
     const [patients, newPatients, , returning] = kpiCells()
-    expect(patients!.innerHTML).toBe(markupOf(<KpiStat label="오늘 환자 수" value={13} format="count" unit="명" />))
-    expect(newPatients!.innerHTML).toBe(markupOf(<KpiStat label="신환" value={4} format="count" unit="명" />))
-    expect(returning!.innerHTML).toBe(markupOf(unknownReturning(9)))
+    expectCard(patients!, '오늘 환자 수', 13)
+    expectCard(newPatients!, '신환', 4)
+    expectCard(returning!, '재진', 9, RETURNING_NOTE)
   })
 
   it('AC-311.2·AC-4404.1·AC-6302.3: 오늘과 7일 전이 모두 끝났으면 여섯째 칸 값은 증감 글자(화살표 · "늘어남" · "3명 (+30.0%)") + "지난주 토요일"', () => {
@@ -257,26 +268,24 @@ describe('오늘 하루 분석 — 연결 뒤', () => {
 
   it('AC-311.2·AC-4404.1·AC-6302.3: 오늘 줄이 덜 끝났으면 여섯째 칸은 "–" + "오늘 진료가 끝나면 비교해요"', () => {
     draw(data([day(TODAY, { partial: true, newPatients: 4, returning: 9 }), day('2026-10-24')]))
-    expect(kpiCells()[5]!.innerHTML).toBe(
-      markupOf(<KpiStat label="지난주 같은 요일보다" value={null} format="count" unit="명" emptyText="오늘 진료가 끝나면 비교해요" />),
-    )
-    expect(kpiCells()[0]!.innerHTML).toBe(markupOf(<KpiStat label="오늘 환자 수" value={13} format="count" unit="명" />))
+    expectCard(kpiCells()[5], '지난주 같은 요일보다', null, '오늘 진료가 끝나면 비교해요')
+    expectCard(kpiCells()[0]!, '오늘 환자 수', 13)
   })
 
   it('AC-311.2·AC-311.6·AC-4404.1·AC-6302.3: 오늘 끝남 + 7일 전 줄 없음/덜 끝남 → "–" + "지난주 자료가 없어요"', () => {
-    const expected = markupOf(<KpiStat label="지난주 같은 요일보다" value={null} format="count" unit="명" emptyText="지난주 자료가 없어요" />)
+    const expected = (cell: Element | undefined) => expectCard(cell, '지난주 같은 요일보다', null, '지난주 자료가 없어요')
     draw(data([day(TODAY), day('2026-10-23')]))
-    expect(kpiCells()[5]!.innerHTML).toBe(expected)
+    expected(kpiCells()[5])
     cleanup()
     draw(data([day(TODAY), day('2026-10-24', { partial: true })]))
-    expect(kpiCells()[5]!.innerHTML).toBe(expected)
+    expected(kpiCells()[5])
   })
 
-  it('AC-311.2·AC-311.6·AC-4404.1·AC-6302.3: 오늘 줄이 없으면 다섯 칸 "–" + "자료 없음"(KpiStat 기본), 여섯째 칸 "오늘 진료가 끝나면 비교해요"', () => {
+  it('AC-311.2·AC-311.6·AC-4404.1·AC-6302.3: 오늘 줄이 없으면 다섯 칸 "–" + "자료 없음"(기본 글), 여섯째 칸 "오늘 진료가 끝나면 비교해요"', () => {
     draw(data([day('2026-10-30'), day('2026-10-24')]))
     const labels = ['오늘 환자 수', '신환', '90일초진', '재진', '물리치료']
     labels.forEach((label, i) => {
-      expect(kpiCells()[i]!.innerHTML).toBe(markupOf(<KpiStat label={label} value={null} format="count" unit="명" />))
+      expectCard(kpiCells()[i]!, label, null)
     })
     expect(within(kpiCells()[5] as HTMLElement).getByText('오늘 진료가 끝나면 비교해요')).toBeTruthy()
   })
@@ -292,12 +301,12 @@ describe('오늘 하루 분석 — 여섯 칸 (AC-4404.1·AC-6302.3)', () => {
     draw(data(KNOWN_DAYS))
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
-    expect(cells.map((c) => c.querySelector('span')?.textContent)).toEqual(LABELS)
-    expect(cells[0]!.innerHTML).toBe(markupOf(<KpiStat label="오늘 환자 수" value={13} format="count" unit="명" />))
-    expect(cells[1]!.innerHTML).toBe(markupOf(<KpiStat label="신환" value={4} format="count" unit="명" />))
-    expect(cells[2]!.innerHTML).toBe(markupOf(<KpiStat label="90일초진" value={3} format="count" unit="명" />))
-    expect(cells[3]!.innerHTML).toBe(markupOf(<KpiStat label="재진" value={6} format="count" unit="명" />))
-    expect(cells[4]!.innerHTML).toBe(markupOf(<KpiStat label="물리치료" value={null} format="count" unit="명" />))
+    expect(cells.map((c) => cardLabel(c))).toEqual(LABELS)
+    expectCard(cells[0]!, '오늘 환자 수', 13)
+    expectCard(cells[1]!, '신환', 4)
+    expectCard(cells[2]!, '90일초진', 3)
+    expectCard(cells[3]!, '재진', 6)
+    expectCard(cells[4]!, '물리치료', null)
     expect(cells[5]!.textContent).toContain('3명 (+30.0%)')
     expect(cells[5]!.textContent).toContain('지난주 토요일')
     const section = region('오늘 하루 분석')
@@ -307,72 +316,65 @@ describe('오늘 하루 분석 — 여섯 칸 (AC-4404.1·AC-6302.3)', () => {
 
   it('AC-4404.1: 그날 first90이 0이면 "0명"이다(모름이 아니다)', () => {
     draw(data([day(TODAY, { newPatients: 1, first90: 0, returning: 2 })]))
-    expect(kpiCells()[2]!.innerHTML).toBe(markupOf(<KpiStat label="90일초진" value={0} format="count" unit="명" />))
-    expect(kpiCells()[3]!.innerHTML).toBe(markupOf(<KpiStat label="재진" value={2} format="count" unit="명" />))
+    expectCard(kpiCells()[2]!, '90일초진', 0)
+    expectCard(kpiCells()[3]!, '재진', 2)
   })
 
   it('AC-4404.1: 그날 first90이 없으면(옛 도우미 날) 90일초진은 "–" + "새 도우미(0.7.0)면 나와요", 재진은 지금 값 + "90일초진 포함"', () => {
     draw(data(FULL_DAYS))
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
-    expect(cells.map((c) => c.querySelector('span')?.textContent)).toEqual(LABELS)
-    expect(cells[2]!.innerHTML).toBe(markupOf(<KpiStat label="90일초진" value={null} format="count" unit="명" emptyText={F90_UNKNOWN} />))
-    expect(cells[2]!.textContent).toBe('90일초진–새 도우미(0.7.0)면 나와요')
-    expect(cells[3]!.innerHTML).toBe(markupOf(unknownReturning(9)))
-    expect(cells[3]!.textContent).toBe('재진9명90일초진 포함')
+    expect(cells.map((c) => cardLabel(c))).toEqual(LABELS)
+    expectCard(cells[2]!, '90일초진', null, F90_UNKNOWN)
+    expect(spokenText(cells[2]!)).toBe('90일초진–새 도우미(0.7.0)면 나와요')
+    expectCard(cells[3]!, '재진', 9, RETURNING_NOTE)
+    expect(spokenText(cells[3]!)).toBe('재진9명90일초진 포함')
     hasAll(within(cells[3] as HTMLElement).getByText(RETURNING_NOTE), 'text-small text-muted')
   })
 
   it('AC-4404.1: 오늘이 옛 도우미 날이면 7일 전이 새 도우미 날이어도 모름 모양이고, 반대도 그날 줄만 본다', () => {
     draw(data([day(TODAY, { newPatients: 4, returning: 9 }), day('2026-10-24', { newPatients: 2, first90: 1, returning: 7 })]))
-    expect(kpiCells()[2]!.textContent).toBe('90일초진–새 도우미(0.7.0)면 나와요')
+    expect(spokenText(kpiCells()[2]!)).toBe('90일초진–새 도우미(0.7.0)면 나와요')
     cleanup()
     draw(data([day(TODAY, { newPatients: 4, first90: 3, returning: 6 }), day('2026-10-24', { newPatients: 2, returning: 8 })]))
-    expect(kpiCells().map((c) => c.textContent).slice(0, 4)).toEqual(['오늘 환자 수13명', '신환4명', '90일초진3명', '재진6명'])
+    expect(kpiCells().map((c) => spokenText(c)).slice(0, 4)).toEqual(['오늘 환자 수13명', '신환4명', '90일초진3명', '재진6명'])
   })
 
   it('AC-4404.1: 지난 날을 고르면 첫 칸 이름만 "환자 수"이고 차례·값은 같다', () => {
     render(<DashboardAnalysis today="2026-11-02" day={TODAY} source={data(KNOWN_DAYS)} />)
     const cells = Array.from(region('10월 31일 하루 분석').children[1]!.children)
-    expect(cells.map((c) => c.querySelector('span')?.textContent)).toEqual(['환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
-    expect(cells.map((c) => c.textContent).slice(0, 4)).toEqual(['환자 수13명', '신환4명', '90일초진3명', '재진6명'])
+    expect(cells.map((c) => cardLabel(c))).toEqual(['환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
+    expect(cells.map((c) => spokenText(c)).slice(0, 4)).toEqual(['환자 수13명', '신환4명', '90일초진3명', '재진6명'])
     expect(cells[5]!.textContent).toContain('3명 (+30.0%)')
   })
 
-  it('AC-4404.1·AC-6302.3: 그날 줄이 없으면 여섯 칸 모두 "–"이고 90일초진·재진도 KpiStat 기본 "자료 없음"이다(모르는 날 글이 아니다)', () => {
+  it('AC-4404.1·AC-6302.3: 그날 줄이 없으면 여섯 칸 모두 "–"이고 90일초진·재진도 기본 "자료 없음"이다(모르는 날 글이 아니다)', () => {
     render(<DashboardAnalysis today="2026-11-02" day="2026-10-29" source={data(KNOWN_DAYS)} />)
     const cells = Array.from(region('10월 29일 하루 분석').children[1]!.children)
-    expect(cells.map((c) => c.textContent)).toEqual(['환자 수–자료 없음', '신환–자료 없음', '90일초진–자료 없음', '재진–자료 없음', '물리치료–자료 없음', '지난주 같은 요일보다–자료 없음'])
+    expect(cells.map((c) => spokenText(c))).toEqual(['환자 수–자료 없음', '신환–자료 없음', '90일초진–자료 없음', '재진–자료 없음', '물리치료–자료 없음', '지난주 같은 요일보다–자료 없음'])
   })
 
-  it('AC-4404.1·AC-6302.4: 768px 이상 6칸 한 줄(칸 사이 1px line 세로선), 768px 미만 2칸씩 세 줄 — 셋째 줄 = 물리치료 · 지난주(두 칸 폭 칸 없음)', () => {
+  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 — PC 화면만(폰 전용 모양 없음)
+  it('AC-4404.1·AC-6302.4·AC-17204.2: 여섯 칸 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
     draw(data(KNOWN_DAYS))
-    hasAll(kpiRow(), 'grid grid-cols-6 border-b border-line max-md:grid-cols-2')
-    expect(classesOf(kpiRow())).not.toContain('grid-cols-5')
-    expect(classesOf(kpiRow())).not.toContain('grid-cols-4')
-    const [a, b, c, d, e, f] = kpiCells()
-    hasAll(a!, 'min-w-0 py-4 pr-5 pl-0 max-md:py-3 max-md:pr-4')
-    expect(classesOf(a!)).not.toContain('border-l')
-    hasAll(b!, 'min-w-0 border-l border-line py-4 px-5 max-md:py-3 max-md:px-4')
-    hasAll(c!, 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0')
-    hasAll(d!, 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4')
-    hasAll(e!, 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0')
-    hasAll(f!, 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4')
-    for (const cell of kpiCells()) expect(classesOf(cell)).not.toContain('max-md:col-span-2')
+    expect(classesOf(kpiRow())).toEqual(tokens(METRIC_ROW))
+    expect(kpiCells()).toHaveLength(6)
+    for (const cell of kpiCells()) {
+      hasAll(cell, ds.metric.card)
+      expect(classesOf(cell)).not.toContain('col-span-2')
+    }
   })
 
   it('AC-4404.1·AC-6302.3·AC-6302.4: 숫자가 없을 때(연결 전·읽는 중·읽지 못함)도 여섯 칸이다 — 90일초진·물리치료 칸도 그 emptyText이고 배치는 숫자 있을 때와 같다', () => {
     draw(NONE)
-    hasAll(kpiRow(), 'grid grid-cols-6 border-b border-line max-md:grid-cols-2')
-    expect(classesOf(kpiRow())).not.toContain('grid-cols-4')
-    expect(kpiCells().map((c) => c.querySelector('span')?.textContent)).toEqual(LABELS)
-    hasAll(kpiCells()[4]!, 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0')
-    hasAll(kpiCells()[5]!, 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4')
+    expect(classesOf(kpiRow())).toEqual(tokens(METRIC_ROW))
+    expect(kpiCells().map((c) => cardLabel(c))).toEqual(LABELS)
+    for (const cell of kpiCells().slice(4)) hasAll(cell, ds.metric.card)
     cleanup()
     render(<DashboardAnalysis today={TODAY} source={NONE} emptyChip="읽는 중" emptyText="읽는 중" />)
     expect(kpiCells()).toHaveLength(6)
-    expect(kpiCells()[4]!.innerHTML).toBe(markupOf(<KpiStat label="물리치료" value={null} format="count" unit="명" emptyText="읽는 중" />))
-    expect(kpiCells()[2]!.innerHTML).toBe(markupOf(<KpiStat label="90일초진" value={null} format="count" unit="명" emptyText="읽는 중" />))
+    expectCard(kpiCells()[4]!, '물리치료', null, '읽는 중')
+    expectCard(kpiCells()[2]!, '90일초진', null, '읽는 중')
     expect(screen.queryByText(F90_UNKNOWN)).toBeNull()
   })
 
@@ -398,7 +400,7 @@ describe('숫자가 없을 때 글 바꾸기 (bit-dashboard)', () => {
     const labels = ['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다']
     expect(kpiCells()).toHaveLength(6)
     kpiCells().forEach((cell, i) => {
-      expect(cell.innerHTML).toBe(markupOf(<KpiStat label={labels[i]!} value={null} format="count" unit="명" emptyText="읽는 중" />))
+      expectCard(cell, labels[i]!, null, '읽는 중')
     })
     hasAll(within(section).getByText(READ_NOTE), `mt-3 ${NOTE}`)
     expect(within(section).queryByText('비트 PC 연결 전')).toBeNull()
@@ -1113,17 +1115,13 @@ describe('신환 재방문율 30일 줄 (AC-516.2)', () => {
 })
 
 describe('짜임 — 폭별 칸 (AC-311.7)', () => {
-  it('AC-311.7·AC-4404.1·AC-6302.4: 숫자 없는 숫자 줄도 768px 이상 6칸 한 줄(칸 사이 1px line 세로선), 768px 미만 2칸씩(둘째 줄부터 위 선)', () => {
+  it('AC-311.7·AC-4404.1·AC-6302.4·AC-17204.2: 숫자 없는 숫자 줄도 같은 카드 격자 한 줄이고, 첫 칸은 강조 카드다', () => {
     draw(NONE)
-    hasAll(kpiRow(), 'grid grid-cols-6 border-b border-line max-md:grid-cols-2')
-    const [a, b, c, d, e, f] = kpiCells()
-    hasAll(a!, 'min-w-0 py-4 pr-5 pl-0 max-md:py-3 max-md:pr-4')
-    expect(classesOf(a!)).not.toContain('border-l')
-    hasAll(b!, 'min-w-0 border-l border-line py-4 px-5 max-md:py-3 max-md:px-4')
-    hasAll(c!, 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0')
-    hasAll(d!, 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4')
-    hasAll(e!, 'min-w-0 border-l border-line py-4 pr-5 pl-5 max-md:border-t max-md:border-l-0 max-md:py-3 max-md:pr-4 max-md:pl-0')
-    hasAll(f!, 'min-w-0 border-l border-line py-4 px-5 max-md:border-t max-md:py-3 max-md:px-4')
+    expect(classesOf(kpiRow())).toEqual(tokens(METRIC_ROW))
+    const cells = kpiCells()
+    expect(cells).toHaveLength(6)
+    hasAll(cells[0]!, `${ds.metric.card} ${ds.metric.featured}`)
+    for (const cell of cells.slice(1)) hasAll(cell, `${ds.metric.card} ${ds.metric.plain}`)
   })
 
   it('AC-311.7: 그래프는 1024px 이상 8·4 / 6·6칸(오른쪽은 1px line 세로선 + 24px), 768~1023px 전체 / 반반 / 전체, 768px 미만 세로(사이 32px, 세로선 없음)', () => {
@@ -1158,9 +1156,15 @@ describe('짜임 — 폭별 칸 (AC-311.7)', () => {
     hasAll(within(region('기간별 흐름')).getByText('10월 1일 – 10월 30일'), 'ml-auto whitespace-nowrap text-small text-muted')
   })
 
-  it('AC-311.7: 섹션 둘은 같은 나눔(위 48 + 1px line-strong + 20, 폰 32 + 선 + 16), 머리 줄은 h2 title 600 + 사이 12 + 아래 16', () => {
+  // ui-mockb(AC-17204.1): 오늘 하루 분석은 시안 B 제목 줄(카드 제목 크기 · 오른쪽 기준일 묶음, 아래 17px)로 바뀌고, 기간별 흐름(숫자가 없는 화면)은 지금 나눔 그대로다
+  it('AC-311.7·AC-17204.1: 오늘 하루 분석은 위 24 · 시안 B 제목 줄, 기간별 흐름은 지금 나눔(위 48 + 1px line-strong + 20, 폰 32 + 선 + 16) · 머리 줄 h2 title 600 + 사이 12 + 아래 16', () => {
     draw(NONE)
-    for (const name of ['오늘 하루 분석', '기간별 흐름']) {
+    const daily = region('오늘 하루 분석')
+    expect(daily.tagName).toBe('SECTION')
+    hasAll(daily, 'mt-6')
+    hasAll(daily.children[0]!, 'mb-4.25 flex min-h-7.5 flex-wrap items-center justify-between')
+    hasAll(within(daily).getByRole('heading', { level: 2 }), ds.panelTitle)
+    for (const name of ['기간별 흐름']) {
       const section = region(name)
       expect(section.tagName).toBe('SECTION')
       hasAll(section, 'mt-12 border-t border-line-strong pt-5 max-md:mt-8 max-md:pt-4')
@@ -1221,7 +1225,7 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
       .replace(/(^|[^:])\/\/.*$/gm, '$1')
   const importsOf = (file: string) => [...code(file).matchAll(/^import\s[^'"]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]!)
   const ALLOWED =
-    /^(?:react|next\/link|@\/components\/charts\/(?:format|KpiStat|StackedBarChart|RankedBars|ChartLegend|ChartTable|DeltaText)|@\/components\/ui\/classes|@\/components\/common\/Icon|@\/lib\/analytics\/(?:dates|compare)|@\/types\/(?:payload|analysis)|\.\/(?:source|view|flow|usePeriodDays|TableToggle|DailySection|FlowSection|PeriodButtons))$/ // dashboard-ux AC-2707.4: 두 구역 파일과 추이 조회 기간 묶음
+    /^(?:react|next\/link|@\/components\/charts\/(?:format|KpiStat|StackedBarChart|RankedBars|ChartLegend|ChartTable|DeltaText)|@\/components\/ui\/(?:classes|MetricCard)|@\/components\/common\/Icon|@\/lib\/analytics\/(?:dates|compare)|@\/types\/(?:payload|analysis)|\.\/(?:source|view|flow|usePeriodDays|TableToggle|DailySection|FlowSection|PeriodButtons|rise))$/ // dashboard-ux AC-2707.4: 두 구역 파일과 추이 조회 기간 묶음. ui-mockb AC-17204.2·.5: 공용 숫자 카드 MetricCard · 등장 차례 rise
 
   // source.ts만 읽기 함수(readDays)의 결과 모양을 타입으로 불러온다(stats TASK-16 toSummarySource. source.test.ts가 typeOnly를 본다)
   const SOURCE_READ_TYPE = 'source.ts: @/lib/storage/stats'
@@ -1298,9 +1302,10 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
   })
 
   it('AC-311.8: 차트 부품은 @/components/charts/*에서 불러와 쓴다(이 폴더에 차트 부품을 다시 만들지 않는다)', () => {
-    // dashboard-ux AC-2707.4: 숫자 칸은 DailySection, 그래프는 FlowSection이 불러온다
+    // dashboard-ux AC-2707.4: 숫자 칸은 DailySection, 그래프는 FlowSection이 불러온다. 숫자 칸은 시안 B 공용 숫자 카드(ui-mockb AC-17204.2, @/components/ui/MetricCard)다
     const imports = [...importsOf('DailySection.tsx'), ...importsOf('FlowSection.tsx')]
-    for (const part of ['KpiStat', 'StackedBarChart', 'RankedBars', 'ChartLegend']) expect(imports).toContain(`@/components/charts/${part}`)
+    for (const part of ['StackedBarChart', 'RankedBars', 'ChartLegend', 'DeltaText']) expect(imports).toContain(`@/components/charts/${part}`)
+    expect(importsOf('DailySection.tsx')).toContain('@/components/ui/MetricCard')
     for (const file of ['DashboardAnalysis.tsx', 'DailySection.tsx', 'FlowSection.tsx']) expect(code(file), file).toMatch(/^'use client'/)
   })
 
@@ -1339,8 +1344,8 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
     draw(source)
     const moving = (root: Element) => allClasses(root).filter((t) => t.includes('transition'))
     expect(moving(chart('신환 재방문율')), '신환 재방문율').toEqual([])
-    // 빼는 것은 [표로 보기] 단추 하나(ds.button.secondarySmall + 폰 전체 폭)와 그 안 꺾쇠 아이콘(꾸밈)이다. 기간 안 자료가 없으면 단추가 없다
-    const TOGGLE_CLASSES = [...tokens(ds.button.secondarySmall), 'max-md:w-full']
+    // 빼는 것은 [표로 보기] 단추 하나(글 링크 모양 ds.link, ui-mockb AC-17204.1)와 그 안 꺾쇠 아이콘(꾸밈)이다. 기간 안 자료가 없으면 단추가 없다
+    const TOGGLE_CLASSES = tokens(ds.link)
     for (const name of ['환자 수 추이', '요일별 환자 수']) {
       const rest = chart(name).cloneNode(true) as HTMLElement
       const toggles = Array.from(rest.querySelectorAll('button'))
@@ -1373,7 +1378,7 @@ describe('고른 날 (day)', () => {
   const LATER = '2026-11-02' // 2026-10-31(토요일)이 지난 날이 되는 오늘
   const drawDay = (dayValue: string | undefined, source: SummarySource = data(FULL_DAYS), today = LATER) =>
     render(<DashboardAnalysis today={today} day={dayValue} source={source} />)
-  const cellsOf = (title: string) => Array.from(region(title).children[1]!.children)
+  const cellsOf = (title: string) => Array.from(region(title).children[1]!.children).map(spokenCopy) // 숫자 카드의 읽기 프로그램 글(ui-mockb AC-17204.2)
 
   it('AC-605.3·AC-4404.1: 지난 날짜를 고르면 제목은 "{월}월 {일}일 하루 분석", 첫 칸 이름은 "환자 수"이고 그날 숫자다', () => {
     drawDay('2026-10-31')
@@ -1423,7 +1428,7 @@ describe('고른 날 (day)', () => {
 
   it('AC-605.3: day가 없거나 오늘이면 지금처럼 오늘이다', () => {
     const none = drawDay(undefined, data(FULL_DAYS), TODAY)
-    expect(region('오늘 하루 분석').children[1]!.children[0]!.textContent).toBe('오늘 환자 수13명')
+    expect(spokenText(region('오늘 하루 분석').children[1]!.children[0]!)).toBe('오늘 환자 수13명')
     const text = document.body.textContent
     none.unmount()
     drawDay(TODAY, data(FULL_DAYS), TODAY)
