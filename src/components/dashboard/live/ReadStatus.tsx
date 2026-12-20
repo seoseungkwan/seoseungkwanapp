@@ -4,6 +4,8 @@ import { NOTE } from '@/components/dashboard/briefing/layout'
 import { longDate } from '@/components/dashboard/summary/view'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { CountUp } from '@/components/ui/CountUp'
+import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { errorInfo } from '@/lib/errors'
 import type { ErrorCode } from '@/types/errors'
 
@@ -121,6 +123,15 @@ function uploadedText(savedAt: string | null, lastDay: string | null): string | 
 /** 저장 숫자 새로고침(dashboard-ux AC-2701.7·AC-2701.8): LiveDashboard가 저장 숫자를 다시 읽는 중인지·실패했는지와 누름 */
 export type SavedRefresh = { refreshing: boolean; failed: boolean; onRefresh(): void }
 
+/**
+ * 머리말 숫자(ui-glow AC-17112.1): when = "오늘"(고른 날이 오늘) 또는 "M월 D일"(지난 날), count = 그날 첫 숫자 칸('오늘 환자 수' · '환자 수') 값.
+ * BitDashboard가 그날 숫자 칸과 같은 값(todayView)으로 만들어 넘긴다 — 여기서 새로 세지 않는다
+ */
+export type DashHeadline = { when: string; count: number }
+
+// eyebrow · 숫자가 없을 때 머리말(지금 글 그대로, AC-17112.3). 둘이 같으면 PageHeadline이 eyebrow 줄을 그리지 않는다
+const DASHBOARD = '대시보드'
+
 /** 도는 표시 하나. .bit-read-* 클래스는 이 파일에만 둔다(AC-601.17) — 의사랑 올리기 칸(uisarang-upload)의 읽는 중 줄도 이것을 빌려 쓴다 */
 export function ReadSpin() {
   return <span aria-hidden="true" className="bit-read-spin shrink-0" />
@@ -137,7 +148,9 @@ function ReadButton({ label, busyLabel, busy, disabled, onClick }: { label: stri
 }
 
 /**
- * 숫자가 있는 화면의 머리 줄(dashboard-ux AC-2701.3, 시안 docs/mockups/dashboard-ux/index.html head()): h1 "대시보드" · 상태 표시 · 시각 글 · 읽기 단추(AC-2701.7).
+ * 숫자가 있는 화면의 머리 줄(dashboard-ux AC-2701.3, 시안 docs/mockups/dashboard-ux/index.html head()): h1 · 상태 표시 · 시각 글 · 읽기 단추(AC-2701.7).
+ * ui-glow AC-17112.1·AC-17112.2(시안 docs/mockups/ui-glow/b ?p=1 dashboard()): h1은 PageHeadline hero — eyebrow "대시보드", 머리말 "{오늘|M월 D일} 환자는 N명이에요."
+ * ("N명"은 Accent + CountUp). patients가 없으면(그날 줄 없음) 머리말은 지금 글 "대시보드"다(AC-17112.3). 칩 · 시각 글 · 읽기 단추는 오른쪽(aside)에 그대로다.
  * readAt: 이 화면에서 비트에서 읽은 시각(없으면 null). savedAt: 저장 숫자의 마지막 저장 시각(readDays latest.at, 없으면 null).
  * 읽기 단추는 두 일을 이름으로 나눈다(AC-2701.7): [저장된 숫자 새로고침](화면 숫자가 저장 숫자일 때, savedRefresh가 있을 때만)과
  * [비트에서 다시 읽기](bitReadable — 이 브라우저에 chrome.runtime이 있을 때). 비트를 읽을 수 없으면 실행 단추 대신 연결 안내 링크다.
@@ -156,6 +169,7 @@ export function StatusHeader({
   savedRefresh,
   variant = 'bit',
   lastDay = null,
+  patients = null,
 }: {
   readAt: number | null
   savedAt: string | null
@@ -167,6 +181,8 @@ export function StatusHeader({
   variant?: 'bit' | 'uisarang'
   /** 의사랑 모양의 끝 날(손에 든 날 줄의 가장 늦은 날 'YYYY-MM-DD'). 없으면 null */
   lastDay?: string | null
+  /** 머리말 숫자(ui-glow AC-17112.1). 없거나 null이면 머리말은 "대시보드"(AC-17112.3) */
+  patients?: DashHeadline | null
 }) {
   const uis = variant === 'uisarang'
   const chip = uis ? UIS_CHIP : chipOf(readAt, reading, failed)
@@ -178,18 +194,20 @@ export function StatusHeader({
   const readOnly = useReadOnly()
   const showBit = bitReadable && !failed && !readOnly && !uis
   const showConnect = !bitReadable && !readOnly && !uis
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-      <h1 className="text-heading-m font-semibold text-ink max-md:text-title">대시보드</h1>
-      <span className={chip.className}>{chip.text}</span>
-      {when !== null && (
-        <p className="flex min-w-0 items-center gap-1.5 text-small text-ink-2">
-          <Icon name="clock" size={14} className="shrink-0 text-muted" />
-          <span>{when}</span>
-        </p>
-      )}
+  // 오른쪽 도구(시안 .heading-side): 위 줄 칩 · 시각 글, 아래 줄 읽기 단추. 오른쪽 끝에 맞추고 시각 글이 길면 그 줄 안에서 꺾인다
+  const aside = (
+    <div className="flex max-w-150 flex-col items-end gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+        <span className={chip.className}>{chip.text}</span>
+        {when !== null && (
+          <p className="flex min-w-0 items-center gap-1.5 text-small text-ink-2">
+            <Icon name="clock" size={14} className="shrink-0 text-muted" />
+            <span>{when}</span>
+          </p>
+        )}
+      </div>
       {(showSaved || showBit || showConnect) && (
-        <div className="ml-auto flex flex-wrap gap-2 max-md:ml-0 max-md:grid max-md:w-full">
+        <div className="flex flex-wrap justify-end gap-2 max-md:grid max-md:w-full">
           {showSaved && (
             <ReadButton label="저장된 숫자 새로고침" busyLabel="저장된 숫자 읽는 중" busy={refreshing} disabled={busy} onClick={savedRefresh.onRefresh} />
           )}
@@ -202,6 +220,21 @@ export function StatusHeader({
         </div>
       )}
     </div>
+  )
+  return (
+    <PageHeadline size="hero" eyebrow={DASHBOARD} aside={aside} className="mt-4">
+      {patients === null ? (
+        DASHBOARD
+      ) : (
+        <>
+          {`${patients.when} 환자는 `}
+          <Accent>
+            <CountUp value={patients.count} />명
+          </Accent>
+          이에요.
+        </>
+      )}
+    </PageHeadline>
   )
 }
 

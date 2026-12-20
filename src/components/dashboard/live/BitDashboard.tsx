@@ -11,6 +11,7 @@ import { DashboardAnalysis, type DashboardAnalysisProps } from '@/components/das
 import { FlowSection } from '@/components/dashboard/summary/FlowSection'
 import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { isConnected, type OlderDays, type SummarySource } from '@/components/dashboard/summary/source'
+import { longDate, todayView } from '@/components/dashboard/summary/view'
 import { useDemo } from '@/components/demo/useDemo'
 import { useHiddenTabs } from '@/components/shell/role'
 import { useReadOnly } from '@/components/shell/viewing'
@@ -291,12 +292,17 @@ export function BitDashboard({
 
   // 숫자가 있는 화면(dashboard-ux AC-2707.2): 머리 줄 → 일별 현황(기준일·숫자 칸·보고 문장) → AI 경영 리포트 요약 → 기간별 흐름.
   // AI 요약은 일 숫자가 하나라도 있을 때만 놓는다(AC-2704.1: 연결 전·뼈대·읽는 중에는 읽지 않는다)
+  // 큰 칸은 머리말(data-rise="0") 다음 차례로 data-rise "1"~"5"로 떠오른다(ui-glow AC-17112.5, 움직임 줄이기면 없음)
   const look = emptyLook(status, honorific)
   const { emptyChip, emptyText, emptyNote, ...flowLook } = look
+  // 머리말 숫자(ui-glow AC-17112.1): 고른 날 첫 숫자 칸('오늘 환자 수' · '환자 수')과 같은 값(todayView). 그날 줄이 없으면 null → 머리말 "대시보드"(AC-17112.3)
+  const selectedPatients = status.kind === 'data' ? (todayView(selected, status.days).counts?.patients ?? null) : null
+  const headline = selectedPatients === null ? null : { when: selected === today ? '오늘' : longDate(selected), count: selectedPatients }
   const analysis =
     status.kind === 'data' ? (
       <>
         <DailySection
+          rise="1"
           today={today}
           day={selected}
           source={source}
@@ -316,11 +322,11 @@ export function BitDashboard({
         {/* 고시·공지 칸(notices AC-7422.2): 일별 현황 바로 아래. 숫자가 있는 화면에만 놓는다 */}
         <NoticesCard />
         {status.days.length > 0 && (
-          <div className="mt-12 max-md:mt-8">
+          <div className="mt-12 max-md:mt-8" data-rise="3">
             <AiBrief today={today} honorific={honorific} />
           </div>
         )}
-        <FlowSection today={today} source={source} {...flowLook} uis={isUis} />
+        <FlowSection rise="4" today={today} source={source} {...flowLook} uis={isUis} />
       </>
     ) : (
       <DashboardAnalysis today={today} day={selected} source={source} {...look} />
@@ -345,7 +351,7 @@ export function BitDashboard({
           <ReadFailed code={status.code} onRetry={readAgain} />
         ) : (
           <>
-            {/* 머리 줄(AC-2701.3·AC-2701.7): h1 "대시보드" · 상태 · 시각 · 읽기 단추. 다시 읽기 실패·새로고침 실패·읽을 수 없음 안내는 바로 아래 */}
+            {/* 머리 줄(AC-2701.3·AC-2701.7): h1(ui-glow 숫자 머리말, eyebrow "대시보드") · 상태 · 시각 · 읽기 단추. 다시 읽기 실패·새로고침 실패·읽을 수 없음 안내는 바로 아래 */}
             <StatusHeader
               readAt={status.readAt}
               savedAt={savedAt}
@@ -356,6 +362,7 @@ export function BitDashboard({
               savedRefresh={savedRefresh ?? null}
               variant={isUis ? 'uisarang' : 'bit'}
               lastDay={isUis ? latestDay(status.days, today) : null}
+              patients={headline}
             />
             {status.code !== null && (
               <RereadAlert

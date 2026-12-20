@@ -13,3 +13,6 @@ export const NOTE = 'text-small text-muted max-w-130'
 // 짧은 반응(ds 뒤에 붙인다): 색 150ms + 누름 아래 1px / 단추 안 오른쪽 화살표는 올림에 오른쪽 2px(단추에 group)
 export const PRESS = 'transition not-disabled:active:translate-y-px'
 export const ARROW_MOVE = 'transition group-hover:translate-x-0.5'
+
+// 큰 칸 등장 차례(ui-glow AC-17112.5): 머리말(data-rise="0") 다음 큰 칸들이 "1"~"5"이고 다섯을 넘으면 "5"다(globals.css [data-rise], 움직임 줄이기면 없음)
+export type RiseStep = '1' | '2' | '3' | '4' | '5'

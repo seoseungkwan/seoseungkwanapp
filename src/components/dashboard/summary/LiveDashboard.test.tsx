@@ -144,7 +144,15 @@ const BIT_H1 = '오늘 지금까지 환자 64명이 왔습니다.'
 const CONNECT_H1 = '비트 PC를 연결하면 오늘 숫자가 여기에 채워져요'
 const READ_H1 = '비트에서 오늘 숫자를 읽고 있어요'
 const READ_FAILED = errorInfo('E-STATS-READ-FAILED')
-const HEADER_H1 = '대시보드' // 숫자가 있는 화면 머리 줄의 h1(dashboard-ux AC-2701.3)
+// 숫자가 있는 화면 머리 줄의 h1(dashboard-ux AC-2701.3). ui-glow AC-17112.1부터 그날 숫자 머리말 "{오늘|M월 D일} 환자는 N명이에요."이고,
+// 고른 날 줄이 없으면 지금 글 "대시보드"다(AC-17112.3). 읽기 프로그램 글로 견준다(세는 숫자의 보이는 쪽은 aria-hidden)
+const HEADER_H1 = /^(?:대시보드|(?:오늘|\d+월 \d+일) 환자는 [\d,]+명이에요\.)$/
+const spoken = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy.textContent ?? ''
+}
+const isHeader = (el: Element) => HEADER_H1.test(spoken(el))
 const SKELETON_STATUS = '대시보드 숫자를 불러오고 있어요' // AC-2701.1
 const GROUPS_PENDING = '묶음을 읽는 중' // AC-2701.2
 
@@ -277,17 +285,17 @@ const wait = (ms: number) =>
 const REPORT_NAME = /^(오늘|\d+월 \d+일) 보고 문장$/
 const bigLine = () => {
   const found = screen.getAllByRole('heading', { level: 1 })
-  if (found.length === 1 && found[0]!.textContent === HEADER_H1) {
+  if (found.length === 1 && isHeader(found[0]!)) {
     const paragraph = screen.getByText(REPORT_NAME).parentElement!.nextElementSibling!
     expect(paragraph.tagName).toBe('P')
     return paragraph.children[0]!
   }
-  expect(found.map((heading) => heading.textContent).filter((text) => text === HEADER_H1)).toEqual([])
+  expect(found.filter(isHeader)).toEqual([])
   expect(found).toHaveLength(1)
   return found[0]!
 }
-// 머리 줄: h1 "대시보드"를 감싼 칸(AC-2701.3)
-const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).parentElement as HTMLElement
+// 머리 줄: 머리말 h1을 감싼 칸(AC-2701.3) — ui-glow부터 PageHeadline 뿌리(data-rise="0", h1 · eyebrow · 오른쪽 도구)
+const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).closest('[data-rise="0"]') as HTMLElement
 // 저장 숫자를 읽는 동안의 뼈대(AC-2701.1): 화면 읽기 글 하나 · h1·연결 전 화면·BitDashboard가 없다
 const expectSkeleton = () => {
   expect(screen.getByRole('status').textContent).toBe(SKELETON_STATUS)
@@ -1200,7 +1208,8 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
   // 지어낸 고시 둘(사람이 봐야 함 규칙 2개 · 저절로 바뀐 규칙 2개). 환자 자료가 없다
   const ALERT = { id: '00000000-0000-4000-8000-000000000218', noticeNo: '2026-218', title: '관절강내 주사 인정기준 일부개정', ruleCount: 2 }
   const CHANGE = { id: '00000000-0000-4000-8000-000000000251', noticeNo: '2026-251', title: '체외충격파 치료 인정기준 일부개정', changeCount: 2 }
-  const WARN_TITLE = '점검 규칙 확인 필요'
+  // 사람이 봐야 함 띠는 Q 띠다(ui-glow AC-17112.4): 꾸밈 "Q" → 질문 → 칩 "직접 확인 필요" → 같은 본문 → [글 보기]
+  const WARN_TITLE = '어떤 점검 규칙이 바뀌었나요?'
   const CHANGE_TITLE = '점검 규칙이 바뀌었어요'
   const warning = () => screen.queryByText(WARN_TITLE)?.closest('[role="status"]') ?? null
   const changeBand = () => screen.queryByText(CHANGE_TITLE)?.closest('[role="status"]') ?? null
@@ -1229,7 +1238,7 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     expect(container.firstElementChild?.firstElementChild).toBe(box)
     expectOrder(box!, screen.getByRole('heading', { level: 1, name: HEADER_H1 }), screen.getByRole('region', { name: '오늘 하루 분석' }))
     expect(box?.textContent).toBe(
-      `${WARN_TITLE} · 새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.글 보기`,
+      `Q${WARN_TITLE}직접 확인 필요새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.글 보기`,
     )
     expect(within(box as HTMLElement).getByRole('link', { name: '글 보기' }).getAttribute('href')).toBe(`/notices?id=${ALERT.id}`)
   })

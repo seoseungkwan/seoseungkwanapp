@@ -218,6 +218,11 @@ const plain = (html: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 const h1Texts = (html: string) => [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => plain(m[1]!))
+// h1을 읽기 프로그램이 읽는 글(ui-glow AC-17112.1 머리말의 세는 숫자는 보이는 쪽이 aria-hidden이고 sr-only 마지막 값이 읽힌다). 태그 사이는 빈칸 없이 잇는다
+const spokenH1Texts = (html: string) =>
+  [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) =>
+    plain(m[1]!.replace(/<span aria-hidden="true">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '')),
+  )
 // 글자가 꼭 같은 그 태그 하나의 자리(마크업 안 위치)
 const placeOf = (html: string, tag: string, text: string) => {
   const found = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))].filter((m) => plain(m[1]!) === text)
@@ -411,11 +416,15 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
               onReread={() => {}}
               bitReadable={false}
               savedRefresh={{ refreshing: false, failed: false, onRefresh: () => {} }}
+              // 머리말 숫자 = 그날 첫 숫자 칸(오늘 환자 수 13, ui-glow AC-17112.1)
+              patients={{ when: '오늘', count: 13 }}
             />
           }
           analysis={
             <>
+              {/* 큰 칸은 차례로 data-rise(ui-glow AC-17112.5) */}
               <DailySection
+                rise="1"
                 today={TODAY}
                 source={SOURCE_DATA}
                 dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
@@ -423,10 +432,10 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
               />
               {/* 고시·공지 칸 자리(notices AC-7422.2): 일별 현황 바로 아래. 저장소가 늘 읽는 중이라 아무것도 그리지 않는다 */}
               <NoticesCard />
-              <div className="mt-12 max-md:mt-8">
+              <div className="mt-12 max-md:mt-8" data-rise="3">
                 <AiBrief today={TODAY} />
               </div>
-              <FlowSection today={TODAY} source={SOURCE_DATA} />
+              <FlowSection rise="4" today={TODAY} source={SOURCE_DATA} />
             </>
           }
         />
@@ -442,7 +451,7 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
     expect(dateControl).toBeGreaterThanOrEqual(0)
     expect(html).toContain(`value="${TODAY}"`)
     expectAscending([
-      ['머리 줄 대시보드', placeOf(html, 'h1', '대시보드')],
+      ['머리 줄 머리말 h1', html.search(/<h1\b/)],
       ['오늘 하루 분석', placeOf(html, 'h2', '오늘 하루 분석')],
       ['날짜 고르기', dateControl],
       ['오늘 보고 문장', placeOf(html, 'p', '오늘 보고 문장 자동 집계 요약')],
@@ -466,10 +475,13 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
     expect(html.match(/이번 달 마지막 날/g)).toHaveLength(1)
   })
 
-  it('AC-307.6·AC-2705.1: h1은 머리 줄 "대시보드" 하나다 — 보고 문장은 h1이 아니다', async () => {
+  it('AC-307.6·AC-2705.1·AC-17112.1: h1은 숫자 머리말 "오늘 환자는 13명이에요." 하나이고 "대시보드"는 그 위 eyebrow다 — 원장님 보고 문장은 h1이 아니다', async () => {
     const html = await renderConnected()
-    expect(h1Texts(html)).toEqual(['대시보드'])
-    expect(html).not.toMatch(/<h1\b[^>]*>[^<]*환자/)
+    expect(spokenH1Texts(html)).toEqual(['오늘 환자는 13명이에요.'])
+    // eyebrow "대시보드"는 h1 바로 앞 p(머리말 뿌리 data-rise="0" 안)
+    expect(html).toMatch(/<div data-rise="0"[^>]*>\s*<div[^>]*>\s*<p\b[^>]*>대시보드<\/p>\s*<h1\b/)
+    expect(placeOf(html, 'p', '오늘 환자 13명이 왔습니다. 신환 4명, 재진 9명입니다. 지난주 토요일보다 3명 많습니다.')).toBeGreaterThan(html.search(/<\/h1>/))
+    expect(html).not.toMatch(/<h1\b[^>]*>[^<]*환자 13명이 왔습니다/)
   })
 
   it('AC-307.6·AC-414.2·AC-414.4: 연결 전 부품이 없다 — 큰 문장 · 주 단추 · 연결 순서 · 폰 아래 단추 · 연결하면 바로 쓸 수 있어요 줄 · 연결 전 빈 상태 · 연결하면 생기는 것', async () => {

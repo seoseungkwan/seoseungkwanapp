@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { QBand } from '@/components/ui/QBand'
 import { changeBandText, humanBandText } from '@/lib/notices/ruleView'
 import { NOTICES_CHANGED, ruleAlerts } from '@/lib/storage/notices'
 import { ruleChangeAlerts } from '@/lib/storage/ruleChanges'
@@ -12,8 +13,9 @@ import type { RuleChangeAlert } from '@/types/ruleAuto'
 import { ArrowIcon, WarnIcon } from './icons'
 
 // 대시보드 맨 위 띠 둘(specs/rule-auto REQ-7816 · 기본값 9·10, 시안 docs/mockups/rule-auto ?v=dashboard .bands). LiveDashboard가 맨 위에 놓는다.
-// 노랑 '점검 규칙 확인 필요' = 사람이 봐야 함이 남고 내가 확인하지 않은 글(ruleAlerts) · 파랑 '점검 규칙이 바뀌었어요' = 내가 안 본, 되돌리지 않은 바뀐 판이 있는 글(ruleChangeAlerts).
-// 노랑 먼저, 파랑 다음. 띠마다 따로: 읽는 중·0개·읽기 실패인 띠만 없고, 둘 다 없으면 아무것도 그리지 않는다.
+// 사람이 봐야 함 띠 = 사람이 봐야 함이 남고 내가 확인하지 않은 글(ruleAlerts) · 파랑 '점검 규칙이 바뀌었어요' = 내가 안 본, 되돌리지 않은 바뀐 판이 있는 글(ruleChangeAlerts).
+// 사람이 봐야 함 띠는 Q 띠다(ui-glow AC-17112.4, 시안 docs/mockups/ui-glow/b ?p=1): 질문 '어떤 점검 규칙이 바뀌었나요?' · 칩 '직접 확인 필요'(경고 아이콘) · 본문 humanBandText 그대로 · [글 보기] 주소 그대로.
+// 파랑 띠는 글 · 링크 그대로이고 모양만 토큰(어두운 색)이다. 사람이 봐야 함 먼저, 파랑 다음. 띠마다 따로: 읽는 중·0개·읽기 실패인 띠만 없고, 둘 다 없으면 아무것도 그리지 않는다.
 // 그릴 때 한 번, notices:changed(글 화면에서 [확인했어요]·바뀐 내용을 봄·되돌리기 등)마다 둘 다 다시 읽는다. 늦게 온 앞 읽기의 답과 떠난 뒤의 답은 버린다.
 // 데스크 계정(useDesk)에게는 그리지 않고 읽지도 않는다(화면 숨김일 뿐 — 자료는 RLS가 막는다). 글은 ruleView가 만든 글자이고 글자 노드로만 그린다
 
@@ -30,9 +32,8 @@ function SparkIcon({ className }: { className?: string }) {
   )
 }
 
-// 띠 색: 노랑(warning) · 파랑(accent). 시안 .dwarn · .dwarn.dchg
+// 띠 색: 파랑(accent). 시안 .dwarn.dchg — 노랑(사람이 봐야 함)은 Q 띠로 옮겼다(ui-glow AC-17112.4)
 const TONES = {
-  warning: { box: 'border-warning/30 bg-warning-soft', title: 'text-warning' },
   accent: { box: 'border-accent/20 bg-accent-soft', title: 'text-accent-strong' },
 } as const
 
@@ -90,15 +91,25 @@ export function RuleAlert() {
   return (
     <div className="mb-3 grid gap-2">
       {showHuman && (
-        <Band
-          tone="warning"
-          icon={<WarnIcon className="shrink-0 text-warning" />}
-          title="점검 규칙 확인 필요"
-          body={humanBandText(human)}
-          link="글 보기"
-          // 하나면 그 글, 둘 이상이면 목록(기본값 10)
-          href={human.length === 1 ? noticeHref(human[0].id) : LIST_HREF}
-        />
+        <QBand
+          question="어떤 점검 규칙이 바뀌었나요?"
+          role="status"
+          chip={
+            <span className={ds.chip.warning}>
+              <WarnIcon className="size-3.5 shrink-0" />
+              직접 확인 필요
+            </span>
+          }
+          action={
+            // 하나면 그 글, 둘 이상이면 목록(기본값 10). 글자 단추 모양 + Q 띠 링크 색(text-q-link) + no-underline
+            <Link href={human.length === 1 ? noticeHref(human[0].id) : LIST_HREF} prefetch={false} className={`${ds.textButton.replace('text-accent', 'text-q-link')} no-underline`}>
+              글 보기
+              <ArrowIcon />
+            </Link>
+          }
+        >
+          {humanBandText(human)}
+        </QBand>
       )}
       {showChange && (
         <Band

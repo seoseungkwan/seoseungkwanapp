@@ -168,8 +168,18 @@ const READ_H1 = '비트에서 오늘 숫자를 읽고 있어요'
 const READ_LEAD = '최근 100일 자료를 읽어요. 길면 3분쯤 걸려요. 다 읽을 때까지 이 화면을 열어 두세요.'
 const SAVED_KEPT = '아래 숫자는 저장해 둔 그대로예요.'
 const UNREADABLE = '이 PC에서 비트를 읽을 수 없어요. 연결을 확인해 주세요.'
-// 숫자가 있는 화면의 머리 줄(dashboard-ux AC-2701.3): h1 "대시보드" · 상태 표시 · 시각 글 · 읽기 단추(AC-2701.7)
-const HEADER_H1 = '대시보드'
+// 숫자가 있는 화면의 머리 줄(dashboard-ux AC-2701.3): h1 · 상태 표시 · 시각 글 · 읽기 단추(AC-2701.7).
+// h1은 ui-glow AC-17112.1부터 그날 숫자 머리말 "{오늘|M월 D일} 환자는 N명이에요."(eyebrow "대시보드")이고, 고른 날 줄이 없으면 지금 글 "대시보드"다(AC-17112.3).
+// 읽기 프로그램 글로 견준다(세는 숫자의 보이는 쪽은 aria-hidden)
+const HEADER_H1 = /^(?:대시보드|(?:오늘|\d+월 \d+일) 환자는 [\d,]+명이에요\.)$/
+const spoken = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy.textContent ?? ''
+}
+const isHeader = (el: Element) => HEADER_H1.test(spoken(el))
+// 머리 줄 칸: 머리말 h1을 감싼 PageHeadline 뿌리(data-rise="0", h1 · eyebrow · 오른쪽 도구)
+const headerOf = (h1: Element) => h1.closest('[data-rise="0"]') as HTMLElement
 const READ_AT_342 = '비트에서 읽은 시각 오늘 오후 3:42'
 const READ_AT_345 = '비트에서 읽은 시각 오늘 오후 3:45'
 const READ_AT = /비트에서 읽은 시각/
@@ -204,12 +214,12 @@ const region = (name: string) => screen.getByRole('region', { name })
 const REPORT_NAME = /^(오늘|\d+월 \d+일) 보고 문장$/
 const bigLine = () => {
   const found = screen.getAllByRole('heading', { level: 1 })
-  if (found.length === 1 && found[0]!.textContent === HEADER_H1) {
+  if (found.length === 1 && isHeader(found[0]!)) {
     const paragraph = screen.getByText(REPORT_NAME).parentElement!.nextElementSibling!
     expect(paragraph.tagName).toBe('P')
     return paragraph.children[0]!
   }
-  expect(found.map((heading) => heading.textContent).filter((text) => text === HEADER_H1)).toEqual([])
+  expect(found.filter(isHeader)).toEqual([])
   expect(found).toHaveLength(1)
   return found[0]!
 }
@@ -330,10 +340,12 @@ describe('서버가 그린 첫 모양', () => {
           <DashboardHome
             today={TODAY}
             dateLine={null}
-            report={<StatusHeader readAt={null} savedAt={null} reading={false} failed={false} onReread={() => {}} bitReadable={false} savedRefresh={null} />}
+            // 머리말 숫자 = 그날 첫 숫자 칸(오늘 환자 수 5, ui-glow AC-17112.1). 큰 칸은 차례로 data-rise(AC-17112.5)
+            report={<StatusHeader readAt={null} savedAt={null} reading={false} failed={false} onReread={() => {}} bitReadable={false} savedRefresh={null} patients={{ when: '오늘', count: 5 }} />}
             analysis={
               <>
                 <DailySection
+                  rise="1"
                   today={TODAY}
                   source={SAVED}
                   dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
@@ -345,10 +357,10 @@ describe('서버가 그린 첫 모양', () => {
                 />
                 {/* 고시·공지 칸 자리(notices AC-7422.2): 서버 그림에서는 아직 읽지 않아 아무것도 그리지 않는다 */}
                 <NoticesCard />
-                <div className="mt-12 max-md:mt-8">
+                <div className="mt-12 max-md:mt-8" data-rise="3">
                   <AiBrief today={TODAY} />
                 </div>
-                <FlowSection today={TODAY} source={SAVED} />
+                <FlowSection rise="4" today={TODAY} source={SAVED} />
               </>
             }
           />
@@ -413,7 +425,7 @@ describe('AC-10813.1: 확장 없이 바로 잇기 — 대시보드 비트 읽기
   /** 허용 묻기 답과 그 뒤 일이 다 끝날 때까지(진짜 타이머 한 번) */
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
   const refresh = () => ({ refreshing: false, failed: false, onRefresh: vi.fn() })
-  const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).parentElement as HTMLElement
+  const header = () => headerOf(screen.getByRole('heading', { level: 1, name: HEADER_H1 }))
   const inHeader = (name: string) => within(header()).queryByRole('button', { name }) as HTMLButtonElement | null
   const guideInHeader = () => within(header()).queryByRole('link', { name: CONNECT_GUIDE })
 
@@ -856,7 +868,7 @@ describe('AC-601.3: 읽기 끝 — 읽은 시각과 [다시 읽기]', () => {
 describe('AC-2701.3·AC-2701.4: 머리 줄 — 상태 표시 · 시각 글 · [다시 읽기]', () => {
   const SAVED_AT = '2026-11-02T03:05:00.000+00:00' // 한국 낮 12시 5분(readDays latest.at)
   const SAVED_TIME = '서버에 마지막으로 저장된 시각 11월 2일 오후 12:05 · 날짜마다 저장된 때가 달라요'
-  const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).parentElement as HTMLElement
+  const header = () => headerOf(screen.getByRole('heading', { level: 1, name: HEADER_H1 }))
   const expectChip = (text: string, tone: string) => hasAll(within(header()).getByText(text), tone)
   const neverConnected = () => expect(document.body.textContent).not.toMatch(/연결됨/)
 
@@ -934,7 +946,7 @@ describe('AC-2701.7·AC-2701.8: 손으로 다시 읽기 — 저장된 숫자 새
   const SAVED_TIME = '서버에 마지막으로 저장된 시각 11월 2일 오후 12:05 · 날짜마다 저장된 때가 달라요'
   const NEWER_SAVED: SummarySource = { kind: 'data', days: [day(TODAY, 4, 6, true)] } // 다시 읽은 저장 숫자(오늘 10명)
   const NEWER_SAVED_AT = '2026-11-02T05:30:00.000+00:00' // 한국 오후 2시 30분
-  const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).parentElement as HTMLElement
+  const header = () => headerOf(screen.getByRole('heading', { level: 1, name: HEADER_H1 }))
   const inHeader = (name: string) => within(header()).queryByRole('button', { name }) as HTMLButtonElement | null
   const refresh = (over: { refreshing?: boolean; failed?: boolean } = {}, onRefresh: () => void = vi.fn()) => ({ refreshing: false, failed: false, onRefresh, ...over })
   const drawSaved = (savedRefresh = refresh(), initial: SummarySource = SAVED, savedAt = SAVED_AT) =>
@@ -1811,10 +1823,10 @@ describe('모양 규칙', () => {
   ])('AC-601.2·AC-601.4·AC-601.17·AC-2701.3·AC-2705.1: %s — h1은 하나(숫자가 없으면 큰 문장, 숫자가 있으면 머리 줄 "대시보드"뿐 — 보고 문장은 h1이 아니다), 상자 안 상자가 없고, 정해 둔 표시 밖의 움직임 클래스가 없다', async (_, result, marks) => {
     const { container } = draw()
     if (result) await answer(result)
-    const headings = screen.getAllByRole('heading', { level: 1 }).map((heading) => heading.textContent)
+    const headings = screen.getAllByRole('heading', { level: 1 })
     expect(headings).toHaveLength(1)
-    if (result?.kind === 'days') expect(headings).toEqual([HEADER_H1])
-    else expect(headings).not.toContain(HEADER_H1)
+    if (result?.kind === 'days') expect(headings.map(spoken)).toEqual(['오늘 환자는 64명이에요.'])
+    else expect(headings.filter(isHeader)).toEqual([])
     expect(nestedBoxes(container)).toEqual([])
     expect(container.innerHTML).not.toMatch(/\banimate-|overflow-hidden|rounded-full/)
     expect(motionMarks(container)).toEqual(marks)
@@ -2558,12 +2570,13 @@ describe('dashboard-period: 옛 기간 읽기를 source에 실어 넘긴다', ()
 })
 
 describe('dashboard-ux 화면 통합 (TASK-5)', () => {
-  const ORDER = ['대시보드', '오늘 하루 분석', '우리 병원 AI 경영 리포트', '기간별 흐름', '지금 바로 쓸 수 있어요']
+  // 머리 줄 h1은 그날 숫자 머리말이다(ui-glow AC-17112.1, 저장 숫자 오늘 5명)
+  const ORDER = ['오늘 환자는', '오늘 하루 분석', '우리 병원 AI 경영 리포트', '기간별 흐름', '지금 바로 쓸 수 있어요']
 
   it('AC-2707.2: 숫자가 있으면 차례가 머리 줄(h1 대시보드) → 오늘 하루 분석(기준일·숫자 칸·보고 문장) → AI 경영 리포트 → 기간별 흐름 → 바로 가기(지금 바로 쓸 수 있어요)이고 h1은 하나다', () => {
     notBitPc()
     draw(SAVED)
-    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([HEADER_H1])
+    expect(screen.getAllByRole('heading', { level: 1 }).map(spoken)).toEqual(['오늘 환자는 5명이에요.'])
     const shown = screen.getAllByRole('heading').map((h) => h.textContent ?? '')
     expect(shown.filter((text) => ORDER.some((name) => text.startsWith(name)))).toEqual(ORDER.map((name) => expect.stringMatching(new RegExp(`^${name}`))))
     const daily = screen.getByRole('region', { name: '오늘 하루 분석' })
@@ -2685,7 +2698,7 @@ describe('AC-7103.1·AC-7103.2: 쓰는 EMR에 따른 연결 전 첫 화면', () 
     clinic.emr = emr
     expect(renderToStaticMarkup(<BitDashboard today={TODAY} initial={SAVED} />)).toBe(bitMarkup)
     draw(SAVED)
-    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([HEADER_H1])
+    expect(screen.getAllByRole('heading', { level: 1 }).map(spoken)).toEqual(['오늘 환자는 5명이에요.'])
     noChange()
     noText(WAIT_LEAD)
   })
@@ -2782,7 +2795,7 @@ describe('무상 수리 알림 자리 (contacts AC-6507.1)', () => {
   it('AC-6507.1: 숫자가 있으면 머리 줄(대시보드 · 상태 · 시각 · 읽기 단추) 바로 아래 · 오늘 하루 분석 앞이다', () => {
     notBitPc()
     drawNotice(SAVED)
-    expect(noticeEl().previousElementSibling).toBe(headerH1().parentElement)
+    expect(noticeEl().previousElementSibling).toBe(headerOf(headerH1()))
     expectOrder(headerH1(), noticeEl(), todaySection(), flow())
     expect(region('오늘 브리핑').contains(noticeEl())).toBe(true)
   })
@@ -2999,7 +3012,7 @@ describe('입지 알림 자리 (location AC-7915.2)', () => {
   it('AC-7915.2: 무상 수리 알림이 없으면 머리 줄 바로 아래다', () => {
     notBitPc()
     render(<BitDashboard today={TODAY} initial={SAVED} locationNotice={WATCH} />)
-    expect(watchEl().previousElementSibling).toBe(headerH1().parentElement)
+    expect(watchEl().previousElementSibling).toBe(headerOf(headerH1()))
     expectOrder(headerH1(), watchEl(), todaySection())
   })
 

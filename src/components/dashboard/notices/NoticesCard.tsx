@@ -113,7 +113,8 @@ export function NoticesCard() {
   if (desk || card === null) return null
   const rest = card === 'failed' ? 0 : card.count - card.rows.length
   return (
-    <section aria-labelledby={titleId} className="mt-12">
+    // 큰 칸 등장 차례(ui-glow AC-17112.5): 숫자 화면에서 일별 현황(1) 바로 다음 칸이다(이 칸은 그 자리에만 놓인다)
+    <section aria-labelledby={titleId} className="mt-12" data-rise="2">
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
         <h2 id={titleId} className="text-title font-semibold text-ink">
           고시·공지

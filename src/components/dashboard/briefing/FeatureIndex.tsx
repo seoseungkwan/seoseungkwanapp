@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Icon } from '@/components/common/Icon'
 import { DASHBOARD_FEATURES, type FeatureStatus } from './features'
-import { ARROW_MOVE, NOTE, PRESS, SECTION, SECTION_HEAD, SECTION_TITLE } from './layout'
+import { ARROW_MOVE, NOTE, PRESS, SECTION, SECTION_HEAD, SECTION_TITLE, type RiseStep } from './layout'
 
 // 기능 목차 (tab-frame AC-316.4, ui-90 AC-414.5, design.md '대시보드 (TASK-11)', 시안 docs/mockups/ui-90/app/gen.py dash_body·FEATS). 연결 전·뒤 모두 맨 아래 섹션.
 // 칸 하나 = 링크 하나(안에 다른 링크·단추 없음). 칸마다 테두리 상자가 없고 위 1px line 하나로 나눈다.
@@ -33,13 +33,14 @@ function Status({ status, connected }: { status: FeatureStatus; connected: boole
   )
 }
 
-export function FeatureIndex({ connected, uis = false, hidden = [] }: { connected: boolean; uis?: boolean; hidden?: readonly string[] }) {
+// rise(ui-glow AC-17112.5): 숫자 화면에서 큰 칸 등장 차례. 주지 않으면 data-rise가 없다(지금 그대로)
+export function FeatureIndex({ connected, uis = false, hidden = [], rise }: { connected: boolean; uis?: boolean; hidden?: readonly string[]; rise?: RiseStep }) {
   const features = DASHBOARD_FEATURES.filter((f) => !hidden.includes(f.href))
   if (features.length === 0) return null
   // 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
   const countOf = (status: FeatureStatus) => features.filter((f) => f.status === status).length
   return (
-    <section aria-labelledby={INDEX_TITLE_ID} className={SECTION}>
+    <section aria-labelledby={INDEX_TITLE_ID} className={SECTION} data-rise={rise}>
       <div className={SECTION_HEAD}>
         <h2 id={INDEX_TITLE_ID} className={SECTION_TITLE}>
           기능 목차

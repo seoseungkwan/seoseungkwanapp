@@ -59,6 +59,9 @@ const KPI_ROW = 'grid grid-cols-6 border-b border-line max-md:grid-cols-2'
 type CountCell = { label: string; value: number | null; emptyText?: string; note?: string }
 
 
+/** 큰 칸 등장 차례(ui-glow AC-17112.5): 머리말(data-rise="0") 다음 큰 칸들이 "1"~"5". 주지 않으면 data-rise가 없다(지금 그대로) */
+export type RiseStep = '1' | '2' | '3' | '4' | '5'
+
 export type DailySectionProps = {
   today: string
   source: SummarySource
@@ -76,6 +79,8 @@ export type DailySectionProps = {
   ptKey?: string | null
   /** 의사랑 의원(uisarang-upload AC-8811.4): 90일초진·물리치료 칸은 셀 수 없음이다(숫자가 있을 때). 기본 거짓 = 지금 그대로 */
   uis?: boolean
+  /** 큰 칸 등장 차례(ui-glow AC-17112.5) */
+  rise?: RiseStep
 }
 
 export function DailySection({
@@ -89,13 +94,14 @@ export function DailySection({
   sentence,
   ptKey,
   uis = false,
+  rise,
 }: DailySectionProps) {
   const todayId = useId()
   const dateId = useId()
   const days = isConnected(source) ? source.days : null
   const past = day !== today
   return (
-    <section aria-labelledby={todayId} className={SECTION}>
+    <section aria-labelledby={todayId} className={SECTION} data-rise={rise}>
       <div className={SECTION_HEAD}>
         <h2 id={todayId} className={SECTION_TITLE}>
           {past ? `${longDate(day)} 하루 분석` : '오늘 하루 분석'}

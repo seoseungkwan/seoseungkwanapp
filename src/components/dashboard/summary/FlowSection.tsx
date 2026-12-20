@@ -10,7 +10,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import type { TrendBucket } from '@/types/analysis'
 import type { DayPayload } from '@/types/payload'
-import { NO_DATA, NOTE, SECTION, SECTION_HEAD, SECTION_TITLE } from './DailySection'
+import { NO_DATA, NOTE, SECTION, SECTION_HEAD, SECTION_TITLE, type RiseStep } from './DailySection'
 import { flowBasis, flowDense, flowOf, flowSeries, flowTicks, flowTrend, rankLine, todayFinished, type Flow, type FlowChoice } from './flow'
 import { PeriodButtons } from './PeriodButtons'
 import { isConnected, type RxGroupLine, type SummarySource } from './source'
@@ -98,6 +98,8 @@ export type FlowSectionProps = {
   emptyCharts?: boolean
   /** 의사랑 의원(uisarang-upload AC-8811.5): '신환 재방문율'·'처방 상위' 자리는 셀 수 없음 안내다. 기본 거짓 = 지금 그대로 */
   uis?: boolean
+  /** 큰 칸 등장 차례(ui-glow AC-17112.5). 주지 않으면 data-rise가 없다 */
+  rise?: RiseStep
 }
 
 export function FlowSection({
@@ -108,6 +110,7 @@ export function FlowSection({
   gainsRevisitDesc,
   emptyCharts = false,
   uis = false,
+  rise,
 }: FlowSectionProps) {
   // 고른 것 하나: 빠른 단추(처음 30일) 또는 통계 탭 기간 고르기의 고른 기간(dashboard-period). 저장하지 않아 새로 열면 늘 최근 30일이다(AC-1801.1)
   const [choice, setChoice] = useState<FlowChoice>(DEFAULT_PERIOD)
@@ -124,7 +127,7 @@ export function FlowSection({
   const charts = days !== null || emptyCharts
 
   return (
-    <section aria-labelledby={flowId} className={SECTION}>
+    <section aria-labelledby={flowId} className={SECTION} data-rise={rise}>
       <div className={charts ? `${SECTION_HEAD} ${HEAD_WITH_PICKER}` : SECTION_HEAD}>
         <h2 id={flowId} className={SECTION_TITLE}>
           기간별 흐름

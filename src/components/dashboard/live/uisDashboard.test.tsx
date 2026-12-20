@@ -71,6 +71,16 @@ const uisDay = (ymd: string, patients: number, newPatients: number): DayPayload 
 const UIS_DAYS = [uisDay('2026-10-30', 132, 9), uisDay('2026-10-29', 121, 7), uisDay('2026-10-23', 124, 8)]
 const SAVED_UIS: SummarySource = { kind: 'data', days: UIS_DAYS }
 const SAVED_AT = '2026-10-30T10:05:00Z' // 한국 10월 30일 19:05
+// 숫자가 있는 머리 줄 h1(ui-glow AC-17112.1): 고른 날(가장 늦은 저장된 날 10월 30일)의 첫 숫자 칸 값 머리말. eyebrow는 "대시보드"다
+const SAVED_H1 = '10월 30일 환자는 132명이에요.'
+// 읽기 프로그램이 읽는 글(세는 숫자의 보이는 쪽은 aria-hidden)
+const spoken = (el: Element) => {
+  const copy = el.cloneNode(true) as Element
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return copy.textContent ?? ''
+}
+// 머리 줄 칸: 머리말 h1을 감싼 PageHeadline 뿌리(data-rise="0", h1 · eyebrow · 오른쪽 도구)
+const headerOf = (h1: Element) => h1.closest('[data-rise="0"]') as HTMLElement
 
 // 화면 글자(requirements.md '화면 글자' 대시보드 · 셀 수 없음 안내 · '시안에 없어 이 명세가 정한 글' 그대로)
 const START_H1 = '의사랑 엑셀을 올리면 숫자가 여기에 채워져요'
@@ -227,13 +237,13 @@ describe('AC-8811.2: 의사랑 · 저장된 숫자 있음 — 머리 줄', () =>
     expect(readBitDays).not.toHaveBeenCalled()
   })
 
-  it('AC-8811.2: 머리 줄은 h1 "대시보드" · 칩 "의사랑 엑셀 숫자"(회색) · 시계 + 마지막으로 올린 때 글 · [저장된 숫자 새로고침]만이다', () => {
+  it('AC-8811.2·AC-17112.1: 머리 줄은 h1(그날 숫자 머리말, eyebrow "대시보드") · 칩 "의사랑 엑셀 숫자"(회색) · 시계 + 마지막으로 올린 때 글 · [저장된 숫자 새로고침]만이다', () => {
     onBitPc()
     const onRefresh = vi.fn()
     draw(SAVED_UIS, { savedAt: SAVED_AT, savedRefresh: refresh({ onRefresh }) })
     const h1s = screen.getAllByRole('heading', { level: 1 })
-    expect(h1s.map((h) => h.textContent)).toEqual(['대시보드'])
-    const head = h1s[0]!.parentElement!
+    expect(h1s.map(spoken)).toEqual([SAVED_H1])
+    const head = headerOf(h1s[0]!)
     const chip = within(head).getByText(CHIP)
     hasAll(chip, ds.chip.neutral)
     const when = within(head).getByText('마지막으로 올린 때 10월 30일 19:05 · 10월 30일까지 있어요')
@@ -248,7 +258,7 @@ describe('AC-8811.2: 의사랑 · 저장된 숫자 있음 — 머리 줄', () =>
   it('AC-8811.2: 머리 줄 아래 접은 올리기 칸(folded) → 일별 현황 → 기간별 흐름 차례다', () => {
     notBitPc()
     draw(SAVED_UIS, { savedAt: SAVED_AT, savedRefresh: refresh() })
-    const h1 = screen.getByRole('heading', { level: 1, name: '대시보드' })
+    const h1 = screen.getByRole('heading', { level: 1, name: SAVED_H1 })
     expect(box().getAttribute('data-look')).toBe('folded')
     expectOrder(h1, box(), todaySection(), flow())
     onlyLooks('folded')
@@ -257,7 +267,7 @@ describe('AC-8811.2: 의사랑 · 저장된 숫자 있음 — 머리 줄', () =>
   it('AC-8811.2: 저장된 숫자 새로고침에 실패하면 머리 줄 단추 대신 지금 오류 상자([다시 읽기])다', () => {
     notBitPc()
     draw(SAVED_UIS, { savedAt: SAVED_AT, savedRefresh: refresh({ failed: true }) })
-    const head = screen.getByRole('heading', { level: 1, name: '대시보드' }).parentElement!
+    const head = headerOf(screen.getByRole('heading', { level: 1, name: SAVED_H1 }))
     expect(within(head).queryAllByRole('button')).toEqual([])
     expect(within(screen.getByRole('alert')).getByRole('button', { name: '다시 읽기' })).toBeTruthy()
   })
@@ -426,7 +436,7 @@ describe('AC-8811.6: 관리자가 의사랑 의원을 보는 중', () => {
         <BitDashboard today={TODAY} initial={SAVED_UIS} savedAt={SAVED_AT} savedRefresh={refresh()} uisUpload={slot} />
       </ViewingProvider>,
     )
-    expect(screen.getByRole('heading', { level: 1, name: '대시보드' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: SAVED_H1 })).toBeTruthy()
     noBox()
     expect(slot).not.toHaveBeenCalled()
     expect(readBitDays).not.toHaveBeenCalled()
@@ -501,7 +511,7 @@ describe('AC-8811.9: 병원 정보를 읽는 동안 시작한 비트 읽기 → 
     expect(screen.getByText('비트에서 다시 읽는 중')).toBeTruthy()
     judgeUis(rerender, SAVED_UIS)
     expect(reads[0]!.deps.signal?.aborted).toBe(true)
-    const head = screen.getByRole('heading', { level: 1, name: '대시보드' }).parentElement!
+    const head = headerOf(screen.getByRole('heading', { level: 1, name: SAVED_H1 }))
     expect(within(head).getByText(CHIP)).toBeTruthy()
     expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual([REFRESH])
     expect(container.innerHTML).not.toMatch(/bit-read-spin|bit-read-bar/)
@@ -516,7 +526,8 @@ describe('AC-8811.9: 병원 정보를 읽는 동안 시작한 비트 읽기 → 
     await act(async () => {
       reads[0]!.resolve({ kind: 'days', days: [uisDay(TODAY, 50, 5)] })
     })
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('대시보드')
+    // 판정 전(비트 모양)에는 비트에서 읽은 오늘 숫자 머리말이다(ui-glow AC-17112.1)
+    expect(spoken(screen.getByRole('heading', { level: 1 }))).toBe('오늘 환자는 50명이에요.')
     judgeUis(rerender, NONE)
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([START_H1])
     expect(reads).toHaveLength(1)

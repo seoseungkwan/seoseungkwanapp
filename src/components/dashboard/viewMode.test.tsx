@@ -111,7 +111,9 @@ const settle = () =>
   act(async () => {
     for (let i = 0; i < 40; i += 1) await Promise.resolve()
   })
-const header = () => screen.getByRole('heading', { level: 1, name: '대시보드' }).parentElement as HTMLElement
+// 머리 줄 칸: 머리말 h1(ui-glow AC-17112.1부터 그날 숫자 머리말 "{오늘|M월 D일} 환자는 N명이에요.", 그날 줄이 없으면 "대시보드")을 감싼 PageHeadline 뿌리(data-rise="0")
+const HEADER_H1 = /^(?:대시보드|(?:오늘|\d+월 \d+일) 환자는 [\d,]+명이에요\.)$/
+const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).closest('[data-rise="0"]') as HTMLElement
 const alertBox = () => screen.getByRole('status', { name: '입지 알림' })
 const savedReads = () => vi.mocked(readDays).mock.calls.filter(([range]) => range.from === RANGE.from && range.to === RANGE.to).length
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })

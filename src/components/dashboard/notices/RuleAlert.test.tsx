@@ -10,7 +10,8 @@ import type { RuleChangeAlert } from '@/types/ruleAuto'
 import { RuleAlert } from './RuleAlert'
 
 // 대시보드 맨 위 띠 둘(specs/rule-auto TASK-11 · REQ-7816 · 기본값 9·10, 시안 docs/mockups/rule-auto ?v=dashboard .bands).
-// 노랑 '점검 규칙 확인 필요'(ruleAlerts = 사람이 봐야 함이 남고 확인 안 한 글) 먼저, 파랑 '점검 규칙이 바뀌었어요'(ruleChangeAlerts = 안 본 바뀐 판) 다음.
+// 사람이 봐야 함 띠(ruleAlerts = 사람이 봐야 함이 남고 확인 안 한 글) 먼저, 파랑 '점검 규칙이 바뀌었어요'(ruleChangeAlerts = 안 본 바뀐 판) 다음.
+// 사람이 봐야 함 띠는 ui-glow AC-17112.4부터 Q 띠(QBand)다: 질문 '어떤 점검 규칙이 바뀌었나요?' · 칩 '직접 확인 필요' · 같은 본문 · [글 보기](옛 굵은 글 '점검 규칙 확인 필요'는 빠짐, design.md §10 새 글).
 // notices AC-7422.1(띠 하나 · '규칙은 저절로 바뀌지 않아요.')을 대체한다. 저장소만 가짜이고 글자 도구(lib/notices/ruleView·view)는 진짜다.
 // 글 번호·제목·숫자는 지어낸 예시이고 환자 자료가 없다
 vi.mock('@/lib/storage/notices', () => ({
@@ -33,7 +34,10 @@ const CHANGED: RuleChangeAlert = { id: id(251), noticeNo: '2026-251', title: '�
 const CHANGED_OLDER: RuleChangeAlert = { id: id(240), noticeNo: '2026-240', title: '온열치료 산정지침 일부개정', changeCount: 1 }
 const CHANGED_NO_NUMBER: RuleChangeAlert = { id: id(9), noticeNo: null, title: '물리치료 산정 안내', changeCount: 1 }
 
-const HUMAN_TITLE = '점검 규칙 확인 필요'
+// 사람이 봐야 함 Q 띠의 질문 · 칩(ui-glow AC-17112.4). 띠 글자(textContent)는 꾸밈 "Q" → 질문 → 칩 → 본문 → 동작 차례다
+const HUMAN_TITLE = '어떤 점검 규칙이 바뀌었나요?'
+const HUMAN_CHIP = '직접 확인 필요'
+const HUMAN_LEAD = `Q${HUMAN_TITLE}${HUMAN_CHIP}`
 const HUMAN_TAIL = '저절로 고칠 수 없는 내용이라 직접 확인해야 해요.'
 const CHANGE_TITLE = '점검 규칙이 바뀌었어요'
 const CHANGE_TAIL = '틀려 보이면 글 화면에서 되돌릴 수 있어요.'
@@ -75,14 +79,14 @@ afterEach(() => {
   cleanup()
 })
 
-describe('RuleAlert — 노랑 띠 `점검 규칙 확인 필요` (AC-7816.1)', () => {
-  it('AC-7816.1: 사람이 봐야 함이 남은 글이 하나면 `점검 규칙 확인 필요` · `새 고시({번호})가 점검 규칙 {n}개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.`와 그 글로 가는 `글 보기`다', async () => {
+describe('RuleAlert — 사람이 봐야 함 Q 띠 (AC-7816.1 · ui-glow AC-17112.4)', () => {
+  it('AC-7816.1·AC-17112.4: 사람이 봐야 함이 남은 글이 하나면 질문 `어떤 점검 규칙이 바뀌었나요?` · 칩 `직접 확인 필요` · `새 고시({번호})가 점검 규칙 {n}개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.`와 그 글로 가는 `글 보기`다', async () => {
     human.mockResolvedValue([GOSI])
     draw()
     await settle()
     expect(human).toHaveBeenCalledTimes(1)
-    expect(humanBand()?.textContent).toBe(`${HUMAN_TITLE} · 새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
-    expect(screen.getByText(HUMAN_TITLE).tagName).toBe('B')
+    expect(humanBand()?.textContent).toBe(`${HUMAN_LEAD}새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
+    expect(screen.getByText(HUMAN_TITLE).tagName).toBe('STRONG')
     expect(linkIn(humanBand(), '글 보기').getAttribute('href')).toBe(`/notices?id=${GOSI.id}`)
     // 예전 글('규칙은 저절로 바뀌지 않아요.')은 없다
     expect(document.body.textContent).not.toContain('규칙은 저절로 바뀌지 않아요.')
@@ -92,7 +96,7 @@ describe('RuleAlert — 노랑 띠 `점검 규칙 확인 필요` (AC-7816.1)', (
     human.mockResolvedValue([GOSI, OTHER, NO_NUMBER])
     draw()
     await settle()
-    expect(humanBand()?.textContent).toBe(`${HUMAN_TITLE} · 새 고시 3개가 점검 규칙 4개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
+    expect(humanBand()?.textContent).toBe(`${HUMAN_LEAD}새 고시 3개가 점검 규칙 4개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
     expect(linkIn(humanBand(), '글 보기').getAttribute('href')).toBe('/notices')
   })
 
@@ -100,16 +104,17 @@ describe('RuleAlert — 노랑 띠 `점검 규칙 확인 필요` (AC-7816.1)', (
     human.mockResolvedValue([NO_NUMBER])
     draw()
     await settle()
-    expect(humanBand()?.textContent).toBe(`${HUMAN_TITLE} · 새 글이 점검 규칙 1개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
+    expect(humanBand()?.textContent).toBe(`${HUMAN_LEAD}새 글이 점검 규칙 1개를 바꿨는데, ${HUMAN_TAIL}글 보기`)
     expect(linkIn(humanBand(), '글 보기').getAttribute('href')).toBe(`/notices?id=${NO_NUMBER.id}`)
   })
 
-  it('AC-7816.1: 노랑 띠는 warning 토큰 색이고 `글 보기`는 글자 단추 모양 그대로 + no-underline이다 — 앱에는 a 밑줄을 지우는 바탕 규칙이 없다', async () => {
+  it('AC-7816.1·AC-17112.4: 사람이 봐야 함 띠는 Q 띠(data-qband)이고 칩은 warning 토큰 색이며, `글 보기`는 글자 단추 모양(Q 띠 링크 색 text-q-link) + no-underline이다 — 앱에는 a 밑줄을 지우는 바탕 규칙이 없다', async () => {
     human.mockResolvedValue([GOSI])
     draw()
     await settle()
-    expect(classesOf(humanBand())).toEqual(expect.arrayContaining(['bg-warning-soft', 'border-warning/30']))
-    expect(classesOf(linkIn(humanBand(), '글 보기'))).toEqual(expect.arrayContaining([...ds.textButton.split(/\s+/), 'no-underline']))
+    expect(humanBand()?.hasAttribute('data-qband')).toBe(true)
+    expect(classesOf(screen.getByText(HUMAN_CHIP))).toEqual(expect.arrayContaining(ds.chip.warning.split(/\s+/)))
+    expect(classesOf(linkIn(humanBand(), '글 보기'))).toEqual(expect.arrayContaining([...ds.textButton.replace('text-accent', 'text-q-link').split(/\s+/), 'no-underline']))
   })
 })
 
