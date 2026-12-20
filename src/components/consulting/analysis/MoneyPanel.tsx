@@ -6,7 +6,7 @@ import { fmtMetric, wonShort } from '@/lib/consulting/metrics'
 import type { ClinicInput } from '@/types/consulting'
 import type { NumUnit } from '@/types/statsBoard'
 import { Empty, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { GoLink } from '../parts/GoLink'
 import { monthName, moneyRows } from './calc'
 import { Notes, PLAIN, toMan } from './common'
@@ -52,7 +52,7 @@ export function MoneyPanel({ input }: { input: ClinicInput }) {
             {chart('인건비율', rows.map((r) => r.ratio), '%')}
             {chart('직원 1인당 매출(만 원)', rows.map((r) => toMan(r.perStaff)), '만원')}
           </div>
-          <DataTable
+          <ScreenTable
             caption="달마다 사람과 돈"
             head={['달', num('매출'), num('인건비'), num('인건비율'), num('직원'), num('직원 1인당 매출'), num('원장님'), num('원장님 1인당 매출')]}
             rows={[...rows].reverse().map((r) => ({

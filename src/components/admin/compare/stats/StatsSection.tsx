@@ -1,5 +1,6 @@
 'use client'
 
+import { desktopTab } from '@/components/preview/desktopTab'
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ReadOnlyArea } from '@/components/shell/viewing'
@@ -32,12 +33,6 @@ const PANEL = 'cmp-side-panel'
 const tabDomId = (id: BoardTabId) => `cmp-side-tab-${id}`
 
 // 시안 .stabs · .stab = 통계 탭 줄(StatsBoard TAB)과 같은 알약. 폰 전용 모양이 없다
-const TABS = '-mx-2 flex flex-wrap gap-0.5'
-const TAB =
-  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-body transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const TAB_ON = `${TAB} ${ds.tone.on}`
-const TAB_IDLE = `${TAB} font-semibold text-st-ink-2 hover:bg-st-line`
-const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-accent-strong'
 // 시안 .bar: 탭 줄 아래 10px(8 + 안쪽 2), 높이 32px
 const BAR = 'mt-2 flex min-h-8.5 flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-small text-st-muted'
 const LEGEND = 'inline-flex items-center gap-1.5 whitespace-nowrap'
@@ -154,7 +149,7 @@ export function StatsSection({ hospitals, pick, today }: Props) {
 
   return (
     <Frame period={period.name}>
-      <div role="tablist" aria-label={LABEL} onKeyDown={onTabKey} className={TABS}>
+      <div role="tablist" aria-label={LABEL} onKeyDown={onTabKey} className={ds.tabs.pill.row}>
         {BOARD_TABS.map(({ id, name }, i) => (
           <button
             key={id}
@@ -168,9 +163,9 @@ export function StatsSection({ hospitals, pick, today }: Props) {
             aria-selected={id === tab}
             tabIndex={id === tab ? 0 : -1}
             onClick={() => pickTab(id)}
-            className={id === tab ? TAB_ON : TAB_IDLE}
+            className={desktopTab(id === tab)}
           >
-            {name} <span className={TAB_COUNT}>{itemsOf(id).length}</span>
+            {name} <span className={ds.tabs.pill.count}>{itemsOf(id).length}</span>
           </button>
         ))}
       </div>

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { act, cleanup, render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AdminApplications } from '@/components/admin/AdminApplications'
+import { AdminNav } from '@/components/admin/AdminNav'
 import { DeleteClinicDialog } from '@/components/admin/DeleteClinicDialog'
 import { AiReportScreen } from '@/components/ai-report/AiReportScreen'
 import { RedoDialog } from '@/components/ai-report/RedoDialog'
@@ -28,6 +31,7 @@ import { MethodPanel } from '@/components/location/method/MethodPanel'
 import { ComputerWindow } from '@/components/mediai/computer/ComputerWindow'
 import { MediaiScreen } from '@/components/mediai/MediaiScreen'
 import { Dialog as MediaiDialog } from '@/components/mediai/SmallDialogs'
+import { StaffNav } from '@/components/staff/StaffNav'
 import { LeaveDialog } from '@/components/staff/leave/LeaveDialog'
 import { LeaveNotice } from '@/components/staff/leave/LeaveNotice'
 import { ConfirmDialog } from '@/components/staff/roster/ConfirmDialog'
@@ -37,12 +41,23 @@ import { makeBase, MEMBERS } from '@/components/staff/schedule/scheduleTestKit'
 import { ds } from '@/components/ui/classes'
 import { classTextsOf, darkBreaks } from '@/components/ui/darkRules'
 import { PAPER_PARTS } from '@/components/ui/paperRoots'
+import { TOAST_MS } from '@/components/ui/Toast'
+import * as admin from '@/lib/auth/admin'
+import * as adminRemove from '@/lib/auth/adminRemove'
+import * as adminSync from '@/lib/auth/adminSync'
+import * as adminView from '@/lib/auth/adminView'
 import { sampleCodes, sampleData, SAMPLE_TODAY } from '@/lib/cashbook/fixture'
 import { buildBitList } from '@/lib/erp/bitList'
 import { bitAll, sampleDay } from '@/lib/erp/erp.test.data'
 import { fillDeptRule } from '@/lib/location/depts'
 import { fillScoreRule } from '@/lib/location/score'
+import { neutralPhrases } from '@/lib/precheck/memo'
+import * as claimSettings from '@/lib/storage/claimSettings'
+import * as memoAuto from '@/lib/storage/memoAuto'
+import * as memoBook from '@/lib/storage/memoBook'
+import * as stats from '@/lib/storage/stats'
 import { FirstRunScreen } from './firstRun/FirstRunScreen'
+import { HospitalPhrases } from './HospitalPhrases'
 import { SettingsPage } from './SettingsPage'
 
 // 정적 그리기로 자료를 읽는 effect를 실행하지 않는다. 입지 분석은 지어낸 읽기 결과를 준다.
@@ -216,9 +231,27 @@ describe('밝은 울타리 밖의 ds.tone', () => {
 
   it.each([
     ['ERP', <Toast key="r218c13" note={{ ok: true, head: '예시', tail: '완료' }} />],
-    ['휴가', <LeaveNotice key="r219c12" notice={{ text: '예시', n: 1 }} />],
   ] as const)('AC-17118.4: %s 알림은 toast다', (_, notice) => {
     hasTone(draw(notice).querySelector('.fixed.bottom-6'), 'toast')
+  })
+
+  // ui-mockb: 휴가 알림은 공용 Toast의 표시 방식과 종료 시간을 따른다.
+  it('AC-17118.4: 휴가 알림은 공용 Toast로 뜨고 정해진 시간 뒤 사라진다', () => {
+    vi.useFakeTimers()
+    try {
+      const view = render(<LeaveNotice notice={{ text: '예시', n: 1 }} />)
+      const toast = view.getByRole('status')
+      expect(toast.textContent).toBe('예시')
+      expect(toast.hasAttribute('data-toast')).toBe(true)
+      act(() => { vi.advanceTimersByTime(TOAST_MS - 1) })
+      expect(view.getByRole('status').textContent).toBe('예시')
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(view.queryByRole('status')).toBeNull()
+      expect(view.queryByText('예시')).toBeNull()
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 
   it.each(['report', 'compare'] as const)('AC-17118.4: 입지 분석 %s의 후보 글자 표지는 badge다', (tab) => {
@@ -269,24 +302,59 @@ describe('묶음 2 소스 검사', () => {
     expect(issues).toEqual([])
   })
 
+  // ui-mockb: 여섯 화면 모두 밑줄 대신 현재 칸에만 공용 작은 탭의 강조 바탕과 글자색이 보인다.
   it.each([
-    'settings/SettingsPage', 'settings/HospitalPhrases', 'admin/AdminApplications',
-    'admin/AdminNav', 'location/LocationScreen', 'staff/StaffNav',
-  ])('AC-17118.2: %s의 지금 칸은 밑줄을 유지하고 글자도 text-accent다', (name) => {
-    const file = prefix + name + '.tsx'
-    const underlined = classTextsOf(source(file), file, PAPER_PARTS)
-      .map((text) => text.split(' '))
-      .filter((words) => words.some((word) => word.endsWith('after:bg-accent')))
-    expect(underlined.length).toBeGreaterThan(0)
-    for (const words of underlined) {
-      const variant = words.find((word) => word.endsWith('after:bg-accent'))!.slice(0, -'after:bg-accent'.length)
-      expect(words).toContain(variant + 'text-accent')
-      expect(words).not.toContain(variant + 'text-ink')
+    ['settings/SettingsPage', () => draw(<SettingsPage />).querySelector('nav[aria-label="설정 안 메뉴"]')!],
+    ['settings/HospitalPhrases', async () => {
+      vi.spyOn(claimSettings, 'readHospitalSettings').mockResolvedValue({ phrases: neutralPhrases(), dxLinks: [] })
+      vi.spyOn(memoBook, 'readMemoBook').mockResolvedValue(null)
+      vi.spyOn(memoAuto, 'readMemoAuto').mockResolvedValue(null)
+      vi.spyOn(stats, 'readDays').mockResolvedValue({ rows: [], dropped: 0, latest: null, fromFile: false })
+      return render(<HospitalPhrases />).findByRole('tablist', { name: '병원 문구 묶음' })
+    }],
+    ['admin/AdminApplications', async () => {
+      vi.spyOn(admin, 'listApplications').mockResolvedValue([])
+      vi.spyOn(admin, 'listAdminHospitals').mockResolvedValue([])
+      vi.spyOn(adminView, 'listViewHospitals').mockResolvedValue([])
+      vi.spyOn(adminSync, 'listUploadStatus').mockResolvedValue(new Map())
+      vi.spyOn(memoAuto, 'readMemoAutoList').mockResolvedValue(new Map())
+      vi.spyOn(adminRemove, 'listHidden').mockResolvedValue(new Set<string>())
+      return render(<AdminApplications />).findByRole('tablist', { name: '신청 상태' })
+    }],
+    ['admin/AdminNav', () => draw(<AdminNav current="/admin/compare" />).querySelector('nav')!],
+    ['location/LocationScreen', () => draw(<LocationScreen tab="compare" />).querySelector('nav[aria-label="입지 분석 안 메뉴"]')!],
+    ['staff/StaffNav', () => draw(<StaffNav />).querySelector('nav')!],
+  ] as const)('AC-17118.2: %s의 지금 칸만 공용 탭의 바탕과 글자색으로 강조한다', async (_, show) => {
+    try {
+      const row = await show()
+      const pill = ds.tabs.pill
+      expect([...row.classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+      const items = [...row.querySelectorAll('a, button')]
+      const selected = items.filter((item) => item.matches('[aria-current="page"], [aria-selected="true"]'))
+      expect(items.length).toBeGreaterThan(1)
+      expect(selected).toHaveLength(1)
+      expect(selected[0]!.closest('[hidden], [aria-hidden="true"], .hidden, .sr-only')).toBeNull()
+      for (const item of items) {
+        const on = item === selected[0]
+        for (const c of pill.on.split(' ')) expect(item.classList.contains(c), c).toBe(on)
+        expect(item.classList.contains('text-ink-2')).toBe(!on)
+        expect(item.classList.contains('text-ink')).toBe(false)
+      }
+    } finally {
+      cleanup()
+      vi.restoreAllMocks()
     }
   })
 
   // 복사·저장 뒤에만 나오는 알림은 실제 쓰기를 실행하지 않고 공통 모양 연결을 본다.
-  it.each(['ai-report/AiReportScreen', 'cashbook/CashbookScreen', 'erp/settings/SettingsPanel'])(
+  // ui-mockb: 복사 실패는 공용 Toast에 연결하고 실제 문구와 표시 시간은 AC-709.6에서 확인한다.
+  it('AC-17118.4: ai-report/AiReportScreen의 복사 실패 알림은 공용 Toast를 쓴다', () => {
+    const code = source(prefix + 'ai-report/AiReportScreen.tsx')
+    expect(code).toMatch(/import\s*\{\s*Toast\s*\}\s*from\s*['"]@\/components\/ui\/Toast['"]/)
+    expect(code).toMatch(/<Toast\b[^>]*\btext=\{COPY_FAILED_TEXT\}/)
+  })
+
+  it.each(['cashbook/CashbookScreen', 'erp/settings/SettingsPanel'])(
     'AC-17118.4: %s의 잠깐 뜨는 알림도 ds.tone.toast를 쓴다',
     (name) => {
       expect(/\bds\.tone\.toast\b/.test(source(prefix + name + '.tsx')), name).toBe(true)

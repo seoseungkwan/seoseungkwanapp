@@ -1,3 +1,4 @@
+import { ds } from '@/components/ui/classes'
 import Link from 'next/link'
 import { WriteOnly } from '@/components/shell/viewing'
 import { PageHeadline } from '@/components/ui/PageHeadline'
@@ -26,10 +27,8 @@ import { DemoTabsSettings, TabAccessSettings } from './TabAccessSettings'
 // 칸마다 읽기만은 칸이 스스로 한다(맨 아래 탭 고르는 두 칸은 보는 중에 그리지 않는다)
 // 주소로 병원 문구 열기(claim-learn AC-9306.2): /settings?ptab={탭}&field={칸} · ?ptab=learn&learn={학습 번호}. phraseOpenOf가 정해진 키만 골라
 // HospitalPhrases에 넘긴다 — 모르는 탭이면 아무것도 안 열고, 모르는 칸·다른 탭의 칸·학습 번호 모양이 아니면 그 값만 버린다
-const subBase =
-  'relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
-const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
-const subCurrent = `${subBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const subIdle = `${ds.tabs.pill.item} whitespace-nowrap no-underline`
+const subCurrent = subIdle.replace('text-ink-2', ds.tabs.pill.on)
 // 셋째 칸 [구글 캘린더] 옆 작은 꼬리표 '새'(spec google-link AC-8528.1, 시안 calendar.html .newb — 16px 알약, accent-soft 바탕 accent-strong 600)
 const newBadge = 'rounded-float bg-accent-soft px-1.5 text-caption leading-4 font-semibold text-accent-strong'
 
@@ -61,7 +60,7 @@ export function SettingsPage({ open = null }: { open?: PhraseOpen | null } = {})
     <div className="flex flex-col gap-4 max-md:gap-3">
       <div className="flex flex-col gap-3">
         <PageHeadline>설정</PageHeadline>
-        <nav aria-label="설정 안 메뉴" className="flex border-b border-line">
+        <nav aria-label="설정 안 메뉴" className={ds.tabs.pill.row}>
           <Link href="/settings" aria-current="page" className={subCurrent}>
             설정
           </Link>

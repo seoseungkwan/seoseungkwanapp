@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import StaffPage from '@/app/(app)/staff/page'
 import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { useStaffBase, type StaffBase } from '@/components/staff/useStaffBase'
@@ -179,6 +180,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+it('AC-17209.1 명단의 재직·퇴사 탭에는 인원수를 붙이고 재직 탭을 먼저 강조한다', async () => {
+  show()
+  const group = await screen.findByRole('group', { name: '재직·퇴사' })
+  const tabs = within(group).getAllByRole('button')
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['재직 6', '퇴사 2'])
+  const pill = ds.tabs.pill
+  expect([...group.classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const tab of tabs) {
+    const active = tab.textContent === '재직 6'
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+    expect([...within(tab).getByText(/^\d+$/).classList]).toEqual(expect.arrayContaining(pill.count.split(' ')))
+  }
+})
+
+it('AC-17209.1 재직 직원 표는 머리 여덟 칸을 칠하고 직원 추가와 엑셀 도구를 유지한다', async () => {
+  show()
+  const table = await screen.findByRole('table', { name: '재직 직원' })
+  expect(headsOf(table)).toEqual(['이름', '직종', '근무 형태 (주 시간)', '입사일', '근속', '남은 연차', '연락처', '예약 시행자'])
+  expect(screen.getByRole('button', { name: '＋ 직원 더하기' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '엑셀 양식 받기' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '엑셀 올리기' })).toBeTruthy()
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  for (const th of within(table).getAllByRole('columnheader')) expect([...th.classList]).toEqual(expect.arrayContaining(header))
 })
 
 describe('AC-7612.1: 명단 첫 화면 — 알림 줄 · 재직/퇴사 고르기 · 단추 셋 · 재직 표', () => {

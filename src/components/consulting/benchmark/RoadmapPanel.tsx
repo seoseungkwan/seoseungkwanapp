@@ -66,7 +66,7 @@ function Steps({ name, steps, clinicId }: { name: string; steps: readonly RoadSt
     <ul aria-label={name} className="list-none">
       {steps.length === 0 ? <li className="text-small text-st-muted">이 칸에 할 일이 없어요</li> : null}
       {steps.map((step) => (
-        <li key={step.id} className="border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+        <li key={step.id} className={`${ds.listLine.row.replace('items-center', 'items-stretch')} flex-col`}>
           <p className="flex flex-wrap items-center gap-2 text-small text-st-muted">
             {step.stage === null ? <span className={ds.chip.accent}>이미 과제</span> : <span className={ds.chip.neutral}>{STAGES[step.stage]}</span>}
             {step.level ? <LevelBadge level={step.level} /> : null}

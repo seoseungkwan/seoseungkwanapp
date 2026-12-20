@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 import { byUrgency, CATEGORY_NAMES, isLate, isOpenTask, TASK_KIND_NAMES, TASK_STATUS_NAMES, withStatus } from '@/lib/consulting/timeline'
 import type { ConsultTask, TaskCategory, TaskStatus } from '@/types/consulting'
 import { Empty, Panel, Segment } from '../parts/cards'
-import { DataTable, type Head } from '../parts/DataTable'
+import { ScreenTable, type Head } from '../parts/DataTable'
 import { useConsulting } from '../provider'
 import { CATEGORIES, PRIORITIES, TASK_STATUSES } from './drafts'
 import { CellDate, CellSelect, CellText, TITLE_BUTTON } from './cells'
@@ -109,7 +109,7 @@ export function TasksView({ clinicId, edits, onOpen, onNew }: { clinicId: string
             }
           />
         ) : look === 'table' ? (
-          <DataTable caption="과제 표" head={head} rows={rows} empty="고른 조건에 맞는 과제가 없어요" />
+          <ScreenTable caption="과제 표" head={head} rows={rows} empty="고른 조건에 맞는 과제가 없어요" />
         ) : (
           <TaskBoard tasks={shown} names={clinicId === null ? names : null} onOpen={onOpen} onStatus={toStatus} />
         )}

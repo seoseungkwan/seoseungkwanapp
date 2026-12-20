@@ -40,7 +40,7 @@ export function changeRows(before: Phrases, after: Phrases): PhraseDiffRow[] {
   return rows
 }
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top break-words text-ink first:pl-0 last:pr-0'
 
 export type ConfirmPageProps = {

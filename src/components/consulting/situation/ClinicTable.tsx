@@ -5,7 +5,7 @@ import { fmtMetric } from '@/lib/consulting/metrics'
 import { clinicRows, sortRows, type Cell, type SituationInput, type SortKey } from '@/lib/consulting/situation'
 import type { MetricId } from '@/types/consulting'
 import { ChangeText, Panel, StatusBadge } from '../parts/cards'
-import { DataTable, type Head } from '../parts/DataTable'
+import { ScreenTable, type Head } from '../parts/DataTable'
 import { GoLink } from '../parts/GoLink'
 
 // 의원 전체 표(AC-13210.3). 머리를 누르면 그 칸 차례로 바뀌고, 값이 없는 의원은 늘 아래다
@@ -36,7 +36,7 @@ export function ClinicTable({ data, noted }: { data: SituationInput; noted: bool
   }))
   return (
     <Panel title="의원 전체" desc="최근 4주 합계와 그 앞 4주 견줌 · 재방문율은 30일이 다 지난 신환이 30일 안에 다시 온 비율 · 인건비율은 마지막으로 끝난 달">
-      <DataTable
+      <ScreenTable
         caption="의원 전체"
         head={head}
         rows={rows.map((r) => ({

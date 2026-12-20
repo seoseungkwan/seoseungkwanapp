@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
 import { useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
@@ -63,8 +64,8 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <span className="text-muted">{`연락처 시트 ${plan.counts.contacts}줄 · 장비 시트 ${plan.counts.equipment}줄`}</span>
       </p>
 
-      <ul aria-label="미리 보기 숫자" className="mt-4 grid list-none grid-cols-4 border-y border-b-line border-t-line-strong">
-        <SumCell label="새로" value={counts.added} unit="곳" />
+      <ul aria-label="미리 보기 숫자" className="mt-4 grid list-none grid-cols-4 gap-3">
+        <SumCell featured label="새로" value={counts.added} unit="곳" />
         <SumCell label="바뀜" value={counts.changed} unit="곳" />
         <SumCell label="그대로" value={counts.same} unit="곳" />
         <SumCell label="넣지 않는 줄" value={counts.skipped} unit="줄" warn />
@@ -77,7 +78,7 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <Section title="새로 더할 업체" count={fresh.length}>
           <ul className="list-none">
             {fresh.map((c) => (
-              <li key={c.name} className="grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line py-2.5">
+              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
                 <span>
                   <span className={ds.chip.accent}>새로</span>
                 </span>
@@ -93,7 +94,7 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <Section title="바뀌는 업체" count={changed.length} note="바뀌는 칸만 보여 줘요">
           <ul className="list-none">
             {changed.map((c) => (
-              <li key={c.name} className="grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line py-2.5">
+              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
                 <span>
                   <span className={ds.chip.warning}>바뀜</span>
                 </span>
@@ -160,17 +161,17 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
   )
 }
 
-function SumCell({ label, value, unit, warn = false }: { label: string; value: number; unit: string; warn?: boolean }) {
+function SumCell({ label, value, unit, warn, featured }: { label: string; value: number; unit: string; warn?: boolean; featured?: boolean }) {
   return (
-    <li className="min-w-0 border-l border-line px-5 py-3 first:border-l-0 first:pl-0">
-      <p className="flex items-center gap-1.5 text-small text-muted">
-        {warn && <WarnIcon />}
-        {label}
-      </p>
-      <p className={warn ? 'text-metric font-semibold tabular-nums text-warning' : 'text-metric font-semibold tabular-nums text-ink'}>
-        {value}
-        <small className="ml-0.5 text-body font-medium tracking-normal text-muted">{unit}</small>
-      </p>
+    <li className="min-w-0">
+      <FormattedMetricCard
+        label={<>{warn && <WarnIcon />}{label}</>}
+        value={value}
+        unit={unit}
+        featured={featured}
+        edge={warn ? 'attention' : undefined}
+        tone={warn ? 'text-warning' : undefined}
+      />
     </li>
   )
 }
@@ -205,7 +206,7 @@ function ProblemRow({ problem }: { problem: RowProblem }) {
     .split(DATE)
     .map((part, i) => (i % 2 === 1 ? <span key={i} className="whitespace-nowrap">{part}</span> : part))
   return (
-    <li className="grid grid-cols-[16px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line py-2.5">
+    <li className={`${look.importRow} grid grid-cols-[16px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
       <WarnIcon className="mt-0.5 self-start" />
       <span className="min-w-0 font-semibold text-ink tabular-nums">
         {problemPlace(problem)}

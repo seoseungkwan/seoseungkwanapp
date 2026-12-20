@@ -1,5 +1,6 @@
 'use client'
 
+import { desktopTab } from '@/components/preview/desktopTab'
 import { useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import type { StaffBase } from '@/components/staff/useStaffBase'
@@ -16,7 +17,7 @@ import { CareEditor } from './CareEditor'
 import { IncentivePart } from './IncentivePart'
 import { LaborCost } from './LaborCost'
 import { MonthPay } from './MonthPay'
-import { MonthNav, Reading, SEG_GROUP, ToolRow } from './parts'
+import { MonthNav, Reading, ToolRow } from './parts'
 import { monthLeaves, remainingIn, taxInput } from './payPeople'
 import { RulesEditor } from './RulesEditor'
 import { SlipPart } from './SlipPart'
@@ -225,13 +226,13 @@ export function PayView({ base, today, initialPart, loadRevenue }: PayViewProps)
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div role="group" aria-label="급여 안 메뉴" className={`${SEG_GROUP} self-start print:hidden`}>
+      <div role="group" aria-label="급여 안 메뉴" className={`${ds.tabs.pill.row} print:hidden`}>
         {PAY_PARTS.map((key) => (
           <button
             key={key}
             type="button"
             aria-pressed={part === key}
-            className={`${ds.segment.button} ${part === key ? ds.segment.on : ds.segment.off}`}
+            className={desktopTab(part === key)}
             onClick={() => choose(key)}
           >
             {PART_LABEL[key]}

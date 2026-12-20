@@ -8,7 +8,7 @@ import { COST_NAMES, monthlyCost } from '@/lib/consulting/forecast'
 import { costAt, laborOfMonth, lastWholeMonth, wonShort } from '@/lib/consulting/metrics'
 import { COST_KEYS, type Clinic, type CostKey, type CostRow } from '@/types/consulting'
 import { Panel } from '../parts/cards'
-import { DataTable, type Head } from '../parts/DataTable'
+import { ScreenTable, type Head } from '../parts/DataTable'
 import { Dialog } from '../parts/Dialog'
 import { Field, NumberField, TextField, textProblem, useSave } from '../parts/fields'
 import { useConsulting } from '../provider'
@@ -81,7 +81,7 @@ export function CostPanel({ clinic }: { clinic: Clinic }) {
         <li>비운 칸은 ‘모름’이라 손익 셈에서 빠지고 빠졌다고 알려요. 정말 없는 비용은 0으로 적어 주세요.</li>
       </ul>
       <div className="mt-3">
-        <DataTable caption="달마다 비용" head={head} rows={rows} empty="아직 적은 비용이 없어요. 월세와 인건비만 적어도 손익과 손익분기를 볼 수 있어요" />
+        <ScreenTable caption="달마다 비용" head={head} rows={rows} empty="아직 적은 비용이 없어요. 월세와 인건비만 적어도 손익과 손익분기를 볼 수 있어요" />
       </div>
       {cost !== null && cost.parts.length > 0 ? (
         <p className="mt-3 text-small text-st-ink">{`${monthName(last)}에 아는 비용을 더하면 ${wonShort(cost.known)}이에요.${cost.missing.length > 0 ? ` 아직 모르는 것: ${cost.missing.join(' · ')}` : ''}`}</p>

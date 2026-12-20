@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import type { StaffFileUpload } from '@/lib/storage/staffFiles'
 import { payDb, renderPay } from './payTestKit'
 
@@ -16,6 +17,18 @@ const pick = async (...files: File[]) => {
     fireEvent.change(picker(), { target: { files } })
   })
 }
+
+it('AC-17209.1 세무사 파일은 달별 목록 줄에 파일 이름과 받기, 지우기를 유지한다', async () => {
+  renderPay({ part: 'files' })
+  const month = await screen.findByRole('group', { name: '2026-11 세무사 파일' })
+  const rows = within(month).getAllByRole('listitem')
+  expect(rows).toHaveLength(2)
+  rows.forEach((row, index) => {
+    expect(row.textContent).toContain(['급여대장_11월.pdf', '명세서_11월.zip'][index])
+    for (const name of ['받기', '지우기']) expect(within(row).getByRole('button', { name })).toBeTruthy()
+    expect([...row.classList]).toEqual(expect.arrayContaining(ds.listLine.row.split(' ')))
+  })
+})
 
 describe('AC-7615.8: 세무사 파일 보관', () => {
   it('AC-7615.8: 안내·올릴 달(보는 달)·[파일 올리기]·여러 파일 안내가 보인다', async () => {

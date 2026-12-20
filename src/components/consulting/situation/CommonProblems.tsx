@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { useMemo } from 'react'
 import { commonProblems } from '@/lib/consulting/signals'
 import { Empty, Panel } from '../parts/cards'
@@ -18,7 +19,7 @@ export function CommonProblems() {
       ) : (
         <ul className="list-none">
           {list.map((p) => (
-            <li key={p.kind} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+            <li key={p.kind} className={`${ds.listLine.row} flex-wrap`}>
               <span className="text-body font-semibold text-st-ink">{p.title}</span>
               <span className="text-small text-st-muted">
                 {p.clinics.length}곳{p.danger > 0 ? ` · 위험 ${p.danger}곳` : ''}

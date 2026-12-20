@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { useStaffBase } from '@/components/staff/useStaffBase'
 import { StaffStoreError } from '@/lib/storage/staff'
 import type { StaffMember } from '@/types/staff'
@@ -444,6 +445,17 @@ describe('AC-7614.4: 한 사람 휴가 기록', () => {
     expect(within(rec).getByText('예약 (이)')).toBeTruthy()
     expect(within(rec).getByRole('button', { name: '이도윤 님 휴가 넣기' })).toBeTruthy()
     expect(screen.queryByRole('table', { name: '연차 현황' })).toBeNull()
+  })
+
+  it('AC-17209.1 휴가 기록은 연차 일수를 MetricCard 격자로 그리고 다음 새 연차 날짜를 유지한다', async () => {
+    const rec = await openLee()
+    expect(rec.textContent).toContain('2027-07-17 · 16일')
+    const grid = within(rec).getByText('생긴 연차').closest<HTMLElement>('.grid')!
+    expect(grid).not.toBeNull()
+    const labels = ['생긴 연차', '쓴 연차', '남은 연차']
+    const cards = labels.map((label) => within(grid).getByText(label).closest('[data-track][data-rise]'))
+    expect(cards.map((card) => card?.querySelector('[data-number]')?.textContent)).toEqual(['16일', '6일', '10일'])
+    for (const card of cards) expect([...card!.classList]).toEqual(expect.arrayContaining(ds.metric.card.split(' ')))
   })
 
   it('AC-7614.4: 생긴·쓴·남은·다음 새 연차 네 칸', async () => {

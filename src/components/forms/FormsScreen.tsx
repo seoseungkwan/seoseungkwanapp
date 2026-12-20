@@ -262,13 +262,13 @@ export function FormsScreen({ today }: { today?: string }) {
       <style>{PRINT_PAGE}</style>
       <div className="print:hidden">
         <PageHeadline eyebrow="서식">서식</PageHeadline>
-        <div role="group" aria-label="서식 도구" className={`${ds.segment.group} mt-3 max-md:grid-cols-2`}>
+        <div role="group" aria-label="서식 도구" className={`${ds.tabs.pill.row} mt-3`}>
           {TOOLS.map(([id, name]) => (
             <button
               key={id}
               type="button"
               aria-pressed={tool === id}
-              className={`${ds.segment.button} ${tool === id ? ds.segment.on : ds.segment.off}`}
+              className={tool === id ? ds.tabs.pill.item.replace('text-ink-2', ds.tabs.pill.on) : ds.tabs.pill.item}
               onClick={() => pick(id)}
             >
               {name}

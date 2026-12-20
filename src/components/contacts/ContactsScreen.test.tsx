@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { buildImportPlan } from '@/lib/contacts/plan'
 import { CONTACT_KEYS, type Cell, type ContactKey, type SheetRows } from '@/lib/contacts/sheet'
@@ -159,6 +160,33 @@ describe('AC-6505.9: 읽는 중·읽기 실패', () => {
     expect(loadContacts).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('alert')).toBeNull()
   })
+})
+
+it('AC-17209.1 주소록 분류 다섯 탭은 이름과 업체 수를 보이고 고른 분류만 강조한다', async () => {
+  await open()
+  const group = screen.getByRole('group', { name: '분류' })
+  fireEvent.click(within(group).getByRole('button', { name: '수리·관리 3' }))
+  const tabs = within(group).getAllByRole('button')
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['전체 8', '거래처 3', '수리·관리 3', '기관·보험 1', '기타 1'])
+  const pill = ds.tabs.pill
+  expect([...group.classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const tab of tabs) {
+    const active = tab.textContent === '수리·관리 3'
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+    expect([...within(tab).getByText(/^\d+$/).classList]).toEqual(expect.arrayContaining(pill.count.split(' ')))
+  }
+})
+
+it('AC-17209.1 주소록의 업체 목록 줄과 찾기 칸, 엑셀 도구, 무상 수리 글을 유지한다', async () => {
+  await open()
+  expect(screen.getByRole('searchbox', { name: '업체·담당자·품목·장비 찾기' })).toBeTruthy()
+  for (const name of ['엑셀 올리기', '양식 받기', '업체 더하기']) expect(screen.getByText(name)).toBeTruthy()
+  expect(within(row('예시메디칼')).getByText('무상 수리 12일 남음')).toBeTruthy()
+  const companies = listBox().querySelectorAll('[data-company]')
+  expect(companies).toHaveLength(8)
+  for (const company of companies) expect([...company.classList]).toEqual(expect.arrayContaining(ds.listLine.row.split(' ')))
 })
 
 describe('AC-6505.1: 목록 화면', () => {

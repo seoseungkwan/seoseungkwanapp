@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import * as XLSX from 'xlsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { buildImportPlan, type ImportPlan } from '@/lib/contacts/plan'
 import { CONTACT_HEADERS, CONTACT_KEYS, EQUIPMENT_HEADERS, EQUIPMENT_KEYS, type Cell, type ContactKey, type EquipmentKey, type SheetRows } from '@/lib/contacts/sheet'
@@ -122,6 +123,19 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+})
+
+it('AC-17209.1 주소록 미리 보기는 새로 더할 수를 강조한 MetricCard 네 칸 격자다', () => {
+  draw()
+  const grid = screen.getByRole('list', { name: '미리 보기 숫자' })
+  expect(grid.classList.contains('grid')).toBe(true)
+  const cards = [...grid.querySelectorAll('[data-track][data-rise]')]
+  expect(cards.map((card) => card.textContent)).toEqual(['새로2곳', '바뀜2곳', '그대로1곳', '넣지 않는 줄3줄'])
+  expect(cards.map((card) => card.hasAttribute('data-featured'))).toEqual([true, false, false, false])
+  for (const card of cards) {
+    expect([...card.classList]).toEqual(expect.arrayContaining(ds.metric.card.split(' ')))
+    expect(card.querySelector('[data-number]')).not.toBeNull()
+  }
 })
 
 describe('AC-17117.1 ImportPreview 머리말', () => {

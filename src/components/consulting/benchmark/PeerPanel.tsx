@@ -3,7 +3,7 @@
 import type { Benchmark, PeerItem, TraitId } from '@/lib/consulting/benchmark'
 import { ds } from '@/components/ui/classes'
 import { Empty, Panel } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import type { Ages } from './useAges'
 
 // 비슷한 의원(AC-13216.1): 첫 줄은 이 의원, 아래는 가까운 차례. 칸마다 그 의원 값과 이 의원과 얼마나 비슷한지. 관리자만 보는 칸(의원 이름)
@@ -42,7 +42,7 @@ export function PeerPanel({ name, bench: { core, named }, ages, onAges, nameOf }
       {peers.length === 0 ? (
         <Empty title="비슷하다고 할 의원이 아직 없어요" text="함께 아는 항목이 네 가지는 있어야 비슷한지 볼 수 있어요. 업무관리의 의원 정보에서 원장님 수 · 상권을 적어 주세요." />
       ) : (
-        <DataTable
+        <ScreenTable
           caption="비슷한 의원과 비슷한 정도"
           head={['의원', { name: '비슷한 정도', num: true }, ...known.map(([, label]) => ({ name: label }))]}
           rows={[

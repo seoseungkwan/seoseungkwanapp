@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { makeCost } from '@/lib/consulting/fixtures'
 import { ConsultStoreError } from '@/lib/storage/consulting'
 import { nestedBoxes } from '@/testing/boxes'
@@ -26,6 +27,22 @@ const one = () => fireEvent.click(button('의원 하나', screen.getByRole('grou
 const day = (text: string) => fireEvent.click(button(new RegExp(`^${text}`)))
 const rowOf = (title: string) => button(title).closest('tr')!
 afterEach(cleanup)
+
+it('AC-17209.1 업무관리의 보기 다섯 개는 작은 탭이고 고른 보기만 강조한다', async () => {
+  await open()
+  see('과제')
+  const group = screen.getByRole('group', { name: '보기' })
+  const tabs = within(group).getAllByRole('button')
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['달력', '과제', '타임라인', '방문 전 한 장', '의원 정보와 비용'])
+  const pill = ds.tabs.pill
+  expect([...group.classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const tab of tabs) {
+    const active = tab.textContent === '과제'
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+  }
+})
 
 describe('달력', () => {
   const notes = {

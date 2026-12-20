@@ -26,7 +26,7 @@ type LibraryTableProps = {
 
 export function LibraryTable({ files, rows, canEdit, freshId, busyIds, className, onToggle, onDownload, onDelete, onUpload }: LibraryTableProps) {
   return (
-    <div className={`${look.panel} ${className}`}>
+    <div data-track="" data-rise="" className={`${look.panel} ${className}`}>
       <div className={look.tableWrap}>
         <table aria-label="자료실 파일" className={look.table}>
           <thead>
@@ -134,7 +134,7 @@ function FileRow({ row, canEdit, fresh, busy, onDownload, onDelete }: FileRowPro
   const name = (
     <>
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-        <b className={old ? 'text-body font-medium wrap-anywhere text-ink-2' : 'text-body font-semibold wrap-anywhere text-ink'}>{file.name}</b>
+        <b className={old ? 'text-body font-medium wrap-anywhere text-ink-2' : `${look.fileName} text-body wrap-anywhere`}>{file.name}</b>
         {latest && <span className={look.chipLatest}>최신</span>}
       </span>
       {file.description !== '' && <span className="block text-muted">{file.description}</span>}

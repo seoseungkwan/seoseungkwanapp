@@ -358,16 +358,16 @@ export function StatsTable({ tab, rows, heads, hospitals, period, sort, open, on
             <Columns count={hospitals.length} />
             <thead>
               <tr>
-                <th scope="col" className={`${LABEL_STICK} bg-surface pt-1.5 pr-2 pb-2 pl-0 align-bottom text-st-muted`}>
+                <th scope="col" className={`${ds.table.th} sticky left-0 z-3 align-bottom`}>
                   {TEXT.head.hint}
                 </th>
-                <th scope="col" className={`${MID_STICK} border-st-line bg-canvas px-2 pt-1.5 pb-2 align-bottom font-semibold text-st-muted`}>
+                <th scope="col" className={`${ds.table.th.replace(' text-left', '')} ${MID_STICK} align-bottom`}>
                   {TEXT.head.mid}
                 </th>
                 {hospitals.map((hospital) => {
                   const head = headOf.get(hospital.id)
                   return (
-                    <th key={hospital.id} scope="col" title={head?.title ?? undefined} className={cx('px-2 pt-1.5 pb-2 text-right align-bottom font-normal', hospital.own && TINT)}>
+                    <th key={hospital.id} scope="col" title={head?.title ?? undefined} className={`${ds.table.th.replace('text-left', 'text-right')} align-bottom`}>
                       <span className="block font-semibold text-st-ink">
                         <NameLines name={hospital.name} />
                       </span>

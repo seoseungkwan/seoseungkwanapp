@@ -36,8 +36,8 @@ export const look = {
   // 표(시안 .t: 13px, 머리 40px, 몸 44px, 첫·끝 칸 바깥 여백 없음, 줄 올림 canvas)
   tableWrap: 'mt-2 min-w-0 overflow-x-auto',
   table: 'w-full border-collapse text-small',
-  th: 'h-10 whitespace-nowrap border-b border-line px-3 text-left align-middle font-medium text-muted first:pl-0 last:pr-0',
-  thCenter: 'h-10 whitespace-nowrap border-b border-line px-3 text-center align-middle font-medium text-muted',
+  th: ds.table.th,
+  thCenter: ds.table.th.replace('text-left', 'text-center'),
   row: 'hover:bg-canvas',
   td: 'h-11 border-b border-line px-3 py-2 align-middle text-ink first:pl-0 last:pr-0',
   tdCenter: 'h-11 whitespace-nowrap border-b border-line px-3 py-2 text-center align-middle',

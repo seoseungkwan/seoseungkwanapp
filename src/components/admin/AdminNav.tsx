@@ -1,3 +1,5 @@
+import { desktopTab } from '@/components/preview/desktopTab'
+import { ds } from '@/components/ui/classes'
 import Link from 'next/link'
 
 // 관리자 화면 안쪽 메뉴 (spec admin-view REQ-8012 AC-8012.4, design.md '관리자 화면', 시안 docs/mockups/admin-view ?s=admin-list adminHead).
@@ -10,16 +12,11 @@ const LINKS: readonly { href: AdminPath; label: string }[] = [
   { href: '/admin/compare', label: '의원 비교' },
 ]
 
-const base =
-  'relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body no-underline first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const idle = `${base} font-medium text-ink-2 hover:text-ink`
-const current = `${base} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
-
 export function AdminNav({ current: here }: { current: AdminPath }) {
   return (
-    <nav aria-label="관리자 안 메뉴" className="flex border-b border-line">
+    <nav aria-label="관리자 안 메뉴" className={ds.tabs.pill.row}>
       {LINKS.map((l) => (
-        <Link key={l.href} href={l.href} aria-current={l.href === here ? 'page' : undefined} className={l.href === here ? current : idle}>
+        <Link key={l.href} href={l.href} aria-current={l.href === here ? 'page' : undefined} className={`${desktopTab(l.href === here)} no-underline`}>
           {l.label}
         </Link>
       ))}

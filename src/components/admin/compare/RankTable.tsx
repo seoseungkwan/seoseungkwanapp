@@ -24,7 +24,7 @@ import { rankDesc, TEXT } from './stats/texts'
 // ── 같이 쓰는 모양(시안 .rank) ──
 export const TABLE_WRAP = 'mt-3 overflow-x-auto'
 export const TABLE = 'w-max min-w-full border-separate border-spacing-0 text-small'
-export const TH = 'border-b border-line px-3 py-1.5 text-right align-bottom font-semibold whitespace-nowrap text-muted last:pr-0'
+export const TH = `${ds.table.th.replace('text-left', 'text-right')} align-bottom`
 // 몸 칸 글자색은 따로 준다(TD_TONE·TD_NA): 같은 속성 클래스를 한 칸에 겹치지 않게
 export const TD = 'h-10 border-b border-line px-3 text-right whitespace-nowrap group-hover:bg-canvas last:pr-0'
 export const TD_TONE = 'text-ink-2'
@@ -33,7 +33,7 @@ export const TFOOT_TD = 'h-10 border-t border-line-strong px-3 text-right font-s
 // 첫 칸: 왼쪽에 붙고(z 2, 머리 칸 z 3) 오른쪽 1px 줄로 밀리는 칸과 나뉜다
 const STICKY_BASE = 'sticky left-0 border-r border-line bg-surface pr-4 pl-0 text-left'
 export const STICKY = `${STICKY_BASE} z-2`
-export const STICKY_HEAD = `${STICKY_BASE} z-3`
+export const STICKY_HEAD = `${ds.table.th} sticky left-0 z-3 border-r align-bottom`
 export const NOTE = 'mt-2 text-small text-muted'
 const GROUP_START = 'border-l border-line'
 
@@ -174,14 +174,14 @@ export function RankTable({ month, region, rows, fixed = false, noPick = false }
               <table aria-label={TITLE} className={TABLE}>
                 <thead>
                   <tr>
-                    <th rowSpan={2} className={`${STICKY_HEAD} border-b py-1.5 align-bottom font-semibold text-muted`}>
+                    <th rowSpan={2} className={STICKY_HEAD}>
                       의원
                     </th>
                     {GROUPS.map((name, group) => (
                       <th
                         key={name}
                         colSpan={COLUMNS.filter((column) => column.group === group).length}
-                        className={`${GROUP_START} border-b border-line px-3 pt-2 pb-1.5 text-left text-caption font-semibold whitespace-nowrap text-ink-2`}
+                        className={`${ds.table.th} ${GROUP_START}`}
                       >
                         {name}
                       </th>

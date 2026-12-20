@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { EMPLOYMENT_LABEL, INCENTIVE_METHOD_LABEL, LEAVE_CHIP, LEAVE_KIND_LABEL, OVERTIME_KIND_LABEL, jobLabel, leaveLabel } from './labels'
 import { StaffNav } from './StaffNav'
 import { TableScroll } from './TableScroll'
@@ -37,6 +38,20 @@ afterEach(() => {
   cleanup()
 })
 
+it('AC-17209.1 직원 안 메뉴는 기존 네 링크를 작은 탭으로 그리고 현재 화면만 강조한다', () => {
+  pathname.mockReturnValue('/staff/leave')
+  render(<StaffNav />)
+  expect(links().map((a) => [a.textContent, a.getAttribute('href')])).toEqual(ITEMS)
+  const pill = ds.tabs.pill
+  expect(classesOf(nav())).toEqual(expect.arrayContaining(pill.row.split(' ')))
+  for (const link of links()) {
+    const active = link.textContent === '휴가'
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect([...link.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(link.classList.contains(c), c).toBe(active)
+  }
+})
+
 describe('AC-7611.2: StaffNav — 작은 메뉴 명단 · 근무표 · 휴가 · 급여', () => {
   it('AC-7611.2: nav "직원 안 메뉴" 안에 링크 넷이 명단·근무표·휴가·급여 차례이고 주소는 /staff·/staff/schedule·/staff/leave·/staff/pay다', () => {
     render(<StaffNav />)
@@ -66,16 +81,20 @@ describe('AC-7611.2: StaffNav — 작은 메뉴 명단 · 근무표 · 휴가 ·
     expect(links().filter((a) => a.hasAttribute('aria-current'))).toEqual([])
   })
 
-  it('AC-7611.2: 지금 칸은 ink 600 + 아래 2px accent 밑줄, 나머지는 ink-2 500(설정 안 메뉴와 같은 모양)이고 줄 아래 1px 선이 있다', () => {
+  // ui-mockb: 직원 안 메뉴는 밑줄 대신 공용 탭의 선택 바탕과 글자색으로 지금 칸을 구별한다.
+  it('AC-7611.2: 직원 메뉴는 공용 작은 탭 줄이고 휴가 화면에서는 휴가만 강조한다', () => {
     pathname.mockReturnValue('/staff/leave')
     render(<StaffNav />)
-    expect(classesOf(nav())).toEqual(expect.arrayContaining(['flex', 'border-b', 'border-line']))
+    const pill = ds.tabs.pill
+    const item = pill.item.split(' ').filter((c) => !c.startsWith('max-md:'))
+    expect(classesOf(nav())).toEqual(expect.arrayContaining(pill.row.split(' ')))
     for (const a of links()) {
-      const on = a.getAttribute('aria-current') === 'page'
-      const look = on ? ['font-semibold', 'text-accent', 'after:bg-accent', 'after:h-0.5'] : ['font-medium', 'text-ink-2']
-      expect(classesOf(a), a.textContent ?? '').toEqual(expect.arrayContaining(look))
-      expect(classesOf(a), a.textContent ?? '').toEqual(expect.arrayContaining(['no-underline', 'whitespace-nowrap']))
-      if (!on) expect(classesOf(a), a.textContent ?? '').not.toContain('after:bg-accent')
+      const on = a.textContent === '휴가'
+      expect(a.getAttribute('aria-current')).toBe(on ? 'page' : null)
+      const base = on ? item.filter((c) => c !== 'text-ink-2') : item
+      expect(classesOf(a), a.textContent ?? '').toEqual(expect.arrayContaining([...base, 'no-underline', 'whitespace-nowrap']))
+      for (const c of pill.on.split(' ')) expect(a.classList.contains(c), c).toBe(on)
+      if (on) expect(classesOf(a)).not.toContain('text-ink-2')
     }
   })
 })

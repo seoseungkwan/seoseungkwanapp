@@ -2,6 +2,7 @@
 // 범위 인구·세대 수·60세 이상(비율)·아파트 세대 → 나이대 넷 · 4년 추세(해마다 10월) → 홍보할 아파트 차례 → 입주 예정.
 // 인구·세대는 행정동, 단지는 법정동 기준이라 칸 아래 기준을 적는다(design.md 5절). 그날 값(Snapshot)만 받는다(props·콜백만, 읽기·저장·부르기 없음).
 // 제목 아래 '이렇게 봤어요'(AC-7920.2): method.ts HOW.people을 부르는 쪽이 준 howCtx로 채움, 펼침도 props(howOpen·onHow)
+import { ds } from '@/components/ui/classes'
 import { Fact, Facts } from '@/components/location/common/Fact'
 import { WhyLine } from '@/components/location/common/WhyLine'
 import { asOfText } from '@/components/location/common/text'
@@ -136,7 +137,7 @@ function TrendBars({ got, ...pass }: Pass & { got: Got<Trend> }) {
   )
 }
 
-const TH = 'h-10 border-b border-line px-3 text-left font-medium whitespace-nowrap text-muted first:pl-0 last:pr-0'
+const TH = ds.table.th
 const TD = 'h-11 border-b border-line px-3 py-2 text-ink first:pl-0 last:pr-0'
 const NUM = 'text-right tabular-nums whitespace-nowrap'
 

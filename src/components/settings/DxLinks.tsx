@@ -18,7 +18,7 @@ import type { DxLink } from '@/types/precheck'
 
 type Load = 'loading' | 'failed' | 'blocked' | 'ready'
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-1.5 first:pl-0 last:pr-0'
 const FIELD_TEXT: Record<1 | 2 | 3, string> = { 1: '처방코드', 2: '상병코드', 3: '상병명' }
 

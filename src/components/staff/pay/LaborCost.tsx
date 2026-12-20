@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
 import { useState, type ReactNode } from 'react'
 import { useReadOnly } from '@/components/shell/viewing'
 import { TableScroll } from '@/components/staff/TableScroll'
@@ -38,18 +39,16 @@ export type LaborCostProps = {
 }
 
 // 줄맞춤은 칸마다 하나만 붙인다(둘이면 CSS 차례로 엉뚱한 쪽이 이긴다): 글 칸은 왼쪽, 숫자 칸은 오른쪽(시안)
-const th = 'whitespace-nowrap border-b border-line bg-canvas px-3 py-2 text-caption font-semibold text-muted'
+const th = ds.table.th.replace(' text-left', '')
 const td = 'whitespace-nowrap border-b border-line px-3 py-2 text-small text-ink'
 const rowHead = 'whitespace-nowrap border-b border-line px-3 py-2 text-left text-small font-normal text-ink-2'
 const foot = 'whitespace-nowrap bg-canvas px-3 py-2 text-small font-semibold text-ink'
 const swatch = 'mr-1.5 inline-block size-2.5 rounded-control align-middle'
 
-function Tile({ label, value, detail }: { label: string; value: string; detail: string }) {
+function Tile({ label, value, detail, featured }: { label: string; value: string; detail: string; featured?: boolean }) {
   return (
-    <section role="group" aria-label={label} className={`${ds.panel} flex flex-col gap-0.5 px-4 py-3`}>
-      <small className="text-caption text-muted">{label}</small>
-      <b className="text-title font-semibold text-ink tabular-nums">{value}</b>
-      <span className="text-caption text-ink-2">{detail}</span>
+    <section role="group" aria-label={label} className="min-w-0">
+      <FormattedMetricCard label={label} value={value} sub={detail} featured={featured} className="h-full" />
     </section>
   )
 }
@@ -87,7 +86,7 @@ function BurdenRow({ month, today, row, onSave }: { month: string; today: string
     if (ok) setDraft(null)
   }
   return (
-    <div className={`${ds.panel} flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3`}>
+    <div data-track="" data-rise="" className={`${ds.panel} flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3`}>
       <span className="flex flex-col">
         <span className="text-small font-semibold text-ink">{label}</span>
         <small className="text-caption text-muted">세무사가 알려준 이달 병원 몫 세금·보험료</small>
@@ -174,12 +173,12 @@ export function LaborCost(props: LaborCostProps) {
     <div className="flex min-w-0 flex-col gap-3">
       <ToolRow left={<MonthNav month={month} onMonth={props.onMonth} />} />
       <div className="grid min-w-0 grid-cols-3 gap-3">
-        <Tile label="지급 합계" value={`${won(now.pay)}원`} detail={payDetail} />
+        <Tile featured label="지급 합계" value={`${won(now.pay)}원`} detail={payDetail} />
         <Tile label="병원 부담분" value={employerNow === null ? '–' : `${won(employerNow)}원`} detail="세무사가 알려준 금액" />
         <Tile label="매출 대비 인건비" value={nowRatio === null ? '–' : ratioText(nowRatio)} detail={ratioDetail} />
       </div>
       <BurdenRow key={month} month={month} today={props.today} row={rowOf(month)} onSave={props.onSaveMonth} />
-      <section className={`${ds.panel} flex min-w-0 flex-col gap-2 px-4 py-3`}>
+      <section data-track="" data-rise="" className={`${ds.panel} flex min-w-0 flex-col gap-2 px-4 py-3`}>
         <ChartHead title={`인건비 · ${spanTitle(span[0], month)}`}>
           <span>
             <i className={`${swatch} bg-chart-4`} />
@@ -225,7 +224,7 @@ export function LaborCost(props: LaborCostProps) {
           </TableScroll>
         </details>
       </section>
-      <section className={`${ds.panel} flex min-w-0 flex-col gap-2 px-4 py-3`}>
+      <section data-track="" data-rise="" className={`${ds.panel} flex min-w-0 flex-col gap-2 px-4 py-3`}>
         <h2 className="text-subtitle font-semibold text-ink">{`사람별 · ${monthNumber(month)}월 지급 합계`}</h2>
         <TableScroll label="사람별 지급 합계 표 (옆으로 밀어 보기)">
           <table aria-label="사람별 지급 합계 표" className="w-full border-collapse text-small tabular-nums">

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { changeOf, fairChange, fmtMetric, METRICS, metricOf } from '@/lib/consulting/metrics'
 import type { Sum } from '@/lib/consulting/period'
 import type { ClinicInput, MetricId } from '@/types/consulting'
-import { Kpi, KpiRow, Panel } from '../parts/cards'
+import { Kpi, MetricRow, Panel } from '../parts/cards'
 import { sameDays } from './calc'
 import { Notes } from './common'
 
@@ -44,7 +44,7 @@ export function GlancePanel({ input, now, prev, prevWhy, same, label }: Props) {
   }
   return (
     <Panel title="한눈에" desc={label}>
-      <KpiRow cols={3}>{IDS.map(cell)}</KpiRow>
+      <MetricRow cols={3}>{IDS.map(cell)}</MetricRow>
       <Notes
         lines={[
           prevWhy,

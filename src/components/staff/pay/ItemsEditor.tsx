@@ -128,7 +128,7 @@ export function ItemsEditor({
           const asking = ask?.id === item.id
           const editing = renaming?.id === item.id
           return (
-            <li key={item.id} className={`flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 ${asking ? 'bg-warning-soft' : ''}`}>
+            <li key={item.id} className={`${ds.listLine.row} flex-wrap px-4 ${asking ? 'bg-warning-soft' : ''}`}>
               <span className="inline-flex gap-0.5">
                 <button type="button" aria-label={`${item.name} 위로`} disabled={busy || i === 0} className={ds.button.secondarySmall} onClick={() => move(item.id, -1)}>
                   ▲

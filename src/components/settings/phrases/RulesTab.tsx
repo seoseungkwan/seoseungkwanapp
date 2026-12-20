@@ -28,7 +28,7 @@ const SIDE_POLICIES = [
   { value: 'quantityChart', label: '1이면 차트 좌우 · 1.5 이상 both' },
 ]
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 first:pl-0 last:pr-0 text-ink'
 
 function SideByCode({ draft, errors, onChange }: TabProps) {

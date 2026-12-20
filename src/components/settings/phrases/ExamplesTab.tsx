@@ -49,7 +49,7 @@ export function withNewCode(draft: Phrases, input: { code: string; n: string; k:
 const area = `${ds.input} h-auto py-2`
 const box = 'flex min-w-0 flex-col gap-0.5 whitespace-pre-wrap break-words rounded-control bg-canvas px-3 py-2 text-body text-ink'
 const boxLabel = 'flex items-center gap-1.5 text-caption font-semibold text-muted'
-const th = 'h-10 border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top break-words whitespace-pre-wrap first:pl-0 last:pr-0'
 
 /** 처방 칸 밑 한 줄(AC-16501.1): 읽은 코드 · 수량, 코드가 없으면 알림 */

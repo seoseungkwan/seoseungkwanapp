@@ -326,7 +326,7 @@ export function ScanView({
                   const why = whys.get(r.code10) ?? ''
                   const ex = explains.get(r.code10)
                   return (
-                    <li key={r.code10} className="border-b border-line">
+                    <li key={r.code10} className={ds.listLine.row.replace('py-2.5', '')}>
                       <button
                         type="button"
                         data-dong={r.code10}
@@ -335,7 +335,7 @@ export function ScanView({
                         onClick={() => setChosen(r.code10)}
                       >
                         <span className="text-right font-semibold tabular-nums text-muted">{k + 1}</span>
-                        <span className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                        <span className={`${ds.listLine.name} flex flex-wrap items-center gap-1.5`}>
                           {r.name}
                           {chips(r.code10)}
                         </span>

@@ -2,7 +2,7 @@
 
 import { ownerBenchmark, type BenchCore, type SharedCase } from '@/lib/consulting/benchmark'
 import { Empty, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { CasesPanel } from './CasesPanel'
 
 // 원장님께 보일 모양(AC-13216.5). ownerBenchmark가 준 것만 그린다: 비슷한 의원 몇 곳의 평균뿐이고 의원 이름 · 자리 · 금액 어림은 받지도 않는다
@@ -20,7 +20,7 @@ export function OwnerView({ name, core, why, cases }: { name: string; core: Benc
               <Texts title="잘하고 있는 것" none="평균보다 뚜렷이 앞선 지표가 아직 없어요" list={view.good} />
               <Texts title="함께 살펴볼 것" none="평균보다 뚜렷이 뒤처진 지표가 없어요" list={view.check} />
             </div>
-            <DataTable
+            <ScreenTable
               caption="우리 의원과 비슷한 의원 평균"
               head={['지표', { name: '우리 의원', num: true }, { name: '비슷한 의원 평균', num: true }]}
               rows={view.rows.map((r) => ({ key: r.id, cells: [r.name, <b key="mine" className="font-semibold">{r.mine}</b>, r.peer] }))}

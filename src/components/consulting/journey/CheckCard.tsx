@@ -1,3 +1,4 @@
+import { ds } from '@/components/ui/classes'
 import type { Journey } from '@/lib/consulting/journey'
 import { Panel, SubTitle } from '../parts/cards'
 import { GoLink } from '../parts/GoLink'
@@ -11,7 +12,7 @@ export function CheckCard({ clinicId, checks, caveats }: { clinicId: string; che
     <Panel title="확인해 볼 것" desc="숫자로 알 수 있는 데까지만 적었어요">
       <ul className="list-none">
         {checks.map((text) => (
-          <li key={text} className="flex items-center gap-4 border-b border-st-line py-3 last:border-b-0">
+          <li key={text} className={`${ds.listLine.row}`}>
             <span className="min-w-0 flex-1 text-body text-st-ink">{text}</span>
             <GoLink href="/consulting/work" clinicId={clinicId} look="button" hand={{ draft: { clinicId, title: text.slice(0, TITLE_MAX), detail: text.length > TITLE_MAX ? text : null } }}>
               과제로 적기

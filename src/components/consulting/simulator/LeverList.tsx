@@ -50,7 +50,7 @@ export function LeverList({ levers, onSet, onClear }: { levers: LeverValues; onS
 function LeverItem({ lever, values, onToggle, onChange }: { lever: Lever; values: Record<string, number> | null; onToggle: () => void; onChange: (values: Record<string, number>) => void }) {
   const helpId = useId()
   return (
-    <li className="border-b border-st-line py-3 last:border-b-0">
+    <li className={`${ds.listLine.row.replace('items-center', 'items-stretch')} flex-col`}>
       <label className="flex cursor-pointer items-center gap-2 text-body font-medium text-st-ink">
         <input type="checkbox" checked={values !== null} onChange={onToggle} aria-describedby={helpId} className={`size-4 cursor-pointer accent-accent ${ds.focusRing}`} />
         {lever.name}

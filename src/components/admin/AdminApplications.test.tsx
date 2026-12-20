@@ -145,6 +145,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('AC-17209.1 가입 신청 상태 세 탭은 신청 수를 붙이고 선택한 상태만 강조한다', async () => {
+  const user = await renderLoaded()
+  await user.click(tabNamed('승인'))
+  expect(tabNames()).toEqual(['대기 2', '승인 1', '거절 1'])
+  const pill = ds.tabs.pill
+  hasAll(tablist(), pill.row)
+  for (const tab of within(tablist()).getAllByRole('tab')) {
+    const active = tab === tabNamed('승인')
+    const item = pill.item.split(' ')
+    expect([...tab.classList]).toEqual(expect.arrayContaining(active ? item.filter((c) => c !== 'text-ink-2') : item))
+    for (const c of pill.on.split(' ')) expect(tab.classList.contains(c), c).toBe(active)
+    hasAll(within(tab).getByText(/^\d+$/), pill.count)
+  }
+})
+
+it('AC-17209.1 가입 승인 표는 모든 머리 칸을 칠하고 대기 줄의 승인과 거절 단추를 유지한다', async () => {
+  await renderLoaded()
+  const heads = within(table()).getAllByRole('columnheader')
+  expect(heads.map((th) => th.textContent)).toEqual(COLUMNS)
+  for (const th of heads) hasAll(th, ds.table.th.replace('text-left ', ''))
+  const row = rowOf('가나 정형외과의원')
+  for (const name of ['승인', '거절']) expect(within(row).getByRole('button', { name })).toBeTruthy()
+})
+
 describe('AdminApplications: 처음 그리기', () => {
   it('AC-007.1·AC-417.1: 제목 "가입 승인"·안내는 시안 그대로, 탭 줄(대기·승인·거절)마다 줄 수(글자), 처음 탭은 대기', async () => {
     await renderLoaded()
@@ -649,21 +673,25 @@ describe('AdminApplications: 모양 (UI_GUIDE 앱 화면)', () => {
     expect(screen.getByRole('tabpanel').parentElement).toBe(root)
   })
 
-  it('AC-220.1·AC-17118.2: 화면 안 탭 — 40px·body·아래 1px line, 지금 탭 accent 600 + 아래 2px accent 밑줄, 나머지 ink-2 500, 개수는 글자(muted 500, 칩 아님)', async () => {
+  // ui-mockb: 신청 상태는 밑줄 대신 공용 작은 탭의 바탕과 글자로 구별한다.
+  it('AC-220.1·AC-17118.2: 신청 상태 탭은 대기만 강조하고 개수는 공용 숫자 글자로 표시한다', async () => {
     await renderLoaded()
-    hasAll(tablist(), 'flex border-b border-line')
+    const pill = ds.tabs.pill
+    hasAll(tablist(), pill.row)
     const current = tabNamed('대기')
-    hasAll(current, 'h-10 text-body font-semibold text-accent after:absolute after:h-0.5 after:bg-accent')
-    hasNone(current, 'text-ink font-bold after:h-0.75')
-    hasAll(current, 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent')
+    expect(current.getAttribute('aria-selected')).toBe('true')
+    hasAll(current, pill.item.replace('text-ink-2', pill.on))
+    hasNone(current, 'text-ink text-ink-2 font-bold')
     for (const idle of [tabNamed('승인'), tabNamed('거절')]) {
-      hasAll(idle, 'h-10 text-body font-medium text-ink-2 hover:text-ink')
-      hasNone(idle, 'text-accent font-semibold font-bold after:bg-accent')
+      expect(idle.getAttribute('aria-selected')).toBe('false')
+      hasAll(idle, pill.item)
+      hasNone(idle, pill.on)
+      hasNone(idle, 'font-bold')
     }
     for (const t of within(tablist()).getAllByRole('tab')) {
       const count = t.querySelector('span:last-child') as Element
       expect(count.textContent).toMatch(/^\d+$/)
-      hasAll(count, 'text-muted font-medium tabular-nums')
+      hasAll(count, `${pill.count} tabular-nums`)
       for (const chip of Object.values(ds.chip)) expect(tokens(chip).every((c) => classesOf(count).includes(c))).toBe(false)
       hasNone(count, 'border rounded-control rounded-chip h-5 h-5.5')
       // 굵기가 바뀌어도 폭이 흔들리지 않게 잡는 글자도 600(700 없음)

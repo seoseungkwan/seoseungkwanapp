@@ -65,7 +65,7 @@ export function LeaveScreen({ today }: { today: string }) {
   const gcal = useGcalOff()
   const profileStaff = clinic.profile.staff
   const off = useMemo((): OffCtx | null => (gcal === null ? null : { ...gcal, scope: scopeOf(gcal.info, profileStaff) }), [gcal, profileStaff])
-  const { notice, say } = useLeaveNotice()
+  const { notice, say, clear: clearNotice } = useLeaveNotice()
 
   const range = state === 'ready' ? loadRange(members, today, month) : null
   const tag = range === null ? null : `${range.from}~${range.to}#${attempt}`
@@ -232,7 +232,7 @@ export function LeaveScreen({ today }: { today: string }) {
           onClose={() => setDialog(null)}
         />
       ) : null}
-      <LeaveNotice notice={notice} />
+      <LeaveNotice notice={notice} onDone={clearNotice} />
     </div>
   )
 }

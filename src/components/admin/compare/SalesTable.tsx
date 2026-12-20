@@ -60,7 +60,7 @@ export function SalesTable({ month, region, rows, fixed = false, noPick = false 
             <table aria-label={TITLE} className={`${TABLE} w-full`}>
               <thead>
                 <tr>
-                  <th className={`${STICKY_HEAD} border-b py-1.5 align-bottom font-semibold text-muted`}>의원</th>
+                  <th className={STICKY_HEAD}>의원</th>
                   {SALES_COLUMNS.map((column) => (
                     <th key={column.key} className={TH}>
                       {column.label}

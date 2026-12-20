@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
 import type { Clinic, ConsultNotes } from '@/types/consulting'
@@ -51,6 +52,46 @@ const follow = (link: HTMLElement) => {
 const given = () => JSON.parse(screen.getByTestId('given').textContent!) as { picked: string; handoff: { task?: string; draft?: { clinicId: string; title: string } } | null }
 
 afterEach(cleanup)
+
+it('AC-17209.1 종합상황실 한눈에는 관리하는 의원을 강조한 MetricCard 여섯 칸 격자다', async () => {
+  draw()
+  const top = await panel('한눈에')
+  await waitFor(() => expect(top.textContent).toContain('열린 과제1건'))
+  const grid = within(top).getByText('관리하는 의원').closest('.grid')!
+  expect(grid).not.toBeNull()
+  const cards = [...grid.querySelectorAll('[data-track][data-rise]')]
+  const labels = ['관리하는 의원', '최근 4주 매출', '신환', '재진', '열린 과제', '늦은 과제']
+  expect(cards).toHaveLength(labels.length)
+  cards.forEach((card, index) => {
+    expect([...card.classList]).toEqual(expect.arrayContaining(ds.metric.card.split(' ')))
+    expect(card.hasAttribute('data-featured')).toBe(index === 0)
+    expect(card.textContent).toContain(labels[index])
+    expect(card.querySelector('[data-number]')?.textContent).toMatch(/\d/)
+  })
+  expect(cards[0].textContent).toContain('3곳')
+})
+
+it('AC-17209.1 먼저 볼 의원 목록은 줄마다 정밀분석, 미팅, 과제로 링크를 유지한다', async () => {
+  draw()
+  const urgent = await panel('먼저 볼 의원')
+  await within(urgent).findByText('다라통증의학과')
+  const rows = within(urgent).getAllByRole('listitem')
+  expect(rows).toHaveLength(2)
+  for (const row of rows) {
+    expect(within(row).getAllByRole('link').map((a) => a.textContent)).toEqual(['정밀분석', '미팅', '과제로'])
+    expect([...row.classList]).toEqual(expect.arrayContaining(ds.listLine.row.split(' ')))
+  }
+})
+
+it('AC-17209.1 의원 전체 표는 머리 열한 칸을 칠하고 매출 정렬 단추를 유지한다', async () => {
+  draw()
+  const table = within(await panel('의원 전체')).getByRole('table')
+  const heads = within(table).getAllByRole('columnheader')
+  expect(heads).toHaveLength(11)
+  expect(within(table).getByRole('button', { name: /^매출/ })).toBeTruthy()
+  const header = ds.table.th.split(' ').filter((c) => c !== 'text-left')
+  for (const th of heads) expect([...th.classList]).toEqual(expect.arrayContaining(header))
+})
 
 describe('종합상황실', () => {
   it('AC-13210.1: 맨 위에 의원 수·상태별 수·4주 매출과 증감·신환·재진·열린 과제·늦은 과제가 있다', async () => {

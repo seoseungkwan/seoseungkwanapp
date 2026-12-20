@@ -6,7 +6,7 @@ import { oneText } from '@/lib/consulting/metrics'
 import { rangeText } from '@/lib/consulting/period'
 import type { ClinicInput } from '@/types/consulting'
 import { BasisTag, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { gapPeople, gapWon, LIST, Notes, OnlyHint } from './common'
 
 // 원장님이 쉰 날의 영향(AC-13221.2): 같은 요일 앞뒤 4주의 보통 날과 견준 하루 평균 차이. 쉬는 날이 적어서 고른 기간이 아니라
@@ -59,7 +59,7 @@ export function AwayPanel({ input }: { input: ClinicInput }) {
         <p className="text-body text-st-ink-2">{away.why}. 예약 탭에 원장님 휴무를 적으면 여기에서 견줘요.</p>
       ) : (
         <>
-          <DataTable
+          <ScreenTable
             caption="원장님이 쉰 날과 보통 날의 하루 평균 차이"
             head={['원장님', num('견준 쉰 날'), num('하루 내원 차이'), num('하루 매출 차이'), num('하루 신환 차이'), num('모두 더한 매출 차이'), num('다른 원장님이 본 환자')]}
             rows={[

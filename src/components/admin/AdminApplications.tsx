@@ -110,13 +110,8 @@ const CONFIRM: Record<ConfirmKind, { title: string; body: string; confirmLabel: 
 // 숨기기 · 다시 보이기는 E-ADMIN-HIDE, 삭제는 E-ADMIN-DELETE(clinic-remove). 모두 같은 자리(탭 줄과 표 사이)
 type FailCode = 'E-ADMIN-FAILED' | 'E-ADMIN-ROLE' | 'E-VIEW-START' | 'E-REGION-SAVE' | 'E-AUTO-MONTHS' | 'E-ADMIN-HIDE' | 'E-ADMIN-DELETE'
 
-// 화면 안 탭: 40px·body(휴대폰 44px), 탭 줄 아래 1px line. 첫 탭은 왼쪽 12px을 당겨 글자를 제목 끝에 맞춘다.
-// 키보드 초점은 탭 안쪽 2px accent 고리
-const tabBase =
-  'relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11'
-const tabIdle = `${tabBase} font-medium text-ink-2 hover:text-ink`
-// 지금 탭은 accent 600 + 아래 2px accent 밑줄(글자 폭, 탭 줄 선 위에 겹침)
-const tabCurrent = `${tabBase} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const tabIdle = ds.tabs.pill.item
+const tabCurrent = tabIdle.replace('text-ink-2', ds.tabs.pill.on)
 
 // 표는 패널 틀 없이 본문 위에 바로 둔다: surface 띠 + 위아래 1px line(모서리 없음). PC 몸 줄 56px·body 글자.
 // 휴대폰(768px 미만): 표 머리를 숨기고 줄마다 네 줄 격자로 쌓는다. 띠는 본문 좌우 여백(16px)만큼 밖으로 나가 화면 끝까지 닿고,
@@ -670,7 +665,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
 
       {counts !== null && (
         <>
-          <div role="tablist" aria-label="신청 상태" onKeyDown={onTabKeyDown} className="flex border-b border-line">
+          <div role="tablist" aria-label="신청 상태" onKeyDown={onTabKeyDown} className={ds.tabs.pill.row}>
             {TABS.map((t) => {
               const on = t.key === tab
               return (
@@ -696,7 +691,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                     {t.label}
                   </span>{' '}
                   {/* 개수는 칩이 아니라 글자(muted 500) */}
-                  <span className="font-medium tabular-nums text-muted">{counts[t.key]}</span>
+                  <span className={`${ds.tabs.pill.count} tabular-nums`}>{counts[t.key]}</span>
                 </button>
               )
             })}
@@ -745,7 +740,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
           )}
 
           <div role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>
-            <div className={`${ds.table.wrap} max-md:-mx-4 max-md:overflow-visible`}>
+            <div data-track="" data-rise="" className={`${ds.table.wrap} max-md:-mx-4 max-md:overflow-visible`}>
               <table
                 aria-label={`${label} 신청`}
                 className={`${ds.table.table} border-y border-line bg-surface md:table-fixed max-md:block ${approvedTab ? APPROVED_MIN : PLAIN_MIN}`}

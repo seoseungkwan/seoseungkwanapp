@@ -117,7 +117,7 @@ export function ProgressNotes({ status, notes, today, onStatus, onAddNote, onDel
       {sorted.length > 0 && (
         <ul className="mt-3 list-none border-t border-line">
           {sorted.map((n) => (
-            <li key={n.id} className="grid grid-cols-[104px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-b border-line py-2.5">
+            <li key={n.id} className={`${ds.listLine.row.replace('flex items-center justify-between gap-3 ', '')} grid grid-cols-[104px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1`}>
               <time dateTime={n.day} className="text-small leading-5.5 text-muted tabular-nums">
                 {n.day}
               </time>

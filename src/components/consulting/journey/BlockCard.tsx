@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 import type { BlockCell, Journey } from '@/lib/consulting/journey'
 import type { Asked } from '../provider'
 import { Panel, Segment } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { Loading, Retry } from '../parts/LoadState'
 import { days, missing, monthName, Note, people, percent, WhyLine } from './parts'
 
@@ -45,7 +45,7 @@ export function BlockCard({ path, asked }: { path: Journey['blockPath']; asked: 
       }
     >
       {view === 'month' ? (
-        <DataTable
+        <ScreenTable
           caption={`달마다 ${title}`}
           head={['달', ...HEAD]}
           rows={[
@@ -54,7 +54,7 @@ export function BlockCard({ path, asked }: { path: Journey['blockPath']; asked: 
           ]}
         />
       ) : (
-        <DataTable caption={`${monthName(shown.month)} 원장님별 ${title}`} head={['원장님', ...HEAD]} rows={shown.doctors.map((d) => ({ key: d.name, cells: [d.name, ...cells(d)] }))} empty="이 달 저장본에 원장님별 숫자가 없어요" />
+        <ScreenTable caption={`${monthName(shown.month)} 원장님별 ${title}`} head={['원장님', ...HEAD]} rows={shown.doctors.map((d) => ({ key: d.name, cells: [d.name, ...cells(d)] }))} empty="이 달 저장본에 원장님별 숫자가 없어요" />
       )}
       <Note>저장된 달을 모두 보여요(위 기간과 상관없어요). 다시 받은 수는 첫날 받은 분이 다음 달 말까지 한 번이라도 더 받은 수예요. 치료가 끝나 더 받지 않은 분도 ‘다시 안 받음’에 들어 있어요.</Note>
     </Panel>

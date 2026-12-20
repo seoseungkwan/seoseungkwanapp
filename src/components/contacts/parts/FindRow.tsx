@@ -1,5 +1,6 @@
 'use client'
 
+import { ds } from '@/components/ui/classes'
 import { useRef } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { CONTACT_CATEGORIES } from '@/lib/contacts/categories'
@@ -54,13 +55,13 @@ export function FindRow({ book, query, onQuery, category, onCategory }: FindRowP
           </button>
         )}
       </div>
-      <div role="group" aria-label="분류" className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label="분류" className={ds.tabs.pill.row}>
         {CHIPS.map((chip) => {
           const on = chip.id === category
           return (
             <button key={chip.id} type="button" aria-pressed={on} onClick={() => onCategory(chip.id)} className={on ? look.choiceOn : look.choice}>
               {`${chip.label} `}
-              <span className={`font-medium tabular-nums ${on ? 'text-accent-strong' : 'text-muted'}`}>{counts[chip.id]}</span>
+              <span className={`${ds.tabs.pill.count} tabular-nums`}>{counts[chip.id]}</span>
             </button>
           )
         })}

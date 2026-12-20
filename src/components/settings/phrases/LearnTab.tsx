@@ -18,7 +18,7 @@ import { LEARN_KIND_LABELS, learnAwake, learnWhenText, REMOVED_LINE } from './sa
 // claim-memo-tune(AC-9415.2·AC-9416.5, design.md 11-6절, 시안 ?s=learntab2): 맨 위 칸 '고친 메모를 저절로 학습하기'(memoRules.autoLearn, 칸 없음 = 켬)와 도움말,
 // 꺼진 까닭 'reverted'(원래 글로 되돌려 꺼짐)
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top first:pl-0 last:pr-0 text-ink'
 const HEADS = ['이름', '할 일', '조건', '문장', '남은 확인', '만든 날', '마지막 쓴 날']
 const WAIT_HEADS = ['이름', '할 일', '문장', '처음 본 날']

@@ -9,7 +9,7 @@ import { COST_NAMES } from '@/lib/consulting/forecast'
 import { costAt, costMonth, oneText, wonShort } from '@/lib/consulting/metrics'
 import type { Baseline, CostFrom, SimResult, Typed } from '@/lib/consulting/simulate'
 import { COST_KEYS, type ClinicInput, type CostKey } from '@/types/consulting'
-import { Kpi, KpiRow, Panel, SubTitle } from '../parts/cards'
+import { Kpi, MetricRow, Panel, SubTitle } from '../parts/cards'
 import { NumberField, useSave } from '../parts/fields'
 import { Loading } from '../parts/LoadState'
 import { useConsulting, useNotesState } from '../provider'
@@ -57,13 +57,13 @@ export function NowCard({ input, today, baseline, result, typed, onType }: { inp
   }
   return (
     <Panel title="지금" desc={`${monthsText(baseline.months)} 한 달 평균이에요. 모든 가정은 이 값에서 시작해요`}>
-      <KpiRow cols={5}>
+      <MetricRow cols={5}>
         <Kpi label="한 달 매출" value={wonShort(now.revenue)} basis="actual" sub={`한 달 ${oneText(baseline.openDays)}일 진료 · 하루 ${oneText(baseline.visits / baseline.openDays)}명`} />
         <Kpi label="한 달 비용" value={now.cost === null ? null : wonShort(now.cost)} why={why} sub="아래 비용을 모두 더했어요" />
         <Kpi label="한 달 이익" value={now.profit === null ? null : wonShort(now.profit)} why={why} help="매출에서 비용을 뺀 값이에요. 세금과 대출 원금은 넣지 않았어요" />
         <Kpi label="손익분기 매출" value={now.breakevenRevenue === null ? null : wonShort(now.breakevenRevenue)} why={why} help="이익이 0이 되는 한 달 매출이에요. 이보다 많아야 남아요" />
         <Kpi label="손익분기 하루 환자" value={now.breakevenVisitsPerDay === null ? null : `${now.breakevenVisitsPerDay.toLocaleString('ko-KR')}명`} why={why} help="지금 1회 진료비로 하루에 이만큼 와야 비용을 메워요" />
-      </KpiRow>
+      </MetricRow>
       <div className="mt-5 border-t border-st-line pt-4">
         <SubTitle>한 달 비용</SubTitle>
         {book === 'loading' ? <Loading text="적어 둔 비용을 불러오는 중이에요" /> : null}

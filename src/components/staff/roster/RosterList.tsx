@@ -1,5 +1,6 @@
 'use client'
 
+import { desktopTab } from '@/components/preview/desktopTab'
 import { useId } from 'react'
 import { Swatch } from '@/components/calendar/CalendarToolbar'
 import { EMPLOYMENT_LABEL, jobLabel } from '@/components/staff/labels'
@@ -10,11 +11,10 @@ import { phoneText } from '@/lib/clinic/format'
 import { canPurge, keepUntil, tenure, upcoming } from '@/lib/staff/roster'
 import type { ClinicStaff } from '@/types/clinicProfile'
 import type { StaffMember } from '@/types/staff'
-import { Segment } from '../schedule/parts'
 import { weekdayName } from './rosterText'
 
 // 명단 첫 화면(staff AC-7612.1 · AC-7612.5, 시안 list.html ①·⑤): 앞으로 7일 알림 줄 · 재직/퇴사 고르기 · 단추 셋 · 표.
-// 넓은 표는 TableScroll 칸만 옆으로 밀린다(폰 전용 모양 없음 — 재직/퇴사 고르기도 근무표와 같은 PC 틀 Segment). 줄을 누르면(이름 단추로도) 직원 카드다
+// 넓은 표는 TableScroll 칸만 옆으로 밀린다(폰 전용 모양 없음 — 재직/퇴사 작은 탭). 줄을 누르면(이름 단추로도) 직원 카드다
 // 관리자가 다른 의원을 보는 중이면(admin-view AC-8009.3) [＋ 직원 더하기]·[엑셀 올리기]·[지우기]가 없다([엑셀 양식 받기]는 받기라 그대로)
 
 export type RosterTab = 'active' | 'left'
@@ -100,15 +100,14 @@ export function RosterList({
     <div className="flex min-w-0 flex-col gap-3">
       <Alerts members={members} today={today} />
       <div className="flex flex-wrap items-center gap-2">
-        <Segment
-          label="재직·퇴사"
-          options={[
-            ['active', `재직 ${active.length}`],
-            ['left', `퇴사 ${left.length}`],
-          ]}
-          value={tab}
-          onChange={onTab}
-        />
+        <div role="group" aria-label="재직·퇴사" className={ds.tabs.pill.row}>
+          {([['active', '재직', active.length], ['left', '퇴사', left.length]] as const).map(([key, label, count]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => onTab(key)}
+              className={desktopTab(tab === key)}>
+              {label}{' '}<span className={ds.tabs.pill.count}>{count}</span>
+            </button>
+          ))}
+        </div>
         <div className="ml-auto flex flex-wrap gap-2">
           <WriteOnly>
             <button type="button" className={ds.button.primary} onClick={onAdd}>
@@ -123,7 +122,7 @@ export function RosterList({
           </WriteOnly>
         </div>
       </div>
-      <div className={ds.panel}>
+      <div data-track="" data-rise="" className={ds.panel}>
         {tab === 'active' ? (
           <TableScroll label="재직 직원">
             <table aria-label="재직 직원" className={ds.table.table}>

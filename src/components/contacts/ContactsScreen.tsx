@@ -51,7 +51,7 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
   const [preview, setPreview] = useState<Preview | null>(null)
   const [fileProblem, setFileProblem] = useState<FileProblem | null>(null)
   const [done, setDone] = useState<Done | null>(null)
-  const { notice, say } = useShortNotice()
+  const { notice, say, clear: clearNotice } = useShortNotice()
 
   const book: ContactBook | null = load.status === 'ready' ? load.book : null
   const selected = book && selectedId !== null ? (book.companies.find((c) => c.id === selectedId) ?? null) : null
@@ -172,7 +172,7 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
         <FindRow book={shown} query={query} onQuery={setQuery} category={category} onCategory={setCategory} />
         <div className="mt-4 overflow-x-auto">
           <div data-contacts-frame className="grid min-w-180 grid-cols-[300px_minmax(0,1fr)] border-t border-line-strong lg:grid-cols-[360px_minmax(0,1fr)]">
-            <div data-contacts-list className="min-w-0 border-r border-line">
+            <div data-contacts-list data-track="" data-rise="" className="min-w-0 border-r border-line">
               <CompanyList book={shown} query={query} category={category} today={today} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
             </div>
             <div className="min-w-0 pt-5 pl-6 lg:pl-8">
@@ -224,7 +224,7 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
       {fileProblem && !preview && (
         <FileProblemDialog problem={fileProblem.problem} fileName={fileProblem.fileName} onClose={() => setFileProblem(null)} onDownloaded={downloaded} onRead={onRead} />
       )}
-      <ShortNotice notice={notice} />
+      <ShortNotice notice={notice} onDone={clearNotice} />
     </div>
   )
 }

@@ -20,7 +20,7 @@ const NEW_KIND = 'new-kind' // 까닭을 보일 자리(카드 id가 아닌 [+ �
 type Ask = { what: 'kind' | 'item' | 'staff'; kindId: string; id: string }
 type Adding = { kindId: string; name: string; price: string; all: string }
 
-const th = 'whitespace-nowrap border-b border-line bg-canvas px-3 py-2 text-left text-caption font-semibold text-muted'
+const th = ds.table.th
 const td = 'whitespace-nowrap border-b border-line px-3 py-2 text-left text-small text-ink'
 const numberInput = `${smallInput} text-right tabular-nums`
 

@@ -1,3 +1,4 @@
+import { ds } from '@/components/ui/classes'
 import { Icon } from '@/components/common/Icon'
 import { usageText } from '@/lib/ai/reportScreen'
 import type { AiUsageView } from '@/types/aiReport'
@@ -10,6 +11,7 @@ const SECTION_TITLE = 'text-small font-semibold text-ink'
 
 export function UsageAside({ usage }: { usage: AiUsageView | null }) {
   const text = usage === null ? UNKNOWN : usageText(usage)
+  const line = usage === null ? 'flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0' : ds.listLine.row
   const rows = [
     { label: '분석 횟수', value: text.calls },
     { label: '토큰', value: text.tokens },
@@ -21,9 +23,9 @@ export function UsageAside({ usage }: { usage: AiUsageView | null }) {
         <h2 className={SECTION_TITLE}>이번 달 AI 사용량</h2>
         <dl className="mt-2">
           {rows.map((row) => (
-            <div key={row.label} className="flex justify-between gap-3 py-1 text-small">
-              <dt className="text-muted">{row.label}</dt>
-              <dd className="font-medium">{row.value}</dd>
+            <div key={row.label} className={`${line} text-small`}>
+              <dt className={ds.listLine.name}>{row.label}</dt>
+              <dd className={ds.listLine.value}>{row.value}</dd>
             </div>
           ))}
         </dl>

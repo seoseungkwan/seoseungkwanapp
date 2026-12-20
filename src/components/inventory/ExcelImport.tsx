@@ -550,7 +550,7 @@ function CategorySection({
 
 function PreviewTable({ rows, notes, filter }: { rows: readonly PreviewRow[]; notes: readonly (Note | null)[]; filter: Filter }) {
   const shownRows = rows.map((row, i) => ({ row, note: notes[i] })).filter(({ row }) => filter === 'all' || row.status === filter)
-  const numberHead = `${ds.table.th} text-right`
+  const numberHead = ds.table.th.replace('text-left', 'text-right')
   return (
     <div className={`mt-3 ${ds.table.wrap}`}>
       <table className={ds.table.table}>

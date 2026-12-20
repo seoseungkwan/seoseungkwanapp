@@ -8,7 +8,7 @@ import { parseScenario, savedResult, scenarioOf, type Baseline, type ScenarioSta
 import { dayText, koreaDay } from '@/lib/consulting/timeline'
 import type { SavedScenario } from '@/types/consulting'
 import { Empty, Panel } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { Dialog } from '../parts/Dialog'
 import { TextField, textProblem, useSave } from '../parts/fields'
 import { useConsulting } from '../provider'
@@ -70,7 +70,7 @@ export function SavedCard({ clinicId, state, baseline, onOpen }: { clinicId: str
           {list.map((one) => {
             const on = picked.includes(one.id)
             return (
-              <li key={one.id} className="flex items-center gap-3 border-b border-st-line py-2 last:border-b-0">
+              <li key={one.id} className={`${ds.listLine.row}`}>
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={on} disabled={!on && picked.length >= MOST} onChange={() => setPicked((now) => (on ? now.filter((id) => id !== one.id) : [...now, one.id]))} className={`size-4 shrink-0 cursor-pointer accent-accent ${ds.focusRing}`} />
                   <span className="min-w-0">
@@ -98,7 +98,7 @@ export function SavedCard({ clinicId, state, baseline, onOpen }: { clinicId: str
       ) : null}
       {shown.length > 0 ? (
         <div className="mt-4">
-          <DataTable
+          <ScreenTable
             caption="저장한 시나리오 견주기(기본 경우)"
             head={[{ name: '항목', hidden: true }, ...shown.map(({ one }) => ({ name: one.name, num: true }))]}
             rows={[

@@ -63,7 +63,7 @@ function Opened({ input, heading }: { input: ClinicInput; heading: ReactNode }) 
       <div className="grid gap-4 rounded-st bg-surface px-6 py-5 shadow-st-card">
         {heading}
         <div>
-          <Segment label="카드 묶음" options={BUNDLES} value={bundle.id} onPick={setBundleId} />
+          <Segment tabs label="카드 묶음" options={BUNDLES} value={bundle.id} onPick={setBundleId} />
         </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <SelectField

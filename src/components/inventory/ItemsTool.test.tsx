@@ -116,6 +116,14 @@ const headerButtons = () =>
     .getAllByRole('button')
     .map((b) => b.textContent)
 
+it('AC-17209.1 재고 물품 표의 여덟 머리 칸을 칠하고 목록 단추 여섯을 유지한다', async () => {
+  await open()
+  expect(headerButtons()).toEqual(['양식 받기', '엑셀 올리기', '분류 고치기', '순서 바꾸기', '비트 코드에서 고르기', '물품 더하기'])
+  const heads = within(screen.getByRole('table')).getAllByRole('columnheader')
+  expect(heads.map((th) => th.textContent)).toEqual(['물품 이름', '지금 수량', '최소 수량', '가장 빠른 유통기한', '거래처', '단가', '상태', '고치기'])
+  for (const th of heads) hasClasses(th, ds.table.th.replace('text-left ', ''))
+})
+
 describe('AC-7506.1 목록: 챙길 것 자리 · 머리 줄 단추 · 분류별 표 · 숨긴 물품 줄 (시안 ?s=list)', () => {
   it('AC-7506.1: 받은 alerts 부품이 목록 머리보다 위에 있고, 머리 글은 숨기지 않은 물품 수·마지막 세기 날짜다', async () => {
     await open()

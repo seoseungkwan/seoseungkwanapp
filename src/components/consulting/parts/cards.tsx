@@ -1,6 +1,8 @@
 'use client'
 
-import { useId, useState, type ReactNode } from 'react'
+import { desktopTab } from '@/components/preview/desktopTab'
+import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
+import { Children, createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { longDate } from '@/components/stats/sections/parts'
 import { ds } from '@/components/ui/classes'
 import { fairChange, fmtMetric, METRICS, metricOf, oneText, unfair, wonShort, type Change } from '@/lib/consulting/metrics'
@@ -92,10 +94,35 @@ export type KpiProps = {
   /** 값 아래 작은 글(견준 값 · 며칠 기준) */
   sub?: ReactNode
 }
-/** 숫자 한 칸. 카드가 아니라 카드 안의 칸이다(KpiRow가 나란히 놓는다) */
+const MetricIndex = createContext<number | null>(null)
+
+/** 화면의 숫자 카드와 인쇄용 숫자 칸은 값과 설명만 공유한다. */
 export function Kpi({ label, value, why, basis, help, change, sub }: KpiProps) {
   const [open, setOpen] = useState(false)
   const helpId = useId()
+  const index = useContext(MetricIndex)
+  if (index !== null) {
+    return (
+      <FormattedMetricCard
+        featured={index === 0}
+        label={
+          <>
+            <span>{label}</span>
+            {help ? <HelpButton name={label} open={open} onToggle={() => setOpen((now) => !now)} controls={helpId} /> : null}
+            {basis && value !== null ? <BasisTag basis={basis} /> : null}
+          </>
+        }
+        value={value ?? '–'}
+        sub={
+          <>
+            {value === null && why ? <span data-testid="why">{why}</span> : sub}
+            {value !== null && change ? <ChangeText change={change} className="ml-1" /> : null}
+            {help ? <span id={helpId} hidden={!open}>{help}</span> : null}
+          </>
+        }
+      />
+    )
+  }
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -124,7 +151,15 @@ export function Kpi({ label, value, why, basis, help, change, sub }: KpiProps) {
 }
 
 const COLS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5', 6: 'grid-cols-6' } as const
-/** 숫자 칸을 나란히 */
+export function MetricRow({ cols = 4, children }: { cols?: keyof typeof COLS; children: ReactNode }) {
+  return (
+    <div className={`grid ${COLS[cols]} gap-3`}>
+      {Children.map(children, (child, index) => <MetricIndex.Provider value={index}>{child}</MetricIndex.Provider>)}
+    </div>
+  )
+}
+
+/** 인쇄용 숫자 칸을 나란히 */
 export const KpiRow = ({ cols = 4, children }: { cols?: keyof typeof COLS; children: ReactNode }) => <div className={`grid ${COLS[cols]} gap-x-6 gap-y-5`}>{children}</div>
 
 /** 지표 하나를 세어 그린다. prev를 주면 견준 값과 바뀐 정도 */
@@ -166,7 +201,7 @@ export function SignalItem({ signal, clinic, actions, open: startOpen = false }:
   const [open, setOpen] = useState(startOpen)
   const id = useId()
   return (
-    <article className="min-w-0 py-3">
+    <article className={`${ds.listLine.row.replace('items-center', 'items-stretch')} min-w-0 flex-col`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <LevelBadge level={signal.level} />
         <h3 className="text-body font-semibold text-st-ink">
@@ -215,11 +250,19 @@ export function Empty({ title, text, action }: { title: string; text?: ReactNode
 }
 
 /** 하나 고르는 단추 묶음 */
-export function Segment<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { id: T; name: string }[]; value: T | null; onPick: (id: T) => void }) {
+export function Segment<T extends string>({ label, options, value, onPick, tabs = false }: { tabs?: boolean; label: string; options: readonly { id: T; name: string }[]; value: T | null; onPick: (id: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface">
+    <div role="group" aria-label={label} className={tabs ? ds.tabs.pill.row : 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'}>
       {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onPick(o.id)} className={`${ds.segment.button} whitespace-nowrap ${o.id === value ? ds.segment.on : ds.segment.off}`}>
+        <button
+          key={o.id}
+          type="button"
+          aria-pressed={o.id === value}
+          onClick={() => onPick(o.id)}
+          className={tabs
+            ? desktopTab(o.id === value)
+            : `${ds.segment.button} whitespace-nowrap ${o.id === value ? ds.segment.on : ds.segment.off}`}
+        >
           {o.name}
         </button>
       ))}

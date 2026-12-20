@@ -34,7 +34,7 @@ export function CasesPanel({ cases, owner = false }: { cases: readonly SharedCas
       ) : (
         <ul className="list-none">
           {cases.map((c, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+            <li key={i} className={`${ds.listLine.row} flex-wrap`}>
               <span className={VERDICT[c.verdict].look}>{VERDICT[c.verdict].name}</span>
               <span className="text-body font-medium text-st-ink">{c.title}</span>
               <span className="text-small text-st-muted">{[c.who, CATEGORY_NAMES[c.category], c.metricName].filter(Boolean).join(' · ')}</span>

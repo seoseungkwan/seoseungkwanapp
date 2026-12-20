@@ -54,11 +54,11 @@ export function StaffingView({ staffing }: { staffing: Staffing }) {
           <caption className="sr-only">요일과 시간대마다 직원 한 사람마다 환자 수</caption>
           <thead>
             <tr>
-              <th scope="col" className={`${HEAD} text-st-muted`}>
+              <th scope="col" className={ds.table.th.replace('text-left', 'text-center')}>
                 요일
               </th>
               {hours.map((hour) => (
-                <th key={hour} scope="col" className={`${HEAD} text-st-muted`}>
+                <th key={hour} scope="col" className={ds.table.th.replace('text-left', 'text-center')}>
                   {hourName(hour)}
                 </th>
               ))}

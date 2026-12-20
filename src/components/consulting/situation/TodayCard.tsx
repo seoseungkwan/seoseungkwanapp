@@ -38,7 +38,7 @@ export function TodayCard({ data, noted, why }: { data: SituationInput; noted: b
           {list.length === 0 ? <Empty title="오늘 할 일이 없어요" text="업무관리에서 방문 예정이나 과제 기한을 적으면 여기에 나와요." /> : null}
           <ul className="list-none">
             {list.slice(0, MOST).map((item) => (
-              <li key={item.id} className="border-b border-st-line py-3 first:pt-0 last:border-b-0 last:pb-0">
+              <li key={item.id} className={`${ds.listLine.row.replace('items-center', 'items-stretch')} flex-col`}>
                 <p className="flex items-center gap-2 text-small text-st-muted">
                   <span className={CHIP[item.kind].look}>{CHIP[item.kind].name}</span>
                   {nameOf(item.clinicId)}

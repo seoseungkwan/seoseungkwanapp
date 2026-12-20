@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { loadInventory, setOrdered } from '@/lib/storage/inventory'
 import type { InvCategory, InvInventory, InvItem } from '@/types/inventory'
@@ -74,6 +75,14 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+it('AC-17209.1 챙길 것은 물품마다 목록 줄을 쓰고 남은 수량과 주문함 단추를 보인다', async () => {
+  await shown()
+  const first = rowOf('히알루론산 주사 2mL')
+  expect(first.textContent).toContain('남은 4개 · 최소 10')
+  expect(within(first).getByRole('button', { name: '히알루론산 주사 2mL 주문함' })).toBeTruthy()
+  for (const row of rows()) expect([...row.classList]).toEqual(expect.arrayContaining(ds.listLine.row.split(' ')))
 })
 
 describe('AC-7511.1: 챙길 것 — 머리·칩·줄 글자', () => {

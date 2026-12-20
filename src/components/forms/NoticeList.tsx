@@ -8,9 +8,7 @@ import { listDate } from './formsState'
 // 저장·지우는 동안(busy)은 다른 안내문으로 옮기지 못한다(늦게 온 저장 답이 다른 안내문에 붙지 않게).
 // 보는 중(admin-view AC-8011.1)에는 [+ 새로 만들기]를 그리지 않는다(WriteOnly) — 목록·열어 보기·[다시 읽기]는 그대로다
 
-const ITEM = `flex w-full cursor-pointer flex-col items-start rounded-control border px-3 py-2 text-left transition ${ds.focusRing} disabled:cursor-not-allowed disabled:opacity-40`
-const ITEM_ON = 'border-accent bg-accent-soft'
-const ITEM_OFF = 'border-transparent not-disabled:hover:bg-canvas'
+const ITEM = `flex w-full min-w-0 cursor-pointer flex-col items-start rounded-control px-3 text-left ${ds.focusRing} disabled:cursor-not-allowed disabled:opacity-40`
 
 // 목록 한 줄: 제목(휴진 안내는 noticeTitle, 환자 안내문은 guideTitle)과 고친 시각
 export type ListItem = { id: string; title: string; updatedAt: string }
@@ -29,7 +27,7 @@ type Props = {
 
 export function NoticeList({ label, emptyText, list, openId, busy, onNew, onOpen, onRetry }: Props) {
   return (
-    <section aria-label={label} className={`${ds.panel} p-4`}>
+    <section data-track="" data-rise="" aria-label={label} className={`${ds.panel} p-4`}>
       <h2 className="text-body font-semibold text-ink">{label}</h2>
       <WriteOnly>
         <button type="button" className={`${ds.button.secondarySmall} mt-3 w-full`} disabled={busy} onClick={onNew}>
@@ -51,16 +49,16 @@ export function NoticeList({ label, emptyText, list, openId, busy, onNew, onOpen
           {list.items.map((item) => {
             const on = item.id === openId
             return (
-              <li key={item.id}>
+              <li key={item.id} className={ds.listLine.row}>
                 <button
                   type="button"
-                  className={`${ITEM} ${on ? ITEM_ON : ITEM_OFF}`}
+                  className={`${ITEM} ${on ? 'bg-accent-soft' : ''}`}
                   aria-current={on ? 'true' : undefined}
                   disabled={busy}
                   onClick={() => onOpen(item.id)}
                 >
-                  <span className="text-small font-semibold text-ink">{item.title}</span>{' '}
-                  <span className="text-caption text-muted">{`${listDate(item.updatedAt)} 고침`}</span>
+                  <span className={`${ds.listLine.name} text-small`}>{item.title}</span>{' '}
+                  <span className={`${ds.listLine.value} text-caption`}>{`${listDate(item.updatedAt)} 고침`}</span>
                 </button>
               </li>
             )

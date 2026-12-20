@@ -116,7 +116,7 @@ function ReportView({
       <ol className="mt-6 border-t border-line-strong">
         {report.cards.map((card, index) => (
           // 저장된 순서 그대로 다시 그리기만 한다(같은 문장이 둘일 수 있어 순번을 쓴다)
-          <li key={index} className="flex gap-4 border-b border-line py-4 max-md:flex-col max-md:gap-2">
+          <li key={index} className={`${ds.listLine.row} max-md:flex-col max-md:items-start max-md:gap-2`}>
             <div className="w-22 shrink-0 pt-0.5 max-md:w-auto max-md:pt-0">
               <span className={TAG_CHIP[card.tag].className}>
                 {TAG_CHIP[card.tag].icon}
@@ -124,8 +124,8 @@ function ReportView({
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-lead text-ink">{card.text}</p>
-              <p className="mt-1 text-small text-ink-2">{card.basis}</p>
+              <p className={`${ds.listLine.name} text-lead`}>{card.text}</p>
+              <p className={`${ds.listLine.value} mt-1 text-small`}>{card.basis}</p>
             </div>
           </li>
         ))}

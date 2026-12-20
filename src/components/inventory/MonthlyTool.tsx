@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
@@ -47,7 +48,7 @@ async function read(month: string, readOnly: boolean): Promise<Loaded | 'failed'
 
 // ── 표 칸 모양 ──────────────────────────────────────────
 
-const TH_NUM = `${ds.table.th} text-right`
+const TH_NUM = ds.table.th.replace('text-left', 'text-right')
 const TD_NAME = `${ds.table.td} font-medium`
 const TD_SUB_NUM = `${ds.table.tdSub} text-right tabular-nums`
 const ITEM_ROW = 'hover:bg-canvas'
@@ -128,15 +129,10 @@ function countLine(month: string, report: Report, data: Loaded): string {
   return `${head} (${monthDay(from)} ~ ${monthDay(to)}에 쓴 양)`
 }
 
-function Tile({ name, value, unit, children }: { name: string; value: number; unit: string; children: ReactNode }) {
+function Tile({ name, value, unit, children, featured }: { name: string; value: number; unit: string; children: ReactNode; featured?: boolean }) {
   return (
-    <li className="min-w-0 border-line px-5 py-4 first:pl-0 not-first:border-l">
-      <p className="text-small text-muted">{name}</p>
-      <p className="mt-1 text-metric font-semibold text-ink tabular-nums">
-        {formatCount(value)}
-        <small className="ml-0.5 text-subtitle font-medium tracking-normal text-ink-2">{unit}</small>
-      </p>
-      <p className="mt-1 text-small text-ink-2">{children}</p>
+    <li className="min-w-0">
+      <FormattedMetricCard featured={featured} label={name} value={value} unit={unit} sub={children} className="h-full" />
     </li>
   )
 }
@@ -146,8 +142,8 @@ function Tiles({ month, report, prevReport }: { month: string; report: Report; p
   const pm = monthNo(addMonths(month, -1))
   const missing = report.rows.filter((row) => row.missing).length
   return (
-    <ul aria-label={`${m}월 숫자`} className="mt-4 grid max-w-210 list-none grid-cols-3 border-y border-line">
-      <Tile name={`${m}월 구입비`} value={report.numbers.cost} unit="원">
+    <ul aria-label={`${m}월 숫자`} className="mt-4 grid max-w-210 list-none grid-cols-3 gap-3">
+      <Tile featured name={`${m}월 구입비`} value={report.numbers.cost} unit="원">
         {`${pm}월 ${formatWon(report.total.prevCost)} · `}
         <Change text={report.total.change} />
       </Tile>

@@ -7,7 +7,7 @@ import { changeOf, fmtMetric } from '@/lib/consulting/metrics'
 import type { ClinicInput, TimeUnit } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { ChangeText, Empty, Panel, Segment, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 import { Loading, Retry } from '../parts/LoadState'
 import type { LongState } from '../provider'
 import { flowOf } from './calc'
@@ -72,7 +72,7 @@ export function FlowPanel({ input, range, same, long, onRetry }: Props) {
           {chart(`${lead}내원(명)`, 'visits')}
         </div>
       ) : (
-        <DataTable
+        <ScreenTable
           caption={`${lead}매출과 내원 흐름`}
           head={['기간', ...[`${lead}매출`, '작년 매출', '매출 증감', `${lead}내원`, '작년 내원', '내원 증감', '문 연 날'].map((name) => ({ name, num: true }))]}
           rows={[...points].reverse().map((p) => ({

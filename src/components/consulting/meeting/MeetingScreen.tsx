@@ -42,7 +42,7 @@ function Meeting({ input }: { input: ClinicInput }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <Segment label="무엇을 할까요" options={VIEWS} value={view} onPick={setView} />
+        <Segment tabs label="무엇을 할까요" options={VIEWS} value={view} onPick={setView} />
         <span className="ml-auto flex items-center gap-2">
           {view === 'ready' ? (
             <button type="button" onClick={print} className={ds.button.secondary}>

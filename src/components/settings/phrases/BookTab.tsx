@@ -48,8 +48,8 @@ function byCode(a: MemoBookGroup, b: MemoBookGroup): number {
 /** 찾기: 코드 · 이름 · 메모 글에 그 글(대소문자 무시)이 든 묶음 */
 const matches = (group: MemoBookGroup, words: string) => [...group.codes.flatMap((code) => [code.c, code.n]), ...group.memos.map((memo) => memo.t)].some((text) => text.toLowerCase().includes(words))
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-4 text-left font-medium text-muted'
-const thNum = 'h-10 w-22 whitespace-nowrap border-b border-line px-4 text-right font-medium text-muted'
+const th = ds.table.th
+const thNum = `${th.replace('text-left', 'text-right')} w-22`
 const td = 'border-b border-line px-4 py-2 align-top'
 const tdNum = 'w-22 border-b border-line px-4 py-2 text-right align-top tabular-nums text-ink'
 

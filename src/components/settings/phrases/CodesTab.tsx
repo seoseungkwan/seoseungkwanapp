@@ -23,7 +23,7 @@ import { TemplateField } from './TemplateField'
 
 export type CatalogState = 'idle' | 'reading' | 'ready' | 'failed'
 
-const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
+const th = ds.table.th
 const td = 'border-b border-line px-2 py-2 align-top first:pl-0 last:pr-0 text-ink'
 
 /** 마지막 처방일: 올해면 월-일, 아니면 연-월-일 */

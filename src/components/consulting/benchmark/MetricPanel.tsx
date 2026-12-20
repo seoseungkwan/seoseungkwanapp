@@ -5,7 +5,7 @@ import { ds } from '@/components/ui/classes'
 import { shownOf, type Benchmark, type BenchNamed, type BenchRow, type Stat } from '@/lib/consulting/benchmark'
 import { METRICS } from '@/lib/consulting/metrics'
 import { Empty, Panel, SubTitle } from '../parts/cards'
-import { DataTable } from '../parts/DataTable'
+import { ScreenTable } from '../parts/DataTable'
 
 // 지표마다 이 의원 · 전체 평균 · 비슷한 의원 평균 · 상위 25% · 자리(AC-13216.2)와, 견줄 수 없는 지표의 까닭(AC-13216.3). 이름을 누르면 의원마다 값
 
@@ -44,7 +44,7 @@ export function MetricPanel({ name, bench: { core, named } }: { name: string; be
         {rows.length === 0 ? (
           <Empty title="견줄 수 있는 지표가 아직 없어요" text="같은 기준으로 잰 다른 의원이 세 곳은 있어야 평균과 자리를 낼 수 있어요. 까닭은 아래에 있어요." />
         ) : (
-          <DataTable
+          <ScreenTable
             caption="지표마다 이 의원과 다른 의원 견주기"
             head={['지표', { name: '이 의원', num: true }, { name: '전체 평균', num: true }, { name: '비슷한 의원 평균', num: true }, { name: '상위 25%', num: true }, { name: '자리', num: true }, '어디쯤(오른쪽이 앞)']}
             rows={rows.map((r) => ({
@@ -81,7 +81,7 @@ export function MetricPanel({ name, bench: { core, named } }: { name: string; be
       </Panel>
       {core.cantCompare.length > 0 ? (
         <Panel title="견줄 수 없는 지표" desc="기준이 다르거나 자료가 모자란 지표는 억지로 견주지 않아요">
-          <DataTable
+          <ScreenTable
             caption="견줄 수 없는 지표와 까닭"
             wrapText
             head={['지표', { name: '이 의원', num: true }, '견주기', '까닭']}
@@ -111,7 +111,7 @@ function Detail({ name, row, named }: { name: string; row: BenchRow; named: Benc
       <p className="text-body text-st-ink-2">{row.text}</p>
       {row.metric === null ? null : <p className="text-small text-st-muted">{METRICS[row.metric].plain}.</p>}
       {row.peerWhy === null ? null : <p className="text-small text-st-muted">{row.peerWhy}.</p>}
-      <DataTable
+      <ScreenTable
         caption={`${row.name} 의원마다 값`}
         head={[{ name: '차례', num: true }, '의원', { name: '값', num: true }, '비슷한 의원']}
         rows={list.map((v, i) => ({ key: v.id, picked: v.id === 'me', cells: [i + 1, v.name, shownOf(row.metric, v.value), v.peer ? '비슷한 의원' : ''] }))}

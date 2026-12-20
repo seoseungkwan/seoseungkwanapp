@@ -19,7 +19,7 @@ export function EndNotice({ notice, month }: { notice: Notice; month: string }) 
       </p>
       <ul className="rounded-control border border-line bg-surface">
         {notice.people.map((p) => (
-          <li key={p.id} className="flex items-baseline justify-between gap-2 border-b border-line px-3 py-2 last:border-b-0">
+          <li key={p.id} className={`${ds.listLine.row} px-3`}>
             <span>
               <span className="text-body text-ink">{p.name}</span>{' '}
               <span className={ds.help}>{`${mmdd(p.end)}에 ${p.ended ? '끝났어요' : '끝나요'}`}</span>

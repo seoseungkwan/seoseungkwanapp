@@ -373,8 +373,10 @@ describe('AC-7707.5 클래스(시안 settings.html)', () => {
   const DESC_CLASS = 'text-small text-ink-2'
   // list-none: 앱 초기화(.app-ui)는 목록 점을 지우지 않는다 → 줄마다 기본 점이 틀 밖에 찍혔다(TASK-7 화면 확인, 시안은 list-style:none)
   const LIST = 'flex max-w-90 list-none flex-col rounded-control border border-line'
-  const ITEM = 'border-b border-line last:border-b-0'
-  const LABEL = 'flex cursor-pointer items-center gap-2 px-3 py-2 text-body text-ink hover:bg-canvas'
+  // ui-mockb: 공용 목록의 세로 여백은 줄 전체가 눌리도록 체크 상자 라벨에 둔다.
+  const row = ds.listLine.row.split(' ')
+  const ITEM = row.filter((c) => !c.startsWith('py-')).join(' ')
+  const LABEL = ['flex w-full cursor-pointer items-center gap-2 px-3 text-body text-ink', ...row.filter((c) => c.startsWith('py-'))].join(' ')
 
   it('AC-7707.5: 칸 틀·머리(제목 ds.panelTitle + 설명 small ink-2)는 병원 정보 칸과 같은 클래스 글자다', async () => {
     await renderReady()
@@ -394,11 +396,8 @@ describe('AC-7707.5 클래스(시안 settings.html)', () => {
     expect(within(section()).getByText(DESC).parentElement).toBe(head)
   })
 
-  it("AC-7707.5: 목록은 병원 정보 '진료시간' 목록 틀(1px line·4px·줄 사이 1px·줄 안쪽 8px 12px)에 폭 360px, 체크 상자는 ds.checkboxWrap·checkbox·checkboxMark다", async () => {
+  it('AC-7707.5: 목록은 폭 360px에 공용 목록 줄을 쓰고 체크 상자는 ds.checkboxWrap·checkbox·checkboxMark다', async () => {
     await renderReady(SAVED)
-    const source = clinicSource()
-    expect(source).toContain('className="flex flex-col rounded-control border border-line"')
-    expect(source).toMatch(/border-b border-line px-3 py-2 last:border-b-0/)
     const list = within(section()).getByRole('list')
     expect(list.tagName).toBe('UL')
     sameClasses(list, LIST)

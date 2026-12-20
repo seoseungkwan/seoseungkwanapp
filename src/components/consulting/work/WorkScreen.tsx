@@ -95,7 +95,7 @@ function Work({ today, picked }: { today: string; picked: Clinic }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 print:hidden">
-        <Segment label="보기" options={VIEWS} value={view} onPick={go} />
+        <Segment tabs label="보기" options={VIEWS} value={view} onPick={go} />
         <div className="ml-auto flex gap-2">
           <button type="button" onClick={() => addTask()} className={ds.button.secondary}>
             과제 적기

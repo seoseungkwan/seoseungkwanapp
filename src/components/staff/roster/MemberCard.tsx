@@ -306,7 +306,7 @@ export function MemberCard({
         {Array.isArray(docs) && docs.length > 0 && (
           <ul className="flex flex-col">
             {docs.map((file) => (
-              <li key={file.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0">
+              <li key={file.id} className={`${ds.listLine.row} flex-wrap`}>
                 <span aria-hidden="true">{file.mime === 'application/pdf' ? '📄' : '🖼️'}</span>
                 <span className="break-all text-body font-semibold text-ink">{file.name}</span>
                 <span className="text-caption text-muted">{`${todayInKorea(new Date(file.createdAt))} 올림 · ${sizeText(file.size)}`}</span>
