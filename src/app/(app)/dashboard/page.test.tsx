@@ -7,17 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DashboardHome } from '@/components/dashboard/briefing/DashboardHome'
 import { DASHBOARD_FEATURES, type FeatureStatus } from '@/components/dashboard/briefing/features'
 import { DashboardSkeleton } from '@/components/dashboard/live/DashboardSkeleton'
+import { DataBoard } from '@/components/dashboard/live/DataBoard'
 import { DateControl } from '@/components/dashboard/live/DateControl'
 import { StatusHeader } from '@/components/dashboard/live/ReadStatus'
 import { LOOKBACK_DAYS } from '@/components/dashboard/live/readBitDays'
-import { AiBrief } from '@/components/dashboard/ai/AiBrief'
-import { NoticesCard } from '@/components/dashboard/notices/NoticesCard'
 import { RuleAlert } from '@/components/dashboard/notices/RuleAlert'
-import { DailySection } from '@/components/dashboard/summary/DailySection'
 import { DashboardAnalysis } from '@/components/dashboard/summary/DashboardAnalysis'
-import { FlowSection } from '@/components/dashboard/summary/FlowSection'
-import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import type { SummarySource } from '@/components/dashboard/summary/source'
+import { WarrantyNotice } from '@/components/dashboard/warranty/WarrantyNotice'
 import { addDays } from '@/lib/analytics/dates'
 import type { Me } from '@/lib/auth/hospital.server'
 import { listWarrantySoon } from '@/lib/storage/contacts'
@@ -199,7 +196,7 @@ describe('/dashboard 화면', () => {
 })
 
 // ── 대시보드 조립 (tab-frame REQ-307 AC-307.5·AC-307.6, design.md '대시보드 페이지 조립') ──
-// 페이지가 자료 읽는 자리 하나로 연결 전·뒤를 정하고, 브리핑(DashboardHome)에 분석(DashboardAnalysis)·보고 문장(ReportBlock)을 끼운다.
+// 페이지가 자료 읽는 자리 하나로 연결 전·뒤를 정하고, 브리핑(DashboardHome)에 분석을 끼운다 — 연결 전은 DashboardAnalysis, 숫자가 있으면 DataBoard(ui-mockb AC-17204.1).
 // 이 파일은 node 환경이라 그린 마크업 글자로 본다(짜임·모양은 각 부품 시험이 본다)
 
 const TODAY = '2026-10-31' // 토요일 · 그 달 마지막 날
@@ -234,6 +231,21 @@ const hrefOf = (html: string, text: string) => {
   const found = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].filter((m) => plain(m[2]!) === text)
   expect(found, `<a> ${text}`).toHaveLength(1)
   return /\bhref="([^"]*)"/.exec(found[0]![1]!)?.[1]
+}
+// 이름이 꼭 같은 숫자 카드(MetricCard, data-track) 한 장의 숫자 · 단위 · 읽기 프로그램이 읽는 글(ui-mockb AC-17204.2).
+// 세는 숫자는 보이는 쪽이 aria-hidden이고 sr-only 마지막 값이 읽힌다(ui-glow AC-17112.1) — 마크업 글자에는 숫자가 두 벌이라 aria-hidden 쪽을 빼고 본다
+const metricCard = (html: string, label: string) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const cards = [...doc.querySelectorAll('[data-track]')].filter((card) => card.querySelector('p')?.textContent === label)
+  expect(cards, `숫자 카드 ${label}`).toHaveLength(1)
+  const spoken = cards[0]!.cloneNode(true) as Element
+  for (const hidden of spoken.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
+  const parts = [...(spoken.querySelector('[data-number]')?.childNodes ?? [])]
+  return {
+    number: parts.filter((part) => part.nodeName !== 'SMALL').map((part) => part.textContent).join(''),
+    unit: parts.filter((part) => part.nodeName === 'SMALL').map((part) => part.textContent).join(''),
+    spoken: [...spoken.children].map((part) => part.textContent?.trim()).join(' '),
+  }
 }
 const expectAscending = (places: Array<[string, number]>) => {
   for (let i = 1; i < places.length; i += 1) {
@@ -396,13 +408,13 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
     vi.unstubAllGlobals()
   })
 
-  it('AC-307.6·AC-605.1·AC-2701.3·AC-2707.2: 화면 = <RuleAlert /> + <DashboardHome dateLine={null} report={<StatusHeader … />} analysis={<>일별 현황(기준일 DateControl · 보고 문장 ReportBlock) · 고시·공지 칸 · AI 요약 · 기간별 흐름</>} /> 그대로다', async () => {
+  it('AC-307.6·AC-605.1·AC-2701.3·AC-2707.2·AC-17204.1: 화면 = <DashboardHome dateLine={null} report={<StatusHeader … />} analysis={<DataBoard 기준일 DateControl · rules={<RuleAlert place="below" />} · notice={<WarrantyNotice look="card" />} />} /> 그대로다(일별 현황 · 보고 문장 · 기간별 흐름 · 재고 · 고시·공지 · AI 요약 칸의 차례는 DataBoard 몫, mockbLayout.test)', async () => {
     const html = withoutIds(await renderConnected())
     cleanup()
     const { container } = render(
       <>
-        {/* 고시·공지 맨 위 경고 자리(notices AC-7422.1): LiveDashboard 맨 위. 저장소가 늘 읽는 중이라 아무것도 그리지 않는다 */}
-        <RuleAlert />
+        {/* 고시·공지 점검 규칙 띠(notices AC-7422.1)는 숫자가 있으면 맨 위가 아니라 숫자 카드 아래(DataBoard rules, ui-mockb AC-17204.1).
+            저장소가 늘 읽는 중이라 아무것도 그리지 않는다. 재고 칸도 숫자가 있으면 맨 위가 아니라 DataBoard 오른쪽 칸이다 */}
         <DashboardHome
           today={TODAY}
           dateLine={null}
@@ -421,22 +433,19 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
             />
           }
           analysis={
-            <>
-              {/* 큰 칸은 차례로 data-rise(ui-glow AC-17112.5) */}
-              <DailySection
-                rise="1"
-                today={TODAY}
-                source={SOURCE_DATA}
-                dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
-                sentence={<ReportBlock today={TODAY} days={DAYS} />}
-              />
-              {/* 고시·공지 칸 자리(notices AC-7422.2): 일별 현황 바로 아래. 저장소가 늘 읽는 중이라 아무것도 그리지 않는다 */}
-              <NoticesCard />
-              <div className="mt-12 max-md:mt-8" data-rise="3">
-                <AiBrief today={TODAY} />
-              </div>
-              <FlowSection rise="4" today={TODAY} source={SOURCE_DATA} />
-            </>
+            <DataBoard
+              today={TODAY}
+              selected={TODAY}
+              days={DAYS}
+              source={SOURCE_DATA}
+              honorific="원장님"
+              uis={false}
+              ptKey={undefined}
+              dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
+              rules={<RuleAlert place="below" />}
+              // 무상 수리 알림(contacts AC-6507.1)은 숫자가 있으면 오른쪽 칸 카드다. 이 묶음의 장비 줄은 없다(알림 없음)
+              notice={<WarrantyNotice items={[]} today={TODAY} look="card" />}
+            />
           }
         />
       </>,
@@ -506,11 +515,13 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
     expect(countOf(text, '지금 바로 쓸 수 있어요')).toBe(1) // 오른쪽 칸 묶음 하나뿐
   })
 
-  it('AC-307.6: 오늘 하루 분석은 가짜 자료의 숫자다 — 오늘 환자 수 13 · 신환 4 · 재진 9 · 지난주 토요일보다', async () => {
-    const text = plain(await renderConnected())
-    expect(text).toContain('오늘 환자 수 13 명')
-    expect(text).toContain('신환 4 명')
-    expect(text).toContain('재진 9 명')
+  it('AC-307.6: 오늘 하루 분석은 가짜 자료의 숫자다 — 숫자 카드 오늘 환자 수 13명 · 신환 4명 · 재진 9명(읽기 프로그램도 숫자를 한 번만 읽는다) · 지난주 토요일보다', async () => {
+    const html = await renderConnected()
+    expect(metricCard(html, '오늘 환자 수')).toEqual({ number: '13', unit: '명', spoken: '오늘 환자 수 13명' })
+    expect(metricCard(html, '신환')).toEqual({ number: '4', unit: '명', spoken: '신환 4명' })
+    // 이 가짜 자료는 90일 초진을 모른다 → 재진 카드 아래 줄에 '90일초진 포함'(DailySection RETURNING_NOTE)
+    expect(metricCard(html, '재진')).toEqual({ number: '9', unit: '명', spoken: '재진 9명 90일초진 포함' })
+    const text = plain(html)
     expect(text).toContain('지난주 같은 요일보다')
     expect(text).toContain('지난주 토요일')
   })
@@ -639,15 +650,23 @@ describe('/dashboard 재고 칸 (AC-7512.4)', () => {
     expect(loadInventory).toHaveBeenCalledWith({ seed: false })
   })
 
-  it('AC-7512.4: 숫자가 있는 대시보드 — 재고 칸 하나가 오늘 보고 문장 뒤(오른쪽 칸)·기간별 흐름 앞이다', async () => {
+  it('AC-7512.4·AC-17204.1: 숫자가 있는 대시보드 — 재고 칸은 하나뿐이고, 오늘 보고 문장 뒤의 오른쪽 칸(왼쪽 칸 보고 문장 · 기간별 흐름 다음, AI 경영 리포트 앞)에 있다', async () => {
     const html = await drawSettled([day(TODAY, 4, 9), day('2026-10-24', 2, 8)])
     const titles = inventoryTitles(html)
     expect(titles).toHaveLength(1)
+    // 두 칸(design.md §5): 왼쪽 칸(data-part="main")에 보고 문장 · 기간별 흐름, 오른쪽 칸(data-part="side")에 재고 · 무상 수리 · 고시·공지
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const side = doc.querySelector('[data-part="side"]')
+    const inventory = [...doc.querySelectorAll('h2')].find((h2) => h2.textContent === '재고')
+    expect(side?.contains(inventory ?? null)).toBe(true)
+    expect(doc.querySelector('[data-part="main"]')?.textContent).toContain('오늘 보고 문장')
     expectAscending([
       ['오늘 하루 분석', placeOf(html, 'h2', '오늘 하루 분석')],
       ['오늘 보고 문장', placeOf(html, 'p', '오늘 보고 문장 자동 집계 요약')],
-      ['재고', titles[0]!.index],
       ['기간별 흐름', placeOf(html, 'h2', '기간별 흐름')],
+      ['오른쪽 칸', html.indexOf('data-part="side"')],
+      ['재고', titles[0]!.index],
+      ['AI 경영 리포트', placeOf(html, 'h2', '우리 병원 AI 경영 리포트')],
     ])
   })
 })
