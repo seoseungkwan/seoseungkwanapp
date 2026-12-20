@@ -17,7 +17,9 @@ const MOCKB_MARKS = [
   '[data-depart', '[data-arrive', '[data-enter', '[data-sheen', '[data-breath', '[data-fill', '[data-trace', '[data-tip', '[data-slot', '[data-ring',
   '[data-done', '[data-fold', '[data-flip', '[data-verify', '[data-checked',
 ]
-const NEW_MARKS = [...GLOW_MARKS, ...MOCKB_MARKS]
+// motion-smooth(AC-17401.3 · AC-17404.1): 들어온 뒤 덮개([data-arrival] — '[data-arrive'가 잡음)와 대시보드 뼈대 늦게 나타나기
+const SMOOTH_MARKS = ['[data-skeleton']
+const NEW_MARKS = [...GLOW_MARKS, ...MOCKB_MARKS, ...SMOOTH_MARKS]
 // 움직임 선언: animation · transition과 그 낱개(접두사 포함)
 const MOTION_PROP = /^(?:-webkit-)?(?:animation|transition)(?:-|$)/
 
