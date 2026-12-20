@@ -164,3 +164,36 @@ describe('AC-10014.5 48 부위 줄 · 기타 [펼치기]', () => {
     expect(screen.queryByRole('button', { name: '펼치기' })).toBeNull()
   })
 })
+
+describe('AC-17501.1 숫자 칸 머리 글은 숫자와 같은 쪽', () => {
+  const classesOf = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole('columnheader')
+      .map((th) => th.className.split(' '))
+  function expectAligned(table: HTMLElement) {
+    const heads = classesOf(table)
+    expect(heads).toHaveLength(6)
+    // 글 칸(코드 · 이름)은 왼쪽, 숫자 칸(건수 · 신환 · 재진 · ○○보다)은 오른쪽 — 아래 숫자 칸(tdNum)과 같은 쪽
+    heads.forEach((names, i) => {
+      if (i < 2) {
+        expect(names, `머리 ${i}`).toContain('text-left')
+        expect(names, `머리 ${i}`).not.toContain('text-right')
+      } else {
+        expect(names, `머리 ${i}`).toContain('text-right')
+        expect(names, `머리 ${i}`).not.toContain('text-left')
+      }
+    })
+    const cells = within(table).getAllByRole('row')[1]!.querySelectorAll('td')
+    cells.forEach((td, i) => expect(td.className.split(' ').includes('text-right'), `칸 ${i}`).toBe(i >= 2))
+  }
+
+  it('AC-17501.1: 고른 처방 표의 숫자 칸 머리 글은 오른쪽 정렬이다', async () => {
+    draw('c43')
+    expectAligned(await screen.findByRole('table'))
+  })
+
+  it('AC-17501.1: 보고(종이) fallback 표도 같다', () => {
+    draw('c43', { mode: 'report' })
+    expectAligned(screen.getByRole('table'))
+  })
+})

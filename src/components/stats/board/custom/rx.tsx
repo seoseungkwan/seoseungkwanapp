@@ -15,13 +15,16 @@ import type { CustomMap, CustomProps } from './index'
 const EMPTY = '–'
 const SEARCH_LIMIT = 20
 
+// 숫자 칸 머리 글은 아래 숫자(tdNum)와 같은 오른쪽에 붙는다(rx-table-align AC-17501.1 — revenue.tsx와 같은 방법)
+const TH_NUM = ds.table.th.replace('text-left', 'text-right')
+
 function FallbackTable({ table }: { table: TableModel }) {
   return (
     <table className={ds.table.table}>
       <thead>
         <tr>
-          {table.head.map((name) => (
-            <th key={name} scope="col" className={ds.table.th}>
+          {table.head.map((name, i) => (
+            <th key={name} scope="col" className={table.lefts.includes(i) ? ds.table.th : TH_NUM}>
               {name}
             </th>
           ))}
