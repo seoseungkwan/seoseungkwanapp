@@ -22,7 +22,8 @@ export function ScreenTable(props: Props) {
 
 export function DataTable({ caption, head, rows, empty, wrapText = false, screen }: Props & { screen?: boolean }) {
   const header = screen ? ds.table.th.replace(' text-left', '') : TH
-  const bodyCell = screen ? ds.table.td : TD
+  // 시안 칸(ds.table.td)은 늘 한 줄(whitespace-nowrap)이라 뺀다 — 한 줄로 둘지는 아래 칸마다 정한다(숫자 칸 · 줄바꿈 없는 글 칸은 한 줄, wrapText 글 칸은 줄바꿈)
+  const bodyCell = screen ? ds.table.td.split(' ').filter((name) => name !== 'whitespace-nowrap').join(' ') : TD
   const heads = head.map((h) => (typeof h === 'string' ? { name: h, num: false, hidden: false, sort: undefined } : { num: false, hidden: false, sort: undefined, ...h }))
   return (
     <div className={ds.table.wrap}>

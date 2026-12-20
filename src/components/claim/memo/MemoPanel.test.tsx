@@ -3113,4 +3113,28 @@ describe('ui-mockb AC-17207.4 메모 확인 위 칸', () => {
     expect(after).not.toBe(before) // 새로 그려 움직임을 다시 튼다
     expect(toolbar().hasAttribute('data-done')).toBe(false)
   })
+
+  it('AC-17207.4: 처음부터 완료인 줄은 메모 칸을 열 때 움직이지 않는다(data-checked · data-verify 없음, 완료 꼬리표는 그대로)', async () => {
+    panel({}, both(false))
+    await screen.findByRole('region', { name: '입력 도구' })
+    const a = rowOf('가상환자a')
+    expect(a.closest('li')!.hasAttribute('data-checked')).toBe(false)
+    expect(a.querySelector('[data-verify]')).toBeNull()
+    expect(within(a).getByText('완료')).toBeTruthy()
+  })
+
+  it('AC-17207.4: 완료한 줄은 보기를 [미완료] → [전체]로 바꿔 돌아와도 다시 움직이지 않는다(보기 왕복은 완료가 "된" 것이 아니다)', async () => {
+    const { user } = await toMemo(live(memoView()))
+    fakeClipboard()
+    await user.click(copyButton())
+    await waitFor(() => expect(rowOf('가상환자a').closest('li')!.hasAttribute('data-checked')).toBe(true))
+    const seg = () => within(list()).getByRole('group', { name: '완료로 골라 보기' })
+    await user.click(within(seg()).getByRole('button', { name: /^미완료/ }))
+    await waitFor(() => expect(within(list()).queryByRole('button', { name: /가상환자a/ })).toBeNull())
+    await user.click(within(seg()).getByRole('button', { name: /^전체/ }))
+    const a = await waitFor(() => rowOf('가상환자a'))
+    expect(a.closest('li')!.hasAttribute('data-checked')).toBe(false)
+    expect(a.querySelector('[data-verify]')).toBeNull()
+    expect(within(a).getByText('완료')).toBeTruthy()
+  })
 })

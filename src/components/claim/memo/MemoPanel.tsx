@@ -32,6 +32,7 @@ import { InputResults } from './InputResults'
 import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
 import { ProgressRing } from './ProgressRing'
 import { useFitHeight } from './useFitHeight'
+import { useJustDone } from './useJustDone'
 import { useMemoDrafts } from './useMemoDrafts'
 import { useLearned, type DrugBand, type LearnBand } from './useLearned'
 import { useSplitKeys } from './useSplitKeys'
@@ -717,6 +718,8 @@ function Panel(props: MemoPanelProps) {
   // ── 두 칸 보기: 목록 묶음과 고른 사람(AC-3101.5·AC-3101.6·AC-3101.8). 묶음·차례는 Worker가 정했고 memoSplit이 펼친다
   const targets = view?.targets ?? null
   const groups = targets ? listGroups(targets, show, stayKey) : []
+  /** 완료가 "된" 줄(ui-mockb AC-17207.4): 목록이 보이는 동안 미완료에서 완료로 바뀐 사람만. 입력 결과 칸이 목록을 가리는 동안은 목록이 없다 */
+  const justDone = useJustDone(stage === 'result' && result ? [] : groups, show)
   /** 지금 고른 사람: 목록에 있으면 그대로, 없으면 맨 위(AC-3101.8). 아직 보기가 없으면 처음 값(focusKey) 그대로다 */
   const shownKey = targets ? keepOrFirst(groups, selectedKey) : selectedKey
   shownRef.current = shownKey
@@ -1187,7 +1190,7 @@ function Panel(props: MemoPanelProps) {
           <div ref={splitRef} className={SPLIT} style={fitHeight === undefined ? undefined : { height: fitHeight }}>
             <div className="flex min-h-0 min-w-0 flex-col border-line max-lg:max-h-[40dvh] max-lg:border-b lg:border-r">
               {/* 맞춘 높이를 주면 높이가 맞춰진 뒤 고른 줄이 보이게 목록을 한 번 더 움직인다(AC-3101.4: 점검 결과에서 온 아래쪽 사람이 숨지 않는다) */}
-              <MemoList groups={groups} counts={listCounts} show={show} selectedKey={shownKey} failed={failed} empty={targets.problem ?? EMPTY[show]} fitHeight={fitHeight} onShow={changeShow} onPick={pick} />
+              <MemoList groups={groups} counts={listCounts} show={show} selectedKey={shownKey} failed={failed} fresh={justDone} empty={targets.problem ?? EMPTY[show]} fitHeight={fitHeight} onShow={changeShow} onPick={pick} />
             </div>
             {/* lg 이상은 세로 flex라 상세(머리 한 줄 + 세 칸)가 이 높이를 채우고 칸마다 스크롤된다. 넘치면 예전처럼 이 칸이 스크롤된다(AC-4803.7) */}
             <section ref={detailRef} aria-label="고른 환자 메모" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 lg:flex lg:flex-col lg:py-3">

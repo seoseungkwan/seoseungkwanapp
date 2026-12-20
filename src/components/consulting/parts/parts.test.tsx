@@ -10,7 +10,7 @@ import { ConsultingProvider, useConsulting } from '../provider'
 import { fakeStore } from '../testStore'
 import { BasisTag, ChangeText, Kpi, MetricKpi, Panel, SignalItem, StatusBadge } from './cards'
 import { ClinicGate, LoadState } from './LoadState'
-import { DataTable } from './DataTable'
+import { DataTable, ScreenTable } from './DataTable'
 import { NumberField, TextField, useSave } from './fields'
 import { Dialog } from './Dialog'
 import { GoLink } from './GoLink'
@@ -65,6 +65,24 @@ describe('공용 부품', () => {
     const { container } = render(<Panel title="표"><DataTable caption="의원 표" head={['의원', { name: '매출', num: true }]} rows={[{ key: 'a', cells: ['가나', '1억'] }]} /></Panel>)
     expect(container.querySelector('table')?.parentElement?.className).toContain('overflow-x-auto')
     expect(screen.getByText('1억').className).toContain('tabular-nums')
+  })
+  // 시안 B 칠한 머리 표(ui-mockb AC-17209.1): 화면 표(ScreenTable)는 ds.table 칸을 쓰는데 그 칸은 늘 한 줄(whitespace-nowrap)이다.
+  // 글 칸 줄바꿈(wrapText)은 그대로 줄을 바꿔야 긴 위험 설명 · 할 일 글이 표를 옆으로 밀지 않는다. 숫자 칸 · 줄바꿈 없는 표의 글 칸은 지금처럼 한 줄이다
+  it.each([
+    ['화면 표(ScreenTable)', true],
+    ['발표 표(DataTable)', false],
+  ])('AC-17209.1: %s — wrapText면 글 칸은 줄을 바꾸고(whitespace-nowrap 없음) 숫자 칸은 한 줄이다. wrapText가 없으면 글 칸도 한 줄이다', (_name, screenMode) => {
+    const head = ['할 일', { name: '건수', num: true }]
+    const rows = [{ key: 'a', cells: ['가상으로 적은 아주 긴 할 일 설명 글', '12건'] }]
+    const cls = (text: string) => screen.getByText(text).className.split(/\s+/)
+    const Table = screenMode ? ScreenTable : DataTable
+    render(<Table caption="할 일 표" head={head} rows={rows} wrapText />)
+    expect(cls('가상으로 적은 아주 긴 할 일 설명 글')).not.toContain('whitespace-nowrap')
+    expect(cls('12건')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'tabular-nums', 'text-right']))
+    cleanup()
+    render(<Table caption="할 일 표" head={head} rows={rows} />)
+    expect(cls('가상으로 적은 아주 긴 할 일 설명 글')).toContain('whitespace-nowrap')
+    expect(cls('12건')).toContain('whitespace-nowrap')
   })
   it('AC-13209.3: Kpi는 값이 없을 때 0을 쓰지 않는다', () => {
     render(<Kpi label="이익" value={null} why="월세를 몰라요" basis="estimate" />)

@@ -366,3 +366,97 @@ it('AC-17102.5 카톡 말풍선 안에 의원 이름과 채운 칸이 있고 도
   const root = paper(container, screen.getByText('가상의원'), screen.getByText('알림톡 도착'), screen.getByText('안내 글'), screen.getByText('시험 시각'))
   expect(root.classList.contains('bg-talk-bg')).toBe(true)
 })
+
+// ── 밝은 울타리 · 인쇄의 움직임(ui-mockb '지키는 것': 종이 · 보고서는 그대로, 인쇄는 흰 종이 · AC-17210.2 울타리 시험).
+// 시안 B 움직임 표시(data-grow · data-draw · data-fill · data-trace …)는 종이 안 그래프(컨설팅 보고서의 BarsChart 등)에도 달린다.
+// 종이 안에서 막대가 1초 가까이 0 높이로 있으면 [인쇄]가 곧바로 window.print()를 불러 덜 그린 그림이 찍힌다 — 그래서 움직임을 켠 기기 블록 안에서
+// 종이 안과 인쇄는 움직임을 끈다. 쉬는 모양이 곧 다 그린 모양이어야(backwards · 끝 값 없는 키프레임) animation: none이 끝 모양을 보인다. 글은 globals.css를 그대로 읽는다
+const GLOBALS_CSS = 'src/app/globals.css'
+const NO_PREFERENCE = '@media (prefers-reduced-motion: no-preference)'
+const cssText = () =>
+  readFileSync(GLOBALS_CSS, 'utf8')
+    .replace(/\r\n/g, '\n')
+    .replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\/\*[\s\S]*?\*\//g, (match, quoted: string | undefined) => quoted ?? '')
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** 바로 아래 규칙들: [머리, 몸통] */
+function cssRules(body: string): Array<[string, string]> {
+  const out: Array<[string, string]> = []
+  let depth = 0
+  let start = 0
+  let head = ''
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]
+    if (ch === '{') {
+      if (depth === 0) {
+        head = squash(body.slice(start, i))
+        start = i + 1
+      }
+      depth++
+    } else if (ch === '}') {
+      depth--
+      if (depth === 0) {
+        out.push([head, body.slice(start, i)])
+        start = i + 1
+      }
+    } else if (ch === ';' && depth === 0) start = i + 1
+  }
+  return out
+}
+const cssDecls = (body: string) =>
+  body
+    .split(';')
+    .map((decl) => decl.trim())
+    .filter(Boolean)
+    .map((decl): [string, string] => [decl.slice(0, decl.indexOf(':')).trim(), squash(decl.slice(decl.indexOf(':') + 1))])
+const selectorList = (head: string) => head.split(',').map((one) => one.trim())
+const motionOn = () => cssRules(cssText()).filter(([head]) => head === NO_PREFERENCE)[0]?.[1] ?? ''
+/** 움직임을 켠 기기 블록 안에서 선택자 목록이 꼭 그것인 규칙의 몸통 */
+const ruleIn = (body: string, selectors: string[]) => cssRules(body).find(([head]) => squash(selectorList(head).join(', ')) === selectors.join(', '))?.[1]
+
+describe('AC-17210.2 밝은 울타리 · 인쇄에는 시안 B 움직임이 없다(종이 · 보고서는 그대로)', () => {
+  it('AC-17210.2: 움직임을 켠 기기 블록 안에서 종이(data-paper)와 그 안 모든 요소 · 앞뒤 조각은 animation: none !important다(표시 규칙의 선택자 무게와 상관없이 이긴다)', () => {
+    const body = ruleIn(motionOn(), ['[data-paper]', '[data-paper] *', '[data-paper] *::before', '[data-paper] *::after'])
+    expect(body, '[data-paper] 움직임 끄기 규칙').toBeDefined()
+    expect(cssDecls(body!)).toEqual([['animation', 'none !important']])
+  })
+
+  it('AC-17210.2: 인쇄(@media print, 움직임을 켠 기기 블록 안)에서는 모든 요소 · 앞뒤 조각이 animation: none !important다', () => {
+    const print = cssRules(motionOn()).filter(([head]) => head === '@media print')
+    expect(print, '움직임 블록 안 @media print').toHaveLength(1)
+    const body = ruleIn(print[0]![1], ['*', '*::before', '*::after'])
+    expect(body, '인쇄 움직임 끄기 규칙').toBeDefined()
+    expect(cssDecls(body!)).toEqual([['animation', 'none !important']])
+  })
+
+  it('AC-17210.2: 움직임으로만 있는 고리(끝 점 data-pulse · 출처 점 data-breath)는 종이 안과 인쇄에서 그리지 않는다(content: none)', () => {
+    // 고리는 움직임 블록 안에서만 content를 가진다(움직임 줄이기면 고리 자체가 없다). 움직임만 끄면 퍼지지 않은 고리가 제자리 아닌 곳에 남는다
+    for (const selector of ['[data-pulse]::after', '[data-breath]::after']) expect(ruleIn(motionOn(), [selector]), selector).toMatch(/content:\s*""/)
+    const paperRing = ruleIn(motionOn(), ['[data-paper] [data-pulse]::after', '[data-paper] [data-breath]::after'])
+    expect(cssDecls(paperRing ?? ''), '종이 안 고리').toEqual([['content', 'none']])
+    const print = cssRules(motionOn()).find(([head]) => head === '@media print')?.[1] ?? ''
+    expect(cssDecls(ruleIn(print, ['[data-pulse]::after', '[data-breath]::after']) ?? ''), '인쇄 고리').toEqual([['content', 'none']])
+  })
+
+  it('AC-17210.2: 끝 모양을 남기는(forwards · both) 움직임은 끝 값이 없는 키프레임(끝 = 쉬는 값)이거나 나가는 장면 · 빛 퍼짐 표시뿐이다 — 종이 · 인쇄에서 animation: none은 곧 다 그린 모양이다', () => {
+    const body = motionOn()
+    const steps = new Map(cssRules(body).filter(([head]) => head.startsWith('@keyframes ')).map(([head, inner]) => [head.slice('@keyframes '.length), cssRules(inner).flatMap(([step]) => selectorList(step))]))
+    const keeps: string[] = []
+    for (const [head, inner] of cssRules(body)) {
+      for (const [prop, value] of cssDecls(inner)) {
+        if (prop !== 'animation') continue
+        for (const one of value.split(/,(?![^(]*\))/).map((part) => part.trim())) {
+          const name = one.split(' ')[0]!
+          if (!name.startsWith('ui-') || !/\b(?:forwards|both)\b/.test(one)) continue
+          const ends = steps.get(name)
+          expect(ends, `@keyframes ${name}`).toBeDefined()
+          if (ends!.some((step) => step === 'to' || step === '100%')) keeps.push(head)
+        }
+      }
+    }
+    // 나가는 장면(로그인 나가기 · 들어가기 가림막 · 탭 나감 · 청구 줄 접힘)과 다 확인함 빛 퍼짐(끝도 쉬는 값도 투명) — 종이 · 인쇄 안에 놓이지 않는다
+    expect(keeps.sort()).toEqual(
+      ['[data-login-root][data-leaving]', '[data-leaving] [data-lift]', '[data-leaving] [data-dissolve]', '[data-veil][data-on] [data-ray]', '[data-veil][data-on] [data-expand]', '[data-depart]', '[data-done]::before', '[data-fold]'].sort(),
+    )
+  })
+})

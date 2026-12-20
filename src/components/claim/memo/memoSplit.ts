@@ -39,6 +39,22 @@ export function listGroups(targets: InputTargets, show: Show, stayKey: string | 
     .filter((group) => group.rows.length > 0)
 }
 
+/** 완료가 "된" 줄을 가리는 기억: 그린 보기, 그때 미완료로 보이던 사람, 지금 완료가 "된" 사람 */
+export type DoneWatch = { show: Show; todo: ReadonlySet<string>; fresh: ReadonlySet<string> }
+
+/**
+ * 완료가 "된" 줄(ui-mockb AC-17207.4: 한 사람이 완료가 되면 그 줄에 data-checked · ✓ data-verify). groups는 지금 목록에 보이는 묶음이다(목록이 없으면 빈 배열).
+ * 바로 앞 그림에서 미완료로 보이던 사람이 같은 보기에서 완료로 보이면 그 사람이다. 이미 그 사람이면 보이고 완료인 동안 그대로다(고른 사람을 옮겨도 움직임이 끊기지 않는다).
+ * 처음 그림(before 없음) · 보기를 바꾼 그림(줄이 새로 그려진다) · 보이지 않는 동안 완료된 사람은 아니다 — 그래서 불러올 때나 보기를 오가도 완료 줄이 다시 번쩍이지 않는다
+ */
+export function watchDone(before: DoneWatch | null, groups: readonly ListGroup[], show: Show): DoneWatch {
+  const rows = groups.flatMap((group) => group.rows)
+  // 같은 보기에서 앞 그림에 미완료로 보이던 사람과 이미 완료가 "된" 사람
+  const was = before !== null && before.show === show ? new Set([...before.todo, ...before.fresh]) : new Set<string>()
+  const fresh = new Set(rows.filter((row) => row.done && was.has(row.key)).map((row) => row.key))
+  return { show, todo: new Set(rows.filter((row) => !row.done).map((row) => row.key)), fresh }
+}
+
 /** [전체 · 미완료 · 완료]의 수: 지금 고른 조건 안의 사람 수(AC-3101.5) */
 export function showCounts(targets: InputTargets): Record<Show, number> {
   const rows = allGroups(targets).flatMap((group) => group.rows)

@@ -79,6 +79,8 @@ export function MemoList(props: {
   show: Show
   selectedKey: string | null
   failed: ReadonlySet<string>
+  /** 완료가 "된" 사람(ui-mockb AC-17207.4): 그 완료 줄에 data-checked · ✓ data-verify. 앞 그림과 견주는 판단은 화면(memoSplit.watchDone)이 한다 */
+  fresh: ReadonlySet<string>
   /** 보일 사람이 없을 때의 까닭 글(AC-3101.7). 어느 글인지는 화면이 정한다 */
   empty: string
   /** 두 칸에 맞춘 높이(useFitHeight, 예: '622px'). 맞추기 전·좁은 창이면 없다 */
@@ -89,12 +91,6 @@ export function MemoList(props: {
   const { counts, show, selectedKey, failed, empty, fitHeight, onShow, onPick } = props
   const groups = props.groups.filter((group) => group.rows.length > 0)
   const selected = useRef<HTMLButtonElement>(null)
-  // 미완료로 그린 적 있는 줄(ui-mockb AC-17207.4: "한 사람이 완료가 되면" 움직인다). 처음부터 완료인 줄은 불러올 때 · 보기를 바꿀 때 한꺼번에 번쩍이지 않는다.
-  // 그린 뒤 적어 두고 다음 그림에서 읽는다 — 타이머 · 저장소 없음
-  const todoSeen = useRef(new Set<string>())
-  useEffect(() => {
-    for (const group of groups) for (const row of group.rows) if (!row.done) todoSeen.current.add(row.key)
-  })
 
   // 고른 사람이 바뀔 때와 두 칸 높이가 맞춰지거나 바뀔 때만 그 줄이 보이게 목록을 움직인다(AC-3101.4).
   // 처음 열 때(점검 결과에서 온 사람 등) 높이는 이 움직임 뒤에 맞춰져 목록이 줄어든다: 줄어든 높이로 한 번 더 움직여야 아래쪽 줄이 숨지 않는다.
@@ -130,7 +126,7 @@ export function MemoList(props: {
                   const on = row.key === selectedKey
                   const small = on ? 'text-ink-2' : 'text-muted'
                   // 완료가 된 줄은 data-checked(시안 B ui-mockb AC-17207.4): 칸이 잠깐 초록이 된다. 표시만 달고 움직임은 globals.css가 돌린다
-                  const fresh = row.done && todoSeen.current.has(row.key)
+                  const fresh = row.done && props.fresh.has(row.key)
                   return (
                     <li key={row.key} data-checked={fresh ? '' : undefined}>
                       <button type="button" ref={on ? selected : undefined} aria-current={on ? 'true' : 'false'} className={`${rowButton} ${on ? rowOn : rowOff}`} onClick={() => onPick(row.key)}>

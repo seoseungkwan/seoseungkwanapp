@@ -227,6 +227,27 @@ describe('AC-17201.1: §2 움직임 표의 키프레임 40개는 움직임을 �
   })
 })
 
+// 예약 칸 떨어짐(ui-mockb AC-17206.4): 칸은 지연(160ms + 열 · 시각 차례, 900ms 가까이) 동안 backwards 채움으로 from 자리(위로 39px)에 서 있다.
+// 그때 투명하기만 하면 보이지 않는 칸이 두 칸(20px씩) 아래로 갈 누름을 가로채고, 예약표(TimeGrid)는 누른 요소의 data-block으로 '예약 열기'를 고른다.
+// 그래서 from 단계는 보이지도 눌리지도 않는다(visibility: hidden). visibility는 사이 값이 visible이라 움직이기 시작하면 곧바로 보이고 눌린다
+describe('AC-17206.4: 예약 칸은 떨어지기 전(기다리는 동안)에는 눌리지 않는다', () => {
+  const steps = () => allRules(noPrefBody()).filter((rule) => rule.at.includes('@keyframes ui-slot'))
+
+  it('AC-17206.4: ui-slot의 from 단계는 투명 · 위로 39px에 더해 visibility: hidden이고, 다른 단계에는 visibility가 없다(움직이는 동안은 보이고 눌린다)', () => {
+    const all = steps()
+    const from = all.find((rule) => rule.head === 'from' || rule.head === '0%')
+    expect(from, '@keyframes ui-slot from').toBeDefined()
+    expect(Object.fromEntries(declsOf(from!.body))).toEqual({ opacity: '0', transform: 'translateY(-39px) scale(.95)', visibility: 'hidden' })
+    for (const rule of all.filter((one) => one !== from)) expect(declsOf(rule.body).map(([prop]) => prop), rule.head).not.toContain('visibility')
+  })
+
+  it('AC-17206.4: 기다리는 동안 from 값을 쓰는 것은 [data-slot]의 backwards 채움이다(지연 · 채움 그대로) — pointer-events로 막지 않는다(끊어지는 값이라 반에서야 풀린다)', () => {
+    const rule = allRules(noPrefBody()).find((one) => one.head === '[data-slot]')
+    expect(flat(rule?.body ?? '')).toBe('animation: ui-slot 530ms cubic-bezier(.16, .76, .3, 1) calc(160ms + var(--col, 0) * 84ms + min(var(--row, 0), 20) * 11ms) backwards;')
+    for (const one of steps()) expect(one.body, one.head).not.toContain('pointer-events')
+  })
+})
+
 describe('AC-17201.2: 장식은 §2 장식 선택자 목록에만', () => {
   it('AC-17201.2: 그라데이션 · 흐림 · 빛 그림자 · text-shadow를 쓰는 규칙의 뿌리 표시는 ui-glow 다섯(입자 점 빼고) + 목록 열일곱과 꼭 같다', () => {
     const decorated = allRules(css()).filter((rule) => !rule.at.some((h) => h.startsWith('@keyframes')) && declsOf(rule.body).some(isDecoration))
