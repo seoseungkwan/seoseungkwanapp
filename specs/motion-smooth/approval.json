@@ -1,0 +1,25 @@
+{
+  "status": "approved",
+  "feature": "motion-smooth",
+  "approved_at": "2026-12-20T22:45:51Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "3f23c5c834a4b4ae013d1e067e1cd1ca24e50dca0b74221e4813999e47803d98",
+  "scope": [
+    "specs/ui-mockb/design.md",
+    "src/app/adrUiGlow.test.ts",
+    "src/app/globals.css",
+    "src/app/globals.test.ts",
+    "src/app/layout.tsx",
+    "src/app/mockbBase.test.ts",
+    "src/app/motionCss.test.ts",
+    "src/app/motionSmooth.test.ts",
+    "src/app/paperFence.test.tsx",
+    "src/app/rootLayout.test.tsx",
+    "src/app/theme.test.ts",
+    "src/components/shell/ShellRoot.tsx",
+    "src/components/shell/mockbShell.test.tsx",
+    "src/components/ui/CountUp.test.tsx",
+    "src/components/ui/CountUp.tsx"
+  ]
+}
