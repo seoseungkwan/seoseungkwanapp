@@ -14,7 +14,7 @@ const STATS = 0
 const TAB =
   'relative inline-flex h-11 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-control px-3 text-body first:-ml-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const TAB_IDLE = `${TAB} font-medium text-ink-2 hover:text-ink`
-const TAB_ON = `${TAB} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
+const TAB_ON = `${TAB} font-semibold text-accent after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 // 굵기가 바뀌어도 탭 폭이 흔들리지 않게 600 글자 폭을 보이지 않는 ::after로 미리 잡는다
 const TAB_LABEL = 'inline-flex flex-col items-center after:invisible after:h-0 after:overflow-clip after:font-semibold after:content-[attr(data-label)]'
 const PANEL = 'h-105 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
@@ -37,7 +37,7 @@ export function LoginPreview() {
   }
 
   return (
-    <div className="min-w-0 rounded-control border border-line bg-surface">
+    <div data-rise="1" className="min-w-0 rounded-card border border-line bg-surface">
       <div role="tablist" aria-label="미리보기 고르기" onKeyDown={onKeyDown} className="flex border-b border-line px-4">
         {TABS.map((name, i) => {
           const on = i === selected

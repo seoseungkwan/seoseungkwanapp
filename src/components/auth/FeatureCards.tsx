@@ -12,8 +12,8 @@ const FEATURES = [
 export function FeatureCards() {
   return (
     <ul aria-label="함께 쓰는 기능" className="m-0 grid list-none grid-cols-2 gap-3 p-0">
-      {FEATURES.map((feature) => (
-        <li key={feature.name} className="flex min-w-0 items-start gap-3 rounded-control border border-line bg-surface px-4 py-3">
+      {FEATURES.map((feature, index) => (
+        <li key={feature.name} data-rise={index + 2} className="flex min-w-0 items-start gap-3 rounded-card border border-line bg-surface px-4 py-3">
           <Icon name={feature.icon} size={16} className="mt-0.5 shrink-0 text-accent" />
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-small font-semibold whitespace-nowrap text-ink">

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { isBorderBox, nestedBoxes } from '@/testing/boxes'
+import { AuthFrame } from './AuthFrame'
 import { LoginAside } from './LoginAside'
 import { LoginCard } from './LoginCard'
 
@@ -192,10 +193,13 @@ describe('AC-13101: PC 왼쪽 글과 단추 (login-report)', () => {
     return [...copy.querySelectorAll('h1, p, button')].map((el) => el.textContent?.trim())
   }
 
-  it('AC-13101.1: PC — 제목 두 줄 → 설명 → [구글로 시작하기] → 승인 안내(단추 바로 아래) → 체험 단추 · 안내(demo AC-14001.1) → 개인정보 안내 두 줄', () => {
+  it('AC-13101.1·AC-17116.1: PC — 제목 두 줄 → 설명 → [구글로 시작하기] → 승인 안내(단추 바로 아래) → 체험 단추 · 안내(demo AC-14001.1) → 개인정보 안내 두 줄', () => {
     render(<LoginCard failed={false} />)
     expect(shown('lg:hidden')).toEqual(['오늘의 마감과 내일의 예약까지.', PC_LEAD, '구글로 시작하기', PC_NOTE, DEMO, DEMO_NOTE, PRIVACY, PRIVACY_MORE])
-    for (const line of ['오늘의 마감과', '내일의 예약까지.']) expectClasses(screen.getByText(line), 'block')
+    // 둘째 줄은 Accent 안의 글자까지 합쳐서 본다.
+    const lines = [...loginSection().querySelectorAll('h1 [data-reveal]')]
+    expect(lines.map((line) => line.textContent)).toEqual(['오늘의 마감과', '내일의 예약까지.'])
+    for (const line of lines) expectClasses(line, 'block', 'overflow-clip')
   })
 
   it('AC-13101.4: 1024px 미만 — 제목·설명·단추·개인정보 안내·승인 안내가 지금 글·차례 그대로다(구글 단추 뒤에 체험 단추 · 안내만 더함, demo AC-14001.1)', () => {
@@ -220,6 +224,19 @@ describe('AC-13101: PC 왼쪽 글과 단추 (login-report)', () => {
     expectClasses(button.querySelector('svg'), 'lg:bg-surface', 'lg:rounded-control', 'lg:size-7', 'lg:p-1')
     expectClasses(screen.getByRole('heading', { level: 1 }), 'lg:text-display', 'font-semibold', 'text-ink')
   })
+})
+
+it('AC-17116.2: 개인정보 Q 띠에 질문과 방패가 있고 본문은 기존 두 줄뿐이다', () => {
+  render(<LoginCard failed={false} />)
+  const bands = loginSection().querySelectorAll('[data-qband]')
+  expect(bands).toHaveLength(1)
+  const band = bands[0]
+  expect(band.querySelector('strong')?.textContent).toBe('환자 정보는 안전한가요?')
+  expect(band.querySelector('svg path[d="' + SHIELD_D + '"]')).not.toBeNull()
+  const body = band.querySelector('.text-q-ink')
+  expect([...band.querySelectorAll('.text-q-ink p')].map((line) => line.textContent)).toEqual([PRIVACY, PRIVACY_MORE])
+  expect(body?.textContent).toBe(PRIVACY + PRIVACY_MORE)
+  expect(band.textContent).toBe('Q환자 정보는 안전한가요?' + PRIVACY + PRIVACY_MORE)
 })
 
 describe('LoginCard: 구글 로그인 시작', () => {
@@ -579,5 +596,156 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
     render(<LoginCard failed={false} />)
     await user.click(googleButton())
     expect(steps).toEqual([CLEAR, 'google'])
+  })
+
+  describe('로그인 화면에서 나가기와 뒤로 가기', () => {
+    // 실제 두 칸 틀을 쓴다. 슬라이드쇼 시계는 나가기 시간과 무관하므로 옆 칸은 글로 채운다.
+    function openLogin(preference: 'reduce' | 'no-preference' = 'no-preference') {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: media.replace(/\s/g, '') === '(prefers-reduced-motion:' + preference + ')',
+      }))
+      render(<AuthFrame aside="미리보기"><LoginCard failed={false} /></AuthFrame>)
+    }
+
+    afterEach(() => { vi.useRealTimers() })
+
+    const leaving = () => document.querySelector('[data-login-root]')?.hasAttribute('data-leaving')
+    const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+    const pageShow = (persisted: boolean) => act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }))
+    })
+
+    it('AC-17116.4: 체험 쿠키를 바로 쓰고 나가는 표시를 붙여 399ms까지 기다린 뒤 400ms에 이동한다', () => {
+      openLogin()
+      fireEvent.click(demoButton())
+      expect(steps).toEqual([SET])
+      expect(leaving()).toBe(true)
+      tick(399)
+      expect(steps).toEqual([SET])
+      expect(leaving()).toBe(true)
+      tick(1)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      expect(signInWithOAuth).not.toHaveBeenCalled()
+    })
+
+    it('AC-17116.4: 움직임 줄이기면 시계를 밀기 전에 체험 쿠키를 쓰고 바로 한 번만 이동한다', () => {
+      openLogin('reduce')
+      fireEvent.click(demoButton())
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      tick(800)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+    })
+
+    it('AC-17116.4: 같은 순간과 기다리는 도중에 체험을 거듭 눌러도 처음 누른 때부터 400ms에 한 번만 이동한다', () => {
+      openLogin()
+      const button = demoButton()
+      act(() => {
+        button.click()
+        button.click()
+      })
+      tick(200)
+      fireEvent.click(button)
+      expect(steps).toEqual([SET])
+      tick(200)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      tick(400)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+    })
+
+    it('AC-17116.5: 구글은 체험 쿠키를 지우고 즉시 시작하며 성공하면 나가는 표시와 기다림을 유지한다', async () => {
+      openLogin()
+      fireEvent.click(googleButton())
+      expect(steps).toEqual([CLEAR, 'google'])
+      expect.soft(leaving()).toBe(true)
+      await act(async () => { await signInWithOAuth.mock.results[0].value })
+      tick(400)
+      expect(steps).toEqual([CLEAR, 'google'])
+      expect(googleButton({ name: GOING }).getAttribute('aria-busy')).toBe('true')
+      expect(leaving()).toBe(true)
+    })
+
+    it.each(['오류 반환', '예외'])('AC-17116.5: 구글 시작 실패(%s) 때 나가는 표시를 빼고 기존 오류 카드와 다시 시작을 보인다', async (failure) => {
+      openLogin()
+      const oauth = Promise.withResolvers<{ error: Error }>()
+      signInWithOAuth.mockReturnValueOnce(oauth.promise)
+      fireEvent.click(googleButton())
+      expect(signInWithOAuth).toHaveBeenCalledTimes(1)
+      expect.soft(leaving()).toBe(true)
+      await act(async () => {
+        const error = new Error('가짜 로그인 오류 원문')
+        if (failure === '오류 반환') oauth.resolve({ error })
+        else oauth.reject(error)
+      })
+      const alert = within(screen.getByRole('alert'))
+      const info = errorInfo('E-AUTH-START')
+      expect(alert.getByText(info.what)).toBeTruthy()
+      expect(alert.getByText(info.fix)).toBeTruthy()
+      expect(alert.getByText('오류 번호 E-AUTH-START')).toBeTruthy()
+      expect(loginSection().textContent).not.toContain('가짜 로그인 오류 원문')
+      expect(googleButton(GOOGLE_AGAIN).disabled).toBe(false)
+      expect(googleButton(GOOGLE_AGAIN).getAttribute('aria-busy')).toBeNull()
+      expect(leaving()).toBe(false)
+    })
+
+    it('AC-17116.6: 체험 이동 전에 뒤로 돌아오면 나가는 표시와 예약한 이동을 지우고 다시 누를 수 있다', () => {
+      openLogin()
+      fireEvent.click(demoButton())
+      tick(200)
+      expect.soft(leaving()).toBe(true)
+      pageShow(true)
+      expect.soft(leaving()).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      tick(400)
+      expect(steps).toEqual([SET])
+      expect(demoButton().disabled).toBe(false)
+      fireEvent.click(demoButton())
+      expect(leaving()).toBe(true)
+      tick(399)
+      expect(steps).toEqual([SET, SET])
+      tick(1)
+      expect(steps).toEqual([SET, SET, 'assign /dashboard'])
+    })
+
+    it('AC-17116.6: 체험 이동 뒤 캐시에서 돌아오면 같은 화면에서 체험을 한 번 더 시작할 수 있다', () => {
+      openLogin()
+      fireEvent.click(demoButton())
+      tick(400)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      pageShow(true)
+      expect.soft(leaving()).toBe(false)
+      expect(demoButton().disabled).toBe(false)
+      fireEvent.click(demoButton())
+      expect.soft(leaving()).toBe(true)
+      tick(400)
+      expect(steps).toEqual([SET, 'assign /dashboard', SET, 'assign /dashboard'])
+    })
+
+    it('AC-17116.6: 일반 pageshow는 체험 이동을 취소하거나 중복 누름을 풀지 않는다', () => {
+      openLogin()
+      fireEvent.click(demoButton())
+      tick(200)
+      pageShow(false)
+      expect.soft(leaving()).toBe(true)
+      fireEvent.click(demoButton())
+      tick(200)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+    })
+
+    it('AC-17116.6: 구글에서 뒤로 돌아오면 나가는 표시와 기다림을 풀고 구글을 다시 시작할 수 있다', () => {
+      openLogin()
+      fireEvent.click(googleButton())
+      expect.soft(leaving()).toBe(true)
+      pageShow(false)
+      expect(googleButton({ name: GOING }).getAttribute('aria-busy')).toBe('true')
+      pageShow(true)
+      expect.soft(leaving()).toBe(false)
+      expect(googleButton().getAttribute('aria-busy')).toBeNull()
+      expect(googleButton().disabled).toBe(false)
+      fireEvent.click(googleButton())
+      expect(signInWithOAuth).toHaveBeenCalledTimes(2)
+      expect(leaving()).toBe(true)
+    })
   })
 })

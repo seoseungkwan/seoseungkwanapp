@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthFrame } from '@/components/auth/AuthFrame'
 import { errorInfo } from '@/lib/errors'
 import LoginPage from './page'
 
-// 로그인 요청은 components/auth/LoginCard.test.tsx가 본다. 여기서는 쿼리 → 화면만 본다
-vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signInWithOAuth: vi.fn() } }) }))
+// 쿼리 → 화면과 구글에 넘길 주소까지만 본다. 실제 로그인 요청은 보내지 않는다.
+const { signInWithOAuth } = vi.hoisted(() => ({ signInWithOAuth: vi.fn() }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signInWithOAuth } }) }))
 
 type SearchParams = Record<string, string | string[] | undefined>
 const pageWith = async (searchParams: SearchParams) => render(await LoginPage({ searchParams: Promise.resolve(searchParams) }))
@@ -16,9 +17,37 @@ const pageWith = async (searchParams: SearchParams) => render(await LoginPage({ 
 // a가 문서에서 b보다 앞에 있다
 const isBefore = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  signInWithOAuth.mockReset()
+})
 
 describe('/login 화면', () => {
+  it('AC-17116.3: 로그인 뿌리 하나가 폼과 미리보기를 함께 감싸고 처음에는 나가는 중이 아니다', async () => {
+    const { container } = await pageWith({})
+    const roots = container.querySelectorAll('[data-login-root]')
+    expect(roots).toHaveLength(1)
+    expect(roots[0].contains(screen.getByRole('region', { name: '로그인' }))).toBe(true)
+    expect(roots[0].contains(screen.getByRole('complementary', { name: '미리보기' }))).toBe(true)
+    expect(container.querySelector('[data-leaving]')).toBeNull()
+  })
+
+  it.each(['https://outside.test/next', '//outside.test/next'])(
+    'AC-17116.7: 이동 쿼리 %s가 있어도 구글 콜백은 현재 사이트의 /auth/callback으로 고정된다',
+    async (next) => {
+      const search = '?' + new URLSearchParams({ next, redirectTo: next })
+      vi.stubGlobal('location', { origin: 'https://clinic.test', href: 'https://clinic.test/login' + search, search })
+      signInWithOAuth.mockResolvedValue({ error: null })
+      await pageWith({ next, redirectTo: next })
+      fireEvent.click(screen.getByRole('button', { name: '구글로 시작하기' }))
+      expect(signInWithOAuth).toHaveBeenCalledExactlyOnceWith({
+        provider: 'google',
+        options: { redirectTo: 'https://clinic.test/auth/callback' },
+      })
+    },
+  )
+
   it('AC-003.1·AC-419.1·AC-419.2: 위쪽 띠(로고 링크)와 본문(main) 틀 안에 로그인 폼, 옆 칸(aside "미리보기") 안에 탭 상자와 기능 카드가 있다(login-report가 소개 문장을 뺐다)', async () => {
     await pageWith({})
     const banner = screen.getByRole('banner')

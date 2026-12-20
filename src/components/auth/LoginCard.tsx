@@ -4,10 +4,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { GoogleMark } from '@/components/common/GoogleMark'
 import { Icon } from '@/components/common/Icon'
+import { Accent } from '@/components/ui/PageHeadline'
+import { QBand } from '@/components/ui/QBand'
+import { ds } from '@/components/ui/classes'
 import { isInAppBrowser } from '@/lib/auth/inAppBrowser'
 import { clearDemoCookie, demoCookie } from '@/lib/demo/mode'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import { ds } from '@/components/ui/classes'
 import type { ErrorCode } from '@/types/errors'
 import { CopyStatus, useCopy } from './CopyStatus'
 
@@ -36,34 +38,68 @@ const GOOGLE_PC =
 // 체험 단추(specs/demo AC-14001.1, 시안 docs/mockups/demo/login-1440.png): 보조 큰 단추. PC에서 구글 단추와 같은 높이 · 글자 크기
 const DEMO_PC = 'lg:h-12 lg:text-lead'
 
-// 로그인하지 않고 체험판으로(AC-14001.2): 체험 쿠키를 두고 새로 연다 → middleware가 체험용 화면 나무를 그린다
-function startDemo() {
-  document.cookie = demoCookie()
-  window.location.assign('/dashboard')
-}
+// PC에서는 Q 띠 안의 질문 다음 줄에 본문을 놓는다. 좁은 창에서는 같은 본문과 방패를 기존 안내 줄로 보인다.
+const PRIVACY_ROW =
+  'mt-6 border-t border-line pt-6 lg:border-t-0 lg:pt-0 ' +
+  'lg:[&>[data-qband]]:flex-wrap lg:[&>[data-qband]]:gap-2 lg:[&_.text-q-ink]:basis-full ' +
+  'max-lg:flex max-lg:items-start max-lg:gap-3 max-lg:[&>[data-qband]]:contents max-lg:[&>[data-qband]>:is(span,strong)]:hidden'
+
+type LoginExit = { root: Element | null; timer?: number }
 
 export function LoginCard({ failed }: { failed: boolean }) {
   const userAgent = useUserAgent()
+  const section = useRef<HTMLElement>(null)
   // 구글로 넘어가는 동안: 단추는 막힘(disabled)이 아니라 기다림(aria-busy + "구글로 넘어가는 중…")이다(UI_GUIDE '단추' 기다림)
   const [busy, setBusy] = useState(false)
-  // 다시 그리기 전에 같은 틱에 연달아 눌러도 한 번만 부른다. 구글로 넘어가면 풀지 않는다
-  const starting = useRef(false)
+  // 두 단추가 같은 나가기 상태를 본다. 다시 그리기 전에 연달아 눌러도 한 번만 시작한다.
+  const leaving = useRef<LoginExit | null>(null)
   const [startFailed, setStartFailed] = useState(false)
 
-  // 구글 화면에서 [뒤로]로 돌아오면(뒤로 가기 캐시) 기다림을 풀고 다시 누를 수 있게 한다
+  function beginExit(): LoginExit {
+    const root = section.current?.closest('[data-login-root]') ?? null
+    root?.setAttribute('data-leaving', '')
+    const exit = { root }
+    leaving.current = exit
+    return exit
+  }
+
+  function cancelExit() {
+    const exit = leaving.current
+    if (!exit) return
+    window.clearTimeout(exit.timer)
+    exit.root?.removeAttribute('data-leaving')
+    leaving.current = null
+  }
+
+  // 뒤로 가기 캐시에서 돌아오면 이동 예약도 취소하고 두 단추를 다시 쓸 수 있게 한다.
   useEffect(() => {
     const release = (event: PageTransitionEvent) => {
       if (!event.persisted) return
-      starting.current = false
+      cancelExit()
       setBusy(false)
     }
     window.addEventListener('pageshow', release)
-    return () => window.removeEventListener('pageshow', release)
+    return () => {
+      window.removeEventListener('pageshow', release)
+      cancelExit()
+    }
   }, [])
 
+  function startDemo() {
+    if (leaving.current) return
+    document.cookie = demoCookie()
+    const exit = beginExit()
+    const openDashboard = () => window.location.assign('/dashboard')
+    if (window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+      exit.timer = window.setTimeout(openDashboard, 400)
+    } else {
+      openDashboard()
+    }
+  }
+
   async function signIn() {
-    if (starting.current) return
-    starting.current = true
+    if (leaving.current) return
+    const exit = beginExit()
     setBusy(true)
     document.cookie = clearDemoCookie() // 다른 창에서 시작한 체험이 남아 있으면 돌아온 로그인 화면 대신 체험이 열린다(demo AC-14001.4)
     setStartFailed(false) // 앞서 실패한 카드를 지운다 → 구글로 넘어가는 동안·뒤로 가기로 돌아와도 남지 않는다
@@ -76,7 +112,8 @@ export function LoginCard({ failed }: { failed: boolean }) {
     } catch {
       // 열쇠 없음 등. 오류 내용은 보이지 않고 E-AUTH-START로만 알린다
     }
-    starting.current = false
+    if (leaving.current !== exit) return // 뒤로 돌아온 뒤 늦게 도착한 이전 요청의 오류
+    cancelExit()
     setStartFailed(true)
     setBusy(false)
   }
@@ -85,15 +122,23 @@ export function LoginCard({ failed }: { failed: boolean }) {
   const label = busy ? '구글로 넘어가는 중…' : code === null ? '구글로 시작하기' : '다시 구글로 시작하기'
 
   return (
-    <section aria-label="로그인" className="flex min-w-0 flex-col">
+    <section ref={section} aria-label="로그인" className="flex min-w-0 flex-col">
+      <div data-rise="0" className="mb-2 flex items-center gap-3 text-body font-semibold text-accent before:h-0.5 before:w-5.5 before:bg-current max-lg:hidden">
+        의원 운영 한눈에 보기
+      </div>
       <h1 className="text-heading-m font-semibold text-ink md:text-heading lg:text-display">
         <span className="lg:hidden">로그인</span>
         <span className="max-lg:hidden">
-          <span className="block">오늘의 마감과</span> <span className="block">내일의 예약까지.</span>
+          <span data-reveal className="block overflow-clip">
+            <span className="block">오늘의 마감과</span>
+          </span>{' '}
+          <span data-reveal className="block overflow-clip">
+            <span className="block">내일의 <Accent>예약까지.</Accent></span>
+          </span>
         </span>
       </h1>
       <p className="mt-2 text-body text-ink-2 lg:hidden">구글 계정으로 로그인해요. 처음이면 가입 신청으로 이어져요.</p>
-      <p className="mt-4 text-lead text-ink-2 max-lg:hidden">
+      <p data-rise="1" className="mt-4 text-lead text-ink-2 max-lg:hidden">
         <span className="block">환자 수와 재방문 흐름을 원장님께 한 장으로 보고하세요.</span>{' '}
         <span className="block">확인한 청구메모는 차트에 바로 입력할 수 있어요.</span>
       </p>
@@ -126,12 +171,14 @@ export function LoginCard({ failed }: { failed: boolean }) {
         로그인 없이 체험해 보기
       </button>
       <p className="mt-3 text-small text-muted">지어낸 자료로 모든 화면을 눌러 볼 수 있어요. 설치도 필요 없어요.</p>
-      <div className="mt-6 flex items-start gap-3 border-t border-line pt-6">
-        <Icon name="shield" size={16} className="mt-0.5 shrink-0 text-muted" />
-        <div className="flex min-w-0 flex-col">
-          <p className="text-small font-semibold text-ink">환자 개인정보는 병원 PC 밖으로 나가지 않아요</p>
-          <p className="text-small text-muted">환자 파일은 이 브라우저 안에서만 읽고, 서버에는 집계 숫자만 저장해요.</p>
-        </div>
+      <div className={PRIVACY_ROW}>
+        <QBand
+          question="환자 정보는 안전한가요?"
+          chip={<Icon name="shield" size={16} className="mt-0.5 shrink-0 text-muted lg:ml-auto lg:text-q-mark" />}
+        >
+          <p className="text-small font-semibold text-ink lg:text-q-ink">환자 개인정보는 병원 PC 밖으로 나가지 않아요</p>
+          <p className="text-small text-muted lg:text-q-ink">환자 파일은 이 브라우저 안에서만 읽고, 서버에는 집계 숫자만 저장해요.</p>
+        </QBand>
       </div>
       {/* 승인 안내는 small(13px) muted(시안 t-small) */}
       <p className="mt-4 text-small text-muted lg:hidden">처음 가입하면 관리자가 승인한 뒤부터 쓸 수 있어요.</p>
