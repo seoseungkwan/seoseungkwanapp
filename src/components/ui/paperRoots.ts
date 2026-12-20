@@ -24,7 +24,7 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/sunap/SunapScreen.tsx', root: 'LedgerView div (SunapCards, LedgerRows, DoctorTable, PaidRows, SpendPanel, ServerFailed)' },
   { file: 'src/components/sunap/RemoteView.tsx', root: 'RemoteView div (SunapCards, SpendList)' },
   { file: 'src/components/erp/list/ErpTable.tsx', root: 'ErpTable table' },
-  { file: 'src/components/kakao/TalkBubble.tsx', root: 'TalkBubble div.bg-talk-bg' },
+  { file: 'src/components/kakao/TalkBubble.tsx', root: 'TalkBubble div (말풍선 바탕 칸)' },
 ]
 
 // 항상 울타리 안에서만 쓰는 부품. WorklogSheet와 DoctorTable은 밖에서도 쓴다.
