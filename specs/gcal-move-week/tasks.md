@@ -6,7 +6,7 @@
 
 ## TASK-1: 고치는 예약을 보는 기간 밖에서도 찾는다
 - REQ: REQ-17301
-- AC: AC-17301.1, AC-17301.2, AC-17301.3
+- AC: AC-17301.1, AC-17301.2, AC-17301.3, AC-17301.4
 - Files: src/components/calendar/CalendarScreen.tsx, src/components/calendar/CalendarScreen.test.tsx
 - Tests: src/components/calendar/CalendarScreen.test.tsx
 - TDD: required

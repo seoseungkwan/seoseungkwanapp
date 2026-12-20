@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "gcal-move-week",
-  "approved_at": "2026-12-20T20:17:37Z",
+  "approved_at": "2026-12-20T20:23:25Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "ec018a13fe30a844a21e828f35240d4acf715141e47d806e07c5c0f37933b7d6",
+  "spec_sha256": "79b84eeb082ca9e00bb0961dbaf8639083384a376c74fd77dda7c387fb6ee747",
   "scope": [
     "src/components/calendar/CalendarScreen.test.tsx",
     "src/components/calendar/CalendarScreen.tsx"
