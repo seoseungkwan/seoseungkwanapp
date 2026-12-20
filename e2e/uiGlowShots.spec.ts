@@ -1,34 +1,32 @@
 // 사진 훑기 틀 — 체험판이 막는 관리자 · 입지 분석 · 컨설팅 (spec ui-glow TASK-15 · AC-17119.1, design.md '결정과 트레이드오프' 사진 훑기 틀).
-// src/test/shots/*.shots.test.tsx(Vitest · jsdom)가 지어낸 자료로 그린 화면 DOM을 test-results/ui-glow-shots/<이름>.html로 쓰고,
+// src/test/shots/*.shots.test.tsx(Vitest · jsdom)가 지어낸 자료로 그린 화면 DOM을 e2e/.ui-glow-shots/<이름>.html로 쓰고,
 // 이 시험이 그 HTML에 빌드한 CSS(.next/static/css/*.css)를 <style>로 붙여 page.setContent로 연 뒤 1440 폭 전체 페이지 사진을 찍는다.
 // 앱 길 · 로그인 · CSP · 체험판 막는 목록은 건드리지 않는다. HTML에는 스크립트가 없다(그린 뒤의 DOM 그대로)
 //
-// 돌리기(차례대로):
+// 기본 E2E에서는 건너뛴다. 다시 찍을 때는 Git Bash에서 아래 순서로 돌린다.
 //   1) NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3199 NEXT_PUBLIC_SUPABASE_ANON_KEY=demo npm run build   (e2e/config.ts의 webServer가 next start로 같이 뜬다)
 //   2) npx vitest run src/test/shots
-//   3) npx playwright test e2e/uiGlowShots.spec.ts --output=test-results/pw
-//      Playwright는 시작할 때 출력 폴더(기본 test-results)를 통째로 비운다 → 1)·2)가 쓴 HTML이 지워지지 않게 --output을 그 아래 다른 폴더로 준다
+//   3) UI_GLOW_SHOTS=1 npx playwright test e2e/uiGlowShots.spec.ts
+//   입력 HTML은 Playwright가 시작할 때 비우는 test-results 밖에 남는다.
 //   이 PC처럼 Playwright 크로뮴이 없으면 UI_GLOW_SHOTS_CHANNEL=msedge를 준다(설정 파일은 그대로, 이 시험만 엣지로 연다)
 // 사진: test-results/ui-glow-shots/<이름>-1440.png, 넘침 기록: test-results/ui-glow-shots/shots-1440.json
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { CSS_SLOT, FONT_CLASS, HTML_DIR } from '../src/test/shots/shotHtml'
 
 const ROOT = process.cwd()
 const SHOT_DIR = join(ROOT, 'test-results', 'ui-glow-shots')
 const CSS_DIR = join(ROOT, '.next', 'static', 'css')
 const MEDIA_DIR = join(ROOT, '.next', 'static', 'media')
-/** src/test/shots가 <html class>에 둔 자리 — 빌드가 정한 글꼴 변수 class로 바꾼다(src/app/layout.tsx의 pretendard.variable) */
-const FONT_CLASS = '__ui_glow_font__'
-/** src/test/shots가 <head>에 둔 자리 — 빌드한 CSS로 바꾼다 */
-const CSS_SLOT = '<!--ui-glow-css-->'
 const WIDTH = 1440
 const MIME: Record<string, string> = { '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp' }
 
 const channel = process.env.UI_GLOW_SHOTS_CHANNEL
+test.skip(process.env.UI_GLOW_SHOTS !== '1', 'UI_GLOW_SHOTS=1로 켜는 사진 시험')
 test.use({ viewport: { width: WIDTH, height: 900 }, ...(channel ? { channel } : {}) })
 
-const htmlNames = () => (existsSync(SHOT_DIR) ? readdirSync(SHOT_DIR).filter((name) => name.endsWith('.html')).sort() : [])
+const htmlNames = () => (existsSync(HTML_DIR) ? readdirSync(HTML_DIR).filter((name) => name.endsWith('.html')).sort() : [])
 
 /**
  * 빌드한 CSS 전부. 차례는 앱과 같게 글꼴(next/font) → globals.css(Tailwind 층) → 나머지(CSS Modules, 이름이 묶여 서로 겹치지 않음).
@@ -56,8 +54,9 @@ function builtCss(): { css: string; fontClass: string } {
 test('AC-17119.1: 체험판이 막는 관리자 · 입지 분석 · 컨설팅 화면을 1440 폭으로 찍는다(움직임 줄이기 켬)', async ({ page }) => {
   test.setTimeout(300_000)
   const names = htmlNames()
-  expect(names, `찍을 HTML이 없어요(${SHOT_DIR}). 먼저 파일 맨 위 2)의 npx vitest run src/test/shots를 돌리고, 3)처럼 --output=test-results/pw를 주어 돌려 주세요`).not.toEqual([])
+  expect(names, `찍을 HTML이 없어요(${HTML_DIR}). 먼저 npx vitest run src/test/shots를 돌려 주세요`).not.toEqual([])
   const { css, fontClass } = builtCss()
+  mkdirSync(SHOT_DIR, { recursive: true })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error).slice(0, 200)))
@@ -65,7 +64,7 @@ test('AC-17119.1: 체험판이 막는 관리자 · 입지 분석 · 컨설팅 �
   for (const file of names) {
     const name = file.replace(/\.html$/, '')
     await test.step(name, async () => {
-      const raw = readFileSync(join(SHOT_DIR, file), 'utf8')
+      const raw = readFileSync(join(HTML_DIR, file), 'utf8')
       expect(raw, `${file}: 글꼴 · CSS 자리가 없어요(src/test/shots가 쓴 HTML인지 보세요)`).toContain(CSS_SLOT)
       const html = raw.replace(CSS_SLOT, `<style>${css}</style>`).replace(`class="${FONT_CLASS}"`, `class="${fontClass}"`)
       await page.setContent(html, { waitUntil: 'load' })

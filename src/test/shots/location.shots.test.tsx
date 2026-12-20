@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CAND_ID, makeCandidate, makeListing, makeSnapshot, OTHER_ID, OTHER_LISTING, TODAY } from '@/components/location/detail/frame/frame.test.data'
@@ -13,35 +11,15 @@ import { fillScoreRule } from '@/lib/location/score'
 import { SNAPSHOT_KEYS } from '@/lib/location/snapshot'
 import { loadLocation, markCandidateEventsSeen, type LocationData } from '@/lib/storage/location'
 import type { Query, QueryReply, Snapshot } from '@/types/location'
+import { writeShot } from './shotHtml'
 
 // 사진 훑기 틀 — 입지 분석 (spec ui-glow TASK-15 · AC-17119.1, design.md '결정과 트레이드오프' 사진 훑기 틀).
-// 체험판이 막는 /location을 지어낸 자료로 앱 틀(AppShell)째 그려, 자료를 다 읽은 뒤의 DOM을 test-results/ui-glow-shots/<이름>.html로 쓴다(커밋 안 함).
+// 체험판이 막는 /location을 지어낸 자료로 앱 틀(AppShell)째 그려, 자료를 다 읽은 뒤의 DOM을 e2e/.ui-glow-shots/<이름>.html로 쓴다(커밋 안 함).
 // 사진은 e2e/uiGlowShots.spec.ts가 빌드한 CSS를 붙여 1440 폭으로 찍는다. 앱 길 · 로그인 · CSP는 건드리지 않는다.
 // 흉내는 src/components/location/LocationScreen.test.tsx와 같은 모양(저장 함수 · 부르기(clients) · supabaseBrowser만 지어낸 답, 안쪽 부품은 진짜).
 // 카카오 지도도 진짜를 그린다 — 시험에는 지도 열쇠가 없어 지도 자리에 안내 글이 나온다(실제 지도 그림은 이 틀로 못 본다). 이름 · 주소는 모두 지어낸 값이다
 
 vi.setConfig({ testTimeout: 60_000 })
-
-const SHOT_DIR = join(process.cwd(), 'test-results', 'ui-glow-shots')
-/** 앱 뿌리(src/app/layout.tsx)의 <html lang="ko" class={글꼴 변수}>. 글꼴 변수 class 이름은 빌드가 정하므로 e2e가 빌드한 CSS에서 찾아 바꾼다 */
-const FONT_CLASS = '__ui_glow_font__'
-/** e2e가 빌드한 CSS(<style>)로 바꾸는 자리 */
-const CSS_SLOT = '<!--ui-glow-css-->'
-/** React가 속성이 아니라 DOM 값으로만 쥔 입력 상태(고른 칸 · 체크 · 적은 글)를 속성으로 옮긴다 — innerHTML에 남게 */
-function freezeForms() {
-  for (const option of document.querySelectorAll('option')) option.toggleAttribute('selected', option.selected)
-  for (const input of document.querySelectorAll('input')) {
-    if (input.type === 'checkbox' || input.type === 'radio') input.toggleAttribute('checked', input.checked)
-    else if (input.type !== 'file') input.setAttribute('value', input.value)
-  }
-  for (const area of document.querySelectorAll('textarea')) area.textContent = area.value
-}
-function writeShot(name: string) {
-  freezeForms()
-  mkdirSync(SHOT_DIR, { recursive: true })
-  const html = `<!doctype html><html lang="ko" class="${FONT_CLASS}"><head><meta charset="utf-8"><title>${name}</title>${CSS_SLOT}</head><body>${document.body.innerHTML}</body></html>`
-  writeFileSync(join(SHOT_DIR, `${name}.html`), html)
-}
 
 // ── 흉내 ─────────────────────────────────────────────────────
 

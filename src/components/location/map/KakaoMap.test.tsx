@@ -115,6 +115,23 @@ describe('AC-7916.1 KakaoMap 열쇠 없음·실패', () => {
 })
 
 describe('AC-7916.1 KakaoMap 그리기', () => {
+  it('AC-17102.4 지도 울타리의 강조색과 점수 다섯 색, 고른 동과 다른 동의 선 색을 SDK에 준다', async () => {
+    const colors = ['#DBE7FD', '#B4CDFA', '#8DB0F4', '#2563EB', '#1D4ED8']
+    const areas = ([0, 1, 2, 3, 4] as const).map((tone) => ({ ...AREAS[0]!, id: String(tone), tone, selected: tone === 2 }))
+    const style = document.createElement('style')
+    style.textContent = `[data-paper] { --accent: #2563EB; --ink: #111827; --surface: #FFFFFF; ${colors.map((c, i) => `--chart-${i + 1}: ${c};`).join(' ')} }`
+    document.head.append(style)
+    try {
+      await ready(<KakaoMap label="점수 지도" center={CENTER} radiusM={500} areas={areas} />)
+      expect.soft(fake.live(fake.made.circles)[0]?.options).toMatchObject({ fillColor: '#2563EB', strokeColor: '#2563EB' })
+      const polygons = fake.live(fake.made.polygons)
+      expect.soft(polygons.map((p) => p.options.fillColor)).toEqual(colors)
+      expect(polygons.map((p) => p.options.strokeColor)).toEqual(areas.map((area) => area.selected ? '#111827' : '#FFFFFF'))
+    } finally {
+      style.remove()
+    }
+  })
+
   it('AC-7916.1 지도 하나를 부품 안 칸에 가운데 점으로 만든다', async () => {
     await ready(<KakaoMap label="후보 둘레 지도" center={CENTER} />)
     expect(fake.made.maps).toHaveLength(1)

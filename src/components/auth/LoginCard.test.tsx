@@ -689,6 +689,53 @@ describe('AC-14001.1·AC-14001.2 LoginCard: 체험 단추', () => {
       expect(leaving()).toBe(false)
     })
 
+    it('AC-17116.5 구글 이동을 멈춰 같은 문서에 남으면 기다림이 끝나고 다시 시작할 수 있다', async () => {
+      openLogin()
+      fireEvent.click(googleButton())
+      await act(async () => { await signInWithOAuth.mock.results[0].value })
+      tick(5_000)
+      expect(leaving()).toBe(false)
+      expect(googleButton().getAttribute('aria-busy')).toBeNull()
+      fireEvent.click(googleButton())
+      expect(steps).toEqual([CLEAR, 'google', CLEAR, 'google'])
+      expect(leaving()).toBe(true)
+    })
+
+    it('AC-17116.4 체험 이동을 멈춰 같은 문서에 남으면 다시 시작할 수 있다', () => {
+      openLogin()
+      fireEvent.click(demoButton())
+      tick(5_000)
+      expect(steps).toEqual([SET, 'assign /dashboard'])
+      expect(leaving()).toBe(false)
+      fireEvent.click(demoButton())
+      tick(400)
+      expect(steps).toEqual([SET, 'assign /dashboard', SET, 'assign /dashboard'])
+    })
+
+    it.each(['reduce', 'no-preference'] as const)('AC-17116.4 체험 이동에서 예외가 나면 바로 다시 누를 수 있다 (%s)', (preference) => {
+      openLogin(preference)
+      vi.spyOn(window.location, 'assign').mockImplementationOnce(() => { throw new Error('이동 실패') })
+      fireEvent.click(demoButton())
+      tick(400)
+      expect(leaving()).toBe(false)
+      fireEvent.click(demoButton())
+      tick(400)
+      expect(steps).toEqual([SET, SET, 'assign /dashboard'])
+    })
+
+    it.each(['구글', '체험'])('AC-17116.4·AC-17116.5 %s 쿠키 쓰기가 막혀도 화면이 남고 다시 누를 수 있다', (kind) => {
+      openLogin()
+      vi.spyOn(document, 'cookie', 'set').mockImplementationOnce(() => { throw new Error('쿠키 쓰기 실패') })
+      const button = kind === '구글' ? googleButton() : demoButton()
+      fireEvent.click(button)
+      expect(leaving()).toBe(false)
+      expect(button.getAttribute('aria-busy')).toBeNull()
+      expect(steps).toEqual([])
+      fireEvent.click(button)
+      tick(400)
+      expect(steps).toEqual(kind === '구글' ? [CLEAR, 'google'] : [SET, 'assign /dashboard'])
+    })
+
     it('AC-17116.6: 체험 이동 전에 뒤로 돌아오면 나가는 표시와 예약한 이동을 지우고 다시 누를 수 있다', () => {
       openLogin()
       fireEvent.click(demoButton())

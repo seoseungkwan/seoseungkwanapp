@@ -671,7 +671,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const linePeriod = useMemo(() => (fromSaved && snapKey !== null ? { ...period, savedAt: snapKey.updatedAt } : period), [fromSaved, snapKey, period])
   // 자료를 바꿔 읽는 동안 또는 읽기 실패 뒤에는 앞 기간의 합을 새 기간 이름과 함께 보이지 않는다.
   const headlineInput = data.readFailed && data.unsaved === null ? null : dayInput
-  const visits = useMemo(() => (headlineInput === null ? null : periodVisits(headlineInput)), [headlineInput])
+  const visits = useMemo(() => {
+    if (headlineInput === null) return null
+    // 저장본 최근 12달·올해 누적은 읽어 둔 이번 달도 기간 줄에서 빠진다.
+    const { range } = headlineInput
+    return periodVisits({ ...headlineInput, range: { ...range, current: { ...range.current, ...linePeriod.range } } })
+  }, [headlineInput, linePeriod.range])
   const periodLabel = plan.sides?.a.long ?? choices.find((option) => option.key === linePeriod.key)?.name ?? linePeriod.name
 
   // 받는 HTML 기간(AC-10027.2): [HTML로 받기]를 누를 때 보는 기간 자료 · 보고 기간 자료 · 저장본 기간(최근 30일 · 달마다 · 올해 누적)과 코드 이름을 준다.

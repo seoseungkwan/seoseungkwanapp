@@ -49,6 +49,8 @@ desktop.ini
 # Test and build outputs
 coverage/
 .vercel/
+# 사진 시험 입력 HTML은 Playwright가 실행 전에 비우는 폴더 밖에 둔다
+/e2e/.ui-glow-shots/
 # Playwright 산출물(실패 때 화면 글자 요약이 남을 수 있다) — 커밋하지 않는다
 test-results/
 playwright-report/

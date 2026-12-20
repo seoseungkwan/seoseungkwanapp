@@ -860,10 +860,33 @@ describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
     boardRow(key, span, EMPTY_TOTALS),
   ]
 
-  it.each([
+  const savedPeriods = [
     ['ytd', 'ytd', { from: '2026-01-01', to: '2026-10-31', prevFrom: '2025-01-01', prevTo: '2025-10-31' }, '1/1–10/31', '3억 400만'], // 304일
     ['q12m', 'q12m', { from: '2025-12-01', to: '2026-10-31', prevFrom: '2024-12-01', prevTo: '2025-11-30' }, '12/1–10/31', '3억 3,500만'], // 335일
-  ] as const)('AC-12701.5: 저장본으로 그린 %s는 기간 글과 매출이 같은 날(지난달 말일)까지다', async (pick, key, span, text, total) => {
+  ] as const
+
+  describe.each(savedPeriods)('저장본 %s 머리말', (pick, key, span, text) => {
+    async function openSaved(days: DayPayload[]) {
+      vi.mocked(readDays).mockImplementation(async ({ from, to }) => read(days.filter(({ day }) => from <= day && day <= to)))
+      vi.mocked(readSnapshots).mockResolvedValue(savedRows(key, span))
+      await openBitPc()
+      fireEvent.change(periodSelect(), { target: { value: pick } })
+      await waitFor(() => expect(pageText()).toContain(text))
+      return screen.getByRole('heading', { level: 1 })
+    }
+
+    it('AC-17113.2 기간 줄의 첫날과 지난달 말일은 세고 이번 달 내원은 뺀다', async () => {
+      const heading = await openSaved([day(span.from, 7), day(span.to, 13), day('2026-11-01', 32)])
+      expect(heading.querySelector('.sr-only')?.textContent).toBe('20')
+    }, 30_000)
+
+    it('AC-17113.3 이번 달에만 내원이 있으면 통계만 보인다', async () => {
+      const heading = await openSaved([day('2026-11-01', 32)])
+      expect(heading.textContent).toBe('통계')
+    }, 30_000)
+  })
+
+  it.each(savedPeriods)('AC-12701.5: 저장본으로 그린 %s는 기간 글과 매출이 같은 날(지난달 말일)까지다', async (pick, key, span, text, total) => {
     savedSalesDays()
     vi.mocked(readSnapshots).mockResolvedValue(savedRows(key, span))
     await openBitPc()

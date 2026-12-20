@@ -51,6 +51,12 @@ export type KakaoMapProps = {
 // 처음 확대 단계(카카오 1 가까움 ~ 14 멂). 범위·동이 없을 때만 그대로 쓴다
 const START_LEVEL = 4
 const TONE_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const
+const SWATCH = ['bg-chart-1', 'bg-chart-2', 'bg-chart-3', 'bg-chart-4', 'bg-chart-5'] as const
+
+// 범례 글자는 앱 바탕에 두고 색 칸만 지도와 같은 밝은 토큰을 쓴다.
+export function MapSwatch({ tone }: { tone: number }) {
+  return <i data-paper="" aria-hidden="true" className={`inline-block h-2.5 w-3.5 border border-line ${SWATCH[tone]}`} />
+}
 // 겹치면 위: 후보 → 역 → 경쟁 의원 → 한의원 → 둘레 다른 과 의원(작은 점이 가장 아래, 시안 miniMap 차례)
 const Z: Record<MarkKind, number> = { candidate: 5, station: 4, rival: 3, korean: 2, other: 1 }
 // Tailwind가 소스 글자에서 찾으므로 클래스는 통째로 적는다.
@@ -224,8 +230,8 @@ export function KakaoMap({
 
   // 범위 원
   useEffect(() => {
-    if (!map || !maps || !radiusM) return
-    const accent = tokenColor('--accent')
+    if (!map || !maps || !radiusM || !box.current) return
+    const accent = tokenColor(getComputedStyle(box.current), '--accent')
     const circle = new maps.Circle({
       center: toLatLng(maps, { lat, lng }),
       radius: radiusM,
@@ -241,7 +247,8 @@ export function KakaoMap({
 
   // 동 다각형 + 마우스를 올리면 뜨는 이름·점수
   useEffect(() => {
-    if (!map || !maps) return
+    if (!map || !maps || !box.current) return
+    const style = getComputedStyle(box.current)
     const layers: KLayer[] = []
     const listens: { target: KLayer; type: KEventType; handler: (e: KMouseEvent) => void }[] = []
     const listen = (target: KLayer, type: KEventType, handler: (e: KMouseEvent) => void) => {
@@ -249,8 +256,8 @@ export function KakaoMap({
       listens.push({ target, type, handler })
     }
     for (const area of latest.current.areas) {
-      const fill = tokenColor(TONE_TOKENS[area.tone])
-      const stroke = tokenColor(area.selected ? '--ink' : '--surface')
+      const fill = tokenColor(style, TONE_TOKENS[area.tone])
+      const stroke = tokenColor(style, area.selected ? '--ink' : '--surface')
       const polygon = new maps.Polygon({
         path: area.rings.map((ring) => ring.map(([x, y]) => new maps.LatLng(y, x))),
         strokeWeight: area.selected ? 3 : 1,

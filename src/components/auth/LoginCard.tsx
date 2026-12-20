@@ -44,7 +44,7 @@ const PRIVACY_ROW =
   'lg:[&>[data-qband]]:flex-wrap lg:[&>[data-qband]]:gap-2 lg:[&_.text-q-ink]:basis-full ' +
   'max-lg:flex max-lg:items-start max-lg:gap-3 max-lg:[&>[data-qband]]:contents max-lg:[&>[data-qband]>:is(span,strong)]:hidden'
 
-type LoginExit = { root: Element | null; timer?: number }
+type LoginExit = { root: Element | null; timer?: number; recovery: number }
 
 export function LoginCard({ failed }: { failed: boolean }) {
   const userAgent = useUserAgent()
@@ -58,7 +58,12 @@ export function LoginCard({ failed }: { failed: boolean }) {
   function beginExit(): LoginExit {
     const root = section.current?.closest('[data-login-root]') ?? null
     root?.setAttribute('data-leaving', '')
-    const exit = { root }
+    // 이동을 중지하면 pageshow 없이 같은 문서에 남는다. 이때도 두 단추를 다시 쓸 수 있게 한다.
+    const recovery = window.setTimeout(() => {
+      cancelExit()
+      setBusy(false)
+    }, 4_000)
+    const exit = { root, recovery }
     leaving.current = exit
     return exit
   }
@@ -67,6 +72,7 @@ export function LoginCard({ failed }: { failed: boolean }) {
     const exit = leaving.current
     if (!exit) return
     window.clearTimeout(exit.timer)
+    window.clearTimeout(exit.recovery)
     exit.root?.removeAttribute('data-leaving')
     leaving.current = null
   }
@@ -87,13 +93,23 @@ export function LoginCard({ failed }: { failed: boolean }) {
 
   function startDemo() {
     if (leaving.current) return
-    document.cookie = demoCookie()
-    const exit = beginExit()
-    const openDashboard = () => window.location.assign('/dashboard')
-    if (window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
-      exit.timer = window.setTimeout(openDashboard, 400)
-    } else {
-      openDashboard()
+    const openDashboard = () => {
+      try {
+        window.location.assign('/dashboard')
+      } catch {
+        cancelExit()
+      }
+    }
+    try {
+      document.cookie = demoCookie()
+      const exit = beginExit()
+      if (window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+        exit.timer = window.setTimeout(openDashboard, 400)
+      } else {
+        openDashboard()
+      }
+    } catch {
+      cancelExit()
     }
   }
 
@@ -101,9 +117,9 @@ export function LoginCard({ failed }: { failed: boolean }) {
     if (leaving.current) return
     const exit = beginExit()
     setBusy(true)
-    document.cookie = clearDemoCookie() // 다른 창에서 시작한 체험이 남아 있으면 돌아온 로그인 화면 대신 체험이 열린다(demo AC-14001.4)
     setStartFailed(false) // 앞서 실패한 카드를 지운다 → 구글로 넘어가는 동안·뒤로 가기로 돌아와도 남지 않는다
     try {
+      document.cookie = clearDemoCookie() // 다른 창에서 시작한 체험이 남아 있으면 돌아온 로그인 화면 대신 체험이 열린다(demo AC-14001.4)
       const { error } = await supabaseBrowser().auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: `${window.location.origin}/auth/callback` },

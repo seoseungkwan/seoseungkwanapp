@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,36 +20,16 @@ import { makeFacts, makeMonth, makeSeries } from '@/lib/consulting/fixtures'
 import type { DayShift } from '@/lib/staff/schedule'
 import type { Clinic, ClinicFacts, ClinicMember, ConsultNotes, MonthBoard } from '@/types/consulting'
 import type { StatsRxGroup } from '@/types/rxGroups'
+import { writeShot } from './shotHtml'
 
 // 사진 훑기 틀 — 컨설팅 (spec ui-glow TASK-15 · AC-17119.1, design.md '결정과 트레이드오프' 사진 훑기 틀).
 // 체험판이 막는 /consulting을 지어낸 자료로 앱 틀(AppShell) + 컨설팅 틀(ConsultingFrame, 왼쪽 메뉴)째 그려,
-// 자료를 다 읽은 뒤의 DOM을 test-results/ui-glow-shots/<이름>.html로 쓴다(커밋 안 함). 사진은 e2e/uiGlowShots.spec.ts가 빌드한 CSS를 붙여 1440 폭으로 찍는다.
+// 자료를 다 읽은 뒤의 DOM을 e2e/.ui-glow-shots/<이름>.html로 쓴다(커밋 안 함). 사진은 e2e/uiGlowShots.spec.ts가 빌드한 CSS를 붙여 1440 폭으로 찍는다.
 // 흉내는 그 화면의 시험(situation · analysis · work · report · meeting 의 *.test.tsx)과 같은 가짜 저장소(testStore · testBook · testCards)다.
 // 앱 길 · 로그인 · CSP는 건드리지 않는다. 의원 · 원장님 · 숫자는 모두 지어낸 값이다
 
 vi.setConfig({ testTimeout: 60_000 })
 configure({ asyncUtilTimeout: 20_000 }) // PC가 바쁘면 첫 그림이 1초를 넘는다
-
-const SHOT_DIR = join(process.cwd(), 'test-results', 'ui-glow-shots')
-/** 앱 뿌리(src/app/layout.tsx)의 <html lang="ko" class={글꼴 변수}>. 글꼴 변수 class 이름은 빌드가 정하므로 e2e가 빌드한 CSS에서 찾아 바꾼다 */
-const FONT_CLASS = '__ui_glow_font__'
-/** e2e가 빌드한 CSS(<style>)로 바꾸는 자리 */
-const CSS_SLOT = '<!--ui-glow-css-->'
-/** React가 속성이 아니라 DOM 값으로만 쥔 입력 상태(고른 칸 · 체크 · 적은 글)를 속성으로 옮긴다 — innerHTML에 남게 */
-function freezeForms() {
-  for (const option of document.querySelectorAll('option')) option.toggleAttribute('selected', option.selected)
-  for (const input of document.querySelectorAll('input')) {
-    if (input.type === 'checkbox' || input.type === 'radio') input.toggleAttribute('checked', input.checked)
-    else if (input.type !== 'file') input.setAttribute('value', input.value)
-  }
-  for (const area of document.querySelectorAll('textarea')) area.textContent = area.value
-}
-function writeShot(name: string) {
-  freezeForms()
-  mkdirSync(SHOT_DIR, { recursive: true })
-  const html = `<!doctype html><html lang="ko" class="${FONT_CLASS}"><head><meta charset="utf-8"><title>${name}</title>${CSS_SLOT}</head><body>${document.body.innerHTML}</body></html>`
-  writeFileSync(join(SHOT_DIR, `${name}.html`), html)
-}
 
 // ── 흉내 ─────────────────────────────────────────────────────
 
