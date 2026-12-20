@@ -638,15 +638,15 @@ describe('AC-212.2: base.module.css — 요소 초기화는 @layer base 안, 틀
     }
   })
 
-  // [랜딩 크기 클래스, 같은 크기의 ds 단추]
-  const SIZES: Array<[string, keyof typeof ds.button]> = [
-    ['.btnSm', 'primarySmall'],
-    ['.btnMd', 'primary'],
-    ['.btnLg', 'primaryLarge'],
+  // [랜딩 크기 클래스, 같은 크기였던 ds 단추, 그 크기 값]
+  // ui-mockb(앱 시안 B)는 앱 ds 단추 크기를 바꿨지만 랜딩(/)은 명세 밖이라 그대로 둔다 — ui-mockb 전 ds 값(32 · 36 · 44)을 글자 그대로 박는다
+  const SIZES: Array<[string, keyof typeof ds.button, Record<string, string>]> = [
+    ['.btnSm', 'primarySmall', { height: '32px', 'padding-inline': '12px', 'font-size': 'var(--fs-small)', 'line-height': 'var(--lh-small)', 'font-weight': '500' }],
+    ['.btnMd', 'primary', { height: '36px', 'padding-inline': '16px', 'font-size': 'var(--fs-body)', 'line-height': 'var(--lh-body)', 'font-weight': '500' }],
+    ['.btnLg', 'primaryLarge', { height: '44px', 'padding-inline': '20px', 'font-size': 'var(--fs-body)', 'line-height': 'var(--lh-body)', 'font-weight': '600' }],
   ]
-  it.each(SIZES)('AC-212.2: 단추 .btn + %s의 높이·좌우 여백·글자·굵기는 ds.button.%s와 같다(768px 이상)', (size, key) => {
-    const want = only(dsValues(ds.button[key]), SIZE_KEYS)
-    expect(Object.keys(want).sort(), `ds.button.${key}에서 읽은 크기 값`).toEqual([...SIZE_KEYS].sort())
+  it.each(SIZES)('AC-212.2: 단추 .btn + %s의 높이·좌우 여백·글자·굵기는 ui-mockb 전 ds.button.%s 값 그대로다(768px 이상)', (size, _key, want) => {
+    expect(Object.keys(want).sort()).toEqual([...SIZE_KEYS].sort())
     for (const bp of [768, 1024] as Bp[]) expect(landingValues(base(), ['.btn', size], SIZE_KEYS, bp), `@${bp}`).toEqual(want)
   })
 
@@ -677,17 +677,18 @@ describe('AC-212.2: base.module.css — 요소 초기화는 @layer base 안, 틀
     expectAt('.btn', 0, { display: 'inline-flex', 'align-items': 'center', 'justify-content': 'center', 'white-space': 'nowrap' })
   })
 
-  const CHIPS: Array<[string, keyof typeof ds.chip]> = [
-    ['.chipNeutral', 'neutral'],
+  // ui-mockb(앱 시안 B)는 앱 칩을 테두리 없는 꼬리표로 바꿨지만 랜딩(/)은 명세 밖이라 그대로 둔다 — ui-mockb 전 ds.chip 값을 글자 그대로 박는다
+  const CHIP_BASE = { height: '20px', 'padding-inline': '6px', gap: '4px', 'font-size': 'var(--fs-caption)', 'line-height': 'var(--lh-caption)', 'font-weight': '500', 'border-radius': 'var(--r-control)', 'border-width': '1px' }
+  const CHIPS: Array<[string, keyof typeof ds.chip, Record<string, string>]> = [
+    ['.chipNeutral', 'neutral', { ...CHIP_BASE, background: 'var(--canvas)', 'border-color': 'var(--line)', color: 'var(--ink-2)' }],
     // 사전점검 예시 패널 "알림"(ui-90 AC-421.6, 시안 chip-accent)
-    ['.chipAccent', 'accent'],
-    ['.chipPositive', 'positive'],
-    ['.chipWarning', 'warning'],
+    ['.chipAccent', 'accent', { ...CHIP_BASE, background: 'var(--accent-soft)', 'border-color': 'transparent', color: 'var(--accent-strong)' }],
+    ['.chipPositive', 'positive', { ...CHIP_BASE, background: 'var(--positive-soft)', 'border-color': 'transparent', color: 'var(--positive)' }],
+    ['.chipWarning', 'warning', { ...CHIP_BASE, background: 'var(--warning-soft)', 'border-color': 'transparent', color: 'var(--warning)' }],
   ]
-  it.each(CHIPS)('AC-212.2: 칩 .chip + %s는 ds.chip.%s와 높이·여백·사이·글자·굵기·모서리·테두리·색이 같다', (tone, key) => {
-    const want = dsValues(ds.chip[key])
+  it.each(CHIPS)('AC-212.2: 칩 .chip + %s는 ui-mockb 전 ds.chip.%s의 높이·여백·사이·글자·굵기·모서리·테두리·색 그대로다', (tone, _key, want) => {
     const keys = ['height', 'padding-inline', 'gap', 'font-size', 'line-height', 'font-weight', 'border-radius', 'border-width', ...TONE_KEYS]
-    expect(Object.keys(want).sort(), `ds.chip.${key}에서 읽은 값`).toEqual([...keys].sort())
+    expect(Object.keys(want).sort()).toEqual([...keys].sort())
     for (const bp of [0, 768, 1024] as Bp[]) expect(landingValues(base(), ['.chip', tone], keys, bp), `@${bp}`).toEqual(want)
   })
 
