@@ -20,7 +20,7 @@ Worker(uispull): 받을 것 정하기 · 엑셀 읽기 · 줄이기 → 이 PC �
 | `hello` | — | `{helperVersion, protocol, link:'direct'}` |
 | `uis.pair` | `clinic` 16진 64자 | `{paired:true}` |
 | `uis.state` | — | `UisState`(2.3) |
-| `uis.pull.start` | — | `{pull}` |
+| `uis.pull.start` | `quiet?` | `{pull}` |
 | `uis.pull.sheet` | `pull, report, grid, from, to, pick?` | `{ask}` |
 | `uis.pull.rx` | `pull, from, to, codes?` | `{ask}` |
 | `uis.pull.next` (환자 자료) | `pull` | 조각 → JSON `PullNext` |
@@ -28,6 +28,7 @@ Worker(uispull): 받을 것 정하기 · 엑셀 읽기 · 줄이기 → 이 PC �
 | `uis.store.list` | — | `{items:[{name,bytes,at}]}` |
 | `uis.store.load` (환자 자료) | `name` | 조각 → JSON `{data: base64 또는 null}` |
 | `uis.store.save` (보내기) | payload `name, part, parts, data` | 보내기 답 |
+| `uis.quiet.done` | `ok` | `{}`(버튼 불러오기를 끝냄 · 저절로 불러오기를 끝냄) |
 | `uis.erp.fill` | `from, to`(31일) | `{started:true}` |
 | `uis.erp.stop` · `uis.erp.window` | — | `{}` |
 | `uis.erp.auto` | `on, hour, minute, days, which, missed` | `{}` |
@@ -57,12 +58,13 @@ type UisState = {
     auto: { on: boolean; hour: number; minute: number; days: number[]; which: 'today' | 'yesterday'; missed: boolean }
     codes: number                                     // 골라 둔 처방 코드 수
     run: null | { from: string; to: string; day: string; step: 1 | 2 | 3 | 4 | 5; pct: number }
-    runs: Array<{ date: string; at: string; by: 'auto' | 'now' | 'span' | 'late'; result: 'filled' | 'part' | 'skipped' | 'failed'; cells: number | null; code: string | null }>
+    runs: Array<{ date: string; at: string; by: 'auto' | 'now' | 'span' | 'late'; result: 'filled' | 'part' | 'skipped' | 'failed'; cells: number | null; code: string | null; why: string | null }>
   }
   update: { version: string; applying: boolean }
+  quiet: { on: boolean; due: boolean }
 }
 ```
-`which` · `missed` 뜻은 도우미 설정(`Settings.cs`)과 같다.
+`which` · `missed` 뜻은 도우미 설정(`Settings.cs`)과 같다. `days`는 도우미와 같은 1=월 … 7=일. `why`는 `AutoErrors`의 정해 둔 글(자유 글 아님). `update` 옆에 `quiet: { on: boolean; due: boolean }`(REQ-18118: 버튼으로 한 번 끝냈나 · 지금 저절로 불러올 때인가).
 
 ### 2.4 트레이 (`helper/src/ErpAuto.Tray/Run/Door/`)
 - `DoorServer`: `Precheck.Windows.Serve.DirectServer`를 다시 쓴다. 표 · 판 · 잠금 이름은 인자로 뺀다(비트 도우미 기본값은 그대로).
@@ -83,6 +85,7 @@ type UisState = {
 - 포트 말: Worker → `{type:'ask', ticket, cmd, args | payload}`, 통로 → `{type:'chunk'|'end'|'result'|'error', ticket, …}`. 화면이 직접 부를 수 있는 것은 환자 자료가 아닌 명령뿐이다.
 - 짝 값 = SHA-256(`uis-pair|{병원 번호}`) 16진. 잇자마자 `hello` → `uis.pair`.
 - 상태: `off`(의사랑 아님 · 보는 중 · 체험판 · 데스크) · `connecting` · `ready` · `no-helper` · `old-helper` · `other-clinic` · `busy`.
+- 오류 번호: 웹이 아는 것은 `src/types/errors.ts`의 의사랑 묶음 스무 개뿐이다. 도우미의 더 긴 번호는 앞 번호로 줄이고(`E-AUTO-UIS-SCREEN-MENU` → `E-AUTO-UIS-SCREEN`), 그래도 모르면 `E-UIS-PULL`이다. 원래 번호는 화면의 오류 번호 자리에만 그대로 보인다.
 - 고칠 울타리: `eslint.config.mjs`, `src/guardrails.test.ts`(두 자리 허용), `src/lib/csp.ts`, 관련 headers 시험.
 
 ## 5. 불러오기 Worker (TASK-6)
@@ -92,8 +95,8 @@ type UisState = {
 ```ts
 type UisMonthBlob = {
   v: 1; month: string; made: string            // 'YYYY-MM-DD HH:MM'
-  parts: HapbonParts                            // uis-merge 합본과 같은 모양(patient 칸은 늘 null)
-  doses: Array<[day: Ymd, code: string, qty: number]>
+  parts: HapbonParts                            // uis-merge 합본과 같은 모양(patient 칸은 늘 null, 처방 줄에 dose)
+  rsv: { days: Array<[day: Ymd, total: number, visited: number]>; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
   done: Ymd[]                                   // 다 받은 날(쉰 날 포함)
   gaps: { rx: Array<{ code: string; name: string }>; sheets: Array<{ day: Ymd; kind: 'dayppl' | 'paid' | 'paysum' }> }
 }
@@ -101,8 +104,13 @@ type UisPeopleBlob = { v: 1; rows: Array<[chart: string, name: string, phone: st
 type UisRsvBlob = { v: 1; at: string; span: DateRange; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
 type UisIndexBlob = { v: 1; months: Record<string, { done: Ymd[]; worked: Ymd[] }>; at: string }
 ```
+- `RxlogRow`에 `dose?: number | null`을 더한다(총투여량). 손으로 넣은 처방 기록에는 없다. 재고 나간 양은 (날, 코드)로 더해 쓴다.
 - 하루가 끝날 때마다 메모리에, 달 조각이 끝나거나 멈출 때 저장. 처방 줄은 달 조각 끝에 한 번이라 멈추면 그 조각의 처방 날은 덮은 날이 아니다(그 날은 `done`에도 안 넣는다).
 - 통계 Worker에 `uis-store` 일을 더한다: 포트로 `index`와 필요한 달을 읽어 `HapbonParts`들을 합치기 엔진에 합본으로 넣고 `UisMergeReply`를 답한다. 여러 달의 `made`가 달라도 달끼리 겹치지 않으므로 지금 규칙이 그대로 맞는다.
+
+## 5-1. 기준표대로 카드 (TASK-14)
+- `UisCaps`의 늘 거짓이던 `dose` · `nextRsv`를 자료가 있으면 참으로, 예약 카드는 `rsv` 덮은 날로 본다. 예약 줄은 (날, 차트, 왔나)와 날 합계만 쓰고 종류 · 취소 · 잡은 날은 없다.
+- 카드마다 기준표의 '필요한 칸'과 지금 셈이 맞는지 표로 확인하고, 다른 것만 고친다.
 
 ## 6. 올리기 (TASK-7 · 8)
 - `src/components/uispull/publish.ts`: 올리기 전용 통계 Worker 하나를 띄워 `uis-store` → `saveUisPlan` → 빠른 기간(`snapshot/spans`의 일 목록 그대로) `keyRows` · `boardRow` → 고른 기간 → 새 엑셀. 저장 실패는 줄 단위로 모아 [다시 올리기].
@@ -124,6 +132,12 @@ type UisIndexBlob = { v: 1; months: Record<string, { done: Ymd[]; worked: Ymd[] 
 - 준비 신호: 새 트레이가 켜지면 `%LOCALAPPDATA%\Seoseungkwan\ErpAuto\ready-<판>.txt`를 쓴다(이름 있는 신호는 높은 권한 ↔ 보통 권한 사이에서 안 켜질 수 있음). 일꾼은 30초 기다려 없으면 되돌린다.
 - 새 일감 `.github/workflows/uis-helper.yml`: 태그 `uis-helper-v*` → 빌드 · 시험(가짜 의사랑 뺌) → zip 속 글 검사 → 서명(`HELPER_SIGN_KEY`) → 릴리스.
 - 사이트 `public/uis-helper-update/latest.json`은 처음엔 1.1.0. 미들웨어 공개 경로에 더한다.
+
+## 8-1. 웹앱을 안 열어도 (REQ-18118, TASK-13)
+- 비트 도우미의 조용히 열기(`specs/quiet-upload`, ADR-100)와 같은 부품을 쓴다: 브라우저 찾기 · 작은 창 · 스스로 닫기. 그 갈래가 먼저 합쳐진 뒤에 만든다.
+- 도우미: `RunEngine`의 시간표가 ERP 회차 뒤 `quiet.due`를 켠다. 창구에 붙은 웹이 있으면 `uis.state`로 그것을 보고 불러오기를 시작하고, 없으면 도우미가 조용한 쪽을 연다. 저절로 회차의 '사람이 쓰면 멈춤'은 ERP 저절로 회차의 규칙(REQ-17008)을 그대로 쓴다: `uis.pull.start {quiet:true}`.
+- 로그인이 풀린 때의 열쇠 발급 · 확인은 quiet-upload의 표와 함수를 `kind = 'uis'`로 다시 쓴다. 합계 저장 함수(TASK-8)는 처음부터 로그인 길과 열쇠 길이 같은 안쪽 함수를 부르게 나눈다.
+- 웹: `/uis-pull` 쪽은 `UisPullProvider`와 `publish`만 돌리고 화면은 '의사랑 자료를 올리고 있어요' 한 줄이다.
 
 ## 9. 새 ADR
 - ADR-096 의사랑 도우미 창구 47614와 환자 줄이 지나는 길(트레이 메모리까지) — ADR-095의 '트레이로는 합계만'은 ERP 회차에만 남는다

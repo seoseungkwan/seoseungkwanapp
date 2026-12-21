@@ -157,8 +157,9 @@ const SCREENSHOT = [/\bCopyFromScreen\b/, /\bPrintWindow\b/, /\bBitBlt\b/, /\bCa
 describe('REQ-17021 울타리 — 트레이 네트워크', () => {
   it('AC-17021.1 1판 트레이(helper/src/ErpAuto.Tray) C#에는 HTTP · 소켓 코드가 없다(ERP는 브라우저가 감)', () => {
     const tray = path.join(SRC, 'ErpAuto.Tray')
-    // 2판 새 판 확인(TASK-9)이 올 자리는 그 TASK의 허용 목록 시험이 본다
-    const files = filesOf([tray], /\.cs$/).filter((f) => !rel(f).startsWith('helper/src/ErpAuto.Tray/Run/Update/'))
+    // 네트워크 코드가 있어도 되는 자리는 둘뿐이다(spec uis-helper design.md 2.4): 새 판 확인 · 이 PC 안 창구(127.0.0.1:47614)
+    const OPEN = ['helper/src/ErpAuto.Tray/Run/Update/', 'helper/src/ErpAuto.Tray/Run/Door/']
+    const files = filesOf([tray], /\.cs$/).filter((f) => !OPEN.some((dir) => rel(f).startsWith(dir)))
     expect(hits(files, NETWORK)).toEqual([])
     // csproj도 네트워크 묶음을 직접 부르지 않는다
     const projects = filesOf([tray], /\.csproj$/)
@@ -259,6 +260,15 @@ describe('REQ-17021 울타리 — 결정 기록', () => {
     expect(line).toContain('ErpAutoAgent.exe')
     expect(line).toContain('%ProgramData%\\Seoseungkwan\\ErpAuto\\out')
     expect(line).toContain('비밀번호는 두지 않고')
+  })
+
+  it('AC-18101.4 의사랑 도우미 결정(ADR-096~099)이 docs/ADR.md와 CLAUDE.md에 있다', () => {
+    const adr = text(path.join(ROOT, 'docs', 'ADR.md'))
+    for (const n of ['096', '097', '098', '099']) expect(adr).toMatch(new RegExp(`^### ADR-${n}: `, 'm'))
+    const line = text(path.join(ROOT, 'CLAUDE.md')).split(/\r?\n/).find((l) => l.startsWith('- 예외 (ADR-096~099): 의사랑 도우미(`specs/uis-helper`'))
+    expect(line, 'CLAUDE.md의 ADR-096~099 줄').toBeDefined()
+    expect(line).toMatch(/127\.0\.0\.1:47614/)
+    expect(line).toMatch(/서버에는 합계만/)
   })
 
   it('AC-17021.4 docs/ADR.md에 ADR-095이 있다', () => {

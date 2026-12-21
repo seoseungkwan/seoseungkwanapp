@@ -11,4 +11,9 @@
   <ItemGroup>
     <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 의사랑 도우미 창구 명령 표(spec uis-helper design.md 2.1). 웹과 같은 파일 하나 -->
+    <EmbeddedResource Include="../../../src/lib/bridge/uisCommands.json" LogicalName="uisCommands.json" />
+  </ItemGroup>
 </Project>

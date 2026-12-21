@@ -54,8 +54,14 @@
 
 ## TASK-8: 올리기 — uis_spans · 저장본 caps · 바구니
 - REQ: REQ-18110, REQ-18111 (AC-18111.3), REQ-18113 (AC-18113.1 · .4의 자료 쪽)
-- Files: supabase/migrations/20261222120000_uis_helper.sql, src/uis-helper-sql.test.ts, src/lib/storage/uisSpans*.ts, src/lib/storage/uisBooks*.ts, src/lib/payload/**, src/lib/auth/adminRemove*.ts, src/components/uispull/publish*.ts, src/components/stats/snapshot/**, src/types/snapshot.ts, src/types/db.ts, src/types/statsBoard.ts
+- Files: supabase/migrations/20261222120000_uis_helper.sql, src/uis-helper-sql.test.ts, src/lib/storage/uisSpans*.ts, src/lib/storage/uisBooks*.ts, src/lib/payload/**, src/lib/auth/adminRemove*.ts, src/components/uispull/publish*.ts, src/components/stats/snapshot/**, src/types/snapshot.ts, src/types/db.ts
 - Tests: src/uis-helper-sql.test.ts, src/lib/storage/uisSpans.test.ts, src/lib/storage/uisBooks.test.ts, src/components/uispull/publish.test.ts
+- TDD: required
+
+## TASK-14: 기준표대로 카드 — 의사랑 예약 · 총투여량 · 다음 예약
+- REQ: REQ-18119
+- Files: src/lib/analytics/**, src/lib/parsers/uisarang/merge/**, src/workers/stats/**, src/components/stats/board/**, src/components/stats/uismerge/**, src/types/uisMerge.ts, src/types/stats.ts, src/types/statsBoard.ts
+- Tests: src/lib/analytics/uisCards.test.ts, src/components/stats/board/uisCards.test.tsx
 - TDD: required
 
 ## TASK-10: ERP 마감 탭 [마감하기] · 코드 설정 잇기
@@ -79,6 +85,12 @@
 - TDD: required
 
 # Phase 5
+
+## TASK-13: 웹앱을 안 열어도 올라가기
+- REQ: REQ-18118
+- Files: helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/Tray/**, helper/tests/uis-helper-quiet.dotnet.test.ts, src/app/uis-pull/**, src/components/uispull/**, src/middleware.ts, src/middleware.test.ts
+- Tests: helper/tests/uis-helper-quiet.dotnet.test.ts, src/components/uispull/quiet.test.tsx
+- TDD: required
 
 ## TASK-12: 묶기 — 글 · 안내 · 화면 사진 · 설치 파일
 - REQ: REQ-18101 ~ REQ-18117 전체 확인

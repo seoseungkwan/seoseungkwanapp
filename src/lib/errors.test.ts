@@ -6,6 +6,90 @@ import type { UisRefuseCode } from '@/types/uisarang'
 import { STAFF_ERROR_CODES } from '@/types/staff'
 import { ERRORS, errorInfo, isErrorCode } from './errors'
 
+// 의사랑 자료 불러오기(specs/uis-helper): 웹이 정하는 E-UIS- 일곱 + 의사랑 도우미가 주는 E-AUTO- 열셋. 끝 마침표 없음
+const UIS_PULL = {
+  'E-UIS-OTHER-CLINIC': {
+    what: '이 PC의 의사랑 도우미는 다른 의원 것이에요',
+    fix: '처음 연결한 의원 계정으로 로그인해 주세요. 의원이 바뀌었으면 오류 번호와 함께 문의해 주세요',
+  },
+  'E-UIS-NOT-PAIRED': {
+    what: '의사랑 도우미와 연결이 끝나지 않았어요',
+    fix: '화면을 새로 고쳐 주세요. 그래도 같으면 의사랑 도우미를 껐다 켜 주세요',
+  },
+  'E-UIS-STORE': {
+    what: '이 PC에 둔 의사랑 자료를 읽지 못했어요',
+    fix: '[자료 불러오기]를 다시 눌러 주세요. 윈도우 사용자가 바뀌었으면 처음부터 다시 불러와야 해요',
+  },
+  'E-UIS-PULL': {
+    what: '의사랑 자료를 불러오지 못했어요',
+    fix: '의사랑 통계가 켜져 있는지 보고 [자료 불러오기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요',
+  },
+  'E-UIS-PUBLISH': {
+    what: '불러온 숫자를 서버에 올리지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 올리기]를 눌러 주세요. 불러온 자료는 이 PC에 남아 있어요',
+  },
+  'E-UIS-SPAN': {
+    what: '저장된 의사랑 통계를 읽지 못했어요',
+    fix: '인터넷 연결을 확인하고 화면을 새로 고쳐 주세요',
+  },
+  'E-UIS-BOOK': {
+    what: '새 엑셀을 만들거나 받지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요',
+  },
+  'E-AUTO-UIS-LOGIN': {
+    what: '의사랑 통계에 로그인이 안 돼 있어요',
+    fix: '의사랑에서 통계를 열어 로그인한 뒤 [자료 불러오기]를 다시 눌러 주세요',
+  },
+  'E-AUTO-UIS-SCREEN': {
+    what: '의사랑 통계 화면이 달라 누르지 않았어요',
+    fix: '의사랑 통계를 껐다 켠 뒤 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요',
+  },
+  'E-AUTO-UIS-BACKUP': {
+    what: '의사랑이 백업 중이라 기다리다 멈췄어요',
+    fix: '백업이 끝난 뒤 다시 눌러 주세요. 받은 데까지는 남아 있어요',
+  },
+  'E-AUTO-UIS-WINDOW': {
+    what: '의사랑 통계에 모르는 창이 떠서 멈췄어요',
+    fix: '그 창을 읽고 닫은 뒤 다시 눌러 주세요. 받은 데까지는 남아 있어요',
+  },
+  'E-AUTO-UIS-DATE-SET': {
+    what: '의사랑 통계에 날짜를 넣지 못했어요',
+    fix: '의사랑 통계를 껐다 켠 뒤 다시 눌러 주세요',
+  },
+  'E-AUTO-UIS-SAVE': {
+    what: '의사랑 엑셀을 저장하지 못했어요',
+    fix: '다운로드 폴더에 남은 의사랑 엑셀이 있으면 지우고 다시 눌러 주세요',
+  },
+  'E-AUTO-UIS-READ': {
+    what: '받은 의사랑 엑셀을 읽지 못했어요',
+    fix: '한셀 · 엑셀을 모두 닫고 다시 눌러 주세요',
+  },
+  'E-AUTO-UIS-LEFT': {
+    what: '받은 의사랑 엑셀을 지우지 못했어요',
+    fix: '한셀 · 엑셀을 모두 닫고 다시 눌러 주세요. 환자 정보가 남지 않게 다음에 저절로 다시 지워요',
+  },
+  'E-AUTO-UIS-SLOW': {
+    what: '의사랑 통계가 응답하지 않아요',
+    fix: '의사랑 통계를 껐다 켠 뒤 다시 눌러 주세요. 받은 데까지는 남아 있어요',
+  },
+  'E-AUTO-BUSY': {
+    what: '의사랑 도우미가 다른 일을 하는 중이에요',
+    fix: 'ERP 채우기가 끝난 뒤 다시 눌러 주세요',
+  },
+  'E-AUTO-LOCKED': {
+    what: 'PC가 잠겨 있어 멈췄어요',
+    fix: 'PC 잠금을 풀고 다시 눌러 주세요. 받은 데까지는 남아 있어요',
+  },
+  'E-AUTO-NOT-IDLE': {
+    what: 'PC를 쓰는 중이라 멈췄어요',
+    fix: 'PC를 안 쓸 때 저절로 이어서 해요',
+  },
+  'E-AUTO-AGENT': {
+    what: '의사랑을 누르는 도우미를 켜지 못했어요',
+    fix: '의사랑 도우미를 껐다 켜 주세요. 그래도 같으면 의사랑 도우미를 다시 깔아 주세요',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
 // ErrorCode에 번호를 더하거나 빼면 이 목록도 같이 고쳐야 타입 검사가 통과한다
 const ALL_CODES = [
   'E-PARSE-COLUMN',
@@ -213,6 +297,26 @@ const ALL_CODES = [
   'E-UIS-REPLACED',
   'E-UIS-RXLOG-SHAPE',
   'E-UIS-MERGE-BIG',
+  'E-UIS-OTHER-CLINIC',
+  'E-UIS-NOT-PAIRED',
+  'E-UIS-STORE',
+  'E-UIS-PULL',
+  'E-UIS-PUBLISH',
+  'E-UIS-SPAN',
+  'E-UIS-BOOK',
+  'E-AUTO-UIS-LOGIN',
+  'E-AUTO-UIS-SCREEN',
+  'E-AUTO-UIS-BACKUP',
+  'E-AUTO-UIS-WINDOW',
+  'E-AUTO-UIS-DATE-SET',
+  'E-AUTO-UIS-SAVE',
+  'E-AUTO-UIS-READ',
+  'E-AUTO-UIS-LEFT',
+  'E-AUTO-UIS-SLOW',
+  'E-AUTO-BUSY',
+  'E-AUTO-LOCKED',
+  'E-AUTO-NOT-IDLE',
+  'E-AUTO-AGENT',
   'E-REVISIT-KEY',
   'E-REVISIT-IP',
   'E-REVISIT-HOSPITAL',
@@ -1818,7 +1922,7 @@ describe('AC-8020.4 저절로 올리기 오류 번호 셋', () => {
   )
 
   it('AC-8020.4: 이 명세가 더하는 E-AUTO- 번호는 표의 셋뿐이고, 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => /^E-AUTO-/.test(code)).sort()).toEqual(Object.keys(AUTO_UPLOAD).sort())
+    expect(Object.keys(ERRORS).filter((code) => /^E-AUTO-/.test(code)).sort()).toEqual([...Object.keys(AUTO_UPLOAD), ...Object.keys(UIS_PULL).filter((code) => code.startsWith('E-AUTO-'))].sort())
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
 
@@ -2111,7 +2215,9 @@ describe('AC-8814.1 의사랑 엑셀 오류 번호 열다섯', () => {
 
   // uis-merge(specs/uis-merge requirements.md '오류 번호')가 다섯을 더해 E-UIS- 번호는 스물이 됐다 — 이 명세의 열다섯은 그대로다
   it('AC-8814.1: 이 명세가 더하는 E-UIS- 번호는 표의 열다섯뿐이고(uis-merge 다섯 빼고), 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-UIS-')).sort()).toEqual([...Object.keys(UIS), ...Object.keys(UIS_MERGE)].sort())
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-UIS-')).sort()).toEqual(
+      [...Object.keys(UIS), ...Object.keys(UIS_MERGE), ...Object.keys(UIS_PULL).filter((code) => code.startsWith('E-UIS-'))].sort(),
+    )
     expect(Object.keys(UIS)).toHaveLength(15)
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
@@ -2757,5 +2863,14 @@ describe('수입지출 오류 번호(specs/cashbook)', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of codes) expect(union).toContain(`'${code}'`)
+  })
+})
+
+describe('AC-18107.1 의사랑 자료 불러오기 오류 번호', () => {
+  it.each(Object.keys(UIS_PULL) as Array<keyof typeof UIS_PULL>)('AC-18107.1: %s는 번호가 있고 무엇이·어떻게 고치나가 정한 글 그대로다(끝 마침표 없음)', (code) => {
+    expect(isErrorCode(code), code).toBe(true)
+    expect(ALL_CODES, code).toContain(code)
+    expect(errorInfo(code)).toEqual(UIS_PULL[code])
+    expect(errorInfo(code).fix.endsWith('.'), code).toBe(false)
   })
 })

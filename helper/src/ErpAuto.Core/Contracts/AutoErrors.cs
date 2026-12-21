@@ -93,6 +93,13 @@ public static class AutoErrors
     public const string UpdateOld = "E-AUTO-UPDATE-OLD";
     public const string UpdateProduct = "E-AUTO-UPDATE-PRODUCT";
     public const string UpdateBad = "E-AUTO-UPDATE-BAD";
+    // 자료 불러오기(spec uis-helper): 부탁 하나 · 처방 하나를 못 받은 까닭
+    /// <summary>이름 · 총투여량이 같은 처방이 둘 이상이라 어느 줄인지 못 정함</summary>
+    public const string PullTwin = "E-AUTO-PULL-TWIN";
+    /// <summary>눌렀지만 아래 표가 그 처방인지 확인되지 않음</summary>
+    public const string PullUnsure = "E-AUTO-PULL-UNSURE";
+    /// <summary>누를 조건이 안 맞아 줄을 누르지 않음</summary>
+    public const string PullRow = "E-AUTO-PULL-ROW";
 
     private sealed class Texts
     {
@@ -169,6 +176,9 @@ public static class AutoErrors
         [UpdateOld] = new(AgentNow, AgentPast, AgentShort, false),
         [UpdateProduct] = new(AgentNow, AgentPast, AgentShort, false),
         [UpdateBad] = new(AgentNow, AgentPast, AgentShort, false),
+        [PullTwin] = Same("이름과 양이 같은 처방이 둘이라 어느 것인지 정하지 못했어요", "같은 처방 둘", false),
+        [PullUnsure] = Same("누른 처방이 맞는지 확인하지 못해 쓰지 않았어요", "처방 확인 못 함", true),
+        [PullRow] = Same("의사랑 표의 줄을 누르지 못했어요", "줄 못 누름", true),
     };
 
     /// <summary>번호 전부(정한 차례)</summary>

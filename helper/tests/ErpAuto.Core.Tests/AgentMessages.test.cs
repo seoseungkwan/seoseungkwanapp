@@ -12,7 +12,7 @@ public class AgentMessagesTests
     [Fact]
     public void AC_17003_1_only_five_commands()
     {
-        Assert.Equal(new[] { "check", "export", "codes", "cancel", "update", "codes-year" }, AgentMessages.Commands);
+        Assert.Equal(new[] { "check", "export", "codes", "cancel", "update", "codes-year", "sheet", "rx" }, AgentMessages.Commands);
         Assert.Equal(AgentCommand.Check, AgentMessages.ParseRequest("{\"v\":1,\"id\":1,\"cmd\":\"check\"}").Request!.Command);
         var export = AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"export\",\"date\":\"2026-12-18\"}").Request!;
         Assert.Equal(AgentCommand.Export, export.Command);

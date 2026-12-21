@@ -40,6 +40,8 @@ export type RxlogRow = {
   first: boolean | null
   room: string | null
   patient: string | null
+  /** 총투여량(자료 불러오기로 받은 줄만, spec uis-helper AC-18119.4). 손으로 넣은 처방 기록에는 없다 */
+  dose?: number | null
 }
 
 /** 환자별 수납(일일수입통계 아래쪽 표) 한 줄 = (차트, 날). 금액은 원 미만을 버린 정수, 칸이 없으면 null(total은 꼭 있음) */

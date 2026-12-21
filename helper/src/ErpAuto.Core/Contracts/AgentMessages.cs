@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace ErpAuto.Core.Contracts;
 
-public enum AgentCommand { Check, Export, Codes, Cancel, Update, CodesYear }
+public enum AgentCommand { Check, Export, Codes, Cancel, Update, CodesYear, Sheet, Rx }
 
 public enum FstatState { Running, Login, None }
 
@@ -57,6 +57,17 @@ public sealed class AgentRequest
     public string? Sha256 { get; set; }
     public string? Sig { get; set; }
     public string? Zip { get; set; }
+    // sheet · rx만(spec uis-helper REQ-18103 · 18104)
+    /// <summary>sheet: income · visits · rsv · rx(위쪽만)</summary>
+    public string? Report { get; set; }
+    /// <summary>sheet: upper · lower</summary>
+    public string? Grid { get; set; }
+    public string? From { get; set; }
+    public string? To { get; set; }
+    /// <summary>sheet 아래쪽만: 검색하지 않고 위 표의 이 줄(0 ~ 4)을 눌러 다시 받는다</summary>
+    public int? Pick { get; set; }
+    /// <summary>rx: 이 코드의 줄만 누른다(비었으면 모두, AC-18104.3)</summary>
+    public IReadOnlyList<string> Codes { get; set; } = Array.Empty<string>();
 }
 
 /// <summary>요청 읽은 것: Request 아니면 Code(`E-AUTO-PIPE-BAD`)</summary>
@@ -160,7 +171,7 @@ public sealed class AgentReply
 /// <summary>관 말(design.md 4절). 모든 말에 `v: 1` · `id`(1 ~ 2^31-1). 실패 답은 `{ ok: false, code }`뿐</summary>
 public static class AgentMessages
 {
-    public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update", "codes-year" };
+    public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update", "codes-year", "sheet", "rx" };
     public const int MaxDaysBack = 62;
     /// <summary>규칙은 17줄 × 20개까지, 같이 있을 처방은 다섯까지(AC-17024.3)</summary>
     public const int MaxRules = 340;
@@ -177,6 +188,8 @@ public static class AgentMessages
         ["cancel"] = (AgentCommand.Cancel, new string[0]),
         ["update"] = (AgentCommand.Update, new[] { "version", "sha256", "sig", "zip" }),
         ["codes-year"] = (AgentCommand.CodesYear, new[] { "days" }),
+        ["sheet"] = (AgentCommand.Sheet, new[] { "report", "grid", "from", "to" }),
+        ["rx"] = (AgentCommand.Rx, new[] { "from", "to" }),
     };
 
     /// <summary>codes-year로 받을 수 있는 날수: 30일 · 3개월 · 1년(AC-17015.15)</summary>
@@ -202,6 +215,8 @@ public static class AgentMessages
             if (shape.cmd == AgentCommand.Update ? !allowUpdate : bytes > PipeLine.RequestMax) return Bad(id);
             var allowed = new HashSet<string>(shape.fields) { "v", "id", "cmd" };
             if (shape.cmd == AgentCommand.Export) allowed.UnionWith(new[] { "rules", "treats" });
+            if (shape.cmd == AgentCommand.Sheet) allowed.Add("pick");
+            if (shape.cmd == AgentCommand.Rx) allowed.Add("codes");
             foreach (var p in root.EnumerateObject())
             {
                 if (!allowed.Contains(p.Name)) return Bad(id);
@@ -224,9 +239,14 @@ public static class AgentMessages
                     case "sha256": request.Sha256 = value; break;
                     case "sig": request.Sig = value; break;
                     case "zip": request.Zip = value; break;
+                    case "report": request.Report = value; break;
+                    case "grid": request.Grid = value; break;
+                    case "from": request.From = value; break;
+                    case "to": request.To = value; break;
                 }
             }
             if (request.Command == AgentCommand.Export && !Ymd.IsValid(request.Date)) return Bad(id);
+            if ((request.Command == AgentCommand.Sheet || request.Command == AgentCommand.Rx) && !PullMessages.Fits(request, root)) return Bad(id);
             if (root.TryGetProperty("rules", out var rules))
             {
                 if (ReadRules(rules) is not IReadOnlyList<ExportRule> list) return Bad(id);
