@@ -223,7 +223,7 @@ public static class Texts
                 new CodeLine("surgery", "수술", true, false),
             }),
         new CodeSection("운영 지표 · 환자현황",
-            "ESWT Standard · Radial · 물리치료내원은 고른 코드의 총투여량을 더해 채워요. 물리치료내원은 일일수입통계 재진수에서 빼서 재진을 채워요.\n주사1회환자 · 신환주사환자 · 신환주사건수는 의사랑 합계로 셀 수 없어 ERP에서 직접 넣어요.",
+            "ESWT Standard · Radial · 물리치료내원은 고른 코드의 총투여량을 더해 채워요. 물리치료내원은 일일수입통계 재진수에서 빼서 재진을 채워요.\n주사1회환자는 의사랑 합계로 셀 수 없어 ERP에서 직접 넣어요. 신환주사환자 · 신환주사건수는 씨암 · SONO 건수 코드로 세어 채워요.",
             new[]
             {
                 new CodeLine("eswtStd", "ESWT Standard", true, false), new CodeLine("eswtRadial", "ESWT Radial", true, false),
@@ -464,7 +464,7 @@ public static class Texts
     public static string DoneHead(string day) => $"{Ymd.MonthDay(day)} ERP 마감을 채웠어요";
     public static string DoneBody(DoneView d) => $"칸 {d.Cells}개를 채웠어요. 받은 엑셀은 지웠어요.";
     public static string ManualHead(int n) => $"직접 넣을 칸 {n}개:";
-    public static readonly IReadOnlyList<string> ManualNames = new[] { "주사1회환자", "신환주사환자", "신환주사건수" };
+    public static readonly IReadOnlyList<string> ManualNames = new[] { "주사1회환자" };
 
     /// <summary>직접 넣을 칸 이름 줄: 받지 않은 보고서 줄 이름을 이어 붙이고 다섯 넘으면 `외 n개`</summary>
     public static string ManualLine(IReadOnlyList<string>? extra = null)
@@ -553,7 +553,7 @@ public static class Texts
             row.Detail = all.Any(p => p.Day == l.Day && p.Run != l.Run) ? "그날 못 했음" : "그날 PC가 꺼져 있었음";
         else if (l.Status == "skipped") row.Detail = "ERP에서 확정된 날이라 건너뜀";
         else if (l.How == RunHow.Now) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
-        // 저절로 · 기간 채우기: 10절 6번은 직접 넣을 칸이 늘 있는 세 칸보다 많을 때만(AC-17016.3 · 17023.6)
+        // 저절로 · 기간 채우기: 10절 6번은 직접 넣을 칸이 늘 있는 한 칸보다 많을 때만(AC-17016.3 · 17023.6)
         else if (l.NotPut > ManualNames.Count) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
         else row.Detail = $"엑셀 {l.Files}개 받음 · 읽은 뒤 지움";
         // 기다린 날 · 다시 한 날 · 놓친 날에 가려지지 않게 뒤에 잇는다(10절)

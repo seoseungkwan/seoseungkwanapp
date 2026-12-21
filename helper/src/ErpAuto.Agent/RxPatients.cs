@@ -9,8 +9,8 @@ using ErpAuto.Uis;
 namespace ErpAuto.Agent;
 
 /// <summary>
-/// 같이 있으면 세지 않을 처방(REQ-17024): 기간별처방통계를 받은 바로 뒤, 규칙에 넣은 코드의 줄만 한 번씩 눌러 아래 오른쪽 표(환자 줄)를 받아 뺄 수를 센다.
-/// 자리는 아래 왼쪽 표(날짜별 합, 환자 정보 없음)의 [처방] 이름과 총투여량으로 확인한 뒤에만 믿는다. 차트번호는 이 클래스 밖으로 나가지 않는다
+/// 기간별처방통계의 환자 줄(REQ-17024 · 17025): 위쪽 표를 받은 바로 뒤, 규칙이나 치료별 신환에 쓰는 코드의 줄만 한 번씩 눌러 아래 오른쪽 표(환자 줄)를 받는다.
+/// 자리는 아래 왼쪽 표(날짜별 합, 환자 정보 없음)의 [처방] 이름과 총투여량으로 확인한 뒤에만 믿는다. 차트번호는 ExportRun의 셈까지만 쓰고 관으로 나가지 않는다
 /// </summary>
 public sealed class RxPatients
 {
@@ -65,13 +65,17 @@ public sealed class RxPatients
     }
 
     /// <summary>줄 · 코드마다 뺄 수(못 알아냈으면 Qty 없음). 회차를 멈출 번호만 AgentException으로 던진다(AC-17024.10)</summary>
-    public static IReadOnlyList<RxExcluded> Run(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<RxRule> rules, CancellationToken cancel, Action<TimeSpan>? pause = null)
+    public static IReadOnlyList<RxExcluded> Run(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<RxRule> rules, CancellationToken cancel, Action<TimeSpan>? pause = null) =>
+        RxRules.Count(lines, rules, Slips(driver, run, date, lines, RxRules.Needed(lines, rules), cancel, pause));
+
+    /// <summary>볼 줄(위에서 아래로)마다 차트번호별 총투여량. 못 읽은 줄은 null. 회차를 멈출 번호만 던진다</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> Slips(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<int> need,
+        CancellationToken cancel, Action<TimeSpan>? pause = null)
     {
         var slips = new Dictionary<int, IReadOnlyDictionary<long, double>?>();
-        var need = RxRules.Needed(lines, rules);
         var walk = new RxPatients(driver, run, date, lines, cancel, pause ?? Thread.Sleep);
         foreach (var i in need) slips[i] = walk.Read(i);
-        return RxRules.Count(lines, rules, slips);
+        return slips;
     }
 
     // ---- 줄 하나 ----

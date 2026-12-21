@@ -201,10 +201,13 @@ internal sealed class FakeDriver : IFstatDriver
     /// <summary>다시 받을 때 바뀌어 있을 위쪽 표. 없으면 앞에 받은 것 그대로</summary>
     public Dictionary<int, ErpUisRead> Changed { get; } = new();
     private readonly Dictionary<int, ErpUisRead> _last = new();
+    /// <summary>다시 받기에서 낼 번호</summary>
+    public string? AgainFail { get; set; }
 
     public string Again(int report, string folder, CancellationToken cancel)
     {
         lock (Agains) Agains.Add(report);
+        if (AgainFail is string code) throw new FstatException(code);
         Plan(report, Changed.TryGetValue(report, out var now) ? now : _last[report]);
         return Next(report, folder);
     }

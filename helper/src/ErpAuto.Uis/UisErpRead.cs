@@ -476,10 +476,13 @@ public static class UisErpRead
     {
         var bands = Enumerable.Range(0, 10).Select(_ => new AgeBand(0, 0)).ToList();
         int rows = 0, fresh = 0, noAge = 0;
+        var charts = new Dictionary<long, bool>();
         foreach (var row in sheet.Rows)
         {
-            if (ChartOf(sheet.Cell(row, "차트번호")) == null) continue;
+            var chart = ChartOf(sheet.Cell(row, "차트번호"));
+            if (chart == null) continue;
             bool isNew = Cells.Squash(sheet.Cell(row, "신규환자")) == "신규";
+            charts[chart.Value] = isNew || (charts.TryGetValue(chart.Value, out var before) && before);
             var band = BandOf(sheet.Cell(row, "주민등록번호"), date);
             rows++;
             if (isNew) fresh++;
@@ -487,7 +490,7 @@ public static class UisErpRead
             else if (isNew) bands[band.Value].Fresh++;
             else bands[band.Value].Rest++;
         }
-        return new VisitPatientsRead(date, rows, fresh, bands, noAge, sheet.Missing.ToList());
+        return new VisitPatientsRead(date, rows, fresh, bands, noAge, sheet.Missing.ToList()) { Charts = charts };
     }
 
     private static RsvPatientsRead ReadRsvPatients(Sheet sheet, string date)
@@ -501,9 +504,10 @@ public static class UisErpRead
             var came = Cells.Squash(sheet.Cell(row, "방문여부"));
             if (chart == null)
             {
-                // 차트번호 없는 예약(AC-17022.9): 따로 세어 두고 위쪽 표와 똑같아질 때만 쓴다(TwoGridMatch.RsvFit)
+                // 차트번호 없는 예약(AC-17022.9): 따로 세어 두고 위쪽 표와 똑같아질 때만 쓴다(TwoGridMatch.RsvFit). 이 세 칸만 본다
                 var when = sheet.Cell(row, "예약일");
-                if (row.Any(IsTotal) || (came == "" && Cells.Squash(when) == "") || (RsvDateOf(when, year) ?? date) != date) continue;
+                if ((came != "방문" && came != "미방문") || Cells.Squash(sheet.Cell(row, "차트번호")).Any(c => c >= '1' && c <= '9')) continue;
+                if (Cells.Squash(when) != "" && RsvDateOf(when, year) != date) continue;
                 blank++;
                 if (came == "방문") blankVisited++;
                 continue;

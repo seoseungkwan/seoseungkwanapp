@@ -212,7 +212,7 @@ public class RangeUiTests
             Assert.Equal(Yellow, t.DotColor);
             var texts = t.AllTexts();
             foreach (var s in new[] { "채움 16일", "못 함 2일", "12/05 (토)", "의사랑 통계 화면이 달라 누르지 않았어요(날짜 칸)", "12/07 (월)", AutoErrors.Past(AutoErrors.ErpTodayOnly),
-                "받은 엑셀은 모두 지웠어요. 직접 넣을 칸은 날마다 3개씩 남아요(주사1회환자 · 신환주사환자 · 신환주사건수)." })
+                "받은 엑셀은 모두 지웠어요. 직접 넣을 칸은 날마다 1개씩 남아요(주사1회환자)." })
                 Assert.Contains(s, texts);
             Assert.DoesNotContain(texts, x => x.StartsWith("건너뜀", StringComparison.Ordinal) || x.StartsWith("남은", StringComparison.Ordinal));
             Assert.Equal(new[] { "기록 보기", "못 한 날 다시", "ERP 열기" }, t.Buttons);
@@ -251,7 +251,7 @@ public class RangeUiTests
         Assert.Equal("못 한 날 다시", Texts.RetryRange);
     }
 
-    private static LogLine Line(string day, DateTimeOffset at, string status, int k, int n = 18, int cells = 46, int notPut = 3, LogStep step = LogStep.Done, int report = 0) =>
+    private static LogLine Line(string day, DateTimeOffset at, string status, int k, int n = 18, int cells = 46, int notPut = 1, LogStep step = LogStep.Done, int report = 0) =>
         new() { Run = 4, Day = day, At = at, Step = step, Report = report, Status = status, How = RunHow.Range, RangeK = k, RangeN = n, Try = 1, Cells = cells, Files = 6, NotPut = notPut };
 
     [Fact]

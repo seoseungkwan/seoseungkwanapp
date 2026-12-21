@@ -208,11 +208,10 @@ public static class UisCells
     private static readonly string[] InpatientRows = { "청구", "비급여", "본인부담금", "수납액" };
     private static readonly string[] RsvRows = { "주사", "경과", "도수", "충격파", "진료예약", "기타(수액,드레싱등)" };
     private static readonly string[] RsvCols = { "총갯수", "내원", "변경", "취소" };
-    private static readonly string[] ThreeCols = { "신환", "90일초진", "재진" };
     private static readonly string[] CountRows = { "씨암(주사)", "SONO(주사)", "관절조영", "도수", "충격파" };
     private static readonly string[] AgeRows = { "10대미만", "10대", "20대", "30대", "40대", "50대", "60대", "70대", "80대", "90대" };
     private static readonly (string Row, string Key)[] SalesRows = { ("씨암", "carm"), ("SONO", "sono"), ("관절조영", "arthro"), ("도수", "manual"), ("충격파", "eswt"), ("물리치료", "pt") };
-    private static readonly string[] NoInjection = { "주사1회환자", "신환주사환자", "신환주사건수" };
+    private const string TreatCard = "치료별 신환/90일초진/재진 건수";
 
     internal static readonly string[] Kinds = { "income", "rx", "visits", "visitPatients", "rsv", "rsvPatients" };
     private static readonly IReadOnlyDictionary<string, string> ReportNames = new Dictionary<string, string>
@@ -257,7 +256,8 @@ public static class UisCells
     /** 웹 uisPeople: 그날 내원 환자 합계. 0이면 진료 0건인 날, 모르면 null */
     public static double? People(UisDay day) => Calc.Usable(VisitsOf(day).People);
 
-    private static PlanState PlanOf(UisDay day, UisErpSettings s)
+    /** treats: 치료별 신환 · 신환주사 칸도 계획한다(REQ-17025, 트레이만). 아니면 웹과 같은 계획 */
+    private static PlanState PlanOf(UisDay day, UisErpSettings s, bool treats = false)
     {
         var plan = new PlanState();
         var income = day.Income;
@@ -380,8 +380,19 @@ public static class UisCells
         // 업무일지 2 치료별 건수
         string Named(string key) => Calc.Squeeze(s.EtcNames[key]);
         string EtcRow(string key) => Named(key).Length > 0 ? Named(key) : UisSettings.GroupNames[key];
-        foreach (var row in CountRows.Concat(UisSettings.EtcKeys.Select(EtcRow)))
-            foreach (var col in ThreeCols) None(Where.Two("치료별 신환/90일초진/재진 건수", row, col));
+        foreach (var (row, key) in CountRows.Zip(RxTreats.CountKeys, (row, key) => (row, key)).Concat(UisSettings.EtcKeys.Select(key => (EtcRow(key), key))))
+        {
+            var treat = rx?.Treats?.FirstOrDefault(t => t.Key == key);
+            void Treat(string col, long? n)
+            {
+                var where = Where.Two(TreatCard, row, col);
+                if (treats) Put(where, n, Need("rx"), "rx", RxTreats.Picked(s, key), row + " 신환 · 재진" + NoPatient);
+                else None(where);
+            }
+            Treat("신환", treat?.Fresh);
+            None(Where.Two(TreatCard, row, "90일초진"));
+            Treat("재진", treat?.Rest);
+        }
 
         // 업무일지 2 연령별
         var bands = Found(visitPatients, "차트번호", "주민등록번호", "신규환자") ? visitPatients!.Bands : null;
@@ -403,7 +414,14 @@ public static class UisCells
         SalesCell(Where.Of("충격파 총금액"), "eswt", Sold("eswt"));
         CountCell(Where.Of("ESWT Standard"), "eswtStd");
         CountCell(Where.Of("ESWT Radial"), "eswtRadial");
-        foreach (var field in NoInjection) None(Where.Of(field));
+        None(Where.Of("주사1회환자"));
+        void Shots(string field, double? n)
+        {
+            if (treats) Put(Where.Of(field), n, Need("rx"), "rx", RxTreats.ShotKeys.Any(k => RxTreats.Picked(s, k)), "신환주사" + NoPatient);
+            else None(Where.Of(field));
+        }
+        Shots("신환주사환자", rx?.Injection?.Fresh);
+        Shots("신환주사건수", rx?.Injection?.Qty);
         foreach (var (row, key) in SalesRows) SalesCell(Where.Two("치료별 매출", row, "금액(원)"), key, Sold(key));
         foreach (var key in UisSettings.EtcKeys) SalesCell(Where.Two("치료별 매출", EtcRow(key), "금액(원)"), key, Sold(key) && Named(key).Length > 0);
 
@@ -416,6 +434,7 @@ public static class UisCells
     private const string NoQty = "(총투여량 못 읽음)";
     private const string NoAmount = "(총액 못 읽음)";
     private const string NoRule = "(같이 있는 처방 못 읽음)";
+    private const string NoPatient = "(환자 줄 못 읽음)";
 
     /** 뺄 수를 뺀 총액(AC-17024.9): 하나 값(총액 ÷ 총투여량)과 뺄 금액이 원 단위일 때만. 못 셈하면 null */
     private static long? LeftAmount(RxLine line, double? minus)
@@ -445,13 +464,13 @@ public static class UisCells
     }
 
     /** 웹 uisCells: 131칸(차례 = 비트 칸 계획) */
-    public static IReadOnlyList<PlannedCell> Plan(UisDay day, UisErpSettings s) =>
-        PlanOf(day, s).Cells.Select(c => new PlannedCell(c.Where, c.Value, c.Value != null ? null : c.Why ?? "missing")).ToList();
+    public static IReadOnlyList<PlannedCell> Plan(UisDay day, UisErpSettings s, bool treats = false) =>
+        PlanOf(day, s, treats).Cells.Select(c => new PlannedCell(c.Where, c.Value, c.Value != null ? null : c.Why ?? "missing")).ToList();
 
     /** 그날 사람이 직접 넣을 칸(웹에 없음, AC-17016.3): 받지 않은 보고서 · 못 읽은 칸 · 못 믿은 총액. 의사랑에 없는 칸(none)과 고르지 않은 칸은 빼고, 총액 칸 이름 · 고른 코드 때문에 빈 칸 이름을 앞에 둔다 */
-    public static (int Count, IReadOnlyList<string> Names) Left(UisDay day, UisErpSettings s)
+    public static (int Count, IReadOnlyList<string> Names) Left(UisDay day, UisErpSettings s, bool treats = false)
     {
-        var left = PlanOf(day, s).Cells.Where(c => c.Value == null && c.Why == null).ToList();
+        var left = PlanOf(day, s, treats).Cells.Where(c => c.Value == null && c.Why == null).ToList();
         var sales = left.Where(c => c.Absent == null && IsSales(c.Where)).ToList();
         var names = sales.Select(c => c.Because ?? (c.Where.Field ?? c.Where.Row + " 매출") + NoAmount)
             .Concat(left.Except(sales).OrderBy(c => c.Because == null ? 1 : 0).Select(c => c.Because ?? BlankName(c.Where))).Distinct(StringComparer.Ordinal).ToList();
@@ -465,7 +484,7 @@ public static class UisCells
         if (w.J == 1) return w.Box == "환자현황" ? w.Row! : w.Box == "진료 · 치료현황" ? "치료현황" : w.Box!;
         if (w.Field != null) return "운영 지표";
         if (w.Card == "예약") return w.Row!;
-        return w.Card == "연령별 신환/90일초진/재진" ? "연령별 표" : w.Card!;
+        return w.Card == "연령별 신환/90일초진/재진" ? "연령별 표" : w.Card == TreatCard ? "치료별 신환" : w.Card!;
     }
 
     /** 웹 uisWarnings: 빠진 엑셀 → 못 읽은 칸 → 서로 맞지 않는 합계 · 나이 못 셈 */

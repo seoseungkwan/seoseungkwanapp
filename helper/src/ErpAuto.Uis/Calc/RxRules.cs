@@ -46,7 +46,7 @@ public static class RxRules
         UisSettings.RuleKeys.Contains(key) && with.Concat(new[] { code }).All(c => UisSettings.CleanCode(c) == c);
 
     /** 그 코드의 줄 번호들(빈칸 · 대소문자 무시). 없으면 빈 목록 */
-    private static List<int> LinesOf(IReadOnlyList<RxRow> lines, string code)
+    internal static List<int> LinesOf(IReadOnlyList<RxRow> lines, string code)
     {
         var key = UisSettings.CodeKey(code);
         return Enumerable.Range(0, lines.Count).Where(i => UisSettings.CodeKey(lines[i].Code) == key).ToList();
@@ -65,34 +65,39 @@ public static class RxRules
     public static IReadOnlyList<int> Needed(IReadOnlyList<RxRow> lines, IReadOnlyList<RxRule> rules) =>
         rules.Where(r => Live(lines, r)).SelectMany(r => new[] { r.Code }.Concat(r.With)).SelectMany(c => LinesOf(lines, c)).Distinct().OrderBy(i => i).ToList();
 
+    /** 그 줄들의 차트번호마다 총투여량. 못 읽은 줄이 하나라도 있으면 null */
+    internal static Dictionary<long, double>? ChartsOf(IEnumerable<int> at, IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> slips)
+    {
+        var sum = new Dictionary<long, double>();
+        foreach (var i in at)
+        {
+            if (!slips.TryGetValue(i, out var slip) || slip == null) return null;
+            foreach (var p in slip) sum[p.Key] = Calc.AddQty(sum.TryGetValue(p.Key, out var q) ? q : 0, p.Value);
+        }
+        return sum;
+    }
+
+    /** 이 분들 가운데 규칙(모두 한 줄 · 한 코드의 것)에 걸린 분. 같이 있을 처방을 못 읽었으면 null */
+    internal static HashSet<long>? Hits(IReadOnlyList<RxRow> lines, IEnumerable<RxRule> group, IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> slips, IReadOnlyCollection<long> charts)
+    {
+        var hit = new HashSet<long>();
+        foreach (var rule in group.Where(r => Live(lines, r)))
+        {
+            var withs = rule.With.Select(w => LinesOf(lines, w)).Where(at => at.Count > 0).Select(at => ChartsOf(at, slips)).ToList();
+            if (withs.Any(w => w == null)) return null;
+            hit.UnionWith(charts.Where(chart => rule.All ? withs.All(w => w!.ContainsKey(chart)) : withs.Any(w => w!.ContainsKey(chart))));
+        }
+        return hit;
+    }
+
     /** 줄 · 코드마다 뺄 수. slips에 없거나 null인 줄이 필요했으면 못 알아냄 */
     public static IReadOnlyList<RxExcluded> Count(IReadOnlyList<RxRow> lines, IReadOnlyList<RxRule> rules, IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> slips)
     {
-        Dictionary<long, double>? Charts(string code)
-        {
-            var sum = new Dictionary<long, double>();
-            foreach (var i in LinesOf(lines, code))
-            {
-                if (!slips.TryGetValue(i, out var slip) || slip == null) return null;
-                foreach (var p in slip) sum[p.Key] = Calc.AddQty(sum.TryGetValue(p.Key, out var q) ? q : 0, p.Value);
-            }
-            return sum;
-        }
         double? Of(IReadOnlyList<RxRule> group)
         {
-            var live = group.Where(r => Live(lines, r)).ToList();
-            if (live.Count == 0) return 0;
-            var own = Charts(live[0].Code);
-            if (own == null) return null;
-            var hit = new HashSet<long>();
-            foreach (var rule in live)
-            {
-                var withs = rule.With.Where(w => LinesOf(lines, w).Count > 0).Select(Charts).ToList();
-                if (withs.Any(w => w == null)) return null;
-                foreach (var chart in own.Keys)
-                    if (rule.All ? withs.All(w => w!.ContainsKey(chart)) : withs.Any(w => w!.ContainsKey(chart))) hit.Add(chart);
-            }
-            return hit.Aggregate(0d, (n, chart) => Calc.AddQty(n, own[chart]));
+            if (!group.Any(r => Live(lines, r))) return 0;
+            var own = ChartsOf(LinesOf(lines, group[0].Code), slips);
+            return own == null ? null : Hits(lines, group, slips, own.Keys)?.Aggregate(0d, (n, chart) => Calc.AddQty(n, own[chart]));
         }
         return rules.GroupBy(r => (r.Key, Code: UisSettings.CodeKey(r.Code))).Select(g => new RxExcluded(g.Key.Key, g.Key.Code, Of(g.ToList()))).ToList();
     }

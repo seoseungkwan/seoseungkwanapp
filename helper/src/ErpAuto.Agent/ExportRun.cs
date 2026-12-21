@@ -90,13 +90,17 @@ public static class ExportRun
 
     /// <summary>
     /// rxRows: 보고서 2(기간별처방통계)를 읽은 바로 뒤 그 코드 줄(코드 · 이름 · 총투여량)을 받는다 — 뒤 보고서에서 회차 전체가 멈춰도
-    /// (백업 · 로그인 · 멈추기) 실패 답에 싣게(AC-17015.2). rules가 있으면 그 바로 뒤, 창이 그대로일 때 뺄 수를 세어 보고서 2에 붙인다(REQ-17024)
+    /// (백업 · 로그인 · 멈추기) 실패 답에 싣게(AC-17015.2). rules · treats가 있으면 그 바로 뒤, 창이 그대로일 때 환자 줄을 읽어 뺄 수를 세고(REQ-17024),
+    /// 보고서 4를 받은 뒤 신규 표시와 맞춰 치료별 신환 · 재진 수를 보고서 2에 붙인다(REQ-17025). 차트번호는 이 함수가 끝나면 없다
     /// </summary>
     public static IReadOnlyList<ExportFile> Run(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, ProgressSink progress,
-        Action<IReadOnlyList<CodeRow>>? rxRows = null, IReadOnlyList<RxRule>? rules = null)
+        Action<IReadOnlyList<CodeRow>>? rxRows = null, IReadOnlyList<RxRule>? rules = null, IReadOnlyList<RxGroup>? treats = null)
     {
         var files = new List<ExportFile>();
         var reads = new Dictionary<int, ErpUisRead>();
+        rules ??= Array.Empty<RxRule>();
+        treats ??= Array.Empty<RxGroup>();
+        Func<IReadOnlyDictionary<long, bool>?, RxRead>? counted = null;
         var done = 0;
         var current = 1;
         void OnInput(long at) => progress(done, Total, current, at);
@@ -108,14 +112,28 @@ public static class ExportRun
                 if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
                 current = report.No;
                 var file = report.Lower
-                    ? Lower(driver, run, reader, date, cancel, report.No, reads.TryGetValue(report.No - 1, out var top) ? top : null,
+                    ? Lower(driver, run, reader, date, cancel, report.No, reads,
                         again => files[files.FindIndex(f => f.Report == report.No - 1)] = Read(report.No - 1, again))
                     : Upper(driver, run, reader, date, cancel, report.No, reads);
                 if (report.No == 2 && reads.TryGetValue(2, out var two) && two is RxRead rx)
                 {
                     rxRows?.Invoke(CodeRows(rx));
-                    if (rules != null && rules.Count > 0) file = Read(2, rx.With(RxPatients.Run(driver, run, date, rx.Lines, rules, cancel)));
+                    if (rules.Count > 0 || treats.Count > 0)
+                    {
+                        var need = RxRules.Needed(rx.Lines, rules).Concat(RxTreats.Needed(rx.Lines, treats, rules)).Distinct().OrderBy(i => i).ToList();
+                        var slips = RxPatients.Slips(driver, run, date, rx.Lines, need, cancel);
+                        var excluded = rules.Count > 0 ? RxRules.Count(rx.Lines, rules, slips) : null;
+                        counted = visits =>
+                        {
+                            if (treats.Count == 0) return rx.With(excluded);
+                            var (counts, shots) = RxTreats.Count(rx.Lines, treats, rules, slips, visits);
+                            return rx.With(excluded, counts, shots);
+                        };
+                        file = Read(2, counted(null)); // 보고서 4를 못 받으면 이대로(신환은 못 알아냄)
+                    }
                 }
+                if (report.No == 4 && counted != null && reads.TryGetValue(4, out var four) && four is VisitPatientsRead people)
+                    files[files.FindIndex(f => f.Report == 2)] = Read(2, counted(people.Charts));
                 files.Add(file);
                 done++;
                 progress(done, Total, report.No, driver.LastInputAt);
@@ -173,13 +191,30 @@ public static class ExportRun
         return report == 4 ? (TwoGridMatch.Visits(top, file.Read, date) ? file.Read : null) : TwoGridMatch.RsvFit(top, file.Read, date);
     }
 
+    /// <summary>검색하지 않고 다시 받은 위쪽 표(AC-17022.10). 못 받았거나 견줄 두 수가 없으면 null(처음 것을 그대로 쓴다). 회차를 멈추는 번호만 던진다</summary>
+    private static ErpUisRead? TopAgain(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report)
+    {
+        string code;
+        try
+        {
+            var file = Take(run, reader, driver.Again(report, run.Path, cancel), date);
+            var whole = file.Read is VisitsRead v ? v.People != null && v.Fresh != null : file.Read is RsvRead r && r.Total != null && r.Visited != null;
+            return file.Status == "read" && whole ? file.Read : null;
+        }
+        catch (FstatException e) { code = CodeOf(e); }
+        catch (AgentException e) { code = e.Code; }
+        if (Fatal(code)) throw new AgentException(code);
+        run.Sweep();
+        return null;
+    }
+
     /// <summary>누를 줄 수(AC-17022.8): 위쪽 표에 있는 줄까지만, 많아야 다섯. 모르면 다섯</summary>
     private static int PicksOf(ErpUisRead top) => Math.Min(Picks, (top as VisitsRead)?.Lines ?? (top as RsvRead)?.Lines ?? Picks);
 
     /// <summary>아래쪽 표: 그대로 받아 견줌 → 아니면 위쪽 표를 검색 없이 한 번 더 받아 견줌(AC-17022.10) → 아니면 줄 클릭 다섯 번까지(받은 파일은 맞든 안 맞든 읽은 바로 뒤 지움, AC-17022.6) → 끝내 안 맞으면 missing(AC-17022.3)</summary>
-    private static ExportFile Lower(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, ErpUisRead? top, Action<ErpUisRead> changed)
+    private static ExportFile Lower(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, Dictionary<int, ErpUisRead> reads, Action<ErpUisRead> changed)
     {
-        if (top == null) return Missing(report);
+        if (!reads.TryGetValue(report - 1, out var top)) return Missing(report);
         try
         {
             var first = Take(run, reader, driver.Export(report, date, run.Path, cancel), date);
@@ -188,10 +223,9 @@ public static class ExportRun
             {
                 // 보고서마다 검색을 새로 하므로 진료 중이면 그 사이 숫자가 바뀐다 → 이 검색의 위쪽 표로 바꿔 견준다
                 if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
-                var again = Take(run, reader, driver.Again(report - 1, run.Path, cancel), date);
-                if (again.Status == "read" && again.Read != null && again.Read.Kind == top.Kind)
+                if (TopAgain(driver, run, reader, date, cancel, report - 1) is ErpUisRead again && again.Kind == top.Kind)
                 {
-                    top = again.Read;
+                    top = again;
                     changed(top);
                     hit = Matched(report, top, first, date);
                 }
@@ -203,7 +237,9 @@ public static class ExportRun
                 if (path == null) break;
                 hit = Matched(report, top, Take(run, reader, path, date), date);
             }
-            return hit == null ? Missing(report) : Read(report, hit);
+            if (hit == null) return Missing(report);
+            reads[report] = hit;
+            return Read(report, hit);
         }
         catch (FstatException e)
         {

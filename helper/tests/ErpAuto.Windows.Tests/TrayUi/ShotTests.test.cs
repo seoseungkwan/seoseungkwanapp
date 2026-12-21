@@ -197,7 +197,7 @@ public class ShotTests
     private static LogLine[] RangeLog()
     {
         var at = new DateTimeOffset(2026, 12, 19, 15, 2, 0, TimeSpan.FromHours(9));
-        LogLine L(string day, int k, int minutes, string status, int cells = 46, int notPut = 3) =>
+        LogLine L(string day, int k, int minutes, string status, int cells = 46, int notPut = 1) =>
             new() { Run = 8, Day = day, At = at.AddMinutes(minutes), Step = LogStep.Done, Status = status, How = RunHow.Range, RangeK = k, RangeN = 18, Try = 1, Cells = cells, Files = 6, NotPut = notPut };
         return new[]
         {
@@ -214,7 +214,7 @@ public class ShotTests
     {
         var at = TrayUiTests.At;
         LogLine L(int run, string day, DateTimeOffset when, string status, RunHow how, int tries = 1, int waited = 0, int cells = 46) =>
-            new() { Run = run, Day = day, At = when, Step = LogStep.Done, Status = status, How = how, Try = tries, Cells = cells, WaitedMinutes = waited, Files = 6, NotPut = 3 };
+            new() { Run = run, Day = day, At = when, Step = LogStep.Done, Status = status, How = how, Try = tries, Cells = cells, WaitedMinutes = waited, Files = 6, NotPut = 1 };
         return new[]
         {
             L(1, "2026-12-13", at.AddDays(-6).AddHours(-5).AddMinutes(-28), "done", RunHow.Now, cells: 44),

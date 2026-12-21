@@ -38,11 +38,11 @@ public static class UisJob
     }
 
     /** 채울 쪽지. 채울 날(진료 0건이 아니고 넣을 값이 있는 날)이 하나도 없으면 null */
-    public static JsonObject? Of(IReadOnlyList<ErpUisRead> reads, UisErpSettings settings, string id, long madeAt)
+    public static JsonObject? Of(IReadOnlyList<ErpUisRead> reads, UisErpSettings settings, string id, long madeAt, bool treats = false)
     {
         var days = UisDay.Of(reads);
-        var plans = days.Select(day => UisCells.Plan(day, settings)).ToList();
-        var frame = UisCells.Plan(new UisDay("", new Dictionary<string, ErpUisRead>()), settings);
+        var plans = days.Select(day => UisCells.Plan(day, settings, treats)).ToList();
+        var frame = UisCells.Plan(new UisDay("", new Dictionary<string, ErpUisRead>()), settings, treats);
 
         var bySlot = new Dictionary<string, List<Slot>>();
         var order = new List<string>();

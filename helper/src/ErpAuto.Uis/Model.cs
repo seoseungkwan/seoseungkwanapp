@@ -33,6 +33,9 @@ public abstract class ErpUisRead
         return o;
     }
 
+    /** 있을 때만 있는 수 칸 */
+    private static double? NumberOf(JsonElement e, string name) => e.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : (double?)null;
+
     public static ErpUisRead FromJson(JsonElement e)
     {
         string kind = e.GetProperty("kind").GetString() ?? "";
@@ -53,9 +56,12 @@ public abstract class ErpUisRead
                     r.TryGetProperty("unreadQty", out var unreadQty) && unreadQty.ValueKind == JsonValueKind.True,
                     r.TryGetProperty("zero", out var zero) && zero.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns)
                     .With(e.TryGetProperty("excluded", out var ex) && ex.ValueKind == JsonValueKind.Array
-                        ? ex.EnumerateArray().Select(x => new RxExcluded(x.GetProperty("key").GetString() ?? "", x.GetProperty("code").GetString() ?? "",
-                            x.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : (double?)null)).ToList()
-                        : null);
+                        ? ex.EnumerateArray().Select(x => new RxExcluded(x.GetProperty("key").GetString() ?? "", x.GetProperty("code").GetString() ?? "", NumberOf(x, "qty"))).ToList()
+                        : null,
+                        e.TryGetProperty("treats", out var treats) && treats.ValueKind == JsonValueKind.Array
+                        ? treats.EnumerateArray().Select(x => new RxTreat(x.GetProperty("key").GetString() ?? "", (long?)NumberOf(x, "fresh"), (long?)NumberOf(x, "rest"))).ToList()
+                        : null,
+                        e.TryGetProperty("injection", out var shots) && shots.ValueKind == JsonValueKind.Object ? new RxInjection((long?)NumberOf(shots, "fresh"), NumberOf(shots, "qty")) : null);
             case "visits":
                 return new VisitsRead(date, Json.Long(e, "people"), Json.Long(e, "fresh"), columns);
             case "visitPatients":
@@ -147,8 +153,14 @@ public sealed class RxRead : ErpUisRead
     /** 규칙 때문에 뺄 수(AC-17024.4). 규칙이 없던 회차면 null */
     public IReadOnlyList<RxExcluded>? Excluded { get; private set; }
 
-    /** 뺄 수를 붙인 같은 읽은 것 */
-    public RxRead With(IReadOnlyList<RxExcluded>? excluded) => new RxRead(Date, Rows, Sum, Columns) { Lines = Lines, Excluded = excluded };
+    /** 치료별 신환 · 재진(AC-17025.2). 셀 줄이 없던 회차면 null */
+    public IReadOnlyList<RxTreat>? Treats { get; private set; }
+    /** 신환주사(AC-17025.5). 씨암 · SONO를 세지 않은 회차면 null */
+    public RxInjection? Injection { get; private set; }
+
+    /** 뺄 수 · 치료별 신환을 붙인 같은 읽은 것 */
+    public RxRead With(IReadOnlyList<RxExcluded>? excluded, IReadOnlyList<RxTreat>? treats = null, RxInjection? injection = null) =>
+        new RxRead(Date, Rows, Sum, Columns) { Lines = Lines, Excluded = excluded, Treats = treats, Injection = injection };
 
     protected override void Write(JsonObject o)
     {
@@ -163,15 +175,36 @@ public sealed class RxRead : ErpUisRead
         }
         o["rows"] = rows;
         o["sum"] = Sum;
-        if (Excluded == null) return;
-        var excluded = new JsonArray();
-        foreach (var x in Excluded)
+        if (Excluded != null)
         {
-            var one = new JsonObject { ["key"] = x.Key, ["code"] = x.Code };
-            if (x.Qty.HasValue) one["qty"] = Json.Num(x.Qty.Value);
-            excluded.Add(one);
+            var excluded = new JsonArray();
+            foreach (var x in Excluded)
+            {
+                var one = new JsonObject { ["key"] = x.Key, ["code"] = x.Code };
+                if (x.Qty.HasValue) one["qty"] = Json.Num(x.Qty.Value);
+                excluded.Add(one);
+            }
+            o["excluded"] = excluded;
         }
-        o["excluded"] = excluded;
+        if (Treats != null)
+        {
+            var treats = new JsonArray();
+            foreach (var t in Treats)
+            {
+                var one = new JsonObject { ["key"] = t.Key };
+                if (t.Fresh.HasValue) one["fresh"] = t.Fresh.Value;
+                if (t.Rest.HasValue) one["rest"] = t.Rest.Value;
+                treats.Add(one);
+            }
+            o["treats"] = treats;
+        }
+        if (Injection != null)
+        {
+            var shots = new JsonObject();
+            if (Injection.Fresh.HasValue) shots["fresh"] = Injection.Fresh.Value;
+            if (Injection.Qty.HasValue) shots["qty"] = Json.Num(Injection.Qty.Value);
+            o["injection"] = shots;
+        }
     }
 }
 
@@ -216,6 +249,8 @@ public sealed class VisitPatientsRead : ErpUisRead
     /** 10대미만 ~ 90대 열 개 */
     public IReadOnlyList<AgeBand> Bands { get; }
     public int NoAge { get; }
+    /** 차트번호 → 신규인가(AC-17025.7). 일꾼 안에서만 쓰고 JSON에는 없다 */
+    public IReadOnlyDictionary<long, bool>? Charts { get; set; }
 
     protected override void Write(JsonObject o)
     {

@@ -112,11 +112,14 @@ internal sealed class FakeTable : IFstatDriver
 
     public FstatCheck Check() => new FstatCheck("running", "6.0.0.9", true);
     public FakeDriver Others = new();
+    /// <summary>보고서 4(내원일별환자현황 아래쪽 표) 엑셀. null이면 Others 것</summary>
+    public byte[]? VisitPatients;
     public string Export(int report, string date, string folder, CancellationToken cancel)
     {
-        if (report != 2) return Others.Export(report, date, folder, cancel);
+        var bytes = report == 2 ? TopFile() : report == 4 ? VisitPatients : null;
+        if (bytes == null) return Others.Export(report, date, folder, cancel);
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
-        File.WriteAllBytes(path, TopFile());
+        File.WriteAllBytes(path, bytes);
         return path;
     }
     public string ExportSpan(string from, string to, string folder, TimeSpan limit, TimeSpan settle, CancellationToken cancel) => throw new NotSupportedException();

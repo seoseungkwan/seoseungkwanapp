@@ -54,7 +54,7 @@ public class TrayUiTests
         };
     }
 
-    private static LogLine Line(int run, string day, DateTimeOffset at, string status, RunHow how, int tries = 1, int cells = 46, int waited = 0, int files = 6, int notPut = 3) =>
+    private static LogLine Line(int run, string day, DateTimeOffset at, string status, RunHow how, int tries = 1, int cells = 46, int waited = 0, int files = 6, int notPut = 1) =>
         new() { Run = run, Day = day, At = at, Step = LogStep.Done, Status = status, How = how, Try = tries, Cells = cells, WaitedMinutes = waited, Files = files, NotPut = notPut };
 
     [Fact]
@@ -285,20 +285,27 @@ public class TrayUiTests
     public void AC_17016_3_다_채움_글()
     {
         Assert.Equal("칸 46개를 채웠어요. 받은 엑셀은 지웠어요.", Texts.DoneBody(new DoneView { Cells = 46 }));
-        Assert.Equal("주사1회환자 · 신환주사환자 · 신환주사건수", Texts.ManualLine());
-        Assert.Equal("주사1회환자 · 신환주사환자 · 신환주사건수 · 가 · 나 외 1개", Texts.ManualLine(new[] { "가", "나", "다" }));
+        Assert.Equal("주사1회환자", Texts.ManualLine()); // 신환주사 둘은 세어 채운다(AC-17025.8)
+        Assert.Equal("주사1회환자 · 가 · 나 · 다 · 라 외 1개", Texts.ManualLine(new[] { "가", "나", "다", "라", "마" }));
         Assert.Equal("직접 넣을 칸 3개:", Texts.ManualHead(3));
-        // 저절로 채운 날도 늘 있는 셋보다 많으면 기록에 알린다(AC-17016.3)
+        // 저절로 채운 날도 늘 있는 하나보다 많으면 기록에 알린다(AC-17016.3)
         Assert.Equal("엑셀 6개 받음 · 읽은 뒤 지움", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto) })[0].Detail);
         Assert.Equal("직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto, notPut: 5) })[0].Detail);
         // 기다린 날 · 다시 한 날 · 놓친 날도 가려지지 않는다(design 10절)
         Assert.Equal("PC를 쓰는 중이라 12분 기다렸다가 함 · 직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto, waited: 12, notPut: 5) })[0].Detail);
         Assert.Equal("그날 PC가 꺼져 있었음 · 직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Missed, notPut: 5) })[0].Detail);
         Assert.Equal("그날 PC가 꺼져 있었음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Missed) })[0].Detail);
-        // 기간 끝 알림: 셋보다 많이 남은 날이 있으면 한 문장 더(AC-17023.5)
-        Assert.EndsWith("신환주사건수).", Texts.RangeEnd(new RangeView()));
-        Assert.EndsWith("신환주사건수). 더 남은 날은 기록에서 봐 주세요.", Texts.RangeEnd(new RangeView { MoreLeft = true }));
+        // 기간 끝 알림: 하나보다 많이 남은 날이 있으면 한 문장 더(AC-17023.5)
+        Assert.EndsWith("날마다 1개씩 남아요(주사1회환자).", Texts.RangeEnd(new RangeView()));
+        Assert.EndsWith("(주사1회환자). 더 남은 날은 기록에서 봐 주세요.", Texts.RangeEnd(new RangeView { MoreLeft = true }));
         Assert.Equal("엑셀이 없어 비운 칸 4개", Texts.BlankLine(4));
+    }
+
+    [Fact]
+    public void AC_17025_8_운영_지표_설명()
+    {
+        var help = Texts.Sections.Single(s => s.Title == "운영 지표 · 환자현황").About;
+        Assert.EndsWith("\n주사1회환자는 의사랑 합계로 셀 수 없어 ERP에서 직접 넣어요. 신환주사환자 · 신환주사건수는 씨암 · SONO 건수 코드로 세어 채워요.", help);
     }
 
     [Fact]
@@ -366,7 +373,7 @@ public class TrayUiTests
             Line(3, "2026-12-17", At.AddDays(-2).AddMinutes(1), AutoErrors.ErpStopped, RunHow.Auto, tries: 1),
             Line(4, "2026-12-17", At.AddDays(-2).AddMinutes(11), "done", RunHow.Auto, tries: 2),
             Line(5, "2026-12-18", At.AddDays(-1), "done", RunHow.Auto, waited: 13),
-            Line(6, "2026-12-13", At.AddDays(-6).AddHours(-5), "done", RunHow.Now, cells: 44),
+            Line(6, "2026-12-13", At.AddDays(-6).AddHours(-5), "done", RunHow.Now, cells: 44, notPut: 3),
             Line(7, "2026-12-19", At, "done", RunHow.Auto),
             Line(8, "2026-12-20", At.AddDays(1), AutoErrors.UisLogin, RunHow.Auto, tries: 1),
         }).ToDictionary(r => r.Day + r.How);

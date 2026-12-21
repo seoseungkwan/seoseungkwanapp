@@ -125,6 +125,57 @@ public class MatchTests
     }
 
     [Fact]
+    public void AC_17022_10_clicks_are_checked_against_the_new_top_table()
+    {
+        // 다시 받은 위쪽 표(11명)와 첫 아래쪽 표(3명, 한 분만 골라진 화면)는 안 맞고, 줄을 누른 표(11명)가 맞음
+        var driver = new FakeDriver().Plan(4, AgentKit.VisitPatients(3), AgentKit.VisitPatients(11));
+        driver.Changed[3] = AgentKit.Visits(11);
+        var ran = Run(driver, lines: 1);
+        Assert.Equal(new[] { (4, 0) }, driver.Picks.ToArray());
+        Assert.Contains("\"rows\":11", Of(ran, 4).ReadJson);
+        Assert.Contains("\"people\":11", Of(ran, 3).ReadJson);
+    }
+
+    [Theory]
+    [InlineData("other-day")]
+    [InlineData("no-numbers")]
+    [InlineData(FstatCodes.Window)]
+    [InlineData(FstatCodes.Save)]
+    public void AC_17022_10_a_bad_second_reading_keeps_the_first_top_table(string how)
+    {
+        // 다시 받기가 잘 안 되면 처음 위쪽 표 그대로 줄 누르기로 넘어간다
+        var driver = new FakeDriver().Plan(4, AgentKit.VisitPatients(3), AgentKit.VisitPatients(10)).Plan(6, AgentKit.RsvPatients(2), AgentKit.RsvPatients(5));
+        if (how == "other-day")
+        {
+            driver.Changed[3] = new VisitsRead("2026-12-17", 3, 2, new string[0]);
+            driver.Changed[5] = new RsvRead("2026-12-17", 2, 4, new string[0]);
+        }
+        else if (how == "no-numbers")
+        {
+            driver.Changed[3] = new VisitsRead(AgentKit.Day, null, null, new string[0]) { Lines = 0 };
+            driver.Changed[5] = new RsvRead(AgentKit.Day, 2, null, new string[0]) { Lines = 0 };
+        }
+        else driver.AgainFail = how;
+        var ran = Run(driver);
+        Assert.Equal(new[] { 3, 5 }, driver.Agains.ToArray());
+        Assert.Equal(new[] { (4, 0), (6, 0) }, driver.Picks.ToArray());
+        Assert.All(ran.Files, f => Assert.Null(f.Code));
+        Assert.Contains("\"people\":10", Of(ran, 3).ReadJson);
+        Assert.Contains("\"total\":5", Of(ran, 5).ReadJson);
+        Assert.Contains("\"rows\":10", Of(ran, 4).ReadJson);
+        Assert.All(driver.Written, f => Assert.False(File.Exists(f)));
+    }
+
+    [Theory]
+    [InlineData(FstatCodes.Login, "E-AUTO-UIS-LOGIN")]
+    [InlineData(FstatCodes.Cancelled, "E-AUTO-CANCELLED")]
+    public void AC_17022_10_run_stopping_codes_still_stop(string code, string want)
+    {
+        var driver = new FakeDriver { AgainFail = code }.Plan(4, AgentKit.VisitPatients(3));
+        Assert.Equal(want, Assert.Throws<AgentException>(() => Run(driver)).Code);
+    }
+
+    [Fact]
     public void AC_17022_10_not_read_again_when_it_matches_and_only_once_when_it_never_does()
     {
         var good = new FakeDriver();

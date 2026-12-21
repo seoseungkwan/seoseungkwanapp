@@ -71,7 +71,7 @@ public class MatchTests
     [Fact(DisplayName = "AC-17022.9 차트번호 없는 예약까지 더해 예약 수 · 방문 수가 똑같으면 받고, 한 줄을 한 사람으로 센다")]
     public void AC_17022_9_rows_without_a_chart_number_fill_the_gap()
     {
-        var rows = new[] { Row("101", "방문"), Row("102", "미방문"), Row("101", "방문"), Row("", ""), Row("신환", "방문"), "|||||||||", "합계|||||||||" };
+        var rows = new[] { Row("101", "방문"), Row("102", "미방문"), Row("101", "방문"), Row("", "미방문"), Row("신환", "방문"), Row("", ""), "|||||||||", "합계|||||||||" };
         var bottom = (RsvPatientsRead)Read(RsvHead, rows);
         Assert.Equal((3, 2, 2), (bottom.Rows, bottom.Visited, bottom.People));
         var fit = TwoGridMatch.RsvFit(Top(5, 3), bottom, Day)!;
@@ -90,6 +90,16 @@ public class MatchTests
         Assert.Null(TwoGridMatch.RsvFit(Top(3, 1), bottom, Day));
         Assert.Null(TwoGridMatch.RsvFit(Top(4, 2), bottom, Day));
         Assert.Null(TwoGridMatch.RsvFit(Top(3, 2), bottom, "2026-12-20"));
+        // 예약 줄이 아닌 것은 예약 한 건으로 세지 않는다: 인쇄 글 · 소계 · 방문여부가 다른 글 · 다른 날 숫자 · 날짜가 아닌 글 · 못 읽는 차트번호
+        foreach (var odd in new[] { $"출력 {Day} 10:12|||||||||", $"소계 {Day}|||||||||53", "합계 : 3|||||||||방문", Row("", "방문 예정"), Row("", "방문", "20261222"), Row("", "방문", "소계"), Row("A-123", "방문") })
+        {
+            var read = (RsvPatientsRead)Read(RsvHead, Row("101", "방문"), odd);
+            Assert.Equal((0, 0), (read.Blank, read.BlankVisited));
+            Assert.Null(TwoGridMatch.RsvFit(Top(2, 2), read, Day));
+            Assert.Null(TwoGridMatch.RsvFit(Top(2, 1), read, Day));
+        }
+        // 예약일 칸이 비었으면 검색한 날로 본다
+        Assert.Equal(2, TwoGridMatch.RsvFit(Top(2, 2), Read(RsvHead, Row("101", "방문"), Row("", "방문", "")), Day)!.People);
         // 다른 날 예약 줄은 더하지 않는다
         Assert.Null(TwoGridMatch.RsvFit(Top(2, 2), Read(RsvHead, Row("101", "방문"), Row("", "방문", "2026-12-22")), Day));
     }

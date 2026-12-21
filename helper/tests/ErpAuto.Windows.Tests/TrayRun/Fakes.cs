@@ -53,14 +53,17 @@ internal sealed class FakeAgent : IAgentLink
 
     /// <summary>마지막 export에 실린 규칙(REQ-17024)</summary>
     public IReadOnlyList<ExportRule> Rules = Array.Empty<ExportRule>();
+    /// <summary>마지막 export에 실린 셀 줄(REQ-17025)</summary>
+    public IReadOnlyList<ExportGroup> Treats = Array.Empty<ExportGroup>();
 
     /// <summary>멈추기가 늦게 닿아 다 받았다고 답하는 일꾼</summary>
     public bool LateOk;
 
-    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
+    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null, IReadOnlyList<ExportGroup>? treats = null)
     {
         Calls.Add((command, date));
         if (command == AgentCommand.Export) Rules = rules ?? Array.Empty<ExportRule>();
+        if (command == AgentCommand.Export) Treats = treats ?? Array.Empty<ExportGroup>();
         if (command == AgentCommand.Export && Awake != null) HeldDuringExport = Awake.Held;
         var cancelsBefore = Cancels;
         Sent = 0;

@@ -186,7 +186,7 @@ public sealed class AgentClient : IAgentLink
         }
     }
 
-    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
+    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null, IReadOnlyList<ExportGroup>? treats = null)
     {
         lock (gate)
         {
@@ -195,7 +195,7 @@ public sealed class AgentClient : IAgentLink
         }
         try
         {
-            return CallOnce(command, date, progress, rules);
+            return CallOnce(command, date, progress, rules, treats);
         }
         finally
         {
@@ -207,7 +207,7 @@ public sealed class AgentClient : IAgentLink
         }
     }
 
-    private AgentReply CallOnce(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules)
+    private AgentReply CallOnce(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules, IReadOnlyList<ExportGroup>? treats)
     {
         var pipe = Connect();
         if (pipe == null) return Fail(AutoErrors.Agent);
@@ -218,7 +218,7 @@ public sealed class AgentClient : IAgentLink
             var id = NextId();
             try
             {
-                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date, rules));
+                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date, rules, treats));
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is ObjectDisposedException || e is OperationCanceledException)
             {

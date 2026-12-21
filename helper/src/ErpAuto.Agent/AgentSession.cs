@@ -153,7 +153,7 @@ public sealed class AgentSession
                         }
                         if (request.Command == AgentCommand.Export)
                         {
-                            var bad = request.Rules.All(r => RxRules.Valid(r.Key, r.Code, r.With)) ? AgentMessages.CheckExportDate(request.Date!, _o.Today()) : AutoErrors.PipeBad;
+                            var bad = request.Rules.All(r => RxRules.Valid(r.Key, r.Code, r.With)) && RxTreats.Valid(Groups(request)) ? AgentMessages.CheckExportDate(request.Date!, _o.Today()) : AutoErrors.PipeBad;
                             if (bad != null)
                             {
                                 Send(AgentMessages.Fail(request.Id, bad));
@@ -246,7 +246,7 @@ public sealed class AgentSession
                 if (request.Command == AgentCommand.Export)
                 {
                     reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r,
-                        request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList()));
+                        request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList(), Groups(request)));
                 }
                 else if (request.Command == AgentCommand.CodesYear)
                 {
@@ -276,4 +276,6 @@ public sealed class AgentSession
         }
         Finish(reply);
     }
+
+    private static List<RxGroup> Groups(AgentRequest request) => request.Treats.Select(t => new RxGroup(t.Key, t.Codes)).ToList();
 }

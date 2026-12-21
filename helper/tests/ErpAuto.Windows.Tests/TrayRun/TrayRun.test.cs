@@ -196,9 +196,9 @@ public class TrayRunTests
     // ---- AC-17016.3: 직접 넣을 칸 ----
 
     [Theory]
-    [InlineData(100000, 0, 24, "")]
-    [InlineData(0, 0, 26, "도수 총금액(총액 못 읽음) · 도수 매출(총액 못 읽음) · ")]
-    [InlineData(100000, 2, 26, "")]
+    [InlineData(100000, 0, 22, "")]
+    [InlineData(0, 0, 24, "도수 총금액(총액 못 읽음) · 도수 매출(총액 못 읽음) · ")]
+    [InlineData(100000, 2, 24, "")]
     public void AC_17016_3_done_counts_the_cells_a_person_has_to_put(long manual, int refused, int count, string first)
     {
         var rig = new Rig();

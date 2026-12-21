@@ -26,6 +26,19 @@ public sealed class ExportRule
     public bool All { get; }
 }
 
+/// <summary>치료별 신환을 셀 줄 하나(AC-17025.2). 줄 이름과 코드 글자만 — 옳은 줄 · 코드인지는 일꾼이 본다</summary>
+public sealed class ExportGroup
+{
+    public ExportGroup(string key, IReadOnlyList<string> codes)
+    {
+        Key = key;
+        Codes = codes;
+    }
+
+    public string Key { get; }
+    public IReadOnlyList<string> Codes { get; }
+}
+
 /// <summary>트레이 → 일꾼 요청. 경로 · 화면 이름 · 글 · 스크립트를 받는 칸이 없다(AC-17003.1)</summary>
 public sealed class AgentRequest
 {
@@ -35,6 +48,8 @@ public sealed class AgentRequest
     public string? Date { get; set; }
     /// <summary>export만: 같이 있으면 세지 않을 처방(없으면 빈 목록, AC-17024.4)</summary>
     public IReadOnlyList<ExportRule> Rules { get; set; } = Array.Empty<ExportRule>();
+    /// <summary>export만: 치료별 신환을 셀 줄(없으면 빈 목록, AC-17025.2)</summary>
+    public IReadOnlyList<ExportGroup> Treats { get; set; } = Array.Empty<ExportGroup>();
     /// <summary>codes-year만: 어제까지 받을 날수(30 · 91 · 365, AC-17015.15)</summary>
     public int Days { get; set; }
     /// <summary>update만(2판)</summary>
@@ -131,6 +146,9 @@ public static class AgentMessages
     /// <summary>규칙은 17줄 × 20개까지, 같이 있을 처방은 다섯까지(AC-17024.3)</summary>
     public const int MaxRules = 340;
     private const int MaxWith = 5;
+    /// <summary>셀 줄은 아홉, 줄마다 코드 스무 개까지(AC-17025.2)</summary>
+    private const int MaxTreats = 9;
+    private const int MaxCodes = 20;
 
     private static readonly Dictionary<string, (AgentCommand cmd, string[] fields)> Shapes = new()
     {
@@ -164,7 +182,7 @@ public static class AgentMessages
             if (cmd == null || !Shapes.TryGetValue(cmd, out var shape)) return Bad(id);
             if (shape.cmd == AgentCommand.Update ? !allowUpdate : bytes > PipeLine.RequestMax) return Bad(id);
             var allowed = new HashSet<string>(shape.fields) { "v", "id", "cmd" };
-            if (shape.cmd == AgentCommand.Export) allowed.Add("rules");
+            if (shape.cmd == AgentCommand.Export) allowed.UnionWith(new[] { "rules", "treats" });
             foreach (var p in root.EnumerateObject())
             {
                 if (!allowed.Contains(p.Name)) return Bad(id);
@@ -195,6 +213,11 @@ public static class AgentMessages
                 if (ReadRules(rules) is not IReadOnlyList<ExportRule> list) return Bad(id);
                 request.Rules = list;
             }
+            if (root.TryGetProperty("treats", out var treats))
+            {
+                if (ReadTreats(treats) is not IReadOnlyList<ExportGroup> list) return Bad(id);
+                request.Treats = list;
+            }
             return new ParsedRequest(request, null, id);
         }
         catch (JsonException)
@@ -218,15 +241,41 @@ public static class AgentMessages
             var key = Json.Str(r, "key");
             var code = Json.Str(r, "code");
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(code) || !Json.TryBool(r, "all", out var all)) return null;
-            if (!r.TryGetProperty("with", out var with) || with.ValueKind != JsonValueKind.Array || with.GetArrayLength() < 1 || with.GetArrayLength() > MaxWith) return null;
-            var codes = new List<string>();
-            foreach (var c in with.EnumerateArray())
+            if (ReadCodes(r, "with", MaxWith) is not List<string> with) return null;
+            list.Add(new ExportRule(key!, code!, with, all));
+        }
+        return list;
+    }
+
+    /// <summary>코드 글자 목록 1 ~ max개. 모양이 아니면 null</summary>
+    private static List<string>? ReadCodes(JsonElement o, string name, int max)
+    {
+        if (!o.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() < 1 || array.GetArrayLength() > max) return null;
+        var codes = new List<string>();
+        foreach (var c in array.EnumerateArray())
+        {
+            var text = c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (string.IsNullOrEmpty(text)) return null;
+            codes.Add(text!);
+        }
+        return codes;
+    }
+
+    /// <summary>셀 줄 읽기(AC-17025.2): 1 ~ 9개, 칸은 key · codes(1 ~ 20개) 둘뿐. 모양이 아니면 null</summary>
+    private static List<ExportGroup>? ReadTreats(JsonElement treats)
+    {
+        if (treats.ValueKind != JsonValueKind.Array || treats.GetArrayLength() < 1 || treats.GetArrayLength() > MaxTreats) return null;
+        var list = new List<ExportGroup>();
+        foreach (var t in treats.EnumerateArray())
+        {
+            if (t.ValueKind != JsonValueKind.Object) return null;
+            foreach (var p in t.EnumerateObject())
             {
-                var text = c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-                if (string.IsNullOrEmpty(text)) return null;
-                codes.Add(text!);
+                if (p.Name != "key" && p.Name != "codes") return null;
             }
-            list.Add(new ExportRule(key!, code!, codes, all));
+            var key = Json.Str(t, "key");
+            if (string.IsNullOrEmpty(key) || ReadCodes(t, "codes", MaxCodes) is not List<string> codes) return null;
+            list.Add(new ExportGroup(key!, codes));
         }
         return list;
     }
@@ -242,8 +291,8 @@ public static class AgentMessages
 
     // ---- 요청 쓰기(트레이) ----
 
-    /// <summary>arg = export의 날짜 · codes-year의 날수. rules = export의 규칙(없으면 칸도 없음)</summary>
-    public static string Request(int id, AgentCommand command, string? arg = null, IReadOnlyList<ExportRule>? rules = null) => Json.Write(w =>
+    /// <summary>arg = export의 날짜 · codes-year의 날수. rules = export의 규칙, treats = 치료별 신환을 셀 줄(없으면 칸도 없음)</summary>
+    public static string Request(int id, AgentCommand command, string? arg = null, IReadOnlyList<ExportRule>? rules = null, IReadOnlyList<ExportGroup>? treats = null) => Json.Write(w =>
     {
         w.WriteStartObject();
         w.WriteNumber("v", 1);
@@ -262,6 +311,20 @@ public static class AgentMessages
                 foreach (var c in r.With) w.WriteStringValue(c);
                 w.WriteEndArray();
                 w.WriteBoolean("all", r.All);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        if (command == AgentCommand.Export && treats != null && treats.Count > 0)
+        {
+            w.WriteStartArray("treats");
+            foreach (var t in treats)
+            {
+                w.WriteStartObject();
+                w.WriteString("key", t.Key);
+                w.WriteStartArray("codes");
+                foreach (var c in t.Codes) w.WriteStringValue(c);
+                w.WriteEndArray();
                 w.WriteEndObject();
             }
             w.WriteEndArray();

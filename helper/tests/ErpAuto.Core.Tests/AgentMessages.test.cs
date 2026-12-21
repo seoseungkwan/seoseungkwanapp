@@ -174,6 +174,51 @@ public class AgentMessagesTests
         var line = AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0);
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(line) + 1 <= PipeLine.ReplyMax);
     }
+    // ---- 치료별 신환(REQ-17025) ----
+
+    [Fact]
+    public void AC_17025_2_treats_go_with_export()
+    {
+        var treats = new[] { new ExportGroup("carm", new[] { "LA274", "MM010 100/100" }), new ExportGroup("etc1", new[] { "K1" }) };
+        var got = AgentMessages.ParseRequest(AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", null, treats)).Request!;
+        Assert.Equal(new[] { "carm|LA274,MM010 100/100", "etc1|K1" }, got.Treats.Select(t => $"{t.Key}|{string.Join(",", t.Codes)}"));
+        Assert.Empty(got.Rules);
+        // 셀 줄이 없으면 칸도 없다(앞 판과 같은 글)
+        Assert.Equal("{\"v\":1,\"id\":3,\"cmd\":\"export\",\"date\":\"2026-12-18\"}", AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", null, new ExportGroup[0]));
+        Assert.Empty(AgentMessages.ParseRequest(AgentMessages.Request(3, AgentCommand.Export, "2026-12-18")).Request!.Treats);
+    }
+
+    [Theory]
+    [InlineData("export", "{}")]
+    [InlineData("export", "[]")]
+    [InlineData("export", "[1]")]
+    [InlineData("export", "[{\"key\":\"carm\",\"codes\":[]}]")]
+    [InlineData("export", "[{\"key\":\"carm\",\"codes\":[1]}]")]
+    [InlineData("export", "[{\"key\":\"carm\",\"codes\":[\"\"]}]")]
+    [InlineData("export", "[{\"key\":\"\",\"codes\":[\"A\"]}]")]
+    [InlineData("export", "[{\"key\":\"carm\"}]")]
+    [InlineData("export", "[{\"key\":\"carm\",\"codes\":[\"A\"],\"path\":\"x\"}]")]
+    [InlineData("codes", "[{\"key\":\"carm\",\"codes\":[\"A\"]}]")]
+    public void AC_17025_2_bad_treats_are_pipe_bad(string cmd, string treats)
+    {
+        var date = cmd == "export" ? ",\"date\":\"2026-12-18\"" : "";
+        var parsed = AgentMessages.ParseRequest("{\"v\":1,\"id\":3,\"cmd\":\"" + cmd + "\"" + date + ",\"treats\":" + treats + "}");
+        Assert.Null(parsed.Request);
+        Assert.Equal("E-AUTO-PIPE-BAD", parsed.Code);
+    }
+
+    [Fact]
+    public void AC_17025_2_too_many_treats_are_pipe_bad_and_the_most_fit()
+    {
+        var code = new string('가', 20);
+        ParsedRequest Of(int rows, int codes) => AgentMessages.ParseRequest(AgentMessages.Request(3, AgentCommand.Export, "2026-12-18",
+            Enumerable.Range(0, AgentMessages.MaxRules).Select(i => new ExportRule("manualConsult", code, Enumerable.Repeat(code, 5).ToArray(), false)).ToArray(),
+            Enumerable.Range(0, rows).Select(i => new ExportGroup("etc" + i, Enumerable.Repeat(code, codes).ToArray())).ToArray()));
+        Assert.Equal(9, Of(9, 20).Request!.Treats.Count);
+        Assert.Equal("E-AUTO-PIPE-BAD", Of(10, 1).Code);
+        Assert.Equal("E-AUTO-PIPE-BAD", Of(1, 21).Code);
+    }
+
     // ---- 같이 있으면 세지 않을 처방(REQ-17024) ----
 
     [Fact]

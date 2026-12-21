@@ -147,6 +147,31 @@ public class PipeTests
         Assert.Empty(driver.Exports);
     }
 
+    [Theory]
+    [InlineData("injection", "A1")] // 주사는 일꾼이 씨암 · SONO로 센다
+    [InlineData("ct", "A1")]
+    [InlineData("carm", " A1")]
+    [InlineData("carm", "12345678901234567890X")]
+    public void AC_17025_2_rows_the_settings_could_not_make_are_refused(string key, string code)
+    {
+        var driver = new FakeDriver();
+        using var wire = new Wire(driver);
+        wire.Send(AgentMessages.Request(7, AgentCommand.Export, AgentKit.Day, null, new[] { new ExportGroup(key, new[] { code }) }));
+        Assert.Equal(AutoErrors.PipeBad, wire.Final(7).Code);
+        wire.Send(AgentMessages.Request(8, AgentCommand.Export, AgentKit.Day, null, new[] { new ExportGroup("carm", new[] { "A1" }), new ExportGroup("carm", new[] { "A2" }) }));
+        Assert.Equal(AutoErrors.PipeBad, wire.Final(8).Code);
+        Assert.Empty(driver.Exports);
+    }
+
+    [Fact]
+    public void AC_17025_2_rows_reach_the_run_through_the_pipe()
+    {
+        // 그날 표에 없는 코드라 아무것도 누르지 않고 0으로 답한다
+        using var wire = new Wire(new FakeDriver());
+        wire.Send(AgentMessages.Request(7, AgentCommand.Export, AgentKit.Day, null, new[] { new ExportGroup("carm", new[] { "NONE" }) }));
+        Assert.Contains("\"treats\":[{\"key\":\"carm\",\"fresh\":0,\"rest\":0}],\"injection\":{\"fresh\":0,\"qty\":0}", wire.Final(7).Files!.Single(f => f.Report == 2).ReadJson);
+    }
+
     [Fact]
     public void AC_17024_4_rules_reach_the_run_through_the_pipe()
     {

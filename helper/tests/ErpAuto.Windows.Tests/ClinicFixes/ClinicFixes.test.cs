@@ -246,7 +246,7 @@ public class ClinicFixesTests
         public Action? During;
         public StopsWith(string code) => this.code = code;
 
-        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
+        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null, IReadOnlyList<ExportGroup>? treats = null)
         {
             progress?.Invoke(FakeAgent.Step(1));
             During?.Invoke();

@@ -450,7 +450,7 @@ public sealed class RunEngine
 
     private static (int Count, IReadOnlyList<string> Names) LeftOf(IReadOnlyList<ErpUisRead> reads, UisErpSettings codes)
     {
-        var days = UisDay.Of(reads).Select(day => UisCells.Left(day, codes)).ToList();
+        var days = UisDay.Of(reads).Select(day => UisCells.Left(day, codes, treats: true)).ToList();
         return (days.Sum(d => d.Count), days.SelectMany(d => d.Names).Distinct(StringComparer.Ordinal).ToList());
     }
 
@@ -468,8 +468,9 @@ public sealed class RunEngine
         }
     }
 
-    /// <summary>규칙을 견줄 글(차례는 무시)</summary>
-    private static string RuleText(UisErpSettings codes) => string.Join("\n", codes.Rules.Select(r => r.Id).OrderBy(id => id, StringComparer.Ordinal));
+    /// <summary>환자 줄로 세는 것(규칙 · 치료별 신환의 줄과 코드)을 견줄 글(차례는 무시, AC-17009.4 · 17025.9)</summary>
+    private static string RuleText(UisErpSettings codes) => string.Join("\n", codes.Rules.Select(r => r.Id)
+        .Concat(RxTreats.Of(codes).SelectMany(t => t.Codes.Select(c => t.Key + ":" + UisSettings.CodeKey(c)))).OrderBy(id => id, StringComparer.Ordinal));
 
     /// <summary>쪽지가 null일 때: 받은 것이 모두 진료 0건이면 zero</summary>
     private static bool IsZero(IReadOnlyList<ErpUisRead> reads)
@@ -576,7 +577,7 @@ public sealed class RunEngine
                             }
                             if (pr.Done > lastDone) lastDone = pr.Done;
                             Publish();
-                        }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList());
+                        }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList(), RxTreats.Of(codes).Select(t => new ExportGroup(t.Key, t.Codes)).ToList());
                     }
                     finally
                     {
@@ -655,7 +656,7 @@ public sealed class RunEngine
             {
                 runView.Step = RunStep.Plan;
                 todo = LeftOf(reads, codes);
-                var jobJson = UisJob.Of(reads, codes, JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
+                var jobJson = UisJob.Of(reads, codes, JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds(), treats: true);
                 if (jobJson == null)
                 {
                     outcome = IsZero(reads) ? new DayOutcome(DayStatus.Zero, null, false) : DayOutcome.Fail(AutoErrors.NoValues);
@@ -733,7 +734,7 @@ public sealed class RunEngine
         else if (o.Code == AutoErrors.UisLeft) Quiet(now + RetryRule.Wait);
         else if (good) quietUntil = null;
 
-        // 채운 날의 직접 넣을 칸 = 늘 있는 셋 + 그날 넣지 못한 칸 + ERP가 받지 않은 칸(AC-17016.3). 못 한 날 · 건너뛴 날은 ERP가 받지 않은 칸만
+        // 채운 날의 직접 넣을 칸 = 늘 있는 하나(주사1회환자) + 그날 넣지 못한 칸 + ERP가 받지 않은 칸(AC-17016.3). 못 한 날 · 건너뛴 날은 ERP가 받지 않은 칸만
         var manual = o.Missed + (o.Status == DayStatus.Done ? Ui.Texts.ManualNames.Count + todo.Count : 0);
         // 기록을 먼저: 여기서 예기치 않은 오류가 나면 그날은 아래 셈 · 알림 없이 E-AUTO-AGENT로 간다(AC-17009.6, 두 번 세지 않게)
         Log(new LogLine
