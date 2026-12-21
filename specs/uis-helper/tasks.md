@@ -28,7 +28,7 @@
 
 ## TASK-5: 웹 통로 uisClient · 울타리 · CSP
 - REQ: REQ-18107
-- Files: src/lib/bridge/uis*.ts, src/lib/bridge/uis*.test.ts, src/components/uispull/useUisDoor.ts, src/components/uispull/useUisDoor.test.tsx, src/lib/helperLink/**, src/lib/csp.ts, src/lib/csp.test.ts, src/*-headers.test.ts, eslint.config.mjs, src/guardrails.test.ts, src/types/bridge.ts
+- Files: src/lib/bridge/uis*.ts, src/lib/bridge/uis*.test.ts, src/components/uispull/useUisDoor.ts, src/components/uispull/useUisDoor.test.tsx, src/lib/helperLink/**, src/lib/csp.ts, src/lib/csp.test.ts, src/*-headers.test.ts, eslint.config.mjs, src/guardrails.test.ts, src/types/bridge.ts, src/lib/forms/backgroundDocs.test.ts, src/*Docs.test.ts
 - Tests: src/lib/bridge/uisClient.test.ts, src/guardrails.test.ts, src/lib/csp.test.ts
 - TDD: required
 
@@ -66,8 +66,8 @@
 
 ## TASK-10: ERP 마감 탭 [마감하기] · 코드 설정 잇기
 - REQ: REQ-18114
-- Files: src/components/erp/**, src/lib/erp/**, src/lib/storage/erpSettings*.ts, src/types/erp.ts
-- Tests: src/components/erp/uis/UisFill.test.tsx, src/lib/erp/settings.test.ts
+- Files: src/components/erp/**, src/lib/erp/**, src/lib/storage/erpSettings*.ts, src/types/erp.ts, src/components/uispull/UisDoorContext*.ts*, src/components/uispull/HelperDialog*.tsx, src/lib/bridge/uisVersions.ts, src/lib/errors.ts, src/types/errors.ts, src/app/(app)/erp/**
+- Tests: src/components/erp/uis/UisFill.test.tsx, src/lib/erp/settings.test.ts, src/lib/erp/uisRuns.test.ts, src/components/erp/uis/useUisCodes.test.tsx
 - TDD: required
 
 # Phase 4

@@ -124,11 +124,13 @@ type UisIndexBlob = { v: 1; months: Record<string, { done: Ymd[]; worked: Ymd[] 
 - 부품은 `src/components/uispull/`: `PullButton` · `SpanDialog` · `PullPanel` · `ReachDialog` · `BooksDialog` · `OtherPcStrip`. 글은 시안 그대로, 숫자만 진짜.
 - 통계: 열 때 이 PC 자료가 있으면 `uis-store`로 살아 있는 숫자(지금 `onMerged` 길), 없으면 저장본. `StatsScreen`의 `!uis` 문(469 · 475 · 476 · 555 · 558 · 690 · 927 · 952)을 '의사랑도 저장본을 읽음'으로 연다.
 - ERP 마감 탭은 `UisErp` 위에 [마감하기]를 더한다. 코드 설정은 도우미 것이 주인(AC-18114.5). 웹 타입에 `excludes`를 읽고 그대로 되쓰는 칸으로 더한다.
+- [마감하기]의 상태는 모두 `uis.state`에서 온다. 웹이 부탁한 채우기의 끝은 `runs`에서 고른 날의, 누른 뒤에 적힌 기록으로 센다(채운 날 · 채운 칸 · 건너뜀 · 못 채움). 시안의 '총수입과 차이' · '직접 넣을 칸 이름'은 도우미 상태에 없어 두지 않는다. 첫 채우기 전에 저절로를 켜면 `E-AUTO-FIRST`(도우미가 준다). 도우미가 없는 PC에서 바꾼 코드는 서버에만 남고 [엑셀 직접 넣기]에만 쓰인다고 한 줄로 알린다.
 - 환자 탭: 도구 셋에 `source: 'bit' | 'uis'`를 두고 `uis`면 이 PC 덩이에서 같은 줄 모양을 만든다. 예약 시각은 `null`을 받게 넓힌다.
 - 수납일지: `useSunapShare`는 의사랑이면 켜지지 않는다.
 
 ## 8. 저절로 새 판 (TASK-4)
 - `Precheck.Core/Update`의 주소 · 태그 앞 글 · zip 이름 · 주 exe를 `UpdateProduct`로 묶는다: `Bit`(지금 값) · `Uis`. 트레이가 받아 확인하고, 일꾼이 관 `update`로 받은 zip을 스스로 다시 확인해 바꾼다(erp-auto REQ-17018 차례).
+- 바꿀 때: 회차 · 불러오기가 없고, 창구가 비었거나 붙은 웹이 `hello` · `uis.pair` · `uis.state` 말고 5분 동안 부른 명령이 없을 때. 웹앱을 온종일 켜 두는 PC에서도 새 판이 된다.
 - 준비 신호: 새 트레이가 켜지면 `%LOCALAPPDATA%\Seoseungkwan\ErpAuto\ready-<판>.txt`를 쓴다(이름 있는 신호는 높은 권한 ↔ 보통 권한 사이에서 안 켜질 수 있음). 일꾼은 30초 기다려 없으면 되돌린다.
 - 새 일감 `.github/workflows/uis-helper.yml`: 태그 `uis-helper-v*` → 빌드 · 시험(가짜 의사랑 뺌) → zip 속 글 검사 → 서명(`HELPER_SIGN_KEY`) → 릴리스.
 - 사이트 `public/uis-helper-update/latest.json`은 처음엔 1.1.0. 미들웨어 공개 경로에 더한다.
