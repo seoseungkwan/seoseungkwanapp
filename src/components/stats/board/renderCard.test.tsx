@@ -1,14 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pickRange } from '@/components/stats/periodPick'
+import { pickSetOf } from '@/components/stats/pickSet'
+import { readRxPicks } from '@/lib/storage/rxPicks'
+import type { OnceDoctor } from '@/types/monthOnce'
+import type { DayPayload } from '@/types/payload'
 import type { BoardCtx, BoardItem, GroupPicks, OnGroupPick } from '@/types/statsBoard'
+import { DaysContext, type DaysView } from './days/context'
 import { opsData } from './fixtures/ops'
 import { skipBoard } from './fixtures/skip'
 import { cardModel, MODELS, NOT_READY } from './models'
 import { BOARD_ITEMS, BOARD_TABS, itemById, itemsOf } from './registry'
 import { codeNamesOf, makeRenderCard, renderValue, rxPickOf, type CardEnv } from './renderCard'
 import type { CardHooks } from './StatsBoard'
+
+// 덧칸(stats-restore AC-17707)은 고른 처방을 직접 읽는다 — 저장소는 가짜(다른 이름은 그대로)
+vi.mock('@/lib/storage/rxPicks', async (original) => ({ ...(await original<typeof import('@/lib/storage/rxPicks')>()), readRxPicks: vi.fn() }))
 
 // 카드 잇기(spec stats-board TASK-21, design.md §4): renderCard가 registry 항목 · 모으기 결과(BoardData) · MODELS를 BoardCard에 잇는다.
 // 카드 수 · 탭별 수는 registry(BOARD_ITEMS · BOARD_TABS · itemsOf)에서 읽는다 — 숫자를 박지 않는다
@@ -313,5 +322,105 @@ describe('AC-10053.10 · AC-10053.11 · AC-10053.13 renderCard — 묶음 고르
     fireEvent.click(pickButton(el)!)
     fireEvent.click(within(popup(el)).getByRole('checkbox', { name: '충격파' }))
     expect(onPick).toHaveBeenCalledExactlyOnceWith('c54', ['주사', '도수', '충격파'], ['주사', '도수', '충격파', '물리치료'])
+  })
+})
+
+describe('AC-17707.1 · AC-17707.2 · AC-17707.4 renderCard — 32 · 52 고른 처방 1회 신환 덧칸', () => {
+  // 고른 처방 · 날 줄은 지어낸 값이다. 11월 한 날: 합쳐서 신환 107명 중 29명, 원장님 몫은 원장 B가 더 많다(차례는 병원 원장님 차례)
+  const SW = { code: 'SW01', name: '체외충격파' }
+  const MT = { code: 'MT30', name: '도수치료 30분' }
+  const DOCS: OnceDoctor[] = [
+    { name: '원장 B', newPatients: 60, once: 16 },
+    { name: '원장 A', newPatients: 47, once: 13 },
+  ]
+  const DAY: DayPayload = {
+    schemaVersion: 2,
+    quality: 'valid',
+    day: '2026-11-16',
+    partial: false,
+    totals: { patients: 300, newPatients: 107, returning: 193, unknown: 0 },
+    rx: [
+      { code: SW.code, name: SW.name, type: '3', patients: 70, newPatients: 61, returning: 9, monthOnce: 15 },
+      { code: MT.code, name: MT.name, type: '3', patients: 50, newPatients: 46, returning: 4, monthOnce: 14 },
+    ],
+    groups: [],
+    revisit: { cohort: 0, within7: null, within14: null },
+    monthOnceTo: '2026-11-30',
+    pickOnce: { key: pickSetOf([SW, MT])!.key, newPatients: 107, once: 29, doctors: DOCS },
+  }
+  const range = pickRange('2026-12-05', { kind: 'custom', unit: 'day', from: '2026-11-01', to: '2026-11-30' }, true)
+  const DAYS: DaysView = { input: { days: [DAY], covered: [{ from: '2026-11-01', to: '2026-11-30' }], range }, hospitalName: '샘플정형외과의원', revision: 1, grain: 'day' }
+  const inDays = (node: ReactNode, days: DaysView | null = DAYS) => <DaysContext.Provider value={days}>{node}</DaysContext.Provider>
+  const ONCE = '1회 신환 환자'
+  const BY_DOCTOR = '원장님별'
+
+  const draw = (id: string, ctx: BoardCtx = ALL, mode: 'stats' | 'preview' = 'stats', days: DaysView | null = DAYS, data = skipBoard()) =>
+    render(inDays(<>{makeRenderCard(env({ data }))(itemById(id)!, ctx, mode, hooks())}</>, days))
+  const rowsOf = (box: HTMLElement) =>
+    within(box)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+
+  it('AC-17707.1: 날 줄 문맥 · 처방 전체 · 모델 ok · 통계 탭이면 32 카드 바로 아래 덧칸 1회 신환 환자가 있다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([SW, MT])
+    expect(cardModel(itemById('c32')!, skipBoard(), ALL).kind).toBe('ok')
+    draw('c32')
+    const box = await screen.findByRole('region', { name: ONCE })
+    const card = document.getElementById('stats-c32')!
+    expect(card.nextElementSibling).toBe(box)
+    expect(within(box).getByText('합계 · 신환 107명 중 1회 신환 환자 29명(27.1%)')).toBeTruthy()
+  })
+
+  it('AC-17707.2: 52 카드 바로 아래 덧칸 원장님별 — 원장님 차례는 병원 원장님 차례로 센 그대로이고, 원장님 빼기(skip)를 하면 보이는 원장님만이다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([SW, MT])
+    expect(cardModel(itemById('c52')!, skipBoard(), ALL).kind).toBe('ok')
+    const view = draw('c52')
+    const box = await screen.findByRole('region', { name: BY_DOCTOR })
+    expect(document.getElementById('stats-c52')!.nextElementSibling).toBe(box)
+    expect(rowsOf(box)).toEqual([
+      ['원장 A', '47명', '13명 · 27.6%'],
+      ['원장 B', '60명', '16명 · 26.6%'],
+    ])
+    view.unmount()
+    draw('c52', { ...ALL, skip: ['원장 B'] })
+    const one = await screen.findByRole('region', { name: BY_DOCTOR })
+    expect(rowsOf(one)).toEqual([['원장 A', '47명', '13명 · 27.6%']])
+    expect(within(one).getByText('합계 · 신환 47명 중 1회 신환 환자 13명(27.6%)')).toBeTruthy()
+  })
+
+  it('AC-17707.4: 날 줄 문맥이 없거나 · 보고 미리 보기 · 처방을 고른 카드 · 다른 카드면 덧칸이 없다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([SW, MT])
+    const none = () => {
+      expect(screen.queryByRole('region', { name: ONCE })).toBeNull()
+      expect(screen.queryByRole('region', { name: BY_DOCTOR })).toBeNull()
+    }
+    const cases: (() => ReturnType<typeof render>)[] = [
+      () => draw('c32', ALL, 'stats', null),
+      () => draw('c52', ALL, 'stats', null),
+      () => draw('c32', ALL, 'preview'),
+      () => draw('c52', ALL, 'preview'),
+      () => draw('c32', { ...ALL, rx: { kind: 'code', code: SW.code } }),
+      () => draw('c52', { ...ALL, rx: { kind: 'code', code: SW.code } }),
+      () => draw('c31'),
+      () => draw('c50'),
+    ]
+    for (const drawOne of cases) {
+      const view = drawOne()
+      await Promise.resolve()
+      none()
+      view.unmount()
+    }
+  })
+
+  it('AC-17707.4: 모델이 ok가 아닌 32 · 52(불러온 자료 없음 · 흐림)에는 덧칸이 없다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([SW, MT])
+    for (const id of ['c32', 'c52']) {
+      expect(cardModel(itemById(id)!, DATA, ALL).kind).not.toBe('ok')
+      const view = draw(id, ALL, 'stats', DAYS, DATA)
+      await Promise.resolve()
+      expect(screen.queryByRole('region', { name: id === 'c32' ? ONCE : BY_DOCTOR })).toBeNull()
+      view.unmount()
+    }
   })
 })

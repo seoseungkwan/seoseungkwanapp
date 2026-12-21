@@ -6,6 +6,8 @@ import { BoardCard } from './BoardCard'
 import type { BoardData, BoardRxGroup } from './collect'
 import { Delta } from './Delta'
 import { numParts } from './format'
+import { useDaysContext } from './days/context'
+import { OnceAddon } from './days/OnceAddon'
 import { cardModel } from './models'
 import { fillPeerHow } from './models/summary'
 import { rxPickOfRow } from './RxBanner'
@@ -21,6 +23,8 @@ import type { CardHooks, CardMode, RenderCard, RenderValue } from './StatsBoard'
 // 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 카드 자리가 쥔 ctx가 아니라 늘 지금 받은 ctx 값으로 모델을 그린다(AC-10044.9 — 체크를 바꾸면 그 자리에서 다시 그림)
 // 원장님 탭 묶음 고르기(ctx.picks, AC-10053.11)도 skip처럼 늘 지금 받은 값이다 — 카드 열쇠는 그대로라 카드 안 탭 · `묶음 고르기` 창이 남는다.
 // `묶음 고르기`(hooks.onPick)는 통계 탭 카드(mode stats · hooks 있음)에만 넘긴다 — 보는 중(readOnly · 보고에 넣기 없음)에도 고른다(AC-10053.10 · AC-10053.13)
+// 32 · 52 덧칸(stats-restore REQ-17707, design.md §7): 날 줄 문맥 · 처방 전체 · 모델 ok · 통계 탭이면 카드 바로 아래 OnceAddon(고른 처방 1회 신환).
+// 카드 모델에는 넣지 않는다 — 보고 미리 보기 · 받는 HTML · 의원 비교 · 컨설팅 · MediAi는 문맥이 없어 덧칸이 없다(AC-17707.4)
 
 export type CardEnv = {
   data: BoardData
@@ -78,6 +82,9 @@ function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
   const how = item.id === 'c92' ? fillPeerHow(item.how, data) : undefined
   const stats = mode === 'stats'
   const groups = data.clinic.groups
+  const days = useDaysContext()
+  const addon = stats && days !== null && ctx.rx.kind === 'all' && model.kind === 'ok' ? ADDONS[item.id] : undefined
+  const doctorOrder = useMemo(() => data.clinic.doctors.map((doctor) => doctor.name), [data.clinic.doctors])
   const onRow =
     stats && hooks !== undefined
       ? (key: string) => {
@@ -85,7 +92,7 @@ function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
           if (pick !== null) hooks.onRxPick(pick)
         }
       : undefined
-  return (
+  const card = (
     <BoardCard
       item={item}
       model={model}
@@ -106,7 +113,17 @@ function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
       onToast={env.onToast}
     />
   )
+  if (addon === undefined || days === null) return card
+  return (
+    <>
+      {card}
+      <OnceAddon kind={addon} input={days.input} order={doctorOrder} skip={ctx.skip} />
+    </>
+  )
 }
+
+/** 덧칸이 붙는 카드(32 달마다 · 52 원장님별) */
+const ADDONS: Partial<Record<string, 'month' | 'doctors'>> = { c32: 'month', c52: 'doctors' }
 
 /** 통계 탭 · 보고 미리 보기 카드 그리기(같은 자료면 같은 함수를 쓰도록 부르는 쪽이 useMemo로 쥔다) */
 export function makeRenderCard(env: CardEnv): RenderCard {

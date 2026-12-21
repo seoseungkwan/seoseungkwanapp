@@ -30,10 +30,12 @@ import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import type { BoardCtx, BoardViewId, GroupPicks } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from './board/collect'
+import { DaysContext, type DaysView } from './board/days/context'
 import type { SummarySlice } from './board/collect/summary'
 import { actualSkip, doctorNames, useDocSkip, withPaperNames } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
+import { graphGrain } from './board/grain'
 import { useGroupPick } from './board/groupPick'
 import { cardModel } from './board/models'
 import { PeriodHead } from './board/PeriodHead'
@@ -55,15 +57,17 @@ import { lastDayOf } from './periodPick'
 import { pickSetOf } from './pickSet'
 import { InjWeekSection } from './report/InjWeekSection'
 import { collectInjPages, otherInjGroups, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
+import { pickReport } from './reportPick'
 import { BitEmpty } from './sections/BitEmpty'
-import { longDate } from './sections/parts'
+import { longDate, StatsCard } from './sections/parts'
+import { ReportSection, reportTitle, type ReportData } from './sections/ReportSection'
 import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
 import { checkText, checkTitle, savedMain, savedRest, snapBoxText, staleRest, type SnapshotNoteKind, type SnapshotWho } from './snapshot/viewTexts'
 import { readFiles, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
 import { stampOf, uisMergeItem } from './tabs/statsTabs'
 import { UisAgeSection } from './uisarang/UisAgeSection'
 import { UisRxSection } from './uisarang/UisRxSection'
-import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
+import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE, UIS_REPORT_DESC } from './uisarang/texts'
 import { useUisPeriods, type UisPeriodsView } from './uisarang/useUisPeriods'
 import { UisMergeBox } from './uismerge/UisMergeBox'
 import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
@@ -98,6 +102,8 @@ import { periodVisits, rangeOf, type StatsRange } from './view'
 // 원장님 탭 묶음 고르기(stats-board REQ-10053, design.md §33 '잇기'): useGroupPick을 한 번 들고 같은 고른 묶음 · 바꾸기를 탭 틀(StatsBoard groupPick — 카드 ctx ·
 // 카드 안 `묶음 고르기`)에, 같은 고른 묶음을 보고 칸(ReportPane → ReportTab picks — 미리 보기 ctx · [HTML로 받기])에 준다. 보는 중에도 고른다(이 브라우저 기억뿐)
 
+// 보고 탭 '원장님 보고 문장' 카드 설명(stats-restore AC-17703.1, 시안 ③). 의사랑 의원은 옛 카드 설명(저장된 숫자로 만든 글) 그대로다
+const REPORT_DESC = '비트 PC에서 불러온 숫자로 만든 보고 글'
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7)
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
 
@@ -423,6 +429,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [actionError, setActionError] = useState<ErrorCode | null>(null)
   const [fileFailures, setFileFailures] = useState<FileFailure[]>([])
   const [incomplete, setIncomplete] = useState<Incomplete | null>(null)
+  // 이 창에서 불러온 보고 숫자(stats-restore AC-17703.2): 오늘에 끝나는 첫 조각 답의 보고 숫자 · 불러온 시각 · 오늘 진료 끝(지난 기간 계획은 바꾸지 않는다)
+  const [loadedReport, setLoadedReport] = useState<ReportData | null>(null)
   const [splitAnswer, setSplitAnswer] = useState<SplitAnswer | null>(null)
   const [bitAnswer, setBitAnswer] = useState<BitAnswer | null>(null)
   const [loads, setLoads] = useState(0) // 비트에서 불러온 횟수. 0이면 Worker 메모리에 진료 줄이 없다
@@ -593,6 +601,24 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 비트 칸 값: 이 창에서 불러왔으면 이 기간 세 칸 답(ready), 아니면 다 읽은 저장본
   const loadedBit = bitAnswered?.view?.kind === 'ready' ? bitAnswered.view : null
   const bit = loads > 0 ? loadedBit : (snapReady?.bit ?? null)
+  // 보고 문장 칸 값(stats-restore AC-17703.2, 옛 shownReport): 저장본으로 그리고(snapOn) 저장본에 보고 숫자가 있으면 그것(저장한 날 = 자료 끝 날 + 1일),
+  // 아니면 이 창에서 불러온 보고(없으면 null — 비트 PC에서 불러오면 보여요)
+  const savedReport = snapOn && snap.kind === 'done' ? snap.report : null
+  const shownReport: ReportData | null =
+    savedReport === null
+      ? loadedReport
+      : {
+          numbers: savedReport.numbers,
+          loadedAt: clockOf(new Date(savedReport.updatedAt)),
+          closedToday: false,
+          saved: { stamp: stampOf(savedReport.updatedAt), day: addDays(savedReport.asOf, 1), asOf: savedReport.asOf },
+        }
+  // 고른 기간 보고(AC-17703.3): 빠른 기간이 아니면 저장된 날 숫자 · 처방 묶음 1 · 2위로 만든 글(옛 StatsSections pickReport)
+  const reportInput = data.input
+  const groupRows = groups.groups
+  const pick = useMemo(() => (reportInput === null ? null : pickReport(reportInput, groupRows)), [reportInput, groupRows])
+  // 비트 보고 자리의 지난 기간 글(AC-17703.2): 이 기기에서 불러올 수 있고 지금 보는 기간을 불러오면 지난 기간 계획일 때(불러오기와 같은 계획)
+  const pastView = useMemo(() => loadable && planLoad(today, range, 'view', spanOf(period)).past, [loadable, today, range, period])
   // 합친 때(보드 덮개가 있을 때)만 처방 금액 입력을 합친 처방량으로 바꿔 넣는다(AC-11110.6 — 의사랑 날 줄 때문에 c4가 두 번 더해지지 않게)
   const revenueShown = useMemo(() => {
     const saved = { state: revenue.state, days: revenue.days, codes: revenue.codes, monthCodes: revenue.monthCodes, noDayCodes: revenue.noDayCodes }
@@ -675,6 +701,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const renderCard = useMemo(
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
     [boardData, report.state.items, report.toggle, readOnly, say],
+  )
+  // 날 줄 문맥(stats-restore design.md §0): 통계 판 카드 부품 · 덧칸이 보는 기간 날 줄로 바로 센다(43 그래프 · 같은 처방 재방문 · [표 복사] …).
+  // 그래프 칸은 보는 기간의 graphGrain. 보고 칸(보고 미리 보기 · 보고 문장 · 주차별 종이)은 null로 감싼다(AC-17702.8)
+  const shownPeriod = boardData.period
+  const daysView = useMemo<DaysView | null>(
+    () => (data.input === null ? null : { input: data.input, hospitalName, revision: data.revision, grain: graphGrain(shownPeriod) }),
+    [data.input, hospitalName, data.revision, shownPeriod],
   )
   // 원장님 체크 칸(AC-10044.1 · AC-10044.8): 보는 기간 원장님 이름 · 뺀 목록. 체크 줄은 이름이 둘 이상일 때만 보이고 그때만 종이에 skip을 준다
   // 보고 탭이면 주차별 치료 현황 종이가 알린 원장님(onDoctors)을 기간 이름 뒤에 더한다(AC-10054.3, design.md §34). 다른 탭은 그 첫 그림부터 기간 이름만
@@ -769,6 +802,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           if (i === 0) throw error
           return stop(i, `(오류 번호 ${errorCodeOf(error)})`)
         }
+        // 보고 문장은 오늘에 끝나는 첫 조각의 숫자다(지난 기간 계획은 바꾸지 않는다, 옛 fafdaa36^ StatsScreen 그대로)
+        if (i === 0 && !plan.past) setLoadedReport({ numbers: view.report, loadedAt: clockOf(new Date()), closedToday: closeToday })
         if (i === plan.keepAt) {
           setLoads((n) => n + 1)
           setLoadedAt(clockOf(new Date()))
@@ -1039,7 +1074,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         docs={docs}
         groupPick={groupPick}
         report={
-          <>
+          <DaysContext.Provider value={null}>
             <ReportPane
               report={report}
               main={sources}
@@ -1059,6 +1094,23 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               picks={groupPick.picks}
               uisNumbers={uis ? uisNumbers : null}
             />
+            {/* 원장님 보고 문장(stats-restore AC-17703.1, 시안 ③): 보고 칸 아래 · 주차별 치료 현황 위. 칸 모양 · 단추 · 글은 옛 ReportSection 그대로이고
+                빠른 기간 ↔ 고른 기간으로 바뀌면 다시 그려 처음 눌린 단추를 다시 정한다(key, AC-17703.3) */}
+            <div className="mt-6">
+              <StatsCard title={reportTitle(clinic.profile.honorific)} desc={uis ? UIS_REPORT_DESC : REPORT_DESC}>
+                <ReportSection
+                  key={pick === null ? 'quick' : 'pick'}
+                  report={shownReport}
+                  hospitalName={hospitalName}
+                  today={today}
+                  saved={data.saved}
+                  pick={pick}
+                  honorific={clinic.profile.honorific}
+                  uis={uis}
+                  pastView={pastView}
+                />
+              </StatsCard>
+            </div>
             {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑은 이 창 합친 자료가 보는 기간을 덮을 때만(uis-merge AC-11116.1). 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
                 [묶음 고치기]는 진료·처방 탭으로 옮기고 그 탭 처방 묶음 카드 제목에 초점을 둔다(AC-10043.3 · AC-10045.5) */}
             {(!uis || uisPaper) && injCard !== undefined && (
@@ -1080,12 +1132,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 salesRevision={revenueSyncs}
               />
             )}
-          </>
+          </DaysContext.Provider>
         }
       />
       <ShortNotice notice={notice} />
     </div>
   )
-  // 102 카드 부품이 고른 코드를 읽고 쓰는 문맥(new-stay) — 탭 · 보고 미리 보기 카드가 함께 쓴다
-  return <StayCodesContext.Provider value={stayCodes}>{screen}</StayCodesContext.Provider>
+  // 102 카드 부품이 고른 코드를 읽고 쓰는 문맥(new-stay) — 탭 · 보고 미리 보기 카드가 함께 쓴다. 날 줄 문맥은 통계 판 카드만(보고 칸은 위에서 null)
+  return (
+    <StayCodesContext.Provider value={stayCodes}>
+      <DaysContext.Provider value={daysView}>{screen}</DaysContext.Provider>
+    </StayCodesContext.Provider>
+  )
 }

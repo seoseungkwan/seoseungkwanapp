@@ -1,5 +1,5 @@
 import { cellNumber } from '@/components/stats/board/format'
-import type { C43Data, C43Row, C48Data } from '@/components/stats/board/models/rx'
+import { c43Blank, type C43Data, type C48Data } from '@/components/stats/board/models/rx'
 import { codeKey } from '@/components/stats/view'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { CardModel } from '@/types/statsBoard'
@@ -30,12 +30,17 @@ function topIndex(values: readonly (number | null)[]): number {
 /** cRX: 펼쳐 보기. 묶음이 없으면 보여 줄 줄이 없다 */
 const overview = (input: CellInput): CellOut => (input.model.kind === 'ok' && hasNoGroups(input) ? NO_GROUPS : null)
 
-/** 42: 모델 표의 변화 칸('▲ +5.1%') 가운데 가장 많이 늘어난 묶음. 늘어난 것이 없으면 셀 것 없음 */
+/**
+ * 42: 모델 표의 {비교}보다 칸('▲ +5.1%') 가운데 가장 많이 늘어난 묶음. 늘어난 것이 없으면 셀 것 없음.
+ * 칸은 머리 이름으로 찾는다 — 두 비교 조건이면 그 뒤에 '작년 같은 달보다' 칸이 붙고(stats-restore AC-17701.5), 비교 칸은 늘 '…보다' 칸 가운데 첫째다
+ */
 function mostGrown(input: CellInput): CellOut {
   const { model } = input
   if (model.kind !== 'ok') return null
   if (hasNoGroups(input)) return NO_GROUPS
-  const rows = model.table.rows.map((row) => ({ name: String(row[0]), pct: cellNumber(String(row.at(-1) ?? '').replace(/^▲ /, '')) }))
+  const at = model.table.head.findIndex((name) => name.endsWith('보다'))
+  if (at < 0) return null
+  const rows = model.table.rows.map((row) => ({ name: String(row[0]), pct: cellNumber(String(row[at] ?? '').replace(/^▲ /, '')) }))
   const top = rows[topIndex(rows.map((row) => row.pct))]
   return top === undefined || top.pct === null ? null : { kind: 'text', big: top.name, small: FMT.pctSigned(top.pct) }
 }
@@ -70,11 +75,8 @@ function pickedView({ model, picks }: CellInput): CardModel {
   if (model.kind !== 'ok' || model.viz?.kind !== 'custom') return model
   const all = model.viz.data as C43Data
   const byCode = new Map(all.rows.map((row) => [codeKey(row.code), row]))
-  const rows = picks.map(
-    // 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다 — 머리 칸 수와 같다(rx-pick-yoy AC-17604.3)
-    ({ code, name }): C43Row =>
-      byCode.get(codeKey(code)) ?? { code, name, count: 0, cells: [code, name, FMT.count(0), FMT.people(0), FMT.count(0), ...all.head.slice(5).map(() => null)] },
-  )
+  // 신환율 · 재진율 · 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다 — 머리 칸 수와 같다(rx-pick-yoy AC-17604.3 · stats-restore AC-17702.1)
+  const rows = picks.map(({ code, name }) => byCode.get(codeKey(code)) ?? c43Blank(all.head, { code, name }))
   const table = { head: all.head, rows: rows.map((row) => row.cells), lefts: [0, 1], rowKeys: rows.map((row) => `code:${row.code}`) }
   const data: C43Data = { head: all.head, rows }
   return { ...model, viz: { ...model.viz, data, fallback: table }, table }

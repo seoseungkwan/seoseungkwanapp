@@ -5,6 +5,7 @@ import { ds } from '@/components/ui/classes'
 import type { BoardCtx, BoardItem, BoardPeriod, CardModel, ItemId, OnGroupPick, RxPick, Viz as VizModel } from '@/types/statsBoard'
 import type { BoardRxGroup } from './collect'
 import { CUSTOM } from './custom'
+import { useDaysContext } from './days/context'
 import { Delta } from './Delta'
 import { numParts, periodTag, rxName, tableTsv, vizPartial } from './format'
 import { Table } from './viz/Table'
@@ -190,6 +191,7 @@ export function BoardCard(props: BoardCardProps) {
   const actsRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
+  const days = useDaysContext()
 
   useEffect(() => {
     if (!menu) return
@@ -223,12 +225,13 @@ export function BoardCard(props: BoardCardProps) {
   const shown: VizModel | null = ok === null ? null : useAlt && ok.alt !== null ? ok.alt : ok.viz
   const altTarget: VizModel | null = ok === null || ok.alt === null ? null : useAlt ? ok.viz : ok.alt
 
-  // […] 메뉴 항목
+  // […] 메뉴 항목. 날 줄 문맥 안 처방 골라 보기 부품은 표 아래 제 [표 복사]가 있어 메뉴에는 넣지 않는다(stats-restore AC-17702.7)
   const reportItem = !readOnly && onReport !== undefined
   const menuItems: { label: string; run: () => void }[] = []
+  const partCopies = days !== null && live?.viz?.kind === 'custom' && live.viz.key === 'c43'
   if (live !== null) {
     menuItems.push({ label: asTable ? '그래프로 보기' : '표로 보기', run: () => setAsTable((now) => !now) })
-    menuItems.push({ label: '표 복사', run: () => void copy(live) })
+    if (!partCopies) menuItems.push({ label: '표 복사', run: () => void copy(live) })
   }
   if (reportItem) menuItems.push({ label: inReport ? '보고에서 빼기' : '보고에 넣기', run: () => toggleReport() })
 
