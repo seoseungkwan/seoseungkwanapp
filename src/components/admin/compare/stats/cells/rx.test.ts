@@ -3,7 +3,7 @@ import { blankSources, collectAll, type BoardSources } from '@/components/stats/
 import { boardTotalsOf, RX_BOARD_GROUPS, RX_KEYS, RX_PERIOD, RX_PERIOD_LAST, RX_PERIOD_THIS, RX_TOTALS, rxDays, rxMonths, rxSetOf, rxSources } from '@/components/stats/board/fixtures/rx'
 import { cellNumber } from '@/components/stats/board/format'
 import { cardModel } from '@/components/stats/board/models'
-import type { C43Data } from '@/components/stats/board/models/rx'
+import { c43Total, type C43Data } from '@/components/stats/board/models/rx'
 import { itemById, itemsOf } from '@/components/stats/board/registry'
 import type { RxTotals } from '@/lib/analytics/board/rx'
 import type { DayPayload } from '@/types/payload'
@@ -221,5 +221,36 @@ describe('AC-12506.2 · AC-12509.7 c46 달마다 진찰 · 약만 받은 비율'
   it('AC-12509.7: 다 찬 달이 하나도 없으면 고른 기간 값을 지난달 값처럼 적지 않는다', () => {
     const december = { '2026-12': boardTotalsOf({ cohort: null, all: rxSetOf(1), byDoc: {} }) }
     for (const months of [{}, december]) expect(why('c46', rxSources({ months }))).toBe('저장 안 됨')
+  })
+})
+
+// stats-restore TASK-14: 의원 비교 43 펼친 표도 통계 탭 부품과 같은 고르기(비교 기간에만 있던 처방 · 많은 차례 밖 처방)
+describe('AC-17702.2 · AC-17702.6 c43 펼친 표는 통계 탭 부품과 같은 숫자다', () => {
+  /** 지어낸 처방 줄만 든 날 줄(건수 = 재진) */
+  const lineDay = (day: string, lines: readonly [string, number][]): DayPayload => ({
+    ...rxDays(day, day)[0]!,
+    rx: lines.map(([code, count]) => ({ code, name: `지어낸 ${code}`, patients: count, newPatients: 0, returning: count, type: '' })),
+  })
+  const viewOf = (days: DayPayload[], picks: readonly RxPickRow[]) => {
+    const view = specOf('c43').view!(inputOf('c43', rxSources({ period: RX_PERIOD_LAST, days }), picks))
+    if (view.kind !== 'ok' || view.viz?.kind !== 'custom') throw new Error('표가 아니다')
+    return { view, data: view.viz.data as C43Data }
+  }
+
+  it('AC-17702.2: 비교 기간에만 있던 처방은 0건 줄이지만 비교 밑수를 실어 합계 줄 증감이 비교 기간 건수까지 더한 값이다', () => {
+    const picks = [
+      { code: 'QA100', name: '가' },
+      { code: 'QB200', name: '나' },
+    ]
+    const { view, data } = viewOf([lineDay('2026-10-10', [['QA100', 5], ['QB200', 15]]), lineDay('2026-11-10', [['QA100', 10]])], picks)
+    expect(view.table.rows[1]).toEqual(['QB200', '나', '0건', '0명', '0건', null, null, null])
+    expect(data.rows[1]).toMatchObject({ code: 'QB200', count: 0, base: 15 })
+    expect(c43Total(data.head, data.rows)?.at(-1)).toBe('▼ −50.0%')
+  })
+
+  it('AC-17702.6: 많은 차례 201번째 처방도 실제 건수다', () => {
+    const codes = Array.from({ length: 201 }, (_, i): [string, number] => [`QZ${String(i).padStart(3, '0')}`, 201 - i])
+    const { view } = viewOf([lineDay('2026-11-10', codes)], [{ code: 'qz200', name: '고른 이름' }])
+    expect(view.table.rows[0]!.slice(0, 5)).toEqual(['QZ200', '지어낸 QZ200', '1건', '0명', '1건'])
   })
 })

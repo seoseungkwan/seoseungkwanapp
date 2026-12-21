@@ -175,6 +175,8 @@ export function pairCard(item: BoardItem, now: CardModel, was: CardModel | null,
         now: data.period.range,
         was: base.data?.period.range ?? data.period.prev,
         total: wasNum?.value ?? null,
+        // 한 달 보기에서 고른 그래프 칸(stats-restore AC-17704.6): 매출 추이 막대를 다시 7일씩 묶지 않는다
+        ...(data.period.grain === undefined ? {} : { grain: data.period.grain }),
       })
 
   let lines = without(now.compare, (part) => (closed ? says(part, name) : twoBars && part.startsWith(`${name} `)))

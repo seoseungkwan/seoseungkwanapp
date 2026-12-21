@@ -326,9 +326,12 @@ describe('AC-13502.4 작년과 견주기', () => {
     }
     // 작년을 묻지 않으면 그 날들을 읽지 않고, 그래서 작년과 견준 값이 달랐을 카드가 있다(이 시험이 빈 검사가 아님)
     expect(LAST_YEAR.filter((one) => year.calls.includes(one))).toEqual(LAST_YEAR)
-    expect(plain.calls).not.toContain(LAST_YEAR[1]) // 날 숫자는 운영 탭이 해마다 같은 달(c77) 때문에 늘 읽는다
-    expect(changed).toContain('c1')
-    expect(changed).toContain('c15')
+    // 날 숫자는 운영 탭이 해마다 같은 달(c77) 때문에 늘 읽고, 매출은 달 하나면 매출 탭이 작년 같은 날들을 늘 읽는다(stats-restore AC-17701.7)
+    expect(plain.calls).toContain(LAST_YEAR[1])
+    // 매출 카드(c1 · c15)는 작년 매출을 늘 읽어 묻지 않아도 같고, 날 숫자 카드는 다르다
+    expect(changed).toContain('c18')
+    expect(changed).toContain('c19')
+    expect(changed).not.toContain('c1')
   }, SLOW)
 
   it('AC-13502.4: 작년 쪽 줄만 더 부르고(이미 읽은 것은 그대로), 그 줄을 못 읽으면 반쪽 대신 실패다', async () => {

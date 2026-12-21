@@ -619,7 +619,7 @@ describe('AC-17701.1 · AC-17701.2 요약 위 4칸 둘째 줄 — 작년 같은 
         },
       },
     }
-    expect(real(itemById('c3'), data, ALL)).toMatchObject({ kind: 'ok', viz: { kind: 'table' } })
+    expect(real(itemById('c3')!, data, ALL)).toMatchObject({ kind: 'ok', viz: { kind: 'table' } })
     expect(draw('revenue', { data }).texts[3]).toBe('매출 중 비급여18.4% Δ1.2')
   })
 })

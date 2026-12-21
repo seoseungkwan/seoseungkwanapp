@@ -338,6 +338,7 @@ const NOT_PAIR: Readonly<Record<string, string>> = {
   c97: '예약 · 예약 없이 옴 도넛이 있다',
   c24: '원장님마다 가로 막대가 있다(줄마다 회색 짝)',
   c58: '원장님마다 가로 막대가 있다(줄마다 회색 짝)',
+  c23: '신환 · 90일초진 예약률 두 줄 그림이 있다(stats-restore AC-17706.1)',
 }
 
 describe('지어낸 의원의 11월에 10월을 붙이면', () => {
@@ -488,7 +489,8 @@ describe('지어낸 의원의 11월에 10월을 붙이면', () => {
         } else throw new Error(one.id)
       })
     }
-    expect(done).toEqual(expect.arrayContaining(['c4', 'c8', 'c14', 'c24', 'c25', 'c28', 'c29', 'c39', 'c40', 'c44', 'c45', 'c47', 'c53c', 'c56', 'c59', 'c69', 'c74', 'c75', 'c76', 'c96']))
+    // 53c는 나눠 보기 부품(custom, stats-restore AC-17708.4)이 되어 이 막대 목록에 없다
+    expect(done).toEqual(expect.arrayContaining(['c4', 'c8', 'c14', 'c24', 'c25', 'c28', 'c29', 'c39', 'c40', 'c44', 'c45', 'c47', 'c56', 'c59', 'c69', 'c74', 'c75', 'c76', 'c96']))
   })
 
   it('AC-12609.3: c2 · c19 한 달은 7일씩이고 c19 칸의 합은 큰 숫자, c2 칸의 합은 날 막대의 합과 같다', () => {
@@ -530,8 +532,10 @@ describe('지어낸 의원의 11월에 10월을 붙이면', () => {
     const fresh = model('c18', data)
     expect(as(fresh.viz, 'pair').rows[0]!.value).toBe(model('c18', was).num!.value)
     expect(fresh.compare).toBeNull()
+    // 6은 M 카드(stats-restore AC-17709.4)라 두 줄 막대 대신 제 그림(달마다 · 받은 치료별 탭) 그대로이고, 0으로 견주지 않고 꼬리 글에 까닭이 있다
     const perNew = model('c6', data)
-    expect(as(perNew.viz, 'pair').rows[0]).toEqual({ name: '10월', value: null, text: '–' })
+    expect(perNew.viz?.kind).toBe('tabs')
+    expect(perNew.delta).toBeNull()
     expect(perNew.compare).toMatch(/\n10월은 비트 컴퓨터에서만 비교할 수 있어요$/)
     for (const one of BOARD_ITEMS) expect(bad(cardModel(one, data, CARD_CTX)), one.id).toEqual([])
   })

@@ -757,3 +757,20 @@ describe('AC-17702.7 날 줄 문맥이 있으면 처방 골라 보기 […] 메�
     expect(menuNames()).toEqual(['표로 보기', '표 복사', '보고에 넣기'])
   })
 })
+
+// stats-restore AC-17706.1(시안 ⑥ .hl .sub): 23 다음 예약 잡고 간 신환은 큰 숫자 · 증감 옆에 '신환 예약률' 글이 있다
+describe('AC-17706.1 23 큰 숫자 옆 글', () => {
+  const RSV = ok({ num: { value: 63.5, unit: '%', digits: 1 }, phrase: '신환 예약률', delta: null, viz: null })
+
+  it('AC-17706.1: 23은 큰 숫자 63.5% 옆(증감 뒤)에 `신환 예약률` 글이 보인다', () => {
+    const { container } = card({ id: 'c23', model: RSV })
+    const headline = part(container, 'headline')!
+    expect(headline.textContent).toContain('63.5')
+    expect(headline.lastElementChild?.textContent).toBe('신환 예약률')
+  })
+
+  it('AC-10004.1 · AC-17706.1: 다른 카드는 지금처럼 큰 숫자가 있으면 한 줄 글을 그리지 않는다', () => {
+    const { container } = card({ model: ok({ phrase: '하루 평균 412만원' }) })
+    expect(part(container, 'headline')!.textContent).not.toContain('하루 평균 412만원')
+  })
+})

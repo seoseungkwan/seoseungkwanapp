@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, eachDay, weekdayOf } from '@/lib/analytics/dates'
+import { pickRange } from '../periodPick'
 import { readSpan, rangeOf } from '../view'
-import { boardPeriod, periodText, statsChoiceOf, wantOf, type PeriodPick } from './periods'
+import { boardPeriod, monthPeriodKey, periodText, statsChoiceOf, wantOf, type PeriodPick } from './periods'
 import {
   calendarMonth,
   canYear,
@@ -573,5 +574,65 @@ describe('REQ-17704 그래프 칸(stats-restore)', () => {
     // 같은 단위를 다시 누르거나 비교할 달만 바꾸면 그대로다
     expect(graphGrainOf(setUnit(weekly, 'month', gClock))).toBe('week')
     expect(graphGrainOf(setRel(weekly, 'month', 'year', gClock))).toBe('week')
+  })
+})
+
+// ── stats-restore TASK-14 ⑥ · ⑦ ──────────────────────────
+
+describe('AC-17701.7 윤년 2월 작년 같은 날들은 한 달 보기 · 매출 · 의원 비교가 같다', () => {
+  // 오늘 2025-03-10: 2025년 2월은 다 찬 달, 작년 2월은 29일까지 있다
+  const LEAP_TODAY = '2025-03-10'
+  const leapClock: SpanClock = { today: LEAP_TODAY, open: () => true }
+  const feb = setA(setUnit(START_VIEW, 'month', leapClock), 'month', '2025-02', leapClock)
+
+  it('AC-17701.7: 한 달 보기 2025년 2월의 작년 같은 날들은 작년 2월 통째(2/1–2/29)이고, 달 고르기 매출 범위 · 의원 비교(boardPeriod) 범위와 같다', () => {
+    const { period } = viewPlan(feb, leapClock, null)
+    expect(period.range).toEqual({ from: '2025-02-01', to: '2025-02-28' })
+    expect(period.yoy).toEqual({ from: '2024-02-01', to: '2024-02-29' })
+    const month = pickRange(LEAP_TODAY, { kind: 'month', unit: 'day', month: '2025-02' }, false)
+    expect({ from: month.lastYear!.from, to: month.lastYear!.to }).toEqual(period.yoy)
+    expect(boardPeriod({ key: monthPeriodKey('2025-02') } as PeriodPick, { today: LEAP_TODAY, savedAt: null }).yoy).toEqual(period.yoy)
+    expect(yearAgoOf(period)).toEqual(period.yoy)
+  })
+
+  it('AC-17701.7: 끝나지 않은 달은 작년 그 달 1일 ~ 같은 날까지다(그 날이 없으면 말일)', () => {
+    const open: SpanClock = { today: '2028-03-01', open: () => true }
+    // 2028-02는 윤달(1–29일, 다 참) → 작년 2월 통째(1–28일)
+    expect(viewPlan(setA(setUnit(START_VIEW, 'month', open), 'month', '2028-02', open), open, null).period.yoy).toEqual({ from: '2027-02-01', to: '2027-02-28' })
+    const mid: SpanClock = { today: '2025-02-11', open: () => true }
+    expect(viewPlan(setUnit(START_VIEW, 'month', mid), mid, null).period.yoy).toEqual({ from: '2024-02-01', to: '2024-02-10' })
+  })
+})
+
+describe('AC-17704.1 오늘 진료 끝이면 한 해 보기의 끝난 날은 오늘이다', () => {
+  const openAll = () => true
+
+  it('AC-17704.1: 1월 1일 진료를 마치면 [한 해]는 올해(1/1–1/1)이고 비교할 해는 작년 같은 날까지다', () => {
+    const done: SpanClock = { today: '2027-01-01', open: openAll, done: true }
+    const view = setUnit(START_VIEW, 'year', done)
+    expect(spanPickOf(view, 'year', done).a).toBe('2027')
+    const { a, b, cut } = sidesOf(view, 'year', done)
+    expect([a.range, b.range, cut]).toEqual([{ from: '2027-01-01', to: '2027-01-01' }, { from: '2026-01-01', to: '2026-01-01' }, true])
+    expect(viewPlan(view, done, null).period.range).toEqual({ from: '2027-01-01', to: '2027-01-01' })
+    // 앞 해에서 ▶로 올해에 올 수 있고, 해 고르기 칸에도 올해가 있다
+    expect(stepValue('year', '2026', 1, null, done)).toBe('2027')
+    expect(spanCalendar(view, 'year', 'a', '2027', done).rows[0]!.days.at(-1)?.value).toBe('2027')
+    // 진료가 아직 안 끝났으면 지금처럼 어제(작년 12/31)가 든 해다
+    const notYet: SpanClock = { today: '2027-01-01', open: openAll }
+    expect(spanPickOf(setUnit(START_VIEW, 'year', notYet), 'year', notYet).a).toBe('2026')
+    expect(stepValue('year', '2026', 1, null, notYet)).toBeNull()
+  })
+
+  it('AC-17704.1: 12월 31일 진료를 마치면 보는 해는 다 찬 해(1/1–12/31)이고 비교할 해도 다 찬 앞 해다', () => {
+    const done: SpanClock = { today: '2026-12-31', open: openAll, done: true }
+    const { a, b, cut } = sidesOf(setUnit(START_VIEW, 'year', done), 'year', done)
+    expect([a.range, b.range, cut]).toEqual([{ from: '2026-01-01', to: '2026-12-31' }, { from: '2025-01-01', to: '2025-12-31' }, false])
+  })
+
+  it('AC-17704.1: 오늘 진료 끝이어도 하루 · 한 주 · 한 달은 지금처럼 어제까지다', () => {
+    const done: SpanClock = { today: '2026-12-21', open: openAll, done: true }
+    expect(spanPickOf(setUnit(START_VIEW, 'day', done), 'day', done).a).toBe('2026-12-20')
+    expect(sidesOf(setUnit(START_VIEW, 'month', done), 'month', done).a.range).toEqual({ from: '2026-12-01', to: '2026-12-20' })
+    expect(stepValue('day', '2026-12-20', 1, null, done)).toBeNull()
   })
 })

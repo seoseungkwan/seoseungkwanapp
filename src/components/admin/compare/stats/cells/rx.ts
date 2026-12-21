@@ -1,6 +1,5 @@
 import { cellNumber } from '@/components/stats/board/format'
-import { c43Blank, type C43Data, type C48Data } from '@/components/stats/board/models/rx'
-import { codeKey } from '@/components/stats/view'
+import { c43Pick, type C43Data, type C48Data } from '@/components/stats/board/models/rx'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { CardModel } from '@/types/statsBoard'
 import { FMT } from '../fmt'
@@ -70,13 +69,13 @@ function plainShare({ model, data }: CellInput): CellOut {
 /** 43: 펼쳐 보기. 그 의원이 골라 둔 처방이 없으면 셀 것 없음 */
 const picked = ({ model, picks }: CellInput): CellOut => (model.kind === 'ok' && picks.length === 0 ? NOTHING : null)
 
-/** 43 펼친 표: 모델 줄에서 그 의원이 고른 처방만 고른 차례로(통계 탭 부품과 같은 고르기). 그 기간에 없는 처방은 0건 */
+/** 43 펼친 표: 모델 줄에서 그 의원이 고른 처방만 고른 차례로(통계 탭 부품과 같은 고르기 c43Pick). 그 기간에 없는 처방은 0건 */
 function pickedView({ model, picks }: CellInput): CardModel {
   if (model.kind !== 'ok' || model.viz?.kind !== 'custom') return model
   const all = model.viz.data as C43Data
-  const byCode = new Map(all.rows.map((row) => [codeKey(row.code), row]))
-  // 신환율 · 재진율 · 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다 — 머리 칸 수와 같다(rx-pick-yoy AC-17604.3 · stats-restore AC-17702.1)
-  const rows = picks.map(({ code, name }) => byCode.get(codeKey(code)) ?? c43Blank(all.head, { code, name }))
+  // 0건 줄의 신환율 · 재진율 · 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다 — 머리 칸 수와 같다(rx-pick-yoy AC-17604.3 · stats-restore AC-17702.1).
+  // 비교 기간에만 있던 처방은 비교 밑수를 실어 부품 합계 줄이 그 건수도 센다(AC-17702.2)
+  const rows = picks.map(({ code, name }) => c43Pick(all, { code, name }))
   const table = { head: all.head, rows: rows.map((row) => row.cells), lefts: [0, 1], rowKeys: rows.map((row) => `code:${row.code}`) }
   const data: C43Data = { head: all.head, rows }
   return { ...model, viz: { ...model.viz, data, fallback: table }, table }

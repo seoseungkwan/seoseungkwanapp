@@ -40,7 +40,7 @@ import { useGroupPick } from './board/groupPick'
 import { cardModel } from './board/models'
 import { PeriodHead } from './board/PeriodHead'
 import { PeriodLine } from './board/PeriodLine'
-import { boardPeriod, periodChoices, savedSales, statsChoiceOf, type PeriodPick } from './board/periods'
+import { boardPeriod, periodChoices, savedDaysRange, savedSales, statsChoiceOf, type PeriodPick } from './board/periods'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
 import { spanOf, type OwnSources } from './board/sources'
@@ -83,7 +83,7 @@ import { useSavedSnapshot, type SavedSnapshotState } from './useSavedSnapshot'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
 import { useYearAgoDays, withYearAgo, withYearAgoDays } from './useYearAgoDays'
-import { periodVisits, rangeOf, type StatsRange } from './view'
+import { periodVisits, rangeOf, type StatsInput, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
 // 위에서부터: 제목(오른쪽 칸 PeriodHead: 기간 글 · 비교 글 · 비트 PC면 주 단추 [이 기간 불러오기]) → 거르기 카드 하나(ui-mockb AC-17205.1) = 왼쪽 기간 칸(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩) · 오른쪽 불러오기 칸(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
@@ -116,6 +116,9 @@ const UIS_READING: UisPeriodsView = { state: 'reading' }
 
 // 불러오기에 실을 고른 처방 묶음(rx-month-once AC-4303.1). 거절하지 않고 묶음 다시 읽기(forLoad)와 같은 한도(5초) 안에 늘 풀린다
 const sameDays = (a: DateRange, b: DateRange) => a.from === b.from && a.to === b.to
+// 같은 고르기로 읽은 날들인지(보는 쪽 · 비교 쪽 · 작년). 새 기간을 읽는 동안 날 숫자는 앞 고르기 그대로라 다르다
+const sameRead = (a: StatsRange, b: StatsRange) =>
+  sameDays(a.current, b.current) && sameDays(a.previous, b.previous) && (a.lastYear === null ? b.lastYear === null : b.lastYear !== null && sameDays(a.lastYear, b.lastYear))
 
 function picksForLoad(): Promise<PickSet | null> {
   return new Promise((resolve) => {
@@ -393,12 +396,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [wideRevision, setWideRevision] = useState(0)
   const wide = useWideDays(today, wideRevision)
   const hours = clinic.state === 'ready' ? clinic.profile.hours : null
-  const clock = useMemo<SpanClock>(() => ({ today, open: openDays(wide.days, hours) }), [today, wide.days, hours])
+  const open = useMemo(() => openDays(wide.days, hours), [wide.days, hours])
+  // 오늘 진료 끝(오늘이 덮임)이면 한 해 보기의 끝난 날은 오늘이다(stats-restore AC-17704.1). 날 숫자를 읽어야 알아 그 다음 그림부터 쓴다
+  const [doneToday, setDoneToday] = useState(false)
+  const clock = useMemo<SpanClock>(() => ({ today, open, done: doneToday }), [today, open, doneToday])
   // 지금 불러오기 기간 · 저장 숫자 읽기는 같은 날을 가리키는 고르기(choice)로 바꿔 쓴다
   const { choice, want } = useMemo(() => viewPlan(picked, clock, null), [picked, clock])
   const data = useStatsData(choice, today)
   if (data.revision !== wideRevision) setWideRevision(data.revision)
   const { todayDone } = data
+  if (todayDone !== doneToday) setDoneToday(todayDone)
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
   const { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisHapbon, revenueDays, helperVersion } = useStatsWorker()
@@ -613,8 +620,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           closedToday: false,
           saved: { stamp: stampOf(savedReport.updatedAt), day: addDays(savedReport.asOf, 1), asOf: savedReport.asOf },
         }
-  // 고른 기간 보고(AC-17703.3): 빠른 기간이 아니면 저장된 날 숫자 · 처방 묶음 1 · 2위로 만든 글(옛 StatsSections pickReport)
-  const reportInput = data.input
+  // 날 줄 문맥 · 보고 문장이 세는 날 줄(stats-restore AC-17702.2 · AC-17703.2): 기간은 카드 기간과 같다(저장본 최근 12달 · 올해 누적은 지난달 말일까지)
+  const cardInput = useMemo<StatsInput | null>(() => {
+    if (data.input === null) return null
+    const shown = savedDaysRange(data.input.range, period)
+    return shown === data.input.range ? data.input : { ...data.input, range: shown }
+  }, [data.input, period])
+  // 고른 기간 보고(AC-17703.3): 빠른 기간이 아니면 저장된 날 숫자 · 처방 묶음 1 · 2위로 만든 글(옛 StatsSections pickReport).
+  // 새 기간을 읽는 중이거나 읽기 실패 뒤에는 앞 기간 날 줄이라 만들지 않는다(AC-17703.2, 머리말 headlineInput과 같은 규칙). 같은 기간을 다시 읽는 동안(저장 뒤)은 그대로다
+  const stale = data.input === null || (data.readFailed && data.unsaved === null) || !sameRead(data.input.range, range)
+  const reportInput = stale ? null : cardInput
   const groupRows = groups.groups
   const pick = useMemo(() => (reportInput === null ? null : pickReport(reportInput, groupRows)), [reportInput, groupRows])
   // 비트 보고 자리의 지난 기간 글(AC-17703.2): 이 기기에서 불러올 수 있고 지금 보는 기간을 불러오면 지난 기간 계획일 때(불러오기와 같은 계획)
@@ -706,8 +721,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 그래프 칸은 보는 기간의 graphGrain. 보고 칸(보고 미리 보기 · 보고 문장 · 주차별 종이)은 null로 감싼다(AC-17702.8)
   const shownPeriod = boardData.period
   const daysView = useMemo<DaysView | null>(
-    () => (data.input === null ? null : { input: data.input, hospitalName, revision: data.revision, grain: graphGrain(shownPeriod) }),
-    [data.input, hospitalName, data.revision, shownPeriod],
+    () => (cardInput === null ? null : { input: cardInput, hospitalName, revision: data.revision, grain: graphGrain(shownPeriod) }),
+    [cardInput, hospitalName, data.revision, shownPeriod],
   )
   // 원장님 체크 칸(AC-10044.1 · AC-10044.8): 보는 기간 원장님 이름 · 뺀 목록. 체크 줄은 이름이 둘 이상일 때만 보이고 그때만 종이에 skip을 준다
   // 보고 탭이면 주차별 치료 현황 종이가 알린 원장님(onDoctors)을 기간 이름 뒤에 더한다(AC-10054.3, design.md §34). 다른 탭은 그 첫 그림부터 기간 이름만

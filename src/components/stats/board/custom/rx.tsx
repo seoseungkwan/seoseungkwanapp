@@ -18,7 +18,7 @@ import type { AgainWindow } from '@/types/payload'
 import type { RxPick } from '@/types/rxPicks'
 import type { BoardGrain, TableModel } from '@/types/statsBoard'
 import { useDaysContext, type DaysView } from '../days/context'
-import { c43Blank, c43Total, type C43Data, type C43Row, type C48Data } from '../models/rx'
+import { c43Pick, c43Total, type C43Data, type C43Row, type C48Data } from '../models/rx'
 import type { CustomMap, CustomProps } from './index'
 
 // 진료·처방 탭 특수 부품(spec stats-board TASK-15, 시안 index.html?s=rx).
@@ -329,8 +329,9 @@ function RxPickCard({ data, readOnly, days }: { data: C43Data; readOnly: boolean
   }
 
   const picked = new Set(picks.map((pick) => codeKey(pick.code)))
-  // 이 기간 숫자가 없는 처방은 0건 줄이고 신환율 · 재진율 · 비교 칸은 비어 있다(rx-pick-yoy AC-17601.4 · stats-restore AC-17702.1)
-  const rows = picks.map((pick) => byCode.get(codeKey(pick.code)) ?? c43Blank(data.head, pick))
+  // 이 기간 숫자가 없는 처방은 0건 줄이고 신환율 · 재진율 · 비교 칸은 비어 있다(rx-pick-yoy AC-17601.4 · stats-restore AC-17702.1).
+  // 비교 기간에만 있던 처방은 합계 줄이 그 건수도 센다(AC-17702.2 — 표 복사 합계와 같은 셈)
+  const rows = picks.map((pick) => c43Pick(data, pick))
   const total = c43Total(data.head, rows)
   const sum = rows.reduce((n, row) => n + row.count, 0)
   const needle = query.trim().toLowerCase()

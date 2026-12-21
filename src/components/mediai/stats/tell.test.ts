@@ -273,10 +273,10 @@ describe('AC-13504.1 통계 89개의 글', () => {
       const line = lines.find((one) => one.startsWith(`${row[0]}: `))
       row.forEach((cell, i) => i > 0 && cell !== null && cell !== '–' && expect(line).toContain(`${years.table.head[i]} ${cell}`))
     }
-    // 달 하나면 통계 탭처럼 작년 같은 달과도 견준다(rx-pick-yoy AC-17604.3)
+    // 달 하나면 통계 탭처럼 작년 같은 달과도 견준다(rx-pick-yoy AC-17604.3). 재진 뒤 신환율 · 재진율(stats-restore AC-17702.1)
     expect(bodyOf(many, 'c43', NOV)).toEqual([
-      'INJ10 관절 주사: 건수 29건 · 신환 8명 · 재진 21건 · 10월보다 ▲ +20.8% · 작년 같은 달보다 ▲ +26.0%',
-      'EW300 체외충격파: 건수 9건 · 신환 3명 · 재진 6건 · 10월보다 ▼ −10.0% · 작년 같은 달보다 ▼ −43.7%',
+      'INJ10 관절 주사: 건수 29건 · 신환 8명 · 재진 21건 · 신환율 27.5% · 재진율 72.4% · 10월보다 ▲ +20.8% · 작년 같은 달보다 ▲ +26.0%',
+      'EW300 체외충격파: 건수 9건 · 신환 3명 · 재진 6건 · 신환율 33.3% · 재진율 66.6% · 10월보다 ▼ −10.0% · 작년 같은 달보다 ▼ −43.7%',
     ])
   }, SLOW)
 
@@ -327,7 +327,13 @@ describe('AC-13504.1 통계 89개의 글', () => {
   it('AC-13504.1: 원장님이 한 분이라 큰 숫자만 있는 카드(c24 · c51)는 무엇을 센 것인지 함께 적는다', () => {
     const single = testClinic('single')
     expect(bodyOf(single, 'c24', NOV)).toEqual(['원장님 한 분당 신환: 35명'])
-    expect(bodyOf(single, 'c51', NOV)).toEqual(['신환 가운데 Block 받은 비율: 37.1%'])
+    // 51은 원장님 한 분 병원이면 병원 전체 Block 전환 줄이다(stats-restore AC-17706.3)
+    expect(bodyOf(single, 'c51', NOV)).toEqual([
+      '병원 전체 · 신환 중 Block 받은 비율 37.1%',
+      '신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)',
+      'Block·물리치료 % = 내원 중 · 수납일지를 마감한 날만 세요',
+      '병원 전체: 내원 112건 · 신환 35 (31.2%) · 90일초진 9 (8.0%) · Block 39 (34.8%) · 물리치료 55 (49.1%) · 신환 중 Block 13 (37.1%) · 90일초진 중 Block 1 (11.1%) · Block 중 재진 25 (64.1%)',
+    ])
   }, SLOW)
 
   it('AC-13504.1: 통계 탭 화면을 말하는 글은 대화에서 알아들을 글로 적는다', () => {

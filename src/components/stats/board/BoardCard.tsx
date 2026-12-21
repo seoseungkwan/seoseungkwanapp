@@ -62,6 +62,8 @@ const TAG_TONE: Readonly<Record<TagKind, string>> = {
 const ICON_BUTTON = `${ds.iconButton} aria-expanded:bg-accent-soft aria-expanded:text-accent-strong`
 const MENU_ITEM = `block h-8.5 w-full cursor-pointer rounded-control px-2 text-left text-small text-ink-2 hover:bg-canvas hover:text-ink ${ds.focusRing}`
 const DIM_WHY = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' } as const
+// 큰 숫자 옆에 한 줄 글도 작게 보이는 카드(stats-restore AC-17706.1, 시안 .hl .sub). 다른 카드는 큰 숫자가 없을 때만 글을 그린다(AC-10004.1)
+const NUM_WITH_PHRASE: ReadonlySet<ItemId> = new Set(['c23'])
 
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
 
@@ -449,6 +451,7 @@ export function BoardCard(props: BoardCardProps) {
           {ok.num !== null ? <BigNumber num={ok.num} /> : null}
           {ok.num === null && ok.phrase !== null ? <p className="text-st-15 leading-6 font-semibold text-st-ink">{ok.phrase}</p> : null}
           <Delta delta={ok.delta} now={ok.num?.value ?? null} className="text-small font-semibold" />
+          {ok.num !== null && ok.phrase !== null && NUM_WITH_PHRASE.has(item.id) ? <span className="text-small text-st-muted">{ok.phrase}</span> : null}
         </div>
       ) : null}
 

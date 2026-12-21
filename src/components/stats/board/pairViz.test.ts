@@ -248,3 +248,43 @@ describe('AC-12609.5 c25 하루', () => {
     expect(viz.tabs.every((tab) => tab.viz.kind === 'bars' && tab.viz.prev !== undefined)).toBe(true)
   })
 })
+
+// stats-restore AC-17704.6: 한 달 보기에서 고른 그래프 칸(일별 · 주별)이 매출 추이(c2) 칸이다 — 짝짓기는 그 칸을 다시 7일씩 묶지 않는다
+describe('AC-17704.6 고른 그래프 칸으로 나눈 2 매출 막대는 다시 묶지 않는다', () => {
+  // 2026년 9월(보는 쪽) · 8월(비교): 주별 칸 이름은 그 주 첫날(기간 첫날에서 자름) — 9/1(화) · 9/7 · 9/14 · 9/21 · 9/28, 8/1(토) · 8/3 · … · 8/31
+  const SEP: PairView = { span: 'month', grain: 'week', name: '8월', nowName: '9월', now: { from: '2026-09-01', to: '2026-09-30' }, was: { from: '2026-08-01', to: '2026-08-31' }, total: null }
+  const SEP_WEEKS = ['9/1', '9/7', '9/14', '9/21', '9/28']
+  const AUG_WEEKS = ['8/1', '8/3', '8/10', '8/17', '8/24', '8/31']
+
+  it('AC-17704.6: 주별이면 막대 이름 · 금액은 그 주 그대로이고(9/1 · 9/7 두 주가 한 칸에 들지 않음) 회색 막대는 같은 차례 주다', () => {
+    const now = bars(SEP_WEEKS, [100, 200, 300, 400, 150], { unit: '만원' })
+    const was = bars(AUG_WEEKS, [10, 20, 30, 40, 50, 60], { unit: '만원' })
+    const viz = as(pairViz('c2', now, was, SEP), 'bars')
+    expect(viz.labels).toEqual(SEP_WEEKS)
+    expect(viz.values).toEqual([100, 200, 300, 400, 150])
+    expect(viz.prev).toEqual({ name: '8월', nowName: '9월', values: [10, 20, 30, 40, 50] })
+    expect(viz.unit).toBe('만원')
+  })
+
+  it('AC-17704.6: 일별이면 막대는 날마다 그대로이고 회색 막대는 첫날부터 같은 차례 날이다(쉰 날 막대가 없어도 제자리)', () => {
+    // 9월 일요일(6 · 13 · 20 · 27일)은 막대가 없다
+    const work = md(9, 30).filter((_, i) => (i + 2) % 7 !== 0)
+    const now = bars(work, work.map((_, i) => i + 1))
+    const was = bars(md(8, 31), Array.from({ length: 31 }, (_, i) => 100 + i))
+    const viz = as(pairViz('c2', now, was, { ...SEP, grain: 'day' }), 'bars')
+    expect(viz.labels).toEqual(work)
+    expect(viz.values).toEqual(work.map((_, i) => i + 1))
+    expect(viz.prev?.values).toEqual(work.map((label) => 100 + Number(label.slice(2)) - 1))
+  })
+
+  it('AC-17704.6: 비교할 쪽 그림이 없어도 막대는 그대로이고 회색 막대 값은 모두 null이다', () => {
+    const viz = as(pairViz('c2', bars(SEP_WEEKS, [1, 2, 3, 4, 5]), null, SEP), 'bars')
+    expect(viz.labels).toEqual(SEP_WEEKS)
+    expect(viz.prev?.values).toEqual([null, null, null, null, null])
+  })
+
+  it('AC-12609.3 · AC-17704.6: 칸을 고르지 않은 한 달(grain 없음 — 의원 비교 등)은 지금처럼 7일씩 묶는다', () => {
+    const viz = as(pairViz('c2', bars(md(11, 30), Array.from({ length: 30 }, () => 1)), null, MONTHS), 'bars')
+    expect(viz.labels).toEqual(['1–7일', '8–14일', '15–21일', '22–28일', '29–30일'])
+  })
+})

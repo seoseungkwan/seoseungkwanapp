@@ -15,6 +15,7 @@ import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readSnapshots } from '@/lib/storage/snapshots'
 import { createStaffStore } from '@/lib/storage/staff'
+import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { listSunapDays, loadSunapSettings } from '@/lib/storage/sunap'
@@ -23,6 +24,8 @@ import type { ChromeRuntimeLike } from '@/types/bridge'
 import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
+import type { SavedSnapshotRow } from '@/types/snapshot'
+import type { MixRow, PatientMix } from '@/types/stats'
 import type { RxGroup } from '@/types/rxGroups'
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
@@ -62,6 +65,18 @@ vi.mock('@/lib/storage/boardTables', () => ({ loadAdCosts: vi.fn(), loadDoctorGo
 vi.mock('@/lib/storage/staff', () => ({ createStaffStore: vi.fn() }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn() }))
 vi.mock('./board/export/download', async (importOriginal) => ({ ...(await importOriginal<typeof import('./board/export/download')>()), setExportSource: vi.fn() }))
+// 병원 정보 훅은 진짜를 돌리고, 시험이 clinicOverride.view를 주면 그 값이다(StatsScreen 시험과 같다)
+const clinicOverride = vi.hoisted(() => ({ view: null as unknown }))
+vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/components/clinic/useClinicProfile')>()
+  return {
+    ...real,
+    useClinicProfile: (options?: { logo?: boolean }) => {
+      const view = real.useClinicProfile(options)
+      return clinicOverride.view === null ? view : (clinicOverride.view as typeof view)
+    },
+  }
+})
 
 const TODAY = '2026-11-13' // 금요일
 const HOSPITAL = '가짜정형외과의원'
@@ -181,6 +196,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clinicOverride.view = null
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   if (clipboardOriginal) Object.defineProperty(navigator, 'clipboard', clipboardOriginal)
@@ -214,5 +230,94 @@ describe('AC-17702.3 · AC-17702.7 통계 판은 날 줄 문맥으로 감싼다'
     const items = within(within(card).getByRole('menu')).getAllByRole('menuitem').map((el) => el.textContent)
     expect(items).toContain('표로 보기')
     expect(items).not.toContain('표 복사')
+  }, 30_000)
+})
+
+// ── stats-restore TASK-14 ④ · ⑤ · ⑦: 날 줄 문맥 · 보고 문장은 카드와 같은 기간 · 오늘 진료 끝이면 한 해는 오늘까지 ──
+
+const BIT_VIEW = { state: 'ready' as const, profile: defaultProfile(), saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
+const pageText = () => document.body.textContent ?? ''
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const periodSelect = () => screen.getByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement
+
+// 비트 PC 저장본(올해 누적 = 1/1 ~ 지난달 말일)
+const SAVED_AT = '2026-11-12T23:52:00Z'
+const SIG = 's0123456789abcdef'
+const mixRow = (label: string, people: number): MixRow => ({ label, people, visits: people * 2, share: 1, kind: 'row', previous: null })
+const MIX: PatientMix = { total: { people: 30, visits: 60 }, compared: false, age: [mixRow('가짜40대', 30)], insurance: [mixRow('가짜보험', 30)], city: [mixRow('가짜시', 30)], town: [mixRow('가짜동', 30)] }
+function savedYtd(): SavedSnapshotRow[] {
+  const span = { from: '2026-01-01', to: '2026-10-31', prevFrom: '2025-01-01', prevTo: '2025-10-31' }
+  const at = { key: 'ytd', asOf: span.to, span, sig: SIG, updatedAt: SAVED_AT }
+  const bit = {
+    v: 1,
+    mix: { all: MIX, new: MIX },
+    hours: { hours: [9], rows: [{ weekday: 1, openDays: 4, cells: [8] }], unknown: 0, peak: { weekday: 1, hour: 9, average: 2 } },
+    doctors: { kind: 'single' },
+    sunap: null,
+    sunapDoctors: null,
+    period: null,
+    checks: { noChart: 0, duplicate: 0, noFirst: 0 },
+  }
+  return [{ ...at, part: 'bit', body: bit }, { ...at, part: 'board', body: { v: 1, totals: EMPTY_TOTALS } }] as unknown as SavedSnapshotRow[]
+}
+
+describe('AC-17702.2 · AC-17702.7 · AC-17703.2 날 줄 문맥 · 보고 문장은 카드와 같은 기간이다', () => {
+  it('AC-17702.2 · AC-17702.7: 저장본 올해 누적(지난달 말일까지)이면 43 표 건수와 [표 복사] 건수가 같은 날들(1/1–10/31)이다', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.unstubAllGlobals() // 비트를 불러올 수 없는 PC — 저장본으로 그린다
+    vi.mocked(readSnapshots).mockResolvedValue(savedYtd())
+    const writeText = fakeClipboard()
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    fireEvent.change(periodSelect(), { target: { value: 'ytd' } })
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본'))
+    showTab(tabName('rx'))
+    await waitFor(() => expect(pickCard()).not.toBeNull())
+    const card = pickCard()!
+    // 1/1–10/31은 304일, 날마다 3건
+    await waitFor(() => expect(within(card).getAllByRole('row')[1]?.textContent).toContain('912건'))
+    fireEvent.click(await within(card).findByRole('button', { name: '표 복사' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const line = writeText.mock.calls[0]![0].split('\n').find((one) => one.startsWith(`${PICK.code}\t`))!
+    expect(line.split('\t')[2]).toBe('912')
+  }, 30_000)
+
+  it('AC-17703.2: 저장본 올해 누적이면 고른 기간 보고 글도 카드와 같은 날들(1/1–10/31)이다', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.unstubAllGlobals()
+    vi.mocked(readSnapshots).mockResolvedValue(savedYtd())
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    fireEvent.change(periodSelect(), { target: { value: 'ytd' } })
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본'))
+    showTab('보고')
+    await waitFor(() => expect(pageText()).toContain('환자는 하루 평균'))
+    expect(pageText()).toContain('10월 31일 환자는 하루 평균')
+    expect(pageText()).not.toContain('11월 12일 환자는 하루 평균')
+  }, 30_000)
+
+  it('AC-17703.2: 새 기간 읽기가 실패하면 앞 기간 날 줄로 만든 고른 기간 보고 글을 보이지 않는다', async () => {
+    clinicOverride.view = BIT_VIEW
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    press('한 달')
+    showTab('보고')
+    await waitFor(() => expect(pageText()).toContain('환자는 하루 평균'))
+    vi.mocked(readDays).mockRejectedValue(new Error('가짜 읽기 실패'))
+    press('한 주')
+    await screen.findByRole('button', { name: '다시 읽기' })
+    expect(pageText()).not.toContain('환자는 하루 평균')
+  }, 30_000)
+})
+
+describe('AC-17704.1 오늘 진료 끝이면 한 해 보기는 오늘까지', () => {
+  it('AC-17704.1: 오늘이 덮였으면(오늘 진료 끝으로 저장) [한 해] 보는 해는 1/1–오늘(11/13)이다', async () => {
+    vi.mocked(readCoverage).mockResolvedValue([{ from: '2024-01-01', to: TODAY }])
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    press('한 해')
+    // 앞에 숫자 · / 가 없는 '1/1–'(다른 칸의 '11/1–11/12'와 가른다)
+    await waitFor(() => expect(pageText()).toMatch(/(?<![\d/])1\/1–11\/13/))
+    expect(pageText()).not.toMatch(/(?<![\d/])1\/1–11\/12/)
   }, 30_000)
 })

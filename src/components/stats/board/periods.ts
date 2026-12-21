@@ -158,6 +158,26 @@ export function savedSales(pick: PeriodPick, period: BoardPeriod): { range: Stat
   return { range: rangeOf(today, statsChoiceOf(pick, today), false), lastDay: pick.key === 'q12m' ? to : addDays(today, -1) }
 }
 
+/**
+ * 날 줄 문맥 · 고른 기간 보고 문장이 세는 날들(stats-restore AC-17702.2 · AC-17703.2): 읽은 날 줄 기간(range)을 카드 기간(period)에 맞춘다.
+ * 저장본으로 그리는 최근 12달 · 올해 누적은 지난달 말일까지라(partsOf) 이번 달 날 줄을 세지 않게 줄인다 — 최근 12달은 보는 쪽 · 비교 쪽 끝을
+ * 카드 기간 끝으로(달끼리 짝은 그대로), 올해 누적은 줄인 날들의 고른 기간(savedSales와 같다)이다. 그 밖(저장본 아님 · 다른 기간 · 이미 같음)은 그대로다
+ */
+export function savedDaysRange(range: StatsRange, period: BoardPeriod): StatsRange {
+  const { from, to } = period.range
+  if (period.savedAt === null || compareYmd(to, range.current.to) >= 0) return range
+  if (period.key === 'ytd') return rangeOf(period.today, { kind: 'custom', unit: 'month', from, to }, false)
+  if (period.key !== 'q12m' || period.prev === null) return range
+  const prevTo = period.prev.to
+  const label = `${monthName(range.current.from)} – ${monthName(to)}`
+  return {
+    ...range,
+    current: { ...range.current, to, label },
+    previous: { ...range.previous, to: prevTo, label: `${monthName(range.previous.from)} – ${monthName(prevTo)}` },
+    label,
+  }
+}
+
 /** 고른 기간 → 읽을 저장본 열쇠(AC-10007.4): 올해 누적은 ytd(1월이면 custom), 그 밖은 불러오기 기간의 열쇠(keyOfChoice) */
 export function wantOf(pick: PeriodPick, today: string): SnapshotWant {
   return keyOfChoice(pick.key === 'ytd' ? 'ytd' : statsChoiceOf(pick, today), today)
