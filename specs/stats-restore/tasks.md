@@ -133,11 +133,20 @@
 - TDD: required
 - 할 일: TASK-4가 목록 밖이라 남긴 이음. ① 의원 비교 펼친 그림 열쇠(`openViz.ts`)에 `c51:block` · `c53a:fu` · `c53c:split`을 더해 의원 비교에서도 통계 탭과 같은 그림이다. ② `cells/people.ts` `blockOfOne`은 원장님 한 분 병원 51이 이제 병원 전체 숫자로 오므로(AC-17706.3) 그 모델 숫자를 그대로 쓴다. ③ `widestRx`는 53c 그림이 '나눠 보기' 부품이라 탭을 `model.alt`에서 읽는다
 
+## TASK-13: 합친 뒤 이음 3 — 한 해 보기의 비교 짝 그림
+- Step: Phase 4
+- REQ: REQ-17704
+- AC: AC-17704.4, AC-17704.7
+- Files: src/components/stats/board/pairCard.ts, src/components/stats/board/pairCard.test.ts, src/components/stats/board/models/people.ts
+- Tests: src/components/stats/board/pairCard.test.ts
+- TDD: required
+- 할 일: 한 해 보기(`span 'year'`)에서 카드 짝짓기가 날 칸(7일씩 · 요일)으로 두 해를 묶지 않는다 — 카드 제 그림(달 칸)을 그대로 두고 큰 숫자 ▲▼ 짝은 그대로다. `pairCard.ts` · `models/people.ts`(53c 탭 짝)가 `'year'`를 날 칸 묶기 없음(undefined)으로 넘긴다(타입 `pairViz.ts` Span은 그대로)
+
 ## TASK-10: 맞춤 — 다른 시험 기대 글 · stats-board 명세 고침
 - Step: Phase 4
 - REQ: REQ-17701, REQ-17702, REQ-17706, REQ-17709, REQ-17710, REQ-17711
 - AC: AC-17701.7, AC-17702.8, AC-17706.4, AC-17709.3, AC-17710.3, AC-17711.3
-- Files: src/components/mediai/stats/*.test.ts, src/components/consulting/**/*.test.tsx, src/components/consulting/**/*.test.ts, src/components/stats/board/**/*.test.ts, src/components/stats/board/**/*.test.tsx, src/components/admin/compare/stats/*.test.ts, src/components/admin/compare/stats/*.test.tsx, src/components/stats/*.test.tsx, src/components/stats/*.test.ts, specs/stats-board/requirements.md
+- Files: src/components/admin/compare/stats/cells/*.test.ts, src/components/mediai/stats/*.test.ts, src/components/consulting/**/*.test.tsx, src/components/consulting/**/*.test.ts, src/components/stats/board/**/*.test.ts, src/components/stats/board/**/*.test.tsx, src/components/admin/compare/stats/*.test.ts, src/components/admin/compare/stats/*.test.tsx, src/components/stats/*.test.tsx, src/components/stats/*.test.ts, specs/stats-board/requirements.md
 - Tests: src/components/mediai/stats/match.test.ts, src/components/mediai/stats/tell.test.ts, src/components/mediai/stats/answer.test.ts, src/components/mediai/stats/read.test.ts, src/components/consulting/BoardCards.test.tsx, src/components/consulting/useClinicBoard.test.tsx, src/components/admin/compare/stats/source.test.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/pack.test.ts
 - TDD: exempt
 - 할 일: Phase 1~3 TASK의 시험 밖에서 카드 글 · 머리 · 그림이 뜻대로 바뀌어 깨지는 시험(MediAi 통계 답 · 컨설팅 카드 · 보드 다른 시험 · 통계 화면 시험)의 **기대 글만** 고친다(뜻 · 셈은 그대로 — 바뀐 글이 이 명세 AC와 같은지 본다). `specs/stats-board/requirements.md` 결정 15 '71 휴일 앞뒤는 공휴일(holidays.ts)만 본다' → '공휴일과 병원 정보 휴진일(stats-restore AC-17711.1)', AC-10052.1 '원장님별 목표(c60)만' → 'c60 · c51(stats-restore AC-17706.4)' · '(1 · 1)' → '(2 · 1)', AC-10015.2에 51 예외 한 줄. 앱 코드는 열지 않는다
