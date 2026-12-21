@@ -4,13 +4,13 @@ import { injRates, type InjRateCell, type InjRateRow } from '@/components/stats/
 import { injPct } from '@/components/stats/report/injWeekText'
 import { sunapPct } from '@/components/stats/sunapView'
 import { doctorAmountsKnown, doctorShareText, NO_DOCTOR } from '@/lib/analytics/doctorStats'
-import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { InjCell } from '@/types/injWeek'
-import type { DoctorRow, DoseRow } from '@/types/stats'
+import type { DoctorRow, DoseRow, Per, RxInterval, RxTimes, Split } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
 import type { BoardCtx, CardModel, Delta, GoalCell, GoalsData, GroupPick, ItemId, Num, NumUnit, RateCell, RatesData, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
 import type { PeopleGoalRow, PeopleInjGroup, PeopleSlice } from '../collect/people'
+import { pairViz } from '../pairViz'
 import { doctorBars, shownDoc, skipOf } from './skip'
 
 // 원장님 탭 카드 모델 15개(spec stats-board REQ-10015 · REQ-10004, 시안 docs/mockups/stats-board ?s=people). 순수 함수다.
@@ -22,6 +22,9 @@ import { doctorBars, shownDoc, skipOf } from './skip'
 // 원장님끼리 견주는 글(위 셋 · 가장 바쁜 · 100건당 차이 · 가장 많이 채운)은 보이는 원장님끼리 고른다
 // 원장님이 많을 때(REQ-10050, design.md §32): 원장님 줄 표는 원장님이 줄이라 아래로 길어지고(c52 · c53a · c53b · c53d), 24는 가로 막대,
 // 55 · 60은 특수 부품 자료(c55:rates · c60:goals), 57 · 54는 보이는 원장님 다섯 분부터 칸 색표다. 문턱은 체크로 뺀 분을 지운 보이는 원장님 수로 센다
+// 옛 통계 화면 되살리기(spec stats-restore REQ-17706 · REQ-17708, design.md §6 · §8): 원장님 한 분 병원 51은 병원 전체 Block 다섯 줄(c51:block),
+// 53a는 원장님별 진료(c53a:fu — 기준 묶음 · 세는 것 · 날수 · F/U · 함께 받은 치료), 53c는 나눠 보기(c53c:split — 기간 합계 · 요일별 · 월별).
+// 큰 줄 글 · 비교 줄 · 표는 그대로이고 부품 자료 타입은 여기서 내보낸다. 받는 HTML은 부품 대신 fallback 표다(53c는 지금 묶음 탭 그림을 alt로 둔다)
 
 type Ok = Extract<CardModel, { kind: 'ok' }>
 type People = PeopleSlice
@@ -85,11 +88,6 @@ const rateBar = (label: string, value: number | null, text: string): HBarRow[] =
 const textValue = (text: string) => {
   const value = Number.parseFloat(text)
   return Number.isFinite(value) ? value : null
-}
-/** 그 달이 다 지났나(달 끝 날이 보는 기간 끝 날 안이고 오늘 앞) */
-const monthDone = (month: string, data: BoardData) => {
-  const end = monthRange(month).to
-  return compareYmd(end, data.period.range.to) <= 0 && compareYmd(end, data.period.today) < 0
 }
 
 // ── 공통 갈래 ──
@@ -325,7 +323,7 @@ const c57: ModelFn = doctorCard(
 
 // ── 51 원장님별 Block·물리치료 받은 내원 ──
 const SUNAP_HEAD = ['원장님', '내원', '신환', '90일초진', 'Block', '물리치료', '신환 중 Block', '90일초진 중 Block', 'Block 중 재진']
-function sunapCells(rates: SunapRates): string[] {
+function sunapCells(rates: SunapRates, rate: (part: number, whole: number) => string = sunapPct): string[] {
   const parts: [number, number][] = [
     [rates.first_n, rates.visits],
     [rates.d90_n, rates.visits],
@@ -335,12 +333,49 @@ function sunapCells(rates: SunapRates): string[] {
     [rates.d90_block, rates.d90_n],
     [rates.ret_block, rates.block_n],
   ]
-  return [cnt(rates.visits, '건'), ...parts.map(([part, whole]) => `${formatCount(part)} (${sunapPct(part, whole)})`)]
+  return [cnt(rates.visits, '건'), ...parts.map(([part, whole]) => `${formatCount(part)} (${rate(part, whole)})`)]
 }
+
+/** 51 병원 전체 Block 한 줄(c51:block): 이름 · 옆 흐린 글 · 가운데 `{a}/{b}` · 값 */
+export type BlockRow = { label: string; note: string | null; middle: string; value: string }
+/** 51 원장님 한 분 병원 부품 자료: 위 세 줄(신환 · 90일 · 재진 Block) · 가는 선 아래 두 줄(Block · 물리치료 — 내원 중) */
+export type BlockData = { top: BlockRow[]; below: BlockRow[] }
+const BLOCK_NOTE = '신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)\nBlock·물리치료 % = 내원 중 · 수납일지를 마감한 날만 세요'
+const pct1Text = (part: number, whole: number) => pctText(pct1(part, whole))
+const blockRow = (label: string, part: number, whole: number, note: string | null = null): BlockRow => ({
+  label,
+  note,
+  middle: `${formatCount(part)}/${formatCount(whole)}`,
+  value: pct1Text(part, whole),
+})
+/**
+ * 원장님 한 분 병원 51(stats-restore AC-17706.3, design.md §6): 병원 전체 Block 전환 수 다섯 줄(옛 SunapSection BlockRows).
+ * 비율은 소수 첫째 자리 버림(pct1) — 표로 보기도 같은 셈이라 그림 · 표 숫자가 같다
+ */
+function hospitalBlock(rates: SunapRates): CardModel {
+  const table: TableModel = { head: SUNAP_HEAD, rows: [['병원 전체', ...sunapCells(rates, pct1Text)]], lefts: [0] }
+  const data: BlockData = {
+    top: [
+      blockRow('신환+Block', rates.first_block, rates.first_n),
+      blockRow('90일+Block', rates.d90_block, rates.d90_n),
+      blockRow('재진+Block', rates.ret_block, rates.block_n, '(Block 중)'),
+    ],
+    below: [blockRow('Block', rates.block_n, rates.visits), blockRow('물리치료', rates.pt_n, rates.visits)],
+  }
+  const first = pct1(rates.first_block, rates.first_n)
+  return ok({
+    phrase: first === null ? null : `병원 전체 · 신환 중 Block 받은 비율 ${pctText(first)}`,
+    viz: { kind: 'custom', key: 'c51:block', data, fallback: table },
+    compare: BLOCK_NOTE,
+    table,
+  })
+}
+
 const c51: ModelFn = (data, ctx) => {
   if (data.notes.uisarang) return UIS
   const p = data.slices.people
-  if (p.single) return SINGLE
+  // 원장님 한 분: 병원 전체 Block 전환 수가 있으면 다섯 줄, 묶음이 없거나 · 안 불러왔거나 · 수가 없으면 지금 글 그대로(AC-17706.3)
+  if (p.single) return p.sunap.state === 'ready' ? hospitalBlock(p.sunap.total) : SINGLE
   const sunap = p.sunap
   if (sunap.state !== 'ready') {
     if (sunap.state === 'nogroups') return note(NO_SUNAP_GROUPS)
@@ -512,8 +547,54 @@ const doctorRxCard = (build: (view: RxView, p: People, data: BoardData, ctx: Boa
     (p) => p.doctorRx !== null,
   )
 const at = (per: readonly number[] | undefined, i: number) => per?.[i] ?? 0
+type DocCol = { doctor: string; i: number }
 /** 보이는 원장님 칸(이름 · doctorRx 숫자 자리 i). skip이 없으면 view.doctors 모두 */
-const docCols = (view: RxView, ctx: BoardCtx) => view.doctors.map((doctor, i) => ({ doctor, i })).filter(({ doctor }) => shownDoc(ctx)(doctor))
+const docCols = (view: RxView, ctx: BoardCtx): DocCol[] => view.doctors.map((doctor, i) => ({ doctor, i })).filter(({ doctor }) => shownDoc(ctx)(doctor))
+/** 원장님 숫자 자리를 보이는 원장님 차례로 옮긴다(부품 자료 — 뺀 원장님 칸 없음) */
+const perOf = (cols: readonly DocCol[]) => (per: readonly number[] | undefined) => cols.map(({ i }) => at(per, i))
+/** 병원 묶음 이름(묶음 목록에 없으면 undefined — 옛 원장님별 진료처럼 이름 없는 묶음은 부품에서 뺀다) */
+const namedGroup = (data: BoardData, key: string) => data.clinic.groups.find((group) => group.key === key)?.name
+
+/** 53a 부품 한 쪽(방문 기준 · 묶음 기준): 보는 기간 합의 간격(센 기준 날 · 7 · 14 · 30일 안 · 30일 안 간격 합)과 횟수(환자 · 횟수 합). 숫자 자리 = FuData.doctors 차례 */
+export type FuSide = { counted: number[]; d7: number[]; d14: number[]; d30: number[]; days: number[]; patients: number[]; times: number[] }
+/** 53a 기준 묶음 하나: 방문 · 묶음 기준, 그 묶음 받은 날(got) · 같은 날 함께 받은 다른 묶음(with) · 그것만 받은 날(only) */
+export type FuBase = { key: string; name: string; visit: FuSide; base: FuSide; got: number[]; with: { key: string; name: string; days: number[] }[]; only: number[] }
+/** 53a 원장님별 진료 부품(c53a:fu) 자료: 보이는 원장님 · 이름 있는 기준 묶음(doctorRx 차례) */
+export type FuData = { doctors: string[]; bases: FuBase[] }
+
+function fuData(view: RxView, data: BoardData, cols: readonly DocCol[]): FuData {
+  const per = perOf(cols)
+  const side = (interval: RxInterval, times: RxTimes): FuSide => ({
+    counted: per(interval.counted),
+    d7: per(interval.d7),
+    d14: per(interval.d14),
+    d30: per(interval.d30),
+    days: per(interval.days),
+    patients: per(times.patients),
+    times: per(times.sum),
+  })
+  const bases = view.bases.flatMap((base): FuBase[] => {
+    const name = namedGroup(data, base.key)
+    if (name === undefined) return []
+    const others = base.with.flatMap((key, w) => {
+      const other = namedGroup(data, key)
+      const counts = base.withCounts[w]
+      return other === undefined || counts === undefined ? [] : [{ key, name: other, days: per(counts.sum) }]
+    })
+    return [
+      {
+        key: base.key,
+        name,
+        visit: side(base.interval.visit.sum, base.times.visit),
+        base: side(base.interval.base.sum, base.times.base),
+        got: per(base.base.sum),
+        with: others,
+        only: per(base.only.sum),
+      },
+    ]
+  })
+  return { doctors: cols.map(({ doctor }) => doctor), bases }
+}
 
 const c53a: ModelFn = doctorRxCard((view, _p, data, ctx) => {
   const base = view.bases[0]
@@ -522,14 +603,14 @@ const c53a: ModelFn = doctorRxCard((view, _p, data, ctx) => {
   const months = base.interval.visit.month.slice(-6)
   const cols = docCols(view, ctx)
   const rateOf30 = (i: number, m: (typeof months)[number]) => pct1(at(m.value.d30, i), at(m.value.counted, i))
-  const series = cols.map(({ doctor, i }) => ({ name: doctor, values: months.map((m) => rateOf30(i, m)) }))
   const hasRate = (m: (typeof months)[number]) => cols.some(({ i }) => rateOf30(i, m) !== null)
   const latest = [...months].reverse().find(hasRate)
-  // 그림(§20): 마지막 다 찬 달의 원장님마다 막대, 바꿔 볼 그림은 달마다 선. 다 찬 달이 없으면 선만
-  const done = [...months].reverse().find((m) => monthDone(m.key, data) && hasRate(m))
-  const lines: Viz = { kind: 'lines', labels: months.map((m) => monthLabel(m.key)), series, unit: '%' }
-  const bars: Viz | null =
-    done === undefined ? null : { kind: 'hbars', rows: cols.flatMap(({ doctor, i }) => rateBar(doctor, rateOf30(i, done), pctText(rateOf30(i, done)))) }
+  // 표(AC-10050.4): 원장님이 줄 · 달이 칸
+  const table: TableModel = {
+    head: ['원장님', ...months.map((m) => monthLabel(m.key))],
+    rows: cols.map(({ doctor, i }) => [doctor, ...months.map((m) => pctText(rateOf30(i, m)))]),
+    lefts: [0],
+  }
   return ok({
     phrase:
       latest === undefined
@@ -539,11 +620,10 @@ const c53a: ModelFn = doctorRxCard((view, _p, data, ctx) => {
             .slice(0, SHOWN)
             .map(({ doctor, i }) => `${doctor} ${pctText(rateOf30(i, latest))}`)
             .join(' · ')}`,
-    viz: bars ?? lines,
-    alt: bars === null ? null : lines,
+    // 그림(stats-restore AC-17708.1): 원장님별 진료 부품. 받는 HTML · 보고 미리 보기는 지금 표(fallback, AC-17708.5)
+    viz: { kind: 'custom', key: 'c53a:fu', data: fuData(view, data, cols), fallback: table },
     compare: `${name} 받은 뒤 30일 안에 다시 온 비율이에요.`,
-    // 표(AC-10050.4): 원장님이 줄 · 달이 칸
-    table: { head: ['원장님', ...months.map((m) => monthLabel(m.key))], rows: cols.map(({ doctor, i }) => [doctor, ...months.map((m) => pctText(rateOf30(i, m)))]), lefts: [0] },
+    table,
   })
 })
 
@@ -596,10 +676,33 @@ const c53b: ModelFn = doctorRxCard((view, p, data, ctx) => {
   })
 })
 
+/** 53c 나눠 보기 숫자(보는 기간 합 · 요일 월~일 · 기간 안 달). 숫자 자리 = SplitData.doctors 차례 */
+export type SplitCounts = { sum: number[]; week: number[][]; month: { key: string; value: number[] }[] }
+/** 53c 묶음 줄 하나(rowKeys와 같은 열쇠 `group:{묶음}`) */
+export type SplitLine = SplitCounts & { key: string; name: string }
+/**
+ * 53c 원장님별 처방 비교 부품(c53c:split) 자료: 보이는 원장님 · 진료 건 · 묶음 줄(지금 묶음 차례, 코드 줄은 요일 · 달 숫자가 없어 뺀다) ·
+ * [기간 합계]에 그릴 지금 묶음 탭 그림(하루 · 한 주 · 한 달로 볼 때는 비교할 쪽과 짝지은 것)
+ */
+export type SplitData = { doctors: string[]; visits: SplitCounts; lines: SplitLine[]; tabs: Viz }
+
+/**
+ * 53c 탭 그림을 비교할 쪽과 짝짓는다(stats-compare REQ-12609 — 지금 그림 그대로). 그림 자리가 부품이라 카드 짝짓기(pairCard)가 안까지 들어가지 못해
+ * 같은 모델 · 같은 거르기로 센 그쪽 탭 그림을 여기서 묶는다. 비교할 자료가 없거나 쉰 날이면 그대로
+ */
+function pairedTabs(tabs: Viz, data: BoardData, ctx: BoardCtx): Viz {
+  const base = data.base
+  if (base === undefined || base.data === null || base.lack === 'closed') return tabs
+  const was = c53c(base.data, ctx)
+  const other = was.kind === 'ok' && was.alt?.kind === 'tabs' ? was.alt : null
+  const view = { span: data.period.span, name: base.name, nowName: base.nowName, now: data.period.range, was: base.data.period.range, total: null }
+  return pairViz('c53c', tabs, other, view) ?? tabs
+}
+
 const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
   const visits = view.visits.sum
-  type Line = { key: string; name: string; counts: readonly number[] }
-  let lines: Line[] = view.compare.map((group) => ({ key: `group:${group.key}`, name: groupName(data, group.key), counts: group.counts.sum }))
+  type Line = { key: string; name: string; counts: readonly number[]; split: Split<Per> | null }
+  let lines: Line[] = view.compare.map((group) => ({ key: `group:${group.key}`, name: groupName(data, group.key), counts: group.counts.sum, split: group.counts }))
   if (ctx.rx.kind === 'group') {
     const key = `group:${ctx.rx.key}`
     const picked = lines.find((item) => item.key === key)
@@ -609,7 +712,7 @@ const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
     const code = ctx.rx.code.toUpperCase()
     const found = view.compare.flatMap((group) => group.codes).find((item) => item.code.toUpperCase() === code)
     if (found === undefined) return note('이 처방은 이 기간 원장님 진료에 없어요.')
-    lines = [{ key: `code:${code}`, name: code, counts: found.counts }, ...lines]
+    lines = [{ key: `code:${code}`, name: code, counts: found.counts, split: null }, ...lines]
   }
   if (lines.length === 0) return note(NO_GROUPS)
   // 비율 · 100건당 차이 · 가장 많이 처방하는 쪽은 보이는 원장님끼리
@@ -633,7 +736,7 @@ const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
     phrase = `${lines[widest]!.name}: ${cols[top]?.doctor} 쪽이 내원 100건마다 ${spread[widest]!.toFixed(1)}건 더 처방해요`
   }
   // 그림(§20): 묶음마다 탭, 탭 안은 원장님마다 가로 막대
-  const viz: Viz = {
+  const plain: Viz = {
     kind: 'tabs',
     tabs: lines.map((item, r) => ({
       name: item.name,
@@ -646,7 +749,27 @@ const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
       },
     })),
   }
-  return ok({ phrase, viz, compare: '원장님 내원 100건 가운데 그 치료를 처방한 건수(%)예요', table })
+  // 그림 자리(stats-restore AC-17708.4): 나눠 보기 부품. 받는 HTML은 부품 대신 표를 그려서, 지금 묶음 탭 그림은 바꿔 볼 그림(alt)으로 둔다(AC-17708.5)
+  const tabs = pairedTabs(plain, data, ctx)
+  const per = perOf(cols)
+  const split = (counts: Split<Per>): SplitCounts => ({
+    sum: per(counts.sum),
+    week: counts.week.map(per),
+    month: counts.month.map((month) => ({ key: month.key, value: per(month.value) })),
+  })
+  const parts: SplitData = {
+    doctors: cols.map(({ doctor }) => doctor),
+    visits: split(view.visits),
+    lines: lines.flatMap((item) => (item.split === null ? [] : [{ key: item.key, name: item.name, ...split(item.split) }])),
+    tabs,
+  }
+  return ok({
+    phrase,
+    viz: { kind: 'custom', key: 'c53c:split', data: parts, fallback: table },
+    alt: tabs,
+    compare: '원장님 내원 100건 가운데 그 치료를 처방한 건수(%)예요',
+    table,
+  })
 })
 
 // 한 번 평균 = ⌊q × 100 ÷ n⌋ ÷ 100(소수 둘째 자리 버림 · 끝 0 뺌 · 천 단위 쉼표, room-rx AC-9905.9 '1건당'과 같은 셈). 부동소수 셈이 내려가지 않게 아주 작은 값을 더한다
