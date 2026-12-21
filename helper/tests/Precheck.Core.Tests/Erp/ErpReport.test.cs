@@ -9,7 +9,7 @@ public class ErpReportTests
     private static string Json(string s = "done", string why = "none", string extra = "", int days = 2) =>
         "{\"s\":\"" + s + "\",\"days\":" + days + ",\"cells\":46,\"skipped\":1,\"failed\":0,\"missed\":3,\"why\":\"" + why + "\"" + extra + "}";
 
-    [Theory(DisplayName = "AC-17013.2 상태 일곱 · 까닭 열둘이면 그대로 읽는다")]
+    [Theory(DisplayName = "AC-17013.2 상태 일곱 · 까닭 열셋이면 그대로 읽는다")]
     [InlineData("done", "none")]
     [InlineData("failed", "w1")]
     [InlineData("failed", "w2")]
@@ -22,6 +22,7 @@ public class ErpReportTests
     [InlineData("blocked", "dateChanged")]
     [InlineData("blocked", "cellsMissing")]
     [InlineData("blocked", "unexpected")]
+    [InlineData("blocked", "draft")]
     [InlineData("stopped", "none")]
     [InlineData("login", "none")]
     [InlineData("hospital", "none")]

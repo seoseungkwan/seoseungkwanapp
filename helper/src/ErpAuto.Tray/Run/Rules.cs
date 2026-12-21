@@ -49,8 +49,8 @@ public static class ReportMap
                 return new DayOutcome(DayStatus.Partial, AutoErrors.ErpSave, true, r.Cells, r.Missed);
             case "blocked":
                 if (r.Why == "todayOnly") return new DayOutcome(DayStatus.Failed, AutoErrors.ErpTodayOnly, false, r.Cells, r.Missed);
-                if (r.Why == "readOnly") return new DayOutcome(DayStatus.Failed, AutoErrors.ErpBlocked, false, r.Cells, r.Missed, held: true);
-                return new DayOutcome(DayStatus.Failed, AutoErrors.ErpBlocked, true, r.Cells, r.Missed);
+                if (r.Why == "readOnly") return new DayOutcome(DayStatus.Failed, AutoErrors.ErpReadOnly, false, r.Cells, r.Missed, held: true);
+                return new DayOutcome(DayStatus.Failed, Blocked(r.Why), true, r.Cells, r.Missed);
             case "stopped":
                 return new DayOutcome(DayStatus.Stopped, null, false, r.Cells, r.Missed);
             case "login":
@@ -61,6 +61,17 @@ public static class ReportMap
                 return new DayOutcome(DayStatus.Failed, AutoErrors.ErpPage, true);
         }
     }
+
+    /// <summary>막힌 까닭 → 번호(AC-17013.11)</summary>
+    private static string Blocked(string why) => why switch
+    {
+        "dialog" => AutoErrors.ErpDialog,
+        "cellsMissing" => AutoErrors.ErpCells,
+        "noSaveBar" or "noSaveButton" => AutoErrors.ErpButton,
+        "dateChanged" => AutoErrors.ErpDate,
+        "draft" => AutoErrors.ErpDraft,
+        _ => AutoErrors.ErpBlocked,
+    };
 }
 
 /// <summary>쪽지 번호 `auto-<yyyy-MM-dd>-<무작위 8자>`</summary>

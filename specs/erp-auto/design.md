@@ -238,7 +238,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - **ERP 단계는 끊지 않는다**: 화면 안 글만 바꾸므로 마우스 사용과 상관없다. 트레이는 그 쪽을 다른 주소로 옮기지 않는다(업무일지 1 · 2 저장 사이를 끊지 않게). [멈추기]는 이 단계가 끝난 뒤 남은 날을 시작하지 않는 것이다. CDP 이름 목록(11개)은 그대로다
 - auto 판 글: 병원 줄 대신 `ERP 자동 마감이 채우는 중이에요. 끝날 때까지 이 창은 그대로 두세요.`
 - `skipConfirmed`면 살펴보기 때 확정인 날은 열지 않고, 상태를 못 읽은 날은 채우기 바로 전에 다시 읽어 확정이면 건너뛴다(`skipped`에 셈)
-- `report:` JSON = `{ s, days, cells, skipped, failed, missed, why }`. `why`는 정해 둔 목록: `rangeTypes.ts` `Block` kind 여덟(`dialog` · `todayOnly` · `noSaveBar` · `readOnly` · `noSaveButton` · `dateChanged` · `cellsMissing` · `unexpected`) · `load` · `w1` · `w2` · `none`. `ErpReport.Parse`가 다시 보고 모양이 아니면 버린다
+- `report:` JSON = `{ s, days, cells, skipped, failed, missed, why }`. `why`는 정해 둔 목록: `rangeTypes.ts` `Block` kind 여덟(`dialog` · `todayOnly` · `noSaveBar` · `readOnly` · `noSaveButton` · `dateChanged` · `cellsMissing` · `unexpected`) · `draft`(저장 안 한 입력이 남음) · `load` · `w1` · `w2` · `none`. `ErpReport.Parse`가 다시 보고 모양이 아니면 버린다
 
 트레이가 받은 것 → 상태 · 다시 하기:
 
@@ -247,8 +247,13 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | `done`, `failed` 0 | `done`(칸 수) | — | — |
 | `done`, `failed` > 0 · `failed` | `partial` | 10분 뒤(채우기만) | `E-AUTO-ERP-SAVE` |
 | `blocked` `todayOnly` | `failed` | 안 함 | `E-AUTO-ERP-TODAY-ONLY` |
-| `blocked` `readOnly` | `failed` | 안 함 | `E-AUTO-ERP-BLOCKED` |
-| `blocked` 그 밖 여섯 | `failed` | 10분 뒤 | `E-AUTO-ERP-BLOCKED` |
+| `blocked` `readOnly` | `failed` | 안 함 | `E-AUTO-ERP-READ-ONLY` |
+| `blocked` `dialog` | `failed` | 10분 뒤 | `E-AUTO-ERP-DIALOG` |
+| `blocked` `cellsMissing` | `failed` | 10분 뒤 | `E-AUTO-ERP-CELLS` |
+| `blocked` `noSaveBar` · `noSaveButton` | `failed` | 10분 뒤 | `E-AUTO-ERP-BUTTON` |
+| `blocked` `dateChanged` | `failed` | 10분 뒤 | `E-AUTO-ERP-DATE` |
+| `blocked` `draft` | `failed` | 10분 뒤 | `E-AUTO-ERP-DRAFT` |
+| `blocked` `unexpected` | `failed` | 10분 뒤 | `E-AUTO-ERP-BLOCKED` |
 | `stopped`(ERP 창 판에서 사람이 멈춤) | `stopped` | 안 함 | — |
 | `login` | `failed` | 10분 뒤 | `E-AUTO-ERP-LOGIN` |
 | `hospital` | `failed` | 안 함 | `E-AUTO-ERP-HOSPITAL` |
@@ -305,6 +310,12 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | `E-AUTO-ERP-STOPPED` | ERP 창이 응답하지 않아요 | ERP 창이 응답하지 않았어요 | ERP 창 응답 없음 |
 | `E-AUTO-ERP-SAVE` | ERP에 저장하지 못한 날이 있어요 | ERP에 저장하지 못한 날이 있었어요 | ERP 저장 못 함 |
 | `E-AUTO-ERP-BLOCKED` | ERP 화면이 막혀 채우지 못했어요 | (같음) | ERP 화면 막힘 |
+| `E-AUTO-ERP-DIALOG` | ERP에 안내 창이 떠 있어 채우지 못했어요. ERP 창에서 닫아 주세요 | ERP에 안내 창이 떠 있어 채우지 못했어요 | ERP 안내 창 |
+| `E-AUTO-ERP-READ-ONLY` | 저장할 수 없는 ERP 아이디라 채우지 못했어요 | (같음) | ERP 읽기 전용 |
+| `E-AUTO-ERP-CELLS` | ERP 화면에서 넣을 칸을 찾지 못해 채우지 않았어요 | (같음) | ERP 칸 못 찾음 |
+| `E-AUTO-ERP-BUTTON` | ERP 화면에서 저장 단추를 찾지 못해 채우지 않았어요 | (같음) | ERP 저장 단추 없음 |
+| `E-AUTO-ERP-DATE` | 채우는 동안 ERP 날짜가 바뀌어 멈췄어요 | (같음) | ERP 날짜 바뀜 |
+| `E-AUTO-ERP-DRAFT` | ERP에 저장 안 한 입력이 남아 있어 채우지 못했어요. ERP 창에서 [되살린 입력 버리기]를 눌러 주세요 | ERP에 저장 안 한 입력이 남아 있어 채우지 못했어요 | ERP 저장 안 한 입력 |
 | `E-AUTO-ERP-TODAY-ONLY` | ERP가 오늘 날짜만 고칠 수 있게 되어 있어 이 날은 못 채웠어요 | (같음) | ERP 오늘만 |
 | `E-AUTO-ERP-PAGE` | ERP 창이 마감일지 화면이 아니에요 | ERP 창이 마감일지 화면이 아니었어요 | ERP 다른 화면 |
 | `E-AUTO-ERP-HOSPITAL` | ERP에 로그인한 병원이 처음과 달라 멈췄어요 | (같음) | ERP 병원 다름 |

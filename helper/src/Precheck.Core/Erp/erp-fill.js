@@ -224,6 +224,7 @@ var sskErpFillStart = (() => {
       kept: (place, why, list) => `넣지 못한 칸 — ${place}: ${why} (${list})`,
       keptWhy: {
         therapist: "치료사별로 적는 줄이라 그대로 뒀어요",
+        dept: "진료과별로 적는 줄이라 그대로 뒀어요",
         locked: "잠긴 칸이라 그대로 뒀어요",
         notFound: "화면에서 찾지 못했어요"
       },
@@ -756,7 +757,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   var W1_WAIT_MS2 = 2e3;
   var STEP_MS = 50;
   var THERAPIST = "치료사별 입력";
-  var MARKS = ["자동", "업로드 시 생략 가능", THERAPIST];
+  var DEPT = "진료과별 입력";
+  var MARKS = ["자동", "업로드 시 생략 가능", THERAPIST, DEPT];
+  var RENAMED = /* @__PURE__ */ new Map([
+    ["재진(원본 합계)", "재진"],
+    ["재진(90일초진 포함)", "재진"]
+  ]);
+  var TREAT_CARDS = ["치료별 신환/90일초진/재진 건수", "치료별 매출"];
+  var TREAT_ROWS = ["씨암(주사)", "SONO(주사)", "씨암", "SONO", "관절조영", "도수", "충격파", "물리치료"];
+  var isEtcRow = (where) => "card" in where && TREAT_CARDS.includes(where.card) && !TREAT_ROWS.includes(where.row);
   var MARK_SELECTOR = ".af-badge, .cdf-fill-tag";
   var squash = (s) => (s ?? "").replace(/\s+/g, " ").trim();
   function text(el) {
@@ -772,7 +781,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         }
       }
     }
-    return s;
+    return RENAMED.get(s) ?? s;
   }
   function only2(items) {
     return items.length === 1 ? items[0] : null;
@@ -829,8 +838,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   function locate(doc, where) {
     const found = find(doc, where);
     if (found.input) return locked(found.input) ? { skip: "locked" } : { input: found.input };
-    const label = found.row?.cells[0];
-    if (label && squash(label.textContent).includes(THERAPIST)) return { skip: "therapist" };
+    const label = squash(found.row?.cells[0]?.textContent);
+    if (label.includes(THERAPIST)) return { skip: "therapist" };
+    if (label.includes(DEPT)) return { skip: "dept" };
     return { skip: "notFound" };
   }
   var SHORT_CARDS = {
@@ -1027,6 +1037,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     "dateChanged",
     "cellsMissing",
     "unexpected",
+    "draft",
     "load",
     "w1",
     "w2",
@@ -1034,6 +1045,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   ];
   var WATCH_MS = 500;
   var OPENING_MS = 1e4;
+  var ETC_WAIT_MS = 3e3;
   var CLOSING = new URL(ERP_URL);
   var LOGIN_PATH = "/login";
   var at = (win, path) => win.location.pathname === path || win.location.pathname === `${path}/`;
@@ -1081,6 +1093,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       if (on) signal("running");
       else signal("idle");
     }
+    async function waitEtc(date) {
+      const etc = planOf(date).filter(({ where }) => isEtcRow(where));
+      const missing = () => etc.some(({ where }) => "skip" in locate(doc, where));
+      for (let waited = 0; waited < ETC_WAIT_MS && missing(); waited += 100) await new Promise((done) => setTimeout(done, 100));
+    }
     function depsFor(f) {
       return {
         setDate: (date) => setDate(doc, date),
@@ -1092,9 +1109,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         // 업무일지 1 칸은 waitLoaded가 둔 1 탭에서 찾는다
         missingCells: (date) => planOf(date).flatMap(({ where }) => {
           const found = locate(doc, where);
+          if (auto && isEtcRow(where)) return [];
           return "skip" in found && found.skip === "notFound" ? [shortPlace(where)] : [];
         }),
         async fill(date) {
+          if (auto) await waitEtc(date);
           const { skipped } = await fillAll(doc, planOf(date));
           return skipped.map(({ where, skip }) => ({ place: shortPlace(where), why: skip }));
         },
@@ -1170,6 +1189,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       if (auto) {
         if (out.outcome === "blocked") return finish("blocked", out.run, out.block?.kind ?? "unexpected");
         if (out.outcome === "stopped") return finish("stopped", out.run);
+        if (out.run.saved.length + out.run.failed.length === 0 && out.run.skipped.some((s) => s.why === "draft")) return finish("blocked", out.run, "draft");
         return finish(out.run.saved.length === 0 && out.run.failed.length > 0 ? "failed" : "done", out.run);
       }
       if (out.outcome === "blocked" && out.block) return pause(f, out.block, out.run);

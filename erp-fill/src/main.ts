@@ -16,7 +16,7 @@
 import { ERP_URL, readFillJob, type FillJob } from '../../src/lib/erp/fillJob'
 import { createDock, HOST_ID } from './dock'
 import { blocker, dateLabels, draftNotice, readDate, readJournal, save as pressSave, setDate, todayOnly, waitLoaded } from './erpday'
-import { fillAll, locate, shortPlace, type Todo } from './fill'
+import { fillAll, isEtcRow, locate, shortPlace, type Todo } from './fill'
 import { runRange, scanRange, splitDays, type RangeDeps } from './range'
 import type { Block, RangeAction, RunSummary, ScanSummary } from './rangeTypes'
 
@@ -33,7 +33,7 @@ export type AutoOptions = { skipConfirmed: boolean; report: (text: string) => vo
 
 /** report:의 상태 */
 export type ReportStatus = 'done' | 'failed' | 'blocked' | 'stopped' | 'login' | 'hospital' | 'elsewhere'
-/** report:의 까닭: Block 여덟 · 저장 못 한 까닭 셋 · 없음 */
+/** report:의 까닭: Block 여덟 · 저장 안 한 입력이 남음(draft) · 저장 못 한 까닭 셋 · 없음 */
 export const REPORT_WHY = [
   'dialog',
   'todayOnly',
@@ -43,11 +43,12 @@ export const REPORT_WHY = [
   'dateChanged',
   'cellsMissing',
   'unexpected',
+  'draft',
   'load',
   'w1',
   'w2',
   'none',
-] as const satisfies readonly (Block['kind'] | 'load' | 'w1' | 'w2' | 'none')[]
+] as const satisfies readonly (Block['kind'] | 'draft' | 'load' | 'w1' | 'w2' | 'none')[]
 export type ReportWhy = (typeof REPORT_WHY)[number]
 /** report: JSON. 칸 값 · 병원 이름 · 화면 글은 없다 */
 export type Report = { s: ReportStatus; days: number; cells: number; skipped: number; failed: number; missed: number; why: ReportWhy }
@@ -59,6 +60,8 @@ type UsedWindow = Window & { sskErpFillUsed?: string[] }
 export const WATCH_MS = 500
 /** 마감일지 주소인데 화면이 이만큼 안 그려지면 [마감일지 열기]를 보인다 */
 export const OPENING_MS = 10_000
+/** auto: ERP가 따로 불러오는 기타 줄 이름을 기다리는 한도(spec erp-auto AC-17013.14) */
+const ETC_WAIT_MS = 3_000
 
 const CLOSING = new URL(ERP_URL)
 const LOGIN_PATH = '/login'
@@ -135,6 +138,13 @@ export function startPage(
     else signal('idle')
   }
 
+  /** auto: 기타 줄 이름이 다 보일 때까지 잠깐 기다린다(ERP가 이름을 늦게 불러옴) */
+  async function waitEtc(date: string) {
+    const etc = planOf(date).filter(({ where }) => isEtcRow(where))
+    const missing = () => etc.some(({ where }) => 'skip' in locate(doc, where))
+    for (let waited = 0; waited < ETC_WAIT_MS && missing(); waited += 100) await new Promise((done) => setTimeout(done, 100))
+  }
+
   /** 흐름이 쓰는 부품: erpday.ts 함수에 doc을 묶는다. 화면을 떠났거나 안내를 닫았으면 gone */
   function depsFor(f: Flow): RangeDeps {
     return {
@@ -148,9 +158,12 @@ export function startPage(
       missingCells: (date) =>
         planOf(date).flatMap(({ where }) => {
           const found = locate(doc, where)
+          // auto: 기타 줄 이름은 의원이 정해 ERP에서 바뀔 수 있다. 그 줄 때문에 하루를 막지 않고 못 넣은 칸으로 센다
+          if (auto && isEtcRow(where)) return []
           return 'skip' in found && found.skip === 'notFound' ? [shortPlace(where)] : []
         }),
       async fill(date) {
+        if (auto) await waitEtc(date)
         const { skipped } = await fillAll(doc, planOf(date))
         return skipped.map(({ where, skip }) => ({ place: shortPlace(where), why: skip }))
       },
@@ -238,6 +251,8 @@ export function startPage(
     if (auto) {
       if (out.outcome === 'blocked') return finish('blocked', out.run, out.block?.kind ?? 'unexpected')
       if (out.outcome === 'stopped') return finish('stopped', out.run)
+      // 저장 안 한 입력이 남은 날은 채운 것도 확정된 것도 아니다(AC-17013.13)
+      if (out.run.saved.length + out.run.failed.length === 0 && out.run.skipped.some((s) => s.why === 'draft')) return finish('blocked', out.run, 'draft')
       return finish(out.run.saved.length === 0 && out.run.failed.length > 0 ? 'failed' : 'done', out.run)
     }
     if (out.outcome === 'blocked' && out.block) return pause(f, out.block, out.run)

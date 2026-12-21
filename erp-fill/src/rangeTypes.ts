@@ -28,7 +28,7 @@ export type Block =
 export type SkipWhy = 'zero' | 'empty' | 'draft' | 'confirmed'
 /** …Missing 저장 단추가 없거나 막혀 누르지 못함 */
 export type FailWhy = 'load' | 'w1Error' | 'w1Timeout' | 'w1Missing' | 'w2Error' | 'w2Timeout' | 'w2Missing'
-/** 채웠지만 넣지 못한 칸(짧은 이름): therapist 치료사별 입력 줄 · locked 잠긴 칸 · notFound 채우는 순간 화면에서 사라짐 */
+/** 채웠지만 넣지 못한 칸(짧은 이름): therapist 치료사별 입력 줄 · dept 진료과별 입력 줄 · locked 잠긴 칸 · notFound 채우는 순간 화면에서 사라짐 */
 export type KeptCell = { place: string; why: Skip }
 
 export type ScanSummary = {

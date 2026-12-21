@@ -232,6 +232,16 @@ public class ClinicFixesTests
         Assert.Single(browser.Calls, c => c.Method == "Target.createTarget");
     }
 
+    [Fact]
+    public void AC_17013_12_an_erp_tab_on_the_login_page_means_login_needed()
+    {
+        using var browser = new FakeBrowser();
+        using var cdp = new CdpClient(browser.ToBrowser, browser.FromBrowser);
+        cdp.Call("Target.createTarget", w => w.WriteString("url", FillScript.Origin + "/login"), null, TimeSpan.FromSeconds(10));
+        Assert.False(ErpTabs.LookOrOpen(cdp, TimeSpan.FromSeconds(10)));
+        Assert.Single(browser.Calls, c => c.Method == "Target.createTarget");
+    }
+
     // ---- TASK-15(2026-12-21 의원 PC 점검) ----
 
     [Theory]

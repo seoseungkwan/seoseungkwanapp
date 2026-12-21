@@ -32,7 +32,7 @@ public sealed class ErpReport
 
     private static readonly HashSet<string> Whys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "dialog", "todayOnly", "noSaveBar", "readOnly", "noSaveButton", "dateChanged", "cellsMissing", "unexpected", "load", "w1", "w2", "none",
+        "dialog", "todayOnly", "noSaveBar", "readOnly", "noSaveButton", "dateChanged", "cellsMissing", "unexpected", "draft", "load", "w1", "w2", "none",
     };
 
     private static readonly string[] Counts = { "days", "cells", "skipped", "failed", "missed" };

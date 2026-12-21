@@ -252,14 +252,19 @@ public class TrayRunTests
     [InlineData("done", 1, "w2", DayStatus.Partial, AutoErrors.ErpSave, true)]
     [InlineData("failed", 1, "w1", DayStatus.Partial, AutoErrors.ErpSave, true)]
     [InlineData("blocked", 0, "todayOnly", DayStatus.Failed, AutoErrors.ErpTodayOnly, false)]
-    [InlineData("blocked", 0, "readOnly", DayStatus.Failed, AutoErrors.ErpBlocked, false)]
-    [InlineData("blocked", 0, "dialog", DayStatus.Failed, AutoErrors.ErpBlocked, true)]
-    [InlineData("blocked", 0, "cellsMissing", DayStatus.Failed, AutoErrors.ErpBlocked, true)]
+    [InlineData("blocked", 0, "readOnly", DayStatus.Failed, "E-AUTO-ERP-READ-ONLY", false)]
+    [InlineData("blocked", 0, "dialog", DayStatus.Failed, "E-AUTO-ERP-DIALOG", true)]
+    [InlineData("blocked", 0, "cellsMissing", DayStatus.Failed, "E-AUTO-ERP-CELLS", true)]
+    [InlineData("blocked", 0, "noSaveBar", DayStatus.Failed, "E-AUTO-ERP-BUTTON", true)]
+    [InlineData("blocked", 0, "noSaveButton", DayStatus.Failed, "E-AUTO-ERP-BUTTON", true)]
+    [InlineData("blocked", 0, "dateChanged", DayStatus.Failed, "E-AUTO-ERP-DATE", true)]
+    [InlineData("blocked", 0, "draft", DayStatus.Failed, "E-AUTO-ERP-DRAFT", true)]
+    [InlineData("blocked", 0, "unexpected", DayStatus.Failed, AutoErrors.ErpBlocked, true)]
     [InlineData("stopped", 0, "none", DayStatus.Stopped, null, false)]
     [InlineData("login", 0, "none", DayStatus.Failed, AutoErrors.ErpLogin, true)]
     [InlineData("hospital", 0, "none", DayStatus.Failed, AutoErrors.ErpHospital, false)]
     [InlineData("elsewhere", 0, "none", DayStatus.Failed, AutoErrors.ErpPage, true)]
-    public void AC_17013_5_received_report_maps_to_day_status(string s, int failed, string why, DayStatus status, string? code, bool retry)
+    public void AC_17013_5_AC_17013_11_received_report_maps_to_day_status(string s, int failed, string why, DayStatus status, string? code, bool retry)
     {
         var o = ReportMap.Of(Reads.Report(s, failed: failed, why: why));
         Assert.Equal(status, o.Status);
@@ -327,7 +332,7 @@ public class TrayRunTests
         rig.Store.State.AutoOnSince = Today;
         rig.Erp.Reports.Enqueue(Reads.Report("blocked", why: "readOnly"));
         rig.Engine.Tick();
-        Assert.Equal(AutoErrors.ErpBlocked, rig.Day(Today)!.Code);
+        Assert.Equal("E-AUTO-ERP-READ-ONLY", rig.Day(Today)!.Code);
         Assert.False(rig.Engine.RetryAt.ContainsKey(Today));
 
         rig.Later(TimeSpan.FromMinutes(10));

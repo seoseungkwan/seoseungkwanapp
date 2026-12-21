@@ -31,7 +31,7 @@
 
 ### REQ-17001: 프로그램 짜임과 판 [1판]
 - AC-17001.1: Given 새 `helper/ErpAuto.sln`, When 빌드하면, Then `ErpAuto.Core` · `ErpAuto.Uis`(netstandard2.0) · `ErpAuto.Fstat` · `ErpAuto.Agent` · `ErpAuto.Tray`(net48)와 시험 `ErpAuto.Core.Tests`(net10.0 · net48) · `ErpAuto.Windows.Tests`(net48) · `FakeFStat`(net48), 그리고 참조하는 `Precheck.Core` · `Precheck.Windows`가 함께 빌드된다. `helper/Precheck.sln`에는 ErpAuto 프로젝트를 넣지 않는다
-- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.5) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
+- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.6) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
 - AC-17001.3: [2판] Given `.github/workflows/erp-auto.yml`, When 돌면, Then 윈도에서 `ErpAuto.sln`을 빌드 · 시험한다(높은 권한이 있어야 하는 시험 `Category=Elevated`도 여기서 돈다). 도우미 워크플로 `helper.yml` · 그 시험 `build.test.ts` · `Precheck.sln`은 고치지 않아 ErpAuto 시험이 도우미 판 내기를 막지 않는다
 - AC-17001.4: Given `ErpAuto.Uis`와 `ErpAuto.Core`, When 리눅스 .NET 10에서 시험하면, Then 윈도 없이 돈다(윈도 API를 참조하지 않는다). 한국 시간은 고정 UTC+9로 셈한다(`FindSystemTimeZoneById`를 쓰지 않는다)
 
@@ -140,6 +140,11 @@
 - AC-17013.6: Given 트레이가 여는 ERP 창, When 켜면, Then 도우미 것과 같은 길(`BrowserFinder` · `BrowserProcess` · `--remote-debugging-pipe`, 포트 없음)이고 프로필은 `%LOCALAPPDATA%\Seoseungkwan\ErpAuto\erp-browser\<chrome|edge>`다. 회차마다 `ErpWindow.Open(job, options)`로 쪽지를 넣고, 저절로 회차는 `Page.bringToFront`를 부르지 않는다. 창은 다 채운 뒤에도 닫지 않고 Win32로 초점 없이 최소화해 둔다(의원 PC 확인 전 처음 값)
 - AC-17013.7: Given 쪽지의 `hospital`, When 만들면, Then 고정 글 `ERP 자동 마감`이다(설정 창에 병원 이름 칸이 없다). auto일 때 ERP 화면 판의 병원 줄 대신 `ERP 자동 마감이 채우는 중이에요. 끝날 때까지 이 창은 그대로 두세요.`를 보인다
 - AC-17013.8: Given ERP 채우기 단계, When 10분 안에 `report:`가 오지 않으면, Then 트레이가 쪽지 스크립트를 지우고 `E-AUTO-ERP-STOPPED`로 끝내며 10분 뒤 다시를 따른다
+- AC-17013.10: Given 그날 ERP에 의사랑 파일을 올려 ERP가 줄 이름을 바꿔 보임(업무일지 1 환자현황 `재진` → `재진(원본 합계)`, 업무일지 2 연령별 표 머리 `재진` → `재진(90일초진 포함)`, 의원 PC 2026-12-21), When 채우면, Then 같은 칸으로 보고 채운다. 정해 둔 두 이름만 같게 보고, 다른 괄호 글(`충격파(체충)` 등)은 그대로 견준다. ERP가 `진료과별 입력`으로 바꿔 입력칸이 없는 줄은 치료사별 입력 줄처럼 그대로 두고 나머지를 채우며 못 넣은 칸으로 센다
+- AC-17013.11: Given ERP가 막혀 채우지 못함, When 알림 · 기록을 보면, Then 까닭이 갈려 보인다 — 안내 창(`E-AUTO-ERP-DIALOG`) · 저장할 수 없는 아이디(`E-AUTO-ERP-READ-ONLY`, 저절로 다시 안 함) · 칸 못 찾음(`E-AUTO-ERP-CELLS`) · 저장 단추 없음(`E-AUTO-ERP-BUTTON`) · 날짜 바뀜(`E-AUTO-ERP-DATE`) · 그 밖(`E-AUTO-ERP-BLOCKED`). 글은 design.md 9절 표다
+- AC-17013.12: Given [ERP 창 열기], When 프로그램의 ERP 창이 이미 있음(내려가 있어도), Then 새 탭을 열지 않고 그 창을 되돌려 앞에 보인다. ERP 탭이 로그인 화면(`/login`)이면 상태는 '로그인 필요'다. 내리기 · 앞으로 하기는 **이 프로그램이 켠 브라우저의 창만** 다루고, 직원이 쓰는 크롬 · 엣지 창은 건드리지 않는다
+- AC-17013.13: Given ERP에 저장 안 한 입력이 남아 되살림 띠가 뜬 날(앞 회차에서 저장이 실패한 날 등), When 채우면, Then 칸을 바꾸지 않고 `report`는 `blocked` · `draft`, 그날은 '건너뜀'이 아니라 **못 채움** `E-AUTO-ERP-DRAFT`다(10분 뒤 다시, 놓친 날로도 채움). 그 입력은 사람이 적다 만 것일 수 있어 프로그램이 버리지 않는다
+- AC-17013.14: Given 업무일지 2 치료별 건수 · 매출의 기타 줄 이름이 ERP 화면에 없음(ERP가 이름을 늦게 · 못 불러옴, 의원이 이름을 바꿈), When 저절로 채우면, Then 3초까지 기다려 보고, 그래도 없으면 그 줄만 못 넣은 칸으로 세고 나머지를 채워 저장한다. 그 밖의 칸이 없으면 지금처럼 그날을 멈춘다
 - AC-17013.9: Given ERP 채우기 단계(화면 안 글만 바꾸므로 마우스와 무관), When 사람 입력이나 [멈추기]가 오면, Then 그 단계는 끝까지 한다. [멈추기]는 그 단계가 끝난 뒤 남은 날을 시작하지 않는 것으로 하고, 알림 줄을 `ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.`로 바꾼다. 트레이는 쪽을 다른 주소로 옮기지 않는다(업무일지 1 · 2 저장 사이에서 끊지 않게)
 
 ### REQ-17014: 설정 창 [1판]
@@ -188,7 +193,7 @@
 - AC-17018.4: Given 서명이 맞는 옛 판 zip(다시 보내기) · 도우미 zip · 판이 알림과 다른 zip, When `update`로 오면, Then 일꾼이 받지 않는다(`E-AUTO-UPDATE-OLD` · `E-AUTO-UPDATE-PRODUCT` · `E-AUTO-UPDATE-BAD`)
 
 ### REQ-17019: 설치와 지우기 [1판]
-- AC-17019.1: Given zip(`erp-auto-1.0.5.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
+- AC-17019.1: Given zip(`erp-auto-1.0.6.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
 - AC-17019.2: Given 예약 작업 둘, When XML을 보면, Then 둘 다 작업 폴더 `\Seoseungkwan\`, 보안 글 `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;<그 사용자 SID>)`, `MultipleInstancesPolicy` `IgnoreNew`, `DisallowStartIfOnBatteries` · `StopIfGoingOnBatteries` 거짓이다. `ErpAuto Agent`: 그 사용자 · 가장 높은 권한 · 로그인했을 때만 · 트리거 없음 · `ExecutionTimeLimit` `PT2H`. `ErpAuto Tray`: 로그인 때 · 보통 권한 · `ExecutionTimeLimit` `PT0S`(끝없음)
 - AC-17019.3: Given 보통 권한 트레이, When 일꾼이 필요하면, Then UAC 없이 `ErpAuto Agent` 작업을 부른다. 일꾼은 일이 없으면 5분 뒤 끝난다
 - AC-17019.4: Given `uninstall.ps1`, When 돌리면, Then 작업 둘 · 앱 폴더 · 받는 폴더 · 오류 보고 빼기 줄을 지우고 설정 · 기록 · 브라우저 프로필은 묻고 지운다

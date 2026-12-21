@@ -179,6 +179,61 @@ describe('AC-17013.2 report: 하나 — 상태 · 셈 · 정해 둔 까닭', () 
     expect(host()).toBeNull()
   })
 
+  it('AC-17013.10: 그날 의사랑 파일을 올려 ERP가 재진 줄 · 머리 이름을 바꿔도 막히지 않고 모두 채운다', async () => {
+    const t = start({ days: [N3], page: { uisFile: true, badges: true } })
+    await wait(30_000)
+    expect(reportOf(t.sent)).toEqual({ s: 'done', days: 1, cells: CELLS.length, skipped: 0, failed: 0, missed: 0, why: 'none' })
+    expect(saved(t.page)).toEqual(both(N3))
+    expect(t.page.saves[0].state.RETURN_PATIENT).toBe('52')
+  })
+
+  it("AC-17013.10: '진료과별 입력' 줄은 그대로 두고 나머지를 채우며 못 넣은 칸으로 센다", async () => {
+    const t = start({ days: [N3], page: { deptKeys: ['CARM_CNT', 'NEW_PATIENT'] } })
+    await wait(30_000)
+    expect(reportOf(t.sent)).toMatchObject({ s: 'done', days: 1, missed: 2, cells: CELLS.length - 2 })
+  })
+
+  it('AC-17013.13: 저장 안 한 입력이 남은 날은 건너뜀이 아니라 blocked draft로 알리고 칸을 바꾸지 않는다', async () => {
+    const t = start({ days: [N3], page: { days: { [N3]: { draftNotice: true } } } })
+    await wait(30_000)
+    expect(reportOf(t.sent)).toMatchObject({ s: 'blocked', days: 0, cells: 0, why: 'draft' })
+    expect(t.page.saves).toEqual([])
+  })
+
+  /** ERP가 이름을 못 불러왔을 때 보이는 글자 */
+  const NO_NAMES: [string, string, string, string] = ['기타1', '기타2', '기타3', '기타4']
+  /** 기타 줄 칸 수(건수 신환 · 재진 + 매출) */
+  const etc = CELLS.filter(({ where }) => 'card' in where && ETC_NAMES.includes(where.row)).length
+
+  it('AC-17013.14: 기타 줄 이름이 ERP에 없어도 그 줄만 빼고 나머지를 채워 저장한다', async () => {
+    expect(etc).toBeGreaterThan(0)
+    const t = start({ days: [N3], page: { etcNames: NO_NAMES } })
+    await wait(30_000)
+    expect(reportOf(t.sent)).toMatchObject({ s: 'done', days: 1, missed: etc, cells: CELLS.length - etc })
+    expect(saved(t.page)).toEqual(both(N3))
+  })
+
+  it('AC-17013.14: 기타 줄 이름이 늦게 뜨면 기다렸다가 넣는다', async () => {
+    const t = start({ days: [N3], page: { etcNames: NO_NAMES } })
+    let seen: Element | null = null
+    let since = 0
+    const names = ETC_NAMES
+    // 그날이 다 그려진 지 2초 뒤에야 이름이 바뀐다
+    const late = setInterval(() => {
+      const cells = [...document.querySelectorAll('td')].filter((td) => /^기타[1-4]$/.test(text(td)))
+      if (cells.length === 0) return
+      if (cells[0] !== seen) {
+        seen = cells[0]
+        since = Date.now()
+      } else if (Date.now() - since >= 2_000) {
+        cells.forEach((td) => void (td.textContent = names[Number(text(td).slice(2)) - 1] ?? text(td)))
+      }
+    }, 100)
+    await wait(30_000)
+    clearInterval(late)
+    expect(reportOf(t.sent)).toMatchObject({ s: 'done', days: 1, missed: 0, cells: CELLS.length })
+  })
+
   it('AC-17013.2: 로그인 화면이면 s:login, 다른 화면이면 s:elsewhere로 곧바로 알리고 끝난다', async () => {
     const login = start({ path: '/login', page: null })
     await wait(WATCH_MS)
@@ -190,9 +245,9 @@ describe('AC-17013.2 report: 하나 — 상태 · 셈 · 정해 둔 까닭', () 
     expect(reportOf(other.sent).s).toBe('elsewhere')
   })
 
-  it('AC-17013.2: 까닭 목록은 Block 여덟 · load · w1 · w2 · none뿐이다', () => {
+  it('AC-17013.2 AC-17013.13: 까닭 목록은 Block 여덟 · draft · load · w1 · w2 · none뿐이다', () => {
     expect([...REPORT_WHY].sort()).toEqual(
-      ['dialog', 'todayOnly', 'noSaveBar', 'readOnly', 'noSaveButton', 'dateChanged', 'cellsMissing', 'unexpected', 'load', 'w1', 'w2', 'none'].sort(),
+      ['dialog', 'todayOnly', 'noSaveBar', 'readOnly', 'noSaveButton', 'dateChanged', 'cellsMissing', 'unexpected', 'draft', 'load', 'w1', 'w2', 'none'].sort(),
     )
   })
 })

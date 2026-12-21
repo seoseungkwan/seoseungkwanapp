@@ -134,6 +134,7 @@ export const RANGE_TEXT = {
     kept: (place: string, why: string, list: string) => `넣지 못한 칸 — ${place}: ${why} (${list})`,
     keptWhy: {
       therapist: '치료사별로 적는 줄이라 그대로 뒀어요',
+      dept: '진료과별로 적는 줄이라 그대로 뒀어요',
       locked: '잠긴 칸이라 그대로 뒀어요',
       notFound: '화면에서 찾지 못했어요',
     } satisfies Record<KeptCell['why'], string>,

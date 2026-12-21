@@ -20,6 +20,22 @@ public class AutoErrorsTests
         Assert.Equal(AutoErrors.All.Count, AutoErrors.All.Distinct().Count());
     }
 
+    [Theory]
+    [InlineData("E-AUTO-ERP-DIALOG", "ERP에 안내 창이 떠 있어 채우지 못했어요", true)]
+    [InlineData("E-AUTO-ERP-READ-ONLY", "저장할 수 없는 ERP 아이디라 채우지 못했어요", false)]
+    [InlineData("E-AUTO-ERP-CELLS", "ERP 화면에서 넣을 칸을 찾지 못해 채우지 않았어요", true)]
+    [InlineData("E-AUTO-ERP-BUTTON", "ERP 화면에서 저장 단추를 찾지 못해 채우지 않았어요", true)]
+    [InlineData("E-AUTO-ERP-DATE", "채우는 동안 ERP 날짜가 바뀌어 멈췄어요", true)]
+    [InlineData("E-AUTO-ERP-DRAFT", "ERP에 저장 안 한 입력이 남아 있어 채우지 못했어요", true)]
+    public void AC_17013_11_erp_block_reasons_are_told_apart(string code, string past, bool retry)
+    {
+        Assert.True(AutoErrors.IsKnown(code));
+        Assert.Equal(past, AutoErrors.Past(code));
+        Assert.Equal(retry, AutoErrors.Retryable(code));
+        // 엑셀을 다시 받지 않고 ERP 채우기만 다시
+        Assert.Equal(ErpAuto.Core.Schedule.RetryFrom.Fill, ErpAuto.Core.Schedule.RetryRule.From(code, true));
+    }
+
     [Fact]
     public void AC_17009_1_retryable_codes()
     {

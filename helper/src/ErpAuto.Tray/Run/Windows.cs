@@ -87,6 +87,15 @@ internal static class Native
     internal static extern bool ShowWindow(IntPtr hwnd, int cmd);
 
     internal const int SwShowMinNoActive = 7;
+    internal const int SwRestore = 9;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetForegroundWindow(IntPtr hwnd);
 
     internal const uint AnyProcess = 0xFFFFFFFF;
 
@@ -324,8 +333,6 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
     private IErpBrowser? browser;
     private CdpClient? cdp;
     private ErpWindow? window;
-    private string processName = "chrome";
-    private HashSet<int> before = new();
     private TimeSpan skew = TimeSpan.Zero;
     private ErpReport? got;
 
@@ -334,25 +341,12 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         this.dataDir = dataDir;
     }
 
-    private static HashSet<int> Pids(string name)
-    {
-        var set = new HashSet<int>();
-        foreach (var proc in Process.GetProcessesByName(name))
-        {
-            set.Add(proc.Id);
-            proc.Dispose();
-        }
-        return set;
-    }
-
     private bool Ensure()
     {
         if (window != null && cdp != null && !cdp.IsClosed) return true;
         Close();
         var choice = BrowserFinder.ForThisPc().Find().FirstOrDefault();
         if (choice == null) return false;
-        processName = choice.Kind == BrowserFinder.Edge ? "msedge" : "chrome";
-        before = Pids(processName);
         browser = BrowserProcess.Start(choice, dataDir);
         if (browser == null) return false;
         cdp = new CdpClient(browser.ToBrowser, browser.FromBrowser);
@@ -373,15 +367,23 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         return window.Open(jobJson, options);
     }
 
-    public void Minimize()
+    public void Minimize() => EachWindow(hwnd => Native.ShowWindow(hwnd, Native.SwShowMinNoActive));
+
+    /// <summary>[ERP 창 열기]: 채운 뒤 내려 둔 창을 되돌려 앞으로(AC-17013.12)</summary>
+    private void Raise() => EachWindow(hwnd =>
     {
-        var ours = Pids(processName);
-        ours.ExceptWith(before);
-        if (ours.Count == 0) return;
+        if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, Native.SwRestore);
+        Native.SetForegroundWindow(hwnd);
+    });
+
+    /// <summary>이 프로그램이 켠 브라우저의 보이는 창마다. 직원이 쓰는 크롬 · 엣지 창은 건드리지 않는다(AC-17013.12)</summary>
+    private void EachWindow(Action<IntPtr> act)
+    {
+        if (browser is not BrowserProcess ours) return;
         Native.EnumWindows((hwnd, _) =>
         {
             Native.GetWindowThreadProcessId(hwnd, out var pid);
-            if (ours.Contains((int)pid) && Native.IsWindowVisible(hwnd)) Native.ShowWindow(hwnd, Native.SwShowMinNoActive);
+            if ((int)pid == ours.Id && Native.IsWindowVisible(hwnd)) act(hwnd);
             return true;
         }, IntPtr.Zero);
     }
@@ -418,7 +420,9 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         if (!Ensure() || cdp == null) return null;
         try
         {
-            return ErpTabs.LookOrOpen(cdp, TimeSpan.FromSeconds(5));
+            var on = ErpTabs.LookOrOpen(cdp, TimeSpan.FromSeconds(5));
+            Raise();
+            return on;
         }
         catch (CdpException)
         {

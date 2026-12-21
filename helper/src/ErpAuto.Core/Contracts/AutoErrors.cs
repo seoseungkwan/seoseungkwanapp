@@ -68,6 +68,16 @@ public static class AutoErrors
     public const string ErpStopped = "E-AUTO-ERP-STOPPED";
     public const string ErpSave = "E-AUTO-ERP-SAVE";
     public const string ErpBlocked = "E-AUTO-ERP-BLOCKED";
+    /// <summary>ERP에 안내 창이 떠 있음</summary>
+    public const string ErpDialog = "E-AUTO-ERP-DIALOG";
+    /// <summary>본사 열람처럼 저장할 수 없는 아이디</summary>
+    public const string ErpReadOnly = "E-AUTO-ERP-READ-ONLY";
+    /// <summary>ERP 화면에서 넣을 칸을 못 찾음(그날은 아무 칸도 안 바꿈)</summary>
+    public const string ErpCells = "E-AUTO-ERP-CELLS";
+    public const string ErpButton = "E-AUTO-ERP-BUTTON";
+    public const string ErpDate = "E-AUTO-ERP-DATE";
+    /// <summary>앞 회차 저장 실패 등으로 저장 안 한 입력이 남아 있음(사람이 적다 만 것일 수 있어 버리지 않는다)</summary>
+    public const string ErpDraft = "E-AUTO-ERP-DRAFT";
     public const string ErpTodayOnly = "E-AUTO-ERP-TODAY-ONLY";
     public const string ErpPage = "E-AUTO-ERP-PAGE";
     public const string ErpHospital = "E-AUTO-ERP-HOSPITAL";
@@ -137,6 +147,12 @@ public static class AutoErrors
         [ErpStopped] = new("ERP 창이 응답하지 않아요", "ERP 창이 응답하지 않았어요", "ERP 창 응답 없음", true),
         [ErpSave] = new("ERP에 저장하지 못한 날이 있어요", "ERP에 저장하지 못한 날이 있었어요", "ERP 저장 못 함", true),
         [ErpBlocked] = Same("ERP 화면이 막혀 채우지 못했어요", "ERP 화면 막힘", true),
+        [ErpDialog] = new("ERP에 안내 창이 떠 있어 채우지 못했어요. ERP 창에서 닫아 주세요", "ERP에 안내 창이 떠 있어 채우지 못했어요", "ERP 안내 창", true),
+        [ErpReadOnly] = Same("저장할 수 없는 ERP 아이디라 채우지 못했어요", "ERP 읽기 전용", false),
+        [ErpCells] = Same("ERP 화면에서 넣을 칸을 찾지 못해 채우지 않았어요", "ERP 칸 못 찾음", true),
+        [ErpButton] = Same("ERP 화면에서 저장 단추를 찾지 못해 채우지 않았어요", "ERP 저장 단추 없음", true),
+        [ErpDate] = Same("채우는 동안 ERP 날짜가 바뀌어 멈췄어요", "ERP 날짜 바뀜", true),
+        [ErpDraft] = new("ERP에 저장 안 한 입력이 남아 있어 채우지 못했어요. ERP 창에서 [되살린 입력 버리기]를 눌러 주세요", "ERP에 저장 안 한 입력이 남아 있어 채우지 못했어요", "ERP 저장 안 한 입력", true),
         [ErpTodayOnly] = Same("ERP가 오늘 날짜만 고칠 수 있게 되어 있어 이 날은 못 채웠어요", "ERP 오늘만", false),
         [ErpPage] = new("ERP 창이 마감일지 화면이 아니에요", "ERP 창이 마감일지 화면이 아니었어요", "ERP 다른 화면", true),
         [ErpHospital] = Same("ERP에 로그인한 병원이 처음과 달라 멈췄어요", "ERP 병원 다름", false),
@@ -170,7 +186,7 @@ public static class AutoErrors
 
     /// <summary>
     /// 이 까닭이면 10분 뒤 다시 하고 놓친 날로도 채우나(design.md 8절 표). 엑셀 받기 단계 까닭은 `E-AUTO-UIS-SCREEN`만 빼고 다시.
-    /// `E-AUTO-ERP-BLOCKED`는 다시로 둔다(readOnly로 막힌 날의 '다시 안 함'은 그 회차가 정한다)
+    /// 저장할 수 없는 아이디(`E-AUTO-ERP-READ-ONLY`)는 다시 하지 않는다
     /// </summary>
     public static bool Retryable(string code) => Table.TryGetValue(code, out var t) && t.Retry;
 

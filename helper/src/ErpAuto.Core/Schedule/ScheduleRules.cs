@@ -210,7 +210,8 @@ public static class RetryRule
 
     private static readonly HashSet<string> FillOnly = new()
     {
-        AutoErrors.ErpSave, AutoErrors.ErpBlocked, AutoErrors.ErpLogin, AutoErrors.ErpPage, AutoErrors.ErpStopped,
+        AutoErrors.ErpSave, AutoErrors.ErpBlocked, AutoErrors.ErpDialog, AutoErrors.ErpReadOnly, AutoErrors.ErpCells,
+        AutoErrors.ErpButton, AutoErrors.ErpDate, AutoErrors.ErpDraft, AutoErrors.ErpLogin, AutoErrors.ErpPage, AutoErrors.ErpStopped,
     };
 
     /// <summary>tries = 이번 실패까지 그날 시도 수. [지금 채우기] · [기간 채우기]는 다시 하지 않는다</summary>

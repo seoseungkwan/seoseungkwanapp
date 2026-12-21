@@ -56,6 +56,10 @@ export type ErpPageOptions = {
   readOnly?: boolean
   /** 도수치료·충격파(체충) 줄이 '치료사별 입력'(입력칸 없이 값만) */
   therapistRows?: boolean
+  /** 이 칸 코드들의 줄이 '진료과별 입력'(입력칸 없이 값만) */
+  deptKeys?: string[]
+  /** 그날 의사랑 파일을 올림: 환자현황 재진 줄이 '재진(원본 합계)', 연령별 표 머리 재진이 '재진(90일초진 포함)'(ERP 화면 파일 2026-12-09) */
+  uisFile?: boolean
   /** 병원이 붙인 기타1~4 줄 이름(기본 기타1~기타4) */
   etcNames?: [string, string, string, string]
   /** 운영 지표 표의 치료사 이름 */
@@ -434,12 +438,20 @@ export function mountErpPage(doc: Document, options: ErpPageOptions = {}): ErpPa
         h('td', {}, h('div', {}, h('span', {}, '3'), h('span', {}, row.unit))),
       )
     }
+    if (opts.deptKeys?.includes(row.code)) {
+      return h(
+        'tr',
+        {},
+        h('td', {}, t(row.label), h('span', {}, '진료과별 입력')),
+        h('td', {}, h('div', {}, h('span', {}, '3'), h('span', {}, row.unit))),
+      )
+    }
     const input = row.unit === '원' ? moneyInput(row.code) : numberInput(row.code)
     const withBadge = opts.badges && BADGE_ROWS.has(row.code)
     return h(
       'tr',
       {},
-      h('td', {}, t(row.label), withBadge ? badge() : null),
+      h('td', {}, t(opts.uisFile && row.code === 'RETURN_PATIENT' ? '재진(원본 합계)' : row.label), withBadge ? badge() : null),
       h(
         'td',
         {},
@@ -644,7 +656,7 @@ export function mountErpPage(doc: Document, options: ErpPageOptions = {}): ErpPa
               ['연령별 신환/90일초진/재진', opts.badges ? badge() : null],
               opts.badges ? h('div', {}, h('span', { class: 'af-note af-note--diff' }, '기간별통계 파일 값과 다른 칸: 20대 신환 3')) : null,
               table(
-                ['연령대', ...AGE_COLS.map(([, n]) => n)],
+                ['연령대', ...AGE_COLS.map(([c, n]) => (opts.uisFile && c === 'revisitCnt' ? '재진(90일초진 포함)' : n))],
                 ...AGE_BANDS.map((band) =>
                   h(
                     'tr',

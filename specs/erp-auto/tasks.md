@@ -215,6 +215,15 @@
 - TDD: required
 - 메모: 이 PC에서 일하는 폴더가 app인 프로그램을 켜 두고 `Remove-Item -Recurse`를 하면 같은 글로 실패하고 안의 파일은 이미 다 지워진 것을 확인. 그 폴더를 비우고 새 파일을 쓰는 것은 된다
 
+## TASK-26: 의사랑 파일을 올린 날 ERP가 줄 이름을 바꿔 멈추던 것 (판 1.0.6, 2026-12-21)
+- Phase: 2
+- AC: AC-17001.2, AC-17013.10, AC-17013.11, AC-17013.12, AC-17013.13, AC-17013.14
+- REQ: REQ-17001, REQ-17013
+- Files: erp-fill/**, helper/src/Precheck.Core/Erp/erp-fill.js, helper/src/Precheck.Core/Erp/ErpReport.cs, helper/tests/Precheck.Core.Tests/Erp/ErpReport.test.cs, helper/src/ErpAuto.Core/**, helper/src/ErpAuto.Tray/**, helper/ErpAuto.props, helper/install-erp-auto/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts
+- Tests: erp-fill/src/auto.test.ts, erp-fill/src/fill.test.ts, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts
+- TDD: required
+- 메모: 의원 PC에서 `ERP 화면이 막혀 채우지 못했어요` 네 번. ERP 창 사진에 '의사랑 수입통계 원본' 칸 → ERP 공개 화면 파일(12-09)에서 `RETURN_PATIENT`의 자동 값이 의사랑 파일이면 줄 이름이 `재진(원본 합계)`인 것을 확인. 독립 검토에서 나온 셋(저장 실패한 날이 건너뜀으로 끝남 · 기타 줄 하나로 하루가 막힘 · 직원 크롬 창까지 내림)도 같이 고침
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1
