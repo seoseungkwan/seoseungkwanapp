@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { blankSources, collectAll, type BoardSources } from '@/components/stats/board/collect'
-import { boardTotalsOf, RX_PERIOD, RX_PERIOD_LAST, RX_PERIOD_THIS, RX_TOTALS, rxDays, rxMonths, rxSetOf, rxSources } from '@/components/stats/board/fixtures/rx'
+import { boardTotalsOf, RX_BOARD_GROUPS, RX_KEYS, RX_PERIOD, RX_PERIOD_LAST, RX_PERIOD_THIS, RX_TOTALS, rxDays, rxMonths, rxSetOf, rxSources } from '@/components/stats/board/fixtures/rx'
+import { cellNumber } from '@/components/stats/board/format'
 import { cardModel } from '@/components/stats/board/models'
 import type { C43Data } from '@/components/stats/board/models/rx'
 import { itemById, itemsOf } from '@/components/stats/board/registry'
 import type { RxTotals } from '@/lib/analytics/board/rx'
+import type { DayPayload } from '@/types/payload'
 import type { BoardCtx, ItemId } from '@/types/statsBoard'
+import { FMT } from '../fmt'
 import { noteWords } from '../period'
 import { whyOf } from '../reasons'
 import type { CellOut, RxPickRow } from '../types'
@@ -87,6 +90,31 @@ describe('AC-12509.5 진료·처방 칸 값', () => {
     expect(why('c42', rxSources({ days: null }))).toBe('저장 안 됨')
   })
 
+  it('AC-17701.5: 42 표에 작년 같은 달보다 칸이 붙어도(두 비교 조건) 가장 늘어난 묶음은 {비교}보다 칸으로 고른다', () => {
+    // 11월 보기 · 작년 11월 날 줄이 있음. 작년 11월은 물리치료를, 10월은 주사를 하루 1건으로 낮춘다 → 작년 칸은 물리치료가, 10월보다 칸은 주사가 가장 많이 는다
+    const lower = (i: number) => (row: DayPayload): DayPayload => ({
+      ...row,
+      rx: row.rx.filter((line) => !RX_BOARD_GROUPS[i]!.codes.includes(line.code)),
+      groups: row.groups.map((g) => (g.id === RX_KEYS[i] ? { ...g, patients: 1, newPatients: 0, returning: 1 } : g)),
+    })
+    const year = RX_PERIOD_LAST.yoy!
+    const days = [...rxDays(year.from, year.to).map(lower(0)), ...rxDays().map((row) => (row.day.startsWith('2026-10') ? lower(2)(row) : row))]
+    const src = rxSources({ period: RX_PERIOD_LAST, days })
+    const table = okOf('c42', src).table
+    expect(table.head.slice(-2)).toEqual(['10월보다', '작년 같은 달보다'])
+    const pctOf = (name: string, head: string) => cellNumber(String(table.rows.find((row) => row[0] === name)?.[table.head.indexOf(head)] ?? '').replace(/^▲ /, ''))
+    expect(pctOf('물리치료', '작년 같은 달보다')).toBeGreaterThan(pctOf('주사', '작년 같은 달보다') ?? 0)
+    expect(textOf('c42', src)).toEqual({ kind: 'text', big: '주사', small: FMT.pctSigned(pctOf('주사', '10월보다')!) })
+    expect(pctOf('주사', '10월보다')).toBeGreaterThan(0)
+  })
+
+  it('AC-17701.5: 작년과 견주는 보기(비교 칸 하나가 작년 같은 달보다)도 그 칸으로 고른다', () => {
+    const src = rxSources({ period: { ...RX_PERIOD, prevName: '작년 같은 때' } })
+    const table = okOf('c42', src).table
+    expect(table.head.filter((name) => name.endsWith('보다'))).toEqual(['작년 같은 때보다'])
+    expect(why('c42', src)).toBe('셀 것 없음')
+  })
+
   it('AC-12509.5: c45는 건수가 가장 많은 묶음과 건수다', () => {
     const { groups } = collectAll(rxSources()).slices.rx.saved!
     const most = Math.max(...Object.values(groups).map((line) => line?.count ?? 0))
@@ -142,26 +170,27 @@ describe('AC-12509.5 진료·처방 칸 값', () => {
 describe('AC-12509.5 c43 펼친 표는 그 의원이 골라 둔 처방만이다', () => {
   const viewOf = (picks: readonly RxPickRow[]) => specOf('c43').view!(inputOf('c43', rxSources(), picks))
 
-  it('AC-12509.5: 고른 차례대로, 코드 대소문자를 가리지 않고, 그 기간에 없는 처방은 0건이다', () => {
+  it('AC-12509.5 · AC-17702.1: 고른 차례대로, 코드 대소문자를 가리지 않고, 그 기간에 없는 처방은 0건이고 그 뒤 칸(신환율 · 재진율 · 비교)은 비어 있다', () => {
     const view = viewOf(PICKS)
     if (view.kind !== 'ok' || view.viz?.kind !== 'custom') throw new Error('표가 아니다')
     const all = (okOf('c43').viz as unknown as { data: C43Data }).data
     const cellsOf = (code: string) => all.rows.find((row) => row.code === code)!.cells
-    expect(view.table.rows).toEqual([cellsOf('DS060'), ['QQ999', '안 쓴 처방', '0건', '0명', '0건', null], cellsOf('PT01')])
+    expect(view.table.rows).toEqual([cellsOf('DS060'), ['QQ999', '안 쓴 처방', '0건', '0명', '0건', null, null, null], cellsOf('PT01')])
     expect(view.table.head).toEqual(all.head)
     // 받는 HTML 길(fallback 표)로 그려도, 부품 자료를 읽어도 고른 것만 있다
     expect(view.viz.fallback).toEqual(view.table)
     expect((view.viz.data as C43Data).rows.map((row) => row.code)).toEqual(['DS060', 'QQ999', 'PT01'])
   })
 
-  it('AC-17604.3: 작년 같은 달보다 칸이 있는 일곱 칸 표면 그 기간에 없는 처방의 0건 줄도 일곱 칸이다', () => {
+  it('AC-17604.3 · AC-17702.1: 작년 같은 달보다 칸이 있는 아홉 칸 표면 그 기간에 없는 처방의 0건 줄도 아홉 칸이다', () => {
     const year = RX_PERIOD_LAST.yoy!
     const src = rxSources({ period: RX_PERIOD_LAST, days: [...rxDays(year.from, year.to), ...rxDays()] })
     const view = specOf('c43').view!(inputOf('c43', src, PICKS))
     if (view.kind !== 'ok' || view.viz?.kind !== 'custom') throw new Error('표가 아니다')
     expect(view.table.head.at(-1)).toBe('작년 같은 달보다')
-    expect(view.table.rows.every((row) => row.length === 7)).toBe(true)
-    expect(view.table.rows[1]).toEqual(['QQ999', '안 쓴 처방', '0건', '0명', '0건', null, null])
+    expect(view.table.rows.every((row) => row.length === 9)).toBe(true)
+    expect(view.table.rows[1]).toEqual(['QQ999', '안 쓴 처방', '0건', '0명', '0건', null, null, null, null])
+    expect((view.viz.data as C43Data).rows[1]).toMatchObject({ code: 'QQ999', count: 0, newCount: 0, returningCount: 0, base: null, yoy: null })
   })
 
   it('AC-12509.5: 고른 처방이 없으면 셀 것 없음, 날 줄이 없으면 저장 안 됨이다', () => {

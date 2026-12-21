@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardItem, BoardPeriod, CardModel, Viz } from '@/types/statsBoard'
+import { statsRange } from '@/components/stats/view'
 import { BoardCard, type BoardCardProps } from './BoardCard'
 import type { BoardRxGroup } from './collect'
+import { DaysContext, type DaysView } from './days/context'
 import { opsData } from './fixtures/ops'
 import { MODELS } from './models/ops'
 import { itemById } from './registry'
@@ -722,5 +724,36 @@ describe('AC-10053.10: 카드 틀 → 탭 그림 `묶음 고르기`', () => {
     fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '그래프로 보기' }))
     expect(screen.getByRole('button', { name: PICK_BUTTON })).toBeTruthy()
+  })
+})
+
+describe('AC-17702.7 날 줄 문맥이 있으면 처방 골라 보기 […] 메뉴에 표 복사가 없다', () => {
+  const DAYS: DaysView = { input: { days: [], covered: [], range: statsRange('2026-12-05', '30d') }, hospitalName: '샘플정형외과의원', revision: 0, grain: 'day' }
+  // 부품 자료가 아닌 그림(data null)이라 부품은 fallback 표만 그린다 — 저장을 읽지 않는다
+  const C43 = ok({ num: null, delta: null, compare: null, viz: { kind: 'custom', key: 'c43', data: null, fallback: TABLE } })
+  const menuNames = () => {
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    return within(screen.getByRole('menu')).getAllByRole('menuitem').map((el) => el.textContent)
+  }
+  const inDays = (props: Partial<BoardCardProps> & { id: string }) =>
+    render(
+      <DaysContext.Provider value={DAYS}>
+        <BoardCard item={item(props.id)} model={props.model ?? ok()} mode={props.mode ?? 'stats'} ctx={ALL} period={PERIOD} groups={GROUPS} codeNames={CODE_NAMES} onCtx={() => {}} onReport={() => {}} onToast={() => {}} />
+      </DaysContext.Provider>,
+    )
+
+  it('AC-17702.7: 문맥이 있고 그림이 처방 골라 보기 부품(c43)이면 표 복사가 빠진다(부품 [표 복사] 하나뿐)', () => {
+    inDays({ id: 'c43', model: C43 })
+    expect(menuNames()).toEqual(['표로 보기', '보고에 넣기'])
+  })
+
+  it('AC-17702.7: 문맥이 없으면(의원 비교 등) 표 복사가 그대로다', () => {
+    card({ id: 'c43', model: C43 })
+    expect(menuNames()).toEqual(['표로 보기', '표 복사', '보고에 넣기'])
+  })
+
+  it('AC-17702.7: 문맥이 있어도 다른 카드의 표 복사는 그대로다', () => {
+    inDays({ id: 'c3' })
+    expect(menuNames()).toEqual(['표로 보기', '표 복사', '보고에 넣기'])
   })
 })

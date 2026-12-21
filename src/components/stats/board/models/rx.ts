@@ -271,15 +271,61 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 43 처방 골라 보기 ─────────────────────────────────────
 
-export type C43Row = { code: string; name: string; count: number; cells: (string | null)[] }
+/**
+ * 줄 하나: 칸 글(cells, 머리와 같은 수)과 합계 줄(c43Total)을 셀 숫자 — 건수 · 신환 · 재진, 비교 밑수(base = {비교}보다 칸의 앞 건수,
+ * yoy = 작년 같은 달보다 칸의 작년 건수). 밑수 null = 견줄 수 없음
+ */
+export type C43Row = { code: string; name: string; count: number; newCount: number; returningCount: number; base: number | null; yoy: number | null; cells: (string | null)[] }
 export type C43Data = { head: string[]; rows: C43Row[] }
 const C43_FALLBACK = 10
+/** 비교 칸이 시작하는 자리: 코드 · 이름 · 건수 · 신환 · 재진 · 신환율 · 재진율 다음(stats-restore AC-17702.1) */
+const C43_COMPARE_AT = 7
+
+/** 그 기간 줄이 없는 고른 처방(0건 줄): 0건 · 0명 · 0건 뒤 칸은 모두 비어 있고 칸 수는 머리와 같다(AC-17702.1 · rx-pick-yoy AC-17601.4) */
+export function c43Blank(head: readonly string[], pick: { code: string; name: string }): C43Row {
+  return {
+    code: pick.code,
+    name: pick.name,
+    count: 0,
+    newCount: 0,
+    returningCount: 0,
+    base: null,
+    yoy: null,
+    cells: [pick.code, pick.name, `${nf(0)}건`, `${nf(0)}명`, `${nf(0)}건`, ...head.slice(5).map(() => null)],
+  }
+}
+
+/**
+ * 고른 처방 합계 줄(AC-17702.2, rxPickView rxPickTotal과 같은 규칙): 둘 이상일 때만. 코드 칸 `합계` · 이름 칸 `{n}가지`, 건수 · 신환 · 재진은 합,
+ * 비율은 합으로 다시 세고, 비교 칸은 견준 짝(밑수가 있는 줄)의 건수 합과 밑수 합끼리 증감이다. 칸 수는 머리와 같다
+ */
+export function c43Total(head: readonly string[], rows: readonly C43Row[]): (string | null)[] | null {
+  if (rows.length < 2) return null
+  const sum = (list: readonly C43Row[], of: (row: C43Row) => number) => list.reduce((total, row) => total + of(row), 0)
+  const compared = (baseOf: (row: C43Row) => number | null) => {
+    const pairs = rows.filter((row) => baseOf(row) !== null)
+    return pairs.length === 0 ? null : deltaText(sum(pairs, (row) => row.count), sum(pairs, (row) => baseOf(row) ?? 0))
+  }
+  const count = sum(rows, (row) => row.count)
+  const fresh = sum(rows, (row) => row.newCount)
+  const back = sum(rows, (row) => row.returningCount)
+  return [
+    '합계',
+    `${nf(rows.length)}가지`,
+    `${nf(count)}건`,
+    `${nf(fresh)}명`,
+    `${nf(back)}건`,
+    rateText(fresh, count),
+    rateText(back, count),
+    ...head.slice(C43_COMPARE_AT).map((_, i) => compared(i === 0 ? (row) => row.base : (row) => row.yoy)),
+  ]
+}
 
 function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   const cmp = cmpName(data.period, ctx)
   const yearAgo = yearAgoOn(data, ctx)
-  const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
+  const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
   if (ctx.doc !== null) {
@@ -295,16 +341,23 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
     if (slice.saved === null) return NO_SAVED
     lines = slice.saved.codes.map((code) => ({ code: code.key.slice(5), name: code.name, line: code }))
   }
+  // 신환율 · 재진율은 건수가 밑수다(stats-restore AC-17702.1). 건수 0이면 빈 칸(–)
   const rows: C43Row[] = lines.map(({ code, name, line }) => ({
     code,
     name,
     count: line.count,
+    newCount: line.newCount,
+    returningCount: line.returningCount,
+    base: baseOf(line, ctx),
+    yoy: yearAgo ? line.yoy : null,
     cells: [
       code,
       name,
       `${nf(line.count)}건`,
       `${nf(line.newCount)}명`,
       `${nf(line.returningCount)}건`,
+      rateText(line.newCount, line.count),
+      rateText(line.returningCount, line.count),
       deltaText(line.count, baseOf(line, ctx)),
       ...(yearAgo ? [deltaText(line.count, line.yoy)] : []),
     ],

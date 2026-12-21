@@ -16,7 +16,7 @@ import type { BoardCtx, CardModel, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData } from '../collect'
 import { blankSources } from '../collect'
 import { itemsOf } from '../registry'
-import { MODELS, rxSummaryCell } from './rx'
+import { c43Blank, c43Total, MODELS, rxSummaryCell, type C43Row } from './rx'
 
 // 진료·처방 탭 카드 모델(stats-board REQ-10014 · AC-10005.2 · AC-10004.7). 시험 자료는 fixtures/rx.ts(지어낸 값)
 
@@ -181,7 +181,7 @@ describe('AC-10014.1 이미 있는 카드(42 · 45 · 43 · 44)는 지금 셈과
     expect(shown.rows.map((row) => row.code)).toEqual(saved.map((line) => line.key.slice(5)))
     expect(shown.rows[0]).toMatchObject({ code: 'PT01', name: '물리치료 기본', count: saved[0]!.count })
     expect(shown.rows[0]?.cells.slice(0, 5)).toEqual(['PT01', '물리치료 기본', `${saved[0]!.count.toLocaleString('en-US')}건`, `${saved[0]!.newCount}명`, `${saved[0]!.returningCount.toLocaleString('en-US')}건`])
-    expect(viz.fallback.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '지난 30일보다'])
+    expect(viz.fallback.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '지난 30일보다'])
     expect(viz.fallback.rows.length).toBeLessThanOrEqual(10)
     expect(viz.fallback.rowKeys?.[0]).toBe('code:PT01')
     expect(viz.fallback.rows[0]?.slice(0, 2)).toEqual(['PT01', '물리치료 기본'])
@@ -474,63 +474,134 @@ describe('AC-10035.2 쉬운 그림(design.md §20 — 44 · 49)', () => {
   })
 })
 
-describe('AC-17601 43 처방 골라 보기 — 한 달이면 작년 같은 달과도 견준다', () => {
+describe('AC-17601 · AC-17702.1 43 처방 골라 보기 — 한 달이면 작년 같은 달과도 견준다', () => {
   const YEAR = RX_PERIOD_LAST.yoy!
-  const HEAD7 = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '10월보다', '작년 같은 달보다']
+  const HEAD9 = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '10월보다', '작년 같은 달보다']
   // 작년 11월 날 숫자가 저장돼 있는 11월(여러 날 · 지난달)
   const withYear = (period = RX_PERIOD_LAST) => rxData(rxSources({ period, days: [...rxDays(YEAR.from, YEAR.to), ...rxDays()] }))
   const c43 = (data: BoardData, ctx: BoardCtx = ALL) => vizOf(model('c43', data, ctx), 'custom') as Extract<Viz, { kind: 'custom' }> & { data: { head: string[]; rows: { code: string; count: number; cells: (string | null)[] }[] } }
 
-  it('AC-17601.1: 머리 칸 일곱, 마지막 칸 = 그 처방 건수를 작년 같은 날들 건수와 견준 증감(작년 비교 표와 같은 글)', () => {
+  it('AC-17601.1 · AC-17702.1: 머리 칸 아홉, 마지막 칸 = 그 처방 건수를 작년 같은 날들 건수와 견준 증감(작년 비교 표와 같은 글)', () => {
     const data = withYear()
     const viz = c43(data)
-    expect(viz.data.head).toEqual(HEAD7)
-    expect(viz.fallback.head).toEqual(HEAD7)
-    expect(viz.data.rows.every((row) => row.cells.length === 7)).toBe(true)
+    expect(viz.data.head).toEqual(HEAD9)
+    expect(viz.fallback.head).toEqual(HEAD9)
+    expect(viz.data.rows.every((row) => row.cells.length === 9)).toBe(true)
     // 보고에서 작년과 견준 표(cmp 'yoy')의 비교 칸과 같은 글이다
     const yoy = c43(data, YOY)
     expect(yoy.data.head.at(-1)).toBe('작년 같은 달보다')
-    expect(viz.data.rows.map((row) => row.cells[6])).toEqual(yoy.data.rows.map((row) => row.cells[5]))
-    expect(viz.data.rows.some((row) => typeof row.cells[6] === 'string' && /^(▲ \+|▼ −)\d+\.\d%$|^– 0$/.test(row.cells[6]))).toBe(true)
+    expect(viz.data.rows.map((row) => row.cells[8])).toEqual(yoy.data.rows.map((row) => row.cells[7]))
+    expect(viz.data.rows.some((row) => typeof row.cells[8] === 'string' && /^(▲ \+|▼ −)\d+\.\d%$|^– 0$/.test(row.cells[8]))).toBe(true)
     // 바로 앞 칸은 그대로다
-    expect(viz.data.rows.map((row) => row.cells.slice(0, 6))).toEqual(c43(rxData(rxSources({ period: RX_PERIOD_LAST }))).data.rows.map((row) => row.cells.slice(0, 6)))
-    expect(viz.fallback.rows.every((row) => row.length === 7)).toBe(true)
+    expect(viz.data.rows.map((row) => row.cells.slice(0, 8))).toEqual(c43(rxData(rxSources({ period: RX_PERIOD_LAST }))).data.rows.map((row) => row.cells.slice(0, 8)))
+    expect(viz.fallback.rows.every((row) => row.length === 9)).toBe(true)
   })
 
-  it('AC-17601.1: 한 달 보기(span month)도 일곱 칸이다', () => {
-    expect(c43(withYear({ ...RX_PERIOD_LAST, key: 'm2026-11', span: 'month' })).data.head).toEqual(HEAD7)
+  it('AC-17601.1 · AC-17702.1: 한 달 보기(span month)도 아홉 칸이다', () => {
+    expect(c43(withYear({ ...RX_PERIOD_LAST, key: 'm2026-11', span: 'month' })).data.head).toEqual(HEAD9)
   })
 
   it('AC-17601.2: 작년 같은 날들 저장된 숫자가 하나도 없으면 칸을 붙이지 않는다(모두 – 인 칸을 만들지 않는다)', () => {
     const viz = c43(rxData(rxSources({ period: RX_PERIOD_LAST })))
-    expect(viz.data.head).toEqual(HEAD7.slice(0, 6))
-    expect(viz.data.rows.every((row) => row.cells.length === 6)).toBe(true)
-    expect(viz.fallback.rows.every((row) => row.length === 6)).toBe(true)
+    expect(viz.data.head).toEqual(HEAD9.slice(0, 8))
+    expect(viz.data.rows.every((row) => row.cells.length === 8)).toBe(true)
+    expect(viz.fallback.rows.every((row) => row.length === 8)).toBe(true)
   })
 
   it('AC-17601.2: 원장님을 고르면(원장님별 작년 숫자 없음) 칸을 붙이지 않는다', () => {
     const viz = c43(withYear(), DOC)
-    expect(viz.data.head).toEqual(HEAD7.slice(0, 6))
+    expect(viz.data.head).toEqual(HEAD9.slice(0, 8))
     expect(viz.data.rows.length).toBeGreaterThan(0)
-    expect(viz.data.rows.every((row) => row.cells.length === 6)).toBe(true)
+    expect(viz.data.rows.every((row) => row.cells.length === 8)).toBe(true)
   })
 
   it('AC-17601.2: 작년 숫자는 있는데 그 처방 작년 건수가 0이면 그 줄 칸은 – 다', () => {
     // 작년 11월 날 줄에서 PT01을 빼면 PT01의 작년 건수는 0이다
     const year = rxDays(YEAR.from, YEAR.to).map((row) => ({ ...row, rx: row.rx.filter((line) => line.code !== 'PT01') }))
     const viz = c43(rxData(rxSources({ period: RX_PERIOD_LAST, days: [...year, ...rxDays()] })))
-    expect(viz.data.head).toEqual(HEAD7)
-    expect(viz.data.rows.find((row) => row.code === 'PT01')?.cells[6]).toBeNull()
-    expect(viz.data.rows.some((row) => row.code !== 'PT01' && row.cells[6] !== null)).toBe(true)
+    expect(viz.data.head).toEqual(HEAD9)
+    expect(viz.data.rows.find((row) => row.code === 'PT01')?.cells[8]).toBeNull()
+    expect(viz.data.rows.some((row) => row.code !== 'PT01' && row.cells[8] !== null)).toBe(true)
   })
 
-  it('AC-17601.3: 달 하나가 아니거나 이미 작년과 견주면 칸은 여섯이다', () => {
-    expect(c43(rxData()).data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '지난 30일보다'])
-    expect(c43(withYear(), YOY).data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '작년 같은 달보다'])
+  it('AC-17601.3 · AC-17702.1: 달 하나가 아니거나 이미 작년과 견주면 칸은 여덟이다', () => {
+    expect(c43(rxData()).data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '지난 30일보다'])
+    expect(c43(withYear(), YOY).data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '작년 같은 달보다'])
     const vsYear = c43(withYear({ ...RX_PERIOD_LAST, prev: YEAR, prevName: '작년 같은 때', vs: 'year' }))
-    expect(vsYear.data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '작년 같은 때보다'])
-    expect(c43(withYear({ ...RX_PERIOD_LAST, span: 'week' })).data.head).toHaveLength(6)
-    expect(vsYear.data.rows.every((row) => row.cells.length === 6)).toBe(true)
+    expect(vsYear.data.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '작년 같은 때보다'])
+    expect(c43(withYear({ ...RX_PERIOD_LAST, span: 'week' })).data.head).toHaveLength(8)
+    expect(vsYear.data.rows.every((row) => row.cells.length === 8)).toBe(true)
+  })
+})
+
+describe('AC-17702.1 · AC-17702.2 43 처방 골라 보기 — 신환율 · 재진율 · 합계 줄', () => {
+  const c43 = (data: BoardData = rxData(), ctx: BoardCtx = ALL) => vizOf(model('c43', data, ctx), 'custom') as Extract<Viz, { kind: 'custom' }> & { data: { head: string[]; rows: C43Row[] } }
+  /** 건수가 밑수, 소수 첫째 자리까지 버림 */
+  const rate = (part: number, whole: number) => `${(Math.trunc((part * 1000) / whole) / 10).toFixed(1)}%`
+
+  it('AC-17702.1: 재진 (건) 뒤에 신환율 · 재진율 두 칸, 그 뒤가 비교 칸이다(부품 자료 · 받는 HTML 표 · 카드 표 같음), 글 칸은 앞 둘', () => {
+    const m = ok(model('c43'))
+    const viz = c43()
+    const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '지난 30일보다']
+    expect(viz.data.head).toEqual(head)
+    expect(viz.fallback.head).toEqual(head)
+    expect(m.table.head).toEqual(head)
+    expect(viz.fallback.lefts).toEqual([0, 1])
+    expect(m.table.lefts).toEqual([0, 1])
+  })
+
+  it('AC-17702.1: 신환율 = 신환 ÷ 건수 · 재진율 = 재진 ÷ 건수(소수 첫째 버림), 줄마다 숫자(건수 · 신환 · 재진 · 비교 밑수)도 싣는다', () => {
+    const data = rxData()
+    const saved = data.slices.rx.saved!.codes
+    const rows = c43(data).data.rows
+    expect(rows).toHaveLength(saved.length)
+    rows.forEach((row, i) => {
+      const line = saved[i]!
+      expect(row).toMatchObject({ code: line.key.slice(5), count: line.count, newCount: line.newCount, returningCount: line.returningCount, base: line.prev, yoy: null })
+      expect(row.cells[5]).toBe(rate(line.newCount, line.count))
+      expect(row.cells[6]).toBe(rate(line.returningCount, line.count))
+    })
+    // 지어낸 처방 하나: 4건 중 신환 1 · 재진 3 → 25.0% · 75.0%
+    const days = rxDays().map((day, i) => (i === 40 ? { ...day, rx: [...day.rx, { code: 'QZ100', name: '지어낸 처방', patients: 4, newPatients: 1, returning: 3, type: '' }] } : day))
+    const made = c43(rxData(rxSources({ days }))).data.rows.find((row) => row.code === 'QZ100')!
+    expect(made.cells.slice(2, 7)).toEqual(['4건', '1명', '3건', '25.0%', '75.0%'])
+  })
+
+  it('AC-17702.1: 그 기간 줄이 없는 고른 처방(0건 줄)은 0건 · 0명 · 0건 뒤 칸이 모두 비어(–) 있고 칸 수는 머리와 같다', () => {
+    const eight = c43().data.head
+    expect(c43Blank(eight, { code: 'QQ777', name: '지어낸 처방' })).toEqual({
+      code: 'QQ777',
+      name: '지어낸 처방',
+      count: 0,
+      newCount: 0,
+      returningCount: 0,
+      base: null,
+      yoy: null,
+      cells: ['QQ777', '지어낸 처방', '0건', '0명', '0건', null, null, null],
+    })
+    expect(c43Blank([...eight, '작년 같은 달보다'], { code: 'QQ777', name: '지어낸 처방' }).cells).toHaveLength(9)
+  })
+
+  const row = (over: Partial<C43Row>): C43Row => ({ code: 'A', name: 'A', count: 0, newCount: 0, returningCount: 0, base: null, yoy: null, cells: [], ...over })
+
+  it('AC-17702.2: 합계 줄 = 합계 · {n}가지 · 건수 · 신환 · 재진 합, 비율은 합으로 다시 센 값, 비교는 견준 짝의 합끼리 증감', () => {
+    const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', '10월보다', '작년 같은 달보다']
+    const rows = [
+      row({ code: 'A', count: 3, newCount: 1, returningCount: 2, base: 2, yoy: 4 }),
+      row({ code: 'B', count: 1, newCount: 0, returningCount: 1, base: null, yoy: 1 }),
+      row({ code: 'C', count: 1200, newCount: 200, returningCount: 1000, base: 1000, yoy: null }),
+      row({ code: 'D' }),
+    ]
+    // 비교 짝: 10월은 A · C(3 + 1,200 ÷ 2 + 1,000 → ▲ +20.0%), 작년은 A · B(4 ÷ 5 → ▼ −20.0%)
+    expect(c43Total(head, rows)).toEqual(['합계', '4가지', '1,204건', '201명', '1,003건', '16.6%', '83.3%', '▲ +20.0%', '▼ −20.0%'])
+    expect(c43Total(head.slice(0, 8), rows)).toHaveLength(8)
+  })
+
+  it('AC-17702.2: 견줄 짝이 없으면 비교 칸 · 건수가 0이면 비율 칸이 비어 있고, 하나만 고르면 합계 줄이 없다', () => {
+    const head = c43().data.head
+    expect(c43Total(head, [row({ code: 'A' }), row({ code: 'B' })])).toEqual(['합계', '2가지', '0건', '0명', '0건', null, null, null])
+    expect(c43Total(head, [row({ code: 'A', count: 5, base: 4 })])).toBeNull()
+    expect(c43Total(head, [])).toBeNull()
   })
 })
 

@@ -30,10 +30,12 @@ import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import type { BoardCtx, BoardViewId, GroupPicks } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from './board/collect'
+import { DaysContext, type DaysView } from './board/days/context'
 import type { SummarySlice } from './board/collect/summary'
 import { actualSkip, doctorNames, useDocSkip, withPaperNames } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
+import { graphGrain } from './board/grain'
 import { useGroupPick } from './board/groupPick'
 import { cardModel } from './board/models'
 import { PeriodHead } from './board/PeriodHead'
@@ -700,6 +702,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
     [boardData, report.state.items, report.toggle, readOnly, say],
   )
+  // 날 줄 문맥(stats-restore design.md §0): 통계 판 카드 부품 · 덧칸이 보는 기간 날 줄로 바로 센다(43 그래프 · 같은 처방 재방문 · [표 복사] …).
+  // 그래프 칸은 보는 기간의 graphGrain. 보고 칸(보고 미리 보기 · 보고 문장 · 주차별 종이)은 null로 감싼다(AC-17702.8)
+  const shownPeriod = boardData.period
+  const daysView = useMemo<DaysView | null>(
+    () => (data.input === null ? null : { input: data.input, hospitalName, revision: data.revision, grain: graphGrain(shownPeriod) }),
+    [data.input, hospitalName, data.revision, shownPeriod],
+  )
   // 원장님 체크 칸(AC-10044.1 · AC-10044.8): 보는 기간 원장님 이름 · 뺀 목록. 체크 줄은 이름이 둘 이상일 때만 보이고 그때만 종이에 skip을 준다
   // 보고 탭이면 주차별 치료 현황 종이가 알린 원장님(onDoctors)을 기간 이름 뒤에 더한다(AC-10054.3, design.md §34). 다른 탭은 그 첫 그림부터 기간 이름만
   const [paperDocs, setPaperDocs] = useState<readonly string[]>(NO_PAPER_DOCS)
@@ -1065,7 +1074,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         docs={docs}
         groupPick={groupPick}
         report={
-          <>
+          <DaysContext.Provider value={null}>
             <ReportPane
               report={report}
               main={sources}
@@ -1123,12 +1132,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 salesRevision={revenueSyncs}
               />
             )}
-          </>
+          </DaysContext.Provider>
         }
       />
       <ShortNotice notice={notice} />
     </div>
   )
-  // 102 카드 부품이 고른 코드를 읽고 쓰는 문맥(new-stay) — 탭 · 보고 미리 보기 카드가 함께 쓴다
-  return <StayCodesContext.Provider value={stayCodes}>{screen}</StayCodesContext.Provider>
+  // 102 카드 부품이 고른 코드를 읽고 쓰는 문맥(new-stay) — 탭 · 보고 미리 보기 카드가 함께 쓴다. 날 줄 문맥은 통계 판 카드만(보고 칸은 위에서 null)
+  return (
+    <StayCodesContext.Provider value={stayCodes}>
+      <DaysContext.Provider value={daysView}>{screen}</DaysContext.Provider>
+    </StayCodesContext.Provider>
+  )
 }
