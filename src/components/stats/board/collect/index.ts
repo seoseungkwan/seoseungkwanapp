@@ -59,7 +59,8 @@ export type BoardSources = {
   sunap: StatsSunapShown | null
   rxGroups: readonly StatsRxGroup[] // 통계 처방별 추세 묶음(빼는 처방 · 조건 칸이 있으면 열쇠가 통계 탭과 같아진다)
   doctors: readonly { code: string; name: string }[]
-  clinic: { name: string; emr: 'bit' | 'uisarang' | 'other'; hours: ClinicHours | null }
+  /** closedDates = 병원 정보 휴진일(YYYY-MM-DD, stats-restore AC-17711.1 — 71이 공휴일과 함께 쉬는 날로 침). 칸이 없으면 [](공휴일만) */
+  clinic: { name: string; emr: 'bit' | 'uisarang' | 'other'; hours: ClinicHours | null; closedDates?: readonly string[] }
   staff: StaffMonth[] | null
   schedule: WorkSchedule | null
   inventory: InventoryCost[] | null
@@ -124,7 +125,7 @@ export function blankSources(period: BoardPeriod): BoardSources {
     sunap: null,
     rxGroups: [],
     doctors: [],
-    clinic: { name: '', emr: 'bit', hours: null },
+    clinic: { name: '', emr: 'bit', hours: null, closedDates: [] },
     staff: null,
     schedule: null,
     inventory: null,

@@ -638,3 +638,22 @@ describe('AC-10905 102 환자가 머문 시간 모델', () => {
     expect(view.none).toBe(false)
   })
 })
+
+describe('AC-17711.1 71 꼬리표 병원 휴진일 포함', () => {
+  it('AC-17711.1: 세는 범위 안 병원 휴진일을 쳐서 셌으면(holidayClosed) 꼬리표 병원 휴진일 포함이 붙고 표 · 한 줄 글은 그대로다', () => {
+    const plain = ok('c71')
+    const closed = ok('c71', data({ holidayClosed: true }))
+    expect(closed.tags).toEqual(['병원 휴진일 포함'])
+    expect({ ...closed, tags: [] }).toEqual(plain)
+  })
+
+  it('AC-17711.1: 휴진일이 없거나 모두 세는 범위 밖이면(holidayClosed 거짓 · 옛 조각에 칸 없음) 꼬리표가 없다(지금 그대로)', () => {
+    expect(ok('c71', data({ holidayClosed: false })).tags).toEqual([])
+    expect(ok('c71').tags).toEqual([])
+    expect(noteOf(run('c71', data({ holiday: null, holidayClosed: true })))).toBe('자료 없음')
+  })
+
+  it('AC-17711.1: 꼬리표는 원장님 · 처방 거르기와 상관없이 같다(전체 숫자 카드)', () => {
+    for (const ctx of [DOC, RX, DOC_CODE]) expect(ok('c71', data({ holidayClosed: true }), ctx).tags, JSON.stringify(ctx)).toEqual(['병원 휴진일 포함'])
+  })
+})
