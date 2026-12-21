@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rxData, rxDays, RX_TODAY } from '@/components/stats/board/fixtures/rx'
+import { rxData, rxDays, rxSources, RX_PERIOD_LAST, RX_TODAY } from '@/components/stats/board/fixtures/rx'
 import { pickRange } from '@/components/stats/periodPick'
 import { rxPickCopyText, rxPickTotal } from '@/components/stats/rxPickView'
 import { rxPickRows, type StatsInput } from '@/components/stats/view'
@@ -443,4 +443,58 @@ describe('AC-17702.8 날 줄 문맥이 없거나 통계 탭이 아니면 표 · 
       expect(screen.queryByRole('button', { name: '표 복사' })).toBeNull()
     })
   }
+})
+
+// ── stats-restore TASK-14: 표 · 합계 줄 · [표 복사]가 같은 날 줄로 센다(비교 기간에만 있던 처방 · 많은 차례 밖 처방) ──
+
+describe('AC-17702.2 · AC-17702.6 · AC-17702.7 고른 처방 표와 표 복사가 같은 숫자', () => {
+  /** 지어낸 처방 줄만 든 날 줄(건수 = 재진) */
+  const lineDay = (day: string, lines: readonly [string, number][]): DayPayload => ({
+    ...rxDays(day, day)[0]!,
+    rx: lines.map(([code, count]) => ({ code, name: `지어낸 ${code}`, patients: count, newPatients: 0, returning: count, type: '' })),
+  })
+  /** 11월 한 달 보기(비교 10월) 부품 자료와 같은 날 줄의 문맥 */
+  const shown = (days: DayPayload[]) => {
+    const model = MODELS.c43!(rxData(rxSources({ period: RX_PERIOD_LAST, days })), ALL)
+    if (model.kind !== 'ok' || model.viz?.kind !== 'custom') throw new Error('c43 특수 부품 아님')
+    const input: StatsInput = { days, covered: [{ from: '2026-10-01', to: '2026-12-04' }], range: MONTH }
+    return { data: model.viz.data, input, days: { input, hospitalName: HOSPITAL, revision: 0, grain: 'day' } satisfies DaysView }
+  }
+
+  it('AC-17702.2 · AC-17702.7: 비교 기간에만 있던 처방을 고르면 그 줄은 0건 줄이고, 합계 줄 증감은 비교 기간 건수까지 더해 표 복사 합계와 같은 방향이다', async () => {
+    // 11월엔 QA100 10건, 10월엔 QA100 5건 · QB200 15건
+    const picks = [
+      { code: 'QA100', name: '가' },
+      { code: 'QB200', name: '나' },
+    ]
+    vi.mocked(readRxPicks).mockResolvedValue(picks)
+    const writeText = fakeClipboard()
+    const { data, input, days } = shown([lineDay('2026-10-10', [['QA100', 5], ['QB200', 15]]), lineDay('2026-11-10', [['QA100', 10]])])
+    draw('c43', { data, days })
+    const rows = bodyRows(await screen.findByRole('table'))
+    // 날 줄 문맥이 있으면 줄 끝에 그래프 칸(▸)이 하나 더 있다
+    expect(cellsOf(rows[1]!).slice(0, 8)).toEqual(['QB200', '나', '0건', '0명', '0건', '–', '–', '–'])
+    expect(cellsOf(rows[2]!).slice(0, 8)).toEqual(['합계', '2가지', '10건', '0명', '10건', '0.0%', '100.0%', '▼ −50.0%'])
+    // 표 복사 합계(rxPickTotal)도 줄었다
+    const total = rxPickTotal(rxPickRows(input, picks))!
+    expect(total.comparable).toEqual({ current: 10, previous: 20 })
+    fireEvent.click(screen.getByRole('button', { name: '표 복사' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copied = writeText.mock.calls[0]![0].split('\n').find((line) => line.startsWith('\t합계\t'))!
+    expect(copied.split('\t').slice(2, 5)).toEqual(['10', '20', expect.stringMatching(/^▼/)])
+  })
+
+  it('AC-17702.6: 많은 차례 201번째 처방을 골라도 표 건수가 실제 건수이고 표 복사와 같다', async () => {
+    const codes = Array.from({ length: 201 }, (_, i): [string, number] => [`QZ${String(i).padStart(3, '0')}`, 201 - i])
+    vi.mocked(readRxPicks).mockResolvedValue([{ code: 'QZ200', name: '지어낸 QZ200' }])
+    const writeText = fakeClipboard()
+    const { data, days } = shown([lineDay('2026-11-10', codes)])
+    draw('c43', { data, days })
+    const rows = bodyRows(await screen.findByRole('table'))
+    expect(cellsOf(rows[0]!).slice(0, 5)).toEqual(['QZ200', '지어낸 QZ200', '1건', '0명', '1건'])
+    fireEvent.click(screen.getByRole('button', { name: '표 복사' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copied = writeText.mock.calls[0]![0].split('\n').find((line) => line.startsWith('QZ200\t'))!
+    expect(copied.split('\t')[2]).toBe('1')
+  })
 })

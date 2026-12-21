@@ -1,6 +1,6 @@
 import { addDays, eachDay, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { ItemId, Viz } from '@/types/statsBoard'
+import type { BoardGrain, ItemId, Viz } from '@/types/statsBoard'
 import { fmtValue, NONE } from './format'
 
 // 그림 짝짓기(spec stats-compare REQ-12609, design.md §8): 보는 쪽 그림에 비교할 쪽 값을 같은 자리로 얹는다. 순수 모듈이다.
@@ -10,8 +10,11 @@ import { fmtValue, NONE } from './format'
 type Of<K extends Viz['kind']> = Extract<Viz, { kind: K }>
 type Cells = readonly (number | null)[]
 export type Span = 'day' | 'week' | 'month'
-/** 두 쪽 이름 · 기간. total = 비교할 쪽 큰 숫자(c19 하루의 위 줄), 모르면 null */
-export type PairView = { span: Span | undefined; name: string; nowName: string; now: DateRange; was: DateRange | null; total: number | null }
+/**
+ * 두 쪽 이름 · 기간. total = 비교할 쪽 큰 숫자(c19 하루의 위 줄), 모르면 null.
+ * grain = 한 달 보기에서 고른 그래프 칸(stats-restore AC-17704.6 — 매출 추이 c2 막대가 이미 그 칸이다). 없으면(의원 비교 · 칸을 정하지 않은 보기) 지금 규칙
+ */
+export type PairView = { span: Span | undefined; name: string; nowName: string; now: DateRange; was: DateRange | null; total: number | null; grain?: BoardGrain }
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일']
 /** 긴 요일 이름(28 [처음 온 요일별], fresh-weekday AC-16602.6) — 줄 세우기만, 날짜 거르기(datedOnly)는 짧은 이름만 */
@@ -156,7 +159,26 @@ function bothDays(now: { labels: string[]; values: Cells }, was: { labels: strin
   return here === null || there === null ? null : { now: here, was: there }
 }
 
+/**
+ * 한 달을 고른 그래프 칸으로 이미 나눈 c2 막대(AC-17704.6): 다시 7일씩 묶지 않고 막대(이름 · 값 · 집계 중)는 그대로, 회색 막대는 같은 차례 칸이다.
+ * 일별은 첫날부터 센 같은 차례 날(쉰 날 막대가 없어도 날짜로 제자리), 주별 · 월별은 같은 차례 막대. 날짜가 아닌 일별 막대가 섞이면 지금 그림 그대로
+ */
+function pairGrainBars(now: Of<'bars'>, was: Of<'bars'> | null, view: PairView): Viz {
+  const prev = now.labels.map((_, i): number | null => (view.grain === 'day' ? null : (was?.values[i] ?? null)))
+  if (view.grain === 'day') {
+    const days = bothDays(now, was, view)
+    // 날 자리마다 그 날 막대의 차례
+    const bars = dayCells(view.now, now.labels, now.labels.map((_, i) => i))
+    if (days === null || bars === null) return now
+    bars.forEach((bar, day) => {
+      if (bar !== null) prev[bar] = days.was[day] ?? null
+    })
+  }
+  return { ...now, prev: { name: view.name, nowName: view.nowName, values: prev } }
+}
+
 function pairDailyBars(now: Of<'bars'>, was: Of<'bars'> | null, view: PairView): Viz {
+  if (view.span === 'month' && view.grain !== undefined) return pairGrainBars(now, was, view)
   const days = bothDays(now, was, view)
   if (days === null || view.span === undefined) return now
   const { labels, values, prev } = daySlots(view.span, view.now.from, days.now, days.was)

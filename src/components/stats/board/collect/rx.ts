@@ -22,7 +22,8 @@ export type RxSaved = {
   prevVisits: number | null
   yoyVisits: number | null
   groups: Record<string, RxSavedLine | null> // null = 기간 안 어느 날이 그 묶음 열쇠로 세지 않음(다시 불러오면 보여요)
-  codes: RxSavedCode[] // 건수 많은 차례
+  codes: RxSavedCode[] // 그 기간 처방 모두, 건수 많은 차례(stats-restore AC-17702.6 — 찾기로 고른 처방도 실제 건수. 받는 HTML은 export/html trimCodes가 줄인다)
+  gone: RxSavedCode[] // 그 기간엔 없고 비교 기간 · 작년 같은 날들에만 있던 처방(count 0). 43 합계 줄이 비교 밑수로 센다(AC-17702.2)
   charts: Record<string, GroupChart> // 묶음 열쇠 → 42 묶음 그래프. groups가 null인 묶음은 없다
 }
 export type PlainTotals = { visits: number; plain: number }
@@ -34,8 +35,6 @@ export type RxSlice = {
   amounts: Record<string, number> | null
   names: Record<string, string>
 }
-
-const MAX_CODES = 200
 
 // 같은 날은 뒤의 것(통계 탭 rowsIn과 같다), 날 차례
 function rowsIn(days: readonly DayPayload[], range: DateRange): DayPayload[] {
@@ -151,23 +150,25 @@ function savedOf(src: BoardSources): RxSaved | null {
   const nowCodes = codeTallies(now)
   const prevCodes = before.length === 0 ? null : codeTallies(before)
   const yoyCodes = yearAgo.length === 0 ? null : codeTallies(yearAgo)
-  const names = latestNames(now)
-  const codes = [...nowCodes]
-    .map(([code, tally]): RxSavedCode => ({
-      key: `code:${code}`,
-      name: names.get(code) ?? code,
-      ...tally,
-      prev: prevCodes === null ? null : (prevCodes.get(code)?.count ?? 0),
-      yoy: yoyCodes === null ? null : (yoyCodes.get(code)?.count ?? 0),
-    }))
-    .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .slice(0, MAX_CODES)
+  const names = latestNames([...yearAgo, ...before, ...now])
+  const lineOf = (code: string, tally: Tally): RxSavedCode => ({
+    key: `code:${code}`,
+    name: names.get(code) ?? code,
+    ...tally,
+    prev: prevCodes === null ? null : (prevCodes.get(code)?.count ?? 0),
+    yoy: yoyCodes === null ? null : (yoyCodes.get(code)?.count ?? 0),
+  })
+  const byCount = (a: RxSavedCode, b: RxSavedCode) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  const codes = [...nowCodes].map(([code, tally]) => lineOf(code, tally)).sort(byCount)
+  const goneKeys = new Set([...(prevCodes?.keys() ?? []), ...(yoyCodes?.keys() ?? [])].filter((code) => !nowCodes.has(code)))
+  const gone = [...goneKeys].sort().map((code) => lineOf(code, ZERO))
   return {
     visits: visitsOf(now),
     prevVisits: before.length === 0 ? null : visitsOf(before),
     yoyVisits: yearAgo.length === 0 ? null : visitsOf(yearAgo),
     groups,
     codes,
+    gone,
     charts: chartsOf(src.period, now, before, Object.keys(groups).filter((key) => groups[key] !== null)),
   }
 }

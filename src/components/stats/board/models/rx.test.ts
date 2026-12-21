@@ -12,11 +12,12 @@ import {
   rxSetOf,
   rxSources,
 } from '@/components/stats/board/fixtures/rx'
+import type { DayPayload } from '@/types/payload'
 import type { BoardCtx, CardModel, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData } from '../collect'
 import { blankSources } from '../collect'
 import { itemsOf } from '../registry'
-import { c43Blank, c43Total, MODELS, rxSummaryCell, type C43Row } from './rx'
+import { c43Blank, c43Pick, c43Total, MODELS, rxSummaryCell, type C43Data, type C43Row } from './rx'
 
 // 진료·처방 탭 카드 모델(stats-board REQ-10014 · AC-10005.2 · AC-10004.7). 시험 자료는 fixtures/rx.ts(지어낸 값)
 
@@ -663,5 +664,70 @@ describe('AC-17705.1 · AC-17705.4 42 표 그림의 묶음 그래프 자료(char
     const m = ok(model('c42', rxData(rxSources({ period: RX_PERIOD_LAST }))))
     expect(m.table).not.toHaveProperty('charts')
     expect(vizOf(m, 'table').table).toEqual(m.table)
+  })
+})
+
+// ── stats-restore TASK-14: 고른 처방 표의 숫자는 표 복사(rxPickRows · rxPickTotal)와 같은 날 줄로 센다 ──
+
+/** 지어낸 처방 줄만 든 날 줄(건수 = 재진, 묶음 줄 없음) */
+function lineDay(day: string, lines: readonly [code: string, count: number][]): DayPayload {
+  return {
+    schemaVersion: 2,
+    quality: 'valid',
+    day,
+    partial: false,
+    totals: { patients: 40, newPatients: 4, returning: 36, unknown: 0 },
+    rx: lines.map(([code, count]) => ({ code, name: `지어낸 ${code}`, patients: count, newPatients: 0, returning: count, type: '' })),
+    groups: [],
+    revisit: { cohort: 0, within7: null, within14: null },
+  }
+}
+const c43Of = (data: BoardData, ctx: BoardCtx = ALL) => vizOf(model('c43', data, ctx), 'custom').data as C43Data
+
+describe('AC-17702.2 · AC-17702.7 43 합계 줄 증감은 비교 기간에만 있던 처방도 센다', () => {
+  // 11월(보는 달)엔 QA100 10건, 10월(비교)엔 QA100 5건 · QB200 15건 — 고른 두 처방의 합은 10건 ÷ 20건
+  const DAYS = [lineDay('2026-10-10', [['QA100', 5], ['QB200', 15]]), lineDay('2026-11-10', [['QA100', 10]])]
+  const data = () => c43Of(rxData(rxSources({ period: RX_PERIOD_LAST, days: DAYS })))
+
+  it('AC-17702.1 · AC-17702.2: 이 기간 줄이 없고 비교 기간에만 있던 처방은 칸이 0건 줄 그대로이고, 합계 줄이 셀 비교 밑수(비교 기간 건수)를 싣는다', () => {
+    const shown = data()
+    expect(shown.rows.map((row) => row.code)).toEqual(['QA100'])
+    expect(c43Pick(shown, { code: 'qb200', name: '고른 이름' })).toEqual({
+      code: 'qb200',
+      name: '고른 이름',
+      count: 0,
+      newCount: 0,
+      returningCount: 0,
+      base: 15,
+      yoy: null,
+      cells: ['qb200', '고른 이름', '0건', '0명', '0건', null, null, null],
+    })
+    // 이 기간 줄은 그 줄 그대로, 두 기간 모두 없는 처방은 지금 0건 줄 그대로다
+    expect(c43Pick(shown, { code: 'qa100', name: '다른 이름' })).toBe(shown.rows[0])
+    expect(c43Pick(shown, { code: 'QQ777', name: '지어낸 처방' })).toEqual(c43Blank(shown.head, { code: 'QQ777', name: '지어낸 처방' }))
+  })
+
+  it('AC-17702.2: 합계 줄 비교 = 견준 짝 합끼리 — 10건 ÷ (5 + 15)건 → ▼ −50.0%(표 복사 합계와 같은 방향)', () => {
+    const shown = data()
+    const rows = [c43Pick(shown, { code: 'QA100', name: '가' }), c43Pick(shown, { code: 'QB200', name: '나' })]
+    expect(c43Total(shown.head, rows)).toEqual(['합계', '2가지', '10건', '0명', '10건', '0.0%', '100.0%', '▼ −50.0%'])
+  })
+})
+
+describe('AC-17702.6 43 많은 차례 목록 밖 처방도 실제 건수다', () => {
+  // 한 날에 처방 201가지(QZ000 201건 … QZ200 1건)
+  const CODES = Array.from({ length: 201 }, (_, i): [string, number] => [`QZ${String(i).padStart(3, '0')}`, 201 - i])
+  const src = () => rxSources({ period: RX_PERIOD_LAST, days: [lineDay('2026-11-10', CODES)] })
+
+  it('AC-17702.6: 부품 자료는 그 기간 처방을 다 싣고 201번째 처방(QZ200)을 골라도 1건이다', () => {
+    const shown = c43Of(rxData(src()))
+    expect(shown.rows).toHaveLength(201)
+    const last = c43Pick(shown, { code: 'QZ200', name: '고른 이름' })
+    expect(last).toMatchObject({ code: 'QZ200', count: 1, returningCount: 1 })
+    expect(last.cells.slice(2, 5)).toEqual(['1건', '0명', '1건'])
+  })
+
+  it('AC-17702.6: 받는 HTML · 카드 표(fallback)는 지금처럼 많은 차례 위 10줄이다', () => {
+    expect(ok(model('c43', rxData(src()))).table.rows.map((row) => row[0])).toEqual(CODES.slice(0, 10).map(([code]) => code))
   })
 })

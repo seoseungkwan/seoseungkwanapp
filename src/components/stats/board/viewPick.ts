@@ -5,8 +5,8 @@ import type { BoardGrain, BoardPeriod } from '@/types/statsBoard'
 import { waitText } from '../loadPlan'
 import { FIRST_DAY, type PickUnit, type StatsChoice, type StatsView } from '../periodPick'
 import type { ClinicHours } from './collect'
-import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, yearBefore, type PeriodPick } from './periods'
-import { yearAgoOf } from './yearAgo'
+import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, type PeriodPick } from './periods'
+import { monthYearAgo, yearAgoOf } from './yearAgo'
 
 // 얼마씩 볼지(여러 날 · 하루 · 한 주 · 한 달)와 비교할 쪽 고르기(spec stats-compare REQ-12601 ~ 12604, design.md §4).
 // 순수 모듈이다. 날짜 규칙 · 이름 · 안내 글은 시안(docs/mockups/stats-compare)의 move · relV · sides · notes 그대로다.
@@ -22,8 +22,8 @@ export type Side = 'a' | 'b'
 export type SpanPick = { a: string; rel: SpanRel | null; b: string | null }
 /** 단위마다 고른 값을 따로 기억한다(AC-12601.6). null = 아직 안 눌러 본 단위. grain = 한 달 보기에서 고른 그래프 칸(없으면 처음 값 일별) */
 export type ViewPick = { unit: ViewUnit; pick: PeriodPick; cmp: 'prev' | 'year'; grain?: BoardGrain } & Record<SpanUnit, SpanPick | null>
-/** open = 진료하는 날인지(쉰 날이면 거짓, openDays) */
-export type SpanClock = { today: string; open(day: string): boolean }
+/** open = 진료하는 날인지(쉰 날이면 거짓, openDays). done = 오늘 진료 끝(오늘이 덮임) — 한 해 보기의 끝난 날이 오늘이다(stats-restore AC-17704.1) */
+export type SpanClock = { today: string; open(day: string): boolean; done?: boolean }
 
 export const UNITS: readonly { unit: ViewUnit; name: string; word: string }[] = [
   { unit: 'many', name: '여러 날', word: '기간' },
@@ -86,15 +86,17 @@ export function openDays(rows: readonly SavedDay[], hours: ClinicHours | null): 
 // ── 값 하나(하루 · 주 · 달) ────────────────────────────────
 
 const yesterdayOf = (clock: Pick<SpanClock, 'today'>) => addDays(clock.today, -1)
+/** 고를 수 있는 끝 날: 한 해는 끝난 날(오늘 진료 끝이면 오늘, AC-17704.1), 하루 · 한 주 · 한 달은 어제 */
+const lastOf = (unit: SpanUnit, clock: SpanClock) => (unit === 'year' && clock.done === true ? clock.today : yesterdayOf(clock))
 const firstDayOf = (unit: SpanUnit, value: string) => (unit === 'month' ? `${value}-01` : unit === 'year' ? `${value}-01-01` : value)
 const wholeOf = (unit: SpanUnit, value: string): DateRange =>
   unit === 'month' ? monthRange(value) : unit === 'year' ? { from: `${value}-01-01`, to: `${value}-12-31` } : { from: value, to: unit === 'week' ? addDays(value, 6) : value }
 const shift = (unit: SpanUnit, value: string, n: number) =>
   unit === 'month' ? addMonths(value, n) : unit === 'year' ? addMonths(`${value}-01`, 12 * n).slice(0, 4) : addDays(value, unit === 'week' ? 7 * n : n)
-/** 고를 수 있는 범위 안인지(첫날이 2020년 1월 1일 ~ 어제). 쉰 날은 따로 본다 */
+/** 고를 수 있는 범위 안인지(첫날이 2020년 1월 1일 ~ 어제, 한 해는 끝난 날). 쉰 날은 따로 본다 */
 function inReach(unit: SpanUnit, value: string, clock: SpanClock): boolean {
   const first = firstDayOf(unit, value)
-  return compareYmd(first, FIRST_DAY) >= 0 && compareYmd(first, yesterdayOf(clock)) <= 0
+  return compareYmd(first, FIRST_DAY) >= 0 && compareYmd(first, lastOf(unit, clock)) <= 0
 }
 const pickable = (unit: SpanUnit, value: string, clock: SpanClock) => inReach(unit, value, clock) && (unit !== 'day' || clock.open(value))
 
@@ -131,7 +133,7 @@ function startPick(unit: SpanUnit, clock: SpanClock): SpanPick {
   const yesterday = yesterdayOf(clock)
   const a =
     unit === 'year'
-      ? yesterday.slice(0, 4)
+      ? lastOf('year', clock).slice(0, 4)
       : unit === 'month'
         ? monthOf(yesterday)
         : unit === 'week'
@@ -196,7 +198,7 @@ export type SpanSides = { a: SpanSide; b: SpanSide; cut: boolean }
 export function sidesOf(view: ViewPick, unit: SpanUnit, clock: SpanClock): SpanSides {
   const yesterday = yesterdayOf(clock)
   const values = { a: sideValue(view, unit, 'a', clock), b: sideValue(view, unit, 'b', clock) }
-  if (unit === 'year') return yearSides(values.a, values.b, yesterday)
+  if (unit === 'year') return yearSides(values.a, values.b, lastOf('year', clock))
   const whole = { a: wholeOf(unit, values.a), b: wholeOf(unit, values.b) }
   const cut = unit !== 'day' && (compareYmd(whole.a.to, yesterday) > 0 || compareYmd(whole.b.to, yesterday) > 0)
   const more = (span: DateRange) => diffDays(span.from, earlier(span.to, yesterday))
@@ -219,11 +221,11 @@ const shortDay = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice
 const monthDays = ({ from, to }: DateRange) => (from === to ? '1일' : `1–${Number(to.slice(8))}일`)
 const yearName = (year: string) => `${Number(year)}년`
 
-// 한 해: 보는 해 1/1 ~ 끝난 날(어제), 비교할 해는 같은 월 · 일까지(2-29 → 2-28, AC-17704.1). 이름 = 해(날짜는 기간 칸이 따로 적는다)
-function yearSides(a: string, b: string, yesterday: string): SpanSides {
+// 한 해: 보는 해 1/1 ~ 끝난 날(어제, 오늘 진료 끝이면 오늘), 비교할 해는 같은 월 · 일까지(2-29 → 2-28, AC-17704.1). 이름 = 해(날짜는 기간 칸이 따로 적는다)
+function yearSides(a: string, b: string, last: string): SpanSides {
   const whole = wholeOf('year', a)
-  const cut = compareYmd(whole.to, yesterday) > 0
-  const range = { from: whole.from, to: cut ? yesterday : whole.to }
+  const cut = compareYmd(whole.to, last) > 0
+  const range = { from: whole.from, to: cut ? last : whole.to }
   const before = { from: `${b}-01-01`, to: cut ? addMonthsToDay(range.to, (Number(b) - Number(a)) * 12) : `${b}-12-31` }
   const side = (value: string, span: DateRange): SpanSide => ({ value, range: span, name: yearName(value), long: yearName(value) })
   return { a: side(a, range), b: side(b, before), cut }
@@ -355,7 +357,7 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
     range: a.range,
     prev: b.range,
     prevName: b.name,
-    yoy: unit === 'month' ? yearBefore(a.range) : null,
+    yoy: unit === 'month' ? monthYearAgo(a.range) : null,
     partial: false,
     savedAt,
     today,
@@ -406,7 +408,7 @@ export function spanCalendar(view: ViewPick, unit: SpanUnit, side: Side, shown: 
   })
   const year = shown.slice(0, 4)
   const first = monthOf(FIRST_DAY)
-  const last = monthOf(yesterdayOf(clock))
+  const last = monthOf(lastOf(unit, clock))
   // 한 해: 2020년 ~ 올해(끝난 날이 든 해) 칸 하나씩, 넘기기 없음(AC-17704.2)
   if (unit === 'year') {
     const count = Number(last.slice(0, 4)) - Number(first.slice(0, 4)) + 1

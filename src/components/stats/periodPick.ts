@@ -4,6 +4,7 @@ import { addDays, addMonths, addMonthsToDay, compareYmd, diffDays, isYmd, monthO
 import { comparisonRange } from '@/lib/analytics/rxTrend'
 import type { Delta, TrendBucket } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
+import { monthYearAgo } from './board/yearAgo'
 import type { CompareRange, StatsPeriod, StatsRange, SummaryCell } from './view'
 
 // 통계 기간 고르기의 날짜·이름 셈 (stats-period REQ-1701·REQ-1702·REQ-1707, design.md periodPick.ts).
@@ -98,9 +99,9 @@ function monthPickRange(today: string, pick: Extract<StatsPick, { kind: 'month' 
   const open = compareYmd(lastDay, whole.to) < 0
   const to = open ? lastDay : whole.to
   const before = addMonths(pick.month, -1)
-  const yearAgo = addMonths(pick.month, -12)
   const previousSpan = open ? { from: monthRange(before).from, to: addMonthsToDay(to, -1) } : monthRange(before)
-  const lastYearSpan = open ? { from: monthRange(yearAgo).from, to: addMonthsToDay(to, -12) } : monthRange(yearAgo)
+  // 작년 같은 날들은 통계 탭 한 달 보기와 같은 함수다(stats-restore AC-17701.7 — 윤년 2월)
+  const lastYearSpan = monthYearAgo({ from: whole.from, to })
   const previousName = yearOf(before) === yearOf(pick.month) ? `${monthNumber(before)}월` : monthName(before)
   return rangeWith(today, {
     name: monthName(pick.month),

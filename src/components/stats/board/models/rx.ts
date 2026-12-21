@@ -4,7 +4,7 @@ import { docKey } from '@/lib/analytics/board/docKey'
 import type { DxTotals, RxLineTotals, RxSet } from '@/lib/analytics/board/rx'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, GroupChart, Num, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, BoardRxGroup, ModelMap } from '../collect'
-import type { PlainTotals, RxSaved, RxSavedLine, RxSlice } from '../collect/rx'
+import type { PlainTotals, RxSaved, RxSavedCode, RxSavedLine, RxSlice } from '../collect/rx'
 import { yearAgoOf } from '../yearAgo'
 
 // 진료·처방 탭 카드 모델(spec stats-board REQ-10014 · design.md §1). slice(합계)만 읽는 순수 함수다.
@@ -276,7 +276,8 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
  * yoy = 작년 같은 달보다 칸의 작년 건수). 밑수 null = 견줄 수 없음
  */
 export type C43Row = { code: string; name: string; count: number; newCount: number; returningCount: number; base: number | null; yoy: number | null; cells: (string | null)[] }
-export type C43Data = { head: string[]; rows: C43Row[] }
+/** rows = 그 기간 처방 모두(건수 많은 차례). gone = 그 기간엔 없고 비교 기간에만 있던 처방(0건 줄 칸, 밑수만 실음 — 옛 받는 HTML엔 없다) */
+export type C43Data = { head: string[]; rows: C43Row[]; gone?: C43Row[] }
 const C43_FALLBACK = 10
 /** 비교 칸이 시작하는 자리: 코드 · 이름 · 건수 · 신환 · 재진 · 신환율 · 재진율 다음(stats-restore AC-17702.1) */
 const C43_COMPARE_AT = 7
@@ -293,6 +294,19 @@ export function c43Blank(head: readonly string[], pick: { code: string; name: st
     yoy: null,
     cells: [pick.code, pick.name, `${nf(0)}건`, `${nf(0)}명`, `${nf(0)}건`, ...head.slice(5).map(() => null)],
   }
+}
+
+/**
+ * 고른 처방 한 줄(통계 탭 부품 · 의원 비교 펼친 표가 같이 쓴다): 그 기간 줄 → 비교 기간에만 있던 처방(칸은 0건 줄 그대로 · 비교 밑수는 비교 기간 건수,
+ * 합계 줄이 표 복사 rxPickTotal처럼 그 건수도 센다, AC-17702.2) → 두 기간 모두 없으면 0건 줄(AC-17702.1)
+ */
+export function c43Pick(data: C43Data, pick: { code: string; name: string }): C43Row {
+  const key = codeKey(pick.code)
+  const now = data.rows.find((row) => codeKey(row.code) === key)
+  if (now !== undefined) return now
+  const gone = data.gone?.find((row) => codeKey(row.code) === key)
+  const blank = c43Blank(data.head, pick)
+  return gone === undefined ? blank : { ...blank, base: gone.base, yoy: gone.yoy }
 }
 
 /**
@@ -328,18 +342,22 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', '신환율', '재진율', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
+  let goneLines: Line[]
   if (ctx.doc !== null) {
     const set = setOf(data, ctx)
     if (set === null) return bitEmpty(data)
-    lines = Object.entries(set.lines).flatMap(([key, line]) =>
-      key.startsWith('code:') && line.visits > 0
+    const all = Object.entries(set.lines).flatMap(([key, line]) =>
+      key.startsWith('code:')
         ? [{ code: key.slice(5), name: slice.names[key] ?? key.slice(5), line: { count: line.visits, newCount: line.newPatients, returningCount: line.returning, prev: line.prevVisits, yoy: null } }]
         : [],
     )
-    lines.sort((a, b) => b.line.count - a.line.count || (a.code < b.code ? -1 : 1))
+    lines = all.filter(({ line }) => line.count > 0).sort((a, b) => b.line.count - a.line.count || (a.code < b.code ? -1 : 1))
+    goneLines = all.filter(({ line }) => line.count <= 0 && (line.prev ?? 0) > 0)
   } else {
     if (slice.saved === null) return NO_SAVED
-    lines = slice.saved.codes.map((code) => ({ code: code.key.slice(5), name: code.name, line: code }))
+    const lineOf = (code: RxSavedCode): Line => ({ code: code.key.slice(5), name: code.name, line: code })
+    lines = slice.saved.codes.map(lineOf)
+    goneLines = slice.saved.gone.map(lineOf)
   }
   // 신환율 · 재진율은 건수가 밑수다(stats-restore AC-17702.1). 건수 0이면 빈 칸(–)
   const rows: C43Row[] = lines.map(({ code, name, line }) => ({
@@ -369,7 +387,9 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
     [0, 1],
     top.map((row) => `code:${row.code}`),
   )
-  const shown: C43Data = { head, rows }
+  // 비교 기간에만 있던 처방: 칸은 0건 줄 그대로(AC-17702.1), 합계 줄이 셀 밑수만(AC-17702.2)
+  const gone = goneLines.map(({ code, name, line }) => ({ ...c43Blank(head, { code, name }), base: baseOf(line, ctx), yoy: yearAgo ? line.yoy : null }))
+  const shown: C43Data = { head, rows, ...(gone.length === 0 ? {} : { gone }) }
   return ok({ viz: { kind: 'custom', key: 'c43', data: shown, fallback }, table: fallback })
 }
 
