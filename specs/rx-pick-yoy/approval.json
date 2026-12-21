@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "rx-pick-yoy",
-  "approved_at": "2026-12-21T00:31:11Z",
+  "approved_at": "2026-12-21T00:48:29Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "041fa49d6790961a943e0224020d99f8e11245497fbffdace2d13032596d8360",
+  "spec_sha256": "8a1ebf5d2d343237bdf4e2f3187951db19382046653f8cb7a4f18f9b6418168d",
   "scope": [
     "src/components/admin/compare/stats/cells/rx.test.ts",
     "src/components/admin/compare/stats/cells/rx.ts",
@@ -12,6 +12,7 @@
     "src/components/admin/compare/stats/plan.ts",
     "src/components/admin/compare/stats/source.test.ts",
     "src/components/admin/compare/stats/source.ts",
+    "src/components/mediai/stats/tell.test.ts",
     "src/components/stats/StatsScreen.tsx",
     "src/components/stats/board/custom/rx.test.tsx",
     "src/components/stats/board/custom/rx.tsx",

@@ -273,7 +273,11 @@ describe('AC-13504.1 통계 89개의 글', () => {
       const line = lines.find((one) => one.startsWith(`${row[0]}: `))
       row.forEach((cell, i) => i > 0 && cell !== null && cell !== '–' && expect(line).toContain(`${years.table.head[i]} ${cell}`))
     }
-    expect(bodyOf(many, 'c43', NOV)).toEqual(['INJ10 관절 주사: 건수 29건 · 신환 8명 · 재진 21건 · 10월보다 ▲ +20.8%', 'EW300 체외충격파: 건수 9건 · 신환 3명 · 재진 6건 · 10월보다 ▼ −10.0%'])
+    // 달 하나면 통계 탭처럼 작년 같은 달과도 견준다(rx-pick-yoy AC-17604.3)
+    expect(bodyOf(many, 'c43', NOV)).toEqual([
+      'INJ10 관절 주사: 건수 29건 · 신환 8명 · 재진 21건 · 10월보다 ▲ +20.8% · 작년 같은 달보다 ▲ +26.0%',
+      'EW300 체외충격파: 건수 9건 · 신환 3명 · 재진 6건 · 10월보다 ▼ −10.0% · 작년 같은 달보다 ▼ −43.7%',
+    ])
   }, SLOW)
 
   it('AC-13504.1: 원장님 · 처방 하나만 보면 통계 이름 뒤에 적고 그 숫자다', () => {
