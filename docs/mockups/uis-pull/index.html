@@ -776,6 +776,7 @@ button.primary,.login-btn{position:relative;overflow:hidden;isolation:isolate}
 .pull .sum div{border:1px solid var(--line);border-radius:9px;padding:13px 16px}
 .pull .sum b{display:block;font-size:22px;letter-spacing:-.02em}
 .pull .sum span{font-size:13px;color:var(--sub)}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.ways>div{border:1px solid var(--line);border-radius:9px;padding:14px 16px}.ways p{margin:7px 0 0;font-size:13.5px;color:var(--sub)}
 .first{display:grid;justify-items:center;text-align:center;gap:14px;padding:62px 24px}
 .first h2{font-size:23px}.first p{color:var(--sub);max-width:620px;margin:0}
 .first .btn.primary{height:46px;padding-inline:26px;font-size:16px}
@@ -784,6 +785,12 @@ button.primary,.login-btn{position:relative;overflow:hidden;isolation:isolate}
 .gone-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 34px}
 .reach{max-height:58vh;overflow:auto;padding-right:8px}
 .switcher,.palette-picker,header [data-act=replay]{display:none}
+.quick{display:flex;flex-wrap:wrap;gap:7px}.quick button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);color:var(--accent)}
+.dates{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end}.dates label{font-size:13px;color:var(--sub)}.dates input{display:block;width:100%;margin-top:6px;color:var(--ink)}.dates>span{padding-bottom:8px;color:var(--sub)}
+#detail .hands{display:flex;align-items:center;gap:9px;border-radius:8px;padding:10px 14px;background:var(--warm);border:1px solid var(--warn-edge);color:var(--orange);font-weight:500}#detail .hands.bad{background:var(--rose);border-color:var(--bad-edge);color:var(--red)}#detail .hands svg{flex:none}
+.again{display:flex!important;align-items:center;gap:9px;font-size:14px}.again input{flex:none}.again span{display:inline;margin:0}
+.inout{display:grid;grid-template-columns:1fr 1fr;gap:14px;border:1px solid var(--line);border-radius:9px;padding:14px 16px}.inout ul{margin:9px 0 0;padding-left:17px;font-size:13.5px;line-height:1.75}
+.files{max-height:210px;overflow:auto;padding-right:4px}.files p{margin:1px 0 0}.files .list-line:last-child{border-bottom:0}
 .choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .choice button{display:grid;gap:3px;justify-content:start;justify-items:start;text-align:left;border:1px solid var(--edge);border-radius:9px;padding:12px 11px;color:var(--ink);background:var(--field);height:auto;white-space:normal}
 .choice button[aria-pressed=true]{border-color:var(--accent);background:var(--pale)}
@@ -1188,8 +1195,8 @@ function stockList(){
 function dashboard(){
   const [date,week,total,fresh,first,back,therapy,last]=days[day];
   const delta=total-last,sign=delta<0?'−':'+',color=delta<0?'red':'green';
-  const when=day?'12월 '+date+'일':'오늘';
-  const labels=[day?'환자 수':'오늘 환자 수','신환','90일초진','재진','물리치료','지난주 같은 요일보다'];
+  const when=date===18?'오늘':dayText(date);
+  const labels=[date===18?'오늘 환자 수':'환자 수','신환','90일초진','재진','물리치료','지난주 같은 요일보다'];
   const vals=[total,fresh,first,back,therapy,Math.abs(delta)];
   const pct=n=>(n/total*100).toFixed(1)+'%';
   const notes=['신환 · 90일초진 · 재진',pct(fresh),pct(first),pct(back),pct(therapy),`지난주 ${week}요일 ${last}명`];
@@ -1208,9 +1215,9 @@ function dashboard(){
         <div class="between panel-title"><h2>${when} 하루 분석</h2>
           <div class="row"><span class="sub">일별 현황 기준일</span>
             <div class="row day-select">${ib('older','left','이전 진료일',day===6?'disabled':'')}
-              <select id="daily" aria-label="일별 현황 기준일">${days.map(([d,w],i)=>`<option value="${i}" ${day===i?'selected':''}>12월 ${d}일 ${w}요일</option>`).join('')}</select>
+              <select id="daily" aria-label="일별 현황 기준일">${days.map(([d,w],i)=>`<option value="${i}" ${day===i?'selected':''}>${dayText(d)} ${w}요일</option>`).join('')}</select>
               ${ib('newer','right','다음 진료일',day===0?'disabled':'')}
-            </div><span class="sub">숫자 6개와 보고 문장에 적용</span>
+            </div>${typeof date==='string'?action('today','오늘로','btn compact'):''}<span class="sub">숫자 6개와 보고 문장에 적용</span>
           </div>
         </div>
         <div class="metrics">${vals.map((value,i)=>`<div class="metric rise ${i===0?'featured':i===5?(delta>0?'positive':'negative'):''}" ${delay(160+i*83)}>
@@ -1233,7 +1240,7 @@ function dashboard(){
         </section>
         <section class="panel flow rise" ${delay(640)}>
           <div class="between panel-title"><div class="row">${title('trend','환자 수 추이')}<span class="sub">최근 7회 진료일 · 단위 명</span></div><button class="link" data-view="stats">통계에서 보기 ${icon('arrow',15)}</button></div>
-          <div class="dash-chart">${plot('day',days.map(d=>d[2]).reverse(),days.map(d=>'12/'+d[0]).reverse(),50,168,[60,90,120,150],'명')}</div>
+          <div class="dash-chart">${plot('day',days.map(d=>d[2]).reverse(),days.map(d=>dayShort(d[0])).reverse(),50,168,[60,90,120,150],'명')}</div>
         </section>
       </div><div class="stack">
         <section class="panel attention rise" ${delay(690)}>
@@ -1284,7 +1291,7 @@ function stats(){
     ['총매출','원',revenue,sales,[72,85,81,76,83,74,68]],
     ['한 번 평균 진료비','원',Math.floor(revenue/total),Math.floor(sales/last),[44,47,42,46,45,43,44]]
   ];
-  const max=Math.max(...current,...old),step=[50,10,50,50,200][period];
+  const max=Math.max(...current,...old),step=[50,10,50,50,200][period]??[5,10,20,50,100,200,500,1000,2000,5000,10000].find(n=>max/n<=9);
   const low=Math.max(0,Math.floor(Math.min(...current,...old)/step)*step-step);
   const high=(Math.ceil(max/step)+1)*step;
   const ticks=Array.from({length:Math.floor((high-low)/step)},(_,i)=>low+i*step);
@@ -1300,13 +1307,13 @@ function stats(){
     </div>
     <section class="panel filters rise" ${delay(35)}>
       <div class="stack">
-        <div class="row"><b>보는 기간</b>${seg('period',['여러 달','하루','한 주','한 달'],period===4?0:period)}
-        ${[0,4].includes(period)?`<select id="range" aria-label="여러 달 기간"><option value="0">최근 30일</option><option value="4" ${period===4?'selected':''}>최근 90일</option></select>`:''}<strong>${range}</strong></div>
+        <div class="row"><b>보는 기간</b>${seg('period',['여러 달','하루','한 주','한 달'],period>=4?0:period)}
+        ${[0,4,5].includes(period)?`<select id="range" aria-label="여러 달 기간"><option value="0">최근 30일</option><option value="4" ${period===4?'selected':''}>최근 90일</option>${periods[5]?`<option value="5" ${period===5?'selected':''}>직접 고른 기간</option>`:''}</select>`:''}<strong>${range}</strong></div>
         <div class="row"><b>비교할 기간</b>${seg('compare',['바로 앞','작년 같은 때'],compare)}<span class="sub">${compare?'2025년 '+range:before}</span></div>
       </div>
       <div class="load-panel">
         <div class="row">${pullButton('btn compact')}${action('manual','엑셀 직접 올리기','link')}</div>
-        <p>지금 보는 기간과 비교할 기간 가운데 아직 없는 날만 의사랑에서 불러와요. 마지막으로 불러온 날은 12월 18일이에요.</p>
+        <p>원하는 기간을 골라서 불러와요. 이미 불러온 날은 빼고 받아요. 불러온 날: 11월 1일 ~ 12월 17일</p>
       </div>
     </section>
     ${pullPanel()}${look==='first'?firstBox():''}
@@ -2056,13 +2063,26 @@ reduce.addEventListener('change',()=>{
 window.addEventListener('popstate',()=>{stopTour();clearBridge();openLocation()});
 window.addEventListener('resize',alignTab);
 // ── 의사랑 자료 불러오기(uis-pull 시안) ── 숫자 · 시간은 모두 예시
-const LOOKS=[['first','처음'],['ready','평소'],['run','불러오는 중'],['done','끝난 뒤'],['stopped','멈췄을 때'],['login','의사랑 꺼짐'],['noprog','다른 PC']];
+const LOOKS=[['first','처음'],['ready','평소'],['run','불러오는 중'],['done','끝난 뒤'],['stopped','멈췄을 때'],['login','의사랑 꺼짐'],['noprog','다른 PC · 관리자']];
 let look='ready',pullAt=0,pullTimer;
-const STEPS=[
-  ['환자 수','내원일별환자현황',27],['매출','일일수입통계',52],['처방','기간별처방통계',13],
-  ['예약','예약환자통계',2],['통계용 엑셀로 다시 만들기','우리 웹앱 모양으로 하나로 합쳐요',0],['대시보드 · 통계 채우기','합계 숫자만 저장해요',0]
-];
-const FILES=94;
+// 불러올 기간. 예시: 오늘 = 12월 18일, 이미 불러온 날 = 11월 1일 ~ 12월 17일, 일요일은 쉬는 날
+const TODAY='2026-12-18',HAVE=['2026-11-01','2026-12-17'],OLDEST='2020-01-01';
+let span={from:'2026-11-19',to:TODAY},again=false;
+const utc=d=>{const [y,m,x]=d.split('-').map(Number);return Date.UTC(y,m-1,x)};
+const addDay=(d,n)=>new Date(utc(d)+n*864e5).toISOString().slice(0,10);
+const spanDays=({from,to})=>{const out=[];for(let d=from;d<=to&&out.length<2400;d=addDay(d,1))if(new Date(utc(d)).getUTCDay())out.push(d);return out};
+const md=d=>`${Number(d.slice(5,7))}월 ${Number(d.slice(8))}일`;
+const spanText=({from,to})=>{const y=d=>d.slice(0,4)==='2026'?'':d.slice(0,4)+'년 ';return from===to?y(from)+md(from):`${y(from)}${md(from)} ~ ${from.slice(0,4)===to.slice(0,4)?'':y(to)}${md(to)}`};
+const newDays=s=>spanDays(s).filter(d=>again||look0==='first'||d<HAVE[0]||d>HAVE[1]).length;
+let look0='ready',todo=26;
+const fileCount=n=>n===0?0:1+3*n+13+2;
+let STEPS=[],FILES=0;
+function planFiles(n){
+  todo=n;FILES=fileCount(n);
+  STEPS=[['환자 수','내원일별환자현황',1+n],['매출','일일수입통계',2*n],['처방','기간별처방통계',13],['예약','예약환자통계',2],
+    ['새 엑셀 만들기','환자 정보는 빼고 합계만 담아요',0],['서버에 올리기','사용자와 관리자가 볼 수 있어요',0]];
+}
+planFiles(26);
 function pullButton(cls='btn primary'){
   if(look==='run')return `<button type="button" class="${cls}" disabled>${icon('sync',16)}불러오는 중</button>`;
   if(look==='noprog')return `<button type="button" class="${cls}" disabled>${icon('sync',16)}자료 불러오기</button>`;
@@ -2080,32 +2100,34 @@ function stepList(){
   }).join('');
 }
 function pullPanel(where){
-  const span='11월 19일 ~ 12월 18일';
   if(look==='run'){
     const pct=Math.min(100,Math.round(pullAt/(FILES+12)*100));
-    return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('sync','의사랑에서 자료를 불러오고 있어요')}${tag(span,'accent')}</div>
+    return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('sync','의사랑에서 자료를 불러오고 있어요')}${tag(spanText(span),'accent')}</div>
       <div class="row"><span class="sub">엑셀 ${Math.min(FILES,pullAt)}/${FILES}개 · ${pct}%</span>${action('pull-stop','멈추기','btn compact')}</div></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="hands">${icon('warn',17)}끝날 때까지 이 PC의 마우스와 키보드를 쓰지 말아 주세요. 프로그램이 의사랑 통계 화면을 대신 누르고 있어요.</div>
       <div class="steps">${stepList()}</div></section>`;
   }
-  if(look==='done')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('check','의사랑 자료를 불러왔어요')}${tag(span,'green')}</div>
-      <div class="row">${action('reach','어디까지 보이나요?','link')}${action('hapbon',icon('save',15)+'통계용 엑셀 받기','btn compact')}${ib('pull-close','close','닫기')}</div></div>
-      <div class="sum"><div><b>26일</b><span>불러온 진료일</span></div><div><b>94개</b><span>받은 엑셀 · 읽고 바로 지웠어요</span></div><div><b class="green">77개</b><span>채워진 통계 카드 (모두 89개)</span></div><div><b class="orange">12개</b><span>의사랑 자료가 더 필요한 카드</span></div></div>
-      <p class="row sub" style="margin:14px 0 0">${icon('shield',16)}환자 이름 · 차트번호 · 주민번호는 이 PC 밖으로 나가지 않아요. 웹앱에는 합계 숫자만 저장했어요.</p></section>`;
-  if(look==='stopped')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('pause','불러오다가 멈췄어요')}${tag('11월 19일 ~ 12월 9일까지 채웠어요','orange')}</div>
+  if(look==='done')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('check','의사랑 자료를 불러왔어요')}${tag(spanText(span),'green')}</div>
+      <div class="row">${action('reach','어디까지 보이나요?','link')}${action('hapbon',icon('doc',15)+'올린 엑셀 보기','btn compact')}${ib('pull-close','close','닫기')}</div></div>
+      <div class="sum"><div><b>${todo}일</b><span>새로 불러온 진료일</span></div><div><b>${FILES}개</b><span>받은 엑셀 · 읽고 바로 지웠어요</span></div><div><b class="green">77개</b><span>채워진 통계 카드 (모두 89개)</span></div><div><b class="orange">12개</b><span>의사랑 자료가 더 필요한 카드</span></div></div>
+      <div class="ways">
+        <div><div class="row">${icon('trend',17)}<b>대시보드 · 통계</b>${tag('서버에 올림','accent')}</div><p>환자 정보를 뺀 새 엑셀만 올렸어요. 이 병원 사용자와 관리자가 어느 PC에서나 볼 수 있어요.</p></div>
+        <div><div class="row">${icon('shield',17)}<b>나머지 기능</b>${tag('이 PC에서만','green')}</div><p>장기 미방문 · 정기 주사 · 예약 문자 명단과 재고를 바로 쓸 수 있어요. 이름과 전화번호는 서버에 올리지 않아요.</p></div>
+      </div></section>`;
+  if(look==='stopped')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('pause','불러오다가 멈췄어요')}${tag('12월 9일까지 채웠어요','orange')}</div>
       <div class="row">${action('pull','이어서 불러오기','btn primary')}${ib('pull-close','close','닫기')}</div></div>
       <p class="sub" style="margin:10px 0 0">다른 사람이 마우스를 움직여서 멈췄어요. 받은 날은 그대로 있어요. 남은 날은 12월 10일 ~ 12월 18일이에요.</p></section>`;
   if(look==='login')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('warn','의사랑 통계에 로그인해 주세요')}</div>
       <div class="row">${action('pull','로그인했어요. 다시 불러오기','btn primary')}${ib('pull-close','close','닫기')}</div></div>
       <p class="sub" style="margin:10px 0 0">이 PC에서 의사랑 통계 프로그램을 켜고 로그인한 다음 눌러 주세요. 비밀번호는 저장하지 않아서 대신 로그인할 수 없어요.</p></section>`;
-  if(look==='noprog')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('pc','의사랑 통계가 있는 PC에서 불러올 수 있어요')}</div>${action('setup','프로그램 받기','btn compact')}</div>
-      <p class="sub" style="margin:10px 0 0">의사랑 PC에서 한 번 불러오면 이 PC에서도 숫자가 똑같이 보여요. 지금 이 PC가 의사랑 PC라면 [프로그램 받기]로 'ERP 자동 마감' 프로그램을 먼저 깔아 주세요.</p></section>`;
+  if(look==='noprog')return `<section class="panel pull" id="pull"><div class="between"><div class="row">${title('pc','의사랑 PC에서 올린 숫자를 보고 있어요')}${tag('오늘 오후 7:12','green')}</div><div class="row">${action('setup','프로그램 받기','link')}${action('hapbon',icon('doc',15)+'올린 엑셀 보기','btn compact')}</div></div>
+      <p class="sub" style="margin:10px 0 0">새로 불러오기는 의사랑 통계가 있는 PC에서만 할 수 있어요. 거기서 불러온 대시보드와 통계는 여기서도 보여요. 환자 명단은 의사랑 PC에서만 보여요. 이 PC가 의사랑 PC라면 [프로그램 받기]로 먼저 깔아 주세요.</p></section>`;
   return '';
 }
 function firstBox(){
   return `<section class="panel first rise">${icon('sync',34)}<h2>의사랑 자료를 한 번 불러오면 숫자가 채워져요</h2>
-    <p>버튼을 누르면 의사랑 통계에서 엑셀을 대신 받아 우리 웹앱에 맞게 다시 만들고, 대시보드와 통계를 채워요. 엑셀을 직접 받거나 올리지 않아도 돼요.</p>
+    <p>원하는 기간을 고르면 의사랑 통계에서 엑셀을 대신 받아요. 환자 정보를 뺀 새 엑셀로 다시 만들어 대시보드와 통계를 채우고, 환자 명단은 이 PC에서만 보여 줘요.</p>
     ${action('pull',icon('sync',18)+'자료 불러오기','btn primary')}
     <button class="link" type="button" data-act="manual">엑셀을 직접 올릴게요</button></section>`;
 }
@@ -2117,30 +2139,116 @@ function noDataBox(){
 function reachDialog(){
   const rows=(tone,label,items)=>`<div><div class="row" style="margin-bottom:4px">${tag(label,tone)}</div>${items.map(([a,b])=>`<div class="between list-line"><b>${a}</b><span class="sub">${b}</span></div>`).join('')}</div>`;
   modal('어디까지 보이나요?',`<div class="reach stack">
-    ${rows('green','버튼 한 번으로 채워져요',[['대시보드','환자 수 · 신환 · 재진 · 추이 · 처방 상위 · 신환 재방문율'],['통계 카드 77개','매출 · 환자 · 재방문 · 처방 · 원장님 · 운영'],['보고 · 월간 보고서 · AI 리포트 · 의원 비교','채워진 숫자로 만들어요']])}
-    ${rows('orange','의사랑 표를 더 확인해야 해요',[['통계 카드 9개','시간대 6 · 머문 시간 1 · 아픈 부위 2'],['환자 탭 예정 인원 · F/U','F/U대상환자현황 표를 봐야 알아요']])}
-    ${rows('red','이 버튼으로는 안 돼요',[['통계 카드 3개','미수금 받은 돈 · 종류별 예약 · 며칠 전 예약'],['청구메모 자동 입력 · 청구 점검','환자 차트를 읽고 써야 해서 따로 만들어야 해요'],['예약 문자 · 장기 미방문 명단','환자 이름과 전화번호가 필요해요']])}
+    ${rows('accent','새 엑셀을 서버에 올려요 · 어느 PC에서나',[['대시보드','환자 수 · 신환 · 재진 · 추이'],['통계 카드 77개','매출 · 환자 · 재방문 · 처방 · 원장님'],['보고 · AI 리포트 · 의원 비교','통계 숫자로 만들어요']])}
+    ${rows('green','서버에 안 올려요 · 이 PC에서만 바로',[['장기 미방문 명단','이름 · 전화번호 · 마지막 온 날'],['정기 주사 문자 명단','환자별 주사 맞은 날'],['예약 문자 명단','예약일 · 이름 · 전화번호'],['재고에서 나간 양','처방된 양']])}
+    ${rows('orange','의사랑 표를 더 확인해야 해요',[['통계 카드 9개','시간대 6 · 머문 시간 1 · 아픈 부위 2'],['F/U 명단 · 예정 인원','다시 올 날이 적힌 표'],['수납일지','접수 시각 · 다음 예약']])}
+    ${rows('red','이 버튼으로는 안 돼요',[['통계 카드 3개','미수금 받은 돈 · 종류별 예약 · 며칠 전 예약'],['청구메모 자동 입력 · 청구 점검','차트 글을 읽고 써야 해요']])}
+    <p class="sub">예약 달력 · 수입지출 · 주소록 · 직원처럼 의사랑 자료를 안 쓰는 기능은 지금 그대로예요.</p>
   </div>${closeBtn}`);
 }
-function startPull(){
+function startPull(n=todo){
+  planFiles(n);
   detail.close();clearInterval(pullTimer);look='run';pullAt=0;repaint(null,true);
   $('#pull')?.scrollIntoView({block:'nearest'});
   pullTimer=setInterval(()=>{
-    pullAt+=pullAt<FILES?2:3;
+    pullAt+=pullAt<FILES?Math.max(2,Math.ceil(FILES/48)):3;
     if(pullAt>=FILES+12){clearInterval(pullTimer);look='done';repaint();paintLooks();toast('의사랑 자료를 불러왔어요');return}
     const box=$('#pull');if(box)box.outerHTML=pullPanel();
   },150);
   paintLooks();
 }
-let reachBack=1;
-function askSpan(){
-  const spans=[['이번 달','12월 1일 ~ 18일'],['최근 30일','11월 19일 ~ 12월 18일'],['최근 3달','9월 20일 ~ 12월 18일']];
-  modal('처음 한 번, 언제부터 불러올까요?',`<div class="choice">${spans.map(([a,b],i)=>`<button type="button" data-act="span" data-index="${i}" aria-pressed="${i===reachBack}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>
-    <p>매출 표는 의사랑에서 하루씩만 받을 수 있어서 기간이 길수록 오래 걸려요. 다음부터는 빠진 날만 불러와요.</p>
-    <div class="insight">불러오는 동안에는 이 PC를 쓸 수 없어요. 점심시간이나 진료가 끝난 뒤가 좋아요.</div>
-    ${action('pull-go',icon('sync',16)+'불러오기 시작','btn primary')}`);
+const QUICK=[['지금 보는 기간',()=>viewSpan()],['빠진 날만',()=>({from:addDay(HAVE[1],1),to:TODAY})],['이번 달',()=>({from:'2026-12-01',to:TODAY})],['지난달',()=>({from:'2026-11-01',to:'2026-11-30'})],['최근 3달',()=>({from:'2026-09-20',to:TODAY})],['올해',()=>({from:'2026-01-01',to:TODAY})]];
+const VIEW=[['2026-11-19',TODAY],[TODAY,TODAY],['2026-12-12',TODAY],['2026-11-01','2026-11-30'],['2026-09-20',TODAY]];
+const viewSpan=()=>period===5?{...mine}:{from:VIEW[period][0],to:VIEW[period][1]};
+let pick={...span},mine={...span};
+function spanProblem({from,to}){
+  if(!from||!to)return '날짜를 두 칸 모두 골라 주세요.';
+  if(from<OLDEST)return '2020년 1월 1일부터 고를 수 있어요.';
+  if(to>TODAY)return '오늘(12월 18일)까지만 고를 수 있어요.';
+  if(from>to)return '끝 날짜가 시작 날짜보다 앞이에요.';
+  return null;
 }
-function setLook(key){clearInterval(pullTimer);look=key;pullAt=key==='run'?46:0;if(view!=='dashboard'&&view!=='stats')render('dashboard');else repaint();paintLooks()}
+function spanSum(){
+  const bad=spanProblem(pick);
+  if(bad)return `<div class="hands bad">${icon('warn',17)}${bad}</div>`;
+  const all=spanDays(pick).length,n=newDays(pick);
+  const old=all-n;
+  if(all===0)return `<div class="insight">진료한 날이 없는 기간이에요.</div>`;
+  return `<div class="insight"><b>${spanText(pick)}</b><br>진료한 날 ${fmt(all)}일${old?` · 이미 불러온 날 ${fmt(old)}일은 빼고`:''} · ${n?`새로 받을 날 <b>${fmt(n)}일</b>`:'새로 받을 날이 없어요. 바로 볼 수 있어요.'}</div>
+    ${n>31?`<div class="hands">${icon('clock',17)}기간이 길어서 오래 걸려요. 진료가 끝난 뒤에 눌러 주세요. 중간에 멈춰도 다음에 이어서 받을 수 있어요.</div>`:''}`;
+}
+function refreshSpan(){
+  $('#span-sum').innerHTML=spanSum();
+  $$('.quick button').forEach((b,i)=>{const q=QUICK[i][1]();b.setAttribute('aria-pressed',q.from===pick.from&&q.to===pick.to)});
+  const bad=spanProblem(pick),n=bad?0:newDays(pick),go=$('[data-act=pull-go]');
+  go.disabled=Boolean(bad)||spanDays(pick).length===0;
+  go.innerHTML=!bad&&n===0?'이 기간 보기':icon('sync',16)+'불러오기 시작';
+}
+function askSpan(){
+  look0=look;again=false;
+  pick=look==='first'?{from:'2026-11-19',to:TODAY}:view==='dashboard'?QUICK[1][1]():viewSpan();
+  const quick=QUICK.map(([n],i)=>`<button type="button" class="btn compact" data-act="quick" data-index="${i}" ${(i===0&&view==='dashboard')||(i===1&&look==='first')?'hidden':''}>${n}</button>`).join('');
+  modal('어느 기간을 불러올까요?',`<div class="quick">${quick}</div>
+    <div class="dates"><label>시작 날짜<input type="date" id="span-from" min="${OLDEST}" max="${TODAY}" value="${pick.from}"></label><span>~</span><label>끝 날짜<input type="date" id="span-to" min="${OLDEST}" max="${TODAY}" value="${pick.to}"></label></div>
+    <div id="span-sum" class="stack"></div>
+    ${look==='first'?'':'<label class="again"><input type="checkbox" id="span-again"><span>이미 불러온 날도 다시 받기</span><span class="sub">의사랑 숫자를 고쳤을 때만</span></label>'}
+    <p class="sub">불러오는 동안에는 이 PC를 쓸 수 없어요. 매출 표는 의사랑에서 하루씩만 받을 수 있어서 기간이 길수록 오래 걸려요.</p>
+    ${action('pull-go','','btn primary')}`);
+  refreshSpan();
+}
+detail.addEventListener('input',ev=>{
+  if(ev.target.id==='span-from')pick.from=ev.target.value;
+  else if(ev.target.id==='span-to')pick.to=ev.target.value;
+  else if(ev.target.id==='span-again')again=ev.target.checked;
+  else return;
+  refreshSpan();
+});
+/** 통계는 고른 기간을 바로 보여 준다(숫자는 예시로 지어냄) */
+function showMine(){
+  const i=VIEW.findIndex(([a,b])=>a===span.from&&b===span.to);
+  if(i>=0){period=i;return}
+  mine={...span};
+  const all=spanDays(span),parts=Math.min(6,all.length),dates=[],now=[],prev=[];
+  for(let k=0;k<parts;k++){
+    const a=Math.floor(all.length*k/parts),b=Math.floor(all.length*(k+1)/parts),d=all[a];
+    dates.push(`${Number(d.slice(5,7))}/${Number(d.slice(8))}`);now.push(Math.round((b-a)*(88+(k*7)%15)));prev.push(Math.round((b-a)*(84+(k*11)%13)));
+  }
+  const total=sum(now),last=sum(prev),len=Math.round((utc(span.to)-utc(span.from))/864e5)+1;
+  const short=d=>`${d.slice(0,4)==='2026'?'':d.slice(0,4)+'/'}${Number(d.slice(5,7))}/${Number(d.slice(8))}`;
+  periods[5]=['직접 고른 기간',`${short(span.from)}–${short(span.to)}`,`${short(addDay(span.from,-len))}–${short(addDay(span.from,-1))}`,'나눠 보기',dates,now,prev,Math.round(total*.1),Math.round(last*.1),total*44145,last*44800];
+  period=5;
+}
+function goPull(){
+  if(spanProblem(pick))return;
+  span={...pick};const n=newDays(span);
+  showMine();showDays();
+  if(n===0){detail.close();look='ready';repaint();paintLooks();toast('이미 불러온 기간이라 바로 보여 드려요.');return}
+  startPull(n);
+}
+/** 대시보드는 고른 기간의 마지막 날부터 하루씩 보여 준다(숫자는 예시) */
+const DAYS0=days.map(d=>[...d]);
+const dayText=d=>typeof d==='number'?`12월 ${d}일`:spanText({from:d,to:d});
+const dayShort=d=>typeof d==='number'?`12/${d}`:`${Number(d.slice(5,7))}/${Number(d.slice(8))}`;
+function showDays(){
+  day=0;
+  if(span.to===TODAY){days.splice(0,days.length,...DAYS0.map(d=>[...d]));return}
+  const list=spanDays({from:addDay(span.to,-9),to:span.to}).reverse().slice(0,7);
+  days.splice(0,days.length,...list.map((d,i)=>{const [,,...n]=DAYS0[(i+2)%7];return [d,'일월화수목금토'[new Date(utc(d)).getUTCDay()],...n]}));
+}
+/** 서버에 올린 엑셀: 달마다 하나. 새로 불러온 날은 그 달 엑셀에 더해진다 */
+function uploads(){
+  const months=new Map(),add=({from,to})=>spanDays({from,to}).forEach(d=>{const m=d.slice(0,7),v=months.get(m);months.set(m,v?[v[0]<d?v[0]:d,v[1]>d?v[1]:d]:[d,d])});
+  add({from:HAVE[0],to:HAVE[1]});add(span);
+  return [...months].sort((a,b)=>a[0]<b[0]?1:-1);
+}
+function uploadDialog(){
+  const cell=(tone,label,items)=>`<div>${tag(label,tone)}<ul>${items.map(x=>`<li>${x}</li>`).join('')}</ul></div>`;
+  modal('서버에 올린 엑셀',`<p>의사랑 원본은 올리지 않아요. 이 PC에서 새 엑셀을 만들어 그것만 올려요.</p>
+    <div class="inout">${cell('green','담는 것',['날짜별 환자 수 · 신환 · 재진','날짜별 매출 · 진료비','처방별 건수 · 금액','원장님별 합계','나이대 · 성별 · 동네별 인원'])}${cell('red','빼는 것',['환자 이름','차트번호','주민번호 · 생일','전화번호 · 주소','환자 한 명씩 적힌 줄'])}</div>
+    <div class="files">${uploads().map(([m,[a,b]],i)=>`<div class="between list-line"><div><b>${m.slice(0,4)}년 ${Number(m.slice(5))}월</b><p class="sub">${md(a)} ~ ${md(b)}</p></div>${action('file',icon('save',14)+'받기','btn compact',`data-index="${i}"`)}</div>`).join('')}</div>
+    <p class="sub">볼 수 있는 사람: 이 병원 사용자 · 관리자</p>${closeBtn}`);
+}
+function setLook(key){clearInterval(pullTimer);if(key==='run'||key==='done'){if(key==='run'||look!=='run'){span={from:'2026-11-19',to:TODAY};planFiles(26);if(period===5)period=0;showDays()}}look=key;pullAt=key==='run'?46:0;if(view!=='dashboard'&&view!=='stats')render('dashboard');else repaint();paintLooks()}
 function paintLooks(){
   let bar=$('.looks');
   if(!bar){bar=document.createElement('div');bar.className='looks';document.body.append(bar)}
@@ -2148,9 +2256,9 @@ function paintLooks(){
 }
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-look]');if(b)setLook(b.dataset.look)});
 Object.assign(actions,{
-  pull:()=>look==='first'?askSpan():startPull(),'pull-go':startPull,reload:()=>startPull(),
-  span:i=>{reachBack=i;askSpan()},'pull-stop':()=>setLook('stopped'),'pull-close':()=>setLook('ready'),reach:reachDialog,
-  hapbon:()=>modal('통계용 엑셀 받기',`<p>의사랑 엑셀을 우리 웹앱 모양으로 합친 파일이에요. 이 PC에 저장돼요.</p><div class="insight">환자 이름 · 전화번호 · 주민번호는 빼고 만들어요. 차트번호는 들어 있으니 의원 밖으로 보내지 마세요.</div>${closeBtn}`),
+  pull:()=>look==='stopped'||look==='login'?startPull():askSpan(),today:()=>{span={from:TODAY,to:TODAY};showDays();repaint()},file:()=>toast('시안이라 파일은 받지 않아요'),'pull-go':goPull,
+  quick:i=>{pick=QUICK[i][1]();$('#span-from').value=pick.from;$('#span-to').value=pick.to;refreshSpan()},'pull-stop':()=>setLook('stopped'),'pull-close':()=>setLook('ready'),reach:reachDialog,
+  hapbon:uploadDialog,
   manual:()=>modal('의사랑 엑셀 올리기','<p>지금 있는 엑셀 올리기 칸은 그대로 남아 있어요. 버튼이 안 될 때 쓸 수 있어요.</p>'+closeBtn),
   setup:()=>modal('프로그램 받기','<p>의사랑 PC에 이미 깔려 있는 ERP 자동 마감 프로그램이 이 일도 같이 해요. 새 판으로 한 번만 깔면 돼요.</p>'+closeBtn)
 });
