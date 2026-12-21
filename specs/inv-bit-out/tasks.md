@@ -26,7 +26,7 @@
 - Phase: 2
 - REQ: REQ-17701
 - AC: AC-17701.1, AC-17701.2, AC-17701.3, AC-17701.4
-- Files: helper/**, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts
+- Files: helper/**, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts
 - Tests: helper/tests/revenue-qty.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Revenue/RevenueQty.test.cs
 - TDD: required
 
