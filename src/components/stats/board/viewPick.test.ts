@@ -28,6 +28,7 @@ import {
   type SpanUnit,
   type ViewPick,
 } from './viewPick'
+import { yearAgoOf } from './yearAgo'
 
 // 얼마씩 볼지와 비교할 쪽 고르기(spec stats-compare TASK-2). 시안(docs/mockups/stats-compare)과 같은 날로 본다:
 // 오늘 2026-12-12 (토), 어제 12-11 (금), 이번 주 = 12-07 월요일. 일요일과 11월 3일(화)을 쉰 날로 둔 지어낸 자료다
@@ -358,5 +359,36 @@ describe('REQ-12604 안내 줄', () => {
     expect(texts(view, { worked: { a: 6, b: 6 } })).toEqual([])
     const month = setA(open('month'), 'month', '2026-11', clock)
     expect(texts(month, { worked: { a: 25, b: 24 } })).toEqual(['진료한 날이 10월은 24일, 11월은 25일로 달라요.'])
+  })
+})
+
+describe('AC-17602 한 달로 볼 때 작년 같은 날들(rx-pick-yoy)', () => {
+  it('AC-17602.1: 이번 달(어제까지)은 작년 같은 날들, 다 찬 달은 작년 그달, 2월 29일은 28일이다', () => {
+    const now = plan(open('month'))
+    expect(now.period.range).toEqual({ from: '2026-12-01', to: '2026-12-11' })
+    expect(now.period.yoy).toEqual({ from: '2025-12-01', to: '2025-12-11' })
+    expect(plan(setA(open('month'), 'month', '2026-10', clock)).period.yoy).toEqual({ from: '2025-10-01', to: '2025-10-31' })
+    expect(plan(setA(open('month'), 'month', '2024-02', clock)).period.yoy).toEqual({ from: '2023-02-01', to: '2023-02-28' })
+  })
+
+  it('AC-17602.1: 하루 · 한 주로 보면 작년 같은 날들이 없다(null)', () => {
+    expect(plan(open('day')).period.yoy).toBeNull()
+    expect(plan(open('week')).period.yoy).toBeNull()
+  })
+
+  it('AC-17602.2: 보는 쪽 · 비교할 쪽 · 불러올 것은 그대로다', () => {
+    const oct = plan(setA(open('month'), 'month', '2026-10', clock))
+    expect(oct.period).toMatchObject({ key: 'm2026-10', range: { from: '2026-10-01', to: '2026-10-31' }, prev: { from: '2026-09-01', to: '2026-09-30' }, span: 'month' })
+    expect(oct.askPrev).toEqual({ from: '2026-09-01', to: '2026-09-30' })
+    expect(oct.want).toEqual(wantOf({ key: 'm2026-10' } as PeriodPick, TODAY))
+    expect(oct.choice).toMatchObject({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-10' }, base: { from: '2026-09-01', to: '2026-09-30' } })
+    expect(oct.base?.period.yoy).toBeNull()
+  })
+
+  it('AC-17601.3: 비교할 달을 [작년 같은 달]로 고르면 작년 칸을 따로 붙이지 않는다(이번 달 · 다 찬 달)', () => {
+    const year = setRel(open('month'), 'month', 'year', clock)
+    expect(yearAgoOf(plan(year).period)).toBeNull()
+    expect(yearAgoOf(plan(setA(year, 'month', '2026-10', clock)).period)).toBeNull()
+    expect(yearAgoOf(plan(open('month')).period)).toEqual({ from: '2025-12-01', to: '2025-12-11' })
   })
 })

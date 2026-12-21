@@ -5,7 +5,7 @@ import type { BoardPeriod } from '@/types/statsBoard'
 import { waitText } from '../loadPlan'
 import { FIRST_DAY, type StatsChoice, type StatsView } from '../periodPick'
 import type { ClinicHours } from './collect'
-import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, type PeriodPick } from './periods'
+import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, yearBefore, type PeriodPick } from './periods'
 
 // 얼마씩 볼지(여러 날 · 하루 · 한 주 · 한 달)와 비교할 쪽 고르기(spec stats-compare REQ-12601 ~ 12604, design.md §4).
 // 순수 모듈이다. 날짜 규칙 · 이름 · 안내 글은 시안(docs/mockups/stats-compare)의 move · relV · sides · notes 그대로다.
@@ -274,7 +274,8 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
     unit,
     choice: { kind: 'against', of, base: { ...b.range, name: b.name }, name: a.name },
     want: keyed.a?.want ?? { kind: 'custom' },
-    period: { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: null, partial: false, savedAt, today, span: unit },
+    // 한 달이면 작년 같은 날들도 둔다 — 처방 골라 보기 표가 바로 앞과 함께 견준다(rx-pick-yoy AC-17602.1). 다른 카드는 cmp 'yoy'일 때만 쓴다
+    period: { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: unit === 'month' ? yearBefore(a.range) : null, partial: false, savedAt, today, span: unit },
     askPrev: b.range,
     savedPrev: keyed.a?.prev ?? null,
     sides,

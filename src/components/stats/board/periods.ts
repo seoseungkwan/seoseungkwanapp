@@ -71,7 +71,8 @@ export function periodChoices(a: { today: string; savedMonths: readonly string[]
 }
 
 const span = ({ from, to }: DateRange): DateRange => ({ from, to })
-const yearBefore = ({ from, to }: DateRange): DateRange => ({ from: addMonthsToDay(from, -12), to: addMonthsToDay(to, -12) })
+/** 열두 달 앞 같은 날들(2-29 → 2-28). 한 달로 볼 때 작년 같은 날들도 이것이다(rx-pick-yoy AC-17602.1) */
+export const yearBefore = ({ from, to }: DateRange): DateRange => ({ from: addMonthsToDay(from, -12), to: addMonthsToDay(to, -12) })
 
 type Parts = Omit<BoardPeriod, 'key' | 'partial' | 'savedAt' | 'today'>
 
