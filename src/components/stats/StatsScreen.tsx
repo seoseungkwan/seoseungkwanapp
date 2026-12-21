@@ -78,7 +78,7 @@ import { useSavedInjWeek } from './useSavedInjWeek'
 import { useSavedSnapshot, type SavedSnapshotState } from './useSavedSnapshot'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
-import { useYearAgoDays, withYearAgo } from './useYearAgoDays'
+import { useYearAgoDays, withYearAgo, withYearAgoDays } from './useYearAgoDays'
 import { periodVisits, rangeOf, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
@@ -109,6 +109,8 @@ const loadInjSales = (span: DateRange) => createRevenueStore(supabaseBrowser()).
 const UIS_READING: UisPeriodsView = { state: 'reading' }
 
 // 불러오기에 실을 고른 처방 묶음(rx-month-once AC-4303.1). 거절하지 않고 묶음 다시 읽기(forLoad)와 같은 한도(5초) 안에 늘 풀린다
+const sameDays = (a: DateRange, b: DateRange) => a.from === b.from && a.to === b.to
+
 function picksForLoad(): Promise<PickSet | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), FOR_LOAD_LIMIT_MS)
@@ -322,6 +324,9 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   const range = useMemo(() => rangeOf(today, statsChoiceOf(pick, today), false), [pick, today])
   const lastDay = addDays(today, -1)
   const revenue = useStatsRevenue({ range, today, lastDay, call: null, helperVersion })
+  // 보고 기간이 보는 기간과 다른 달이면 그 달의 작년 같은 날들 저장된 숫자도 읽어 보고 자료에 더한다(rx-pick-yoy AC-17603.4 — 미리 보기 · 인쇄 · [HTML로 받기])
+  const ownYear = sameDays(main.period.range, period.range) ? null : yearAgoOf(period)
+  const yearAgo = useYearAgoDays(ownYear, loads)
   const month = period.range.from.slice(0, 7)
   const ask = `${loads}|${period.range.from}|${period.range.to}|${period.prev?.from ?? ''}|${period.prev?.to ?? ''}`
   const [asked, setAsked] = useState<{ ask: string; totals: BoardTotals | null } | null>(null)
@@ -355,9 +360,10 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
         ? { range, lastDay, days: shown.days, codes: shown.codes, monthCodes: shown.monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes: shown.noDayCodes }
         : null
     // 불러오기 전(AC-10040.1): 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다. 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다
-    const base = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
+    const plain = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
+    const base = yearAgo.length === 0 ? plain : { ...plain, days: withYearAgoDays(plain.days, yearAgo) }
     return reportSources(base, period, { totals, revenue: revenueIn, uis: uisOwn })
-  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers])
+  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers, yearAgo])
   const data = useMemo(() => withYtd(collectAll(sources), ytd), [sources, ytd])
   useEffect(() => {
     onSources?.(sources)
@@ -460,8 +466,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const plan = useMemo(() => viewPlan(picked, clock, savedAt), [picked, clock, savedAt])
   const { period, base } = plan
-  // 한 달을 바로 앞과 견주면 처방 골라 보기 표가 작년 같은 날들과도 견준다 — 그 날들 저장된 숫자를 한 번 읽어 카드 날 숫자에 더한다(rx-pick-yoy AC-17603.1)
-  const yearAgo = useYearAgoDays(yearAgoOf(period), wideRevision)
+  // 한 달 보기로 바로 앞과 견주면 처방 골라 보기 표가 작년 같은 날들과도 견준다 — 그 날들 저장된 숫자를 한 번 읽어 카드 날 숫자에 더한다(rx-pick-yoy AC-17603.1).
+  // 여러 날에서 달 하나를 고르면 날 숫자 읽기(useStatsData)가 이미 작년 같은 날들을 읽는다
+  const yearAgo = useYearAgoDays(period.span === 'month' ? yearAgoOf(period) : null, wideRevision)
   const boardWide = useMemo(() => withYearAgo(wide, yearAgo), [wide, yearAgo])
   // 매출도 기간 글과 같은 날까지만 센다(saved-first AC-12701.5): 저장본 최근 12달 · 올해 누적은 지난달 말일에 끝난다
   // 비교할 쪽을 골랐으면 두 쪽 다 끝난 날이라 고른 범위 그대로다

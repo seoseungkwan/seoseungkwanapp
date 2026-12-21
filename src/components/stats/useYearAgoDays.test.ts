@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDays } from '@/lib/storage/stats'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
-import { useYearAgoDays, withYearAgo } from './useYearAgoDays'
+import { useYearAgoDays, withYearAgo, withYearAgoDays } from './useYearAgoDays'
 import type { WideDays } from './useWideDays'
 
 // 작년 같은 날들 저장된 숫자 읽기(rx-pick-yoy REQ-17603). 저장은 가짜이고 날 줄은 지어낸 값이다
@@ -111,6 +111,44 @@ describe('AC-17603.2 같은 열쇠는 다시 읽지 않는다', () => {
     await act(async () => late.resolve(read(ROWS)))
     expect(reads()).toEqual([NOV, OCT])
     expect(result.current).toEqual(octRows)
+  })
+})
+
+describe('AC-17603.2 같은 범위로 돌아와도 마지막 읽기만', () => {
+  it('AC-17603.2: 11월 → 10월 → 11월로 바꾸고 첫 11월 답이 가장 늦게 오면 버린다', async () => {
+    const first = deferred<Read>()
+    const third = deferred<Read>()
+    vi.mocked(readDays).mockReturnValueOnce(first.promise).mockResolvedValueOnce(read([day('2025-10-02')])).mockReturnValueOnce(third.promise)
+    const { result, rerender } = draw()
+    rerender({ range: OCT, revision: 0 })
+    await settle()
+    rerender({ range: NOV, revision: 0 })
+    const fresh = [day('2025-11-20', 30)]
+    await act(async () => third.resolve(read(fresh)))
+    await act(async () => first.resolve(read(ROWS)))
+    expect(reads()).toEqual([NOV, OCT, NOV])
+    expect(result.current).toEqual(fresh)
+  })
+
+  it('AC-17603.2: 첫 11월 읽기가 늦게 실패해도 마지막 답을 지우지 않는다', async () => {
+    const first = deferred<Read>()
+    vi.mocked(readDays).mockReturnValueOnce(first.promise).mockResolvedValueOnce(read([day('2025-10-02')])).mockResolvedValueOnce(read(ROWS))
+    const { result, rerender } = draw()
+    rerender({ range: OCT, revision: 0 })
+    await settle()
+    rerender({ range: NOV, revision: 0 })
+    await settle()
+    await act(async () => first.reject(new Error('E-STATS-READ-FAILED')))
+    expect(result.current).toEqual(ROWS)
+  })
+})
+
+describe('AC-17603.4 보고 자료 날 숫자에 더하기', () => {
+  it('AC-17603.4: 날 숫자가 없으면(null) 그대로 null, 줄이 없으면 같은 배열, 있으면 같은 날은 원래 날 숫자가 이기고 날 차례다', () => {
+    const days = [day('2025-11-04', 99), day('2026-11-02')]
+    expect(withYearAgoDays(null, ROWS)).toBeNull()
+    expect(withYearAgoDays(days, [])).toBe(days)
+    expect(withYearAgoDays(days, ROWS)).toEqual([day('2025-11-03'), day('2025-11-04', 99), day('2026-11-02')])
   })
 })
 

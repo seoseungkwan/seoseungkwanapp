@@ -13,6 +13,8 @@ import type { WideDays } from './useWideDays'
 
 const NO_DAYS: readonly DayPayload[] = []
 type Held = { span: string; days: readonly DayPayload[] }
+/** 읽기 하나. 같은 열쇠로 다시 읽어도(11월 → 10월 → 11월) 객체가 달라 늦게 온 앞 답을 가른다(AC-17603.2) */
+type Ask = { key: string }
 
 export function useYearAgoDays(range: DateRange | null, revision = 0): readonly DayPayload[] {
   const from = range?.from ?? null
@@ -20,13 +22,14 @@ export function useYearAgoDays(range: DateRange | null, revision = 0): readonly 
   const span = from === null || to === null ? null : `${from}|${to}`
   const key = span === null ? null : `${span}|${revision}`
   const [held, setHeld] = useState<Held | null>(null)
-  const asked = useRef<string | null>(null)
+  const asked = useRef<Ask | null>(null)
 
   useEffect(() => {
-    if (key === null || span === null || from === null || to === null || asked.current === key) return
-    asked.current = key
+    if (key === null || span === null || from === null || to === null || asked.current?.key === key) return
+    const mine: Ask = { key }
+    asked.current = mine
     const finish = (days: readonly DayPayload[]) => {
-      if (asked.current === key) setHeld({ span, days })
+      if (asked.current === mine) setHeld({ span, days })
     }
     readDays({ from, to }).then(
       (answer) => finish(answer.rows),
@@ -40,4 +43,13 @@ export function useYearAgoDays(range: DateRange | null, revision = 0): readonly 
 /** 넓은 하루 읽기 앞에 작년 같은 날들을 더한다. 같은 날은 뒤(넓은 읽기 · 이 창에서 불러온 날)가 이긴다(sources mergeDays). 줄이 없으면 그대로 */
 export function withYearAgo(wide: WideDays, rows: readonly DayPayload[]): WideDays {
   return rows.length === 0 ? wide : { ...wide, days: [...rows, ...wide.days] }
+}
+
+/** 보고 자료 날 숫자(배열)에 작년 같은 날들을 더한다(AC-17603.4). 같은 날은 원래 날 숫자가 이기고 날 차례다. null이면 null, 줄이 없으면 그대로 */
+export function withYearAgoDays(days: readonly DayPayload[] | null, rows: readonly DayPayload[]): readonly DayPayload[] | null {
+  if (days === null || rows.length === 0) return days
+  const byDay = new Map<string, DayPayload>()
+  for (const row of rows) byDay.set(row.day, row)
+  for (const row of days) byDay.set(row.day, row)
+  return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
 }
