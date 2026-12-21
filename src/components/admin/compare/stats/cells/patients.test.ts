@@ -83,7 +83,7 @@ describe('AC-12509.4 환자 15장의 값', () => {
   })
 
   it('AC-12509.4: c6은 만 원 한 자리, c23은 예약 잡은 신환 비율이다', () => {
-    const data = withSlice(data30(), { value: { n: 10, average: 246_900, times: 2.1 }, rsv: { days: 3, late: 1, first: 9, rsvFirst: 5 } })
+    const data = withSlice(data30(), { value: { n: 10, average: 246_900, times: 2.1, perVisit: null, lines: null }, rsv: { days: 3, late: 1, first: 9, rsvFirst: 5, d90: 4, rsvD90: 1, notClosed: 0 } })
     expect(textOf('c6', data)).toBe('24.6만 원')
     expect(textOf('c23', data)).toBe('55.5%')
   })
@@ -109,11 +109,11 @@ describe('AC-12509.4 환자 15장의 값', () => {
 
   it('AC-12509.4: c21은 다녀간 환자 수와 가장 많은 나이대다(생년월일 없음은 안 고른다)', () => {
     const mix = { people: 1500, age: [['생년월일 없음', 700], ['40대', 300], ['50대', 500]], insurance: [['건강보험', 1500]], town: [] } as NonNullable<PatientsSlice['mix']>['all']
-    const data = withSlice(data30(), { mix: { all: mix, new: mix } })
+    const data = withSlice(data30(), { mix: { all: mix, new: mix, towns: null, compared: false } })
     expect(cellOf('c21', data)).toEqual({ kind: 'num', value: 1500, small: '50대' })
     expect(textOf('c21', data)).toBe('1,500명')
     const noAge = { ...mix, age: [['생년월일 없음', 1500]] } as typeof mix
-    expect(cellOf('c21', withSlice(data30(), { mix: { all: noAge, new: noAge } }))).toEqual({ kind: 'num', value: 1500 })
+    expect(cellOf('c21', withSlice(data30(), { mix: { all: noAge, new: noAge, towns: null, compared: false } }))).toEqual({ kind: 'num', value: 1500 })
   })
 
   it('AC-12509.4: c79는 여성 ÷ 온 환자 모두(성별 모름까지)를 버리기 전 값으로 낸다', () => {

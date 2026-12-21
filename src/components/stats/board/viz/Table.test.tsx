@@ -417,7 +417,7 @@ describe('AC-17705.1 · AC-17705.4 42 표: 줄을 누르면 그 묶음 그래프
   const FOOT = '줄을 누르면 그 묶음 그래프가 열려요 · 맨 위 칸 이름을 누르면 큰 차례로 줄 세워요'
   // 바깥 표의 줄만(열린 그래프 안 화면 읽기 표 줄은 빼고)
   const outerRows = (container: HTMLElement) => [...container.querySelector('table')!.tBodies[0]!.rows]
-  const rowOf = (name: string) => screen.getAllByRole('row').find((tr) => tr.querySelector('td')?.textContent?.replace(/^[▸▾]/, '') === name)!
+  const rowOf = (name: string) => screen.getAllByRole('row').find((tr) => tr.querySelector('td')?.textContent?.replace(/^[▸▾]/, '') === name) as HTMLTableRowElement
   const graphs = () => screen.queryAllByRole('region')
   const draw = (mode?: 'stats' | 'preview' | 'report') =>
     render(<Table table={GROUPS} sortable expandable={false} clickRows={false} ctx={ALL} charts={CHARTS} {...(mode === undefined ? {} : { mode })} />)

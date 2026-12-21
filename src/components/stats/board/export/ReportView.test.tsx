@@ -13,7 +13,7 @@ import { Q30 as RETENTION_Q30, retentionBoard } from '../fixtures/retention'
 import { FIXTURE_DOCTORS, revenuePeriod, revenueSources } from '../fixtures/revenue'
 import { RX_CODE_NAMES, rxData } from '../fixtures/rx'
 import { summarySources } from '../fixtures/summary'
-import { deltaView, numParts } from '../format'
+import { deltaView, isZeroRow, numParts } from '../format'
 import { cardModel } from '../models'
 import { BOARD_ITEMS, BOARD_TABS, BOARD_TEMPLATES, itemById, itemsOf } from '../registry'
 import type { ExportPayload } from './html'
@@ -370,12 +370,18 @@ describe('AC-10022.5: 카드 단추 · 보이는 카드 고르기', () => {
   it('AC-10022.5: Supabase를 부르는 특수 부품 카드(custom)는 받은 파일에서 fallback 표로 그린다', () => {
     const { container } = render(<ReportView payload={payload()} />)
     fireEvent.click(within(screen.getByRole('group', { name: '관점' })).getByRole('button', { name: /^전체 보기/ }))
-    const customs = BOARD_ITEMS.filter((item) => {
+    const customs = BOARD_ITEMS.flatMap((item) => {
       const model = cardModel(item, Q30_DATA, ALL)
-      return model.kind === 'ok' && model.viz?.kind === 'custom'
+      return model.kind === 'ok' && model.viz?.kind === 'custom' ? [{ item, model, fallback: model.viz.fallback }] : []
     })
-    expect(customs.length).toBeGreaterThan(0)
-    for (const item of customs) expect(card(container, item.id)!.querySelector('table'), item.id).not.toBeNull()
+    // 줄이 모두 0 · –인 fallback 표는 0 줄 접기(AC-10004.6)로 표가 없고 큰 줄 글만 남는다(지어낸 최근 30일의 53a: 30일이 다 지난 날이 없음, stats-restore AC-17708.5)
+    const drawn = customs.filter(({ fallback }) => fallback.rows.some((row) => !isZeroRow(row, fallback.lefts)))
+    expect(drawn.length).toBeGreaterThan(0)
+    for (const { item } of drawn) expect(card(container, item.id)!.querySelector('table'), item.id).not.toBeNull()
+    for (const { item, model } of customs.filter((one) => !drawn.includes(one))) {
+      expect(card(container, item.id)!.querySelector('table'), item.id).toBeNull()
+      expect(card(container, item.id)!.textContent, item.id).toContain(model.kind === 'ok' ? (model.phrase ?? '') : '')
+    }
   })
 })
 
