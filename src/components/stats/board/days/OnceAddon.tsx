@@ -50,7 +50,7 @@ const ALL = '고른 처방 합쳐서'
 const NO_ORDER: readonly string[] = []
 
 // 덧칸 상자(시안 .addon): 카드와 같은 바탕 · 그림자, 카드 아래 10px
-const BOX = 'mt-2.5 min-w-0 rounded-st border border-transparent bg-surface px-5 pt-4 pb-4.5 shadow-st-card'
+const BOX = 'mt-2.5 min-w-0 rounded-st border border-transparent bg-surface px-5 pt-4 pb-5 shadow-st-card'
 const HEADING = 'text-st-15 leading-6 font-semibold text-st-ink'
 const DESC = 'mt-0.5 text-small text-st-muted'
 // 칩(시안 .pchip): 높이 30 · 둥근 끝, 누른 것 accent 테두리 · accent-soft 바탕 · 600
