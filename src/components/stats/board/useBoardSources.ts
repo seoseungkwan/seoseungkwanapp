@@ -238,6 +238,7 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
     sunap,
     calendar,
     goals,
+    goalsNow,
     bit,
     checks,
     split,
@@ -250,10 +251,10 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
   const sources = useMemo(
     () =>
       boardSources(
-        { period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion, uis },
+        { period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, goalsNow, bit, checks, split, lines, report, totals, months, helperVersion, uis },
         { server: { ...tables, peers: peerRows }, ...shownMine },
       ),
-    [period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion, uis, tables, peerRows, shownMine],
+    [period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, goalsNow, bit, checks, split, lines, report, totals, months, helperVersion, uis, tables, peerRows, shownMine],
   )
   const ytdKey = `${ytdRead.from}|${ytdRead.to}`
   const ytdShown = ytdDays !== null && ytdDays.key === ytdKey ? ytdDays.days : null

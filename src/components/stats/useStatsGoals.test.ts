@@ -261,3 +261,12 @@ describe('AC-17801.1 goalDayOf: 목표를 읽을 날', () => {
     expect(goalDayOf({ from: '2026-11-01', to: '2026-11-30' }, '2026-11-30')).toBe('2026-11-30')
   })
 })
+
+describe('AC-17801.4 useStatsGoals(null): 읽지 않는다', () => {
+  it('AC-17801.4: 날이 null이면 목표 · 하루 매출을 읽지 않고 null이다', async () => {
+    const { result } = renderHook(() => useStatsGoals(null))
+    await act(async () => {})
+    expect(result.current).toBeNull()
+    expect(loadGoal).not.toHaveBeenCalled()
+  })
+})

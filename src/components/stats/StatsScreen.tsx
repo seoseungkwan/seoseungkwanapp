@@ -336,6 +336,10 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   // 보고 기간이 보는 기간과 다른 달이면 그 달의 작년 같은 날들 저장된 숫자도 읽어 보고 자료에 더한다(rx-pick-yoy AC-17603.4 — 미리 보기 · 인쇄 · [HTML로 받기])
   const ownYear = sameDays(main.period.range, period.range) ? null : yearAgoOf(period)
   const yearAgo = useYearAgoDays(ownYear, loads)
+  // 보고 기간 목표(goal-done-month AC-17801.4): 판 목표 · 오늘 목표 어느 날과도 다를 때만(판은 이번 달 · 보고는 지난달) 따로 읽는다
+  const goalDay = goalDayOf(period.range, today)
+  const goalKnown = main.goals === null || main.goals.today === goalDay || main.goalsNow?.today === goalDay
+  const ownGoals = useStatsGoals(goalKnown ? null : goalDay, loads)
   const month = period.range.from.slice(0, 7)
   const ask = `${loads}|${period.range.from}|${period.range.to}|${period.prev?.from ?? ''}|${period.prev?.to ?? ''}`
   const [asked, setAsked] = useState<{ ask: string; totals: BoardTotals | null } | null>(null)
@@ -371,8 +375,8 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
     // 불러오기 전(AC-10040.1): 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다. 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다
     const plain = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
     const base = yearAgo.length === 0 ? plain : { ...plain, days: withYearAgoDays(plain.days, yearAgo) }
-    return reportSources(base, period, { totals, revenue: revenueIn, uis: uisOwn })
-  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers, yearAgo])
+    return reportSources(base, period, { totals, revenue: revenueIn, uis: uisOwn, ...(ownGoals === null ? {} : { goals: ownGoals }) })
+  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers, yearAgo, ownGoals])
   const data = useMemo(() => withYtd(collectAll(sources), ytd), [sources, ytd])
   useEffect(() => {
     onSources?.(sources)
@@ -480,8 +484,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const plan = useMemo(() => viewPlan(picked, clock, savedAt), [picked, clock, savedAt])
   const { period, base } = plan
-  // 목표: 끝난 달을 보면 그 달 목표(goal-done-month AC-17801.2), 아니면 오늘이 든 달
-  const goals = useStatsGoals(goalDayOf(period.range, today), data.revision + revenueSyncs)
+  // 목표: 오늘이 든 달 목표는 늘 읽고, 끝난 달을 보면 그 달 목표도 읽어 판에 쓴다(goal-done-month AC-17801.2).
+  // 그때 오늘 것은 goalsNow로 실어 보고 · 받기의 이번 달 · 최근 n일 기간이 쓴다(AC-17801.4)
+  const goalDay = goalDayOf(period.range, today)
+  const goalsToday = useStatsGoals(today, data.revision + revenueSyncs)
+  const goalsDone = useStatsGoals(goalDay === today ? null : goalDay, data.revision + revenueSyncs)
+  const goals = goalsDone ?? goalsToday
+  const goalsNow = goalsDone === null ? undefined : goalsToday
   // 한 달 보기로 바로 앞과 견주면 처방 골라 보기 표가 작년 같은 날들과도 견준다 — 그 날들 저장된 숫자를 한 번 읽어 카드 날 숫자에 더한다(rx-pick-yoy AC-17603.1).
   // 여러 날에서 달 하나를 고르면 날 숫자 읽기(useStatsData)가 이미 작년 같은 날들을 읽는다
   const yearAgo = useYearAgoDays(period.span === 'month' ? yearAgoOf(period) : null, wideRevision)
@@ -661,6 +670,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     sunap: sunapShown,
     calendar,
     goals,
+    goalsNow,
     bit,
     checks: loads > 0 ? null : (snapReady?.checks ?? null),
     split: loads > 0 ? (answered?.view ?? null) : (snapReady?.split ?? null),

@@ -1,6 +1,7 @@
 import { truncatedOne } from '@/components/charts/format'
 import type { BoardPeriod, Delta, Num, NumUnit, PeriodKind, RxPick, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardRxGroup } from './collect'
+import { goalDayOf } from './goalDay'
 
 // 카드 글자 모양 한 곳(stats-board REQ-10004, design.md §8, notes.md '말 규칙'). 카드 틀 · 그림 · 표 · 표 복사가 같이 쓴다.
 // 보이는 숫자는 버린다(반올림 안 함, plan.md §5) — 부동소수 오차(0.29 × 100 = 28.999…)는 아주 작은 값을 더한 뒤 자른다.
@@ -125,7 +126,9 @@ export function periodTag(kind: PeriodKind, period: BoardPeriod): { text: string
     return { text: Number.isFinite(month) && month >= 1 ? `${(month % 12) + 1}월` : '다음 달', fixed: true }
   }
   if (kind === 'goalMonth') {
-    const wholeMonth = !period.partial && (period.key === 'last' || period.key === 'this' || period.key.startsWith('m'))
+    // 다 끝난 한 달 그대로면 열쇠와 상관없이 그 달(한 달 보기의 지난 달 · 12/1의 최근 30일 — goal-done-month AC-17801.5, 목표를 읽는 달과 같다)
+    const finished = goalDayOf(period.range, period.today) !== period.today
+    const wholeMonth = finished || (!period.partial && (period.key === 'last' || period.key === 'this' || period.key.startsWith('m')))
     const month = monthOf(period.range.from)
     return { text: wholeMonth && month >= 1 && month <= 12 ? `${month}월` : '이번 달', fixed: true }
   }

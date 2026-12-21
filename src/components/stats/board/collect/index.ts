@@ -56,6 +56,8 @@ export type BoardSources = {
   revenue: RevenueInput | null // 지금 revenueView 입력
   calendar: StatsCalendarShown | null
   goals: StatsGoalsShown | null
+  /** 오늘이 든 달 목표 — goals가 끝난 달 것일 때만 있다(보고 · 받기의 이번 달 · 최근 n일 기간이 쓴다, goal-done-month AC-17801.4) */
+  goalsNow?: StatsGoalsShown | null
   sunap: StatsSunapShown | null
   rxGroups: readonly StatsRxGroup[] // 통계 처방별 추세 묶음(빼는 처방 · 조건 칸이 있으면 열쇠가 통계 탭과 같아진다)
   doctors: readonly { code: string; name: string }[]

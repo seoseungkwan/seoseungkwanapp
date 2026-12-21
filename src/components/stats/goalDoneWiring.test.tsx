@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
@@ -210,5 +210,31 @@ describe('AC-17801.2 끝난 달을 보면 그 달 목표', () => {
     await waitFor(() => expect(tabBar()).toBeTruthy())
     await waitFor(() => expect(vi.mocked(loadGoal)).toHaveBeenCalled())
     expect(new Set(vi.mocked(loadGoal).mock.calls.map((call) => call[1]))).toEqual(new Set(['2026-11']))
+  }, 30_000)
+})
+
+describe('AC-17801.3 · AC-17801.4 목표 적기 · 보고 기간 목표', () => {
+  it('AC-17801.3: 이번 달 카드의 [목표 적기]는 이번 달(11월)로 저장하고, 끝난 달(10월) 카드에는 단추가 없다', async () => {
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    const write = await waitFor(() => within(goalCard()!).getByRole('button', { name: '목표 적기' }))
+    fireEvent.click(write)
+    fireEvent.change(within(goalCard()!).getByLabelText('내원 (건)'), { target: { value: '200' } })
+    fireEvent.click(within(goalCard()!).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(vi.mocked(saveGoal)).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(saveGoal).mock.calls[0]![1]).toBe('2026-11')
+    fireEvent.change(periodSelect(), { target: { value: 'last' } })
+    await waitFor(() => expect(goalCard()?.textContent ?? '').toContain('10월'))
+    expect(within(goalCard()!).queryByRole('button', { name: '목표 적기' })).toBeNull()
+    expect(within(goalCard()!).queryByRole('button', { name: '목표 고치기' })).toBeNull()
+  }, 30_000)
+
+  it('AC-17801.4: 판은 이번 달이고 보고(처음 = 월말 원장님 보고, 지난달)는 10월이면 보고가 10월 목표를 따로 읽어 10월 결과를 보인다', async () => {
+    vi.mocked(loadGoal).mockImplementation(async (_client, month) => (month === '2026-10' ? { visits: 300, newPatients: null, revenue: null } : { visits: null, newPatients: null, revenue: null }))
+    draw()
+    await waitFor(() => expect(tabBar()).toBeTruthy())
+    fireEvent.click(within(tabBar()).getAllByRole('tab').find((tab) => (tab.textContent ?? '').startsWith('보고 '))!)
+    await waitFor(() => expect(vi.mocked(loadGoal).mock.calls.map((call) => call[1])).toContain('2026-10'))
+    await waitFor(() => expect(pageText()).toContain('10월 목표 1가지 가운데 1가지를 채웠어요'))
   }, 30_000)
 })

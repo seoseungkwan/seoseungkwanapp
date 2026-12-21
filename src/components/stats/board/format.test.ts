@@ -287,3 +287,13 @@ describe('AC-10003.4: 집계 중 그림', () => {
     expect(vizPartial(null)).toBe(false)
   })
 })
+
+describe('AC-17801.5 목표 꼬리표는 다 끝난 한 달이면 열쇠와 상관없이 그 달', () => {
+  it('AC-17801.5: 한 달 보기의 지난 달 · 12/1에 본 최근 30일(11/1–11/30)은 그 달 이름, 끝나지 않았거나 한 달이 아니면 이번 달이다', () => {
+    const monthView: BoardPeriod = { ...PERIOD, key: 'custom', name: '10월', range: { from: '2026-10-01', to: '2026-10-31' }, span: 'month' }
+    expect(periodTag('goalMonth', monthView)).toEqual({ text: '10월', fixed: true })
+    expect(periodTag('goalMonth', { ...PERIOD, range: { from: '2026-11-01', to: '2026-11-30' }, today: '2026-12-01' })).toEqual({ text: '11월', fixed: true })
+    expect(periodTag('goalMonth', { ...monthView, range: { from: '2026-12-01', to: '2026-12-31' } })).toEqual({ text: '이번 달', fixed: true })
+    expect(periodTag('goalMonth', { ...monthView, range: { from: '2026-10-02', to: '2026-10-31' } })).toEqual({ text: '이번 달', fixed: true })
+  })
+})

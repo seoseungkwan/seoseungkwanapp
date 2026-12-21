@@ -260,3 +260,22 @@ describe('AC-17711.1 · AC-17711.3 병원 정보 휴진일을 71 셈에 넘김',
     300_000,
   )
 })
+
+describe('AC-17801.4 reportSources — 보고 기간에 맞는 목표', () => {
+  const goalsAt = (today: string) => ({ today, goal: { visits: 1, newPatients: null, revenue: null }, revenue: [], onReread: () => undefined, onSave: async () => undefined })
+  const LAST_MONTH = boardPeriod({ key: 'last' }, { today: TODAY, savedAt: null })
+  it('AC-17801.4: 판이 끝난 달 목표면 이번 달 · 최근 n일 보고는 오늘 목표(goalsNow)를, 판과 같은 달 보고는 판 목표를 쓴다', () => {
+    const done = goalsAt(LAST_MONTH.range.to)
+    const now = goalsAt(TODAY)
+    const main = { ...blankSources(LAST_MONTH), goals: done, goalsNow: now }
+    expect(pure.reportSources(main, PERIOD, { totals: totalsOf(), revenue: null }).goals).toBe(now)
+    expect(pure.reportSources(main, { ...LAST_MONTH, prev: null }, { totals: totalsOf(), revenue: null }).goals).toBe(done)
+  })
+  it('AC-17801.4: 판 · 오늘 목표 어느 날과도 다르면 보고가 읽은 목표(own.goals)를 쓰고, 없으면 못 읽음(null)이다', () => {
+    const now = goalsAt(TODAY)
+    const main = { ...blankSources(PERIOD), goals: now }
+    const own = goalsAt(LAST_MONTH.range.to)
+    expect(pure.reportSources(main, LAST_MONTH, { totals: totalsOf(), revenue: null, goals: own }).goals).toBe(own)
+    expect(pure.reportSources(main, LAST_MONTH, { totals: totalsOf(), revenue: null }).goals).toBeNull()
+  })
+})

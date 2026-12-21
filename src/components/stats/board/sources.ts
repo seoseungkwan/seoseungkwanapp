@@ -23,6 +23,7 @@ import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks } from '@/t
 import type { BoardPeriod } from '@/types/statsBoard'
 import type { BoardData, BoardSources, StaffMonth } from './collect'
 import { collectSummary, type SummarySlice } from './collect/summary'
+import { goalDayOf } from './goalDay'
 import { boardPeriod, monthPeriodKey, savedSales, type PeriodPick } from './periods'
 
 // 통계 탭 자료 모으기의 순수 함수(spec stats-board TASK-21, compare-all TASK-2 design.md §2): 이미 읽은 값 → BoardSources 모양 바꾸기만.
@@ -44,6 +45,8 @@ export type BoardSourceParts = {
   sunap: StatsSunapShown | null
   calendar: StatsCalendarShown | null
   goals: StatsGoalsShown | null
+  /** 오늘이 든 달 목표 — goals가 끝난 달 것일 때만 준다(goal-done-month AC-17801.4) */
+  goalsNow?: StatsGoalsShown | null
   /** 이 기기 세 칸 답(ready) 또는 저장본 bit */
   bit: Extract<BitSectionsView, { kind: 'ready' }> | null
   checks: StatsChecks | null
@@ -123,6 +126,7 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
     revenue: revenueIn,
     calendar: parts.calendar,
     goals: parts.goals,
+    ...(parts.goalsNow === undefined ? {} : { goalsNow: parts.goalsNow }),
     sunap: parts.sunap,
     rxGroups: groups.state === 'ready' ? groups.groups : [],
     doctors: doctorsOf(totals, bit),
@@ -195,7 +199,19 @@ export const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === nul
  * 다른 기간 것으로 바꿀 값. bit · checks · split · lines = 그 기간 비트 세 칸 · 확인할 자료 · 처방별 신환·재진 · 만든 줄이 있을 때만
  * (비교할 쪽을 고르면 Worker에 그 기간으로 따로 묻는다, spec stats-compare design.md §7). 없으면 비운다
  */
-export type OwnSources = Pick<BoardSources, 'totals' | 'revenue' | 'uis'> & Partial<Pick<BoardSourceParts, 'bit' | 'checks' | 'split' | 'lines'>>
+export type OwnSources = Pick<BoardSources, 'totals' | 'revenue' | 'uis'> &
+  Partial<Pick<BoardSourceParts, 'bit' | 'checks' | 'split' | 'lines'>> & {
+    /** 보고 기간 목표를 따로 읽었으면 그것(판 · 오늘 목표 어느 날과도 다를 때, goal-done-month AC-17801.4) */
+    goals?: StatsGoalsShown | null
+  }
+
+/** 보고 기간에 맞는 목표: 따로 읽은 것 → 그 기간 목표를 읽을 날이 판 목표의 날이면 판 것 → 오늘 목표의 날이면 오늘 것 → 못 읽음 */
+function goalsFor(main: BoardSources, period: BoardPeriod, own: OwnSources): StatsGoalsShown | null {
+  if (own.goals !== undefined) return own.goals
+  const day = goalDayOf(period.range, period.today)
+  if (main.goals === null || main.goals.today === day) return main.goals
+  return main.goalsNow != null && main.goalsNow.today === day ? main.goalsNow : null
+}
 
 /**
  * 보고 기간 자료(AC-10021.6): 보는 기간과 같으면 그대로. 다르면 기간 · 합계 · 매출을 보고 기간 것으로 바꾸고,
@@ -221,7 +237,7 @@ export function reportSources(
           doctorRx: own.bit?.doctorRx ?? null,
           lines: own.lines ?? null,
         }
-  return { ...main, period, totals: own.totals, revenue: own.revenue, ...bits, uis: own.uis ?? null }
+  return { ...main, period, totals: own.totals, revenue: own.revenue, ...bits, uis: own.uis ?? null, goals: goalsFor(main, period, own) }
 }
 
 /** 89 올해 누적 칸만 바꿔 끼운다(보고 기간 자료도 같은 값을 쓴다) */

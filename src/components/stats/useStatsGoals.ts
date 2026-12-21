@@ -1,8 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { addDays, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
-import type { DateRange } from '@/types/dates'
+import { addDays, monthOf } from '@/lib/analytics/dates'
 import type { DayValue } from '@/lib/analytics/goalPace'
 import { revenueDayValues } from '@/lib/revenue/summary'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
@@ -38,25 +37,26 @@ function startOf(now: Held | null, key: string, month: string): Held {
   return { key, month, goal: now.goal === 'failed' ? 'reading' : now.goal, revenue: now.revenue === 'failed' ? 'reading' : now.revenue }
 }
 
-/**
- * 목표를 읽을 날(goal-done-month AC-17801.1): 보는 기간이 다 끝난 한 달 그대로면 그 달 말일, 아니면 오늘.
- * 모으기(board/collect/summary.ts finishedMonth) · 의원 비교(goalMonth · goalsOf)와 같은 규칙이라, 끝난 달이면 그 달 목표 · 그 날 앞 56일 매출을 읽어 그 달 결과가 나온다
- */
-export function goalDayOf(range: DateRange, today: string): string {
-  const whole = monthRange(monthOf(range.from))
-  return range.from === whole.from && range.to === whole.to && compareYmd(whole.to, today) < 0 ? whole.to : today
-}
+export { goalDayOf } from './board/goalDay'
 
-/** revision: 늘면 다시 읽는다(통계 화면이 [비트에서 불러오기]·저장·매출 읽기가 끝날 때 늘린다) */
-export function useStatsGoals(today: string, revision = 0): StatsGoalsShown {
-  const month = monthOf(today)
-  const from = addDays(today, -AVERAGE_DAYS)
-  const to = addDays(today, -1)
+/**
+ * revision: 늘면 다시 읽는다(통계 화면이 [비트에서 불러오기]·저장·매출 읽기가 끝날 때 늘린다).
+ * 날이 null이면 읽지 않고 null이다(보고 칸이 판과 다른 달 목표가 필요할 때만 읽게, goal-done-month AC-17801.4)
+ */
+export function useStatsGoals(today: string, revision?: number): StatsGoalsShown
+export function useStatsGoals(day: string | null, revision?: number): StatsGoalsShown | null
+export function useStatsGoals(day: string | null, revision = 0): StatsGoalsShown | null {
+  const off = day === null
+  const today = day ?? ''
+  const month = off ? '' : monthOf(today)
+  const from = off ? '' : addDays(today, -AVERAGE_DAYS)
+  const to = off ? '' : addDays(today, -1)
   const [attempt, setAttempt] = useState(0)
-  const key = `${month}|${from}|${to}|${attempt}|${revision}`
+  const key = off ? 'off' : `${month}|${from}|${to}|${attempt}|${revision}`
   const [held, setHeld] = useState<Held | null>(null)
 
   useEffect(() => {
+    if (key === 'off') return
     let current = true
     // 둘 다 끝나기 전에 먼저 온 쪽을 보인다
     const put = (part: Partial<Pick<Held, 'goal' | 'revenue'>>) => {
@@ -89,5 +89,5 @@ export function useStatsGoals(today: string, revision = 0): StatsGoalsShown {
 
   // 열쇠가 바뀐 뒤 첫 답이 오기 전에도 같은 달이면 앞서 읽은 값을 보인다
   const shown = held?.key === key ? held : startOf(held, key, month)
-  return { today, goal: shown.goal, revenue: shown.revenue, onReread, onSave }
+  return off ? null : { today, goal: shown.goal, revenue: shown.revenue, onReread, onSave }
 }
