@@ -64,7 +64,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
     "which": "sameDay",          // "sameDay" 그날 것 | "prevDay" 전날 것 (아침에 채울 때)
     "missed": true               // 놓친 날 채우기 (최근 7일까지)
   },
-  "codes": { … },                // 웹 UisErpSettings 모양. 다듬기는 TASK-5 UisSettings.Read
+  "codes": { … },                // 웹 UisErpSettings 모양 + excludes(AC-17024.3). 다듬기는 TASK-5 UisSettings.Read
   "scheduleOwner": "standalone"  // "standalone" | "helper"(나중). 화면에 없음, 가져오기로 못 바꿈
 }
 ```
@@ -76,19 +76,19 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 
 ## 4. 관 말 (`ErpAuto.Core/Contracts/AgentMessages.cs`)
 
-한 줄 JSON(UTF-8, 끝 `\n`). **요청 64KiB까지(`update`만 64MiB), 답 1MiB까지**(코드 2,000줄 × 한글 이름이 약 200KiB). 모든 말에 `v: 1` · `id`(요청 번호 1~2^31). 일꾼 · 트레이 양쪽은 `AgentMessages.Parse`/`Write` · `PipeLine.Read(stream, max)`만 쓴다(TASK-10 · 11이 나란히 만들 수 있게).
+한 줄 JSON(UTF-8, 끝 `\n`). **요청 256KiB까지(규칙 340개, AC-17003.7. `update`만 64MiB), 답 1MiB까지**(코드 2,000줄 × 한글 이름이 약 200KiB). 모든 말에 `v: 1` · `id`(요청 번호 1~2^31). 일꾼 · 트레이 양쪽은 `AgentMessages.Parse`/`Write` · `PipeLine.Read(stream, max)`만 쓴다(TASK-10 · 11이 나란히 만들 수 있게).
 
 | 트레이 → 일꾼 | 칸 | 일꾼 답 |
 |---|---|---|
 | `check` | 없음 | `{ ok, fstat: "running"|"login"|"none", version: "6.0.0.9"|null, screen: true|false }` |
-| `export` | `date: "YYYY-MM-DD"` | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
+| `export` | `date: "YYYY-MM-DD"` · `rules?: [{ key, code, with: [1~5], all }]`(AC-17024.4) | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
 | `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty, amount }] }` |
 | `codes-year` | `days: 30 \| 91 \| 365` | `progress`(한 번에 받을 때 total 1, 나눠 받을 때 total 4) → `{ ok, from, to, rows: [{ code, name, qty, amount }], missing?: [{ from, to }], code?: "E-…", cut?: n }`(`missing` · `code`는 일부만 받았을 때, `cut`은 5,000개를 넘어 뺀 수) |
 | `cancel` | 없음 | `{ ok }` (도는 일은 AC-17011.8 규칙으로 `E-AUTO-CANCELLED`) |
 | `update` | `version` · `sha256` · `sig` · `zip: base64` | `{ ok }` 또는 `E-AUTO-UPDATE-*`(TASK-12) |
 
 - 실패 답은 `{ ok: false, code: "E-…" }`와 그날 코드 줄(`rows`, 있을 때만, AC-17003.3)뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
-- `export`의 보고서 2 `read.rows` 줄에는 총액을 못 읽은 때만 `unread: true`가 붙는다(대소문자를 묶은 코드는 그 줄 가운데 하나라도 못 읽으면)(웹 `ErpUisRead`에 없는 칸, AC-17005.5). `days`는 `codes-year`만 싣고 다른 값이면 `E-AUTO-PIPE-BAD`
+- `export`의 보고서 2 `read.rows` 줄에는 총액을 못 읽은 때만 `unread: true`가 붙는다(대소문자를 묶은 코드는 그 줄 가운데 하나라도 못 읽으면)(웹 `ErpUisRead`에 없는 칸, AC-17005.5). 총투여량을 못 읽은 줄에는 `unreadQty: true`(AC-17005.6), 규칙이 있는 회차의 `read`에는 `excluded: [{ key, code, qty? }]`(AC-17024.4)가 붙는다. `days`는 `codes-year`만 싣고 다른 값이면 `E-AUTO-PIPE-BAD`
 - `total` = 이번에 받을 보고서 수(1판 6, 예약환자통계 창이 다르면 4). `inputAt` = 운전기가 마지막으로 입력을 넣은 때(ms, 없으면 0). 지금은 UIA 패턴만 써서 0이고, TASK-4 줄 클릭이 채운다
 - `report` 번호 = 웹 `UisListPanel.tsx` `REPORTS` 차례: 1 수입통계 › 일일수입통계 위쪽 표 · 2 진료통계 › 기간별처방통계 위쪽 표 · 3 인원통계 › 내원일별환자현황 위쪽 표 · 4 같은 보고서 아래쪽 표 · 5 인원통계 › 예약환자통계 위쪽 표 · 6 같은 보고서 아래쪽 표. 화면 이름은 `일일수입통계` · `기간별처방통계` · `내원일별환자현황 위쪽 표` · `내원일별환자현황 아래쪽 표` · `예약환자통계 위쪽 표` · `예약환자통계 아래쪽 표`(웹 '표 하나'인 1은 실제로는 위쪽 표 `btnExcel1`이다 — 따라 보기)
 - `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. `codes`는 기간 한 번 검색을 쓰지 않는다
@@ -128,15 +128,15 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 번호 | 메뉴 단추 | 나무 항목(이름 그대로) | 창 종류 | 엑셀 단추 |
 |---|---|---|---|---|
 | 1 | `수입통계` | `일일수입통계` | `frmTwoGrid` | `btnExcel1`만 — **`btnExcel2`(아래쪽 환자 줄) 금지** |
-| 2 | `진료통계` | `기간별처방통계` | `frmThreeGrid` | `btnExcel1` |
+| 2 | `진료통계` | `기간별처방통계` | `frmThreeGrid` | `btnExcel1`. 규칙이 있을 때만 아래 두 표도(6-6절) |
 | 3 | `인원통계` | `내원일별환자현황` | `frmTwoGrid` | `btnExcel1` |
 | 4 | `인원통계` | `내원일별환자현황` | `frmTwoGrid` | `btnExcel2` — 맞춰 보기(아래) |
 | 5 | `인원통계` | `예약환자통계` | `frmTwoGrid`일 때만(U13) | `btnExcel1` |
 | 6 | `인원통계` | `예약환자통계` | `frmTwoGrid`일 때만(U13) | `btnExcel2` — 맞춰 보기(아래) |
 
 - `일별수입통계`(`frmOneGrid`)는 이름이 비슷해 헷갈린다. 나무 항목은 글자가 꼭 같을 때만 고른다
-- 부르는 이름 목록(이 밖은 부르지 않음): `toolBar1`(단추 셋) · `trView`(항목 넷) · `frmTwoGrid` · `frmThreeGrid` · `cbxDura` · `dateTimePicker`(둘: 시작 · `pnlDate` 안 끝) · `pnlDate` · `cbxOI` · `cbxCli` · `btnSearch` · `btnAgo` · `btnNext`(검색 줄, `cbxDura` '일'일 때 날짜 맞추기만, AC-17011.7) · `frmSearch`(읽기만) · `btnExcel1` · `btnExcel2`(보고서 4 · 6만) · 저장 창(`#32770`)의 파일 이름 칸(id 1001) · `저장(&S)`(id 1) · `취소`(id 2, 우리가 연 저장 창만)
-- 쓰는 패턴: Invoke · SelectionItem.Select · ExpandCollapse · (읽기) Value · Toggle 상태. 글 넣기는 6-3절 창 말. 전역 마우스 · 키 입력은 쓰지 않는다(REQ-17022 한 번 클릭만 예외, TASK-4. 정한 칸에만 보내는 창 말은 6-2절)
+- 부르는 이름 목록(이 밖은 부르지 않음): `toolBar1`(단추 셋) · `trView`(항목 넷) · `frmTwoGrid` · `frmThreeGrid` · `cbxDura` · `dateTimePicker`(둘: 시작 · `pnlDate` 안 끝) · `pnlDate` · `cbxOI` · `cbxCli` · `btnSearch` · `btnAgo` · `btnNext`(검색 줄, `cbxDura` '일'일 때 날짜 맞추기만, AC-17011.7) · `frmSearch`(읽기만) · `btnExcel1` · `btnExcel2`(보고서 4 · 6만) · 보고서 2의 아래 두 표 엑셀 단추(규칙이 있을 때만, 6-6절) · 저장 창(`#32770`)의 파일 이름 칸(id 1001) · `저장(&S)`(id 1) · `취소`(id 2, 우리가 연 저장 창만)
+- 쓰는 패턴: Invoke · SelectionItem.Select · ExpandCollapse · (읽기) Value · Toggle 상태. 글 넣기는 6-3절 창 말. 전역 마우스 · 키 입력은 쓰지 않는다(REQ-17022 · REQ-17024 한 번 클릭만 예외. 정한 칸에만 보내는 창 말은 6-2절)
 - 차례(보고서 하나): 메뉴 단추 → 나무 항목 → 창 종류 확인(표와 다르면 `E-AUTO-UIS-SCREEN`, 보고서 5는 그 보고서만 빔) → `cbxDura` '일' → 두 `dateTimePicker`에 `yyyy-MM-dd` → 다시 읽어 확인 → `cbxOI` · `cbxCli` '전체' → `btnSearch` → 끝 기다림 → 표의 엑셀 단추 → 저장 창 → 파일 이름 칸(미리 든 이름 · 처음 폴더 '다운로드')에 `…\out\<회차>\<무작위>.xls` 전체 경로 → **다시 읽어 같고 그 사이 사람 입력이 없을 때만** `저장(&S)` → 그 경로에 파일이 생기고 크기가 1초 동안 그대로이며 읽기 공유로 열림(다른 프로그램이 잡고 있으면 3초, AC-17011.18) → 일꾼에 돌려줌. 저장 뒤 한셀 · 엑셀은 켜지지 않는다(따라 보기)
 - 끝 기다림: `btnSearch` 뒤 10초 안에 `btnSearch` 꺼짐 또는 `frmSearch`(288x40) 뜸을 한 번이라도 보고 그 표시가 사라지면 끝(하루치 0.2~0.4초), 못 보면 `E-AUTO-UIS-SCREEN-SEARCH`. 보고서 하나 2분 한도
 - **아래쪽 표 맞춰 받기(REQ-17022, 보고서 4 · 6)**: 검색 뒤 첫 위 줄이 저절로 골라져 아래 표 머리 글이 `보고서이름-[줄 이름]`이 된다(사용자 화면, 12:0x). 하루 검색이면 그날 줄이 이미 골라져 있을 때가 많다. 차례: 위 표 `btnExcel1` 받기 → 일꾼이 N 읽기(4: `visits.people` · `fresh`, 6: `rsv.total` · `visited`) → 아래 표 `btnExcel2` 그대로 받기 → `TwoGridMatch`로 견줌(4: `rows` · `fresh`, 6: `rows` · `visited` · `rsvSpanOf` 하루, 둘 다 요청한 날) → 맞으면 받음. 아니면 `FGridOne`(1702x190)에 **한 번 클릭**: x = 표 왼쪽 + 60px, y = 머리 줄 아래(표 위 + 18px) + 9px부터 18px씩 다섯 칸. 클릭마다 아래 표가 가라앉기(머리 글이 바뀌고 0.5초 그대로)를 기다려 다시 받고 견줌. 다섯 번 안 맞으면 그 보고서 `missing`. 클릭 조건: 사람 입력 3초 없음 · FStat 맨 앞 · 자리가 `FGridOne` 안, 30초 안에 안 맞으면 클릭하지 않음. 두 번 누르기 없음, 커서 되돌림, `inputAt` 알림. 받은 파일은 모두 받는 폴더에서 읽은 바로 뒤 지움
@@ -146,7 +146,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 ### 6-1. 의원 PC 12:19 따라 보기로 더한 것 (명세 고침 2026-12-19)
 - 아래쪽 표 `btnExcel2` → **`frmPrivacyMemo`**(WinForms 548x221, owner = FStat 주 창: 안내 글 둘 · 칸 `tBPrivacyMemo` · `btnOK` "확인(O)" · `btnCancel` "취소(C)") → 확인 뒤 표준 저장 창. 위쪽 표 `btnExcel1`에서는 뜨지 않았다. 운전기는 AC-17011.11대로 정해 둔 사유 글 하나만 넣는다(의사랑 감사 기록에 남는 다운로드 사유 — 사실대로).
 - 저장 뒤 같은 이름 파일이면 '다른 이름으로 저장 확인'(#32770 388x130, DirectUI `예(Y)` · `아니요(N)`) — `아니요` + `E-AUTO-UIS-SAVE`.
-- 위쪽 표 `FGridOne` 1702x190: 머리 줄 약 18px, 줄 높이 약 19px, 첫 줄 가운데 y≈27(사람이 누른 자리). 클릭은 x 60 · y 27 + 19×k. 줄을 눌러도 창 번호 · 크기는 그대로(칸 내용만 바뀜) → 맞춰 보기(REQ-17022)로만 확인한다.
+- 위쪽 표 `FGridOne` 1702x190: 머리 줄 약 18px, 줄 높이 약 19px, 첫 줄 가운데 y≈27(사람이 누른 자리). 클릭은 x 60 · y 27 + 19×k(보고서 4 · 6. 보고서 2는 18×k, 6-6절). 줄을 눌러도 창 번호 · 크기는 그대로(칸 내용만 바뀜) → 맞춰 보기(REQ-17022)로만 확인한다.
 - FStat 표에 `GetScrollBarInfo`를 부르면 우리 쪽이 AccessViolation으로 죽는다 → 스크롤 막대를 묻지 않는다(AC-17011.12).
 - 예약환자통계 아래쪽 표 .xls 21,173바이트(512 배수 아님 → HTML/XML 꼴), 읽기는 앞 바이트로 꼴을 고른다(AC-17004.4).
 
@@ -186,6 +186,24 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - 까닭: 일꾼이 트레이로 보내는 코드 줄에 총액 칸이 없었고, 트레이(`RunEngine.PutRows`)가 그 자리에 0을 적었다. 엑셀은 제대로 읽었다
 - ERP 매출은 `codes.json`이 아니라 그날 받은 보고서 2의 총액으로 세므로 이 0은 ERP에 들어가지 않는다. 다만 엑셀에서 총액을 못 읽은 때를 막는 것이 없어 AC-17005.5를 더했다
 - 의원 PC에서 확인할 것: 위쪽 표 엑셀에 합계 줄이 하나 있고 코드 줄 총액 합과 같은지(다르면 0원 코드가 든 매출 칸이 날마다 빈다)
+
+### 6-6. 같이 있으면 세지 않을 처방 (REQ-17024, 2026-12-21, 판 1.0.3)
+
+의원 PC에서 본 것(점검 4, 2026-12-20 하루 93줄, 사용자가 손으로 본 것 포함):
+- 위 표 1702x658 · 머리 줄 18px · 줄 18px. 1 · 2 · 4 · 17 · 21 · 33번째를 눌러 모두 그 줄이 골라졌고, 막대를 끝까지 내린 뒤 31번째 자리 = 90번째 줄. 화면에는 코드 줄 뒤 합계 줄이 하나 더 있다. 엑셀 줄 차례 = 화면 차례, 합계 줄은 맨 아래 하나
+- 세로 막대는 위 표 안의 창(`WindowsForms10.SCROLLBAR…`, 17x654). 막대 빈 곳 한 번 = 한 쪽(35 ~ 37줄), 화살표 한 번 = 1 ~ 3줄(줄 수는 확인 못 함 → 누를 때마다 자리 확인으로 배운다). 막대 상태(`GetScrollBarInfo`)는 묻지 않는다(6-1절)
+- 엑셀 단추 셋: 위 표 것 하나(표 위), 아래 둘은 같은 높이에 왼쪽 표 것(@706) · 오른쪽 표 것(@1654). 오른쪽 표도 개인정보 사유 창이 뜨지 않았다(뜨면 AC-17011.11 그대로)
+- 왼쪽 표 엑셀: 위쪽 글 `[외/입 구분]` `[조 회 일]` `[처방]`, 칸 내원일 · 투여량 · 투여일수 · 총투여량 · 처방횟수, 합계 줄 맨 위. 오른쪽 표 엑셀: 위쪽 글 `[처방]`(맨 앞), 칸 차트번호 · 수진자명 · 내원일 · 투여량 · 투여일수 · 총투여량, 합계 줄 없음. 한 번 받는 데 5초
+- ↓ · Enter · 두 번 누르기를 쓴 점검 바로 뒤 FStat이 .NET 예외로 꺼진 적이 있다(까닭 모름). 마우스 한 번과 엑셀 단추만 쓴 점검 4에서는 끝나고 1분까지 켜져 있었다
+
+만들기:
+- `ErpAuto.Uis`: `RxRead.Lines`(엑셀 줄 그대로: 코드 · 이름 · 총투여량, JSON에 없음) · `RxRead.Excluded`(JSON `excluded`) · `RxSlip.Read(bytes)`(아래 표 하나 → 이름 · 합 · 날짜, 오른쪽이면 차트번호별 총투여량) · `RxRules`(볼 줄 고르기 · 뺄 수 세기, 순수) · `RxPlace`(자리 확인 · 막대 셈, 순수) · `UisErpSettings.Excludes` · `UisCells`가 뺄 수를 뺌 · `UisSettings.CodeKey`(맞춘 글자 = 빈칸 뺀 대문자)
+- `ErpAuto.Fstat`: `IFstatDriver.RxVisible` · `RxClick(자리)` · `RxScroll(쪽 | 위로 조금)` · `RxExport(왼쪽 | 오른쪽)`. 누르는 조건 · 커서 되돌리기 · 두 번 누르기 막기는 `RowClicker` 하나를 같이 쓴다. 이름 목록(`FstatNames.Allowed`)은 그대로 — 아래 표 이름은 부르지 않고 단추 자리로 고른다
+- `ErpAuto.Agent`: 보고서 2를 읽은 바로 뒤(그 창이 떠 있을 때) `RxPatients.Run`. 볼 줄을 위에서 아래로 차례대로 보고, 자리 확인된 화면에서는 줄마다 한 번 누르고 오른쪽 표 하나만 받는다. 회차를 멈추는 번호가 아니면 못 읽어도 보고서 3으로 넘어간다
+- 매출 빼기는 그날 그 코드의 하나 값(총액 ÷ 총투여량)으로 셈한다. 엑셀에 환자마다의 금액이 없어서, 같은 코드의 값이 환자마다 다르면 조금 다를 수 있다(하나 값이 원 단위로 안 떨어지면 비움)
+- 이름 · 총투여량이 같은 두 줄은 엑셀로 못 가르므로 앞뒤로 하나뿐인 줄을 눌러 자리와 '바뀜'을 확인한다(AC-17024.13, 한 줄에 약 18초)
+- 트레이는 받은 `reads`와 함께 그때 보낸 규칙 글을 메모리에 두고, ERP만 다시 채울 때 지금 규칙과 다르면 받기부터 한다(AC-17009.4)
+- 한 코드에 약 6초, 자리 확인 한 번에 약 6초 더 걸린다
 
 ## 7. 시간표 (`ErpAuto.Core/Schedule`, 순수 · 가짜 시계)
 
@@ -250,7 +268,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 채우는 중 도움 줄 | 사람이 누른 회차 | `직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 n분 남음.` |
 | 채우는 중 도움 줄 | ERP 단계에서 [멈추기] 뒤 | `ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.` |
 | 다 채움 | 받지 않은 보고서 있음 | 경고 줄 아래 `엑셀이 없어 비운 칸 n개` |
-| 다 채움 | 총액을 못 믿어 비운 매출 칸 있음(AC-17005.5) | 직접 넣을 칸 줄 끝에 `도수 총금액(총액 못 읽음)` 꼴로 더함 |
+| 다 채움 | 총액을 못 믿어 비운 매출 칸 있음(AC-17005.5) | 직접 넣을 칸 줄 끝에 `도수 총금액(총액 못 읽음)` 꼴로 더함. 총투여량을 못 읽었으면 `씨암(총투여량 못 읽음)`, 뺄 수를 못 알아냈으면 `씨암(같이 있는 처방 못 읽음)` · `씨암 매출(같이 있는 처방 못 읽음)`(AC-17005.6 · 17024.10) |
 | 마지막 못 함 알림 | 다시 하지 않는 실패 | 머리 `12/19 ERP 마감을 못 채웠어요` · 본문 `{지난 글}. 기록에 까닭을 남겼어요.` · [기록 보기] · [지금 다시] |
 | 가져오기 거절 | 모양이 아님 · 64KiB 넘음 | `이 파일은 ERP 자동 마감 설정 파일이 아니에요.` |
 | 닫기 물음 | 저장 안 함 | `저장하지 않은 것이 있어요. 저장할까요?` [저장] [저장 안 함] [취소] |

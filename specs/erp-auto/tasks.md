@@ -144,6 +144,32 @@
 - TDD: required
 - 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 화면(단추 · 알림 줄)은 시안 codes-all.html 승인 뒤에만. 진짜 의사랑 확인은 의원 PC에서
 
+## TASK-18: 같이 있으면 세지 않을 처방 — 셈 · 끊긴 코드 · 총투여량 못 읽음 (판 1.0.3, 2026-12-21)
+- Phase: 2
+- AC: AC-17002.3, AC-17004.7, AC-17005.6, AC-17016.3, AC-17024.3, AC-17024.5, AC-17024.8, AC-17024.9, AC-17024.10
+- REQ: REQ-17002, REQ-17004, REQ-17005, REQ-17016, REQ-17024
+- Files: helper/src/ErpAuto.Uis/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/erp-auto/**
+- Tests: helper/tests/erp-auto-uis.dotnet.test.ts
+- TDD: required
+
+## TASK-19: 같이 있으면 세지 않을 처방 — 줄 누르기 · 환자 줄 표 · 관 (판 1.0.3, 2026-12-21)
+- Phase: 2
+- AC: AC-17003.7, AC-17009.4, AC-17011.11, AC-17011.16, AC-17024.4, AC-17024.6, AC-17024.7, AC-17024.11, AC-17024.12, AC-17024.13
+- REQ: REQ-17003, REQ-17009, REQ-17011, REQ-17024
+- Files: helper/src/ErpAuto.Fstat/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/Contracts/**, helper/src/ErpAuto.Tray/Run/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Fstat.Tests/**
+- Tests: helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
+- TDD: required
+- 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 화면 자리 셈과 차례는 가짜 운전기(`IFstatDriver`)로 시험하고, 진짜 누르기는 점검 4와 같은 코드로 의원 PC에서 확인한다
+
+## TASK-20: 같이 있으면 세지 않을 처방 — 설정 화면 (판 1.0.3, 2026-12-21)
+- Phase: 2
+- AC: AC-17024.1, AC-17024.2, AC-17004.7
+- REQ: REQ-17004, REQ-17024
+- Files: helper/src/ErpAuto.Tray/Ui/**, helper/src/ErpAuto.Tray/Run/CodesFile.cs, helper/tests/ErpAuto.Windows.Tests/**, helper/install-erp-auto/README.md, docs/ADR.md, CLAUDE.md
+- Tests: helper/tests/erp-auto-tray-ui.dotnet.test.ts
+- TDD: required
+- 메모: 화면은 시안 codes-rules.html ② ③ 그대로
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1

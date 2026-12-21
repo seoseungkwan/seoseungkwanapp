@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-auto",
-  "approved_at": "2026-12-21T05:02:38Z",
+  "approved_at": "2026-12-21T05:40:34Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "e2135b55785d0aaf1edfaacc5cb1547fcc4a91d917981d1024ac7fc8aa76873a",
+  "spec_sha256": "5788a234febd0da2c51f4fa2f6988b2864e3adc44f4df2233786b0a7dba965db",
   "scope": [
     ".github/workflows/erp-auto.yml",
     "CLAUDE.md",
@@ -45,6 +45,7 @@
     "helper/src/ErpAuto.Tray/ErpAuto.Tray.csproj",
     "helper/src/ErpAuto.Tray/Program.cs",
     "helper/src/ErpAuto.Tray/Run/**",
+    "helper/src/ErpAuto.Tray/Run/CodesFile.cs",
     "helper/src/ErpAuto.Tray/Run/Erp*.cs",
     "helper/src/ErpAuto.Tray/Run/Idle.cs",
     "helper/src/ErpAuto.Tray/Run/RunEngine.cs",
