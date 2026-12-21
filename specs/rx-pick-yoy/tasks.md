@@ -27,7 +27,7 @@
 
 ## TASK-4: 의원 비교도 작년 같은 날들 처방 줄
 - REQ: REQ-17604
-- AC: AC-17604.1, AC-17604.2
-- Files: src/components/admin/compare/stats/plan.ts, src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.ts, src/components/admin/compare/stats/source.test.ts
-- Tests: src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.test.ts
+- AC: AC-17604.1, AC-17604.2, AC-17604.3
+- Files: src/components/admin/compare/stats/plan.ts, src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.ts, src/components/admin/compare/stats/source.test.ts, src/components/admin/compare/stats/cells/rx.ts, src/components/admin/compare/stats/cells/rx.test.ts
+- Tests: src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.test.ts, src/components/admin/compare/stats/cells/rx.test.ts
 - TDD: required
