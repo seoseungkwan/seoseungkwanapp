@@ -14,6 +14,19 @@ public delegate ErpUisFile UisReader(byte[] bytes, string day);
 /// <summary>진행 알림: 끝난 수 · 모두 · 보고서 번호 · 우리가 넣은 마지막 입력 시각(번호 · 시각만, AC-17003.4)</summary>
 public delegate void ProgressSink(int done, int total, int report, long inputAt);
 
+/// <summary>codes 결과: 코드 줄과 그 날(yyyy-MM-dd)</summary>
+public sealed class CodesRead
+{
+    public CodesRead(string date, IReadOnlyList<CodeRow> rows)
+    {
+        Date = date;
+        Rows = rows;
+    }
+
+    public string Date { get; }
+    public IReadOnlyList<CodeRow> Rows { get; }
+}
+
 /// <summary>
 /// export 한 회차(design.md 4 · 6절): 보고서 1 ~ 6을 받아 읽고 바로 지운다. 아래쪽 표(4 · 6)는 위쪽 표(3 · 5)의 수와
 /// <see cref="TwoGridMatch"/>로 견줘 맞을 때만 받고, 아니면 운전기 줄 클릭(PickRow 0 ~ 4)으로 다시 받고, 끝내 안 맞으면 그 보고서를 빼고 missing(어림 없음, REQ-17022)
@@ -23,9 +36,25 @@ public static class ExportRun
     public const int Total = 6;
     public const int Picks = 5;
 
-    /// <summary>회차 전체를 멈추는 까닭(나머지는 그 보고서만 번호)</summary>
-    /// <summary>회차 전체를 멈출 번호: 멈추기 · 로그인 · 의사랑 백업(30분 기다려도 안 끝남 — 다음 보고서가 또 30분 기다리지 않게, AC-17011.13)</summary>
-    private static bool Fatal(string code) => code == AutoErrors.Cancelled || code == AutoErrors.UisLogin || code == AutoErrors.UisBackup;
+    /// <summary>codes가 거슬러 보는 날 수(어제부터, AC-17015.2)</summary>
+    public const int CodeDays = 3;
+
+    /// <summary>
+    /// 회차 전체를 멈출 번호(나머지는 그 보고서만 번호): 멈추기 · 로그인 · 의사랑 백업(30분 기다려도 안 끝남 — 다음 보고서가 또 30분 기다리지 않게, AC-17011.13) ·
+    /// 받는 폴더 · 환자 엑셀이 남았을 수 있음(AC-17011.16 · 17012.6)
+    /// </summary>
+    private static bool Fatal(string code) =>
+        code == AutoErrors.Cancelled || code == AutoErrors.UisLogin || code == AutoErrors.UisBackup || code == AutoErrors.Folder || AutoErrors.MayRemain(code);
+
+    /// <summary>운전기가 선 번호 + 단계 → 관 번호(정한 낱말 → 정한 번호만, 글 · 값 없음)</summary>
+    private static string CodeOf(FstatException e) => AutoErrors.StepAt(Map(e.Code), e.Step);
+
+    /// <summary>다른 프로그램이 쓰기로 잡고 있던 파일이 HTML 꼴인데 표가 안 닫힘 = 덜 쓰인 파일(AC-17011.18)</summary>
+    private static bool Cut(byte[] bytes)
+    {
+        var text = System.Text.Encoding.ASCII.GetString(bytes).Replace("\0", "");
+        return text.IndexOf("<table", StringComparison.OrdinalIgnoreCase) >= 0 && text.IndexOf("</table", StringComparison.OrdinalIgnoreCase) < 0;
+    }
 
     /// <summary>읽기 까닭 번호를 관 번호로: 알려진 번호는 그대로, 날짜 까닭은 WRONG-DAY, 나머지는 FORMAT</summary>
     internal static string Map(string? code)
@@ -77,7 +106,12 @@ public static class ExportRun
 
     private static ExportFile Missing(int report) => new ExportFile { Report = report };
 
-    private static ErpUisFile Take(RunFolder run, UisReader reader, string path, string date) => reader(run.ReadAndDelete(path), date);
+    private static ErpUisFile Take(RunFolder run, UisReader reader, string path, string date)
+    {
+        var bytes = run.ReadAndDelete(path);
+        if (run.Shared && Cut(bytes)) throw new AgentException(AutoErrors.UisFormat);
+        return reader(bytes, date);
+    }
 
     private static ExportFile Upper(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, Dictionary<int, ErpUisRead> reads)
     {
@@ -90,11 +124,11 @@ public static class ExportRun
         }
         catch (FstatException e)
         {
-            if (Fatal(e.Code)) throw new AgentException(e.Code);
-            // 화면 다름은 운전기가 선 단계까지 번호로 싣는다(정한 낱말 → 정한 번호만, 글 · 값 없음)
-            return Coded(report, AutoErrors.ScreenAt(Map(e.Code), e.Step));
+            var code = CodeOf(e);
+            if (Fatal(code)) throw new AgentException(code);
+            return Coded(report, code);
         }
-        catch (AgentException e) when (e.Code != AutoErrors.Folder)
+        catch (AgentException e) when (!Fatal(e.Code))
         {
             return Coded(report, Map(e.Code));
         }
@@ -125,32 +159,46 @@ public static class ExportRun
         }
         catch (FstatException e)
         {
-            if (Fatal(e.Code)) throw new AgentException(e.Code);
-            return Missing(report);
+            var code = CodeOf(e);
+            if (Fatal(code)) throw new AgentException(code);
+            return Coded(report, code); // 그 칸만 비고 기록에 번호가 남는다(AC-17011.16)
         }
-        catch (AgentException e) when (e.Code != AutoErrors.Folder && e.Code != AutoErrors.Cancelled)
+        catch (AgentException e) when (!Fatal(e.Code))
         {
-            return Missing(report);
+            return Coded(report, Map(e.Code));
         }
     }
 
-    /// <summary>codes(1판): 어제 하루 보고서 2만 받아 웹 uisCodes로 묶음(코드 · 이름 · 총투여량)</summary>
-    public static IReadOnlyList<CodeRow> Codes(IFstatDriver driver, RunFolder run, UisReader reader, string today, CancellationToken cancel, ProgressSink progress)
+    /// <summary>
+    /// codes(1판, AC-17015.2): 어제부터 사흘 전까지 하루씩 거슬러 처방 줄이 있는 첫 날의 보고서 2만 받아 웹 uisCodes로 묶음(코드 · 이름 · 총투여량).
+    /// 쉬는 날은 줄이 없거나 저장 창이 안 뜰 수 있어 하루 더 거슬러 간다. 셋 다 못 받으면 첫 번호, 셋 다 처방이 없으면 `E-AUTO-NO-VALUES`
+    /// </summary>
+    public static CodesRead Codes(IFstatDriver driver, RunFolder run, UisReader reader, string today, CancellationToken cancel, ProgressSink progress)
     {
-        var date = Ymd.AddDays(today, -1);
-        ErpUisFile file;
-        try
+        string? first = null;
+        for (var back = 1; back <= CodeDays; back++)
         {
-            file = Take(run, reader, driver.Export(2, date, run.Path, cancel), date);
+            if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
+            var date = Ymd.AddDays(today, -back);
+            string code;
+            try
+            {
+                var file = Take(run, reader, driver.Export(2, date, run.Path, cancel), date);
+                if (file.Status == "read" && file.Read is RxRead rx)
+                {
+                    if (rx.Rows.Count == 0) continue;
+                    if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
+                    progress(1, 1, 2, driver.LastInputAt);
+                    return new CodesRead(date, CodeRows(rx));
+                }
+                code = Map(file.Code);
+            }
+            catch (FstatException e) { code = CodeOf(e); }
+            catch (AgentException e) { code = Map(e.Code); }
+            if (Fatal(code)) throw new AgentException(code);
+            first ??= code;
         }
-        catch (FstatException e)
-        {
-            throw new AgentException(Map(e.Code));
-        }
-        if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
-        progress(1, 1, 2, driver.LastInputAt);
-        if (file.Status != "read" || file.Read is not RxRead rx) throw new AgentException(Map(file.Code));
-        return CodeRows(rx);
+        throw new AgentException(first ?? AutoErrors.NoValues);
     }
 
     /// <summary>보고서 2 → 웹 uisCodes 묶음(코드 · 이름 · 총투여량만, 금액 · 글 없음)</summary>

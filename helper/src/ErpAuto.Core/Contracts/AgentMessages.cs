@@ -74,6 +74,8 @@ public sealed class AgentReply
     // export · codes
     public IReadOnlyList<ExportFile>? Files { get; set; }
     public IReadOnlyList<CodeRow>? Rows { get; set; }
+    /// <summary>codes: 그 코드 줄의 날(yyyy-MM-dd, AC-17015.2)</summary>
+    public string? Date { get; set; }
 }
 
 /// <summary>관 말(design.md 4절). 모든 말에 `v: 1` · `id`(1 ~ 2^31-1). 실패 답은 `{ ok: false, code }`뿐</summary>
@@ -255,9 +257,10 @@ public static class AgentMessages
         w.WriteEndArray();
     });
 
-    public static string CodesReply(int id, IEnumerable<CodeRow> rows) => Reply(id, w =>
+    public static string CodesReply(int id, IEnumerable<CodeRow> rows, string? date = null) => Reply(id, w =>
     {
         w.WriteBoolean("ok", true);
+        if (date != null) w.WriteString("date", date);
         WriteRows(w, rows);
     });
 
@@ -334,6 +337,12 @@ public static class AgentMessages
             {
                 reply.Rows = ReadRows(rows);
                 if (reply.Rows == null) return null;
+            }
+            var day = Json.Str(root, "date");
+            if (day != null)
+            {
+                if (!Ymd.IsValid(day)) return null;
+                reply.Date = day;
             }
             return reply;
         }

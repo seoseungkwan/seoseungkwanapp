@@ -159,7 +159,52 @@ public sealed class RunFolders
         return Delete(run);
     }
 
-    /// <summary>지우기: 다시 지점은 그 링크만 지우고 따라 들어가지 않는다. 못 지운 수</summary>
+    /// <summary>`out` 안에 속이 남은(0바이트보다 큰) 파일이 있나(AC-17012.6). 다시 지점은 따라가지 않는다. 줄이 맞지 않으면 보지 않는다</summary>
+    public bool HasRows() => Directory.Exists(Out) && Problem(Out) == null && HasRows(Out);
+
+    internal static bool HasRows(string path)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReparsePoint) != 0) return false;
+            if ((attrs & FileAttributes.Directory) != 0) return Directory.GetFileSystemEntries(path).Any(HasRows);
+            return new FileInfo(path).Length > 0;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>못 지우는 파일의 속을 0바이트로(다른 프로그램이 잡고 있어도 함께 쓰기를 허락하면 된다). 부르는 곳이 다시 지점이 아님을 먼저 본다</summary>
+    private static void Empty(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            stream.SetLength(0);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>한셀 · 엑셀이 놓을 때까지 다시 지우는 한도</summary>
+    internal static readonly TimeSpan DeleteWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>지우기(못 지우면 그 자리에서 비움)를 5초까지 되풀이. 못 지운 수</summary>
+    internal static int DeleteFor(Func<int> delete)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (;;)
+        {
+            var failed = delete();
+            if (failed == 0 || clock.Elapsed >= DeleteWait) return failed;
+            System.Threading.Thread.Sleep(200);
+        }
+    }
+
+    /// <summary>지우기: 다시 지점은 그 링크만 지우고 따라 들어가지 않는다. 못 지우는 파일은 속을 비운다. 못 지운 수</summary>
     internal static int Delete(string path)
     {
         FileAttributes attrs;
@@ -185,7 +230,15 @@ public sealed class RunFolders
                 return failed;
             }
             if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, FileAttributes.Normal);
-            File.Delete(path);
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Empty(path);
+                return 1;
+            }
             return 0;
         }
         catch (IOException) { return failed + 1; }
@@ -211,7 +264,13 @@ public sealed class RunFolder : IDisposable
     /// <summary>못 지운 파일 수(수만 기록)</summary>
     public int Failed { get; private set; }
 
-    /// <summary>회차 폴더 바로 안 파일만 읽고 바로 지운다. 밖 파일 · 다시 지점은 `E-AUTO-FOLDER`(밖 파일은 건드리지 않음)</summary>
+    /// <summary>마지막으로 읽은 파일을 다른 프로그램이 쓰기로 잡고 있었나(덜 쓰인 파일일 수 있음, AC-17011.18)</summary>
+    public bool Shared { get; private set; }
+
+    /// <summary>
+    /// 회차 폴더 바로 안 파일만 읽고 바로 지운다. 밖 파일 · 다시 지점은 `E-AUTO-FOLDER`(밖 파일은 건드리지 않음).
+    /// 한셀 등이 잡고 있어도 함께 읽고, 못 지우면 비운 뒤 5초 다시 지우며, 그래도 속이 남으면 `E-AUTO-UIS-LEFT`(AC-17012.6)
+    /// </summary>
     public byte[] ReadAndDelete(string file)
     {
         var full = System.IO.Path.GetFullPath(file);
@@ -221,24 +280,43 @@ public sealed class RunFolder : IDisposable
         {
             attrs = File.GetAttributes(full);
         }
-        catch (IOException) { throw new AgentException(AutoErrors.UisSave); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new AgentException(AutoErrors.UisRead); }
         if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
         {
             Failed += RunFolders.Delete(full);
             throw new AgentException(AutoErrors.Folder);
         }
-        byte[] bytes;
+        byte[]? bytes = null;
+        var code = AutoErrors.UisRead;
         try
         {
-            if (new FileInfo(full).Length > MaxFile) throw new AgentException(AutoErrors.UisFormat);
-            bytes = File.ReadAllBytes(full);
+            if (new FileInfo(full).Length > MaxFile) code = AutoErrors.UisFormat;
+            else bytes = ReadShared(full);
         }
-        catch (IOException) { throw new AgentException(AutoErrors.UisSave); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         finally
         {
-            Failed += RunFolders.Delete(full);
+            Failed += RunFolders.DeleteFor(() => RunFolders.Delete(full));
         }
-        return bytes;
+        if (RunFolders.HasRows(full)) throw new AgentException(AutoErrors.UisLeft);
+        return bytes ?? throw new AgentException(code);
+    }
+
+    private byte[] ReadShared(string full)
+    {
+        Shared = false;
+        try
+        {
+            return File.ReadAllBytes(full);
+        }
+        catch (IOException)
+        {
+            Shared = true;
+            using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            return copy.ToArray();
+        }
     }
 
     public void Dispose()
@@ -247,7 +325,7 @@ public sealed class RunFolder : IDisposable
         _gone = true;
         try
         {
-            Failed += _owner.Remove(Path);
+            Failed += RunFolders.DeleteFor(() => _owner.Remove(Path));
         }
         catch (AgentException)
         {

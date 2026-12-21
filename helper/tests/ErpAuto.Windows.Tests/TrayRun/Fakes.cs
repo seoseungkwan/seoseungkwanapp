@@ -42,6 +42,8 @@ internal sealed class FakeAgent : IAgentLink
     /// <summary>progress i를 보내기 바로 전(시험이 사람 입력 · [멈추기]를 넣는 자리)</summary>
     public Action<int>? Before;
     public int Cancels;
+    /// <summary>멈추라고 했을 때 끝내는 번호</summary>
+    public string CancelCode = AutoErrors.Cancelled;
     /// <summary>보낸 progress 수(마지막 export)</summary>
     public int Sent;
 
@@ -58,11 +60,11 @@ internal sealed class FakeAgent : IAgentLink
         for (var i = 0; i < Steps.Count; i++)
         {
             Before?.Invoke(i);
-            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = AutoErrors.Cancelled };
+            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
             progress?.Invoke(Steps[i]);
             Sent++;
             // 일꾼은 cancel을 받으면 보고서 하나 끝에서 E-AUTO-CANCELLED로 끝낸다
-            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = AutoErrors.Cancelled };
+            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
         }
         return Answer(command, date);
     }
@@ -160,10 +162,13 @@ internal sealed class Rig
     public bool OwnSchedule = true;
     public readonly RunEngine Engine;
     public TrayState? Last;
+    /// <summary>가짜 대신 넣은 일꾼(있을 때만)</summary>
+    public readonly IAgentLink? Link;
 
     /// <summary>2026-12-19(토) 19:31 KST, 켜짐 · 첫 [지금 채우기] 끝남 · 마지막 입력 5분 전. agent를 주면 가짜 대신 그것(진짜 AgentClient 시험)</summary>
-    public Rig(DateTimeOffset? now = null, IAgentLink? agent = null)
+    public Rig(DateTimeOffset? now = null, IAgentLink? agent = null, IRunStore? store = null)
     {
+        Link = agent;
         Clock.Now = now ?? new DateTimeOffset(2026, 12, 19, 19, 31, 0, TimeSpan.FromHours(9));
         Idle.LastInput = Clock.Now.AddMinutes(-5);
         Store.Settings.Auto.On = true;
@@ -179,7 +184,7 @@ internal sealed class Rig
             Awake = Awake,
             Agent = agent ?? Agent,
             Erp = Erp,
-            Store = Store,
+            Store = store ?? Store,
             OwnSchedule = () => OwnSchedule,
             Random8 = () => "k3f9x2ab",
         });

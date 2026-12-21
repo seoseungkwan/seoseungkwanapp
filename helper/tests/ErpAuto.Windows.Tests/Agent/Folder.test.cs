@@ -132,6 +132,103 @@ public class FolderTests
     }
 
     [Fact]
+    public void AC_17012_6_file_held_with_shared_write_is_read_emptied_and_never_keeps_rows()
+    {
+        // 한셀이 저장된 .xls를 열어 잡은 흉내: 함께 읽기 · 쓰기는 되고 지우기는 안 됨
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            var folders = AgentKit.Folders(temp);
+            using var run = folders.Create();
+            var file = Path.Combine(run.Path, "a.xls");
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+            using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                Assert.Equal(new byte[] { 1, 2, 3 }, run.ReadAndDelete(file));
+                Assert.True(run.Shared);
+                Assert.Equal(0, new FileInfo(file).Length);
+                Assert.False(folders.HasRows());
+            }
+            run.Dispose();
+            Assert.False(Directory.Exists(run.Path));
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    [Fact]
+    public void AC_17012_6_file_that_can_neither_be_emptied_nor_deleted_stops_with_left()
+    {
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            var folders = AgentKit.Folders(temp);
+            using var run = folders.Create();
+            var file = Path.Combine(run.Path, "a.xls");
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.Equal("E-AUTO-UIS-LEFT", Assert.Throws<AgentException>(() => run.ReadAndDelete(file)).Code);
+                Assert.True(folders.HasRows());
+            }
+            Assert.Equal(0, folders.CleanLeftovers());
+            Assert.False(folders.HasRows());
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    [Fact]
+    public void AC_17012_6_file_let_go_within_five_seconds_is_deleted()
+    {
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            using var run = AgentKit.Folders(temp).Create();
+            var file = Path.Combine(run.Path, "a.xls");
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+            var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var letGo = new System.Threading.Timer(_ => held.Dispose(), null, 1500, System.Threading.Timeout.Infinite);
+            Assert.Equal(new byte[] { 1, 2, 3 }, run.ReadAndDelete(file));
+            Assert.False(File.Exists(file));
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    [Fact]
+    public void AC_17011_16_file_nobody_may_read_is_read_code()
+    {
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            using var run = AgentKit.Folders(temp).Create();
+            var gone = Path.Combine(run.Path, "gone.xls");
+            Assert.Equal("E-AUTO-UIS-READ", Assert.Throws<AgentException>(() => run.ReadAndDelete(gone)).Code);
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    [Fact]
+    public void AC_17012_2_emptying_does_not_follow_reparse_points()
+    {
+        var temp = AgentKit.NewTemp();
+        var elsewhere = AgentKit.NewTemp();
+        try
+        {
+            var keep = Path.Combine(elsewhere, "keep.txt");
+            File.WriteAllText(keep, "x");
+            var folders = AgentKit.Folders(temp);
+            using (folders.Create()) { }
+            AgentKit.Junction(Path.Combine(folders.Out, "link"), elsewhere);
+            using (new FileStream(keep, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                Assert.False(folders.HasRows());
+                folders.CleanLeftovers();
+            }
+            Assert.Equal("x", File.ReadAllText(keep));
+        }
+        finally { AgentKit.Wipe(temp); AgentKit.Wipe(elsewhere); }
+    }
+
+    [Fact]
     public void AC_17012_3_leftover_run_folders_removed_on_start()
     {
         var temp = AgentKit.NewTemp();

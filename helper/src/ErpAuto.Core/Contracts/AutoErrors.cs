@@ -33,11 +33,33 @@ public static class AutoErrors
     public static string ScreenAt(string code, string? step) =>
         code == UisScreen && step != null && ScreenSteps.TryGetValue(step, out var s) ? s.Code : code;
 
+    /// <summary>저장 단계(운전기 단계 이름 → 번호, AC-17011.16). save-confirm(같은 이름 확인 창)은 E-AUTO-UIS-SAVE 그대로</summary>
+    private static readonly IReadOnlyDictionary<string, string> SaveSteps = new Dictionary<string, string>
+    {
+        ["save-open"] = "E-AUTO-UIS-SAVE-OPEN",
+        ["save-name"] = "E-AUTO-UIS-SAVE-NAME",
+        ["save-press"] = "E-AUTO-UIS-SAVE-FILE",
+        ["save-read"] = "E-AUTO-UIS-READ",
+    };
+
+    /// <summary>운전기 번호 + 선 단계 → 관 번호: 화면 다름 · 저장 못 함만 단계로 가르고 나머지는 그대로</summary>
+    public static string StepAt(string code, string? step) =>
+        code == UisSave && step != null && SaveSteps.TryGetValue(step, out var save) ? save : ScreenAt(code, step);
+
+    /// <summary>받은 환자 엑셀이 PC에 남았을 수 있음: 회차 · 기간을 바로 멈추고 '멈춤' · '기다림'으로 덮지 않는다(AC-17012.6 · 17011.16)</summary>
+    public static bool MayRemain(string? code) => code == UisLeft || code == UisSaveFile;
+
     /// <summary>화면 다름(단계 번호 포함)</summary>
     public static bool IsScreen(string? code) => code != null && (code == UisScreen || code.StartsWith(UisScreen + "-", StringComparison.Ordinal));
     public const string UisWindow = "E-AUTO-UIS-WINDOW";
     public const string UisDateSet = "E-AUTO-UIS-DATE-SET";
     public const string UisSave = "E-AUTO-UIS-SAVE";
+    /// <summary>[저장]을 눌렀는데 받는 폴더에 파일이 없음(다운로드 폴더에 저장됐을 수 있음)</summary>
+    public const string UisSaveFile = "E-AUTO-UIS-SAVE-FILE";
+    /// <summary>저장된 엑셀을 열지 못함</summary>
+    public const string UisRead = "E-AUTO-UIS-READ";
+    /// <summary>받은 엑셀을 비우지도 지우지도 못함(환자 줄이 남음)</summary>
+    public const string UisLeft = "E-AUTO-UIS-LEFT";
     public const string UisSlow = "E-AUTO-UIS-SLOW";
     public const string UisFormat = "E-AUTO-UIS-FORMAT";
     public const string UisWrongDay = "E-AUTO-UIS-WRONG-DAY";
@@ -101,6 +123,12 @@ public static class AutoErrors
         [UisWindow] = Same("의사랑 통계에 모르는 창이 떠서 멈췄어요", "모르는 창", true),
         [UisDateSet] = Same("의사랑 통계에 날짜를 넣지 못했어요", "날짜 못 넣음", true),
         [UisSave] = Same("의사랑 엑셀을 저장하지 못했어요", "엑셀 저장 못 함", true),
+        ["E-AUTO-UIS-SAVE-OPEN"] = Same("의사랑 엑셀 저장 창이 뜨지 않았어요", "저장 창 안 뜸", true),
+        ["E-AUTO-UIS-SAVE-NAME"] = Same("의사랑 저장 창에 파일 이름을 넣지 못했어요", "파일 이름 못 넣음", true),
+        // 다시 하면 다운로드 폴더에 환자 엑셀이 또 쌓일 수 있어 저절로 다시 하지 않는다
+        [UisSaveFile] = Same("의사랑에서 [저장]을 눌렀는데 엑셀이 안 생겼어요. 다운로드 폴더에 남은 엑셀이 없는지 봐 주세요", "저장했는데 파일 없음", false),
+        [UisRead] = Same("받은 엑셀을 열지 못했어요", "엑셀 못 엶", true),
+        [UisLeft] = Same("받은 엑셀을 지우지 못했어요. 한셀 · 엑셀을 모두 닫아 주세요", "엑셀 못 지움", true),
         [UisSlow] = new("의사랑 통계가 응답하지 않아요", "의사랑 통계가 응답하지 않았어요", "의사랑 통계 응답 없음", true),
         [UisFormat] = Same("받은 엑셀 꼴을 읽지 못했어요", "엑셀 꼴 모름", true),
         [UisWrongDay] = Same("받은 엑셀 날짜가 달라 쓰지 않았어요", "엑셀 날짜 다름", true),

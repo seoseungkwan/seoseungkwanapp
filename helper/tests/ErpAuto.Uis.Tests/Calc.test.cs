@@ -119,4 +119,27 @@ public class CalcTests
         var output = new JsonArray(rows.Select(r => (JsonNode)r.ToJson()).ToArray());
         Vectors.Same(c.GetProperty("output"), output, name);
     }
+
+    [Fact(DisplayName = "AC-17015.8 코드를 하나도 안 고르면 멈추지 않고 코드로 세는 칸만 비운다")]
+    public void AC_17015_8_no_codes_leaves_only_code_cells()
+    {
+        const string day = "2026-12-18";
+        var reads = new List<ErpUisRead>
+        {
+            new IncomeRead(day, 100000, 80000, 60000, 40000, 20000, 3, 7, 10, 30000, 10000, new string[0]),
+            new RxRead(day, new[] { new RxLine("MM001", "물리치료", 2, 5000) }, 5000, new string[0]),
+            new VisitsRead(day, 10, 2, new string[0]),
+        };
+        var none = UisSettings.Read(JsonDocument.Parse("null").RootElement);
+        var job = UisJob.Of(reads, none, "auto-2026-12-18-abcd1234", 1);
+        Assert.NotNull(job);
+        var cells = UisCells.Plan(UisDay.Of(reads).Single(), none);
+        var filled = cells.Where(c => c.Value != null).ToList();
+        var unpicked = cells.Where(c => c.Why == "unpicked").ToList();
+        Assert.NotEmpty(filled);
+        Assert.NotEmpty(unpicked);
+        Assert.All(unpicked, c => Assert.Null(c.Value));
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "erpauto-nocodes.txt"),
+            cells.Select(c => c.ToJson().ToJsonString()));
+    }
 }

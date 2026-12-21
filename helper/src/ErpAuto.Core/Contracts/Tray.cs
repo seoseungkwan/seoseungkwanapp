@@ -95,7 +95,7 @@ public sealed class RangeView
 /// </summary>
 public sealed class TrayState
 {
-    /// <summary>ErpAuto.props의 판(1.0.0)</summary>
+    /// <summary>ErpAuto.props의 판</summary>
     public static string ProductVersion { get; } =
         typeof(TrayState).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
@@ -119,6 +119,8 @@ public sealed class TrayState
     public IReadOnlyList<CodeRow> Codes { get; set; } = Array.Empty<CodeRow>();
     /// <summary>코드 목록 받은 날(yyyy-MM-dd)</summary>
     public string? CodesAt { get; set; }
+    /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(다음에 받으면 null, 파일에 두지 않음, AC-17015.7)</summary>
+    public string? CodesFail { get; set; }
 }
 
 public enum UiCommandKind

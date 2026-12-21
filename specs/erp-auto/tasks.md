@@ -117,6 +117,15 @@
 - TDD: required
 - 메모: 시안 `docs/mockups/erp-auto/range.html`(승인 12-19 "ㅇㅋ"). 한 날은 [지금 채우기]와 같은 길이라 일꾼 · 운전기는 고치지 않는다. TASK-13 트레이 고침 뒤에 한다(같은 `RunEngine.cs`)
 
+## TASK-15: 의원 PC 날짜 칸 · 작게 내려간 창 · 저장 단계 고침 (판 1.0.1, 2026-12-21)
+- Phase: 2
+- AC: AC-17001.2, AC-17003.3, AC-17011.5, AC-17011.6, AC-17011.7, AC-17011.10, AC-17011.14, AC-17011.15, AC-17011.16, AC-17011.17, AC-17011.18, AC-17012.2, AC-17012.3, AC-17012.6, AC-17014.4, AC-17015.2, AC-17015.7, AC-17015.8, AC-17019.1, AC-17023.3, AC-17023.5
+- REQ: REQ-17001, REQ-17003, REQ-17011, REQ-17012, REQ-17014, REQ-17015, REQ-17019, REQ-17023
+- Files: helper/src/ErpAuto.Fstat/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/Contracts/AutoErrors.cs, helper/src/ErpAuto.Core/Contracts/AgentMessages.cs, helper/src/ErpAuto.Core/Contracts/Tray.cs, helper/src/ErpAuto.Tray/Run/RunEngine.cs, helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, docs/ARCHITECTURE.md, docs/ADR.md, helper/src/ErpAuto.Tray/Ui/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/erp-auto-fixes.dotnet.test.ts, helper/tests/ErpAuto.Fstat.Tests/**, helper/tests/FakeFStat/**, helper/tests/erp-auto-fstat.dotnet.test.ts, helper/ErpAuto.props, helper/install-erp-auto/make-zip.ps1, helper/install-erp-auto/README.md, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts, helper/tests/ErpAuto.Core.Tests/**, helper/src/ErpAuto.Tray/Run/Windows.cs
+- Tests: helper/tests/erp-auto-fstat.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts, helper/tests/erp-auto-fixes.dotnet.test.ts, helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts
+- TDD: required
+- 메모: design.md 6-3절. 가짜 FStat에 의원 PC와 같은 두 상태(`--dtp-no-value` · `--minimized`)를 먼저 넣어 같은 번호 · 같은 단계로 실패하는 것을 보고 고친다. 덮어 깔면 설정은 그대로다. 6-4절(점검 2 결과)은 사용자 지시로 가짜 FStat을 돌리지 않고, 날짜 넣기 셈(`DateTyper`)과 창 종류 거르기(`FstatNames.IsDecoration`)를 창 없는 시험(`Agent/DateTyping.test.cs`)으로 보고 의원 PC 점검 3으로 확인한다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1

@@ -112,6 +112,9 @@ describe.skipIf(!ON_WINDOWS)('REQ-17011 · REQ-17022 (C# ErpAuto.Fstat.Tests, �
     ['AC-17011.11', '아래쪽 표 사유 창: 정한 글만 넣고 확인, 다른 때는 취소'],
     ['AC-17011.12', '줄 클릭 자리 x 60 · y 27 + 19k'],
     ['AC-17011.13', '의사랑 백업 알림: 안 누르고 사라질 때까지 기다림 · 30분 넘으면 E-AUTO-UIS-BACKUP'],
+    ['AC-17011.15', '작게 내려간 주 창을 붙기 전에 되살림'],
+    ['AC-17011.16', '저장 단계(save-open · save-name · save-press · save-read)'],
+    ['AC-17011.18', '다른 프로그램이 잡고 있는 엑셀도 다 저장되면 받음'],
     ['AC-17022.2', '위 표 한 번 클릭으로 아래 표 다시 받기'],
     ['AC-17022.5', 'SendInput 한 번 · 두 번 누르기 없음 · 커서 되돌림 · 조건'],
   ] as const) {
@@ -163,6 +166,21 @@ describe('REQ-17011 · REQ-17022 소스 글자', () => {
     // FlaUI ComboBox.Select는 목록을 펼친 채 두고 Expand · Collapse는 진짜 마우스를 쓴다
     expect(all).not.toMatch(/\.Expand\(|\.Collapse\(|AsComboBox|ExpandCollapse/)
     for (const message of ['CB_FINDSTRINGEXACT', 'CB_SETCURSEL', 'CBN_SELCHANGE', 'GW_OWNER']) expect(all, message).toContain(message)
+  })
+
+  it('AC-17011.17 글 넣기 · 다시 읽기는 창 말이고 UIA Value로 쓰지 않으며, 단추는 Invoke 유무만으로 막지 않는다', () => {
+    const all = [...sources().values()].join('\n')
+    expect(all).not.toMatch(/SetValue\(/)
+    // UIA Value는 검색 조건 칸 글을 읽을 때(ComboText) 한 줄에만
+    expect(all.split('\n').filter((l) => l.includes('Patterns.Value'))).toHaveLength(1)
+    expect(all).toMatch(/if \(combo\.Patterns\.Value\.IsSupported\) return combo\.Patterns\.Value\.Pattern\.Value\.ValueOrDefault/)
+    // 파일 이름 칸 · 사유 칸 두 곳만 글을 넣는다
+    expect(all.match(/Native\.SetText\(/g) ?? []).toHaveLength(2)
+    expect(all).toContain('Native.SetText(edit, path)')
+    expect(all).toContain('Native.SetText(box, FstatNames.PrivacyReason)')
+    expect(all).toMatch(/!element\.Patterns\.Invoke\.IsSupported && Native\.ClassOf\(hwnd\)\.IndexOf\("BUTTON"/)
+    // 다른 프로세스 메모리에 쓰는 날짜 읽기는 쓰지 않는다(AC-17011.7)
+    expect(all).not.toMatch(/DTM_GETSYSTEMTIME/)
   })
 
   it('AC-17011.5 운전기는 네트워크를 쓰지 않는다', () => {

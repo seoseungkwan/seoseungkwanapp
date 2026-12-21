@@ -35,7 +35,11 @@ beforeAll(() => {
 const count = (prefix: 'Passed' | 'Failed', ac: string) =>
   (run.output.match(new RegExp(`^\\s*${prefix} .*\\b${ac.replace(/[-.]/g, '_')}_`, 'gm')) ?? []).length
 
-const ACS = ['AC-17011.13', 'AC-17011.14', 'AC-17014.4', 'AC-17016.2', 'AC-17017.2']
+const ACS = [
+  'AC-17011.13', 'AC-17011.14', 'AC-17014.4', 'AC-17016.2', 'AC-17017.2',
+  // 의원 PC 12-21(TASK-15): 저장 단계 번호 · 남은 엑셀 · 코드 목록 못 받음 · 기간 끝 글
+  'AC-17011.16', 'AC-17012.6', 'AC-17015.2', 'AC-17015.7', 'AC-17023.3', 'AC-17023.5',
+]
 
 describe('erp-auto 의원 PC 첫 돌림 고침 C#', () => {
   it('dotnet test가 모두 지난다', () => {

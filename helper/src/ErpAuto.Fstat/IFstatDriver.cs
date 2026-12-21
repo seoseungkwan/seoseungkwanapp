@@ -60,7 +60,7 @@ public sealed class FstatException : Exception
     public FstatException(string code) : base(code) { Code = code; }
     public string Code { get; }
     /// <summary>멈춘 단계(정해 둔 낱말: attach · attach-process · attach-window · attach-toolbar · attach-tree · attach-menus ·
-    /// menu · tree · form · cond-dura · cond-pickers · cond-oi · cond-cli · search · excel · save-name · save-press · click). 글 · 값 없음</summary>
+    /// menu · tree · form · cond-dura · cond-pickers · cond-oi · cond-cli · search · excel · save-open · save-name · save-press · save-confirm · save-read · click). 글 · 값 없음</summary>
     public string? Step { get; internal set; }
 }
 
@@ -80,6 +80,6 @@ public sealed class FstatOptions
     public Func<TimeSpan> IdleTime { get; set; } = Native.IdleTime;
     /// <summary>마지막 입력 틱(GetLastInputInfo)</summary>
     public Func<uint> LastInputTick { get; set; } = Native.LastInputTick;
-    /// <summary>단계마다(시험용): menu · tree · form · cond-dura · cond-pickers · cond-oi · cond-cli · search · excel · save-name · save-press · click</summary>
+    /// <summary>단계마다(시험용): menu · tree · form · cond-dura · cond-pickers · cond-oi · cond-cli · search · excel · save-open · save-name · save-press · save-confirm · save-read · click</summary>
     public Action<string>? Stepped { get; set; }
 }

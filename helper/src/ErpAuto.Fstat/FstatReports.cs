@@ -72,6 +72,13 @@ public static class FstatNames
     /// <summary>덮어쓰기 물음 창의 '아니요' 단추 이름 앞</summary>
     public const string OverwriteNo = "아니요";
 
+    /// <summary>
+    /// 물음이 없는 곁 창: 풍선 도움말과 그 그림자. 창으로 치지 않는다(AC-17011.6) — 의원 PC 12-21에는 저장 창이 뜨고 1.2초쯤 뒤 마우스 자리에
+    /// 풍선 도움말이 떠서 이름을 넣기 전에 멈췄다. 이 두 종류 말고는 모두 모르는 창이다
+    /// </summary>
+    public static bool IsDecoration(string cls) =>
+        cls.IndexOf("tooltips_class32", StringComparison.Ordinal) >= 0 || string.Equals(cls, "SysShadow", StringComparison.Ordinal);
+
     public static readonly IReadOnlyList<string> Allowed = new[]
         {
             "toolBar", "trView", "frmTwoGrid", "frmThreeGrid", "cbxDura", "dateTimePicker", "pnlDate", "cbxOI", "cbxCli",

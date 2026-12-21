@@ -22,14 +22,15 @@ internal static class Native
         return GetLastInputInfo(ref info) ? info.dwTime : 0;
     }
 
-    /// <summary>pid의 보이는 맨 위 창들(주 창 포함)</summary>
+    /// <summary>pid의 보이는 맨 위 창들(주 창 포함). 풍선 도움말 · 그림자처럼 물음이 없는 창은 뺀다(<see cref="FstatNames.IsDecoration"/>)</summary>
     public static List<IntPtr> TopWindows(int pid)
     {
         var list = new List<IntPtr>();
         EnumWindows((hwnd, _) =>
         {
             GetWindowThreadProcessId(hwnd, out var owner);
-            if (owner == pid && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out var r) && r.Right > r.Left && r.Bottom > r.Top) list.Add(hwnd);
+            if (owner == pid && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out var r) && r.Right > r.Left && r.Bottom > r.Top
+                && !FstatNames.IsDecoration(ClassOf(hwnd))) list.Add(hwnd);
             return true;
         }, IntPtr.Zero);
         return list;
@@ -108,6 +109,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
     public const uint WM_COMMAND = 0x0111;
+    private const uint WM_SETTEXT = 0x000C;
+    private const uint WM_GETTEXT = 0x000D;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
     public const uint WM_CHAR = 0x0102;
@@ -118,6 +121,8 @@ internal static class Native
     public const uint GW_OWNER = 4;
     public const int VK_LEFT = 0x25;
     public const int VK_RIGHT = 0x27;
+    public const int VK_UP = 0x26;
+    public const int VK_DOWN = 0x28;
     /// <summary>답이 없는(멈춘) 창이면 기다리지 않고 바로 돌아온다</summary>
     public const uint SMTO_ABORTIFHUNG = 0x0002;
     /// <summary>답을 기다리는 창 말 하나에 기다리는 한도(AC-17011.5). 넘으면 E-AUTO-UIS-SLOW</summary>
@@ -126,6 +131,8 @@ internal static class Native
     private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
@@ -150,6 +157,18 @@ internal static class Native
             throw new FstatException(IsWindow(hwnd) ? FstatCodes.Slow : FstatCodes.Screen);
         return result;
     }
+
+    /// <summary>그 칸에 보이는 글(WM_GETTEXT, 2초까지 — 다른 프로세스 글은 윈도가 옮겨 준다). 표 · 환자 칸에는 부르지 않는다</summary>
+    public static string TextOf(IntPtr hwnd)
+    {
+        var text = new StringBuilder(1024);
+        if (SendMessageTimeout(hwnd, WM_GETTEXT, new IntPtr(text.Capacity), text, SMTO_ABORTIFHUNG, MessageWaitMs, out _) == IntPtr.Zero)
+            throw new FstatException(IsWindow(hwnd) ? FstatCodes.Slow : FstatCodes.Screen);
+        return text.ToString();
+    }
+
+    /// <summary>그 칸 하나의 글 바꾸기(WM_SETTEXT). 부르는 곳은 우리 저장 창 파일 이름 칸 · 개인정보 사유 칸 둘뿐이다</summary>
+    public static void SetText(IntPtr hwnd, string text) => SendText(hwnd, WM_SETTEXT, IntPtr.Zero, text);
 
     /// <summary>그 칸 하나에만 키 하나(누름 · 뗌). 전체 입력이 아니다</summary>
     public static void Key(IntPtr hwnd, int vk)

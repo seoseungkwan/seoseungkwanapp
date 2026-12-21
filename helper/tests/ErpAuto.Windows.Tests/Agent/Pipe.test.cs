@@ -126,6 +126,44 @@ public class PipeTests
     }
 
     [Fact]
+    public void AC_17012_6_reply_is_left_when_rows_stay_and_next_run_refuses_until_they_are_gone()
+    {
+        using var wire = new Wire(new FakeDriver { Hold = FileShare.Read });
+        try
+        {
+            wire.Send(Export(7, AgentKit.Day));
+            var reply = wire.Final(7);
+            Assert.False(reply.Ok);
+            Assert.Equal("E-AUTO-UIS-LEFT", reply.Code);
+            var asked = wire.Driver.Exports.Count;
+
+            // 아직 잡혀 있음: 새 엑셀을 받지 않는다
+            wire.Send(Export(8, AgentKit.Day));
+            Assert.Equal("E-AUTO-UIS-LEFT", wire.Final(8).Code);
+            Assert.Equal(asked, wire.Driver.Exports.Count);
+        }
+        finally { foreach (var h in wire.Driver.Held) h.Dispose(); }
+
+        // 한셀을 닫은 뒤: 남은 것을 지우고 다시 받는다
+        wire.Driver.Hold = null;
+        wire.Driver.Plan(1, AgentKit.Income());
+        wire.Send(Export(9, AgentKit.Day));
+        Assert.True(wire.Final(9).Ok);
+        Assert.Empty(Directory.GetFileSystemEntries(wire.Folders.Out));
+    }
+
+    [Fact]
+    public void AC_17015_2_codes_reply_carries_the_day()
+    {
+        using var wire = new Wire(new FakeDriver());
+        wire.Send(AgentMessages.Request(5, AgentCommand.Codes, null));
+        var reply = wire.Final(5);
+        Assert.True(reply.Ok);
+        Assert.Equal(AgentKit.Day, reply.Date);
+        Assert.NotEmpty(reply.Rows!);
+    }
+
+    [Fact]
     public void AC_17015_2_fatal_failure_after_report_2_carries_only_its_code_rows_on_the_fail_reply()
     {
         // 의원 PC 13:25: 보고서 3에서 의사랑 백업을 30분 기다리다 회차 전체가 멈춤. 읽은 보고서 2의 코드 줄은 실패 답에 싣는다

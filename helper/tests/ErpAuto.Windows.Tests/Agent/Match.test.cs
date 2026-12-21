@@ -1,3 +1,4 @@
+using ErpAuto.Fstat;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -29,7 +30,9 @@ public class MatchTests
             ran.RunPath = run.Path;
             ran.Files = ExportRun.Run(driver, run, AgentKit.FakeReader, AgentKit.Day, CancellationToken.None,
                 (d, t, r, i) => { lock (ran.Progress) ran.Progress.Add((d, t, r, i)); }).ToList();
-            Assert.Empty(Directory.GetFiles(run.Path));
+            // 다른 프로그램이 잡고 있으면 속을 비운 파일만 남을 수 있다(AC-17012.6)
+            if (driver.Hold == null) Assert.Empty(Directory.GetFiles(run.Path));
+            else Assert.All(Directory.GetFiles(run.Path), f => Assert.Equal(0, new FileInfo(f).Length));
             return ran;
         }
         finally { AgentKit.Wipe(temp); }
@@ -123,5 +126,116 @@ public class MatchTests
         var ran = Run(driver);
         Assert.Equal("E-AUTO-UIS-WRONG-DAY", Of(ran, 1).Code);
         Assert.Null(Of(ran, 1).ReadJson);
+    }
+
+    // ---- TASK-15: 저장 단계 번호 · 남은 엑셀 · 코드 목록(2026-12-21) ----
+
+    private static string? CodeAt(int report, string code, string step)
+    {
+        var driver = new FakeDriver();
+        driver.Fail[report] = code;
+        driver.Step[report] = step;
+        return Of(Run(driver), report).Code;
+    }
+
+    [Fact]
+    public void AC_17011_16_save_step_becomes_its_own_code()
+    {
+        Assert.Equal("E-AUTO-UIS-SAVE-OPEN", CodeAt(1, FstatCodes.Save, "save-open"));
+        Assert.Equal("E-AUTO-UIS-SAVE-NAME", CodeAt(2, FstatCodes.Save, "save-name"));
+        Assert.Equal("E-AUTO-UIS-READ", CodeAt(3, FstatCodes.Save, "save-read"));
+        Assert.Equal("E-AUTO-UIS-SAVE", CodeAt(3, FstatCodes.Save, "save-confirm"));
+        // 모르는 창 · 응답 없음은 단계와 상관없이 원래 번호
+        Assert.Equal("E-AUTO-UIS-WINDOW", CodeAt(1, FstatCodes.Window, "save-open"));
+        Assert.Equal("E-AUTO-UIS-SLOW", CodeAt(1, FstatCodes.Slow, "save-press"));
+        // 아래쪽 표도 번호를 싣는다
+        Assert.Equal("E-AUTO-UIS-SAVE-OPEN", CodeAt(4, FstatCodes.Save, "save-open"));
+        Assert.Equal("E-AUTO-UIS-SCREEN-EXCEL", CodeAt(6, FstatCodes.Screen, "excel"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void AC_17011_16_saved_somewhere_else_stops_the_whole_run(int report)
+    {
+        var driver = new FakeDriver();
+        driver.Fail[report] = FstatCodes.Save;
+        driver.Step[report] = "save-press";
+        Assert.Equal("E-AUTO-UIS-SAVE-FILE", Assert.Throws<AgentException>(() => Run(driver)).Code);
+        Assert.Equal(report, driver.Exports.Last().Report);
+    }
+
+    [Fact]
+    public void AC_17012_6_excel_that_cannot_be_deleted_stops_before_the_next_report()
+    {
+        var driver = new FakeDriver { Hold = FileShare.Read };
+        try
+        {
+            Assert.Equal("E-AUTO-UIS-LEFT", Assert.Throws<AgentException>(() => Run(driver)).Code);
+            Assert.Single(driver.Exports);
+        }
+        finally { foreach (var h in driver.Held) h.Dispose(); }
+    }
+
+    [Fact]
+    public void AC_17011_18_half_written_html_held_by_a_writer_is_refused()
+    {
+        var driver = new FakeDriver { Hold = FileShare.ReadWrite, Bytes = System.Text.Encoding.UTF8.GetBytes("<html><table><tr><td>1</td></tr>") };
+        foreach (var other in new[] { 2, 3, 5 }) driver.Fail[other] = FstatCodes.Screen; // 잡힌 파일 하나만 본다(하나에 5초 기다림)
+        try
+        {
+            Assert.Equal("E-AUTO-UIS-FORMAT", Of(Run(driver), 1).Code);
+        }
+        finally { foreach (var h in driver.Held) h.Dispose(); }
+    }
+
+    private static CodesRead Codes(FakeDriver driver)
+    {
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            using var run = AgentKit.Folders(temp).Create();
+            return ExportRun.Codes(driver, run, AgentKit.FakeReader, AgentKit.Today, CancellationToken.None, (d, t, r, i) => { });
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    private static ErpUisRead RxOn(string day, bool empty) =>
+        new RxRead(day, empty ? new RxLine[0] : new[] { new RxLine("MM001", "물리치료", 2, 5000) }, 0, new string[0]);
+
+    [Fact]
+    public void AC_17015_2_codes_go_back_to_the_last_day_with_prescriptions()
+    {
+        // 어제(12-18)가 쉬는 날: 처방 줄 0 → 그제(12-17) 것을 받고 그 날짜를 싣는다
+        var driver = new FakeDriver().Plan(2, RxOn("2026-12-18", true), RxOn("2026-12-17", false));
+        var got = Codes(driver);
+        Assert.Equal("2026-12-17", got.Date);
+        Assert.Equal("MM001", Assert.Single(got.Rows).Code);
+        Assert.Equal(new[] { "2026-12-18", "2026-12-17" }, driver.Exports.Select(e => e.Date).ToArray());
+
+        var none = new FakeDriver().Plan(2, RxOn("2026-12-18", true), RxOn("2026-12-17", true), RxOn("2026-12-16", true));
+        Assert.Equal("E-AUTO-NO-VALUES", Assert.Throws<AgentException>(() => Codes(none)).Code);
+        Assert.Equal(3, none.Exports.Count);
+    }
+
+    [Fact]
+    public void AC_17015_7_codes_failure_carries_the_step_code()
+    {
+        var driver = new FakeDriver();
+        driver.Fail[2] = FstatCodes.Screen;
+        driver.Step[2] = "cond-pickers";
+        Assert.Equal("E-AUTO-UIS-SCREEN-COND-DATE", Assert.Throws<AgentException>(() => Codes(driver)).Code);
+
+        // 쉬는 날에 저장 창이 안 떠도 그 앞날은 받는다
+        var sunday = new FakeDriver().Plan(2, RxOn("2026-12-17", false));
+        sunday.FailOn["2026-12-18"] = FstatCodes.Save;
+        Assert.Equal("2026-12-17", Codes(sunday).Date);
+
+        // 회차 전체를 멈추는 번호는 거슬러 가지 않는다
+        var login = new FakeDriver();
+        login.Fail[2] = FstatCodes.Login;
+        Assert.Equal("E-AUTO-UIS-LOGIN", Assert.Throws<AgentException>(() => Codes(login)).Code);
+        Assert.Single(login.Exports);
     }
 }

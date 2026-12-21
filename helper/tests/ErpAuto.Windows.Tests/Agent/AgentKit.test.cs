@@ -98,6 +98,15 @@ internal sealed class FakeDriver : IFstatDriver
     public List<(int Report, string Date)> Exports { get; } = new();
     public ConcurrentBag<string> Written { get; } = new();
     public Dictionary<int, string> Fail { get; } = new();
+    /// <summary>보고서 → 운전기가 선 단계 이름</summary>
+    public Dictionary<int, string> Step { get; } = new();
+    /// <summary>날마다 실패(보고서와 상관없이). 값 = 번호</summary>
+    public Dictionary<string, string> FailOn { get; } = new();
+    /// <summary>저장한 파일을 이 나눔으로 잡고 있는다(한셀 흉내). null이면 안 잡음</summary>
+    public FileShare? Hold { get; set; }
+    public ConcurrentBag<FileStream> Held { get; } = new();
+    /// <summary>파일 뒤에 붙일 글 대신 이 바이트(덜 쓰인 HTML 흉내)</summary>
+    public byte[]? Bytes { get; set; }
     /// <summary>이 보고서에서 멈추기를 기다린다(관 끊김 시험)</summary>
     public int BlockOn { get; set; }
     public ManualResetEventSlim Blocking { get; } = new(false);
@@ -132,7 +141,13 @@ internal sealed class FakeDriver : IFstatDriver
             cancel.WaitHandle.WaitOne(20000);
         }
         if (cancel.IsCancellationRequested) { SawCancel = true; throw new FstatException(FstatCodes.Cancelled); }
-        if (Fail.TryGetValue(report, out var code)) throw new FstatException(code);
+        if (FailOn.TryGetValue(date, out var dayCode)) throw new FstatException(dayCode);
+        if (Fail.TryGetValue(report, out var code))
+        {
+            var stopped = new FstatException(code);
+            if (Step.TryGetValue(report, out var step)) typeof(FstatException).GetProperty(nameof(FstatException.Step))!.SetValue(stopped, step);
+            throw stopped;
+        }
         return Next(report, folder);
     }
 
@@ -149,7 +164,8 @@ internal sealed class FakeDriver : IFstatDriver
     {
         var read = _plan[report].Dequeue() ?? throw new FstatException(FstatCodes.Save);
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
-        File.WriteAllBytes(path, AgentKit.FakeFile(read));
+        File.WriteAllBytes(path, Bytes ?? AgentKit.FakeFile(read));
+        if (Hold != null) Held.Add(new FileStream(path, FileMode.Open, Hold == FileShare.Read ? FileAccess.Read : FileAccess.ReadWrite, Hold.Value));
         Written.Add(path);
         return path;
     }

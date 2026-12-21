@@ -331,7 +331,8 @@ public sealed class SettingsForm : Form
             ShowMode();
 
             codesTop.Text = Texts.CodesTop(s.Codes.Count);
-            codesAt.Text = Texts.CodesAt(s.CodesAt);
+            codesAt.Text = s.CodesFail == null ? Texts.CodesAt(s.CodesAt) : Texts.CodesFailed(s.CodesFail);
+            codesAt.ForeColor = s.CodesFail == null ? Look.Muted : Look.Negative;
             RenderCodes();
 
             var ep = Texts.ErpPill(s.Erp);
@@ -497,7 +498,13 @@ public sealed class SettingsForm : Form
     {
         using var dlg = new CodePickerForm(r.Name, count, state.Codes, Texts.CodesOf(edit.CodesJson, r.Key, count));
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        edit.CodesJson = Texts.WithCodes(edit.CodesJson, r.Key, count, dlg.Picked);
+        PickCodes(r.Key, count, dlg.Picked);
+    }
+
+    /// <summary>고르기 창에서 고른 코드를 화면에 넣는다([저장]을 눌러야 파일에 남음)</summary>
+    public void PickCodes(string key, bool count, IReadOnlyList<string> codes)
+    {
+        edit.CodesJson = Texts.WithCodes(edit.CodesJson, key, count, codes);
         Dirty = true;
         RenderCodes();
     }
@@ -880,7 +887,7 @@ public sealed class ToastForm : Form
         }
         if (r.Failed.Count > Texts.RangeFailLines) Line(Texts.RangeMore(r.Failed.Count - Texts.RangeFailLines), Look.Negative);
         if (r.NotRun.Count > 0) Line(Texts.RangeNotRun(r.NotRun.Count));
-        Body = Texts.RangeEnd;
+        Body = Texts.RangeEnd(r);
         Line(Body);
         AddButton(Texts.OpenErpShort, UiCommandKind.OpenErpWindow, true);
         if (bad) AddButton(Texts.RetryRange, new UiCommand { Kind = UiCommandKind.RetryRange, Days = r.RetryDays }, false);

@@ -129,8 +129,8 @@ describe('erp-auto TASK-1 짜임 (파일 글자)', () => {
     expect(program.split('\n').length).toBeLessThan(40)
   })
 
-  it('AC-17001.2 ErpAuto 판은 ErpAuto.props 한 곳(1.0.0), 도우미 판은 그대로', () => {
-    expect(read('ErpAuto.props')).toContain('<Version>1.0.0</Version>')
+  it('AC-17001.2 ErpAuto 판은 ErpAuto.props 한 곳(1.0.1), 도우미 판은 그대로', () => {
+    expect(read('ErpAuto.props')).toContain('<Version>1.0.1</Version>')
     for (const csproj of [
       ['src', 'ErpAuto.Core', 'ErpAuto.Core.csproj'],
       ['src', 'ErpAuto.Agent', 'ErpAuto.Agent.csproj'],
@@ -159,7 +159,7 @@ describe('erp-auto TASK-1 짜임 (파일 글자)', () => {
 describe('erp-auto TASK-1 C# 시험 (ErpAuto.Core.Tests)', () => {
   const acs: Array<[string, string]> = [
     ['AC-17001.1', '트레이가 어셈블리에서 화면 · 돌리기 구현을 하나씩 찾아 잇는다'],
-    ['AC-17001.2', 'Core 어셈블리 판이 ErpAuto.props 1.0.0'],
+    ['AC-17001.2', 'Core 어셈블리 판이 ErpAuto.props 1.0.1'],
     ['AC-17001.4', '한국 날짜는 고정 UTC+9, 날짜 글 도움'],
     ['AC-17002.1', '설정 파일이 없으면 처음 값'],
     ['AC-17002.2', '설정 다듬기 · 모르는 칸 버림 · 깨진 파일은 settings.bad.json'],

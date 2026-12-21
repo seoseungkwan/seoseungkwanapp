@@ -131,6 +131,12 @@ public sealed class RunEngine
     private string? waitDay;
     private DateTimeOffset? waitSince;
     private RangeRun? range;
+    /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(AC-17015.7)</summary>
+    private string? codesFail;
+    /// <summary>의사랑 통계 상태: 마지막 export · codes 답으로만 정한다(AC-17014.4). 아직 답이 없으면 '확인 전'</summary>
+    private UisLink uis;
+    /// <summary>이때까지 저절로 돌지 않는다(환자 엑셀이 남았을 수 있음, AC-17011.16). 사람이 누른 회차는 된다</summary>
+    private DateTimeOffset? quietUntil;
     private int runNo;
     /// <summary>회차가 도는 중(그동안 시간표 · 다른 채우기는 시작하지 않음, AC-17023.3)</summary>
     private volatile bool busy;
@@ -233,7 +239,7 @@ public sealed class RunEngine
                 st = store.ReadState(today);
             }
         }
-        var jobs = DueJobs(s, st, now);
+        var jobs = quietUntil != null && now < quietUntil ? new List<DayJob>() : DueJobs(s, st, now);
         if (jobs.Count == 0)
         {
             if (phase == TrayPhase.Waiting) phase = TrayPhase.Idle;
@@ -348,6 +354,7 @@ public sealed class RunEngine
                 last = job.Day;
                 // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
                 if (!RunDay(job, byPerson, waited)) break;
+                if (quietUntil != null && p.Clock.Now < quietUntil) break; // 환자 엑셀이 남았을 수 있음: 남은 날을 하지 않는다(AC-17011.16)
             }
         }
         finally
@@ -394,7 +401,7 @@ public sealed class RunEngine
                 if (r.Failed.Count > failedBefore)
                 {
                     var code = r.Failed[r.Failed.Count - 1].Code;
-                    if (code == lastCode)
+                    if (code == lastCode || AutoErrors.MayRemain(code))
                     {
                         r.NotRun.AddRange(days.Skip(i + 1));
                         break;
@@ -551,8 +558,14 @@ public sealed class RunEngine
                     }
                     // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
                     if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0) PutRows(job.Day, reply.Rows, today);
+                    SeeUis(reply);
                 }
-                if (reply == null || stopSent)
+                if (reply != null && !reply.Ok && AutoErrors.MayRemain(reply.Code))
+                {
+                    // 환자 엑셀이 남았을 수 있음: [멈추기] · 사람 입력으로 멈춘 회차라도 '못 함'으로 알린다. 멈추기를 눌렀으면 상태는 stopped로 두어 저절로 다시 하지 않는다(AC-17012.6)
+                    outcome = stopSent ? new DayOutcome(DayStatus.Stopped, reply.Code, false) : DayOutcome.Fail(reply.Code!);
+                }
+                else if (reply == null || stopSent)
                 {
                     outcome = new DayOutcome(DayStatus.Stopped, null, false);
                 }
@@ -574,7 +587,8 @@ public sealed class RunEngine
                         {
                             // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2).
                             // 기록에는 일꾼이 실은 단계 번호 그대로(AC-17011.14, 예 E-AUTO-UIS-SCREEN-COND-DATE. IsScreen이라 정한 번호뿐)
-                            if ((f.Report == 5 || f.Report == 6) && AutoErrors.IsScreen(f.Code))
+                            // 아래쪽 표(4 · 6)는 어떤 번호든 그 칸만 빈다(AC-17011.16)
+                            if (f.Report == 4 || f.Report == 6 || (f.Report == 5 && AutoErrors.IsScreen(f.Code)))
                             {
                                 blank++;
                                 Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How, RangeK = job.K, RangeN = job.N });
@@ -678,6 +692,10 @@ public sealed class RunEngine
             pending.Remove(job.Day);
         }
         if (o.Held) Hold(job.Day, today);
+        // 환자 엑셀이 남았을 수 있으면 저절로 더 받지 않는다: 다운로드 폴더 쪽은 그 달력 날 끝까지, 받는 폴더 쪽은 10분(AC-17011.16)
+        if (o.Code == AutoErrors.UisSaveFile) Quiet(Ymd.At(Ymd.AddDays(today, 1), 0, 0));
+        else if (o.Code == AutoErrors.UisLeft) Quiet(now + RetryRule.Wait);
+        else if (good) quietUntil = null;
 
         // 기록을 먼저: 여기서 예기치 않은 오류가 나면 그날은 아래 셈 · 알림 없이 E-AUTO-AGENT로 간다(AC-17009.6, 두 번 세지 않게)
         Log(new LogLine
@@ -704,7 +722,7 @@ public sealed class RunEngine
             // 기간 채우기: 날마다 알림을 바꾸지 않고 센다(끝 알림은 RunRange가). 다시 하기 없음 — 오늘 다시 시도하지 않을 날로
             if (o.Status == DayStatus.Done || o.Status == DayStatus.Zero) range.Filled++;
             else if (o.Status == DayStatus.Skipped) range.Skipped++;
-            else if (o.Status == DayStatus.Stopped) range.NotRun.Add(job.Day);
+            else if (o.Status == DayStatus.Stopped && o.Code == null) range.NotRun.Add(job.Day);
             else
             {
                 range.Failed.Add(new RangeFail { Day = job.Day, Code = o.Code ?? AutoErrors.Agent });
@@ -782,7 +800,7 @@ public sealed class RunEngine
             doneView = new DoneView { Day = job.Day, Cells = o.Cells, ManualCells = o.Missed, BlankCells = blank };
             failView = null;
         }
-        else if (o.Status == DayStatus.Stopped)
+        else if (o.Status == DayStatus.Stopped && o.Code == null)
         {
             phase = TrayPhase.Idle;
         }
@@ -842,6 +860,19 @@ public sealed class RunEngine
     {
         var list = rows.Select(r => new DayCode(r.Code, r.Name, r.Qty, 0)).ToList();
         lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, list, today));
+    }
+
+    /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>
+    private void Quiet(DateTimeOffset until)
+    {
+        if (quietUntil == null || quietUntil < until) quietUntil = until;
+    }
+
+    /// <summary>답에서 의사랑 통계 상태만: 받았거나 통계 화면까지 갔으면 로그인됨, 로그인 번호면 로그인 필요, 그 밖은 그대로</summary>
+    private void SeeUis(AgentReply reply)
+    {
+        if (reply.Ok || AutoErrors.IsScreen(reply.Code)) uis = UisLink.Ok;
+        else if (reply.Code == AutoErrors.UisLogin) uis = UisLink.NotLoggedIn;
     }
 
     // ---- 화면 명령 ----
@@ -987,9 +1018,15 @@ public sealed class RunEngine
                 }
             case UiCommandKind.RefreshCodes:
                 {
-                    // 1판: 일꾼 codes = 어제 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
+                    // 1판: 일꾼 codes = 처방이 있는 가장 가까운 지난 날 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
                     var reply = p.Agent.Call(AgentCommand.Codes, null, null);
-                    if (reply.Ok && reply.Rows != null) PutRows(Ymd.AddDays(today, -1), reply.Rows, today);
+                    SeeUis(reply);
+                    if (reply.Ok && reply.Rows != null)
+                    {
+                        PutRows(reply.Date ?? Ymd.AddDays(today, -1), reply.Rows, today);
+                        codesFail = null;
+                    }
+                    else codesFail = reply.Code ?? AutoErrors.Agent; // 말없이 넘기지 않고 코드 설정 탭에 까닭을 보인다(AC-17015.7)
                     break;
                 }
             case UiCommandKind.ExportSettings:
@@ -1047,6 +1084,7 @@ public sealed class RunEngine
         {
             Settings = s,
             CanTurnOn = st.FirstNowDone,
+            Uis = uis,
             Erp = erp,
             ErpCheckedAt = erpAt,
             NextLine = nextLine ?? NextLine(s, st, now),
@@ -1059,6 +1097,7 @@ public sealed class RunEngine
             Log = store.Log,
             Codes = codes,
             CodesAt = codesAt,
+            CodesFail = codesFail,
         };
         Changed?.Invoke(state);
     }

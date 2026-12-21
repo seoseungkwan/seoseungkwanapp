@@ -208,7 +208,7 @@ public static class AgentPipes
 }
 
 /// <summary>%LOCALAPPDATA%\Seoseungkwan\ErpAuto 파일들. 기록은 logs\YYYY-MM.log(날짜 · 결과 · 칸 수만)</summary>
-internal sealed class FileStore : IRunStore
+public sealed class FileStore : IRunStore
 {
     private static readonly UTF8Encoding Utf8 = new(false);
     private readonly string dir;

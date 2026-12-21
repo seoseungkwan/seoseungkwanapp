@@ -193,26 +193,44 @@ public sealed class AgentSession
         string reply;
         // export가 보고서 2를 읽었으면 그 코드 줄: 회차가 실패 · 멈춤으로 끝나도 실패 답에 싣는다(코드 · 이름 · 총투여량만, AC-17015.2 · 17003.3)
         IReadOnlyList<CodeRow>? rows = null;
-        try
+        using (var held = FstatLock.TryTake())
         {
-            using var held = FstatLock.TryTake() ?? throw new AgentException(AutoErrors.Busy);
-            using var run = _o.Folders.Create();
-            ProgressSink progress = (done, total, report, inputAt) => Send(AgentMessages.Progress(request.Id, done, total, report, inputAt));
-            reply = request.Command == AgentCommand.Export
-                ? AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r))
-                : AgentMessages.CodesReply(request.Id, ExportRun.Codes(_o.Driver, run, Reader, _o.Today(), cancel, progress));
-        }
-        catch (AgentException e)
-        {
-            reply = AgentMessages.Fail(request.Id, e.Code, rows);
-        }
-        catch (FstatException e)
-        {
-            reply = AgentMessages.Fail(request.Id, ExportRun.Map(e.Code), rows);
-        }
-        catch (Exception)
-        {
-            reply = AgentMessages.Fail(request.Id, cancel.IsCancellationRequested ? AutoErrors.Cancelled : AutoErrors.Agent, rows);
+            if (held == null)
+            {
+                Send(AgentMessages.Fail(request.Id, AutoErrors.Busy));
+                return;
+            }
+            try
+            {
+                // 지난 회차가 남긴 것(그때 한셀이 잡고 있던 것)을 먼저 지우고, 속이 남아 있으면 새로 받지 않는다(AC-17012.6)
+                _o.Folders.CleanLeftovers();
+                if (_o.Folders.HasRows()) throw new AgentException(AutoErrors.UisLeft);
+                using var run = _o.Folders.Create();
+                ProgressSink progress = (done, total, report, inputAt) => Send(AgentMessages.Progress(request.Id, done, total, report, inputAt));
+                if (request.Command == AgentCommand.Export)
+                {
+                    reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r));
+                }
+                else
+                {
+                    var codes = ExportRun.Codes(_o.Driver, run, Reader, _o.Today(), cancel, progress);
+                    reply = AgentMessages.CodesReply(request.Id, codes.Rows, codes.Date);
+                }
+            }
+            catch (AgentException e)
+            {
+                reply = AgentMessages.Fail(request.Id, e.Code, rows);
+            }
+            catch (FstatException e)
+            {
+                reply = AgentMessages.Fail(request.Id, AutoErrors.StepAt(ExportRun.Map(e.Code), e.Step), rows);
+            }
+            catch (Exception)
+            {
+                reply = AgentMessages.Fail(request.Id, cancel.IsCancellationRequested ? AutoErrors.Cancelled : AutoErrors.Agent, rows);
+            }
+            // 회차 폴더를 지운 뒤(성공 · 실패 · 멈추기 모두) 환자 줄이 남았으면 답은 LEFT(AC-17012.6)
+            if (_o.Folders.HasRows()) reply = AgentMessages.Fail(request.Id, AutoErrors.UisLeft, rows);
         }
         Send(reply);
     }

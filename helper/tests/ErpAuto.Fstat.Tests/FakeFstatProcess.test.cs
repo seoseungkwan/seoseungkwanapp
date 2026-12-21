@@ -76,6 +76,18 @@ public sealed class FakeFstatProcess : IDisposable
             throw new InvalidOperationException("가짜 FStat이 단추를 끄지 못했다");
     }
 
+    /// <summary>주 창(가장 큰 맨 위 창)이 작게 내려가 있나</summary>
+    public bool Minimized
+    {
+        get
+        {
+            _process.Refresh();
+            return IsIconic(_process.MainWindowHandle);
+        }
+    }
+
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+
     /// <summary>가짜 FStat MainForm.HoldMessage(WM_APP + 0x31)</summary>
     private const uint HoldMessage = 0x8000 + 0x31;
 

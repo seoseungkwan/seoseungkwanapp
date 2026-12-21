@@ -638,6 +638,102 @@ public class FstatDriverTests
         }
     }
 
+    // ---- TASK-15: 의원 PC 2026-12-21 점검(날짜 칸 UIA Value 없음 · 작게 내려간 창) + 저장 단계 ----
+
+    [Fact(DisplayName = "AC-17011.7 날짜 칸에 UIA Value 패턴이 없어도(의원 PC 12-21) 창 글로 읽어 지난 날 · 오늘 모두 맞추고 받는다")]
+    public void AC_17011_7_pickers_without_value_pattern()
+    {
+        using var fake = new FakeFstatProcess("--dtp-no-value");
+        using var driver = new FstatDriver(Quiet());
+        foreach (var (report, day) in new[] { (1, Day), (2, Day), (3, Day), (1, DateTime.Today.ToString("yyyy-MM-dd")) })
+        {
+            var text = Read(driver.Export(report, day, fake.Out, CancellationToken.None));
+            Assert.Contains("from=" + day + "\n", text);
+            Assert.Contains("to=" + day + "\n", text);
+        }
+        Assert.DoesNotContain("press:btnAgo", fake.Presses());
+    }
+
+    [Fact(DisplayName = "AC-17011.7 UIA Value가 없고 키 말도 안 받으면 날짜 단추로 맞추고, 못 맞추면 검색하지 않고 E-AUTO-UIS-DATE-SET")]
+    public void AC_17011_7_no_value_buttons_and_readback()
+    {
+        using (var fake = new FakeFstatProcess("--dtp-no-value", "--dtp-keys-dead", "--date-max=2026-12-19"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            Assert.Contains("to=2026-12-17\n", Read(driver.Export(1, "2026-12-17", fake.Out, CancellationToken.None)));
+            Assert.Equal(2, fake.Presses().Count(p => p == "press:btnAgo"));
+        }
+        using (var fake = new FakeFstatProcess("--dtp-no-value", "--date-max=2026-01-31"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.DateSet, e.Code);
+            Assert.DoesNotContain("press:btnSearch", fake.Presses());
+        }
+    }
+
+    [Fact(DisplayName = "AC-17011.15 주 창이 작게 내려가 있으면 한 번 되살린 뒤 받는다. check는 되살리지 않는다")]
+    public void AC_17011_15_minimized_window_is_restored_first()
+    {
+        using var fake = new FakeFstatProcess("--minimized");
+        using var driver = new FstatDriver(Quiet());
+        driver.Check();
+        Assert.True(fake.Minimized);
+        Assert.Contains("from=" + Day + "\n", Read(driver.Export(1, Day, fake.Out, CancellationToken.None)));
+        Assert.False(fake.Minimized);
+    }
+
+    [Fact(DisplayName = "AC-17011.15 작게 내려간 창을 되살려도 로그인 창이면 E-AUTO-UIS-LOGIN")]
+    public void AC_17011_15_minimized_login_window_is_still_login()
+    {
+        using var fake = new FakeFstatProcess("--minimized", "--login");
+        using var driver = new FstatDriver(Quiet());
+        var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+        Assert.Equal(FstatCodes.Login, e.Code);
+        Assert.Equal("attach-toolbar", e.Step);
+        Assert.Empty(fake.Presses());
+    }
+
+    [Fact(DisplayName = "AC-17011.16 저장하지 못한 단계를 가른다: 저장 창 안 뜸 save-open · 이름 못 넣음 save-name · 파일 안 생김 save-press")]
+    public void AC_17011_16_save_steps()
+    {
+        using (var fake = new FakeFstatProcess("--after-excel=nothing"))
+        {
+            using var driver = new FstatDriver(Quiet(o => o.SaveWait = TimeSpan.FromSeconds(3)));
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.Save, e.Code);
+            Assert.Equal("save-open", e.Step);
+            Assert.Contains("excel-nothing", fake.Lines());
+        }
+        using (var fake = new FakeFstatProcess("--odd-dialog"))
+        {
+            using var driver = new FstatDriver(Quiet());
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.Save, e.Code);
+            Assert.Equal("save-name", e.Step);
+        }
+        using (var fake = new FakeFstatProcess("--after-excel=nofile"))
+        {
+            using var driver = new FstatDriver(Quiet(o => o.SaveWait = TimeSpan.FromSeconds(10)));
+            var e = Fails(() => driver.Export(1, Day, fake.Out, CancellationToken.None));
+            Assert.Equal(FstatCodes.Save, e.Code);
+            Assert.Equal("save-press", e.Step);
+        }
+    }
+
+    [Fact(DisplayName = "AC-17011.18 저장한 엑셀을 다른 프로그램(한셀)이 열어 잡고 있어도 크기가 그대로면 받는다")]
+    public void AC_17011_18_saved_file_held_by_another_program()
+    {
+        using var fake = new FakeFstatProcess("--hold-file-ms=60000");
+        using var driver = new FstatDriver(Quiet());
+        var file = driver.Export(1, Day, fake.Out, CancellationToken.None);
+        Assert.Contains("file-held", fake.Lines());
+        Assert.DoesNotContain("file-released", fake.Lines());
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        Assert.Contains("from=" + Day + "\n", reader.ReadToEnd());
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X; public int Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
 }

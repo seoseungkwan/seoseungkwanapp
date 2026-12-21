@@ -242,22 +242,26 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var pickers = DatePickers(main, form);
         foreach (var picker in pickers)
         {
-            if (!picker.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Screen);
-            if (string.Equals(picker.Patterns.Value.Pattern.Value.ValueOrDefault, day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
+            if (string.Equals(PickerText(picker), day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
             s.Clear();
             TypeDate(picker, day);
         }
         Thread.Sleep(100);
         if (!pickers.All(p => PickerText(p) == day)) DateButtons(s, main, pickers, day);
-        foreach (var picker in pickers)
-        {
-            if (!string.Equals(PickerText(picker), day, StringComparison.Ordinal))
-                throw new FstatException(FstatCodes.DateSet);
-        }
+        OnDay(pickers, day);
         s.Step("cond-oi");
         OptionalCombo(s, main, "cbxOI", "전체");
         s.Step("cond-cli");
         OptionalCombo(s, main, "cbxCli", "전체");
+        // 검색 바로 전에 한 번 더: 조건 칸을 고르는 동안 날짜가 바뀌었으면 검색하지 않는다(AC-17011.7)
+        s.Step("cond-pickers");
+        OnDay(pickers, day);
+    }
+
+    /// <summary>날짜 칸이 모두 그날이 아니면 DATE-SET</summary>
+    private static void OnDay(AutomationElement[] pickers, string day)
+    {
+        if (!pickers.All(p => string.Equals(PickerText(p), day, StringComparison.Ordinal))) throw new FstatException(FstatCodes.DateSet);
     }
 
     /// <summary>날짜 단추로 옮기는 가장 많은 날(AC-17011.7)</summary>
@@ -299,7 +303,16 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         }
     }
 
-    private static string PickerText(AutomationElement picker) => picker.Patterns.Value.Pattern.Value.ValueOrDefault ?? "";
+    /// <summary>
+    /// 날짜 칸에 보이는 글(yyyy-MM-dd). UIA Value가 아니라 창 글(WM_GETTEXT)로만 읽는다 — 의원 PC 12-21에는 날짜 칸에 Value 패턴이 없어
+    /// 넣기도 전에 멈췄다(AC-17011.7). DTM_GETSYSTEMTIME은 다른 프로세스 메모리에 자리를 잡아야 해서 쓰지 않는다
+    /// </summary>
+    private static string PickerText(AutomationElement picker)
+    {
+        var hwnd = picker.Properties.NativeWindowHandle.ValueOrDefault;
+        if (hwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+        return Native.TextOf(hwnd);
+    }
 
     private static DateTime? PickerDay(AutomationElement picker) =>
         DateTime.TryParseExact(PickerText(picker), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null;
@@ -346,21 +359,24 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     }
 
     /// <summary>
-    /// 날짜 칸(SysDateTimePick32)에 그 칸에만 가는 키 말로 yyyy-MM-dd를 넣는다: 왼쪽 셋(연 칸으로) · 연 숫자 · 오른쪽 · 월 · 오른쪽 · 일.
-    /// UIA Value 쓰기는 WinForms 날짜 칸이 조용히 무시한다(이 PC 12:3x). 넣은 뒤 다시 읽어 견주는 것은 부른 쪽이 한다.
+    /// 날짜 칸(SysDateTimePick32)에 그 칸에만 가는 키 말로 yyyy-MM-dd를 넣는다(<see cref="DateTyper"/>: 지금 자리를 알아낸 뒤 자리마다 넣고 다시 읽음).
+    /// UIA Value 쓰기는 WinForms 날짜 칸이 조용히 무시한다(이 PC 12:3x). 두 칸이 그날인지는 부른 쪽이 다시 본다.
     /// 키 말마다 2초까지만 답을 기다린다(답이 없으면 E-AUTO-UIS-SLOW)
     /// </summary>
     private static void TypeDate(AutomationElement picker, string day)
     {
         var hwnd = picker.Properties.NativeWindowHandle.ValueOrDefault;
         if (hwnd == IntPtr.Zero || Native.ClassOf(hwnd).IndexOf("SysDateTimePick32", StringComparison.Ordinal) < 0) throw new FstatException(FstatCodes.DateSet);
-        var parts = day.Split('-');
-        for (var i = 0; i < 3; i++) Native.Key(hwnd, Native.VK_LEFT);
-        Native.Chars(hwnd, parts[0]);
-        Native.Key(hwnd, Native.VK_RIGHT);
-        Native.Chars(hwnd, parts[1]);
-        Native.Key(hwnd, Native.VK_RIGHT);
-        Native.Chars(hwnd, parts[2]);
+        DateTyper.Set(new WindowBox(hwnd), day);
+    }
+
+    private sealed class WindowBox : IDateBox
+    {
+        private readonly IntPtr _hwnd;
+        public WindowBox(IntPtr hwnd) => _hwnd = hwnd;
+        public string Text() => Native.TextOf(_hwnd);
+        public void Key(int vk) => Native.Key(_hwnd, vk);
+        public void Chars(string digits) => Native.Chars(_hwnd, digits);
     }
 
     /// <summary>
@@ -397,7 +413,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             var picked = combo.Patterns.Selection.Pattern.Selection.ValueOrDefault;
             if (picked != null && picked.Length > 0) return picked[0].Name ?? "";
         }
-        return "";
+        var hwnd = combo.Properties.NativeWindowHandle.ValueOrDefault;
+        return hwnd == IntPtr.Zero ? "" : Native.TextOf(hwnd); // 두 패턴이 다 없으면 창 글(고른 글)
     }
 
     /// <summary>검색 누르기 전 btnSearch가 켜지기를 · 누른 뒤 검색한 표시를 기다리는 한도(AC-17011.4)</summary>
@@ -455,6 +472,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     private string SaveAs(Session s, string folder, bool lower)
     {
         if (!Directory.Exists(folder)) throw new FstatException(FstatCodes.Save);
+        s.Mark("save-open");
         var dialog = s.WaitSaveDialog(lower);
         var name = ById(dialog, FstatNames.FileName, FindWait, ControlType.Edit) ?? throw new FstatException(FstatCodes.Window);
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N").Substring(0, 12) + ".xls");
@@ -466,7 +484,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         s.Clear();
         SetFileName(name, path);
         Thread.Sleep(300);
-        if (!string.Equals(name.Patterns.Value.Pattern.Value.ValueOrDefault, path, StringComparison.Ordinal))
+        if (!string.Equals(Native.TextOf(name.Properties.NativeWindowHandle.ValueOrDefault), path, StringComparison.Ordinal))
             throw new FstatException(FstatCodes.Save);
         var last = _o.LastInputTick();
         if (last != 0 && unchecked((int)(last - baseline)) > 0) throw new FstatException(FstatCodes.Save);
@@ -484,7 +502,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             {
                 var now = new FileInfo(path).Length;
                 if (now != size) { size = now; stableSince = DateTime.UtcNow; }
-                else if (DateTime.UtcNow - stableSince >= TimeSpan.FromSeconds(1) && Readable(path))
+                else if (Saved(path, DateTime.UtcNow - stableSince))
                 {
                     s.Done();
                     return path;
@@ -492,6 +510,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             }
             Thread.Sleep(100);
         }
+        if (File.Exists(path)) s.Mark("save-read"); // 파일은 생겼는데 끝까지 열리지 않음 → E-AUTO-UIS-READ(AC-17011.16)
         throw new FstatException(FstatCodes.Save);
     }
 
@@ -516,18 +535,26 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             || !string.Equals(Native.ClassOf(combo), "ComboBox", StringComparison.Ordinal)
             || !NameBoxHosts.Contains(Native.ClassOf(box)))
             throw new FstatException(FstatCodes.Save);
-        name.Patterns.Value.Pattern.SetValue(path);
+        Native.SetText(edit, path);
         Native.Send(box, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(combo), Native.CBN_EDITCHANGE), combo);
         var host = Native.GetParent(box);
         if (host != IntPtr.Zero)
             Native.Send(host, Native.WM_COMMAND, Native.MakeWParam(Native.GetDlgCtrlID(box), Native.CBN_EDITCHANGE), box);
     }
 
-    private static bool Readable(string path)
+    /// <summary>
+    /// 다 저장됐나: 쓰는 프로그램이 없으면(읽기 나눔으로 열림) 크기가 1초 그대로일 때, 다른 프로그램(의원 PC는 .xls가 한셀에 이어져 있음)이
+    /// 쓰기로 잡고 있으면 3초 그대로이고 함께 읽기로 열릴 때(AC-17011.18)
+    /// </summary>
+    private static bool Saved(string path, TimeSpan still) =>
+        (still >= TimeSpan.FromSeconds(1) && Opens(path, FileShare.Read))
+        || (still >= TimeSpan.FromSeconds(3) && Opens(path, FileShare.ReadWrite | FileShare.Delete));
+
+    private static bool Opens(string path, FileShare share)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, share);
             return true;
         }
         catch (IOException) { return false; }
@@ -596,8 +623,11 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// <summary>모달 창을 열거나 닫는 단추(엑셀 · 사유 창 확인 · 취소 · 저장 · 우리 저장 창 취소 · 덮어쓰기 아니요): UIA Invoke는 창이 닫힐 때까지 FStat 쪽 UIA를 막으므로, 같은 '단추 누름' 말(BM_CLICK)을 놓고 바로 돌아온다</summary>
     private static void PressPosted(AutomationElement? element)
     {
-        if (element == null || !element.Patterns.Invoke.IsSupported) throw new FstatException(FstatCodes.Screen);
+        if (element == null) throw new FstatException(FstatCodes.Screen);
         var hwnd = element.Properties.NativeWindowHandle.ValueOrDefault;
+        // 누르는 것은 창 말이라 UIA Invoke가 없어도 창 종류가 단추면 된다(AC-17011.17)
+        if (!element.Patterns.Invoke.IsSupported && Native.ClassOf(hwnd).IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) < 0)
+            throw new FstatException(FstatCodes.Screen);
         if (hwnd == IntPtr.Zero || !Native.PostMessage(hwnd, Native.BM_CLICK, IntPtr.Zero, IntPtr.Zero)) throw new FstatException(FstatCodes.Screen);
     }
 
@@ -706,24 +736,41 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         {
             CheckCancel();
             var f = _d.Locate();
+            if (RestoreMinimized(f)) f = _d.Locate(); // 작게 내려간 창에서는 단추 줄(toolBar1)이 안 보인다 → 되살린 뒤 다시 찾는다(AC-17011.15)
             if (f.Why != null || f.Process == null || f.Main == null || f.Bar == null)
                 throw new FstatException(FstatCodes.Login) { Step = "attach-" + (f.Why ?? "toolbar") };
             _pid = f.Process.Id;
             MainHwnd = f.Hwnd;
             var why = Fingerprint(f.Main, f.Bar);
             if (why != null) throw new FstatException(FstatCodes.Screen) { Step = "attach-" + why };
-            if (Native.IsIconic(MainHwnd))
-            {
-                Native.ShowWindow(MainHwnd, Native.SW_RESTORE); // 최소화돼 있으면 한 번만 되살린다
-                Thread.Sleep(500);
-            }
             return f.Main;
+        }
+
+        /// <summary>작게 내려간 FStat 창(찾은 주 창, 못 찾았으면 그 프로세스의 주인 없는 맨 위 창)을 한 번만 되살린다. 되살렸으면 true</summary>
+        private static bool RestoreMinimized(Found f)
+        {
+            if (f.Process == null) return false;
+            var windows = f.Hwnd != IntPtr.Zero
+                ? new List<IntPtr> { f.Hwnd }
+                : Native.TopWindows(f.Process.Id).Where(h => Native.GetWindow(h, Native.GW_OWNER) == IntPtr.Zero).ToList();
+            var small = windows.Where(Native.IsIconic).ToList();
+            foreach (var hwnd in small) Native.ShowWindow(hwnd, Native.SW_RESTORE);
+            if (small.Count == 0) return false;
+            Thread.Sleep(500);
+            return true;
         }
 
         public void Step(string name)
         {
             LastStep = name;
             CheckStop();
+            _d._o.Stepped?.Invoke(name);
+        }
+
+        /// <summary>단계 이름만 적는다(창을 훑지 않음 — 막 뜨는 우리 저장 창을 모르는 창으로 보지 않게)</summary>
+        public void Mark(string name)
+        {
+            LastStep = name;
             _d._o.Stepped?.Invoke(name);
         }
 
@@ -761,6 +808,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 if (unknown.Count == 0)
                 {
                     PressNo(no);
+                    Mark("save-confirm");
                     throw new FstatException(FstatCodes.Save);
                 }
                 unknown.Add(confirm); // 다른 모르는 창과 함께면 그것도 누르지 않는다
@@ -889,10 +937,11 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             var ok = ById(privacy, FstatNames.PrivacyOk, TimeSpan.Zero, ControlType.Button);
             try
             {
-                if (memo == null || ok == null || !memo.Patterns.Value.IsSupported) throw new FstatException(FstatCodes.Window);
-                memo.Patterns.Value.Pattern.SetValue(FstatNames.PrivacyReason);
+                var box = memo == null ? IntPtr.Zero : memo.Properties.NativeWindowHandle.ValueOrDefault;
+                if (box == IntPtr.Zero || ok == null) throw new FstatException(FstatCodes.Window);
+                Native.SetText(box, FstatNames.PrivacyReason);
                 Thread.Sleep(100);
-                if (!string.Equals(memo.Patterns.Value.Pattern.Value.ValueOrDefault, FstatNames.PrivacyReason, StringComparison.Ordinal))
+                if (!string.Equals(Native.TextOf(box), FstatNames.PrivacyReason, StringComparison.Ordinal))
                     throw new FstatException(FstatCodes.Window);
             }
             catch (Exception)
@@ -1019,7 +1068,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 }
                 Thread.Sleep(100);
             }
-            throw new FstatException(FstatCodes.Window);
+            throw new FstatException(FstatCodes.Save); // 단계 save-open → E-AUTO-UIS-SAVE-OPEN(AC-17011.16)
         }
 
         public void Done()

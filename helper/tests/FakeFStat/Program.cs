@@ -14,7 +14,8 @@ namespace FakeFStat;
 /// 인자: --log=파일 · --login · --screen=old · --after-excel=save|window|nofile|confirm|confirm-stray · --search-ms=n · --date-max=yyyy-MM-dd ·
 ///       --upper=가|나|다(두 표 보고서 위 표 줄) · --files=폴더(있으면 "보고서-표-줄.xls" 바이트를 그대로 씀) ·
 ///       --combos-off · --dialog-delay-ms=n · --odd-dialog · --strays=n · --open-ms=n · --excel-off · --hang-ms=n (TASK-13 마지막 검토) ·
-///       --search-ignored[=n] · --dtp-keys-dead · --date-buttons=both|split (명세 고침 5)
+///       --search-ignored[=n] · --dtp-keys-dead · --date-buttons=both|split (명세 고침 5) ·
+///       --dtp-no-value · --minimized · --hold-file-ms=n · --after-excel=nothing (TASK-15, 의원 PC 12-21)
 /// --search-ms가 100 미만이면 btnSearch만 꼭 그 ms 동안 꺼지는 짧은 검색(0건 날 흉내, frmSearch 없음, 명세 고침 8).
 /// 시험 말(FakeFstatProcess.Hold): 주 창에 <see cref="MainForm.HoldMessage"/> — 단추 하나를 정한 ms 동안 꺼 둠(hold: · release:)
 /// </summary>
@@ -56,6 +57,12 @@ public sealed class FakeOptions
     public bool DtpKeysDead;
     /// <summary>btnAgo · btnNext가 두 칸을 함께(both) 또는 끝 칸만(split) 하루 옮김</summary>
     public string DateButtons = "both";
+    /// <summary>날짜 칸이 UIA Value 패턴을 주지 않음(창 글로는 읽힘 — 의원 PC 12-21)</summary>
+    public bool DtpNoValue;
+    /// <summary>주 창이 작게 내려간 채 시작</summary>
+    public bool Minimized;
+    /// <summary>저장한 파일을 다른 프로그램처럼 이 ms 동안 쓰기로 잡고 있음(함께 읽기 · 쓰기만 허락 — 저장 뒤 한셀이 연 흉내)</summary>
+    public int HoldFileMs;
 
     public static FakeOptions Parse(string[] args)
     {
@@ -89,6 +96,9 @@ public sealed class FakeOptions
                 case "--search-ignored": o.SearchIgnored = value.Length == 0 ? int.MaxValue : int.Parse(value); break;
                 case "--dtp-keys-dead": o.DtpKeysDead = true; break;
                 case "--date-buttons": o.DateButtons = value; break;
+                case "--dtp-no-value": o.DtpNoValue = true; break;
+                case "--minimized": o.Minimized = true; break;
+                case "--hold-file-ms": o.HoldFileMs = int.Parse(value); break;
             }
         }
         return o;
@@ -122,6 +132,7 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         var main = new MainForm();
         main.Shown += (_, _) => Log("ready");
+        if (Options.Minimized) main.WindowState = FormWindowState.Minimized;
         Application.Run(main);
     }
 }
@@ -504,6 +515,11 @@ internal sealed class ReportForm : Form
         try
         {
             var owner = TopLevelControl as Form;
+            if (Program.Options.AfterExcel == "nothing")
+            {
+                Program.Log("excel-nothing");
+                return;
+            }
             if (Program.Options.AfterExcel == "window")
             {
                 MessageBox.Show(owner, "가짜 물음 창", "가짜");
@@ -562,6 +578,14 @@ internal sealed class ReportForm : Form
                 return;
             }
             if (Program.Options.AfterExcel != "nofile") File.WriteAllBytes(dialog.FileName, Content(grid, row));
+            if (Program.Options.HoldFileMs > 0)
+            {
+                var held = new FileStream(dialog.FileName, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+                Program.Log("file-held");
+                var release = new Timer { Interval = Program.Options.HoldFileMs };
+                release.Tick += (_, _) => { release.Stop(); release.Dispose(); held.Dispose(); Program.Log("file-released"); };
+                release.Start();
+            }
             Program.Log("save:" + grid + "|" + dialog.FileName);
         }
         finally
@@ -690,11 +714,17 @@ internal sealed class FakeButton : Button
     }
 }
 
-/// <summary>날짜 칸. --dtp-keys-dead이면 그 칸에 온 키 말을 버린다(의원 FStat에서 키 말이 안 먹는 날 흉내)</summary>
+/// <summary>날짜 칸. --dtp-keys-dead이면 그 칸에 온 키 말을 버린다(의원 FStat에서 키 말이 안 먹는 날 흉내).
+/// --dtp-no-value이면 접근성 물음(WM_GETOBJECT)에 답하지 않아 UIA에 Value 패턴이 없다(의원 PC 12-21)</summary>
 internal sealed class FakePicker : DateTimePicker
 {
     protected override void WndProc(ref Message m)
     {
+        if (Program.Options.DtpNoValue && m.Msg == 0x003D /* WM_GETOBJECT */)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
         if (Program.Options.DtpKeysDead && (m.Msg == 0x0100 || m.Msg == 0x0101 || m.Msg == 0x0102))
         {
             m.Result = IntPtr.Zero;

@@ -150,6 +150,8 @@ public static class Texts
     // 코드 설정 탭(AC-17015.1)
     public static string CodesTop(int count) => $"의사랑 코드 목록 {count}개";
     public static string CodesAt(string? ymd) => ymd == null || !Ymd.IsValid(ymd) ? "(아직 안 받음)" : $"({Ymd.MonthDay(ymd)} 받음)";
+    /// <summary>[의사랑에서 다시 받기]가 못 받음(AC-17015.7)</summary>
+    public static string CodesFailed(string code) => code == AutoErrors.NoValues ? "최근 사흘 처방이 없어 받은 코드가 없어요" : $"못 받았어요: {AutoErrors.Short(code)} ({code})";
     public const string RefreshCodes = "의사랑에서 다시 받기";
     public const string CodesHelp = "기간별처방통계에서 코드와 이름만 받아요.";
     public const string CountHead = "건수로 셀 코드";
@@ -342,7 +344,9 @@ public static class Texts
     public const int RangeFailLines = 5;
     public static string RangeMore(int n) => $"외 {n}일";
     public static string RangeNotRun(int n) => $"남은 {n}일은 하지 않았어요.";
-    public static string RangeEnd => $"받은 엑셀은 모두 지웠어요. 직접 넣을 칸은 날마다 {ManualNames.Count}개씩 남아요({ManualLine()}).";
+    /// <summary>끝 줄. 환자 엑셀이 남았을 수 있는 날이 있으면 '모두 지웠어요'를 뺀다(AC-17023.5)</summary>
+    public static string RangeEnd(RangeView r) =>
+        (r.Failed.Any(f => AutoErrors.MayRemain(f.Code)) ? "" : "받은 엑셀은 모두 지웠어요. ") + $"직접 넣을 칸은 날마다 {ManualNames.Count}개씩 남아요({ManualLine()}).";
     public const string RetryRange = "못 한 날 다시";
 
     /// <summary>진행 막대 0~100(시안 3/6 = 38)</summary>

@@ -20,7 +20,7 @@
 
 | 새 자리 | 하는 일 | TASK |
 |---|---|---|
-| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.0). `Precheck.sln`은 그대로 | 1 |
+| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.1). `Precheck.sln`은 그대로 | 1 |
 | `helper/src/ErpAuto.Core/` (netstandard2.0) | 계약(`Contracts/`) · 시간표 규칙(`Schedule/`) · (2판) 제품 이름표(`Update/`). **다른 ErpAuto · `Precheck` 프로젝트를 참조하지 않는다**(일꾼이 네트워크 DLL을 싣지 않게) | 1 · 9 |
 | `helper/src/ErpAuto.Uis/` (netstandard2.0, 참조 없음) | 의사랑 모양 · 엑셀 읽기 · 칸 계획 · 쪽지 · 코드 설정 · 아래쪽 표 맞춰 보기(`TwoGridMatch`) | 2 · 12 |
 | `helper/src/ErpAuto.Fstat/` (net48, FlaUI만) | `IFstatDriver` · FStat 운전기 · 한 번 클릭 줄 고르기 | 4 · 11 |
@@ -82,14 +82,14 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 |---|---|---|
 | `check` | 없음 | `{ ok, fstat: "running"|"login"|"none", version: "6.0.0.9"|null, screen: true|false }` |
 | `export` | `date: "YYYY-MM-DD"` | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
-| `codes` | 없음 | `progress`(total 30) → `{ ok, rows: [{ code, name, qty }] }` |
+| `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty }] }` |
 | `cancel` | 없음 | `{ ok }` (도는 일은 AC-17011.8 규칙으로 `E-AUTO-CANCELLED`) |
 | `update` | `version` · `sha256` · `sig` · `zip: base64` | `{ ok }` 또는 `E-AUTO-UPDATE-*`(TASK-12) |
 
 - 실패 답은 `{ ok: false, code: "E-…" }`뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
 - `total` = 이번에 받을 보고서 수(1판 6, 예약환자통계 창이 다르면 4). `inputAt` = 운전기가 마지막으로 입력을 넣은 때(ms, 없으면 0). 지금은 UIA 패턴만 써서 0이고, TASK-4 줄 클릭이 채운다
 - `report` 번호 = 웹 `UisListPanel.tsx` `REPORTS` 차례: 1 수입통계 › 일일수입통계 위쪽 표 · 2 진료통계 › 기간별처방통계 위쪽 표 · 3 인원통계 › 내원일별환자현황 위쪽 표 · 4 같은 보고서 아래쪽 표 · 5 인원통계 › 예약환자통계 위쪽 표 · 6 같은 보고서 아래쪽 표. 화면 이름은 `일일수입통계` · `기간별처방통계` · `내원일별환자현황 위쪽 표` · `내원일별환자현황 아래쪽 표` · `예약환자통계 위쪽 표` · `예약환자통계 아래쪽 표`(웹 '표 하나'인 1은 실제로는 위쪽 표 `btnExcel1`이다 — 따라 보기)
-- `codes`: 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. 기간 한 번 검색은 쓰지 않는다(읽기 · 보기 파일이 하루짜리뿐이라서)
+- `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. 기간 한 번 검색은 쓰지 않는다(읽기 · 보기 파일이 하루짜리뿐이라서)
 - 관 이름 `seoseungkwan-erpauto-agent-<사용자 SID>-<세션>`, `FILE_FLAG_FIRST_PIPE_INSTANCE` · 손님 하나, 보안 글 그 사용자 읽기 · 쓰기 · NETWORK 거절 · 무결성 보통
 - 서로 확인: 일꾼 = `GetNamedPipeClientProcessId` → `QueryFullProcessImageName`이 설치 폴더의 `ErpAuto.exe` · 같은 세션. 트레이 = `GetNamedPipeServerProcessId`의 exe가 설치 폴더의 `ErpAutoAgent.exe`이고 `GetSecurityInfo`로 본 관의 주인이 Administrators(높은 권한 토큰만 기본 주인이 BA)
 - 관이 끊기면 일꾼은 `cancel`과 같이 하고 회차 폴더를 지운다
@@ -133,8 +133,8 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 
 - `일별수입통계`(`frmOneGrid`)는 이름이 비슷해 헷갈린다. 나무 항목은 글자가 꼭 같을 때만 고른다
 - 부르는 이름 목록(이 밖은 부르지 않음): `toolBar1`(단추 셋) · `trView`(항목 넷) · `frmTwoGrid` · `frmThreeGrid` · `cbxDura` · `dateTimePicker`(둘: 시작 · `pnlDate` 안 끝) · `pnlDate` · `cbxOI` · `cbxCli` · `btnSearch` · `btnAgo` · `btnNext`(검색 줄, `cbxDura` '일'일 때 날짜 맞추기만, AC-17011.7) · `frmSearch`(읽기만) · `btnExcel1` · `btnExcel2`(보고서 4 · 6만) · 저장 창(`#32770`)의 파일 이름 칸(id 1001) · `저장(&S)`(id 1) · `취소`(id 2, 우리가 연 저장 창만)
-- 쓰는 패턴: Invoke · SelectionItem.Select · ExpandCollapse · Value.SetValue · (읽기) Value · Toggle 상태. 전역 마우스 · 키 입력은 쓰지 않는다(REQ-17022 한 번 클릭만 예외, TASK-4. 정한 칸에만 보내는 창 말은 6-2절)
-- 차례(보고서 하나): 메뉴 단추 → 나무 항목 → 창 종류 확인(표와 다르면 `E-AUTO-UIS-SCREEN`, 보고서 5는 그 보고서만 빔) → `cbxDura` '일' → 두 `dateTimePicker`에 `yyyy-MM-dd` → 다시 읽어 확인 → `cbxOI` · `cbxCli` '전체' → `btnSearch` → 끝 기다림 → 표의 엑셀 단추 → 저장 창 → 파일 이름 칸(미리 든 이름 · 처음 폴더 '다운로드')에 `…\out\<회차>\<무작위>.xls` 전체 경로 → **다시 읽어 같고 그 사이 사람 입력이 없을 때만** `저장(&S)` → 그 경로에 파일이 생기고 크기가 1초 동안 그대로이며 읽기 공유로 열림 → 일꾼에 돌려줌. 저장 뒤 한셀 · 엑셀은 켜지지 않는다(따라 보기)
+- 쓰는 패턴: Invoke · SelectionItem.Select · ExpandCollapse · (읽기) Value · Toggle 상태. 글 넣기는 6-3절 창 말. 전역 마우스 · 키 입력은 쓰지 않는다(REQ-17022 한 번 클릭만 예외, TASK-4. 정한 칸에만 보내는 창 말은 6-2절)
+- 차례(보고서 하나): 메뉴 단추 → 나무 항목 → 창 종류 확인(표와 다르면 `E-AUTO-UIS-SCREEN`, 보고서 5는 그 보고서만 빔) → `cbxDura` '일' → 두 `dateTimePicker`에 `yyyy-MM-dd` → 다시 읽어 확인 → `cbxOI` · `cbxCli` '전체' → `btnSearch` → 끝 기다림 → 표의 엑셀 단추 → 저장 창 → 파일 이름 칸(미리 든 이름 · 처음 폴더 '다운로드')에 `…\out\<회차>\<무작위>.xls` 전체 경로 → **다시 읽어 같고 그 사이 사람 입력이 없을 때만** `저장(&S)` → 그 경로에 파일이 생기고 크기가 1초 동안 그대로이며 읽기 공유로 열림(다른 프로그램이 잡고 있으면 3초, AC-17011.18) → 일꾼에 돌려줌. 저장 뒤 한셀 · 엑셀은 켜지지 않는다(따라 보기)
 - 끝 기다림: `btnSearch` 뒤 10초 안에 `btnSearch` 꺼짐 또는 `frmSearch`(288x40) 뜸을 한 번이라도 보고 그 표시가 사라지면 끝(하루치 0.2~0.4초), 못 보면 `E-AUTO-UIS-SCREEN-SEARCH`. 보고서 하나 2분 한도
 - **아래쪽 표 맞춰 받기(REQ-17022, 보고서 4 · 6)**: 검색 뒤 첫 위 줄이 저절로 골라져 아래 표 머리 글이 `보고서이름-[줄 이름]`이 된다(사용자 화면, 12:0x). 하루 검색이면 그날 줄이 이미 골라져 있을 때가 많다. 차례: 위 표 `btnExcel1` 받기 → 일꾼이 N 읽기(4: `visits.people` · `fresh`, 6: `rsv.total` · `visited`) → 아래 표 `btnExcel2` 그대로 받기 → `TwoGridMatch`로 견줌(4: `rows` · `fresh`, 6: `rows` · `visited` · `rsvSpanOf` 하루, 둘 다 요청한 날) → 맞으면 받음. 아니면 `FGridOne`(1702x190)에 **한 번 클릭**: x = 표 왼쪽 + 60px, y = 머리 줄 아래(표 위 + 18px) + 9px부터 18px씩 다섯 칸. 클릭마다 아래 표가 가라앉기(머리 글이 바뀌고 0.5초 그대로)를 기다려 다시 받고 견줌. 다섯 번 안 맞으면 그 보고서 `missing`. 클릭 조건: 사람 입력 3초 없음 · FStat 맨 앞 · 자리가 `FGridOne` 안, 30초 안에 안 맞으면 클릭하지 않음. 두 번 누르기 없음, 커서 되돌림, `inputAt` 알림. 받은 파일은 모두 받는 폴더에서 읽은 바로 뒤 지움
 - 멈추기 규칙 하나(AC-17011.8): 다음 단추 전에 서고, 우리가 연 저장 창이 있으면 그 `취소`, 회차 폴더 지움
@@ -149,7 +149,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 
 ### 6-2. 의원 PC 첫 돌림으로 더한 것 (2026-12-19 13:05 ~ 13:40, 시험판 1 ~ 6)
 - 따라 보기 도구는 숫자를 `#`으로 가렸다 → 진짜 AutomationId는 `dateTimePicker1` · `btnExcel1` 꼴이다. 운전기는 바탕 이름 + 숫자(`\d*`)만 받고(`FstatNames.Matches`), 엑셀 단추는 위치(위에서부터 차례)로 위쪽 · 아래쪽 표를 고른다(`FstatGrid`).
-- 창 말(AC-17011.5): 엑셀 단추는 UIA Invoke가 저장 창이 닫힐 때까지 돌아오지 않아 `BM_CLICK`(사유 창 `btnOK` · 저장 · `아니요`도 같음). 저장 창 파일 이름은 Value를 넣은 뒤 ComboBox → ComboBoxEx32 → 부모로 `CBN_EDITCHANGE`를 보내야 저장 창이 새 이름을 쓴다(안 보내면 미리 든 이름으로 다운로드 폴더에 저장됨). WinForms 날짜 칸은 UIA Value 쓰기를 조용히 무시 → 이미 그날이면 건드리지 않고, 아니면 그 칸에만 왼쪽 셋 · 연 · 오른쪽 · 월 · 오른쪽 · 일 키 말.
+- 창 말(AC-17011.5): 엑셀 단추는 UIA Invoke가 저장 창이 닫힐 때까지 돌아오지 않아 `BM_CLICK`(사유 창 `btnOK` · 저장 · `아니요`도 같음). 저장 창 파일 이름은 `WM_SETTEXT`로 넣은 뒤 ComboBox → ComboBoxEx32 → 부모로 `CBN_EDITCHANGE`를 보내야 저장 창이 새 이름을 쓴다(안 보내면 미리 든 이름으로 다운로드 폴더에 저장됨). WinForms 날짜 칸은 UIA Value 쓰기를 조용히 무시 → 이미 그날이면 건드리지 않고, 아니면 그 칸에만 키 말(처음 판의 '왼쪽 셋 · 연 · 오른쪽 · 월 · 오른쪽 · 일'은 틀렸다 → 6-4절).
 - 주 창: `Process.MainWindowHandle` 대신 `toolBar1`을 품은 그 프로세스의 맨 위 창. 프로세스는 활성 콘솔 세션 → 내 세션 → 나머지 차례. `toolBar1` · `trView`는 3초까지 기다림.
 - 예약환자통계 검색 줄은 다른 보고서와 다를 수 있다(13:26 검색 조건에서 멈춤) → 없는 칸은 건너뛰고 날짜 칸은 위치로.
 - 의사랑 백업 안내 창(`정보`, `백업이 진행 중입니다. 잠시만 기다려 주세요.`)이 받는 중에 뜬다 → AC-17011.13. 저절로 채울 시각은 의원 백업 시각과 겹치지 않게 고르도록 알린다.
@@ -158,6 +158,23 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - 의원 PC 12-19 15:00 사용자 "다른 것들도 전부 검색도 안 한 것 같다": 검색 끝 판정이 '1.5초 지나면 끝'이라 검색이 안 눌려도 엑셀을 받았다 → `btnSearch`도 `BM_CLICK`, 검색한 표시를 꼭 본 뒤에만 엑셀(AC-17011.4). 오늘이 아닌 날(코드 다시 받기 = 어제, 놓친 날)은 날짜 칸 키 말이 의원에서 확인된 적 없음 → 안 되면 `btnAgo` · `btnNext`로(AC-17011.7). FakeFStat은 검색 전 표를 비워 두고, 검색이 안 된 표를 내보내면 기록에 남겨 시험이 잡는다.
 - 마지막 독립 검토(12-19 14:40)로 더한 것: 검색 조건 칸은 목록을 펼치지 않고 `CB_SETCURSEL` + `CBN_SELCHANGE`(FakeFStat은 칸을 다른 값으로 두고 시작하는 시험을 둔다) · 답 기다리는 창 말은 `SendMessageTimeout` · 늦게 뜬 저장 창 · 사유 창 닫기 · 모르는 창 여럿 · 이미 골라져 있던 보고서는 한 번만 봄 · 엑셀 단추는 보이는 것만 세고 frmTwoGrid 2개 · frmThreeGrid 3개일 때만(켜짐은 고른 단추만, 5초 안에 켜져야 누르고 아니면 `E-AUTO-UIS-SCREEN-EXCEL`) · 줄 클릭은 누르기 바로 전 조건을 다시 봄 · 덮어쓰기 `아니요`는 우리 저장 창 뒤에 뜬 FStat 창에만 · 트레이 관은 비동기, [멈추기]는 화면 줄 밖에서.
 - 사유 창 · 저장 창은 모달이라 그 안 단추에 UIA Invoke가 먹지 않는다(시험 12-19 14:00: 사유 창 [취소]가 안 눌림) → 확인 · 취소 모두 그 단추에만 `BM_CLICK`.
+
+### 6-3. 의원 PC 날짜 칸 점검으로 고친 것 (2026-12-21, 판 1.0.1)
+- 점검(정식 1.0.0과 같은 `ErpAuto.Fstat.dll`, 높은 권한, [검색] 앞에서 멈춤)을 여섯 번 돌려 모두 `E-AUTO-UIS-SCREEN` · 단계 `cond-pickers`. 날짜 칸 둘의 창 번호는 끝까지 같았고, 바꿀 필요가 없는 오늘 날짜로도 실패했다. `dateTimePicker1` · `2`에 UIA Value 패턴이 없었다(12-19 따라 보기에서는 있었음 — 왜 달라졌는지는 모름).
+- 원인: `Conditions`가 날짜 칸을 읽기 전에 `Patterns.Value.IsSupported`를 보고 없으면 SCREEN으로 멈춘다. 넣은 뒤 다시 읽기 · 날짜 단추 뒤 읽기(`PickerText`)도 같은 패턴만 썼다.
+- 고침: `PickerText` 하나가 그 칸 창 번호에 `WM_GETTEXT`(`SendMessageTimeout`, 2초)를 보내 읽고, 세 자리(넣기 전 · 넣은 뒤 · 날짜 단추 뒤)가 모두 그것만 쓴다. 답이 없으면 `E-AUTO-UIS-SLOW`, 창이 없어졌으면 SCREEN. `DTM_GETSYSTEMTIME`은 다른 프로세스에 자리를 잡고 써야 해서(윈도가 옮겨 주지 않음) 쓰지 않는다.
+- 작게 내려간 창: `SW_RESTORE`가 `toolBar1`을 찾은 **뒤**에 있어 닿지 않았다 → 붙기(`Attach`)가 먼저 되살리고 다시 찾는다(AC-17011.15).
+- 저장 단계(같은 날 사용자 부탁): 파일 이름 칸 · 사유 칸도 UIA Value 대신 창 말(AC-17011.17), 단계 `save-open`을 더해 번호를 셋으로 가름(AC-17011.16). 저장 단계 자체는 12-19 시험판 4에서 보고서 1 · 2 · 3까지 된 적이 있다.
+- 한셀: 12-19 따라 보기에서는 저장 뒤 열리지 않았다. 열려서 잡고 있어도 받고(AC-17011.18), 읽고, 비우고, 지운다(AC-17012.6).
+- [의사랑에서 다시 받기]는 보고서 2를 같은 `Export`로 받으므로 날짜 칸 고침이 그대로 듣는다. 못 받았을 때 아무 말이 없던 것을 고친다(AC-17015.7). `TrayState.CodesFail`(번호만, 화면 메모리에만)
+- FakeFStat: `--dtp-no-value`(날짜 칸에 UIA Value 없음) · `--minimized`(작게 내려간 채 시작) · `--hold-file-ms`(저장한 파일을 쓰기로 잡고 있음) · `--after-excel=nothing`(엑셀 단추를 눌러도 저장 창이 안 뜸).
+
+### 6-4. 의원 PC 점검 2로 고친 것 (2026-12-21, 판 1.0.1)
+- 된 것: 작게 내려간 창 되살리기 · 검색 · 엑셀 단추 · 저장 창 열기. 안 된 것: 저장 0번 / 시도 4번. 받는 폴더와 다운로드 폴더에 남은 엑셀은 0개.
+- 저장 창까지 간 세 번 모두 저장 창이 뜨고 1.2~1.3초 뒤 FStat의 `tooltips_class32`(201x50)와 `SysShadow`(206x55)가 떴고, 0.6~0.7초 뒤 `save-name`에서 `E-AUTO-UIS-WINDOW`. 모르는 창 보기(`CheckStop`)가 풍선 도움말까지 창으로 셌다 → `Native.TopWindows`가 `FstatNames.IsDecoration`(이 두 종류만)인 창을 뺀다. `WaitSaveDialog` · `CheckStop` · `PressSave` · `CloseLate`가 모두 이 목록을 쓴다.
+- 날짜 넣기 일곱 번이 됨 · 안 됨 · 안 됨 · 됨 · 안 됨 · 안 됨 · 됨. 왼쪽 키는 연 · 월 · 일을 돌아서 '왼쪽 셋'이 제자리고, 오른쪽 두 번만 남아 다음 넣기의 처음 자리가 매번 한 자리씩 밀린다(세 번마다 제자리). 밀린 채 넣으면 연도 숫자가 월 · 일 자리에 들어가 2026-12-18을 넣은 뒤 두 칸이 2026-06-12가 됐다. 그 규칙대로 만든 셈 시험이 일곱 번의 차례와 2026-06-12를 그대로 되살린다.
+- 날짜 단추(`btnAgo` · `btnNext`)는 까닭이 아니다: 그때 필요한 날 수가 31을 넘거나 두 칸이 갈라져 한 번도 누르지 않고 `DATE-SET`으로 섰다. 저장 창이 덜 닫힌 것도 아니다: 멈춘 뒤 0.2초 안에 닫힌 것을 보고 다음으로 갔다.
+- 고침: `DateTyper.Set`(칸 하나, `IDateBox` = 글 읽기 · 키 · 숫자) — 이미 그날이면 끝 → 아래 키(안 바뀌면 위 키, 그래도 안 바뀌면 오른쪽 자리로 옮겨 다시)로 지금 자리를 알아냄 → 달이 다르면 일을 01로 두고 연 · 월(해가 줄 때는 연 먼저, 아니면 월 먼저), 마지막에 일 → 자리마다 0.5초까지 다시 읽어 넣은 값이 아니면 거기서 끝. 두 칸 확인은 넣은 뒤와 [검색] 바로 전(단계 `cond-pickers`) 두 번.
 
 ## 7. 시간표 (`ErpAuto.Core/Schedule`, 순수 · 가짜 시계)
 
@@ -201,7 +218,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 쪽지가 `null`, 모두 진료 0건 | `zero` | — | — |
 | 쪽지가 `null`, 그 밖 | `failed` | 10분 뒤(받기부터) | `E-AUTO-NO-VALUES` |
 
-- 엑셀 받기 단계의 까닭(`E-AUTO-UIS-*` · `E-AUTO-AGENT` · `E-AUTO-BUSY` · `E-AUTO-FOLDER`)은 모두 10분 뒤 다시다. `E-AUTO-UIS-SCREEN`만 다시 하지 않는다(판이 바뀌면 다시 해도 같음)
+- 엑셀 받기 단계의 까닭(`E-AUTO-UIS-*` · `E-AUTO-AGENT` · `E-AUTO-BUSY` · `E-AUTO-FOLDER`)은 모두 10분 뒤 다시다. `E-AUTO-UIS-SCREEN`(판이 바뀌면 다시 해도 같음)과 `E-AUTO-UIS-SAVE-FILE`(환자 엑셀이 다운로드 폴더에 또 쌓일 수 있음)만 다시 하지 않는다
 - ERP 상태(상태 줄 · ERP 연결 탭): 마지막 `report`가 `login`이면 '로그인 필요', 그 밖의 `report`면 '로그인됨'. [ERP 창 열기] · 트레이가 켤 때는 `Target.getTargets`의 탭 주소가 `ERP_URL`로 시작하면 '로그인됨', 아니면 '로그인 필요'. 아직 아무것도 못 봤으면 '확인 전'. 확인한 때 = 그 시각. 쿠키는 보지 않는다
 - 쪽지 `hospital` = `ERP 자동 마감`, `source` = `uisarang`, `id` = `auto-<yyyyMMdd>-<무작위 8자>`. 칸 수 = 값이 있는 칸 수(`채움 · 칸 46개`)
 
@@ -235,6 +252,11 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | `E-AUTO-UIS-WINDOW` | 의사랑 통계에 모르는 창이 떠서 멈췄어요 | (같음) | 모르는 창 |
 | `E-AUTO-UIS-DATE-SET` | 의사랑 통계에 날짜를 넣지 못했어요 | (같음) | 날짜 못 넣음 |
 | `E-AUTO-UIS-SAVE` | 의사랑 엑셀을 저장하지 못했어요 | (같음) | 엑셀 저장 못 함 |
+| `E-AUTO-UIS-SAVE-OPEN` | 의사랑 엑셀 저장 창이 뜨지 않았어요 | (같음) | 저장 창 안 뜸 |
+| `E-AUTO-UIS-SAVE-NAME` | 의사랑 저장 창에 파일 이름을 넣지 못했어요 | (같음) | 파일 이름 못 넣음 |
+| `E-AUTO-UIS-SAVE-FILE` | 의사랑에서 [저장]을 눌렀는데 엑셀이 안 생겼어요. 다운로드 폴더에 남은 엑셀이 없는지 봐 주세요 | (같음, 저절로 다시 안 함) | 저장했는데 파일 없음 |
+| `E-AUTO-UIS-READ` | 받은 엑셀을 열지 못했어요 | (같음) | 엑셀 못 엶 |
+| `E-AUTO-UIS-LEFT` | 받은 엑셀을 지우지 못했어요. 한셀 · 엑셀을 모두 닫아 주세요 | (같음) | 엑셀 못 지움 |
 | `E-AUTO-UIS-SLOW` | 의사랑 통계가 응답하지 않아요 | 의사랑 통계가 응답하지 않았어요 | 의사랑 통계 응답 없음 |
 | `E-AUTO-UIS-FORMAT` | 받은 엑셀 꼴을 읽지 못했어요 | (같음) | 엑셀 꼴 모름 |
 | `E-AUTO-UIS-WRONG-DAY` | 받은 엑셀 날짜가 달라 쓰지 않았어요 | (같음) | 엑셀 날짜 다름 |
@@ -281,7 +303,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 닫힌 것(2026-12-19):
 - **윈도 계정**: 의사랑 PC 윈도 계정은 **관리자 계정이다**(사용자 확인). 설치 때 UAC 한 번 + '가장 높은 권한' 예약 작업으로 간다. 표준 사용자 계정 길은 만들지 않는다
 - **U1 엑셀 단추 뒤 창**: 보통 윈도 저장 창(`#32770`)만 뜬다. 파일 이름 칸 id 1001(이름이 미리 듦) · `저장(&S)` id 1 · `취소` id 2 · 처음 폴더 '다운로드'. 다른 물음 창 없음, 저장 뒤 한셀 · 엑셀이 켜지지 않음 → 6절대로 만든다. 모르는 창 멈춤은 지킴이로 남긴다
-- **U2 날짜(거의)**: `dateTimePicker` 둘(시작 · `pnlDate` 안 끝), UIA Value 쓰기 됨, 값 `yyyy-MM-dd`. 다시 읽기 확인은 남긴다 → TASK-7에서 만든다
+- **U2 날짜(거의)**: `dateTimePicker` 둘(시작 · `pnlDate` 안 끝), UIA Value는 없을 수 있음(12-21) → 창 글로 읽고 키 말로 넣음, 값 `yyyy-MM-dd`. 다시 읽기 확인은 남긴다 → TASK-7에서 만든다
 - **U5 검색 끝**: `frmSearch`가 떴다 닫히고 `btnSearch`가 다시 켜지면 끝(하루 0.2~0.4초). 2분 한도는 남긴다
 - **보고서 창 종류 · 엑셀 단추**: 6절 표. 일일수입통계 아래쪽 표는 환자 줄일 수 있어 받지 않는다
 
