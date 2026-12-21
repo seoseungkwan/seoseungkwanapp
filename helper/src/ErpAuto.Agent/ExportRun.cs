@@ -237,13 +237,13 @@ public static class ExportRun
     private static readonly TimeSpan QuarterSettle = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// codes-year: 보고서 2를 어제까지 365일로 한 번에 받고, 못 받으면 새것부터 3개월씩 네 번 받아 합친다. 못 받은 석 달은 끝에 한 번씩 더.
+    /// codes-year: 보고서 2를 어제까지 고른 날수로 받는다. 365일이면 한 번에 받고, 못 받으면 새것부터 3개월씩 네 번 받아 합친다. 못 받은 석 달은 끝에 한 번씩 더.
     /// 회차 전체를 멈추는 번호(<see cref="Fatal"/>)면 받은 것도 버리고 바로 멈춘다. 앞 검색 · 모르는 창이 끝내 안 끝나면(단계 busy) 남은 것은 하지 않는다
     /// </summary>
-    public static YearRead Year(IFstatDriver driver, RunFolder run, SpanReader reader, string today, CancellationToken cancel, ProgressSink progress)
+    public static YearRead Year(IFstatDriver driver, RunFolder run, SpanReader reader, string today, int days, CancellationToken cancel, ProgressSink progress)
     {
         var to = Ymd.AddDays(today, -1);
-        var from = Ymd.AddDays(today, -YearDays);
+        var from = Ymd.AddDays(today, -days);
         string? last = null;
         var stuck = false;
 
@@ -270,7 +270,11 @@ public static class ExportRun
         }
 
         progress(0, 1, 2, driver.LastInputAt);
-        if (One(new DaySpan(from, to), YearLimit, TimeSpan.Zero) is RxRead whole)
+        var asked = new DaySpan(from, to);
+        var whole = One(asked, days == YearDays ? YearLimit : QuarterLimit, TimeSpan.Zero);
+        // 30일 · 3개월은 나누지 않고, 앞 검색이 끝나기를 기다려 한 번 더(AC-17015.15)
+        if (whole == null && days != YearDays) whole = One(asked, QuarterLimit, QuarterSettle) ?? throw new AgentException(last ?? AutoErrors.Agent);
+        if (whole != null)
         {
             progress(1, 1, 2, driver.LastInputAt);
             return Merge(new[] { whole }, new DaySpan[0], null);
@@ -301,13 +305,13 @@ public static class ExportRun
 
         YearRead Merge(IReadOnlyList<RxRead> parts, IReadOnlyList<DaySpan> lost, string? code)
         {
-            var rows = UisCodes.All(parts, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+            var rows = UisCodes.All(parts, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
             if (rows.Count == 0) throw new AgentException(code ?? AutoErrors.NoValues);
             return new YearRead(from, to, rows, lost.ToArray(), code, cut);
         }
     }
 
-    /// <summary>보고서 2 → 웹 uisCodes 묶음(코드 · 이름 · 총투여량만, 금액 · 글 없음)</summary>
+    /// <summary>보고서 2 → 웹 uisCodes 묶음(코드 · 이름 · 총투여량 · 총액만, 글 없음)</summary>
     internal static List<CodeRow> CodeRows(RxRead rx) =>
-        UisCodes.Of(new ErpUisRead[] { rx }).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+        UisCodes.Of(new ErpUisRead[] { rx }).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
 }

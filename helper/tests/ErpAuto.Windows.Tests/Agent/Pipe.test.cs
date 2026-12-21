@@ -202,18 +202,18 @@ public class PipeTests
         Assert.Equal(new[] { "MM001", "AA222" }, reply.Rows!.Select(r => r.Code).ToArray());
         Assert.Equal(new[] { "물리치료", "주사" }, reply.Rows!.Select(r => r.Name).ToArray());
         Assert.Equal(new[] { 2.0, 1.5 }, reply.Rows!.Select(r => r.Qty).ToArray());
-        // 실패 답은 번호와 코드 줄(코드 · 이름 · 총투여량)뿐: 가짜 환자 글 · 경로 · 파일 이름 · 금액 칸이 없다(AC-17003.3)
+        // 실패 답은 번호와 코드 줄(코드 · 이름 · 총투여량 · 총액)뿐: 가짜 환자 글 · 경로 · 파일 이름이 없다(AC-17003.3)
         var all = string.Join("\n", wire.Lines);
         foreach (var fake in AgentKit.FakeTexts) Assert.DoesNotContain(fake, all);
         Assert.DoesNotContain(".xls", all);
         Assert.DoesNotContain(wire.Temp.Replace("\\", "\\\\"), all);
-        Assert.DoesNotContain("amount", all);
+        Assert.Equal(5000, reply.Rows!.First(r => r.Code == "MM001").Amount); // 총액도 그대로(AC-17015.14)
         var fail = wire.Lines.Last();
         using (var doc = System.Text.Json.JsonDocument.Parse(fail))
         {
             Assert.Equal(new[] { "v", "id", "ok", "code", "rows" }, doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray());
             foreach (var row in doc.RootElement.GetProperty("rows").EnumerateArray())
-                Assert.Equal(new[] { "code", "name", "qty" }, row.EnumerateObject().Select(p => p.Name).ToArray());
+                Assert.Equal(new[] { "code", "name", "qty", "amount" }, row.EnumerateObject().Select(p => p.Name).ToArray());
         }
         Assert.Empty(Directory.GetFileSystemEntries(wire.Folders.Out));
     }
@@ -367,7 +367,7 @@ public class PipeTests
     public void AC_17015_9_codes_year_answers_with_codes_and_the_span_only()
     {
         using var wire = new Wire(new FakeDriver(), o => o.SpanReader = (bytes, from, to) => AgentKit.FakeReader(bytes, to));
-        wire.Send(AgentMessages.Request(12, AgentCommand.CodesYear));
+        wire.Send(AgentMessages.Request(12, AgentCommand.CodesYear, "365"));
         var reply = wire.Final(12);
         Assert.True(reply.Ok, reply.Code);
         Assert.Equal("MM001", Assert.Single(reply.Rows!).Code);
@@ -388,7 +388,7 @@ public class PipeTests
         }, lagging: true);
         for (var id = 1; id <= 3; id++)
         {
-            wire.Send(AgentMessages.Request(id, AgentCommand.CodesYear));
+            wire.Send(AgentMessages.Request(id, AgentCommand.CodesYear, "365"));
             Assert.Equal((id, (string?)null), (id, wire.Final(id).Code));
         }
     }

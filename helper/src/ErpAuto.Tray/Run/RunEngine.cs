@@ -67,6 +67,7 @@ public sealed class RunEngine
         public int K;
         public int N;
         public int Filled;
+        public bool MoreLeft;
         public int Skipped;
         public readonly List<RangeFail> Failed = new();
         public readonly List<string> NotRun = new();
@@ -79,6 +80,7 @@ public sealed class RunEngine
             K = K,
             N = N,
             Filled = Filled,
+            MoreLeft = MoreLeft,
             Skipped = Skipped,
             Failed = Failed.Select(f => new RangeFail { Day = f.Day, Code = f.Code }).ToArray(),
             NotRun = NotRun.ToArray(),
@@ -440,6 +442,12 @@ public sealed class RunEngine
 
     // ---- 날 하나 ----
 
+    private static (int Count, IReadOnlyList<string> Names) LeftOf(IReadOnlyList<ErpUisRead> reads, UisErpSettings codes)
+    {
+        var days = UisDay.Of(reads).Select(day => UisCells.Left(day, codes)).ToList();
+        return (days.Sum(d => d.Count), days.SelectMany(d => d.Names).Distinct(StringComparer.Ordinal).ToList());
+    }
+
     private static UisErpSettings CodeSettings(ErpAutoSettings s)
     {
         if (s.CodesJson == null) return UisSettings.Empty();
@@ -510,6 +518,7 @@ public sealed class RunEngine
         var reads = job.From == RetryFrom.Fill ? job.Reads : null;
         var files = 0;
         var blank = 0;
+        (int Count, IReadOnlyList<string> Names) todo = (0, Array.Empty<string>());
         var paused = false;
         AwakeOn();
         try
@@ -631,6 +640,7 @@ public sealed class RunEngine
             if (!paused && outcome == null && reads != null)
             {
                 runView.Step = RunStep.Plan;
+                todo = LeftOf(reads, CodeSettings(s));
                 var jobJson = UisJob.Of(reads, CodeSettings(s), JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
                 if (jobJson == null)
                 {
@@ -682,11 +692,11 @@ public sealed class RunEngine
             Publish();
             return false;
         }
-        Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, waited, t0);
+        Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, todo, waited, t0);
         return true;
     }
 
-    private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, int waited, DateTimeOffset t0)
+    private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, (int Count, IReadOnlyList<string> Names) todo, int waited, DateTimeOffset t0)
     {
         var now = p.Clock.Now;
         var today = Ymd.Today(now);
@@ -709,6 +719,8 @@ public sealed class RunEngine
         else if (o.Code == AutoErrors.UisLeft) Quiet(now + RetryRule.Wait);
         else if (good) quietUntil = null;
 
+        // 채운 날의 직접 넣을 칸 = 늘 있는 셋 + 그날 넣지 못한 칸 + ERP가 받지 않은 칸(AC-17016.3). 못 한 날 · 건너뛴 날은 ERP가 받지 않은 칸만
+        var manual = o.Missed + (o.Status == DayStatus.Done ? Ui.Texts.ManualNames.Count + todo.Count : 0);
         // 기록을 먼저: 여기서 예기치 않은 오류가 나면 그날은 아래 셈 · 알림 없이 E-AUTO-AGENT로 간다(AC-17009.6, 두 번 세지 않게)
         Log(new LogLine
         {
@@ -719,7 +731,7 @@ public sealed class RunEngine
             Status = o.Code ?? o.Status.ToString().ToLowerInvariant(),
             Files = files,
             Cells = o.Cells,
-            NotPut = o.Missed,
+            NotPut = manual,
             Blank = blank,
             WaitedMinutes = waited,
             Ms = (long)(now - t0).TotalMilliseconds,
@@ -732,6 +744,7 @@ public sealed class RunEngine
         if (job.How == RunHow.Range && range != null)
         {
             // 기간 채우기: 날마다 알림을 바꾸지 않고 센다(끝 알림은 RunRange가). 다시 하기 없음 — 오늘 다시 시도하지 않을 날로
+            if (manual > Ui.Texts.ManualNames.Count) range.MoreLeft = true;
             if (o.Status == DayStatus.Done || o.Status == DayStatus.Zero) range.Filled++;
             else if (o.Status == DayStatus.Skipped) range.Skipped++;
             else if (o.Status == DayStatus.Stopped && o.Code == null) range.NotRun.Add(job.Day);
@@ -743,7 +756,7 @@ public sealed class RunEngine
         }
         else
         {
-            Finish(job, o, reads, blank, tries, now, good);
+            Finish(job, o, reads, blank, manual, todo.Names, tries, now, good);
         }
     }
 
@@ -803,13 +816,13 @@ public sealed class RunEngine
     }
 
     /// <summary>한 날 회차(기간 채우기 밖)의 알림 · 다시 하기</summary>
-    private void Finish(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int blank, int tries, DateTimeOffset now, bool good)
+    private void Finish(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int blank, int manual, IReadOnlyList<string> names, int tries, DateTimeOffset now, bool good)
     {
         runView = null;
         if (good)
         {
             phase = TrayPhase.Done;
-            doneView = new DoneView { Day = job.Day, Cells = o.Cells, ManualCells = o.Missed, BlankCells = blank };
+            doneView = new DoneView { Day = job.Day, Cells = o.Cells, ManualCells = manual, ManualNames = names, BlankCells = blank };
             failView = null;
         }
         else if (o.Status == DayStatus.Stopped && o.Code == null)
@@ -867,10 +880,10 @@ public sealed class RunEngine
         lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, CodesFile.Of(rx), today));
     }
 
-    /// <summary>일꾼이 실은 코드 줄(코드 · 이름 · 총투여량)을 그날 것으로 codes.json에(AC-17015.2)</summary>
+    /// <summary>일꾼이 실은 코드 줄(코드 · 이름 · 총투여량 · 총액)을 그날 것으로 codes.json에(AC-17015.2)</summary>
     private void PutRows(string day, IEnumerable<CodeRow> rows, string today)
     {
-        var list = rows.Select(r => new DayCode(r.Code, r.Name, r.Qty, 0)).ToList();
+        var list = rows.Select(r => new DayCode(r.Code, r.Name, r.Qty, r.Amount)).ToList();
         lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, list, today));
     }
 
@@ -878,14 +891,14 @@ public sealed class RunEngine
     /// [의사랑 코드 전부 가져오기](AC-17015.9 ~ 13): 일꾼 codes-year. 도는 동안 시간표 · 다른 채우기를 시작하지 않고 잠들지 않게 하며,
     /// [멈추기]는 바로 일꾼에게 간다. 못 받으면 목록은 그대로다. 골라 둔 코드(settings.json)는 건드리지 않는다
     /// </summary>
-    private void FetchYear(string today)
+    private void FetchYear(string today, int days)
     {
         var started = p.Clock.Now;
         stopAsked = false;
         busy = true;
         codesNote = null;
         codesFail = null;
-        codesRun = new CodesRunView { StartedAt = started };
+        codesRun = new CodesRunView { StartedAt = started, Days = days };
         AwakeOn();
         AgentReply reply;
         try
@@ -896,9 +909,9 @@ public sealed class RunEngine
                 exporting = true;
             }
             Publish();
-            reply = p.Agent.Call(AgentCommand.CodesYear, null, pr =>
+            reply = p.Agent.Call(AgentCommand.CodesYear, days.ToString(System.Globalization.CultureInfo.InvariantCulture), pr =>
             {
-                codesRun = new CodesRunView { StartedAt = started, Done = pr.Done, Total = pr.Total };
+                codesRun = new CodesRunView { StartedAt = started, Days = days, Done = pr.Done, Total = pr.Total };
                 Publish();
             });
         }
@@ -912,21 +925,21 @@ public sealed class RunEngine
         }
         SeeUis(reply);
         codesNote = !reply.Ok || reply.Rows == null
-            ? new CodesNote { Kind = CodesNoteKind.Fail, Code = reply.Code ?? AutoErrors.Agent }
-            : PutAll(reply.Rows, reply.Missing.Count == 0, today, reply.Cut, reply.Missing, reply.Code);
+            ? new CodesNote { Kind = CodesNoteKind.Fail, Code = reply.Code ?? AutoErrors.Agent, Days = days }
+            : PutAll(reply.Rows, days, today, reply.Cut, reply.Missing, reply.Code);
     }
 
-    private CodesNote PutAll(IEnumerable<CodeRow> rows, bool year, string today, int cut, IReadOnlyList<DaySpan> missing, string? code)
+    private CodesNote PutAll(IEnumerable<CodeRow> rows, int days, string today, int cut, IReadOnlyList<DaySpan> missing, string? code)
     {
         int added;
         int count;
         lock (gate)
         {
-            var text = CodesFile.PutAll(store.ReadText(CodesFile.FileName), rows, year, today, out added);
+            var text = CodesFile.PutAll(store.ReadText(CodesFile.FileName), rows, missing.Count == 0 ? days : 0, today, out added);
             store.WriteText(CodesFile.FileName, text);
             count = CodesFile.Group(text, today, out _).Count;
         }
-        return new CodesNote { Kind = missing.Count > 0 ? CodesNoteKind.Part : CodesNoteKind.Done, Count = count, Added = added, Cut = cut, Missing = missing, Code = code };
+        return new CodesNote { Kind = missing.Count > 0 ? CodesNoteKind.Part : CodesNoteKind.Done, Count = count, Added = added, Cut = cut, Days = days, Missing = missing, Code = code };
     }
 
     /// <summary>
@@ -950,9 +963,9 @@ public sealed class RunEngine
         }
         var read = UisErpRead.ReadCodes(bytes, today, null);
         if (read.Status != "read" || read.Read is not RxRead rx) return new CodesNote { Kind = read.Code == "E-UIS-KIND" ? CodesNoteKind.NotRx : CodesNoteKind.Unreadable };
-        var rows = UisCodes.All(new ErpUisRead[] { rx }, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+        var rows = UisCodes.All(new ErpUisRead[] { rx }, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
         if (rows.Count == 0) return new CodesNote { Kind = CodesNoteKind.Empty };
-        return PutAll(rows, year: false, today, cut, Array.Empty<DaySpan>(), null);
+        return PutAll(rows, 0, today, cut, Array.Empty<DaySpan>(), null);
     }
 
     /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>
@@ -1110,7 +1123,7 @@ public sealed class RunEngine
                     break;
                 }
             case UiCommandKind.AllCodes:
-                FetchYear(today);
+                if (Array.IndexOf(AgentMessages.CodeDays, c.Span) >= 0) FetchYear(today, c.Span);
                 break;
             case UiCommandKind.LoadCodes:
                 if (c.File == null) break;
@@ -1183,7 +1196,7 @@ public sealed class RunEngine
         var st = store.ReadState(today);
         var codesText = store.ReadText(CodesFile.FileName);
         var codes = CodesFile.Group(codesText, today, out var codesAt);
-        codesAt = CodesFile.ReceivedAt(codesText, codesAt, out var codesYear);
+        codesAt = CodesFile.ReceivedAt(codesText, codesAt, out var codesDays);
         var state = new TrayState
         {
             Settings = s,
@@ -1202,7 +1215,7 @@ public sealed class RunEngine
             Codes = codes,
             CodesAt = codesAt,
             CodesFail = codesFail,
-            CodesYear = codesYear,
+            CodesDays = codesDays,
             CodesRun = codesRun,
             CodesNote = codesNote,
         };

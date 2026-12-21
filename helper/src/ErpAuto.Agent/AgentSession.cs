@@ -248,7 +248,7 @@ public sealed class AgentSession
                 }
                 else if (request.Command == AgentCommand.CodesYear)
                 {
-                    var year = ExportRun.Year(_o.Driver, run, Spans, _o.Today(), cancel, progress);
+                    var year = ExportRun.Year(_o.Driver, run, Spans, _o.Today(), request.Days, cancel, progress);
                     reply = AgentMessages.YearReply(request.Id, year.From, year.To, year.Rows, year.Missing, year.Code, year.Cut);
                 }
                 else

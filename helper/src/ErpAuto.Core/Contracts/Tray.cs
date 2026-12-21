@@ -41,8 +41,10 @@ public sealed class DoneView
 {
     public string Day { get; set; } = "";
     public int Cells { get; set; }
-    /// <summary>직접 넣을 칸 수</summary>
+    /// <summary>직접 넣을 칸 수(AC-17016.3)</summary>
     public int ManualCells { get; set; }
+    /// <summary>늘 있는 셋 말고 그날 더 직접 넣을 칸 이름</summary>
+    public System.Collections.Generic.IReadOnlyList<string> ManualNames { get; set; } = System.Array.Empty<string>();
     /// <summary>엑셀이 없어 비운 칸 수</summary>
     public int BlankCells { get; set; }
     public int Warnings { get; set; }
@@ -78,6 +80,8 @@ public sealed class RangeView
     public int N { get; set; }
     /// <summary>채운 날(진료 0건인 날 포함)</summary>
     public int Filled { get; set; }
+    /// <summary>직접 넣을 칸이 늘 있는 셋보다 많이 남은 날이 있음(AC-17023.5)</summary>
+    public bool MoreLeft { get; set; }
     /// <summary>ERP에서 확정돼 건너뛴 날</summary>
     public int Skipped { get; set; }
     public IReadOnlyList<RangeFail> Failed { get; set; } = Array.Empty<RangeFail>();
@@ -121,19 +125,21 @@ public sealed class TrayState
     public string? CodesAt { get; set; }
     /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(다음에 받으면 null, 파일에 두지 않음, AC-17015.7)</summary>
     public string? CodesFail { get; set; }
-    /// <summary>CodesAt이 1년을 다 받은 날인가(AC-17015.13)</summary>
-    public bool CodesYear { get; set; }
+    /// <summary>CodesAt에 다 받은 날수(30 · 91 · 365, 일부만 · 엑셀 · 30일 목록이면 0, AC-17015.13)</summary>
+    public int CodesDays { get; set; }
     /// <summary>[의사랑 코드 전부 가져오기]가 도는 중이면(AC-17015.12)</summary>
     public CodesRunView? CodesRun { get; set; }
     /// <summary>마지막 전부 가져오기 · 엑셀 불러오기의 끝(파일에 두지 않음, AC-17015.13)</summary>
     public CodesNote? CodesNote { get; set; }
 }
 
-/// <summary>전부 가져오기 진행: Total 1 = 1년을 한 번에, 4 = 3개월씩</summary>
+/// <summary>전부 가져오기 진행: Total 1 = 고른 기간을 한 번에, 4 = 1년을 3개월씩</summary>
 public sealed class CodesRunView
 {
     public int Done { get; set; }
     public int Total { get; set; } = 1;
+    /// <summary>고른 날수(30 · 91 · 365)</summary>
+    public int Days { get; set; } = 365;
     public DateTimeOffset StartedAt { get; set; }
 }
 
@@ -162,6 +168,8 @@ public sealed class CodesNote
     public int Added { get; set; }
     /// <summary>한도를 넘어 뺀 수</summary>
     public int Cut { get; set; }
+    /// <summary>전부 가져오기로 고른 날수(엑셀이면 0)</summary>
+    public int Days { get; set; }
     public string? Code { get; set; }
     public IReadOnlyList<DaySpan> Missing { get; set; } = Array.Empty<DaySpan>();
 }
@@ -206,6 +214,9 @@ public sealed class UiCommand
     public IReadOnlyList<string>? Days { get; set; }
     /// <summary>ImportSettings · ExportSettings · LoadCodes: 사람이 고른 파일(트레이 안에서만 씀)</summary>
     public string? File { get; set; }
+
+    /// <summary>AllCodes: 어제까지 받을 날수(30 · 91 · 365, AC-17015.15)</summary>
+    public int Span { get; set; } = 365;
 
     public static UiCommand Of(UiCommandKind kind) => new() { Kind = kind };
 }

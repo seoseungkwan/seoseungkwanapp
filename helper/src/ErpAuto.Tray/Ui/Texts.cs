@@ -148,18 +148,20 @@ public static class Texts
     public static string RangeInfo(int days) => $"{days}일 · {RangeTime(days)}";
 
     // 코드 설정 탭(AC-17015.1)
+    /// <summary>전부 가져오기의 기간(날수 · 이름, 시안 codes-rules.html ①). 마지막이 처음 값</summary>
+    public static readonly IReadOnlyList<(int Days, string Name)> CodeSpans = new[] { (30, "최근 30일"), (91, "최근 3개월"), (365, "최근 1년") };
+    public static string Span(int days) => CodeSpans.FirstOrDefault(s => s.Days == days).Name ?? CodeSpans[CodeSpans.Count - 1].Name;
     private static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
     public static string CodesTop(int count) => $"의사랑 코드 목록 {N(count)}개";
-    /// <summary>year: 1년을 다 받은 날이면 `(12/21 최근 1년 받음)`(AC-17015.13)</summary>
-    public static string CodesAt(string? ymd, bool year) => ymd == null || !Ymd.IsValid(ymd) ? "(아직 안 받음)" : $"({Ymd.MonthDay(ymd)} {(year ? "최근 1년 " : "")}받음)";
+    /// <summary>days: 고른 기간을 다 받은 날이면 `(12/21 최근 1년 받음)`(AC-17015.13)</summary>
+    public static string CodesAt(string? ymd, int days) => ymd == null || !Ymd.IsValid(ymd) ? "(아직 안 받음)" : $"({Ymd.MonthDay(ymd)} {(days > 0 ? Span(days) + " " : "")}받음)";
     /// <summary>[의사랑에서 다시 받기]가 못 받음(AC-17015.7)</summary>
     public static string CodesFailed(string code) => code == AutoErrors.NoValues ? "최근 사흘 처방이 없어 받은 코드가 없어요" : $"못 받았어요: {AutoErrors.Short(code)} ({code})";
     public const string RefreshCodes = "의사랑에서 다시 받기";
     public const string AllCodes = "의사랑 코드 전부 가져오기";
     public const string LoadCodes = "엑셀에서 불러오기";
-    public const string CodesHelp = "전부 가져오기: 기간별처방통계를 최근 1년으로 검색해 코드와 이름만 받아요. 몇 분 걸리고, 그동안 의사랑 통계 화면이 저절로 움직여요.\n"
-        + "엑셀에서 불러오기: 직접 저장해 둔 기간별처방통계 엑셀을 골라요. 고른 파일은 그대로 둬요.\n"
-        + "어느 쪽이든 이미 골라 둔 코드는 그대로예요.";
+    public const string CodesHelp = "전부 가져오기: 고른 기간의 기간별처방통계 위쪽 표만 받아요. 환자 표는 받지 않아요.\n"
+        + "어느 쪽이든 이미 골라 둔 코드는 그대로예요. 목록에 없는 코드는 [고르기]에서 직접 적어 넣을 수 있어요.";
     public const string CodesFilter = "엑셀 파일 (*.xls;*.xlsx)|*.xls;*.xlsx|모든 파일 (*.*)|*.*";
     private const string Kept = "목록은 그대로예요.";
 
@@ -168,7 +170,7 @@ public static class Texts
     {
         if (run.Total > 1) return $"1년을 한 번에 못 받아 3개월씩 나눠 받는 중이에요 ({Math.Min(run.Done + 1, run.Total)}/{run.Total})";
         var m = (int)(now - run.StartedAt).TotalMinutes;
-        return "최근 1년을 한 번에 받는 중이에요." + (m < 1 ? "" : $" {m}분째예요.");
+        return Span(run.Days) + "을 한 번에 받는 중이에요." + (m < 1 ? "" : $" {m}분째예요.");
     }
 
     /// <summary>전부 가져오기 · 엑셀 불러오기의 끝 글(AC-17015.13)</summary>
@@ -185,7 +187,7 @@ public static class Texts
             CodesNoteKind.Empty => ("엑셀에 처방 코드가 없어요. " + Kept, Tone.Bad),
             _ => (n.Code switch
             {
-                AutoErrors.NoValues => "최근 1년 처방이 없어 받은 코드가 없어요. ",
+                AutoErrors.NoValues => Span(n.Days) + " 처방이 없어 받은 코드가 없어요. ",
                 AutoErrors.Cancelled => "멈췄어요. ",
                 _ => $"못 받았어요: {AutoErrors.Short(n.Code ?? AutoErrors.Agent)} ({n.Code ?? AutoErrors.Agent}). ",
             } + Kept, Tone.Bad),
@@ -385,7 +387,7 @@ public static class Texts
     public static string RangeNotRun(int n) => $"남은 {n}일은 하지 않았어요.";
     /// <summary>끝 줄. 환자 엑셀이 남았을 수 있는 날이 있으면 '모두 지웠어요'를 뺀다(AC-17023.5)</summary>
     public static string RangeEnd(RangeView r) =>
-        (r.Failed.Any(f => AutoErrors.MayRemain(f.Code)) ? "" : "받은 엑셀은 모두 지웠어요. ") + $"직접 넣을 칸은 날마다 {ManualNames.Count}개씩 남아요({ManualLine()}).";
+        (r.Failed.Any(f => AutoErrors.MayRemain(f.Code)) ? "" : "받은 엑셀은 모두 지웠어요. ") + $"직접 넣을 칸은 날마다 {ManualNames.Count}개씩 남아요({ManualLine()})." + (r.MoreLeft ? " 더 남은 날은 기록에서 봐 주세요." : "");
     public const string RetryRange = "못 한 날 다시";
 
     /// <summary>진행 막대 0~100(시안 3/6 = 38)</summary>
@@ -488,9 +490,12 @@ public static class Texts
             row.Detail = all.Any(p => p.Day == l.Day && p.Run != l.Run) ? "그날 못 했음" : "그날 PC가 꺼져 있었음";
         else if (l.Status == "skipped") row.Detail = "ERP에서 확정된 날이라 건너뜀";
         else if (l.How == RunHow.Now) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
-        // 기간 채우기: 10절 6번은 직접 넣을 칸이 늘 있는 세 칸보다 많을 때만(AC-17023.6)
-        else if (l.How == RunHow.Range && l.NotPut > ManualNames.Count) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
+        // 저절로 · 기간 채우기: 10절 6번은 직접 넣을 칸이 늘 있는 세 칸보다 많을 때만(AC-17016.3 · 17023.6)
+        else if (l.NotPut > ManualNames.Count) row.Detail = $"직접 넣을 칸 {l.NotPut}개 남음";
         else row.Detail = $"엑셀 {l.Files}개 받음 · 읽은 뒤 지움";
+        // 기다린 날 · 다시 한 날 · 놓친 날에 가려지지 않게 뒤에 잇는다(10절)
+        var put = $"직접 넣을 칸 {l.NotPut}개 남음";
+        if (!fail && l.NotPut > ManualNames.Count && row.Detail != put) row.Detail += " · " + put;
         return row;
     }
 

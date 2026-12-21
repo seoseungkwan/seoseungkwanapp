@@ -8,7 +8,7 @@ using ErpAuto.Uis;
 
 namespace ErpAuto.Tray.Run;
 
-/// <summary>하루 코드 줄(코드 · 이름 · 총투여량 · 총액 — 총액은 묶는 차례에만 씀)</summary>
+/// <summary>하루 코드 줄(코드 · 이름 · 총투여량 · 총액 — 엑셀 그대로)</summary>
 public sealed class DayCode
 {
     public DayCode(string code, string name, double qty, long amount)
@@ -26,8 +26,8 @@ public sealed class DayCode
 }
 
 /// <summary>
-/// codes.json(AC-17015.2): `{ v: 1, at, days: { "yyyy-MM-dd": [{ code, name, qty, amount }] }, rows: [{ code, name, qty }] }`.
-/// `all: { at, year, rows }` = 전부 가져오기 · 엑셀에서 불러온 코드(30일이 지나도 남음, AC-17015.10).
+/// codes.json(AC-17015.2): `{ v: 1, at, days: { "yyyy-MM-dd": [{ code, name, qty, amount }] }, rows: [{ code, name, qty, amount }] }`.
+/// `all: { at, days, rows }` = 전부 가져오기 · 엑셀에서 불러온 코드(30일이 지나도 남음, AC-17015.10).
 /// 날짜마다 그날 처방 코드 줄을 두고 최근 30일 것을 웹 uisCodes(UisCodes.Of)와 같이 묶어 rows(2,000줄까지)에 둔다. 환자 값은 없다
 /// </summary>
 public static class CodesFile
@@ -98,31 +98,31 @@ public static class CodesFile
             ["v"] = 1,
             ["at"] = days.Count == 0 ? null : days.Keys.Last(),
             ["days"] = daysNode,
-            ["rows"] = new JsonArray(grouped.Select(r => (JsonNode)new JsonObject { ["code"] = r.Code, ["name"] = r.Name ?? "", ["qty"] = r.Qty }).ToArray()),
+            ["rows"] = new JsonArray(grouped.Select(r => (JsonNode)new JsonObject { ["code"] = r.Code, ["name"] = r.Name ?? "", ["qty"] = r.Qty, ["amount"] = r.Amount }).ToArray()),
         };
         if (ReadAll(json) is AllCodes all) root["all"] = all.ToNode();
         return root.ToJsonString();
     }
 
-    /// <summary>전부 가져오기 · 엑셀로 받은 코드: 받은 날 · 1년을 다 받았나 · 줄</summary>
+    /// <summary>전부 가져오기 · 엑셀로 받은 코드: 받은 날 · 다 받은 날수(일부만 · 엑셀이면 0) · 줄</summary>
     private sealed class AllCodes
     {
-        public AllCodes(string at, bool year, List<CodeRow> rows)
+        public AllCodes(string at, int days, List<CodeRow> rows)
         {
             At = at;
-            Year = year;
+            Days = days;
             Rows = rows;
         }
 
         public string At { get; }
-        public bool Year { get; }
+        public int Days { get; }
         public List<CodeRow> Rows { get; }
 
         public JsonObject ToNode() => new JsonObject
         {
             ["at"] = At,
-            ["year"] = Year,
-            ["rows"] = new JsonArray(Rows.Select(r => (JsonNode)new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = r.Qty }).ToArray()),
+            ["days"] = Days,
+            ["rows"] = new JsonArray(Rows.Select(r => (JsonNode)new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = r.Qty, ["amount"] = r.Amount }).ToArray()),
         };
     }
 
@@ -146,18 +146,19 @@ public static class CodesFile
                     Code = code!,
                     Name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "",
                     Qty = r.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : 0,
+                    Amount = r.TryGetProperty("amount", out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt64(out var won) ? won : 0,
                 });
             }
-            return new AllCodes(at!, all.TryGetProperty("year", out var y) && y.ValueKind == JsonValueKind.True, list);
+            return new AllCodes(at!, all.TryGetProperty("days", out var y) && y.ValueKind == JsonValueKind.Number && y.TryGetInt32(out var days) ? days : 0, list);
         }
         catch (JsonException) { return null; }
     }
 
     /// <summary>
-    /// 전부 가져오기 · 엑셀로 받은 코드를 합친 새 글(AC-17015.10): 새로 받은 것이 앞(이름 · 양은 새것), 전에 있던 나머지가 뒤. 없어지는 코드는 없다.
+    /// 전부 가져오기 · 엑셀로 받은 코드를 합친 새 글(AC-17015.10): 새로 받은 것이 앞(이름 · 양 · 총액은 새것), 전에 있던 나머지가 뒤. 없어지는 코드는 없다.
     /// 날마다 받은 줄은 그대로 둔다. added = 코드 고르기에 새로 보이는 수
     /// </summary>
-    public static string PutAll(string? json, IEnumerable<CodeRow> rows, bool year, string today, out int added)
+    public static string PutAll(string? json, IEnumerable<CodeRow> rows, int span, string today, out int added)
     {
         var before = Group(json, today, out _).Count;
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -176,18 +177,18 @@ public static class CodesFile
             root = new JsonObject();
         }
         root["v"] = 1;
-        root["all"] = new AllCodes(today, year, merged).ToNode();
+        root["all"] = new AllCodes(today, span, merged).ToNode();
         var text = root.ToJsonString();
         added = Group(text, today, out _).Count - before;
         return text;
     }
 
-    /// <summary>위 줄의 받은 때(AC-17015.13): 30일 목록의 마지막 날과 `all`을 받은 날 가운데 늦은 쪽. year = 그것이 1년을 다 받은 `all`</summary>
-    public static string? ReceivedAt(string? json, string? daysAt, out bool year)
+    /// <summary>위 줄의 받은 때(AC-17015.13): 30일 목록의 마지막 날과 `all`을 받은 날 가운데 늦은 쪽. days = 그 `all`에 다 받은 날수(아니면 0)</summary>
+    public static string? ReceivedAt(string? json, string? daysAt, out int days)
     {
         var all = ReadAll(json);
         var useAll = all != null && (daysAt == null || Ymd.Compare(all.At, daysAt) >= 0);
-        year = useAll && all!.Year;
+        days = useAll ? all!.Days : 0;
         return useAll ? all!.At : daysAt;
     }
 
@@ -197,7 +198,7 @@ public static class CodesFile
         var days = ReadDays(json);
         Prune(days, today);
         at = days.Count == 0 ? null : days.Keys.Last();
-        var list = GroupDays(days).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+        var list = GroupDays(days).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
         if (ReadAll(json) is AllCodes all)
         {
             var seen = new HashSet<string>(list.Select(r => r.Code), StringComparer.Ordinal);

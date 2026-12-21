@@ -288,11 +288,23 @@ public static class UisCells
             if (sum != Math.Floor(sum) || double.IsInfinity(sum)) fractions.Add(key);
             return Calc.Usable(sum);
         }
+        // 표에 있는데 0원이거나 못 읽은 줄이 섞인 코드(AC-17005.5, 웹과 다른 한 가지 — 여기는 사람이 안 보고 넣는다):
+        // 코드 줄 총액 합이 0보다 크고, 합계 줄이 있으면 그 합과 같고 없으면 0이라고 적힌 줄일 때만 믿는다
+        bool Trusted(RxLine line)
+        {
+            var all = rx!.Rows.Sum(r => (double)r.Amount);
+            return all > 0 && (rx.Sum != null ? all == rx.Sum : !line.Unread);
+        }
         double? SalesOf(string key)
         {
             if (!Found(rx, "코드", "총액")) return null;
             double total = 0;
-            foreach (var code in CodesOf(s.Sales, key)) total += lines.TryGetValue(code, out var line) ? line.Amount : 0;
+            foreach (var code in CodesOf(s.Sales, key))
+            {
+                if (!lines.TryGetValue(code, out var line)) continue;
+                if ((line.Amount == 0 || line.Unread) && !Trusted(line)) return null;
+                total += line.Amount;
+            }
             return total;
         }
 
@@ -378,6 +390,18 @@ public static class UisCells
     /** 웹 uisCells: 131칸(차례 = 비트 칸 계획) */
     public static IReadOnlyList<PlannedCell> Plan(UisDay day, UisErpSettings s) =>
         PlanOf(day, s).Cells.Select(c => new PlannedCell(c.Where, c.Value, c.Value != null ? null : c.Why ?? "missing")).ToList();
+
+    /** 그날 사람이 직접 넣을 칸(웹에 없음, AC-17016.3): 받지 않은 보고서 · 못 읽은 칸 · 못 믿은 총액. 의사랑에 없는 칸(none)과 고르지 않은 칸은 빼고, 총액 칸 이름을 앞에 둔다 */
+    public static (int Count, IReadOnlyList<string> Names) Left(UisDay day, UisErpSettings s)
+    {
+        var left = PlanOf(day, s).Cells.Where(c => c.Value == null && c.Why == null).ToList();
+        var sales = left.Where(c => c.Absent == null && IsSales(c.Where)).ToList();
+        var names = sales.Select(c => (c.Where.Field ?? c.Where.Row + " 매출") + "(총액 못 읽음)")
+            .Concat(left.Except(sales).Select(c => BlankName(c.Where))).Distinct(StringComparer.Ordinal).ToList();
+        return (left.Count, names);
+    }
+
+    private static bool IsSales(Where w) => w.Card == "치료별 매출" || w.Field == "도수 총금액" || w.Field == "충격파 총금액";
 
     private static string BlankName(Where w)
     {

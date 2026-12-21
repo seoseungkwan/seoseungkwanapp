@@ -8,6 +8,7 @@ using System.Threading;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
 using ErpAuto.Tray.Run;
+using Precheck.Core.Erp;
 using Xunit;
 
 namespace ErpAuto.Windows.Tests.TrayRun;
@@ -190,6 +191,34 @@ public class TrayRunTests
         Assert.Equal(ErpLink.LoggedIn, rig.Last!.Erp);
         Assert.Equal(TrayPhase.Done, rig.Last.Phase);
         Assert.Equal(46, rig.Last.Done!.Cells);
+    }
+
+    // ---- AC-17016.3: 직접 넣을 칸 ----
+
+    [Theory]
+    [InlineData(100000, 0, 24, "")]
+    [InlineData(0, 0, 26, "도수 총금액(총액 못 읽음) · 도수 매출(총액 못 읽음) · ")]
+    [InlineData(100000, 2, 26, "")]
+    public void AC_17016_3_done_counts_the_cells_a_person_has_to_put(long manual, int refused, int count, string first)
+    {
+        var rig = new Rig();
+        rig.Store.Settings.CodesJson = "{\"v\":1,\"sales\":{\"manual\":[\"MM001\"]}}";
+        rig.Agent.Answer = (_, day) => Reads.Export(Reads.File(1, Reads.Income(day!)), Reads.File(2, Reads.Rx(day!, ("MM001", "도수", 2, manual))), Reads.File(3, Reads.Visits(day!)));
+        rig.Erp.Reports.Enqueue(ErpReport.Parse($"{{\"s\":\"done\",\"days\":1,\"cells\":46,\"skipped\":0,\"failed\":0,\"missed\":{refused},\"why\":\"none\"}}"));
+        rig.Engine.Tick();
+        Assert.Equal(count, rig.Last!.Done!.ManualCells);
+        Assert.Equal(first + "실예약환자수 · 연령별 표", string.Join(" · ", rig.Last.Done.ManualNames));
+        Assert.Equal(count, rig.Store.Lines.Last(l => l.Step == LogStep.Done).NotPut);
+    }
+
+    [Fact]
+    public void AC_17016_3_zero_and_skipped_days_leave_nothing_to_put()
+    {
+        var skipped = new Rig();
+        skipped.Erp.Reports.Enqueue(Reads.Report("done", cells: 0, days: 0, skipped: 1));
+        skipped.Engine.Tick();
+        Assert.Equal(0, skipped.Last!.Done!.ManualCells);
+        Assert.Equal(0, skipped.Store.Lines.Last(l => l.Step == LogStep.Done).NotPut);
     }
 
     [Fact]

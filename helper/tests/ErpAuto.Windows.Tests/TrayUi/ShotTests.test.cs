@@ -85,7 +85,7 @@ public class ShotTests
                 ("c1-help", s => { }),
                 ("c2-year", s => s.CodesRun = new CodesRunView { StartedAt = TrayUiTests.At.AddMinutes(-2), Total = 1 }),
                 ("c3-quarter", s => s.CodesRun = new CodesRunView { StartedAt = TrayUiTests.At.AddMinutes(-6), Done = 1, Total = 4 }),
-                ("c4-done", s => { s.CodesYear = true; s.CodesNote = new CodesNote { Count = 1284, Added = 872 }; }),
+                ("c4-done", s => { s.CodesDays = 365; s.CodesNote = new CodesNote { Count = 1284, Added = 872 }; }),
                 ("c5-part", s => s.CodesNote = new CodesNote { Kind = CodesNoteKind.Part, Count = 1107, Added = 700, Missing = lost, Code = AutoErrors.UisSlow }),
                 ("c6-notrx", s => s.CodesNote = new CodesNote { Kind = CodesNoteKind.NotRx }),
             };

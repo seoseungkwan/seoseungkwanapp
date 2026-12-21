@@ -16,6 +16,8 @@ public sealed class AgentRequest
     public AgentCommand Command { get; set; }
     /// <summary>export만: yyyy-MM-dd</summary>
     public string? Date { get; set; }
+    /// <summary>codes-year만: 어제까지 받을 날수(30 · 91 · 365, AC-17015.15)</summary>
+    public int Days { get; set; }
     /// <summary>update만(2판)</summary>
     public string? Version { get; set; }
     public string? Sha256 { get; set; }
@@ -66,6 +68,8 @@ public sealed class CodeRow
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public double Qty { get; set; }
+    /// <summary>그 코드의 총액 합계(원)</summary>
+    public long Amount { get; set; }
     /// <summary>최근 30일에는 없고 전부 가져오기 · 엑셀로만 받은 코드(화면용, 관 말에는 없음, AC-17015.10)</summary>
     public bool Old { get; set; }
 }
@@ -113,8 +117,11 @@ public static class AgentMessages
         ["codes"] = (AgentCommand.Codes, new string[0]),
         ["cancel"] = (AgentCommand.Cancel, new string[0]),
         ["update"] = (AgentCommand.Update, new[] { "version", "sha256", "sig", "zip" }),
-        ["codes-year"] = (AgentCommand.CodesYear, new string[0]),
+        ["codes-year"] = (AgentCommand.CodesYear, new[] { "days" }),
     };
+
+    /// <summary>codes-year로 받을 수 있는 날수: 30일 · 3개월 · 1년(AC-17015.15)</summary>
+    public static readonly int[] CodeDays = { 30, 91, 365 };
 
     private static ParsedRequest Bad(int id) => new(null, AutoErrors.PipeBad, id);
 
@@ -142,6 +149,12 @@ public static class AgentMessages
             var request = new AgentRequest { Id = id, Command = shape.cmd };
             foreach (var field in shape.fields)
             {
+                if (field == "days")
+                {
+                    if (!Json.TryInt(root, field, out var days) || Array.IndexOf(CodeDays, days) < 0) return Bad(id);
+                    request.Days = days;
+                    continue;
+                }
                 var value = Json.Str(root, field);
                 if (string.IsNullOrEmpty(value)) return Bad(id);
                 switch (field)
@@ -173,13 +186,15 @@ public static class AgentMessages
 
     // ---- 요청 쓰기(트레이) ----
 
-    public static string Request(int id, AgentCommand command, string? date = null) => Json.Write(w =>
+    /// <summary>arg = export의 날짜 · codes-year의 날수</summary>
+    public static string Request(int id, AgentCommand command, string? arg = null) => Json.Write(w =>
     {
         w.WriteStartObject();
         w.WriteNumber("v", 1);
         w.WriteNumber("id", id);
         w.WriteString("cmd", Commands[(int)command]);
-        if (command == AgentCommand.Export) w.WriteString("date", date ?? throw new ArgumentNullException(nameof(date)));
+        if (command == AgentCommand.Export) w.WriteString("date", arg ?? throw new ArgumentNullException(nameof(arg)));
+        if (command == AgentCommand.CodesYear) w.WriteNumber("days", int.Parse(arg ?? throw new ArgumentNullException(nameof(arg)), System.Globalization.CultureInfo.InvariantCulture));
         w.WriteEndObject();
     });
 
@@ -195,7 +210,7 @@ public static class AgentMessages
     });
 
     /// <summary>
-    /// 실패 답: 번호와, export가 보고서 2를 읽은 뒤 멈췄으면 그 코드 줄(코드 · 이름 · 총투여량)만(AC-17003.3 · 17015.2).
+    /// 실패 답: 번호와, export가 보고서 2를 읽은 뒤 멈췄으면 그 코드 줄(코드 · 이름 · 총투여량 · 총액)만(AC-17003.3 · 17015.2).
     /// 코드 줄이 없으면 `{ ok: false, code }` 그대로
     /// </summary>
     public static string Fail(int id, string code, IEnumerable<CodeRow>? rows = null)
@@ -220,23 +235,25 @@ public static class AgentMessages
             w.WriteString("code", r.Code);
             w.WriteString("name", r.Name);
             w.WriteNumber("qty", r.Qty);
+            w.WriteNumber("amount", r.Amount);
             w.WriteEndObject();
         }
         w.WriteEndArray();
     }
 
-    /// <summary>코드 줄 읽기: 줄마다 code · name · qty(수)만. 모양이 아니면 null</summary>
+    /// <summary>코드 줄 읽기: 줄마다 code · name · qty(수) · amount(원 정수)만. 모양이 아니면 null — 총액 없는 줄을 0원으로 받지 않는다(AC-17015.14)</summary>
     private static List<CodeRow>? ReadRows(JsonElement rows)
     {
         var list = new List<CodeRow>();
         foreach (var r in rows.EnumerateArray())
         {
             if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("qty", out var qty) || qty.ValueKind != JsonValueKind.Number) return null;
+            if (!r.TryGetProperty("amount", out var amount) || amount.ValueKind != JsonValueKind.Number || !amount.TryGetInt64(out var won)) return null;
             foreach (var p in r.EnumerateObject())
             {
-                if (p.Name != "code" && p.Name != "name" && p.Name != "qty") return null;
+                if (p.Name != "code" && p.Name != "name" && p.Name != "qty" && p.Name != "amount") return null;
             }
-            list.Add(new CodeRow { Code = Json.Str(r, "code") ?? "", Name = Json.Str(r, "name") ?? "", Qty = qty.GetDouble() });
+            list.Add(new CodeRow { Code = Json.Str(r, "code") ?? "", Name = Json.Str(r, "name") ?? "", Qty = qty.GetDouble(), Amount = won });
         }
         return list;
     }

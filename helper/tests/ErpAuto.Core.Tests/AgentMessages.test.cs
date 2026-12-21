@@ -77,8 +77,8 @@ public class AgentMessagesTests
         Assert.Equal(2, export.Files!.Count);
         Assert.Equal("{\"kind\":\"income\"}", export.Files[0].ReadJson);
         Assert.Equal("E-AUTO-UIS-SCREEN", export.Files[1].Code);
-        var codes = AgentMessages.ParseReply(AgentMessages.CodesReply(3, new[] { new CodeRow { Code = "AA100", Name = "가짜 처방", Qty = 2.5 } }))!;
-        Assert.Equal("가짜 처방", codes.Rows![0].Name);
+        var codes = AgentMessages.ParseReply(AgentMessages.CodesReply(3, new[] { new CodeRow { Code = "AA100", Name = "가짜 처방", Qty = 2.5, Amount = 489510 } }))!;
+        Assert.Equal(("가짜 처방", 489510L), (codes.Rows![0].Name, codes.Rows[0].Amount));
         var fail = AgentMessages.ParseReply(AgentMessages.Fail(9, "E-AUTO-UIS-LOGIN"))!;
         Assert.False(fail.Ok);
         Assert.Equal("E-AUTO-UIS-LOGIN", fail.Code);
@@ -89,7 +89,7 @@ public class AgentMessagesTests
     public void AC_17003_3_fail_reply_carries_only_the_code_and_the_report_2_code_rows()
     {
         // 명세 고침 8(AC-17015.2): 실패 답은 번호와, 보고서 2를 읽었으면 그 코드 줄(코드 · 이름 · 총투여량)만
-        var line = "{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"물리치료\",\"qty\":2},{\"code\":\"AA222\",\"name\":\"주사\",\"qty\":1.5}]}";
+        var line = "{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"물리치료\",\"qty\":2,\"amount\":5000},{\"code\":\"AA222\",\"name\":\"주사\",\"qty\":1.5,\"amount\":0}]}";
         var fail = AgentMessages.ParseReply(line);
         Assert.NotNull(fail);
         Assert.False(fail!.Ok);
@@ -97,13 +97,17 @@ public class AgentMessagesTests
         Assert.Equal(new[] { "MM001", "AA222" }, fail.Rows!.Select(r => r.Code).ToArray());
         Assert.Equal("주사", fail.Rows![1].Name);
         Assert.Equal(1.5, fail.Rows![1].Qty);
+        Assert.Equal(new[] { 5000L, 0L }, fail.Rows!.Select(r => r.Amount).ToArray());
         Assert.Null(fail.Files);
 
         // 그 밖의 칸(글 · 파일 · 경로)은 실패 답에 여전히 없다
         Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[],\"message\":\"C:\\\\가짜\"}"));
         Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"files\":[]}"));
         Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"x\"}]}"));
-        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"x\",\"qty\":1,\"path\":\"C:\\\\x.xls\"}]}"));
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":9,\"ok\":false,\"code\":\"E-AUTO-UIS-BACKUP\",\"rows\":[{\"code\":\"MM001\",\"name\":\"x\",\"qty\":1,\"amount\":1,\"path\":\"C:\\\\x.xls\"}]}"));
+        // 총액이 없거나 원 정수가 아닌 줄은 받지 않는다(0원으로 바꾸지 않게, AC-17015.14)
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":3,\"ok\":true,\"rows\":[{\"code\":\"MM001\",\"name\":\"x\",\"qty\":1}]}"));
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":3,\"ok\":true,\"rows\":[{\"code\":\"MM001\",\"name\":\"x\",\"qty\":1,\"amount\":\"5\"}]}"));
         // 코드 줄이 없으면 지금 모양 그대로
         Assert.Equal("{\"v\":1,\"id\":4,\"ok\":false,\"code\":\"E-AUTO-BUSY\"}", AgentMessages.Fail(4, "E-AUTO-BUSY"));
     }
@@ -140,10 +144,16 @@ public class AgentMessagesTests
     }
 
     [Fact]
-    public void AC_17003_1_codes_year_has_no_fields_and_its_reply_round_trips()
+    public void AC_17003_1_codes_year_has_only_days_and_its_reply_round_trips()
     {
-        Assert.Equal(AgentCommand.CodesYear, AgentMessages.ParseRequest(AgentMessages.Request(7, AgentCommand.CodesYear)).Request!.Command);
-        Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"codes-year\",\"from\":\"2025-12-21\"}").Code);
+        foreach (var days in new[] { 30, 91, 365 })
+        {
+            var asked = AgentMessages.ParseRequest(AgentMessages.Request(7, AgentCommand.CodesYear, days.ToString())).Request!;
+            Assert.Equal((AgentCommand.CodesYear, days), (asked.Command, asked.Days));
+        }
+        foreach (var bad in new[] { "", ",\"days\":90", ",\"days\":\"365\"", ",\"days\":365.5", ",\"days\":null", ",\"days\":0" })
+            Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"codes-year\"" + bad + "}").Code);
+        Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"codes-year\",\"days\":365,\"from\":\"2025-12-21\"}").Code);
 
         var rows = new[] { new CodeRow { Code = "MM001", Name = "물리치료", Qty = 2 } };
         var whole = AgentMessages.ParseReply(AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0))!;
@@ -160,7 +170,7 @@ public class AgentMessagesTests
     [Fact]
     public void AC_17015_10_five_thousand_codes_fit_in_one_reply()
     {
-        var rows = Enumerable.Range(0, 5000).Select(i => new CodeRow { Code = "ZZ" + i.ToString("D8"), Name = new string('가', 40), Qty = 123456.5 });
+        var rows = Enumerable.Range(0, 5000).Select(i => new CodeRow { Code = "ZZ" + i.ToString("D8"), Name = new string('가', 40), Qty = 123456.5, Amount = 123_456_789 });
         var line = AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0);
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(line) + 1 <= PipeLine.ReplyMax);
     }

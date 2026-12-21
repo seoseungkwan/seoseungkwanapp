@@ -127,6 +127,7 @@ public sealed class SettingsForm : Form
     private readonly FlowLayoutPanel dayPanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
     private readonly FlowLayoutPanel rangePanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
     private readonly Button refresh = Look.Button(Texts.RefreshCodes);
+    private readonly ComboBox codeSpan = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = new Padding(0, 3, 8, 0) };
     private readonly Button allCodes = Look.Button(Texts.AllCodes, true);
     private readonly Button loadCodes = Look.Button(Texts.LoadCodes);
     private readonly Label codesHelp = Look.Text(Texts.CodesHelp, Look.Muted, Look.Small);
@@ -164,6 +165,11 @@ public sealed class SettingsForm : Form
     public bool RangeStartEnabled => rangeGo.Enabled;
     public bool RefreshEnabled => refresh.Enabled;
     public bool AllCodesEnabled => allCodes.Enabled;
+    public bool CodeSpanEnabled => codeSpan.Enabled;
+    /// <summary>전부 가져오기의 기간 고르기(AC-17015.15)</summary>
+    public IReadOnlyList<string> CodeSpans => codeSpan.Items.Cast<string>().ToList();
+    public string CodeSpan => (string)codeSpan.SelectedItem;
+    public void PickCodeSpan(string name) => codeSpan.SelectedItem = name;
     public bool LoadCodesEnabled => loadCodes.Enabled;
     /// <summary>알림 줄 글(없으면 null) · 도움 글(알림 줄이 있으면 null) · 알림 줄의 [멈추기]</summary>
     public string? CodesNoteText => HasNote ? note.Text : null;
@@ -229,6 +235,8 @@ public sealed class SettingsForm : Form
         rangeTo.SelectedIndexChanged += (_, _) => UpdateRange();
         rangeGo.Click += (_, _) => ClickRangeStart();
         refresh.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.RefreshCodes));
+        foreach (var span in Texts.CodeSpans) codeSpan.Items.Add(span.Name);
+        codeSpan.SelectedIndex = codeSpan.Items.Count - 1;
         allCodes.Click += (_, _) => ClickAllCodes();
         loadCodes.Click += (_, _) => PickCodesFile();
         codesStop.Click += (_, _) => ClickCodesStop();
@@ -294,7 +302,7 @@ public sealed class SettingsForm : Form
         codesStop.Size = new Size(76, 30);
         notePanel.Controls.Add(note);
         notePanel.Controls.Add(codesStop);
-        return Column(Look.Row(codesTop, codesAt), Look.Row(allCodes, loadCodes, refresh), codesHelp, notePanel, codesBody);
+        return Column(Look.Row(codesTop, codesAt), Look.Row(codeSpan, allCodes, loadCodes, refresh), codesHelp, notePanel, codesBody);
     }
 
     /// <summary>도움 글 자리의 알림 줄(AC-17015.12 · 13, 시안 ② ~ ⑥)</summary>
@@ -317,7 +325,7 @@ public sealed class SettingsForm : Form
 
     public void ClickAllCodes()
     {
-        if (allCodes.Enabled) Emit(UiCommand.Of(UiCommandKind.AllCodes));
+        if (allCodes.Enabled) Emit(new UiCommand { Kind = UiCommandKind.AllCodes, Span = Texts.CodeSpans[codeSpan.SelectedIndex].Days });
     }
 
     public void ClickCodesStop() => Emit(UiCommand.Of(UiCommandKind.Stop));
@@ -404,12 +412,13 @@ public sealed class SettingsForm : Form
             fillNow.Enabled = !Busy;
             refresh.Enabled = !Busy;
             allCodes.Enabled = !Busy;
+            codeSpan.Enabled = !Busy;
             loadCodes.Enabled = !Busy;
             UpdateRange();
             ShowMode();
 
             codesTop.Text = Texts.CodesTop(s.Codes.Count);
-            codesAt.Text = s.CodesFail == null ? Texts.CodesAt(s.CodesAt, s.CodesYear) : Texts.CodesFailed(s.CodesFail);
+            codesAt.Text = s.CodesFail == null ? Texts.CodesAt(s.CodesAt, s.CodesDays) : Texts.CodesFailed(s.CodesFail);
             codesAt.ForeColor = s.CodesFail == null ? Look.Muted : Look.Negative;
             ShowNote();
             RenderCodes();
@@ -531,6 +540,12 @@ public sealed class SettingsForm : Form
         quiet = q;
     }
 
+    /// <summary>코드 칸 하나의 폭. 줄 이름 150 + 두 칸 + 사이 여백이 세로 밀림 막대를 뺀 표 안쪽(817)에 들어가야 가로 밀림 막대가 안 생긴다</summary>
+    private const int CodesCol = 312;
+
+    /// <summary>코드 표에 가로 밀림이 생겼나(시험)</summary>
+    public bool CodesSpill => codesBody.HorizontalScroll.Visible;
+
     private void RenderCodes()
     {
         codesBody.SuspendLayout();
@@ -542,16 +557,16 @@ public sealed class SettingsForm : Form
             title.Margin = new Padding(0, first ? 0 : 14, 0, 2);
             first = false;
             var about = Look.Text(sec.About, Look.Muted, Look.Small);
-            about.MaximumSize = new Size(820, 0);
+            about.MaximumSize = new Size(800, 0);
             codesBody.Controls.Add(title);
             codesBody.Controls.Add(about);
             if (sec == Texts.Sections[0])
-                codesBody.Controls.Add(Look.Row(Cell(Texts.RowHead, 150), Cell(Texts.CountHead, 320), Cell(Texts.SalesHead, 320)));
+                codesBody.Controls.Add(Look.Row(Cell(Texts.RowHead, 150), Cell(Texts.CountHead, CodesCol), Cell(Texts.SalesHead, CodesCol)));
             foreach (var r in sec.Rows)
             {
                 var name = r.Etc ? $"{r.Name}{(Texts.EtcName(edit.CodesJson, r.Key) is { Length: > 0 } n ? " · " + n : "")}" : r.Name;
                 var row = Look.Row(Cell(name, 150));
-                if (sec == Texts.Sections[0]) row.Controls.Add(r.Count ? Codes(r, true) : Cell(Texts.NoLine, 320));
+                if (sec == Texts.Sections[0]) row.Controls.Add(r.Count ? Codes(r, true) : Cell(Texts.NoLine, CodesCol));
                 if (r.Sales || sec != Texts.Sections[0]) row.Controls.Add(r.Sales ? Codes(r, false) : Codes(r, true));
                 codesBody.Controls.Add(row);
             }
@@ -565,7 +580,7 @@ public sealed class SettingsForm : Form
     private Control Codes(CodeLine r, bool count)
     {
         var list = Texts.CodesOf(edit.CodesJson, r.Key, count);
-        var p = new FlowLayoutPanel { Width = 320, Height = 30, WrapContents = false, Margin = new Padding(0, 0, 10, 0) };
+        var p = new FlowLayoutPanel { Width = CodesCol, Height = 30, WrapContents = false, Margin = new Padding(0, 0, 10, 0) };
         if (list.Count == 0) p.Controls.Add(Look.Text(Texts.NoCodes, Look.Muted));
         foreach (var chip in Texts.Chips(list))
             p.Controls.Add(new Label { Text = chip, AutoSize = true, BackColor = Look.Canvas, BorderStyle = BorderStyle.FixedSingle, Font = Look.Small, Margin = new Padding(0, 4, 4, 0) });
@@ -904,7 +919,7 @@ public sealed class ToastForm : Form
                 Line(Body);
                 if (s.Done.ManualCells > 0)
                 {
-                    body.Controls.Add(Look.Row(Look.Text(Texts.ManualHead(s.Done.ManualCells), Look.Warning), Look.Text(Texts.ManualLine())));
+                    body.Controls.Add(Look.Row(Look.Text(Texts.ManualHead(s.Done.ManualCells), Look.Warning), Look.Text(Texts.ManualLine(s.Done.ManualNames))));
                 }
                 if (s.Done.BlankCells > 0) Line(Texts.BlankLine(s.Done.BlankCells), Look.Warning);
                 AddButton(Texts.OpenErpShort, UiCommandKind.OpenErpWindow, true);

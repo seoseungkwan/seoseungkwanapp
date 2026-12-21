@@ -165,7 +165,7 @@ public class TrayUiTests
             using var f = new SettingsForm();
             f.Render(Sample());
             var texts = f.AllTexts();
-            foreach (var t in new[] { "의사랑 코드 목록 3개", "(12/19 받음)", "의사랑 코드 전부 가져오기", "엑셀에서 불러오기", "의사랑에서 다시 받기",
+            foreach (var t in new[] { "의사랑 코드 목록 3개", "(12/19 받음)", "최근 1년", "의사랑 코드 전부 가져오기", "엑셀에서 불러오기", "의사랑에서 다시 받기",
                 "치료별 건수 · 매출", "진료 · 치료현황만", "운영 지표 · 환자현황", "씨암", "SONO", "관절조영", "도수", "충격파", "물리치료", "도수상담", "리푸스", "고른 코드 없음", "고르기" })
                 Assert.Contains(t, texts);
         });
@@ -288,6 +288,16 @@ public class TrayUiTests
         Assert.Equal("주사1회환자 · 신환주사환자 · 신환주사건수", Texts.ManualLine());
         Assert.Equal("주사1회환자 · 신환주사환자 · 신환주사건수 · 가 · 나 외 1개", Texts.ManualLine(new[] { "가", "나", "다" }));
         Assert.Equal("직접 넣을 칸 3개:", Texts.ManualHead(3));
+        // 저절로 채운 날도 늘 있는 셋보다 많으면 기록에 알린다(AC-17016.3)
+        Assert.Equal("엑셀 6개 받음 · 읽은 뒤 지움", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto) })[0].Detail);
+        Assert.Equal("직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto, notPut: 5) })[0].Detail);
+        // 기다린 날 · 다시 한 날 · 놓친 날도 가려지지 않는다(design 10절)
+        Assert.Equal("PC를 쓰는 중이라 12분 기다렸다가 함 · 직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Auto, waited: 12, notPut: 5) })[0].Detail);
+        Assert.Equal("그날 PC가 꺼져 있었음 · 직접 넣을 칸 5개 남음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Missed, notPut: 5) })[0].Detail);
+        Assert.Equal("그날 PC가 꺼져 있었음", Texts.LogRows(new[] { Line(1, "2026-12-18", At, "done", RunHow.Missed) })[0].Detail);
+        // 기간 끝 알림: 셋보다 많이 남은 날이 있으면 한 문장 더(AC-17023.5)
+        Assert.EndsWith("신환주사건수).", Texts.RangeEnd(new RangeView()));
+        Assert.EndsWith("신환주사건수). 더 남은 날은 기록에서 봐 주세요.", Texts.RangeEnd(new RangeView { MoreLeft = true }));
         Assert.Equal("엑셀이 없어 비운 칸 4개", Texts.BlankLine(4));
     }
 

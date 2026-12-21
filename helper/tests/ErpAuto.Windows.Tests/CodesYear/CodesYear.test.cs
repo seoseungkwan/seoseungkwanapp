@@ -26,13 +26,13 @@ public class CodesYearTests
 
     private static ErpUisFile Read(byte[] bytes, string from, string to) => AgentKit.FakeReader(bytes, to);
 
-    private static YearRead Year(FakeDriver driver, List<(int done, int total)>? steps = null, CancellationToken cancel = default, SpanReader? reader = null)
+    private static YearRead Year(FakeDriver driver, List<(int done, int total)>? steps = null, CancellationToken cancel = default, SpanReader? reader = null, int days = 365)
     {
         var temp = AgentKit.NewTemp();
         using var run = AgentKit.Folders(temp).Create();
         try
         {
-            return ExportRun.Year(driver, run, reader ?? Read, Today, cancel, (done, total, report, at) => { Assert.Equal(2, report); steps?.Add((done, total)); });
+            return ExportRun.Year(driver, run, reader ?? Read, Today, days, cancel, (done, total, report, at) => { Assert.Equal(2, report); steps?.Add((done, total)); });
         }
         finally
         {
@@ -220,7 +220,9 @@ public class CodesYearTests
 
     // ---- 트레이: codes.json ----
 
-    private static CodeRow Row(string code, string name = "주사", double qty = 1) => new() { Code = code, Name = name, Qty = qty };
+    private static CodeRow Row(string code, string name = "주사", double qty = 1, long amount = 0) => new() { Code = code, Name = name, Qty = qty, Amount = amount };
+
+    private static UiCommand All(int days = 365) => new() { Kind = UiCommandKind.AllCodes, Span = days };
 
     private static AgentReply YearOk(params CodeRow[] rows) => new() { Ok = true, From = "2025-12-18", To = "2026-12-17", Rows = rows };
 
@@ -231,26 +233,27 @@ public class CodesYearTests
         rig.Agent.Answer = (cmd, date) => cmd == AgentCommand.CodesYear ? YearOk(Row("OLD1", qty: 900), Row("INJ9", "새 이름", 50)) : new AgentReply { Ok = true, Date = "2026-12-18", Rows = new[] { Row("INJ9", "주사", 3) } };
         rig.Engine.Handle(UiCommand.Of(UiCommandKind.RefreshCodes));
         var before = rig.Store.ReadSettings().CodesJson;
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal(new[] { "INJ9", "OLD1" }, rig.Last!.Codes.Select(c => c.Code));
         Assert.Equal((false, 3d), (rig.Last.Codes[0].Old, rig.Last.Codes[0].Qty)); // 최근 30일 것은 30일 양 그대로
         Assert.True(rig.Last.Codes[1].Old);
         Assert.Equal((CodesNoteKind.Done, 2, 1), (rig.Last.CodesNote!.Kind, rig.Last.CodesNote.Count, rig.Last.CodesNote.Added));
         Assert.Equal(before, rig.Store.ReadSettings().CodesJson);
-        Assert.True(rig.Last.CodesYear);
+        Assert.Equal(365, rig.Last.CodesDays);
+        Assert.Equal((AgentCommand.CodesYear, "365"), rig.Agent.Calls.Last());
 
         // 날마다 받는 것이 전부 받은 목록을 지우지 않고, 다시 받아도 없어지지 않는다
         rig.Engine.Handle(UiCommand.Of(UiCommandKind.RefreshCodes));
         Assert.Contains(rig.Last!.Codes, c => c.Code == "OLD1");
         rig.Agent.Answer = (cmd, date) => YearOk(Row("NEW2"));
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal(new[] { "INJ9", "NEW2", "OLD1" }, rig.Last!.Codes.Select(c => c.Code).OrderBy(c => c, StringComparer.Ordinal));
     }
 
     [Fact]
     public void AC_17015_10_year_codes_stay_after_thirty_days()
     {
-        var json = CodesFile.PutAll(null, new[] { Row("OLD1") }, true, "2026-01-01", out var added);
+        var json = CodesFile.PutAll(null, new[] { Row("OLD1") }, 365, "2026-01-01", out var added);
         Assert.Equal(1, added);
         json = CodesFile.Put(json, "2026-12-18", new[] { new DayCode("INJ9", "주사", 3, 0) }, Today);
         Assert.Equal(new[] { "INJ9", "OLD1" }, CodesFile.Group(json, Today, out var at).Select(c => c.Code));
@@ -265,21 +268,94 @@ public class CodesYearTests
         part.Missing = new[] { new DaySpan("2026-03-20", "2026-06-18") };
         part.Code = AutoErrors.UisSlow;
         rig.Agent.Answer = (_, _) => part;
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal((CodesNoteKind.Part, "2026-03-20"), (rig.Last!.CodesNote!.Kind, rig.Last.CodesNote.Missing.Single().From));
-        Assert.False(rig.Last.CodesYear);
+        Assert.Equal(0, rig.Last.CodesDays);
         Assert.Equal("A1", Assert.Single(rig.Last.Codes).Code);
 
         // [멈추기]였어도 엑셀이 남았을 수 있으면 그 번호로(AC-17012.6)
         rig.Agent.Answer = (_, _) => new AgentReply { Ok = false, Code = AutoErrors.UisLeft };
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal(AutoErrors.UisLeft, rig.Last!.CodesNote!.Code);
         rig.Agent.Answer = (_, _) => new AgentReply { Ok = false, Code = AutoErrors.UisLogin };
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal((CodesNoteKind.Fail, AutoErrors.UisLogin), (rig.Last!.CodesNote!.Kind, rig.Last.CodesNote.Code));
         Assert.Equal(UisLink.NotLoggedIn, rig.Last.Uis);
         Assert.Equal("A1", Assert.Single(rig.Last.Codes).Code);
         Assert.Null(rig.Last.CodesRun);
+    }
+
+    // ---- 기간 고르기 · 총액 · 대소문자 ----
+
+    [Theory]
+    [InlineData(30, "2026-11-19")]
+    [InlineData(91, "2026-09-19")]
+    public void AC_17015_15_a_short_period_is_one_search_and_one_more_try(int days, string from)
+    {
+        var tries = 0;
+        var driver = new FakeDriver { SpanFail = (_, _) => tries++ == 0 ? FstatCodes.Slow : null };
+        var steps = new List<(int, int)>();
+        var read = Year(driver, steps, days: days);
+        Assert.Equal(new[] { (from, "2026-12-18", TimeSpan.FromMinutes(3), TimeSpan.Zero), (from, "2026-12-18", TimeSpan.FromMinutes(3), Settle) }, driver.Spans);
+        Assert.Equal((from, "2026-12-18"), (read.From, read.To));
+        Assert.Empty(read.Missing);
+        Assert.Null(read.Code);
+        Assert.Equal(new[] { (0, 1), (1, 1) }, steps);
+
+        var never = new FakeDriver { SpanFail = (_, _) => FstatCodes.DateSet };
+        Assert.Equal("E-AUTO-UIS-DATE-SET", Assert.Throws<AgentException>(() => Year(never, days: days)).Code);
+        Assert.Equal(2, never.Spans.Count);
+    }
+
+    [Fact]
+    public void AC_17015_15_a_short_period_keeps_the_year_codes()
+    {
+        var rig = new Rig { OwnSchedule = false };
+        rig.Agent.Answer = (_, _) => YearOk(Row("OLD1"));
+        rig.Engine.Handle(All());
+        rig.Agent.Answer = (_, _) => YearOk(Row("NEW2"));
+        rig.Engine.Handle(All(30));
+        Assert.Equal((AgentCommand.CodesYear, "30"), rig.Agent.Calls.Last());
+        Assert.Equal(new[] { "NEW2", "OLD1" }, rig.Last!.Codes.Select(c => c.Code));
+        Assert.Equal((30, 30), (rig.Last.CodesDays, rig.Last.CodesNote!.Days));
+    }
+
+    [Fact]
+    public void AC_17015_14_upper_and_lower_case_codes_are_one_with_both_sums()
+    {
+        var book = Book("[조회일] 2026-12-20 ~ 2026-12-20", "LA347|주사|1|28,450", "la347|주사|2|56,900", "#A154050|처방|21|489,510");
+        var rows = ((RxRead)UisErpRead.ReadCodes(book, "2026-12-21", null).Read!).Rows;
+        Assert.Equal(new[] { ("LA347", 3d, 85350L), ("#A154050", 21d, 489510L) }, rows.Select(r => (r.Code, r.Qty, r.Amount)));
+        var sent = AgentMessages.ParseReply(AgentMessages.CodesReply(1, Year(new FakeDriver(), reader: (_, _, _) => UisErpRead.ReadCodes(book, "2026-12-21", null)).Rows))!;
+        Assert.Equal(new[] { ("#A154050", 489510L), ("LA347", 85350L) }, sent.Rows!.Select(r => (r.Code, r.Amount)));
+    }
+
+    [Fact]
+    public void AC_17015_14_codes_json_keeps_the_amount_of_every_way()
+    {
+        static Dictionary<string, long> Amounts(string json, string part)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var at = doc.RootElement;
+            foreach (var key in part.Split('/')) at = at.GetProperty(key);
+            return at.EnumerateArray().ToDictionary(r => r.GetProperty("code").GetString()!, r => r.GetProperty("amount").GetInt64());
+        }
+        var rig = new Rig { OwnSchedule = false };
+        rig.Agent.Answer = (cmd, _) => cmd == AgentCommand.CodesYear ? YearOk(Row("OLD1", amount: 700)) : new AgentReply { Ok = true, Date = "2026-12-18", Rows = new[] { Row("AA1", amount: 10), Row("ZZ9", amount: 489510) } };
+        rig.Engine.Handle(UiCommand.Of(UiCommandKind.RefreshCodes));
+        rig.Engine.Handle(All());
+        var json = rig.Store.ReadText(CodesFile.FileName)!;
+        Assert.Equal(489510, Amounts(json, "days/2026-12-18")["ZZ9"]);
+        Assert.Equal(489510, Amounts(json, "rows")["ZZ9"]);
+        Assert.Equal(700, Amounts(json, "all/rows")["OLD1"]);
+        Assert.Equal(new[] { "ZZ9", "AA1", "OLD1" }, rig.Last!.Codes.Select(c => c.Code)); // 총액 큰 차례(전에는 0이라 글자 차례였다)
+
+        WithFile(Book("[조회일] 2026-12-20 ~ 2026-12-20", "LA347|주사|1|28,450", "la347|주사|2|56,900"), file =>
+        {
+            var other = new Rig { OwnSchedule = false };
+            other.Engine.Handle(new UiCommand { Kind = UiCommandKind.LoadCodes, File = file });
+            Assert.Equal(85350, Amounts(other.Store.ReadText(CodesFile.FileName)!, "all/rows")["LA347"]);
+        });
     }
 
     // ---- 도는 중 · 멈추기 ----
@@ -304,7 +380,7 @@ public class CodesYearTests
             }
         };
         rig.Agent.Answer = (_, _) => YearOk(Row("A1"));
-        rig.Engine.Handle(UiCommand.Of(UiCommandKind.AllCodes));
+        rig.Engine.Handle(All());
         Assert.Equal(1, rig.Agent.Cancels);
         Assert.Equal(0, rig.Agent.Exports);
         Assert.Null(rig.Last!.CodesRun);
@@ -337,7 +413,7 @@ public class CodesYearTests
             rig.Engine.Handle(new UiCommand { Kind = UiCommandKind.LoadCodes, File = file });
             Assert.Equal(new[] { "MM001", "AA222" }, rig.Last!.Codes.Select(c => c.Code));
             Assert.Equal((CodesNoteKind.Done, 2, 2), (rig.Last.CodesNote!.Kind, rig.Last.CodesNote.Count, rig.Last.CodesNote.Added));
-            Assert.False(rig.Last.CodesYear);
+            Assert.Equal(0, rig.Last.CodesDays);
             Assert.Empty(rig.Agent.Calls); // 의사랑이 꺼져 있어도 된다
             held.Dispose();
             Assert.Equal(book, File.ReadAllBytes(file));

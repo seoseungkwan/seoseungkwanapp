@@ -340,6 +340,7 @@ public static class UisErpRead
             var qty = Cells.NumberOf(sheet.Cell(row, "총투여량"));
             if (qty != null && !double.IsNaN(qty.Value)) line.Qty = Cells.AddQty(line.Qty, qty.Value);
             line.Amount += amount ?? 0;
+            if (amount == null) line.Unread = true;
         }
         return new RxRead(date, byCode, sums.Count == 1 ? sums[0] : null, sheet.Missing.ToList());
     }

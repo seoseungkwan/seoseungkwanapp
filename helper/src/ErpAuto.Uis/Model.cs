@@ -48,7 +48,8 @@ public abstract class ErpUisRead
                     r.GetProperty("code").GetString() ?? "",
                     r.GetProperty("name").ValueKind == JsonValueKind.String ? r.GetProperty("name").GetString() : null,
                     r.GetProperty("qty").GetDouble(),
-                    r.GetProperty("amount").GetInt64())).ToList(), Json.Long(e, "sum"), columns);
+                    r.GetProperty("amount").GetInt64(),
+                    r.TryGetProperty("unread", out var unread) && unread.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns);
             case "visits":
                 return new VisitsRead(date, Json.Long(e, "people"), Json.Long(e, "fresh"), columns);
             case "visitPatients":
@@ -94,15 +95,17 @@ public sealed class IncomeRead : ErpUisRead
 
 public sealed class RxLine
 {
-    public RxLine(string code, string? name, double qty, long amount)
+    public RxLine(string code, string? name, double qty, long amount, bool unread = false)
     {
-        Code = code; Name = name; Qty = qty; Amount = amount;
+        Code = code; Name = name; Qty = qty; Amount = amount; Unread = unread;
     }
 
     public string Code { get; }
     public string? Name { get; set; }
     public double Qty { get; set; }
     public long Amount { get; set; }
+    /** 총액 칸이 비었거나 글자라 못 읽은 줄이 섞임(AC-17005.5). 웹에는 없는 칸이라 참일 때만 싣는다 */
+    public bool Unread { get; set; }
 }
 
 public sealed class RxRead : ErpUisRead
@@ -118,7 +121,12 @@ public sealed class RxRead : ErpUisRead
     protected override void Write(JsonObject o)
     {
         var rows = new JsonArray();
-        foreach (var r in Rows) rows.Add(new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = Json.Num(r.Qty), ["amount"] = r.Amount });
+        foreach (var r in Rows)
+        {
+            var row = new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = Json.Num(r.Qty), ["amount"] = r.Amount };
+            if (r.Unread) row["unread"] = true;
+            rows.Add(row);
+        }
         o["rows"] = rows;
         o["sum"] = Sum;
     }
