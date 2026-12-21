@@ -314,15 +314,24 @@ public static class UisErpRead
         var byCode = new List<RxLine>();
         var index = new Dictionary<string, RxLine>();
         var sums = new List<long?>();
+        var lines = new List<RxRow>();
+        var noQty = sheet.Missing.Contains("총투여량");
         foreach (var row in sheet.Rows)
         {
+            if (row.All(c => Cells.Squash(c) == "")) continue; // 통째로 빈 줄은 화면에 없다
             var amount = WonOf(sheet.Cell(row, "총액"));
             if (IsTotal(sheet.Cell(row, "코드")) || IsTotal(sheet.Cell(row, "처방명칭")))
             {
                 sums.Add(amount);
+                lines.Add(new RxRow("", null, null));
                 continue;
             }
+            var qty = Cells.NumberOf(sheet.Cell(row, "총투여량"));
+            // 비었거나 0인데 총액이 0원이 아니면(글자 포함) 믿지 못한다: 비었으면 못 읽은 것(AC-17005.6), 둘 다 규칙 셈은 못 알아냄(AC-17024.5)
+            var odd = (qty ?? 0) == 0 && amount != 0 && Cells.Squash(sheet.Cell(row, "총액")) != "";
+            var unreadQty = !noQty && (qty == null ? odd : double.IsNaN(qty.Value));
             var code = Cells.RxCodeOf(sheet.Cell(row, "코드"));
+            lines.Add(new RxRow(code, Cells.TextOf(sheet.Cell(row, "처방명칭")), noQty || unreadQty || odd ? (double?)null : qty ?? 0));
             if (code == "") continue;
             if (!Cells.IsUisRxText(code))
             {
@@ -337,12 +346,12 @@ public static class UisErpRead
             }
             var name = Cells.TextOf(sheet.Cell(row, "처방명칭"));
             if (line.Name == null && Cells.IsUisRxText(name)) line.Name = name;
-            var qty = Cells.NumberOf(sheet.Cell(row, "총투여량"));
             if (qty != null && !double.IsNaN(qty.Value)) line.Qty = Cells.AddQty(line.Qty, qty.Value);
+            if (unreadQty) line.UnreadQty = true;
             line.Amount += amount ?? 0;
             if (amount == null) line.Unread = true;
         }
-        return new RxRead(date, byCode, sums.Count == 1 ? sums[0] : null, sheet.Missing.ToList());
+        return new RxRead(date, byCode, sums.Count == 1 ? sums[0] : null, sheet.Missing.ToList()) { Lines = lines };
     }
 
     private static (long? First, long? Second, List<string> Columns) ReadTop(Sheet sheet, string date, string dayColumn, string a, string b)
@@ -354,6 +363,63 @@ public static class UisErpRead
     }
 
     // ── 아래쪽 표 둘(patients.ts) ─────────────────────────────
+    /**
+     * 기간별처방통계 아래 표 하나(REQ-17024): patients = 오른쪽(환자 줄), 아니면 왼쪽(날짜별 합). 그 표 꼴이 아니면 null.
+     * 이름 칸은 찾지 않는다. 차트번호는 부른 일꾼이 셈에만 쓰고 버린다
+     */
+    public static RxSlip? ReadSlip(byte[] bytes, bool patients)
+    {
+        var format = Grid.FormatOf(bytes);
+        if (format == null) return null;
+        var (grid, _) = Grid.Read(bytes, format);
+        if (grid == null) return null;
+        var names = patients ? new[] { "내원일", "총투여량", "차트번호" } : new[] { "내원일", "총투여량", "처방횟수" };
+        for (int at = 0; at < Math.Min(grid.Count, HeaderScanRows); at++)
+        {
+            var header = grid[at].Select(Cells.Squash).ToArray();
+            if (!names.All(header.Contains) || header.Contains("차트번호") != patients) continue;
+            var sheet = new Sheet(grid, at, header, names);
+            if (sheet.Missing.Count > 0) return null;
+            var drug = ReadLabels(grid, at).FirstOrDefault(x => x.Key == "처방").Value;
+            return SlipOf(sheet, Cells.Squash(drug), patients);
+        }
+        return null;
+    }
+
+    private static RxSlip SlipOf(Sheet sheet, string name, bool patients)
+    {
+        var charts = patients ? new Dictionary<long, double>() : null;
+        var days = new HashSet<string>();
+        double sum = 0;
+        double? total = null;
+        var ok = name != "";
+        foreach (var row in sheet.Rows)
+        {
+            if (row.All(c => Cells.Squash(c) == "")) continue;
+            var read = Cells.NumberOf(sheet.Cell(row, "총투여량"));
+            var qty = read ?? 0;
+            if (double.IsNaN(qty))
+            {
+                ok = false;
+                continue;
+            }
+            if (row.Any(IsTotal))
+            {
+                if (patients || total != null) ok = false; // 오른쪽 표에는 합계 줄이 없다
+                total = qty;
+                continue;
+            }
+            sum = Cells.AddQty(sum, qty);
+            days.Add(Cells.DayOf(sheet.Cell(row, "내원일")) ?? "");
+            if (charts == null) continue;
+            var chart = ChartOf(sheet.Cell(row, "차트번호"));
+            if (chart == null) ok = false;
+            else charts[chart.Value] = Cells.AddQty(charts.TryGetValue(chart.Value, out var before) ? before : 0, qty);
+        }
+        if (total != null && total != sum) ok = false;
+        return new RxSlip(name, sum, days, ok, charts);
+    }
+
     private static readonly Regex Chart = new Regex(@"^[0-9]{1,12}$");
     private static readonly Regex RrnHead = new Regex(@"^[0-9]{7}$");
 

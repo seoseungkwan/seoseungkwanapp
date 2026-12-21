@@ -49,7 +49,12 @@ public abstract class ErpUisRead
                     r.GetProperty("name").ValueKind == JsonValueKind.String ? r.GetProperty("name").GetString() : null,
                     r.GetProperty("qty").GetDouble(),
                     r.GetProperty("amount").GetInt64(),
-                    r.TryGetProperty("unread", out var unread) && unread.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns);
+                    r.TryGetProperty("unread", out var unread) && unread.ValueKind == JsonValueKind.True,
+                    r.TryGetProperty("unreadQty", out var unreadQty) && unreadQty.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns)
+                    .With(e.TryGetProperty("excluded", out var ex) && ex.ValueKind == JsonValueKind.Array
+                        ? ex.EnumerateArray().Select(x => new RxExcluded(x.GetProperty("key").GetString() ?? "", x.GetProperty("code").GetString() ?? "",
+                            x.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : (double?)null)).ToList()
+                        : null);
             case "visits":
                 return new VisitsRead(date, Json.Long(e, "people"), Json.Long(e, "fresh"), columns);
             case "visitPatients":
@@ -95,9 +100,9 @@ public sealed class IncomeRead : ErpUisRead
 
 public sealed class RxLine
 {
-    public RxLine(string code, string? name, double qty, long amount, bool unread = false)
+    public RxLine(string code, string? name, double qty, long amount, bool unread = false, bool unreadQty = false)
     {
-        Code = code; Name = name; Qty = qty; Amount = amount; Unread = unread;
+        Code = code; Name = name; Qty = qty; Amount = amount; Unread = unread; UnreadQty = unreadQty;
     }
 
     public string Code { get; }
@@ -106,6 +111,23 @@ public sealed class RxLine
     public long Amount { get; set; }
     /** 총액 칸이 비었거나 글자라 못 읽은 줄이 섞임(AC-17005.5). 웹에는 없는 칸이라 참일 때만 싣는다 */
     public bool Unread { get; set; }
+    /** 총투여량이 글자거나, 비었는데 총액이 0원이 아닌 줄이 섞임(AC-17005.6). 참일 때만 싣는다 */
+    public bool UnreadQty { get; set; }
+}
+
+/** 기간별처방통계 엑셀의 줄 하나를 차례 그대로(화면 줄 차례와 같음, REQ-17024). 합계 줄 · 코드가 빈 줄은 Code가 빈 글. 일꾼 안에서만 쓰고 관으로 보내지 않는다 */
+public sealed class RxRow
+{
+    public RxRow(string code, string? name, double? qty)
+    {
+        Code = code; NameKey = Read.Cells.Squash(name); Qty = qty;
+    }
+
+    public string Code { get; }
+    /** 처방명칭(빈칸 뺌) */
+    public string NameKey { get; }
+    /** 총투여량. 못 읽었거나, 0인데 총액이 0원이 아니면 null */
+    public double? Qty { get; }
 }
 
 public sealed class RxRead : ErpUisRead
@@ -117,6 +139,13 @@ public sealed class RxRead : ErpUisRead
 
     public IReadOnlyList<RxLine> Rows { get; }
     public long? Sum { get; }
+    /** 엑셀 줄 그대로(일꾼 안에서만, JSON에 없음) */
+    public IReadOnlyList<RxRow> Lines { get; internal set; } = Array.Empty<RxRow>();
+    /** 규칙 때문에 뺄 수(AC-17024.4). 규칙이 없던 회차면 null */
+    public IReadOnlyList<RxExcluded>? Excluded { get; private set; }
+
+    /** 뺄 수를 붙인 같은 읽은 것 */
+    public RxRead With(IReadOnlyList<RxExcluded>? excluded) => new RxRead(Date, Rows, Sum, Columns) { Lines = Lines, Excluded = excluded };
 
     protected override void Write(JsonObject o)
     {
@@ -125,10 +154,20 @@ public sealed class RxRead : ErpUisRead
         {
             var row = new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = Json.Num(r.Qty), ["amount"] = r.Amount };
             if (r.Unread) row["unread"] = true;
+            if (r.UnreadQty) row["unreadQty"] = true;
             rows.Add(row);
         }
         o["rows"] = rows;
         o["sum"] = Sum;
+        if (Excluded == null) return;
+        var excluded = new JsonArray();
+        foreach (var x in Excluded)
+        {
+            var one = new JsonObject { ["key"] = x.Key, ["code"] = x.Code };
+            if (x.Qty.HasValue) one["qty"] = Json.Num(x.Qty.Value);
+            excluded.Add(one);
+        }
+        o["excluded"] = excluded;
     }
 }
 

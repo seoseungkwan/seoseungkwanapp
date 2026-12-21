@@ -12,17 +12,21 @@ namespace ErpAuto.Uis;
 /** 의사랑 코드 설정. 묶음 차례 = 웹 UIS_COUNT_KEYS · UIS_SALES_KEYS 차례, 빈 묶음은 칸이 없다 */
 public sealed class UisErpSettings
 {
-    public UisErpSettings(IReadOnlyDictionary<string, List<string>> counts, IReadOnlyDictionary<string, List<string>> sales, IReadOnlyDictionary<string, string> etcNames)
+    public UisErpSettings(IReadOnlyDictionary<string, List<string>> counts, IReadOnlyDictionary<string, List<string>> sales, IReadOnlyDictionary<string, string> etcNames,
+        IReadOnlyList<RxRule>? rules = null)
     {
         Counts = counts;
         Sales = sales;
         EtcNames = etcNames;
+        Rules = rules ?? Array.Empty<RxRule>();
     }
 
     public IReadOnlyDictionary<string, List<string>> Counts { get; }
     public IReadOnlyDictionary<string, List<string>> Sales { get; }
     /** etc1 ~ etc4 */
     public IReadOnlyDictionary<string, string> EtcNames { get; }
+    /** 같이 있으면 세지 않을 처방(AC-17024.3). 줄 차례(UisSettings.RuleKeys) → 넣은 차례. 웹에는 없다 */
+    public IReadOnlyList<RxRule> Rules { get; }
 
     public JsonObject ToJson()
     {
@@ -35,13 +39,24 @@ public sealed class UisErpSettings
         }
         var names = new JsonObject();
         foreach (var key in UisSettings.EtcKeys) names[key] = EtcNames[key];
-        return new JsonObject
+        var o = new JsonObject
         {
             ["v"] = 1,
             ["counts"] = Groups(Counts, UisSettings.CountKeys),
             ["sales"] = Groups(Sales, UisSettings.SalesKeys),
             ["etcNames"] = names,
         };
+        if (Rules.Count == 0) return o;
+        var excludes = new JsonObject();
+        foreach (var group in Rules.GroupBy(r => r.Key))
+            excludes[group.Key] = new JsonArray(group.Select(r => (JsonNode)new JsonObject
+            {
+                ["code"] = r.Code,
+                ["with"] = new JsonArray(r.With.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()),
+                ["all"] = r.All,
+            }).ToArray());
+        o["excludes"] = excludes;
+        return o;
     }
 }
 
@@ -63,6 +78,10 @@ public static class UisSettings
     public static readonly string[] CountKeys = { "carm", "sono", "arthro", "manual", "eswt", "manualConsult", "lipus", "nail", "ct", "surgery", "eswtStd", "eswtRadial", "ptVisit" };
     public static readonly string[] SalesKeys = { "carm", "sono", "arthro", "manual", "eswt", "pt", "etc1", "etc2", "etc3", "etc4" };
     public static readonly string[] EtcKeys = { "etc1", "etc2", "etc3", "etc4" };
+    /** 규칙을 둘 수 있는 17줄: 건수 · 매출 줄 모두에서 물리치료내원만 뺌(비트용 EXCLUDE_KEYS와 같음, AC-17024.1) */
+    public static readonly string[] RuleKeys = CountKeys.Concat(SalesKeys).Distinct().Where(k => k != "ptVisit").ToArray();
+    public const int MaxRules = 20;
+    public const int MaxWith = 5;
 
     public const int MaxCodes = 20;
     public const int MaxEtcName = 20;
@@ -91,7 +110,44 @@ public static class UisSettings
     public static UisErpSettings Read(JsonElement raw)
     {
         if (raw.ValueKind != JsonValueKind.Object || !raw.TryGetProperty("v", out var v) || v.ValueKind != JsonValueKind.Number || v.GetDouble() != 1) return Empty();
-        return new UisErpSettings(Groups(Prop(raw, "counts"), CountKeys), Groups(Prop(raw, "sales"), SalesKeys), Names(Prop(raw, "etcNames")));
+        var counts = Groups(Prop(raw, "counts"), CountKeys);
+        var sales = Groups(Prop(raw, "sales"), SalesKeys);
+        return new UisErpSettings(counts, sales, Names(Prop(raw, "etcNames")), RulesOf(Prop(raw, "excludes"), counts, sales));
+    }
+
+    /** 맞춘 글자(AC-17004.7): 의사랑이 엑셀에 끊어 적은 빈칸을 모두 빼고 대문자로. 같은 코드인지는 늘 이것으로 본다 */
+    public static string CodeKey(string? code) => code == null ? "" : AnySpace.Replace(code, "").ToUpperInvariant();
+
+    private static readonly Regex AnySpace = new Regex(@"\s+", RegexOptions.CultureInvariant);
+
+    /** 그 줄에 고른 코드(건수 → 매출 차례, 맞춘 글자가 같으면 앞엣것 하나) */
+    public static IReadOnlyList<string> Picked(UisErpSettings s, string key) => Picked(s.Counts, s.Sales, key);
+
+    private static List<string> Picked(IReadOnlyDictionary<string, List<string>> counts, IReadOnlyDictionary<string, List<string>> sales, string key) =>
+        new[] { counts, sales }.SelectMany(g => g.TryGetValue(key, out var codes) ? codes : new List<string>()).GroupBy(CodeKey).Select(g => g.First()).ToList();
+
+    /** 규칙 다듬기(AC-17024.3) */
+    private static List<RxRule> RulesOf(JsonElement? raw, Dictionary<string, List<string>> counts, Dictionary<string, List<string>> sales)
+    {
+        var output = new List<RxRule>();
+        if (!raw.HasValue) return output;
+        foreach (var key in RuleKeys)
+        {
+            if (!raw.Value.TryGetProperty(key, out var list) || list.ValueKind != JsonValueKind.Array) continue;
+            var picked = new HashSet<string>(Picked(counts, sales, key).Select(CodeKey), StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in list.EnumerateArray())
+            {
+                if (seen.Count >= MaxRules) break;
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var code = item.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? CleanCode(c.GetString() ?? "") : null;
+                if (code == null || !picked.Contains(CodeKey(code)) || !item.TryGetProperty("with", out var w)) continue;
+                var with = CleanList(w, int.MaxValue).GroupBy(CodeKey).Select(g => g.First()).Where(x => CodeKey(x) != CodeKey(code)).Take(MaxWith).ToList();
+                var rule = new RxRule(key, code, with, item.TryGetProperty("all", out var all) && all.ValueKind == JsonValueKind.True);
+                if (with.Count > 0 && seen.Add(rule.Id)) output.Add(rule);
+            }
+        }
+        return output;
     }
 
     /** 코드 글자(가운데 빈칸은 하나까지, 20자까지). 쓸 수 없으면 null */
