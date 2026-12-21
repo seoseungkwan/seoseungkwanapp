@@ -124,6 +124,15 @@
 - TDD: required
 - 할 일: 1단계 일꾼들이 목록 밖이라 남긴 이음 넷. ① `viz/Viz.tsx`가 표 그림에 `charts` · `mode`를 넘겨 앱 화면에서 42 그래프가 열린다(AC-17705.1). ② 의원 비교 펼친 그림 열쇠(`openViz.ts` CHART_KEYS)에 `c23:rsv` · `c6:care`를 더해 의원 비교에서도 23 · 6이 통계 탭과 같은 그림이다(AC-17706.1 · AC-17709.1). ③ 의원 비교 진료·처방 탭이 작년 같은 날들 묶음 날 줄(`day_groups`)도 읽어 42 '작년 같은 달보다' 칸이 통계 탭과 같다(AC-17701.7). ④ `useBaseBoard.ts` tooFar가 작년 쪽 범위를 빼고 재서 한 달 보기마다 '2년 넘게 떨어져' 글이 나오지 않는다(AC-17701.6: 불러올 것은 그대로)
 
+## TASK-12: 합친 뒤 이음 2 — 의원 비교 원장님 칸 · 그림 열쇠
+- Step: Phase 4
+- REQ: REQ-17706, REQ-17708
+- AC: AC-17706.3, AC-17708.1, AC-17708.5
+- Files: src/components/admin/compare/stats/openViz.ts, src/components/admin/compare/stats/openViz.test.ts, src/components/admin/compare/stats/cells/people.ts, src/components/admin/compare/stats/cells/people.test.ts
+- Tests: src/components/admin/compare/stats/openViz.test.ts, src/components/admin/compare/stats/cells/people.test.ts
+- TDD: required
+- 할 일: TASK-4가 목록 밖이라 남긴 이음. ① 의원 비교 펼친 그림 열쇠(`openViz.ts`)에 `c51:block` · `c53a:fu` · `c53c:split`을 더해 의원 비교에서도 통계 탭과 같은 그림이다. ② `cells/people.ts` `blockOfOne`은 원장님 한 분 병원 51이 이제 병원 전체 숫자로 오므로(AC-17706.3) 그 모델 숫자를 그대로 쓴다. ③ `widestRx`는 53c 그림이 '나눠 보기' 부품이라 탭을 `model.alt`에서 읽는다
+
 ## TASK-10: 맞춤 — 다른 시험 기대 글 · stats-board 명세 고침
 - Step: Phase 4
 - REQ: REQ-17701, REQ-17702, REQ-17706, REQ-17709, REQ-17710, REQ-17711

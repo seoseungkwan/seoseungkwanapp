@@ -1,14 +1,16 @@
 {
   "status": "approved",
   "feature": "stats-restore",
-  "approved_at": "2026-12-21T03:04:26Z",
+  "approved_at": "2026-12-21T03:24:55Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "124744b28d7ef268f639a7c7a6009ada505091c0eb8f85768b10cf141d204a80",
+  "spec_sha256": "c43343ae0cd3a40e11721d21fe65b99698fdc7f08dab3c4d25a0ae8e08f8713c",
   "scope": [
     "specs/stats-board/requirements.md",
     "src/components/admin/compare/stats/*.test.ts",
     "src/components/admin/compare/stats/*.test.tsx",
+    "src/components/admin/compare/stats/cells/people.test.ts",
+    "src/components/admin/compare/stats/cells/people.ts",
     "src/components/admin/compare/stats/cells/rx.test.ts",
     "src/components/admin/compare/stats/cells/rx.ts",
     "src/components/admin/compare/stats/openViz.test.ts",
