@@ -1,6 +1,7 @@
 import type { BoardData } from '@/components/stats/board/collect'
 import type { PeopleSlice } from '@/components/stats/board/collect/people'
 import { cardModel } from '@/components/stats/board/models'
+import type { BlockData } from '@/components/stats/board/models/people'
 import { itemById } from '@/components/stats/board/registry'
 import { injPct } from '@/components/stats/report/injWeekText'
 import { sunapPct } from '@/components/stats/sunapView'
@@ -16,7 +17,9 @@ import type { CardSpec, CellInput, CellOut } from '../types'
 // 없는 카드만 모델 그림 · 표와 원장님 합계 조각에 이미 있는 값에서 고르거나 나눈다. 값을 못 내면 null(까닭은 reasons.ts가 모델 글로 찾는다).
 // 원장님이 한 분인 의원: 여덟 장(show)은 people.single만 거짓으로 바꾼 사본으로 같은 모델을 다시 불러 값과 그림을 얻고(통계 탭 모델은 그대로),
 // 일곱 장(blank)은 비운다. 원장님 줄 이름 '진료의 미지정'은 원장님으로 세지 않는다.
-// 통계 탭이 반올림해 적는 비율 셋(c51 · c55 · c54)은 그 셈의 글 값을 쓴다 — 펼친 카드와 같은 숫자
+// 통계 탭이 반올림해 적는 비율 셋(c51 · c55 · c54)은 그 셈의 글 값을 쓴다 — 펼친 카드와 같은 숫자.
+// 옛 통계 화면 되살리기(spec stats-restore AC-17706.3 · AC-17708.5): 원장님 한 분 병원 51은 통계 탭 모델(병원 전체 Block 다섯 줄)을 그대로 쓰고,
+// 53c는 그림 자리가 나눠 보기 부품이라 묶음 탭 그림을 alt에서 읽는다
 
 const CTX: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
 
@@ -90,13 +93,16 @@ function newPatientsOfOne({ data }: CellInput): CardModel {
   const model = cardModel(itemById('c18')!, data, CTX)
   return model.kind === 'ok' ? onlyNumber(model.num) : model
 }
-/** c51 한 분: 저장본에 원장님별 표가 없어 병원 합(bit.sunap). 그림 없음. 묶음을 안 골랐거나 저장본이 없으면 모델 글 그대로 */
-function blockOfOne(input: CellInput): CardModel {
-  const rates = input.src.bit?.sunap ?? null
-  if (rates === null || input.data.slices.people.sunap.state !== 'missing') return reopen(input)
-  const out = textShare(sunapPct(rates.first_block, rates.first_n))
-  return onlyNumber(out?.kind === 'num' ? { value: out.value, unit: '%', digits: 1 } : null)
+/** c51 모델이 원장님 한 분 병원 병원 전체 Block 다섯 줄(c51:block)이면 그 자료, 아니면 null */
+function blockOf(model: CardModel): BlockData | null {
+  if (model.kind !== 'ok' || model.viz?.kind !== 'custom' || model.viz.key !== 'c51:block') return null
+  return model.viz.data as BlockData
 }
+/**
+ * c51 한 분: 통계 탭 모델이 병원 전체 Block 다섯 줄(stats-restore AC-17706.3)이면 그 모델 그대로(숫자 · 그림 모두).
+ * 묶음이 없거나 · 안 불러왔거나 · 전환 수가 없어 원장님 한 분 글이면 그 표시만 뺀 모델(진짜 까닭 글)
+ */
+const blockOfOne = (input: CellInput): CardModel => (blockOf(input.model) === null ? reopen(input) : input.model)
 
 // ── 카드 값 ──────────────────────────────────────────────
 
@@ -126,9 +132,12 @@ function topSales({ model }: Shown): CellOut {
   return top === null ? null : { kind: 'text', big: top.label, small: FMT.man(top.num.value) }
 }
 
-/** c51 합계 줄의 신환 중 Block. 원장님별 표가 없으면(한 분) 병원 합으로 낸 숫자 그대로 */
-const blockShare = (shown: Shown): CellOut =>
-  shown.p.sunap.state === 'ready' ? textShare(sunapPct(shown.p.sunap.total.first_block, shown.p.sunap.total.first_n)) : numOf(shown)
+/** c51 합계 줄의 신환 중 Block. 원장님 한 분 병원은 병원 전체 Block 첫 줄(신환+Block)의 글 값 — 통계 탭과 같은 숫자(소수 첫째 아래 버림) */
+function blockShare({ p, model }: Shown): CellOut {
+  const block = blockOf(model)
+  if (block !== null) return textShare(block.top[0]?.value ?? '')
+  return p.sunap.state === 'ready' ? textShare(sunapPct(p.sunap.total.first_block, p.sunap.total.first_n)) : null
+}
 
 /** c52 줄 작은 글의 달(지지난달)의 합. 그 달을 못 세면 말일까지 다 센 마지막 달(신환이 있는 달)을 세고 그 달을 적는다 */
 function onceShare({ data, p }: Shown): CellOut {
@@ -165,9 +174,9 @@ function freshBack({ p }: Shown): CellOut {
   return row === undefined ? null : share(sum(row.d30.within.sum), sum(row.d30.cohort.sum))
 }
 
-/** c53c 모델 탭(묶음)마다 원장님 막대의 가장 큰 값 − 가장 작은 값이 가장 큰 묶음 */
+/** c53c 모델 탭(묶음)마다 원장님 막대의 가장 큰 값 − 가장 작은 값이 가장 큰 묶음. 그림 자리는 나눠 보기 부품이라 지금 묶음 탭 그림(alt)에서 읽는다 */
 function widestRx({ model }: Shown): CellOut {
-  const tabs = model.viz?.kind === 'tabs' ? model.viz.tabs : []
+  const tabs = model.alt?.kind === 'tabs' ? model.alt.tabs : []
   const spreads = tabs.flatMap(({ name, viz }) => {
     const rates = viz.kind === 'hbars' ? viz.rows.map((row) => row.value) : []
     return rates.length < 2 ? [] : [{ name, max: Math.max(...rates), min: Math.min(...rates) }]

@@ -136,11 +136,13 @@ describe('AC-12509.6 원장님이 여러 분인 의원의 값', () => {
     expect(cellOf('c53b', rxView({ fresh }))).toEqual({ kind: 'num', value: 28 })
   })
 
-  it('AC-12509.6: c53c는 원장님끼리 100건당 차이가 가장 큰 묶음과 가장 많은 · 적은 건수다', () => {
+  it('AC-12509.6 · AC-17708.5: c53c는 원장님끼리 100건당 차이가 가장 큰 묶음과 가장 많은 · 적은 건수다(그림 자리가 나눠 보기 부품이라 묶음 탭 그림에서 읽음)', () => {
     const per = (sum: number[]) => ({ sum, week: [], month: [] })
     const [dosu, inj] = TWO.data.clinic.groups
     const compare = [{ key: inj!.key, counts: per([5, 40]), codes: [] }, { key: dosu!.key, counts: per([30, 21]), codes: [] }]
-    expect(cellOf('c53c', rxView({ visits: per([100, 200]), compare }))).toEqual({ kind: 'text', big: dosu!.name, small: '100건에 30건 · 10건' })
+    const one = rxView({ visits: per([100, 200]), compare })
+    expect(inputOf('c53c', one).model).toMatchObject({ kind: 'ok', viz: { kind: 'custom', key: 'c53c:split' }, alt: { kind: 'tabs' } })
+    expect(cellOf('c53c', one)).toEqual({ kind: 'text', big: dosu!.name, small: '100건에 30건 · 10건' })
   })
 
   it('AC-12509.6: c53d는 펼쳐 보기이고, 0.17.0 앞 도우미면 도우미 옛 판, 골라 둔 약이 없으면 셀 것 없음이다', () => {
@@ -240,13 +242,26 @@ describe('AC-12511 원장님이 한 분인 의원', () => {
     }
   })
 
-  it('AC-12511.1: c24는 그 기간 신환(c18 값), c51은 병원 합의 신환 중 Block이고 둘은 펼칠 그림이 없다', () => {
+  it('AC-12511.1: c24는 그 기간 신환(c18 값)이고 펼칠 그림이 없다', () => {
     const days = ONE.data.slices.patients.days!
     const one: Case = { ...ONE, data: { ...ONE.data, slices: { ...ONE.data.slices, patients: { ...ONE.data.slices.patients, days: { ...days, now: { ...days.now, newPatients: 271 } } } } } }
     expect(textOf('c24', one)).toBe('271명')
     expect(viewOf('c24', one)).toMatchObject({ kind: 'ok', num: { value: 271, unit: '명' }, viz: null })
+  })
+
+  it('AC-17706.3 · AC-12511.1: c51은 통계 탭 모델(병원 전체 Block 다섯 줄) 그대로 펼치고, 칸 값은 그 모델의 신환+Block 숫자다', () => {
+    const { model } = inputOf('c51', ONE)
+    expect(model).toMatchObject({ kind: 'ok', phrase: '병원 전체 · 신환 중 Block 받은 비율 33.3%', viz: { kind: 'custom', key: 'c51:block' } })
+    expect(viewOf('c51', ONE)).toEqual(model)
     expect(textOf('c51', ONE)).toBe('33.3%')
-    expect(viewOf('c51', ONE)).toMatchObject({ kind: 'ok', num: { value: 33.3, unit: '%' }, viz: null })
+    // 통계 탭은 소수 첫째 자리 아래를 버린다(2/3 → 66.6%) — 칸도 같은 숫자(반올림 66.7%가 아님)
+    const cut = caseOf({ ...ONE_SRC, bit: { ...ONE_SRC.bit!, sunap: { ...ONE_SRC.bit!.sunap!, first_n: 3, first_block: 2 } } })
+    expect(inputOf('c51', cut).model).toMatchObject({ phrase: '병원 전체 · 신환 중 Block 받은 비율 66.6%' })
+    expect(textOf('c51', cut)).toBe('66.6%')
+    // 병원 전체 Block 전환 수가 없으면 통계 탭은 원장님 한 분 글 그대로이고, 칸 까닭은 원장님 한 분이 아니라 진짜 까닭이다
+    const none = caseOf({ ...ONE_SRC, bit: { ...ONE_SRC.bit!, sunap: null } })
+    expect(inputOf('c51', none).model).toMatchObject({ kind: 'ok', phrase: '원장님 한 분' })
+    expect(cellOf('c51', none)).toMatchObject({ kind: 'why', why: '수납일지 없음' })
   })
 
   it('AC-12511.1: 나머지 여섯은 통계 탭 모델을 원장님 한 분 표시만 빼고 다시 부른 값과 그림이다', () => {
@@ -276,8 +291,8 @@ describe('AC-12511 원장님이 한 분인 의원', () => {
     }
     expect(ONE.data.slices.people).toEqual(before)
     expect(ONE.data.slices.people.single).toBe(true)
-    // c60은 통계 탭에서도 원장님 수를 보지 않는다(목표 막대)
-    for (const { id } of PEOPLE_SPECS) if (id !== 'c60') expect(inputOf(id, ONE).model, id).toMatchObject({ kind: 'ok', phrase: '원장님 한 분' })
+    // c60은 통계 탭에서도 원장님 수를 보지 않는다(목표 막대), c51은 통계 탭이 병원 전체 Block으로 그린다(AC-17706.3)
+    for (const { id } of PEOPLE_SPECS) if (id !== 'c60' && id !== 'c51') expect(inputOf(id, ONE).model, id).toMatchObject({ kind: 'ok', phrase: '원장님 한 분' })
   })
 
   it('AC-12511.3: 여러 분인 의원은 펼칠 그림이 통계 탭 모델 그대로다', () => {

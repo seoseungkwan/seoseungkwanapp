@@ -53,6 +53,17 @@ describe('AC-12514.4 특수 부품: 그려도 되는 것은 목록에 있는 것
     expect(openMode(tabs(['달마다', bars(1, 2)], ['받은 치료별', custom('c6:care')]))).toBe('stats')
   })
 
+  it('AC-17706.3 · AC-17708.1 · AC-17708.5: 51 병원 전체 Block(c51:block) · 53a 원장님별 진료(c53a:fu) · 53c 나눠 보기(c53c:split)는 받은 자료만 그리는 부품이라 통계 탭과 같은 그림(stats)이다', () => {
+    const keys = ['c51:block', 'c53a:fu', 'c53c:split']
+    expect(CHART_KEYS).toEqual(expect.arrayContaining(keys))
+    for (const key of keys) {
+      expect(TABLE_KEYS, key).not.toContain(key)
+      expect(openMode(custom(key)), key).toBe('stats')
+      // 부품을 펼친 카드에 그대로 넘긴다(c43처럼 바꾸지 않음)
+      expect(openViz(custom(key)), key).toEqual(custom(key))
+    }
+  })
+
   it('AC-12514.4: 그림 크기는 중간, 작은 선만 작은 크기다(의원 카드는 통계 탭 큰 카드보다 좁음)', () => {
     expect(openSize(bars(1, 2))).toBe('M')
     expect(openSize(table)).toBe('M')
