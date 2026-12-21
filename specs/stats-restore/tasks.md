@@ -142,6 +142,15 @@
 - TDD: required
 - 할 일: 한 해 보기(`span 'year'`)에서 카드 짝짓기가 날 칸(7일씩 · 요일)으로 두 해를 묶지 않는다 — 카드 제 그림(달 칸)을 그대로 두고 큰 숫자 ▲▼ 짝은 그대로다. `pairCard.ts` · `models/people.ts`(53c 탭 짝)가 `'year'`를 날 칸 묶기 없음(undefined)으로 넘긴다(타입 `pairViz.ts` Span은 그대로)
 
+## TASK-14: 검토 뒤 고침 — 합계 증감 · 찾은 처방 건수 · 그래프 칸 · 저장본 기간 · 읽기 실패 · 윤년 · 오늘 마감 · 23 글
+- Step: Phase 4
+- REQ: REQ-17701, REQ-17702, REQ-17703, REQ-17704, REQ-17706
+- AC: AC-17701.7, AC-17702.2, AC-17702.6, AC-17702.7, AC-17703.2, AC-17704.1, AC-17704.6, AC-17706.1
+- Files: src/components/stats/board/models/rx.ts, src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.tsx, src/components/stats/board/custom/rx.test.tsx, src/components/stats/board/collect/rx.ts, src/components/stats/board/collect/rx.test.ts, src/components/admin/compare/stats/cells/rx.ts, src/components/admin/compare/stats/cells/rx.test.ts, src/components/stats/board/pairCard.ts, src/components/stats/board/pairCard.test.ts, src/components/stats/board/pairViz.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/StatsScreen.tsx, src/components/stats/daysWiring.test.tsx, src/components/stats/StatsScreen.report.test.tsx, src/components/stats/board/viewPick.ts, src/components/stats/board/viewPick.test.ts, src/components/stats/board/periods.ts, src/components/stats/board/periods.test.ts, src/components/stats/periodPick.ts, src/components/stats/periodPick.test.ts, src/components/stats/board/yearAgo.ts, src/components/stats/board/yearAgo.test.ts, src/components/stats/board/BoardCard.tsx, src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/days/context.tsx, src/components/stats/board/days/context.test.tsx
+- Tests: src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.test.tsx, src/components/admin/compare/stats/cells/rx.test.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/daysWiring.test.tsx, src/components/stats/board/viewPick.test.ts, src/components/stats/board/yearAgo.test.ts, src/components/stats/board/BoardCard.test.tsx
+- TDD: required
+- 할 일: 독립 검토 · 코덱스가 짚은 것 가운데 코드로 맞다고 확인한 것만 고친다(시험 먼저). ① 43 합계 줄의 증감이 비교 기간에만 있던 처방도 셈에 넣어 표 · 복사 글과 같은 방향이다(AC-17702.2 · AC-17702.7). ② 찾기로 고른 처방이 많은 차례 목록(위 200개) 밖이어도 실제 건수다 — 표 · 그래프 · 복사 · 의원 비교가 같다(AC-17702.6). ③ 한 달 보기에서 고른 그래프 칸(일별 · 주별)으로 이미 나눈 막대를 짝짓기가 다시 7일씩 묶지 않는다(AC-17704.6). ④ 저장본 기간(최근 12달 · 올해 누적은 지난달 말일까지)과 날 줄 문맥 · 보고 문장의 범위가 같다(AC-17702.2 · AC-17703.2). ⑤ 새 기간 읽기가 실패하거나 읽는 중이면 앞 기간 입력으로 보고 문장을 만들지 않는다(AC-17703.2). ⑥ 윤년 2월 작년 비교 범위를 화면 · 매출 · 의원 비교가 한 함수로 같게 정한다(AC-17701.7). ⑦ 오늘 진료 마감이면 한 해 보기의 해 고르기 · 비교 범위도 오늘까지다(AC-17704.1). ⑧ 23 큰 숫자 옆 `신환 예약률` 글이 보인다(AC-17706.1)
+
 ## TASK-10: 맞춤 — 다른 시험 기대 글 · stats-board 명세 고침
 - Step: Phase 4
 - REQ: REQ-17701, REQ-17702, REQ-17706, REQ-17709, REQ-17710, REQ-17711
