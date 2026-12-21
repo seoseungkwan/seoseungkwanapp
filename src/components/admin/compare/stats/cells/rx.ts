@@ -71,7 +71,9 @@ function pickedView({ model, picks }: CellInput): CardModel {
   const all = model.viz.data as C43Data
   const byCode = new Map(all.rows.map((row) => [codeKey(row.code), row]))
   const rows = picks.map(
-    ({ code, name }): C43Row => byCode.get(codeKey(code)) ?? { code, name, count: 0, cells: [code, name, FMT.count(0), FMT.people(0), FMT.count(0), null] },
+    // 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다 — 머리 칸 수와 같다(rx-pick-yoy AC-17604.3)
+    ({ code, name }): C43Row =>
+      byCode.get(codeKey(code)) ?? { code, name, count: 0, cells: [code, name, FMT.count(0), FMT.people(0), FMT.count(0), ...all.head.slice(5).map(() => null)] },
   )
   const table = { head: all.head, rows: rows.map((row) => row.cells), lefts: [0, 1], rowKeys: rows.map((row) => `code:${row.code}`) }
   const data: C43Data = { head: all.head, rows }

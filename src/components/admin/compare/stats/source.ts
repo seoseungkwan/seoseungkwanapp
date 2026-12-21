@@ -1,6 +1,7 @@
 import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { collectAll, type BoardSources, type WorkSchedule } from '@/components/stats/board/collect'
 import { boardSources, spanOf, staffMonths, withYtd, ytdOf, ytdSpan, type BoardSourceParts } from '@/components/stats/board/sources'
+import { yearAgoOf } from '@/components/stats/board/yearAgo'
 import type { StatsCalendarShown } from '@/components/stats/sections/CalendarSection'
 import type { StatsGoalsShown } from '@/components/stats/sections/GoalSection'
 import type { StatsSunapShown, SunapClosedDay } from '@/components/stats/sections/SunapSection'
@@ -373,7 +374,8 @@ function build({ hospital, parts, span, today, peers = null }: Ask): { source: C
   const period = { ...comparePeriod(span, today), savedAt: saved.savedAt }
   const groups = groupsOf(tables.of('stats_rx_groups'))
   const sales = salesOf(tables.of('sales_days'))
-  const days = daysOf(tables, [period.range, period.prev])
+  // 작년 같은 날들 처방 합도 넣는다 — 43이 통계 탭처럼 작년 같은 달과 견준다(rx-pick-yoy AC-17604.2)
+  const days = daysOf(tables, [period.range, period.prev, yearAgoOf(period)])
   const both = spanOf(period)
   const read = readSpan(range)
   const inBoth = (month: string) => month >= monthOf(both.from) && month <= monthOf(both.to)

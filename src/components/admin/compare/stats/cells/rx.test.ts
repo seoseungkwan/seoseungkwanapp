@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blankSources, collectAll, type BoardSources } from '@/components/stats/board/collect'
-import { boardTotalsOf, RX_PERIOD, RX_PERIOD_THIS, RX_TOTALS, rxMonths, rxSetOf, rxSources } from '@/components/stats/board/fixtures/rx'
+import { boardTotalsOf, RX_PERIOD, RX_PERIOD_LAST, RX_PERIOD_THIS, RX_TOTALS, rxDays, rxMonths, rxSetOf, rxSources } from '@/components/stats/board/fixtures/rx'
 import { cardModel } from '@/components/stats/board/models'
 import type { C43Data } from '@/components/stats/board/models/rx'
 import { itemById, itemsOf } from '@/components/stats/board/registry'
@@ -152,6 +152,16 @@ describe('AC-12509.5 c43 펼친 표는 그 의원이 골라 둔 처방만이다'
     // 받는 HTML 길(fallback 표)로 그려도, 부품 자료를 읽어도 고른 것만 있다
     expect(view.viz.fallback).toEqual(view.table)
     expect((view.viz.data as C43Data).rows.map((row) => row.code)).toEqual(['DS060', 'QQ999', 'PT01'])
+  })
+
+  it('AC-17604.3: 작년 같은 달보다 칸이 있는 일곱 칸 표면 그 기간에 없는 처방의 0건 줄도 일곱 칸이다', () => {
+    const year = RX_PERIOD_LAST.yoy!
+    const src = rxSources({ period: RX_PERIOD_LAST, days: [...rxDays(year.from, year.to), ...rxDays()] })
+    const view = specOf('c43').view!(inputOf('c43', src, PICKS))
+    if (view.kind !== 'ok' || view.viz?.kind !== 'custom') throw new Error('표가 아니다')
+    expect(view.table.head.at(-1)).toBe('작년 같은 달보다')
+    expect(view.table.rows.every((row) => row.length === 7)).toBe(true)
+    expect(view.table.rows[1]).toEqual(['QQ999', '안 쓴 처방', '0건', '0명', '0건', null, null])
   })
 
   it('AC-12509.5: 고른 처방이 없으면 셀 것 없음, 날 줄이 없으면 저장 안 됨이다', () => {

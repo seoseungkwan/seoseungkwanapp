@@ -101,7 +101,7 @@ describe('AC-12507.1 탭마다 그 탭 카드가 쓰는 조각만 읽는다', ()
     expect(rangesOf('revenue', M11, 'staff_pay')).toEqual(['2026-10-01~2026-11-30'])
     expect(rangesOf('patients', M11, 'ad_costs')).toEqual(['2026-07-01~2026-12-31'])
     expect(rangesOf('rx', M11, 'day_groups')).toEqual(['2026-10-01~2026-11-30'])
-    expect(rangesOf('rx', M11, 'rx_codes')).toEqual(['2026-11-01~2026-11-30', '2026-10-01~2026-10-31'])
+    expect(rangesOf('rx', M11, 'rx_codes')).toEqual(['2026-11-01~2026-11-30', '2026-10-01~2026-10-31', '2025-11-01~2025-11-30'])
     expect(rangesOf('people', { kind: 'q30d' }, 'doctor_goals')).toEqual(['2026-12-01~2026-12-31'])
     expect(rangesOf('people', { kind: 'ytd' }, 'doctor_goals')).toEqual(['2026-11-01~2026-11-30'])
     expect(rangesOf('ops', M11, 'appt_days')).toEqual(['2026-01-01~2026-12-12'])
@@ -340,6 +340,28 @@ describe('AC-13502.4 작년과 견줄 때만 작년 쪽 날을 더 읽는다', (
           }
         }
       }
+    }
+  })
+})
+
+describe('AC-17604.1 달 하나면 작년 같은 날들 처방 줄도 읽는다(rx-pick-yoy)', () => {
+  it('AC-17604.1: 진료·처방 탭에서 달 하나면 작년 같은 달 rx_codes를 더 읽고, 달 하나가 아니면 그대로다', () => {
+    expect(rangesOf('rx', M11, 'rx_codes')).toContain('2025-11-01~2025-11-30')
+    expect(rangesOf('rx', { kind: 'q30d' }, 'rx_codes')).toEqual(['2026-11-12~2026-12-11', '2026-10-13~2026-11-11'])
+    expect(rangesOf('rx', { kind: 'q12m' }, 'rx_codes').some((range) => range.startsWith('2024'))).toBe(false)
+    // 다른 탭은 읽지 않는다
+    for (const tab of TABS.filter((one) => one !== 'rx')) expect(rangesOf(tab, M11, 'rx_codes'), tab).toEqual([])
+  })
+
+  it('AC-17604.1: 작년 같은 날들이 아직 안 읽는 날이면(옛 달) 그 날 줄(day_lite)도 읽고, 이미 읽는 날이면 더 읽지 않는다', () => {
+    expect(rangesOf('rx', OLD, 'rx_codes')).toContain('2024-10-01~2024-10-31')
+    expect(rangesOf('rx', OLD, 'day_lite').filter((range) => range.startsWith('2024-10'))).toEqual(['2024-10-01~2024-10-31'])
+    // 2025-11은 작년 1월 1일 ~ 어제 읽기 안이다
+    expect(rangesOf('rx', M11, 'day_lite').filter((range) => range.startsWith('2025-11'))).toEqual([])
+    // 같은 읽기를 두 번 하지 않는다(작년과 견주기 yoy와 함께여도)
+    for (const opts of [{}, { yoy: true }]) {
+      const steps = comparePlan('rx', OLD, TODAY, opts).map((step) => step.id)
+      expect(new Set(steps).size, JSON.stringify(opts)).toBe(steps.length)
     }
   })
 })

@@ -1,4 +1,5 @@
 import { spanOf, ytdSpan } from '@/components/stats/board/sources'
+import { yearAgoOf } from '@/components/stats/board/yearAgo'
 import { addDays, addMonths, diffDays, monthOf, monthRange, weekStartOf } from '@/lib/analytics/dates'
 import type { AdminRowKind } from '@/lib/storage/adminRows'
 import type { CompareRowKind, SnapshotPartName } from '@/lib/storage/compareRows'
@@ -112,6 +113,7 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
   const groupDays = chunks(both).map((range) => compare('day_groups', range))
   const season = tab === 'ops' ? seasonBefore(today, base, both) : []
   const codeTotals = chunks({ from: period.range.from, to: lastDay }).map((range) => admin('sales_code_totals', range))
+  const rxYear = yearAgoOf(period)
 
   const common: ReadStep[] = [
     { id: `admin_uis_rows|clinic_emr|${today}|${today}`, fn: 'admin_uis_rows', kind: 'clinic_emr', ...still },
@@ -162,7 +164,9 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
           ...ofKey('board:rx'),
           snapshot('months', 'board:rx'),
           ...groupDays,
-          ...[period.range, ...(period.prev === null ? [] : [period.prev])].flatMap((range) => chunks(range)).map((range) => compare('rx_codes', range)),
+          // 달 하나면 43 처방 골라 보기가 작년 같은 날들과도 견준다 — 그 날들 처방 줄과, 아직 안 읽는 날 줄도 읽는다(rx-pick-yoy AC-17604.1)
+          ...[period.range, ...(period.prev === null ? [] : [period.prev]), ...(rxYear === null ? [] : [rxYear])].flatMap((range) => chunks(range)).map((range) => compare('rx_codes', range)),
+          ...(rxYear === null ? [] : unread(rxYear, [base, before]).flatMap((range) => chunks(range, LITE_DAYS)).map((range) => compare('day_lite', range))),
           compare('rx_picks', still),
           ...codeTotals,
         ]
@@ -193,7 +197,13 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
           ...unread(lastYear, [base, before, ...season]).flatMap((range) => chunks(range, LITE_DAYS)).map((range) => compare('day_lite', range)),
           ...unread(lastYear, [base, before]).flatMap((range) => chunks(range)).map((range) => admin('sales_days', range)),
         ]
-  return [...common, ...own(), ...yearAgo].filter((step) => step.fn === 'snapshot' || diffDays(step.from, step.to) >= 0)
+  // 같은 읽기는 한 번만(작년과 견주기 yoy와 처방 줄 작년 쪽이 같은 날 줄을 고를 때)
+  const seen = new Set<string>()
+  return [...common, ...own(), ...yearAgo].filter((step) => {
+    if (seen.has(step.id)) return false
+    seen.add(step.id)
+    return step.fn === 'snapshot' || diffDays(step.from, step.to) >= 0
+  })
 }
 
 /** 의사랑 의원이 부르지 않는 줄 종류(처방 줄이 없다) */

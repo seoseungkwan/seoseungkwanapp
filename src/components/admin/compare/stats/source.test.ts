@@ -336,9 +336,9 @@ describe('처방 줄', () => {
     const count = (from: string, to: string) => clinic.days.filter((row) => row.day >= from && row.day <= to).flatMap((row) => row.rx).filter((one) => one.code.toUpperCase() === 'MT200').reduce((all, one) => all + one.patients, 0)
     expect(line).toMatchObject({ name: '도수치료 30분', count: count('2026-11-01', '2026-11-30'), prev: count('2026-10-01', '2026-10-31') })
     expect(line.prev).toBeGreaterThan(0)
-    // 합은 기간마다 마지막 저장된 날 줄에만 든다
+    // 합은 기간마다 마지막 저장된 날 줄에만 든다 — 달 하나면 작년 같은 달(2025-11)도(rx-pick-yoy AC-17604.2)
     const filled = src.days!.filter((row) => row.rx.length > 0).map((row) => row.day)
-    expect(filled).toEqual(['2026-10-31', '2026-11-30'])
+    expect(filled).toEqual(['2025-11-29', '2026-10-31', '2026-11-30'])
   }, SLOW)
 
   it('한 기간을 나눠 읽어 조각마다 코드 글자가 달라도 한 줄로 더하고, 글자는 새 날 것을 쓴다', () => {
@@ -436,4 +436,15 @@ describe('AC-12517.2 네트워크 없음', () => {
     expect(text).not.toContain("'use client'")
     expect(text).not.toMatch(/import\(|import\s+'|\bfetch\(|\buse(State|Effect|Memo|Ref|Callback)\b|supabaseBrowser|localStorage|sessionStorage/)
   })
+})
+
+describe('AC-17604.2 의원 비교 43도 작년 같은 달과 견준다(rx-pick-yoy)', () => {
+  it('AC-17604.2: 달 하나면 의원 비교 43도 작년 같은 달보다 칸이 있고 값이 통계 탭과 같다', () => {
+    const clinic = testClinic('many')
+    const mine = okCard(compared(clinic, 'c43', LAST))
+    const tab = okCard(cardOf('c43', tabBoard(clinic, LAST).data))
+    expect(mine.table.head.at(-1)).toBe('작년 같은 달보다')
+    expect(mine.table.rows.some((row) => row.at(-1) !== null)).toBe(true)
+    expect(mine.table).toEqual(tab.table)
+  }, SLOW)
 })
