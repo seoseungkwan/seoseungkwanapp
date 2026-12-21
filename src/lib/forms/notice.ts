@@ -1,9 +1,9 @@
 import { compareYmd, diffDays, isYmd, weekdayOf } from '@/lib/analytics/dates'
-import { hasPrivateShape } from '@/lib/payload/validate'
 import { MAX_CARDS, MAX_NAME, MAX_RANGE_DAYS, MAX_STATUS, type ClosureNotice, type DraftCard, type NoticeCard } from '@/types/forms'
 import { checkStyle, isDefaultStyle, type FormStyle } from './style'
 // themes.ts도 이 파일(sortCards)을 부른다. 서로 부르는 것은 함수 안에서만이라 불러오는 차례와 상관없다
 import { isAccentHex, isThemePick } from './themes'
+import { isPrivateText } from './private'
 
 // 서식 탭 휴진 안내의 안내 내용 규칙 (specs/forms design.md 3절). 날짜 계산은 lib/analytics/dates.ts만 쓴다
 
@@ -31,7 +31,7 @@ function textProblem(text: string, max: number, what: string): string | null {
   if (text === '') return `${what}을 적어 주세요`
   if (lengthOf(text) > max) return `${what}은 ${max}자까지예요`
   if (CONTROL.test(text)) return `${what}에 쓸 수 없는 글자가 있어요`
-  if (hasPrivateShape(text)) return `${what}에 전화번호·주민번호·메일 주소 모양은 넣을 수 없어요`
+  if (isPrivateText(text)) return `${what}에 전화번호·주민번호·메일 주소 모양은 넣을 수 없어요`
   return null
 }
 

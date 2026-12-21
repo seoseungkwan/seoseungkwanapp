@@ -1,5 +1,5 @@
-import { hasPrivateShape } from '@/lib/payload/validate'
 import { GUIDE_LIMITS, PICTURE_IDS, PICTURES, type GuideContent, type GuideLine, type GuideMark, type PictureId } from '@/types/formGuide'
+import { isPrivateText } from './private'
 
 // 서식 탭 환자 안내문의 AI 정리: 시스템 글·JSON 스키마·답 검사·숫자 검사 (specs/forms-guide REQ-4505, design.md 8절).
 // 서버 경로(app/api/ai/forms/guide)가 부른다. SDK·네트워크·console을 쓰지 않는 순수 함수다.
@@ -102,7 +102,7 @@ const isAnswerText = (value: unknown): value is string => typeof value === 'stri
 const isPicture = (value: unknown): value is PictureId | typeof NO_PICTURE =>
   value === NO_PICTURE || (PICTURE_IDS as readonly unknown[]).includes(value)
 const isMark = (value: unknown): value is GuideMark => (MARKS as readonly unknown[]).includes(value)
-const isBadText = (value: string) => CONTROL.test(value) || hasPrivateShape(value)
+const isBadText = (value: string) => CONTROL.test(value) || isPrivateText(value)
 
 function answerLinesOf(value: unknown): GuideLine[] | null {
   if (!Array.isArray(value)) return null

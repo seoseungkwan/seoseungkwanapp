@@ -1,4 +1,3 @@
-import { hasPrivateShape } from '@/lib/payload/validate'
 import {
   GUIDE_LIMITS,
   PICTURE_IDS,
@@ -14,6 +13,7 @@ import { checkDrawing } from './guideDrawing'
 import { layoutGuide } from './guideLayout'
 import type { GuideColors } from './logoColors'
 import { checkStyle, isDefaultStyle, type FormStyle } from './style'
+import { isPrivateText } from './private'
 
 // 서식 탭 환자 안내문의 칸 규칙: 칸 검사·저장 값 검사·목록 제목·파일 이름 (specs/forms-guide REQ-4502, design.md 3절).
 // 배치 넘침 까닭(칸 넘침·띠 넘침 band)은 guideLayout.ts가 붙이고, 빈 칸·글자 수·개인정보·윗줄만·강조·줄 수는 여기서 붙인다.
@@ -48,7 +48,7 @@ const BLANK_LINE = '줄 글을 적거나 [빼기]를 눌러 주세요'
 type Fields = Record<string, unknown>
 
 const lengthOf = (text: string) => Array.from(text).length
-const isPrivate = (text: string) => CONTROL.test(text) || hasPrivateShape(text)
+const isPrivate = (text: string) => CONTROL.test(text) || isPrivateText(text)
 const isMark = (value: unknown): value is GuideMark => value === 'check' || value === 'number'
 const isPicture = (value: unknown): value is PictureId | 'custom' | null =>
   value === null || value === 'custom' || (PICTURE_IDS as readonly unknown[]).includes(value)

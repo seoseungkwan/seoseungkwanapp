@@ -1,5 +1,5 @@
-import { hasPrivateShape } from '@/lib/payload/validate'
 import { DRAW_COLORS, DRAW_KINDS, DRAW_NUMS, DRAWING_LIMITS, type DrawColor, type DrawKind, type DrawShape, type GuideDrawing } from '@/types/formGuide'
+import { isPrivateText } from './private'
 
 // 서식 탭 환자 안내문의 AI 그림: 도형·그림 검사, 시스템 글·JSON 스키마·답 검사 (specs/forms-guide REQ-4511, design.md 8-1절).
 // 서버 경로(app/api/ai/forms/guide/picture)와 화면이 같이 쓴다. SDK·네트워크·console·저장소를 쓰지 않는 순수 함수다.
@@ -35,7 +35,7 @@ const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(valu
 
 // 그릴 것 보내기 전 검사: 제어 문자(줄바꿈 포함)나 전화·주민번호·메일 모양
 export function subjectProblem(text: string): boolean {
-  return CONTROL.test(text) || hasPrivateShape(text)
+  return CONTROL.test(text) || isPrivateText(text)
 }
 
 // 도형 하나(AC-4511.1). 맞으면 수를 소수 한 자리로 반올림한 새 객체, 아니면 null

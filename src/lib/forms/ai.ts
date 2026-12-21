@@ -1,7 +1,7 @@
 import { compareYmd, diffDays, isYmd } from '@/lib/analytics/dates'
-import { hasPrivateShape } from '@/lib/payload/validate'
 import { DEFAULT_STATUS, MAX_CARDS, MAX_NAME, MAX_RANGE_DAYS, MAX_STATUS, type NoticeCard } from '@/types/forms'
 import { checkCard, resolveEnd, resolveYear, sortCards } from './notice'
+import { isPrivateText } from './private'
 
 // 서식 탭 AI 정리의 질문 글·JSON 스키마·답 검사 (specs/forms design.md 9절).
 // 서버 경로(app/api/ai/forms)가 부른다. SDK·네트워크·console을 쓰지 않는 순수 함수다
@@ -39,7 +39,7 @@ export function formsUser(text: string): string {
 
 // 보내기 전 검사: 줄바꿈·탭 밖의 제어 문자, 전화·주민번호·메일 모양
 export function memoProblem(text: string): boolean {
-  return MEMO_CONTROL.test(text) || hasPrivateShape(text)
+  return MEMO_CONTROL.test(text) || isPrivateText(text)
 }
 
 const integer = { type: 'integer' }
@@ -129,7 +129,7 @@ export function cardsFromAnswer(answer: string, today: string): FormsAnswer {
   for (const answerCard of answerCards) {
     // 개인정보 모양은 잘라 쓰기 전, 제어 문자를 지운 글 전체로 본다(잘라서 '010-1234-5'가 되면 모양이 사라진다)
     const shown = [answerCard.name, answerCard.status].map((value) => value.replace(CONTROL, ''))
-    if (shown.some(hasPrivateShape)) return { ok: false, code: 'E-AI-FAILED' }
+    if (shown.some(isPrivateText)) return { ok: false, code: 'E-AI-FAILED' }
     const start = startOf(answerCard, today)
     if (start === null) continue
     const draft = {
