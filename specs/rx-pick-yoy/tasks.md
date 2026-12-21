@@ -20,7 +20,14 @@
 
 ## TASK-3: 작년 같은 날들 저장된 숫자 읽기
 - REQ: REQ-17603
-- AC: AC-17603.1, AC-17603.2, AC-17603.3
+- AC: AC-17603.1, AC-17603.2, AC-17603.3, AC-17603.4
 - Files: src/components/stats/useYearAgoDays.ts, src/components/stats/useYearAgoDays.test.ts, src/components/stats/StatsScreen.tsx
 - Tests: src/components/stats/useYearAgoDays.test.ts
+- TDD: required
+
+## TASK-4: 의원 비교도 작년 같은 날들 처방 줄
+- REQ: REQ-17604
+- AC: AC-17604.1, AC-17604.2
+- Files: src/components/admin/compare/stats/plan.ts, src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.ts, src/components/admin/compare/stats/source.test.ts
+- Tests: src/components/admin/compare/stats/plan.test.ts, src/components/admin/compare/stats/source.test.ts
 - TDD: required
