@@ -39,6 +39,7 @@ export const DEMO_NAMES_OFF: Readonly<Record<string, string>> = {
   desk_claim_upload: '데스크 계정만',
   desk_report_upload: '데스크 계정만',
   desk_sales_marks: '데스크 계정만',
+  desk_sales_qty_marks: '데스크 계정만',
   desk_stats_day_marks: '데스크 계정만',
   desk_stats_month_marks: '데스크 계정만',
   desk_stats_coverage: '데스크 계정만',

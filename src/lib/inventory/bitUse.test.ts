@@ -161,6 +161,12 @@ describe('AC-17704.1 목록 · 챙길 것 · 세기가 읽는 기간과 물품�
     ])
   })
 
+  it('AC-17704.2: itemOuts에 올라온 날 목록(400일)을 따로 주면 마지막 올라온 날은 거기서 찾고, 세기 날보다 앞이면 비트 처방은 0이다', () => {
+    const got = itemOuts([item({ id: 'ha', bitCode: 'XH0201', lastCountedAt: `${TODAY}T01:00:00.000Z` })], use([], []), days('2026-11-08', UP))
+    expect(got.lastUp).toBe(UP)
+    expect([...got.outs]).toEqual([['ha', 0]])
+  })
+
   it('AC-17703.4: 못 읽었으면 마지막 올라온 날 없음 · 물품마다 null', () => {
     const got = itemOuts([item({ id: 'ha', bitCode: 'XH0201', lastCountedAt: COUNTED })], 'failed')
     expect(got.lastUp).toBeNull()

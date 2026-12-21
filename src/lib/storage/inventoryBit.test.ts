@@ -15,20 +15,28 @@ const SECRET = 'permission denied (secret detail)'
 const RANGE = { from: '2026-11-08', to: '2026-11-21' }
 const ARGS = { p_from: RANGE.from, p_to: RANGE.to }
 type Page = { data: unknown; error: unknown }
-type Calls = { fn: string; args: unknown; first: number; last: number }[]
+type Calls = { fn: string; args: unknown; order: string[]; first: number; last: number }[]
 
 /** fn마다 줄 목록(또는 오류)을 두고, range(first, last)대로 잘라 준다 */
 function serve(table: Record<string, unknown[] | Page | Error>): Calls {
   const calls: Calls = []
-  rpc.mockImplementation((fn: string, args: unknown) => ({
-    range: (first: number, last: number) => {
-      calls.push({ fn, args, first, last })
-      const answer = table[fn]
-      if (answer instanceof Error) return Promise.reject(answer)
-      if (!Array.isArray(answer)) return Promise.resolve(answer ?? { data: [], error: null })
-      return Promise.resolve({ data: answer.slice(first, last + 1), error: null })
-    },
-  }))
+  rpc.mockImplementation((fn: string, args: unknown) => {
+    const order: string[] = []
+    const query = {
+      order: (column: string) => {
+        order.push(column)
+        return query
+      },
+      range: (first: number, last: number) => {
+        calls.push({ fn, args, order, first, last })
+        const answer = table[fn]
+        if (answer instanceof Error) return Promise.reject(answer)
+        if (!Array.isArray(answer)) return Promise.resolve(answer ?? { data: [], error: null })
+        return Promise.resolve({ data: answer.slice(first, last + 1), error: null })
+      },
+    }
+    return query
+  })
   return calls
 }
 
@@ -62,6 +70,13 @@ describe('AC-17703.3 loadBitUse: 두 함수를 1,000줄씩 나눠 끝까지 읽�
     ])
     expect(calls.filter((c) => c.fn === 'inventory_bit_days').map((c) => [c.first, c.last])).toEqual([[0, 999]])
     for (const call of calls) expect(call.args).toEqual(ARGS)
+  })
+
+  it('AC-17703.3: 쪽마다 줄 차례를 못 박는다(함수 안 order by에 기대지 않음) — 총투여량은 날 · 코드, 올라온 날은 날', async () => {
+    const calls = serve({ inventory_bit_use: useRows(1200), inventory_bit_days: dayRows(['2026-11-20']) })
+    await loadBitUse(RANGE)
+    expect(calls.filter((c) => c.fn === 'inventory_bit_use').map((c) => c.order)).toEqual([['day', 'code'], ['day', 'code']])
+    expect(calls.filter((c) => c.fn === 'inventory_bit_days').map((c) => c.order)).toEqual([['day']])
   })
 
   it('AC-17703.3: 꼭 1,000줄이면 한 번 더 읽어 빈 쪽을 받고 멈춘다', async () => {

@@ -6,7 +6,7 @@ import { ViewingProvider } from '@/components/shell/viewing'
 import { eachDay } from '@/lib/analytics/dates'
 import type { BitUse, BitUseRow } from '@/lib/inventory/bitUse'
 import { lastCountDay, listCountLines, listReceiptLines, loadInventory } from '@/lib/storage/inventory'
-import { loadBitUse } from '@/lib/storage/inventoryBit'
+import { loadBitDays, loadBitUse } from '@/lib/storage/inventoryBit'
 import type { InvCategory, InvCountLine, InvInventory, InvItem } from '@/types/inventory'
 import { AlertBar } from './AlertBar'
 import { CountTool } from './CountTool'
@@ -34,6 +34,7 @@ vi.mock('@/components/clinic/useClinicProfile', () => ({
 
 const load = vi.mocked(loadInventory)
 const bitUse = vi.mocked(loadBitUse)
+const bitDays = vi.mocked(loadBitDays)
 
 const TODAY = '2026-11-21'
 const MINUS = '\u2212'
@@ -92,6 +93,7 @@ beforeEach(() => {
   vi.mocked(listCountLines).mockReset().mockResolvedValue([])
   vi.mocked(listReceiptLines).mockReset().mockResolvedValue([])
   bitUse.mockReset().mockResolvedValue(LIST_USE)
+  bitDays.mockReset().mockResolvedValue(LIST_USE.days)
 })
 afterEach(() => {
   cleanup()
@@ -151,8 +153,27 @@ describe('AC-17704.1·AC-17704.2 목록 표 (시안 new-list)', () => {
     ).toBeTruthy()
   })
 
+  it('AC-17704.2: 이어진 물품을 모두 오늘 셌어도 마지막 올라온 날은 400일에서 찾아 11월 20일까지라고 보인다(읽는 기간에 올라온 날이 없음)', async () => {
+    const inventory = await load()
+    if (inventory === 'failed') throw new Error('가짜 재고')
+    load.mockResolvedValue({ ...inventory, items: inventory.items.map((it) => (it.lastCountedAt === null ? it : { ...it, lastCountedAt: '2026-11-21T01:00:00.000Z' })) })
+    bitUse.mockResolvedValue({ days: [], rows: [] })
+    await openItems()
+    expect(bitUse).toHaveBeenCalledExactlyOnceWith({ from: TODAY, to: TODAY })
+    expect(bitDays).toHaveBeenCalledExactlyOnceWith({ from: '2025-10-18', to: TODAY })
+    expect(screen.getByText(/그 뒤 비트 처방 총투여량\(11월 20일까지, 원외처방 뺌\)$/)).toBeTruthy()
+    expect(cells('히알루론산 주사 2mL').slice(1, 4)).toEqual(['4개', '0', '4개'])
+  })
+
+  it('AC-17703.4: 올라온 날만 못 읽으면 비트 처방 칸은 모두 –, 남았을 수량은 지금 수량', async () => {
+    bitDays.mockResolvedValue('failed')
+    await openItems()
+    expect(cells('히알루론산 주사 2mL').slice(1, 4)).toEqual(['4개', DASH, '4개'])
+  })
+
   it("AC-17704.2: 올라온 날이 없으면 '(아직 안 올라옴, 원외처방 뺌)', 비트 처방은 0", async () => {
     bitUse.mockResolvedValue({ days: [], rows: [] })
+    bitDays.mockResolvedValue([])
     await openItems()
     expect(screen.getByText(`7개 · 마지막 세기 11월 14일(토) · 남았을 수량 = 마지막 세기 + 그 뒤 들어온 것 ${MINUS} 그 뒤 비트 처방 총투여량(아직 안 올라옴, 원외처방 뺌)`)).toBeTruthy()
     expect(cells('히알루론산 주사 2mL').slice(1, 4)).toEqual(['4개', '0', '4개'])

@@ -23,11 +23,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isDay = (value: unknown): value is string => typeof value === 'string' && isYmd(value)
 const okSpan = (span: BitSpan) => isRecord(span) && isDay(span.from) && isDay(span.to) && compareYmd(span.from, span.to) <= 0
 
-/** rpc(fn, { p_from, p_to }).range(i, i + 999)를 짧은 쪽이 올 때까지 */
-async function readAll(client: Client, fn: string, span: BitSpan): Promise<unknown[]> {
+// 쪽마다 줄 차례를 못 박는다(함수 안 order by에 기대지 않는다, storage/revenue.ts와 같은 약속)
+const ORDER = { [USE_FN]: ['day', 'code'], [DAYS_FN]: ['day'] } as const
+
+/** rpc(fn, { p_from, p_to }).order(…).range(i, i + 999)를 짧은 쪽이 올 때까지 */
+async function readAll(client: Client, fn: keyof typeof ORDER, span: BitSpan): Promise<unknown[]> {
   const rows: unknown[] = []
   for (;;) {
-    const reply: Reply = await client.rpc(fn, { p_from: span.from, p_to: span.to }).range(rows.length, rows.length + PAGE_ROWS - 1)
+    let query = client.rpc(fn, { p_from: span.from, p_to: span.to })
+    for (const column of ORDER[fn]) query = query.order(column)
+    const reply: Reply = await query.range(rows.length, rows.length + PAGE_ROWS - 1)
     if (reply.error || !Array.isArray(reply.data)) throw new Failed()
     rows.push(...(reply.data as unknown[]))
     if (reply.data.length < PAGE_ROWS) return rows

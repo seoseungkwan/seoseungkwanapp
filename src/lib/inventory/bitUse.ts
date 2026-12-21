@@ -103,9 +103,10 @@ export function listRange(items: readonly Omit<OutItem, 'id'>[], today: string):
 /** 마지막 올라온 날과 물품마다 비트 처방(물품 id → 수 | null). 못 읽었으면 날 없음 · 모두 null */
 export type BitOuts = { lastUp: string | null; outs: Map<string, number | null> }
 
-export function itemOuts(items: readonly OutItem[], use: BitUse | 'failed'): BitOuts {
+/** upDays = 올라온 날 목록(400일). use는 가장 이른 세기 다음 날부터라, 방금 다 셌으면 그 안에 올라온 날이 없을 수 있다 */
+export function itemOuts(items: readonly OutItem[], use: BitUse | 'failed', upDays: readonly string[] = use === 'failed' ? [] : use.days): BitOuts {
   if (use === 'failed') return { lastUp: null, outs: new Map(items.map((item) => [item.id, null])) }
-  const until = lastUp(use.days)
+  const until = lastUp(upDays)
   return { lastUp: until, outs: new Map(items.map((item) => [item.id, bitOut(item, use, until)])) }
 }
 

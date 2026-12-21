@@ -1,6 +1,7 @@
 import { formatCount } from '@/components/charts/format'
-import { formatQty, itemOuts, leftQty, listRange, type BitOuts } from '@/lib/inventory/bitUse'
-import { loadBitUse } from '@/lib/storage/inventoryBit'
+import { addDays } from '@/lib/analytics/dates'
+import { BIT_READ_DAYS, formatQty, itemOuts, leftQty, listRange, type BitOuts } from '@/lib/inventory/bitUse'
+import { loadBitDays, loadBitUse } from '@/lib/storage/inventoryBit'
 import type { InvItem } from '@/types/inventory'
 
 // 목록 · 챙길 것 · 세기의 비트 처방 칸 (spec inv-bit-out REQ-17703 AC-17703.4 · REQ-17704 AC-17704.1~.4, design.md §5-2 · §6, 시안 new-list · new-count).
@@ -10,12 +11,16 @@ import type { InvItem } from '@/types/inventory'
 const MINUS = '\u2212'
 const DASH = '\u2013'
 
-/** 비트 모양이면 이어진 물품의 가장 이른 마지막 세기 다음 날 ~ 오늘을 읽어 물품마다 비트 처방을 준다. 비트 모양이 아니면 null(읽지 않음) */
+/**
+ * 비트 모양이면 이어진 물품의 가장 이른 마지막 세기 다음 날 ~ 오늘을 읽어 물품마다 비트 처방을 준다. 비트 모양이 아니면 null(읽지 않음).
+ * 마지막 올라온 날은 소모량 도구와 같이 400일에서 찾는다(방금 다 센 날에도 'M월 D일까지'가 맞게)
+ */
 export async function readBitOuts(items: readonly InvItem[], today: string): Promise<BitOuts | null> {
   const span = listRange(items, today)
   if (span === null) return null
   try {
-    return itemOuts(items, await loadBitUse(span))
+    const [use, days] = await Promise.all([loadBitUse(span), loadBitDays({ from: addDays(today, -(BIT_READ_DAYS - 1)), to: today })])
+    return days === 'failed' ? itemOuts(items, 'failed') : itemOuts(items, use, days)
   } catch {
     return itemOuts(items, 'failed')
   }
