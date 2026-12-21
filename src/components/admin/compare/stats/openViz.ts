@@ -9,7 +9,7 @@ import type { Cell } from './types'
 /** 서버를 읽거나 쓰는 특수 부품: 부품 대신 표(받는 HTML 길 = fallback)로 그린다 */
 export const TABLE_KEYS = ['c85', 'c43', 'c53b:lines', 'c53d:lines', 'c102'] as const
 /** 받은 자료만 그리는 특수 부품: 그대로 그린다. 새 열쇠가 모델에 생기면 openViz.test.ts가 실패한다 — 두 목록 가운데 하나에 넣는다 */
-export const CHART_KEYS = ['c72', 'c48', 'c21', 'c84', 'c16:cost', 'c55:rates', 'c60:goals'] as const
+export const CHART_KEYS = ['c72', 'c48', 'c21', 'c84', 'c16:cost', 'c55:rates', 'c60:goals', 'c23:rsv', 'c6:care'] as const
 
 const CHARTS: ReadonlySet<string> = new Set(CHART_KEYS)
 const readsNothing = (viz: Viz): boolean => (viz.kind === 'custom' ? CHARTS.has(viz.key) : viz.kind === 'tabs' ? viz.tabs.every((tab) => readsNothing(tab.viz)) : true)

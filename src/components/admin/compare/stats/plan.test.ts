@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { spanOf } from '@/components/stats/board/sources'
+import { yearAgoOf } from '@/components/stats/board/yearAgo'
 import { addDays, addMonths, diffDays, monthOf } from '@/lib/analytics/dates'
 import { COMPARE_ROW_KINDS, SNAPSHOT_PART_NAMES } from '@/lib/storage/compareRows'
 import { ADMIN_ROW_KINDS } from '@/lib/storage/adminRows'
@@ -108,6 +110,25 @@ describe('AC-12507.1 탭마다 그 탭 카드가 쓰는 조각만 읽는다', ()
     expect(rangesOf('ops', M11, 'appt_days')).toEqual(['2026-01-01~2026-12-12'])
     expect(rangesOf('ops', { kind: 'q30d' }, 'work_changes')).toEqual(['2026-10-13~2026-12-11'])
     expect(rangesOf('ops', { kind: 'q30d' }, 'work_leaves')).toEqual(['2026-10-13~2026-12-11'])
+  })
+
+  it('AC-17701.7: 진료·처방 탭 묶음 줄은 두 기간 날들 + 달 하나일 때만 작년 같은 날들을, 날마다 한 번씩만 읽는다(모든 기간 · 날)', () => {
+    const daysOf = ({ from, to }: { from: string; to: string }) => Array.from({ length: diffDays(from, to) + 1 }, (_, i) => addDays(from, i))
+    let years = 0
+    for (const today of DAYS) {
+      for (const span of spansOn(today)) {
+        const period = comparePeriod(span, today)
+        const year = yearAgoOf(period)
+        const read = kindIn(comparePlan('rx', span, today), 'day_groups').flatMap(daysOf)
+        const at = `${today} ${JSON.stringify(span)}`
+        expect(new Set(read).size, at).toBe(read.length)
+        const want = new Set([...daysOf(spanOf(period)), ...(year === null ? [] : daysOf(year))])
+        expect([...read].sort(), at).toEqual([...want].sort())
+        if (year !== null) years += 1
+      }
+    }
+    // 빈 검사가 아니다: 달 하나인 기간이 날마다 있다
+    expect(years).toBeGreaterThanOrEqual(DAYS.length)
   })
 
   it('AC-12507.1: 수납일지는 통계 탭처럼 고른 기간만 읽는다(앞 기간을 넣으면 통계 탭에 없는 변화가 생긴다)', () => {

@@ -45,6 +45,14 @@ describe('AC-12514.4 특수 부품: 그려도 되는 것은 목록에 있는 것
     expect(openMode(tabs(['전체', bars(1)], ['나이', custom('c21')]))).toBe('stats')
   })
 
+  it('AC-17706.1 · AC-17709.1: 23 예약률(c23:rsv) · 6 받은 치료별(c6:care)은 받은 자료만 그리는 부품이라 통계 탭과 같은 그림(stats)이다', () => {
+    expect(CHART_KEYS).toEqual(expect.arrayContaining(['c23:rsv', 'c6:care']))
+    expect(TABLE_KEYS).not.toEqual(expect.arrayContaining(['c23:rsv']))
+    expect(openMode(custom('c23:rsv'))).toBe('stats')
+    // 6은 카드 안 탭 [달마다 | 받은 치료별]
+    expect(openMode(tabs(['달마다', bars(1, 2)], ['받은 치료별', custom('c6:care')]))).toBe('stats')
+  })
+
   it('AC-12514.4: 그림 크기는 중간, 작은 선만 작은 크기다(의원 카드는 통계 탭 큰 카드보다 좁음)', () => {
     expect(openSize(bars(1, 2))).toBe('M')
     expect(openSize(table)).toBe('M')
