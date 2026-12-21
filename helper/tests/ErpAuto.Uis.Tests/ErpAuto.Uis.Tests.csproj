@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- spec erp-auto TASK-2: 의사랑 셈 시험. 보기 파일(helper/tests/erp-auto/*.json)은 웹 TS가 만든다. Precheck.Core는 쪽지 검사(FillJobCheck)에만 -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ErpAuto.Uis.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ErpAuto.Uis/ErpAuto.Uis.csproj" />
+    <ProjectReference Include="../../src/Precheck.Core/Precheck.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../erp-auto/*.json" LogicalName="vectors/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- spec erp-auto TASK-4: 의사랑 통계(FStat) 운전기. 높은 권한 일꾼(ErpAuto.Agent)이 싣는다. FlaUI만 참조(네트워크 없음).
+       통계 화면의 보통 단추만 누르고 의사랑 안에 아무것도 쓰지 않는다. 표 글은 읽지 않고 저장 창으로만 받는다(design.md 6절) -->
+  <Import Project="../../ErpAuto.props" Condition="Exists('../../ErpAuto.props')" />
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <RootNamespace>ErpAuto.Fstat</RootNamespace>
+    <AssemblyName>ErpAuto.Fstat</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="FlaUI.Core" Version="4.0.0" />
+    <PackageReference Include="FlaUI.UIA3" Version="4.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+</Project>

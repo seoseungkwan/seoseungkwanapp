@@ -1,0 +1,8 @@
+<Project>
+  <!-- ERP 자동 마감(spec erp-auto AC-17001.2)이 같이 쓰는 판. ErpAuto 프로젝트만 이 파일을 불러 도우미 판(Directory.Build.props)을 덮는다.
+       도우미 판은 바뀌지 않는다. 판은 이 한 곳에서만 정한다 -->
+  <PropertyGroup>
+    <Version>1.0.6</Version>
+    <Product>Seoseungkwan ERP Auto</Product>
+  </PropertyGroup>
+</Project>

@@ -49,6 +49,9 @@ public sealed class BrowserProcess : IErpBrowser
 
     public string Kind { get; }
 
+    /// <summary>우리가 켠 브라우저의 프로세스 번호(창 주인). 늘 쓰는 크롬 창과 가리는 데 쓴다</summary>
+    public int Id => process.Id;
+
     public Stream ToBrowser => toBrowser;
 
     public Stream FromBrowser => fromBrowser;

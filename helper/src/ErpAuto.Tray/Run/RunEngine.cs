@@ -1,0 +1,1255 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
+using ErpAuto.Uis;
+using Precheck.Core.Erp;
+
+namespace ErpAuto.Tray.Run;
+
+/// <summary>
+/// 트레이 돌리기 몸통(spec erp-auto TASK-7, design.md 7 · 8절). 회차 · 시간표(Tick · Handle)는 한 스레드에서만 부른다.
+/// [멈추기](AskStop) · 설정 명령(ApplySettings) · Publish는 아무 스레드에서 불러도 된다(파일은 한 번에 하나씩, AC-17023.3).
+/// 시간표 규칙(TASK-1) → 쉬기 · 잠김 → 일꾼 export → UisJob.Of → ErpWindow.Open(auto) · 최소화 → report → 상태 · 다시 하기 · 기록.
+/// 트레이로는 합계 숫자 · 칸 수 · 번호만 온다. 기록 줄에는 날짜 · 결과 · 칸 수만 쓴다
+/// </summary>
+public sealed class RunEngine
+{
+    /// <summary>ERP 단계에서 report:를 기다리는 시간(AC-17013.8)</summary>
+    public static readonly TimeSpan FillWait = TimeSpan.FromMinutes(10);
+    public const string HeldFile = "held.json";
+
+    private sealed class Pending
+    {
+        public Pending(DateTimeOffset at, RetryFrom from, List<ErpUisRead>? reads, string rules)
+        {
+            At = at;
+            From = from;
+            Reads = reads;
+            Rules = rules;
+        }
+
+        public DateTimeOffset At { get; }
+        public RetryFrom From { get; }
+        public List<ErpUisRead>? Reads { get; }
+        /// <summary>Reads를 받을 때 보낸 규칙(<see cref="RuleText"/>)</summary>
+        public string Rules { get; }
+    }
+
+    private sealed class DayJob
+    {
+        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads, int k = 0, int n = 0, string rules = "")
+        {
+            Rules = rules;
+            Day = day;
+            How = how;
+            From = from;
+            Reads = reads;
+            K = k;
+            N = n;
+        }
+
+        public string Day { get; }
+        public RunHow How { get; }
+        public RetryFrom From { get; }
+        public List<ErpUisRead>? Reads { get; }
+        /// <summary>Reads를 받을 때 보낸 규칙. 회차가 돌면 이번에 쓴 규칙으로 바뀐다</summary>
+        public string Rules { get; set; }
+        /// <summary>기간 채우기의 몇째 날 · 날 수(그 밖은 0)</summary>
+        public int K { get; }
+        public int N { get; }
+    }
+
+    /// <summary>도는 기간 채우기(REQ-17023). 알릴 때는 RangeView로 새로 만든다</summary>
+    private sealed class RangeRun
+    {
+        public string Start = "";
+        public string End = "";
+        public int K;
+        public int N;
+        public int Filled;
+        public bool MoreLeft;
+        public int Skipped;
+        public readonly List<RangeFail> Failed = new();
+        public readonly List<string> NotRun = new();
+        public bool Finished;
+
+        public RangeView View() => new()
+        {
+            Start = Start,
+            End = End,
+            K = K,
+            N = N,
+            Filled = Filled,
+            MoreLeft = MoreLeft,
+            Skipped = Skipped,
+            Failed = Failed.Select(f => new RangeFail { Day = f.Day, Code = f.Code }).ToArray(),
+            NotRun = NotRun.ToArray(),
+            Finished = Finished,
+        };
+    }
+
+    /// <summary>파일 하나하나를 한 번에 하나씩(설정 명령은 화면 줄에서 바로 오므로 회차 스레드와 겹칠 수 있다, AC-17023.3)</summary>
+    private sealed class LockedStore : IRunStore
+    {
+        private readonly IRunStore inner;
+        private readonly object gate;
+
+        public LockedStore(IRunStore inner, object gate)
+        {
+            this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
+            this.gate = gate;
+        }
+
+        public ErpAutoSettings ReadSettings() { lock (gate) return inner.ReadSettings(); }
+        public void WriteSettings(ErpAutoSettings s) { lock (gate) inner.WriteSettings(s); }
+        public ErpAutoState ReadState(string today) { lock (gate) return inner.ReadState(today); }
+        public void WriteState(ErpAutoState st, string today) { lock (gate) inner.WriteState(st, today); }
+        public void Append(LogLine line) { lock (gate) inner.Append(line); }
+        public IReadOnlyList<LogLine> Log { get { lock (gate) return inner.Log; } }
+        public string? ReadText(string name) { lock (gate) return inner.ReadText(name); }
+        public void WriteText(string name, string text) { lock (gate) inner.WriteText(name, text); }
+    }
+
+    private readonly RunParts p;
+    /// <summary>파일(설정 · 상태 · 기록 · 작은 글)은 이것으로만</summary>
+    private readonly IRunStore store;
+    /// <summary>파일 읽고 고쳐 쓰기 · 다시 하기 표(pending)를 지킨다. 이 안에서 Publish · 일꾼 · ERP를 부르지 않는다</summary>
+    private readonly object gate = new();
+    /// <summary>[멈추기]와 엑셀 받기 시작 · 끝을 맞춘다(AC-17016.2)</summary>
+    private readonly object stopGate = new();
+    private readonly Dictionary<string, Pending> pending = new(StringComparer.Ordinal);
+    /// <summary>오늘 더 시도하지 않을 날(다시 하기를 다 썼음). 날이 바뀌면 비운다</summary>
+    private readonly HashSet<string> spent = new(StringComparer.Ordinal);
+    private string spentOn = "";
+    private HashSet<string>? held;
+
+    private ErpLink erp = ErpLink.Unknown;
+    private DateTimeOffset? erpAt;
+    private TrayPhase phase = TrayPhase.Idle;
+    private RunView? runView;
+    private WaitView? waitView;
+    private DoneView? doneView;
+    private FailView? failView;
+    private string? waitDay;
+    private DateTimeOffset? waitSince;
+    private RangeRun? range;
+    /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(AC-17015.7)</summary>
+    private string? codesFail;
+    /// <summary>[의사랑 코드 전부 가져오기]가 도는 중 · 마지막 끝(AC-17015.12 · 13)</summary>
+    private CodesRunView? codesRun;
+    private CodesNote? codesNote;
+    /// <summary>의사랑 통계 상태: 마지막 export · codes 답으로만 정한다(AC-17014.4). 아직 답이 없으면 '확인 전'</summary>
+    private UisLink uis;
+    /// <summary>이때까지 저절로 돌지 않는다(환자 엑셀이 남았을 수 있음, AC-17011.16). 사람이 누른 회차는 된다</summary>
+    private DateTimeOffset? quietUntil;
+    private int runNo;
+    /// <summary>회차가 도는 중(그동안 시간표 · 다른 채우기는 시작하지 않음, AC-17023.3)</summary>
+    private volatile bool busy;
+    /// <summary>잠들지 않게 쥔 겹 수(기간 채우기는 기간 끝까지 한 번, AC-17023.3)</summary>
+    private int awakeDepth;
+    private volatile bool stopAsked;
+    /// <summary>엑셀 받기 중(일꾼 export가 도는 중 — 일꾼에 붙는 중 포함)</summary>
+    private volatile bool exporting;
+    /// <summary>이번 export에 [멈추기]로 cancel을 보냄</summary>
+    private volatile bool stopSent;
+    /// <summary>이번 export에 사람 입력으로 cancel을 보냄(AC-17008.3)</summary>
+    private volatile bool pauseSent;
+
+    public RunEngine(RunParts parts)
+    {
+        p = parts ?? throw new ArgumentNullException(nameof(parts));
+        store = new LockedStore(p.Store, gate);
+    }
+
+    public event Action<TrayState>? Changed;
+
+    /// <summary>회차가 도는 중</summary>
+    public bool Busy => busy;
+
+    /// <summary>회차를 시작하는 명령(도는 중에는 받지 않음 — 화면도 단추를 끈다)</summary>
+    public static bool StartsRun(UiCommandKind kind) => kind switch
+    {
+        UiCommandKind.FillNow or UiCommandKind.FillRange or UiCommandKind.RetryRange or UiCommandKind.StartNow
+            or UiCommandKind.RetryNow or UiCommandKind.RetryDay or UiCommandKind.RefreshCodes
+            or UiCommandKind.AllCodes or UiCommandKind.LoadCodes => true,
+        _ => false,
+    };
+
+    /// <summary>설정 명령(켜기 · 끄기 · [저장]): 줄 서지 않고 바로 적용한다(AC-17023.3)</summary>
+    public static bool IsSettings(UiCommandKind kind) =>
+        kind == UiCommandKind.SaveSettings || kind == UiCommandKind.TurnOn || kind == UiCommandKind.TurnOff;
+
+    /// <summary>다시 할 날과 그 때</summary>
+    public IReadOnlyDictionary<string, DateTimeOffset> RetryAt
+    {
+        get
+        {
+            lock (gate) return pending.ToDictionary(k => k.Key, v => v.Value.At, StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// [멈추기](아무 스레드에서): 엑셀 받기 중이면 일꾼에게 지금 cancel을 보내고 그날은 '멈춤'(다시 안 함, AC-17016.2 · 17011.8).
+    /// 일꾼에 붙는 중 · 요청을 쓰는 중이어도 버려지지 않는다(일꾼 쪽이 붙은 바로 뒤 보냄). ERP 단계는 끊지 않고 그 단계가 끝난 뒤 남은 날을 시작하지 않는다
+    /// </summary>
+    public void AskStop()
+    {
+        var send = false;
+        lock (stopGate)
+        {
+            stopAsked = true;
+            var view = runView;
+            if (view != null) view.StopAsked = true;
+            if (exporting && !stopSent)
+            {
+                stopSent = true;
+                send = true;
+            }
+        }
+        if (send) p.Agent.Cancel();
+    }
+
+    private string Today => Ymd.Today(p.Clock.Now);
+
+    // ---- 시간표 ----
+
+    /// <summary>1분마다 · 깸 · 시계 바뀜에 부른다</summary>
+    public void Tick()
+    {
+        // 기간 채우기 등이 도는 중이면 시간표는 그 회차가 끝난 뒤 다음 Tick에 쉬는지 본다(AC-17023.3)
+        if (busy) return;
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = store.ReadSettings();
+        var st = store.ReadState(today);
+        if (spentOn != today)
+        {
+            spent.Clear();
+            spentOn = today;
+        }
+        if (s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule())
+        {
+            Publish(ScheduleText.OtherOwner);
+            return;
+        }
+        var locked = p.Idle.Locked;
+        if (waitDay != null)
+        {
+            var give = ScheduleRules.GiveUpCode(waitDay, now, locked);
+            if (give != null)
+            {
+                GiveUp(ScheduleRules.TargetDay(s.Auto, waitDay), give, now);
+                waitDay = null;
+                waitSince = null;
+                waitView = null;
+                st = store.ReadState(today);
+            }
+        }
+        var jobs = quietUntil != null && now < quietUntil ? new List<DayJob>() : DueJobs(s, st, now);
+        if (jobs.Count == 0)
+        {
+            if (phase == TrayPhase.Waiting) phase = TrayPhase.Idle;
+            waitView = null;
+            waitDay = null;
+            waitSince = null;
+            Publish();
+            return;
+        }
+        if (IdleGate.Decide(now, p.Idle.LastInput, locked) == IdleDecision.Wait)
+        {
+            waitDay ??= today;
+            waitSince ??= now;
+            phase = TrayPhase.Waiting;
+            waitView = new WaitView { Day = jobs[jobs.Count - 1].Day, Since = waitSince.Value };
+            Publish();
+            return;
+        }
+        var waited = waitSince == null ? 0 : (int)Math.Max(0, (now - waitSince.Value).TotalMinutes);
+        waitDay = null;
+        waitSince = null;
+        waitView = null;
+        RunDays(jobs, byPerson: false, waited);
+    }
+
+    private HashSet<string> Held()
+    {
+        if (held != null) return held;
+        held = new HashSet<string>(StringComparer.Ordinal);
+        var text = store.ReadText(HeldFile);
+        if (text == null) return held;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.TryGetProperty("days", out var days) && days.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var d in days.EnumerateArray())
+                {
+                    if (d.ValueKind == JsonValueKind.String && Ymd.IsValid(d.GetString())) held.Add(d.GetString()!);
+                }
+            }
+        }
+        catch (JsonException) { }
+        return held;
+    }
+
+    private void Hold(string day, string today)
+    {
+        var set = Held();
+        set.Add(day);
+        var oldest = Ymd.AddDays(today, -StateFile.KeepDays);
+        set.RemoveWhere(d => Ymd.Compare(d, oldest) < 0);
+        var root = new JsonObject { ["v"] = 1, ["days"] = new JsonArray(set.OrderBy(d => d, StringComparer.Ordinal).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray()) };
+        store.WriteText(HeldFile, root.ToJsonString());
+    }
+
+    /// <summary>지금 돌릴 날: 때가 된 다시 하기 + (때 됨이면) 놓친 날 · 오늘 것. readOnly로 막힌 날 · 기다리는 다시 하기 · 오늘 다 쓴 날은 뺀다</summary>
+    private List<DayJob> DueJobs(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
+    {
+        var list = new List<DayJob>();
+        var heldDays = Held();
+        lock (gate)
+        {
+            foreach (var pair in pending.Where(x => s.Auto.On && x.Value.At <= now).OrderBy(x => x.Key, StringComparer.Ordinal))
+            {
+                list.Add(new DayJob(pair.Key, RunHow.Retry, pair.Value.From, pair.Value.Reads, rules: pair.Value.Rules));
+            }
+            if (ScheduleRules.IsDue(s, st, now))
+            {
+                var target = ScheduleRules.TargetDay(s.Auto, Ymd.Today(now));
+                foreach (var day in ScheduleRules.DaysToFill(s, st, now))
+                {
+                    if (heldDays.Contains(day) || pending.ContainsKey(day) || spent.Contains(day)) continue;
+                    list.Add(new DayJob(day, Ymd.Compare(day, target) < 0 ? RunHow.Missed : RunHow.Auto, RetryFrom.Export, null));
+                }
+            }
+        }
+        return list;
+    }
+
+    private void GiveUp(string day, string code, DateTimeOffset now)
+    {
+        var today = Ymd.Today(now);
+        lock (gate)
+        {
+            var st = store.ReadState(today);
+            st.Days.TryGetValue(day, out var old);
+            if (old != null && ScheduleRules.IsFinished(old)) return;
+            st.Days[day] = new DayState { S = DayStatus.Failed, Tries = old?.Tries ?? 0, Cells = 0, Code = code, How = RunHow.Auto };
+            store.WriteState(st, today);
+        }
+        Log(new LogLine { At = now, Run = ++runNo, Step = LogStep.Wait, Day = day, Status = code, How = RunHow.Auto });
+        phase = TrayPhase.Failed;
+        failView = new FailView { Day = day, Code = code, Final = true };
+    }
+
+    private void RunDays(IReadOnlyList<DayJob> jobs, bool byPerson, int waited)
+    {
+        stopAsked = false;
+        busy = true;
+        range = null;
+        var start = p.Clock.Now;
+        runNo++;
+        string? last = null;
+        try
+        {
+            foreach (var job in jobs)
+            {
+                if (!ScheduleRules.KeepGoing(start, p.Clock.Now) || stopAsked) break;
+                // 도는 중에 끄기를 눌렀으면 남은 저절로 날(다시 하기 · 놓친 날 · 그날 것)은 하지 않는다(설정은 바로 적용, AC-17023.3)
+                if (IsAutoHow(job.How) && !AutoOnNow()) break;
+                last = job.Day;
+                // 사람 입력으로 멈춤: 남은 날도 쉬기를 다시 기다린 뒤에(AC-17008.3)
+                if (!RunDay(job, byPerson, waited)) break;
+                if (quietUntil != null && p.Clock.Now < quietUntil) break; // 환자 엑셀이 남았을 수 있음: 남은 날을 하지 않는다(AC-17011.16)
+            }
+        }
+        finally
+        {
+            busy = false;
+            stopAsked = false;
+            // 무엇이 빠져나와도 화면은 '채우는 중'에 남지 않는다(AC-17009.6)
+            if (phase == TrayPhase.Running)
+            {
+                runView = null;
+                phase = last == null ? TrayPhase.Idle : TrayPhase.Failed;
+                if (last != null) failView = new FailView { Day = last, Code = AutoErrors.Agent, Final = true };
+            }
+            SafePublish();
+        }
+    }
+
+    /// <summary>
+    /// [기간 채우기](AC-17023.3 ~ 17023.5): 옛날 날부터 하루씩 [지금 채우기]와 같은 한 날을 한 회차로 돈다. 40분 한도 없음 · 다시 하기 없음.
+    /// 못 한 날은 기록하고 다음 날로, 같은 까닭 번호로 두 날 잇달아 못 하거나 [멈추기]면 남은 날은 '안 한 날'(기록 · 상태 줄 없음)
+    /// </summary>
+    private void RunRange(IReadOnlyList<string> days)
+    {
+        if (days.Count == 0) return;
+        stopAsked = false;
+        busy = true;
+        runNo++;
+        var r = new RangeRun { Start = days[0], End = days[days.Count - 1], N = days.Count };
+        range = r;
+        AwakeOn();
+        try
+        {
+            string? lastCode = null;
+            for (var i = 0; i < days.Count; i++)
+            {
+                if (stopAsked)
+                {
+                    r.NotRun.AddRange(days.Skip(i));
+                    break;
+                }
+                r.K = i + 1;
+                var failedBefore = r.Failed.Count;
+                RunDay(new DayJob(days[i], RunHow.Range, RetryFrom.Export, null, i + 1, days.Count), byPerson: true, 0);
+                if (r.Failed.Count > failedBefore)
+                {
+                    var code = r.Failed[r.Failed.Count - 1].Code;
+                    if (code == lastCode || AutoErrors.MayRemain(code))
+                    {
+                        r.NotRun.AddRange(days.Skip(i + 1));
+                        break;
+                    }
+                    lastCode = code;
+                }
+                else lastCode = null;
+            }
+        }
+        finally
+        {
+            AwakeOff();
+            busy = false;
+            stopAsked = false;
+            // 무엇이 빠져나와도 끝 알림으로(AC-17009.6)
+            r.Finished = true;
+            runView = null;
+            phase = TrayPhase.RangeDone;
+            SafePublish();
+        }
+    }
+
+    private void AwakeOn()
+    {
+        if (awakeDepth++ == 0) p.Awake.Hold();
+    }
+
+    private void AwakeOff()
+    {
+        if (awakeDepth > 0 && --awakeDepth == 0) p.Awake.Release();
+    }
+
+    // ---- 날 하나 ----
+
+    private static (int Count, IReadOnlyList<string> Names) LeftOf(IReadOnlyList<ErpUisRead> reads, UisErpSettings codes)
+    {
+        var days = UisDay.Of(reads).Select(day => UisCells.Left(day, codes, treats: true)).ToList();
+        return (days.Sum(d => d.Count), days.SelectMany(d => d.Names).Distinct(StringComparer.Ordinal).ToList());
+    }
+
+    private static UisErpSettings CodeSettings(ErpAutoSettings s)
+    {
+        if (s.CodesJson == null) return UisSettings.Empty();
+        try
+        {
+            using var doc = JsonDocument.Parse(s.CodesJson);
+            return UisSettings.Read(doc.RootElement);
+        }
+        catch (JsonException)
+        {
+            return UisSettings.Empty();
+        }
+    }
+
+    /// <summary>환자 줄로 세는 것(규칙 · 치료별 신환의 줄과 코드)을 견줄 글(차례는 무시, AC-17009.4 · 17025.9)</summary>
+    private static string RuleText(UisErpSettings codes) => string.Join("\n", codes.Rules.Select(r => r.Id)
+        .Concat(RxTreats.Of(codes).SelectMany(t => t.Codes.Select(c => t.Key + ":" + UisSettings.CodeKey(c)))).OrderBy(id => id, StringComparer.Ordinal));
+
+    /// <summary>쪽지가 null일 때: 받은 것이 모두 진료 0건이면 zero</summary>
+    private static bool IsZero(IReadOnlyList<ErpUisRead> reads)
+    {
+        var seen = false;
+        foreach (var r in reads)
+        {
+            switch (r)
+            {
+                case VisitsRead v:
+                    if (v.People != 0) return false;
+                    seen = true;
+                    break;
+                case IncomeRead i:
+                    if (i.Heads != 0) return false;
+                    seen = true;
+                    break;
+                case VisitPatientsRead vp:
+                    if (vp.Rows != 0) return false;
+                    seen = true;
+                    break;
+            }
+        }
+        return seen;
+    }
+
+    /// <summary>
+    /// 날 하나. 사람 입력으로 엑셀 받기를 멈췄으면 false(그날은 기록하지 않고 2분 쉬기 뒤 받기부터 다시).
+    /// 트레이 안에서 예기치 않은 오류(기록 · 상태 파일 쓰기 등)가 나면 그날은 E-AUTO-AGENT로 못 함(AC-17009.6)
+    /// </summary>
+    private bool RunDay(DayJob job, bool byPerson, int waited)
+    {
+        var t0 = p.Clock.Now;
+        try
+        {
+            return RunDayCore(job, byPerson, waited, t0);
+        }
+        catch (Exception)
+        {
+            // 예외 글(경로 등)은 어디에도 남기지 않는다
+            Unexpected(job, waited, t0);
+            return true;
+        }
+    }
+
+    private bool RunDayCore(DayJob job, bool byPerson, int waited, DateTimeOffset t0)
+    {
+        var today = Ymd.Today(t0);
+        var s = store.ReadSettings();
+        runView = new RunView { Day = job.Day, Step = RunStep.Export, ByPerson = byPerson, How = job.How, Codes = RxTreats.LineCodes(CodeSettings(s)) };
+        phase = TrayPhase.Running;
+        Publish();
+
+        DayOutcome? outcome = null;
+        var codes = CodeSettings(s);
+        // 받아 둔 숫자는 그때 규칙으로 센 것이라, 규칙이 바뀌었으면 받기부터 한다(AC-17009.4)
+        var rules = RuleText(codes);
+        var reads = job.From == RetryFrom.Fill && job.Rules == rules ? job.Reads : null;
+        job.Rules = rules;
+        var files = 0;
+        var blank = 0;
+        (int Count, IReadOnlyList<string> Names) todo = (0, Array.Empty<string>());
+        var paused = false;
+        AwakeOn();
+        try
+        {
+            if (reads == null)
+            {
+                var sinceMs = t0.ToUnixTimeMilliseconds();
+                var lastDone = 0;
+                var inputSeen = false;
+                bool go;
+                lock (stopGate)
+                {
+                    stopSent = false;
+                    pauseSent = false;
+                    // 이 날이 막 시작할 때 누른 [멈추기]: 일꾼을 부르지 않고 '멈춤'(ERP에 채우지 않음, AC-17016.2)
+                    go = !stopAsked;
+                    exporting = go;
+                }
+                AgentReply? reply = null;
+                if (go)
+                {
+                    try
+                    {
+                        reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
+                        {
+                            var view = runView;
+                            if (view != null)
+                            {
+                                view.ReportsDone = pr.Done;
+                                view.ReportsTotal = pr.Total;
+                                view.Rx = pr.Rx ?? view.Rx;
+                            }
+                            // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
+                            if (!stopSent && !pauseSent)
+                            {
+                                if (ScheduleRules.PauseForInput(byPerson, RunStep.Export, p.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, pr.InputAt)) inputSeen = true;
+                                var boundary = pr.Done > lastDone;
+                                if (inputSeen && boundary)
+                                {
+                                    pauseSent = true;
+                                    p.Agent.Cancel();
+                                }
+                            }
+                            if (pr.Done > lastDone) lastDone = pr.Done;
+                            Publish();
+                        }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList(), RxTreats.Of(codes).Select(t => new ExportGroup(t.Key, t.Codes)).ToList());
+                    }
+                    finally
+                    {
+                        lock (stopGate) exporting = false;
+                    }
+                    // 환자 줄을 몇이나 못 읽었나(수만, AC-17017.5)
+                    if (runView.Rx is RxStep rx)
+                        Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = 2, Cells = rx.At, NotPut = rx.Moved, Blank = rx.Unread, How = job.How, RangeK = job.K, RangeN = job.N });
+                    // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
+                    if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0)
+                    {
+                        // 코드 목록 파일을 못 써도 회차의 까닭(특히 '엑셀이 남았을 수 있음')을 가리지 않는다(AC-17012.6)
+                        try
+                        {
+                            PutRows(job.Day, reply.Rows, today);
+                        }
+                        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }
+                    }
+                    SeeUis(reply);
+                }
+                if (reply != null && !reply.Ok && AutoErrors.MayRemain(reply.Code))
+                {
+                    // 환자 엑셀이 남았을 수 있음: [멈추기] · 사람 입력으로 멈춘 회차라도 '못 함'으로 알린다. 멈추기를 눌렀으면 상태는 stopped로 두어 저절로 다시 하지 않는다(AC-17012.6)
+                    outcome = stopSent ? new DayOutcome(DayStatus.Stopped, reply.Code, false) : DayOutcome.Fail(reply.Code!);
+                }
+                else if (reply == null || stopSent)
+                {
+                    outcome = new DayOutcome(DayStatus.Stopped, null, false);
+                }
+                else if (pauseSent && !reply.Ok)
+                {
+                    paused = true;
+                }
+                else if (!reply.Ok)
+                {
+                    outcome = DayOutcome.Fail(reply.Code ?? AutoErrors.Agent);
+                }
+                else
+                {
+                    var list = new List<ErpUisRead>();
+                    string? code = null;
+                    foreach (var f in reply.Files ?? Array.Empty<ExportFile>())
+                    {
+                        if (f.Code != null)
+                        {
+                            // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2).
+                            // 기록에는 일꾼이 실은 단계 번호 그대로(AC-17011.14, 예 E-AUTO-UIS-SCREEN-COND-DATE. IsScreen이라 정한 번호뿐)
+                            // 아래쪽 표(4 · 6)는 어떤 번호든 그 칸만 빈다(AC-17011.16)
+                            if (f.Report == 4 || f.Report == 6 || (f.Report == 5 && AutoErrors.IsScreen(f.Code)))
+                            {
+                                blank++;
+                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How, RangeK = job.K, RangeN = job.N });
+                                continue;
+                            }
+                            code ??= f.Code;
+                            continue;
+                        }
+                        if (f.ReadJson == null) continue;
+                        try
+                        {
+                            list.Add(UisRead.FromJson(f.ReadJson));
+                            files++;
+                        }
+                        catch (Exception e) when (e is JsonException || e is FormatException || e is InvalidOperationException || e is KeyNotFoundException)
+                        {
+                            code ??= AutoErrors.UisFormat;
+                        }
+                    }
+                    // 그날 기간별처방통계(보고서 2)를 읽었으면 다른 보고서가 못 해 그날이 못 함이어도 코드 줄은 둔다
+                    // (코드 · 이름 · 총투여량뿐, AC-17015.2. 의원 PC 13:26 보고서 5에서 멈춰 코드 고르기가 비었음)
+                    try { PutCodes(job.Day, list, today); }
+                    catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { } // 목록을 못 써도 받은 숫자로 채운다
+                    if (code != null) outcome = DayOutcome.Fail(code);
+                    else reads = list;
+                }
+            }
+
+            if (!paused && outcome == null && reads != null)
+            {
+                runView.Step = RunStep.Plan;
+                todo = LeftOf(reads, codes);
+                var jobJson = UisJob.Of(reads, codes, JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds(), treats: true);
+                if (jobJson == null)
+                {
+                    outcome = IsZero(reads) ? new DayOutcome(DayStatus.Zero, null, false) : DayOutcome.Fail(AutoErrors.NoValues);
+                }
+                else if (stopAsked)
+                {
+                    // ERP를 열기 전(화면은 아직 엑셀 받기 · 셈 단계)에 누른 [멈추기]: ERP를 열지 않고 '멈춤'(AC-17016.2. ERP 단계부터는 AC-17013.9)
+                    outcome = new DayOutcome(DayStatus.Stopped, null, false);
+                }
+                else
+                {
+                    runView.Step = RunStep.Fill;
+                    Publish();
+                    var opened = p.Erp.Open(jobJson.ToJsonString(), new FillOptions { Auto = true, SkipConfirmed = job.How != RunHow.Now });
+                    if (opened != null)
+                    {
+                        outcome = DayOutcome.Fail(opened == ErpErrors.Busy ? AutoErrors.Busy : AutoErrors.ErpStopped);
+                    }
+                    else
+                    {
+                        p.Erp.Minimize();
+                        var report = p.Erp.WaitReport(FillWait);
+                        if (report == null) p.Erp.Drop();
+                        else
+                        {
+                            erp = report.Status == "login" ? ErpLink.LoginNeeded : ErpLink.LoggedIn;
+                            erpAt = p.Clock.Now;
+                        }
+                        outcome = ReportMap.Of(report);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            AwakeOff();
+        }
+        if (paused)
+        {
+            // 1판: 이어 받기 대신 2분 쉰 뒤 그날 받기를 처음부터 다시(받은 파일은 일꾼이 지움)
+            var now = p.Clock.Now;
+            runView = null;
+            phase = TrayPhase.Waiting;
+            waitDay = Ymd.Today(now);
+            waitSince = now;
+            waitView = new WaitView { Day = job.Day, Since = now };
+            Log(new LogLine { At = now, Run = runNo, Step = LogStep.Wait, Day = job.Day, Status = "-", Ms = (long)(now - t0).TotalMilliseconds, How = job.How, RangeK = job.K, RangeN = job.N });
+            Publish();
+            return false;
+        }
+        Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, todo, waited, t0);
+        return true;
+    }
+
+    private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, (int Count, IReadOnlyList<string> Names) todo, int waited, DateTimeOffset t0)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var good = o.Status == DayStatus.Done || o.Status == DayStatus.Zero || o.Status == DayStatus.Skipped;
+        int tries;
+        lock (gate)
+        {
+            var st = store.ReadState(today);
+            st.Days.TryGetValue(job.Day, out var old);
+            tries = Math.Min(RetryRule.MaxTries, (old?.Tries ?? 0) + 1);
+            st.Days[job.Day] = new DayState { S = o.Status, Tries = tries, Cells = o.Cells, Code = o.Code, How = job.How };
+            // 켜기 문(AC-17002.6): [지금 채우기]는 끝난 날(done · zero · skipped), 기간 채우기의 한 날은 done일 때만
+            if ((job.How == RunHow.Now && good) || (job.How == RunHow.Range && o.Status == DayStatus.Done)) st.FirstNowDone = true;
+            store.WriteState(st, today);
+            pending.Remove(job.Day);
+        }
+        if (o.Held) Hold(job.Day, today);
+        // 환자 엑셀이 남았을 수 있으면 저절로 더 받지 않는다: 다운로드 폴더 쪽은 그 달력 날 끝까지, 받는 폴더 쪽은 10분(AC-17011.16)
+        if (o.Code == AutoErrors.UisSaveFile) Quiet(Ymd.At(Ymd.AddDays(today, 1), 0, 0));
+        else if (o.Code == AutoErrors.UisLeft) Quiet(now + RetryRule.Wait);
+        else if (good) quietUntil = null;
+
+        // 채운 날의 직접 넣을 칸 = 늘 있는 하나(주사1회환자) + 그날 넣지 못한 칸 + ERP가 받지 않은 칸(AC-17016.3). 못 한 날 · 건너뛴 날은 ERP가 받지 않은 칸만
+        var manual = o.Missed + (o.Status == DayStatus.Done ? Ui.Texts.ManualNames.Count + todo.Count : 0);
+        // 기록을 먼저: 여기서 예기치 않은 오류가 나면 그날은 아래 셈 · 알림 없이 E-AUTO-AGENT로 간다(AC-17009.6, 두 번 세지 않게)
+        Log(new LogLine
+        {
+            At = now,
+            Run = runNo,
+            Step = LogStep.Done,
+            Day = job.Day,
+            Status = o.Code ?? o.Status.ToString().ToLowerInvariant(),
+            Files = files,
+            Cells = o.Cells,
+            NotPut = manual,
+            Blank = blank,
+            WaitedMinutes = waited,
+            Ms = (long)(now - t0).TotalMilliseconds,
+            Try = tries,
+            How = job.How,
+            RangeK = job.K,
+            RangeN = job.N,
+        });
+
+        if (job.How == RunHow.Range && range != null)
+        {
+            // 기간 채우기: 날마다 알림을 바꾸지 않고 센다(끝 알림은 RunRange가). 다시 하기 없음 — 오늘 다시 시도하지 않을 날로
+            if (manual > Ui.Texts.ManualNames.Count) range.MoreLeft = true;
+            if (o.Status == DayStatus.Done || o.Status == DayStatus.Zero) range.Filled++;
+            else if (o.Status == DayStatus.Skipped) range.Skipped++;
+            else if (o.Status == DayStatus.Stopped && o.Code == null) range.NotRun.Add(job.Day);
+            else
+            {
+                range.Failed.Add(new RangeFail { Day = job.Day, Code = o.Code ?? AutoErrors.Agent });
+                spent.Add(job.Day);
+            }
+        }
+        else
+        {
+            Finish(job, o, reads, blank, manual, todo.Names, tries, now, good);
+        }
+    }
+
+    /// <summary>
+    /// 예기치 않은 오류로 끝난 날(AC-17009.6): 상태 · 기록에 E-AUTO-AGENT(못 하면 그냥 넘어감), 저절로 다시 하지 않음.
+    /// 기간이면 못 한 날로 세고 다음 날로, 아니면 '못 함' 알림. 이 안에서는 어떤 예외도 밖으로 내지 않는다
+    /// </summary>
+    private void Unexpected(DayJob job, int waited, DateTimeOffset t0)
+    {
+        const string code = AutoErrors.Agent;
+        var now = t0;
+        var tries = 1;
+        try
+        {
+            now = p.Clock.Now;
+            var today = Ymd.Today(now);
+            lock (gate)
+            {
+                pending.Remove(job.Day);
+                var st = store.ReadState(today);
+                st.Days.TryGetValue(job.Day, out var old);
+                tries = Math.Min(RetryRule.MaxTries, (old?.Tries ?? 0) + 1);
+                st.Days[job.Day] = new DayState { S = DayStatus.Failed, Tries = tries, Cells = 0, Code = code, How = job.How };
+                store.WriteState(st, today);
+            }
+        }
+        catch (Exception) { }
+        spent.Add(job.Day);
+        if (job.How == RunHow.Range && range != null)
+        {
+            range.Failed.Add(new RangeFail { Day = job.Day, Code = code });
+        }
+        else
+        {
+            runView = null;
+            phase = TrayPhase.Failed;
+            failView = new FailView { Day = job.Day, Code = code, Final = true };
+        }
+        try
+        {
+            store.Append(new LogLine
+            {
+                At = now,
+                Run = runNo,
+                Step = LogStep.Done,
+                Day = job.Day,
+                Status = code,
+                WaitedMinutes = waited,
+                Ms = (long)Math.Max(0, (now - t0).TotalMilliseconds),
+                Try = tries,
+                How = job.How,
+                RangeK = job.K,
+                RangeN = job.N,
+            });
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>한 날 회차(기간 채우기 밖)의 알림 · 다시 하기</summary>
+    private void Finish(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int blank, int manual, IReadOnlyList<string> names, int tries, DateTimeOffset now, bool good)
+    {
+        runView = null;
+        if (good)
+        {
+            phase = TrayPhase.Done;
+            doneView = new DoneView { Day = job.Day, Cells = o.Cells, ManualCells = manual, ManualNames = names, BlankCells = blank };
+            failView = null;
+        }
+        else if (o.Status == DayStatus.Stopped && o.Code == null)
+        {
+            phase = TrayPhase.Idle;
+        }
+        else
+        {
+            var code = o.Code ?? AutoErrors.Agent;
+            var plan = o.Retry ? RetryRule.After(code, tries, job.How, now) : new RetryPlan(false, null, 0);
+            lock (gate)
+            {
+                // 도는 중에 끄기를 눌렀으면 10분 뒤 다시 하지 않는다(설정은 바로 적용, AC-17023.3 · 17009.1은 저절로 회차만).
+                // 끈 탓이면 오늘 다 쓴 날로 두지 않는다: 같은 날 다시 켜면 그날을 다시 채운다. 끄기(ApplySettings)와 같은 잠금 안에서 보고 쓴다
+                var off = plan.Retry && !AutoOnNow();
+                if (off) plan = new RetryPlan(false, null, 0);
+                if (plan.Retry && plan.At != null) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads, job.Rules);
+                else if (!off) spent.Add(job.Day);
+            }
+            phase = TrayPhase.Failed;
+            failView = new FailView { Day = job.Day, Code = code, RetryAt = plan.At, Left = plan.Left, Final = !plan.Retry };
+        }
+    }
+
+    /// <summary>저절로 회차의 날(시간표 · 놓친 날 · 10분 뒤 다시 · [지금 시작])</summary>
+    private static bool IsAutoHow(RunHow how) => how == RunHow.Auto || how == RunHow.Missed || how == RunHow.Retry;
+
+    /// <summary>지금 켜기가 켜져 있나(설정 파일을 못 읽으면 켜짐으로 — 예전처럼 다시 하기를 남김)</summary>
+    private bool AutoOnNow()
+    {
+        try
+        {
+            return store.ReadSettings().Auto.On;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+    }
+
+    private void Log(LogLine line)
+    {
+        try
+        {
+            store.Append(line);
+        }
+        catch (IOException) { }
+    }
+
+    /// <summary>그날 기간별처방통계(보고서 2) 코드 줄을 codes.json에(AC-17015.2)</summary>
+    private void PutCodes(string day, IReadOnlyList<ErpUisRead> reads, string today)
+    {
+        var rx = reads.OfType<RxRead>().FirstOrDefault(r => r.Date == day) ?? reads.OfType<RxRead>().FirstOrDefault();
+        if (rx == null) return;
+        lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, CodesFile.Of(rx), today));
+    }
+
+    /// <summary>일꾼이 실은 코드 줄(코드 · 이름 · 총투여량 · 총액)을 그날 것으로 codes.json에(AC-17015.2)</summary>
+    private void PutRows(string day, IEnumerable<CodeRow> rows, string today)
+    {
+        var list = rows.Select(r => new DayCode(r.Code, r.Name, r.Qty, r.Amount)).ToList();
+        lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, list, today));
+    }
+
+    /// <summary>
+    /// [의사랑 코드 전부 가져오기](AC-17015.9 ~ 13): 일꾼 codes-year. 도는 동안 시간표 · 다른 채우기를 시작하지 않고 잠들지 않게 하며,
+    /// [멈추기]는 바로 일꾼에게 간다. 못 받으면 목록은 그대로다. 골라 둔 코드(settings.json)는 건드리지 않는다
+    /// </summary>
+    private void FetchYear(string today, int days)
+    {
+        var started = p.Clock.Now;
+        stopAsked = false;
+        busy = true;
+        codesNote = null;
+        codesFail = null;
+        codesRun = new CodesRunView { StartedAt = started, Days = days };
+        AwakeOn();
+        AgentReply reply;
+        var stopped = false;
+        try
+        {
+            lock (stopGate)
+            {
+                stopSent = false;
+                exporting = true;
+            }
+            Publish();
+            reply = p.Agent.Call(AgentCommand.CodesYear, days.ToString(System.Globalization.CultureInfo.InvariantCulture), pr =>
+            {
+                codesRun = new CodesRunView { StartedAt = started, Days = days, Done = pr.Done, Total = pr.Total };
+                Publish();
+            });
+        }
+        finally
+        {
+            lock (stopGate)
+            {
+                exporting = false;
+                stopped = stopSent;
+            }
+            AwakeOff();
+            codesRun = null;
+            busy = false;
+            stopAsked = false;
+        }
+        SeeUis(reply);
+        CodesNote Failed(string? code) => new() { Kind = CodesNoteKind.Fail, Code = code ?? AutoErrors.Agent, Days = days };
+        // [멈추기]가 늦게 닿아 다 받았다고 왔어도 목록은 그대로 둔다(AC-17015.12)
+        if (!reply.Ok || reply.Rows == null) codesNote = Failed(reply.Code);
+        else if (stopped) codesNote = Failed(AutoErrors.Cancelled);
+        else
+        {
+            try { codesNote = PutAll(reply.Rows, days, today, reply.Cut, reply.Missing, reply.Code); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { codesNote = Failed(null); }
+        }
+    }
+
+    private CodesNote PutAll(IEnumerable<CodeRow> rows, int days, string today, int cut, IReadOnlyList<DaySpan> missing, string? code)
+    {
+        int added;
+        int count;
+        lock (gate)
+        {
+            var text = CodesFile.PutAll(store.ReadText(CodesFile.FileName), rows, missing.Count == 0 ? days : 0, today, out added);
+            store.WriteText(CodesFile.FileName, text);
+            count = CodesFile.Group(text, today, out _).Count;
+        }
+        return new CodesNote { Kind = missing.Count > 0 ? CodesNoteKind.Part : CodesNoteKind.Done, Count = count, Added = added, Cut = cut, Days = days, Missing = missing, Code = code };
+    }
+
+    /// <summary>
+    /// [엑셀에서 불러오기](AC-17015.11): 사람이 고른 기간별처방통계 엑셀을 읽기만 한다(열려 있어도). 다른 엑셀이면 종류만 보고 버리며,
+    /// 파일 이름 · 경로 · 글은 어디에도 남기지 않는다
+    /// </summary>
+    private CodesNote LoadCodes(string file, string today)
+    {
+        byte[] bytes;
+        try
+        {
+            using var stream = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+            if (stream.Length > CodesFile.MaxBytes) return new CodesNote { Kind = CodesNoteKind.Unreadable };
+            using var copy = new System.IO.MemoryStream();
+            stream.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+        {
+            return new CodesNote { Kind = CodesNoteKind.Unreadable };
+        }
+        var read = UisErpRead.ReadCodes(bytes, today, null);
+        if (read.Status != "read" || read.Read is not RxRead rx) return new CodesNote { Kind = read.Code == "E-UIS-KIND" ? CodesNoteKind.NotRx : CodesNoteKind.Unreadable };
+        var rows = UisCodes.All(new ErpUisRead[] { rx }, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
+        if (rows.Count == 0) return new CodesNote { Kind = CodesNoteKind.Empty };
+        try { return PutAll(rows, 0, today, cut, Array.Empty<DaySpan>(), null); }
+        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { return new CodesNote { Kind = CodesNoteKind.Fail, Code = AutoErrors.Agent }; }
+    }
+
+    /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>
+    private void Quiet(DateTimeOffset until)
+    {
+        if (quietUntil == null || quietUntil < until) quietUntil = until;
+    }
+
+    /// <summary>답에서 의사랑 통계 상태만: 받았거나 통계 화면까지 갔으면 로그인됨, 로그인 번호면 로그인 필요, 그 밖은 그대로</summary>
+    private void SeeUis(AgentReply reply)
+    {
+        if (reply.Ok || AutoErrors.IsScreen(reply.Code)) uis = UisLink.Ok;
+        else if (reply.Code == AutoErrors.UisLogin) uis = UisLink.NotLoggedIn;
+    }
+
+    // ---- 화면 명령 ----
+
+    /// <summary>[지금 채우기]로 고를 수 있는 날: 오늘부터 62일 전까지(AC-17014.3)</summary>
+    private static bool Pickable(string? day, string today) =>
+        Ymd.IsValid(day) && Ymd.Compare(day!, today) <= 0 && Ymd.Compare(day!, Ymd.AddDays(today, -RangeRule.BackDays)) >= 0;
+
+    /// <summary>
+    /// 설정 명령(켜기 · 끄기 · [저장])을 아무 스레드에서 바로 적용한다: 기간 채우기 등이 도는 동안에도 줄 서지 않고,
+    /// 기간 뒤 밀린 시간표 보기는 새 설정으로 한다(AC-17023.3)
+    /// </summary>
+    public void ApplySettings(UiCommand c)
+    {
+        if (c == null || !IsSettings(c.Kind)) return;
+        lock (gate)
+        {
+            var today = Ymd.Today(p.Clock.Now);
+            var s = store.ReadSettings();
+            var st = store.ReadState(today);
+            switch (c.Kind)
+            {
+                case UiCommandKind.SaveSettings:
+                    if (c.Settings != null)
+                    {
+                        c.Settings.Auto.On = s.Auto.On;
+                        c.Settings.ScheduleOwner = s.ScheduleOwner;
+                        store.WriteSettings(c.Settings);
+                    }
+                    break;
+                case UiCommandKind.TurnOn:
+                    if (AutoSwitch.TurnOn(s, st, today).Ok)
+                    {
+                        store.WriteSettings(s);
+                        store.WriteState(st, today);
+                    }
+                    break;
+                case UiCommandKind.TurnOff:
+                    AutoSwitch.TurnOff(s, st);
+                    store.WriteSettings(s);
+                    store.WriteState(st, today);
+                    pending.Clear();
+                    break;
+            }
+        }
+        // 회차 스레드가 기간 셈을 바꾸는 중일 수 있다: 알림이 한 번 못 가도 다음 알림이 간다
+        SafePublish();
+    }
+
+    public void Handle(UiCommand c)
+    {
+        if (c == null) return;
+        if (IsSettings(c.Kind))
+        {
+            ApplySettings(c);
+            return;
+        }
+        // 도는 중에는 다른 채우기 · 코드 받기를 시작하지 않는다(화면도 단추를 끔, AC-17023.3)
+        if (busy && StartsRun(c.Kind)) return;
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = store.ReadSettings();
+        var st = store.ReadState(today);
+        switch (c.Kind)
+        {
+            case UiCommandKind.FillNow:
+                {
+                    // 고른 날(없거나 고를 수 없는 날이면 오늘 채울 날)
+                    var day = Pickable(c.Day, today) ? c.Day! : ScheduleRules.TargetDay(s.Auto, today);
+                    RunDays(new[] { new DayJob(day, RunHow.Now, RetryFrom.Export, null) }, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.FillRange:
+                if (RangeRule.IsValid(c.Day, c.End, today))
+                {
+                    RunRange(RangeRule.Days(c.Day!, c.End!));
+                    return;
+                }
+                break;
+            case UiCommandKind.RetryRange:
+                {
+                    // [못 한 날 다시]: 그 날들만 옛날부터(없으면 지난 기간의 못 한 날 · 안 한 날)
+                    var days = (c.Days ?? range?.View().RetryDays ?? Array.Empty<string>())
+                        .Where(d => Pickable(d, today)).Distinct(StringComparer.Ordinal).OrderBy(d => d, StringComparer.Ordinal)
+                        .Take(RangeRule.MaxDays).ToList();
+                    if (days.Count > 0)
+                    {
+                        RunRange(days);
+                        return;
+                    }
+                    break;
+                }
+            case UiCommandKind.StartNow:
+                {
+                    var jobs = ScheduleRules.DaysToFill(s, st, now).Where(d => !Held().Contains(d))
+                        .Select(d => new DayJob(d, RunHow.Auto, RetryFrom.Export, null)).ToList();
+                    waitDay = null;
+                    waitSince = null;
+                    waitView = null;
+                    if (jobs.Count > 0) RunDays(jobs, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.SkipToday:
+                lock (gate)
+                {
+                    var fresh = store.ReadState(today);
+                    ScheduleRules.SkipDay(fresh, ScheduleRules.TargetDay(s.Auto, today), RunHow.Auto);
+                    store.WriteState(fresh, today);
+                }
+                waitDay = null;
+                waitSince = null;
+                waitView = null;
+                if (phase == TrayPhase.Waiting) phase = TrayPhase.Idle;
+                break;
+            case UiCommandKind.Stop:
+                AskStop();
+                break;
+            case UiCommandKind.RetryNow:
+            case UiCommandKind.RetryDay:
+                {
+                    var day = c.Kind == UiCommandKind.RetryDay && Ymd.IsValid(c.Day) ? c.Day! : failView?.Day ?? ScheduleRules.TargetDay(s.Auto, today);
+                    Pending? had;
+                    lock (gate)
+                    {
+                        pending.TryGetValue(day, out had);
+                        pending.Remove(day);
+                    }
+                    spent.Remove(day);
+                    held?.Remove(day);
+                    // 사람이 누른 [다시 하기]는 '지금 채우기'와 같이 센다: 기록 글이 '저절로'가 되지 않고, 못 해도 저절로 다시 하지 않는다
+                    RunDays(new[] { new DayJob(day, RunHow.Now, had?.From ?? RetryFrom.Export, had?.Reads, rules: had?.Rules ?? "") }, byPerson: true, 0);
+                    return;
+                }
+            case UiCommandKind.OpenErpWindow:
+                {
+                    var tab = p.Erp.OnErp();
+                    if (tab != null)
+                    {
+                        erp = tab.Value ? ErpLink.LoggedIn : ErpLink.LoginNeeded;
+                        erpAt = p.Clock.Now;
+                    }
+                    break;
+                }
+            case UiCommandKind.AllCodes:
+                if (Array.IndexOf(AgentMessages.CodeDays, c.Span) >= 0) FetchYear(today, c.Span);
+                break;
+            case UiCommandKind.LoadCodes:
+                if (c.File == null) break;
+                codesFail = null;
+                codesNote = LoadCodes(c.File, today);
+                break;
+            case UiCommandKind.RefreshCodes:
+                {
+                    codesNote = null;
+                    // 1판: 일꾼 codes = 처방이 있는 가장 가까운 지난 날 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
+                    var reply = p.Agent.Call(AgentCommand.Codes, null, null);
+                    SeeUis(reply);
+                    if (reply.Ok && reply.Rows != null)
+                    {
+                        PutRows(reply.Date ?? Ymd.AddDays(today, -1), reply.Rows, today);
+                        codesFail = null;
+                    }
+                    else codesFail = reply.Code ?? AutoErrors.Agent; // 말없이 넘기지 않고 코드 설정 탭에 까닭을 보인다(AC-17015.7)
+                    break;
+                }
+            case UiCommandKind.ExportSettings:
+                // 가져오기는 화면(Ui)이 한다. 내보내기는 화면이 실어 보낸 설정(없으면 저장된 것)을 사람이 고른 파일에
+                if (c.File != null) ExportSettings(c.Settings ?? s, c.File);
+                break;
+        }
+        Publish();
+    }
+
+    /// <summary>`ERP자동마감_설정.json` = `{ v: 1, auto, codes }`(UTF-8, scheduleOwner 빼고)</summary>
+    public static void ExportSettings(ErpAutoSettings s, string file)
+    {
+        try
+        {
+            var node = JsonNode.Parse(SettingsFile.ToJson(s))!.AsObject();
+            node.Remove("scheduleOwner");
+            File.WriteAllText(file, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) { }
+    }
+
+    // ---- 화면에 알리기 ----
+
+    private string NextLine(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
+    {
+        if (phase == TrayPhase.Running && runView != null) return ScheduleText.Running(runView.Day);
+        if (phase == TrayPhase.Waiting && waitView != null) return ScheduleText.Waiting(waitView.Day, waitView.Since);
+        DateTimeOffset? retry;
+        lock (gate) retry = pending.Count > 0 ? pending.Values.Min(x => x.At) : null;
+        if (retry != null) return ScheduleText.Retry(retry.Value, now);
+        var next = ScheduleRules.NextAt(s, st, now);
+        return next == null ? ScheduleText.Off : ScheduleText.Next(next.Value, now);
+    }
+
+    /// <summary>끝자리(finally)에서 알림: 여기서 난 오류가 앞의 오류를 덮거나 회차 스레드를 죽이지 않게</summary>
+    private void SafePublish()
+    {
+        try
+        {
+            Publish();
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>지금 상태를 화면에 보낸다(둘째 트레이가 첫째를 부를 때도). 아무 스레드에서</summary>
+    public void Publish(string? nextLine = null)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = store.ReadSettings();
+        var st = store.ReadState(today);
+        var codesText = store.ReadText(CodesFile.FileName);
+        var codes = CodesFile.Group(codesText, today, out var codesAt);
+        codesAt = CodesFile.ReceivedAt(codesText, codesAt, out var codesDays);
+        var state = new TrayState
+        {
+            Settings = s,
+            CanTurnOn = st.FirstNowDone,
+            Uis = uis,
+            Erp = erp,
+            ErpCheckedAt = erpAt,
+            NextLine = nextLine ?? NextLine(s, st, now),
+            Phase = phase,
+            Run = runView,
+            Wait = waitView,
+            Done = doneView,
+            Fail = failView,
+            Range = range?.View(),
+            Log = store.Log,
+            Codes = codes,
+            CodesAt = codesAt,
+            CodesFail = codesFail,
+            CodesDays = codesDays,
+            CodesRun = codesRun,
+            CodesNote = codesNote,
+        };
+        Changed?.Invoke(state);
+    }
+}

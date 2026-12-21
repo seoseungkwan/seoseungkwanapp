@@ -17,6 +17,9 @@ public sealed class ErpWindowParts
     /// <summary>쪽지 → 화면에 넣을 글.</summary>
     public Func<string, string> Script { get; set; } = FillScript.Build;
 
+    /// <summary>쪽지 · 옵션 → 화면에 넣을 글(ERP 자동 마감, Open(job, options)).</summary>
+    public Func<string, FillOptions, string> AutoScript { get; set; } = FillScript.Build;
+
     /// <summary>시계.</summary>
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -71,6 +74,9 @@ public sealed class ErpWindow : IDisposable
         browser.Received += OnEvent;
     }
 
+    /// <summary>erp-fill auto가 report:를 보냈다(그때 넣은 프로그램은 지운 뒤). 브라우저 읽기 스레드가 아닌 곳에서 부른다.</summary>
+    public event Action<ErpReport>? Reported;
+
     /// <summary>채우고 저장하는 중인가.</summary>
     public bool IsBusy
     {
@@ -90,7 +96,10 @@ public sealed class ErpWindow : IDisposable
     }
 
     /// <summary>쪽지를 넣고 마감일지를 연다. 열었으면 null, 아니면 오류 번호(E-ERP-BUSY · E-ERP-OPEN).</summary>
-    public string? Open(string jobJson)
+    public string? Open(string jobJson) => Open(jobJson, null);
+
+    /// <summary>쪽지 · 옵션으로 글을 만들어 넣고 마감일지를 연다. auto면 앞으로 가져오지 않는다(spec erp-auto AC-17013.1 · 17013.6).</summary>
+    public string? Open(string jobJson, FillOptions? options)
     {
         if (jobJson == null) throw new ArgumentNullException(nameof(jobJson));
         lock (work)
@@ -101,7 +110,7 @@ public sealed class ErpWindow : IDisposable
             try
             {
                 tab = Tab();
-                added = Add(tab, parts.Script(jobJson));
+                added = Add(tab, options == null ? parts.Script(jobJson) : parts.AutoScript(jobJson, options));
                 string? old;
                 lock (state)
                 {
@@ -123,7 +132,7 @@ public sealed class ErpWindow : IDisposable
                 // 넣는 사이에 사람이 [덮어쓰고 저장 시작]을 눌렀다: 넣던 것만 빼고 그대로 둔다
                 if (old == added) return ErpErrors.Busy;
                 Navigate(tab);
-                Call("Page.bringToFront", null, tab);
+                if (options?.Auto != true) Call("Page.bringToFront", null, tab);
                 return null;
             }
             catch (CdpException)
@@ -311,6 +320,7 @@ public sealed class ErpWindow : IDisposable
         }
 
         string? dropped = null;
+        ErpReport? report = null;
         lock (state)
         {
             if (session == null || e.SessionId != session) return;
@@ -328,7 +338,18 @@ public sealed class ErpWindow : IDisposable
                     break;
                 case "Runtime.bindingCalled":
                     if (Field(e.Params, "name") != FillScript.BindingName) return;
-                    switch (Field(e.Params, "payload"))
+                    var payload = Field(e.Params, "payload");
+                    if (payload != null && payload.StartsWith(ErpReport.Prefix, StringComparison.Ordinal))
+                    {
+                        // auto 쪽지의 끝: 알리고 프로그램을 곧바로 지운다. 새 쪽지로 바꾸는 사이에 온 앞 화면의 것은 버린다
+                        report = ErpReport.Parse(payload.Substring(ErpReport.Prefix.Length));
+                        if (report == null || switching) return;
+                        Release();
+                        dropped = script;
+                        script = null;
+                        break;
+                    }
+                    switch (payload)
                     {
                         case "running":
                             busy = true;
@@ -347,9 +368,20 @@ public sealed class ErpWindow : IDisposable
                     break;
             }
         }
-        if (dropped == null) return;
         // 여기(읽기 스레드)서 부르면 답을 읽을 사람이 없다
         var tab = e.SessionId!;
+        if (report != null)
+        {
+            var gone = dropped;
+            var done = report;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                if (gone != null) Abandon(tab, gone);
+                Reported?.Invoke(done);
+            });
+            return;
+        }
+        if (dropped == null) return;
         ThreadPool.QueueUserWorkItem(_ => Abandon(tab, dropped));
     }
 

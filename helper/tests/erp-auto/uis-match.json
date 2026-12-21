@@ -1,0 +1,327 @@
+{
+ "cases": [
+  {
+   "input": {
+    "bottom": {
+     "bands": [
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 3
+      },
+      {
+       "fresh": 1,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      }
+     ],
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visitPatients",
+     "noAge": 4,
+     "rows": 17
+    },
+    "day": "2026-11-23",
+    "kind": "visits",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visits",
+     "people": 17
+    }
+   },
+   "name": "visits-match",
+   "output": true
+  },
+  {
+   "input": {
+    "bottom": {
+     "bands": [
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 2
+      },
+      {
+       "fresh": 1,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      }
+     ],
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visitPatients",
+     "noAge": 4,
+     "rows": 14
+    },
+    "day": "2026-11-23",
+    "kind": "visits",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visits",
+     "people": 17
+    }
+   },
+   "name": "visits-part-rows",
+   "output": false
+  },
+  {
+   "input": {
+    "bottom": {
+     "bands": [
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 3
+      },
+      {
+       "fresh": 1,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      }
+     ],
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visitPatients",
+     "noAge": 4,
+     "rows": 17
+    },
+    "day": "2026-11-24",
+    "kind": "visits",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visits",
+     "people": 17
+    }
+   },
+   "name": "visits-other-day",
+   "output": false
+  },
+  {
+   "input": {
+    "bottom": {
+     "bands": [
+      {
+       "fresh": 0,
+       "rest": 0
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 3
+      },
+      {
+       "fresh": 1,
+       "rest": 0
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 0,
+       "rest": 1
+      },
+      {
+       "fresh": 1,
+       "rest": 1
+      }
+     ],
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 3,
+     "kind": "visitPatients",
+     "noAge": 4,
+     "rows": 17
+    },
+    "day": "2026-11-23",
+    "kind": "visits",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "fresh": 4,
+     "kind": "visits",
+     "people": 17
+    }
+   },
+   "name": "visits-fresh-differs",
+   "output": false
+  },
+  {
+   "input": {
+    "bottom": {
+     "columns": [],
+     "date": "2026-11-23",
+     "kind": "rsvPatients",
+     "people": 3,
+     "rows": 4,
+     "visited": 3
+    },
+    "day": "2026-11-23",
+    "kind": "rsv",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "kind": "rsv",
+     "total": 4,
+     "visited": 3
+    }
+   },
+   "name": "rsv-match",
+   "output": true
+  },
+  {
+   "input": {
+    "bottom": {
+     "columns": [],
+     "date": "2026-11-23",
+     "kind": "rsvPatients",
+     "people": 2,
+     "rows": 2,
+     "visited": 2
+    },
+    "day": "2026-11-23",
+    "kind": "rsv",
+    "top": {
+     "columns": [],
+     "date": "2026-11-23",
+     "kind": "rsv",
+     "total": 4,
+     "visited": 3
+    }
+   },
+   "name": "rsv-part-rows",
+   "output": false
+  }
+ ],
+ "fake": [
+  "홍길동",
+  "김가짜",
+  "이가명",
+  "900101",
+  "1234567",
+  "010-0000-0000",
+  "010-1111-2222",
+  "서울시 가짜동",
+  "880077",
+  "880078",
+  "880079",
+  "건강보험",
+  "제1진료실"
+ ],
+ "made": "helper/tests/erp-auto-vectors.test.ts",
+ "v": 1
+}

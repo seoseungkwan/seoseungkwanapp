@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- spec erp-auto TASK-4: FStat 운전기 시험(net48 · x86). 가짜 FStat(helper/tests/FakeFStat)을 이 PC 화면에 띄워 돌린다.
+       진짜 의사랑은 건드리지 않는다. 시험 파일 이름은 *.test.cs -->
+  <Import Project="../../ErpAuto.props" Condition="Exists('../../ErpAuto.props')" />
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ErpAuto.Fstat.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/ErpAuto.Fstat/ErpAuto.Fstat.csproj" />
+    <!-- 가짜 FStat exe는 빌드 차례만 잡는다(참조하지 않음). 시험이 bin 자리에서 켠다 -->
+    <ProjectReference Include="../FakeFStat/FakeFStat.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ERP 자동 마감 트레이(보통 권한, WinForms, spec erp-auto design.md 1절). Ui/(TASK-6) · Run/(TASK-7).
+       ERP 창(ErpWindow · CdpClient)을 쓰려고 Precheck.Core · Precheck.Windows를 참조한다 -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>ErpAuto.Tray</RootNamespace>
+    <AssemblyName>ErpAuto</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ErpAuto.Core/ErpAuto.Core.csproj" />
+    <ProjectReference Include="../ErpAuto.Uis/ErpAuto.Uis.csproj" />
+    <ProjectReference Include="../Precheck.Core/Precheck.Core.csproj" />
+    <ProjectReference Include="../Precheck.Windows/Precheck.Windows.csproj" />
+  </ItemGroup>
+</Project>
