@@ -14,9 +14,11 @@ import {
   UNITS,
   canYear,
   cmpOf,
+  grainChoices,
   hasManyRels,
   relValue,
   setCmp,
+  setGrain,
   setMany,
   setRel,
   setUnit,
@@ -37,10 +39,15 @@ import {
 // 직접 고르기(비트 PC만)는 날짜 두 칸이 열리고 맞는 날짜일 때만 고른다(지금 통계 직접 날짜 검사 checkCustom 그대로)
 // 상태 칸(spec uis-merge REQ-11111, design.md §6-3, 시안 docs/mockups/uis-merge pline() · .sitem): status를 주면 칩 자리 뒤에 세로 줄 + 점 + 굵은 이름 + 글 + 흐린 뒷글.
 // 의사랑이면 화면이 loadedAt={null}(비트 칩 없음)과 status={uisMergeItem(...)}을 준다. 주지 않으면 지금 그림 그대로다
+// 한 해 · 그래프 칸(stats-restore REQ-17704, 시안 docs/mockups/stats-restore ④): 한 해는 첫 줄 ◀ 해 ▶ 뒤에 범위 글, 둘째 줄은 앞 해 하나 · [작년].
+// 한 달 · 한 해면 셋째 줄 `그래프 칸` [일별][주별][월별] + 시안 글. 한 해를 이 창에서 불러오기 전(loadedAt 없음 · 의사랑 아님)이면 안내 줄 맨 앞에 한 해 합계 안내
 
 const MONTHS_LABEL = '저장본에 있는 달'
 const PARTIAL = ' · 이번 달은 아직 세는 중' // 쉬운 말(AC-10037.5)
 const LOAD_MARK = '[이 기간 불러오기]'
+const GRAIN_CAP = '그래프 칸'
+const GRAIN_NOTE = '한 해는 월별로 나눠요 · 한 달을 볼 때는 일별·주별을 골라요'
+const YEAR_NOTE: ViewNote = { tone: 'warn', text: `한 해 합계 카드는 비트 PC에서 ${LOAD_MARK}를 누르면 보여요.` }
 
 // 시안 B .filters .stack(사이 9px → 간격 단계 8px) · .row(사이 12px, 이름 75px 13px 600)
 const BOX = 'grid min-w-0 content-start gap-2 text-small text-ink-2'
@@ -225,6 +232,9 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, not
   const chip = period.savedAt !== null ? `비트 PC 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
   const compare = period.prev === null ? '' : compareText(period)
   const Root = card === undefined ? 'div' : 'section'
+  const grains = grainChoices(view)
+  // 저장본 '해' 열쇠가 없어 합계 카드는 이 창에서 불러와야 보인다(AC-17704.4)
+  const shown = unit === 'year' && loadedAt === null && status === null ? [YEAR_NOTE, ...notes] : notes
   return (
     <Root aria-label={card?.label} className={card === undefined ? BOX : `${BOX} ${card.className}`}>
       <div className={ROW}>
@@ -235,6 +245,7 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, not
         ) : (
           <SpanPicker key={unit} view={view} unit={unit} side="a" clock={clock} onView={onView} />
         )}
+        {unit === 'year' ? <b className="font-semibold text-st-ink">{rangeText(period.range)}</b> : null}
         {chip === null ? null : <Chip text={chip} />}
         {status === null ? null : (
           <>
@@ -271,7 +282,14 @@ export function PeriodLine({ view, onView, clock, period, choices, loadedAt, not
           </>
         )}
       </div>
-      {notes.length === 0 ? null : <Notes notes={notes} />}
+      {grains === null ? null : (
+        <div className={ROW}>
+          <span className={CAP}>{GRAIN_CAP}</span>
+          <Segment label={GRAIN_CAP} items={grains.map(({ grain, name, on, disabled }) => ({ key: grain, name, on, disabled, onPick: () => onView(setGrain(view, grain)) }))} />
+          <span className="text-st-muted">{GRAIN_NOTE}</span>
+        </div>
+      )}
+      {shown.length === 0 ? null : <Notes notes={shown} />}
     </Root>
   )
 }

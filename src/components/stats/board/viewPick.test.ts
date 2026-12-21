@@ -6,6 +6,8 @@ import {
   calendarMonth,
   canYear,
   cmpOf,
+  grainChoices,
+  graphGrainOf,
   hasManyRels,
   needsLoad,
   openDays,
@@ -13,14 +15,19 @@ import {
   setA,
   setB,
   setCmp,
+  setGrain,
   setMany,
   setRel,
   setUnit,
   sideValue,
   sidesOf,
   spanCalendar,
+  spanPickOf,
+  SPAN_RELS,
   START_VIEW,
   stepValue,
+  UNITS,
+  unitWord,
   viewNotes,
   viewPlan,
   type NotesInput,
@@ -421,5 +428,150 @@ describe('AC-17701.6 한 달 보기의 작년 같은 달 읽기(stats-restore)',
       expect(p.choice).not.toMatchObject({ year: true })
       expect(rangeOf(TODAY, p.choice, false).lastYear).toBeNull()
     }
+  })
+})
+
+// ── stats-restore REQ-17704 한 해 + 그래프 칸 ──────────────
+// 시안(docs/mockups/stats-restore ④)과 같은 날: 오늘 2026-12-21, 끝난 날(어제) 12-20. 날짜 · 숫자는 모두 지어낸 값이다
+
+describe('REQ-17704 한 해 보기(stats-restore)', () => {
+  const YEAR_TODAY = '2026-12-21'
+  const yearClock: SpanClock = { today: YEAR_TODAY, open: (day) => weekdayOf(day) !== 7 }
+  const year = (view: ViewPick = START_VIEW) => setUnit(view, 'year', yearClock)
+  const yearPlan = (view: ViewPick, savedAt: string | null = null) => viewPlan(view, yearClock, savedAt)
+
+  it('AC-17704.1: 단위는 여러 날 · 하루 · 한 주 · 한 달 · 한 해 다섯이고 한 해의 말은 `해`다', () => {
+    expect(UNITS.map((one) => one.name)).toEqual(['여러 날', '하루', '한 주', '한 달', '한 해'])
+    expect(unitWord('year')).toBe('해')
+    expect(SPAN_RELS.year.map((one) => one.name)).toEqual(['작년'])
+  })
+
+  it('AC-17704.1: [한 해]를 누르면 끝난 날이 든 해(1/1~끝난 날)이고 비교할 해는 앞 해 같은 월 · 일까지 하나뿐이다', () => {
+    const view = year()
+    expect(spanPickOf(view, 'year', yearClock)).toEqual({ a: '2026', rel: 'year', b: null })
+    const { a, b, cut } = sidesOf(view, 'year', yearClock)
+    expect(a).toEqual({ value: '2026', range: { from: '2026-01-01', to: '2026-12-20' }, name: '2026년', long: '2026년' })
+    expect(b).toEqual({ value: '2025', range: { from: '2025-01-01', to: '2025-12-20' }, name: '2025년', long: '2025년' })
+    expect(cut).toBe(true)
+    // 비교할 해는 고를 수 없다(늘 앞 해)
+    expect(setB(view, 'year', '2023', yearClock)).toBe(view)
+    expect(relValue('year', '2026', 'year', yearClock)).toBe('2025')
+  })
+
+  it('AC-17704.2: ◀ ▶는 해 하나씩이고 2020년에서 ◀ · 올해에서 ▶는 막힌다. 다 찬 해는 1/1–12/31이고 비교할 해도 다 찬 앞 해다', () => {
+    expect(stepValue('year', '2026', 1, null, yearClock)).toBeNull()
+    expect(stepValue('year', '2026', -1, null, yearClock)).toBe('2025')
+    expect(stepValue('year', '2020', -1, null, yearClock)).toBeNull()
+    expect(stepValue('year', '2020', 1, null, yearClock)).toBe('2021')
+    const full = setA(year(), 'year', '2025', yearClock)
+    expect(spanPickOf(full, 'year', yearClock)).toEqual({ a: '2025', rel: 'year', b: null })
+    const sides = sidesOf(full, 'year', yearClock)
+    expect([sides.a.range, sides.b.range, sides.cut]).toEqual([{ from: '2025-01-01', to: '2025-12-31' }, { from: '2024-01-01', to: '2024-12-31' }, false])
+    // 윤년이 끼어도 같은 월 · 일까지다(2024-02-29 → 2023-02-28)
+    const leap: SpanClock = { today: '2024-03-01', open: () => true }
+    expect(sidesOf(setUnit(START_VIEW, 'year', leap), 'year', leap).b.range).toEqual({ from: '2023-01-01', to: '2023-02-28' })
+  })
+
+  it('AC-17704.2: 해 고르기 칸은 2020년 ~ 올해이고 보는 해가 눌려 있다', () => {
+    const cal = spanCalendar(year(), 'year', 'a', '2026', yearClock)
+    expect(cal.rows[0]!.days.map((cell) => cell.text)).toEqual(['2020년', '2021년', '2022년', '2023년', '2024년', '2025년', '2026년'])
+    expect(cal.rows[0]!.days.find((cell) => cell.mark === 'a')?.value).toBe('2026')
+    expect(cal.rows[0]!.days.every((cell) => !cell.disabled)).toBe(true)
+    expect([cal.prev, cal.next]).toEqual([null, null])
+  })
+
+  it('AC-17704.7: 한 해 기간은 key custom · span year · 보는 해 · 비교할 해 · prevName `2025년` · yoy null이고 저장본은 custom으로만 찾는다', () => {
+    const p = yearPlan(year())
+    expect(p.period).toEqual({
+      key: 'custom',
+      name: '2026년',
+      range: { from: '2026-01-01', to: '2026-12-20' },
+      prev: { from: '2025-01-01', to: '2025-12-20' },
+      prevName: '2025년',
+      yoy: null,
+      partial: false,
+      savedAt: null,
+      today: YEAR_TODAY,
+      span: 'year',
+      grain: 'month',
+    })
+    expect(p.want).toEqual({ kind: 'custom' })
+    expect(p.savedPrev).toBeNull()
+    expect(p.askPrev).toEqual({ from: '2025-01-01', to: '2025-12-20' })
+    expect(yearAgoOf(p.period)).toBeNull()
+    expect(p.base).toMatchObject({ pair: true, want: { kind: 'custom' }, period: { key: 'custom', name: '2025년', range: { from: '2025-01-01', to: '2025-12-20' }, prev: null, span: 'year', grain: 'month' } })
+    // 다 찬 해(2025년)도 열쇠는 custom이다
+    expect(yearPlan(setA(year(), 'year', '2025', yearClock), 'at').want).toEqual({ kind: 'custom' })
+  })
+
+  it('AC-17704.4 · AC-17704.7: 읽기는 보는 해를 앞 해와 견주는 월별 고르기이고(작년 칸 없음) 날 숫자 · 매출은 두 해를 함께 읽는다', () => {
+    const { choice, base } = yearPlan(year())
+    expect(choice).toEqual({
+      kind: 'against',
+      of: { kind: 'custom', unit: 'month', from: '2026-01-01', to: '2026-12-20' },
+      base: { from: '2025-01-01', to: '2025-12-20', name: '2025년' },
+      name: '2026년',
+    })
+    const range = rangeOf(YEAR_TODAY, choice, false)
+    expect(range).toMatchObject({ name: '2026년', bucket: 'month', lastYear: null, previous: { from: '2025-01-01', to: '2025-12-20', name: '2025년' }, load: { from: '2025-01-01', to: YEAR_TODAY } })
+    expect(readSpan(range)).toEqual({ from: '2025-01-01', to: '2026-12-20' })
+    expect(rangeOf(YEAR_TODAY, base!.choice, false)).toMatchObject({ name: '2025년', bucket: 'month', current: { from: '2025-01-01', to: '2025-12-20' } })
+    expect(periodText(yearPlan(year()).period)).toBe('2026년 · 2025년과 비교')
+  })
+})
+
+describe('REQ-17704 그래프 칸(stats-restore)', () => {
+  const YEAR_TODAY = '2026-12-21'
+  const gClock: SpanClock = { today: YEAR_TODAY, open: (day) => weekdayOf(day) !== 7 }
+  const month = setUnit(START_VIEW, 'month', gClock)
+  const nov = setA(month, 'month', '2026-11', gClock)
+  const gPlan = (view: ViewPick) => viewPlan(view, gClock, null)
+  const bucketOf = (view: ViewPick) => rangeOf(YEAR_TODAY, gPlan(view).choice, false).bucket
+  const row = (view: ViewPick) => grainChoices(view)?.map(({ name, on, disabled }) => [name, on, disabled]) ?? null
+
+  it('AC-17704.5: 한 달은 [일별](처음) · [주별]을 고를 수 있고 [월별]은 막힘, 한 해는 [월별]만 눌려 있고 [일별] · [주별]은 막힘, 다른 단위는 줄이 없다', () => {
+    expect(row(month)).toEqual([
+      ['일별', true, false],
+      ['주별', false, false],
+      ['월별', false, true],
+    ])
+    expect(row(setUnit(START_VIEW, 'year', gClock))).toEqual([
+      ['일별', false, true],
+      ['주별', false, true],
+      ['월별', true, false],
+    ])
+    for (const unit of ['many', 'day', 'week'] as const) expect(row(setUnit(START_VIEW, unit, gClock))).toBeNull()
+  })
+
+  it('AC-17704.6: 고른 칸이 period.grain과 매출 · 날 숫자 기간의 칸(bucket)이 되고 비교할 쪽도 같은 칸이다', () => {
+    expect(gPlan(month).period.grain).toBe('day')
+    expect(bucketOf(month)).toBe('day')
+    const weekly = setGrain(nov, 'week')
+    expect(graphGrainOf(weekly)).toBe('week')
+    const p = gPlan(weekly)
+    expect(p.period.grain).toBe('week')
+    expect(p.choice).toMatchObject({ of: { kind: 'month', unit: 'week', month: '2026-11' } })
+    expect(bucketOf(weekly)).toBe('week')
+    expect(p.base?.period.grain).toBe('week')
+    expect(rangeOf(YEAR_TODAY, p.base!.choice, false).bucket).toBe('week')
+    // 덜 찬 이번 달도 같은 칸이다
+    expect(bucketOf(setGrain(month, 'week'))).toBe('week')
+    expect(gPlan(setGrain(month, 'week')).choice).toMatchObject({ of: { kind: 'custom', unit: 'week', from: '2026-12-01', to: '2026-12-20' } })
+    // 한 해는 늘 월별, 하루 · 한 주 · 여러 날은 지금 규칙(칸을 정하지 않음)
+    expect(bucketOf(setUnit(START_VIEW, 'year', gClock))).toBe('month')
+    for (const unit of ['day', 'week'] as const) expect(gPlan(setUnit(START_VIEW, unit, gClock)).period.grain).toBeUndefined()
+    expect(gPlan(START_VIEW).period.grain).toBeUndefined()
+  })
+
+  it('AC-17704.6: 막힌 칸은 고를 수 없고, 단위나 보는 달 · 해를 바꾸면 그 단위의 처음 값으로 돌아간다', () => {
+    expect(setGrain(month, 'month')).toBe(month)
+    const yearView = setUnit(START_VIEW, 'year', gClock)
+    expect(setGrain(yearView, 'day')).toBe(yearView)
+    const weekly = setGrain(nov, 'week')
+    expect(graphGrainOf(setA(weekly, 'month', '2026-10', gClock))).toBe('day')
+    expect(graphGrainOf(setUnit(setUnit(weekly, 'day', gClock), 'month', gClock))).toBe('day')
+    // 같은 단위를 다시 누르거나 비교할 달만 바꾸면 그대로다
+    expect(graphGrainOf(setUnit(weekly, 'month', gClock))).toBe('week')
+    expect(graphGrainOf(setRel(weekly, 'month', 'year', gClock))).toBe('week')
   })
 })

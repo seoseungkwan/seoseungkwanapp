@@ -234,10 +234,10 @@ describe('AC-11111 기간 줄 의사랑 합친 자료', () => {
 describe('REQ-12603 두 줄', () => {
   const unitGroup = () => screen.getByRole('group', { name: '얼마씩 볼까요' })
 
-  it('AC-12603.1 · AC-12601.1: 처음은 여러 날 · 최근 30일 · 바로 앞이고 단위 단추가 넷이다', () => {
+  it('AC-12603.1 · AC-12601.1 · AC-17704.1: 처음은 여러 날 · 최근 30일 · 바로 앞이고 단위 단추가 다섯이다(한 해 더함)', () => {
     const { rows } = draw()
     expect(rows).toHaveLength(2)
-    expect(names(unitGroup())).toEqual(['여러 날', '하루', '한 주', '한 달'])
+    expect(names(unitGroup())).toEqual(['여러 날', '하루', '한 주', '한 달', '한 해'])
     expect(on(unitGroup())).toEqual(['여러 날'])
     const rel = screen.getByRole('group', { name: '비교할 기간' })
     expect(names(rel)).toEqual(['바로 앞', '작년 같은 때'])
@@ -312,5 +312,96 @@ describe('REQ-12604 안내 줄', () => {
     cleanup()
     draw({ view: viewOf('week') })
     expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+// ── stats-restore REQ-17704 한 해 + 그래프 칸(시안 docs/mockups/stats-restore ④) ──
+// 오늘 2026-12-21, 끝난 날 12-20(시안 날짜). 일요일은 쉰다. 날짜는 모두 지어낸 값이다
+describe('REQ-17704 한 해 + 그래프 칸(stats-restore)', () => {
+  const DEC: SpanClock = { today: '2026-12-21', open: (day) => new Date(`${day}T00:00:00Z`).getUTCDay() !== 0 }
+  const YEAR_NOTE = '한 해 합계 카드는 비트 PC에서 [이 기간 불러오기]를 누르면 보여요.'
+  const GRAIN_NOTE = '한 해는 월별로 나눠요 · 한 달을 볼 때는 일별·주별을 골라요'
+  function drawAt(unit: ViewUnit, o: { loadedAt?: string | null; status?: StatusItem | null; view?: ViewPick } = {}) {
+    const onView = vi.fn()
+    const view = o.view ?? setUnit(START_VIEW, unit, DEC)
+    const { container } = render(
+      <PeriodLine
+        view={view}
+        onView={onView}
+        clock={DEC}
+        period={viewPlan(view, DEC, null).period}
+        choices={periodChoices({ today: DEC.today, savedMonths: [], canCustom: true })}
+        loadedAt={o.loadedAt ?? null}
+        {...(o.status === undefined ? {} : { status: o.status })}
+      />,
+    )
+    const line = container.firstElementChild as HTMLElement
+    return { onView, line, rows: [...line.children] as HTMLElement[] }
+  }
+  const grainGroup = () => screen.queryByRole('group', { name: '그래프 칸' })
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+  it('AC-17704.1: [한 해] — `보는 해` · ◀ 2026년 ▶ · `1/1–12/20`, `비교할 해` · 2025년 · [작년] 하나뿐(바꿀 수 없음)', () => {
+    const { rows } = drawAt('year')
+    expect(on(screen.getByRole('group', { name: '얼마씩 볼까요' }))).toEqual(['한 해'])
+    expect(rows[0]!.textContent).toContain('보는 해')
+    expect(within(rows[0]!).getByRole('button', { name: '보는 해 고르기, 지금 2026년' }).textContent).toBe('2026년')
+    expect(rows[0]!.textContent).toContain('1/1–12/20')
+    expect(within(rows[0]!).getByRole('button', { name: '보는 해 하나 뒤로' })).toHaveProperty('disabled', true)
+    expect(within(rows[0]!).getByRole('button', { name: '보는 해 하나 앞으로' })).toHaveProperty('disabled', false)
+    expect(rows[1]!.textContent).toContain('비교할 해')
+    const b = within(rows[1]!).getByRole('button', { name: '비교할 해 고르기, 지금 2025년' }) as HTMLButtonElement
+    expect(b.textContent).toBe('2025년')
+    expect(b.disabled).toBe(true)
+    expect(within(rows[1]!).getByRole('button', { name: '비교할 해 하나 앞으로' })).toHaveProperty('disabled', true)
+    expect(within(rows[1]!).getByRole('button', { name: '비교할 해 하나 뒤로' })).toHaveProperty('disabled', true)
+    const quick = within(rows[1]!).getByRole('group', { name: '자주 쓰는 비교' })
+    expect(names(quick)).toEqual(['작년'])
+    expect(on(quick)).toEqual(['작년'])
+  })
+
+  it('AC-17704.1: 단위 줄의 [한 해]를 누르면 한 해 고르기를 준다', () => {
+    const { onView } = drawAt('many')
+    fireEvent.click(button('한 해'))
+    expect(onView.mock.lastCall![0]).toMatchObject({ unit: 'year', year: { a: '2026', rel: 'year', b: null } })
+  })
+
+  it('AC-17704.5: 한 달 — `그래프 칸` [일별](처음) · [주별] 고를 수 있고 [월별]은 막힘, 시안 글이 있고 [주별]을 누르면 그 칸을 준다', () => {
+    const { rows, onView } = drawAt('month')
+    const group = grainGroup()!
+    expect(rows[2]!.contains(group)).toBe(true)
+    expect(rows[2]!.textContent).toContain('그래프 칸')
+    expect(rows[2]!.textContent).toContain(GRAIN_NOTE)
+    expect(names(group)).toEqual(['일별', '주별', '월별'])
+    expect(on(group)).toEqual(['일별'])
+    expect(within(group).getAllByRole('button').map((one) => (one as HTMLButtonElement).disabled)).toEqual([false, false, true])
+    fireEvent.click(within(group).getByRole('button', { name: '주별' }))
+    expect(onView.mock.lastCall![0]).toMatchObject({ unit: 'month', grain: 'week' })
+  })
+
+  it('AC-17704.5: 한 해 — [월별]만 눌려 있고 [일별] · [주별]은 막힘. 여러 날 · 하루 · 한 주에는 그래프 칸 줄이 없다', () => {
+    drawAt('year')
+    const group = grainGroup()!
+    expect(on(group)).toEqual(['월별'])
+    expect(within(group).getAllByRole('button').map((one) => (one as HTMLButtonElement).disabled)).toEqual([true, true, false])
+    for (const unit of ['many', 'day', 'week'] as const) {
+      cleanup()
+      const { rows } = drawAt(unit)
+      expect(grainGroup()).toBeNull()
+      expect(rows).toHaveLength(2)
+    }
+  })
+
+  it('AC-17704.4: 한 해 보기를 이 창에서 불러오기 전이면 기간 칸 아래 `한 해 합계 카드는 …`([이 기간 불러오기] 굵게)이고, 불러온 뒤 · 한 달 보기에는 없다', () => {
+    drawAt('year')
+    const list = screen.getByRole('status')
+    expect(within(list).getAllByRole('listitem', { hidden: true }).map((one) => one.textContent)).toContain(YEAR_NOTE)
+    expect(list.querySelector('b')!.textContent).toBe('[이 기간 불러오기]')
+    cleanup()
+    drawAt('year', { loadedAt: '10:20' })
+    expect(document.body.textContent).not.toContain('한 해 합계 카드는')
+    cleanup()
+    drawAt('month')
+    expect(document.body.textContent).not.toContain('한 해 합계 카드는')
   })
 })
