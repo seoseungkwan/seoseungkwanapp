@@ -414,3 +414,48 @@ describe('AC-12608.7 비교할 쪽으로 읽은 옛 날은 기간이 정해진 �
     expect(whole.season!.values[1]![9]).toBe(old('2025-10-01', '2025-10-31').reduce((all, row) => all + row.totals.patients, 0))
   })
 })
+
+describe('AC-17711.1 71 연휴 앞뒤에 병원 휴진일', () => {
+  // 병원 정보 휴진일(지어낸 날): 2026-09-09(수)는 공휴일이 아니어서, 그날 쉬면 휴진일을 쳐야만 9/8 · 9/10이 연휴 앞뒤가 된다
+  const MID_WEEK = '2026-09-09'
+  const closedOn = (dates: readonly string[]): Partial<BoardSources> => ({
+    days: DAYS.filter((row) => !dates.includes(row.day)),
+    clinic: { name: '샘플정형외과의원', emr: 'bit', hours: DEFAULT_HOURS, closedDates: dates },
+  })
+
+  it('AC-17711.1: 휴진일도 공휴일처럼 쉬는 날로 쳐서 연휴 전날 · 다음 날을 정한다(holidayEffect의 closedDates)', () => {
+    const got = collectOps(sources(closedOn([MID_WEEK])))
+    const days = DAYS.filter((row) => row.day !== MID_WEEK)
+    expect(got.holiday).toEqual(holidayEffect({ today: TODAY, days, closedDates: [MID_WEEK] }))
+    // 휴진일을 치지 않은 셈과 다르다(9/8 · 9/10이 연휴 앞뒤에 든다)
+    expect(got.holiday).not.toEqual(holidayEffect({ today: TODAY, days }))
+    expect(got.holidayClosed).toBe(true)
+  })
+
+  it('AC-17711.1: 최근 12달 안 휴진일(2026-08-14 금)이 있으면 holidayClosed가 참이다', () => {
+    expect(collectOps(sources(closedOn(['2026-08-14']))).holidayClosed).toBe(true)
+    expect(collectOps(sources(closedOn(['2025-08-14', '2026-08-14', '2026-12-25']))).holidayClosed).toBe(true)
+  })
+
+  it('AC-17711.1: 휴진일이 없거나 모두 세는 범위(오늘 12달 전 같은 날 ~ 어제) 밖이면 공휴일만으로 세고 holidayClosed가 거짓이다(지금 그대로)', () => {
+    const plain = collectOps(sources())
+    expect(plain.holiday).toEqual(holidayEffect({ today: TODAY, days: DAYS }))
+    expect(plain.holidayClosed).toBe(false)
+    // 범위 밖: 12달 전 같은 날의 하루 앞 · 오늘 · 앞으로 올 날
+    const outside = ['2025-12-04', TODAY, '2026-12-25']
+    const got = collectOps(sources({ clinic: { name: '샘플정형외과의원', emr: 'bit', hours: DEFAULT_HOURS, closedDates: outside } }))
+    expect(got.holidayClosed).toBe(false)
+    expect(got.holiday).toEqual(plain.holiday)
+    expect(collectOps(sources({ clinic: { name: '샘플정형외과의원', emr: 'bit', hours: DEFAULT_HOURS, closedDates: [] } })).holidayClosed).toBe(false)
+    // 세는 범위 첫날 · 끝날(어제)은 안이다
+    expect(collectOps(sources({ clinic: { name: '샘플정형외과의원', emr: 'bit', hours: DEFAULT_HOURS, closedDates: ['2025-12-05'] } })).holidayClosed).toBe(true)
+    expect(collectOps(sources({ clinic: { name: '샘플정형외과의원', emr: 'bit', hours: DEFAULT_HOURS, closedDates: ['2026-12-04'] } })).holidayClosed).toBe(true)
+  })
+
+  it('AC-17711.1: 날 숫자가 없으면 71 줄이 없고 holidayClosed도 거짓이다. 조각에는 날짜 글을 싣지 않는다(합계만)', () => {
+    const none = collectOps(sources({ ...closedOn(['2026-08-14']), days: null }))
+    expect(none.holiday).toBeNull()
+    expect(none.holidayClosed).toBe(false)
+    expectTotalsOnly(collectOps(sources(closedOn(['2026-08-14']))))
+  })
+})

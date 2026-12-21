@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_TOTALS_TABS, type BoardTotals } from '@/lib/analytics/board'
 import { computeOps } from '@/lib/analytics/board/ops'
+import { eachDay, weekdayOf } from '@/lib/analytics/dates'
 import type { BoardCtx, BoardPeriod } from '@/types/statsBoard'
 import { peopleSources } from '../fixtures/people'
 import { ptPeriod, ptSources } from '../fixtures/patients'
@@ -17,13 +18,13 @@ import { blankSources, collectAll, type BoardSources } from './index'
 const { calls, fake, mode, seen } = vi.hoisted(() => {
   const calls: { tab: string; blank: boolean }[] = []
   // 탭 모으기가 받은 합친 의사랑 자료(uis) — AC-11110.1 시험만 본다
-  const seen: { tab: string; uis: unknown }[] = []
+  const seen: { tab: string; uis: unknown; clinic: unknown }[] = []
   const mode = { real: false, throwOn: null as string | null }
   const fake = (tab: string) => (src: unknown) => {
     const from = src as { clinic: { name: string }; totals: unknown; helper: { version: string | null }; uis?: unknown }
     const blank = from.totals === null
     calls.push({ tab, blank })
-    seen.push({ tab, uis: from.uis })
+    seen.push({ tab, uis: from.uis, clinic: from.clinic })
     if (mode.throwOn === tab && !blank) throw new TypeError("Cannot read properties of undefined (reading 'total')")
     return { tab, saw: from.clinic.name, version: from.helper.version, blank }
   }
@@ -157,7 +158,47 @@ describe('AC-10001.1 묶음 파일 collectAll: 탭 일곱의 모으기를 모아
     expect(blank.doctors).toEqual([])
     expect(blank.server).toEqual({ adCosts: [], doctorGoals: [], groupGoals: [], peers: null })
     expect(blank.helper).toEqual({ version: null, board: false })
-    expect(blank.clinic).toEqual({ name: '', emr: 'bit', hours: null })
+    expect(blank.clinic).toEqual({ name: '', emr: 'bit', hours: null, closedDates: [] })
+  })
+})
+
+describe('AC-17711.1 병원 정보 휴진일(BoardSources.clinic.closedDates)', () => {
+  // 지어낸 날 숫자: 2025-12-01 ~ 어제, 일요일 · 휴진일은 쉬고 내원 = 30 + 요일
+  const days = (closed: readonly string[]) =>
+    eachDay({ from: '2025-12-01', to: '2026-12-04' }).flatMap((ymd) =>
+      weekdayOf(ymd) === 7 || closed.includes(ymd)
+        ? []
+        : [{ schemaVersion: 2 as const, quality: 'valid' as const, day: ymd, partial: false, totals: { patients: 30 + weekdayOf(ymd), newPatients: 0, returning: 30 + weekdayOf(ymd), unknown: 0 }, rx: [], groups: [], revisit: { cohort: 0, within7: null, within14: null } }],
+    )
+  const c71 = (src: BoardSources) => {
+    const item = BOARD_ITEMS.find((one) => one.id === 'c71')!
+    return cardModel(item, collectAll(src), { doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+  }
+
+  it('AC-17711.1: 빈 자료의 휴진일은 빈 목록이고, 탭 모으기가 던져 빈 자료로 다시 모아도 휴진일은 그대로 넘긴다', () => {
+    expect(blankSources(PERIOD).clinic.closedDates).toEqual([])
+    mode.throwOn = 'ops'
+    const clinic = { name: '샘플정형외과의원', emr: 'bit' as const, hours: null, closedDates: ['2026-08-14'] }
+    collectAll(sources({ clinic, helper: { version: '0.18.0', board: true }, totals: { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null } }))
+    expect(calls.filter((call) => call.tab === 'ops')).toEqual([
+      { tab: 'ops', blank: false },
+      { tab: 'ops', blank: true },
+    ])
+    expect(seen.filter((one) => one.tab === 'ops').map((one) => one.clinic)).toEqual([clinic, clinic])
+  })
+
+  it('AC-17711.1: 휴진일(2026-08-14 금)이 최근 12달 안이면 71 카드에 꼬리표 병원 휴진일 포함이 붙고, 없거나 범위 밖이면 없다', () => {
+    mode.real = true
+    const closed = ['2026-08-14']
+    const withClosed = c71(sources({ days: days(closed), clinic: { name: '샘플정형외과의원', emr: 'bit', hours: null, closedDates: closed } }))
+    expect(withClosed.kind).toBe('ok')
+    if (withClosed.kind !== 'ok') return
+    expect(withClosed.tags).toContain('병원 휴진일 포함')
+    for (const closedDates of [undefined, [], ['2025-08-14'], ['2027-01-04']]) {
+      const got = c71(sources({ days: days(closed), clinic: { name: '샘플정형외과의원', emr: 'bit', hours: null, ...(closedDates === undefined ? {} : { closedDates }) } }))
+      expect(got.kind, JSON.stringify(closedDates)).toBe('ok')
+      if (got.kind === 'ok') expect(got.tags, JSON.stringify(closedDates)).not.toContain('병원 휴진일 포함')
+    }
   })
 })
 

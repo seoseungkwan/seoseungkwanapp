@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import type { BoardTabId, ItemId, ItemSize, SummaryCell } from '@/types/statsBoard'
+import type { BoardTabId, ItemId, ItemSize, SummaryCell, TemplateId } from '@/types/statsBoard'
 import {
   BOARD_GROUPS,
   BOARD_ITEMS,
@@ -189,6 +189,14 @@ const HOW_CHANGED: Record<string, (notes: string) => string> = {
   c102: () => STAY_HOW,
 }
 
+// stats-restore(통계 판에 옛 통계 화면 기능 되살리기)가 바꾼 것 — notes.md · §19 표(stats-board 시안 · 설계)는 옛 글 그대로라 그 위에 얹어 견준다
+// AC-17711.2 71 [?] 글 · AC-17709.4 6 크기 · AC-17712.1 월간 보고서 틀 끝에 다섯 장
+const HOLIDAY_HOW = '연휴 전날·다음 날에 환자가 평소보다 많이 오는지 봐요. 그런 날의 하루 평균 내원을 평소 날과 견주고, 연휴는 공휴일이나 병원 휴진일이 든 쉬는 날을 세요.'
+const RESTORE_HOW: Partial<Record<ItemId, string>> = { c71: HOLIDAY_HOW }
+const RESTORE_SIZE: Partial<Record<ItemId, ItemSize>> = { c6: 'M' }
+const MONTHREPORT_ADDED: readonly ItemId[] = ['c6', 'c85', 'c21', 'c31', 'c93']
+const RESTORE_TEMPLATE: Partial<Record<TemplateId, readonly ItemId[]>> = { monthreport: MONTHREPORT_ADDED }
+
 describe('AC-10001.1 항목 목록: 89개 · id 겹침 없음 · 탭별 수', () => {
   it('AC-10001.1 · AC-10032.1 · AC-10905.1: 모두 89개(c102 더함)이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
     expect(BOARD_ITEMS).toHaveLength(89)
@@ -268,7 +276,8 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다(§19 바꿀 글 · 치료�
     expect(noteRows()).toHaveLength(96)
     const want = liveNoteRows().map((row) => {
       const tab = TAB_IDS.find((id) => NOTE_TAB[id] === row.tab) ?? 'summary'
-      return { ...row, tab: NEW_TAB[tab], group: newGroupName(tab, row.group), title: newTitle(row.title) }
+      const size = RESTORE_SIZE[byOldTitle(row.title)?.id ?? 'c0']
+      return { ...row, tab: NEW_TAB[tab], group: newGroupName(tab, row.group), title: newTitle(row.title), size: size === undefined ? row.size : SIZE_WORD[size] }
     })
     expect(want).toHaveLength(89)
     expect(mine).toEqual(want)
@@ -337,9 +346,11 @@ describe('AC-10001.5 · AC-10032.3 보고 틀 6개', () => {
       const live = titles.filter((title) => !GONE_TITLES.includes(title))
       return { name: match[1], per: match[3] === '이번 달' ? 'this' : 'last', items: live.map((title) => byOldTitle(title)?.id ?? `없음:${title}`) }
     })
-    expect(BOARD_TEMPLATES.map(({ name, per, items }) => ({ name, per, items: [...items] }))).toEqual(notes)
-    expect(BOARD_TEMPLATES.map((tpl) => tpl.id)).toEqual(['monthly', 'weekly', 'marketing', 'sentence', 'monthreport', 'injweek'])
-    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 6, 11, 6, 10, 6])
+    const ids = BOARD_TEMPLATES.map((tpl) => tpl.id)
+    const want = notes.map((tpl, i) => ({ ...tpl, items: [...tpl.items, ...(RESTORE_TEMPLATE[ids[i]!] ?? [])] }))
+    expect(BOARD_TEMPLATES.map(({ name, per, items }) => ({ name, per, items: [...items] }))).toEqual(want)
+    expect(ids).toEqual(['monthly', 'weekly', 'marketing', 'sentence', 'monthreport', 'injweek'])
+    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 6, 11, 6, 15, 6])
   })
 
   it('AC-10032.3: 주간 회의 기본 항목에 61 · 64가 없다', () => {
@@ -366,7 +377,7 @@ describe('AC-10001.6 항목마다 [?] 글', () => {
       const row = SPEC.find((one) => idOf(one) === item.id && one.place === '도움말')
       // §19 '지금 글'은 지금 목록 글과 같아야 그 줄이 그 카드를 가리킨다
       if (row !== undefined) expect(row.now, `${item.id} §19 지금 글`).toBe(now)
-      expect(item.how, item.id).toBe(row?.next ?? now)
+      expect(item.how, item.id).toBe(RESTORE_HOW[item.id] ?? row?.next ?? now)
     }
   })
 })
@@ -386,7 +397,7 @@ describe('AC-10034.1 · AC-10034.2 · AC-10034.3 §19 표 가운데 근거가 re
     if (isCardRow(row)) {
       const item = itemById(idOf(row)!)
       expect(item, where).toBeDefined()
-      expect(row.place === '제목' ? item!.title : item!.how, where).toBe(row.next)
+      expect(row.place === '제목' ? item!.title : item!.how, where).toBe(row.place === '제목' ? row.next : (RESTORE_HOW[item!.id] ?? row.next))
     } else if (isTabRow(row)) {
       expect(tabName(tabIdOf(row) as BoardTabId), where).toBe(row.next)
     } else if (isGroupRow(row)) {
@@ -551,5 +562,35 @@ describe('AC-10905.1 · AC-10907.3 카드 102 환자가 머문 시간', () => {
     expect(section('카드 [?] 설명 (어떻게 세나요?)')).toContain(
       '- 환자가 머문 시간: 접수부터 그 내원의 마지막 수납까지 잰 분을 줄 세운 가운데값이에요. 볼·뺄 처방 코드로 거른 내원만 세요.',
     )
+  })
+})
+
+// ── stats-restore: ⑪ 71 [?] 글 · ⑨ 6 크기 · ⑬ 월간 보고서 틀 ──
+describe('AC-17711.2 · AC-17709.4 · AC-17712.1 stats-restore 카드 목록 고침', () => {
+  it('AC-17711.2: 71 연휴 앞뒤 날 내원 [?](어떻게 세나요?) 글은 공휴일이나 병원 휴진일이 든 쉬는 날을 센다는 글이다', () => {
+    const item = itemById('c71')!
+    expect(item.title).toBe('연휴 앞뒤 날 내원')
+    expect(item.how).toBe('연휴 전날·다음 날에 환자가 평소보다 많이 오는지 봐요. 그런 날의 하루 평균 내원을 평소 날과 견주고, 연휴는 공휴일이나 병원 휴진일이 든 쉬는 날을 세요.')
+  })
+
+  it('AC-17709.4: 6 신환 1명당 매출의 크기는 M이고 나머지 칸은 그대로다', () => {
+    expect(itemById('c6')).toMatchObject({ id: 'c6', cat: '6', tab: 'patients', group: 'p1', title: '신환 1명당 매출', size: 'M', status: 'a', source: 'saved', rx: true, doc: true, bit: false, period: 'view' })
+  })
+
+  it('AC-17712.1: 월간 보고서 틀은 지금 열 장 뒤에 6 · 85 · 21 · 31 · 93을 이 차례로 더한 열다섯 장(15 / 89)이고 다른 틀은 그대로다', () => {
+    const tpl = BOARD_TEMPLATES.find((one) => one.id === 'monthreport')!
+    expect(tpl.name).toBe('월간 보고서')
+    expect(tpl.per).toBe('last')
+    expect(tpl.items).toEqual(['c88', 'c1', 'c2', 'c18', 'c19', 'c28', 'c42', 'c50', 'c87', 'c3', 'c6', 'c85', 'c21', 'c31', 'c93'])
+    expect(tpl.items.map((id) => itemById(id)!.title).slice(10)).toEqual(['신환 1명당 매출', '목표를 얼마나 채웠나요?', '연령·보험·동네', '치료를 몇 번까지 받나', '12달 예약·취소·안 옴'])
+    expect(`${new Set(tpl.items).size} / ${BOARD_ITEMS.length} 고름`).toBe('15 / 89 고름')
+    const others = Object.fromEntries(BOARD_TEMPLATES.filter((one) => one.id !== 'monthreport').map((one) => [one.id, [...one.items]]))
+    expect(others).toEqual({
+      monthly: ['c1', 'c2', 'c5', 'c3', 'c4', 'c7', 'c18', 'c19', 'c28', 'c35', 'c31', 'c50', 'c85', 'c87', 'c93'],
+      weekly: ['c72', 'c18', 'c69', 'c70', 'c98', 'c85'],
+      marketing: ['c18', 'c25', 'c21', 'c79', 'c27', 'c6', 'c28', 'c37', 'c22', 'c23', 'c84'],
+      sentence: ['c18', 'c1', 'c45', 'c87', 'c28', 'c42'],
+      injweek: ['c54', 'c55', 'c56', 'c33', 'c34', 'c52'],
+    })
   })
 })

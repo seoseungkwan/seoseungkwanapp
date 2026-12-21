@@ -126,7 +126,7 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
     sunap: parts.sunap,
     rxGroups: groups.state === 'ready' ? groups.groups : [],
     doctors: doctorsOf(totals, bit),
-    clinic: { name: parts.hospitalName, emr: emrOf(profile), hours: profile.state === 'ready' ? profile.profile.hours : null },
+    clinic: clinicOf(parts.hospitalName, profile),
     staff: extras.staff,
     schedule: extras.schedule,
     inventory: extras.inventory,
@@ -134,6 +134,12 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
     helper: { version, board: version !== null && compareVersions(version, BOARD_HELPER) >= 0 },
     uis: parts.uis ?? null,
   }
+}
+
+// 병원 정보: 진료시간 · 휴진일(stats-restore AC-17711.1)은 다 읽었을 때만(읽는 중 · 실패면 진료시간 null · 휴진일 칸 없음 = 공휴일만)
+function clinicOf(name: string, profile: ClinicProfileView): BoardSources['clinic'] {
+  if (profile.state !== 'ready') return { name, emr: emrOf(profile), hours: null }
+  return { name, emr: emrOf(profile), hours: profile.profile.hours, closedDates: [...profile.profile.closedDates] }
 }
 
 // 원장님 고르기 목록(AC-10026.1 · AC-10027.6): board 합계 원장님 줄('d:' + 접수 원장님 코드, 합치기 전 판은 code 칸)마다 이름을 붙인다.

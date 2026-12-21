@@ -393,6 +393,7 @@ function c77(data: BoardData, ctx: BoardCtx): CardModel {
 // ── 71 휴일 앞뒤 ──
 
 const FEW_DAYS = 5
+const HOLIDAY_CLOSED_TAG = '병원 휴진일 포함'
 function c71(data: BoardData): CardModel {
   const rows = data.slices.ops.holiday
   if (rows === null) return empty(NO_DATA)
@@ -410,7 +411,9 @@ function c71(data: BoardData): CardModel {
   const top = shown.reduce<(typeof rows)[number] | null>((best, row) => (best === null || Math.abs(row.vsUsual!) > Math.abs(best.vsUsual!) ? row : best), null)
   const phrase =
     top === null ? null : top.vsUsual === 0 ? `${top.name}은 평소와 같아요` : `${top.name}은 평소보다 ${Math.abs(top.vsUsual!)}% ${top.vsUsual! > 0 ? '많아요' : '적어요'}`
-  return ok({ phrase, viz: tableViz(table), table })
+  // 병원 정보 휴진일도 쉬는 날로 쳐서 셌으면 꼬리표(stats-restore AC-17711.1)
+  const tags = data.slices.ops.holidayClosed === true ? [HOLIDAY_CLOSED_TAG] : []
+  return ok({ phrase, viz: tableViz(table), table, tags })
 }
 
 // ── 93 · 94 예약 탭 ──

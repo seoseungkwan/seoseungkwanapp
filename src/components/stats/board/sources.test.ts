@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { comparePlan, stepsOf, type ReadStep } from '@/components/admin/compare/stats/plan'
+import { compareReady } from '@/components/admin/compare/stats/source'
+import { cardOf, partsOf, serve, tabBoard, testClinic, TEST_TODAY } from '@/components/admin/compare/stats/testParts'
 import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { rangeOf } from '@/components/stats/view'
+import { addDays } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import type { DayPayload } from '@/types/payload'
@@ -120,7 +124,7 @@ describe('AC-12517.1: 새 파일만으로 통계 탭과 같은 자료를 모은�
       ['2026-11-10', 9],
     ])
     expect(src.revenue).toEqual({ range: RANGE, lastDay: '2026-12-04', days: [sale('2026-11-10', 1000)], codes: [], monthCodes: [], groups: [], noDayCodes: false })
-    expect(src.clinic).toEqual({ name: '가짜의원', emr: 'bit', hours: defaultProfile().hours })
+    expect(src.clinic).toEqual({ name: '가짜의원', emr: 'bit', hours: defaultProfile().hours, closedDates: [] })
     expect(src.helper).toEqual({ version: null, board: false })
     expect([src.bit, src.wide, src.split, src.totals, src.uis]).toEqual([null, null, null, null, null])
     expect(pure.boardSources(parts({ revenue: null }), EXTRAS).revenue).toBeNull()
@@ -208,4 +212,51 @@ describe('AC-12605.1 비교할 쪽을 고른 기간(stats-compare)', () => {
     expect(given.lines).toBe(lines)
     expect(pure.reportSources(main, other, { totals: totalsOf(), revenue: null })).toMatchObject({ bit: null, split: null, doctorRx: null, lines: null })
   })
+})
+
+describe('AC-17711.1 · AC-17711.3 병원 정보 휴진일을 71 셈에 넘김', () => {
+  // 지어낸 휴진일. 2026-08-14(금)는 최근 12달 안이다
+  const CLOSED = ['2026-08-14', '2026-09-09']
+  const ready = (closedDates: string[]): ClinicProfileView =>
+    ({ state: 'ready', profile: { ...defaultProfile(), emr: 'bit', closedDates }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }) as ClinicProfileView
+  const tagsOf = (model: ReturnType<typeof cardOf>) => (model.kind === 'ok' ? model.tags : null)
+
+  it('AC-17711.1: boardSources는 병원 정보 휴진일(profile.closedDates)을 clinic.closedDates로 채운다(병원 정보를 저장하지 않았으면 빈 목록)', () => {
+    expect(pure.boardSources(parts({ profile: ready(CLOSED) }), EXTRAS).clinic).toEqual({ name: '가짜의원', emr: 'bit', hours: defaultProfile().hours, closedDates: CLOSED })
+    expect(pure.boardSources(parts({ profile: ready([]) }), EXTRAS).clinic.closedDates).toEqual([])
+    // 읽는 중 · 실패는 진료시간처럼 쓰지 않는다(없으면 [] — 공휴일만)
+    const loading = { ...ready(CLOSED), state: 'loading' } as unknown as ClinicProfileView
+    expect(pure.boardSources(parts({ profile: loading }), EXTRAS).clinic.closedDates ?? []).toEqual([])
+  })
+
+  it('AC-17711.1: 휴진일을 채운 자료로 모으면 71 카드에 꼬리표 병원 휴진일 포함이 붙는다', () => {
+    const days = Array.from({ length: 300 }, (_, i) => day(addDays(TODAY, -300 + i), 20)).filter((row) => !CLOSED.includes(row.day))
+    const src = pure.boardSources(parts({ profile: ready(CLOSED), days, wide: { state: 'ready', days, retry: () => undefined } }), EXTRAS)
+    expect(tagsOf(cardOf('c71', collectAll(src)))).toEqual(['병원 휴진일 포함'])
+    const plain = pure.boardSources(parts({ profile: ready([]), days, wide: { state: 'ready', days, retry: () => undefined } }), EXTRAS)
+    expect(tagsOf(cardOf('c71', collectAll(plain)))).toEqual([])
+  })
+
+  it(
+    'AC-17711.3: 의원 비교는 그 의원 clinic_profiles.closed_dates로 통계 탭과 같은 71 카드를 낸다. 병원 정보를 저장하지 않은 의원은 공휴일만이다',
+    () => {
+      const clinic = testClinic('many')
+      const span = { kind: 'month', month: '2026-11' } as const
+      const steps = stepsOf(comparePlan('ops', span, TEST_TODAY), clinic.emr)
+      const withClosed = (step: ReadStep) =>
+        serve(clinic, step).map((row) => (step.fn !== 'snapshot' && step.kind === 'clinic_profiles' ? { ...(row as object), closed_dates: CLOSED } : row))
+      const compared = compareReady({ hospital: clinic.hospital, parts: partsOf(steps, withClosed), span, today: TEST_TODAY })
+      expect(compared.src.clinic.closedDates).toEqual(CLOSED)
+      const tab = tabBoard(clinic, span).src
+      const tabCard = cardOf('c71', collectAll({ ...tab, clinic: { ...tab.clinic, closedDates: CLOSED } }))
+      const card = cardOf('c71', compared.data)
+      expect(tagsOf(card)).toEqual(['병원 휴진일 포함'])
+      expect(card).toEqual(tabCard)
+      // 병원 정보 줄이 없는(휴진일 없음) 의원
+      const none = compareReady({ hospital: clinic.hospital, parts: partsOf(steps, (step) => serve(clinic, step)), span, today: TEST_TODAY })
+      expect(tagsOf(cardOf('c71', none.data))).toEqual([])
+      expect(cardOf('c71', none.data)).toEqual(cardOf('c71', tabBoard(clinic, span).data))
+    },
+    300_000,
+  )
 })

@@ -3,7 +3,7 @@ import { rxCatalog } from '@/components/stats/rxPickView'
 import type { RxLine } from '@/components/stats/view'
 import type { OpsAppts, OpsPrevVisits, OpsVisits } from '@/lib/analytics/board/ops'
 import type { StayTotals } from '@/lib/analytics/board/stays'
-import { addMonths, addMonthsToDay, compareYmd, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, addMonthsToDay, compareYmd, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { holidayEffect, type HolidayRow } from '@/lib/analytics/holidayEffect'
 import { foldHours, foldWindow, VISIT_HOURS } from '@/lib/analytics/visitHours'
 import { monthTrend, rateSummary } from '@/lib/calendar/counts'
@@ -49,6 +49,8 @@ export type OpsSlice = {
   season: OpsSeason | null
   seasonBy: Record<string, OpsSeasonMonth>
   holiday: HolidayRow[] | null
+  /** 71이 센 최근 12달 안에 병원 정보 휴진일이 있어 공휴일과 함께 쳤다(꼬리표 '병원 휴진일 포함', stats-restore AC-17711.1). 옛 조각에는 칸이 없다 */
+  holidayClosed?: boolean
   calendar: OpsCalendar | 'reading' | 'failed' | null
   appts: OpsAppts | null
   prevAppts: OpsAppts | null
@@ -155,6 +157,13 @@ function steadyDays({ period }: BoardSources, days: SavedDays, months = false): 
   return days.filter((row) => compareYmd(row.day, first) >= 0 || (months && whole(row.day)))
 }
 
+/** 71이 세는 범위(holidayEffect와 같은 최근 12달: 오늘 12달 전 같은 날 ~ 어제) 안의 병원 휴진일 */
+function closedIn(today: string, closedDates: readonly string[]): string[] {
+  const from = addMonthsToDay(today, -12)
+  const to = addDays(today, -1)
+  return closedDates.filter((day) => compareYmd(day, from) >= 0 && compareYmd(day, to) <= 0)
+}
+
 /** 77 최근 3해 달별 내원 합 */
 function seasonOf(src: BoardSources, days: SavedDays): OpsSeason {
   const year = Number(src.period.today.slice(0, 4))
@@ -215,6 +224,7 @@ export function collectOps(src: BoardSources): OpsSlice {
   const ops = src.totals?.ops ?? null
   const heat = src.bit?.hours ?? null
   const days = src.days
+  const closed = closedIn(src.period.today, src.clinic.closedDates ?? [])
   return {
     board: ops !== null,
     heat,
@@ -225,7 +235,8 @@ export function collectOps(src: BoardSources): OpsSlice {
     perStaff: perStaffOf(src, heat, src.schedule),
     season: days === null ? null : seasonOf(src, steadyDays(src, days, true)),
     seasonBy: seasonByOf(src),
-    holiday: days === null ? null : holidayEffect({ today: src.period.today, days: steadyDays(src, days) }),
+    holiday: days === null ? null : holidayEffect({ today: src.period.today, days: steadyDays(src, days), closedDates: closed }),
+    holidayClosed: days !== null && closed.length > 0,
     calendar: calendarOf(src),
     appts: ops?.appts ?? null,
     prevAppts: ops?.prevAppts ?? null,
