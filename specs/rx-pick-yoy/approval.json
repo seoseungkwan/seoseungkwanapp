@@ -1,0 +1,22 @@
+{
+  "status": "approved",
+  "feature": "rx-pick-yoy",
+  "approved_at": "2026-12-21T00:06:07Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "db39912e81b922d884f3d48886c893e09866e7a81344f0cfc684479a0a10e1ba",
+  "scope": [
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/board/custom/rx.test.tsx",
+    "src/components/stats/board/custom/rx.tsx",
+    "src/components/stats/board/models/rx.test.ts",
+    "src/components/stats/board/models/rx.ts",
+    "src/components/stats/board/periods.ts",
+    "src/components/stats/board/viewPick.test.ts",
+    "src/components/stats/board/viewPick.ts",
+    "src/components/stats/board/yearAgo.test.ts",
+    "src/components/stats/board/yearAgo.ts",
+    "src/components/stats/useYearAgoDays.test.ts",
+    "src/components/stats/useYearAgoDays.ts"
+  ]
+}
