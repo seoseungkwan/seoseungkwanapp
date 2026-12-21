@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "privacy-wide",
-  "approved_at": "2026-12-21T14:41:08Z",
+  "approved_at": "2026-12-21T14:50:51Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "39708b45c22de1a7c4c592bf6e2654bc8639a84b29ff151581da8a8c91dba041",
+  "spec_sha256": "04ef05164dc5706a7de3dbe2e0d37486b006007ff8821babc2cd2f0d00c623f3",
   "scope": [
     "src/lib/forms/*.test.ts",
     "src/lib/forms/ai.ts",

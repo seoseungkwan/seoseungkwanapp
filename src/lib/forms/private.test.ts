@@ -14,6 +14,7 @@ const WIDE = [
   ['나눔표 앞뒤 빈칸 전화', '010 - 1234 - 5678'],
   ['점으로 나눈 전화', '010.1234.5678'],
   ['구역번호 괄호', '(02)123-4567'],
+  ['닫는 괄호만', '055)123-4567'],
   ['지역 번호 빈칸', '055 123 4567'],
   ['050 번호', '0505-123-4567'],
   ['+82 전화', '+82 10-1234-5678'],
@@ -24,7 +25,7 @@ const WIDE = [
   ['점으로 나눈 주민번호', '900101.1234567'],
 ] as const
 const NARROW = ['010-1234-5678', '01012345678', '900101-1234567', '9001011234567', 'a.b@clinic.kr'] as const
-const PLAIN = ['2026.12.21', '09:00-18:00', '1588-1234', '월~금 오전 9시', '643501250', '052300041', '가상정(051234567) 1정', '12월 24일 휴진', '12.05 0900 - 1800', '09:00 1500 - 3000원'] as const
+const PLAIN = ['2026.12.21', '09:00-18:00', '1588-1234', '월~금 오전 9시', '643501250', '052300041', '가상정(051234567) 1정', '12월 24일 휴진', '12.05 0900 - 1800', '12.02 0900 - 1800', '2026-12-02 1000 - 1300', '09:00 1500 - 3000원'] as const
 const cardAnswer = (name: string) => JSON.stringify({ cards: [{ year: null, month: 12, day: 24, endMonth: null, endDay: null, name, status: '휴진' }] })
 
 describe('AC-17901.1: 바깥 AI로 보내고 받는 서식 글은 넓은 개인정보 모양도 막는다', () => {
@@ -55,7 +56,7 @@ describe('AC-17901.1: 바깥 AI로 보내고 받는 서식 글은 넓은 개인�
     expect(guideFromAnswer(answer('문의는 데스크로'), '문의는 데스크로').ok).toBe(true)
     const narrow = guideFromAnswer(answer('문의 010-1234-5678'), '문의 010-1234-5678')
     expect(narrow.ok).toBe(false)
-    expect(guideFromAnswer(answer('문의 010 1234 5678'), '문의 010 1234 5678')).toEqual(narrow)
+    expect(guideFromAnswer(answer('문의 (02)123-4567'), '문의 (02)123-4567')).toEqual(narrow)
   })
   it('AC-17901.1: 보내고 받는 글을 보는 세 파일은 isPrivateText 한 곳으로 본다', () => {
     for (const name of ['ai.ts', 'guideAi.ts', 'guideDrawing.ts']) {

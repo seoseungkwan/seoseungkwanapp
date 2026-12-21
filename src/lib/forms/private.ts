@@ -5,10 +5,10 @@ import { hasPrivateShape } from '@/lib/payload/validate'
 // 붙여 쓴 9~11자리는 더 보지 않는다: 0으로 시작하는 9자리 처방코드가 있다(붙여 쓴 01x 전화는 hasPrivateShape가 막는다)
 const SEP = ' *[-. ] *' // 나눔 하나(앞뒤 빈칸 허용)
 const OPT = ' *[-. ]? *' // 나눔 있어도 없어도
-const BOXED_PHONE = new RegExp(`(?<!\\d)(?:\\+82${OPT}\\(?0?\\d{1,2}\\)?|\\(0\\d{1,2}\\))${OPT}\\d{3,4}${OPT}\\d{4}(?!\\d)`)
-// 나눔 있는 전화는 실제 국번 모양으로만 본다: '12.05 0900 - 1800'처럼 날짜 · 시간 뒤 0을 국번으로 읽지 않게
+const BOXED_PHONE = new RegExp(`(?<!\\d)(?:\\+82${OPT}\\(?0?\\d{1,2}\\)?|\\(?0\\d{1,2}\\))${OPT}\\d{3,4}${OPT}\\d{4}(?!\\d)`)
+// 나눔 있는 전화는 실제 국번 모양으로만, 앞이 날짜 나눔(. - /)이 아닐 때만 본다: '12.05 0900 - 1800' · '12.02 0900 - 1800'처럼 날짜 뒤 시간을 전화로 읽지 않게
 const AREA = '(?:02|0[3-6][1-5]|01[016789]|070|080|050\\d?)'
-const SPLIT_PHONE = new RegExp(`(?<!\\d)${AREA}(?:${SEP}\\d{3,4}${OPT}|${OPT}\\d{3,4}${SEP})\\d{4}(?!\\d)`)
+const SPLIT_PHONE = new RegExp(`(?<![\\d./-])${AREA}(?:${SEP}\\d{3,4}${OPT}|${OPT}\\d{3,4}${SEP})\\d{4}(?!\\d)`)
 const SPLIT_NATIONAL_ID = /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]) *[. ] *\d{7}(?!\d)/
 const SHAPES = [BOXED_PHONE, SPLIT_PHONE, SPLIT_NATIONAL_ID]
 const DASHES = /[－—–―‐‑−ㅡ]/g
