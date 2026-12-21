@@ -77,6 +77,7 @@ const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
 const isVersion = (x: unknown): x is string => typeof x === 'string' && VERSION.test(x)
 const SHA256 = /^[0-9a-f]{64}$/
 const INSTITUTION = /^\d{8}$/
+const UPLOAD_KEY = /^(?:|[0-9a-f]{64})$/
 
 const REPLY_KEYS = {
   result: ['data'],
@@ -130,10 +131,11 @@ export function checkHello(data: unknown): HelloData | null {
   return { link: 'extension', ...helper, extensionVersion: data.extensionVersion, extensionProtocol: data.extensionProtocol as number }
 }
 
-/** bit.check 답: {steps, registered, institutionCode?}. 병원 이름은 도우미가 주지 않는다(hospitalName은 모르는 칸, AC-005.10) */
+/** bit.check 답: {steps, registered, institutionCode?, uploadKey?}. uploadKey는 물었을 때만(빈 글자 또는 64자리 16진수, spec quiet-upload REQ-18203). 병원 이름은 도우미가 주지 않는다(hospitalName은 모르는 칸, AC-005.10) */
 function isBitCheck(d: Rec): boolean {
-  if (!exactKeys(d, ['steps', 'registered'], ['institutionCode']) || !isBool(d.registered)) return false
+  if (!exactKeys(d, ['steps', 'registered'], ['institutionCode', 'uploadKey']) || !isBool(d.registered)) return false
   if (d.institutionCode !== undefined && !(typeof d.institutionCode === 'string' && INSTITUTION.test(d.institutionCode))) return false
+  if (d.uploadKey !== undefined && !(typeof d.uploadKey === 'string' && UPLOAD_KEY.test(d.uploadKey))) return false
   const steps = d.steps
   return (
     Array.isArray(steps) &&

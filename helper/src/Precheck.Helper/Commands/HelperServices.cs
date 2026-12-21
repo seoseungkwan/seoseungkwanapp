@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Precheck.Core.Bit;
 using Precheck.Core.Protocol;
+using Precheck.Core.Quiet;
 using Precheck.Core.Registration;
 using Precheck.Windows;
 
@@ -17,6 +18,12 @@ internal static class HelperServices
     public static string DataDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seoseungkwan", "PrecheckHelper", "data");
 
+    /// <summary>올리기 열쇠를 읽을 수 있는 때(spec quiet-upload AC-18203.3). 창구 모드의 조용한 올리기만 연다. 이 프로그램에 하나다.</summary>
+    public static QuietGate QuietGate { get; } = new QuietGate();
+
+    /// <summary>올리기 열쇠 자리(<c>data\upload-key.dat</c>, DPAPI CurrentUser + 따로 둔 구분자).</summary>
+    public static UploadKeyStore UploadKeys() => new UploadKeyStore(DataDirectory(), new DpapiProtector(UploadKeyStore.EntropyBytes), QuietGate);
+
     public static BitServices Create()
     {
         var store = new RegistrationStore(DataDirectory(), new DpapiProtector());
@@ -24,7 +31,7 @@ internal static class HelperServices
         // 비트 통계 화면(claim.month의 83·83D·47 표)도 만들기만 한다. 화면 DLL은 claim.month를 처리할 때 처음 불러온다
         // 비트에 병원 범위가 여럿이면 등록 때 병원 고르기 창을 띄운다(AC-005.19)
         return new BitServices(locator, new SqlBitConnector(), new VendorLogin(), new ConfirmWindow(), store, screens: new VendorGridExport(),
-            pick: new HospitalPickWindow());
+            pick: new HospitalPickWindow(), uploadKeys: UploadKeys());
     }
 
     /// <summary>등록해 둔 설치 위치(원본 '이전에 선택한 설치'). 등록을 읽지 못하면 없는 것으로 본다.</summary>
