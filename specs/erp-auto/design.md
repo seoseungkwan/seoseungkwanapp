@@ -20,7 +20,7 @@
 
 | 새 자리 | 하는 일 | TASK |
 |---|---|---|
-| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.2). `Precheck.sln`은 그대로 | 1 |
+| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.3). `Precheck.sln`은 그대로 | 1 |
 | `helper/src/ErpAuto.Core/` (netstandard2.0) | 계약(`Contracts/`) · 시간표 규칙(`Schedule/`) · (2판) 제품 이름표(`Update/`). **다른 ErpAuto · `Precheck` 프로젝트를 참조하지 않는다**(일꾼이 네트워크 DLL을 싣지 않게) | 1 · 9 |
 | `helper/src/ErpAuto.Uis/` (netstandard2.0, 참조 없음) | 의사랑 모양 · 엑셀 읽기 · 칸 계획 · 쪽지 · 코드 설정 · 아래쪽 표 맞춰 보기(`TwoGridMatch`) | 2 · 12 |
 | `helper/src/ErpAuto.Fstat/` (net48, FlaUI만) | `IFstatDriver` · FStat 운전기 · 한 번 클릭 줄 고르기 | 4 · 11 |
@@ -68,9 +68,9 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
   "scheduleOwner": "standalone"  // "standalone" | "helper"(나중). 화면에 없음, 가져오기로 못 바꿈
 }
 ```
-- 고정 값(설정 아님): 쉬는 시간 2분 · 다시 하기 10분 · 하루 세 번 · 놓친 날 7일 · 회차 40분 · 보고서 하나 2분 · ERP 단계 10분 · 기록 90일 · 새 판 확인 6시간
+- 고정 값(설정 아님): 쉬는 시간 2분 · 다시 하기 10분 · 하루 세 번 · 놓친 날 7일 · 회차 40분 · 보고서 하나 2분(`codes-year`는 5분 · 3분, AC-17015.9) · ERP 단계 10분 · 기록 90일 · 새 판 확인 6시간
 - 내보내기 파일 `ERP자동마감_설정.json` = `{ "v": 1, "auto": …, "codes": … }`. 가져오기는 64KiB까지, `on` · `scheduleOwner` 무시
-- `codes.json` = `{ "v": 1, "at": "YYYY-MM-DD", "rows": [{ "code", "name", "qty" }] }` — 2,000줄까지
+- `codes.json` = `{ "v": 1, "at": "YYYY-MM-DD", "days": { "YYYY-MM-DD": [{ "code", "name", "qty", "amount" }] }, "rows": [{ "code", "name", "qty" }], "all"?: { "at": "YYYY-MM-DD", "year": true|false, "rows": [{ "code", "name", "qty" }] } }` — `rows` 2,000줄, `all.rows`는 5,000줄씩 더해지고 30일이 지나도 남는다(AC-17015.10)
 - `state.json` = `{ "v": 1, "installed": "YYYY-MM-DD", "autoOnSince": "YYYY-MM-DD"|null, "firstNowDone": true|false, "erpHospitalHash": "<sha256 hex>"|null, "days": { "YYYY-MM-DD": { "s": "done|zero|skipped|stopped|failed|partial", "tries": 0~3, "cells": n, "code": "E-…"|null, "how": "auto|missed|now|retry" } } }` — 30일 넘은 날은 지운다. `erpHospitalHash`는 TASK-12(2판) 전까지 늘 null
 - `logs\YYYY-MM.log` — 10절 · `erp-browser\<chrome|edge>\` — ERP 창 전용 프로필
 
@@ -83,13 +83,15 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | `check` | 없음 | `{ ok, fstat: "running"|"login"|"none", version: "6.0.0.9"|null, screen: true|false }` |
 | `export` | `date: "YYYY-MM-DD"` | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
 | `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty }] }` |
+| `codes-year` | 없음 | `progress`(한 번에 받을 때 total 1, 나눠 받을 때 total 4) → `{ ok, from, to, rows: [{ code, name, qty }], missing?: [{ from, to }], code?: "E-…", cut?: n }`(`missing` · `code`는 일부만 받았을 때, `cut`은 5,000개를 넘어 뺀 수) |
 | `cancel` | 없음 | `{ ok }` (도는 일은 AC-17011.8 규칙으로 `E-AUTO-CANCELLED`) |
 | `update` | `version` · `sha256` · `sig` · `zip: base64` | `{ ok }` 또는 `E-AUTO-UPDATE-*`(TASK-12) |
 
 - 실패 답은 `{ ok: false, code: "E-…" }`뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
 - `total` = 이번에 받을 보고서 수(1판 6, 예약환자통계 창이 다르면 4). `inputAt` = 운전기가 마지막으로 입력을 넣은 때(ms, 없으면 0). 지금은 UIA 패턴만 써서 0이고, TASK-4 줄 클릭이 채운다
 - `report` 번호 = 웹 `UisListPanel.tsx` `REPORTS` 차례: 1 수입통계 › 일일수입통계 위쪽 표 · 2 진료통계 › 기간별처방통계 위쪽 표 · 3 인원통계 › 내원일별환자현황 위쪽 표 · 4 같은 보고서 아래쪽 표 · 5 인원통계 › 예약환자통계 위쪽 표 · 6 같은 보고서 아래쪽 표. 화면 이름은 `일일수입통계` · `기간별처방통계` · `내원일별환자현황 위쪽 표` · `내원일별환자현황 아래쪽 표` · `예약환자통계 위쪽 표` · `예약환자통계 아래쪽 표`(웹 '표 하나'인 1은 실제로는 위쪽 표 `btnExcel1`이다 — 따라 보기)
-- `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. 기간 한 번 검색은 쓰지 않는다(읽기 · 보기 파일이 하루짜리뿐이라서)
+- `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. `codes`는 기간 한 번 검색을 쓰지 않는다
+- `codes-year`(AC-17015.9): 운전기 `ExportSpan(from, to, folder, limit, settle, cancel)` = 보고서 2 차례 그대로, 날짜 두 칸만 다른 날. 끝 칸보다 뒤인 시작을 넣을 때는 끝 칸 먼저, 아니면 시작 칸 먼저(시작이 끝보다 뒤가 되는 순간이 없게. 자리를 알아내는 키 한 번은 뺌). 하루 보고서로 돌아갈 때도 같은 차례. 저장 기다림 60초. 앞 검색이 한도를 넘겨 아직 도는지는 그 [검색] 단추가 꺼져 있나 · FStat 창이 답하나로 본다(누르지 않음, `settle` 5분까지 — 모르는 창이 닫히기도 함께 기다림). 합치기는 `UisCodes.Of`를 한도 5,000으로 부른다(2,000은 30일 목록만). 읽기는 `UisErpRead.ReadCodes(bytes, today, span)` — 엑셀 불러오기는 span 없이. 트레이 한도는 `export`와 같은 2시간. **의원 PC에서 확인 전**: 두 칸에 다른 날 넣기 · 1년 검색 시간 · 기간이 길 때 묻는 창(뜨면 누르지 않고 `E-AUTO-UIS-WINDOW`)
 - 관 이름 `seoseungkwan-erpauto-agent-<사용자 SID>-<세션>`, `FILE_FLAG_FIRST_PIPE_INSTANCE` · 손님 하나, 보안 글 그 사용자 읽기 · 쓰기 · NETWORK 거절 · 무결성 보통
 - 서로 확인: 일꾼 = `GetNamedPipeClientProcessId` → `QueryFullProcessImageName`이 설치 폴더의 `ErpAuto.exe` · 같은 세션. 트레이 = `GetNamedPipeServerProcessId`의 exe가 설치 폴더의 `ErpAutoAgent.exe`이고 `GetSecurityInfo`로 본 관의 주인이 Administrators(높은 권한 토큰만 기본 주인이 BA)
 - 관이 끊기면 일꾼은 `cancel`과 같이 하고 회차 폴더를 지운다
@@ -361,11 +363,11 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 
 ## 15. 울타리 · 위험
 
-- 경계: 일꾼이 받는 것은 **정해 둔 명령 다섯 + 서명된 새 판**뿐이다. 그 밖에는 일꾼이 무엇을 누르거나 읽을지 바꿀 길이 없다
+- 경계: 일꾼이 받는 것은 **정해 둔 명령 여섯 + 서명된 새 판**뿐이다. 그 밖에는 일꾼이 무엇을 누르거나 읽을지 바꿀 길이 없다
 - 시험이 보는 것: 일꾼이 싣는 어셈블리 전부 네트워크 없음(참조 + 글자, `Precheck.Core.dll` 없음) · 관 답 · 기록 · 상태 파일에 `FAKE_TEXTS` · 칸 값 없음 · 비밀번호 · 로그인 칸 · 화면 사진 · 의사랑 폴더 쓰기 · 레지스트리 쓰기 없음(글자, 설치 스크립트 오류 보고 줄만 예외) · CDP 이름 목록 11개 · 포트 인자 없음 · 부르는 AutomationId 목록 · 보고서 1의 `btnExcel2` 없음 · exe가 시험 깃발을 받지 않음
 - 받는 폴더 줄: 설치가 `%ProgramData%\Seoseungkwan`(주인 BA · 물려받기 끊음 · SY/BA 모두 · Users 읽기) → `ErpAuto` → `out`(주인 BA · 물려받기 끊음 · SY/BA 모두 · Users 없음)을 만들거나 다시 맞춘다. 일꾼은 칸마다 다시 지점 · 주인 · Users 쓰기를 보고, 지울 때 다시 지점을 따라가지 않는다(보통 사용자가 먼저 만든 폴더 · 이음점으로 높은 권한 지우기를 엉뚱한 곳에 쓰지 못하게)
 - 오류 덤프: 설치가 `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\ExcludedApplications`에 `ErpAutoAgent.exe`, `…\LocalDumps\ErpAutoAgent.exe`에 `DumpCount` 0을 적고, 일꾼은 `WerAddExcludedApplication` · `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)`를 부른다(메모리의 환자 줄이 덤프로 남거나 보내지지 않게)
-- 남는 위험(받아들임, ADR-093): 같은 사용자의 보통 권한 프로그램은 `ErpAuto.exe`에 끼어들 수 있다 — 그래도 일꾼에게는 명령 다섯만 보낼 수 있다. 사용자 환경 변수의 `COR_PROFILER` 등이 높은 권한 .NET 작업에 닿을 수 있다 — 일꾼은 켤 때 `COR_ENABLE_PROFILING` · `COR_PROFILER` · `COMPlus_*`가 있으면 기록하고 끝난다(이미 실린 뒤라 완전히 막지는 못함)
+- 남는 위험(받아들임, ADR-093): 같은 사용자의 보통 권한 프로그램은 `ErpAuto.exe`에 끼어들 수 있다 — 그래도 일꾼에게는 명령 여섯만 보낼 수 있다. 사용자 환경 변수의 `COR_PROFILER` 등이 높은 권한 .NET 작업에 닿을 수 있다 — 일꾼은 켤 때 `COR_ENABLE_PROFILING` · `COR_PROFILER` · `COMPlus_*`가 있으면 기록하고 끝난다(이미 실린 뒤라 완전히 막지는 못함)
 - 위험: FStat 판이 바뀌면 지문이 달라 멈춘다(잘못 누르지 않음) → 알림. ERP 화면이 바뀌면 칸을 못 찾아 멈춘다(erp-tab과 같음). 의원 PC 확인 전에는 아래쪽 표 둘을 못 받아 몇 칸이 빈다. 사람이 저장 전에 보지 않아 틀린 숫자는 다음 날 알게 된다. 유비케어 사용 계약의 자동 조작 제한은 그 병원이 확인한다(12-10 결정)
 - 시험 자리: 이 PC의 보통 권한 시험은 진짜 SYSTEM · Administrators만 폴더에 쓸 수 없다 → 폴더 권한은 **권한 글(SDDL)을 견주고**, 읽기 · 지우기는 내 권한 임시 폴더에서 한다. 높은 권한이 있어야 하는 시험(`Category=Elevated`)은 `erp-auto.yml`의 관리자 러너에서 돈다. 관 이름 · 폴더 · 시계 · 운전기 바꿔 넣기는 같은 프로세스 안 생성자로만 한다(exe 깃발 없음)
 - 다른 갈래와 겹칠 파일: `Precheck.Core/Update/*` · `Precheck.Core/Erp/{ErpWindow,FillScript}.cs` · `erp-fill/` · `docs/ADR.md` · `CLAUDE.md`. 합칠 때 둘 다 남긴다

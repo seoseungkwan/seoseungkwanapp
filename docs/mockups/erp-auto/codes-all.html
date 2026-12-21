@@ -1,0 +1,137 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>ERP 자동 마감 — 코드 전부 가져오기 시안</title><meta name="viewport" content="width=1440"><style>
+  :root{
+    --canvas:#F7F8FA;--surface:#FFFFFF;--line:#E5E7EB;--line-strong:#D1D5DB;--faint:#9CA3AF;--muted:#6B7280;
+    --ink-2:#374151;--ink:#111827;--accent:#2563EB;--accent-strong:#1D4ED8;--accent-soft:#EAF1FE;
+    --positive:#15803D;--positive-soft:#ECF7EF;--negative:#C2410C;--negative-soft:#FDF0EA;--warning:#B45309;--warning-soft:#FDF4E3;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"맑은 고딕","Malgun Gothic","Segoe UI",sans-serif;font-size:13px;color:var(--ink);background:#5B6B82;min-height:100vh}
+  .pick{position:fixed;top:0;left:0;right:0;z-index:50;background:#1F2937;color:#fff;font-size:12px;padding:6px 12px;display:flex;gap:6px;align-items:center}
+  .pick a{color:#C7D2FE;text-decoration:none;padding:2px 8px;border-radius:4px}
+  .pick a.on{background:#374151;color:#fff}
+  .desk{position:relative;min-height:100vh;padding:64px 0 80px;display:flex;justify-content:center;align-items:flex-start}
+  .desk.busy{background:linear-gradient(#5B6B82,#5B6B82)}
+  /* 창 */
+  .win{width:900px;background:var(--surface);border:1px solid #3B4B63;border-radius:8px;box-shadow:0 18px 48px rgba(0,0,0,.35);overflow:hidden}
+  .title{height:34px;display:flex;align-items:center;gap:8px;padding:0 0 0 12px;background:#fff;border-bottom:1px solid var(--line)}
+  .title .ico{width:16px;height:16px;border-radius:3px;background:var(--accent);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .title .t{flex:1;font-size:12px}
+  .title .b{width:46px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--ink-2)}
+  .status{display:flex;gap:24px;align-items:center;padding:10px 16px;background:var(--canvas);border-bottom:1px solid var(--line)}
+  .st{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%}
+  .ok{background:var(--positive)} .warn{background:var(--warning)} .bad{background:var(--negative)}
+  .st b{font-weight:600}
+  .st .sub{color:var(--muted)}
+  .next{margin-left:auto;background:var(--accent-soft);color:var(--accent-strong);padding:4px 10px;border-radius:4px;font-weight:600}
+  .tabs{display:flex;gap:2px;padding:10px 16px 0;border-bottom:1px solid var(--line)}
+  .tab{padding:8px 16px;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;color:var(--ink-2);text-decoration:none}
+  .tab.on{border-color:var(--line);background:#fff;color:var(--ink);font-weight:600;margin-bottom:-1px}
+  .body{padding:18px 20px 16px;min-height:470px}
+  .foot{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);background:var(--canvas)}
+  .foot .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border:1px solid var(--line-strong);border-radius:4px;background:#fff;color:var(--ink);font:inherit;white-space:nowrap}
+  .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.sm{height:26px;padding:0 10px;font-size:12px}
+  .grp{border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
+  .grp h3{margin:0 0 10px;font-size:13px;font-weight:600}
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .lab{width:110px;color:var(--ink-2);flex:none}
+  .help{color:var(--muted);font-size:12px;margin:6px 0 0;line-height:1.55}
+  .sel{height:28px;border:1px solid var(--line-strong);border-radius:4px;padding:0 8px;display:inline-flex;align-items:center;gap:14px;background:#fff}
+  .sel::after{content:"▾";color:var(--muted);font-size:10px}
+  .tog{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+  .tog i{width:36px;height:20px;border-radius:10px;background:var(--accent);position:relative;display:inline-block}
+  .tog i::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+  .day{display:inline-flex;width:34px;height:28px;align-items:center;justify-content:center;border:1px solid var(--line-strong);border-radius:4px}
+  .day.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-strong);font-weight:600}
+  .chk{display:inline-flex;align-items:center;gap:6px}
+  .box{width:15px;height:15px;border:1px solid var(--line-strong);border-radius:3px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;background:#fff}
+  .box.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .rad{width:15px;height:15px;border:1px solid var(--line-strong);border-radius:50%;display:inline-block;position:relative;background:#fff}
+  .rad.on{border-color:var(--accent)} .rad.on::after{content:"";position:absolute;left:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+  table{border-collapse:collapse;width:100%}
+  th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;height:30px;border-bottom:1px solid var(--line);padding:0 10px;white-space:nowrap}
+  td{height:36px;border-bottom:1px solid var(--line);padding:0 10px;white-space:nowrap;vertical-align:middle}
+  .codes{display:flex;gap:4px;align-items:center}
+  .chip{background:var(--canvas);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:12px}
+  .none{color:var(--faint)}
+  .sec{font-weight:600;margin:14px 0 2px} .sec:first-child{margin-top:0}
+  .about{color:var(--muted);font-size:12px;margin:0 0 6px}
+  .scroll{max-height:400px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600}
+  .p-ok{background:var(--positive-soft);color:var(--positive)}
+  .p-bad{background:var(--negative-soft);color:var(--negative)}
+  .p-warn{background:var(--warning-soft);color:var(--warning)}
+  .note{display:flex;gap:6px;align-items:flex-start;color:var(--muted);font-size:12px;margin-top:10px}
+  .inp{height:28px;border:1px solid var(--line-strong);border-radius:4px;padding:0 8px;display:inline-flex;align-items:center;background:#fff;min-width:90px}
+  /* 의사랑 흉내(돌 때 뒤 화면) */
+  .uis{width:1180px;height:700px;background:#ECEFF3;border:1px solid #3B4B63;border-radius:4px;box-shadow:0 10px 30px rgba(0,0,0,.3);position:relative;overflow:hidden}
+  .uis .bar{height:30px;background:#fff;border-bottom:1px solid #C9CED6;display:flex;align-items:center;padding:0 10px;font-size:12px;color:#444}
+  .uis .tb{height:48px;background:#F4F6F9;border-bottom:1px solid #C9CED6;display:flex;gap:6px;align-items:center;padding:0 8px}
+  .uis .tb span{width:62px;height:38px;background:#fff;border:1px solid #D5DAE1;border-radius:3px;font-size:11px;display:flex;align-items:center;justify-content:center;color:#444}
+  .uis .tb span.hot{outline:2px solid #F59E0B}
+  .uis .left{position:absolute;left:0;top:79px;bottom:0;width:200px;background:#fff;border-right:1px solid #C9CED6}
+  .uis .grid{position:absolute;left:210px;right:10px;background:repeating-linear-gradient(#fff 0 22px,#F2F4F7 22px 23px);border:1px solid #C9CED6}
+  /* 오른쪽 아래 작은 창 */
+  .toast{position:fixed;right:28px;bottom:28px;width:400px;background:#fff;border:1px solid #3B4B63;border-radius:8px;box-shadow:0 12px 36px rgba(0,0,0,.35);overflow:hidden;z-index:20}
+  .toast .th{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600}
+  .toast .tb2{padding:12px 14px}
+  .steps{margin:0;padding:0;list-style:none}
+  .steps li{display:flex;gap:8px;align-items:center;margin:6px 0}
+  .n{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:1px solid var(--line-strong);color:var(--muted)}
+  .n.done{background:var(--positive);border-color:var(--positive);color:#fff}
+  .n.now{background:var(--accent);border-color:var(--accent);color:#fff}
+  .prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+  .prog i{display:block;height:100%;background:var(--accent)}
+  .hide{display:none!important}
+  /* 코드 고르기 작은 창 */
+  .dlg{position:absolute;left:50%;top:150px;transform:translateX(-50%);width:520px;background:#fff;border:1px solid #3B4B63;border-radius:8px;box-shadow:0 18px 48px rgba(0,0,0,.4);z-index:30}
+  .shade{position:absolute;inset:0;background:rgba(17,24,39,.25);z-index:25}
+  .wrap{position:relative}
+
+.sheet{display:flex;flex-direction:column;align-items:center;gap:0;padding:28px 0 40px} .cap{width:900px;color:#fff;font-weight:600;font-size:14px;margin:22px 0 8px} .cap:first-child{margin-top:0}</style></head><body><div class="sheet">
+<div class="cap">① 코드 설정 탭 (숫자와 코드는 지어낸 예시)</div>
+<div class="win"><div class="title"><span class="ico">E</span><span class="t">ERP 자동 마감 (의사랑)</span><span class="b">—</span><span class="b">✕</span></div>
+<div class="status"><span class="st"><span class="dot ok"></span><b>의사랑</b><span class="sub">통계 로그인됨</span></span><span class="st"><span class="dot ok"></span><b>ERP</b><span class="sub">로그인됨</span></span><span class="next">다음 채우기: 오늘 12/21(월) 19:30</span></div>
+<div class="tabs"><span class="tab">자동 채우기</span><span class="tab on">코드 설정</span><span class="tab">ERP 연결</span><span class="tab">기록</span></div>
+<div class="body"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>412개</b> <span style="color:var(--muted)">(12/20 받음)</span></span></div>
+<div class="row"><button class="btn pri">의사랑 코드 전부 가져오기</button><button class="btn">엑셀에서 불러오기</button><button class="btn">의사랑에서 다시 받기</button></div><p class="help" style="margin:4px 0 10px">전부 가져오기: 기간별처방통계를 최근 1년으로 검색해 코드와 이름만 받아요. 몇 분 걸리고, 그동안 의사랑 통계 화면이 저절로 움직여요.<br>
+엑셀에서 불러오기: 직접 저장해 둔 기간별처방통계 엑셀을 골라요. 고른 파일은 그대로 둬요.<br>
+어느 쪽이든 이미 골라 둔 코드는 그대로예요.</p><div style="height:250px;overflow:hidden"><div class="scroll">
+        <p class="sec">치료별 건수 · 매출</p>
+        <p class="about">건수는 고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에, 매출은 고른 코드의 총액을 더해 업무일지 2 치료별 매출에 채워요.</p>
+        <table>
+          <tr><th style="width:150px">줄</th><th>건수로 셀 코드</th><th>매출로 셀 코드</th></tr>
+          <tr><td>씨암</td><td><span class="codes"><span class="chip">CA001 씨암주사</span><span class="chip">CA002</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">CA001</span><span class="chip">CA002</span><span class="chip">CA003</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>SONO</td><td><span class="codes"><span class="chip">SN010 초음파유도</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">SN010</span><span class="chip">SN011</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>관절조영</td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>도수</td><td><span class="codes"><span class="chip">DS30 도수30분</span><span class="chip">DS50</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">DS30</span><span class="chip">DS50</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>충격파</td><td><span class="codes"><span class="chip">ES01 체외충격파</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">ES01</span><span class="chip">ES02</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>물리치료</td><td><span class="none">—</span></td><td><span class="codes"><span class="chip">MM101</span><span class="chip">MM102</span><span class="chip">외 6</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td><span class="inp" style="min-width:110px">기타1 · 영양주사</span></td><td><span class="none">—</span></td><td><span class="codes"><span class="chip">IV20</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td><span class="inp" style="min-width:110px">기타2</span></td><td><span class="none">—</span></td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+        </table>
+        <p class="sec">진료 · 치료현황만</p>
+        <p class="about">고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에 채워요.</p>
+        <table>
+          <tr><td style="width:150px">도수상담</td><td><span class="codes"><span class="chip">DC01</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>리푸스</td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>손발톱케어 · CT · 수술</td><td><span class="none">각 줄 고르기 (접힘 없이 줄마다 보임)</span></td></tr>
+        </table>
+        <p class="sec">운영 지표 · 환자현황</p>
+        <p class="about">ESWT Standard · Radial · 물리치료내원은 고른 코드의 총투여량을 더해 채워요. 물리치료내원은 일일수입통계 재진수에서 빼서 재진을 채워요.<br>
+        주사1회환자 · 신환주사환자 · 신환주사건수는 의사랑 합계로 셀 수 없어 ERP에서 직접 넣어요.</p>
+      </div>
+    </div></div></div>
+<div class="cap">② 받는 중 (1년을 한 번에)</div><div class="win" style="width:900px"><div class="body" style="min-height:0;padding:16px 20px 8px"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>412개</b> <span style="color:var(--muted)">(12/20 받음)</span></span></div>
+<div class="row"><button class="btn pri" style="opacity:.45">의사랑 코드 전부 가져오기</button><button class="btn" style="opacity:.45">엑셀에서 불러오기</button><button class="btn" style="opacity:.45">의사랑에서 다시 받기</button></div><div style="display:flex;align-items:center;gap:10px;background:var(--accent-soft);color:var(--accent-strong);border-radius:6px;padding:9px 12px;margin:6px 0 10px;font-weight:600">최근 1년을 한 번에 받는 중이에요. 2분째예요.<button class="btn sm" style="margin-left:auto">멈추기</button></div></div></div>
+<div class="cap">③ 1년이 너무 느리거나 안 되면</div><div class="win" style="width:900px"><div class="body" style="min-height:0;padding:16px 20px 8px"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>412개</b> <span style="color:var(--muted)">(12/20 받음)</span></span></div>
+<div class="row"><button class="btn pri" style="opacity:.45">의사랑 코드 전부 가져오기</button><button class="btn" style="opacity:.45">엑셀에서 불러오기</button><button class="btn" style="opacity:.45">의사랑에서 다시 받기</button></div><div style="display:flex;align-items:center;gap:10px;background:var(--accent-soft);color:var(--accent-strong);border-radius:6px;padding:9px 12px;margin:6px 0 10px;font-weight:600">1년을 한 번에 못 받아 3개월씩 나눠 받는 중이에요 (2/4)<button class="btn sm" style="margin-left:auto">멈추기</button></div></div></div>
+<div class="cap">④ 다 받음</div><div class="win" style="width:900px"><div class="body" style="min-height:0;padding:16px 20px 8px"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>1,284개</b> <span style="color:var(--muted)">(12/21 최근 1년 받음)</span></span></div>
+<div class="row"><button class="btn pri">의사랑 코드 전부 가져오기</button><button class="btn">엑셀에서 불러오기</button><button class="btn">의사랑에서 다시 받기</button></div><div style="display:flex;align-items:center;gap:10px;background:var(--positive-soft);color:var(--positive);border-radius:6px;padding:9px 12px;margin:6px 0 10px;font-weight:600">코드 1,284개가 목록에 있어요. 872개가 새로 들어왔어요.</div></div></div>
+<div class="cap">⑤ 일부만 받음</div><div class="win" style="width:900px"><div class="body" style="min-height:0;padding:16px 20px 8px"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>1,107개</b> <span style="color:var(--muted)">(12/21 받음)</span></span></div>
+<div class="row"><button class="btn pri">의사랑 코드 전부 가져오기</button><button class="btn">엑셀에서 불러오기</button><button class="btn">의사랑에서 다시 받기</button></div><div style="display:flex;align-items:center;gap:10px;background:var(--warning-soft);color:var(--warning);border-radius:6px;padding:9px 12px;margin:6px 0 10px;font-weight:600">4번 가운데 3번만 받았어요. 받은 코드는 목록에 넣었어요. 못 받은 때: 2026-03-23 ~ 2026-06-21</div></div></div>
+<div class="cap">⑥ 엑셀을 잘못 고름</div><div class="win" style="width:900px"><div class="body" style="min-height:0;padding:16px 20px 8px"><div class="row" style="margin-top:0"><span>의사랑 코드 목록 <b>412개</b> <span style="color:var(--muted)">(12/20 받음)</span></span></div>
+<div class="row"><button class="btn pri">의사랑 코드 전부 가져오기</button><button class="btn">엑셀에서 불러오기</button><button class="btn">의사랑에서 다시 받기</button></div><div style="display:flex;align-items:center;gap:10px;background:var(--negative-soft);color:var(--negative);border-radius:6px;padding:9px 12px;margin:6px 0 10px;font-weight:600">기간별처방통계 엑셀이 아니에요. 목록은 그대로예요.</div></div></div>
+</div></body></html>

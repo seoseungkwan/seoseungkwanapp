@@ -126,6 +126,24 @@
 - TDD: required
 - 메모: design.md 6-3절. 가짜 FStat에 의원 PC와 같은 두 상태(`--dtp-no-value` · `--minimized`)를 먼저 넣어 같은 번호 · 같은 단계로 실패하는 것을 보고 고친다. 덮어 깔면 설정은 그대로다. 6-4절(점검 2 결과)은 사용자 지시로 가짜 FStat을 돌리지 않고, 날짜 넣기 셈(`DateTyper`)과 창 종류 거르기(`FstatNames.IsDecoration`)를 창 없는 시험(`Agent/DateTyping.test.cs`)으로 보고 의원 PC 점검 3으로 확인한다
 
+## TASK-16: 바탕화면 아이콘 · 설치 창 · 드문 문제 고침 (판 1.0.2 · 1.0.3, 2026-12-21)
+- Phase: 2
+- AC: AC-17001.2, AC-17003.3, AC-17010.1, AC-17011.6, AC-17011.7, AC-17011.10, AC-17011.16, AC-17012.6, AC-17019.1, AC-17019.6, AC-17019.7, AC-17019.8, AC-17019.9
+- REQ: REQ-17001, REQ-17003, REQ-17010, REQ-17011, REQ-17012, REQ-17019
+- Files: helper/src/ErpAuto.Fstat/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/Contracts/**, helper/src/ErpAuto.Tray/**, helper/install-erp-auto/**, helper/ErpAuto.props, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/erp-auto-install.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
+- Tests: helper/tests/erp-auto-install.test.ts, helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
+- TDD: required
+- 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 운전기 소스 차례는 erp-auto-install.test.ts가 글로 본다
+
+## TASK-17: 의사랑 코드 전부 가져오기 · 엑셀에서 불러오기 (판 1.0.3, 2026-12-21)
+- Phase: 2
+- AC: AC-17003.1, AC-17003.3, AC-17011.8, AC-17014.4, AC-17015.1, AC-17021.2, AC-17023.3, AC-17015.9, AC-17015.10, AC-17015.11, AC-17015.12, AC-17015.13
+- REQ: REQ-17003, REQ-17011, REQ-17014, REQ-17015, REQ-17021, REQ-17023
+- Files: helper/src/ErpAuto.Fstat/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/Contracts/**, helper/src/ErpAuto.Uis/**, helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/erp-auto-install.test.ts, docs/mockups/erp-auto/**, docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
+- Tests: helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, helper/tests/erp-auto-uis.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts
+- TDD: required
+- 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 화면(단추 · 알림 줄)은 시안 codes-all.html 승인 뒤에만. 진짜 의사랑 확인은 의원 PC에서
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1
