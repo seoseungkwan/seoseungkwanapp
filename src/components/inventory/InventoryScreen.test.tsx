@@ -177,10 +177,10 @@ afterEach(() => {
   cleanup()
 })
 
-it('AC-17209.1 재고 도구 네 개는 작은 탭이고 지금 도구만 강조한다', () => {
+it('AC-17209.1·AC-17705.1 재고 도구 다섯 개는 작은 탭이고 지금 도구만 강조한다', () => {
   draw()
   const links = within(toolNav()).getAllByRole('link')
-  expect(links.map((link) => link.textContent)).toEqual(['목록', '세기', '들어온 기록', '달별'])
+  expect(links.map((link) => link.textContent)).toEqual(['목록', '세기', '들어온 기록', '달별', '소모량'])
   const pill = ds.tabs.pill
   expect([...toolNav().classList]).toEqual(expect.arrayContaining(pill.row.split(' ')))
   for (const link of links) {
@@ -195,7 +195,7 @@ it('AC-17209.1 재고 도구 네 개는 작은 탭이고 지금 도구만 강조
 })
 
 describe('AC-7512.3: 재고 화면 짜임 — h1 → 도구 단추 줄 → 고른 도구', () => {
-  it('AC-7512.1·AC-7512.3: h1은 "재고" 하나이고 그 아래 도구 단추 줄(목록·세기·들어온 기록·달별), 그 아래 도구 자리다', () => {
+  it('AC-7512.1·AC-7512.3: h1은 "재고" 하나이고 그 아래 도구 단추 줄(목록·세기·들어온 기록·달별·소모량), 그 아래 도구 자리다', () => {
     draw()
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['재고'])
     const links = within(toolNav()).getAllByRole('link')
@@ -204,16 +204,18 @@ describe('AC-7512.3: 재고 화면 짜임 — h1 → 도구 단추 줄 → 고�
       ['세기', '/inventory?tool=count'],
       ['들어온 기록', '/inventory?tool=in'],
       ['달별', '/inventory?tool=month'],
+      ['소모량', '/inventory?tool=use'],
     ])
     const h1 = screen.getByRole('heading', { level: 1 })
     expect(h1.compareDocumentPosition(toolNav()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toolNav().compareDocumentPosition(tool('items')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // 시안 아이콘: 목록 doc · 세기 check · 들어온 기록 arrowDown · 달별 cal
+    // 시안 아이콘: 목록 doc · 세기 check · 들어온 기록 arrowDown · 달별 cal · 소모량 chart(inv-bit-out AC-17705.1)
     expect(INVENTORY_TOOLS.map((t) => [t.id, t.label, t.icon])).toEqual([
       ['list', '목록', 'doc'],
       ['count', '세기', 'check'],
       ['in', '들어온 기록', 'arrowDown'],
       ['month', '달별', 'cal'],
+      ['use', '소모량', 'chart'],
     ])
   })
 

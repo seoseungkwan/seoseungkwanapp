@@ -10,10 +10,12 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea, weekdayOf } from '@/lib/analytics/dates'
 import { FIELDS, FIELD_LABELS } from '@/lib/inventory/ai'
 import { inventoryAlerts } from '@/lib/inventory/alerts'
+import { withLeft, type BitOuts } from '@/lib/inventory/bitUse'
 import { moveBy, moveItem, sortItems } from '@/lib/inventory/order'
 import { lastCountDay, loadInventory, saveOrder, updateItem } from '@/lib/storage/inventory'
 import type { ErrorCode } from '@/types/errors'
 import type { InvCategory, InvInventory, InvItem } from '@/types/inventory'
+import { LeftValue, OutValue, leftFormula, outOf, readBitOuts } from './bitCells'
 import { CategoryForm } from './CategoryForm'
 import { ItemForm } from './ItemForm'
 
@@ -23,7 +25,9 @@ import { ItemForm } from './ItemForm'
 // [순서 바꾸기] 모드: 줄 앞 끌기 손잡이(포인터 이벤트, 라이브러리 없음)와 ▲▼로 같은 분류 안에서만 옮기고 바로 보인다.
 // [다 됐어요] = saveOrder(set_inventory_order, 숨긴 물품은 제자리), 실패면 옛 차례 + 오류 카드. 바꾼 것이 없으면 보내지 않는다.
 // 저장(판·다시 쓰기·차례)이 끝나면 스스로 다시 읽고(차례는 저장한 차례를 그대로 쓴다) onChanged로 화면에 알린다.
-// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽고 [양식 받기]·[보기]만 남긴다
+// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽고 [양식 받기]·[보기]만 남긴다.
+// 비트 모양(inv-bit-out AC-17704.1~.3, 이어진 물품이 하나라도 있을 때): 물품을 읽은 뒤 비트 처방도 읽어(readBitOuts) 함께 그린다 —
+// '지금 수량' 자리에 '세기 + 들어옴' · '비트 처방' · '남았을 수량', 설명 끝 마디는 남았을 수량 식, 상태 칩은 남았을 수량으로 정한다. 아니면 지금 그대로
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] // weekdayOf: 1=월 … 7=일
 const XLSX_ACCEPT = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -53,6 +57,8 @@ function GripIcon({ size = 16, className }: { size?: number; className?: string 
 
 const NONE = <span className="text-muted">–</span>
 const NUM_HEAD = ds.table.th.replace('text-left', 'text-right')
+// 비트 모양의 '세기 + 들어옴' · '비트 처방' 칸: 숫자 칸 오른쪽 맞춤, 글 색 ink-2(시안 new-list)
+const NUM_SOFT = ds.table.tdNum.replace('text-ink', 'text-ink-2')
 // 분류 머리 줄(시안 .tb tr.grp): 흰 바탕·아래 선·글은 아래에 붙임. 첫 묶음은 32px, 다음 묶음부터 위 12px 띄워 44px
 const GROUP_HEAD = 'border-b border-line px-3 pl-5 text-left align-bottom font-semibold text-ink'
 // 물품 줄: 마지막 줄도 아래 선을 둔다(ds.table.row는 마지막 줄 선을 지운다)
@@ -88,7 +94,8 @@ function StatusChips({ item, status }: { item: InvItem; status: Status | undefin
   return chips.length > 0 ? <span className="flex gap-1">{chips}</span> : null
 }
 
-type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; data: InvInventory; lastDay: string | null }
+/** bit = 비트 처방(비트 모양이 아니면 null) */
+type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; data: InvInventory; lastDay: string | null; bit: BitOuts | null }
 type Panel = { kind: 'add' } | { kind: 'edit'; itemId: string } | { kind: 'cats' } | null
 
 export type ItemsToolProps = {
@@ -129,9 +136,11 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
     const mine = ++run.current
     const [data, day] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), lastCountDay()])
     if (mine !== run.current) return
-    if (data === 'failed') setLoaded({ kind: 'failed' })
-    else setLoaded({ kind: 'ready', data, lastDay: day === 'failed' ? null : day })
-  }, [readOnly])
+    if (data === 'failed') return setLoaded({ kind: 'failed' })
+    const bit = await readBitOuts(data.items, today)
+    if (mine !== run.current) return
+    setLoaded({ kind: 'ready', data, lastDay: day === 'failed' ? null : day, bit })
+  }, [readOnly, today])
 
   useEffect(() => {
     void load()
@@ -196,7 +205,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
     )
   }
 
-  const { data, lastDay } = loaded
+  const { data, lastDay, bit } = loaded
   const categories = byOrder(data.categories)
   const sorted = sortItems(data.items, data.categories)
   const visible = sorted.filter((item) => !item.hidden)
@@ -206,7 +215,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   const shown = ordering ? orderIds.flatMap((id) => byId.get(id) ?? []) : showHidden ? sorted : visible
 
   const statuses = new Map<string, Status>()
-  for (const row of inventoryAlerts(data.items, today).rows) {
+  for (const row of inventoryAlerts(bit === null ? data.items : withLeft(data.items, bit.outs), today).rows) {
     const status = statuses.get(row.item.id) ?? {}
     if (row.kind === 'low') status.low = { ordered: row.ordered }
     else if (row.days !== null) status.expiryDays = row.days
@@ -293,7 +302,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
     setOrderIds(null)
     if (result !== 'ok') return setError('E-INV-SAVE-FAILED')
     const rank = new Map(full.map((id, index) => [id, index]))
-    setLoaded({ kind: 'ready', lastDay, data: { ...data, items: data.items.map((item) => ({ ...item, sortOrder: rank.get(item.id) ?? item.sortOrder })) } })
+    setLoaded({ kind: 'ready', lastDay, bit, data: { ...data, items: data.items.map((item) => ({ ...item, sortOrder: rank.get(item.id) ?? item.sortOrder })) } })
     onChanged?.()
   }
 
@@ -311,8 +320,12 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   const groups = categories
     .map((category) => ({ category, items: shown.filter((item) => item.categoryId === category.id) }))
     .filter((group) => group.items.length > 0)
-  const columns = ordering ? 9 : 8
-  const summary = [`${visible.length}개`, lastDay ? `마지막 세기 ${dayLabel(lastDay)}` : null, '지금 수량 = 마지막 세기 + 그 뒤 들어온 것']
+  const columns = (ordering ? 9 : 8) + (bit === null ? 0 : 2)
+  const summary = [
+    `${visible.length}개`,
+    lastDay ? `마지막 세기 ${dayLabel(lastDay)}` : null,
+    bit === null ? '지금 수량 = 마지막 세기 + 그 뒤 들어온 것' : leftFormula(bit.lastUp),
+  ]
     .filter(Boolean)
     .join(' · ')
 
@@ -391,9 +404,23 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                 <th scope="col" className={ds.table.th}>
                   물품 이름
                 </th>
-                <th scope="col" className={NUM_HEAD}>
-                  지금 수량
-                </th>
+                {bit === null ? (
+                  <th scope="col" className={NUM_HEAD}>
+                    지금 수량
+                  </th>
+                ) : (
+                  <>
+                    <th scope="col" className={NUM_HEAD}>
+                      세기 + 들어옴
+                    </th>
+                    <th scope="col" className={NUM_HEAD}>
+                      비트 처방
+                    </th>
+                    <th scope="col" className={NUM_HEAD}>
+                      남았을 수량
+                    </th>
+                  </>
+                )}
                 <th scope="col" className={NUM_HEAD}>
                   최소 수량
                 </th>
@@ -440,10 +467,20 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                       </td>
                     )}
                     <td className={`${ds.table.td} ${item.hidden ? '' : 'font-medium'}`}>{item.name}</td>
-                    <td className={ds.table.tdNum}>
+                    <td className={bit === null ? ds.table.tdNum : NUM_SOFT}>
                       <span className={item.qty < 0 ? 'text-negative' : undefined}>{formatCount(item.qty)}</span>
                       <span className="ml-0.5 text-caption text-muted">{item.unit}</span>
                     </td>
+                    {bit !== null && (
+                      <>
+                        <td className={NUM_SOFT}>
+                          <OutValue out={outOf(bit, item)} unit={item.unit} />
+                        </td>
+                        <td className={ds.table.tdNum}>
+                          <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} />
+                        </td>
+                      </>
+                    )}
                     <td className={ds.table.tdNum}>{item.minQty === null ? NONE : formatCount(item.minQty)}</td>
                     <td className={`${ds.table.tdSub} tabular-nums`}>{item.expiry ?? NONE}</td>
                     <td className={ds.table.tdSub}>{item.vendor ?? NONE}</td>

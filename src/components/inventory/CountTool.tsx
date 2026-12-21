@@ -9,8 +9,10 @@ import { useReadOnly, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { compareYmd, isYmd, weekdayOf } from '@/lib/analytics/dates'
 import { countWarning } from '@/lib/inventory/alerts'
+import type { BitOuts } from '@/lib/inventory/bitUse'
 import { lastCountDay, listCountLines, listReceiptLines, loadInventory, saveCount } from '@/lib/storage/inventory'
 import { QTY_MAX, type InvCountInput, type InvInventory, type InvItem } from '@/types/inventory'
+import { LeftValue, OutValue, outOf, readBitOuts } from './bitCells'
 import { CountSheet, countGroups } from './CountSheet'
 
 // 세기 도구 (spec inventory REQ-7507 AC-7507.1~AC-7507.4, design.md 6절, 시안 docs/mockups/inventory ?s=count·print).
@@ -22,9 +24,11 @@ import { CountSheet, countGroups } from './CountSheet'
 // [저장]은 바꾼 줄만(센 수량을 적은 줄은 qty, 기한을 바꾼 줄은 expiry — 비우면 null) saveCount로 보낸다. 성공하면 칸을 비우고 다시 읽어 새 지금 수량으로 그린다.
 // 실패하면 적은 값은 그대로 두고 오류 카드와 [다시 저장]. 센 날이 범위 밖이면 보내지 않고 E-INV-COUNT-DATE.
 // [세기 종이 인쇄]는 이 자리를 미리 보기(CountSheet)로 바꾼다 — 적던 값은 이 부품이 들고 있어 [세기로 돌아가기] 뒤에도 그대로다.
-// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽고, 칸은 읽기만·[저장] 줄·[입고 적기]가 없다([세기 종이 인쇄]는 그대로)
+// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽고, 칸은 읽기만·[저장] 줄·[입고 적기]가 없다([세기 종이 인쇄]는 그대로).
+// 비트 모양(inv-bit-out AC-17704.4, 이어진 물품이 하나라도 있을 때): '그 뒤 들어옴' 뒤에 '비트 처방' · '남았을 수량'(목록과 같은 값). 센 수량 · 경고 · 세기 종이는 그대로
 
-type Loaded = { inventory: InvInventory; lastDay: string | null; later: number | null }
+/** bit = 비트 처방(비트 모양이 아니면 null) */
+type Loaded = { inventory: InvInventory; lastDay: string | null; later: number | null; bit: BitOuts | null }
 type Held = { key: string; value: Loaded | 'failed' }
 /** 줄 하나에 적던 값. qty '' = 비움(그대로), expiry undefined = 손대지 않음 */
 type Draft = { qty: string; expiry?: string }
@@ -61,7 +65,7 @@ async function lastCount(today: string): Promise<Pick<Loaded, 'lastDay' | 'later
 async function read(today: string, readOnly: boolean): Promise<Loaded | 'failed'> {
   const [inventory, last] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), lastCount(today)])
   if (inventory === 'failed' || last === 'failed') return 'failed'
-  return { inventory, ...last }
+  return { inventory, ...last, bit: await readBitOuts(inventory.items, today) }
 }
 
 /** 센 수량 칸 글 → 수(빈칸은 null) */
@@ -91,6 +95,7 @@ const SMALL_INPUT =
 
 function CountRow({
   item,
+  bit,
   draft,
   readOnly,
   onQty,
@@ -98,6 +103,7 @@ function CountRow({
   onManualReceipt,
 }: {
   item: InvItem
+  bit: BitOuts | null
   draft: Draft | undefined
   readOnly: boolean
   onQty: (value: string) => void
@@ -118,6 +124,16 @@ function CountRow({
         <td className={`${CELL} ${line} text-right tabular-nums text-ink`}>
           {after === 0 ? <span className="text-muted">–</span> : after > 0 ? `+${formatCount(after)}` : formatCount(after)}
         </td>
+        {bit !== null && (
+          <>
+            <td className={`${CELL} ${line} text-right tabular-nums text-ink-2`}>
+              <OutValue out={outOf(bit, item)} unit={item.unit} />
+            </td>
+            <td className={`${CELL} ${line} text-right tabular-nums text-ink`}>
+              <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} />
+            </td>
+          </>
+        )}
         <td className={`${CELL} ${line} w-30`}>
           <input
             inputMode="numeric"
@@ -142,7 +158,7 @@ function CountRow({
       </tr>
       {warning !== null && (
         <tr>
-          <td colSpan={6} className={`${LINE} px-5 pb-2`}>
+          <td colSpan={bit === null ? 6 : 8} className={`${LINE} px-5 pb-2`}>
             <p data-warning-for={item.id} className="flex flex-wrap items-start gap-1.5 text-caption font-medium text-warning">
               <Icon name="alert" className="shrink-0" />
               <span>{warning}</span>
@@ -217,7 +233,8 @@ export function CountTool({
     )
   }
 
-  const { inventory, lastDay, later } = held.value
+  const { inventory, lastDay, later, bit } = held.value
+  const columns = bit === null ? 6 : 8
   if (printing) return <SheetView inventory={inventory} today={today} onBack={() => setPrinting(false)} />
 
   const groups = countGroups(inventory.items, inventory.categories)
@@ -307,6 +324,12 @@ export function CountTool({
               <th className={`${TH} text-left`}>단위</th>
               <th className={`${TH} text-right`}>{lastDay === null ? '지난 수량' : `지난 수량 (${slashDay(lastDay)})`}</th>
               <th className={`${TH} text-right`}>그 뒤 들어옴</th>
+              {bit !== null && (
+                <>
+                  <th className={`${TH} text-right`}>비트 처방</th>
+                  <th className={`${TH} text-right`}>남았을 수량</th>
+                </>
+              )}
               <th className={`${TH} text-left`}>센 수량</th>
               <th className={`${TH} text-left`}>가장 빠른 유통기한</th>
             </tr>
@@ -314,7 +337,7 @@ export function CountTool({
           {groups.map((group, index) => (
             <tbody key={group.id}>
               <tr>
-                <th colSpan={6} scope="colgroup" className={`${GROUP} ${index === 0 ? 'h-8' : 'h-11 pt-3'}`}>
+                <th colSpan={columns} scope="colgroup" className={`${GROUP} ${index === 0 ? 'h-8' : 'h-11 pt-3'}`}>
                   {group.name}
                   <span className="ml-2 font-normal text-muted">{group.items.length}개</span>
                 </th>
@@ -323,6 +346,7 @@ export function CountTool({
                 <CountRow
                   key={it.id}
                   item={it}
+                  bit={bit}
                   draft={drafts[it.id]}
                   readOnly={readOnly}
                   onQty={(value) => onQty(it.id, value)}
@@ -335,7 +359,7 @@ export function CountTool({
           {groups.length === 0 && (
             <tbody>
               <tr>
-                <td colSpan={6} className={ds.table.emptyRow}>
+                <td colSpan={columns} className={ds.table.emptyRow}>
                   셀 물품이 없어요. 목록에서 물품을 더해 주세요.
                 </td>
               </tr>
