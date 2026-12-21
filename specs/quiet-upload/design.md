@@ -1,0 +1,45 @@
+# 설계: quiet-upload
+
+## 1. 길을 고른 까닭 (2026-12-22 이 PC에서 켜 봄, 크롬 · 엣지 159, 지어낸 로컬 쪽)
+| 여는 방식 | 결과 |
+|---|---|
+| 평소처럼 떠 있는 크롬에 `--app` + 화면 밖 자리 | 자리 인자가 무시되고 화면에 보이며 초점을 빼앗음 → 못 씀 |
+| 크롬이 안 떠 있을 때 최소화로 켬 | 창은 화면 밖이지만 초점을 빼앗음 → 못 씀 |
+| **전용 프로필 + `--headless=new`** (크롬 · 엣지) | 창 없음, 초점 그대로, 시계 안 늦춰짐, `window.close()` 뒤 스스로 끝남 → 이 길 |
+- 전용 프로필은 처음이라 크롬 '로컬 네트워크 접근' 허용이 없다. 묻는 창을 볼 사람이 없으므로 우리가 켠 이 브라우저에만 `--disable-features=LocalNetworkAccessChecks`를 준다(재 봄: 없으면 도우미에 못 붙고, 있으면 붙음). 이 브라우저는 우리 고정 주소 하나만 열고, 창구의 Origin · 같은 사용자 검사는 그대로다. 사용자의 평소 브라우저 설정은 건드리지 않는다.
+- 전용 프로필에는 로그인이 없다 → 늘 열쇠 길 하나다(로그인이 살아 있을 때의 길을 따로 두지 않는다. 관리자 계정이 로그인돼 있어도 섞이지 않는다).
+
+## 2. SQL `supabase/migrations/20261222130000_quiet_upload.sql`
+- 표 `upload_keys(id, hospital_id → hospitals on delete cascade, kind, key_hash unique, created_by, created_at, last_used_at, revoked_at)`. RLS 켬, 정책 없음, 권한 모두 거둠.
+- 열쇠 = 브라우저가 만든 무작위 32바이트의 16진수 64자. 서버는 발급 때도 SHA-256만 받는다(원문은 올릴 때 인자로만 오고 저장하지 않는다).
+| 함수 | 부르는 이 | 일 |
+|---|---|---|
+| `upload_key_hospital(p_key, p_kind) → uuid` | 아무도(다른 정의자 함수 안에서만) | 열쇠 → 병원. **의사랑도 이것을 쓴다** |
+| `issue_upload_key(p_kind, p_key_hash, p_bit_mark) → boolean` | authenticated | 발급(원장 · 데스크, 한도 20). `uis`면 `p_bit_mark`는 null |
+| `upload_key_alive(p_kind, p_key_hash) → boolean` | authenticated | 내 병원의 살아 있는 열쇠인가 |
+| `revoke_upload_keys(p_kind) → integer` | authenticated | 내 병원 그 종류 열쇠 모두 끊기(화면 없음) |
+| `key_*` 열일곱 | anon · authenticated | `desk_*` 열여섯과 `save_dash_days`의 본문을 그대로 옮기고 병원만 `upload_key_hospital(p_key, 'bit')`로. `key_claim_upload`가 `last_used_at`을 적는다 |
+| `key_upload_settings(p_key) → jsonb` | anon · authenticated | 설정 묶음(AC-18202.5) |
+- 의사랑이 쓸 때: `issue_upload_key('uis', 해시, null)` → 제 저장 함수 첫 줄에서 `upload_key_hospital(p_key, 'uis')`가 null이면 42501.
+
+## 3. 명령 표
+`bit.check`에 선택 칸 `uploadKey`(글자, `^(state|read|[0-9a-f]{64})$`), 답에 선택 칸 `uploadKey`(빈 글자 또는 64자). 새 명령 이름을 만들면 옛 확장이 거절하므로 있는 명령에 칸을 더한다(카톡 `ask` 전례). 웹은 도우미 0.29.0(`QUIET_HELPER`)부터만 보낸다.
+도우미: Core `Bit/UploadKeys.cs`(저장 파일 `data\upload-key.dat`, DPAPI, 따로 둔 구분자) · 읽기 문 `QuietGate`(창구 모드의 조용한 올리기가 켜고 끈다).
+
+## 4. 웹
+- `lib/storage/keyClient.ts`: `keyClient(열쇠, 바탕 클라이언트)` — `rpc('desk_x')` → `key_x` + `p_key`, `save_dash_days` → `key_save_dash_days`, 설정 표 다섯과 `auto_upload_inj_group`은 `key_upload_settings` 답에서, 그 밖은 모두 거절. 그래서 지금 데스크 저장 · 검사 코드를 그대로 쓴다. 바탕 클라이언트는 세션을 읽지도 저장하지도 않는다.
+- `lib/storage/uploadKey.ts`: 열쇠 만들기 · 해시 · 발급 · 살아 있나.
+- `components/autoUpload/keyIssue.ts`: 저절로 올리기 뒤 한 번(REQ-18204). `AutoUpload.tsx`가 부른다.
+- `components/quiet/{keyAccess,quietRun,QuietUpload}.ts(x)` + `app/(quiet)/quiet/page.tsx`: 조용한 쪽. `runUpload`는 고치지 않고 늘 보이는 `page` · 끊김을 `signal`로 바꾸는 통로 감싸개를 넘긴다.
+- `readBitDays`(허용 묻기 건너뛰기) · `saveBitDays`(저장소 바꿔 끼우기)에 선택 인자를 더한다.
+- `lib/auth/gate.ts` 공개 경로에 `/quiet` 하나.
+
+## 5. 도우미
+- Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.json`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막 연 때만).
+- Windows `Quiet/QuietAgent.cs`: 1분 시계 → 조건 → 열기 → 지켜보기(사람 옴 · 2분 · 25분) → 끝 적기. 부품은 모두 넣어 받는다(시험). `Quiet/QuietBrowser.cs`: 인자 만들기 · 켜기 · 딸린 것까지 끄기(윈도 Job, 도우미가 죽으면 함께 끝남).
+- `DirectServer`: 자리가 차서 거절할 때 알림(`Refused`)과 지금 연결 끊기(`DropSession`).
+- `Helper/Serve/QuietLoop.cs`가 진짜 부품을 잇고, 새 판 바꾸기의 '웹 연결 있음' 조건에 조용한 올리기를 더한다.
+
+## 6. 보안
+- 열쇠가 새면: 그 병원의 집계 숫자를 틀리게 적을 수 있다(읽기는 설정뿐). 비트 표시 · 날짜 · 크기 검사는 데스크와 같고, 다시 올리면 바로잡힌다. 끊기 함수로 막는다.
+- 열쇠를 아는 것은 그 PC의 그 윈도 사용자뿐이다(DPAPI). 웹 쪽에는 조용한 올리기가 도는 동안만, 우리 사이트에서 온 연결에만 준다.
