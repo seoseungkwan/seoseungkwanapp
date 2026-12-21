@@ -1,0 +1,14 @@
+{
+  "status": "approved",
+  "feature": "goal-done-month",
+  "approved_at": "2026-12-21T10:15:59Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "880ebde17e829d2d7f1c1ab376d6072c4259c6049fff49ac1cffc6d4a72f1115",
+  "scope": [
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/goalDoneWiring.test.tsx",
+    "src/components/stats/useStatsGoals.test.ts",
+    "src/components/stats/useStatsGoals.ts"
+  ]
+}
