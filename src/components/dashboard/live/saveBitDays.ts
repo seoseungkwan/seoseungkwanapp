@@ -2,6 +2,8 @@ import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/date
 import { bitMarkFor } from '@/lib/autoUpload/bitMark'
 import { readStatsMarks } from '@/lib/storage/autoUpload'
 import { saveDashDays } from '@/lib/storage/dashDays'
+import { readDeskStatsMarks } from '@/lib/storage/deskUpload'
+import type { KeyClient } from '@/lib/storage/keyClient'
 import type { DayPayload } from '@/types/payload'
 
 // 대시보드가 비트에서 읽은 날 줄을 서버에 저장 (spec dash-save REQ-13702, design.md 4절). 관리자 화면과 다른 PC의 대시보드에서도 오늘 숫자가 보이게 한다.
@@ -12,19 +14,22 @@ export async function saveBitDays({
   today,
   days,
   institutionCode,
+  client,
 }: {
   today: string
   days: readonly DayPayload[]
   /** bit.check가 준 요양기관번호. 주지 않는 비트면 null */
   institutionCode: string | null
+  /** 조용한 쪽(spec quiet-upload AC-18205.4)의 열쇠 클라이언트. 주면 표시 읽기 · 저장이 모두 이것으로만 간다. 안 주면 로그인 세션 */
+  client?: KeyClient
 }): Promise<void> {
   try {
     const { from } = monthRange(addMonths(monthOf(today), -1))
     // 화면이 처음 읽은 저장 숫자는 몇 분 앞 것일 수 있어 저장 직전에 표시를 새로 읽는다
-    const marks = await readStatsMarks(from, today)
+    const marks = client ? await readDeskStatsMarks(from, today, client) : await readStatsMarks(from, today)
     const finished = new Set(marks.days.filter((mark) => !mark.partial).map((mark) => mark.day))
     const fresh = days.filter(({ day }) => compareYmd(day, from) >= 0 && compareYmd(day, today) <= 0 && !finished.has(day))
-    if (fresh.length > 0) await saveDashDays(await bitMarkFor(globalThis.crypto?.subtle, institutionCode), fresh)
+    if (fresh.length > 0) await saveDashDays(await bitMarkFor(globalThis.crypto?.subtle, institutionCode), fresh, client)
   } catch {
     // 조용히 둔다: 저장하지 못해도 화면 숫자는 그대로다(AC-13702.4)
   }

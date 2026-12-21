@@ -790,6 +790,18 @@ describe('readBitDays: 확장 없이 바로 잇기 (helper-direct AC-10804.5)', 
     }
   })
 
+  it('AC-18205.2: allowPrompt면(도우미가 켠 조용한 쪽) 허용이 prompt여도 창구를 열어 읽는다', async () => {
+    const loopback = fakeLoopback('prompt')
+    try {
+      const helper = installFakeHelper({ answer: answerBy({ hello: [{ type: 'result', data: DIRECT_HELLO }], 'bit.check': [{ type: 'result', data: { ...CHECK_OK, registered: false } }] }) })
+      const fake = fakeWorker(loaded(VIEW))
+      await expect(readBitDays({ runtime: undefined, allowPrompt: true, createWorker: () => fake.like, today: TODAY })).resolves.toEqual({ kind: 'not-ready' })
+      expect(helper.cmds()).toEqual(['hello', 'bit.check'])
+    } finally {
+      loopback.restore()
+    }
+  })
+
   it.each(['prompt', 'denied'] as const)('AC-10804.5: runtime이 없고 크롬 허용이 %s면 창구를 열지 않고 not-ready이며 Worker도 만들지 않는다', async (state) => {
     const loopback = fakeLoopback(state)
     try {
