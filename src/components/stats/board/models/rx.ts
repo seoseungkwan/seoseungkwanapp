@@ -343,6 +343,8 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
   let goneLines: Line[]
+  // 이 기간 줄이 없는 처방은 견주는 쪽(비교 밑수 · 작년 칸)에 건수가 있을 때만 싣는다(AC-17702.2) — 안 보이는 쪽 날을 읽었는지에 따라 카드가 달라지지 않게(MediAi · 의원 비교 같은 카드)
+  const compared = ({ line }: Line) => (baseOf(line, ctx) ?? 0) > 0 || (yearAgo && (line.yoy ?? 0) > 0)
   if (ctx.doc !== null) {
     const set = setOf(data, ctx)
     if (set === null) return bitEmpty(data)
@@ -352,12 +354,12 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
         : [],
     )
     lines = all.filter(({ line }) => line.count > 0).sort((a, b) => b.line.count - a.line.count || (a.code < b.code ? -1 : 1))
-    goneLines = all.filter(({ line }) => line.count <= 0 && (line.prev ?? 0) > 0)
+    goneLines = all.filter((one) => one.line.count <= 0 && compared(one))
   } else {
     if (slice.saved === null) return NO_SAVED
     const lineOf = (code: RxSavedCode): Line => ({ code: code.key.slice(5), name: code.name, line: code })
     lines = slice.saved.codes.map(lineOf)
-    goneLines = slice.saved.gone.map(lineOf)
+    goneLines = slice.saved.gone.map(lineOf).filter(compared)
   }
   // 신환율 · 재진율은 건수가 밑수다(stats-restore AC-17702.1). 건수 0이면 빈 칸(–)
   const rows: C43Row[] = lines.map(({ code, name, line }) => ({

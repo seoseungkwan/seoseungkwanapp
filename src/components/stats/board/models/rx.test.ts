@@ -714,6 +714,29 @@ describe('AC-17702.2 · AC-17702.7 43 합계 줄 증감은 비교 기간에만 �
   })
 })
 
+describe('AC-17702.2 · AC-17702.8 43 비교 기간에만 있던 처방은 견주는 쪽에 있을 때만 싣는다(MediAi · 의원 비교와 같은 카드)', () => {
+  // 보는 쪽 QA100 10건, 바로 앞 기간 QB200 15건, 작년 같은 날들 QC300 7건
+  const DAYS = [lineDay('2025-11-10', [['QC300', 7]]), lineDay('2026-10-10', [['QB200', 15]]), lineDay('2026-11-10', [['QA100', 10]])]
+  const goneOf = (data: C43Data) => (data.gone ?? []).map((row) => [row.code, row.base, row.yoy])
+  const YEAR_BACK = { from: '2025-11-05', to: '2025-12-04' }
+
+  it('AC-17702.8: 작년 칸이 없는 기간(최근 30일)은 작년 날을 읽었든 안 읽었든 같은 부품 자료다 — 작년에만 있던 처방을 싣지 않는다', () => {
+    const read = c43Of(rxData(rxSources({ period: { ...RX_PERIOD, yoy: YEAR_BACK }, days: DAYS })))
+    const unread = c43Of(rxData(rxSources({ period: RX_PERIOD, days: DAYS })))
+    expect(goneOf(read)).toEqual([['QB200', 15, null]])
+    expect(read).toEqual(unread)
+  })
+
+  it('AC-17702.2: 작년과 견주면(작년 쪽이 밑수) 작년에만 있던 처방을 싣고 바로 앞 기간에만 있던 처방은 싣지 않는다', () => {
+    const data = rxData(rxSources({ period: { ...RX_PERIOD, yoy: YEAR_BACK }, days: DAYS }))
+    expect(goneOf(c43Of(data, YOY))).toEqual([['QC300', 7, null]])
+  })
+
+  it('AC-17702.2: 달 하나(작년 칸 있음)면 두 쪽에만 있던 처방을 다 싣는다', () => {
+    expect(goneOf(c43Of(rxData(rxSources({ period: RX_PERIOD_LAST, days: DAYS }))))).toEqual([['QB200', 15, 0], ['QC300', 0, 7]])
+  })
+})
+
 describe('AC-17702.6 43 많은 차례 목록 밖 처방도 실제 건수다', () => {
   // 한 날에 처방 201가지(QZ000 201건 … QZ200 1건)
   const CODES = Array.from({ length: 201 }, (_, i): [string, number] => [`QZ${String(i).padStart(3, '0')}`, 201 - i])
