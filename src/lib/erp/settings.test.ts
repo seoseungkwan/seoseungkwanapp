@@ -5,25 +5,7 @@ import { ETC_CLASH_ROWS } from './bitCells'
 import { bitAll } from './erp.test.data'
 import { allPicked } from './uis.test.data'
 import { buildUisList } from './uisList'
-import {
-  bitProblems,
-  cleanCode,
-  cleanEtcName,
-  cleanPrefix,
-  emptyBitSettings,
-  emptyUisSettings,
-  isFirstTime,
-  MAX_CODES,
-  MAX_ETC_NAME,
-  MAX_PREFIXES,
-  MAX_RULES,
-  MAX_WITH,
-  readBitSettings,
-  readUisSettings,
-  ruleCodes,
-  toGroups,
-  uisProblems,
-} from './settings'
+import { bitProblems, cleanCode, cleanEtcName, cleanPrefix, emptyBitSettings, emptyUisSettings, isEmptyUis, isFirstTime, MAX_CODES, MAX_ETC_NAME, MAX_PREFIXES, MAX_RULES, MAX_WITH, readBitSettings, readUisCodes, readUisSettings, ruleCodes, toGroups, uisProblems, withRules } from './settings'
 
 // 코드 설정 모양 · 검사(specs/erp-tab REQ-11404, design.md 3절). 코드 · 이름은 모두 지어낸 값
 
@@ -307,5 +289,32 @@ describe('AC-11404.4 처음 한 번', () => {
   it('AC-11404.4: 서버 칸이 비어 있을 때만 처음 한 번이고, 빈 설정을 저장했으면 아니다', () => {
     expect([isFirstTime(null), isFirstTime(undefined)]).toEqual([true, true])
     expect([isFirstTime(emptyBitSettings()), isFirstTime(emptyUisSettings()), isFirstTime({})]).toEqual([false, false, false])
+  })
+})
+
+describe('AC-18114.5 의사랑 도우미의 코드 설정', () => {
+  const raw = {
+    ...uis({ counts: { manual: ['MX122', 'MX123'] }, sales: { manual: ['MX122'] } }),
+    excludes: { manual: [{ code: 'mx122', with: ['PT1', 'PT1'], all: true }, { code: 'ZZ9', with: ['PT1'], all: false }], eswt: [] },
+  }
+
+  it('AC-18114.5: 웹이 아는 칸은 다듬어 읽고, 같이 있으면 세지 않을 처방은 받은 그대로 든다', () => {
+    const codes = readUisCodes(raw)
+    expect(codes).toMatchObject({ counts: { manual: ['MX122', 'MX123'] }, sales: { manual: ['MX122'] } })
+    expect(codes.excludes).toEqual(raw.excludes)
+    expect('excludes' in readUisCodes(uis({}))).toBe(false)
+    expect('excludes' in readUisCodes({ ...uis({}), excludes: '틀림' })).toBe(false)
+  })
+
+  it('AC-18114.5: 웹에서 고친 설정을 도우미에 되쓸 때 규칙이 사라지지 않는다', () => {
+    const next = uis({ counts: { manual: ['MX122'] }, sales: {} })
+    expect(withRules(next, readUisCodes(raw))).toEqual({ ...next, excludes: raw.excludes })
+    expect(withRules(next, null)).toEqual(next)
+  })
+
+  it('AC-18114.5: 고른 코드도 기타 이름도 없으면 빈 설정이다', () => {
+    expect(isEmptyUis(emptyUisSettings())).toBe(true)
+    expect(isEmptyUis(uis({ sales: { pt: ['A1'] } }))).toBe(false)
+    expect(isEmptyUis(uis({ etcNames: { ...NAMES, etc1: '크라이오' } }))).toBe(false)
   })
 })

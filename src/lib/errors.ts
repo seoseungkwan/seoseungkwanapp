@@ -915,6 +915,10 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '의사랑 도우미가 다른 일을 하는 중이에요',
     fix: 'ERP 채우기가 끝난 뒤 다시 눌러 주세요',
   },
+  'E-AUTO-FIRST': {
+    what: '아직 저절로 채우기를 켤 수 없어요',
+    fix: '먼저 하루를 채워 ERP 숫자가 맞는지 확인한 뒤 켜 주세요',
+  },
   'E-AUTO-LOCKED': {
     what: 'PC가 잠겨 있어 멈췄어요',
     fix: 'PC 잠금을 풀고 다시 눌러 주세요. 받은 데까지는 남아 있어요',

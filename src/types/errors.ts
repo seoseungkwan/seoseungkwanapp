@@ -112,7 +112,7 @@ export type ErrorCode =
   // 의사랑 도우미가 주는 번호(helper/src/ErpAuto.Core/Contracts/AutoErrors.cs). 더 긴 번호(…-SCREEN-MENU 등)는 앞 번호로 줄여 쓴다
   | 'E-AUTO-UIS-LOGIN' | 'E-AUTO-UIS-SCREEN' | 'E-AUTO-UIS-BACKUP' | 'E-AUTO-UIS-WINDOW' | 'E-AUTO-UIS-DATE-SET'
   | 'E-AUTO-UIS-SAVE' | 'E-AUTO-UIS-READ' | 'E-AUTO-UIS-LEFT' | 'E-AUTO-UIS-SLOW'
-  | 'E-AUTO-BUSY' | 'E-AUTO-LOCKED' | 'E-AUTO-NOT-IDLE' | 'E-AUTO-AGENT'
+  | 'E-AUTO-BUSY' | 'E-AUTO-FIRST' | 'E-AUTO-LOCKED' | 'E-AUTO-NOT-IDLE' | 'E-AUTO-AGENT'
   // 리비짓 넣기(specs/revisit-sync design.md 3-11): 열쇠 · 인터넷 주소 · 리비짓 번호 · 바쁨 · 닿지 못함 · 늦음 · 끝내지 못함 · 열쇠 없음 · 설정 읽기 · 설정 저장 · 꼬리표 판정
   | 'E-REVISIT-KEY' | 'E-REVISIT-IP' | 'E-REVISIT-HOSPITAL' | 'E-REVISIT-BUSY' | 'E-REVISIT-NET' | 'E-REVISIT-TIMEOUT'
   | 'E-REVISIT-FAILED' | 'E-REVISIT-NOKEY' | 'E-REVISIT-READ' | 'E-REVISIT-SAVE' | 'E-REVISIT-TAGS'

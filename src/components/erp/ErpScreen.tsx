@@ -7,6 +7,9 @@ import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ConfirmDialog } from '@/components/staff/roster/ConfirmDialog'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
+import { HelperChip } from '@/components/uispull/HelperChip'
+import { HelperDialog } from '@/components/uispull/HelperDialog'
+import { useUisLink, type UisLink } from '@/components/uispull/UisDoorContext'
 import { uisCodes } from '@/lib/erp/uisDay'
 import { chromeRuntime } from '@/lib/helperLink/connect'
 import type { ErpList } from '@/types/erp'
@@ -17,19 +20,29 @@ import { HelperGate, type HelperLink } from './HelperGate'
 import { INFO_LINE, InfoCard } from './list/parts'
 import { SettingsPanel } from './settings/SettingsPanel'
 import { useBitCatalog } from './settings/useBitCatalog'
+import { UisFill } from './uis/UisFill'
 import { UisListPanel } from './uis/UisListPanel'
+import { useUisCodes } from './uis/useUisCodes'
 import { useUisFiles } from './uis/useUisFiles'
+import { useUisFill } from './uis/useUisFill'
 import { useErpSettings, type ErpSettings } from './useErpSettings'
 
 // ERP 마감 탭 /erp(specs/erp-tab REQ-11420, design.md 7절, 승인 시안 docs/mockups/erp-tab/index.html).
 // 머리 · 안 메뉴 · 의원 프로그램 갈래 · 코드 설정 읽기를 쥐고 부품을 잇는다. 만든 목록 · 읽은 엑셀은 여기 훅에 있어 안 메뉴를 오가도 남는다.
-// 도우미는 HelperGate가 연다: 비트 의원은 탭을 열 때, 의사랑 의원은 [ERP에 채우기]를 누를 때. 숫자는 서버에 저장하지 않는다.
+// 비트 도우미는 HelperGate가 연다: 비트 의원은 탭을 열 때, 의사랑 의원은 [엑셀 직접 넣기]의 [ERP에 채우기]를 누를 때. 숫자는 서버에 저장하지 않는다.
+// 의사랑 의원은 [마감하기](의사랑 도우미가 받고 · 세고 · 채움, spec uis-helper REQ-18114)가 먼저 열린다. 의사랑 도우미 통로는 앱 틀이 준다(useUisLink)
 // PC 화면만(폰 전용 모양 없음), 넓은 화면은 일정 탭처럼 data-wide-page
 
-type View = 'list' | 'settings'
-const VIEWS: readonly { view: View; name: string }[] = [
+type View = 'fill' | 'list' | 'settings'
+type Views = readonly { view: View; name: string }[]
+const BIT_VIEWS: Views = [
   { view: 'list', name: '입력 목록' },
   { view: 'settings', name: '코드 설정' },
+]
+const UIS_VIEWS: Views = [
+  { view: 'fill', name: '마감하기' },
+  { view: 'settings', name: '코드 설정' },
+  { view: 'list', name: '엑셀 직접 넣기' },
 ]
 const SOURCE = {
   bit: { chip: '비트', text: '숫자는 이 PC의 도우미가 비트에서 세요. 환자 이름 · 차트번호는 이 PC 밖으로 나가지 않아요.' },
@@ -75,7 +88,7 @@ export function ErpScreen() {
 function BitErp({ link, hospital }: { link: HelperLink; hospital: string }) {
   const { gate, helloError, call, retry } = link
   const settings = useErpSettings()
-  const menu = useMenu()
+  const menu = useMenu(BIT_VIEWS)
   const bit = useBitList({ call, ready: gate === 'ready', settings: settings.bit })
   const catalog = useBitCatalog({ call, gate, open: menu.view === 'settings' })
   const [filling, setFilling] = useState<ErpList | null>(null)
@@ -93,26 +106,50 @@ function BitErp({ link, hospital }: { link: HelperLink; hospital: string }) {
   )
 }
 
+/** 도우미가 있는데 지금 이어져 있지 않은 때(코드 설정 안내 첫 마디) */
+const NOT_NOW: Partial<Record<UisLink['state'], string>> = {
+  busy: '다른 창이 의사랑 도우미를 쓰는 중이라',
+  disconnected: '의사랑 도우미와 잠시 끊겨 있어서',
+  'old-helper': '의사랑 도우미가 새 판으로 바뀌는 중이라',
+  'other-clinic': '이 PC의 의사랑 도우미는 다른 의원 것이라',
+}
+
 function UisErp({ hospital }: { hospital: string }) {
   const settings = useErpSettings()
-  const menu = useMenu()
+  const mine = useUisCodes(settings)
+  const link = useUisLink()
+  const fill = useUisFill()
+  const menu = useMenu(UIS_VIEWS)
   const files = useUisFiles()
   const codes = useMemo(() => uisCodes(files.reads), [files.reads])
   const [filling, setFilling] = useState<ErpList | null>(null)
+  const [helper, setHelper] = useState(false)
 
   return (
-    <Page emr="uisarang" menu={menu}>
-      <SettingsTrouble settings={settings} />
-      {menu.view === 'list' ? (
-        <UisListPanel files={files} settings={settings.uis} firstTime={settings.uisFirst} onOpenSettings={() => menu.go('settings')} onFill={setFilling} />
-      ) : (
-        settings.uis !== null && <SettingsPanel emr="uisarang" saved={settings.uis} firstTime={settings.uisFirst} catalog={codes} onSave={settings.saveUis} onDirty={menu.setDirty} />
+    <Page emr={menu.view === 'list' ? 'uisarang' : undefined} menu={menu} headline={fill.headline} chip={<HelperChip link={link} onOpen={() => setHelper(true)} />}>
+      {menu.view === 'fill' && <UisFill fill={fill} />}
+      {menu.view !== 'fill' && (
+        <>
+          <SettingsTrouble settings={settings} />
+          {settings.code === null && mine.code !== null && <Failed card={<ErrorCard code={mine.code} />} label="다시 시도" onRetry={mine.reload} />}
+          {settings.state === 'ready' && mine.loading && <Loading />}
+        </>
+      )}
+      {menu.view === 'list' && <UisListPanel files={files} settings={mine.uis} firstTime={mine.first} onOpenSettings={() => menu.go('settings')} onFill={setFilling} />}
+      {menu.view === 'settings' && mine.uis !== null && (
+        <>
+          {mine.where === 'web' && (
+            <p className={ds.insight}>{`${NOT_NOW[link.state] ?? '이 PC에는 의사랑 도우미가 없어서'}, 여기서 바꾼 코드는 [엑셀 직접 넣기]에만 쓰여요. [마감하기]에 쓰는 코드는 의사랑 PC에서 바꿔 주세요.`}</p>
+          )}
+          <SettingsPanel emr="uisarang" saved={mine.uis} firstTime={mine.first} catalog={codes} onSave={mine.save} onDirty={menu.setDirty} />
+        </>
       )}
       {filling !== null && (
         <HelperGate allowPrompt>
           {({ gate, helloError, call, retry }) => <FillDialog list={filling} hospital={hospital} gate={gate} helloError={helloError} call={call} onRetry={retry} onClose={() => setFilling(null)} />}
         </HelperGate>
       )}
+      {helper && <HelperDialog linked={link.state === 'ready'} onConnect={link.connect} onClose={() => setHelper(false)} />}
     </Page>
   )
 }
@@ -125,34 +162,36 @@ function SettingsTrouble({ settings }: { settings: ErpSettings }) {
 
 // ── 안 메뉴 ───────────────────────────────────────────
 
-type Menu = { view: View; go(view: View): void; setDirty(dirty: boolean): void; dialog: ReactNode }
+type Menu = { views: Views; view: View; go(view: View): void; setDirty(dirty: boolean): void; dialog: ReactNode }
 
 /** 지금 안 메뉴와, 저장하지 않은 바뀜이 있을 때 한 번 묻기(AC-11413.4) */
-function useMenu(): Menu {
-  const [view, setView] = useState<View>('list')
+function useMenu(views: Views): Menu {
+  // 첫 칸이 먼저 열린다
+  const [view, setView] = useState<View>(views[0]!.view)
   const [dirty, setDirty] = useState(false)
-  const [asking, setAsking] = useState(false)
+  /** 버릴지 묻는 동안, 가려던 칸 */
+  const [asking, setAsking] = useState<View | null>(null)
   const go = (next: View) => {
     if (next === view) return
-    if (dirty) setAsking(true)
+    if (dirty) setAsking(next)
     else setView(next)
   }
   const discard = () => {
-    setAsking(false)
+    setAsking(null)
     setDirty(false)
-    setView('list')
+    if (asking !== null) setView(asking)
   }
-  const dialog = asking ? (
+  const dialog = asking !== null ? (
     <ConfirmDialog
       title="저장하지 않은 바뀜을 버릴까요?"
       body="코드 설정에서 바꾼 것을 아직 저장하지 않았어요. [버리기]를 누르면 마지막에 저장한 설정으로 돌아가요."
       confirmLabel="버리기"
       busy={false}
       onConfirm={discard}
-      onCancel={() => setAsking(false)}
+      onCancel={() => setAsking(null)}
     />
   ) : null
-  return { view, go, setDirty, dialog }
+  return { views, view, go, setDirty, dialog }
 }
 
 // ── 틀 ────────────────────────────────────────────────
@@ -161,19 +200,21 @@ function useMenu(): Menu {
 const SEG_OFF = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
 const SEG_ON = `${SEG_OFF.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
 
-/** 머리(제목 · 설명 · 안 메뉴 · 숫자가 어디서 오나) + 몸. emr · menu는 쓸 수 있는 의원일 때만 */
-function Page({ emr, menu, children }: { emr?: keyof typeof SOURCE; menu?: Menu; children: ReactNode }) {
+type PageProps = { emr?: keyof typeof SOURCE; menu?: Menu; headline?: string; chip?: ReactNode; children: ReactNode }
+
+/** 머리(제목 · 설명 · 안 메뉴 · 숫자가 어디서 오나) + 몸. emr · menu는 쓸 수 있는 의원일 때만. headline · chip은 의사랑 머리(승인 시안 uis-pull erp) */
+function Page({ emr, menu, headline, chip, children }: PageProps) {
   return (
     <div data-wide-page="" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div>
-        <PageHeadline size="hero" className="mb-0">
-          ERP 마감
+        <PageHeadline eyebrow={headline === undefined ? undefined : 'ERP 마감'} size="hero" className="mb-0" aside={chip}>
+          {headline ?? 'ERP 마감'}
         </PageHeadline>
-        <p className="mt-0.5 text-body text-ink-2">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p>
+        {headline === undefined && <p className="mt-0.5 text-body text-ink-2">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p>}
       </div>
       {menu !== undefined && (
         <nav aria-label="ERP 마감 안 메뉴" className={ds.tabs.pill.row}>
-          {VIEWS.map(({ view, name }) => (
+          {menu.views.map(({ view, name }) => (
             <button key={view} type="button" aria-current={menu.view === view ? 'page' : undefined} onClick={() => menu.go(view)} className={menu.view === view ? SEG_ON : SEG_OFF}>
               {name}
             </button>

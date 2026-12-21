@@ -55,10 +55,13 @@ describe('ERP 마감 탭 소스', () => {
   it('AC-11419.3: 서버에 닿는 파일은 useErpSettings.ts 하나이고, 쓰는 것은 코드 설정 저장 함수뿐이다(표 erp_settings)', () => {
     const HOOK = 'src/components/erp/useErpSettings.ts'
     const reach = SOURCES.filter((rel) => importsOf(rel).some((from) => SERVER.test(from)))
-    // 코드 설정 화면(useDraft)은 저장 실패의 번호를 알아보는 오류 종류만 가져온다
-    expect(reach).toEqual(['src/components/erp/settings/useDraft.ts', HOOK])
-    expect(code(reach[0]!).match(/import[^;\n]*erpSettings'/g)).toEqual(["import { ErpStorageError } from '@/lib/storage/erpSettings'"])
-    expect(importsOf(reach[0]!).filter((from) => SERVER.test(from))).toEqual(['@/lib/storage/erpSettings'])
+    // 코드 설정 화면(useDraft)과 의사랑 도우미 코드 잇기(useUisCodes)는 저장 실패의 번호를 알아보는 오류 종류만 가져온다
+    const ONLY_ERROR = ['src/components/erp/settings/useDraft.ts', 'src/components/erp/uis/useUisCodes.ts']
+    expect(reach).toEqual([...ONLY_ERROR, HOOK])
+    for (const rel of ONLY_ERROR) {
+      expect(code(rel).match(/import[^;\n]*erpSettings'/g), rel).toEqual(["import { ErpStorageError } from '@/lib/storage/erpSettings'"])
+      expect(importsOf(rel).filter((from) => SERVER.test(from)), rel).toEqual(['@/lib/storage/erpSettings'])
+    }
     expect(importsOf(HOOK).filter((from) => SERVER.test(from)).sort()).toEqual(['@/lib/storage/erpSettings', '@/lib/supabase/browser'])
     expect(code(HOOK)).not.toMatch(/\.(from|rpc|storage|channel|functions)\b/)
     const storage = code('src/lib/storage/erpSettings.ts')
