@@ -218,7 +218,8 @@ try {
     if ($shortcut) { Write-Host '설정 창은 바탕화면의 [ERP 자동 마감]을 두 번 누르면 열립니다.' }
     else { Write-Host '바탕화면 아이콘은 못 만들었습니다. 오른쪽 아래 시계 옆 ^ 안의 ERP 자동 마감 아이콘을 두 번 누르면 열립니다.' -ForegroundColor Yellow }
     Write-Host '프로그램은 컴퓨터를 켤 때마다 저절로 켜집니다.'
-    Write-Host '자동 채우기는 꺼진 채로 깔립니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
+    Write-Host '처음 깔았으면 자동 채우기는 꺼져 있습니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
+    Write-Host '앞 판에서 올렸으면 쓰던 설정 그대로입니다.'
 }
 catch {
     $exitCode = 40

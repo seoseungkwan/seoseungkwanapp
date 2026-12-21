@@ -124,8 +124,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             if (gridHwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
             s.Step("click");
             // 모르는 창이 떠 있는 동안에는 누르지 않는다(s.Clear가 사라지기를 기다리고, 300ms 넘으면 WINDOW)
-            if (!RowClicker.PressRow(s.MainHwnd, gridHwnd, row, _o, s.Clear, ref _lastClickTick)) return null;
-            var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!RowClicker.PressRow(s.MainHwnd, gridHwnd, row, _o, s.Clear, ref _lastClickTick, out var at)) return null;
             Interlocked.Exchange(ref _lastInputAt, at);
             InputSent?.Invoke(at);
             Thread.Sleep(Settle);
@@ -185,10 +184,9 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             s.Step("click");
             var target = pick(grid);
             if (target == IntPtr.Zero) return false;
-            if (!RowClicker.PressPoint(s.MainHwnd, target, () => at(target), _o, s.Clear, ref _lastClickTick, ref _ownTick)) return false;
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            Interlocked.Exchange(ref _lastInputAt, now);
-            InputSent?.Invoke(now);
+            if (!RowClicker.PressPoint(s.MainHwnd, target, () => at(target), _o, s.Clear, ref _lastClickTick, ref _ownTick, out var sentAt)) return false;
+            Interlocked.Exchange(ref _lastInputAt, sentAt);
+            InputSent?.Invoke(sentAt);
             Thread.Sleep(Settle);
             return true;
         });

@@ -644,7 +644,8 @@ public sealed class RunEngine
                     }
                     // 그날 기간별처방통계(보고서 2)를 읽었으면 다른 보고서가 못 해 그날이 못 함이어도 코드 줄은 둔다
                     // (코드 · 이름 · 총투여량뿐, AC-17015.2. 의원 PC 13:26 보고서 5에서 멈춰 코드 고르기가 비었음)
-                    PutCodes(job.Day, list, today);
+                    try { PutCodes(job.Day, list, today); }
+                    catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { } // 목록을 못 써도 받은 숫자로 채운다
                     if (code != null) outcome = DayOutcome.Fail(code);
                     else reads = list;
                 }
@@ -914,6 +915,7 @@ public sealed class RunEngine
         codesRun = new CodesRunView { StartedAt = started, Days = days };
         AwakeOn();
         AgentReply reply;
+        var stopped = false;
         try
         {
             lock (stopGate)
@@ -930,16 +932,26 @@ public sealed class RunEngine
         }
         finally
         {
-            lock (stopGate) exporting = false;
+            lock (stopGate)
+            {
+                exporting = false;
+                stopped = stopSent;
+            }
             AwakeOff();
             codesRun = null;
             busy = false;
             stopAsked = false;
         }
         SeeUis(reply);
-        codesNote = !reply.Ok || reply.Rows == null
-            ? new CodesNote { Kind = CodesNoteKind.Fail, Code = reply.Code ?? AutoErrors.Agent, Days = days }
-            : PutAll(reply.Rows, days, today, reply.Cut, reply.Missing, reply.Code);
+        CodesNote Failed(string? code) => new() { Kind = CodesNoteKind.Fail, Code = code ?? AutoErrors.Agent, Days = days };
+        // [멈추기]가 늦게 닿아 다 받았다고 왔어도 목록은 그대로 둔다(AC-17015.12)
+        if (!reply.Ok || reply.Rows == null) codesNote = Failed(reply.Code);
+        else if (stopped) codesNote = Failed(AutoErrors.Cancelled);
+        else
+        {
+            try { codesNote = PutAll(reply.Rows, days, today, reply.Cut, reply.Missing, reply.Code); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { codesNote = Failed(null); }
+        }
     }
 
     private CodesNote PutAll(IEnumerable<CodeRow> rows, int days, string today, int cut, IReadOnlyList<DaySpan> missing, string? code)
@@ -978,7 +990,8 @@ public sealed class RunEngine
         if (read.Status != "read" || read.Read is not RxRead rx) return new CodesNote { Kind = read.Code == "E-UIS-KIND" ? CodesNoteKind.NotRx : CodesNoteKind.Unreadable };
         var rows = UisCodes.All(new ErpUisRead[] { rx }, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty, Amount = r.Amount }).ToList();
         if (rows.Count == 0) return new CodesNote { Kind = CodesNoteKind.Empty };
-        return PutAll(rows, 0, today, cut, Array.Empty<DaySpan>(), null);
+        try { return PutAll(rows, 0, today, cut, Array.Empty<DaySpan>(), null); }
+        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { return new CodesNote { Kind = CodesNoteKind.Fail, Code = AutoErrors.Agent }; }
     }
 
     /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>

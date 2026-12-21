@@ -72,6 +72,22 @@ public class SettingsTests
     }
 
     [Fact]
+    public void AC_17002_2_a_file_held_for_a_moment_is_not_taken_as_empty()
+    {
+        using var dir = new TestDir();
+        var s = ErpAutoSettings.Defaults();
+        s.Auto.On = true;
+        SettingsFile.Write(dir.Path, s);
+        // 백신 등이 잠깐 쥠
+        var held = new FileStream(Path.Combine(dir.Path, SettingsFile.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
+        System.Threading.Tasks.Task.Run(() => { System.Threading.Thread.Sleep(300); held.Dispose(); });
+        Assert.True(SettingsFile.Read(dir.Path).Auto.On);
+        // 끝내 못 읽으면 처음 값이 아니라 못 읽음으로 알린다(그 값을 저장하면 코드 · 규칙이 지워진다)
+        using var stuck = new FileStream(Path.Combine(dir.Path, SettingsFile.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.Throws<IOException>(() => SettingsFile.Read(dir.Path));
+    }
+
+    [Fact]
     public void AC_17002_2_write_then_read_round_trips()
     {
         using var dir = new TestDir();

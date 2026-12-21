@@ -45,8 +45,9 @@ public static class RowClicker
     /// 조건이 맞을 때까지 기다렸다가 한 번 누른다. 한도 안에 안 맞으면 false(누르지 않음).
     /// 두 번 누르기 틈을 기다린 뒤와 커서를 옮긴 뒤에 조건을 다시 본다 — 그사이 사람이 만지거나 다른 창이 앞에 오면 누르지 않고 커서를 돌린 뒤 계속 기다린다
     /// </summary>
-    internal static bool PressRow(IntPtr main, IntPtr grid, int row, FstatOptions options, Action checkStop, ref long lastClickTick)
+    internal static bool PressRow(IntPtr main, IntPtr grid, int row, FstatOptions options, Action checkStop, ref long lastClickTick, out long sentAt)
     {
+        sentAt = 0;
         var until = DateTime.UtcNow + options.ClickWait;
         var asked = false;
         while (DateTime.UtcNow < until)
@@ -65,7 +66,7 @@ public static class RowClicker
                 if (lastClickTick != 0 && since >= 0 && since < gap) Thread.Sleep((int)(gap - since));
                 checkStop();
                 if (Ready(main, grid, row, options, out var point)
-                    && Send(point, () => Ready(main, grid, row, options, out var again) && again == point))
+                    && Send(point, () => Ready(main, grid, row, options, out var again) && again == point, out sentAt))
                 {
                     lastClickTick = Environment.TickCount;
                     return true;
@@ -80,8 +81,9 @@ public static class RowClicker
     /// 보고서 2 위쪽 표의 줄이나 밀림 막대 한 자리를 한 번 누른다(AC-17024.6). 조건은 PressRow와 같고, 우리가 방금 넣은 누르기(<paramref name="own"/>)는
     /// 사람 입력으로 치지 않는다 — 그 뒤 사람이 조금이라도 만지면 다시 3초를 기다린다
     /// </summary>
-    internal static bool PressPoint(IntPtr main, IntPtr target, Func<Point?> at, FstatOptions options, Action checkStop, ref long lastClickTick, ref uint own)
+    internal static bool PressPoint(IntPtr main, IntPtr target, Func<Point?> at, FstatOptions options, Action checkStop, ref long lastClickTick, ref uint own, out long sentAt)
     {
+        sentAt = 0;
         var mine = own;
         bool Still() => (mine != 0 && options.LastInputTick() == mine) || options.IdleTime() >= Quiet;
         Point? Here()
@@ -106,7 +108,7 @@ public static class RowClicker
                 if (lastClickTick != 0 && since >= 0 && since < gap) Thread.Sleep((int)(gap - since));
                 checkStop();
                 uint sent = 0;
-                if (Here() is Point point && Send(point, () => Here() == point, () => sent = options.LastInputTick()))
+                if (Here() is Point point && Send(point, () => Here() == point, out sentAt, () => sent = options.LastInputTick()))
                 {
                     lastClickTick = Environment.TickCount;
                     own = sent;
@@ -131,8 +133,10 @@ public static class RowClicker
     }
 
     /// <summary>커서를 그 자리로 옮기고, 조건을 한 번 더 본 뒤 맞을 때만 누른다. 누르든 말든 커서는 제자리로(커서 옮기기는 사람 입력 시각을 바꾸지 않음)</summary>
-    private static bool Send(Point point, Func<bool> stillReady, Action? sent = null)
+    private static bool Send(Point point, Func<bool> stillReady, out long sentAt, Action? sent = null)
     {
+        // 트레이가 사람 입력과 견주는 시각이라 누르기보다 앞이어야 한다(AC-17008.3)
+        sentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Native.GetCursorPos(out var saved);
         try
         {

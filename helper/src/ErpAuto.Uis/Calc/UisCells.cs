@@ -283,7 +283,7 @@ public static class UisCells
         {
             var code = UisSettings.CodeKey(row.Code);
             lines[code] = lines.TryGetValue(code, out var same)
-                ? new RxLine(code, same.Name ?? row.Name, Calc.AddQty(same.Qty, row.Qty), same.Amount + row.Amount, same.Unread || row.Unread, same.UnreadQty || row.UnreadQty)
+                ? new RxLine(code, same.Name ?? row.Name, Calc.AddQty(same.Qty, row.Qty), same.Amount + row.Amount, same.Unread || row.Unread, same.UnreadQty || row.UnreadQty, same.Zero || row.Zero || same.Amount == 0 || row.Amount == 0)
                 : row;
         }
         List<string> CodesOf(IReadOnlyDictionary<string, List<string>> groups, string key) =>
@@ -331,7 +331,7 @@ public static class UisCells
             foreach (var code in CodesOf(s.Sales, key))
             {
                 if (!lines.TryGetValue(code, out var line)) continue;
-                if ((line.Amount == 0 || line.Unread) && !Trusted(line)) why = NoAmount;
+                if ((line.Amount == 0 || line.Zero || line.Unread) && !Trusted(line)) why = NoAmount;
                 else if (LeftAmount(line, OutOf(key, code, line)) is long won) total += won;
                 else why ??= NoRule;
             }

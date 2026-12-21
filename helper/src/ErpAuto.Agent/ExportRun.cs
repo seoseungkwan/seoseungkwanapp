@@ -283,6 +283,7 @@ public static class ExportRun
         if (whole == null && days != YearDays) whole = One(asked, QuarterLimit, QuarterSettle) ?? throw new AgentException(last ?? AutoErrors.Agent);
         if (whole != null)
         {
+            if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
             progress(1, 1, 2, driver.LastInputAt);
             return Merge(new[] { whole }, new DaySpan[0], null);
         }
@@ -308,6 +309,7 @@ public static class ExportRun
             reads.Add(again);
             missing.Remove(span);
         }
+        if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
         return Merge(reads, missing, missing.Count == 0 ? null : last);
 
         YearRead Merge(IReadOnlyList<RxRead> parts, IReadOnlyList<DaySpan> lost, string? code)

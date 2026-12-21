@@ -225,9 +225,28 @@ public sealed class FileStore : IRunStore
         Directory.CreateDirectory(dir);
     }
 
-    public ErpAutoSettings ReadSettings() => SettingsFile.Read(dir);
+    /// <summary>마지막으로 읽었거나 쓴 설정(파일을 끝내 못 읽을 때 이것으로)</summary>
+    private string? lastSettings;
 
-    public void WriteSettings(ErpAutoSettings s) => SettingsFile.Write(dir, s);
+    public ErpAutoSettings ReadSettings()
+    {
+        try
+        {
+            var s = SettingsFile.Read(dir);
+            lastSettings = SettingsFile.ToJson(s);
+            return s;
+        }
+        catch (IOException) when (lastSettings != null)
+        {
+            return SettingsFile.Parse(lastSettings) ?? throw new IOException(SettingsFile.FileName);
+        }
+    }
+
+    public void WriteSettings(ErpAutoSettings s)
+    {
+        SettingsFile.Write(dir, s);
+        lastSettings = SettingsFile.ToJson(s);
+    }
 
     public ErpAutoState ReadState(string today) => StateFile.Read(dir, today);
 

@@ -94,6 +94,9 @@ public static class ScheduleRules
         st.Days[day] = new DayState { S = DayStatus.Skipped, Tries = old?.Tries ?? 0, How = how };
     }
 
+    /// <summary>GetLastInputInfo는 16ms 눈금이라 같은 입력이 조금 앞 시각으로 셈될 수 있다</summary>
+    private const long TickSlackMs = 50;
+
     /// <summary>
     /// 사람 입력으로 멈추나(AC-17008.3): 저절로 시작한 회차의 엑셀 받기 단계에서만. 일꾼이 알린 inputAt 뒤 1초 안의 입력은 뺀다
     /// </summary>
@@ -101,7 +104,7 @@ public static class ScheduleRules
     {
         if (byPerson || step != RunStep.Export) return false;
         if (lastInputMs <= sinceMs) return false;
-        if (agentInputAtMs > 0 && lastInputMs >= agentInputAtMs && lastInputMs - agentInputAtMs <= AgentInputGraceMs) return false;
+        if (agentInputAtMs > 0 && lastInputMs >= agentInputAtMs - TickSlackMs && lastInputMs - agentInputAtMs <= AgentInputGraceMs) return false;
         return true;
     }
 

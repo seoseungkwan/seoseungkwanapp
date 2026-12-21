@@ -54,6 +54,9 @@ internal sealed class FakeAgent : IAgentLink
     /// <summary>마지막 export에 실린 규칙(REQ-17024)</summary>
     public IReadOnlyList<ExportRule> Rules = Array.Empty<ExportRule>();
 
+    /// <summary>멈추기가 늦게 닿아 다 받았다고 답하는 일꾼</summary>
+    public bool LateOk;
+
     public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
     {
         Calls.Add((command, date));
@@ -64,11 +67,11 @@ internal sealed class FakeAgent : IAgentLink
         for (var i = 0; i < Steps.Count; i++)
         {
             Before?.Invoke(i);
-            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
+            if (!LateOk && Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
             progress?.Invoke(Steps[i]);
             Sent++;
             // 일꾼은 cancel을 받으면 보고서 하나 끝에서 E-AUTO-CANCELLED로 끝낸다
-            if (Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
+            if (!LateOk && Cancels > cancelsBefore) return new AgentReply { Ok = false, Code = CancelCode };
         }
         return Answer(command, date);
     }

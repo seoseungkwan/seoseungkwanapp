@@ -50,7 +50,8 @@ public abstract class ErpUisRead
                     r.GetProperty("qty").GetDouble(),
                     r.GetProperty("amount").GetInt64(),
                     r.TryGetProperty("unread", out var unread) && unread.ValueKind == JsonValueKind.True,
-                    r.TryGetProperty("unreadQty", out var unreadQty) && unreadQty.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns)
+                    r.TryGetProperty("unreadQty", out var unreadQty) && unreadQty.ValueKind == JsonValueKind.True,
+                    r.TryGetProperty("zero", out var zero) && zero.ValueKind == JsonValueKind.True)).ToList(), Json.Long(e, "sum"), columns)
                     .With(e.TryGetProperty("excluded", out var ex) && ex.ValueKind == JsonValueKind.Array
                         ? ex.EnumerateArray().Select(x => new RxExcluded(x.GetProperty("key").GetString() ?? "", x.GetProperty("code").GetString() ?? "",
                             x.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : (double?)null)).ToList()
@@ -100,9 +101,9 @@ public sealed class IncomeRead : ErpUisRead
 
 public sealed class RxLine
 {
-    public RxLine(string code, string? name, double qty, long amount, bool unread = false, bool unreadQty = false)
+    public RxLine(string code, string? name, double qty, long amount, bool unread = false, bool unreadQty = false, bool zero = false)
     {
-        Code = code; Name = name; Qty = qty; Amount = amount; Unread = unread; UnreadQty = unreadQty;
+        Code = code; Name = name; Qty = qty; Amount = amount; Unread = unread; UnreadQty = unreadQty; Zero = zero;
     }
 
     public string Code { get; }
@@ -113,6 +114,8 @@ public sealed class RxLine
     public bool Unread { get; set; }
     /** 총투여량이 글자거나, 비었는데 총액이 0원이 아닌 줄이 섞임(AC-17005.6). 참일 때만 싣는다 */
     public bool UnreadQty { get; set; }
+    /** 총액이 0원인 줄이 섞임(AC-17005.5). 합친 총액이 0원이 아닐 때만 싣는다 */
+    public bool Zero { get; set; }
 }
 
 /** 기간별처방통계 엑셀의 줄 하나를 차례 그대로(화면 줄 차례와 같음, REQ-17024). 합계 줄 · 코드가 빈 줄은 Code가 빈 글. 일꾼 안에서만 쓰고 관으로 보내지 않는다 */
@@ -155,6 +158,7 @@ public sealed class RxRead : ErpUisRead
             var row = new JsonObject { ["code"] = r.Code, ["name"] = r.Name, ["qty"] = Json.Num(r.Qty), ["amount"] = r.Amount };
             if (r.Unread) row["unread"] = true;
             if (r.UnreadQty) row["unreadQty"] = true;
+            if (r.Zero && r.Amount != 0) row["zero"] = true;
             rows.Add(row);
         }
         o["rows"] = rows;

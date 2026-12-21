@@ -422,6 +422,36 @@ public class CodesYearTests
     }
 
     [Fact]
+    public void AC_17015_12_an_answer_that_comes_after_stop_is_thrown_away()
+    {
+        var rig = new Rig { OwnSchedule = false };
+        rig.Agent.LateOk = true; // 마지막 파일까지 읽은 뒤 멈추기가 닿음: 일꾼은 받았다고 답한다
+        rig.Agent.Steps = new List<AgentReply> { new() { IsProgress = true, Done = 0, Total = 1, Report = 2 } };
+        rig.Agent.Before = _ => rig.Engine.AskStop();
+        rig.Agent.Answer = (_, _) => YearOk(Row("A1"));
+        rig.Engine.Handle(All());
+        Assert.Equal(1, rig.Agent.Cancels);
+        Assert.Null(rig.Store.ReadText(CodesFile.FileName));
+        Assert.Equal((CodesNoteKind.Fail, "E-AUTO-CANCELLED"), (rig.Last!.CodesNote!.Kind, rig.Last.CodesNote.Code));
+        // 다음 번은 앞 멈추기에 걸리지 않는다
+        rig.Agent.Before = null;
+        rig.Engine.Handle(All());
+        Assert.Equal(CodesNoteKind.Done, rig.Last!.CodesNote!.Kind);
+    }
+
+    [Fact]
+    public void AC_17015_12_a_list_that_cannot_be_written_is_told()
+    {
+        var rig = new Rig { OwnSchedule = false };
+        rig.Store.CannotWrite = CodesFile.FileName;
+        rig.Agent.Answer = (_, _) => YearOk(Row("A1"));
+        rig.Engine.Handle(All());
+        Assert.Null(rig.Last!.CodesRun);
+        Assert.Equal(CodesNoteKind.Fail, rig.Last.CodesNote!.Kind);
+        Assert.False(rig.Engine.Busy);
+    }
+
+    [Fact]
     public void AC_17015_11_a_wrong_or_broken_file_changes_nothing()
     {
         CodesNoteKind Load(byte[] bytes)

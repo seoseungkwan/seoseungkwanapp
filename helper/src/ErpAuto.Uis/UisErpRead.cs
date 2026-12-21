@@ -100,10 +100,17 @@ public static class UisErpRead
     {
         var format = Grid.FormatOf(bytes);
         if (format == null) return ErpUisFile.Refused("E-AUTO-UIS-FORMAT", null, null);
-        var (grid, code) = Grid.Read(bytes, format);
+        // 머리 줄까지만 먼저 꺼내 종류를 본다: 환자 줄 엑셀을 잘못 골랐으면 그 아래는 꺼내지 않는다
+        var (head, headCode) = Grid.Read(bytes, format, row => KindsOf(row).Count > 0, HeaderScanRows);
+        if (head == null) return ErpUisFile.Refused(headCode != null && ParseCode.TryGetValue(headCode, out var h) ? h : "E-UIS-UNREADABLE", null, null);
+        var top = FindHeader(head);
+        if (top == null || top.Value.Kind != "rx") return ErpUisFile.Refused("E-UIS-KIND", top?.Kind, null);
+        // 처방 표 뒤에 환자 표가 붙은 파일은 통째로 받지 않는다(차트번호 · 이름이 코드로 읽히지 않게)
+        var mixed = false;
+        var (grid, code) = Grid.Read(bytes, format, row => mixed = row.Any(c => c is string s && PatientHeads.Contains(Cells.Squash(s))));
         if (grid == null) return ErpUisFile.Refused(code != null && ParseCode.TryGetValue(code, out var c) ? c : "E-UIS-UNREADABLE", null, null);
         var hit = FindHeader(grid);
-        if (hit == null || hit.Value.Kind != "rx") return ErpUisFile.Refused("E-UIS-KIND", hit?.Kind, null);
+        if (mixed || hit == null || hit.Value.Kind != "rx") return ErpUisFile.Refused("E-UIS-KIND", hit?.Kind, null);
         if (want != null)
         {
             var labels = ReadLabels(grid, hit.Value.At);
@@ -116,16 +123,23 @@ public static class UisErpRead
     }
 
     // ── 머리 줄 ─────────────────────────────────────────────
+    private static readonly HashSet<string> PatientHeads = new HashSet<string> { "차트번호", "수진자명", "주민등록번호", "환자명" };
+
+    private static List<Rule> KindsOf(object?[] row)
+    {
+        var names = new HashSet<string>(row.Select(Cells.Squash));
+        return Rules.Where(k => k.Need.All(names.Contains) && !k.Not.Any(names.Contains)).ToList();
+    }
+
     private static (string Kind, int At, string[] Header)? FindHeader(List<object?[]> grid)
     {
         (string Kind, int At, string[] Header)? hit = null;
         int end = Math.Min(grid.Count, HeaderScanRows);
         for (int at = 0; at < end; at++)
         {
-            var header = grid[at].Select(Cells.Squash).ToArray();
-            var names = new HashSet<string>(header);
-            var kinds = Rules.Where(k => k.Need.All(names.Contains) && !k.Not.Any(names.Contains)).ToList();
+            var kinds = KindsOf(grid[at]);
             if (kinds.Count == 0) continue;
+            var header = grid[at].Select(Cells.Squash).ToArray();
             if (kinds.Count > 1) return null;
             if (hit == null) hit = (kinds[0].Kind, at, header);
             else if (hit.Value.Kind != kinds[0].Kind) return null;
@@ -350,6 +364,7 @@ public static class UisErpRead
             if (unreadQty) line.UnreadQty = true;
             line.Amount += amount ?? 0;
             if (amount == null) line.Unread = true;
+            if (amount == 0) line.Zero = true;
         }
         return new RxRead(date, byCode, sums.Count == 1 ? sums[0] : null, sheet.Missing.ToList()) { Lines = lines };
     }
@@ -380,10 +395,19 @@ public static class UisErpRead
             if (!names.All(header.Contains) || header.Contains("차트번호") != patients) continue;
             var sheet = new Sheet(grid, at, header, names);
             if (sheet.Missing.Count > 0) return null;
-            var drug = ReadLabels(grid, at).FirstOrDefault(x => x.Key == "처방").Value;
-            return SlipOf(sheet, Cells.Squash(drug), patients);
+            return SlipOf(sheet, DrugOf(grid, at), patients);
         }
         return null;
+    }
+
+    /** `[처방]` 이름(빈칸 뺌). 옆 칸에 따로 있으면 `[비급여]…`처럼 [로 시작해도 그 글 그대로(위 표 이름과 견주므로 잘못 읽으면 안 맞을 뿐이다) */
+    private static string DrugOf(List<object?[]> grid, int at)
+    {
+        foreach (var row in grid.Take(at))
+            for (int c = 0; c < row.Length; c++)
+                if (LabelOf(row[c]) is (string, string) label && label.Name == "처방")
+                    return Cells.Squash(label.Value != "" ? label.Value : row.Skip(c + 1).FirstOrDefault(x => Cells.Squash(x) != ""));
+        return "";
     }
 
     private static RxSlip SlipOf(Sheet sheet, string name, bool patients)

@@ -126,6 +126,9 @@ public class ScheduleTests
         // 일꾼이 넣은 입력 뒤 1초 안은 뺀다
         Assert.False(ScheduleRules.PauseForInput(false, RunStep.Export, since + 5900, since, since + 5000));
         Assert.True(ScheduleRules.PauseForInput(false, RunStep.Export, since + 6100, since, since + 5000));
+        // 윈도 시각 눈금(16ms) 때문에 우리 누르기가 inputAt보다 조금 앞으로 셈될 수 있다. 그보다 앞이면 사람
+        Assert.False(ScheduleRules.PauseForInput(false, RunStep.Export, since + 4960, since, since + 5000));
+        Assert.True(ScheduleRules.PauseForInput(false, RunStep.Export, since + 4800, since, since + 5000));
         // 사람이 누른 회차 · ERP 단계는 멈추지 않음
         Assert.False(ScheduleRules.PauseForInput(true, RunStep.Export, since + 5000, since, 0));
         Assert.False(ScheduleRules.PauseForInput(false, RunStep.Fill, since + 5000, since, 0));

@@ -266,3 +266,14 @@ describe('REQ-17021 울타리 — 결정 기록', () => {
     expect(md).toMatch(/^### ADR-093: ERP 자동 마감/m)
   })
 })
+
+describe('AC-17008.3 우리 누르기를 사람 입력으로 보지 않는다', () => {
+  it('AC-17008.3 트레이에 알리는 inputAt은 누르기(SendInput)보다 앞에서 적은 시각이다', () => {
+    const clicker = csCode(text(path.join(SRC, 'ErpAuto.Fstat', 'RowClicker.cs')))
+    const at = clicker.indexOf('sentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()')
+    expect(at).toBeGreaterThan(0)
+    expect(clicker.indexOf('Native.SendInput(')).toBeGreaterThan(at)
+    // 운전기는 누른 뒤의 시각을 따로 재지 않는다
+    expect(csCode(text(path.join(SRC, 'ErpAuto.Fstat', 'FstatDriver.cs')))).not.toMatch(/UtcNow\.ToUnixTimeMilliseconds/)
+  })
+})

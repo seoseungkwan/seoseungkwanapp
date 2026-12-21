@@ -606,7 +606,13 @@ public sealed class SettingsForm : Form
             line.MaximumSize = new Size(400, 0);
             one.Controls.Add(code);
             one.Controls.Add(line);
-            one.Controls.Add(RuleLink(Texts.RemoveRule, () => RemoveRule(rule)));
+            var remove = Look.Button(Texts.RemoveRule);
+            remove.Font = Look.Small;
+            remove.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            remove.Height = 24;
+            remove.Margin = new Padding(0, 0, 8, 2);
+            remove.Click += (_, _) => RemoveRule(rule);
+            one.Controls.Add(remove);
             p.Controls.Add(one);
         }
         p.Controls.Add(rules.Count < UisSettings.MaxRules ? RuleLink(Texts.AddRule, () => OpenRule(r)) : RuleText(Texts.RulesFull, Look.Muted));

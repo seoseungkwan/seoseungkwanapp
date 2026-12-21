@@ -39,12 +39,21 @@ public static class SettingsFile
     public const string FileName = "settings.json";
     public const string BadName = "settings.bad.json";
 
+    /// <summary>파일이 없거나 모양이 아니면 처음 값. 다른 프로그램이 쥐고 있어 끝내 못 읽으면 IOException(처음 값으로 알고 저장하면 코드 · 규칙이 지워진다)</summary>
     public static ErpAutoSettings Read(string dir)
     {
         var path = Path.Combine(dir, FileName);
         if (!File.Exists(path)) return ErpAutoSettings.Defaults();
         string text;
-        try { text = File.ReadAllText(path); } catch (IOException) { return ErpAutoSettings.Defaults(); }
+        for (var n = 0; ; n++)
+        {
+            try
+            {
+                text = File.ReadAllText(path);
+                break;
+            }
+            catch (IOException) when (n < 8) { System.Threading.Thread.Sleep(100); }
+        }
         var parsed = Parse(text);
         if (parsed != null) return parsed;
         var bad = Path.Combine(dir, BadName);

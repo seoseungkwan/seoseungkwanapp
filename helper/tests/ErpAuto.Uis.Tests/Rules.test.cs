@@ -65,6 +65,53 @@ public class RulesTests
         Assert.Equal(new[] { "CRYO*ESWT10 00" }, Settings("{\"v\":1,\"counts\":{\"eswt\":[\"CRYO*ESWT10 00\"]}}").Counts["eswt"]);
     }
 
+    [Fact(DisplayName = "AC-17005.5 같은 코드의 0원 줄이 합쳐져도 총액을 그냥 믿지 않는다")]
+    public void AC_17005_5_a_zero_won_line_of_the_same_code_is_not_lost()
+    {
+        const string json = "{\"v\":1,\"sales\":{\"carm\":[\"LA347\"]}}";
+        foreach (var other in new[] { "LA347", "la347", "LA3 47" })
+        {
+            // 합계 85,350과 안 맞음: 28,450만 넣으면 모자란 매출이다
+            var bad = Top("LA347|A|주사|||1|28,450", other + "|A|주사|||2|0", "합계|||||3|85,350");
+            Assert.Null(Sales(bad, json));
+            Assert.Null(Sales(Pipe(bad), json)); // 일꾼 → 트레이로 건너가도
+            // 합계와 맞으면 정말 0원 줄
+            Assert.Equal("28450", Sales(Pipe(Top("LA347|A|주사|||1|28,450", other + "|A|주사|||2|0", "합계|||||3|28,450")), json));
+        }
+    }
+
+    private static RxRead Pipe(RxRead rx) => (RxRead)ErpUisRead.FromJson(JsonDocument.Parse(rx.ToJson().ToJsonString()).RootElement);
+
+    // ---- AC-17015.11 ----
+
+    private const string Patients = "차트번호|수진자명|내원일|투여량|투여일수|총투여량";
+
+    [Fact(DisplayName = "AC-17015.11 다른 엑셀이면 머리 줄 밖의 칸을 꺼내지 않는다")]
+    public void AC_17015_11_a_wrong_file_is_dropped_at_its_header()
+    {
+        // 바로 아래 줄을 꺼내면 읽기가 깨지는 파일(칸 합치기 수가 넘침): 꺼내지 않으니 종류만 말한다
+        var text = Encoding.UTF8.GetString(Book(new[] { "[조회일] 전체" }, "차트번호|주민등록번호|신규환자", $"1|{FAKE_TEXTS[0]}|Y"));
+        var file = Encoding.UTF8.GetBytes(text.Replace("<td>1</td>", "<td colspan=\"99999999999\">1</td>"));
+        Assert.Equal("E-UIS-KIND", UisErpRead.ReadCodes(file, "2026-12-21", null).Code);
+    }
+
+    [Fact(DisplayName = "AC-17015.11 처방 표 뒤에 환자 표가 붙은 엑셀은 통째로 거절한다")]
+    public void AC_17015_11_a_patient_table_after_the_codes_is_refused()
+    {
+        var file = Book(new[] { "[조회일] 전체" }, "코드|처방명칭|총투여량|총액", "LA272|주사|1|1,000", Patients, $"{FAKE_TEXTS[1]}|{FAKE_TEXTS[0]}|{Day}|1|1|1");
+        var read = UisErpRead.ReadCodes(file, "2026-12-21", null);
+        Assert.Equal(("refused", "E-UIS-KIND"), (read.Status, read.Code));
+        Assert.Null(read.Read);
+    }
+
+    [Fact(DisplayName = "AC-17024.12 처방 이름이 [로 시작해도 읽고, 환자 줄이 하나도 없는 표는 비어 있다고 안다")]
+    public void AC_17024_12_names_in_their_own_cell()
+    {
+        var slip = RxSlip.Read(Book(new[] { "[처방]|[비급여] 도수치료" }, Patients, $"1|{FAKE_TEXTS[0]}|{Day}|1|1|2"), true)!;
+        Assert.Equal(("[비급여]도수치료", 2d), (slip.Name, slip.Sum));
+        Assert.Empty(RxSlip.Read(Book(new[] { "[처방] 주사" }, Patients), true)!.Charts!);
+    }
+
     // ---- AC-17005.6 ----
 
     [Theory(DisplayName = "AC-17005.6 총투여량을 못 읽은 코드로 세는 건수 칸은 비운다")]

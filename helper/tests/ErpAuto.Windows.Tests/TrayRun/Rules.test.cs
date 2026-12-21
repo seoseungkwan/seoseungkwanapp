@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
+using ErpAuto.Tray.Run;
 using ErpAuto.Uis;
 using Xunit;
 
@@ -34,6 +36,16 @@ public class RulesTests
         plain.Erp.Reports.Enqueue(Reads.Report("done"));
         plain.Engine.Tick();
         Assert.Empty(plain.Agent.Rules);
+    }
+
+    [Fact]
+    public void AC_17012_6_a_code_list_that_cannot_be_written_does_not_fail_the_day()
+    {
+        var rig = new Rig();
+        rig.Store.CannotWrite = CodesFile.FileName;
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Handle(UiCommand.Of(UiCommandKind.FillNow));
+        Assert.Equal(DayStatus.Done, rig.Day(Today)!.S);
     }
 
     [Fact]

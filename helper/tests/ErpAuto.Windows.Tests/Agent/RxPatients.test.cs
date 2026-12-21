@@ -34,6 +34,8 @@ internal sealed class FakeTable : IFstatDriver
     /// <summary>환자 줄 표의 글을 바꿔 망가뜨린다(앞에서부터 SpoilTimes번)</summary>
     public Func<string, string>? Spoil;
     public int SpoilTimes = int.MaxValue;
+    /// <summary>위 표 엑셀에서 총투여량이 글자라 못 읽는 줄(아래 표에는 제대로 나옴)</summary>
+    public readonly HashSet<int> Unread = new();
     private int _stale, _shown;
     public bool ClickWorks = true, BarWorks = true;
     /// <summary>n번째 받기(0부터)에서 낼 번호</summary>
@@ -104,7 +106,7 @@ internal sealed class FakeTable : IFstatDriver
 
     /// <summary>위쪽 표 엑셀(진짜 읽기로 읽음)</summary>
     public byte[] TopFile() => Book(new[] { $"[조회일] {AgentKit.Day} ~ {AgentKit.Day}" }, "코드|청구코드|처방명칭|총투여량|총액",
-        Rows.Select(r => $"{r.Code}|X|{r.Name}|{r.Qty}|{r.Qty * 1000}").Concat(new[] { $"합계|||{Rows.Sum(r => r.Qty)}|{Rows.Sum(r => r.Qty) * 1000}" }));
+        Rows.Select((r, i) => $"{r.Code}|X|{r.Name}|{(Unread.Contains(i) ? "-" : r.Qty.ToString())}|{r.Qty * 1000}").Concat(new[] { $"합계|||{Rows.Sum(r => r.Qty)}|{Rows.Sum(r => r.Qty) * 1000}" }));
 
     public IReadOnlyList<RxRow> Lines() => ((RxRead)UisErpRead.ReadFor(TopFile(), AgentKit.Today, AgentKit.Day).Read!).Lines;
 
@@ -200,6 +202,66 @@ public class RxPatientsTests
         }
     }
 
+    [Fact(DisplayName = "AC-17024.12 두 번 받아도 안 맞으면 그 코드는 못 알아냄이고 더 받지 않는다")]
+    public void AC_17024_12_patients_are_read_twice_at_most()
+    {
+        var table = Table((3, Own), (7, With));
+        table.SpoilTimes = 2;
+        table.Spoil = text => text.Replace("<td>2</td></tr>", "<td>둘</td></tr>");
+        Assert.Null(Assert.Single(Run(table, Rule("OWN", false, "WITH"))).Qty);
+        Assert.Equal(2, table.Exports.Count(e => e.Patients && e.Line == 3));
+    }
+
+    [Fact(DisplayName = "AC-17024.12 환자 줄이 하나도 없는 표는 환자가 없다고 보지 않는다")]
+    public void AC_17024_12_an_empty_patient_table_is_unknown()
+    {
+        // 같이 있을 처방: 위 표에는 총투여량 0인 줄이 있는데 환자 줄 표가 비어 나옴
+        var table = Table((3, Own), (7, R("WITH", "조영제", (2, 0))));
+        Assert.Equal(1, Assert.Single(Run(table, Rule("OWN", false, "WITH"))).Qty);
+        var empty = Table((3, Own), (7, R("WITH", "조영제")));
+        Assert.Null(Assert.Single(Run(empty, Rule("OWN", false, "WITH"))).Qty);
+    }
+
+    [Theory(DisplayName = "AC-17024.13 이름이 같고 총투여량을 못 읽은 줄이 있으면 그 줄의 환자로 세지 않는다")]
+    [InlineData(0, 1)]
+    [InlineData(3, 4)]
+    [InlineData(4, 3)]
+    public void AC_17024_13_an_unread_line_of_the_same_name(int unread, int own)
+    {
+        foreach (var lag in new[] { 0, 1, 2, 3 })
+        {
+            // 화면의 실제 합은 볼 줄과 같은 4인데 위 표 엑셀에서는 총투여량을 못 읽음
+            var table = Table((unread, R("DARK", "씨암 주사", (2, 4))), (own, Own), (20, With));
+            table.Unread.Add(unread);
+            table.Lag = lag;
+            Assert.Contains(RunOnly(table, Rule("OWN", false, "WITH")), new double?[] { 3, null });
+            Assert.DoesNotContain(table.Exports, e => e.Patients && e.Line == unread);
+            if (lag == 0) Assert.Equal(3, Assert.Single(Run(Again(table), Rule("OWN", false, "WITH"))).Qty);
+        }
+
+        static FakeTable Again(FakeTable t)
+        {
+            var one = new FakeTable(t.Rows);
+            foreach (var i in t.Unread) one.Unread.Add(i);
+            return one;
+        }
+    }
+
+    [Fact(DisplayName = "AC-17024.7 총투여량을 못 읽은 줄을 눌렀으면 다른 자리로 확인하고 남은 코드도 센다")]
+    public void AC_17024_7_an_unread_line_does_not_end_the_walk()
+    {
+        // 한 쪽이 짐작(35줄)보다 1 · 2줄 더 밀려 못 읽은 줄 위에 떨어져도
+        foreach (var page in new[] { 35, 36, 37 })
+            foreach (var dark in new[] { 59, 60, 61, 62, 63 })
+            {
+                var table = Table((3, Own), (60, With), (dark, R("DARK", "안 읽힘", (2, 4))));
+                if (dark == 60) table.Rows[61] = With;
+                table.Page = page;
+                table.Unread.Add(dark);
+                Assert.Equal(3, Assert.Single(Run(table, Rule("OWN", false, "WITH"))).Qty);
+            }
+    }
+
     [Fact(DisplayName = "AC-17024.7 규칙 밖 줄에서 옮겨 오면 왼쪽 표로 바뀐 것을 본 뒤에만 환자 줄을 받는다")]
     public void AC_17024_7_never_reads_other_patients()
     {
@@ -264,10 +326,12 @@ public class RxPatientsTests
         finally { AgentKit.Wipe(temp); }
     }
 
-    [Fact(DisplayName = "AC-17024.13 같은 이름이 많고 늦게 바뀌는 표를 마구 섞어도 틀린 수는 한 번도 나오지 않는다")]
-    public void AC_17024_13_never_a_wrong_number()
+    [Theory(DisplayName = "AC-17024.13 같은 이름이 많고 늦게 바뀌는 표를 마구 섞어도 틀린 수는 한 번도 나오지 않는다")]
+    [InlineData(20261221, false, 250)]
+    [InlineData(20261222, true, 250)] // 총투여량을 못 읽은 줄도 섞임
+    public void AC_17024_13_never_a_wrong_number(int seed, bool dark, int least)
     {
-        var random = new Random(20261221);
+        var random = new Random(seed);
         var known = 0;
         for (var round = 0; round < 400; round++)
         {
@@ -277,6 +341,7 @@ public class RxPatientsTests
                 ? R("C" + i, "겹침" + random.Next(3), (random.Next(1, 6), 1), (random.Next(6, 9), random.Next(1, 3)))
                 : R("C" + i, "처방" + i, (random.Next(1, 6), 1), (random.Next(6, 9), 2))).ToList();
             var table = new FakeTable(rows) { Page = random.Next(30, 38), Arrow = random.Next(1, 4), Lag = random.Next(0, 3), Behind = random.Next(4) == 0 };
+            if (dark) foreach (var i in Enumerable.Range(0, count).Where(_ => random.Next(20) == 0)) table.Unread.Add(i);
             string Any() => rows[random.Next(count)].Code;
             var own = Any();
             var with = new[] { Any(), Any() }.Where(c => c != own).Distinct().ToArray();
@@ -291,7 +356,7 @@ public class RxPatientsTests
 
             bool Has(string code, long chart) => rows.Single(r => r.Code == code).Patients.Any(p => p.Chart == chart);
         }
-        Assert.True(known > 250, $"알아낸 수 {known}");
+        Assert.True(known > least, $"알아낸 수 {known}");
     }
 
     [Fact(DisplayName = "AC-17024.13 하나뿐인 줄이 보이지 않으면 어림하지 않는다")]

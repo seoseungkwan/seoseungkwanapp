@@ -55,7 +55,7 @@ internal static class Grid
     }
 
     /** 웹 readGrid 결과: ok면 Rows, 아니면 번호(E-PARSE-*) */
-    public static (List<object?[]>? Rows, string? Code) Read(byte[] bytes, string format)
+    public static (List<object?[]>? Rows, string? Code) Read(byte[] bytes, string format, Func<object?[], bool>? last = null, int most = MaxRows)
     {
         if (bytes.Length > MaxBytes) return (null, "E-PARSE-TOO-BIG");
         List<object?[]> rows;
@@ -63,9 +63,9 @@ internal static class Grid
         {
             rows = format switch
             {
-                "html" => HtmlRows(DecodeText(bytes)),
-                "xlml" => XlmlRows(DecodeText(bytes)),
-                _ => BookRows(bytes),
+                "html" => Until(HtmlRows(DecodeText(bytes)), last, most),
+                "xlml" => Until(XlmlRows(DecodeText(bytes)), last, most),
+                _ => Until(BookRows(bytes), last, most),
             };
         }
         catch (Exception)
@@ -75,6 +75,21 @@ internal static class Grid
         if (rows.Count > MaxRows) return (null, "E-PARSE-TOO-BIG");
         var grid = Tidy(rows);
         return grid.Count > 0 ? (grid, null) : (null, "E-PARSE-EMPTY");
+    }
+
+    /** 줄을 하나씩 꺼내다가 last인 줄이나 most줄(빈 줄 빼고)에서 그만둔다. 뒤 줄은 꺼내지 않는다 */
+    private static List<object?[]> Until(IEnumerable<object?[]> rows, Func<object?[], bool>? last, int most)
+    {
+        var output = new List<object?[]>();
+        var filled = 0;
+        foreach (var row in rows)
+        {
+            output.Add(row);
+            if (output.Count > MaxRows) break;
+            if (row.All(IsBlank)) continue;
+            if (++filled >= most || (last != null && last(row))) break;
+        }
+        return output;
     }
 
     private static bool IsBlank(object? v) => v == null || (v is string s && s == "");
@@ -111,19 +126,16 @@ internal static class Grid
         }
     }
 
-    private static List<object?[]> BookRows(byte[] bytes)
+    private static IEnumerable<object?[]> BookRows(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes, false);
         using var reader = ExcelReaderFactory.CreateReader(stream);
-        var rows = new List<object?[]>();
         while (reader.Read())
         {
             var row = new object?[reader.FieldCount];
             for (int i = 0; i < row.Length; i++) row[i] = reader.GetValue(i);
-            rows.Add(row);
-            if (rows.Count > MaxRows) break;
+            yield return row;
         }
-        return rows;
     }
 
     // ── HTML 표(SheetJS html_to_sheet, raw: 글자 그대로) ──────────────
@@ -143,10 +155,9 @@ internal static class Grid
         return WebUtility.HtmlDecode(o);
     }
 
-    private static List<object?[]> HtmlRows(string text)
+    private static IEnumerable<object?[]> HtmlRows(string text)
     {
-        var rows = new List<object?[]>();
-        foreach (Match tr in TrRegex.Matches(text))
+        for (var tr = TrRegex.Match(text); tr.Success; tr = tr.NextMatch())
         {
             var row = new List<object?>();
             foreach (Match td in TdRegex.Matches(tr.Groups[1].Value))
@@ -157,15 +168,14 @@ internal static class Grid
                 row.Add(value.Length == 0 ? null : value);
                 for (int k = 1; k < cs; k++) row.Add(null);
             }
-            rows.Add(row.ToArray());
+            yield return row.ToArray();
         }
-        return rows;
     }
 
     // ── SpreadsheetML(XML 2003) ──────────────────────────────
     private const string Ss = "urn:schemas-microsoft-com:office:spreadsheet";
 
-    private static List<object?[]> XlmlRows(string text)
+    private static IEnumerable<object?[]> XlmlRows(string text)
     {
         var doc = new XmlDocument { XmlResolver = null };
         using (var reader = XmlReader.Create(new StringReader(text.Substring(Math.Max(0, text.IndexOf('<')))), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
@@ -173,14 +183,14 @@ internal static class Grid
         var ns = new XmlNamespaceManager(doc.NameTable);
         ns.AddNamespace("ss", Ss);
         var sheet = doc.SelectSingleNode("//ss:Worksheet/ss:Table", ns);
-        var rows = new List<object?[]>();
-        if (sheet == null) return rows;
+        if (sheet == null) yield break;
+        int count = 0;
         int r = 0;
         foreach (XmlElement row in sheet.SelectNodes("ss:Row", ns)!)
         {
             var index = row.GetAttribute("Index", Ss);
             int at = index == "" ? r : int.Parse(index, System.Globalization.CultureInfo.InvariantCulture) - 1;
-            while (rows.Count < at) rows.Add(new object?[0]);
+            for (; count < at; count++) yield return new object?[0];
             r = at + 1;
             var cells = new List<object?>();
             foreach (XmlElement cell in row.SelectNodes("ss:Cell", ns)!)
@@ -201,8 +211,8 @@ internal static class Grid
                 var across = cell.GetAttribute("MergeAcross", Ss);
                 if (across != "") for (int k = 0; k < int.Parse(across, System.Globalization.CultureInfo.InvariantCulture); k++) cells.Add(null);
             }
-            rows.Add(cells.ToArray());
+            count++;
+            yield return cells.ToArray();
         }
-        return rows;
     }
 }
