@@ -77,14 +77,19 @@ export function revenueSaved(sales: readonly SavedSalesMark[], helperVersion: st
   return new Map(sales.map((row) => [row.date, savedMark(row, helperVersion)]))
 }
 
-/** 방금 저장한 매출 답을 저장 표시와 같은 모양으로(dayCodes = 날 단위 처방 줄을 같이 보냈는지) */
+/** 방금 저장한 매출 답을 저장 표시와 같은 모양으로(dayCodes = 날 단위 처방 줄을 같이 보냈는지).
+ *  dayQty(spec inv-bit-out AC-17702.4): 코드 줄이 있으면 모두 칸 다섯일 때 참 · 하나라도 칸 넷이면 거짓(저장 함수의 day_qty와 같다),
+ *  코드 줄이 없거나 dayCodes가 없으면 열쇠 없음(모름 — 지금 규칙) */
 export function marksOfResult(result: RevenueDaysResult): SavedSalesMark[] {
   const dayCodes = result.dayCodes !== undefined
+  const rows = result.dayCodes ?? []
+  const qty = rows.length > 0 ? { dayQty: rows.every((row) => row.length === 5) } : {}
   return result.days.map((row) => ({
     date: row.date,
     dayCodes,
     unconfirmed: row.unconfirmed,
     roughTotal: typeof row.roughTotal === 'number' ? row.roughTotal : null,
+    ...qty,
   }))
 }
 

@@ -283,10 +283,10 @@ describe('AC-4104.4 loadDays', () => {
     expect(calls[0].orders).toEqual(['day'])
   })
 
-  it('AC-4104.4·AC-4406.3 칸을 골라 읽는다: 열다섯 칸 + rough_total + day_codes(hospital_id·fetched_at은 읽지 않는다)', async () => {
+  it('AC-4104.4·AC-4406.3·AC-17702.3 칸을 골라 읽는다: 열다섯 칸 + rough_total + day_codes + day_qty(hospital_id·fetched_at은 읽지 않는다)', async () => {
     const { client, calls } = pagedClient({})
     await createRevenueStore(client).loadDays(RANGE)
-    expect(columnsOf(calls[0])).toEqual([...DAY_COLUMNS, 'day_codes'].sort())
+    expect(columnsOf(calls[0])).toEqual([...DAY_COLUMNS, 'day_codes', 'day_qty'].sort())
   })
 
   it('AC-4104.4·AC-4406.3 날 줄을 camelCase로, 날 단위 처방 금액이 있는지를 dayCodes로, 참고 금액을 roughTotal로 돌려준다', async () => {
