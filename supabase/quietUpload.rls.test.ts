@@ -360,8 +360,16 @@ describe('열쇠 길 함수 key_*', () => {
     })
     await operator()
     await db.exec(`update public.dash_days set updated_at = now() - interval '61 minutes'`)
+    // 예약 탭을 쓰나: 최근 60일이나 앞날의 줄만 본다(다른 병원 줄은 보지 않음)
+    const appt = (who: Who, day: string) => db.query(`insert into public.calendar_appts (hospital_id, day, start_min, len_min, name, staff_id, staff_name, staff_mark, kind_id, kind_name) values ($1, $2, 600, 30, '가상환자', 's1', '가상', '가', 'k1', '가상')`, [hospital(who), day])
+    await appt('other', today)
+    await appt('owner', ago(61))
     await become('anon')
-    expect(await run('key_upload_settings', KEY)).toMatchObject({ today_fresh: false })
+    expect(await run('key_upload_settings', KEY)).toMatchObject({ today_fresh: false, has_appts: false })
+    await operator()
+    await appt('owner', ago(60))
+    await become('anon')
+    expect(await run('key_upload_settings', KEY)).toMatchObject({ has_appts: true })
   })
 
   it('AC-18202.6: 오늘 날 줄은 묶인 비트 표시와 같을 때만 저장된다', async () => {

@@ -141,7 +141,7 @@ begin
 end;
 $$;
 
--- 올리기에 꼭 필요한 설정만(만든 줄 이름에는 원장님 이름이 들 수 있다). 마지막 둘은 참거짓뿐: 예약 줄이 있나, 오늘 줄이 60분 안에 저장됐나
+-- 올리기에 꼭 필요한 설정만(만든 줄 이름에는 원장님 이름이 들 수 있다). 마지막 둘은 참거짓뿐: 예약 탭을 쓰나(최근 60일이나 앞날의 줄), 오늘 줄이 60분 안에 저장됐나
 create or replace function public.key_upload_settings(p_key text)
 returns jsonb language plpgsql stable security definer set search_path = '' set statement_timeout = '8s'
 as $$
@@ -159,7 +159,7 @@ begin
     'picks', (select coalesce(jsonb_agg(jsonb_build_object('code', r.code, 'name', r.name) order by r.pick_order), '[]') from public.stats_rx_picks r where r.hospital_id = v_hospital),
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'name', l.name, 'codes', l.codes) order by l.line_order), '[]') from public.stats_doctor_lines l where l.hospital_id = v_hospital),
     'stay', (select coalesce(jsonb_agg(jsonb_build_object('kind', c.kind, 'code', c.code) order by c.created_at, c.code), '[]') from public.stats_stay_codes c where c.hospital_id = v_hospital),
-    'has_appts', exists (select 1 from public.calendar_appts a where a.hospital_id = v_hospital),
+    'has_appts', exists (select 1 from public.calendar_appts a where a.hospital_id = v_hospital and a.day >= (now() at time zone 'Asia/Seoul')::date - 60),
     'today_fresh', exists (select 1 from public.dash_days d where d.hospital_id = v_hospital and d.day = (now() at time zone 'Asia/Seoul')::date and d.updated_at > now() - interval '60 minutes')
   );
 end;

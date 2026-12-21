@@ -10,6 +10,7 @@ import { StorageError } from './stats'
 // 데스크 계정 올리기 — 브라우저 → DB(spec admin-view REQ-8024 AC-8024.6, design.md '데스크 계정 올리기', ADR-049).
 // 데스크는 매출·통계 표에 정책이 없어 정의자 함수(TASK-20 SQL)를 이름으로만 부른다 — 병원은 함수가 my_desk_hospital_id()로 정하고
 // 표시 함수는 날짜·참거짓만 준다(금액·환자 수·payload 없음). 답은 원장 읽기(autoUpload.ts·stats.ts readCoverage)와 같은 모양으로 바꾼다.
+// 끝 인자 client를 주면 그것으로 부른다(조용한 쪽의 열쇠 클라이언트, specs/quiet-upload) — 안 주면 이 브라우저의 로그인 세션.
 // 답은 믿지 않는다: 줄 하나라도 모양이 틀리면 반쪽 목록 대신 막는다. 실패 번호는 원장 길과 같다(Supabase 글 없음, 저절로 다시 부르지 않음)
 
 type Client = Pick<SupabaseClient, 'rpc'>
@@ -25,10 +26,10 @@ function fail(): never {
 }
 
 /** 클라이언트 만들기·보내기·오류 답을 AutoUploadError 하나로(원래 오류는 버린다) */
-async function call(send: (client: Client) => PromiseLike<Reply>): Promise<unknown> {
+async function call(send: (client: Client) => PromiseLike<Reply>, given?: Client): Promise<unknown> {
   let reply: Reply
   try {
-    reply = await send(supabaseBrowser())
+    reply = await send(given ?? supabaseBrowser())
   } catch {
     return fail()
   }
@@ -37,10 +38,10 @@ async function call(send: (client: Client) => PromiseLike<Reply>): Promise<unkno
 }
 
 /** 함수 답을 짧은 쪽이 올 때까지 1,000줄씩 읽고 줄마다 바꾼다. 쪽 하나라도 실패·줄 하나라도 틀리면 AutoUploadError */
-async function readPages<T>(page: (client: Client, first: number, last: number) => PromiseLike<Reply>, toRow: (row: ReadRow) => T | null): Promise<T[]> {
+async function readPages<T>(page: (client: Client, first: number, last: number) => PromiseLike<Reply>, toRow: (row: ReadRow) => T | null, given?: Client): Promise<T[]> {
   let client: Client
   try {
-    client = supabaseBrowser()
+    client = given ?? supabaseBrowser()
   } catch {
     return fail()
   }
@@ -63,8 +64,8 @@ async function readPages<T>(page: (client: Client, first: number, last: number) 
 }
 
 /** rpc('desk_upload_plan') 한 번. 줄이 없으면(데스크 아님·원장·승인 전·보는 중) null */
-export async function readDeskUploadPlan(): Promise<MyUploadPlan | null> {
-  const data = await call((client) => client.rpc('desk_upload_plan'))
+export async function readDeskUploadPlan(given?: Client): Promise<MyUploadPlan | null> {
+  const data = await call((client) => client.rpc('desk_upload_plan'), given)
   if (!Array.isArray(data) || data.length > 1) fail()
   if (data.length === 0) return null
   const [row] = data as unknown[]
@@ -73,22 +74,24 @@ export async function readDeskUploadPlan(): Promise<MyUploadPlan | null> {
 }
 
 /** rpc('desk_claim_upload') 한 번. 원장 탭과 같은 잡음을 다툰다(한 곳만 true). bitMark null = 묶기·검사 없이 잡기만 */
-export async function deskClaimUpload(tab: string, bitMark: string | null): Promise<boolean> {
-  const data = await call((client) => client.rpc('desk_claim_upload', { p_tab: tab, p_bit_mark: bitMark }))
+export async function deskClaimUpload(tab: string, bitMark: string | null, given?: Client): Promise<boolean> {
+  const data = await call((client) => client.rpc('desk_claim_upload', { p_tab: tab, p_bit_mark: bitMark }), given)
   if (typeof data !== 'boolean') fail()
   return data
 }
 
 /** rpc('desk_report_upload') 한 번. 잡은 탭이 아니면 DB가 아무것도 바꾸지 않는다. error는 오류 번호만 */
-export async function deskReportUpload(tab: string, report: UploadReport): Promise<void> {
-  await call((client) =>
-    client.rpc('desk_report_upload', {
-      p_tab: tab,
-      p_through: report.through,
-      p_filled_from: report.filledFrom,
-      p_error: report.error,
-      p_done: report.done,
-    }),
+export async function deskReportUpload(tab: string, report: UploadReport, given?: Client): Promise<void> {
+  await call(
+    (client) =>
+      client.rpc('desk_report_upload', {
+        p_tab: tab,
+        p_through: report.through,
+        p_filled_from: report.filledFrom,
+        p_error: report.error,
+        p_done: report.done,
+      }),
+    given,
   )
 }
 
@@ -102,8 +105,8 @@ function toSalesMark(row: ReadRow): SavedSalesMark | null {
 }
 
 /** 기간 안(양 끝 포함) 저장된 매출 날 줄의 표시, 날 차례 — 원장 readSavedSalesDays와 같은 모양 */
-export async function readDeskSalesMarks(from: string, to: string): Promise<SavedSalesMark[]> {
-  return readPages((client, first, last) => client.rpc('desk_sales_marks', { p_from: from, p_to: to }).order('day').range(first, last), toSalesMark)
+export async function readDeskSalesMarks(from: string, to: string, given?: Client): Promise<SavedSalesMark[]> {
+  return readPages((client, first, last) => client.rpc('desk_sales_marks', { p_from: from, p_to: to }).order('day').range(first, last), toSalesMark, given)
 }
 
 function toDayMark(row: ReadRow): StatsMarks['days'][number] | null {
@@ -128,10 +131,10 @@ function toMonthMark(row: ReadRow): StatsMarks['months'][number] | null {
 }
 
 /** 기간 안 통계 날 줄·달 줄 표시 — 원장 readStatsMarks와 같은 모양 */
-export async function readDeskStatsMarks(from: string, to: string): Promise<StatsMarks> {
+export async function readDeskStatsMarks(from: string, to: string, given?: Client): Promise<StatsMarks> {
   const [days, months] = await Promise.all([
-    readPages((client, first, last) => client.rpc('desk_stats_day_marks', { p_from: from, p_to: to }).order('day').range(first, last), toOnceDayMark),
-    readPages((client, first, last) => client.rpc('desk_stats_month_marks', { p_from: from, p_to: to }).order('month').range(first, last), toMonthMark),
+    readPages((client, first, last) => client.rpc('desk_stats_day_marks', { p_from: from, p_to: to }).order('day').range(first, last), toOnceDayMark, given),
+    readPages((client, first, last) => client.rpc('desk_stats_month_marks', { p_from: from, p_to: to }).order('month').range(first, last), toMonthMark, given),
   ])
   return { days, months }
 }
@@ -142,11 +145,12 @@ function toCoverage(row: ReadRow): DateRange | null {
 }
 
 /** 그 기간과 겹치는 덮은 기간을 합쳐 시작 순으로 — 원장 readCoverage와 같은 모양·같은 실패 번호(E-STATS-READ-FAILED) */
-export async function readDeskCoverage(range: DateRange): Promise<DateRange[]> {
+export async function readDeskCoverage(range: DateRange, given?: Client): Promise<DateRange[]> {
   try {
     const rows = await readPages(
       (client, first, last) => client.rpc('desk_stats_coverage', { p_from: range.from, p_to: range.to }).order('from_day').order('to_day').range(first, last),
       toCoverage,
+      given,
     )
     return mergeRanges(rows)
   } catch {

@@ -30,6 +30,7 @@
 - `lib/storage/keyClient.ts`: `keyClient(열쇠, 바탕 클라이언트)` — `rpc('desk_x')` → `key_x` + `p_key`, `save_dash_days` → `key_save_dash_days`, 설정 표 다섯과 `auto_upload_inj_group`은 `key_upload_settings` 답에서, 그 밖은 모두 거절. 그래서 지금 데스크 저장 · 검사 코드를 그대로 쓴다. 바탕 클라이언트는 세션을 읽지도 저장하지도 않는다.
 - `lib/storage/uploadKey.ts`: 열쇠 만들기 · 해시 · 발급 · 살아 있나.
 - `components/autoUpload/keyIssue.ts`: 저절로 올리기 뒤 한 번(REQ-18204). `AutoUpload.tsx`가 부른다.
+- 예약 탭을 쓰는 병원은 그 탭 때문에 로그인한 채 웹앱을 늘 여는 병원이다. 그래서 통째 저장(기간 단추 저장본)은 지금처럼 로그인한 PC가 하고, 조용한 쪽은 매출 · 통계 날 줄 · 주사 현황 · 오늘 줄만 올린다(AC-18205.6).
 - `components/quiet/{keyAccess,quietRun,QuietUpload}.ts(x)` + `app/(quiet)/quiet/page.tsx`: 조용한 쪽. `runUpload`는 고치지 않고 늘 보이는 `page` · 끊김을 `signal`로 바꾸는 통로 감싸개를 넘긴다.
 - `readBitDays`(허용 묻기 건너뛰기) · `saveBitDays`(저장소 바꿔 끼우기)에 선택 인자를 더한다.
 - `lib/auth/gate.ts` 공개 경로에 `/quiet` 하나.

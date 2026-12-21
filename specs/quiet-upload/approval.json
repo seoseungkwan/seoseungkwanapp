@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "quiet-upload",
-  "approved_at": "2026-12-21T23:26:11Z",
+  "approved_at": "2026-12-21T23:36:18Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "36cb609905e5773f29cd098b2923681c0019ef7ed0ce9887b644d553e16d7631",
+  "spec_sha256": "91342633899ac812a84cc556d3e9673ebad58fab942a9c5e8b36e1b03950a2fe",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
