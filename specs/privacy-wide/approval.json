@@ -1,20 +1,17 @@
 {
   "status": "approved",
   "feature": "privacy-wide",
-  "approved_at": "2026-12-21T14:33:54Z",
+  "approved_at": "2026-12-21T14:41:08Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "d7743f93fae4b687b803cceb945f19e5b6cf42f48964fc73494a93f9cd309052",
+  "spec_sha256": "39708b45c22de1a7c4c592bf6e2654bc8639a84b29ff151581da8a8c91dba041",
   "scope": [
     "src/lib/forms/*.test.ts",
     "src/lib/forms/ai.ts",
-    "src/lib/forms/guide.ts",
     "src/lib/forms/guideAi.ts",
     "src/lib/forms/guideDrawing.ts",
-    "src/lib/forms/notice.ts",
     "src/lib/forms/private.test.ts",
     "src/lib/forms/private.ts",
-    "src/lib/precheck/memo/learn.ts",
-    "src/lib/precheck/memo/privateWide.test.ts"
+    "src/lib/inventory/ai.test.ts"
   ]
 }

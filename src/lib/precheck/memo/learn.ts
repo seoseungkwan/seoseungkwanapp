@@ -1,5 +1,4 @@
 import { diffDays, isYmd } from '@/lib/analytics/dates'
-import { privacyProblem } from '@/lib/worklog/notes'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
@@ -875,8 +874,7 @@ const MAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/
 export function personalTest(forbidden: readonly string[]): (text: string) => boolean {
   const words = [...new Set(forbidden.map((term) => squash(String(term ?? ''))))].filter((word) => word.length >= 2)
   return (text) => {
-    // 띄어 쓴 · 점으로 나눈 · 전각 번호와 외국인번호는 업무일지와 같은 넓은 모양으로 본다(privacy-wide AC-17902.1)
-    if (PHONE.test(text) || NATIONAL_ID.test(text) || MAIL.test(text) || privacyProblem(text)) return true
+    if (PHONE.test(text) || NATIONAL_ID.test(text) || MAIL.test(text)) return true
     if (!words.length) return false
     const plain = squash(text)
     return words.some((word) => plain.includes(word))

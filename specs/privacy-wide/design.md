@@ -1,10 +1,15 @@
-# 설계: 손으로 적는 글의 개인정보 모양 검사 넓히기
+# 설계: 서식 AI로 보내는 글의 개인정보 모양 검사 넓히기
 
-## 1. 서식 — `lib/forms/private.ts`(새, 순수)
-- `export const isPrivateText = (text: string) => hasPrivateShape(text) || privacyProblem(text)` — `hasPrivateShape`(lib/payload/validate)는 그대로 두고, 넓은 모양은 이미 업무일지 · 컨설팅 · 구글 예약이 쓰는 `privacyProblem`(lib/worklog/notes, 순수 — `@/types/worklog` 하나만 import)을 더한다
-- `ai.ts` · `notice.ts` · `guide.ts` · `guideAi.ts` · `guideDrawing.ts`의 `hasPrivateShape` 부르기를 `isPrivateText`로 바꾼다. 오류 · 글 · 경로는 그대로(서버 경로가 같은 함수를 쓰므로 서버도 같이 막는다)
+## 1. `lib/forms/private.ts`(새, 순수)
+- `isPrivateText(text) = hasPrivateShape(text) || 맞춘 글 가운데 하나라도 (hasPrivateShape || 넓은 모양)`
+- 맞춘 글(검사에만 쓰고 글은 그대로): 줄표 비슷한 글자(－—–―‐‑−ㅡ) → `-`, 탭 → 빈칸, NFKC(전각 숫자). 번호 글자(①·² 같은 `\p{No}`)를 빈칸으로 바꾼 것도 하나 더 본다(업무일지 `privacyProblem`과 같은 까닭)
+- 넓은 모양(앞뒤에 숫자가 더 붙으면 아님):
+  - 괄호 · +82 전화: `(0\d{1,2})` 또는 `+82 (0)1x` 뒤 3~4자리 · 4자리(나눔 있어도 없어도)
+  - 나눔 있는 전화: `0\d{1,2}` · 3~4자리 · 4자리 사이에 나눔(빈칸 · `-` · `.`, 앞뒤 빈칸 허용)이 **하나 이상** — 붙여 쓴 9~11자리(처방코드)는 아님(붙여 쓴 01x는 hasPrivateShape가 이미 막는다)
+  - 나눔 있는 주민번호: 앞 6자리(월 · 일 모양) 뒤 빈칸 · `.`(앞뒤 빈칸 허용) 7자리
+- 그 밖의 정규식 · 판정은 `hasPrivateShape`(lib/payload/validate) 그대로
 
-## 2. 메모 학습 — `lib/precheck/memo/learn.ts` personalTest
-- `if (PHONE.test(text) || NATIONAL_ID.test(text) || MAIL.test(text) || privacyProblem(text)) return true` — 지금 정규식은 그대로(걸리던 것이 풀리지 않게), `privacyProblem`을 더한다
-- learn.ts는 환자 자료 구역이지만 `lib/worklog/notes`는 네트워크 · 저장소 · React · supabase를 쓰지 않는 순수 파일이라 울타리(eslint · guardrails)에 걸리지 않는다
-- 화면 · DB · 도우미 그대로. 통계 저장 검사(payload)는 바꾸지 않는다
+## 2. 부르는 곳
+- `ai.ts`(`memoProblem` · `cardsFromAnswer`) · `guideAi.ts`(`isBadText`) · `guideDrawing.ts`(`subjectProblem`)만 `hasPrivateShape` → `isPrivateText`. `background.ts` `wordsProblem`과 `lib/inventory/ai.ts`는 `memoProblem`을 부르므로 함께 넓어진다. 서버 경로(`app/api/ai/forms*`)도 같은 함수라 같이 막는다
+- `checkDrawing`(저장한 AI 그림) · `checkBackgroundRow`(저장한 배경)도 `subjectProblem` · `wordsProblem`을 다시 보지만 20 · 30자 그림 말이라 전화 · 주민번호 모양이 들어 있을 일이 없다 — 들어 있으면 원래 ADR-028로 막아야 할 글이다
+- `notice.ts` · `guide.ts` · `learn.ts`는 바꾸지 않는다(AC-17901.3)
