@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BoardCtx, TableModel } from '@/types/statsBoard'
+import type { BoardCtx, GroupChart, TableModel } from '@/types/statsBoard'
 import { Table } from './Table'
 
 // 카드 표 그림(stats-board TASK-6, design.md §8, 시안 index.html table · rxTableHTML): 처음 12줄 + `모두 보기 ({n})` ↔ `12줄만 보기`(AC-10049.4가 AC-10002.8의 10줄을 대신함),
@@ -395,5 +395,89 @@ describe('AC-10049.1: split 표는 값 칸이 모두 0 · – 인 원장님 줄�
   it('AC-10049.1 · AC-10004.6: split이 없는 표는 지금처럼 접는다', () => {
     const { container } = render(<Table table={ZERO} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
     expect(firstCells(container)).toEqual(['김하늘'])
+  })
+})
+
+describe('AC-17705.1 · AC-17705.4 42 표: 줄을 누르면 그 묶음 그래프', () => {
+  // 지어낸 묶음 셋(주사 줄은 그래프 자료 없음) · 사흘 칸 그래프
+  const cellsOf = (counts: number[]): GroupChart['cells'] =>
+    counts.map((count, i) => ({ label: `11/${i + 1}`, long: `11월 ${i + 1}일`, newCount: 1, returning: count - 1, patients: 40, before: count, partial: false }))
+  const chart = (counts: number[]): GroupChart => ({ grain: 'day', cells: cellsOf(counts), openDays: 3, name: '11월', prevName: '10월' })
+  const GROUPS: TableModel = {
+    head: ['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '10월보다'],
+    rows: [
+      ['물리치료', '9명', '120건', '53.9%', '▼ −6.4%'],
+      ['도수치료', '41명', '271건', '13.8%', '▲ +6.8%'],
+      ['주사', '58명', '392건', '19.9%', '▼ −4.0%'],
+    ],
+    lefts: [0],
+    rowKeys: ['tPT', 'tDS', 'tIJ'],
+  }
+  const CHARTS: Record<string, GroupChart> = { tPT: chart([40, 42, 44]), tDS: chart([10, 12, 14]) }
+  const FOOT = '줄을 누르면 그 묶음 그래프가 열려요 · 맨 위 칸 이름을 누르면 큰 차례로 줄 세워요'
+  // 바깥 표의 줄만(열린 그래프 안 화면 읽기 표 줄은 빼고)
+  const outerRows = (container: HTMLElement) => [...container.querySelector('table')!.tBodies[0]!.rows]
+  const rowOf = (name: string) => screen.getAllByRole('row').find((tr) => tr.querySelector('td')?.textContent?.replace(/^[▸▾]/, '') === name)!
+  const graphs = () => screen.queryAllByRole('region')
+  const draw = (mode?: 'stats' | 'preview' | 'report') =>
+    render(<Table table={GROUPS} sortable expandable={false} clickRows={false} ctx={ALL} charts={CHARTS} {...(mode === undefined ? {} : { mode })} />)
+
+  it('AC-17705.1: 그래프 자료가 있는 묶음 줄마다 ▸, 표 아래 글은 그래프 · 줄 세우기 안내다', () => {
+    const { container } = draw('stats')
+    const firsts = bodyRows(container).map((tr) => tr.querySelector('td')?.textContent)
+    expect(firsts).toEqual(['▸물리치료', '▸도수치료', '주사'])
+    expect(screen.getByText(FOOT)).toBeTruthy()
+    expect(graphs()).toHaveLength(0)
+  })
+
+  it('AC-17705.1: 줄을 누르면 ▾가 되고 그 줄 바로 아래 그래프가 열리며, 다시 누르면 닫힌다', () => {
+    const { container } = draw('stats')
+    fireEvent.click(rowOf('도수치료'))
+    expect(rowOf('도수치료').querySelector('td')?.textContent).toBe('▾도수치료')
+    expect(graphs().map((el) => el.getAttribute('aria-label'))).toEqual(['도수치료 그래프'])
+    expect(screen.getByText('도수치료 · 일별 건수')).toBeTruthy()
+    // 그래프 줄은 도수치료 줄 바로 다음
+    const trs = outerRows(container)
+    expect(trs.indexOf(graphs()[0]!.closest('tr')!)).toBe(trs.indexOf(rowOf('도수치료')) + 1)
+    expect(within(rowOf('도수치료')).getByRole('button', { name: '도수치료 그래프' }).getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(rowOf('도수치료'))
+    expect(graphs()).toHaveLength(0)
+    expect(rowOf('도수치료').querySelector('td')?.textContent).toBe('▸도수치료')
+  })
+
+  it('AC-17705.1: 한 번에 한 줄만 열리고, ▸ 단추 · Enter로도 열린다', () => {
+    draw('stats')
+    fireEvent.click(rowOf('도수치료'))
+    fireEvent.click(within(rowOf('물리치료')).getByRole('button', { name: '물리치료 그래프' }))
+    expect(graphs().map((el) => el.getAttribute('aria-label'))).toEqual(['물리치료 그래프'])
+    expect(rowOf('도수치료').querySelector('td')?.textContent).toBe('▸도수치료')
+    fireEvent.keyDown(rowOf('도수치료'), { key: 'Enter' })
+    expect(graphs().map((el) => el.getAttribute('aria-label'))).toEqual(['도수치료 그래프'])
+    // 그래프 자료가 없는 줄은 눌러도 열리지 않는다
+    fireEvent.click(rowOf('주사'))
+    expect(graphs().map((el) => el.getAttribute('aria-label'))).toEqual(['도수치료 그래프'])
+  })
+
+  it('AC-17705.1: 칸 이름 눌러 줄 세우기는 그대로이고 열린 그래프는 제 줄을 따라간다', () => {
+    const { container } = draw('stats')
+    fireEvent.click(rowOf('도수치료'))
+    fireEvent.click(screen.getByRole('button', { name: '신환 (명)' }))
+    const rows = outerRows(container).filter((tr) => tr.querySelector('[role="region"]') === null)
+    expect(rows.map((tr) => tr.querySelector('td')?.textContent?.replace(/^[▸▾]/, ''))).toEqual(['주사', '도수치료', '물리치료'])
+    const trs = outerRows(container)
+    expect(trs.indexOf(graphs()[0]!.closest('tr')!)).toBe(trs.indexOf(rowOf('도수치료')) + 1)
+  })
+
+  it('AC-17705.4: 받는 HTML(report) · 보고 미리 보기(preview) · 모드를 주지 않은 표는 ▸ · 그래프 · 새 아래 글이 없고 표만 지금 그대로다', () => {
+    for (const mode of ['report', 'preview', undefined] as const) {
+      const { container, unmount } = draw(mode)
+      expect(bodyRows(container).map((tr) => tr.querySelector('td')?.textContent)).toEqual(['물리치료', '도수치료', '주사'])
+      expect(screen.queryByText(FOOT)).toBeNull()
+      expect(container.querySelector('p')).toBeNull()
+      fireEvent.click(rowOf('도수치료'))
+      expect(graphs()).toHaveLength(0)
+      expect(screen.queryAllByRole('button', { name: /그래프$/ })).toHaveLength(0)
+      unmount()
+    }
   })
 })

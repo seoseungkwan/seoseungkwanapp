@@ -116,6 +116,77 @@ describe('AC-10014.3 · AC-10014.4 board 합계 · 12달 · 매출', () => {
   })
 })
 
+describe('AC-17705.3 42 묶음 그래프 칸 숫자(saved.charts)', () => {
+  const KEY = RX_KEYS[1]! // 도수치료
+  const inMonth = (from: string, to: string) => rxDays().filter((d) => d.day >= from && d.day <= to)
+  const lineOf = (day: { groups: { id: string; newPatients: number; returning: number }[] }) => day.groups.find((line) => line.id === KEY)!
+
+  it('AC-17705.3: 한 달(30일)은 일별 칸 30개이고 칸 건수 · 총환자는 그날 저장된 날 줄이다(쉰 날은 0)', () => {
+    const saved = collectRx(rxSources({ period: RX_PERIOD_LAST })).saved!
+    const chart = saved.charts[KEY]!
+    expect(chart).toMatchObject({ grain: 'day', name: '11월', prevName: '10월' })
+    expect(chart.cells).toHaveLength(30)
+    expect(chart.cells.map((cell) => cell.label).slice(0, 3)).toEqual(['11/1', '11/2', '11/3'])
+    expect(chart.cells[0]).toMatchObject({ long: '11월 1일 (일)', newCount: 0, returning: 0, patients: 0, partial: false }) // 일요일 — 날 줄 없음
+    const days = new Map(inMonth('2026-11-01', '2026-11-30').map((d) => [d.day, d]))
+    chart.cells.forEach((cell, i) => {
+      const day = days.get(`2026-11-${String(i + 1).padStart(2, '0')}`)
+      expect([cell.newCount, cell.returning, cell.patients]).toEqual(day === undefined ? [0, 0, 0] : [lineOf(day).newPatients, lineOf(day).returning, day.totals.patients])
+    })
+    // 칸 총환자 합 = 기간 내원(42 '전체 내원 중' 밑수), 진료한 날 = 총환자 > 0인 날
+    expect(chart.cells.reduce((sum, cell) => sum + cell.patients, 0)).toBe(saved.visits)
+    expect(chart.openDays).toBe(days.size)
+  })
+
+  it('AC-17705.3: 비교 = 비교 기간 같은 차례 칸 건수(신환 + 재진), 그 칸에 날 줄이 없으면 null', () => {
+    const chart = collectRx(rxSources({ period: RX_PERIOD_LAST })).saved!.charts[KEY]!
+    const oct1 = lineOf(rxDays().find((d) => d.day === '2026-10-01')!)
+    expect(chart.cells[0]!.before).toBe(oct1.newPatients + oct1.returning)
+    expect(chart.cells[3]!.before).toBeNull() // 10월 4일은 일요일 — 날 줄 없음
+    expect(collectRx(rxSources({ period: { ...RX_PERIOD_LAST, prev: null } })).saved!.charts[KEY]!.cells.every((cell) => cell.before === null)).toBe(true)
+  })
+
+  it('AC-17705.3: period.grain 주별이면 월요일 시작 주 칸이고, 기간 밖 날이 걸친 칸은 일부 · 비교 기간에 없는 차례는 null', () => {
+    const chart = collectRx(rxSources({ period: { ...RX_PERIOD_LAST, grain: 'week' } })).saved!.charts[KEY]!
+    expect(chart.grain).toBe('week')
+    expect(chart.cells.map((cell) => cell.label)).toEqual(['11/1', '11/2', '11/9', '11/16', '11/23', '11/30'])
+    expect(chart.cells.map((cell) => cell.partial)).toEqual([true, false, false, false, false, true])
+    const week = inMonth('2026-11-02', '2026-11-08')
+    expect(chart.cells[1]).toMatchObject({
+      long: '11월 2일 – 11월 8일',
+      newCount: week.reduce((s, d) => s + lineOf(d).newPatients, 0),
+      returning: week.reduce((s, d) => s + lineOf(d).returning, 0),
+      patients: week.reduce((s, d) => s + d.totals.patients, 0),
+    })
+    // 10월 주 칸은 다섯(9/28 · 10/5 · 10/12 · 10/19 · 10/26 주) — 여섯째 칸은 견줄 칸이 없다
+    const octWeek = inMonth('2026-10-05', '2026-10-11')
+    expect(chart.cells[1]!.before).toBe(octWeek.reduce((s, d) => s + lineOf(d).newPatients + lineOf(d).returning, 0))
+    expect(chart.cells[5]!.before).toBeNull()
+  })
+
+  it('AC-17705.3: 아직 안 끝난 날(partial 날 줄)이 든 칸은 일부다', () => {
+    const days = rxDays().map((d) => (d.day === '2026-11-10' ? { ...d, partial: true } : d))
+    const cells = collectRx(rxSources({ period: RX_PERIOD_LAST, days })).saved!.charts[KEY]!.cells
+    expect(cells.map((cell, i) => (cell.partial ? i : -1)).filter((i) => i >= 0)).toEqual([9])
+  })
+
+  it('AC-17705.3: 기간 안 어느 날이 그 묶음 열쇠로 세지 않았으면 그 묶음 그래프는 없고, 비교 칸 날이 세지 않았으면 그 칸 비교만 null', () => {
+    const dropped = rxDays().map((d) => (d.day === '2026-11-20' ? { ...d, groups: d.groups.filter((line) => line.id !== KEY) } : d))
+    const charts = collectRx(rxSources({ period: RX_PERIOD_LAST, days: dropped })).saved!.charts
+    expect(charts[KEY]).toBeUndefined()
+    expect(charts[RX_KEYS[0]!]).toBeDefined()
+    const prevDropped = rxDays().map((d) => (d.day === '2026-10-02' ? { ...d, groups: d.groups.filter((line) => line.id !== KEY) } : d))
+    const cells = collectRx(rxSources({ period: RX_PERIOD_LAST, days: prevDropped })).saved!.charts[KEY]!.cells
+    expect(cells[1]!.before).toBeNull()
+    expect(cells[2]!.before).not.toBeNull()
+  })
+
+  it('AC-17705.3 · AC-10024.1: 그래프 칸에는 날짜 글(YYYY-MM-DD)이 없다', () => {
+    const text = JSON.stringify(collectRx(rxSources({ period: { ...RX_PERIOD_LAST, grain: 'week' } })).saved!.charts)
+    expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+  })
+})
+
 describe('AC-10024.1 slice는 합계만', () => {
   it('AC-10024.1: slice 글에 숫자 다섯 자리 이상 글 · 날짜 줄 목록이 없다', () => {
     const text = JSON.stringify(collectRx(rxSources()))
