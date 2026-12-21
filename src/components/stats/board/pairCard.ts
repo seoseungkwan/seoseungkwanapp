@@ -143,7 +143,8 @@ const noDelta = (viz: Viz | null): Viz | null => (viz?.kind === 'stat4' ? { ...v
  * 그쪽 모델이 ok면 base.lack이 있어도 보통처럼 짝짓는다(날마다 저장된 숫자만으로 되는 카드). 쉰 날만 값이 0으로 나와도 견주지 않는다
  */
 export function pairCard(item: BoardItem, now: CardModel, was: CardModel | null, data: BoardData): CardModel {
-  const span: Span | undefined = data.period.span
+  // 한 해는 날 칸(7일씩 · 요일)으로 두 해를 묶지 않는다 — 카드 제 그림(달 칸) 그대로(stats-restore AC-17704.4)
+  const span: Span | undefined = data.period.span === 'year' ? undefined : data.period.span
   const monthOnly = span === 'day' || span === 'week' ? MONTH_ONLY[item.id] : undefined
   if (monthOnly !== undefined) return emptyCard(monthOnly)
   const { base } = data

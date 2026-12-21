@@ -536,3 +536,25 @@ describe('지어낸 의원의 11월에 10월을 붙이면', () => {
     for (const one of BOARD_ITEMS) expect(bad(cardModel(one, data, CARD_CTX)), one.id).toEqual([])
   })
 })
+
+describe('AC-17704.4 한 해 보기는 날 칸으로 묶지 않는다(stats-restore)', () => {
+  it('AC-17704.4: 한 해면 막대 · 쌓은 막대 카드의 칸 이름 · 수는 제 그림 그대로이고', () => {
+    const clinic = testClinic('many')
+    const spanned = ({ src: from, data }: { src: BoardSources; data: BoardData }, span: BoardPeriod['span']): BoardData => {
+      const view: BoardPeriod = { ...data.period, span }
+      return { ...data, period: view, slices: { ...data.slices, retention: collectRetention({ ...from, period: view }) } }
+    }
+    const made = tabBoard(clinic, { kind: 'month', month: '2026-11' })
+    const before = tabBoard(clinic, { kind: 'month', month: '2026-10' })
+    const joined = (span: BoardPeriod['span']): BoardData => ({ ...spanned(made, span), base: { data: spanned(before, span), name: '10월', nowName: '11월', lack: null } })
+    const year = joined('year')
+    for (const one of BOARD_ITEMS) {
+      const now = cardModel(one, year, CARD_CTX)
+      if (now.kind !== 'ok' || (now.viz?.kind !== 'bars' && now.viz?.kind !== 'stack')) continue
+      const was = cardModel(one, year.base!.data!, CARD_CTX)
+      // 이름이 같은 칸끼리 회색 짝은 붙어도 되지만(AC-12609.2) 칸 이름 · 수는 제 그림 그대로다
+      const labelsOf = (viz: Viz | null) => (viz !== null && (viz.kind === 'bars' || viz.kind === 'stack') ? viz.labels : null)
+      expect(labelsOf((pairCard(one, now, was, year) as Ok).viz), one.id).toEqual(labelsOf(now.viz))
+    }
+  }, 120_000)
+})

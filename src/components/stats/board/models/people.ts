@@ -695,7 +695,8 @@ function pairedTabs(tabs: Viz, data: BoardData, ctx: BoardCtx): Viz {
   if (base === undefined || base.data === null || base.lack === 'closed') return tabs
   const was = c53c(base.data, ctx)
   const other = was.kind === 'ok' && was.alt?.kind === 'tabs' ? was.alt : null
-  const view = { span: data.period.span, name: base.name, nowName: base.nowName, now: data.period.range, was: base.data.period.range, total: null }
+  // 한 해는 날 칸으로 묶지 않는다(stats-restore AC-17704.4)
+  const view = { span: data.period.span === 'year' ? undefined : data.period.span, name: base.name, nowName: base.nowName, now: data.period.range, was: base.data.period.range, total: null }
   return pairViz('c53c', tabs, other, view) ?? tabs
 }
 
