@@ -24,7 +24,7 @@ import type {
 } from '@/types/bridge'
 import { BUSY_RETRY_MS } from './busyRetry'
 import { EXTENSION_ID } from './extensionId'
-import { checkVersions } from './handshake'
+import { checkVersions, compareVersions } from './handshake'
 import { HELPER_URL } from './helperUrl'
 import {
   BridgeError,
@@ -38,7 +38,7 @@ import {
   PROTOCOL,
   readReply,
 } from './protocol'
-import { WEB_VERSIONS } from './versions'
+import { QTY_HELPER, WEB_VERSIONS } from './versions'
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
@@ -76,6 +76,15 @@ const SETTLED: ReadonlySet<BridgeState> = new Set<BridgeState>(['no-extension', 
 
 const helloState = (state: BridgeState): HelloResult => ({ state, helperUpdateAvailable: false })
 const rejected = (code: string) => Promise.reject(new BridgeError(code))
+
+/**
+ * 총투여량(spec inv-bit-out AC-17702.1): 마지막 hello의 도우미 판이 QTY_HELPER 이상이면 revenue.days args에 qty: true를 더한 새 객체.
+ * 낮거나 모르면(hello 전 · 읽을 수 없는 판) 받은 args 그대로 — 옛 도우미는 qty를 모르는 칸으로 거절한다. 부른 쪽 객체는 고치지 않는다
+ */
+function withQty(cmd: CallCommand, args: Record<string, unknown>, helperVersion: string | null): Record<string, unknown> {
+  if (cmd !== 'revenue.days' || helperVersion === null || compareVersions(helperVersion, QTY_HELPER) < 0) return args
+  return { ...args, qty: true }
+}
 
 /** 웹 → 도우미 봉투 */
 type Envelope = { v: number; id: string; cmd: CommandName; args: Record<string, unknown> }
@@ -201,6 +210,8 @@ export function connectBridge(
   let retries = 0
   /** 다시 붙기를 기다리는 중의 시계(그동안 관은 없다) */
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** 마지막으로 모양이 맞은 hello의 도우미 판(withQty). 아직 없으면 null */
+  let helperVersion: string | null = null
 
   function setState(next: BridgeState) {
     if (next === current) return
@@ -274,6 +285,7 @@ export function connectBridge(
     // 그 길의 모양만 받는다: 확장 길은 네 칸, 바로 잇기는 세 칸(AC-10806.2)
     if (!hello || hello.link !== link?.kind) return fail(id, req, BAD_REPLY)
     pending.delete(id)
+    helperVersion = hello.helperVersion
     const helper = { version: hello.helperVersion, protocol: hello.protocol }
     // 바로 잇기에는 확장이 없다: 확장 판은 보지 않는다(AC-10806.1)
     const check =
@@ -442,7 +454,7 @@ export function connectBridge(
     },
     call<C extends CallCommand>(cmd: C, args: ArgsOf<C>) {
       if (!isSmallCommand(cmd) || !isRecord(args)) return rejected(REJECTED)
-      return request<ResultOf<C>>(cmd, args, 'small')
+      return request<ResultOf<C>>(cmd, withQty(cmd, args, helperVersion), 'small')
     },
     stream<C extends PatientCommand>(cmd: C, args: ArgsOf<C>) {
       if (!isPatientCommand(cmd) || !isRecord(args)) return rejected(REJECTED)

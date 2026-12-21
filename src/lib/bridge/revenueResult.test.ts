@@ -591,7 +591,7 @@ describe('AC-4102.2 dayCodes를 거부하는 아홉 경우(모두 E-BRIDGE-BAD-R
     ['칸 다섯(이름)', ['2026-10-01', 'MM101', 3, 45_000, FAKE_NAME]],
     ['칸 둘', ['2026-10-01', 'MM101']],
     ['빈 줄', []],
-  ])('AC-4102.2 ② 줄의 칸이 넷이 아니면(%s) 거부한다', (_label, row) => {
+  ])('AC-4102.2 ②·AC-17702.2 줄의 칸이 넷이 아니고 다섯째가 총투여량(숫자 · null)인 다섯도 아니면(%s) 거부한다', (_label, row) => {
     expect(check(withDayCodeRow(0, row))).toBe(false)
   })
 

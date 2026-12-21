@@ -1,5 +1,6 @@
 import { addDays, compareYmd, diffDays, eachDay } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
+import { QTY_HELPER } from '@/lib/bridge/versions'
 import type { RevenueRangeStore } from '@/lib/storage/revenue'
 import type { DateRange } from '@/types/dates'
 import { REVENUE_MAX_DAYS, type RevenueDaysResult, type SavedRevenueDay } from '@/types/revenue'
@@ -31,13 +32,16 @@ const FULL_HELPER = '0.13.0'
  * 지금은 dayCodes(날 단위 처방 금액이 있는지) 그대로다. 단, 확인 필요한 날은 연결된 도우미에 따라 거짓(한 번 다시 읽음)이다:
  * 0.13.0 이상이면 참고 금액이 있든 없든 거짓(그 판은 그런 날도 금액을 다 읽는다), 0.7.0 이상이면 참고 금액이 없을 때(null·열쇠 없음)만 거짓이다.
  * 0.7.0 미만·판을 모르면(연결 정보 없음·읽을 수 없는 판은 compareVersions가 가장 낮게 본다) 그대로 둔다: 옛 도우미로는 참고 금액을 얻지 못해 매번 다시 읽게 되기 때문이다.
- * 나눔만 못 센 날(splitUnconfirmed)은 0.13.0도 같은 나눔 검사라 다시 읽어도 같으므로 보지 않는다(확인된 날처럼 dayCodes 값)
+ * 나눔만 못 센 날(splitUnconfirmed)은 0.13.0도 같은 나눔 검사라 다시 읽어도 같으므로 보지 않는다(확인된 날처럼 dayCodes 값).
+ * 총투여량(spec inv-bit-out AC-17702.4): QTY_HELPER 이상이 붙어 있고 그 날이 총투여량 없이 저장됐으면(dayQty 거짓) 거짓(한 번 다시 읽어 채움).
+ * dayQty를 모르면(열쇠 없음 — 옛 DB · 데스크 함수 실패 · 체험판) 지금 규칙 그대로다
  */
 export function savedMark(
-  row: Pick<SavedRevenueDay, 'dayCodes' | 'unconfirmed' | 'roughTotal'>,
+  row: Pick<SavedRevenueDay, 'dayCodes' | 'unconfirmed' | 'roughTotal' | 'dayQty'>,
   helperVersion: string | null | undefined,
 ): boolean {
   const atLeast = (version: string) => typeof helperVersion === 'string' && compareVersions(helperVersion, version) >= 0
+  if (row.dayQty === false && atLeast(QTY_HELPER)) return false
   if (atLeast(FULL_HELPER)) return row.dayCodes && !row.unconfirmed
   return row.dayCodes && !(row.unconfirmed && typeof row.roughTotal !== 'number' && atLeast(ROUGH_HELPER))
 }
