@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
 import type { SavedDoctorLine } from '@/types/db'
-import type { BoardCtx, GoalsData, RatesData, TableModel } from '@/types/statsBoard'
+import type { BoardCtx, GoalsData, RatesData, TableModel, Viz } from '@/types/statsBoard'
+import type { BlockData, FuData, SplitData } from '../models/people'
 import type { CustomProps } from './index'
 import { CUSTOM } from './people'
 
@@ -47,8 +48,8 @@ beforeEach(() => {
 })
 
 describe('AC-10015.1 원장님 줄 만들기 부품(53b · 53d)', () => {
-  it('AC-10015.1 · AC-10049.8: 원장님 탭 부품 열쇠는 넷이고 항목 id로 시작한다', () => {
-    expect(Object.keys(CUSTOM).sort()).toEqual(['c53b:lines', 'c53d:lines', 'c55:rates', 'c60:goals'])
+  it('AC-10015.1 · AC-10049.8 · AC-17706.3 · AC-17708.1: 원장님 탭 부품 열쇠는 일곱이고 항목 id로 시작한다', () => {
+    expect(Object.keys(CUSTOM).sort()).toEqual(['c51:block', 'c53a:fu', 'c53b:lines', 'c53c:split', 'c53d:lines', 'c55:rates', 'c60:goals'])
   })
 
   it('AC-10015.1: 통계 화면(쓰기 됨)이면 줄 만들기 상자 + 표, 만든 줄은 저장소에서 읽는다', async () => {
@@ -330,5 +331,276 @@ describe('AC-10049.8 c60:goals 원장님별 목표 표', () => {
     drawGoals()
     expect(readDoctorLines).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
+  })
+})
+
+// ── stats-restore REQ-17706 · REQ-17708(design.md §6 · §8): 51 병원 전체 Block 줄 · 53a 원장님별 진료 · 53c 나눠 보기 ──
+
+const BLOCK_DATA: BlockData = {
+  top: [
+    { label: '신환+Block', note: null, middle: '38/131', value: '29.0%' },
+    { label: '90일+Block', note: null, middle: '12/40', value: '30.0%' },
+    { label: '재진+Block', note: '(Block 중)', middle: '247/297', value: '83.1%' },
+  ],
+  below: [
+    { label: 'Block', note: null, middle: '297/1,402', value: '21.1%' },
+    { label: '물리치료', note: null, middle: '812/1,402', value: '57.9%' },
+  ],
+}
+const lists = () => [...document.querySelectorAll('dl')]
+const listRows = (dl: Element) => [...dl.querySelectorAll('dt')].map((dt) => [dt.textContent, ...[...dt.parentElement!.querySelectorAll('dd')].map((dd) => dd.textContent)])
+
+describe('AC-17706.3 · AC-17706.4 c51:block 병원 전체 Block 줄', () => {
+  it('AC-17706.3: 위 세 줄 · 가는 선 아래 두 줄(이름 | 가운데 a/b | 값), 재진+Block 옆 (Block 중)은 흐린 글', () => {
+    draw('c51:block', { data: BLOCK_DATA })
+    const [top, below] = lists()
+    expect(lists()).toHaveLength(2)
+    expect(listRows(top!)).toEqual([
+      ['신환+Block', '38/131', '29.0%'],
+      ['90일+Block', '12/40', '30.0%'],
+      ['재진+Block (Block 중)', '247/297', '83.1%'],
+    ])
+    expect(listRows(below!)).toEqual([
+      ['Block', '297/1,402', '21.1%'],
+      ['물리치료', '812/1,402', '57.9%'],
+    ])
+    expect(cls(below!)).toEqual(expect.arrayContaining(['border-t', 'border-st-line']))
+    expect(cls(top!)).not.toContain('border-t')
+    expect(cls(screen.getByText('(Block 중)'))).toContain('text-st-muted')
+  })
+
+  it('AC-17706.4: 보고 미리 보기에서도 같은 모양이다', () => {
+    draw('c51:block', { data: BLOCK_DATA, mode: 'preview', readOnly: true })
+    expect(lists()).toHaveLength(2)
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('AC-17706.3: 받은 자료가 그 모양이 아니면 fallback 표', () => {
+    draw('c51:block', { data: { top: 'x' } })
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(lists()).toHaveLength(0)
+  })
+})
+
+const side = (counted: number[], d7: number[], d14: number[], d30: number[], days: number[], patients: number[], times: number[]) => ({ counted, d7, d14, d30, days, patients, times })
+const FU_DATA: FuData = {
+  doctors: ['김원장', '이원장'],
+  bases: [
+    {
+      key: 'g-dosu',
+      name: '도수',
+      visit: side([10, 10], [1, 1], [2, 2], [3, 3], [30, 30], [5, 5], [10, 10]),
+      base: side([10, 10], [1, 1], [2, 2], [3, 3], [30, 30], [5, 5], [10, 10]),
+      got: [10, 10],
+      with: [],
+      only: [10, 10],
+    },
+    {
+      key: 'g-inj',
+      name: '주사 세트',
+      visit: side([153, 145], [40, 30], [60, 50], [89, 74], [837, 829], [100, 90], [260, 207]),
+      base: side([120, 100], [20, 10], [30, 20], [50, 41], [600, 500], [80, 70], [200, 150]),
+      got: [200, 150],
+      with: [
+        { key: 'g-dosu', name: '도수', days: [50, 30] },
+        { key: 'g-pt', name: '물리치료', days: [120, 100] },
+      ],
+      only: [40, 30],
+    },
+  ],
+}
+const FU_NOTE = '방문 기준은 무슨 진료로든 다시 온 날을 셉니다. 평균 F/U 주기는 30일 안에 다시 온 경우만이에요.'
+const pressed = (group: string) =>
+  within(screen.getByRole('group', { name: group }))
+    .getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-pressed') === 'true')
+    .map((button) => button.textContent)
+const buttons = (group: string) =>
+  within(screen.getByRole('group', { name: group }))
+    .getAllByRole('button')
+    .map((button) => button.textContent)
+
+describe('AC-17708.1 · AC-17708.2 · AC-17708.3 c53a:fu 원장님별 진료', () => {
+  it('AC-17708.1: 소제목 · 기준 묶음(처음 = 이름에 주사가 든 첫 묶음) · 세는 것 · 날수(처음 30일 안) · 탭 `{묶음} 환자 F/U` · `함께 받은 치료`', () => {
+    draw('c53a:fu', { data: FU_DATA })
+    expect(screen.getByRole('heading', { name: '원장님별 진료' })).toBeTruthy()
+    const base = screen.getByRole('combobox', { name: '기준 묶음' }) as HTMLSelectElement
+    expect([...base.options].map((option) => option.textContent)).toEqual(['도수', '주사 세트'])
+    expect(base.value).toBe('g-inj')
+    expect(buttons('세는 것')).toEqual(['방문 기준', '묶음 기준'])
+    expect(pressed('세는 것')).toEqual(['방문 기준'])
+    expect(buttons('날수')).toEqual(['7일 안', '14일 안', '30일 안'])
+    expect(pressed('날수')).toEqual(['30일 안'])
+    expect(buttons('보는 것')).toEqual(['주사 세트 환자 F/U', '함께 받은 치료'])
+    expect(pressed('보는 것')).toEqual(['주사 세트 환자 F/U'])
+    // 주사가 든 묶음이 없으면 첫 묶음
+    cleanup()
+    draw('c53a:fu', { data: { ...FU_DATA, bases: [FU_DATA.bases[0]!, { ...FU_DATA.bases[1]!, name: '충격파' }] } })
+    expect((screen.getByRole('combobox', { name: '기준 묶음' }) as HTMLSelectElement).value).toBe('g-dosu')
+  })
+
+  it('AC-17708.2: F/U 탭 · 방문 기준 · 30일 안 → 원장님마다 막대 `{n.n}% · {a}/{b}건`, 평균 F/U 주기 · 평균 횟수, 아래 글', () => {
+    draw('c53a:fu', { data: FU_DATA })
+    expect(screen.getByText('58.1% · 89/153건')).toBeTruthy()
+    expect(screen.getByText('51.0% · 74/145건')).toBeTruthy()
+    expect(screen.getByText('평균 F/U 주기:').parentElement!.textContent).toBe('평균 F/U 주기: 김원장 9.4일 · 이원장 11.2일')
+    expect(screen.getByText('평균 횟수:').parentElement!.textContent).toBe('평균 횟수: 김원장 2.6회 · 이원장 2.3회')
+    expect(screen.getByText(FU_NOTE)).toBeTruthy()
+  })
+
+  it('AC-17708.2: 날수 · 세는 것을 바꾸면 그 숫자로, [묶음 기준]이면 아래 글이 `{묶음} 기준은 …`', () => {
+    draw('c53a:fu', { data: FU_DATA })
+    fireEvent.click(within(screen.getByRole('group', { name: '날수' })).getByRole('button', { name: '7일 안' }))
+    expect(screen.getByText('26.1% · 40/153건')).toBeTruthy()
+    expect(screen.getByText('20.6% · 30/145건')).toBeTruthy()
+    // 평균 F/U 주기는 날수와 상관없이 30일 안
+    expect(screen.getByText('평균 F/U 주기:').parentElement!.textContent).toBe('평균 F/U 주기: 김원장 9.4일 · 이원장 11.2일')
+    fireEvent.click(within(screen.getByRole('group', { name: '날수' })).getByRole('button', { name: '30일 안' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '세는 것' })).getByRole('button', { name: '묶음 기준' }))
+    expect(screen.getByText('41.6% · 50/120건')).toBeTruthy()
+    expect(screen.getByText('41.0% · 41/100건')).toBeTruthy()
+    expect(screen.getByText('평균 F/U 주기:').parentElement!.textContent).toBe('평균 F/U 주기: 김원장 12.0일 · 이원장 12.1일')
+    expect(screen.getByText('평균 횟수:').parentElement!.textContent).toBe('평균 횟수: 김원장 2.5회 · 이원장 2.1회')
+    expect(screen.getByText('주사 세트 기준은 주사 세트 다시 받은 날만 셉니다. 평균 F/U 주기는 30일 안에 다시 온 경우만이에요.')).toBeTruthy()
+    // 기준 묶음을 바꾸면 탭 이름도
+    fireEvent.change(screen.getByRole('combobox', { name: '기준 묶음' }), { target: { value: 'g-dosu' } })
+    expect(buttons('보는 것')[0]).toBe('도수 환자 F/U')
+  })
+
+  it('AC-17708.2: 센 기준 날이 아무도 없으면 `30일이 다 지난 날이 없어 …`, 그 원장님만 없으면 그 칸 `–`', () => {
+    const none = side([0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [5, 5], [10, 10])
+    draw('c53a:fu', { data: { ...FU_DATA, bases: [{ ...FU_DATA.bases[1]!, visit: none }] } })
+    expect(screen.getByText('30일이 다 지난 날이 없어 아직 셀 수 없어요. 더 앞 기간을 고르면 보여요.')).toBeTruthy()
+    expect(screen.queryByText('평균 F/U 주기:')).toBeNull()
+    cleanup()
+    const half = side([153, 0], [40, 0], [60, 0], [89, 0], [837, 0], [100, 0], [260, 0])
+    draw('c53a:fu', { data: { ...FU_DATA, bases: [{ ...FU_DATA.bases[1]!, visit: half }] } })
+    expect(screen.getByText('58.1% · 89/153건')).toBeTruthy()
+    expect(screen.getByText('–')).toBeTruthy()
+    expect(screen.getByText('평균 F/U 주기:').parentElement!.textContent).toBe('평균 F/U 주기: 김원장 9.4일 · 이원장 –')
+  })
+
+  it('AC-17708.3: [함께 받은 치료] → 줄 `+ {묶음}` · `{기준}만`, 원장님마다 `{n.n}% · {a}건`, 아래 글은 옛 함께 받은 치료 글 그대로', () => {
+    draw('c53a:fu', { data: FU_DATA })
+    fireEvent.click(within(screen.getByRole('group', { name: '보는 것' })).getByRole('button', { name: '함께 받은 치료' }))
+    expect(pressed('보는 것')).toEqual(['함께 받은 치료'])
+    const line = (label: string) => [...screen.getByText(label).parentElement!.querySelectorAll('[title]')].map((row) => row.getAttribute('title'))
+    expect(line('+ 도수')).toEqual(['김원장 · 25.0% · 50건', '이원장 · 20.0% · 30건'])
+    expect(line('+ 물리치료')).toEqual(['김원장 · 60.0% · 120건', '이원장 · 66.6% · 100건'])
+    expect(line('주사 세트만')).toEqual(['김원장 · 20.0% · 40건', '이원장 · 20.0% · 30건'])
+    expect(
+      screen.getByText(
+        "주사 세트 받은 날, 같은 날 함께 받은 묶음의 비율이에요. 한 날에 둘 이상 받으면 칸마다 세서, 더하면 100%가 넘을 수 있어요. '주사 세트만'은 그날 도수·물리치료 없이 받은 날이에요.",
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText(FU_NOTE)).toBeNull()
+  })
+
+  it('AC-17708.5: 보고 미리 보기 · 받은 자료가 그 모양이 아니면 지금 표(fallback)', () => {
+    draw('c53a:fu', { data: FU_DATA, mode: 'preview', readOnly: true })
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.queryByText('원장님별 진료')).toBeNull()
+    cleanup()
+    draw('c53a:fu', { data: { doctors: ['김원장'], bases: [{ key: 1 }] } })
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.queryByText('원장님별 진료')).toBeNull()
+  })
+})
+
+const hbars = (rows: [string, number][]): Viz => ({ kind: 'hbars', rows: rows.map(([label, value]) => ({ label, value, text: `${value.toFixed(1)}%`, max: 100 })) })
+const SPLIT_DATA: SplitData = {
+  doctors: ['김원장', '이원장'],
+  visits: {
+    sum: [500, 500],
+    week: [[125, 125], [100, 125], [100, 125], [100, 125], [75, 0], [0, 0], [0, 0]],
+    month: [
+      { key: '2026-10', value: [200, 250] },
+      { key: '2026-11', value: [300, 250] },
+    ],
+  },
+  lines: [
+    {
+      key: 'group:g-dosu',
+      name: '도수치료',
+      sum: [78, 57],
+      week: [[21, 12], [15, 14], [16, 15], [14, 16], [12, 0], [0, 0], [0, 0]],
+      month: [
+        { key: '2026-10', value: [30, 20] },
+        { key: '2026-11', value: [48, 37] },
+      ],
+    },
+    {
+      key: 'group:g-inj',
+      name: '주사',
+      sum: [50, 60],
+      week: [[10, 12], [10, 12], [10, 12], [10, 24], [10, 0], [0, 0], [0, 0]],
+      month: [
+        { key: '2026-10', value: [20, 30] },
+        { key: '2026-11', value: [30, 30] },
+      ],
+    },
+  ],
+  tabs: {
+    kind: 'tabs',
+    tabs: [
+      { name: '도수치료', viz: hbars([['김원장', 15.6], ['이원장', 11.4]]) },
+      { name: '주사', viz: hbars([['김원장', 10], ['이원장', 12]]) },
+    ],
+  },
+}
+const gridRows = () => [...screen.getByRole('table').querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('th, td')].map((cell) => cell.textContent))
+
+describe('AC-17708.4 · AC-17708.5 c53c:split 원장님별 처방 비교 나눠 보기', () => {
+  it('AC-17708.4: `나눠 보기` [기간 합계](처음) · [요일별] · [월별]과 `진료 100건 중 몇 건`, [기간 합계]는 지금 묶음 탭 그림', () => {
+    draw('c53c:split', { data: SPLIT_DATA })
+    expect(buttons('나눠 보기')).toEqual(['기간 합계', '요일별', '월별'])
+    expect(pressed('나눠 보기')).toEqual(['기간 합계'])
+    expect(screen.getByText('진료 100건 중 몇 건')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '도수치료', pressed: true })).toBeTruthy()
+    expect(screen.getByText('15.6%')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '주사' }))
+    expect(screen.getByText('12.0%')).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('AC-17708.4: [요일별] → 묶음 칩(처음 첫 묶음) + 표 머리 `요일` · 원장님, 줄 월~금(진료 0건 요일 뺌), 칸 = 그 요일 그 묶음 ÷ 그 요일 진료(0건이면 `–`), 아래 글', () => {
+    draw('c53c:split', { data: SPLIT_DATA })
+    fireEvent.click(within(screen.getByRole('group', { name: '나눠 보기' })).getByRole('button', { name: '요일별' }))
+    expect(buttons('묶음')).toEqual(['도수치료', '주사'])
+    expect(pressed('묶음')).toEqual(['도수치료'])
+    expect(gridRows()).toEqual([
+      ['요일', '김원장', '이원장'],
+      ['월', '16.8%', '9.6%'],
+      ['화', '15.0%', '11.2%'],
+      ['수', '16.0%', '12.0%'],
+      ['목', '14.0%', '12.8%'],
+      ['금', '16.0%', '–'],
+    ])
+    expect(screen.getByText('요일별은 그 날짜의 요일로 나눠 셉니다. 기간 합계는 김원장 15.6% · 이원장 11.4%예요.')).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('group', { name: '묶음' })).getByRole('button', { name: '주사' }))
+    expect(gridRows()[1]).toEqual(['월', '8.0%', '9.6%'])
+    expect(screen.getByText('요일별은 그 날짜의 요일로 나눠 셉니다. 기간 합계는 김원장 10.0% · 이원장 12.0%예요.')).toBeTruthy()
+  })
+
+  it('AC-17708.4: [월별] → 표 머리 `달`, 줄은 기간 안 달(`M월`), 아래 글은 월별 글', () => {
+    draw('c53c:split', { data: SPLIT_DATA })
+    fireEvent.click(within(screen.getByRole('group', { name: '나눠 보기' })).getByRole('button', { name: '월별' }))
+    expect(gridRows()).toEqual([
+      ['달', '김원장', '이원장'],
+      ['10월', '15.0%', '8.0%'],
+      ['11월', '16.0%', '14.8%'],
+    ])
+    expect(screen.getByText('월별은 그 날짜가 든 달로 나눠 셉니다. 기간 첫 달·끝 달은 기간 안 날만이에요. 기간 합계는 김원장 15.6% · 이원장 11.4%예요.')).toBeTruthy()
+  })
+
+  it('AC-17708.5: 보고 미리 보기는 지금 묶음 탭 그림만(나눠 보기 없음), 받은 자료가 그 모양이 아니면 fallback 표', () => {
+    draw('c53c:split', { data: SPLIT_DATA, mode: 'preview', readOnly: true })
+    expect(screen.queryByRole('group', { name: '나눠 보기' })).toBeNull()
+    expect(screen.getByRole('button', { name: '도수치료', pressed: true })).toBeTruthy()
+    expect(screen.getByText('15.6%')).toBeTruthy()
+    cleanup()
+    draw('c53c:split', { data: { ...SPLIT_DATA, visits: null } })
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: '나눠 보기' })).toBeNull()
   })
 })

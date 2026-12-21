@@ -22,7 +22,7 @@ import { SummaryRow } from './SummaryRow'
 // 묶음 접기는 이 기기 저장소에 기억한다(fold.ts). 위 4칸 · 알림 줄 누르기는 hooks.onJump로 그 카드 탭을 고르고 접힌 묶음을 펴서 그 자리로 간다.
 // 원장님 체크 칸(REQ-10044, design.md §28): 화면이 docs(이름 · 뺀 목록 · 바꾸기, 상태는 useDocSkip)를 주면 탭 줄 바로 아래(모든 탭 · 보고 탭)에
 // 체크 줄을 그리고 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로).
-// 원장님 한 분(병원 자료 data.slices.people?.single === true, AC-10052.1 · design.md §32 '화면'): 원장님 탭은 원장님별 목표(c60)만 그리고
+// 원장님 한 분(병원 자료 data.slices.people?.single === true, AC-10052.1 · design.md §32 '화면'): 원장님 탭은 원장님별 Block(c51, 병원 전체 줄 — stats-restore AC-17706.4) · 목표(c60)만 그리고
 // 위 칸 자리에 안내 카드를 둔다. 탭 줄 숫자 · 탭 머리 수 · 묶음 차례 · 묶음(카드가 있는 것만)은 그린 카드로 센다. 체크로는 정하지 않는다(AC-10052.2)
 // 원장님 탭 묶음 고르기(REQ-10053, design.md §33 '잇기'): 화면이 groupPick(고른 묶음 picks · 바꾸기 onPick, 상태는 useGroupPick)을 주면 카드 칸이 하나라도
 // 있을 때만 ctx에 picks를 싣고(없거나 빈 객체면 지금 ctx 모양 그대로 — skip과 같은 방식) hooks.onPick으로 카드 안 `묶음 고르기`에 잇는다
@@ -76,8 +76,8 @@ type Props = {
 
 const NO_SKIP: readonly string[] = []
 const NO_PICKS: GroupPicks = {}
-// 원장님 한 분이면 원장님 탭에 남기는 카드(나머지는 '원장님 한 분' 한 줄뿐이라 그리지 않음)
-const ONE_DOCTOR_KEEP: readonly ItemId[] = ['c60']
+// 원장님 한 분이면 원장님 탭에 남기는 카드(나머지는 '원장님 한 분' 한 줄뿐이라 그리지 않음). 51은 병원 전체 Block 줄(stats-restore AC-17706.4)
+const ONE_DOCTOR_KEEP: readonly ItemId[] = ['c60', 'c51']
 const ONE_DOCTOR_NOTE = '원장님이 한 분이라 원장님별로 나눠 보는 카드는 접어 두었어요. 원장님이 두 분 이상이면 보여요.'
 
 /** people 조각이 없거나 single이 참이 아니면 한 분이 아니다(시험 자료 · 받은 자료에 조각이 없을 수 있어서) */

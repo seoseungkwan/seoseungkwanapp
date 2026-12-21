@@ -60,9 +60,11 @@ function wholeMonth(range: { from: string; to: string } | null): string | null {
   return whole.from === range.from && whole.to === range.to ? month : null
 }
 
-function sunapOf(src: BoardSources): PeopleSunap {
+// 51 수납일지 Block 전환 수: 원장님 한 분 병원은 병원 전체(bit.sunap) 하나 — 원장님 줄 없이(stats-restore AC-17706.3, design.md §6)
+function sunapOf(src: BoardSources, single: boolean): PeopleSunap {
   if (src.sunap?.groups === 'none') return { state: 'nogroups' }
   if (src.bit === null) return { state: 'none' }
+  if (single) return src.bit.sunap ? { state: 'ready', rows: [], total: src.bit.sunap } : { state: 'missing' }
   const breakdown = src.bit.sunapDoctors
   return breakdown ? { state: 'ready', rows: breakdown.rows, total: breakdown.total } : { state: 'missing' }
 }
@@ -157,8 +159,9 @@ export function collectPeople(src: BoardSources): PeopleSlice {
   const people = src.totals?.people ?? null
   const prevMonth = wholeMonth(src.period.prev)
   const doctors = src.bit?.doctors
+  const single = singleOf(src, people)
   return {
-    single: singleOf(src, people),
+    single,
     doctors: doctors?.kind === 'table' ? doctors : null,
     byRx: people?.rx ?? {},
     docs: people?.docs ?? null,
@@ -169,7 +172,7 @@ export function collectPeople(src: BoardSources): PeopleSlice {
     once: onceOf(src, people),
     doctorRx: src.doctorRx?.kind === 'ready' ? { view: src.doctorRx, lines: src.lines ?? NO_LINES } : null,
     inj: injOf(src, people),
-    sunap: sunapOf(src),
+    sunap: sunapOf(src, single),
     goals: goalsOf(src, people),
     catalog: rxCatalog(src.days ?? [], [], (line) => validateRxPick(line) !== null),
   }

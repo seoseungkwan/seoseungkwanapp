@@ -77,6 +77,31 @@ describe('AC-10015.2 원장님 한 분', () => {
   })
 })
 
+// 원장님 한 분 병원 51(stats-restore REQ-17706, design.md §6): 원장님별 표 대신 병원 전체 Block 전환 수(bit.sunap) 하나를 싣는다
+describe('AC-17706.3 원장님 한 분 병원은 병원 전체 Block 전환 수', () => {
+  const src = peopleSources(LAST)
+  const single = { ...src, bit: { ...src.bit!, doctors: { kind: 'single' as const } } }
+
+  it('AC-17706.3: 원장님 한 분이면 51 수납일지 조각은 병원 전체(bit.sunap) 하나이고 원장님 줄이 없다', () => {
+    expect(collectPeople(single).single).toBe(true)
+    expect(collectPeople(single).sunap).toEqual({ state: 'ready', rows: [], total: src.bit!.sunap })
+    // 원장님별 표(sunapDoctors)가 없어도 같다
+    expect(collectPeople({ ...single, bit: { ...single.bit, sunapDoctors: null } }).sunap).toEqual({ state: 'ready', rows: [], total: src.bit!.sunap })
+  })
+
+  it('AC-17706.3: 묶음을 안 골랐거나 · 안 불러왔거나 · Block 전환 수가 없으면 지금 갈래(nogroups · none · missing) 그대로다', () => {
+    expect(collectPeople({ ...single, sunap: { ...src.sunap!, groups: 'none' } }).sunap).toEqual({ state: 'nogroups' })
+    expect(collectPeople({ ...single, bit: { ...single.bit, sunap: null } }).sunap).toEqual({ state: 'missing' })
+    const unloaded = collectPeople({ ...blankSources(LAST), doctorRx: { kind: 'one' } })
+    expect(unloaded.single).toBe(true)
+    expect(unloaded.sunap).toEqual({ state: 'none' })
+  })
+
+  it('AC-17706.3: 원장님 두 분 이상이면 지금처럼 원장님별 표 줄(sunapDoctors)이다', () => {
+    expect(collectPeople(src).sunap).toEqual({ state: 'ready', rows: src.bit!.sunapDoctors!.rows, total: src.bit!.sunapDoctors!.total })
+  })
+})
+
 describe('AC-10015.5 원장님별 목표(60) — 목표 달 · 이름으로 잇기', () => {
   it('AC-10015.5: 기간 끝 달 목표를 원장님 이름으로 그 달 합계와 잇는다(코드가 아니라 이름)', () => {
     const src = peopleSources(LAST)
