@@ -7,7 +7,7 @@
 ## TASK-1: 읽을 날 + 통계 화면 잇기
 - Step: Phase 1
 - REQ: REQ-17801
-- AC: AC-17801.1, AC-17801.2, AC-17801.3
-- Files: src/components/stats/useStatsGoals.ts, src/components/stats/useStatsGoals.test.ts, src/components/stats/StatsScreen.tsx, src/components/stats/goalDoneWiring.test.tsx
-- Tests: src/components/stats/useStatsGoals.test.ts, src/components/stats/goalDoneWiring.test.tsx
+- AC: AC-17801.1, AC-17801.2, AC-17801.3, AC-17801.4, AC-17801.5
+- Files: src/components/stats/useStatsGoals.ts, src/components/stats/useStatsGoals.test.ts, src/components/stats/StatsScreen.tsx, src/components/stats/goalDoneWiring.test.tsx, src/components/stats/board/format.ts, src/components/stats/board/format.test.ts
+- Tests: src/components/stats/useStatsGoals.test.ts, src/components/stats/goalDoneWiring.test.tsx, src/components/stats/board/format.test.ts
 - TDD: required

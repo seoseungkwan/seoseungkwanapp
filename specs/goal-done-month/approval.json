@@ -1,12 +1,14 @@
 {
   "status": "approved",
   "feature": "goal-done-month",
-  "approved_at": "2026-12-21T10:15:59Z",
+  "approved_at": "2026-12-21T10:25:06Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "880ebde17e829d2d7f1c1ab376d6072c4259c6049fff49ac1cffc6d4a72f1115",
+  "spec_sha256": "d61cfac3fb2142bc27aa43669c12be5f746720ab9918ba7b502c1d346ea1399b",
   "scope": [
     "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/board/format.test.ts",
+    "src/components/stats/board/format.ts",
     "src/components/stats/goalDoneWiring.test.tsx",
     "src/components/stats/useStatsGoals.test.ts",
     "src/components/stats/useStatsGoals.ts"
