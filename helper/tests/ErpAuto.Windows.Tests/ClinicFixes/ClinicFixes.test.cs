@@ -295,6 +295,20 @@ public class ClinicFixesTests
     }
 
     [Fact]
+    public void AC_17012_6_codes_file_that_cannot_be_written_does_not_hide_the_left_warning()
+    {
+        var rig = new Rig();
+        rig.Store.CannotWrite = CodesFile.FileName;
+        rig.Agent.Answer = (cmd, date) => new AgentReply { Ok = false, Code = AutoErrors.UisLeft, Rows = new[] { new CodeRow { Code = "MM001", Name = "물리치료", Qty = 1 } } };
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Exports);
+        Assert.Equal(AutoErrors.UisLeft, rig.Day(Today)!.Code);
+        rig.Later(TimeSpan.FromMinutes(5));
+        rig.Engine.Tick();
+        Assert.Equal(1, rig.Agent.Exports);
+    }
+
+    [Fact]
     public void AC_17012_6_left_waits_ten_minutes_before_any_automatic_export()
     {
         var rig = new Rig();

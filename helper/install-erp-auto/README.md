@@ -3,7 +3,7 @@
 정한 시각에 의사랑 통계에서 엑셀을 받아 ERP 마감일지를 저절로 채우는 프로그램이에요. 웹앱과 따로 돌아요.
 
 ## 설치
-1. 받은 `erp-auto-1.0.2.zip`을 오른쪽 클릭 → '모두 압축 풀기'를 해요.
+1. 받은 `erp-auto-1.0.3.zip`을 오른쪽 클릭 → '모두 압축 풀기'를 해요.
 2. 푼 폴더의 `설치.cmd`를 두 번 눌러요.
 3. '이 앱이 디바이스를 변경하도록 허용하시겠어요?' 창이 한 번 뜨면 [예]를 눌러요. 묻는 것은 이 한 번뿐이에요.
 4. 설정 창이 한 번 떠요. 다음부터는 바탕화면의 `ERP 자동 마감`을 두 번 누르면 열려요. 프로그램은 컴퓨터를 켤 때마다 저절로 켜져요.
@@ -21,4 +21,4 @@
 `C:\Program Files (x86)\Seoseungkwan\ErpAuto\uninstall.ps1`을 오른쪽 클릭 → 'PowerShell에서 실행'. 관리자 허락 창에서 [예]를 누르면 프로그램 · 예약 작업 · 받는 폴더 · 오류 보고 빼기 줄을 지우고, 설정 · 기록 · ERP 창 로그인(`%LOCALAPPDATA%\Seoseungkwan\ErpAuto`)은 물어본 뒤 지워요.
 
 ## 만드는 사람
-저장소 맨 위에서 `powershell -NoProfile -ExecutionPolicy Bypass -File helper/install-erp-auto/make-zip.ps1` → `dist/erp-auto-1.0.2.zip`(1판은 서명 없음).
+저장소 맨 위에서 `powershell -NoProfile -ExecutionPolicy Bypass -File helper/install-erp-auto/make-zip.ps1` → `dist/erp-auto-1.0.3.zip`(1판은 서명 없음).

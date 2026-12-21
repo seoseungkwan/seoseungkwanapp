@@ -921,11 +921,14 @@ public sealed class TrayView : ITrayView
     public event Action<UiCommand>? Command;
 
     private readonly Control pump = new();
-    private readonly NotifyIcon icon = new() { Text = Texts.Title, Icon = SystemIcons.Application, Visible = true };
+    private readonly NotifyIcon icon = new() { Text = Texts.Title, Icon = SystemIcons.Application };
     private readonly SettingsForm settings = new();
     private readonly ToastForm toast = new();
     private TrayState last = new();
     private TrayPhase shownPhase = TrayPhase.Idle;
+    /// <summary>첫 상태(저장한 설정)를 받았나 · 그 전에 창을 열어 달라고 했나</summary>
+    private bool ready;
+    private bool openAsked;
 
     public TrayView()
     {
@@ -967,6 +970,12 @@ public sealed class TrayView : ITrayView
             pump.BeginInvoke(new Action(Open));
             return;
         }
+        // 저장한 설정을 받기 전에 열면 처음 값이 보이고, 그때 [저장]하면 설정을 덮는다 → 받은 뒤 연다
+        if (!ready)
+        {
+            openAsked = true;
+            return;
+        }
         // 이미 열려 있으면 보던 탭 · 고치던 것을 그대로 두고 앞으로만 부른다
         if (!settings.Visible) OpenSettings(0);
         else if (settings.WindowState == FormWindowState.Minimized) settings.WindowState = FormWindowState.Normal;
@@ -983,7 +992,13 @@ public sealed class TrayView : ITrayView
             return;
         }
         last = state;
+        ready = true;
         if (settings.Visible) settings.Render(state);
+        if (openAsked)
+        {
+            openAsked = false;
+            Open();
+        }
         if (state.Phase != shownPhase || state.Phase == TrayPhase.Running)
         {
             if (toast.Render(state))
@@ -998,6 +1013,8 @@ public sealed class TrayView : ITrayView
 
     public void Run()
     {
+        // 둘째 트레이는 여기까지 오지 않고 끝난다 → 시계 옆에 죽은 아이콘을 남기지 않게 이제 보인다
+        icon.Visible = true;
         Application.Run();
     }
 

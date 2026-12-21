@@ -169,4 +169,30 @@ public class DateTypingTests
     [InlineData("SysShadowX", false)]
     [InlineData("", false)]
     public void AC_17011_6_decoration_windows(string cls, bool skip) => Assert.Equal(skip, FstatNames.IsDecoration(cls));
+
+    [Fact(DisplayName = "AC-17011.16 저장을 누른 뒤 멈추면 파일이 딴 데 갔는지 본다")]
+    public void AC_17011_16_stop_after_save_looks_for_a_file_saved_elsewhere()
+    {
+        var slept = 0;
+        void Sleep(int ms) => slept += ms;
+        // 저장 창은 닫혔는데 우리 자리에 파일이 없음 = 다른 곳에 저장됐을 수 있음
+        Assert.True(SaveCheck.Elsewhere(() => false, () => false, Sleep));
+        // 늦게라도 우리 자리에 생기면 아님
+        slept = 0;
+        Assert.False(SaveCheck.Elsewhere(() => false, () => slept >= 500, Sleep));
+        // 저장 창이 아직 떠 있으면 저장 안 됨(멈추기가 취소를 누른다)
+        slept = 0;
+        Assert.False(SaveCheck.Elsewhere(() => true, () => false, Sleep));
+        Assert.InRange(slept, 1000, 4000);
+        // 창이 늦게 닫히고 파일이 없으면 딴 데
+        slept = 0;
+        Assert.True(SaveCheck.Elsewhere(() => slept < 800, () => false, Sleep));
+    }
+
+    [Theory(DisplayName = "AC-17011.6 '아니요'는 윈도의 저장 확인 창에서만 누른다")]
+    [InlineData("다른 이름으로 저장 확인", true)]
+    [InlineData("알림", false)]
+    [InlineData("정보", false)]
+    [InlineData("", false)]
+    public void AC_17011_6_only_the_overwrite_question(string title, bool ours) => Assert.Equal(ours, FstatNames.IsOverwriteTitle(title));
 }

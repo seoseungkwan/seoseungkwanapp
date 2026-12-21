@@ -447,4 +447,50 @@ public class TrayUiTests
         run.ReportsDone = 0;
         Assert.EndsWith("약 1분 남음.", Texts.RunHelp(run));
     }
+
+    /// <summary>이 스레드가 만든 설정 창 가운데 보이는 것</summary>
+    private static SettingsForm? Shown() => Application.OpenForms.OfType<SettingsForm>().FirstOrDefault(f => f.IsHandleCreated && !f.InvokeRequired && f.Visible);
+
+    private static object Field(object o, string name) => o.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(o)!;
+
+    [Fact]
+    public void AC_17019_9_open_waits_for_the_saved_settings_and_the_icon_waits_for_run()
+    {
+        Sta(() =>
+        {
+            using var view = new TrayView();
+            // 둘째 트레이는 화면만 만들고 끝난다 → 그때 아이콘을 보이면 시계 옆에 죽은 아이콘이 남는다
+            Assert.False(((NotifyIcon)Field(view, "icon")).Visible);
+            // 저장한 설정을 받기 전에 열면 처음 값을 저장해 버릴 수 있다
+            view.Open();
+            Assert.Null(Shown());
+            view.Show(Sample());
+            Assert.NotNull(Shown());
+            Shown()!.Hide();
+            view.Show(Sample());
+            Assert.Null(Shown());
+        });
+    }
+
+    [Fact]
+    public void AC_17010_1_open_restores_a_minimized_window_and_keeps_the_tab()
+    {
+        Sta(() =>
+        {
+            using var view = new TrayView();
+            view.Show(Sample());
+            view.Open();
+            var form = Shown()!;
+            form.SelectTab(1);
+            form.WindowState = FormWindowState.Minimized;
+            view.Open();
+            Assert.Equal(FormWindowState.Normal, form.WindowState);
+            Assert.Equal(1, ((TabControl)Field(form, "tabs")).SelectedIndex);
+            Assert.False(form.TopMost);
+            form.Hide();
+            view.Open();
+            Assert.True(form.Visible);
+            form.Hide();
+        });
+    }
 }

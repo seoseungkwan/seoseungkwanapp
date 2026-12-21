@@ -126,6 +126,7 @@ public static class ExportRun
         {
             var code = CodeOf(e);
             if (Fatal(code)) throw new AgentException(code);
+            run.Sweep();
             return Coded(report, code);
         }
         catch (AgentException e) when (!Fatal(e.Code))
@@ -161,6 +162,7 @@ public static class ExportRun
         {
             var code = CodeOf(e);
             if (Fatal(code)) throw new AgentException(code);
+            run.Sweep();
             return Coded(report, code); // 그 칸만 비고 기록에 번호가 남는다(AC-17011.16)
         }
         catch (AgentException e) when (!Fatal(e.Code))
@@ -196,6 +198,7 @@ public static class ExportRun
             catch (FstatException e) { code = CodeOf(e); }
             catch (AgentException e) { code = Map(e.Code); }
             if (Fatal(code)) throw new AgentException(code);
+            run.Sweep();
             first ??= code;
         }
         throw new AgentException(first ?? AutoErrors.NoValues);

@@ -78,16 +78,18 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     expect(text.slice(text.search(/^:nofiles/m))).toMatch(/^pause >nul\r?$/m)
   })
 
-  it('AC-17019.7 까닭을 못 보이고 끝나면 창을 붙잡고, 이미 보인 실패(3)는 다시 묻지 않는다', () => {
+  it('AC-17019.7 까닭을 못 보이고 끝나면 창을 붙잡고, 이미 보인 실패(40)는 다시 묻지 않는다', () => {
     const text = read(CMD)
-    expect(text).toMatch(/set "CODE=%ERRORLEVEL%"\r?\nif "%CODE%"=="0" exit \/b 0\r?\nif "%CODE%"=="3" exit \/b 3\r?\n/)
+    expect(text).toMatch(/set "CODE=%ERRORLEVEL%"\r?\nif "%CODE%"=="0" exit \/b 0\r?\nif "%CODE%"=="40" exit \/b 40\r?\n/)
     expect(count(text, /^pause >nul\r?$/m)).toBe(2)
     const code = psCode(read(INSTALL))
-    expect(code).toMatch(/\$exitCode = 3/)
+    expect(code).toMatch(/\$exitCode = 40/)
     expect(code).not.toMatch(/exit 1\b|\$exitCode = 1\b/)
-    // 높은 권한 창이 까닭 없이 꺼지면(0 · 3 아님) 보통 권한 쪽이 알린다
+    // cmd가 스스로 내는 번호(3 = 길 없음 · 9009 = 못 찾음)와 겹치면 창이 말없이 사라진다
+    expect(text).not.toMatch(/exit \/b 3\b/)
+    // 높은 권한 창이 까닭 없이 꺼지면(0 · 40 아님) 보통 권한 쪽이 알린다. 사람이 창을 X로 닫은 것(-1073741510)은 실패가 아니다
     expect(code).toMatch(/-Verb RunAs -Wait -PassThru/)
-    expect(code).toMatch(/\$child\.ExitCode -notin @\(0, 3\)/)
+    expect(code).toMatch(/\$child\.ExitCode -notin @\(0, 40, -1073741510\)/)
   })
 
   it('AC-17019.8 PATH가 망가진 PC에서도 깔리게 윈도 기본 프로그램은 온 경로로만 부른다', () => {
@@ -119,6 +121,8 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     // 로그인 때 저절로 켜는 작업에는 창 열기를 넣지 않는다
     expect(read(TRAY_XML)).not.toContain('/open')
     expect(psCode(read(UNINSTALL))).toContain("'ERP 자동 마감.lnk'")
+    // 바로 가기를 못 지워도 뒤의 받는 폴더 · 설정 묻기까지 간다
+    expect(psCode(read(UNINSTALL))).toMatch(/try \{ Remove-Item -LiteralPath \$shortcut -Force \}\s*catch/)
   })
 
   it('AC-17019.9 트레이는 /open 하나만 받아 설정 창을 열고, 둘째 신호도 설정 창을 연다', () => {
@@ -284,9 +288,9 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
 })
 
 describe('REQ-17019 zip — make-zip.ps1', () => {
-  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.2.zip을 만든다', () => {
+  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.3.zip을 만든다', () => {
     const code = psCode(read(MAKE_ZIP))
-    expect(code).toMatch(/\[string\]\$Version = '1\.0\.2'/)
+    expect(code).toMatch(/\[string\]\$Version = '1\.0\.3'/)
     expect(code).toContain("'helper/src/ErpAuto.Tray/bin/Release/net48'")
     expect(code).toContain("'helper/src/ErpAuto.Agent/bin/Release/net48'")
     expect(code).toMatch(/dotnet build helper\/ErpAuto\.sln -c Release/)
@@ -308,5 +312,23 @@ describe('REQ-17019 zip — make-zip.ps1', () => {
     expect(md).toContain('설치.cmd')
     expect(md).toContain('[예]')
     expect(md).toContain('uninstall.ps1')
+  })
+})
+
+// 의원 PC 12-21(TASK-15): 확인과 누르기 사이에 기다리는 틈이 없는지 소스 차례로 본다(가짜 FStat을 띄우지 않음)
+describe('REQ-17011 누르기 바로 앞 확인 — 소스 차례', () => {
+  const driver = () => read('helper/src/ErpAuto.Fstat/FstatDriver.cs').replace(/\r\n/g, '\n')
+
+  it('AC-17011.7 [검색]은 기다림이 다 끝난 뒤 두 칸이 그날인지 보고 바로 누른다', () => {
+    expect(driver()).toMatch(/\n {8}OnDay\(pickers, day\);[^\n]*\n {8}PressPosted\(button\);/)
+  })
+
+  it("AC-17011.6 '아니요'는 제목이 저장 확인인 창에서만, 저장을 누른 뒤 멈추면 딴 데 저장됐는지 본다(AC-17011.16)", () => {
+    expect(driver()).toMatch(/OverwriteNo\(IntPtr hwnd\)\s*\{[^}]*!FstatNames\.IsOverwriteTitle\(Native\.TextOf\(hwnd\)\)\) return null;/)
+    expect(driver()).toMatch(/e\.Code == FstatCodes\.Cancelled && SaveCheck\.Elsewhere\(/)
+  })
+
+  it('AC-17011.10 [저장]은 기다림이 다 끝난 뒤 이름 칸과 사람 입력을 보고 바로 누른다', () => {
+    expect(driver()).toMatch(/PressSave\(AutomationElement\? button, Action check\)\s*\{\s*Clear\(\);\s*_beforeSave = [^\n]+\n\s*check\(\);\s*PressPosted\(button\);/)
   })
 })

@@ -121,7 +121,13 @@ internal sealed class FakeStore : IRunStore
     public void Append(LogLine line) => Lines.Add(line);
     public IReadOnlyList<LogLine> Log => Lines;
     public string? ReadText(string name) => Texts.TryGetValue(name, out var t) ? t : null;
-    public void WriteText(string name, string text) => Texts[name] = text;
+    /// <summary>이 이름의 파일은 쓰지 못한다(디스크 꽉 참 흉내)</summary>
+    public string? CannotWrite { get; set; }
+    public void WriteText(string name, string text)
+    {
+        if (name == CannotWrite) throw new System.IO.IOException("full");
+        Texts[name] = text;
+    }
 }
 
 internal static class Reads

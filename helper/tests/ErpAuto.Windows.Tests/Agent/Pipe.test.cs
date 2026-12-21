@@ -28,7 +28,7 @@ public class PipeTests
         public readonly List<string> Lines = new();
         private readonly NamedPipeServerStream _server;
 
-        public Wire(FakeDriver driver)
+        public Wire(FakeDriver driver, Action<AgentOptions>? change = null)
         {
             Driver = driver;
             Folders = AgentKit.Folders(Temp);
@@ -38,7 +38,9 @@ public class PipeTests
             Client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             Client.Connect(5000);
             waiting.Wait(5000);
-            var session = new AgentSession(_server, new AgentOptions(driver, Folders) { Reader = AgentKit.FakeReader, Today = () => AgentKit.Today });
+            var options = new AgentOptions(driver, Folders) { Reader = AgentKit.FakeReader, Today = () => AgentKit.Today };
+            change?.Invoke(options);
+            var session = new AgentSession(_server, options);
             Served = Task.Run(session.Run);
         }
 
@@ -338,5 +340,15 @@ public class PipeTests
             holder.Join(10000);
         }
         Assert.Equal(@"Global\Seoseungkwan.ErpAuto.Fstat", FstatLock.Name);
+    }
+
+    [Fact]
+    public void AC_17003_3_lock_that_cannot_be_opened_still_answers()
+    {
+        // 다른 권한이 만든 잠금은 열 때 예외가 난다. 답 없이 끝나면 트레이가 끝없이 기다린다
+        using var wire = new Wire(new FakeDriver(), o => o.TakeLock = () => throw new UnauthorizedAccessException());
+        wire.Send(Export(12, AgentKit.Day));
+        Assert.Equal("E-AUTO-AGENT", wire.Final(12).Code);
+        Assert.Empty(wire.Driver.Exports);
     }
 }

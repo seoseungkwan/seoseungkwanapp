@@ -59,9 +59,9 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             var form = OpenForm(s, main, r);
             s.Step("form");
             if (form == null) throw new FstatException(FstatCodes.Screen);
-            Conditions(s, main, form, day);
+            var pickers = Conditions(s, main, form, day);
             s.Step("search");
-            Search(s, main);
+            Search(s, main, pickers, day);
             s.Step("excel");
             s.PressExcel(ExcelButton(s, form, r));
             return SaveAs(s, folder, r.Lower);
@@ -234,7 +234,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     }
 
     /// <summary>검색 조건. 단계를 잘게(cond-dura · cond-pickers · cond-oi · cond-cli) 나눠 어디서 멈췄는지 알린다</summary>
-    private void Conditions(Session s, AutomationElement main, AutomationElement form, string day)
+    private AutomationElement[] Conditions(Session s, AutomationElement main, AutomationElement form, string day)
     {
         s.Step("cond-dura");
         OptionalCombo(s, main, "cbxDura", "일");
@@ -253,9 +253,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         OptionalCombo(s, main, "cbxOI", "전체");
         s.Step("cond-cli");
         OptionalCombo(s, main, "cbxCli", "전체");
-        // 검색 바로 전에 한 번 더: 조건 칸을 고르는 동안 날짜가 바뀌었으면 검색하지 않는다(AC-17011.7)
+        // 조건 칸을 고르는 동안 날짜가 바뀌었으면 검색하지 않는다(AC-17011.7). 누르기 바로 앞에는 Search가 한 번 더 본다
         s.Step("cond-pickers");
         OnDay(pickers, day);
+        return pickers;
     }
 
     /// <summary>날짜 칸이 모두 그날이 아니면 DATE-SET</summary>
@@ -431,7 +432,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// 누른 뒤 2초는 쉬지 않고(Thread.Sleep(0)) 보고 멈출 일은 100ms마다만 본다 — 그 틈에 끝난 검색을 놓치면 거짓 SCREEN-SEARCH.
     /// 못 보면 엑셀을 누르지 않고 SCREEN — 검색 안 된 표를 받지 않게(의원 PC 12-19)
     /// </summary>
-    private static void Search(Session s, AutomationElement main)
+    private static void Search(Session s, AutomationElement main, AutomationElement[] pickers, string day)
     {
         var button = ById(main, "btnSearch", FindWait) ?? throw new FstatException(FstatCodes.Screen);
         var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
@@ -444,6 +445,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             if (DateTime.UtcNow >= ready) throw new FstatException(FstatCodes.Screen);
             Thread.Sleep(50);
         }
+        OnDay(pickers, day); // 10초까지 기다린 사이 날짜가 바뀌었을 수 있다(AC-17011.7)
         PressPosted(button);
         var clock = Stopwatch.StartNew();
         var seen = false;
@@ -484,12 +486,33 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         s.Clear();
         SetFileName(name, path);
         Thread.Sleep(300);
-        if (!string.Equals(Native.TextOf(name.Properties.NativeWindowHandle.ValueOrDefault), path, StringComparison.Ordinal))
+        var edit = name.Properties.NativeWindowHandle.ValueOrDefault;
+        void Ready()
+        {
+            var last = _o.LastInputTick();
+            var typed = last != 0 && unchecked((int)(last - baseline)) > 0;
+            if (!typed && string.Equals(Native.TextOf(edit), path, StringComparison.Ordinal)) return;
+            s.Mark("save-name"); // 아직 누르지 않았으니 '누른 뒤 파일 없음'(SAVE-FILE)이 아니다
             throw new FstatException(FstatCodes.Save);
-        var last = _o.LastInputTick();
-        if (last != 0 && unchecked((int)(last - baseline)) > 0) throw new FstatException(FstatCodes.Save);
+        }
+        Ready();
         s.Step("save-press");
-        s.PressSave(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button));
+        s.PressSave(ById(dialog, FstatNames.SaveButton, FindWait, ControlType.Button), Ready);
+        try
+        {
+            return WaitSaved(s, path);
+        }
+        catch (FstatException e) when (e.Code == FstatCodes.Cancelled && SaveCheck.Elsewhere(() => Native.Alive(s.DialogHwnd), () => File.Exists(path), Thread.Sleep))
+        {
+            // 누른 바로 뒤 [멈추기]: 창은 닫혔는데 우리 자리에 파일이 없으면 다른 곳에 저장됐을 수 있다 → '멈춤'으로 덮지 않는다(AC-17011.16)
+            s.Mark("save-press");
+            throw new FstatException(FstatCodes.Save);
+        }
+    }
+
+    /// <summary>저장 창이 닫히고 그 자리에 다 쓰인 파일이 생기기를 기다린다</summary>
+    private string WaitSaved(Session s, string path)
+    {
         var until = DateTime.UtcNow + _o.SaveWait;
         long size = -1;
         var stableSince = DateTime.MaxValue;
@@ -866,21 +889,22 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             _excelPressed = true;
         }
 
-        /// <summary>저장 단추: 모르는 창이 없을 때만 누르고, 그때 떠 있던 창을 적어 둔다(같은 이름 확인 창은 그 뒤에 뜬 것만)</summary>
-        public void PressSave(AutomationElement? button)
+        /// <summary>저장 단추: 모르는 창이 없을 때만, 누르기 바로 앞에 check(이름 칸 · 사람 입력, AC-17011.10)가 맞을 때만 누르고, 그때 떠 있던 창을 적어 둔다(같은 이름 확인 창은 그 뒤에 뜬 것만)</summary>
+        public void PressSave(AutomationElement? button, Action check)
         {
             Clear();
             _beforeSave = new HashSet<IntPtr>(Native.TopWindows(_pid));
+            check();
             PressPosted(button);
         }
 
         /// <summary>
-        /// 저장 뒤 같은 이름 확인 창(#32770)의 '아니요': 저장을 누른 뒤에 새로 떴고, 주인이 우리 저장 창 · 그 주인 · FStat 주 창인 창만(AC-17011.10).
+        /// 저장 뒤 같은 이름 확인 창(#32770, 제목 '다른 이름으로 저장 확인')의 '아니요': 저장을 누른 뒤에 새로 떴고, 주인이 우리 저장 창 · 그 주인 · FStat 주 창인 창만(AC-17011.10).
         /// 아니면 null(모르는 창으로 본다)
         /// </summary>
         private AutomationElement? OverwriteNo(IntPtr hwnd)
         {
-            if (_beforeSave == null || _beforeSave.Contains(hwnd) || Native.ClassOf(hwnd) != "#32770") return null;
+            if (_beforeSave == null || _beforeSave.Contains(hwnd) || Native.ClassOf(hwnd) != "#32770" || !FstatNames.IsOverwriteTitle(Native.TextOf(hwnd))) return null;
             var owner = Native.GetWindow(hwnd, Native.GW_OWNER);
             if (owner == IntPtr.Zero || (owner != MainHwnd && owner != DialogHwnd && owner != _dialogOwner)) return null;
             try

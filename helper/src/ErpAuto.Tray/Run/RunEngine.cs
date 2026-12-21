@@ -557,7 +557,15 @@ public sealed class RunEngine
                         lock (stopGate) exporting = false;
                     }
                     // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
-                    if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0) PutRows(job.Day, reply.Rows, today);
+                    if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0)
+                    {
+                        // 코드 목록 파일을 못 써도 회차의 까닭(특히 '엑셀이 남았을 수 있음')을 가리지 않는다(AC-17012.6)
+                        try
+                        {
+                            PutRows(job.Day, reply.Rows, today);
+                        }
+                        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }
+                    }
                     SeeUis(reply);
                 }
                 if (reply != null && !reply.Ok && AutoErrors.MayRemain(reply.Code))

@@ -71,6 +71,8 @@ public static class FstatNames
     public const string UisFolder = @"C:\ysr2000";
     /// <summary>덮어쓰기 물음 창의 '아니요' 단추 이름 앞</summary>
     public const string OverwriteNo = "아니요";
+    /// <summary>윈도 저장 창이 묻는 같은 이름 확인 창의 제목(의원 PC 12-19 따라 보기). 이 제목이 아니면 '아니요'가 있어도 모르는 창이다(AC-17011.6)</summary>
+    public static bool IsOverwriteTitle(string title) => string.Equals(title, "다른 이름으로 저장 확인", StringComparison.Ordinal);
 
     /// <summary>
     /// 물음이 없는 곁 창: 풍선 도움말과 그 그림자. 창으로 치지 않는다(AC-17011.6) — 의원 PC 12-21에는 저장 창이 뜨고 1.2초쯤 뒤 마우스 자리에

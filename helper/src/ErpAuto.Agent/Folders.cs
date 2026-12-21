@@ -302,6 +302,16 @@ public sealed class RunFolder : IDisposable
         return bytes ?? throw new AgentException(code);
     }
 
+    /// <summary>
+    /// 저장하다 멈춘 보고서가 남긴 파일을 다음 보고서 전에 지운다(AC-17012.6). 5초까지 지우고 비워도 속이 남으면 `E-AUTO-UIS-LEFT`
+    /// </summary>
+    public void Sweep()
+    {
+        if (!Directory.Exists(Path)) return;
+        foreach (var entry in Directory.GetFileSystemEntries(Path)) Failed += RunFolders.DeleteFor(() => RunFolders.Delete(entry));
+        if (RunFolders.HasRows(Path)) throw new AgentException(AutoErrors.UisLeft);
+    }
+
     private byte[] ReadShared(string full)
     {
         Shared = false;

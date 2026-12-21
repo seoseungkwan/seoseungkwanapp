@@ -57,6 +57,8 @@ public sealed class AgentOptions
     public IFstatDriver Driver { get; }
     public RunFolders Folders { get; }
     public UisReader? Reader { get; set; }
+    /// <summary>의사랑 통계 잠금(한 번에 한 회차). 못 쥐면 null</summary>
+    public Func<IDisposable?> TakeLock { get; set; } = FstatLock.TryTake;
     public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
 }
 
@@ -193,7 +195,18 @@ public sealed class AgentSession
         string reply;
         // export가 보고서 2를 읽었으면 그 코드 줄: 회차가 실패 · 멈춤으로 끝나도 실패 답에 싣는다(코드 · 이름 · 총투여량만, AC-17015.2 · 17003.3)
         IReadOnlyList<CodeRow>? rows = null;
-        using (var held = FstatLock.TryTake())
+        IDisposable? held;
+        try
+        {
+            held = _o.TakeLock();
+        }
+        catch (Exception)
+        {
+            // 잠금을 열 수도 없음(다른 권한이 만듦 등): 답 없이 끝나면 트레이가 끝없이 기다린다
+            Send(AgentMessages.Fail(request.Id, AutoErrors.Agent));
+            return;
+        }
+        using (held)
         {
             if (held == null)
             {

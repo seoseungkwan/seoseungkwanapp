@@ -1,4 +1,5 @@
 using ErpAuto.Fstat;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,7 @@ public class MatchTests
         public string RunPath = "";
     }
 
-    private static Ran Run(FakeDriver driver)
+    private static Ran Run(FakeDriver driver, Action? onProgress = null)
     {
         var temp = AgentKit.NewTemp();
         try
@@ -29,7 +30,7 @@ public class MatchTests
             using var run = AgentKit.Folders(temp).Create();
             ran.RunPath = run.Path;
             ran.Files = ExportRun.Run(driver, run, AgentKit.FakeReader, AgentKit.Day, CancellationToken.None,
-                (d, t, r, i) => { lock (ran.Progress) ran.Progress.Add((d, t, r, i)); }).ToList();
+                (d, t, r, i) => { onProgress?.Invoke(); lock (ran.Progress) ran.Progress.Add((d, t, r, i)); }).ToList();
             // 다른 프로그램이 잡고 있으면 속을 비운 파일만 남을 수 있다(AC-17012.6)
             if (driver.Hold == null) Assert.Empty(Directory.GetFiles(run.Path));
             else Assert.All(Directory.GetFiles(run.Path), f => Assert.Equal(0, new FileInfo(f).Length));
@@ -173,6 +174,52 @@ public class MatchTests
         try
         {
             Assert.Equal("E-AUTO-UIS-LEFT", Assert.Throws<AgentException>(() => Run(driver)).Code);
+            Assert.Single(driver.Exports);
+        }
+        finally { foreach (var h in driver.Held) h.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void AC_17012_6_file_left_by_a_failed_save_stops_before_the_next_report(int report)
+    {
+        // 저장한 파일이 끝까지 안 열려 운전기가 서고(save-read) 운전기도 못 지움 → 다음 보고서를 받지 않는다
+        var driver = new FakeDriver();
+        driver.Fail[report] = FstatCodes.Save;
+        driver.Step[report] = "save-read";
+        driver.LeaveBehind[report] = FileShare.None;
+        try
+        {
+            Assert.Equal("E-AUTO-UIS-LEFT", Assert.Throws<AgentException>(() => Run(driver)).Code);
+            Assert.Equal(report, driver.Exports.Last().Report);
+        }
+        finally { foreach (var h in driver.Held) h.Dispose(); }
+    }
+
+    [Fact]
+    public void AC_17012_6_file_left_by_a_failed_save_is_deleted_before_the_next_report()
+    {
+        var driver = new FakeDriver();
+        driver.Fail[1] = FstatCodes.Save;
+        driver.Step[1] = "save-read";
+        driver.LeaveBehind[1] = null;
+        var gone = false;
+        var files = Run(driver, onProgress: () => gone |= driver.Written.Count == 1 && !File.Exists(driver.Written.Single()));
+        Assert.Equal("E-AUTO-UIS-READ", Of(files, 1).Code);
+        Assert.True(gone);
+    }
+
+    [Fact]
+    public void AC_17012_6_codes_also_stop_when_a_file_is_left()
+    {
+        var driver = new FakeDriver();
+        driver.Fail[2] = FstatCodes.Save;
+        driver.Step[2] = "save-read";
+        driver.LeaveBehind[2] = FileShare.None;
+        try
+        {
+            Assert.Equal("E-AUTO-UIS-LEFT", Assert.Throws<AgentException>(() => Codes(driver)).Code);
             Assert.Single(driver.Exports);
         }
         finally { foreach (var h in driver.Held) h.Dispose(); }

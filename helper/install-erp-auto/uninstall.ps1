@@ -67,7 +67,10 @@ try {
 
     # 바탕화면 바로 가기(AC-17019.9)
     $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ERP 자동 마감.lnk'
-    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+    if (Test-Path -LiteralPath $shortcut) {
+        try { Remove-Item -LiteralPath $shortcut -Force }
+        catch { Write-Host '바탕화면의 ERP 자동 마감 아이콘은 못 지웠습니다. 직접 지워 주세요.' -ForegroundColor Yellow }
+    }
 
     # 3. 받는 폴더(ErpAuto\out). 맨 위 Seoseungkwan은 비었을 때만 지운다
     $dataTop = Join-Path $env:ProgramData 'Seoseungkwan'

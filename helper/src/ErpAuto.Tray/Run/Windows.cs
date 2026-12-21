@@ -487,7 +487,10 @@ public sealed class TrayRun : ITrayRun
     {
         try
         {
-            if (EventWaitHandle.TryOpenExisting(TrayGate.ShowEvent, out var first))
+            // 첫째가 막 켜지는 중이면 신호가 아직 없다 → 5초까지 다시 본다(AC-17010.1)
+            EventWaitHandle? first = null;
+            for (var i = 0; i < 50 && !EventWaitHandle.TryOpenExisting(TrayGate.ShowEvent, out first); i++) Thread.Sleep(100);
+            if (first != null)
             {
                 // 사람이 방금 누른 쪽은 이 프로세스라, 첫째 창이 앞으로 나올 수 있게 넘겨준다
                 Native.AllowSetForegroundWindow(Native.AnyProcess);

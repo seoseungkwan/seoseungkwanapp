@@ -100,6 +100,8 @@ internal sealed class FakeDriver : IFstatDriver
     public Dictionary<int, string> Fail { get; } = new();
     /// <summary>보고서 → 운전기가 선 단계 이름</summary>
     public Dictionary<int, string> Step { get; } = new();
+    /// <summary>보고서 → 실패하기 전에 회차 폴더에 남기는 파일(운전기가 못 지움)을 잡는 나눔. null이면 아무도 안 잡음</summary>
+    public Dictionary<int, FileShare?> LeaveBehind { get; } = new();
     /// <summary>날마다 실패(보고서와 상관없이). 값 = 번호</summary>
     public Dictionary<string, string> FailOn { get; } = new();
     /// <summary>저장한 파일을 이 나눔으로 잡고 있는다(한셀 흉내). null이면 안 잡음</summary>
@@ -144,6 +146,13 @@ internal sealed class FakeDriver : IFstatDriver
         if (FailOn.TryGetValue(date, out var dayCode)) throw new FstatException(dayCode);
         if (Fail.TryGetValue(report, out var code))
         {
+            if (LeaveBehind.TryGetValue(report, out var share))
+            {
+                var file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
+                File.WriteAllBytes(file, AgentKit.FakeFile(AgentKit.Income()));
+                if (share != null) Held.Add(new FileStream(file, FileMode.Open, FileAccess.ReadWrite, share.Value));
+                Written.Add(file);
+            }
             var stopped = new FstatException(code);
             if (Step.TryGetValue(report, out var step)) typeof(FstatException).GetProperty(nameof(FstatException.Step))!.SetValue(stopped, step);
             throw stopped;

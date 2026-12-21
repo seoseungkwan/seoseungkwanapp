@@ -1,7 +1,7 @@
 @echo off
 rem ERP auto closing installer (spec erp-auto AC-17019.1, AC-17019.7). ASCII only up to "chcp" so any code page reads it.
 rem Full paths only: a clinic PC had System32 missing from PATH (exit 9009, AC-17019.8).
-rem install.ps1 asks for admin rights (UAC) exactly once. Exit 3 = install.ps1 already showed the reason.
+rem install.ps1 asks for admin rights (UAC) exactly once. Exit 40 = install.ps1 already showed the reason (3 and 9009 are cmd itself).
 if not defined SystemRoot set "SystemRoot=C:\Windows"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%~dp0install.ps1" goto nofiles
@@ -9,7 +9,7 @@ if not exist "%~dp0app\ErpAuto.exe" goto nofiles
 "%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1"
 set "CODE=%ERRORLEVEL%"
 if "%CODE%"=="0" exit /b 0
-if "%CODE%"=="3" exit /b 3
+if "%CODE%"=="40" exit /b 40
 "%SystemRoot%\System32\chcp.com" 65001 >nul
 echo.
 echo 설치하지 못했습니다. (번호 %CODE%)
