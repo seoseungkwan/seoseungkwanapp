@@ -48,6 +48,7 @@ import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
 import { closedDay, lackOf, tooFar, useBaseAnswers, withBase, workedDays } from './board/useBaseBoard'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
 import { openDays, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
+import { yearAgoOf } from './board/yearAgo'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
@@ -77,6 +78,7 @@ import { useSavedInjWeek } from './useSavedInjWeek'
 import { useSavedSnapshot, type SavedSnapshotState } from './useSavedSnapshot'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
+import { useYearAgoDays, withYearAgo } from './useYearAgoDays'
 import { periodVisits, rangeOf, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
@@ -458,6 +460,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const plan = useMemo(() => viewPlan(picked, clock, savedAt), [picked, clock, savedAt])
   const { period, base } = plan
+  // 한 달을 바로 앞과 견주면 처방 골라 보기 표가 작년 같은 날들과도 견준다 — 그 날들 저장된 숫자를 한 번 읽어 카드 날 숫자에 더한다(rx-pick-yoy AC-17603.1)
+  const yearAgo = useYearAgoDays(yearAgoOf(period), wideRevision)
+  const boardWide = useMemo(() => withYearAgo(wide, yearAgo), [wide, yearAgo])
   // 매출도 기간 글과 같은 날까지만 센다(saved-first AC-12701.5): 저장본 최근 12달 · 올해 누적은 지난달 말일에 끝난다
   // 비교할 쪽을 골랐으면 두 쪽 다 끝난 날이라 고른 범위 그대로다
   const sales = useMemo(() => (savedAt === null || base !== null ? { range, lastDay } : savedSales(picked.pick, period)), [savedAt, base, range, lastDay, picked.pick, period])
@@ -599,7 +604,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     hospitalName,
     profile: clinic,
     days: data.input?.days ?? null,
-    wide,
+    wide: boardWide,
     revenue: revenueShown,
     range: sales.range,
     lastDay: sales.lastDay,
