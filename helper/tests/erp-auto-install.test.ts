@@ -58,9 +58,9 @@ function tag(xml: string, name: string): string[] {
 describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
   it('AC-17019.1 설치.cmd는 설치를 켜는 줄까지 ASCII라 코드 페이지와 상관없이 읽히고, install.ps1을 PowerShell로 부르기만 한다', () => {
     const text = read(CMD)
-    const run = text.slice(0, text.indexOf('chcp 65001'))
+    const run = text.slice(0, text.indexOf('chcp.com'))
     expect([...run].every((c) => c.charCodeAt(0) < 0x80), '설치를 켜는 줄에 ASCII 밖 글자가 있다').toBe(true)
-    expect(run).toMatch(/powershell(\.exe)? -NoProfile -ExecutionPolicy Bypass -File "%~dp0install\.ps1"/i)
+    expect(run).toMatch(/^"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install\.ps1"\r?$/m)
     // 배치 파일은 CRLF라야 goto가 자리를 찾는다. BOM이 있으면 첫 줄이 깨진다
     expect(raw(CMD).toString('latin1')).not.toMatch(/[^\r]\n/)
     expect(raw(CMD)[0]).toBe('@'.charCodeAt(0))
@@ -71,7 +71,7 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     inOrder(text, [
       /if not exist "%~dp0install\.ps1" goto nofiles/,
       /if not exist "%~dp0app\\ErpAuto\.exe" goto nofiles/,
-      /powershell\.exe/,
+      /^"%PS%" /m,
       /^:nofiles\r?$/m,
       /모두 압축 풀기/,
     ])
@@ -88,6 +88,20 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     // 높은 권한 창이 까닭 없이 꺼지면(0 · 3 아님) 보통 권한 쪽이 알린다
     expect(code).toMatch(/-Verb RunAs -Wait -PassThru/)
     expect(code).toMatch(/\$child\.ExitCode -notin @\(0, 3\)/)
+  })
+
+  it('AC-17019.8 PATH가 망가진 PC에서도 깔리게 윈도 기본 프로그램은 온 경로로만 부른다', () => {
+    const cmd = read(CMD).split(/\r?\n/).filter((l) => !/^rem /i.test(l)).join('\n')
+    expect(cmd).toContain('if not defined SystemRoot set "SystemRoot=C:\\Windows"')
+    expect(cmd).toContain('set "PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"')
+    expect(cmd).not.toMatch(/^\s*(powershell|chcp)\b/im)
+    expect(count(cmd, /^"%SystemRoot%\\System32\\chcp\.com" 65001 >nul$/m)).toBe(2)
+    for (const file of [INSTALL, UNINSTALL]) {
+      const code = psCode(read(file))
+      expect(code).toMatch(/Start-Process -FilePath \(Join-Path \$PSHOME 'powershell\.exe'\)/)
+      expect(code).not.toMatch(/-FilePath 'powershell/)
+      expect(code).not.toMatch(/^\s*cmd(\.exe)? \/c/im)
+    }
   })
 
   it('AC-17019.1 UAC는 꼭 한 번 — 설치.cmd · install.ps1을 통틀어 -Verb RunAs가 한 번이고, 높은 권한 쪽은 다시 묻지 않는다', () => {
@@ -226,13 +240,13 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
     expect(code).toMatch(/Remove-Item -LiteralPath \$werDumps -Recurse -Force/)
     // 지울 때 다시 지점을 따라가지 않는다(rd는 이음점을 따라가지 않음)
     expect(code).toMatch(/\[System\.IO\.FileAttributes\]::ReparsePoint/)
-    expect(code).toMatch(/cmd\.exe \/c rd \/s \/q/)
+    expect(code).toMatch(/cmd\.exe'\) \/c rd \/s \/q/)
     // 설정 · 기록 · 브라우저 프로필(%LOCALAPPDATA%\Seoseungkwan\ErpAuto)은 묻고 지운다
     const ask = code.search(/Read-Host '설정 · 기록 · ERP 창 로그인도 지울까요\? \(y\/n\)'/)
     const userData = code.search(/Join-Path \$UserLocalAppData 'Seoseungkwan\\ErpAuto'/)
     expect(ask).toBeGreaterThan(0)
     expect(userData).toBeGreaterThan(0)
-    const removeUser = code.search(/cmd\.exe \/c rd \/s \/q "\$userData"/)
+    const removeUser = code.search(/cmd\.exe'\) \/c rd \/s \/q "\$userData"/)
     expect(removeUser).toBeGreaterThan(ask)
   })
 

@@ -16,7 +16,7 @@ $werDumps = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps
 $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-UserLocalAppData', ('"' + $env:LOCALAPPDATA + '"'))
-    Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -Verb RunAs -Wait
     exit 0
 }
 if (-not $UserLocalAppData) { $UserLocalAppData = $env:LOCALAPPDATA }
@@ -35,7 +35,7 @@ function Remove-ErpFolder([string]$Path, [string[]]$Chain) {
             return
         }
     }
-    cmd.exe /c rd /s /q "$Path"
+    & (Join-Path $env:SystemRoot 'System32\cmd.exe') /c rd /s /q "$Path"
 }
 
 $exitCode = 0
@@ -91,7 +91,7 @@ try {
                 Write-Host '설정 폴더가 이음점이라 지우지 않았습니다.' -ForegroundColor Yellow
             }
             else {
-                cmd.exe /c rd /s /q "$userData"
+                & (Join-Path $env:SystemRoot 'System32\cmd.exe') /c rd /s /q "$userData"
                 Write-Host '설정 · 기록 · ERP 창 로그인을 지웠습니다.'
             }
         }

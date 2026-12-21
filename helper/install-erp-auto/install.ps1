@@ -45,7 +45,7 @@ if (-not (Test-Admin)) {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-UserSid', $sid, '-UserName', ('"' + $identity.Name + '"'))
     try {
-        $child = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait -PassThru
+        $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -Verb RunAs -Wait -PassThru
     }
     catch {
         Write-Host ''
