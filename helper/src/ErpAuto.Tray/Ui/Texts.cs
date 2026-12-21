@@ -202,6 +202,7 @@ public static class Texts
     public const string NoCodes = "고른 코드 없음";
     public const string NoLine = "—";
     public const string PickButton = "고르기";
+    public const string EtcHint = "ERP 줄 이름";
 
     public static readonly IReadOnlyList<CodeSection> Sections = new[]
     {
@@ -633,6 +634,14 @@ public static class Texts
                 && names.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : "";
         }
         catch (JsonException) { return ""; }
+    }
+
+    /// <summary>기타 줄 이름만 바꾼 codes JSON(AC-17015.4)</summary>
+    public static string WithEtcName(string? codesJson, string key, string name)
+    {
+        var s = CodeSettings(codesJson);
+        var names = s.EtcNames.ToDictionary(p => p.Key, p => p.Key == key ? name : p.Value);
+        return new UisErpSettings(s.Counts, s.Sales, names, s.Rules).ToJson().ToJsonString();
     }
 
     /// <summary>한 줄의 코드를 바꾼 codes JSON(줄마다 20개까지). 규칙 칸은 그대로 둔다</summary>

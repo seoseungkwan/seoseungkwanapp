@@ -15,7 +15,7 @@ namespace ErpAuto.Windows.Tests.TrayUi;
 /// </summary>
 public class ShotTests
 {
-    private static void Save(Control c, string dir, string name)
+    internal static void Save(Control c, string dir, string name)
     {
         c.CreateControl();
         using var bmp = new Bitmap(c.Width, c.Height);
@@ -54,7 +54,7 @@ public class ShotTests
             {
                 ("6-wait", s => { s.Phase = TrayPhase.Waiting; s.Wait = new WaitView { Day = "2026-12-19" }; }),
                 ("7-running", s => { s.Phase = TrayPhase.Running; s.Run = new RunView { Day = "2026-12-19", ReportsDone = 3, MinutesLeft = 3 }; }),
-                ("8-done", s => { s.Phase = TrayPhase.Done; s.Done = new DoneView { Day = "2026-12-19", Cells = 46, ManualCells = 3 }; }),
+                ("8-done", s => { s.Phase = TrayPhase.Done; s.Done = new DoneView { Day = "2026-12-19", Cells = 46, ManualCells = 1 }; }),
                 ("9-fail", s => { s.Phase = TrayPhase.Failed; s.Fail = new FailView { Day = "2026-12-19", Code = AutoErrors.UisLogin, RetryAt = new DateTimeOffset(2026, 12, 19, 19, 45, 0, TimeSpan.FromHours(9)), Left = 2 }; }),
             };
             foreach (var (name, set) in states)

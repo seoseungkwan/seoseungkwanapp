@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Uis;
@@ -27,6 +28,12 @@ internal static class Look
     public static readonly Font Bold = new("맑은 고딕", 9.75f, FontStyle.Bold);
     public static readonly Font Small = new("맑은 고딕", 9f);
     public static readonly Font SmallBold = new("맑은 고딕", 9f, FontStyle.Bold);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr always, string text);
+
+    /// <summary>빈 칸에 보이는 흐린 글(EM_SETCUEBANNER)</summary>
+    public static void Cue(TextBox box, string text) => box.HandleCreated += (_, _) => SendMessage(box.Handle, 0x1501, (IntPtr)1, text);
 
     public static Color Of(Tone t) => t switch
     {
@@ -377,6 +384,10 @@ public sealed class SettingsForm : Form
     private void Emit(UiCommand c) => Command?.Invoke(c);
 
     public void SelectTab(int i) => tabs.SelectedIndex = i;
+    public int TabIndexNow => tabs.SelectedIndex;
+    /// <summary>기타 줄의 ERP 줄 이름 칸 · 그 아래 알림 글(AC-17015.4)</summary>
+    public TextBox? EtcBox(string key) => etc.TryGetValue(key, out var row) ? row.Box : null;
+    public string EtcNote(string key) => etc[key].Note.Text;
 
     public void Render(TrayState s)
     {
@@ -544,6 +555,7 @@ public sealed class SettingsForm : Form
 
     /// <summary>지금 그려진 코드 설정(null = 아직 안 그림)</summary>
     private string? codesDrawn;
+    private readonly Dictionary<string, (TextBox Box, Label Note)> etc = new();
 
     /// <summary>코드 칸 하나의 폭. 줄 이름 150 + 두 칸 + 사이 여백이 세로 밀림 막대를 뺀 표 안쪽(817)에 들어가야 가로 밀림 막대가 안 생긴다</summary>
     private const int CodesCol = 312;
@@ -561,6 +573,7 @@ public sealed class SettingsForm : Form
         var at = codesBody.AutoScrollPosition;
         codesBody.SuspendLayout();
         codesBody.Controls.Clear();
+        etc.Clear();
         var first = true;
         foreach (var sec in Texts.Sections)
         {
@@ -576,16 +589,51 @@ public sealed class SettingsForm : Form
                 codesBody.Controls.Add(Look.Row(Cell(Texts.RowHead, 150), Cell(Texts.CountHead, CodesCol), Cell(Texts.SalesHead, CodesCol)));
             foreach (var r in sec.Rows)
             {
-                var name = r.Etc ? $"{r.Name}{(Texts.EtcName(edit.CodesJson, r.Key) is { Length: > 0 } n ? " · " + n : "")}" : r.Name;
-                var row = Look.Row(Cell(name, 150));
+                var row = r.Etc ? Look.Row(EtcCell(r)) : Look.Row(Cell(r.Name, 150));
                 if (sec == Texts.Sections[0]) row.Controls.Add(r.Count ? Codes(r, true) : Cell(Texts.NoLine, CodesCol));
                 if (r.Sales || sec != Texts.Sections[0]) row.Controls.Add(r.Sales ? Codes(r, false) : Codes(r, true));
                 codesBody.Controls.Add(row);
+                if (r.Etc) codesBody.Controls.Add(etc[r.Key].Note);
                 if (UisSettings.RuleKeys.Contains(r.Key) && UisSettings.Picked(settings, r.Key).Count > 0) codesBody.Controls.Add(RuleRow(r, settings));
             }
         }
+        ShowEtcNotes();
         codesBody.ResumeLayout();
         codesBody.AutoScrollPosition = new Point(-at.X, -at.Y);
+    }
+
+    /// <summary>`기타1` + ERP 줄 이름 칸(AC-17015.4). 폭은 다른 줄 이름 칸과 같다</summary>
+    private Control EtcCell(CodeLine r)
+    {
+        var name = Cell(r.Name, 42);
+        name.Margin = new Padding(0, 4, 2, 0);
+        var box = new TextBox { Text = Texts.EtcName(edit.CodesJson, r.Key), Width = 106, MaxLength = UisSettings.MaxEtcName, Font = Look.Font, Margin = new Padding(0, 1, 0, 0) };
+        Look.Cue(box, Texts.EtcHint);
+        box.TextChanged += (_, _) =>
+        {
+            // 다시 그리지 않는다(커서 · 한글 조합이 끊기지 않게)
+            edit.CodesJson = codesDrawn = Texts.WithEtcName(edit.CodesJson, r.Key, box.Text);
+            Dirty = true;
+            ShowEtcNotes();
+        };
+        var note = Look.Text("", Look.Warning, Look.Small);
+        note.MaximumSize = new Size(800, 0);
+        note.Margin = new Padding(0, 0, 0, 6);
+        etc[r.Key] = (box, note);
+        var cell = Look.Row(name, box);
+        cell.Margin = new Padding(0, 0, 10, 0);
+        return cell;
+    }
+
+    private IReadOnlyList<SettingProblem> ShowEtcNotes()
+    {
+        var problems = UisSettings.Problems(Texts.CodeSettings(edit.CodesJson));
+        foreach (var p in etc)
+        {
+            p.Value.Note.Text = problems.FirstOrDefault(x => x.Row == p.Key)?.Text ?? "";
+            p.Value.Note.Visible = p.Value.Note.Text.Length > 0;
+        }
+        return problems;
     }
 
     /// <summary>코드 줄 밑 `같이 있으면 세지 않을 처방`(AC-17024.1, 시안 ②)</summary>
@@ -717,14 +765,23 @@ public sealed class SettingsForm : Form
         Emit(new UiCommand { Kind = UiCommandKind.FillNow, Day = item.Substring(0, 10) });
     }
 
-    public void ClickSave()
+    /// <summary>[저장]. 기타 줄 이름이 틀리면 저장하지 않고 그 줄을 보인다(AC-17015.4)</summary>
+    public bool ClickSave()
     {
+        if (ShowEtcNotes().FirstOrDefault() is SettingProblem bad)
+        {
+            SelectTab(1);
+            codesBody.ScrollControlIntoView(etc[bad.Row].Note);
+            etc[bad.Row].Box.Focus();
+            return false;
+        }
         var s = Copy(edit);
         s.Auto.On = state.Settings.Auto.On;
         s.ScheduleOwner = state.Settings.ScheduleOwner;
         s.CodesJson = Texts.TidyRules(s.CodesJson);
         Emit(new UiCommand { Kind = UiCommandKind.SaveSettings, Settings = s });
         Dirty = false;
+        return true;
     }
 
     /// <summary>[설정 가져오기]: 맞으면 화면에만 넣는다([저장]을 눌러야 저장). 아니면 false · 아무것도 안 바꿈</summary>
@@ -770,7 +827,14 @@ public sealed class SettingsForm : Form
                     e.Cancel = true;
                     return;
                 }
-                if (a == DialogResult.Yes) ClickSave();
+                if (a == DialogResult.Yes)
+                {
+                    if (!ClickSave())
+                    {
+                        e.Cancel = true;
+                        return;
+                    }
+                }
                 else
                 {
                     Dirty = false;

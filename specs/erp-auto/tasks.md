@@ -188,6 +188,15 @@
 - TDD: required
 - 메모: TASK-21 검토에서 나온 고침(차트번호 없는 예약 줄 고르기 · 위쪽 표 다시 받기 실패)도 여기서 한다. 가짜 FStat은 돌리지 않는다(사용자 지시). 새 칸 · 단추는 없고 설명 글만 사실에 맞춘다
 
+## TASK-23: 기타 줄 이름 칸 (판 1.0.4, 2026-12-21)
+- Phase: 2
+- AC: AC-17015.4
+- REQ: REQ-17015
+- Files: helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/**, helper/install-erp-auto/README.md
+- Tests: helper/tests/erp-auto-tray-ui.dotnet.test.ts
+- TDD: required
+- 메모: 승인된 시안(`index.html` 코드 설정)의 `기타1 · 영양주사` 칸이 글자로만 만들어져 있었다. 검사 글은 `UisSettings.Problems` 그대로 쓴다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1
