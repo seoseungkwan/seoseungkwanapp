@@ -137,8 +137,8 @@
 
 ## TASK-17: 의사랑 코드 전부 가져오기 · 엑셀에서 불러오기 (판 1.0.3, 2026-12-21)
 - Phase: 2
-- AC: AC-17003.1, AC-17003.3, AC-17011.8, AC-17014.4, AC-17015.1, AC-17021.2, AC-17023.3, AC-17015.9, AC-17015.10, AC-17015.11, AC-17015.12, AC-17015.13
-- REQ: REQ-17003, REQ-17011, REQ-17014, REQ-17015, REQ-17021, REQ-17023
+- AC: AC-17003.1, AC-17003.3, AC-17011.8, AC-17014.4, AC-17015.1, AC-17021.2, AC-17023.3, AC-17015.9, AC-17015.10, AC-17015.11, AC-17015.12, AC-17015.13, AC-17015.14, AC-17015.15, AC-17005.5, AC-17016.3
+- REQ: REQ-17003, REQ-17005, REQ-17011, REQ-17014, REQ-17015, REQ-17016, REQ-17021, REQ-17023
 - Files: helper/src/ErpAuto.Fstat/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/Contracts/**, helper/src/ErpAuto.Uis/**, helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/erp-auto-install.test.ts, docs/mockups/erp-auto/**, docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
 - Tests: helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts, helper/tests/erp-auto-uis.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts
 - TDD: required

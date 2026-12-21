@@ -68,9 +68,9 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
   "scheduleOwner": "standalone"  // "standalone" | "helper"(나중). 화면에 없음, 가져오기로 못 바꿈
 }
 ```
-- 고정 값(설정 아님): 쉬는 시간 2분 · 다시 하기 10분 · 하루 세 번 · 놓친 날 7일 · 회차 40분 · 보고서 하나 2분(`codes-year`는 5분 · 3분, AC-17015.9) · ERP 단계 10분 · 기록 90일 · 새 판 확인 6시간
+- 고정 값(설정 아님): 쉬는 시간 2분 · 다시 하기 10분 · 하루 세 번 · 놓친 날 7일 · 회차 40분 · 보고서 하나 2분(`codes-year`는 5분 · 3분, AC-17015.9 · .15) · ERP 단계 10분 · 기록 90일 · 새 판 확인 6시간
 - 내보내기 파일 `ERP자동마감_설정.json` = `{ "v": 1, "auto": …, "codes": … }`. 가져오기는 64KiB까지, `on` · `scheduleOwner` 무시
-- `codes.json` = `{ "v": 1, "at": "YYYY-MM-DD", "days": { "YYYY-MM-DD": [{ "code", "name", "qty", "amount" }] }, "rows": [{ "code", "name", "qty" }], "all"?: { "at": "YYYY-MM-DD", "year": true|false, "rows": [{ "code", "name", "qty" }] } }` — `rows` 2,000줄, `all.rows`는 5,000줄씩 더해지고 30일이 지나도 남는다(AC-17015.10)
+- `codes.json` = `{ "v": 1, "at": "YYYY-MM-DD", "days": { "YYYY-MM-DD": [{ "code", "name", "qty", "amount" }] }, "rows": [{ "code", "name", "qty", "amount" }], "all"?: { "at": "YYYY-MM-DD", "days": 365|91|30|0, "rows": [{ "code", "name", "qty", "amount" }] } }` — `rows` 2,000줄, `all.rows`는 5,000줄씩 더해지고 30일이 지나도 남는다(AC-17015.10). `all.days` = 다 받은 날수, 일부만 · 엑셀이면 0. 1.0.2까지는 [의사랑에서 다시 받기]와 실패 답으로 받은 날의 `amount`를 0으로 적었다(아래 6-5절) — 그날들은 30일이 지나면 빠지고, 새로 받으면 바뀐다. 총액은 목록 차례에만 쓴다
 - `state.json` = `{ "v": 1, "installed": "YYYY-MM-DD", "autoOnSince": "YYYY-MM-DD"|null, "firstNowDone": true|false, "erpHospitalHash": "<sha256 hex>"|null, "days": { "YYYY-MM-DD": { "s": "done|zero|skipped|stopped|failed|partial", "tries": 0~3, "cells": n, "code": "E-…"|null, "how": "auto|missed|now|retry" } } }` — 30일 넘은 날은 지운다. `erpHospitalHash`는 TASK-12(2판) 전까지 늘 null
 - `logs\YYYY-MM.log` — 10절 · `erp-browser\<chrome|edge>\` — ERP 창 전용 프로필
 
@@ -82,12 +82,13 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 |---|---|---|
 | `check` | 없음 | `{ ok, fstat: "running"|"login"|"none", version: "6.0.0.9"|null, screen: true|false }` |
 | `export` | `date: "YYYY-MM-DD"` | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
-| `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty }] }` |
-| `codes-year` | 없음 | `progress`(한 번에 받을 때 total 1, 나눠 받을 때 total 4) → `{ ok, from, to, rows: [{ code, name, qty }], missing?: [{ from, to }], code?: "E-…", cut?: n }`(`missing` · `code`는 일부만 받았을 때, `cut`은 5,000개를 넘어 뺀 수) |
+| `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty, amount }] }` |
+| `codes-year` | `days: 30 \| 91 \| 365` | `progress`(한 번에 받을 때 total 1, 나눠 받을 때 total 4) → `{ ok, from, to, rows: [{ code, name, qty, amount }], missing?: [{ from, to }], code?: "E-…", cut?: n }`(`missing` · `code`는 일부만 받았을 때, `cut`은 5,000개를 넘어 뺀 수) |
 | `cancel` | 없음 | `{ ok }` (도는 일은 AC-17011.8 규칙으로 `E-AUTO-CANCELLED`) |
 | `update` | `version` · `sha256` · `sig` · `zip: base64` | `{ ok }` 또는 `E-AUTO-UPDATE-*`(TASK-12) |
 
-- 실패 답은 `{ ok: false, code: "E-…" }`뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
+- 실패 답은 `{ ok: false, code: "E-…" }`와 그날 코드 줄(`rows`, 있을 때만, AC-17003.3)뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
+- `export`의 보고서 2 `read.rows` 줄에는 총액을 못 읽은 때만 `unread: true`가 붙는다(대소문자를 묶은 코드는 그 줄 가운데 하나라도 못 읽으면)(웹 `ErpUisRead`에 없는 칸, AC-17005.5). `days`는 `codes-year`만 싣고 다른 값이면 `E-AUTO-PIPE-BAD`
 - `total` = 이번에 받을 보고서 수(1판 6, 예약환자통계 창이 다르면 4). `inputAt` = 운전기가 마지막으로 입력을 넣은 때(ms, 없으면 0). 지금은 UIA 패턴만 써서 0이고, TASK-4 줄 클릭이 채운다
 - `report` 번호 = 웹 `UisListPanel.tsx` `REPORTS` 차례: 1 수입통계 › 일일수입통계 위쪽 표 · 2 진료통계 › 기간별처방통계 위쪽 표 · 3 인원통계 › 내원일별환자현황 위쪽 표 · 4 같은 보고서 아래쪽 표 · 5 인원통계 › 예약환자통계 위쪽 표 · 6 같은 보고서 아래쪽 표. 화면 이름은 `일일수입통계` · `기간별처방통계` · `내원일별환자현황 위쪽 표` · `내원일별환자현황 아래쪽 표` · `예약환자통계 위쪽 표` · `예약환자통계 아래쪽 표`(웹 '표 하나'인 1은 실제로는 위쪽 표 `btnExcel1`이다 — 따라 보기)
 - `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. `codes`는 기간 한 번 검색을 쓰지 않는다
@@ -178,6 +179,14 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - 날짜 단추(`btnAgo` · `btnNext`)는 까닭이 아니다: 그때 필요한 날 수가 31을 넘거나 두 칸이 갈라져 한 번도 누르지 않고 `DATE-SET`으로 섰다. 저장 창이 덜 닫힌 것도 아니다: 멈춘 뒤 0.2초 안에 닫힌 것을 보고 다음으로 갔다.
 - 고침: `DateTyper.Set`(칸 하나, `IDateBox` = 글 읽기 · 키 · 숫자) — 이미 그날이면 끝 → 아래 키(안 바뀌면 위 키, 그래도 안 바뀌면 오른쪽 자리로 옮겨 다시)로 지금 자리를 알아냄 → 달이 다르면 일을 01로 두고 연 · 월(해가 줄 때는 연 먼저, 아니면 월 먼저), 마지막에 일 → 자리마다 0.5초까지 다시 읽어 넣은 값이 아니면 거기서 끝. 두 칸 확인은 넣은 뒤와 [검색] 바로 전(단계 `cond-pickers`) 두 번.
 
+
+### 6-5. codes.json 총액 0원의 까닭 (2026-12-21, 판 1.0.3)
+
+- 의원 PC: 화면의 총투여량 21 · 총액 489,510인 코드가 `codes.json`에는 총투여량 21 · 총액 0(88개 모두 0)
+- 까닭: 일꾼이 트레이로 보내는 코드 줄에 총액 칸이 없었고, 트레이(`RunEngine.PutRows`)가 그 자리에 0을 적었다. 엑셀은 제대로 읽었다
+- ERP 매출은 `codes.json`이 아니라 그날 받은 보고서 2의 총액으로 세므로 이 0은 ERP에 들어가지 않는다. 다만 엑셀에서 총액을 못 읽은 때를 막는 것이 없어 AC-17005.5를 더했다
+- 의원 PC에서 확인할 것: 위쪽 표 엑셀에 합계 줄이 하나 있고 코드 줄 총액 합과 같은지(다르면 0원 코드가 든 매출 칸이 날마다 빈다)
+
 ## 7. 시간표 (`ErpAuto.Core/Schedule`, 순수 · 가짜 시계)
 
 1. 켜기 켬이고, 채울 날(그날 것 = 오늘, 전날 것 = 어제)의 요일이 켜져 있고, 지금이 정한 시각 뒤이고, 그날이 끝나지 않았으면 → '때 됨'
@@ -241,6 +250,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 채우는 중 도움 줄 | 사람이 누른 회차 | `직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 n분 남음.` |
 | 채우는 중 도움 줄 | ERP 단계에서 [멈추기] 뒤 | `ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.` |
 | 다 채움 | 받지 않은 보고서 있음 | 경고 줄 아래 `엑셀이 없어 비운 칸 n개` |
+| 다 채움 | 총액을 못 믿어 비운 매출 칸 있음(AC-17005.5) | 직접 넣을 칸 줄 끝에 `도수 총금액(총액 못 읽음)` 꼴로 더함 |
 | 마지막 못 함 알림 | 다시 하지 않는 실패 | 머리 `12/19 ERP 마감을 못 채웠어요` · 본문 `{지난 글}. 기록에 까닭을 남겼어요.` · [기록 보기] · [지금 다시] |
 | 가져오기 거절 | 모양이 아님 · 64KiB 넘음 | `이 파일은 ERP 자동 마감 설정 파일이 아니에요.` |
 | 닫기 물음 | 저장 안 함 | `저장하지 않은 것이 있어요. 저장할까요?` [저장] [저장 안 함] [취소] |
@@ -288,8 +298,10 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 3. 앞 시도가 실패: `처음엔 {짧은 글} → 10분 뒤 다시`
 4. 놓친 날: 그날 기록이 없으면 `그날 PC가 꺼져 있었음`, 있으면 `그날 못 했음`
 5. 확정된 날 건너뜀: `ERP에서 확정된 날이라 건너뜀`
-6. [지금 채우기]: `직접 넣을 칸 3개 남음`
+6. [지금 채우기], 또는 직접 넣을 칸이 늘 있는 셋보다 많은 날(저절로 · 기간 채우기도): `직접 넣을 칸 {n}개 남음`(n은 AC-17016.3 — 기록 파일의 '못 넣은 칸 수' 칸에 이 n을 적는다)
 7. 그 밖: `엑셀 {n}개 받음 · 읽은 뒤 지움`
+
+2 ~ 4에 걸린 날도 직접 넣을 칸이 셋보다 많으면 그 글 뒤에 ` · 직접 넣을 칸 {n}개 남음`을 잇는다(아무도 안 보는 회차에서 빈 매출 칸이 가려지지 않게).
 
 '어떻게': 저절로 첫 시도는 다시 할 것이 남았을 때 `저절로 (첫 번째)`, 성공하면 `저절로`. 다시 한 시도는 `저절로 (두 번째)` · `저절로 (세 번째)`. 그 밖은 `놓친 날` · `지금 채우기`.
 
