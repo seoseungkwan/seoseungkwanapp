@@ -199,7 +199,8 @@ describe('REQ-12602 날짜 규칙', () => {
 describe('AC-12605.2 · AC-12607.1 훅에 줄 고르기', () => {
   it('AC-12605.2: 다 찬 달은 달 고르기, 자른 달 · 주 · 하루는 그 날들이고 Worker에는 고른 상대로 묻는다', () => {
     const full = plan(setA(open('month'), 'month', '2026-11', clock))
-    expect(full.choice).toEqual({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' }, name: '11월' })
+    // 한 달은 작년 같은 달도 둔다(stats-restore AC-17701.6 year)
+    expect(full.choice).toEqual({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' }, name: '11월', year: true })
     expect(full.askPrev).toEqual({ from: '2026-10-01', to: '2026-10-31' })
     expect(plan(open('month')).choice).toMatchObject({ of: { kind: 'custom', from: '2026-12-01', to: '2026-12-11' } })
   })
@@ -390,5 +391,35 @@ describe('AC-17602 한 달로 볼 때 작년 같은 날들(rx-pick-yoy)', () => 
     expect(yearAgoOf(plan(year).period)).toBeNull()
     expect(yearAgoOf(plan(setA(year, 'month', '2026-10', clock)).period)).toBeNull()
     expect(yearAgoOf(plan(open('month')).period)).toEqual({ from: '2025-12-01', to: '2025-12-11' })
+  })
+})
+
+describe('AC-17701.6 한 달 보기의 작년 같은 달 읽기(stats-restore)', () => {
+  const nov = setA(open('month'), 'month', '2026-11', clock)
+
+  it('AC-17701.6: 다 찬 달 2026-11 ↔ 10월이면 작년 11월(2025-11-01~30)을 두고 기간 · 읽기 · 불러올 범위는 그대로다', () => {
+    const p = plan(nov)
+    const range = rangeOf(TODAY, p.choice, false)
+    expect(range.lastYear).toMatchObject({ from: '2025-11-01', to: '2025-11-30', name: '작년 11월' })
+    expect(range.current).toMatchObject({ from: '2026-11-01', to: '2026-11-30' })
+    expect(range.previous).toMatchObject({ from: '2026-10-01', to: '2026-10-31', name: '10월' })
+    expect(range.load).toEqual({ from: '2026-10-01', to: TODAY })
+    expect(p.period).toMatchObject({ key: 'm2026-11', range: { from: '2026-11-01', to: '2026-11-30' }, prev: { from: '2026-10-01', to: '2026-10-31' }, yoy: { from: '2025-11-01', to: '2025-11-30' }, span: 'month' })
+    expect(p.askPrev).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+  })
+
+  it('AC-17701.6: 덜 찬 이번 달은 작년 같은 날까지다', () => {
+    const range = rangeOf(TODAY, plan(open('month')).choice, false)
+    expect(range.lastYear).toMatchObject({ from: '2025-12-01', to: '2025-12-11' })
+    expect(range.load).toEqual({ from: '2026-11-01', to: TODAY })
+  })
+
+  it('AC-17701.6: 비교할 달이 작년 같은 달이거나 하루 · 한 주면 작년 같은 달이 없다', () => {
+    const year = setRel(open('month'), 'month', 'year', clock)
+    for (const view of [year, setA(year, 'month', '2026-10', clock), open('day'), open('week')]) {
+      const p = plan(view)
+      expect(p.choice).not.toMatchObject({ year: true })
+      expect(rangeOf(TODAY, p.choice, false).lastYear).toBeNull()
+    }
   })
 })

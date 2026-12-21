@@ -448,3 +448,28 @@ describe('AC-17604.2 의원 비교 43도 작년 같은 달과 견준다(rx-pick-
     expect(mine.table).toEqual(tab.table)
   }, SLOW)
 })
+
+describe('AC-17701.7 의원 비교도 달 하나면 작년 같은 날들과 견준다(stats-restore)', () => {
+  it.each([
+    ['2026-05', month('2026-05')],
+    ['옛 달 2025-10(작년 같은 달이 작년 1월 1일보다 앞)', OLD],
+  ] as [string, Span][])('AC-17701.7: %s — 3 급여·비급여·기타가 통계 탭과 같은 두 비교 표다', (_text, span) => {
+    const clinic = testClinic('many')
+    const mine = okCard(compared(clinic, 'c3', span))
+    const tab = okCard(cardOf('c3', tabBoard(clinic, span).data))
+    if (mine.viz?.kind !== 'table') throw new Error(`표가 아니다: ${mine.viz?.kind}`)
+    expect(mine.viz.table.head.at(-1)).toBe('작년 같은 때보다')
+    expect(faceOf(mine)).toEqual(faceOf(tab))
+  }, SLOW)
+
+  it('AC-17701.7: 진료·처방 탭은 작년 같은 달 묶음 건수(42가 견주는 groups.yoy)가 통계 탭과 같다', () => {
+    const clinic = testClinic('many')
+    for (const span of [LAST, OLD]) {
+      const mine = compareTab(clinic, 'rx', span).data.slices.rx.saved!
+      const tab = tabBoard(clinic, span).data.slices.rx.saved!
+      expect(Object.values(mine.groups).some((line) => line !== null && line.yoy !== null), spanName(span)).toBe(true)
+      expect(mine.groups, spanName(span)).toEqual(tab.groups)
+      expect(mine.yoyVisits, spanName(span)).toEqual(tab.yoyVisits)
+    }
+  }, SLOW)
+})

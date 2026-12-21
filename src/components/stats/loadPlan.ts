@@ -79,6 +79,10 @@ function splitParts(whole: DateRange): LoadPart[] {
   }))
 }
 
+// 불러오기가 담아야 할 두 쪽(가장 앞 비교 첫날 ~ 지금 보는 기간 끝). 비교할 쪽을 고른 기간의 작년 같은 달(한 달 보기 year,
+// stats-restore AC-17701.6)은 저장된 날 숫자 · 매출로만 읽어 비트에서 불러오지 않는다 → 계획 · 안내 글이 지금과 같다
+const loadSpan = (range: StatsRange) => readSpan(range.against === true ? { ...range, lastYear: null } : range)
+
 // read가 범위를 다 담는지(끝은 오늘까지만 본다)
 const holds = (read: DateRange, from: string, to: string, today: string) => compareYmd(read.from, from) <= 0 && compareYmd(read.to, earlier(to, today)) >= 0
 
@@ -86,7 +90,7 @@ const holds = (read: DateRange, from: string, to: string, today: string) => comp
 // 끝은 오늘까지만 본다(StatsScreen splitSpan과 같은 범위). 세 칸은 바로 전 기간을 Worker 메모리에 묻기 때문에 비교 범위를 먼저 본다
 function keepIndex(today: string, range: StatsRange, parts: readonly LoadPart[]): number {
   const holding = (from: string, to: string) => parts.findIndex(({ read }) => holds(read, from, to, today))
-  const compare = readSpan(range)
+  const compare = loadSpan(range)
   const at = holding(compare.from, compare.to)
   if (at >= 0) return at
   const current = holding(range.current.from, range.current.to)
@@ -114,12 +118,12 @@ function pastPlan(today: string, range: StatsRange): LoadPlan {
 }
 
 // 지금 보는 기간 끝. 비교할 쪽을 고른 기간은 상대가 더 뒤일 수 있어 두 쪽의 끝이다(stats-compare AC-12605.2)
-const viewEnd = (range: StatsRange) => readSpan(range).to
+const viewEnd = (range: StatsRange) => loadSpan(range).to
 
 // keepAt 조각의 read가 지금 보는 범위(range.current, 끝은 오늘까지)를 다 담는지
 // 비교할 쪽을 고른 기간은 두 쪽을 다 담아야 카드마다 비교가 나온다(stats-compare AC-12605.2)
 function keepsCurrent(today: string, range: StatsRange, plan: LoadPlan): boolean {
-  const { from, to } = range.against === true ? readSpan(range) : range.current
+  const { from, to } = range.against === true ? loadSpan(range) : range.current
   return holds(plan.parts[plan.keepAt]!.read, from, to, today)
 }
 
@@ -219,7 +223,7 @@ export function loadHint(today: string, range: StatsRange, plan: LoadPlan): stri
   const { span } = plan
   let head: string
   if (span === 'view') {
-    const names = [range.previous.name, ...(range.lastYear === null ? [] : [range.lastYear.name])].join('·')
+    const names = [range.previous.name, ...(range.lastYear === null || range.against === true ? [] : [range.lastYear.name])].join('·')
     head = `지금 보는 기간(${range.name})과 비교할 ${names}${hasFinal(names) ? '이' : '가'} 든 ${dates}`
   } else {
     head = (span === '1y' || span === '2y') && plan.whole.from === spanFirst(today, span) ? `${dates}${SPAN_TAG[span]}` : dates

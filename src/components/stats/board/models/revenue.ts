@@ -6,8 +6,9 @@ import { compare } from '@/lib/revenue/summary'
 import type { BoardCtx, BoardNote, CardModel, Delta, Num, NumUnit, RxPick, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
 import type { RevenueDays, RevenueDaySums, RevenuePairSums, RevenueSlice } from '../collect/revenue'
-import { MINUS } from '../format'
+import { deltaText, MINUS } from '../format'
 import { josa } from '../periods'
+import { yearAgoOf } from '../yearAgo'
 
 // 매출 탭 카드 모델 16개(spec stats-board REQ-10011, TASK-12): 항목 id → (BoardData, 거르기) → CardModel, 순수.
 // - 거르기가 꺼져 있으면(전체) 1 · 5 · 15 · 2 · 3 · 8 · 10 · 11 · 7은 매출 날 줄 합(slice.days, 지금 revenueView와 같은 셈)을 쓴다
@@ -67,6 +68,8 @@ function moneyDelta(now: number, before: number): Delta {
 function rateDelta(now: number, before: number, better: 'up' | 'down'): Delta {
   return { abs: floor1(now - before), pct: null, unit: '%', rate: true, better, now }
 }
+/** 표 칸의 비율 변화 글: '▲|▼ {앞}%→{이번}%' · 같으면 '– 그대로'(%p를 쓰지 않는다, stats-restore AC-17701.3) */
+export const rateDeltaText = (now: number, old: number): string => deltaText(rateDelta(now, old, 'up'))
 
 function ok(parts: Partial<Omit<Ok, 'kind' | 'table'>> & { table: TableModel }): CardModel {
   return { kind: 'ok', num: null, phrase: null, delta: null, viz: null, alt: null, compare: null, tags: [], ...parts }
@@ -313,25 +316,71 @@ const splitShares = (split: Split) => ({
   other: share(split.other, split.splitTotal),
 })
 
+type Shares = ReturnType<typeof splitShares>
+type SplitCell = Extract<Viz, { kind: 'stat4' }>['cells'][number]
+type SplitParts = { split: Split; now: Shares; pair: Pair | null; before: Shares | null; cells: SplitCell[] }
+
+/** 견줄 쪽 나눔 몫: 이 기간 · 그 쌍 두 쪽 모두 나눔을 못 한 날이 없을 때만(revenueView 급여·비급여·기타 탭과 같다) */
+function comparable(now: RevenueDaySums, pair: RevenuePairSums): Shares | null {
+  const split = now.noSplit === 0 && pair.now.noSplit === 0 && pair.before.noSplit === 0 ? pair.before.split : null
+  return split === null ? null : splitShares(split)
+}
+
+/** 이 기간 나눔 몫 · 비교 쌍 · 급여 · 비급여 · 기타 칸. 이 기간 나눔이 없으면 null */
+function splitParts(days: RevenueDays, ctx: BoardCtx): SplitParts | null {
+  const split = days.now.split
+  if (split === null) return null
+  const now = splitShares(split)
+  const pair = pairOf(days, ctx)
+  const before = pair === null ? null : comparable(days.now, pair)
+  const cell = (label: string, value: number, old: number | null): SplitCell => ({ label, num: num(value, '%', 1), delta: old === null ? null : rateDelta(value, old, 'up') })
+  const cells = [cell('급여', now.covered, before?.covered ?? null), cell('비급여', now.noncovered, before?.noncovered ?? null), cell('기타', now.other, before?.other ?? null)]
+  return { split, now, pair, before, cells }
+}
+
+/** 3의 급여 · 비급여 · 기타 칸(위 칸 '매출 중 비급여'가 읽는다). 그림이 두 비교 표여도 같은 칸이다. 셀 수 없으면 빈 목록 */
+export function splitCells(data: BoardData, ctx: BoardCtx): SplitCell[] {
+  const days = slice(data).days
+  if (ctx.doc !== null || days === null) return []
+  return splitParts(days, ctx)?.cells ?? []
+}
+
+/** 한 달을 바로 앞과 견줄 때(stats-restore AC-17701.3)의 작년 같은 때 나눔 몫. 그 조건이 아니거나 작년 쪽 나눔이 없으면 null */
+function yearShares(data: BoardData, days: RevenueDays, ctx: BoardCtx): Shares | null {
+  if (ctx.cmp !== 'prev' || ctx.doc !== null || yearAgoOf(data.period) === null || days.yoy === null) return null
+  return comparable(days.now, days.yoy)
+}
+
+/** 두 비교 표: 급여 · 비급여 · 기타 줄마다 매출 · 매출 중 % · 바로 앞보다 · 작년 같은 때보다 */
+function twoTable(split: Split, now: Shares, before: Shares, year: Shares, name: string): Viz {
+  const line = (label: string, amount: number, key: keyof Shares) => [label, formatManWon(amount), pctText(now[key]), rateDeltaText(now[key], before[key]), rateDeltaText(now[key], year[key])]
+  return {
+    kind: 'table',
+    table: {
+      head: [...SPLIT_HEAD, `${name}보다`, '작년 같은 때보다'],
+      rows: [line('급여', split.covered, 'covered'), line('비급여', split.noncovered, 'noncovered'), line('기타', split.other, 'other')],
+      lefts: [0],
+    },
+    sortable: false,
+    expandable: false,
+    clickRows: false,
+  }
+}
+
 const c3: ModelFn = (data, ctx) => {
   if (ctx.doc !== null) return c3Doc(data, ctx, ctx.doc)
   const days = slice(data).days
-  const split = days?.now.split ?? null
-  if (days === null || split === null) return empty(NONE)
-  const now = splitShares(split)
-  const pair = pairOf(days, ctx)
-  // 이 기간이나 비교 기간에 나눔을 못 한 날이 있으면 견주지 않는다(revenueView 급여·비급여·기타 탭과 같다)
-  const beforeSplit = pair !== null && days.now.noSplit === 0 && pair.now.noSplit === 0 && pair.before.noSplit === 0 ? pair.before.split : null
-  const before = beforeSplit === null ? null : splitShares(beforeSplit)
-  const cell = (label: string, value: number, old: number | null) => ({ label, num: num(value, '%', 1), delta: old === null ? null : rateDelta(value, old, 'up') })
+  const parts = days === null ? null : splitParts(days, ctx)
+  if (days === null || parts === null) return empty(NONE)
+  const { split, now, pair, before, cells } = parts
   const row = (label: string, amount: number) => [label, formatManWon(amount), pctText(share(amount, split.splitTotal))]
+  // 바로 앞 · 작년 같은 때 두 쪽 모두 나눔이 있으면 그림만 두 비교 표다(큰 줄 글 · 변화 · 비교 줄 · 도넛 · 표로 보기는 그대로)
+  const year = before === null || pair === null ? null : yearShares(data, days, ctx)
+  const viz: Viz = before === null || pair === null || year === null ? { kind: 'stat4', cells } : twoTable(split, now, before, year, pair.name)
   return ok({
     phrase: noncoveredPhrase(now.noncovered),
     delta: before === null ? null : rateDelta(now.noncovered, before.noncovered, 'up'),
-    viz: {
-      kind: 'stat4',
-      cells: [cell('급여', now.covered, before?.covered ?? null), cell('비급여', now.noncovered, before?.noncovered ?? null), cell('기타', now.other, before?.other ?? null)],
-    },
+    viz,
     alt: {
       kind: 'donut',
       parts: [

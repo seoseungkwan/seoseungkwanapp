@@ -114,6 +114,9 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
   const season = tab === 'ops' ? seasonBefore(today, base, both) : []
   const codeTotals = chunks({ from: period.range.from, to: lastDay }).map((range) => admin('sales_code_totals', range))
   const rxYear = yearAgoOf(period)
+  // 달 하나면 3 · 42가 작년 같은 날들과도 견준다(stats-restore AC-17701.7) — 그 날들 매출(안 읽는 날만) · 묶음 줄
+  const yearSales = rxYear === null ? [] : unread(rxYear, [base, before]).flatMap((range) => chunks(range)).map((range) => admin('sales_days', range))
+  const yearGroups = rxYear === null ? [] : chunks(rxYear).map((range) => compare('day_groups', range))
 
   const common: ReadStep[] = [
     { id: `admin_uis_rows|clinic_emr|${today}|${today}`, fn: 'admin_uis_rows', kind: 'clinic_emr', ...still },
@@ -141,6 +144,7 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
       case 'revenue':
         return [
           ...ofKey('board:revenue'),
+          ...yearSales,
           ...codeTotals,
           admin('sales_codes', priceSpan(lastDay)),
           admin('staff_members', still),
@@ -164,6 +168,7 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
           ...ofKey('board:rx'),
           snapshot('months', 'board:rx'),
           ...groupDays,
+          ...yearGroups,
           // 달 하나면 43 처방 골라 보기가 작년 같은 날들과도 견준다 — 그 날들 처방 줄과, 아직 안 읽는 날 줄도 읽는다(rx-pick-yoy AC-17604.1)
           ...[period.range, ...(period.prev === null ? [] : [period.prev]), ...(rxYear === null ? [] : [rxYear])].flatMap((range) => chunks(range)).map((range) => compare('rx_codes', range)),
           ...(rxYear === null ? [] : unread(rxYear, [base, before]).flatMap((range) => chunks(range, LITE_DAYS)).map((range) => compare('day_lite', range))),

@@ -2204,3 +2204,26 @@ describe('AC-12605.1 · AC-12605.2 비교할 쪽을 고른 기간의 범위', ()
     }
   })
 })
+
+// ── stats-restore ①: 한 달 보기는 작년 같은 달도 둔다(StatsAgainst.year) ──────────
+describe('AC-17701.6 비교할 달을 고른 한 달 보기의 작년 같은 달', () => {
+  const DAY = '2026-12-12'
+  const nov = { kind: 'month' as const, unit: 'day' as const, month: '2026-11' }
+  const oct = { from: '2026-10-01', to: '2026-10-31', name: '10월' }
+
+  it('AC-17701.6: year면 작년 같은 달(작년 11월)을 두고, 보는 쪽 · 비교할 쪽 · 불러올 범위는 year 없을 때와 같다', () => {
+    const plain = rangeOf(DAY, { kind: 'against', of: nov, base: oct, name: '11월' }, false)
+    const year = rangeOf(DAY, { kind: 'against', of: nov, base: oct, name: '11월', year: true }, false)
+    expect(year.lastYear).toMatchObject({ from: '2025-11-01', to: '2025-11-30', name: '작년 11월' })
+    expect(plain.lastYear).toBeNull()
+    expect({ ...year, lastYear: null }).toEqual(plain)
+    expect(year.load).toEqual({ from: '2026-10-01', to: DAY })
+    expect(readSpan(year)).toEqual({ from: '2025-11-01', to: '2026-11-30' })
+  })
+
+  it('AC-17701.6: 덜 찬 이번 달(직접 고른 날들)은 작년 같은 날까지다', () => {
+    const range = rangeOf(DAY, { kind: 'against', of: { kind: 'custom', unit: 'day', from: '2026-12-01', to: '2026-12-11' }, base: { from: '2026-11-01', to: '2026-11-11', name: '11월' }, name: '12월', year: true }, false)
+    expect(range.lastYear).toMatchObject({ from: '2025-12-01', to: '2025-12-11' })
+    expect(range.load).toEqual({ from: '2026-11-01', to: DAY })
+  })
+})
