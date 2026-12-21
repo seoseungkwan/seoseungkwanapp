@@ -394,7 +394,7 @@ describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길', () => {
     await untilReport()
     const names = rpcNames()
     expect(names.slice(0, 2)).toEqual(['my_auto_upload_plan', 'desk_upload_plan'])
-    expect(names.slice(2, 6).sort()).toEqual(['desk_sales_marks', 'desk_stats_coverage', 'desk_stats_day_marks', 'desk_stats_month_marks'])
+    expect(names.slice(2, 7).sort()).toEqual(['desk_sales_marks', 'desk_sales_qty_marks', 'desk_stats_coverage', 'desk_stats_day_marks', 'desk_stats_month_marks'])
     expect(names).toContain('desk_claim_upload')
     expect(names.filter((name) => name === 'desk_save_revenue_range')).toHaveLength(3)
     expect(names).toEqual(expect.arrayContaining(['desk_upsert_stats_months', 'desk_upsert_stats_days', 'desk_add_stats_coverage', 'desk_report_upload']))

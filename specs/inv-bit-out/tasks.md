@@ -34,7 +34,7 @@
 - Phase: 2
 - REQ: REQ-17702, REQ-17703
 - AC: AC-17702.1, AC-17702.2, AC-17702.3, AC-17702.4, AC-17702.5, AC-17702.6, AC-17703.1, AC-17703.2
-- Files: src/lib/bridge/client.ts, src/lib/bridge/revenueResult.ts, src/lib/bridge/revenueQty.test.ts, src/lib/bridge/revenueResult.test.ts, src/lib/storage/revenue.ts, src/lib/storage/revenue.test.ts, src/lib/storage/autoUpload.ts, src/lib/storage/autoUploadQty.test.ts, src/lib/revenue/**, src/lib/autoUpload/**, src/lib/demo/packs/stats/revenue.ts, supabase/migrations/20261221140000_inv_bit_out.sql, supabase/invBitOut.rls.test.ts
+- Files: src/lib/bridge/client.ts, src/lib/bridge/revenueResult.ts, src/lib/bridge/revenueQty.test.ts, src/lib/bridge/revenueResult.test.ts, src/lib/storage/revenue.ts, src/lib/storage/revenue.test.ts, src/lib/storage/autoUpload.ts, src/lib/storage/autoUpload.test.ts, src/lib/storage/autoUploadQty.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx, src/lib/revenue/**, src/lib/autoUpload/**, src/lib/demo/packs/stats/revenue.ts, supabase/migrations/20261221140000_inv_bit_out.sql, supabase/invBitOut.rls.test.ts
 - Tests: src/lib/bridge/revenueQty.test.ts, src/lib/storage/autoUploadQty.test.ts, src/lib/revenue/qtyMark.test.ts, supabase/invBitOut.rls.test.ts
 - TDD: required
 
