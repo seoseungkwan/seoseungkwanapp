@@ -31,7 +31,7 @@
 
 ### REQ-17001: 프로그램 짜임과 판 [1판]
 - AC-17001.1: Given 새 `helper/ErpAuto.sln`, When 빌드하면, Then `ErpAuto.Core` · `ErpAuto.Uis`(netstandard2.0) · `ErpAuto.Fstat` · `ErpAuto.Agent` · `ErpAuto.Tray`(net48)와 시험 `ErpAuto.Core.Tests`(net10.0 · net48) · `ErpAuto.Windows.Tests`(net48) · `FakeFStat`(net48), 그리고 참조하는 `Precheck.Core` · `Precheck.Windows`가 함께 빌드된다. `helper/Precheck.sln`에는 ErpAuto 프로젝트를 넣지 않는다
-- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.1) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
+- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.2) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
 - AC-17001.3: [2판] Given `.github/workflows/erp-auto.yml`, When 돌면, Then 윈도에서 `ErpAuto.sln`을 빌드 · 시험한다(높은 권한이 있어야 하는 시험 `Category=Elevated`도 여기서 돈다). 도우미 워크플로 `helper.yml` · 그 시험 `build.test.ts` · `Precheck.sln`은 고치지 않아 ErpAuto 시험이 도우미 판 내기를 막지 않는다
 - AC-17001.4: Given `ErpAuto.Uis`와 `ErpAuto.Core`, When 리눅스 .NET 10에서 시험하면, Then 윈도 없이 돈다(윈도 API를 참조하지 않는다). 한국 시간은 고정 UTC+9로 셈한다(`FindSystemTimeZoneById`를 쓰지 않는다)
 
@@ -96,7 +96,7 @@
 - AC-17009.6: Given 한 날을 도는 중, When 트레이 안에서 예기치 않은 오류(기록 · 상태 파일 쓰기 등)가 나면, Then 그날은 `E-AUTO-AGENT`로 '못 함'이고(기간이면 다음 날로) 화면은 '채우는 중'에 남지 않으며 단추가 다시 켜진다
 
 ### REQ-17010: 한 PC에 하나만 [1판]
-- AC-17010.1: Given 트레이 둘, When 켜면, Then 둘째는 첫째 창을 앞으로 부르고 끝난다(뮤텍스 `Local\Seoseungkwan.ErpAuto.Tray`)
+- AC-17010.1: Given 트레이 둘, When 켜면, Then 둘째는 첫째의 **설정 창을 열어** 앞으로 부르고 끝난다(뮤텍스 `Local\Seoseungkwan.ErpAuto.Tray`, 신호 `Local\Seoseungkwan.ErpAuto.Tray.Show`). 작게 내려 둔 창은 되살린다
 - AC-17010.2: Given 시간표, When 돌리려면, Then 설정 `scheduleOwner`가 `standalone`이고 뮤텍스 `Global\Seoseungkwan.ErpAuto.Schedule`을 잡은 쪽만 돈다. 못 잡으면 시간표는 쉬고 상태 줄에 알린다
 - AC-17010.3: Given FStat 누르기, When 시작하면, Then 일꾼이 뮤텍스 `Global\Seoseungkwan.ErpAuto.Fstat`을 잡는다. 이미 잡혀 있으면 `E-AUTO-BUSY`다
 
@@ -177,7 +177,7 @@
 - AC-17018.4: Given 서명이 맞는 옛 판 zip(다시 보내기) · 도우미 zip · 판이 알림과 다른 zip, When `update`로 오면, Then 일꾼이 받지 않는다(`E-AUTO-UPDATE-OLD` · `E-AUTO-UPDATE-PRODUCT` · `E-AUTO-UPDATE-BAD`)
 
 ### REQ-17019: 설치와 지우기 [1판]
-- AC-17019.1: Given zip(`erp-auto-1.0.1.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
+- AC-17019.1: Given zip(`erp-auto-1.0.2.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
 - AC-17019.2: Given 예약 작업 둘, When XML을 보면, Then 둘 다 작업 폴더 `\Seoseungkwan\`, 보안 글 `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;<그 사용자 SID>)`, `MultipleInstancesPolicy` `IgnoreNew`, `DisallowStartIfOnBatteries` · `StopIfGoingOnBatteries` 거짓이다. `ErpAuto Agent`: 그 사용자 · 가장 높은 권한 · 로그인했을 때만 · 트리거 없음 · `ExecutionTimeLimit` `PT2H`. `ErpAuto Tray`: 로그인 때 · 보통 권한 · `ExecutionTimeLimit` `PT0S`(끝없음)
 - AC-17019.3: Given 보통 권한 트레이, When 일꾼이 필요하면, Then UAC 없이 `ErpAuto Agent` 작업을 부른다. 일꾼은 일이 없으면 5분 뒤 끝난다
 - AC-17019.4: Given `uninstall.ps1`, When 돌리면, Then 작업 둘 · 앱 폴더 · 받는 폴더 · 오류 보고 빼기 줄을 지우고 설정 · 기록 · 브라우저 프로필은 묻고 지운다
@@ -185,6 +185,7 @@
 - AC-17019.6: Given 늘 관리자로 켜지는 PC(`설치.cmd`가 처음부터 높은 권한이라 사용자 SID를 받지 못함), When 두 번 누르면, Then 지금 화면을 쓰는 사용자(같은 세션 `explorer.exe`의 주인, 하나로 정해지지 않으면 지금 계정)의 SID로 그대로 깐다. SID는 `S-1-5-21-…`(보통 · 도메인 계정)와 `S-1-12-1-…`(회사 · 학교 계정)만 받고, 그 밖이면 아무것도 바꾸기 전에 멈춘다
 - AC-17019.7: Given `설치.cmd`를 zip 안에서 바로 눌렀거나(곁에 `install.ps1` · `app\ErpAuto.exe`가 없음) PowerShell이 까닭을 보이지 못하고 끝남(막힘 · 높은 권한 창이 바로 꺼짐), When 설치가 멈추면, Then 창이 사라지지 않고 쉬운 한국어로 까닭과 할 일을 보이고 키를 기다린다. 이미 까닭을 보인 실패(끝 번호 3)는 다시 묻지 않는다
 - AC-17019.8: Given 환경 변수 `PATH`에 `System32`가 빠진 PC(의원 PC 12-21: `powershell.exe` · `chcp`를 못 찾고 번호 9009로 닫힘), When `설치.cmd` · `uninstall.ps1`을 켜면, Then 윈도 기본 프로그램(PowerShell · cmd · chcp)을 `%SystemRoot%\System32` 아래 온 경로로 불러 그대로 깔리고 지워진다
+- AC-17019.9: Given 설치가 끝남, When 바탕화면을 보면, Then 바로 가기 `ERP 자동 마감`(모든 사용자 바탕화면, `ErpAuto.exe /open`)이 있고, 두 번 누르면 트레이가 돌고 있든 아니든 설정 창이 열린다. 설치가 끝난 바로 뒤에도 설정 창이 한 번 저절로 열린다. 로그인 때 저절로 켜질 때는 열지 않는다. 바로 가기를 못 만들어도 설치는 끝난다. `uninstall.ps1`은 바로 가기도 지운다
 
 ### REQ-17020: 의원 PC에서 확인할 것 (의원 PC 확인 뒤) [2판, AC-17020.2 · AC-17020.5는 1판]
 - AC-17020.1: [2판] Given 따라 보기 결과(위 표 줄 누르기 U3 · 예약환자통계 차례 U13 · 통계 로그인 U4 · 조건 값 U6), When 운전기를 마무리하면, Then 실제 창 차례를 가짜 FStat에 똑같이 넣고 그 가짜에서 그 보고서가 받아진다
@@ -198,7 +199,7 @@
 - AC-17021.2: Given 모든 ErpAuto C# 소스, When 글자를 보면, Then 비밀번호 · 로그인 칸을 읽거나 넣는 코드가 없고, 의사랑 폴더(`C:\ysr2000`) · DB에 쓰는 코드, 레지스트리에 쓰는 코드(설치 스크립트의 오류 보고 빼기 줄만 예외)가 없고, 화면 사진 API(`CopyFromScreen` · `PrintWindow` · `BitBlt`)를 쓰지 않는다
 - AC-17021.3: Given 트레이가 부르는 CDP 이름, When 보면, Then 도우미와 같은 정해 둔 목록(11개)뿐이고 로그인 칸 · 쿠키 · 저장 자리를 읽지 않는다. 쪽지 · 칸 값을 파일 · 기록 · 명령 줄에 남기지 않는다
 - AC-17021.4: Given 저장소 `CLAUDE.md`와 `docs/ADR.md`, When 보면, Then ADR-093과 예외 한 줄이 있다
-- AC-17021.5: Given 일꾼 · 트레이 exe, When 명령 줄 인자를 보면, Then 시험용 깃발(관 이름 · 폴더 · 시계 바꾸기)을 받지 않는다. 시험은 같은 프로세스 안에서 바꿔 넣는다(소스 글자 시험)
+- AC-17021.5: Given 일꾼 · 트레이 exe, When 명령 줄 인자를 보면, Then 시험용 깃발(관 이름 · 폴더 · 시계 바꾸기)을 받지 않는다(트레이가 받는 것은 창 열기 `/open` 하나뿐, 일꾼은 아무것도 받지 않음). 시험은 같은 프로세스 안에서 바꿔 넣는다(소스 글자 시험)
 
 ### REQ-17022: 아래쪽 표(내원일별환자현황 · 예약환자통계)를 스스로 맞춰 받기 [1판]
 - AC-17022.1: Given 내원일별환자현황 검색 뒤, When 받으면, Then 먼저 위쪽 표(`btnExcel1`, 보고서 3)를 받아 일꾼 안에서 그날 인원 N(`visits.people`) · 신환 F(`visits.fresh`)를 읽고, 아래쪽 표(`btnExcel2`, 보고서 4)를 그대로 받아 읽어 `visitPatients.rows == N` · `visitPatients.fresh == F`이고 조회일이 요청한 날일 때만 받는다. 가짜 FStat 시험: 아래 표가 처음부터 맞음 → 클릭 없이 받음

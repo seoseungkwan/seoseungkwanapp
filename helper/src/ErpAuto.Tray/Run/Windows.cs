@@ -88,6 +88,12 @@ internal static class Native
 
     internal const int SwShowMinNoActive = 7;
 
+    internal const uint AnyProcess = 0xFFFFFFFF;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AllowSetForegroundWindow(uint processId);
+
     internal static string? ImagePath(uint pid)
     {
         var h = OpenProcess(ProcessQueryLimited, false, pid);
@@ -432,6 +438,7 @@ public sealed class TrayRun : ITrayRun
     private int disposed;
 
     public event Action<TrayState>? Changed;
+    public event Action? OpenAsked;
 
     public void Start()
     {
@@ -464,7 +471,7 @@ public sealed class TrayRun : ITrayRun
         {
             try
             {
-                while (show.WaitOne()) run.Post(e => e.Publish());
+                while (show.WaitOne()) OpenAsked?.Invoke();
             }
             catch (ObjectDisposedException) { }
         })
@@ -482,6 +489,8 @@ public sealed class TrayRun : ITrayRun
         {
             if (EventWaitHandle.TryOpenExisting(TrayGate.ShowEvent, out var first))
             {
+                // 사람이 방금 누른 쪽은 이 프로세스라, 첫째 창이 앞으로 나올 수 있게 넘겨준다
+                Native.AllowSetForegroundWindow(Native.AnyProcess);
                 using (first) first.Set();
             }
         }

@@ -65,6 +65,10 @@ try {
     $productDir = Join-Path ${env:ProgramFiles(x86)} 'Seoseungkwan\ErpAuto'
     Remove-ErpFolder $productDir @((Join-Path ${env:ProgramFiles(x86)} 'Seoseungkwan'))
 
+    # 바탕화면 바로 가기(AC-17019.9)
+    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ERP 자동 마감.lnk'
+    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+
     # 3. 받는 폴더(ErpAuto\out). 맨 위 Seoseungkwan은 비었을 때만 지운다
     $dataTop = Join-Path $env:ProgramData 'Seoseungkwan'
     $dataDir = Join-Path $env:ProgramData 'Seoseungkwan\ErpAuto'

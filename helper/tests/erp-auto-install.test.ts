@@ -104,6 +104,32 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     }
   })
 
+  it('AC-17019.9 바탕화면 바로 가기를 만들고(못 만들어도 설치는 끝남), 끝나면 설정 창을 한 번 연다', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toMatch(/GetFolderPath\('CommonDesktopDirectory'\)/)
+    expect(code).toMatch(/\$link\.Arguments = '\/open'/)
+    expect(code).toContain("'ERP 자동 마감.lnk'")
+    inOrder(code, [
+      /\.GetTask\('ErpAuto Tray'\)\.Run\(\$null\)/,
+      /^\s+\$shortcut = Set-DesktopShortcut\s*$/m,
+      /^\s+Open-SettingsWindow\s*$/m,
+      /Write-Host 'ERP 자동 마감을 설치했습니다\.'/,
+    ])
+    expect(code).toContain("'Local\\Seoseungkwan.ErpAuto.Tray.Show'")
+    // 로그인 때 저절로 켜는 작업에는 창 열기를 넣지 않는다
+    expect(read(TRAY_XML)).not.toContain('/open')
+    expect(psCode(read(UNINSTALL))).toContain("'ERP 자동 마감.lnk'")
+  })
+
+  it('AC-17019.9 트레이는 /open 하나만 받아 설정 창을 열고, 둘째 신호도 설정 창을 연다', () => {
+    const main = read('helper/src/ErpAuto.Tray/Program.cs')
+    expect(main).toMatch(/if \(args\.Length == 1 && args\[0\] == "\/open"\) view\.Open\(\);/)
+    expect(count(main, /\bargs\[/)).toBe(1)
+    const run = read('helper/src/ErpAuto.Tray/Run/Windows.cs')
+    expect(run).toMatch(/while \(show\.WaitOne\(\)\) OpenAsked\?\.Invoke\(\);/)
+    expect(run).toMatch(/Native\.AllowSetForegroundWindow\([^)]*\);\s*first\.Set\(\)|AllowSetForegroundWindow/)
+  })
+
   it('AC-17019.1 UAC는 꼭 한 번 — 설치.cmd · install.ps1을 통틀어 -Verb RunAs가 한 번이고, 높은 권한 쪽은 다시 묻지 않는다', () => {
     const all = `${read(CMD)}\n${psCode(read(INSTALL))}`
     expect(count(all, /-Verb\s+RunAs/i)).toBe(1)
@@ -258,9 +284,9 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
 })
 
 describe('REQ-17019 zip — make-zip.ps1', () => {
-  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.1.zip을 만든다', () => {
+  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.2.zip을 만든다', () => {
     const code = psCode(read(MAKE_ZIP))
-    expect(code).toMatch(/\[string\]\$Version = '1\.0\.1'/)
+    expect(code).toMatch(/\[string\]\$Version = '1\.0\.2'/)
     expect(code).toContain("'helper/src/ErpAuto.Tray/bin/Release/net48'")
     expect(code).toContain("'helper/src/ErpAuto.Agent/bin/Release/net48'")
     expect(code).toMatch(/dotnet build helper\/ErpAuto\.sln -c Release/)

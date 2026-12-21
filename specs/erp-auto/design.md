@@ -20,7 +20,7 @@
 
 | 새 자리 | 하는 일 | TASK |
 |---|---|---|
-| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.1). `Precheck.sln`은 그대로 | 1 |
+| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.2). `Precheck.sln`은 그대로 | 1 |
 | `helper/src/ErpAuto.Core/` (netstandard2.0) | 계약(`Contracts/`) · 시간표 규칙(`Schedule/`) · (2판) 제품 이름표(`Update/`). **다른 ErpAuto · `Precheck` 프로젝트를 참조하지 않는다**(일꾼이 네트워크 DLL을 싣지 않게) | 1 · 9 |
 | `helper/src/ErpAuto.Uis/` (netstandard2.0, 참조 없음) | 의사랑 모양 · 엑셀 읽기 · 칸 계획 · 쪽지 · 코드 설정 · 아래쪽 표 맞춰 보기(`TwoGridMatch`) | 2 · 12 |
 | `helper/src/ErpAuto.Fstat/` (net48, FlaUI만) | `IFstatDriver` · FStat 운전기 · 한 번 클릭 줄 고르기 | 4 · 11 |

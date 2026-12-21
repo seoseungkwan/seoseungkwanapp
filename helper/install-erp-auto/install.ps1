@@ -145,6 +145,34 @@ function Stop-ErpAuto {
     }
 }
 
+# 바탕화면 바로 가기(AC-17019.9). 못 만들어도 설치는 끝낸다. 제품 폴더에 만들어 복사한다(복사본이 바탕화면 권한을 물려받게)
+function Set-DesktopShortcut {
+    try {
+        $made = Join-Path $productDir 'ErpAuto.lnk'
+        $link = (New-Object -ComObject 'WScript.Shell').CreateShortcut($made)
+        $link.TargetPath = Join-Path $appDir 'ErpAuto.exe'
+        $link.Arguments = '/open'
+        $link.WorkingDirectory = $appDir
+        $link.Save()
+        Copy-Item -LiteralPath $made -Destination (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ERP 자동 마감.lnk') -Force
+        return $true
+    }
+    catch { return $false }
+}
+
+# 방금 켠 트레이에게 설정 창을 열어 달라고 알린다(켜질 때까지 15초 기다림). 못 해도 바로 가기로 열 수 있다
+function Open-SettingsWindow {
+    for ($i = 0; $i -lt 30; $i++) {
+        try {
+            $signal = [System.Threading.EventWaitHandle]::OpenExisting('Local\Seoseungkwan.ErpAuto.Tray.Show')
+            [void]$signal.Set()
+            $signal.Dispose()
+            return
+        }
+        catch { Start-Sleep -Milliseconds 500 }
+    }
+}
+
 $exitCode = 0
 try {
     if (-not $UserSid) { $UserSid = Get-DesktopUserSid }
@@ -177,13 +205,19 @@ try {
     [void](Register-ErpTask -Name 'ErpAuto Agent' -Xml 'agent.xml')
     $folder = Register-ErpTask -Name 'ErpAuto Tray' -Xml 'tray.xml'
 
-    # 7. 트레이를 그 사용자의 보통 권한으로 켠다(첫 설정 창이 뜬다)
+    # 7. 트레이를 그 사용자의 보통 권한으로 켠다
     [void]$folder.GetTask('ErpAuto Tray').Run($null)
+
+    # 8. 바탕화면 바로 가기, 설정 창 한 번 열기
+    $shortcut = Set-DesktopShortcut
+    Open-SettingsWindow
 
     Write-Host ''
     Write-Host 'ERP 자동 마감을 설치했습니다.' -ForegroundColor Green
     Write-Host "설치한 곳: $appDir"
-    Write-Host '오른쪽 아래에 ERP 자동 마감 아이콘과 설정 창이 뜹니다. 컴퓨터를 켤 때마다 저절로 켜집니다.'
+    if ($shortcut) { Write-Host '설정 창은 바탕화면의 [ERP 자동 마감]을 두 번 누르면 열립니다.' }
+    else { Write-Host '바탕화면 아이콘은 못 만들었습니다. 오른쪽 아래 시계 옆 ^ 안의 ERP 자동 마감 아이콘을 두 번 누르면 열립니다.' -ForegroundColor Yellow }
+    Write-Host '프로그램은 컴퓨터를 켤 때마다 저절로 켜집니다.'
     Write-Host '자동 채우기는 꺼진 채로 깔립니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
 }
 catch {

@@ -170,6 +170,9 @@ public interface ITrayView : IDisposable
 
     void Show(TrayState state);
 
+    /// <summary>설정 창을 열어 앞으로 부른다(바탕화면 바로 가기 · 둘째 트레이, AC-17010.1 · 17019.9). 아무 스레드에서 불릴 수 있다</summary>
+    void Open();
+
     /// <summary>화면 고리를 돌린다(끝날 때까지 돌아오지 않음)</summary>
     void Run();
 }
@@ -178,6 +181,9 @@ public interface ITrayView : IDisposable
 public interface ITrayRun : IDisposable
 {
     event Action<TrayState>? Changed;
+
+    /// <summary>둘째 트레이가 설정 창을 열어 달라고 함(AC-17010.1)</summary>
+    event Action? OpenAsked;
 
     void Start();
 
@@ -203,5 +209,6 @@ public static class TrayWiring
     {
         view.Command += run.Handle;
         run.Changed += view.Show;
+        run.OpenAsked += view.Open;
     }
 }

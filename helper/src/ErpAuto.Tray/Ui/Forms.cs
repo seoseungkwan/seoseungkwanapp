@@ -956,6 +956,22 @@ public sealed class TrayView : ITrayView
         settings.Render(last);
         settings.SelectTab(tab);
         settings.Show();
+        if (settings.WindowState == FormWindowState.Minimized) settings.WindowState = FormWindowState.Normal;
+        settings.Activate();
+    }
+
+    public void Open()
+    {
+        if (pump.InvokeRequired)
+        {
+            pump.BeginInvoke(new Action(Open));
+            return;
+        }
+        // 이미 열려 있으면 보던 탭 · 고치던 것을 그대로 두고 앞으로만 부른다
+        if (!settings.Visible) OpenSettings(0);
+        else if (settings.WindowState == FormWindowState.Minimized) settings.WindowState = FormWindowState.Normal;
+        settings.TopMost = true;
+        settings.TopMost = false;
         settings.Activate();
     }
 
