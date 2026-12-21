@@ -79,7 +79,8 @@ export type Viz =
   | { kind: 'pair'; rows: { name: string; value: number | null; text: string; parts?: number[] }[]; wide?: true; legend?: string[] }
   | { kind: 'donut'; parts: { name: string; value: number }[] }
   | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit; docRows?: boolean } // docRows = 줄 머리가 원장님 이름(AC-10049.5)
-  | { kind: 'table'; table: TableModel; sortable: boolean; expandable: boolean; clickRows: boolean }
+  // charts = 줄 열쇠(rowKeys)마다 묶음 그래프(42, stats-restore AC-17705.1). 통계 탭 · 의원 비교 카드(stats 모드)만 줄을 눌러 열고, 보고 미리 보기 · 받는 HTML은 표만
+  | { kind: 'table'; table: TableModel; sortable: boolean; expandable: boolean; clickRows: boolean; charts?: Record<string, GroupChart> }
   | { kind: 'progress'; rows: { label: string; value: number; goal: number; unit: NumUnit }[] }
   | { kind: 'waterfall'; steps: { label: string; value: number }[] }
   | { kind: 'stat4'; cells: { label: string; num: Num; delta: Delta }[] }
@@ -87,6 +88,16 @@ export type Viz =
   | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[]; pick?: GroupPick } // 카드 안 탭(21 전체|신환 등). note = 그 칸을 고르면 그림 아래 작은 글(31, REQ-10030). pick = 묶음 고르기(c55 · c54만, REQ-10053)
   | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
   | { kind: 'sentences'; rows: { text: string; tone: 'good' | 'bad' | null; sub: string | null }[] } // 쉬운 문장 줄(REQ-10035): 앞 점 색 + 글, 아래 작은 글
+/** 그래프 칸(stats-restore AC-17705.5): 일별 · 주별(월요일 시작) · 월별 */
+export type BoardGrain = 'day' | 'week' | 'month'
+/**
+ * 42 묶음 그래프 칸 하나(stats-restore AC-17705.3). label = 아래 칸 이름(`M/D` · `M월`), long = 숫자 표 · 풍선 글(`11월 2일 (월)` · `11월 2일 – 11월 8일` · `2026년 11월`).
+ * 건수 = newCount + returning, patients = 그 칸 날들 총환자 합, before = 비교 기간 같은 차례 칸 건수(없으면 null), partial = 빗금 칸. 날짜 글(YYYY-MM-DD)은 담지 않는다.
+ * 칸 이름을 prev로 하지 않는다 — 'prev' 칸은 두 쪽 나란히 보기(stats-compare)의 비교할 쪽 그림 자료라 base 없는 카드에 없어야 한다(AC-12611.2 시험)
+ */
+export type GroupChartCell = { label: string; long: string; newCount: number; returning: number; patients: number; before: number | null; partial: boolean }
+/** 42 묶음 그래프 한 묶음: 칸 · 진료한 날(총환자 > 0인 날) · 기간 이름(요약 줄 `{name} 합계`) · 비교 이름(회색 막대 글 · 숫자 표 칸) */
+export type GroupChart = { grain: BoardGrain; cells: GroupChartCell[]; openDays: number; name: string; prevName: string }
 // 원장님 탭 특수 부품 자료(REQ-10049, design.md §32 '타입'). 모델(models/people.ts)이 만들고 custom/people.tsx가 그린다 —
 // 모델이 React 파일을 부르지 않게 타입은 여기. 받는 HTML은 부품 대신 fallback 표를 그린다
 /** 'c55:rates' 칸: 글(`27.5%` · `–`) · 막대 값(0~100, 없으면 null) · 풍선(없으면 null) */
@@ -131,6 +142,8 @@ export type BoardPeriod = {
   span?: 'day' | 'week' | 'month'
   /** 여러 날을 '작년 같은 때'와 볼 때: prev가 작년 같은 날짜다 */
   vs?: 'year'
+  /** 그래프 칸을 고른 값(stats-restore AC-17704.6 — 보기 계획이 채움). 없으면 기간 길이로 정한다(board/grain.ts graphGrain) */
+  grain?: BoardGrain
 }
 
 // ── 새 서버 표(design.md §6) — 칸 이름은 앱 모양(camelCase), DB 칸으로 바꾸는 것은 저장 모듈만 ──

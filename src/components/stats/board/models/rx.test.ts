@@ -533,3 +533,64 @@ describe('AC-17601 43 처방 골라 보기 — 한 달이면 작년 같은 달�
     expect(vsYear.data.rows.every((row) => row.cells.length === 6)).toBe(true)
   })
 })
+
+describe('AC-17701.5 42 어떤 치료가 늘었나요? — 한 달이면 작년 같은 달과도 견준다', () => {
+  const YEAR = RX_PERIOD_LAST.yoy!
+  const HEAD6 = ['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '10월보다', '작년 같은 달보다']
+  const withYear = (period = RX_PERIOD_LAST, year = rxDays(YEAR.from, YEAR.to)) => rxData(rxSources({ period, days: [...year, ...rxDays()] }))
+
+  it('AC-17701.5: 두 비교 조건이면 머리 칸 여섯, 마지막 칸 = 그 묶음 건수를 작년 같은 날들 건수와 견준 증감(10월보다 칸과 같은 글 모양)', () => {
+    const m = ok(model('c42', withYear()))
+    expect(m.table.head).toEqual(HEAD6)
+    expect(vizOf(m, 'table').table.head).toEqual(HEAD6)
+    expect(m.table.rows.every((row) => row.length === 6)).toBe(true)
+    // 작년과 견준 표(cmp 'yoy')의 비교 칸과 같은 글이다
+    const yoy = ok(model('c42', withYear(), YOY))
+    expect(m.table.rows.map((row) => row[5])).toEqual(yoy.table.rows.map((row) => row[4]))
+    expect(m.table.rows.some((row) => typeof row[5] === 'string' && /^(▲ \+|▼ −)\d+\.\d%$|^– 0$/.test(row[5]))).toBe(true)
+    // 앞 다섯 칸은 그대로다
+    expect(m.table.rows.map((row) => row.slice(0, 5))).toEqual(ok(model('c42', rxData(rxSources({ period: RX_PERIOD_LAST })))).table.rows)
+  })
+
+  it('AC-17701.5: 그 묶음 작년 건수가 0이면 그 줄 마지막 칸은 – (null)이다', () => {
+    const key = RX_KEYS[0]!
+    const year = rxDays(YEAR.from, YEAR.to).map((row) => ({ ...row, groups: row.groups.map((line) => (line.id === key ? { ...line, patients: 0, newPatients: 0, returning: 0 } : line)) }))
+    const m = ok(model('c42', withYear(RX_PERIOD_LAST, year)))
+    expect(m.table.head).toEqual(HEAD6)
+    expect(m.table.rows[0]?.[5]).toBeNull()
+    expect(m.table.rows.slice(1).some((row) => row[5] !== null)).toBe(true)
+  })
+
+  it('AC-17701.5: 조건이 아니면(여러 날 · 작년 날 숫자 없음 · 원장님 고름 · 작년과 견줌 · 한 주) 지금처럼 다섯 칸이다', () => {
+    expect(ok(model('c42')).table.head).toEqual(['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '지난 30일보다'])
+    expect(ok(model('c42', rxData(rxSources({ period: RX_PERIOD_LAST })))).table.head).toHaveLength(5)
+    expect(ok(model('c42', withYear(), DOC)).table.head).toHaveLength(5)
+    expect(ok(model('c42', withYear(), YOY)).table.head).toEqual(['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '작년 같은 달보다'])
+    expect(ok(model('c42', withYear({ ...RX_PERIOD_LAST, span: 'week' }))).table.head).toHaveLength(5)
+    for (const data of [rxData(), withYear({ ...RX_PERIOD_LAST, span: 'week' })]) expect(ok(model('c42', data)).table.rows.every((row) => row.length === 5)).toBe(true)
+  })
+})
+
+describe('AC-17705.1 · AC-17705.4 42 표 그림의 묶음 그래프 자료(charts)', () => {
+  it('AC-17705.1: 표 그림 charts = 줄 열쇠마다 모은 그래프(저장된 날 줄로 센 saved.charts), 그 묶음 숫자가 없는 줄은 없다', () => {
+    const data = rxData(rxSources({ period: RX_PERIOD_LAST }))
+    const viz = vizOf(model('c42', data), 'table')
+    const saved = data.slices.rx.saved!
+    const shown = RX_KEYS.filter((key) => saved.groups[key] !== null)
+    expect(Object.keys(viz.charts ?? {}).sort()).toEqual([...shown].sort())
+    for (const key of shown) expect(viz.charts?.[key]).toEqual(saved.charts[key])
+    expect(viz).toMatchObject({ sortable: true, expandable: false, clickRows: false })
+  })
+
+  it('AC-17705.1: 원장님을 고르거나(원장님별 날 줄 없음) 작년과 견주면 그래프 자료가 없다', () => {
+    const data = rxData(rxSources({ period: RX_PERIOD_LAST }))
+    expect(vizOf(model('c42', data, DOC), 'table').charts).toBeUndefined()
+    expect(vizOf(model('c42', data, YOY), 'table').charts).toBeUndefined()
+  })
+
+  it('AC-17705.4: 카드 표 글(table — MediAi · 받는 HTML 표)에는 그래프 자료가 없고 그림의 표와 같다', () => {
+    const m = ok(model('c42', rxData(rxSources({ period: RX_PERIOD_LAST }))))
+    expect(m.table).not.toHaveProperty('charts')
+    expect(vizOf(m, 'table').table).toEqual(m.table)
+  })
+})

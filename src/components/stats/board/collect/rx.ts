@@ -4,11 +4,14 @@ import type { RxTotals } from '@/lib/analytics/board/rx'
 import { addMonths, compareYmd, monthOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
+import type { BoardPeriod, GroupChart } from '@/types/statsBoard'
+import { grainBuckets, graphGrain } from '../grain'
 import type { BoardSources } from './index'
 
 // 진료·처방 탭 모으기(spec stats-board design.md §2): 화면 자료 → 이 탭 합계 조각. 받는 HTML에도 이 조각이 그대로 들어가므로 합계만 담는다.
 // - totals: board 합계의 진료·처방 칸(cRX · 44 · 46 · 47 · 48 · 49, 원장님별 포함)
-// - saved: 저장된 날 숫자(지금 stats_days)의 묶음 · 코드 합 — 42 · 45 · 43이 지금 처방별 추세 · 처방 골라 보기와 같은 숫자를 낸다
+// - saved: 저장된 날 숫자(지금 stats_days)의 묶음 · 코드 합 — 42 · 45 · 43이 지금 처방별 추세 · 처방 골라 보기와 같은 숫자를 낸다.
+//   charts는 42 묶음 그래프 칸(stats-restore AC-17705.3) — 보는 기간 · 비교 기간 날 줄을 그래프 칸(grain.ts)마다 모은 합이다(날짜 글은 담지 않는다)
 // - months: 46 진료만 온 비율 12달(저장본 m 열쇠 board), amounts: 매출 코드 합(대소문자 합침)과 묶음 합, names: 코드 이름
 // 코드 열쇠는 'code:' + 대문자 코드(숫자만인 코드가 차트번호 모양 검사에 걸리지 않게)
 
@@ -20,6 +23,7 @@ export type RxSaved = {
   yoyVisits: number | null
   groups: Record<string, RxSavedLine | null> // null = 기간 안 어느 날이 그 묶음 열쇠로 세지 않음(다시 불러오면 보여요)
   codes: RxSavedCode[] // 건수 많은 차례
+  charts: Record<string, GroupChart> // 묶음 열쇠 → 42 묶음 그래프. groups가 null인 묶음은 없다
 }
 export type PlainTotals = { visits: number; plain: number }
 export type RxMonth = { month: string; partial: boolean; all: PlainTotals | null; byDoc: Record<string, PlainTotals> }
@@ -73,6 +77,58 @@ function groupsOf(src: BoardSources): { key: string; codes: string[] }[] {
     })
 }
 
+// ── 42 묶음 그래프 칸(stats-restore AC-17705.3) ──────────────
+
+/** 날 줄을 그래프 칸마다 나눈다(기간 밖 날은 버림) */
+function cellRows(rows: readonly DayPayload[], indexOf: (day: string) => number, size: number): DayPayload[][] {
+  const cells: DayPayload[][] = Array.from({ length: size }, () => [])
+  for (const row of rows) {
+    const at = indexOf(row.day)
+    if (at >= 0 && at < size) cells[at]!.push(row)
+  }
+  return cells
+}
+
+/**
+ * 칸 건수 = 그 칸 날들의 그 묶음 신환 + 재진, 총환자 = 그 칸 날들 totals.patients 합, 일부 = 기간 밖 날이 걸치거나 아직 안 끝난 날(partial 날 줄)이 든 칸.
+ * 비교 = 비교 기간 같은 차례 칸 건수 — 그 칸에 날 줄이 없거나 어느 날이 그 묶음 열쇠로 세지 않았으면 null
+ */
+function chartsOf(period: BoardPeriod, now: readonly DayPayload[], before: readonly DayPayload[], keys: readonly string[]): Record<string, GroupChart> {
+  const grain = graphGrain(period)
+  const buckets = grainBuckets(period.range, grain)
+  const size = buckets.labels.length
+  const nowCells = cellRows(now, buckets.indexOf, size)
+  const prevBuckets = period.prev === null ? null : grainBuckets(period.prev, grain)
+  const prevCells = prevBuckets === null ? [] : cellRows(before, prevBuckets.indexOf, prevBuckets.labels.length)
+  const openDays = now.filter((row) => row.totals.patients > 0).length
+  const lineIn = (row: DayPayload, key: string) => row.groups.find((line) => line.id === key)
+  const charts: Record<string, GroupChart> = {}
+  for (const key of keys) {
+    const cells = nowCells.map((rows, i) => {
+      let newCount = 0
+      let returning = 0
+      for (const row of rows) {
+        const line = lineIn(row, key)
+        newCount += line?.newPatients ?? 0
+        returning += line?.returning ?? 0
+      }
+      const back = (prevCells[i] ?? []).map((row) => lineIn(row, key))
+      const before = back.length === 0 || back.includes(undefined) ? null : back.reduce((sum, line) => sum + line!.newPatients + line!.returning, 0)
+      return {
+        label: buckets.labels[i]!,
+        long: buckets.longs[i]!,
+        newCount,
+        returning,
+        patients: rows.reduce((sum, row) => sum + row.totals.patients, 0),
+        before,
+        partial: buckets.partial(i) || rows.some((row) => row.partial),
+      }
+    })
+    charts[key] = { grain, cells, openDays, name: period.name, prevName: period.prevName }
+  }
+  return charts
+}
+
 function savedOf(src: BoardSources): RxSaved | null {
   const days = src.days ?? []
   const { range, prev, yoy } = src.period
@@ -112,6 +168,7 @@ function savedOf(src: BoardSources): RxSaved | null {
     yoyVisits: yearAgo.length === 0 ? null : visitsOf(yearAgo),
     groups,
     codes,
+    charts: chartsOf(src.period, now, before, Object.keys(groups).filter((key) => groups[key] !== null)),
   }
 }
 

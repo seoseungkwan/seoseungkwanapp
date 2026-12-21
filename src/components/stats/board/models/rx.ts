@@ -2,9 +2,9 @@ import { codeKey } from '@/components/stats/view'
 import { BODY_PARTS } from '@/lib/analytics/board/bodyParts'
 import { docKey } from '@/lib/analytics/board/docKey'
 import type { DxTotals, RxLineTotals, RxSet } from '@/lib/analytics/board/rx'
-import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, TableModel } from '@/types/statsBoard'
+import type { BoardCtx, BoardPeriod, CardModel, Delta, GroupChart, Num, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, BoardRxGroup, ModelMap } from '../collect'
-import type { PlainTotals, RxSavedLine, RxSlice } from '../collect/rx'
+import type { PlainTotals, RxSaved, RxSavedLine, RxSlice } from '../collect/rx'
 import { yearAgoOf } from '../yearAgo'
 
 // 진료·처방 탭 카드 모델(spec stats-board REQ-10014 · design.md §1). slice(합계)만 읽는 순수 함수다.
@@ -14,6 +14,7 @@ import { yearAgoOf } from '../yearAgo'
 
 const MINUS = '−'
 const YOY_NOTE = '작년 같은 달과는 견줄 수 없어요'
+const YEAR_AGO_HEAD = '작년 같은 달보다'
 const TOP_FLOW = 6
 const TOP_PAIRS = 6 // 44 함께 받은 치료 막대 줄 수(design.md §20)
 const HEAT_GROUPS = 5
@@ -192,16 +193,35 @@ function rxOverview(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 42 묶음별 추세 · 45 치료 건수 ──────────────────────────
 
+// 42 · 43 공통: 한 달을 바로 앞과 견주면 작년 같은 날들과도 견준다(rx-pick-yoy AC-17601.1 · stats-restore AC-17701.5). 작년 날 줄이 하나도 없거나
+// 원장님을 고르면(원장님별 작년 숫자 없음) 칸을 붙이지 않는다 — 모두 '–'인 칸을 만들지 않는다(AC-17601.2)
+function yearAgoOn(data: BoardData, ctx: BoardCtx): boolean {
+  const saved = sliceOf(data).saved
+  return ctx.cmp === 'prev' && ctx.doc === null && yearAgoOf(data.period) !== null && saved !== null && saved.yoyVisits !== null
+}
+
 function groupTrend(data: BoardData, ctx: BoardCtx): CardModel {
   const counts = groupCounts(data, ctx)
   if (isModel(counts)) return counts
   const cmp = cmpName(data.period, ctx)
+  const yearAgo = yearAgoOn(data, ctx)
   const rows = counts.rows.map(({ group, line }) =>
     line === null
-      ? [group.name, null, null, null, null]
-      : [group.name, `${nf(line.newCount)}명`, `${nf(line.returningCount)}건`, rateText(line.count, counts.visits), deltaText(line.count, baseOf(line, ctx))],
+      ? [group.name, null, null, null, null, ...(yearAgo ? [null] : [])]
+      : [
+          group.name,
+          `${nf(line.newCount)}명`,
+          `${nf(line.returningCount)}건`,
+          rateText(line.count, counts.visits),
+          deltaText(line.count, baseOf(line, ctx)),
+          ...(yearAgo ? [deltaText(line.count, line.yoy)] : []),
+        ],
   )
-  const shown = table(['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', `${cmp}보다`], rows, [0], counts.rows.map(({ group }) => group.key))
+  const head = ['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
+  const shown = table(head, rows, [0], counts.rows.map(({ group }) => group.key))
+  // 묶음 그래프(stats-restore AC-17705.1): 저장된 날 줄로 센 묶음만(원장님별 날 줄이 없어 원장님을 고르면 없음, 작년과 견주면 회색 막대가 맞지 않아 없음).
+  // 그림에만 싣는다 — 카드 표 글(table)은 MediAi · 받는 HTML 표 그대로(AC-17705.4)
+  const charts = ctx.doc === null && ctx.cmp === 'prev' ? chartsIn(sliceOf(data).saved, counts.rows) : null
   let phrase: string | null = null
   const pick = ctx.rx
   const picked = pick.kind === 'group' ? counts.rows.find(({ group }) => group.key === pick.key) : undefined
@@ -215,7 +235,19 @@ function groupTrend(data: BoardData, ctx: BoardCtx): CardModel {
       .sort((a, b) => b.p - a.p)[0]
     if (grown !== undefined && grown.p > 0) phrase = `${iGa(grown.group.name)} ${cmp}보다 가장 많이 늘었어요 (건수 ▲ ${f1(grown.p)}%)`
   }
-  return ok({ phrase, viz: { kind: 'table', table: shown, sortable: true, expandable: false, clickRows: false }, table: shown })
+  const viz: Viz = { kind: 'table', table: shown, sortable: true, expandable: false, clickRows: false, ...(charts === null ? {} : { charts }) }
+  return ok({ phrase, viz, table: shown })
+}
+
+/** 표 줄(묶음 숫자가 있는 줄)의 그래프만. 하나도 없으면 null */
+function chartsIn(saved: RxSaved | null, rows: readonly GroupCount[]): Record<string, GroupChart> | null {
+  if (saved === null) return null
+  const charts: Record<string, GroupChart> = {}
+  for (const { group, line } of rows) {
+    const chart = saved.charts[group.key]
+    if (line !== null && chart !== undefined) charts[group.key] = chart
+  }
+  return Object.keys(charts).length === 0 ? null : charts
 }
 
 function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
@@ -239,7 +271,6 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 43 처방 골라 보기 ─────────────────────────────────────
 
-const YEAR_AGO_HEAD = '작년 같은 달보다'
 export type C43Row = { code: string; name: string; count: number; cells: (string | null)[] }
 export type C43Data = { head: string[]; rows: C43Row[] }
 const C43_FALLBACK = 10
@@ -247,9 +278,7 @@ const C43_FALLBACK = 10
 function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   const cmp = cmpName(data.period, ctx)
-  // 한 달을 바로 앞과 견주면 작년 같은 날들과도 견준다(rx-pick-yoy AC-17601.1). 작년 날 줄이 하나도 없거나 원장님을 고르면(원장님별 작년 숫자 없음)
-  // 칸을 붙이지 않는다 — 모두 '–'인 칸을 만들지 않는다(AC-17601.2)
-  const yearAgo = ctx.cmp === 'prev' && ctx.doc === null && yearAgoOf(data.period) !== null && slice.saved !== null && slice.saved.yoyVisits !== null
+  const yearAgo = yearAgoOn(data, ctx)
   const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
