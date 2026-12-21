@@ -115,6 +115,15 @@
 
 ## Phase 4
 
+## TASK-11: 합친 뒤 이음 — 그래프 그리기 · 의원 비교 그림 열쇠 · 작년 묶음 줄 · 한 달 보기 먼 비교
+- Step: Phase 4
+- REQ: REQ-17701, REQ-17705, REQ-17706, REQ-17709
+- AC: AC-17701.6, AC-17701.7, AC-17705.1, AC-17706.1, AC-17709.1
+- Files: src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/admin/compare/stats/openViz.ts, src/components/admin/compare/stats/openViz.test.ts, src/components/admin/compare/stats/plan.ts, src/components/admin/compare/stats/plan.test.ts, src/components/stats/board/useBaseBoard.ts, src/components/stats/board/useBaseBoard.test.ts
+- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/admin/compare/stats/openViz.test.ts, src/components/admin/compare/stats/plan.test.ts, src/components/stats/board/useBaseBoard.test.ts
+- TDD: required
+- 할 일: 1단계 일꾼들이 목록 밖이라 남긴 이음 넷. ① `viz/Viz.tsx`가 표 그림에 `charts` · `mode`를 넘겨 앱 화면에서 42 그래프가 열린다(AC-17705.1). ② 의원 비교 펼친 그림 열쇠(`openViz.ts` CHART_KEYS)에 `c23:rsv` · `c6:care`를 더해 의원 비교에서도 23 · 6이 통계 탭과 같은 그림이다(AC-17706.1 · AC-17709.1). ③ 의원 비교 진료·처방 탭이 작년 같은 날들 묶음 날 줄(`day_groups`)도 읽어 42 '작년 같은 달보다' 칸이 통계 탭과 같다(AC-17701.7). ④ `useBaseBoard.ts` tooFar가 작년 쪽 범위를 빼고 재서 한 달 보기마다 '2년 넘게 떨어져' 글이 나오지 않는다(AC-17701.6: 불러올 것은 그대로)
+
 ## TASK-10: 맞춤 — 다른 시험 기대 글 · stats-board 명세 고침
 - Step: Phase 4
 - REQ: REQ-17701, REQ-17702, REQ-17706, REQ-17709, REQ-17710, REQ-17711
