@@ -1,9 +1,9 @@
-import { addDays, addMonths, compareYmd, diffDays, monthOf, monthRange, weekdayOf, weekStartOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, addMonthsToDay, compareYmd, diffDays, monthOf, monthRange, weekdayOf, weekStartOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { SnapshotWant } from '@/types/snapshot'
-import type { BoardPeriod } from '@/types/statsBoard'
+import type { BoardGrain, BoardPeriod } from '@/types/statsBoard'
 import { waitText } from '../loadPlan'
-import { FIRST_DAY, type StatsChoice, type StatsView } from '../periodPick'
+import { FIRST_DAY, type PickUnit, type StatsChoice, type StatsView } from '../periodPick'
 import type { ClinicHours } from './collect'
 import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, yearBefore, type PeriodPick } from './periods'
 import { yearAgoOf } from './yearAgo'
@@ -11,15 +11,17 @@ import { yearAgoOf } from './yearAgo'
 // 얼마씩 볼지(여러 날 · 하루 · 한 주 · 한 달)와 비교할 쪽 고르기(spec stats-compare REQ-12601 ~ 12604, design.md §4).
 // 순수 모듈이다. 날짜 규칙 · 이름 · 안내 글은 시안(docs/mockups/stats-compare)의 move · relV · sides · notes 그대로다.
 // 하루 값은 'YYYY-MM-DD', 한 주 값은 그 주 월요일, 한 달 값은 'YYYY-MM'. 오늘은 고를 수 없다(어제까지)
+// 한 해(stats-restore REQ-17704, design.md §5): 값은 'YYYY', 보는 해 = 그 해 1/1 ~ 끝난 날(어제), 비교할 해는 늘 앞 해 같은 월 · 일까지 하나뿐([작년]).
+// 그래프 칸(AC-17704.5): 한 달은 일별(처음) · 주별, 한 해는 월별뿐 — 보기 계획의 period.grain · 고르기 칸(StatsRange.bucket)이 된다
 
-export type SpanUnit = 'day' | 'week' | 'month'
+export type SpanUnit = 'day' | 'week' | 'month' | 'year'
 export type ViewUnit = 'many' | SpanUnit
 export type SpanRel = 'prev' | 'week' | 'year' // 'week'(지난주 같은 요일)는 하루만
 export type Side = 'a' | 'b'
 /** a = 보는 쪽, rel = 눌린 빠른 고르기(직접 골랐으면 null), b = 직접 고른 비교할 쪽(rel이 있으면 null) */
 export type SpanPick = { a: string; rel: SpanRel | null; b: string | null }
-/** 단위마다 고른 값을 따로 기억한다(AC-12601.6). null = 아직 안 눌러 본 단위 */
-export type ViewPick = { unit: ViewUnit; pick: PeriodPick; cmp: 'prev' | 'year' } & Record<SpanUnit, SpanPick | null>
+/** 단위마다 고른 값을 따로 기억한다(AC-12601.6). null = 아직 안 눌러 본 단위. grain = 한 달 보기에서 고른 그래프 칸(없으면 처음 값 일별) */
+export type ViewPick = { unit: ViewUnit; pick: PeriodPick; cmp: 'prev' | 'year'; grain?: BoardGrain } & Record<SpanUnit, SpanPick | null>
 /** open = 진료하는 날인지(쉰 날이면 거짓, openDays) */
 export type SpanClock = { today: string; open(day: string): boolean }
 
@@ -28,6 +30,7 @@ export const UNITS: readonly { unit: ViewUnit; name: string; word: string }[] = 
   { unit: 'day', name: '하루', word: '날' },
   { unit: 'week', name: '한 주', word: '주' },
   { unit: 'month', name: '한 달', word: '달' },
+  { unit: 'year', name: '한 해', word: '해' },
 ]
 export const unitWord = (unit: ViewUnit): string => UNITS.find((one) => one.unit === unit)!.word
 export const MANY_RELS: readonly { cmp: 'prev' | 'year'; name: string }[] = [
@@ -48,8 +51,9 @@ export const SPAN_RELS: Record<SpanUnit, readonly { rel: SpanRel; name: string }
     { rel: 'prev', name: '지난달' },
     { rel: 'year', name: '작년 같은 달' },
   ],
+  year: [{ rel: 'year', name: '작년' }], // 비교할 해는 앞 해 하나뿐(AC-17704.1)
 }
-const START_REL: Record<SpanUnit, SpanRel> = { day: 'week', week: 'prev', month: 'prev' }
+const START_REL: Record<SpanUnit, SpanRel> = { day: 'week', week: 'prev', month: 'prev', year: 'year' }
 const LAST_YEAR = '작년 같은 때'
 const YEAR_DAYS = 364 // 같은 요일이 되게 52주
 const WEEKDAY = ['', '월', '화', '수', '목', '금', '토', '일']
@@ -82,10 +86,11 @@ export function openDays(rows: readonly SavedDay[], hours: ClinicHours | null): 
 // ── 값 하나(하루 · 주 · 달) ────────────────────────────────
 
 const yesterdayOf = (clock: Pick<SpanClock, 'today'>) => addDays(clock.today, -1)
-const firstDayOf = (unit: SpanUnit, value: string) => (unit === 'month' ? `${value}-01` : value)
+const firstDayOf = (unit: SpanUnit, value: string) => (unit === 'month' ? `${value}-01` : unit === 'year' ? `${value}-01-01` : value)
 const wholeOf = (unit: SpanUnit, value: string): DateRange =>
-  unit === 'month' ? monthRange(value) : { from: value, to: unit === 'week' ? addDays(value, 6) : value }
-const shift = (unit: SpanUnit, value: string, n: number) => (unit === 'month' ? addMonths(value, n) : addDays(value, unit === 'week' ? 7 * n : n))
+  unit === 'month' ? monthRange(value) : unit === 'year' ? { from: `${value}-01-01`, to: `${value}-12-31` } : { from: value, to: unit === 'week' ? addDays(value, 6) : value }
+const shift = (unit: SpanUnit, value: string, n: number) =>
+  unit === 'month' ? addMonths(value, n) : unit === 'year' ? addMonths(`${value}-01`, 12 * n).slice(0, 4) : addDays(value, unit === 'week' ? 7 * n : n)
 /** 고를 수 있는 범위 안인지(첫날이 2020년 1월 1일 ~ 어제). 쉰 날은 따로 본다 */
 function inReach(unit: SpanUnit, value: string, clock: SpanClock): boolean {
   const first = firstDayOf(unit, value)
@@ -103,6 +108,8 @@ export function stepValue(unit: SpanUnit, value: string, dir: -1 | 1, not: strin
 
 /** 빠른 고르기의 값(AC-12601.7). 2020년 1월 1일보다 앞이면 null(단추를 막는다). 같은 요일이 쉰 날일 수는 있다 */
 export function relValue(unit: SpanUnit, a: string, rel: SpanRel, clock: SpanClock): string | null {
+  // 비교할 해는 늘 앞 해다(2020년도 2019년 — 해 고르기 yearPickRange와 같다, AC-17704.1)
+  if (unit === 'year') return shift('year', a, -1)
   if (unit === 'day' && rel === 'prev') return stepValue('day', a, -1, null, clock)
   const value = unit === 'month' ? addMonths(a, rel === 'year' ? -12 : -1) : addDays(a, rel === 'year' ? -YEAR_DAYS : -7)
   return inReach(unit, value, clock) ? value : null
@@ -118,12 +125,20 @@ const bOf = (unit: SpanUnit, pick: SpanPick, clock: SpanClock): string => (pick.
 // ── 상태 바꾸기(REQ-12601) ───────────────────────────────
 
 /** 통계 탭을 처음 열 때(AC-12601.1): 지금처럼 여러 날 · 최근 30일 · 바로 앞 */
-export const START_VIEW: ViewPick = { unit: 'many', pick: DEFAULT_PICK, cmp: 'prev', day: null, week: null, month: null }
+export const START_VIEW: ViewPick = { unit: 'many', pick: DEFAULT_PICK, cmp: 'prev', day: null, week: null, month: null, year: null }
 
 function startPick(unit: SpanUnit, clock: SpanClock): SpanPick {
   const yesterday = yesterdayOf(clock)
   const a =
-    unit === 'month' ? monthOf(yesterday) : unit === 'week' ? weekStartOf(yesterday) : clock.open(yesterday) ? yesterday : (stepValue('day', yesterday, -1, null, clock) ?? yesterday)
+    unit === 'year'
+      ? yesterday.slice(0, 4)
+      : unit === 'month'
+        ? monthOf(yesterday)
+        : unit === 'week'
+          ? weekStartOf(yesterday)
+          : clock.open(yesterday)
+            ? yesterday
+            : (stepValue('day', yesterday, -1, null, clock) ?? yesterday)
   const rel = START_REL[unit]
   return relValue(unit, a, rel, clock) === null ? withRel(unit, a, clock) : { a, rel, b: null }
 }
@@ -134,24 +149,34 @@ export const sideValue = (view: ViewPick, unit: SpanUnit, side: Side, clock: Spa
   return side === 'a' ? pick.a : bOf(unit, pick, clock)
 }
 
-export function setUnit(view: ViewPick, unit: ViewUnit, clock: SpanClock): ViewPick {
-  return unit === 'many' ? { ...view, unit } : { ...view, unit, [unit]: spanPickOf(view, unit, clock) }
+// 그래프 칸을 처음 값으로(AC-17704.6: 단위나 보는 달 · 해를 바꾸면)
+function freshGrain(view: ViewPick): ViewPick {
+  if (view.grain === undefined) return view
+  const next = { ...view }
+  delete next.grain
+  return next
 }
-export const setMany = (view: ViewPick, pick: PeriodPick): ViewPick => ({ ...view, unit: 'many', pick })
+
+export function setUnit(view: ViewPick, unit: ViewUnit, clock: SpanClock): ViewPick {
+  const next = unit === view.unit ? view : freshGrain(view)
+  return unit === 'many' ? { ...next, unit } : { ...next, unit, [unit]: spanPickOf(view, unit, clock) }
+}
+export const setMany = (view: ViewPick, pick: PeriodPick): ViewPick => ({ ...freshGrain(view), unit: 'many', pick })
 export const setCmp = (view: ViewPick, cmp: ViewPick['cmp']): ViewPick => ({ ...view, cmp })
 
 /** 보는 쪽 옮기기(AC-12601.3 · AC-12601.4): 빠른 고르기가 눌려 있으면 따라 옮기고, 직접 골랐으면 그대로. 두 쪽이 같아지면 첫째 빠른 고르기 */
 export function setA(view: ViewPick, unit: SpanUnit, value: string, clock: SpanClock): ViewPick {
   const now = spanPickOf(view, unit, clock)
-  if (now.rel !== null && relValue(unit, value, now.rel, clock) !== null) return { ...view, [unit]: { a: value, rel: now.rel, b: null } }
+  const next = freshGrain(view)
+  if (now.rel !== null && relValue(unit, value, now.rel, clock) !== null) return { ...next, [unit]: { a: value, rel: now.rel, b: null } }
   const b = bOf(unit, now, clock)
-  return { ...view, [unit]: b === value ? withRel(unit, value, clock) : { a: value, rel: null, b } }
+  return { ...next, [unit]: b === value ? withRel(unit, value, clock) : { a: value, rel: null, b } }
 }
 
-/** 비교할 쪽 고르기(AC-12601.5): 빠른 고르기와 같은 값이면 그 단추가 눌린다 */
+/** 비교할 쪽 고르기(AC-12601.5): 빠른 고르기와 같은 값이면 그 단추가 눌린다. 비교할 해는 늘 앞 해라 고르지 않는다(AC-17704.1) */
 export function setB(view: ViewPick, unit: SpanUnit, value: string, clock: SpanClock): ViewPick {
   const { a } = spanPickOf(view, unit, clock)
-  if (value === a) return view
+  if (value === a || unit === 'year') return view
   const rel = SPAN_RELS[unit].find((one) => relValue(unit, a, one.rel, clock) === value)?.rel ?? null
   return { ...view, [unit]: { a, rel, b: rel === null ? value : null } }
 }
@@ -171,6 +196,7 @@ export type SpanSides = { a: SpanSide; b: SpanSide; cut: boolean }
 export function sidesOf(view: ViewPick, unit: SpanUnit, clock: SpanClock): SpanSides {
   const yesterday = yesterdayOf(clock)
   const values = { a: sideValue(view, unit, 'a', clock), b: sideValue(view, unit, 'b', clock) }
+  if (unit === 'year') return yearSides(values.a, values.b, yesterday)
   const whole = { a: wholeOf(unit, values.a), b: wholeOf(unit, values.b) }
   const cut = unit !== 'day' && (compareYmd(whole.a.to, yesterday) > 0 || compareYmd(whole.b.to, yesterday) > 0)
   const more = (span: DateRange) => diffDays(span.from, earlier(span.to, yesterday))
@@ -191,6 +217,17 @@ export function sidesOf(view: ViewPick, unit: SpanUnit, clock: SpanClock): SpanS
 }
 const shortDay = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`
 const monthDays = ({ from, to }: DateRange) => (from === to ? '1일' : `1–${Number(to.slice(8))}일`)
+const yearName = (year: string) => `${Number(year)}년`
+
+// 한 해: 보는 해 1/1 ~ 끝난 날(어제), 비교할 해는 같은 월 · 일까지(2-29 → 2-28, AC-17704.1). 이름 = 해(날짜는 기간 칸이 따로 적는다)
+function yearSides(a: string, b: string, yesterday: string): SpanSides {
+  const whole = wholeOf('year', a)
+  const cut = compareYmd(whole.to, yesterday) > 0
+  const range = { from: whole.from, to: cut ? yesterday : whole.to }
+  const before = { from: `${b}-01-01`, to: cut ? addMonthsToDay(range.to, (Number(b) - Number(a)) * 12) : `${b}-12-31` }
+  const side = (value: string, span: DateRange): SpanSide => ({ value, range: span, name: yearName(value), long: yearName(value) })
+  return { a: side(a, range), b: side(b, before), cut }
+}
 
 // ── 화면 · 훅이 쓸 계획 ───────────────────────────────────
 
@@ -224,11 +261,45 @@ export function canYear(pick: PeriodPick, today: string): boolean {
 /** 실제로 견주는 상대: 작년을 눌렀어도 작년이 안 되는 기간이면 바로 앞이다 */
 export const cmpOf = (view: ViewPick, today: string): ViewPick['cmp'] => (view.cmp === 'year' && hasManyRels(view.pick) && canYear(view.pick, today) ? 'year' : 'prev')
 
-const customOf = ({ from, to }: DateRange): StatsChoice => ({ kind: 'custom', unit: 'day', from, to })
-const baseOf = (name: string, span: DateRange, today: string, more: Pick<ViewBase, 'pair' | 'want'> & { key: BoardPeriod['key']; unit?: SpanUnit }): ViewBase => ({
+// ── 그래프 칸(AC-17704.5 · AC-17704.6) ─────────────────────
+
+export const GRAINS: readonly { grain: BoardGrain; name: string }[] = [
+  { grain: 'day', name: '일별' },
+  { grain: 'week', name: '주별' },
+  { grain: 'month', name: '월별' },
+]
+
+/** 보는 단위의 그래프 칸: 한 달은 고른 칸(처음 일별), 한 해는 월별, 그 밖(여러 날 · 하루 · 한 주)은 null(지금 규칙 · 줄 없음) */
+export function graphGrainOf(view: ViewPick): BoardGrain | null {
+  if (view.unit === 'year') return 'month'
+  if (view.unit === 'month') return view.grain === 'week' ? 'week' : 'day'
+  return null
+}
+// 고를 수 있는 칸: 한 달은 일별 · 주별, 한 해는 월별(늘 눌림)
+const canGrain = (view: ViewPick, grain: BoardGrain) => (view.unit === 'month' ? grain !== 'month' : view.unit === 'year' && grain === 'month')
+
+/** 그래프 칸 줄 단추(한 달 · 한 해만, 그 밖은 null) */
+export function grainChoices(view: ViewPick): { grain: BoardGrain; name: string; on: boolean; disabled: boolean }[] | null {
+  const now = graphGrainOf(view)
+  if (now === null) return null
+  return GRAINS.map(({ grain, name }) => ({ grain, name, on: grain === now, disabled: !canGrain(view, grain) }))
+}
+
+/** 그래프 칸 고르기: 한 달의 일별 · 주별만 바뀐다(막힌 칸 · 한 해는 그대로) */
+export function setGrain(view: ViewPick, grain: BoardGrain): ViewPick {
+  return view.unit === 'month' && canGrain(view, grain) && graphGrainOf(view) !== grain ? { ...view, grain } : view
+}
+
+const customOf = ({ from, to }: DateRange, unit: PickUnit = 'day'): StatsChoice => ({ kind: 'custom', unit, from, to })
+const baseOf = (
+  name: string,
+  span: DateRange,
+  today: string,
+  more: Pick<ViewBase, 'pair' | 'want'> & { key: BoardPeriod['key']; unit?: SpanUnit; grain?: BoardGrain },
+): ViewBase => ({
   pair: more.pair,
   want: more.want,
-  choice: { kind: 'against', of: customOf(span), base: { ...span, name }, name },
+  choice: { kind: 'against', of: customOf(span, more.grain ?? 'day'), base: { ...span, name }, name },
   period: {
     key: more.key,
     name,
@@ -240,6 +311,7 @@ const baseOf = (name: string, span: DateRange, today: string, more: Pick<ViewBas
     savedAt: null,
     today,
     ...(more.unit === undefined ? {} : { span: more.unit }),
+    ...(more.grain === undefined ? {} : { grain: more.grain }),
   },
 })
 
@@ -269,10 +341,27 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
   const sides = sidesOf(view, unit, clock)
   const { a, b } = sides
   const keyed = unit === 'month' ? { a: monthKeyed(a, today), b: monthKeyed(b, today) } : { a: null, b: null }
-  // 다 찬 달은 달 고르기 그대로 불러온다 → [이 기간 불러오기]가 그 달 저장본도 새로 남긴다
-  const of: StatsChoice = unit === 'month' && sameSpan(a.range, monthRange(a.value)) ? { kind: 'month', unit: 'day', month: a.value } : customOf(a.range)
-  // 한 달이면 작년 같은 날들도 둔다 — 처방 골라 보기 표가 바로 앞과 함께 견준다(rx-pick-yoy AC-17602.1). 다른 카드는 cmp 'yoy'일 때만 쓴다
-  const period: BoardPeriod = { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: unit === 'month' ? yearBefore(a.range) : null, partial: false, savedAt, today, span: unit }
+  // 그래프 칸(AC-17704.6): 한 달 · 한 해면 고른 칸이 period.grain과 고르기 칸(StatsRange.bucket)이다. 하루 · 한 주는 지금 규칙(정하지 않음)
+  const grain = graphGrainOf({ ...view, unit })
+  const bucket: PickUnit = grain ?? 'day'
+  // 다 찬 달은 달 고르기 그대로 불러온다 → [이 기간 불러오기]가 그 달 저장본도 새로 남긴다. 한 해는 저장본 '해' 열쇠가 없어 늘 그 날들이다(AC-17704.7)
+  const of: StatsChoice =
+    unit === 'month' && sameSpan(a.range, monthRange(a.value)) ? { kind: 'month', unit: grain === 'week' ? 'week' : 'day', month: a.value } : customOf(a.range, bucket)
+  // 한 달이면 작년 같은 날들도 둔다 — 처방 골라 보기 표가 바로 앞과 함께 견준다(rx-pick-yoy AC-17602.1). 다른 카드는 cmp 'yoy'일 때만 쓴다.
+  // 한 해는 비교할 해가 이미 작년이라 yoy가 없다(AC-17704.7)
+  const period: BoardPeriod = {
+    key: keyed.a?.key ?? 'custom',
+    name: a.name,
+    range: a.range,
+    prev: b.range,
+    prevName: b.name,
+    yoy: unit === 'month' ? yearBefore(a.range) : null,
+    partial: false,
+    savedAt,
+    today,
+    span: unit,
+    ...(grain === null ? {} : { grain }),
+  }
   // 비교할 달이 작년 같은 달이 아니면 작년 같은 달 매출 · 날 숫자도 읽는다 — 위 칸 · 3 · 42가 두 비교를 함께 본다(stats-restore AC-17701.6)
   const year = yearAgoOf(period) !== null
   return {
@@ -283,7 +372,7 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
     askPrev: b.range,
     savedPrev: keyed.a?.prev ?? null,
     sides,
-    base: baseOf(b.name, b.range, today, { pair: true, want: keyed.b?.want ?? { kind: 'custom' }, key: keyed.b?.key ?? 'custom', unit }),
+    base: baseOf(b.name, b.range, today, { pair: true, want: keyed.b?.want ?? { kind: 'custom' }, key: keyed.b?.key ?? 'custom', unit, ...(grain === null ? {} : { grain }) }),
   }
 }
 
@@ -318,6 +407,12 @@ export function spanCalendar(view: ViewPick, unit: SpanUnit, side: Side, shown: 
   const year = shown.slice(0, 4)
   const first = monthOf(FIRST_DAY)
   const last = monthOf(yesterdayOf(clock))
+  // 한 해: 2020년 ~ 올해(끝난 날이 든 해) 칸 하나씩, 넘기기 없음(AC-17704.2)
+  if (unit === 'year') {
+    const count = Number(last.slice(0, 4)) - Number(first.slice(0, 4)) + 1
+    const years = Array.from({ length: count }, (_, i) => String(Number(first.slice(0, 4)) + i))
+    return { title: `${yearName(years[0]!)} – ${yearName(years.at(-1)!)}`, prev: null, next: null, rows: [{ week: null, days: years.map((value) => cell(value, yearName(value), yearName(value))) }] }
+  }
   const nav = (n: number) => {
     const to = addMonths(shown, n)
     const reach = unit === 'month' ? to.slice(0, 4) >= first.slice(0, 4) && to.slice(0, 4) <= last.slice(0, 4) : to >= first && to <= last

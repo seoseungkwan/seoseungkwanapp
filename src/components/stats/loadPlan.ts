@@ -215,16 +215,20 @@ function timeText(plan: LoadPlan): string {
   return days <= HALF_MINUTE_DAYS ? '30초쯤 걸려요.' : '1분쯤 걸려요.'
 }
 
+// 한 해 보기(stats-restore AC-17704.3): 보는 해(1월 1일부터, 이름 'YYYY년')를 비교할 해와 견주는 고르기. 해 고르기(kind 'year')는 비교할 쪽을 고르지 않아 '기간' 그대로다
+const isYearView = (range: StatsRange) => range.against === true && range.current.from.endsWith('-01-01') && range.name === yearName(range.current.from)
+
 // 단추 아래 안내 줄(AC-3301.3·AC-3301.4). 날짜 글은 비교 글처럼 해가 같으면 해 없이, 넘으면 양 끝에 해.
 // 불러오기 하나로 환자·처방·매출을 함께 읽는다(stats-revenue AC-4108.1·기본값 12): 첫 줄 끝은 '…의 환자·처방·매출을 함께 읽어요.' · '…을 2년씩 n번에 나눠 읽어요.'
-// 지난 기간 계획은 조각이 2년이 아니라 '2년씩 '을 뺀다(stats-view-load AC-8901.6)
+// 지난 기간 계획은 조각이 2년이 아니라 '2년씩 '을 뺀다(stats-view-load AC-8901.6). 한 해 보기는 '지금 보는 해(2026년)와 비교할 2025년이 든 …'
 export function loadHint(today: string, range: StatsRange, plan: LoadPlan): string {
   const dates = spanLabel(plan.whole, false)
   const { span } = plan
   let head: string
   if (span === 'view') {
     const names = [range.previous.name, ...(range.lastYear === null || range.against === true ? [] : [range.lastYear.name])].join('·')
-    head = `지금 보는 기간(${range.name})과 비교할 ${names}${hasFinal(names) ? '이' : '가'} 든 ${dates}`
+    const seen = isYearView(range) ? '해' : '기간'
+    head = `지금 보는 ${seen}(${range.name})${hasFinal(seen) ? '과' : '와'} 비교할 ${names}${hasFinal(names) ? '이' : '가'} 든 ${dates}`
   } else {
     head = (span === '1y' || span === '2y') && plan.whole.from === spanFirst(today, span) ? `${dates}${SPAN_TAG[span]}` : dates
   }

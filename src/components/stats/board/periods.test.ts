@@ -14,6 +14,7 @@ import {
   wantOf,
   type PeriodPick,
 } from './periods'
+import type { BoardPeriod } from '@/types/statsBoard'
 import { rangeOf } from '../view'
 
 // 기간 줄 · 탭 줄 오른쪽 기간 글(spec stats-board REQ-10003, 시안 docs/mockups/stats-board/notes.md '기간 줄' · '탭 줄').
@@ -268,5 +269,31 @@ describe('AC-12603.5 하루 · 한 주 · 한 달의 기간 글(spec stats-compa
     expect(['12/11 (금)', '12/5 (토)', '12/7 주', '11월'].map((word) => `${word}${josa(word, '은')}`)).toEqual(['12/11 (금)은', '12/5 (토)는', '12/7 주는', '11월은'])
     expect(['12/5 (토)', '11월'].map((word) => josa(word, '이'))).toEqual(['가', '이'])
     expect(josa('12월 (1–11일)', '과')).toBe('과')
+  })
+})
+
+describe('AC-17704.3 한 해 기간 줄 글(stats-restore)', () => {
+  const yearPeriod = (range: { from: string; to: string }, prev: { from: string; to: string }, name: string, prevName: string): BoardPeriod => ({
+    key: 'custom',
+    name,
+    range,
+    prev,
+    prevName,
+    yoy: null,
+    partial: false,
+    savedAt: null,
+    today: '2026-12-21',
+    span: 'year',
+    grain: 'month',
+  })
+
+  it('AC-17704.3: 끝나지 않은 해는 `1/1–12/20` · `2025년 같은 때(1/1–12/20)와 비교`, 다 찬 해는 `2024년(1/1–12/31)과 비교`다', () => {
+    const open = yearPeriod({ from: '2026-01-01', to: '2026-12-20' }, { from: '2025-01-01', to: '2025-12-20' }, '2026년', '2025년')
+    expect(rangeText(open.range)).toBe('1/1–12/20')
+    expect(compareText(open)).toBe('2025년 같은 때(1/1–12/20)와 비교')
+    const full = yearPeriod({ from: '2025-01-01', to: '2025-12-31' }, { from: '2024-01-01', to: '2024-12-31' }, '2025년', '2024년')
+    expect(rangeText(full.range)).toBe('1/1–12/31')
+    expect(compareText(full)).toBe('2024년(1/1–12/31)과 비교')
+    expect(periodText(open)).toBe('2026년 · 2025년과 비교')
   })
 })

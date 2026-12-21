@@ -1135,3 +1135,29 @@ describe('AC-17701.6 한 달 보기에 작년 같은 달이 있어도 불러오�
     }
   })
 })
+
+describe('AC-17704.3 한 해 보기 불러오기 안내 글(stats-restore)', () => {
+  // 시안 ④와 같은 날: 오늘 2026-12-21, 끝난 날 12-20. 한 해 보기는 보는 해(월별)를 앞 해와 견주는 고르기다(viewPick spanPlan)
+  const DEC = '2026-12-21'
+  const yearView = (year: string, to: string, prevTo: string) =>
+    rangeOf(
+      DEC,
+      { kind: 'against', of: { kind: 'custom', unit: 'month', from: `${year}-01-01`, to }, base: { from: `${Number(year) - 1}-01-01`, to: prevTo, name: `${Number(year) - 1}년` }, name: `${Number(year)}년` },
+      false,
+    )
+
+  it('AC-17704.3: `지금 보는 해(2026년)와 비교할 2025년이 든 2025년 1월 1일 – 2026년 12월 21일의 환자·처방·매출을 함께 읽어요.`', () => {
+    const range = yearView('2026', '2026-12-20', '2025-12-20')
+    const hint = loadHint(DEC, range, planLoad(DEC, range, 'view', { from: '2025-01-01', to: '2026-12-20' }))
+    expect(hint.startsWith('지금 보는 해(2026년)와 비교할 2025년이 든 2025년 1월 1일 – 2026년 12월 21일의 환자·처방·매출을 함께 읽어요.')).toBe(true)
+  })
+
+  it('AC-17704.3: 다 찬 해도 `지금 보는 해(2025년)와 비교할 2024년이 든 …`이고, 해 고르기(비교할 쪽을 고르지 않음) · 한 달 보기 글은 그대로다', () => {
+    const full = yearView('2025', '2025-12-31', '2024-12-31')
+    expect(loadHint(DEC, full, planLoad(DEC, full, 'view'))).toContain('지금 보는 해(2025년)와 비교할 2024년이 든 2024년 1월 1일 – ')
+    const pick = pickRange(DEC, { kind: 'year', year: '2025' }, false)
+    expect(loadHint(DEC, pick, planLoad(DEC, pick, 'view'))).toContain('지금 보는 기간(2025년)과 비교할 2024년이 든 ')
+    const month = rangeOf(DEC, { kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' }, name: '11월' }, false)
+    expect(loadHint(DEC, month, planLoad(DEC, month, 'view'))).toContain('지금 보는 기간(11월)과 비교할 10월이 든 ')
+  })
+})

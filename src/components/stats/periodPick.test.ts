@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { compareNumbers } from '@/lib/analytics/compare'
-import { checkCustom, defaultPick, lastDayOf, pickRange, pickReportText, stepPick, type StatsPick } from './periodPick'
+import { againstRange, checkCustom, defaultPick, lastDayOf, pickRange, pickReportText, stepPick, type StatsPick } from './periodPick'
 import type { Delta } from '@/types/analysis'
 import type { StatsRange, SummaryCell } from './view'
 
@@ -414,5 +414,25 @@ describe('periodPick.ts 소스', () => {
     const imports = source.match(/^import .+$/gm) ?? []
     for (const line of imports.filter((line) => line.includes("'./view'"))) expect(line).toMatch(/^import type /)
     expect(source).not.toMatch(/new Date|Date\.now|todayInKorea/)
+  })
+})
+
+describe('AC-17704.6 · AC-17704.7 한 해 · 그래프 칸 고르기의 기간(stats-restore)', () => {
+  // 시안 ④와 같은 날: 오늘 2026-12-21, 끝난 날 12-20
+  const DEC = '2026-12-21'
+  const against = (of: StatsPick, base: { from: string; to: string; name: string }, name: string) => againstRange(DEC, pickRange(DEC, of, false), base, name)
+
+  it('AC-17704.7: 한 해는 보는 해(월별) ↔ 앞 해 같은 월 · 일까지 하나뿐이고 작년 칸은 따로 없다', () => {
+    const range = against({ kind: 'custom', unit: 'month', from: '2026-01-01', to: '2026-12-20' }, { from: '2025-01-01', to: '2025-12-20', name: '2025년' }, '2026년')
+    expect(range).toMatchObject({ name: '2026년', bucket: 'month', grain: 'day', lastYear: null, against: true, load: { from: '2025-01-01', to: DEC } })
+    expect(span(range.current)).toEqual({ from: '2026-01-01', to: '2026-12-20' })
+    expect(range.previous).toMatchObject({ from: '2025-01-01', to: '2025-12-20', name: '2025년' })
+  })
+
+  it('AC-17704.6: 고른 그래프 칸이 기간의 칸(bucket)이다 — 다 찬 달 · 자른 달 모두', () => {
+    const base = { from: '2026-10-01', to: '2026-10-31', name: '10월' }
+    expect(against({ kind: 'month', unit: 'week', month: '2026-11' }, base, '11월').bucket).toBe('week')
+    expect(against({ kind: 'month', unit: 'day', month: '2026-11' }, base, '11월').bucket).toBe('day')
+    expect(against({ kind: 'custom', unit: 'week', from: '2026-12-01', to: '2026-12-20' }, { from: '2026-11-01', to: '2026-11-20', name: '11월' }, '12월').bucket).toBe('week')
   })
 })

@@ -138,8 +138,8 @@ export type BoardPeriod = {
   partial: boolean
   savedAt: string | null
   today: string
-  /** 하루 · 한 주 · 한 달로 볼 때(spec stats-compare): prev가 고른 상대이고 카드가 두 쪽을 나란히 보인다 */
-  span?: 'day' | 'week' | 'month'
+  /** 하루 · 한 주 · 한 달 · 한 해로 볼 때(spec stats-compare · stats-restore AC-17704.7): prev가 고른 상대이고 카드가 두 쪽을 나란히 보인다 */
+  span?: 'day' | 'week' | 'month' | 'year'
   /** 여러 날을 '작년 같은 때'와 볼 때: prev가 작년 같은 날짜다 */
   vs?: 'year'
   /** 그래프 칸을 고른 값(stats-restore AC-17704.6 — 보기 계획이 채움). 없으면 기간 길이로 정한다(board/grain.ts graphGrain) */

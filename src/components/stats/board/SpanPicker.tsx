@@ -20,6 +20,7 @@ import {
 // 보는 쪽 · 비교할 쪽 하나 고르기(spec stats-compare AC-12603.3, 시안 index.html .step · .pop · .cal): ◀ [긴 이름 ▾] ▶와 달력.
 // 어느 날을 고를 수 있는지 · 앞뒤로 어디로 가는지는 viewPick의 순수 함수가 정하고 여기서는 그리기만 한다.
 // 달력은 고르거나 Esc면 닫히고 초점이 날짜 단추로 돌아간다. 바깥을 누르면 닫히기만 한다(누른 곳의 초점을 뺏지 않는다)
+// 한 해(stats-restore AC-17704.1 · AC-17704.2, 시안 ④ ◀ 2026년 ▶): 보는 해는 ◀ ▶ · 2020년 ~ 올해 해 칸, 비교할 해는 늘 앞 해라 ◀ ▶ · 고르기가 막혀 있다
 
 const SIDE_WORD: Record<Side, string> = { a: '보는', b: '비교할' }
 const WEEK_HEAD = ['월', '화', '수', '목', '금', '토', '일']
@@ -27,7 +28,7 @@ const WEEK_HEAD = ['월', '화', '수', '목', '금', '토', '일']
 const RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const BOX = 'inline-flex h-8 items-stretch overflow-clip rounded-control border border-line-strong bg-surface'
 const ARROW = `inline-flex w-7.5 cursor-pointer items-center justify-center text-ink-2 not-disabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-35 ${RING}`
-const NOW = `inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-x border-line pr-2 pl-3 text-small font-semibold ${RING}`
+const NOW = `inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-x border-line pr-2 pl-3 text-small font-semibold disabled:cursor-default ${RING}`
 const POP = 'absolute top-full left-0 z-30 mt-1 w-69 rounded-float border border-line bg-surface p-3 shadow-float'
 const NAV = 'inline-grid size-7 cursor-pointer place-items-center rounded-control text-ink-2 not-disabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-accent'
 const DAY = 'h-8 rounded-control text-center text-small leading-8'
@@ -68,6 +69,7 @@ export function SpanPicker({ view, unit, side, clock, onView }: Props) {
   const value = sideValue(view, unit, side, clock)
   const not = side === 'b' ? sideValue(view, unit, 'a', clock) : null
   const { long } = sidesOf(view, unit, clock)[side]
+  const fixed = unit === 'year' && side === 'b' // 비교할 해는 고르지 않는다
 
   const set = (next: string) => onView(side === 'a' ? setA(view, unit, next, clock) : setB(view, unit, next, clock))
   const close = () => {
@@ -86,7 +88,7 @@ export function SpanPicker({ view, unit, side, clock, onView }: Props) {
   }, [open])
 
   const arrow = (dir: -1 | 1): ReactNode => {
-    const to = stepValue(unit, value, dir, not, clock)
+    const to = fixed ? null : stepValue(unit, value, dir, not, clock)
     return (
       <button type="button" className={ARROW} aria-label={`${name} 하나 ${dir < 0 ? '앞으로' : '뒤로'}`} disabled={to === null} onClick={() => to !== null && (setShown(null), set(to))}>
         <Icon path={dir < 0 ? LEFT : RIGHT} />
@@ -109,14 +111,15 @@ export function SpanPicker({ view, unit, side, clock, onView }: Props) {
         <button
           ref={button}
           type="button"
-          className={`${NOW} ${open ? 'bg-accent-soft text-accent-strong' : 'text-st-ink hover:bg-canvas'}`}
-          aria-haspopup="dialog"
-          aria-expanded={open}
+          className={`${NOW} ${open ? 'bg-accent-soft text-accent-strong' : fixed ? 'text-st-ink' : 'text-st-ink hover:bg-canvas'}`}
+          aria-haspopup={fixed ? undefined : 'dialog'}
+          aria-expanded={fixed ? undefined : open}
           aria-label={`${name} 고르기, 지금 ${long}`}
+          disabled={fixed}
           onClick={() => setShown(open ? null : calendarMonth(view, unit, side, clock))}
         >
           {long}
-          <Icon path={DOWN} />
+          {fixed ? null : <Icon path={DOWN} />}
         </button>
         {arrow(1)}
       </span>
@@ -151,18 +154,24 @@ function Calendar({ view, unit, side, clock, shown, name, onShown, onPick }: Omi
     const now = list.find((cell) => cell.dataset.cell === side) ?? list[0]
     now?.focus({ preventScroll: true })
   }, [side])
+  // 한 해 칸은 2020년 ~ 올해를 한 번에 보여 넘기기가 없다
+  const nav = unit !== 'year'
   return (
     <div ref={box} role="dialog" aria-label={`${name} 고르기`} className={POP}>
-      <div className="mb-2 flex items-center justify-between text-body font-semibold text-st-ink">
-        <button type="button" className={NAV} aria-label={`앞 ${step}`} disabled={prev === null} onClick={() => prev !== null && onShown(prev)}>
-          <Icon path={LEFT} />
-        </button>
+      <div className={`mb-2 flex items-center text-body font-semibold text-st-ink ${nav ? 'justify-between' : 'justify-center'}`}>
+        {nav ? (
+          <button type="button" className={NAV} aria-label={`앞 ${step}`} disabled={prev === null} onClick={() => prev !== null && onShown(prev)}>
+            <Icon path={LEFT} />
+          </button>
+        ) : null}
         <span aria-live="polite">{title}</span>
-        <button type="button" className={NAV} aria-label={`뒤 ${step}`} disabled={next === null} onClick={() => next !== null && onShown(next)}>
-          <Icon path={RIGHT} />
-        </button>
+        {nav ? (
+          <button type="button" className={NAV} aria-label={`뒤 ${step}`} disabled={next === null} onClick={() => next !== null && onShown(next)}>
+            <Icon path={RIGHT} />
+          </button>
+        ) : null}
       </div>
-      {unit === 'month' ? (
+      {unit === 'month' || unit === 'year' ? (
         <div className="grid grid-cols-4 gap-1">
           {rows[0]!.days.map((cell) => (
             <DayButton key={cell.value} cell={cell} onPick={onPick} tall />

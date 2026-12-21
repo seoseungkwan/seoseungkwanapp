@@ -23,7 +23,7 @@ function draw(unit: SpanUnit, side: Side, start: ViewPick = setUnit(START_VIEW, 
     )
   }
   render(<Box />)
-  const word = { day: '날', week: '주', month: '달' }[unit]
+  const word = { day: '날', week: '주', month: '달', year: '해' }[unit]
   const name = `${side === 'a' ? '보는' : '비교할'} ${word}`
   const now = () => screen.getByRole('button', { name: new RegExp(`^${name} 고르기, 지금 `) })
   const open = () => (fireEvent.click(now()), screen.getByRole('dialog', { name: `${name} 고르기` }))
@@ -112,5 +112,44 @@ describe('AC-12603.3 날짜 단추와 달력', () => {
     expect(pop.textContent).not.toContain('흐린 날')
     fireEvent.click(within(pop).getByRole('button', { name: '2025년 12월' }))
     expect(now().textContent).toBe('2025년 12월 (1–11일)')
+  })
+})
+
+// stats-restore REQ-17704 한 해(시안 docs/mockups/stats-restore ④ ◀ 2026년 ▶). 오늘 12/12, 해 이름 · 날짜는 지어낸 값이다
+describe('AC-17704.1 · AC-17704.2 한 해 단추', () => {
+  it('AC-17704.2: ◀ ▶는 해 하나씩이고 올해에서 ▶ · 2020년에서 ◀는 막힌다', () => {
+    const { now, pickOf, name } = draw('year', 'a')
+    const arrow = (dir: '앞으로' | '뒤로') => screen.getByRole('button', { name: `${name} 하나 ${dir}` }) as HTMLButtonElement
+    expect(now().textContent).toBe('2026년')
+    expect(arrow('뒤로').disabled).toBe(true)
+    fireEvent.click(arrow('앞으로'))
+    expect(pickOf()).toEqual({ a: '2025', rel: 'year', b: null })
+    expect(now().textContent).toBe('2025년')
+    for (let i = 0; i < 5; i += 1) fireEvent.click(arrow('앞으로'))
+    expect(now().textContent).toBe('2020년')
+    expect(arrow('앞으로').disabled).toBe(true)
+    expect(arrow('뒤로').disabled).toBe(false)
+  })
+
+  it('AC-17704.2: 누르면 2020년 ~ 올해 해 칸이 열리고 고르면 그 해를 본다', () => {
+    const { open, now, pickOf } = draw('year', 'a')
+    const pop = open()
+    expect(within(pop).getAllByRole('button').filter((one) => one.dataset.cell !== undefined).map((one) => one.textContent)).toEqual(['2020년', '2021년', '2022년', '2023년', '2024년', '2025년', '2026년'])
+    expect(within(pop).getByRole('button', { name: '2026년' }).className).toContain('bg-accent')
+    expect(pop.textContent).toContain('보는 해비교할 해')
+    fireEvent.click(within(pop).getByRole('button', { name: '2023년' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(now().textContent).toBe('2023년')
+    expect(pickOf()).toEqual({ a: '2023', rel: 'year', b: null })
+  })
+
+  it('AC-17704.1: 비교할 해는 앞 해 하나뿐이라 ◀ · ▶ · 고르기가 막혀 있다', () => {
+    const { now, onView, name } = draw('year', 'b')
+    expect(now().textContent).toBe('2025년')
+    expect((now() as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(now())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    for (const dir of ['앞으로', '뒤로']) expect((screen.getByRole('button', { name: `${name} 하나 ${dir}` }) as HTMLButtonElement).disabled).toBe(true)
+    expect(onView).not.toHaveBeenCalled()
   })
 })
