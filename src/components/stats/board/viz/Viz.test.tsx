@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BoardCtx, ItemSize, Viz as VizModel } from '@/types/statsBoard'
+import type { BoardCtx, GroupChart, ItemSize, Viz as VizModel } from '@/types/statsBoard'
 import { Viz } from './Viz'
 
 // 카드 그림 하나(stats-board TASK-6, design.md §1 Viz · §8 'Viz 그림 높이'): Viz 종류 열여섯을 한 곳에서 그린다.
@@ -396,6 +396,72 @@ describe('TASK-6 그림: 카드 안 탭 · 특수 부품', () => {
     const { container } = render(<Viz viz={viz} size="L" ctx={ALL} mode="stats" readOnly={false} onRow={onRow} />)
     fireEvent.click(container.querySelector('tbody tr')!)
     expect(onRow).toHaveBeenCalledWith('tDS')
+  })
+})
+
+// ── 42 표 그림의 묶음 그래프(stats-restore TASK-11 ①): Viz가 표에 charts · mode를 넘긴다 ─────────
+describe('AC-17705.1: 표 그림 charts를 통계 탭(stats)에서만 그래프로 연다', () => {
+  // 지어낸 묶음 둘(주사 줄은 그래프 자료 없음) · 사흘 칸
+  const chart = (counts: number[]): GroupChart => ({
+    grain: 'day',
+    cells: counts.map((count, i) => ({ label: `11/${i + 1}`, long: `11월 ${i + 1}일`, newCount: 1, returning: count - 1, patients: 40, before: count, partial: false })),
+    openDays: 3,
+    name: '11월',
+    prevName: '10월',
+  })
+  const GROUPS: VizModel = {
+    kind: 'table',
+    table: {
+      head: ['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '10월보다'],
+      rows: [
+        ['물리치료', '9명', '120건', '53.9%', '▼ −6.4%'],
+        ['도수치료', '41명', '271건', '13.8%', '▲ +6.8%'],
+        ['주사', '58명', '392건', '19.9%', '▼ −4.0%'],
+      ],
+      lefts: [0],
+      rowKeys: ['tPT', 'tDS', 'tIJ'],
+    },
+    sortable: true,
+    expandable: false,
+    clickRows: false,
+    charts: { tPT: chart([40, 42, 44]), tDS: chart([10, 12, 14]) },
+  }
+  const FOOT = '줄을 누르면 그 묶음 그래프가 열려요 · 맨 위 칸 이름을 누르면 큰 차례로 줄 세워요'
+  const firsts = (container: HTMLElement) => [...container.querySelector('table')!.tBodies[0]!.rows].map((tr) => tr.querySelector('td')?.textContent)
+  const rowOf = (name: string) => screen.getAllByRole('row').find((tr) => tr.querySelector('td')?.textContent?.replace(/^[▸▾]/, '') === name)!
+
+  it('AC-17705.1: stats 모드면 그래프 자료가 있는 줄마다 ▸ · 표 아래 안내 글이고, 줄을 누르면 ▾ + 그 줄 그래프가 열린다', () => {
+    const { container } = render(<Viz viz={GROUPS} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(firsts(container)).toEqual(['▸물리치료', '▸도수치료', '주사'])
+    expect(screen.getByText(FOOT)).toBeTruthy()
+    expect(screen.queryAllByRole('region')).toHaveLength(0)
+    fireEvent.click(rowOf('도수치료'))
+    expect(rowOf('도수치료').querySelector('td')?.textContent).toBe('▾도수치료')
+    expect(screen.getAllByRole('region').map((el) => el.getAttribute('aria-label'))).toEqual(['도수치료 그래프'])
+    fireEvent.click(rowOf('도수치료'))
+    expect(screen.queryAllByRole('region')).toHaveLength(0)
+  })
+
+  it('AC-17705.1: 카드 안 탭의 표 그림도 같은 모드로 그래프를 연다', () => {
+    const viz: VizModel = { kind: 'tabs', tabs: [{ name: '묶음', viz: GROUPS }] }
+    const { container } = render(<Viz viz={viz} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(firsts(container)).toEqual(['▸물리치료', '▸도수치료', '주사'])
+    fireEvent.click(rowOf('물리치료'))
+    expect(screen.getAllByRole('region').map((el) => el.getAttribute('aria-label'))).toEqual(['물리치료 그래프'])
+  })
+
+  it('AC-17705.1 · AC-17705.4: 보고 미리 보기(preview) · 받는 HTML(report)은 ▸ · 그래프 · 새 아래 글 없이 표만 그린다', () => {
+    for (const mode of ['preview', 'report'] as const) {
+      const { container, unmount } = render(<Viz viz={GROUPS} size="L" ctx={ALL} mode={mode} readOnly />)
+      expect(firsts(container), mode).toEqual(['물리치료', '도수치료', '주사'])
+      expect(screen.queryByText(FOOT)).toBeNull()
+      fireEvent.click(rowOf('도수치료'))
+      expect(screen.queryAllByRole('region')).toHaveLength(0)
+      unmount()
+    }
+    const html = renderToStaticMarkup(<Viz viz={GROUPS} size="L" ctx={ALL} mode="report" readOnly />)
+    expect(html).not.toContain('▸')
+    expect(html).not.toContain('그래프')
   })
 })
 

@@ -108,12 +108,13 @@ export function baseSources(main: BoardSources, base: ViewBase, own: OwnSources)
   return { ...reportSources(main, base.period, own), doctors: main.doctors }
 }
 
-/** [이 기간 불러오기]를 눌러도 두 쪽을 함께 담을 수 없게 먼지(한 번에 읽는 800일보다 떨어짐) */
+/** [이 기간 불러오기]를 눌러도 두 쪽을 함께 담을 수 없게 먼지(한 번에 읽는 800일보다 떨어짐).
+ *  한 달 보기의 작년 같은 달(lastYear)은 비트에서 불러오지 않으므로 재지 않는다(stats-restore AC-17701.6) */
 export function tooFar(today: string, range: StatsRange, plan: Pick<ViewPlan, 'period'>): boolean {
   if (range.against !== true) return false
   const { parts, keepAt } = planLoad(today, range, 'view', spanOf(plan.period))
   const kept = parts[keepAt]!.read
-  const span = readSpan(range)
+  const span = readSpan({ ...range, lastYear: null })
   return compareYmd(kept.from, span.from) > 0 || compareYmd(kept.to, span.to) < 0
 }
 

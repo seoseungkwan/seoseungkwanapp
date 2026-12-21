@@ -61,7 +61,8 @@ afterEach(() => {
 })
 
 // 그림(표) · 글 안에 스스로 앞 기간과 견준 칸이 있는 카드: 비교할 쪽에는 그 칸이 비므로 큰 숫자만 본다
-const OWN_COMPARE: readonly ItemId[] = ['cRX', 'c42', 'c43', 'c102']
+// (c21 동네 증감 칸 · 견줌 글은 바로 앞 기간과 견줄 때만 — 비교할 쪽에는 없다, stats-restore AC-17710.2)
+const OWN_COMPARE: readonly ItemId[] = ['cRX', 'c42', 'c43', 'c102', 'c21']
 
 describe('AC-12607.1 baseSources · withBase — 그 기간을 보는 쪽으로 골랐을 때와 같은 값', () => {
   const clinic = testClinic('many')
@@ -197,6 +198,18 @@ describe('REQ-12607 까닭 · 거리 · 날 수', () => {
     expect(tooFar(TODAY, rangeOf(TODAY, year.choice, false), year)).toBe(false)
     const plain = viewPlan(START_VIEW, CLOCK, null)
     expect(tooFar(TODAY, rangeOf(TODAY, plain.choice, false), plain)).toBe(false)
+  })
+
+  it('AC-17701.6: 한 달 보기는 작년 같은 달(lastYear)을 들고 있어도 그 쪽은 불러오지 않으므로 너무 멀다고 하지 않는다', () => {
+    const range = rangeOf(TODAY, MONTHS.choice, false)
+    expect(range.lastYear).toMatchObject({ from: '2025-11-01', to: '2025-11-30' })
+    expect(tooFar(TODAY, range, MONTHS)).toBe(false)
+    // 비교할 달이 몇 달 앞이어도 두 달이 한 번에 읽히면 그대로 멀지 않다
+    const spring = planOf('month', '2026-11', '2026-03')
+    expect(tooFar(TODAY, rangeOf(TODAY, spring.choice, false), spring)).toBe(false)
+    // 두 달 자체가 한 번에 읽는 길이보다 떨어지면 지금처럼 멀다
+    const far = planOf('month', '2026-11', '2023-11')
+    expect(tooFar(TODAY, rangeOf(TODAY, far.choice, false), far)).toBe(true)
   })
 
   it('AC-12607.1: 진료한 날 수는 환자가 있던 날만 센다', () => {

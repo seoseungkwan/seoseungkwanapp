@@ -116,7 +116,7 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
   const rxYear = yearAgoOf(period)
   // 달 하나면 3 · 42가 작년 같은 날들과도 견준다(stats-restore AC-17701.7) — 그 날들 매출(안 읽는 날만) · 묶음 줄
   const yearSales = rxYear === null ? [] : unread(rxYear, [base, before]).flatMap((range) => chunks(range)).map((range) => admin('sales_days', range))
-  const yearGroups = rxYear === null ? [] : chunks(rxYear).map((range) => compare('day_groups', range))
+  const yearGroups = rxYear === null ? [] : unread(rxYear, [both]).flatMap((range) => chunks(range)).map((range) => compare('day_groups', range))
 
   const common: ReadStep[] = [
     { id: `admin_uis_rows|clinic_emr|${today}|${today}`, fn: 'admin_uis_rows', kind: 'clinic_emr', ...still },

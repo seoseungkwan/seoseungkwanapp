@@ -102,7 +102,8 @@ export function Viz(props: VizProps) {
     case 'sentences':
       return <SentencesBlock viz={viz} size={size} />
     case 'table':
-      return <Table table={viz.table} sortable={viz.sortable} expandable={viz.expandable} clickRows={viz.clickRows} ctx={ctx} onRow={onRow} />
+      // 42 묶음 그래프(stats-restore AC-17705.1): charts는 stats 모드(통계 탭 · 의원 비교 카드)에서만 Table이 연다
+      return <Table table={viz.table} sortable={viz.sortable} expandable={viz.expandable} clickRows={viz.clickRows} ctx={ctx} onRow={onRow} charts={viz.charts} mode={mode} />
     case 'tabs':
       return <Tabs viz={viz} size={size} ctx={ctx} mode={mode} readOnly={readOnly} onRow={onRow} onPick={onPick} scale={scale} narrow={narrow} />
     case 'custom': {
