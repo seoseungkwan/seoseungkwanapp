@@ -1,13 +1,26 @@
 import { docKey } from '@/lib/analytics/board/docKey'
 import type { MixLite, PatientsCut, PatientsDoc, PatientsTotals, SplitLite } from '@/lib/analytics/board/patients'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, NumUnit, TableModel, Viz } from '@/types/statsBoard'
+import type { PatientValueLine } from '@/types/stats'
 import type { BoardData, ModelMap } from '../collect'
-import type { DaySums, PatientsSlice } from '../collect/patients'
+import type { DaySums, PatientsSlice, PatientsValue, TownLists } from '../collect/patients'
 
 // 환자 탭 카드 모델(spec stats-board REQ-10012 · REQ-10004, design.md §1): 항목 id → (BoardData, 거르기) → CardModel, 순수.
 // 받는 HTML도 이 파일을 담으므로 타입 말고는 아무것도 불러오지 않는다.
 // 거르기가 꺼져 있으면 이미 있는 카드는 저장된 숫자(지금 셈과 같은 값)를, 켜져 있으면 Worker 합계(totals)의 그 칸을 쓴다.
-// 비율은 소수 첫째까지 버림, 만원은 버림, 금액은 원 단위 정수(requirements '말 규칙')
+// 비율은 소수 첫째까지 버림, 만원은 버림, 금액은 원 단위 정수(requirements '말 규칙').
+// stats-restore(design.md §6 · §9 · §10): 23 그림 'c23:rsv'(신환 · 90일초진 두 줄) · 6 탭 [달마다 | 받은 치료별]('c6:care') · 21 동네 구·시 / 동 줄과 견줌 글.
+// 부품 자료 타입은 여기서 내보낸다(custom/patients.tsx가 그린다)
+
+/** 'c23:rsv' 한 줄: 이름 · 이름 뒤 흐린 글 · 예약 수/사람 수 · 예약률 */
+export type RsvRow = { label: string; sub: string; mid: string; value: string }
+/** 'c23:rsv' 자료: 신환 · 90일초진 두 줄과 아래 글(마감 안 한 날) */
+export type RsvData = { rows: RsvRow[]; note: string }
+/** 'c6:care' 한 줄: 받은 치료 이름 · 1명당 금액(막대 값) · `{금액} · {n}명` · 그 밖 줄(회색) */
+export type CareRow = { label: string; value: number; text: string; rest: boolean }
+export type CareData = { rows: CareRow[] }
+/** 'c21' 자료: [전체 | 신환] 세 목록. towns = 동네 구·시 / 동 줄(비트 칸 환자층만), note = 증감 견줌 글(증감을 보일 때만 — null이면 증감 칸이 없다) */
+export type MixData = { all: MixLite; new: MixLite; towns?: { all: TownLists; new: TownLists } | null; note?: string | null }
 
 // ── 글 · 수 ─────────────────────────────────────────────
 
@@ -19,6 +32,7 @@ const manText = (won: number) => (Math.abs(won) >= 10_000 ? `${comma(Math.floor(
 const one = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const pct = (value: number | null) => (value === null ? '–' : `${one(value)}%`)
 const md = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`
+const longDate = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
 const num = (value: number, unit: NumUnit, digits: 0 | 1 = 0): Num => ({ value, unit, digits })
 
 function hasFinal(word: string): boolean {
@@ -209,6 +223,52 @@ function visitsCard(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 6 신환 1명당 매출 ───────────────────────────────────
 
+// 금액 글(옛 PatientValueSection wonText): 만 원 아래까지 — '3만 2,000원' · '12만 원' · '6,800원' · '1억 2,345만 678원', 원 미만 버림
+const MINUS = '−'
+const count = (n: number) => `${n <= -1 ? MINUS : ''}${comma(Math.trunc(Math.abs(n)))}`
+function wonText(won: number): string {
+  const n = Math.trunc(won)
+  const abs = Math.abs(n)
+  const sign = n < 0 ? MINUS : ''
+  if (abs < 10_000) return `${count(n)}원`
+  const man = Math.trunc(abs / 10_000)
+  const eok = Math.trunc(man / 10_000)
+  const rest = man % 10_000
+  const head = eok === 0 ? `${sign}${comma(rest)}만` : rest === 0 ? `${sign}${eok}억` : `${sign}${eok}억 ${comma(rest)}만`
+  const won1 = abs % 10_000
+  return won1 === 0 ? `${head} 원` : `${head} ${comma(won1)}원`
+}
+
+const CARE_ONLY = '진료만'
+const CARE_REST = '그 밖'
+const CARE_JOIN = ' + '
+
+// 받은 치료 이름(옛 careName): 없으면 진료만, 하나면 '진료 + {묶음}', 둘 이상이면 지금 묶음 차례로 ' + '. 지금 묶음에 없는 열쇠가 있으면 null(그리지 않음)
+function careName(keys: readonly string[], data: BoardData): string | null {
+  const groups = data.clinic.groups
+  const at = keys.map((key) => groups.findIndex((group) => group.key === key))
+  if (at.some((i) => i < 0)) return null
+  const names = [...at].sort((a, b) => a - b).map((i) => groups[i]?.name ?? '')
+  if (names.length === 0) return CARE_ONLY
+  return names.length === 1 ? `진료${CARE_JOIN}${names[0]}` : names.join(CARE_JOIN)
+}
+
+// 6 [받은 치료별] 탭(AC-17709.1 · AC-17709.2): 줄 차례는 받은 그대로(평균이 작은 순, 그 밖은 끝). 그릴 줄이 없으면 null
+function careTab(value: PatientsValue, data: BoardData): { name: string; viz: Viz; note?: string } | null {
+  const rows = (value.lines ?? []).flatMap(({ groups, n, average }: PatientValueLine): CareRow[] => {
+    const label = groups === null ? CARE_REST : careName(groups, data)
+    return label === null ? [] : [{ label, value: Math.trunc(average), text: `${wonText(average)} · ${comma(n)}명`, rest: groups === null }]
+  })
+  if (rows.length === 0) return null
+  const fallback: TableModel = { head: ['받은 치료', '1명당 매출', '신환'], rows: rows.map((row) => [row.label, ...row.text.split(' · ')]), lefts: [0] }
+  const care: CareData = { rows }
+  return {
+    name: '받은 치료별',
+    viz: { kind: 'custom', key: 'c6:care', data: care, fallback },
+    ...(value.perVisit === null ? {} : { note: `한 번 올 때 평균 ${wonText(value.perVisit)}` }),
+  }
+}
+
 function valueCard(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   let value: { n: number; average: number; times: number } | null = filtered(ctx) ? null : slice.value
@@ -223,9 +283,12 @@ function valueCard(data: BoardData, ctx: BoardCtx): CardModel {
   }
   if (value.n === 0) return note('', '이 기간에 신환이 없어요')
   const months = filtered(ctx) ? [] : slice.valueMonths
+  const spark: Viz | null = months.length === 0 ? null : { kind: 'spark', values: months.map((one) => (one.n === 0 ? null : man1(one.average))), partialLast: false }
+  // 처방 전체 · 원장님 안 고름이고 받은 치료별 줄이 있으면 카드 안 탭 [달마다](처음) · [받은 치료별](AC-17709.1). 달마다 줄이 없으면 [받은 치료별] 하나
+  const care = filtered(ctx) || slice.value === null ? null : careTab(slice.value, data)
   return ok({
     num: num(man1(value.average), '만원', 1),
-    viz: months.length === 0 ? null : { kind: 'spark', values: months.map((one) => (one.n === 0 ? null : man1(one.average))), partialLast: false },
+    viz: care === null ? spark : { kind: 'tabs', tabs: [...(spark === null ? [] : [{ name: '달마다', viz: spark }]), care] },
     compare: `신환 ${comma(value.n)}명 · 한 사람이 평균 ${value.times}번 왔어요`,
     table: {
       head: ['항목', '값'],
@@ -242,6 +305,9 @@ function valueCard(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 23 신환 예약률 ─────────────────────────────────────
 
+const RSV_SUB = '예약률 ○ 종류 예약' // 옛 SunapSection RESERVED
+const RSV_CLOSED = '수납일지 마감한 날만'
+
 function reserveCard(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.doc !== null) return { kind: 'dim', why: 'doc' } // 수납일지에는 원장님 칸이 없다
   const { rsv, rsvPrev } = sliceOf(data)
@@ -252,21 +318,31 @@ function reserveCard(data: BoardData, ctx: BoardCtx): CardModel {
   const now = rate(rsv.rsvFirst, rsv.first)
   if (now === null) return note('', '마감한 날에 신환이 없어요')
   const prev = ctx.cmp === 'prev' && rsvPrev !== null ? rate(rsvPrev.rsvFirst, rsvPrev.first) : null
+  const table: TableModel = {
+    head: ['항목', '값'],
+    rows: [
+      ['마감한 날', `${rsv.days}일`],
+      ['신환', `${comma(rsv.first)}명`],
+      ['예약 잡은 신환', `${comma(rsv.rsvFirst)}명`],
+      ['그날 넘겨 마감한 날', `${rsv.late}일`],
+      ['90일초진', `${comma(rsv.d90)}명`],
+      ['예약 잡은 90일초진', `${comma(rsv.rsvD90)}명`],
+    ],
+    lefts: [0],
+  }
+  // 그림 = 신환 · 90일초진 두 줄(옛 SunapSection 예약률 두 칸, AC-17706.1) + 마감 안 한 날 글
+  const line = (label: string, part: number, whole: number): RsvRow => ({ label, sub: RSV_SUB, mid: `${comma(part)}/${comma(whole)}명`, value: pct(rate(part, whole)) })
+  const rsvData: RsvData = {
+    rows: [line('신환', rsv.rsvFirst, rsv.first), line('90일초진', rsv.rsvD90, rsv.d90)],
+    note: rsv.notClosed > 0 ? `${RSV_CLOSED} · 마감 안 한 날 ${comma(rsv.notClosed)}일은 빼고 셈` : RSV_CLOSED,
+  }
   return ok({
     num: num(now, '%', 1),
-    phrase: `신환 ${comma(rsv.first)}명 가운데 ${comma(rsv.rsvFirst)}명이 다음 예약을 잡고 갔어요`,
+    phrase: '신환 예약률',
     delta: tenthDelta(now, prev, '%', true, 'up'),
-    compare: `수납일지를 마감한 ${rsv.days}일만 셌어요${rsv.late > 0 ? ` · 그날 넘겨 마감한 날 ${rsv.late}일` : ''}`,
-    table: {
-      head: ['항목', '값'],
-      rows: [
-        ['마감한 날', `${rsv.days}일`],
-        ['신환', `${comma(rsv.first)}명`],
-        ['예약 잡은 신환', `${comma(rsv.rsvFirst)}명`],
-        ['그날 넘겨 마감한 날', `${rsv.late}일`],
-      ],
-      lefts: [0],
-    },
+    viz: { kind: 'custom', key: 'c23:rsv', data: rsvData, fallback: table },
+    compare: `신환 ${comma(rsv.first)}명 가운데 ${comma(rsv.rsvFirst)}명이 다음 예약을 잡고 갔어요`,
+    table,
   })
 }
 
@@ -382,9 +458,13 @@ function mixTable(mix: MixLite): TableModel {
   }
 }
 
+// 동네 증감 견줌 글(옛 PatientMixSection compareFoot): 비교 기간 이름 + 날짜
+const mixNote = ({ prev, prevName }: BoardPeriod): string | null => (prev === null ? null : `증감은 ${prevName}(${longDate(prev.from)} – ${longDate(prev.to)})의 명 수와 견줬어요.`)
+
 function mixCard(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.rx.kind === 'code') return { kind: 'dim', why: 'rx' } // 환자층은 처방 묶음까지만 나눈다
-  let mix = filtered(ctx) ? null : sliceOf(data).mix
+  const saved = filtered(ctx) ? null : sliceOf(data).mix
+  let mix: MixData | null = saved === null ? null : { all: saved.all, new: saved.new, towns: saved.towns, note: saved.compared ? mixNote(data.period) : null }
   if (mix === null) {
     const totals = totalsOf(data)
     if (isModel(totals)) return totals

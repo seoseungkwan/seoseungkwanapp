@@ -153,7 +153,14 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     const sums = sumClosed(PT_CLOSED.filter((one) => one.day >= Q30.range.from && one.day <= Q30.range.to))
     expect(okOf('c23').num).toEqual({ value: floor1(sums.rsvFirst, sums.first), unit: '%', digits: 1 })
     expect(sums.late).toBeGreaterThan(0)
-    expect(okOf('c23').compare).toBe(`수납일지를 마감한 ${sums.days}일만 셌어요 · 그날 넘겨 마감한 날 ${sums.late}일`)
+    // stats-restore AC-17706.1: 비교 줄은 옛 한 줄 글, 마감한 날 · 넘겨 마감한 날은 [표로 보기]에
+    expect(okOf('c23').compare).toBe(`신환 ${sums.first}명 가운데 ${sums.rsvFirst}명이 다음 예약을 잡고 갔어요`)
+    expect(okOf('c23').table.rows.slice(0, 4)).toEqual([
+      ['마감한 날', `${sums.days}일`],
+      ['신환', `${sums.first}명`],
+      ['예약 잡은 신환', `${sums.rsvFirst}명`],
+      ['그날 넘겨 마감한 날', `${sums.late}일`],
+    ])
     expect(model('c23', DATA, DOC)).toEqual({ kind: 'dim', why: 'doc' })
   })
 
@@ -175,7 +182,7 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     const bit = ptSources(Q30).bit!
     const viz = vizOf('c21', 'custom')
     expect(viz.key).toBe('c21')
-    expect(viz.data).toEqual({ all: liteMix(bit.mix.all), new: liteMix(bit.mix.new) })
+    expect(viz.data).toMatchObject({ all: liteMix(bit.mix.all), new: liteMix(bit.mix.new) })
     expect(okOf('c21').num).toEqual({ value: bit.mix.all.total.people, unit: '명', digits: 0 })
     expect(okOf('c21').compare).toBe(`환자 ${bit.mix.all.total.people}명 · 5명 이상인 항목만 보여요`)
     expect(okOf('c21').phrase).toMatch(/^\S+ 환자가 가장 많아요 \(온 환자의 \d+\.\d%\)$/)
@@ -453,11 +460,8 @@ describe('AC-10034.2 환자 탭 쉬운 말(§19-B models/patients 자리)', () =
     expect(table.rows.map((row) => row[0])).toEqual(['신환', '1명당 매출', '한 사람 평균 내원', ...months])
   })
 
-  it('AC-10034.2: 23 표 줄 이름 늦은 마감 → 그날 넘겨 마감한 날, 넘겨 마감한 날이 없으면 꼬리 글 뒤 칸은 없다', () => {
-    expect(okOf('c23').table.rows.map((row) => row[0])).toEqual(['마감한 날', '신환', '예약 잡은 신환', '그날 넘겨 마감한 날'])
-    const rsv = DATA.slices.patients.rsv
-    if (rsv === null || typeof rsv === 'string') throw new Error('수납일지 합이 없어요')
-    expect(okOf('c23', withSlice({ rsv: { ...rsv, late: 0 } })).compare).toBe(`수납일지를 마감한 ${rsv.days}일만 셌어요`)
+  it('AC-10034.2: 23 표 줄 이름 늦은 마감 → 그날 넘겨 마감한 날(stats-restore AC-17706.1: 그 뒤 90일초진 두 줄)', () => {
+    expect(okOf('c23').table.rows.map((row) => row[0])).toEqual(['마감한 날', '신환', '예약 잡은 신환', '그날 넘겨 마감한 날', '90일초진', '예약 잡은 90일초진'])
   })
 
   it('AC-10034.2: 22 받은 처방이 없으면 이 기간에 받은 처방이 없어요', () => {
@@ -536,5 +540,173 @@ describe('AC-10034.6 비율 글에 %p · 몫을 쓰지 않는다', () => {
       [ALL, DOC, RX, { ...ALL, cmp: 'yoy' as const }, { ...DOC, cmp: 'yoy' as const }].flatMap((ctx) => words(model(item.id, DATA, ctx), item.id)),
     )
     expect(found).toEqual([])
+  })
+})
+
+// ── stats-restore TASK-3: 23 90일초진 예약률 · 6 받은 치료별 · 21 구·시/동(시험 자료는 모두 지어낸 값이다) ──
+
+describe('AC-17706.1 · AC-17706.2 23 90일초진 예약률', () => {
+  const RSV = { days: 20, late: 0, first: 214, rsvFirst: 136, d90: 61, rsvD90: 33, notClosed: 2 }
+  const data = withSlice({ rsv: RSV, rsvPrev: null })
+  const SUB = '예약률 ○ 종류 예약'
+
+  it('AC-17706.1: 큰 숫자 63.5% · 옆 글 신환 예약률 · 비교 줄 옛 한 줄 글, 그림은 c23:rsv 두 줄 + 마감 안 한 날 글', () => {
+    const card = okOf('c23', data)
+    expect(card.num).toEqual({ value: 63.5, unit: '%', digits: 1 })
+    expect(card.phrase).toBe('신환 예약률')
+    expect(card.compare).toBe('신환 214명 가운데 136명이 다음 예약을 잡고 갔어요')
+    const viz = vizOf('c23', 'custom', data)
+    expect(viz.key).toBe('c23:rsv')
+    expect(viz.data).toEqual({
+      rows: [
+        { label: '신환', sub: SUB, mid: '136/214명', value: '63.5%' },
+        { label: '90일초진', sub: SUB, mid: '33/61명', value: '54.0%' },
+      ],
+      note: '수납일지 마감한 날만 · 마감 안 한 날 2일은 빼고 셈',
+    })
+    expect(viz.fallback).toEqual(card.table)
+  })
+
+  it('AC-17706.1: [표로 보기] 표는 지금 줄 뒤에 90일초진 · 예약 잡은 90일초진 줄', () => {
+    expect(okOf('c23', data).table).toEqual({
+      head: ['항목', '값'],
+      rows: [
+        ['마감한 날', '20일'],
+        ['신환', '214명'],
+        ['예약 잡은 신환', '136명'],
+        ['그날 넘겨 마감한 날', '0일'],
+        ['90일초진', '61명'],
+        ['예약 잡은 90일초진', '33명'],
+      ],
+      lefts: [0],
+    })
+  })
+
+  it('AC-17706.1: 마감 안 한 날이 0일이면 아래 글은 수납일지 마감한 날만', () => {
+    const viz = vizOf('c23', 'custom', withSlice({ rsv: { ...RSV, notClosed: 0 }, rsvPrev: null }))
+    expect((viz.data as { note: string }).note).toBe('수납일지 마감한 날만')
+  })
+
+  it('AC-17706.1: 증감은 지금 그대로(지난 기간 마감한 날 예약률과 견줌)', () => {
+    const prev = { ...RSV, first: 200, rsvFirst: 123 }
+    expect(okOf('c23', withSlice({ rsv: RSV, rsvPrev: prev })).delta).toEqual({ abs: 2, pct: null, unit: '%', rate: true, better: 'up' })
+  })
+
+  it('AC-17706.2: 90일초진이 0명이면 그 줄은 0/0명 · –', () => {
+    const viz = vizOf('c23', 'custom', withSlice({ rsv: { ...RSV, d90: 0, rsvD90: 0 }, rsvPrev: null }))
+    expect((viz.data as { rows: unknown[] }).rows[1]).toEqual({ label: '90일초진', sub: SUB, mid: '0/0명', value: '–' })
+  })
+
+  it('AC-17706.2: 마감한 날이 없거나 · 수납일지를 못 읽었거나 · 원장님을 고르면 지금 글 · 흐림 그대로', () => {
+    expect(model('c23', withSlice({ rsv: { ...RSV, days: 0 } }))).toEqual({ kind: 'empty', note: { title: '', text: '보는 기간에 수납일지를 마감한 날이 없어요' } })
+    expect(model('c23', withSlice({ rsv: 'failed' }))).toEqual({ kind: 'empty', note: { title: '', text: '수납일지를 읽지 못했어요' } })
+    expect(model('c23', withSlice({ rsv: 'reading' }))).toEqual({ kind: 'empty', note: { title: '', text: '수납일지를 읽는 중이에요' } })
+    expect(model('c23', withSlice({ rsv: null }))).toEqual({ kind: 'empty', note: { title: '', text: '수납일지를 읽으면 보여요' } })
+    expect(model('c23', data, DOC)).toEqual({ kind: 'dim', why: 'doc' })
+  })
+})
+
+describe('AC-17709.1 ~ AC-17709.3 6 신환 1명당 매출 받은 치료별', () => {
+  const [g1, g2, g3] = DATA.clinic.groups
+  const LINES = [
+    { groups: [], n: 72, average: 32_000 },
+    { groups: [g1!.key], n: 53, average: 68_400 },
+    { groups: [g3!.key], n: 41, average: 91_000 },
+    { groups: [g2!.key], n: 18, average: 120_000 },
+    { groups: [g3!.key, g2!.key], n: 12, average: 214_000 },
+    { groups: ['t0000000000000000'], n: 9, average: 50_000 },
+    { groups: null, n: 36, average: 156_000 },
+  ]
+  const VALUE = { n: 232, average: 86_000, times: 2, perVisit: 43_100, lines: LINES }
+  const data = withSlice({ value: VALUE })
+  const plainData = withSlice({ value: { ...VALUE, lines: null } })
+  const CARE = [
+    { label: '진료만', value: 32_000, text: '3만 2,000원 · 72명', rest: false },
+    { label: `진료 + ${g1!.name}`, value: 68_400, text: '6만 8,400원 · 53명', rest: false },
+    { label: `진료 + ${g3!.name}`, value: 91_000, text: '9만 1,000원 · 41명', rest: false },
+    { label: `진료 + ${g2!.name}`, value: 120_000, text: '12만 원 · 18명', rest: false },
+    { label: `${g2!.name} + ${g3!.name}`, value: 214_000, text: '21만 4,000원 · 12명', rest: false },
+    { label: '그 밖', value: 156_000, text: '15만 6,000원 · 36명', rest: true },
+  ]
+
+  it('AC-17709.1: 큰 숫자 · 증감 · 비교 줄 · 표는 그대로, 그림은 카드 안 탭 [달마다] · [받은 치료별]', () => {
+    const plain = okOf('c6', plainData)
+    const card = okOf('c6', data)
+    expect(card.num).toEqual(plain.num)
+    expect(card.delta).toEqual(plain.delta)
+    expect(card.compare).toBe(plain.compare)
+    expect(card.compare).toBe('신환 232명 · 한 사람이 평균 2번 왔어요')
+    expect(card.table).toEqual(plain.table)
+    const tabs = vizOf('c6', 'tabs', data)
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['달마다', '받은 치료별'])
+    expect(plain.viz?.kind).toBe('spark')
+    expect(tabs.tabs[0]?.viz).toEqual(plain.viz)
+  })
+
+  it('AC-17709.1 · AC-17709.2: [받은 치료별] = 줄마다 이름 · 1명당 금액 · 명(받은 차례, 그 밖은 끝 회색), 아래 글 한 번 올 때 평균', () => {
+    const care = vizOf('c6', 'tabs', data).tabs[1]!
+    expect(care.note).toBe('한 번 올 때 평균 4만 3,100원')
+    expect(care.viz).toEqual({
+      kind: 'custom',
+      key: 'c6:care',
+      data: { rows: CARE },
+      fallback: { head: ['받은 치료', '1명당 매출', '신환'], rows: CARE.map((one) => [one.label, one.text.split(' · ')[0]!, one.text.split(' · ')[1]!]), lefts: [0] },
+    })
+  })
+
+  it('AC-17709.2: 금액 글은 만 원 아래까지(6,800원 · 12만 원 · 1억 2,345만 678원), 원 미만은 버린다', () => {
+    const lines = [
+      { groups: [], n: 5, average: 6_800.9 },
+      { groups: [], n: 6, average: 120_000 },
+      { groups: [], n: 7, average: 123_450_678 },
+    ]
+    const care = vizOf('c6', 'tabs', withSlice({ value: { ...VALUE, perVisit: 9_999, lines } })).tabs[1]!
+    const rows = (care.viz as { data: { rows: { text: string }[] } }).data.rows
+    expect(rows.map((one) => one.text)).toEqual(['6,800원 · 5명', '12만 원 · 6명', '1억 2,345만 678원 · 7명'])
+    expect(care.note).toBe('한 번 올 때 평균 9,999원')
+  })
+
+  it('AC-17709.2: 달마다 줄이 없으면 [받은 치료별] 탭 하나다', () => {
+    const tabs = vizOf('c6', 'tabs', withSlice({ value: VALUE, valueMonths: [] }))
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['받은 치료별'])
+  })
+
+  it('AC-17709.3: 처방이나 원장님을 고르거나 · 받은 치료별 줄이 없으면(옛 도우미 · 저장본) · 그릴 줄이 없으면 지금 그림 그대로', () => {
+    for (const ctx of [DOC, RX]) expect(model('c6', data, ctx), JSON.stringify(ctx)).toEqual(model('c6', plainData, ctx))
+    expect(okOf('c6', withSlice({ value: { ...VALUE, lines: [] } })).viz).toEqual(okOf('c6', plainData).viz)
+    expect(okOf('c6', withSlice({ value: { ...VALUE, lines: [{ groups: ['t0000000000000000'], n: 9, average: 50_000 }] } })).viz).toEqual(okOf('c6', plainData).viz)
+  })
+})
+
+describe('AC-17710.1 ~ AC-17710.3 21 동네 구·시 / 동', () => {
+  const M11 = ptPeriod('m11')
+  const data = ptData(M11)
+  const mix = data.slices.patients.mix!
+
+  it('AC-17710.1 · AC-17710.2: 처방 전체 · 원장님 안 고름이면 그림 자료에 동네 줄(구·시 · 동)과 견줌 글이 있다', () => {
+    expect(mix.towns).not.toBeNull()
+    expect(mix.compared).toBe(true)
+    expect(vizOf('c21', 'custom', data).data).toEqual({ all: mix.all, new: mix.new, towns: mix.towns, note: '증감은 10월(10월 1일 – 10월 31일)의 명 수와 견줬어요.' })
+  })
+
+  it('AC-17710.1: 큰 숫자 · 글 · 비교 줄 · 표는 지금 그대로', () => {
+    const card = okOf('c21', data)
+    const plain = okOf('c21', withSlice({ mix: { ...mix, towns: null, compared: false } }, data))
+    expect(card.num).toEqual(plain.num)
+    expect(card.phrase).toBe(plain.phrase)
+    expect(card.compare).toBe(`환자 ${mix.all.people}명 · 5명 이상인 항목만 보여요`)
+    expect(card.table).toEqual(plain.table)
+  })
+
+  it('AC-17710.2: 견주지 않았으면(또는 바로 앞 기간이 아니면) 견줌 글이 없다', () => {
+    const viz = vizOf('c21', 'custom', withSlice({ mix: { ...mix, compared: false } }, data))
+    expect((viz.data as { note: string | null }).note).toBeNull()
+  })
+
+  it('AC-17710.3: 원장님 · 처방 묶음을 고르면 Worker 합계 모양 그대로(동네 줄 없음)', () => {
+    for (const ctx of [DOC, RX]) {
+      const got = vizOf('c21', 'custom', data, ctx).data as Record<string, unknown>
+      expect(Object.keys(got).sort(), JSON.stringify(ctx)).toEqual(['all', 'new'])
+    }
   })
 })
