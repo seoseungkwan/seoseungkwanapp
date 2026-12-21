@@ -977,3 +977,25 @@ describe('AC-10719.2 저절로 맞추기만 빈칸 표시 줄을 배운다', () 
     expect(skips(HOLED, 'Lt T-MBB 4/5/6 , PDNB 시행함')).toEqual(['hole'])
   })
 })
+
+// ── memo-style-private: 모양 고침도 개인정보 검사를 먼저(REQ-18001) ─────────────
+
+describe('AC-18001.1 모양 고침의 바뀐 글이 개인정보면 학습 · 모양 고침에 넣지 않는다', () => {
+  it.each([
+    ['고정 문구에 전화', MBB, '◈Lt L3,4 MBB 시행 (C-arm guide 하에 연락 010-1234-5678)'],
+    ['고정 문구에 메일', MBB, '◈Lt L3,4 MBB 시행 (C-arm guide 하에 a.b@clinic.kr)'],
+    ['고정 문구에 그 진료 환자 이름', MBB, '◈Lt L3,4 MBB 시행 (C-arm guide 하에 가상환자01)'],
+    ['부위 표기에 그 진료 차트번호', IA, '◈IA injection of - Rt knee 900001'],
+  ])('AC-18001.1: %s — 줄은 personal, style 없음, autoLearn은 style에 넣지 않고 personal로 센다', (_name, engine, edited) => {
+    const lines = learnLines(inputOf(engine, edited))
+    expect(lines).toEqual([expect.objectContaining({ skip: 'personal', style: null })])
+    const result = auto(engine, edited)
+    expect(result.style).toEqual([])
+    expect(result.personal).toBe(1)
+  })
+
+  it('AC-18001.1: 개인정보가 아닌 모양 고침은 지금 그대로 style이다', () => {
+    expect(learnLines(inputOf(MBB, '◈Lt L3,4 MBB 시행 (C-arm guided)'))).toEqual([expect.objectContaining({ skip: 'style', style: expect.objectContaining({ field: 'fixedPhrases', to: 'C-arm guided' }) })])
+    expect(auto(IA, '◈IA injection of - Rt knee joint').style).toEqual([expect.objectContaining({ field: 'siteNames', to: 'knee joint' })])
+  })
+})

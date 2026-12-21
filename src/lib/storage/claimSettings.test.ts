@@ -1508,3 +1508,19 @@ describe('AC-10708.6 저장 함수마다 성공 뒤 via가 맞는 noteHandSave �
     expect(note).toHaveBeenCalledTimes(3)
   })
 })
+
+describe('AC-18001.2 applyStyleChange: 바뀐 글이 개인정보 모양이면 서버를 부르지 않는다', () => {
+  const fixed = (to: string): StyleChange => ({
+    field: 'fixedPhrases',
+    label: '고정 문구',
+    from: 'C-arm guide 하에',
+    to,
+    patch: { TPL: { ...ourClinicPhrases().TPL, fixedPhrases: [{ token: 'C-arm', text: to, on: true }] } },
+  })
+
+  it.each(['C-arm guide 하에 연락 010-1234-5678', 'C-arm guide 하에 900101-1234567', 'C-arm guide 하에 a.b@clinic.kr'])('AC-18001.2: %s면 읽지도 쓰지도 않고 failed', async (to) => {
+    const { sb, sent } = scriptedSb([])
+    expect(await applyStyleChange(sb, fixed(to))).toBe('failed')
+    expect(sent).toEqual([])
+  })
+})

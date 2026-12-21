@@ -764,6 +764,8 @@ const STYLE_FIELDS: ReadonlySet<string> = new Set<string>(['sideStyle', 'siteNam
  * 이미 그 값이면 쓰지 않는다. 바꿀 값이 없거나 STYLE_FIELDS 밖의 칸이거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다)
  */
 export async function applyStyleChange(sb: SupabaseClient, change: StyleChange): Promise<'ok' | 'failed'> {
+  // 바뀐 글이 전화 · 주민번호 · 메일 모양이면 서버에 가기 전에 멈춘다(memo-style-private AC-18001.2)
+  if (typeof change?.to === 'string' && personalHit(change.to, [])) return 'failed'
   const field = change?.field
   const tpl = change?.patch?.TPL as Record<string, unknown> | undefined
   const value = typeof field === 'string' && STYLE_FIELDS.has(field) ? tpl?.[field] : undefined

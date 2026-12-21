@@ -673,7 +673,8 @@ function drafts(input: AutoLearnInput): Draft[] {
         if (spaced(diff.old) === spaced(diff.new)) return skip('space')
         // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
         const style = styleChange(diff.old, diff.new, input.phrases)
-        if (style && !newDrug(diff.old, diff.new)) return skip('style', { style })
+        // 바뀐 글이 개인정보면 모양 고침으로도 내지 않는다([모든 메모에]가 그 글을 병원 문구에 쓴다, memo-style-private AC-18001.1)
+        if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style })
         if (rule && origin?.engine != null && spaced(diff.new) === spaced(origin.engine)) return skip('revert', { miss: rule.id })
         if (toPattern(diff.old, words) === toPattern(diff.new, words)) return skip('value')
         if (rule) line.miss = rule.id
