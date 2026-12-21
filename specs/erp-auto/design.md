@@ -81,14 +81,14 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 트레이 → 일꾼 | 칸 | 일꾼 답 |
 |---|---|---|
 | `check` | 없음 | `{ ok, fstat: "running"|"login"|"none", version: "6.0.0.9"|null, screen: true|false }` |
-| `export` | `date: "YYYY-MM-DD"` · `rules?: [{ key, code, with: [1~5], all }]`(AC-17024.4) | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
+| `export` | `date: "YYYY-MM-DD"` · `rules?: [{ key, code, with: [1~5], all }]`(AC-17024.4) · `treats?: [{ key, codes: [1~20] }]`(AC-17025.2) | `progress { done, total, report, inputAt }` 여러 번 → `{ ok, files: [{ report: 1~6, read?: ErpUisRead, code?: "E-…" }] }` |
 | `codes` | 없음 | `progress`(1판 total 1) → `{ ok, date: "YYYY-MM-DD", rows: [{ code, name, qty, amount }] }` |
 | `codes-year` | `days: 30 \| 91 \| 365` | `progress`(한 번에 받을 때 total 1, 나눠 받을 때 total 4) → `{ ok, from, to, rows: [{ code, name, qty, amount }], missing?: [{ from, to }], code?: "E-…", cut?: n }`(`missing` · `code`는 일부만 받았을 때, `cut`은 5,000개를 넘어 뺀 수) |
 | `cancel` | 없음 | `{ ok }` (도는 일은 AC-17011.8 규칙으로 `E-AUTO-CANCELLED`) |
 | `update` | `version` · `sha256` · `sig` · `zip: base64` | `{ ok }` 또는 `E-AUTO-UPDATE-*`(TASK-12) |
 
 - 실패 답은 `{ ok: false, code: "E-…" }`와 그날 코드 줄(`rows`, 있을 때만, AC-17003.3)뿐이다. 글 · 경로 · 예외 글을 싣지 않는다
-- `export`의 보고서 2 `read.rows` 줄에는 총액을 못 읽은 때만 `unread: true`가 붙는다(대소문자를 묶은 코드는 그 줄 가운데 하나라도 못 읽으면)(웹 `ErpUisRead`에 없는 칸, AC-17005.5). 총투여량을 못 읽은 줄에는 `unreadQty: true`(AC-17005.6), 규칙이 있는 회차의 `read`에는 `excluded: [{ key, code, qty? }]`(AC-17024.4)가 붙는다. `days`는 `codes-year`만 싣고 다른 값이면 `E-AUTO-PIPE-BAD`
+- `export`의 보고서 2 `read.rows` 줄에는 총액을 못 읽은 때만 `unread: true`가 붙는다(대소문자를 묶은 코드는 그 줄 가운데 하나라도 못 읽으면)(웹 `ErpUisRead`에 없는 칸, AC-17005.5). 총투여량을 못 읽은 줄에는 `unreadQty: true`(AC-17005.6), 규칙이 있는 회차의 `read`에는 `excluded: [{ key, code, qty? }]`(AC-17024.4)가, 치료별 신환을 세는 회차에는 `treats: [{ key, fresh?, rest? }]` · `injection?: { fresh?, qty? }`(AC-17025.2)가 붙는다. `days`는 `codes-year`만 싣고 다른 값이면 `E-AUTO-PIPE-BAD`
 - `total` = 이번에 받을 보고서 수(1판 6, 예약환자통계 창이 다르면 4). `inputAt` = 운전기가 마지막으로 입력을 넣은 때(ms, 없으면 0). 지금은 UIA 패턴만 써서 0이고, TASK-4 줄 클릭이 채운다
 - `report` 번호 = 웹 `UisListPanel.tsx` `REPORTS` 차례: 1 수입통계 › 일일수입통계 위쪽 표 · 2 진료통계 › 기간별처방통계 위쪽 표 · 3 인원통계 › 내원일별환자현황 위쪽 표 · 4 같은 보고서 아래쪽 표 · 5 인원통계 › 예약환자통계 위쪽 표 · 6 같은 보고서 아래쪽 표. 화면 이름은 `일일수입통계` · `기간별처방통계` · `내원일별환자현황 위쪽 표` · `내원일별환자현황 아래쪽 표` · `예약환자통계 위쪽 표` · `예약환자통계 아래쪽 표`(웹 '표 하나'인 1은 실제로는 위쪽 표 `btnExcel1`이다 — 따라 보기)
 - `codes`: 1판은 어제부터 사흘 전까지 거슬러 처방 줄이 있는 첫 날 하루만(AC-17015.2). [2판] 어제부터 30일을 하루씩 `export`의 보고서 2와 같은 길로 받아 읽고, 웹 `uisCodes`(TASK-5 옮김)로 묶는다. `codes`는 기간 한 번 검색을 쓰지 않는다
@@ -128,7 +128,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 | 번호 | 메뉴 단추 | 나무 항목(이름 그대로) | 창 종류 | 엑셀 단추 |
 |---|---|---|---|---|
 | 1 | `수입통계` | `일일수입통계` | `frmTwoGrid` | `btnExcel1`만 — **`btnExcel2`(아래쪽 환자 줄) 금지** |
-| 2 | `진료통계` | `기간별처방통계` | `frmThreeGrid` | `btnExcel1`. 규칙이 있을 때만 아래 두 표도(6-6절) |
+| 2 | `진료통계` | `기간별처방통계` | `frmThreeGrid` | `btnExcel1`. 규칙이 있거나 치료별 신환을 셀 때만 아래 두 표도(6-6 · 6-7절) |
 | 3 | `인원통계` | `내원일별환자현황` | `frmTwoGrid` | `btnExcel1` |
 | 4 | `인원통계` | `내원일별환자현황` | `frmTwoGrid` | `btnExcel2` — 맞춰 보기(아래) |
 | 5 | `인원통계` | `예약환자통계` | `frmTwoGrid`일 때만(U13) | `btnExcel1` |
@@ -204,6 +204,16 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - 이름 · 총투여량이 같은 두 줄은 엑셀로 못 가르므로 앞뒤로 하나뿐인 줄을 눌러 자리와 '바뀜'을 확인한다(AC-17024.13, 한 줄에 약 18초)
 - 트레이는 받은 `reads`와 함께 그때 보낸 규칙 글을 메모리에 두고, ERP만 다시 채울 때 지금 규칙과 다르면 받기부터 한다(AC-17009.4)
 - 한 코드에 약 6초, 자리 확인 한 번에 약 6초 더 걸린다
+
+### 6-7. 치료별 신환 · 재진과 신환주사 (REQ-17025, 2026-12-21, 판 1.0.4)
+
+- 환자마다의 처방은 6-6절의 아래 오른쪽 표에만 있고 신환인지는 보고서 4에만 있다 → 보고서 2 바로 뒤에 차트번호별 총투여량을 읽어 두고, 보고서 4를 받은 뒤 맞춰 본다. `ExportRun`이 그 사이만 들고 있고(지역 변수) 보고서 2의 답을 합계 수가 든 것으로 바꾼다
+- `RxPatients.Read(볼 줄들)`가 줄 번호 → 차트번호별 총투여량을 돌려주고, 규칙(`RxRules.Count`)과 신환(`RxTreats.Count`)이 같은 것을 쓴다 → 한 줄을 두 번 누르지 않는다. 10분 한도 · 자리 확인 · 두 번 실패하면 그만 보기는 6-6절 그대로
+- `ErpAuto.Uis/Calc/RxTreats.cs`(순수): 볼 줄 고르기 · 규칙에 걸린 차트 빼기 · 줄마다 신환 / 재진 · 신환주사
+- `VisitPatientsRead.Charts`(차트번호 → 신규인가, JSON에 없음, 일꾼 안에서만)
+- 트레이: `UisCells.Plan(day, settings, treats: true)`일 때만 이 칸을 계획한다. 기본값(false)은 웹과 같은 131칸(보기 파일 `uis-cells.json` 그대로). 웹 `uisCells.ts`는 바꾸지 않는다
+- 보고서 2와 4 사이에 온 분은 보고서 2에 없으므로 세지 않는다(건수 칸과 같은 때의 숫자). 2에 있는데 4에 없는 분이 있으면 비운다
+- 코드 하나에 약 12초(왼쪽 표 확인 + 오른쪽 표). 그날 쓴 코드 15개면 3분쯤 늘어난다. 확인한 의원 화면은 6-6절과 같은 창이라 새로 볼 것은 없다
 
 ## 7. 시간표 (`ErpAuto.Core/Schedule`, 순수 · 가짜 시계)
 

@@ -179,6 +179,15 @@
 - TDD: required
 - 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 화면은 바뀌지 않는다
 
+## TASK-22: 치료별 신환 · 재진과 신환주사 (판 1.0.4, 2026-12-21)
+- Phase: 2
+- AC: AC-17016.3, AC-17022.9, AC-17022.10, AC-17023.5, AC-17025.1, AC-17025.2, AC-17025.3, AC-17025.4, AC-17025.5, AC-17025.6, AC-17025.7, AC-17025.8, AC-17025.9
+- REQ: REQ-17016, REQ-17022, REQ-17023, REQ-17025
+- Files: helper/src/ErpAuto.Uis/**, helper/src/ErpAuto.Core/Contracts/**, helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/install-erp-auto/README.md, docs/ADR.md, CLAUDE.md, docs/mockups/erp-auto/**
+- Tests: helper/tests/erp-auto-uis.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts
+- TDD: required
+- 메모: TASK-21 검토에서 나온 고침(차트번호 없는 예약 줄 고르기 · 위쪽 표 다시 받기 실패)도 여기서 한다. 가짜 FStat은 돌리지 않는다(사용자 지시). 새 칸 · 단추는 없고 설명 글만 사실에 맞춘다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1
