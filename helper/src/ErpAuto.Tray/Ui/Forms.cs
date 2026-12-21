@@ -1220,7 +1220,7 @@ public sealed class ToastForm : Form
 
     private void Steps(RunView run)
     {
-        Step(1, run.Step == RunStep.Export, run.Step > RunStep.Export, Texts.ExportStep(run), run.Step == RunStep.Export ? Texts.ReportName(run.ReportsDone) : "");
+        Step(1, run.Step == RunStep.Export, run.Step > RunStep.Export, Texts.ExportStep(run), run.Step == RunStep.Export ? Texts.ExportName(run) : "");
         Step(2, run.Step == RunStep.Plan, run.Step > RunStep.Plan, Texts.PlanStep, "");
         Step(3, run.Step == RunStep.Fill, false, Texts.FillStep, "");
     }

@@ -94,7 +94,8 @@ public static class ExportRun
     /// 보고서 4를 받은 뒤 신규 표시와 맞춰 치료별 신환 · 재진 수를 보고서 2에 붙인다(REQ-17025). 차트번호는 이 함수가 끝나면 없다
     /// </summary>
     public static IReadOnlyList<ExportFile> Run(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, ProgressSink progress,
-        Action<IReadOnlyList<CodeRow>>? rxRows = null, IReadOnlyList<RxRule>? rules = null, IReadOnlyList<RxGroup>? treats = null)
+        Action<IReadOnlyList<CodeRow>>? rxRows = null, IReadOnlyList<RxRule>? rules = null, IReadOnlyList<RxGroup>? treats = null,
+        Action<RxStep>? walked = null)
     {
         var files = new List<ExportFile>();
         var reads = new Dictionary<int, ErpUisRead>();
@@ -120,7 +121,7 @@ public static class ExportRun
                     rxRows?.Invoke(CodeRows(rx));
                     if (rules.Count > 0 || treats.Count > 0)
                     {
-                        var slips = RxPatients.Slips(driver, run, date, rx.Lines, RxRules.Needed(rx.Lines, rules), RxTreats.Needed(rx.Lines, treats, rules), cancel);
+                        var slips = RxPatients.Slips(driver, run, date, rx.Lines, RxRules.Needed(rx.Lines, rules), RxTreats.Needed(rx.Lines, treats, rules), cancel, step: walked);
                         var excluded = rules.Count > 0 ? RxRules.Count(rx.Lines, rules, slips) : null;
                         if (treats.Count > 0)
                             counted = visits =>

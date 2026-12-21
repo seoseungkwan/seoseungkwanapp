@@ -72,6 +72,13 @@ public class AgentMessagesTests
         Assert.True(progress.IsProgress);
         Assert.Equal(3, progress.Done);
         Assert.Equal(1234, progress.InputAt);
+        Assert.Null(progress.Rx);
+        // 환자 줄을 보는 동안(AC-17003.4): 수 넷만
+        var walk = AgentMessages.Progress(2, 1, 6, 2, 1234, new RxStep(3, 12, 2, 1));
+        Assert.EndsWith("\"rx\":{\"at\":3,\"of\":12,\"unread\":2,\"moved\":1}}", walk);
+        var rx = AgentMessages.ParseReply(walk)!.Rx!;
+        Assert.Equal((3, 12, 2, 1), (rx.At, rx.Of, rx.Unread, rx.Moved));
+        Assert.Null(AgentMessages.ParseReply(walk.Replace("\"of\":12", "\"of\":\"가짜\"")));
         var files = new[] { new ExportFile { Report = 1, ReadJson = "{\"kind\":\"income\"}" }, new ExportFile { Report = 5, Code = "E-AUTO-UIS-SCREEN" } };
         var export = AgentMessages.ParseReply(AgentMessages.ExportReply(2, files))!;
         Assert.Equal(2, export.Files!.Count);

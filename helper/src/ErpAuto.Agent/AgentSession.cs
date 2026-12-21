@@ -246,7 +246,8 @@ public sealed class AgentSession
                 if (request.Command == AgentCommand.Export)
                 {
                     reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r,
-                        request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList(), Groups(request)));
+                        request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList(), Groups(request),
+                        rx => Send(AgentMessages.Progress(request.Id, 1, ExportRun.Total, 2, _o.Driver.LastInputAt, rx))));
                 }
                 else if (request.Command == AgentCommand.CodesYear)
                 {

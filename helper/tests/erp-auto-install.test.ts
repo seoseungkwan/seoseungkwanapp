@@ -288,9 +288,9 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
 })
 
 describe('REQ-17019 zip — make-zip.ps1', () => {
-  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.4.zip을 만든다', () => {
+  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.5.zip을 만든다', () => {
     const code = psCode(read(MAKE_ZIP))
-    expect(code).toMatch(/\[string\]\$Version = '1\.0\.4'/)
+    expect(code).toMatch(/\[string\]\$Version = '1\.0\.5'/)
     expect(code).toContain("'helper/src/ErpAuto.Tray/bin/Release/net48'")
     expect(code).toContain("'helper/src/ErpAuto.Agent/bin/Release/net48'")
     expect(code).toMatch(/dotnet build helper\/ErpAuto\.sln -c Release/)

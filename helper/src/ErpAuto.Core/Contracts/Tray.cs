@@ -26,6 +26,8 @@ public sealed class RunView
     public int MinutesLeft { get; set; }
     /// <summary>환자 줄을 볼 코드 수(남은 분 셈, AC-17016.2)</summary>
     public int Codes { get; set; }
+    /// <summary>환자 줄을 어디까지 봤나(보고서 2, AC-17016.2)</summary>
+    public RxStep? Rx { get; set; }
     /// <summary>ERP 단계에서 [멈추기]를 누름</summary>
     public bool StopAsked { get; set; }
     public RunHow How { get; set; }

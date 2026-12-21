@@ -108,6 +108,23 @@ public sealed class CodeRow
     public bool Old { get; set; }
 }
 
+/// <summary>기간별처방통계의 환자 줄을 보는 진행(수만, AC-17003.4): 몇째 줄 · 볼 줄 수 · 못 읽은 줄 수 · 그 가운데 검색 뒤 수가 바뀐 줄 수</summary>
+public sealed class RxStep
+{
+    public RxStep(int at, int of, int unread, int moved)
+    {
+        At = at;
+        Of = of;
+        Unread = unread;
+        Moved = moved;
+    }
+
+    public int At { get; }
+    public int Of { get; }
+    public int Unread { get; }
+    public int Moved { get; }
+}
+
 /// <summary>일꾼 → 트레이 답(진행 또는 마지막 답)</summary>
 public sealed class AgentReply
 {
@@ -124,6 +141,8 @@ public sealed class AgentReply
     public int Total { get; set; }
     public int Report { get; set; }
     public long InputAt { get; set; }
+    /// <summary>환자 줄을 보는 동안만</summary>
+    public RxStep? Rx { get; set; }
     // export · codes
     public IReadOnlyList<ExportFile>? Files { get; set; }
     public IReadOnlyList<CodeRow>? Rows { get; set; }
@@ -403,13 +422,20 @@ public static class AgentMessages
         w.WriteBoolean("screen", screen);
     });
 
-    public static string Progress(int id, int done, int total, int report, long inputAt) => Reply(id, w =>
+    public static string Progress(int id, int done, int total, int report, long inputAt, RxStep? rx = null) => Reply(id, w =>
     {
         w.WriteString("type", "progress");
         w.WriteNumber("done", done);
         w.WriteNumber("total", total);
         w.WriteNumber("report", report);
         w.WriteNumber("inputAt", inputAt);
+        if (rx == null) return;
+        w.WriteStartObject("rx");
+        w.WriteNumber("at", rx.At);
+        w.WriteNumber("of", rx.Of);
+        w.WriteNumber("unread", rx.Unread);
+        w.WriteNumber("moved", rx.Moved);
+        w.WriteEndObject();
     });
 
     public static string ExportReply(int id, IEnumerable<ExportFile> files) => Reply(id, w =>
@@ -491,6 +517,13 @@ public static class AgentMessages
                 reply.Total = total;
                 reply.Report = report;
                 reply.InputAt = inputAt;
+                if (root.TryGetProperty("rx", out var rx))
+                {
+                    if (rx.ValueKind != JsonValueKind.Object || !Json.TryInt(rx, "at", out var at) || !Json.TryInt(rx, "of", out var of)
+                        || !Json.TryInt(rx, "unread", out var unread) || !Json.TryInt(rx, "moved", out var moved)) return null;
+                    if (at < 1 || at > of || unread < 0 || unread > of || moved < 0 || moved > unread) return null;
+                    reply.Rx = new RxStep(at, of, unread, moved);
+                }
                 return reply;
             }
             if (!Json.TryBool(root, "ok", out var ok)) return null;

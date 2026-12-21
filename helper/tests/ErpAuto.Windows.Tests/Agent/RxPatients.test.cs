@@ -48,6 +48,10 @@ internal sealed class FakeTable : IFstatDriver
     public readonly List<(bool Patients, int Line)> Exports = new();
     public readonly List<string> Written = new();
     public int Scrolls;
+    /// <summary>위 표를 검색한 뒤 그 줄에 더 생긴 총투여량(진료 중인 날). 위 표에는 없고 아래 두 표에만 있다</summary>
+    public Func<int, int> Since = _ => 0;
+    /// <summary>아래 표의 [처방] 이름이 위 표와 다른 줄</summary>
+    public Func<int, bool> Renamed = _ => false;
 
     public FakeTable(IEnumerable<Row> rows) => Rows = rows.ToList();
 
@@ -94,6 +98,8 @@ internal sealed class FakeTable : IFstatDriver
             throw new FstatException(code);
         }
         var row = Rows[line];
+        if (Since(line) is var more && more > 0) row = new Row { Code = row.Code, Name = row.Name, Patients = row.Patients.Concat(new[] { (99999L, (double)more) }).ToArray() };
+        if (Renamed(line)) row = new Row { Code = row.Code, Name = row.Name + " 고침", Patients = row.Patients };
         File.WriteAllBytes(path, patients
             ? Book(new[] { "[처방] " + row.Name }, "차트번호|수진자명|내원일|투여량|투여일수|총투여량", row.Patients.Select(p => $"{p.Chart}|{AgentKit.FakeTexts[0]}|{AgentKit.Day}|1|1|{p.Qty}"))
             : Book(new[] { "[외/입 구분] 전체", "[처방] " + row.Name }, "내원일|투여량|투여일수|총투여량|처방횟수", new[] { $"합계|1|1|{row.Qty}|1", $"{AgentKit.Day}|1|1|{row.Qty}|1" }));
@@ -222,6 +228,87 @@ public class RxPatientsTests
         table.Spoil = text => text.Replace("<td>2</td></tr>", "<td>둘</td></tr>");
         Assert.Null(Assert.Single(Run(table, Rule("OWN", false, "WITH"))).Qty);
         Assert.Equal(2, table.Exports.Count(e => e.Patients && e.Line == 3));
+    }
+
+    /// <summary>볼 줄 열둘 가운데 앞의 몇은 검색 뒤 처방이 하나 더 들어갔다</summary>
+    [Theory(DisplayName = "AC-17024.14 검색 뒤 수가 바뀐 줄은 다시 누르지 않고 그 줄만 못 읽은 것으로 둔다")]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void AC_17024_14_a_moved_line_is_left_at_once(int moved)
+    {
+        foreach (var renamed in new[] { false, true })
+        {
+            var table = Table();
+            var want = Enumerable.Range(1, 12).Select(i => i * 7).ToList();
+            bool Moved(int line) => want.IndexOf(line) is var k && k >= 0 && k < moved;
+            if (renamed) table.Renamed = Moved;
+            else table.Since = line => Moved(line) ? 1 : 0;
+            var steps = new List<RxStep>();
+            var temp = AgentKit.NewTemp();
+            try
+            {
+                using var run = AgentKit.Folders(temp).Create();
+                var got = RxPatients.Slips(table, run, AgentKit.Day, table.Lines(), Array.Empty<int>(), want, CancellationToken.None, _ => { }, steps.Add);
+                Assert.Equal(want.Where(i => !Moved(i)), got.Where(p => p.Value != null).Select(p => p.Key));
+                Assert.Empty(Directory.GetFiles(run.Path));
+            }
+            finally { AgentKit.Wipe(temp); }
+            Assert.InRange(table.Exports.Count, 12, 36);
+            Assert.Equal(12 - moved, table.Exports.Count(e => e.Patients));
+            // 줄마다 몇째인지, 끝나면 못 읽은 수와 그 가운데 수가 바뀐 수(이름이 다른 줄은 바뀐 수에 안 셈)
+            Assert.Equal(Enumerable.Range(1, 12).Concat(new[] { 12 }), steps.Select(s => s.At));
+            Assert.All(steps, s => Assert.Equal(12, s.Of));
+            Assert.Equal((moved, renamed ? 0 : moved), (steps.Last().Unread, steps.Last().Moved));
+        }
+    }
+
+    private static IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> Slips(FakeTable table, params int[] want)
+    {
+        var temp = AgentKit.NewTemp();
+        try
+        {
+            using var run = AgentKit.Folders(temp).Create();
+            return RxPatients.Slips(table, run, AgentKit.Day, table.Lines(), Array.Empty<int>(), want, CancellationToken.None, _ => { });
+        }
+        finally { AgentKit.Wipe(temp); }
+    }
+
+    [Theory(DisplayName = "AC-17024.14 이름이 같은 줄의 수가 바뀌어 옆줄과 같아져도 그 환자를 옆줄 것으로 세지 않는다")]
+    [InlineData(10, 11, 9)]
+    [InlineData(11, 10, 9)]
+    [InlineData(50, 51, 49)]
+    [InlineData(50, 49, 51)]
+    public void AC_17024_14_a_moved_line_never_becomes_its_neighbour(int a, int b, int near)
+    {
+        foreach (var page in new[] { 35, 36, 37 })
+        {
+            var table = Table((a, R("A", "같은 이름", (1, 5))), (b, R("B", "같은 이름", (2, 6))));
+            table.Page = page;
+            table.Since = line => line == a || line == near ? 1 : 0;
+            var got = Slips(table, a, b);
+            Assert.Null(got[a]);
+            if (got[b] != null) Assert.Equal(new[] { 2L }, got[b]!.Keys);
+        }
+    }
+
+    [Fact(DisplayName = "AC-17024.14 볼 줄 말고 모두 바뀐 날에도 볼 줄은 읽는다")]
+    public void AC_17024_14_moved_neighbours_do_not_stop_the_walk()
+    {
+        foreach (var page in new[] { 35, 36, 37 })
+        {
+            var want = new[] { 3, 20, 45, 47, 80, 91 };
+            var table = Table();
+            table.Page = page;
+            table.Since = line => want.Contains(line) ? 0 : 1;
+            Assert.Equal(want, Slips(table, want).Where(p => p.Value != null).Select(p => p.Key));
+            Assert.InRange(table.Exports.Count, 12, 40);
+        }
+        // 검색 바로 뒤 골라져 있는 첫 줄: 이웃 셋이 바뀌면 그 줄만 못 읽고 나머지는 읽는다
+        var first = Table();
+        first.Since = line => line is 1 or 2 or 3 ? 1 : 0;
+        Assert.Equal(new[] { 20, 60 }, Slips(first, 0, 20, 60).Where(p => p.Value != null).Select(p => p.Key).Where(k => k > 0));
     }
 
     [Fact(DisplayName = "AC-17024.12 환자 줄이 하나도 없는 표는 환자가 없다고 보지 않는다")]

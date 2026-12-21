@@ -91,6 +91,26 @@ public class ClinicFixesTests
     }
 
     [Fact]
+    public void AC_17017_5_patient_lines_leave_one_count_line()
+    {
+        var rig = new Rig();
+        rig.Agent.Steps.Clear();
+        foreach (var rx in new[] { new RxStep(1, 12, 0, 0), null, new RxStep(12, 12, 5, 4), null })
+            rig.Agent.Steps.Add(new AgentReply { IsProgress = true, Done = 1, Total = 6, Report = 2, Rx = rx });
+        rig.Agent.Answer = (cmd, date) => Reads.Export(
+            Reads.File(1, Reads.Income(date!)), Reads.File(2, Reads.Rx(date!)), Reads.File(3, Reads.Visits(date!)));
+        rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        rig.Engine.Tick();
+        var line = Assert.Single(rig.Store.Lines, l => l.Step == LogStep.Export && l.Report == 2);
+        Assert.Equal(("-", 12, 4, 5), (line.Status, line.Cells, line.NotPut, line.Blank));
+        Assert.NotNull(LogLine.Parse(line.Format()));
+        // ERP에 넣기 전에 끝난 것처럼 보이지 않는다(기록 탭에는 이 줄이 없음)
+        Assert.Empty(ErpAuto.Tray.Ui.Texts.LogRows(new[] { line }));
+        // 기록 탭 줄은 그날 하나 그대로
+        Assert.Single(ErpAuto.Tray.Ui.Texts.LogRows(rig.Store.Lines.ToList()));
+    }
+
+    [Fact]
     public void AC_17011_14_report_5_and_6_blank_keeps_the_step_code_in_the_log_line()
     {
         var rig = new Rig();

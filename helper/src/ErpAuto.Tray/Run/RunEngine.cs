@@ -563,6 +563,7 @@ public sealed class RunEngine
                             {
                                 view.ReportsDone = pr.Done;
                                 view.ReportsTotal = pr.Total;
+                                view.Rx = pr.Rx ?? view.Rx;
                             }
                             // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
                             if (!stopSent && !pauseSent)
@@ -583,6 +584,9 @@ public sealed class RunEngine
                     {
                         lock (stopGate) exporting = false;
                     }
+                    // 환자 줄을 몇이나 못 읽었나(수만, AC-17017.5)
+                    if (runView.Rx is RxStep rx)
+                        Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = 2, Cells = rx.At, NotPut = rx.Moved, Blank = rx.Unread, How = job.How, RangeK = job.K, RangeN = job.N });
                     // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
                     if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0)
                     {

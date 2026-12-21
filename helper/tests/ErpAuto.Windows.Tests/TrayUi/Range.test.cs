@@ -175,7 +175,7 @@ public class RangeUiTests
             t.Render(st);
             Assert.Equal("ERP 자동 마감 · 기간 채우는 중 (12/01 ~ 12/18)", t.Head);
             var texts = t.AllTexts();
-            foreach (var s in new[] { "날 6/18 · 12/06 (일)", "채움 4 · 못 함 1", "의사랑 엑셀 받기 3/6", "내원일별환자현황 위쪽 표", "마감 숫자 계산", "ERP에 채우기" })
+            foreach (var s in new[] { "날 6/18 · 12/06 (일)", "채움 4 · 못 함 1", "의사랑 엑셀 받기 4/6", "내원일별환자현황 아래쪽 표", "마감 숫자 계산", "ERP에 채우기" })
                 Assert.Contains(s, texts);
             Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 50분 남음.", t.Body);
             Assert.Equal(new[] { "멈추기" }, t.Buttons);

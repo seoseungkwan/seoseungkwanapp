@@ -256,8 +256,14 @@ public class TrayUiTests
     public void AC_17016_2_채우는_중_단계_셋_도움_줄()
     {
         var run = new RunView { Day = "2026-12-19", Step = RunStep.Export, ReportsDone = 3, ReportsTotal = 6, MinutesLeft = 3 };
-        Assert.Equal("의사랑 엑셀 받기 3/6", Texts.ExportStep(run));
-        Assert.Equal("내원일별환자현황 위쪽 표", Texts.ReportName(3));
+        // 지금 받는 보고서(다 받은 수 + 1)
+        Assert.Equal(("의사랑 엑셀 받기 4/6", "내원일별환자현황 아래쪽 표"), (Texts.ExportStep(run), Texts.ExportName(run)));
+        var walk = new RunView { Step = RunStep.Export, ReportsDone = 1, Rx = new RxStep(3, 12, 0, 0) };
+        Assert.Equal(("의사랑 엑셀 받기 2/6", "기간별처방통계 · 처방 3/12"), (Texts.ExportStep(walk), Texts.ExportName(walk)));
+        walk.ReportsDone = 2;
+        Assert.Equal("내원일별환자현황 위쪽 표", Texts.ExportName(walk));
+        walk.ReportsDone = 6;
+        Assert.Equal(("의사랑 엑셀 받기 6/6", "예약환자통계 아래쪽 표"), (Texts.ExportStep(walk), Texts.ExportName(walk)));
         Assert.Equal(38, Texts.Progress(run));
         Assert.Equal("마우스와 키보드를 만지지 마세요. 만지면 잠깐 멈췄다가 이어서 해요. 약 3분 남음.", Texts.RunHelp(run));
         run.ByPerson = true;
@@ -275,7 +281,7 @@ public class TrayUiTests
             t.Command += got.Add;
             t.Render(st);
             var texts = t.AllTexts();
-            foreach (var s in new[] { "의사랑 엑셀 받기 3/6", "내원일별환자현황 위쪽 표", "마감 숫자 계산", "ERP에 채우기" }) Assert.Contains(s, texts);
+            foreach (var s in new[] { "의사랑 엑셀 받기 4/6", "내원일별환자현황 아래쪽 표", "마감 숫자 계산", "ERP에 채우기" }) Assert.Contains(s, texts);
             t.Press("멈추기");
             Assert.Equal(UiCommandKind.Stop, got.Single().Kind);
         });
@@ -459,6 +465,12 @@ public class TrayUiTests
         // 환자 줄을 볼 코드 20개면 2분 더(보고서 2를 받은 뒤에는 안 더함)
         run.Codes = 20;
         Assert.EndsWith("약 6분 남음.", Texts.RunHelp(run));
+        // 환자 줄을 보는 중이면 남은 줄(지금 줄 포함) × 12초
+        run.ReportsDone = 1;
+        run.Rx = new RxStep(3, 12, 0, 0);
+        Assert.EndsWith("약 6분 남음.", Texts.RunHelp(run));
+        run.Rx = new RxStep(12, 12, 0, 0);
+        Assert.EndsWith("약 4분 남음.", Texts.RunHelp(run));
         run.ReportsDone = 2;
         Assert.EndsWith("약 3분 남음.", Texts.RunHelp(run));
         run.ReportsDone = 5;

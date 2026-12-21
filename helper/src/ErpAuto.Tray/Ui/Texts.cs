@@ -395,7 +395,10 @@ public static class Texts
         "일일수입통계", "기간별처방통계", "내원일별환자현황 위쪽 표", "내원일별환자현황 아래쪽 표", "예약환자통계 위쪽 표", "예약환자통계 아래쪽 표",
     };
 
-    public static string ExportStep(RunView run) => $"의사랑 엑셀 받기 {run.ReportsDone}/{run.ReportsTotal}";
+    public static string ExportStep(RunView run) => $"의사랑 엑셀 받기 {Math.Min(run.ReportsDone + 1, run.ReportsTotal)}/{run.ReportsTotal}";
+    /// <summary>지금 받는 보고서 이름. 환자 줄을 보는 동안에는 몇째 처방인지도(AC-17016.2)</summary>
+    public static string ExportName(RunView run) =>
+        ReportName(Math.Min(run.ReportsDone + 1, run.ReportsTotal)) + (run.ReportsDone == 1 && run.Rx is RxStep rx ? $" · 처방 {rx.At}/{rx.Of}" : "");
     public static string ReportName(int n) => n >= 1 && n <= ReportNames.Count ? ReportNames[n - 1] : "";
     public const string PlanStep = "마감 숫자 계산";
     public const string FillStep = "ERP에 채우기";
@@ -403,12 +406,13 @@ public static class Texts
     private const string StopInFill = "ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.";
     private const string PersonHelp = "직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요.";
 
-    /// <summary>남은 분(AC-17016.2): 받기 단계면 (받을 수 − 다 받은 수) × 30초 + 1분(보고서 2 전이면 환자 줄을 볼 코드 수 × 6초도)을 분으로 올림, 셈 · ERP 단계면 1분</summary>
+    /// <summary>남은 분(AC-17016.2): 받기 단계면 (받을 수 − 다 받은 수) × 30초 + 1분(보고서 2 전이면 환자 줄을 볼 코드 수 × 6초, 보는 중이면 남은 줄 × 12초도)을 분으로 올림, 셈 · ERP 단계면 1분</summary>
     public static int MinutesLeft(RunView run)
     {
         if (run.Step != RunStep.Export) return 1;
         var left = Math.Max(0, run.ReportsTotal - run.ReportsDone);
-        return (left * 30 + 60 + (run.ReportsDone < 2 ? run.Codes * RangeRule.SecondsPerCode : 0) + 59) / 60;
+        var walk = run.ReportsDone >= 2 ? 0 : run.Rx is RxStep rx ? (rx.Of - rx.At + 1) * RangeRule.SecondsPerCode * 2 : run.Codes * RangeRule.SecondsPerCode;
+        return (left * 30 + 60 + walk + 59) / 60;
     }
 
     public static string RunHelp(RunView run)
@@ -515,7 +519,7 @@ public static class Texts
     public static IReadOnlyList<LogRow> LogRows(IReadOnlyList<LogLine> lines)
     {
         var runs = lines
-            .Where(l => l.Day != null)
+            .Where(l => l.Day != null && l.Status != "-") // 끝나지 않은 회차의 수 줄(AC-17017.5)은 결과가 아니다
             .GroupBy(RowKey, StringComparer.Ordinal)
             .Select(g => g.OrderBy(l => l.At).Last())
             .OrderBy(l => l.At)

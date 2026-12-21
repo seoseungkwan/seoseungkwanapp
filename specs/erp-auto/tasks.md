@@ -197,6 +197,15 @@
 - TDD: required
 - 메모: 승인된 시안(`index.html` 코드 설정)의 `기타1 · 영양주사` 칸이 글자로만 만들어져 있었다. 검사 글은 `UisSettings.Problems` 그대로 쓴다
 
+## TASK-24: 진료 중인 날 같은 표만 되풀이해 받던 것 (판 1.0.5, 2026-12-21)
+- Phase: 2
+- AC: AC-17001.2, AC-17003.4, AC-17016.2, AC-17017.5, AC-17024.14
+- REQ: REQ-17001, REQ-17003, REQ-17016, REQ-17017, REQ-17024
+- Files: helper/src/ErpAuto.Agent/**, helper/src/ErpAuto.Core/**, helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts, helper/install-erp-auto/**, helper/ErpAuto.props
+- Tests: helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-agent.dotnet.test.ts, helper/tests/erp-auto-tray-run.dotnet.test.ts, helper/tests/erp-auto-tray-ui.dotnet.test.ts
+- TDD: required
+- 메모: 의원 PC 1.0.4에서 진료 중인 날(12-21) 채우기가 1/6에 머물며 아래 왼쪽 표만 되풀이해 받음. 이 PC 흉내에서 볼 줄 12개가 모두 바뀌면 왼쪽 표를 108번 받음(안 바뀌면 15번). 진행 글은 시안의 `3/6 + 이름` 자리 그대로다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1

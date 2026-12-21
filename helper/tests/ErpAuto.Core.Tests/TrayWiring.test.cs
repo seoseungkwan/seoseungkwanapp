@@ -73,7 +73,7 @@ public class TrayWiringTests
     [Fact]
     public void AC_17001_2_core_version_is_erp_auto_props()
     {
-        Assert.Equal("1.0.4", TrayState.ProductVersion);
-        Assert.Equal(new Version(1, 0, 4, 0), typeof(TrayState).Assembly.GetName().Version);
+        Assert.Equal("1.0.5", TrayState.ProductVersion);
+        Assert.Equal(new Version(1, 0, 5, 0), typeof(TrayState).Assembly.GetName().Version);
     }
 }

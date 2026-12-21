@@ -54,6 +54,7 @@ public class ShotTests
             {
                 ("6-wait", s => { s.Phase = TrayPhase.Waiting; s.Wait = new WaitView { Day = "2026-12-19" }; }),
                 ("7-running", s => { s.Phase = TrayPhase.Running; s.Run = new RunView { Day = "2026-12-19", ReportsDone = 3, MinutesLeft = 3 }; }),
+                ("7-running-rx", s => { s.Phase = TrayPhase.Running; s.Run = new RunView { Day = "2026-12-19", ReportsDone = 1, ByPerson = true, Rx = new RxStep(12, 15, 0, 0) }; }),
                 ("8-done", s => { s.Phase = TrayPhase.Done; s.Done = new DoneView { Day = "2026-12-19", Cells = 46, ManualCells = 1 }; }),
                 ("9-fail", s => { s.Phase = TrayPhase.Failed; s.Fail = new FailView { Day = "2026-12-19", Code = AutoErrors.UisLogin, RetryAt = new DateTimeOffset(2026, 12, 19, 19, 45, 0, TimeSpan.FromHours(9)), Left = 2 }; }),
             };
