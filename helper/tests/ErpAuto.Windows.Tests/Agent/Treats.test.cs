@@ -31,11 +31,42 @@ public class TreatsTests
         rows[40] = Sono;
         rows[92] = Manual;
         var table = new FakeTable(rows);
-        visits ??= new[] { (1L, true), (2L, true), (3L, false), (4L, false), (9L, false) };
-        table.VisitPatients = FakeTable.Book(new[] { $"[조회일] {AgentKit.Day} ~ {AgentKit.Day}" }, "차트번호|수진자명|주민등록번호|신규환자",
-            visits.Select(v => $"{C + v.N}|{AgentKit.FakeTexts[0]}|{AgentKit.FakeTexts[3]}|{(v.Fresh ? "신규" : "")}"));
+        visits ??= All;
+        table.VisitPatients = Bottom(visits);
         table.Others.Plan(3, AgentKit.Visits(visits.Length, visits.Count(v => v.Fresh)));
         return table;
+    }
+
+    private static readonly (long N, bool Fresh)[] All = { (1L, true), (2L, true), (3L, false), (4L, false), (9L, false) };
+
+    private static byte[] Bottom((long N, bool Fresh)[] visits) => FakeTable.Book(new[] { $"[조회일] {AgentKit.Day} ~ {AgentKit.Day}" }, "차트번호|수진자명|주민등록번호|신규환자",
+        visits.Select(v => $"{C + v.N}|{AgentKit.FakeTexts[0]}|{AgentKit.FakeTexts[3]}|{(v.Fresh ? "신규" : "")}"));
+
+    [Theory(DisplayName = "AC-17025.6 신환만 보는 줄에서 막혀도 규칙에 쓰는 줄은 그대로 본다")]
+    [InlineData("click")]
+    [InlineData("export")]
+    public void AC_17025_6_rule_lines_survive(string how)
+    {
+        var table = Table();
+        table.Rows[92] = R("MM1", "도수 치료", (4, 1), (9, 1));
+        var mine = new[] { 3, 10, 60 }; // 규칙에 안 쓰는 줄
+        if (how == "click") table.Stuck = line => mine.Contains(line);
+        else table.FailExport = n => n < 2 ? FstatCodes.Save : null; // 신환만 보는 줄에서 잇달아 두 번
+        var two = Export(table, new[] { G("carm", "CARM"), G("eswt", "X10", "X60"), G("manual", "MM1") }, new RxRule("manual", "MM1", new[] { "SONO" }, false))[1].ReadJson!;
+        Assert.Contains("\"excluded\":[{\"key\":\"manual\",\"code\":\"MM1\",\"qty\":1}]", two);
+        Assert.Contains("\"treats\":[{\"key\":\"carm\"},{\"key\":\"eswt\"},{\"key\":\"manual\",\"fresh\":0,\"rest\":1}],\"injection\":{}", two);
+        // 막힌 뒤에는 신환만 보는 줄을 더 누르지 않는다
+        Assert.DoesNotContain(60, table.Exports.Select(e => e.Line));
+    }
+
+    [Fact(DisplayName = "AC-17025.4 보고서 4가 줄을 눌러서야 맞은 날도 그 표로 센다")]
+    public void AC_17025_4_the_matched_bottom_table_is_used()
+    {
+        var table = Table();
+        table.VisitPatients = Bottom(new[] { (7L, true) });
+        table.VisitPatientsPicked = Bottom(All);
+        table.Others.Plan(3, AgentKit.Visits(All.Length, 2));
+        Assert.Contains("\"treats\":[{\"key\":\"carm\",\"fresh\":2,\"rest\":1}]", Export(table, new[] { G("carm", "CARM") })[1].ReadJson);
     }
 
     private static ErpUisFile Reader(byte[] bytes, string day) =>

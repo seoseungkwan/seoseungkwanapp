@@ -169,6 +169,8 @@ public class MatchTests
     [Theory]
     [InlineData(FstatCodes.Login, "E-AUTO-UIS-LOGIN")]
     [InlineData(FstatCodes.Cancelled, "E-AUTO-CANCELLED")]
+    [InlineData("E-AUTO-UIS-SAVE-FILE", "E-AUTO-UIS-SAVE-FILE")] // 환자 파일이 남았을 수 있음
+    [InlineData("E-AUTO-UIS-LEFT", "E-AUTO-UIS-LEFT")]
     public void AC_17022_10_run_stopping_codes_still_stop(string code, string want)
     {
         var driver = new FakeDriver { AgainFail = code }.Plan(4, AgentKit.VisitPatients(3));

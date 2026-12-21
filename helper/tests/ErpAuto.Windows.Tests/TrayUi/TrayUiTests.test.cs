@@ -261,7 +261,7 @@ public class TrayUiTests
         Assert.Equal(38, Texts.Progress(run));
         Assert.Equal("마우스와 키보드를 만지지 마세요. 만지면 잠깐 멈췄다가 이어서 해요. 약 3분 남음.", Texts.RunHelp(run));
         run.ByPerson = true;
-        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 3분 남음.", Texts.RunHelp(run));
+        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 3분 남음.", Texts.RunHelp(run));
         run.Step = RunStep.Fill;
         run.StopAsked = true;
         Assert.Equal("ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.", Texts.RunHelp(run));
@@ -456,6 +456,11 @@ public class TrayUiTests
     {
         var run = new RunView { Day = "2026-12-19", Step = RunStep.Export, ReportsDone = 0, ReportsTotal = 6 };
         Assert.EndsWith("약 4분 남음.", Texts.RunHelp(run));
+        // 환자 줄을 볼 코드 20개면 2분 더(보고서 2를 받은 뒤에는 안 더함)
+        run.Codes = 20;
+        Assert.EndsWith("약 6분 남음.", Texts.RunHelp(run));
+        run.ReportsDone = 2;
+        Assert.EndsWith("약 3분 남음.", Texts.RunHelp(run));
         run.ReportsDone = 5;
         Assert.EndsWith("약 2분 남음.", Texts.RunHelp(run));
         run.ReportsDone = 6;

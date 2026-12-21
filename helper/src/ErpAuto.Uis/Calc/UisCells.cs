@@ -380,13 +380,14 @@ public static class UisCells
         // 업무일지 2 치료별 건수
         string Named(string key) => Calc.Squeeze(s.EtcNames[key]);
         string EtcRow(string key) => Named(key).Length > 0 ? Named(key) : UisSettings.GroupNames[key];
+        var counted = Found(rx, "코드", "총투여량");
         foreach (var (row, key) in CountRows.Zip(RxTreats.CountKeys, (row, key) => (row, key)).Concat(UisSettings.EtcKeys.Select(key => (EtcRow(key), key))))
         {
             var treat = rx?.Treats?.FirstOrDefault(t => t.Key == key);
             void Treat(string col, long? n)
             {
                 var where = Where.Two(TreatCard, row, col);
-                if (treats) Put(where, n, Need("rx"), "rx", RxTreats.Picked(s, key), row + " 신환 · 재진" + NoPatient);
+                if (treats) Put(where, counted ? n : null, Need("rx"), "rx", RxTreats.Picked(s, key), row + " 신환 · 재진" + NoPatient);
                 else None(where);
             }
             Treat("신환", treat?.Fresh);
@@ -417,7 +418,7 @@ public static class UisCells
         None(Where.Of("주사1회환자"));
         void Shots(string field, double? n)
         {
-            if (treats) Put(Where.Of(field), n, Need("rx"), "rx", RxTreats.ShotKeys.Any(k => RxTreats.Picked(s, k)), "신환주사" + NoPatient);
+            if (treats) Put(Where.Of(field), counted ? n : null, Need("rx"), "rx", RxTreats.ShotKeys.Any(k => RxTreats.Picked(s, k)), n == null || !counted ? "신환주사" + NoPatient : field + "(총투여량이 소수)");
             else None(Where.Of(field));
         }
         Shots("신환주사환자", rx?.Injection?.Fresh);

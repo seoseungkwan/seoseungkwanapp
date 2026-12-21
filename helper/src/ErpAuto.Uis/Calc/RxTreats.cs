@@ -67,6 +67,10 @@ public static class RxTreats
     /** 코드 설정에서 셀 줄 */
     public static IReadOnlyList<RxGroup> Of(UisErpSettings s) => Keys.Where(k => Picked(s, k)).Select(k => new RxGroup(k, CodesOf(s, k))).ToList();
 
+    /** 환자 줄을 볼 코드 수(셀 줄 + 규칙, 같은 코드는 하나). 남은 분 셈에만 쓴다 */
+    public static int LineCodes(UisErpSettings s) =>
+        Of(s).SelectMany(g => g.Codes).Concat(s.Rules.SelectMany(r => r.With.Concat(new[] { r.Code }))).Select(UisSettings.CodeKey).Distinct(StringComparer.Ordinal).Count();
+
     /** 설정이 만들 수 있는 줄인가(AC-17025.2): 줄 이름 아홉, 줄마다 하나, 다듬은 코드 1 ~ 20개 */
     public static bool Valid(IReadOnlyList<RxGroup> groups) =>
         groups.Select(g => g.Key).Distinct().Count() == groups.Count

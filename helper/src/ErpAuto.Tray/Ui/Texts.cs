@@ -136,9 +136,9 @@ public static class Texts
     public const string RangeBad = "고를 수 없는 기간이에요 (31일까지 · 오늘까지 · 62일 전부터)";
 
     /// <summary>걸릴 때: `약 {m}분` · `약 {h}시간` · `약 {h}시간 {m}분`(하루 4분, RangeRule.Minutes)</summary>
-    public static string RangeTime(int days)
+    public static string RangeTime(int days, int codes = 0)
     {
-        var m = RangeRule.Minutes(days);
+        var m = RangeRule.Minutes(days, codes);
         var h = m / 60;
         var rest = m % 60;
         if (h == 0) return $"약 {rest}분";
@@ -146,7 +146,7 @@ public static class Texts
     }
 
     /// <summary>`18일 · 약 1시간 10분`</summary>
-    public static string RangeInfo(int days) => $"{days}일 · {RangeTime(days)}";
+    public static string RangeInfo(int days, int codes = 0) => $"{days}일 · {RangeTime(days, codes)}";
 
     // 코드 설정 탭(AC-17015.1)
     /// <summary>전부 가져오기의 기간(날수 · 이름, 시안 codes-rules.html ①). 마지막이 처음 값</summary>
@@ -401,14 +401,14 @@ public static class Texts
     public const string FillStep = "ERP에 채우기";
 
     private const string StopInFill = "ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.";
-    private const string PersonHelp = "직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요.";
+    private const string PersonHelp = "직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요.";
 
-    /// <summary>남은 분(AC-17016.2): 받기 단계면 (받을 수 − 다 받은 수) × 30초 + 1분을 분으로 올림, 셈 · ERP 단계면 1분</summary>
+    /// <summary>남은 분(AC-17016.2): 받기 단계면 (받을 수 − 다 받은 수) × 30초 + 1분(보고서 2 전이면 환자 줄을 볼 코드 수 × 6초도)을 분으로 올림, 셈 · ERP 단계면 1분</summary>
     public static int MinutesLeft(RunView run)
     {
         if (run.Step != RunStep.Export) return 1;
         var left = Math.Max(0, run.ReportsTotal - run.ReportsDone);
-        return (left * 30 + 60 + 59) / 60;
+        return (left * 30 + 60 + (run.ReportsDone < 2 ? run.Codes * RangeRule.SecondsPerCode : 0) + 59) / 60;
     }
 
     public static string RunHelp(RunView run)
@@ -426,11 +426,11 @@ public static class Texts
     public static string RangeDayLine(RangeView r, string day) => $"날 {r.K}/{r.N} · {DayText(day)}";
     public static string RangeCounts(RangeView r) => $"채움 {r.Filled} · 못 함 {r.Failed.Count}";
 
-    /// <summary>사람이 누른 회차 글(AC-17016.2), 남은 때는 남은 날(그날 포함) × 4분</summary>
+    /// <summary>사람이 누른 회차 글(AC-17016.2), 남은 때는 남은 날(그날 포함)</summary>
     public static string RangeRunHelp(RunView run, RangeView r)
     {
         if (run.StopAsked && run.Step == RunStep.Fill) return StopInFill;
-        return $"{PersonHelp} {RangeTime(Math.Max(1, r.N - r.K + 1))} 남음.";
+        return $"{PersonHelp} {RangeTime(Math.Max(1, r.N - r.K + 1), run.Codes)} 남음.";
     }
 
     /// <summary>진행 막대 0~100: 기간 전체(끝난 날 + 그날 진행)</summary>
@@ -636,12 +636,20 @@ public static class Texts
         catch (JsonException) { return ""; }
     }
 
+    private static System.Text.Json.Nodes.JsonObject? Parsed(string? json)
+    {
+        try { return json == null ? null : System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
     /// <summary>기타 줄 이름만 바꾼 codes JSON(AC-17015.4)</summary>
     public static string WithEtcName(string? codesJson, string key, string name)
     {
-        var s = CodeSettings(codesJson);
-        var names = s.EtcNames.ToDictionary(p => p.Key, p => p.Key == key ? name : p.Value);
-        return new UisErpSettings(s.Counts, s.Sales, names, s.Rules).ToJson().ToJsonString();
+        // 다른 칸은 글자 그대로 둔다(뺐다가 도로 넣을 코드의 규칙이 사라지지 않게, WithCodes와 같음)
+        var o = Parsed(codesJson) ?? UisSettings.Empty().ToJson();
+        if (o["etcNames"] is not System.Text.Json.Nodes.JsonObject names) o["etcNames"] = names = new System.Text.Json.Nodes.JsonObject();
+        names[key] = name;
+        return o.ToJsonString();
     }
 
     /// <summary>한 줄의 코드를 바꾼 codes JSON(줄마다 20개까지). 규칙 칸은 그대로 둔다</summary>

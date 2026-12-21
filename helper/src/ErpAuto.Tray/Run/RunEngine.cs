@@ -520,7 +520,7 @@ public sealed class RunEngine
     {
         var today = Ymd.Today(t0);
         var s = store.ReadSettings();
-        runView = new RunView { Day = job.Day, Step = RunStep.Export, ByPerson = byPerson, How = job.How };
+        runView = new RunView { Day = job.Day, Step = RunStep.Export, ByPerson = byPerson, How = job.How, Codes = RxTreats.LineCodes(CodeSettings(s)) };
         phase = TrayPhase.Running;
         Publish();
 

@@ -41,6 +41,15 @@ public class TreatsTests
         Assert.Empty(RxTreats.Of(UisSettings.Empty()));
     }
 
+    [Fact(DisplayName = "AC-17016.2 환자 줄을 볼 코드 수: 셀 줄과 규칙의 코드(되풀이는 하나)")]
+    public void AC_17016_2_codes_to_read()
+    {
+        var s = Settings("{\"v\":1,\"counts\":{\"carm\":[\"A1\",\"a 1\",\"A2\"],\"sono\":[\"A2\"],\"ct\":[\"CT\"]},\"sales\":{\"pt\":[\"P1\",\"P2\"]},"
+            + "\"excludes\":{\"pt\":[{\"code\":\"P1\",\"with\":[\"A1\",\"W1\"],\"all\":false}]}}");
+        Assert.Equal(4, RxTreats.LineCodes(s)); // A1 · A2 · P1 · W1
+        Assert.Equal(0, RxTreats.LineCodes(UisSettings.Empty()));
+    }
+
     [Fact(DisplayName = "AC-17025.2 줄 이름 아홉 밖 · 되풀이 · 빈 줄 · 설정이 못 만드는 코드 글자는 받지 않는다")]
     public void AC_17025_2_valid()
     {
@@ -214,7 +223,9 @@ public class TreatsTests
         Assert.Equal("unpicked", Of(cells, "SONO(주사)", "신환"));
         Assert.Equal("unpicked", Of(cells, "기타2", "신환")); // 코드는 골랐지만 ERP 줄 이름이 없음
         Assert.Equal("none 2 3", $"{Field(cells, "주사1회환자")} {Field(cells, "신환주사환자")} {Field(cells, "신환주사건수")}");
-        Assert.Contains("\"2\"", UisJob.Of(new ErpUisRead[] { rx }, Settings(Codes), "auto-2026-12-20-abcd1234", 1, treats: true)!.ToJsonString());
+        string Job(RxRead read) => UisJob.Of(new ErpUisRead[] { read }, Settings(Codes), "auto-2026-12-20-abcd1234", 1, treats: true)!.ToJsonString();
+        Assert.Contains("987", Job(Rx(new[] { new RxTreat("carm", 987, 5) }, null)));
+        Assert.Contains("654", Job(Rx(null, new RxInjection(2, 654))));
         // 부르지 않으면 웹과 같은 계획(보기 파일)
         Assert.Equal("none", Of(UisCells.Plan(DayOf(rx), Settings(Codes)), "씨암(주사)", "신환"));
         Assert.Equal("none", Field(UisCells.Plan(DayOf(rx), Settings(Codes)), "신환주사환자"));
@@ -237,6 +248,19 @@ public class TreatsTests
             Assert.Contains("신환주사(환자 줄 못 읽음)", names);
             Assert.DoesNotContain(names, n => n.StartsWith("도수 신환"));
         }
+        // 코드나 총투여량 칸이 없거나 둘이면 아무도 안 받은 것(0)으로 보지 않는다
+        foreach (var column in new[] { "코드", "총투여량" })
+        {
+            var zero = Rx(new[] { new RxTreat("carm", 0, 0), new RxTreat("etc1", 0, 0) }, new RxInjection(0, 0));
+            var odd = DayOf(new RxRead(Day, zero.Rows.ToList(), zero.Sum, new[] { column }).With(null, zero.Treats, zero.Injection));
+            var cells = UisCells.Plan(odd, Settings(Codes), treats: true);
+            Assert.Equal("missing missing", $"{Of(cells, "씨암(주사)", "신환")} {Of(cells, "크라이오", "재진")}");
+            Assert.Equal("missing missing", $"{Field(cells, "신환주사환자")} {Field(cells, "신환주사건수")}");
+        }
+        // 다 읽었는데 신환주사건수가 소수면 비우되 '못 읽음'이라고 하지 않는다
+        var half = UisCells.Left(DayOf(Rx(new[] { new RxTreat("carm", 1, 0) }, new RxInjection(1, 0.5))), Settings(Codes), treats: true).Names;
+        Assert.Contains("신환주사건수(총투여량이 소수)", half);
+        Assert.DoesNotContain(half, n => n.StartsWith("신환주사("));
         // 기간별처방통계를 통째로 못 받음
         var left = UisCells.Left(DayOf(new VisitsRead(Day, 5, 1, new string[0])), Settings(Codes), treats: true);
         Assert.Contains("치료별 신환", left.Names);

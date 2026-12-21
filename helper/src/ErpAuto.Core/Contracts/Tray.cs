@@ -24,6 +24,8 @@ public sealed class RunView
     /// <summary>사람이 누른 회차([지금 시작] · [지금 채우기] · [지금 다시] · [다시 하기]) — 입력으로 멈추지 않음</summary>
     public bool ByPerson { get; set; }
     public int MinutesLeft { get; set; }
+    /// <summary>환자 줄을 볼 코드 수(남은 분 셈, AC-17016.2)</summary>
+    public int Codes { get; set; }
     /// <summary>ERP 단계에서 [멈추기]를 누름</summary>
     public bool StopAsked { get; set; }
     public RunHow How { get; set; }
@@ -43,7 +45,7 @@ public sealed class DoneView
     public int Cells { get; set; }
     /// <summary>직접 넣을 칸 수(AC-17016.3)</summary>
     public int ManualCells { get; set; }
-    /// <summary>늘 있는 셋 말고 그날 더 직접 넣을 칸 이름</summary>
+    /// <summary>늘 있는 하나 말고 그날 더 직접 넣을 칸 이름</summary>
     public System.Collections.Generic.IReadOnlyList<string> ManualNames { get; set; } = System.Array.Empty<string>();
     /// <summary>엑셀이 없어 비운 칸 수</summary>
     public int BlankCells { get; set; }
@@ -80,7 +82,7 @@ public sealed class RangeView
     public int N { get; set; }
     /// <summary>채운 날(진료 0건인 날 포함)</summary>
     public int Filled { get; set; }
-    /// <summary>직접 넣을 칸이 늘 있는 셋보다 많이 남은 날이 있음(AC-17023.5)</summary>
+    /// <summary>직접 넣을 칸이 늘 있는 하나보다 많이 남은 날이 있음(AC-17023.5)</summary>
     public bool MoreLeft { get; set; }
     /// <summary>ERP에서 확정돼 건너뛴 날</summary>
     public int Skipped { get; set; }

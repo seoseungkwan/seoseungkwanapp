@@ -55,6 +55,10 @@ public class RangeTests
         Assert.Equal(60, RangeRule.Minutes(15));
         Assert.Equal(70, RangeRule.Minutes(18));
         Assert.Equal(120, RangeRule.Minutes(31));
+        // 환자 줄을 볼 코드 하나에 6초(분으로 반올림)
+        Assert.Equal(4, RangeRule.Minutes(1, 4));
+        Assert.Equal(5, RangeRule.Minutes(1, 5));
+        Assert.Equal(110, RangeRule.Minutes(18, 20));
     }
 
     [Fact]

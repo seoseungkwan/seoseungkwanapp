@@ -22,6 +22,8 @@ public sealed class RxPatients
     private const int MaxFails = 2;
     /// <summary>이 단계 전체의 한도. 넘으면 남은 코드는 못 알아냄</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
+    /// <summary>규칙 줄도 있을 때 신환만 보는 줄을 보는 한도. 나머지는 규칙 줄 몫이다(AC-17025.6)</summary>
+    public static readonly TimeSpan ExtraLimit = TimeSpan.FromMinutes(6);
     /// <summary>아래 표가 늦게 바뀔 때 한 번 더 받기 전 기다림</summary>
     private static readonly TimeSpan Late = TimeSpan.FromSeconds(1);
 
@@ -31,7 +33,12 @@ public sealed class RxPatients
     private readonly IReadOnlyList<RxRow> _lines;
     private readonly CancellationToken _cancel;
     private readonly Action<TimeSpan> _pause;
-    private readonly DateTime _until = DateTime.UtcNow + Limit;
+    private readonly DateTime _start = DateTime.UtcNow;
+    private TimeSpan _extraLimit = Limit;
+    /// <summary>지금 줄이 신환만 보는 줄(규칙에 안 쓰는 줄)인가. 여기서 막힌 것은 규칙 줄을 막지 않는다(AC-17025.6)</summary>
+    private bool _extra;
+    private bool _extraDead;
+    private int _extraFails;
 
     /// <summary>온전히 보이는 줄 수(0 = 아직 안 물음)</summary>
     private int _visible;
@@ -66,15 +73,20 @@ public sealed class RxPatients
 
     /// <summary>줄 · 코드마다 뺄 수(못 알아냈으면 Qty 없음). 회차를 멈출 번호만 AgentException으로 던진다(AC-17024.10)</summary>
     public static IReadOnlyList<RxExcluded> Run(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<RxRule> rules, CancellationToken cancel, Action<TimeSpan>? pause = null) =>
-        RxRules.Count(lines, rules, Slips(driver, run, date, lines, RxRules.Needed(lines, rules), cancel, pause));
+        RxRules.Count(lines, rules, Slips(driver, run, date, lines, RxRules.Needed(lines, rules), Array.Empty<int>(), cancel, pause));
 
-    /// <summary>볼 줄(위에서 아래로)마다 차트번호별 총투여량. 못 읽은 줄은 null. 회차를 멈출 번호만 던진다</summary>
-    public static IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> Slips(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<int> need,
-        CancellationToken cancel, Action<TimeSpan>? pause = null)
+    /// <summary>볼 줄(ruled = 규칙에 쓰는 줄, others = 신환만 보는 줄)마다 차트번호별 총투여량을 위에서 아래로 한 번씩. 못 읽은 줄은 null. 회차를 멈출 번호만 던진다</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyDictionary<long, double>?> Slips(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, IReadOnlyList<int> ruled,
+        IReadOnlyList<int> others, CancellationToken cancel, Action<TimeSpan>? pause = null)
     {
         var slips = new Dictionary<int, IReadOnlyDictionary<long, double>?>();
         var walk = new RxPatients(driver, run, date, lines, cancel, pause ?? Thread.Sleep);
-        foreach (var i in need) slips[i] = walk.Read(i);
+        if (ruled.Count > 0) walk._extraLimit = ExtraLimit;
+        foreach (var i in ruled.Concat(others).Distinct().OrderBy(i => i))
+        {
+            walk._extra = !ruled.Contains(i);
+            slips[i] = walk.Read(i);
+        }
         return slips;
     }
 
@@ -82,13 +94,13 @@ public sealed class RxPatients
 
     private IReadOnlyDictionary<long, double>? Read(int i)
     {
-        if (_dead || _lines[i].Qty == null) return null;
+        if (Stopped || _lines[i].Qty == null) return null;
         try
         {
             if (_visible == 0) _visible = _driver.RxVisible(_cancel);
             if (_visible <= 0) return Give();
             // 자리가 어긋났으면 자리 확인부터 한 번 더
-            for (var n = 0; n < 2 && !_dead; n++)
+            for (var n = 0; n < 2 && !Stopped; n++)
             {
                 if (!Show(i)) return Give();
                 _asked = false;
@@ -159,16 +171,26 @@ public sealed class RxPatients
 
     private bool Click(int slot)
     {
+        var before = _unseen;
         _unseen = slot;
         if (_driver.RxClick(slot, _cancel)) return true;
-        _dead = true; // 누를 조건이 한도 안에 안 맞음: 코드마다 또 기다리지 않는다
+        _unseen = before; // 누르지 않았다
+        Stop(); // 누를 조건이 한도 안에 안 맞음: 코드마다 또 기다리지 않는다
         return false;
     }
 
-    /// <summary>남은 코드는 더 보지 않는다</summary>
+    /// <summary>남은 코드는 더 보지 않는다. 신환만 보는 줄에서 막혔으면 그런 줄만</summary>
+    private void Stop()
+    {
+        if (_extra) _extraDead = true;
+        else _dead = true;
+    }
+
+    private bool Stopped => _dead || (_extra && _extraDead);
+
     private IReadOnlyDictionary<long, double>? Give()
     {
-        _dead = true;
+        Stop();
         return null;
     }
 
@@ -177,7 +199,7 @@ public sealed class RxPatients
         if (ExportRun.Fatal(code)) throw new AgentException(code);
         _run.Sweep();
         Forget();
-        if (++_fails >= MaxFails) _dead = true;
+        if ((_extra ? ++_extraFails : ++_fails) >= MaxFails) Stop();
         return null;
     }
 
@@ -195,7 +217,7 @@ public sealed class RxPatients
         if (_top == null && !Locate(i)) return false;
         for (var n = 0; ; n++)
         {
-            if (DateTime.UtcNow >= _until) return false;
+            if (DateTime.UtcNow - _start >= (_extra ? _extraLimit : Limit)) return false;
             var top = _top!.Value;
             if (i >= top && i < top + _visible) return true;
             var down = i > top;
@@ -215,7 +237,7 @@ public sealed class RxPatients
     private bool Locate(int i)
     {
         var tried = new HashSet<int>();
-        for (var n = 0; n < Presses && !_dead; n++)
+        for (var n = 0; n < Presses && !Stopped; n++)
         {
             if ((_unseen ?? Pick(i, tried)) is not int slot) return false;
             tried.Add(slot);

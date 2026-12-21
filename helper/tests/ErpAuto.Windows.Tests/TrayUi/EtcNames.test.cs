@@ -45,6 +45,35 @@ public class EtcNamesTests
         });
     }
 
+    [Fact]
+    public void AC_17015_4_빈_이름_칸에_흐린_글이_보인다()
+    {
+        Assert.Equal("ERP 줄 이름", Texts.EtcHint);
+        TrayUiTests.Sta(() =>
+        {
+            using var f = Form(Named, out _);
+            f.SelectTab(1);
+            f.Show();
+            Application.DoEvents();
+            Assert.True(Ink(f.EtcBox("etc2")!) > 20);
+            f.EtcBox("etc2")!.Text = " "; // 글자가 있으면(빈칸이라도) 흐린 글이 없다
+            Assert.Equal(0, Ink(f.EtcBox("etc2")!));
+            f.Hide();
+        });
+    }
+
+    /// <summary>칸 안(테두리 빼고)에서 흰색이 아닌 점의 수</summary>
+    private static int Ink(TextBox box)
+    {
+        using var shot = new System.Drawing.Bitmap(box.Width, box.Height);
+        box.DrawToBitmap(shot, new System.Drawing.Rectangle(0, 0, box.Width, box.Height));
+        var n = 0;
+        for (var x = 4; x < box.Width - 4; x++)
+            for (var y = 4; y < box.Height - 4; y++)
+                if (shot.GetPixel(x, y).GetBrightness() < 0.9f) n++;
+        return n;
+    }
+
     private static List<UiCommand> Listen(SettingsForm f)
     {
         var got = new List<UiCommand>();
@@ -90,6 +119,13 @@ public class EtcNamesTests
             Assert.Equal("carm|CA001|CA002", string.Join("|", saved.Rules.Select(r => $"{r.Key}|{r.Code}|{string.Join(",", r.With)}")));
 
             // 코드를 고르거나 규칙을 바꿔 다시 그려도 적은 이름이 남는다
+            // 코드를 뺀 사이에 이름을 고쳐도, 도로 넣으면 그 코드의 규칙이 그대로다
+            f.PickCodes("carm", false, new[] { "CA002" });
+            f.PickCodes("carm", true, new[] { "CA002" });
+            f.EtcBox("etc4")!.Text = "기타4";
+            f.PickCodes("carm", true, new[] { "CA001" });
+            Assert.Equal("CA001", Assert.Single(f.Rules).Code);
+
             f.EtcBox("etc3")!.Text = "근전도";
             f.PickCodes("etc3", false, new[] { "EMG1" });
             Assert.Equal("근전도", f.EtcBox("etc3")!.Text);

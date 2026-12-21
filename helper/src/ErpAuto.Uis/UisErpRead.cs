@@ -490,7 +490,11 @@ public static class UisErpRead
             else if (isNew) bands[band.Value].Fresh++;
             else bands[band.Value].Rest++;
         }
-        return new VisitPatientsRead(date, rows, fresh, bands, noAge, sheet.Missing.ToList()) { Charts = charts };
+        return new VisitPatientsRead(date, rows, fresh, bands, noAge, sheet.Missing.ToList())
+        {
+            // 신규인지 모르는 표로는 세지 않는다(모두 재진이 된다)
+            Charts = sheet.Missing.Contains("신규환자") || sheet.Missing.Contains("차트번호") ? null : charts,
+        };
     }
 
     private static RsvPatientsRead ReadRsvPatients(Sheet sheet, string date)
@@ -506,7 +510,7 @@ public static class UisErpRead
             {
                 // 차트번호 없는 예약(AC-17022.9): 따로 세어 두고 위쪽 표와 똑같아질 때만 쓴다(TwoGridMatch.RsvFit). 이 세 칸만 본다
                 var when = sheet.Cell(row, "예약일");
-                if ((came != "방문" && came != "미방문") || Cells.Squash(sheet.Cell(row, "차트번호")).Any(c => c >= '1' && c <= '9')) continue;
+                if ((came != "방문" && came != "미방문") || IsTotal(sheet.Cell(row, "차트번호")) || Cells.Squash(sheet.Cell(row, "차트번호")).Any(c => c >= '1' && c <= '9')) continue;
                 if (Cells.Squash(when) != "" && RsvDateOf(when, year) != date) continue;
                 blank++;
                 if (came == "방문") blankVisited++;

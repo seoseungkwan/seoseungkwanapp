@@ -91,7 +91,7 @@ public class MatchTests
         Assert.Null(TwoGridMatch.RsvFit(Top(4, 2), bottom, Day));
         Assert.Null(TwoGridMatch.RsvFit(Top(3, 2), bottom, "2026-12-20"));
         // 예약 줄이 아닌 것은 예약 한 건으로 세지 않는다: 인쇄 글 · 소계 · 방문여부가 다른 글 · 다른 날 숫자 · 날짜가 아닌 글 · 못 읽는 차트번호
-        foreach (var odd in new[] { $"출력 {Day} 10:12|||||||||", $"소계 {Day}|||||||||53", "합계 : 3|||||||||방문", Row("", "방문 예정"), Row("", "방문", "20261222"), Row("", "방문", "소계"), Row("A-123", "방문") })
+        foreach (var odd in new[] { $"출력 {Day} 10:12|||||||||", $"소계 {Day}|||||||||53", "합계 : 3|||||||||방문", Row("", "방문 예정"), Row("합계", "방문", ""), Row("합 계", "미방문"), Row("", "방문", "20261222"), Row("", "방문", "소계"), Row("A-123", "방문") })
         {
             var read = (RsvPatientsRead)Read(RsvHead, Row("101", "방문"), odd);
             Assert.Equal((0, 0), (read.Blank, read.BlankVisited));

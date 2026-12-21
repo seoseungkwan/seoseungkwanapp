@@ -120,20 +120,25 @@ public static class ExportRun
                     rxRows?.Invoke(CodeRows(rx));
                     if (rules.Count > 0 || treats.Count > 0)
                     {
-                        var need = RxRules.Needed(rx.Lines, rules).Concat(RxTreats.Needed(rx.Lines, treats, rules)).Distinct().OrderBy(i => i).ToList();
-                        var slips = RxPatients.Slips(driver, run, date, rx.Lines, need, cancel);
+                        var slips = RxPatients.Slips(driver, run, date, rx.Lines, RxRules.Needed(rx.Lines, rules), RxTreats.Needed(rx.Lines, treats, rules), cancel);
                         var excluded = rules.Count > 0 ? RxRules.Count(rx.Lines, rules, slips) : null;
-                        counted = visits =>
-                        {
-                            if (treats.Count == 0) return rx.With(excluded);
-                            var (counts, shots) = RxTreats.Count(rx.Lines, treats, rules, slips, visits);
-                            return rx.With(excluded, counts, shots);
-                        };
-                        file = Read(2, counted(null)); // 보고서 4를 못 받으면 이대로(신환은 못 알아냄)
+                        if (treats.Count > 0)
+                            counted = visits =>
+                            {
+                                var (counts, shots) = RxTreats.Count(rx.Lines, treats, rules, slips, visits);
+                                return rx.With(excluded, counts, shots);
+                            };
+                        file = Read(2, counted == null ? rx.With(excluded) : counted(null)); // 보고서 4를 못 받으면 이대로(신환은 못 알아냄)
                     }
                 }
-                if (report.No == 4 && counted != null && reads.TryGetValue(4, out var four) && four is VisitPatientsRead people)
-                    files[files.FindIndex(f => f.Report == 2)] = Read(2, counted(people.Charts));
+                if (report.No == 4)
+                {
+                    if (counted != null && reads.TryGetValue(4, out var four) && four is VisitPatientsRead people)
+                        files[files.FindIndex(f => f.Report == 2)] = Read(2, counted(people.Charts));
+                    // 두 표의 차트번호는 여기까지다(AC-17025.7)
+                    counted = null;
+                    reads.Remove(4);
+                }
                 files.Add(file);
                 done++;
                 progress(done, Total, report.No, driver.LastInputAt);

@@ -3,13 +3,29 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Uis;
 using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Tray.Ui;
+
+/// <summary>비었을 때 흐린 글이 보이는 글자 칸. 윈도우 기능(EM_SETCUEBANNER)은 새 모양 설정(comctl32 6)이 있어야만 보여서 직접 그린다</summary>
+internal sealed class HintBox : TextBox
+{
+    private const int WmPaint = 0x000F;
+    private const int WmPrintClient = 0x0318;
+
+    public string Hint { get; set; } = "";
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if ((m.Msg != WmPaint && m.Msg != WmPrintClient) || TextLength > 0) return;
+        using var g = m.Msg == WmPaint ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(m.WParam);
+        TextRenderer.DrawText(g, Hint, Font, ClientRectangle, Look.Muted, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
+    }
+}
 
 /// <summary>시안 색(docs/mockups/erp-auto/index.html :root)</summary>
 internal static class Look
@@ -28,12 +44,6 @@ internal static class Look
     public static readonly Font Bold = new("맑은 고딕", 9.75f, FontStyle.Bold);
     public static readonly Font Small = new("맑은 고딕", 9f);
     public static readonly Font SmallBold = new("맑은 고딕", 9f, FontStyle.Bold);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr always, string text);
-
-    /// <summary>빈 칸에 보이는 흐린 글(EM_SETCUEBANNER)</summary>
-    public static void Cue(TextBox box, string text) => box.HandleCreated += (_, _) => SendMessage(box.Handle, 0x1501, (IntPtr)1, text);
 
     public static Color Of(Tone t) => t switch
     {
@@ -498,7 +508,7 @@ public sealed class SettingsForm : Form
         var a = Picked(rangeFrom);
         var b = Picked(rangeTo);
         var ok = RangeRule.IsValid(a, b, today);
-        rangeInfo.Text = ok ? Texts.RangeInfo(RangeRule.Count(a!, b!)) : Texts.RangeBad;
+        rangeInfo.Text = ok ? Texts.RangeInfo(RangeRule.Count(a!, b!), RxTreats.LineCodes(Texts.CodeSettings(state.Settings.CodesJson))) : Texts.RangeBad;
         rangeInfo.ForeColor = ok ? Look.Muted : Look.Negative;
         rangeGo.Enabled = ok && !Busy;
     }
@@ -607,8 +617,7 @@ public sealed class SettingsForm : Form
     {
         var name = Cell(r.Name, 42);
         name.Margin = new Padding(0, 4, 2, 0);
-        var box = new TextBox { Text = Texts.EtcName(edit.CodesJson, r.Key), Width = 106, MaxLength = UisSettings.MaxEtcName, Font = Look.Font, Margin = new Padding(0, 1, 0, 0) };
-        Look.Cue(box, Texts.EtcHint);
+        var box = new HintBox { Hint = Texts.EtcHint, Text = Texts.EtcName(edit.CodesJson, r.Key), Width = 106, MaxLength = UisSettings.MaxEtcName, Font = Look.Font, Margin = new Padding(0, 1, 0, 0) };
         box.TextChanged += (_, _) =>
         {
             // 다시 그리지 않는다(커서 · 한글 조합이 끊기지 않게)

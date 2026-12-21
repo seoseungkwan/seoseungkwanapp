@@ -102,6 +102,8 @@ public class RangeUiTests
         Assert.Equal("약 1시간 10분", Texts.RangeTime(18));
         Assert.Equal("약 2시간", Texts.RangeTime(31));
         Assert.Equal("1일 · 약 4분", Texts.RangeInfo(1));
+        Assert.Equal("18일 · 약 1시간 50분", Texts.RangeInfo(18, 20));
+        Assert.EndsWith("약 1시간 20분 남음.", Texts.RangeRunHelp(new RunView { ByPerson = true, Codes = 20 }, Range(6, 18)));
     }
 
     [Fact]
@@ -152,14 +154,14 @@ public class RangeUiTests
         Assert.Equal("ERP 자동 마감 · 기간 채우는 중 (12/01 ~ 12/18)", Texts.RangeRunHead(r));
         Assert.Equal("날 6/18 · 12/06 (일)", Texts.RangeDayLine(r, run.Day));
         Assert.Equal("채움 4 · 못 함 1", Texts.RangeCounts(r));
-        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 50분 남음.", Texts.RangeRunHelp(run, r));
+        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 50분 남음.", Texts.RangeRunHelp(run, r));
         // 진행 막대는 기간 전체: 앞 다섯 날 + 그날 38%
         Assert.Equal(30, Texts.RangeProgress(run, r));
         Assert.Equal(99, Texts.RangeProgress(new RunView { Step = RunStep.Fill }, Range(18, 18)));
         run.Step = RunStep.Fill;
         run.StopAsked = true;
         Assert.Equal("ERP에 채우는 중이에요. 이 단계가 끝나면 멈춰요.", Texts.RangeRunHelp(run, r));
-        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 4분 남음.",
+        Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 4분 남음.",
             Texts.RangeRunHelp(new RunView { ByPerson = true, How = RunHow.Range }, Range(18, 18)));
         TrayUiTests.Sta(() =>
         {
@@ -175,7 +177,7 @@ public class RangeUiTests
             var texts = t.AllTexts();
             foreach (var s in new[] { "날 6/18 · 12/06 (일)", "채움 4 · 못 함 1", "의사랑 엑셀 받기 3/6", "내원일별환자현황 위쪽 표", "마감 숫자 계산", "ERP에 채우기" })
                 Assert.Contains(s, texts);
-            Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 의사랑 통계 화면만 만지지 마세요. 약 50분 남음.", t.Body);
+            Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 50분 남음.", t.Body);
             Assert.Equal(new[] { "멈추기" }, t.Buttons);
             t.Press("멈추기");
             Assert.Equal(UiCommandKind.Stop, got.Single().Kind);

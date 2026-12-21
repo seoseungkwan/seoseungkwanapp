@@ -38,6 +38,8 @@ internal sealed class FakeTable : IFstatDriver
     public readonly HashSet<int> Unread = new();
     private int _stale, _shown;
     public bool ClickWorks = true, BarWorks = true;
+    /// <summary>누르지 못하는 줄</summary>
+    public Func<int, bool> Stuck = _ => false;
     /// <summary>n번째 받기(0부터)에서 낼 번호</summary>
     public Func<int, string?> FailExport = _ => null;
     /// <summary>n번째 누르기 뒤 표가 저절로 이만큼 밀림(자리 어긋남)</summary>
@@ -57,8 +59,8 @@ internal sealed class FakeTable : IFstatDriver
     {
         Assert.InRange(slot, 0, Visible - 1);
         Clicks.Add(slot);
-        if (!ClickWorks) return false;
         var line = Top + slot;
+        if (!ClickWorks || Stuck(line)) return false;
         if (Behind) _shown = Selected;
         if (line < Rows.Count && line != Selected)
         {
@@ -114,17 +116,23 @@ internal sealed class FakeTable : IFstatDriver
     public FakeDriver Others = new();
     /// <summary>보고서 4(내원일별환자현황 아래쪽 표) 엑셀. null이면 Others 것</summary>
     public byte[]? VisitPatients;
+    /// <summary>줄을 다시 눌렀을 때 나올 보고서 4 엑셀</summary>
+    public byte[]? VisitPatientsPicked;
     public string Export(int report, string date, string folder, CancellationToken cancel)
     {
         var bytes = report == 2 ? TopFile() : report == 4 ? VisitPatients : null;
-        if (bytes == null) return Others.Export(report, date, folder, cancel);
+        return bytes == null ? Others.Export(report, date, folder, cancel) : Put(bytes, folder);
+    }
+    private static string Put(byte[] bytes, string folder)
+    {
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
         File.WriteAllBytes(path, bytes);
         return path;
     }
     public string ExportSpan(string from, string to, string folder, TimeSpan limit, TimeSpan settle, CancellationToken cancel) => throw new NotSupportedException();
-    public string Again(int report, string folder, CancellationToken cancel) => throw new NotSupportedException();
-    public string? PickRow(int report, int row, string folder, CancellationToken cancel) => Others.PickRow(report, row, folder, cancel);
+    public string Again(int report, string folder, CancellationToken cancel) => Others.Again(report, folder, cancel);
+    public string? PickRow(int report, int row, string folder, CancellationToken cancel) =>
+        report == 4 && VisitPatientsPicked != null ? Put(VisitPatientsPicked, folder) : Others.PickRow(report, row, folder, cancel);
     public long LastInputAt => 0;
     public event Action<long>? InputSent { add { } remove { } }
 }

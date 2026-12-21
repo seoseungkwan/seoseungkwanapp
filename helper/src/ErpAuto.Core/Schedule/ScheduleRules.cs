@@ -158,10 +158,13 @@ public static class RangeRule
         return list;
     }
 
-    /// <summary>걸릴 분: 하루 4분, 10분 미만이면 그대로, 아니면 10분 단위 반올림(18일 → 70)</summary>
-    public static int Minutes(int days)
+    /// <summary>환자 줄을 볼 코드 하나에 드는 초(의원 PC에서 12초쯤, 그날 쓰는 것은 절반쯤으로 봄)</summary>
+    public const int SecondsPerCode = 6;
+
+    /// <summary>걸릴 분: 하루 4분(+ 환자 줄을 볼 코드 수 × 6초), 10분 미만이면 그대로, 아니면 10분 단위 반올림(18일 → 70)</summary>
+    public static int Minutes(int days, int codes = 0)
     {
-        var m = Math.Max(0, days) * MinutesPerDay;
+        var m = Math.Max(0, days) * (MinutesPerDay + (codes * SecondsPerCode + 30) / 60);
         return m < 10 ? m : (int)Math.Round(m / 10.0, MidpointRounding.AwayFromZero) * 10;
     }
 }
