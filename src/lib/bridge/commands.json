@@ -131,7 +131,8 @@
       "maxDays": 31,
       "args": {
         "from": { "type": "date" },
-        "to": { "type": "date" }
+        "to": { "type": "date" },
+        "qty": { "type": "bool", "optional": true }
       }
     },
     "sheet.status": {

@@ -18,8 +18,9 @@ export class AutoUploadError extends Error {
 
 /** 내 병원 채울 기간과 다 올라온 날(아직 없으면 null) */
 export type MyUploadPlan = { months: FillMonths; throughDay: string | null }
-/** 매출 저장 표시(savedMark·planRevenue 재료). 칸 이름은 lib/storage/revenue.ts SavedRevenueDay와 같다 */
-export type SavedSalesMark = Pick<SavedRevenueDay, 'date' | 'dayCodes' | 'unconfirmed'> & { roughTotal: number | null }
+/** 매출 저장 표시(savedMark·planRevenue 재료). 칸 이름은 lib/storage/revenue.ts SavedRevenueDay와 같다.
+ *  dayQty(spec inv-bit-out AC-17702.5): 그 날 코드 줄이 모두 총투여량을 들고 저장됐는가. 열쇠 없음 = 모름(옛 DB · 데스크 함수 실패 · 체험판) */
+export type SavedSalesMark = Pick<SavedRevenueDay, 'date' | 'dayCodes' | 'unconfirmed'> & { roughTotal: number | null; dayQty?: boolean }
 /** 통계 저장 표시: 날 줄 수납 합계가 있는지·1회 신환 셈 끝 날·고른 처방 열쇠(rx-month-once AC-4304.1, undefined = 모름 — 데스크 SQL 전), 달 줄 '몇 번까지 받나' 합계의 자료 끝 날 */
 export type StatsMarks = {
   days: { day: string; partial: boolean; hasSunap: boolean; onceTo?: string | null; pickKey?: string | null }[]
@@ -108,19 +109,56 @@ export async function reportUpload(tab: string, report: UploadReport): Promise<v
 }
 
 function toSalesMark(row: ReadRow): SavedSalesMark | null {
-  const { day, day_codes, unconfirmed, rough_total } = row
+  const { day, day_codes, unconfirmed, rough_total, day_qty } = row
   if (typeof day !== 'string' || !isYmd(day) || typeof day_codes !== 'boolean' || typeof unconfirmed !== 'boolean') return null
   if (rough_total !== null && !Number.isInteger(rough_total)) return null
-  return { date: day, dayCodes: day_codes, unconfirmed, roughTotal: rough_total as number | null }
+  // day_qty: 참거짓이면 dayQty, 없거나 null이면 모름(열쇠 없음), 다른 모양이면 줄이 틀린 것
+  if (day_qty !== undefined && day_qty !== null && typeof day_qty !== 'boolean') return null
+  const mark: SavedSalesMark = { date: day, dayCodes: day_codes, unconfirmed, roughTotal: rough_total as number | null }
+  return typeof day_qty === 'boolean' ? { ...mark, dayQty: day_qty } : mark
 }
 
-/** 기간 안(양 끝 포함) 저장된 매출 날 줄의 저장 표시 네 칸, 날 차례 */
+/** 기간 안(양 끝 포함) 저장된 매출 날 줄의 저장 표시 다섯 칸(day_qty는 spec inv-bit-out AC-17702.5), 날 차례 */
 export async function readSavedSalesDays(from: string, to: string): Promise<SavedSalesMark[]> {
   return readPages(
     (client, first, last) =>
-      client.from('sales_days').select('day, day_codes, unconfirmed, rough_total').gte('day', from).lte('day', to).order('day').range(first, last),
+      client.from('sales_days').select('day, day_codes, unconfirmed, rough_total, day_qty').gte('day', from).lte('day', to).order('day').range(first, last),
     toSalesMark,
   )
+}
+
+function toQtyMark(row: ReadRow): [string, boolean] | null {
+  const { day, day_qty } = row
+  if (typeof day !== 'string' || !isYmd(day) || typeof day_qty !== 'boolean') return null
+  return [day, day_qty]
+}
+
+/**
+ * 데스크 길 총투여량 표시(spec inv-bit-out AC-17702.5): rpc('desk_sales_qty_marks')를 day 차례로 1,000줄씩 다 읽어 날 → day_qty.
+ * 함수가 아직 없거나(SQL 전) 실패 · 줄 모양이 틀리면 null — 부른 쪽은 dayQty 없이 지금처럼 판단한다(던지지 않는다)
+ */
+export async function readDeskQtyMarks(from: string, to: string): Promise<ReadonlyMap<string, boolean> | null> {
+  try {
+    const rows = await readPages((client, first, last) => client.rpc('desk_sales_qty_marks', { p_from: from, p_to: to }).order('day').range(first, last), toQtyMark)
+    return new Map(rows)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 데스크 저장 표시 읽기(deskUpload.ts readDeskSalesMarks)에 같은 기간의 총투여량 표시를 붙인다(spec inv-bit-out AC-17702.5).
+ * 데스크 표시 읽기가 실패하면 그 오류 그대로, 총투여량 표시만 실패하면 dayQty 없이 받은 표시 그대로. 표시에 없는 날은 dayQty 열쇠 없음
+ */
+export function withDeskQty(read: (from: string, to: string) => Promise<SavedSalesMark[]>): (from: string, to: string) => Promise<SavedSalesMark[]> {
+  return async (from, to) => {
+    const [marks, qty] = await Promise.all([read(from, to), readDeskQtyMarks(from, to)])
+    if (qty === null) return marks
+    return marks.map((mark) => {
+      const dayQty = qty.get(mark.date)
+      return dayQty === undefined ? mark : { ...mark, dayQty }
+    })
+  }
 }
 
 function toDayMark(row: ReadRow): StatsMarks['days'][number] | null {

@@ -8,19 +8,24 @@ import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { EXPIRY_WINDOW_DAYS, expiryText, inventoryAlerts, type AlertRow } from '@/lib/inventory/alerts'
+import { withLeft, type BitOuts } from '@/lib/inventory/bitUse'
 import { sortItems } from '@/lib/inventory/order'
 import { loadInventory, setOrdered } from '@/lib/storage/inventory'
 import type { InvItem } from '@/types/inventory'
+import { leftText, outOf, readBitOuts } from './bitCells'
 
 // 목록 도구 맨 위 '챙길 것' (spec inventory REQ-7511 AC-7511.1·AC-7511.2, design.md 6절 TASK-13·8절, 시안 docs/mockups/inventory ?s=list alertBlock · notes.md 4).
 // 스스로 물품을 읽어(loadInventory) 목록 차례(sortItems)로 inventoryAlerts에 넘긴다. 처음 분류 넣기는 목록 도구 몫이라 여기서는 seed: false로 읽는다
 // (분류가 없으면 물품도 없어 챙길 것도 없다 — 두 곳이 같은 때 처음 분류를 넣으려 다투지 않게).
 // [주문함]은 '주문하세요' 줄에만 있다(총괄 결정). 누르면 ordered_at을 적고 그 줄은 칩 '주문함 m/d' + [주문 취소]로 맨 아래, 수에서 빠진다.
 // 기한 줄은 정보만(단추 없음), 주문함과 상관없이 그대로 남는다. 저장이 되면 onChanged로 알린다(목록 표의 상태 칩도 다시 읽게).
-// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 [주문함]·[주문 취소]가 없고 줄·칩만 보인다
+// 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 [주문함]·[주문 취소]가 없고 줄·칩만 보인다.
+// 비트 모양(inv-bit-out AC-17704.3, 이어진 물품이 하나라도 있을 때): 지금 수량 대신 남았을 수량을 최소 수량과 견주고(withLeft),
+// 수량 마디는 '남았을 수량 약 N단위 · 비트 처방 X단위 뺌'이다. 못 읽으면 남았을 수량 = 지금 수량(AC-17703.4)
 
 type Props = { today: string; reloadKey?: number; onChanged?: () => void }
-type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; items: InvItem[] }
+/** bit = 비트 처방(비트 모양이 아니면 null) */
+type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; items: InvItem[]; bit: BitOuts | null }
 
 const TITLE = '챙길 것'
 const NONE = '챙길 것이 없어요.'
@@ -37,10 +42,11 @@ function orderedDay(at: string | null): string {
 }
 const left = (item: InvItem) => `남은 ${formatCount(item.qty)}${item.unit}`
 
-function rowText(row: AlertRow<InvItem>): string {
-  const { item } = row
-  if (row.kind === 'low') return `${left(item)} · 최소 ${formatCount(item.minQty ?? 0)}`
-  return `기한 ${monthDay(item.expiry ?? '')} · ${expiryText(row.days ?? 0)} · ${left(item)}`
+/** item = 받은 그대로의 물품(남았을 수량으로 바꾸기 전) */
+function rowText(row: AlertRow<InvItem>, item: InvItem, bit: BitOuts | null): string {
+  const qty = bit === null ? left(item) : leftText(item, outOf(bit, item))
+  if (row.kind === 'low') return `${qty} · 최소 ${formatCount(item.minQty ?? 0)}`
+  return `기한 ${monthDay(item.expiry ?? '')} · ${expiryText(row.days ?? 0)} · ${qty}`
 }
 
 function RowChip({ row }: { row: AlertRow<InvItem> }) {
@@ -77,14 +83,18 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
   useEffect(() => {
     let live = true
     setState({ kind: 'loading' })
-    void loadInventory({ seed: false }).then((result) => {
+    void (async () => {
+      const result = await loadInventory({ seed: false })
       if (!live) return
-      setState(result === 'failed' ? { kind: 'failed' } : { kind: 'ready', items: sortItems(result.items, result.categories) })
-    })
+      if (result === 'failed') return setState({ kind: 'failed' })
+      const items = sortItems(result.items, result.categories)
+      const bit = await readBitOuts(items, today)
+      if (live) setState({ kind: 'ready', items, bit })
+    })()
     return () => {
       live = false
     }
-  }, [reloadKey, readTick])
+  }, [reloadKey, readTick, today])
 
   async function toggle(item: InvItem, on: boolean) {
     if (busy.current) return
@@ -100,7 +110,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
     }
     setSaveFailed(false)
     const orderedAt = on ? new Date().toISOString() : null
-    setState((now) => (now.kind === 'ready' ? { kind: 'ready', items: now.items.map((it) => (it.id === item.id ? { ...it, orderedAt } : it)) } : now))
+    setState((now) => (now.kind === 'ready' ? { ...now, items: now.items.map((it) => (it.id === item.id ? { ...it, orderedAt } : it)) } : now))
     onChanged?.()
   }
 
@@ -126,7 +136,9 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
     )
   }
 
-  const alerts = inventoryAlerts(state.items, today)
+  const { bit } = state
+  const original = new Map(state.items.map((item) => [item.id, item]))
+  const alerts = inventoryAlerts(bit === null ? state.items : withLeft(state.items, bit.outs), today)
   if (alerts.rows.length === 0) {
     return (
       <section aria-labelledby={titleId}>
@@ -155,7 +167,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
       <div className="relative min-w-0 overflow-x-auto">
         <ul className="mt-2 min-w-200 border-t border-line">
           {alerts.rows.map((row) => {
-            const { item } = row
+            const item = original.get(row.item.id) ?? row.item
             const done = row.ordered
             return (
               <li key={`${row.kind}-${item.id}`} className={ROW}>
@@ -163,7 +175,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
                   <RowChip row={row} />
                 </span>
                 <span className={`w-60 text-body ${done ? 'font-normal text-muted' : ds.listLine.name}`}>{item.name}</span>
-                <span className={`min-w-0 flex-1 text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row)}</span>
+                <span className={`min-w-0 flex-1 text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row, item, bit)}</span>
                 <span className={`${ds.listLine.value} w-40 text-small`}>{item.vendor ?? ''}</span>
                 <span className="w-30 shrink-0 text-right">
                   {row.kind === 'low' &&

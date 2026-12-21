@@ -102,7 +102,10 @@ public sealed class RevenueResult
     [JsonPropertyName("codes")]
     public IReadOnlyList<RevenueCode> Codes { get; }
 
-    /// <summary>날 단위 처방 줄 [날짜(yyyy-MM-dd), 코드, 건수, 금액 또는 null]. 날짜 차례, 같은 날은 코드 글자(Ordinal) 차례(REQ-4101).</summary>
+    /// <summary>
+    /// 날 단위 처방 줄 [날짜(yyyy-MM-dd), 코드, 건수, 금액 또는 null]. 날짜 차례, 같은 날은 코드 글자(Ordinal) 차례(REQ-4101).
+    /// args qty: true면 줄 끝에 다섯째 칸 총투여량(double 또는 null)을 더한다(spec inv-bit-out REQ-17701, 도우미 0.28.0).
+    /// </summary>
     [JsonPropertyName("dayCodes")]
     public IReadOnlyList<object?[]> DayCodes { get; }
 }
@@ -128,6 +131,9 @@ public static class RevenueDays
     /// <summary>웹이 받는 가장 큰 정수(isRevenueDays의 Number.isSafeInteger). 넘으면 답 전체가 거부된다.</summary>
     private const long MaxSafeInteger = 9007199254740991L;
 
+    /// <summary>웹이 받는 가장 큰 총투여량(revenueResult · DB 제약 qty ≤ 10억, spec inv-bit-out AC-17702.2·.6).</summary>
+    private const decimal MaxQty = 1000000000m;
+
     /// <summary>원본 OperationalReportData.Command의 CommandTimeout=90.</summary>
     private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(90);
 
@@ -141,7 +147,8 @@ public static class RevenueDays
         @"(?:[\u0000-\u001F\u007F-\u009F\u2028\u2029]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])+",
         RegexOptions.CultureInvariant);
 
-    public static RevenueResult Read(IBitDb db, string hospitalScope, DateTime from, DateTime to)
+    /// <param name="withQty">true면 dayCodes 줄마다 다섯째 칸에 총투여량을 싣는다(args qty: true, spec inv-bit-out AC-17701.1). false면 칸 넷 그대로(AC-17701.2).</param>
+    public static RevenueResult Read(IBitDb db, string hospitalScope, DateTime from, DateTime to, bool withQty = false)
     {
         if (db == null) throw new ArgumentNullException(nameof(db));
         var first = from.Date;
@@ -158,7 +165,7 @@ public static class RevenueDays
             days.Add(ReadDay(db, hospitalScope, day, historyKnown));
         }
         var codes = ReadCodes(db, hospitalScope, first, last);
-        return new RevenueResult(days, codes, ReadDayCodes(db, hospitalScope, first, last));
+        return new RevenueResult(days, codes, ReadDayCodes(db, hospitalScope, first, last, withQty));
     }
 
     private static RevenueDay ReadDay(IBitDb db, string scope, DateTime day, bool historyKnown)
@@ -285,13 +292,15 @@ public static class RevenueDays
     /// 날 단위 처방 줄(REQ-4101). 문장은 기간에 한 번. 정리는 TidyCodes와 같은 규칙을 날마다 한다: 앞뒤 공백을 뺀 같은 코드는 그날 한 줄로
     /// 합치고, 모양이 틀린 코드·_REST, 하루 300줄을 넘게 하는 금액 순 299번째 뒤 코드(금액 null은 맨 뒤)는 그날 _REST 한 줄로 합친다.
     /// 금액은 합친 decimal에서 원 미만을 버리고(웹이 받지 못하는 값은 null), 빠진 값이 섞이면 null. 날 글자가 yyyyMMdd가 아니거나 기간 밖이면 읽기 실패.
+    /// withQty면 여섯째 답 칸(Qty)도 읽어 합치기 · _REST 접기에서 더하고(하나라도 null이면 null) 줄 끝 다섯째 칸에 WebQty로 싣는다(spec inv-bit-out AC-17701.1·.4).
+    /// withQty가 아니면 Qty 칸은 읽지 않아 답 · 실패 규칙이 0.27.0과 같다(AC-17701.2).
     /// </summary>
-    private static IReadOnlyList<object?[]> ReadDayCodes(IBitDb db, string scope, DateTime first, DateTime last)
+    private static IReadOnlyList<object?[]> ReadDayCodes(IBitDb db, string scope, DateTime first, DateTime last, bool withQty)
     {
         var days = new SortedDictionary<DateTime, DayLines>();
         foreach (var row in Query(db, RevenueSql.CodeAmountsByDay, PeriodValues(scope, first, last)))
         {
-            if (row.Count < 5) throw ReadFailed();
+            if (row.Count < (withQty ? 6 : 5)) throw ReadFailed();
             var day = DayOf(row[0], first, last);
             if (!days.TryGetValue(day, out var lines)) days[day] = lines = new DayLines();
             lines.Add(new DayCode
@@ -299,6 +308,7 @@ public static class RevenueDays
                 Code = (row[1] as string ?? "").Trim(),
                 Count = Number(row[2]),
                 Amount = Number(row[4]) != 0 ? null : Amount(row[3]),
+                Qty = withQty ? QtyOf(row[5]) : null,
             });
         }
 
@@ -308,10 +318,28 @@ public static class RevenueDays
             var date = pair.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             foreach (var line in pair.Value.Fold())
             {
-                result.Add(new object?[] { date, line.Code, line.Count, line.Amount.HasValue ? WebAmount(line.Amount.Value) : null });
+                var amount = line.Amount.HasValue ? WebAmount(line.Amount.Value) : null;
+                result.Add(withQty
+                    ? new object?[] { date, line.Code, line.Count, amount, WebQty(line.Qty) }
+                    : new object?[] { date, line.Code, line.Count, amount });
             }
         }
         return result;
+    }
+
+    /// <summary>총투여량 칸. DB NULL은 null(값 없음, 0으로 지어내지 않는다). 숫자로 읽을 수 없으면 읽기 실패.</summary>
+    private static decimal? QtyOf(object? cell) => cell == null ? null : (decimal?)Amount(cell);
+
+    /// <summary>
+    /// 소수 셋째 자리 반올림(.0005는 0에서 먼 쪽). 반올림한 값이 0 미만 · 10억 초과이거나 값이 없으면 null(그 줄 때문에 답이 거부되지 않게, AC-17701.1).
+    /// 반올림해 0이 된 음수(-0.0004)는 -0으로 쓰지 않게 0으로 둔다.
+    /// </summary>
+    private static double? WebQty(decimal? qty)
+    {
+        if (!qty.HasValue) return null;
+        var rounded = Math.Round(qty.Value, 3, MidpointRounding.AwayFromZero);
+        if (rounded < 0m || rounded > MaxQty) return null;
+        return rounded == 0m ? 0d : decimal.ToDouble(rounded);
     }
 
     private static DateTime DayOf(object? cell, DateTime first, DateTime last)
@@ -325,7 +353,7 @@ public static class RevenueDays
         return day;
     }
 
-    /// <summary>날 단위 한 줄. 금액은 버리기 전 decimal(null = 값 빠짐).</summary>
+    /// <summary>날 단위 한 줄. 금액은 버리기 전 decimal(null = 값 빠짐), 총투여량은 반올림 전 decimal(null = 값 없음 · 읽지 않음).</summary>
     private sealed class DayCode
     {
         public string Code { get; set; } = "";
@@ -333,6 +361,8 @@ public static class RevenueDays
         public long Count { get; set; }
 
         public decimal? Amount { get; set; }
+
+        public decimal? Qty { get; set; }
     }
 
     /// <summary>하루치 코드 줄: 맞는 모양은 코드별로 합치고, 그 밖은 _REST 몫으로 모은다.</summary>
@@ -351,6 +381,7 @@ public static class RevenueDays
             {
                 same.Count += line.Count;
                 same.Amount = AddDecimals(same.Amount, line.Amount);
+                same.Qty = AddDecimals(same.Qty, line.Qty);
             }
             else
             {
@@ -379,6 +410,7 @@ public static class RevenueDays
                     Code = RestCode,
                     Count = folded.Sum(code => code.Count),
                     Amount = folded.Aggregate((decimal?)0m, (sum, code) => AddDecimals(sum, code.Amount)),
+                    Qty = folded.Aggregate((decimal?)0m, (sum, code) => AddDecimals(sum, code.Qty)),
                 });
             }
             return ordered.OrderBy(code => code.Code, StringComparer.Ordinal);

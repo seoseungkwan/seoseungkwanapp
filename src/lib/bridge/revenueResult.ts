@@ -26,6 +26,10 @@ const RESULT_KEYS = ['days', 'codes'] as const satisfies readonly (keyof Revenue
 const RESULT_KEYS_WITH_DAY_CODES = [...RESULT_KEYS, 'dayCodes'] as const satisfies readonly (keyof RevenueDaysResult)[]
 /** dayCodes 줄은 [날짜, 코드, 건수, 금액] 칸 넷 */
 const DAY_CODE_CELLS = 4
+/** 도우미 0.28.0 + qty: true(spec inv-bit-out AC-17702.2): 다섯째 칸 = 그날 그 코드 총투여량 */
+const DAY_CODE_CELLS_WITH_QTY = 5
+/** 총투여량 한도(10억, sales_day_codes_qty_check와 같다) */
+const QTY_MAX = 1_000_000_000
 const MONEY_KEYS: readonly string[] = REVENUE_MONEY_KEYS
 /** 도우미 0.7.0부터(specs/first90 AC-4406.4): unconfirmed 날에만 더해지는 선택 열쇠 */
 const ROUGH_KEY = 'roughTotal'
@@ -43,6 +47,9 @@ const exactKeys = (x: Rec, keys: readonly string[]): boolean =>
 
 /** 0 이상 안전한 정수 */
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
+
+/** 총투여량: null(모름) 또는 0 이상 10억 이하 유한한 수(소수 됨) */
+const isQty = (n: unknown): boolean => n === null || (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= QTY_MAX)
 
 /** 참고 금액: 절댓값 10^12 이하 정수(환불이 많은 날은 음수) */
 const isRough = (n: unknown): boolean => Number.isSafeInteger(n) && Math.abs(n as number) <= REVENUE_ROUGH_MAX
@@ -101,12 +108,14 @@ function isCodes(codes: unknown): boolean {
 }
 
 /** 날 단위 처방 줄(AC-4102.2): 칸 넷인 목록 · 날짜는 days에 있는 날 · 코드 모양 · 같은 날 같은 코드 없음 ·
- *  하루 300줄·모두 9,300줄 이하 · 건수는 0 이상 안전한 정수 · 금액은 null 또는 0 이상 안전한 정수 */
+ *  하루 300줄·모두 9,300줄 이하 · 건수는 0 이상 안전한 정수 · 금액은 null 또는 0 이상 안전한 정수.
+ *  칸 다섯(spec inv-bit-out AC-17702.2)이면 다섯째 총투여량은 null 또는 0 이상 10억 이하 유한한 수 */
 function isDayCodes(dayCodes: unknown, days: readonly { date: string }[]): boolean {
   if (!Array.isArray(dayCodes) || dayCodes.length > REVENUE_MAX_DAY_CODES) return false
   const perDay = new Map<string, Set<string>>(days.map((d) => [d.date, new Set<string>()]))
   for (const row of dayCodes) {
-    if (!Array.isArray(row) || row.length !== DAY_CODE_CELLS) return false
+    if (!Array.isArray(row) || (row.length !== DAY_CODE_CELLS && row.length !== DAY_CODE_CELLS_WITH_QTY)) return false
+    if (row.length === DAY_CODE_CELLS_WITH_QTY && !isQty(row[DAY_CODE_CELLS])) return false
     const [date, code, count, amount] = row as unknown[]
     const seen = typeof date === 'string' ? perDay.get(date) : undefined
     if (seen === undefined) return false

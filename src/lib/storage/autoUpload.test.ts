@@ -140,7 +140,7 @@ describe('readSavedSalesDays(): sales_days 네 칸을 1,000줄씩', () => {
     ])
     expect(from).toHaveBeenCalledExactlyOnceWith('sales_days')
     expect(log).toEqual([
-      ['select', 'day, day_codes, unconfirmed, rough_total'],
+      ['select', 'day, day_codes, unconfirmed, rough_total, day_qty'],
       ['gte', 'day', '2026-09-01'],
       ['lte', 'day', '2026-11-23'],
       ['order', 'day'],

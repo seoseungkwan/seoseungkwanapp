@@ -7,7 +7,7 @@ import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { canReachHelper, openHelper } from '@/lib/helperLink/connect'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
-import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
+import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload, withDeskQty } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
@@ -71,7 +71,8 @@ const DESK: UploadAccess = {
   readPlan: readDeskUploadPlan,
   claim: deskClaimUpload,
   report: deskReportUpload,
-  readSalesMarks: readDeskSalesMarks,
+  // 날마다 총투여량 저장 표시도(spec inv-bit-out AC-17702.5, desk_sales_qty_marks — 실패하면 표시 없이 지금처럼)
+  readSalesMarks: withDeskQty(readDeskSalesMarks),
   readCoverage: readDeskCoverage,
   readStatsMarks: readDeskStatsMarks,
   saveRevenue: (range, result) => createRevenueStore(supabaseBrowser(), { desk: true }).saveRange(range, result),

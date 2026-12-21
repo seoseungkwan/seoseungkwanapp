@@ -75,13 +75,20 @@ export type RevenueCodeRow = { code: string; name: string | null; count: number;
 export const REVENUE_CODE_KEYS = ['code', 'name', 'count', 'amount'] as const satisfies readonly (keyof RevenueCodeRow)[]
 
 /** 날 단위 처방 한 줄(도우미 0.6.0부터, specs/stats-revenue): [날짜, 코드, 건수, 금액 또는 null(값 빠짐)] */
-export type RevenueDayCodeRow = readonly [date: string, code: string, count: number, amount: number | null]
+export type RevenueDayCodeRow =
+  | readonly [date: string, code: string, count: number, amount: number | null]
+  /** 도우미 0.28.0 + qty: true(spec inv-bit-out): 다섯째 칸 = 그날 그 코드 총투여량(1회 양 × 횟수 × 일수, 원외처방 0) */
+  | readonly [date: string, code: string, count: number, amount: number | null, qty: number | null]
 
 /** dayCodes 없음 = 옛 도우미(0.6.0 전). 있으면 날 줄과 같은 기간의 날 단위 처방 줄 */
 export type RevenueDaysResult = { days: RevenueDayRow[]; codes: RevenueCodeRow[]; dayCodes?: RevenueDayCodeRow[] }
 
 /** 저장된 날 줄(읽기용). dayCodes = 그날 날 단위 처방 줄을 함께 저장했는지(sales_days.day_codes), roughTotal = sales_days.rough_total(없으면 null) */
-export type SavedRevenueDay = RevenueDayRow & { dayCodes: boolean }
+export type SavedRevenueDay = RevenueDayRow & {
+  dayCodes: boolean
+  /** 그날 총투여량을 함께 저장했는지(sales_days.day_qty, spec inv-bit-out). 없음 = 모름(다시 읽을 날로 보지 않음) */
+  dayQty?: boolean
+}
 /** 범위 안 날 단위 처방 줄을 코드마다 더한 것(sales_code_totals). amount는 null을 뺀 합, missing = 금액이 빠진 줄이 있었음 */
 export type RevenueCodeTotal = { code: string; count: number; amount: number; missing: boolean }
 /** 옛 달 합계 한 줄(sales_codes). month는 'YYYY-MM' */

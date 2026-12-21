@@ -117,12 +117,12 @@ async function ready() {
 }
 
 describe('AC-002.1 명령 표의 revenue.days', () => {
-  it('AC-002.1 commands.json에 revenue.days가 patient:false, maxDays:31, args {from: date, to: date}로 있다', () => {
+  it('AC-002.1 · AC-17701.5 commands.json에 revenue.days가 patient:false, maxDays:31, args {from: date, to: date, qty?: bool}로 있다', () => {
     const table = commands.commands as Record<string, unknown>
     expect(table['revenue.days']).toEqual({
       patient: false,
       maxDays: 31,
-      args: { from: { type: 'date' }, to: { type: 'date' } },
+      args: { from: { type: 'date' }, to: { type: 'date' }, qty: { type: 'bool', optional: true } },
     })
   })
 
@@ -141,11 +141,11 @@ describe('AC-002.1 명령 표의 revenue.days', () => {
 })
 
 describe('AC-002.4 화면 통로 connectScreenBridge({runtime})로 revenue.days 부르기', () => {
-  it('AC-002.4 call은 확장에 봉투 하나를 보내고, 검사한 답을 그대로 돌려준다', async () => {
+  it('AC-002.4 · AC-17702.1 call은 확장에 봉투 하나를 보내고(도우미가 0.28.0 이상이라 qty: true를 더함), 검사한 답을 그대로 돌려준다', async () => {
     const t = await ready()
     const p = t.track(t.screen.call('revenue.days', PERIOD))
     expect(t.port.sent).toHaveLength(2)
-    expect(t.port.sent[1]).toEqual({ v: 1, id: 'req-2', cmd: 'revenue.days', args: { from: '2026-10-01', to: '2026-10-03' } })
+    expect(t.port.sent[1]).toEqual({ v: 1, id: 'req-2', cmd: 'revenue.days', args: { from: '2026-10-01', to: '2026-10-03', qty: true } })
     t.port.reply({ v: 1, id: 'req-2', type: 'result', data: ANSWER })
     await expect(p).resolves.toEqual(ANSWER)
     // 답을 받은 뒤 더 보내지 않는다
@@ -255,7 +255,8 @@ const codesOn = (date: string, n: number) => Array.from({ length: n }, (_, i) =>
 const BAD_DAY_CODES: [string, unknown][] = [
   ['① 목록이 아님', { 0: ['2026-10-01', 'MM101', 3, 45_000] }],
   ['② 칸 셋', [['2026-10-01', 'MM101', 3]]],
-  ['② 칸 다섯', [['2026-10-01', 'MM101', 3, 45_000, 0]]],
+  ['② 칸 다섯 · 다섯째가 음수(AC-17702.2)', [['2026-10-01', 'MM101', 3, 45_000, -1]]],
+  ['② 칸 여섯', [['2026-10-01', 'MM101', 3, 45_000, 0, 0]]],
   ['③ days에 없는 날', [['2026-10-04', 'MM101', 3, 45_000]]],
   ['④ 코드 모양', [['2026-10-01', 'MM 101', 3, 45_000]]],
   ['⑤ 같은 날 같은 코드', [['2026-10-01', 'MM101', 3, 45_000], ['2026-10-01', 'MM101', 1, 100]]],

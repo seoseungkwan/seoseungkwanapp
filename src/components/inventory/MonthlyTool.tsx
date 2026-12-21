@@ -9,8 +9,10 @@ import { formatWon } from '@/components/revenue/money'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { formatQty, isLinked, monthRx, rxGap, type BitUse } from '@/lib/inventory/bitUse'
 import { monthlyReport, usageIntervals, type MonthlyReport, type MonthlyRow } from '@/lib/inventory/usage'
 import { listCountLines, listReceiptLines, loadInventory } from '@/lib/storage/inventory'
+import { loadBitUse } from '@/lib/storage/inventoryBit'
 import type { InvCategory, InvCountLine, InvInventory, InvItem, InvRange, InvReceiptLine } from '@/types/inventory'
 
 // 달별 도구 (spec inventory REQ-7510 AC-7510.1·AC-7510.2, design.md 2·6절, 시안 docs/mockups/inventory ?s=month).
@@ -18,14 +20,18 @@ import type { InvCategory, InvCountLine, InvInventory, InvItem, InvRange, InvRec
 // monthlyReport로 그린다(35일 = 지난달 첫 세기 앞 세기까지). 그 달에 끝난 세기 날짜 → 숫자 세 칸(구입비·들어온 기록·세기) →
 // 두 표(분류별 구입비 | 물품별 쓴 양·구입비). 1280px 아래(작은 PC 화면)는 두 표가 위아래로, 표는 제 상자 안에서 옆으로 밀린다.
 // 증감은 좋고 나쁨이 없어 색 없이 ink-2 화살표 + 글(읽기 글 늘어남·줄어듦), '새로 생김'·'–'·'변화 없음'은 muted 글만.
-// 금액은 원 단위 정수(formatWon), 0원은 표 칸에서 '–'(분류 머리 줄·합계 줄은 "0원")
+// 금액은 원 단위 정수(formatWon), 0원은 표 칸에서 '–'(분류 머리 줄·합계 줄은 "0원").
+// 비트 모양(inv-bit-out AC-17704.5, 이어진 물품이 하나라도 있을 때): 물품별 표 '{m}월 쓴 양' 뒤에 '비트 처방' — 그 달 쓴 양을 센 기간들의 총투여량 합(monthRx),
+// 쓴 양이 처방보다 1 이상 많으면 '▲차이'(10% 이상이면 노란 글). 못 읽음 · 빠진 날 · 이어지지 않음은 '–'. 설명 끝에 비트 처방 · ▲ 뜻을 붙인다
 
-type Loaded = { inventory: InvInventory; counts: InvCountLine[]; receipts: InvReceiptLine[] }
+/** bit = 그 달 읽는 기간의 비트 처방(비트 모양이 아니면 null, 못 읽었으면 'failed') */
+type Loaded = { inventory: InvInventory; counts: InvCountLine[]; receipts: InvReceiptLine[]; bit: BitUse | 'failed' | null }
 type Held = { key: string; value: Loaded | 'failed' }
 type Report = MonthlyReport<InvItem, InvCategory>
 
 const MINUS = '−'
 const HOW = `쓴 양 = 지난 세기 + 그 사이 들어온 것 ${MINUS} 이번 세기. 그 달에 끝난 주를 더해요(달을 걸친 주는 끝난 날의 달). 구입비 = 그 달 들어온 기록 금액의 합.`
+const BIT_HOW = ` 비트 처방 = 같은 기간 비트 처방 총투여량(비트 코드가 이어진 물품만). ▲ = 처방보다 더 쓴 양, 노란 ▲ = 10% 넘게 더 씀 \u2014 처방을 안 넣었거나 버린 것일 수 있어요.`
 const LOOK_BACK_DAYS = 35
 
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -38,12 +44,22 @@ function readRange(month: string): InvRange {
   return { from: addDays(`${addMonths(month, -1)}-01`, -LOOK_BACK_DAYS), to: monthRange(month).to }
 }
 
+/** 비트 모양이면 세기 · 입고와 같은 첫날 ~ min(그 달 끝, 오늘)의 비트 처방을 읽는다. 못 읽으면 'failed'(표는 그대로 그린다) */
+async function readBit(items: readonly InvItem[], span: InvRange, today: string): Promise<BitUse | 'failed' | null> {
+  if (!items.some(isLinked)) return null
+  try {
+    return await loadBitUse({ from: span.from, to: compareYmd(span.to, today) <= 0 ? span.to : today })
+  } catch {
+    return 'failed'
+  }
+}
+
 /** 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽는다 */
-async function read(month: string, readOnly: boolean): Promise<Loaded | 'failed'> {
+async function read(month: string, readOnly: boolean, today: string): Promise<Loaded | 'failed'> {
   const span = readRange(month)
   const [inventory, counts, receipts] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), listCountLines(span), listReceiptLines(span)])
   if (inventory === 'failed' || counts === 'failed' || receipts === 'failed') return 'failed'
-  return { inventory, counts, receipts }
+  return { inventory, counts, receipts, bit: await readBit(inventory.items, span, today) }
 }
 
 // ── 표 칸 모양 ──────────────────────────────────────────
@@ -90,14 +106,14 @@ function Change({ text }: { text: string }) {
 
 const STEP = `${ds.button.secondary} w-8 px-0!`
 
-function MonthHead({ month, canNext, onMonth }: { month: string; canNext: boolean; onMonth: (month: string) => void }) {
+function MonthHead({ month, canNext, bit, onMonth }: { month: string; canNext: boolean; bit: boolean; onMonth: (month: string) => void }) {
   const prev = addMonths(month, -1)
   const next = addMonths(month, 1)
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div>
         <h2 className="text-subtitle font-semibold text-ink">달별</h2>
-        <p className="mt-0.5 max-w-168 text-small text-muted">{HOW}</p>
+        <p className="mt-0.5 max-w-168 text-small text-muted">{bit ? `${HOW}${BIT_HOW}` : HOW}</p>
       </div>
       <div role="group" aria-label="달 고르기" className="flex items-center gap-1">
         <button type="button" aria-label={`${monthNo(prev)}월`} className={STEP} onClick={() => onMonth(prev)}>
@@ -222,7 +238,41 @@ function UsedCell({ row }: { row: MonthlyRow<InvItem> }) {
   )
 }
 
-function ItemTable({ month, report, labelId }: { month: string; report: Report; labelId: string }) {
+/** 비트 처방 칸: '13 ▲1'(▲는 쓴 양이 1 이상 많을 때만, 10% 이상이면 노란 글). 모르면 '–' */
+function RxCell({ used, rx }: { used: number | null; rx: number | null }) {
+  if (used === null || rx === null) {
+    return (
+      <td className={ds.table.tdNum}>
+        <Dash />
+      </td>
+    )
+  }
+  const gap = rxGap(used, rx)
+  return (
+    <td className={ds.table.tdNum}>
+      <span className="text-ink-2">{formatQty(rx)}</span>
+      {gap !== null && (
+        <>
+          {' '}
+          <span className={`text-small font-semibold ${gap.warn ? 'text-warning' : 'text-muted'}`}>{`▲${formatQty(gap.diff)}`}</span>
+        </>
+      )}
+    </td>
+  )
+}
+
+/** rxOf = 물품마다 그 달 비트 처방(비트 모양이 아니면 null — 칸이 없다) */
+function ItemTable({
+  month,
+  report,
+  labelId,
+  rxOf,
+}: {
+  month: string
+  report: Report
+  labelId: string
+  rxOf: ((item: InvItem) => number | null) | null
+}) {
   const m = monthNo(month)
   const pm = monthNo(addMonths(month, -1))
   const rowsOf = (categoryId: string) => report.rows.filter((row) => row.item.categoryId === categoryId)
@@ -235,6 +285,11 @@ function ItemTable({ month, report, labelId }: { month: string; report: Report; 
               이름
             </th>
             <th scope="col" className={TH_NUM}>{`${m}월 쓴 양`}</th>
+            {rxOf !== null && (
+              <th scope="col" className={TH_NUM}>
+                비트 처방
+              </th>
+            )}
             <th scope="col" className={TH_NUM}>{`${pm}월`}</th>
             <th scope="col" className={ds.table.th}>
               지난달보다
@@ -249,7 +304,7 @@ function ItemTable({ month, report, labelId }: { month: string; report: Report; 
           return (
             <tbody key={group.category.id}>
               <tr>
-                <th colSpan={4} scope="colgroup" className={first ? GROUP_FIRST : GROUP}>
+                <th colSpan={rxOf === null ? 4 : 5} scope="colgroup" className={first ? GROUP_FIRST : GROUP}>
                   {group.category.name}
                   <span className="ml-2 font-normal text-muted">{`${formatCount(rows.length)}개`}</span>
                 </th>
@@ -260,6 +315,7 @@ function ItemTable({ month, report, labelId }: { month: string; report: Report; 
                 <tr key={row.item.id} className={ITEM_ROW}>
                   <td className={TD_NAME}>{row.item.name}</td>
                   <UsedCell row={row} />
+                  {rxOf !== null && <RxCell used={row.used} rx={rxOf(row.item)} />}
                   <td className={TD_SUB_NUM}>{row.prevUsed === null ? <Dash /> : formatCount(row.prevUsed)}</td>
                   <td className={ds.table.td}>
                     <Change text={row.change} />
@@ -287,6 +343,9 @@ function ReportView({ month, data }: { month: string; data: Loaded }) {
   const report = monthlyReport({ month, ...input })
   const prevReport = monthlyReport({ month: addMonths(month, -1), ...input })
   const missing = report.rows.some((row) => row.missing)
+  const { bit } = data
+  const intervals = bit === null ? [] : usageIntervals(data.counts, data.receipts)
+  const rxOf = bit === null ? null : (item: InvItem) => (bit === 'failed' ? null : monthRx(item, intervals, month, bit))
   return (
     <>
       <p className="mt-2 text-small text-muted">{countLine(month, report, data)}</p>
@@ -302,7 +361,7 @@ function ReportView({ month, data }: { month: string; data: Loaded }) {
           <h2 id={itemId} className="text-subtitle font-semibold text-ink">
             물품별 쓴 양 · 구입비
           </h2>
-          <ItemTable month={month} report={report} labelId={itemId} />
+          <ItemTable month={month} report={report} labelId={itemId} rxOf={rxOf} />
           <p className={`mt-2 pl-5 ${ds.help}`}>{"'–' = 그 달 세기가 없었거나 그 달에 들어온 기록이 없어요."}</p>
           {missing && (
             <p className={`mt-1 pl-5 ${ds.help}`}>
@@ -329,7 +388,7 @@ export function MonthlyTool({ today }: { today: string }) {
 
   useEffect(() => {
     let current = true
-    read(month, readOnly).then(
+    read(month, readOnly, today).then(
       (value) => {
         if (current) setHeld({ key, value })
       },
@@ -340,12 +399,14 @@ export function MonthlyTool({ today }: { today: string }) {
     return () => {
       current = false
     }
-  }, [key, month, readOnly])
+  }, [key, month, readOnly, today])
 
   const reading = held === null || held.key !== key
+  // 설명 끝 마디는 한 번 읽은 뒤 비트 모양일 때(다른 달을 읽는 동안에도 앞서 읽은 모양 그대로)
+  const bitShape = held !== null && held.value !== 'failed' && held.value.bit !== null
   return (
     <div>
-      <MonthHead month={month} canNext={month < thisMonth} onMonth={setPicked} />
+      <MonthHead month={month} canNext={month < thisMonth} bit={bitShape} onMonth={setPicked} />
       {reading ? (
         <p className="mt-6 text-small text-muted">재고를 읽는 중이에요.</p>
       ) : held.value === 'failed' ? (

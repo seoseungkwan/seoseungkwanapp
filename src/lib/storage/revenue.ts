@@ -52,7 +52,7 @@ const CODE_TOTALS_FUNCTION = 'sales_code_totals'
 type DayKey = (typeof REVENUE_DAY_KEYS)[number]
 type DbDayRow = Record<string, unknown>
 type DbCodeRow = RevenueCodeRow & { month: string }
-type DbSavedDay = Record<string, unknown> & { day_codes: boolean; rough_total?: number | null }
+type DbSavedDay = Record<string, unknown> & { day_codes: boolean; rough_total?: number | null; day_qty?: unknown }
 type DbCodeTotal = RevenueCodeTotal
 
 /** camelCase → snake_case. date만 표에서 day다 */
@@ -60,7 +60,9 @@ const columnOf = (key: DayKey) => (key === 'date' ? 'day' : key.replace(/[A-Z]/g
 
 /** 참고 금액 칸(specs/first90 AC-4406.3): 날 줄 열다섯 칸 뒤에 함께 보내고 읽는다 */
 const ROUGH_COLUMN = 'rough_total'
-const SAVED_DAY_SELECT = [...REVENUE_DAY_KEYS.map(columnOf), ROUGH_COLUMN, 'day_codes'].join(',')
+/** 총투여량 표시 칸(spec inv-bit-out AC-17702.3): 그 날 코드 줄이 모두 총투여량을 들고 저장됐는가 */
+const QTY_DAY_COLUMN = 'day_qty'
+const SAVED_DAY_SELECT = [...REVENUE_DAY_KEYS.map(columnOf), ROUGH_COLUMN, 'day_codes', QTY_DAY_COLUMN].join(',')
 const CODE_SELECT = 'month,code,name,count,amount'
 
 // 열쇠가 없는 답(옛 도우미·확인된 날)은 null로 보낸다
@@ -70,8 +72,19 @@ const toDbDay = (row: RevenueDayRow) => ({
 })
 const fromDbDay = (row: DbDayRow) => Object.fromEntries(REVENUE_DAY_KEYS.map((key) => [key, row[columnOf(key)]])) as RevenueDayRow
 
-/** 튜플 → 정해 둔 네 칸 새 객체(다섯째 칸이 섞여 있어도 보내지 않는다) */
-const toDbDayCode = ([day, code, count, amount]: RevenueDayCodeRow) => ({ day, code, count, amount })
+/** 총투여량 칸 값: null 또는 유한한 수(나머지 모양은 qty로 보지 않는다 — 통로 검사가 이미 막지만 한 번 더) */
+const isQtyCell = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value))
+
+/** 튜플 → 정해 둔 새 객체. 칸 넷이면 {day, code, count, amount}, 칸 다섯이고 다섯째가 숫자 · null이면 qty까지(spec inv-bit-out AC-17702.3).
+ *  다섯째가 다른 모양(섞인 칸)이면 보내지 않고 네 칸만 */
+const toDbDayCode = (row: RevenueDayCodeRow) => {
+  const [day, code, count, amount] = row
+  const qty: unknown = row[4]
+  return row.length === 5 && isQtyCell(qty) ? { day, code, count, amount, qty } : { day, code, count, amount }
+}
+
+/** 저장 표시의 day_qty: 참거짓일 때만 dayQty로 옮기고, 없거나 null(옛 줄 · 체험판)은 열쇠를 두지 않는다 */
+const dayQtyOf = (row: DbSavedDay): { dayQty?: boolean } => (typeof row.day_qty === 'boolean' ? { dayQty: row.day_qty } : {})
 
 const fromDbMonthCode = (row: DbCodeRow): RevenueMonthCode => ({
   month: row.month.slice(0, 7),
@@ -108,7 +121,7 @@ async function readOrFail<T>(read: () => Promise<T>): Promise<T> {
 /** desk 참 = 데스크 계정 저절로 올리기(saveRange만 desk_save_revenue_range로, 읽기 셋은 그대로 — 데스크는 부르지 않는다) */
 export function createRevenueStore(client: SupabaseClient, options: { desk?: boolean } = {}): RevenueRangeStore {
   const saveFunction = options.desk === true ? DESK_SAVE_RANGE_FUNCTION : SAVE_RANGE_FUNCTION
-  // 날 줄은 정해 둔 열다섯 칸 + rough_total, 코드 줄은 {day, code, count, amount}만 새 객체로. 옛 도우미(dayCodes 없음)면 null → 서버가 그 범위 코드 줄을 지우고 day_codes 거짓
+  // 날 줄은 정해 둔 열다섯 칸 + rough_total, 코드 줄은 {day, code, count, amount}(칸 다섯이면 + qty)만 새 객체로. 옛 도우미(dayCodes 없음)면 null → 서버가 그 범위 코드 줄을 지우고 day_codes 거짓
   async function writeRange(range: DateRange, result: RevenueDaysResult): Promise<void> {
     const { error } = await client.rpc(saveFunction, {
       p_from: range.from,
@@ -133,7 +146,7 @@ export function createRevenueStore(client: SupabaseClient, options: { desk?: boo
           client.from('sales_days').select(SAVED_DAY_SELECT).gte('day', range.from).lte('day', range.to).order('day').range(from, to),
         )
         // 참고 금액을 모르는 옛 줄은 null(undefined로 두지 않는다)
-        return rows.map((row) => ({ ...fromDbDay(row as unknown as DbDayRow), dayCodes: row.day_codes, roughTotal: row.rough_total ?? null }))
+        return rows.map((row) => ({ ...fromDbDay(row as unknown as DbDayRow), dayCodes: row.day_codes, roughTotal: row.rough_total ?? null, ...dayQtyOf(row) }))
       }),
     // 함수 답도 쪽마다 같은 차례여야 빠짐·겹침이 없다(함수 안 order by에 기대지 않는다)
     codeTotals: (range) =>
