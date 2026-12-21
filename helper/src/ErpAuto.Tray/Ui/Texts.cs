@@ -148,12 +148,51 @@ public static class Texts
     public static string RangeInfo(int days) => $"{days}일 · {RangeTime(days)}";
 
     // 코드 설정 탭(AC-17015.1)
-    public static string CodesTop(int count) => $"의사랑 코드 목록 {count}개";
-    public static string CodesAt(string? ymd) => ymd == null || !Ymd.IsValid(ymd) ? "(아직 안 받음)" : $"({Ymd.MonthDay(ymd)} 받음)";
+    private static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
+    public static string CodesTop(int count) => $"의사랑 코드 목록 {N(count)}개";
+    /// <summary>year: 1년을 다 받은 날이면 `(12/21 최근 1년 받음)`(AC-17015.13)</summary>
+    public static string CodesAt(string? ymd, bool year) => ymd == null || !Ymd.IsValid(ymd) ? "(아직 안 받음)" : $"({Ymd.MonthDay(ymd)} {(year ? "최근 1년 " : "")}받음)";
     /// <summary>[의사랑에서 다시 받기]가 못 받음(AC-17015.7)</summary>
     public static string CodesFailed(string code) => code == AutoErrors.NoValues ? "최근 사흘 처방이 없어 받은 코드가 없어요" : $"못 받았어요: {AutoErrors.Short(code)} ({code})";
     public const string RefreshCodes = "의사랑에서 다시 받기";
-    public const string CodesHelp = "기간별처방통계에서 코드와 이름만 받아요.";
+    public const string AllCodes = "의사랑 코드 전부 가져오기";
+    public const string LoadCodes = "엑셀에서 불러오기";
+    public const string CodesHelp = "전부 가져오기: 기간별처방통계를 최근 1년으로 검색해 코드와 이름만 받아요. 몇 분 걸리고, 그동안 의사랑 통계 화면이 저절로 움직여요.\n"
+        + "엑셀에서 불러오기: 직접 저장해 둔 기간별처방통계 엑셀을 골라요. 고른 파일은 그대로 둬요.\n"
+        + "어느 쪽이든 이미 골라 둔 코드는 그대로예요.";
+    public const string CodesFilter = "엑셀 파일 (*.xls;*.xlsx)|*.xls;*.xlsx|모든 파일 (*.*)|*.*";
+    private const string Kept = "목록은 그대로예요.";
+
+    /// <summary>전부 가져오기가 도는 중 글(AC-17015.12)</summary>
+    public static string CodesRunning(CodesRunView run, DateTimeOffset now)
+    {
+        if (run.Total > 1) return $"1년을 한 번에 못 받아 3개월씩 나눠 받는 중이에요 ({Math.Min(run.Done + 1, run.Total)}/{run.Total})";
+        var m = (int)(now - run.StartedAt).TotalMinutes;
+        return "최근 1년을 한 번에 받는 중이에요." + (m < 1 ? "" : $" {m}분째예요.");
+    }
+
+    /// <summary>전부 가져오기 · 엑셀 불러오기의 끝 글(AC-17015.13)</summary>
+    public static Badge CodesNoteLine(CodesNote n)
+    {
+        var cut = n.Cut > 0 ? $" 코드가 너무 많아 {N(n.Cut)}개는 뺐어요." : "";
+        (string Text, Tone Tone) line = n.Kind switch
+        {
+            CodesNoteKind.Done => ($"코드 {N(n.Count)}개가 목록에 있어요. " + (n.Added > 0 ? $"{N(n.Added)}개가 새로 들어왔어요." : "새로 들어온 코드는 없어요.") + cut, Tone.Ok),
+            CodesNoteKind.Part => ($"4번 가운데 {4 - n.Missing.Count}번만 받았어요. 받은 코드는 목록에 넣었어요. 못 받은 때: "
+                + string.Join(", ", n.Missing.Select(d => $"{d.From} ~ {d.To}")) + cut, Tone.Warn),
+            CodesNoteKind.NotRx => ("기간별처방통계 엑셀이 아니에요. " + Kept, Tone.Bad),
+            CodesNoteKind.Unreadable => ("엑셀을 읽지 못했어요. " + Kept, Tone.Bad),
+            CodesNoteKind.Empty => ("엑셀에 처방 코드가 없어요. " + Kept, Tone.Bad),
+            _ => (n.Code switch
+            {
+                AutoErrors.NoValues => "최근 1년 처방이 없어 받은 코드가 없어요. ",
+                AutoErrors.Cancelled => "멈췄어요. ",
+                _ => $"못 받았어요: {AutoErrors.Short(n.Code ?? AutoErrors.Agent)} ({n.Code ?? AutoErrors.Agent}). ",
+            } + Kept, Tone.Bad),
+        };
+        return new Badge(line.Tone, line.Text);
+    }
+
     public const string CountHead = "건수로 셀 코드";
     public const string SalesHead = "매출로 셀 코드";
     public const string RowHead = "줄";
@@ -219,7 +258,7 @@ public static class Texts
             .Where(c => q.Length == 0
                 || c.Code.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                 || c.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-            .Select(c => new PickRow { Code = c.Code, Name = c.Name, Qty = c.Qty.ToString("0.##", CultureInfo.InvariantCulture) })
+            .Select(c => new PickRow { Code = c.Code, Name = c.Name, Qty = c.Old ? NoLine : c.Qty.ToString("0.##", CultureInfo.InvariantCulture) })
             .ToList();
         var manual = CleanCode(q);
         if (manual != null && !codes.Any(c => string.Equals(c.Code, manual, StringComparison.OrdinalIgnoreCase)))

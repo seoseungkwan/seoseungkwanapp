@@ -165,7 +165,7 @@ public class TrayUiTests
             using var f = new SettingsForm();
             f.Render(Sample());
             var texts = f.AllTexts();
-            foreach (var t in new[] { "의사랑 코드 목록 3개", "(12/19 받음)", "의사랑에서 다시 받기", "기간별처방통계에서 코드와 이름만 받아요.",
+            foreach (var t in new[] { "의사랑 코드 목록 3개", "(12/19 받음)", "의사랑 코드 전부 가져오기", "엑셀에서 불러오기", "의사랑에서 다시 받기",
                 "치료별 건수 · 매출", "진료 · 치료현황만", "운영 지표 · 환자현황", "씨암", "SONO", "관절조영", "도수", "충격파", "물리치료", "도수상담", "리푸스", "고른 코드 없음", "고르기" })
                 Assert.Contains(t, texts);
         });

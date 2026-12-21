@@ -70,6 +70,39 @@ public class ShotTests
         });
     }
 
+    /// <summary>코드 전부 가져오기 시안(codes-all.html) 여섯</summary>
+    [Fact]
+    public void AC_17015_1_코드_전부_가져오기_화면_사진_여섯()
+    {
+        var dir = Environment.GetEnvironmentVariable("ERP_AUTO_SHOTS");
+        if (string.IsNullOrEmpty(dir)) return;
+        Directory.CreateDirectory(dir);
+        TrayUiTests.Sta(() =>
+        {
+            var lost = new[] { new DaySpan("2026-03-23", "2026-06-21"), new DaySpan("2025-12-21", "2026-03-22") };
+            var states = new (string Name, Action<TrayState> Set)[]
+            {
+                ("c1-help", s => { }),
+                ("c2-year", s => s.CodesRun = new CodesRunView { StartedAt = TrayUiTests.At.AddMinutes(-2), Total = 1 }),
+                ("c3-quarter", s => s.CodesRun = new CodesRunView { StartedAt = TrayUiTests.At.AddMinutes(-6), Done = 1, Total = 4 }),
+                ("c4-done", s => { s.CodesYear = true; s.CodesNote = new CodesNote { Count = 1284, Added = 872 }; }),
+                ("c5-part", s => s.CodesNote = new CodesNote { Kind = CodesNoteKind.Part, Count = 1107, Added = 700, Missing = lost, Code = AutoErrors.UisSlow }),
+                ("c6-notrx", s => s.CodesNote = new CodesNote { Kind = CodesNoteKind.NotRx }),
+            };
+            foreach (var (name, set) in states)
+            {
+                using var f = new SettingsForm { Clock = () => TrayUiTests.At };
+                var st = TrayUiTests.Sample();
+                set(st);
+                f.Render(st);
+                f.SelectTab(1);
+                f.Show();
+                Save(f, dir!, name);
+                f.Hide();
+            }
+        });
+    }
+
     /// <summary>기간 채우기 시안(range.html) 넷: range · rangerun · rangedone · rangelog</summary>
     [Fact]
     public void AC_17023_1_기간_채우기_화면_사진_넷()

@@ -1113,7 +1113,9 @@ public sealed class RunEngine
                 FetchYear(today);
                 break;
             case UiCommandKind.LoadCodes:
-                if (c.File != null) codesNote = LoadCodes(c.File, today);
+                if (c.File == null) break;
+                codesFail = null;
+                codesNote = LoadCodes(c.File, today);
                 break;
             case UiCommandKind.RefreshCodes:
                 {

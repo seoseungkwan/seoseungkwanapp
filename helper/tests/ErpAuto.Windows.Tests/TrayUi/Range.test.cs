@@ -134,6 +134,8 @@ public class RangeUiTests
             Assert.False(f.FillNowEnabled);
             Assert.False(f.RangeStartEnabled);
             Assert.False(f.RefreshEnabled);
+            Assert.False(f.AllCodesEnabled);
+            Assert.False(f.LoadCodesEnabled);
             var got = new List<UiCommand>();
             f.Command += got.Add;
             f.ClickRangeStart();

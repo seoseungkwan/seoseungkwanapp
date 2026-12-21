@@ -34,6 +34,15 @@ internal static class Look
         _ => Accent,
     };
 
+    /// <summary>알림 줄 바탕</summary>
+    public static Color SoftOf(Tone t) => t switch
+    {
+        Tone.Ok => ColorTranslator.FromHtml("#ECF7EF"),
+        Tone.Bad => ColorTranslator.FromHtml("#FDF0EA"),
+        Tone.Warn => ColorTranslator.FromHtml("#FDF4E3"),
+        _ => AccentSoft,
+    };
+
     public static Label Text(string text, Color? color = null, Font? font = null) =>
         new() { Text = text, AutoSize = true, ForeColor = color ?? Ink, Font = font ?? Font, Margin = new Padding(0, 6, 10, 0) };
 
@@ -43,6 +52,12 @@ internal static class Look
         b.FlatAppearance.BorderColor = primary ? Accent : ColorTranslator.FromHtml("#D1D5DB");
         b.BackColor = primary ? Accent : Color.White;
         b.ForeColor = primary ? Color.White : Ink;
+        // 꺼진 파란 단추: 윈도는 글자만 어둡게 바꿔 안 읽힌다 → 바탕도 옅게
+        if (primary) b.EnabledChanged += (_, _) =>
+        {
+            b.BackColor = b.Enabled ? Accent : AccentSoft;
+            b.FlatAppearance.BorderColor = b.Enabled ? Accent : AccentSoft;
+        };
         return b;
     }
 
@@ -112,10 +127,18 @@ public sealed class SettingsForm : Form
     private readonly FlowLayoutPanel dayPanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
     private readonly FlowLayoutPanel rangePanel = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
     private readonly Button refresh = Look.Button(Texts.RefreshCodes);
+    private readonly Button allCodes = Look.Button(Texts.AllCodes, true);
+    private readonly Button loadCodes = Look.Button(Texts.LoadCodes);
+    private readonly Label codesHelp = Look.Text(Texts.CodesHelp, Look.Muted, Look.Small);
+    // 알림 줄(AC-17015.12 · 13): 도움 글 자리에 받는 중 · 끝 글
+    private readonly Panel notePanel = new() { Width = 836, Height = 40, Margin = new Padding(0, 2, 0, 8), Visible = false };
+    private readonly Label note = new() { AutoSize = false, Font = Look.Bold, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Button codesStop = Look.Button(Texts.Stop);
+    private readonly Timer noteTimer = new() { Interval = 5000 };
 
     private readonly Label codesTop = Look.Text("", null, Look.Bold);
     private readonly Label codesAt = Look.Text("", Look.Muted);
-    private readonly FlowLayoutPanel codesBody = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Width = 856, Height = 400, BorderStyle = BorderStyle.FixedSingle };
+    private readonly FlowLayoutPanel codesBody = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Width = 836, Height = 330, BorderStyle = BorderStyle.FixedSingle };
 
     private readonly Label erpPill = Look.Text("", null, Look.Bold);
     private readonly Label erpAt = Look.Text("", Look.Muted);
@@ -140,6 +163,13 @@ public sealed class SettingsForm : Form
     public Color RangeInfoColor => rangeInfo.ForeColor;
     public bool RangeStartEnabled => rangeGo.Enabled;
     public bool RefreshEnabled => refresh.Enabled;
+    public bool AllCodesEnabled => allCodes.Enabled;
+    public bool LoadCodesEnabled => loadCodes.Enabled;
+    /// <summary>알림 줄 글(없으면 null) · 도움 글(알림 줄이 있으면 null) · 알림 줄의 [멈추기]</summary>
+    public string? CodesNoteText => HasNote ? note.Text : null;
+    public string? CodesHelpText => HasNote ? null : codesHelp.Text;
+    public bool CodesStopVisible => state.CodesRun != null;
+    private bool HasNote => state.CodesRun != null || state.CodesNote != null;
 
     public SettingsForm()
     {
@@ -199,6 +229,10 @@ public sealed class SettingsForm : Form
         rangeTo.SelectedIndexChanged += (_, _) => UpdateRange();
         rangeGo.Click += (_, _) => ClickRangeStart();
         refresh.Click += (_, _) => Emit(UiCommand.Of(UiCommandKind.RefreshCodes));
+        allCodes.Click += (_, _) => ClickAllCodes();
+        loadCodes.Click += (_, _) => PickCodesFile();
+        codesStop.Click += (_, _) => ClickCodesStop();
+        noteTimer.Tick += (_, _) => ShowNote(); // 'n분째'
         retryDay.Click += (_, _) =>
         {
             if (log.SelectedItems.Count == 1 && log.SelectedItems[0].Tag is string day) Emit(new UiCommand { Kind = UiCommandKind.RetryDay, Day = day });
@@ -254,7 +288,50 @@ public sealed class SettingsForm : Form
 
     private Control CodesTab()
     {
-        return Column(Look.Row(codesTop, codesAt, refresh, Look.Text(Texts.CodesHelp, Look.Muted, Look.Small)), codesBody);
+        codesHelp.Margin = new Padding(0, 2, 0, 8);
+        codesStop.Location = new Point(notePanel.Width - 84, 5);
+        codesStop.AutoSize = false;
+        codesStop.Size = new Size(76, 30);
+        notePanel.Controls.Add(note);
+        notePanel.Controls.Add(codesStop);
+        return Column(Look.Row(codesTop, codesAt), Look.Row(allCodes, loadCodes, refresh), codesHelp, notePanel, codesBody);
+    }
+
+    /// <summary>도움 글 자리의 알림 줄(AC-17015.12 · 13, 시안 ② ~ ⑥)</summary>
+    private void ShowNote()
+    {
+        var run = state.CodesRun;
+        var line = state.CodesNote == null ? null : Texts.CodesNoteLine(state.CodesNote);
+        note.Text = run != null ? Texts.CodesRunning(run, Clock()) : line?.Text ?? "";
+        note.ForeColor = run != null ? Look.AccentStrong : Look.Of(line?.Tone ?? Tone.Accent);
+        notePanel.BackColor = run != null ? Look.AccentSoft : Look.SoftOf(line?.Tone ?? Tone.Accent);
+        var width = notePanel.Width - 24 - (run != null ? 84 : 0);
+        var lines = TextRenderer.MeasureText(note.Text, note.Font, new Size(width, 0), TextFormatFlags.WordBreak).Height;
+        notePanel.Height = Math.Max(40, lines + 18);
+        note.Bounds = new Rectangle(12, 0, width, notePanel.Height);
+        codesStop.Visible = run != null;
+        notePanel.Visible = HasNote;
+        codesHelp.Visible = !HasNote;
+        noteTimer.Enabled = run != null;
+    }
+
+    public void ClickAllCodes()
+    {
+        if (allCodes.Enabled) Emit(UiCommand.Of(UiCommandKind.AllCodes));
+    }
+
+    public void ClickCodesStop() => Emit(UiCommand.Of(UiCommandKind.Stop));
+
+    private void PickCodesFile()
+    {
+        using var dlg = new OpenFileDialog { Filter = Texts.CodesFilter, Title = Texts.LoadCodes };
+        if (dlg.ShowDialog(this) == DialogResult.OK) LoadCodes(dlg.FileName);
+    }
+
+    /// <summary>사람이 고른 기간별처방통계 엑셀(읽기만, AC-17015.11)</summary>
+    public void LoadCodes(string file)
+    {
+        if (loadCodes.Enabled) Emit(new UiCommand { Kind = UiCommandKind.LoadCodes, File = file });
     }
 
     private Control ErpTab()
@@ -324,15 +401,17 @@ public sealed class SettingsForm : Form
             // 창을 다시 열면(숨긴 창에 그림) 하루 · 처음 기간으로(AC-17023.1)
             if (!Visible || rangeFrom.Items.Count == 0 || (string)rangeFrom.Items[0] != DayItem(today)) ResetRange(today);
             if (!Visible) oneDay.Checked = true;
-            var running = s.Phase == TrayPhase.Running;
-            fillNow.Enabled = !running;
-            refresh.Enabled = !running;
+            fillNow.Enabled = !Busy;
+            refresh.Enabled = !Busy;
+            allCodes.Enabled = !Busy;
+            loadCodes.Enabled = !Busy;
             UpdateRange();
             ShowMode();
 
             codesTop.Text = Texts.CodesTop(s.Codes.Count);
-            codesAt.Text = s.CodesFail == null ? Texts.CodesAt(s.CodesAt) : Texts.CodesFailed(s.CodesFail);
+            codesAt.Text = s.CodesFail == null ? Texts.CodesAt(s.CodesAt, s.CodesYear) : Texts.CodesFailed(s.CodesFail);
             codesAt.ForeColor = s.CodesFail == null ? Look.Muted : Look.Negative;
+            ShowNote();
             RenderCodes();
 
             var ep = Texts.ErpPill(s.Erp);
@@ -399,8 +478,11 @@ public sealed class SettingsForm : Form
         var ok = RangeRule.IsValid(a, b, today);
         rangeInfo.Text = ok ? Texts.RangeInfo(RangeRule.Count(a!, b!)) : Texts.RangeBad;
         rangeInfo.ForeColor = ok ? Look.Muted : Look.Negative;
-        rangeGo.Enabled = ok && state.Phase != TrayPhase.Running;
+        rangeGo.Enabled = ok && !Busy;
     }
+
+    /// <summary>채우는 중이거나 코드 전부 가져오기가 도는 중(AC-17015.12 · 17023.3)</summary>
+    private bool Busy => state.Phase == TrayPhase.Running || state.CodesRun != null;
 
     private void ShowMode()
     {
