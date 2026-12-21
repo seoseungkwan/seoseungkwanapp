@@ -130,13 +130,13 @@ describe('AC-4505.3: 시스템 글', () => {
     expect(formsUser(MANUAL_MEMO)).toBe(`<memo>\n${MANUAL_MEMO}\n</memo>`)
   })
 
-  it('AC-4505.3: guideAi.ts는 순수 함수다(불러오는 것은 타입·개인정보 모양 검사뿐, SDK·네트워크·console·React 없음)', () => {
+  it('AC-4505.3: guideAi.ts는 순수 함수다(불러오는 것은 타입·개인정보 모양 검사 ./private뿐(privacy-wide AC-17901.1), SDK·네트워크·console·React 없음)', () => {
     // 주석은 뺀다: 주석에 적은 "쓰지 않는다" 설명은 쓰는 것이 아니다(rules.test.ts와 같은 방법)
     const code = readFileSync(join(process.cwd(), 'src/lib/forms/guideAi.ts'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
     const specs = [...code.matchAll(/\bfrom\s*['"]([^'"\n]+)['"]/g)].map((m) => m[1]).sort()
-    expect(specs).toEqual(['@/lib/payload/validate', '@/types/formGuide'])
+    expect(specs).toEqual(['./private', '@/types/formGuide'])
     expect(code).not.toMatch(/\b(?:console|fetch|require)\b|import\s*\(|@anthropic|react/i)
     // 안내문 글꼴 이름은 rules.test.ts(AC-3510.2)가, 16진수 색은 theme.test.ts(AC-202.3)가 src 전체에서 본다
     expect(code).not.toMatch(/#[0-9a-f]{3,8}\b/i)

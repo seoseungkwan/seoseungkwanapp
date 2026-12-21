@@ -1,7 +1,7 @@
 # 설계: 손으로 적는 글의 개인정보 모양 검사 넓히기
 
 ## 1. 서식 — `lib/forms/private.ts`(새, 순수)
-- `export const isPrivateText = (text: string) => hasPrivateShape(text) || privacyProblem(text)` — `hasPrivateShape`(lib/payload/validate)는 그대로 두고, 넓은 모양은 이미 업무일지 · 컨설팅 · 구글 예약이 쓰는 `privacyProblem`(lib/worklog/notes, 순수 · 타입만 import)을 더한다
+- `export const isPrivateText = (text: string) => hasPrivateShape(text) || privacyProblem(text)` — `hasPrivateShape`(lib/payload/validate)는 그대로 두고, 넓은 모양은 이미 업무일지 · 컨설팅 · 구글 예약이 쓰는 `privacyProblem`(lib/worklog/notes, 순수 — `@/types/worklog` 하나만 import)을 더한다
 - `ai.ts` · `notice.ts` · `guide.ts` · `guideAi.ts` · `guideDrawing.ts`의 `hasPrivateShape` 부르기를 `isPrivateText`로 바꾼다. 오류 · 글 · 경로는 그대로(서버 경로가 같은 함수를 쓰므로 서버도 같이 막는다)
 
 ## 2. 메모 학습 — `lib/precheck/memo/learn.ts` personalTest
