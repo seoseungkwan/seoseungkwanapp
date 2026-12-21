@@ -70,6 +70,44 @@ public class ShotTests
         });
     }
 
+    /// <summary>같이 있으면 세지 않을 처방 시안(codes-rules.html ② ③) 셋</summary>
+    [Fact]
+    public void AC_17024_1_규칙_화면_사진_셋()
+    {
+        var dir = Environment.GetEnvironmentVariable("ERP_AUTO_SHOTS");
+        if (string.IsNullOrEmpty(dir)) return;
+        Directory.CreateDirectory(dir);
+        var codes = "{\"v\":1,\"counts\":{\"carm\":[\"LA272\",\"LA274\",\"CA001\"],\"sono\":[\"SN010\",\"SN011\"],\"manual\":[\"DS30\",\"DS50\"]},"
+            + "\"sales\":{\"carm\":[\"LA272\",\"LA274\"],\"sono\":[\"SN010\"],\"manual\":[\"DS30\",\"DS50\"]},"
+            + "\"excludes\":{\"carm\":[{\"code\":\"LA272\",\"with\":[\"LA274\"],\"all\":false}],\"sono\":[{\"code\":\"SN010\",\"with\":[\"SN011\",\"CA001\"],\"all\":false}]}}";
+        var many = codes.Replace("\"excludes\":{\"carm\":[", "\"excludes\":{\"carm\":["
+            + "{\"code\":\"CA001\",\"with\":[\"CRYO*ESWT1000ABCDEF\",\"CRYO*ESWT2000ABCDEF\",\"CRYO*ESWT3000ABCDEF\",\"CRYO*ESWT4000ABCDEF\",\"CRYO*ESWT5000ABCDEF\"],\"all\":true},");
+        TrayUiTests.Sta(() =>
+        {
+            foreach (var (name, json) in new[] { ("r1-rules", codes), ("r2-rules-long", many) })
+            {
+                using var f = new SettingsForm();
+                var st = TrayUiTests.Sample();
+                st.Settings.CodesJson = json;
+                f.Render(st);
+                f.SelectTab(1);
+                f.Show();
+                Save(f, dir!, name);
+                f.Hide();
+            }
+            var row = Texts.Sections[0].Rows[0];
+            foreach (var (name, with) in new[] { ("r3-rule", new[] { "LA274", "CA001" }), ("r4-rule-long", new[] { "CRYO*ESWT1000ABCDEF", "CRYO*ESWT2000ABCDEF", "CRYO*ESWT3000ABCDEF" }) })
+            {
+                using var d = new RuleForm(row, new[] { "LA272", "LA274" }, new[] { new CodeRow { Code = "LA272", Name = "예시 이름" } });
+                d.PickOwn(0);
+                d.PickWith(with);
+                d.Show();
+                Save(d, dir!, name);
+                d.Hide();
+            }
+        });
+    }
+
     /// <summary>코드 전부 가져오기 시안(codes-all.html) 여섯</summary>
     [Fact]
     public void AC_17015_1_코드_전부_가져오기_화면_사진_여섯()

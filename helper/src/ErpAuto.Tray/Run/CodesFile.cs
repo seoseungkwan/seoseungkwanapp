@@ -28,7 +28,7 @@ public sealed class DayCode
 /// <summary>
 /// codes.json(AC-17015.2): `{ v: 1, at, days: { "yyyy-MM-dd": [{ code, name, qty, amount }] }, rows: [{ code, name, qty, amount }] }`.
 /// `all: { at, days, rows }` = 전부 가져오기 · 엑셀에서 불러온 코드(30일이 지나도 남음, AC-17015.10).
-/// 날짜마다 그날 처방 코드 줄을 두고 최근 30일 것을 웹 uisCodes(UisCodes.Of)와 같이 묶어 rows(2,000줄까지)에 둔다. 환자 값은 없다
+/// 날짜마다 그날 처방 코드 줄을 두고 최근 30일 것을 웹 uisCodes(UisCodes.Of)와 같이, 끊긴 코드는 한 줄로(AC-17004.7) 묶어 rows(2,000줄까지)에 둔다. 환자 값은 없다
 /// </summary>
 public static class CodesFile
 {
@@ -73,7 +73,7 @@ public static class CodesFile
     }
 
     private static List<UisCodeRow> GroupDays(SortedDictionary<string, List<DayCode>> days) =>
-        UisCodes.Of(days.Select(p => (ErpUisRead)new RxRead(p.Key, p.Value.Select(c => new RxLine(c.Code, c.Name, c.Qty, c.Amount)).ToList(), null, Array.Empty<string>())));
+        UisCodes.Of(days.Select(p => (ErpUisRead)new RxRead(p.Key, p.Value.Select(c => new RxLine(c.Code, c.Name, c.Qty, c.Amount)).ToList(), null, Array.Empty<string>())), joined: true);
 
     /// <summary>그날 줄을 넣고(바꾸고) 30일 넘은 날을 뺀 새 글</summary>
     public static string Put(string? json, string day, IEnumerable<DayCode> rows, string today)
@@ -143,7 +143,7 @@ public static class CodesFile
                 if (string.IsNullOrEmpty(code)) continue;
                 list.Add(new CodeRow
                 {
-                    Code = code!,
+                    Code = UisSettings.CodeKey(code),
                     Name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "",
                     Qty = r.TryGetProperty("qty", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : 0,
                     Amount = r.TryGetProperty("amount", out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt64(out var won) ? won : 0,
@@ -165,7 +165,7 @@ public static class CodesFile
         var merged = new List<CodeRow>();
         foreach (var r in rows.Concat(ReadAll(json)?.Rows ?? new List<CodeRow>()))
         {
-            if (r.Code.Length > 0 && seen.Add(r.Code)) merged.Add(r);
+            if (r.Code.Length > 0 && seen.Add(UisSettings.CodeKey(r.Code))) merged.Add(r);
         }
         JsonObject root;
         try

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Uis;
 using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Tray.Ui;
@@ -230,6 +231,64 @@ public static class Texts
             }),
     };
 
+    // 같이 있으면 세지 않을 처방(AC-17024.1 · 17024.2, 시안 codes-rules.html ② ③)
+    public const string RuleAbout = "같은 환자가 같은 날 정한 처방을 함께 받았으면, 그 처방은 없는 것으로 보고 세요 (예: LA272는 LA274와 같이 있으면 안 셈).";
+    public const string RuleHead = "같이 있으면 세지 않을 처방";
+    public const string NoRules = "규칙이 없으면 모두 세요";
+    public const string AddRule = "+ 규칙 넣기";
+    public const string RemoveRule = "빼기";
+    public static readonly string RulesFull = $"규칙은 {UisSettings.MaxRules}개까지예요.";
+    public const string RuleOwn = "이 처방";
+    public const string RuleWith = "같이 있을 처방";
+    public const string RuleAll = "모두 있을 때만";
+    public const string RuleOk = "넣기";
+    public static string RuleTitle(string row) => $"{row} · {RuleHead}";
+    public static string WithTitle(string row) => $"{row} · {RuleWith} 고르기";
+
+    public static string RuleLine(RxRule r) =>
+        $"— {string.Join(" · ", r.With)} " + (r.With.Count < 2 ? "같이 있으면" : r.All ? "모두 있으면" : "하나라도 있으면") + " 안 셈";
+
+    public static string RuleHelp(CodeLine row, string? code)
+    {
+        var where = row.Count && row.Sales ? "건수와 매출에" : row.Count ? "건수에" : "매출에";
+        var own = code == null ? "이 처방은" : code + Josa.Of(code, "은/는");
+        return $"같은 환자가 같은 날 '{RuleWith}'을 받았으면 {own} {row.Name} {where} 넣지 않아요. 같은 환자의 다른 {row.Name} 처방은 그대로 세요.";
+    }
+
+    /// <summary>다듬은 코드 설정(AC-17024.3). 모양이 아니면 빈 설정</summary>
+    public static UisErpSettings CodeSettings(string? codesJson)
+    {
+        if (codesJson == null) return UisSettings.Empty();
+        try
+        {
+            using var doc = JsonDocument.Parse(codesJson);
+            return UisSettings.Read(doc.RootElement);
+        }
+        catch (JsonException) { return UisSettings.Empty(); }
+    }
+
+    /// <summary>규칙만 바꾼 codes JSON(다시 읽을 때 다듬어진다: 똑같은 규칙은 하나로, 줄마다 20개까지)</summary>
+    public static string WithRules(string? codesJson, Func<IReadOnlyList<RxRule>, IEnumerable<RxRule>> change)
+    {
+        var s = CodeSettings(codesJson);
+        return new UisErpSettings(s.Counts, s.Sales, s.EtcNames, change(s.Rules).ToList()).ToJson().ToJsonString();
+    }
+
+    /// <summary>저장 · 내보내기 전: 줄에서 뺀 코드의 규칙 등을 버린다(AC-17024.3). 규칙이 없으면 그대로</summary>
+    public static string? TidyRules(string? codesJson) => Excludes(codesJson) == null ? codesJson : WithRules(codesJson, r => r);
+
+    /// <summary>codes JSON의 규칙 칸 글자 그대로. 없으면 null</summary>
+    private static string? Excludes(string? codesJson)
+    {
+        if (codesJson == null) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(codesJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("excludes", out var e) ? e.GetRawText() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     /// <summary>칩 줄이기(AC-17015.5): 셋까지 다, 넘으면 앞 둘 + `외 n`</summary>
     public static IReadOnlyList<string> Chips(IReadOnlyList<string> codes) =>
         codes.Count <= 3 ? codes.ToArray() : new[] { codes[0], codes[1], $"외 {codes.Count - 2}" };
@@ -253,17 +312,21 @@ public static class Texts
         return code.Length <= 20 && CodePattern.IsMatch(code) ? code : null;
     }
 
+    /// <summary>코드가 같은지는 맞춘 글자로 본다(AC-17004.7)</summary>
+    public static bool SameCode(string a, string b) => UisSettings.CodeKey(a) == UisSettings.CodeKey(b);
+
     public static IReadOnlyList<PickRow> PickRows(IReadOnlyList<CodeRow> codes, string? query)
     {
         var q = (query ?? "").Trim();
+        var key = UisSettings.CodeKey(q);
         var found = codes
             .Where(c => q.Length == 0
-                || c.Code.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                || UisSettings.CodeKey(c.Code).IndexOf(key, StringComparison.Ordinal) >= 0
                 || c.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
             .Select(c => new PickRow { Code = c.Code, Name = c.Name, Qty = c.Old ? NoLine : c.Qty.ToString("0.##", CultureInfo.InvariantCulture) })
             .ToList();
         var manual = CleanCode(q);
-        if (manual != null && !codes.Any(c => string.Equals(c.Code, manual, StringComparison.OrdinalIgnoreCase)))
+        if (manual != null && !codes.Any(c => SameCode(c.Code, manual)))
         {
             found.Insert(0, new PickRow { Code = manual, Name = NotInList(manual), Qty = "", Manual = true });
         }
@@ -572,7 +635,7 @@ public static class Texts
         catch (JsonException) { return ""; }
     }
 
-    /// <summary>한 줄의 코드를 바꾼 codes JSON(줄마다 20개까지)</summary>
+    /// <summary>한 줄의 코드를 바꾼 codes JSON(줄마다 20개까지). 규칙 칸은 그대로 둔다</summary>
     public static string WithCodes(string? codesJson, string key, bool count, IReadOnlyList<string> codes)
     {
         var counts = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
@@ -609,6 +672,11 @@ public static class Texts
             w.WriteStartObject("etcNames");
             foreach (var p in etc) w.WriteString(p.Key, p.Value);
             w.WriteEndObject();
+            if (Excludes(codesJson) is string excludes)
+            {
+                w.WritePropertyName("excludes");
+                w.WriteRawValue(excludes);
+            }
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());

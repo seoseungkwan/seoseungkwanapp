@@ -240,7 +240,7 @@ public static class UisSettings
 }
 
 /** 웹 src/lib/calendar/josa.ts 그대로 */
-internal static class Josa
+public static class Josa
 {
     public static string Of(string word, string pair)
     {

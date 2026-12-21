@@ -56,10 +56,12 @@ function projectText(): string {
   </ItemGroup>
   <ItemGroup>
     <Compile Include="${p('src', 'ErpAuto.Tray', 'Ui')}\\**\\*.cs" />
+    <Compile Include="${p('src', 'ErpAuto.Tray', 'Run', 'CodesFile.cs')}" />
     <Compile Include="${p('tests', 'ErpAuto.Windows.Tests', 'TrayUi')}\\**\\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="${p('src', 'ErpAuto.Core', 'ErpAuto.Core.csproj')}" />
+    <ProjectReference Include="${p('src', 'ErpAuto.Uis', 'ErpAuto.Uis.csproj')}" />
   </ItemGroup>
 </Project>
 `
@@ -110,6 +112,10 @@ describe('erp-auto TASK-6 트레이 화면 (파일 글자)', () => {
 describe('erp-auto TASK-6 C# 시험 (TrayUi)', () => {
   const acs: Array<[string, string]> = [
     ['AC-17002.4', '설정 내보내기 · 가져오기(64KiB · 다듬기 · on/scheduleOwner 무시 · 저장해야 저장)'],
+    ['AC-17004.7', '끊긴 코드는 고르기 창 · 코드 목록에서 한 줄 (TASK-20)'],
+    ['AC-17024.1', '코드가 있는 줄 밑에 같이 있으면 세지 않을 처방 (TASK-20)'],
+    ['AC-17024.2', '규칙 넣기 작은 창 · 다섯 · 20개 (TASK-20)'],
+    ['AC-17024.3', '코드를 바꿔도 규칙이 남고, 뺀 코드의 규칙은 버림 (TASK-20)'],
     ['AC-17014.1', '창 제목 · 상태 줄 · 탭 넷 · 아래 줄 · 판 글'],
     ['AC-17014.2', '자동 채우기 탭 글'],
     ['AC-17014.3', '[지금 채우기]는 고른 날 하나, 도는 중이면 꺼짐'],

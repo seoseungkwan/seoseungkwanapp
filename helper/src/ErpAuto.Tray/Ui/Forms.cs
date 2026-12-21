@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Uis;
 using ErpAuto.Core.Schedule;
 
 namespace ErpAuto.Tray.Ui;
@@ -25,6 +26,7 @@ internal static class Look
     public static readonly Font Font = new("맑은 고딕", 9.75f);
     public static readonly Font Bold = new("맑은 고딕", 9.75f, FontStyle.Bold);
     public static readonly Font Small = new("맑은 고딕", 9f);
+    public static readonly Font SmallBold = new("맑은 고딕", 9f, FontStyle.Bold);
 
     public static Color Of(Tone t) => t switch
     {
@@ -540,6 +542,9 @@ public sealed class SettingsForm : Form
         quiet = q;
     }
 
+    /// <summary>지금 그려진 코드 설정(null = 아직 안 그림)</summary>
+    private string? codesDrawn;
+
     /// <summary>코드 칸 하나의 폭. 줄 이름 150 + 두 칸 + 사이 여백이 세로 밀림 막대를 뺀 표 안쪽(817)에 들어가야 가로 밀림 막대가 안 생긴다</summary>
     private const int CodesCol = 312;
 
@@ -548,6 +553,12 @@ public sealed class SettingsForm : Form
 
     private void RenderCodes()
     {
+        // 상태가 바뀔 때마다 불리므로 코드 설정이 그대로면 다시 그리지 않는다(밀어 둔 자리도 그대로)
+        var json = edit.CodesJson ?? "";
+        if (codesDrawn == json) return;
+        codesDrawn = json;
+        var settings = Texts.CodeSettings(json);
+        var at = codesBody.AutoScrollPosition;
         codesBody.SuspendLayout();
         codesBody.Controls.Clear();
         var first = true;
@@ -560,6 +571,7 @@ public sealed class SettingsForm : Form
             about.MaximumSize = new Size(800, 0);
             codesBody.Controls.Add(title);
             codesBody.Controls.Add(about);
+            if (sec == Texts.Sections[0]) codesBody.Controls.Add(Look.Text(Texts.RuleAbout, Look.Muted, Look.Small));
             if (sec == Texts.Sections[0])
                 codesBody.Controls.Add(Look.Row(Cell(Texts.RowHead, 150), Cell(Texts.CountHead, CodesCol), Cell(Texts.SalesHead, CodesCol)));
             foreach (var r in sec.Rows)
@@ -569,9 +581,71 @@ public sealed class SettingsForm : Form
                 if (sec == Texts.Sections[0]) row.Controls.Add(r.Count ? Codes(r, true) : Cell(Texts.NoLine, CodesCol));
                 if (r.Sales || sec != Texts.Sections[0]) row.Controls.Add(r.Sales ? Codes(r, false) : Codes(r, true));
                 codesBody.Controls.Add(row);
+                if (UisSettings.RuleKeys.Contains(r.Key) && UisSettings.Picked(settings, r.Key).Count > 0) codesBody.Controls.Add(RuleRow(r, settings));
             }
         }
         codesBody.ResumeLayout();
+        codesBody.AutoScrollPosition = new Point(-at.X, -at.Y);
+    }
+
+    /// <summary>코드 줄 밑 `같이 있으면 세지 않을 처방`(AC-17024.1, 시안 ②)</summary>
+    private Control RuleRow(CodeLine r, UisErpSettings settings)
+    {
+        const int width = CodesCol * 2 + 10;
+        var p = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new Size(width, 0), WrapContents = true, Margin = new Padding(160, 0, 0, 8) };
+        p.Controls.Add(RuleText(Texts.RuleHead, Look.Muted));
+        var rules = settings.Rules.Where(x => x.Key == r.Key).ToList();
+        if (rules.Count == 0) p.Controls.Add(RuleText(Texts.NoRules, Look.Muted));
+        foreach (var rule in rules)
+        {
+            var one = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+            var code = RuleText(rule.Code, Look.Ink);
+            code.Font = Look.SmallBold;
+            code.Margin = new Padding(0, 4, 2, 0);
+            var line = RuleText(Texts.RuleLine(rule), Look.Muted);
+            line.MaximumSize = new Size(400, 0);
+            one.Controls.Add(code);
+            one.Controls.Add(line);
+            one.Controls.Add(RuleLink(Texts.RemoveRule, () => RemoveRule(rule)));
+            p.Controls.Add(one);
+        }
+        p.Controls.Add(rules.Count < UisSettings.MaxRules ? RuleLink(Texts.AddRule, () => OpenRule(r)) : RuleText(Texts.RulesFull, Look.Muted));
+        return p;
+    }
+
+    private static Label RuleText(string text, Color color)
+    {
+        var l = Look.Text(text, color, Look.Small);
+        l.Margin = new Padding(0, 4, 8, 0);
+        return l;
+    }
+
+    private static LinkLabel RuleLink(string text, Action click)
+    {
+        var l = new LinkLabel { Text = text, AutoSize = true, Font = Look.Small, LinkColor = Look.AccentStrong, ActiveLinkColor = Look.AccentStrong, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(0, 4, 12, 0) };
+        l.LinkClicked += (_, _) => click();
+        return l;
+    }
+
+    private void OpenRule(CodeLine r)
+    {
+        using var dlg = new RuleForm(r, UisSettings.Picked(Texts.CodeSettings(edit.CodesJson), r.Key), state.Codes);
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Rule is RxRule rule) AddRule(rule);
+    }
+
+    /// <summary>화면에 보이는 규칙([저장]을 눌러야 파일에 남음)</summary>
+    public IReadOnlyList<RxRule> Rules => Texts.CodeSettings(edit.CodesJson).Rules;
+
+    public void AddRule(RxRule rule) => ChangeRules(rules => rules.Concat(new[] { rule }));
+
+    public void RemoveRule(RxRule rule) => ChangeRules(rules => rules.Where(r => r.Id != rule.Id));
+
+    private void ChangeRules(Func<IReadOnlyList<RxRule>, IEnumerable<RxRule>> change)
+    {
+        // 다듬은 뒤 글자로 둔다(똑같은 규칙 · 21개째는 여기서 빠진다)
+        edit.CodesJson = Texts.TidyRules(Texts.WithRules(edit.CodesJson, change));
+        Dirty = true;
+        RenderCodes();
     }
 
     private static Label Cell(string text, int width) =>
@@ -642,6 +716,7 @@ public sealed class SettingsForm : Form
         var s = Copy(edit);
         s.Auto.On = state.Settings.Auto.On;
         s.ScheduleOwner = state.Settings.ScheduleOwner;
+        s.CodesJson = Texts.TidyRules(s.CodesJson);
         Emit(new UiCommand { Kind = UiCommandKind.SaveSettings, Settings = s });
         Dirty = false;
     }
@@ -670,7 +745,9 @@ public sealed class SettingsForm : Form
     {
         using var dlg = new SaveFileDialog { Filter = "설정 파일 (*.json)|*.json", FileName = Texts.ExportFileName };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        Emit(new UiCommand { Kind = UiCommandKind.ExportSettings, File = dlg.FileName, Settings = Copy(edit) });
+        var s = Copy(edit);
+        s.CodesJson = Texts.TidyRules(s.CodesJson);
+        Emit(new UiCommand { Kind = UiCommandKind.ExportSettings, File = dlg.FileName, Settings = s });
     }
 
     public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
@@ -708,6 +785,8 @@ public sealed class CodePickerForm : Form
 {
     private readonly IReadOnlyList<CodeRow> codes;
     private readonly List<string> picked;
+    private readonly int max;
+    private readonly string? ban;
     private readonly TextBox search = new() { Width = 360 };
     private readonly Label found = Look.Text("", Look.Muted);
     private readonly ListView list = new() { View = View.Details, CheckBoxes = true, FullRowSelect = true, Width = 488, Height = 230, HeaderStyle = ColumnHeaderStyle.Nonclickable };
@@ -716,10 +795,18 @@ public sealed class CodePickerForm : Form
     private bool quiet;
 
     public CodePickerForm(string row, bool count, IReadOnlyList<CodeRow> codes, IReadOnlyList<string> picked)
+        : this(Texts.PickTitle(row, count), row, codes, picked, Texts.PickMax, null)
+    {
+    }
+
+    /// <summary>query = 처음 찾을 글, max = 고를 수 있는 수, ban = 목록에 안 보일 코드(규칙의 '이 처방')</summary>
+    public CodePickerForm(string title, string query, IReadOnlyList<CodeRow> codes, IReadOnlyList<string> picked, int max, string? ban)
     {
         this.codes = codes;
         this.picked = picked.ToList();
-        Text = Texts.PickTitle(row, count);
+        this.max = max;
+        this.ban = ban;
+        Text = title;
         Font = Look.Font;
         BackColor = Color.White;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -747,40 +834,146 @@ public sealed class CodePickerForm : Form
         col.Controls.Add(list);
         col.Controls.Add(buttons);
         Controls.Add(col);
-        Search(row);
-        search.Text = row;
+        Search(query);
+        search.Text = query;
     }
 
     public IReadOnlyList<string> Picked => picked;
     public string FoundText => found.Text;
     public string OkText => ok.Text;
+    public bool HasRows => rows.Count > 0;
+    public bool IsChecked(int index) => list.Items[index].Checked;
     public IReadOnlyList<string> Heads => list.Columns.Cast<ColumnHeader>().Select(c => c.Text).ToArray();
 
     public void Search(string q)
     {
-        rows = Texts.PickRows(codes, q);
+        rows = Texts.PickRows(codes, q).Where(r => ban == null || !Texts.SameCode(r.Code, ban)).ToList();
         quiet = true;
         list.BeginUpdate();
         list.Items.Clear();
         foreach (var r in rows)
-            list.Items.Add(new ListViewItem(new[] { "", r.Manual ? "" : r.Code, r.Name, r.Qty }) { Checked = picked.Contains(r.Code) });
+            list.Items.Add(new ListViewItem(new[] { "", r.Manual ? "" : r.Code, r.Name, r.Qty }) { Checked = Has(r.Code) });
         list.EndUpdate();
         quiet = false;
         found.Text = Texts.Found(rows.Count(r => !r.Manual));
         ok.Text = Texts.PickOk(picked.Count);
     }
 
-    public void Toggle(int index) => Toggle(index, !picked.Contains(rows[index].Code));
+    private bool Has(string code) => picked.Any(p => Texts.SameCode(p, code));
+
+    public void Toggle(int index) => Toggle(index, !Has(rows[index].Code));
 
     private void Toggle(int index, bool want)
     {
         var code = rows[index].Code;
-        if (want && !picked.Contains(code) && picked.Count < Texts.PickMax) picked.Add(code);
-        if (!want) picked.Remove(code);
+        if (want && !Has(code) && picked.Count < max) picked.Add(code);
+        if (!want) picked.RemoveAll(p => Texts.SameCode(p, code));
         quiet = true;
-        list.Items[index].Checked = picked.Contains(code);
+        list.Items[index].Checked = Has(code);
         quiet = false;
         ok.Text = Texts.PickOk(picked.Count);
+    }
+
+    public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
+}
+
+/// <summary>`+ 규칙 넣기` 작은 창(AC-17024.2, 시안 codes-rules.html ③)</summary>
+public sealed class RuleForm : Form
+{
+    private readonly CodeLine row;
+    private readonly IReadOnlyList<string> owns;
+    private readonly IReadOnlyList<CodeRow> codes;
+    private readonly ComboBox own = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 340, Margin = new Padding(0, 2, 0, 0) };
+    private readonly FlowLayoutPanel chips = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new Size(360, 0), WrapContents = true, Margin = Padding.Empty };
+    private readonly CheckBox all = new() { Text = Texts.RuleAll, AutoSize = true, Font = Look.Font, Margin = new Padding(0, 2, 0, 0) };
+    private readonly Label help = Look.Text("", Look.Muted, Look.Small);
+    private readonly Button ok = Look.Button(Texts.RuleOk, true);
+    private List<string> with = new();
+
+    public RuleForm(CodeLine row, IReadOnlyList<string> owns, IReadOnlyList<CodeRow> codes)
+    {
+        this.row = row;
+        this.owns = owns;
+        this.codes = codes;
+        Text = Texts.RuleTitle(row.Name);
+        Font = Look.Font;
+        BackColor = Color.White;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterParent;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        foreach (var code in owns)
+        {
+            var name = codes.FirstOrDefault(c => Texts.SameCode(c.Code, code))?.Name;
+            own.Items.Add(string.IsNullOrEmpty(name) ? code : $"{code} ({name})");
+        }
+        own.SelectedIndexChanged += (_, _) =>
+        {
+            with.RemoveAll(c => Own != null && Texts.SameCode(c, Own));
+            Draw();
+        };
+        var close = Look.Button(Texts.Close);
+        close.Click += (_, _) => { DialogResult = DialogResult.Cancel; };
+        ok.Click += (_, _) => { DialogResult = DialogResult.OK; };
+        help.MaximumSize = new Size(480, 0);
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Width = 484, Height = 38, Margin = new Padding(0, 12, 0, 0) };
+        buttons.Controls.Add(ok);
+        buttons.Controls.Add(close);
+        var col = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(18, 14, 18, 8) };
+        col.Controls.Add(Look.Row(Look.Lab(Texts.RuleOwn), own));
+        col.Controls.Add(Look.Row(Look.Lab(Texts.RuleWith), chips));
+        col.Controls.Add(Look.Row(Look.Lab(""), all));
+        col.Controls.Add(help);
+        col.Controls.Add(buttons);
+        Controls.Add(col);
+        if (owns.Count == 1) own.SelectedIndex = 0;
+        Draw();
+    }
+
+    private string? Own => own.SelectedIndex < 0 ? null : owns[own.SelectedIndex];
+
+    public IReadOnlyList<string> Owns => own.Items.Cast<string>().ToArray();
+    public string HelpText => help.Text;
+    public bool CanAdd => ok.Enabled;
+    public bool AllEnabled => all.Enabled;
+
+    /// <summary>[넣기]로 넣을 규칙. 두 칸을 다 고르기 전에는 null</summary>
+    public RxRule? Rule => Own is string code && with.Count > 0 ? new RxRule(row.Key, code, with.ToArray(), all.Enabled && all.Checked) : null;
+
+    public void PickOwn(int index) => own.SelectedIndex = index;
+
+    public void CheckAll() => all.Checked = true;
+
+    public void PickWith(IReadOnlyList<string> picked)
+    {
+        with = picked.Where(c => Own == null || !Texts.SameCode(c, Own)).Take(UisSettings.MaxWith).ToList();
+        Draw();
+    }
+
+    private void Draw()
+    {
+        chips.SuspendLayout();
+        chips.Controls.Clear();
+        foreach (var code in with)
+            chips.Controls.Add(new Label { Text = code, AutoSize = true, BackColor = Look.Canvas, BorderStyle = BorderStyle.FixedSingle, Font = Look.Small, Margin = new Padding(0, 6, 4, 0) });
+        var pick = Look.Button(Texts.PickButton);
+        pick.Height = 26;
+        pick.Click += (_, _) => OpenPicker();
+        chips.Controls.Add(pick);
+        chips.ResumeLayout();
+        all.Enabled = with.Count > 1;
+        if (!all.Enabled) all.Checked = false;
+        help.Text = Texts.RuleHelp(row, Own);
+        ok.Enabled = Rule != null;
+    }
+
+    private void OpenPicker()
+    {
+        using var dlg = new CodePickerForm(Texts.WithTitle(row.Name), "", codes, with, UisSettings.MaxWith, Own);
+        if (dlg.ShowDialog(this) == DialogResult.OK) PickWith(dlg.Picked);
     }
 
     public IReadOnlyList<string> AllTexts() => Look.Walk(this).ToList();
