@@ -29,6 +29,9 @@ describe('AC-17601.1 · AC-17601.3 달 하나를 바로 앞과 견줄 때만', (
   it('AC-17601.3: 이미 작년과 견주면(작년 같은 때 · 비교할 달이 작년 같은 날들) 없다', () => {
     expect(yearAgoOf(with_({ prev: YOY, prevName: '작년 같은 때', vs: 'year' }))).toBeNull()
     expect(yearAgoOf(with_({ key: 'custom', span: 'month', prev: { ...YOY }, prevName: '2025년 11월' }))).toBeNull()
+    // 윤년 2월: 비교할 달(작년 2월 1–29일)과 열두 달 앞 같은 날들(2월 1–28일)은 끝날만 다르다 — 같은 달이다
+    const feb = with_({ key: 'custom', span: 'month', range: { from: '2025-02-01', to: '2025-02-28' }, prev: { from: '2024-02-01', to: '2024-02-29' }, yoy: { from: '2024-02-01', to: '2024-02-28' } })
+    expect(yearAgoOf(feb)).toBeNull()
   })
 
   it('AC-17601.3: 작년 같은 날들이 없으면 없다', () => {

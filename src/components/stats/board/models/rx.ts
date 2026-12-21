@@ -247,8 +247,9 @@ const C43_FALLBACK = 10
 function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   const cmp = cmpName(data.period, ctx)
-  // 한 달을 바로 앞과 견주면 작년 같은 날들과도 견준다(rx-pick-yoy AC-17601.1). 원장님을 고르면 줄의 yoy가 없어 '–'
-  const yearAgo = ctx.cmp === 'prev' && yearAgoOf(data.period) !== null
+  // 한 달을 바로 앞과 견주면 작년 같은 날들과도 견준다(rx-pick-yoy AC-17601.1). 작년 날 줄이 하나도 없거나 원장님을 고르면(원장님별 작년 숫자 없음)
+  // 칸을 붙이지 않는다 — 모두 '–'인 칸을 만들지 않는다(AC-17601.2)
+  const yearAgo = ctx.cmp === 'prev' && ctx.doc === null && yearAgoOf(data.period) !== null && slice.saved !== null && slice.saved.yoyVisits !== null
   const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]

@@ -501,17 +501,27 @@ describe('AC-17601 43 처방 골라 보기 — 한 달이면 작년 같은 달�
     expect(c43(withYear({ ...RX_PERIOD_LAST, key: 'm2026-11', span: 'month' })).data.head).toEqual(HEAD7)
   })
 
-  it('AC-17601.2: 작년 같은 날들 저장된 숫자가 없으면 그 칸은 비어 있다(–) — 0%나 ▲를 지어내지 않는다', () => {
+  it('AC-17601.2: 작년 같은 날들 저장된 숫자가 하나도 없으면 칸을 붙이지 않는다(모두 – 인 칸을 만들지 않는다)', () => {
     const viz = c43(rxData(rxSources({ period: RX_PERIOD_LAST })))
-    expect(viz.data.head).toEqual(HEAD7)
-    expect(viz.data.rows.map((row) => row.cells[6])).toEqual(viz.data.rows.map(() => null))
+    expect(viz.data.head).toEqual(HEAD7.slice(0, 6))
+    expect(viz.data.rows.every((row) => row.cells.length === 6)).toBe(true)
+    expect(viz.fallback.rows.every((row) => row.length === 6)).toBe(true)
   })
 
-  it('AC-17601.2: 원장님을 고르면 작년 칸은 비어 있다(–)', () => {
+  it('AC-17601.2: 원장님을 고르면(원장님별 작년 숫자 없음) 칸을 붙이지 않는다', () => {
     const viz = c43(withYear(), DOC)
-    expect(viz.data.head).toEqual(HEAD7)
+    expect(viz.data.head).toEqual(HEAD7.slice(0, 6))
     expect(viz.data.rows.length).toBeGreaterThan(0)
-    expect(viz.data.rows.every((row) => row.cells.length === 7 && row.cells[6] === null)).toBe(true)
+    expect(viz.data.rows.every((row) => row.cells.length === 6)).toBe(true)
+  })
+
+  it('AC-17601.2: 작년 숫자는 있는데 그 처방 작년 건수가 0이면 그 줄 칸은 – 다', () => {
+    // 작년 11월 날 줄에서 PT01을 빼면 PT01의 작년 건수는 0이다
+    const year = rxDays(YEAR.from, YEAR.to).map((row) => ({ ...row, rx: row.rx.filter((line) => line.code !== 'PT01') }))
+    const viz = c43(rxData(rxSources({ period: RX_PERIOD_LAST, days: [...year, ...rxDays()] })))
+    expect(viz.data.head).toEqual(HEAD7)
+    expect(viz.data.rows.find((row) => row.code === 'PT01')?.cells[6]).toBeNull()
+    expect(viz.data.rows.some((row) => row.code !== 'PT01' && row.cells[6] !== null)).toBe(true)
   })
 
   it('AC-17601.3: 달 하나가 아니거나 이미 작년과 견주면 칸은 여섯이다', () => {
