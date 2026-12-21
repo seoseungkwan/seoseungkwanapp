@@ -41,6 +41,10 @@ public sealed class RxExcluded
  */
 public static class RxRules
 {
+    /** 설정이 만들 수 있는 규칙인가(AC-17024.4): 규칙을 두는 줄 · 다듬은 코드 글자 */
+    public static bool Valid(string key, string code, IReadOnlyList<string> with) =>
+        UisSettings.RuleKeys.Contains(key) && with.Concat(new[] { code }).All(c => UisSettings.CleanCode(c) == c);
+
     /** 그 코드의 줄 번호들(빈칸 · 대소문자 무시). 없으면 빈 목록 */
     private static List<int> LinesOf(IReadOnlyList<RxRow> lines, string code)
     {

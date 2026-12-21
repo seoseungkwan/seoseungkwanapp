@@ -30,8 +30,8 @@ public interface IAwake
 /// <summary>일꾼과 말하기(관 말 design.md 4절). 실패는 `{ Ok = false, Code }` 답으로 돌려준다</summary>
 public interface IAgentLink
 {
-    /// <summary>date = export의 날짜 · codes-year의 날수(글자) · 그 밖은 null</summary>
-    AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress);
+    /// <summary>date = export의 날짜 · codes-year의 날수(글자) · 그 밖은 null. rules = export에 실을 규칙(AC-17024.4)</summary>
+    AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null);
 
     /// <summary>도는 일을 지금 멈춘다: 같은 관에 `cancel`, 못 쓰면 관을 끊는다(일꾼은 끊김을 cancel과 같이 함, AC-17011.8). 아무 스레드에서</summary>
     void Cancel();

@@ -1,5 +1,6 @@
 using ErpAuto.Tray.Ui;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -245,7 +246,7 @@ public class ClinicFixesTests
         public Action? During;
         public StopsWith(string code) => this.code = code;
 
-        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress)
+        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
         {
             progress?.Invoke(FakeAgent.Step(1));
             During?.Invoke();

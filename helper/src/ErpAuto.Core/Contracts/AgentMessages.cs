@@ -9,6 +9,23 @@ public enum AgentCommand { Check, Export, Codes, Cancel, Update, CodesYear }
 
 public enum FstatState { Running, Login, None }
 
+/// <summary>같이 있으면 세지 않을 처방 하나(AC-17024.4). 줄 이름과 코드 글자만 — 옳은 줄 · 코드인지는 일꾼이 본다</summary>
+public sealed class ExportRule
+{
+    public ExportRule(string key, string code, IReadOnlyList<string> with, bool all)
+    {
+        Key = key;
+        Code = code;
+        With = with;
+        All = all;
+    }
+
+    public string Key { get; }
+    public string Code { get; }
+    public IReadOnlyList<string> With { get; }
+    public bool All { get; }
+}
+
 /// <summary>트레이 → 일꾼 요청. 경로 · 화면 이름 · 글 · 스크립트를 받는 칸이 없다(AC-17003.1)</summary>
 public sealed class AgentRequest
 {
@@ -16,6 +33,8 @@ public sealed class AgentRequest
     public AgentCommand Command { get; set; }
     /// <summary>export만: yyyy-MM-dd</summary>
     public string? Date { get; set; }
+    /// <summary>export만: 같이 있으면 세지 않을 처방(없으면 빈 목록, AC-17024.4)</summary>
+    public IReadOnlyList<ExportRule> Rules { get; set; } = Array.Empty<ExportRule>();
     /// <summary>codes-year만: 어제까지 받을 날수(30 · 91 · 365, AC-17015.15)</summary>
     public int Days { get; set; }
     /// <summary>update만(2판)</summary>
@@ -109,6 +128,9 @@ public static class AgentMessages
 {
     public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update", "codes-year" };
     public const int MaxDaysBack = 62;
+    /// <summary>규칙은 17줄 × 20개까지, 같이 있을 처방은 다섯까지(AC-17024.3)</summary>
+    public const int MaxRules = 340;
+    private const int MaxWith = 5;
 
     private static readonly Dictionary<string, (AgentCommand cmd, string[] fields)> Shapes = new()
     {
@@ -142,6 +164,7 @@ public static class AgentMessages
             if (cmd == null || !Shapes.TryGetValue(cmd, out var shape)) return Bad(id);
             if (shape.cmd == AgentCommand.Update ? !allowUpdate : bytes > PipeLine.RequestMax) return Bad(id);
             var allowed = new HashSet<string>(shape.fields) { "v", "id", "cmd" };
+            if (shape.cmd == AgentCommand.Export) allowed.Add("rules");
             foreach (var p in root.EnumerateObject())
             {
                 if (!allowed.Contains(p.Name)) return Bad(id);
@@ -167,12 +190,45 @@ public static class AgentMessages
                 }
             }
             if (request.Command == AgentCommand.Export && !Ymd.IsValid(request.Date)) return Bad(id);
+            if (root.TryGetProperty("rules", out var rules))
+            {
+                if (ReadRules(rules) is not IReadOnlyList<ExportRule> list) return Bad(id);
+                request.Rules = list;
+            }
             return new ParsedRequest(request, null, id);
         }
         catch (JsonException)
         {
             return Bad(0);
         }
+    }
+
+    /// <summary>규칙 읽기: 1 ~ 340개, 칸은 key · code · with(1 ~ 5개) · all 넷뿐. 모양이 아니면 null</summary>
+    private static List<ExportRule>? ReadRules(JsonElement rules)
+    {
+        if (rules.ValueKind != JsonValueKind.Array || rules.GetArrayLength() < 1 || rules.GetArrayLength() > MaxRules) return null;
+        var list = new List<ExportRule>();
+        foreach (var r in rules.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) return null;
+            foreach (var p in r.EnumerateObject())
+            {
+                if (p.Name != "key" && p.Name != "code" && p.Name != "with" && p.Name != "all") return null;
+            }
+            var key = Json.Str(r, "key");
+            var code = Json.Str(r, "code");
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(code) || !Json.TryBool(r, "all", out var all)) return null;
+            if (!r.TryGetProperty("with", out var with) || with.ValueKind != JsonValueKind.Array || with.GetArrayLength() < 1 || with.GetArrayLength() > MaxWith) return null;
+            var codes = new List<string>();
+            foreach (var c in with.EnumerateArray())
+            {
+                var text = c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                if (string.IsNullOrEmpty(text)) return null;
+                codes.Add(text!);
+            }
+            list.Add(new ExportRule(key!, code!, codes, all));
+        }
+        return list;
     }
 
     /// <summary>export 날짜 검사(AC-17003.2): 오늘보다 뒤거나 62일보다 앞이면 `E-AUTO-DATE-RANGE`, 아니면 null</summary>
@@ -186,14 +242,30 @@ public static class AgentMessages
 
     // ---- 요청 쓰기(트레이) ----
 
-    /// <summary>arg = export의 날짜 · codes-year의 날수</summary>
-    public static string Request(int id, AgentCommand command, string? arg = null) => Json.Write(w =>
+    /// <summary>arg = export의 날짜 · codes-year의 날수. rules = export의 규칙(없으면 칸도 없음)</summary>
+    public static string Request(int id, AgentCommand command, string? arg = null, IReadOnlyList<ExportRule>? rules = null) => Json.Write(w =>
     {
         w.WriteStartObject();
         w.WriteNumber("v", 1);
         w.WriteNumber("id", id);
         w.WriteString("cmd", Commands[(int)command]);
         if (command == AgentCommand.Export) w.WriteString("date", arg ?? throw new ArgumentNullException(nameof(arg)));
+        if (command == AgentCommand.Export && rules != null && rules.Count > 0)
+        {
+            w.WriteStartArray("rules");
+            foreach (var r in rules)
+            {
+                w.WriteStartObject();
+                w.WriteString("key", r.Key);
+                w.WriteString("code", r.Code);
+                w.WriteStartArray("with");
+                foreach (var c in r.With) w.WriteStringValue(c);
+                w.WriteEndArray();
+                w.WriteBoolean("all", r.All);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
         if (command == AgentCommand.CodesYear) w.WriteNumber("days", int.Parse(arg ?? throw new ArgumentNullException(nameof(arg)), System.Globalization.CultureInfo.InvariantCulture));
         w.WriteEndObject();
     });

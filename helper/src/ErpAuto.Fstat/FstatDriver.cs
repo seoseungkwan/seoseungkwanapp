@@ -24,6 +24,8 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     private readonly UIA3Automation _uia = new UIA3Automation();
     private long _lastInputAt;
     private long _lastClickTick;
+    /// <summary>우리가 방금 넣은 누르기의 입력 틱(보고서 2 줄 · 막대). 사람 입력과 가르려고</summary>
+    private uint _ownTick;
 
     public FstatDriver(FstatOptions? options = null)
     {
@@ -133,6 +135,83 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         });
     }
 
+    // ---- 같이 있으면 세지 않을 처방(REQ-17024, design.md 6-6절): 기간별처방통계 위쪽 표의 줄을 한 번씩 누르고 아래 두 표를 받는다.
+    // 의원 PC 점검 4(2026-12-21)에서 된 차례 그대로다 ----
+
+    public int RxVisible(CancellationToken cancel)
+    {
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            RxForm(s, out var grid);
+            return Native.GetWindowRect(grid, out var r) ? RowClicker.RxVisible(r.Bottom - r.Top) : 0;
+        });
+    }
+
+    public bool RxClick(int slot, CancellationToken cancel) => RxPress(cancel, grid => grid, grid =>
+    {
+        if (!Native.GetWindowRect(grid, out var r) || slot < 0 || slot >= RowClicker.RxVisible(r.Bottom - r.Top)) return null;
+        return RowClicker.RxPoint(r.Left, r.Top, r.Bottom - r.Top, slot);
+    });
+
+    public bool RxScroll(RxMove move, CancellationToken cancel) => RxPress(cancel, RxBar, bar =>
+    {
+        if (!Native.GetWindowRect(bar, out var r)) return null;
+        var wide = r.Right - r.Left;
+        // 화살표는 막대 양 끝 정사각형, 빈 곳은 아래 화살표 바로 위
+        return new System.Drawing.Point(r.Left + wide / 2, move == RxMove.PageDown ? r.Bottom - wide - 5 : r.Top + wide / 2);
+    });
+
+    public string RxExport(bool patients, string folder, CancellationToken cancel)
+    {
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            var form = RxForm(s, out _);
+            s.Step("excel");
+            // 단추 셋: 맨 위 하나 = 위쪽 표, 나머지 둘은 왼쪽부터 날짜별 합 · 환자 줄
+            s.PressExcel(ExcelButton(s, form, 3, all => all.Skip(1).OrderBy(b => b.BoundingRectangle.Left).ElementAt(patients ? 1 : 0)));
+            return SaveAs(s, folder, lower: patients);
+        });
+    }
+
+    /// <summary>위쪽 표 안의 창(표 자신 또는 막대) 한 자리를 한 번 누르고 0.7초 기다린다. 그 창이 없으면 바로 false</summary>
+    private bool RxPress(CancellationToken cancel, Func<IntPtr, IntPtr> pick, Func<IntPtr, System.Drawing.Point?> at)
+    {
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            RxForm(s, out var grid);
+            s.Step("click");
+            var target = pick(grid);
+            if (target == IntPtr.Zero) return false;
+            if (!RowClicker.PressPoint(s.MainHwnd, target, () => at(target), _o, s.Clear, ref _lastClickTick, ref _ownTick)) return false;
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Interlocked.Exchange(ref _lastInputAt, now);
+            InputSent?.Invoke(now);
+            Thread.Sleep(Settle);
+            return true;
+        });
+    }
+
+    private static AutomationElement RxForm(Session s, out IntPtr grid)
+    {
+        var main = s.Attach();
+        var form = ById(main, FstatReports.Of(2).Form, TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+        var top = ById(form, "FGridOne", TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+        grid = top.Properties.NativeWindowHandle.ValueOrDefault;
+        if (grid == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+        return form;
+    }
+
+    /// <summary>표 안의 보이는 세로 밀림 막대 창. 없거나 둘 이상이면 0(막대 상태는 묻지 않는다 — 위치만, AC-17011.12)</summary>
+    private static IntPtr RxBar(IntPtr grid)
+    {
+        var bars = Native.VisibleChildren(grid).Where(h => Native.ClassOf(h).IndexOf("SCROLLBAR", StringComparison.OrdinalIgnoreCase) >= 0
+            && Native.GetWindowRect(h, out var r) && r.Bottom - r.Top > r.Right - r.Left).ToArray();
+        return bars.Length == 1 ? bars[0] : IntPtr.Zero;
+    }
+
     /// <summary>고른 엑셀 단추가 켜지기를 기다리는 한도(AC-17011.4)</summary>
     private static readonly TimeSpan ExcelEnabledWait = TimeSpan.FromSeconds(5);
 
@@ -141,10 +220,11 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// 위쪽 표 = 첫째, 아래쪽 표 = 둘째. 그 수가 frmTwoGrid 2개 · frmThreeGrid 3개일 때만 고르고 아니면 SCREEN(다른 꼴 창에서 엉뚱한 표를 받지 않게).
     /// 켜짐은 고른 단추만 보고 5초 안에 켜져야 돌려준다(아니면 SCREEN → 단계 excel = E-AUTO-UIS-SCREEN-EXCEL). 일일수입통계(1)는 위쪽만(AC-17011.9)
     /// </summary>
-    private static AutomationElement ExcelButton(Session s, AutomationElement form, FstatReport r)
+    private static AutomationElement ExcelButton(Session s, AutomationElement form, FstatReport r) =>
+        ExcelButton(s, form, string.Equals(r.Form, "frmThreeGrid", StringComparison.Ordinal) ? 3 : 2, all => all[r.Excel == FstatGrid.Upper ? 0 : 1]);
+
+    private static AutomationElement ExcelButton(Session s, AutomationElement form, int want, Func<AutomationElement[], AutomationElement> pick)
     {
-        var want = string.Equals(r.Form, "frmThreeGrid", StringComparison.Ordinal) ? 3 : 2;
-        var index = r.Excel == FstatGrid.Upper ? 0 : 1;
         var until = DateTime.UtcNow + FindWait;
         AutomationElement chosen;
         for (;;)
@@ -155,7 +235,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 .ToArray();
             if (buttons.Length == want)
             {
-                chosen = buttons[index];
+                chosen = pick(buttons);
                 break;
             }
             if (DateTime.UtcNow >= until) throw new FstatException(FstatCodes.Screen);

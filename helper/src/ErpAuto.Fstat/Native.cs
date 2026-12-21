@@ -135,6 +135,15 @@ internal static class Native
     private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    private const uint GW_HWNDNEXT = 2;
+    private const uint GW_CHILD = 5;
+
+    /// <summary>바로 아래 보이는 창들(위치 · 창 갈래만 묻는다)</summary>
+    public static IEnumerable<IntPtr> VisibleChildren(IntPtr parent)
+    {
+        for (var child = GetWindow(parent, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
+            if (IsWindowVisible(child)) yield return child;
+    }
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
 
     public static IntPtr MakeWParam(int low, int high) => new IntPtr((high << 16) | (low & 0xFFFF));

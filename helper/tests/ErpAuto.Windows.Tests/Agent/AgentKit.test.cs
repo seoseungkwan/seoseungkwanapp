@@ -206,6 +206,12 @@ internal sealed class FakeDriver : IFstatDriver
         return path;
     }
 
+    // 규칙이 있는 회차(REQ-17024)는 FakeTable이 흉내 낸다
+    public int RxVisible(CancellationToken cancel) => throw new NotSupportedException();
+    public bool RxClick(int slot, CancellationToken cancel) => throw new NotSupportedException();
+    public bool RxScroll(RxMove move, CancellationToken cancel) => throw new NotSupportedException();
+    public string RxExport(bool patients, string folder, CancellationToken cancel) => throw new NotSupportedException();
+
     public long LastInputAt => Interlocked.Read(ref _lastInput);
 
     public event Action<long>? InputSent;

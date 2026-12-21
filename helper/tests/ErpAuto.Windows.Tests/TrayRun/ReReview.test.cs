@@ -410,7 +410,7 @@ public class ReReviewTests
         private volatile bool cancelled;
         public Action? During;
 
-        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress)
+        public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
         {
             progress?.Invoke(FakeAgent.Step(2));
             During?.Invoke();

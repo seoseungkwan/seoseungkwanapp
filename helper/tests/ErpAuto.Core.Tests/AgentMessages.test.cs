@@ -127,7 +127,7 @@ public class AgentMessagesTests
         using var cut = new MemoryStream(Encoding.UTF8.GetBytes("{\"a\":1}"));
         Assert.Throws<InvalidDataException>(() => PipeLine.Read(cut, 64));
 
-        Assert.Equal(64 * 1024, PipeLine.RequestMax);
+        Assert.Equal(256 * 1024, PipeLine.RequestMax);
         Assert.Equal(64 * 1024 * 1024, PipeLine.UpdateMax);
         Assert.Equal(1024 * 1024, PipeLine.ReplyMax);
     }
@@ -173,5 +173,54 @@ public class AgentMessagesTests
         var rows = Enumerable.Range(0, 5000).Select(i => new CodeRow { Code = "ZZ" + i.ToString("D8"), Name = new string('가', 40), Qty = 123456.5, Amount = 123_456_789 });
         var line = AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0);
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(line) + 1 <= PipeLine.ReplyMax);
+    }
+    // ---- 같이 있으면 세지 않을 처방(REQ-17024) ----
+
+    [Fact]
+    public void AC_17024_4_rules_go_with_export()
+    {
+        var rules = new[] { new ExportRule("carm", "CRYO*ESWT10 00", new[] { "LA274", "MM010 100/100" }, true), new ExportRule("ct", "CT1", new[] { "A" }, false) };
+        var line = AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", rules);
+        var got = AgentMessages.ParseRequest(line).Request!;
+        Assert.Equal(new[] { "carm|CRYO*ESWT10 00|LA274,MM010 100/100|True", "ct|CT1|A|False" }, got.Rules.Select(r => $"{r.Key}|{r.Code}|{string.Join(",", r.With)}|{r.All}"));
+        // 규칙이 없으면 칸도 없다(앞 판과 같은 글)
+        Assert.Equal("{\"v\":1,\"id\":3,\"cmd\":\"export\",\"date\":\"2026-12-18\"}", AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", new ExportRule[0]));
+        Assert.Empty(AgentMessages.ParseRequest(AgentMessages.Request(3, AgentCommand.Export, "2026-12-18")).Request!.Rules);
+    }
+
+    [Fact]
+    public void AC_17003_7_the_most_rules_fit_in_one_request()
+    {
+        var code = new string('가', 20); // 코드 한도 20글자, 한글 3바이트
+        var rules = Enumerable.Range(0, AgentMessages.MaxRules).Select(i => new ExportRule("manualConsult", code, Enumerable.Repeat(code, 5).ToArray(), false)).ToArray();
+        var line = AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", rules);
+        Assert.InRange(Encoding.UTF8.GetByteCount(line), 64 * 1024, PipeLine.RequestMax);
+        Assert.Equal(340, AgentMessages.ParseRequest(line).Request!.Rules.Count);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("[1]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[],\"all\":false}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],\"all\":false}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[1],\"all\":false}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"\",\"with\":[\"B\"],\"all\":false}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[\"B\"]}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[\"B\"],\"all\":1}]")]
+    [InlineData("[{\"key\":\"carm\",\"code\":\"A\",\"with\":[\"B\"],\"all\":false,\"path\":\"x\"}]")]
+    public void AC_17024_4_bad_rules_are_pipe_bad(string rules)
+    {
+        var parsed = AgentMessages.ParseRequest("{\"v\":1,\"id\":3,\"cmd\":\"export\",\"date\":\"2026-12-18\",\"rules\":" + rules + "}");
+        Assert.Null(parsed.Request);
+        Assert.Equal("E-AUTO-PIPE-BAD", parsed.Code);
+    }
+
+    [Fact]
+    public void AC_17024_4_rules_only_with_export()
+    {
+        Assert.Null(AgentMessages.ParseRequest("{\"v\":1,\"id\":3,\"cmd\":\"codes\",\"rules\":[{\"key\":\"carm\",\"code\":\"A\",\"with\":[\"B\"],\"all\":false}]}").Request);
+        var many = Enumerable.Range(0, 341).Select(i => new ExportRule("carm", "A" + i, new[] { "B" }, false)).ToArray();
+        Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest(AgentMessages.Request(3, AgentCommand.Export, "2026-12-18", many)).Code);
     }
 }

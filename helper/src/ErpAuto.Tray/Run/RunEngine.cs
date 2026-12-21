@@ -26,22 +26,26 @@ public sealed class RunEngine
 
     private sealed class Pending
     {
-        public Pending(DateTimeOffset at, RetryFrom from, List<ErpUisRead>? reads)
+        public Pending(DateTimeOffset at, RetryFrom from, List<ErpUisRead>? reads, string rules)
         {
             At = at;
             From = from;
             Reads = reads;
+            Rules = rules;
         }
 
         public DateTimeOffset At { get; }
         public RetryFrom From { get; }
         public List<ErpUisRead>? Reads { get; }
+        /// <summary>Reads를 받을 때 보낸 규칙(<see cref="RuleText"/>)</summary>
+        public string Rules { get; }
     }
 
     private sealed class DayJob
     {
-        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads, int k = 0, int n = 0)
+        public DayJob(string day, RunHow how, RetryFrom from, List<ErpUisRead>? reads, int k = 0, int n = 0, string rules = "")
         {
+            Rules = rules;
             Day = day;
             How = how;
             From = from;
@@ -54,6 +58,8 @@ public sealed class RunEngine
         public RunHow How { get; }
         public RetryFrom From { get; }
         public List<ErpUisRead>? Reads { get; }
+        /// <summary>Reads를 받을 때 보낸 규칙. 회차가 돌면 이번에 쓴 규칙으로 바뀐다</summary>
+        public string Rules { get; set; }
         /// <summary>기간 채우기의 몇째 날 · 날 수(그 밖은 0)</summary>
         public int K { get; }
         public int N { get; }
@@ -311,7 +317,7 @@ public sealed class RunEngine
         {
             foreach (var pair in pending.Where(x => s.Auto.On && x.Value.At <= now).OrderBy(x => x.Key, StringComparer.Ordinal))
             {
-                list.Add(new DayJob(pair.Key, RunHow.Retry, pair.Value.From, pair.Value.Reads));
+                list.Add(new DayJob(pair.Key, RunHow.Retry, pair.Value.From, pair.Value.Reads, rules: pair.Value.Rules));
             }
             if (ScheduleRules.IsDue(s, st, now))
             {
@@ -462,6 +468,9 @@ public sealed class RunEngine
         }
     }
 
+    /// <summary>규칙을 견줄 글(차례는 무시)</summary>
+    private static string RuleText(UisErpSettings codes) => string.Join("\n", codes.Rules.Select(r => r.Id).OrderBy(id => id, StringComparer.Ordinal));
+
     /// <summary>쪽지가 null일 때: 받은 것이 모두 진료 0건이면 zero</summary>
     private static bool IsZero(IReadOnlyList<ErpUisRead> reads)
     {
@@ -515,7 +524,11 @@ public sealed class RunEngine
         Publish();
 
         DayOutcome? outcome = null;
-        var reads = job.From == RetryFrom.Fill ? job.Reads : null;
+        var codes = CodeSettings(s);
+        // 받아 둔 숫자는 그때 규칙으로 센 것이라, 규칙이 바뀌었으면 받기부터 한다(AC-17009.4)
+        var rules = RuleText(codes);
+        var reads = job.From == RetryFrom.Fill && job.Rules == rules ? job.Reads : null;
+        job.Rules = rules;
         var files = 0;
         var blank = 0;
         (int Count, IReadOnlyList<string> Names) todo = (0, Array.Empty<string>());
@@ -563,7 +576,7 @@ public sealed class RunEngine
                             }
                             if (pr.Done > lastDone) lastDone = pr.Done;
                             Publish();
-                        });
+                        }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList());
                     }
                     finally
                     {
@@ -640,8 +653,8 @@ public sealed class RunEngine
             if (!paused && outcome == null && reads != null)
             {
                 runView.Step = RunStep.Plan;
-                todo = LeftOf(reads, CodeSettings(s));
-                var jobJson = UisJob.Of(reads, CodeSettings(s), JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
+                todo = LeftOf(reads, codes);
+                var jobJson = UisJob.Of(reads, codes, JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds());
                 if (jobJson == null)
                 {
                     outcome = IsZero(reads) ? new DayOutcome(DayStatus.Zero, null, false) : DayOutcome.Fail(AutoErrors.NoValues);
@@ -839,7 +852,7 @@ public sealed class RunEngine
                 // 끈 탓이면 오늘 다 쓴 날로 두지 않는다: 같은 날 다시 켜면 그날을 다시 채운다. 끄기(ApplySettings)와 같은 잠금 안에서 보고 쓴다
                 var off = plan.Retry && !AutoOnNow();
                 if (off) plan = new RetryPlan(false, null, 0);
-                if (plan.Retry && plan.At != null) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads);
+                if (plan.Retry && plan.At != null) pending[job.Day] = new Pending(plan.At.Value, RetryRule.From(code, reads != null), reads, job.Rules);
                 else if (!off) spent.Add(job.Day);
             }
             phase = TrayPhase.Failed;
@@ -1109,7 +1122,7 @@ public sealed class RunEngine
                     spent.Remove(day);
                     held?.Remove(day);
                     // 사람이 누른 [다시 하기]는 '지금 채우기'와 같이 센다: 기록 글이 '저절로'가 되지 않고, 못 해도 저절로 다시 하지 않는다
-                    RunDays(new[] { new DayJob(day, RunHow.Now, had?.From ?? RetryFrom.Export, had?.Reads) }, byPerson: true, 0);
+                    RunDays(new[] { new DayJob(day, RunHow.Now, had?.From ?? RetryFrom.Export, had?.Reads, rules: had?.Rules ?? "") }, byPerson: true, 0);
                     return;
                 }
             case UiCommandKind.OpenErpWindow:

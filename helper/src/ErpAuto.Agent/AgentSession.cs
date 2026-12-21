@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -152,7 +153,7 @@ public sealed class AgentSession
                         }
                         if (request.Command == AgentCommand.Export)
                         {
-                            var bad = AgentMessages.CheckExportDate(request.Date!, _o.Today());
+                            var bad = request.Rules.All(r => RxRules.Valid(r.Key, r.Code, r.With)) ? AgentMessages.CheckExportDate(request.Date!, _o.Today()) : AutoErrors.PipeBad;
                             if (bad != null)
                             {
                                 Send(AgentMessages.Fail(request.Id, bad));
@@ -244,7 +245,8 @@ public sealed class AgentSession
                 ProgressSink progress = (done, total, report, inputAt) => Send(AgentMessages.Progress(request.Id, done, total, report, inputAt));
                 if (request.Command == AgentCommand.Export)
                 {
-                    reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r));
+                    reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r,
+                        request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList()));
                 }
                 else if (request.Command == AgentCommand.CodesYear)
                 {

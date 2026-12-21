@@ -4,6 +4,9 @@ using System.Threading;
 namespace ErpAuto.Fstat;
 
 /// <summary>일꾼이 아는 FStat 운전기 틀(design.md 6절). 시험은 가짜 운전기를 끼운다</summary>
+/// <summary>기간별처방통계 위쪽 표의 세로 밀림 막대에서 누를 자리: 막대 아래 빈 곳(한 쪽) · 위 화살표(조금)</summary>
+public enum RxMove { PageDown, LineUp }
+
 public interface IFstatDriver
 {
     /// <summary>FStat이 떠 있나 · 판 · 화면 지문(AC-17011.1). 아무것도 누르지 않는다</summary>
@@ -20,6 +23,20 @@ public interface IFstatDriver
 
     /// <summary>보고서 4 · 6만: 위 표 줄 <paramref name="row"/>(0 ~ 4)를 한 번 클릭하고 아래 표를 다시 받는다. 클릭 조건이 한도 안에 안 맞으면 누르지 않고 null(AC-17022.5)</summary>
     string? PickRow(int report, int row, string folder, CancellationToken cancel);
+
+    // 같이 있으면 세지 않을 처방(REQ-17024): 보고서 2를 받은 바로 뒤, 그 창이 그대로 떠 있을 때만 부른다
+
+    /// <summary>기간별처방통계 위쪽 표에서 온전히 보이는 줄 수</summary>
+    int RxVisible(CancellationToken cancel);
+
+    /// <summary>위쪽 표의 보이는 줄 하나(맨 위 = 0)를 한 번 누른다. 조건(AC-17022.5)이 한도 안에 안 맞으면 누르지 않고 false</summary>
+    bool RxClick(int slot, CancellationToken cancel);
+
+    /// <summary>위쪽 표의 세로 밀림 막대를 한 번 누른다. 막대가 없거나 조건이 한도 안에 안 맞으면 false</summary>
+    bool RxScroll(RxMove move, CancellationToken cancel);
+
+    /// <summary>아래쪽 표 하나를 받는다: 오른쪽(환자 줄) 또는 왼쪽(날짜별 합, 환자 정보 없음)</summary>
+    string RxExport(bool patients, string folder, CancellationToken cancel);
 
     /// <summary>운전기가 마지막으로 넣은 입력(클릭) 시각(유닉스 ms, 없으면 0)</summary>
     long LastInputAt { get; }

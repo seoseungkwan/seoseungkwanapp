@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -185,7 +186,7 @@ public sealed class AgentClient : IAgentLink
         }
     }
 
-    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress)
+    public AgentReply Call(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules = null)
     {
         lock (gate)
         {
@@ -194,7 +195,7 @@ public sealed class AgentClient : IAgentLink
         }
         try
         {
-            return CallOnce(command, date, progress);
+            return CallOnce(command, date, progress, rules);
         }
         finally
         {
@@ -206,7 +207,7 @@ public sealed class AgentClient : IAgentLink
         }
     }
 
-    private AgentReply CallOnce(AgentCommand command, string? date, Action<AgentReply>? progress)
+    private AgentReply CallOnce(AgentCommand command, string? date, Action<AgentReply>? progress, IReadOnlyList<ExportRule>? rules)
     {
         var pipe = Connect();
         if (pipe == null) return Fail(AutoErrors.Agent);
@@ -217,7 +218,7 @@ public sealed class AgentClient : IAgentLink
             var id = NextId();
             try
             {
-                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date));
+                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.Request(id, command, date, rules));
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is ObjectDisposedException || e is OperationCanceledException)
             {

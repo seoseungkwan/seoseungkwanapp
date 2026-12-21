@@ -67,11 +67,11 @@ public static class ExportRun
     /// 회차 전체를 멈출 번호(나머지는 그 보고서만 번호): 멈추기 · 로그인 · 의사랑 백업(30분 기다려도 안 끝남 — 다음 보고서가 또 30분 기다리지 않게, AC-17011.13) ·
     /// 받는 폴더 · 환자 엑셀이 남았을 수 있음(AC-17011.16 · 17012.6)
     /// </summary>
-    private static bool Fatal(string code) =>
+    internal static bool Fatal(string code) =>
         code == AutoErrors.Cancelled || code == AutoErrors.UisLogin || code == AutoErrors.UisBackup || code == AutoErrors.Folder || AutoErrors.MayRemain(code);
 
     /// <summary>운전기가 선 번호 + 단계 → 관 번호(정한 낱말 → 정한 번호만, 글 · 값 없음)</summary>
-    private static string CodeOf(FstatException e) => AutoErrors.StepAt(Map(e.Code), e.Step);
+    internal static string CodeOf(FstatException e) => AutoErrors.StepAt(Map(e.Code), e.Step);
 
     /// <summary>다른 프로그램이 쓰기로 잡고 있던 파일이 HTML 꼴인데 표가 안 닫힘 = 덜 쓰인 파일(AC-17011.18)</summary>
     private static bool Cut(byte[] bytes)
@@ -90,10 +90,10 @@ public static class ExportRun
 
     /// <summary>
     /// rxRows: 보고서 2(기간별처방통계)를 읽은 바로 뒤 그 코드 줄(코드 · 이름 · 총투여량)을 받는다 — 뒤 보고서에서 회차 전체가 멈춰도
-    /// (백업 · 로그인 · 멈추기) 실패 답에 싣게(AC-17015.2)
+    /// (백업 · 로그인 · 멈추기) 실패 답에 싣게(AC-17015.2). rules가 있으면 그 바로 뒤, 창이 그대로일 때 뺄 수를 세어 보고서 2에 붙인다(REQ-17024)
     /// </summary>
     public static IReadOnlyList<ExportFile> Run(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, ProgressSink progress,
-        Action<IReadOnlyList<CodeRow>>? rxRows = null)
+        Action<IReadOnlyList<CodeRow>>? rxRows = null, IReadOnlyList<RxRule>? rules = null)
     {
         var files = new List<ExportFile>();
         var reads = new Dictionary<int, ErpUisRead>();
@@ -110,8 +110,12 @@ public static class ExportRun
                 var file = report.Lower
                     ? Lower(driver, run, reader, date, cancel, report.No, reads.TryGetValue(report.No - 1, out var top) ? top : null)
                     : Upper(driver, run, reader, date, cancel, report.No, reads);
+                if (report.No == 2 && reads.TryGetValue(2, out var two) && two is RxRead rx)
+                {
+                    rxRows?.Invoke(CodeRows(rx));
+                    if (rules != null && rules.Count > 0) file = Read(2, rx.With(RxPatients.Run(driver, run, date, rx.Lines, rules, cancel)));
+                }
                 files.Add(file);
-                if (report.No == 2 && reads.TryGetValue(2, out var two) && two is RxRead rx) rxRows?.Invoke(CodeRows(rx));
                 done++;
                 progress(done, Total, report.No, driver.LastInputAt);
             }
@@ -130,11 +134,14 @@ public static class ExportRun
 
     private static ExportFile Missing(int report) => new ExportFile { Report = report };
 
-    private static ErpUisFile Take(RunFolder run, UisReader reader, string path, string date)
+    private static ErpUisFile Take(RunFolder run, UisReader reader, string path, string date) => reader(Bytes(run, path), date);
+
+    /// <summary>받은 파일을 읽고 바로 지운다. 덜 쓰인 파일이면 FORMAT</summary>
+    internal static byte[] Bytes(RunFolder run, string path)
     {
         var bytes = run.ReadAndDelete(path);
         if (run.Shared && Cut(bytes)) throw new AgentException(AutoErrors.UisFormat);
-        return reader(bytes, date);
+        return bytes;
     }
 
     private static ExportFile Upper(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, Dictionary<int, ErpUisRead> reads)

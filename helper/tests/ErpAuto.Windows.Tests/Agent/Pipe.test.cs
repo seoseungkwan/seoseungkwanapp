@@ -131,6 +131,32 @@ public class PipeTests
         Assert.False(PeerRule.Ok(null, 2, app, 2));
     }
 
+    [Theory]
+    [InlineData("ptVisit", "MM010", "LA274")]   // 물리치료내원에는 규칙이 없다
+    [InlineData("nope", "MM010", "LA274")]
+    [InlineData("carm", "12345678901234567890X", "LA274")]
+    [InlineData("carm", " A", "LA274")]
+    [InlineData("carm", "MM010", "A  B")]
+    public void AC_17024_4_rules_the_settings_could_not_make_are_refused(string key, string code, string with)
+    {
+        var driver = new FakeDriver();
+        using var wire = new Wire(driver);
+        wire.Send(AgentMessages.Request(7, AgentCommand.Export, AgentKit.Day, new[] { new ExportRule(key, code, new[] { with }, false) }));
+        var reply = wire.Final(7);
+        Assert.Equal(AutoErrors.PipeBad, reply.Code);
+        Assert.Empty(driver.Exports);
+    }
+
+    [Fact]
+    public void AC_17024_4_rules_reach_the_run_through_the_pipe()
+    {
+        // 그날 표에 없는 코드라 아무것도 누르지 않고 0으로 답한다
+        using var wire = new Wire(new FakeDriver());
+        wire.Send(AgentMessages.Request(7, AgentCommand.Export, AgentKit.Day, new[] { new ExportRule("carm", "MM001", new[] { "NONE" }, false) }));
+        var two = wire.Final(7).Files!.Single(f => f.Report == 2);
+        Assert.Contains("\"excluded\":[{\"key\":\"carm\",\"code\":\"MM001\",\"qty\":0}]", two.ReadJson);
+    }
+
     [Fact]
     public void AC_17003_3_export_reply_numbers_only_no_patient_text_or_path()
     {

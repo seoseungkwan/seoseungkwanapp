@@ -9,7 +9,8 @@ namespace ErpAuto.Core.Contracts;
 /// </summary>
 public static class PipeLine
 {
-    public const int RequestMax = 64 * 1024;
+    /// <summary>규칙 340개(REQ-17024)가 든 export까지(1.0.2까지는 64KiB)</summary>
+    public const int RequestMax = 256 * 1024;
     public const int UpdateMax = 64 * 1024 * 1024;
     public const int ReplyMax = 1024 * 1024;
 
