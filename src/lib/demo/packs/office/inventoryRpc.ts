@@ -1,4 +1,4 @@
-import { isYmd } from '@/lib/analytics/dates'
+import { addDays, isYmd } from '@/lib/analytics/dates'
 import { DemoError } from '../../store'
 import type { DemoDb, DemoPack, DemoWorld, Row } from '../../types'
 
@@ -86,8 +86,41 @@ function shift(db: DemoDb, changes: ReadonlyMap<unknown, number>, savedAt: unkno
 }
 const receiptOf = (db: DemoDb, id: unknown): Row => db.rows('inventory_receipts').find((row) => row.id === id) ?? bad('receipt')
 
+// 비트 처방 총투여량 읽기 둘(specs/inv-bit-out, supabase/migrations/20261221140000_inv_bit_out.sql). 올라온 날 = 체험 첫날 ~ 어제,
+// 총투여량 = 그날 지어낸 진료의 처방 줄 양 × 일수(체험 처방에는 횟수가 없다)를 이어진 물품 코드(앞뒤 공백 떼고 대문자)마다 더한 것
+const BIT_SPAN_MAX = 400
+function bitDays(args: Row, w: DemoWorld): string[] {
+  const { p_from: from, p_to: to } = args
+  if (!day(from) || !day(to) || from > to || addDays(from, BIT_SPAN_MAX - 1) < to) return bad('bit span')
+  const first = from < w.from ? w.from : from
+  const yesterday = addDays(w.today, -1)
+  const last = to > yesterday ? yesterday : to
+  const days: string[] = []
+  for (let d = first; d <= last; d = addDays(d, 1)) days.push(d)
+  return days
+}
+const codeKey = (code: unknown) => String(code).trim().toUpperCase()
+
 export const inventoryRpc: NonNullable<DemoPack['rpc']> = {
   save_inventory_count: saveCount,
+
+  inventory_bit_days: (args, _db, w) => bitDays(args, w).map((d) => ({ day: d })),
+
+  inventory_bit_use(args, db, w) {
+    const codes = new Set(db.rows('inventory_items').filter((item) => item.bit_code != null).map((item) => codeKey(item.bit_code)))
+    const rows: Row[] = []
+    for (const d of bitDays(args, w)) {
+      const sums = new Map<string, number>()
+      for (const visit of w.visitsOn(d)) {
+        for (const order of visit.orders) {
+          const code = codeKey(order.code)
+          if (codes.has(code)) sums.set(code, (sums.get(code) ?? 0) + order.qty * Math.max(order.days, 1))
+        }
+      }
+      for (const [code, qty] of [...sums].sort(([a], [b]) => (a < b ? -1 : 1))) rows.push({ day: d, code, qty })
+    }
+    return rows
+  },
 
   save_inventory_receipt(args, db, w) {
     const lines = receiptLines(args, db, w)

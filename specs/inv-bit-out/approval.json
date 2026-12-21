@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "inv-bit-out",
-  "approved_at": "2026-12-21T03:04:39Z",
+  "approved_at": "2026-12-21T03:09:17Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "30c3c704c411e505f12960dca378a54a69cbbb52a63f95a9c540b3c501c58126",
+  "spec_sha256": "a1e4905563f8eae6fa928d64973e1b27def7bf314c2ab2ba4303a882d835b43b",
   "scope": [
     "docs/mockups/inv-bit-out/**",
     "helper/**",
@@ -28,6 +28,8 @@
     "src/lib/bridge/revenueResult.test.ts",
     "src/lib/bridge/revenueResult.ts",
     "src/lib/bridge/versions.ts",
+    "src/lib/demo/packs/office/inventoryBit.test.ts",
+    "src/lib/demo/packs/office/inventoryRpc.ts",
     "src/lib/demo/packs/stats/revenue.ts",
     "src/lib/inventory/bitUse.test.ts",
     "src/lib/inventory/bitUse.ts",

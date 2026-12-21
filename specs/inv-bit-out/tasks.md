@@ -42,8 +42,8 @@
 - Phase: 2
 - REQ: REQ-17703, REQ-17704, REQ-17705
 - AC: AC-17703.3, AC-17703.4, AC-17704.1, AC-17704.2, AC-17704.3, AC-17704.4, AC-17704.5, AC-17704.6, AC-17705.1, AC-17705.2, AC-17705.3, AC-17705.4, AC-17705.5, AC-17705.6, AC-17705.7
-- Files: src/components/inventory/**, src/lib/inventory/bitUse.ts, src/lib/inventory/bitUse.test.ts, src/lib/storage/inventoryBit.ts, src/lib/storage/inventoryBit.test.ts, docs/mockups/inv-bit-out/**
-- Tests: src/lib/inventory/bitUse.test.ts, src/lib/storage/inventoryBit.test.ts, src/components/inventory/UseTool.test.tsx, src/components/inventory/bitOut.test.tsx
+- Files: src/components/inventory/**, src/lib/inventory/bitUse.ts, src/lib/inventory/bitUse.test.ts, src/lib/storage/inventoryBit.ts, src/lib/storage/inventoryBit.test.ts, src/lib/demo/packs/office/inventoryRpc.ts, src/lib/demo/packs/office/inventoryBit.test.ts, docs/mockups/inv-bit-out/**
+- Tests: src/lib/inventory/bitUse.test.ts, src/lib/storage/inventoryBit.test.ts, src/components/inventory/UseTool.test.tsx, src/components/inventory/bitOut.test.tsx, src/lib/demo/packs/office/inventoryBit.test.ts
 - TDD: required
 
 ## TASK-5: 새 판 알림 파일
