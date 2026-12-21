@@ -100,7 +100,8 @@ describe('AC-12507.1 탭마다 그 탭 카드가 쓰는 조각만 읽는다', ()
     expect(rangesOf('revenue', { kind: 'q30d' }, 'sales_codes')).toEqual(['2026-01-01~2026-12-11'])
     expect(rangesOf('revenue', M11, 'staff_pay')).toEqual(['2026-10-01~2026-11-30'])
     expect(rangesOf('patients', M11, 'ad_costs')).toEqual(['2026-07-01~2026-12-31'])
-    expect(rangesOf('rx', M11, 'day_groups')).toEqual(['2026-10-01~2026-11-30'])
+    // 달 하나면 작년 같은 달 묶음 줄도(stats-restore AC-17701.7)
+    expect(rangesOf('rx', M11, 'day_groups')).toEqual(['2026-10-01~2026-11-30', '2025-11-01~2025-11-30'])
     expect(rangesOf('rx', M11, 'rx_codes')).toEqual(['2026-11-01~2026-11-30', '2026-10-01~2026-10-31', '2025-11-01~2025-11-30'])
     expect(rangesOf('people', { kind: 'q30d' }, 'doctor_goals')).toEqual(['2026-12-01~2026-12-31'])
     expect(rangesOf('people', { kind: 'ytd' }, 'doctor_goals')).toEqual(['2026-11-01~2026-11-30'])
@@ -204,7 +205,8 @@ describe('AC-12507.3 읽기마다 열쇠', () => {
       'snapshot|months|board:people',
     ])
     // 진료·처방 탭의 묶음 줄은 요약 탭 것을, 코드 매출 합은 매출 탭 것을 다시 쓴다
-    expect(ids('summary', M11)).toEqual(expect.arrayContaining(ids('rx', M11).filter((id) => id.includes('day_groups'))))
+    // 작년 같은 달 묶음 줄(stats-restore AC-17701.7)은 진료·처방 탭만 읽는다
+    expect(ids('summary', M11)).toEqual(expect.arrayContaining(ids('rx', M11).filter((id) => id.includes('day_groups') && !id.includes('|2025-11-'))))
     expect(ids('revenue', M11)).toEqual(expect.arrayContaining(ids('rx', M11).filter((id) => id.includes('sales_code_totals'))))
     expect(ids('revenue', M11)).toEqual(expect.arrayContaining(ids('ops', M11).filter((id) => id.includes('staff_members'))))
   })
@@ -309,7 +311,8 @@ describe('AC-13502.4 작년과 견줄 때만 작년 쪽 날을 더 읽는다', (
 
   it('AC-13502.4: 1월 · 2월이나 옛 달이면 읽지 않은 작년 쪽 날만 날 숫자 · 매출로 더 읽는다', () => {
     const both = (from: string, to: string) => [`compare|day_lite|${from}|${to}`, `admin_rows|sales_days|${from}|${to}`]
-    expect(extra('revenue', month('2026-12'), '2027-01-15')).toEqual(both('2025-12-01', '2025-12-31'))
+    // 매출 탭은 달 하나면 작년 같은 달 매출을 늘 읽는다(stats-restore AC-17701.7) — 작년과 견주기는 날 숫자만 더한다
+    expect(extra('revenue', month('2026-12'), '2027-01-15')).toEqual(['compare|day_lite|2025-12-01|2025-12-31'])
     expect(extra('patients', month('2026-06'), '2027-02-10')).toEqual(both('2025-06-01', '2025-06-30'))
     expect(extra('revenue', range('2026-12-21', '2026-12-27'), '2027-02-10')).toEqual(both('2025-12-21', '2025-12-27'))
     expect(extra('revenue', range('2025-11-01', '2025-11-30'), TODAY)).toEqual(both('2024-11-01', '2024-11-30'))
@@ -362,6 +365,49 @@ describe('AC-17604.1 달 하나면 작년 같은 날들 처방 줄도 읽는다(
     for (const opts of [{}, { yoy: true }]) {
       const steps = comparePlan('rx', OLD, TODAY, opts).map((step) => step.id)
       expect(new Set(steps).size, JSON.stringify(opts)).toBe(steps.length)
+    }
+  })
+})
+
+describe('AC-17701.7 달 하나면 매출 탭 · 진료·처방 탭이 작년 같은 날들을 더 읽는다(stats-restore)', () => {
+  it('AC-17701.7: 매출 탭은 작년 같은 날들 가운데 안 읽는 날만 sales_days로, 이미 읽는 날이면 더 읽지 않는다', () => {
+    expect(rangesOf('revenue', OLD, 'sales_days')).toEqual(['2025-01-01~2025-12-31', '2026-01-01~2026-12-11', '2024-10-01~2024-10-31'])
+    expect(rangesOf('revenue', M11, 'sales_days')).toEqual(['2025-01-01~2025-12-31', '2026-01-01~2026-12-11'])
+    expect(rangesOf('revenue', month('2026-12'), 'sales_days', '2027-01-15')).toEqual(['2026-01-01~2026-12-31', '2027-01-01~2027-01-14', '2025-12-01~2025-12-31'])
+    // 다른 탭은 그대로다
+    expect(rangesOf('patients', OLD, 'sales_days')).toEqual(['2025-01-01~2025-12-31', '2026-01-01~2026-12-11'])
+  })
+
+  it('AC-17701.7: 진료·처방 탭은 작년 같은 날들 day_groups를 읽는다(옛 달도)', () => {
+    expect(rangesOf('rx', OLD, 'day_groups')).toEqual(['2025-09-01~2025-10-31', '2024-10-01~2024-10-31'])
+    const now = comparePeriod(month('2026-12'), TODAY)
+    expect(rangesOf('rx', month('2026-12'), 'day_groups')).toEqual([`${now.prev!.from}~${now.range.to}`, `${now.yoy!.from}~${now.yoy!.to}`])
+    expect(now.yoy!.from).toBe('2025-12-01')
+    for (const tab of TABS.filter((one) => one !== 'rx')) expect(rangesOf(tab, M11, 'day_groups').some((range) => range.startsWith('2025-11')), tab).toBe(false)
+  })
+
+  it('AC-17701.7: 달 하나가 아니면 그대로다(묶음 줄은 두 기간만, 매출은 다른 탭과 같은 날)', () => {
+    for (const today of DAYS) {
+      for (const span of SIX.slice(1)) {
+        const { range, prev } = comparePeriod(span, today)
+        for (const step of kindIn(comparePlan('rx', span, today), 'day_groups')) expect(prev!.from <= step.from && step.to <= range.to, `${today} ${span.kind} ${step.id}`).toBe(true)
+        expect(rangesOf('revenue', span, 'sales_days', today), `${today} ${span.kind}`).toEqual(rangesOf('patients', span, 'sales_days', today))
+      }
+    }
+    expect(rangesOf('rx', { kind: 'q30d' }, 'day_groups')).toEqual(['2026-10-13~2026-12-11'])
+  })
+
+  it('AC-17701.7: 같은 읽기는 한 번만이고(작년과 견주기와 함께여도) 함수 한도를 넘지 않는다', () => {
+    for (const today of DAYS) {
+      for (const span of spansOn(today)) {
+        for (const tab of ['revenue', 'rx'] as const) {
+          for (const opts of [{}, { yoy: true }]) {
+            const steps = comparePlan(tab, span, today, opts)
+            expect(new Set(steps.map((step) => step.id)).size, `${today} ${tab}`).toBe(steps.length)
+            for (const step of steps.filter(dayStep)) expect(diffDays(step.from, step.to), step.id).toBeLessThan(step.kind === 'day_lite' ? 800 : 400)
+          }
+        }
+      }
     }
   })
 })

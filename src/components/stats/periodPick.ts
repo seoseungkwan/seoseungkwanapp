@@ -16,7 +16,8 @@ export type StatsPick = { kind: 'month'; unit: 'day' | 'week'; month: string } |
 export type StatsChoice = StatsPeriod | StatsPick
 // 비교할 쪽까지 고른 기간(spec stats-compare design.md §3): of = 보는 기간, base = 견줄 날들. 바로 앞 · 작년 비교 대신 이것 하나와 견준다.
 // name = 보는 쪽을 부르는 이름('12/1 (화)' · '11/30 주'), 없으면 of의 이름
-export type StatsAgainst = { kind: 'against'; of: StatsChoice; base: { from: string; to: string; name: string }; name?: string }
+/** year = 한 달 보기라 작년 같은 달(of의 lastYear)도 둔다(stats-restore AC-17701.6) */
+export type StatsAgainst = { kind: 'against'; of: StatsChoice; base: { from: string; to: string; name: string }; name?: string; year?: true }
 export type StatsView = StatsChoice | StatsAgainst
 export type CustomCheck = { kind: 'ok'; days: number } | { kind: 'error' | 'warn'; text: string; days?: number }
 export type ReportRx = { name: string; count: number }
@@ -55,14 +56,15 @@ const compareOf = (today: string, span: DateRange, name: string, why: string): C
 })
 
 // 비교할 쪽을 고른 기간(stats-compare AC-12605.1 · AC-12605.2): 바로 앞 자리에 고른 상대를 두고 작년 비교는 뺀다.
-// 불러올 범위는 두 쪽 가운데 앞 쪽이 든 달 1일부터다(상대가 보는 쪽보다 뒤일 수도 있다)
-export function againstRange(today: string, of: StatsRange, base: StatsAgainst['base'], name = of.name): StatsRange {
+// 불러올 범위는 두 쪽 가운데 앞 쪽이 든 달 1일부터다(상대가 보는 쪽보다 뒤일 수도 있다).
+// year(한 달 보기, stats-restore AC-17701.6)면 작년 같은 달을 그대로 둔다 — 저장된 날 숫자 · 매출만 읽고 불러올 범위는 그대로다
+export function againstRange(today: string, of: StatsRange, base: StatsAgainst['base'], name = of.name, year = false): StatsRange {
   const first = compareYmd(base.from, of.current.from) < 0 ? base.from : of.current.from
   return {
     ...of,
     name,
     previous: compareOf(today, { from: base.from, to: base.to }, base.name, base.name),
-    lastYear: null,
+    lastYear: year ? of.lastYear : null,
     load: { from: monthRange(monthOf(first)).from, to: today },
     against: true,
   }

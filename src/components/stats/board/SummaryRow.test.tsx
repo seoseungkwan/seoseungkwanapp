@@ -518,3 +518,108 @@ describe('AC-12608.5 하루 · 한 주 · 한 달로 볼 때 위 칸 ▲▼(stat
     expect(texts[1]).toMatch(/Δ7$/)
   })
 })
+
+describe('AC-17701.1 · AC-17701.2 요약 위 4칸 둘째 줄 — 작년 같은 때보다(stats-restore)', () => {
+  // 한 달 보기 11월 ↔ 10월(작년 같은 날들 2025-11). 하루 · 한 주 · 한 달로 볼 때처럼 비교할 쪽 자료(base)도 단다
+  const MONTH: BoardData = {
+    ...DATA,
+    period: {
+      ...DATA.period,
+      key: 'm2026-11',
+      name: '11월',
+      span: 'month',
+      range: { from: '2026-11-01', to: '2026-11-30' },
+      prev: { from: '2026-10-01', to: '2026-10-31' },
+      prevName: '10월',
+      yoy: { from: '2025-11-01', to: '2025-11-30' },
+      partial: false,
+    },
+  }
+  const PAIRED: BoardData = { ...MONTH, base: { data: { ...MONTH, period: { ...MONTH.period, name: '10월', prev: null, yoy: null } }, name: '10월', nowName: '11월', lack: null } }
+  const change = (abs: number, pct: number | null, unit: '건' | '명' | '원'): Delta => ({ abs, pct, unit, rate: false, better: 'up' })
+  const tile = (value: number, unit: '건' | '명' | '원', prev: Delta, yoy: Delta) => (ctx: BoardCtx) => ok({ num: { value, unit, digits: 0 }, delta: ctx.cmp === 'yoy' ? yoy : prev })
+  const useFour = (yoys: Partial<Record<'c19' | 'c18' | 'c1' | 'c5', Delta>> = {}) =>
+    useModels({
+      c19: tile(2256, '건', change(-189, -7.7, '건'), yoys.c19 === undefined ? change(169, 8.1, '건') : yoys.c19),
+      c18: tile(232, '명', change(-9, -3.7, '명'), yoys.c18 === undefined ? change(11, 4.97, '명') : yoys.c18),
+      c1: tile(99780905, '원', change(-9951590, -9.0, '원'), yoys.c1 === undefined ? change(6000000, 6.4, '원') : yoys.c1),
+      c5: tile(44229, '원', change(-651, -1.4, '원'), yoys.c5 === undefined ? change(-719, -1.68, '원') : yoys.c5),
+    })
+  const FIRST = ['내원2256건 Δ-189', '신환232명 Δ-9', '총매출99780905원 Δ-9951590', '한 번 평균 진료비44229원 Δ-651']
+
+  it('AC-17701.1: 요약 탭 · 한 달을 바로 앞과 견줄 때 네 칸 모두 지금 줄 아래 작년 같은 때보다 %(소수 첫째 버림)를 단다', () => {
+    useFour()
+    const { texts } = draw('summary', { data: PAIRED })
+    expect(texts).toEqual([
+      `${FIRST[0]}작년 같은 때보다 ▲ +8.1%`,
+      `${FIRST[1]}작년 같은 때보다 ▲ +4.9%`,
+      `${FIRST[2]}작년 같은 때보다 ▲ +6.4%`,
+      `${FIRST[3]}작년 같은 때보다 ▼ −1.6%`,
+    ])
+    // 둘째 줄 = 그 칸 카드를 cmp 'yoy'로 한 번 더 만든 것
+    for (const id of ['c19', 'c18', 'c1', 'c5'] as const) expect(model).toHaveBeenCalledWith(itemById(id), expect.anything(), { ...ALL, cmp: 'yoy' })
+  })
+
+  it('AC-17701.1: 늘면 좋아진 색 · 줄면 나빠진 색, 같으면(버려서 0) – 0%이고 화살표가 없다', () => {
+    useFour({ c18: change(0, 0.04, '명') })
+    const { cells, texts } = draw('summary', { data: MONTH })
+    expect(within(cells[0]!).getByText('▲ +8.1%').className).toContain('text-positive')
+    expect(within(cells[3]!).getByText('▼ −1.6%').className).toContain('text-negative')
+    expect(texts[1]).toBe(`${FIRST[1]}작년 같은 때보다 – 0%`)
+    expect(within(cells[1]!).getByText('– 0%').className).toContain('text-st-ink-2')
+  })
+
+  it('AC-17701.2: 작년 %가 없는 칸(작년 값 0 · 작년 날 숫자 없음)은 둘째 줄이 없다', () => {
+    useFour({ c18: change(232, null, '명'), c5: null })
+    const { texts } = draw('summary', { data: PAIRED })
+    expect(texts).toEqual([`${FIRST[0]}작년 같은 때보다 ▲ +8.1%`, FIRST[1], `${FIRST[2]}작년 같은 때보다 ▲ +6.4%`, FIRST[3]])
+  })
+
+  it('AC-17701.2: 두 비교 조건이 아니면(여러 날 · 하루 · 한 주 · 비교할 달이 작년 같은 달 · 원장님 고름 · 작년과 견줌) 둘째 줄이 없다', () => {
+    useFour()
+    const none: [string, BoardData, BoardCtx][] = [
+      ['여러 날 최근 30일', DATA, ALL],
+      ['하루', { ...MONTH, period: { ...MONTH.period, key: 'custom', span: 'day', yoy: null } }, ALL],
+      ['한 주', { ...MONTH, period: { ...MONTH.period, key: 'custom', span: 'week', yoy: null } }, ALL],
+      ['비교할 달이 작년 같은 달', { ...MONTH, period: { ...MONTH.period, prev: { from: '2025-11-01', to: '2025-11-30' }, prevName: '2025년 11월' } }, ALL],
+      ['원장님 고름', PAIRED, { ...ALL, doc: 'D1' }],
+      ['작년과 견줌', PAIRED, { ...ALL, cmp: 'yoy' }],
+    ]
+    for (const [what, data, ctx] of none) {
+      const { texts } = draw('summary', { data, ctx })
+      expect(texts.some((text) => text?.includes('작년 같은 때보다')), what).toBe(false)
+      cleanup()
+    }
+  })
+
+  it('AC-17701.2: 요약 탭이 아닌 탭의 위 칸에는 둘째 줄이 없다', () => {
+    useFour()
+    for (const tab of ['revenue', 'patients'] as const) {
+      const { texts } = draw(tab, { data: PAIRED })
+      expect(texts.some((text) => text?.includes('작년 같은 때보다')), tab).toBe(false)
+      cleanup()
+    }
+  })
+
+  it('AC-17701.3: 3이 두 비교 표로 바뀌어도 매출 탭 위 칸 매출 중 비급여는 그 값 · 변화 그대로다', async () => {
+    const real = (await vi.importActual<typeof import('./models')>('./models')).cardModel
+    model.mockImplementation(real)
+    const base = collectAll(revenueSources('last'))
+    const rev = base.slices.revenue
+    const days = rev.days!
+    const split = (covered: number, noncovered: number, other: number) => ({ covered, insurer: Math.floor(covered * 0.7), selfPay: covered - Math.floor(covered * 0.7), noncovered, other, splitTotal: covered + noncovered + other })
+    const now = { ...days.now, split: split(76_300_000, 18_400_000, 5_300_000), noSplit: 0 }
+    const data: BoardData = {
+      ...base,
+      slices: {
+        ...base.slices,
+        revenue: {
+          ...rev,
+          days: { ...days, now, main: { ...days.main!, now, before: { ...days.main!.before, split: split(77_200_000, 17_200_000, 5_600_000), noSplit: 0 } }, yoy: { now, before: { ...now, split: split(78_000_000, 16_300_000, 5_700_000) } } },
+        },
+      },
+    }
+    expect(real(itemById('c3'), data, ALL)).toMatchObject({ kind: 'ok', viz: { kind: 'table' } })
+    expect(draw('revenue', { data }).texts[3]).toBe('매출 중 비급여18.4% Δ1.2')
+  })
+})

@@ -6,12 +6,14 @@ import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import type { BoardCtx, BoardItem, BoardTabId, CardModel, Delta, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
-import { deltaView } from './format'
+import { deltaView, pctChange } from './format'
 import { cardModel } from './models'
+import { splitCells } from './models/revenue'
 import { rxSummaryCell } from './models/rx'
 import { pairValue, salesGap } from './pairCard'
 import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue, ValueParts } from './StatsBoard'
+import { yearAgoOf } from './yearAgo'
 
 // 탭 위 4칸(spec stats-board AC-10002.7 → 떨어진 숫자 카드 넷 ui-mockb AC-17205.3, 시안 B .stats-cards · notes.md '탭마다 위 4칸').
 // 숫자는 따로 셈하지 않고 그 칸 카드 모델(cardModel)을 다시 읽는다 → 카드와 위 칸 숫자가 다르게 나오지 않는다.
@@ -23,6 +25,7 @@ import type { RenderValue, ValueParts } from './StatsBoard'
 // 보이는 원장님(뺀 분 · 진료의 미지정 지움)이 다섯 분 이상이면 카드 50 원장님 매출 칸 가운데 큰 세 분 + '그 밖 {k}분 매출'(AC-10052.3)
 // 하루 · 한 주 · 한 달로 볼 때(data.base, spec stats-compare AC-12608.5)는 카드와 같은 ▲▼다: 큰 숫자는 짝지은 카드 그대로, stat4 · 묶음 칸은 짝짓기 전
 // 카드에서 읽어(두 줄 막대로 바뀐 카드는 stat4가 없다) 비교할 쪽 자료의 같은 칸과 견준다. 쉰 날이면 ▲▼가 없고, 기간이 정해진 카드는 그대로다
+// 요약 탭에서 한 달을 바로 앞과 견줄 때(stats-restore AC-17701.1)는 칸마다 둘째 줄 '작년 같은 때보다 ▲ +n.n%' — 그 칸 카드를 cmp 'yoy'로 한 번 더 만든 % 하나
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -62,7 +65,9 @@ function aliasOf(pick: string, data: BoardData, doctors: readonly { name: string
   return null
 }
 
-type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null; spark: number[] }
+/** 둘째 줄(작년 같은 때보다): 글 · 늘고 준 뜻 */
+type YearLine = { text: string; tone: Tone }
+type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null; spark: number[]; year: YearLine | null }
 
 // 원장님 다섯 분부터 위 칸(AC-10052.3): 카드 50 원장님 매출 칸(만원)에서 큰 세 분 + 그 밖 k분
 const DOC_CARD: ItemId = 'c50'
@@ -131,6 +136,28 @@ function findCard(item: BoardItem | undefined, data: BoardData, ctx: BoardCtx): 
   return { shown, now: cardModel(item, { ...data, base: undefined }, use), was: data.base.data === null || salesGap(item, data, use) ? null : cardModel(item, data.base.data, use), use, dim }
 }
 
+/** 둘째 줄: 그 칸 카드를 작년 같은 때와 견준(cmp 'yoy') 짝짓기 전 모델의 비율 변화. 늘면 '▲ +n.n%' · 줄면 '▼ −n.n%' · 같으면 '– 0%', %가 없으면 null */
+function yearLine(item: BoardItem | undefined, data: BoardData, ctx: BoardCtx): YearLine | null {
+  const { now } = findCard(item, data, { ...ctx, cmp: 'yoy' })
+  if (now.kind !== 'ok' || now.delta === null) return null
+  const change = pctChange(now.delta.pct)
+  if (change === null) return null
+  if (change.dir === 'flat') return { text: `${change.text}%`, tone: 'flat' }
+  return { text: `${change.arrow} ${change.text}`, tone: (change.dir === 'up') === (now.delta.better === 'up') ? 'good' : 'bad' }
+}
+
+/** 두 비교(바로 앞 + 작년 같은 때)를 함께 보는지: 한 달을 바로 앞과 · 원장님을 고르지 않고(AC-17701.1 · AC-17701.2) */
+const twoWay = (data: BoardData, ctx: BoardCtx) => ctx.cmp === 'prev' && ctx.doc === null && yearAgoOf(data.period) !== null
+
+// 3 급여·비급여·기타 그림이 두 비교 표면(AC-17701.3) stat4 칸이 없어 그 모델 파일의 같은 칸(splitCells)을 읽는다
+const SPLIT_CARD: ItemId = 'c3'
+function cellValue(model: CardModel, item: ItemId, pick: string, alias: string | null, from: BoardData, ctx: BoardCtx): ValueParts | null {
+  const value = pickValue(model, pick, alias)
+  if (value !== null || item !== SPLIT_CARD || model.kind !== 'ok' || model.viz?.kind !== 'table') return value
+  const cell = splitCells(from, ctx).find((one) => one.label === pick)
+  return cell === undefined ? null : { num: cell.num, phrase: null, delta: cell.delta }
+}
+
 /** 짝짓기 전 칸 값에 비교할 쪽 같은 칸과의 ▲▼를 붙인다(AC-12608.5) */
 function versus(item: BoardItem | undefined, data: BoardData, now: ValueParts | null, was: ValueParts | null): ValueParts | null {
   if (now === null || item === undefined || data.base === undefined || item.period !== 'view') return now
@@ -152,10 +179,11 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
       const { now, was, dim } = cardOf(DOC_CARD)
       const deltaOf = ({ label, num, delta }: Stat4Cell) =>
         versus(itemById(DOC_CARD), data, { num, phrase: null, delta }, was === null ? null : pickValue(was, label, null))?.delta ?? null
-      return topCells(now, named, deltaOf).map((cell) => ({ item: DOC_CARD, ...cell, dim, spark: [] }))
+      return topCells(now, named, deltaOf).map((cell) => ({ item: DOC_CARD, ...cell, dim, spark: [], year: null }))
     }
   }
   const names = { doctors: doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
+  const withYear = tab === 'summary' && twoWay(data, ctx)
   return shownCells(tab, doctors.length).map((cell) => {
     const item = itemById(cell.item)
     const { shown, now, was, use, dim } = cardOf(cell.item)
@@ -166,11 +194,12 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
         const value = model?.kind !== 'ok' || !from ? null : rxSummaryCell(from, use, cell.pick)
         return value === null ? null : { num: value.num, phrase: null, delta: value.delta }
       }
-      return { item: cell.item, name, value: versus(item, data, read(shown, data), read(was, data.base?.data)), dim, spark: [] }
+      return { item: cell.item, name, value: versus(item, data, read(shown, data), read(was, data.base?.data)), dim, spark: [], year: null }
     }
-    if (cell.pick === 'num') return { item: cell.item, name, value: pickValue(shown, cell.pick, null), dim, spark: sparkOf(shown) }
+    if (cell.pick === 'num') return { item: cell.item, name, value: pickValue(shown, cell.pick, null), dim, spark: sparkOf(shown), year: withYear ? yearLine(item, data, ctx) : null }
     const alias = aliasOf(cell.pick, data, doctors)
-    return { item: cell.item, name, value: versus(item, data, pickValue(now, cell.pick, alias), was === null ? null : pickValue(was, cell.pick, alias)), dim, spark: [] }
+    const before = was === null || !data.base?.data ? null : cellValue(was, cell.item, cell.pick, alias, data.base.data, use)
+    return { item: cell.item, name, value: versus(item, data, cellValue(now, cell.item, cell.pick, alias, data, use), before), dim, spark: [], year: null }
   })
 }
 
@@ -186,6 +215,8 @@ const RISE_STEP_MS = 94
 type Tone = 'good' | 'bad' | 'flat'
 const FRAME: Record<Tone, string> = { good: ds.edge.positive, bad: ds.edge.negative, flat: ds.metric.plain }
 const SPARK: Record<Tone, string> = { good: 'stroke-positive', bad: 'stroke-negative', flat: 'stroke-accent' }
+// 둘째 줄 % 색(Delta와 같은 뜻 색, 시안 stats-restore .tile .yoy)
+const YEAR_TONE: Record<Tone, string> = { good: 'text-positive', bad: 'text-negative', flat: 'text-st-ink-2' }
 
 function toneOf(value: ValueParts | null): Tone {
   if (value === null || value.delta === null) return 'flat'
@@ -259,6 +290,11 @@ export function SummaryRow({ tab, data, ctx, renderValue, onJump }: Props) {
             <span className="mt-1.75 mb-2 block whitespace-nowrap">
               {cell.value === null ? <span className="text-heading font-semibold text-muted">–</span> : renderValue(cell.value, 'summary')}
             </span>
+            {cell.year === null ? null : (
+              <span className="-mt-1 mb-1 flex items-center gap-1.5 text-small text-muted">
+                작년 같은 때보다 <span className={`font-semibold whitespace-nowrap ${YEAR_TONE[cell.year.tone]}`}>{cell.year.text}</span>
+              </span>
+            )}
             {cell.spark.length >= 2 ? <Spark values={cell.spark} tone={tone} at={delay} /> : null}
           </button>
         )

@@ -8,12 +8,13 @@ import { compare } from '@/lib/revenue/summary'
 import type { BoardCtx, BoardItem, CardModel, RxPick, Viz } from '@/types/statsBoard'
 import type { UisCaps } from '@/types/uisMerge'
 import { collectAll, type BoardData, type BoardSources } from '../collect'
+import type { RevenueDaySums } from '../collect/revenue'
 import { REVENUE_FIXTURE_KEYS, revenueInput, revenueSources, revenueTotals, type RevenueFixtureKey } from '../fixtures/revenue'
 import { deltaText } from '../format'
 import { josa } from '../periods'
 import { itemsOf } from '../registry'
 import { cardModel, NOT_READY } from './index'
-import { MODELS } from './revenue'
+import { MODELS, rateDeltaText, splitCells } from './revenue'
 
 const REVENUE_IDS = ['c1', 'c5', 'c15', 'c2', 'c3', 'c4', 'c9', 'c14', 'c7', 'c8', 'c74', 'c13', 'c10', 'c11', 'c17', 'c16']
 const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
@@ -798,5 +799,104 @@ describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', (
         }
       }
     }
+  })
+})
+
+// ── stats-restore ①: 한 달을 바로 앞과 견줄 때 3도 작년 같은 때와 견준다(AC-17701.3 · AC-17701.4) ──────────
+describe('AC-17701.3 · AC-17701.4 3 급여·비급여·기타 — 10월 · 작년 같은 때 두 비교 표', () => {
+  type Split = NonNullable<RevenueDaySums['split']>
+  // 지어낸 나눔: 이번(11월) 76.3 · 18.4 · 5.3%, 10월 77.2 · 17.2 · 5.6%, 작년 11월 78.0 · 16.3 · 5.7%
+  const NOW: Split = { covered: 76_300_000, insurer: 50_000_000, selfPay: 26_300_000, noncovered: 18_400_000, other: 5_300_000, splitTotal: 100_000_000 }
+  const OCT: Split = { covered: 77_200_000, insurer: 50_000_000, selfPay: 27_200_000, noncovered: 17_200_000, other: 5_600_000, splitTotal: 100_000_000 }
+  const YEAR: Split = { covered: 78_000_000, insurer: 52_000_000, selfPay: 26_000_000, noncovered: 16_300_000, other: 5_700_000, splitTotal: 100_000_000 }
+  type Over = { nowNoSplit?: number; before?: Split | null; beforeNoSplit?: number; yoy?: 'none' | Split | null; yoyNoSplit?: number }
+
+  /** 한 달 보기(11월 ↔ 10월) 자료: 이번 · 10월 · 작년 11월 나눔을 바꿔 끼운다 */
+  function yearData(over: Over = {}): BoardData {
+    const data = dataOf('last')
+    const rev = slice(data)
+    const days = rev.days!
+    const main = days.main!
+    const now = { ...days.now, split: NOW, noSplit: over.nowNoSplit ?? 0 }
+    const yoy = over.yoy === 'none' ? null : { now, before: { ...days.now, split: over.yoy === undefined ? YEAR : over.yoy, noSplit: over.yoyNoSplit ?? 0 } }
+    return {
+      ...data,
+      slices: {
+        ...data.slices,
+        revenue: {
+          ...rev,
+          days: { ...days, now, main: { ...main, now, before: { ...main.before, split: over.before === undefined ? OCT : over.before, noSplit: over.beforeNoSplit ?? 0 } }, yoy },
+        },
+      },
+    }
+  }
+
+  it('AC-17701.3: rateDeltaText = 비율 증감 ▲|▼ 앞%→이번% · 같으면 – 그대로(%p를 쓰지 않는다)', () => {
+    expect(rateDeltaText(76.3, 77.2)).toBe('▼ 77.2%→76.3%')
+    expect(rateDeltaText(18.4, 16.3)).toBe('▲ 16.3%→18.4%')
+    expect(rateDeltaText(5.3, 5.3)).toBe('– 그대로')
+    expect(rateDeltaText(18.4, 17.2)).not.toContain('%p')
+  })
+
+  it('AC-17701.3: 세 기간 모두 나눔이 있으면 그림은 표 — 구분 · 매출 · 매출 중 % · 10월보다 · 작년 같은 때보다, 줄은 급여 · 비급여 · 기타', () => {
+    const card = ok('c3', yearData())
+    expect(card.viz).toEqual({
+      kind: 'table',
+      table: {
+        head: ['구분', '매출', '매출 중 %', '10월보다', '작년 같은 때보다'],
+        rows: [
+          ['급여', formatManWon(NOW.covered), '76.3%', '▼ 77.2%→76.3%', '▼ 78.0%→76.3%'],
+          ['비급여', formatManWon(NOW.noncovered), '18.4%', '▲ 17.2%→18.4%', '▲ 16.3%→18.4%'],
+          ['기타', formatManWon(NOW.other), '5.3%', '▼ 5.6%→5.3%', '▼ 5.7%→5.3%'],
+        ],
+        lefts: [0],
+      },
+      sortable: false,
+      expandable: false,
+      clickRows: false,
+    })
+    expect(formatManWon(NOW.covered)).toBe('7,630만 원')
+  })
+
+  it('AC-17701.3: 큰 줄 글 · 증감 · 비교 줄 · 도넛(다른 그림) · [표로 보기] 표는 작년 칸이 없을 때와 같다', () => {
+    const card = ok('c3', yearData())
+    const plain = ok('c3', yearData({ yoy: 'none' }))
+    expect(plain.viz?.kind).toBe('stat4')
+    expect({ ...card, viz: null }).toEqual({ ...plain, viz: null })
+    expect(card.phrase).toBe('매출의 18.4%가 비급여예요')
+    expect(deltaText(card.delta)).toBe('▲ 17.2%→18.4%')
+    expect(card.compare).toBe('10월엔 비급여 17.2%였어요')
+    expect(vizOf(card.alt, 'donut').parts.map((part) => part.name)).toEqual(['공단부담', '본인부담', '비급여', '기타'])
+    expect(card.table.head).toEqual(['구분', '매출', '매출 중 %'])
+  })
+
+  it('AC-17701.3: 위 칸 매출 중 비급여가 읽는 칸(splitCells)은 그림이 표여도 지금 stat4 칸과 같다', () => {
+    const plain = vizOf(ok('c3', yearData({ yoy: 'none' })).viz, 'stat4').cells
+    expect(splitCells(yearData(), ALL)).toEqual(plain)
+    expect(splitCells(yearData(), ctxOf({ cmp: 'yoy' }))).toEqual(vizOf(ok('c3', yearData(), ctxOf({ cmp: 'yoy' })).viz, 'stat4').cells)
+  })
+
+  it('AC-17701.4: 작년 쪽 나눔이 없으면(작년 매출 없음 · 작년 나눔 못 한 날 · 나눔 모름) 지금 stat4다', () => {
+    for (const over of [{ yoy: 'none' }, { yoy: null }, { yoyNoSplit: 1 }] as Over[]) {
+      expect(ok('c3', yearData(over)).viz?.kind, JSON.stringify(over)).toBe('stat4')
+    }
+  })
+
+  it('AC-17701.4: 10월 쪽 나눔이 없고 작년만 있어도 · 이번 달 나눔 못 한 날이 있어도 지금 stat4다', () => {
+    for (const over of [{ before: null }, { beforeNoSplit: 2 }, { nowNoSplit: 1 }] as Over[]) {
+      const card = ok('c3', yearData(over))
+      expect(card.viz?.kind, JSON.stringify(over)).toBe('stat4')
+      expect(card.viz).toEqual(ok('c3', yearData({ ...over, yoy: 'none' })).viz)
+    }
+  })
+
+  it('AC-17701.4: 두 비교 조건이 아니면(작년 같은 때로 견줌 · 원장님 고름 · 달 하나가 아님 · 비교할 달이 작년 같은 달) 표가 아니다', () => {
+    const data = yearData()
+    expect(ok('c3', data, ctxOf({ cmp: 'yoy' })).viz?.kind).toBe('stat4')
+    expect(ok('c3', data, ctxOf({ doc: 'D1' })).viz?.kind).not.toBe('table')
+    const notMonth = { ...data, period: { ...data.period, key: 'q30d' as const } }
+    expect(ok('c3', notMonth).viz?.kind).toBe('stat4')
+    const yearly = { ...data, period: { ...data.period, prev: data.period.yoy } }
+    expect(ok('c3', yearly).viz?.kind).toBe('stat4')
   })
 })

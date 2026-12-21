@@ -1104,3 +1104,34 @@ describe('AC-12605.2 비교할 쪽을 고른 기간 불러오기(stats-compare)'
     expect(kept.to >= '2025-06-30').toBe(true)
   })
 })
+
+describe('AC-17701.6 한 달 보기에 작년 같은 달이 있어도 불러오기는 그대로(stats-restore)', () => {
+  const against = (of: StatsChoice, base: { from: string; to: string; name: string }, name: string, year: boolean) =>
+    rangeOf(TODAY, { kind: 'against', of, base, name, ...(year ? { year: true as const } : {}) }, false)
+
+  it('AC-17701.6: 안내 글은 작년 이름 없이 지금과 같다(지금 보는 기간(11월)과 비교할 10월이 든 …)', () => {
+    const of: StatsChoice = { kind: 'custom', unit: 'day', from: '2026-11-01', to: '2026-11-08' }
+    const base = { from: '2026-10-01', to: '2026-10-08', name: '10월' }
+    const year = against(of, base, '11월', true)
+    expect(year.lastYear).not.toBeNull()
+    const hint = loadHint(TODAY, year, planLoad(TODAY, year, 'view'))
+    expect(hint).toContain('지금 보는 기간(11월)과 비교할 10월이 든 ')
+    expect(hint).not.toContain('작년')
+    expect(hint).toBe(loadHint(TODAY, against(of, base, '11월', false), planLoad(TODAY, against(of, base, '11월', false), 'view')))
+  })
+
+  it('AC-17701.6: 읽을 조각 · 남길 조각 · 지난 기간 계획도 year 없을 때와 같다', () => {
+    const cases: [StatsChoice, { from: string; to: string; name: string }, string][] = [
+      [{ kind: 'month', unit: 'day', month: '2026-10' }, { from: '2026-09-01', to: '2026-09-30', name: '9월' }, '10월'],
+      [{ kind: 'month', unit: 'day', month: '2024-03' }, { from: '2024-02-01', to: '2024-02-29', name: '2월' }, '2024년 3월'],
+      [{ kind: 'month', unit: 'day', month: '2025-01' }, { from: '2024-12-01', to: '2024-12-31', name: '2024년 12월' }, '2025년 1월'],
+    ]
+    for (const [of, base, name] of cases) {
+      const year = against(of, base, name, true)
+      const plain = against(of, base, name, false)
+      expect(year.lastYear, name).not.toBeNull()
+      for (const span of SPANS) expect(planLoad(TODAY, year, span), `${name} ${span}`).toEqual(planLoad(TODAY, plain, span))
+      expect(planLoad(TODAY, year, 'view', { from: '2023-01-01', to: '2026-11-08' }), name).toEqual(planLoad(TODAY, plain, 'view', { from: '2023-01-01', to: '2026-11-08' }))
+    }
+  })
+})

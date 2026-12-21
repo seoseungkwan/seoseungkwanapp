@@ -6,6 +6,7 @@ import { waitText } from '../loadPlan'
 import { FIRST_DAY, type StatsChoice, type StatsView } from '../periodPick'
 import type { ClinicHours } from './collect'
 import { boardPeriod, DEFAULT_PICK, josa, monthPeriodKey, rangeText, statsChoiceOf, wantOf, yearBefore, type PeriodPick } from './periods'
+import { yearAgoOf } from './yearAgo'
 
 // 얼마씩 볼지(여러 날 · 하루 · 한 주 · 한 달)와 비교할 쪽 고르기(spec stats-compare REQ-12601 ~ 12604, design.md §4).
 // 순수 모듈이다. 날짜 규칙 · 이름 · 안내 글은 시안(docs/mockups/stats-compare)의 move · relV · sides · notes 그대로다.
@@ -270,12 +271,15 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
   const keyed = unit === 'month' ? { a: monthKeyed(a, today), b: monthKeyed(b, today) } : { a: null, b: null }
   // 다 찬 달은 달 고르기 그대로 불러온다 → [이 기간 불러오기]가 그 달 저장본도 새로 남긴다
   const of: StatsChoice = unit === 'month' && sameSpan(a.range, monthRange(a.value)) ? { kind: 'month', unit: 'day', month: a.value } : customOf(a.range)
+  // 한 달이면 작년 같은 날들도 둔다 — 처방 골라 보기 표가 바로 앞과 함께 견준다(rx-pick-yoy AC-17602.1). 다른 카드는 cmp 'yoy'일 때만 쓴다
+  const period: BoardPeriod = { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: unit === 'month' ? yearBefore(a.range) : null, partial: false, savedAt, today, span: unit }
+  // 비교할 달이 작년 같은 달이 아니면 작년 같은 달 매출 · 날 숫자도 읽는다 — 위 칸 · 3 · 42가 두 비교를 함께 본다(stats-restore AC-17701.6)
+  const year = yearAgoOf(period) !== null
   return {
     unit,
-    choice: { kind: 'against', of, base: { ...b.range, name: b.name }, name: a.name },
+    choice: { kind: 'against', of, base: { ...b.range, name: b.name }, name: a.name, ...(year ? { year: true as const } : {}) },
     want: keyed.a?.want ?? { kind: 'custom' },
-    // 한 달이면 작년 같은 날들도 둔다 — 처방 골라 보기 표가 바로 앞과 함께 견준다(rx-pick-yoy AC-17602.1). 다른 카드는 cmp 'yoy'일 때만 쓴다
-    period: { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: unit === 'month' ? yearBefore(a.range) : null, partial: false, savedAt, today, span: unit },
+    period,
     askPrev: b.range,
     savedPrev: keyed.a?.prev ?? null,
     sides,
