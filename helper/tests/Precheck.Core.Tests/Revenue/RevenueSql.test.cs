@@ -301,7 +301,7 @@ public class RevenueSqlTests
     private const string CodesHead = "WITH Codes AS ( SELECT RTRIM(o.OdrCod) AS Code,";
     private const string CodesGroup = "GROUP BY RTRIM(o.OdrCod))";
 
-    [Fact(DisplayName = "AC-4101.2 CodeAmountsByDay는 CodeAmounts와 WHERE·금액 식·MissingValues가 글자까지 같고, 첫 칸 LEFT(o.OdrDtm,8) AS Day·GROUP BY 줄·끝 SELECT(이름 하위 질의 없음)만 다르다")]
+    [Fact(DisplayName = "AC-4101.2 AC-17701.3 CodeAmountsByDay는 CodeAmounts와 WHERE·금액 식·MissingValues가 글자까지 같고, 첫 칸 LEFT(o.OdrDtm,8) AS Day·MissingValues 뒤 총투여량 칸 Qty(inv-bit-out)·GROUP BY 줄·끝 SELECT(이름 하위 질의 없음)만 다르다")]
     public void DayStatementDiffersOnlyInDayColumn()
     {
         var old = Squash(RevenueSql.CodeAmounts);
@@ -315,17 +315,18 @@ public class RevenueSqlTests
         Assert.Contains("WHERE o.OdrDtm >= @from AND o.OdrDtm < @to", body, StringComparison.Ordinal);
         Assert.Contains("c.OcmRsuYon <> 'O')", body, StringComparison.Ordinal);
 
-        var expected = "WITH Codes AS ( SELECT LEFT(o.OdrDtm,8) AS Day, RTRIM(o.OdrCod) AS Code," + body
-            + "GROUP BY LEFT(o.OdrDtm,8), RTRIM(o.OdrCod)) SELECT c.Day, c.Code, c.Lines, c.Amount, c.MissingValues FROM Codes c";
+        var expected = "WITH Codes AS ( SELECT LEFT(o.OdrDtm,8) AS Day, RTRIM(o.OdrCod) AS Code,"
+            + body.Replace(" AS MissingValues FROM dbo.OdrInf o ", " AS MissingValues, " + RevenueQtyTests.QtyColumn + " FROM dbo.OdrInf o ")
+            + "GROUP BY LEFT(o.OdrDtm,8), RTRIM(o.OdrCod)) " + RevenueQtyTests.DayEnd;
         Assert.Equal(expected, Squash(RevenueSql.CodeAmountsByDay));
     }
 
-    [Fact(DisplayName = "AC-4101.2 CodeAmountsByDay는 이름(SeeMst)·차트번호·환자 칸을 읽지 않는다: 답 칸은 Day·Code·Lines·Amount·MissingValues 다섯뿐")]
+    [Fact(DisplayName = "AC-4101.2 AC-17701.3 CodeAmountsByDay는 이름(SeeMst)·차트번호·환자 칸을 읽지 않는다: 답 칸은 Day·Code·Lines·Amount·MissingValues·Qty 여섯뿐")]
     public void DayStatementReadsNoPatientColumns()
     {
         var sql = Squash(RevenueSql.CodeAmountsByDay);
         foreach (var word in new[] { "SeeMst", "SeeKorNam", "Nam", "Cht", "Pbs", "SELECT TOP" }) Assert.DoesNotContain(word, sql, StringComparison.Ordinal);
-        Assert.EndsWith(") SELECT c.Day, c.Code, c.Lines, c.Amount, c.MissingValues FROM Codes c", sql, StringComparison.Ordinal);
+        Assert.EndsWith(") " + RevenueQtyTests.DayEnd, sql, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "AC-4101.2 CodeAmountsByDay 매개변수 표는 @from·@to Char 12·@hospital VarChar 32 셋뿐이고 관문(허용 목록)을 지난다")]
@@ -351,7 +352,8 @@ public class RevenueSqlTests
         yield return new object?[] { "소문자", RevenueSql.CodeAmountsByDay.ToLowerInvariant() };
         yield return new object?[] { "병원 글자 박음", RevenueSql.CodeAmountsByDay.Replace("@hospital", "'SYNTHETIC'") };
         yield return new object?[] { "날 자리 바꿈", RevenueSql.CodeAmountsByDay.Replace("LEFT(o.OdrDtm,8)", "LEFT(o.OdrDtm,6)") };
-        yield return new object?[] { "이름 칸 더함", RevenueSql.CodeAmountsByDay.Replace("c.MissingValues FROM", "c.MissingValues, (SELECT TOP 1 RTRIM(s.SeeKorNam) FROM dbo.SeeMst s) AS Name FROM") };
+        yield return new object?[] { "이름 칸 더함", RevenueSql.CodeAmountsByDay.Replace("c.Qty FROM", "c.Qty, (SELECT TOP 1 RTRIM(s.SeeKorNam) FROM dbo.SeeMst s) AS Name FROM") };
+        yield return new object?[] { "총투여량 칸 뺌", RevenueSql.CodeAmountsByDay.Replace(", c.Qty FROM", " FROM") };
     }
 
     [Theory(DisplayName = "AC-4101.2 글자를 고친 CodeAmountsByDay는 DB에 닿기 전에 E-BIT-READ-FAILED로 막는다")]

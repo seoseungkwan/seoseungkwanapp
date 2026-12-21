@@ -77,7 +77,7 @@ describe('REQ-4101 도우미 날마다 처방별 금액 dayCodes (C# Precheck.Co
     expectAc('AC-4101.4')
   })
 
-  it('AC-4101.5 AC-4405.3 도우미 판(0.6.0 다음 0.7.0), 명령 표 revenue.days는 그대로(새 명령·새 인자 없음)', () => {
+  it('AC-4101.5 AC-4405.3 도우미 판(0.6.0 다음 0.7.0), 명령 표 revenue.days는 새 명령 없이 from·to 날짜(0.28.0부터 빠져도 되는 참거짓 qty 하나 더함, spec inv-bit-out)', () => {
     expectAc('AC-4101.5')
   })
 })
