@@ -20,7 +20,7 @@
 
 | 새 자리 | 하는 일 | TASK |
 |---|---|---|
-| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.3). `Precheck.sln`은 그대로 | 1 |
+| `helper/ErpAuto.sln` · `helper/ErpAuto.props` | ErpAuto만 묶는 sln(+ 참조하는 `Precheck.Core` · `Precheck.Windows`) · 판 하나(1.0.4). `Precheck.sln`은 그대로 | 1 |
 | `helper/src/ErpAuto.Core/` (netstandard2.0) | 계약(`Contracts/`) · 시간표 규칙(`Schedule/`) · (2판) 제품 이름표(`Update/`). **다른 ErpAuto · `Precheck` 프로젝트를 참조하지 않는다**(일꾼이 네트워크 DLL을 싣지 않게) | 1 · 9 |
 | `helper/src/ErpAuto.Uis/` (netstandard2.0, 참조 없음) | 의사랑 모양 · 엑셀 읽기 · 칸 계획 · 쪽지 · 코드 설정 · 아래쪽 표 맞춰 보기(`TwoGridMatch`) | 2 · 12 |
 | `helper/src/ErpAuto.Fstat/` (net48, FlaUI만) | `IFstatDriver` · FStat 운전기 · 한 번 클릭 줄 고르기 | 4 · 11 |
@@ -139,7 +139,7 @@ TASK-1이 아래 모양을 **모두** 만든다. 뒤 TASK는 이것을 고치지
 - 쓰는 패턴: Invoke · SelectionItem.Select · ExpandCollapse · (읽기) Value · Toggle 상태. 글 넣기는 6-3절 창 말. 전역 마우스 · 키 입력은 쓰지 않는다(REQ-17022 · REQ-17024 한 번 클릭만 예외. 정한 칸에만 보내는 창 말은 6-2절)
 - 차례(보고서 하나): 메뉴 단추 → 나무 항목 → 창 종류 확인(표와 다르면 `E-AUTO-UIS-SCREEN`, 보고서 5는 그 보고서만 빔) → `cbxDura` '일' → 두 `dateTimePicker`에 `yyyy-MM-dd` → 다시 읽어 확인 → `cbxOI` · `cbxCli` '전체' → `btnSearch` → 끝 기다림 → 표의 엑셀 단추 → 저장 창 → 파일 이름 칸(미리 든 이름 · 처음 폴더 '다운로드')에 `…\out\<회차>\<무작위>.xls` 전체 경로 → **다시 읽어 같고 그 사이 사람 입력이 없을 때만** `저장(&S)` → 그 경로에 파일이 생기고 크기가 1초 동안 그대로이며 읽기 공유로 열림(다른 프로그램이 잡고 있으면 3초, AC-17011.18) → 일꾼에 돌려줌. 저장 뒤 한셀 · 엑셀은 켜지지 않는다(따라 보기)
 - 끝 기다림: `btnSearch` 뒤 10초 안에 `btnSearch` 꺼짐 또는 `frmSearch`(288x40) 뜸을 한 번이라도 보고 그 표시가 사라지면 끝(하루치 0.2~0.4초), 못 보면 `E-AUTO-UIS-SCREEN-SEARCH`. 보고서 하나 2분 한도
-- **아래쪽 표 맞춰 받기(REQ-17022, 보고서 4 · 6)**: 검색 뒤 첫 위 줄이 저절로 골라져 아래 표 머리 글이 `보고서이름-[줄 이름]`이 된다(사용자 화면, 12:0x). 하루 검색이면 그날 줄이 이미 골라져 있을 때가 많다. 차례: 위 표 `btnExcel1` 받기 → 일꾼이 N 읽기(4: `visits.people` · `fresh`, 6: `rsv.total` · `visited`) → 아래 표 `btnExcel2` 그대로 받기 → `TwoGridMatch`로 견줌(4: `rows` · `fresh`, 6: `rows` · `visited` · `rsvSpanOf` 하루, 둘 다 요청한 날) → 맞으면 받음. 아니면 `FGridOne`(1702x190)에 **한 번 클릭**: x = 표 왼쪽 + 60px, y = 머리 줄 아래(표 위 + 18px) + 9px부터 18px씩 다섯 칸. 클릭마다 아래 표가 가라앉기(머리 글이 바뀌고 0.5초 그대로)를 기다려 다시 받고 견줌. 다섯 번 안 맞으면 그 보고서 `missing`. 클릭 조건: 사람 입력 3초 없음 · FStat 맨 앞 · 자리가 `FGridOne` 안, 30초 안에 안 맞으면 클릭하지 않음. 두 번 누르기 없음, 커서 되돌림, `inputAt` 알림. 받은 파일은 모두 받는 폴더에서 읽은 바로 뒤 지움
+- **아래쪽 표 맞춰 받기(REQ-17022, 보고서 4 · 6)**: 검색 뒤 첫 위 줄이 저절로 골라져 아래 표 머리 글이 `보고서이름-[줄 이름]`이 된다(사용자 화면, 12:0x). 하루 검색이면 그날 줄이 이미 골라져 있을 때가 많다. 차례: 위 표 `btnExcel1` 받기 → 일꾼이 N 읽기(4: `visits.people` · `fresh`, 6: `rsv.total` · `visited`) → 아래 표 `btnExcel2` 그대로 받기 → `TwoGridMatch`로 견줌(4: `rows` · `fresh`, 6: `rows` · `visited` · `rsvSpanOf` 하루, 둘 다 요청한 날) → 맞으면 받음. 아니면 `FGridOne`(1702x190)에 **한 번 클릭**: x = 표 왼쪽 + 60px, y = 머리 줄 아래(표 위 + 18px) + 9px부터 18px씩 다섯 칸. 클릭마다 아래 표가 가라앉기(머리 글이 바뀌고 0.5초 그대로)를 기다려 다시 받고 견줌. 다섯 번 안 맞으면 그 보고서 `missing`. 누르는 수는 위쪽 표 엑셀의 줄 수(합계 줄 넣음)까지다(판 1.0.4, AC-17022.8, `VisitsRead.Lines` · `RsvRead.Lines` — 일꾼 안에서만, JSON에 없음). 보고서마다 검색을 새로 하므로 진료 중에는 두 표 사이에 숫자가 바뀔 수 있다 → 안 맞으면 먼저 검색 없이 위쪽 표만 다시 받아 견준다(AC-17022.10, `IFstatDriver.Again`). 예약 아래쪽 표는 차트번호 없는 예약 줄까지 더해 한 번 더 견준다(AC-17022.9, `TwoGridMatch.RsvFit`; 의원 사진 12-21: 위쪽 1줄, 예약 53 · 이행 30 · 부도 19. 보이는 줄에는 차트번호가 다 있었고 그 아래는 못 봄 — 차트번호 없는 예약이 실제로 있는지는 **[확인]**). 클릭 조건: 사람 입력 3초 없음 · FStat 맨 앞 · 자리가 `FGridOne` 안, 30초 안에 안 맞으면 클릭하지 않음. 두 번 누르기 없음, 커서 되돌림, `inputAt` 알림. 받은 파일은 모두 받는 폴더에서 읽은 바로 뒤 지움
 - 멈추기 규칙 하나(AC-17011.8): 다음 단추 전에 서고, 우리가 연 저장 창이 있으면 그 `취소`, 회차 폴더 지움
 - `IFstatDriver`(계약, TASK-1) = `Check()` · `Export(report, date, folder, cancel) → 파일 경로` · `LastInputAt`. 일꾼은 이 틀만 안다 → 시험은 가짜 운전기
 

@@ -24,6 +24,9 @@ public interface IFstatDriver
     /// <summary>보고서 4 · 6만: 위 표 줄 <paramref name="row"/>(0 ~ 4)를 한 번 클릭하고 아래 표를 다시 받는다. 클릭 조건이 한도 안에 안 맞으면 누르지 않고 null(AC-17022.5)</summary>
     string? PickRow(int report, int row, string folder, CancellationToken cancel);
 
+    /// <summary>위쪽 표(보고서 3 · 5)를 검색하지 않고 지금 화면 그대로 다시 받는다(AC-17022.10). 그 짝의 아래쪽 표를 받은 바로 뒤에만 부른다</summary>
+    string Again(int report, string folder, CancellationToken cancel);
+
     // 같이 있으면 세지 않을 처방(REQ-17024): 보고서 2를 받은 바로 뒤, 그 창이 그대로 떠 있을 때만 부른다
 
     /// <summary>기간별처방통계 위쪽 표에서 온전히 보이는 줄 수</summary>

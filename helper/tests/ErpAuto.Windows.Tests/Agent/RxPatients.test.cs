@@ -120,6 +120,7 @@ internal sealed class FakeTable : IFstatDriver
         return path;
     }
     public string ExportSpan(string from, string to, string folder, TimeSpan limit, TimeSpan settle, CancellationToken cancel) => throw new NotSupportedException();
+    public string Again(int report, string folder, CancellationToken cancel) => throw new NotSupportedException();
     public string? PickRow(int report, int row, string folder, CancellationToken cancel) => Others.PickRow(report, row, folder, cancel);
     public long LastInputAt => 0;
     public event Action<long>? InputSent { add { } remove { } }

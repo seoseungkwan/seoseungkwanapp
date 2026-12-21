@@ -109,6 +109,21 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return SaveAs(s, folder, r.Lower);
     }
 
+    public string Again(int report, string folder, CancellationToken cancel)
+    {
+        var r = FstatReports.Of(report);
+        if (r.Lower) throw new ArgumentOutOfRangeException(nameof(report));
+        var s = new Session(this, cancel);
+        return Guard(s, () =>
+        {
+            var main = s.Attach();
+            var form = ById(main, r.Form, TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+            s.Step("excel");
+            s.PressExcel(ExcelButton(s, form, r));
+            return SaveAs(s, folder, r.Lower);
+        });
+    }
+
     public string? PickRow(int report, int row, string folder, CancellationToken cancel)
     {
         var r = FstatReports.Of(report);

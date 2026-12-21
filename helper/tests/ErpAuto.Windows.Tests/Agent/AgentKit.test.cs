@@ -196,9 +196,23 @@ internal sealed class FakeDriver : IFstatDriver
         return Next(report, folder);
     }
 
+    /// <summary>검색 없이 다시 받은 위쪽 표(보고서 번호)</summary>
+    public List<int> Agains { get; } = new();
+    /// <summary>다시 받을 때 바뀌어 있을 위쪽 표. 없으면 앞에 받은 것 그대로</summary>
+    public Dictionary<int, ErpUisRead> Changed { get; } = new();
+    private readonly Dictionary<int, ErpUisRead> _last = new();
+
+    public string Again(int report, string folder, CancellationToken cancel)
+    {
+        lock (Agains) Agains.Add(report);
+        Plan(report, Changed.TryGetValue(report, out var now) ? now : _last[report]);
+        return Next(report, folder);
+    }
+
     private string Next(int report, string folder)
     {
         var read = _plan[report].Dequeue() ?? throw new FstatException(FstatCodes.Save);
+        _last[report] = read;
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
         File.WriteAllBytes(path, Bytes ?? AgentKit.FakeFile(read));
         if (Hold != null) Held.Add(new FileStream(path, FileMode.Open, Hold == FileShare.Read ? FileAccess.Read : FileAccess.ReadWrite, Hold.Value));

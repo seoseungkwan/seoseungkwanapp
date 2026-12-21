@@ -21,7 +21,16 @@ public class MatchTests
         public string RunPath = "";
     }
 
-    private static Ran Run(FakeDriver driver, Action? onProgress = null)
+    /// <summary>lines: 위쪽 표 줄 수를 아는 읽기 · blanks: 예약 아래쪽 표 다섯 줄 가운데 둘이 차트번호 없는 줄(하나는 방문)</summary>
+    private static UisReader Reader(int? lines, bool blanks) => (bytes, day) =>
+    {
+        var file = AgentKit.FakeReader(bytes, day);
+        if (lines != null && file.Read is VisitsRead v) v.Lines = lines;
+        if (lines != null && file.Read is RsvRead r) r.Lines = lines;
+        return blanks && file.Read is RsvPatientsRead ? ErpUisFile.OfRead(new RsvPatientsRead(day, 3, 3, 2, new string[0]) { Blank = 2, BlankVisited = 1 }) : file;
+    };
+
+    private static Ran Run(FakeDriver driver, Action? onProgress = null, int? lines = null, bool blanks = false)
     {
         var temp = AgentKit.NewTemp();
         try
@@ -29,7 +38,7 @@ public class MatchTests
             var ran = new Ran();
             using var run = AgentKit.Folders(temp).Create();
             ran.RunPath = run.Path;
-            ran.Files = ExportRun.Run(driver, run, AgentKit.FakeReader, AgentKit.Day, CancellationToken.None,
+            ran.Files = ExportRun.Run(driver, run, Reader(lines, blanks), AgentKit.Day, CancellationToken.None,
                 (d, t, r, i) => { onProgress?.Invoke(); lock (ran.Progress) ran.Progress.Add((d, t, r, i)); }).ToList();
             // 다른 프로그램이 잡고 있으면 속을 비운 파일만 남을 수 있다(AC-17012.6)
             if (driver.Hold == null) Assert.Empty(Directory.GetFiles(run.Path));
@@ -59,7 +68,7 @@ public class MatchTests
         var ran = Run(driver);
         Assert.Equal(new[] { (4, 0), (4, 1) }, driver.Picks.ToArray());
         Assert.Contains("\"rows\":10", Of(ran, 4).ReadJson);
-        Assert.Equal(driver.Exports.Count + 2, driver.Written.Count);
+        Assert.Equal(driver.Exports.Count + 3, driver.Written.Count); // 줄 두 번 + 위쪽 표 다시 한 번(AC-17022.10)
         Assert.All(driver.Written, p => Assert.False(File.Exists(p)));
     }
 
@@ -75,6 +84,69 @@ public class MatchTests
         Assert.NotNull(Of(ran, 3).ReadJson);
         Assert.NotNull(Of(ran, 6).ReadJson);
         Assert.All(driver.Written, p => Assert.False(File.Exists(p)));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(7, 5)]
+    [InlineData(0, 0)]
+    public void AC_17022_8_clicks_only_the_rows_the_top_table_has(int lines, int clicks)
+    {
+        foreach (var report in new[] { 4, 6 })
+        {
+            var driver = new FakeDriver().Plan(report, Enumerable.Range(0, 7).Select(_ => report == 4 ? AgentKit.VisitPatients(3) : AgentKit.RsvPatients(2)).ToArray());
+            var ran = Run(driver, lines: lines);
+            Assert.Equal(Enumerable.Range(0, clicks).Select(i => (report, i)).ToArray(), driver.Picks.ToArray());
+            Assert.Null(Of(ran, report).ReadJson);
+            Assert.Null(Of(ran, report).Code);
+            Assert.All(driver.Written, f => Assert.False(File.Exists(f)));
+        }
+    }
+
+    [Fact]
+    public void AC_17022_10_top_table_is_read_again_without_a_search_when_the_day_is_still_moving()
+    {
+        // 위쪽 표를 받은 뒤 한 분이 더 오셔서 아래쪽 표만 새 숫자(예약 이행 4 → 5, 내원 10 → 11)
+        var driver = new FakeDriver().Plan(4, AgentKit.VisitPatients(11)).Plan(6, AgentKit.RsvPatients(5, 5));
+        driver.Changed[3] = AgentKit.Visits(11);
+        driver.Changed[5] = AgentKit.Rsv(5, 5);
+        var ran = Run(driver, lines: 1);
+        Assert.Equal(new[] { 3, 5 }, driver.Agains.ToArray());
+        Assert.Empty(driver.Picks);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, driver.Exports.Select(e => e.Report).ToArray());
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, ran.Files.Select(f => f.Report).ToArray());
+        Assert.Contains("\"rows\":11", Of(ran, 4).ReadJson);
+        Assert.Contains("\"visited\":5", Of(ran, 6).ReadJson);
+        // 위쪽 표 값도 새로 받은 것으로 바뀐다
+        Assert.Contains("\"people\":11", Of(ran, 3).ReadJson);
+        Assert.Contains("\"visited\":5", Of(ran, 5).ReadJson);
+        Assert.All(driver.Written, f => Assert.False(File.Exists(f)));
+    }
+
+    [Fact]
+    public void AC_17022_10_not_read_again_when_it_matches_and_only_once_when_it_never_does()
+    {
+        var good = new FakeDriver();
+        Run(good, lines: 1);
+        Assert.Empty(good.Agains);
+        var bad = new FakeDriver().Plan(6, AgentKit.RsvPatients(2), AgentKit.RsvPatients(2), AgentKit.RsvPatients(2));
+        var ran = Run(bad, lines: 1);
+        Assert.Equal(new[] { 5 }, bad.Agains.ToArray());
+        Assert.Equal(new[] { (6, 0) }, bad.Picks.ToArray());
+        Assert.Null(Of(ran, 6).ReadJson);
+        Assert.NotNull(Of(ran, 5).ReadJson);
+    }
+
+    [Fact]
+    public void AC_17022_9_reservations_without_a_chart_number_need_no_click()
+    {
+        var driver = new FakeDriver();
+        var ran = Run(driver, blanks: true);
+        Assert.Empty(driver.Picks);
+        Assert.Contains("\"rows\":5", Of(ran, 6).ReadJson);
+        Assert.Contains("\"visited\":4", Of(ran, 6).ReadJson);
+        Assert.Contains("\"people\":4", Of(ran, 6).ReadJson);
     }
 
     [Fact]

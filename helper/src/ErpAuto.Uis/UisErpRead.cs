@@ -297,14 +297,14 @@ public static class UisErpRead
             case "visits":
             {
                 var (first, second, columns) = ReadTop(sheet, date, "내원일", "인원수", "신규환자");
-                return new VisitsRead(date, first, second, columns);
+                return new VisitsRead(date, first, second, columns) { Lines = LinesOf(sheet) };
             }
             case "visitPatients":
                 return ReadVisitPatients(sheet, date);
             case "rsv":
             {
                 var (first, second, columns) = ReadTop(sheet, date, "예약일", "예약건수", "이행건수");
-                return new RsvRead(date, first, second, columns);
+                return new RsvRead(date, first, second, columns) { Lines = LinesOf(sheet) };
             }
             default:
                 return ReadRsvPatients(sheet, date);
@@ -368,6 +368,9 @@ public static class UisErpRead
         }
         return new RxRead(date, byCode, sums.Count == 1 ? sums[0] : null, sheet.Missing.ToList()) { Lines = lines };
     }
+
+    /** 화면에 줄로 있는 것: 통째로 빈 줄과 되풀이 머리 줄(Sheet가 뺌)만 아니면 센다(합계 줄도, AC-17022.8) */
+    private static int LinesOf(Sheet sheet) => sheet.Rows.Count(row => row.Any(c => Cells.Squash(c) != ""));
 
     private static (long? First, long? Second, List<string> Columns) ReadTop(Sheet sheet, string date, string dayColumn, string a, string b)
     {
@@ -490,16 +493,26 @@ public static class UisErpRead
     private static RsvPatientsRead ReadRsvPatients(Sheet sheet, string date)
     {
         var charts = new HashSet<long>();
-        int rows = 0, visited = 0;
+        int rows = 0, visited = 0, blank = 0, blankVisited = 0;
+        var year = int.Parse(date.Substring(0, 4), CultureInfo.InvariantCulture);
         foreach (var row in sheet.Rows)
         {
             var chart = ChartOf(sheet.Cell(row, "차트번호"));
-            if (chart == null) continue;
+            var came = Cells.Squash(sheet.Cell(row, "방문여부"));
+            if (chart == null)
+            {
+                // 차트번호 없는 예약(AC-17022.9): 따로 세어 두고 위쪽 표와 똑같아질 때만 쓴다(TwoGridMatch.RsvFit)
+                var when = sheet.Cell(row, "예약일");
+                if (row.Any(IsTotal) || (came == "" && Cells.Squash(when) == "") || (RsvDateOf(when, year) ?? date) != date) continue;
+                blank++;
+                if (came == "방문") blankVisited++;
+                continue;
+            }
             charts.Add(chart.Value);
             rows++;
-            if (Cells.Squash(sheet.Cell(row, "방문여부")) == "방문") visited++;
+            if (came == "방문") visited++;
         }
-        return new RsvPatientsRead(date, rows, visited, charts.Count, sheet.Missing.ToList());
+        return new RsvPatientsRead(date, rows, visited, charts.Count, sheet.Missing.ToList()) { Blank = blank, BlankVisited = blankVisited };
     }
 
     private static YmdSpan? RsvSpanOf(Sheet sheet, int year)
@@ -619,4 +632,14 @@ public static class TwoGridMatch
     public static bool Rsv(ErpUisRead rsv, ErpUisRead rsvPatients, string day) =>
         rsv is RsvRead top && rsvPatients is RsvPatientsRead bottom && top.Date == day && bottom.Date == day
         && top.Total == bottom.Rows && top.Visited == bottom.Visited;
+
+    /** 받을 예약 아래쪽 표: 그대로 맞으면 그대로, 아니면 차트번호 없는 예약 줄(한 줄 = 한 사람)까지 더해 똑같을 때만(AC-17022.9). 안 맞으면 null */
+    public static RsvPatientsRead? RsvFit(ErpUisRead rsv, ErpUisRead rsvPatients, string day)
+    {
+        if (!(rsvPatients is RsvPatientsRead bottom)) return null;
+        if (Rsv(rsv, bottom, day)) return bottom;
+        if (bottom.Blank == 0) return null;
+        var all = new RsvPatientsRead(bottom.Date, bottom.Rows + bottom.Blank, bottom.Visited + bottom.BlankVisited, bottom.People + bottom.Blank, bottom.Columns);
+        return Rsv(rsv, all, day) ? all : null;
+    }
 }

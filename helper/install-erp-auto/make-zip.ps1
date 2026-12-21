@@ -3,7 +3,7 @@
 # - 트레이(ErpAuto.exe) · 일꾼(ErpAutoAgent.exe) 빌드 결과를 app\ 하나로 합치고, 설치 파일과 tasks\ XML을 맨 위에 둔다
 # - -NoBuild면 이미 있는 bin/Release/net48을 그대로 쓴다
 param(
-    [string]$Version = '1.0.3',
+    [string]$Version = '1.0.4',
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'

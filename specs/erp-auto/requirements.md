@@ -31,7 +31,7 @@
 
 ### REQ-17001: 프로그램 짜임과 판 [1판]
 - AC-17001.1: Given 새 `helper/ErpAuto.sln`, When 빌드하면, Then `ErpAuto.Core` · `ErpAuto.Uis`(netstandard2.0) · `ErpAuto.Fstat` · `ErpAuto.Agent` · `ErpAuto.Tray`(net48)와 시험 `ErpAuto.Core.Tests`(net10.0 · net48) · `ErpAuto.Windows.Tests`(net48) · `FakeFStat`(net48), 그리고 참조하는 `Precheck.Core` · `Precheck.Windows`가 함께 빌드된다. `helper/Precheck.sln`에는 ErpAuto 프로젝트를 넣지 않는다
-- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.3) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
+- AC-17001.2: Given ErpAuto 프로젝트, When 판을 보면, Then `helper/ErpAuto.props`의 판(처음 1.0.0, 지금 1.0.4) 하나를 함께 쓴다. 도우미 판(`helper/Directory.Build.props`)은 바뀌지 않는다
 - AC-17001.3: [2판] Given `.github/workflows/erp-auto.yml`, When 돌면, Then 윈도에서 `ErpAuto.sln`을 빌드 · 시험한다(높은 권한이 있어야 하는 시험 `Category=Elevated`도 여기서 돈다). 도우미 워크플로 `helper.yml` · 그 시험 `build.test.ts` · `Precheck.sln`은 고치지 않아 ErpAuto 시험이 도우미 판 내기를 막지 않는다
 - AC-17001.4: Given `ErpAuto.Uis`와 `ErpAuto.Core`, When 리눅스 .NET 10에서 시험하면, Then 윈도 없이 돈다(윈도 API를 참조하지 않는다). 한국 시간은 고정 UTC+9로 셈한다(`FindSystemTimeZoneById`를 쓰지 않는다)
 
@@ -187,7 +187,7 @@
 - AC-17018.4: Given 서명이 맞는 옛 판 zip(다시 보내기) · 도우미 zip · 판이 알림과 다른 zip, When `update`로 오면, Then 일꾼이 받지 않는다(`E-AUTO-UPDATE-OLD` · `E-AUTO-UPDATE-PRODUCT` · `E-AUTO-UPDATE-BAD`)
 
 ### REQ-17019: 설치와 지우기 [1판]
-- AC-17019.1: Given zip(`erp-auto-1.0.3.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
+- AC-17019.1: Given zip(`erp-auto-1.0.4.zip`, `make-zip.ps1`이 이 PC에서 만듦 — 1판은 서명 없음)의 `설치.cmd`, When 두 번 누르면, Then UAC 한 번 → 앱 폴더 `%ProgramFiles(x86)%\Seoseungkwan\ErpAuto\app` 복사 → 받는 폴더 줄과 권한(AC-17012.1) → 오류 보고 빼기(AC-17012.5) → 예약 작업 둘 → 트레이 켜기 → 설정 창이다
 - AC-17019.2: Given 예약 작업 둘, When XML을 보면, Then 둘 다 작업 폴더 `\Seoseungkwan\`, 보안 글 `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;<그 사용자 SID>)`, `MultipleInstancesPolicy` `IgnoreNew`, `DisallowStartIfOnBatteries` · `StopIfGoingOnBatteries` 거짓이다. `ErpAuto Agent`: 그 사용자 · 가장 높은 권한 · 로그인했을 때만 · 트리거 없음 · `ExecutionTimeLimit` `PT2H`. `ErpAuto Tray`: 로그인 때 · 보통 권한 · `ExecutionTimeLimit` `PT0S`(끝없음)
 - AC-17019.3: Given 보통 권한 트레이, When 일꾼이 필요하면, Then UAC 없이 `ErpAuto Agent` 작업을 부른다. 일꾼은 일이 없으면 5분 뒤 끝난다
 - AC-17019.4: Given `uninstall.ps1`, When 돌리면, Then 작업 둘 · 앱 폴더 · 받는 폴더 · 오류 보고 빼기 줄을 지우고 설정 · 기록 · 브라우저 프로필은 묻고 지운다
@@ -219,6 +219,9 @@
 - AC-17022.5: Given 클릭, When 하면, Then 진짜 마우스 한 번 누르기(`SendInput`)이고 **두 번 누르기는 절대 하지 않는다**. 사람 입력이 3초 안에 없고 FStat이 맨 앞이며 누를 자리가 `FGridOne` 안일 때만 하고, 누른 뒤 커서를 제자리로 돌리며 `inputAt`을 알린다. 조건이 30초 안에 안 맞으면 클릭하지 않고 AC-17022.3으로 간다
 - AC-17022.6: Given 맞춰 보며 받은 아래 표 파일, When 하나씩 받으면, Then 모두 받는 폴더에 저장하고 일꾼이 읽은 바로 뒤 지운다(맞지 않은 파일도). 일일수입통계에서는 이 길을 쓰지 않는다(AC-17011.9)
 - AC-17022.7: Given 예약환자통계 검색 뒤, When 받으면, Then 같은 길로 위쪽 표(보고서 5)의 `rsv.total` · `rsv.visited`와 아래쪽 표(보고서 6) `rsvPatients.rows` · `rsvPatients.visited`가 같고 웹 `rsvSpanOf`의 날이 요청한 하루일 때만 6을 받는다. 아니면 클릭 다섯 번까지, 끝내 안 맞으면 6 칸 `missing`. 보기 파일 `uis-match.json` 한 경우와 가짜 FStat 시험 하나
+- AC-17022.8: Given 처음 아래 표가 맞지 않음, When 위쪽 표 줄을 눌러 다시 받으면, Then 위쪽 표 엑셀에 있는 줄 수(머리 줄 · 빈 줄 빼고 합계 줄 넣음)까지만 누른다(최대 다섯 번은 그대로). 줄 수를 모르면 다섯 번까지. 시험: 위쪽 표 1줄 → 한 번만 누르고 끝 · 2줄 → 두 번 · 7줄 → 다섯 번 (2026-12-21 사용자 "예약환자는 왜이리 통계를 많이 받는거야")
+- AC-17022.9: Given 예약환자통계 아래쪽 표에 차트번호를 못 읽는 예약 줄(처음 오는 분 등: 예약일이나 방문여부 칸에 글이 있고 합계 줄이 아님, 예약일이 다른 날이면 뺌)이 있음, When 견주면, Then 먼저 차트번호 있는 줄만으로 견주고, 안 맞으면 그 줄까지 더한 줄 수 · 방문 수로 한 번 더 견줘 **둘 다 똑같을 때만** 받는다. 받은 실예약환자수 = 서로 다른 차트번호 수 + 그 줄 수(한 줄 = 한 사람). 그래도 다르면 지금처럼 비운다. 이름 칸은 읽지 않는다. 웹의 셈(`patients.ts`)과 보기 파일은 바꾸지 않는다
+- AC-17022.10: Given 진료 중인 날이라 위쪽 표를 받은 뒤 아래쪽 표를 다시 검색하는 사이 숫자가 바뀜(예: 이행 30 → 31), When 처음 견줘 안 맞으면, Then 줄을 누르기 전에 **검색하지 않고** 그 화면의 위쪽 표를 한 번만 다시 받아 견준다. 새로 받은 위쪽 표가 요청한 날로 읽히면 그것으로 바꾸고(보고서 3 · 5의 값도), 뒤의 줄 누르기도 그것과 견준다. 처음부터 맞으면 다시 받지 않는다
 
 ### REQ-17023: 기간 채우기 [1판] (명세 고침 6, 2026-12-19 사용자 "기간으로도 자동으로 채울 수 있게 해", 시안 `docs/mockups/erp-auto/range.html` 승인 "ㅇㅋ")
 - AC-17023.1: Given 자동 채우기 탭 '지금 채우기' 묶음, When 보면, Then 맨 위에 `채울 날` 줄(`하루` · `기간`, 처음 값 `하루`)이 있다. `하루`면 AC-17014.2 · AC-17014.3 그대로(날짜 · [지금 채우기] · 도움 글)다. `기간`이면 `기간` 줄(시작 날짜 `~` 끝 날짜 · 옅은 `{n}일 · 약 {걸릴 때}`) · [기간 채우기 시작] · 도움 글 세 줄이 시안 `range.html` 글 그대로다. 고른 것은 설정 파일에 두지 않는다(창을 다시 열면 `하루`)

@@ -170,6 +170,15 @@
 - TDD: required
 - 메모: 화면은 시안 codes-rules.html ② ③ 그대로
 
+## TASK-21: 예약환자통계 덜 받기 · 차트번호 없는 예약 (판 1.0.4, 2026-12-21)
+- Phase: 2
+- AC: AC-17001.2, AC-17019.1, AC-17022.8, AC-17022.9, AC-17022.10
+- REQ: REQ-17001, REQ-17019, REQ-17022
+- Files: helper/src/ErpAuto.Uis/**, helper/src/ErpAuto.Agent/ExportRun.cs, helper/src/ErpAuto.Fstat/**, helper/tests/ErpAuto.Uis.Tests/**, helper/tests/ErpAuto.Windows.Tests/**, helper/tests/ErpAuto.Core.Tests/**, helper/ErpAuto.props, helper/install-erp-auto/**, helper/tests/erp-auto-core.dotnet.test.ts, helper/tests/erp-auto-install.test.ts
+- Tests: helper/tests/erp-auto-uis.dotnet.test.ts, helper/tests/erp-auto-agent.dotnet.test.ts
+- TDD: required
+- 메모: 가짜 FStat은 돌리지 않는다(사용자 지시). 화면은 바뀌지 않는다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1

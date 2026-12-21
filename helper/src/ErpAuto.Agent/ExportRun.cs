@@ -108,7 +108,8 @@ public static class ExportRun
                 if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
                 current = report.No;
                 var file = report.Lower
-                    ? Lower(driver, run, reader, date, cancel, report.No, reads.TryGetValue(report.No - 1, out var top) ? top : null)
+                    ? Lower(driver, run, reader, date, cancel, report.No, reads.TryGetValue(report.No - 1, out var top) ? top : null,
+                        again => files[files.FindIndex(f => f.Report == report.No - 1)] = Read(report.No - 1, again))
                     : Upper(driver, run, reader, date, cancel, report.No, reads);
                 if (report.No == 2 && reads.TryGetValue(2, out var two) && two is RxRead rx)
                 {
@@ -169,18 +170,33 @@ public static class ExportRun
     private static ErpUisRead? Matched(int report, ErpUisRead top, ErpUisFile file, string date)
     {
         if (file.Status != "read" || file.Read == null) return null;
-        var ok = report == 4 ? TwoGridMatch.Visits(top, file.Read, date) : TwoGridMatch.Rsv(top, file.Read, date);
-        return ok ? file.Read : null;
+        return report == 4 ? (TwoGridMatch.Visits(top, file.Read, date) ? file.Read : null) : TwoGridMatch.RsvFit(top, file.Read, date);
     }
 
-    /// <summary>아래쪽 표: 그대로 받아 견줌 → 아니면 줄 클릭 다섯 번까지(받은 파일은 맞든 안 맞든 읽은 바로 뒤 지움, AC-17022.6) → 끝내 안 맞으면 missing(AC-17022.3)</summary>
-    private static ExportFile Lower(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, ErpUisRead? top)
+    /// <summary>누를 줄 수(AC-17022.8): 위쪽 표에 있는 줄까지만, 많아야 다섯. 모르면 다섯</summary>
+    private static int PicksOf(ErpUisRead top) => Math.Min(Picks, (top as VisitsRead)?.Lines ?? (top as RsvRead)?.Lines ?? Picks);
+
+    /// <summary>아래쪽 표: 그대로 받아 견줌 → 아니면 위쪽 표를 검색 없이 한 번 더 받아 견줌(AC-17022.10) → 아니면 줄 클릭 다섯 번까지(받은 파일은 맞든 안 맞든 읽은 바로 뒤 지움, AC-17022.6) → 끝내 안 맞으면 missing(AC-17022.3)</summary>
+    private static ExportFile Lower(IFstatDriver driver, RunFolder run, UisReader reader, string date, CancellationToken cancel, int report, ErpUisRead? top, Action<ErpUisRead> changed)
     {
         if (top == null) return Missing(report);
         try
         {
-            var hit = Matched(report, top, Take(run, reader, driver.Export(report, date, run.Path, cancel), date), date);
-            for (var row = 0; hit == null && row < Picks; row++)
+            var first = Take(run, reader, driver.Export(report, date, run.Path, cancel), date);
+            var hit = Matched(report, top, first, date);
+            if (hit == null)
+            {
+                // 보고서마다 검색을 새로 하므로 진료 중이면 그 사이 숫자가 바뀐다 → 이 검색의 위쪽 표로 바꿔 견준다
+                if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
+                var again = Take(run, reader, driver.Again(report - 1, run.Path, cancel), date);
+                if (again.Status == "read" && again.Read != null && again.Read.Kind == top.Kind)
+                {
+                    top = again.Read;
+                    changed(top);
+                    hit = Matched(report, top, first, date);
+                }
+            }
+            for (var row = 0; hit == null && row < PicksOf(top); row++)
             {
                 if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
                 var path = driver.PickRow(report, row, run.Path, cancel);

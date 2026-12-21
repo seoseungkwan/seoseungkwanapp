@@ -184,6 +184,8 @@ public sealed class VisitsRead : ErpUisRead
 
     public long? People { get; }
     public long? Fresh { get; }
+    /** 표에 있는 줄 수(머리 줄 · 빈 줄 빼고 합계 줄 넣음, AC-17022.8). 일꾼 안에서만 쓰고 JSON에는 없다. 모르면 null */
+    public int? Lines { get; set; }
 
     protected override void Write(JsonObject o)
     {
@@ -234,6 +236,8 @@ public sealed class RsvRead : ErpUisRead
 
     public long? Total { get; }
     public long? Visited { get; }
+    /** 표에 있는 줄 수(AC-17022.8). JSON에는 없다 */
+    public int? Lines { get; set; }
 
     protected override void Write(JsonObject o)
     {
@@ -252,6 +256,9 @@ public sealed class RsvPatientsRead : ErpUisRead
     public int Visited { get; }
     /** 서로 다른 차트번호 수(차트번호 자체는 남기지 않는다) */
     public int People { get; }
+    /** 차트번호를 못 읽는 예약 줄 수 · 그 가운데 방문(AC-17022.9). 위의 셋에는 들어 있지 않고 JSON에는 없다 */
+    public int Blank { get; set; }
+    public int BlankVisited { get; set; }
 
     protected override void Write(JsonObject o)
     {
