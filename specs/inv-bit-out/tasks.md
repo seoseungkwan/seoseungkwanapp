@@ -18,7 +18,7 @@
 - Phase: 1
 - REQ: REQ-17701, REQ-17702
 - AC: AC-17701.5
-- Files: src/lib/bridge/commands.json, src/lib/bridge/versions.ts, src/types/revenue.ts, src/types/bridge.ts, src/lib/bridge/invBitOutTable.test.ts
+- Files: src/lib/bridge/commands.json, src/lib/bridge/versions.ts, src/types/revenue.ts, src/types/bridge.ts, src/lib/bridge/invBitOutTable.test.ts, src/lib/bridge/revenueCall.test.ts
 - Tests: src/lib/bridge/invBitOutTable.test.ts
 - TDD: required
 

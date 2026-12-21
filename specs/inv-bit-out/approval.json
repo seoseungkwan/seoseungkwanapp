@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "inv-bit-out",
-  "approved_at": "2026-12-21T02:03:47Z",
+  "approved_at": "2026-12-21T02:15:29Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "89085edaa2d665340d25867dc2f742d5f90468a2b0043891ec8493ae48abd56b",
+  "spec_sha256": "2f3f6e01f3e5f48f407fd755fe738280f51f390c7c95401253b5106b96c329ca",
   "scope": [
     "docs/mockups/inv-bit-out/**",
     "helper/**",
@@ -20,6 +20,7 @@
     "src/lib/bridge/commands.json",
     "src/lib/bridge/handshake.test.ts",
     "src/lib/bridge/invBitOutTable.test.ts",
+    "src/lib/bridge/revenueCall.test.ts",
     "src/lib/bridge/revenueQty.test.ts",
     "src/lib/bridge/revenueResult.test.ts",
     "src/lib/bridge/revenueResult.ts",

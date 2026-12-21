@@ -63,7 +63,8 @@ export type ArgsMap = {
       })
     | (Period & { kind: 'kakao'; ask: KakaoAsk })
   'stats.rows': Period
-  'revenue.days': Period
+  // qty: 도우미 0.28.0부터 날 단위 처방 줄에 총투여량 칸(spec inv-bit-out). 통로가 판을 보고 더한다
+  'revenue.days': Period & { qty?: boolean }
   'sheet.status': Empty
   'sheet.code': Empty
   'sheet.link': { url: string; shareWith: string[] }

@@ -117,12 +117,12 @@ async function ready() {
 }
 
 describe('AC-002.1 명령 표의 revenue.days', () => {
-  it('AC-002.1 commands.json에 revenue.days가 patient:false, maxDays:31, args {from: date, to: date}로 있다', () => {
+  it('AC-002.1 · AC-17701.5 commands.json에 revenue.days가 patient:false, maxDays:31, args {from: date, to: date, qty?: bool}로 있다', () => {
     const table = commands.commands as Record<string, unknown>
     expect(table['revenue.days']).toEqual({
       patient: false,
       maxDays: 31,
-      args: { from: { type: 'date' }, to: { type: 'date' } },
+      args: { from: { type: 'date' }, to: { type: 'date' }, qty: { type: 'bool', optional: true } },
     })
   })
 
