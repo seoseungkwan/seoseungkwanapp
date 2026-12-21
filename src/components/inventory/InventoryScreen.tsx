@@ -15,9 +15,11 @@ import { ExcelPreview, downloadTemplate } from './ExcelImport'
 import { ItemsTool } from './ItemsTool'
 import { MonthlyTool } from './MonthlyTool'
 import { ReceiptsTool } from './ReceiptsTool'
+import { UseTool, unitFrom, unitHref } from './UseTool'
 
 // 재고 화면 (spec inventory REQ-7512 AC-7512.3, design.md 6절 TASK-15, 시안 docs/mockups/inventory ?s=list·count·in-list·month·excel·bit).
-// h1 "재고" → 도구 탭(주소 ?tool=list|count|in|month, 처음·모르는 값은 목록) → 고른 도구.
+// h1 "재고" → 도구 탭(주소 ?tool=list|count|in|month|use, 처음·모르는 값은 목록) → 고른 도구.
+// 소모량(inv-bit-out AC-17705.1·AC-17705.2)은 묶는 단위를 주소 ?u=day|week|month(기본 day)로 두고, 단위를 바꾸면 주소만 바꾼다(router.replace, 스크롤 그대로).
 // 도구 부품은 서로 부르지 않고 여기서 이어 준다:
 // - 목록: ItemsTool 맨 위 자리에 AlertBar(챙길 것은 목록에만). [양식 받기] = downloadTemplate(실패면 E-INV-READ-FAILED 카드),
 //   [엑셀 올리기]로 고른 파일은 목록 자리(챙길 것 포함)에 ExcelPreview를 열고 [넣기]·[취소] 뒤 목록으로 돌아온다. 다른 도구로 가면 미리 보기는 닫는다(같은 파일을 다시 읽지 않게).
@@ -28,13 +30,14 @@ import { ReceiptsTool } from './ReceiptsTool'
 // - 다른 의원을 보는 중(읽기만, admin-view AC-8010.3): 도구마다 쓰기 단추를 숨기고 처음 분류 넣기 없이 읽는다. [양식 받기]도 { seed: false }로 읽는다.
 //   엑셀 미리 보기·비트 코드 판·"사진 없이 적기"는 여는 단추가 없어 열리지 않는다
 
-export type InventoryTool = 'list' | 'count' | 'in' | 'month'
+export type InventoryTool = 'list' | 'count' | 'in' | 'month' | 'use'
 
 export const INVENTORY_TOOLS: readonly { id: InventoryTool; label: string; icon: IconName }[] = [
   { id: 'list', label: '목록', icon: 'doc' },
   { id: 'count', label: '세기', icon: 'check' },
   { id: 'in', label: '들어온 기록', icon: 'arrowDown' },
   { id: 'month', label: '달별', icon: 'cal' },
+  { id: 'use', label: '소모량', icon: 'chart' },
 ]
 
 /** 주소의 ?tool= 값들. 하나가 아니거나 모르는 값이면 목록 */
@@ -157,6 +160,8 @@ export function InventoryScreen({ today }: { today: string }) {
     body = <ReceiptsTool today={today} startManual={manual && !readOnly} onChanged={otherChanged} />
   } else if (tool === 'month') {
     body = <MonthlyTool today={today} />
+  } else if (tool === 'use') {
+    body = <UseTool today={today} unit={unitFrom(params?.getAll('u') ?? [])} onUnit={(unit) => router.replace(unitHref(unit), { scroll: false })} />
   }
 
   return (
