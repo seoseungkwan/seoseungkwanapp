@@ -274,7 +274,7 @@ public sealed class AgentClient : IAgentLink
                 stopNow = stopPending;
                 stopPending = false;
             }
-            var timeout = command == AgentCommand.Export || command == AgentCommand.Codes ? exportTimeout : ShortTimeout;
+            var timeout = command == AgentCommand.Export || command == AgentCommand.Codes || command == AgentCommand.CodesYear ? exportTimeout : ShortTimeout;
             // 멈춘 일꾼: 관을 놓으면 일꾼은 cancel과 같이 하고 회차 폴더를 지운다(design.md 4절)
             try
             {

@@ -43,6 +43,12 @@ public static class DateTyper
         return Put(box, ref at, Day, want[Day]) && box.Text() == day;
     }
 
+    /// <summary>
+    /// 두 칸(시작 · 끝)에 기간을 넣을 때 끝 칸부터인가(AC-17015.9): 새 시작이 지금 끝보다 뒤면 끝부터 — 시작이 끝보다 뒤가 되는 순간이 없게.
+    /// 지금 끝을 못 읽으면 시작부터(넣은 뒤 다시 읽어 틀리면 검색하지 않음)
+    /// </summary>
+    public static bool EndFirst(string endNow, string from) => Parts(endNow) != null && string.CompareOrdinal(from, endNow) > 0;
+
     private static string[]? Parts(string text) =>
         DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ? text.Split('-') : null;
 

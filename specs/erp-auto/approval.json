@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-auto",
-  "approved_at": "2026-12-21T04:21:13Z",
+  "approved_at": "2026-12-21T04:26:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "08db1393804a2f54b34e3243e36ab4b88266693f3a4fb7aa2f21f711d3613ae3",
+  "spec_sha256": "6e89978e62cf21dfae56fd8ceb3100188c83c9727f2d9f5e605c6dfbcfabfdaa",
   "scope": [
     ".github/workflows/erp-auto.yml",
     "CLAUDE.md",

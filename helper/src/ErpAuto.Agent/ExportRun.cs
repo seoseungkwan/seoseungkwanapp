@@ -11,6 +11,9 @@ namespace ErpAuto.Agent;
 /// <summary>엑셀 바이트 → 하루 읽은 것(진짜: UisErpRead.ReadFor). 시험은 같은 프로세스에서 바꿔 넣는다</summary>
 public delegate ErpUisFile UisReader(byte[] bytes, string day);
 
+/// <summary>엑셀 바이트 → 그 기간의 코드 줄(진짜: UisErpRead.ReadCodes). 시험은 같은 프로세스에서 바꿔 넣는다</summary>
+public delegate ErpUisFile SpanReader(byte[] bytes, string from, string to);
+
 /// <summary>진행 알림: 끝난 수 · 모두 · 보고서 번호 · 우리가 넣은 마지막 입력 시각(번호 · 시각만, AC-17003.4)</summary>
 public delegate void ProgressSink(int done, int total, int report, long inputAt);
 
@@ -25,6 +28,27 @@ public sealed class CodesRead
 
     public string Date { get; }
     public IReadOnlyList<CodeRow> Rows { get; }
+}
+
+/// <summary>codes-year 결과: 합친 코드 줄 · 기간 · 못 받은 기간과 까닭 · 한도를 넘어 뺀 수(AC-17015.9 · 10)</summary>
+public sealed class YearRead
+{
+    public YearRead(string from, string to, IReadOnlyList<CodeRow> rows, IReadOnlyList<DaySpan> missing, string? code, int cut)
+    {
+        From = from;
+        To = to;
+        Rows = rows;
+        Missing = missing;
+        Code = code;
+        Cut = cut;
+    }
+
+    public string From { get; }
+    public string To { get; }
+    public IReadOnlyList<CodeRow> Rows { get; }
+    public IReadOnlyList<DaySpan> Missing { get; }
+    public string? Code { get; }
+    public int Cut { get; }
 }
 
 /// <summary>
@@ -202,6 +226,85 @@ public static class ExportRun
             first ??= code;
         }
         throw new AgentException(first ?? AutoErrors.NoValues);
+    }
+
+    /// <summary>codes-year의 기간(어제까지) · 한 번에 받을 때 한도 · 나눠 받을 때 한도와 시작 전 기다림(AC-17015.9)</summary>
+    public const int YearDays = 365;
+    private const int Quarters = 4;
+    private const int QuarterDays = 91;
+    private static readonly TimeSpan YearLimit = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan QuarterLimit = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan QuarterSettle = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// codes-year: 보고서 2를 어제까지 365일로 한 번에 받고, 못 받으면 새것부터 3개월씩 네 번 받아 합친다. 못 받은 석 달은 끝에 한 번씩 더.
+    /// 회차 전체를 멈추는 번호(<see cref="Fatal"/>)면 받은 것도 버리고 바로 멈춘다. 앞 검색 · 모르는 창이 끝내 안 끝나면(단계 busy) 남은 것은 하지 않는다
+    /// </summary>
+    public static YearRead Year(IFstatDriver driver, RunFolder run, SpanReader reader, string today, CancellationToken cancel, ProgressSink progress)
+    {
+        var to = Ymd.AddDays(today, -1);
+        var from = Ymd.AddDays(today, -YearDays);
+        string? last = null;
+        var stuck = false;
+
+        RxRead? One(DaySpan span, TimeSpan limit, TimeSpan settle)
+        {
+            if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
+            string code;
+            try
+            {
+                var file = Take(run, (bytes, _) => reader(bytes, span.From, span.To), driver.ExportSpan(span.From, span.To, run.Path, limit, settle, cancel), span.To);
+                if (file.Status == "read" && file.Read is RxRead rx) return rx;
+                code = Map(file.Code);
+            }
+            catch (FstatException e)
+            {
+                code = CodeOf(e);
+                stuck = settle > TimeSpan.Zero && e.Step == FstatDriver.Busy;
+            }
+            catch (AgentException e) { code = Map(e.Code); }
+            if (Fatal(code)) throw new AgentException(code);
+            run.Sweep();
+            last = code;
+            return null;
+        }
+
+        progress(0, 1, 2, driver.LastInputAt);
+        if (One(new DaySpan(from, to), YearLimit, TimeSpan.Zero) is RxRead whole)
+        {
+            progress(1, 1, 2, driver.LastInputAt);
+            return Merge(new[] { whole }, new DaySpan[0], null);
+        }
+
+        progress(0, Quarters, 2, driver.LastInputAt);
+        var reads = new List<RxRead>();
+        var missing = new List<DaySpan>();
+        var end = to;
+        for (var i = 0; i < Quarters; i++)
+        {
+            var span = new DaySpan(i == Quarters - 1 ? from : Ymd.AddDays(end, 1 - QuarterDays), end);
+            end = Ymd.AddDays(span.From, -1);
+            var read = stuck ? null : One(span, QuarterLimit, QuarterSettle);
+            if (read == null) missing.Add(span);
+            else reads.Add(read);
+            progress(i + 1, Quarters, 2, driver.LastInputAt);
+        }
+        // 빠진 석 달이 없게 한 번씩 더(2026-12-21 사용자 "다 불러와지는게 중요한거야")
+        foreach (var span in missing.ToArray())
+        {
+            if (stuck) break;
+            if (One(span, QuarterLimit, QuarterSettle) is not RxRead again) continue;
+            reads.Add(again);
+            missing.Remove(span);
+        }
+        return Merge(reads, missing, missing.Count == 0 ? null : last);
+
+        YearRead Merge(IReadOnlyList<RxRead> parts, IReadOnlyList<DaySpan> lost, string? code)
+        {
+            var rows = UisCodes.All(parts, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+            if (rows.Count == 0) throw new AgentException(code ?? AutoErrors.NoValues);
+            return new YearRead(from, to, rows, lost.ToArray(), code, cut);
+        }
     }
 
     /// <summary>보고서 2 → 웹 uisCodes 묶음(코드 · 이름 · 총투여량만, 금액 · 글 없음)</summary>

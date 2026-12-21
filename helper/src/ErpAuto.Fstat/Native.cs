@@ -150,6 +150,9 @@ internal static class Native
         return result;
     }
 
+    /// <summary>그 창이 말에 답하나(빈 말 WM_NULL, 2초까지). 아무것도 바꾸지 않는다</summary>
+    public static bool Answers(IntPtr hwnd) => SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, MessageWaitMs, out _) != IntPtr.Zero;
+
     /// <summary><see cref="Send(IntPtr, uint, IntPtr, IntPtr)"/>와 같고 lParam이 글(CB_FINDSTRINGEXACT 등 — 다른 프로세스로는 윈도가 옮겨 줌)</summary>
     public static IntPtr SendText(IntPtr hwnd, uint msg, IntPtr wParam, string text)
     {

@@ -121,6 +121,49 @@ public sealed class TrayState
     public string? CodesAt { get; set; }
     /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(다음에 받으면 null, 파일에 두지 않음, AC-17015.7)</summary>
     public string? CodesFail { get; set; }
+    /// <summary>CodesAt이 1년을 다 받은 날인가(AC-17015.13)</summary>
+    public bool CodesYear { get; set; }
+    /// <summary>[의사랑 코드 전부 가져오기]가 도는 중이면(AC-17015.12)</summary>
+    public CodesRunView? CodesRun { get; set; }
+    /// <summary>마지막 전부 가져오기 · 엑셀 불러오기의 끝(파일에 두지 않음, AC-17015.13)</summary>
+    public CodesNote? CodesNote { get; set; }
+}
+
+/// <summary>전부 가져오기 진행: Total 1 = 1년을 한 번에, 4 = 3개월씩</summary>
+public sealed class CodesRunView
+{
+    public int Done { get; set; }
+    public int Total { get; set; } = 1;
+    public DateTimeOffset StartedAt { get; set; }
+}
+
+public enum CodesNoteKind
+{
+    /// <summary>다 받음</summary>
+    Done,
+    /// <summary>일부 기간만 받음(Missing)</summary>
+    Part,
+    /// <summary>못 받음(Code)</summary>
+    Fail,
+    /// <summary>고른 엑셀이 기간별처방통계가 아님</summary>
+    NotRx,
+    /// <summary>고른 엑셀을 못 읽음</summary>
+    Unreadable,
+    /// <summary>고른 엑셀에 코드가 없음</summary>
+    Empty,
+}
+
+public sealed class CodesNote
+{
+    public CodesNoteKind Kind { get; set; }
+    /// <summary>코드 고르기에 보이는 수</summary>
+    public int Count { get; set; }
+    /// <summary>새로 들어온 수</summary>
+    public int Added { get; set; }
+    /// <summary>한도를 넘어 뺀 수</summary>
+    public int Cut { get; set; }
+    public string? Code { get; set; }
+    public IReadOnlyList<DaySpan> Missing { get; set; } = Array.Empty<DaySpan>();
 }
 
 public enum UiCommandKind
@@ -143,6 +186,10 @@ public enum UiCommandKind
     FillRange,
     /// <summary>[못 한 날 다시]: Days(없으면 지난 기간의 못 한 날 · 안 한 날)</summary>
     RetryRange,
+    /// <summary>[의사랑 코드 전부 가져오기](AC-17015.9)</summary>
+    AllCodes,
+    /// <summary>[엑셀에서 불러오기]: File(AC-17015.11)</summary>
+    LoadCodes,
 }
 
 /// <summary>화면이 내는 것(TASK-6 → TASK-7)</summary>
@@ -157,7 +204,7 @@ public sealed class UiCommand
     public string? End { get; set; }
     /// <summary>RetryRange: 다시 할 날들</summary>
     public IReadOnlyList<string>? Days { get; set; }
-    /// <summary>ImportSettings · ExportSettings: 사람이 고른 파일(트레이 안에서만 씀)</summary>
+    /// <summary>ImportSettings · ExportSettings · LoadCodes: 사람이 고른 파일(트레이 안에서만 씀)</summary>
     public string? File { get; set; }
 
     public static UiCommand Of(UiCommandKind kind) => new() { Kind = kind };

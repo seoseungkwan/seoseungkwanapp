@@ -17,6 +17,27 @@ namespace ErpAuto.Windows.Tests.Agent;
 // spec erp-auto TASK-5 REQ-17003 · REQ-17010: 관 서버 · 명령 · 끊김 = cancel · 숫자 · 번호만
 public class PipeTests
 {
+    /// <summary>답을 보낸 바로 뒤 0.2초 멈칫하는 관(바쁜 PC에서 일꾼 스레드가 밀리는 때를 늘 만든다)</summary>
+    private sealed class LaggingStream : Stream
+    {
+        private readonly Stream _inner;
+        public LaggingStream(Stream inner) => _inner = inner;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
+        public override void Flush()
+        {
+            _inner.Flush();
+            Thread.Sleep(200);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     /// <summary>같은 프로세스 안 진짜 관 하나: 서버 쪽은 AgentSession, 손님은 시험</summary>
     private sealed class Wire : IDisposable
     {
@@ -28,7 +49,7 @@ public class PipeTests
         public readonly List<string> Lines = new();
         private readonly NamedPipeServerStream _server;
 
-        public Wire(FakeDriver driver, Action<AgentOptions>? change = null)
+        public Wire(FakeDriver driver, Action<AgentOptions>? change = null, bool lagging = false)
         {
             Driver = driver;
             Folders = AgentKit.Folders(Temp);
@@ -40,7 +61,7 @@ public class PipeTests
             waiting.Wait(5000);
             var options = new AgentOptions(driver, Folders) { Reader = AgentKit.FakeReader, Today = () => AgentKit.Today };
             change?.Invoke(options);
-            var session = new AgentSession(_server, options);
+            var session = new AgentSession(lagging ? new LaggingStream(_server) : _server, options);
             Served = Task.Run(session.Run);
         }
 
@@ -340,6 +361,36 @@ public class PipeTests
             holder.Join(10000);
         }
         Assert.Equal(@"Global\Seoseungkwan.ErpAuto.Fstat", FstatLock.Name);
+    }
+
+    [Fact]
+    public void AC_17015_9_codes_year_answers_with_codes_and_the_span_only()
+    {
+        using var wire = new Wire(new FakeDriver(), o => o.SpanReader = (bytes, from, to) => AgentKit.FakeReader(bytes, to));
+        wire.Send(AgentMessages.Request(12, AgentCommand.CodesYear));
+        var reply = wire.Final(12);
+        Assert.True(reply.Ok, reply.Code);
+        Assert.Equal("MM001", Assert.Single(reply.Rows!).Code);
+        Assert.Equal(Ymd.AddDays(AgentKit.Today, -365), reply.From);
+        Assert.Equal(Ymd.AddDays(AgentKit.Today, -1), reply.To);
+        foreach (var fake in AgentKit.FakeTexts) Assert.DoesNotContain(wire.Lines, l => l.Contains(fake));
+        Assert.All(wire.Driver.Written, f => Assert.False(File.Exists(f)));
+    }
+
+    [Fact]
+    public void AC_17003_3_a_request_right_after_the_last_reply_is_not_refused_as_busy()
+    {
+        // 마지막 답을 받자마자 다음 일을 부탁해도(기간 채우기 · 전부 가져오기 다음) 끝나는 중인 앞일 때문에 BUSY가 되지 않는다
+        using var wire = new Wire(new FakeDriver(), o =>
+        {
+            o.TakeLock = () => new MemoryStream();
+            o.SpanReader = (bytes, from, to) => AgentKit.FakeReader(bytes, to);
+        }, lagging: true);
+        for (var id = 1; id <= 3; id++)
+        {
+            wire.Send(AgentMessages.Request(id, AgentCommand.CodesYear));
+            Assert.Equal((id, (string?)null), (id, wire.Final(id).Code));
+        }
     }
 
     [Fact]

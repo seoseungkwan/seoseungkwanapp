@@ -320,12 +320,20 @@ describe('REQ-17011 누르기 바로 앞 확인 — 소스 차례', () => {
   const driver = () => read('helper/src/ErpAuto.Fstat/FstatDriver.cs').replace(/\r\n/g, '\n')
 
   it('AC-17011.7 [검색]은 기다림이 다 끝난 뒤 두 칸이 그날인지 보고 바로 누른다', () => {
-    expect(driver()).toMatch(/\n {8}OnDay\(pickers, day\);[^\n]*\n {8}PressPosted\(button\);/)
+    expect(driver()).toMatch(/\n {8}OnDay\(pickers, from, to\);[^\n]*\n {8}PressPosted\(button\);/)
   })
 
   it("AC-17011.6 '아니요'는 제목이 저장 확인인 창에서만, 저장을 누른 뒤 멈추면 딴 데 저장됐는지 본다(AC-17011.16)", () => {
     expect(driver()).toMatch(/OverwriteNo\(IntPtr hwnd\)\s*\{[^}]*!FstatNames\.IsOverwriteTitle\(Native\.TextOf\(hwnd\)\)\) return null;/)
     expect(driver()).toMatch(/e\.Code == FstatCodes\.Cancelled && SaveCheck\.Elsewhere\(/)
+  })
+
+  it('AC-17015.9 기간 검색은 앞 검색이 끝나기를 기다린 뒤 두 칸만 넣고(날짜 단추 없음) 누르기 바로 앞에 다시 본다', () => {
+    const span = driver().match(/public string ExportSpan\([\s\S]*?\n {4}\}/)?.[0] ?? ''
+    expect(span).toMatch(/WaitSearchEnd\([\s\S]*Receive\(/)
+    expect(driver()).toMatch(/string Receive\([\s\S]*?Conditions\(s, main, form, from, to\);[\s\S]*?Search\(s, main, pickers, from, to\);[\s\S]*?SaveAs\(/)
+    expect(driver()).toMatch(/if \(from == to && !pickers\.All\([^\n]*DateButtons\(/)
+    expect(driver()).toMatch(/EndFirst\(/)
   })
 
   it('AC-17011.10 [저장]은 기다림이 다 끝난 뒤 이름 칸과 사람 입력을 보고 바로 누른다', () => {

@@ -127,7 +127,7 @@ public static class UisCodes
     public const int Limit = 2000;
 
     /** 웹 uisCodes: 코드마다 이름(처음 나온 것) · 총투여량 합 · 총액 합. 총액 큰 차례(같으면 코드 글자 차례) */
-    public static List<UisCodeRow> Of(IEnumerable<ErpUisRead> reads)
+    public static List<UisCodeRow> Of(IEnumerable<ErpUisRead> reads, int limit = Limit)
     {
         var byCode = new Dictionary<string, UisCodeRow>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -143,7 +143,19 @@ public static class UisCodes
                 else byCode[row.Code] = new UisCodeRow(row.Code, before.Name ?? row.Name, Calc.AddQty(before.Qty, row.Qty), before.Amount + row.Amount);
             }
         }
-        return order.Select(c => byCode[c]).OrderByDescending(r => r.Amount).ThenBy(r => r.Code, StringComparer.Ordinal).Take(Limit).ToList();
+        return order.Select(c => byCode[c]).OrderByDescending(r => r.Amount).ThenBy(r => r.Code, StringComparer.Ordinal).Take(limit).ToList();
+    }
+
+    /** 전부 가져오기 · 엑셀 불러오기 한 번의 한도(관 답 1MiB 안, AC-17015.10) */
+    public const int AllLimit = 5000;
+    public const int NameMax = 40;
+
+    /** 받은 표를 모두 합친 코드(총액 큰 차례 5,000개, 이름 40자). cut = 넘어서 뺀 수 */
+    public static List<UisCodeRow> All(IEnumerable<ErpUisRead> reads, out int cut)
+    {
+        var rows = Of(reads, int.MaxValue);
+        cut = Math.Max(0, rows.Count - AllLimit);
+        return rows.Take(AllLimit).Select(r => r.Name != null && r.Name.Length > NameMax ? new UisCodeRow(r.Code, r.Name.Substring(0, NameMax), r.Qty, r.Amount) : r).ToList();
     }
 }
 

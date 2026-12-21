@@ -160,6 +160,33 @@ internal sealed class FakeDriver : IFstatDriver
         return Next(report, folder);
     }
 
+    public List<(string From, string To, TimeSpan Limit, TimeSpan Settle)> Spans { get; } = new();
+    /// <summary>기간 검색(codes-year)에서 낼 실패: (시작, 끝) → 번호. null이면 됨</summary>
+    public Func<string, string, string?> SpanFail { get; set; } = (_, _) => null;
+    /// <summary>실패할 때 운전기가 선 단계 이름</summary>
+    public string? SpanStep { get; set; }
+    /// <summary>실패하기 전에 회차 폴더에 남기는 파일</summary>
+    public bool SpanLeaves { get; set; }
+    /// <summary>기간마다 표의 코드 줄</summary>
+    public Func<string, string, RxLine[]> SpanRows { get; set; } = (_, _) => new[] { new RxLine("MM001", "물리치료", 2, 5000) };
+
+    public string ExportSpan(string from, string to, string folder, TimeSpan limit, TimeSpan settle, CancellationToken cancel)
+    {
+        lock (Spans) Spans.Add((from, to, limit, settle));
+        if (cancel.IsCancellationRequested) throw new FstatException(FstatCodes.Cancelled);
+        if (SpanFail(from, to) is string code)
+        {
+            if (SpanLeaves) File.WriteAllBytes(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls"), AgentKit.FakeFile(AgentKit.Rx()));
+            var stopped = new FstatException(code);
+            if (SpanStep != null) typeof(FstatException).GetProperty(nameof(FstatException.Step))!.SetValue(stopped, SpanStep);
+            throw stopped;
+        }
+        var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
+        File.WriteAllBytes(path, AgentKit.FakeFile(new RxRead(to, SpanRows(from, to), null, new string[0])));
+        Written.Add(path);
+        return path;
+    }
+
     public string? PickRow(int report, int row, string folder, CancellationToken cancel)
     {
         lock (Picks) Picks.Add((report, row));

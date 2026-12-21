@@ -57,13 +57,14 @@ public sealed class AgentOptions
     public IFstatDriver Driver { get; }
     public RunFolders Folders { get; }
     public UisReader? Reader { get; set; }
+    public SpanReader? SpanReader { get; set; }
     /// <summary>의사랑 통계 잠금(한 번에 한 회차). 못 쥐면 null</summary>
     public Func<IDisposable?> TakeLock { get; set; } = FstatLock.TryTake;
     public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
 }
 
 /// <summary>
-/// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `cancel`, `update`(2판)와 표 밖은 `E-AUTO-PIPE-BAD`.
+/// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `codes-year` · `cancel`, `update`(2판)와 표 밖은 `E-AUTO-PIPE-BAD`.
 /// 답은 숫자 · 번호뿐(AC-17003.3). 관이 끊기면 `cancel`과 같이 멈추고 회차 폴더를 지운다(AC-17003.8)
 /// </summary>
 public sealed class AgentSession
@@ -80,6 +81,8 @@ public sealed class AgentSession
 
     private UisReader Reader => _o.Reader ?? ((bytes, day) => UisErpRead.ReadFor(bytes, _o.Today(), day));
 
+    private SpanReader Spans => _o.SpanReader ?? ((bytes, from, to) => UisErpRead.ReadCodes(bytes, _o.Today(), new YmdSpan(from, to)));
+
     private void Send(string line)
     {
         if (Encoding.UTF8.GetByteCount(line) + 1 > PipeLine.ReplyMax) line = AgentMessages.Fail(1, AutoErrors.Agent);
@@ -93,6 +96,15 @@ public sealed class AgentSession
             catch (ObjectDisposedException) { }
             catch (InvalidOperationException) { }
         }
+    }
+
+    /// <summary>엑셀을 받는 일이 도는 중인가. 마지막 답을 보내기 바로 앞에 끈다 — 답을 받자마자 온 다음 부탁이 BUSY가 되지 않게(AC-17003.3)</summary>
+    private volatile bool _working;
+
+    private void Finish(string reply)
+    {
+        _working = false;
+        Send(reply);
     }
 
     public void Run()
@@ -132,7 +144,8 @@ public sealed class AgentSession
                         break;
                     case AgentCommand.Export:
                     case AgentCommand.Codes:
-                        if (running != null && !running.IsCompleted)
+                    case AgentCommand.CodesYear:
+                        if (_working)
                         {
                             Send(AgentMessages.Fail(request.Id, AutoErrors.Busy));
                             break;
@@ -149,7 +162,16 @@ public sealed class AgentSession
                         work?.Dispose();
                         work = new CancellationTokenSource();
                         var token = work.Token;
-                        running = Task.Run(() => Work(request, token));
+                        _working = true;
+                        running = Task.Run(() =>
+                        {
+                            try { Work(request, token); }
+                            catch (Exception)
+                            {
+                                _working = false; // 답을 보낸 뒤에는 건드리지 않는다(그새 다음 일이 켰을 수 있음)
+                                throw;
+                            }
+                        });
                         break;
                     default:
                         Send(AgentMessages.Fail(request.Id, AutoErrors.PipeBad));
@@ -203,14 +225,14 @@ public sealed class AgentSession
         catch (Exception)
         {
             // 잠금을 열 수도 없음(다른 권한이 만듦 등): 답 없이 끝나면 트레이가 끝없이 기다린다
-            Send(AgentMessages.Fail(request.Id, AutoErrors.Agent));
+            Finish(AgentMessages.Fail(request.Id, AutoErrors.Agent));
             return;
         }
         using (held)
         {
             if (held == null)
             {
-                Send(AgentMessages.Fail(request.Id, AutoErrors.Busy));
+                Finish(AgentMessages.Fail(request.Id, AutoErrors.Busy));
                 return;
             }
             try
@@ -223,6 +245,11 @@ public sealed class AgentSession
                 if (request.Command == AgentCommand.Export)
                 {
                     reply = AgentMessages.ExportReply(request.Id, ExportRun.Run(_o.Driver, run, Reader, request.Date!, cancel, progress, r => rows = r));
+                }
+                else if (request.Command == AgentCommand.CodesYear)
+                {
+                    var year = ExportRun.Year(_o.Driver, run, Spans, _o.Today(), cancel, progress);
+                    reply = AgentMessages.YearReply(request.Id, year.From, year.To, year.Rows, year.Missing, year.Code, year.Cut);
                 }
                 else
                 {
@@ -245,6 +272,6 @@ public sealed class AgentSession
             // 회차 폴더를 지운 뒤(성공 · 실패 · 멈추기 모두) 환자 줄이 남았으면 답은 LEFT(AC-17012.6)
             if (_o.Folders.HasRows()) reply = AgentMessages.Fail(request.Id, AutoErrors.UisLeft, rows);
         }
-        Send(reply);
+        Finish(reply);
     }
 }

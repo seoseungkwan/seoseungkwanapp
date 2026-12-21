@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace ErpAuto.Core.Contracts;
 
-public enum AgentCommand { Check, Export, Codes, Cancel, Update }
+public enum AgentCommand { Check, Export, Codes, Cancel, Update, CodesYear }
 
 public enum FstatState { Running, Login, None }
 
@@ -47,12 +47,27 @@ public sealed class ExportFile
     public string? Code { get; set; }
 }
 
+/// <summary>날짜 기간(시작 ~ 끝, yyyy-MM-dd)</summary>
+public sealed class DaySpan
+{
+    public DaySpan(string from, string to)
+    {
+        From = from;
+        To = to;
+    }
+
+    public string From { get; }
+    public string To { get; }
+}
+
 /// <summary>코드 목록 한 줄(codes 답 · codes.json)</summary>
 public sealed class CodeRow
 {
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public double Qty { get; set; }
+    /// <summary>최근 30일에는 없고 전부 가져오기 · 엑셀로만 받은 코드(화면용, 관 말에는 없음, AC-17015.10)</summary>
+    public bool Old { get; set; }
 }
 
 /// <summary>일꾼 → 트레이 답(진행 또는 마지막 답)</summary>
@@ -76,12 +91,19 @@ public sealed class AgentReply
     public IReadOnlyList<CodeRow>? Rows { get; set; }
     /// <summary>codes: 그 코드 줄의 날(yyyy-MM-dd, AC-17015.2)</summary>
     public string? Date { get; set; }
+    // codes-year(AC-17015.9)
+    public string? From { get; set; }
+    public string? To { get; set; }
+    /// <summary>나눠 받다가 못 받은 기간(있으면 Code가 그 까닭)</summary>
+    public IReadOnlyList<DaySpan> Missing { get; set; } = Array.Empty<DaySpan>();
+    /// <summary>한도를 넘어 뺀 코드 수</summary>
+    public int Cut { get; set; }
 }
 
 /// <summary>관 말(design.md 4절). 모든 말에 `v: 1` · `id`(1 ~ 2^31-1). 실패 답은 `{ ok: false, code }`뿐</summary>
 public static class AgentMessages
 {
-    public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update" };
+    public static readonly string[] Commands = { "check", "export", "codes", "cancel", "update", "codes-year" };
     public const int MaxDaysBack = 62;
 
     private static readonly Dictionary<string, (AgentCommand cmd, string[] fields)> Shapes = new()
@@ -91,6 +113,7 @@ public static class AgentMessages
         ["codes"] = (AgentCommand.Codes, new string[0]),
         ["cancel"] = (AgentCommand.Cancel, new string[0]),
         ["update"] = (AgentCommand.Update, new[] { "version", "sha256", "sig", "zip" }),
+        ["codes-year"] = (AgentCommand.CodesYear, new string[0]),
     };
 
     private static ParsedRequest Bad(int id) => new(null, AutoErrors.PipeBad, id);
@@ -264,6 +287,36 @@ public static class AgentMessages
         WriteRows(w, rows);
     });
 
+    /// <summary>codes-year 답: 코드 줄 · 받은 기간, 일부만 받았으면 못 받은 기간과 까닭, 한도를 넘었으면 뺀 수(AC-17015.9)</summary>
+    public static string YearReply(int id, string from, string to, IEnumerable<CodeRow> rows, IReadOnlyList<DaySpan> missing, string? code, int cut) => Reply(id, w =>
+    {
+        w.WriteBoolean("ok", true);
+        w.WriteString("from", from);
+        w.WriteString("to", to);
+        if (missing.Count > 0)
+        {
+            w.WriteStartArray("missing");
+            foreach (var span in missing)
+            {
+                w.WriteStartObject();
+                w.WriteString("from", span.From);
+                w.WriteString("to", span.To);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteString("code", AutoErrors.IsKnown(code) ? code : AutoErrors.Agent);
+        }
+        if (cut > 0) w.WriteNumber("cut", cut);
+        WriteRows(w, rows);
+    });
+
+    private static DaySpan? ReadSpan(JsonElement o)
+    {
+        var from = o.ValueKind == JsonValueKind.Object ? Json.Str(o, "from") : null;
+        var to = from == null ? null : Json.Str(o, "to");
+        return Ymd.IsValid(from) && Ymd.IsValid(to) ? new DaySpan(from!, to!) : null;
+    }
+
     // ---- 답 읽기(트레이) ----
 
     /// <summary>답 한 줄 읽기. 모양이 아니면(실패 답에 번호 · 코드 줄 밖의 칸이 붙는 것도) null</summary>
@@ -343,6 +396,28 @@ public static class AgentMessages
             {
                 if (!Ymd.IsValid(day)) return null;
                 reply.Date = day;
+            }
+            if (root.TryGetProperty("from", out _))
+            {
+                var span = ReadSpan(root);
+                if (span == null) return null;
+                reply.From = span.From;
+                reply.To = span.To;
+                if (root.TryGetProperty("missing", out var missing))
+                {
+                    if (missing.ValueKind != JsonValueKind.Array) return null;
+                    var spans = new List<DaySpan>();
+                    foreach (var m in missing.EnumerateArray())
+                    {
+                        if (ReadSpan(m) is not DaySpan lost) return null;
+                        spans.Add(lost);
+                    }
+                    reply.Missing = spans;
+                    var why = Json.Str(root, "code");
+                    if (!AutoErrors.IsKnown(why)) return null;
+                    reply.Code = why;
+                }
+                if (Json.TryInt(root, "cut", out var cut) && cut > 0) reply.Cut = cut;
             }
             return reply;
         }

@@ -92,6 +92,29 @@ public static class UisErpRead
         return file;
     }
 
+    /**
+     * 기간별처방통계의 코드 줄만(전부 가져오기 · 엑셀에서 불러오기, AC-17015.9 · 11). 머리 줄로 종류를 먼저 보고 다른 엑셀이면 나머지 칸을 꺼내지 않는다.
+     * want가 있으면(의사랑에서 받은 파일) 조회일이 그 기간이고 조건이 전체여야 하고, 없으면(사람이 고른 파일) 묻지 않는다
+     */
+    public static ErpUisFile ReadCodes(byte[] bytes, string today, YmdSpan? want)
+    {
+        var format = Grid.FormatOf(bytes);
+        if (format == null) return ErpUisFile.Refused("E-AUTO-UIS-FORMAT", null, null);
+        var (grid, code) = Grid.Read(bytes, format);
+        if (grid == null) return ErpUisFile.Refused(code != null && ParseCode.TryGetValue(code, out var c) ? c : "E-UIS-UNREADABLE", null, null);
+        var hit = FindHeader(grid);
+        if (hit == null || hit.Value.Kind != "rx") return ErpUisFile.Refused("E-UIS-KIND", hit?.Kind, null);
+        if (want != null)
+        {
+            var labels = ReadLabels(grid, hit.Value.At);
+            var span = SpanOf(labels);
+            if (span == null) return ErpUisFile.Refused("E-UIS-DATE", "rx", null);
+            if (span.From != want.From || span.To != want.To) return ErpUisFile.Refused("E-AUTO-UIS-WRONG-DAY", "rx", span);
+            if (!FiltersOk(labels)) return ErpUisFile.Refused("E-UIS-FILTER", "rx", span);
+        }
+        return ErpUisFile.OfRead(ReadRx(new Sheet(grid, hit.Value.At, hit.Value.Header, Columns["rx"]), want?.To ?? today, skipBad: true)!);
+    }
+
     // ── 머리 줄 ─────────────────────────────────────────────
     private static (string Kind, int At, string[] Header)? FindHeader(List<object?[]> grid)
     {
@@ -286,7 +309,7 @@ public static class UisErpRead
             V("급여총액"), V("청구액"), V("진료수납액"), V("비급여"), V("초진수"), V("재진수"), V("인원계"), V("현금수납액"), V("카드수납액"), sheet.Missing.ToList());
     }
 
-    private static RxRead? ReadRx(Sheet sheet, string date)
+    private static RxRead? ReadRx(Sheet sheet, string date, bool skipBad = false)
     {
         var byCode = new List<RxLine>();
         var index = new Dictionary<string, RxLine>();
@@ -301,7 +324,11 @@ public static class UisErpRead
             }
             var code = Cells.RxCodeOf(sheet.Cell(row, "코드"));
             if (code == "") continue;
-            if (!Cells.IsUisRxText(code)) return null;
+            if (!Cells.IsUisRxText(code))
+            {
+                if (skipBad) continue; // 코드 목록만 볼 때는 그 줄만 뺀다(AC-17015.9)
+                return null;
+            }
             if (!index.TryGetValue(code, out var line))
             {
                 line = new RxLine(code, null, 0, 0);

@@ -170,6 +170,13 @@ public class DateTypingTests
     [InlineData("", false)]
     public void AC_17011_6_decoration_windows(string cls, bool skip) => Assert.Equal(skip, FstatNames.IsDecoration(cls));
 
+    [Theory(DisplayName = "AC-17015.9 기간을 넣을 때 시작이 끝보다 뒤가 되는 순간이 없게 차례를 고른다")]
+    [InlineData("2026-12-18", "2025-12-19", false)] // 1년 전 시작: 시작 먼저
+    [InlineData("2026-12-18", "2026-12-18", false)]
+    [InlineData("2025-03-01", "2025-12-19", true)] // 옛 기간이 남아 있음: 끝 먼저
+    [InlineData("못 읽음", "2025-12-19", false)]
+    public void AC_17015_9_order_of_the_two_dates(string endNow, string from, bool endFirst) => Assert.Equal(endFirst, DateTyper.EndFirst(endNow, from));
+
     [Fact(DisplayName = "AC-17011.16 저장을 누른 뒤 멈추면 파일이 딴 데 갔는지 본다")]
     public void AC_17011_16_stop_after_save_looks_for_a_file_saved_elsewhere()
     {

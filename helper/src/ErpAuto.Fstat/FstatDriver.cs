@@ -49,23 +49,62 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var r = FstatReports.Of(report);
         var day = ParseDay(date);
         var s = new Session(this, cancel);
-        return Guard(s, () =>
+        return Guard(s, () => Receive(s, r, day, day, folder));
+    }
+
+    /// <summary>앞 검색이 안 끝났거나 모르는 창이 그대로라 시작하지 못함(AC-17015.9)</summary>
+    public const string Busy = "busy";
+
+    public string ExportSpan(string from, string to, string folder, TimeSpan limit, TimeSpan settle, CancellationToken cancel)
+    {
+        var start = ParseDay(from);
+        var end = ParseDay(to);
+        if (string.CompareOrdinal(start, end) > 0) throw new ArgumentException("기간", nameof(from));
+        if (settle > TimeSpan.Zero) WaitSearchEnd(settle, cancel);
+        var s = new Session(this, cancel, limit, _o.SpanSaveWait);
+        return Guard(s, () => Receive(s, FstatReports.Of(2), start, end, folder));
+    }
+
+    /// <summary>마지막으로 [검색]을 누른 FStat: 프로세스 · 주 창 · 검색 단추(한도를 넘긴 검색이 아직 도는지 보려고)</summary>
+    private int _searchPid;
+    private IntPtr _searchMain;
+    private IntPtr _searchButton;
+
+    /// <summary>
+    /// 앞 검색이 끝나고(검색 단추가 켜지고 창이 답함) 다른 창(검색 중 그림 · 모르는 창)이 모두 닫히기를 기다린다. 아무것도 누르지 않는다 —
+    /// 1년 검색에 의사랑이 띄운 물음 창은 사람이 닫는다. 검색한 적이 없거나 그 FStat이 꺼졌으면 바로 돌아온다
+    /// </summary>
+    private void WaitSearchEnd(TimeSpan settle, CancellationToken cancel)
+    {
+        var until = DateTime.UtcNow + settle;
+        while (_searchMain != IntPtr.Zero && Native.IsWindow(_searchMain))
         {
-            var main = s.Attach();
-            s.Step("menu");
-            s.Press(Menu(main, r.Menu));
-            Thread.Sleep(300);
-            s.Step("tree");
-            var form = OpenForm(s, main, r);
-            s.Step("form");
-            if (form == null) throw new FstatException(FstatCodes.Screen);
-            var pickers = Conditions(s, main, form, day);
-            s.Step("search");
-            Search(s, main, pickers, day);
-            s.Step("excel");
-            s.PressExcel(ExcelButton(s, form, r));
-            return SaveAs(s, folder, r.Lower);
-        });
+            if (cancel.IsCancellationRequested) throw new FstatException(FstatCodes.Cancelled);
+            var searching = !Native.IsWindowEnabled(_searchButton) || !Native.Answers(_searchMain);
+            var windows = Native.TopWindows(_searchPid).Any(h => h != _searchMain);
+            if (!searching && !windows) return;
+            if (DateTime.UtcNow >= until) throw new FstatException(searching ? FstatCodes.Slow : FstatCodes.Window) { Step = Busy };
+            Thread.Sleep(500);
+        }
+    }
+
+    /// <summary>보고서 하나의 차례(design.md 6절). 하루면 두 날짜 칸이 같은 날, 기간이면 시작 ~ 끝</summary>
+    private string Receive(Session s, FstatReport r, string from, string to, string folder)
+    {
+        var main = s.Attach();
+        s.Step("menu");
+        s.Press(Menu(main, r.Menu));
+        Thread.Sleep(300);
+        s.Step("tree");
+        var form = OpenForm(s, main, r);
+        s.Step("form");
+        if (form == null) throw new FstatException(FstatCodes.Screen);
+        var pickers = Conditions(s, main, form, from, to);
+        s.Step("search");
+        Search(s, main, pickers, from, to);
+        s.Step("excel");
+        s.PressExcel(ExcelButton(s, form, r));
+        return SaveAs(s, folder, r.Lower);
     }
 
     public string? PickRow(int report, int row, string folder, CancellationToken cancel)
@@ -234,35 +273,40 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     }
 
     /// <summary>검색 조건. 단계를 잘게(cond-dura · cond-pickers · cond-oi · cond-cli) 나눠 어디서 멈췄는지 알린다</summary>
-    private AutomationElement[] Conditions(Session s, AutomationElement main, AutomationElement form, string day)
+    private AutomationElement[] Conditions(Session s, AutomationElement main, AutomationElement form, string from, string to)
     {
         s.Step("cond-dura");
         OptionalCombo(s, main, "cbxDura", "일");
         s.Step("cond-pickers");
         var pickers = DatePickers(main, form);
-        foreach (var picker in pickers)
+        if (from != to && pickers.Length != 2) throw new FstatException(FstatCodes.Screen); // 칸이 하나면 기간을 못 넣는다
+        // 하루에서 하루로는 의원에서 확인된 차례(시작 → 끝) 그대로. 기간이 끼면 시작이 끝보다 뒤가 되는 순간이 없게(AC-17015.9)
+        var span = pickers.Length == 2 && (from != to || PickerText(pickers[0]) != PickerText(pickers[1]));
+        var order = pickers.Select((picker, i) => (picker, day: i == 0 ? from : to)).ToList();
+        if (span && DateTyper.EndFirst(PickerText(pickers[1]), from)) order.Reverse();
+        foreach (var (picker, day) in order)
         {
             if (string.Equals(PickerText(picker), day, StringComparison.Ordinal)) continue; // 이미 그날(FStat은 오늘로 열림)
             s.Clear();
             TypeDate(picker, day);
         }
         Thread.Sleep(100);
-        if (!pickers.All(p => PickerText(p) == day)) DateButtons(s, main, pickers, day);
-        OnDay(pickers, day);
+        if (from == to && !pickers.All(p => PickerText(p) == from)) DateButtons(s, main, pickers, from);
+        OnDay(pickers, from, to);
         s.Step("cond-oi");
         OptionalCombo(s, main, "cbxOI", "전체");
         s.Step("cond-cli");
         OptionalCombo(s, main, "cbxCli", "전체");
         // 조건 칸을 고르는 동안 날짜가 바뀌었으면 검색하지 않는다(AC-17011.7). 누르기 바로 앞에는 Search가 한 번 더 본다
         s.Step("cond-pickers");
-        OnDay(pickers, day);
+        OnDay(pickers, from, to);
         return pickers;
     }
 
-    /// <summary>날짜 칸이 모두 그날이 아니면 DATE-SET</summary>
-    private static void OnDay(AutomationElement[] pickers, string day)
+    /// <summary>날짜 칸이 넣은 날(첫 칸 = 시작, 끝 칸 = 끝)이 아니면 DATE-SET</summary>
+    private static void OnDay(AutomationElement[] pickers, string from, string to)
     {
-        if (!pickers.All(p => string.Equals(PickerText(p), day, StringComparison.Ordinal))) throw new FstatException(FstatCodes.DateSet);
+        if (PickerText(pickers[0]) != from || PickerText(pickers[pickers.Length - 1]) != to) throw new FstatException(FstatCodes.DateSet);
     }
 
     /// <summary>날짜 단추로 옮기는 가장 많은 날(AC-17011.7)</summary>
@@ -432,7 +476,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// 누른 뒤 2초는 쉬지 않고(Thread.Sleep(0)) 보고 멈출 일은 100ms마다만 본다 — 그 틈에 끝난 검색을 놓치면 거짓 SCREEN-SEARCH.
     /// 못 보면 엑셀을 누르지 않고 SCREEN — 검색 안 된 표를 받지 않게(의원 PC 12-19)
     /// </summary>
-    private static void Search(Session s, AutomationElement main, AutomationElement[] pickers, string day)
+    private void Search(Session s, AutomationElement main, AutomationElement[] pickers, string from, string to)
     {
         var button = ById(main, "btnSearch", FindWait) ?? throw new FstatException(FstatCodes.Screen);
         var hwnd = button.Properties.NativeWindowHandle.ValueOrDefault;
@@ -445,7 +489,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             if (DateTime.UtcNow >= ready) throw new FstatException(FstatCodes.Screen);
             Thread.Sleep(50);
         }
-        OnDay(pickers, day); // 10초까지 기다린 사이 날짜가 바뀌었을 수 있다(AC-17011.7)
+        _searchPid = s.Pid;
+        _searchMain = s.MainHwnd;
+        _searchButton = hwnd;
+        OnDay(pickers, from, to); // 10초까지 기다린 사이 날짜가 바뀌었을 수 있다(AC-17011.7)
         PressPosted(button);
         var clock = Stopwatch.StartNew();
         var seen = false;
@@ -466,7 +513,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                 stopAt = clock.Elapsed + SearchStopEvery;
             }
             if (tight) Thread.Sleep(0);
-            else Thread.Sleep(20);
+            else Thread.Sleep(now > SearchSeen ? 100 : 20); // 기간 검색은 몇 분 걸릴 수 있다
         }
     }
 
@@ -513,7 +560,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// <summary>저장 창이 닫히고 그 자리에 다 쓰인 파일이 생기기를 기다린다</summary>
     private string WaitSaved(Session s, string path)
     {
-        var until = DateTime.UtcNow + _o.SaveWait;
+        var until = DateTime.UtcNow + s.SaveWait;
         long size = -1;
         var stableSince = DateTime.MaxValue;
         while (DateTime.UtcNow < until)
@@ -745,11 +792,15 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         private readonly HashSet<IntPtr> _cancelled = new HashSet<IntPtr>();
         public string? Target { get; set; }
 
-        public Session(FstatDriver d, CancellationToken cancel)
+        public int Pid => _pid;
+        public TimeSpan SaveWait { get; }
+
+        public Session(FstatDriver d, CancellationToken cancel, TimeSpan? limit = null, TimeSpan? saveWait = null)
         {
             _d = d;
             _cancel = cancel;
-            _deadline = DateTime.UtcNow + d._o.ReportLimit;
+            _deadline = DateTime.UtcNow + (limit ?? d._o.ReportLimit);
+            SaveWait = saveWait ?? d._o.SaveWait;
         }
 
         /// <summary>마지막으로 들어간 단계 이름(실패 알림용, 정해 둔 낱말)</summary>
@@ -1032,7 +1083,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         /// </summary>
         public AutomationElement WaitSaveDialog(bool lower)
         {
-            var until = DateTime.UtcNow + _d._o.SaveWait;
+            var until = DateTime.UtcNow + SaveWait;
             var privacyDone = false;
             while (DateTime.UtcNow < until)
             {

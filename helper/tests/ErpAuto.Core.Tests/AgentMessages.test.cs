@@ -12,7 +12,7 @@ public class AgentMessagesTests
     [Fact]
     public void AC_17003_1_only_five_commands()
     {
-        Assert.Equal(new[] { "check", "export", "codes", "cancel", "update" }, AgentMessages.Commands);
+        Assert.Equal(new[] { "check", "export", "codes", "cancel", "update", "codes-year" }, AgentMessages.Commands);
         Assert.Equal(AgentCommand.Check, AgentMessages.ParseRequest("{\"v\":1,\"id\":1,\"cmd\":\"check\"}").Request!.Command);
         var export = AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"export\",\"date\":\"2026-12-18\"}").Request!;
         Assert.Equal(AgentCommand.Export, export.Command);
@@ -137,5 +137,31 @@ public class AgentMessagesTests
         PipeLine.Write(output, "{\"v\":1}");
         Assert.Equal("{\"v\":1}\n", Encoding.UTF8.GetString(output.ToArray()));
         Assert.Throws<InvalidDataException>(() => PipeLine.Write(new MemoryStream(), "a\nb"));
+    }
+
+    [Fact]
+    public void AC_17003_1_codes_year_has_no_fields_and_its_reply_round_trips()
+    {
+        Assert.Equal(AgentCommand.CodesYear, AgentMessages.ParseRequest(AgentMessages.Request(7, AgentCommand.CodesYear)).Request!.Command);
+        Assert.Equal("E-AUTO-PIPE-BAD", AgentMessages.ParseRequest("{\"v\":1,\"id\":7,\"cmd\":\"codes-year\",\"from\":\"2025-12-21\"}").Code);
+
+        var rows = new[] { new CodeRow { Code = "MM001", Name = "물리치료", Qty = 2 } };
+        var whole = AgentMessages.ParseReply(AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0))!;
+        Assert.True(whole.Ok);
+        Assert.Equal(("2025-12-21", "2026-12-20", 0, (string?)null), (whole.From, whole.To, whole.Missing.Count, whole.Code));
+        Assert.Equal("MM001", Assert.Single(whole.Rows!).Code);
+        var part = AgentMessages.ParseReply(AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new[] { new DaySpan("2026-03-22", "2026-06-20") }, "E-AUTO-UIS-SLOW", 0))!;
+        Assert.Equal(("2026-03-22", "2026-06-20"), (Assert.Single(part.Missing).From, part.Missing[0].To));
+        Assert.Equal("E-AUTO-UIS-SLOW", part.Code);
+        // 날짜 꼴이 아닌 기간은 받지 않는다
+        Assert.Null(AgentMessages.ParseReply("{\"v\":1,\"id\":7,\"ok\":true,\"from\":\"x\",\"to\":\"2026-12-20\",\"rows\":[]}"));
+    }
+
+    [Fact]
+    public void AC_17015_10_five_thousand_codes_fit_in_one_reply()
+    {
+        var rows = Enumerable.Range(0, 5000).Select(i => new CodeRow { Code = "ZZ" + i.ToString("D8"), Name = new string('가', 40), Qty = 123456.5 });
+        var line = AgentMessages.YearReply(7, "2025-12-21", "2026-12-20", rows, new DaySpan[0], null, 0);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(line) + 1 <= PipeLine.ReplyMax);
     }
 }

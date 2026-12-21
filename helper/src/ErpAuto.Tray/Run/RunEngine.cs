@@ -133,6 +133,9 @@ public sealed class RunEngine
     private RangeRun? range;
     /// <summary>[의사랑에서 다시 받기]가 못 받은 까닭 번호(AC-17015.7)</summary>
     private string? codesFail;
+    /// <summary>[의사랑 코드 전부 가져오기]가 도는 중 · 마지막 끝(AC-17015.12 · 13)</summary>
+    private CodesRunView? codesRun;
+    private CodesNote? codesNote;
     /// <summary>의사랑 통계 상태: 마지막 export · codes 답으로만 정한다(AC-17014.4). 아직 답이 없으면 '확인 전'</summary>
     private UisLink uis;
     /// <summary>이때까지 저절로 돌지 않는다(환자 엑셀이 남았을 수 있음, AC-17011.16). 사람이 누른 회차는 된다</summary>
@@ -165,7 +168,8 @@ public sealed class RunEngine
     public static bool StartsRun(UiCommandKind kind) => kind switch
     {
         UiCommandKind.FillNow or UiCommandKind.FillRange or UiCommandKind.RetryRange or UiCommandKind.StartNow
-            or UiCommandKind.RetryNow or UiCommandKind.RetryDay or UiCommandKind.RefreshCodes => true,
+            or UiCommandKind.RetryNow or UiCommandKind.RetryDay or UiCommandKind.RefreshCodes
+            or UiCommandKind.AllCodes or UiCommandKind.LoadCodes => true,
         _ => false,
     };
 
@@ -870,6 +874,87 @@ public sealed class RunEngine
         lock (gate) store.WriteText(CodesFile.FileName, CodesFile.Put(store.ReadText(CodesFile.FileName), day, list, today));
     }
 
+    /// <summary>
+    /// [의사랑 코드 전부 가져오기](AC-17015.9 ~ 13): 일꾼 codes-year. 도는 동안 시간표 · 다른 채우기를 시작하지 않고 잠들지 않게 하며,
+    /// [멈추기]는 바로 일꾼에게 간다. 못 받으면 목록은 그대로다. 골라 둔 코드(settings.json)는 건드리지 않는다
+    /// </summary>
+    private void FetchYear(string today)
+    {
+        var started = p.Clock.Now;
+        stopAsked = false;
+        busy = true;
+        codesNote = null;
+        codesFail = null;
+        codesRun = new CodesRunView { StartedAt = started };
+        AwakeOn();
+        AgentReply reply;
+        try
+        {
+            lock (stopGate)
+            {
+                stopSent = false;
+                exporting = true;
+            }
+            Publish();
+            reply = p.Agent.Call(AgentCommand.CodesYear, null, pr =>
+            {
+                codesRun = new CodesRunView { StartedAt = started, Done = pr.Done, Total = pr.Total };
+                Publish();
+            });
+        }
+        finally
+        {
+            lock (stopGate) exporting = false;
+            AwakeOff();
+            codesRun = null;
+            busy = false;
+            stopAsked = false;
+        }
+        SeeUis(reply);
+        codesNote = !reply.Ok || reply.Rows == null
+            ? new CodesNote { Kind = CodesNoteKind.Fail, Code = reply.Code ?? AutoErrors.Agent }
+            : PutAll(reply.Rows, reply.Missing.Count == 0, today, reply.Cut, reply.Missing, reply.Code);
+    }
+
+    private CodesNote PutAll(IEnumerable<CodeRow> rows, bool year, string today, int cut, IReadOnlyList<DaySpan> missing, string? code)
+    {
+        int added;
+        int count;
+        lock (gate)
+        {
+            var text = CodesFile.PutAll(store.ReadText(CodesFile.FileName), rows, year, today, out added);
+            store.WriteText(CodesFile.FileName, text);
+            count = CodesFile.Group(text, today, out _).Count;
+        }
+        return new CodesNote { Kind = missing.Count > 0 ? CodesNoteKind.Part : CodesNoteKind.Done, Count = count, Added = added, Cut = cut, Missing = missing, Code = code };
+    }
+
+    /// <summary>
+    /// [엑셀에서 불러오기](AC-17015.11): 사람이 고른 기간별처방통계 엑셀을 읽기만 한다(열려 있어도). 다른 엑셀이면 종류만 보고 버리며,
+    /// 파일 이름 · 경로 · 글은 어디에도 남기지 않는다
+    /// </summary>
+    private CodesNote LoadCodes(string file, string today)
+    {
+        byte[] bytes;
+        try
+        {
+            using var stream = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+            if (stream.Length > CodesFile.MaxBytes) return new CodesNote { Kind = CodesNoteKind.Unreadable };
+            using var copy = new System.IO.MemoryStream();
+            stream.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+        {
+            return new CodesNote { Kind = CodesNoteKind.Unreadable };
+        }
+        var read = UisErpRead.ReadCodes(bytes, today, null);
+        if (read.Status != "read" || read.Read is not RxRead rx) return new CodesNote { Kind = read.Code == "E-UIS-KIND" ? CodesNoteKind.NotRx : CodesNoteKind.Unreadable };
+        var rows = UisCodes.All(new ErpUisRead[] { rx }, out var cut).Select(r => new CodeRow { Code = r.Code, Name = r.Name ?? "", Qty = r.Qty }).ToList();
+        if (rows.Count == 0) return new CodesNote { Kind = CodesNoteKind.Empty };
+        return PutAll(rows, year: false, today, cut, Array.Empty<DaySpan>(), null);
+    }
+
     /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>
     private void Quiet(DateTimeOffset until)
     {
@@ -1024,8 +1109,15 @@ public sealed class RunEngine
                     }
                     break;
                 }
+            case UiCommandKind.AllCodes:
+                FetchYear(today);
+                break;
+            case UiCommandKind.LoadCodes:
+                if (c.File != null) codesNote = LoadCodes(c.File, today);
+                break;
             case UiCommandKind.RefreshCodes:
                 {
+                    codesNote = null;
                     // 1판: 일꾼 codes = 처방이 있는 가장 가까운 지난 날 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
                     var reply = p.Agent.Call(AgentCommand.Codes, null, null);
                     SeeUis(reply);
@@ -1087,7 +1179,9 @@ public sealed class RunEngine
         var today = Ymd.Today(now);
         var s = store.ReadSettings();
         var st = store.ReadState(today);
-        var codes = CodesFile.Group(store.ReadText(CodesFile.FileName), today, out var codesAt);
+        var codesText = store.ReadText(CodesFile.FileName);
+        var codes = CodesFile.Group(codesText, today, out var codesAt);
+        codesAt = CodesFile.ReceivedAt(codesText, codesAt, out var codesYear);
         var state = new TrayState
         {
             Settings = s,
@@ -1106,6 +1200,9 @@ public sealed class RunEngine
             Codes = codes,
             CodesAt = codesAt,
             CodesFail = codesFail,
+            CodesYear = codesYear,
+            CodesRun = codesRun,
+            CodesNote = codesNote,
         };
         Changed?.Invoke(state);
     }
