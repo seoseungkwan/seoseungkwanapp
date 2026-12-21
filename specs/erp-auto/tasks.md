@@ -206,6 +206,15 @@
 - TDD: required
 - 메모: 의원 PC 1.0.4에서 진료 중인 날(12-21) 채우기가 1/6에 머물며 아래 왼쪽 표만 되풀이해 받음. 이 PC 흉내에서 볼 줄 12개가 모두 바뀌면 왼쪽 표를 108번 받음(안 바뀌면 15번). 진행 글은 시안의 `3/6 + 이름` 자리 그대로다
 
+## TASK-25: 앱 폴더를 누가 열어 두어도 위에 설치하기 (다음 판, 2026-12-21)
+- Phase: 2
+- AC: AC-17019.10
+- REQ: REQ-17019
+- Files: helper/install-erp-auto/**, helper/tests/erp-auto-install.test.ts
+- Tests: helper/tests/erp-auto-install.test.ts
+- TDD: required
+- 메모: 이 PC에서 일하는 폴더가 app인 프로그램을 켜 두고 `Remove-Item -Recurse`를 하면 같은 글로 실패하고 안의 파일은 이미 다 지워진 것을 확인. 그 폴더를 비우고 새 파일을 쓰는 것은 된다
+
 ## TASK-9: 스스로 새 판 · CI · 서명
 - Phase: 3
 - AC: AC-17001.3, AC-17018.1, AC-17018.2, AC-17018.3, AC-17018.4, AC-17021.1

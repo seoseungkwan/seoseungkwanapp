@@ -106,6 +106,21 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     }
   })
 
+  it('AC-17019.10 앱 폴더 자체는 지우지 않고 안의 것만 바꾼다(누가 폴더를 열어 두어도 설치가 끝남)', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).not.toMatch(/Remove-Item -LiteralPath \$appDir/)
+    inOrder(code, [
+      /^ {4}Stop-ErpAuto$/m,
+      /^ {4}Clear-AppFolder$/m,
+      /^ {4}Get-ChildItem -LiteralPath \$appSource -Force \| Copy-Item -Destination \$appDir -Recurse -Force$/m,
+    ])
+    const clear = code.slice(code.indexOf('function Clear-AppFolder'), code.indexOf('$exitCode = 0'))
+    expect(clear).toMatch(/Assert-NotReparse \$appDir/)
+    expect(clear).toMatch(/Get-ChildItem -LiteralPath \$appDir -Force \| Remove-Item -Recurse -Force/)
+    expect(clear).toMatch(/\$i -ge 5/)
+    expect(clear).toContain('컴퓨터를 껐다 켠 뒤 설치.cmd를 다시 눌러 주세요.')
+  })
+
   it('AC-17019.9 바탕화면 바로 가기를 만들고(못 만들어도 설치는 끝남), 끝나면 설정 창을 한 번 연다', () => {
     const code = psCode(read(INSTALL))
     expect(code).toMatch(/GetFolderPath\('CommonDesktopDirectory'\)/)
@@ -164,7 +179,7 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     // 함수 정의(function …)가 아니라 부르는 줄의 차례를 본다
     inOrder(code, [
       /^\s+Stop-ErpAuto\s*$/m,
-      /Copy-Item -LiteralPath \$appSource\b/,
+      /Get-ChildItem -LiteralPath \$appSource -Force \| Copy-Item/,
       /^\s+\[void\]\(Set-OutChain\)\s*$/m,
       /^\s+Set-WerExclusion\s*$/m,
       /Register-ErpTask -Name 'ErpAuto Agent'/,

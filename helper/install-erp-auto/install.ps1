@@ -173,6 +173,25 @@ function Open-SettingsWindow {
     }
 }
 
+# 앱 폴더를 비운다(AC-17019.10). 폴더 자체는 지우지 않는다: 누가 그 폴더를 열어 두면 폴더만 못 지워 설치가 멈추고, 안의 파일은 이미 다 지워진 뒤다
+function Clear-AppFolder {
+    Assert-NotReparse $appDir
+    if (-not (Test-Path -LiteralPath $appDir)) {
+        New-Item -ItemType Directory -Path $appDir | Out-Null
+        return
+    }
+    for ($i = 1; ; $i++) {
+        try {
+            Get-ChildItem -LiteralPath $appDir -Force | Remove-Item -Recurse -Force
+            return
+        }
+        catch {
+            if ($i -ge 5) { throw "옛 프로그램 파일을 쓰고 있는 프로그램이 있습니다. 컴퓨터를 껐다 켠 뒤 설치.cmd를 다시 눌러 주세요.`r`n$($_.Exception.Message)" }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
 $exitCode = 0
 try {
     if (-not $UserSid) { $UserSid = Get-DesktopUserSid }
@@ -190,8 +209,8 @@ try {
 
     # 3. 앱 폴더 복사(Program Files 아래라 관리자만 고칠 수 있다). 옛 파일은 지우고 새로 넣는다
     New-Item -ItemType Directory -Force -Path $productDir | Out-Null
-    if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
-    Copy-Item -LiteralPath $appSource -Destination $appDir -Recurse -Force
+    Clear-AppFolder
+    Get-ChildItem -LiteralPath $appSource -Force | Copy-Item -Destination $appDir -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'uninstall.ps1') -Destination $productDir -Force
     Get-ChildItem -LiteralPath $appDir -File -Recurse | Unblock-File
 
