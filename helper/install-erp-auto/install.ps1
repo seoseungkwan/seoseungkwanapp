@@ -26,6 +26,19 @@ function Test-Admin {
     return $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# 처음부터 높은 권한으로 켜지는 PC는 SID를 들고 올 보통 권한 쪽이 없다(AC-17019.6) → 이 화면을 쓰는 사용자를 찾는다
+function Get-DesktopUserSid {
+    $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+    $sids = @()
+    try {
+        $shells = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='explorer.exe' AND SessionId=$session")
+        $sids = @($shells | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid } | Where-Object { $_ } | Sort-Object -Unique)
+    }
+    catch { Write-Verbose '화면 주인을 못 물어봄' }
+    if ($sids.Count -eq 1) { return $sids[0] }
+    return [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+}
+
 # 1. 보통 권한이면: 이 사용자 SID를 적어 들고 UAC 한 번으로 높은 권한 PowerShell을 켠 뒤 끝난다
 if (-not (Test-Admin)) {
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -123,7 +136,8 @@ function Stop-ErpAuto {
 
 $exitCode = 0
 try {
-    if ($UserSid -notmatch '^S-1-5-21-[0-9-]+$') { throw '설치할 사용자를 알지 못했습니다. 설치.cmd를 두 번 눌러 다시 해 주세요.' }
+    if (-not $UserSid) { $UserSid = Get-DesktopUserSid }
+    if ($UserSid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { throw '설치할 사용자를 알지 못했습니다. 설치.cmd를 두 번 눌러 다시 해 주세요.' }
     foreach ($exe in @('ErpAuto.exe', 'ErpAutoAgent.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $appSource $exe))) {
             throw "설치할 파일이 없습니다. 받은 zip을 오른쪽 클릭 → '모두 압축 풀기'를 한 뒤, 푼 폴더에서 설치.cmd를 누르세요."

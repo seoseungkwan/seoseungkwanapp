@@ -72,8 +72,19 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     expect(code).toMatch(/WindowsIdentity\]::GetCurrent\(\)\.User\.Value/)
     expect(code).toMatch(/Start-Process[^\n]*-Verb RunAs[^\n]*-Wait/)
     expect(code).toMatch(/'-UserSid'/)
-    // SID는 S-1-5-21-… 꼴만 받는다(예약 작업 XML · 권한 글에 그대로 들어가므로)
-    expect(code).toMatch(/\$UserSid -notmatch '\^S-1-5-21-\[0-9-\]\+\$'/)
+    // SID는 S-1-5-21-… · S-1-12-1-… 꼴만 받는다(예약 작업 XML · 권한 글에 그대로 들어가므로)
+    expect(code).toMatch(/\$UserSid -notmatch '\^S-1-\(5-21\|12-1\)-\[0-9-\]\+\$'/)
+  })
+
+  it('AC-17019.6 처음부터 관리자로 켜져 SID를 못 받으면 이 화면을 쓰는 사용자를 찾아 그대로 깐다(바꾸기 전에)', () => {
+    const code = psCode(read(INSTALL))
+    expect(code).toMatch(/Name='explorer\.exe' AND SessionId=\$session/)
+    expect(code).toMatch(/-MethodName GetOwnerSid/)
+    inOrder(code, [
+      /if \(-not \$UserSid\) \{ \$UserSid = Get-DesktopUserSid \}/,
+      /if \(\$UserSid -notmatch /,
+      /^\s+Stop-ErpAuto\s*$/m,
+    ])
   })
 
   it('AC-17019.1 install.ps1 차례: 돌던 것 끄기 → 앱 폴더 복사 → 받는 폴더 줄 → 오류 보고 빼기 → 예약 작업 둘 → 트레이 켜기', () => {
