@@ -103,6 +103,17 @@ describe('AC-10014.1 43 처방 골라 보기 특수 부품', () => {
     expect(cells).toEqual(['QQ777', '지어낸 처방', '0건', '0명', '0건', '–'])
   })
 
+  it('AC-17601.4: 칸이 일곱(작년 같은 달보다)이면 숫자가 없는 고른 처방 줄도 일곱 칸이고 비교 두 칸은 – 다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([{ code: 'QQ777', name: '지어낸 처방' }])
+    const viz = customOf('c43')
+    const shown = viz.data as { head: string[]; rows: unknown[] }
+    draw('c43', { data: { ...shown, head: [...shown.head, '작년 같은 달보다'] } })
+    const table = await screen.findByRole('table')
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(7)
+    const cells = within(within(table).getAllByRole('row')[1]!).getAllByRole('cell').map((td) => td.textContent)
+    expect(cells).toEqual(['QQ777', '지어낸 처방', '0건', '0명', '0건', '–', '–'])
+  })
+
   it('AC-10014.1: 보기만(관리자 보는 중 · 미리 보기)이면 고르기 · 빼기 단추가 없다', async () => {
     draw('c43', { readOnly: true })
     await screen.findByRole('table')

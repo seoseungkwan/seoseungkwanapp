@@ -5,6 +5,7 @@ import type { DxTotals, RxLineTotals, RxSet } from '@/lib/analytics/board/rx'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, TableModel } from '@/types/statsBoard'
 import type { BoardData, BoardRxGroup, ModelMap } from '../collect'
 import type { PlainTotals, RxSavedLine, RxSlice } from '../collect/rx'
+import { yearAgoOf } from '../yearAgo'
 
 // 진료·처방 탭 카드 모델(spec stats-board REQ-10014 · design.md §1). slice(합계)만 읽는 순수 함수다.
 // 처방별 한눈에(cRX)는 표 그림(줄 열쇠 = 묶음 열쇠, 펼친 코드 줄 첫 칸 = '코드 이름'), 43 · 48은 특수 부품(custom/rx.tsx)이고 받는 HTML은 fallback 표다.
@@ -238,6 +239,7 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 43 처방 골라 보기 ─────────────────────────────────────
 
+const YEAR_AGO_HEAD = '작년 같은 달보다'
 export type C43Row = { code: string; name: string; count: number; cells: (string | null)[] }
 export type C43Data = { head: string[]; rows: C43Row[] }
 const C43_FALLBACK = 10
@@ -245,7 +247,9 @@ const C43_FALLBACK = 10
 function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   const cmp = cmpName(data.period, ctx)
-  const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`]
+  // 한 달을 바로 앞과 견주면 작년 같은 날들과도 견준다(rx-pick-yoy AC-17601.1). 원장님을 고르면 줄의 yoy가 없어 '–'
+  const yearAgo = ctx.cmp === 'prev' && yearAgoOf(data.period) !== null
+  const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`, ...(yearAgo ? [YEAR_AGO_HEAD] : [])]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
   if (ctx.doc !== null) {
@@ -265,7 +269,15 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
     code,
     name,
     count: line.count,
-    cells: [code, name, `${nf(line.count)}건`, `${nf(line.newCount)}명`, `${nf(line.returningCount)}건`, deltaText(line.count, baseOf(line, ctx))],
+    cells: [
+      code,
+      name,
+      `${nf(line.count)}건`,
+      `${nf(line.newCount)}명`,
+      `${nf(line.returningCount)}건`,
+      deltaText(line.count, baseOf(line, ctx)),
+      ...(yearAgo ? [deltaText(line.count, line.yoy)] : []),
+    ],
   }))
   const top = rows.slice(0, C43_FALLBACK)
   const fallback = table(

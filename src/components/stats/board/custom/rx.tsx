@@ -69,7 +69,9 @@ function RxPickCard({ data, readOnly }: { data: C43Data; readOnly: boolean }) {
   }
 
   const picked = new Set(picks.map((pick) => codeKey(pick.code)))
-  const rows = picks.map((pick) => byCode.get(codeKey(pick.code))?.cells ?? [pick.code, pick.name, '0건', '0명', '0건', null])
+  // 이 기간 숫자가 없는 처방은 0건 줄이고 비교 칸(하나 또는 작년 같은 달까지 둘)은 비어 있다(rx-pick-yoy AC-17601.4)
+  const blank = (pick: { code: string; name: string }) => [pick.code, pick.name, '0건', '0명', '0건', ...data.head.slice(5).map(() => null)]
+  const rows = picks.map((pick) => byCode.get(codeKey(pick.code))?.cells ?? blank(pick))
   const sum = picks.reduce((total, pick) => total + (byCode.get(codeKey(pick.code))?.count ?? 0), 0)
   const needle = query.trim().toLowerCase()
   const options =
