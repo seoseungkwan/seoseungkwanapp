@@ -56,11 +56,38 @@ function tag(xml: string, name: string): string[] {
 }
 
 describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
-  it('AC-17019.1 설치.cmd는 글자가 모두 ASCII라 코드 페이지와 상관없이 읽히고, install.ps1을 PowerShell로 부르기만 한다', () => {
-    const bytes = raw(CMD)
-    expect([...bytes].every((b) => b < 0x80), '설치.cmd에 ASCII 밖 글자가 있다').toBe(true)
-    const text = bytes.toString('ascii')
-    expect(text).toMatch(/powershell(\.exe)? -NoProfile -ExecutionPolicy Bypass -File "%~dp0install\.ps1"/i)
+  it('AC-17019.1 설치.cmd는 설치를 켜는 줄까지 ASCII라 코드 페이지와 상관없이 읽히고, install.ps1을 PowerShell로 부르기만 한다', () => {
+    const text = read(CMD)
+    const run = text.slice(0, text.indexOf('chcp 65001'))
+    expect([...run].every((c) => c.charCodeAt(0) < 0x80), '설치를 켜는 줄에 ASCII 밖 글자가 있다').toBe(true)
+    expect(run).toMatch(/powershell(\.exe)? -NoProfile -ExecutionPolicy Bypass -File "%~dp0install\.ps1"/i)
+    // 배치 파일은 CRLF라야 goto가 자리를 찾는다. BOM이 있으면 첫 줄이 깨진다
+    expect(raw(CMD).toString('latin1')).not.toMatch(/[^\r]\n/)
+    expect(raw(CMD)[0]).toBe('@'.charCodeAt(0))
+  })
+
+  it('AC-17019.7 zip 안에서 바로 누르면 창이 사라지지 않고 압축을 먼저 풀라고 알린다', () => {
+    const text = read(CMD)
+    inOrder(text, [
+      /if not exist "%~dp0install\.ps1" goto nofiles/,
+      /if not exist "%~dp0app\\ErpAuto\.exe" goto nofiles/,
+      /powershell\.exe/,
+      /^:nofiles\r?$/m,
+      /모두 압축 풀기/,
+    ])
+    expect(text.slice(text.search(/^:nofiles/m))).toMatch(/^pause >nul\r?$/m)
+  })
+
+  it('AC-17019.7 까닭을 못 보이고 끝나면 창을 붙잡고, 이미 보인 실패(3)는 다시 묻지 않는다', () => {
+    const text = read(CMD)
+    expect(text).toMatch(/set "CODE=%ERRORLEVEL%"\r?\nif "%CODE%"=="0" exit \/b 0\r?\nif "%CODE%"=="3" exit \/b 3\r?\n/)
+    expect(count(text, /^pause >nul\r?$/m)).toBe(2)
+    const code = psCode(read(INSTALL))
+    expect(code).toMatch(/\$exitCode = 3/)
+    expect(code).not.toMatch(/exit 1\b|\$exitCode = 1\b/)
+    // 높은 권한 창이 까닭 없이 꺼지면(0 · 3 아님) 보통 권한 쪽이 알린다
+    expect(code).toMatch(/-Verb RunAs -Wait -PassThru/)
+    expect(code).toMatch(/\$child\.ExitCode -notin @\(0, 3\)/)
   })
 
   it('AC-17019.1 UAC는 꼭 한 번 — 설치.cmd · install.ps1을 통틀어 -Verb RunAs가 한 번이고, 높은 권한 쪽은 다시 묻지 않는다', () => {

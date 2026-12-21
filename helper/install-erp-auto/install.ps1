@@ -45,14 +45,25 @@ if (-not (Test-Admin)) {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-UserSid', $sid, '-UserName', ('"' + $identity.Name + '"'))
     try {
-        Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait
+        $child = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait -PassThru
     }
     catch {
         Write-Host ''
         Write-Host '설치하지 못했습니다. 관리자 허락 창에서 [예]를 눌러야 설치됩니다.' -ForegroundColor Red
+        Write-Host $_.Exception.Message
         Write-Host ''
         [void](Read-Host '엔터를 누르면 이 창이 닫힙니다')
-        exit 1
+        exit 3
+    }
+    # 0 = 깔림, 3 = 저쪽 창이 까닭을 이미 보임. 그 밖은 관리자 창이 까닭 없이 꺼진 것이라 여기서 알린다(AC-17019.7)
+    if ($null -ne $child.ExitCode -and $child.ExitCode -notin @(0, 3)) {
+        Write-Host ''
+        Write-Host "설치하지 못했습니다. 관리자 창이 바로 닫혔습니다. (번호 $($child.ExitCode))" -ForegroundColor Red
+        Write-Host '다른 컴퓨터의 공유 폴더나 USB에서 눌렀다면, 푼 폴더를 바탕화면으로 옮긴 뒤 다시 눌러 주세요.'
+        Write-Host '그래도 안 되면 이 창을 사진으로 찍어 보내 주세요.'
+        Write-Host ''
+        [void](Read-Host '엔터를 누르면 이 창이 닫힙니다')
+        exit 3
     }
     exit 0
 }
@@ -176,7 +187,7 @@ try {
     Write-Host '자동 채우기는 꺼진 채로 깔립니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
 }
 catch {
-    $exitCode = 1
+    $exitCode = 3
     Write-Host ''
     Write-Host '설치하지 못했습니다.' -ForegroundColor Red
     Write-Host $_.Exception.Message
