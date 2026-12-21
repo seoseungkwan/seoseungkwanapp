@@ -73,7 +73,7 @@ import { UisMergeBox } from './uismerge/UisMergeBox'
 import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
-import { useStatsGoals } from './useStatsGoals'
+import { goalDayOf, useStatsGoals } from './useStatsGoals'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
 import { FOR_LOAD_LIMIT_MS, useStatsRxGroups, type StatsRxGroupsView } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
@@ -423,7 +423,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const linesAsked = doctorLines.asked
   const calendar = useStatsCalendar(today)
   const [revenueSyncs, setRevenueSyncs] = useState(0) // 비트 매출 읽기(sync)가 끝난 횟수(AC-6102.6)
-  const goals = useStatsGoals(today, data.revision + revenueSyncs)
   const uisPeriods = useUisPeriods(uis ? range.current : null, data.revision) ?? UIS_READING
   const report = useReport()
   const { notice, say } = useShortNotice()
@@ -481,6 +480,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const plan = useMemo(() => viewPlan(picked, clock, savedAt), [picked, clock, savedAt])
   const { period, base } = plan
+  // 목표: 끝난 달을 보면 그 달 목표(goal-done-month AC-17801.2), 아니면 오늘이 든 달
+  const goals = useStatsGoals(goalDayOf(period.range, today), data.revision + revenueSyncs)
   // 한 달 보기로 바로 앞과 견주면 처방 골라 보기 표가 작년 같은 날들과도 견준다 — 그 날들 저장된 숫자를 한 번 읽어 카드 날 숫자에 더한다(rx-pick-yoy AC-17603.1).
   // 여러 날에서 달 하나를 고르면 날 숫자 읽기(useStatsData)가 이미 작년 같은 날들을 읽는다
   const yearAgo = useYearAgoDays(period.span === 'month' ? yearAgoOf(period) : null, wideRevision)

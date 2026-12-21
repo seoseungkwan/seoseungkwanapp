@@ -6,7 +6,7 @@ import { createRevenueStore, type RevenueRangeStore } from '@/lib/storage/revenu
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { Goal } from '@/types/goals'
 import type { SavedRevenueDay } from '@/types/revenue'
-import { useStatsGoals } from './useStatsGoals'
+import { goalDayOf, useStatsGoals } from './useStatsGoals'
 
 // 통계 요약 '이번 달 목표'의 서버 읽기·저장 훅 (stats-insights REQ-6102 AC-6102.2·AC-6102.4·AC-6102.5·AC-6102.6, design.md '목표', TASK-1·TASK-9).
 // 하루 매출은 bit-total 규칙(REQ-6903·AC-6906.2, revenueDayValues)이다: 총액이 없고 참고 금액(roughTotal)이 있는 날은 그 금액, 둘 다 없는 날은 뺀다.
@@ -245,5 +245,19 @@ describe('AC-6102.2·AC-6102.5 useStatsGoals: 저장(onSave)', () => {
     })
     expect(failed).toBe(true)
     expect(result.current.goal).toEqual(GOAL)
+  })
+})
+
+describe('AC-17801.1 goalDayOf: 목표를 읽을 날', () => {
+  const TODAY_ = '2026-11-13'
+  it('AC-17801.1: 다 끝난 한 달 그대로면 그 달 말일, 아니면 오늘이다', () => {
+    expect(goalDayOf({ from: '2026-10-01', to: '2026-10-31' }, TODAY_)).toBe('2026-10-31')
+    expect(goalDayOf({ from: '2026-02-01', to: '2026-02-28' }, TODAY_)).toBe('2026-02-28')
+    expect(goalDayOf({ from: '2026-11-01', to: '2026-11-12' }, TODAY_)).toBe(TODAY_)
+    expect(goalDayOf({ from: '2026-10-05', to: '2026-10-31' }, TODAY_)).toBe(TODAY_)
+    expect(goalDayOf({ from: '2026-10-01', to: '2026-10-30' }, TODAY_)).toBe(TODAY_)
+    expect(goalDayOf({ from: '2026-01-01', to: '2026-10-31' }, TODAY_)).toBe(TODAY_)
+    // 오늘이 말일이면 아직 끝나지 않았다
+    expect(goalDayOf({ from: '2026-11-01', to: '2026-11-30' }, '2026-11-30')).toBe('2026-11-30')
   })
 })
