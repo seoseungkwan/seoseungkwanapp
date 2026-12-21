@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "feature": "privacy-wide",
+  "approved_at": "2026-12-21T14:15:27Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6462a7404286b5aba03927a129fb351259649966f45a48bb9286e96022d1c74d",
+  "scope": [
+    "src/lib/forms/*.test.ts",
+    "src/lib/forms/ai.ts",
+    "src/lib/forms/guide.ts",
+    "src/lib/forms/guideAi.ts",
+    "src/lib/forms/guideDrawing.ts",
+    "src/lib/forms/notice.ts",
+    "src/lib/forms/private.test.ts",
+    "src/lib/forms/private.ts",
+    "src/lib/precheck/memo/learn.ts",
+    "src/lib/precheck/memo/privateWide.test.ts"
+  ]
+}
