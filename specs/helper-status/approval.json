@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-status",
-  "approved_at": "2026-12-22T05:29:13Z",
+  "approved_at": "2026-12-22T06:18:14Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "8b8f4b42df29f183283ff922c10805a4db01fc34a0219697b86a7f63e4a59622",
+  "spec_sha256": "b4bfb89c7c968b190307aad09b57ce7b8f9b35b7475f7b0e7a499b8f7c76d748",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -27,6 +27,7 @@
     "src/lib/auth/adminSync.ts",
     "src/lib/autoUpload/helperSeen.test.ts",
     "src/lib/autoUpload/helperSeen.ts",
+    "src/lib/demo/walk.test.data.ts",
     "src/lib/storage/helperSeen.test.ts",
     "src/lib/storage/helperSeen.ts",
     "src/lib/storage/keyClient.test.ts",

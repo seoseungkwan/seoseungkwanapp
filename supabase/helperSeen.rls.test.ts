@@ -165,6 +165,18 @@ describe('REQ-18401 도우미 판과 마지막 연결 때', () => {
     expect(await seen()).toEqual([])
   })
 
+  it('AC-18401.1: 실행 권한 — 로그인 안 한 사람은 열쇠 함수 하나만, 표는 아무 권한도 없다(함수 안 검사와 따로 본다)', async () => {
+    const can = async (role: string) =>
+      Object.values(
+        (await read(`select has_function_privilege('${role}', 'public.note_helper_seen(text,text)', 'execute') as note,
+          has_function_privilege('${role}', 'public.key_helper_seen(text,text)', 'execute') as by_key,
+          has_function_privilege('${role}', 'public.admin_helper_seen_list()', 'execute') as list,
+          has_table_privilege('${role}', 'public.helper_seen', 'select, insert, update, delete, truncate, references, trigger') as any_table`))[0]!,
+      )
+    expect(await can('anon')).toEqual([false, true, false, false])
+    expect(await can('authenticated')).toEqual([true, true, true, false])
+  })
+
   it('AC-18401.2: 원장 · 데스크가 적으면 자기 병원 한 줄에 판과 지금 때가 적히고, 다시 적으면 그 줄이 바뀐다', async () => {
     await become('owner')
     expect(await note('0.28.0')).toBe(true)

@@ -15,7 +15,7 @@
 - Step: Phase 2
 - REQ: REQ-18402
 - AC: AC-18402.1, AC-18402.2, AC-18402.3, AC-18402.4
-- Files: src/lib/storage/helperSeen.ts, src/lib/storage/helperSeen.test.ts, src/lib/storage/keyClient.ts, src/lib/storage/keyClient.test.ts, src/components/quiet/quietRun.ts, src/components/quiet/quietRun.test.ts, src/components/quiet/todayOnly.test.ts, src/components/quiet/QuietUpload.test.tsx, src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/afterQuiet.test.tsx, src/components/autoUpload/AutoUpload.test.tsx, src/components/autoUpload/AutoUpload.snapshot.test.tsx
+- Files: src/lib/storage/helperSeen.ts, src/lib/storage/helperSeen.test.ts, src/lib/storage/keyClient.ts, src/lib/storage/keyClient.test.ts, src/components/quiet/quietRun.ts, src/components/quiet/quietRun.test.ts, src/components/quiet/todayOnly.test.ts, src/components/quiet/QuietUpload.test.tsx, src/lib/demo/walk.test.data.ts, src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/afterQuiet.test.tsx, src/components/autoUpload/AutoUpload.test.tsx, src/components/autoUpload/AutoUpload.snapshot.test.tsx
 - Tests: src/lib/storage/helperSeen.test.ts, src/lib/storage/keyClient.test.ts, src/components/quiet/quietRun.test.ts, src/components/autoUpload/keyIssue.test.ts
 - TDD: required
 

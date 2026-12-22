@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
 import { AdminSyncError, listHelperSeen, listUploadStatus, readCompareFirstMonth, setUploadMonths } from './adminSync'
 
 // 저절로 올리기 — 관리자 쪽 브라우저 함수(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수').
@@ -113,6 +114,21 @@ describe('listHelperSeen(): rpc admin_helper_seen_list → Map<병원 id, Helper
   ])('AC-18403.1: 줄 하나라도 모양이 틀리면(%s) 반쪽 목록 대신 실패다', async (_label, data) => {
     rpc.mockResolvedValue({ data, error: null })
     await caught(listHelperSeen)
+  })
+
+  it('AC-18403.1 · AC-18404.4: 답이 끝없이 안 오면 정한 시간 뒤 실패로 본다(가입 승인 화면이 함께 멈추지 않게)', async () => {
+    vi.useFakeTimers()
+    try {
+      rpc.mockReturnValue(new Promise(() => {}))
+      const failed = vi.fn()
+      void listHelperSeen().catch(failed)
+      await vi.advanceTimersByTimeAsync(SEEN_WAIT_MS - 1)
+      expect(failed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(failed.mock.calls).toEqual([[expect.any(AdminSyncError)]])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('AC-18403.1: 부르기가 실패하면 Supabase 글 없이 실패다', async () => {

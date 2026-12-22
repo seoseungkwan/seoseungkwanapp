@@ -2078,7 +2078,7 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
       expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-240'])
     })
 
-    it('AC-8022.2: 표 위 안내 줄 — 올림 아이콘(16, 꾸밈, muted) + `저절로 올림`(600 ink) · 안내 글(시안 그대로), small ink-2, 최대 폭 920px', async () => {
+    it('AC-8022.2 · AC-18404.5: 표 위 안내 줄 — 올림 아이콘(16, 꾸밈, muted) + `저절로 올림`(600 ink) · 안내 글(시안 그대로), small ink-2, 최대 폭 920px', async () => {
       await renderUploads()
       const note = autoNote()
       expect(note.textContent).toBe(AUTO_NOTE)

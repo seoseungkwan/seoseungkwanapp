@@ -4,7 +4,7 @@ import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
 import type { EmrKind } from '@/types/clinicProfile'
 
 // 가입 승인 '승인' 표의 '도우미' 칸 셈과 글 (specs/helper-status REQ-18403, 시안 docs/mockups/helper-status).
-// 순수 함수만(네트워크 · 저장소 없음). 날짜는 dates.ts, 시각은 Asia/Seoul로 읽어 PC 시간대와 상관없다
+// 네트워크 · 저장소를 쓰지 않는다. 날짜는 dates.ts, 시각은 Asia/Seoul로 읽어 PC 시간대와 상관없다
 
 /** 그 병원 비트 PC가 마지막으로 연결됐을 때의 도우미 판과 때(DB가 준 ISO 글자) */
 export type HelperSeen = { version: string; seenAt: string }
@@ -21,6 +21,18 @@ const KOREA_CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', h
 function clockText(at: Date): string {
   const [hour, minute] = KOREA_CLOCK.format(at).split(':')
   return `${Number(hour) < 12 ? '오전' : '오후'} ${Number(hour) % 12 || 12}:${minute}`
+}
+
+/** 현황은 곁일이라 답을 이만큼만 기다린다. 답이 안 와도 올리기와 가입 승인 화면이 함께 멈추지 않는다 */
+export const SEEN_WAIT_MS = 5_000
+
+/** SEEN_WAIT_MS 안에 답이 안 오면 던진다(보낸 것은 거두지 않는다) */
+export function inTime<T>(work: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('helper seen: 답이 늦음')), SEEN_WAIT_MS)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
 const kindOf = (version: string): HelperKind =>

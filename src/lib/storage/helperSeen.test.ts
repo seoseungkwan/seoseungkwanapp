@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
 import { noteHelperSeen, noteQuietHelper } from './helperSeen'
 
 // 도우미 판 적기 (specs/helper-status REQ-18402). 실제 Supabase에 붙지 않는다
@@ -14,6 +15,8 @@ beforeEach(() => {
   rpc.mockReset().mockResolvedValue({ data: true, error: null })
   supabaseBrowser.mockReset().mockReturnValue({ rpc })
 })
+
+afterEach(() => void vi.useRealTimers())
 
 describe('도우미 판 적기', () => {
   it('AC-18402.2: 로그인한 쪽은 판과 비트 표시만 보낸다', async () => {
@@ -41,5 +44,17 @@ describe('도우미 판 적기', () => {
     }
     supabaseBrowser.mockImplementationOnce(() => { throw new Error('환경 값 없음') })
     await expect(noteHelperSeen('0.30.0', MARK)).resolves.toBeUndefined()
+  })
+
+  it('AC-18402.1 · AC-18402.2: 답이 끝없이 안 와도 정한 시간만 기다린다(올리기 · 열쇠 맡기기가 함께 멈추지 않게)', async () => {
+    vi.useFakeTimers()
+    const never = () => new Promise(() => {})
+    rpc.mockImplementationOnce(never)
+    const done = vi.fn()
+    void Promise.all([noteHelperSeen('0.30.0', MARK), noteQuietHelper({ rpc: vi.fn(never) } as never, '0.30.0')]).then(done)
+    await vi.advanceTimersByTimeAsync(SEEN_WAIT_MS - 1)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })

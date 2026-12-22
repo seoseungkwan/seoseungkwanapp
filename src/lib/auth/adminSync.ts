@@ -1,5 +1,5 @@
 import { isYmd } from '@/lib/analytics/dates'
-import type { HelperSeen } from '@/lib/autoUpload/helperSeen'
+import { inTime, type HelperSeen } from '@/lib/autoUpload/helperSeen'
 import { isFillMonths, type UploadRow } from '@/lib/autoUpload/range'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 
@@ -60,7 +60,7 @@ const HELPER_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
 /** '도우미' 칸. rpc('admin_helper_seen_list') 한 번 → 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
 export async function listHelperSeen(): Promise<Map<string, HelperSeen>> {
   const message = '도우미 현황을 읽지 못했어요'
-  const data = await call(message, (client) => client.rpc('admin_helper_seen_list'))
+  const data = await call(message, (client) => inTime<Reply>(client.rpc('admin_helper_seen_list')))
   if (!Array.isArray(data)) throw new AdminSyncError(message)
   const map = new Map<string, HelperSeen>()
   for (const value of data as unknown[]) {

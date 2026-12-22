@@ -67,8 +67,9 @@ export async function giveUploadKey({ userId, today, open, lane, signal, store =
     const held = await bridge.call('bit.check', old ? {} : { uploadKey: 'state' })
     if (stopped || !held.registered || !held.steps.every((step) => step.ok)) return
     const mark = await bitMarkFor(crypto.subtle, held.institutionCode)
+    if (stopped) return
     await noteHelperSeen(helperVersion, mark)
-    if (old) return
+    if (old || stopped) return
     if (!held.uploadKey || !(await uploadKeyAlive('bit', held.uploadKey))) {
       if (stopped) return
       const key = newUploadKey()
