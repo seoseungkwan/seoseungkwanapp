@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listDaySales } from './daySales'
 
 // 대시보드 매출 읽기 (specs/dash-money AC-18703.1, design.md 4절). Supabase 클라이언트만 가짜다. 권한은 supabase/dashSales.rls.test.ts가 증명한다. 금액은 지어낸 값이다
@@ -11,6 +11,7 @@ vi.mock('@/lib/supabase/browser', () => ({
         range: async () => {
           const reply = server.tables[table]
           if (reply instanceof Error) throw reply
+          if (reply === 'silent') return new Promise(() => {})
           return reply
         },
       }
@@ -46,6 +47,8 @@ beforeEach(() => {
   server.tables = { sales_days: ok(), dash_days: ok() }
   server.asked.length = 0
 })
+
+afterEach(() => void vi.useRealTimers())
 
 describe('listDaySales', () => {
   it('AC-18703.1: 통계 매출 날 줄과 대시보드 날 줄을 그 기간만 읽고, 한쪽에만 있는 날은 그 값이다', async () => {
@@ -86,6 +89,17 @@ describe('listDaySales', () => {
       server.tables.dash_days = broken
       expect(totals(await listDaySales(RANGE))).toEqual([['2026-12-21', 5]])
     }
+  })
+
+  it('AC-18703.1: 대시보드 쪽이 5초 안에 안 오면 기다리지 않고 통계 매출만 준다', async () => {
+    vi.useFakeTimers()
+    server.tables = { sales_days: ok(stats('2026-12-21', 5, '2026-12-22T00:00:00+00:00')), dash_days: 'silent' }
+    let sales: ReadonlyMap<string, { total: number }> | undefined
+    void listDaySales(RANGE).then((read) => (sales = read))
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(sales).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(totals(sales!)).toEqual([['2026-12-21', 5]])
   })
 
   it('AC-18703.1: 통계 매출을 못 읽으면 거절한다', async () => {

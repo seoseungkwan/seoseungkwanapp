@@ -224,6 +224,7 @@ export function BitDashboard({
   // 이 PC 비트에서 읽은 오늘 매출(spec dash-money REQ-18702). selling = 날 숫자는 왔고 매출을 읽는 중
   const [bitSales, setBitSales] = useState<{ day: string; value: DaySales } | null>(null)
   const [selling, setSelling] = useState(false)
+  const [salesMissed, setSalesMissed] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [picked, setPicked] = useState<string | null>(null) // 고른 지난 날. null이면 오늘이라, 연 채 날짜가 바뀌어도 오늘을 따라간다
   const pressedNow = useRef(false) // 직접 눌렀다는 표시: 다음 읽기 하나에만 쓴다
@@ -312,9 +313,16 @@ export function BitDashboard({
         // 오늘 매출은 날 숫자 뒤에 온다: 화면에 보이고, 날 줄이 저장됐으면 오늘 줄에 실어 한 번 더 저장한다(dash-money AC-18702.3)
         onSales: (value, institutionCode) => {
           setSelling(false)
-          if (leaving.signal.aborted || value === null) return
+          if (leaving.signal.aborted) return
+          if (value === null) {
+            // 앞 회차의 매출을 새 환자 수 옆에 두지 않는다: 치우고, 그사이 올라온 저장된 매출을 다시 읽는다(AC-18702.2)
+            setBitSales(null)
+            setSalesMissed((times) => times + 1)
+            return
+          }
           setBitSales({ day: today, value })
-          if (todayRow.length > 0) void saving?.then((saved) => (saved ? saveBitDays({ today, days: todayRow, institutionCode, sales: value }) : false))
+          // 앞 저장을 기다리는 동안 떠났거나 다시 읽기 시작했으면 싣지 않는다: 새 줄을 옛 줄로 덮는다
+          if (todayRow.length > 0) void saving?.then((saved) => (saved && !leaving.signal.aborted ? saveBitDays({ today, days: todayRow, institutionCode, sales: value }) : false))
         },
       }).then((result) => {
         // 떠났거나 개발 모드가 효과를 다시 돌렸다: 취소한 읽기의 답은 쓰지 않는다
@@ -363,7 +371,7 @@ export function BitDashboard({
         }
   // 매출 카드(spec dash-money REQ-18703): 저장 숫자가 새로 올 때(initial)마다 다시 읽는다. 통계 탭이 숨겨진 계정에는 읽지도 보이지도 않는다
   const showSales = !hiddenTabs.includes('/stats')
-  const savedSales = useDaySales(showSales && status.kind === 'data', oldSpan?.from ?? addDays(today, -LOOKBACK_DAYS), oldSpan?.to ?? today, initial)
+  const savedSales = useDaySales(showSales && status.kind === 'data', oldSpan?.from ?? addDays(today, -LOOKBACK_DAYS), oldSpan?.to ?? today, initial, salesMissed)
   const money = {
     sales: savedSales,
     bitSales: !isUis && bitSales?.day === today ? bitSales.value : null,

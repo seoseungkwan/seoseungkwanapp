@@ -44,8 +44,9 @@ begin
     raise exception 'bad rows' using errcode = '22023';
   end if;
   if exists (
-    select 1 from jsonb_to_recordset(p_rows) as r(day date)
+    select 1 from jsonb_to_recordset(p_rows) as r(day date, sales jsonb)
      where r.day is null or r.day > v_today or r.day < v_today - 100
+        or (r.sales is not null and r.day <> v_today) -- 매출은 오늘 줄에만 싣는다. 지난 날은 통계 매출(sales_days)이 맡는다
   ) then
     raise exception 'bad day' using errcode = '22023';
   end if;
@@ -79,8 +80,9 @@ begin
     raise exception 'bad rows' using errcode = '22023';
   end if;
   if exists (
-    select 1 from jsonb_to_recordset(p_rows) as r(day date)
+    select 1 from jsonb_to_recordset(p_rows) as r(day date, sales jsonb)
      where r.day is null or r.day > v_today or r.day < v_today - 100
+        or (r.sales is not null and r.day <> v_today) -- 매출은 오늘 줄에만 싣는다. 지난 날은 통계 매출(sales_days)이 맡는다
   ) then
     raise exception 'bad day' using errcode = '22023';
   end if;

@@ -105,7 +105,7 @@ function SalesMetric({ label, value, why }: { label: string; value: DaySales | n
   return (
     <MetricCard
       label={label}
-      value={total / WON_PER_MAN}
+      value={Math.trunc(total / WON_PER_MAN)} // 버린 값을 넘긴다: 729.8을 넘기면 올라가는 숫자가 730을 지나 729로 내려온다
       format={fmtMan}
       unit="만원"
       sub={pay === null || non === null ? undefined : `급여 ${man(pay)} · 비급여 ${man(non)}`}

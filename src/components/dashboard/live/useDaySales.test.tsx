@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider } from '@/components/shell/viewing'
+import { readViewedHospital } from '@/lib/auth/adminView'
 import type { DaySales } from '@/lib/revenue/daySales'
 import { listDaySales } from '@/lib/storage/daySales'
 import { useDaySales } from './useDaySales'
 
 // 저장된 매출을 언제 읽고 무엇을 남기나 (specs/dash-money AC-18703.2). 저장소는 가짜이고 금액은 지어낸 값이다
 vi.mock('@/lib/storage/daySales', () => ({ listDaySales: vi.fn() }))
+vi.mock('@/lib/auth/adminView', () => ({ readViewedHospital: vi.fn() }))
 
 type Sales = ReadonlyMap<string, DaySales>
 const of = (total: number): Sales => new Map([['2026-12-22', { total, pay: null, non: null }]])
@@ -27,6 +31,7 @@ const settle = (work: () => void) =>
 
 beforeEach(() => {
   reads.length = 0
+  vi.mocked(readViewedHospital).mockReset()
   vi.mocked(listDaySales).mockReset().mockImplementation(() => new Promise((resolve, reject) => void reads.push({ resolve, reject })))
 })
 afterEach(() => {
@@ -88,5 +93,29 @@ describe('useDaySales', () => {
     change({ from: '2025-01-01', to: '2025-04-11' })
     expect(result.current).toBeUndefined()
     expect(listDaySales).toHaveBeenLastCalledWith({ from: '2025-01-01', to: '2025-04-11' })
+  })
+
+  it('AC-18703.4: 다른 의원을 보는 중이면 읽은 뒤에도 그 의원을 보는 중일 때만 쓴다. 끝났거나 못 물었으면 앞 숫자 그대로다', async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => <ViewingProvider viewing={{ hospitalId: 'seen', name: '가짜의원' }}>{children}</ViewingProvider>
+    const { result, rerender } = renderHook(({ again }: { again: number }) => useDaySales(true, FROM, TO, again), { initialProps: { again: 1 }, wrapper })
+    expect(readViewedHospital).not.toHaveBeenCalled() // 읽은 뒤에 묻는다
+    vi.mocked(readViewedHospital).mockResolvedValue('seen')
+    await settle(() => reads[0]!.resolve(of(1)))
+    expect(result.current).toEqual(of(1))
+    vi.mocked(readViewedHospital).mockResolvedValue(null)
+    rerender({ again: 2 })
+    await settle(() => reads[1]!.resolve(of(2)))
+    expect(result.current).toEqual(of(1))
+    vi.mocked(readViewedHospital).mockRejectedValue(new Error('끊김'))
+    rerender({ again: 3 })
+    await settle(() => reads[2]!.resolve(of(3)))
+    expect(result.current).toEqual(of(1))
+  })
+
+  it('AC-18703.4: 보는 중이 아니면 보는 의원을 묻지 않는다', async () => {
+    const { result } = start()
+    await settle(() => reads[0]!.resolve(of(1)))
+    expect(result.current).toEqual(of(1))
+    expect(readViewedHospital).not.toHaveBeenCalled()
   })
 })

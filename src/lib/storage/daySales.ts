@@ -27,11 +27,25 @@ const inRange = <Row>(table: string, columns: string, { from, to }: DateRange) =
   return readAllPages<Row>((first, last) => client.from(table).select(columns).gte('day', from).lte('day', to).order('day', { ascending: true }).range(first, last))
 }
 
-/** 날 → 매출. 통계 매출을 못 읽으면 거절하고, 대시보드 쪽만 못 읽으면 통계 매출만 준다. 금액을 모르는 날은 없다 */
+/** 대시보드 쪽(곁 읽기)을 기다리는 시간. 부르는 쪽 한도(useDaySales 10초)보다 짧아야 통계 매출이라도 보인다 */
+const DASH_WAIT_MS = 5_000
+
+/** 실패했거나 제때 안 오면 빈 줄이다 */
+const orNone = (read: Promise<DashLine[]>) =>
+  new Promise<DashLine[]>((resolve) => {
+    const timer = setTimeout(() => resolve([]), DASH_WAIT_MS)
+    const settle = (rows: DashLine[]) => {
+      clearTimeout(timer)
+      resolve(rows)
+    }
+    read.then(settle, () => settle([]))
+  })
+
+/** 날 → 매출. 통계 매출을 못 읽으면 거절하고, 대시보드 쪽만 못 읽거나 늦으면 통계 매출만 준다. 금액을 모르는 날은 없다 */
 export async function listDaySales(range: DateRange): Promise<ReadonlyMap<string, DaySales>> {
   const [stats, dash] = await Promise.all([
     inRange<SalesLine>('sales_days', 'day,total,insurer,copay,noncovered,other_total,unconfirmed,split_unconfirmed,rough_total,fetched_at', range),
-    inRange<DashLine>('dash_days', 'day,sales,sales_at', range).catch((): DashLine[] => []),
+    orNone(inRange<DashLine>('dash_days', 'day,sales,sales_at', range)),
   ])
   const latest = new Map<string, Dated>()
   for (const row of stats) {

@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { METRIC_ROW } from '@/components/dashboard/summary/DailySection'
 import { ds } from '@/components/ui/classes'
+import { MetricCard } from '@/components/ui/MetricCard'
 import type { DaySales } from '@/lib/revenue/daySales'
 import type { DayPayload } from '@/types/payload'
 import { MoneySection, type MoneySectionProps } from './MoneySection'
 
 // '오늘 매출 · 처방 묶음' 줄 (specs/dash-money REQ-18704, 승인된 시안 docs/mockups/dash-money 1안). 숫자와 묶음 이름은 모두 지어낸 값이다
+// 진짜 카드를 그대로 그리고, 카드에 넘긴 값만 본다
+vi.mock('@/components/ui/MetricCard', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/components/ui/MetricCard')>()
+  return { ...real, MetricCard: vi.fn(real.MetricCard) }
+})
 afterEach(cleanup)
 
 const TODAY = '2026-12-22'
@@ -74,6 +80,16 @@ describe('MoneySection', () => {
     expect(container.querySelector('section')!.style.getPropertyValue('--rise-delay')).toBe('35ms')
     expect(cards().every((card) => card.hasAttribute('data-rise') && card.hasAttribute('data-track'))).toBe(true)
     expect(cards().map((card) => card.querySelector('polyline') !== null)).toEqual([false, true, true, true, true, true, true])
+  })
+
+  it('AC-18704.2·AC-18704.3: 카드에는 버린 만 원 값을 넘긴다 — 올라가던 숫자가 끝값을 넘었다가 내려오지 않는다', () => {
+    const passed = (total: number) => {
+      vi.mocked(MetricCard).mockClear()
+      draw({ sales: new Map([[TODAY, { total, pay: null, non: null }]]) })
+      cleanup()
+      return vi.mocked(MetricCard).mock.calls.find(([props]) => props.label === '오늘 매출')![0].value
+    }
+    expect([7_298_000, 9_999, 0, -129_000].map(passed).map((value) => value + 0)).toEqual([729, 0, 0, -12])
   })
 
   it('AC-18704.3: 그 묶음을 모르는 날이 섞이면 작은 선이 없다', () => {

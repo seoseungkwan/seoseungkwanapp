@@ -1,13 +1,14 @@
 {
   "status": "approved",
   "feature": "dash-money",
-  "approved_at": "2026-12-22T14:08:31Z",
+  "approved_at": "2026-12-22T14:38:16Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2a3d3b9e196ce60250ad35ff0476da8a6f209212ca88f1ef9645a9439b10a686",
+  "spec_sha256": "90883ca6a43e8bfecb143f4b67062b11eb51649cb63b060757cb0f3e63edb82b",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
+    "specs/dash-save/requirements.md",
     "specs/quiet-upload/requirements.md",
     "src/app/(app)/dashboard/page.test.tsx",
     "src/components/dashboard/live/BitDashboard.test.tsx",

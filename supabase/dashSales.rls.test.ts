@@ -205,6 +205,18 @@ describe.each(['원장', '열쇠'] as const)('저장: %s 길', (path) => {
     expect(await saved()).toEqual(before)
   })
 
+  it('AC-18701.3: 오늘이 아닌 날에 실린 sales는 거절이고, sales 없는 지난 날 줄은 지금처럼 저장된다', async () => {
+    await operator()
+    const past = String((await db.query<{ d: string }>(`select ($1::date - 1)::text as d`, [today])).rows[0]!.d)
+    const old = (patients: number, ...sales: [unknown?]): Row => ({ ...row(patients, ...sales), day: past, payload: { schemaVersion: 2, day: past, partial: true, totals: { patients } } })
+    expect(await save(MINE, [old(30)])).toBe(true)
+    expect(await save(MINE, [old(99, SALES)])).toBe('22023')
+    expect(await save(MINE, [old(99, SALES), row(99, SALES)])).toBe('22023')
+    expect(await saved()).toEqual([{ patients: 30, sales: null, at: null }])
+    expect(await save(MINE, [old(31), row(40, SALES)])).toBe(true)
+    expect((await saved()).map(({ patients, sales }) => [patients, sales])).toEqual([[31, null], [40, SALES]])
+  })
+
   it('AC-18701.4: 다른 의원 비트 표시면 거짓이고 저장하지 않는다', async () => {
     expect([await save(OTHERS, [row(1, SALES)]), await save(null, [row(1, SALES)])]).toEqual([false, false])
     expect(await saved()).toEqual([])
@@ -219,11 +231,22 @@ describe('누가 저장하고 읽나', () => {
       await become(who)
       expect([who, await direct()]).toEqual([who, false])
     }
-    await become('boss', true)
-    expect(await direct()).toBe(false)
     await become('anon')
     expect(await direct()).toBe('42501')
     expect(await saved()).toEqual([])
+  })
+
+  it('AC-18701.4: 관리자는 비트 표시가 맞아도 다른 의원을 보는 중에는 저장하지 못하고, 보기를 끝내면 자기 의원에 저장한다', async () => {
+    // 비트 표시 때문에 막힌 것이 아님을 가르려고 관리자 의원과 보는 의원에 같은 표시를 둔다
+    for (const who of ['boss', 'other'] as const) await db.query(`insert into public.auto_upload_status (hospital_id, through_day, bit_mark) values ($1, '2026-12-09', $2)`, [hospital(who), MINE])
+    const direct = (patients: number, sales: unknown) => call('public.save_dash_days($1, $2::jsonb)', [MINE, JSON.stringify([row(patients, sales)])])
+    await become('boss')
+    expect(await direct(5, SALES)).toBe(true)
+    const before = await saved()
+    expect(before).toEqual([{ patients: 5, sales: SALES, at: expect.any(String) }])
+    await become('boss', true)
+    expect(await direct(99, { ...SALES, total: 1 })).toBe(false)
+    expect(await saved()).toEqual(before)
   })
 
   it('AC-18701.4: sales는 그 병원 원장과 보는 중인 관리자에게만 읽히고, 아무도 함수 밖에서 고치지 못한다', async () => {

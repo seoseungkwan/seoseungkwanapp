@@ -238,6 +238,35 @@ describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
     expect(saveBitDays).toHaveBeenCalledTimes(1)
   })
 
+  it('AC-18702.2: 다시 읽기에서 매출만 못 읽으면 앞서 읽은 매출을 치우고 저장된 매출을 다시 읽어 보인다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], '12345678'))
+    await answer({ kind: 'days', days: [...DAYS] })
+    await act(async () => asked().onSales?.(SALES, '12345678'))
+    expect(spoken(revenueCard())).toContain('오늘 매출729만원')
+    expect(listDaySales).toHaveBeenCalledTimes(1)
+    vi.mocked(listDaySales).mockResolvedValue(new Map([at(TODAY, 9_000_000)])) // 그사이 다른 길로 올라온 더 새 매출
+    await act(async () => asked().onSales?.(null, '12345678'))
+    await settle()
+    expect(listDaySales).toHaveBeenCalledTimes(2)
+    expect(spoken(revenueCard())).toBe('오늘 매출900만원')
+  })
+
+  it('AC-18702.2: 날 줄을 저장하는 동안 화면을 떠났으면 그 회차의 매출을 실어 다시 저장하지 않는다(새 줄을 옛 줄로 덮지 않게)', async () => {
+    let done = (saved: boolean) => void saved
+    vi.mocked(saveBitDays).mockImplementation(() => new Promise((resolve) => (done = resolve)))
+    onBitPc()
+    const view = render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], null))
+    await act(async () => asked().onSales?.(SALES, null))
+    view.unmount()
+    await act(async () => done(true))
+    expect(saveBitDays).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-18702.3: 묶음을 읽지 못했거나 날 줄이 저장되지 않았으면 매출도 저장하지 않는다', async () => {
     onBitPc()
     render(<BitDashboard today={TODAY} initial={saved} groups={null} />)
