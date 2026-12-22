@@ -95,6 +95,25 @@ public static class ChartRules
         return new ListFilter(from, to, null, null, null);
     }
 
+    /// <summary>묶음의 첫날 ~ 끝날. 사람이 없으면 null.</summary>
+    private static (string First, string Last)? Span(IReadOnlyList<InputItem> items)
+    {
+        if (items.Count == 0) return null;
+        var dates = items.Select(item => item.Date).OrderBy(date => date, StringComparer.Ordinal).ToArray();
+        return (dates[0], dates[dates.Length - 1]);
+    }
+
+    private static bool Holds(ListFilter filter, string first, string last) => string.CompareOrdinal(filter.From, first) <= 0 && string.CompareOrdinal(filter.To, last) >= 0;
+
+    /// <summary>내원내역 날짜 칸에 넣을 기간(input-period AC-19101.1): 읽은 기간이 묶음을 다 담지 않을 때만 묶음의 첫날 ~ 끝날. 다 담거나 읽지 못했으면 null이다(AC-19101.2).</summary>
+    public static (string First, string Last)? PeriodToSet(ListFilter filter, IReadOnlyList<InputItem> items)
+    {
+        if (filter == null) throw new ArgumentNullException(nameof(filter));
+        if (items == null) throw new ArgumentNullException(nameof(items));
+        if (filter.From == null || filter.To == null || !(Span(items) is (string, string) span)) return null;
+        return Holds(filter, span.Item1, span.Item2) ? null : span;
+    }
+
     /// <summary>
     /// 원본 runAutoRange의 시작 전 확인(13215~13218줄): 내원내역 기간이 묶음 기간을 모두 포함해야 하고, 처방코드 칸은 비었거나 고른 코드와 같아야 한다(대소문자 무시). 문제가 있으면 원본 문구, 없으면 null(AC-036.2).
     /// 제외 체크는 원본과 다르다(design.md 19-1): 칸이 비어도 켜져 있으면 멈추고, 칸에 글자가 있는데 읽지 못해도 멈춘다. 코드로 거른 목록이 뒤집혀 있으면 찾는 환자가 없어 보인다.
@@ -107,11 +126,8 @@ public static class ChartRules
         {
             return "U차트 내원내역 창의 조회 기간을 읽지 못했습니다.\n" + (filter.Error ?? "") + "\n\n내원내역 창을 띄워 주세요.";
         }
-        var dates = items.Select(item => item.Date).OrderBy(date => date, StringComparer.Ordinal).ToArray();
-        if (dates.Length == 0) return null;
-        var first = dates[0];
-        var last = dates[dates.Length - 1];
-        if (string.CompareOrdinal(filter.From, first) > 0 || string.CompareOrdinal(filter.To, last) < 0)
+        if (!(Span(items) is (string first, string last))) return null;
+        if (!Holds(filter, first, last))
         {
             return "기간이 다릅니다.\n\n청구메모: " + first + " ~ " + last + "\nU차트 내원내역: " + filter.From + " ~ " + filter.To
                 + "\n\nU차트 내원내역 기간이 청구메모 기간을 모두 포함하도록 맞춰 주세요.";

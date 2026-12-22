@@ -25,7 +25,7 @@ public sealed class FakeBitCollection
 public sealed class FakeBit : IDisposable
 {
     // C# 5(.NET Framework csc)로 컴파일한다. 한글은 인자로 받는다.
-    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo · extras(처방 표 · 상병 표 등, FakeChart.test.cs)
+    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo · extras(처방 표 · 상병 표 등, FakeChart.test.cs) · dates · dates-max · dates-alert(진짜 날짜 칸, InputPeriod.test.cs)
     // 대화 상자 단추 글은 윈도우 언어를 따라 'OK'가 되므로 뜬 뒤 단추 글을 바꾼다(MessageBox의 모달 고리 안에서 타이머가 돈다)
     // unsaved 모드의 창은 진짜처럼 [확인]·[취소] 둘이고, 어느 단추로 닫혔는지 .dialog-closed에 남긴다(OK·Cancel, AC-017.12)
     private const string Code = @"
@@ -79,6 +79,35 @@ static class FakeBitProgram
         }, IntPtr.Zero);
     }
 
+    static DateTimePicker Picker(string name, string day, int left, string mode)
+    {
+        var picker = new DateTimePicker { Name = name, Format = DateTimePickerFormat.Custom, CustomFormat = ""yyyy-MM-dd"", Left = left, Top = 10, Width = 94 };
+        if (mode == ""dates-max"") picker.MaxDate = new DateTime(2027, 1, 3);
+        picker.Value = DateTime.ParseExact(day, ""yyyy-MM-dd"", null);
+        return picker;
+    }
+
+    // 진짜 윈도우 날짜 칸 둘(input-period AC-19101.6). 프로그램이 알아차린 기간을 .period에 적는다: 보이는 글만 바뀐 것과 가른다
+    // dates-alert는 날짜가 바뀌면 창을 띄우고, 닫히면 .alert-closed를 남긴다
+    static void AddDatePickers(Form visits, string mode, string record, string from, string to)
+    {
+        var first = Picker(""dtpFrom"", from, 360, mode);
+        var last = Picker(""dtpTo"", to, 470, mode);
+        EventHandler changed = delegate
+        {
+            File.WriteAllText(record + "".period"", first.Value.ToString(""yyyy-MM-dd"") + ""~"" + last.Value.ToString(""yyyy-MM-dd""));
+            if (first.Value.Date > last.Value.Date) File.WriteAllText(record + "".crossed"", ""1"");
+            if (mode != ""dates-alert"") return;
+            File.WriteAllText(record + "".alert"", ""1"");
+            MessageBox.Show(visits, ""range"", ""BIT"");
+            File.WriteAllText(record + "".alert-closed"", ""1"");
+        };
+        first.ValueChanged += changed;
+        last.ValueChanged += changed;
+        visits.Controls.Add(first);
+        visits.Controls.Add(last);
+    }
+
     [STAThread]
     static void Main(string[] a)
     {
@@ -116,8 +145,12 @@ static class FakeBitProgram
         visits.Controls.Add(new TextBox { Name = ""txtSch"", Left = 140, Top = 10, Width = 120 });
         visits.Controls.Add(new Button { Name = ""btnSch"", Text = ""search"", Left = 270, Top = 10, Width = 80 });
         visits.Controls.Add(new Panel { Name = ""ctgMain"", Left = 10, Top = 40, Width = 500, Height = 300 });
-        visits.Controls.Add(new TextBox { Name = ""dtpFrom"", Text = from, Left = 360, Top = 10, Width = 100 });
-        visits.Controls.Add(new TextBox { Name = ""dtpTo"", Text = to, Left = 470, Top = 10, Width = 100 });
+        if (mode.StartsWith(""dates"")) AddDatePickers(visits, mode, record, from, to);
+        else
+        {
+            visits.Controls.Add(new TextBox { Name = ""dtpFrom"", Text = from, Left = 360, Top = 10, Width = 100 });
+            visits.Controls.Add(new TextBox { Name = ""dtpTo"", Text = to, Left = 470, Top = 10, Width = 100 });
+        }
         if (mode == ""code-filter"")
         {
             visits.Controls.Add(new TextBox { Name = ""txtOdrCod"", Text = codeFilter, Left = 520, Top = 40, Width = 80 });

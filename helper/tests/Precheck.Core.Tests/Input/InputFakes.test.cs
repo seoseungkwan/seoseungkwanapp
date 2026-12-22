@@ -171,6 +171,19 @@ internal sealed class FakeChartUi : IChartUi
         return Filter;
     }
 
+    /// <summary>날짜 칸 맞추기(input-period AC-19101.1). 비우면 맞추지 못하는 화면이다. 답이 null이면 맞춘 것.</summary>
+    public Func<string, string, string?>? SetPeriod { get; set; }
+
+    /// <summary>맞추라고 받은 기간들.</summary>
+    public List<(string From, string To)> Periods { get; } = new List<(string From, string To)>();
+
+    public string? SetListPeriod(string from, string to)
+    {
+        Note("set-period");
+        Periods.Add((from, to));
+        return SetPeriod == null ? "가짜 까닭" : SetPeriod(from, to);
+    }
+
     public string? ReadMemo()
     {
         Note("read");

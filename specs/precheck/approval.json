@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "precheck",
-  "approved_at": "2026-11-27T08:24:39Z",
-  "approved_via": "user-prompt",
-  "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "281436a887bc54d761807682202cbddc147f59cd77ed8d76c2c8e031e03ec9b8",
+  "approved_at": "2026-12-22T23:07:49Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "095e2c4a35efcb8691fe8e16d3b7e7b7cd142af26755092a1d0a68a84f41609a",
   "scope": [
     ".github/workflows/helper.yml",
     ".gitignore",

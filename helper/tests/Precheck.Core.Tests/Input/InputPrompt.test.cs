@@ -54,7 +54,7 @@ public class InputPromptTests
         Assert.Contains("입력하는 동안 마우스와 키보드를 쓰지 마세요.", plain, StringComparison.Ordinal);
         // 원본 runAutoRange 확인 글의 주의: 내원내역 기간·미저장 작업·열린 내원의 진료일
         Assert.Contains("내원내역", plain, StringComparison.Ordinal);
-        Assert.Contains("기간", plain, StringComparison.Ordinal);
+        Assert.Contains("날짜가 다르면 10/27로 저절로 맞춥니다", plain, StringComparison.Ordinal);
         Assert.Contains("저장", plain, StringComparison.Ordinal);
         Assert.DoesNotContain("빼는 환자", plain, StringComparison.Ordinal);
         Assert.Contains("빼는 환자 3명", InputPrompt.Build(Sample.Items(1), Sample.Registration, 3), StringComparison.Ordinal);

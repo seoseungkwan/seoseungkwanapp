@@ -336,7 +336,15 @@ public sealed class InputRunner
         try
         {
             var filter = ui.ReadListFilter();
+            // 날짜가 묶음을 다 담지 않으면 사람 대신 한 번 맞추고 다시 읽는다(input-period REQ-19101). [확인] 뒤, 첫 사람 앞인 여기뿐이다
+            string? unset = null;
+            if (ChartRules.PeriodToSet(filter, items) is (string first, string last))
+            {
+                unset = ui.SetListPeriod(first, last);
+                filter = ui.ReadListFilter();
+            }
             var problem = ChartRules.ListProblem(filter, items, code);
+            if (unset != null) problem = (problem ?? "U차트 내원내역 날짜를 맞추다 멈췄습니다.") + "\n(저절로 맞추지 못했습니다: " + unset + ")";
             if (problem != null) return new BatchStop(InputErrors.Stopped, problem);
 
             // 내원내역 기간의 줄 수를 미리 안다(memo-input-speed AC-18301.1). 못 읽으면 모르는 것으로 두고 지금 방식으로 한다

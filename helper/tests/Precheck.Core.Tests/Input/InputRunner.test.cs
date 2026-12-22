@@ -202,11 +202,12 @@ public class InputRunnerTests
         Assert.Equal(InputStatus.Finished, outcome.Status);
         Assert.All(outcome.Results, result => Assert.Equal(InputResults.Done, result.Result));
         Assert.Equal(3, rig.Ui.Saves);
-        // IChartUi에는 내원내역 기간을 고치는 일이 없다: 읽기만 한다
-        Assert.DoesNotContain(typeof(IChartUi).GetMethods(), method => method.Name.IndexOf("SetList", StringComparison.Ordinal) >= 0);
+        // 다 담고 있으면 날짜 칸을 건드리지 않는다. 고치는 길은 SetListPeriod 하나다(input-period AC-19101.2)
+        Assert.Empty(rig.Ui.Periods);
+        Assert.Single(typeof(IChartUi).GetMethods(), method => method.Name.IndexOf("SetList", StringComparison.Ordinal) >= 0);
     }
 
-    [Fact(DisplayName = "AC-017.3 내원내역 기간이 묶음을 다 포함하지 않으면 [확인] 뒤 첫 사람을 열기 전에 원본 문구로 멈춘다(모두 미처리)")]
+    [Fact(DisplayName = "AC-017.3 내원내역 기간이 묶음을 다 포함하지 않으면 날짜를 맞추지 못하는 화면이면 [확인] 뒤 첫 사람을 열기 전에 원본 문구로 멈춘다(모두 미처리)")]
     public void PeriodDoesNotCover()
     {
         var rig = new RunnerRig();
