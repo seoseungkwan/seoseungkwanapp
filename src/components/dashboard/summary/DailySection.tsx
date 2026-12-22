@@ -47,8 +47,8 @@ const UIS_CELL: Pick<CountCell, 'value' | 'emptyText'> = { value: null, emptyTex
 // 숫자 카드 줄(시안 .metrics): 숫자가 있든 없든 여섯 칸(first90 AC-4404.1, desk-feedback AC-6302.3·AC-6302.4).
 // 768px 미만은 2열 3줄(mobile-ui AC-18701.1, DOM 차례 그대로) · 사이 10px. 768px 이상은 그대로 한 줄 여섯 칸이다
 export const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
-// 끝에 매출 카드가 있는 일곱 칸(dash-money AC-18704.1): 금액 글이 긴 마지막 칸이 가장 넓다. 768px 미만은 같은 2열이다
-export const METRIC_ROW_SALES = 'grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
+// 끝에 매출 카드가 있는 일곱 칸(dash-money AC-18704.1): 금액 글이 긴 마지막 칸이 가장 넓다. 768~899px(세로로 든 태블릿)은 세 자리 숫자가 칸을 넘어 네 칸씩 두 줄, 768px 미만은 같은 2열이다
+export const METRIC_ROW_SALES = 'grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-[900px]:grid-cols-4 max-md:grid-cols-2 max-md:gap-2.5'
 // 오늘 하루 덩어리(시안 .daily, 카드가 아니다): 머리 줄과 알림 아래
 export const DAILY = 'mt-6 max-md:mt-5'
 // 제목 줄(시안 .between.panel-title): 왼쪽 제목 · 오른쪽 기준일 묶음, 아래 17px

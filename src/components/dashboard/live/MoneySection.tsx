@@ -16,8 +16,8 @@ import type { DayPayload } from '@/types/payload'
 // 숫자를 모르면 "–"와 까닭 글이다(0을 지어내지 않는다). 등장을 위 줄보다 늦추면 카드가 보이기 전에 숫자가 다 올라가 버려 같은 박자(160 + 칸·83ms)를 쓴다
 
 const COLUMNS = 6
-/** 매출 카드 자리: 하루 분석 줄의 일곱째 칸 */
-const SALES_AT = 6
+/** 매출 카드의 등장 차례: 첫 칸(환자 수)과 함께. 자리대로 일곱째(658ms)면 카드가 보이기 전에 숫자가 다 올라가 버린다(숫자는 놓이자마자 700ms 동안 센다) */
+const SALES_BEAT = 0
 /** 위 줄과 비슷한 높이(142px): 묶음 카드에는 보조 글이 없어 그대로 두면 낮아져 작은 선이 숫자와 겹친다. 폰 카드는 선이 숫자 아래라 그대로 둔다 */
 const TALL = 'md:min-h-35.5'
 const WON_PER_MAN = 10_000
@@ -106,7 +106,7 @@ export function SalesCard({ today, day, sales, bitSales, waiting }: SalesCardPro
   const isToday = day === today
   const label = isToday ? '오늘 매출' : '매출'
   const value = (isToday ? bitSales : null) ?? sales?.get(day) ?? null
-  if (value === null) return <EmptyMetric label={label} text={whyNoSales(isToday, sales, waiting)} index={SALES_AT} featured />
+  if (value === null) return <EmptyMetric label={label} text={whyNoSales(isToday, sales, waiting)} index={SALES_BEAT} featured />
   const { total, pay, non } = value
   return (
     <MetricCard
@@ -123,7 +123,7 @@ export function SalesCard({ today, day, sales, bitSales, waiting }: SalesCardPro
         )
       }
       featured
-      delay={RISE.metric(SALES_AT)}
+      delay={RISE.metric(SALES_BEAT)}
     />
   )
 }

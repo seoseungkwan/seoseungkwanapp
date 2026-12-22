@@ -548,7 +548,7 @@ describe('등장 차례 (AC-17204.5)', () => {
   it('AC-17204.5: 숫자 카드는 160 + i·83ms, Q 띠 540 · 보고 590 · 흐름 640 · 재고 690 · 무상 수리 740ms, 나머지는 790 + i·50ms로 떠오른다', async () => {
     await dataBoard()
     expect(metricCards().map((card) => card.hasAttribute('data-rise'))).toEqual([true, true, true, true, true, true, true])
-    expect(metricCards().map(riseDelay)).toEqual(['160ms', '243ms', '326ms', '409ms', '492ms', '575ms', '658ms'])
+    expect(metricCards().map(riseDelay)).toEqual(['160ms', '243ms', '326ms', '409ms', '492ms', '575ms', '160ms'])
     expect(riseDelay(riseOf(qBand()))).toBe('540ms')
     expect(riseDelay(reportCard())).toBe('590ms')
     expect(riseDelay(riseOf(region('기간별 흐름')))).toBe('640ms')

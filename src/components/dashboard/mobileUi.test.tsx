@@ -74,7 +74,7 @@ const PC = {
   main: 'flex min-w-0 flex-[1.67] flex-col gap-4.25',
   side: 'flex min-w-0 flex-1 flex-col gap-4.25 empty:hidden',
   moreCharts: 'mt-4.25 grid grid-cols-2 gap-4.25',
-  skeletonNumbers: 'mt-4.25 grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25', // 매출까지 일곱 칸(dash-money AC-18704.1)
+  skeletonNumbers: 'mt-4.25 grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-[900px]:grid-cols-4', // 매출까지 일곱 칸(dash-money AC-18704.1)
   skeletonBoard: 'mt-5.25 flex items-start gap-4.25',
   skeletonCharts: 'mt-4.25 grid grid-cols-2 gap-4.25',
   spark: 'absolute right-[11%] bottom-5.25 h-7.5 w-[36%] overflow-visible text-accent',

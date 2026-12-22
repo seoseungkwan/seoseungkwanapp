@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { DashboardSkeleton } from './DashboardSkeleton'
 
 // 저장 숫자를 읽는 동안의 뼈대 (dashboard-ux REQ-2701 AC-2701.1, design.md §2, 시안 docs/mockups/dashboard-ux/index.html skeleton()).
@@ -31,6 +32,19 @@ describe('AC-2701.1: 저장 숫자를 읽는 동안의 뼈대', () => {
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()
+  })
+})
+
+describe('AC-18704.1: 뼈대의 숫자 칸 수', () => {
+  it('AC-18704.1: 통계 탭이 숨겨진 계정은 매출 자리 없이 예전 여섯 칸 · 예전 격자다 — 그려질 때 칸이 바뀌지 않게', () => {
+    const { container } = render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <DashboardSkeleton />
+      </HiddenTabsProvider>,
+    )
+    const numbers = container.querySelector('[data-part="numbers"]')!
+    expect(numbers.children).toHaveLength(6)
+    expect(numbers.className.split(' ')).toEqual(expect.arrayContaining(['grid-cols-[1.17fr_repeat(4,1fr)_1.25fr]']))
   })
 })
 

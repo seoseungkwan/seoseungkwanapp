@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dash-money",
-  "approved_at": "2026-12-22T22:31:42Z",
+  "approved_at": "2026-12-22T22:47:05Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "8d130a18922b056b44fdd18f397b302bc72161addc4de9157254d4f81c10db1c",
+  "spec_sha256": "e865ae71676cf709d8085030d1ff0a1a737fad3f6327116fa3aaec55ba98b9db",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",

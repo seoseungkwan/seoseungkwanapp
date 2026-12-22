@@ -11,7 +11,7 @@ import { DashboardSkeleton } from '@/components/dashboard/live/DashboardSkeleton
 import { LOOKBACK_DAYS, readBitDays, type ReadResult } from '@/components/dashboard/live/readBitDays'
 import { readDashboardGroups, type DashboardGroups } from '@/components/dashboard/live/rxGroups'
 import { queryLocation } from '@/components/location/clients'
-import { RoleProvider } from '@/components/shell/role'
+import { HiddenTabsProvider, RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import { errorInfo } from '@/lib/errors'
@@ -451,6 +451,16 @@ describe('AC-601.14·AC-516.1: 저장 숫자를 한 번 읽어 처음 자료로 
     const html = withoutIds(container.innerHTML)
     cleanup()
     expect(html).toBe(markupOf(<DashboardSkeleton />))
+  })
+
+  it('AC-18704.1: 통계 탭이 숨겨진 계정의 뼈대는 매출 자리가 없는 여섯 칸이다', () => {
+    onBitPc()
+    const { container } = render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <LiveDashboard today={TODAY} />
+      </HiddenTabsProvider>,
+    )
+    expect(container.querySelector('[data-part="numbers"]')!.children).toHaveLength(6)
   })
 
   it('AC-601.14·AC-516.1: 줄이 있으면 { kind: "data", days }를 처음 자료로 넘긴다 — 비트 PC가 아니면 저장 숫자만 그린다', async () => {

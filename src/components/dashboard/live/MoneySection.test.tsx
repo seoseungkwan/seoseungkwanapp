@@ -71,10 +71,10 @@ describe('SalesCard (하루 분석 줄 일곱째 칸)', () => {
     expect(spoken(drawSales({ day: '2026-12-21' }))).toBe('매출543만원')
   })
 
-  it('AC-18704.3: 앞 여섯 칸에 이어 일곱째 박자(160 + 6·83ms)로 떠오르고 작은 선은 없다. 값이 없어도 같다', () => {
+  it('AC-18704.3: 첫 칸(환자 수)과 같은 때(160ms)에 떠올라 숫자가 올라가는 것이 보이고 작은 선은 없다. 값이 없어도 같다', () => {
     for (const sales of [SALES, null]) {
       const card = drawSales({ sales })
-      expect(delays([card])).toEqual(['658ms'])
+      expect(delays([card])).toEqual(['160ms'])
       expect(card.hasAttribute('data-rise') && card.hasAttribute('data-track')).toBe(true)
       expect(card.querySelector('polyline')).toBeNull()
       cleanup()
