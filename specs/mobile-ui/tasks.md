@@ -58,3 +58,8 @@
 - Files: specs/mobile-ui/tasks.md
 - Tests: (브라우저로 잼 — 배포 직후 운영 체험판에 412 × 915 isMobile, 모든 탭, 6초 뒤 innerWidth. 로컬 빌드는 이 PC 메모리가 모자라 운영 체험판으로 잰다)
 - TDD: exempt
+- 결과(2026-12-23):
+  - 운영 06d8c908에서 재니 24개 탭 중 21개가 412였다. 재고 1,004 · 수입지출 819 · 청구 422는 넓었다 → TASK-7로 고쳤다.
+  - 운영 689f2d71(dpl_8UtGdxEKFq72t1RNixPGAzuJXPSV)에서 다시 재니 24개 탭이 모두 innerWidth 412 · scrollWidth 412였다(체험판, 412 × 915 isMobile, 6초).
+    - 잰 탭: 대시보드 · 통계 · 환자 · 청구 · 예약 · 업무일지 · 수납일지 · 카톡 · 재고 · 주소록 · 직원 · 고시 · 공지 · 일정 · 자료실 · 서식 · AI 보고 · MediAi · 수입지출 · ERP · 설정 · 관리자 · 컨설팅 · 입지.
+  - 앱 확인 파일: `/.well-known/assetlinks.json`은 200 application/json이었다. `/.Well-Known/…` · `/.WELL-KNOWN/ASSETLINKS.JSON`은 307 → /login이었다.
