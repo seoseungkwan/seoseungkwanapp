@@ -27,10 +27,18 @@
 - Tests: src/components/patients/mobileUi.test.tsx, src/components/shell/mobileWidth.test.tsx
 - TDD: required
 
-## TASK-4: 합친 뒤 폰 폭 재기
+## TASK-5: 검토 뒤 고침
 - Step: Phase 2
+- REQ: REQ-18702, REQ-18703, REQ-18704
+- AC: AC-18702.1, AC-18703.1, AC-18703.2, AC-18703.5, AC-18704.1, AC-18704.4
+- Files: src/components/dashboard/live/ReadStatus.tsx, src/components/dashboard/mobileUi.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/mobileUi.test.tsx, src/components/patients/PlanCountTool.tsx, src/components/patients/PlanCountTool.test.tsx, src/components/patients/FollowupTool.tsx, src/components/patients/FollowupTool.test.tsx, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/KakaoSendPanel.tsx, src/components/patients/KakaoSendPanel.test.tsx, src/components/patients/mobileUi.test.tsx
+- Tests: src/components/dashboard/mobileUi.test.tsx, src/components/stats/board/mobileUi.test.tsx, src/components/patients/mobileUi.test.tsx
+- TDD: required
+
+## TASK-4: 올린 뒤 폰 폭 재기
+- Step: Phase 3
 - REQ: REQ-18705
 - AC: AC-18705.3
 - Files: specs/mobile-ui/tasks.md
-- Tests: (브라우저로 잼 — 로컬 빌드에 412 × 915 isMobile, 모든 탭, 6초 뒤 innerWidth)
+- Tests: (브라우저로 잼 — 배포 직후 운영 체험판에 412 × 915 isMobile, 모든 탭, 6초 뒤 innerWidth. 로컬 빌드는 이 PC 메모리가 모자라 운영 체험판으로 잰다)
 - TDD: exempt

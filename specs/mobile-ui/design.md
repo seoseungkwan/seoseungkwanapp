@@ -36,3 +36,11 @@
 ## 5. 확인
 - 각 TASK: 고친 파일의 시험(클래스에 `max-md:` 값이 있고 PC 클래스가 그대로인지) + 관련 기존 시험.
 - 다 합친 뒤(AC-18705.3): 운영 체험판과 같은 흉내(412 × 915 isMobile, 쿠키 `ssk_demo=1`)를 로컬 빌드에 걸어 모든 탭을 열고 6초 기다린 뒤 `innerWidth`가 412인지 잰다. 412 · 1440 너비 사진(대시보드 · 통계 · 환자)도 찍는다. 1440은 고치기 전과 같아야 한다.
+
+## 6. 검토 뒤 고침 (TASK-5, 2026-12-23 독립 검토 · 코덱스 검토)
+- 대시보드 읽기 단추(AC-18702.1): `ReadStatus.tsx` 단추 묶음은 폰에서 `grid`가 되는데 `justify-end`가 남아 칸이 내용 폭으로 오른쪽에 붙었다 → `max-md:justify-stretch`. 오른쪽 칸 `max-w-150`은 폰에서 `max-md:max-w-none`.
+- 통계 의사랑 [자료 불러오기](AC-18703.1): PeriodHead 밖에서 받은 단추라 PeriodHead 클래스가 닿지 않는다 → `StatsScreen.tsx` PageHeadline className에 `max-md:[&>:last-child]:items-stretch`(오른쪽 세로 칸의 아이들을 꽉 찬 폭으로). PageHeadline · PullButton은 바꾸지 않는다.
+- 통계 [보고] 안쪽(AC-18703.5): `report/ReportTab.tsx` 격자에 `max-md:grid-cols-1`, 체크 목록 aside에 `max-md:static max-md:max-h-none`(한 열에서 붙어 따라오면 미리 보기를 가린다).
+- 환자 고르기 묶음(AC-18704.1): 묶음을 담은 격자의 저절로 정해지는 칸은 안 줄어드는 단추 폭만큼 늘어난다 → `PlanCountTool.tsx` 고르기 격자와 `FollowupTool.tsx` FILTER_BAR · FIELD(폰에서 grid)에 `max-md:grid-cols-[minmax(0,1fr)]`.
+- 카톡 패널(AC-18704.4): `KakaoPanel.tsx` · `KakaoSendPanel.tsx`의 `grid-cols-[minmax(0,1fr)_300px]`에 `max-md:grid-cols-1`, 문구 목록 `w-100`에 `max-md:w-[min(25rem,calc(100vw-3rem))]`.
+- `SummaryRow.tsx`의 하는 일 없는 `max-md:grid-cols-2`(2칸 줄)는 뺀다.
