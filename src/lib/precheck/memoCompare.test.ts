@@ -491,6 +491,7 @@ describe('AC-016.6·AC-016.7 visitMemos: 진료마다 비교 상태', () => {
     const rows = visitMemos([visit('v1', '1'), visit('v2', '2')], [view('v1', ours), view('v2', ours)], { atLoad: memos, latest: memos, journal: none })
     expect(rows.map((r) => r.compare)).toEqual(['같음', '같음'])
     expect(rows.map((r) => r.text)).toEqual(['◈가\n◈나\n사유.', '◈가\n\n \n◈나\n사유.\n'])
+    expect(rows.map((r) => r.gapOnly)).toEqual([true, true])
     const plan = inputPlan(rows)
     expect(plan.batch).toEqual([])
     expect(plan.done).toEqual([
@@ -506,6 +507,6 @@ describe('AC-016.6·AC-016.7 visitMemos: 진료마다 비교 상태', () => {
     const keys = Object.keys(inBit)
     const rows = visitMemos(keys.map((key) => visit(key, key.slice(1))), keys.map((key) => ({ ...view(key, ours), edited: key === 'v4' })), { atLoad: memos, latest: memos, journal: none })
     expect(rows.map((r) => r.compare)).toEqual(['다름', '다름', '다름', '다름', '다름'])
-    expect(rows.every((r) => r.text === ours)).toBe(true)
+    expect(rows.every((r) => r.text === ours && !('gapOnly' in r))).toBe(true)
   })
 })

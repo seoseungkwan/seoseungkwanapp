@@ -296,6 +296,8 @@ export type VisitMemo = {
   unfinished: boolean
   compare: MemoCompare
   inBit?: string
+  /** 고치지 않은 메모와 비트 글이 빈 줄만 달라 text가 비트 글인 줄(memo-blank-choice AC-18803.1). 그때만 칸이 있고 compare는 같음이다 */
+  gapOnly?: true
   approved?: string
   declined?: true
   appended?: string

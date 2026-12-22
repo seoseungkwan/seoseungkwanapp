@@ -2,7 +2,7 @@
 
 import { Fragment, useId } from 'react'
 import { ds } from '@/components/ui/classes'
-import { gapOrder, LINE_GAP_LABELS, LINE_GAPS, type PhraseTemplates } from '@/lib/precheck/memo'
+import { gapOff, gapOrder, LINE_GAP_LABELS, LINE_GAPS, type PhraseTemplates } from '@/lib/precheck/memo'
 import { TemplateField } from './TemplateField'
 import { CheckField, errorOf, SelectField, TextField, withTpl, type TabProps } from './fields'
 
@@ -32,7 +32,7 @@ function LineGapField({ draft, errors, onChange }: TabProps) {
   const helpId = useId()
   const sampleId = useId()
   const gap = String(draft.TPL.lineGap ?? LINE_GAPS[0])
-  const off = draft.TPL.lineJoin === 'oneLine' || String(draft.TPL.sentence ?? '').trim() !== ''
+  const off = gapOff(draft.TPL)
   const error = errorOf(errors, 'TPL.lineGap')
   const pick = (value: string) => {
     const next = withTpl(draft, 'lineGap', value)

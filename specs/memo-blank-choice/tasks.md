@@ -15,9 +15,9 @@
 ## TASK-2: 빈 줄만 다른 비트 메모
 - Step: Phase 1
 - REQ: REQ-18803
-- AC: AC-18803.1, AC-18803.2
-- Files: src/lib/precheck/memoCompare.ts, src/lib/precheck/memoCompare.test.ts
-- Tests: src/lib/precheck/memoCompare.test.ts
+- AC: AC-18803.1, AC-18803.2, AC-18803.3, AC-18803.4
+- Files: src/lib/precheck/memoCompare.ts, src/lib/precheck/memoCompare.test.ts, src/types/precheck.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts
+- Tests: src/lib/precheck/memoCompare.test.ts, src/workers/precheck/jobs.test.ts
 - TDD: required
 
 ## TASK-3: 설정 칸
@@ -25,5 +25,5 @@
 - REQ: REQ-18804
 - AC: AC-18804.1, AC-18804.2, AC-18804.3, AC-18804.4
 - Files: src/components/settings/phrases/BasicTab.tsx, src/components/settings/phrases/BasicTab.test.tsx, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases*.test.tsx
-- Tests: src/components/settings/phrases/BasicTab.test.tsx
+- Tests: src/components/settings/phrases/BasicTab.test.tsx, src/components/settings/HospitalPhrases.test.tsx
 - TDD: required

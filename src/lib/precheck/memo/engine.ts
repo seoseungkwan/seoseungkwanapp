@@ -5,7 +5,7 @@ import {
 } from './chart'
 import { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 import { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
-import { gapOrder } from './lineGap'
+import { activeGap, gapOrder } from './lineGap'
 import { DEFAULT_ARA } from './phrases'
 import type { DrugChoice, DrugPlace, LineFact, MemoCode, MemoDictionary, MemoItem, MemoParts, MemoSegment, MemoTables, MemoVisit, Phrases, PrevCartilage, QuantityMap, Region, RxAddition } from './types'
 
@@ -2498,7 +2498,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const froms = [...head, ...(styled && pl.length ? [NO_SOURCE] : []), ...reasonLines.map(() => NO_SOURCE)]
     // 빈 줄 모양(TPL.lineGap, memo-blank-choice)은 줄과 출처를 같은 차례로 옮긴다
     const all = memo.split('\n')
-    const shown = gapOrder(all, TPL.lineGap, reasonLines.length ? all.length - reasonLines.length : -1)
+    const shown = gapOrder(all, activeGap(TPL), reasonLines.length ? all.length - reasonLines.length : -1)
     const out = gapify(shown.map((at) => (at < 0 ? '' : all[at])).join('\n'))
     noteFacts(v, out, froms.length === all.length ? shown.map((at) => (at < 0 ? NO_SOURCE : froms[at])) : null)
     return out

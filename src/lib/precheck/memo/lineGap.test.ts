@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { learnSetup, overlayVisit } from '@/workers/precheck/learnJobs'
 import type { RxLine, Visit } from '@/types/precheck'
 import { createMemoEngine, diffPhrases, ourClinicPhrases, validatePhrases, type LearnRule, type Phrases } from './index'
-import { gapOrder, LINE_GAP_LABELS, LINE_GAPS } from './lineGap'
+import { activeGap, gapOrder, LINE_GAP_LABELS, LINE_GAPS } from './lineGap'
 
 // 청구메모 빈 줄 모양(specs/memo-blank-choice). 차트 글 · 문구는 지어낸 값이다
 
@@ -64,6 +64,12 @@ describe('REQ-18801 빈 줄 모양', () => {
     }
   })
 
+  it('AC-18801.6: activeGap은 칸이 꺼진 병원 · 고르지 않은 병원 · 모르는 값이면 region이다', () => {
+    expect(activeGap({ lineGap: 'all' })).toBe('all')
+    for (const tpl of [{}, { lineGap: 'toString' }, { lineGap: 'all', lineJoin: 'oneLine' }, { lineGap: 'all', sentence: '{시술목록}' }]) expect(activeGap(tpl), JSON.stringify(tpl)).toBe('region')
+    expect(activeGap({ lineGap: 'none', lineJoin: 'lines', sentence: ' ' })).toBe('none')
+  })
+
   it('AC-18801.7: 네 값만 받고, 없으면 칸을 더하지 않는다', () => {
     for (const gap of LINE_GAPS) {
       const result = validatePhrases(phrases({ lineGap: gap }))
@@ -92,11 +98,12 @@ describe('REQ-18801 빈 줄 모양', () => {
 describe('REQ-18802 학습과 함께', () => {
   const when = { codes: ['LA247'], regions: [], chartWords: [], withCodes: [], doctors: [] }
   const rule = (patch: Partial<LearnRule>): LearnRule => ({ id: 'l00000001', name: '가상', kind: 'replace', from: '', to: '', after: '', when, on: true, left: 3, made: '2026-12-01', ...patch })
-  const overlay = (gap: string, learned: LearnRule[]) => {
-    const p = phrases({ lineGap: gap, ia2: '사유.' })
+  const overlay = (gap: string, learned: LearnRule[], patch: Record<string, unknown> = {}) => {
+    const p = phrases({ lineGap: gap, ia2: '사유.', ...patch })
     const engine = createMemoEngine(p, {})
     const v = engine.prepareVisit(visit(CHART, ROWS))
-    const result = overlayVisit(v, engine.fullText(v), learnSetup({ ...p, learned }), true)
+    const text = engine.fullText(v)
+    const result = overlayVisit(v, text, learnSetup({ ...p, learned }), true, { facts: engine.lineFacts(v) })
     expect(result.origins.map((origin) => origin.line).join('\n')).toBe(result.text)
     return result.text
   }
@@ -115,5 +122,34 @@ describe('REQ-18802 학습과 함께', () => {
     expect(overlay('none', [add, tail, drop])).toBe('◈SSNB\n더한 줄\n◈IA injection of - shoulder\n사유.\n끝 줄')
     expect(overlay('reason', [add, drop])).toBe('◈SSNB\n더한 줄\n◈IA injection of - shoulder\n\n사유.')
     expect(overlay('reason', [dropReason, swap])).toBe('◈SSNB 바꿈\n◈관절조영 시행\n◈IA injection of - shoulder')
+  })
+
+  it('AC-18802.2: reason에서 학습이 사유를 모두 빼면 끝에 줄을 더해도 빈 줄이 없다', () => {
+    expect(overlay('reason', [dropReason, tail])).toBe('◈SSNB\n◈관절조영 시행\n◈IA injection of - shoulder\n끝 줄')
+    const first = rule({ id: 'l00000006', kind: 'remove', from: '사유 첫 줄.' })
+    expect(overlay('reason', [first, tail], { ia2: '사유 첫 줄.\n사유 둘째 줄.' })).toBe('◈SSNB\n◈관절조영 시행\n◈IA injection of - shoulder\n\n사유 둘째 줄.\n끝 줄')
+  })
+
+  it('AC-18801.6: 한 줄 문장 틀 · 한 줄로 이어쓰기 병원은 학습을 덧씌워도 lineGap과 상관없다', () => {
+    const quiet = rule({ id: 'l00000007', kind: 'remove', from: '없는 줄' })
+    for (const patch of [{ sentence: '{시술목록} 시행함' }, { lineJoin: 'oneLine' }]) {
+      for (const learned of [[quiet], [tail], [dropReason]]) {
+        const now = overlay('region', learned, patch)
+        for (const gap of LINE_GAPS) expect(overlay(gap, learned, patch), gap).toBe(now)
+      }
+    }
+  })
+
+  it('AC-18702.4: 사유가 여러 줄이어도 부위를 보는 줄 학습은 그 부위의 줄만 뺀다', () => {
+    const engine = createMemoEngine(phrases(), {})
+    const v = engine.prepareVisit(visit(['Rt shoulder pain', 'Rt SSNB', 'Rt knee IA'], [rx('LA247'), rx('KK090')]))
+    const text = engine.fullText(v)
+    expect(text).toBe('◈SSNB\n\n◈IA injection of - knee\n\n사유 첫 줄.\n사유 둘째 줄.')
+    const only = (region: string) => {
+      const learned = [rule({ id: 'l00000008', kind: 'remove', from: 'IA injection of - knee', when: { ...when, codes: ['KK090'], regions: [region], line: true } })]
+      return overlayVisit(v, text, learnSetup({ ...phrases(), learned }), true, { facts: engine.lineFacts(v) }).text
+    }
+    expect(only('shoulder')).toBe(text)
+    expect(only('knee')).toBe('◈SSNB\n\n사유 첫 줄.\n사유 둘째 줄.')
   })
 })

@@ -1,5 +1,6 @@
 import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
 import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LearnSkip, type LineOrigin, type SlotKey, type SlotWords } from '@/lib/precheck/memo/learn'
+import { activeGap } from '@/lib/precheck/memo/lineGap'
 import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
 import type { ValueKind } from '@/types/memoAuto'
 import type { ClaimMonth, FirstLearnBit, FirstLearnKind, LearnedTag, Tables, Visit, VisitMemo } from '@/types/precheck'
@@ -85,7 +86,7 @@ export function learnContext(visit: MemoVisit, setup: LearnSetup, extra: Overlay
     words: setup.words,
     ...(extra.facts ? { facts: extra.facts } : {}),
     ...(extra.today ? { today: extra.today } : {}),
-    ...(setup.phrases.TPL.lineGap ? { lineGap: setup.phrases.TPL.lineGap } : {}),
+    lineGap: activeGap(setup.phrases.TPL),
   }
 }
 

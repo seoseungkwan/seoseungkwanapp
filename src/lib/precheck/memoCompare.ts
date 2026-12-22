@@ -126,6 +126,7 @@ export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoVi
     const compare = kept === null ? exact : '같음'
     const row: VisitMemo = { key: visit.key, date: visit.date, text: kept ?? view.text, hasMemo: view.hasMemo, unfinished: view.unfinished, compare }
     if (inBit !== undefined && (compare === '같음' || compare === '다름')) row.inBit = inBit
+    if (kept !== null) row.gapOnly = true
     const approved = source.approved?.get(visit.key)
     if (compare === '다름' && approved !== undefined && compareMemo(approved, inBit) === '같음') row.approved = approved
     if (compare === '다름' && source.declined?.has(visit.key)) row.declined = true

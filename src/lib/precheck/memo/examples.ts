@@ -3,6 +3,7 @@ import { autoLearnId, fieldPath, parsePath } from './autoFields'
 import { siteKeyOf, templateFieldOf, toEngineTemplate } from './autoTemplate'
 import { createMemoEngine } from './engine'
 import { applyLearned, autoLearn, LEARN_REGIONS, lineSlots, overLearnLimit, personalTest, slotWords, styleChange, toPattern, type LineOrigin, type SlotWords } from './learn'
+import { activeGap } from './lineGap'
 import { answersOf, applyAnswers, KLG_TEMPLATES, MARK_CHOICES, type Answers } from './onboarding/answers'
 import { readMemo } from './onboarding/readMemo'
 import { diffPhrases, validatePhrases } from './phrases'
@@ -165,7 +166,7 @@ function drawer(phrases: Phrases, need: 'all' | 'text' = 'all'): (example: Examp
     const text = engine.fullText(visit)
     if (plain || !words) return { text, origins: [], facts: [], visit }
     const facts = engine.lineFacts(visit)
-    const ctx = { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words, facts, lineGap: phrases.TPL.lineGap }
+    const ctx = { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words, facts, lineGap: activeGap(phrases.TPL) }
     const out = applyLearned(text, rules, ctx, phrases.TPL.lineJoin, 'origins')
     return { text: out.text, origins: out.origins, facts, visit }
   }

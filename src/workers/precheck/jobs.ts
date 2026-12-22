@@ -1109,6 +1109,8 @@ export function createPrecheckJobs(deps: {
    */
   function seenOf(row: VisitMemo): Pick<MemoItem, 'replaces' | 'appends'> {
     if (row.appended !== undefined && !row.unfinished) return { appends: row.appended }
+    // 빈 줄만 달라 비트 글을 보이는 사람이 다시 보내는 묶음에 들면 본 글을 싣는다: 그새 바뀐 비트 글을 덮지 않는다(memo-blank-choice AC-18803.4)
+    if (row.gapOnly && row.inBit !== undefined && !row.unfinished) return { replaces: row.inBit }
     const replaces = replacesOf(row)
     return replaces === undefined ? {} : { replaces }
   }
@@ -1853,14 +1855,16 @@ export function createPrecheckJobs(deps: {
         if (!visit) return
         // 글이 그대로면 고친 것이 아니다: 저장하면 자동 메모가 얼어 설정을 바꿔도 다시 만들어지지 않는다(AC-014.11)
         const shownMemo = currentViews().memos.find((memo) => memo.visitKey === visit.key)
-        if (shownMemo?.text === m.text) return
+        // 견주는 글은 화면에 보인 글이다: 빈 줄만 다른 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3)
+        const shownText = memoRows().rows.find((row) => row.key === visit.key)?.text ?? shownMemo?.text
+        if (shownText === m.text) return
         // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)
         const learn = learnCache.get(visit.key)
         const setup = learnNow
         const engine = engineNow
         saveEdit(visit, m.text)
         // 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
-        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownMemo.text, m.text, m.via === 'first')
+        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, m.text, m.via === 'first')
       } else if (m.type === 'memoCopied' && typeof m.visitKey === 'string' && typeof m.text === 'string') {
         // 화면이 우리 메모를 클립보드에 복사했다(AC-3104.1). 그 글이 지금 우리 메모일 때만 완료로 둔다: 다르면 엉뚱한 글이 완료로 언다.
         // 이미 완료면(다시 복사, 비교 '같음' 포함) 바꾸지 않고 보내지 않는다. 완료가 바뀌면 저장 뒤 날짜별 건수를 다시 보낸다(claim-learn AC-9312.1)
