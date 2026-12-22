@@ -406,6 +406,12 @@ describe('AC-18602.4 띠의 [이 학습만]은 진짜 learnLines가 만든 재�
     expect(store.saveLearned).not.toHaveBeenCalled()
   })
 
+  it('AC-18602.4: 띄어 쓴 전화번호가 든 줄은 서버로 보내지 않고 실패 안내다', async () => {
+    const { now, change } = await press(made('◈Lt knee 연락 010 0000 0000', '◈좌측 knee 연락 010 0000 0000'))
+    expect(now().band).toMatchObject({ styles: [{ change, state: 'failed' }] })
+    expect(store.saveLearned).not.toHaveBeenCalled()
+  })
+
   it('AC-18602.4: 그 진료에 처방 코드 · 부위 조건이 하나도 없으면 저장됐다고 하지 않고 실패 안내다', async () => {
     const { now, change } = await press(made('◈Lt knee 가상주사', '◈좌측 knee 가상주사'), { codes: [], regions: [] })
     expect(now().band).toMatchObject({ styles: [{ change, state: 'failed' }] })

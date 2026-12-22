@@ -1090,11 +1090,6 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(styled(engine, edited)).toMatchObject({ from: '', to: '' })
   })
 
-  it('AC-18601.4: 띄어 쓴 전화 · 주민번호 모양이 든 줄도 줄 틀 · 문장이 비었다', () => {
-    expect(styled('◈Lt knee 연락 010 0000 0000', '◈좌측 knee 연락 010 0000 0000')).toMatchObject({ from: '', to: '' })
-    expect(styled('◈Lt knee 900101 1000000', '◈좌측 knee 900101 1000000')).toMatchObject({ from: '', to: '' })
-  })
-
   it('AC-18601.5: autoLearn은 지금처럼 물음(style)만 싣고 후보에 넣지 않는다', () => {
     const result = auto(LT_IA, '◈IA injection of - 좌측 knee')
     expect(result.style).toEqual([expect.objectContaining({ field: 'sideStyle', from: 'Lt', to: '좌측' })])

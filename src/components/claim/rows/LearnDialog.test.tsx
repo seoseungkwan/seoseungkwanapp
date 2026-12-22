@@ -250,6 +250,12 @@ describe('REQ-18602 [이 학습만]이 저장된다(진짜 learnLines가 만든 
     expect(within(lines()).getByRole('button', { name: '모든 메모에' })).toBeTruthy()
     expect(within(lines()).queryByRole('button', { name: '이 학습만' })).toBeNull()
   })
+
+  it.each(['연락 010 0000 0000', '900101 1000000'])('AC-18602.3: 띄어 쓴 전화 · 주민번호 모양(%s)이 든 줄도 [모든 메모에]만 있다', (secret) => {
+    open({ draft: { ...DRAFT, diffs: made(`◈Lt knee 가상주사 ${secret}`, `◈좌측 knee 가상주사 ${secret}`) } })
+    expect(within(lines()).getByRole('button', { name: '모든 메모에' })).toBeTruthy()
+    expect(within(lines()).queryByRole('button', { name: '이 학습만' })).toBeNull()
+  })
 })
 
 describe('AC-9301 학습 창 울타리', () => {

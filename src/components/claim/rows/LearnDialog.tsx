@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { LearnConditions, LearnSentence } from '@/components/settings/phrases/LearnEditor'
 import { ds } from '@/components/ui/classes'
+import { isPrivateText } from '@/lib/forms/private'
 import { learnName, openSlots, personalHit, pinnedSlots, whenCount, type AutoRule, type LearnDraftLine, type StyleChange } from '@/lib/precheck/memo/learn'
 import type { LearnWhen } from '@/lib/precheck/memo'
 import type { LearnDraftMessage } from '@/types/precheck'
@@ -41,8 +42,11 @@ export function styleQuestion(change: StyleChange): string {
 
 /** 학습 창에 보일 줄: 빈칸을 채운 줄·개인정보 줄·빈 줄은 학습하지 않으므로 없다 */
 const shownLines = (diffs: readonly LearnDraftLine[]) => diffs.filter((line) => line.skip === null || line.skip === 'style')
-/** 모양 고침 줄을 [이 학습만]으로 학습할 수 있나: 줄 틀·문장이 찬 줄만(빈 채 올리면 저장이 늘 거절된다, memo-style-line AC-18602.3) */
-export const styleLearnable = (line: LearnDraftLine) => line.from.trim() !== '' && line.to.trim() !== ''
+/**
+ * 모양 고침 줄을 [이 학습만]으로 학습할 수 있나(memo-style-line AC-18602.3·.4, 학습 창과 띠가 같이 쓴다): 줄 틀·문장이 차 있고(빈 채 올리면 저장이 늘 거절된다)
+ * 띄어 쓴 전화·주민번호 모양도 없는 줄만. 붙여 쓴 번호와 그 진료 이름·차트번호는 learn.ts가 이미 줄 틀을 비운다
+ */
+export const styleLearnable = (line: LearnDraftLine) => [line.from, line.to].every((text) => text.trim() !== '' && !isPrivateText(text))
 
 export function LearnDialog({
   draft,

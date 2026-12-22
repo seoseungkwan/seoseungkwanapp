@@ -1,5 +1,4 @@
 import { diffDays, isYmd } from '@/lib/analytics/dates'
-import { isPrivateText } from '@/lib/forms/private'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
@@ -710,7 +709,7 @@ function drafts(input: AutoLearnInput): Draft[] {
   /** 모양 고침 [이 학습만]으로 학습할 줄 틀 · 문장(memo-style-line AC-18601.1·.4). 바탕 엔진 줄이 없거나 학습에 둘 수 없는 글이면 빈 채다([모든 메모에]만 됨) */
   const styleRule = (engine: string | null, next: string, field: StyleField): Pick<LearnDraftLine, 'from' | 'to'> => {
     const made = engine === null ? null : pinnedRule(engine, next, field, words)
-    const good = made !== null && [made.from, made.to].every((value) => value.trim() && fitsLine(value) && !personalHit(value, input.forbidden) && !isPrivateText(value))
+    const good = made !== null && [made.from, made.to].every((value) => value.trim() && fitsLine(value) && !personalHit(value, input.forbidden))
     return good ? made : { from: '', to: '' }
   }
 
