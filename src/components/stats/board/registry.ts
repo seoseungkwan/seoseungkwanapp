@@ -10,6 +10,7 @@ import type {
   PeriodKind,
   SummaryCell,
 } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 
 // 통계 카드 항목 목록 하나(spec stats-board REQ-10001). 통계 탭 · 보고 탭 · 받는 HTML이 모두 이 목록을 읽는다.
 // 기준은 승인 시안 메모 docs/mockups/stats-board/notes.md '탭마다 카드 목록' · '카드 [?] 설명' · '화면에 나오는 글'이다
@@ -210,6 +211,29 @@ const ITEM_BY_ID = new Map(BOARD_ITEMS.map((one) => [one.id, one]))
 
 export function itemById(id: ItemId): BoardItem | undefined {
   return ITEM_BY_ID.get(id)
+}
+
+// ── 의사랑 병원의 [?] 글(specs/uis-helper AC-18119.6) ──
+
+/**
+ * 비트 글이 수납일지 · 예약 탭을 기준으로 적힌 카드의 의사랑 셈 방법(비트 글의 첫 문장 '무엇을 봐요' 뒤에 이어진다).
+ * rsv = 의사랑 예약으로 셌을 때만. 의사랑에 예약을 안 적는 병원은 웹앱 예약 탭으로 세므로 글도 그대로다
+ */
+const UIS_HOW: Readonly<Partial<Record<ItemId, { rsv: boolean; text: string }>>> = {
+  c23: { rsv: false, text: '이 기간 신환 가운데 의사랑 예약환자통계에 그 뒤 예약이 있는 사람이 몇 %인지 셌어요. 자료를 처음 불러온 날부터 온 신환만 세요.' },
+  c39: { rsv: true, text: '의사랑 예약환자통계의 예약마다 예약 날 앞뒤 3일 안에 그 환자가 왔으면 지킨 것으로 셌어요.' },
+  c51: { rsv: false, text: '이 기간 내원을 모두, 수납일지 설정에서 고른 Block·물리치료 묶음으로 세요.' },
+  c97: { rsv: true, text: '내원 가운데 그날 그 환자 예약이 의사랑 예약환자통계에 있던 내원의 비율이에요.' },
+  c98: { rsv: true, text: '의사랑 예약환자통계에서 안 온 예약마다 예약으로 온 환자가 낸 평균 진료비를 더해요.' },
+  c93: { rsv: true, text: '의사랑 예약환자통계의 예약을 달마다 세고, 아래 줄은 다 끝난 지난달의 비율이에요. 취소는 의사랑에 칸이 없어 세지 않아요.' },
+  c94: { rsv: true, text: '의사랑 예약환자통계에는 예약 종류가 없어서 셀 수 없어요.' },
+}
+
+/** 합친 의사랑 자료(caps)로 그린 카드의 [?] 글. whole = 화면에 보일 글, part = 셈 방법 문장만. 비트 글 그대로 쓰는 카드 · 병원이면 null */
+export function uisHow({ id, how }: BoardItem, caps: UisCaps | null | undefined): { whole: string; part: string } | null {
+  const own = UIS_HOW[id]
+  if (own === undefined || caps === null || caps === undefined || (own.rsv && caps.rsvGap === undefined)) return null
+  return { whole: `${how.slice(0, how.indexOf('. ') + 1)} ${own.text}`, part: own.text }
 }
 
 /** 그 탭 항목(목록 차례 = 묶음 → 표 차례) */

@@ -170,6 +170,39 @@ describe('고른 기간 저장본 uis_spans', () => {
   })
 })
 
+describe('의원 비교가 읽는 저장본 조각 admin_snapshot_rows', () => {
+  const functionIn = (name: string) => /create or replace function public\.admin_snapshot_rows[\s\S]*?\n\$\$;/.exec(textOf(name))?.[0] ?? ''
+  const UIS_PART = `
+                                                  || case when s.body ? 'uis' then jsonb_build_object('uis', s.body -> 'uis') else '{}'::jsonb end`
+
+  it('AC-18119.6: 의사랑 저장본의 board 조각에만 할 수 있는 것 표가 함께 오고, 비트 저장본과 다른 칸은 그대로다. 관리자만 읽는다', async () => {
+    const uis = { caps: { time: false, dose: true }, asOf: DAY, misses: [] }
+    const totals = { v: 1, summary: null, revenue: null, patients: { all: { sex: null } }, retention: null, rx: null, people: null, ops: null }
+    const put = (who: Who, part: string, body: unknown) =>
+      db.query(`insert into public.stats_snapshots (hospital_id, period_key, part, as_of, span, sig, body) values ($1, 'q30d', $2, $3, $4::jsonb, $5, $6::jsonb)`, [hospital(who), part, DAY, JSON.stringify(snapRow(1).span), SIG, JSON.stringify(body)])
+    await put('owner', 'board', { v: 1, totals, uis })
+    await put('owner', 'bit', { v: 1, n: 3 })
+    await put('bit', 'board', { v: 1, totals })
+    const ask = async (who: Who | 'anon', clinic: Who, part: string) => {
+      await become(who)
+      return call(`(select jsonb_agg("row" -> 'body') from public.admin_snapshot_rows($1::uuid[], 'q30d', $2))`, [[hospital(clinic)], part])
+    }
+    const cut = (tab: string) => ({ ...totals, patients: tab === 'patients' ? totals.patients : null })
+    expect(await ask('boss', 'owner', 'board:patients')).toEqual([{ v: 1, totals: cut('patients'), uis }])
+    expect(await ask('boss', 'owner', 'board:ops')).toEqual([{ v: 1, totals: cut('ops'), uis }])
+    expect(await ask('boss', 'bit', 'board:patients')).toEqual([{ v: 1, totals: cut('patients') }])
+    expect(await ask('boss', 'owner', 'bit')).toEqual([{ v: 1, n: 3 }])
+    for (const who of ['owner', 'bit', 'desk', 'anon'] as const) expect([who, await ask(who, 'owner', 'board:patients')]).toEqual([who, '42501'])
+  })
+
+  it('AC-18119.6: 함수 글은 20261212000000_compare_all.sql과 같고 그 표를 붙이는 한 줄만 다르다', () => {
+    const [before, now] = [functionIn('20261212000000_compare_all.sql'), functionIn('20261222140000_uis_key.sql')]
+    expect(before).toContain('compare_board_cut')
+    expect(now.split(UIS_PART)).toHaveLength(2)
+    expect(now.replace(UIS_PART, '')).toBe(before)
+  })
+})
+
 describe('열쇠 길 uis_key_*', () => {
   it('AC-18118.8: 로그인 없이 살아 있는 의사랑 열쇠로 묶음 다섯이 저장되고, 그 열쇠의 병원 줄만 바뀐다', async () => {
     await plant('owner', KEY)
@@ -230,16 +263,35 @@ describe('열쇠 길 uis_key_*', () => {
     expect(await read('select hospital_id, source from public.stats_days')).toEqual([{ hospital_id: hospital('owner'), source: 'uisarang' }])
   })
 
-  it('AC-18118.8: 설정 답은 정해 둔 일곱 칸뿐이고(금액 · 인원 · 환자 없음) 짝 값은 웹의 셈과 같다. 쓴 때가 남는다', async () => {
+  it('AC-18118.8: 설정 답은 정해 둔 여덟 칸뿐이고(금액 · 인원 · 환자 없음) 짝 값은 웹의 셈과 같다. 쓴 때가 남는다', async () => {
     await plant('owner', KEY)
     await db.query(`insert into public.stats_rx_groups (hospital_id, name, codes, sort_order) values ($1, '가짜 주사', '{A1}', 1), ($2, '남의 묶음', '{Z9}', 1)`, [hospital('owner'), hospital('signup')])
     await become('anon')
     const got = (await settings()) as Record<string, unknown>
-    expect(Object.keys(got).sort()).toEqual(['lines', 'pair', 'picks', 'rx_groups', 'stay', 'stock_codes', 'sunap'])
+    expect(Object.keys(got).sort()).toEqual(['injection_codes', 'lines', 'pair', 'picks', 'rx_groups', 'stay', 'stock_codes', 'sunap'])
     expect(got.pair).toBe(await uisPairOf(hospital('owner')))
     expect(got.rx_groups).toEqual([expect.objectContaining({ name: '가짜 주사', codes: ['A1'] })])
     expect(got).toMatchObject({ picks: [], lines: [], stay: [], stock_codes: [], sunap: null })
     expect(await read('select last_used_at is not null as used from public.upload_keys')).toEqual([{ used: true }])
+  })
+
+  it('AC-18108.6 · AC-18118.8: 정기 주사 설정은 처방 코드만 준다(이름 · 문구 없음). 저장한 적이 없으면 null, 다 지웠으면 빈 목록이고 남의 병원 코드는 섞이지 않는다', async () => {
+    await plant('owner', KEY)
+    const codesNow = async () => {
+      await become('anon')
+      return ((await settings()) as Record<string, unknown>).injection_codes
+    }
+    const put = async (who: Who, items: unknown) => {
+      await operator()
+      await db.query('insert into public.injection_settings (hospital_id, items) values ($1, $2::jsonb) on conflict (hospital_id) do update set items = excluded.items', [hospital(who), JSON.stringify({ v: 1, items })])
+    }
+    const shot = (id: string, codes: unknown) => ({ id, enabled: id !== 'off', label: '가짜 주사', codes, words: ['가짜 문구'], times: 3, gapDays: 7, months: 6 })
+    await put('signup', [shot('other', [{ code: 'Z9', name: '남의 약' }])])
+    expect(await codesNow()).toBeNull()
+    await put('owner', [shot('a', [{ code: 'B2', name: '가짜 약' }, { code: 'A1', name: '' }]), shot('off', [{ code: 'A1', name: '' }]), shot('odd', null)])
+    expect(await codesNow()).toEqual(['A1', 'B2'])
+    await put('owner', [])
+    expect(await codesNow()).toEqual([])
   })
 
   it('AC-18118.8: 두 파일을 다시 돌려도 같고, 안쪽 함수는 아무도 바로 못 부르며, 함수에 병원을 받는 인자가 없다', async () => {

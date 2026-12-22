@@ -28,6 +28,7 @@ vi.mock('@/lib/storage/sunap', () => ({ loadSunapSettings: vi.fn(async () => ({ 
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(async () => [{ code: 'C3', name: '가짜 도수' }]) }))
 vi.mock('@/lib/storage/doctorLines', () => ({ readDoctorLines: vi.fn(async () => []) }))
 vi.mock('@/lib/storage/stayCodes', () => ({ readStayCodes: vi.fn(async () => []) }))
+vi.mock('@/lib/storage/injectionSettings', () => ({ loadInjectionSettings: vi.fn(async () => [{ codes: [{ code: 'E5', name: '가짜 연골' }] }]) }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn(async () => ({ categories: [], items: [{ id: 'i1', bitCode: 'D4' }, { id: 'i2', bitCode: null }] })) }))
 
 const workers = vi.hoisted(() => ({
@@ -122,11 +123,11 @@ describe('켜지는 곳', () => {
 })
 
 describe('불러오기 한 번', () => {
-  it('AC-18108.6 앱이 쓰는 코드만 모아 부탁한다(묶음 · 고른 처방 · 재고)', async () => {
+  it('AC-18108.6 앱이 쓰는 코드만 모아 부탁한다(묶음 · 고른 처방 · 재고 · 정기 주사)', async () => {
     draw()
     await started()
     expect(client().start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'pull', span: { from: '2026-12-14', to: '2026-12-17' }, again: false, today: TODAY, nowHm: '12:00', quiet: false }))
-    expect(new Set((client().start.mock.calls[0]![0] as { codes: string[] }).codes)).toEqual(new Set(['A1', 'B2', 'C3', 'D4']))
+    expect(new Set((client().start.mock.calls[0]![0] as { codes: string[] }).codes)).toEqual(new Set(['A1', 'B2', 'C3', 'D4', 'E5']))
     expect(hook.view).toMatchObject({ kind: 'run', progress: null })
   })
 

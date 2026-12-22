@@ -1,4 +1,4 @@
-import { addDays, compareYmd, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
 import { uisUnitOf } from '@/lib/payload/uisarang'
 import type { DateRange } from '@/types/dates'
 import type { Ymd } from '@/types/uisMerge'
@@ -75,17 +75,23 @@ export function countPullDays(pick: PullPick): { all: number; old: number; fresh
   return count
 }
 
-/** 온 달 · 온 주 · 하루 조각이면 처방 위쪽 표를 그대로 쓰고, 아니면 진료한 날마다 하루씩 더 받는다(통계의 처방량은 이 셋만 겹치지 않게 이어 붙인다) */
-export const isRxUnit = (span: DateRange): boolean => uisUnitOf(span.from, span.to) !== null
+/**
+ * 처방 위쪽 표를 그대로 처방량으로 쓰는 기간인가(통계의 처방량은 온 달 · 온 주 · 하루만 겹치지 않게 이어 붙인다). 아니면 진료한 날마다 하루씩 더 받는다.
+ * 이번 달과 지난달은 하루만 쓴다: 빠른 기간(최근 7일 · 30일)이 온 달 표에 걸리지 않게(AC-18108.9)
+ */
+export function isRxUnit(span: DateRange, today: Ymd): boolean {
+  const unit = uisUnitOf(span.from, span.to)
+  return unit === 'day' || (unit !== null && monthOf(span.from) < addMonths(monthOf(today), -1))
+}
 
 /** 단계마다 받을 엑셀 어림 수. codes = 읽을 처방 코드 수, rsv = 예약 조각 수 */
-export function pullEstimate({ chunks, codes, rsv }: { chunks: readonly PullChunk[]; codes: number; rsv: number }): Record<Exclude<UisPullStep, 'book' | 'publish'>, number> {
+export function pullEstimate({ chunks, codes, rsv, today }: { chunks: readonly PullChunk[]; codes: number; rsv: number; today: Ymd }): Record<Exclude<UisPullStep, 'book' | 'publish'>, number> {
   const sum = { visits: 0, income: 0, rx: 0, rsv: rsv * 2 }
   for (const { span, want } of chunks) {
     const worked = want.filter((day) => !isSunday(day)).length
     sum.visits += 1 + worked
     sum.income += 2 * worked
-    sum.rx += 1 + codes + (isRxUnit(span) ? 0 : worked)
+    sum.rx += 1 + codes + (isRxUnit(span, today) ? 0 : worked)
   }
   return sum
 }

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { composeSnapshot } from '@/components/stats/snapshot/compose'
 import { listUisSpans, loadUisSpans, type UisSavedSpan, type UisSpanRow } from '@/lib/storage/uisSpans'
-import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { SavedSnapshotRow, SnapshotReady } from '@/types/snapshot'
 
@@ -40,8 +39,7 @@ export function useUisSpan({ on, span, hospitalId, today, turn }: { on: boolean;
   useEffect(() => {
     if (!on) return
     let current = true
-    const client = supabaseBrowser()
-    ;(hospitalId === undefined ? listUisSpans(client) : listUisSpans(client, hospitalId)).then(
+    listUisSpans(hospitalId).then(
       (value) => current && setList({ ask: listAsk, value }),
       () => current && setList({ ask: listAsk, value: null }),
     )
@@ -53,8 +51,7 @@ export function useUisSpan({ on, span, hospitalId, today, turn }: { on: boolean;
   useEffect(() => {
     if (!on || from === null || to === null) return
     let current = true
-    const client = supabaseBrowser()
-    ;(hospitalId === undefined ? loadUisSpans(client, { from, to }) : loadUisSpans(client, { from, to }, hospitalId)).then(
+    loadUisSpans({ from, to }, hospitalId).then(
       (value) => current && setRows({ ask: rowsAsk, value }),
       () => current && setRows({ ask: rowsAsk, value: null }),
     )

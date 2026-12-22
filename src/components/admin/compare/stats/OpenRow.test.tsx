@@ -69,12 +69,13 @@ const modelOf = (viz: Viz | null, over: Partial<Extract<CardModel, { kind: 'ok' 
 })
 
 type Place = { hospital: CompareHospital; cell: Cell; model?: CardModel; head?: Partial<HospitalHead> }
-function draw(id: ItemId, places: readonly Place[]) {
+function draw(id: ItemId, places: readonly Place[], how?: string) {
   const spec = SPECS.get(id)!
   const row: TableRow = {
     spec,
     item: itemById(id)!,
     note: spec.note(WORDS),
+    ...(how === undefined ? {} : { how }),
     mid: null,
     // 줄의 칸 차례와 보일 차례가 달라도 의원 id로 찾는다
     cells: [...places].reverse().map(({ hospital, cell }) => ({ hospitalId: hospital.id, cell, end: null, tone: 'flat' as const })),
@@ -127,6 +128,11 @@ describe('AC-12514.1 의원 카드', () => {
     draw('c2', [{ hospital: GANA, cell: text('706만 원', '11/23'), model: modelOf(bars(500, 706)) }])
     const title = screen.getByRole('heading', { level: 3, name: '매출 흐름' })
     expect(title.nextElementSibling!.textContent).toBe(itemById('c2')!.how)
+  })
+
+  it('AC-18119.6: 줄에 의사랑 설명 글이 있으면(buildRows) 그 글을 보인다', () => {
+    draw('c2', [{ hospital: GANA, cell: text('706만 원', '11/23'), model: modelOf(bars(500, 706)) }], '의사랑 의원 설명 글')
+    expect(screen.getByRole('heading', { level: 3, name: '매출 흐름' }).nextElementSibling!.textContent).toBe('의사랑 의원 설명 글')
   })
 
   it('AC-12514.1: 숫자 카드는 큰 숫자이고 단위만 작다(부호 · 억 그대로)', () => {

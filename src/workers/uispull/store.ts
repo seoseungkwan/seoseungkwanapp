@@ -1,6 +1,8 @@
+import { compareYmd, isYmd } from '@/lib/analytics/dates'
 import { isIndexBlob, isMonthSaved, packBlob, splitData, unpackBlob, type MonthSaved } from '@/lib/uispull/blob'
 import type { UisStoreName } from '@/types/uisDoor'
-import type { UisIndexBlob } from '@/types/uisPull'
+import type { Ymd } from '@/types/uisMerge'
+import type { UisIndexBlob, UisRsvBlob } from '@/types/uisPull'
 import { DoorError, type Door } from './door'
 
 // 이 PC에 둔 덩이 읽기 · 쓰기(specs/uis-helper design.md 5절) [환자 자료 구역]. 불러오기 Worker와 통계 Worker가 같이 쓴다.
@@ -37,4 +39,26 @@ export async function loadMonth(door: Door, month: string): Promise<MonthSaved |
   const value = await loadBlob(door, `m-${month}`)
   if (value !== null && !isMonthSaved(value, month)) throw broken()
   return value
+}
+
+/** 만든 때(made · at) → 날 */
+export const dayOf = (made: string): Ymd => made.slice(0, 10)
+export const earlier = (a: Ymd | null, b: Ymd): Ymd => (a !== null && compareYmd(a, b) <= 0 ? a : b)
+
+const isRow = (row: unknown) => Array.isArray(row) && typeof row[0] === 'string' && isYmd(row[0]) && typeof row[1] === 'string'
+function isRsvBlob(value: unknown): value is UisRsvBlob {
+  if (typeof value !== 'object' || value === null) return false
+  const { v, at, span, rows } = value as Partial<UisRsvBlob>
+  return v === 1 && typeof at === 'string' && isYmd(dayOf(at)) && typeof span?.to === 'string' && isYmd(span.to) && Array.isArray(rows) && rows.every(isRow)
+}
+
+/** 앞날 예약 덩이. 깨졌으면 없는 것으로 본다(지난 날 자료는 그대로 보인다). 통로가 끊긴 것은 던진다 */
+export async function loadAhead(door: Door): Promise<UisRsvBlob | null> {
+  try {
+    const value = await loadBlob(door, 'rsv')
+    return isRsvBlob(value) ? value : null
+  } catch (error) {
+    if (error instanceof DoorError && error.code === 'E-UIS-STORE') return null
+    throw error
+  }
 }

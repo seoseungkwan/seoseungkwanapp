@@ -3,8 +3,8 @@ import type { BoardCtx, BoardItem, BoardPeriod, BoardTabId, CardModel, GroupPick
 import { BoardCard } from '../BoardCard'
 import type { BoardData } from '../collect'
 import { rxName } from '../format'
+import { howOf } from '../howText'
 import { cardModel } from '../models'
-import { fillPeerHow } from '../models/summary'
 import { skipTag } from '../doctorSkip'
 import { BOARD_ITEMS, BOARD_TABS, itemById, itemsOf } from '../registry'
 import { dayText, previewSections, rangeText } from '../report/templates'
@@ -336,7 +336,7 @@ export function ReportView({ payload }: ReportViewProps) {
                         groups={data.clinic.groups}
                         codeNames={names}
                         base={base}
-                        how={item.id === 'c92' ? fillPeerHow(item.how, data) : undefined}
+                        how={howOf(item, data)}
                         onRow={onRow}
                         onToast={say}
                       />

@@ -340,7 +340,9 @@ function sunapCells(rates: SunapRates, rate: (part: number, whole: number) => st
 export type BlockRow = { label: string; note: string | null; middle: string; value: string }
 /** 51 원장님 한 분 병원 부품 자료: 위 세 줄(신환 · 90일 · 재진 Block) · 가는 선 아래 두 줄(Block · 물리치료 — 내원 중) */
 export type BlockData = { top: BlockRow[]; below: BlockRow[] }
-const BLOCK_NOTE = '신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)\nBlock·물리치료 % = 내원 중 · 수납일지를 마감한 날만 세요'
+const BLOCK_NOTE = '신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)\nBlock·물리치료 % = 내원 중'
+/** 의사랑 자료에는 마감한 날이 없어 내원을 모두 센다(specs/uis-helper AC-18119.6) */
+const CLOSED_ONLY = ' · 수납일지를 마감한 날만 세요'
 const pct1Text = (part: number, whole: number) => pctText(pct1(part, whole))
 const blockRow = (label: string, part: number, whole: number, note: string | null = null): BlockRow => ({
   label,
@@ -352,7 +354,7 @@ const blockRow = (label: string, part: number, whole: number, note: string | nul
  * 원장님 한 분 병원 51(stats-restore AC-17706.3, design.md §6): 병원 전체 Block 전환 수 다섯 줄(옛 SunapSection BlockRows).
  * 비율은 소수 첫째 자리 버림(pct1) — 표로 보기도 같은 셈이라 그림 · 표 숫자가 같다
  */
-function hospitalBlock(rates: SunapRates): CardModel {
+function hospitalBlock(rates: SunapRates, uis: boolean): CardModel {
   const table: TableModel = { head: SUNAP_HEAD, rows: [['병원 전체', ...sunapCells(rates, pct1Text)]], lefts: [0] }
   const data: BlockData = {
     top: [
@@ -366,7 +368,7 @@ function hospitalBlock(rates: SunapRates): CardModel {
   return ok({
     phrase: first === null ? null : `병원 전체 · 신환 중 Block 받은 비율 ${pctText(first)}`,
     viz: { kind: 'custom', key: 'c51:block', data, fallback: table },
-    compare: BLOCK_NOTE,
+    compare: uis ? BLOCK_NOTE : `${BLOCK_NOTE}${CLOSED_ONLY}`,
     table,
   })
 }
@@ -375,7 +377,7 @@ const c51: ModelFn = (data, ctx) => {
   if (data.notes.uisarang) return UIS
   const p = data.slices.people
   // 원장님 한 분: 병원 전체 Block 전환 수가 있으면 다섯 줄, 묶음이 없거나 · 안 불러왔거나 · 수가 없으면 지금 글 그대로(AC-17706.3)
-  if (p.single) return p.sunap.state === 'ready' ? hospitalBlock(p.sunap.total) : SINGLE
+  if (p.single) return p.sunap.state === 'ready' ? hospitalBlock(p.sunap.total, (data.notes.uisCaps ?? null) !== null) : SINGLE
   const sunap = p.sunap
   if (sunap.state !== 'ready') {
     if (sunap.state === 'nogroups') return note(NO_SUNAP_GROUPS)

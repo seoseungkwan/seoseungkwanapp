@@ -20,7 +20,7 @@ import { gotKey, isReady, pullMonth, type MonthWork } from './month'
 import { createPeople } from './people'
 import { pullRsv } from './rsv'
 import { CANCELLED, createSession, Halt, type PullControl } from './session'
-import { loadBlob, loadIndex, loadMonth, saveBlob } from './store'
+import { dayOf, earlier, loadAhead, loadBlob, loadIndex, loadMonth, saveBlob } from './store'
 
 // 불러오기 한 번(specs/uis-helper REQ-18108 · 18109) [환자 자료 구역]: 이 PC에 있는 것 보기 → 달마다 받아 저장하고 놓기 → 예약 → 끝 말.
 // 달 자료는 한 번에 하나만 들고 있다. 멈춤 · 실패면 받던 달을 그대로 저장하고(다 받은 날은 자료에서 세므로 덜 받은 날이 끼지 않는다) 남은 날을 알린다
@@ -51,18 +51,26 @@ export async function orNull<T>(load: () => Promise<T | null>): Promise<T | null
 const loadDraft = (door: Door, month: string): Promise<MonthDraft | null> =>
   orNull(() => loadMonth(door, month).then((saved) => (saved === null ? null : draftOf(saved))))
 
-/** 가진 날 목록. 깨졌거나 없으면 저장된 달 파일들에서 다시 센다(다 받은 자료를 다시 받지 않게) */
-async function ownIndex(door: Door): Promise<UisIndexBlob> {
+/**
+ * 가진 날 목록. 깨졌거나 없으면 저장된 달 파일들에서 다시 센다(다 받은 자료를 다시 받지 않게).
+ * 처음 불러온 날(since)이 안 적힌 옛 목록이면 덮어쓰기 앞에 가진 덩이를 만든 날 가운데 가장 이른 날로 적는다(AC-18119.3)
+ */
+async function ownIndex(door: Door, today: Ymd): Promise<UisIndexBlob> {
   const index = await orNull(() => loadIndex(door))
-  if (index !== null) return index
+  if (index?.since !== undefined) return index
   const reply = (await door.ask('uis.store.list', {})) as { items?: Array<{ name: string }> } | null
   const months: UisIndexBlob['months'] = {}
+  let since = today
   for (const { name } of reply?.items ?? []) {
     if (!name.startsWith('m-')) continue
-    const draft = await loadDraft(door, name.slice(2))
-    if (draft !== null) months[draft.month] = indexEntry(draft)
+    const saved = await orNull(() => loadMonth(door, name.slice(2)))
+    if (saved === null) continue
+    months[saved.month] = indexEntry(draftOf(saved))
+    since = earlier(since, dayOf(saved.made))
   }
-  return { v: 1, at: '', months }
+  const ahead = await loadAhead(door)
+  if (ahead !== null) since = earlier(since, dayOf(ahead.at))
+  return index === null ? { v: 1, at: '', since, months } : { ...index, since }
 }
 
 export async function runPull(ask: UisPullAsk, { door, post, wait, control }: PullDeps): Promise<void> {
@@ -87,7 +95,7 @@ export async function runPull(ask: UisPullAsk, { door, post, wait, control }: Pu
       await save('people', people.blob())
       people.saved()
     }
-    index = { v: 1, at, months: { ...index.months, [draft.month]: indexEntry(draft) } }
+    index = { ...index, at, months: { ...index.months, [draft.month]: indexEntry(draft) } }
     await save('index', index)
     post({ type: 'index', index })
   }
@@ -108,7 +116,7 @@ export async function runPull(ask: UisPullAsk, { door, post, wait, control }: Pu
 
   /** 고른 기간의 달을 하나씩 읽어 진짜로 가진 날을 센다(목록과 파일이 다르면 파일이 맞다). 예약까지 받아 둔 날도 */
   async function look(): Promise<Set<Ymd>> {
-    index = await ownIndex(door)
+    index = await ownIndex(door, today)
     const booked = new Set<Ymd>()
     for (const { month } of planPull({ span, index: null, again: true, today })) {
       const draft = await loadDraft(door, month)
@@ -124,7 +132,7 @@ export async function runPull(ask: UisPullAsk, { door, post, wait, control }: Pu
   }
 
   async function months(chunks: readonly PullChunk[], pieces: number) {
-    const estimate = (list: readonly PullChunk[]) => pullEstimate({ chunks: list, codes: codes.length, rsv: 0 })
+    const estimate = (list: readonly PullChunk[]) => pullEstimate({ chunks: list, codes: codes.length, rsv: 0, today })
     for (const [i, chunk] of chunks.entries()) {
       meter.chunk(estimate([chunk]), { ...estimate(chunks.slice(i + 1)), rsv: pieces * 2 })
       const draft = await openMonth(chunk.month)

@@ -6,6 +6,7 @@ import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { DoseRow, Per } from '@/types/stats'
 import type { BoardCtx, CardModel, GoalsData, GroupPicks, RatesData, RxPick, Viz } from '@/types/statsBoard'
 import type { SunapRates } from '@/types/sunap'
+import type { UisCaps } from '@/types/uisMerge'
 import { blankSources, collectAll, type BoardData, type BoardSources } from '../collect'
 import type { PeopleInjGroup, PeopleOnceRow } from '../collect/people'
 import { itemById, itemsOf } from '../registry'
@@ -1184,6 +1185,13 @@ describe('AC-17706.3 원장님 한 분 병원 51 = 병원 전체 Block 줄', () 
     })
     expect(part.fallback).toEqual(m.table)
     expect(m.alt).toBeNull()
+  })
+
+  it('AC-18119.6: 의사랑 병원은 마감한 날이 따로 없어 내원을 모두 세므로 아래 글에 그 말이 없다(숫자 줄은 그대로)', () => {
+    const caps: UisCaps = { time: false, dx: false, dose: true, stay: false, receivable: false, nextRsv: true, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+    const m = ok(model('c51', singleOf(BLOCK, { uis: { caps } })))
+    expect(m.compare).toBe('신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)\nBlock·물리치료 % = 내원 중')
+    expect(m.table).toEqual(ok(model('c51', singleOf(BLOCK))).table)
   })
 
   it('AC-17706.3: 분모가 0인 줄은 `–`, 신환이 없으면 큰 줄 글이 없다', () => {

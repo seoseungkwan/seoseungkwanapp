@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { compareWant, type AnySpan } from '@/components/admin/compare/stats/period'
 import { comparePlan, stepsOf, type ReadStep } from '@/components/admin/compare/stats/plan'
-import { compareTab, exceptionsOf, faceOf, serve, tabBoard, TEST_TODAY, testClinic, type FakeClinic } from '@/components/admin/compare/stats/testParts'
+import { compareTab, exceptionsOf, faceOf, serve, sharedUis, tabBoard, TEST_TODAY, testClinic, type FakeClinic } from '@/components/admin/compare/stats/testParts'
 import { cardModel } from '@/components/stats/board/models'
 import { BOARD_ITEMS, BOARD_TABS, itemById } from '@/components/stats/board/registry'
 import { addDays, addMonths, diffDays, monthOf } from '@/lib/analytics/dates'
@@ -186,15 +186,28 @@ describe('AC-13503.1 관리자가 물은 병원의 그 통계가 든 탭만 읽�
     }
   }, SLOW)
 
-  it('AC-13503.1: 의사랑 병원이면 저장본 · 처방 줄 · 가운데값을 부르지 않는다(자르지 않은 저장본 · 처방 이름도)', async () => {
+  it('AC-13503.1 · AC-18119.6: 의사랑 병원이면 의사랑에 있는 것만(올린 저장본 · 처방량) 부른다. 처방 줄 · 처방 이름은 부르지 않고, 저장본이 없으면 가운데값도 부르지 않는다', async () => {
     const clinic = testClinic('uis')
     for (const tab of TABS) {
-      const { reads, calls } = fake([clinic])
+      const { reads, calls, taken } = fake([clinic])
+      const plain = await createLoader(reads)({ ...hospitalOf(clinic), mine: true }, tab, NOV, TEST_TODAY, { peers: true })
+      expect(taken().sort(), tab).toEqual(idsIn(clinic, stepsOf(comparePlan(tab, NOV, TEST_TODAY), 'uisarang').map((step) => step.id)).sort())
       const state = await createLoader(reads)({ ...hospitalOf(clinic), mine: true }, tab, NOV, TEST_TODAY, { full: true, year: true, codes: true, peers: true })
-      expect([...calls].sort(), tab).toEqual(idsIn(clinic, stepsOf(comparePlan(tab, NOV, TEST_TODAY), 'uisarang').map((step) => step.id)).sort())
-      expect(calls.join('\n')).not.toMatch(/\|(snapshot|board)\||rx_codes|day_groups/)
-      expect(faceOfState(state), tab).toEqual(faceOfState(compareTab(clinic, tab, NOV)))
+      expect(calls.join('\n')).not.toMatch(/rx_codes|day_groups|sales_code|^peers/m)
+      for (const one of [plain, state]) expect(faceOfState(one), tab).toEqual(faceOfState(compareTab(clinic, tab, NOV)))
     }
+  }, SLOW)
+
+  it('AC-18119.6: 저장본을 올린 의사랑 병원은 의원 비교와 같은 자료이고, 자기 병원이면 다른 정형외과 가운데값(c92)도 읽는다', async () => {
+    const clinic = sharedUis()
+    const { reads, taken } = fake([clinic])
+    const state = await createLoader(reads)(hospitalOf(clinic), 'summary', NOV, TEST_TODAY, { peers: true })
+    expect(state.saved).toBe('ready')
+    expect(faceOfState(state)).toEqual(faceOfState(compareTab(clinic, 'summary', NOV)))
+    expect(taken().filter((call) => call.startsWith('peers'))).toEqual([])
+    const mine = await createLoader(reads)({ ...hospitalOf(clinic), mine: true }, 'summary', NOV, TEST_TODAY, { peers: true })
+    expect(taken().filter((call) => call.startsWith('peers'))).toEqual(['peers|m11'])
+    expect(cardModel(itemById('c92')!, mine.data, ALL).kind).toBe('ok')
   }, SLOW)
 
   it('AC-13503.1: 원장 계정(병원 id 없음)이면 어떤 읽기도 부르지 않고 실패다', async () => {
