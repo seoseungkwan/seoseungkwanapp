@@ -25,6 +25,9 @@ internal static class AgentKit
 
     public static readonly string Me = WindowsIdentity.GetCurrent().User!.Value;
 
+    /// <summary>내가 새로 만드는 폴더의 주인. 보통은 나지만, 관리자 권한으로 돌면(GitHub 윈도우) 윈도우가 Administrators로 적는다</summary>
+    private static readonly string Maker = WindowsIdentity.GetCurrent().Owner!.Value;
+
     public static ErpUisRead Income() => new IncomeRead(Day, 100000, 80000, 60000, 40000, 20000, 3, 7, 10, 30000, 10000, new string[0]);
     public static ErpUisRead Rx() => new RxRead(Day, new[] { new RxLine("MM001", "물리치료", 2, 5000), new RxLine("AA222", "주사", 1.5, 3000) }, 8000, new string[0]);
     public static ErpUisRead Visits(int people = 10, int fresh = 2) => new VisitsRead(Day, people, fresh, new string[0]);
@@ -57,8 +60,8 @@ internal static class AgentKit
         return path;
     }
 
-    /// <summary>내 권한 임시 받는 폴더 줄(바탕 = 임시 폴더, 주인 = 나)</summary>
-    public static RunFolders Folders(string baseDir) => new RunFolders(baseDir, new[] { "Seoseungkwan", "ErpAuto", "out" }, new[] { Me });
+    /// <summary>내 권한 임시 받는 폴더 줄(바탕 = 임시 폴더, 주인 = 새 폴더에 적히는 주인)</summary>
+    public static RunFolders Folders(string baseDir) => new RunFolders(baseDir, new[] { "Seoseungkwan", "ErpAuto", "out" }, new[] { Maker });
 
     public static void Junction(string link, string target)
     {
