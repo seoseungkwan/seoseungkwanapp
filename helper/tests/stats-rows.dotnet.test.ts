@@ -41,9 +41,9 @@ describe('REQ-503 도우미 통계 줄 읽기 stats.rows (C# Precheck.Core.Tests
   // 컴파일되는지는 helper-fixups.dotnet.test.ts(AC-005.8)의 Precheck.Helper Release 빌드가 본다
   it('AC-503.1 도우미 입구는 지금 bit 명령 다음 줄에 stats.rows 처리기를 붙인다(한 줄)', () => {
     const lines = readFileSync(PROGRAM, 'utf8').split(/\r?\n/).map((line) => line.trim())
-    const bit = lines.indexOf('BitCommands.Register(dispatcher, HelperServices.Create());')
+    const bit = lines.indexOf('BitCommands.Register(dispatcher, HelperServices.Create(signal));')
     expect(bit).toBeGreaterThan(-1)
-    expect(lines[bit + 1]).toBe('Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create());')
+    expect(lines[bit + 1]).toBe('Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create(signal));')
     expect(lines.filter((line) => line.includes('StatsCommands'))).toHaveLength(1)
   })
 

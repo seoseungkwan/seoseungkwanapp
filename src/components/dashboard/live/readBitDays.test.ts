@@ -195,6 +195,15 @@ describe('readBitDays', () => {
       expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: FROM, to: TODAY, today: TODAY, closeToday: false, groups: [] }])
       t.expectClosed()
     })
+
+    it('AC-18208.2: onlyToday면 비트에서 오늘 하루만, 보고 숫자를 빼고 읽는다', async () => {
+      const t = setup()
+      await readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, onlyToday: true })
+      const stream = t.port.sent[2]
+      expect(stream.args).toEqual({ from: TODAY, to: TODAY, report: false })
+      expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: TODAY, to: TODAY, today: TODAY, closeToday: false, groups: [], report: false }])
+      t.expectClosed()
+    })
   })
 
   describe('AC-606.7 통계 탭 묶음 정의를 싣는다', () => {
@@ -790,13 +799,24 @@ describe('readBitDays: 확장 없이 바로 잇기 (helper-direct AC-10804.5)', 
     }
   })
 
-  it('AC-18205.2: allowPrompt면(도우미가 켠 조용한 쪽) 허용이 prompt여도 창구를 열어 읽는다', async () => {
+  it('AC-18205.2: 여는 함수(open)를 주면(도우미가 켠 조용한 쪽) 허용을 묻지 않고 그 통로로만 읽는다', async () => {
     const loopback = fakeLoopback('prompt')
     try {
-      const helper = installFakeHelper({ answer: answerBy({ hello: [{ type: 'result', data: DIRECT_HELLO }], 'bit.check': [{ type: 'result', data: { ...CHECK_OK, registered: false } }] }) })
+      const helper = installFakeHelper()
       const fake = fakeWorker(loaded(VIEW))
-      await expect(readBitDays({ runtime: undefined, allowPrompt: true, createWorker: () => fake.like, today: TODAY })).resolves.toEqual({ kind: 'not-ready' })
-      expect(helper.cmds()).toEqual(['hello', 'bit.check'])
+      const lane = {
+        hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.29.0' })),
+        call: vi.fn(async () => ({ ...CHECK_OK, registered: false })),
+        stream: vi.fn(),
+        close: vi.fn(),
+      }
+      const open = vi.fn(() => lane as never)
+      await expect(readBitDays({ runtime: undefined, open, createWorker: () => fake.like, today: TODAY })).resolves.toEqual({ kind: 'not-ready' })
+      expect(open.mock.calls).toEqual([[fake.like]])
+      expect(lane.call.mock.calls).toEqual([['bit.check', {}]])
+      expect(lane.close).toHaveBeenCalledTimes(1)
+      expect(loopback.query).not.toHaveBeenCalled()
+      expect(helper.sockets).toHaveLength(0)
     } finally {
       loopback.restore()
     }

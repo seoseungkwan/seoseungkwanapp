@@ -14,7 +14,7 @@
     "bit.check": {
       "patient": false,
       "args": {
-        "uploadKey": { "type": "string", "min": 4, "max": 64, "pattern": "^(state|read|[0-9a-f]{64})$", "optional": true }
+        "uploadKey": { "type": "string", "min": 4, "max": 64, "pattern": "^(state|read|done|[0-9a-f]{64})$", "optional": true }
       }
     },
     "bit.register": {
@@ -125,7 +125,8 @@
       "maxDays": 800,
       "args": {
         "from": { "type": "date" },
-        "to": { "type": "date" }
+        "to": { "type": "date" },
+        "report": { "type": "bool", "optional": true }
       }
     },
     "revenue.days": {

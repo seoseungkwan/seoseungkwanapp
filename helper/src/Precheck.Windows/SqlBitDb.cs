@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
+using System.Threading;
 using Precheck.Core.Bit;
 
 namespace Precheck.Windows;
@@ -26,6 +27,9 @@ public sealed class SqlBitDb : IBitSession
     private readonly SqlConnection connection;
     private readonly SqlTransaction transaction;
     private bool disposed;
+
+    // 지금 도는 문장을 끊는 길(CancelQuery가 다른 스레드에서 부른다). 도는 것이 없으면 null
+    private Action? cancelRunning;
 
     private SqlBitDb(SqlConnection connection, SqlTransaction transaction, BitTarget target)
     {
@@ -72,6 +76,7 @@ public sealed class SqlBitDb : IBitSession
             command.Parameters.Add(parameter.Name, type, parameter.Size).Value = (string)args[parameter.Name]!;
         }
         var rows = new List<IReadOnlyList<object?>>();
+        Volatile.Write<Action?>(ref cancelRunning, command.Cancel);
         try
         {
             using var reader = command.ExecuteReader();
@@ -87,7 +92,24 @@ public sealed class SqlBitDb : IBitSession
             // SQL 오류 글에는 값이 섞일 수 있어 번호만 남긴다
             throw new BitException(BitErrors.ReadFailed);
         }
+        finally
+        {
+            Volatile.Write(ref cancelRunning, null);
+        }
         return rows;
+    }
+
+    /// <summary>도는 문장을 SQL 서버에 끊어 달라고 한다. 그 문장은 SqlException으로 끝나 E-BIT-READ-FAILED가 된다.</summary>
+    public void CancelQuery()
+    {
+        try
+        {
+            Volatile.Read(ref cancelRunning)?.Invoke();
+        }
+        catch (Exception e) when (e is SqlException || e is InvalidOperationException)
+        {
+            // 막 끝난 문장이면 끊을 것이 없다
+        }
     }
 
     /// <summary>트랜잭션을 되돌리고(Commit하지 않는다) 연결을 닫는다.</summary>

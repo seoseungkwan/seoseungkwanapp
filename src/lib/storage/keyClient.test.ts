@@ -24,6 +24,7 @@ const SETTINGS = {
   stay: [{ kind: 'view', code: 'B' }],
   has_appts: true,
   today_fresh: false,
+  today_new: false,
 }
 const settings = (reply: unknown) => rpc.mockImplementation((name: string) => (name === 'key_upload_settings' ? Promise.resolve(reply) : `답:${name}`))
 
@@ -63,18 +64,18 @@ describe('keyClient', () => {
     expect((await client.from('stats_doctor_lines').select('x').order('o').range(0, 999)).data).toEqual([])
     expect((await client.from('stats_stay_codes').select('x').order('o').range(0, 999)).data).toEqual(SETTINGS.stay)
     expect(await client.rpc('auto_upload_inj_group')).toEqual({ data: SETTINGS.inj_group, error: null })
-    expect(await client.flags()).toEqual({ hasAppts: true, todayFresh: false })
+    expect(await client.flags()).toEqual({ hasAppts: true, todayFresh: false, todayNew: false })
     expect(rpc.mock.calls).toEqual([['key_upload_settings', { p_key: KEY }]])
     for (const table of ['calendar_appts', 'stats_days', 'hospitals']) expect((await client.from(table).select('*')).error).toBeTruthy()
     expect(client.from('stats_rx_groups')).not.toHaveProperty('insert')
   })
 
   it('AC-18205.4: 설정 줄이 없는 병원은 빈 설정이고, 설정을 못 읽거나 모양이 틀리면 그 읽기가 실패한다', async () => {
-    settings({ data: { ...SETTINGS, sunap: null, inj_group: null, has_appts: false, today_fresh: true }, error: null })
+    settings({ data: { ...SETTINGS, sunap: null, inj_group: null, has_appts: false, today_fresh: true, today_new: true }, error: null })
     const empty = keyClient(KEY)
     expect((await empty.from('sunap_settings').select('x').maybeSingle()).data).toBeNull()
     expect(await empty.rpc('auto_upload_inj_group')).toEqual({ data: null, error: null })
-    expect(await empty.flags()).toEqual({ hasAppts: false, todayFresh: true })
+    expect(await empty.flags()).toEqual({ hasAppts: false, todayFresh: true, todayNew: true })
     for (const reply of [{ data: null, error: { code: '42501' } }, { data: [], error: null }, { data: { ...SETTINGS, has_appts: 'yes' }, error: null }]) {
       settings(reply)
       const client = keyClient(KEY)

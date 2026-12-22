@@ -14,6 +14,8 @@ export type KeyFlags = {
   hasAppts: boolean
   /** 오늘 줄이 60분 안에 저장됐나 */
   todayFresh: boolean
+  /** 오늘 줄이 8분 안에 저장됐나(오늘만 올리는 쪽이 비트를 또 읽지 않게, AC-18208.3) */
+  todayNew: boolean
 }
 export type KeyClient = SupabaseClient & { flags(): Promise<KeyFlags> }
 
@@ -46,16 +48,21 @@ export function readOnly(rows: () => Promise<Row[] | null>) {
   return query
 }
 
-export function keyClient(key: string): KeyClient {
+/** 이 브라우저의 로그인 세션을 읽지도 저장하지도 않는 클라이언트. 조용한 쪽은 이것으로만 서버와 말한다 */
+export function plainClient(): SupabaseClient {
   const { url, anonKey } = supabaseEnv()
-  const base = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
+  return createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
+}
+
+export function keyClient(key: string): KeyClient {
+  const base = plainClient()
   const send = (name: string, args?: Row) => base.rpc(name, { ...args, p_key: key })
 
   // 설정 묶음은 한 번만 읽는다. 거절 · 끊김 · 모양이 틀리면 null(그 읽기가 실패한다)
   let reading: Promise<Row | null> | undefined
   const settings = () =>
     (reading ??= Promise.resolve(send('key_upload_settings')).then(
-      ({ data, error }) => (!error && isRow(data) && typeof data.has_appts === 'boolean' && typeof data.today_fresh === 'boolean' ? data : null),
+      ({ data, error }) => (!error && isRow(data) && typeof data.has_appts === 'boolean' && typeof data.today_fresh === 'boolean' && typeof data.today_new === 'boolean' ? data : null),
       () => null,
     ))
   const rowsOf = async (column: string): Promise<Row[] | null> => {
@@ -76,7 +83,7 @@ export function keyClient(key: string): KeyClient {
     async flags() {
       const found = await settings()
       if (found === null) throw new Error('올리기 설정을 읽지 못함')
-      return { hasAppts: found.has_appts === true, todayFresh: found.today_fresh === true }
+      return { hasAppts: found.has_appts === true, todayFresh: found.today_fresh === true, todayNew: found.today_new === true }
     },
   } as unknown as KeyClient
 }

@@ -53,7 +53,7 @@ const day = (ymd: string): DayPayload =>
     groups: [],
     revisit: ymd === TODAY ? { cohort: 1, within7: null, within14: null, within30: null, after30: null } : { cohort: 0, within7: 0, within14: 0, within30: 0, after30: 0 },
   }) as DayPayload
-const SETTINGS = { rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: true, today_fresh: false }
+const SETTINGS = { rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: true, today_fresh: false, today_new: false }
 const result = (data: unknown): HelperReplies => [{ type: 'result', data }]
 const check = (args: Record<string, unknown>, key: string) => result({ steps: ['find', 'db', 'registration'].map((name) => ({ name, ok: true })), registered: true, institutionCode: '19990001', ...(args.uploadKey ? { uploadKey: key } : {}) })
 const SHA = 'a'.repeat(64)
@@ -63,11 +63,16 @@ const revenueDays = (args: Record<string, unknown>) => {
   for (let at = args.from as string; at <= (args.to as string); at = addDays(at, 1)) days.push(Object.fromEntries(REVENUE_DAY_KEYS.map((name) => [name, name === 'date' ? at : name === 'unconfirmed' || name === 'splitUnconfirmed' ? false : 0])))
   return result({ days, codes: [] })
 }
+/** 끝(done)을 알린 때 서버에 보낸 수 */
+let doneAt: number[] = []
 const helperWith = (key: string, revenue: (args: Record<string, unknown>) => HelperReplies = revenueDays) =>
   installFakeHelper({
     answer: answerBy({
       hello: result({ ...DIRECT_HELLO, helperVersion: '0.29.0' }),
-      'bit.check': ({ args }) => check(args, key),
+      'bit.check': ({ args }) => {
+        if (args.uploadKey === 'done') doneAt.push(server.sent.length)
+        return check(args, args.uploadKey === 'read' ? key : '')
+      },
       'revenue.days': ({ args }) => revenue(args),
       'stats.rows': [
         { type: 'chunk', seq: 0, data: '{}' },
@@ -84,6 +89,7 @@ const names = () => server.sent.map((call) => call.name)
 beforeEach(() => {
   server.sent = []
   server.settings = { ...SETTINGS }
+  doneAt = []
   loopback = fakeLoopback('prompt') // 전용 프로필은 처음이라 '아직 안 물음'이다
   close = vi.spyOn(window, 'close').mockImplementation(() => {})
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
@@ -109,7 +115,7 @@ afterEach(() => {
 })
 
 describe('QuietUpload', () => {
-  it('AC-18205.2·AC-18205.4: 숨어 있어도 도우미에서 열쇠를 받아 열쇠 함수로만 올리고, 오늘까지의 날 줄을 저장한 뒤 닫는다', async () => {
+  it('AC-18205.2·AC-18205.4: 숨어 있어도 도우미에서 열쇠를 받아 열쇠 함수로만 올리고, 오늘까지의 날 줄을 저장하고 도우미에 끝을 알린 뒤 닫는다', async () => {
     const helper = helperWith(KEY)
     const { container } = render(<QuietUpload />)
     await closed()
@@ -122,6 +128,7 @@ describe('QuietUpload', () => {
     expect(names().lastIndexOf('key_report_upload')).toBeLessThan(names().indexOf('key_save_dash_days'))
     const saved = server.sent.find((call) => call.name === 'key_save_dash_days')!.args.p_rows as { day: string; partial: boolean }[]
     expect(saved.map((row) => [row.day, row.partial])).toEqual([[TODAY, true]])
+    expect(doneAt).toEqual([server.sent.length]) // 서버 일을 다 한 뒤 한 번
     expect(helper.sockets.every((socket) => socket.phase === 'closed')).toBe(true)
     expect(container.textContent).toBe('')
     expect(close).toHaveBeenCalledTimes(1)
@@ -150,16 +157,65 @@ describe('QuietUpload', () => {
     expect(reports.map(({ args }) => [args.p_error, args.p_done])).toEqual([[null, true]])
     expect(helper.sockets).toHaveLength(2)
     expect(names()).not.toContain('key_save_dash_days')
+    expect(doneAt).toEqual([])
+  })
+
+  it('AC-18205.5: 비트 줄을 다 받고 Worker가 계산하는 중(도우미에 묻는 것이 없는 때)에 끊겨도 바로 멈추고 잡음을 놓는다', async () => {
+    const helper = helperWith(KEY)
+    requestLoad.mockImplementation(() => {
+      setTimeout(() => helper.last()!.drop(), 0)
+      return new Promise(() => {}) // 계산이 끝나지 않는다
+    })
+    render(<QuietUpload />)
+    await closed()
+    const reports = server.sent.filter((call) => call.name === 'key_report_upload')
+    expect(reports.at(-1)!.args).toMatchObject({ p_error: null, p_done: true })
+    expect(helper.sockets).toHaveLength(2)
+    expect(names()).not.toContain('key_save_dash_days')
+    expect(doneAt).toEqual([])
+  })
+
+  it('AC-18205.5: 오늘까지의 날 줄을 읽는 중에 끊겨도 멈추고 저장하지 않으며 끝을 알리지 않는다', async () => {
+    const helper = helperWith(KEY)
+    const upload = requestLoad.getMockImplementation()!
+    requestLoad.mockImplementation((worker: unknown, req: DateRange) => {
+      if (req.to !== TODAY) return upload(worker, req)
+      setTimeout(() => helper.last()!.drop(), 0)
+      return new Promise(() => {})
+    })
+    render(<QuietUpload />)
+    await closed()
+    expect(names()).toContain('key_report_upload')
+    expect(names()).not.toContain('key_save_dash_days')
+    expect(helper.sockets).toHaveLength(3)
+    expect(doneAt).toEqual([])
   })
 
   it('AC-18205.7: 다른 PC가 오늘 줄을 60분 안에 저장했으면 올리기만 하고 오늘 줄을 위한 비트 읽기는 하지 않는다', async () => {
-    server.settings = { ...SETTINGS, today_fresh: true }
+    server.settings = { ...SETTINGS, today_fresh: true, today_new: false }
     helperWith(KEY)
     render(<QuietUpload />)
     await closed()
     expect(names()).toContain('key_report_upload')
     expect(names()).not.toContain('key_save_dash_days')
     expect(requestLoad.mock.calls.every(([, req]) => (req as DateRange).to < TODAY)).toBe(true)
+    expect(doneAt).toEqual([server.sent.length])
+  })
+
+  it('AC-18208.2: 주소에 only=today가 있으면 오늘 줄만 올리고 닫는다', async () => {
+    window.history.replaceState(null, '', '/quiet?only=today')
+    try {
+      const helper = helperWith(KEY)
+      render(<QuietUpload />)
+      await closed()
+      expect(names()).toEqual(['key_upload_settings', 'key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days'].filter((name) => names().includes(name)))
+      expect(names()).toContain('key_save_dash_days')
+      expect(requestLoad.mock.calls.map(([, req]) => [(req as DateRange).from, (req as DateRange).to])).toEqual([[TODAY, TODAY]])
+      expect(doneAt).toEqual([server.sent.length])
+      expect(helper.sockets.every((socket) => socket.phase === 'closed')).toBe(true)
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
   })
 
   it('AC-18205.2: 다시 그려도 한 번만 돈다', async () => {

@@ -64,6 +64,46 @@ public class QuietPlanTests
         Assert.Equal(1, state.Opened(At("2026-12-22T17:40"), At("2026-12-22T17:40")).Tries);
     }
 
+    [Fact(DisplayName = "AC-18206.2 10분은 연 때가 아니라 비켰거나 실패해 멈춘 때부터 잰다")]
+    public void WaitsFromTheEnd()
+    {
+        var slot = At("2026-12-22T13:20");
+        var state = new QuietState(0).Opened(slot, At("2026-12-22T13:20")).Stopped(At("2026-12-22T13:36"));
+        Assert.Equal((slot, 1, false), (state.Slot!.Value, state.Tries, state.Done));
+        Assert.Null(Due("2026-12-22T13:37", state));
+        Assert.Null(Due("2026-12-22T13:45:59", state));
+        Assert.Equal(slot, Due("2026-12-22T13:46", state));
+    }
+
+    [Fact(DisplayName = "AC-18207.7 새 판이 된 날은 켜진 지 10분이 첫 때다(적어 둔 때가 없으면 그날 지난 때를 바로 연다)")]
+    public void FirstRunSoonAfterUpdate()
+    {
+        var state = new QuietState(14);
+        Assert.Null(Due("2026-12-22T10:30", state, TimeSpan.FromMinutes(9)));
+        Assert.Equal(At("2026-12-22T06:00"), Due("2026-12-22T10:31", state, TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact(DisplayName = "AC-18208.1 오늘만 올리기는 08:00~21:00에, 켜진 지 10분이 지나고 마지막 조용한 일이 끝난 지 10분이 지났을 때다")]
+    public void TodayEveryTenMinutes()
+    {
+        static bool Today(string now, double? sinceMinutes, int fails = 0, double up = 300) =>
+            QuietPlan.IsTodayDue(At(now), TimeSpan.FromMinutes(up), sinceMinutes is double m ? TimeSpan.FromMinutes(m) : (TimeSpan?)null, fails);
+
+        Assert.False(Today("2026-12-22T07:59:59", null));
+        Assert.True(Today("2026-12-22T08:00", null));
+        Assert.True(Today("2026-12-22T20:59:59", null));
+        Assert.False(Today("2026-12-22T21:00", null));
+        Assert.False(Today("2026-12-22T10:00", null, up: 9.9));
+        Assert.False(Today("2026-12-22T10:00", 9.9));
+        Assert.True(Today("2026-12-22T10:00", 10));
+    }
+
+    [Fact(DisplayName = "AC-18208.1 잇달아 못 끝내면 간격이 20분 · 40분 · 한 시간으로 늘고 그 뒤로는 한 시간이다")]
+    public void TodayBacksOff()
+    {
+        Assert.Equal(new[] { 10d, 20, 40, 60, 60, 60 }, new[] { 0, 1, 2, 3, 4, 1000 }.Select(fails => QuietPlan.TodayWait(fails).TotalMinutes));
+    }
+
     [Fact(DisplayName = "AC-18206.2 PC 시계가 뒤로 가도 멈추지 않는다(앞날에 연 것으로 적혀 있으면 기다리지 않음)")]
     public void ClockMovedBack()
     {
@@ -84,7 +124,10 @@ public class QuietPlanTests
         Assert.Equal(slot, loaded.Slot);
         Assert.Equal(2, loaded.Tries);
         Assert.False(loaded.Done);
-        Assert.Equal(At("2026-12-22T13:42:07"), loaded.OpenedAt);
+        Assert.Equal(At("2026-12-22T13:42:07"), loaded.LastAt);
+
+        store.Save(loaded.Stopped(At("2026-12-22T13:50:09")));
+        Assert.Equal((2, At("2026-12-22T13:50:09")), (store.Load().Tries, store.Load().LastAt));
 
         store.Save(loaded.Finished());
         Assert.True(store.Load().Done);

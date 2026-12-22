@@ -168,10 +168,11 @@ export function loadJob(
     groups?: readonly RxGroupDef[]
     sunap?: StatsSunapGroups
     monthOnce?: MonthOnceAsk
+    report?: false
   },
 ): { view: StatsLoaded; memory: StatsMemory; bit: BitMemory } {
-  const { from, to, today, closeToday, groups = [], sunap, monthOnce } = opts
-  const data = parseStatsRows(text, { from, to })
+  const { from, to, today, closeToday, groups = [], sunap, monthOnce, report } = opts
+  const data = parseStatsRows(text, { from, to, report })
   const ids = createPatientIds()
   const consumption = toConsumptionRows(data, ids)
   const patientDays = toPatientDays(data, ids)
@@ -520,7 +521,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       }
     },
 
-    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce }) {
+    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report }) {
       latest = streamId
       bitLoads += 1
       uis = hand = emptyUisStore()
@@ -530,7 +531,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       try {
         const text = await textOf(streamId).promise
         if (latest !== streamId) return // 화면이 포기하고 새로 불렀다. 옛 자료로 메모리를 되돌리지 않는다
-        const loaded = loadJob(text, { from, to, today, closeToday, groups: groups ?? [], ...(sunap ? { sunap } : {}), ...(monthOnce ? { monthOnce } : {}) })
+        const loaded = loadJob(text, { from, to, today, closeToday, groups: groups ?? [], ...(sunap ? { sunap } : {}), ...(monthOnce ? { monthOnce } : {}), report })
         // keep: false = 나눠 읽기의 다른 조각. 답만 보내고 처방별·세 칸은 앞서 남긴 조각으로 답한다(AC-3304.1)
         if (keep !== false) {
           memory = loaded.memory

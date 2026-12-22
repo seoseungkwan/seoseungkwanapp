@@ -131,7 +131,7 @@ describe('saveBitDays', () => {
     ['저장된 날 읽기 실패', () => void (server.readError = { code: '57014' })],
   ])('AC-13702.4: %s — 던지지 않고 아무것도 보내지 않는다', async (_, breakIt) => {
     breakIt()
-    await expect(run()).resolves.toBeUndefined()
+    await expect(run()).resolves.toBe(false)
     expect(calls()).toEqual([])
   })
 
@@ -141,8 +141,16 @@ describe('saveBitDays', () => {
     ['오류 답(함수 없음)', () => void (server.save = { data: null, error: { code: 'PGRST202' } })],
   ])('AC-13702.4: 저장이 %s — 던지지 않고 한 번만 보낸다', async (_, breakIt) => {
     breakIt()
-    await expect(run()).resolves.toBeUndefined()
+    await expect(run()).resolves.toBe(false)
     expect(calls()).toHaveLength(1)
+  })
+
+  it('AC-18205.8: 다 저장했거나 저장할 것이 없으면 참으로 답한다(조용한 쪽이 끝을 알릴지 본다)', async () => {
+    await expect(run()).resolves.toBe(true)
+    server.sent = []
+    server.days = READ.map((row) => ({ day: row.day, partial: false }))
+    await expect(run()).resolves.toBe(true)
+    expect(calls()).toEqual([])
   })
 
   it('AC-18205.4: 클라이언트를 주면(조용한 쪽의 열쇠) 데스크 표시 읽기와 저장이 모두 그 클라이언트로만 간다', async () => {

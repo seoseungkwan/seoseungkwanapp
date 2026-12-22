@@ -13,7 +13,7 @@
 
 ## TASK-2: 도우미가 열쇠를 맡는다 (명령 표 · 저장 · 판 0.29.0)
 - REQ: REQ-18203
-- Files: src/lib/bridge/**, src/types/bridge.ts, src/lib/demo/**, helper/Directory.Build.props, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Helper/Commands/HelperServices.cs, helper/tests/**
+- Files: src/lib/bridge/**, src/types/bridge.ts, src/lib/demo/**, helper/Directory.Build.props, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Helper/Commands/HelperServices.cs, helper/tests/**
 - Tests: src/lib/bridge/uploadKey.test.ts, src/lib/bridge/handshake.test.ts, helper/tests/quiet-core.dotnet.test.ts
 - TDD: required
 
@@ -27,19 +27,19 @@
 
 ## TASK-4: 웹앱이 열쇠를 조용히 맡긴다
 - REQ: REQ-18204
-- Files: src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload*.test.tsx
-- Tests: src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.test.tsx
+- Files: src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload*.test.tsx, src/components/autoUpload/runUpload.ts, src/components/autoUpload/runUpload*.test.ts, src/components/autoUpload/afterQuiet.test.tsx
+- Tests: src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.test.tsx, src/components/autoUpload/afterQuiet.test.tsx
 - TDD: required
 
 ## TASK-5: 조용한 쪽
 - REQ: REQ-18205
-- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
+- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/BitDashboard.test.tsx, src/lib/helperLink/connect.ts, src/lib/helperLink/connect.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
 - Tests: src/components/quiet/quietRun.test.ts, src/components/quiet/QuietUpload.test.tsx, src/lib/auth/gate.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.test.ts
 - TDD: required
 
 ## TASK-6: 도우미가 때맞춰 켠다
 - REQ: REQ-18206
-- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/DirectServer.cs, helper/src/Precheck.Helper/**, helper/tests/**
+- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/DirectServer.cs, helper/src/Precheck.Windows/Erp/CleanProcess.cs, helper/src/Precheck.Windows/LoopbackPeer.cs, helper/src/Precheck.Windows/SqlBitDb.cs, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Helper/**, helper/tests/**
 - Tests: helper/tests/quiet-core.dotnet.test.ts, helper/tests/quiet-helper.dotnet.test.ts
 - TDD: required
 
@@ -50,3 +50,23 @@
 - Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, helper/README.md
 - Tests: src/guardrails.test.ts
 - TDD: exempt
+
+# Phase 4 (2026-12-22 사용자 "그냥 도우미 업데이트되면 내가 바로볼수있게해줘")
+
+## TASK-8: 로그인 없이 첫 열쇠 · 8분 표시 (SQL)
+- REQ: REQ-18207 (AC-18207.1 ~ .5), REQ-18202 (AC-18202.5)
+- Files: supabase/migrations/20261222130000_quiet_upload.sql, supabase/quietUpload.rls.test.ts, supabase/quietClaim.rls.test.ts
+- Tests: supabase/quietClaim.rls.test.ts
+- TDD: required
+
+## TASK-9: 조용한 쪽이 알아보기 · 오늘만 올리기, 보는 중 다시 읽기 (웹)
+- REQ: REQ-18207 (AC-18207.6), REQ-18208 (AC-18208.2 · .3 · .5), REQ-18203 (AC-18203.3)
+- Files: src/components/quiet/**, src/lib/storage/uploadKey.ts, src/lib/storage/uploadKey.test.ts, src/lib/storage/keyClient.ts, src/lib/storage/keyClient.test.ts, src/lib/bridge/**, src/types/bridge.ts, src/components/dashboard/live/**, src/components/dashboard/summary/**, src/lib/demo/**, src/workers/stats/**, src/workers/statsClient.ts, src/types/stats.ts
+- Tests: src/components/quiet/claimKey.test.ts, src/components/quiet/quietRun.test.ts, src/components/quiet/todayOnly.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/viewRefresh.test.tsx
+- TDD: required
+
+## TASK-10: 열쇠 없이도 열기 · 10분마다 오늘만 (도우미)
+- REQ: REQ-18207 (AC-18207.7), REQ-18208 (AC-18208.1 · .2 · .4), REQ-18203 (AC-18203.3)
+- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Stats/**, src/lib/bridge/commands.json, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Helper/**, helper/tests/**, helper/README.md
+- Tests: helper/tests/quiet-core.dotnet.test.ts, helper/tests/quiet-helper.dotnet.test.ts
+- TDD: required

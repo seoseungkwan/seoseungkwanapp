@@ -10,6 +10,9 @@ public static class QuietErrors
     /// <summary>브라우저를 켜지 못했거나, 켠 쪽이 2분 안에 열쇠를 받아 가지 않았다(인터넷 · 회사 정책 · 옛 크롬).</summary>
     public const string Start = "E-QUIET-START";
 
+    /// <summary>열쇠는 받아 갔는데 끝까지 했다고 알리지 않고 닫혔다(인터넷 · 서버 · 비트 읽기 실패, 다른 PC가 올리는 중).</summary>
+    public const string End = "E-QUIET-END";
+
     /// <summary>25분이 넘어 껐다.</summary>
     public const string Time = "E-QUIET-TIME";
 
@@ -29,16 +32,16 @@ public enum QuietStep
     /// <summary>열 때가 아니다.</summary>
     NotDue,
 
-    /// <summary>때는 됐지만 PC가 쓰이는 중이거나 아직 열쇠가 없다. 다음 시계에 다시 본다.</summary>
+    /// <summary>때는 됐지만 PC가 쓰이는 중이거나 아직 병원 등록이 없다. 다음 시계에 다시 본다.</summary>
     Busy,
 
-    /// <summary>끝까지 돌고 스스로 닫혔다.</summary>
+    /// <summary>쪽이 끝까지 했다고 알렸다.</summary>
     Finished,
 
     /// <summary>사람 · 다른 도우미에게 비켰다. 10분 뒤 다시.</summary>
     Yielded,
 
-    /// <summary>켜지 못했거나 한도를 넘겨 껐다. 10분 뒤 다시(한 때에 3번까지).</summary>
+    /// <summary>켜지 못했거나 끝을 알리지 않고 닫혔거나 한도를 넘겨 껐다. 10분 뒤 다시(한 때에 3번까지).</summary>
     Failed,
 }
 
@@ -67,19 +70,22 @@ public sealed class QuietAgentParts
     /// <summary>비트 입력 중인가.</summary>
     public Func<bool> IsWorking { get; set; } = () => false;
 
-    /// <summary>등록된 병원과 올리기 열쇠가 다 있나.</summary>
+    /// <summary>등록된 병원이 있나. 올리기 열쇠가 없어도 연다 — 쪽이 병원을 알아보고 받는다(AC-18207.7).</summary>
     public Func<bool> IsReady { get; set; } = () => false;
 
-    /// <summary>브라우저를 켠다. 못 켜면 null.</summary>
-    public Func<IQuietBrowser?> Open { get; set; } = () => null;
+    /// <summary>그 등록의 올리기 열쇠가 있나. 오늘만 올리기는 있을 때만 연다.</summary>
+    public Func<bool> HasKey { get; set; } = () => false;
 
-    /// <summary>창구에 이 브라우저를 알린다(가려 보게). null = 없음.</summary>
+    /// <summary>브라우저를 켠다(참 = 오늘 숫자만 올리는 쪽). 못 켜면 null.</summary>
+    public Func<bool, IQuietBrowser?> Open { get; set; } = _ => null;
+
+    /// <summary>창구에 이 브라우저를 알린다(가려 보게). null = 없음. 새로 알리면 앞에 끊으며 건 거절(Drop)이 풀린다.</summary>
     public Action<IQuietBrowser?> Watch { get; set; } = _ => { };
 
-    /// <summary>창구의 조용한 연결을 끊는다.</summary>
+    /// <summary>창구의 조용한 연결과 그 연결이 하던 비트 읽기를 끊고, 그 브라우저의 새 연결을 거절하게 한다.</summary>
     public Action Drop { get; set; } = () => { };
 
-    /// <summary>열쇠를 읽을 수 있는 때. 도는 동안만 연다.</summary>
+    /// <summary>열쇠를 읽을 수 있는 때. 도는 동안만 열고 사람이 오면 바로 닫는다. 쪽의 끝 알림도 여기 적힌다.</summary>
     public QuietGate Gate { get; set; } = new QuietGate();
 
     /// <summary>기록: (명령 이름, 오류 번호)만.</summary>
@@ -88,6 +94,7 @@ public sealed class QuietAgentParts
 
 /// <summary>
 /// 조용한 올리기 차례(spec quiet-upload REQ-18206, design.md 5절): 1분마다 때를 보고(QuietPlan), PC가 안 쓰일 때 조용한 쪽을 열어 끝날 때까지 지켜본다.
+/// 하루 네 때 사이의 진료 시간에는 오늘 숫자만 올리는 쪽을 10분쯤마다 연다(REQ-18208). 그 간격은 메모리에만 둔다.
 /// 사람이 웹앱을 열면(창구에 붙으려 함) 그 자리에서 조용한 연결을 끊어 자리를 내준다 — 그 쪽은 끊긴 것을 알고 잡음을 놓은 뒤 닫히고, 안 닫히면 우리가 끈다.
 /// 한 번에 하나만 돌고, 어떤 예외도 밖으로 던지지 않는다(창구를 죽이지 않는다). 도는 중인지는 Gate.IsOpen이다(새 판 바꾸기가 보고 미룬다).
 /// </summary>
@@ -101,7 +108,7 @@ public sealed class QuietAgent : IDisposable
     /// <summary>한 번에 이만큼까지(쪽의 일은 5분 + 이어서 5분 + 날 줄 3분이다).</summary>
     public static readonly TimeSpan RunLimit = TimeSpan.FromMinutes(25);
 
-    /// <summary>비킬 때 쪽이 잡음을 놓고 스스로 닫히기를 기다리는 한도.</summary>
+    /// <summary>비킬 때(잡음 놓기) · 끝난 뒤에 쪽이 스스로 닫히기를 기다리는 한도.</summary>
     private static readonly TimeSpan LeaveWait = TimeSpan.FromSeconds(8);
 
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
@@ -111,6 +118,12 @@ public sealed class QuietAgent : IDisposable
     private Timer? timer;
     private QuietState? state;
     private volatile bool visitor;
+
+    /// <summary>마지막 조용한 일이 끝난 때(도우미가 켜진 뒤 지난 시간으로).</summary>
+    private TimeSpan? lastEnd;
+
+    /// <summary>오늘만 올리기를 잇달아 못 끝낸 수.</summary>
+    private int todayFails;
 
     public QuietAgent(QuietAgentParts parts) => this.parts = parts ?? throw new ArgumentNullException(nameof(parts));
 
@@ -123,6 +136,7 @@ public sealed class QuietAgent : IDisposable
     public void OnVisitor()
     {
         if (!parts.Gate.IsOpen) return;
+        parts.Gate.Close();
         visitor = true;
         parts.Drop();
     }
@@ -149,32 +163,65 @@ public sealed class QuietAgent : IDisposable
     {
         state ??= parts.LoadState();
         var now = parts.Now();
-        if (!(QuietPlan.Due(now, parts.Elapsed(), state) is DateTime slot)) return QuietStep.NotDue;
-        if (parts.HasActiveSession() || parts.IsErpOpen() || parts.HasOtherHelper() || !parts.IsReady() || parts.IsWorking()) return QuietStep.Busy;
+        var up = parts.Elapsed();
+        if (QuietPlan.Due(now, up, state) is DateTime slot) return IsBusy() || !parts.IsReady() ? QuietStep.Busy : RunSlot(slot, now);
+        if (!QuietPlan.IsTodayDue(now, up, up - lastEnd, todayFails) || !parts.HasKey()) return QuietStep.NotDue;
+        return IsBusy() ? QuietStep.Busy : RunToday();
+    }
 
+    private bool IsBusy() => parts.HasActiveSession() || parts.IsErpOpen() || parts.HasOtherHelper() || parts.IsWorking();
+
+    private QuietStep RunSlot(DateTime slot, DateTime now)
+    {
         // 적지 못했어도 메모리에는 남겨 1분마다 되풀이하지 않는다
-        state = state.Opened(slot, now);
+        state = state!.Opened(slot, now);
         if (!parts.SaveState(state)) return Fail(QuietErrors.State);
 
+        var end = QuietStep.Failed;
+        try
+        {
+            end = Run(onlyToday: false);
+            return end;
+        }
+        finally
+        {
+            // 다시 여는 10분은 멈춘 지금부터 잰다
+            state = end == QuietStep.Finished ? state.Finished() : state.Stopped(parts.Now());
+            if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
+        }
+    }
+
+    private QuietStep RunToday()
+    {
+        var end = QuietStep.Failed;
+        try
+        {
+            end = Run(onlyToday: true);
+            return end;
+        }
+        finally
+        {
+            todayFails = end == QuietStep.Failed ? todayFails + 1 : 0;
+        }
+    }
+
+    /// <summary>쪽을 하나 열어 끝날 때까지 지켜본다.</summary>
+    private QuietStep Run(bool onlyToday)
+    {
         visitor = false;
         parts.Gate.Open();
         try
         {
-            using var browser = parts.Open();
+            using var browser = parts.Open(onlyToday);
             if (browser == null) return Fail(QuietErrors.Start);
             parts.Watch(browser);
-            var end = Attend(browser);
-            if (end == QuietStep.Finished)
-            {
-                state = state.Finished();
-                if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
-            }
-            return end;
+            return Attend(browser);
         }
         finally
         {
             parts.Gate.Close();
             parts.Watch(null);
+            lastEnd = parts.Elapsed();
         }
     }
 
@@ -184,6 +231,12 @@ public sealed class QuietAgent : IDisposable
         while (true)
         {
             var left = browser.WaitForExit(Poll);
+            if (parts.Gate.IsDone)
+            {
+                // 다 했다. 스스로 닫힐 틈을 주고, 안 닫히면 부르는 쪽이 끈다
+                if (!left) browser.WaitForExit(LeaveWait);
+                return QuietStep.Finished;
+            }
             if (visitor || parts.IsErpOpen() || parts.HasOtherHelper())
             {
                 parts.Gate.Close();
@@ -191,7 +244,7 @@ public sealed class QuietAgent : IDisposable
                 if (!left) browser.WaitForExit(LeaveWait);
                 return QuietStep.Yielded;
             }
-            if (left) return parts.Gate.WasRead ? QuietStep.Finished : Fail(QuietErrors.Start);
+            if (left) return Fail(parts.Gate.WasRead ? QuietErrors.End : QuietErrors.Start);
             var spent = parts.Elapsed() - openedAt;
             if (!parts.Gate.WasRead && spent >= ReadLimit) return Fail(QuietErrors.Start);
             if (spent >= RunLimit) return Fail(QuietErrors.Time);

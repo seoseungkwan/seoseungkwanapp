@@ -39,6 +39,7 @@ async function readThroughBridge(
   bridge: HelperLane,
   worker: StatsWorkerLike,
   today: string,
+  onlyToday: boolean,
   groups: readonly RxGroupDef[],
   deadline: number,
   onInstitution: (code: string | null) => void,
@@ -51,19 +52,22 @@ async function readThroughBridge(
   if (!check.registered || !check.steps.every((step) => step.ok)) return NOT_READY
   onInstitution(check.institutionCode ?? null)
 
-  const range = { from: addDays(today, -LOOKBACK_DAYS), to: today }
-  const { id } = await bridge.stream('stats.rows', range)
-  const { days } = await requestLoad(worker, { streamId: id, ...range, today, closeToday: false, groups }, { timeoutMs: deadline - Date.now() })
+  const range = { from: onlyToday ? today : addDays(today, -LOOKBACK_DAYS), to: today }
+  const skip = onlyToday ? { report: false as const } : {}
+  const { id } = await bridge.stream('stats.rows', { ...range, ...skip })
+  const { days } = await requestLoad(worker, { streamId: id, ...range, today, closeToday: false, groups, ...skip }, { timeoutMs: deadline - Date.now() })
   return days === null ? { kind: 'failed', code: 'E-BIT-DATA-UNSURE' } : { kind: 'days', days }
 }
 
 export async function readBitDays(deps: {
   /** 확장 통로. 없으면 크롬 허용이 된 PC만 바로 잇기로 읽는다 */
   runtime: ChromeRuntimeLike | undefined
-  /** 도우미가 켠 조용한 쪽만 참(spec quiet-upload AC-18205.2): 허용 상태가 '아직 안 물음'이어도 창구를 연다. 사람이 보는 화면은 주지 않는다 */
-  allowPrompt?: boolean
+  /** 도우미가 켠 조용한 쪽만 준다(spec quiet-upload AC-18205.2): 닿을 수 있는지 묻지 않고 이 함수로만 통로를 연다. 사람이 보는 화면은 주지 않는다 */
+  open?: (worker: StatsWorkerLike) => HelperLane
   createWorker: () => StatsWorkerLike
   today: string
+  /** 100일 대신 오늘 하루만, 보고 숫자도 빼고 읽는다(spec quiet-upload AC-18208.2: 오늘 줄의 숫자는 어느 쪽이든 같다). 0.30.0 이상의 도우미가 스스로 연 쪽만 준다 */
+  onlyToday?: boolean
   timeoutMs?: number
   signal?: AbortSignal
   /** 통계 탭 묶음 정의(AC-606.7, groupDefs 결과). 주지 않으면 []. 열쇠·코드와 빼는 처방·조건(있을 때만, group-exclude AC-3705.5)을
@@ -73,9 +77,9 @@ export async function readBitDays(deps: {
    * 돌려주는 답(화면 상태에 들어감)에는 번호를 담지 않는다 */
   onDays?: (days: DayPayload[], institutionCode: string | null) => void
 }): Promise<ReadResult> {
-  const { runtime, allowPrompt = false, createWorker, today, timeoutMs = READ_TIMEOUT_MS, signal } = deps
+  const { runtime, open, createWorker, today, onlyToday = false, timeoutMs = READ_TIMEOUT_MS, signal } = deps
   if (signal?.aborted) return NOT_READY
-  if (!runtime && !allowPrompt && (!(await canReachHelper()) || signal?.aborted)) return NOT_READY
+  if (!runtime && !open && (!(await canReachHelper()) || signal?.aborted)) return NOT_READY
   const groups = (deps.groups ?? []).map(copyGroupDef)
 
   let worker: StatsWorkerLike | undefined
@@ -101,8 +105,8 @@ export async function readBitDays(deps: {
   }
   const start = (deadline: number): Promise<ReadResult> => {
     worker = createWorker()
-    bridge = openHelper({ allowPrompt, worker, runtime })
-    return readThroughBridge(bridge, worker, today, groups, deadline, (code) => {
+    bridge = open ? open(worker) : openHelper({ allowPrompt: false, worker, runtime })
+    return readThroughBridge(bridge, worker, today, onlyToday, groups, deadline, (code) => {
       institution = code
     })
   }

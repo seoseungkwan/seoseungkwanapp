@@ -457,3 +457,4 @@ export { InventoryAlertCard }
 // 새 경쟁 의원 알림(location AC-7915.2)도 같은 까닭으로 이 파일을 거친다: 읽기 훅과 줄 그림은 LiveDashboard가 쓰고, 여기서는 내보내기만 한다(부르지 않음)
 export { LocationAlert } from '@/components/dashboard/location/LocationAlert'
 export { useLocationWatch } from '@/components/dashboard/location/useLocationWatch'
+export { useViewRefresh } from './useViewRefresh'

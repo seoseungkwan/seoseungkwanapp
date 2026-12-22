@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
-import { BitDashboard, InventoryAlertCard, LocationAlert, useLocationWatch } from '@/components/dashboard/live/BitDashboard'
+import { BitDashboard, InventoryAlertCard, LocationAlert, useLocationWatch, useViewRefresh } from '@/components/dashboard/live/BitDashboard'
 import { DashboardSkeleton } from '@/components/dashboard/live/DashboardSkeleton'
 import { LOOKBACK_DAYS } from '@/components/dashboard/live/readBitDays'
 import { readDashboardGroups, type DashboardGroups } from '@/components/dashboard/live/rxGroups'
@@ -169,6 +169,16 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
     }
   }, [pickedAt, pulled, today])
   const backToToday = useCallback(() => setShow(null), [])
+
+  // 보는 중에만 저절로 다시 읽기(quiet-upload AC-18208.5). 손 [다시 읽기]와 달리 읽는 티를 내지 않고, 실패하면 앞 숫자를 그대로 둔다
+  useViewRefresh(() => {
+    if (retrying.current) return
+    const started = era.current
+    const seq = readSeq.current
+    void readSaved(today).then((result) => {
+      if (result !== null && era.current === started && readSeq.current === seq) setDrawn((current) => withAnswer(current, result))
+    })
+  })
 
   // 이른 return 앞 맨 위에서 한 번(시작 칸·숫자 화면이 같은 상태를 받는다). 훅이 늘 마지막 onSaved를 부른다
   const upload = useUisUpload({ onSaved: () => reread(true) })

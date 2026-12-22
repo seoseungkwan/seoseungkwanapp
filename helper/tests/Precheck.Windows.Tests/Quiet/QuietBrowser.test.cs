@@ -20,6 +20,9 @@ namespace Precheck.Windows.Tests.Quiet;
 [Collection("erp-handles")]
 public class QuietBrowserTests
 {
+    /// <summary>프로그램이 켜지기를 기다리는 한도. PC가 바쁘면 cmd → powershell이 20초를 넘기도 한다.</summary>
+    private const int LaunchMs = 90_000;
+
     private static string System32(string name) => Path.Combine(Environment.SystemDirectory, name);
 
     private static bool Alive(int id)
@@ -39,13 +42,13 @@ public class QuietBrowserTests
     private static (JobProcess Job, int[] Children) Tree()
     {
         var before = Process.GetProcessesByName("PING").Select(p => p.Id).ToArray();
-        var job = JobProcess.Start(System32("cmd.exe"), "/d /c ping -n 60 127.0.0.1 >nul") ?? throw new InvalidOperationException("켜지 못했다");
+        var job = JobProcess.Start(System32("cmd.exe"), "/d /c ping -n 300 127.0.0.1 >nul") ?? throw new InvalidOperationException("켜지 못했다");
         var children = Array.Empty<int>();
-        Assert.True(Wait.For(() => (children = Process.GetProcessesByName("PING").Select(p => p.Id).Except(before).Where(job.Contains).ToArray()).Length > 0));
+        Assert.True(Wait.For(() => (children = Process.GetProcessesByName("PING").Select(p => p.Id).Except(before).Where(job.Contains).ToArray()).Length > 0, LaunchMs));
         return (job, children);
     }
 
-    [Fact(DisplayName = "AC-18206.4 여는 주소는 명령 표 origin + /quiet 하나이고, 창 없는 방식 · 전용 프로필이다. 그 밖에 받는 주소가 없다")]
+    [Fact(DisplayName = "AC-18206.4 AC-18208.4 여는 주소는 명령 표 origin + /quiet 또는 /quiet?only=today 둘뿐이고, 창 없는 방식 · 전용 프로필이다. 그 밖에 받는 주소가 없다")]
     public void Arguments()
     {
         var table = CommandTable.LoadEmbedded();
@@ -58,6 +61,8 @@ public class QuietBrowserTests
         var arguments = QuietBrowser.Arguments(table, profile);
         Assert.StartsWith("\"--user-data-dir=" + profile + "\" --headless=new ", arguments);
         Assert.EndsWith(" " + table.Origin + "/quiet", arguments);
+        // AC-18208.4 오늘만 올리는 주소는 이것 하나 더다
+        Assert.Equal(arguments + "?only=today", QuietBrowser.Arguments(table, profile, onlyToday: true));
         Assert.Equal(1, arguments.Split(' ').Count(part => part.StartsWith("http", StringComparison.Ordinal)));
         Assert.Contains(" --disable-features=LocalNetworkAccessChecks ", arguments);
         foreach (var never in new[] { "--no-sandbox", "--disable-web-security", "--remote-debugging", "--allow-running-insecure-content", "--ignore-certificate" })
@@ -86,7 +91,7 @@ public class QuietBrowserTests
     [Fact(DisplayName = "AC-18206.6 놓으면(도우미가 죽은 것과 같음) 우리가 켠 것과 그것이 켠 것까지 모두 끝나고, 다른 프로그램은 그대로다")]
     public void KillsWholeTree()
     {
-        using var stranger = Process.Start(new ProcessStartInfo(System32("ping.exe"), "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        using var stranger = Process.Start(new ProcessStartInfo(System32("ping.exe"), "-n 300 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
         try
         {
             var (job, children) = Tree();
@@ -116,7 +121,7 @@ public class QuietBrowserTests
         {
             using var job = JobProcess.Start(System32("cmd.exe"), arguments);
             Assert.NotNull(job);
-            Assert.True(Wait.For(listener.Pending, 20_000));
+            Assert.True(Wait.For(listener.Pending, LaunchMs));
             using (var theirs = listener.AcceptTcpClient()) Assert.True(job!.Owns(theirs));
 
             using var client = new TcpClient();

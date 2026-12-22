@@ -33,11 +33,14 @@ const code = (...parts: string[]) =>
 describe.runIf(ON_WINDOWS)('REQ-18206 도우미가 때맞춰 조용한 쪽을 켠다 (C# Precheck.Windows.Tests.Quiet, 이 PC)', () => {
   it('AC-18206.1 켜진 뒤 10분 전에는 열지 않는다', () => expectAc('AC-18206.1'))
   it('AC-18206.2 끝까지 돈 때는 다시 열지 않고, 연 것을 적지 못하면 열지 않는다', () => expectAc('AC-18206.2'))
-  it('AC-18206.3 웹 연결 · ERP 창 · 다른 도우미 · 비트 입력 중 · 등록이나 열쇠 없음이면 열지 않고 다음에 다시 본다', () => expectAc('AC-18206.3'))
-  it('AC-18206.4 여는 주소는 표 origin + /quiet 하나, 창 없는 전용 프로필, 크롬 → 엣지', () => expectAc('AC-18206.4'))
+  it('AC-18207.7 열쇠가 없어도 등록이 있으면 네 때는 연다', () => expectAc('AC-18207.7'))
+  it('AC-18208.1 네 때 사이에는 10분마다 오늘만 올리는 쪽을 열고, 조건 · 비킴은 같다', () => expectAc('AC-18208.1'))
+  it('AC-18206.3 웹 연결 · ERP 창 · 다른 도우미 · 비트 입력 중 · 등록 없음이면 열지 않고 다음에 다시 본다', () => expectAc('AC-18206.3'))
+  it('AC-18206.4 AC-18208.4 여는 주소는 표 origin + /quiet 또는 /quiet?only=today 둘뿐, 창 없는 전용 프로필, 크롬 → 엣지', () => expectAc('AC-18206.4'))
   it('AC-18206.5 사람이 오면 조용한 연결만 바로 끊고 브라우저를 끈다', () => expectAc('AC-18206.5'))
   it('AC-18206.6 2분 · 25분 한도, 우리가 켠 것과 딸린 것만 끄고 도우미가 꺼져도 남지 않는다', () => expectAc('AC-18206.6'))
   it('AC-18206.7 도는 동안은 하나만 돌고 새 판 바꾸기가 볼 표시가 켜져 있다', () => expectAc('AC-18206.7'))
+  it('AC-18206.8 긴 비트 읽기 도중에도 사람이 12초 안에 자리를 받고, 사람의 읽기는 끊기지 않는다', () => expectAc('AC-18206.8'))
 })
 
 describe('조용한 올리기 배선 (글자 · 빌드)', () => {
@@ -47,9 +50,9 @@ describe('조용한 올리기 배선 (글자 · 빌드)', () => {
     expect(loop).toContain('IsErpOpen = ErpWindowHost.IsOpen')
     expect(loop).toContain('HasOtherHelper = ')
     expect(loop).toContain('WorkLock.TryAcquire(TimeSpan.Zero)')
-    expect(loop).toContain('HelperServices.IsRegistered()')
-    expect(loop).toContain('HelperServices.UploadKeys().HasKey')
-    expect(loop).toContain('QuietBrowser.Start(BrowserFinder.ForThisPc().Find(), HelperServices.DataDirectory(), table)')
+    expect(loop).toContain('IsReady = HelperServices.IsRegistered')
+    expect(loop).toContain('HasKey = HelperServices.CanUploadQuietly')
+    expect(loop).toContain('Open = onlyToday => QuietBrowser.Start(BrowserFinder.ForThisPc().Find(), HelperServices.DataDirectory(), table, onlyToday)')
     expect(loop).toContain('Gate = HelperServices.QuietGate')
     expect(loop).toContain('server.VisitorCame += agent.OnVisitor')
     expect(loop).toContain('Drop = server.DropQuiet')
@@ -60,6 +63,19 @@ describe('조용한 올리기 배선 (글자 · 빌드)', () => {
     const host = code('Precheck.Helper', 'Serve', 'ServeHost.cs')
     expect(host).toMatch(/server\.Start\(\);\s*QuietLoop\.Start\(server, table, log\);/)
     expect(code('Precheck.Helper', 'Program.cs')).not.toContain('Quiet')
+  })
+
+  it('AC-18203.3 AC-18206.8 조용한 연결의 신호가 비트 부품까지 간다: 읽기는 멈출 수 있는 비트로, 열쇠는 그 연결에만', () => {
+    expect(code('Precheck.Helper', 'Serve', 'ServeHost.cs')).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal)')
+    const program = code('Precheck.Helper', 'Program.cs')
+    for (const line of ['BitCommands.Register(dispatcher, HelperServices.Create(signal));', 'StatsCommands.Register(dispatcher, HelperServices.Create(signal));', 'RevenueCommands.Register(dispatcher, HelperServices.Create(signal));']) expect(program).toContain(line)
+    const services = code('Precheck.Helper', 'Commands', 'HelperServices.cs')
+    expect(services).toContain('new StoppableConnector(bit, stop)')
+    expect(services).toContain('uploadKeys: UploadKeys(signal?.QuietStop != null)')
+    // 도는 문장은 SQL 서버에 끊어 달라고 한다(진짜 비트가 없어 글자로만 본다)
+    const db = code('Precheck.Windows', 'SqlBitDb.cs')
+    expect(db).toMatch(/Volatile\.Write<Action\?>\(ref cancelRunning, command\.Cancel\);\s*try\s*\{\s*using var reader = command\.ExecuteReader\(\);/)
+    expect(db).toMatch(/public void CancelQuery\(\)\s*\{\s*try\s*\{\s*Volatile\.Read\(ref cancelRunning\)\?\.Invoke\(\);/)
   })
 
   it('AC-18206.7 새 판 바꾸기는 조용한 올리기가 도는 동안 웹 연결이 있는 것처럼 미룬다', () => {

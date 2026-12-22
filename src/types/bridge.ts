@@ -45,7 +45,7 @@ type Period = { from: string; to: string } // YYYY-MM-DD
 /** 명령별 args 모양(도우미가 commands.json으로 다시 검사한다) */
 export type ArgsMap = {
   hello: Empty
-  // uploadKey: 올리기 열쇠(spec quiet-upload) — 'state' = 해시 묻기, 'read' = 조용한 쪽만, 64자리 16진수 = 맡기기. QUIET_HELPER부터 보낸다
+  // uploadKey: 올리기 열쇠(spec quiet-upload) — 'state' = 해시 묻기, 'read' · 'done'(끝까지 했음) = 조용한 쪽만, 64자리 16진수 = 맡기기. QUIET_HELPER부터 보낸다
   'bit.check': { uploadKey?: string }
   'bit.register': Empty
   'claim.dates': Period
@@ -63,7 +63,8 @@ export type ArgsMap = {
         q?: string
       })
     | (Period & { kind: 'kakao'; ask: KakaoAsk })
-  'stats.rows': Period
+  // report: false = 보고 네 벌을 빼고 읽는다(spec quiet-upload AC-18208.2, 도우미 0.30.0부터). 그 도우미가 스스로 연 쪽만 쓴다
+  'stats.rows': Period & { report?: false }
   // qty: 도우미 0.28.0부터 날 단위 처방 줄에 총투여량 칸(spec inv-bit-out). 통로가 판을 보고 더한다
   'revenue.days': Period & { qty?: boolean }
   'sheet.status': Empty
