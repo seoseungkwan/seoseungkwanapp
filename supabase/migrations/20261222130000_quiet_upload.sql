@@ -4,6 +4,8 @@
 --   ① 표 upload_keys: 병원 · 종류(bit · uis) · 열쇠의 SHA-256만. 원문은 어디에도 두지 않는다. 바로 읽기 · 쓰기 없음(함수로만)
 --   ② upload_key_hospital(열쇠, 종류): 열쇠 → 병원. 바로 부를 수 없고 다른 정의자 함수가 첫 줄에서 쓴다. 의사랑 올리기도 이것을 쓴다
 --   ③ issue_upload_key · upload_key_alive · revoke_upload_keys: 로그인한 승인된 원장 · 데스크만(관리자 · 보는 중 거절)
+--      claim_upload_key: 로그인 없이 첫 열쇠(REQ-18207). 그 비트 안에만 있는 지난 날 숫자가 저장된 매출 날 줄과 맞을 때만. 답은 참거짓뿐이고
+--      표 upload_key_claims에 비트 표시마다 하루 물은 수만 적는다
 --   ④ key_*: 데스크 올리기 함수(desk_*) 열다섯과 save_dash_days의 본문 그대로 + 병원만 열쇠에서. 병원을 받는 인자가 없다
 --      시간 한도 8초는 로그인한 사람과 같게 적은 것이다(로그인 없는 요청의 기본은 3초, PostgREST가 함수에 적힌 값을 쓴다)
 --      본문이 어긋나면 supabase/quietUpload.rls.test.ts(AC-18202.3)가 떨어진다 — desk_*를 고치면 key_*도 함께 고친다
@@ -122,6 +124,94 @@ begin
 end;
 $$;
 
+-- 로그인 없이 첫 열쇠. 요양기관번호는 공개된 번호라 표시(그 SHA-256)만으로는 주지 않는다: 하루 내원 수(1명 이상)가 같고 매출 합계나 신환 수가
+-- 같은 날이 8일 이상이고 견준 날의 70% 이상일 때만. 까닭 · 숫자 · 병원은 답하지 않는다. 같은 표시로 하루 20번까지(던지면 센 것이 되돌려지므로 거짓을 준다)
+create table if not exists public.upload_key_claims (
+  bit_mark text primary key check (bit_mark ~ '^[0-9a-f]{64}$'),
+  day date not null,
+  tries integer not null check (tries >= 1)
+);
+alter table public.upload_key_claims enable row level security;
+revoke all on table public.upload_key_claims from public, anon, authenticated;
+
+create or replace function public.claim_upload_key(p_bit_mark text, p_key_hash text, p_days jsonb)
+returns boolean language plpgsql security definer set search_path = '' set statement_timeout = '8s'
+as $$
+declare
+  v_today date := (now() at time zone 'Asia/Seoul')::date;
+  v_tries integer;
+  v_hospital uuid;
+  v_id uuid;
+begin
+  if (p_bit_mark ~ '^[0-9a-f]{64}$' and p_key_hash ~ '^[0-9a-f]{64}$' and jsonb_typeof(p_days) = 'array') is not true
+     or jsonb_array_length(p_days) not between 1 and 31 then
+    raise exception 'bad upload key claim' using errcode = '22023';
+  end if;
+  -- 날은 견줄 수 있는 옛날(어제부터 400일 전까지)의 진짜 날짜이고 겹치지 않는다. 숫자는 0 이상 정수나 null
+  if exists (
+    select 1 from jsonb_array_elements(p_days) as d(v)
+     where jsonb_typeof(d.v) <> 'object'
+        or not exists (select 1 from generate_series(1, 400) as g(n) where to_char(v_today - g.n, 'YYYY-MM-DD') = d.v ->> 'day')
+        or exists (
+          select 1 from unnest(array['visits', 'new_patients', 'total']) as c(name)
+           where jsonb_typeof(d.v -> c.name) is distinct from 'null'
+             and (jsonb_typeof(d.v -> c.name) = 'number' and d.v ->> c.name ~ '^[0-9]{1,15}$') is not true
+        )
+  ) or (select count(distinct d.v ->> 'day') from jsonb_array_elements(p_days) as d(v)) <> jsonb_array_length(p_days) then
+    raise exception 'bad upload key claim' using errcode = '22023';
+  end if;
+
+  -- 모르는 표시는 세지도 적지도 않는다(아무 표시나 보내 표를 불리지 못하게)
+  if not exists (select 1 from public.auto_upload_status s where s.bit_mark = p_bit_mark) then
+    return false;
+  end if;
+  insert into public.upload_key_claims as c (bit_mark, day, tries) values (p_bit_mark, v_today, 1)
+  on conflict (bit_mark) do update
+     set tries = case when c.day = v_today then least(c.tries + 1, 1000) else 1 end, day = v_today
+  returning c.tries into v_tries;
+  if v_tries > 20 then
+    return false;
+  end if;
+
+  select h.id into v_hospital
+    from public.auto_upload_status s
+    join public.hospitals h on h.id = s.hospital_id and h.status = 'approved'
+   cross join lateral (
+     select count(*) as seen,
+            count(*) filter (where r.visits = x.visits and r.visits >= 1 and (r.total = x.total or r.new_patients = x.new_patients)) as same
+       from jsonb_array_elements(p_days) as d(v)
+      cross join lateral (select (d.v ->> 'day')::date as day, (d.v ->> 'visits')::bigint as visits, (d.v ->> 'new_patients')::bigint as new_patients, (d.v ->> 'total')::bigint as total) x
+       join public.sales_days r on r.hospital_id = s.hospital_id and r.day = x.day
+      where greatest(r.visits, x.visits) >= 1
+   ) m
+   where s.bit_mark = p_bit_mark
+     and not exists (select 1 from public.hidden_hospitals z where z.hospital_id = h.id)
+     and m.same >= 8 and m.same * 10 >= m.seen * 7
+   order by s.last_ok_at desc nulls last, h.id
+   limit 1;
+  if v_hospital is null then
+    return false;
+  end if;
+
+  -- 발급(issue_upload_key)과 같은 줄 세우기 · 한도
+  perform 1 from public.hospitals h where h.id = v_hospital for update;
+  insert into public.upload_keys (hospital_id, kind, key_hash) values (v_hospital, 'bit', p_key_hash)
+  on conflict (key_hash) do nothing
+  returning id into v_id;
+  if v_id is null then
+    return exists (select 1 from public.upload_keys k where k.key_hash = p_key_hash and k.hospital_id = v_hospital and k.kind = 'bit' and k.revoked_at is null);
+  end if;
+  update public.upload_keys k set revoked_at = now()
+   where k.id in (
+     select o.id from public.upload_keys o
+      where o.hospital_id = v_hospital and o.kind = 'bit' and o.revoked_at is null and o.id <> v_id
+      order by coalesce(o.last_used_at, o.created_at) desc, o.id
+      offset 19
+   );
+  return true;
+end;
+$$;
+
 -- ④ 열쇠 길. 계획(desk_upload_plan과 같은 두 칸)과 설정
 create or replace function public.key_upload_plan(p_key text)
 returns table (months smallint, through_day date) language plpgsql stable security definer set search_path = '' set statement_timeout = '8s'
@@ -141,7 +231,7 @@ begin
 end;
 $$;
 
--- 올리기에 꼭 필요한 설정만(만든 줄 이름에는 원장님 이름이 들 수 있다). 마지막 둘은 참거짓뿐: 예약 탭을 쓰나(최근 60일이나 앞날의 줄), 오늘 줄이 60분 안에 저장됐나
+-- 올리기에 꼭 필요한 설정만(만든 줄 이름에는 원장님 이름이 들 수 있다). 마지막 셋은 참거짓뿐: 예약 탭을 쓰나(최근 60일이나 앞날의 줄), 오늘 줄이 60분 안에 저장됐나, 8분 안에 저장됐나
 create or replace function public.key_upload_settings(p_key text)
 returns jsonb language plpgsql stable security definer set search_path = '' set statement_timeout = '8s'
 as $$
@@ -160,7 +250,8 @@ begin
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'name', l.name, 'codes', l.codes) order by l.line_order), '[]') from public.stats_doctor_lines l where l.hospital_id = v_hospital),
     'stay', (select coalesce(jsonb_agg(jsonb_build_object('kind', c.kind, 'code', c.code) order by c.created_at, c.code), '[]') from public.stats_stay_codes c where c.hospital_id = v_hospital),
     'has_appts', exists (select 1 from public.calendar_appts a where a.hospital_id = v_hospital and a.day >= (now() at time zone 'Asia/Seoul')::date - 60),
-    'today_fresh', exists (select 1 from public.dash_days d where d.hospital_id = v_hospital and d.day = (now() at time zone 'Asia/Seoul')::date and d.updated_at > now() - interval '60 minutes')
+    'today_fresh', exists (select 1 from public.dash_days d where d.hospital_id = v_hospital and d.day = (now() at time zone 'Asia/Seoul')::date and d.updated_at > now() - interval '60 minutes'),
+    'today_new', exists (select 1 from public.dash_days d where d.hospital_id = v_hospital and d.day = (now() at time zone 'Asia/Seoul')::date and d.updated_at > now() - interval '8 minutes')
   );
 end;
 $$;
@@ -586,6 +677,8 @@ revoke all on function public.upload_key_my_hospital() from public, anon, authen
 revoke all on function public.issue_upload_key(text, text, text) from public, anon, authenticated;
 revoke all on function public.upload_key_alive(text, text) from public, anon, authenticated;
 revoke all on function public.revoke_upload_keys(text) from public, anon, authenticated;
+revoke all on function public.claim_upload_key(text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.claim_upload_key(text, text, jsonb) to anon, authenticated;
 grant execute on function public.issue_upload_key(text, text, text) to authenticated;
 grant execute on function public.upload_key_alive(text, text) to authenticated;
 grant execute on function public.revoke_upload_keys(text) to authenticated;

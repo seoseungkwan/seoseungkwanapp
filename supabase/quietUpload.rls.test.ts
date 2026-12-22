@@ -331,10 +331,10 @@ describe('열쇠 길 함수 key_*', () => {
     }
   })
 
-  it('AC-18202.5: 설정 묶음은 그 병원 설정과 참거짓 둘뿐이다', async () => {
+  it('AC-18202.5: 설정 묶음은 그 병원 설정과 참거짓 셋뿐이다', async () => {
     await plant('owner', KEY)
     await become('anon')
-    expect(await run('key_upload_settings', KEY)).toEqual({ rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: false, today_fresh: false })
+    expect(await run('key_upload_settings', KEY)).toEqual({ rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: false, today_fresh: false, today_new: false })
     await operator()
     const group = uid('51')
     for (const who of ['owner', 'other'] as const) {
@@ -357,7 +357,12 @@ describe('열쇠 길 함수 key_*', () => {
       stay: [{ kind: 'view', code: 'D4' }],
       has_appts: false,
       today_fresh: true,
+      today_new: true,
     })
+    await operator()
+    await db.exec(`update public.dash_days set updated_at = now() - interval '9 minutes'`)
+    await become('anon')
+    expect(await run('key_upload_settings', KEY)).toMatchObject({ today_fresh: true, today_new: false })
     await operator()
     await db.exec(`update public.dash_days set updated_at = now() - interval '61 minutes'`)
     // 예약 탭을 쓰나: 최근 60일이나 앞날의 줄만 본다(다른 병원 줄은 보지 않음)
