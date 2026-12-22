@@ -170,8 +170,85 @@ describe('고른 기간 저장본 uis_spans', () => {
   })
 })
 
+const functionIn = (name: string, fn = 'admin_snapshot_rows') => new RegExp(`create or replace function public\\.${fn}\\([\\s\\S]*?\\n\\$\\$;`).exec(textOf(name))?.[0] ?? ''
+
+describe('합계 엑셀 바구니 uis-books', () => {
+  const put = async (who: Who | 'anon', clinic: Who, viewing = false, file = '2026-12.xlsx') => {
+    await become(who, viewing)
+    try {
+      await db.query(`insert into storage.objects (bucket_id, name) values ('uis-books', $1) on conflict (bucket_id, name) do update set updated_at = now()`, [`${hospital(clinic)}/${file}`])
+      return OK
+    } catch (error) {
+      return (error as { code?: string }).code
+    }
+  }
+  beforeEach(async () => {
+    await db.exec('delete from storage.objects')
+  })
+
+  it('AC-18110.1 · AC-18111.3: 의사랑 병원 원장만 자기 병원 폴더에 넣고 덮어쓴다. 비트 병원 · 남의 폴더 · 데스크 · 보는 중 · 로그인 없음은 거절', async () => {
+    for (const who of ['owner', 'signup', 'boss'] as const) for (const turn of [1, 2]) expect([who, turn, await put(who, who)]).toEqual([who, turn, OK])
+    for (const [who, clinic, viewing] of [['bit', 'bit', false], ['owner', 'signup', false], ['desk', 'owner', false], ['boss', 'boss', true], ['boss', 'owner', true], ['anon', 'owner', false]] as const) {
+      expect([who, clinic, await put(who, clinic, viewing, '2026-11.xlsx')]).toEqual([who, clinic, '42501'])
+    }
+    // 보는 중에는 앞에 올린 것도 덮어쓰지 못한다
+    expect(await put('boss', 'boss', true)).toBe('42501')
+    expect((await read(`select name from storage.objects where bucket_id = 'uis-books' order by name`)).map((row) => row.name)).toEqual(['owner', 'signup', 'boss'].map((who) => `${hospital(who as Who)}/2026-12.xlsx`).sort())
+  })
+
+  it('AC-18111.3: 읽기는 지금처럼 그 병원 원장과 보는 중인 관리자다', async () => {
+    for (const who of ['owner', 'signup'] as const) await put(who, who)
+    const seen = async (who: Who, viewing = false) => {
+      await become(who, viewing)
+      return (await db.query<{ name: string }>(`select name from storage.objects where bucket_id = 'uis-books'`)).rows.map((row) => row.name.slice(0, 36))
+    }
+    expect([await seen('owner'), await seen('signup'), await seen('boss', true), await seen('desk'), await seen('bit')]).toEqual([[hospital('owner')], [hospital('signup')], [hospital('owner')], [], []])
+    // 보기를 끝내면 관리자도 못 읽는다
+    await read('update public.admin_views set ended_at = now() returning id')
+    expect(await seen('boss')).toEqual([])
+  })
+})
+
+describe('비슷한 병원 가운데값 stats_peer_medians', () => {
+  const BIT_ONLY = `
+         and not s.body ? 'uis'`
+  const METRICS = ['visits', 'newPatients', 'revenuePerVisit', 'revisit30', 'onceRate', 'perDay']
+  const others = [1, 2, 3, 4, 5].map((n) => ({ user: uid(`e${n}`), id: `10000000-0000-4000-8000-0000000000e${n}`, n }))
+  const put = (id: string, n: number, uis: boolean) =>
+    db.query(`insert into public.stats_snapshots (hospital_id, period_key, part, as_of, span, sig, body) values ($1, 'q30d', 'board', $2, $3::jsonb, $4, $5::jsonb)`, [
+      id, DAY, JSON.stringify(snapRow(1).span), SIG,
+      JSON.stringify({ v: 1, totals: { summary: { peer: Object.fromEntries(METRICS.map((name, i) => [name, n * 10 + i])) } }, ...(uis ? { uis: { caps: {}, asOf: DAY, misses: [] } } : {}) }),
+    ])
+  const medians = async (who: Who) => {
+    await become(who)
+    return (await db.query<{ metric: string; median: string; n: number }>(`select metric, median::text as median, n from public.stats_peer_medians('q30d')`)).rows.map((row) => [row.metric, row.median, row.n])
+  }
+
+  it('AC-18119.6: 의사랑 저장본은 가운데값에 섞이지 않아 비트 병원의 답이 그대로다', async () => {
+    for (const { user, id, n } of others) {
+      await db.query('insert into auth.users (id, email) values ($1, $2)', [user, `peer${n}@fake.test`])
+      await db.query(`insert into public.hospitals (id, owner_id, name, applicant_name, email, status, emr) values ($1, $2, '가짜의원', '홍길동', $3, 'approved', 'bit')`, [id, user, `peer${n}@fake.test`])
+      if (n < 5) await put(id, n, false)
+    }
+    // 의사랑 셋은 다섯 곳을 채우지도 않는다
+    for (const [i, who] of (['boss', 'owner', 'signup'] as const).entries()) await put(hospital(who), 90 + i, true)
+    expect(await medians('bit')).toEqual([])
+    await operator()
+    await put(others[4]!.id, 5, false)
+    const want = METRICS.map((name, i) => [name, String(30 + i), 5])
+    expect(await medians('bit')).toEqual(want)
+    expect(await medians('owner')).toEqual(want)
+  })
+
+  it('AC-18119.6: 함수 글은 20261206000000_stats_board.sql과 같고 의사랑 저장본을 빼는 한 줄만 다르다', () => {
+    const [before, now] = [functionIn('20261206000000_stats_board.sql', 'stats_peer_medians'), functionIn('20261222140000_uis_key.sql', 'stats_peer_medians')]
+    expect(before).toContain('percentile_disc')
+    expect(now.split(BIT_ONLY)).toHaveLength(2)
+    expect(now.replace(BIT_ONLY, '')).toBe(before)
+  })
+})
+
 describe('의원 비교가 읽는 저장본 조각 admin_snapshot_rows', () => {
-  const functionIn = (name: string) => /create or replace function public\.admin_snapshot_rows[\s\S]*?\n\$\$;/.exec(textOf(name))?.[0] ?? ''
   const UIS_PART = `
                                                   || case when s.body ? 'uis' then jsonb_build_object('uis', s.body -> 'uis') else '{}'::jsonb end`
 
@@ -261,6 +338,22 @@ describe('열쇠 길 uis_key_*', () => {
     expect(await save('cover', [{ from_day: '2020-01-01', to_day: DAY }])).toBe('22023')
     expect(await save('days', [{ ...dayRow(4), hospital_id: hospital('signup'), source: 'bit' }])).toBe(OK)
     expect(await read('select hospital_id, source from public.stats_days')).toEqual([{ hospital_id: hospital('owner'), source: 'uisarang' }])
+  })
+
+  it('AC-18118.8: 저장본은 빠른 기간의 네 칸과 2년치 줄(all · wide)만 받고, 한 번에 4MiB가 넘으면 거절이다', async () => {
+    await plant('owner', KEY)
+    await become('anon')
+    const row = (period_key: unknown, part: unknown, body: unknown = { v: 1 }) => ({ ...snapRow(1), period_key, part, body })
+    for (const part of ['bit', 'split', 'rx', 'board']) expect([part, await save('snapshots', [row('m11', part)])]).toEqual([part, OK])
+    expect(await save('snapshots', [row('all', 'wide')])).toBe(OK)
+    for (const [key, part] of [['all', 'report'], ['all', 'bit'], ['all', null], ['q7d', 'wide'], ['q7d', 'report'], ['q7d', null], [null, 'bit'], [null, null]]) expect([key, part, await save('snapshots', [row(key, part)])]).toEqual([key, part, '22023'])
+    // 옳은 줄과 섞어도 아무것도 안 바뀐다
+    expect(await save('snapshots', [row('q30d', 'bit'), row('all', 'report')])).toBe('22023')
+    expect((await read('select period_key, part from public.stats_snapshots order by 1, 2')).map((one) => `${one.period_key} ${one.part}`)).toEqual(['all wide', 'm11 bit', 'm11 board', 'm11 rx', 'm11 split'])
+    await become('anon')
+    const big = (bytes: number) => [{ ...dayRow(1), memo: 'x'.repeat(bytes) }]
+    expect(await save('days', big(4 * 1024 * 1024))).toBe('22023')
+    expect(await save('days', big(4 * 1024 * 1024 - 400))).toBe(OK)
   })
 
   it('AC-18118.8: 설정 답은 정해 둔 여덟 칸뿐이고(금액 · 인원 · 환자 없음) 짝 값은 웹의 셈과 같다. 쓴 때가 남는다', async () => {

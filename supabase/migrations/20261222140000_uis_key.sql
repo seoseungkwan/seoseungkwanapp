@@ -5,10 +5,11 @@
 --   ② uis_key_settings(열쇠): 불러오기와 올리기에 쓰는 설정(처방 묶음 · 수납 · 고른 처방 · 원장님 줄 · 머문 시간 코드 · 재고 처방 코드 · 정기 주사 코드)과 병원 짝 값
 --   ③ uis_key_save(열쇠, 묶음, 줄들): 묶음 다섯만 — days(날 숫자) · cover(덮은 기간) · revenue(매출 하루) · periods(처방 · 나이대) · snapshots(빠른 기간 저장본)
 --   ④ admin_snapshot_rows(관리자, 의원 비교): 20261212000000_compare_all.sql ②와 같고, 의사랑 저장본의 '할 수 있는 것 표'(body.uis) 칸 하나를 더 준다
+--   ⑤ stats_peer_medians(비슷한 병원 가운데값): 20261206000000_stats_board.sql ⑤와 같고, 의사랑 저장본만 뺀다(비트 병원의 답이 그대로이게)
 -- ① ~ ③이 돌려주는 것에 금액 · 인원 · 환자 · 통계 몸은 없다. 병원을 받는 인자가 없다. 표의 제약 · 트리거(다 된 줄 지키기 · 새 저장본 지키기)는 로그인 길과 같다.
 -- 시간 한도 8초는 로그인한 사람과 같게 적은 것이다(로그인 없는 요청의 기본은 3초, PostgREST가 함수에 적힌 값을 쓴다)
--- 바꾸지 않는 것: ④ 함수 하나 말고 있는 표 · 함수 · 정책 · 권한은 건드리지 않는다. 다시 돌려도 같다.
--- 먼저 있어야 할 것: 20261212000000_compare_all.sql(admin_snapshot_rows · compare_board_cut) · 20261214500000_injection_settings.sql ·
+-- 바꾸지 않는 것: ④ · ⑤ 함수 둘 말고 있는 표 · 함수 · 정책 · 권한은 건드리지 않는다. 다시 돌려도 같다.
+-- 먼저 있어야 할 것: 20261206000000_stats_board.sql(stats_peer_medians) · 20261212000000_compare_all.sql(admin_snapshot_rows · compare_board_cut) · 20261214500000_injection_settings.sql ·
 --   20261222120000_uis_helper.sql(uis_clinic) · 20261222130000_quiet_upload.sql(upload_keys · upload_key_hospital).
 
 -- ① 열쇠 → 의사랑 병원. 아니면 null
@@ -50,7 +51,7 @@ $$;
 revoke all on function public.uis_key_settings(text) from public, anon, authenticated;
 grant execute on function public.uis_key_settings(text) to anon, authenticated;
 
--- ③ 저장. 한 번에 1~200줄. 한 줄이라도 틀리면 아무것도 안 바뀐다
+-- ③ 저장. 한 번에 1~200줄 · 모두 4MiB까지(열쇠가 새도 한 번에 큰 것을 밀어 넣지 못하게. 가장 큰 묶음인 기간 하나의 저장본은 약 2.6MiB). 한 줄이라도 틀리면 아무것도 안 바뀐다
 create or replace function public.uis_key_save(p_key text, p_part text, p_rows jsonb)
 returns void language plpgsql security definer set search_path = '' set statement_timeout = '8s'
 as $$
@@ -64,7 +65,7 @@ begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
     raise exception 'bad rows' using errcode = '22023';
   end if;
-  if jsonb_array_length(p_rows) not between 1 and 200 then
+  if jsonb_array_length(p_rows) not between 1 and 200 or octet_length(p_rows::text) > 4194304 then
     raise exception 'bad rows' using errcode = '22023';
   end if;
 
@@ -111,6 +112,12 @@ begin
     on conflict (hospital_id, kind, from_day, to_day) do update set payload = excluded.payload;
 
   elsif p_part = 'snapshots' then
+    -- 빠른 기간의 칸 넷과 2년치 줄(all · wide)만. 표가 받는 all · report는 비트 월말 보고라 의사랑에 없다
+    if exists (select 1 from jsonb_to_recordset(p_rows) as r(period_key text, part text)
+                where (case when r.period_key = 'all' then r.part = 'wide' else r.part in ('bit', 'split', 'rx', 'board') end) is not true
+                   or r.period_key is null) then
+      raise exception 'bad part' using errcode = '22023';
+    end if;
     insert into public.stats_snapshots (hospital_id, period_key, part, as_of, span, sig, body)
       select v_hospital, r.period_key, r.part, r.as_of, r.span, r.sig, r.body
         from jsonb_to_recordset(p_rows) as r(period_key text, part text, as_of date, span jsonb, sig text, body jsonb)
@@ -171,3 +178,37 @@ end;
 $$;
 revoke all on function public.admin_snapshot_rows(uuid[], text, text) from public, anon, authenticated;
 grant execute on function public.admin_snapshot_rows(uuid[], text, text) to authenticated;
+
+-- ⑤ 비슷한 병원 가운데값. 의사랑 저장본(몸에 uis가 있는 줄)은 세는 법이 달라 섞지 않는다 — 비트 병원이 보던 숫자가 의사랑 병원 때문에 바뀌지 않게.
+--   그 한 줄 말고는 20261206000000_stats_board.sql ⑤와 글자까지 같다(시험이 견준다)
+create or replace function public.stats_peer_medians(p_key text)
+returns table (metric text, median numeric, n integer)
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_hospital uuid := coalesce(public.admin_view_hospital_id(), public.my_hospital_id());
+begin
+  if v_hospital is null then
+    raise exception 'peer medians not allowed' using errcode = '42501';
+  end if;
+  return query
+    with peers as (
+      select s.body -> 'totals' -> 'summary' -> 'peer' as peer
+        from public.stats_snapshots s
+        join public.hospitals h on h.id = s.hospital_id and h.status = 'approved'
+       where s.period_key = p_key and s.part = 'board' and s.hospital_id <> v_hospital
+         and not s.body ? 'uis'
+    ), vals as (
+      select m.name, m.ord, case when jsonb_typeof(p.peer -> m.name) = 'number' then (p.peer ->> m.name)::numeric end as value
+        from unnest(array['visits', 'newPatients', 'revenuePerVisit', 'revisit30', 'onceRate', 'perDay']) with ordinality as m(name, ord)
+        join peers p on jsonb_typeof(p.peer -> m.name) = 'number'
+    )
+    select v.name, percentile_disc(0.5) within group (order by v.value), count(*)::integer
+      from vals v
+     group by v.name, v.ord
+    having count(*) >= 5
+     order by v.ord;
+end;
+$$;
+revoke all on function public.stats_peer_medians(text) from public, anon, authenticated;
+grant execute on function public.stats_peer_medians(text) to authenticated;

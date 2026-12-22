@@ -209,9 +209,13 @@ function align(draft: MonthDraft, day: Ymd) {
 }
 
 /** 못 받은 표로 적는다: 앞에 받은 낡은 줄도 두지 않는다(0으로 채우지 않고 빈 것) */
-export function putGap(draft: MonthDraft, day: Ymd, kind: UisGapSheet['kind']): void {
+export function putGap(draft: MonthDraft, day: Ymd, kind: 'dayppl' | 'paid' | 'paysum'): void {
   draft[kind].delete(day)
   draft.fresh[kind].delete(day)
+  noteGap(draft, day, kind)
+}
+/** 못 받은 표의 날만 적는다(줄은 그대로) */
+export function noteGap(draft: MonthDraft, day: Ymd, kind: UisGapSheet['kind']): void {
   dropGap(draft, day, kind)
   draft.gaps.sheets.push({ day, kind })
 }
@@ -239,6 +243,7 @@ export function putPaysum(draft: MonthDraft, day: Ymd, row: RevenueDayRow, today
 /** 하루의 처방 줄 모두(AC-18109.2) */
 export function putRxlog(draft: MonthDraft, day: Ymd, rows: RxlogRow[], today: Ymd): void {
   draft.rxlog.set(day, rows)
+  dropGap(draft, day, 'rxlog')
   mark(draft, 'rxlog', day, today)
   align(draft, day)
 }
@@ -251,7 +256,10 @@ export function dropRxlog(draft: MonthDraft, day: Ymd): void {
 export function putRxqty(draft: MonthDraft, span: DateRange, payload: UisRxPayload, today: Ymd): void {
   const old = (period: RxPeriod) => compareYmd(span.from, period.from) <= 0 && compareYmd(period.to, span.to) <= 0
   draft.rxqty = [...draft.rxqty.filter((period) => !old(period)), { from: span.from, to: span.to, payload }].sort((a, b) => compareYmd(a.from, b.from) || compareYmd(a.to, b.to))
-  for (const day of eachDay(span)) mark(draft, 'rxqty', day, today)
+  for (const day of eachDay(span)) {
+    dropGap(draft, day, 'rxqty')
+    mark(draft, 'rxqty', day, today)
+  }
 }
 /** 그 날의 처방량을 새로 받을 기간: 그 날이 든 온 달 · 온 주가 이미 있으면 그 기간을 통째로(겹친 낡은 숫자가 남지 않게), 없으면 하루 */
 export const rxqtySpanOf = (draft: MonthDraft, day: Ymd): DateRange => {

@@ -245,6 +245,21 @@ describe('AC-18112.1 단추 자리', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('AC-18112.1 불러오기 칸은 시안 글 그대로이고, 이 PC에 불러온 날을 알린다(없으면 그 문장이 없다)', async () => {
+    fakeWorker()
+    const box = () => (screen.getByRole('region', { name: '불러오기' }).textContent ?? '').replace(/\s+/g, ' ')
+    const { unmount } = draw(withPull(pullOf()))
+    await ready()
+    expect(box()).toContain('원하는 기간을 골라서 불러와요. 이미 불러온 날은 빼고 받아요.')
+    expect(box()).not.toContain('불러온 날:')
+    unmount()
+    const days = (month: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `${month}-${String(from + i).padStart(2, '0')}`)
+    const index = { v: 1 as const, at: '', months: { '2026-11': { done: days('2026-11', 1, 30), worked: [] }, '2026-12': { done: days('2026-12', 1, 3), worked: [] } } }
+    draw(withPull(pullOf({ index })))
+    await ready()
+    expect(box()).toContain('원하는 기간을 골라서 불러와요. 이미 불러온 날은 빼고 받아요. 불러온 날: 11월 1일 ~ 12월 3일')
+  })
+
   it('AC-18112.1 비트 병원과 체험판(불러오기 꺼짐)은 화면이 그대로다', async () => {
     fakeWorker()
     clinicOverride.view = { ...UIS_VIEW, profile: defaultProfile() }
@@ -356,6 +371,26 @@ describe('AC-18113.1 다른 PC에서 보기', () => {
     await ready()
     await waitFor(() => expect(pageText()).toContain('12월 1일'))
     noBitText()
+  })
+
+  it('AC-18113.4 카드 아래에 아직 채울 수 없는 카드를 실제 수와 까닭으로 모아 보인다. 비트 병원에는 없다', async () => {
+    fakeWorker()
+    const quick = { key: 'q30d', asOf: '2026-12-04', span: { from: '2026-11-05', to: '2026-12-04', prevFrom: '2026-10-06', prevTo: '2026-11-04' }, sig: 's0000000000000000', updatedAt: SAVED_AT }
+    const caps = { time: false, dx: false, dose: true, stay: false, receivable: false, nextRsv: true, pay: true, rxAmount: true, payNote: '', rxMonths: [], rsvGap: 0 }
+    vi.mocked(readSnapshots).mockResolvedValue([
+      { ...quick, part: 'bit', body: BIT_BODY },
+      { ...quick, part: 'board', body: { v: 1, totals: EMPTY_TOTALS, uis: { caps, asOf: '2026-12-04', misses: [] } } },
+    ] as never)
+    const { unmount } = draw(withPull(far()))
+    const box = await screen.findByRole('region', { name: '아직 채울 수 없는 카드' })
+    const text = (box.textContent ?? '').replace(/\s+/g, ' ')
+    for (const part of ['12개', '0으로 보이지 않게 이렇게 따로 알려 드려요', '환자가 머문 시간', '접수·수납 시각이 의사랑 엑셀에 없어요.']) expect(text).toContain(part)
+    expect(within(box).getAllByRole('listitem')).toHaveLength(6)
+    unmount()
+    clinicOverride.view = { ...UIS_VIEW, profile: defaultProfile() }
+    draw(withPull(OFF_PULL))
+    await ready()
+    expect(screen.queryByRole('region', { name: '아직 채울 수 없는 카드' })).toBeNull()
   })
 
   it('AC-18113.1 저장본을 못 읽으면 의사랑 글 하나로만 알린다', async () => {

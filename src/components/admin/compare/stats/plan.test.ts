@@ -297,9 +297,9 @@ describe('AC-12507.7 코드 매출 합은 고른 기간만 읽는다', () => {
 })
 
 describe('AC-12507.1 · AC-18119.6 의사랑 의원은 올린 저장본을 읽고 처방 줄은 부르지 않는다', () => {
-  /** 의사랑에 없는 줄: 처방 코드 · 묶음 줄, 날마다 · 달마다 처방 금액, 2년 저장본 */
+  /** 의사랑에 없는 줄: 처방 코드 · 묶음 줄, 날마다 · 달마다 처방 금액 */
   const NOT_UIS = ['rx_codes', 'day_groups', 'sales_code_totals', 'sales_codes']
-  const goneFrom = (step: ReadStep) => (step.fn === 'snapshot' ? step.part === 'wide' : NOT_UIS.includes(step.kind))
+  const goneFrom = (step: ReadStep) => (step.fn !== 'snapshot' && NOT_UIS.includes(step.kind))
 
   it('AC-12507.1: 비트면 그대로다', () => {
     for (const tab of TABS) {
@@ -309,13 +309,15 @@ describe('AC-12507.1 · AC-18119.6 의사랑 의원은 올린 저장본을 읽�
     }
   })
 
-  it('AC-18119.6: 의사랑이면 처방 줄 · 2년 저장본이 빠지고, 나머지 저장본과 줄은 그대로다', () => {
+  it('AC-18119.6: 의사랑이면 처방 줄이 빠지고, 저장본(2년치 줄도)과 나머지 줄은 그대로다', () => {
     for (const tab of TABS) {
       const steps = comparePlan(tab, M11, TODAY)
       const left = stepsOf(steps, 'uisarang')
       expect(left.filter(goneFrom), tab).toEqual([])
       expect(left.filter((step) => steps.includes(step)), tab).toEqual(steps.filter((step) => !goneFrom(step)))
       expect(new Set(left.map((step) => step.id)).size, tab).toBe(left.length)
+      const wide = (list: readonly ReadStep[]) => list.filter((step) => step.fn === 'snapshot' && step.part === 'wide').length
+      expect(wide(left), tab).toBe(wide(steps))
     }
   })
 
@@ -329,7 +331,7 @@ describe('AC-12507.1 · AC-18119.6 의사랑 의원은 올린 저장본을 읽�
       const parts: Partial<Record<BoardTabId, string[]>> = { patients: ['snapshot|m11|board:ops'], revenue: ['m11', ...Array.from({ length: 12 }, (_, i) => `m${String(i + 1).padStart(2, '0')}`).filter((key) => key !== 'm11')].map((key) => `snapshot|${key}|board:rx`) }
       expect(more.filter((step) => !dayStep(step)).map((step) => step.id), tab).toEqual(parts[tab] ?? [])
     }
-    expect(stepsOf(comparePlan('patients', OLD, TODAY), 'uisarang').filter((step) => step.fn === 'snapshot')).toEqual([])
+    expect(stepsOf(comparePlan('patients', OLD, TODAY), 'uisarang').filter((step) => step.fn === 'snapshot').map((step) => step.id)).toEqual(comparePlan('patients', OLD, TODAY).filter((step) => step.fn === 'snapshot').map((step) => step.id))
   })
 })
 

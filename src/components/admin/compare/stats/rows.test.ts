@@ -195,7 +195,19 @@ describe('AC-18119.6 저장본을 올린 의사랑 의원', () => {
       expect(both.startsWith(`${bit} 의사랑 의원은 `)).toBe(true)
       expect(both).toContain('의사랑 예약환자통계')
     }
-    expect(howIn('c1', [many, booked])).toBeUndefined()
+    expect(howIn('c19', [many, booked])).toBeUndefined()
+  }, SLOW)
+
+  it('AC-18119.6: 비트 접수 · 총진료비를 기준으로 적힌 카드(c1 · c18 · c20)도 의사랑 의원이 있으면 의사랑 표 이름이 붙고, 비트 의원뿐이면 비트 글 그대로다', () => {
+    const booked = sharedUis({ rsvGap: 0 })
+    for (const id of ['c1', 'c18', 'c20'] as const) {
+      const { tab, how } = itemById(id)!
+      const howIn = (clinics: readonly FakeClinic[]) => rowNamed(rowsFor(tab, LAST, clinics.map((clinic) => placeOf(clinic, tab, LAST))), id).how
+      expect(howIn([many]), id).toBeUndefined()
+      expect(howIn([many, booked])!.startsWith(`${how} 의사랑 의원은 `), id).toBe(true)
+      expect(howIn([booked]), id).toContain('의사랑')
+      expect(howIn([booked]), id).not.toContain('비트')
+    }
   }, SLOW)
 })
 

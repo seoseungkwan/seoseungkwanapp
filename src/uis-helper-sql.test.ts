@@ -78,8 +78,11 @@ describe('AC-18110.1 · AC-18110.3 병원 경계와 저장 함수', () => {
     inOrder('revoke all on table public.uis_spans from public, anon, authenticated;', read)
     inOrder('create or replace function public.save_uis_spans(', 'revoke all on function public.save_uis_spans(jsonb) from public, anon, authenticated;', execute)
     inOrder('create or replace function public.uis_put_spans(', 'revoke all on function public.uis_put_spans(uuid, jsonb) from public, anon, authenticated;')
+    // 바구니 쓰기 정책이 부르는 함수(정책은 부르는 사람 권한으로 돈다)
+    const book = 'grant execute on function public.uis_book_hospital() to authenticated;'
+    inOrder('create or replace function public.uis_book_hospital(', 'revoke all on function public.uis_book_hospital() from public, anon, authenticated;', book)
     const grants = TOP.match(/\bgrant [^;]+;/g) ?? []
-    expect(grants.filter((line) => line !== 'grant execute on function public.my_hospital_id() to authenticated;').sort()).toEqual([execute, read])
+    expect(grants.filter((line) => line !== 'grant execute on function public.my_hospital_id() to authenticated;').sort()).toEqual([execute, book, read])
     expect(FLAT).not.toMatch(/\b(?:my_desk_hospital_id|desk_\w+|disable row level security|alter default privileges)\b/i)
   })
 
@@ -183,14 +186,14 @@ const FILES = POLICIES.filter((line) => line.includes(' on storage.objects '))
 const books = FILES.filter((line) => line.includes("'uis-books'") && !line.includes('deleted_hospital_file('))
 
 // 폴더 소유 검사만으로는 다른 확장자나 중첩 경로를 막지 못한다. 정책의 이름 정규식도 양 끝까지 견준다.
-function checkPath(clause: string, admin: boolean) {
+function checkPath(clause: string, by: 'admin' | 'my_hospital_id' | 'uis_book_hospital') {
   expect(clause).toContain("bucket_id = 'uis-books'")
   expect(clause).not.toMatch(/\bor\b/)
   const folder = '(storage.foldername(name))[1]'
-  if (admin) {
+  if (by === 'admin') {
     expect(clause).toMatch(/public\.admin_view_open\(\(storage\.foldername\(name\)\)\[1\]\)|\(storage\.foldername\(name\)\)\[1\] = \(select public\.admin_view_hospital_id\(\)\)::text/)
   } else {
-    expect(clause).toContain(`${folder} = (select public.my_hospital_id())::text`)
+    expect(clause).toContain(`${folder} = (select public.${by}())::text`)
     expect(clause).not.toMatch(/admin_view_open|= \(select public\.admin_view_hospital_id/)
   }
   const pattern = clause.match(/\bname ~ '(\^[^']+\$)'/)?.[1]
@@ -218,14 +221,22 @@ describe('AC-18111.3 비공개 합계 엑셀 바구니', () => {
     expect(books).toHaveLength(4)
     const read = books.filter((line) => line.includes('for select to authenticated using '))
     expect(read).toHaveLength(2)
-    for (const line of read) checkPath(line, !line.includes('public.my_hospital_id()'))
+    for (const line of read) checkPath(line, line.includes('public.my_hospital_id()') ? 'my_hospital_id' : 'admin')
     expect(read.filter((line) => line.includes('public.my_hospital_id()'))).toHaveLength(1)
     const insert = books.find((line) => line.includes('for insert to authenticated with check '))
-    checkPath(insert ?? '', false)
+    checkPath(insert ?? '', 'uis_book_hospital')
     const update = books.find((line) => line.includes('for update to authenticated using ')) ?? ''
     const [oldPath, newPath] = update.split(' with check ')
-    checkPath(oldPath, false)
-    checkPath(newPath, false)
+    checkPath(oldPath, 'uis_book_hospital')
+    checkPath(newPath, 'uis_book_hospital')
+  })
+
+  it('AC-18110.1 · AC-18111.3 넣고 덮어쓰기는 내 병원이 의사랑이고 다른 의원을 보는 중이 아닐 때만이다', () => {
+    const { args, header, body } = functionOf('uis_book_hospital')
+    expect(args).toBe('')
+    expect(header).toContain('returns uuid')
+    expect(header).toContain('stable security definer')
+    expect(body).toMatch(/where h\.id = public\.my_hospital_id\(\) and public\.uis_clinic\(h\.id\) and public\.admin_view_hospital_id\(\) is null$/)
   })
 
   it.each(['select', 'delete'])('AC-18111.3 삭제한 의원 파일 정책(%s)은 기존 다섯 바구니와 uis-books만 주 관리자에게 연다', (op) => {

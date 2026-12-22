@@ -42,8 +42,16 @@ describe('AC-18112.4 도는 중', () => {
 
   it('AC-18112.4 올리는 동안에는 마우스를 써도 되니 그 글과 멈추기가 없다', () => {
     show({ kind: 'run', span: SPAN, progress: progress({ step: 'publish', done: 1, total: 4, files: 94 }) })
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('97')
     expect(screen.queryByText(/마우스와 키보드를/)).toBeNull()
     expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+  })
+})
+
+describe('AC-18112.4 올리는 중의 막대', () => {
+  it('AC-18112.4 이번에 받은 엑셀이 없어도(못 올린 것만 다시 올릴 때) 막대가 0으로 돌아가지 않는다', () => {
+    show({ kind: 'run', span: SPAN, progress: progress({ step: 'publish', done: 0, total: 0, files: 0, filesTotal: 0 }) })
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('97')
   })
 })
 

@@ -1,4 +1,4 @@
-import type { BoardNote, ItemId } from '@/types/statsBoard'
+import type { BoardItem, BoardNote, ItemId } from '@/types/statsBoard'
 import type { UisCaps } from '@/types/uisMerge'
 
 // 합친 의사랑 자료 덮개 표(specs/uis-merge design.md §5-2 · REQ-11110, 시안 docs/mockups/uis-merge notes.md §4 · §12 '카드').
@@ -102,4 +102,23 @@ export function uisCover(id: ItemId, caps: UisCaps): BoardNote | null {
   if (cover.when === 'pay') return null
   if (cover.when === 'note') return cover.of(caps)
   return caps.rxAmount ? null : rxNote(caps)
+}
+
+/** 이름을 다 적는 카드 수. 더 많으면 앞 둘과 개수 */
+const NAMES_MAX = 3
+
+/** 아직 채울 수 없는 카드 모아 보기(승인 시안 docs/mockups/uis-pull noDataBox): 까닭이 같은 카드끼리 한 줄, count = 실제로 센 수 */
+export function uisLacks(items: readonly Pick<BoardItem, 'id' | 'title'>[], caps: UisCaps): { count: number; rows: { names: string; why: string }[] } {
+  const byWhy = new Map<string, string[]>()
+  for (const { id, title } of items) {
+    const cover = uisCover(id, caps)
+    if (cover === null) continue
+    const why = cover.tone === 'need' ? cover.title : cover.text
+    byWhy.set(why, [...(byWhy.get(why) ?? []), title])
+  }
+  const lines = [...byWhy]
+  return {
+    count: lines.reduce((sum, [, names]) => sum + names.length, 0),
+    rows: lines.map(([why, names]) => ({ names: names.length > NAMES_MAX ? `${names.slice(0, 2).join(' · ')} 등 ${names.length}개` : names.join(' · '), why })),
+  }
 }

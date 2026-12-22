@@ -7,6 +7,7 @@ import { isUisRxText } from '@/lib/payload/uisarang'
 import {
   dropRxlog,
   isFresh,
+  noteGap,
   putGap,
   putPaid,
   putPaysum,
@@ -54,9 +55,16 @@ export type MonthWork = {
 
 export const gotKey = (day: Ymd, part: PullPart) => `${day}|${part}`
 
-function miss({ draft, missed }: MonthWork, day: Ymd, kind: UisGapSheet['kind']) {
+function miss({ draft, missed }: MonthWork, day: Ymd, kind: 'dayppl' | 'paid' | 'paysum') {
   putGap(draft, day, kind)
   missed.sheets.push({ day, kind })
+}
+/** 처방을 못 받은 날. 다시 받기에서 못 받았으면 앞서 받아 둔 것이 그대로 남으므로 저장본에는 없는 날만 적는다 */
+function missRx({ draft, missed }: MonthWork, days: readonly Ymd[], kind: 'rxlog' | 'rxqty') {
+  for (const day of days) {
+    if (!isFresh(draft, day, kind)) noteGap(draft, day, kind)
+    missed.sheets.push({ day, kind })
+  }
 }
 
 /** 이번에 이 날을 다 받았나. 다시 받기면 표마다 이번에 받은 것이어야 하고, 아니면 앞서 받아 둔 표도 친다 */
@@ -251,6 +259,8 @@ async function pullRx(work: MonthWork, days: readonly Ymd[], span: DateRange, qt
     // 앞서 다 받아 둔 줄은 두고(다시 받기), 그 밖은 모자란 줄을 덮은 날로 두지 않는다
     for (const day of days) if (!isFresh(draft, day, 'rxlog')) dropRxlog(draft, day)
     addRxGaps(draft, missing, false)
+    // 처방 이름도 모르게 표를 통째로 못 읽었으면 그 날들을 알린다
+    if (upper === null) missRx(work, days, 'rxlog')
     return
   }
   const byDay = new Map<Ymd, RxlogRow[]>(days.map((day) => [day, []]))
@@ -286,7 +296,8 @@ function putUnitQty({ draft, ask, got }: MonthWork, span: DateRange, upper: UisR
 }
 
 /** 아직 처방량이 없는 날: 하루씩(온 달 · 온 주가 이미 있으면 그 기간을 통째로) 위쪽 표만 받는다 */
-async function pullRxQty({ session, meter, ask, draft, got }: MonthWork, days: readonly Ymd[]): Promise<void> {
+async function pullRxQty(work: MonthWork, days: readonly Ymd[]): Promise<void> {
+  const { session, meter, ask, draft, got } = work
   const rest = () => days.filter((day) => !got.has(gotKey(day, 'rxqty')))
   meter.left('rx', rest().length)
   for (const first of rest()) {
@@ -296,7 +307,10 @@ async function pullRxQty({ session, meter, ask, draft, got }: MonthWork, days: r
     const { value, code } = await session.sheet(args, (bytes) => readPullRx(bytes, span))
     meter.tick('rx')
     session.tally(args, value !== null, code)
-    if (value === null) continue
+    if (value === null) {
+      missRx(work, days.filter((day) => compareYmd(span.from, day) <= 0 && compareYmd(day, span.to) <= 0), 'rxqty')
+      continue
+    }
     putRxqty(draft, span, value, ask.today)
     for (const day of eachDay(span)) got.add(gotKey(day, 'rxqty'))
   }

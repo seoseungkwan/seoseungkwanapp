@@ -614,9 +614,10 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       const { streamId } = request
       const started = bitLoads
       try {
-        const { files, rsv: read } = await readUisStore(door, request.span)
+        const { files, rsv: read, gaps } = await readUisStore(door, request.span)
         if (started !== bitLoads) throw new DoorError('E-ANALYZE-FAILED') // 읽는 동안 비트 자료가 들어왔다
-        keepMerged(streamId, uisReadsJob(hand, () => files, request, loadJob, read), read, () => hand)
+        const outcome = uisReadsJob(hand, () => files, request, loadJob, read)
+        keepMerged(streamId, outcome.ok ? { ...outcome, reply: { ...outcome.reply, gaps } } : outcome, read, () => hand)
       } catch (e) {
         // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
         send({ type: 'failed', streamId, code: e instanceof DoorError ? e.code : 'E-ANALYZE-FAILED' })

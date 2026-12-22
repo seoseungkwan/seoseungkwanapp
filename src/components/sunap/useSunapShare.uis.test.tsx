@@ -10,6 +10,7 @@ import { listSunapShare, saveSunapCells, saveSunapFixed } from '@/lib/storage/su
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { DEFAULT_RSV_KINDS, type Ledger, type SunapShareCell } from '@/types/sunap'
 import type { SunapLedgerView, SunapOutbox } from '@/workers/sunap/messages'
+import { OFF_PULL, PullContext } from '@/components/uispull/PullContext'
 import { SunapScreen } from './SunapScreen'
 import { SHARE_POLL_MS, SHARE_SEND_MS, useSunapShare } from './useSunapShare'
 import type { SunapWorkerApi } from './useSunapWorker'
@@ -115,6 +116,24 @@ describe('AC-18115.7 의사랑 병원은 수납일지 함께 보기를 쓰지 �
     await settle()
     expect(closeSunapDay).toHaveBeenCalledWith(CLIENT, DAY, TOTALS, false)
     for (const fn of SHARE) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('AC-18115.7: 병원 정보를 다시 읽다 실패해도 의사랑 병원이던 창은 보내지 않는다. 의사랑인 적이 없는 창은 지금처럼 함께 본다', async () => {
+    clinicIs('failed', 'bit')
+    const drawn = (on: boolean) => (
+      <PullContext.Provider value={{ ...OFF_PULL, on }}>
+        <SunapScreen initialToday={DAY} />
+      </PullContext.Provider>
+    )
+    const { unmount } = render(drawn(true))
+    await settle()
+    await userEvent.click(screen.getByRole('button', { name: '마감하기' }))
+    await settle()
+    for (const fn of SHARE) expect(fn).not.toHaveBeenCalled()
+    unmount()
+    render(drawn(false))
+    await settle()
+    expect(listSunapShare).toHaveBeenCalledWith(CLIENT, DAY)
   })
 
   it('AC-18115.7: 어느 병원인지 읽는 동안에는 보내지 않고, 비트 병원으로 읽히면 지금처럼 함께 본다', async () => {

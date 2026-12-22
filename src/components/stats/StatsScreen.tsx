@@ -9,6 +9,7 @@ import { useDesk } from '@/components/shell/role'
 import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { useUisPull } from '@/components/uispull/PullContext'
+import { heldText } from '@/components/uispull/pick'
 import { ManualUpload, usePullUi } from '@/components/uispull/usePullUi'
 import { CountUp } from '@/components/ui/CountUp'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
@@ -51,6 +52,7 @@ import { StayCodesContext } from './board/stay/context'
 import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
 import { closedDay, lackOf, tooFar, useBaseAnswers, withBase, workedDays } from './board/useBaseBoard'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
+import { UisLacksBox } from './board/UisLacksBox'
 import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
@@ -1000,6 +1002,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const loadRow = !uis && !readOnly
   // 의사랑 [자료 불러오기] 단추 · 상자 · 창(spec uis-helper REQ-18112). 의사랑 병원이 아니면 모두 비어 지금 화면 그대로다
   const pullUi = usePullUi({ view: period.range, savedAt })
+  const held = heldText(pull.index, today)
   const pickSpan = (span: DateRange) => setPicked(setMany(picked, { key: 'custom', from: span.from, to: span.to }))
   // 올린 적 없는 기간(AC-18113.2): 저장본에도 이 PC 자료에도 없으면 0으로 보이지 않게 알린다
   const uncovered =
@@ -1100,7 +1103,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           {periodLine}
           <section aria-label="불러오기" className={LOAD_COLUMN}>
             <div>{pullUi.small}</div>
-            <p className="text-small text-ink-2">원하는 기간을 골라 의사랑 통계에서 받아 와요. 이미 불러온 날은 빼고 받아요.</p>
+            <p className="text-small text-ink-2">{`원하는 기간을 골라서 불러와요. 이미 불러온 날은 빼고 받아요.${held === null ? '' : ` 불러온 날: ${held}`}`}</p>
           </section>
         </section>
       ) : (
@@ -1264,6 +1267,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           </DaysContext.Provider>
         }
       />
+      {/* 의사랑 자료로 못 센 카드 모아 보기(승인 시안 noDataBox): 카드를 그린 자료의 할 수 있는 것 표로 센다 */}
+      {pullUi.shown && uisBoard !== null && <UisLacksBox caps={uisBoard.caps} />}
       <ShortNotice notice={notice} />
     </div>
   )

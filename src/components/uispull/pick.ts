@@ -1,7 +1,8 @@
 import { addDays, addMonths, compareYmd, eachDay, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
-import { monthDay } from '@/lib/erp/uisRuns'
-import type { DateRange } from '@/types/dates'
+import { monthDay, spanText } from '@/lib/erp/uisRuns'
 import { hasPrivateShape } from '@/lib/payload/validate'
+import { boundsOf, rangesOf } from '@/lib/uispull/plan'
+import type { DateRange } from '@/types/dates'
 import type { UisGapSheet, UisIndexBlob, UisPullEnd } from '@/types/uisPull'
 
 // 불러올 기간 고르기(spec uis-helper AC-18112.2, 승인 시안 askSpan). 날짜만 센다
@@ -49,13 +50,20 @@ export function firstSpan({ today, view, index }: { today: string; view: DateRan
   return missingSpan(index, today) ?? { from: addDays(today, -29), to: today }
 }
 
-const SHEET = { dayppl: '환자 목록', paid: '환자별 수납', paysum: '매출 합계' } as const
-/** 못 받은 표 하나 '12월 3일 환자별 수납' */
-export const gapSheetName = ({ day, kind }: UisGapSheet): string => `${monthDay(day)} ${SHEET[kind]}`
+const HELD_MAX = 3
+/** 이 PC에 불러온 날 '11월 1일 ~ 12월 17일'(떨어져 있으면 최근 셋까지). 없으면 null */
+export function heldText(index: UisIndexBlob | null, today: string): string | null {
+  const held = rangesOf(Object.values(index?.months ?? {}).flatMap((month) => month.done))
+  return held.length === 0 ? null : held.slice(-HELD_MAX).map((range) => spanText(range, today)).join(' · ')
+}
+
+const SHEET = { dayppl: '환자 목록', paid: '환자별 수납', paysum: '매출 합계', rxlog: '처방', rxqty: '처방' } as const
+/** 못 받은 표의 이름 '12월 3일 환자별 수납'(같은 이름은 한 번) */
+export const gapSheetNames = (sheets: readonly UisGapSheet[]): string[] => [...new Set(sheets.map(({ day, kind }) => `${monthDay(day)} ${SHEET[kind]}`))]
 
 /** 못 받은 것의 이름(처방 이름 · 표 이름). 개인정보 모양이면 뺀다 */
 export const missesOf = (gaps: UisPullEnd['gaps']): string[] =>
-  [...gaps.rx.map((rx) => rx.name || rx.code), ...gaps.sheets.map(gapSheetName)].filter((text) => !hasPrivateShape(text))
+  [...new Set([...gaps.rx.map((rx) => rx.name || rx.code), ...gapSheetNames(gaps.sheets)])].filter((text) => !hasPrivateShape(text))
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** 지금 한국 시각 'HH:MM' */
@@ -67,6 +75,22 @@ export function filledTo(span: DateRange, left: DateRange | null): string | null
 }
 
 const KST = 9 * 3_600_000
+
+/** 올린 엑셀에 든 날(AC-18111.4): 그 달에 받은 첫날 ~ 끝날. 엑셀을 올린 뒤에 받은 날은 넣지 않는다. 모르면 null */
+export function bookSpan({ month, savedAt }: { month: string; savedAt: string }, covered: readonly DateRange[]): DateRange | null {
+  const ms = Date.parse(savedAt)
+  if (Number.isNaN(ms)) return null
+  const { from, to } = monthRange(month)
+  const saved = new Date(ms + KST).toISOString().slice(0, 10)
+  const last = compareYmd(saved, to) < 0 ? saved : to
+  return boundsOf(
+    covered.flatMap((range) => {
+      const [first, end] = [compareYmd(range.from, from) > 0 ? range.from : from, compareYmd(range.to, last) < 0 ? range.to : last]
+      return compareYmd(first, end) > 0 ? [] : [first, end]
+    }),
+  )
+}
+
 /** 서버 숫자가 올라온 때 '오늘 오후 7:12' · '12월 17일 오전 9:05'. 못 읽으면 null */
 export function savedWhen(at: string | null, today: string): string | null {
   const ms = at === null ? NaN : Date.parse(at)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { addDays, eachDay } from '@/lib/analytics/dates'
+import { addDays, addMonths, eachDay } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import type { UisPlan } from '@/types/uisarang'
@@ -19,6 +19,7 @@ const coverageOf = (range: DateRange, holes: DateRange[] = [range]): UisCoverage
   codes: 3,
   worked: eachDay(range),
   range,
+  known: holes,
 })
 const day = (ymd: string) => ({ schemaVersion: 2, quality: 'valid', day: ymd, partial: false, totals: { patients: 30, newPatients: 4, returning: 26, unknown: 0 }, rx: [], groups: [], revisit: { cohort: 0, within7: null, within14: null } })
 const money = (date: string) => ({ date, visits: 30, newPatients: 4, returnVisits: 26, total: 900_000, insurer: 400_000, copay: 100_000, noncovered: 400_000, otherTotal: 0, cash: 100_000, card: 400_000, transfer: 0, receivableIn: null, unconfirmed: false, splitUnconfirmed: false })
@@ -39,7 +40,7 @@ const mix = { total: { people: 9, visits: 9 }, compared: false, age: [{ label: '
 const SECTIONS = { kind: 'ready', mix: { all: mix, new: mix }, hours: { hours: [], rows: [], unknown: 9, peak: null }, doctors: { kind: 'single' }, doctorRx: { kind: 'one' } }
 const TOTALS = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 
-function setup(reply = replyOf(), over: Partial<PublishDeps> = {}) {
+function setup(reply = replyOf(), over: Partial<PublishDeps> = {}, view: unknown = SECTIONS) {
   const sent: StatsWorkerRequest[] = []
   const worker = {
     onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
@@ -50,7 +51,7 @@ function setup(reply = replyOf(), over: Partial<PublishDeps> = {}) {
       sent.push(message)
       const answer = (data: unknown) => queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
       if (message.type === 'uis-store') answer({ type: 'uis-merged', streamId: message.streamId, reply })
-      if (message.type === 'sections') answer({ type: 'sections-result', streamId: message.streamId, view: SECTIONS })
+      if (message.type === 'sections') answer({ type: 'sections-result', streamId: message.streamId, view })
       if (message.type === 'split') answer({ type: 'split-result', streamId: message.streamId, view: { kind: 'none' } })
       if (message.type === 'board') answer({ type: 'board-result', streamId: message.streamId, totals: TOTALS })
     }),
@@ -192,6 +193,85 @@ describe('AC-18110.5 실패한 것만 다시', () => {
     const { deps, worker } = setup(replyOf(), { attach: vi.fn(() => false) })
     expect(await publishUis(ask(), deps)).toEqual({ failed: ['days', 'books', 'quick', 'span'], cards: null })
     expect(worker.terminate).toHaveBeenCalledOnce()
+  })
+})
+
+describe('AC-18110.5 자료가 없는 표', () => {
+  const bookOf = (deps: PublishDeps) => {
+    const [, bytes] = calls(deps.saveBook)[0]! as [string, ArrayBuffer]
+    const { Sheets } = XLSX.read(bytes, { type: 'array' })
+    return (name: string) => XLSX.utils.sheet_to_json<unknown[]>(Sheets[name]!, { header: 1, raw: true, defval: null })
+  }
+
+  it('AC-18110.5 매출 · 처방을 못 받았으면 0으로 채우지 않고 그 표만 보내지 않는다', async () => {
+    const reply = replyOf()
+    reply.save.revenue = []
+    reply.save.periods = []
+    reply.rxPeriods = []
+    const { deps } = setup(reply)
+    expect((await publishUis(ask(), deps)).failed).toEqual([])
+    const plan = calls(deps.savePlan)[0]![0] as UisPlan
+    expect([plan.stats.length, plan.revenue, plan.periods]).toEqual([1, [], []])
+    const sheet = bookOf(deps)
+    expect(sheet('날짜별 매출')).toEqual([['날짜', '총진료비', '급여', '비급여', '현금', '카드'], ['합계', null, null, null, null, null]])
+    expect(sheet('처방별')).toEqual([['처방코드', '처방 이름', '총투여량', '총액']])
+    expect(sheet('날짜별 환자')).toHaveLength(1 + 18 + 1)
+  })
+
+  it('AC-18110.5 하루 매출 가운데 모르는 칸은 새 엑셀에 0이 아니라 빈칸이다', async () => {
+    const reply = replyOf()
+    reply.save.revenue = [
+      { files: [0], row: { ...money('2026-12-01'), insurer: null } },
+      { files: [0], row: { ...money('2026-12-02'), total: null, noncovered: null, cash: null, card: null } },
+    ] as never
+    const { deps } = setup(reply)
+    await publishUis(ask(), deps)
+    expect(bookOf(deps)('날짜별 매출').slice(1)).toEqual([
+      ['2026-12-01', 900_000, null, 400_000, 100_000, 400_000],
+      ['2026-12-02', null, 500_000, null, null, null],
+      ['합계', null, null, null, null, null],
+    ])
+  })
+})
+
+describe('AC-18109.3 저장해 둔 못 받은 것', () => {
+  const gaps = [
+    { month: '2026-11', rx: [{ code: 'Z1', name: '지난달 주사' }], sheets: [] },
+    { month: '2026-12', rx: [{ code: 'Z2', name: '가짜 도수' }, { code: 'Z3', name: '010-0000-0000' }], sheets: [{ day: '2026-12-05', kind: 'paid' as const }, { day: TODAY, kind: 'paysum' as const }] },
+  ]
+  const missesOf = (deps: PublishDeps) => {
+    const rows = [...calls(deps.saveSpans), ...calls(deps.saveSnapshots)].flatMap(([list]) => list as { key?: string; part: string; body: { uis?: { misses: string[] } } }[])
+    return new Map(rows.filter((row) => row.part === 'board').map((row) => [row.key ?? 'span', row.body.uis!.misses]))
+  }
+
+  it('AC-18109.3 이번에 새로 받은 것이 없어도(이 기간 보기 · 밀린 엑셀) 저장해 둔 이름을 기간마다 함께 올린다', async () => {
+    const { deps } = setup({ ...replyOf(), gaps })
+    await publishUis(ask({ months: ['2026-11', '2026-12'] }), deps)
+    const got = missesOf(deps)
+    expect(got.get('span')).toEqual(['가짜 도수', '12월 5일 환자별 수납'])
+    expect(got.get('q30d')).toEqual(['지난달 주사', '가짜 도수', '12월 5일 환자별 수납'])
+    expect(got.get('m11')).toEqual(['지난달 주사'])
+    const [, bytes] = calls(deps.saveBook)[1]! as [string, ArrayBuffer]
+    const guide = XLSX.utils.sheet_to_csv(XLSX.read(bytes, { type: 'array' }).Sheets['안내']!)
+    expect(guide).toContain('가짜 도수')
+    expect(guide).toContain('12월 18일 매출 합계')
+    expect(guide).not.toContain('지난달 주사')
+  })
+})
+
+describe('AC-18118.8 2년치 줄(치료를 몇 번까지 받나 · 달마다 신환 1명당)', () => {
+  const VALUE = { n: 1, average: 100_000, times: 2, perVisit: 50_000, lines: [] }
+  const values = Array.from({ length: 30 }, (_, i) => ({ month: addMonths('2024-07', i), to: `${addMonths('2024-07', i)}-28`, ...VALUE }))
+  it('AC-18118.8 빠른 기간을 올릴 때 한 줄 함께 올린다. 달은 최근 25달까지이고, 고른 기간만 올릴 때는 보내지 않는다', async () => {
+    const { deps } = setup(replyOf(), {}, { ...SECTIONS, dropoff: [], values })
+    expect((await publishUis(ask(), deps)).failed).toEqual([])
+    const wide = calls(deps.saveSnapshots).flatMap(([rows]) => rows as { key: string; part: string; asOf: string; span: unknown; body: { values: unknown[] } }[]).filter((row) => row.key === 'all')
+    expect(wide).toHaveLength(1)
+    expect(wide[0]).toMatchObject({ part: 'wide', asOf: '2026-12-17', span: { from: HELD.from, to: '2026-12-17', prevFrom: null, prevTo: null }, body: { dropoff: [] } })
+    expect((wide[0]!.body.values as { month: string }[]).map((one) => one.month)).toEqual(Array.from({ length: 25 }, (_, i) => addMonths('2024-12', i)))
+    const only = setup(replyOf(), {}, { ...SECTIONS, dropoff: [], values })
+    await publishUis(ask({ months: [], parts: ['span'] }), only.deps)
+    expect(only.deps.saveSnapshots).not.toHaveBeenCalled()
   })
 })
 

@@ -60,19 +60,22 @@ export const wantDays = (chunks: readonly PullChunk[]): Ymd[] => chunks.flatMap(
 const isSunday = (day: Ymd) => weekdayOf(day) === 7
 
 /**
- * 기간 고르는 창의 '진료한 날 · 이미 불러온 날 · 새로 받을 날'. 이미 받은 날은 진료한 날만 세고, 아직 모르는 날은 일요일을 빼고 센다(어림)
+ * 기간 고르는 창의 '진료한 날 · 이미 불러온 날 · 새로 받을 날'. 이미 받은 날은 진료한 날만 세고, 아직 모르는 날은 일요일을 빼고 센다(어림).
+ * 셀 날이 모르는 일요일뿐이면 그 날을 센다: 일요일에 진료하는 병원이 그 하루를 받을 수 있어야 한다
  */
 export function countPullDays(pick: PullPick): { all: number; old: number; fresh: number } {
   const count = { all: 0, old: 0, fresh: 0 }
+  let sundays = 0
   for (const day of pickedDays(pick.span, pick.today)) {
     const month = pick.index?.months[monthOf(day)]
     const known = month?.done.includes(day) ?? false
+    if (!known && isSunday(day)) sundays += 1
     if (known ? !month?.worked.includes(day) : isSunday(day)) continue
     count.all += 1
     if (wanted(day, pick, new Set(known ? [day] : []))) count.fresh += 1
     else count.old += 1
   }
-  return count
+  return count.all === 0 ? { all: sundays, old: 0, fresh: sundays } : count
 }
 
 /**

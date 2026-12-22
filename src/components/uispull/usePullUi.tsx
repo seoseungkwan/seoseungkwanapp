@@ -7,12 +7,15 @@ import { saveFile } from '@/components/patients/saveFile'
 import { useDesk } from '@/components/shell/role'
 import { useReadOnly, useViewing } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { monthRange } from '@/lib/analytics/dates'
+import { readCoverage } from '@/lib/storage/stats'
 import { downloadUisBook, listUisBooks } from '@/lib/storage/uisBooks'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
-import { BooksDialog } from './BooksDialog'
+import { BooksDialog, type UisBookLine } from './BooksDialog'
 import { HelperDialog } from './HelperDialog'
 import { PullButton } from './PullButton'
+import { bookSpan } from './pick'
 import { useUisPull, type PullHook } from './PullContext'
 import { PullPanel } from './PullPanel'
 import { ReachDialog } from './ReachDialog'
@@ -72,7 +75,14 @@ export function usePullUi({ view, savedAt }: { view: DateRange | null; savedAt: 
 
   // 보는 중이면 보는 의원, 아니면 내 의원 폴더(정책이 한 번 더 막는다)
   const folder = viewing?.hospitalId ?? pull.hospitalId ?? ''
-  const books = () => listUisBooks(supabaseBrowser(), folder)
+  // 엑셀마다 든 날은 서버의 덮은 기간으로 안다. 못 읽으면 날짜 없이 달만 보인다
+  const books = async (): Promise<UisBookLine[]> => {
+    const files = await listUisBooks(supabaseBrowser(), folder)
+    const [last, first] = [files[0], files.at(-1)]
+    if (last === undefined || first === undefined) return []
+    const covered = await readCoverage({ from: monthRange(first.month).from, to: monthRange(last.month).to }).catch(() => [])
+    return files.map((file) => ({ month: file.month, span: bookSpan(file, covered) }))
+  }
   const getBook = async (month: string) => {
     const file = await downloadUisBook(supabaseBrowser(), folder, month)
     saveFile(await file.arrayBuffer(), `의사랑통계_${month}.xlsx`)
@@ -104,6 +114,8 @@ export function usePullUi({ view, savedAt }: { view: DateRange | null; savedAt: 
             onClose={close}
             onStart={(span, again) => {
               close()
+              // 대시보드에서 누른 것만 돌아왔을 때 그 기간을 보인다
+              pull.dashDue.current = view === null ? pull.pickedAt + 1 : 0
               pull.start(span, again)
             }}
           />

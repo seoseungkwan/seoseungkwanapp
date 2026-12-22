@@ -49,7 +49,7 @@ const ROWS = [day('2026-12-17', 141), day('2026-12-16', 122), day('2026-11-27', 
 let stored: DayPayload[] = []
 const within2 = (range: DateRange) => (row: DayPayload) => compareYmd(range.from, row.day) <= 0 && compareYmd(row.day, range.to) <= 0
 
-const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, count: () => ({ all: 1, old: 0, fresh: 1 }), start: vi.fn(), ...over })
+const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, count: () => ({ all: 1, old: 0, fresh: 1 }), start: vi.fn(), dashDue: { current: 0 }, ...over })
 const tree = (pull: PullHook, wrap: (node: ReactNode) => ReactNode = (node) => node) => <>{wrap(<PullContext.Provider value={pull}><LiveDashboard today={TODAY} /></PullContext.Provider>)}</>
 const button = () => screen.queryByRole('button', { name: '자료 불러오기' })
 // 읽기 프로그램 글로 견준다(세는 숫자의 보이는 쪽은 aria-hidden)
@@ -114,6 +114,34 @@ describe('AC-18112.7 고른 기간의 마지막 진료일', () => {
     expect(vi.mocked(readDays).mock.calls.length).toBeGreaterThan(before)
     fireEvent.click(screen.getByRole('button', { name: '오늘로' }))
     await waitFor(() => expect(headline()).not.toContain('11월 27일'))
+  })
+
+  it('AC-18112.7 대시보드에서 누르고 다른 탭에 간 동안 끝나도, 돌아오면 고른 기간의 마지막 진료일이다. 한 번 본 뒤에는 저장된 마지막 날이다', async () => {
+    const asked = pullOf()
+    render(tree(asked))
+    await waitFor(() => expect(button()).not.toBeNull())
+    fireEvent.click(button()!)
+    fireEvent.click(within(screen.getByRole('dialog', { name: '어느 기간을 불러올까요?' })).getByRole('button', { name: /불러오기 시작/ }))
+    cleanup()
+    for (const picked of [{ from: '2026-11-20', to: '2026-11-29' }, { from: '2026-03-01', to: '2026-03-22' }]) {
+      const dashDue = { ...asked.dashDue }
+      const back = () => render(tree(pullOf({ picked, pickedAt: 1, published: 1, dashDue })))
+      back()
+      await waitFor(() => expect(headline()).toContain(picked.to < '2026-04' ? '3월 20일 환자는 83명' : '11월 27일 환자는 97명'))
+      cleanup()
+      back()
+      await waitFor(() => expect(headline()).toContain('12월 17일 환자는 141명'))
+      await settle()
+      expect(headline()).toContain('12월 17일 환자는 141명')
+      cleanup()
+    }
+  })
+
+  it('AC-18112.7 통계에서 누른 불러오기가 끝난 뒤 대시보드를 열면 저장된 마지막 날 그대로다', async () => {
+    render(tree(pullOf({ picked: { from: '2026-11-20', to: '2026-11-29' }, pickedAt: 1, published: 1 })))
+    await waitFor(() => expect(headline()).toContain('12월 17일 환자는 141명'))
+    await settle()
+    expect(headline()).toContain('12월 17일 환자는 141명')
   })
 
   it('AC-18112.7 100일보다 옛 기간도 그 기간 숫자를 읽어 보이고, 앞뒤 날로 옮길 수 있다', async () => {

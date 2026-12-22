@@ -98,6 +98,24 @@ describe('의사랑 합계 엑셀', () => {
     }
   })
 
+  it('AC-18110.5: 모르는 금액은 0이 아니라 빈칸이고, 모르는 날이 든 칸은 합계도 빈칸이다(0원은 0)', () => {
+    const input = sample()
+    input.sales[0] = { ...input.sales[0], total: null, covered: null }
+    const book = readBook(input)
+    expect(dailyRows(book, '날짜별 매출')).toEqual([
+      ['2026-11-02', 93_000, 61_000, 32_000, 20_000, 73_000],
+      ['2026-11-07', null, null, 9_000, 0, 45_000],
+      ['2026-11-13', 62_000, 50_000, 12_000, 7_000, 55_000],
+      ['합계', null, null, 53_000, 27_000, 173_000],
+    ])
+  })
+
+  it('AC-18110.5: 매출을 하나도 못 받은 달의 합계는 0원이 아니라 빈칸이다', () => {
+    const book = readBook({ ...sample(), sales: [] })
+    expect(rowsOf(book, '날짜별 매출').at(-1)).toEqual(['합계', null, null, null, null, null])
+    expect(allCells({ ...book, SheetNames: ['날짜별 매출'] }).some((cell) => cell.t === 'n')).toBe(false)
+  })
+
   it('AC-18111.1: 안내에 달 · 만든 때 · 환자 한 명씩 적힌 줄이 없다는 설명 · 못 받은 항목이 모두 있다', () => {
     const { month, made, gaps } = sample()
     const guide = rowsOf(readBook(sample()), '안내').flat().join(' ')

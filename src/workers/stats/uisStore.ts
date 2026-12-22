@@ -3,6 +3,7 @@ import type { UisRsv, UisRsvDay } from '@/lib/analytics/uisRsv'
 import type { UisMergeFileIn } from '@/lib/parsers/uisarang/merge/batch'
 import { hapbonOf, isRsvWhole, type MonthSaved } from '@/lib/uispull/blob'
 import type { StatsUisStoreRequest, Ymd } from '@/types/uisMerge'
+import type { UisMonthGaps } from '@/types/uisPull'
 import { DoorError, type Door } from '../uispull/door'
 import { dayOf, earlier, loadAhead, loadIndex, loadMonth } from '../uispull/store'
 
@@ -23,13 +24,14 @@ function putMonth(days: Map<Ymd, UisRsvDay>, { made, rsv, fresh }: MonthSaved) {
 }
 
 /** 고른 기간이 걸친 달(span null이면 가진 달 모두)을 합본으로. 하나라도 못 읽으면 던진다 — 빠진 달을 0으로 보이지 않게 */
-export async function readUisStore(door: Door | null, span: StatsUisStoreRequest['span']): Promise<{ files: UisMergeFileIn[]; rsv: UisRsv }> {
+export async function readUisStore(door: Door | null, span: StatsUisStoreRequest['span']): Promise<{ files: UisMergeFileIn[]; rsv: UisRsv; gaps: UisMonthGaps[] }> {
   if (door === null) throw new DoorError('E-BRIDGE-DISCONNECTED')
   const index = await loadIndex(door)
   const months = Object.keys(index?.months ?? {})
     .filter((month) => span === null || (monthOf(span.from) <= month && month <= monthOf(span.to)))
     .sort()
   const files: UisMergeFileIn[] = []
+  const gaps: UisMonthGaps[] = []
   const days = new Map<Ymd, UisRsvDay>()
   let since: Ymd | null = null
   for (const month of months) {
@@ -38,12 +40,13 @@ export async function readUisStore(door: Door | null, span: StatsUisStoreRequest
     const read = hapbonOf(saved)
     if (read !== null) files.push({ status: 'read', read })
     putMonth(days, saved)
+    gaps.push({ month, rx: saved.gaps.rx, sheets: saved.gaps.sheets })
     since = earlier(since, dayOf(saved.made))
   }
   const blob = await loadAhead(door)
-  if (blob === null) return { files, rsv: { days, ahead: null, since: index?.since ?? since } }
+  if (blob === null) return { files, gaps, rsv: { days, ahead: null, since: index?.since ?? since } }
   const on = dayOf(blob.at)
   const ahead = { on, to: blob.span.to, rows: blob.rows.map(([day, chart]): [Ymd, string] => [day, chart]) }
   // 처음 불러온 날(AC-18119.3): 목록에 적힌 날, 안 적힌 옛 자료면 가진 덩이를 만든 날로 짐작한다
-  return { files, rsv: { days, ahead, since: index?.since ?? earlier(since, on) } }
+  return { files, gaps, rsv: { days, ahead, since: index?.since ?? earlier(since, on) } }
 }

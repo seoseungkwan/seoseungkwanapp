@@ -5,27 +5,29 @@ import { writeBook, type BookValue } from '@/lib/parsers/uisarang/hapbon/book'
 import { hasPrivateShape, MIN_REGION_PATIENTS } from '@/lib/payload/validate'
 
 type Count = { label: string; count: number }
+/** null = 모름(못 받음). 0으로 적지 않고 빈칸으로 둔다(AC-18110.5) */
+type Amount = number | null
 
 export type UisBookInput = {
   month: string
   made: string
   days: Array<{ day: string; visits: number; fresh: number }>
-  sales: Array<{ day: string; total: number; covered: number; uncovered: number; cash: number; card: number }>
+  sales: Array<{ day: string; total: Amount; covered: Amount; uncovered: Amount; cash: Amount; card: Amount }>
   rx: Array<{ code: string; name: string; qty: number; amount: number }>
   doctors: Array<{ room: string; visits: number; fresh: number; amount: number | null }>
   people: { ages: Count[]; sexes: Count[]; towns: Count[] }
   gaps: string[]
 }
 
-type DayRow = [day: string, ...values: number[]]
+type DayRow = [day: string, ...values: Amount[]]
+
+/** 한 칸의 합계. 줄이 없거나 모르는 날이 하나라도 있으면 합계도 모른다 */
+const sumOf = (values: readonly Amount[]): Amount => (values.length === 0 ? null : values.reduce((sum, value) => (sum === null || value === null ? null : sum + value)))
 
 function dailyRows(header: string[], rows: DayRow[]): BookValue[][] {
   rows.sort(([a], [b]) => compareYmd(a, b))
-  const totals = header.slice(1).map(() => 0)
-  for (const [, ...values] of rows) {
-    for (let i = 0; i < values.length; i++) totals[i] += values[i]
-  }
-  return [header, ...rows, ['합계', ...totals]]
+  const columns = rows.map(([, ...values]) => values)
+  return [header, ...rows, ['합계', ...header.slice(1).map((_, i) => sumOf(columns.map((values) => values[i] ?? null)))]]
 }
 
 // 처방 이름이나 못 받은 자료 설명에도 연락처가 섞일 수 있다.

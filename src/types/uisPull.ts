@@ -6,8 +6,8 @@ import type { HapbonParts, Ymd } from '@/types/uisMerge'
 // 의사랑 자료 불러오기(spec uis-helper design.md 5절). 저장 덩이(…Blob)는 환자 자료라 Worker 안과 이 PC의 잠근 파일에만 있다.
 // 저장 글 = gzip한 JSON. 주민번호 · 주소 원문은 어디에도 없다
 
-/** 환자별 표 가운데 못 받은 것 */
-export type UisGapSheet = { day: Ymd; kind: 'dayppl' | 'paid' | 'paysum' }
+/** 하루치 표 가운데 못 받은 것. rxlog · rxqty = 처방(환자 줄 · 처방량) */
+export type UisGapSheet = { day: Ymd; kind: 'dayppl' | 'paid' | 'paysum' | 'rxlog' | 'rxqty' }
 export type UisRxName = { code: string; name: string }
 
 /** 달 하나(m-YYYY-MM). parts는 uis-merge 합본과 같은 모양이고 처방 기록의 patient 칸은 늘 null */
@@ -30,6 +30,9 @@ export type UisPeopleBlob = { v: 1; rows: Array<[chart: string, name: string, ph
 
 /** 앞으로의 예약(rsv). 의사랑 표에 시각이 없다 */
 export type UisRsvBlob = { v: 1; at: string; span: DateRange; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
+
+/** 저장해 둔 못 받은 것(달마다, 처방 이름 · 날짜만) */
+export type UisMonthGaps = { month: string } & UisMonthBlob['gaps']
 
 /** 가진 날 목록(index). 날짜만. since = 이 PC에서 처음 불러온 날(모두 다시 받아도 그대로, AC-18119.3). 옛 목록에는 없다 */
 export type UisIndexBlob = { v: 1; at: string; since?: Ymd; months: Record<string, { done: Ymd[]; worked: Ymd[] }> }

@@ -7,7 +7,7 @@ import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
 import { monthDay, spanText } from '@/lib/erp/uisRuns'
 import { boxMark, Caution, CloseButton, LEAD, NoticeBox, Progress, Steps, Sum, Updating } from './parts'
-import { filledTo, gapSheetName, savedWhen } from './pick'
+import { filledTo, gapSheetNames, savedWhen } from './pick'
 import type { PullView } from './PullContext'
 
 // 자료 불러오기 알림 상자(spec uis-helper AC-18112.4 ~ .6 · AC-18113.3 · AC-18110.4, 승인 시안 pullPanel). 날짜 · 숫자 · 처방 이름만 보인다
@@ -63,7 +63,8 @@ type Of<K extends PullView['kind']> = PullPanelProps & { view: Extract<PullView,
 function Running({ view: { span, progress }, today, onStop }: Of<'run'>) {
   const at = progress === null ? 0 : STEPS.findIndex(([key]) => key === progress.step)
   const saving = progress?.step === 'book' || progress?.step === 'publish'
-  const pct = progress === null || progress.filesTotal === 0 ? 0 : saving ? PULL_PART + (progress.step === 'publish' ? 3 : 1) : Math.min(PULL_PART, Math.floor((progress.files / progress.filesTotal) * PULL_PART))
+  const pulled = progress === null || progress.filesTotal === 0 ? 0 : Math.min(PULL_PART, Math.floor((progress.files / progress.filesTotal) * PULL_PART))
+  const pct = saving ? PULL_PART + (progress.step === 'publish' ? 3 : 1) : pulled
   return (
     <NoticeBox
       icon={<ReadSpin />}
@@ -101,7 +102,7 @@ function Done({ view, today, onClose, onReach, onBooks, onRetryPublish }: Of<'do
   const ok = publish === 'ok'
   const missed = [
     gaps.rx.length > 0 && `못 읽은 처방: ${gaps.rx.map((rx) => rx.name || rx.code).join(', ')}. 이 처방이 든 숫자는 적게 나올 수 있어요.`,
-    gaps.sheets.length > 0 && `못 받은 표: ${gaps.sheets.map(gapSheetName).join(', ')}. 다시 받으려면 그 날을 골라 '이미 불러온 날도 다시 받기'를 켜 주세요.`,
+    gaps.sheets.length > 0 && `못 받은 표: ${gapSheetNames(gaps.sheets).join(', ')}. 다시 받으려면 그 날을 골라 '이미 불러온 날도 다시 받기'를 켜 주세요.`,
     !rsv && '예약은 받지 못했어요.',
   ].filter((text) => text !== false)
   return (
