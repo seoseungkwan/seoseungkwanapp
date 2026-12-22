@@ -1,16 +1,17 @@
 {
   "status": "approved",
   "feature": "dx-input",
-  "approved_at": "2026-12-22T11:26:30Z",
+  "approved_at": "2026-12-22T12:41:22Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "4e07660797534a5a4d52526472925bf01c376a4273dc58c9b301443a5d9c042f",
+  "spec_sha256": "8ee38e5fe14d72652b6f63f5adaebacfb017a5fa5eafc6b0675056b9bd438a0a",
   "scope": [
     "CLAUDE.md",
     "docs/**",
     "docs/ADR.md",
     "docs/helper/**",
     "docs/mockups/**",
+    "docs/mockups/dx-input/**",
     "helper/**",
     "helper/Directory.Build.props",
     "helper/README.md",
@@ -52,9 +53,12 @@
     "src/lib/bridge/versions.ts",
     "src/lib/demo/**",
     "src/lib/errors.ts",
+    "src/lib/forms/private*.ts",
     "src/lib/precheck/**",
     "src/lib/precheck/extras*.ts",
     "src/lib/precheck/extras.test.ts",
+    "src/lib/precheck/memo/noteText.test.ts",
+    "src/lib/storage/claimNoteCodes*.ts",
     "src/lib/storage/claimNoteCodes.test.ts",
     "src/lib/storage/claimNoteCodes.ts",
     "src/types/**",
@@ -66,6 +70,7 @@
     "src/workers/precheck/extras.test.ts",
     "src/workers/precheck/jobs.test.ts",
     "supabase/claimNoteCodes.rls.test.ts",
-    "supabase/migrations/20261222180000_claim_note_codes.sql"
+    "supabase/migrations/20261222180000_claim_note_codes.sql",
+    "supabase/migrations/20261222220000_note_templates.sql"
   ]
 }

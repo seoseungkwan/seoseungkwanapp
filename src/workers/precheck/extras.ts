@@ -1,5 +1,6 @@
 import { cleanDx } from '@/lib/precheck/ownDx'
-import { cleanDxCode, cleanNote, codeId, dxKey, dxListText, isExtraKey, isNoteCode, MAX_EXTRA_DX, noteKey, pendingExtra, readDxList, readNoteCodes, visitExtra, type PendingExtra } from '@/lib/precheck/extras'
+import type { MemoEngine, MemoVisit } from '@/lib/precheck/memo'
+import { cleanDxCode, cleanNote, codeId, dxKey, dxListText, isExtraKey, isNoteCode, KEPT_BLANK, MAX_EXTRA_DX, noteKey, pendingExtra, readDxList, readNoteCodes, usesMade, visitExtra, type PendingExtra } from '@/lib/precheck/extras'
 import type { ClaimMonth, ClaimView, DxPickRow, ExtraResult, NoteCode, NoteSuggest, Visit, VisitExtra } from '@/types/precheck'
 
 // 청구메모와 함께 넣을 특정내역 · 상병을 Worker가 들고 있는 자리(specs/dx-input) [환자 자료 구역]. 무엇을 넣을지 고르는 계산은 lib/precheck/extras.ts다.
@@ -27,6 +28,8 @@ export type ExtraDeps = {
   store(month: string): ExtraStore
   file(month: string): MonthFile | undefined
   isStuck(visitKey: string): boolean
+  /** 마지막 메모 보기의 엔진과 분석해 둔 진료(특정내역 문구를 채우는 재료, REQ-18511). 메모를 만들지 못하면 null */
+  memo(visitKey: string): { engine: MemoEngine; visit: MemoVisit } | null
 }
 
 export function createExtras(deps: ExtraDeps) {
@@ -39,6 +42,21 @@ export function createExtras(deps: ExtraDeps) {
   const entered = new Map<string, string>()
   let picksCache: { view: ClaimView | null; hide: ReadonlySet<string>; map: Map<string, DxPickRow[]> } | null = null
   let monthCache: { month: ClaimMonth; visits: Map<string, Visit>; dx: Map<string, string>; rx: Map<string, string> } | null = null
+
+  /** 문구로 만든 글: 엔진이 그대로인 동안 진료 · 코드 · 문구마다 한 번만 만든다. 어디에도 저장하지 않는다 */
+  let madeCache: { engine: MemoEngine; map: Map<string, string> } | null = null
+
+  function madeOf(visitKey: string, row: NoteCode & { tpl: string }): string | undefined {
+    const memo = deps.memo(visitKey)
+    if (!memo) return undefined
+    if (madeCache?.engine !== memo.engine) madeCache = { engine: memo.engine, map: new Map() }
+    const key = JSON.stringify([visitKey, row.code, row.name, row.tpl])
+    const known = madeCache.map.get(key)
+    if (known !== undefined) return known
+    const text = memo.engine.noteText(memo.visit, row)
+    madeCache.map.set(key, text)
+    return text
+  }
 
   /** 쓸 수 있나(AC-18504.2): 도우미가 알고, 자료에 보험과 특정내역이 있다 */
   const on = () => allowed && deps.month()?.medicaid !== undefined && deps.month()?.lineNotes !== undefined
@@ -76,7 +94,7 @@ export function createExtras(deps: ExtraDeps) {
       const mine = entered.get(noteKey(visit.key, code))
       if (mine !== undefined) inBit.set(codeId(code), mine)
     }
-    return visitExtra({ visit, medicaid: month.medicaid!.has(visit.key), codes, picks: picksOf(visit.key), drafts, done, inBit, dxName: (code) => monthInfo(month).dx.get(code) ?? '' })
+    return visitExtra({ visit, medicaid: month.medicaid!.has(visit.key), codes, picks: picksOf(visit.key), drafts, done, inBit, dxName: (code) => monthInfo(month).dx.get(code) ?? '', made: (row) => madeOf(visit.key, row) })
   }
 
   /** 지금 그 사람에게 보낼 것. 쓰다 멈춘 사람에게는 싣지 않는다(AC-18505.2) */
@@ -104,6 +122,9 @@ export function createExtras(deps: ExtraDeps) {
     const month = deps.month()
     return month && on() ? monthInfo(month).visits.get(visitKey) : undefined
   }
+
+  /** 그 진료의 그 처방 칸(화면에 보이는 그대로) */
+  const noteOf = (visit: Visit, code: string) => of(visit)?.notes.find((row) => codeId(row.code) === codeId(code))
 
   return {
     on,
@@ -142,12 +163,32 @@ export function createExtras(deps: ExtraDeps) {
     /** 특정내역 메모(AC-18502.2). 바뀐 달을 돌려준다. 그대로이거나 칸이 없는 진료면 null */
     editNote(visitKey: string, code: string, text: string): string | null {
       const visit = visitOf(visitKey)
-      if (!visit || !codes.some((row) => codeId(row.code) === codeId(code)) || !visit.rx.some((line) => codeId(line.code) === codeId(code))) return null
-      const key = noteKey(visitKey, code)
+      if (!visit) return null
+      const note = noteOf(visit, code)
       const next = cleanNote(text)
-      if ((deps.store(visit.month).drafts.get(key) ?? '') === next) return null
-      change(visit, key, next)
+      if (!note || note.text === next) return null
+      // 고치지 않으면 문구로 만든 글이 저절로 나오는 칸: 만든 글과 같으면 고친 것이 없고, 모두 지웠으면 비워 두라는 뜻이다(AC-18511.4)
+      const auto = usesMade(note.made, note.inBit)
+      change(visit, noteKey(visitKey, code), auto && next === note.made ? '' : auto && next === '' ? KEPT_BLANK : next)
       return visit.month
+    },
+    /** 고친 글을 버리고 문구로 만든 글을 쓴다(AC-18511.4). 비트에 다른 글이 있으면 사람이 바꾸겠다고 한 것이라 만든 글을 적어 둔다. 바뀐 달을 돌려준다 */
+    remake(visitKey: string, code: string): string | null {
+      const visit = visitOf(visitKey)
+      const note = visit && noteOf(visit, code)
+      if (!visit || !note?.made || note.text === note.made) return null
+      change(visit, noteKey(visitKey, code), usesMade(note.made, note.inBit) ? '' : note.made)
+      return visit.month
+    },
+    /** 고치는 중인 문구를 채워 본다(AC-18511.6): 고른 진료 → 그 처방을 한 가장 늦은 진료. 환자를 알 수 있는 값은 글 말고 주지 않는다 */
+    preview(visitKey: string | null, row: NoteCode & { tpl: string }): { who: 'this' | 'other' | 'none'; text: string } {
+      const month = deps.month()
+      const has = (visit: Visit | undefined): visit is Visit => visit !== undefined && visit.rx.some((line) => codeId(line.code) === codeId(row.code))
+      const mine = visitKey === null ? undefined : visitOf(visitKey)
+      const visit = has(mine) ? mine : on() && month ? month.visits.filter(has).reduce<Visit | undefined>((late, one) => (late && late.date >= one.date ? late : one), undefined) : undefined
+      const memo = visit && deps.memo(visit.key)
+      if (!visit || !memo) return { who: 'none', text: '' }
+      return { who: visit === mine ? 'this' : 'other', text: cleanNote(memo.engine.noteText(memo.visit, row)) }
     },
     /** 넣을 상병 고르기 · 빼기(AC-18503.1~.3). 바뀐 달을 돌려준다. 받지 않으면 null */
     pickDx(visitKey: string, text: string, add: boolean): string | null {

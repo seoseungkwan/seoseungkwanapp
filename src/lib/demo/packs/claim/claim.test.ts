@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { addDays, diffDays, monthOf } from '@/lib/analytics/dates'
-import { validatePhrases, type Phrases } from '@/lib/precheck/memo'
-import { visitExtra } from '@/lib/precheck/extras'
+import { createMemoEngine, validatePhrases, type Phrases } from '@/lib/precheck/memo'
+import { noteHoles, visitExtra } from '@/lib/precheck/extras'
 import { valueAt } from '@/lib/precheck/memo/autoFields'
 import { firstDone } from '@/lib/precheck/memo/autoState'
 import { bitMemoOf, compareMemo, readBitMemos } from '@/lib/precheck/memoCompare'
@@ -125,6 +125,24 @@ describe('AC-18509.3 AC-18502.1 청구메모와 함께 넣을 특정내역 · �
     expect(notes.filter((note) => note.inBit !== undefined).length).toBeGreaterThan(5)
     expect(notes.filter((note) => note.inBit === undefined).length).toBeGreaterThan(0)
     for (const visit of visits) if (visit.date === TODAY) expect(lineNotes!.has(visit.key)).toBe(false) // 오늘은 아직 넣기 앞이다
+  })
+
+  it('AC-18511.3 AC-18509.3: 도수치료에 문구가 있어, 아직 안 적은 진료에 차트대로 만든 글이 나온다', async () => {
+    const { visits, lineNotes } = shapeClaimMonth(await demo.ask('claim.month', wide))
+    const [row] = await readClaimNoteCodes(demo.client)
+    const engine = createMemoEngine(phrases, {})
+    const texts = visits.filter((visit) => visit.rx.some((line) => line.code === row.code) && !lineNotes!.has(visit.key)).map((visit) => engine.noteText(visit, { ...row, tpl: row.tpl! }))
+    expect(texts.length).toBeGreaterThan(0)
+    const whole = texts.filter((text) => noteHoles(text).length === 0)
+    expect(whole.length).toBeGreaterThan(texts.length / 2)
+    for (const text of whole) expect(text).toMatch(/^[가-힣]+부? ?.*통증과 관절 운동 범위 제한으로 도수치료 \d+회차 시행함\.$/)
+  })
+
+  it('AC-18511.2: 문구가 든 처방 100개도 받는다', async () => {
+    const there = open()
+    const many = Array.from({ length: 100 }, (_, i) => ({ code: `C${i}`, name: '가'.repeat(30), tpl: '가'.repeat(350) }))
+    await saveClaimNoteCodes(there.client, () => many)
+    expect(await readClaimNoteCodes(there.client)).toEqual(many)
   })
 
   it('AC-18501.4 AC-18509.3: 비트에 특정내역이 있는데 목록에 없는 처방이 하나 있다', async () => {

@@ -314,6 +314,14 @@ class FakeGrid : Control
             Invalidate();
             if (Changed != null) Changed();
         };
+        // 자동 완성 창이 먹은 글자(2026-12-22 Actions 60번에 한 번): 둘째 글자를 정해 둔 횟수만큼 버린다
+        var eat = Array.IndexOf(mode.Split('+'), ""eat-one"") >= 0 ? 1 : Array.IndexOf(mode.Split('+'), ""eat-all"") >= 0 ? 99 : 0;
+        Editor.KeyPress += delegate(object sender, KeyPressEventArgs e)
+        {
+            if (eat == 0 || e.KeyChar < ' ' || Editor.Text.Length != 1) return;
+            eat--;
+            e.Handled = true;
+        };
         Controls.Add(Editor);
     }
 

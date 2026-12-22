@@ -220,9 +220,24 @@ export type ClaimMonth = {
 // ── 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input, lib/precheck/extras.ts) ──────────
 
 /** 특정내역을 넣을 처방코드 한 줄. 의원 설정(sam_check_settings.note_codes)이고 환자 정보가 아니다 */
-export type NoteCode = { code: string; name: string }
+export type NoteCode = {
+  code: string
+  name: string
+  /** 특정내역 문구 틀(REQ-18511). `{한글부위}` 같은 자동 채움을 그 진료의 차트 · 처방 값으로 채운다. 환자 정보가 없는 의원 설정이다 */
+  tpl?: string
+}
 /** 환자 상세의 '특정내역 메모' 칸 하나. inBit은 비트에 있는 글(이 화면에서 넣은 글 포함), sent는 지금 글을 이미 넣었다는 뜻이다 */
-export type ExtraNote = { code: string; name: string; text: string; inBit?: string; sent?: true }
+export type ExtraNote = {
+  code: string
+  name: string
+  text: string
+  inBit?: string
+  sent?: true
+  /** 이 진료를 문구로 채운 글(문구가 있는 처방만, REQ-18511) */
+  made?: string
+  /** text가 사람이 고치지 않은 made다 */
+  auto?: true
+}
 /** '넣을 상병' 한 줄. n은 우리 의원이 쓴 수(적어 더한 코드는 0), more는 세부 코드로 넣어야 해 고를 수 없음, on은 골랐음, sent는 이미 넣었음 */
 export type ExtraPick = { code: string; name: string; n: number; more?: true; on: boolean; sent?: true }
 /** 진료 하나의 두 칸. medicaid면 상병을 넣지 않는 보호환자라 picks가 비어 있다(AC-18504.1) */
@@ -576,6 +591,10 @@ export type PrecheckFromScreen =
   | { type: 'noteCodes'; on: boolean; codes: readonly NoteCode[]; hide?: readonly string[] }
   /** 특정내역 메모 칸에 쓴 글(AC-18502.2). 그 PC의 작업 파일로만 간다. 답은 memoSave다 */
   | { type: 'noteEdit'; visitKey: string; code: string; text: string }
+  /** [문구로 다시 만들기] · [문구로 바꾸기](AC-18511.4): 고친 글을 버리고 문구로 만든 글을 쓴다. 답은 바뀐 것이 있을 때 memoSave다 */
+  | { type: 'noteRemake'; visitKey: string; code: string }
+  /** 고치는 중인 문구를 채워 본다(AC-18511.6). visitKey의 진료에 그 처방이 없으면 불러온 기간의 다른 진료로 채운다. 답은 notePreview 하나 */
+  | { type: 'notePreview'; ask: number; visitKey: string | null; code: string; name: string; tpl: string }
   /** 넣을 상병을 고르거나 뺀다(AC-18503.1 · AC-18503.2). 답은 memoSave다 */
   | { type: 'dxPick'; visitKey: string; code: string; on: boolean }
   | { type: 'storeBlock' }
@@ -624,6 +643,8 @@ export type PrecheckToScreen =
   | { type: 'excel'; check: number; ok: false; code: ErrorCode }
   | { type: 'memoView'; ask: number; ok: true; view: MemoScreenView }
   | { type: 'memoView'; ask: number; ok: false; code: ErrorCode }
+  // 문구 보기(AC-18511.6): who는 고른 진료(this) · 그 처방을 한 다른 진료(other) · 없음(none). 환자 이름은 싣지 않는다
+  | { type: 'notePreview'; ask: number; who: 'this' | 'other' | 'none'; text: string }
   | { type: 'memoSave'; ok: true }
   | { type: 'memoSave'; ok: false; code: string; blocked: boolean }
   | { type: 'inputStart'; run: number; ok: true; count: number; askPc: boolean }

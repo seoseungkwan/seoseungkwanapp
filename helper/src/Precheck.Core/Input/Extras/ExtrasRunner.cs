@@ -36,6 +36,7 @@ public sealed class ExtrasRunner
     public const string NoOrder = "이 진료에 그 처방이 없습니다";
     public const string TwoOrders = "같은 처방이 두 줄이라 직접 넣어 주세요";
     public const string TwoNotes = "비트에 그 처방의 특정내역이 두 줄이라 직접 고쳐 주세요";
+    public const string NoteThere = "비트에 이미 다른 특정내역이 있어 문구로 만든 글을 넣지 않았습니다";
     public const string NoteReplaced = "비트에 있던 글을 바꿨습니다. 원래 글은 이 PC 기록에 남겼습니다";
     public const string NoteNotKept = "비트에 있던 글을 기록에 남기지 못해 넣지 않았습니다";
     public const string RuledOut = "배제상병으로 들어 있어 넣지 않았습니다";
@@ -117,7 +118,8 @@ public sealed class ExtrasRunner
         if (orders.Count > 1) return Skip(TwoOrders);
         var there = NotesOf(note, visit);
         if (there.Any(line => MemoCompare.Matches(line.Text, note.Text))) return new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Already);
-        return there.Count > 1 ? Skip(TwoNotes) : null;
+        if (there.Count > 1) return Skip(TwoNotes);
+        return there.Count == 1 && note.IfEmpty ? Skip(NoteThere) : null;
     }
 
     /// <summary>비트에 있는 그 처방 줄의 특정내역(보통 하나뿐이다).</summary>

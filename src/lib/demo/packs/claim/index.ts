@@ -33,7 +33,7 @@ export const pack: DemoPack = {
     sam_check_settings: {
       ...ONE_ROW,
       defaults: () => ({ pairs: [], cuts: [], hidden_rules: [], note_codes: [] }),
-      before: check(({ note_codes }) => Array.isArray(note_codes) && JSON.stringify(note_codes).length <= 40_000),
+      before: check(({ note_codes }) => Array.isArray(note_codes) && new TextEncoder().encode(JSON.stringify(note_codes)).length <= 160_000),
     },
     audit_prep: { ...ONE_ROW, defaults: () => ({ docs: {}, notice: {} }) },
     audit_own: { ...ONE_ROW, defaults: () => ({ items: [], cases: [] }) },
