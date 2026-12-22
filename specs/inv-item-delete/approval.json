@@ -1,0 +1,30 @@
+{
+  "status": "approved",
+  "feature": "inv-item-delete",
+  "approved_at": "2026-12-22T03:51:31Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "069cd46378e8ed72ae487658785d4172e24b58ce8419de361b263883c1ca6edc",
+  "scope": [
+    "docs/ARCHITECTURE.md",
+    "docs/mockups/inv-item-delete/**",
+    "src/components/inventory/DeleteItems.test.tsx",
+    "src/components/inventory/DeleteItems.tsx",
+    "src/components/inventory/InventoryScreen.test.tsx",
+    "src/components/inventory/ItemsTool.test.tsx",
+    "src/components/inventory/ItemsTool.tsx",
+    "src/components/inventory/bitOut.test.tsx",
+    "src/components/inventory/viewMode.test.tsx",
+    "src/lib/demo/packs/office/inventoryDelete.test.ts",
+    "src/lib/demo/packs/office/inventoryRpc.ts",
+    "src/lib/errors.test.ts",
+    "src/lib/errors.ts",
+    "src/lib/inventory/inventoryDocs.test.ts",
+    "src/lib/storage/inventory.ts",
+    "src/lib/storage/inventoryDelete.test.ts",
+    "src/types/errors.ts",
+    "src/types/inventory.ts",
+    "supabase/invItemDelete.rls.test.ts",
+    "supabase/migrations/20261222150000_inv_item_delete.sql"
+  ]
+}

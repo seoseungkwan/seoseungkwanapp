@@ -13,6 +13,7 @@ export const UNIT_PRICE_MAX = 100_000_000
 export const AMOUNT_MAX = 1_000_000_000
 export const COUNT_LINES_MAX = 1_000 // save_inventory_count 한 번에 보내는 줄
 export const RECEIPT_LINES_MAX = 100 // 입고 한 건의 줄
+export const DELETE_ITEMS_MAX = 5_000 // delete_inventory_items 한 번에 고르는 물품
 export const PHOTO_MAX_BYTES = 3_000_000 // 명세서 사진 JPEG(버킷 한도와 같다)
 export const INVENTORY_PHOTO_BUCKET = 'inventory-photos'
 export const BIT_ITEM_UNIT = '개' // 비트 코드에서 고른 물품의 단위
@@ -48,6 +49,16 @@ export type InvReceiptLine = { itemId: string; day: string; savedAt: string; qty
 export type InvReceipt = { id: string; day: string; vendor: string | null; photoPath: string | null; lines: InvReceiptLine[] }
 /** 명세서에서 맞춘 이름(normalizeName한 값) → 물품 */
 export type InvAlias = { alias: string; itemId: string }
+
+// 물품 지우기(specs/inv-item-delete)
+/** 물품에 딸린 기록 수: 센 날 · 들어온 기록(입고) · 그 물품 금액 합(원) · 수입지출에서 재료로 쓰는 치료 */
+export type InvRecordCounts = { counts: number; receipts: number; amount: number; cares: number }
+/** items = 기록이 있는 물품만. total = 고른 물품 합계(같은 세기 날 · 입고 · 치료는 한 번만 센다) */
+export type InvRecordsRead = { items: ({ itemId: string } & InvRecordCounts)[]; total: InvRecordCounts }
+/** keep = 기록이 있는 물품은 '안 씀'으로 남긴다, all = 기록까지 모두 지운다 */
+export type InvDeleteMode = 'keep' | 'all'
+/** deleted = 지운 물품 수, hidden = 기록이 있어 '안 씀'으로 남긴 물품 수 */
+export type InvDeleted = { deleted: number; hidden: number }
 
 // 엑셀 넣기 계획. excel.ts(TASK-4)의 previewRows가 같은 모양을 제 파일 안 타입으로 만든다
 export type ImportAdd = {

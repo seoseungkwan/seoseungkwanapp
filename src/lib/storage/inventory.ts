@@ -10,6 +10,7 @@ import {
   CATEGORY_NAME_MAX,
   COUNT_LINES_MAX,
   DEFAULT_CATEGORIES,
+  DELETE_ITEMS_MAX,
   INVENTORY_PHOTO_BUCKET,
   ITEM_NAME_MAX,
   PHOTO_MAX_BYTES,
@@ -25,6 +26,8 @@ import {
   type InvCategory,
   type InvCountInput,
   type InvCountLine,
+  type InvDeleted,
+  type InvDeleteMode,
   type InvInventory,
   type InvItem,
   type InvItemAdded,
@@ -36,6 +39,8 @@ import {
   type InvReceiptInput,
   type InvReceiptLine,
   type InvReceiptLineInput,
+  type InvRecordCounts,
+  type InvRecordsRead,
 } from '@/types/inventory'
 
 // 재고 탭 브라우저 저장 (specs/inventory REQ-7504·REQ-7514, design.md 3절). 브라우저 Supabase 클라이언트 + RLS로만 한다(ADR-004).
@@ -403,6 +408,41 @@ export async function saveOrder(ids: string[]): Promise<'ok' | 'failed'> {
     const order = Array.isArray(ids) ? ids.map(id) : fail()
     check(await client.rpc('set_inventory_order', { p_ids: order }))
     return 'ok' as const
+  })
+}
+
+// ── 물품 지우기 (specs/inv-item-delete AC-18402.1 · AC-18402.2) ──────────
+
+/** 고른 물품 번호 1~5,000개 */
+const pickedIds = (ids: unknown): string[] => (Array.isArray(ids) && ids.length > 0 && ids.length <= DELETE_ITEMS_MAX ? ids.map(id) : fail())
+
+function toRecordCounts(row: Row): InvRecordCounts {
+  const count = (value: unknown) => whole(value, 0, Number.MAX_SAFE_INTEGER)
+  return { counts: count(row.counts), receipts: count(row.receipts), amount: count(row.amount), cares: count(row.cares) }
+}
+
+/** 고른 물품에 딸린 기록 수(inventory_item_records). 틀린 줄이 하나라도 있으면 '기록 없음'으로 잘못 말하지 않게 'failed' */
+export async function itemRecords(ids: string[]): Promise<InvRecordsRead | 'failed'> {
+  return attempt(async (client) => {
+    const data = check(await client.rpc('inventory_item_records', { p_ids: pickedIds(ids) }))
+    const rows = (Array.isArray(data) ? data : fail()).map((row: unknown) => (isRecord(row) ? row : fail()))
+    const total = rows.find((row) => row.item_id === null) ?? fail()
+    return {
+      items: rows.filter((row) => row !== total).map((row) => ({ itemId: id(row.item_id), ...toRecordCounts(row) })),
+      total: toRecordCounts(total),
+    }
+  })
+}
+
+/** 물품 지우기(delete_inventory_items) → 돌려받은 사진 자리 파일도 지운다(파일 지우기 실패해도 성공). 없는 번호는 DB가 무시한다 */
+export async function deleteItems(ids: string[], mode: InvDeleteMode): Promise<InvDeleted | 'failed'> {
+  return attempt(async (client) => {
+    const args = { p_ids: pickedIds(ids), p_mode: mode === 'keep' || mode === 'all' ? mode : fail() }
+    const data = check(await client.rpc('delete_inventory_items', args))
+    if (!isRecord(data) || !isInt(data.deleted) || !isInt(data.hidden)) return fail()
+    const photos = Array.isArray(data.photos) ? data.photos.filter(isId) : []
+    if (photos.length > 0) await quietly(() => client.storage.from(INVENTORY_PHOTO_BUCKET).remove(photos))
+    return { deleted: data.deleted, hidden: data.hidden }
   })
 }
 

@@ -134,6 +134,7 @@ const ALL_CODES = [
   'E-INV-PRIVATE',
   'E-INV-NO-NAME',
   'E-INV-EXCEL',
+  'E-INV-DELETE-FAILED',
   'E-CONTACTS-READ-FAILED',
   'E-CONTACTS-SAVE-FAILED',
   'E-CONTACTS-IMPORT-FAILED',
@@ -1642,6 +1643,8 @@ const INVENTORY = {
   'E-INV-PRIVATE': { what: ['엑셀 앞 줄에 전화번호·주민번호·메일 주소 모양이 있어 보내지 않았어요'], fix: ['그 칸을 지우', '[양식 받기]'] },
   'E-INV-NO-NAME': { what: ['물품 이름 칸을 찾지 못했어요'], fix: ['[양식 받기]', '옮겨 적'] },
   'E-INV-EXCEL': { what: ['엑셀 파일을 읽지 못했어요'], fix: ['.xlsx'] },
+  // inv-item-delete AC-18403.3
+  'E-INV-DELETE-FAILED': { what: ['물품을 지우지 못했어요'], fix: ['인터넷 연결을 확인', '다시 해 주세요'] },
 } as const satisfies Partial<Record<ErrorCode, { what: readonly string[]; fix: readonly string[] }>>
 
 describe('AC-7503.6 재고 오류 번호', () => {

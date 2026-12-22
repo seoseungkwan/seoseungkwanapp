@@ -116,9 +116,9 @@ const headerButtons = () =>
     .getAllByRole('button')
     .map((b) => b.textContent)
 
-it('AC-17209.1 재고 물품 표의 여덟 머리 칸을 칠하고 목록 단추 여섯을 유지한다', async () => {
+it('AC-17209.1 재고 물품 표의 여덟 머리 칸을 칠하고 목록 단추 일곱을 유지한다', async () => {
   await open()
-  expect(headerButtons()).toEqual(['양식 받기', '엑셀 올리기', '분류 고치기', '순서 바꾸기', '비트 코드에서 고르기', '물품 더하기'])
+  expect(headerButtons()).toEqual(['양식 받기', '엑셀 올리기', '분류 고치기', '순서 바꾸기', '비트 코드에서 고르기', '물품 지우기', '물품 더하기'])
   const heads = within(screen.getByRole('table')).getAllByRole('columnheader')
   expect(heads.map((th) => th.textContent)).toEqual(['물품 이름', '지금 수량', '최소 수량', '가장 빠른 유통기한', '거래처', '단가', '상태', '고치기'])
   for (const th of heads) hasClasses(th, ds.table.th.replace('text-left ', ''))
@@ -134,9 +134,9 @@ describe('AC-7506.1 목록: 챙길 것 자리 · 머리 줄 단추 · 분류별 
     expect(load).toHaveBeenCalledWith()
   })
 
-  it('AC-7506.1·AC-7514.5: 머리 줄 단추는 [양식 받기]·[엑셀 올리기]·[분류 고치기]·[순서 바꾸기]·[비트 코드에서 고르기]·[물품 더하기](주 단추) 차례다', async () => {
+  it('AC-7506.1·AC-7514.5: 머리 줄 단추는 [양식 받기]·[엑셀 올리기]·[분류 고치기]·[순서 바꾸기]·[비트 코드에서 고르기]·[물품 지우기]·[물품 더하기](주 단추) 차례다', async () => {
     await open()
-    expect(headerButtons()).toEqual(['양식 받기', '엑셀 올리기', '분류 고치기', '순서 바꾸기', '비트 코드에서 고르기', '물품 더하기'])
+    expect(headerButtons()).toEqual(['양식 받기', '엑셀 올리기', '분류 고치기', '순서 바꾸기', '비트 코드에서 고르기', '물품 지우기', '물품 더하기'])
     hasClasses(button('물품 더하기'), ds.button.primary)
     hasClasses(button('양식 받기'), ds.button.secondary)
     expect(screen.getByText('[양식 받기] = 지금 목록이 채워진 양식(엑셀)이에요. 고쳐서 [엑셀 올리기]로 넣으면 바뀐 줄만 고쳐져요.')).toBeTruthy()

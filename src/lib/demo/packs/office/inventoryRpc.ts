@@ -2,7 +2,7 @@ import { addDays, isYmd } from '@/lib/analytics/dates'
 import { DemoError } from '../../store'
 import type { DemoDb, DemoPack, DemoWorld, Row } from '../../types'
 
-// 재고의 저장 함수 다섯(supabase/migrations/20261121100000_inventory.sql)과 표 규칙. 틀린 값은 아무것도 바꾸기 전에 막는다
+// 재고의 저장 함수 다섯(supabase/migrations/20261121100000_inventory.sql) · 물품 지우기 둘과 표 규칙. 틀린 값은 아무것도 바꾸기 전에 막는다
 
 const QTY_MAX = 1_000_000
 const bad = (what: string): never => {
@@ -86,6 +86,47 @@ function shift(db: DemoDb, changes: ReadonlyMap<unknown, number>, savedAt: unkno
 }
 const receiptOf = (db: DemoDb, id: unknown): Row => db.rows('inventory_receipts').find((row) => row.id === id) ?? bad('receipt')
 
+// 물품 지우기(specs/inv-item-delete, supabase/migrations/20261222150000_inv_item_delete.sql). 치료 재료 = 수입지출 재료 표의 src 'inv'
+const DELETE_MAX = 5_000
+const useOf = (recipe: Row) => (Array.isArray(recipe.uses) ? recipe.uses.filter(isRow) : []).filter((use) => use.src === 'inv').map((use) => use.itemId)
+function recordsOf(db: DemoDb, ids: ReadonlySet<unknown>): Row {
+  const counts = db.rows('inventory_count_lines').filter((line) => ids.has(line.item_id))
+  const receipts = db.rows('inventory_receipt_lines').filter((line) => ids.has(line.item_id))
+  return {
+    counts: new Set(counts.map((line) => line.count_id)).size,
+    receipts: new Set(receipts.map((line) => line.receipt_id)).size,
+    amount: receipts.reduce((sum, line) => sum + Number(line.amount), 0),
+    cares: db.rows('cashbook_recipes').filter((recipe) => useOf(recipe).some((id) => ids.has(id))).length,
+  }
+}
+const hasRecords = (records: Row) => Number(records.counts) + Number(records.receipts) + Number(records.cares) > 0
+
+function deleteItems(args: Row, db: DemoDb): Row {
+  const { p_ids: ids, p_mode: mode } = args
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > DELETE_MAX || (mode !== 'keep' && mode !== 'all')) return bad('delete')
+  const mine = db.rows('inventory_items').map((item) => item.id).filter((id) => ids.includes(id))
+  const kept = new Set(mode === 'keep' ? mine.filter((id) => hasRecords(recordsOf(db, new Set([id])))) : [])
+  const gone = new Set(mine.filter((id) => !kept.has(id)))
+  const photos: unknown[] = []
+  db.update('inventory_items', (item) => kept.has(item.id), { hidden: true })
+  if (mode === 'all') {
+    // 줄을 지운 뒤 줄이 하나도 안 남은 세기 날 · 입고만 지운다
+    const emptied = (lines: string, column: string) => {
+      const touched = new Set(db.rows(lines).filter((line) => gone.has(line.item_id)).map((line) => line[column]))
+      db.remove(lines, (line) => gone.has(line.item_id))
+      const left = new Set(db.rows(lines).map((line) => line[column]))
+      return (row: Row) => touched.has(row.id) && !left.has(row.id)
+    }
+    db.remove('inventory_counts', emptied('inventory_count_lines', 'count_id'))
+    const noLines = emptied('inventory_receipt_lines', 'receipt_id')
+    photos.push(...db.rows('inventory_receipts').filter(noLines).map((row) => row.photo_path).filter((path) => path != null))
+    db.remove('inventory_receipts', noLines)
+  }
+  db.remove('inventory_aliases', (alias) => gone.has(alias.item_id))
+  db.remove('inventory_items', (item) => gone.has(item.id))
+  return { deleted: gone.size, hidden: kept.size, photos }
+}
+
 // 비트 처방 총투여량 읽기 둘(specs/inv-bit-out, supabase/migrations/20261221140000_inv_bit_out.sql). 올라온 날 = 체험 첫날 ~ 어제,
 // 총투여량 = 그날 지어낸 진료의 처방 줄 양 × 일수(체험 처방에는 횟수가 없다)를 이어진 물품 코드(앞뒤 공백 떼고 대문자)마다 더한 것
 const BIT_SPAN_MAX = 400
@@ -148,6 +189,14 @@ export const inventoryRpc: NonNullable<DemoPack['rpc']> = {
     db.remove('inventory_receipts', (row) => row.id === receipt.id)
     return receipt.photo_path ?? null
   },
+
+  inventory_item_records(args, db) {
+    const ids = [...new Set(Array.isArray(args.p_ids) ? (args.p_ids as unknown[]) : [])]
+    const rows = ids.map((id) => ({ item_id: id, ...recordsOf(db, new Set([id])) })).filter(hasRecords)
+    return [...rows, { item_id: null, ...recordsOf(db, new Set(ids)) }]
+  },
+
+  delete_inventory_items: deleteItems,
 
   set_inventory_order(args, db) {
     const ids = Array.isArray(args.p_ids) ? (args.p_ids as unknown[]) : []
