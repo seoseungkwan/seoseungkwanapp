@@ -329,7 +329,7 @@ internal sealed class ChartExtras : IChartExtras
     /// <summary>메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true.</summary>
     private bool CloseMenu(IntPtr main, HashSet<IntPtr> before)
     {
-        bool Gone() => Windows().All(window => window == main || before.Contains(window));
+        bool Gone() => Windows().All(window => window == main || before.Contains(window) || !OnScreen(window));
         for (var i = 0; i < 2; i++)
         {
             if (Gone()) return true;

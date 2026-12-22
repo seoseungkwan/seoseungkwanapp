@@ -201,7 +201,7 @@ static class FakeBitProgram
     private static void Compile(string exe)
     {
         using var provider = new CSharpCodeProvider();
-        var parameters = new CompilerParameters(new[] { "System.dll", "System.Windows.Forms.dll", "System.Drawing.dll" }, exe)
+        var parameters = new CompilerParameters(new[] { "System.dll", "System.Windows.Forms.dll", "System.Drawing.dll", "Accessibility.dll" }, exe)
         {
             GenerateExecutable = true,
             GenerateInMemory = false,
