@@ -48,7 +48,7 @@ function peopleRows({ ages, sexes, towns }: UisBookInput['people']): BookValue[]
 }
 
 export function uisBook(input: UisBookInput): ArrayBuffer {
-  const days = input.days.map<DayRow>(({ day, visits, fresh }) => [safeText(day), visits, fresh])
+  const days = input.days.map<DayRow>(({ day, visits, fresh }) => [safeText(day), visits, fresh, visits - fresh])
   const sales = input.sales.map<DayRow>(({ day, total, covered, uncovered, cash, card }) => [safeText(day), total, covered, uncovered, cash, card])
   const rx = [
     ['처방코드', '처방 이름', '총투여량', '총액'],
@@ -68,7 +68,7 @@ export function uisBook(input: UisBookInput): ArrayBuffer {
   if (input.gaps.length === 0) guide.push(['못 받은 자료가 없어요.'])
 
   return writeBook([
-    ['날짜별 환자', dailyRows(['날짜', '온 환자', '신환'], days)],
+    ['날짜별 환자', dailyRows(['날짜', '온 환자', '신환', '재진'], days)],
     ['날짜별 매출', dailyRows(['날짜', '총진료비', '급여', '비급여', '현금', '카드'], sales)],
     ['처방별', rx],
     ['원장님별', doctors],
