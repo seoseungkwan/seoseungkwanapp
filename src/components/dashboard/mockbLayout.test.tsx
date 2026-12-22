@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HiddenTabsProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { listDaySales } from '@/lib/storage/daySales'
 import { loadInventory } from '@/lib/storage/inventory'
 import { listNotices, ruleAlerts, sourceStates, unreadCount } from '@/lib/storage/notices'
 import { ruleChangeAlerts } from '@/lib/storage/ruleChanges'
@@ -13,6 +14,7 @@ import type { DayPayload } from '@/types/payload'
 import { BitDashboard } from './live/BitDashboard'
 import { DashboardSkeleton } from './live/DashboardSkeleton'
 import { readBitDays, type ReadResult } from './live/readBitDays'
+import { saveBitDays } from './live/saveBitDays'
 import { StatusHeader } from './live/ReadStatus'
 import { RuleAlert } from './notices/RuleAlert'
 import { recentSpark } from './summary/view'
@@ -25,7 +27,8 @@ vi.mock('./live/readBitDays', async (importOriginal) => {
   const real = await importOriginal<typeof import('./live/readBitDays')>()
   return { ...real, readBitDays: vi.fn() }
 })
-vi.mock('./live/saveBitDays', () => ({ saveBitDays: vi.fn(async () => undefined) }))
+vi.mock('./live/saveBitDays', () => ({ saveBitDays: vi.fn(async () => true) }))
+vi.mock('@/lib/storage/daySales', () => ({ listDaySales: vi.fn(async () => new Map()) }))
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
   return { ...real, createStatsWorker: vi.fn() }
@@ -171,6 +174,126 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
+  const GROUPS = { lines: [{ name: '충격파', key: 'g1' }], defs: [], pt: null }
+  const saved = { kind: 'data' as const, days: DAYS }
+  const SALES = { total: 7_290_000, pay: 4_060_000, non: 3_230_000 }
+  const at = (ymd: string, total: number) => [ymd, { total, pay: null, non: null }] as const
+  const settle = () => act(async () => {})
+  const revenueCard = () => (region('오늘 매출 · 처방 묶음').querySelector('div.grid') as HTMLElement).children[0] as HTMLElement
+  /** 마지막 비트 읽기에 넘긴 것 */
+  const asked = () => vi.mocked(readBitDays).mock.calls.at(-1)![0]
+  beforeEach(() => {
+    vi.mocked(listDaySales).mockReset().mockResolvedValue(new Map([at(TODAY, 1_000_000), at('2026-10-31', 2_000_000)]))
+    vi.mocked(saveBitDays).mockReset().mockResolvedValue(true)
+  })
+
+  it('AC-18704.1·AC-18703.2: 오늘 하루 바로 아래 · Q 띠 앞에 있고, 저장된 매출을 날짜 고르기가 되는 100일만큼 읽는다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} rules={(place) => <RuleAlert place={place} />} />)
+    await settle()
+    await settle()
+    expectOrder(todaySection(), region('오늘 매출 · 처방 묶음'), qBand())
+    expect(listDaySales).toHaveBeenCalledExactlyOnceWith({ from: '2026-07-25', to: TODAY })
+    expect(spoken(revenueCard())).toBe('오늘 매출100만원')
+  })
+
+  it('AC-18704.2: 날짜 고르기로 앞 날로 가면 그 날 매출이다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    fireEvent.click(within(screen.getByRole('group', { name: '날짜 고르기' })).getByRole('button', { name: '이전 날' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '날짜 고르기' })).getByRole('button', { name: '이전 날' }))
+    expect(spoken(region('10월 31일 매출 · 처방 묶음'))).toContain('매출200만원')
+  })
+
+  it('AC-18703.3·AC-18702.3: 비트에서 읽은 오늘 매출이 오면 그 값을 보이고, 날 줄이 저장된 뒤 오늘 줄에 실어 한 번 더 저장한다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], '12345678'))
+    await answer({ kind: 'days', days: [...DAYS] })
+    expect(spoken(revenueCard())).toBe('오늘 매출100만원') // 매출이 오기 전에는 저장된 값
+    await act(async () => asked().onSales?.(SALES, '12345678'))
+    expect(spoken(revenueCard())).toBe('오늘 매출729만원급여 406 · 비급여 323')
+    expect(vi.mocked(saveBitDays).mock.calls.map(([args]) => args)).toEqual([
+      { today: TODAY, days: DAYS, institutionCode: '12345678' },
+      { today: TODAY, days: [DAYS[0]], institutionCode: '12345678', sales: SALES },
+    ])
+  })
+
+  it('AC-18702.2·AC-18704.4: 저장된 오늘 매출이 없으면 비트를 읽는 동안 "읽는 중", 못 읽고 끝나면 "아직 안 올라왔어요"이고 매출은 저장하지 않는다', async () => {
+    vi.mocked(listDaySales).mockResolvedValue(new Map())
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    expect(spoken(revenueCard())).toBe('오늘 매출–읽는 중')
+    await act(async () => asked().onDays?.([...DAYS], null))
+    await answer({ kind: 'days', days: [...DAYS] })
+    expect(spoken(revenueCard())).toBe('오늘 매출–읽는 중')
+    await act(async () => asked().onSales?.(null, null))
+    expect(spoken(revenueCard())).toBe('오늘 매출–아직 안 올라왔어요')
+    expect(saveBitDays).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-18702.2: 다시 읽기에서 매출만 못 읽으면 앞서 읽은 매출을 치우고 저장된 매출을 다시 읽어 보인다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], '12345678'))
+    await answer({ kind: 'days', days: [...DAYS] })
+    await act(async () => asked().onSales?.(SALES, '12345678'))
+    expect(spoken(revenueCard())).toContain('오늘 매출729만원')
+    expect(listDaySales).toHaveBeenCalledTimes(1)
+    vi.mocked(listDaySales).mockResolvedValue(new Map([at(TODAY, 9_000_000)])) // 그사이 다른 길로 올라온 더 새 매출
+    await act(async () => asked().onSales?.(null, '12345678'))
+    await settle()
+    expect(listDaySales).toHaveBeenCalledTimes(2)
+    expect(spoken(revenueCard())).toBe('오늘 매출900만원')
+  })
+
+  it('AC-18702.2: 날 줄을 저장하는 동안 화면을 떠났으면 그 회차의 매출을 실어 다시 저장하지 않는다(새 줄을 옛 줄로 덮지 않게)', async () => {
+    let done: (saved: boolean) => void = () => {}
+    vi.mocked(saveBitDays).mockImplementation(() => new Promise((resolve) => (done = resolve)))
+    onBitPc()
+    const view = render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], null))
+    await act(async () => asked().onSales?.(SALES, null))
+    view.unmount()
+    await act(async () => done(true))
+    expect(saveBitDays).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-18702.3: 묶음을 읽지 못했거나 날 줄이 저장되지 않았으면 매출도 저장하지 않는다', async () => {
+    onBitPc()
+    render(<BitDashboard today={TODAY} initial={saved} groups={null} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], null))
+    await act(async () => asked().onSales?.(SALES, null))
+    expect(saveBitDays).not.toHaveBeenCalled()
+    cleanup()
+    vi.mocked(saveBitDays).mockResolvedValue(false)
+    render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
+    await settle()
+    await act(async () => asked().onDays?.([...DAYS], null))
+    await act(async () => asked().onSales?.(SALES, null))
+    expect(saveBitDays).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-18704.5: 통계 탭이 숨겨진 계정은 매출을 읽지도 보이지도 않는다', async () => {
+    onBitPc()
+    render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <BitDashboard today={TODAY} initial={saved} groups={GROUPS} />
+      </HiddenTabsProvider>,
+    )
+    await settle()
+    expect(listDaySales).not.toHaveBeenCalled()
+    expect(region('오늘 처방 묶음')).toBeTruthy()
+  })
 })
 
 describe('대시보드 차례 (AC-17204.1)', () => {

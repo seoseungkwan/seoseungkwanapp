@@ -438,7 +438,7 @@ const KNOWN = {
     'sideStyle', 'drugWrap', 'drugQty', 'drugUnit', 'drugLocal', 'kneeSetSkipIa', 'splitCpb', 'splitSnb', 'cpb', 'snb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'itv', 'ia2', 'icnb',
     'sideAuto', 'sideKeep', 'sideQuantity', 'sideOmit', 'sideByCode', 'procedureTypes', 'sideRuleVersion', 'sideMode', 'sideSpread', 'cartilageSideLang', 'drugNames', 'drugUnlistedOther',
     'lineJoin', 'sentence', 'guides', 'levelSep', 'fixedPhrases', 'siteNames', 'rename', 'mark', 'splitEach', 'byRegion', 'byProc', '__labels', '__catalog', '__codeHistory',
-    'tsWords', 'levelTight', 'siteWords', 'tsEach',
+    'tsWords', 'levelTight', 'siteWords', 'tsEach', 'lineGap',
   ],
   code: ['n', 'k', 'rg', 'memo', 'add', 'cartilage', 'cartilageMemo', 'displayName', 'bitActive', 'bitName', 'bitKind', 'standardCode', 'steroid', 'localAnesthetic', 'carm', 'injectionDrug', 'pendingReview', 'templateKey'],
   rules: ['singleOwnerDrug', 'iaSide', 'kneeSetIaWithDrug', 'autoLearn', 'order'],

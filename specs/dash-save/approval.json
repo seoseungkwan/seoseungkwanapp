@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dash-save",
-  "approved_at": "2026-12-14T02:32:02Z",
+  "approved_at": "2026-12-22T14:38:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "0fe7c7d86cb9a13564170663400cef2a1cf7548091cdfce45ba2eb31f0d15c2a",
+  "spec_sha256": "d1339aeeb718d8ac032979fa0121bb8227a447e0aeee100f311a780e254cb40e",
   "scope": [
     "docs/ARCHITECTURE.md",
     "src/components/autoUpload/runUpload.ts",

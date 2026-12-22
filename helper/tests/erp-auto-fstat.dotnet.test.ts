@@ -13,7 +13,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const SRC = path.join(ROOT, 'helper', 'src', 'ErpAuto.Fstat')
 const TESTS = path.join('helper', 'tests', 'ErpAuto.Fstat.Tests')
 const LOCK = path.join(os.tmpdir(), 'precheck-dotnet.lock')
-const ON_WINDOWS = process.platform === 'win32'
+/**
+ * 화면에 가짜 FStat 창('통계-[가짜의원]')을 15분 넘게 띄우는 시험이라 켤 때만 돈다: FAKE_FSTAT=1
+ * (2026-12-22 — 다른 일의 전체 시험에 섞여 사용자 화면에 자꾸 떴다. 소스 글자 시험은 늘 돈다)
+ */
+const FAKE_ON = process.platform === 'win32' && process.env.FAKE_FSTAT === '1'
 
 type Run = { code: number; output: string }
 let run: Run = { code: -1, output: '' }
@@ -65,7 +69,7 @@ function runTests(timeoutMs: number): Run {
 
 // 화면 시험이 35개 남짓(하나 9~40초)이라 한 번 돌리는 데 15분 가까이 걸린다 — 잠금 기다림까지 넉넉히
 beforeAll(() => {
-  if (ON_WINDOWS) run = runTests(1_800_000)
+  if (FAKE_ON) run = runTests(1_800_000)
 }, 1_860_000)
 
 function tail(text: string): string {
@@ -97,7 +101,7 @@ function sources(): Map<string, string> {
   return files
 }
 
-describe.skipIf(!ON_WINDOWS)('REQ-17011 · REQ-17022 (C# ErpAuto.Fstat.Tests, 가짜 FStat)', () => {
+describe.skipIf(!FAKE_ON)('REQ-17011 · REQ-17022 (C# ErpAuto.Fstat.Tests, 가짜 FStat)', () => {
   for (const [ac, what] of [
     ['AC-17011.1', 'check: 판 · 화면 지문'],
     ['AC-17011.2', 'FStat 없음 · 로그인 창 → E-AUTO-UIS-LOGIN'],

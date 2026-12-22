@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunDeps, RunEnd } from '@/components/autoUpload/runUpload'
+import { todayInKorea } from '@/lib/analytics/dates'
 import { QUIET_HELPER } from '@/lib/bridge/versions'
 import type { UploadReport } from '@/lib/storage/autoUpload'
 import type { BridgeState } from '@/types/bridge'
@@ -61,8 +62,9 @@ beforeEach(() => {
   access.readPlan.mockResolvedValue({ months: 1, throughDay: null })
   access.claim.mockResolvedValue(true)
   readGroups.mockResolvedValue({ rx: RX, sunap: null, inj: null })
-  readBitDays.mockImplementation(async ({ onDays }) => {
+  readBitDays.mockImplementation(async ({ onDays, onSales }) => {
     onDays([{ day: '2026-12-22' }], '19990001')
+    onSales(null, '19990001')
     return { kind: 'days', days: [] }
   })
   saveBitDays.mockResolvedValue(true)
@@ -100,9 +102,10 @@ describe('runQuiet', () => {
   })
 
   it('AC-18205.5: 조용한 연결은 모두(열쇠 · 올리기 · 날 줄 · 끝 알림) 창구로 바로 붙고 바쁨에 다시 붙어 보지 않는다', async () => {
-    readBitDays.mockImplementation(async ({ open, onDays }) => {
+    readBitDays.mockImplementation(async ({ open, onDays, onSales }) => {
       open({ postMessage: vi.fn() }).close()
       onDays([], null)
+      onSales(null, null)
       return { kind: 'days', days: [] }
     })
     await runQuiet()
@@ -329,7 +332,7 @@ describe('runQuiet', () => {
   })
 
   describe('REQ-18208 오늘만 올리기', () => {
-    it('AC-18208.2: 비트에서 오늘 하루만 읽어 오늘 줄만 저장하고 끝을 알린다. 통계 · 매출은 올리지 않는다', async () => {
+    it('AC-18208.2: 비트에서 오늘 하루만 읽어 오늘 줄만 저장하고 끝을 알린다. 통계 · 통계 매출은 올리지 않는다', async () => {
       await runQuiet({ onlyToday: true })
       expect(runUpload).not.toHaveBeenCalled()
       expect(access.readPlan).not.toHaveBeenCalled()
@@ -355,6 +358,41 @@ describe('runQuiet', () => {
       readBitDays.mockResolvedValueOnce({ kind: 'failed', code: 'E-BIT-READ-FAILED' })
       await runQuiet({ onlyToday: true })
       expect(asks()).toEqual(['read', 'read'])
+    })
+
+    describe.each([true, false])('AC-18702.1 오늘 매출 합계 (onlyToday %s)', (onlyToday) => {
+      const TODAY = todayInKorea()
+      const DAYS = [{ day: '2026-12-01' }, { day: TODAY }]
+      const SALES = { total: 7_290_000, pay: 4_060_000, non: 3_230_000 }
+      /** 진짜처럼 답을 먼저 주고 매출은 뒤에 온다 */
+      const later = (sales: typeof SALES | null) =>
+        readBitDays.mockImplementation(async ({ onDays, onSales }) => {
+          onDays(DAYS, '19990001')
+          setTimeout(() => onSales(sales, '19990001'), 20)
+          return { kind: 'days', days: DAYS }
+        })
+
+      it('AC-18702.3: 날 줄을 먼저 저장하고, 매출이 오면 오늘 줄에 실어 한 번 더 저장한 뒤 끝을 알린다', async () => {
+        later(SALES)
+        await runQuiet({ onlyToday })
+        expect(saveBitDays.mock.calls.map(([args]) => args)).toEqual([
+          { today: TODAY, days: DAYS, institutionCode: '19990001', client },
+          { today: TODAY, days: [{ day: TODAY }], institutionCode: '19990001', client, sales: SALES },
+        ])
+        expect(asks()).toEqual(['read', 'done'])
+        expect(saveBitDays.mock.invocationCallOrder[1]!).toBeLessThan(bridge.call.mock.invocationCallOrder.at(-1)!)
+      })
+
+      it('AC-18702.2: 매출을 못 읽었거나 매출 저장만 실패하면 날 줄은 저장된 채로 끝을 알린다', async () => {
+        later(null)
+        await runQuiet({ onlyToday })
+        expect(saveBitDays).toHaveBeenCalledTimes(1)
+        later(SALES)
+        saveBitDays.mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+        await runQuiet({ onlyToday })
+        expect(saveBitDays).toHaveBeenCalledTimes(2)
+        expect(asks()).toEqual(['read', 'done', 'read', 'done'])
+      })
     })
 
     it('AC-18208.2: 하루 네 때의 쪽은 지금처럼 100일을 읽는다', async () => {

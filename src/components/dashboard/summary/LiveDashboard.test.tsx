@@ -17,6 +17,7 @@ import { addDays } from '@/lib/analytics/dates'
 import { errorInfo } from '@/lib/errors'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { ContactsStorageError, listWarrantySoon } from '@/lib/storage/contacts'
+import { listDaySales } from '@/lib/storage/daySales'
 import { loadInventory } from '@/lib/storage/inventory'
 import { addEvents, listUnseenEvents, listWatchCandidates, markEventsSeen, setWatchChecked } from '@/lib/storage/location'
 import { ruleAlerts, unreadCount } from '@/lib/storage/notices'
@@ -72,6 +73,8 @@ vi.mock('@/lib/storage/ruleChanges', async (importOriginal) => {
 })
 // 대시보드 재고 칸(spec inventory AC-7512.4)은 스스로 loadInventory({ seed: false })로 읽는다 → 가짜. 처음은 물품 없음(칸 없음, 지금 화면 그대로)
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn() }))
+// 매출 카드(dash-money REQ-18703)의 저장된 매출 읽기도 잡아 둔다(기본은 저장된 매출 없음). 읽는 법은 lib/storage/daySales.test.ts가 본다
+vi.mock('@/lib/storage/daySales', () => ({ listDaySales: vi.fn(async () => new Map()) }))
 // 무상 수리 알림(contacts AC-6507.1·AC-6507.2): 저장 함수 listWarrantySoon과 Supabase 클라이언트도 잡아 둔다. 진짜 Supabase에 붙지 않는다.
 // 기본은 지금처럼 Supabase 설정이 없는 환경(supabaseBrowser가 던짐)이고, 알림 시험만 가짜 클라이언트를 준다
 vi.mock('@/lib/storage/contacts', async (importOriginal) => {
@@ -1023,14 +1026,17 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
     expect(using(/\bsaveDashDays\b/)).toEqual(['src/components/dashboard/live/saveBitDays.ts'])
   })
 
-  it('AC-13704.3: 대시보드 날 줄(dash_days)을 읽는 곳은 LiveDashboard 하나다 — 통계 · 컨설팅 · 의원 비교 · MediAi · 저절로 올리기는 부르지 않는다', () => {
+  it('AC-13704.3·AC-18703.1: 대시보드 날 줄(dash_days)을 읽는 곳은 LiveDashboard와 대시보드 매출 읽기(listDaySales)뿐이다 — 통계 · 컨설팅 · 의원 비교 · MediAi · 저절로 올리기는 부르지 않는다', () => {
     const uses = /\bwithDashDays\b|dash_days|storage\/dashDays/
     const users = appFiles('src').filter((f) => uses.test(code(read(join(ROOT, f)))))
     // 체험판(specs/demo)의 둘은 읽는 곳이 아니라 이 표를 흉내 내는 쪽이다(지어낸 줄 · 저장 규칙)
     const demo = ['src/lib/demo/packs/stats/index.ts', 'src/lib/demo/packs/stats/tables.ts']
     // 조용한 쪽(specs/quiet-upload)의 열쇠 클라이언트는 저장 함수 이름(save_dash_days)만 바꿔 부르고 읽지 않는다
     const quiet = 'src/lib/storage/keyClient.ts'
-    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts', quiet])
+    // 오늘 매출 합계 칸(specs/dash-money)은 대시보드의 useDaySales 하나만 부른다
+    const sales = 'src/lib/storage/daySales.ts'
+    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts', sales, quiet])
+    expect(appFiles('src').filter((f) => /\blistDaySales\b/.test(code(read(join(ROOT, f))))).sort()).toEqual(['src/components/dashboard/live/useDaySales.ts', sales])
   }, 60_000) // src 전체 파일을 훑는다 — 여러 시험이 함께 도는 PC에서 기본 5초를 넘는 일이 있어 넉넉히 둔다
 
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {
@@ -1087,6 +1093,21 @@ describe('AC-13704.1: 저장 숫자와 대시보드 날 줄을 함께 그린다'
     await savedAnswer([{ ...day('2026-11-01', 1, 1), revisit }])
     expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
     expect(tables.filter((name) => name === 'dash_days')).toHaveLength(2)
+  })
+
+  it('AC-18703.2: 저장된 매출은 숫자가 온 뒤 읽고, [저장된 숫자 새로고침]으로 새 숫자가 오면 다시 읽는다. 읽기가 늦어도 다른 숫자는 기다리지 않는다', async () => {
+    notBitPc()
+    vi.mocked(listDaySales).mockClear().mockImplementation(() => new Promise(() => {}))
+    draw()
+    expect(listDaySales).not.toHaveBeenCalled()
+    await savedAnswer([todayRow])
+    expect(screen.getByText('오늘 지금까지 환자 5명이 왔습니다.')).toBeTruthy()
+    expect(listDaySales).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '저장된 숫자 새로고침' }))
+    expect(listDaySales).toHaveBeenCalledTimes(1)
+    await savedAnswer([todayRow])
+    expect(listDaySales).toHaveBeenCalledTimes(2)
+    vi.mocked(listDaySales).mockImplementation(async () => new Map())
   })
 
   it('AC-13704.2: 통계 날 줄이 한도 바로 앞에 왔으면 대시보드 날 줄이 오지 않아도 실패가 아니라 그 숫자로 그린다', async () => {
@@ -1230,6 +1251,13 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     vi.mocked(ruleChangeAlerts).mockImplementation(pendingRead)
   })
 
+  /** 숫자 카드 두 줄('오늘 하루 분석' → '오늘 매출 · 처방 묶음', dash-money AC-18704.1) 바로 아래에 있는 것 */
+  const underNumbers = () => {
+    const money = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
+    expect(money).toBe(screen.getByRole('region', { name: '오늘 매출 · 처방 묶음' }))
+    return money.nextElementSibling as HTMLElement
+  }
+
   // 시안 B 배치(ui-mockb AC-17204.1, design.md §5 5): 숫자가 있으면 띠 묶음은 숫자 카드(오늘 하루 분석) 바로 아래 · 두 칸 앞이다. 숫자가 없는 화면은 지금처럼 맨 위
   it('AC-7816.1·AC-17204.1: 저장 숫자를 읽은 뒤 숫자 카드(오늘 하루 분석) 바로 아래에 노랑 띠를 새 글로 놓는다 — 뼈대 동안은 없다', async () => {
     vi.mocked(ruleAlerts).mockResolvedValue([ALERT])
@@ -1240,7 +1268,7 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     const box = warning()
     expect(box).not.toBeNull()
     const today = screen.getByRole('region', { name: '오늘 하루 분석' })
-    expect(today.nextElementSibling).toBe(box!.parentElement)
+    expect(underNumbers()).toBe(box!.parentElement)
     expectOrder(screen.getByRole('heading', { level: 1, name: HEADER_H1 }), today, box!, screen.getByRole('region', { name: '기간별 흐름' }))
     expect(box?.textContent).toBe(
       `Q${WARN_TITLE}직접 확인 필요새 고시(보건복지부 고시 제2026-218호)가 점검 규칙 2개를 바꿨는데, 저절로 고칠 수 없는 내용이라 직접 확인해야 해요.글 보기`,
@@ -1254,7 +1282,7 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     notBitPc()
     draw()
     await savedAnswer(SAVED_ROWS)
-    const group = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
+    const group = underNumbers()
     expect(Array.from(group.children)).toEqual([warning(), changeBand()])
     expectOrder(screen.getByRole('heading', { level: 1, name: HEADER_H1 }), warning()!, changeBand()!)
     expect(changeBand()?.textContent).toBe(
@@ -1277,7 +1305,7 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     const second = draw()
     await savedAnswer(SAVED_ROWS, 1)
     expect(warning()).toBeNull()
-    expect(screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling?.firstElementChild).toBe(changeBand())
+    expect(underNumbers().firstElementChild).toBe(changeBand())
     second.unmount()
 
     vi.mocked(ruleChangeAlerts).mockResolvedValue([])

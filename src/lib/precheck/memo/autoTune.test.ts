@@ -181,6 +181,26 @@ describe('물음', () => {
     expect(ask.b.edits).toEqual([{ path: '/TPL/iaEtc', before: base().TPL.iaEtc, after: 'IA {부위} {좌우} 시행' }])
   })
 
+  it('AC-18902.3 비트 메모마다 부위 앞에 좌우를 적었어도 부위 표기 · 고정 문구 고침을 만들지 않는다', async () => {
+    const noSide = (bit: string) => many(6, () => ({ code: 'KK090', site: 'knee', bit }), 'a')
+    const plain = await tune(noSide('◈IA injection of - knee'))
+    expect(plain.eval).toMatchObject({ visits: 6, same: 6 })
+    const paths = (result: TuneResult) => [...result.pending.flatMap((change) => change.edits), ...result.asks.flatMap((ask) => [...ask.a.edits, ...ask.b.edits])].map((one) => one.path)
+    for (const site of ['Lt knee', 'L-knee', '좌무릎', 'knee, ankle']) {
+      const result = await tune(noSide(`◈IA injection of - ${site}`))
+      expect(paths(result).filter((path) => /siteNames|fixedPhrases/.test(path)), site).toEqual([])
+      expect(JSON.stringify([result.pending, result.asks])).not.toContain(site)
+    }
+    // 고정 문구 자리도 같다: 'C-arm guide 하에' 뒤에 좌우 · 레벨을 붙인 메모가 여럿이어도 만들지 않는다
+    const guided = setAt(base(), '/TPL/byProc', { MBB: '{시술} {C-arm}' })
+    const arm = (word: string) => tune(mbb(6, `◈MBB L4,5 Rt ${word}`, 'a'), { phrases: guided })
+    for (const word of ['Rt C-arm guide 하에', 'C-arm/L5 guide 하에', 'C-arm guide 하에 수부에']) expect(paths(await arm(word)).filter((path) => /fixedPhrases/.test(path)), word).toEqual([])
+    expect(paths(await arm('C arm guide 하에'))).toEqual(['/TPL/fixedPhrases'])
+    // 같은 진료에 이름만 바꾼 것은 지금처럼 부위 표기 고침이다
+    const named = await tune(noSide('◈IA injection of - knee joint'))
+    expect(named.pending.flatMap((change) => change.edits).map((one) => one.path)).toEqual(['/TPL/siteNames'])
+  })
+
   it('AC-10705.4 모양 물음은 그 항목의 보기 글이다', async () => {
     const result = await tune([...mbb(6, '◈MBB L4,5 우측', 'a'), ...mbb(4, '◈MBB L4,5 RT', 'b', ['C1', 'C2'])])
     expect(result.pending).toEqual([])

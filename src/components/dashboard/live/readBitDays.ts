@@ -4,6 +4,7 @@ import { copyGroupDef } from '@/lib/analytics/groupDef'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { canReachHelper, openHelper, type HelperLane } from '@/lib/helperLink/connect'
 import { isErrorCode } from '@/lib/errors'
+import { daySalesOf, type DaySales } from '@/lib/revenue/daySales'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike } from '@/types/bridge'
 import type { ErrorCode } from '@/types/errors'
@@ -20,6 +21,8 @@ import { requestLoad, type WorkerLike } from '@/workers/statsClient'
 
 export const LOOKBACK_DAYS = 100
 export const READ_TIMEOUT_MS = 180_000
+/** 날 숫자 뒤에 오늘 매출을 기다리는 시간(spec dash-money AC-18702.2) */
+const SALES_TIMEOUT_MS = 15_000
 
 export type StatsWorkerLike = WorkerLike & Pick<Worker, 'terminate'>
 export type ReadResult = { kind: 'days'; days: DayPayload[] } | { kind: 'not-ready' } | { kind: 'failed'; code: ErrorCode }
@@ -59,6 +62,17 @@ async function readThroughBridge(
   return days === null ? { kind: 'failed', code: 'E-BIT-DATA-UNSURE' } : { kind: 'days', days }
 }
 
+/** 오늘 하루 매출 합계(spec dash-money AC-18702.1). 곁일이라 어떤 실패도 null이다 — 날 숫자는 이미 답했다 */
+async function readTodaySales(bridge: HelperLane, today: string): Promise<DaySales | null> {
+  try {
+    const { days } = await bridge.call('revenue.days', { from: today, to: today })
+    const row = days.find(({ date }) => date === today)
+    return row === undefined ? null : daySalesOf(row)
+  } catch {
+    return null
+  }
+}
+
 export async function readBitDays(deps: {
   /** 확장 통로. 없으면 크롬 허용이 된 PC만 바로 잇기로 읽는다 */
   runtime: ChromeRuntimeLike | undefined
@@ -76,6 +90,9 @@ export async function readBitDays(deps: {
   /** 읽기가 일 숫자로 끝날 때 한 번(spec dash-save AC-13702.1): 그 날 줄과 bit.check의 요양기관번호(없으면 null). 저장할 쪽에 넘기는 길이고,
    * 돌려주는 답(화면 상태에 들어감)에는 번호를 담지 않는다 */
   onDays?: (days: DayPayload[], institutionCode: string | null) => void
+  /** 주면 날 숫자의 답을 먼저 돌려주고, 통로를 조금 더 쥔 채 오늘 매출 합계를 읽어 끝나면 한 번 부른다(spec dash-money REQ-18702, 못 읽으면 null).
+   * 부를 때는 통로가 이미 닫혀 있다. 날 숫자를 읽지 못했으면 매출도 읽지 않고 부르지 않는다 */
+  onSales?: (sales: DaySales | null, institutionCode: string | null) => void
 }): Promise<ReadResult> {
   const { runtime, open, createWorker, today, onlyToday = false, timeoutMs = READ_TIMEOUT_MS, signal } = deps
   if (signal?.aborted) return NOT_READY
@@ -88,6 +105,7 @@ export async function readBitDays(deps: {
   let onAbort: (() => void) | undefined
   let closed = false
   let entered = false
+  let selling = false // 답은 돌려줬고 매출을 읽는 중: 통로는 그 읽기가 닫는다
   let institution: string | null = null
   let freed = () => {}
   const free = new Promise<void>((resolve) => {
@@ -129,11 +147,26 @@ export async function readBitDays(deps: {
       signal?.addEventListener('abort', onAbort, { once: true })
     })
     const result = await Promise.race([reading, expired, left])
-    if (result.kind === 'days') deps.onDays?.(result.days, institution)
+    if (result.kind === 'days') {
+      deps.onDays?.(result.days, institution)
+      const { onSales } = deps
+      if (onSales && bridge) {
+        selling = true
+        clearTimeout(timer)
+        const late = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), SALES_TIMEOUT_MS)
+        })
+        // 떠나면 onAbort가 통로를 닫고, 닫힌 통로의 부름은 거절돼 null로 끝난다
+        void Promise.race([readTodaySales(bridge, today), late]).then((sales) => {
+          close()
+          onSales(sales, institution)
+        })
+      }
+    }
     return result
   } catch (e) {
     return { kind: 'failed', code: failureCode(e) }
   } finally {
-    close()
+    if (!selling) close()
   }
 }

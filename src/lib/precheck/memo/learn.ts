@@ -1,6 +1,7 @@
 import { diffDays, isYmd } from '@/lib/analytics/dates'
-import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
+import { FINGER_RE, REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
+import { gapOrder, type LineGap } from './lineGap'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
 import type { LearnKind, LearnRule, LearnWait, LearnWhen, LineFact, Phrases, PhraseTemplates } from './types'
 
@@ -20,7 +21,7 @@ export type LiteralSlot = { word: string; slot: SlotKey }
  * facts = 엔진 글의 빈 줄 아닌 줄마다 줄 정보(엔진 lineFacts, when.line 학습이 본다. 없거나 줄 수가 다르면 진료 전체로 본다, claim-memo-tune REQ-9405),
  * today = 오늘(한국 날짜, 있으면 90일 쉬는 학습을 쓰지 않는다, REQ-9406)
  */
-export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords; facts?: readonly LineFact[]; today?: string }
+export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords; facts?: readonly LineFact[]; today?: string; lineGap?: LineGap }
 /** 엔진 글과 고친 글의 줄 차이 하나. before = 엔진 글에서 그 자리 바로 앞 줄(없으면 '') */
 export type LineDiff = { kind: LearnKind; old: string; new: string; before: string }
 export type StyleField = 'sideStyle' | 'siteNames' | 'fixedPhrases' | 'levelSep' | 'levelTight'
@@ -219,6 +220,31 @@ export function applyLearned(text: string, rules: readonly LearnRule[], ctx: Lea
   return withOrigins === 'origins' ? result : { text: result.text, used: result.used }
 }
 
+/**
+ * 줄마다의 묶음을 잇되 뺀 줄(빈 묶음) 옆에 겹친 빈 줄을 정리한다(memo-blank-line REQ-18701): 앞에 남은 줄이 없거나 앞이 이미 빈 줄이면 넣지 않고,
+ * 끝이 빠졌으면 끝의 빈 줄을 뗀다(more = 끝에 더할 줄이 있으면 둔다). 뺀 줄과 닿지 않은 빈 줄은 그대로다
+ */
+function closeGaps(rows: readonly LineOrigin[][], more: boolean): LineOrigin[] {
+  const kept: LineOrigin[] = []
+  const blankEnd = () => kept.length > 0 && !kept[kept.length - 1].line.trim()
+  let cut = false
+  for (const row of rows) {
+    if (!row.length) {
+      cut = true
+      // 뺀 줄 앞에 이미 쌓인 빈 줄: 맨 앞이면 모두, 가운데면 하나만 남긴다
+      while (blankEnd() && (kept.length === 1 || !kept[kept.length - 2].line.trim())) kept.pop()
+    }
+    for (const origin of row) {
+      const blank = !origin.line.trim()
+      if (blank && cut && (!kept.length || blankEnd())) continue
+      if (!blank) cut = false
+      kept.push(origin)
+    }
+  }
+  if (cut && !more) while (blankEnd()) kept.pop()
+  return kept
+}
+
 function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, lineJoin: string | undefined): { text: string; used: string[]; origins: LineOrigin[] } {
   const codes = new Set([...ctx.codes].map((code) => code.toUpperCase()))
   const chart = squash(ctx.chartText)
@@ -281,7 +307,13 @@ function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, l
     ;(at < 0 ? end : tails[at]).push({ line, engine: null, rule: rule.id })
     noteUsed(rule.id)
   }
-  const origins = [...lines.flatMap((_line, i) => [...out[i], ...tails[i]]), ...end]
+  const rows = lines.map((_line, i) => [...out[i], ...tails[i]])
+  // 사유 앞만 띄우는 병원의 빈 줄은 사유 앞 하나다: 사유가 모두 빠졌으면 그 빈 줄도 뺀다(memo-blank-choice AC-18802.2)
+  const gapAt = ctx.lineGap === 'reason' ? lines.findIndex((line) => !line.trim()) : -1
+  if (gapAt >= 0 && rows.slice(gapAt + 1).every((row) => !row.length)) rows[gapAt] = []
+  const joined = [...closeGaps(rows, end.length > 0), ...end]
+  // 줄마다 띄우는 병원은 더한 줄에도 빈 줄을 둔다(memo-blank-choice AC-18802.1). 다른 모양은 엔진 글의 빈 줄로 충분하다
+  const origins = ctx.lineGap === 'all' ? gapOrder(joined.map((origin) => origin.line), 'all', -1).map((at) => (at < 0 ? { line: '', engine: '', rule: null } : joined[at])) : joined
   return { text: origins.map((origin) => origin.line).join('\n'), used, origins }
 }
 
@@ -351,6 +383,9 @@ function solve(old: string, next: string, divider: string | RegExp): string | nu
 }
 
 type Side = 'rt' | 'lt' | 'both'
+/** 모양 하나로 새 줄이 되지만 그 환자의 좌우 · 레벨 · 다른 부위가 새로 든 고침(memo-style-value). value = 바뀐 글 */
+type PersonValue = { value: string }
+const isPersonValue = (found: StyleChange | PersonValue | null): found is PersonValue => found !== null && 'value' in found
 
 /** 좌우 표기: 옛 줄의 좌우 글자를 다른 표기로 모두 바꾸면 새 줄이 되는가 */
 function sideChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | null {
@@ -373,8 +408,57 @@ function sideChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
   return null
 }
 
-/** 부위 영어 표기: 옛 줄의 표기 하나를 다른 글로 모두 바꾸면 새 줄이 되는가. 다른 부위의 글자로 바꾼 것은 값 고침이다(claim-memo-tune AC-9404.1) */
-function siteChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | null {
+/** 사람이 적는 좌우 글자(대소문자 어느 것)와 그 뜻 */
+const SIDE_ANY: readonly [RegExp, Side][] = [
+  [/(?<![A-Za-z])(?:rt|right)(?![A-Za-z])|우측|오른/i, 'rt'],
+  [/(?<![A-Za-z])(?:lt|left)(?![A-Za-z])|좌측|왼/i, 'lt'],
+  [/(?<![A-Za-z])(?:both|bil|bilat|bilateral|b\s*\/\s*l)(?![A-Za-z])|양측|양쪽/i, 'both'],
+]
+/** 한 글자 좌우(부위에 붙여 쓴 R-knee · 좌무릎도). r/o의 r, L-spine · L spine · L/S의 L, 좌골은 좌우가 아니다 */
+const SIDE_SHORT: readonly [RegExp, Side][] = [
+  [/(?<![A-Za-z0-9])r(?![A-Za-z0-9]|\s*\/\s*o(?![A-Za-z]))|(?<![가-힣])우|우(?![가-힣])/i, 'rt'],
+  [/(?<![A-Za-z0-9])l(?![A-Za-z0-9]|[\s/-]*s(?:pine)?(?![A-Za-z0-9]))/i, 'lt'],
+  [/(?<![가-힣])좌(?!골)|좌(?![가-힣])/, 'lt'],
+  [/(?<![가-힣])양/, 'both'],
+]
+/** 척추 글자가 붙은 레벨(L4,5 · L4.5 · L4L5 · C5-6). 사람이 적는 사이 글자는 어느 것이나 */
+const LEVEL_HEAD = /(?<![A-Za-z0-9])[ctls][ \t]*\d+(?:[ \t]*[.,/~-]?[ \t]*(?:[ctls][ \t]*)?\d+)*/gi
+/** 숫자 묶음. 바로 뒤에 회 · 주 · 일 · 개월이 붙은 것은 그 환자 값이 아니다 */
+const NUMBER = /\d+(?:[ \t]*[.,/~-][ \t]*\d+)*(?![\d.,/~-]*\d)(?![ \t]*(?:회|주|일|개월))/g
+/** 부위 · 레벨로 잘못 읽히는 말: C arm(붙임표 없이 쓴 C-arm) · 한 글자 준말 N/S · L/S · 항목 · 정형외과 */
+const NOT_VALUE = /(?<![A-Za-z0-9])(?:c[\s.-]*arm|[a-z]\s*\/\s*[a-z])(?![A-Za-z0-9])|항목|제목|품목|과목|(?:정형|신경|일반)외과/gi
+
+/**
+ * 바뀐 글에 옛 글에 없던 그 환자 값(좌우 · 레벨 · 번호 · 손가락 · 부위)이 있나(memo-style-value AC-18901.1~3). 있으면 모든 메모에 쓸 모양이 아니다.
+ * key = 부위 표기 고침의 부위 키(고정 문구면 null). 한 글자 좌우와 척추 글자 없는 숫자는 고정 문구에서 다른 뜻(1 L · 2 cc)이 많아 부위 표기에서만 본다.
+ * 허리 표기의 한 글자 L은 앱 기본 표기라 좌우로 보지 않는다
+ */
+function newValue(from: string, to: string, tpl: PhraseTemplates, key: string | null): boolean {
+  const plain = (value: string) => value.replace(NOT_VALUE, ' ')
+  const short = key === null ? [] : key === 'lumbar' ? SIDE_SHORT.filter(([re]) => !re.test('L')) : SIDE_SHORT
+  const sides = [...SIDE_ANY, ...short]
+  const pairs = sitePairs(tpl).map(([at, word]): [string, RegExp] => [at, new RegExp(/[가-힣]$/.test(word) ? `(?<![${WORD}])${reEsc(word)}` : wordsOf([word]), 'i')])
+  /** 글 안 그 환자 값들(견줄 수 있게 뜻으로) */
+  const valuesIn = (value: string) => {
+    const body = plain(value)
+    const found = new Set<string>()
+    for (const [re, side] of sides) if (re.test(value)) found.add(`side:${side}`)
+    for (const [level] of body.matchAll(LEVEL_HEAD)) found.add(`level:${level.replace(/\s+/g, '').toUpperCase()}`)
+    if (key !== null) for (const [number] of body.matchAll(NUMBER)) found.add(`number:${number.replace(/\s+/g, '')}`)
+    for (const [re, finger] of FINGER_RE) if (re.test(body)) found.add(`finger:${finger}`)
+    for (const [at, , re] of REGION) if (at !== key && re.test(body)) found.add(`site:${at}`)
+    for (const [at, re] of pairs) if (at !== key && re.test(body)) found.add(`site:${at}`)
+    return found
+  }
+  const had = valuesIn(from)
+  return [...valuesIn(to)].some((value) => !had.has(value))
+}
+
+/**
+ * 부위 영어 표기: 옛 줄의 표기 하나를 다른 글로 모두 바꾸면 새 줄이 되는가. 다른 부위의 글자로 바꾼 것은 값 고침이다(claim-memo-tune AC-9404.1).
+ * 바뀐 글에 그 환자 값이 새로 들었으면 PersonValue(memo-style-value)
+ */
+function siteChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | PersonValue | null {
   const names = siteNamesOf(tpl)
   const pairs = sitePairs(tpl)
   const otherSite = (word: string, key: string) => pairs.some(([at, site]) => site === word && at !== key) && !pairs.some(([at, site]) => site === word && at === key)
@@ -382,13 +466,13 @@ function siteChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
     const from = String(value ?? '').trim()
     if (from.length < 2) continue
     const to = solve(old, next, new RegExp(wordsOf([from])))
-    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40) && !otherSite(to, key)) return { field: 'siteNames', label: '부위 표기', from, to, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
+    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40) && !otherSite(to, key)) return newValue(from, to, tpl, key) ? { value: to } : { field: 'siteNames', label: '부위 표기', from, to, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
   }
   return null
 }
 
-/** 고정 문구: 켜진 고정 문구 글 하나를 다른 글로 모두 바꾸면 새 줄이 되는가(긴 글부터) */
-function fixedChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | null {
+/** 고정 문구: 켜진 고정 문구 글 하나를 다른 글로 모두 바꾸면 새 줄이 되는가(긴 글부터). 바뀐 글에 그 환자 값이 새로 들었으면 PersonValue(memo-style-value) */
+function fixedChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | PersonValue | null {
   const list = fixedOf(tpl)
   const order = list
     .map((row, index) => ({ text: typeof row?.text === 'string' ? row.text : '', on: row?.on !== false, index }))
@@ -397,6 +481,7 @@ function fixedChange(old: string, next: string, tpl: PhraseTemplates): StyleChan
   for (const { text, index } of order) {
     const to = solve(old, next, text)
     if (to !== null && to !== text && to.trim() && oneLineText(to, 200)) {
+      if (newValue(text, to, tpl, null)) return { value: to }
       return { field: 'fixedPhrases', label: '고정 문구', from: text, to, patch: { TPL: { ...tpl, fixedPhrases: list.map((row, at) => (at === index ? { ...row, text: to } : { ...row })) } } }
     }
   }
@@ -470,6 +555,12 @@ function levelTightChange(old: string, next: string, tpl: PhraseTemplates): Styl
  * 그 설정 칸만 바꿔 옛 줄에 대 보면 새 줄과 한 글자도 같아야 한다. 아니면 null(묻지 않는다, AC-9303.3). 받은 설정은 고치지 않는다
  */
 export function styleChange(old: string, next: string, phrases: Phrases): StyleChange | null {
+  const found = styleFound(old, next, phrases)
+  return isPersonValue(found) ? null : found
+}
+
+/** styleChange의 셈. PersonValue면 모든 메모에 쓸 모양이 아니라 그 환자 값 고침이다(memo-style-value REQ-18901) */
+function styleFound(old: string, next: string, phrases: Phrases): StyleChange | PersonValue | null {
   const a = old.trim()
   const b = next.trim()
   if (a === b) return null
@@ -730,11 +821,15 @@ function drafts(input: AutoLearnInput): Draft[] {
       if (diff.kind === 'replace') {
         if (spaced(diff.old) === spaced(diff.new)) return skip('space')
         // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
-        const style = styleChange(diff.old, diff.new, input.phrases)
+        const found = styleFound(diff.old, diff.new, input.phrases)
+        const personValue = isPersonValue(found) && !newDrug(diff.old, diff.new)
+        const style = isPersonValue(found) ? null : found
         // 바뀐 글이 개인정보면 모양 고침으로도 내지 않는다([모든 메모에]가 그 글을 병원 문구에 쓴다, memo-style-private AC-18001.1)
         if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style, ...styleRule(origin?.engine ?? null, diff.new, style.field) })
+        if (personValue && personalHit(found.value, input.forbidden)) return skip('personal')
         if (rule && origin?.engine != null && spaced(diff.new) === spaced(origin.engine)) return skip('revert', { miss: rule.id })
-        if (toPattern(diff.old, words) === toPattern(diff.new, words)) return skip('value')
+        // 모양 고침처럼 보여도 그 환자의 좌우 · 레벨 · 부위를 새로 적은 줄은 값만 고친 것이다([모든 메모에]로 다른 환자에게 가지 않게, memo-style-value AC-18902.1)
+        if (toPattern(diff.old, words) === toPattern(diff.new, words) || personValue) return skip('value')
         if (rule) line.miss = rule.id
       }
       if (origin?.engine != null) {

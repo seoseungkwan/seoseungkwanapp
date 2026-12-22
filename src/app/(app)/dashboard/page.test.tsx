@@ -50,6 +50,8 @@ vi.mock('@/lib/storage/notices', () => ({
   sourceStates: vi.fn(() => new Promise<never>(() => {})),
 }))
 // 대시보드 재고 칸(spec inventory AC-7512.4)은 스스로 loadInventory({ seed: false })로 읽는다 → 가짜. 이 파일의 계정은 처음은 물품이 없다(칸 없음, 지금 화면 그대로)
+// 저장된 매출 읽기(dash-money REQ-18703)도 잡아 둔다. 저장된 매출이 없는 병원이다
+vi.mock('@/lib/storage/daySales', () => ({ listDaySales: vi.fn(async () => new Map()) }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn(async () => ({ categories: [], items: [] })) }))
 // 무상 수리 알림 읽기(contacts AC-6507.1)도 감싼다. 기본은 지금처럼 Supabase 설정이 없는 환경(supabaseBrowser가 던짐 → 알림 없음)이고,
 // 알림 시험만 가짜 클라이언트와 가짜 장비 줄을 준다. 진짜 Supabase에 붙지 않는다
@@ -445,6 +447,8 @@ describe('/dashboard 조립 — 시험 안 가짜 자료로 바꾼 자리(연결
               rules={<RuleAlert place="below" />}
               // 무상 수리 알림(contacts AC-6507.1)은 숫자가 있으면 오른쪽 칸 카드다. 이 묶음의 장비 줄은 없다(알림 없음)
               notice={<WarrantyNotice items={[]} today={TODAY} look="card" />}
+              // 저장된 매출은 화면이 뜬 뒤 읽는다(dash-money AC-18703.2). 이 병원은 저장된 매출이 없다
+              money={{ sales: new Map(), bitSales: null, waiting: false }}
             />
           }
         />

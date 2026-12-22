@@ -370,6 +370,8 @@ describe('서버가 그린 첫 모양', () => {
                 uis={false}
                 ptKey={undefined}
                 dateLine={<DateControl today={TODAY} selected={TODAY} onChange={() => {}} />}
+                // 저장된 매출은 화면이 뜬 뒤 읽는다(dash-money AC-18703.2). 서버 그림은 '읽는 중'이다
+                money={{ sales: undefined, bitSales: null, waiting: false }}
               />
             }
           />
@@ -2230,7 +2232,7 @@ describe('AC-605.8: 월말 덧말', () => {
 })
 
 describe('끝까지 잇기 (진짜 readBitDays)', () => {
-  type Command = 'hello' | 'bit.check' | 'stats.rows'
+  type Command = 'hello' | 'bit.check' | 'stats.rows' | 'revenue.days'
   type Answer = 'silent' | ((id: string) => unknown[])
   const result = (data: unknown): Answer => (id) => [{ v: 1, id, type: 'result', data }]
   const error = (code: string): Answer => (id) => [{ v: 1, id, type: 'error', code }]
@@ -2245,6 +2247,11 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     { v: 1, id, type: 'chunk', seq: 0, data: '{"visits":[]}' },
     { v: 1, id, type: 'end', count: 1, bytes: 13, sha256: 'a'.repeat(64) },
   ]
+  /** 날 숫자 뒤에 묻는 오늘 하루 매출(dash-money AC-18702.1). 지어낸 금액이다 */
+  const REVENUE = {
+    days: [{ date: TODAY, visits: 64, newPatients: 9, returnVisits: 55, total: 7_290_000, insurer: 3_000_000, noncovered: 3_230_000, copay: 1_060_000, otherTotal: 0, cash: 0, card: 7_290_000, transfer: 0, receivableIn: 0, unconfirmed: false, splitUnconfirmed: false }],
+    codes: [],
+  }
   const REPORT_MARK = 987654321 // 보고 금액 자리의 가짜 값: 화면에 나오면 안 된다
   const VIEW = {
     range: { from: '2026-07-25', to: TODAY },
@@ -2284,7 +2291,7 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     const real = await vi.importActual<typeof import('./readBitDays')>('./readBitDays')
     vi.mocked(readBitDays).mockImplementation(real.readBitDays)
 
-    const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script }
+    const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, 'revenue.days': result(REVENUE), ...script }
     const port = new FakePort(full)
     // 크롬처럼 연결마다 새 Port다. 첫 Port가 port이고, '다른 창' 뒤 다시 붙으면(specs/bridge-busy) 같은 대본의 새 Port를 준다
     const ports = [port]
@@ -2357,12 +2364,14 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
             { type: 'chunk', seq: 0, data: '{"visits":[]}' },
             { type: 'end', count: 1, bytes: 13, sha256: 'a'.repeat(64) },
           ],
+          'revenue.days': [{ type: 'result', data: REVENUE }],
         }),
       })
       const t = statsWorker(VIEW)
       draw()
       await screen.findByText('오늘 지금까지 환자 64명이 왔습니다.')
-      expect(helper.cmds()).toEqual(['hello', 'bit.check', 'stats.rows'])
+      await screen.findByText('급여 406 · 비급여 323')
+      expect(helper.cmds()).toEqual(['hello', 'bit.check', 'stats.rows', 'revenue.days'])
       expect(helper.sockets).toHaveLength(1)
       expect(helper.last()!.url).toBe(HELPER_URL)
       expect(helper.last()!.phase).toBe('closed')
@@ -2379,8 +2388,10 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     const t = await wire()
     draw()
     await screen.findByText('오늘 지금까지 환자 64명이 왔습니다.')
+    // 매출은 같은 통로로 날 숫자 뒤에 온다(dash-money AC-18702.1)
+    await screen.findByText('급여 406 · 비급여 323')
 
-    expect(t.commands()).toEqual(['hello', 'bit.check', 'stats.rows'])
+    expect(t.commands()).toEqual(['hello', 'bit.check', 'stats.rows', 'revenue.days'])
     expect(t.port.sent[2]!.args).toEqual({ from: '2026-07-25', to: TODAY })
     expect(t.loads[0]).toMatchObject({ from: '2026-07-25', to: TODAY, today: TODAY, closeToday: false })
     expectNumbersShown(64, 9, 55)
@@ -2475,7 +2486,7 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     for (let i = 0; i < 3; i++) fireEvent.click(within(picker()).getByRole('button', { name: '이전 달' }))
     fireEvent.click(within(flow()).getByRole('button', { name: '최근 90일' }))
     await act(async () => {})
-    expect(t.commands()).toEqual(['hello', 'bit.check', 'stats.rows'])
+    expect(t.commands().filter((cmd) => cmd === 'stats.rows')).toHaveLength(1)
     expect(t.loads).toHaveLength(1)
     expect(read).toHaveBeenCalledTimes(1)
     expect(read).toHaveBeenCalledWith({ from: '2026-07-01', to: '2026-07-31' })

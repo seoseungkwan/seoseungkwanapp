@@ -17,6 +17,9 @@ public sealed class FakeFstatProcess : IDisposable
 
     public FakeFstatProcess(params string[] args)
     {
+        // dotnet test를 바로 불러도 화면에 창이 뜨지 않게: 켤 때만(FAKE_FSTAT=1) 띄운다
+        if (Environment.GetEnvironmentVariable("FAKE_FSTAT") != "1")
+            throw new InvalidOperationException("가짜 FStat은 FAKE_FSTAT=1일 때만 띄운다");
         KillLeftovers();
         var root = Path.Combine(Path.GetTempPath(), "erpauto-fstat-test-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(root);

@@ -61,6 +61,8 @@ export type PhraseTemplates = {
   drugNames?: Record<string, string>
   drugUnlistedOther?: boolean
   lineJoin?: string
+  /** 빈 줄 모양(lineGap.ts LINE_GAPS, memo-blank-choice). 없으면 region */
+  lineGap?: string
   guides?: string
   levelSep?: string
   /** 레벨 글자를 숫자에 붙여 쓴다(`MBB L 4,5` → `MBB L4,5`, claim-memo-tune REQ-9402). 원본에 없는 칸이고 없으면 끔이다 */

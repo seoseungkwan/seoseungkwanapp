@@ -77,6 +77,15 @@ describe('saveDashDays', () => {
     expect(given.again).toBeDefined()
   })
 
+  it('AC-18702.3: 매출을 주면 그 날 줄에만 합계 세 숫자를 싣고 다른 날 줄에는 칸이 없다', async () => {
+    const sales = { day: '2026-12-14', value: { total: 7_290_000, pay: 4_060_000, non: null, name: '지어낸이름' } }
+    await expect(saveDashDays(MARK, [day('2026-12-13', 20), day('2026-12-14', 5, true)], undefined, sales)).resolves.toBe(true)
+    expect((server.rpc.mock.calls[0]![1] as { p_rows: unknown[] }).p_rows).toEqual([
+      { day: '2026-12-13', partial: false, payload: day('2026-12-13', 20) },
+      { day: '2026-12-14', partial: true, payload: day('2026-12-14', 5, true), sales: { total: 7_290_000, pay: 4_060_000, non: null } },
+    ])
+  })
+
   it('AC-13702.5: 정해 둔 칸 밖이 든 줄이 하나라도 있으면 거절하고 아무것도 보내지 않는다', async () => {
     const extra = { ...day('2026-12-14', 5, true), chart: '000123' } as unknown as DayPayload
     await expect(saveDashDays(MARK, [day('2026-12-13', 20), extra])).rejects.toThrow()

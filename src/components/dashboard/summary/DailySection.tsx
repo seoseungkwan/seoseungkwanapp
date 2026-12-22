@@ -46,11 +46,11 @@ const UIS_CANNOT = '의사랑 엑셀로는 셀 수 없어요'
 const UIS_CELL: Pick<CountCell, 'value' | 'emptyText'> = { value: null, emptyText: UIS_CANNOT }
 // 숫자 카드 줄(시안 .metrics): 숫자가 있든 없든 여섯 칸(first90 AC-4404.1, desk-feedback AC-6302.3·AC-6302.4).
 // 768px 미만은 2열 3줄(mobile-ui AC-18701.1, DOM 차례 그대로) · 사이 10px. 768px 이상은 그대로 한 줄 여섯 칸이다
-const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
+export const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
 // 오늘 하루 덩어리(시안 .daily, 카드가 아니다): 머리 줄과 알림 아래
-const DAILY = 'mt-6 max-md:mt-5'
+export const DAILY = 'mt-6 max-md:mt-5'
 // 제목 줄(시안 .between.panel-title): 왼쪽 제목 · 오른쪽 기준일 묶음, 아래 17px
-const DAILY_HEAD = 'mb-4.25 flex min-h-7.5 flex-wrap items-center justify-between gap-x-4 gap-y-2'
+export const DAILY_HEAD = 'mb-4.25 flex min-h-7.5 flex-wrap items-center justify-between gap-x-4 gap-y-2'
 
 // 지난주 칸 앞의 숫자 칸 하나: 값("명") + [칸 아래 글]. emptyText 없음 = 기본 '자료 없음'
 type CountCell = { label: string; value: number | null; emptyText?: string; note?: string }
@@ -230,14 +230,14 @@ function TodayNumbers({
 }
 
 // 값이 없는 숫자 카드: MetricCard와 같은 카드 모양(첫 칸 대표 · 마우스 빛 · 등장, 폰 좁은 카드 METRIC_COMPACT도 같음)에 이름 → "–"(muted) → 그 칸 글. 숫자를 지어내지 않는다
-function EmptyMetric({ label, text, index }: { label: string; text: string; index: number }) {
-  const featured = index === 0
+// featured · className은 아래 줄(live/MoneySection, dash-money)이 둘째 줄 첫 칸 · 넓은 칸에 쓴다
+export function EmptyMetric({ label, text, index, featured = index === 0, className = '' }: { label: string; text: string; index: number; featured?: boolean; className?: string }) {
   return (
     <div
       data-track=""
       data-featured={featured ? '' : undefined}
       {...riseAt(RISE.metric(index))}
-      className={`${ds.metric.card} ${METRIC_COMPACT.card} ${featured ? ds.metric.featured : ds.metric.plain}`}
+      className={`${ds.metric.card} ${METRIC_COMPACT.card} ${featured ? ds.metric.featured : ds.metric.plain} ${className}`}
     >
       <p className={`${ds.metric.label} ${METRIC_COMPACT.label}`}>{label}</p>
       <p className={`${ds.metric.number} ${METRIC_COMPACT.number} text-muted`}>–</p>
