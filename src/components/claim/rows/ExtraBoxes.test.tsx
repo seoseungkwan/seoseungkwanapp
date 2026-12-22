@@ -70,6 +70,17 @@ describe('REQ-18502 특정내역 메모 칸', () => {
     expect(notes().queryByText('비트에 들어 있어요')).toBeNull()
   })
 
+  it('AC-18502.2: 저장 답이 오기 전에 이어 쓴 글은 지우지 않는다', () => {
+    const draw = (text: string) => <ExtraBoxes name="가상" extra={{ medicaid: false, notes: [{ code: 'EB422', name: '', text }], picks: [] }} manual={false} locked={false} onNote={() => {}} onPick={() => {}} />
+    const { rerender } = render(draw(''))
+    const box = screen.getByRole('textbox', { name: 'EB422 특정내역 메모' }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '첫 글' } })
+    fireEvent.blur(box)
+    fireEvent.change(box, { target: { value: '첫 글 이어서' } })
+    rerender(draw('첫 글'))
+    expect(box.value).toBe('첫 글 이어서')
+  })
+
   it('AC-18502.4: 350자나 700바이트를 넘으면 쓰는 동안 바로 알린다', () => {
     show()
     fireEvent.change(box('도수'), { target: { value: '가'.repeat(350) } })

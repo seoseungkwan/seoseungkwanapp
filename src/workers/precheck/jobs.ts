@@ -22,7 +22,7 @@ import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, Che
 import type { SamPair } from '@/types/sam'
 import { createAssembler } from './assemble'
 import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
-import { createExtras, noExtras, readExtraResults, takeExtra, type ExtraStore } from './extras'
+import { createExtras, extraStoreOf, readExtraResults, takeExtra, type ExtraStores } from './extras'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
@@ -94,8 +94,8 @@ const APPENDED_REASON = '붙임(기존 메모 뒤에)'
  * released는 done 값이 false인 사람, 곧 완료한 뒤 고쳐 완료를 푼 사람이다(AC-2202.1·AC-2202.5). 웹은 journal을 지울 수 없으므로 이것이 journal의 done보다 앞선다
  * extras는 특정내역 · 상병의 적은 것 · 넣은 것(specs/dx-input): 고친 메모 · 완료 표시가 아니라 따로 둔다
  */
-type StoredWork = { extras: ExtraStore; saved: Map<string, string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
-const noWork = (): StoredWork => ({ extras: noExtras(), saved: new Map(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
+type StoredWork = { extras: ExtraStores; saved: Map<string, string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
+const noWork = (): StoredWork => ({ extras: new Map(), saved: new Map(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
 
 const isStrings = (x: unknown) => Array.isArray(x) && x.every((value) => typeof value === 'string')
 
@@ -137,6 +137,7 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
     const { drafts, done, journal } = file
     if (!isRecord(drafts) || !isRecord(done) || !isRecord(journal) || !allStrings(drafts) || !allStrings(journal)) return PARTIAL
     if (!Object.values(done).every((value) => typeof value === 'string' || typeof value === 'boolean')) return PARTIAL
+    const extraStore = extraStoreOf(work.extras, month)
     for (const [key, value] of Object.entries(done)) {
       // 붙임 기록은 완료 표시·고친 메모가 아니다(AC-6611.3). 달 칸에는 그대로 두어 다시 보낼 때 남는다. 글자가 아닌 값은 기록으로 보지 않는다
       if (key.startsWith(APPEND_RECORD)) {
@@ -144,13 +145,13 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
         continue
       }
       // 특정내역 · 상병을 넣은 표시도 메모 완료가 아니다(specs/dx-input AC-18509.2). 달 칸에는 그대로 둔다
-      if (takeExtra(work.extras.done, key, value)) continue
+      if (takeExtra(extraStore.done, key, value)) continue
       // false는 완료 표시가 아니다: 완료한 뒤 고쳐 푼 사람이다(AC-2202.5). 달 칸에는 그대로 두어 다시 보낼 때 남는다
       if (value === false) work.released.add(key)
       else work.done.add(key)
       if (typeof value === 'string') work.saved.set(key, value)
     }
-    for (const [key, value] of Object.entries(drafts)) if (!takeExtra(work.extras.drafts, key, value)) work.saved.set(key, value as string)
+    for (const [key, value] of Object.entries(drafts)) if (!takeExtra(extraStore.drafts, key, value)) work.saved.set(key, value as string)
     for (const [key, value] of Object.entries(journal)) {
       work.journal.set(key, value as string)
       work.journalMonths.set(key, month)
@@ -563,7 +564,7 @@ export function createPrecheckJobs(deps: {
   let lastInput: { items: InputItem[]; code: string | null; resume: string[]; retry: string[]; placeholders: Map<string, { date: string | null; month: string }>; rows: import('@/lib/precheck/excel').InputExcelRow[] } | null = null
 
   /** 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input). 메모 완료 · 고친 글 · 입력 기록과 섞이지 않는다 */
-  const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: () => work.extras, file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key) })
+  const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: (month) => extraStoreOf(work.extras, month), file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key) })
   /** 특정내역 · 상병이 바뀐 달을 저장한다 */
   const saveExtras = (month: string | null) => {
     if (month === null) return

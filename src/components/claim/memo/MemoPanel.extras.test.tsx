@@ -126,6 +126,8 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
     fireEvent.change(box, { target: { value: '가상 특정내역' } })
     fireEvent.blur(box)
     expect(worker.of('noteEdit')).toEqual([{ type: 'noteEdit', visitKey: 'a', code: '도수', text: '가상 특정내역' }])
+    // 도우미에 다시 붙은 바로 뒤에는 Worker가 이 기능을 꺼 둔다: 쓴 글을 버리지 않게 목록을 먼저 넘긴다
+    expect(worker.posted.at(worker.posted.findIndex((m) => m.type === 'noteEdit') - 1)?.type).toBe('noteCodes')
     await userEvent.click(detail().getByRole('checkbox', { name: /^M5456/ }))
     expect(worker.of('dxPick')).toEqual([{ type: 'dxPick', visitKey: 'a', code: 'M5456', on: true }])
     await waitFor(() => expect(worker.of('memoView').length).toBeGreaterThan(asks))
@@ -164,6 +166,17 @@ describe('REQ-18505 [비트에 입력]', () => {
     await toMemo()
     expect(inputButton(1)).toBeTruthy()
     expect(screen.getByRole('region', { name: '입력 도구' }).textContent).not.toContain('특정내역')
+  })
+
+  it('AC-18505.3: 확인 표시가 남은 사람에게 특정내역 · 상병만 넣으면 물음 창이 그 수를 알리고, 단추 글도 메모만 빼는 것으로 바뀐다', async () => {
+    const marked = [row('b', { unfinished: true }), row('c', { unfinished: true })]
+    const left = [{ reason: 'mark' as const, rows: marked }]
+    const worker = await toMemo(() => memoView({}, { left, extras: { notes: 1, dx: 0, only: ['b'] } }))
+    await userEvent.click(inputButton(2))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('이 가운데 1명에게는 특정내역 · 상병만 넣어요.')).toBeTruthy()
+    expect(worker.of('buildInputBatch')).toHaveLength(0)
+    expect(dialog.getByRole('button', { name: '메모는 빼고 2명 입력' })).toBeTruthy()
   })
 
   it('AC-18509.3: 결과 창에 사람마다 특정내역 · 상병 결과가 보인다', async () => {

@@ -6,8 +6,16 @@ import type { ClaimMonth, ClaimView, DxPickRow, ExtraResult, NoteCode, NoteSugge
 // 적은 글 · 고른 상병 · 넣은 표시는 달 작업 파일의 drafts · done에 빈칸으로 시작하는 열쇠로 둔다. 메모 완료 표시(work.done) · 고친 글(work.saved) · 입력 기록은 건드리지 않는다(AC-18509.2)
 
 /** 작업 파일에서 가려 낸 특정내역 · 상병 칸 */
-export type ExtraStore = { drafts: Map<string, string>; done: Map<string, string> }
-export const noExtras = (): ExtraStore => ({ drafts: new Map(), done: new Map() })
+type ExtraStore = { drafts: Map<string, string>; done: Map<string, string> }
+/** 달('2026-10')마다 따로 둔다: 다른 달의 같은 내원번호는 이 사람이 아니다(도우미 InputBatch.Same과 같다) */
+export type ExtraStores = Map<string, ExtraStore>
+export function extraStoreOf(stores: ExtraStores, month: string): ExtraStore {
+  const known = stores.get(month)
+  if (known) return known
+  const made: ExtraStore = { drafts: new Map(), done: new Map() }
+  stores.set(month, made)
+  return made
+}
 
 type MonthFile = { drafts: Map<string, string>; done: Map<string, string | boolean> }
 const MAX_SUGGEST = 20
@@ -16,7 +24,7 @@ export type ExtraDeps = {
   month(): ClaimMonth | null
   /** 마지막 점검 결과. 추천 상병의 재료다 */
   view(): ClaimView | null
-  store(): ExtraStore
+  store(month: string): ExtraStore
   file(month: string): MonthFile | undefined
   isStuck(visitKey: string): boolean
 }
@@ -25,8 +33,8 @@ export function createExtras(deps: ExtraDeps) {
   let allowed = false
   let codes: NoteCode[] = []
   let hide: ReadonlySet<string> = new Set()
-  /** 아직 PC에 저장되었다는 답을 못 받은 것: 작업 파일 열쇠 → 값(빈 글이면 지운 것) */
-  const unsaved = new Map<string, { visitKey: string; month: string; value: string }>()
+  /** 아직 PC에 저장되었다는 답을 못 받은 것: 달 + 작업 파일 열쇠 → 값(빈 글이면 지운 것) */
+  const unsaved = new Map<string, { key: string; visitKey: string; month: string; value: string }>()
   /** 이 불러오기에서 넣은 글: 받은 자료는 넣기 전 값이라 비트에 있는 글로 함께 본다 */
   const entered = new Map<string, string>()
   let picksCache: { view: ClaimView | null; hide: ReadonlySet<string>; map: Map<string, DxPickRow[]> } | null = null
@@ -62,7 +70,7 @@ export function createExtras(deps: ExtraDeps) {
   function of(visit: Visit): VisitExtra | undefined {
     const month = deps.month()
     if (!on() || !month) return undefined
-    const { drafts, done } = deps.store()
+    const { drafts, done } = deps.store(visit.month)
     const inBit = new Map(month.lineNotes!.get(visit.key))
     for (const { code } of codes) {
       const mine = entered.get(noteKey(visit.key, code))
@@ -81,7 +89,7 @@ export function createExtras(deps: ExtraDeps) {
   }
 
   function put(visit: Visit, key: string, value: string) {
-    const files = [deps.store().drafts, deps.file(visit.month)?.drafts]
+    const files = [deps.store(visit.month).drafts, deps.file(visit.month)?.drafts]
     for (const drafts of files) {
       if (value === '') drafts?.delete(key)
       else drafts?.set(key, value)
@@ -90,7 +98,7 @@ export function createExtras(deps: ExtraDeps) {
   /** 적은 것을 두고 저장 답을 기다리는 것으로 적는다 */
   function change(visit: Visit, key: string, value: string) {
     put(visit, key, value)
-    unsaved.set(key, { visitKey: visit.key, month: visit.month, value })
+    unsaved.set(visit.month + key, { key, visitKey: visit.key, month: visit.month, value })
   }
   const visitOf = (visitKey: string) => {
     const month = deps.month()
@@ -117,9 +125,8 @@ export function createExtras(deps: ExtraDeps) {
     },
     /** 저장 못 한 것을 받아 둔 칸에 다시 얹고, 저장할 달을 돌려준다 */
     apply(): string[] {
-      const { drafts } = deps.store()
-      for (const [key, { month, value }] of unsaved) {
-        for (const file of [drafts, deps.file(month)?.drafts]) {
+      for (const { key, month, value } of unsaved.values()) {
+        for (const file of [deps.store(month).drafts, deps.file(month)?.drafts]) {
           if (value === '') file?.delete(key)
           else file?.set(key, value)
         }
@@ -138,7 +145,7 @@ export function createExtras(deps: ExtraDeps) {
       if (!visit || !codes.some((row) => codeId(row.code) === codeId(code)) || !visit.rx.some((line) => codeId(line.code) === codeId(code))) return null
       const key = noteKey(visitKey, code)
       const next = cleanNote(text)
-      if ((deps.store().drafts.get(key) ?? '') === next) return null
+      if ((deps.store(visit.month).drafts.get(key) ?? '') === next) return null
       change(visit, key, next)
       return visit.month
     },
@@ -148,7 +155,7 @@ export function createExtras(deps: ExtraDeps) {
       const code = cleanDxCode(text)
       if (!visit || !code) return null
       const key = dxKey(visitKey)
-      const now = readDxList(deps.store().drafts.get(key))
+      const now = readDxList(deps.store(visit.month).drafts.get(key))
       if (now.includes(code) === add) return null
       if (add) {
         const rows = of(visit)?.picks ?? []
@@ -162,7 +169,7 @@ export function createExtras(deps: ExtraDeps) {
 
     /** 끝 답을 적는다(AC-18509.3): 넣음 · 이미 있음만 끝난 것이다. 바뀐 달을 돌려준다 */
     record(visit: Visit, sent: { notes?: readonly { code: string; text: string }[]; dx?: readonly string[] }, results: readonly ExtraResult[]): string | null {
-      const { done } = deps.store()
+      const { done } = deps.store(visit.month)
       const file = deps.file(visit.month)?.done
       const finished = results.filter((row) => row.state === 'done' || row.state === 'already')
       let changed = false

@@ -376,12 +376,12 @@ function readDoctors(raw: Rec): { byVisit: Map<string, string[]>; names: Map<str
 // ── 의료급여 · 특정내역(specs/dx-input AC-18504.2) ─────────────────────────
 
 /**
- * 도우미 0.31.0 claim.month 맨 위 두 칸: medicaid [내원번호], lineNotes [[내원번호, 처방코드, 글]]. 하나라도 배열이 아니면 둘 다 없는 것으로 본다
+ * 도우미 0.31.0 claim.month 맨 위 두 칸: medicaid [내원번호], lineNotes [[내원번호, 처방코드, 글]]. 하나라도 배열이 아니거나 medicaid에 읽을 수 없는 내원번호가 있으면 둘 다 없는 것으로 본다
  * (보험을 모르면 보호환자에게 넣을 수 있다). 곁 자료라 틀린 줄은 버리고 멈추지 않는다. 한 진료의 같은 처방에 다른 글이 여럿이면 줄을 바꿔 잇는다
  */
 function readExtras(raw: Rec): Pick<ClaimMonth, 'medicaid' | 'lineNotes'> {
   const { medicaid, lineNotes } = raw
-  if (!Array.isArray(medicaid) || !Array.isArray(lineNotes)) return {}
+  if (!Array.isArray(medicaid) || !Array.isArray(lineNotes) || !medicaid.every((key: unknown) => typeof key === 'string' && key.trim() !== '')) return {}
   const notes = new Map<string, Map<string, string>>()
   for (const row of lineNotes as unknown[]) {
     if (!Array.isArray(row) || !row.slice(0, 3).every((cell) => typeof cell === 'string') || row.length < 3) continue
@@ -392,7 +392,7 @@ function readExtras(raw: Rec): Pick<ClaimMonth, 'medicaid' | 'lineNotes'> {
     if (known !== note) mine.set(code, known === undefined ? note : `${known}\n${note}`)
     notes.set(key, mine)
   }
-  return { medicaid: new Set(medicaid.flatMap((key: unknown) => (typeof key === 'string' && key.trim() ? [key.trim()] : []))), lineNotes: notes }
+  return { medicaid: new Set((medicaid as string[]).map((key) => key.trim())), lineNotes: notes }
 }
 
 // ── 한 달 자료 ───────────────────────────────────────────

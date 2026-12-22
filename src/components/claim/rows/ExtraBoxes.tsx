@@ -15,9 +15,9 @@ export const hasExtra = (extra: VisitExtra | undefined): extra is VisitExtra => 
 
 /** 처방코드 하나의 특정내역 글. 칸 밖을 누르면 알린다(AC-18502.2) */
 function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; onNote(code: string, text: string): void }) {
-  /** 쓰는 중인 글. 저장된 글이 바뀌어 오면 비우고 그 글을 보인다 */
+  /** 쓰는 중인 글. 그 글이 저장되어 오면 비우고 저장된 글을 보인다. 그사이 더 썼으면 쓰던 글을 남긴다 */
   const [draft, setDraft] = useState<string | null>(null)
-  useEffect(() => setDraft(null), [note.text])
+  useEffect(() => setDraft((now) => (now !== null && cleanNote(now) === note.text ? null : now)), [note.text])
   const id = useId()
   const value = draft ?? note.text
   const size = noteSize(cleanNote(value))

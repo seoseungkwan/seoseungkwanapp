@@ -1,4 +1,5 @@
 import type { DxLine, DxPickRow, ExtraNote, ExtraPick, NoteCode, RxLine, VisitExtra } from '@/types/precheck'
+import { bitBytes } from './bitBytes'
 import { cleanDx } from './ownDx'
 
 // 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input) [환자 자료 구역, 순수 계산].
@@ -63,11 +64,14 @@ export const cleanNote = (text: string) =>
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
     .trim()
 
-/** 글자 수와 비트 글자표(CP949) 바이트 수: 영문 · 숫자 1, 한글 등 나머지 2 */
+/**
+ * 글자 수와 비트 글자표(CP949) 바이트 수: 영문 · 숫자 1, 한글 등 나머지 2. 줄바꿈은 비트에 들어가는 윈도우 줄바꿈(2자)으로 센다.
+ * 도우미의 셈(BatchCheck.ValidNoteText)과 같아야 한다: 한 사람의 글만 길어도 도우미가 묶음 전체를 거절한다
+ */
 export function noteSize(text: string): { chars: number; bytes: number; over: boolean } {
-  let bytes = 0
-  for (const letter of text) bytes += letter.charCodeAt(0) < 128 ? 1 : 2
-  return { chars: text.length, bytes, over: text.length > MAX_NOTE_CHARS || bytes > MAX_NOTE_BYTES }
+  const typed = text.replace(/\r\n?|\n/g, '\r\n')
+  const bytes = bitBytes(typed)
+  return { chars: typed.length, bytes, over: typed.length > MAX_NOTE_CHARS || bytes > MAX_NOTE_BYTES }
 }
 
 /** 비트에 있는 글과 견준다(AC-18502.3): 비트에 없음 · 같음(우리 글이 비었어도) · 다름 */

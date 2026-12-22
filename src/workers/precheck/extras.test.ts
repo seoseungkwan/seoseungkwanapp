@@ -412,6 +412,20 @@ describe('REQ-18509 결과', { timeout: 60_000 }, () => {
     for (const wrong of ['x', [{ kind: 'memo', code: 'a', state: 'done' }], [{ kind: 'dx', code: 'a', state: 'ok' }], [{ kind: 'dx', state: 'done' }], [{ kind: 'dx', code: 'a', state: 'skip', reason: 3 }]]) expect(readInputEnd(end(wrong))).toBeNull()
   })
 
+  it('AC-18505.1: 다른 달 작업 파일에 있는 같은 내원번호의 글 · 상병 · 넣은 표시는 이 진료의 것이 아니다', async () => {
+    const other = { drafts: { [` note:${A}|LA247`]: '지난달 글', [` dx:${A}`]: 'M5456' }, done: { [` dx:${A}`]: 'S8350' }, journal: {} }
+    const made = await ready()
+    await tell(made, { type: 'loadStart', load: 2 })
+    await stream(made.jobs, 'month2', monthText())
+    await tell(made, { type: 'month', id: 'month2', load: 2 })
+    await stream(made.jobs, 'store2', JSON.stringify({ months: { '2026-09': other, '2026-10': { drafts: {}, done: {}, journal: {} } } } satisfies StoreLoadJson))
+    await tell(made, { type: 'loadPart', part: 'store', id: 'store2', load: 2 })
+    await tell(made, { type: 'check', check: 2, load: 2, visible: DAY, settings: SETTINGS })
+    const extra = await extraOf(made, A)
+    expect(extra?.notes.map((row) => row.text)).toEqual(['', ''])
+    expect(extra?.picks.some((row) => row.on || row.sent)).toBe(false)
+  })
+
   it('AC-18509.2: store.load의 특정내역 · 상병 열쇠는 고친 메모 · 완료 표시로 읽지 않고 달 칸에는 그대로 남는다', () => {
     const work = { drafts: { ' note:v|A1': '글', ' dx:v': 'M5456', w: '고친 글' }, done: { ' note:v|A1': '글', ' dx:v': 'M5456', w: '넣은 글' }, journal: {} }
     const loaded = loadStore(JSON.stringify({ months: { '2026-10': work } }))

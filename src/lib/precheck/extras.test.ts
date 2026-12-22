@@ -64,7 +64,15 @@ describe('AC-18502 특정내역 글', () => {
     expect(noteSize('가'.repeat(351)).over).toBe(true)
     expect(noteSize('a'.repeat(350)).over).toBe(false)
     expect(noteSize('a'.repeat(351)).over).toBe(true)
-    expect(noteSize('가a\n')).toEqual({ chars: 3, bytes: 4, over: false })
+    expect(noteSize('가a\n')).toEqual({ chars: 4, bytes: 5, over: false })
+  })
+
+  it('AC-18502.4: 줄바꿈은 비트에 들어가는 윈도우 줄바꿈(2자)으로 센다. 도우미와 다르게 세면 한 사람 때문에 묶음 전체가 거절된다', () => {
+    const lines = Array.from({ length: 9 }, () => 'a'.repeat(38)).join('\n') // 342자 + 줄바꿈 8개
+    expect(noteSize(lines)).toEqual({ chars: 358, bytes: 358, over: true })
+    expect(noteSize(lines.replaceAll('\n', '\r\n'))).toEqual(noteSize(lines))
+    expect(noteSize('가'.repeat(348) + '\n').over).toBe(false)
+    expect(noteSize('가'.repeat(349) + '\n').over).toBe(true)
   })
 
   it('AC-18502.2: 글은 윈도우 줄바꿈 · 제어 글자 · 앞뒤 빈칸을 다듬는다', () => {
@@ -173,8 +181,15 @@ describe('AC-18504.2 자료 모양', () => {
     }
   })
 
+  it('AC-18504.1: 보험 목록에 읽을 수 없는 내원번호가 하나라도 있으면 보호환자를 모르므로 둘 다 없는 것으로 본다', () => {
+    for (const bad of [3, '', ' ', null]) {
+      const month = shapeClaimMonth({ ...RAW, medicaid: ['m04', bad], lineNotes: [] })
+      expect('medicaid' in month || 'lineNotes' in month).toBe(false)
+    }
+  })
+
   it('AC-18504.2: 틀린 줄은 버리고 코드는 대소문자를 가리지 않게 모은다', () => {
-    const month = shapeClaimMonth({ ...RAW, medicaid: [' m04 ', 3, ''], lineNotes: [['m05', 'eb422', '첫 글\r\n둘째 '], ['m05', 'EB422', '첫 글\n둘째'], ['m05', '', 'x'], ['m06', '도수', '  '], ['m06'], 7] })
+    const month = shapeClaimMonth({ ...RAW, medicaid: [' m04 '], lineNotes: [['m05', 'eb422', '첫 글\r\n둘째 '], ['m05', 'EB422', '첫 글\n둘째'], ['m05', '', 'x'], ['m06', '도수', '  '], ['m06'], 7] })
     expect([...month.medicaid!]).toEqual(['m04'])
     expect([...month.lineNotes!].map(([key, notes]) => [key, [...notes]])).toEqual([['m05', [['EB422', '첫 글\n둘째']]]])
   })

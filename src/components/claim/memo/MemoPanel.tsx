@@ -872,6 +872,8 @@ function Panel(props: MemoPanelProps) {
   /** 메모 없이 특정내역 · 상병만 넣는 사람도 센다(specs/dx-input AC-18505.3) */
   const extras = targets?.extras
   const batchCount = batch.length - doneCount + (extras?.only.length ?? 0)
+  /** 확인 표시가 남아 메모는 빼지만 특정내역 · 상병은 넣는 사람 */
+  const markedExtras = marks.filter((item) => extras?.only.includes(item.key)).length
 
   function press() {
     if (startBlocked || view?.stuck || settingsStale || locked) return
@@ -976,10 +978,12 @@ function Panel(props: MemoPanelProps) {
               manual={row.sameDay > 1 || row.foundByPc}
               locked={locked || storeStuck}
               onNote={(code, text) => {
+                tellCodesRef.current() // 도우미에 다시 붙은 바로 뒤면 Worker가 이 기능을 꺼 두었다: 쓴 글을 버리지 않게 먼저 켠다
                 channel.tell({ type: 'noteEdit', visitKey: key, code, text })
                 void refreshRef.current()
               }}
               onPick={(code, on) => {
+                tellCodesRef.current()
                 channel.tell({ type: 'dxPick', visitKey: key, code, on })
                 return refreshRef.current()
               }}
@@ -1276,10 +1280,11 @@ function Panel(props: MemoPanelProps) {
               {marks.length > 8 ? ` 외 ${marks.length - 8}명` : ''}
             </p>
             <p className={ds.help}>메모에 확인 표시가 남아 있으면 비트에 넣지 않아요. 고치면 다시 들어가요.</p>
+            {markedExtras > 0 && <p className="text-small font-medium text-ink">이 가운데 {markedExtras}명에게는 특정내역 · 상병만 넣어요.</p>}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               {batchCount > 0 && (
                 <button type="button" autoFocus className={ds.button.primary} onClick={() => void start('selection')}>
-                  빼고 {batchCount}명 입력
+                  {markedExtras > 0 ? '메모는 ' : ''}빼고 {batchCount}명 입력
                 </button>
               )}
               <button
