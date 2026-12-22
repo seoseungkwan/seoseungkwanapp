@@ -15,7 +15,7 @@
 - Step: Phase 1
 - REQ: REQ-18703
 - AC: AC-18703.1, AC-18703.2, AC-18703.3, AC-18703.4
-- Files: src/components/stats/board/PeriodHead.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/GroupBlock.tsx, src/components/stats/board/mobileUi.test.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/StatsBoard.test.tsx
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/board/PeriodHead.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/GroupBlock.tsx, src/components/stats/board/mobileUi.test.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/StatsBoard.test.tsx
 - Tests: src/components/stats/board/mobileUi.test.tsx
 - TDD: required
 
@@ -23,6 +23,14 @@
 - Step: Phase 1
 - REQ: REQ-18704, REQ-18705
 - AC: AC-18704.1, AC-18704.2, AC-18704.3, AC-18705.1, AC-18705.2
-- Files: src/components/patients/PlanSegment.tsx, src/components/patients/RecallKakao.tsx, src/components/patients/mobileUi.test.tsx, src/components/patients/RecallKakao.test.tsx, src/components/patients/RecallTool.test.tsx, src/components/shell/TabBar.tsx, src/components/shell/MoreMenu.tsx, src/components/shell/LoadBar.tsx, src/components/shell/mobileWidth.test.tsx, src/components/shell/TabBar.test.tsx, src/components/shell/MoreMenu.test.tsx, src/components/shell/LoadBar.test.tsx, src/components/ui/Dialog.tsx, src/components/ui/Dialog.test.tsx, src/app/globals.css, src/app/globals.test.ts, specs/mobile-ui/design.md, specs/mobile-ui/tasks.md
+- Files: src/components/patients/PlanSegment.tsx, src/components/patients/RecallKakao.tsx, src/components/patients/mobileUi.test.tsx, src/components/patients/RecallKakao.test.tsx, src/components/patients/RecallTool.test.tsx, src/components/shell/TabBar.tsx, src/components/shell/mobileWidth.test.tsx
 - Tests: src/components/patients/mobileUi.test.tsx, src/components/shell/mobileWidth.test.tsx
 - TDD: required
+
+## TASK-4: 합친 뒤 폰 폭 재기
+- Step: Phase 2
+- REQ: REQ-18705
+- AC: AC-18705.3
+- Files: specs/mobile-ui/tasks.md
+- Tests: (브라우저로 잼 — 로컬 빌드에 412 × 915 isMobile, 모든 탭, 6초 뒤 innerWidth)
+- TDD: exempt
