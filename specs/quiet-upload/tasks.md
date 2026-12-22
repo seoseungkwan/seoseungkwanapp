@@ -61,12 +61,12 @@
 
 ## TASK-9: 조용한 쪽이 알아보기 · 오늘만 올리기, 보는 중 다시 읽기 (웹)
 - REQ: REQ-18207 (AC-18207.6), REQ-18208 (AC-18208.2 · .3 · .5), REQ-18203 (AC-18203.3)
-- Files: src/components/quiet/**, src/lib/storage/uploadKey.ts, src/lib/storage/uploadKey.test.ts, src/lib/storage/keyClient.ts, src/lib/storage/keyClient.test.ts, src/lib/bridge/**, src/types/bridge.ts, src/components/dashboard/live/**, src/components/dashboard/summary/**, src/lib/demo/**
-- Tests: src/components/quiet/claimKey.test.ts, src/components/quiet/quietRun.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/viewRefresh.test.tsx
+- Files: src/components/quiet/**, src/lib/storage/uploadKey.ts, src/lib/storage/uploadKey.test.ts, src/lib/storage/keyClient.ts, src/lib/storage/keyClient.test.ts, src/lib/bridge/**, src/types/bridge.ts, src/components/dashboard/live/**, src/components/dashboard/summary/**, src/lib/demo/**, src/workers/stats/**, src/workers/statsClient.ts, src/types/stats.ts
+- Tests: src/components/quiet/claimKey.test.ts, src/components/quiet/quietRun.test.ts, src/components/quiet/todayOnly.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/viewRefresh.test.tsx
 - TDD: required
 
 ## TASK-10: 열쇠 없이도 열기 · 10분마다 오늘만 (도우미)
-- REQ: REQ-18207 (AC-18207.7), REQ-18208 (AC-18208.1 · .4), REQ-18203 (AC-18203.3)
-- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Helper/**, helper/tests/**, helper/README.md
+- REQ: REQ-18207 (AC-18207.7), REQ-18208 (AC-18208.1 · .2 · .4), REQ-18203 (AC-18203.3)
+- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Stats/**, src/lib/bridge/commands.json, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Helper/**, helper/tests/**, helper/README.md
 - Tests: helper/tests/quiet-core.dotnet.test.ts, helper/tests/quiet-helper.dotnet.test.ts
 - TDD: required
