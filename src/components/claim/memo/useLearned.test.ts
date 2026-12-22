@@ -374,12 +374,12 @@ describe('AC-18602.4 띠의 [이 학습만]은 진짜 learnLines가 만든 재�
     const origins = engine.split('\n').map((text) => ({ line: text, engine: text, rule: null }))
     return learnLines({ shown: engine, origins, edited, when: WHEN, slotsOf: (text) => lineSlots(text, words), words, phrases, rules: [], forbidden: DRAFT.forbidden })
   }
-  const press = async (diffs: LearnDraftLine[]) => {
+  const press = async (diffs: LearnDraftLine[], over: Partial<LearnDraft> = {}) => {
     const it = start()
     const change = diffs[0].style!
     await it.worker.emit(auto({ seen: [], style: [change] }))
     act(() => it.now().styleLine(0))
-    await it.worker.emit({ ...DRAFT, diffs })
+    await it.worker.emit({ ...DRAFT, diffs, ...over })
     return { ...it, change }
   }
 
@@ -402,6 +402,12 @@ describe('AC-18602.4 띠의 [이 학습만]은 진짜 learnLines가 만든 재�
 
   it('AC-18602.4: 배울 수 있는 줄이 없으면 서버를 부르지 않고 실패 안내다', async () => {
     const { now, change } = await press(made('◈가상환자가 Lt knee', '◈가상환자가 좌측 knee'))
+    expect(now().band).toMatchObject({ styles: [{ change, state: 'failed' }] })
+    expect(store.saveLearned).not.toHaveBeenCalled()
+  })
+
+  it('AC-18602.4: 그 진료에 처방 코드 · 부위 조건이 하나도 없으면 저장됐다고 하지 않고 실패 안내다', async () => {
+    const { now, change } = await press(made('◈Lt knee 가상주사', '◈좌측 knee 가상주사'), { codes: [], regions: [] })
     expect(now().band).toMatchObject({ styles: [{ change, state: 'failed' }] })
     expect(store.saveLearned).not.toHaveBeenCalled()
   })

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { LearnRule, Phrases } from '@/lib/precheck/memo'
-import { learnName, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
+import { learnName, whenCount, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
 import {
   addLearnKinds,
   applyStyleChange,
@@ -330,11 +330,12 @@ export function useLearned({
    */
   const learnStyleLine = useCallback(async (draft: LearnDraft, change: StyleChange) => {
     const lines = draft.diffs.filter((item) => item.skip === 'style' && item.style && sameStyle(item.style, change) && styleLearnable(item))
-    if (lines.length === 0) {
+    const when = { codes: [...draft.codes], regions: [...draft.regions], chartWords: [], withCodes: [], doctors: [] }
+    // 조건이 없는 학습은 저장 쪽이 조용히 버리고 됐다고 한다(아무 메모에도 쓰이지 않음)
+    if (lines.length === 0 || whenCount(when) === 0) {
       setStyle(draft.visitKey, change, 'failed')
       return
     }
-    const when = { codes: [...draft.codes], regions: [...draft.regions], chartWords: [], withCodes: [], doctors: [] }
     const add: Omit<LearnRule, 'id' | 'made'>[] = []
     const update: LearnedPatch[] = []
     for (const line of lines) {

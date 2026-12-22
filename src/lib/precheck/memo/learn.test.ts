@@ -1039,6 +1039,22 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(next(line, '◈Lt knee, Rt ankle 시행 (C-arm guide 하에)')).toBe('◈Lt knee, Rt ankle 시행 (C-arm guide 하에)')
   })
 
+  it('AC-18601.2: 한 줄에 같은 값이 두 번이면 글자 그대로다. 다음 진료의 둘째 좌우 · 레벨 · 부위를 첫 값으로 덮지 않는다', () => {
+    const line = styled('◈Lt MBB L3, Lt PDNB L3 (C-arm guide 하에)', '◈Lt MBB L3, Lt PDNB L3 (C-arm guided)')
+    expect(line).toMatchObject({ from: 'Lt MBB L3, Lt PDNB L3 (C-arm guide 하에)', to: 'Lt MBB L3, Lt PDNB L3 (C-arm guided)' })
+    const other = '◈Lt MBB L3, Rt PDNB L4 (C-arm guide 하에)'
+    expect(next(line, other)).toBe(other)
+  })
+
+  it.each([
+    ['좌우 표기에 점', LT_IA, '◈IA injection of - Lt. knee', '◈IA injection of - Rt knee'],
+    ['부위 표기에 덧붙임', RT_IA, '◈IA injection of - Rt knee joint', '◈IA injection of - Rt shoulder'],
+  ])('AC-18601.2·AC-18601.3: %s — 옛 글자가 새 글자에 들어 있어도 바꾼 칸은 묶어 다른 값에 쓰지 않는다', (_name, engine, edited, other) => {
+    const line = styled(engine, edited)
+    expect(next(line, engine)).toBe(edited)
+    expect(next(line, other)).toBe(other)
+  })
+
   it('AC-18601.3: 왼쪽 진료에서 배운 좌측은 오른쪽 진료에 쓰지 않는다. 같은 왼쪽이면 다른 부위에도 쓴다', () => {
     const line = styled(LT_IA, '◈IA injection of - 좌측 knee')
     expect(next(line, RT_IA)).toBe(RT_IA)
@@ -1065,6 +1081,20 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(styled(`◈Lt knee ${long}`, `◈좌측 knee ${long}`)).toMatchObject({ from: '', to: '' })
   })
 
+  it.each([
+    ['부위 표기에 좌우를 넣음', '◈IA injection of - knee', '◈IA injection of - Lt knee'],
+    ['부위 표기에 다른 부위를 덧붙임', RT_IA, '◈IA injection of - Rt knee shoulder'],
+    ['고정 문구에 좌우를 넣음', MBB, '◈Lt L3,4 MBB 시행 (Rt C-arm)'],
+    ['고정 문구에 레벨을 넣음', MBB, '◈Lt L3,4 MBB 시행 (C-arm L5)'],
+  ])('AC-18601.4: %s — 엔진 줄에 없던 칸 글자는 그 환자 값일 수 있어 줄 틀 · 문장이 비었다', (_name, engine, edited) => {
+    expect(styled(engine, edited)).toMatchObject({ from: '', to: '' })
+  })
+
+  it('AC-18601.4: 띄어 쓴 전화 · 주민번호 모양이 든 줄도 줄 틀 · 문장이 비었다', () => {
+    expect(styled('◈Lt knee 연락 010 0000 0000', '◈좌측 knee 연락 010 0000 0000')).toMatchObject({ from: '', to: '' })
+    expect(styled('◈Lt knee 900101 1000000', '◈좌측 knee 900101 1000000')).toMatchObject({ from: '', to: '' })
+  })
+
   it('AC-18601.5: autoLearn은 지금처럼 물음(style)만 싣고 후보에 넣지 않는다', () => {
     const result = auto(LT_IA, '◈IA injection of - 좌측 knee')
     expect(result.style).toEqual([expect.objectContaining({ field: 'sideStyle', from: 'Lt', to: '좌측' })])
@@ -1077,6 +1107,8 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(openSlots('IA - Lt {부위}', '좌측 {부위}', W())).toBe('IA - Lt {부위}')
     expect(openSlots('IA - Lt {부위}', '{좌우} {부위}', W())).toBe('IA - {좌우} {부위}')
     expect(openSlots('Lt L3,4 MBB', '{레벨} MBB', W())).toBe('Lt {레벨} MBB')
+    // 줄 틀에 그 칸 글자가 둘이면 열지 않는다: 첫 값이 둘째 자리에 들어간다
+    expect(openSlots('Lt knee, Lt ankle', '{좌우} knee', W())).toBe('Lt knee, Lt ankle')
   })
 
   it('AC-18602.2: pinnedSlots는 줄 틀에 글자 그대로 남은 칸이다', () => {

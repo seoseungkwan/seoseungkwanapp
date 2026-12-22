@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-style-line",
-  "approved_at": "2026-12-22T10:18:02Z",
+  "approved_at": "2026-12-22T10:45:06Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7fd3a1a1d71981fa4447a402f546b20a8e810dd1b622b35d2096005206ed5f5a",
+  "spec_sha256": "522712308d2ad069e7cf7e0445f20325f598421a69e5b7278af003c61860ce3e",
   "scope": [
     "src/components/claim/memo/useLearned.test.ts",
     "src/components/claim/memo/useLearned.ts",

@@ -1,4 +1,5 @@
 import { diffDays, isYmd } from '@/lib/analytics/dates'
+import { isPrivateText } from '@/lib/forms/private'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
@@ -540,30 +541,55 @@ export function autoTemplate(next: string, slots: Slots, words: SlotWords): stri
   })
 }
 
-/**
- * 모양 고침 줄의 줄 틀 · 문장(memo-style-line AC-18601.2). 칸(좌우·레벨·부위)마다 두 줄의 그 칸 글자가 같은 글자 하나뿐이면 {칸}, 아니면 둘 다 글자 그대로 둔다:
- * 'Lt {부위}' → '좌측 {부위}'처럼 바뀐 값을 줄 틀에도 묶어, 왼쪽 진료에서 배운 '좌측'이 오른쪽 진료의 메모에 나오지 않게 한다
- */
-function pinnedRule(engine: string, next: string, words: SlotWords): { from: string; to: string } {
-  const bodies = [engine, next].map((line) => splitMark(line, words.mark).body)
-  const seen = bodies.map((body) => {
-    const found: Record<SlotKey, Set<string>> = { 좌우: new Set(), 레벨: new Set(), 부위: new Set() }
-    for (const hit of body.matchAll(scanOf(words))) found[slotOf(hit[1], hit[2])].add(hit[0])
-    return found
+/** 모양 고침이 바꾸는 칸. 고정 문구는 바꾸는 칸이 없다 */
+const STYLE_SLOT: Readonly<Record<StyleField, SlotKey | null>> = { sideStyle: '좌우', siteNames: '부위', levelSep: '레벨', levelTight: '레벨', fixedPhrases: null }
+const SLOT_KEYS: readonly SlotKey[] = ['좌우', '레벨', '부위']
+/** 글에 나온 칸 글자(나온 차례, 겹침도 센다) */
+function slotHits(text: string, words: SlotWords): Record<SlotKey, string[]> {
+  const found: Record<SlotKey, string[]> = { 좌우: [], 레벨: [], 부위: [] }
+  for (const hit of text.matchAll(scanOf(words))) found[slotOf(hit[1], hit[2])].push(hit[0])
+  return found
+}
+/** 고른 칸의 글자만 {칸}으로 */
+const openHits = (text: string, words: SlotWords, open: (slot: SlotKey) => boolean) =>
+  text.replace(scanOf(words), (all: string, level: string | undefined, side: string | undefined) => (open(slotOf(level, side)) ? `{${slotOf(level, side)}}` : all))
+/** a의 글자가 모두 b에 있나(겹친 개수까지) */
+function within(a: readonly string[], b: readonly string[]): boolean {
+  const left = [...b]
+  return a.every((word) => {
+    const at = left.indexOf(word)
+    if (at >= 0) left.splice(at, 1)
+    return at >= 0
   })
-  const open = (slot: SlotKey) => seen[0][slot].size === 1 && seen[1][slot].size === 1 && [...seen[0][slot]][0] === [...seen[1][slot]][0]
-  const [from, to] = bodies.map((body) => body.replace(scanOf(words), (all: string, level: string | undefined, side: string | undefined) => (open(slotOf(level, side)) ? `{${slotOf(level, side)}}` : all)))
-  return { from: spaced(from), to }
 }
 
-/** 문장(to)에 {칸}을 넣었으면 줄 틀에 글자 그대로 둔 그 칸도 {칸}으로(memo-style-line AC-18602.1: 다음 진료에 [좌우 확인]으로 비지 않게) */
+/**
+ * 모양 고침 줄의 줄 틀 · 문장(memo-style-line AC-18601.2·.4). 덧씌우기는 줄 틀이 맞는 모든 진료에 문장을 쓰므로, 그 진료의 값이 다른 환자에게 나오지 않게 묶는다:
+ * 칸(좌우·레벨·부위) 글자가 두 줄에 한 번씩 같은 글자로 있고 그 모양 고침이 바꾸는 칸이 아닐 때만 {칸}, 아니면 둘 다 글자 그대로('Lt {부위}' → '좌측 {부위}', 같은 값인 진료에만 쓴다).
+ * 한 줄에 두 번 나온 칸은 같은 값이어도 묶는다(덧씌우기가 첫 값만 쓴다). 새 줄에 엔진 줄에 없던 칸 글자가 있으면 그 환자 값일 수 있어 null(배우지 않는다)
+ */
+function pinnedRule(engine: string, next: string, field: StyleField, words: SlotWords): { from: string; to: string } | null {
+  const [oldBody, newBody] = [engine, next].map((line) => splitMark(line, words.mark).body)
+  const [had, has] = [slotHits(oldBody, words), slotHits(newBody, words)]
+  const changed = STYLE_SLOT[field]
+  if (SLOT_KEYS.some((slot) => (slot === changed ? has[slot].length > had[slot].length : !within(has[slot], had[slot])))) return null
+  const open = (slot: SlotKey) => slot !== changed && had[slot].length === 1 && has[slot].length === 1
+  return { from: spaced(openHits(oldBody, words, open)), to: openHits(newBody, words, open) }
+}
+
+/**
+ * 문장(to)에 {칸}을 넣었으면 줄 틀에 글자 그대로 둔 그 칸도 {칸}으로(memo-style-line AC-18602.1: 다음 진료에 [좌우 확인]으로 비지 않게).
+ * 줄 틀에 그 칸 글자가 둘 이상이면 열지 않는다(첫 값이 둘째 자리에 들어간다)
+ */
 export function openSlots(from: string, to: string, words: SlotWords): string {
-  return from.replace(scanOf(words), (all: string, level: string | undefined, side: string | undefined) => (to.includes(`{${slotOf(level, side)}}`) ? `{${slotOf(level, side)}}` : all))
+  const had = slotHits(from, words)
+  return openHits(from, words, (slot) => had[slot].length === 1 && to.includes(`{${slot}}`))
 }
 
-/** 줄 틀에 글자 그대로 남은 칸(나온 차례, 겹침 없이). 그 칸 값이 같은 진료에만 쓰는 학습이다(memo-style-line AC-18602.2) */
+/** 줄 틀에 글자 그대로 남은 칸. 그 칸 값이 같은 진료에만 쓰는 학습이다(memo-style-line AC-18602.2) */
 export function pinnedSlots(from: string, words: SlotWords): SlotKey[] {
-  return [...new Set([...from.matchAll(scanOf(words))].map((hit) => slotOf(hit[1], hit[2])))]
+  const had = slotHits(from, words)
+  return SLOT_KEYS.filter((slot) => had[slot].length > 0)
 }
 
 export type AutoLearnInput = {
@@ -682,9 +708,9 @@ function drafts(input: AutoLearnInput): Draft[] {
   const drugs = [...new Set((input.drugs ?? []).map((name) => squash(String(name ?? ''))).filter((name) => name.length >= 2))]
   const newDrug = (old: string, next: string) => drugs.some((name) => squash(next).includes(name) && !squash(old).includes(name))
   /** 모양 고침 [이 학습만]으로 학습할 줄 틀 · 문장(memo-style-line AC-18601.1·.4). 바탕 엔진 줄이 없거나 학습에 둘 수 없는 글이면 빈 채다([모든 메모에]만 됨) */
-  const styleRule = (engine: string | null, next: string): Pick<LearnDraftLine, 'from' | 'to'> => {
-    const made = engine === null ? null : pinnedRule(engine, next, words)
-    const good = made !== null && [made.from, made.to].every((value) => value.trim() && fitsLine(value) && !personalHit(value, input.forbidden))
+  const styleRule = (engine: string | null, next: string, field: StyleField): Pick<LearnDraftLine, 'from' | 'to'> => {
+    const made = engine === null ? null : pinnedRule(engine, next, field, words)
+    const good = made !== null && [made.from, made.to].every((value) => value.trim() && fitsLine(value) && !personalHit(value, input.forbidden) && !isPrivateText(value))
     return good ? made : { from: '', to: '' }
   }
 
@@ -707,7 +733,7 @@ function drafts(input: AutoLearnInput): Draft[] {
         // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
         const style = styleChange(diff.old, diff.new, input.phrases)
         // 바뀐 글이 개인정보면 모양 고침으로도 내지 않는다([모든 메모에]가 그 글을 병원 문구에 쓴다, memo-style-private AC-18001.1)
-        if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style, ...styleRule(origin?.engine ?? null, diff.new) })
+        if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style, ...styleRule(origin?.engine ?? null, diff.new, style.field) })
         if (rule && origin?.engine != null && spaced(diff.new) === spaced(origin.engine)) return skip('revert', { miss: rule.id })
         if (toPattern(diff.old, words) === toPattern(diff.new, words)) return skip('value')
         if (rule) line.miss = rule.id
