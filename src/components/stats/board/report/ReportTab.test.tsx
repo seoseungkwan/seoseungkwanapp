@@ -534,3 +534,15 @@ describe('AC-10053.14 ReportTab: 묶음 고르기', () => {
     expect(plain.picks).toEqual({})
   })
 })
+
+describe('mobile-ui 폰 [보고] 안쪽', () => {
+  it('AC-18703.5: 768px 미만에서 체크 목록 | 미리 보기는 한 열로 쌓이고 목록은 붙어 따라오지 않는다(768px 이상 그대로)', async () => {
+    await draw()
+    const layout = list().parentElement!
+    expect(layout.className).toContain('grid-cols-[320px_minmax(0,1fr)]')
+    expect(layout.classList.contains('max-md:grid-cols-1')).toBe(true)
+    expect(list().classList.contains('sticky')).toBe(true)
+    expect(list().classList.contains('max-md:static')).toBe(true)
+    expect(list().classList.contains('max-md:max-h-none')).toBe(true)
+  })
+})

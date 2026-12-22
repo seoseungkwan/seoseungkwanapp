@@ -1061,7 +1061,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           = 지금 기간 줄 단추와 같은 일(AC-10027.7, 지금 보는 기간 · 오늘 진료 끝 값) */}
       <PageHeadline
         size="hero"
-        className="max-md:flex-col max-md:items-stretch"
+        className="max-md:flex-col max-md:items-stretch max-md:[&>:last-child]:items-stretch"
         eyebrow={visits === null ? undefined : `통계　·　${periodLabel}`}
         aside={<PeriodHead period={linePeriod} canLoad={loadable} loading={job === 'bit'} onLoad={() => loadFromBit(closeToday, 'view')} action={pullUi.button} />}
       >

@@ -267,7 +267,7 @@ export function KakaoPanel({ view, today, kakao }: KakaoPanelProps) {
       ) : rows.length === 0 ? (
         <p className={`mt-4 ${MUTED}`}>{EMPTY}</p>
       ) : (
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6">
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6 max-md:grid-cols-1">
           <div className="min-w-0">
             <KakaoPickRows rows={rows} off={off} templateNames={{ inj: templateName('inj'), fu: templateName('fu') }} onPick={pick} />
             <p className="mt-4 text-small text-ink-2">

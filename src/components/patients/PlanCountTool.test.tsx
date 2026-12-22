@@ -437,3 +437,12 @@ describe('AC-14907.6 명단 보기', () => {
     expect(screen.queryByRole('button', { name: /명단 보기/ })).toBeNull()
   })
 })
+
+describe('mobile-ui 폰 고르기 줄', () => {
+  it('AC-18704.1: 768px 미만에서 고르기 줄을 담은 격자 칸은 단추 묶음 폭만큼 늘지 않는다(768px 이상 그대로)', () => {
+    setup()
+    const rows = screen.getByRole('group', { name: '얼마씩 볼까요' }).parentElement!.parentElement!
+    expect(rows.className).toContain('mt-4 grid gap-2')
+    expect(rows.classList.contains('max-md:grid-cols-[minmax(0,1fr)]')).toBe(true)
+  })
+})

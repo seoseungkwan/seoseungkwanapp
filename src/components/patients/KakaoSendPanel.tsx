@@ -341,7 +341,7 @@ export function KakaoSendPanel({ src, list, all = list, wait = null, day, onDay,
         <span className={ds.help}>{HINT}</span>
       </div>
 
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6 max-md:grid-cols-1">
         <div className="min-w-0">
           {sender && <KakaoAddBox ask={helper.ask} direct={helper.direct === true} today={today} pickDay={day === null} locked={busy || order !== null || past} onAdd={add} />}
           {past ? (
@@ -538,7 +538,7 @@ function TemplatePick({ options, value, locked, onPick, onOpen }: { options: rea
         <Icon name="chev" size={12} className="shrink-0" />
       </button>
       {shown && (
-        <span id={listId} role="listbox" aria-label="문구" className="absolute top-9 left-0 z-20 grid max-h-90 w-100 overflow-y-auto rounded-control border border-line-strong bg-surface py-1 shadow-float">
+        <span id={listId} role="listbox" aria-label="문구" className="absolute top-9 left-0 z-20 grid max-h-90 w-100 overflow-y-auto rounded-control max-md:w-[min(25rem,calc(100vw-3rem))] border border-line-strong bg-surface py-1 shadow-float">
           {options.map(({ id, name, why }) => (
             <button
               key={id}

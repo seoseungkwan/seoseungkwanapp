@@ -207,7 +207,7 @@ export function StatusHeader({
   // 오른쪽 세로 칸(ui-mockb AC-17204.3, 시안 .heading-side): 출처 꼬리표(앞 점은 숨 쉬는 고리 data-breath, 꾸밈) · 읽은 시각 → 그 아래 읽기 단추.
   // 768px 미만(mobile-ui AC-18702.1)은 머리말 아래 온 폭 · 왼쪽 정렬이고, 단추 줄은 지금처럼 꽉 찬 폭으로 위아래다
   const aside = (
-    <div className="flex max-w-150 flex-col items-end gap-3 max-md:items-start max-md:self-stretch">
+    <div className="flex max-w-150 flex-col items-end gap-3 max-md:max-w-none max-md:items-start max-md:self-stretch">
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 max-md:justify-start">
         <span className={chip.className}>
           <span aria-hidden="true" data-breath="" className="size-1.75 shrink-0 rounded-tag bg-current" />
@@ -221,7 +221,7 @@ export function StatusHeader({
         )}
       </div>
       {(showSaved || showBit || showConnect || action != null) && (
-        <div className="flex flex-wrap justify-end gap-2 max-md:grid max-md:w-full">
+        <div className="flex flex-wrap justify-end gap-2 max-md:grid max-md:w-full max-md:justify-stretch">
           {action}
           {showSaved && (
             <ReadButton label="저장된 숫자 새로고침" busyLabel="저장된 숫자 읽는 중" busy={refreshing} disabled={busy} onClick={savedRefresh.onRefresh} />

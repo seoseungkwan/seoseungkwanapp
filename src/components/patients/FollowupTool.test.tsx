@@ -1371,3 +1371,16 @@ describe('AC-11317 [카톡 보내기] (spec kakao-alimtalk)', () => {
     expect(excels(t.posted)).toHaveLength(1)
   })
 })
+
+describe('mobile-ui 폰 거르기 줄', () => {
+  it('AC-18704.1: 768px 미만에서 거르기 줄과 그 칸들은 단추 묶음 폭만큼 늘지 않는다(768px 이상 그대로)', () => {
+    const { container } = setup()
+    const bar = container.querySelector<HTMLElement>('[class*="gap-x-6 gap-y-3 border-t"]')
+    expect(bar).not.toBeNull()
+    expect(bar!.classList.contains('max-md:grid-cols-[minmax(0,1fr)]')).toBe(true)
+    // 이름 + 단추 묶음 칸(FIELD: 폰에서 grid · gap-1.5) — 같은 줄의 칩 줄(FIELD_ROW) · 단추 묶음(ACTION_GROUP)은 고르기 묶음이 없다
+    const fields = [...bar!.children].filter((el) => el.className.includes('max-md:grid') && el.className.includes('max-md:gap-1.5'))
+    expect(fields.length).toBeGreaterThan(0)
+    for (const field of fields) expect(field.classList.contains('max-md:grid-cols-[minmax(0,1fr)]')).toBe(true)
+  })
+})

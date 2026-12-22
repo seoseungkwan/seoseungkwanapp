@@ -140,6 +140,10 @@ describe('AC-18703.1 통계 기간 머리 — 폰에서 왼쪽 정렬 위아래 
     const { head } = drawScreen()
     hasAll(head, 'max-md:flex-col max-md:items-stretch')
   })
+  it('AC-18703.1: 통계 머리 줄은 폰에서 오른쪽 칸의 아이들(기간 글 · 비트 [이 기간 불러오기] · 의사랑 [자료 불러오기])을 줄 폭으로 늘린다', () => {
+    const { head } = drawScreen()
+    hasAll(head, 'max-md:[&>:last-child]:items-stretch')
+  })
 
   it('AC-18703.1: 기간 글 · 비교 글 묶음은 폰에서 줄 폭을 다 쓰고 왼쪽 정렬이다(max-md:self-stretch · max-md:items-start · max-md:text-left)', () => {
     const { text } = drawHead()
@@ -171,7 +175,9 @@ describe('AC-18703.2 요약 숫자 줄 — 폰 2열', () => {
     for (const n of [2, 3, 4]) {
       const row = drawRow('people', withDoctors(n))
       expect(row.getAttribute('aria-label'), `원장님 ${n}분`).toBe(`원장님 위 ${n}칸`)
-      hasAll(row, `grid-cols-${n} max-md:grid-cols-2`)
+      // 2칸은 PC부터 2열이라 폰 클래스가 따로 없다. 3 · 4칸만 폰에서 2열로 줄인다
+      hasAll(row, `grid-cols-${n}`)
+      expect(phone(tokens(row)), `원장님 ${n}분`).toEqual(n === 2 ? [] : ['max-md:grid-cols-2'])
       cleanup()
     }
   })

@@ -1385,3 +1385,18 @@ describe('AC-15402.2 결과 글', () => {
     expect(result()).toBe('보낸 분이 없어요. 1명은 카톡을 안 쓰는 번호라 못 보냈어요. 그분은 문자로 알려 주세요.')
   })
 })
+
+describe('mobile-ui 폰 카톡 보내기', () => {
+  it('AC-18704.4: 768px 미만에서 두 칸은 한 열이고 문구 목록은 화면 폭 안에 든다(768px 이상 그대로)', async () => {
+    const { container } = setup()
+    await flush()
+    const grid = container.querySelector('[class*="grid-cols-[minmax(0,1fr)_300px]"]')
+    expect(grid).not.toBeNull()
+    expect(grid!.classList.contains('max-md:grid-cols-1')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '문구 고르기' }))
+    await flush()
+    const box = screen.getByRole('listbox', { name: '문구' })
+    expect(box.classList.contains('w-100')).toBe(true)
+    expect(box.classList.contains('max-md:w-[min(25rem,calc(100vw-3rem))]')).toBe(true)
+  })
+})

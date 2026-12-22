@@ -541,3 +541,12 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
     expect(sent).toEqual([])
   })
 })
+
+describe('mobile-ui 폰 카톡 패널', () => {
+  it('AC-18704.4: 768px 미만에서 명단 | 미리 보기 두 칸은 한 열로 쌓인다(768px 이상 그대로)', async () => {
+    const { container } = await open()
+    const grid = container.querySelector('[class*="grid-cols-[minmax(0,1fr)_300px]"]')
+    expect(grid).not.toBeNull()
+    expect(grid!.classList.contains('max-md:grid-cols-1')).toBe(true)
+  })
+})

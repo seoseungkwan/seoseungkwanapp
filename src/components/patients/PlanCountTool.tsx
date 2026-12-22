@@ -181,7 +181,7 @@ export function PlanCountTool({
         </>
       )}
 
-      <div className="mt-4 grid gap-2 border-y border-line py-3">
+      <div className="mt-4 grid gap-2 border-y border-line py-3 max-md:grid-cols-[minmax(0,1fr)]">
         {doctors.options.length > 0 && (
           <div className={PICK_ROW}>
             <span className={PICK_NAME}>원장님</span>

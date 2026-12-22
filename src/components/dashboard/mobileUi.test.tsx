@@ -227,6 +227,13 @@ describe('REQ-18702: 대시보드 머리와 아래 묶음 — 폰 왼쪽 정렬 
     hasAll(buttons, 'max-md:grid max-md:w-full')
     hasAll(button, 'max-md:w-full')
   })
+  it('AC-18702.1: 768px 미만에서 단추 묶음 격자는 칸이 줄 폭을 다 쓰고(오른쪽에 붙지 않음) 오른쪽 칸은 600px 제한이 없다', () => {
+    drawHead()
+    const { aside, buttons } = headParts()
+    hasAll(buttons, 'max-md:justify-stretch')
+    hasAll(aside, 'max-md:max-w-none')
+    hasAll(aside, 'max-w-150')
+  })
 
   it('AC-18702.2: 768px 미만에서 기준일 고르기 묶음은 왼쪽 정렬 · 온 폭이고 날짜 고르기가 그 안에 있다', () => {
     drawDaily()
@@ -242,7 +249,8 @@ describe('REQ-18702: 대시보드 머리와 아래 묶음 — 폰 왼쪽 정렬 
     expect(pcOf(root)).toEqual(split(PC.headRow).sort())
     expect(pcOf(aside)).toEqual(split(PC.aside).sort())
     expect(pcOf(chipRow)).toEqual(split(PC.chipRow).sort())
-    sameAs(buttons, PC.buttons)
+    // 단추 줄의 폰 클래스(max-md:grid · w-full)는 전부터 있었다 — 768px 이상 부분만 견준다
+    expect(pcOf(buttons)).toEqual(split(PC.buttons).filter((c) => !c.startsWith('max-md:')).sort())
     cleanup()
     drawDaily()
     expect(pcOf(screen.getByRole('group', { name: '일별 현황 기준일' }))).toEqual(split(PC.dateGroup).sort())

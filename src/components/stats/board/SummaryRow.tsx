@@ -208,7 +208,7 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
 // 카드는 지금처럼 누르는 단추(그 카드로 가기)이고 이름 · 값 글 · 흐림(거르기를 못 따르는 칸)은 그대로다
 const CARD = `${ds.metric.card} cursor-pointer text-left transition hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
 // 칸 수만큼 줄을 나눈다(원장님 탭은 원장님 수에 따라 1~4칸). 폰(768px 미만, mobile-ui AC-18703.2)은 2칸 이상이면 2열, 1칸은 한 열 그대로
-const COLS = ['grid-cols-1', 'grid-cols-2 max-md:grid-cols-2', 'grid-cols-3 max-md:grid-cols-2', 'grid-cols-4 max-md:grid-cols-2'] as const
+const COLS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3 max-md:grid-cols-2', 'grid-cols-4 max-md:grid-cols-2'] as const
 const RISE_MS = 160
 const RISE_STEP_MS = 94
 

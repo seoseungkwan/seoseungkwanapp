@@ -66,8 +66,8 @@ const TEMPLATE_KINDS: readonly (readonly [FollowupTemplateKind, string])[] = [
 ]
 
 // 고르기 줄(목업 .flt·.fg·.acts·.ag). 휴대폰은 한 칸씩 쌓는다
-const FILTER_BAR = 'mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-4 max-md:grid max-md:gap-3'
-const FIELD = 'inline-flex flex-wrap items-center gap-x-3 gap-y-2 max-md:grid max-md:gap-1.5'
+const FILTER_BAR = 'mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-4 max-md:grid max-md:grid-cols-[minmax(0,1fr)] max-md:gap-3'
+const FIELD = 'inline-flex flex-wrap items-center gap-x-3 gap-y-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)] max-md:gap-1.5'
 const FIELD_ROW = 'inline-flex flex-wrap items-center gap-x-3 gap-y-2 max-md:gap-x-4 max-md:gap-y-0'
 const FIELD_NAME = 'whitespace-nowrap text-small font-semibold text-ink'
 const RANGE = 'whitespace-nowrap text-small text-muted'
