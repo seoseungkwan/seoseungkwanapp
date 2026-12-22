@@ -25,7 +25,7 @@ import {
   type LineFact,
   type Phrases,
 } from './index'
-import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, personalTest, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
+import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, openSlots, personalTest, pinnedSlots, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
 
 // 청구 메모 학습 순수 함수(specs/claim-learn design.md 2~5절). 학습은 엔진 글 위에 덧씌운다. 시험 글·코드·차트는 지어낸 값이다
 
@@ -997,5 +997,91 @@ describe('AC-18001.1 모양 고침의 바뀐 글이 개인정보면 학습 · �
   it('AC-18001.1: 개인정보가 아닌 모양 고침은 지금 그대로 style이다', () => {
     expect(learnLines(inputOf(MBB, '◈Lt L3,4 MBB 시행 (C-arm guided)'))).toEqual([expect.objectContaining({ skip: 'style', style: expect.objectContaining({ field: 'fixedPhrases', to: 'C-arm guided' }) })])
     expect(auto(IA, '◈IA injection of - Rt knee joint').style).toEqual([expect.objectContaining({ field: 'siteNames', to: 'knee joint' })])
+  })
+})
+
+// ── memo-style-line: 모양 고침 줄도 학습할 줄 틀 · 문장을 갖는다(REQ-18601) ─────────────
+
+describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
+  const RT_IA = '◈IA injection of - Rt knee'
+  const LT_IA = '◈IA injection of - Lt knee'
+  const styled = (engine: string, edited: string, o: Run = {}) => {
+    const [line, ...rest] = learnLines(inputOf(engine, edited, o))
+    expect(rest).toEqual([])
+    expect(line.skip).toBe('style')
+    expect(line.style).not.toBeNull()
+    return line
+  }
+  /** 그 줄을 학습으로 두고 다음 진료 엔진 글에 덧씌운다 */
+  const next = (line: { from: string; to: string }, engine: string) => {
+    const when: LearnWhen = { codes: ['LA358'], regions: [], chartWords: [], withCodes: [], doctors: [] }
+    return applyLearned(engine, [rule({ from: line.from, to: line.to, when })], ctx(), undefined).text
+  }
+
+  it('AC-18601.1: 고정 문구만 고친 줄은 style 그대로이고 줄 틀 · 문장이 찬다(좌우 · 레벨은 칸, 줄 앞 표시는 뺌)', () => {
+    const line = styled(MBB, '◈Lt L3,4 MBB 시행 (C-arm guided)')
+    expect(line).toMatchObject({ kind: 'replace', from: MBB_FROM, to: '{좌우} {레벨} MBB 시행 (C-arm guided)', after: '', update: null })
+    expect(next(line, '◈Rt L4,5 MBB 시행 (C-arm guide 하에)')).toBe('◈Rt L4,5 MBB 시행 (C-arm guided)')
+  })
+
+  it.each([
+    ['좌우 표기', LT_IA, '◈IA injection of - 좌측 knee', 'IA injection of - Lt {부위}', 'IA injection of - 좌측 {부위}'],
+    ['부위 표기', RT_IA, '◈IA injection of - Rt 무릎관절', 'IA injection of - {좌우} knee', 'IA injection of - {좌우} 무릎관절'],
+    ['레벨 사이 글자', MBB, '◈Lt L3-4 MBB 시행 (C-arm guide 하에)', '{좌우} L3,4 MBB 시행 (C-arm guide 하에)', '{좌우} L3-4 MBB 시행 (C-arm guide 하에)'],
+    ['레벨 글자 띄어쓰기', '◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt', 'MBB L 4,5,6 {좌우}', 'MBB L4,5,6 {좌우}'],
+  ])('AC-18601.2: %s — 바뀐 칸은 줄 틀 · 문장 둘 다 글자 그대로, 나머지는 칸이다', (_name, engine, edited, from, to) => {
+    expect(styled(engine, edited)).toMatchObject({ from, to })
+  })
+
+  it('AC-18601.2: 한 줄에 같은 칸 값이 둘이면(좌우 둘 · 부위 둘) 고정 문구 고침이어도 그 칸은 글자 그대로다', () => {
+    const line = styled('◈Rt knee, Lt ankle 시행 (C-arm guide 하에)', '◈Rt knee, Lt ankle 시행 (C-arm guided)')
+    expect(line).toMatchObject({ from: 'Rt knee, Lt ankle 시행 (C-arm guide 하에)', to: 'Rt knee, Lt ankle 시행 (C-arm guided)' })
+    expect(next(line, '◈Lt knee, Rt ankle 시행 (C-arm guide 하에)')).toBe('◈Lt knee, Rt ankle 시행 (C-arm guide 하에)')
+  })
+
+  it('AC-18601.3: 왼쪽 진료에서 배운 좌측은 오른쪽 진료에 쓰지 않는다. 같은 왼쪽이면 다른 부위에도 쓴다', () => {
+    const line = styled(LT_IA, '◈IA injection of - 좌측 knee')
+    expect(next(line, RT_IA)).toBe(RT_IA)
+    expect(next(line, LT_IA)).toBe('◈IA injection of - 좌측 knee')
+    expect(next(line, '◈IA injection of - Lt shoulder')).toBe('◈IA injection of - 좌측 shoulder')
+  })
+
+  it('AC-18601.3: 레벨 사이 글자도 같은 레벨인 진료에만 쓴다', () => {
+    const line = styled(MBB, '◈Lt L3-4 MBB 시행 (C-arm guide 하에)')
+    expect(next(line, '◈Lt L4,5 MBB 시행 (C-arm guide 하에)')).toBe('◈Lt L4,5 MBB 시행 (C-arm guide 하에)')
+    expect(next(line, '◈Rt L3,4 MBB 시행 (C-arm guide 하에)')).toBe('◈Rt L3-4 MBB 시행 (C-arm guide 하에)')
+  })
+
+  it('AC-18601.1: 학습이 바꾼 줄의 모양을 고치면 줄 틀은 바탕 엔진 줄이다', () => {
+    const line = styled(LT_IA, '◈좌측 knee 가상 관절주사', { rules: [rule({ from: IA_FROM, to: '{좌우} {부위} 가상 관절주사' })] })
+    expect(line).toMatchObject({ old: '◈Lt knee 가상 관절주사', from: 'IA injection of - Lt {부위}', to: '좌측 {부위} 가상 관절주사' })
+  })
+
+  it('AC-18601.4: 학습이 더한 줄 · 개인정보가 든 줄 · 300자 넘는 줄은 줄 틀 · 문장이 비고 style은 그대로다', () => {
+    const added = { rules: [rule({ kind: 'add', after: IA_FROM, to: '{좌우} 가상 추가 시행' })] }
+    expect(styled(LT_IA, `${LT_IA}\n좌측 가상 추가 시행`, added)).toMatchObject({ from: '', to: '', after: '' })
+    expect(styled('◈가상환자01 Lt knee', '◈가상환자01 좌측 knee')).toMatchObject({ from: '', to: '' })
+    const long = '가'.repeat(300)
+    expect(styled(`◈Lt knee ${long}`, `◈좌측 knee ${long}`)).toMatchObject({ from: '', to: '' })
+  })
+
+  it('AC-18601.5: autoLearn은 지금처럼 물음(style)만 싣고 후보에 넣지 않는다', () => {
+    const result = auto(LT_IA, '◈IA injection of - 좌측 knee')
+    expect(result.style).toEqual([expect.objectContaining({ field: 'sideStyle', from: 'Lt', to: '좌측' })])
+    expect(result.seen).toEqual([])
+    expect(result.lines).toEqual([])
+    expect(result.valueOnly).toBe(0)
+  })
+
+  it('AC-18602.1: openSlots는 문장에 넣은 칸만큼 줄 틀의 그 칸 글자를 칸으로 바꾼다', () => {
+    expect(openSlots('IA - Lt {부위}', '좌측 {부위}', W())).toBe('IA - Lt {부위}')
+    expect(openSlots('IA - Lt {부위}', '{좌우} {부위}', W())).toBe('IA - {좌우} {부위}')
+    expect(openSlots('Lt L3,4 MBB', '{레벨} MBB', W())).toBe('Lt {레벨} MBB')
+  })
+
+  it('AC-18602.2: pinnedSlots는 줄 틀에 글자 그대로 남은 칸이다', () => {
+    expect(pinnedSlots('IA - Lt {부위}', W())).toEqual(['좌우'])
+    expect(pinnedSlots('Lt L3,4 knee, ankle', W())).toEqual(['좌우', '레벨', '부위'])
+    expect(pinnedSlots(IA_FROM, W())).toEqual([])
   })
 })

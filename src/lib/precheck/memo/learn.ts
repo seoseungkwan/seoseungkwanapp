@@ -36,7 +36,8 @@ export type AutoRule = Omit<LearnRule, 'id' | 'made'>
  */
 export type LearnSkip = 'hole' | 'space' | 'style' | 'revert' | 'value' | 'many' | 'drug' | 'personal' | 'empty'
 /**
- * 학습 창·저절로 학습의 줄 하나(design.md 5·5-1절). kind는 만들 학습의 할 일(학습이 더한 줄을 고치면 add), from·to·after는 학습 칸 값,
+ * 학습 창·저절로 학습의 줄 하나(design.md 5·5-1절). kind는 만들 학습의 할 일(학습이 더한 줄을 고치면 add), from·to·after는 학습 칸 값
+ * (학습하지 않는 줄은 비었을 수 있다. 모양 고침 줄은 [이 학습만]으로 학습할 값이고, 비었으면 [모든 메모에]만 된다, memo-style-line AC-18601.1·.4),
  * skip은 학습하지 않는 까닭, style은 모양 고침, miss는 이 줄 고침으로 잇달아 고침이 느는 학습 번호(claim-memo-tune design.md 4-1, 없으면 null).
  * update는 claim-memo-tune부터 늘 null이다(같은 줄 틀 학습 바꾸기는 저장 쪽 승격이 한다). 칸은 학습 창이 아직 읽어 남겨 둔다
  */
@@ -539,6 +540,32 @@ export function autoTemplate(next: string, slots: Slots, words: SlotWords): stri
   })
 }
 
+/**
+ * 모양 고침 줄의 줄 틀 · 문장(memo-style-line AC-18601.2). 칸(좌우·레벨·부위)마다 두 줄의 그 칸 글자가 같은 글자 하나뿐이면 {칸}, 아니면 둘 다 글자 그대로 둔다:
+ * 'Lt {부위}' → '좌측 {부위}'처럼 바뀐 값을 줄 틀에도 묶어, 왼쪽 진료에서 배운 '좌측'이 오른쪽 진료의 메모에 나오지 않게 한다
+ */
+function pinnedRule(engine: string, next: string, words: SlotWords): { from: string; to: string } {
+  const bodies = [engine, next].map((line) => splitMark(line, words.mark).body)
+  const seen = bodies.map((body) => {
+    const found: Record<SlotKey, Set<string>> = { 좌우: new Set(), 레벨: new Set(), 부위: new Set() }
+    for (const hit of body.matchAll(scanOf(words))) found[slotOf(hit[1], hit[2])].add(hit[0])
+    return found
+  })
+  const open = (slot: SlotKey) => seen[0][slot].size === 1 && seen[1][slot].size === 1 && [...seen[0][slot]][0] === [...seen[1][slot]][0]
+  const [from, to] = bodies.map((body) => body.replace(scanOf(words), (all: string, level: string | undefined, side: string | undefined) => (open(slotOf(level, side)) ? `{${slotOf(level, side)}}` : all)))
+  return { from: spaced(from), to }
+}
+
+/** 문장(to)에 {칸}을 넣었으면 줄 틀에 글자 그대로 둔 그 칸도 {칸}으로(memo-style-line AC-18602.1: 다음 진료에 [좌우 확인]으로 비지 않게) */
+export function openSlots(from: string, to: string, words: SlotWords): string {
+  return from.replace(scanOf(words), (all: string, level: string | undefined, side: string | undefined) => (to.includes(`{${slotOf(level, side)}}`) ? `{${slotOf(level, side)}}` : all))
+}
+
+/** 줄 틀에 글자 그대로 남은 칸(나온 차례, 겹침 없이). 그 칸 값이 같은 진료에만 쓰는 학습이다(memo-style-line AC-18602.2) */
+export function pinnedSlots(from: string, words: SlotWords): SlotKey[] {
+  return [...new Set([...from.matchAll(scanOf(words))].map((hit) => slotOf(hit[1], hit[2])))]
+}
+
 export type AutoLearnInput = {
   /** 보이던 글(엔진 + 학습)과 그 줄마다의 출처 */
   shown: string
@@ -654,6 +681,12 @@ function drafts(input: AutoLearnInput): Draft[] {
   const removers = input.rules.filter((rule) => rule.kind === 'remove' && used.has(rule.id))
   const drugs = [...new Set((input.drugs ?? []).map((name) => squash(String(name ?? ''))).filter((name) => name.length >= 2))]
   const newDrug = (old: string, next: string) => drugs.some((name) => squash(next).includes(name) && !squash(old).includes(name))
+  /** 모양 고침 [이 학습만]으로 학습할 줄 틀 · 문장(memo-style-line AC-18601.1·.4). 바탕 엔진 줄이 없거나 학습에 둘 수 없는 글이면 빈 채다([모든 메모에]만 됨) */
+  const styleRule = (engine: string | null, next: string): Pick<LearnDraftLine, 'from' | 'to'> => {
+    const made = engine === null ? null : pinnedRule(engine, next, words)
+    const good = made !== null && [made.from, made.to].every((value) => value.trim() && fitsLine(value) && !personalHit(value, input.forbidden))
+    return good ? made : { from: '', to: '' }
+  }
 
   return diffLines(input.shown, input.edited).map((diff): Draft => {
     const line: LearnDraftLine = { ...diff, from: '', to: '', after: '', update: null, skip: null, style: null, miss: null }
@@ -674,7 +707,7 @@ function drafts(input: AutoLearnInput): Draft[] {
         // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
         const style = styleChange(diff.old, diff.new, input.phrases)
         // 바뀐 글이 개인정보면 모양 고침으로도 내지 않는다([모든 메모에]가 그 글을 병원 문구에 쓴다, memo-style-private AC-18001.1)
-        if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style })
+        if (style && !newDrug(diff.old, diff.new)) return personalHit(style.to, input.forbidden) ? skip('personal') : skip('style', { style, ...styleRule(origin?.engine ?? null, diff.new) })
         if (rule && origin?.engine != null && spaced(diff.new) === spaced(origin.engine)) return skip('revert', { miss: rule.id })
         if (toPattern(diff.old, words) === toPattern(diff.new, words)) return skip('value')
         if (rule) line.miss = rule.id
