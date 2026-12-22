@@ -10,14 +10,16 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
 import { deleteHospital, listHidden, removeHospitalFiles, setHidden } from '@/lib/auth/adminRemove'
-import { listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
+import { listHelperSeen, listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
 import { listViewHospitals, setHospitalRegion, startAdminView, stopAdminView, type ViewHospital } from '@/lib/auth/adminView'
+import type { HelperSeen } from '@/lib/autoUpload/helperSeen'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
 import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { dropViewKey, readViewKey, setViewKey } from '@/lib/supabase/viewKey'
 import { AdminNav } from './AdminNav'
 import { DeleteClinicDialog } from './DeleteClinicDialog'
+import { HelperNote, HelperState } from './HelperCells'
 import { MemoAutoTds, sortRows, type MemoSortDir } from './MemoAutoCells'
 import { FillSelect, selectBox, UploadState } from './UploadCells'
 import {
@@ -61,6 +63,7 @@ import {
 // [보기]는 이름 단추와 같은 보기 시작 뒤 그 의원 설정 › 병원 문구 › 저절로 바뀐 것(/settings?ptab=auto)을 연다.
 // [숨기기] · [다시 보이기] · [삭제]와 표 아래 '숨긴 의원' 단추는 clinic-remove(REQ-13601 · REQ-13604): 숨기기는 이 목록에서만, 삭제는 주 관리자만.
 // 숨긴 목록만은 못 읽어도 화면을 멈추지 않고 모두 보인다. 시안 없이 지금 단추 · 확인 창 모양을 그대로 썼다(사용자 "바로 배포까지해")
+// '승인' 탭 '저절로 올림' 오른쪽 '도우미' 칸(비트 PC 도우미의 판과 마지막 연결 때)과 그 안내 줄은 helper-status(REQ-18404). 이 목록만은 못 읽어도 화면을 멈추지 않는다(칸 '—', 안내 줄 없음)
 // 앱 틀(위쪽 띠·탭 띠·<main>)은 (app)/layout의 AppShell이 준다
 
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함) + admin-view 한 문장(시안 T.adminIntro)
@@ -68,10 +71,10 @@ const INTRO =
   '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요. 숨기기는 이 목록에서만 안 보이게 해요. 삭제는 주 관리자만 할 수 있어요.'
 // 지역 모름 고르기 상자의 마우스 글(admin-view design.md '화면 글자')
 const REGION_UNKNOWN_TIP = '병원 정보에 주소가 없어 지역을 몰라요. 골라 주세요.'
-// '승인' 탭 표 위 안내 줄(admin-view design.md '화면 글자' 2차, 시안 T.autoNoteB · T.autoNote)
+// '승인' 탭 표 위 안내 줄(admin-view design.md '화면 글자' 2차). 글은 앱을 안 열어도 올리는 방식에 맞게 바꿈(helper-status AC-18404.5)
 const AUTO_NOTE_TITLE = '저절로 올림'
 const AUTO_NOTE =
-  '의원 비트 PC에서 그날 처음 앱을 열면, 어제까지 아직 안 올라온 날의 매출·통계 숫자를 사이트에 올려요. 채울 기간이 길면 최근 달부터 한 번에 5분쯤씩 나눠 채우고, 다음에 열 때 이어서 채워요. 의원 화면에는 아무것도 보이지 않아요.'
+  '의원 비트 PC가 켜져 있으면, 어제까지 아직 안 올라온 날의 매출·통계 숫자를 하루 네 번 사이트에 올려요. 앱을 열거나 로그인하지 않아도 돼요(도우미 0.30.0부터, 옛 판은 앱을 열 때 올려요). 채울 기간이 길면 최근 달부터 나눠 채워요. 의원 화면에는 아무것도 보이지 않아요.'
 // '승인' 탭 메모 안내 줄(memo-auto AC-10714.4, 시안 ?s=admin .tnote). 두 이름은 굵게
 const MEMO_PCT = '이번 달 고친 메모'
 const MEMO_AUTO = '저절로 바뀐 것'
@@ -142,6 +145,7 @@ const cell = {
   // 채울 기간 칸(고르기 상자 하나)·저절로 올림 칸(두 줄, admin-view AC-8022.3·AC-8022.4, '승인' 탭만): 지역 칸과 같은 몸 칸(새 폰 모양 없음)
   fill: `${ds.table.td} ${cellPhone}`,
   upload: `${ds.table.td} ${cellPhone}`,
+  // 도우미 칸(helper-status AC-18404.1)은 저절로 올림 칸과 같은 클래스를 쓴다
   // 메모 설정 칸 셋(memo-auto AC-10714.1, '승인' 탭만): 같은 몸 칸(새 폰 모양 없음). 숫자 칸 오른쪽 정렬 · 주황 바탕은 MemoAutoTds가 더한다
   memo: `${ds.table.td} ${cellPhone}`,
   phone: `${ds.table.tdSub} ${cellPhone} tabular-nums md:text-body max-md:col-start-1 max-md:col-end-3 max-md:row-start-4 max-md:mt-1.5 max-md:text-muted`,
@@ -175,13 +179,14 @@ const PLAIN_MIN = 'md:min-w-240'
 // 신청자 · 이메일(한 칸) · 연락처 · 동작, 폭 112 · 184 · 108 · 88 · 248 · 60 · (남은 폭) · 132 · 144. 더 좁으면 표만 옆으로 밀린다(그래서 폭마다 다른 칸 폭이 없다).
 // memo-auto AC-10714.1: 동작 앞에 메모 칸 셋 — 메모 설정 상태 192(가장 긴 '메모 적음 · 처음 질문 기다림'이 들어간다) · 이번 달 고친 메모 160(머리 글 +
 // 차례 화살표, '진료 1,240번 중 312번'이 들어간다) · 저절로 바뀐 것 112. 동작은 [보기] + [관리자로 정하기] + [숨기기] + [삭제]가
-// 들어가게 352(clinic-remove). 표 최소 폭 1904px
+// 들어가게 352(clinic-remove). '저절로 올림' 다음에 도우미 168(helper-status, 가장 긴 '0.18.2 손으로 설치'가 들어간다). 표 최소 폭 2072px
 const APPROVED_COLUMNS: readonly { label: string; width: string; num?: true }[] = [
   { label: '신청일', width: 'w-28' },
   { label: '의원 이름', width: 'w-46' },
   { label: '지역', width: 'w-27' },
   { label: '채울 기간', width: 'w-22' },
   { label: '저절로 올림', width: 'w-62' },
+  { label: '도우미', width: 'w-42' },
   { label: 'EMR', width: 'w-15' },
   { label: '신청자 · 이메일', width: '' },
   { label: '연락처', width: 'w-33' },
@@ -190,7 +195,7 @@ const APPROVED_COLUMNS: readonly { label: string; width: string; num?: true }[] 
   { label: MEMO_AUTO, width: 'w-28', num: true },
   { label: '동작', width: 'w-88 md:text-right' },
 ]
-const APPROVED_MIN = 'md:min-w-476'
+const APPROVED_MIN = 'md:min-w-518'
 // 숫자 칸 머리(시안 th.num): 몸 칸처럼 오른쪽 정렬(ds 머리의 왼쪽 정렬을 바꾼다)
 const thNum = ds.table.th.replace('text-left', 'text-right')
 // '이번 달 고친 메모' 머리 단추(시안 .sortb): 바탕 · 테두리 없는 ink 600 글자 + 아래 화살표 14(낮은 차례면 뒤집음)
@@ -338,6 +343,8 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const [views, setViews] = useState<ViewHospital[]>([])
   // 저절로 올림 상태(admin_auto_upload_list: 병원 id마다 채울 기간·올라온 날·오류): 이것도 같이 온다(admin-view AC-8022.5)
   const [uploads, setUploads] = useState<ReadonlyMap<string, UploadRow>>(new Map())
+  // 병원별 도우미 현황(admin_helper_seen_list, helper-status): 이것도 같이 온다. 못 읽으면 null(칸 '—', 안내 줄 없음, AC-18404.4)
+  const [helpers, setHelpers] = useState<ReadonlyMap<string, HelperSeen> | null>(null)
   // 메모 설정 저절로 맞추기 목록(admin_memo_auto_list, memo-auto AC-10714): 이것도 같이 온다. 못 읽으면 null(세 칸 '—', AC-10714.6)
   const [memoList, setMemoList] = useState<ReadonlyMap<string, MemoAutoListItem> | null>(null)
   const [memoSort, setMemoSort] = useState<MemoSortDir>('descending')
@@ -368,14 +375,16 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     // 신청 목록·관리자 표시·보기 목록·저절로 올림 상태·메모 설정 목록을 한 번씩 읽고, 다 온 뒤에 탭·표를 그린다(틀린 단추·지역·채울 기간을 잠깐이라도 보이지 않게).
     // 메모 설정 목록만은 못 읽어도 화면을 멈추지 않는다(세 칸 '—', AC-10714.6)
     const memo = readMemoAutoList(supabaseBrowser()).catch(() => null)
+    const helperList = listHelperSeen().catch(() => null) // 못 읽어도 화면을 멈추지 않는다(AC-18404.4)
     const hiddenIds = listHidden().catch((): ReadonlySet<string> => new Set()) // 못 읽으면 모두 보인다(AC-13601.5)
-    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds]).then(
-      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList]) => {
+    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds, helperList]).then(
+      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList, helperRows]) => {
         if (!alive) return
         setMarks(adminMarks)
         setViews(viewList)
         setUploads(uploadList)
         setMemoList(memoRows)
+        setHelpers(helperRows)
         setHiddenIds(hiddenList)
         setRows(list)
       },
@@ -641,7 +650,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const list = [...all.filter((r) => !hidden.has(r.id)), ...(showHidden ? hiddenRows : [])]
   const label = TABS.find((t) => t.key === tab)?.label ?? ''
   const columns = approvedTab ? APPROVED_COLUMNS : COLUMNS
-  const today = todayInKorea() // 저절로 올림 칸의 채울 기간 첫날을 세는 한국 오늘
+  const today = todayInKorea() // 저절로 올림 칸의 채울 기간 첫날과 도우미 칸의 마지막 연결을 세는 한국 오늘
 
   return (
     <div aria-busy={rows === null} className="flex flex-col gap-4 max-md:gap-3">
@@ -706,6 +715,8 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
               </span>
             </p>
           )}
+          {/* 그 아래 도우미 안내 줄(helper-status AC-18404.3): 지금 보이는 의원 줄로 센다 */}
+          {approvedTab && helpers !== null && <HelperNote rows={list} list={helpers} />}
           {/* 그 아래 메모 안내 줄(memo-auto AC-10714.4, 시안 ?s=admin .tnote): 문서 아이콘 16 + 굵은 두 이름 · 안내 글. 모양은 위 줄과 같다 */}
           {approvedTab && (
             <p className="flex max-w-230 items-start gap-2 text-small text-ink-2">
@@ -847,6 +858,11 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                           {approvedTab && (
                             <td className={`${cell.upload}${dim}`}>
                               <UploadState row={uploads.get(row.id)} months={uploadMonthsOf(uploads, row.id)} today={today} />
+                            </td>
+                          )}
+                          {approvedTab && (
+                            <td className={`${cell.upload}${dim}`}>
+                              <HelperState id={row.id} emr={row.emr} list={helpers} today={today} />
                             </td>
                           )}
                           <td className={`${cell.emr}${dim}`}>{EMR_LABEL[row.emr]}</td>

@@ -56,6 +56,10 @@ const RPC: Record<string, unknown> = {
     { hospital_id: 'h1', months: 12, through_day: '2026-12-19', filled_from: '2025-12-01', last_ok_at: '2026-12-19T23:05:00+00:00', error_code: null, error_at: null },
     { hospital_id: 'h2', months: 120, through_day: '2026-12-18', filled_from: '2024-03-01', last_ok_at: '2026-12-18T23:05:00+00:00', error_code: null, error_at: null },
   ],
+  admin_helper_seen_list: [
+    { hospital_id: 'h1', version: '0.30.0', seen_at: '2026-12-20T04:58:00+00:00' },
+    { hospital_id: 'h2', version: '0.28.0', seen_at: '2026-12-19T09:12:00+00:00' },
+  ],
   admin_memo_auto_list: [
     { hospital_id: 'h1', auto_on: true, last_eval: { at: '2026-12-09', from: '2026-11-10', to: '2026-12-09', visits: 412, same: 305, first: null, warns: [] }, months: { [MONTH]: { v: 100, e: 10 } }, auto_month: 2, undone_month: 0, asks_open: 0 },
     { hospital_id: 'h2', auto_on: true, last_eval: { at: '2026-12-09', from: '2026-11-10', to: '2026-12-09', visits: 388, same: 210, first: null, warns: [] }, months: { [MONTH]: { v: 188, e: 78 } }, auto_month: 6, undone_month: 0, asks_open: 1 },

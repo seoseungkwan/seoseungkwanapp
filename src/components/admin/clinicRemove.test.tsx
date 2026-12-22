@@ -32,7 +32,7 @@ vi.mock('@/lib/auth/adminRemove', async (original) => ({
   removeHospitalFiles: fns.removeHospitalFiles,
 }))
 vi.mock('@/lib/auth/adminView', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminView')>()), listViewHospitals: async () => [], stopAdminView: fns.stopAdminView }))
-vi.mock('@/lib/auth/adminSync', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminSync')>()), listUploadStatus: async () => new Map() }))
+vi.mock('@/lib/auth/adminSync', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminSync')>()), listUploadStatus: async () => new Map(), listHelperSeen: async () => new Map() }))
 vi.mock('@/lib/storage/memoAuto', async (original) => ({ ...(await original<typeof import('@/lib/storage/memoAuto')>()), readMemoAutoList: async () => new Map() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
 
@@ -130,8 +130,8 @@ describe('숨기기', () => {
     expect(names().at(-1)).toBe('가나 가짜의원')
     // 동작 칸만 빼고 흐리다(단추가 막힌 것처럼 보이지 않게)
     const dims = (name: string) => within(tr(name)).getAllByRole('cell').map((c) => c.className.split(' ').includes('opacity-60'))
-    expect(dims('가나 가짜의원')).toEqual([...Array<boolean>(11).fill(true), false])
-    expect(dims('다라 가짜의원')).toEqual(Array<boolean>(12).fill(false))
+    expect(dims('가나 가짜의원')).toEqual([...Array<boolean>(12).fill(true), false])
+    expect(dims('다라 가짜의원')).toEqual(Array<boolean>(13).fill(false))
     expect(tr('가나 가짜의원').className).not.toContain('opacity-60')
     expect(buttons('가나 가짜의원')).toEqual(['다시 보이기', '삭제'])
     await user.click(screen.getByRole('button', { name: '숨긴 의원 접기' }))

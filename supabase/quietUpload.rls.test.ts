@@ -91,6 +91,7 @@ const CALLS = (): Record<string, [args: string, params: unknown[]]> => ({
   key_stats_coverage: [', $2::date, $3::date', [ago(3), ago(1)]],
   key_inj_week_marks: [', $2::date, $3::date', [ago(3), ago(1)]],
   key_snapshot_marks: ['', []],
+  key_helper_seen: [', $2', ['0.30.0']],
   ...writes(5, MINE),
 })
 /** 저장하는 함수마다 옳은 가짜 줄. 숫자 n이 어느 병원의 어느 때 값인지 가른다 */
@@ -133,7 +134,7 @@ const run = (name: string, key: string | null) => {
   const [args, params] = CALLS()[name]!
   return call(`public.${name}($1${args})`, [key, ...params])
 }
-const NAMES = Object.keys({ key_upload_plan: 0, key_upload_settings: 0, key_claim_upload: 0, key_report_upload: 0, key_sales_marks: 0, key_sales_qty_marks: 0, key_stats_day_marks: 0, key_stats_month_marks: 0, key_stats_coverage: 0, key_inj_week_marks: 0, key_snapshot_marks: 0, key_save_revenue_range: 0, key_upsert_stats_months: 0, key_upsert_stats_days: 0, key_add_stats_coverage: 0, key_upsert_inj_weeks: 0, key_upsert_snapshots: 0, key_save_dash_days: 0 })
+const NAMES = Object.keys({ key_upload_plan: 0, key_upload_settings: 0, key_claim_upload: 0, key_report_upload: 0, key_sales_marks: 0, key_sales_qty_marks: 0, key_stats_day_marks: 0, key_stats_month_marks: 0, key_stats_coverage: 0, key_inj_week_marks: 0, key_snapshot_marks: 0, key_save_revenue_range: 0, key_upsert_stats_months: 0, key_upsert_stats_days: 0, key_add_stats_coverage: 0, key_upsert_inj_weeks: 0, key_upsert_snapshots: 0, key_save_dash_days: 0, key_helper_seen: 0 })
 
 const shape = async () =>
   (
@@ -350,7 +351,7 @@ describe('열쇠 길 함수 key_*', () => {
       const body = bodies.get(name) ?? ''
       return body.slice(body.indexOf('end if;'))
     }
-    const pairs = NAMES.filter((name) => name !== 'key_upload_plan' && name !== 'key_upload_settings').map((name) => [name, name === 'key_save_dash_days' ? 'save_dash_days' : name.replace(/^key_/, 'desk_')] as const)
+    const pairs = NAMES.filter((name) => name !== 'key_upload_plan' && name !== 'key_upload_settings' && name !== 'key_helper_seen').map((name) => [name, name === 'key_save_dash_days' ? 'save_dash_days' : name.replace(/^key_/, 'desk_')] as const)
     expect(pairs).toHaveLength(16)
     for (const [mine, desk] of pairs) {
       expect(rest(desk).length).toBeGreaterThan(20)
@@ -368,6 +369,7 @@ describe('열쇠 길 함수 key_*', () => {
     expect(Object.fromEntries(out.map((row) => [row.proname, row.r]))).toEqual({
       key_add_stats_coverage: 'void',
       key_claim_upload: 'boolean',
+      key_helper_seen: 'void',
       key_inj_week_marks: 'TABLE(month text, grp text, loaded_to date)',
       key_report_upload: 'void',
       key_sales_marks: 'TABLE(day date, day_codes boolean, unconfirmed boolean, has_rough boolean)',

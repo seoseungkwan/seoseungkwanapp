@@ -1,9 +1,11 @@
 import { isYmd } from '@/lib/analytics/dates'
+import { inTime, type HelperSeen } from '@/lib/autoUpload/helperSeen'
 import { isFillMonths, type UploadRow } from '@/lib/autoUpload/range'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 
 // 저절로 올리기 — 관리자 쪽 브라우저 → DB(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수', ADR-048).
-// 본보기 lib/auth/admin.ts·adminView.ts. 서버 코드가 아니다(ADR-004). 셋 모두 정의자 함수 하나를 한 번만 부르고 표는 쓰지 않는다 —
+// 병원별 도우미 판과 마지막 연결 때(listHelperSeen, specs/helper-status AC-18403.1)도 같은 규칙으로 읽는다 — 화면은 이 목록만 못 읽어도 멈추지 않는다.
+// 본보기 lib/auth/admin.ts·adminView.ts. 서버 코드가 아니다(ADR-004). 모두 정의자 함수 하나를 한 번만 부르고 표는 쓰지 않는다 —
 // 함수가 부른 사람이 관리자인지·승인된 병원인지·아홉 값인지 본다(supabase/adminSync.rls.test.ts가 증명). 답은 믿지 않는다:
 // 줄 하나라도 모양이 틀리면 반쪽 목록 대신 막는다. 실패는 AdminSyncError 하나로 던진다 → 화면은 정해 둔 오류 번호 글만 보인다
 // (채울 기간 바꾸기 = E-AUTO-MONTHS, 목록·가장 이른 달 읽기 = 그 화면의 E-PAGE-FAILED). 원래 오류는 cause에만 둔다. 저절로 다시 부르지 않는다
@@ -49,6 +51,24 @@ export async function listUploadStatus(): Promise<Map<string, UploadRow>> {
     const entry = isRecord(value) ? toUploadRow(value) : null
     if (entry === null || map.has(entry[0])) throw new AdminSyncError(message)
     map.set(entry[0], entry[1])
+  }
+  return map
+}
+
+const HELPER_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
+
+/** '도우미' 칸. rpc('admin_helper_seen_list') 한 번 → 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
+export async function listHelperSeen(): Promise<Map<string, HelperSeen>> {
+  const message = '도우미 현황을 읽지 못했어요'
+  const data = await call(message, (client) => inTime<Reply>(client.rpc('admin_helper_seen_list')))
+  if (!Array.isArray(data)) throw new AdminSyncError(message)
+  const map = new Map<string, HelperSeen>()
+  for (const value of data as unknown[]) {
+    const { hospital_id: id, version, seen_at: seenAt } = isRecord(value) ? value : {}
+    if (typeof id !== 'string' || id === '' || map.has(id)) throw new AdminSyncError(message)
+    if (typeof version !== 'string' || !HELPER_VERSION.test(version)) throw new AdminSyncError(message)
+    if (typeof seenAt !== 'string' || Number.isNaN(Date.parse(seenAt))) throw new AdminSyncError(message)
+    map.set(id, { version, seenAt })
   }
   return map
 }

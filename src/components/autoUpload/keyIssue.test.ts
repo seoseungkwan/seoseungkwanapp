@@ -6,6 +6,8 @@ import { giveUploadKey, KEY_CHECK } from './keyIssue'
 
 // 올리기 열쇠를 조용히 만들어 도우미에 맡기기 (specs/quiet-upload REQ-18204). 진짜 서버 · 도우미에 붙지 않고 번호 · 열쇠는 지어낸 값이다
 const { issueUploadKey, uploadKeyAlive } = vi.hoisted(() => ({ issueUploadKey: vi.fn(), uploadKeyAlive: vi.fn() }))
+const { noteHelperSeen } = vi.hoisted(() => ({ noteHelperSeen: vi.fn() }))
+vi.mock('@/lib/storage/helperSeen', () => ({ noteHelperSeen }))
 vi.mock('@/lib/storage/uploadKey', async (original) => ({ ...(await original<typeof import('@/lib/storage/uploadKey')>()), issueUploadKey, uploadKeyAlive }))
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -20,9 +22,9 @@ function pc(over: { version?: string | null; state?: string; held?: string; regi
   let onScreen = () => {}
   const bridge = {
     hello: vi.fn(async () => ({ state: over.state ?? 'ready', helperVersion: over.version === undefined ? '0.30.0' : over.version })),
-    call: vi.fn(async (_cmd: string, { uploadKey }: { uploadKey: string }) => {
+    call: vi.fn(async (_cmd: string, { uploadKey }: { uploadKey?: string }) => {
       asked.push(uploadKey)
-      if (uploadKey !== 'state' && !over.forget) held = uploadKey
+      if (uploadKey !== undefined && uploadKey !== 'state' && !over.forget) held = uploadKey
       return { steps: [{ name: 'find', ok: over.registered !== false }], registered: over.registered !== false, institutionCode: CODE, uploadKey: held === '' ? '' : sha(held) }
     }),
     stream: vi.fn(),
@@ -44,6 +46,7 @@ function pc(over: { version?: string | null; state?: string; held?: string; regi
 beforeEach(() => {
   issueUploadKey.mockReset().mockResolvedValue(true)
   uploadKeyAlive.mockReset().mockResolvedValue(false)
+  noteHelperSeen.mockReset().mockResolvedValue(undefined)
 })
 
 describe('giveUploadKey', () => {
@@ -75,10 +78,11 @@ describe('giveUploadKey', () => {
   })
 
   it('AC-18204.2: 옛 도우미 · 판 모름 · 도우미에 닿지 못함이면 열쇠 칸을 보내지 않고, 등록 안 된 비트면 발급하지 않는다', async () => {
-    for (const over of [{ version: '0.28.0' }, { version: null }, { state: 'no-helper' }, { state: 'busy' }]) {
+    // 옛 도우미에는 비트가 맞나만 묻고(열쇠 칸 없음, helper-status AC-18402.2) 나머지에는 아무것도 묻지 않는다
+    for (const [over, asked] of [[{ version: '0.28.0' }, [undefined]], [{ version: null }, []], [{ state: 'no-helper' }, []], [{ state: 'busy' }, []]] as const) {
       const it_ = pc(over)
       await it_.run()
-      expect([over, it_.asked]).toEqual([over, []])
+      expect([over, it_.asked]).toEqual([over, asked])
       expect(it_.bridge.close).toHaveBeenCalledTimes(1)
     }
     await pc({ registered: false }).run()
@@ -174,5 +178,66 @@ describe('giveUploadKey', () => {
     expect(freed).toHaveBeenCalledTimes(1)
     expect(it_.asked).toEqual(['state'])
     expect(it_.store.size).toBe(0)
+  })
+})
+
+describe('도우미 판 적기 (specs/helper-status REQ-18402)', () => {
+  it('AC-18402.2: 0.30.0 이상이면 판과 비트 표시를 한 번 적고 열쇠도 맡긴다. 그날 확인을 마쳤으면 다시 붙지 않는다', async () => {
+    const it_ = pc()
+    await it_.run()
+    expect(noteHelperSeen.mock.calls).toEqual([['0.30.0', sha(CODE)]])
+    expect(it_.asked).toEqual(['state', it_.held()])
+    await it_.run()
+    expect(noteHelperSeen).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-18402.2: 옛 판은 열쇠 칸 없이 비트만 확인해 적고, 웹앱을 열 때마다 적는다', async () => {
+    const it_ = pc({ version: '0.28.0' })
+    await it_.run()
+    await it_.run()
+    expect(noteHelperSeen.mock.calls).toEqual([['0.28.0', sha(CODE)], ['0.28.0', sha(CODE)]])
+    expect(it_.bridge.call.mock.calls).toEqual([['bit.check', {}], ['bit.check', {}]])
+    expect(issueUploadKey).not.toHaveBeenCalled()
+    expect(it_.bridge.close).toHaveBeenCalledTimes(2)
+    expect(it_.free).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-18402.3: 웹이 쓰지 않을 만큼 낮은 판은 비트에 묻지 않고 표시 없이 적는다', async () => {
+    const it_ = pc({ version: '0.2.0', state: 'update-helper' })
+    await it_.run()
+    expect(noteHelperSeen.mock.calls).toEqual([['0.2.0', null]])
+    expect(it_.asked).toEqual([])
+  })
+
+  it('AC-18402.3: 닿지 못함 · 바쁨 · 판 모름 · 비트 등록 안 됨 · 비트 화면이 차례를 가져감이면 적지 않는다', async () => {
+    for (const over of [{ state: 'no-helper' }, { state: 'busy' }, { version: null }, { registered: false }, { version: '0.28.0', registered: false }, { busyLane: true }]) await pc(over).run()
+    const cut = pc({ version: '0.28.0' })
+    const answer = cut.bridge.call.getMockImplementation()!
+    cut.bridge.call.mockImplementationOnce((cmd, args) => {
+      cut.screen()
+      return answer(cmd, args)
+    })
+    await cut.run()
+    expect(noteHelperSeen).not.toHaveBeenCalled()
+    expect(cut.free).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-18402.3: 비트 표시를 셈하는 사이 비트 화면이 차례를 가져가도 적지 않고, 적는 사이면 그 뒤로 아무것도 하지 않는다', async () => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    const cut = pc()
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce((...args) => {
+      cut.screen()
+      return digest(...args)
+    })
+    await cut.run()
+    spy.mockRestore()
+    expect(noteHelperSeen).not.toHaveBeenCalled()
+
+    const late = pc({ held: 'a'.repeat(64) })
+    noteHelperSeen.mockImplementationOnce(async () => late.screen())
+    await late.run()
+    expect(noteHelperSeen).toHaveBeenCalledTimes(1)
+    expect([uploadKeyAlive, issueUploadKey].map((fn) => fn.mock.calls.length)).toEqual([0, 0])
+    expect([cut.asked, late.asked]).toEqual([['state'], ['state']])
   })
 })

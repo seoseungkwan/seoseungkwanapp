@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AdminSyncError, listUploadStatus, readCompareFirstMonth, setUploadMonths } from './adminSync'
+import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
+import { AdminSyncError, listHelperSeen, listUploadStatus, readCompareFirstMonth, setUploadMonths } from './adminSync'
 
 // 저절로 올리기 — 관리자 쪽 브라우저 함수(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수').
 // 본보기 lib/auth/admin.ts·adminView.ts. 실제 Supabase에 붙지 않는다. 어느 rpc에 어떤 값이 몇 번 나가는지와 답을 바꾼 모양만 본다.
@@ -81,6 +82,60 @@ describe('listUploadStatus(): rpc admin_auto_upload_list → Map<병원 id, Uplo
   ])('AC-8020.3: 답 모양이 틀리면(%s) 반쪽 목록 대신 AdminSyncError', async (_label, data) => {
     rpc.mockResolvedValue({ data, error: null })
     await caught(() => listUploadStatus())
+  })
+})
+
+describe('listHelperSeen(): rpc admin_helper_seen_list → Map<병원 id, HelperSeen> (specs/helper-status)', () => {
+  const SEEN = [
+    { hospital_id: H1, version: '0.30.0', seen_at: '2026-12-22T04:58:00+00:00' },
+    { hospital_id: H2, version: '0.18.2', seen_at: '2026-12-17T00:04:00.123456+00:00' },
+  ]
+
+  it('AC-18403.1: admin_helper_seen_list를 인자 없이 한 번만 부르고 병원 id마다 판과 때를 준다. 없으면 빈 Map', async () => {
+    rpc.mockResolvedValue({ data: SEEN, error: null })
+    expect([...(await listHelperSeen())]).toEqual([
+      [H1, { version: '0.30.0', seenAt: SEEN[0]!.seen_at }],
+      [H2, { version: '0.18.2', seenAt: SEEN[1]!.seen_at }],
+    ])
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('admin_helper_seen_list')
+    expect(from).not.toHaveBeenCalled()
+    rpc.mockResolvedValue({ data: [], error: null })
+    expect((await listHelperSeen()).size).toBe(0)
+  })
+
+  it.each<[string, unknown]>([
+    ['목록이 아님', { hospital_id: H1 }],
+    ['병원 없음', [{ ...SEEN[0], hospital_id: null }]],
+    ['판 모양 틀림', [SEEN[1], { ...SEEN[0], version: '0.30' }]],
+    ['판 없음', [{ ...SEEN[0], version: null }]],
+    ['읽을 수 없는 때', [{ ...SEEN[0], seen_at: '언젠가' }]],
+    ['때 없음', [{ ...SEEN[0], seen_at: null }]],
+    ['겹친 병원', [SEEN[0], SEEN[0]]],
+  ])('AC-18403.1: 줄 하나라도 모양이 틀리면(%s) 반쪽 목록 대신 실패다', async (_label, data) => {
+    rpc.mockResolvedValue({ data, error: null })
+    await caught(listHelperSeen)
+  })
+
+  it('AC-18403.1 · AC-18404.4: 답이 끝없이 안 오면 정한 시간 뒤 실패로 본다(가입 승인 화면이 함께 멈추지 않게)', async () => {
+    vi.useFakeTimers()
+    try {
+      rpc.mockReturnValue(new Promise(() => {}))
+      const failed = vi.fn()
+      void listHelperSeen().catch(failed)
+      await vi.advanceTimersByTimeAsync(SEEN_WAIT_MS - 1)
+      expect(failed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(failed.mock.calls).toEqual([[expect.any(AdminSyncError)]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('AC-18403.1: 부르기가 실패하면 Supabase 글 없이 실패다', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: RAW } })
+    await caught(listHelperSeen)
+    rpc.mockRejectedValue(new Error(RAW))
+    await caught(listHelperSeen)
   })
 })
 
