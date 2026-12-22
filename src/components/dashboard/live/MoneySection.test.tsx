@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { METRIC_ROW } from '@/components/dashboard/summary/DailySection'
 import { ds } from '@/components/ui/classes'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { METRIC_COMPACT, MetricCard } from '@/components/ui/MetricCard'
 import type { DaySales } from '@/lib/revenue/daySales'
 import type { DayPayload } from '@/types/payload'
 import { MoneySection, type MoneySectionProps } from './MoneySection'
@@ -170,5 +170,35 @@ describe('MoneySection', () => {
     expect(draw({ uis: true, showSales: false }).container.innerHTML).toBe('')
     cleanup()
     expect(draw({ groups: [GROUPS[1]!], showSales: false }).container.innerHTML).toBe('')
+  })
+})
+
+// 폰 맞춤(specs/mobile-ui AC-18701.5): 위 숫자 카드 줄과 같은 2열 · 같은 폰 카드, 넓은 빈 칸은 폰에서 남은 칸만. 768px 이상은 그대로
+describe('MoneySection 폰 맞춤 (mobile-ui)', () => {
+  const PHONE_CARD = METRIC_COMPACT.card.split(' ')
+
+  it('AC-18701.5: 줄은 768px 미만 2열 · 사이 10px이고, 매출 · 묶음 숫자 카드는 모두 폰 좁은 카드(compact)다', () => {
+    vi.mocked(MetricCard).mockClear()
+    const { row, cards } = draw()
+    for (const name of ['max-md:grid-cols-2', 'max-md:gap-2.5']) expect(row().classList.contains(name)).toBe(true)
+    expect(vi.mocked(MetricCard).mock.calls.length).toBeGreaterThan(1)
+    for (const [props] of vi.mocked(MetricCard).mock.calls) expect(props.compact).toBe(true)
+    for (const card of cards()) for (const name of PHONE_CARD) expect(card.classList.contains(name)).toBe(true)
+  })
+
+  it('AC-18701.5: 매출 칸이 비었어도(빈 카드) 같은 폰 카드다', () => {
+    const { cards } = draw({ sales: null, bitSales: null })
+    for (const name of PHONE_CARD) expect(cards()[0]!.classList.contains(name)).toBe(true)
+  })
+
+  it('AC-18701.5: 묶음 없음 넓은 빈 칸은 폰에서 남은 칸만 — 매출 칸이 있으면 1칸, 없으면 2칸이고 768px 이상은 5칸 · 6칸 그대로다', () => {
+    const { cards } = draw({ groups: [] })
+    const wide = cards()[1]!
+    expect(wide.classList.contains('col-span-5')).toBe(true)
+    expect(wide.classList.contains('max-md:col-span-1')).toBe(true)
+    cleanup()
+    const only = draw({ groups: [], showSales: false }).cards()[0]!
+    expect(only.classList.contains('col-span-6')).toBe(true)
+    expect(only.classList.contains('max-md:col-span-2')).toBe(true)
   })
 })

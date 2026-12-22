@@ -66,7 +66,7 @@ export function MoneySection({ today, day, days, groups, ptKey, sales, bitSales,
       </div>
       <div className={`${METRIC_ROW} auto-rows-fr`}>
         {showSales && <SalesMetric label={isToday ? '오늘 매출' : '매출'} value={(isToday ? bitSales : null) ?? sales?.get(day) ?? null} why={whyNoSales(isToday, sales, waiting)} />}
-        {showGroups && noGroups !== null && <EmptyMetric label="처방 묶음" text={noGroups} index={before} featured={false} className={showSales ? 'col-span-5' : 'col-span-6'} />}
+        {showGroups && noGroups !== null && <EmptyMetric label="처방 묶음" text={noGroups} index={before} featured={false} className={showSales ? 'col-span-5 max-md:col-span-1' : 'col-span-6 max-md:col-span-2'} />}
         {showGroups &&
           noGroups === null &&
           lines.map(({ name, key }, i) => {
@@ -81,6 +81,7 @@ export function MoneySection({ today, day, days, groups, ptKey, sales, bitSales,
                 label={name}
                 value={patients}
                 unit="건"
+                compact
                 spark={recentSpark(days, day, (d) => d.groups.find((group) => group.id === key)?.patients) ?? undefined}
                 delay={RISE.metric(at)}
               />
@@ -110,6 +111,7 @@ function SalesMetric({ label, value, why }: { label: string; value: DaySales | n
       unit="만원"
       sub={pay === null || non === null ? undefined : `급여 ${man(pay)} · 비급여 ${man(non)}`}
       featured
+      compact
       delay={RISE.metric(0)}
     />
   )
