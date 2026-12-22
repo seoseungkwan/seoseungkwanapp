@@ -1,6 +1,6 @@
 using System;
+using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -25,6 +25,8 @@ public sealed class TrayUpdateParts
     public RunQueue Queue { get; set; } = null!;
     /// <summary>웹앱 · 설정 창이 쓰는 중이 아닌가(AC-18116.6)</summary>
     public Func<bool> Free { get; set; } = () => true;
+    /// <summary>로그인해 둔 ERP 창이 열려 있나(새 판으로 바꾸면 닫힌다)</summary>
+    public Func<bool> ErpOpen { get; set; } = () => false;
     /// <summary>일꾼에게 넘기기(판 · 해시 · 서명 · zip). 받았으면 null, 아니면 까닭 번호</summary>
     public Func<string, string, string, byte[], string?> Hand { get; set; } = (_, _, _, _) => AutoErrors.Agent;
     /// <summary>이 트레이를 끝낸다(일꾼이 기다렸다 바꾸고 다시 켠다)</summary>
@@ -44,7 +46,13 @@ public sealed class TrayUpdate : IDisposable
     public static readonly TimeSpan QuietWeb = TimeSpan.FromMinutes(5);
     /// <summary>일꾼이 새 판을 풀어 두는 자리(ErpAuto.Agent UpdateSwap.StagingFolder와 같음)</summary>
     public const string StagingFolder = "update";
-    private const string TriedFile = "update-tried.txt";
+    internal const string TriedFile = "update-tried.txt";
+    /// <summary>ERP 창이 열려 있던 채로 넘긴 때. 새로 켜진 트레이가 한 번 읽고 지운다</summary>
+    private const string ErpFile = "update-erp.txt";
+    /// <summary>이보다 오래된 것은 그 넘기기의 것이 아니다</summary>
+    private static readonly TimeSpan ErpMarkLife = TimeSpan.FromMinutes(10);
+    /// <summary>일꾼이 이만큼 안 켜지면 하루 쉰다(10분마다 끝없이 되풀이하지 않게)</summary>
+    private const int AgentTries = 3;
     /// <summary>해 본 판 파일의 꼬리: 아직 일꾼의 답을 듣기 앞이다</summary>
     private const string Handing = "?";
 
@@ -55,6 +63,8 @@ public sealed class TrayUpdate : IDisposable
     /// <summary>확인을 지난 zip(일꾼이 스스로 다시 보게 통째로 넘김)</summary>
     private byte[]? zip;
     private volatile bool applying;
+    /// <summary>넘기려 했는데 일꾼이 안 켜진 수</summary>
+    private int silent;
 
     public TrayUpdate(TrayUpdateParts parts)
     {
@@ -105,6 +115,12 @@ public sealed class TrayUpdate : IDisposable
         {
             try
             {
+                // 이 트레이가 끝나면 ERP 창도 닫힌다: 로그인이 풀려 오늘 저절로 회차를 놓치지 않게, 닫아도 될 때만(AC-18116.3)
+                if (parts.ErpOpen() && !engine.MayCloseErp())
+                {
+                    code = AutoErrors.Busy;
+                    return;
+                }
                 engine.RunUpdate(() =>
                 {
                     code = Hand(manifest, bytes);
@@ -116,8 +132,9 @@ public sealed class TrayUpdate : IDisposable
         if (began) done.Wait();
         if (began && code == null) return ApplyOutcome.Ready;
         applying = false;
-        // 일꾼이 안 켜졌거나 일하는 중이면 10분 뒤 다시. 받아 보고 거절했으면 하루 건너뛴다
-        if (!began || code == AutoErrors.Agent || code == AutoErrors.Busy) return ApplyOutcome.Busy;
+        // 일하는 중이거나 일꾼이 안 켜졌으면 10분 뒤 다시. 받아 보고 거절했거나 일꾼이 내리 안 켜지면 하루 건너뛴다
+        if (!began || code == AutoErrors.Busy || (code == AutoErrors.Agent && ++silent < AgentTries)) return ApplyOutcome.Busy;
+        silent = 0;
         zip = null;
         return ApplyOutcome.RolledBack;
     }
@@ -130,6 +147,8 @@ public sealed class TrayUpdate : IDisposable
             File.Delete(ReadyFile.PathIn(parts.DataDir, manifest.Version));
             Directory.CreateDirectory(parts.DataDir);
             WriteTried(manifest.Version + Handing);
+            if (parts.ErpOpen()) File.WriteAllText(ErpPath(parts.DataDir), parts.Now().ToString("o", CultureInfo.InvariantCulture));
+            else Forget(ErpPath(parts.DataDir));
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
@@ -140,6 +159,7 @@ public sealed class TrayUpdate : IDisposable
         if (code != null)
         {
             Forget(TriedPath);
+            Forget(ErpPath(parts.DataDir));
             return code;
         }
         try { WriteTried(manifest.Version); }
@@ -147,21 +167,11 @@ public sealed class TrayUpdate : IDisposable
         return null;
     }
 
-    // ---- 자료 폴더의 두 파일 ----
+    // ---- 자료 폴더의 작은 파일들 ----
 
     private string TriedPath => Path.Combine(parts.DataDir, TriedFile);
 
     private void WriteTried(string text) => File.WriteAllText(TriedPath, text, new UTF8Encoding(false));
-
-    /// <summary>
-    /// 바꾸기를 끝내지 못한 채 PC가 꺼졌다: 풀어 둔 새 파일이 그대로 남아 있다(일꾼은 되돌린 뒤 그 자리를 치우고, 못 지운 것은 .bad다).
-    /// 새 판이 켜져 보지도 못했으므로 되돌아온 것이 아니다
-    /// </summary>
-    private bool NeverSwapped()
-    {
-        var staging = Path.Combine(parts.AppDir, StagingFolder);
-        return Directory.Exists(staging) && Directory.GetFiles(staging).Any(f => !f.EndsWith(".bad", StringComparison.OrdinalIgnoreCase));
-    }
 
     /// <summary>넘겨서 바꿔 봤는데 앞 판이 다시 켜진 판. 없으면 null</summary>
     private string? ReadTried()
@@ -171,18 +181,24 @@ public sealed class TrayUpdate : IDisposable
             var info = new FileInfo(TriedPath);
             if (!info.Exists) return null;
             var text = info.Length <= 32 ? File.ReadAllText(TriedPath) : "";
-            if (SemVer.TryParse(text, out var version) && SemVer.TryParse(parts.Current, out var now) && version > now && !NeverSwapped()) return text;
+            if (SemVer.TryParse(text, out var version) && SemVer.TryParse(parts.Current, out var now))
+            {
+                // 그 판(이나 더 새 판)으로 켜졌다: 준비 신호를 쓰기 앞에 죽으면 앞 판으로 돌아가므로, 지우기는 SayReady가 한다
+                if (version <= now) return null;
+                // 가는 도중에 PC가 꺼져 푼 파일이 그대로면 새 판이 켜져 보지도 못한 것이다
+                if (!HalfSwap.Mixed(parts.AppDir)) return text;
+            }
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
             return null;
         }
-        // 그 판(이나 더 새 판)으로 켜졌거나, 바꿔 보지 못했다(답을 듣기 앞이면 판으로 읽히지 않는다) → 다시 받아도 된다
+        // 바꿔 보지 못했다(답을 듣기 앞이면 판으로 읽히지 않는다) → 다시 받아도 된다
         Forget(TriedPath);
         return null;
     }
 
-    /// <summary>켜진 트레이가 창구까지 연 뒤 부른다(AC-18116.4): 일꾼이 기다리는 이 판의 준비 신호. 다른 판의 것은 지운다</summary>
+    /// <summary>켜진 트레이가 창구까지 연 뒤 부른다(AC-18116.4): 일꾼이 기다리는 이 판의 준비 신호. 다른 판의 것과, 이 판까지의 '해 본 판'은 지운다</summary>
     public static void SayReady(string dataDir, string version)
     {
         try
@@ -194,8 +210,31 @@ public sealed class TrayUpdate : IDisposable
                 if (!string.Equals(file, mine, StringComparison.OrdinalIgnoreCase)) Forget(file);
             }
             File.WriteAllText(mine, "");
+            var tried = Path.Combine(dataDir, TriedFile);
+            if (File.Exists(tried) && SemVer.TryParse(File.ReadAllText(tried), out var last) && SemVer.TryParse(version, out var now) && last <= now) Forget(tried);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+    }
+
+    private static string ErpPath(string dataDir) => Path.Combine(dataDir, ErpFile);
+
+    /// <summary>방금 새 판으로 바뀌었고(또는 되돌아왔고) 그때 ERP 창이 열려 있었나. 한 번만 참이다</summary>
+    public static bool TakeErpMark(string dataDir, DateTimeOffset now)
+    {
+        var file = ErpPath(dataDir);
+        try
+        {
+            return File.Exists(file) && DateTimeOffset.TryParse(File.ReadAllText(file), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+                && (now - at).Duration() <= ErpMarkLife;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            return false;
+        }
+        finally
+        {
+            Forget(file);
+        }
     }
 
     private static void Forget(string file)

@@ -58,6 +58,12 @@ public interface IFstatDriver
     /// <summary><see cref="RxExport"/>와 같은 표를 불러오기로 받는다(기간이라 저장을 더 오래 기다림)</summary>
     string SheetSlip(bool patients, string folder, CancellationToken cancel);
 
+    /// <summary>
+    /// 저절로 불러올 때만(spec uis-helper AC-18118.3): 사람이 쓰기 시작했으면 참. 누르기 바로 앞마다 보고 참이면 누르지 않고 E-AUTO-CANCELLED로 던진다.
+    /// 이미 누른 저장은 끝까지 한다. null(ERP 회차 · 버튼 불러오기)이면 보지 않는다
+    /// </summary>
+    Func<bool>? Interrupted { get; set; }
+
     /// <summary>운전기가 마지막으로 넣은 입력(클릭) 시각(유닉스 ms, 없으면 0)</summary>
     long LastInputAt { get; }
 

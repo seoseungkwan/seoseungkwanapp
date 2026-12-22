@@ -86,7 +86,11 @@ internal sealed class DoorRig : IDisposable
             Idle = Rig.Idle,
             Store = Store,
             QuietLock = Lock,
-            Now = () => Rig.Clock.Now,
+            Now = () =>
+            {
+                Interlocked.Exchange(ref OnNow, null)?.Invoke();
+                return Rig.Clock.Now;
+            },
         };
         tune?.Invoke(parts);
         Door = new DoorServer(parts, port: 0);
@@ -115,6 +119,7 @@ internal sealed class DoorRig : IDisposable
             Today = () => AgentKit.Today,
             TakeLock = () => new MemoryStream(),
             Pause = _ => { },
+            LastInput = () => Rig.Idle.LastInput.ToUnixTimeMilliseconds(),
         };
         Served = Task.Factory.StartNew(() =>
         {
@@ -137,6 +142,9 @@ internal sealed class DoorRig : IDisposable
         client.Data("uis.pair", new JsonObject { ["clinic"] = clinic });
         return client;
     }
+
+    /// <summary>창구가 다음에 시각을 볼 때(짝을 확인한 바로 뒤) 한 번 한다</summary>
+    public Action? OnNow;
 
     public string[] Leftovers() => Directory.GetFileSystemEntries(AgentKit.Folders(Temp).Out);
 

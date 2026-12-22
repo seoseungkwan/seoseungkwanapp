@@ -22,7 +22,7 @@ internal sealed class DoorCommands
     private readonly Func<bool> lost;
     private readonly Func<PullSession?> pull;
     private readonly Action<PullSession> setPull;
-    private readonly Action use;
+    private readonly Action begin, use;
     /// <summary>이 연결이 못 쓰는 까닭. null = 짝을 맺음</summary>
     private string? refusal = DoorErrors.NotPaired;
     /// <summary>짝을 맺은 때의 자료 도장. 그 뒤 [병원 연결 지우기]를 누르면 달라진다</summary>
@@ -32,7 +32,7 @@ internal sealed class DoorCommands
     /// <summary>이 연결이 마지막에 청한 불러오기가 저절로였나(uis.quiet.done이 누구의 끝인지)</summary>
     private bool lastQuiet;
 
-    public DoorCommands(DoorParts parts, Dispatcher dispatcher, QuietLink quiet, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull, Action use)
+    public DoorCommands(DoorParts parts, Dispatcher dispatcher, QuietLink quiet, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull, Action begin, Action use)
     {
         this.parts = parts;
         this.dispatcher = dispatcher;
@@ -40,6 +40,7 @@ internal sealed class DoorCommands
         this.lost = lost;
         this.pull = pull;
         this.setPull = setPull;
+        this.begin = begin;
         this.use = use;
     }
 
@@ -49,9 +50,14 @@ internal sealed class DoorCommands
 
     public void Register(CommandTable table)
     {
-        Hello.Register(dispatcher, table, HelloMode.Direct, () => parts.OnHello(), TrayState.ProductVersion);
+        Hello.Register(dispatcher, table, HelloMode.Direct, () =>
+        {
+            begin();
+            parts.OnHello();
+        }, TrayState.ProductVersion);
         dispatcher.Register("uis.pair", (r, sink) =>
         {
+            begin();
             Pair(Text(r, "clinic"));
             sink.Send(Envelope.Result(r.Id, new JsonObject { ["paired"] = true }));
         });
@@ -72,7 +78,7 @@ internal sealed class DoorCommands
         Patient("uis.store.load", r => parts.Store.Load(Text(r, "name")) is byte[] bytes ? "{\"data\":\"" + Convert.ToBase64String(bytes) + "\"}" : "{\"data\":null}");
         On("uis.store.save", r =>
         {
-            parts.Store.Save(Text(r, "name"), r.Args.GetProperty("part").GetInt32(), r.Args.GetProperty("parts").GetInt32(), Text(r, "data"));
+            parts.Store.While(stamp, () => parts.Store.Save(Text(r, "name"), r.Args.GetProperty("part").GetInt32(), r.Args.GetProperty("parts").GetInt32(), Text(r, "data")));
             return Saved();
         });
 
@@ -80,15 +86,23 @@ internal sealed class DoorCommands
         {
             var ok = r.Args.GetProperty("ok").GetBoolean();
             // 버튼으로 한 것은 끝낸 때만 알려 온다: 사람이 되는 것을 봤으니 이제부터 저절로 한다(AC-18118.5)
-            if (ok && !lastQuiet && !quiet.Ours) parts.Store.QuietDone = Ymd.Today(parts.Now());
-            else quiet.Ended(ok);
+            if (ok && !lastQuiet && !quiet.Ours)
+            {
+                var today = Ymd.Today(parts.Now());
+                parts.Store.While(stamp, () => parts.Store.QuietDone = today);
+                return Nothing;
+            }
+            quiet.Ended(ok);
+            // 못 했다고 알린 쪽은 남은 부탁이 없다: 닫는 것을 잊어도 회차 스레드를 놓는다(AC-18118.4)
+            if (!ok && mine is { Quiet: true } left) left.Close();
             return Nothing;
         });
 
         // read만 짝 앞에도 된다: 조용한 쪽은 열쇠로 병원을 알아낸 뒤 짝을 맺는다(AC-18118.7)
-        var keep = Guard("uis.key", (r, sink) => Reply(r, sink, KeyOf(quiet.Keep(Text(r, "key"), parts.Store.Clinic))));
+        var keep = Guard("uis.key", (r, sink) => Reply(r, sink, KeyOf(parts.Store.While(stamp, () => quiet.Keep(Text(r, "key"), parts.Store.Clinic)))));
         dispatcher.Register("uis.key", (r, sink) =>
         {
+            begin();
             if (Text(r, "key") == UploadKeyStore.Read) Reply(r, sink, KeyOf(quiet.Read()));
             else keep(r, sink);
         });
@@ -111,10 +125,14 @@ internal sealed class DoorCommands
         {
             var codes = r.Args.GetProperty("codes");
             if (!codes.TryGetProperty("v", out var v) || v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var version) || version != 1) throw new HelperException(ErrorCodes.BadMessage);
+            // 두 칸이 없는 글을 그대로 두면 읽을 때 코드가 하나도 없는 것이 된다(AC-18114.5)
+            if (!IsObject(codes, "counts") || !IsObject(codes, "sales")) throw new HelperException(ErrorCodes.BadMessage);
             parts.Engine.SetCodes(codes.GetRawText());
             return Saved();
         });
     }
+
+    private static bool IsObject(JsonElement at, string name) => at.TryGetProperty(name, out var one) && one.ValueKind == JsonValueKind.Object;
 
     private static JsonObject KeyOf(string key) => new() { ["key"] = key };
 
@@ -124,13 +142,17 @@ internal sealed class DoorCommands
 
     private static string Text(Request r, string name) => r.Args.GetProperty(name).GetString()!;
 
-    /// <summary>짝을 맺은 연결만 받는 명령. 불러오기 중이면 '명령이 있었다'고 적는다(AC-18105.3)</summary>
+    /// <summary>
+    /// 짝을 맺은 연결만 받는 명령. 불러오기 중이면 '명령이 있었다'고 적는다(AC-18105.3). 상태 읽기는 뺀다: 불러오던 웹 일꾼이 죽어도
+    /// 화면은 상태를 계속 묻는다
+    /// </summary>
     private Action<Request, IReplySink> Guard(string cmd, Action<Request, IReplySink> run) => (r, sink) =>
     {
+        begin();
         if (refusal == null && stamp != parts.Store.Stamp) refusal = DoorErrors.NotPaired;
         if (refusal != null) throw new HelperException(refusal);
         if (cmd != StateName) use();
-        var session = mine;
+        var session = cmd == StateName ? null : mine;
         session?.Enter();
         try { run(r, sink); }
         finally { session?.Leave(); }
@@ -170,7 +192,7 @@ internal sealed class DoorCommands
         if (lastQuiet && !quiet.Idle) throw new HelperException(AutoErrors.NotIdle);
         var session = new PullSession(parts, lastQuiet, lost);
         if (!parts.Queue.TryStart(e => e.RunPull(session.Run), parts.StartWait)) throw new HelperException(AutoErrors.Busy);
-        if (lastQuiet) quiet.Started();
+        if (lastQuiet) quiet.Started(session);
         setPull(session);
         if (session.WaitOpen() is string code) throw new HelperException(code);
         mine = session;

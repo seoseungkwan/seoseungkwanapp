@@ -104,6 +104,8 @@ internal sealed class FakeTable : IFstatDriver
     public bool RxClick(int slot, CancellationToken cancel)
     {
         Assert.InRange(slot, 0, Visible - 1);
+        Clicking?.Invoke();
+        if (Interrupted?.Invoke() == true) throw new FstatException(FstatCodes.Cancelled);
         Clicks.Add(slot);
         var line = Top + slot;
         if (!ClickWorks || Stuck(line)) return false;
@@ -184,6 +186,9 @@ internal sealed class FakeTable : IFstatDriver
     public string Again(int report, string folder, CancellationToken cancel) => Others.Again(report, folder, cancel);
     public string? PickRow(int report, int row, string folder, CancellationToken cancel) =>
         report == 4 && VisitPatientsPicked != null ? Put(VisitPatientsPicked, folder) : Others.PickRow(report, row, folder, cancel);
+    public Func<bool>? Interrupted { get; set; }
+    /// <summary>줄을 누르기 바로 앞(시험이 사람 입력을 넣는 자리)</summary>
+    public Action? Clicking;
     public long LastInputAt => 0;
     public event Action<long>? InputSent;
 }

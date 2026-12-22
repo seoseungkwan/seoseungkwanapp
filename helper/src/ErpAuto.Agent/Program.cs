@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Principal;
 using System.Threading;
 using ErpAuto.Core.Contracts;
@@ -44,8 +45,15 @@ internal static class Program
         {
             return 5;
         }
-        // 이 관을 쥔 일꾼은 하나뿐이라(FILE_FLAG_FIRST_PIPE_INSTANCE) 바꾸는 중인 다른 일꾼이 없다
+        // 이 관을 쥔 일꾼은 하나뿐이라(FILE_FLAG_FIRST_PIPE_INSTANCE) 바꾸는 중인 다른 일꾼이 없다.
+        // 앞 바꾸기가 도중에 끊겨 두 판의 파일이 섞였을 수 있다: 여기까지는 이 exe와 윈도 것만 쓰고, 다른 DLL을 쓰는 일은 되돌린 뒤 Serve에서 처음 읽힌다
         UpdateSwap.CleanUp(app);
+        return Serve(pipe, folders, app, session);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Serve(System.IO.Pipes.NamedPipeServerStream pipe, RunFolders folders, string app, int session)
+    {
         using (pipe)
         using (var driver = new FstatDriver())
         {

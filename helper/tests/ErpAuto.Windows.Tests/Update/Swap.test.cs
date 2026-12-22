@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
@@ -53,7 +54,7 @@ public class SwapTests
         Assert.Empty(pc.Did);
     }
 
-    [Fact(DisplayName = "AC-18116.1 트레이가 끝나기를 기다린 뒤 파일을 갈고 트레이를 켠다. 준비 신호가 오면 끝이고 옛 파일은 지운다")]
+    [Fact(DisplayName = "AC-18116.1 트레이가 끝나기를 기다린 뒤 파일을 갈고 트레이를 켠다. 준비 신호가 오면 끝이고 옛 파일은 다음에 일꾼이 켜질 때 지운다")]
     public void Swaps()
     {
         using var pc = new FakeInstall();
@@ -68,8 +69,11 @@ public class SwapTests
         Assert.Equal(new[] { "gone:old core", "start:core 1.2.0" }, pc.Did);
         Assert.Equal("new 1.2.0", File.ReadAllText(Path.Combine(pc.App, "New.dll")));
         Assert.Equal("1.2.0.0", AssemblyName.GetAssemblyName(Path.Combine(pc.App, "ErpAuto.exe")).Version!.ToString());
-        Assert.Empty(Directory.GetFiles(pc.App, "*.old"));
         Assert.False(Directory.Exists(Path.Combine(pc.App, UpdateSwap.StagingFolder)));
+        Assert.Equal("old core", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll.old")));
+        UpdateSwap.CleanUp(pc.App);
+        Assert.Empty(Directory.GetFiles(pc.App, "*.old"));
+        Assert.Equal("core 1.2.0", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll")));
         // zip에 없는 파일은 그대로 두고, 설치 파일(app\ 밖)은 풀지 않는다
         Assert.Equal("old other", File.ReadAllText(Path.Combine(pc.App, "Other.dll")));
         Assert.False(File.Exists(Path.Combine(pc.App, "설치.cmd")));
@@ -123,6 +127,34 @@ public class SwapTests
         Assert.Null(swap.Stage(UpdateKit.Request(UpdateKit.Release())));
         Assert.True(swap.Apply());
         Assert.Equal(new[] { "gone:old core", "kill", "start:core 1.2.0" }, pc.Did);
+    }
+
+    private sealed class PowerCut : Exception { }
+
+    [Fact(DisplayName = "AC-18116.4 파일을 가는 어느 순간에 PC가 꺼져도 두 exe는 늘 제자리에 있고 다음 일꾼이 모두 옛것으로 되돌린다. 일꾼은 끝에서 둘째, 트레이는 맨 끝에 간다")]
+    public void PowerCutAnywhere()
+    {
+        for (var cut = 0; cut < 4; cut++)
+        {
+            using var pc = new FakeInstall();
+            var before = pc.Photo(pc.App);
+            var put = new List<string>();
+            pc.Putting = name =>
+            {
+                Assert.True(File.Exists(Path.Combine(pc.App, "ErpAuto.exe")) && File.Exists(Path.Combine(pc.App, "ErpAutoAgent.exe")));
+                if (put.Count == cut) throw new PowerCut();
+                put.Add(name);
+            };
+            var swap = pc.Swap();
+            Assert.Null(swap.Stage(UpdateKit.Request(UpdateKit.Release())));
+            Assert.Throws<PowerCut>(() => swap.Apply());
+            Assert.Equal("old tray", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.exe")));
+            Assert.Equal(cut == 3, put.Contains("ErpAutoAgent.exe"));
+            UpdateSwap.CleanUp(pc.App);
+            // 새로 생긴 dll 하나는 남아도 아무도 읽지 않는다
+            File.Delete(Path.Combine(pc.App, "New.dll"));
+            Assert.Equal(before, pc.Photo(pc.App));
+        }
     }
 
     [Fact(DisplayName = "AC-18116.4 바꾸는 중에 꺼진 PC: 다음에 일꾼이 켜질 때 두 판이 섞이지 않게 모두 옛것으로 되돌린다")]

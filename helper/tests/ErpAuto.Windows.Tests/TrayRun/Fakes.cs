@@ -114,7 +114,15 @@ internal sealed class FakeErp : IErpPort
         Order.Add("drop");
     }
 
-    public bool? OnErp() => Tab;
+    public bool? OnErp()
+    {
+        Order.Add("on");
+        return Tab;
+    }
+
+    /// <summary>열지 않고 볼 때의 답</summary>
+    public Func<bool?> Look = () => null;
+    public bool? Signed() => Look();
 }
 
 internal sealed class FakeStore : IRunStore

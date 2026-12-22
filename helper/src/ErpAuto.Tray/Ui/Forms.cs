@@ -171,6 +171,8 @@ public sealed class SettingsForm : Form
 
     private TrayState state = new();
     private ErpAutoSettings edit = ErpAutoSettings.Defaults();
+    /// <summary>고치기 시작할 때의 설정. [저장]은 이것과 달라진 칸만 바꾼다(그 사이 웹에서 바꾼 것을 덮지 않게)</summary>
+    private ErpAutoSettings seen = ErpAutoSettings.Defaults();
     private bool quiet;
 
     public bool Dirty { get; private set; }
@@ -430,7 +432,11 @@ public sealed class SettingsForm : Form
             next.Text = s.NextLine;
             version.Text = Texts.VersionLine(s.Version);
 
-            if (!Dirty) edit = Copy(s.Settings);
+            if (!Dirty)
+            {
+                edit = Copy(s.Settings);
+                seen = Copy(s.Settings);
+            }
             on.Checked = s.Settings.Auto.On && s.CanTurnOn;
             on.Text = on.Checked ? Texts.On : Texts.Off;
             on.BackColor = on.Checked ? Look.Accent : Color.White;
@@ -808,7 +814,8 @@ public sealed class SettingsForm : Form
         s.Auto.On = state.Settings.Auto.On;
         s.ScheduleOwner = state.Settings.ScheduleOwner;
         s.CodesJson = Texts.TidyRules(s.CodesJson);
-        Emit(new UiCommand { Kind = UiCommandKind.SaveSettings, Settings = s });
+        seen.CodesJson = Texts.TidyRules(seen.CodesJson);
+        Emit(new UiCommand { Kind = UiCommandKind.SaveSettings, Settings = s, Base = seen });
         Dirty = false;
         return true;
     }
@@ -1218,6 +1225,14 @@ public sealed class ToastForm : Form
                 AddButton(Texts.ShowLog, UiCommandKind.Exit, false);
                 closeTimer.Start();
                 break;
+            case TrayPhase.Failed when s.Fail is { Day: "" }:
+                // 어느 날을 못 채운 것이 아니라 지금 로그인이 풀려 있다(새 판으로 바뀐 뒤 ERP 창을 다시 열어 봄)
+                dot.ForeColor = Look.Negative;
+                head.Text = Texts.Title;
+                Body = AutoErrors.Now(s.Fail.Code) + ".";
+                Line(Body);
+                AddButton(Texts.OpenErpShort, UiCommandKind.OpenErpWindow, true);
+                break;
             case TrayPhase.Failed when s.Fail != null:
                 dot.ForeColor = Look.Negative;
                 head.Text = Texts.FailHead(s.Fail.Day);
@@ -1332,8 +1347,8 @@ public sealed class TrayView : ITrayView
         {
             if (c.Kind == UiCommandKind.Exit) return; // [기록 보기] 자리 — 설정 창을 연다
             if (c.Kind == UiCommandKind.SkipToday || c.Kind == UiCommandKind.RetryNow || c.Kind == UiCommandKind.RetryRange) toast.Hide();
-            // 기간 끝 알림은 저절로 닫히지 않으니 [ERP 열기]를 누르면 닫는다
-            if (c.Kind == UiCommandKind.OpenErpWindow && shownPhase == TrayPhase.RangeDone) toast.Hide();
+            // 기간 끝 · 로그인 필요 알림은 저절로 닫히지 않으니 [ERP 열기]를 누르면 닫는다
+            if (c.Kind == UiCommandKind.OpenErpWindow && (shownPhase == TrayPhase.RangeDone || shownPhase == TrayPhase.Failed)) toast.Hide();
             Command?.Invoke(c);
         };
         toast.ShowLogAsked += () =>

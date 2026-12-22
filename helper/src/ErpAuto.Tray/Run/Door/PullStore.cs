@@ -58,6 +58,14 @@ public sealed class PullStore
     /// <summary>[병원 연결 지우기]마다 하나씩 는다. 그 앞에 맺은 연결은 짝부터 다시 맺는다</summary>
     public int Stamp { get; private set; }
 
+    /// <summary>
+    /// 짝을 확인한 때의 도장이 그대로일 때만 쓴다: 확인한 바로 뒤에 [병원 연결 지우기]를 눌러도 하던 저장이 뒤늦게 남지 않는다(AC-18102.4)
+    /// </summary>
+    internal T While<T>(int stamp, Func<T> write)
+    {
+        lock (gate) return stamp == Stamp ? write() : throw Fail(DoorErrors.NotPaired);
+    }
+
     /// <summary>올리기 열쇠 · 저절로 연 기록도 여기 둔다: <see cref="Clear"/>가 함께 지운다(AC-18118.7)</summary>
     public string Folder => dir;
 

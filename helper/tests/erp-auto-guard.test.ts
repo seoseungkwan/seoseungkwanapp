@@ -195,13 +195,14 @@ describe('REQ-17021 울타리 — 모든 ErpAuto C# 소스', () => {
     expect(hits(reg, [/\.SetValue\(/])).toEqual([])
   })
 
-  it('AC-17021.2 설치 스크립트(helper/install-erp-auto/*.ps1 · *.cmd)의 레지스트리 자리는 오류 보고 빼기 둘뿐이다', () => {
+  it('AC-17021.2 설치 스크립트(helper/install-erp-auto/*.ps1 · *.cmd)의 레지스트리 자리는 오류 보고 빼기 셋뿐이다', () => {
     const dir = path.join(ROOT, 'helper', 'install-erp-auto')
     const scripts = walk(dir).filter((f) => /\.(ps1|cmd)$/i.test(f))
     expect(scripts.length, 'helper/install-erp-auto에 설치 스크립트가 있어야 한다').toBeGreaterThanOrEqual(3)
     const allowed = new Set([
       'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\ExcludedApplications',
       'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\ErpAutoAgent.exe',
+      'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\ErpAuto.exe',
     ])
     for (const file of scripts) {
       const code = text(file)

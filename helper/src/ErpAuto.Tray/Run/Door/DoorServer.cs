@@ -35,6 +35,13 @@ public sealed class DoorParts
     public Action PairChanged { get; set; } = () => { };
     /// <summary>불러오기 중 이만큼 아무 명령이 없으면 닫는다(AC-18105.3)</summary>
     public TimeSpan Silence { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// 이만큼 파일 · 진행 · 끝 · 새 부탁이 하나도 없으면 웹이 next를 계속 물어도 닫는다(AC-18105.3).
+    /// 표 하나는 백업을 기다려도 39분이면 끝나므로 정상 불러오기는 걸리지 않는다
+    /// </summary>
+    public TimeSpan Stall { get; set; } = TimeSpan.FromMinutes(45);
+    /// <summary>불러오기 중 ERP 저절로 회차에 비킬 때인지 보는 간격(AC-18105.4)</summary>
+    public TimeSpan YieldBeat { get; set; } = TimeSpan.FromSeconds(5);
     /// <summary>uis.pull.next가 사건을 기다리는 때(AC-18105.2)</summary>
     public TimeSpan NextWait { get; set; } = TimeSpan.FromSeconds(3);
     /// <summary>회차 스레드가 부탁을 집기를 기다리는 때. 넘으면 E-AUTO-BUSY</summary>
@@ -99,12 +106,19 @@ public sealed class DoorServer : IDisposable
     private Dispatcher Connect(HostSignal signal)
     {
         var dispatcher = new Dispatcher(Table);
-        Use();
-        // 새 연결은 앞 연결이 보내다 만 조각에 이어 붙지 않는다
-        parts.Store.DropParts();
+        var begun = false;
+        // 자리를 얻은 연결의 첫 명령에서 한다: 바쁘다고 거절될 연결도 여기까지는 온다
+        void Begin()
+        {
+            if (begun) return;
+            begun = true;
+            Use();
+            // 새 연결은 앞 연결이 보내다 만 조각에 이어 붙지 않는다
+            parts.Store.DropParts();
+        }
         // 사람에게 비킬 때 하던 불러오기를 바로 닫아 자리를 빨리 비운다(AC-18118.4)
         signal.QuietStop?.Register(() => pull?.Close());
-        new DoorCommands(parts, dispatcher, Quiet.Link(signal.QuietStop != null), () => signal.ConnectionLost, () => pull, p => pull = p, Use).Register(Table);
+        new DoorCommands(parts, dispatcher, Quiet.Link(signal.QuietStop != null), () => signal.ConnectionLost, () => pull, p => pull = p, Begin, Use).Register(Table);
         return dispatcher;
     }
 

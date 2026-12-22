@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
 using ErpAuto.Tray.Run.Door;
@@ -149,6 +151,8 @@ public sealed class RunEngine
     private UisLink uis;
     /// <summary>이때까지 저절로 돌지 않는다(환자 엑셀이 남았을 수 있음, AC-17011.16). 사람이 누른 회차는 된다</summary>
     private DateTimeOffset? quietUntil;
+    /// <summary>이때까지 자료를 저절로 불러오지 않는다(불러오던 엑셀이 남았을 수 있음, spec uis-helper AC-18118.3). ERP 회차 · 버튼 불러오기는 그대로 된다</summary>
+    private DateTimeOffset? pullQuietUntil;
     private int runNo;
     /// <summary>회차가 도는 중(그동안 시간표 · 다른 채우기는 시작하지 않음, AC-17023.3)</summary>
     private volatile bool busy;
@@ -251,12 +255,87 @@ public sealed class RunEngine
         var s = store.ReadSettings();
         var st = store.ReadState(Ymd.Today(now));
         var slot = QuietTimes.Slot(s, st, now);
-        if (slot == null || s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule() || (quietUntil != null && now < quietUntil)) return null;
+        if (slot == null || s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule() || (quietUntil != null && now < quietUntil) || (pullQuietUntil != null && now < pullQuietUntil)) return null;
         lock (gate)
         {
             if (s.Auto.On && pending.Count > 0) return null;
         }
         return DueJobs(s, st, now).Count == 0 ? slot : null;
+    }
+
+    /// <summary>불러오기가 ERP 저절로 회차를 기다리게 하는 한도 · 자정이 이만큼 남으면 더 기다리게 하지 않음(AC-18105.4)</summary>
+    private static readonly TimeSpan PullGrace = TimeSpan.FromMinutes(30), LastHour = TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// since에 시작한 불러오기가 오늘의 ERP 저절로 회차에 비킬 때인가(AC-18105.4): 채울 시각이 지났고 그날 것이 남았는데, 그 시각과 불러오기 시작 가운데
+    /// 늦은 쪽에서 30분이 지났거나 자정까지 한 시간이 안 남았다. 놓친 날만 남았으면 비키지 않는다. 회차 스레드에서만 부른다
+    /// </summary>
+    public bool PullYields(DateTimeOffset since)
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = store.ReadSettings();
+        var at = Ymd.At(today, s.Auto.Hour, s.Auto.Minute);
+        if (now < at || s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule() || (quietUntil != null && now < quietUntil)) return false;
+        if (now - (since > at ? since : at) < PullGrace && Ymd.At(Ymd.AddDays(today, 1), 0, 0) - now > LastHour) return false;
+        var target = ScheduleRules.TargetDay(s.Auto, today);
+        return DueJobs(s, store.ReadState(today), now).Any(job => job.Day == target);
+    }
+
+    /// <summary>불러오던 엑셀이 남았을 수 있다(번호는 <see cref="AutoErrors.MayRemain"/>): 저절로 불러오기만 쉰다</summary>
+    public void PullRemains(string code)
+    {
+        if (RestUntil(code, p.Clock.Now) is { } until && (pullQuietUntil == null || pullQuietUntil < until)) pullQuietUntil = until;
+    }
+
+    /// <summary>
+    /// 로그인해 둔 ERP 창을 닫아도 되나(새 판으로 바꾸기, AC-18116.3): 오늘 저절로 회차가 있으면 그것이 끝난 뒤, 없으면 PC를 2분 넘게 안 쓰거나 잠겼을 때.
+    /// 회차 스레드에서만 부른다
+    /// </summary>
+    public bool MayCloseErp()
+    {
+        var now = p.Clock.Now;
+        var today = Ymd.Today(now);
+        var s = store.ReadSettings();
+        var st = store.ReadState(today);
+        var runs = AutoSwitch.IsOn(s, st) && s.ScheduleOwner == ScheduleOwner.Standalone && p.OwnSchedule()
+            && s.Auto.Days.Contains(Ymd.Weekday(ScheduleRules.TargetDay(s.Auto, today)));
+        if (!runs) return p.Idle.Locked || now - p.Idle.LastInput >= IdleGate.IdleFor;
+        lock (gate)
+        {
+            if (pending.Count > 0) return false;
+        }
+        return now >= Ymd.At(today, s.Auto.Hour, s.Auto.Minute) && DueJobs(s, st, now).Count == 0;
+    }
+
+    /// <summary>
+    /// 새 판으로 바꾸느라 닫힌 ERP 창을 다시 열어(작게 내려 둠) 로그인이 살아 있나 본다. 풀렸으면 '로그인 필요' 알림을 바로 띄운다(AC-18116.3).
+    /// 주소가 마감일지로 열렸다가 로그인 화면으로 넘어갈 수 있어 hold 동안 그대로일 때만 살아 있다고 본다. 못 보면 '확인 전' 그대로다
+    /// </summary>
+    public void ReopenErp(TimeSpan limit, TimeSpan hold, TimeSpan beat)
+    {
+        if (p.Erp.OnErp() == null) return;
+        p.Erp.Minimize();
+        var watch = Stopwatch.StartNew();
+        TimeSpan? since = null;
+        for (; watch.Elapsed < limit; Thread.Sleep(beat))
+        {
+            var signed = p.Erp.Signed();
+            if (signed == null) since = null;
+            else if (signed == true && watch.Elapsed - (since ??= watch.Elapsed) < hold) continue;
+            else
+            {
+                erp = signed == true ? ErpLink.LoggedIn : ErpLink.LoginNeeded;
+                erpAt = p.Clock.Now;
+                if (signed == false)
+                {
+                    phase = TrayPhase.Failed;
+                    failView = new FailView { Code = AutoErrors.ErpLogin, Final = true };
+                }
+                break;
+            }
+        }
+        SafePublish();
     }
 
     /// <summary>불러오기를 열 때 일꾼이 본 의사랑 통계 상태(AC-18105.2). 모르면 그대로</summary>
@@ -814,11 +893,12 @@ public sealed class RunEngine
                     else
                     {
                         p.Erp.Minimize();
+                        // 쪽지가 이미 가 있다: 화면에 알리다 난 오류로 ERP가 채우는 것을 놓치지 않는다
                         fillStep = 4;
-                        Publish();
+                        SafePublish();
                         var report = p.Erp.WaitReport(FillWait);
                         fillStep = 5;
-                        Publish();
+                        SafePublish();
                         if (report == null) p.Erp.Drop();
                         else
                         {
@@ -870,8 +950,7 @@ public sealed class RunEngine
         }
         if (o.Held) Hold(job.Day, today);
         // 환자 엑셀이 남았을 수 있으면 저절로 더 받지 않는다: 다운로드 폴더 쪽은 그 달력 날 끝까지, 받는 폴더 쪽은 10분(AC-17011.16)
-        if (o.Code == AutoErrors.UisSaveFile) Quiet(Ymd.At(Ymd.AddDays(today, 1), 0, 0));
-        else if (o.Code == AutoErrors.UisLeft) Quiet(now + RetryRule.Wait);
+        if (RestUntil(o.Code, now) is { } until) Quiet(until);
         else if (good) quietUntil = null;
 
         // 채운 날의 직접 넣을 칸 = 늘 있는 하나(주사1회환자) + 그날 넣지 못한 칸 + ERP가 받지 않은 칸(AC-17016.3). 못 한 날 · 건너뛴 날은 ERP가 받지 않은 칸만
@@ -1135,6 +1214,14 @@ public sealed class RunEngine
         catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { return new CodesNote { Kind = CodesNoteKind.Fail, Code = AutoErrors.Agent }; }
     }
 
+    /// <summary>엑셀이 남았을 수 있을 때 저절로 쉬는 끝: 다운로드 폴더 쪽은 그 달력 날 끝까지, 받는 폴더 쪽은 10분. 그 밖은 null</summary>
+    private static DateTimeOffset? RestUntil(string? code, DateTimeOffset now) => code switch
+    {
+        AutoErrors.UisSaveFile => Ymd.At(Ymd.AddDays(Ymd.Today(now), 1), 0, 0),
+        AutoErrors.UisLeft => now + RetryRule.Wait,
+        _ => null,
+    };
+
     /// <summary>저절로 쉬는 끝은 늦은 쪽으로만 옮긴다(하루 쉬기가 10분으로 줄지 않게)</summary>
     private void Quiet(DateTimeOffset until)
     {
@@ -1173,6 +1260,7 @@ public sealed class RunEngine
                     {
                         c.Settings.Auto.On = s.Auto.On;
                         c.Settings.ScheduleOwner = s.ScheduleOwner;
+                        if (c.Base != null) KeepOthers(c.Settings, c.Base, s);
                         store.WriteSettings(c.Settings);
                     }
                     break;
@@ -1193,6 +1281,17 @@ public sealed class RunEngine
         }
         // 회차 스레드가 기간 셈을 바꾸는 중일 수 있다: 알림이 한 번 못 가도 다음 알림이 간다
         SafePublish();
+    }
+
+    /// <summary>창에서 안 바꾼 칸(창이 보고 있던 것과 같음)은 저장된 값으로: 창이 열려 있는 동안 웹에서 바꾼 것을 덮지 않는다</summary>
+    private static void KeepOthers(ErpAutoSettings next, ErpAutoSettings seen, ErpAutoSettings saved)
+    {
+        var (a, b, c) = (next.Auto, seen.Auto, saved.Auto);
+        if ((a.Hour, a.Minute) == (b.Hour, b.Minute)) (a.Hour, a.Minute) = (c.Hour, c.Minute);
+        if (a.Days.SequenceEqual(b.Days)) a.Days = c.Days;
+        if (a.Which == b.Which) a.Which = c.Which;
+        if (a.Missed == b.Missed) a.Missed = c.Missed;
+        if (next.CodesJson == seen.CodesJson) next.CodesJson = saved.CodesJson;
     }
 
     public void Handle(UiCommand c)
@@ -1266,7 +1365,7 @@ public sealed class RunEngine
             case UiCommandKind.RetryNow:
             case UiCommandKind.RetryDay:
                 {
-                    var day = c.Kind == UiCommandKind.RetryDay && Ymd.IsValid(c.Day) ? c.Day! : failView?.Day ?? ScheduleRules.TargetDay(s.Auto, today);
+                    var day = c.Kind == UiCommandKind.RetryDay && Ymd.IsValid(c.Day) ? c.Day! : Ymd.IsValid(failView?.Day) ? failView!.Day : ScheduleRules.TargetDay(s.Auto, today);
                     Pending? had;
                     lock (gate)
                     {

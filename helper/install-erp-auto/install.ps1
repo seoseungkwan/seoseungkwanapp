@@ -17,9 +17,12 @@ $taskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;__USER_SID__)'
 # 받는 폴더 줄 권한(AC-17012.1): 세 칸 모두 주인 BA · 물려받기 끊음 · SY/BA 모두. 맨 위(Seoseungkwan)만 Users 읽기(이 폴더만)
 $topSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
 $innerSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-# 오류 보고 빼기(AC-17012.5): 일꾼이 죽어도 메모리 덤프가 남거나 보내지지 않게
+# 오류 보고 빼기(AC-17012.5): 일꾼 · 트레이(자료 불러오기 동안 엑셀을 메모리에 듦)가 죽어도 메모리 덤프가 남거나 보내지지 않게
 $werExcluded = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\ExcludedApplications'
-$werDumps = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAutoAgent.exe'
+$werDumps = @('HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAutoAgent.exe', 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAuto.exe')
+$werNames = @('ErpAutoAgent.exe', 'ErpAuto.exe')
+# 1.0.x의 옛 바로 가기가 안 지워지고 남았나
+$oldShortcut = $false
 
 function Test-Admin {
     $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
@@ -102,9 +105,13 @@ function Set-OutChain {
 
 function Set-WerExclusion {
     if (-not (Test-Path -LiteralPath $werExcluded)) { New-Item -Path $werExcluded -Force | Out-Null }
-    New-ItemProperty -LiteralPath $werExcluded -Name 'ErpAutoAgent.exe' -Value 1 -PropertyType DWord -Force | Out-Null
-    if (-not (Test-Path -LiteralPath $werDumps)) { New-Item -Path $werDumps -Force | Out-Null }
-    New-ItemProperty -LiteralPath $werDumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force | Out-Null
+    foreach ($name in $werNames) {
+        New-ItemProperty -LiteralPath $werExcluded -Name $name -Value 1 -PropertyType DWord -Force | Out-Null
+    }
+    foreach ($dumps in $werDumps) {
+        if (-not (Test-Path -LiteralPath $dumps)) { New-Item -Path $dumps -Force | Out-Null }
+        New-ItemProperty -LiteralPath $dumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force | Out-Null
+    }
 }
 
 function Get-ErpTaskFolder($service) {
@@ -158,6 +165,7 @@ function Set-DesktopShortcut {
         Copy-Item -LiteralPath $made -Destination (Join-Path $desktop '의사랑 도우미.lnk') -Force
         $old = Join-Path $desktop 'ERP 자동 마감.lnk'
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+        $script:oldShortcut = Test-Path -LiteralPath $old
         return $true
     }
     catch { return $false }
@@ -239,6 +247,7 @@ try {
     Write-Host "설치한 곳: $appDir"
     if ($shortcut) { Write-Host '설정 창은 바탕화면의 [의사랑 도우미]를 두 번 누르면 열립니다.' }
     else { Write-Host '바탕화면 아이콘은 못 만들었습니다. 오른쪽 아래 시계 옆 ^ 안의 의사랑 도우미 아이콘을 두 번 누르면 열립니다.' -ForegroundColor Yellow }
+    if ($oldShortcut) { Write-Host '바탕화면의 옛 아이콘 [ERP 자동 마감]은 못 지웠습니다. 직접 지워 주세요.' -ForegroundColor Yellow }
     Write-Host '프로그램은 컴퓨터를 켤 때마다 저절로 켜집니다.'
     Write-Host '다음 새 판부터는 저절로 받습니다.'
     Write-Host '처음 깔았으면 자동 채우기는 꺼져 있습니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'

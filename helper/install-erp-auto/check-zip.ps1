@@ -1,4 +1,4 @@
-﻿# 의사랑 도우미 zip 속 글 검사 (spec uis-helper AC-18116.6). 누구나 받을 수 있는 zip이라 판을 내기 앞에 본다
+﻿# 의사랑 도우미 zip 속 글 검사 (spec uis-helper AC-18116.7). 누구나 받을 수 있는 zip이라 판을 내기 앞에 본다
 # - 정해 둔 파일만 있는지, 비밀값(모든 파일) · 병원 이름 · 전화 · 주민번호 · 메일(우리가 만든 파일)이 없는지. 하나라도 걸리면 exit 1
 # - 찾은 값은 찍지 않는다(파일 이름과 무엇인지만). 환경 변수 UIS_ZIP_WORDS에 줄마다 낱말을 주면 그 낱말도 찾는다
 # - 저장소 맨 위에서: powershell -NoProfile -ExecutionPolicy Bypass -File helper/install-erp-auto/check-zip.ps1 -Zip dist/uis-helper-<판>.zip

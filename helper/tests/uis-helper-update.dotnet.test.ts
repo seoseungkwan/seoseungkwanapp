@@ -86,6 +86,38 @@ describe('REQ-18116 잇기 — 소스 글자', () => {
   })
 })
 
+describe('REQ-18116 반쯤 바뀐 채 켜짐 — 소스 글자', () => {
+  /** 메서드 하나의 글(다음 메서드 앞까지) */
+  const body = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to))
+
+  it('AC-18116.4 일꾼의 Main은 되돌리기(CleanUp)까지 제 코드와 윈도 것만 쓰고, 다른 DLL을 쓰는 일은 그 뒤 따로 읽힌다', () => {
+    const main = read('helper/src/ErpAuto.Agent/Program.cs')
+    expect(main).toMatch(/\[MethodImpl\(MethodImplOptions\.NoInlining\)\]\n\s+private static int Serve\(/)
+    const entry = body(main, 'private static int Main()', '[MethodImpl(MethodImplOptions.NoInlining)]')
+    expect(entry.indexOf('UpdateSwap.CleanUp(app);')).toBeGreaterThan(entry.indexOf('AgentPipe.Create('))
+    expect(entry.indexOf('return Serve(')).toBeGreaterThan(entry.indexOf('UpdateSwap.CleanUp(app);'))
+    expect(entry).not.toMatch(/FstatDriver|AgentSession|AgentOptions|PeerRule|TrayState/)
+  })
+
+  it('AC-18116.4 트레이의 Main은 화면 · 돌리기를 읽기 앞에 반쯤 바뀐 것부터 고친다', () => {
+    const main = read('helper/src/ErpAuto.Tray/Program.cs')
+    expect(main).toMatch(/\[MethodImpl\(MethodImplOptions\.NoInlining\)\]\n\s+private static int Open\(/)
+    const entry = body(main, 'private static int Main(', '[MethodImpl(MethodImplOptions.NoInlining)]')
+    expect(entry.indexOf('HalfSwap.Mend(')).toBeGreaterThan(0)
+    expect(entry.indexOf('return Open(args);')).toBeGreaterThan(entry.indexOf('HalfSwap.Mend('))
+    expect(entry).not.toMatch(/TrayWiring|ITrayView|ITrayRun/)
+    // 다른 DLL의 것을 쓰면 섞인 판을 읽게 된다
+    expect(read('helper/src/ErpAuto.Tray/Run/Update/HalfSwap.cs').match(/^using .*;$/gm)).toEqual(['using System;', 'using System.IO;', 'using System.Linq;', 'using System.Threading;'])
+  })
+
+  it('AC-18116.3 새 트레이는 준비 신호를 쓴 뒤에 열려 있던 ERP 창을 다시 연다', () => {
+    const windows = read('helper/src/ErpAuto.Tray/Run/Windows.cs')
+    expect(windows).toContain('ErpOpen = () => erp.IsOpen,')
+    expect(windows.indexOf('TrayUpdate.TakeErpMark(')).toBeGreaterThan(windows.indexOf('TrayUpdate.SayReady('))
+    expect(windows).toMatch(/if \(TrayUpdate\.TakeErpMark\([^\n]*\) run\.Post\(e => e\.ReopenErp\(/)
+  })
+})
+
 describe('REQ-18116 판 내기 — 판 번호 · 알림 파일 · 일감', () => {
   const YML = '.github/workflows/uis-helper.yml'
 
@@ -132,6 +164,9 @@ describe('REQ-18116 판 내기 — 판 번호 · 알림 파일 · 일감', () =>
     const yml = code(YML)
     expect(yml).toContain('helper/tests/ErpAuto.Core.Tests')
     expect(yml).toContain('helper/tests/ErpAuto.Windows.Tests')
+    // ERP 숫자 셈도 판을 내기 앞에 지난다
+    expect(yml).toMatch(/^\s+run: dotnet test helper\/tests\/ErpAuto\.Uis\.Tests -c Release$/m)
+    for (const at of ['helper/tests/ErpAuto.Uis.Tests/**', 'helper/tests/erp-auto/**']) expect(yml).toContain(`- '${at}'`)
     expect(yml).not.toMatch(/Fstat\.Tests|FakeFStat|ErpAuto\.sln/i)
     expect([...yml.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual(['HELPER_SIGN_KEY'])
     expect(yml).toMatch(/Remove-Item -LiteralPath \$keyFile -Force/)
@@ -269,6 +304,14 @@ describe('REQ-18117 이름과 첫 설치', () => {
     const uninstall = code(UNINSTALL)
     expect(uninstall).toContain("'의사랑 도우미.lnk'")
     expect(uninstall).toContain("'ERP 자동 마감.lnk'")
+  })
+
+  it('AC-18117.2 옛 바로 가기가 안 지워졌으면 노란 글로 알리고 설치는 그대로 끝낸다', () => {
+    const install = code('helper/install-erp-auto/install.ps1')
+    expect(install).toMatch(/\$script:oldShortcut = Test-Path -LiteralPath \$old/)
+    expect(install).toMatch(/if \(\$oldShortcut\) \{ Write-Host '바탕화면의 옛 아이콘 \[ERP 자동 마감\]은 못 지웠습니다\. 직접 지워 주세요\.' -ForegroundColor Yellow \}/)
+    // 알리기만 한다: 멈추거나 실패 번호를 내지 않는다
+    expect(install).not.toMatch(/oldShortcut[^\n]*(throw|exitCode|exit )/)
   })
 
   it('AC-18117.1 zip 이름은 웹이 주는 것과 같고 판은 ErpAuto.props에서 읽는다', () => {

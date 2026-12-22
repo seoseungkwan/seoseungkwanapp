@@ -246,11 +246,17 @@ public sealed class AgentClient : IAgentLink, IPullLink
         var pipe = connect();
         if (pipe != null) return pipe;
         startTask();
-        var until = DateTime.UtcNow + startWait;
+        var watch = Stopwatch.StartNew();
+        var again = StartAgain;
         for (;;)
         {
             pipe = connect();
-            if (pipe != null || DateTime.UtcNow > until) return pipe;
+            if (pipe != null || watch.Elapsed > startWait) return pipe;
+            if (watch.Elapsed >= again)
+            {
+                startTask();
+                again = watch.Elapsed + StartAgain;
+            }
             Thread.Sleep(250);
         }
     }

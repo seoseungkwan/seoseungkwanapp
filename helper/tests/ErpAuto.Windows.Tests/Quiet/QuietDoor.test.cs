@@ -245,6 +245,45 @@ public class QuietDoorTests
         Assert.Empty(rig.Browsers);
     }
 
+    [Fact(DisplayName = "AC-18118.4 저절로 하던 웹이 못 했다고 알리면 닫지 않은 불러오기도 닫아 자리를 비운다. 사람이 버튼으로 연 불러오기는 그대로다")]
+    public void FailedQuietClosesPull()
+    {
+        using var rig = new QuietRig().Used();
+        using var web = rig.Rig.Paired();
+        var button = web.Start();
+        Done(web, ok: false);
+        Thread.Sleep(300);
+        Assert.Equal("pull", web.State().GetProperty("busy").GetString());
+        web.Data("uis.pull.close", Args("pull", button));
+        Assert.True(Wait.For(() => !rig.Rig.Rig.Engine.Busy));
+
+        web.Start(quiet: true);
+        Done(web, ok: false);
+        Assert.True(Wait.For(() => !rig.Rig.Rig.Engine.Busy));
+    }
+
+    [Fact(DisplayName = "AC-18118.4 붙은 웹앱에 맡긴 일이 2시간에 끝나지 않으면 하던 불러오기도 닫는다")]
+    public void OfferedPullEndsWithTheLimit()
+    {
+        using var rig = new QuietRig().Used();
+        using var web = rig.Rig.Paired();
+        var step = rig.Tick();
+        QuietRig.Offered(web);
+        var pull = web.Start(quiet: true);
+        for (var i = 0; i < 2; i++)
+        {
+            rig.Pass(TimeSpan.FromMinutes(40));
+            web.Events(pull, web.Sheet(pull));
+        }
+        Thread.Sleep(200);
+        Assert.False(step.IsCompleted);
+        Assert.True(rig.Rig.Rig.Engine.Busy);
+        rig.Pass(TimeSpan.FromMinutes(40));
+        Assert.Equal(QuietStep.Failed, QuietRig.End(step));
+        Assert.True(Wait.For(() => !rig.Rig.Rig.Engine.Busy));
+        Assert.Equal("closed", web.Next(pull).GetProperty("state").GetString());
+    }
+
     [Fact(DisplayName = "AC-18118.4 맡긴 사이 사람이 PC를 쓰기 시작하면 due를 바로 끈다")]
     public void PersonBeforeStart()
     {

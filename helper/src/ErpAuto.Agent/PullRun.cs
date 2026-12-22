@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Core.Schedule;
 using ErpAuto.Fstat;
 using ErpAuto.Uis;
 
@@ -26,12 +27,15 @@ internal sealed class PullRun
     private readonly ProgressSink _progress;
     private readonly Action<string> _send;
     private readonly Action<TimeSpan> _pause;
+    private readonly Func<long> _lastInput;
+    /// <summary>누르기 바로 앞에 사람이 쓰는 것을 봄</summary>
+    private bool _person;
     /// <summary>진행: 답한 표(file · miss) 수 / 모두</summary>
     private int _done, _total = 1;
     /// <summary>넘긴 엑셀 수(관 말 file 번호)</summary>
     private int _files;
 
-    public PullRun(IFstatDriver driver, RunFolder run, AgentRequest ask, string today, CancellationToken cancel, ProgressSink progress, Action<string> send, Action<TimeSpan> pause)
+    public PullRun(IFstatDriver driver, RunFolder run, AgentRequest ask, string today, CancellationToken cancel, ProgressSink progress, Action<string> send, Action<TimeSpan> pause, Func<long> lastInput)
     {
         _driver = driver;
         _run = run;
@@ -43,6 +47,7 @@ internal sealed class PullRun
         _progress = progress;
         _send = send;
         _pause = pause;
+        _lastInput = lastInput;
     }
 
     public void Run()
@@ -53,18 +58,27 @@ internal sealed class PullRun
         var no = FstatReports.Pull(report, lower).No;
         void Tell(long at) => _progress(_done, _total, no, at);
         _driver.InputSent += Tell;
+        // 저절로 부탁만: 트레이는 진행이 올 때만 보므로, 검색이 도는 사이 돌아온 사람은 누르기 바로 앞에 여기서 본다(AC-18118.3)
+        if (_ask.Since is long since) _driver.Interrupted = () => _person = _person || ScheduleRules.PauseForInput(false, RunStep.Export, _lastInput(), since, _driver.LastInputAt);
         try
         {
             if (rx) Rx(Tell);
             else Sheet(report, lower);
             Tell(_driver.LastInputAt);
         }
+        catch (Exception e) when (_person && !_cancel.IsCancellationRequested && Stopped(e))
+        {
+            throw new AgentException(AutoErrors.NotIdle);
+        }
         finally
         {
             _driver.InputSent -= Tell;
+            _driver.Interrupted = null;
         }
         if (_cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
     }
+
+    private static bool Stopped(Exception e) => e is FstatException { Code: FstatCodes.Cancelled } || e is AgentException { Code: AutoErrors.Cancelled };
 
     private void Sheet(string report, bool lower)
     {
