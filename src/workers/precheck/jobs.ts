@@ -5,7 +5,7 @@ import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, r
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
-import { autoLearn, counterWaits, HOLE, holeCount, keptLearned, learnLines, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
+import { autoLearn, autoLines, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
@@ -1528,7 +1528,7 @@ export function createPrecheckJobs(deps: {
     const ask = asking ? auto.seen : []
     const personal = learning ? auto.personal : 0
     const valueOnly = learning ? auto.valueOnly : 0
-    const valueKinds = asking && valueOnly ? valueKindsOf(learnLines(input), setup.words, drugs) : []
+    const valueKinds = asking && valueOnly ? valueKindsOf(autoLines(input), setup.words, drugs) : []
     const sameVisit: string[] = []
     if (!now && learning && !asking) {
       for (const rule of seen) {

@@ -1414,6 +1414,40 @@ describe('AC-10707.3 · AC-10707.4 memoAutoOn: 고친 자리 [앞으로도 이�
   })
 })
 
+// ── memo-learn-value(specs/memo-learn-value): 그 환자 좌우 · 레벨 · 부위가 글자로 남는 고침은 배우지 않는다 ──────────
+
+describe('REQ-19002 learnAuto: 그 환자 값이 글자로 남은 고침', { timeout: 60_000 }, () => {
+  const autos = (made: Made) => postsOf(made, 'learnAuto')
+  const SIDED = '◈Rt shoulder IA injection(triam)'
+
+  it('AC-19002.1: 저절로 맞추기를 켠 병원은 ask 없이 값 종류(valueKinds)만 싣는다. 더한 줄은 글자로 남은 칸 종류다', async () => {
+    const made = await ready()
+    await made.jobs.fromScreen({ type: 'memoAutoOn', on: true } satisfies PrecheckFromScreen)
+    await viewOf(made)
+    await edit(made, 'm22', SIDED)
+    await edit(made, M73, '◈Rt MBB L4,5\n◈Lt knee ICT 시행')
+    expect(autos(made)).toStrictEqual([
+      { type: 'learnAuto', visitKey: 'm22', now: false, misses: [], style: [], personal: 0, valueOnly: 1, lines: [], valueKinds: ['좌우'] },
+      { type: 'learnAuto', visitKey: M73, now: false, misses: [], style: [], personal: 0, valueOnly: 1, lines: [], valueKinds: ['좌우', '부위'] },
+    ])
+  })
+
+  it('AC-19002.1 · AC-19002.2: 켜지 않은 병원은 seen이 비고 valueOnly만 는다. 다른 진료가 똑같이 고쳐도 후보가 없어 학습이 되지 않는다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    for (const key of [M73, M41]) await edit(made, key, '◈Rt MBB L4,5\n◈Lt knee ICT 시행')
+    expect(autos(made)).toHaveLength(2)
+    for (const message of autos(made)) expect(message).toMatchObject({ now: false, seen: [], sameVisit: [], valueOnly: 1, lines: [] })
+  })
+
+  it('AC-19002.1: 처음 학습 [고치기](via first)도 그 환자 값이 남은 줄은 바로 학습하지 않는다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await edit(made, 'm22', SIDED, 'first')
+    expect(autos(made)).toMatchObject([{ visitKey: 'm22', now: true, seen: [], valueOnly: 1 }])
+  })
+})
+
 // ── learnJobs.ts: shownOrigins과 빈 줄(memo-blank-line) ──────────
 
 describe('AC-18703.1 shownOrigins: 빈 줄은 다른 줄 찾기에 영향을 주지 않는다', () => {

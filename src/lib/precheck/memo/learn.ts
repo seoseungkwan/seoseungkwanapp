@@ -863,6 +863,68 @@ export function learnLines(input: AutoLearnInput): LearnDraftLine[] {
   return drafts(input).map((draft) => draft.line)
 }
 
+// ── 그 환자 값이 글자로 남은 문장(memo-learn-value) ─────────────
+
+/** 부위 번호: 서수(3rd finger · 5th rib) · 엄지 · 검지. 중지 · 약지는 '투약 중지' · '복약지도'와 헷갈려 보지 않는다 */
+const OWN_NUMBER = /(?<![A-Za-z0-9])\d+(?:st|nd|rd|th)(?![A-Za-z])|(?<![A-Za-z])thumb(?![A-Za-z])|엄지|검지/gi
+/** 척추 글자 없는 숫자 묶음 바로 뒤에 오면 레벨이 아닌 세는 말(2-3회 · 10-15분). 회전 · 차단 · 주사 · 일측 · 분절 · 초음파의 첫 글자는 아니다 */
+const COUNTED = /^[ \t]*(?:회(?!전)|차(?!단)|주(?!사)|일(?!측)|개월|년|시간|분(?!절)|초(?!음파)|cc|ml|mg|cm|mm|%)/i
+
+/**
+ * 글에서 칸 {좌우}·{레벨}·{부위}가 되지 못하고 글자로 남은 그 환자 값(memo-learn-value design.md 1절). 뜻으로 적어 줄 틀의 것과 견준다.
+ * 차트 말 사전(REGION)은 시술 이름(SSNB · CPB)까지 부위로 읽어 쓰지 않는다. 한 글자 좌우는 부위에 붙여 쓴 것(R-knee · 좌무릎)만 본다(좌상 · 양호 · 우선)
+ */
+function ownValues(text: string, words: SlotWords, tpl: PhraseTemplates): Set<string> {
+  const raw = text.replace(/\{(?:좌우|레벨|부위)\}/g, ' ')
+  const body = raw.replace(NOT_VALUE, ' ')
+  const found = new Set<string>()
+  for (const [re, side] of SIDE_ANY) if (re.test(raw)) found.add(`side:${side}`)
+  for (const hit of body.matchAll(scanOf(words))) {
+    const slot = slotOf(hit[1], hit[2])
+    if (slot === '좌우') found.add(`side:${hit[0]}`)
+    if (slot === '레벨' && (/^[CTLS]/.test(hit[0]) || !COUNTED.test(body.slice(hit.index + hit[0].length)))) found.add(`level:${squash(hit[0])}`)
+  }
+  for (const [level] of body.matchAll(LEVEL_HEAD)) found.add(`level:${squash(level)}`)
+  for (const [number] of body.matchAll(OWN_NUMBER)) found.add(`number:${squash(number)}`)
+  for (const [key, word] of [...sitePairs(tpl), ...Object.entries(REGION_SHORT).filter(([, name]) => name.length >= 2)]) {
+    // 한글 부위는 뒤에 조사가 붙어도 본다(무릎에)
+    const site = `${reEsc(word)}${/[가-힣]$/.test(word) ? '' : '(?![A-Za-z0-9가-힣\\-])'}`
+    if (new RegExp(`(?<![${WORD}])${site}`, 'i').test(body)) found.add(`site:${key}`)
+    if (new RegExp(`(?<![${WORD}])(?:[좌우양][ \\t]*|[RLB][ \\t.-]*)${site}`, 'i').test(body)) found.add(`side:${squash(word)}`)
+  }
+  return found
+}
+
+/**
+ * 배울 문장에 그 환자 값이 글자로 남나(memo-learn-value AC-19001.1~.4): 줄 틀(from · after)에 이미 있는 값(그 글자가 있는 줄에만 쓰인다)과
+ * 조건에 있는 부위(그 부위 환자에게만 쓰인다)는 뺀다
+ */
+function keepsOwnValue(line: LearnDraftLine, when: LearnWhen, input: AutoLearnInput): boolean {
+  const valuesIn = (text: string) => ownValues(text, input.words, input.phrases.TPL)
+  const had = new Set([...valuesIn(line.from), ...valuesIn(line.after)])
+  return [...valuesIn(line.to)].some((value) => !had.has(value) && !when.regions.some((key) => value === `site:${key}`))
+}
+
+/**
+ * 저절로 학습이 보는 줄: drafts에서 배울 문장에 그 환자 값이 글자로 남는 바꿈 · 더함은 값만 고침(skip 'value')이다. 문장째 배우면 같은 처방의 다른 환자 메모에 그 값이 나온다.
+ * 학습이 쓴 줄에 칸 글자만 더한 것은 그 학습 탓이 아니라 잇달아 고침(miss)으로 세지 않는다(AC-19002.3).
+ * 학습 창 · 저절로 맞추기(learnLines)는 그대로다: 사람이 노란 '글자 그대로' 안내를 보고 일부러 가르칠 수 있다(AC-19001.5)
+ */
+function autoDrafts(input: AutoLearnInput): Draft[] {
+  const bare = (text: string) => squash(text.replace(scanOf(input.words), ' '))
+  return drafts(input).map((draft) => {
+    const { line, base, diff } = draft
+    if (line.skip || line.kind === 'remove' || !keepsOwnValue(line, lineWhen(base, input), input)) return draft
+    const onlyValue = diff.kind === 'replace' && bare(diff.old) === bare(diff.new)
+    return { ...draft, line: { ...line, skip: 'value', miss: onlyValue ? null : line.miss } }
+  })
+}
+
+/** 저절로 학습이 보는 줄(autoLearn과 같은 셈, Worker의 값만 고친 칸 종류가 쓴다) */
+export function autoLines(input: AutoLearnInput): LearnDraftLine[] {
+  return autoDrafts(input).map((draft) => draft.line)
+}
+
 /** 후보·학습 조건(claim-memo-tune design.md 4-2): 바탕 엔진 줄의 줄 정보에 처방 코드·부위가 있으면 그것만(그 줄에서 본다), 없으면 진료 전체 */
 function lineWhen(base: string, input: AutoLearnInput): LearnWhen {
   const fact = base ? input.facts?.find((row) => row.line.trim() === base.trim()) : undefined
@@ -881,12 +943,12 @@ export type LearnLine = { kind: LearnKind; old: string; new: string }
 export type AutoLearn = { seen: AutoRule[]; misses: string[]; style: StyleChange[]; personal: number; valueOnly: number; lines: LearnLine[] }
 
 /**
- * 저절로 학습(design.md 5-1절, AC-9301.1·AC-9301.5·AC-9303.1, claim-memo-tune design.md 4절). 보이던 글과 고친 글의 줄마다 drafts로 셈한다:
- * 학습하지 않는 줄(빈칸·빈칸 수·모양·되돌림·값·두 값·약·개인정보·빈 틀)은 건너뛰고, 나머지는 줄 조건(없으면 진료 전체)의 후보(seen)다.
+ * 저절로 학습(design.md 5-1절, AC-9301.1·AC-9301.5·AC-9303.1, claim-memo-tune design.md 4절). 보이던 글과 고친 글의 줄마다 autoDrafts로 셈한다:
+ * 학습하지 않는 줄(빈칸·빈칸 수·모양·되돌림·값·글자로 남은 그 환자 값·두 값·약·개인정보·빈 틀)은 건너뛰고, 나머지는 줄 조건(없으면 진료 전체)의 후보(seen)다.
  * 조건이 하나도 없는 줄은 후보가 아니다. 받은 값은 고치지 않는다
  */
 export function autoLearn(input: AutoLearnInput): AutoLearn {
-  const rows = drafts(input)
+  const rows = autoDrafts(input)
   const style: StyleChange[] = []
   const misses: string[] = []
   const seen: AutoRule[] = []

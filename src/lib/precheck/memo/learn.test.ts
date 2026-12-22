@@ -25,7 +25,7 @@ import {
   type LineFact,
   type Phrases,
 } from './index'
-import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, openSlots, personalTest, pinnedSlots, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
+import { autoLearn, autoLines, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, openSlots, personalTest, pinnedSlots, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
 
 // 청구 메모 학습 순수 함수(specs/claim-learn design.md 2~5절). 학습은 엔진 글 위에 덧씌운다. 시험 글·코드·차트는 지어낸 값이다
 
@@ -820,7 +820,9 @@ describe('AC-9402.3 AC-9402.4 레벨 글자 띄어쓰기(styleChange levelTight)
     const p = P()
     expect(styleChange('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Lt', p)).toBeNull()
     expect(styleChange('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt 시행', p)).toBeNull()
-    expect(auto('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt 시행')).toMatchObject({ style: [], seen: [expect.objectContaining({ kind: 'replace', from: 'MBB {레벨} {좌우}' })] })
+    expect(auto('◈MBB L 4,5,6 Rt', '◈MBB L 4,5,6 Rt 시행')).toMatchObject({ style: [], seen: [expect.objectContaining({ kind: 'replace', from: 'MBB {레벨} {좌우}' })] })
+    // 붙여 쓴 레벨은 칸이 되지 못해 글자로 남는다: 문장째 배우면 다른 레벨 환자에게 L4,5,6이 나온다(memo-learn-value AC-19001.1)
+    expect(auto('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt 시행')).toMatchObject({ style: [], seen: [], valueOnly: 1 })
   })
 })
 
@@ -1254,5 +1256,116 @@ describe('REQ-18902 그런 줄은 이 환자 값만 고침으로 센다(learnLin
     // 학습이 쓴 줄에 좌우와 약 이름을 함께 넣어도 그 학습 탓으로 세지 않는다
     const when = { codes: ['KK090'], regions: [], chartWords: [], withCodes: [], doctors: [] }
     expect(learnLines(inputOf(engine, '◈IA injection of - Rt knee 가상덱사', { rules: [drop], when, drugs: ['가상덱사'] }))).toEqual([expect.objectContaining({ skip: 'drug', miss: null })])
+  })
+})
+
+// ── memo-learn-value: 한 환자의 좌우 · 레벨 · 부위를 문장째 배우지 않기(specs/memo-learn-value) ─────────────
+
+describe('REQ-19001 그 환자 값이 글자로 남는 고침은 저절로 배우지 않는다(autoLearn)', () => {
+  const BARE = '◈MBB 시행'
+  const SPINE: LearnWhen = { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }
+  const NO_SITE: LearnWhen = { ...SPINE, regions: [] }
+  const blocked = (engine: string, edited: string, o: Run = {}) => {
+    const result = auto(engine, edited, { when: SPINE, ...o })
+    expect(result, edited).toMatchObject({ seen: [], lines: [], valueOnly: 1, personal: 0 })
+  }
+  const learned = (engine: string, edited: string, o: Run = {}) => {
+    const result = auto(engine, edited, { when: SPINE, ...o })
+    expect(result.valueOnly, edited).toBe(0)
+    expect(result.seen, edited).toHaveLength(1)
+    return result.seen[0]
+  }
+
+  it.each(['Lt', 'LT', 'rt', 'both', 'Right', 'bilateral', 'B/L', '우측', '좌측', '양측', '양쪽', '오른쪽', '왼쪽'])('AC-19001.1: 좌우 %s가 글자로 남으면 후보가 아니다', (side) => {
+    blocked(BARE, `◈${side} MBB 시행함`)
+  })
+
+  it.each(['R-knee', 'L knee', '좌무릎', '우 어깨'])('AC-19001.1: 부위에 붙여 쓴 좌우 %s는 조건에 그 부위가 있어도 후보가 아니다', (site) => {
+    blocked('◈물리치료 시행', `◈${site} 물리치료 시행함`, { when: { ...SPINE, regions: ['knee', 'shoulder'] } })
+  })
+
+  it.each(['L4,5', 'L5', 'c5-6', 'L4.5', 'L4L5', '4,5,6', 'C5/6', '4,5번', '4,5 차단', '4-5 분절', '4,5 주사'])('AC-19001.1: 레벨 %s가 글자로 남으면 후보가 아니다', (level) => {
+    blocked(BARE, `◈MBB ${level} 시행함`)
+  })
+
+  it('AC-19001.1: 좌우 표기를 바꾸며 다른 글도 고친 줄은 배우지 않는다(다른 쪽 환자의 좌우가 뒤집히지 않게)', () => {
+    blocked('◈Lt knee IA 시행', '◈좌측 knee IA 시행 (초음파)', { when: { ...SPINE, codes: ['KK090'], regions: ['knee'] } })
+    blocked(MBB, '◈Lt L4-5 MBB 완료')
+  })
+
+  it('AC-19001.1: 재현 — 한 환자에게 써 넣은 Lt L4,5가 같은 처방의 다른 환자 메모에 나오지 않는다', () => {
+    const { seen } = auto(BARE, '◈Lt L4,5 MBB 시행', { when: SPINE })
+    const rules = seen.map((row, i): LearnRule => ({ ...row, id: `l0000000${i}`, made: '2026-12-23' }))
+    expect(applyLearned(BARE, rules, ctx(), undefined).text).toBe(BARE)
+  })
+
+  it.each(['knee', 'Knee', '슬관절', '무릎', '무릎에', '어깨', '3rd finger', 'thumb', '엄지', '5th rib'])('AC-19001.2: 조건에 없는 부위 · 번호 %s가 글자로 남으면 후보가 아니다', (site) => {
+    blocked('◈물리치료 시행', `◈${site} 물리치료 시행함`)
+    blocked('◈물리치료 시행', `◈${site} 물리치료 시행함`, { when: NO_SITE })
+  })
+
+  it('AC-19001.2: 조건에 있는 부위 글자는 그 부위 환자에게만 쓰이므로 지금처럼 후보다. 좌우 · 레벨이 함께 남으면 아니다', () => {
+    expect(learned(BARE, '◈lumbar MBB 시행함')).toMatchObject({ from: 'MBB 시행', to: 'lumbar MBB 시행함' })
+    expect(learned(BARE, '◈허리 MBB 시행함').to).toBe('허리 MBB 시행함')
+    blocked(BARE, '◈lumbar MBB 시행함', { when: NO_SITE })
+    blocked(BARE, '◈Lt lumbar MBB 시행함')
+    blocked(BARE, '◈lumbar L4,5 MBB 시행함')
+  })
+
+  it('AC-19001.2: 조건은 그 줄의 줄 정보를 먼저 본다(진료에 허리가 있어도 무릎 줄에 허리를 쓰면 후보가 아니다)', () => {
+    const engine = '◈MBB 시행\n◈ESWT 시행'
+    const facts = [fact('◈MBB 시행', ['LA358'], ['lumbar']), fact('◈ESWT 시행', ['MZ1'], ['knee'])]
+    blocked(engine, '◈MBB 시행\n◈lumbar ESWT 시행함', { when: VISIT_WHEN, facts })
+    expect(learned(engine, '◈MBB 시행\n◈knee ESWT 시행함', { when: VISIT_WHEN, facts }).when).toEqual(LINE_WHEN(['MZ1'], ['knee']))
+  })
+
+  it('AC-19001.3: 더한 줄에 앞 줄에 없던 그 환자 값이 있으면 후보가 아니고, 앞 줄과 같은 값은 칸이 되어 후보다', () => {
+    blocked(BARE, `${BARE}\n◈Lt knee ICT 시행`)
+    blocked(MBB, `${MBB}\n◈Rt 신경차단 관찰`)
+    expect(learned(MBB, `${MBB}\n◈Lt 신경차단 관찰`)).toMatchObject({ kind: 'add', after: MBB_FROM, to: '◈{좌우} 신경차단 관찰' })
+    expect(learned(BARE, `${BARE}\n◈경과 관찰`)).toMatchObject({ kind: 'add', to: '◈경과 관찰' })
+  })
+
+  it.each([
+    'C-arm 보며 MBB 시행',
+    'C arm 보며 MBB 시행',
+    'MBB 시행 (N/S 1 L)',
+    'MBB 시행, 2-3회 예정',
+    'MBB 시행, 10-15분 안정',
+    'MBB 시행, 2~3 주 뒤 경과 관찰',
+    'MBB 시행 (정형외과 3번 항목)',
+    'MBB 시행, 좌상 치료',
+    'MBB 시행 후 양호',
+    '우선 MBB 시행',
+    'MBB 시행 후 투약 중지 · 복약지도',
+    'SSNB 시행',
+    'CPB 시행함',
+  ])('AC-19001.4: 그 환자 값이 아닌 글은 지금처럼 후보다 — %s', (body) => {
+    expect(learned(BARE, `◈${body}`, { when: NO_SITE })).toMatchObject({ kind: 'replace', from: 'MBB 시행', to: body })
+  })
+
+  it('AC-19001.4: 엔진 줄의 값이 모두 칸이 된 고침 · 줄 틀에 이미 있던 글자 · 줄을 뺀 고침은 지금과 같다', () => {
+    expect(learned(MBB, '◈Lt L3,4 MBB 완료')).toMatchObject({ from: MBB_FROM, to: '{좌우} {레벨} MBB 완료' })
+    expect(learned('◈무릎에 ESWT 시행', '◈무릎에 ESWT 완료', { when: NO_SITE })).toMatchObject({ from: '무릎에 ESWT 시행', to: '무릎에 ESWT 완료' })
+    expect(learned('◈3rd finger TS 시행', '◈3rd finger TS 완료', { when: NO_SITE }).to).toBe('3rd finger TS 완료')
+    expect(learned(`${MBB}\n◈경과 관찰`, MBB)).toMatchObject({ kind: 'remove', from: '경과 관찰' })
+  })
+
+  it('AC-19001.5: 학습 창 재료(learnLines)는 지금과 같다(사람이 일부러 가르치는 길은 막지 않는다)', () => {
+    expect(learnLines(inputOf(BARE, '◈Lt L4,5 MBB 시행', { when: SPINE }))).toEqual([expect.objectContaining({ skip: null, from: 'MBB 시행', to: 'Lt L4,5 MBB 시행' })])
+    expect(learnLines(inputOf(BARE, `${BARE}\n◈Lt knee ICT 시행`, { when: SPINE }))).toEqual([expect.objectContaining({ skip: null, to: '◈Lt knee ICT 시행' })])
+    expect(autoLines(inputOf(BARE, '◈Lt L4,5 MBB 시행', { when: SPINE }))).toEqual([expect.objectContaining({ skip: 'value', to: 'Lt L4,5 MBB 시행' })])
+  })
+})
+
+describe('AC-19002.3 학습이 쓴 줄에 그 환자 값만 더한 고침은 잇달아 고침이 아니다', () => {
+  const done = rule({ id: 'l00000007', from: 'MBB 시행', to: 'MBB 완료' })
+
+  it('AC-19002.3: 값만 더했으면 misses에 없고, 값 말고 다른 글도 바꿨으면 지금처럼 센다', () => {
+    const run = (edited: string) => auto('◈MBB 시행', edited, { rules: [done] })
+    expect(inputOf('◈MBB 시행', '', { rules: [done] }).shown).toBe('◈MBB 완료')
+    expect(run('◈Lt L4,5 MBB 완료')).toMatchObject({ seen: [], misses: [], valueOnly: 1 })
+    expect(run('◈Lt L4,5 MBB 끝냄')).toMatchObject({ seen: [], misses: ['l00000007'], valueOnly: 1 })
+    expect(run('◈MBB 끝냄')).toMatchObject({ seen: [expect.objectContaining({ to: 'MBB 끝냄' })], misses: ['l00000007'], valueOnly: 0 })
   })
 })
