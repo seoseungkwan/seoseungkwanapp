@@ -1,6 +1,6 @@
 import { aggregate } from '@/lib/analytics/aggregate'
 import { buildSummary } from '@/lib/analytics/compare'
-import { addDays, addMonths, compareYmd, isYmd, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, monthRange } from '@/lib/analytics/dates'
 import {
   ANY_CODE,
   formatRxVisitSplit,
@@ -73,6 +73,7 @@ import {
   type StatsSummary,
   type VisitRow,
 } from './helperData'
+import { bitIn, isInside, runOf, runsOf } from './held'
 import { uisHapbonJob, uisMergeJob, uisReadsJob, type UisMergeOutcome } from './uisMerge'
 import { readUisStore } from './uisStore'
 
@@ -87,6 +88,8 @@ export type StatsMemory = {
   summary: StatsSummary // 불러온 범위 전체의 도우미 합계. 머리 글은 이것이 아니라 days의 합이다
   days: { date: string; visits: number; patients: number; newPatients: number }[]
   names: ReadonlyMap<string, string>
+  /** 아는 날 덩어리(자료 불러오기로 받은 의사랑, held.ts). 없으면 range 하나 */
+  held?: readonly DateRange[]
 }
 
 // 비트 전용 세 칸(sections 일)이 쓰는 값. Worker 밖으로 나가지 않고 저장하지 않는다. 다음 load가 memory와 함께 덮어쓴다.
@@ -113,6 +116,8 @@ export type BitMemory = {
   data: StatsRowsData
   /** 이 PC에 둔 의사랑 예약(specs/uis-helper REQ-18119). 비트 · 의사랑 예약 없음이면 없거나 null — 그때는 예약 탭 예약으로 센다 */
   rsv?: UisRsvView | null
+  /** 아는 날 덩어리(자료 불러오기로 받은 의사랑, held.ts). 없으면 range 하나 */
+  held?: readonly DateRange[]
 }
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
@@ -288,15 +293,9 @@ function periodTotals(days: readonly RxSplitDayTotals[]): RxSplitTotals {
 const isPrescription = (line: RxSplitLine) => line.code !== ANY_CODE
 const biggestFirst = (a: RxSplitLine, b: RxSplitLine) => b.total - a.total || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
 
-// 기간이 맞는 날짜이고 불러온 범위 안에 다 들어가는지
-function isInside(range: DateRange, { from, to }: DateRange): boolean {
-  if (!isYmd(from) || !isYmd(to)) return false
-  return compareYmd(from, to) <= 0 && compareYmd(from, range.from) >= 0 && compareYmd(to, range.to) <= 0
-}
-
 // 화면이 기간을 주면 메모리의 진료 줄로 처방별 결과를 낸다. 결과에는 처방마다 수와 이름만 있다(AC-509.4)
 export function splitJob(memory: StatsMemory | null, { from, to }: { from: string; to: string }): RxSplitView {
-  if (memory === null || !isInside(memory.range, { from, to })) return { kind: 'none' }
+  if (memory === null || runOf(memory, { from, to }) === null) return { kind: 'none' }
 
   const within = (day: string) => compareYmd(day, from) >= 0 && compareYmd(day, to) <= 0
   // 대소문자만 다른 코드는 한 줄로 센다(misread-fix AC-14703.2)
@@ -339,11 +338,12 @@ export function splitJob(memory: StatsMemory | null, { from, to }: { from: strin
 // 불러올 때 묶음을 실었으면 원장님별 진료(doctorRx)도 싣는다(room-rx AC-9903.3): 고른 기간, 끝 날 = 불러온 끝, 메모리의 진료 줄·접수 줄·접수 날·원장님·묶음·양
 // (v6 답만, 아니면 null)과 묻기에 실린 만든 줄(없거나 null이면 빈 줄). 묶음이 없으면 열쇠가 없다. 결과에는 원장님 이름·묶음 열쇠·처방 코드·달·숫자만 있다
 export function sectionsJob(
-  bit: BitMemory | null,
+  whole: BitMemory | null,
   request: { from: string; to: string; previous?: DateRange | null; sunap?: StatsSunapGroups; lines?: DoctorLines | null },
 ): BitSectionsView {
   const { from, to } = request
-  if (bit === null || !isInside(bit.range, { from, to })) return { kind: 'none' }
+  const bit = whole === null ? null : bitIn(whole, { from, to })
+  if (bit === null) return { kind: 'none' }
   const { extra, first } = bit
   if (extra === null) return { kind: 'old-helper' }
 
@@ -351,7 +351,7 @@ export function sectionsJob(
   const input = {
     from,
     to,
-    previous: previous !== null && isInside(bit.range, previous) ? { from: previous.from, to: previous.to } : null,
+    previous: previous !== null && runOf(bit, previous) !== null ? { from: previous.from, to: previous.to } : null,
     visits: extra.visits,
     people: extra.people,
     first,
@@ -400,27 +400,33 @@ export function sectionsJob(
 // 결과에는 원장님 이름·달·날짜 칸·숫자만 있다(AC-8401.5)
 export function injWeekJob(bit: BitMemory | null, request: { months: readonly string[]; group: string }): InjWeekView {
   if (bit === null) return { kind: 'none' }
-  const { extra, range } = bit
-  if (extra === null) return { kind: 'old-helper' }
+  const { range } = bit
+  if (bit.extra === null) return { kind: 'old-helper' }
   const group = bit.groups.find((def) => def.id === request.group)
   if (group === undefined) return { kind: 'no-group' }
 
-  const same = { range, rows: bit.consumption, visits: extra.visits, days: bit.patientDays, doctors: extra.doctors, group }
-  const countMonth = (month: string) => injWeekMonth({ ...same, month, doctorDays: extra.doctorDays })
-  const { available, fallback } = injWeekMonths(range)
+  // 고를 수 있는 달은 아는 날 덩어리마다 센다(덩어리가 하나면 불러온 범위 그대로)
+  const choices = runsOf(bit).map(injWeekMonths)
+  const available = choices.flatMap((one) => one.available)
+  const fallback = choices.findLast((one) => one.fallback !== null)?.fallback ?? null
   const asked = request.months.length > 0 ? request.months : fallback === null ? [] : [fallback]
-  const pages: InjWeekPage[] = asked
-    .filter((month) => available.includes(month))
-    .map((month) => {
-      const before = addMonths(month, -1)
-      const counted = countMonth(month)
-      const order = counted.doctors.map((doctor) => doctor.name)
-      return {
+  const pages: InjWeekPage[] = asked.flatMap((month): InjWeekPage[] => {
+    const own = available.includes(month) ? bitIn(bit, { from: `${month}-01`, to: `${month}-01` }) : null
+    if (own === null || own.extra === null) return []
+    const { extra } = own
+    const same = { range: own.range, rows: own.consumption, visits: extra.visits, days: own.patientDays, doctors: extra.doctors, group }
+    const countMonth = (one: string) => injWeekMonth({ ...same, month: one, doctorDays: extra.doctorDays })
+    const before = addMonths(month, -1)
+    const counted = countMonth(month)
+    const order = counted.doctors.map((doctor) => doctor.name)
+    return [
+      {
         month: counted,
-        previous: isInside(range, monthRange(before)) ? countMonth(before) : null,
-        ...injWeekMore({ ...same, month, pays: bit.pays, order }),
-      }
-    })
+        previous: isInside(own.range, monthRange(before)) ? countMonth(before) : null,
+        ...injWeekMore({ ...same, month, pays: own.pays, order }),
+      },
+    ]
+  })
   return { kind: 'ready', range: { from: range.from, to: range.to }, available, pages }
 }
 

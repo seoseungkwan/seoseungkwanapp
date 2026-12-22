@@ -18,8 +18,8 @@ export type UisMonthBlob = {
   /** 만든 때 'YYYY-MM-DD HH:MM' */
   made: string
   parts: HapbonParts
-  /** 예약환자통계: 날 합계(예약 · 온 수)와 줄. 의사랑 표에 시각 · 종류 · 취소가 없다 */
-  rsv: { days: Array<[day: Ymd, total: number, visited: number]>; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
+  /** 예약환자통계: 날 합계(예약 · 온 수)와 줄. 의사랑 표에 시각 · 종류 · 취소가 없다. blank = 차트번호가 없어 줄에 못 넣은 예약 수(없으면 0) */
+  rsv: { days: Array<[day: Ymd, total: number, visited: number, blank?: number]>; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
   /** 다 받은 날(쉰 날 포함) */
   done: Ymd[]
   gaps: { rx: UisRxName[]; sheets: UisGapSheet[] }

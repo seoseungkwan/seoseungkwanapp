@@ -120,6 +120,31 @@ describe('AC-18110.4 덜 받은 기간', () => {
     expect(deps.savePlan).toHaveBeenCalledOnce()
   })
 
+  it('AC-18110.1 덜 끝난 오늘은 덮은 날 없이 줄만 보낸다', async () => {
+    const reply = replyOf()
+    const until = { from: HELD.from, to: SPAN.to }
+    reply.save.stats = [{ files: [0], covered: until, days: eachDay(until).map(day) }, { files: [0], covered: null, days: [{ ...day(TODAY), partial: true }] }] as never
+    const { deps } = setup(reply)
+    await publishUis(ask(), deps)
+    const plan = calls(deps.savePlan)[0]![0] as UisPlan
+    expect(plan.stats.map(({ covered, days }) => [covered, days.length])).toEqual([[SPAN, 17], [null, 1]])
+    expect(plan.stats[1]!.days[0]).toMatchObject({ day: TODAY, partial: true })
+    // 앞 달만 새로 받았으면 오늘 줄도 보내지 않는다
+    const before = setup(reply)
+    await publishUis(ask({ months: ['2026-11'] }), before.deps)
+    expect((calls(before.deps.savePlan)[0]![0] as UisPlan).stats.map(({ covered }) => covered)).toEqual([{ from: '2026-11-01', to: '2026-11-30' }])
+  })
+
+  it('AC-18113.1 자료보다 앞부터 다닌 분을 첫 내원을 못 찾은 분이라고 저장하지 않는다', async () => {
+    const reply = replyOf()
+    reply.view = { checks: { noChart: 0, duplicate: 0, noFirst: 1234 } } as never
+    const { deps } = setup(reply)
+    await publishUis(ask(), deps)
+    const rows = [...calls(deps.saveSpans), ...calls(deps.saveSnapshots)].flatMap(([list]) => list as { part: string; body: { checks?: unknown } }[]).filter((row) => row.part === 'bit')
+    expect(rows.length).toBeGreaterThan(1)
+    for (const row of rows) expect(row.body.checks).toEqual({ noChart: 0, duplicate: 0, noFirst: 0 })
+  })
+
   it('AC-18112.3 새로 받은 날이 없으면 고른 기간만 올린다', async () => {
     const { deps } = setup()
     await publishUis(ask({ months: [], parts: ['span'] }), deps)

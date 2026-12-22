@@ -74,13 +74,14 @@ function planIn(save: UisPlan, months: readonly string[]): UisPlan {
   const has = (day: string) => months.includes(monthOf(day))
   return {
     ...save,
-    stats: save.stats.flatMap(({ files, covered, days }) =>
-      months.flatMap((month) => {
+    stats: save.stats.flatMap(({ files, covered, days }): UisPlan['stats'] => {
+      if (covered === null) return days.some((row) => has(row.day)) ? [{ files, covered, days: days.filter((row) => has(row.day)) }] : []
+      return months.flatMap((month) => {
         const { from, to } = monthRange(month)
         const cut = { from: compareYmd(from, covered.from) > 0 ? from : covered.from, to: compareYmd(to, covered.to) < 0 ? to : covered.to }
         return compareYmd(cut.from, cut.to) > 0 ? [] : [{ files, covered: cut, days: days.filter((row) => inside(row.day, cut)) }]
-      }),
-    ),
+      })
+    }),
     revenue: save.revenue.filter(({ row }) => has(row.date)),
     periods: save.periods.filter(({ from, to }) => has(from) || has(to)),
   }
@@ -99,7 +100,8 @@ async function rowsOf({ ask, worker, reply, inputs, sig, lastDay }: Session, job
   const previous = prevFrom === null || prevTo === null ? null : { from: prevFrom, to: prevTo }
   const sections = await requestSections(worker, { from, to, previous, sunap: inputs.sunap, lines: inputs.lines })
   const split = await requestSplit(worker, { from, to })
-  const checks = reply.view?.checks ?? { noChart: 0, duplicate: 0, noFirst: 0 }
+  // 의사랑은 이 PC 자료보다 앞부터 다닌 분의 첫 내원을 늘 모른다. 고칠 기록이 아니라서 '첫 내원을 못 찾은 환자'로 알리지 않는다
+  const checks = { noChart: 0, duplicate: 0, ...reply.view?.checks, noFirst: 0 }
   const rows = keyRows({ job, asOf, sig, sections, split, checks, lines: inputs.lines })
   if (rows.length === 0) return []
   const totals = await requestBoard(worker, { from, to, previous, today: ask.today, appts: [], stay: inputs.stay })

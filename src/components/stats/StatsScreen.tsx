@@ -619,7 +619,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     [savedCaps, uisNumbers, uisPeriods, data.input?.days],
   )
   // 주사치료 현황 종이 문(AC-11116.1): 의사랑이면 이 창 합친 범위가 보는 기간을 덮을 때만
-  const uisPaper = uis && boardCovers(uisNumbers?.range ?? null, period.range)
+  const uisPaper = uis && boardCovers(uisNumbers?.range ?? null, period.range, uisNumbers?.coverage.known)
   const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(snapMonths), canCustom: loadable || uisShare }), [today, snapMonths, loadable, uisShare])
   // 주차별 치료 현황 종이(stats-board REQ-10043, 개편 전 fafdaa36^ 그대로). 저장본(inj-save AC-8205.1)은 이 창에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고
   // 의사랑이 아니며 보고 탭일 때 읽는다(병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
@@ -992,7 +992,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
   // 불러올 수 있는 비트 PC는 저장본 상자 대신 카드마다 있는 [이 기간 불러오기] 글이 맡는다(saved-first AC-12701.2)
   // 하루 · 한 주 · 한 달이면 저장본에 없는 기간은 안내 줄이 말하므로 읽기 실패만 상자로 보인다(stats-compare REQ-12604)
-  const snapKind = snapOn && unloadable ? snapNoteOf(snap) : null
+  // 의사랑 병원은 의사랑 글이 맡는다: 읽기 실패는 E-UIS-SPAN, 안 올린 기간은 '이 기간은 아직 안 불러왔어요'(uis-helper AC-18113.1 · .2)
+  const snapKind = snapOn && unloadable && !uis ? snapNoteOf(snap) : null
   const snapNote = pair && snapKind !== 'fail' ? null : snapKind
   // 의사랑이 이 창에서 합쳐 통계 메모리에 줄이 있으면(loads > 0) 빈 글은 없다
   const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null && !(uis && loads > 0)
@@ -1004,7 +1005,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const uncovered =
     uisShare &&
     (loads > 0
-      ? uisMerged.fromStore && !boardCovers(uisNumbers?.range ?? null, period.range)
+      ? uisMerged.fromStore && !boardCovers(uisNumbers?.range ?? null, period.range, uisNumbers?.coverage.known)
       : snapOn && uisSpan.state === 'done' && snapReady === null && (want.kind !== 'key' || (snap.kind === 'done' && uisSpan.spans.length > 0)))
   // 불러오기 줄에 파일을 끌어다 놓으면 파일 불러오기(일 하나 규칙은 runJob이 맡는다)
   const dropping = loadRow
@@ -1107,7 +1108,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       )}
       {pullUi.panel}
       {uncovered && <UisSpanNote spans={uisSpan.spans} today={today} canPull={pullUi.shown && pullUi.away === null} onPick={pickSpan} />}
-      {uisSpan.state === 'fail' && (
+      {(uisSpan.state === 'fail' || (uis && snapOn && snap.kind === 'fail')) && (
         <div className="mt-4">
           <ErrorCard code="E-UIS-SPAN" />
         </div>
@@ -1169,10 +1170,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         <p role="status" className="mt-3 text-small text-ink-2">
           {savedMain(stampOf(snapReady.updatedAt))}
           {savedRest(longDate(snapReady.asOf))}
-          {loadable ? null : staleRest(who)}
+          {loadable || uis ? null : staleRest(who)}
         </p>
       )}
-      {snapReady !== null && <SnapshotChecks who={who} checks={snapReady.checks} />}
+      {/* 확인할 기록 상자는 비트 자료 이야기다: 의사랑은 자료보다 앞부터 다닌 분의 첫 내원을 모르는 것이 늘 있는 일이라 알리지 않는다 */}
+      {snapReady !== null && !uis && <SnapshotChecks who={who} checks={snapReady.checks} />}
       {showEmpty && emptyFirst}
       {showEmpty && emptyFirst === null && !uncovered && (
         <div className="mt-6">

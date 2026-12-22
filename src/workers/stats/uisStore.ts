@@ -1,7 +1,7 @@
 import { compareYmd, monthOf } from '@/lib/analytics/dates'
 import type { UisRsv, UisRsvDay } from '@/lib/analytics/uisRsv'
 import type { UisMergeFileIn } from '@/lib/parsers/uisarang/merge/batch'
-import { hapbonOf, type MonthSaved } from '@/lib/uispull/blob'
+import { hapbonOf, isRsvWhole, type MonthSaved } from '@/lib/uispull/blob'
 import type { StatsUisStoreRequest, Ymd } from '@/types/uisMerge'
 import { DoorError, type Door } from '../uispull/door'
 import { dayOf, earlier, loadAhead, loadIndex, loadMonth } from '../uispull/store'
@@ -14,9 +14,9 @@ function putMonth(days: Map<Ymd, UisRsvDay>, { made, rsv, fresh }: MonthSaved) {
   const marked = fresh?.rsv === undefined ? null : new Set(fresh.rsv)
   const rows = new Map<Ymd, [string, boolean][]>()
   for (const [day, chart, visited] of rsv.rows) rows.set(day, [...(rows.get(day) ?? []), [chart, visited]])
-  for (const [day, total, visited] of rsv.days) {
+  for (const [day, total, visited, blank] of rsv.days) {
     const list = rows.get(day) ?? []
-    const whole = list.length === total
+    const whole = isRsvWhole({ total, blank, rows: list })
     const later = compareYmd(day, dayOf(made)) < 0
     days.set(day, { total, visited, rows: whole ? list : null, settled: whole && marked !== null ? marked.has(day) : later })
   }

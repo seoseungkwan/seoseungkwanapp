@@ -415,6 +415,25 @@ describe('AC-18119.1 불러온 자료가 다 있으면 기준표대로 카드가
   })
 })
 
+describe('AC-18119.1 치료마다 재료비(c16)는 총투여량 × 물품 값', () => {
+  const span = { from: '2026-11-18', to: LAST }
+  const doses = (code: string) => visitsIn(span).flatMap(({ rx }) => rx.filter(([one]) => one === code))
+  const costOf = (code: string, price: number) => Math.floor(price * sumOf(doses(code), ([, dose]) => dose))
+  const want = [['주사', costOf('KK090', 1_200)], ['물리치료', costOf('MM010', 90)]]
+
+  it('AC-18119.1 이 PC · 저장본이 같은 값이고, 처방 줄 수로 센 것과 다르다', SLOW, async () => {
+    expect(costOf('KK090', 1_200)).not.toBe(1_200 * doses('KK090').length)
+    const got = (data: BoardData) => data.slices.revenue.material!.map(({ name, cost }) => [name, cost]).sort()
+    expect(got(q30)).toEqual([...want].sort())
+    expect(got((await fromSaved(await storeOf(), whole, Q30)).data)).toEqual([...want].sort())
+  })
+
+  it('AC-18119.1 처방 단가(c9) · 치료별 건수는 지금처럼 처방 줄 수로 나눈다', () => {
+    const line = q30.slices.revenue.treatments!.find(({ name }) => name === '주사')!
+    expect(line.count).toBe(doses('KK090').length)
+  })
+})
+
 describe('AC-18119.5 날마다 처방을 모르는 자리는 0으로 그리지 않는다', () => {
   it('AC-18119.5 치료별 카드(c42)는 날마다 막대를 붙이지 않는다(의사랑 날 숫자에는 처방이 없다)', () => {
     expect(okOf(q30, 'c42').viz).not.toHaveProperty('charts')
@@ -528,12 +547,13 @@ describe('AC-18119.6 의원 비교에서도 숫자가 나오는 칸 · 안 나�
     expect(month.size).toBe(88)
   })
 
-  it('AC-18119.6 카드 숫자 · 글 · 표는 그 PC 통계 탭과 같다. 다른 것은 읽은 달 수로 갈리는 다섯뿐이다', SLOW, () => {
+  it('AC-18119.6 카드 숫자 · 글 · 표는 그 PC 통계 탭과 같다. 다른 것은 읽은 달 수로 갈리는 넷뿐이다', SLOW, () => {
     const facts = (card: CardModel) => (card.kind === 'ok' ? [card.num, card.phrase, card.table] : card)
     const states = new Map(BOARD_TABS.map(({ id }) => [id, stateOf(id, LAST30).data]))
     const differ = IN_TABLE.filter((id) => JSON.stringify(facts(model(states.get(itemById(id)!.tab)!, id))) !== JSON.stringify(facts(model(q30, id))))
-    // 2년 저장본을 올리지 않음(c31 · c6의 달마다 줄), 달마다 저장본은 열두 달(c32 · c36의 첫 달 — 이 PC 화면 자료는 13달), 올리기는 가진 달 모두를 봄(c58)
-    expect(differ.sort()).toEqual(['c31', 'c32', 'c36', 'c58', 'c6'])
+    // 2년 저장본을 올리지 않음(c31 · c6의 달마다 줄), 달마다 저장본은 열두 달(c32 · c36의 첫 달 — 이 PC 화면 자료는 13달).
+    // 오래 다니는 환자(c58)는 가진 달 수와 상관없이 답이 같다(TASK-18)
+    expect(differ.sort()).toEqual(['c31', 'c32', 'c36', 'c6'])
     for (const id of ['c32', 'c36', 'c6'] as const) expect([id, okOf(states.get(itemById(id)!.tab)!, id).num]).toEqual([id, okOf(q30, id).num])
   })
 

@@ -17,8 +17,8 @@ export type UisRxRow = { code: string; name: string; qty: number; amount: number
 export type UisRxPayload = { v: 1; rows: UisRxRow[]; total: number | null }
 /** 나이대 저장 모양(uis_periods kind 'age', 하루): bands·newBands는 AGE_BANDS 아홉 + 생년월일 없음 = 열 칸 */
 export type UisAgePayload = { v: 1; patients: number; newPatients: number; bands: number[]; newBands: number[] }
-/** 위쪽 표 날 한 줄 */
-export type UisVisitDay = { day: string; patients: number; newPatients: number }
+/** 위쪽 표 날 한 줄. open = 덜 끝난 날(자료 불러오기로 그날 진료 중에 받음, specs/uis-helper) — 서버에 partial로 간다 */
+export type UisVisitDay = { day: string; patients: number; newPatients: number; open?: true }
 
 export type UisRead =
   | { kind: 'income'; span: UisSpan; row: RevenueDayRow }
@@ -74,7 +74,8 @@ export type UisGroupDef = { id: string; codes: readonly string[]; out: readonly 
  * refused = 검사를 못 지나 계획에 넣지 않은 파일 차례 번호(화면은 그 파일을 E-UIS-ROW 받지 않음으로 보인다 — 일어나면 안 되는 길)
  */
 export type UisPlan = {
-  stats: Array<{ files: number[]; covered: DateRange; days: DayPayload[] }>
+  // covered null = 덜 끝난 날이라 덮은 날로 적지 않고 줄만 보낸다(자료 불러오기로 진료 중에 받은 오늘)
+  stats: Array<{ files: number[]; covered: DateRange | null; days: DayPayload[] }>
   revenue: Array<{ files: number[]; row: RevenueDayRow }>
   periods: Array<{ files: number[]; kind: UisPeriodKind; from: string; to: string; payload: UisRxPayload | UisAgePayload }>
   refused: number[]

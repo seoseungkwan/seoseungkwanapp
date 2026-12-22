@@ -1,6 +1,6 @@
 import type { StatsRevenue } from '@/components/stats/useStatsRevenue'
 import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
-import { uisRevenueCodes } from '@/lib/analytics/uisCaps'
+import { uisRevenueCodes, uisRxSums } from '@/lib/analytics/uisCaps'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
 import type { RevenueMonthCode } from '@/types/revenue'
@@ -55,13 +55,17 @@ function oldMonthsOf(days: RevenueShown['days'], monthCodes: readonly RevenueMon
 /**
  * 합친 때 매출 쪽 처방 금액 입력(design.md §5-2, AC-11110.6): codes · monthCodes를 uisRevenueCodes(보는 범위 · 마지막 끝난 날이 든 달까지 12달)로 바꾼다.
  * 의사랑 매출 날 줄은 날 단위 처방 줄 없이 저장돼(dayCodes 거짓) 그대로 두면 보는 범위에 통째로 든 달의 달 합계가 codes에 한 번 더 더해진다(c4 · c16 두 배).
+ * codes에는 총투여량(qty)도 붙인다 — 의사랑 재료비는 총투여량 × 물품 값이다(docs/research/uis-cards.md, specs/uis-helper AC-18119.1).
  * 그래서 codes가 보는 범위를 덮을 때 합친 범위 안 날 줄을 '날 단위 처방 있음'으로 보고, 그래도 옛 달로 남는 달(그 달 매출 날 줄이 하나도 없음)은 monthCodes에서 뺀다
  */
 export function uisRevenueShown(revenue: RevenueShown, numbers: UisMergedNumbers, { view, lastDay }: { view: DateRange; lastDay: string }): RevenueShown {
   const last = monthOf(lastDay)
   const months = Array.from({ length: PRICE_MONTHS }, (_, i) => addMonths(last, i - PRICE_MONTHS + 1))
-  const { codes, monthCodes } = uisRevenueCodes({ rxPeriods: numbers.rxPeriods, codeDays: numbers.codeDays, range: view, months, coverage: numbers.coverage, today: addDays(lastDay, 1) })
-  if (codes.length === 0) return { ...revenue, codes, monthCodes, noDayCodes: false }
+  const today = addDays(lastDay, 1)
+  const { codes: counted, monthCodes } = uisRevenueCodes({ rxPeriods: numbers.rxPeriods, codeDays: numbers.codeDays, range: view, months, coverage: numbers.coverage, today })
+  if (counted.length === 0) return { ...revenue, codes: counted, monthCodes, noDayCodes: false }
+  const doses = new Map(uisRxSums(numbers.rxPeriods, view, numbers.coverage, today)?.map(({ code, qty }) => [code, qty]))
+  const codes = counted.map((row) => ({ ...row, qty: doses.get(row.code) }))
   const merged = numbers.range
   const days = revenue.days.map((row) => (merged !== null && !row.dayCodes && within(row.date, merged) ? { ...row, dayCodes: true } : row))
   const shownTo = compareYmd(view.to, lastDay) <= 0 ? view.to : lastDay

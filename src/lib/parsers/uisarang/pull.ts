@@ -137,20 +137,28 @@ export function readPullRsvDays(bytes: Uint8Array, span: DateRange): RsvDay[] | 
 const inSpan = (day: Ymd, { from, to }: DateRange) => compareYmd(from, day) <= 0 && compareYmd(day, to) <= 0
 const CHART = /^\d{1,12}$/
 
-/** 예약환자통계 아래쪽: 예약 줄(날 · 차트번호 · 왔나)과 연락처. 예약이 없으면 빈 줄. 날을 못 읽는 예약 줄이 있으면 null */
-export function readPullRsvRows(bytes: Uint8Array, span: DateRange): { rows: RsvRow[]; contacts: Contact[] } | null {
+/**
+ * 예약환자통계 아래쪽: 예약 줄(날 · 차트번호 · 왔나)과 연락처. 예약이 없으면 빈 줄. 날을 못 읽는 예약 줄이 있으면 null.
+ * blank = 차트번호가 없는 예약 줄 수(처음 오는 분 등, 날마다) — 방문여부 칸이 방문 · 미방문인 줄만 예약이고, 합계 · 글 줄은 세지 않는다
+ */
+export function readPullRsvRows(bytes: Uint8Array, span: DateRange): { rows: RsvRow[]; blank: Record<Ymd, number>; contacts: Contact[] } | null {
   const opened = open(bytes, 'rsvPatients', span)
   if (opened === null) return null
   const { grid, hit } = opened
   const sheet = erpSheetOf(grid, { kind: 'rsvPatients', at: hit.at, header: hit.header })
   if (sheet.columns.length > 0) return null
   const rows: RsvRow[] = []
+  const blank: Record<Ymd, number> = {}
   for (const row of sheet.rows) {
     const chart = textOf(sheet.cell(row, '차트번호'))
-    if (!CHART.test(chart)) continue // 합계 · 글 줄
+    const came = squash(sheet.cell(row, '방문여부'))
     const day = rsvDateOf(sheet.cell(row, '예약일'), Number(span.from.slice(0, 4)))
+    if (!CHART.test(chart)) {
+      if (!/[1-9]/.test(chart) && squash(chart) !== TOTAL && (came === '방문' || came === '미방문') && day !== null && inSpan(day, span)) blank[day] = (blank[day] ?? 0) + 1
+      continue
+    }
     if (day === null || !inSpan(day, span)) return null
-    rows.push({ day, chart, visited: squash(sheet.cell(row, '방문여부')) === '방문' })
+    rows.push({ day, chart, visited: came === '방문' })
   }
-  return { rows, contacts: readContacts(grid, hit.at) }
+  return { rows, blank, contacts: readContacts(grid, hit.at) }
 }

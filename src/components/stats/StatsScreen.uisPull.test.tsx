@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { saveFile } from '@/components/patients/saveFile'
-import { formatManWon } from '@/components/revenue/money'
-import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { compareYmd, eachDay, weekdayOf } from '@/lib/analytics/dates'
@@ -18,7 +15,7 @@ import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { loadInventory } from '@/lib/storage/inventory'
 import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
-import { readSnapshots, saveSnapshots } from '@/lib/storage/snapshots'
+import { readSnapshots } from '@/lib/storage/snapshots'
 import { createStaffStore } from '@/lib/storage/staff'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
@@ -35,10 +32,7 @@ import type { UisCoverage, UisMergeReply } from '@/types/uisMerge'
 import { createStatsWorker } from '@/workers/statsClient'
 import { PullContext, OFF_PULL, type PullHook } from '@/components/uispull/PullContext'
 import { listUisSpans, loadUisSpans } from '@/lib/storage/uisSpans'
-import { BOARD_TABS } from './board/registry'
 import { StatsScreen } from './StatsScreen'
-import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
-import { UM_COPY, UM_HAP_BUTTON, UM_HELP_OPEN, UM_RETRY_SAVE, umAllHave, umCopied, umHapDone } from './uismerge/texts'
 
 // 통계 탭 의사랑 자료 불러오기 잇기(spec uis-helper REQ-18112 · REQ-18113). 진짜 StatsScreen에 가짜 Worker와 가짜 불러오기 상태(PullContext)를 붙여
 // 단추 자리 · 이 PC 자료로 그리기 · 저장본으로 그리기 · 다른 PC 안내를 본다. 의원 · 코드 · 숫자는 모두 이 파일에서 지어낸 값이다. 진짜 Supabase · 의사랑에 붙지 않는다
@@ -119,22 +113,10 @@ const MERGED: UisMergeReply = {
   codeDays: [['2026-11-03', 'B200', 5]],
   view: LOADED,
 }
-// 처방 목록 하나만 넣음: 덮은 날이 없어 통계 메모리는 그대로(view null)
-const CODES_ONLY: UisMergeReply = {
-  ...MERGED,
-  files: [{ status: 'read', kind: 'codes', count: 2 }],
-  coverage: { kinds: { rxlog: [], paid: [], dayppl: [], daysum: [], paysum: [] }, rxPeriods: [], codes: 2, worked: [], range: null },
-  range: null,
-  save: { stats: [], revenue: [], periods: [], refused: [] },
-  rxPeriods: [],
-  codeDays: [],
-  view: null,
-}
 const HAPBON_NAME = '의사랑합본_20261101-20261130.xlsx'
 const SPLIT_VIEW: RxSplitView = { kind: 'none' } as unknown as RxSplitView
 const EMPTY_TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 const INJ_READY: InjWeekView = { kind: 'ready', range: NOV, available: ['2026-11'], pages: [] }
-const UIS_OLD_NOTE = '의사랑 의원은 셀 수 없어요'
 
 const inside = (outer: DateRange, inner: { from: string; to: string }) => compareYmd(outer.from, inner.from) <= 0 && compareYmd(inner.to, outer.to) <= 0
 
@@ -168,7 +150,6 @@ const draw = (wrap: (node: ReactNode) => ReactNode = (node) => node) => render(<
 const pageText = () => document.body.textContent ?? ''
 const tabBar = () => screen.getByRole('tablist', { name: '통계 탭' })
 const selectedTab = () => within(tabBar()).getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')!
-const showTab = (name: string) => fireEvent.click(within(tabBar()).getAllByRole('tab').find((tab) => (tab.textContent ?? '').startsWith(`${name} `))!)
 const boardPanel = () => screen.getAllByRole('tabpanel').find((panel) => panel.getAttribute('aria-labelledby') === selectedTab().id)!
 const ready = () =>
   waitFor(() => {
@@ -332,6 +313,59 @@ describe('AC-18113.1 다른 PC에서 보기', () => {
     const card = note.closest('section')!
     fireEvent.click(within(card).getByRole('button', { name: '10월 1일 ~ 10월 20일' }))
     await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-20' }, undefined))
+  })
+
+  // 의사랑 병원에 비트 안내 상자(저장된 비트 숫자 · 의원 비트 PC)가 뜨던 것
+  const noBitText = () => expect(pageText()).not.toContain('비트')
+  const span = { from: '2026-10-01', to: '2026-10-20' }
+  const mix = { total: { people: 0, visits: 0 }, compared: false, age: [], insurance: [], city: [], town: [] }
+  const BIT_BODY = { v: 1, mix: { all: mix, new: mix }, hours: { hours: [], rows: [], unknown: 0, peak: null }, doctors: { kind: 'single' }, sunap: null, sunapDoctors: null, period: null, checks: { noChart: 0, duplicate: 0, noFirst: 0 } }
+
+  it('AC-18113.1 저장된 숫자가 아직 없어도 비트 안내 상자를 보이지 않는다', async () => {
+    fakeWorker()
+    draw(withPull(far()))
+    await ready()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
+    await ready()
+    noBitText()
+  })
+
+  it('AC-18113.1 올려 둔 기간을 그릴 때도 비트 안내 상자가 없다', async () => {
+    fakeWorker()
+    vi.mocked(readDays).mockResolvedValue({ rows: [SAVED_DAY], dropped: 0, latest: { at: SAVED_AT, day: SAVED_DAY.day }, fromFile: false } as never)
+    vi.mocked(listUisSpans).mockResolvedValue([{ span, savedAt: SAVED_AT }])
+    vi.mocked(loadUisSpans).mockResolvedValue([
+      { span, part: 'bit', asOf: span.to, sig: 's0000000000000000', body: BIT_BODY, updatedAt: SAVED_AT },
+      { span, part: 'board', asOf: span.to, sig: 's0000000000000000', body: { v: 1, totals: EMPTY_TOTALS }, updatedAt: SAVED_AT },
+    ] as never)
+    draw(withPull({ ...far(), picked: span, pickedAt: 1 }))
+    await ready()
+    await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith(span, undefined))
+    await ready()
+    noBitText()
+  })
+
+  it('AC-18113.1 저장본이 오래됐거나 확인할 기록이 있어도 비트 글을 붙이지 않는다', async () => {
+    fakeWorker()
+    const quick = { key: 'q30d', asOf: '2026-12-01', span: { from: '2026-11-02', to: '2026-12-01', prevFrom: '2026-10-03', prevTo: '2026-11-01' }, sig: 's0000000000000000', updatedAt: '2026-12-01T10:12:00Z' }
+    vi.mocked(readSnapshots).mockResolvedValue([
+      { ...quick, part: 'bit', body: { ...BIT_BODY, checks: { noChart: 0, duplicate: 3, noFirst: 2 } } },
+      { ...quick, part: 'board', body: { v: 1, totals: EMPTY_TOTALS } },
+    ] as never)
+    draw(withPull(far()))
+    await ready()
+    await waitFor(() => expect(pageText()).toContain('12월 1일'))
+    noBitText()
+  })
+
+  it('AC-18113.1 저장본을 못 읽으면 의사랑 글 하나로만 알린다', async () => {
+    fakeWorker()
+    vi.mocked(readSnapshots).mockRejectedValue(new Error('x'))
+    draw(withPull(far()))
+    await ready()
+    await waitFor(() => expect(pageText()).toContain('E-UIS-SPAN'))
+    expect(pageText().split('E-UIS-SPAN')).toHaveLength(2)
+    noBitText()
   })
 
   it('AC-18113.3 관리자가 보는 중이면 불러오기 단추와 도우미 받기가 없다', async () => {

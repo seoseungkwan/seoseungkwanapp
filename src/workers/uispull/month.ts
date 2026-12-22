@@ -32,6 +32,8 @@ import { Halt, type Session, type SheetArgs } from './session'
 // 위쪽 인원(기간) → 진료한 날마다 환자 목록 · 매출 → 처방(기간 한 번) → 처방량. 읽은 표는 바로 줄여 달 초안에 넣고 버린다
 
 const PICKS: readonly UisPick[] = [0, 1, 2, 3, 4]
+/** 저절로 채우는 저녁 회차는 그날 진료를 마친 뒤 돈다(AC-18118.1). 이 시각부터 저절로 받은 오늘은 다 센 날이다. 손으로 누른 것은 마감 뒤인지 모른다 */
+const SHUT_HM = '17:00'
 /** 읽으려던 처방이 이보다 많이 빠지면(셋 가운데 하나 초과) 그 기간 처방 줄을 쓰지 않는다(AC-18109.3) */
 const MISS_SHARE = 3
 
@@ -97,10 +99,11 @@ export async function pullMonth(work: MonthWork): Promise<void> {
 async function pullVisits({ session, meter, ask, draft, chunk, got }: MonthWork): Promise<void> {
   const { span, want } = chunk
   const wanted = new Set(want)
+  const shut = ask.quiet && ask.nowHm >= SHUT_HM
   const put = (rows: ReturnType<typeof readPullVisits>) => {
     for (const row of rows ?? []) {
       if (!wanted.has(row.day)) continue // 이미 다 받은 날은 그대로 둔다
-      putVisits(draft, row, ask.today)
+      putVisits(draft, row, ask.today, shut)
       got.add(gotKey(row.day, 'daysum'))
     }
   }
