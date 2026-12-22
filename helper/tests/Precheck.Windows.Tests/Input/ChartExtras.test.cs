@@ -62,7 +62,7 @@ public class ChartExtrasTests
     public void NoteEntered()
     {
         using var rig = new Rig();
-        var step = rig.Extras.EnterNote("eb422", "가짜 특정내역\n둘째 줄", Same);
+        var step = rig.Extras.EnterNote("eb422", "가짜 특정내역\n둘째 줄", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Equal(new[] { "menu 5", "note EB422 가짜 특정내역|둘째 줄", "close" }.OrderBy(line => line), rig.Log().OrderBy(line => line));
         Assert.False(rig.Extras.NoteWindowOpen());
@@ -77,9 +77,34 @@ public class ChartExtrasTests
     public void NoteSkipped(string mode, string code)
     {
         using var rig = new Rig(mode);
-        var step = rig.Extras.EnterNote(code, "가짜 특정내역", Same);
+        var step = rig.Extras.EnterNote(code, "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal) || line == "delete");
+        Assert.False(rig.Extras.NoteWindowOpen());
+    }
+
+    [Fact(DisplayName = "AC-18506.7 AC-18507.2 그 처방에 다른 글이 있으면 목록에서 그 줄을 눌러 올리고 [추가]가 아니라 [수정]으로 바꾼다(2026-12-22 실제 비트)")]
+    public void NoteReplaced()
+    {
+        using var rig = new Rig("extras+listed");
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역\n둘째 줄", "old", Same);
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        // 메뉴 기록은 특정내역 창이 닫힌 뒤에 적힌다
+        Assert.Equal(new[] { "list 1", "modify 1 가짜 특정내역|둘째 줄", "close" }, rig.Log().Where(line => line != "menu 5"));
+        Assert.False(rig.Extras.NoteWindowOpen());
+    }
+
+    [Theory(DisplayName = "AC-18507.2 바꿀 줄이 목록에 하나로 보이지 않거나, 글이 DB와 다르거나, 눌러도 그 줄이 골라지지 않으면(같은 글인 다른 처방 줄이 골라져 있음) 고치지 않고 닫는다")]
+    [InlineData("extras+listed", "다른 글")]
+    [InlineData("extras+listed+twice", "old")]
+    [InlineData("extras+listed+no-pick", "old")]
+    [InlineData("extras", "old")]
+    public void NoteNotReplaced(string mode, string existing)
+    {
+        using var rig = new Rig(mode);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", existing, Same);
+        Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal) || line.StartsWith("modify", StringComparison.Ordinal) || line == "delete");
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
@@ -87,7 +112,7 @@ public class ChartExtrasTests
     public void MenuPartlyOffScreen()
     {
         using var rig = new Rig("extras+off-left");
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.Contains(rig.Log(), line => line.StartsWith("left -", StringComparison.Ordinal));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("note EB422 가짜 특정내역", rig.Log());
@@ -97,7 +122,7 @@ public class ChartExtrasTests
     public void EscapeNeverReachesMain()
     {
         using var rig = new Rig("extras+no-item+slow-menu");
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Thread.Sleep(1200);
         Assert.DoesNotContain("esc", rig.Log());
@@ -137,7 +162,7 @@ public class ChartExtrasTests
     public void KindPicked()
     {
         using var rig = new Rig("extras+other-kind");
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("kind 1", rig.Log());
         Assert.Contains("note EB422 가짜 특정내역", rig.Log());
@@ -147,7 +172,7 @@ public class ChartExtrasTests
     public void PatientChangedInNoteWindow()
     {
         using var rig = new Rig();
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", () => false);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, () => false);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
         Assert.False(rig.Extras.NoteWindowOpen());
@@ -158,7 +183,7 @@ public class ChartExtrasTests
     {
         using var rig = new Rig();
         var asked = 0;
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", () => ++asked == 1);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, () => ++asked == 1);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
     }
@@ -167,7 +192,7 @@ public class ChartExtrasTests
     public void UnknownWindowAfterAdd()
     {
         using var rig = new Rig("extras+add-asks");
-        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
         Assert.DoesNotContain("close", rig.Log());
     }

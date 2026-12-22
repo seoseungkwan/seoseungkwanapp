@@ -54,7 +54,7 @@ function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; o
           <span>비트에 들어 있어요</span>
         </p>
       )}
-      {state === 'other' && <p className="text-small text-warning">비트에 다른 글이 있어 넣지 않아요. 비트에서 고쳐 주세요.</p>}
+      {state === 'other' && <p className="text-small text-warning">{sent ? '앞서 넣은 글이 비트에서 바뀌었어요. 다시 넣으려면 글을 고쳐 주세요.' : '비트에 다른 글이 있어요. 비트에 입력하면 이 글로 바뀌고, 원래 글은 이 PC 기록에 남아요.'}</p>}
       {state === 'none' && sent && (
         <p className="flex items-center gap-1 text-small text-positive">
           <Icon name="check" size={12} />

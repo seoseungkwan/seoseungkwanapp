@@ -66,7 +66,10 @@ describe('REQ-18502 특정내역 메모 칸', () => {
       cleanup()
     }
     there('다른 글')
-    expect(notes().getByText('비트에 다른 글이 있어 넣지 않아요. 비트에서 고쳐 주세요.')).toBeTruthy()
+    expect(notes().getByText('비트에 다른 글이 있어요. 비트에 입력하면 이 글로 바뀌고, 원래 글은 이 PC 기록에 남아요.')).toBeTruthy()
+    cleanup()
+    show({ notes: [{ code: '도수', name: '도수치료', text: '가상 글', inBit: '비트에서 고친 글', sent: true }] })
+    expect(notes().getByText('앞서 넣은 글이 비트에서 바뀌었어요. 다시 넣으려면 글을 고쳐 주세요.')).toBeTruthy()
     expect(notes().queryByText('비트에 들어 있어요')).toBeNull()
   })
 

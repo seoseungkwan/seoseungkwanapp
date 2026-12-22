@@ -698,4 +698,17 @@ public class InputWiringRecordsTests
         Assert.Equal(new[] { "hashes" }, Json.Keys(rig.Files.Inside(Acks)));
         Assert.Equal(new[] { Sha(Garbage) }, SavedHashes(rig));
     }
+
+    [Fact(DisplayName = "AC-18506.7 바꾸기 전 특정내역은 달 파일의 originals에 `내원번호|처방코드`로 덧붙고, 원래 메모 목록과 섞이지 않는다")]
+    public void NoteOriginalsKept()
+    {
+        using var rig = new WiringRig();
+        var item = Sample.Item(1);
+        rig.Reopen().SaveOriginal(item, "원래 메모");
+        rig.Reopen().SaveNoteOriginal(item, "eb422", "있던 특정내역");
+        rig.Reopen().SaveNoteOriginal(item, "EB422", "두 번째 글");
+        Assert.Equal("원래 메모", rig.Reopen().LastOriginal(item));
+        var originals = rig.Files.Open().ReadOriginals(item.Date.Substring(0, 7))!.Value;
+        Assert.Equal(new[] { "있던 특정내역", "두 번째 글" }, originals.GetProperty(item.VisitKey + "|EB422").EnumerateArray().Select(text => text.GetString()).ToArray());
+    }
 }

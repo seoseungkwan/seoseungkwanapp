@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dx-input",
-  "approved_at": "2026-12-22T09:51:52Z",
+  "approved_at": "2026-12-22T10:22:51Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2cc4a97c67fa082b98e3adaedbe819a0ea13b9d249120202447263cb00326666",
+  "spec_sha256": "b89dd1bb19b730186ef27294e4ae91927641c1070fc3fd7c27c6644e6fbf7bfa",
   "scope": [
     "CLAUDE.md",
     "docs/**",
@@ -14,6 +14,7 @@
     "helper/src/Precheck.Core/Bit/Sql.cs",
     "helper/src/Precheck.Core/Claim/*.cs",
     "helper/src/Precheck.Core/Input/**",
+    "helper/src/Precheck.Core/Store/WorkStoreJournal.cs",
     "helper/src/Precheck.Helper/**",
     "helper/src/Precheck.Windows/*.cs",
     "helper/src/Precheck.Windows/*.csproj",

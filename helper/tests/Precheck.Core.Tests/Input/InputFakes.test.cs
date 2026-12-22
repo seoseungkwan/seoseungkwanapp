@@ -309,6 +309,14 @@ internal sealed class FakeJournal : IBatchJournal
         kept.Add(text);
     }
 
+    public void SaveNoteOriginal(InputItem item, string code, string text)
+    {
+        var key = item.VisitKey + "|" + code;
+        if (OriginalFailWhen != null && OriginalFailWhen(key)) throw new Precheck.Core.Bit.BitException(Precheck.Core.Bit.BitErrors.StoreFailed);
+        if (!Originals.TryGetValue(key, out var kept)) Originals[key] = kept = new List<string>();
+        kept.Add(text);
+    }
+
     public string? LastOriginal(InputItem item) => Originals.TryGetValue(item.VisitKey, out var kept) ? kept[kept.Count - 1] : null;
 
     public void Mark(InputItem item, JournalState state)

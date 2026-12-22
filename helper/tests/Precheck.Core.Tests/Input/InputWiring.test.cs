@@ -255,6 +255,8 @@ internal sealed class JournalSpy : IBatchJournal
         inner.SaveOriginal(item, text);
     }
 
+    public void SaveNoteOriginal(InputItem item, string code, string text) => inner.SaveNoteOriginal(item, code, text);
+
     public string? LastOriginal(InputItem item) => inner.LastOriginal(item);
 
     public JournalState? LastState(InputItem item)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Precheck.Core.Claim;
+using Precheck.Core.Protocol;
 
 namespace Precheck.Core.Input;
 
@@ -34,7 +35,9 @@ public sealed class ExtrasRunner
     public const string StoppedBefore = "앞에서 멈춰 넣지 않았습니다";
     public const string NoOrder = "이 진료에 그 처방이 없습니다";
     public const string TwoOrders = "같은 처방이 두 줄이라 직접 넣어 주세요";
-    public const string OtherNote = "비트에 다른 특정내역이 있어 그대로 두었습니다";
+    public const string TwoNotes = "비트에 그 처방의 특정내역이 두 줄이라 직접 고쳐 주세요";
+    public const string NoteReplaced = "비트에 있던 글을 바꿨습니다. 원래 글은 이 PC 기록에 남겼습니다";
+    public const string NoteNotKept = "비트에 있던 글을 기록에 남기지 못해 넣지 않았습니다";
     public const string RuledOut = "배제상병으로 들어 있어 넣지 않았습니다";
     public const string UnknownDx = "비트에 없는 상병코드입니다";
     public const string TodayDx = "오늘 진료는 비트에서 직접 넣어 주세요";
@@ -73,7 +76,8 @@ public sealed class ExtrasRunner
             .ToList();
 
     /// <param name="recheck">지금 화면이 그 환자 · 그 진료일인지. 맞으면 null, 아니면 까닭.</param>
-    public ExtrasOutcome Run(InputItem item, bool viewMode, Func<string?> recheck, Func<bool> stopRequested)
+    /// <param name="keep">바꾸기 전 비트에 있던 특정내역(처방코드, 글)을 그 PC 기록에 남긴다. 못 남기면 예외다.</param>
+    public ExtrasOutcome Run(InputItem item, bool viewMode, Func<string?> recheck, Func<bool> stopRequested, Action<string, string> keep)
     {
         if (viewMode) return new ExtrasOutcome(AllSkipped(item, ViewMode), null);
         var visit = bit.Read(item);
@@ -88,7 +92,7 @@ public sealed class ExtrasRunner
             var barred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
             results.Add(barred != null
                 ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, barred)
-                : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, ref visit, ref stop));
+                : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, keep, ref visit, ref stop));
         }
         var dxBarred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
         results.AddRange(dxBarred != null
@@ -108,31 +112,52 @@ public sealed class ExtrasRunner
         var orders = visit.Orders.Where(line => GridPick.SameCode(line.Code, note.Code)).ToList();
         if (orders.Count == 0) return Skip(NoOrder);
         if (orders.Count > 1) return Skip(TwoOrders);
-        var there = visit.Notes.Where(line => string.Equals(line.OrderSeq, orders[0].Seq, StringComparison.Ordinal)).ToList();
+        var there = NotesOf(note, visit);
         if (there.Any(line => MemoCompare.Matches(line.Text, note.Text))) return new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Already);
-        return there.Count > 0 ? Skip(OtherNote) : null;
+        return there.Count > 1 ? Skip(TwoNotes) : null;
     }
 
-    private ExtraResult EnterNote(InputItem item, NoteItem note, Func<string?> recheck, Func<bool> stopRequested, ref VisitExtras visit, ref string? stop)
+    /// <summary>비트에 있는 그 처방 줄의 특정내역(보통 하나뿐이다).</summary>
+    private static List<LineNote> NotesOf(NoteItem note, VisitExtras visit)
+    {
+        var order = visit.Orders.First(line => GridPick.SameCode(line.Code, note.Code));
+        return visit.Notes.Where(line => string.Equals(line.OrderSeq, order.Seq, StringComparison.Ordinal)).ToList();
+    }
+
+    private ExtraResult EnterNote(InputItem item, NoteItem note, Func<string?> recheck, Func<bool> stopRequested, Action<string, string> keep, ref VisitExtras visit, ref string? stop)
     {
         ExtraResult Is(string state, string? reason = null) => new ExtraResult(ExtraKinds.Note, note.Code, state, reason);
         if (stopRequested()) return Is(ExtraStates.Skip, StopPressed);
         var changed = recheck();
         if (changed != null) return Is(ExtraStates.Skip, changed);
 
-        var step = chart.EnterNote(note.Code, note.Text, () => recheck() == null);
+        // 비트에 다른 글이 있으면 바꾼다(AC-18506.7): 원래 글을 먼저 남기고, 못 남기면 건드리지 않는다
+        var existing = NotesOf(note, visit).FirstOrDefault()?.Text;
+        if (existing != null)
+        {
+            try
+            {
+                keep(note.Code, existing);
+            }
+            catch (HelperException)
+            {
+                return Is(ExtraStates.Skip, NoteNotKept);
+            }
+        }
+
+        var step = chart.EnterNote(note.Code, note.Text, existing, () => recheck() == null);
         if (step.Kind == ExtraStepKind.Skip) return Is(ExtraStates.Skip, step.Reason);
         if (step.Kind == ExtraStepKind.Stop)
         {
             stop = step.Reason ?? NoteUnknown;
             return Is(ExtraStates.Check, stop);
         }
-        var saved = Seen(item, NoteWaitMs, now => NoteVerdict(note, now)?.State == ExtraStates.Already);
+        var saved = Seen(item, NoteWaitMs, now => NoteVerdict(note, now)?.State == ExtraStates.Already && NotesOf(note, now).Count == 1);
         if (saved != null)
         {
             // 다음 것은 방금 읽은 것으로 정한다
             visit = saved;
-            return Is(ExtraStates.Done);
+            return Is(ExtraStates.Done, existing == null ? null : NoteReplaced);
         }
         stop = NoteUnknown;
         return Is(ExtraStates.Check, stop);

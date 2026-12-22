@@ -50,12 +50,16 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     expect(close.match(/PressEscape\(/g)).toHaveLength(1)
   })
 
-  it('AC-18507.2 그 처방의 JX999 빈 창일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가] · [종료]를 누른다', () => {
+  it('AC-18507.2 그 처방의 JX999 빈 창(바꾸는 때는 있던 글이 뜬 창)일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가]나 [수정] · [종료]를 누른다', () => {
     const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
-    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', 'AddButton', 'CloseNote(')
+    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', '!picked()', 'existing == null ? AddButton : ModifyButton', 'CloseNote(')
     expect(extras()).toMatch(/AddButton = "btnAdd"/)
     expect(extras()).toMatch(/CloseButton = "btnClose"/)
-    expect(extras()).not.toMatch(/btnModify|btnDelete|btnClear|btnComment/)
+    expect(extras()).toMatch(/ModifyButton = "btnModify"/)
+    expect(extras()).not.toMatch(/btnDelete|btnClear|btnComment/)
+    // 목록에서 고칠 줄은 처방코드와 글이 모두 같은 줄 하나뿐일 때만 누른다: 그날 다른 처방의 특정내역도 같은 목록에 있다
+    const pick = body(extras(), 'private static Func<bool>? PickOldNote(', 'private static bool PickPlainKind(')
+    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'ScreenInput.LeftClick(', 'IsSelected(')
   })
 
   it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {
@@ -84,10 +88,11 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     for (const source of [extras(), keys(), grid()]) expect(source).not.toMatch(/CopyFromScreen|Bitmap|\bLog\b|LogCounts|Console\.|Debug\.|Trace\.|File\.|Clipboard/)
   })
 
-  it('AC-18505.3 도우미 판은 0.31.2이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
-    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.2')
+  // EXTRA_HELPER는 이 칸을 처음 제대로 쓰는 판에 둔다: 새 판이 깔리는 몇 분 동안 칸이 사라지지 않는다(0.31.2는 비트에 다른 글이 있으면 넘어갈 뿐이다)
+  it('AC-18505.3 도우미 판은 0.31.3이고 웹의 LATEST_HELPER와 같으며 EXTRA_HELPER는 0.31.2이다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.3')
     const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
-    expect(versions).toContain("LATEST_HELPER = '0.31.2'")
+    expect(versions).toContain("LATEST_HELPER = '0.31.3'")
     expect(versions).toContain("EXTRA_HELPER = '0.31.2'")
   })
 })

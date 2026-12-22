@@ -45,25 +45,29 @@ public sealed class WorkStoreJournal : IBatchJournal
         marked.Add(item.VisitKey);
     }
 
-    public void SaveOriginal(InputItem item, string text)
+    public void SaveOriginal(InputItem item, string text) => Keep(item, item.VisitKey, text);
+
+    public void SaveNoteOriginal(InputItem item, string code, string text) => Keep(item, item.VisitKey + "|" + code.ToUpperInvariant(), text);
+
+    private void Keep(InputItem item, string key, string text)
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
         Guarded(() =>
         {
             var month = MonthOf(item);
-            var kept = OriginalsOf(month, item.VisitKey);
+            var kept = OriginalsOf(month, key);
             if (kept.Count > 0 && string.Equals(kept[kept.Count - 1], text, StringComparison.Ordinal)) return true;
 
             kept.Add(text);
             var originals = Element(writer =>
             {
-                writer.WriteStartArray(item.VisitKey);
+                writer.WriteStartArray(key);
                 foreach (var original in kept) writer.WriteStringValue(original);
                 writer.WriteEndArray();
             });
 
             // 글자로 풀 수 없는 글(짝 없는 대리쌍)은 JSON에 쓰면 다른 글자로 바뀐다: 바뀐 글을 남기면 원래 메모를 잃은 것이니 담지 못한 것으로 친다(AC-037.1)
-            var written = originals.GetProperty(item.VisitKey);
+            var written = originals.GetProperty(key);
             if (!string.Equals(written[written.GetArrayLength() - 1].GetString(), text, StringComparison.Ordinal)) throw new BitException(BitErrors.StoreFailed);
 
             store.SaveMonth(month, null, null, null, null, originals);

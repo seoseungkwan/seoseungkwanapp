@@ -302,6 +302,10 @@ internal sealed class ListJournal : IInputJournal
     {
     }
 
+    public void SaveNoteOriginal(InputItem item, string code, string text)
+    {
+    }
+
     public string? LastOriginal(InputItem item) => null;
 
     public void SaveResults(InputOutcome outcome)

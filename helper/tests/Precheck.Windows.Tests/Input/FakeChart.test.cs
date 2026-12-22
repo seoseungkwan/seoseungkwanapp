@@ -187,7 +187,7 @@ static class FakeChartParts
     static void ShowNote(Form main, string mode, string[] words, FakeGrid order)
     {
         var code = Has(mode, ""other-code"") ? ""MM010"" : order.Cells[order.Row, 1];
-        var form = new Form { Name = ""fLPrtInf"", Text = words[13], Width = 620, Height = 420, StartPosition = FormStartPosition.Manual, Left = 120, Top = 80 };
+        var form = new Form { Name = ""fLPrtInf"", Text = words[13], Width = 620, Height = 480, StartPosition = FormStartPosition.Manual, Left = 120, Top = 80 };
         var kind = new ComboBox { Name = ""cbxRefCod"", DropDownStyle = ComboBoxStyle.DropDownList, Left = 10, Top = 10, Width = 280 };
         kind.Items.Add(""[JT001]x"");
         kind.Items.Add(words[15]);
@@ -205,10 +205,29 @@ static class FakeChartParts
         var add = new Button { Name = ""btnAdd"", Text = ""add"", Left = 10, Top = 280, Width = 75 };
         var remove = new Button { Name = ""btnDelete"", Text = ""delete"", Left = 95, Top = 280, Width = 75 };
         var close = new Button { Name = ""btnClose"", Text = ""close"", Left = 400, Top = 280, Width = 75 };
+        var modify = new Button { Name = ""btnModify"", Text = ""modify"", Left = 180, Top = 280, Width = 75 };
+        // 아래 목록(2026-12-22 실제 비트): 그날 특정내역이 처방 구분 없이 다 있고, 이 처방에 글이 있으면 열 때 글 칸에 올라와 있다. 줄을 누르면 그 글이 올라온다
+        var list = new FakeGrid(""ctgPrtInf"", new[] { """", words[24], words[2] }, mode) { Left = 10, Top = 320, Width = 560, Height = 110 };
+        if (Has(mode, ""listed""))
+        {
+            box.Text = ""old"";
+            list.Cells[0, 1] = ""old""; list.Cells[0, 2] = ""MM010"";
+            list.Cells[1, 1] = ""old""; list.Cells[1, 2] = code;
+            if (Has(mode, ""twice"")) { list.Cells[2, 1] = ""old""; list.Cells[2, 2] = code; }
+        }
+        list.MouseUp += delegate(object sender, MouseEventArgs e)
+        {
+            var at = (e.Y - FakeGrid.Head) / FakeGrid.High;
+            FakeChartLog.Write(""list "" + at);
+            if (Has(mode, ""no-pick"")) return;
+            list.Pick(at, 1);
+            box.Text = list.Cells[at, 1] ?? """";
+        };
+        modify.Click += delegate { FakeChartLog.Write(""modify "" + list.Row + "" "" + box.Text.Replace(""\r\n"", ""|"")); };
         add.Click += delegate { if (Has(mode, ""add-asks"")) { FakeChartLog.Write(""asked""); MessageBox.Show(form, ""?"", ""?""); return; } FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };
         remove.Click += delegate { FakeChartLog.Write(""delete""); };
         close.Click += delegate { FakeChartLog.Write(""close""); form.Close(); };
-        form.Controls.AddRange(new Control[] { kind, tabs, add, remove, close });
+        form.Controls.AddRange(new Control[] { kind, tabs, add, modify, remove, close, list });
         form.Shown += delegate { box.Focus(); };
         form.ShowDialog(main);
     }
@@ -405,6 +424,6 @@ class FakeCellAcc : AccessibleObject
         "상병코드", "상병명칭", "처방코드", "처방명칭", "코드조회", "특정내역(분만/기타)", "특정처방이력 조회",
         "수납완료된 환자입니다.\n변경된 금액으로 수납대기에 표시 하시겠습니까?", "출력하시겠습니까?", "함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?",
         "예(&Y)", "아니요(&N)", "비트U차트", "특정내역 입력", "줄번호단위", "[JX999]기타내역",
-        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기", "DUR 점검 에러", "저장", "함께 쓰면 안 되는 약이 있습니다.", "확인",
+        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기", "DUR 점검 에러", "저장", "함께 쓰면 안 되는 약이 있습니다.", "확인", "특정내역",
     };
 }

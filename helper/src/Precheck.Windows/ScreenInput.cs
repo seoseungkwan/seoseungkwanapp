@@ -233,7 +233,6 @@ internal static class ScreenInput
     private static bool CanType(uint thread, IntPtr grid, IntPtr main, Func<IntPtr, bool> isAutoComplete)
     {
         var clock = Stopwatch.StartNew();
-        var saw = false;
         var waited = false;
         for (;;)
         {
@@ -246,10 +245,9 @@ internal static class ScreenInput
             if (!(inGrid && front == main))
             {
                 held = isAutoComplete(front) || (focus != IntPtr.Zero && isAutoComplete(GetAncestor(focus, GaRoot)));
-                saw |= held;
                 switching = (front == main || front == IntPtr.Zero) && (focus == IntPtr.Zero || focus == main);
             }
-            var step = TypingFocus.Next(inGrid, front == main, held, switching, saw, clock.ElapsedMilliseconds);
+            var step = TypingFocus.Next(inGrid, front == main, held, switching, clock.ElapsedMilliseconds);
             if (step == TypingStep.Stop) return false;
             if (step == TypingStep.Go)
             {

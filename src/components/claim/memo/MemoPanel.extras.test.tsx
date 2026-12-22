@@ -136,7 +136,18 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
   it('AC-18503.5: 위쪽 [상병 · 특정내역]을 누르면 가려진 칸으로 간다. 추천이 없는 환자에게도 칸과 단추가 있다', async () => {
     await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: false, notes: [], picks: [] } })] }))
     const box = detail().getByRole('group', { name: '넣을 상병' })
+    const moved: Element[] = []
+    const before = Element.prototype.scrollIntoView
+    // 낮은 화면: 칸이 제 안에서 밀린다
+    const tall = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+    Element.prototype.scrollIntoView = function (this: Element) {
+      moved.push(this)
+    }
     await userEvent.click(detail().getByRole('button', { name: '상병 · 특정내역' }))
+    Element.prototype.scrollIntoView = before
+    tall.mockRestore()
+    // 화면을 내리지 않고 눌러도 칸이 화면 안으로 들어온다
+    expect(moved.some((el) => el.contains(box))).toBe(true)
     // 바로 코드를 칠 수 있다: 초점이 칸 밖이면 C가 [복사(완료)]를 누른다
     expect(document.activeElement).toBe(within(box).getByRole('textbox', { name: '상병 코드' }))
   })

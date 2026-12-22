@@ -42,16 +42,16 @@ public class InputExtrasRuleTests
         Assert.Equal("", GridPick.DxCode(null));
     }
 
-    [Theory(DisplayName = "AC-18508.1 글자는 초점이 그 표 안이고 외래진료실이 맨 앞일 때만 친다. 비트 자동 완성 창만 1.5초까지 기다린다")]
-    [InlineData(true, true, false, false, false, 0, TypingStep.Go)]
-    [InlineData(true, false, false, false, false, 0, TypingStep.Stop)]
-    [InlineData(false, true, false, false, false, 0, TypingStep.Stop)]
-    [InlineData(false, false, true, false, false, 0, TypingStep.Wait)]
-    [InlineData(false, true, false, true, true, 200, TypingStep.Wait)]
-    [InlineData(false, true, false, true, false, 200, TypingStep.Stop)]
-    [InlineData(false, false, true, false, true, 1500, TypingStep.Stop)]
-    public void TypingFocusRule(bool inGrid, bool front, bool autoComplete, bool switching, bool saw, long waited, TypingStep expected) =>
-        Assert.Equal(expected, TypingFocus.Next(inGrid, front, autoComplete, switching, saw, waited));
+    [Theory(DisplayName = "AC-18508.1 글자는 초점이 그 표 안이고 외래진료실이 맨 앞일 때만 친다. 비트 자동 완성 창이 쥐고 있거나 창이 바뀌는 틈(초점이 아무 칸에도 없음)이면 1.5초까지 기다린다")]
+    [InlineData(true, true, false, false, 0, TypingStep.Go)]
+    [InlineData(true, false, false, false, 0, TypingStep.Stop)]
+    [InlineData(false, true, false, false, 0, TypingStep.Stop)]
+    [InlineData(false, false, true, false, 0, TypingStep.Wait)]
+    [InlineData(false, true, false, true, 200, TypingStep.Wait)]
+    [InlineData(false, true, false, true, 1500, TypingStep.Stop)]
+    [InlineData(false, false, true, false, 1500, TypingStep.Stop)]
+    public void TypingFocusRule(bool inGrid, bool front, bool autoComplete, bool switching, long waited, TypingStep expected) =>
+        Assert.Equal(expected, TypingFocus.Next(inGrid, front, autoComplete, switching, waited));
 
     [Fact(DisplayName = "AC-18507.1 칸 자리는 표의 접근성 자리와 실제 화면 자리의 비율로 바꾼다(화면 배율 150%)")]
     public void CellOnScreen()
