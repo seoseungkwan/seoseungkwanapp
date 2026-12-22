@@ -15,7 +15,7 @@ type SegmentProps<T extends string> = {
 }
 export function Segment<T extends string>({ label, options, value, off, onPick }: SegmentProps<T>) {
   return (
-    <span role="group" aria-label={label} className={ds.seg.track}>
+    <span role="group" aria-label={label} className={`${ds.seg.track} max-md:max-w-full max-md:overflow-x-auto`}>
       {options.map(([option, text]) => (
         <button
           key={option}

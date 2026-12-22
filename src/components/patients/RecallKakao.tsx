@@ -84,7 +84,7 @@ export function RecallKakao({ rows, kakao }: { /** 명단에서 고른 줄 */ ro
 
   return (
     <KakaoSection mode={settings.mode}>
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px_300px] items-start gap-6">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px_300px] items-start gap-6 max-md:grid-cols-1">
         <div className="grid min-w-0 content-start gap-3.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-small font-semibold text-ink">보낼 때</span>

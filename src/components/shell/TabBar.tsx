@@ -384,7 +384,8 @@ export function TabBar({
         {/* 탭 줄 감싸개: 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데(넓게 쓰는 화면에서도 그대로, tab-steady AC-17001.1 · ui-mockb AC-17202.1). 글자 15px은 여기 한 곳 */}
         <div className="mx-auto flex w-[min(89%,1540px)] min-w-0" style={TAB_FONT}>
           {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
-          <div ref={stripRef} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+          {/* relative: 탭 숫자 표시 안 화면 읽기용 글(sr-only, absolute)이 띠 밖 nav를 기준으로 잡혀 폰 문서를 넓히던 것을 막는다(mobile-ui AC-18705.1) */}
+          <div ref={stripRef} className="relative min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
             {/* 탭 줄 하나(감싸개를 더하지 않는다). 칸 사이 5px(시안 nav gap). 첫 탭은 왼쪽 여백이 없어 글자가 로고 왼쪽 끝과 맞는다(시안 dashboard padding-left 0) */}
             <div className="flex w-max min-w-full items-stretch gap-1.25 [&>:first-child]:pl-0">
               {groups.map((group, at) => (
