@@ -119,7 +119,8 @@ export function saveDashDays({ p_rows }: Row, db: DemoDb, w: DemoWorld): boolean
   if (!Array.isArray(rows) || rows.length > 100) throw new DemoError('22023', 'bad rows')
   if (rows.some(({ day }) => typeof day !== 'string' || day > w.today || day < addDays(w.today, -100))) throw new DemoError('22023', 'bad day')
   for (const row of rows) {
-    const patch = { partial: row.partial, payload: row.payload }
+    // 매출 합계는 온 때만 바꾼다(spec dash-money AC-18701.2)
+    const patch = { partial: row.partial, payload: row.payload, ...(row.sales == null ? {} : { sales: row.sales, sales_at: new Date().toISOString() }) }
     if (db.update('dash_days', ({ day }) => day === row.day, patch).length === 0) db.insert('dash_days', [{ day: row.day, ...patch }])
   }
   return true

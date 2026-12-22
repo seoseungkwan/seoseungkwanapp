@@ -8,9 +8,11 @@ import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { statsRange } from '@/components/stats/view'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
+import { daySalesOf } from '@/lib/revenue/daySales'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
 import { saveDashDays } from '@/lib/storage/dashDays'
+import { listDaySales } from '@/lib/storage/daySales'
 import { readDeskUploadPlan } from '@/lib/storage/deskUpload'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
@@ -179,6 +181,24 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect((await client().from('dash_days').select('partial').eq('day', yesterday.day)).data).toEqual([{ partial: false }])
     const late = await client().rpc('save_dash_days', { p_bit_mark: null, p_rows: [{ day: addDays(TODAY, 1), partial: true, payload: {} }] })
     expect(late.error?.code).toBe('22023')
+  })
+
+  it('AC-18703.1 대시보드 매출 읽기: 지난 날은 통계 매출, 오늘은 체험 비트에서 읽어 저장한 합계다', async () => {
+    demo = open(w)
+    const asked = (await demo.ask('revenue.days', { from: TODAY, to: TODAY })) as RevenueDaysResult
+    const value = daySalesOf(asked.days[0]!)!
+    expect(value.total).toBeGreaterThan(0)
+    const range = { from: addDays(TODAY, -7), to: TODAY }
+    expect((await listDaySales(range)).has(TODAY)).toBe(false)
+    const text = JSON.stringify(await demo.ask('stats.rows', { from: TODAY, to: TODAY }))
+    const { view } = loadJob(text, { from: TODAY, to: TODAY, today: TODAY, closeToday: false, groups: [] })
+    expect(await saveDashDays(null, view.days!, undefined, { day: TODAY, value })).toBe(true)
+    const sales = await listDaySales(range)
+    expect(sales.get(TODAY)).toEqual(value)
+    expect(sales.size).toBeGreaterThan(4)
+    // 매출 없이 다시 저장해도 그대로 남는다(AC-18701.2)
+    expect(await saveDashDays(null, view.days!)).toBe(true)
+    expect((await listDaySales(range)).get(TODAY)).toEqual(value)
   })
 
   it('AC-14005.1 저절로 올리기는 할 일이 없다는 답을 받아 오류 없이 끝난다', async () => {

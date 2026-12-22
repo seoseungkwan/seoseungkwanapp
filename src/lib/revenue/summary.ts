@@ -58,7 +58,10 @@ export function revenueDayValues(rows: readonly Pick<RevenueDayRow, 'date' | 'to
   })
 }
 
-export function splitDay(row: RevenueDayRow): DaySplit {
+/** splitDay가 보는 칸 */
+export type SplitInput = Pick<RevenueDayRow, 'total' | 'insurer' | 'copay' | 'noncovered' | 'otherTotal' | 'unconfirmed' | 'splitUnconfirmed'>
+
+export function splitDay(row: SplitInput): DaySplit {
   if (row.unconfirmed || row.splitUnconfirmed) return null
   const { total, insurer, copay, noncovered, otherTotal } = row
   if (total === null || insurer === null || copay === null || noncovered === null || otherTotal === null) return null

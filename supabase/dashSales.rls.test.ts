@@ -103,7 +103,7 @@ const added = async () =>
   ).rows.map(({ line }) => line)
 
 let shapes: string[][] = []
-let news: string[][] = []
+const news: string[][] = []
 let kept: Saved[] = []
 beforeAll(async () => {
   db = new PGlite()
