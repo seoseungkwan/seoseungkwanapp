@@ -93,7 +93,9 @@ describe('AC-18110.1 합계만 올리기', () => {
     await publishUis(ask({ misses: ['가짜 주사'] }), deps)
     const rows = [...calls(deps.saveSpans)[0]![0] as { part: string; body: Record<string, unknown> }[]]
     expect(rows.find((row) => row.part === 'board')!.body.uis).toMatchObject({ caps: { pay: true, time: false }, asOf: SPAN.to, misses: ['가짜 주사'] })
-    expect(JSON.stringify([calls(deps.saveSpans), calls(deps.saveSnapshots), calls(deps.savePlan)])).not.toMatch(/chart|patientName|phone/i)
+    const sent = JSON.stringify([calls(deps.saveSpans), calls(deps.saveSnapshots), calls(deps.savePlan)])
+    // checks.noChart(차트번호 없는 줄 수)는 숫자라 괜찮다. 칸 이름으로 본다
+    expect(sent).not.toMatch(/"(chart|chartNo|patientName|phone|mobile|birth)"/i)
   })
 
   it('AC-18110.2 다섯 명이 안 되는 동네는 접어서 보낸다', async () => {

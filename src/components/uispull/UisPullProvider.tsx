@@ -1,0 +1,268 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useClinicProfile } from '@/components/clinic/useClinicProfile'
+import { monthOf, todayInKorea } from '@/lib/analytics/dates'
+import type { UisDoor, UisWorkerLike } from '@/lib/bridge/uisDoor'
+import { isErrorCode } from '@/lib/errors'
+import { hasPrivateShape } from '@/lib/payload/validate'
+import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
+import { countPullDays } from '@/lib/uispull/plan'
+import type { DateRange } from '@/types/dates'
+import type { ErrorCode } from '@/types/errors'
+import type { UisIndexBlob, UisPullEnd, UisPullMessage, UisPullProgress } from '@/types/uisPull'
+import { createUisPullClient, type UisPullClient } from '@/workers/uisPullClient'
+import { gapSheetName, spanProblem } from './pick'
+import type { PublishEnd, PublishPart } from './publish'
+import { PullContext, type CardCount, type PullHook, type PullView } from './PullContext'
+import { UisDoorContext } from './UisDoorContext'
+import { useUisDoor } from './useUisDoor'
+
+// 의사랑 자료 불러오기 하나(spec uis-helper design.md 7절). 앱 틀에 한 번만 놓아 탭을 옮겨도 이어진다(AC-18112.4).
+// 의사랑 병원 원장이 아니면 도우미에 붙지도 Worker를 만들지도 않는다. 여기 있는 것은 날짜 · 숫자 · 번호 · 처방 이름뿐이다:
+// 환자 줄은 도우미 → 통로 → 불러오기 · 통계 Worker로만 가고, 서버로는 publish.ts가 합계만 보낸다
+
+const PULL_FAILED: ErrorCode = 'E-UIS-PULL'
+const DAY_CHECK_MS = 60_000
+const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const known = (code: string | null): ErrorCode => (code !== null && isErrorCode(code) ? code : PULL_FAILED)
+
+/** 올릴 것 하나 */
+type Batch = { span: DateRange; months: string[]; misses: string[]; parts?: readonly PublishPart[] }
+type Done = { span: DateRange; days: number; files: number; cards: CardCount | null; gaps: UisPullEnd['gaps']; rsv: boolean }
+/** 도는 것 하나. sent = 불러오기 Worker에 부탁을 보냈다 */
+type Run = { span: DateRange; again: boolean; sent: boolean }
+
+const missesOf = (gaps: UisPullEnd['gaps']): string[] =>
+  [...gaps.rx.map((rx) => rx.name || rx.code), ...gaps.sheets.map(gapSheetName)].filter((text) => !hasPrivateShape(text))
+
+export function UisPullProvider({ hospitalId, children }: { hospitalId: string; children: ReactNode }) {
+  const clinic = useClinicProfile()
+  const on = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
+  const link = useUisDoor({ on, hospitalId: on ? hospitalId : null })
+  const door = link.state === 'ready' ? link.door : null
+
+  const [today, setToday] = useState(todayInKorea)
+  const [index, setIndex] = useState<UisIndexBlob | null>(null)
+  const [view, setView] = useState<PullView>({ kind: 'idle' })
+  const [epoch, setEpoch] = useState(0)
+  const [published, setPublished] = useState(0)
+  const [pick, setPick] = useState<{ span: DateRange | null; at: number }>({ span: null, at: 0 })
+
+  const client = useRef<UisPullClient | null>(null)
+  const run = useRef<Run | null>(null)
+  /** Worker마다 준 통로. 같은 통로는 다시 주지 않는다 */
+  const given = useRef(new WeakMap<object, { door: UisDoor; detach: () => void }>())
+  /** 올리기는 한 번에 하나(앞 올리기가 끝난 뒤) */
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  /** 앞에서 못 올린 달. 다음 올리기에 함께 보낸다 */
+  const owed = useRef<string[]>([])
+  const retry = useRef<{ batch: Batch; done: Done } | null>(null)
+
+  const attach = useCallback(
+    (worker: UisWorkerLike): boolean => {
+      if (door === null) return false
+      if (given.current.get(worker)?.door !== door) given.current.set(worker, { door, detach: door.attach(worker) })
+      return true
+    },
+    [door],
+  )
+  const attachNow = useRef(attach)
+  useEffect(() => {
+    attachNow.current = attach
+  }, [attach])
+
+  // ── 서버에 올리기(합계만) ───────────────────────────────────
+  const publish = useCallback(
+    (batch: Batch, onStep?: (progress: UisPullProgress) => void): Promise<PublishEnd> => {
+      const work = async (): Promise<PublishEnd> => {
+        let used: Worker | null = null
+        const months = [...new Set([...owed.current, ...batch.months])].sort()
+        const failedAll: PublishEnd = { failed: [...(batch.parts ?? (['days', 'books', 'quick', 'span'] as const))], cards: null }
+        const end = await Promise.all([import('./publish'), import('./pullInputs')])
+          .then(([{ publishUis }, { publishDeps }]) =>
+            publishUis(
+              { ...batch, months, today: todayInKorea(), nowHm: CLOCK.format(new Date()), onStep: (step, done, total) => onStep?.({ step, done, total, files: 0, filesTotal: 0 }) },
+              publishDeps(hospitalId, (worker) => {
+                used = worker
+                return attachNow.current(worker)
+              }),
+            ),
+          )
+          .catch(() => failedAll)
+        if (used !== null) given.current.get(used)?.detach()
+        owed.current = end.failed.some((part) => part === 'books' || part === 'quick') ? months : []
+        if (end.failed.length < failedAll.failed.length) {
+          setPublished((n) => n + 1)
+          tellSnapshotsSaved()
+        }
+        return end
+      }
+      const next = queue.current.then(work)
+      queue.current = next
+      return next
+    },
+    [hospitalId],
+  )
+
+  const show = useCallback((span: DateRange) => setPick((now) => ({ span, at: now.at + 1 })), [])
+
+  /** 올리는 동안 진행을 보이고, 끝나면 끝 상자를 보인다 */
+  const finish = useCallback(
+    async (batch: Batch, done: Done) => {
+      const { failed, cards } = await publish(batch, (progress) => setView({ kind: 'run', span: batch.span, progress }))
+      const shown: Done = { ...done, cards: cards ?? done.cards }
+      retry.current = failed.length === 0 ? null : { batch: { ...batch, parts: failed }, done: shown }
+      run.current = null
+      setView({ kind: 'done', ...shown, publish: failed.length === 0 ? 'ok' : 'failed' })
+    },
+    [publish],
+  )
+
+  // ── 불러오기 Worker의 말 ────────────────────────────────────
+  const ended = useCallback(
+    (result: UisPullEnd) => {
+      const now = run.current
+      if (now === null) return
+      const { span } = now
+      const batch: Batch = { span, months: [...new Set(result.days.map(monthOf))], misses: missesOf(result.gaps) }
+      if (result.days.length > 0 || result.rsv) setEpoch((n) => n + 1)
+      if (result.end === 'done') {
+        void finish(batch, { span, days: result.days.length, files: result.files, cards: null, gaps: result.gaps, rsv: result.rsv }).then(() => show(span))
+        return
+      }
+      run.current = null
+      setView({ kind: 'stopped', span, left: result.left, code: result.end === 'stopped' ? null : known(result.code) })
+      // 받은 날까지의 숫자는 뒤에서 올린다
+      if (result.days.length > 0) void publish(batch)
+    },
+    [finish, publish, show],
+  )
+
+  const heard = useCallback(
+    (message: UisPullMessage) => {
+      if (message.type === 'end') return ended(message.result)
+      if (message.type === 'index') {
+        setIndex(message.index)
+        if (run.current === null && Object.keys(message.index.months).length > 0) setEpoch((n) => n + 1)
+        return
+      }
+      const now = run.current
+      if (now !== null) setView({ kind: 'run', span: now.span, progress: message.progress })
+    },
+    [ended],
+  )
+
+  const lost = useCallback(() => {
+    const now = run.current
+    if (now === null || !now.sent) return
+    run.current = null
+    setView({ kind: 'stopped', span: now.span, left: null, code: PULL_FAILED })
+  }, [])
+
+  useEffect(() => {
+    if (!on) return
+    const made = createUisPullClient({ onMessage: heard, onLost: lost })
+    client.current = made
+    return () => {
+      client.current = null
+      made.close()
+    }
+  }, [on, heard, lost])
+
+  // 이어지면(다시 이어져도) 통로를 주고 이 PC에 가진 날을 묻는다. 의사랑은 누르지 않는다(AC-18113.5)
+  useEffect(() => {
+    const now = client.current
+    if (now === null || door === null || run.current !== null) return
+    attach(now.worker())
+    now.index()
+  }, [door, attach, on])
+
+  // 켜 둔 채 날이 바뀌면 오늘도 바뀐다
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(() => setToday(todayInKorea()), DAY_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [on])
+
+  // 도는 중에 창을 닫으려 하면 크롬이 묻는다(AC-18112.4)
+  const running = view.kind === 'run'
+  useEffect(() => {
+    if (!running) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [running])
+
+  // ── 화면이 부르는 것 ────────────────────────────────────────
+  const start = useCallback(
+    (span: DateRange, again: boolean) => {
+      const now = todayInKorea()
+      setToday(now)
+      if (run.current !== null || door === null || client.current === null || spanProblem(span, now) !== null) return
+      const days = countPullDays({ span, index, again, today: now })
+      if (days.all > 0 && days.fresh === 0) {
+        // 이미 다 있는 기간: 의사랑을 누르지 않고 보이고, 다른 PC에서도 보이게 그 기간만 뒤에서 올린다(AC-18112.3)
+        show(span)
+        setView({ kind: 'idle' })
+        void publish({ span, months: [], misses: [], parts: ['span'] })
+        return
+      }
+      const mine: Run = { span, again, sent: false }
+      run.current = mine
+      setView({ kind: 'run', span, progress: null })
+      import('./pullInputs')
+        .then(({ readPullCodes }) => readPullCodes())
+        .then((codes) => {
+          const target = client.current
+          if (run.current !== mine || target === null) return
+          mine.sent = true
+          attachNow.current(target.worker())
+          target.start({ type: 'pull', span, again, today: now, nowHm: CLOCK.format(new Date()), codes, quiet: false })
+        })
+        .catch(() => {
+          if (run.current !== mine) return
+          run.current = null
+          setView({ kind: 'stopped', span, left: span, code: PULL_FAILED })
+        })
+    },
+    [door, index, publish, show],
+  )
+
+  const resume = useCallback(() => {
+    if (view.kind !== 'stopped') return
+    start(view.left ?? view.span, false)
+  }, [view, start])
+
+  const stop = useCallback(() => {
+    const now = run.current
+    if (now === null) return
+    if (now.sent) return client.current?.stop()
+    run.current = null
+    setView({ kind: 'stopped', span: now.span, left: now.span, code: null })
+  }, [])
+
+  const close = useCallback(() => {
+    if (run.current === null) setView({ kind: 'idle' })
+  }, [])
+
+  const retryPublish = useCallback(() => {
+    const last = retry.current
+    if (last === null || run.current !== null) return
+    run.current = { span: last.batch.span, again: false, sent: true }
+    setView({ kind: 'run', span: last.batch.span, progress: { step: 'publish', done: 0, total: 0, files: 0, filesTotal: 0 } })
+    void finish(last.batch, last.done)
+  }, [finish])
+
+  const count = useCallback((span: DateRange, again: boolean) => countPullDays({ span, index, again, today }), [index, today])
+
+  const hook = useMemo(
+    (): PullHook => ({ on, today, hospitalId: on ? hospitalId : null, link, index, view, epoch, published, picked: pick.span, pickedAt: pick.at, count, start, resume, stop, close, retryPublish, attach }),
+    [on, today, hospitalId, link, index, view, epoch, published, pick, count, start, resume, stop, close, retryPublish, attach],
+  )
+  return (
+    <UisDoorContext.Provider value={link}>
+      <PullContext.Provider value={hook}>{children}</PullContext.Provider>
+    </UisDoorContext.Provider>
+  )
+}

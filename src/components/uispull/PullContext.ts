@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react'
 import type { DateRange } from '@/types/dates'
+import type { UisWorkerLike } from '@/lib/bridge/uisDoor'
 import type { ErrorCode } from '@/types/errors'
 import type { UisIndexBlob, UisPullEnd, UisPullProgress } from '@/types/uisPull'
 import { OFF_LINK, type UisLink } from './UisDoorContext'
@@ -44,7 +45,7 @@ export type PullHook = {
   close(): void
   retryPublish(): void
   /** 통계 · 명단 Worker에 이 PC 자료 통로를 준다. 도우미가 없으면 거짓 */
-  attach(worker: Pick<Worker, 'postMessage'>): boolean
+  attach(worker: UisWorkerLike): boolean
 }
 
 const nothing = () => {}

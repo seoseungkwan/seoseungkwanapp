@@ -22,7 +22,7 @@ import { currentMe, currentView } from './currentMe.server'
 // 요청의 로그인 세션으로만 그릴 수 있다 → 빌드 때 미리 그리지 않는다
 export const dynamic = 'force-dynamic'
 
-type ShellMe = { name: string; email: string; isAdmin: boolean; desk: boolean; viewing: Viewing | null }
+type ShellMe = { hospitalId: string | null; name: string; email: string; isAdmin: boolean; desk: boolean; viewing: Viewing | null }
 
 // guard(gate)는 승인된 병원 줄이 있거나(원장) 내 병원 줄 없이 데스크 줄이 있을 때(데스크)만 앱 경로를 연다 → 아니면 여기 올 수 없다.
 // 던지면 오류 화면(app/error.tsx)이 내용 없이 안내한다. 원장 판정(병원 줄)이 먼저이고, 데스크는 관리자 메뉴를 쓰지 않는다(isAdmin 거짓)
@@ -30,9 +30,9 @@ async function approvedMe(): Promise<ShellMe> {
   const me = await currentMe()
   if (me.hospital?.status === 'approved') {
     const viewing = me.isAdmin ? await currentView() : null
-    return { name: me.hospital.name, email: me.email, isAdmin: me.isAdmin, desk: false, viewing }
+    return { hospitalId: me.hospital.id, name: me.hospital.name, email: me.email, isAdmin: me.isAdmin, desk: false, viewing }
   }
-  if (me.hospital === null && me.desk) return { name: me.desk.hospitalName, email: me.email, isAdmin: false, desk: true, viewing: null }
+  if (me.hospital === null && me.desk) return { hospitalId: null, name: me.desk.hospitalName, email: me.email, isAdmin: false, desk: true, viewing: null }
   throw new Error('승인된 병원 줄이 없어요')
 }
 
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const me = await approvedMe()
   const hiddenTabs = me.isAdmin ? [] : adminOnlyTabs(await readTabAccessRows())
   return (
-    <AppShell hospitalName={me.name} email={me.email} isAdmin={me.isAdmin} desk={me.desk} hiddenTabs={hiddenTabs} viewing={me.viewing}>
+    <AppShell hospitalId={me.hospitalId} hospitalName={me.name} email={me.email} isAdmin={me.isAdmin} desk={me.desk} hiddenTabs={hiddenTabs} viewing={me.viewing}>
       {children}
     </AppShell>
   )

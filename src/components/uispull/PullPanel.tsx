@@ -7,7 +7,7 @@ import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
 import { monthDay, spanText } from '@/lib/erp/uisRuns'
 import { boxMark, Caution, CloseButton, LEAD, NoticeBox, Progress, Steps, Sum, Updating } from './parts'
-import { filledTo, savedWhen } from './pick'
+import { filledTo, gapSheetName, savedWhen } from './pick'
 import type { PullView } from './PullContext'
 
 // 자료 불러오기 알림 상자(spec uis-helper AC-18112.4 ~ .6 · AC-18113.3 · AC-18110.4, 승인 시안 pullPanel). 날짜 · 숫자 · 처방 이름만 보인다
@@ -39,7 +39,6 @@ const STEPS: readonly (readonly [StepKey, string, string])[] = [
   ['book', '새 엑셀 만들기', '환자 정보는 빼고 합계만 담아요'],
   ['publish', '서버에 올리기', '사용자와 관리자가 볼 수 있어요'],
 ]
-const SHEET = { dayppl: '환자 목록', paid: '환자별 수납', paysum: '매출 합계' } as const
 const TITLE_RUN = '의사랑에서 자료를 불러오고 있어요'
 /** 엑셀 받기가 막대의 이만큼이고, 나머지는 새 엑셀 · 올리기 */
 const PULL_PART = 94
@@ -102,7 +101,7 @@ function Done({ view, today, onClose, onReach, onBooks, onRetryPublish }: Of<'do
   const ok = publish === 'ok'
   const missed = [
     gaps.rx.length > 0 && `못 읽은 처방: ${gaps.rx.map((rx) => rx.name || rx.code).join(', ')}. 이 처방이 든 숫자는 적게 나올 수 있어요.`,
-    gaps.sheets.length > 0 && `못 받은 표: ${gaps.sheets.map((gap) => `${monthDay(gap.day)} ${SHEET[gap.kind]}`).join(', ')}. 다시 받으려면 그 날을 골라 '이미 불러온 날도 다시 받기'를 켜 주세요.`,
+    gaps.sheets.length > 0 && `못 받은 표: ${gaps.sheets.map(gapSheetName).join(', ')}. 다시 받으려면 그 날을 골라 '이미 불러온 날도 다시 받기'를 켜 주세요.`,
     !rsv && '예약은 받지 못했어요.',
   ].filter((text) => text !== false)
   return (

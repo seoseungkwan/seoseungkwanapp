@@ -49,10 +49,15 @@ const ROWS = [day('2026-12-17', 141), day('2026-12-16', 122), day('2026-11-27', 
 let stored: DayPayload[] = []
 const within2 = (range: DateRange) => (row: DayPayload) => compareYmd(range.from, row.day) <= 0 && compareYmd(row.day, range.to) <= 0
 
-const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, start: vi.fn(), ...over })
+const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, count: () => ({ all: 1, old: 0, fresh: 1 }), start: vi.fn(), ...over })
 const tree = (pull: PullHook, wrap: (node: ReactNode) => ReactNode = (node) => node) => <>{wrap(<PullContext.Provider value={pull}><LiveDashboard today={TODAY} /></PullContext.Provider>)}</>
 const button = () => screen.queryByRole('button', { name: '자료 불러오기' })
-const headline = () => (screen.getByRole('heading', { level: 1 }).textContent ?? '').replace(/\s+/g, ' ')
+// 읽기 프로그램 글로 견준다(세는 숫자의 보이는 쪽은 aria-hidden)
+const headline = () => {
+  const copy = screen.getByRole('heading', { level: 1 }).cloneNode(true) as HTMLElement
+  for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
+  return (copy.textContent ?? '').replace(/\s+/g, ' ')
+}
 const settle = async () => {
   for (let i = 0; i < 5; i++) await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 }

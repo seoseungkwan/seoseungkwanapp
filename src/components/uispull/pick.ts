@@ -1,7 +1,7 @@
 import { addDays, addMonths, compareYmd, eachDay, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { monthDay } from '@/lib/erp/uisRuns'
 import type { DateRange } from '@/types/dates'
-import type { UisIndexBlob } from '@/types/uisPull'
+import type { UisGapSheet, UisIndexBlob } from '@/types/uisPull'
 
 // 불러올 기간 고르기(spec uis-helper AC-18112.2, 승인 시안 askSpan). 날짜만 센다
 
@@ -47,6 +47,10 @@ export function firstSpan({ today, view, index }: { today: string; view: DateRan
   if (view !== null) return { from: view.from, to: compareYmd(view.to, today) > 0 ? today : view.to }
   return missingSpan(index, today) ?? { from: addDays(today, -29), to: today }
 }
+
+const SHEET = { dayppl: '환자 목록', paid: '환자별 수납', paysum: '매출 합계' } as const
+/** 못 받은 표 하나 '12월 3일 환자별 수납' */
+export const gapSheetName = ({ day, kind }: UisGapSheet): string => `${monthDay(day)} ${SHEET[kind]}`
 
 /** 멈췄을 때 어디까지 채웠나(남은 날 앞날). 처음부터 남았거나 모르면 null */
 export function filledTo(span: DateRange, left: DateRange | null): string | null {

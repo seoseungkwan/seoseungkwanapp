@@ -181,14 +181,7 @@ const noBox = () => expect(screen.queryByRole('region', { name: BOX_NAME })).toB
 const periodSelect = () => screen.getByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement
 // 기간 줄 상자(stats-compare: 보는 쪽 줄 · 비교할 쪽 줄 두 줄을 싼다)
 const periodLine = () => periodSelect().parentElement!.parentElement!
-const lookOf = (region: HTMLElement) => (within(region).queryByRole('button', { name: UM_HELP_OPEN }) !== null ? 'folded' : 'open')
-const file = (name: string) => new File([new Uint8Array([7, 7])], name)
-const drop = (files: File[]) => fireEvent.drop(box(), { dataTransfer: { files } })
 const pickLastMonth = () => fireEvent.change(periodSelect(), { target: { value: 'last' } })
-const settle = async () => {
-  for (let i = 0; i < 5; i++) await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
-}
-const paperHeading = () => screen.queryByRole('heading', { name: '주차별 치료 현황', level: 2 })
 
 beforeEach(() => {
   clinicOverride.view = UIS_VIEW
@@ -244,15 +237,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, attach: vi.fn(() => true), start: vi.fn(), ...over })
-const withPull = (pull: PullHook) => (node: ReactNode) => <PullContext.Provider value={pull}>{node}</PullContext.Provider>
+const pullOf = (over: Partial<PullHook> = {}): PullHook => ({ ...OFF_PULL, on: true, today: TODAY, link: { ...OFF_PULL.link, state: 'ready', version: '1.1.0' }, attach: vi.fn(() => true), count: () => ({ all: 1, old: 0, fresh: 1 }), start: vi.fn(), ...over })
+const withPull = (pull: PullHook) =>
+  function Wrapped(node: ReactNode) {
+    return <PullContext.Provider value={pull}>{node}</PullContext.Provider>
+  }
 const pullButtons = () => screen.queryAllByRole('button', { name: '자료 불러오기' })
 const SAVED_AT = '2026-12-04T10:12:00Z'
+const SAVED_DAY = { schemaVersion: 2, quality: 'valid', day: '2026-12-04', partial: false, totals: { patients: 30, newPatients: 4, returning: 26, unknown: 0 }, rx: [], groups: [], revisit: { cohort: 0, within7: null, within14: null } }
 const savedRow = { periodKey: 'q30d', part: 'board', asOf: '2026-12-04', span: { from: '2026-11-05', to: '2026-12-04' }, sig: 's0000000000000000', body: { v: 1, totals: EMPTY_TOTALS }, updatedAt: SAVED_AT }
 
 describe('AC-18112.1 단추 자리', () => {
   it('AC-18112.1 제목 오른쪽과 기간 칸에 [자료 불러오기]가 있고 누르면 지금 보는 기간으로 창이 열린다', async () => {
     fakeWorker()
+    // 저장된 날 숫자가 있는 병원(하나도 없으면 가운데 큰 단추가 하나 더 있다)
+    vi.mocked(readDays).mockResolvedValue({ rows: [SAVED_DAY], dropped: 0, latest: { at: SAVED_AT, day: SAVED_DAY.day }, fromFile: false } as never)
     const pull = pullOf()
     draw(withPull(pull))
     await ready()

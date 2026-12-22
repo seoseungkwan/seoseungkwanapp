@@ -213,7 +213,7 @@ export function uisMergeItem(a: { state: UisMergeState; missing: readonly FileKe
  */
 export function uisStoreItem(a: { state: UisMergeState; missing: readonly FileKey[]; covers: boolean }): StatusItem {
   const item = (tone: StatusTone, main: string, rest: string): StatusItem => ({ tone, name: '의사랑 자료', main, rest })
-  if (a.state === 'none') return item('none', '이 기간은 아직 안 불러왔어요', '')
+  if (a.state === 'none') return item('none', '이 기간 자료가 없어요', '')
   if (a.state === 'ok' || (a.covers && a.missing.every((key) => key === 'codes'))) return item('ok', '이 PC에 있어요', '')
   return item('part', '일부만 있어요', ' · [자료 불러오기]로 빠진 날을 채워 주세요')
 }

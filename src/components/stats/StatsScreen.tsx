@@ -409,7 +409,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 얼마씩 볼지 · 보는 쪽 · 비교할 쪽(spec stats-compare, 처음은 여러 날 · 최근 30일 · 바로 앞). 저장하지 않는다(AC-12612.1).
   // 쉰 날은 12달 날 숫자와 병원 진료시간으로 안다. 날 숫자를 새로 저장하면(data.revision) 12달도 다시 읽는다
   const [picked, setPicked] = useState<ViewPick>(START_VIEW)
-  // 불러오기를 시작한 기간을 바로 보인다(AC-18112.8). 대시보드에서 불러온 뒤 이 탭을 열어도 그 기간이다
+  // 불러오기가 끝나면 고른 기간을 바로 보인다(AC-18112.8). 대시보드에서 불러온 뒤 이 탭을 열어도 그 기간이다
   const [seenPick, setSeenPick] = useState(0)
   if (uis && pull.pickedAt !== seenPick) {
     setSeenPick(pull.pickedAt)

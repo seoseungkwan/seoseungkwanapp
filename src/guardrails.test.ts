@@ -950,6 +950,17 @@ describe('AC-601.3 components/patients/**·app/(app)/patients/**: 오류 보고 
   })
 })
 
+describe('uis-helper AC-18109.5 src/lib/uispull/**도 환자 자료 구역이다', SLOW, () => {
+  it.each([
+    ["fetch('x')", 'no-restricted-globals'],
+    ["localStorage.getItem('k')", 'no-restricted-globals'],
+    ['console.log(1)', 'no-console'],
+    ["import { supabaseBrowser } from '@/lib/supabase/browser'\nexport const client = supabaseBrowser", 'no-restricted-imports'],
+  ])('AC-18109.5 %s가 막힌다', async (code, rule) => {
+    expect(await errorRules(code, 'src/lib/uispull/probe.ts')).toContain(rule)
+  })
+})
+
 describe('AC-601.4 새 블록이 기존 금지를 덮어 풀지 않는다(client.ts import)', SLOW, () => {
   it.each([
     'src/components/patients/Probe.tsx',

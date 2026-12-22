@@ -40,7 +40,12 @@ describe('AC-14002.1: 로그인한 원장과 같은 앱 틀', () => {
     const gate = await gateOf()
     expect(gate.type).toBe(DemoGate)
     expect(gate.props.today).toBe(todayInKorea())
-    expect(gate.props.children).toEqual(await AppLayout({ children: page }))
+    // 의원 번호만 다르다: 체험판에는 주지 않아 의사랑 자료 불러오기가 없다(uis-helper AC-18112.1)
+    const real = await AppLayout({ children: page })
+    const { hospitalId, ...props } = real.props
+    expect(hospitalId).not.toBeNull()
+    expect(gate.props.children.type).toBe(real.type)
+    expect(gate.props.children.props).toEqual(props)
   })
 
   it('AC-14002.1: 탭 이름 틀은 진짜와 같고 병원 이름은 체험 병원이다', async () => {

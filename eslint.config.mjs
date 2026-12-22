@@ -512,6 +512,8 @@ const eslintConfig = [
       'src/lib/payload/**',
       'src/lib/precheck/**',
       'src/lib/patients/**',
+      // 의사랑 자료 줄(spec uis-helper): 달 덩이 · 이름과 전화 · 맞추기
+      'src/lib/uispull/**',
       'src/lib/sunap/**',
       // 예약 셈(spec clinic-calendar AC-5902.8): 환자 이름·차트번호 예약 줄을 센다
       'src/lib/calendar/**',
