@@ -2,8 +2,9 @@ import { docKey } from '@/lib/analytics/board/docKey'
 import type { MixLite, PatientsCut, PatientsDoc, PatientsTotals, SplitLite } from '@/lib/analytics/board/patients'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { PatientValueLine } from '@/types/stats'
+import type { UisCaps } from '@/types/uisMerge'
 import type { BoardData, ModelMap } from '../collect'
-import type { DaySums, PatientsSlice, PatientsValue, TownLists } from '../collect/patients'
+import type { DaySums, PatientsDays, PatientsSlice, PatientsValue, TownLists } from '../collect/patients'
 
 // 환자 탭 카드 모델(spec stats-board REQ-10012 · REQ-10004, design.md §1): 항목 id → (BoardData, 거르기) → CardModel, 순수.
 // 받는 HTML도 이 파일을 담으므로 타입 말고는 아무것도 불러오지 않는다.
@@ -51,6 +52,7 @@ const NOT_HERE = note('비트 PC에서 불러오면 보여요', '환자 한 명 
 const NO_SAVED = note('자료 없음', '이 기간에 저장된 숫자가 없어요.')
 const NO_VISITS = note('자료 없음', '이 기간에 불러온 접수가 없어요.')
 const NO_DOCTOR = note('', '이 기간에 이 원장님 접수가 없어요')
+const UIS_NO_FIRST90 = note('', '이 기간은 90일초진을 따로 세지 못했어요. 재진 숫자에 들어 있어요.')
 const OLD_FIRST90 = note('', '도우미 프로그램이 옛날 판이라 90일초진을 따로 세지 못해요. 지금은 재진 숫자에 들어 있어요.')
 
 type OkFields = { num?: Num | null; phrase?: string | null; delta?: Delta; viz?: Viz | null; compare?: string | null; table?: TableModel }
@@ -133,11 +135,25 @@ const cutSums = ([visits, , newPatients, first90]: PatientsCut['now'], series: P
   return { visits, newPatients, first90, returning: visits - fresh - first90 }
 }
 
+/**
+ * 의사랑 날 숫자(내원 · 신환)에는 90일초진이 없다. 합친 자료로 센 합계에 있으면 재진에서 떼어 준다(specs/uis-helper REQ-18119).
+ * 앞 90일이 모자라면(f90Gap) 떼지 않는다 — 적게 센 수를 90일초진이라 하지 않는다. 앞 기간은 그 앞 90일을 알 수 없어 견주지 않는다
+ */
+function first90Known(data: BoardData, { now, series, labels }: PatientsDays): Pick<Flow, 'now' | 'series'> {
+  const caps = data.notes.uisCaps ?? null
+  const totals = sliceOf(data).totals
+  if (now.first90 !== null || caps === null || (caps.f90Gap ?? 0) > 0 || totals === null || totals.buckets.length !== labels.length) return { now, series }
+  const counts = totals.all.series.map(([, f90]) => f90)
+  const first90 = counts.reduce((sum, n) => sum + n, 0)
+  if (series.some(([, , back], i) => back < (counts[i] ?? 0))) return { now, series }
+  return { now: { ...now, first90, returning: now.returning - first90 }, series: series.map(([fresh, , back], i) => [fresh, counts[i] ?? 0, back - (counts[i] ?? 0)]) }
+}
+
 function flowOf(data: BoardData, ctx: BoardCtx): Flow | CardModel {
   const days = sliceOf(data).days
   if (!filtered(ctx) && days !== null) {
     const prev = ctx.cmp === 'yoy' ? days.yoy : days.prev
-    return { now: days.now, prev, series: days.series, labels: days.labels, bucket: days.bucket, prevKnown: true }
+    return { ...first90Known(data, days), prev, labels: days.labels, bucket: days.bucket, prevKnown: true }
   }
   if (!filtered(ctx) && sliceOf(data).totals === null) return data.notes.uisarang ? UISARANG : NO_SAVED
   const totals = totalsOf(data)
@@ -156,15 +172,21 @@ function flowCompare(data: BoardData, ctx: BoardCtx, flow: Flow, now: number, pr
 
 // 합친 의사랑 자료로 그린 20은 숫자 아래 마지막 줄에 의사랑 셈 방법 한 줄(specs/uis-merge design.md §5-2, AC-11110.8)
 const UIS_F90 = "90일초진은 의사랑 '초진' 가운데 신환이 아닌 접수로 셌어요."
-const withUisF90 = (compare: string | null) => (compare === null || compare === '' ? UIS_F90 : `${compare}\n${UIS_F90}`)
+// 자료 불러오기로 받은 처방 줄에는 초진 칸이 없어 내원 날로 센다
+const UIS_BACK90 = '90일초진은 90일 넘게 안 오시다 다시 온 접수로 셌어요.'
+function withUisF90(compare: string | null, { f90Gap }: UisCaps): string {
+  const basis = f90Gap === undefined ? UIS_F90 : UIS_BACK90
+  return compare === null || compare === '' ? basis : `${compare}\n${basis}`
+}
 
 function countCard(pick: 'new' | 'f90') {
   return (data: BoardData, ctx: BoardCtx): CardModel => {
+    const caps = data.notes.uisCaps ?? null
     const flow = flowOf(data, ctx)
     if (isModel(flow)) return flow
     const of = (sums: DaySums) => (pick === 'new' ? sums.newPatients : sums.first90)
     const now = of(flow.now)
-    if (now === null) return OLD_FIRST90
+    if (now === null) return caps === null ? OLD_FIRST90 : UIS_NO_FIRST90
     // 새 합계의 신환은 사람 수(한 사람 한 번), 지난 기간도 같은 셈이다
     const prev = flow.prev === null ? null : of(flow.prev)
     const values = flow.series.map(([n, f]) => (pick === 'new' ? n : f))
@@ -174,7 +196,7 @@ function countCard(pick: 'new' | 'f90') {
       num: num(now, '명'),
       delta: countDelta(now, prev, '명'),
       viz: { kind: 'spark', values, partialLast: data.period.partial },
-      compare: pick === 'f90' && (data.notes.uisCaps ?? null) !== null ? withUisF90(compare) : compare,
+      compare: pick === 'f90' && caps !== null ? withUisF90(compare, caps) : compare,
       table: { head: [BUCKET_HEAD[flow.bucket], name], rows: flow.labels.map((label, i) => [label, values[i] ?? null]), lefts: [0] },
     })
   }
@@ -308,8 +330,33 @@ function valueCard(data: BoardData, ctx: BoardCtx): CardModel {
 const RSV_SUB = '예약률 ○ 종류 예약' // 옛 SunapSection RESERVED
 const RSV_CLOSED = '수납일지 마감한 날만'
 
+/** 의사랑 예약으로 센 다음 예약(specs/uis-helper AC-18119.3). 불러온 날보다 앞선 신환은 세지 않는다 */
+function nextRsvCard(data: BoardData, { fresh, booked }: { fresh: number; booked: number }): CardModel {
+  const from = data.notes.uisCaps?.nextFrom ?? null
+  const since = from !== null && from > data.period.range.from ? `${Number(from.slice(5, 7))}월 ${Number(from.slice(8, 10))}일에 온 신환부터 셌어요` : null
+  const now = rate(booked, fresh)
+  if (now === null) return note('', since === null ? '이 기간에 신환이 없어요' : `${since}. 아직 신환이 없어요`)
+  return ok({
+    num: num(now, '%', 1),
+    phrase: '다음 예약이 있는 신환',
+    viz: { kind: 'donut', parts: [{ name: '다음 예약 있음', value: booked }, { name: '없음', value: fresh - booked }] },
+    compare: `신환 ${comma(fresh)}명 가운데 ${comma(booked)}명이 의사랑에 다음 예약이 있어요${since === null ? '' : `\n${since}`}`,
+    table: {
+      head: ['항목', '값'],
+      rows: [
+        ['신환', `${comma(fresh)}명`],
+        ['다음 예약이 있는 신환', `${comma(booked)}명`],
+        ['다음 예약이 없는 신환', `${comma(fresh - booked)}명`],
+      ],
+      lefts: [0],
+    },
+  })
+}
+
 function reserveCard(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.doc !== null) return { kind: 'dim', why: 'doc' } // 수납일지에는 원장님 칸이 없다
+  const next = data.notes.uisCaps?.nextRsv === true ? data.slices.ops.nextRsv : null
+  if (next) return nextRsvCard(data, next)
   const { rsv, rsvPrev } = sliceOf(data)
   if (rsv === null) return note('', '수납일지를 읽으면 보여요')
   if (rsv === 'reading') return note('', '수납일지를 읽는 중이에요')

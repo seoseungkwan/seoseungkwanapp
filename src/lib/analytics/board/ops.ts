@@ -51,7 +51,13 @@ export type OpsTotals = {
   prevAppts: OpsAppts | null
   stays?: StayTotals | null
   prevStays?: StayTotals | null
+  uisRsv?: OpsUisRsv
 }
+/**
+ * 의사랑 예약으로 셌을 때만 있는 칸(specs/uis-helper REQ-18119, 통계 Worker boardJob이 붙인다). months = 'YYYY-MM' → [예약, 안 옴](다 아는 달만) ·
+ * next = 다음 예약을 셀 수 있는 날부터 온 신환과 그 가운데 다음 예약이 있는 분(셀 수 있는 날이 없으면 null)
+ */
+export type OpsUisRsv = { months: Record<string, [total: number, missed: number]>; next: { fresh: number; booked: number } | null }
 
 /** 코드 나눔에 두는 접수 많은 코드 수(묶음 코드는 따로 늘 둔다) — 저장 몸 크기 */
 export const OPS_TOP_CODES = 30

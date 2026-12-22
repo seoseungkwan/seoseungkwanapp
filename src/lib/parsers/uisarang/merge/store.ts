@@ -2,6 +2,7 @@ import { addDays, eachDay } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type {
   CodeRow,
+  RxlogRow,
   RxPeriod,
   UisCoverage,
   UisCoverKind,
@@ -232,6 +233,13 @@ export function mergedRange(snapshot: UisMergedSnapshot): DateRange | null {
   return { from: ends[0], to: ends[ends.length - 1] }
 }
 
+/** 덮은 날 가운데 처방 줄마다 총투여량이 있는 날(처방이 없는 날도). 총투여량이 하나도 없으면(손으로 넣은 처방 기록뿐) undefined */
+function doseDaysOf(rxlog: State['days']['rxlog']): Ymd[] | undefined {
+  const given = ({ dose }: RxlogRow) => typeof dose === 'number'
+  if (![...rxlog.values()].some(({ rows }) => rows.some(given))) return undefined
+  return [...rxlog].filter(([, { rows }]) => rows.every(given)).map(([day]) => day).sort(byText)
+}
+
 function coverageOf(state: State): UisCoverage {
   const peopleDays = new Set<Ymd>()
   for (const { rows: chunk } of state.dayppl.values()) for (const d of eachDay(chunk.span)) peopleDays.add(d)
@@ -244,6 +252,7 @@ function coverageOf(state: State): UisCoverage {
   }
   const worked = new Set(visitsOf(state).keys())
   for (const slot of state.days.daysum.values()) for (const row of slot.rows) if (row.patients > 0) worked.add(row.day)
+  const dose = doseDaysOf(state.days.rxlog)
   return {
     kinds: {
       rxlog: rangesOf(covered.rxlog),
@@ -259,6 +268,7 @@ function coverageOf(state: State): UisCoverage {
     codes: state.codes?.rows.length ?? 0,
     worked: [...worked].sort(byText),
     range: mergedRange(snapshotOf(state)),
+    ...(dose === undefined ? {} : { dose: rangesOf(dose) }),
   }
 }
 

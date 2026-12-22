@@ -20,6 +20,7 @@ import { onceDoctorOf } from '@/lib/analytics/onceDoctor'
 import { patientMix } from '@/lib/analytics/patientMix'
 import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patientValue'
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
+import type { UisRsv, UisRsvView } from '@/lib/analytics/uisRsv'
 import { visitHours } from '@/lib/analytics/visitHours'
 import { createPatientIds } from '@/lib/parsers/bit'
 import { emptyUisStore, type UisStore } from '@/lib/parsers/uisarang/merge/store'
@@ -110,6 +111,8 @@ export type BitMemory = {
   pays: readonly ValuePay[] | null
   doses: readonly DoseLine[] | null
   data: StatsRowsData
+  /** 이 PC에 둔 의사랑 예약(specs/uis-helper REQ-18119). 비트 · 의사랑 예약 없음이면 없거나 null — 그때는 예약 탭 예약으로 센다 */
+  rsv?: UisRsvView | null
 }
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
@@ -470,10 +473,12 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   let uis = emptyUisStore()
   // 손으로 넣은 것만. 이 PC에 둔 달 자료를 다시 읽을 때 앞에 읽은 것을 빼고 새로 만든다(uis-helper AC-18109.4)
   let hand = uis
+  // 이 PC에 둔 의사랑 예약. 달 자료를 읽을 때 갈아 끼우고, 엑셀을 더 넣어도 그대로다(uis-helper REQ-18119)
+  let rsv: UisRsv | null = null
   let door: Door | null = null
   let bitLoads = 0
   // 화면이 아직 받았다고 알리지 않은 마지막 합치기(streamId)와 그 앞 창 메모리 · 통계 메모리. 화면이 받지 못했으면 이것으로 되돌린다(AC-11109.5)
-  let undo: { streamId: string; uis: UisStore; hand: UisStore; memory: StatsMemory | null; bit: BitMemory | null } | null = null
+  let undo: { streamId: string; uis: UisStore; hand: UisStore; rsv: UisRsv | null; memory: StatsMemory | null; bit: BitMemory | null } | null = null
 
   const textOf = (id: string) => {
     let text = texts.get(id)
@@ -485,13 +490,14 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   }
 
   // 합친 결과를 창 메모리로. 바꾸기 전 상태를 undo에 둔다 — 화면이 시간 한도로 이 답을 받지 못하면 uis-settle(took false)로 되돌린다
-  function keepMerged(streamId: string, outcome: UisMergeOutcome, nextHand: (drop: Parameters<UisStore['add']>[0]) => UisStore) {
+  function keepMerged(streamId: string, outcome: UisMergeOutcome, nextRsv: UisRsv | null, nextHand: (drop: Parameters<UisStore['add']>[0]) => UisStore) {
     if (!outcome.ok) {
       send({ type: 'failed', streamId, code: outcome.code })
       return
     }
-    undo = { streamId, uis, hand, memory, bit }
+    undo = { streamId, uis, hand, rsv, memory, bit }
     uis = outcome.store
+    rsv = nextRsv
     hand = nextHand(outcome.drop)
     if (outcome.loaded !== null) {
       memory = outcome.loaded.memory
@@ -518,6 +524,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       latest = streamId
       bitLoads += 1
       uis = hand = emptyUisStore()
+      rsv = null
       undo = null // 비트 자료가 들어오면 앞 합치기로 되돌리지 않는다
       let reply: StatsWorkerMessage
       try {
@@ -587,7 +594,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
 
     // 의사랑 합치기(uis-merge AC-11109.1). 실패 · 70만 줄 넘음이면 번호만 보내고 창 메모리 · 통계 메모리는 앞 것 그대로다(AC-11108.10 · AC-11109.5).
     uisMerge(request) {
-      keepMerged(request.streamId, uisMergeJob(uis, request, loadJob), (drop) => hand.add(drop))
+      keepMerged(request.streamId, uisMergeJob(uis, request, loadJob, rsv), rsv, (drop) => hand.add(drop))
     },
 
     uisPort(port) {
@@ -600,9 +607,9 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       const { streamId } = request
       const started = bitLoads
       try {
-        const files = await readUisStore(door, request.span)
+        const { files, rsv: read } = await readUisStore(door, request.span)
         if (started !== bitLoads) throw new DoorError('E-ANALYZE-FAILED') // 읽는 동안 비트 자료가 들어왔다
-        keepMerged(streamId, uisReadsJob(hand, () => files, request, loadJob), () => hand)
+        keepMerged(streamId, uisReadsJob(hand, () => files, request, loadJob, read), read, () => hand)
       } catch (e) {
         // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
         send({ type: 'failed', streamId, code: e instanceof DoorError ? e.code : 'E-ANALYZE-FAILED' })
@@ -616,6 +623,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       if (!took) {
         uis = undo.uis
         hand = undo.hand
+        rsv = undo.rsv
         memory = undo.memory
         bit = undo.bit
       }

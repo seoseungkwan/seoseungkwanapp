@@ -122,10 +122,10 @@ describe('AC-18109.4 저장한 달 자료가 합본과 같은 자리로', SLOW, 
     const loads = () => door.asks.filter((a) => a.cmd === 'uis.store.load').map((a) => a.args.name)
     const { host, sent } = statsHost(door)
     await host.uisLoad(storeAsk('s1'))
-    expect(loads()).toEqual(['index', 'm-2026-12'])
+    expect(loads()).toEqual(['index', 'm-2026-12', 'rsv'])
     door.clear()
     await host.uisLoad(storeAsk('s2', null))
-    expect(loads()).toEqual(['index', 'm-2026-11', 'm-2026-12'])
+    expect(loads()).toEqual(['index', 'm-2026-11', 'm-2026-12', 'rsv'])
     expect(replyOf(sent[1]).range).toEqual({ from: NOV.from, to: SPAN.to })
   })
 

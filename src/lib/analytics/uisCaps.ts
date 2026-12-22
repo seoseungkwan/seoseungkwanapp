@@ -49,6 +49,28 @@ function knownOf(coverage: UisCoverage): UisKnown {
   return { covered: coverage.range === null ? [] : [coverage.range], worked: new Set(coverage.worked) }
 }
 
+const FIRST90_DAYS = 90
+
+/**
+ * 자료 불러오기로 받은 것에만 있는 칸(specs/uis-helper REQ-18119). 받은 것이 없으면 빈 칸이라 표는 지금 모양 그대로다.
+ * 90일초진은 앞 90일에 온 분을 다 알아야 센다 — 그날 환자 목록이 있거나 환자가 0명인 날만 아는 날
+ */
+function pulledCaps({ kinds, worked, dose, rsv, next }: UisCoverage, cells: readonly Ymd[]): Pick<UisCaps, 'dose' | 'nextRsv'> & Partial<UisCaps> {
+  const lack = (held: readonly DateRange[]) => cells.filter((day) => !isIn(day, held)).length
+  const doseGap = dose === undefined ? null : lack(dose)
+  const pulled = cells.filter((day) => dose !== undefined && isIn(day, dose))
+  const came = new Set(worked)
+  const knows = (day: Ymd) => isIn(day, kinds.dayppl) || (isIn(day, kinds.daysum) && !came.has(day))
+  return {
+    dose: doseGap === 0,
+    nextRsv: next !== undefined && cells.some((day) => compareYmd(day, next) >= 0 && isIn(day, kinds.dayppl)),
+    ...(doseGap === null ? {} : { doseGap }),
+    ...(rsv === undefined ? {} : { rsvGap: lack(rsv) }),
+    ...(next === undefined ? {} : { nextFrom: next }),
+    ...(pulled.length === 0 ? {} : { f90Gap: eachDay({ from: addDays(pulled[0], -FIRST90_DAYS), to: pulled[pulled.length - 1] }).filter((day) => !knows(day)).length }),
+  }
+}
+
 /**
  * 보는 범위(보드가 묻는 BoardPeriod.range)의 caps · 표 상태 · 기간 줄 상태(design.md §5-1, AC-11101.6 · 7 · AC-11109.4 · AC-11110.3 · 4 · AC-11111.2~4).
  * 셀 날 = 그 범위의 lastDay까지 날 가운데 합친 범위 안이면 진료한 날, 합친 범위 밖이면 모든 날. 종류마다 덮은 날 ∩ 셀 날 = m(합친 범위 밖은 늘 0).
@@ -87,10 +109,9 @@ export function uisCapsOf({ coverage, range, lastDay, periodName }: { coverage: 
     caps: {
       time: false,
       dx: false,
-      dose: false,
       stay: false,
       receivable: false,
-      nextRsv: false,
+      ...pulledCaps(coverage, cells),
       pay: paid.tone === 'ok',
       rxAmount: tile.ok,
       payNote: `${periodName} 일일수입통계 아래쪽 표가 없어요.`,

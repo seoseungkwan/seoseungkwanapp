@@ -48,6 +48,9 @@ const MAX_AREA = 80 // 동네 한도
 const MAX_DOCTOR = 40 // 원장님 이름(코드 칸도 같은 글) 한도
 const MAX_CODE = 40
 
+const FIRST90_DAYS = 90
+const DOSE_UNITS = 1000 // 총투여량 합은 소수 셋째 자리까지
+
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 const compact = (day: Ymd): string => day.replaceAll('-', '')
 /** 날이 10자로 끝에 붙어 차트번호에 어떤 글자가 들어도 두 (차트, 날)이 같은 열쇠가 되지 않는다 */
@@ -133,9 +136,33 @@ function peopleFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd
   return { persons, placeOf, newMark, first }
 }
 
+/** 날 → 그날 온 분을 다 아나: 그날 환자 목록이 있거나 날 합계가 0명 */
+function dayKnower({ days, dayppl }: UisMergedSnapshot): (day: Ymd) => boolean {
+  const seen = new Map<Ymd, boolean>()
+  return (day) => {
+    const before = seen.get(day)
+    if (before !== undefined) return before
+    const known = dayppl.some(({ span }) => span.from <= day && day <= span.to) || days.daysum[day]?.every((row) => row.patients === 0) === true
+    seen.set(day, known)
+    return known
+  }
+}
+
+/**
+ * 90일 넘게 안 오다 온 날인가. 자료 불러오기로 받은 처방 줄에는 초진 칸이 없어(specs/uis-helper REQ-18119) 내원 날로 센다.
+ * 앞 90일 가운데 모르는 날이 있으면 짐작하지 않는다(그 카드는 caps.f90Gap이 까닭 글로 덮음)
+ */
+function isBack90(visited: readonly Ymd[], day: Ymd, known: (day: Ymd) => boolean): boolean {
+  const from = addDays(day, -FIRST90_DAYS)
+  if (visited.some((one) => one >= from && one < day)) return false
+  for (let one = from; one < day; one = addDays(one, 1)) if (!known(one)) return false
+  return true
+}
+
 function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[]>, people: UisPeople): UisPatientDay[] {
   const doctors = new Map<string, string>() // (차트, 날) → 진료의 글자 차례 첫째
   const firstVisit = new Set<string>() // (차트, 날) 처방 기록 초진
+  const noMark = new Set<string>() // (차트, 날) 자료 불러오기로 받아 초진 칸이 없음
   for (const rows of Object.values(snapshot.days.rxlog)) {
     for (const row of rows) {
       const key = keyOf(row.chart, row.day)
@@ -143,6 +170,7 @@ function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[
       const seen = doctors.get(key)
       if (doctor !== null && (seen === undefined || doctor < seen)) doctors.set(key, doctor)
       if (row.first === true) firstVisit.add(key)
+      else if (row.first === null && typeof row.dose === 'number') noMark.add(key)
     }
   }
   const insurance = new Map<string, string>() // (차트, 날) → 환자별 수납 보험구분(첫 줄)
@@ -154,6 +182,7 @@ function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[
     }
   }
 
+  const known = dayKnower(snapshot)
   const lines: UisPatientDay[] = []
   for (const [chart, days] of visits) {
     const first = people.first.get(chart) ?? null
@@ -166,7 +195,7 @@ function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[
         chart,
         day,
         first,
-        first90: firstVisit.has(key) && !newMark,
+        first90: !newMark && (firstVisit.has(key) || (noMark.has(key) && isBack90(days, day, known))),
         newMark,
         insurance: insurance.get(key) ?? place.insurance,
         doctor: doctors.get(key) ?? place.room,
@@ -256,18 +285,27 @@ export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
   }
   for (const first of people.first.values()) if (first === null) summary.noFirst += 1
 
-  // 진료 줄: 같은 (차트, 날, 코드)는 한 줄
+  // 진료 줄: 같은 (차트, 날, 코드)는 한 줄. 총투여량은 그 줄들의 합(자료 불러오기로 받은 줄에만 있다)
   const seenRows = new Set<string>()
   const rows: StatsRowsData['rows'] = []
+  const doseSums = new Map<string, { line: [string, string, string]; sum: number }>()
   for (const list of Object.values(snapshot.days.rxlog)) {
-    for (const { chart, day, code } of list) {
+    for (const { chart, day, code, dose } of list) {
       const key = `${keyOf(chart, day)}|${code}`
+      if (typeof dose === 'number') {
+        const seen = doseSums.get(key)
+        if (seen === undefined) doseSums.set(key, { line: [chart, compact(day), code], sum: dose })
+        else seen.sum += dose
+      }
       if (seenRows.has(key)) continue
       seenRows.add(key)
       rows.push([chart, compact(day), code, firstOf(chart)])
     }
   }
   rows.sort((a, b) => cmp(a[1], b[1]) || cmp(a[0], b[0]) || cmp(a[2], b[2]))
+  const doses = [...doseSums.values()]
+    .map(({ line, sum }): [string, string, string, number] => [...line, Math.max(0, Math.round(sum * DOSE_UNITS) / DOSE_UNITS)])
+    .sort((a, b) => cmp(a[1], b[1]) || cmp(a[0], b[0]) || cmp(a[2], b[2]))
 
   // 환자별 수납: (차트, 날)마다 칸 합(paidMoney)
   const paidBy = new Map<string, { chart: string; day: Ymd; rows: PaidRow[] }>()
@@ -334,7 +372,7 @@ export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
       doctors: [...doctorNames].sort(cmp).map((name) => [name, name]),
       doctorDays,
       pays,
-      doses: [],
+      doses,
       sexes,
       dx: [],
       nonPays,
