@@ -17,6 +17,7 @@ import type { DayPayload } from '@/types/payload'
 // 두 칸(1.67 : 1, 사이 17px — 앱 간격 단계, 시안 18px) [왼쪽 보고 문장 카드 · 환자 수 추이 카드 | 오른쪽 재고 카드 · 무상 수리 카드(notice) · 고시·공지 카드] →
 // AI 경영 리포트(온 너비, 일 숫자가 하나라도 있을 때만 — AC-2704.1) → 나머지 그래프 카드 셋(두 칸 격자).
 // 오른쪽 칸 카드가 모두 없으면(알림 없음 · 데스크) 그 칸이 접혀 왼쪽이 온 너비다. 기간별 흐름의 고른 기간은 useFlow 하나를 두 자리가 같이 쓴다.
+// 768px 미만(mobile-ui AC-18702.3)은 두 칸이 한 열(왼쪽 → 오른쪽 차례)로 쌓인다 — 좁은 오른쪽 칸이 문서를 넓히지 않게
 // 칸 · 단추 · 링크 · 글은 예전 차례(일별 현황 · 보고 문장 · 재고 · 고시·공지 · AI 요약 · 기간별 흐름)의 것 그대로이고 자리만 옮겼다
 
 export type DataBoardProps = {
@@ -58,7 +59,7 @@ export function DataBoard({ today, selected, days, source, honorific, uis, ptKey
         dateLine={dateLine}
       />
       {rules}
-      <div data-part="board" className="mt-5.25 flex items-start gap-4.25">
+      <div data-part="board" className="mt-5.25 flex items-start gap-4.25 max-md:flex-col max-md:items-stretch">
         <div data-part="main" className="flex min-w-0 flex-[1.67] flex-col gap-4.25">
           {/* key: 날짜를 바꾸면 복사 결과 표시가 다른 날 문장에 남지 않는다. 등장(590ms)은 감싼 칸이 준다 */}
           <div {...riseAt(RISE.report)}>

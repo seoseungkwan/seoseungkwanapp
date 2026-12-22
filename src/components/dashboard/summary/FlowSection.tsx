@@ -200,11 +200,12 @@ export function FlowTrendCard({ state, statsLink = true }: { state: FlowState; s
 
 /**
  * 나머지 그래프 카드 셋(AI 경영 리포트 아래, AC-17204.1 · design.md §5 8): 신환 재방문율 · 요일별 환자 수(반반) → 처방 상위(온 너비, [묶음 만들기|고치기] 그대로).
- * 그래프 칸이 곧 카드이고(시안 .panel) 790 + i·50ms에 차례로 떠오른다. 기간은 환자 수 추이 카드의 추이 조회 기간을 따른다
+ * 그래프 칸이 곧 카드이고(시안 .panel) 790 + i·50ms에 차례로 떠오른다. 기간은 환자 수 추이 카드의 추이 조회 기간을 따른다.
+ * 768px 미만(mobile-ui AC-18702.3)은 한 열이고 처방 상위도 한 칸 폭이다(두 칸 걸침이 숨은 둘째 칸을 만들지 않게)
  */
 export function FlowMoreCards({ state, uis = false }: { state: FlowState; uis?: boolean }) {
   return (
-    <div className="mt-4.25 grid grid-cols-2 gap-4.25">
+    <div className="mt-4.25 grid grid-cols-2 gap-4.25 max-md:grid-cols-1">
       <RestCharts
         flow={state.flow}
         period={state.period}
@@ -213,7 +214,7 @@ export function FlowMoreCards({ state, uis = false }: { state: FlowState; uis?: 
         cells={{
           revisit: { className: CARD, delay: RISE.rest(REST.revisit) },
           week: { className: CARD, delay: RISE.rest(REST.week) },
-          rank: { className: `${CARD} col-span-2`, delay: RISE.rest(REST.rank) },
+          rank: { className: `${CARD} col-span-2 max-md:col-span-1`, delay: RISE.rest(REST.rank) },
         }}
       />
     </div>

@@ -67,7 +67,8 @@ const line = (name: string, n: number): RxGroupLine => ({ name, key: key(n) })
 const NOTE = 'text-small text-muted max-w-130'
 // 넷째 칸의 증감·"변화 없음" 값(bit-dashboard design.md '### 날짜 고르기', 시안 css_extra.css .kpi-v.sm): PC 20/36, 폰 16/32. 글자 토큰의 줄 높이는 28·24라 줄 높이를 따로 준다
 // 시안 B 숫자 카드 값 줄(ui-mockb AC-17204.2): 카드 안 heading 크기 600
-const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25'
+// 숫자 카드 줄: PC 격자 그대로 + 768px 미만 2열 · 사이 10px(mobile-ui AC-18701.1 — 더한 것은 max-md:뿐)
+const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
 const DELTA_VALUE = 'mt-2 mb-1.5 flex flex-wrap items-center gap-x-1 text-heading font-semibold tabular-nums'
 // 연결 전 기간별 흐름 (AC-414.4, 시안 gains 글자 그대로)
 const GAINS_TITLE = '연결하면 생기는 것 4가지'
@@ -354,7 +355,7 @@ describe('오늘 하루 분석 — 여섯 칸 (AC-4404.1·AC-6302.3)', () => {
     expect(cells.map((c) => spokenText(c))).toEqual(['환자 수–자료 없음', '신환–자료 없음', '90일초진–자료 없음', '재진–자료 없음', '물리치료–자료 없음', '지난주 같은 요일보다–자료 없음'])
   })
 
-  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 — PC 화면만(폰 전용 모양 없음)
+  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 — 768px 미만은 2열(mobile-ui AC-18701.1)
   it('AC-4404.1·AC-6302.4·AC-17204.2: 여섯 칸 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
     draw(data(KNOWN_DAYS))
     expect(classesOf(kpiRow())).toEqual(tokens(METRIC_ROW))

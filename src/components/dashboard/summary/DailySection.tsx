@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from 'react'
 import { DeltaText } from '@/components/charts/DeltaText'
 import { ds } from '@/components/ui/classes'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { METRIC_COMPACT, MetricCard } from '@/components/ui/MetricCard'
 import type { Delta } from '@/types/analysis'
 import type { DayPayload } from '@/types/payload'
 import { RISE, riseAt } from './rise'
@@ -44,8 +44,9 @@ const PT_UNSET = '수납일지 설정에서 묶음을 고르면 나와요'
 // 이 폴더는 정해 둔 곳만 불러와서(DashboardAnalysis.test AC-311.8) 글을 여기 상수로 둔다
 const UIS_CANNOT = '의사랑 엑셀로는 셀 수 없어요'
 const UIS_CELL: Pick<CountCell, 'value' | 'emptyText'> = { value: null, emptyText: UIS_CANNOT }
-// 숫자 카드 줄(시안 .metrics): 숫자가 있든 없든 여섯 칸(first90 AC-4404.1, desk-feedback AC-6302.3·AC-6302.4). PC 모양 하나다(폰도 같은 격자)
-const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25'
+// 숫자 카드 줄(시안 .metrics): 숫자가 있든 없든 여섯 칸(first90 AC-4404.1, desk-feedback AC-6302.3·AC-6302.4).
+// 768px 미만은 2열 3줄(mobile-ui AC-18701.1, DOM 차례 그대로) · 사이 10px. 768px 이상은 그대로 한 줄 여섯 칸이다
+const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
 // 오늘 하루 덩어리(시안 .daily, 카드가 아니다): 머리 줄과 알림 아래
 const DAILY = 'mt-6 max-md:mt-5'
 // 제목 줄(시안 .between.panel-title): 왼쪽 제목 · 오른쪽 기준일 묶음, 아래 17px
@@ -105,9 +106,10 @@ export function DailySection({
           </h2>
           {days === null && <span className={ds.chip.neutral}>{emptyChip}</span>}
         </div>
-        {/* 기준일 묶음(AC-2703.1): 이름이 그룹의 이름이고, 적용 범위 글을 옆에 둔다. 기간별 흐름의 "추이 조회 기간"과 따로다. 시안처럼 제목 줄 오른쪽 */}
+        {/* 기준일 묶음(AC-2703.1): 이름이 그룹의 이름이고, 적용 범위 글을 옆에 둔다. 기간별 흐름의 "추이 조회 기간"과 따로다. 시안처럼 제목 줄 오른쪽.
+            768px 미만은 제목 아래 온 폭 · 왼쪽 정렬(mobile-ui AC-18702.2) */}
         {dateLine != null && (
-          <div role="group" aria-labelledby={dateId} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <div role="group" aria-labelledby={dateId} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 max-md:w-full max-md:justify-start">
             <span id={dateId} className="text-small font-medium text-muted">
               일별 현황 기준일
             </span>
@@ -210,6 +212,7 @@ function TodayNumbers({
             spark={sparks?.[label] ?? undefined}
             featured={i === 0}
             delay={RISE.metric(i)}
+            compact
           />
         ),
       )}
@@ -226,7 +229,7 @@ function TodayNumbers({
   )
 }
 
-// 값이 없는 숫자 카드: MetricCard와 같은 카드 모양(첫 칸 대표 · 마우스 빛 · 등장)에 이름 → "–"(muted) → 그 칸 글. 숫자를 지어내지 않는다
+// 값이 없는 숫자 카드: MetricCard와 같은 카드 모양(첫 칸 대표 · 마우스 빛 · 등장, 폰 좁은 카드 METRIC_COMPACT도 같음)에 이름 → "–"(muted) → 그 칸 글. 숫자를 지어내지 않는다
 function EmptyMetric({ label, text, index }: { label: string; text: string; index: number }) {
   const featured = index === 0
   return (
@@ -234,10 +237,10 @@ function EmptyMetric({ label, text, index }: { label: string; text: string; inde
       data-track=""
       data-featured={featured ? '' : undefined}
       {...riseAt(RISE.metric(index))}
-      className={`${ds.metric.card} ${featured ? ds.metric.featured : ds.metric.plain}`}
+      className={`${ds.metric.card} ${METRIC_COMPACT.card} ${featured ? ds.metric.featured : ds.metric.plain}`}
     >
-      <p className={ds.metric.label}>{label}</p>
-      <p className={`${ds.metric.number} text-muted`}>–</p>
+      <p className={`${ds.metric.label} ${METRIC_COMPACT.label}`}>{label}</p>
+      <p className={`${ds.metric.number} ${METRIC_COMPACT.number} text-muted`}>–</p>
       <p className={ds.metric.sub}>{text}</p>
     </div>
   )
@@ -255,8 +258,8 @@ function deltaEdge(delta: Delta): string {
 
 function DeltaMetric({ delta, weekday, index }: { delta: Delta; weekday: string; index: number }) {
   return (
-    <div data-track="" {...riseAt(RISE.metric(index))} className={`${ds.metric.card} ${deltaEdge(delta)}`}>
-      <p className={ds.metric.label}>{LAST_WEEK_LABEL}</p>
+    <div data-track="" {...riseAt(RISE.metric(index))} className={`${ds.metric.card} ${METRIC_COMPACT.card} ${deltaEdge(delta)}`}>
+      <p className={`${ds.metric.label} ${METRIC_COMPACT.label}`}>{LAST_WEEK_LABEL}</p>
       <DeltaText delta={delta} unit="명" className={DELTA_VALUE} arrow={12} />
       <p className={ds.metric.sub}>{`지난주 ${weekday}요일`}</p>
     </div>

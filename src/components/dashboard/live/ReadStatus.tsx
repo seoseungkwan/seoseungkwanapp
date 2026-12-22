@@ -204,10 +204,11 @@ export function StatusHeader({
   const showBit = bitReadable && !failed && !readOnly && !uis
   const showConnect = !bitReadable && !readOnly && !uis
   // 오른쪽 도구(시안 .heading-side): 위 줄 칩 · 시각 글, 아래 줄 읽기 단추. 오른쪽 끝에 맞추고 시각 글이 길면 그 줄 안에서 꺾인다
-  // 오른쪽 세로 칸(ui-mockb AC-17204.3, 시안 .heading-side): 출처 꼬리표(앞 점은 숨 쉬는 고리 data-breath, 꾸밈) · 읽은 시각 → 그 아래 읽기 단추
+  // 오른쪽 세로 칸(ui-mockb AC-17204.3, 시안 .heading-side): 출처 꼬리표(앞 점은 숨 쉬는 고리 data-breath, 꾸밈) · 읽은 시각 → 그 아래 읽기 단추.
+  // 768px 미만(mobile-ui AC-18702.1)은 머리말 아래 온 폭 · 왼쪽 정렬이고, 단추 줄은 지금처럼 꽉 찬 폭으로 위아래다
   const aside = (
-    <div className="flex max-w-150 flex-col items-end gap-3">
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+    <div className="flex max-w-150 flex-col items-end gap-3 max-md:items-start max-md:self-stretch">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 max-md:justify-start">
         <span className={chip.className}>
           <span aria-hidden="true" data-breath="" className="size-1.75 shrink-0 rounded-tag bg-current" />
           {chip.text}
@@ -236,7 +237,7 @@ export function StatusHeader({
     </div>
   )
   return (
-    <PageHeadline size="hero" eyebrow={DASHBOARD} aside={aside} className="mt-4">
+    <PageHeadline size="hero" eyebrow={DASHBOARD} aside={aside} className="mt-4 max-md:flex-col max-md:items-stretch">
       {patients === null ? (
         DASHBOARD
       ) : (

@@ -723,8 +723,8 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
     expect(paragraph.textContent).not.toContain('물리치료')
   })
 
-  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 모양 — PC 화면만(폰 전용 모양 없음)
-  const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25'
+  // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 모양 — 768px 미만은 2열 · 사이 10px(mobile-ui AC-18701.1 — 더한 것은 max-md:뿐)
+  const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
   it('AC-6302.4·AC-17204.2: 여섯 칸 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
     notBitPc()
     drawWith(SAVED_KEYED, PT_GROUPS)

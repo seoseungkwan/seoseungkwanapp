@@ -4,7 +4,8 @@ import { ds } from '@/components/ui/classes'
 // 연결 전 화면을 그리지 않는다(읽는 중일 뿐 연결 전이 아니다). 꾸밈은 모두 aria-hidden이고 글자가 없어 숫자를 지어내지 않는다. 화면 읽기는 role=status 글 하나만 읽는다.
 // 시안 B(ui-mockb AC-17204.4, design.md §5, 시안 docs/mockups/ui-glow/b .skeleton): 새 배치의 카드 자리 모양 그대로 —
 // 머리 줄(머리말 · 오른쪽 세로 칸) · 숫자 카드 여섯(같은 격자 1.17fr repeat(4,1fr) 1.25fr) · 두 칸(왼쪽 보고 문장 · 환자 수 추이 / 오른쪽 재고 · 무상 수리 · 고시·공지) · AI · 그래프.
-// 토막마다 반짝임(data-glint — globals.css, 움직임 줄이기면 멈춘 바탕만). 색·모서리는 토큰만 쓴다. 훅이 없어 서버 그림과 같다
+// 토막마다 반짝임(data-glint — globals.css, 움직임 줄이기면 멈춘 바탕만). 색·모서리는 토큰만 쓴다. 훅이 없어 서버 그림과 같다.
+// 768px 미만(mobile-ui AC-18701.4 · AC-18702.3)은 실제 화면처럼 머리 줄 세로 · 숫자 카드 2열 · 두 칸과 그래프 한 열이다(그려지면 자리가 밀리지 않게)
 
 /** 뼈대 한 토막(반짝임) */
 const BAR = 'block rounded-control bg-line'
@@ -24,12 +25,12 @@ export function DashboardSkeleton() {
       </p>
       <div aria-hidden="true">
         {/* 머리 줄: 왼쪽 eyebrow · 머리말, 오른쪽 세로 칸(출처 · 시각 → 다시 읽기 단추) */}
-        <div data-part="header" className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div data-part="header" className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 max-md:flex-col max-md:items-stretch">
           <div className="flex flex-col gap-3">
             <Bone className="h-4 w-20" />
             <Bone className="h-12 w-100 max-w-full" />
           </div>
-          <div className="flex flex-col items-end gap-3">
+          <div className="flex flex-col items-end gap-3 max-md:items-start">
             <Bone className="h-6 w-70 max-w-full" />
             <Bone className="h-9 w-40" />
           </div>
@@ -39,7 +40,7 @@ export function DashboardSkeleton() {
           <Bone className="h-6 w-35" />
           <Bone className="h-8 w-80 max-w-full" />
         </div>
-        <div data-part="numbers" className="mt-4.25 grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25">
+        <div data-part="numbers" className="mt-4.25 grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5">
           {NUMBER_CELLS.map((cell) => (
             <div key={cell} className={`${ds.metric.card} ${ds.metric.plain} flex flex-col gap-3`}>
               <Bone className="h-4 w-3/5" />
@@ -49,7 +50,7 @@ export function DashboardSkeleton() {
           ))}
         </div>
         {/* 두 칸: 왼쪽(1.67) 보고 문장 · 환자 수 추이 / 오른쪽(1) 재고 · 무상 수리 · 고시·공지 */}
-        <div data-part="board" className="mt-5.25 flex items-start gap-4.25">
+        <div data-part="board" className="mt-5.25 flex items-start gap-4.25 max-md:flex-col max-md:items-stretch">
           <div data-part="main" className="flex min-w-0 flex-[1.67] flex-col gap-4.25">
             <div className={CARD}>
               <Bone className="h-6 w-45" />
@@ -77,7 +78,7 @@ export function DashboardSkeleton() {
           <Bone className="mt-4 h-20 w-full" />
         </div>
         {/* 나머지 그래프 카드 자리(두 칸 격자) */}
-        <div data-part="charts" className="mt-4.25 grid grid-cols-2 gap-4.25">
+        <div data-part="charts" className="mt-4.25 grid grid-cols-2 gap-4.25 max-md:grid-cols-1">
           {MORE_CHARTS.map((chart) => (
             <div key={chart} className={CARD}>
               <Bone className="h-6 w-30" />
