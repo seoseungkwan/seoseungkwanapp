@@ -16,7 +16,7 @@
 - `ExtrasModels.cs`: `NoteItem{Code, Text}`, `ExtraResult{Kind, Code, State, Reason}`, `VisitExtras{Insurance, Orders(seq, code), Notes(orderSeq, refCode, text), Dx(code, role)}`
 - `ExtrasPlan.cs`(순수): `VisitExtras` + 보낸 것 + 오늘 → 넣을 것과 넣지 않을 것(까닭). REQ-18506의 판단은 모두 여기다
 - `IExtrasBit`: `Read(item)`(못 읽으면 null) · `KnownDx(codes, day)`(못 읽으면 null). 구현 `BitExtrasReads`는 볼 때마다 `HospitalGate`를 열고 닫는다(BitInputReads와 같은 까닭)
-- `IChartExtras`(화면 경계): `StrayWindow()` · `EnterNote(code, text)` · `TypeDx(codes)` · `SaveChart()`. 답은 `ExtraStep{Ok, Skip(까닭), Stop(까닭)}`
+- `IChartExtras`(화면 경계): `StrayWindow()` · `EnterNote(code, text, samePatient)` · `TypeDx(codes, stored, samePatient)` · `SaveChart(samePatient)`. 답은 `ExtraStep{Ok, Skip(까닭), Stop(까닭)}`
 - `ExtrasRunner.cs`: 읽기 → 판단 → 특정내역(하나마다: 환자 다시 확인 → 넣기 → DB 확인) → 상병(환자 다시 확인 → 모두 치기 → 저장 → DB 확인). 기다림은 `IWaitClock`
 - 화면 판단 규칙(순수, 시험함): `GridPick`(열 제목 → 열 번호, 코드 → 줄, 마지막 글 다음 빈 줄, 좌표 바꾸기), `MenuPick`(이름), `NoteWindowRules`(탭 글 `줄번호단위(코드)` · 구분 JX999), `SaveDialogRules`(제목 `비트U차트` · 정한 글 둘 · 단추 `예(&Y)` `아니요(&N)` → [아니요])
 - `InputRunner`: 환자를 열고 확인하는 앞부분을 함께 쓴다. 메모 결과를 입력 기록에 적은 **뒤에** 특정내역 · 상병을 넣는다: 여기서 멈춰도 메모 완료는 남는다. `extraOnly`는 `journal.Mark` · `SaveResults`에서 뺀다. 쓰다 멈춘 사람이 `extraOnly`로 오면 아무도 열지 않고 멈춘다(있던 규칙과 같음)
