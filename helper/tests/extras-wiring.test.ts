@@ -66,12 +66,17 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     expect(keys()).toMatch(/TypingFocus\.Next\(/)
   })
 
-  it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 [아니요]만 누르고, [예]는 어디에도 없다', () => {
-    const save = body(extras(), 'public ExtraStep SaveChart(', 'private static IntPtr NoButtonOf(')
-    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'NoButtonOf(', 'NoButtonId', 'WmCommand')
+  it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 단추와 처방전 창의 [닫기]만 누르고, 늦게 뜨는 창을 기다린다', () => {
+    const save = body(extras(), 'public ExtraStep SaveChart(', 'private bool Answer(')
+    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'WaitFirstDialog(', 'WaitNextWindow(', 'Answer(')
+    const answer = body(extras(), 'private bool Answer(', 'private IntPtr WaitFirstDialog(')
+    inOrder(answer, 'SlipCloseOf(', 'BmClick', 'DialogButtonOf(', 'YesButtonId', 'NoButtonId', 'WmCommand')
+    expect(extras()).toMatch(/YesButtonId = 6;/)
     expect(extras()).toMatch(/NoButtonId = 7;/)
-    expect(extras()).toMatch(/SaveDialogRules\.NoButton\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.Button\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.IsSlipClose\(/)
     expect(extras()).not.toContain('예(&Y)')
+    expect(extras()).not.toContain('btnPrint')
     expect(extras()).toMatch(/"pnlButton"/)
   })
 

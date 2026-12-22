@@ -121,18 +121,39 @@ public class InputExtrasRuleTests
     [InlineData("", false)]
     public void NoteWindowKind(string kind, bool ok) => Assert.Equal(ok, NoteWindowRules.IsPlainNote(kind));
 
-    [Fact(DisplayName = "AC-18508.2 [아니요]는 정해 둔 두 글의 창에서만 고른다")]
+    [Fact(DisplayName = "AC-18508.2 [아니요]는 정해 둔 글의 창에서만 고른다")]
     public void DialogRules()
     {
         const string pay = "수납완료된 환자입니다.\r\n변경된 금액으로 수납대기에 표시하시겠습니까?";
         var yesNo = new[] { "예(&Y)", "아니요(&N)" };
-        Assert.Equal(1, SaveDialogRules.NoButton("비트U차트", new[] { pay }, yesNo));
-        Assert.Equal(1, SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, yesNo));
-        Assert.Equal(0, SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "아니오(&N)", "예(&Y)" }));
-        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "저장하지 않은 자료를 지우시겠습니까?" }, yesNo));
-        Assert.Null(SaveDialogRules.NoButton("다른 창", new[] { "출력하시겠습니까?" }, yesNo));
-        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "확인" }));
-        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "예(&Y)", "아니요(&N)", "취소" }));
+        Assert.Equal(1, SaveDialogRules.Button("비트U차트", new[] { pay }, yesNo));
+        Assert.Equal(1, SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, yesNo));
+        Assert.Equal(0, SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "아니오(&N)", "예(&Y)" }));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "저장하지 않은 자료를 지우시겠습니까?" }, yesNo));
+        Assert.Null(SaveDialogRules.Button("다른 창", new[] { "출력하시겠습니까?" }, yesNo));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "확인" }));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "예(&Y)", "아니요(&N)", "취소" }));
+    }
+
+    [Theory(DisplayName = "AC-18508.2 저장을 묻는 창만 [예], 산정특례는 [아니요], 약 경고가 섞인 저장 물음은 누르지 않는다(사용자 2026-12-22)")]
+    [InlineData("저장하시겠습니까?", 0)]
+    [InlineData("저장 하시겠습니까 ?", 0)]
+    [InlineData("산정특례 대상 상병이 있습니다.\r\n상병을 수정하시겠습니까?", 1)]
+    [InlineData("함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?", null)]
+    [InlineData("취소 하시겠습니까?", null)]
+    [InlineData("산정특례 등록 기간이 지났습니다.", null)]
+    public void SaveQuestions(string text, int? button) => Assert.Equal(button, SaveDialogRules.Button("비트U차트", new[] { "", text }, new[] { "예(&Y)", "아니요(&N)" }));
+
+    [Theory(DisplayName = "AC-18508.2 원외처방전 창은 이름 · 제목이 맞을 때 [닫기]만 고른다([인쇄] · [취소]는 아님)")]
+    [InlineData("fOOutSlip", "원외처방전", "btnClose", "닫  기", true)]
+    [InlineData("fOOutSlip", "원외처방전", "btnPrint", "인  쇄", false)]
+    [InlineData("fOOutSlip", "원외처방전", "btnCancel", "취  소", false)]
+    [InlineData("fOOutSlip", "원외처방전", "btnClose", "인  쇄", false)]
+    [InlineData("fOOutSlip", "다른 제목", "btnClose", "닫  기", false)]
+    [InlineData("fOther", "원외처방전", "btnClose", "닫  기", false)]
+    public void SlipClose(string window, string title, string button, string label, bool ok)
+    {
+        Assert.Equal(ok, SaveDialogRules.IsSlip(window, title) && SaveDialogRules.IsSlipClose(button, label));
     }
 }
 

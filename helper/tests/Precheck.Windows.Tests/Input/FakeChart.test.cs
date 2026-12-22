@@ -69,6 +69,22 @@ static class FakeChartParts
             {
                 later.Stop();
                 if (Has(mode, ""dur"")) { Ask(main, words[9], words); return; }
+                if (Has(mode, ""slip""))
+                {
+                    Ask(main, words[16], words);
+                    Ask(main, words[17], words);
+                    Ask(main, words[7], words);
+                    var slow = new Timer { Interval = 8000 };
+                    slow.Tick += delegate
+                    {
+                        slow.Stop();
+                        ShowSlip(main, words);
+                        Ask(main, words[8], words);
+                        FakeChartLog.Write(""cleared"");
+                    };
+                    slow.Start();
+                    return;
+                }
                 Ask(main, words[7], words);
                 Ask(main, words[8], words);
             };
@@ -84,6 +100,20 @@ static class FakeChartParts
                 new Form { Text = ""cover"", TopMost = true, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Left = main.Left, Top = main.Top + 380, Width = 480, Height = 230 }.Show();
             };
         }
+    }
+
+    // 원외처방전 창: [닫기] 말고 다른 단추를 누르면 그 이름이 적힌다
+    static void ShowSlip(Form main, string[] words)
+    {
+        var form = new Form { Name = ""fOOutSlip"", Text = words[18], Width = 420, Height = 300, StartPosition = FormStartPosition.Manual, Left = 160, Top = 100 };
+        var print = new Button { Name = ""btnPrint"", Text = ""print"", Left = 10, Top = 10, Width = 75 };
+        var cancel = new Button { Name = ""btnCancel"", Text = ""cancel"", Left = 95, Top = 10, Width = 75 };
+        var close = new Button { Name = ""btnClose"", Text = words[19], Left = 180, Top = 10, Width = 75 };
+        print.Click += delegate { FakeChartLog.Write(""slip print""); };
+        cancel.Click += delegate { FakeChartLog.Write(""slip cancel""); form.Close(); };
+        close.Click += delegate { FakeChartLog.Write(""slip close""); form.Close(); };
+        form.Controls.AddRange(new Control[] { print, cancel, close });
+        form.ShowDialog(main);
     }
 
     static void Ask(Form main, string text, string[] words)
@@ -324,5 +354,6 @@ class FakeCellAcc : AccessibleObject
         "상병코드", "상병명칭", "처방코드", "처방명칭", "코드조회", "특정내역(분만/기타)", "특정처방이력 조회",
         "수납완료된 환자입니다.\n변경된 금액으로 수납대기에 표시 하시겠습니까?", "출력하시겠습니까?", "함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?",
         "예(&Y)", "아니요(&N)", "비트U차트", "특정내역 입력", "줄번호단위", "[JX999]기타내역",
+        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기",
     };
 }

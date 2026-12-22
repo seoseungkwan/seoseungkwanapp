@@ -111,15 +111,36 @@ public static class SaveDialogRules
     private static readonly string[] Yes = { "예(&Y)", "예" };
     private static readonly string[] No = { "아니요(&N)", "아니오(&N)", "아니요", "아니오" };
 
-    public static int? NoButton(string? title, IReadOnlyList<string> texts, IReadOnlyList<string> buttons)
+    /// <summary>저장할지만 묻는 글. 약 경고 같은 말이 더 있으면 이 글이 아니므로 누르지 않는다.</summary>
+    private const string SaveAsk = "저장하시겠습니까?";
+
+    private const string SpecialCase = "산정특례";
+    private const string AskEnd = "하시겠습니까?";
+
+    /// <summary>
+    /// 누를 단추의 번호: 저장을 묻는 창만 [예], 나머지 아는 창은 [아니요](사용자 2026-12-22 '저장만 예 나머진 아니요'). 모르는 창이면 null.
+    /// </summary>
+    public static int? Button(string? title, IReadOnlyList<string> texts, IReadOnlyList<string> buttons)
     {
         if (!string.Equals((title ?? "").Trim(), Title, StringComparison.Ordinal)) return null;
         var said = texts.Select(Squash).Where(text => text.Length > 0).ToList();
-        if (said.Count != 1 || !Known.Contains(said[0], StringComparer.Ordinal)) return null;
+        if (said.Count != 1) return null;
+        var save = string.Equals(said[0], SaveAsk, StringComparison.Ordinal);
+        var special = said[0].Contains(SpecialCase) && said[0].EndsWith(AskEnd, StringComparison.Ordinal);
+        if (!save && !special && !Known.Contains(said[0], StringComparer.Ordinal)) return null;
         if (buttons.Count != 2) return null;
         var no = Enumerable.Range(0, 2).Where(index => No.Contains((buttons[index] ?? "").Trim(), StringComparer.Ordinal)).ToList();
-        return no.Count == 1 && Yes.Contains((buttons[1 - no[0]] ?? "").Trim(), StringComparer.Ordinal) ? no[0] : (int?)null;
+        if (no.Count != 1 || !Yes.Contains((buttons[1 - no[0]] ?? "").Trim(), StringComparer.Ordinal)) return null;
+        return save ? 1 - no[0] : no[0];
     }
+
+    /// <summary>[저장] 뒤 뜨는 원외처방전 미리보기 창인가(2026-12-22 실제 비트에서 이름을 읽음).</summary>
+    public static bool IsSlip(string? name, string? title) =>
+        string.Equals(name, "fOOutSlip", StringComparison.Ordinal) && string.Equals(Squash(title), "원외처방전", StringComparison.Ordinal);
+
+    /// <summary>그 창의 [닫기]인가. [인쇄] · [취소]는 누르지 않는다.</summary>
+    public static bool IsSlipClose(string? name, string? label) =>
+        string.Equals(name, "btnClose", StringComparison.Ordinal) && string.Equals(Squash(label), "닫기", StringComparison.Ordinal);
 
     private static string Squash(string? text) => string.Concat((text ?? "").Where(c => !char.IsWhiteSpace(c)));
 }

@@ -80,13 +80,18 @@ internal sealed class ChartExtras : IChartExtras
 
     /// <summary>저장하느라 비트가 답이 없으면 첫 창을 이만큼까지 더 기다린다.</summary>
     private const int BusyDialogWaitMs = 30000;
-    private const int NextDialogWaitMs = 5000;
+    private const int NextDialogWaitMs = 20000;
+    private const int NextPollMs = 200;
+
+    /// <summary>차트가 비고 이만큼 새 창이 없으면 저장이 다 끝난 것이다.</summary>
+    private const int ChartEmptyMs = 3000;
     private const int DialogGoneWaitMs = 3000;
 
     /// <summary>창이 막 떴을 때는 글과 단추가 아직 없을 수 있다.</summary>
-    private const int DialogReadyWaitMs = 1500;
+    private const int DialogReadyWaitMs = 3000;
+    private const int YesButtonId = 6;
     private const int NoButtonId = 7;
-    private const int MaxDialogs = 3;
+    private const int MaxDialogs = 8;
     private const int PollMs = 50;
 
     /// <summary>메뉴를 위에서 아래로 훑는 간격(항목 하나가 24쯤이다).</summary>
@@ -504,21 +509,36 @@ internal sealed class ChartExtras : IChartExtras
 
         for (var i = 0; i < MaxDialogs; i++)
         {
-            var dialog = i == 0 ? WaitFirstDialog(main, before) : WaitStranger(before, NextDialogWaitMs);
-            if (dialog == IntPtr.Zero) return ExtraStep.Done;
-            var no = IntPtr.Zero;
-            Wait(DialogReadyWaitMs, () => (no = NoButtonOf(dialog)) != IntPtr.Zero);
-            // 묻는 창의 [아니요]는 늘 7번(IDNO)이다. 다르면 우리가 아는 창이 아니다
-            if (no == IntPtr.Zero || GetDlgCtrlID(no) != NoButtonId) return ExtraStep.Stop(Unknown);
-            // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다
-            if (!PostMessage(dialog, WmCommand, new IntPtr(NoButtonId), no)) return ExtraStep.Stop(SaveBroken);
-            if (!Wait(DialogGoneWaitMs, () => !IsWindow(dialog) || !IsWindowVisible(dialog))) return ExtraStep.Stop(SaveBroken);
+            var window = i == 0 ? WaitFirstDialog(main, before) : WaitNextWindow(main, before, samePatient);
+            if (window == IntPtr.Zero) return ExtraStep.Done;
+            if (!Answer(window)) return ExtraStep.Stop(Unknown);
+            if (!Wait(DialogGoneWaitMs, () => !IsWindow(window) || !IsWindowVisible(window))) return ExtraStep.Stop(SaveBroken);
         }
-        return WaitStranger(before, NextDialogWaitMs) == IntPtr.Zero ? ExtraStep.Done : ExtraStep.Stop(Unknown);
+        return WaitNextWindow(main, before, samePatient) == IntPtr.Zero ? ExtraStep.Done : ExtraStep.Stop(Unknown);
     }
 
-    /// <summary>정해 둔 두 창이면 그 [아니요] 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
-    private static IntPtr NoButtonOf(IntPtr dialog)
+    /// <summary>[저장] 뒤 뜬 창에 정해 둔 답을 한다: 처방전 창은 [닫기], 묻는 창은 Core SaveDialogRules가 고른 단추. 모르는 창이면 누르지 않고 false.</summary>
+    private bool Answer(IntPtr window) => Wait(DialogReadyWaitMs, () =>
+    {
+        var close = SlipCloseOf(window);
+        if (close != IntPtr.Zero) return PostMessage(close, BmClick, IntPtr.Zero, IntPtr.Zero);
+        var button = DialogButtonOf(window);
+        if (button == IntPtr.Zero) return false;
+        // 묻는 창의 [예]는 늘 6번(IDYES), [아니요]는 7번(IDNO)이다. 다르면 우리가 아는 창이 아니다
+        var id = GetDlgCtrlID(button);
+        // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다
+        return (id == YesButtonId || id == NoButtonId) && PostMessage(window, WmCommand, new IntPtr(id), button);
+    });
+
+    /// <summary>원외처방전 창이면 그 [닫기] 단추, 아니면 Zero.</summary>
+    private IntPtr SlipCloseOf(IntPtr window)
+    {
+        if (!ScreenInput.IsForms(window) || !SaveDialogRules.IsSlip(nameOf(window), ScreenInput.TextOf(window))) return IntPtr.Zero;
+        return OnlyVisible(ScreenInput.ChildrenOf(window).Where(child => IsWindowEnabled(child) && SaveDialogRules.IsSlipClose(nameOf(child), ScreenInput.TextOf(child))));
+    }
+
+    /// <summary>정해 둔 묻는 창이면 누를 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
+    private static IntPtr DialogButtonOf(IntPtr dialog)
     {
         if (!IsDialog(dialog)) return IntPtr.Zero;
         var texts = new List<string>();
@@ -529,8 +549,30 @@ internal sealed class ChartExtras : IChartExtras
             if (string.Equals(kind, "Static", StringComparison.OrdinalIgnoreCase)) texts.Add(ScreenInput.TextOf(child) ?? "?");
             else if (string.Equals(kind, "Button", StringComparison.OrdinalIgnoreCase) && IsWindowVisible(child)) buttons.Add(child);
         }
-        var picked = SaveDialogRules.NoButton(ScreenInput.TextOf(dialog), texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
+        var picked = SaveDialogRules.Button(ScreenInput.TextOf(dialog), texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
         return picked == null ? IntPtr.Zero : buttons[picked.Value];
+    }
+
+    /// <summary>
+    /// 창 하나에 답한 뒤 다음 창. 수납대기 창 뒤 10초쯤 비트가 바쁘다가 처방전 창이 뜬다(2026-12-22 실제 비트): 바쁘면 더 기다리고,
+    /// 비트가 차트를 비웠으면(다 끝남) 조금만 더 보고 끝낸다. 없으면 Zero.
+    /// </summary>
+    private IntPtr WaitNextWindow(IntPtr main, HashSet<IntPtr> before, Func<bool> samePatient)
+    {
+        var clock = Stopwatch.StartNew();
+        long? emptySince = null;
+        for (;;)
+        {
+            var window = Stranger(before);
+            if (window != IntPtr.Zero) return window;
+            var waited = clock.ElapsedMilliseconds;
+            var answers = ScreenInput.Responsive(main);
+            if (waited >= NextDialogWaitMs && (waited >= BusyDialogWaitMs || answers)) return IntPtr.Zero;
+            if (!answers || !Ready(main) || samePatient()) emptySince = null;
+            else if (emptySince == null) emptySince = waited;
+            else if (waited - emptySince.Value >= ChartEmptyMs) return IntPtr.Zero;
+            Thread.Sleep(NextPollMs);
+        }
     }
 
     private IntPtr WaitFirstDialog(IntPtr main, HashSet<IntPtr> before)

@@ -208,6 +208,17 @@ public class ChartExtrasTests
         Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
     }
 
+    [Fact(DisplayName = "AC-18508.2 저장 뒤 저장 [예] · 산정특례 [아니요] · 수납대기 [아니요] · 늦게 뜬 처방전 [닫기] · 출력 [아니요]까지 하고 끝낸다(2026-12-22 실제 비트 차례)")]
+    public void SaveWithSlip()
+    {
+        using var rig = new Rig("extras+slip");
+        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        // 비트는 다 끝나면 차트를 비운다
+        var step = rig.Extras.SaveChart(() => !rig.Log().Contains("cleared"));
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Equal(new[] { "save", "answer Yes", "answer No", "answer No", "slip close", "answer No", "cleared" }, rig.Log().Skip(1));
+    }
+
     [Fact(DisplayName = "AC-18508.2 [저장] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
     public void UnknownDialogStops()
     {
