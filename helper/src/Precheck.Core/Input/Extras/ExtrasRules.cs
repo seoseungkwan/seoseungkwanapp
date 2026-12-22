@@ -156,31 +156,6 @@ public static class TypingFocus
     }
 }
 
-/// <summary>비트를 맨 앞으로 가져오는 마지막 길: 사람처럼 제목 줄을 한 번 누를 자리.</summary>
-public static class FrontRules
-{
-    private const int IconSidePx = 120;
-    private const int ButtonSidePx = 220;
-    private const int StepX = 40;
-    private const int StepY = 6;
-    private const int DepthPx = 30;
-
-    /// <param name="isTitle">그 점이 그 창의 제목 줄이고 다른 창에 가려 있지 않은가.</param>
-    public static (int X, int Y)? TitleSpot(ScreenRect window, ScreenRect screen, Func<int, int, bool> isTitle)
-    {
-        var seen = window.Overlap(screen);
-        if (seen.IsEmpty) return null;
-        for (var y = seen.Top + StepY; y < seen.Top + Math.Min(DepthPx, seen.Height); y += StepY)
-        {
-            for (var x = seen.Left + IconSidePx; x < seen.Left + seen.Width - ButtonSidePx; x += StepX)
-            {
-                if (isTitle(x, y)) return (x, y);
-            }
-        }
-        return null;
-    }
-}
-
 /// <summary>화면 자리.</summary>
 public readonly struct ScreenRect
 {

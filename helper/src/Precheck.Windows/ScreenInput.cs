@@ -106,6 +106,16 @@ internal static class ScreenInput
     public static ScreenRect WindowOnScreen(IntPtr window) =>
         GetWindowRect(window, out var r) ? new ScreenRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : default;
 
+    /// <summary>그 창이 가장 많이 걸친 모니터의 자리. 화면에 없는 창이면 빈 자리.</summary>
+    public static ScreenRect MonitorOf(IntPtr window)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+        var monitor = MonitorFromWindow(window, 0);
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return default;
+        var r = info.Monitor;
+        return new ScreenRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
     public static ScreenRect ClientOnScreen(IntPtr window)
     {
         if (!GetClientRect(window, out var client)) return default;
@@ -440,6 +450,21 @@ internal static class ScreenInput
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr window, out Rect rect);

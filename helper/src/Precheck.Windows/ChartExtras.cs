@@ -91,6 +91,9 @@ internal sealed class ChartExtras : IChartExtras
 
     /// <summary>메뉴를 위에서 아래로 훑는 간격(항목 하나가 24쯤이다).</summary>
     private const int MenuStepPx = 6;
+
+    /// <summary>비트가 바쁘면 메뉴가 늦게 닫힌다. Esc를 다시 누르지 않고 기다린다.</summary>
+    private const int MenuGoneWaitMs = 3000;
     private const int RoleMenuPopup = 0x0B;
     private const int RoleMenuItem = 0x0C;
 
@@ -341,7 +344,10 @@ internal sealed class ChartExtras : IChartExtras
             var screen = ScreenInput.WindowOnScreen(menu);
             var place = GridColumn.LocationOf(popup);
             if (screen.IsEmpty || place.IsEmpty) return items;
-            var x = screen.CenterX;
+            // 메뉴가 화면 밖으로 나가 뜰 수 있다(왼쪽으로 펼치는 윈도우 설정, 2026-12-22 실제 비트): 보이는 부분의 가운데를 누른다
+            var seen = screen.Overlap(ScreenInput.MonitorOf(menu));
+            if (seen.IsEmpty) return items;
+            var x = seen.CenterX;
             var first = 0;
             var gap = true;
             for (var y = screen.Top + MenuStepPx; y < screen.Top + screen.Height; y += MenuStepPx)
@@ -379,18 +385,18 @@ internal sealed class ChartExtras : IChartExtras
         return hit is int id && id != 0 && GridColumn.RoleOf(popup, id) == RoleMenuItem ? popup.get_accName(id) : null;
     }
 
-    /// <summary>메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true. 대화 상자가 떠 있거나 맨 앞이 본창 · 메뉴가 아니면 누르지 않는다.</summary>
+    /// <summary>
+    /// 메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true. 대화 상자가 떠 있거나 맨 앞이 본창 · 메뉴가 아니면 누르지 않는다.
+    /// Esc는 메뉴가 보일 때 한 번만 누른다: 닫힌 뒤 본창에 들어가면 비트가 '취소 하시겠습니까?'를 띄운다(2026-12-22 실제 비트).
+    /// </summary>
     private bool CloseMenu(IntPtr main, IntPtr menu, HashSet<IntPtr> before)
     {
         bool Gone() => Windows().All(window => window == main || before.Contains(window) || !OnScreen(window));
-        for (var i = 0; i < 2; i++)
-        {
-            if (Gone()) return true;
-            if (Windows().Any(window => !before.Contains(window) && IsDialog(window)) || !IsWindowEnabled(main)) return false;
-            if (!ScreenInput.PressEscape(main, GetAncestor(menu, GaRoot))) return false;
-            if (Wait(500, Gone)) return true;
-        }
-        return Gone();
+        if (Gone()) return true;
+        if (Windows().Any(window => !before.Contains(window) && IsDialog(window)) || !IsWindowEnabled(main)) return false;
+        ScreenInput.Settle(menu);
+        if (!IsWindowVisible(menu)) return Wait(MenuGoneWaitMs, Gone);
+        return ScreenInput.PressEscape(main, GetAncestor(menu, GaRoot)) && Wait(MenuGoneWaitMs, Gone);
     }
 
     /// <summary>특정내역 창. 대화 상자가 뜨거나 8초 안에 없으면 Zero.</summary>

@@ -73,10 +73,10 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     for (const source of [extras(), keys(), grid()]) expect(source).not.toMatch(/CopyFromScreen|Bitmap|\bLog\b|LogCounts|Console\.|Debug\.|Trace\.|File\.|Clipboard/)
   })
 
-  it('AC-18505.3 도우미 판은 0.31.0이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
-    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.0')
+  it('AC-18505.3 도우미 판은 0.31.1이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.1')
     const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
-    expect(versions).toContain("LATEST_HELPER = '0.31.0'")
-    expect(versions).toContain("EXTRA_HELPER = '0.31.0'")
+    expect(versions).toContain("LATEST_HELPER = '0.31.1'")
+    expect(versions).toContain("EXTRA_HELPER = '0.31.1'")
   })
 })
