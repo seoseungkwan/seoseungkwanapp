@@ -13,7 +13,7 @@
 
 ## TASK-2: 도우미가 열쇠를 맡는다 (명령 표 · 저장 · 판 0.29.0)
 - REQ: REQ-18203
-- Files: src/lib/bridge/**, src/types/bridge.ts, src/lib/demo/**, helper/Directory.Build.props, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Helper/Commands/HelperServices.cs, helper/tests/**
+- Files: src/lib/bridge/**, src/types/bridge.ts, src/lib/demo/**, helper/Directory.Build.props, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Helper/Commands/HelperServices.cs, helper/tests/**
 - Tests: src/lib/bridge/uploadKey.test.ts, src/lib/bridge/handshake.test.ts, helper/tests/quiet-core.dotnet.test.ts
 - TDD: required
 
@@ -27,19 +27,19 @@
 
 ## TASK-4: 웹앱이 열쇠를 조용히 맡긴다
 - REQ: REQ-18204
-- Files: src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload*.test.tsx
-- Tests: src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.test.tsx
+- Files: src/components/autoUpload/keyIssue.ts, src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload*.test.tsx, src/components/autoUpload/runUpload.ts, src/components/autoUpload/runUpload*.test.ts, src/components/autoUpload/afterQuiet.test.tsx
+- Tests: src/components/autoUpload/keyIssue.test.ts, src/components/autoUpload/AutoUpload.test.tsx, src/components/autoUpload/afterQuiet.test.tsx
 - TDD: required
 
 ## TASK-5: 조용한 쪽
 - REQ: REQ-18205
-- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
+- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/lib/helperLink/connect.ts, src/lib/helperLink/connect.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
 - Tests: src/components/quiet/quietRun.test.ts, src/components/quiet/QuietUpload.test.tsx, src/lib/auth/gate.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.test.ts
 - TDD: required
 
 ## TASK-6: 도우미가 때맞춰 켠다
 - REQ: REQ-18206
-- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/DirectServer.cs, helper/src/Precheck.Helper/**, helper/tests/**
+- Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/DirectServer.cs, helper/src/Precheck.Windows/Erp/CleanProcess.cs, helper/src/Precheck.Windows/LoopbackPeer.cs, helper/src/Precheck.Windows/SqlBitDb.cs, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Helper/**, helper/tests/**
 - Tests: helper/tests/quiet-core.dotnet.test.ts, helper/tests/quiet-helper.dotnet.test.ts
 - TDD: required
 

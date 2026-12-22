@@ -23,22 +23,28 @@
 - 의사랑이 쓸 때: `issue_upload_key('uis', 해시, null)` → 제 저장 함수 첫 줄에서 `upload_key_hospital(p_key, 'uis')`가 null이면 42501.
 
 ## 3. 명령 표
-`bit.check`에 선택 칸 `uploadKey`(글자, `^(state|read|[0-9a-f]{64})$`), 답에 선택 칸 `uploadKey`(빈 글자 또는 64자). 새 명령 이름을 만들면 옛 확장이 거절하므로 있는 명령에 칸을 더한다(카톡 `ask` 전례). 웹은 도우미 0.29.0(`QUIET_HELPER`)부터만 보낸다.
-도우미: Core `Bit/UploadKeys.cs`(저장 파일 `data\upload-key.dat`, DPAPI, 따로 둔 구분자) · 읽기 문 `QuietGate`(창구 모드의 조용한 올리기가 켜고 끈다).
+`bit.check`에 선택 칸 `uploadKey`(글자, `^(state|read|done|[0-9a-f]{64})$`), 답에 선택 칸 `uploadKey`(빈 글자 또는 64자). 새 명령 이름을 만들면 옛 확장이 거절하므로 있는 명령에 칸을 더한다(카톡 `ask` 전례). 웹은 도우미 0.29.0(`QUIET_HELPER`)부터만 보낸다.
+도우미: Core `Quiet/UploadKeyStore.cs`(저장 파일 `data\upload-key.dat`, DPAPI, 따로 둔 구분자) · 문 `QuietGate`(창구 모드의 조용한 올리기가 켜고 끈다. 열쇠를 읽어 갔나 · 끝까지 했나도 여기 적힌다).
+- 열쇠는 맡길 때의 등록 번호(ProfileId)와 함께 저장한다. 지금 등록과 다르면 없는 열쇠다(AC-18203.6).
+- `read` · `done`은 문이 열려 있고 **조용한 연결**(`HostSignal.QuietStop`이 있는 연결 — 창구가 '내가 켠 브라우저'로 가렸을 때만 붙인다)일 때만 듣는다.
 
 ## 4. 웹
 - `lib/storage/keyClient.ts`: `keyClient(열쇠, 바탕 클라이언트)` — `rpc('desk_x')` → `key_x` + `p_key`, `save_dash_days` → `key_save_dash_days`, 설정 표 다섯과 `auto_upload_inj_group`은 `key_upload_settings` 답에서, 그 밖은 모두 거절. 그래서 지금 데스크 저장 · 검사 코드를 그대로 쓴다. 바탕 클라이언트는 세션을 읽지도 저장하지도 않는다.
 - `lib/storage/uploadKey.ts`: 열쇠 만들기 · 해시 · 발급 · 살아 있나.
 - `components/autoUpload/keyIssue.ts`: 저절로 올리기 뒤 한 번(REQ-18204). `AutoUpload.tsx`가 부른다.
 - 예약 탭을 쓰는 병원은 그 탭 때문에 로그인한 채 웹앱을 늘 여는 병원이다. 그래서 통째 저장(기간 단추 저장본)은 지금처럼 로그인한 PC가 하고, 조용한 쪽은 매출 · 통계 날 줄 · 주사 현황 · 오늘 줄만 올린다(AC-18205.6).
-- `components/quiet/{keyAccess,quietRun,QuietUpload}.ts(x)` + `app/(quiet)/quiet/page.tsx`: 조용한 쪽. `runUpload`는 고치지 않고 늘 보이는 `page` · 끊김을 `signal`로 바꾸는 통로 감싸개를 넘긴다.
-- `readBitDays`(허용 묻기 건너뛰기) · `saveBitDays`(저장소 바꿔 끼우기)에 선택 인자를 더한다.
+- `components/quiet/{keyAccess,quietRun,QuietUpload}.ts(x)` + `app/(quiet)/quiet/page.tsx`: 조용한 쪽. `runUpload`에는 늘 보이는 `page`, 늘 참인 `again`, 끊김 `signal`을 넘긴다.
+- 끊김은 통로 상태 알림(`openHelper`의 `onState`)으로 안다: 내가 닫은 것이 아닌데 끊김 · 바쁨 · 도우미 없음이 되면 그 자리에서 `signal`을 세운다. 도우미에 묻는 중이 아니어도(계산 · 저장) 바로 멈추고, 그 뒤로는 새로 열지 않는다. 조용한 연결은 모두 `retryBusy: false`다.
+- 끝 판정(AC-18205.8): `runUpload`는 실패도 `ended`로 돌려주므로 저장소 부르기를 감싸 실패 · 잡기 답 · 마지막 보고의 번호를 적어 두고 본다. 다 됐으면 새 연결로 `bit.check { uploadKey: 'done' }`.
+- `readBitDays`에 여는 함수(`open`)를 선택 인자로 더하고(주면 허용을 묻지 않고 그것으로만 연다), `saveBitDays`는 저장소를 바꿔 끼울 수 있고 다 됐나를 돌려준다.
+- 로그인한 PC(AC-18204.4 · .5): `AutoUpload`는 그 탭이 그날 끝까지 돌기 전이면 늘 `again: true`다(탭 저장소 `ssk-upload-heavy-day`에 끝까지 돈 날). `runUpload`의 판 모르는 초안은 저장 표시에 새 도우미 서명이 있으면 그 서명으로 센다 — 이미 새것이면 도우미에 붙지 않는다.
 - `lib/auth/gate.ts` 공개 경로에 `/quiet` 하나.
 
 ## 5. 도우미
-- Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.dat`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막 연 때만. 다른 저장 파일과 같은 틀).
-- Windows `Quiet/QuietAgent.cs`: 1분 시계 → 조건 → 열기 → 지켜보기(사람 옴 · 2분 · 25분) → 끝 적기. 부품은 모두 넣어 받는다(시험). `Quiet/QuietBrowser.cs`: 인자 만들기 · 켜기 · 딸린 것까지 끄기(윈도 Job, 도우미가 죽으면 함께 끝남).
-- `DirectServer`: 붙은 것이 조용한 브라우저인지(`QuietPeer`, TCP 표의 프로그램 번호가 우리 Job 안인지) 가려, 아니면 알림(`VisitorCame`)을 준다. 끊기(`DropQuiet`)는 조용한 쪽의 연결만 끊는다. 조용한 쪽이 앞 연결을 닫자마자 다시 붙다 바쁨을 받는 것을 사람으로 잘못 보지 않게.
+- Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.dat`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막으로 열거나 못 끝내고 멈춘 때만. 다른 저장 파일과 같은 틀).
+- Windows `Quiet/QuietAgent.cs`: 1분 시계 → 조건 → 열기 → 지켜보기(사람 옴 · 2분 · 25분 · 끝 알림) → 끝 적기. 부품은 모두 넣어 받는다(시험, 의사랑 도우미도 같은 것을 쓴다 — 비트에만 있는 조건은 부품으로만 넣는다). `Quiet/QuietBrowser.cs`: 인자 만들기 · 켜기 · 딸린 것까지 끄기(윈도 Job, 도우미가 죽으면 함께 끝남).
+- `DirectServer`: 붙은 것이 조용한 브라우저인지(`QuietPeer`, TCP 표의 프로그램 번호가 우리 Job 안인지) 가려, 아니면 알림(`VisitorCame`)을 준다. 끊기(`DropQuiet`)는 조용한 쪽의 연결만 끊고 그 연결의 멈춤 신호(`HostSignal.QuietStop`)를 세우며, 새 브라우저를 알릴 때까지 조용한 쪽의 새 연결을 거절한다. 조용한 쪽이 앞 연결을 닫자마자 다시 붙으면 바쁨을 주지 않고 5초까지 앞 연결이 풀리기를 기다렸다 자리를 준다(웹의 다시 붙기를 껐으므로).
+- 비트 읽기 멈춤(AC-18206.8): 조용한 연결의 비트 부품만 Core `Bit/StoppableConnector.cs`로 감싼다 — 멈춤 신호 뒤에는 문장을 시작하지 않고, 도는 문장은 `SqlBitDb.CancelQuery`(`SqlCommand.Cancel`)로 끊는다. 사람 연결은 감싸지 않는다.
 - `Helper/Serve/QuietLoop.cs`가 진짜 부품을 잇고, 새 판 바꾸기의 '웹 연결 있음' 조건에 조용한 올리기(읽기 문이 열려 있음)를 더한다.
 
 ## 6. 보안
