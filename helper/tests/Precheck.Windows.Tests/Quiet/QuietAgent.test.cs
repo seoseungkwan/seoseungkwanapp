@@ -11,7 +11,7 @@ namespace Precheck.Windows.Tests.Quiet;
 
 /// <summary>
 /// 조용한 올리기 차례(spec quiet-upload REQ-18206): 때 · 조건 · 지켜보기 · 비킴 · 한도. 시계 · 브라우저 · 창구는 모두 가짜다.
-/// 가짜 브라우저는 기다린 만큼 가짜 시계를 옮기므로 25분 한도도 바로 잰다.
+/// 가짜 브라우저는 기다린 만큼 가짜 시계(지난 시간 · 지금 시각)를 옮기므로 25분 한도도 바로 잰다.
 /// </summary>
 public class QuietAgentTests
 {
@@ -32,8 +32,11 @@ public class QuietAgentTests
         {
             if (rig.Dropped > 0 && rig.LeavesWhenDropped) return true;
             rig.Elapsed += timeout;
-            rig.OnTick?.Invoke(rig.Elapsed - rig.OpenedAt);
-            return rig.ExitAfter is TimeSpan exit && rig.Elapsed - rig.OpenedAt >= exit;
+            rig.Now += timeout;
+            var since = rig.Elapsed - rig.OpenedAt;
+            rig.OnTick?.Invoke(since);
+            if (rig.DoneAfter is TimeSpan done && since >= done) rig.Gate.MarkDone();
+            return rig.ExitAfter is TimeSpan exit && since >= exit;
         }
 
         public void Dispose() => Killed = true;
@@ -58,16 +61,20 @@ public class QuietAgentTests
         public bool CanStart = true;
         public bool LeavesWhenDropped = true;
         public TimeSpan? ExitAfter = TimeSpan.FromMinutes(4);
+
+        /// <summary>쪽이 끝까지 했다고 알리는 때. null = 알리지 않는다.</summary>
+        public TimeSpan? DoneAfter = TimeSpan.FromMinutes(4);
         public int Dropped;
         public int Saves;
         public Action<TimeSpan>? OnTick;
         public QuietAgent Agent;
+        private readonly QuietAgentParts parts;
 
         public Rig()
         {
             // 조용한 쪽은 켜진 지 3초 뒤 열쇠를 받아 간다
             OnTick = since => { if (since >= TimeSpan.FromSeconds(3)) Gate.TryRead(); };
-            Agent = new QuietAgent(new QuietAgentParts
+            parts = new QuietAgentParts
             {
                 Now = () => Now,
                 Elapsed = () => Elapsed,
@@ -91,8 +98,12 @@ public class QuietAgentTests
                 Drop = () => Dropped++,
                 Gate = Gate,
                 Log = (_, code) => Log.Add(code),
-            });
+            };
+            Agent = new QuietAgent(parts);
         }
+
+        /// <summary>도우미가 꺼졌다 켜졌다(적어 둔 상태만 남는다).</summary>
+        public void Restart() => Agent = new QuietAgent(parts);
 
         public void AssertClosed()
         {
@@ -102,7 +113,7 @@ public class QuietAgentTests
         }
     }
 
-    [Fact(DisplayName = "AC-18206.2 때가 되면 한 번 열고, 끝까지 돌았으면 그 때는 다시 열지 않는다")]
+    [Fact(DisplayName = "AC-18206.2 때가 되면 한 번 열고, 쪽이 끝까지 했다고 알리고 닫혔으면 그 때는 다시 열지 않는다")]
     public void RunsOnce()
     {
         var rig = new Rig();
@@ -114,6 +125,64 @@ public class QuietAgentTests
         Assert.Single(rig.Browsers);
         Assert.Empty(rig.Log);
         Assert.Equal(0, rig.Dropped);
+    }
+
+    [Fact(DisplayName = "AC-18206.6 끝을 알리지 않고 그냥 닫혔으면 못 끝낸 것이다(E-QUIET-END). 닫힌 때부터 10분 뒤 다시 열고 3번까지다")]
+    public void ClosedWithoutDone()
+    {
+        var rig = new Rig { DoneAfter = null };
+        Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
+        Assert.False(rig.State.Done);
+        rig.AssertClosed();
+        for (var more = 0; more < 2; more++)
+        {
+            rig.Now += TimeSpan.FromMinutes(10);
+            Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
+        }
+        rig.Now += TimeSpan.FromMinutes(10);
+        Assert.Equal(QuietStep.NotDue, rig.Agent.RunOnce());
+        Assert.Equal(new[] { QuietErrors.End, QuietErrors.End, QuietErrors.End }, rig.Log);
+        Assert.Equal(3, rig.Browsers.Count);
+    }
+
+    [Fact(DisplayName = "AC-18206.6 끝을 알렸는데 스스로 닫히지 않으면 잠깐 기다린 뒤 끄고, 끝난 것으로 적는다")]
+    public void DoneButStillOpen()
+    {
+        var rig = new Rig { DoneAfter = TimeSpan.FromMinutes(1), ExitAfter = null };
+        var before = rig.Elapsed;
+        Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
+        Assert.InRange(rig.Elapsed - before, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(75));
+        Assert.True(rig.State.Done);
+        Assert.Empty(rig.Log);
+        rig.AssertClosed();
+    }
+
+    [Fact(DisplayName = "AC-18206.2 오래 돌다 비켰어도 다시 여는 10분은 비킨 때부터다(도우미가 꺼졌다 켜져도 같다)")]
+    public void RetryCountsFromTheEnd()
+    {
+        var rig = new Rig { ExitAfter = null, DoneAfter = null };
+        rig.OnTick = since =>
+        {
+            rig.Gate.TryRead();
+            if (since >= TimeSpan.FromMinutes(15)) rig.Agent.OnVisitor();
+        };
+        Assert.Equal(QuietStep.Yielded, rig.Agent.RunOnce());
+        var ended = rig.Now;
+        Assert.True(ended - Noon >= TimeSpan.FromMinutes(15));
+        Assert.Equal(ended, rig.State.LastAt);
+
+        rig.Dropped = 0;
+        rig.OnTick = _ => rig.Gate.TryRead();
+        foreach (var minutes in new[] { 1, 5, 9 })
+        {
+            rig.Now = ended.AddMinutes(minutes);
+            Assert.Equal((minutes, QuietStep.NotDue), (minutes, rig.Agent.RunOnce()));
+        }
+        rig.Restart();
+        Assert.Equal(QuietStep.NotDue, rig.Agent.RunOnce());
+        rig.Now = ended.AddMinutes(10);
+        rig.ExitAfter = rig.DoneAfter = TimeSpan.FromMinutes(1);
+        Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
     }
 
     [Fact(DisplayName = "AC-18206.1 도우미가 켜진 뒤 10분 전에는 열지 않는다")]
@@ -158,8 +227,9 @@ public class QuietAgentTests
             if (since >= TimeSpan.FromSeconds(30) && rig.Dropped == 0)
             {
                 rig.Agent.OnVisitor();
-                // 시계를 기다리지 않고 그 자리에서 끊는다
+                // 시계를 기다리지 않고 그 자리에서 열쇠 문을 닫고 끊는다
                 Assert.Equal(1, rig.Dropped);
+                Assert.False(rig.Gate.IsOpen);
             }
         };
         Assert.Equal(QuietStep.Yielded, rig.Agent.RunOnce());
@@ -167,9 +237,10 @@ public class QuietAgentTests
         Assert.False(rig.State.Done);
         Assert.Empty(rig.Log);
 
-        rig.Now = Noon.AddMinutes(9);
+        var ended = rig.Now;
+        rig.Now = ended.AddMinutes(9);
         Assert.Equal(QuietStep.NotDue, rig.Agent.RunOnce());
-        rig.Now = Noon.AddMinutes(10);
+        rig.Now = ended.AddMinutes(10);
         rig.OnTick = _ => rig.Gate.TryRead();
         rig.Dropped = 0;
         Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
@@ -180,7 +251,7 @@ public class QuietAgentTests
     {
         foreach (var erp in new[] { true, false })
         {
-            var rig = new Rig { LeavesWhenDropped = false, ExitAfter = null };
+            var rig = new Rig { LeavesWhenDropped = false, ExitAfter = null, DoneAfter = null };
             rig.OnTick = since =>
             {
                 rig.Gate.TryRead();
@@ -206,7 +277,7 @@ public class QuietAgentTests
     [Fact(DisplayName = "AC-18206.6 2분 안에 열쇠를 받아 가지 않으면 끄고 E-QUIET-START를 남긴다")]
     public void NoKeyInTwoMinutes()
     {
-        var rig = new Rig { OnTick = null, ExitAfter = null };
+        var rig = new Rig { OnTick = null, ExitAfter = null, DoneAfter = null };
         var before = rig.Elapsed;
         Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
         Assert.InRange(rig.Elapsed - before, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2.1));
@@ -218,7 +289,7 @@ public class QuietAgentTests
     [Fact(DisplayName = "AC-18206.6 25분이 넘으면 끄고 E-QUIET-TIME을 남긴다")]
     public void TooLong()
     {
-        var rig = new Rig { ExitAfter = null };
+        var rig = new Rig { ExitAfter = null, DoneAfter = null };
         var before = rig.Elapsed;
         Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
         Assert.InRange(rig.Elapsed - before, TimeSpan.FromMinutes(25), TimeSpan.FromMinutes(25.2));
@@ -229,14 +300,14 @@ public class QuietAgentTests
     [Fact(DisplayName = "AC-18206.6 열쇠도 안 받고 스스로 끝났거나 브라우저를 켜지 못했으면 못 끝낸 것이다(E-QUIET-START, 3번까지)")]
     public void BrowserDidNotWork()
     {
-        var rig = new Rig { OnTick = null, ExitAfter = TimeSpan.FromSeconds(1) };
+        var rig = new Rig { OnTick = null, ExitAfter = TimeSpan.FromSeconds(1), DoneAfter = null };
         Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
         rig.CanStart = false;
-        rig.Now = Noon.AddMinutes(10);
+        rig.Now += TimeSpan.FromMinutes(10);
         Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
-        rig.Now = Noon.AddMinutes(20);
+        rig.Now += TimeSpan.FromMinutes(10);
         Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
-        rig.Now = Noon.AddMinutes(30);
+        rig.Now += TimeSpan.FromMinutes(10);
         Assert.Equal(QuietStep.NotDue, rig.Agent.RunOnce());
         Assert.Equal(new[] { QuietErrors.Start, QuietErrors.Start, QuietErrors.Start }, rig.Log);
         rig.AssertClosed();

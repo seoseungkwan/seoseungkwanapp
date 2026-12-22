@@ -33,7 +33,7 @@
 
 ## TASK-5: 조용한 쪽
 - REQ: REQ-18205
-- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/lib/helperLink/connect.ts, src/lib/helperLink/connect.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
+- Files: src/components/quiet/**, src/app/(quiet)/**, src/app/*.test.ts, src/app/*.test.tsx, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts, src/middleware.test.ts, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.ts, src/components/dashboard/live/saveBitDays.test.ts, src/components/dashboard/live/BitDashboard.test.tsx, src/lib/helperLink/connect.ts, src/lib/helperLink/connect.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/components/dashboard/summary/*.test.tsx, src/guardrails.test.ts, eslint.config.mjs
 - Tests: src/components/quiet/quietRun.test.ts, src/components/quiet/QuietUpload.test.tsx, src/lib/auth/gate.test.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/dashboard/live/saveBitDays.test.ts
 - TDD: required
 

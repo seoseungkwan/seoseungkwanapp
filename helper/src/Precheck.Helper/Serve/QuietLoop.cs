@@ -33,7 +33,7 @@ internal static class QuietLoop
                 IsErpOpen = ErpWindowHost.IsOpen,
                 HasOtherHelper = HasOtherHelper,
                 IsWorking = IsWorking,
-                IsReady = () => HelperServices.IsRegistered() && HelperServices.UploadKeys().HasKey,
+                IsReady = HelperServices.CanUploadQuietly,
                 Open = () => QuietBrowser.Start(BrowserFinder.ForThisPc().Find(), HelperServices.DataDirectory(), table),
                 Watch = browser => server.QuietPeer = browser == null ? null : browser.Owns,
                 Drop = server.DropQuiet,

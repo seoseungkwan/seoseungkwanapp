@@ -17,8 +17,8 @@ describe('bit.check의 uploadKey', () => {
     const { type, optional, pattern } = commands['bit.check'].args.uploadKey!
     expect({ type, optional }).toEqual({ type: 'string', optional: true })
     const shape = new RegExp(pattern!)
-    for (const ok of ['state', 'read', KEY]) expect([ok, shape.test(ok)]).toEqual([ok, true])
-    for (const bad of ['', 'State', KEY.toUpperCase(), KEY.slice(1), `${KEY}0`, `${KEY} `, 'read ']) expect([bad, shape.test(bad)]).toEqual([bad, false])
+    for (const ok of ['state', 'read', 'done', KEY]) expect([ok, shape.test(ok)]).toEqual([ok, true])
+    for (const bad of ['', 'State', KEY.toUpperCase(), KEY.slice(1), `${KEY}0`, `${KEY} `, 'read ', 'Done']) expect([bad, shape.test(bad)]).toEqual([bad, false])
   })
 
   it('AC-18203.2: 답의 uploadKey는 없거나 빈 글자거나 64자리 16진수다. 그 밖은 틀린 답이다', () => {

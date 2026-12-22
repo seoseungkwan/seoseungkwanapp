@@ -60,8 +60,8 @@ async function readThroughBridge(
 export async function readBitDays(deps: {
   /** 확장 통로. 없으면 크롬 허용이 된 PC만 바로 잇기로 읽는다 */
   runtime: ChromeRuntimeLike | undefined
-  /** 도우미가 켠 조용한 쪽만 참(spec quiet-upload AC-18205.2): 허용 상태가 '아직 안 물음'이어도 창구를 연다. 사람이 보는 화면은 주지 않는다 */
-  allowPrompt?: boolean
+  /** 도우미가 켠 조용한 쪽만 준다(spec quiet-upload AC-18205.2): 닿을 수 있는지 묻지 않고 이 함수로만 통로를 연다. 사람이 보는 화면은 주지 않는다 */
+  open?: (worker: StatsWorkerLike) => HelperLane
   createWorker: () => StatsWorkerLike
   today: string
   timeoutMs?: number
@@ -73,9 +73,9 @@ export async function readBitDays(deps: {
    * 돌려주는 답(화면 상태에 들어감)에는 번호를 담지 않는다 */
   onDays?: (days: DayPayload[], institutionCode: string | null) => void
 }): Promise<ReadResult> {
-  const { runtime, allowPrompt = false, createWorker, today, timeoutMs = READ_TIMEOUT_MS, signal } = deps
+  const { runtime, open, createWorker, today, timeoutMs = READ_TIMEOUT_MS, signal } = deps
   if (signal?.aborted) return NOT_READY
-  if (!runtime && !allowPrompt && (!(await canReachHelper()) || signal?.aborted)) return NOT_READY
+  if (!runtime && !open && (!(await canReachHelper()) || signal?.aborted)) return NOT_READY
   const groups = (deps.groups ?? []).map(copyGroupDef)
 
   let worker: StatsWorkerLike | undefined
@@ -101,7 +101,7 @@ export async function readBitDays(deps: {
   }
   const start = (deadline: number): Promise<ReadResult> => {
     worker = createWorker()
-    bridge = openHelper({ allowPrompt, worker, runtime })
+    bridge = open ? open(worker) : openHelper({ allowPrompt: false, worker, runtime })
     return readThroughBridge(bridge, worker, today, groups, deadline, (code) => {
       institution = code
     })

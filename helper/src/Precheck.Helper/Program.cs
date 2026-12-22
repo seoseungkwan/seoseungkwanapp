@@ -30,14 +30,15 @@ internal static class Program
     /// <summary>
     /// 두 모드가 같이 쓰는 처리기 묶음(bit.input 빼고). hello 답 모양은 모드를 따른다(네이티브 두 칸, 창구 세 칸 link:'direct', AC-10801.7).
     /// onHello는 창구 모드의 새 판 확인이 붙는 자리다(TASK-9). 네이티브는 null.
+    /// signal은 창구 연결의 신호다: 도우미가 스스로 켠 브라우저가 쓰는 비트 명령(확인 · 통계 줄 · 매출)만 받는다. 네이티브는 null.
     /// </summary>
-    internal static Dispatcher NewDispatcher(CommandTable table, DiagnosticLog log, HelloMode mode, Action? onHello)
+    internal static Dispatcher NewDispatcher(CommandTable table, DiagnosticLog log, HelloMode mode, Action? onHello, HostSignal? signal = null)
     {
         var dispatcher = new Dispatcher(table, log.Write, log.WriteStep);
         Hello.Register(dispatcher, table, mode, onHello);
-        BitCommands.Register(dispatcher, HelperServices.Create());
-        Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create());
-        RevenueCommands.Register(dispatcher, HelperServices.Create());
+        BitCommands.Register(dispatcher, HelperServices.Create(signal));
+        Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create(signal));
+        RevenueCommands.Register(dispatcher, HelperServices.Create(signal));
         ContactCommands.RegisterTargets(dispatcher, HelperServices.Create(), KakaoHelperServices.Create());
         HelperStore.Register(dispatcher);
         SheetCommands.Register(dispatcher, SheetHelperServices.Create());

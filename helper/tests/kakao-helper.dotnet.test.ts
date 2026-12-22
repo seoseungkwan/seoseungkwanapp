@@ -144,7 +144,7 @@ describe('REQ-11308 이 PC가 보내는 PC — 저장 · 잇기', () => {
     expect(main.indexOf('NewDispatcher(')).toBeLessThan(main.indexOf('MessageLoop.Run('))
     expect(main).toContain('ServeHost.Run(args, log)')
     const host = code('Precheck.Helper', 'Serve', 'ServeHost.cs')
-    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello)')
+    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal)')
     // 창구 쪽이 contact.targets를 카톡 이음 없이 다시 붙이지 않는다
     expect(host).not.toContain('RegisterTargets(')
     // 기록 줄은 (명령 이름, 오류 번호)와 정해 둔 단계뿐

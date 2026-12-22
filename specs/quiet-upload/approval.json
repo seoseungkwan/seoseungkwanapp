@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "quiet-upload",
-  "approved_at": "2026-12-22T01:18:51Z",
+  "approved_at": "2026-12-22T01:31:00Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "08f5d9eb338edd1f1ab6946a8aee1d831b60fcb0d3b03a56a2a63938d81068f8",
+  "spec_sha256": "fd4e3f9bb8c28d543eec8b5daf8e49781ba00f72a97973c528d86b92e4c0908a",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -37,6 +37,7 @@
     "src/components/autoUpload/runUpload*.test.ts",
     "src/components/autoUpload/runUpload.ts",
     "src/components/dashboard/live/**",
+    "src/components/dashboard/live/BitDashboard.test.tsx",
     "src/components/dashboard/live/readBitDays.test.ts",
     "src/components/dashboard/live/readBitDays.ts",
     "src/components/dashboard/live/saveBitDays.test.ts",

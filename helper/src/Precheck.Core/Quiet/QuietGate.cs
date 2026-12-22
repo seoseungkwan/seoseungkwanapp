@@ -8,15 +8,20 @@ public sealed class QuietGate
 {
     private volatile bool open;
     private volatile bool wasRead;
+    private volatile bool done;
 
     public bool IsOpen => open;
 
     /// <summary>연 뒤 열쇠를 읽어 갔나(조용한 쪽이 살아 있다는 표시, AC-18206.6).</summary>
     public bool WasRead => wasRead;
 
+    /// <summary>연 뒤 쪽이 끝까지 했다고 알렸나(AC-18203.7). 문을 닫아도 남고, 다시 열면 지워진다.</summary>
+    public bool IsDone => done;
+
     public void Open()
     {
         wasRead = false;
+        done = false;
         open = true;
     }
 
@@ -28,5 +33,11 @@ public sealed class QuietGate
         if (!open) return false;
         wasRead = true;
         return true;
+    }
+
+    /// <summary>끝까지 했다고 적는다. 닫혀 있으면(사람이 온 뒤) 듣지 않는다.</summary>
+    public void MarkDone()
+    {
+        if (open) done = true;
     }
 }

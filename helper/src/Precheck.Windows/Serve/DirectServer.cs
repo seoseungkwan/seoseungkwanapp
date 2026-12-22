@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -25,6 +26,9 @@ public sealed class DirectServer : IDisposable
 
     private static readonly TimeSpan AcceptErrorPause = TimeSpan.FromMilliseconds(200);
 
+    /// <summary>조용한 쪽이 제 앞 연결의 자리가 풀리기를 기다리는 한도(닫자마자 다시 붙는다).</summary>
+    private static readonly TimeSpan HandoverWait = TimeSpan.FromSeconds(5);
+
     private readonly CommandTable table;
     private readonly Func<HostSignal, Dispatcher> newDispatcher;
     private readonly Action<string?, string?>? log;
@@ -37,8 +41,11 @@ public sealed class DirectServer : IDisposable
     private Timer? retry;
     private bool wanted;
     private bool disposed;
-    private int active;
-    private volatile TcpClient? quietSession;
+    private Seat? seat;
+    private volatile Func<TcpClient, bool>? quietPeer;
+
+    // 1 = 사람에게 비키기로 했다: 새 브라우저를 알릴 때까지 조용한 쪽의 새 연결을 거절한다
+    private int refusesQuiet;
 
     /// <param name="table">명령 표(손잡기의 Host·Origin, 기본 번호).</param>
     /// <param name="newDispatcher">연결마다 처리기 묶음을 만든다. 인자는 그 연결의 신호(끊긴 뒤 30분)다.</param>
@@ -87,16 +94,35 @@ public sealed class DirectServer : IDisposable
     }
 
     /// <summary>손잡기를 지나 자리를 잡은 연결이 있나(그 연결의 처리기가 끝날 때까지 참). 새 판 바꾸기의 '웹 연결 없음' 조건.</summary>
-    public bool HasActiveSession => Volatile.Read(ref active) != 0;
+    public bool HasActiveSession => Volatile.Read(ref seat) != null;
 
-    /// <summary>조용한 올리기가 켠 브라우저의 연결인가(spec quiet-upload AC-18206.5). 도는 동안만 둔다. 없거나 던지면 사람으로 본다.</summary>
-    public Func<TcpClient, bool>? QuietPeer { get; set; }
+    /// <summary>
+    /// 조용한 올리기가 켠 브라우저의 연결인가(spec quiet-upload AC-18206.5). 도는 동안만 둔다. 없거나 던지면 사람으로 본다.
+    /// 새로 두면 앞에 비키며 건 거절(DropQuiet)이 풀린다. 이렇게 가린 연결의 신호(HostSignal.QuietStop)로 처리기가 조용한 쪽인지 안다.
+    /// </summary>
+    public Func<TcpClient, bool>? QuietPeer
+    {
+        get => quietPeer;
+        set
+        {
+            quietPeer = value;
+            Interlocked.Exchange(ref refusesQuiet, 0);
+        }
+    }
 
     /// <summary>조용한 쪽이 아닌 연결이 자리를 청했다(잡았든 바쁨으로 닫혔든). 그 연결의 스레드에서 부른다.</summary>
     public event Action? VisitorCame;
 
-    /// <summary>조용한 쪽이 쥔 연결만 끊는다. 사람이 쥐었거나 아무도 없으면 아무 일도 하지 않는다. 자리는 하던 명령이 멈추면 풀린다.</summary>
-    public void DropQuiet() => quietSession?.Close();
+    /// <summary>
+    /// 조용한 쪽이 쥔 연결만 끊고, 하던 비트 읽기에 멈춤을 알리고(AC-18206.8), 그 브라우저의 새 연결을 거절한다. 사람이 쥔 연결은 건드리지 않는다.
+    /// 자리는 하던 명령이 멈추면 풀린다. 여러 번 불러도 된다.
+    /// </summary>
+    public void DropQuiet()
+    {
+        Interlocked.Exchange(ref refusesQuiet, 1);
+        var holder = Volatile.Read(ref seat);
+        if (holder != null && holder.IsQuiet) holder.Drop();
+    }
 
     /// <summary>듣기 시작. 번호를 못 잡으면 E-DIRECT-PORT를 남기고 retryDelay마다 다시 잡아 본다. 이미 듣고 있으면 그대로.</summary>
     public void Start()
@@ -209,7 +235,7 @@ public sealed class DirectServer : IDisposable
 
     private void Serve(TcpClient client)
     {
-        var claimed = false;
+        Seat? mine = null;
         try
         {
             using (client)
@@ -223,7 +249,9 @@ public sealed class DirectServer : IDisposable
                 client.NoDelay = true;
                 var network = client.GetStream();
                 network.ReadTimeout = handshakeTimeoutMs;
+                var asked = new Seat(client, IsQuiet(client));
                 var signal = HostSignal.KeepAfterLoss(HostSignal.InputKeep);
+                signal.QuietStop = asked.Stop;
                 var dispatcher = newDispatcher(signal);
                 var stream = new LossWatchStream(network, signal.MarkConnectionLost);
 
@@ -231,11 +259,9 @@ public sealed class DirectServer : IDisposable
                 {
                     // 손잡기를 지났다: 쉬는 연결을 닫지 않는다(크롬은 핑을 보내지 않는다)
                     network.ReadTimeout = Timeout.Infinite;
-                    var quiet = IsQuiet(client);
-                    claimed = Interlocked.CompareExchange(ref active, 1, 0) == 0;
-                    if (claimed && quiet) quietSession = client;
-                    if (!quiet) VisitorCame?.Invoke();
-                    return !claimed;
+                    if (Claim(asked)) mine = asked;
+                    if (!asked.IsQuiet) VisitorCame?.Invoke();
+                    return mine == null;
                 });
                 if (end == SessionEnd.Crashed) crashed?.Invoke();
             }
@@ -247,11 +273,30 @@ public sealed class DirectServer : IDisposable
         }
         finally
         {
-            if (claimed)
+            if (mine != null) Volatile.Write(ref seat, null);
+        }
+    }
+
+    /// <summary>
+    /// 자리를 잡는다. 못 잡으면 false(바쁨). 조용한 쪽은 비키기로 했으면 잡지 못하고, 앞 자리가 제 것이면 풀리기를 잠깐 기다린다
+    /// (한 연결을 닫자마자 다음 연결을 여는데, 웹의 다시 붙기를 껐다).
+    /// </summary>
+    private bool Claim(Seat asked)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            if (asked.IsQuiet && Volatile.Read(ref refusesQuiet) != 0) return false;
+            var holder = Interlocked.CompareExchange(ref seat, asked, null);
+            if (holder == null)
             {
-                quietSession = null;
-                Volatile.Write(ref active, 0);
+                if (!asked.IsQuiet || Volatile.Read(ref refusesQuiet) == 0) return true;
+                // 잡는 사이에 비키기로 했다
+                Volatile.Write(ref seat, null);
+                return false;
             }
+            if (!asked.IsQuiet || !holder.IsQuiet || waited.Elapsed >= HandoverWait) return false;
+            Thread.Sleep(50);
         }
     }
 
@@ -259,7 +304,7 @@ public sealed class DirectServer : IDisposable
     {
         try
         {
-            return QuietPeer?.Invoke(client) ?? false;
+            return quietPeer?.Invoke(client) ?? false;
         }
         catch (Exception)
         {
@@ -276,6 +321,38 @@ public sealed class DirectServer : IDisposable
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    /// <summary>세션 자리 하나: 누구의 연결인가와, 조용한 쪽이면 그 연결의 멈춤 신호.</summary>
+    private sealed class Seat
+    {
+        private readonly TcpClient client;
+        private readonly CancellationTokenSource? stop;
+
+        public Seat(TcpClient client, bool quiet)
+        {
+            this.client = client;
+            stop = quiet ? new CancellationTokenSource() : null;
+        }
+
+        public bool IsQuiet => stop != null;
+
+        /// <summary>사람 연결이면 null.</summary>
+        public CancellationToken? Stop => stop?.Token;
+
+        /// <summary>먼저 연결을 끊는다: 멈춘 명령의 실패 답이 아니라 끊김으로 알게.</summary>
+        public void Drop()
+        {
+            client.Close();
+            try
+            {
+                stop?.Cancel();
+            }
+            catch (AggregateException)
+            {
+                // 멈추는 쪽의 실패로 부른 쪽(사람 연결의 스레드)이 죽지 않는다
+            }
         }
     }
 

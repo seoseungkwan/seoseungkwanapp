@@ -68,7 +68,7 @@ internal static class ServeHost
     /// </summary>
     private static Dispatcher NewSession(CommandTable table, HostSignal signal, DiagnosticLog log, Action onHello)
     {
-        var dispatcher = Program.NewDispatcher(table, log, HelloMode.Direct, onHello);
+        var dispatcher = Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal);
         ServeInputCommands.Register(dispatcher, signal, BrowserWindow.ForDesktop(), log.Write);
         return dispatcher;
     }

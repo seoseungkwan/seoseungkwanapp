@@ -136,7 +136,7 @@ describe('giveUploadKey', () => {
     [
       '살아 있나 묻는 중',
       () => {
-        let answer = (_value: boolean) => {}
+        let answer: (value: boolean) => void = () => {}
         uploadKeyAlive.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)))
         return (value) => answer(value)
       },
@@ -144,7 +144,7 @@ describe('giveUploadKey', () => {
     [
       '발급 중',
       () => {
-        let answer = (_value: boolean) => {}
+        let answer: (value: boolean) => void = () => {}
         issueUploadKey.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)))
         return (value) => answer(value)
       },

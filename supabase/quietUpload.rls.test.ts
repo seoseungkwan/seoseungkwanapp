@@ -91,14 +91,42 @@ const CALLS = (): Record<string, [args: string, params: unknown[]]> => ({
   key_stats_coverage: [', $2::date, $3::date', [ago(3), ago(1)]],
   key_inj_week_marks: [', $2::date, $3::date', [ago(3), ago(1)]],
   key_snapshot_marks: ['', []],
-  key_save_revenue_range: [', $2::date, $3::date, $4::jsonb, null', [ago(1), ago(1), JSON.stringify([revenueDay(ago(1), 7)])]],
-  key_upsert_stats_months: [', $2::jsonb', ['[]']],
-  key_upsert_stats_days: [', $2::jsonb', [JSON.stringify([dayRow(ago(1), 20)])]],
-  key_add_stats_coverage: [', $2::date, $3::date', [ago(1), ago(1)]],
-  key_upsert_inj_weeks: [', $2::jsonb', ['[]']],
-  key_upsert_snapshots: [', $2::jsonb', ['[]']],
-  key_save_dash_days: [', $2, $3::jsonb', [MINE, JSON.stringify([dayRow(today, 5, true)])]],
+  ...writes(5, MINE),
 })
+/** 저장하는 함수마다 옳은 가짜 줄. 숫자 n이 어느 병원의 어느 때 값인지 가른다 */
+const writes = (n: number, mark: string): Record<string, [args: string, params: unknown[]]> => ({
+  key_save_revenue_range: [', $2::date, $3::date, $4::jsonb, $5::jsonb', [ago(1), ago(1), JSON.stringify([revenueDay(ago(1), n)]), JSON.stringify([{ day: ago(1), code: 'A1', count: n, amount: 1000, qty: 1 }])]],
+  key_upsert_stats_months: [', $2::jsonb', [JSON.stringify([{ month: MONTH, partial: false, payload: { schemaVersion: 2, month: MONTH, partial: false, totals: { patients: n } }, sections: null }])]],
+  key_upsert_stats_days: [', $2::jsonb', [JSON.stringify([dayRow(ago(1), n)])]],
+  key_add_stats_coverage: [', $2::date, $3::date', [ago(n), ago(1)]],
+  key_upsert_inj_weeks: [', $2::jsonb', [JSON.stringify([{ month: MONTH, grp: `t${'0'.repeat(16)}`, loaded_to: `${MONTH}-20`, page: { v: 1, month: { month: MONTH, to: `${MONTH}-20` }, n } }])]],
+  key_upsert_snapshots: [', $2::jsonb', [JSON.stringify([{ period_key: 'q7d', part: 'bit', as_of: ago(1), span: { from: ago(7), to: ago(1) }, sig: `s${'0'.repeat(16)}`, body: { v: 1, n } }])]],
+  key_save_dash_days: [', $2, $3::jsonb', [mark, JSON.stringify([dayRow(today, n, true)])]],
+})
+const MONTH = '2026-10'
+/** 저장하는 표마다 그 병원 줄에서 n을 되읽는 식 */
+const STORED: Record<string, string> = {
+  sales_days: 'visits',
+  sales_day_codes: 'count',
+  stats_months: `(payload #>> '{totals,patients}')::int`,
+  stats_days: `(payload #>> '{totals,patients}')::int`,
+  stats_coverage: 'to_day - from_day + 1',
+  stats_inj_weeks: `(page ->> 'n')::int`,
+  stats_snapshots: `(body ->> 'n')::int`,
+  dash_days: `(payload #>> '{totals,patients}')::int`,
+  auto_upload_status: `(now() at time zone 'Asia/Seoul')::date - through_day`,
+}
+const stored = async (who: Who) => {
+  const out: Record<string, unknown[]> = {}
+  for (const [table, value] of Object.entries(STORED)) out[table] = (await read(`select ${value} as n from public.${table} where hospital_id = $1 order by 1`, [hospital(who)])).map((row) => row.n)
+  return out
+}
+/** 그 병원 줄 전부(고친 때까지). 하나라도 건드리면 달라진다 */
+const whole = async (who: Who) => {
+  const out: Record<string, unknown[]> = {}
+  for (const table of Object.keys(STORED)) out[table] = await read(`select t::text as line from public.${table} t where hospital_id = $1 order by 1`, [hospital(who)])
+  return out
+}
 const revenueDay = (day: string, visits: number) => ({ day, visits, new_patients: 1, return_visits: 1, total: 1000, insurer: 0, noncovered: 0, copay: 1000, other_total: 0, cash: 0, card: 1000, transfer: 0, receivable_in: 0, unconfirmed: false, split_unconfirmed: false, rough_total: null })
 const dayRow = (day: string, patients: number, partial = false) => ({ day, partial, payload: { schemaVersion: 2, day, partial, totals: { patients } } })
 const run = (name: string, key: string | null) => {
@@ -259,7 +287,7 @@ describe('열쇠 길 함수 key_*', () => {
     expect(await run('key_claim_upload', KEY)).toBe(true)
     for (const name of NAMES) expect([name, String(await run(name, KEY)).startsWith('42') || String(await run(name, KEY)).startsWith('22')]).toEqual([name, false])
     const owned = async (table: string) => (await read(`select distinct hospital_id from public.${table}`)).map((row) => row.hospital_id)
-    for (const table of ['sales_days', 'stats_days', 'stats_coverage', 'dash_days', 'auto_upload_status']) expect([table, await owned(table)]).toEqual([table, [hospital('owner')]])
+    for (const table of Object.keys(STORED)) expect([table, await owned(table)]).toEqual([table, [hospital('owner')]])
     expect((await read('select key_hash, last_used_at is not null as used from public.upload_keys order by key_hash')).filter((row) => row.used)).toEqual([{ key_hash: sha(KEY), used: true }])
     const signatures = await read(`select pg_get_function_identity_arguments(p.oid) as a from pg_proc p where p.proname like 'key\\_%' and p.pronamespace = 'public'::regnamespace`)
     expect(signatures).toHaveLength(NAMES.length)
@@ -267,6 +295,38 @@ describe('열쇠 길 함수 key_*', () => {
     // 로그인 없는 요청의 기본 시간 한도(3초)는 로그인한 사람(8초)보다 짧다. PostgREST가 함수에 적힌 한도를 쓰므로 데스크 길과 같게 적는다
     const limits = await read(`select proname, proconfig from pg_proc where proname like 'key\\_%' and pronamespace = 'public'::regnamespace`)
     for (const { proname, proconfig } of limits) expect([proname, proconfig]).toEqual([proname, ['search_path=""', 'statement_timeout=8s']])
+  })
+
+  it('AC-18202.1: 두 병원에 다른 값이 있어도 저장하는 모든 표에서 그 열쇠의 병원 줄만 바뀐다', async () => {
+    await plant('owner', KEY)
+    await plant('other', OTHER_KEY)
+    const upload = async (key: string, mark: string, n: number) => {
+      await become('anon')
+      expect(await call('public.key_claim_upload($1, $2::uuid, $3)', [key, TAB, mark])).toBe(true)
+      for (const [name, [args, params]] of Object.entries(writes(n, mark))) {
+        const got = await call(`public.${name}($1${args})`, [key, ...params])
+        expect([name, got === '' || got === null || got === true]).toEqual([name, true])
+      }
+      expect(await call('public.key_report_upload($1, $2::uuid, $3::date, null, null, true)', [key, TAB, ago(n)])).toBe('')
+    }
+    const all = (n: number, coverage: number[]) => Object.fromEntries(Object.keys(STORED).map((table) => [table, table === 'stats_coverage' ? coverage : [n]]))
+
+    await upload(KEY, MINE, 11)
+    expect(await stored('owner')).toEqual(all(11, [11]))
+    expect(Object.values(await stored('other')).flat()).toEqual([])
+    const mine = await whole('owner')
+    await upload(OTHER_KEY, OTHERS, 22)
+    expect(await stored('other')).toEqual(all(22, [22]))
+    expect(await whole('owner')).toEqual(mine)
+    // 이미 있는 줄을 고칠 때도 같다
+    const theirs = await whole('other')
+    await upload(KEY, MINE, 33)
+    expect(await stored('owner')).toEqual(all(33, [11, 33]))
+    expect(await whole('other')).toEqual(theirs)
+    // 다른 병원 비트 표시를 실어 보내도 그 병원으로 가지 않는다
+    await become('anon')
+    expect(await call('public.key_save_dash_days($1, $2, $3::jsonb)', [KEY, OTHERS, JSON.stringify([dayRow(today, 44, true)])])).toBe(false)
+    expect(await whole('other')).toEqual(theirs)
   })
 
   it('AC-18202.2: 틀린 · 의사랑 종류 · 숨긴 병원 열쇠이거나 열쇠가 없으면 모두 거절이고 줄이 바뀌지 않는다', async () => {
@@ -277,7 +337,7 @@ describe('열쇠 길 함수 key_*', () => {
       await become(role)
       for (const name of NAMES) for (const key of [KEY, OTHER_KEY, keyOf(3), '', null]) expect([name, await run(name, key)]).toEqual([name, '42501'])
     }
-    for (const table of ['sales_days', 'stats_days', 'stats_coverage', 'dash_days', 'auto_upload_status']) expect(await read(`select 1 from public.${table}`)).toEqual([])
+    for (const table of Object.keys(STORED)) expect(await read(`select 1 from public.${table}`)).toEqual([])
     expect(await read('select 1 from public.upload_keys where last_used_at is not null')).toEqual([])
   })
 
