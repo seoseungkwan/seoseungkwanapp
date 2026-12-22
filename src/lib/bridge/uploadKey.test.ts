@@ -29,8 +29,8 @@ describe('bit.check의 uploadKey', () => {
     expectTypeOf<{ uploadKey: string }>().toMatchTypeOf<ArgsOf<'bit.check'>>()
   })
 
-  it('AC-18203.1: 열쇠를 아는 도우미는 0.29.0부터다', () => {
-    expect(QUIET_HELPER).toBe('0.29.0')
-    expect(LATEST_HELPER).toBe('0.29.0')
+  it('AC-18203.1: 열쇠를 아는 도우미는 0.30.0부터다', () => {
+    expect(QUIET_HELPER).toBe('0.30.0')
+    expect(LATEST_HELPER).toBe('0.30.0')
   })
 })

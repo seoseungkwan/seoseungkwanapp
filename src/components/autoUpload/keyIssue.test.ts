@@ -19,7 +19,7 @@ function pc(over: { version?: string | null; state?: string; held?: string; regi
   const free = vi.fn()
   let onScreen = () => {}
   const bridge = {
-    hello: vi.fn(async () => ({ state: over.state ?? 'ready', helperVersion: over.version === undefined ? '0.29.0' : over.version })),
+    hello: vi.fn(async () => ({ state: over.state ?? 'ready', helperVersion: over.version === undefined ? '0.30.0' : over.version })),
     call: vi.fn(async (_cmd: string, { uploadKey }: { uploadKey: string }) => {
       asked.push(uploadKey)
       if (uploadKey !== 'state' && !over.forget) held = uploadKey

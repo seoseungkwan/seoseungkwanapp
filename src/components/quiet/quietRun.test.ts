@@ -46,7 +46,7 @@ const asks = () => bridge.call.mock.calls.filter(([cmd]) => cmd === 'bit.check')
 beforeEach(() => {
   vi.resetAllMocks()
   bridge = {
-    hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.29.0' })),
+    hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.30.0' })),
     call: vi.fn(async () => ({ steps: [], registered: true, institutionCode: '1', uploadKey: KEY })),
     stream: vi.fn(),
     close: vi.fn(),
@@ -176,7 +176,7 @@ describe('runQuiet', () => {
     await runQuiet()
     expect(readBitDays).not.toHaveBeenCalled()
 
-    bridge.hello.mockResolvedValue({ state: 'ready', helperVersion: '0.29.0' })
+    bridge.hello.mockResolvedValue({ state: 'ready', helperVersion: '0.30.0' })
     runUpload.mockImplementationOnce(async (deps: RunDeps) => {
       const { bridge: lane } = deps.open()
       bridge.stream.mockRejectedValue(Object.assign(new Error('x'), { code: 'E-BIT-READ-FAILED' }))

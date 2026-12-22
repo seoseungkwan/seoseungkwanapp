@@ -68,7 +68,7 @@ let doneAt: number[] = []
 const helperWith = (key: string, revenue: (args: Record<string, unknown>) => HelperReplies = revenueDays) =>
   installFakeHelper({
     answer: answerBy({
-      hello: result({ ...DIRECT_HELLO, helperVersion: '0.29.0' }),
+      hello: result({ ...DIRECT_HELLO, helperVersion: '0.30.0' }),
       'bit.check': ({ args }) => {
         if (args.uploadKey === 'done') doneAt.push(server.sent.length)
         return check(args, args.uploadKey === 'read' ? key : '')
