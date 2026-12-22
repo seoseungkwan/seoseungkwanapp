@@ -233,6 +233,16 @@ internal sealed class FakeChartUi : IChartUi
 
     public void RestAfterSave() => Note("rest");
 
+    /// <summary>연 뒤 늦게 뜨는 메모 칸 글(memo-input-speed AC-18306.5). 없으면 기다려도 그대로다.</summary>
+    public string? MemoShows { get; set; }
+
+    public string? WaitMemo(Func<string?, bool> expected)
+    {
+        Note("wait-memo");
+        if (MemoShows != null) Editor = MemoShows;
+        return ReadFails ? null : Editor;
+    }
+
     public void Dispose() => Disposed++;
 }
 

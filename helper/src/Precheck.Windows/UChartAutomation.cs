@@ -128,7 +128,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         _uia = new UIA3Automation();
         _uia.ConnectionTimeout = TimeSpan.FromSeconds(2.0);
         _uia.TransactionTimeout = TimeSpan.FromSeconds(2.0);
-        names = new ControlNames(h => NameOf((nint)h), h => GetCls((nint)h).StartsWith("WindowsForms", StringComparison.Ordinal));
+        names = new ControlNames(h => NameOf((nint)h), h => GetCls((nint)h).StartsWith("WindowsForms", StringComparison.Ordinal), h => IsWindowVisible((nint)h));
     }
 
     public void Dispose()
@@ -474,11 +474,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         try
         {
             opened = PatientFinder.Open(pace, this, clock, (fast, started) => OpenRange(expChart, expName, expDate, pressUnsavedRx, fast, started));
-            if (opened.Kind == ChartOpenKind.Opened)
-            {
-                Relocate();
-                MemoSettle.Wait(ReadMemo, clock);
-            }
+            if (opened.Kind == ChartOpenKind.Opened) MemoSettle.Wait(ShownMemo, clock);
         }
         finally
         {
@@ -671,6 +667,16 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
     {
         var c = ctl;
         return c == null ? null : TryGetText(c.Memo);
+    }
+
+    public string? WaitMemo(Func<string?, bool> expected) => MemoSettle.Until(() => Locate().Ok ? ReadMemo() : null, expected, clock);
+
+    /// <summary>메모 칸 손잡이와 글. 칸을 다시 찾아 읽는다: 비트가 칸을 새로 만들었으면 글이 같아도 다른 값이다. 못 읽으면 null.</summary>
+    private string? ShownMemo()
+    {
+        if (!Locate().Ok) return null;
+        var text = ReadMemo();
+        return text == null ? null : Located().Memo + "|" + text;
     }
 
     public bool IsMemoEditable()

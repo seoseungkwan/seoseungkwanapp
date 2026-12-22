@@ -13,18 +13,21 @@ public sealed class ControlNames
 {
     private readonly Func<long, string?> read;
     private readonly Func<long, bool> isForms;
+    private readonly Func<long, bool> isVisible;
     private readonly Dictionary<long, Dictionary<long, string>> windows = new Dictionary<long, Dictionary<long, string>>();
 
     /// <param name="read">칸에게 이름을 묻는다. 못 읽으면 null.</param>
     /// <param name="isForms">비트가 만든 칸(윈폼)인가. 이런 칸이 숫자를 주면 제 이름이 아니다.</param>
-    public ControlNames(Func<long, string?> read, Func<long, bool> isForms)
+    /// <param name="isVisible">지금 보이는 칸인가.</param>
+    public ControlNames(Func<long, string?> read, Func<long, bool> isForms, Func<long, bool> isVisible)
     {
         this.read = read ?? throw new ArgumentNullException(nameof(read));
         this.isForms = isForms ?? throw new ArgumentNullException(nameof(isForms));
+        this.isVisible = isVisible ?? throw new ArgumentNullException(nameof(isVisible));
     }
 
     /// <param name="children">지금 그 창에 있는 칸 전부(창의 차례).</param>
-    /// <returns>찾는 이름마다 그 칸들, 창의 차례대로. 없으면 빈 목록이다.</returns>
+    /// <returns>찾는 이름마다 그 칸들, 창의 차례대로. 없거나 확실하지 않으면 빈 목록이다.</returns>
     public IReadOnlyDictionary<string, List<long>> Find(long root, IReadOnlyList<long> children, params string[] ids)
     {
         if (children == null) throw new ArgumentNullException(nameof(children));
@@ -34,33 +37,45 @@ public sealed class ControlNames
         var here = new HashSet<long>(children);
         foreach (var gone in known.Keys.Where(handle => !here.Contains(handle)).ToList()) known.Remove(gone);
 
-        var askedAll = known.Count == 0;
-        var found = Look(known, children, ids, out var sure);
-        if (sure || askedAll) return found;
-        known.Clear();
-        return Look(known, children, ids, out _);
+        var wanted = new HashSet<string>(ids, StringComparer.Ordinal);
+        var before = known.Where(pair => wanted.Contains(pair.Value)).ToList();
+        var found = Look(known, children, ids, out var skipped, out var sure);
+        if (!sure && skipped)
+        {
+            known.Clear();
+            found = Look(known, children, ids, out _, out _);
+        }
+        // 앞서 이 이름이던 칸을 이제 못 읽는다: 같은 이름의 숨은 칸만 남아 그것을 고르면 옛 진료일을 읽거나 옛 메모 칸에 쓴다
+        foreach (var lost in before.Where(pair => !known.ContainsKey(pair.Key))) found[lost.Value].Clear();
+        return found;
     }
 
-    /// <param name="sure">찾는 이름이 모두 있고, 기억으로 찾은 칸은 다시 물어도 그 이름이다.</param>
-    private Dictionary<string, List<long>> Look(Dictionary<long, string> known, IReadOnlyList<long> children, string[] ids, out bool sure)
+    /// <param name="skipped">기억만 믿고 묻지 않은 칸이 있다.</param>
+    /// <param name="sure">찾는 이름마다 칸이 있고, 기억으로 찾은 칸은 다시 물어도 그 이름이며, 그 가운데 보이는 칸이 있다.</param>
+    private Dictionary<string, List<long>> Look(Dictionary<long, string> known, IReadOnlyList<long> children, string[] ids, out bool skipped, out bool sure)
     {
         var found = ids.ToDictionary(id => id, _ => new List<long>(), StringComparer.Ordinal);
+        skipped = false;
         sure = true;
         foreach (var child in children)
         {
-            if (known.TryGetValue(child, out var name))
+            var remembered = known.TryGetValue(child, out var name);
+            if (remembered && !found.ContainsKey(name!))
             {
-                if (!found.TryGetValue(name, out var same)) continue;
-                if (string.Equals(read(child), name, StringComparison.Ordinal)) same.Add(child);
-                else sure = false;
+                skipped = true;
                 continue;
             }
             var answer = read(child);
+            if (remembered && !string.Equals(answer, name, StringComparison.Ordinal))
+            {
+                sure = false;
+                known.Remove(child);
+            }
             if (answer == null) continue;
             if (Keeps(child, answer)) known[child] = answer;
             if (found.TryGetValue(answer, out var list)) list.Add(child);
         }
-        if (found.Values.Any(list => list.Count == 0)) sure = false;
+        if (found.Values.Any(list => !list.Any(isVisible))) sure = false;
         return found;
     }
 

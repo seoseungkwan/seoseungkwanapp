@@ -118,10 +118,18 @@ describe('REQ-18306 칸 이름 기억 (글자)', () => {
     expect(automation()).toMatch(/new ControlNames\([\s\S]*?GetCls\([\s\S]*?"WindowsForms"/)
   })
 
-  it('AC-18306.4 연 것으로 본 뒤, 안내창 보기가 끝나기 전에 칸을 다시 찾고 메모 칸을 기다린다', () => {
+  it('AC-18306.2 보이는 칸인지는 윈도에 묻는다', () => {
+    expect(automation()).toMatch(/new ControlNames\([^;]*IsWindowVisible\(/)
+  })
+
+  it('AC-18306.4 연 것으로 본 뒤, 안내창 보기가 끝나기 전에 볼 때마다 칸을 다시 찾아 메모 칸을 기다린다', () => {
     const open = body(automation(), 'public ChartOpenResult OpenPatient(', 'private ChartOpenResult OpenRange(')
-    const settle = open.search(/if \(opened\.Kind == ChartOpenKind\.Opened\)\s*\{\s*Relocate\(\);\s*MemoSettle\.Wait\(ReadMemo, clock\);/)
+    const settle = open.search(/if \(opened\.Kind == ChartOpenKind\.Opened\) MemoSettle\.Wait\(ShownMemo, clock\);/)
     expect(settle).toBeGreaterThan(open.indexOf('PatientFinder.Open('))
     expect(settle).toBeLessThan(open.indexOf('notices.Dispose()'))
+    // 칸이 새로 만들어졌으면 글이 같아도 다시 센다
+    const shown = body(automation(), 'private string? ShownMemo()', '\n    }')
+    expect(shown).toMatch(/if \(!Locate\(\)\.Ok\) return null;/)
+    expect(shown).toContain('Located().Memo')
   })
 })

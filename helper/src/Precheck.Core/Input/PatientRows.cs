@@ -13,6 +13,9 @@ public sealed class PatientRows
     private readonly IReadOnlyList<string>? days;
     private readonly string?[] known;
 
+    private const int BatchUnchangedMs = 6000;
+    private const int BatchAfterDialogMs = 4000;
+
     public PatientRows(int count, InputPace? pace, string chart)
     {
         Count = count;
@@ -26,10 +29,16 @@ public sealed class PatientRows
     public int Count { get; }
 
     /// <summary>
-    /// 줄을 열었는데 화면이 그대로일 때, 그 줄이 지금 떠 있는 날이라고 보기까지(AC-18301.4). 묶음에서는 같은 환자를 잇대어 넣어 늘 이 경우라
-    /// 다른 환자가 떠 있을 때처럼 4초를 기다린다. 짧으면 늦게 열리는 줄을 '다른 날'로 보고 지나친다.
+    /// 줄을 열었는데 화면이 그대로일 때, 그 줄이 지금 떠 있는 날이라고 보기까지(AC-18301.4). 묶음에서는 같은 환자를 잇대어 넣어 늘 이 경우다.
+    /// 짧으면 늦게 열리는 줄을 '다른 날'로 보고 지나친다. 묶음의 세 값은 화면 훑기가 느려 저절로 기다리던 만큼이다. 묶음 재료가 없으면 원본 값이다.
     /// </summary>
-    public int SameVisitMs => pace == null ? OpenWaiter.SameVisitMs : OpenWaiter.OtherPatientMs;
+    public int SameVisitMs => pace == null ? OpenWaiter.SameVisitMs : BatchUnchangedMs;
+
+    /// <summary>다른 환자가 떠 있는데 화면이 그대로일 때.</summary>
+    public int OtherPatientMs => pace == null ? OpenWaiter.OtherPatientMs : BatchUnchangedMs;
+
+    /// <summary>확인 창이 닫힌 뒤에도 화면이 그대로일 때.</summary>
+    public int AfterDialogMs => pace == null ? OpenWaiter.AfterDialogMs : BatchAfterDialogMs;
 
     /// <summary>마지막으로 연 줄. 다음 줄로 갈 때 ↑로 되돌릴 수를 센다.</summary>
     public int Previous { get; private set; }

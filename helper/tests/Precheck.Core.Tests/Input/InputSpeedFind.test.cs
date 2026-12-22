@@ -280,9 +280,9 @@ public class InputSpeedFindTests
 
     // ── 늦게 열리는 줄 ──────────────────────────────────────
 
-    [Theory(DisplayName = "AC-18301.4 같은 환자의 다른 날이 떠 있어도 줄이 열리기를 4초까지 기다린다")]
+    [Theory(DisplayName = "AC-18301.4 같은 환자의 다른 날이 떠 있어도 줄이 열리기를 6초까지 기다린다")]
     [InlineData(2600)]
-    [InlineData(3800)]
+    [InlineData(5800)]
     public void WaitsForLateRow(int takes)
     {
         var clock = new Clock();
@@ -298,17 +298,28 @@ public class InputSpeedFindTests
         Assert.InRange(clock.NowMs - began, takes + 700, takes + 1100);
     }
 
-    [Fact(DisplayName = "AC-18301.4 확인 창이 잠깐 떴다 닫혀도 줄을 누른 뒤 4초를 채운다")]
+    [Fact(DisplayName = "AC-18301.4 확인 창이 잠깐 떴다 닫혀도 줄을 누른 뒤 6초를 채운다")]
     public void WaitsForLateRowAfterDialog()
     {
         var clock = new Clock();
         var pace = Pace(5, 12);
         pace.Learn(VisitOrder.OldestFirst);
-        var list = new RowList(clock, Day(5), Day(12)) { Takes = _ => 3800, DialogFor = 300 };
+        var list = new RowList(clock, Day(5), Day(12)) { Takes = _ => 5800, DialogFor = 300 };
         list.Show(Day(5));
         Assert.Equal(ChartOpenKind.Opened, Open(list, clock, new PatientRows(2, pace, Chart), 12).Kind);
         Assert.Equal(new[] { 1 }, Rows(list));
         Assert.Equal(Day(12), list.ShownDay);
+    }
+
+    [Fact(DisplayName = "AC-18301.4 다른 환자가 떠 있을 때도 6초, 확인 창이 닫힌 뒤에는 4초까지 줄이 열리기를 기다린다")]
+    public void WaitsForLateRowOverOtherPatient()
+    {
+        foreach (var (takes, dialog) in new[] { (5800, 0), (6800, 3000) })
+        {
+            var clock = new Clock();
+            var list = new RowList(clock, Day(5)) { Takes = _ => takes, DialogFor = dialog };
+            Assert.Equal(ChartOpenKind.Opened, Open(list, clock, new PatientRows(1, Pace(5), Chart), 5).Kind);
+        }
     }
 
     [Theory(DisplayName = "AC-18301.4 진료일을 못 읽는 동안은 멎은 것으로 치지 않고, 읽힌 때부터 2초를 다시 센다")]

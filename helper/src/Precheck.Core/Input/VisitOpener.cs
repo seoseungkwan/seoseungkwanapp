@@ -91,10 +91,13 @@ public static class OpenWaiter
     /// <summary>원본: 다른 환자가 떠 있는데 화면이 안 바뀌는 줄이라고 보기까지.</summary>
     public const int OtherPatientMs = 4000;
 
+    /// <summary>원본: 확인 창이 닫힌 뒤에도 화면이 그대로면 안 열린 줄이라고 보기까지.</summary>
+    public const int AfterDialogMs = 2000;
+
     /// <summary>저장 안 한 처방 창을 한 자리(사람 시작·내원 줄 하나 열기·쓰기 직전)에서 누르는 수(AC-017.12). 사람 단위로 세면 내원이 많은 환자가 멈춘다.</summary>
     public const int MaxUnsavedRxPresses = 3;
 
-    public static OpenWaitOutcome Wait(IVisitRowScreen screen, IWaitClock clock, string beforeChart, string beforeWork, string expChart, string expName, bool pressUnsavedRx, int maxMs = MaxWaitMs, int sameVisitMs = SameVisitMs)
+    public static OpenWaitOutcome Wait(IVisitRowScreen screen, IWaitClock clock, string beforeChart, string beforeWork, string expChart, string expName, bool pressUnsavedRx, int maxMs = MaxWaitMs, int sameVisitMs = SameVisitMs, int otherPatientMs = OtherPatientMs, int afterDialogMs = AfterDialogMs)
     {
         if (screen == null) throw new ArgumentNullException(nameof(screen));
         if (clock == null) throw new ArgumentNullException(nameof(clock));
@@ -155,8 +158,8 @@ public static class OpenWaiter
                 }
                 // 같은 내원이 이미 열려 있던 줄: 화면이 바뀌지 않는다
                 if (!dialogSeen && Elapsed() > sameVisitMs) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
-                // 확인 창이 떴다 닫혔으면 닫힌 뒤 2초와 줄을 누른 뒤의 기다림을 둘 다 채운다(memo-input-speed AC-18301.4)
-                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > 2000 && Elapsed() > sameVisitMs) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
+                // 확인 창이 떴다 닫혔으면 닫힌 뒤의 기다림과 줄을 누른 뒤의 기다림을 둘 다 채운다(memo-input-speed AC-18301.4)
+                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > afterDialogMs && Elapsed() > sameVisitMs) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
                 continue;
             }
             if (string.Equals(chartDigits, expDigits, StringComparison.Ordinal)) continue;
@@ -168,8 +171,8 @@ public static class OpenWaiter
             }
             else
             {
-                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > 2000) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, true);
-                if (!dialogSeen && Elapsed() > OtherPatientMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, false);
+                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > afterDialogMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, true);
+                if (!dialogSeen && Elapsed() > otherPatientMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, false);
             }
         }
         return new OpenWaitOutcome(OpenWaitResult.Timeout, null, false);
@@ -301,7 +304,7 @@ public static class VisitOpener
             if (keyError != null) return ChartOpenResult.Failed(keyError);
             rows.Opening(row);
 
-            var wait = OpenWaiter.Wait(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx, sameVisitMs: rows.SameVisitMs);
+            var wait = OpenWaiter.Wait(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx, sameVisitMs: rows.SameVisitMs, otherPatientMs: rows.OtherPatientMs, afterDialogMs: rows.AfterDialogMs);
             switch (wait.Result)
             {
                 case OpenWaitResult.Opened:

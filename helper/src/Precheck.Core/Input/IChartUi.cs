@@ -58,6 +58,9 @@ public interface IChartUi : IDisposable
     /// <summary>저장을 누른 때부터 0.7초가 되도록 남은 만큼만 쉰다(AC-18304.4). 이미 지났으면 바로 돌아온다.</summary>
     void RestAfterSave();
 
+    /// <summary>메모 칸 글이 바라는 글이 되기를 3초까지 기다리고 마지막에 읽은 글을 준다(memo-input-speed AC-18306.5). 못 읽었으면 null이다.</summary>
+    string? WaitMemo(Func<string?, bool> expected);
+
     /// <summary>이 묶음의 빠른 길 재료(memo-input-speed). 사람을 열기 전에 한 번 준다. 주지 않으면 지금 방식이다.</summary>
     void UsePace(InputPace pace);
 }

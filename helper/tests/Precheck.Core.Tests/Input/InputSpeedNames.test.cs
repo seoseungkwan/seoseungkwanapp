@@ -17,6 +17,10 @@ public sealed class InputSpeedNames
     {
         public Dictionary<long, string?> Names { get; } = new Dictionary<long, string?>();
         public HashSet<long> Native { get; } = new HashSet<long>();
+        public HashSet<long> Hidden { get; } = new HashSet<long>();
+
+        /// <summary>한 번만 이 답을 준다(비트가 잠깐 바쁨).</summary>
+        public Dictionary<long, string?> Once { get; } = new Dictionary<long, string?>();
         public List<long> Asked { get; } = new List<long>();
         public ControlNames Book { get; }
 
@@ -25,12 +29,17 @@ public sealed class InputSpeedNames
             for (var i = 1; i <= others; i++) Names[i] = "other" + i;
             Names[50] = "dtpWorkDate";
             Names[51] = "txtBilCmt";
-            Book = new ControlNames(Ask, handle => !Native.Contains(handle));
+            Book = new ControlNames(Ask, handle => !Native.Contains(handle), handle => !Hidden.Contains(handle));
         }
 
         private string? Ask(long handle)
         {
             Asked.Add(handle);
+            if (Once.TryGetValue(handle, out var busy))
+            {
+                Once.Remove(handle);
+                return busy;
+            }
             return Names[handle];
         }
 
@@ -133,6 +142,55 @@ public sealed class InputSpeedNames
         Assert.Equal(7, screen.Asked.Count);
     }
 
+    [Theory(DisplayName = "AC-18306.2 같은 이름의 칸 둘 가운데 하나만 잠깐 못 읽어도 모두 다시 물어 둘 다 준다")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("329482")]
+    public void TwinBusyOnceIsStillFound(string? busy)
+    {
+        var screen = new Screen();
+        screen.Names[60] = "dtpWorkDate";
+        screen.Find("dtpWorkDate");
+        screen.Once[60] = busy;
+        Assert.Equal(new long[] { 50, 60 }, screen.Find("dtpWorkDate")["dtpWorkDate"]);
+    }
+
+    [Theory(DisplayName = "AC-18306.2 앞서 그 이름이던 칸을 끝내 못 읽으면 같은 이름의 다른 칸을 대신 주지 않는다")]
+    [InlineData(null)]
+    [InlineData("329482")]
+    public void DoesNotFallBackToTwin(string? busy)
+    {
+        var screen = new Screen();
+        screen.Hidden.Add(50);
+        screen.Names[60] = "dtpWorkDate";
+        screen.Find("dtpWorkDate");
+        screen.Names[60] = busy;
+        var found = screen.Find("dtpWorkDate", "txtBilCmt");
+        Assert.Empty(found["dtpWorkDate"]);
+        Assert.Equal(new long[] { 51 }, found["txtBilCmt"]);
+    }
+
+    [Fact(DisplayName = "AC-18306.2 기억으로 찾은 칸이 모두 숨었으면 모두 다시 물어 보이는 칸을 찾는다")]
+    public void RescansWhenOnlyHidden()
+    {
+        var screen = new Screen();
+        screen.Find("dtpWorkDate");
+        screen.Hidden.Add(50);
+        screen.Names[1] = "dtpWorkDate";
+        Assert.Equal(new long[] { 1, 50 }, screen.Find("dtpWorkDate")["dtpWorkDate"]);
+    }
+
+    [Fact(DisplayName = "AC-18306.2 기억이 있어도 이번에 모든 칸에게 물었으면 다시 묻지 않는다")]
+    public void DoesNotRepeatFullLook()
+    {
+        var screen = new Screen(0);
+        screen.Names[1] = "";
+        screen.Find("dtpWorkDate", "txtBilCmt");
+        screen.Names[50] = "moved";
+        Assert.Empty(screen.Find("dtpWorkDate", "txtBilCmt")["dtpWorkDate"]);
+        Assert.Equal(new long[] { 1, 50, 51 }, screen.Asked.OrderBy(handle => handle));
+    }
+
     [Fact(DisplayName = "AC-18306.3 못 읽은 칸 · 빈 이름 · 비트 칸이 준 숫자는 기억하지 않고 다시 묻는다")]
     public void DoesNotRememberBusyAnswers()
     {
@@ -191,5 +249,79 @@ public sealed class InputSpeedNames
         Assert.Equal(1600, Settle(now => now < 600 ? null : ""));
         Assert.Equal(3000, Settle(_ => null));
         Assert.Equal(3000, Settle(now => "가상 " + now));
+    }
+
+    [Theory(DisplayName = "AC-18306.5 저장된 글이 뜨면 바로, 안 뜨면 3초까지 기다리고 마지막에 읽은 글을 준다")]
+    [InlineData(0, 0, "저장된 메모")]
+    [InlineData(1200, 1200, "저장된 메모")]
+    [InlineData(9000, 3000, "")]
+    public void WaitsForStoredMemo(int shownAt, int ends, string last)
+    {
+        var clock = new Clock();
+        var text = MemoSettle.Until(() => clock.NowMs < shownAt ? "" : "저장된 메모", memo => memo == "저장된 메모", clock);
+        Assert.Equal(last, text);
+        Assert.Equal(ends, clock.NowMs);
+    }
+
+    /// <summary>비트 DB에 저장된 메모를 답한다. 저장 확인은 쓰지 않는다.</summary>
+    private sealed class StoredReads : IInputBit
+    {
+        public string? Text { get; set; }
+
+        public IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to) => null;
+
+        public bool Saved(InputItem item, string text) => false;
+
+        public string? Stored(InputItem item) => Text;
+    }
+
+    private static readonly InputItem One = Sample.Item(1);
+
+    private static (InputResult Result, RunnerRig Rig) RunOne(string? stored, Action<RunnerRig> setup)
+    {
+        var rig = new RunnerRig { Reads = new StoredReads { Text = stored } };
+        setup(rig);
+        var outcome = rig.Run(new[] { One });
+        return (RunnerRig.ResultOf(outcome, One.VisitKey), rig);
+    }
+
+    [Fact(DisplayName = "AC-18306.5 칸이 비어 보여도 저장된 메모가 늦게 뜨면 그 글로 판단한다: 덮지 않는다")]
+    public void LateMemoIsNotOverwritten()
+    {
+        var (result, rig) = RunOne("원래 있던 메모", r => r.Ui.MemoShows = "원래 있던 메모");
+        Assert.Equal(InputResults.Skipped, result.Result);
+        Assert.Empty(rig.Ui.Written);
+        Assert.Equal(1, rig.Ui.Calls.Count(call => call == "wait-memo"));
+    }
+
+    [Fact(DisplayName = "AC-18306.5 앞 진료의 같은 메모가 떠 있어도 저장된 글(빈칸)이 뜨기를 기다린 뒤 넣는다: '이미 입력됨'으로 끝내지 않는다")]
+    public void StaleSameMemoIsNotDone()
+    {
+        var (result, rig) = RunOne("", r =>
+        {
+            r.Ui.Bit[One.Chart] = One.Memo;
+            r.Ui.MemoShows = "";
+        });
+        Assert.Equal(InputResults.Done, result.Result);
+        Assert.Single(rig.Ui.Written);
+    }
+
+    [Fact(DisplayName = "AC-18306.5 기다려도 칸은 비었는데 저장된 메모가 있으면 넣지 않고 '바뀜'으로 건너뛴다")]
+    public void EmptyBoxWithStoredMemoIsSkipped()
+    {
+        var (result, rig) = RunOne("원래 있던 메모", _ => { });
+        Assert.Equal((InputResults.Skipped, "입력 직전 기존 청구메모가 변경되었습니다. 현재 내용을 다시 비교해 주세요."), (result.Result, result.Reason));
+        Assert.Empty(rig.Ui.Written);
+        Assert.Equal(0, rig.Ui.Saves);
+    }
+
+    [Theory(DisplayName = "AC-18306.5 저장된 글이 칸과 같거나 DB를 못 읽으면 더 기다리지 않고 지금처럼 넣는다")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void NoWaitWhenAgreedOrUnknown(string? stored)
+    {
+        var (result, rig) = RunOne(stored, _ => { });
+        Assert.Equal(InputResults.Done, result.Result);
+        Assert.DoesNotContain("wait-memo", rig.Ui.Calls);
     }
 }

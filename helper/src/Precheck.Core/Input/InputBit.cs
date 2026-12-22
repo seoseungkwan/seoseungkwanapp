@@ -16,11 +16,14 @@ public interface IInputBit
 
     /// <summary>그 내원의 청구메모가 비트 DB에서 넣은 글과 같아졌는가(차트번호 · 내원일도 같을 때만). 모르면 false.</summary>
     bool Saved(InputItem item, string text);
+
+    /// <summary>그 내원에 지금 저장된 청구메모(비었으면 빈 글, 차트번호 · 내원일도 같을 때만). 모르면 null. 견주기에만 쓴다(AC-18306.5).</summary>
+    string? Stored(InputItem item);
 }
 
 /// <summary>
 /// 진짜 구현. 볼 때마다 등록 병원을 확인해 열고 바로 닫는다: 입력하는 동안 DB를 붙잡지 않고, 스냅숏 격리면 연 때의 모습만 보이기 때문이다(AC-18304.3).
-/// 저장 확인은 실패하면 바로, 0.3초를 두 번 잇달아 넘으면 그 묶음에서 끈다(AC-18304.2): 보통 0.1초인데 가끔 한 번씩 늦는다. 읽은 글은 견주기만 하고 어디에도 남기지 않는다.
+/// 저장 확인은 실패하면 바로, 0.3초를 두 번 잇달아 넘으면 그 묶음에서 끈다(AC-18304.2): 보통 0.1초인데 가끔 한 번씩 늦는다. 저장된 메모 읽기(Stored)는 덮어쓰기를 막는 일이라 느려도 끄지 않는다. 읽은 글은 견주기만 하고 어디에도 남기지 않는다.
 /// </summary>
 public sealed class BitInputReads : IInputBit
 {
@@ -36,6 +39,7 @@ public sealed class BitInputReads : IInputBit
 
     private readonly BitServices services;
     private readonly IWaitClock clock;
+    private bool readFailed;
     private bool savedOff;
     private int slowRun;
 
@@ -77,9 +81,23 @@ public sealed class BitInputReads : IInputBit
 
     public bool Saved(InputItem item, string text)
     {
-        if (item == null) throw new ArgumentNullException(nameof(item));
-        if (savedOff || !IsVisitNumber(item.VisitKey)) return false;
+        if (savedOff) return false;
         var started = clock.NowMs;
+        // 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게, 다듬지 않은 값을 글자 그대로 견준다
+        var saved = Read(item, out var raw) && MemoCompare.Matches(raw, text);
+        slowRun = clock.NowMs - started > MaxSavedReadMs ? slowRun + 1 : 0;
+        if (slowRun >= MaxSlowRun) savedOff = true;
+        return saved;
+    }
+
+    public string? Stored(InputItem item) => Read(item, out var raw) ? raw ?? "" : null;
+
+    /// <summary>그 내원에 저장된 메모(다듬지 않은 값, 없으면 null). 차트번호 · 내원일이 같은 내원 하나가 아니거나 못 읽으면 false다.</summary>
+    private bool Read(InputItem item, out string? raw)
+    {
+        if (item == null) throw new ArgumentNullException(nameof(item));
+        raw = null;
+        if (readFailed || !IsVisitNumber(item.VisitKey)) return false;
         try
         {
             using var hospital = HospitalGate.Open(services);
@@ -89,21 +107,19 @@ public sealed class BitInputReads : IInputBit
                 ["@hospital"] = hospital.Registration.Scope,
             };
             var rows = ReadOnlyGuard.Query(hospital.Db, Sql.SavedMemoSql, args, SavedTimeout);
-            return rows.Count == 1
-                && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 0)), ChartRules.Digits(item.Chart), StringComparison.Ordinal)
-                && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 1)), ChartRules.Digits(item.Date), StringComparison.Ordinal)
-                // 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게, 다듬지 않은 값을 글자 그대로 견준다
-                && MemoCompare.Matches(ClaimText.Raw(rows[0], 2) as string, text);
+            if (rows.Count != 1
+                || !string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 0)), ChartRules.Digits(item.Chart), StringComparison.Ordinal)
+                || !string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 1)), ChartRules.Digits(item.Date), StringComparison.Ordinal))
+            {
+                return false;
+            }
+            raw = ClaimText.Raw(rows[0], 2) as string;
+            return true;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            savedOff = true;
+            readFailed = true;
             return false;
-        }
-        finally
-        {
-            slowRun = clock.NowMs - started > MaxSavedReadMs ? slowRun + 1 : 0;
-            if (slowRun >= MaxSlowRun) savedOff = true;
         }
     }
 

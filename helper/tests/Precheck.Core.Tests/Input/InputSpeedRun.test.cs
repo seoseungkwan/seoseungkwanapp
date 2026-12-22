@@ -41,6 +41,8 @@ public class InputSpeedRunTests
         }
 
         public bool Saved(InputItem item, string text) => IsSaved(item, text);
+
+        public string? Stored(InputItem item) => null;
     }
 
     private static InputItem At(int n, int day, string key) => Sample.Item(n, date: "2026-10-" + day.ToString("00"), visitKey: key);
@@ -345,6 +347,24 @@ public class InputSpeedRunTests
         // 늦은 답도 답이다: 끈 뒤에만 모르는 것으로 둔다
         Assert.Equal(Enumerable.Range(0, took.Length).Select(i => i < reads), answers);
         Assert.Equal(reads, rig.Connector.Opened.Count);
+    }
+
+    [Fact(DisplayName = "AC-18306.5 저장된 메모는 차트번호 · 내원일이 같은 내원 하나일 때만 준다. 비었으면 빈 글이고, 모르면 null이다")]
+    public void StoredMemo()
+    {
+        string? Stored(params object?[][] rows)
+        {
+            using var rig = SavedRig(() => rows);
+            return new BitInputReads(rig.Services).Stored(Sample.Item(1, visitKey: "270001"));
+        }
+
+        Assert.Equal("가짜 메모", Stored(Row(memo: "가짜 메모")));
+        Assert.Equal("", Stored(Row(memo: null)));
+        Assert.Equal("", Stored(Row(memo: "")));
+        Assert.Null(Stored());
+        Assert.Null(Stored(Row(chart: "900002")));
+        Assert.Null(Stored(Row(day: "20261028")));
+        Assert.Null(Stored(Row(), Row()));
     }
 
     [Fact(DisplayName = "AC-18304.2 내원번호 모양이 아니면(열 글자 넘음 · 숫자 아님) DB를 보지 않는다")]
