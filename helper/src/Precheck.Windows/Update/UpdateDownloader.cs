@@ -11,14 +11,17 @@ namespace Precheck.Windows.Update;
 public sealed class UpdateDownloader
 {
     private readonly IUpdateTransport transport;
+    private readonly UpdateProduct product;
 
-    public UpdateDownloader(IUpdateTransport transport)
+    /// <param name="product">어느 도우미의 새 판인가. 없으면 비트 도우미</param>
+    public UpdateDownloader(IUpdateTransport transport, UpdateProduct? product = null)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        this.product = product ?? UpdateProduct.Bit;
     }
 
-    /// <summary>알림 파일(https://n-medi.vercel.app/helper-update/latest.json) 바이트.</summary>
-    public byte[] Manifest() => Fetch(UpdateHosts.ManifestUrl, UpdateHosts.ManifestMaxBytes);
+    /// <summary>알림 파일(비트 도우미는 https://n-medi.vercel.app/helper-update/latest.json) 바이트.</summary>
+    public byte[] Manifest() => Fetch(product.ManifestUrl, UpdateHosts.ManifestMaxBytes);
 
     /// <summary>알림 파일이 가리키는 zip 바이트(검사는 PackageCheck.Verify가 한다).</summary>
     public byte[] Zip(UpdateManifest manifest)

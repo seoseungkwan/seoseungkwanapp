@@ -28,6 +28,8 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import { DEFAULT_PAY_ITEMS, type DayChange, type Leave, type PayLine, type PayMonth, type StaffMember, type WeekPlan } from '@/types/staff'
 import type { DoctorLines } from '@/types/stats'
+import type { UisPeriodRow, UisRxPayload } from '@/types/uisarang'
+import type { UisCaps } from '@/types/uisMerge'
 import type { BoardCtx, BoardTabId, CardModel, DoctorGoal, ItemId, Viz } from '@/types/statsBoard'
 import { SUNAP_TOTAL_KEYS, type SunapTotals } from '@/types/sunap'
 import { boardJob } from '@/workers/stats/board'
@@ -80,6 +82,8 @@ export type FakeClinic = {
   items: InvItem[]
   /** 저장본 줄 통째(자르지 않은 몸) */
   snapshots: SavedSnapshotRow[]
+  /** 의사랑 처방량(uis_periods의 rx 줄). 비트 의원은 없다 */
+  periods?: Pick<UisPeriodRow<UisRxPayload>, 'from' | 'to' | 'payload'>[]
 }
 
 // ── 지어낸 접수 줄 ───────────────────────────────────────────
@@ -504,6 +508,21 @@ export function testClinic(name: ClinicName): FakeClinic {
   return clinic
 }
 
+/** 의사랑 자료가 다 있고 의사랑 예약은 안 쓰는 의원의 할 수 있는 것 표 */
+export const TEST_CAPS: UisCaps = { time: false, dx: false, dose: true, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+/** 빠른 기간 저장본을 올린 의사랑 의원(specs/uis-helper): 비트 의원 'many'의 저장본에 할 수 있는 것 표를 붙인 것 */
+export function sharedUis(caps: Partial<UisCaps> = {}): FakeClinic {
+  const clinic = testClinic('many')
+  return {
+    ...clinic,
+    hospital: { id: 'h-shared', name: '지어낸 바다의원', own: false, region: '경남' },
+    emr: 'uisarang',
+    snapshots: clinic.snapshots
+      .filter((row) => row.part !== 'wide')
+      .map((row) => (row.part === 'board' ? { ...row, body: { ...row.body, uis: { caps: { ...TEST_CAPS, ...caps }, asOf: row.asOf, misses: [] } } } : row)),
+  }
+}
+
 // ── 읽기 하나의 답(SQL이 주는 줄 모양) ───────────────────────
 
 type Json = Record<string, unknown>
@@ -581,7 +600,7 @@ function snapshotRows(clinic: FakeClinic, step: Extract<ReadStep, { fn: 'snapsho
   const month = step.key === 'months'
   return clinic.snapshots
     .filter((row) => row.part === part && (month ? /^m\d\d$/.test(row.key) : row.key === step.key))
-    .map((row) => (row.part === 'board' ? { ...row, body: { v: 1, totals: boardPiece(row.body.totals, tab as BoardTabId, month) } } : row))
+    .map((row) => (row.part === 'board' ? { ...row, body: { ...row.body, totals: boardPiece(row.body.totals, tab as BoardTabId, month) } } : row))
 }
 
 function tableRows(clinic: FakeClinic, step: Exclude<ReadStep, { fn: 'snapshot' }>): unknown[] {
@@ -627,6 +646,8 @@ function tableRows(clinic: FakeClinic, step: Exclude<ReadStep, { fn: 'snapshot' 
       return ofMonths(clinic.payLines).map(({ month, staffId, amounts, incentives, adjust }) => ({ month, staff_id: staffId, amounts, incentives, adjust }))
     case 'staff_settings':
       return [] // 설정을 저장한 적 없음 = 기본 급여 항목
+    case 'uis_periods':
+      return (clinic.periods ?? []).filter(({ from, to }) => from <= step.to && to >= step.from).map(({ from, to, payload }) => ({ kind: 'rx', from_day: from, to_day: to, payload }))
     case 'material_costs':
       return clinic.items.filter((one) => !one.hidden && one.unitPrice !== null && one.bitCode !== null).map((one) => ({ bit_code: one.bitCode, unit_price: one.unitPrice }))
     case 'work_plans':

@@ -151,8 +151,8 @@ describe('(app) 레이아웃', () => {
   it('AC-9806.1: 앱 화면 틀은 자동 로그아웃(IdleLogout)을 붙이지 않고 AppShell 하나만 돌려준다 — 원장·데스크 모두, 넘기는 값은 그대로', async () => {
     const desk: Me = { email: 'desk@example.com', hospital: null, isAdmin: false, desk: { hospitalId: 'h1', hospitalName: '가나 정형외과의원' } }
     const cases = [
-      ['원장', me('approved'), { hospitalName: '가나 정형외과의원', email: 'manager@example.com', isAdmin: false, desk: false }],
-      ['데스크', desk, { hospitalName: '가나 정형외과의원', email: 'desk@example.com', isAdmin: false, desk: true }],
+      ['원장', me('approved'), { hospitalId: 'h1', hospitalName: '가나 정형외과의원', email: 'manager@example.com', isAdmin: false, desk: false }],
+      ['데스크', desk, { hospitalId: null, hospitalName: '가나 정형외과의원', email: 'desk@example.com', isAdmin: false, desk: true }],
     ] as const
     for (const [who, user, props] of cases) {
       read.mockResolvedValue(user)
@@ -262,6 +262,8 @@ describe('(app) 레이아웃 — 데스크 (desk-feedback AC-6305.3)', () => {
     expect(redirect).not.toHaveBeenCalled()
     expect(guard).toHaveBeenCalledExactlyOnceWith('/dashboard')
     expect(shellProps()).toMatchObject({ hospitalName: '가나 정형외과의원', email: 'desk@example.com', isAdmin: false, desk: true })
+    // 의사랑 자료 불러오기는 원장만이다: 데스크에는 의원 번호를 주지 않는다(uis-helper AC-18112.1)
+    expect(shellProps()).toMatchObject({ hospitalId: null })
   })
 
   it('AC-6305.3: admins에 있는 데스크여도 관리자 거짓을 넘긴다', async () => {
@@ -312,6 +314,7 @@ describe('(app) 레이아웃 — 데스크 (desk-feedback AC-6305.3)', () => {
     render(await AppLayout({ children: page }))
     const props = shellProps()
     expect(props).toMatchObject({ hospitalName: '가나 정형외과의원', email: 'manager@example.com', isAdmin: true })
+    expect(props).toMatchObject({ hospitalId: 'h1' }) // uis-helper AC-18112.1
     expect(props.desk).toBeFalsy()
     expect(screen.getByRole('navigation', { name: '메뉴' })).toBeTruthy()
     expect(router.replace).not.toHaveBeenCalled()

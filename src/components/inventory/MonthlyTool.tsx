@@ -12,8 +12,9 @@ import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analy
 import { formatQty, isLinked, monthRx, rxGap, type BitUse } from '@/lib/inventory/bitUse'
 import { monthlyReport, usageIntervals, type MonthlyReport, type MonthlyRow } from '@/lib/inventory/usage'
 import { listCountLines, listReceiptLines, loadInventory } from '@/lib/storage/inventory'
-import { loadBitUse } from '@/lib/storage/inventoryBit'
 import type { InvCategory, InvCountLine, InvInventory, InvItem, InvRange, InvReceiptLine } from '@/types/inventory'
+import { linkedCodes, offNote, UNKNOWN } from './bitCells'
+import { useRxSource, type RxSource } from './rxSource'
 
 // 달별 도구 (spec inventory REQ-7510 AC-7510.1·AC-7510.2, design.md 2·6절, 시안 docs/mockups/inventory ?s=month).
 // ◀ yyyy년 m월 ▶(이번 달이 기본, 이번 달보다 뒤로는 못 감). 고른 달 첫날 − 1달 − 35일 ~ 그 달 끝의 세기·입고 줄과 물품을 스스로 읽어
@@ -32,6 +33,7 @@ type Report = MonthlyReport<InvItem, InvCategory>
 const MINUS = '−'
 const HOW = `쓴 양 = 지난 세기 + 그 사이 들어온 것 ${MINUS} 이번 세기. 그 달에 끝난 주를 더해요(달을 걸친 주는 끝난 날의 달). 구입비 = 그 달 들어온 기록 금액의 합.`
 const BIT_HOW = ` 비트 처방 = 같은 기간 비트 처방 총투여량(비트 코드가 이어진 물품만). ▲ = 처방보다 더 쓴 양, 노란 ▲ = 10% 넘게 더 씀 \u2014 처방을 안 넣었거나 버린 것일 수 있어요.`
+const UIS_HOW = ' 처방으로 나간 양 = 같은 기간 의사랑 총투여량(의사랑 코드가 이어진 물품만). ▲ = 처방보다 더 쓴 양, 노란 ▲ = 10% 넘게 더 씀. 모름 = 그 사이에 양을 모르는 날이 있음.'
 const LOOK_BACK_DAYS = 35
 
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -45,21 +47,21 @@ function readRange(month: string): InvRange {
 }
 
 /** 비트 모양이면 세기 · 입고와 같은 첫날 ~ min(그 달 끝, 오늘)의 비트 처방을 읽는다. 못 읽으면 'failed'(표는 그대로 그린다) */
-async function readBit(items: readonly InvItem[], span: InvRange, today: string): Promise<BitUse | 'failed' | null> {
-  if (!items.some(isLinked)) return null
+async function readBit(items: readonly InvItem[], span: InvRange, today: string, source: RxSource): Promise<BitUse | 'failed' | null> {
+  if (source.off !== null || !items.some(isLinked)) return null
   try {
-    return await loadBitUse({ from: span.from, to: compareYmd(span.to, today) <= 0 ? span.to : today })
+    return await source.use({ from: span.from, to: compareYmd(span.to, today) <= 0 ? span.to : today }, linkedCodes(items))
   } catch {
     return 'failed'
   }
 }
 
 /** 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽는다 */
-async function read(month: string, readOnly: boolean, today: string): Promise<Loaded | 'failed'> {
+async function read(month: string, readOnly: boolean, today: string, source: RxSource): Promise<Loaded | 'failed'> {
   const span = readRange(month)
   const [inventory, counts, receipts] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), listCountLines(span), listReceiptLines(span)])
   if (inventory === 'failed' || counts === 'failed' || receipts === 'failed') return 'failed'
-  return { inventory, counts, receipts, bit: await readBit(inventory.items, span, today) }
+  return { inventory, counts, receipts, bit: await readBit(inventory.items, span, today, source) }
 }
 
 // ── 표 칸 모양 ──────────────────────────────────────────
@@ -106,14 +108,14 @@ function Change({ text }: { text: string }) {
 
 const STEP = `${ds.button.secondary} w-8 px-0!`
 
-function MonthHead({ month, canNext, bit, onMonth }: { month: string; canNext: boolean; bit: boolean; onMonth: (month: string) => void }) {
+function MonthHead({ month, canNext, how, onMonth }: { month: string; canNext: boolean; how: string; onMonth: (month: string) => void }) {
   const prev = addMonths(month, -1)
   const next = addMonths(month, 1)
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div>
         <h2 className="text-subtitle font-semibold text-ink">달별</h2>
-        <p className="mt-0.5 max-w-168 text-small text-muted">{bit ? `${HOW}${BIT_HOW}` : HOW}</p>
+        <p className="mt-0.5 max-w-168 text-small text-muted">{`${HOW}${how}`}</p>
       </div>
       <div role="group" aria-label="달 고르기" className="flex items-center gap-1">
         <button type="button" aria-label={`${monthNo(prev)}월`} className={STEP} onClick={() => onMonth(prev)}>
@@ -238,14 +240,10 @@ function UsedCell({ row }: { row: MonthlyRow<InvItem> }) {
   )
 }
 
-/** 비트 처방 칸: '13 ▲1'(▲는 쓴 양이 1 이상 많을 때만, 10% 이상이면 노란 글). 모르면 '–' */
-function RxCell({ used, rx }: { used: number | null; rx: number | null }) {
+/** 비트 처방 칸: '13 ▲1'(▲는 쓴 양이 1 이상 많을 때만, 10% 이상이면 노란 글). 모르면 '–', 의사랑에서 양을 모르는 날이 낀 물품은 '모름' */
+function RxCell({ used, rx, unknown }: { used: number | null; rx: number | null; unknown: boolean }) {
   if (used === null || rx === null) {
-    return (
-      <td className={ds.table.tdNum}>
-        <Dash />
-      </td>
-    )
+    return <td className={ds.table.tdNum}>{used !== null && unknown ? <span className="text-muted">{UNKNOWN}</span> : <Dash />}</td>
   }
   const gap = rxGap(used, rx)
   return (
@@ -267,7 +265,9 @@ function ItemTable({
   report,
   labelId,
   rxOf,
+  source,
 }: {
+  source: RxSource
   month: string
   report: Report
   labelId: string
@@ -287,7 +287,7 @@ function ItemTable({
             <th scope="col" className={TH_NUM}>{`${m}월 쓴 양`}</th>
             {rxOf !== null && (
               <th scope="col" className={TH_NUM}>
-                비트 처방
+                {source.head}
               </th>
             )}
             <th scope="col" className={TH_NUM}>{`${pm}월`}</th>
@@ -315,7 +315,7 @@ function ItemTable({
                 <tr key={row.item.id} className={ITEM_ROW}>
                   <td className={TD_NAME}>{row.item.name}</td>
                   <UsedCell row={row} />
-                  {rxOf !== null && <RxCell used={row.used} rx={rxOf(row.item)} />}
+                  {rxOf !== null && <RxCell used={row.used} rx={rxOf(row.item)} unknown={source.emr === 'uis' && isLinked(row.item)} />}
                   <td className={TD_SUB_NUM}>{row.prevUsed === null ? <Dash /> : formatCount(row.prevUsed)}</td>
                   <td className={ds.table.td}>
                     <Change text={row.change} />
@@ -336,7 +336,7 @@ function ItemTable({
   )
 }
 
-function ReportView({ month, data }: { month: string; data: Loaded }) {
+function ReportView({ month, data, source }: { month: string; data: Loaded; source: RxSource }) {
   const categoryId = useId()
   const itemId = useId()
   const input = { items: data.inventory.items, categories: data.inventory.categories, counts: data.counts, receipts: data.receipts }
@@ -361,7 +361,7 @@ function ReportView({ month, data }: { month: string; data: Loaded }) {
           <h2 id={itemId} className="text-subtitle font-semibold text-ink">
             물품별 쓴 양 · 구입비
           </h2>
-          <ItemTable month={month} report={report} labelId={itemId} rxOf={rxOf} />
+          <ItemTable month={month} report={report} labelId={itemId} rxOf={rxOf} source={source} />
           <p className={`mt-2 pl-5 ${ds.help}`}>{"'–' = 그 달 세기가 없었거나 그 달에 들어온 기록이 없어요."}</p>
           {missing && (
             <p className={`mt-1 pl-5 ${ds.help}`}>
@@ -385,10 +385,11 @@ export function MonthlyTool({ today }: { today: string }) {
   const key = `${month}|${attempt}`
   const [held, setHeld] = useState<Held | null>(null)
   const readOnly = useReadOnly()
+  const source = useRxSource()
 
   useEffect(() => {
     let current = true
-    read(month, readOnly, today).then(
+    read(month, readOnly, today, source).then(
       (value) => {
         if (current) setHeld({ key, value })
       },
@@ -399,14 +400,17 @@ export function MonthlyTool({ today }: { today: string }) {
     return () => {
       current = false
     }
-  }, [key, month, readOnly, today])
+  }, [key, month, readOnly, today, source])
 
   const reading = held === null || held.key !== key
   // 설명 끝 마디는 한 번 읽은 뒤 비트 모양일 때(다른 달을 읽는 동안에도 앞서 읽은 모양 그대로)
-  const bitShape = held !== null && held.value !== 'failed' && held.value.bit !== null
+  const shown = held !== null && held.value !== 'failed' ? held.value : null
+  const off = shown === null ? null : offNote(source, shown.inventory.items)
+  const rxHow = source.emr === 'bit' ? BIT_HOW : UIS_HOW
+  const how = shown !== null && shown.bit !== null ? rxHow : off === null ? '' : ` ${off}`
   return (
     <div>
-      <MonthHead month={month} canNext={month < thisMonth} bit={bitShape} onMonth={setPicked} />
+      <MonthHead month={month} canNext={month < thisMonth} how={how} onMonth={setPicked} />
       {reading ? (
         <p className="mt-6 text-small text-muted">재고를 읽는 중이에요.</p>
       ) : held.value === 'failed' ? (
@@ -417,7 +421,7 @@ export function MonthlyTool({ today }: { today: string }) {
           </button>
         </div>
       ) : (
-        <ReportView month={month} data={held.value} />
+        <ReportView month={month} data={held.value} source={source} />
       )}
     </div>
   )

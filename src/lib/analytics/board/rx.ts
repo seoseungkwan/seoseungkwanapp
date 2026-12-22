@@ -4,7 +4,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import { BODY_PARTS, bodyPartOf, dxCode, type BodyPartId } from './bodyParts'
 import { docKey } from './docKey'
-import type { BoardComputeInput } from './input'
+import { knownRun, type BoardComputeInput } from './input'
 
 // 진료·처방 탭 합계 셈(spec stats-board design.md §3 · §7 · AC-10014.3~5, 환자 자료 구역 — Worker 안에서만).
 // 도우미 답(접수 줄 · 진료 줄 · 접수 원장님 · 진료비 · 상병)을 환자·날로 묶어 처방별 한눈에(cRX) · 진료만 온 비율(46) ·
@@ -295,7 +295,7 @@ export function computeRx(input: BoardComputeInput): RxTotals | null {
   const days = buildDays(input, defs)
   const dataFrom = rows.from
   const end = earlier(rows.to, addDays(input.today, -1))
-  const prev = input.prev !== null && compareYmd(input.prev.from, rows.from) >= 0 && compareYmd(input.prev.to, rows.to) <= 0 ? input.prev : null
+  const prev = input.prev !== null && knownRun(input, input.prev) !== null ? input.prev : null
   const cohort = cohortSpan(range, end, dataFrom)
 
   const timeline = new Map<string, Day[]>()

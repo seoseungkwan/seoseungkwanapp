@@ -16,6 +16,7 @@ import {
   FIELD_NAME,
   FILTER_BAR,
   HELP,
+  LocalNotes,
   marksBlockedText,
   RANGE,
   ReadSummary,
@@ -25,7 +26,7 @@ import {
 } from './ReservationTool'
 import { ErrorLine } from './rows/FollowupRows'
 import { LapsedRows } from './rows/LapsedRows'
-import type { LapsedRead } from './useBitList'
+import type { LapsedRead, ListSource } from './useBitList'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 
 // 장기 미방문 명단 도구(spec patients-bit-lists AC-2804.2~2804.7·2802.4, 시안 toolLapsed). FollowupTool과 같은 방식이다:
@@ -38,7 +39,10 @@ const EMPTY = '이 기간에 마지막으로 오신 분이 없어요.'
 const NO_PHONES = '복사할 명단이 없어요. 모두 번호 없는 분이에요.'
 const RX_HELP = '마지막 진료는 통계 탭 ‘처방 추세’에서 만든 묶음 이름이에요. 묶음에 없는 처방은 이름을 두 개까지 흐리게 보여요.'
 const COPY_HELP = '명단 넷째 칸은 마지막 내원 날짜예요. 번호 없는 분은 복사에서 빠져요.'
-const VISITS_NOTE = '내원 횟수는 진료 받은 날 수예요(같은 날 두 번 접수해도 한 번). 예약 대기·취소한 접수는 세지 않아요.'
+const VISITS_NOTE: Record<ListSource, string> = {
+  bit: '내원 횟수는 진료 받은 날 수예요(같은 날 두 번 접수해도 한 번). 예약 대기·취소한 접수는 세지 않아요.',
+  uis: '내원 횟수는 이 PC에 불러온 자료에서 센 진료 받은 날 수예요. 자료보다 앞에도 오신 분은 ‘몇 번 이상’으로 보여요.',
+}
 const MARKS_BLOCKED = '연락 표시를 불러오지 못해 [연락함]을 쓸 수 없어요.'
 // 처음에 10명까지 보인다(AC-2804.3. rows/LapsedRows와 같은 수)
 const SHOWN = 10
@@ -80,6 +84,7 @@ function useRxGroups(read: LapsedRead): Groups | null {
 }
 
 export function LapsedTool({
+  source = 'bit',
   read,
   storeCode,
   active,
@@ -89,7 +94,8 @@ export function LapsedTool({
   reloadStore,
   head,
 }: {
-  /** 다 읽은 결과(useBitList). 바뀌면(다시 읽음) 묶음을 다시 읽고 고른 것 그대로 다시 묻는다 */
+  source?: ListSource
+  /** 다 읽은 결과(useBitList · useUisLists). 바뀌면(다시 읽음) 묶음을 다시 읽고 고른 것 그대로 다시 묻는다 */
   read: LapsedRead
   /** 표시 저장을 못 불러온 번호. 모르면(아직 불러오는 중) 없다 */
   storeCode?: string | null
@@ -211,6 +217,7 @@ export function LapsedTool({
       </div>
       {listed && <p className="mt-2 text-caption text-muted">{countsText(listed.counts)}</p>}
       <p className={HELP}>{RX_HELP}</p>
+      <LocalNotes notes={read.notes} />
 
       {listed && marksBlocked && storeCode && (
         <div className="mt-3">
@@ -251,7 +258,7 @@ export function LapsedTool({
           </button>
         </p>
       )}
-      <p className={HELP}>{VISITS_NOTE}</p>
+      <p className={HELP}>{VISITS_NOTE[source]}</p>
     </>
   )
 }

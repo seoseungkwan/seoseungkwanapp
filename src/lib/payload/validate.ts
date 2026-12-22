@@ -763,7 +763,9 @@ export function validateInjWeekSave(value: unknown): InjWeekSaveBody | null {
 // 크기는 표 검사 octet_length(body::text)와 같은 jsonbBytes로 잰다. 지금 함수는 고치지 않고 이 묶음 안에만 더한다.
 // 이 묶음의 import는 여기 둔다 — 파일 앞쪽은 같은 때 만드는 rx-month-once가 고친다(같은 줄을 겹쳐 고치지 않게)
 import type { ClinicReportNumbers } from '@/types/clinicReport'
-import type { SnapshotBodies, SnapshotKey, SnapshotPart, SnapshotRow, SnapshotSpan } from '@/types/snapshot'
+import type { DateRange } from '@/types/dates'
+import type { SnapshotBodies, SnapshotKey, SnapshotPart, SnapshotRow, SnapshotSpan, UisSavedCaps } from '@/types/snapshot'
+import type { UisCaps } from '@/types/uisMerge'
 import type {
   CompareGroup,
   DoctorLine,
@@ -1306,12 +1308,40 @@ function snapSpanOf(value: unknown, key: SnapshotKey, asOf: string): SnapshotSpa
   return { from, to, prevFrom, prevTo }
 }
 
-// board 몸: { v: 1, totals } 열쇠 둘뿐, totals는 lib/payload/board validateBoardTotals(공통 검사 + 탭마다 모양)를 지난 것의 새 사본
+// 의사랑 저장본의 할 수 있는 것 표(spec uis-helper AC-18110.2): 의사랑에 없는 넷은 늘 false, 글 칸은 짧고 연락처 모양이 아니어야 한다.
+// 모자란 날 수 · 다음 예약 첫 날(REQ-18119)은 자료 불러오기로 받은 것이 있을 때만 있다 — 앞서 저장한 줄에는 없다
+const UIS_NEVER = ['time', 'dx', 'stay', 'receivable'] as const
+const UIS_FLAGS = ['dose', 'nextRsv', 'pay', 'rxAmount'] as const
+const UIS_CAPS_KEYS = [...UIS_NEVER, ...UIS_FLAGS, 'payNote', 'rxMonths']
+const UIS_GAPS = ['doseGap', 'rsvGap', 'f90Gap'] as const
+const UIS_MONTH = /^([1-9]|1[0-2])월$/
+const UIS_MISSES_MAX = 20
+function uisCapsOfSaved(value: unknown): UisCaps | null {
+  const o = exactly(value, UIS_CAPS_KEYS, [...UIS_GAPS, 'nextFrom'])
+  if (o === null || UIS_NEVER.some((key) => o[key] !== false) || UIS_FLAGS.some((key) => typeof o[key] !== 'boolean')) return null
+  if (UIS_GAPS.some((key) => Object.hasOwn(o, key) && !isCount(o[key])) || (Object.hasOwn(o, 'nextFrom') && !isDay(o.nextFrom))) return null
+  if (!isShortText(o.payNote, false) || hasContact(o.payNote)) return null
+  if (!Array.isArray(o.rxMonths) || o.rxMonths.length > 12 || !o.rxMonths.every((one) => typeof one === 'string' && UIS_MONTH.test(one))) return null
+  const { dose, nextRsv, pay, rxAmount } = o as Pick<UisCaps, (typeof UIS_FLAGS)[number]>
+  const extra = Object.fromEntries([...UIS_GAPS, 'nextFrom'].flatMap((key) => (Object.hasOwn(o, key) ? [[key, o[key]]] : []))) as Partial<UisCaps>
+  return { time: false, dx: false, dose, stay: false, receivable: false, nextRsv, pay, rxAmount, payNote: o.payNote, rxMonths: [...(o.rxMonths as string[])], ...extra }
+}
+function uisSavedOf(value: unknown): UisSavedCaps | null {
+  const o = exactly(value, ['caps', 'asOf', 'misses'])
+  const caps = o === null ? null : uisCapsOfSaved(o.caps)
+  if (o === null || caps === null || !isDay(o.asOf)) return null
+  if (!Array.isArray(o.misses) || o.misses.length > UIS_MISSES_MAX || !o.misses.every((one) => isShortText(one, true) && !hasContact(one))) return null
+  return { caps, asOf: o.asOf, misses: [...(o.misses as string[])] }
+}
+
+// board 몸: { v: 1, totals }와 의사랑 저장본에만 있는 uis뿐, totals는 lib/payload/board validateBoardTotals(공통 검사 + 탭마다 모양)를 지난 것의 새 사본
 function snapBoardOf(value: unknown): SnapshotBodies['board'] | null {
-  const o = exactly(value, ['v', 'totals'])
+  const o = exactly(value, ['v', 'totals'], ['uis'])
   if (o === null || o.v !== 1) return null
   const totals = validateBoardTotals(o.totals)
-  return totals === null ? null : { v: 1, totals: structuredClone(totals) }
+  const uis = o.uis === undefined ? undefined : uisSavedOf(o.uis)
+  if (totals === null || uis === null) return null
+  return { v: 1, totals: structuredClone(totals), ...(uis === undefined ? {} : { uis }) }
 }
 
 function snapBodyOf(part: SnapshotPart, value: unknown, span: SnapshotSpan, asOf: string): SnapshotBodies[SnapshotPart] | null {
@@ -1339,4 +1369,24 @@ export function validateSnapshotRow(value: unknown): SnapshotRow | null {
   const body = span === null ? null : snapBodyOf(part, o.body, span, asOf)
   if (span === null || body === null || jsonbBytes(body) > SNAPSHOT_PART_BYTES[part]) return null
   return { key: key as SnapshotKey, part, asOf, span, sig, body } as SnapshotRow
+}
+
+/** 고른 기간 저장본 한 줄(표 uis_spans, spec uis-helper AC-18110.1 · .2) */
+export type UisSpanPart = 'bit' | 'split' | 'rx' | 'board'
+export type UisSpanRow = { [P in UisSpanPart]: { span: DateRange; part: P; asOf: string; sig: string; body: SnapshotBodies[P] } }[UisSpanPart]
+const UIS_SPAN_PARTS: readonly UisSpanPart[] = ['bit', 'split', 'rx', 'board']
+
+/** 다섯 열쇠(span·part·asOf·sig·body)만 · 2020-01-01부터의 앞뒤 맞는 기간 · 나머지는 통째 저장본 한 줄과 같은 검사. 틀리면 null */
+export function validateUisSpanRow(value: unknown): UisSpanRow | null {
+  const o = exactly(value, ['span', 'part', 'asOf', 'sig', 'body'])
+  const span = o === null ? null : exactly(o.span, ['from', 'to'])
+  const part = UIS_SPAN_PARTS.find((one) => one === o?.part)
+  if (o === null || span === null || part === undefined) return null
+  const { from, to } = span
+  const { asOf, sig } = o
+  if (!isDay(from) || !isDay(to) || compareYmd(from, SNAP_FIRST_DAY) < 0 || compareYmd(from, to) > 0) return null
+  if (!isDay(asOf) || compareYmd(asOf, SNAP_FIRST_DAY) < 0 || typeof sig !== 'string' || !SNAP_SIG.test(sig)) return null
+  const body = snapBodyOf(part, o.body, { from, to, prevFrom: null, prevTo: null }, asOf)
+  if (body === null || jsonbBytes(body) > SNAPSHOT_PART_BYTES[part]) return null
+  return { span: { from, to }, part, asOf, sig, body } as UisSpanRow
 }

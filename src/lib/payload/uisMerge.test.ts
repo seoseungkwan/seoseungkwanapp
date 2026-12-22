@@ -172,13 +172,13 @@ describe('AC-11112.1 저장 계획 = 지금 UisPlan 모양: 날 합계 → stats
 
     expect(plan.stats.length).toBeGreaterThan(1)
     for (const entry of plan.stats) {
-      expect(diffDays(entry.covered.from, entry.covered.to)).toBeLessThan(800)
+      expect(diffDays(entry.covered!.from, entry.covered!.to)).toBeLessThan(800)
       expect(entry.files).toStrictEqual([0])
     }
-    expect(plan.stats.map((entry) => entry.covered.from)).toStrictEqual(
-      plan.stats.map((_, i) => (i === 0 ? all[0] : addDays(plan.stats[i - 1].covered.to, 1))),
+    expect(plan.stats.map((entry) => entry.covered!.from)).toStrictEqual(
+      plan.stats.map((_, i) => (i === 0 ? all[0] : addDays(plan.stats[i - 1].covered!.to, 1))),
     )
-    expect(plan.stats.at(-1)?.covered.to).toBe(all.at(-1))
+    expect(plan.stats.at(-1)?.covered?.to).toBe(all.at(-1))
     expect(plan.stats.flatMap((entry) => entry.days.map((payload) => payload.day))).toStrictEqual(all)
   })
 

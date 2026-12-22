@@ -6,6 +6,7 @@ import type { FindAnswer } from '@/components/erp/settings/CodeLine'
 import { ds } from '@/components/ui/classes'
 import { checkInjections, INJECTION_TEXT_MAX, newInjection } from '@/lib/patients/injections'
 import type { InjectionCode } from '@/types/patients'
+import type { ListSource } from './useBitList'
 
 // 비트 처방코드 찾기(specs/plan-count AC-14908.3, 승인 시안 docs/mockups/plan-count ?s=find, 그 밖의 글은 design.md '기본값').
 // 치기를 멈추면 도우미에 묻는다(closing.findCodes). 물을 수 없으면 까닭을 보이고 적은 코드를 그대로 넣게 한다
@@ -21,7 +22,10 @@ const MAX_HITS = 30
 const HINT = '코드나 약 이름을 두 글자 넘게 넣으면 우리 병원 비트에서 찾아요.'
 const WAITING = '찾는 중이에요'
 const NONE = '비트에 없는 코드예요.'
-const FAILED = '비트에 물어보지 못했어요. 코드를 알면 그대로 넣어 주세요.'
+const FAILED: Record<ListSource, string> = {
+  bit: '비트에 물어보지 못했어요. 코드를 알면 그대로 넣어 주세요.',
+  uis: '의사랑 처방코드를 적고 [그대로 넣기]를 눌러 주세요.',
+}
 const MORE = '더 있어요. 글자를 더 넣어 찾아 주세요.'
 const AGAIN = '이미 넣은 코드예요.'
 
@@ -29,6 +33,7 @@ const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase()
 const hasText = ({ code, name }: UsedCode, query: string) => `${code}\n${name ?? ''}`.toUpperCase().includes(query.toUpperCase())
 
 export function InjectionCodeFinder({
+  source = 'bit',
   find,
   waiting,
   used,
@@ -36,6 +41,7 @@ export function InjectionCodeFinder({
   onPick,
   onClose,
 }: {
+  source?: ListSource
   /** 비트에 묻기(useBitCatalog의 find). 물을 수 없으면 null */
   find: BitCatalog['find']
   /** 도우미를 찾는 중이라 아직 못 묻는다 */
@@ -61,7 +67,7 @@ export function InjectionCodeFinder({
   const extra = asking && !searching ? (used ?? []).filter((one) => hasText(one, query) && !found.some(({ code }) => same(code, one.code))) : []
   const all = [...found, ...extra]
   const rows = all.slice(0, MAX_HITS)
-  const note = failed ? FAILED : searching ? WAITING : asking && rows.length === 0 ? NONE : null
+  const note = failed ? FAILED[source] : searching ? WAITING : asking && rows.length === 0 ? NONE : null
 
   const isIn = (code: string) => have.some((one) => same(one.code, code))
   function addTyped() {
@@ -91,7 +97,7 @@ export function InjectionCodeFinder({
         <input
           type="text"
           data-spot="code"
-          aria-label="코드나 약 이름으로 찾기"
+          aria-label={source === 'bit' ? '코드나 약 이름으로 찾기' : '의사랑 처방코드'}
           autoComplete="off"
           autoFocus
           maxLength={INJECTION_TEXT_MAX}

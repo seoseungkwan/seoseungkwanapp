@@ -207,6 +207,17 @@ export function uisMergeItem(a: { state: UisMergeState; missing: readonly FileKe
   return item('part', '일부만 있어요', names.length === 0 ? '' : ` · ${names.join('·')} 엑셀이 없어요`)
 }
 
+/**
+ * 기간 줄 '의사랑 자료' 칸(spec uis-helper AC-18113.5): 이 PC에 둔 자료가 보는 기간을 얼마나 덮나. covers = 가진 범위 안에 보는 기간이 다 듦.
+ * 처방 목록(codes)은 자료 불러오기에 없는 종류라 모자람으로 세지 않는다
+ */
+export function uisStoreItem(a: { state: UisMergeState; missing: readonly FileKey[]; covers: boolean }): StatusItem {
+  const item = (tone: StatusTone, main: string, rest: string): StatusItem => ({ tone, name: '의사랑 자료', main, rest })
+  if (a.state === 'none') return item('none', '이 기간 자료가 없어요', '')
+  if (a.state === 'ok' || (a.covers && a.missing.every((key) => key === 'codes'))) return item('ok', '이 PC에 있어요', '')
+  return item('part', '일부만 있어요', ' · [자료 불러오기]로 빠진 날을 채워 주세요')
+}
+
 // ── 보는 의원 통째 저장본 (stats-snapshot REQ-4204, design.md §4) ─────────────────
 
 // '비트 자료' 칸 상태: ok·stale = 그 열쇠 저장본이 있음(저장 시각 updatedAt · 자료 끝 날 asOf), none·custom·old = 저장본 갈래, fail = 읽기 실패

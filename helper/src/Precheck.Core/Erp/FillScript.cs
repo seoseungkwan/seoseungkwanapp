@@ -39,8 +39,14 @@ public static class FillScript
     /// <summary>쪽지(FillJobCheck가 다시 쓴 JSON)를 실은 글.</summary>
     public static string Build(string jobJson) => Build(jobJson, Load(), Origin);
 
+    /// <summary>ERP 자동 마감(spec erp-auto design.md 8절): 부르는 줄에 셋째 인자 {auto, skipConfirmed}를 붙인다. options가 null이면 Build(jobJson)과 같다.</summary>
+    public static string Build(string jobJson, FillOptions? options) => Build(jobJson, Load(), Origin, options);
+
     /// <summary>프로그램과 주소를 바꿔 끼운 글. 시험과 scripts/erp-window-try.ps1(가짜 ERP 화면)만 쓴다 — 도우미에는 이리로 오는 길이 없다.</summary>
-    public static string Build(string jobJson, string program, string origin)
+    public static string Build(string jobJson, string program, string origin) => Build(jobJson, program, origin, null);
+
+    /// <summary>프로그램 · 주소 · 옵션을 바꿔 끼운 글(끝에서 끝 시험의 가짜 ERP용).</summary>
+    public static string Build(string jobJson, string program, string origin, FillOptions? options)
     {
         if (jobJson == null) throw new ArgumentNullException(nameof(jobJson));
         if (program == null) throw new ArgumentNullException(nameof(program));
@@ -48,7 +54,10 @@ public static class FillScript
         // 글자 값은 System.Text.Json의 처음 인코더로 싼다: 따옴표 · 역슬래시 · < > & · U+2028/2029 · 한글을 모두 \uXXXX로 바꿔 아스키만 남는다(그대로 자바스크립트 글자 값이다)
         return "if (location.origin === " + JsonSerializer.Serialize(origin) + ") (() => {\n"
             + program + "\n"
-            + "sskErpFillStart(JSON.parse(" + JsonSerializer.Serialize(jobJson) + "), globalThis." + BindingName + ")\n"
+            + "sskErpFillStart(JSON.parse(" + JsonSerializer.Serialize(jobJson) + "), globalThis." + BindingName + Third(options) + ")\n"
             + "})()\n";
     }
+
+    private static string Third(FillOptions? options) => options == null ? ""
+        : ", {\"auto\":" + (options.Auto ? "true" : "false") + ",\"skipConfirmed\":" + (options.SkipConfirmed ? "true" : "false") + "}";
 }

@@ -1,7 +1,8 @@
 // ERP 마감일지 화면에서 칸을 찾아 값을 넣는다(spec erp-tab AC-11417.3 · 11417.4, design.md 6-3).
 // feat-erp-pick 갈래의 fill.ts에서 찾기 · 넣기만 옮겼다(되돌리기 · 빈 칸만 넣기 · 미리 세기는 옮기지 않음)
 // - 칸에는 name·id가 없어 구역·묶음 제목 + 줄 이름 + 열 머리 / label 글자로 찾는다. 글자는 앞뒤 공백과 '자동'·'업로드 시 생략 가능'·
-//   '치료사별 입력' 표시를 떼고 똑같을 때만 맞다고 본다(둘 이상 맞으면 못 찾은 것으로 본다). 넣지 못한 칸은 건너뛰고 까닭과 함께 적는다
+//   '치료사별 입력' · '진료과별 입력' 표시를 떼고 똑같을 때만 맞다고 본다(둘 이상 맞으면 못 찾은 것으로 본다). 넣지 못한 칸은 건너뛰고 까닭과 함께 적는다
+// - 그날 ERP에 의사랑 파일을 올리면 ERP가 재진 줄 · 머리 이름을 바꿔 보인다. 그 두 이름만 재진으로 본다(RENAMED, spec erp-auto AC-17013.10)
 // - ERP는 React 18 통제 칸이라 기본 value 설정 함수 + bubbles input 이벤트로 넣는다. 금액칸은 '' → 숫자 → blur
 // - 탭 단추(#closing-tab-w1·처음 탭) 말고는 어떤 단추도 누르지 않고, select·textarea·잠긴 칸(fieldset[disabled] 등)은 바꾸지 않는다
 import type { Where } from '../../src/lib/erp/fillJob'
@@ -9,8 +10,8 @@ import type { Where } from '../../src/lib/erp/fillJob'
 /** 넣을 칸 하나: 칸 자리 + 쉼표 없는 정수 글자(쪽지에서 값이 있는 칸만) */
 export type Todo = { where: Where; value: string }
 
-/** 넣지 못한 까닭: 화면에 없음(둘 이상 맞음 포함) · 치료사별 입력 줄 · 잠긴 칸(읽기 전용) */
-export type Skip = 'notFound' | 'therapist' | 'locked'
+/** 넣지 못한 까닭: 화면에 없음(둘 이상 맞음 포함) · 치료사별 입력 줄 · 진료과별 입력 줄 · 잠긴 칸(읽기 전용) */
+export type Skip = 'notFound' | 'therapist' | 'dept' | 'locked'
 
 /** filled = 넣은 칸 수 · skipped = 넣지 못한 칸과 까닭 */
 export type FillResult = { filled: number; skipped: { where: Where; skip: Skip }[] }
@@ -20,12 +21,22 @@ export const W1_WAIT_MS = 2000
 const STEP_MS = 50
 
 const THERAPIST = '치료사별 입력'
-const MARKS = ['자동', '업로드 시 생략 가능', THERAPIST]
+const DEPT = '진료과별 입력'
+const MARKS = ['자동', '업로드 시 생략 가능', THERAPIST, DEPT]
+/** 의사랑 파일을 올린 날 ERP가 바꿔 보이는 이름 → 본디 이름 */
+const RENAMED = new Map([
+  ['재진(원본 합계)', '재진'],
+  ['재진(90일초진 포함)', '재진'],
+])
+/** 업무일지 2 치료별 두 표에서 이름이 정해진 줄(건수 표 · 매출 표). 나머지는 의원이 이름을 정하는 기타 줄이다 */
+const TREAT_CARDS = ['치료별 신환/90일초진/재진 건수', '치료별 매출']
+const TREAT_ROWS = ['씨암(주사)', 'SONO(주사)', '씨암', 'SONO', '관절조영', '도수', '충격파', '물리치료']
+export const isEtcRow = (where: Where) => 'card' in where && TREAT_CARDS.includes(where.card) && !TREAT_ROWS.includes(where.row)
 const MARK_SELECTOR = '.af-badge, .cdf-fill-tag'
 
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 
-/** 비교용 글자: '자동'·'업로드 시 생략 가능'·'치료사별 입력' 표시를 떼고 빈칸을 하나로, 앞뒤 공백 없이 */
+/** 비교용 글자: '자동'·'업로드 시 생략 가능'·'치료사별 입력'·'진료과별 입력' 표시를 떼고 빈칸을 하나로, 앞뒤 공백 없이. ERP가 바꿔 보인 이름은 본디 이름으로 */
 function text(el: Element): string {
   const copy = el.cloneNode(true) as Element
   copy.querySelectorAll(MARK_SELECTOR).forEach((mark) => mark.remove())
@@ -39,7 +50,7 @@ function text(el: Element): string {
       }
     }
   }
-  return s
+  return RENAMED.get(s) ?? s
 }
 
 /** 하나만 맞을 때 그것, 아니면 null(없거나 둘 이상이면 엉뚱한 칸에 넣지 않는다) */
@@ -116,9 +127,10 @@ function locked(input: HTMLInputElement): boolean {
 export function locate(doc: Document, where: Where): { input: HTMLInputElement } | { skip: Skip } {
   const found = find(doc, where)
   if (found.input) return locked(found.input) ? { skip: 'locked' } : { input: found.input }
-  // 줄은 찾았는데 입력칸 없이 값만 보이고 줄 이름 밑에 '치료사별 입력'이 있는 줄(도수치료·충격파(체충))
-  const label = found.row?.cells[0]
-  if (label && squash(label.textContent).includes(THERAPIST)) return { skip: 'therapist' }
+  // 줄은 찾았는데 입력칸 없이 값만 보이고 줄 이름 밑에 '치료사별 입력'(도수치료·충격파(체충)) · '진료과별 입력'이 있는 줄
+  const label = squash(found.row?.cells[0]?.textContent)
+  if (label.includes(THERAPIST)) return { skip: 'therapist' }
+  if (label.includes(DEPT)) return { skip: 'dept' }
   return { skip: 'notFound' }
 }
 

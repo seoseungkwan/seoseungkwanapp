@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nextConfig from '../../next.config'
 import commands from './bridge/commands.json'
+import uisCommands from './bridge/uisCommands.json'
 import { EXTENSION_ID } from './bridge/extensionId'
 import { buildCsp } from './csp'
 
@@ -25,6 +26,8 @@ const GOOGLE_CONNECT = ['https://script.google.com', 'https://script.googleuserc
 
 // helper-direct AC-10805.4: 모든 경로 connect-src에 더하는 바로 잇기 도우미 창구 하나(commands.json directUrl, 구글 두 origin 뒤·개발 ws: 앞)
 const DIRECT = 'ws://127.0.0.1:47613'
+// 의사랑 도우미 창구(spec uis-helper AC-18107.2, ADR-096): 비트 도우미와 다른 프로그램 · 다른 번호
+const UIS_DIRECT = 'ws://127.0.0.1:47614'
 
 // AC-011.1이 정한 지시어(이 순서, 이것만)
 const DIRECTIVE_NAMES = [
@@ -52,7 +55,7 @@ describe('buildCsp(운영)', () => {
 
   // google-link AC-8504.1: 구글 코드 두 origin이 더해졌다
   it('AC-011.1·AC-8504.1·AC-10805.4 연결은 자기 서버·Supabase origin·구글 코드 두 origin·바로 잇기 창구 하나만', () => {
-    expect(d['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT])
+    expect(d['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT])
   })
 
   it('AC-011.1 영상은 자기 서버에서만(media-src)', () => {
@@ -79,7 +82,7 @@ describe('buildCsp(운영)', () => {
     expect(csp).not.toContain('unsafe-eval')
     // helper-direct AC-10805.4: 운영의 ws는 바로 잇기 창구 하나뿐(낱말 ws:는 개발만)
     expect(Object.values(d).flat()).not.toContain('ws:')
-    expect(Object.values(d).flat().filter((v) => v.startsWith('ws'))).toEqual([DIRECT])
+    expect(Object.values(d).flat().filter((v) => v.startsWith('ws'))).toEqual([DIRECT, UIS_DIRECT])
     expect(csp).not.toContain('*')
     expect(Object.values(d).flat()).not.toContain('https:')
   })
@@ -91,7 +94,7 @@ describe('buildCsp(개발)', () => {
 
   it("AC-011.1 개발에만 'unsafe-eval'(Next 개발 서버)과 ws:(새로 고침)를 더한다", () => {
     expect(dev['script-src']).toEqual(["'self'", "'unsafe-inline'", "'unsafe-eval'"])
-    expect(dev['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, 'ws:']) // google-link AC-8504.1 · helper-direct AC-10805.4
+    expect(dev['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT, 'ws:']) // google-link AC-8504.1 · helper-direct AC-10805.4
   })
 
   it('AC-011.1 개발도 그 둘 말고는 운영과 같다(와일드카드 없음)', () => {
@@ -105,7 +108,7 @@ describe('buildCsp(개발)', () => {
 describe('buildCsp connect-src의 Supabase 주소', () => {
   it('AC-011.1 경로·검색어가 붙어도 origin만 더한다', () => {
     const csp = buildCsp(false, `${SUPABASE}/rest/v1/?apikey=x`)
-    expect(directives(csp)['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT]) // google-link AC-8504.1 · AC-10805.4
+    expect(directives(csp)['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT]) // google-link AC-8504.1 · AC-10805.4
     expect(csp).not.toContain('/rest')
     expect(csp).not.toContain('apikey')
   })
@@ -120,7 +123,7 @@ describe('buildCsp connect-src의 Supabase 주소', () => {
     "AC-011.1·AC-8504.1·AC-10805.4 주소가 없거나 잘못되면(%j) 'self'와 구글 코드 두 origin·바로 잇기 창구만 있다",
     (url) => {
       const csp = buildCsp(false, url)
-      expect(directives(csp)['connect-src']).toEqual(["'self'", ...GOOGLE_CONNECT, DIRECT]) // google-link AC-8504.1 · AC-10805.4
+      expect(directives(csp)['connect-src']).toEqual(["'self'", ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT]) // google-link AC-8504.1 · AC-10805.4
       expect(Object.keys(directives(csp))).toEqual(DIRECTIVE_NAMES)
       expect(csp).not.toContain('*')
     },
@@ -152,7 +155,7 @@ describe('next.config headers()', () => {
   it('AC-011.2 NEXT_PUBLIC_SUPABASE_URL을 CSP connect-src에 넘긴다', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
     const h = await headers()
-    expect(directives(h['Content-Security-Policy'])['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT]) // google-link AC-8504.1 · AC-10805.4
+    expect(directives(h['Content-Security-Policy'])['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT]) // google-link AC-8504.1 · AC-10805.4
   })
 
   it("AC-011.2 주소가 없어도 헤더는 붙고 connect-src는 'self'만", async () => {
@@ -191,11 +194,11 @@ const BEFORE_DIRECT_DEV_CSP =
 // helper-direct AC-10805.4: 위 값에서 connect-src의 구글 두 origin 뒤에 바로 잇기 창구 하나만 더한 지금 값(글자 그대로)
 const PROD_CSP =
   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-  "font-src 'self'; media-src 'self'; connect-src 'self' https://abcd.supabase.co https://script.google.com https://script.googleusercontent.com ws://127.0.0.1:47613; " +
+  "font-src 'self'; media-src 'self'; connect-src 'self' https://abcd.supabase.co https://script.google.com https://script.googleusercontent.com ws://127.0.0.1:47613 ws://127.0.0.1:47614; " +
   "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 const DEV_CSP =
   "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-  "font-src 'self'; media-src 'self'; connect-src 'self' https://abcd.supabase.co https://script.google.com https://script.googleusercontent.com ws://127.0.0.1:47613 ws:; " +
+  "font-src 'self'; media-src 'self'; connect-src 'self' https://abcd.supabase.co https://script.google.com https://script.googleusercontent.com ws://127.0.0.1:47613 ws://127.0.0.1:47614 ws:; " +
   "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 // 입지 분석(/location)만 더하는 카카오 지도 origin(specs/location design.md 13절 처음 목록, 와일드카드 없음)
@@ -275,7 +278,7 @@ describe('AC-7916.2 buildCsp 셋째 인자 { kakao: true }', () => {
 
   it("AC-7916.2 Supabase 주소가 없어도 카카오 origin은 더하고 connect-src의 Supabase만 빠진다", () => {
     // google-link AC-8504.1 · helper-direct AC-10805.4: 구글 코드 두 origin·바로 잇기 창구는 모든 경로라 카카오 앞에 있다
-    expect(directives(buildCsp(false, '', { kakao: true }))['connect-src']).toEqual(["'self'", ...GOOGLE_CONNECT, DIRECT, ...KAKAO_CONNECT])
+    expect(directives(buildCsp(false, '', { kakao: true }))['connect-src']).toEqual(["'self'", ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT, ...KAKAO_CONNECT])
   })
 
   it('AC-7916.2 셋째 인자가 없거나 kakao가 false면 옛 결과와 글자까지 같다', () => {
@@ -304,10 +307,10 @@ describe('AC-004.8 CSP는 청구 사전점검 전과 글자까지 같다(구글 
     expect(BEFORE_DIRECT_DEV_CSP).toBe(BEFORE_GOOGLE_DEV_CSP.replace(' https://abcd.supabase.co ws:;', ` https://abcd.supabase.co${google} ws:;`))
   })
 
-  it('AC-004.8·AC-10805.4 지금 값은 바로 잇기 전 값의 connect-src 구글 두 origin 뒤에 ws://127.0.0.1:47613 하나만 끼운 것이다', () => {
+  it('AC-004.8·AC-10805.4 지금 값은 바로 잇기 전 값의 connect-src 구글 두 origin 뒤에 도우미 창구 둘(비트 47613 · 의사랑 47614)만 끼운 것이다', () => {
     const last = GOOGLE_CONNECT[GOOGLE_CONNECT.length - 1]
-    expect(PROD_CSP).toBe(BEFORE_DIRECT_PROD_CSP.replace(` ${last};`, ` ${last} ${DIRECT};`))
-    expect(DEV_CSP).toBe(BEFORE_DIRECT_DEV_CSP.replace(` ${last} ws:;`, ` ${last} ${DIRECT} ws:;`))
+    expect(PROD_CSP).toBe(BEFORE_DIRECT_PROD_CSP.replace(` ${last};`, ` ${last} ${DIRECT} ${UIS_DIRECT};`))
+    expect(DEV_CSP).toBe(BEFORE_DIRECT_DEV_CSP.replace(` ${last} ws:;`, ` ${last} ${DIRECT} ${UIS_DIRECT} ws:;`))
   })
 
   it("AC-004.8 Supabase 주소가 없을 때는 connect-src에 Supabase가 없는 것 말고 같다", () => {
@@ -358,8 +361,8 @@ describe('AC-8504.1 buildCsp connect-src의 구글 코드 두 origin', () => {
       const old = directives(before)
       expect(Object.keys(now)).toEqual(DIRECTIVE_NAMES)
       expect(Object.entries(now).filter(([n]) => n !== 'connect-src')).toEqual(Object.entries(old).filter(([n]) => n !== 'connect-src'))
-      expect(now['connect-src']!.filter((v) => !GOOGLE_CONNECT.includes(v) && v !== DIRECT)).toEqual(old['connect-src'])
-      expect(now['connect-src']).toHaveLength(old['connect-src']!.length + 2 + 1)
+      expect(now['connect-src']!.filter((v) => !GOOGLE_CONNECT.includes(v) && v !== DIRECT && v !== UIS_DIRECT)).toEqual(old['connect-src'])
+      expect(now['connect-src']).toHaveLength(old['connect-src']!.length + 2 + 2)
     }
   })
 })
@@ -401,7 +404,7 @@ describe('AC-8504.2 buildCsp 셋째 인자 { sheetFrame: true }', () => {
 describe('AC-8504.3 /location 카카오 CSP에도 구글 두 origin', () => {
   it.each([false, true])('AC-8504.3 { kakao: true }의 connect-src는 지금 값 + 구글 두 origin + 카카오 넷이고 frame-src는 없다(개발=%s)', (isDev) => {
     const kakao = directives(buildCsp(isDev, SUPABASE, { kakao: true }))
-    expect(kakao['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, ...(isDev ? ['ws:'] : []), ...KAKAO_CONNECT])
+    expect(kakao['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, DIRECT, UIS_DIRECT, ...(isDev ? ['ws:'] : []), ...KAKAO_CONNECT])
     expect(kakao['script-src']).toEqual([...directives(buildCsp(isDev, SUPABASE))['script-src']!, ...KAKAO_SCRIPT])
     expect(kakao['img-src']).toEqual(["'self'", 'data:', 'blob:', ...KAKAO_IMG])
     expect(Object.keys(kakao)).toEqual(DIRECTIVE_NAMES)
@@ -415,6 +418,7 @@ describe('AC-8504.3 /location 카카오 CSP에도 구글 두 origin', () => {
 describe('AC-10805.4 buildCsp connect-src의 바로 잇기 창구', () => {
   it('AC-10805.4 더하는 값은 commands.json directUrl(ws://127.0.0.1:47613) 그대로다', () => {
     expect((commands as { directUrl?: unknown }).directUrl).toBe(DIRECT)
+    expect((uisCommands as { directUrl?: unknown }).directUrl).toBe(UIS_DIRECT)
   })
 
   it.each(OPTS.flatMap((opts) => [false, true].flatMap((isDev) => [SUPABASE, ''].map((url) => [opts, isDev, url] as const))))(
@@ -425,22 +429,22 @@ describe('AC-10805.4 buildCsp connect-src의 바로 잇기 창구', () => {
       const connect = d['connect-src']!
       expect(connect.filter((v) => v === DIRECT)).toHaveLength(1)
       // ws 값은 바로 잇기 창구 하나 + 개발만 ws:(새로 고침)
-      expect(connect.filter((v) => /^wss?:/.test(v))).toEqual([DIRECT, ...(isDev ? ['ws:'] : [])])
+      expect(connect.filter((v) => /^wss?:/.test(v))).toEqual([DIRECT, UIS_DIRECT, ...(isDev ? ['ws:'] : [])])
       // 다른 번호·다른 내 PC 주소가 없다
-      expect(Object.values(d).flat().filter((v) => /127\.0\.0\.1|localhost|\[::1\]/.test(v))).toEqual([DIRECT])
+      expect(Object.values(d).flat().filter((v) => /127\.0\.0\.1|localhost|\[::1\]/.test(v))).toEqual([DIRECT, UIS_DIRECT])
       expect(csp).not.toContain('*')
       // connect-src 말고 다른 지시어에는 없다
       for (const [name, values] of Object.entries(d)) if (name !== 'connect-src') expect(values, name).not.toContain(DIRECT)
     },
   )
 
-  it.each([false, true])('AC-10805.4 바로 잇기 전 값과 비교하면 connect-src에 하나만 더했고 다른 지시어는 같다(개발=%s)', (isDev) => {
+  it.each([false, true])('AC-10805.4 바로 잇기 전 값과 비교하면 connect-src에 창구 둘만 더했고 다른 지시어는 같다(개발=%s)', (isDev) => {
     const now = directives(buildCsp(isDev, SUPABASE))
     const before = directives(isDev ? BEFORE_DIRECT_DEV_CSP : BEFORE_DIRECT_PROD_CSP)
     expect(Object.keys(now)).toEqual(Object.keys(before))
     expect(Object.entries(now).filter(([n]) => n !== 'connect-src')).toEqual(Object.entries(before).filter(([n]) => n !== 'connect-src'))
-    expect(now['connect-src']!.filter((v) => v !== DIRECT)).toEqual(before['connect-src'])
-    expect(now['connect-src']).toHaveLength(before['connect-src']!.length + 1)
+    expect(now['connect-src']!.filter((v) => v !== DIRECT && v !== UIS_DIRECT)).toEqual(before['connect-src'])
+    expect(now['connect-src']).toHaveLength(before['connect-src']!.length + 2)
   })
 
   // mediai AC-13004.5: 로컬 AI 주소(http://127.0.0.1:11434) 한 자리만 예외 — 도우미 창구 주소는 그대로 적지 않는다
@@ -452,7 +456,7 @@ describe('AC-10805.4 buildCsp connect-src의 바로 잇기 창구', () => {
     const lines = code.split(/\r?\n/).filter((line) => !/^\s*\/\//.test(line))
     const parts = lines.join('\n').split("'http://127.0.0.1:11434'")
     expect(parts).toHaveLength(2)
-    expect(parts.join('')).not.toMatch(/ws:\/\/|127\.0\.0\.1|47613|11434/)
+    expect(parts.join('')).not.toMatch(/ws:\/\/|127\.0\.0\.1|4761[34]|11434/)
   })
 })
 
@@ -470,7 +474,7 @@ describe('AC-13004.5 buildCsp 셋째 인자 { ollama: true }', () => {
       expect(now['connect-src']).toEqual([...plain['connect-src']!, OLLAMA])
       expect(Object.entries(now).filter(([name]) => name !== 'connect-src')).toEqual(Object.entries(plain).filter(([name]) => name !== 'connect-src'))
       // 이 컴퓨터 주소는 바로 잇기 창구와 로컬 AI 둘뿐이고, 별표 · 모든 http · 다른 번호가 없다
-      expect(Object.values(now).flat().filter((v) => /127\.0\.0\.1|localhost|\[::1\]/.test(v))).toEqual([DIRECT, OLLAMA])
+      expect(Object.values(now).flat().filter((v) => /127\.0\.0\.1|localhost|\[::1\]/.test(v))).toEqual([DIRECT, UIS_DIRECT, OLLAMA])
       expect(Object.values(now).flat().filter((v) => v.startsWith('http:'))).toEqual([OLLAMA])
       expect(csp).not.toContain('*')
     },

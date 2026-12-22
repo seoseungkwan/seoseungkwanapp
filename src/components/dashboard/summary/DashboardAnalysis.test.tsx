@@ -1244,6 +1244,9 @@ describe('소스·모양 규칙 (AC-311.8)', () => {
     // notices AC-7422.1: 맨 위 점검 규칙 경고 부품 하나만 놓는다. 고시·공지 저장소(lib/storage/notices)는 그 부품이 읽고 이 폴더는 부르지 않는다
     'LiveDashboard.tsx: @/components/dashboard/notices/RuleAlert',
     // uisarang-upload AC-8810.10: 의사랑 올리기 칸 상태를 BitDashboard key 밖에서 들고 그리는 함수로 넘긴다(design.md §10-1)
+    // uis-helper AC-18112.1: 의사랑 [자료 불러오기] 단추 · 알림 상자 · 창을 한 곳에서 받아 BitDashboard에 넘긴다
+    'LiveDashboard.tsx: @/components/uispull/usePullUi',
+    'LiveDashboard.tsx: @/types/dates', // uis-helper AC-18112.7: 고른 기간의 날 숫자를 읽는 범위 타입
     'LiveDashboard.tsx: @/components/uisarang/UisUpload',
     'LiveDashboard.tsx: @/components/uisarang/useUisUpload',
   ]

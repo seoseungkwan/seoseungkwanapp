@@ -9,8 +9,8 @@ export type GateInput = { path: string; signedIn: boolean; hospital: HospitalSta
 // '/api/ai/notices/collect' = Vercel Cron이 세션 없이 부르는 고시·공지 모으기(specs/notices REQ-7416, ADR-036).
 // 그 경로가 CRON_SECRET 머리를 검사해 지킨다. 정확히 이 주소 하나만(아래 경로·비슷한 이름은 공개가 아니다)
 // '/quiet' = 비트 PC 도우미가 켠 창 없는 브라우저가 여는 조용한 쪽(specs/quiet-upload REQ-18205, ADR-100). 숫자를 보여 주지 않고, 도우미가 주는 올리기 열쇠로만 일한다.
-// 이것도 정확히 이 주소 하나만이다
-const PUBLIC_PATHS = new Set(['/', '/login', '/auth/callback', '/api/ai/notices/collect', '/quiet'])
+// 이것도 정확히 이 주소 하나만이다. '/uis-pull' = 의사랑 도우미의 같은 쪽(specs/uis-helper REQ-18118)
+const PUBLIC_PATHS = new Set(['/', '/login', '/auth/callback', '/api/ai/notices/collect', '/quiet', '/uis-pull'])
 
 export function isPublicPath(path: string): boolean {
   return PUBLIC_PATHS.has(path)

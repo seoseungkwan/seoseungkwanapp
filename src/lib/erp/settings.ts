@@ -18,6 +18,7 @@ import {
   type OverlapChoice,
 } from '@/types/closing'
 import { UIS_COUNT_KEYS, UIS_SALES_KEYS, type BitErpSettings, type SettingProblem, type UisErpSettings } from '@/types/erp'
+import type { ErpUisCodesFile } from '@/types/uisPull'
 import { ETC_CLASH_ROWS } from './bitCells'
 import { oneLine } from './text'
 
@@ -175,6 +176,24 @@ export function readUisSettings(raw: unknown): UisErpSettings {
     etcNames: cleanNames(raw.etcNames),
   }
 }
+
+// ── 의사랑 도우미의 코드 설정(spec uis-helper AC-18114.5) ──────────────────
+
+/** 도우미 것을 읽는다. '같이 있으면 세지 않을 처방'(excludes)은 웹이 고치지 않으므로 다듬지 않고 받은 그대로 든다 */
+export function readUisCodes(raw: unknown): ErpUisCodesFile {
+  const excludes = recOf(raw).excludes
+  return { ...readUisSettings(raw), ...(isRec(excludes) ? { excludes: excludes as ErpUisCodesFile['excludes'] } : {}) }
+}
+
+/** 웹에서 고친 설정에 도우미의 규칙을 그대로 붙인다 */
+export const withRules = (next: UisErpSettings, was: ErpUisCodesFile | null): ErpUisCodesFile => ({
+  ...readUisSettings(next),
+  ...(was?.excludes === undefined ? {} : { excludes: was.excludes }),
+})
+
+/** 고른 코드도 기타 줄 이름도 없음 */
+export const isEmptyUis = (s: UisErpSettings): boolean =>
+  Object.keys(s.counts).length + Object.keys(s.sales).length === 0 && ETC_KEYS.every((key) => s.etcNames[key] === '')
 
 // ── 도우미에 보낼 묶음 ────────────────────────────────────
 

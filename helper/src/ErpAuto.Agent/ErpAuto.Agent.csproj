@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ERP 자동 마감 일꾼(높은 권한, 창 없음, spec erp-auto design.md 1절). 관 서버 · FStat 운전기 · 받는 폴더(TASK-5).
+       네트워크 DLL을 싣지 않는다: Precheck.Core · Precheck.Windows를 참조하지 않는다(새 판 확인 파일은 아래에서 소스로만 잇는다, spec uis-helper TASK-4) -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>ErpAuto.Agent</RootNamespace>
+    <AssemblyName>ErpAutoAgent</AssemblyName>
+    <!-- ErpAuto.Fstat(x86)을 싣는다: 일꾼도 x86으로 돈다(AnyCPU면 64비트로 떠서 운전기를 못 실음) -->
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 새 판 zip을 일꾼이 스스로 다시 보는 규칙(네트워크 코드 없음). 트레이 · 비트 도우미와 같은 파일이다 -->
+    <Compile Include="../Precheck.Core/Update/PackageCheck.cs" Link="Update/PackageCheck.cs" />
+    <Compile Include="../Precheck.Core/Update/SemVer.cs" Link="Update/SemVer.cs" />
+    <Compile Include="../Precheck.Core/Update/UpdateHosts.cs" Link="Update/UpdateHosts.cs" />
+    <Compile Include="../Precheck.Core/Update/UpdateKey.cs" Link="Update/UpdateKey.cs" />
+    <Compile Include="../Precheck.Core/Update/UpdateManifest.cs" Link="Update/UpdateManifest.cs" />
+    <Compile Include="../Precheck.Core/Update/UpdateProduct.cs" Link="Update/UpdateProduct.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ErpAuto.Core/ErpAuto.Core.csproj" />
+    <ProjectReference Include="../ErpAuto.Uis/ErpAuto.Uis.csproj" />
+    <ProjectReference Include="../ErpAuto.Fstat/ErpAuto.Fstat.csproj" />
+  </ItemGroup>
+</Project>

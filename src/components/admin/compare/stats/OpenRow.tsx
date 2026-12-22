@@ -151,7 +151,7 @@ export function OpenRow({ row, hospitals, heads, models }: OpenRowProps) {
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-small text-st-muted">
         <h3 className="text-body font-semibold text-st-ink">{row.item.title}</h3>
         <span>
-          {row.item.how}
+          {row.how ?? row.item.how}
           {same ? TEXT.sameScale : null}
         </span>
       </div>

@@ -12,7 +12,8 @@ import { withLeft, type BitOuts } from '@/lib/inventory/bitUse'
 import { sortItems } from '@/lib/inventory/order'
 import { loadInventory, setOrdered } from '@/lib/storage/inventory'
 import type { InvItem } from '@/types/inventory'
-import { leftText, outOf, readBitOuts } from './bitCells'
+import { isUnknown, leftText, outOf, readBitOuts } from './bitCells'
+import { useRxSource, type RxSource } from './rxSource'
 
 // 목록 도구 맨 위 '챙길 것' (spec inventory REQ-7511 AC-7511.1·AC-7511.2, design.md 6절 TASK-13·8절, 시안 docs/mockups/inventory ?s=list alertBlock · notes.md 4).
 // 스스로 물품을 읽어(loadInventory) 목록 차례(sortItems)로 inventoryAlerts에 넘긴다. 처음 분류 넣기는 목록 도구 몫이라 여기서는 seed: false로 읽는다
@@ -43,8 +44,8 @@ function orderedDay(at: string | null): string {
 const left = (item: InvItem) => `남은 ${formatCount(item.qty)}${item.unit}`
 
 /** item = 받은 그대로의 물품(남았을 수량으로 바꾸기 전) */
-function rowText(row: AlertRow<InvItem>, item: InvItem, bit: BitOuts | null): string {
-  const qty = bit === null ? left(item) : leftText(item, outOf(bit, item))
+function rowText(row: AlertRow<InvItem>, item: InvItem, bit: BitOuts | null, source: RxSource): string {
+  const qty = bit === null ? left(item) : leftText(item, outOf(bit, item), source, isUnknown(bit, item, source))
   if (row.kind === 'low') return `${qty} · 최소 ${formatCount(item.minQty ?? 0)}`
   return `기한 ${monthDay(item.expiry ?? '')} · ${expiryText(row.days ?? 0)} · ${qty}`
 }
@@ -72,6 +73,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
   const busy = useRef(false)
   const alive = useRef(false)
   const readOnly = useReadOnly()
+  const source = useRxSource()
 
   useEffect(() => {
     alive.current = true
@@ -88,13 +90,13 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
       if (!live) return
       if (result === 'failed') return setState({ kind: 'failed' })
       const items = sortItems(result.items, result.categories)
-      const bit = await readBitOuts(items, today)
+      const bit = await readBitOuts(items, today, source)
       if (live) setState({ kind: 'ready', items, bit })
     })()
     return () => {
       live = false
     }
-  }, [reloadKey, readTick, today])
+  }, [reloadKey, readTick, today, source])
 
   async function toggle(item: InvItem, on: boolean) {
     if (busy.current) return
@@ -175,7 +177,7 @@ export function AlertBar({ today, reloadKey, onChanged }: Props) {
                   <RowChip row={row} />
                 </span>
                 <span className={`w-60 text-body ${done ? 'font-normal text-muted' : ds.listLine.name}`}>{item.name}</span>
-                <span className={`min-w-0 flex-1 text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row, item, bit)}</span>
+                <span className={`min-w-0 flex-1 text-small ${done ? 'text-muted' : 'text-ink-2'}`}>{rowText(row, item, bit, source)}</span>
                 <span className={`${ds.listLine.value} w-40 text-small`}>{item.vendor ?? ''}</span>
                 <span className="w-30 shrink-0 text-right">
                   {row.kind === 'low' &&

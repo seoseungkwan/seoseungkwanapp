@@ -327,6 +327,14 @@ describe('AC-11417.3 AC-11417.4 locate: 칸 자리마다 입력칸 또는 넣지
     expect(findInput(document, { j: 1, box: '진료 · 치료현황', row: '도수치료' })).toBeNull()
   })
 
+  it("AC-17013.10: 바뀐 이름 둘만 재진으로 보고, '진료과별 입력' 줄은 dept다", () => {
+    const page = open({ uisFile: true, deptKeys: ['CARM_CNT'] })
+    expect(locate(document, { j: 1, box: '환자현황', row: '재진' })).toEqual({ input: page.inputs('RETURN_PATIENT')[0] })
+    expect(locate(document, { j: 2, card: '연령별 신환/90일초진/재진', row: '20대', col: '재진' })).toHaveProperty('input')
+    expect(locate(document, { j: 1, box: '진료 · 치료현황', row: '씨암' })).toEqual({ skip: 'dept' })
+    expect(locate(document, { j: 1, box: '진료 · 치료현황', row: '충격파' })).toEqual({ skip: 'notFound' })
+  })
+
   it('AC-11417.4: 화면에 없는 칸·입력칸 없는 계산 줄·둘 이상 맞는 칸은 notFound다', () => {
     open()
     expect(locate(document, { j: 1, box: '외래 수입', row: '총매출' })).toEqual({ skip: 'notFound' })

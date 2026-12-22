@@ -1870,6 +1870,7 @@ describe('의사랑 올리기 칸: LiveDashboard가 상태를 들고 저장 뒤 
     const text = readFileSync(join(process.cwd(), 'src/components/dashboard/summary/LiveDashboard.tsx'), 'utf8')
     expect(text.indexOf('useUisUpload(')).toBeGreaterThan(0)
     expect(text.indexOf('useUisUpload(')).toBeLessThan(text.indexOf('if (drawn === null)'))
-    expect(text).toContain('uisUpload={(look) => <UisUpload look={look} upload={upload} />}')
+    // uis-helper AC-18112.1: [자료 불러오기]가 있으면 같은 칸을 접어서 넘긴다
+    expect(text).toMatch(/uisUpload=\{\(look\) => \{\s*const box = <UisUpload look=\{look\} upload=\{upload\} \/>/)
   })
 })

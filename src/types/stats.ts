@@ -7,7 +7,7 @@ import type { InjWeekView, StatsInjWeekRequest } from './injWeek'
 import type { MonthOnceAsk } from './monthOnce'
 import type { DayPayload, MonthPayload, MonthSections } from './payload'
 import type { DoctorBreakdown, SunapRates } from './sunap'
-import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, UisMergeReply } from './uisMerge'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, StatsUisStoreRequest, UisMergeReply } from './uisMerge'
 
 // 화면 ↔ 통계 Worker가 주고받는 모양. 화면이 받는 값에는 차트번호·환자 번호·진료 줄·접수 줄이 없다(AC-505.5)
 
@@ -233,9 +233,11 @@ export type StatsBoardRequest = {
 }
 // 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts).
 // 의사랑 합치기 · 합본 만들기(StatsUisMergeRequest · StatsUisHapbonRequest, uis-merge design.md §9)는 파일 바이트(이름 없이) · 날짜만 싣는다(모양은 types/uisMerge.ts).
+// 이 PC에 둔 달 자료 넣기(StatsUisStoreRequest, uis-helper AC-18109.4)는 기간만 싣고, 자료는 uis-port로 받은 포트(의사랑 도우미 통로)로만 온다.
 // 합치기 답을 화면이 받았는지(StatsUisSettleRequest)는 번호와 참/거짓만 싣는다(uis-merge AC-11109.5)
 export type StatsWorkerRequest =
   | { type: 'bridge-port' }
+  | { type: 'uis-port' }
   | StatsLoadRequest
   | StatsSplitRequest
   | StatsSectionsRequest
@@ -244,6 +246,7 @@ export type StatsWorkerRequest =
   | StatsUisMergeRequest
   | StatsUisSettleRequest
   | StatsUisHapbonRequest
+  | StatsUisStoreRequest
 
 // Worker → 화면. streamId는 화면이 준 요청 id를 돌려주는 것이다: 시간이 지나 포기한 앞 일의 늦은 답을 다음 일의 답으로 받지 않으려고.
 // code는 오류 번호뿐이다(예외 내용을 싣지 않는다)

@@ -110,12 +110,13 @@ export function createLoader(reads: LoadReads = SERVER_READS) {
     const full = more.full === true || more.year === true
     const want = compareWant(span, today)
     const plan = stepsFor(tab, span, today, more)
-    // 의원 종류를 먼저 읽는다(차례의 맨 앞 하나). 의사랑이면 저장본 · 처방 줄이 없어 부르지 않는다
+    // 의원 종류를 먼저 읽는다(차례의 맨 앞 하나). 의사랑이면 의사랑에 있는 것만 부른다(stepsOf)
     const emr = plan.filter((step) => step.fn === 'admin_uis_rows')
     const uis = (await all(emr.map((step) => rowsOf(id, step, full, today)))).flat().some(isUis)
     const steps = stepsOf(plan, uis ? 'uisarang' : 'bit')
     const asked = steps.map((step) => rowsOf(id, step, full, today))
-    const medians = more.peers === true && mine && !uis && want.kind === 'key' ? once(`peers|${want.key}`, () => reads.peers(want.key)) : null
+    const peersOf = () => (more.peers === true && mine && want.kind === 'key' ? once(`peers|${want.key}`, () => reads.peers(want.key)) : null)
+    const medians = uis ? null : peersOf()
     await all<unknown>([...asked, medians ?? Promise.resolve()])
     const rows = new Map<ReadStep, readonly unknown[]>()
     const saved = new Map<ReadStep, readonly SavedSnapshotRow[]>()
@@ -123,7 +124,9 @@ export function createLoader(reads: LoadReads = SERVER_READS) {
       if (step.fn === 'snapshot') saved.set(step, (await asked[i]) as readonly SavedSnapshotRow[])
       else rows.set(step, (await asked[i])!)
     }
-    return compareReady({ hospital: { id, name, own: mine, region: '' }, parts: { rows, saved }, span, today, peers: await medians })
+    // 의사랑은 저장본을 올린 병원만 견줄 수 있어, 저장본이 온 뒤에 가운데값을 읽는다
+    const peers = uis && [...saved.values()].some((list) => list.length > 0) ? peersOf() : medians
+    return compareReady({ hospital: { id, name, own: mine, region: '' }, parts: { rows, saved }, span, today, peers: await peers })
   }
 
   /**

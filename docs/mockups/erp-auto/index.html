@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>ERP 자동 마감 (의사랑) — 시안</title>
+<meta name="viewport" content="width=1440">
+<style>
+  :root{
+    --canvas:#F7F8FA;--surface:#FFFFFF;--line:#E5E7EB;--line-strong:#D1D5DB;--faint:#9CA3AF;--muted:#6B7280;
+    --ink-2:#374151;--ink:#111827;--accent:#2563EB;--accent-strong:#1D4ED8;--accent-soft:#EAF1FE;
+    --positive:#15803D;--positive-soft:#ECF7EF;--negative:#C2410C;--negative-soft:#FDF0EA;--warning:#B45309;--warning-soft:#FDF4E3;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"맑은 고딕","Malgun Gothic","Segoe UI",sans-serif;font-size:13px;color:var(--ink);background:#5B6B82;min-height:100vh}
+  .pick{position:fixed;top:0;left:0;right:0;z-index:50;background:#1F2937;color:#fff;font-size:12px;padding:6px 12px;display:flex;gap:6px;align-items:center}
+  .pick a{color:#C7D2FE;text-decoration:none;padding:2px 8px;border-radius:4px}
+  .pick a.on{background:#374151;color:#fff}
+  .desk{position:relative;min-height:100vh;padding:64px 0 80px;display:flex;justify-content:center;align-items:flex-start}
+  .desk.busy{background:linear-gradient(#5B6B82,#5B6B82)}
+  /* 창 */
+  .win{width:900px;background:var(--surface);border:1px solid #3B4B63;border-radius:8px;box-shadow:0 18px 48px rgba(0,0,0,.35);overflow:hidden}
+  .title{height:34px;display:flex;align-items:center;gap:8px;padding:0 0 0 12px;background:#fff;border-bottom:1px solid var(--line)}
+  .title .ico{width:16px;height:16px;border-radius:3px;background:var(--accent);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .title .t{flex:1;font-size:12px}
+  .title .b{width:46px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--ink-2)}
+  .status{display:flex;gap:24px;align-items:center;padding:10px 16px;background:var(--canvas);border-bottom:1px solid var(--line)}
+  .st{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%}
+  .ok{background:var(--positive)} .warn{background:var(--warning)} .bad{background:var(--negative)}
+  .st b{font-weight:600}
+  .st .sub{color:var(--muted)}
+  .next{margin-left:auto;background:var(--accent-soft);color:var(--accent-strong);padding:4px 10px;border-radius:4px;font-weight:600}
+  .tabs{display:flex;gap:2px;padding:10px 16px 0;border-bottom:1px solid var(--line)}
+  .tab{padding:8px 16px;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;color:var(--ink-2);text-decoration:none}
+  .tab.on{border-color:var(--line);background:#fff;color:var(--ink);font-weight:600;margin-bottom:-1px}
+  .body{padding:18px 20px 16px;min-height:470px}
+  .foot{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);background:var(--canvas)}
+  .foot .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border:1px solid var(--line-strong);border-radius:4px;background:#fff;color:var(--ink);font:inherit;white-space:nowrap}
+  .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.sm{height:26px;padding:0 10px;font-size:12px}
+  .grp{border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:14px}
+  .grp h3{margin:0 0 10px;font-size:13px;font-weight:600}
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .lab{width:110px;color:var(--ink-2);flex:none}
+  .help{color:var(--muted);font-size:12px;margin:6px 0 0;line-height:1.55}
+  .sel{height:28px;border:1px solid var(--line-strong);border-radius:4px;padding:0 8px;display:inline-flex;align-items:center;gap:14px;background:#fff}
+  .sel::after{content:"▾";color:var(--muted);font-size:10px}
+  .tog{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+  .tog i{width:36px;height:20px;border-radius:10px;background:var(--accent);position:relative;display:inline-block}
+  .tog i::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+  .day{display:inline-flex;width:34px;height:28px;align-items:center;justify-content:center;border:1px solid var(--line-strong);border-radius:4px}
+  .day.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-strong);font-weight:600}
+  .chk{display:inline-flex;align-items:center;gap:6px}
+  .box{width:15px;height:15px;border:1px solid var(--line-strong);border-radius:3px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;background:#fff}
+  .box.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .rad{width:15px;height:15px;border:1px solid var(--line-strong);border-radius:50%;display:inline-block;position:relative;background:#fff}
+  .rad.on{border-color:var(--accent)} .rad.on::after{content:"";position:absolute;left:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+  table{border-collapse:collapse;width:100%}
+  th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;height:30px;border-bottom:1px solid var(--line);padding:0 10px;white-space:nowrap}
+  td{height:36px;border-bottom:1px solid var(--line);padding:0 10px;white-space:nowrap;vertical-align:middle}
+  .codes{display:flex;gap:4px;align-items:center}
+  .chip{background:var(--canvas);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:12px}
+  .none{color:var(--faint)}
+  .sec{font-weight:600;margin:14px 0 2px} .sec:first-child{margin-top:0}
+  .about{color:var(--muted);font-size:12px;margin:0 0 6px}
+  .scroll{max-height:400px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600}
+  .p-ok{background:var(--positive-soft);color:var(--positive)}
+  .p-bad{background:var(--negative-soft);color:var(--negative)}
+  .p-warn{background:var(--warning-soft);color:var(--warning)}
+  .note{display:flex;gap:6px;align-items:flex-start;color:var(--muted);font-size:12px;margin-top:10px}
+  .inp{height:28px;border:1px solid var(--line-strong);border-radius:4px;padding:0 8px;display:inline-flex;align-items:center;background:#fff;min-width:90px}
+  /* 의사랑 흉내(돌 때 뒤 화면) */
+  .uis{width:1180px;height:700px;background:#ECEFF3;border:1px solid #3B4B63;border-radius:4px;box-shadow:0 10px 30px rgba(0,0,0,.3);position:relative;overflow:hidden}
+  .uis .bar{height:30px;background:#fff;border-bottom:1px solid #C9CED6;display:flex;align-items:center;padding:0 10px;font-size:12px;color:#444}
+  .uis .tb{height:48px;background:#F4F6F9;border-bottom:1px solid #C9CED6;display:flex;gap:6px;align-items:center;padding:0 8px}
+  .uis .tb span{width:62px;height:38px;background:#fff;border:1px solid #D5DAE1;border-radius:3px;font-size:11px;display:flex;align-items:center;justify-content:center;color:#444}
+  .uis .tb span.hot{outline:2px solid #F59E0B}
+  .uis .left{position:absolute;left:0;top:79px;bottom:0;width:200px;background:#fff;border-right:1px solid #C9CED6}
+  .uis .grid{position:absolute;left:210px;right:10px;background:repeating-linear-gradient(#fff 0 22px,#F2F4F7 22px 23px);border:1px solid #C9CED6}
+  /* 오른쪽 아래 작은 창 */
+  .toast{position:fixed;right:28px;bottom:28px;width:400px;background:#fff;border:1px solid #3B4B63;border-radius:8px;box-shadow:0 12px 36px rgba(0,0,0,.35);overflow:hidden;z-index:20}
+  .toast .th{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600}
+  .toast .tb2{padding:12px 14px}
+  .steps{margin:0;padding:0;list-style:none}
+  .steps li{display:flex;gap:8px;align-items:center;margin:6px 0}
+  .n{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:1px solid var(--line-strong);color:var(--muted)}
+  .n.done{background:var(--positive);border-color:var(--positive);color:#fff}
+  .n.now{background:var(--accent);border-color:var(--accent);color:#fff}
+  .prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+  .prog i{display:block;height:100%;background:var(--accent)}
+  .hide{display:none!important}
+  /* 코드 고르기 작은 창 */
+  .dlg{position:absolute;left:50%;top:150px;transform:translateX(-50%);width:520px;background:#fff;border:1px solid #3B4B63;border-radius:8px;box-shadow:0 18px 48px rgba(0,0,0,.4);z-index:30}
+  .shade{position:absolute;inset:0;background:rgba(17,24,39,.25);z-index:25}
+  .wrap{position:relative}
+</style>
+</head>
+<body>
+<div class="pick" id="pick">
+  <span>시안 상태:</span>
+  <a href="?s=auto">① 자동 채우기</a><a href="?s=codes">② 코드 설정</a><a href="?s=pick">③ 코드 고르기</a><a href="?s=erp">④ ERP 연결</a><a href="?s=log">⑤ 기록</a><a href="?s=wait">⑥ 기다리는 중</a><a href="?s=running">⑦ 채우는 중</a><a href="?s=done">⑧ 다 채움 알림</a><a href="?s=fail">⑨ 못 함 알림</a>
+</div>
+
+<div class="desk" id="desk">
+  <!-- 설정 창 -->
+  <div class="wrap" id="winWrap">
+  <div class="win" id="win">
+    <div class="title"><span class="ico">E</span><span class="t">ERP 자동 마감 (의사랑)</span><span class="b">—</span><span class="b">✕</span></div>
+    <div class="status" id="status">
+      <span class="st"><span class="dot ok" id="uisDot"></span><b>의사랑</b><span class="sub" id="uisText">통계 로그인됨</span></span>
+      <span class="st"><span class="dot ok"></span><b>ERP</b><span class="sub">로그인됨</span></span>
+      <span class="next" id="next">다음 채우기: 오늘 12/19(금) 19:30</span>
+    </div>
+    <div class="tabs">
+      <a class="tab" data-t="auto" href="?s=auto">자동 채우기</a>
+      <a class="tab" data-t="codes" href="?s=codes">코드 설정</a>
+      <a class="tab" data-t="erp" href="?s=erp">ERP 연결</a>
+      <a class="tab" data-t="log" href="?s=log">기록</a>
+    </div>
+
+    <!-- ① 자동 채우기 -->
+    <div class="body" data-p="auto">
+      <div class="grp">
+        <h3>저절로 채우기</h3>
+        <div class="row"><span class="lab">켜기</span><span class="tog"><i></i>켜짐</span></div>
+        <div class="row"><span class="lab">채울 시각</span><span class="sel">19 시</span><span class="sel">30 분</span></div>
+        <div class="row"><span class="lab">채울 요일</span>
+          <span class="day on">월</span><span class="day on">화</span><span class="day on">수</span><span class="day on">목</span><span class="day on">금</span><span class="day on">토</span><span class="day">일</span>
+        </div>
+        <div class="row"><span class="lab">채울 날</span>
+          <span class="chk"><span class="rad on"></span>그날 것</span>
+          <span class="chk" style="margin-left:14px"><span class="rad"></span>전날 것 (아침에 채울 때)</span>
+        </div>
+        <div class="row"><span class="lab">놓친 날</span><span class="chk"><span class="box on">✓</span>PC가 꺼져 있었거나 못 한 날도 다음에 채우기 (최근 7일까지)</span></div>
+        <p class="help">정한 시각이 되면, PC를 2분 동안 아무도 안 쓸 때 시작해요. 3~5분쯤 걸리고 그동안 의사랑 통계 화면이 저절로 움직여요.<br>
+        못 하면 10분 뒤에 다시 해요(세 번까지). 그래도 안 되면 기록에 까닭을 남기고 오른쪽 아래에 알려요.</p>
+      </div>
+      <div class="grp">
+        <h3>지금 채우기</h3>
+        <div class="row"><span class="lab">날짜</span><span class="sel">2026-12-19 (금)</span><button class="btn pri">지금 채우기</button></div>
+        <p class="help">ERP에 이미 적어 둔 날도 새 숫자로 덮어써요.</p>
+      </div>
+    </div>
+
+    <!-- ② 코드 설정 -->
+    <div class="body" data-p="codes">
+      <div class="row" style="margin-top:0">
+        <span>의사랑 코드 목록 <b>412개</b> <span class="sub" style="color:var(--muted)">(12/19 받음)</span></span>
+        <button class="btn sm">의사랑에서 다시 받기</button>
+        <span style="color:var(--muted);font-size:12px">기간별처방통계에서 코드와 이름만 받아요.</span>
+      </div>
+      <div class="scroll">
+        <p class="sec">치료별 건수 · 매출</p>
+        <p class="about">건수는 고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에, 매출은 고른 코드의 총액을 더해 업무일지 2 치료별 매출에 채워요.</p>
+        <table>
+          <tr><th style="width:150px">줄</th><th>건수로 셀 코드</th><th>매출로 셀 코드</th></tr>
+          <tr><td>씨암</td><td><span class="codes"><span class="chip">CA001 씨암주사</span><span class="chip">CA002</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">CA001</span><span class="chip">CA002</span><span class="chip">CA003</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>SONO</td><td><span class="codes"><span class="chip">SN010 초음파유도</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">SN010</span><span class="chip">SN011</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>관절조영</td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>도수</td><td><span class="codes"><span class="chip">DS30 도수30분</span><span class="chip">DS50</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">DS30</span><span class="chip">DS50</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>충격파</td><td><span class="codes"><span class="chip">ES01 체외충격파</span><button class="btn sm">고르기</button></span></td><td><span class="codes"><span class="chip">ES01</span><span class="chip">ES02</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>물리치료</td><td><span class="none">—</span></td><td><span class="codes"><span class="chip">MM101</span><span class="chip">MM102</span><span class="chip">외 6</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td><span class="inp" style="min-width:110px">기타1 · 영양주사</span></td><td><span class="none">—</span></td><td><span class="codes"><span class="chip">IV20</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td><span class="inp" style="min-width:110px">기타2</span></td><td><span class="none">—</span></td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+        </table>
+        <p class="sec">진료 · 치료현황만</p>
+        <p class="about">고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에 채워요.</p>
+        <table>
+          <tr><td style="width:150px">도수상담</td><td><span class="codes"><span class="chip">DC01</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>리푸스</td><td><span class="codes"><span class="none">고른 코드 없음</span><button class="btn sm">고르기</button></span></td></tr>
+          <tr><td>손발톱케어 · CT · 수술</td><td><span class="none">각 줄 고르기 (접힘 없이 줄마다 보임)</span></td></tr>
+        </table>
+        <p class="sec">운영 지표 · 환자현황</p>
+        <p class="about">ESWT Standard · Radial · 물리치료내원은 고른 코드의 총투여량을 더해 채워요. 물리치료내원은 일일수입통계 재진수에서 빼서 재진을 채워요.<br>
+        주사1회환자는 의사랑 합계로 셀 수 없어 ERP에서 직접 넣어요. 신환주사환자 · 신환주사건수는 씨암 · SONO 건수 코드로 세어 채워요.</p>
+      </div>
+    </div>
+
+    <!-- ④ ERP 연결 -->
+    <div class="body" data-p="erp">
+      <div class="grp">
+        <h3>ERP 창</h3>
+        <div class="row"><span class="lab">상태</span><span class="pill p-ok">● 로그인됨</span><span style="color:var(--muted)">12/19 09:12에 확인</span></div>
+        <div class="row"><span class="lab"></span><button class="btn">ERP 창 열기</button></div>
+        <p class="help">처음 한 번만 이 창에서 ERP에 로그인해 주세요. 로그인은 이 PC의 ERP 창에만 남고, 이 프로그램은 비밀번호를 저장하지 않아요.<br>
+        로그인이 풀리면 채우지 못하고 오른쪽 아래에 알려요.</p>
+      </div>
+      <div class="grp">
+        <h3>의사랑</h3>
+        <div class="row"><span class="lab">통계</span><span class="pill p-ok">● 로그인됨</span><span style="color:var(--muted)">FStat 6.0.0.9</span></div>
+        <p class="help">의사랑 비밀번호는 저장하지 않아요. 퇴근 전에 의사랑에 로그인해 둔 채로 두면 돼요.<br>
+        의사랑에서는 통계 화면의 보통 단추(검색 · 엑셀)만 눌러요. 의사랑 안의 자료는 바꾸지 않아요.</p>
+      </div>
+    </div>
+
+    <!-- ⑤ 기록 -->
+    <div class="body" data-p="log">
+      <table>
+        <tr><th>채운 날</th><th>언제</th><th>어떻게</th><th>결과</th><th>자세히</th></tr>
+        <tr id="r19"><td>12/19 (금)</td><td>12/19 19:33</td><td>저절로</td><td><span class="pill p-ok">채움 · 칸 46개</span></td><td>엑셀 6개 받음 · 읽은 뒤 지움</td></tr>
+        <tr><td>12/18 (목)</td><td>12/18 19:43</td><td>저절로</td><td><span class="pill p-ok">채움 · 칸 46개</span></td><td>PC를 쓰는 중이라 13분 기다렸다가 함</td></tr>
+        <tr><td>12/17 (수)</td><td>12/17 19:40</td><td>저절로 (두 번째)</td><td><span class="pill p-ok">채움 · 칸 46개</span></td><td>처음엔 ERP 창 응답 없음 → 10분 뒤 다시</td></tr>
+        <tr><td>12/16 (화)</td><td>12/17 08:52</td><td>놓친 날</td><td><span class="pill p-ok">채움 · 칸 46개</span></td><td>그날 PC가 꺼져 있었음</td></tr>
+        <tr><td>12/15 (월)</td><td>12/15 20:01</td><td>저절로 (세 번째)</td><td><span class="pill p-bad">못 함</span></td><td>의사랑 통계에 로그인이 안 돼 있었어요 <button class="btn sm">다시 하기</button></td></tr>
+        <tr><td>12/13 (토)</td><td>12/13 14:05</td><td>지금 채우기</td><td><span class="pill p-ok">채움 · 칸 44개</span></td><td>직접 넣을 칸 3개 남음</td></tr>
+      </table>
+      <p class="note">🔒 기록에는 날짜 · 결과 · 칸 수만 남아요. 받은 엑셀은 이 PC 안에서 읽은 뒤 바로 지우고, 밖으로 보내지 않아요.</p>
+    </div>
+
+    <div class="foot" id="foot">
+      <button class="btn">설정 내보내기</button><button class="btn">설정 가져오기</button>
+      <span class="sp"></span>
+      <span style="color:var(--muted);font-size:12px">판 1.0.0 · 새 판은 저절로 바뀌어요</span>
+      <button class="btn pri">저장</button>
+    </div>
+  </div>
+
+  <!-- ③ 코드 고르기 -->
+  <div class="shade hide" id="shade"></div>
+  <div class="dlg hide" id="dlg">
+    <div class="title"><span class="t" style="padding-left:2px">씨암 · 건수로 셀 코드 고르기</span><span class="b">✕</span></div>
+    <div style="padding:14px 16px">
+      <div class="row" style="margin-top:0"><span class="inp" style="flex:1">씨암</span><span style="color:var(--muted)">찾은 코드 5개</span></div>
+      <table>
+        <tr><th style="width:30px"></th><th>코드</th><th>이름</th><th>최근 30일 총투여량</th></tr>
+        <tr><td><span class="box on">✓</span></td><td>CA001</td><td>씨암유도 주사</td><td>212</td></tr>
+        <tr><td><span class="box on">✓</span></td><td>CA002</td><td>씨암유도 신경차단</td><td>87</td></tr>
+        <tr><td><span class="box"></span></td><td>CA003</td><td>씨암 조영제</td><td>41</td></tr>
+        <tr><td><span class="box"></span></td><td>CA010</td><td>씨암 판독</td><td>0</td></tr>
+        <tr><td><span class="box"></span></td><td>CA011</td><td>씨암 재료</td><td>12</td></tr>
+      </table>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn">닫기</button><button class="btn pri">고르기 (2개)</button></div>
+    </div>
+  </div>
+  </div>
+
+  <!-- 돌 때 뒤 화면: 의사랑 통계 흉내 -->
+  <div class="uis hide" id="uis">
+    <div class="bar">통계 — 의사랑 (흉내 그림)</div>
+    <div class="tb"><span>인원통계</span><span>진료통계</span><span>수입통계</span><span>청구통계</span><span>경영통계</span></div>
+    <div class="left"></div>
+    <div class="grid" style="top:120px;height:130px"></div>
+    <div class="grid" style="top:270px;bottom:10px"></div>
+  </div>
+</div>
+
+<!-- 오른쪽 아래 작은 창들 -->
+<div class="toast hide" id="tWait">
+  <div class="th"><span class="dot warn"></span>ERP 자동 마감 · 12/19 채우기 기다리는 중</div>
+  <div class="tb2">PC를 쓰는 중이라 기다리고 있어요. 2분 동안 아무도 안 쓰면 시작해요.
+    <div class="row" style="justify-content:flex-end;margin-bottom:0"><button class="btn sm">오늘은 건너뛰기</button><button class="btn sm pri">지금 시작</button></div></div>
+</div>
+<div class="toast hide" id="tRun">
+  <div class="th"><span class="dot" style="background:var(--accent)"></span>ERP 자동 마감 · 12/19 채우는 중</div>
+  <div class="tb2">
+    <ul class="steps">
+      <li><span class="n now">1</span><b>의사랑 엑셀 받기 3/6</b>&nbsp;<span style="color:var(--muted)">내원일별환자현황 위쪽 표</span></li>
+      <li><span class="n">2</span>마감 숫자 계산</li>
+      <li><span class="n">3</span>ERP에 채우기</li>
+    </ul>
+    <div class="prog"><i style="width:38%"></i></div>
+    <p class="help" style="margin-top:4px">마우스와 키보드를 만지지 마세요. 만지면 잠깐 멈췄다가 이어서 해요. 약 3분 남음.</p>
+    <div class="row" style="justify-content:flex-end;margin-bottom:0"><button class="btn sm">멈추기</button></div>
+  </div>
+</div>
+<div class="toast hide" id="tDone">
+  <div class="th"><span class="dot ok"></span>12/19 ERP 마감을 채웠어요</div>
+  <div class="tb2">칸 46개를 채웠어요. 받은 엑셀은 지웠어요.<br>
+    <span style="color:var(--warning)">직접 넣을 칸 1개:</span> 주사1회환자
+    <div class="row" style="justify-content:flex-end;margin-bottom:0"><button class="btn sm">기록 보기</button><button class="btn sm pri">ERP 열기</button></div></div>
+</div>
+<div class="toast hide" id="tFail">
+  <div class="th"><span class="dot bad"></span>12/19 ERP 마감을 못 채웠어요</div>
+  <div class="tb2">의사랑 통계에 로그인이 안 돼 있어요. 로그인해 두시면 <b>19:45</b>에 다시 해요 (두 번 남음).
+    <div class="row" style="justify-content:flex-end;margin-bottom:0"><button class="btn sm">오늘은 건너뛰기</button><button class="btn sm pri">지금 다시</button></div></div>
+</div>
+
+<script>
+  const s = new URLSearchParams(location.search).get('s') || 'auto'
+  const tabOf = { auto:'auto', codes:'codes', pick:'codes', erp:'erp', log:'log', wait:'auto', running:'auto', done:'log', fail:'log' }
+  const t = tabOf[s] || 'auto'
+  document.querySelectorAll('.pick a').forEach(a => { if (a.getAttribute('href') === '?s=' + s) a.classList.add('on') })
+  document.querySelectorAll('.tab').forEach(a => a.classList.toggle('on', a.dataset.t === t))
+  document.querySelectorAll('[data-p]').forEach(p => p.classList.toggle('hide', p.dataset.p !== t))
+  const show = id => document.getElementById(id).classList.remove('hide')
+  if (s === 'pick') { show('shade'); show('dlg') }
+  if (s === 'running') { document.getElementById('winWrap').classList.add('hide'); show('uis'); show('tRun');
+    document.querySelectorAll('.uis .tb span')[0].classList.add('hot') }
+  if (s === 'wait') { show('tWait'); document.getElementById('next').textContent = '12/19 채우기: PC 쓰는 중이라 기다림 (19:30부터)' }
+  if (s === 'done') show('tDone')
+  if (s === 'fail') { show('tFail'); const d = document.getElementById('uisDot'); d.className = 'dot bad';
+    document.getElementById('uisText').textContent = '통계에 로그인이 안 돼 있어요'; document.getElementById('next').textContent = '다시 해 보기: 오늘 19:45'
+    document.getElementById('r19').innerHTML = '<td>12/19 (금)</td><td>12/19 19:35</td><td>저절로 (첫 번째)</td><td><span class="pill p-warn">못 함 · 19:45 다시</span></td><td>의사랑 통계에 로그인이 안 돼 있어요</td>' }
+</script>
+</body>
+</html>

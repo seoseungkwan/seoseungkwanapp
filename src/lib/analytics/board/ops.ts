@@ -4,7 +4,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { StatsRowsData } from '@/workers/stats/helperData'
 import { docKey } from './docKey'
-import type { BoardAppt, BoardComputeInput } from './input'
+import { knownRun, type BoardAppt, type BoardComputeInput } from './input'
 import { NO_STAY_CODES, stayTotals, type StayTotals } from './stays'
 
 // 운영·예약 탭 합계 셈(spec stats-board REQ-10016 · design.md §3, 환자 자료 구역 — Worker 'board' 일).
@@ -51,7 +51,13 @@ export type OpsTotals = {
   prevAppts: OpsAppts | null
   stays?: StayTotals | null
   prevStays?: StayTotals | null
+  uisRsv?: OpsUisRsv
 }
+/**
+ * 의사랑 예약으로 셌을 때만 있는 칸(specs/uis-helper REQ-18119, 통계 Worker boardJob이 붙인다). months = 'YYYY-MM' → [예약, 안 옴](다 아는 달만) ·
+ * next = 다음 예약을 셀 수 있는 날부터 온 신환과 그 가운데 다음 예약이 있는 분(셀 수 있는 날이 없으면 null)
+ */
+export type OpsUisRsv = { months: Record<string, [total: number, missed: number]>; next: { fresh: number; booked: number } | null }
 
 /** 코드 나눔에 두는 접수 많은 코드 수(묶음 코드는 따로 늘 둔다) — 저장 몸 크기 */
 export const OPS_TOP_CODES = 30
@@ -69,7 +75,6 @@ const chartKey = (chart: string) => chart.trim().replace(/^0+/, '')
 export const dayKey = (chart: string, day: string) => `${chartKey(chart)}|${day}`
 const codeKey = (code: string) => `code:${code.toUpperCase()}`
 const week = () => [0, 0, 0, 0, 0, 0, 0]
-const covers = (rows: StatsRowsData, range: DateRange) => rows.from <= range.from && range.to <= rows.to
 
 /** 'HHmm' → 하루 분(모르면 null) */
 function minuteOf(time: string | null): number | null {
@@ -278,7 +283,7 @@ function lostOf(rows: StatsRowsData, appts: readonly BoardAppt[]): number | null
 
 export function computeOps(input: BoardComputeInput): OpsTotals {
   const { rows, range, prev, groups } = input
-  const hasPrev = prev !== null && covers(rows, prev)
+  const hasPrev = prev !== null && knownRun(input, prev) !== null
   let visits: OpsVisits | null = null
   let prevVisits: OpsPrevVisits | null = null
   if (rows.extra !== undefined) {

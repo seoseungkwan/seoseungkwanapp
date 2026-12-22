@@ -24,11 +24,11 @@ export type Block =
   /** places = 못 찾은 칸마다 짧은 이름(같은 이름이 겹칠 수 있다) */
   | { kind: 'cellsMissing'; places: string[] }
   | { kind: 'unexpected' }
-/** zero 진료 0건 · empty 넣을 숫자가 하나도 없음 · draft ERP에 저장하지 않은 입력이 남음 */
-export type SkipWhy = 'zero' | 'empty' | 'draft'
+/** zero 진료 0건 · empty 넣을 숫자가 하나도 없음 · draft ERP에 저장하지 않은 입력이 남음 · confirmed ERP에서 확정된 날(ERP 자동 마감 skipConfirmed, spec erp-auto AC-17013.4) */
+export type SkipWhy = 'zero' | 'empty' | 'draft' | 'confirmed'
 /** …Missing 저장 단추가 없거나 막혀 누르지 못함 */
 export type FailWhy = 'load' | 'w1Error' | 'w1Timeout' | 'w1Missing' | 'w2Error' | 'w2Timeout' | 'w2Missing'
-/** 채웠지만 넣지 못한 칸(짧은 이름): therapist 치료사별 입력 줄 · locked 잠긴 칸 · notFound 채우는 순간 화면에서 사라짐 */
+/** 채웠지만 넣지 못한 칸(짧은 이름): therapist 치료사별 입력 줄 · dept 진료과별 입력 줄 · locked 잠긴 칸 · notFound 채우는 순간 화면에서 사라짐 */
 export type KeptCell = { place: string; why: Skip }
 
 export type ScanSummary = {
@@ -59,9 +59,10 @@ export type RunSummary = {
 export type RangeView =
   | { kind: 'login'; hospital: string }
   | { kind: 'elsewhere' }
-  | { kind: 'scanning'; total: number; done: number }
+  /** auto = ERP 자동 마감이 넣은 쪽지(spec erp-auto AC-17013.7) */
+  | { kind: 'scanning'; total: number; done: number; auto?: true }
   | { kind: 'confirm'; hospital: string; scan: ScanSummary }
-  | { kind: 'running'; total: number; saved: number; current: string; stopping?: boolean }
+  | { kind: 'running'; total: number; saved: number; current: string; stopping?: boolean; auto?: true }
   | { kind: 'stopped'; run: RunSummary }
   | { kind: 'blocked'; block: Block; run: RunSummary }
   | { kind: 'end'; run: RunSummary }

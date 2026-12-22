@@ -138,8 +138,8 @@ function LoadingView({ tool, head = tool, progress }: { tool: EntryTool; head?: 
   )
 }
 
-/** head가 null이면 머리가 따로 있다(정기 주사) */
-function ErrorView({ head, code, reason, onReload }: { head: ListTool | null; code: string; reason?: string; onReload(): void }) {
+/** head가 null이면 머리가 따로 있다(정기 주사). others가 거짓이면 다른 도구도 같은 까닭으로 못 쓴다(의사랑은 자료가 하나다) */
+export function ErrorView({ head, code, reason, onReload, others = true }: { head: ListTool | null; code: string; reason?: string; onReload(): void; others?: boolean }) {
   return (
     <>
       {head && <ListHead tool={head} />}
@@ -157,7 +157,7 @@ function ErrorView({ head, code, reason, onReload }: { head: ListTool | null; co
           <button type="button" className={`${ds.button.secondary} max-md:w-full`} onClick={onReload}>
             다시 불러오기
           </button>
-          <span className="text-small text-muted">다른 도구는 그대로 쓸 수 있어요.</span>
+          {others && <span className="text-small text-muted">다른 도구는 그대로 쓸 수 있어요.</span>}
         </div>
       </div>
     </>

@@ -7,6 +7,7 @@ import { GoogleSheetAuto } from '@/components/gsheet/auto/GoogleSheetAuto'
 import { KakaoAuto } from '@/components/kakao/auto/KakaoAuto'
 import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
 import { PointerGlow } from '@/components/ui/PointerGlow'
+import { UisPullProvider } from '@/components/uispull/UisPullProvider'
 import { AccountMenu } from './AccountMenu'
 import { DeskGate } from './DeskGate'
 import { HospitalBrand } from './HospitalBrand'
@@ -65,7 +66,10 @@ const INNER = 'mx-auto w-[min(89%,1540px)]'
 // 열린 창 이름(claim-learn AC-9313.5): OpenTabsAnswer도 늘 그린다 — 아무것도 그리지 않고, 다른 창이 물으면 지금 화면의 메뉴 이름만 답한다(비트 연결이 다른 창에 있다는 안내가 어느 창인지 보인다)
 // 공지 확인(spec announce AC-2758.1·AC-2758.7): 데스크가 아니면 그 다음에 AnnounceLive를 그린다 — 켤 때·60초마다 안 읽은 공지를 묻고 탭 숫자를 맞추며
 // 안 읽은 공지를 가운데 창으로 띄운다(띄울 글이 없으면 아무것도 그리지 않는다). 보는 중이면 숫자만 맞추고 창은 없다. 데스크는 묻지도 띄우지도 않는다
+// 의사랑 자료 불러오기(spec uis-helper 7절): 내 의원 화면이면(데스크 · 보는 중 · 체험판 아님) UisPullProvider가 본문을 싸 탭을 옮겨도 이어진다.
+// 그리는 것은 없고, 의사랑 병원이 아니면 아무 일도 하지 않는다. 의원 번호(hospitalId)는 원장일 때만 온다
 export function AppShell({
+  hospitalId = null,
   hospitalName,
   email,
   isAdmin,
@@ -74,6 +78,8 @@ export function AppShell({
   viewing = null,
   children,
 }: {
+  /** 내 의원 번호. 데스크 · 체험판은 없다 */
+  hospitalId?: string | null
   hospitalName: string
   email: string
   isAdmin: boolean
@@ -94,6 +100,8 @@ export function AppShell({
   )
   const gated = hiddenTabs.length > 0 ? <TabGate hidden={hiddenTabs}>{page}</TabGate> : page
   const body = viewing ? <ViewGate viewing={viewing}>{gated}</ViewGate> : gated
+  const own = !desk && !viewing ? hospitalId : null
+  const pulled = own === null ? body : <UisPullProvider hospitalId={own}>{body}</UisPullProvider>
   const hidden = viewing ? [...hiddenTabs, ...VIEW_HIDDEN_TABS.filter((path) => !hiddenTabs.includes(path))] : hiddenTabs
   return (
     <ShellRoot className="group/app app-ui flex min-h-dvh flex-col bg-canvas text-ink">
@@ -145,7 +153,7 @@ export function AppShell({
           hidden={hidden}
           className={`${INNER} pt-6 lg:group-has-[[data-wide-page]]/app:w-full lg:group-has-[[data-wide-page]]/app:px-6 pb-12 max-md:pt-4 max-md:pb-8 print:w-full print:p-0`}
         >
-          <HiddenTabsProvider hidden={hiddenTabs}>{body}</HiddenTabsProvider>
+          <HiddenTabsProvider hidden={hiddenTabs}>{pulled}</HiddenTabsProvider>
         </ViewStage>
       </main>
     </ShellRoot>

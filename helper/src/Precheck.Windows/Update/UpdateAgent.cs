@@ -43,6 +43,12 @@ public sealed class UpdateAgentParts
     /// <summary>지금 도우미 판(HelperVersion.Value).</summary>
     public string CurrentVersion { get; set; } = "";
 
+    /// <summary>어느 도우미의 새 판인가(처음 값 = 비트 도우미).</summary>
+    public UpdateProduct Product { get; set; } = UpdateProduct.Bit;
+
+    /// <summary>다시 받지 않을 판인가(의사랑 도우미: 바꾸다 되돌아온 판). 참이면 받지 않고 Skipped.</summary>
+    public Func<string, bool> Refused { get; set; } = _ => false;
+
     /// <summary>지금 시각(UTC).</summary>
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -188,7 +194,7 @@ public sealed class UpdateAgent : IDisposable
         UpdateManifest? manifest;
         try
         {
-            manifest = UpdateManifest.Parse(parts.FetchManifest());
+            manifest = UpdateManifest.Parse(parts.FetchManifest(), parts.Product);
         }
         catch (UpdateFetchException e)
         {
@@ -207,7 +213,7 @@ public sealed class UpdateAgent : IDisposable
             return UpdateStep.NoUpdate;
         }
         if (pending != null && pending.Manifest.Version == manifest.Version) return UpdateStep.Busy;
-        if (state.IsSkipped(manifest.Version, now)) return UpdateStep.Skipped;
+        if (state.IsSkipped(manifest.Version, now) || parts.Refused(manifest.Version)) return UpdateStep.Skipped;
 
         byte[] zip;
         try
@@ -218,7 +224,7 @@ public sealed class UpdateAgent : IDisposable
         {
             return Failed(state, manifest.Version, now, e.Code);
         }
-        var result = PackageCheck.Verify(zip, manifest, parts.PublicKey);
+        var result = PackageCheck.Verify(zip, manifest, parts.PublicKey, parts.Product);
         if (!result.Ok) return Failed(state, manifest.Version, now, result.Code ?? UpdateErrors.Zip);
 
         pending = new Pending(manifest, result.Files);

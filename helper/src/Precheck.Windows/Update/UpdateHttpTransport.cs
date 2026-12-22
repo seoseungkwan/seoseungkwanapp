@@ -24,8 +24,15 @@ public sealed class UpdateHttpTransport : IUpdateTransport
 
     private readonly Func<Uri, Uri> route;
     private readonly TimeSpan limit;
+    private readonly string userAgent = UserAgent;
 
     public UpdateHttpTransport() : this(uri => uri, MaxTime) { }
+
+    /// <summary>의사랑 도우미처럼 다른 프로그램이 쓸 때: 요청 머리 User-Agent만 다르다.</summary>
+    public UpdateHttpTransport(string userAgent) : this()
+    {
+        this.userAgent = userAgent ?? throw new ArgumentNullException(nameof(userAgent));
+    }
 
     /// <summary>시험용: 검사를 지난 주소를 route로 돌려(127.0.0.1 가짜 서버) 보내고, 한도를 짧게 둔다.</summary>
     internal UpdateHttpTransport(Func<Uri, Uri> route, TimeSpan limit)
@@ -62,7 +69,7 @@ public sealed class UpdateHttpTransport : IUpdateTransport
         web.Timeout = ms;
         web.ReadWriteTimeout = ms;
         web.KeepAlive = false;
-        web.UserAgent = UserAgent;
+        web.UserAgent = userAgent;
         web.Accept = "*/*";
 
         HttpWebResponse response;

@@ -169,7 +169,11 @@ function notesOf(src: BoardSources): BoardData['notes'] {
   return { helperOld, uisarang: false, uisCaps: caps }
 }
 
-export function collectAll(src: BoardSources): BoardData {
+/** 의사랑 예약으로 셀 때는 웹앱 예약 탭 줄을 보지 않는다(specs/uis-helper AC-18119.2 — 둘을 더하지 않음) */
+const uisBooks = (src: BoardSources) => (src.uis?.caps.rsvGap ?? src.totals?.ops?.uisRsv) !== undefined
+
+export function collectAll(given: BoardSources): BoardData {
+  const src = uisBooks(given) ? { ...given, calendar: null } : given
   return {
     period: src.period,
     clinic: {

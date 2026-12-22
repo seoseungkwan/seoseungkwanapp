@@ -44,8 +44,8 @@ export function deleteHospital(hospitalId: string, name: string): Promise<void> 
   return call('admin_delete_hospital', { p_hospital_id: hospitalId, p_name: name }, '의원을 삭제하지 못했어요')
 }
 
-/** 파일 길이 '{의원 번호}/…'인 바구니(DB 정책 '삭제한 의원 파일 …'과 같은 다섯) */
-export const HOSPITAL_FILE_BUCKETS = ['form-backgrounds', 'clinic-logos', 'staff-files', 'inventory-photos', 'location-photos'] as const
+/** 파일 길이 '{의원 번호}/…'인 바구니(DB 정책 '삭제한 의원 파일 …'과 같은 여섯) */
+export const HOSPITAL_FILE_BUCKETS = ['form-backgrounds', 'clinic-logos', 'staff-files', 'inventory-photos', 'location-photos', 'uis-books'] as const
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const LIST_MAX = 1000
 const REMOVE_MAX = 100

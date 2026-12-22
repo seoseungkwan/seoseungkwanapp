@@ -59,8 +59,8 @@ describe('고시·공지 모으기 경로 (notices AC-7416.3)', () => {
   })
 
   it('AC-7416.3·AC-18205.1: 공개 경로는 /, /login, /auth/callback과 모으기 경로, 조용한 쪽 다섯뿐이다', () => {
-    const candidates = ['/', '/login', '/auth/callback', COLLECT, '/quiet', '/signup', '/pending', '/dashboard', '/admin', '/notices', '/api/ai/notices/ask']
-    expect(candidates.filter(isPublicPath)).toEqual(['/', '/login', '/auth/callback', COLLECT, '/quiet'])
+    const candidates = ['/', '/login', '/auth/callback', COLLECT, '/quiet', '/uis-pull', '/uis-pull/x', '/signup', '/pending', '/dashboard', '/admin', '/notices', '/api/ai/notices/ask']
+    expect(candidates.filter(isPublicPath)).toEqual(['/', '/login', '/auth/callback', COLLECT, '/quiet', '/uis-pull'])
   })
 })
 

@@ -15,7 +15,9 @@ import { ExcelPreview, downloadTemplate } from './ExcelImport'
 import { ItemsTool } from './ItemsTool'
 import { MonthlyTool } from './MonthlyTool'
 import { ReceiptsTool } from './ReceiptsTool'
+import { RxSourceContext } from './rxSource'
 import { UseTool, unitFrom, unitHref } from './UseTool'
+import { useUisRxSource } from './useUisRxSource'
 
 // 재고 화면 (spec inventory REQ-7512 AC-7512.3, design.md 6절 TASK-15, 시안 docs/mockups/inventory ?s=list·count·in-list·month·excel·bit).
 // h1 "재고" → 도구 탭(주소 ?tool=list|count|in|month|use, 처음·모르는 값은 목록) → 고른 도구.
@@ -58,6 +60,8 @@ export function InventoryScreen({ today }: { today: string }) {
   const router = useRouter()
   const tool = inventoryToolFrom(params?.getAll('tool') ?? [])
   const readOnly = useReadOnly()
+  const source = useUisRxSource(today)
+  const pickText = `${source.codeWord}에서 고르기`
 
   const [saves, setSaves] = useState<Record<SavedBy, number>>({ items: 0, alerts: 0, other: 0 })
   const [excelFile, setExcelFile] = useState<File | null>(null)
@@ -114,9 +118,9 @@ export function InventoryScreen({ today }: { today: string }) {
     const target =
       opener?.isConnected === true
         ? opener
-        : Array.from(screenRef.current?.querySelectorAll('button') ?? []).find((button) => button.textContent?.trim() === '비트 코드에서 고르기')
+        : Array.from(screenRef.current?.querySelectorAll('button') ?? []).find((button) => button.textContent?.trim() === pickText)
     target?.focus()
-  }, [bitOpen])
+  }, [bitOpen, pickText])
 
   const onManualReceipt = useCallback(() => {
     setManual(true)
@@ -179,13 +183,15 @@ export function InventoryScreen({ today }: { today: string }) {
         </nav>
       </div>
       <div className="mt-6 max-md:mt-4">
-        {/* 세기 도구는 한 번 열면 숨기기만 한다(적던 센 수를 잃지 않게) */}
-        {countOpened && (
-          <div hidden={tool !== 'count'}>
-            <CountTool today={today} reloadKey={all} onChanged={otherChanged} onManualReceipt={onManualReceipt} />
-          </div>
-        )}
-        {body}
+        <RxSourceContext.Provider value={source}>
+          {/* 세기 도구는 한 번 열면 숨기기만 한다(적던 센 수를 잃지 않게) */}
+          {countOpened && (
+            <div hidden={tool !== 'count'}>
+              <CountTool today={today} reloadKey={all} onChanged={otherChanged} onManualReceipt={onManualReceipt} />
+            </div>
+          )}
+          {body}
+        </RxSourceContext.Provider>
       </div>
     </div>
   )

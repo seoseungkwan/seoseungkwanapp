@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- spec erp-auto TASK-4: 가짜 의사랑 통계(FStat). 진짜와 같은 AutomationId · 같은 창 차례(design.md 6절, 따라 보기 1.1).
+       환자 값은 없다. 표 글은 가짜 낱말뿐이다. 프로세스 이름이 진짜와 같게 FStat.exe로 나온다 -->
+  <Import Project="../../ErpAuto.props" Condition="Exists('../../ErpAuto.props')" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <AssemblyName>FStat</AssemblyName>
+    <RootNamespace>FakeFStat</RootNamespace>
+    <FileVersion>6.0.0.9</FileVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+</Project>

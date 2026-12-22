@@ -48,7 +48,7 @@ public sealed class PackageResult
 
 /// <summary>
 /// 받은 새 판 zip 검사(spec helper-direct AC-10809.1~.3, design.md 7.2): 크기 → SHA-256 → RSA-SHA256(PKCS#1 v1.5) 서명 → zip 항목.
-/// 바꿀 파일은 <c>app/</c> 바로 아래 <c>.exe</c>·<c>.exe.config</c>·<c>.dll</c>뿐이고 <c>app/PrecheckHelper.exe</c>가 꼭 있어야 한다.
+/// 바꿀 파일은 <c>app/</c> 바로 아래 <c>.exe</c>·<c>.exe.config</c>·<c>.dll</c>뿐이고 <c>app/PrecheckHelper.exe</c>(의사랑 도우미는 그 이름표의 exe 모두)가 꼭 있어야 한다.
 /// app/ 밖 파일(install.cmd·install.ps1·uninstall.ps1·host-manifest.json·README.md 등)은 넣지 않고 넘긴다.
 /// 어느 항목이든 <c>..</c>·<c>.</c>·빈 칸·절대 경로·드라이브·역슬래시·제어 글자가 있으면 zip 전체를 버린다.
 /// </summary>
@@ -79,14 +79,14 @@ public static class PackageCheck
 
     private const string BadNameChars = "\\:<>\"|?*";
 
-    /// <summary>zip 바이트를 알림 파일·공개 열쇠로 검사한다. 예외를 던지지 않고 결과 하나를 돌려준다.</summary>
-    public static PackageResult Verify(byte[]? zip, UpdateManifest? manifest, RSAParameters publicKey)
+    /// <summary>zip 바이트를 알림 파일·공개 열쇠로 검사한다. 예외를 던지지 않고 결과 하나를 돌려준다. product가 없으면 비트 도우미.</summary>
+    public static PackageResult Verify(byte[]? zip, UpdateManifest? manifest, RSAParameters publicKey, UpdateProduct? product = null)
     {
         if (zip == null || zip.Length == 0 || zip.Length > UpdateHosts.ZipMaxBytes) return PackageResult.Fail(UpdateErrors.Zip);
         if (manifest == null) return PackageResult.Fail(UpdateErrors.Manifest);
         if (!string.Equals(Sha256Hex(zip), manifest.Sha256, StringComparison.Ordinal)) return PackageResult.Fail(UpdateErrors.Hash);
         if (!SignatureOk(zip, manifest.SignatureBytes(), publicKey)) return PackageResult.Fail(UpdateErrors.Signature);
-        var files = ReadApp(zip);
+        var files = ReadApp(zip, (product ?? UpdateProduct.Bit).MainExes);
         return files == null ? PackageResult.Fail(UpdateErrors.Zip) : PackageResult.Pass(files);
     }
 
@@ -123,7 +123,7 @@ public static class PackageCheck
     }
 
     /// <summary>항목을 모두 보고 바꿀 파일을 읽는다. 하나라도 틀리면 null.</summary>
-    private static List<PackageFile>? ReadApp(byte[] zip)
+    private static List<PackageFile>? ReadApp(byte[] zip, IReadOnlyList<string> mainExes)
     {
         try
         {
@@ -131,7 +131,7 @@ public static class PackageCheck
             if (archive.Entries.Count > MaxEntries) return null;
             var files = new List<PackageFile>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var hasMain = false;
+            var missing = new HashSet<string>(mainExes, StringComparer.OrdinalIgnoreCase);
             long total = 0;
             foreach (var entry in archive.Entries)
             {
@@ -158,10 +158,10 @@ public static class PackageCheck
                 if (entry.Length < 0 || total > MaxUnpackedBytes) return null;
                 var bytes = ReadEntry(entry, MaxUnpackedBytes - (total - entry.Length));
                 if (bytes == null) return null;
-                if (string.Equals(name, MainExe, StringComparison.OrdinalIgnoreCase)) hasMain = true;
+                missing.Remove(name);
                 files.Add(new PackageFile(name, bytes));
             }
-            return hasMain ? files : null;
+            return missing.Count == 0 ? files : null;
         }
         catch (InvalidDataException)
         {

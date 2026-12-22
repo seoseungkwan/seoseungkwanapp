@@ -21,7 +21,7 @@ import { KakaoSendPanel } from './KakaoSendPanel'
 import { dayLabel } from './periods'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { MissedRows, NoPhoneBox, ReservationRows } from './rows/ReservationRows'
-import { readAtText, type ReservationsRead } from './useBitList'
+import { readAtText, type ListSource, type ReservationsRead } from './useBitList'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 
 // 예약 문자 명단 도구(spec patients-bit-lists AC-2803.0~2803.9·2802.4, 시안 toolReservations). FollowupTool과 같은 방식이다:
@@ -32,14 +32,30 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // [엑셀로 받기](spec patients-excel AC-9601)는 [명단 복사] 묶음 다음 새 묶음이고 지금 고르기를 실어 Worker가 만든 파일을 받는다(차트번호는 Worker가 채운다).
 // '지난 예약 · 안 오신 분' 칸에는 없다
 
-const EMPTY = '이 날 예약하신 분이 없어요. 비트에 예약 대기를 채운 뒤 [다시 불러오기]를 눌러 주세요.'
+// 의사랑(uis) 글: 예약 시각 · 취소를 모르고, 새 예약은 대시보드에서 불러온다(spec uis-helper AC-18115.2)
+const EMPTY: Record<ListSource, string> = {
+  bit: '이 날 예약하신 분이 없어요. 비트에 예약 대기를 채운 뒤 [다시 불러오기]를 눌러 주세요.',
+  uis: '이 날 예약하고 아직 안 오신 분이 없어요.',
+}
+const UNKNOWN_DAY = '예약을 아직 안 불러온 날이에요. 대시보드의 [자료 불러오기]를 눌러 주세요.'
 const MISSED_EMPTY = '이 기간에 안 오신 분이 없어요.'
+const MISSED_UNKNOWN = '예약을 불러오면 안 오신 분이 여기 보여요.'
 const KAKAO_WAIT = '예약을 불러오는 중이에요'
 const NO_PHONES = '복사할 명단이 없어요. 모두 번호 없는 분이에요.'
-const ALL_SENT = '모두 보냈어요. 새 예약이 들어오면 [다시 불러오기]를 눌러 주세요.'
+const ALL_SENT: Record<ListSource, string> = {
+  bit: '모두 보냈어요. 새 예약이 들어오면 [다시 불러오기]를 눌러 주세요.',
+  uis: '모두 보냈어요. 새 예약이 들어오면 대시보드의 [자료 불러오기]를 눌러 주세요.',
+}
 // 시안 글(AC-2803.3 글 뒤에 [보냄으로 표시] 안내 한 문장이 더 있다)
-const GUIDE = '명단 넷째 칸은 예약 시각이에요(문구의 [*2*] 자리). 번호 없는 분은 복사에서 빠져요. 문자를 보낸 뒤 [보냄으로 표시]를 눌러 두면 나중에 예약이 더 들어와도 안 보낸 분만 복사돼요.'
-const MISSED_NOTE = '예약한 날 진료 접수가 없는 분이에요. 비트는 미리 취소한 예약과 안 오신 예약을 똑같이 ‘예약 취소’로 바꿔서 함께 세요.'
+const GUIDE_END = '번호 없는 분은 복사에서 빠져요. 문자를 보낸 뒤 [보냄으로 표시]를 눌러 두면 나중에 예약이 더 들어와도 안 보낸 분만 복사돼요.'
+const GUIDE: Record<ListSource, string> = {
+  bit: `명단 넷째 칸은 예약 시각이에요(문구의 [*2*] 자리). ${GUIDE_END}`,
+  uis: `의사랑에서 예약 시각을 알 수 없어 명단 넷째 칸은 예약 날짜예요(문구의 [*2*] 자리). ${GUIDE_END}`,
+}
+const MISSED_NOTE: Record<ListSource, string> = {
+  bit: '예약한 날 진료 접수가 없는 분이에요. 비트는 미리 취소한 예약과 안 오신 예약을 똑같이 ‘예약 취소’로 바꿔서 함께 세요.',
+  uis: '예약한 날 진료 기록이 없는 분이에요. 의사랑 표에는 미리 취소했는지가 없어 취소하신 분도 함께 세요.',
+}
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
 const MARKS_BLOCKED = '보냄 표시를 불러오지 못해 [보냄]을 쓸 수 없어요.'
 // 지난 예약 칸은 처음에 10건까지 보인다(AC-2803.5. rows/ReservationRows와 같은 수)
@@ -107,6 +123,18 @@ export function ReadSummary({ readAt, onReload, children }: { readAt: number; on
         다시 불러오기
       </button>
     </p>
+  )
+}
+
+/** 무엇을 모르는 명단인지(이 PC의 의사랑 자료만, spec uis-helper REQ-18115). 환자 값은 없다 */
+export function LocalNotes({ notes = [] }: { notes?: readonly string[] }) {
+  if (notes.length === 0) return null
+  return (
+    <div className="mt-4 space-y-1 rounded-control bg-canvas px-4 py-3 text-small text-ink-2">
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </div>
   )
 }
 
@@ -196,7 +224,7 @@ function useTemplates(active: boolean) {
 }
 
 /** 결과 줄(시안 rsvNoteLine): 알림 + [보냄으로 표시 (N명)], 모두 보냈으면 그 안내. 처음부터 있는 role="status"라 바뀐 글을 읽어 준다 */
-function NoticeLine({ notice, toMark, allSent, onMark }: { notice: CopyNotice; toMark: number; allSent: boolean; onMark(): void }) {
+function NoticeLine({ notice, toMark, allSent, onMark }: { notice: CopyNotice; toMark: number; allSent: string | null; onMark(): void }) {
   return (
     <p role="status" className="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-small text-ink-2">
       {notice &&
@@ -213,14 +241,17 @@ function NoticeLine({ notice, toMark, allSent, onMark }: { notice: CopyNotice; t
           보냄으로 표시 ({toMark}명)
         </button>
       )}
-      {toMark === 0 && allSent && <span>{ALL_SENT}</span>}
+      {toMark === 0 && allSent !== null && <span>{allSent}</span>}
     </p>
   )
 }
 
-/** 지난 예약 요약 줄(AC-2803.6). 숫자만 굵게(시안 .ratio) */
-function MissedSummaryLine({ summary }: { summary: MissedSummary }) {
-  if (summary.total === 0) return <p className="mt-3 text-body text-ink-2">이 기간에 예약이 없어요.</p>
+/** 지난 예약 요약 줄(AC-2803.6). 숫자만 굵게(시안 .ratio). 예약을 안 불러온 날(의사랑)은 0건으로 치지 않고 며칠인지 말한다 */
+function MissedSummaryLine({ summary, days }: { summary: MissedSummary; days: number }) {
+  const { blank = 0 } = summary
+  if (blank === days) return <p className="mt-3 text-body text-ink-2">이 기간 예약은 아직 안 불러왔어요.</p>
+  const left = blank > 0 ? ` 예약을 안 불러온 ${blank}일은 빼고 셌어요.` : ''
+  if (summary.total === 0) return <p className="mt-3 text-body text-ink-2">이 기간에 예약이 없어요.{left}</p>
   return (
     <p className="mt-3 text-body text-ink-2">
       예약 <b className="font-semibold text-ink">{formatCount(summary.total)}건</b> 중 안 오신 분{' '}
@@ -228,9 +259,13 @@ function MissedSummaryLine({ summary }: { summary: MissedSummary }) {
         {formatCount(summary.missed)}건 · {summary.percent}%
       </b>{' '}
       · 아직 안 오신 분 <b className="font-semibold text-ink">{formatCount(summary.notYet)}명</b>
+      {left !== '' && ` ·${left}`}
     </p>
   )
 }
+
+/** 단추의 인원수. 그날 예약을 안 불러왔으면 0명이 아니라 모름 */
+const countText = (count: number | null) => (count === null ? '모름' : `${count}명`)
 
 type Listed = Omit<FilteredReservations, 'type' | 'tool'>
 type Preset = ReservationPick['preset']
@@ -244,6 +279,7 @@ const MISSED_PERIODS: readonly (readonly [MissedDays, string])[] = [
 ]
 
 export function ReservationTool({
+  source = 'bit',
   read,
   storeCode,
   clinic,
@@ -256,7 +292,8 @@ export function ReservationTool({
   head,
   kakao,
 }: {
-  /** 다 읽은 결과(useBitList). 바뀌면(다시 읽음) 고른 것 그대로 다시 묻는다 */
+  source?: ListSource
+  /** 다 읽은 결과(useBitList · useUisLists). 바뀌면(다시 읽음) 고른 것 그대로 다시 묻는다 */
   read: ReservationsRead
   /** 표시 저장을 못 불러온 번호. 모르면(아직 불러오는 중) 없다 */
   storeCode?: string | null
@@ -317,7 +354,7 @@ export function ReservationTool({
         if (message.type === 'filtered') {
           if (message.tool !== 'reservations') return
           askedFilters.current = Math.max(0, askedFilters.current - 1)
-          setListed({ day: message.day, rows: message.rows, copy: message.copy, missed: message.missed, marksLoaded: message.marksLoaded })
+          setListed({ day: message.day, unknown: message.unknown, rows: message.rows, copy: message.copy, missed: message.missed, marksLoaded: message.marksLoaded })
           setWaiting(askedFilters.current > 0)
           return
         }
@@ -413,7 +450,7 @@ export function ReservationTool({
 
   const summary = listed && (
     <ReadSummary readAt={read.readAt} onReload={reload}>
-      <b className="font-semibold text-ink">{rows.length}명</b>
+      <b className="font-semibold text-ink">{listed.unknown ? '모름' : `${rows.length}명`}</b>
       {/* 표시를 못 불러오면 보냈는지 모른다 */}
       {rows.length > 0 && !marksBlocked && ` · 아직 안 보낸 분 ${rows.filter((row) => !row.sent).length}명`}
     </ReadSummary>
@@ -431,8 +468,8 @@ export function ReservationTool({
           <Segments<Preset>
             label="날짜"
             options={[
-              ['tomorrow', `내일 · ${dayCounts.tomorrow}명`],
-              ['after', `모레 · ${dayCounts.after}명`],
+              ['tomorrow', `내일 · ${countText(dayCounts.tomorrow)}`],
+              ['after', `모레 · ${countText(dayCounts.after)}`],
               ['custom', '직접'],
             ]}
             value={preset}
@@ -464,6 +501,7 @@ export function ReservationTool({
         )}
       </div>
       {note && <p className={HELP}>{note}</p>}
+      <LocalNotes notes={read.notes} />
 
       {listed && marksBlocked && storeCode && (
         <div className="mt-3">
@@ -518,8 +556,8 @@ export function ReservationTool({
           </div>
         )}
       </div>
-      <NoticeLine notice={notice} toMark={toMark.length} allSent={allSent} onMark={markCopied} />
-      <p className={HELP}>{GUIDE}</p>
+      <NoticeLine notice={notice} toMark={toMark.length} allSent={allSent ? ALL_SENT[source] : null} onMark={markCopied} />
+      <p className={HELP}>{GUIDE[source]}</p>
       {kakao && real && kakaoOpen && (
         <KakaoSendPanel
           src="res"
@@ -542,7 +580,7 @@ export function ReservationTool({
       )}
 
       {listed && <NoPhoneBox rows={rows} />}
-      {listed && <ReservationRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
+      {listed && <ReservationRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={listed.unknown ? UNKNOWN_DAY : EMPTY[source]} />}
 
       <section aria-labelledby={missedTitleId} className="mt-8 border-t border-line pt-6">
         <h3 id={missedTitleId} className="text-subtitle font-semibold text-ink">
@@ -560,8 +598,8 @@ export function ReservationTool({
             <Check label="아직 안 오신 분만" checked={notYetOnly} onChange={setNotYetOnly} />
           </div>
         </div>
-        {missed && <MissedSummaryLine summary={missed.summary} />}
-        <p className={HELP}>{MISSED_NOTE}</p>
+        {missed && <MissedSummaryLine summary={missed.summary} days={days} />}
+        <p className={HELP}>{MISSED_NOTE[source]}</p>
         <div className="mt-3">
           <CopyButton
             text={missedText}
@@ -573,7 +611,7 @@ export function ReservationTool({
           />
         </div>
         <CopyNoticeLine notice={missedNotice} />
-        {missed && <MissedRows rows={missed.rows} expanded={missedAll} emptyText={MISSED_EMPTY} />}
+        {missed && <MissedRows rows={missed.rows} expanded={missedAll} emptyText={missed.summary.blank === days ? MISSED_UNKNOWN : MISSED_EMPTY} marked={source === 'bit'} />}
         {missed && missed.rows.length > SHOWN && (
           <p className="mt-2">
             <button type="button" className={SMALL_TEXT_BUTTON} aria-expanded={missedAll} onClick={() => setMissedAll((open) => !open)}>

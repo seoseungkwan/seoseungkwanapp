@@ -331,7 +331,7 @@ describe('AC-10006.2 · AC-10003.3 보는 중 통째 저장본', () => {
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-12701.1·AC-10040.4·AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음)은 연결 ready에서 저장본을 읽어 바로 그리고, 의사랑 의원은 저장본을 읽지 않는다', async () => {
+  it('AC-12701.1·AC-10040.4·AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음)은 연결 ready에서 저장본을 읽어 바로 그리고, 보는 중인 의사랑 의원도 의사랑 PC가 올린 저장본을 읽는다(uis-helper AC-18113.1)', async () => {
     // 그 병원 화면: 도우미가 준비돼 불러오기 단추가 눌리는 비트 PC, 이 창에서 아직 안 불러옴
     const EMPTY: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
     const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
@@ -361,6 +361,7 @@ describe('AC-10006.2 · AC-10003.3 보는 중 통째 저장본', () => {
     draw(VIEWING)
     await ready()
     await waitFor(() => expect(readDays).toHaveBeenCalled())
-    expect(readSnapshots).not.toHaveBeenCalled()
+    // 의사랑 의원을 보는 중이면 의사랑 PC가 올린 저장본을 읽는다(uis-helper AC-18113.1)
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
   })
 })

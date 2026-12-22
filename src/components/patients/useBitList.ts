@@ -7,7 +7,7 @@ import { BridgeError } from '@/lib/bridge/protocol'
 import { LIST_HELPER } from '@/lib/bridge/versions'
 import { lapsedRange } from '@/lib/patients/lapsed'
 import { reservationRange, shortDay, timeLabel } from '@/lib/patients/reservations'
-import type { BitListTool, PatientsRange, PatientsScreenMessage, PatientsWorkerMessage, ReservationPick } from '@/types/patients'
+import type { BitListTool, PatientsRange, PatientsScreenMessage, PatientsWorkerMessage, ReservationCounts, ReservationPick } from '@/types/patients'
 import type { PatientsTool } from './tools'
 import type { PatientsBridge, PatientsWorkerHandle } from './usePatientsWorker'
 
@@ -17,8 +17,11 @@ import type { PatientsBridge, PatientsWorkerHandle } from './usePatientsWorker'
 // 끼면 Worker가 받지 않은 조각을 버리므로 기다리지 않고 바로 보낸다. Worker 답 list-view는 usePatientsWorker가 넘겨 주지 않아 여기서 Worker 메시지를 직접 듣는다.
 // 화면에 오는 것은 읽은 때·줄 수·처음 고를 날·인원수·오류 번호뿐이다(줄은 도구가 filter로 따로 받는다)
 
-export type ReservationsRead = { today: string; readAt: number; total: number; pick: ReservationPick; dayCounts: { tomorrow: number; after: number } }
-export type LapsedRead = { today: string; readAt: number; total: number }
+// notes: 무엇을 모르는 명단인지(이 PC의 의사랑 자료만, spec uis-helper REQ-18115). 비트 명단에는 없다
+export type ReservationsRead = { today: string; readAt: number; total: number; pick: ReservationPick; dayCounts: ReservationCounts; notes?: readonly string[] }
+export type LapsedRead = { today: string; readAt: number; total: number; notes?: readonly string[] }
+/** 명단을 만든 자료: 비트(도우미가 비트에서 읽음) · 의사랑(이 PC에 불러 둔 것) */
+export type ListSource = 'bit' | 'uis'
 /** idle: 아직 열지 않음 · old-helper: 도우미가 낮아 읽지 않음 · reading · ready · failed(code) */
 export type BitListPhase = 'idle' | 'old-helper' | 'reading' | 'ready' | 'failed'
 /** ready는 마지막으로 다 읽은 결과다. 다시 읽는 동안·실패한 뒤에도 남아 도구가 고른 것을 잃지 않는다 */

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { NOTE } from '@/components/dashboard/briefing/layout'
 import { longDate } from '@/components/dashboard/summary/view'
@@ -175,6 +176,7 @@ export function StatusHeader({
   variant = 'bit',
   lastDay = null,
   patients = null,
+  action,
 }: {
   readAt: number | null
   savedAt: string | null
@@ -188,6 +190,8 @@ export function StatusHeader({
   lastDay?: string | null
   /** 머리말 숫자(ui-glow AC-17112.1). 없거나 null이면 머리말은 "대시보드"(AC-17112.3) */
   patients?: DashHeadline | null
+  /** 의사랑 [자료 불러오기](uis-helper AC-18112.1) */
+  action?: ReactNode
 }) {
   const uis = variant === 'uisarang'
   const chip = uis ? UIS_CHIP : chipOf(readAt, reading, failed)
@@ -215,8 +219,9 @@ export function StatusHeader({
           </p>
         )}
       </div>
-      {(showSaved || showBit || showConnect) && (
+      {(showSaved || showBit || showConnect || action != null) && (
         <div className="flex flex-wrap justify-end gap-2 max-md:grid max-md:w-full">
+          {action}
           {showSaved && (
             <ReadButton label="저장된 숫자 새로고침" busyLabel="저장된 숫자 읽는 중" busy={refreshing} disabled={busy} onClick={savedRefresh.onRefresh} />
           )}

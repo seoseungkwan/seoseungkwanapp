@@ -238,6 +238,8 @@ type Entry = {
   full: string
 }
 
+/** 자료 불러오기로 받은 표시는 있을 때만 싣는다 */
+const pulledIf = (pulled: true | undefined): Pick<UisOwner, 'pulled'> => (pulled === undefined ? {} : { pulled })
 const unitKey = (unit: Unit) => `${unit.kind}|${unit.at}`
 
 function entryOf(read: UisMergeRead, file: number): Entry {
@@ -247,7 +249,7 @@ function entryOf(read: UisMergeRead, file: number): Entry {
   return {
     file,
     read,
-    owner: read.kind === 'hapbon' ? { source: 'hapbon', drop: 0, made: read.made } : { source: 'loose', drop: 0, made: null },
+    owner: read.kind === 'hapbon' ? { source: 'hapbon', drop: 0, made: read.made, ...pulledIf(read.pulled) } : { source: 'loose', drop: 0, made: null },
     group: `${read.kind}|${period === null ? '' : spanKey(period)}`,
     units,
     full: [...units].map(([key, unit]) => `${key}\n${unit.full}`).join('\n\n'),
@@ -318,7 +320,7 @@ export function settleMergeBatch(files: readonly UisMergeFileIn[]): UisSettled {
     const same = list.filter((e) => at(e).sign === win.sign).map((e) => e.file).sort(byNumber)
     if (win.kind !== 'codes') for (const e of list) if (at(e).sign !== win.sign) book.add(e.file, win.kind, win.days)
     const unit: UisDropUnit<never> = {
-      owner: { source: best.owner.source, made: best.owner.made },
+      owner: { source: best.owner.source, made: best.owner.made, ...pulledIf(best.owner.pulled) },
       rows: win.rows as never,
       sign: win.sign,
       files: same,

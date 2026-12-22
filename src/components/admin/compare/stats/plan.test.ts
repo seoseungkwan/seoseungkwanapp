@@ -296,16 +296,42 @@ describe('AC-12507.7 코드 매출 합은 고른 기간만 읽는다', () => {
   })
 })
 
-describe('AC-12507.1 의사랑 의원은 저장본 · 처방 줄을 부르지 않는다', () => {
-  it('AC-12507.1: 의사랑이면 저장본 · rx_codes · day_groups가 빠지고 나머지는 그대로다. 비트면 그대로다', () => {
+describe('AC-12507.1 · AC-18119.6 의사랑 의원은 올린 저장본을 읽고 처방 줄은 부르지 않는다', () => {
+  /** 의사랑에 없는 줄: 처방 코드 · 묶음 줄, 날마다 · 달마다 처방 금액 */
+  const NOT_UIS = ['rx_codes', 'day_groups', 'sales_code_totals', 'sales_codes']
+  const goneFrom = (step: ReadStep) => (step.fn !== 'snapshot' && NOT_UIS.includes(step.kind))
+
+  it('AC-12507.1: 비트면 그대로다', () => {
     for (const tab of TABS) {
       const steps = comparePlan(tab, M11, TODAY)
       expect(stepsOf(steps, 'bit')).toEqual(steps)
       expect(stepsOf(steps, 'other')).toEqual(steps)
-      const left = stepsOf(steps, 'uisarang')
-      expect(left.filter((step) => step.fn === 'snapshot' || step.kind === 'rx_codes' || step.kind === 'day_groups')).toEqual([])
-      expect(left).toEqual(steps.filter((step) => step.fn !== 'snapshot' && step.kind !== 'rx_codes' && step.kind !== 'day_groups'))
     }
+  })
+
+  it('AC-18119.6: 의사랑이면 처방 줄이 빠지고, 저장본(2년치 줄도)과 나머지 줄은 그대로다', () => {
+    for (const tab of TABS) {
+      const steps = comparePlan(tab, M11, TODAY)
+      const left = stepsOf(steps, 'uisarang')
+      expect(left.filter(goneFrom), tab).toEqual([])
+      expect(left.filter((step) => steps.includes(step)), tab).toEqual(steps.filter((step) => !goneFrom(step)))
+      expect(new Set(left.map((step) => step.id)).size, tab).toBe(left.length)
+      const wide = (list: readonly ReadStep[]) => list.filter((step) => step.fn === 'snapshot' && step.part === 'wide').length
+      expect(wide(left), tab).toBe(wide(steps))
+    }
+  })
+
+  it('AC-18119.6: 처방 금액은 저장된 처방량(uis_periods)으로 — 비트가 처방 금액을 읽는 날들과 같은 범위다', () => {
+    for (const tab of TABS) {
+      const steps = comparePlan(tab, M11, TODAY)
+      const more = stepsOf(steps, 'uisarang').filter((step) => !steps.includes(step))
+      const wanted = [...new Set([...kindIn(steps, 'sales_code_totals'), ...kindIn(steps, 'sales_codes')].map(({ from, to }) => `${from}~${to}`))]
+      expect(more.filter(dayStep).map((step) => [step.kind, `${step.from}~${step.to}`]), tab).toEqual(wanted.map((range) => ['uis_periods', range]))
+      // 다음 예약 잡고 간 신환(c23)은 운영 조각의 의사랑 예약으로, 한 건 값 · 재료비(c9 · c16)의 건수는 처방 조각으로 센다
+      const parts: Partial<Record<BoardTabId, string[]>> = { patients: ['snapshot|m11|board:ops'], revenue: ['m11', ...Array.from({ length: 12 }, (_, i) => `m${String(i + 1).padStart(2, '0')}`).filter((key) => key !== 'm11')].map((key) => `snapshot|${key}|board:rx`) }
+      expect(more.filter((step) => !dayStep(step)).map((step) => step.id), tab).toEqual(parts[tab] ?? [])
+    }
+    expect(stepsOf(comparePlan('patients', OLD, TODAY), 'uisarang').filter((step) => step.fn === 'snapshot').map((step) => step.id)).toEqual(comparePlan('patients', OLD, TODAY).filter((step) => step.fn === 'snapshot').map((step) => step.id))
   })
 })
 

@@ -1,37 +1,40 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveFile } from '@/components/patients/saveFile'
-import type { StatsRevenue } from '@/components/stats/useStatsRevenue'
 import { errorCodeOf } from '@/components/stats/useStatsWorker'
-import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
-import { uisCapsOf, uisRevenueCodes } from '@/lib/analytics/uisCaps'
+import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
+import { uisCapsOf } from '@/lib/analytics/uisCaps'
 import { saveUisPlan } from '@/lib/storage/uisarang'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
-import type { RevenueMonthCode } from '@/types/revenue'
 import type { BoardPeriod } from '@/types/statsBoard'
 import type { UisPlan } from '@/types/uisarang'
 import type { UisCaps, UisCoverage, UisMergeFileResult, UisMergeNotice, UisMergeReply } from '@/types/uisMerge'
 import type { UisHapbonView } from './HapbonBox'
 import type { UisMergeResult } from './rows'
+import type { UisMergedNumbers } from './savedNumbers'
 import type { UisMergeView } from './UisMergeBox'
 
 // 통계 탭 의사랑 합치기 상태(spec uis-merge design.md §6-4, TASK-16): 넣은 파일 → Worker 합치기(ask.merge) → 창 메모리 숫자를 들고
 // (덮은 날이 있으면) onMerged — 통계 탭이 loads · 불러온 시각 · 날을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황을 같은 길로 묻는다 →
 // 저장 계획을 saveUisPlan으로 보냄 → 저장된 것이 있으면 onSaved(저장 숫자 다시 읽기). [다시 저장]은 실패한 줄만 다시 보낸다(지금 의사랑 칸과 같음).
 // 합본 받기는 Worker가 만든 바이트를 받자마자 saveFile에만 넘기고 상태에는 파일 이름만 둔다(AC-11113.2). 파일 이름은 이 화면 상태에만 있다.
-// 아래 순수 함수: 보드 덮개를 켤지(Worker 보드가 답하는 범위) · 매출 처방 금액 입력 바꿔 넣기(c4 두 번 더하기 막기) · 클립보드 쓰기
+// 아래 순수 함수: 보드 덮개를 켤지(Worker 보드가 답하는 범위) · 클립보드 쓰기. 매출 처방 금액 입력 바꿔 넣기(c4 두 번 더하기 막기)는 savedNumbers.ts에 있다
+
+export { NO_COVERAGE, uisRevenueShown, uisSavedNumbers, type UisMergedNumbers } from './savedNumbers'
 
 export type UisMergeAsk = {
   merge: (files: File[]) => Promise<UisMergeReply>
   hapbon: (now: { today: string; nowHm: string }) => Promise<{ bytes: ArrayBuffer; fileName: string }>
 }
-/** 창 메모리 합친 자료의 숫자(답 그대로): 덮은 날 · 처방 코드 · 합친 범위 · 처방량 기간 · (날, 코드) 건수 */
-export type UisMergedNumbers = Pick<UisMergeReply, 'coverage' | 'codes' | 'range' | 'rxPeriods' | 'codeDays'>
 export type UisMergeHook = UisMergeView & {
   /** 마지막으로 합친 숫자(합친 적이 없으면 null). 합치기가 실패하면 앞 값 그대로 */
   numbers: UisMergedNumbers | null
+  /** 지금 숫자가 이 PC에 둔 자료(자료 불러오기)로만 채워졌다(spec uis-helper AC-18113.5) */
+  fromStore: boolean
+  /** 이 PC 자료를 통계 Worker에 넣은 답. 숫자만 들고 저장하지 않는다(불러오기가 이미 올렸다) */
+  takeStore: (reply: UisMergeReply) => void
   /** 마지막으로 합친 시각 'HH:MM' */
   mergedAt: string | null
 }
@@ -45,10 +48,11 @@ type Shown = {
   hapbon: UisHapbonView
   numbers: UisMergedNumbers | null
   mergedAt: string | null
+  fromStore: boolean
 }
 type Held = { names: string[]; files: UisMergeFileResult[]; notices: UisMergeNotice[]; coverage: UisCoverage; plan: UisPlan; failed: Set<number>; today: string }
 
-const START: Shown = { reading: null, saving: false, getting: false, result: null, error: null, hapbon: { saved: null, error: null }, numbers: null, mergedAt: null }
+const START: Shown = { reading: null, saving: false, getting: false, result: null, error: null, hapbon: { saved: null, error: null }, numbers: null, mergedAt: null, fromStore: false }
 const NO_CODES: readonly string[] = []
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
@@ -80,6 +84,8 @@ function resultOf(hold: Held): UisMergeResult {
     today: hold.today,
   }
 }
+
+const numbersOf = ({ coverage, codes, range, rxPeriods, codeDays }: UisMergeReply): UisMergedNumbers => ({ coverage, codes, range, rxPeriods, codeDays })
 
 export function useUisMerge({
   ask,
@@ -133,8 +139,7 @@ export function useUisMerge({
         return
       }
       const nowHm = clockOf(new Date())
-      const next: UisMergedNumbers = { coverage: reply.coverage, codes: reply.codes, range: reply.range, rxPeriods: reply.rxPeriods, codeDays: reply.codeDays }
-      show((current) => ({ ...current, reading: null, saving: true, numbers: next, mergedAt: nowHm }))
+      show((current) => ({ ...current, reading: null, saving: true, numbers: numbersOf(reply), mergedAt: nowHm, fromStore: false }))
       // 주사치료 현황 문(injCard: loads > 0 · loadedOn)은 저장을 기다리지 않고 바로 연다
       if (reply.view !== null && alive.current) latest.current.onMerged?.({ nowHm, on: todayInKorea() })
       const hold: Held = { names, files: reply.files, notices: reply.notices, coverage: reply.coverage, plan: reply.save, failed: new Set(), today }
@@ -145,6 +150,13 @@ export function useUisMerge({
       if (filesOf(hold.plan).some((file) => !hold.failed.has(file)) && alive.current) latest.current.onSaved?.()
     })()
   }
+
+  const takeStore = useCallback((reply: UisMergeReply) => {
+    if (!alive.current || reply.view === null) return
+    const nowHm = clockOf(new Date())
+    setShown((current) => ({ ...current, numbers: numbersOf(reply), mergedAt: nowHm, fromStore: current.numbers === null || current.fromStore }))
+    latest.current.onMerged?.({ nowHm, on: todayInKorea() })
+  }, [])
 
   const retrySave = () => {
     const hold = held.current
@@ -187,7 +199,9 @@ export function useUisMerge({
     hapbon: shown.hapbon,
     numbers,
     mergedAt: shown.mergedAt,
+    fromStore: shown.fromStore,
     take,
+    takeStore,
     retrySave,
     getHapbon,
   }
@@ -195,14 +209,9 @@ export function useUisMerge({
 
 // ── 순수 함수 ──────────────────────────────────────────
 
-/** 합친 자료가 없을 때의 덮은 날(표 · 기간 줄은 'none') */
-export const NO_COVERAGE: UisCoverage = { kinds: { rxlog: [], paid: [], dayppl: [], daysum: [], paysum: [] }, rxPeriods: [], codes: 0, worked: [], range: null }
-
-const within = (day: string, range: DateRange) => compareYmd(range.from, day) <= 0 && compareYmd(day, range.to) <= 0
-
-/** 보는 범위가 합친 범위 안에 다 듦 = Worker 보드가 답함(boardJob의 isInside와 같은 셈, AC-11109.4) */
-export function boardCovers(merged: DateRange | null, view: { from: string; to: string }): boolean {
-  return merged !== null && compareYmd(merged.from, view.from) <= 0 && compareYmd(view.to, merged.to) <= 0
+/** 보는 범위가 합친 범위 안에 다 듦 = Worker 보드가 답함(boardJob과 같은 셈, AC-11109.4). known = 자료 불러오기로 받은 날 덩어리(있으면 그 하나에 다 들어야 함, uis-helper AC-18113.2) */
+export function boardCovers(merged: DateRange | null, view: { from: string; to: string }, known?: readonly DateRange[]): boolean {
+  return (known ?? (merged === null ? [] : [merged])).some((held) => compareYmd(held.from, view.from) <= 0 && compareYmd(view.to, held.to) <= 0)
 }
 
 /**
@@ -210,42 +219,8 @@ export function boardCovers(merged: DateRange | null, view: { from: string; to: 
  * 아니면 null — 카드는 지금 의사랑 글 그대로(AC-11110.7)
  */
 export function uisBoardOf(numbers: UisMergedNumbers | null, at: { loads: number; period: BoardPeriod; lastDay: string }): { caps: UisCaps } | null {
-  if (numbers === null || at.loads === 0 || !boardCovers(numbers.range, at.period.range)) return null
+  if (numbers === null || at.loads === 0 || !boardCovers(numbers.range, at.period.range, numbers.coverage.known)) return null
   return { caps: uisCapsOf({ coverage: numbers.coverage, range: at.period.range, lastDay: at.lastDay, periodName: at.period.name }).caps }
-}
-
-type RevenueShown = Pick<StatsRevenue, 'state' | 'days' | 'codes' | 'monthCodes' | 'noDayCodes'>
-// 처방 단가(c9)가 보는 달 수(collect/revenue collectPrices와 같음)
-const PRICE_MONTHS = 12
-
-// collect/revenue oldMonths · revenueView oldMonthsOf와 같은 규칙: 보는 범위에 통째로 든 달 가운데 날 단위 처방 금액이 하루도 없고 달 합계가 있는 달
-function oldMonthsOf(days: RevenueShown['days'], monthCodes: readonly RevenueMonthCode[], view: DateRange): Set<string> {
-  const withTotals = new Set(monthCodes.map((row) => row.month))
-  const dayCodes = new Set(days.filter((row) => row.dayCodes).map((row) => row.date))
-  const months = new Set<string>()
-  for (let month = monthOf(view.from); compareYmd(`${month}-01`, view.to) <= 0; month = addMonths(month, 1)) {
-    const whole = monthRange(month)
-    const inside = compareYmd(whole.from, view.from) >= 0 && compareYmd(whole.to, view.to) <= 0
-    if (inside && withTotals.has(month) && !eachDay(whole).some((day) => dayCodes.has(day))) months.add(month)
-  }
-  return months
-}
-
-/**
- * 합친 때 매출 쪽 처방 금액 입력(design.md §5-2, AC-11110.6): codes · monthCodes를 uisRevenueCodes(보는 범위 · 마지막 끝난 날이 든 달까지 12달)로 바꾼다.
- * 의사랑 매출 날 줄은 날 단위 처방 줄 없이 저장돼(dayCodes 거짓) 그대로 두면 보는 범위에 통째로 든 달의 달 합계가 codes에 한 번 더 더해진다(c4 · c16 두 배).
- * 그래서 codes가 보는 범위를 덮을 때 합친 범위 안 날 줄을 '날 단위 처방 있음'으로 보고, 그래도 옛 달로 남는 달(그 달 매출 날 줄이 하나도 없음)은 monthCodes에서 뺀다
- */
-export function uisRevenueShown(revenue: RevenueShown, numbers: UisMergedNumbers, { view, lastDay }: { view: DateRange; lastDay: string }): RevenueShown {
-  const last = monthOf(lastDay)
-  const months = Array.from({ length: PRICE_MONTHS }, (_, i) => addMonths(last, i - PRICE_MONTHS + 1))
-  const { codes, monthCodes } = uisRevenueCodes({ rxPeriods: numbers.rxPeriods, codeDays: numbers.codeDays, range: view, months, coverage: numbers.coverage, today: addDays(lastDay, 1) })
-  if (codes.length === 0) return { ...revenue, codes, monthCodes, noDayCodes: false }
-  const merged = numbers.range
-  const days = revenue.days.map((row) => (merged !== null && !row.dayCodes && within(row.date, merged) ? { ...row, dayCodes: true } : row))
-  const shownTo = compareYmd(view.to, lastDay) <= 0 ? view.to : lastDay
-  const old = oldMonthsOf(days, monthCodes, { from: view.from, to: shownTo })
-  return { ...revenue, days, codes, monthCodes: monthCodes.filter((row) => !old.has(row.month)), noDayCodes: false }
 }
 
 /** [처방 코드 복사](AC-11101.5): 클립보드가 없으면 던지고 쓰기가 거절되면 거절한다(부품이 실패 알림을 띄움) */

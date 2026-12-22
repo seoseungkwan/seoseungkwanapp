@@ -4,7 +4,7 @@ import { MIN_REGION_PATIENTS, validateSnapshotRow } from '@/lib/payload/validate
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { SavedDoctorLine } from '@/types/db'
-import type { SnapshotRow } from '@/types/snapshot'
+import type { SnapshotRow, UisSavedCaps } from '@/types/snapshot'
 import type { BitSectionsView, DoctorLines, MixRow, PatientMix, RxSplitView, StatsChecks, StatsLoaded, StatsSunapGroups } from '@/types/stats'
 import type { SnapshotJob } from './spans'
 
@@ -109,12 +109,12 @@ export function keyRows(a: {
 
 /**
  * 열쇠 하나의 board 줄(spec stats-board AC-10007.1·AC-10007.3): Worker 'board' 일 합계를 몸 { v: 1, totals }로, 열쇠·span·asOf·sig는 keyRows와 같다.
- * 합계가 null(Worker가 세지 못함)이거나 줄이 검사(lib/payload/board 포함)에 걸리면 null — 저장하지 않는다
+ * uis(의사랑 자료로 센 줄에만, spec uis-helper AC-18110.2)는 몸에 함께 둔다. 합계가 null(Worker가 세지 못함)이거나 줄이 검사(lib/payload/board 포함)에 걸리면 null — 저장하지 않는다
  */
-export function boardRow(a: { job: SnapshotJob; asOf: string; sig: string; totals: BoardTotals | null }): SnapshotRow | null {
-  const { job, asOf, sig, totals } = a
+export function boardRow(a: { job: SnapshotJob; asOf: string; sig: string; totals: BoardTotals | null; uis?: UisSavedCaps }): SnapshotRow | null {
+  const { job, asOf, sig, totals, uis } = a
   if (totals === null) return null
-  return validateSnapshotRow({ key: job.key, part: 'board', asOf, span: job.span, sig, body: { v: 1, totals } })
+  return validateSnapshotRow({ key: job.key, part: 'board', asOf, span: job.span, sig, body: { v: 1, totals, ...(uis === undefined ? {} : { uis }) } })
 }
 
 const allSpan = (read: DateRange) => ({ from: read.from, to: read.to, prevFrom: null, prevTo: null })

@@ -1,9 +1,11 @@
 import { isDocKey } from '@/lib/analytics/board/docKey'
 import { OPS_BINS, OPS_FIRST_HOUR, OPS_LAST_HOUR, type OpsTotals } from '@/lib/analytics/board/ops'
+import { isMonth } from '@/lib/analytics/dates'
 import { checkStayTotals } from './stays'
 
 // 운영·예약 탭 board 합계 모양 검사(spec stats-board AC-10007.2 · REQ-10016, 환자 자료 구역). 공통 검사(차트번호 모양 글 · 날짜 줄 ·
 // 유한한 수)는 index.ts가 먼저 했다. 여기서는 정해 둔 열쇠 · 칸 수 · 범위 · 원장님 칸 열쇠('d:' + 코드, AC-10026.1)만 본다 — 하나라도 틀리면 거짓(몸 전체를 버린다).
+// 의사랑 예약으로 센 줄에만 uisRsv 칸(달 합 · 다음 예약 수)이 하나 더 있다(specs/uis-helper REQ-18119).
 // 열쇠는 옛 줄의 넷이거나 새 판의 넷 + stays · prevStays(환자가 머문 시간, new-stay AC-10906.1 — 둘 다 있어야 함, 값은 null 또는 payload/board/stays.ts 검사)
 
 type Obj = Record<string, unknown>
@@ -83,10 +85,25 @@ function isAppts(value: unknown): boolean {
 const OPS_KEYS = ['arrivals', 'prevArrivals', 'appts', 'prevAppts'] as const
 const isStays = (value: unknown) => value === null || checkStayTotals(value)
 
-export function checkOpsTotals(value: unknown): value is OpsTotals | null {
-  if (value === null) return true
+const RSV_MONTHS = 12
+const isPart = (part: unknown, whole: unknown) => isCount(part) && isCount(whole) && part <= whole
+function isUisRsv(value: unknown): boolean {
+  if (!isObj(value) || !keysAre(value, ['months', 'next']) || !isObj(value.months)) return false
+  const { months, next } = value
+  const list = Object.entries(months)
   return (
-    isObj(value) &&
+    list.length <= RSV_MONTHS &&
+    list.every(([month, sums]) => isMonth(month) && Array.isArray(sums) && sums.length === 2 && isPart(sums[1], sums[0])) &&
+    (next === null || (isObj(next) && keysAre(next, ['fresh', 'booked']) && isPart(next.booked, next.fresh)))
+  )
+}
+
+export function checkOpsTotals(whole: unknown): whole is OpsTotals | null {
+  if (whole === null) return true
+  if (!isObj(whole)) return false
+  const { uisRsv, ...value } = whole
+  return (
+    (!Object.hasOwn(whole, 'uisRsv') || isUisRsv(uisRsv)) &&
     (keysAre(value, OPS_KEYS) || (keysAre(value, [...OPS_KEYS, 'stays', 'prevStays']) && isStays(value.stays) && isStays(value.prevStays))) &&
     isVisits(value.arrivals) &&
     isPrevVisits(value.prevArrivals) &&

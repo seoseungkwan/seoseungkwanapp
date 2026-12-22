@@ -95,7 +95,7 @@ function unread(range: DateRange, read: readonly DateRange[]): DateRange[] {
 }
 
 /**
- * 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 저장본 · 처방 줄을 뺀다.
+ * 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 의사랑에 있는 것만 남긴다.
  * yoy = 작년 같은 때와 견줄 때(spec mediai-stats design.md 4절): 작년 쪽에서 아직 안 읽는 날의 날 숫자 · 매출을 더 읽는다.
  * 의원 비교 화면은 주지 않는다 — 1월 · 2월이나 옛 달이면 작년 쪽이 작년 1월 1일보다 앞이라, 안 읽으면 반쪽 숫자가 된다
  */
@@ -211,10 +211,30 @@ export function comparePlan(tab: BoardTabId, span: AnySpan, today: string, { yoy
   })
 }
 
-/** 의사랑 의원이 부르지 않는 줄 종류(처방 줄이 없다) */
+/** 의사랑 의원이 부르지 않는 줄 종류(날마다 처방 줄이 없다) */
 const BIT_ONLY: readonly string[] = ['rx_codes', 'day_groups']
+/** 의사랑 의원은 날마다 처방 금액이 없어 저장된 처방량(uis_periods)을 읽는 줄 종류 */
+const CODE_SALES: readonly string[] = ['sales_code_totals', 'sales_codes']
 
-/** 의원 종류(clinic_emr)를 알고 난 뒤 부를 것: 의사랑이면 저장본과 처방 줄을 뺀다 */
+const MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'] as const satisfies readonly SnapshotKey[]
+
+/** 읽기 하나 → 의사랑 의원이 부를 것(specs/uis-helper AC-18119.6) */
+function uisStepsOf(step: ReadStep): ReadStep[] {
+  if (step.fn === 'snapshot') {
+    switch (step.part) {
+      case 'board:patients': // 다음 예약 잡고 간 신환(c23)은 운영 조각의 의사랑 예약으로 센다
+        return [step, snapshot(step.key, 'board:ops')]
+      case 'board:revenue': // 처방량에는 건수가 없어 재료비(c16) · 달마다 한 건 값(c9)은 처방 조각의 내원 건으로 센다('months' 조각에는 처방마다 줄이 없다)
+        return [step, snapshot(step.key, 'board:rx'), ...MONTH_KEYS.map((key) => snapshot(key, 'board:rx'))]
+      default:
+        return [step]
+    }
+  }
+  if (BIT_ONLY.includes(step.kind)) return []
+  return CODE_SALES.includes(step.kind) ? [admin('uis_periods', step)] : [step]
+}
+
+/** 의원 종류(clinic_emr)를 알고 난 뒤 부를 것: 의사랑이면 의사랑에 있는 것만 */
 export function stepsOf(steps: readonly ReadStep[], emr: 'bit' | 'uisarang' | 'other'): ReadStep[] {
-  return emr === 'uisarang' ? steps.filter((step) => step.fn !== 'snapshot' && !BIT_ONLY.includes(step.kind)) : [...steps]
+  return emr === 'uisarang' ? [...new Map(steps.flatMap(uisStepsOf).map((step) => [step.id, step])).values()] : [...steps]
 }

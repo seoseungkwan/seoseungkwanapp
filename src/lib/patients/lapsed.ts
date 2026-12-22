@@ -1,5 +1,5 @@
 import { addDays, addMonthsToDay, compareYmd, diffDays } from '@/lib/analytics/dates'
-import type { LapsedBucket, LapsedData, LapsedEntry, LapsedFilters, LapsedGroup, LapsedRow, LapsedRx, LapsedView, PatientsRange } from '@/types/patients'
+import type { LapsedBucket, LapsedCounts, LapsedData, LapsedEntry, LapsedFilters, LapsedGroup, LapsedRow, LapsedRx, LapsedView, PatientsRange } from '@/types/patients'
 import { badReply, compactToYmd, optionalText, readListHead, shortDay } from './reservations'
 
 // 장기 미방문 명단 계산(spec patients-bit-lists REQ-2804) [환자 자료 구역]. 도우미 contact.targets {kind:'lapsed'} 답을 읽고
@@ -50,9 +50,9 @@ export function rangeText(range: PatientsRange, today: string): string {
   return `${withYear(range.from)} ~ ${withYear(range.to)}에 마지막으로 오신 분`
 }
 
-/** '1~3달 N명 · 3~6달 N명 · 6~12달 N명 · 1~2년 N명' */
-export function countsText(counts: Record<LapsedBucket, number>): string {
-  return LAPSED_BUCKETS.map((b) => `${b.label} ${counts[b.id]}명`).join(' · ')
+/** '1~3달 N명 · 3~6달 N명 · 6~12달 N명 · 1~2년 N명'. 모르는 묶음은 '1~2년 모름' */
+export function countsText(counts: LapsedCounts): string {
+  return LAPSED_BUCKETS.map((b) => `${b.label} ${counts[b.id] === null ? '모름' : `${counts[b.id]}명`}`).join(' · ')
 }
 
 // ── 답 읽기(AC-2801.3) ──────────────────────────────────
@@ -123,8 +123,12 @@ export function lapsedView(data: LapsedData, filters: LapsedFilters, groups: rea
   const passes = (x: Placed) => (pick.kind === 'all' ? true : pick.kind === 'none' ? x.groups.length === 0 : x.groups.includes(pick.name))
   const placed = data.rows.map((entry): Placed => ({ entry, bucket: bucketOf(entry.last, today), ...lastRxOf(entry.rx, groups) }))
 
-  const counts: Record<LapsedBucket, number> = { '1-3': 0, '3-6': 0, '6-12': 0, '12-24': 0 }
-  for (const x of placed) if (x.bucket && passes(x)) counts[x.bucket] += 1
+  const sums: Record<LapsedBucket, number> = { '1-3': 0, '3-6': 0, '6-12': 0, '12-24': 0 }
+  for (const x of placed) if (x.bucket && passes(x)) sums[x.bucket] += 1
+  // 자료가 묶음 기간보다 늦게 시작했는데 아무도 없으면 0명이 아니라 모름이다(의사랑, spec uis-helper AC-18115.1)
+  const { since } = data
+  const counts: LapsedCounts = { ...sums }
+  for (const { id } of LAPSED_BUCKETS) if (since !== undefined && sums[id] === 0 && compareYmd(bucketRange(id, today).from, since) < 0) counts[id] = null
 
   const inBucket = placed.filter((x) => x.bucket === filters.bucket)
   const groupNames: string[] = []
@@ -142,6 +146,7 @@ export function lapsedView(data: LapsedData, filters: LapsedFilters, groups: rea
       last: entry.last,
       daysAgo: diffDays(entry.last, today),
       visits: entry.visits,
+      ...(entry.atLeast && { atLeast: true as const }),
       reserved: entry.reserved,
       contacted: Object.hasOwn(marks, entry.key),
       groups: matched,

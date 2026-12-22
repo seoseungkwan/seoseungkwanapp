@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ERP 자동 마감 윈도 시험(net48): 일꾼(Agent/, TASK-5) · 트레이 화면(TrayUi/, TASK-6) · 트레이 돌리기(TrayRun/, TASK-7) ·
+       새 판(Update/, TASK-9) · 끝에서 끝(EndToEnd/, TASK-10). 시험 파일 이름은 *.test.cs -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ErpAuto.Windows.Tests</RootNamespace>
+    <!-- 운전기(ErpAuto.Fstat) · 일꾼이 x86이라 시험 호스트도 x86 -->
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- [ERP 창 열기] 시험(ClinicFixes/, TASK-13)이 도우미 시험의 가짜 브라우저를 같이 쓴다 -->
+    <Compile Include="../Precheck.Core.Tests/Erp/FakeBrowser.test.cs" Link="Shared/FakeBrowser.test.cs" />
+    <!-- 창구 시험(Door/, spec uis-helper TASK-3)이 도우미 창구 시험의 작은 웹소켓 손님을 같이 쓴다 -->
+    <Compile Include="../Precheck.Windows.Tests/Serve/ServeSupport.test.cs" Link="Shared/ServeSupport.test.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/ErpAuto.Core/ErpAuto.Core.csproj" />
+    <ProjectReference Include="../../src/ErpAuto.Uis/ErpAuto.Uis.csproj" />
+    <ProjectReference Include="../../src/ErpAuto.Fstat/ErpAuto.Fstat.csproj" />
+    <ProjectReference Include="../../src/ErpAuto.Agent/ErpAuto.Agent.csproj" />
+    <ProjectReference Include="../../src/ErpAuto.Tray/ErpAuto.Tray.csproj" />
+    <ProjectReference Include="../../src/Precheck.Core/Precheck.Core.csproj" />
+    <ProjectReference Include="../../src/Precheck.Windows/Precheck.Windows.csproj" />
+  </ItemGroup>
+</Project>
