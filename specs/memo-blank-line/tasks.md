@@ -15,7 +15,15 @@
 ## TASK-2: 사유만 있는 메모
 - Step: Phase 1
 - REQ: REQ-18702
-- AC: AC-18702.1, AC-18702.2
+- AC: AC-18702.1, AC-18702.2, AC-18702.3, AC-18702.4
 - Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/fullText.test.ts
 - Tests: src/lib/precheck/memo/fullText.test.ts
+- TDD: required
+
+## TASK-3: 줄 출처 찾기
+- Step: Phase 1
+- REQ: REQ-18703
+- AC: AC-18703.1
+- Files: src/workers/precheck/learnJobs.ts, src/workers/precheck/learnJobs.test.ts
+- Tests: src/workers/precheck/learnJobs.test.ts
 - TDD: required

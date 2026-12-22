@@ -43,6 +43,31 @@ describe('AC-014.5 fullText: 비트에 들어가는 글', () => {
     expect(fullText(only, p, NO_TABLES)).toBe(String(p.TPL.itv))
   })
 
+  it('AC-18702.3: 목 · 어깨 묶음에서 한쪽 문구가 비면 빈 줄 없이 남은 쪽만 나온다', () => {
+    const lines = ['Rt shoulder pain', 'neck pain', 'MBB C5,6 Rt', 'Rt SSNB']
+    const rows = [rx('LA358'), rx('LA247')]
+    const full = text(lines, rows, { ia2: '', itv: '' }).split('\n')
+    expect(full).toHaveLength(2)
+    for (const name of ['MBB', 'SSNB']) {
+      const out = text(lines, rows, { ia2: '', itv: '', byProc: { [name]: '' } })
+      expect(out).not.toMatch(/^\s*\n|\n\s*$|\n\s*\n/)
+      expect(out).toContain(name === 'MBB' ? 'SSNB' : 'MBB')
+    }
+  })
+
+  it('AC-18702.4: 사유가 여러 줄이어도 줄 정보는 줄마다 그대로다', () => {
+    const p = phrases({ ia2: '사유 첫 줄.\n사유 둘째 줄.' })
+    const engine = createMemoEngine(p, NO_TABLES)
+    const v = engine.prepareVisit(visit('t1', ['Rt shoulder pain', 'Rt SSNB', 'Rt knee IA'], [rx('LA247'), rx('KK090')]))
+    expect(engine.fullText(v)).toBe('◈SSNB\n\n◈IA injection of - knee\n\n사유 첫 줄.\n사유 둘째 줄.')
+    expect(engine.lineFacts(v).map((fact) => [fact.line, fact.codes, fact.regions])).toEqual([
+      ['◈SSNB', ['LA247'], ['shoulder']],
+      ['◈IA injection of - knee', ['KK090'], ['knee']],
+      ['사유 첫 줄.', [], []],
+      ['사유 둘째 줄.', [], []],
+    ])
+  })
+
   it('AC-18702.2: 시술 줄이 있으면 사유 앞에 빈 줄 하나다', () => {
     const p = phrases()
     const both = { ...prepareVisit(visit('t1', ['Rt SSNB'], [rx('LA247')]), p, NO_TABLES), shortItv: { nm: 'SSNB', code: 'LA247', d: 2, prev: '2026-10-10', lim: 3 } }

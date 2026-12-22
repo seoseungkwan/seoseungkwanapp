@@ -121,6 +121,8 @@ export function shownOrigins(shown: string, learn: VisitLearn): LineOrigin[] {
   const cursors = pools.map(() => 0)
   return shown.split('\n').map((line) => {
     const key = line.trim()
+    // 빈 줄은 찾지 않는다: 고친 글과 지금 메모의 빈 줄 수가 달라도 그 뒤 줄이 제 출처를 찾게(memo-blank-line AC-18703.1)
+    if (!key) return { line, engine: '', rule: null }
     for (const [p, pool] of pools.entries()) {
       for (let i = cursors[p]; i < pool.length; i++) {
         if (pool[i].line.trim() !== key) continue

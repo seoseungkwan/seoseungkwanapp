@@ -228,7 +228,11 @@ function closeGaps(rows: readonly LineOrigin[][], more: boolean): LineOrigin[] {
   const blankEnd = () => kept.length > 0 && !kept[kept.length - 1].line.trim()
   let cut = false
   for (const row of rows) {
-    if (!row.length) cut = true
+    if (!row.length) {
+      cut = true
+      // 뺀 줄 앞에 이미 쌓인 빈 줄: 맨 앞이면 모두, 가운데면 하나만 남긴다
+      while (blankEnd() && (kept.length === 1 || !kept[kept.length - 2].line.trim())) kept.pop()
+    }
     for (const origin of row) {
       const blank = !origin.line.trim()
       if (blank && cut && (!kept.length || blankEnd())) continue

@@ -1,15 +1,16 @@
 {
   "status": "approved",
   "feature": "memo-blank-line",
-  "approved_at": "2026-12-22T12:29:44Z",
+  "approved_at": "2026-12-22T12:40:59Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "cc79ff4335fe1b57854d7187dee1b99ca3bfb5cdfedfae5178e3ba8c44dc8162",
+  "spec_sha256": "cfb50fc1772bd272f249024b31cf91ab0dfb888f609e2e8b975ce9c21662d20d",
   "scope": [
     "src/lib/precheck/memo/engine.ts",
     "src/lib/precheck/memo/fullText.test.ts",
     "src/lib/precheck/memo/learn.test.ts",
     "src/lib/precheck/memo/learn.ts",
-    "src/workers/precheck/learnJobs.test.ts"
+    "src/workers/precheck/learnJobs.test.ts",
+    "src/workers/precheck/learnJobs.ts"
   ]
 }
