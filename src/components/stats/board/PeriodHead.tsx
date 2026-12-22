@@ -26,7 +26,8 @@ export function PeriodHead({ period, canLoad, loading = false, onLoad, action = 
   return (
     <>
       {/* 머리말 칸은 문단(p) 없이 쓴다 — 윗글 없는 머리말 시험(AC-17113.3)이 문단 없음으로 본다 */}
-      <span className="flex flex-col items-end gap-0.5 text-right">
+      {/* 폰(768px 미만, mobile-ui AC-18703.1): 머리 줄이 세로로 쌓이면 기간 글은 왼쪽 정렬로 줄 폭을 다 쓰고 단추는 꽉 찬 폭 */}
+      <span className="flex flex-col items-end gap-0.5 text-right max-md:self-stretch max-md:items-start max-md:text-left">
         <b className="text-body font-semibold text-ink">{rangeText(period.range)}</b>
         {compare === '' ? null : <span className="text-small text-muted">{compare}</span>}
       </span>
@@ -39,7 +40,7 @@ export function PeriodHead({ period, canLoad, loading = false, onLoad, action = 
           onClick={() => {
             if (!loading) onLoad()
           }}
-          className={ds.button.primary}
+          className={`${ds.button.primary} max-md:self-stretch max-md:w-full`}
         >
           {loading ? LOADING : LOAD}
         </button>
