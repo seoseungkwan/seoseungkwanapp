@@ -110,3 +110,17 @@
 - Tests: src/guardrails.test.ts
 - TDD: exempt
 - 까닭: 코드를 새로 만들지 않고 확인 · 글 · 묶기만 한다. 고칠 것이 나오면 그 TASK의 시험을 먼저 더한다.
+
+# Phase 6 (2026-12-22 검토에서 맞은 것)
+
+## TASK-17: 검토 고침 — 도우미
+- REQ: REQ-18102, REQ-18105, REQ-18106, REQ-18116, REQ-18117, REQ-18118
+- Files: helper/**, src/lib/bridge/**, .github/workflows/uis-helper.yml
+- Tests: helper/tests/uis-helper-door.dotnet.test.ts, helper/tests/uis-helper-update.dotnet.test.ts, helper/tests/uis-helper-quiet.dotnet.test.ts, src/lib/bridge/uisCommands.test.ts
+- TDD: required
+
+## TASK-18: 검토 고침 — 웹 · SQL
+- REQ: REQ-18101 ~ REQ-18119 (웹 몫)
+- Files: src/**, supabase/**, helper/tests/**
+- Tests: src/components/uispull, src/workers/uispull, src/lib/uispull, supabase/uisKey.rls.test.ts
+- TDD: required
