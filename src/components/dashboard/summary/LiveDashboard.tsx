@@ -12,9 +12,12 @@ import { WarrantyNotice } from '@/components/dashboard/warranty/WarrantyNotice'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { addDays } from '@/lib/analytics/dates'
+import { ManualUpload, usePullUi } from '@/components/uispull/usePullUi'
+import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { withDashDays } from '@/lib/storage/dashDays'
 import { readDays } from '@/lib/storage/stats'
+import type { DateRange } from '@/types/dates'
+import type { DayPayload } from '@/types/payload'
 import { toSummarySource, type OlderDays, type SummarySource } from './source'
 
 // 대시보드가 저장 숫자를 먼저 읽어 BitDashboard에 넘김 (bit-dashboard AC-601.14·AC-601.19, stats AC-516.1·AC-516.3, design.md '### 화면').
@@ -141,6 +144,32 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
     },
     [today],
   )
+  // 의사랑 자료 불러오기(uis-helper REQ-18112): 숫자를 새로 올릴 때마다 저장 숫자를 다시 읽고, 끝난 기간은 그 기간의 마지막 진료일로 보인다.
+  // 100일보다 옛 기간은 그 기간 날 줄을 따로 읽는다. [오늘로]를 누르면 지금 숫자로 돌아온다
+  const pullUi = usePullUi({ view: null, savedAt: drawn?.savedAt ?? null })
+  const { picked: pulled, pickedAt, published } = pullUi.pull
+  const [show, setShow] = useState<{ span: DateRange; at: number; days: readonly DayPayload[] | null } | null>(null)
+  const seen = useRef({ pickedAt, published })
+  useEffect(() => {
+    if (seen.current.published === published) return
+    seen.current.published = published
+    reread(true)
+  }, [published, reread])
+  useEffect(() => {
+    if (seen.current.pickedAt === pickedAt || pulled === null) return
+    seen.current.pickedAt = pickedAt
+    if (compareYmd(pulled.to, addDays(today, -LOOKBACK_DAYS)) >= 0) return setShow({ span: pulled, at: pickedAt, days: null })
+    let gone = false
+    const range = { from: addDays(pulled.to, -LOOKBACK_DAYS), to: pulled.to }
+    void withDashDays(range, withinLimit(() => readDays(range))).then((result) => {
+      if (!gone && result !== null && result.rows.length > 0) setShow({ span: pulled, at: pickedAt, days: result.rows })
+    })
+    return () => {
+      gone = true
+    }
+  }, [pickedAt, pulled, today])
+  const backToToday = useCallback(() => setShow(null), [])
+
   // 이른 return 앞 맨 위에서 한 번(시작 칸·숫자 화면이 같은 상태를 받는다). 훅이 늘 마지막 onSaved를 부른다
   const upload = useUisUpload({ onSaved: () => reread(true) })
 
@@ -196,7 +225,13 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
         notice={(look) => <WarrantyNotice items={warranty} today={today} look={look} />}
         rules={failedCard ? undefined : (place) => <RuleAlert place={place} />}
         locationNotice={<LocationAlert events={watch.events} onClose={watch.close} />}
-        uisUpload={(look) => <UisUpload look={look} upload={upload} />}
+        uisUpload={(look) => {
+          const box = <UisUpload look={look} upload={upload} />
+          // [자료 불러오기]를 쓸 수 있는 PC에서는 손으로 올리는 칸을 접어 둔다. 첫 안내(FirstBox)는 제 안에 접은 칸이 있다
+          return pullUi.shown && pullUi.away === null && look === 'folded' ? <ManualUpload>{box}</ManualUpload> : box
+        }}
+        uisPull={pullUi.shown ? { button: pullUi.button, panel: pullUi.panel, first: pullUi.first(<UisUpload look="open" upload={upload} />) } : undefined}
+        show={show === null ? null : { ...show, onToday: backToToday }}
       />
     </>
   )

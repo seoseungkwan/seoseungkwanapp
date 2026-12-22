@@ -10,7 +10,7 @@ export const FILL_MAX_DAYS = 31
 export const FILL_BACK_DAYS = 62
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일']
-const monthDay = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
+export const monthDay = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
 
 /** '12월 17일 목' */
 export const dayText = (ymd: string): string => `${monthDay(ymd)} ${WEEKDAYS[weekdayOf(ymd) - 1]}`

@@ -1,5 +1,5 @@
 import { addDays, compareYmd, eachDay, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
-import { sumRxCodes, tileRx, type UisKnown } from '@/lib/analytics/uisarang'
+import { sumRxCodes, tileRx, type UisCodeSum, type UisKnown } from '@/lib/analytics/uisarang'
 import type { DateRange } from '@/types/dates'
 import type { RevenueCodeTotal, RevenueMonthCode } from '@/types/revenue'
 import type { UisPeriodRow, UisRxPayload } from '@/types/uisarang'
@@ -97,6 +97,12 @@ export function uisCapsOf({ coverage, range, lastDay, periodName }: { coverage: 
       rxMonths: [...new Set(gap.map((day) => `${Number(monthOf(day).slice(5))}월`))],
     },
   }
+}
+
+/** 기간의 처방 코드별 처방량 · 총액(uisCapsOf와 같은 부름, 겹친 기간은 한 번만). 빈 날이 있으면 null */
+export function uisRxSums(rxPeriods: readonly RxPeriod[], range: DateRange, coverage: UisCoverage, today: string): UisCodeSum[] | null {
+  const tile = tileRx(range, rxRowsOf(rxPeriods), knownOf(coverage), today)
+  return tile.ok ? sumRxCodes(tile.used) : null
 }
 
 /**

@@ -17,6 +17,7 @@ import { Toast } from '@/components/ui/Toast'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { canReachHelper, chromeRuntime } from '@/lib/helperLink/connect'
 import type { Honorific } from '@/types/clinicProfile'
+import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { DayPayload } from '@/types/payload'
 import { createStatsWorker } from '@/workers/statsClient'
@@ -51,6 +52,9 @@ import { saveBitDays } from './saveBitDays'
 // 확장 없이 바로 잇기(spec helper-direct AC-10813.1): 확장이 없어도 크롬 허용이 granted(또는 옛 크롬 unknown)면 runtime 없이 읽는다(readBitDays가 창구로 잇는다).
 //   허용은 묻기만 하고(canReachHelper — 크롬 묻는 창 없음) 답이 온 뒤 읽는다. prompt·denied면 읽지 않아 지금 확장 없을 때처럼 연결 안내다.
 //   [비트에서 다시 읽기]를 보일지(bitReadable)도 그 답으로 바꾼다 — 서버 그림·첫 그림은 지금처럼 거짓이고 답이 오면 다시 그린다. 누를 때마다 다시 묻는다
+
+/** 불러오기가 끝나 보일 기간. days = 100일보다 옛 기간의 날 줄(그 밖에는 null) */
+export type ShowSpan = { span: DateRange; at: number; days: readonly DayPayload[] | null; onToday(): void }
 
 /** 묶음을 주지 않으면 묶음 없음 */
 const NO_GROUPS: DashboardGroups = { lines: [], defs: [] }
@@ -156,6 +160,9 @@ function emptyLook(status: Status, honorific: Honorific): EmptyLook {
  * 없으면 'open'(시작 칸). 주지 않으면 그 자리에 아무것도 없다. 올리기 상태는 부르는 쪽(LiveDashboard)이 이 컴포넌트의 key 밖에서 든다
  * 시안 B 배치(ui-mockb AC-17204.1, design.md §5): 숫자가 있으면 몸은 DataBoard다. notice는 그리는 함수로도 받는다 — 숫자가 있으면 'card'(오른쪽 칸 무상 수리 카드),
  * 없으면 'line'(지금처럼 맨 위 줄 아래). rules: 점검 규칙 띠 묶음(RuleAlert)을 그리는 함수 — 숫자가 있으면 'below'(숫자 카드 아래), 없으면 'top'(맨 위, 재고 칸보다 앞)
+ * show: 의사랑 자료 불러오기가 끝나 보일 기간(uis-helper AC-18112.7). at이 바뀔 때마다 그 기간의 마지막 진료일로 옮긴다. days가 있으면 100일보다 옛 기간이라 그 줄로 그리고,
+ *   날짜는 그 기간 안에서만 고르며 [오늘로]가 onToday를 부른다
+ * uisPull: 의사랑 자료 불러오기 단추 · 알림 상자(LiveDashboard가 그려 넘김). first = 자료가 하나도 없을 때의 큰 안내
  * [비트에서 다시 읽기] · [저장된 숫자 새로고침]을 눌러 숫자로 끝나면 공용 알림 띠 "다시 읽었어요"(✓)를 띄운다(AC-17204.4, design.md §7). 저절로 읽은 답에는 띄우지 않는다
  */
 export function BitDashboard({
@@ -171,6 +178,8 @@ export function BitDashboard({
   locationNotice,
   uisUpload,
   rules,
+  show = null,
+  uisPull,
 }: {
   today: string
   initial: SummarySource
@@ -184,6 +193,8 @@ export function BitDashboard({
   locationNotice?: ReactNode
   uisUpload?: (look: UisUploadLook) => ReactNode
   rules?: (place: RulePlace) => ReactNode
+  show?: ShowSpan | null
+  uisPull?: { button: ReactNode; panel: ReactNode; first: ReactNode }
 }) {
   // 체험판에서 주 관리자가 끈 탭은 기능 목차에서도 뺀다(specs/demo AC-14009.5). 로그인한 사람의 목차는 관리자만 보는 탭이 있어도 그대로다
   const hiddenTabs = useHiddenTabs()
@@ -205,7 +216,9 @@ export function BitDashboard({
   const emr = clinic.state === 'ready' ? clinic.profile.emr : 'bit'
   // 의사랑 의원(AC-8811.2·AC-8811.9): 비트를 읽지 않고, 화면 상태는 읽기 상태와 상관없이 처음 자료(저장 숫자) 모양이다
   const isUis = clinic.state === 'ready' && emr === 'uisarang'
-  const status = isUis ? firstStatus(initial) : readStatus
+  // 옛 기간을 보는 중이면 그 기간 날 줄로 그린다(uis-helper AC-18112.7)
+  const oldDays = isUis ? (show?.days ?? null) : null
+  const status = isUis ? firstStatus(oldDays === null ? initial : { kind: 'data', days: oldDays }) : readStatus
   const [attempt, setAttempt] = useState(0)
   const [picked, setPicked] = useState<string | null>(null) // 고른 지난 날. null이면 오늘이라, 연 채 날짜가 바뀌어도 오늘을 따라간다
   const pressedNow = useRef(false) // 직접 눌렀다는 표시: 다음 읽기 하나에만 쓴다
@@ -243,7 +256,24 @@ export function BitDashboard({
   const yesterday = addDays(today, -1)
   const viewedLatest = readOnly && status.kind === 'data' ? lastBusyDay(status.days, today) : null
   const firstDay = savedLatest ?? (readOnly ? (viewedLatest ?? yesterday) : today)
-  const selected = picked !== null && inDateRange(picked, today) ? picked : firstDay
+  // 불러오기가 끝난 기간의 마지막 진료일(없으면 지금 처음 날). 고른 횟수가 바뀌면 손으로 고른 날을 지운다
+  const [shownAt, setShownAt] = useState(show?.at ?? 0)
+  if (show !== null && show.at !== shownAt) {
+    setShownAt(show.at)
+    setPicked(null)
+  }
+  const following = isUis && show !== null && status.kind === 'data'
+  const shownDay = following ? lastBusyDay(status.days.filter((row) => compareYmd(row.day, show.span.from) >= 0), show.span.to) : null
+  const oldSpan = following && oldDays !== null ? { from: status.days.reduce((min, row) => (compareYmd(row.day, min) < 0 ? row.day : min), show.span.from), to: show.span.to } : null
+  const canPick = (day: string) => (oldSpan === null ? inDateRange(day, today) : compareYmd(day, oldSpan.from) >= 0 && compareYmd(day, oldSpan.to) <= 0)
+  const selected = picked !== null && canPick(picked) ? picked : (shownDay ?? firstDay)
+  const changeDay = (day: string) => {
+    if (following && day === today) {
+      // [오늘로]: 고른 기간을 그만 따라가고 지금 숫자로 돌아온다
+      setPicked(today)
+      show.onToday()
+    } else setPicked(day === (shownDay ?? firstDay) ? null : day)
+  }
 
   useEffect(() => {
     // 보는 중: 이 PC 비트는 다른 의원 것이 아니라 읽지 않는다
@@ -341,7 +371,7 @@ export function BitDashboard({
         emptyChip={emptyChip}
         emptyText={emptyText}
         emptyNote={emptyNote}
-        dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay ? null : day)} />}
+        dateLine={<DateControl today={today} selected={selected} onChange={changeDay} span={oldSpan} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
         statsLink={!hiddenTabs.includes('/stats')}
@@ -360,6 +390,7 @@ export function BitDashboard({
       emr={emr}
       readOnly={readOnly}
       uisUpload={uploadLook === 'open' ? upload : null}
+      uisPull={isUis ? uisPull : undefined}
       // 숫자가 있으면 날짜 고르기는 일별 현황 기준일 묶음 안이다(AC-2703.1) — 맨 위 날짜 줄을 그리지 않는다
       dateLine={status.kind === 'data' ? null : undefined}
       report={
@@ -379,8 +410,9 @@ export function BitDashboard({
               bitReadable={bitReadable}
               savedRefresh={refresh}
               variant={isUis ? 'uisarang' : 'bit'}
-              lastDay={isUis ? latestDay(status.days, today) : null}
+              lastDay={isUis && initial.kind === 'data' ? latestDay(initial.days, today) : null}
               patients={headline}
+              action={isUis ? uisPull?.button : undefined}
             />
             {status.code !== null && (
               <RereadAlert
@@ -395,6 +427,7 @@ export function BitDashboard({
               <SavedRefreshAlert refreshing={savedRefresh.refreshing} disabled={savedRefresh.refreshing || status.reading} onRetry={refresh?.onRefresh ?? savedRefresh.onRefresh} />
             )}
             {status.unreadable && <UnreadableNote />}
+            {isUis && uisPull?.panel != null && <div className="mt-4">{uisPull.panel}</div>}
             {/* 의사랑 올리기 칸(접은 모양, AC-8811.2): 머리 줄(과 그 아래 오류 상자) 다음 · 알림·일별 현황 앞(시안 ?s=dash-data·?s=dash-ok) */}
             {uploadLook === 'folded' && upload !== null && <div className="mt-4">{upload}</div>}
           </>

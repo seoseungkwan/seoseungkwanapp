@@ -9,6 +9,6 @@ import type { UisDoorHook } from './useUisDoor'
 export type UisLink = UisDoorHook
 
 const nothing = () => {}
-export const OFF_LINK: UisLink = { state: 'off', door: null, version: null, status: null, connect: nothing, refresh: nothing }
+export const OFF_LINK: UisLink = { state: 'off', door: null, version: null, status: null, canAsk: false, connect: nothing, refresh: nothing }
 export const UisDoorContext = createContext<UisLink>(OFF_LINK)
 export const useUisLink = (): UisLink => useContext(UisDoorContext)

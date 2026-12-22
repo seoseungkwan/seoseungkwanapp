@@ -43,6 +43,8 @@ export type DashboardHomeProps = {
   locationNotice?: ReactNode
   /** 의사랑 시작 칸의 올리기 칸(uisarang-upload AC-8811.1, 펼친 모양). 의사랑 · 연결 전 · 보는 중 아님에만 그린다. 주지 않거나 null이면 그 자리에 아무것도 없다 */
   uisUpload?: ReactNode
+  /** 의사랑 [자료 불러오기](uis-helper REQ-18112). first = 이 PC에서 바로 불러올 수 있을 때의 큰 안내. 있으면 올리기 칸은 그 안에 접혀 있다 */
+  uisPull?: { panel: ReactNode; first: ReactNode }
   /** 관리자가 다른 의원을 보는 중(uisarang-upload AC-8811.6). 의사랑 시작 칸만 이 값을 본다. 기본 거짓 */
   readOnly?: boolean
   /** 기능 목차에서 뺄 탭 주소(demo AC-14009.5, 체험판만). 주지 않으면 모두 */
@@ -126,12 +128,23 @@ const UIS_H1 = 'mt-2 max-w-220 text-heading-m font-semibold text-balance text-in
 const UIS_LEAD = 'mt-2 max-w-144 text-lead text-ink-2'
 
 // 의사랑 시작 칸 몸(AC-8811.1·AC-8811.6): h1 → 안내 → [올리기 칸] → [쓰는 EMR 바꾸기]. 날짜 줄·알림은 부르는 쪽이 앞에 둔다(같은 칸의 형제)
-function UisStart({ upload, readOnly }: { upload: ReactNode; readOnly: boolean }) {
+function UisStart({ upload, readOnly, pull }: { upload: ReactNode; readOnly: boolean; pull?: { panel: ReactNode; first: ReactNode } }) {
   if (readOnly) {
     return (
       <>
         <h1 className={UIS_H1}>{UIS_VIEWING.title}</h1>
         <p className={UIS_LEAD}>{UIS_VIEWING.lead}</p>
+        {pull?.panel != null && <div className="mt-4">{pull.panel}</div>}
+      </>
+    )
+  }
+  // 이 PC에 의사랑 도우미가 있으면 큰 [자료 불러오기]이고 올리기 칸은 접어 둔다(uis-helper AC-18112.1)
+  if (pull?.first != null) {
+    return (
+      <>
+        <h1 className={UIS_H1}>대시보드</h1>
+        {pull.panel != null && <div className="mt-4">{pull.panel}</div>}
+        {pull.first}
       </>
     )
   }
@@ -139,6 +152,7 @@ function UisStart({ upload, readOnly }: { upload: ReactNode; readOnly: boolean }
     <>
       <h1 className={UIS_H1}>{UIS_START.title}</h1>
       <p className={UIS_LEAD}>{UIS_START.lead}</p>
+      {pull?.panel != null && <div className="mt-4">{pull.panel}</div>}
       {upload != null && <div className="mt-4">{upload}</div>}
       <div className="mt-4">
         <Link href="/settings" className={`${ds.button.secondary} no-underline ${PRESS}`}>
@@ -158,6 +172,7 @@ export function DashboardHome({
   notice,
   locationNotice,
   uisUpload,
+  uisPull,
   readOnly = false,
   hiddenFeatures,
 }: DashboardHomeProps) {
@@ -201,7 +216,7 @@ export function DashboardHome({
             {dateControl ?? <DateLine today={today} />}
             {notice}
             {locationNotice}
-            <UisStart upload={uisUpload} readOnly={readOnly} />
+            <UisStart upload={uisUpload} readOnly={readOnly} pull={uisPull} />
           </div>
         </section>
         <FeatureIndex connected={false} uis hidden={hiddenFeatures} />

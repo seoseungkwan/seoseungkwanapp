@@ -1,6 +1,7 @@
 import type { BoardTotals } from '@/lib/analytics/board'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { DoctorBreakdown, SunapRates } from './sunap'
+import type { UisCaps } from './uisMerge'
 import type { BitSectionsView, DoctorLines, DoctorRxView, DoctorsView, DropoffLine, MonthValue, PatientMix, PeriodValue, RxSplit, RxSplitView, StatsChecks, VisitHours } from './stats'
 
 // 통계 통째 저장본(spec stats-snapshot, ADR-061). 그 병원 비트 PC가 저절로 올리기 마지막 할 일로 기간 단추·달마다 비트 칸 결과를
@@ -38,7 +39,10 @@ export type SnapshotWideBody = { v: 1; dropoff: DropoffLine[] | null; values: Mo
 // report = 원장님 보고 숫자: 어제 일일 한 벌, 그 달·앞 달 월말 두 벌
 export type SnapshotReportBody = { v: 1; daily: [ClinicReportNumbers]; monthly: [ClinicReportNumbers, ClinicReportNumbers] }
 // board = 통계 카드 새 합계(Worker 'board' 일 답, spec stats-board AC-10007.1). 탭 합계 모양은 lib/payload/board가 본다
-export type SnapshotBoardBody = { v: 1; totals: BoardTotals }
+// uis = 의사랑 자료로 센 저장본에만 있다(spec uis-helper AC-18110.2): 보는 쪽이 카드마다 까닭 글을 같은 규칙으로 고르게
+export type SnapshotBoardBody = { v: 1; totals: BoardTotals; uis?: UisSavedCaps }
+/** 할 수 있는 것 표 · 센 끝 날 · 못 받은 것의 이름(처방 이름 · 날짜, 많아야 20) */
+export type UisSavedCaps = { caps: UisCaps; asOf: string; misses: string[] }
 export type SnapshotBodies = {
   bit: SnapshotBitBody
   split: SnapshotSplitBody
@@ -70,6 +74,8 @@ export type SnapshotReady = {
   stale: boolean
   /** 같은 열쇠 board 줄의 합계(bit 줄과 같은 저장일 때만, 없으면 null — spec stats-board AC-10007.4). 옛 값은 열쇠가 없다 */
   board?: BoardTotals | null
+  /** 의사랑 자료로 센 저장본이면 그 board 줄의 할 수 있는 것 표(spec uis-helper AC-18113.4) */
+  uis?: UisSavedCaps | null
 }
 export type SnapshotKeyState = { kind: 'none' } | { kind: 'custom' } | { kind: 'old' } | SnapshotReady
 export type SavedReport = { numbers: { daily: ClinicReportNumbers[]; monthly: ClinicReportNumbers[] }; updatedAt: string; asOf: string; stale: boolean }

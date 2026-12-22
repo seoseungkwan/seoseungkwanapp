@@ -62,7 +62,8 @@ function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: str
   const usable = <P extends SnapshotPart>(row: RowOf<P> | null) => (row !== null && sameSave(row, bit) ? row : null)
   const split = usable(rowOf(rows, want.key, 'split'))?.body.split ?? null
   const rx = usable(rowOf(rows, want.key, 'rx'))?.body ?? null
-  const board = usable(rowOf(rows, want.key, 'board'))?.body.totals ?? null
+  const boardBody = usable(rowOf(rows, want.key, 'board'))?.body ?? null
+  const board = boardBody?.totals ?? null
   const oldYear = want.key === 'q12m' && bit.span.prevTo !== yearAgoEnd(bit.span.to)
   const wideRow = rowOf(rows, 'all', 'wide')
   const wide = wideRow !== null && wideRow.sig === bit.sig ? wideRow.body : null
@@ -77,6 +78,7 @@ function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: str
     asOf: bit.asOf,
     stale: isStale(bit.key, 'bit', bit.asOf, today),
     board: board !== null && oldYear ? withoutPrev(board) : board,
+    ...(boardBody?.uis === undefined ? {} : { uis: boardBody.uis }),
   }
 }
 

@@ -108,6 +108,19 @@ export type StatsSnapshotRow = {
   updated_at: string
 }
 
+// 의사랑 고른 기간 저장본(spec uis-helper REQ-18110). 기준은 supabase/migrations/20261222120000_uis_helper.sql.
+// 열쇠 = (hospital_id, span_from, span_to, part). body는 읽은 뒤 validateUisSpanRow로 검사한다
+export type UisSpanStoredRow = {
+  hospital_id: string
+  span_from: string // YYYY-MM-DD
+  span_to: string
+  part: string // bit·split·rx·board
+  as_of: string
+  sig: string
+  body: Record<string, unknown>
+  updated_at: string
+}
+
 // 청구 설정 표(precheck design.md 8-1). hospital_id·updated_at·id는 DB가 정한다(읽기만, 보내지 않는다)
 export type ClaimRuleSettingRow = {
   hospital_id: string

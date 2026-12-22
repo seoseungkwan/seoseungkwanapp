@@ -19,6 +19,8 @@ export type UisDoorHook = {
   version: string | null
   /** 도우미 상태(환자 값 없음). 아직 못 읽었으면 null */
   status: UisState | null
+  /** 크롬이 아직 허용을 묻지 않은 PC: 눌러야 물을 수 있다 */
+  canAsk: boolean
   /** 사용자가 눌러 (다시) 잇기. 크롬이 허용을 물을 수 있다 */
   connect(): void
   /** 상태를 지금 다시 읽기 */
@@ -32,6 +34,7 @@ export function useUisDoor({ on, hospitalId }: { on: boolean; hospitalId: string
   const [state, setState] = useState<UisDoorState>('connecting')
   const [status, setStatus] = useState<UisState | null>(null)
   const [reads, setReads] = useState(0)
+  const [prompt, setPrompt] = useState(false)
 
   useEffect(() => {
     if (!on || hospitalId === null) return
@@ -39,6 +42,7 @@ export function useUisDoor({ on, hospitalId }: { on: boolean; hospitalId: string
     let opened: UisDoor | null = null
     void Promise.all([uisPairOf(hospitalId), queryLoopback().catch(() => null)]).then(([clinic, direct]) => {
       if (gone) return
+      setPrompt(direct === 'prompt')
       const next = openUisDoor({ clinic, direct, allowPrompt: asked > 0 })
       opened = next
       next.onState((now) => {
@@ -78,6 +82,7 @@ export function useUisDoor({ on, hospitalId }: { on: boolean; hospitalId: string
     door,
     version: state === 'ready' ? (door?.version() ?? null) : null,
     status,
+    canAsk: on && prompt && asked === 0,
     connect: useCallback(() => setAsked((n) => n + 1), []),
     refresh: useCallback(() => setReads((n) => n + 1), []),
   }

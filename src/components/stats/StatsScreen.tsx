@@ -8,9 +8,11 @@ import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
 import { useDesk } from '@/components/shell/role'
 import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { useUisPull } from '@/components/uispull/PullContext'
+import { ManualUpload, usePullUi } from '@/components/uispull/usePullUi'
 import { CountUp } from '@/components/ui/CountUp'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
-import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, monthOf, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { NO_STAY_CODES, type StayCodes } from '@/lib/analytics/board/stays'
 import { uisCapsOf } from '@/lib/analytics/uisCaps'
@@ -49,7 +51,7 @@ import { StayCodesContext } from './board/stay/context'
 import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
 import { closedDay, lackOf, tooFar, useBaseAnswers, withBase, workedDays } from './board/useBaseBoard'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
-import { openDays, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
+import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
@@ -64,13 +66,15 @@ import { ReportSection, reportTitle, type ReportData } from './sections/ReportSe
 import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
 import { checkText, checkTitle, savedMain, savedRest, snapBoxText, staleRest, type SnapshotNoteKind, type SnapshotWho } from './snapshot/viewTexts'
 import { readFiles, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
-import { stampOf, uisMergeItem } from './tabs/statsTabs'
+import { stampOf, uisMergeItem, uisStoreItem } from './tabs/statsTabs'
 import { UisAgeSection } from './uisarang/UisAgeSection'
 import { UisRxSection } from './uisarang/UisRxSection'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE, UIS_REPORT_DESC } from './uisarang/texts'
 import { useUisPeriods, type UisPeriodsView } from './uisarang/useUisPeriods'
 import { UisMergeBox } from './uismerge/UisMergeBox'
-import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
+import { UisSpanNote } from './uismerge/UisSpanNote'
+import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, uisSavedNumbers, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
+import { useUisSpan } from './uismerge/useUisSpan'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
 import { goalDayOf, useStatsGoals } from './useStatsGoals'
@@ -153,6 +157,9 @@ type SplitAnswer = DateRange & { loads: number; view: RxSplitView | null; error:
 const DOCTOR_LINE_STORE: DoctorLineStore = { read: () => readDoctorLines(), add: (line) => addDoctorLine(line), remove: (id) => removeDoctorLine(id) }
 const STAY_STORE: StayCodeStore = { read: () => readStayCodes(), add: (kind, code) => addStayCode(kind, code), remove: (code) => removeStayCode(code) }
 type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; lines: DoctorLines; view: BitSectionsView | null; error: ErrorCode | null }
+
+// 의사랑 자료를 통계 Worker에 넣을 때 기본으로 넣는 달 수(최근 12달과 이번 달). 더 옛 기간을 보면 그만큼 넓혀 다시 넣는다
+const STORE_MONTHS = 13
 
 // 저장하지 않은 불러오기의 안내(비트는 확인 건수, 파일은 건수)
 type Incomplete = { kind: 'bit'; checks: StatsChecks; past: boolean } | ({ kind: 'file' } & FileIncomplete)
@@ -394,9 +401,20 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 의사랑 의원(병원 정보를 읽었고 emr가 uisarang)이면 비트·파일 불러오기 대신 올리기 칸이다. 읽는 중·실패는 비트 그대로
   const clinic = useClinicProfile()
   const uis = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
+  const readOnly = useReadOnly()
+  const desk = useDesk()
+  // 의사랑 자료 불러오기(spec uis-helper REQ-18112 · REQ-18113): 의사랑 병원 원장이거나 관리자가 그 의원을 보는 중이면 서버에 올린 저장본도 읽는다
+  const pull = useUisPull()
+  const uisShare = uis && !desk && (pull.on || viewing !== null)
   // 얼마씩 볼지 · 보는 쪽 · 비교할 쪽(spec stats-compare, 처음은 여러 날 · 최근 30일 · 바로 앞). 저장하지 않는다(AC-12612.1).
   // 쉰 날은 12달 날 숫자와 병원 진료시간으로 안다. 날 숫자를 새로 저장하면(data.revision) 12달도 다시 읽는다
   const [picked, setPicked] = useState<ViewPick>(START_VIEW)
+  // 불러오기를 시작한 기간을 바로 보인다(AC-18112.8). 대시보드에서 불러온 뒤 이 탭을 열어도 그 기간이다
+  const [seenPick, setSeenPick] = useState(0)
+  if (uis && pull.pickedAt !== seenPick) {
+    setSeenPick(pull.pickedAt)
+    if (pull.picked !== null) setPicked(setMany(picked, { key: 'custom', from: pull.picked.from, to: pull.picked.to }))
+  }
   const [wideRevision, setWideRevision] = useState(0)
   const wide = useWideDays(today, wideRevision)
   const hours = clinic.state === 'ready' ? clinic.profile.hours : null
@@ -405,14 +423,14 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [doneToday, setDoneToday] = useState(false)
   const clock = useMemo<SpanClock>(() => ({ today, open, done: doneToday }), [today, open, doneToday])
   // 지금 불러오기 기간 · 저장 숫자 읽기는 같은 날을 가리키는 고르기(choice)로 바꿔 쓴다
-  const { choice, want } = useMemo(() => viewPlan(picked, clock, null), [picked, clock])
+  const { choice, want, period: askedPeriod } = useMemo(() => viewPlan(picked, clock, null), [picked, clock])
   const data = useStatsData(choice, today)
   if (data.revision !== wideRevision) setWideRevision(data.revision)
   const { todayDone } = data
   if (todayDone !== doneToday) setDoneToday(todayDone)
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
-  const { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisHapbon, revenueDays, helperVersion } = useStatsWorker()
+  const { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisStore, uisHapbon, revenueDays, helperVersion } = useStatsWorker()
   // 102 환자가 머문 시간 고른 코드(new-stay design.md '화면'): 한 번 읽어 문맥으로 카드에 주고, Worker board 묻기(탭 · 보고 기간)에 얹는다.
   // 읽기 전 · 실패면 빈 코드로 묻는다. 코드가 바뀌면 손잡이도 바뀌어 두 곳이 그 자리에서 다시 묻는다
   const stayCodes = useStayCodes(STAY_STORE)
@@ -463,8 +481,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
   // 같은 때의 한국 날짜(주차별 치료 현황 종이 머리 'YYYY-MM-DD 불러옴', inj-week AC-8403.1 · stats-board AC-10043.2). 불러오기 수(loads)와 함께 넘긴다
   const [loadedOn, setLoadedOn] = useState<string | null>(null)
-  const readOnly = useReadOnly()
-  const desk = useDesk()
   // 이 기기에서 비트를 불러올 수 있음: 연결 ready · 보는 중 아님 · 의사랑 아님
   const loadable = state === 'ready' && !readOnly && !uis
   // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
@@ -472,11 +488,15 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 통째 저장본(AC-4204.1 · AC-10006.1 · saved-first AC-12701.1): 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
   // 비트 PC(loadable)도 [이 기간 불러오기]를 누르기 전에는 이것으로 그린다. 연결 확인 중이면 아직 모르니 읽지 않는다.
   // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
-  const snapOn = (unloadable || loadable) && !uis && loads === 0 && clinic.state === 'ready'
-  const snapBit = loads > 0 && !uis && !readOnly
+  // 의사랑 의원은 이 창 합친 자료가 없을 때 의사랑 PC가 올린 저장본을 읽는다(spec uis-helper AC-18113.1)
+  const snapOn = (uis ? uisShare : unloadable || loadable) && loads === 0 && clinic.state === 'ready'
+  const snapBit = loads > 0 && !readOnly && (!uis || uisShare)
   // 비트 PC에서 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
   const snap = useSavedSnapshot(snapOn || snapBit, want, today)
-  const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
+  // 의사랑 병원이 고른 기간(직접 · 옛 달 · 하루 · 한 주)은 기간 그대로 저장한 것을 찾는다(AC-18113.1)
+  const askedRange = askedPeriod.range
+  const uisSpan = useUisSpan({ on: snapOn && uis, span: want.kind === 'key' ? null : askedRange, hospitalId: viewing?.hospitalId, today, turn: pull.published })
+  const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : uisSpan.ready
   // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
   const snapReady = snapOn ? snapKey : null
   const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
@@ -543,16 +563,64 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     },
   })
   const uisNumbers = uisMerged.numbers
+  // 이 PC에 둔 의사랑 자료(AC-18113.5): 탭을 열거나 새로 불러오면 통계 Worker에 넣어 아무 기간이나 그린다. 의사랑은 누르지 않는다.
+  // 보통은 지난 13달이고, 더 옛 기간을 보거나 견주면 그 달부터 다시 넣는다
+  const storeOn = uis && pull.on && pull.epoch > 0 && groups.state !== 'reading'
+  const [storeMonth, setStoreMonth] = useState(() => addMonths(monthOf(today), -STORE_MONTHS))
+  const needDays = [period.range.from, period.prev?.from, base?.period.range.from].filter((day) => day !== undefined)
+  const needMonth = monthOf(needDays.reduce((a, b) => (compareYmd(a, b) <= 0 ? a : b)))
+  if (storeOn && needMonth < storeMonth) setStoreMonth(needMonth)
+  const groupsMark = useMemo(() => JSON.stringify(groups.groups), [groups.groups])
+  const { takeStore } = uisMerged
+  const attachPull = pull.attach
+  const storeAsk = useRef(() => uisStore({ attach: attachPull, span: { from: `${storeMonth}-01`, to: today }, today, groups: groups.forLoad(), sunap: sunapDefs, picks: picksForLoad() }))
+  useEffect(() => {
+    storeAsk.current = () => uisStore({ attach: attachPull, span: { from: `${storeMonth}-01`, to: today }, today, groups: groups.forLoad(), sunap: sunapDefs, picks: picksForLoad() })
+  })
+  const { epoch } = pull
+  useEffect(() => {
+    if (!storeOn) return
+    let alive = true
+    storeAsk.current().then(
+      (reply) => {
+        if (alive) takeStore(reply)
+      },
+      (error: unknown) => {
+        // 도우미가 막 끊긴 것이면 올린 저장본으로 계속 본다
+        if (alive && errorCodeOf(error) !== 'E-BRIDGE-DISCONNECTED') setActionError(errorCodeOf(error))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [storeOn, epoch, storeMonth, today, groupsMark, takeStore])
+  // 불러온 숫자를 서버에 올렸으면 저장된 날 숫자 · 매출을 다시 읽는다
+  const [firstPublished] = useState(pull.published)
+  const rereadSales = revenue.reread
+  useEffect(() => {
+    if (pull.published === firstPublished) return
+    rereadDays()
+    rereadSales()
+  }, [pull.published, firstPublished, rereadDays, rereadSales])
   // 합친 자료가 보는 범위를 얼마나 덮나(uis-merge design.md §5-1): 칸 표 · 접기(state ok) · 기간 줄 상태. 합친 적이 없으면 빈 덮개로 센다
   const uisCaps = useMemo(
     () => uisCapsOf({ coverage: uisNumbers?.coverage ?? NO_COVERAGE, range: period.range, lastDay, periodName: period.name }),
     [uisNumbers, period.range, period.name, lastDay],
   )
   // Worker 보드가 이 기간을 답할 때만 카드 덮개(caps)를 준다 — 아니면 지금 의사랑 글 그대로(AC-11109.4 · AC-11110.7)
-  const uisBoard = useMemo(() => (uis ? uisBoardOf(uisNumbers, { loads, period, lastDay }) : null), [uis, uisNumbers, loads, period, lastDay])
+  // 저장본으로 그리면 그때 함께 저장한 caps로 까닭 글을 고른다(spec uis-helper AC-18113.4)
+  const savedCaps = uis ? (snapReady?.uis?.caps ?? null) : null
+  const uisBoard = useMemo(
+    () => (!uis ? null : savedCaps !== null ? { caps: savedCaps } : uisBoardOf(uisNumbers, { loads, period, lastDay })),
+    [uis, savedCaps, uisNumbers, loads, period, lastDay],
+  )
+  const uisSaleNumbers = useMemo(
+    () => (savedCaps === null ? uisNumbers : uisPeriods.state === 'ready' ? uisSavedNumbers(uisPeriods.rx, data.input?.days ?? NO_DAYS) : null),
+    [savedCaps, uisNumbers, uisPeriods, data.input?.days],
+  )
   // 주사치료 현황 종이 문(AC-11116.1): 의사랑이면 이 창 합친 범위가 보는 기간을 덮을 때만
   const uisPaper = uis && boardCovers(uisNumbers?.range ?? null, period.range)
-  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(snapMonths), canCustom: loadable }), [today, snapMonths, loadable])
+  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(snapMonths), canCustom: loadable || uisShare }), [today, snapMonths, loadable, uisShare])
   // 주차별 치료 현황 종이(stats-board REQ-10043, 개편 전 fafdaa36^ 그대로). 저장본(inj-save AC-8205.1)은 이 창에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고
   // 의사랑이 아니며 보고 탭일 때 읽는다(병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
   const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && view === 'report')
@@ -647,8 +715,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 합친 때(보드 덮개가 있을 때)만 처방 금액 입력을 합친 처방량으로 바꿔 넣는다(AC-11110.6 — 의사랑 날 줄 때문에 c4가 두 번 더해지지 않게)
   const revenueShown = useMemo(() => {
     const saved = { state: revenue.state, days: revenue.days, codes: revenue.codes, monthCodes: revenue.monthCodes, noDayCodes: revenue.noDayCodes }
-    return uisBoard === null || uisNumbers === null ? saved : uisRevenueShown(saved, uisNumbers, { view: period.range, lastDay })
-  }, [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes, uisBoard, uisNumbers, period.range, lastDay])
+    return uisBoard === null || uisSaleNumbers === null ? saved : uisRevenueShown(saved, uisSaleNumbers, { view: period.range, lastDay })
+  }, [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes, uisBoard, uisSaleNumbers, period.range, lastDay])
   const sunapShown = useMemo(() => ({ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }), [sunap.closed, sunap.groups, sunap.reread])
   // 비교할 쪽 합계 · 비트 칸(stats-compare REQ-12607): 이 창 자료면 같은 Worker에 그 기간으로 한 번 더 묻고, 아니면 그 달 저장본
   const baseAnswers = useBaseAnswers({ base, today, loads, board: boardAsk, sections, split, sunapDefs, lines: linesAsked, snapOn, months: snapMonths })
@@ -929,6 +997,15 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 의사랑이 이 창에서 합쳐 통계 메모리에 줄이 있으면(loads > 0) 빈 글은 없다
   const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null && !(uis && loads > 0)
   const loadRow = !uis && !readOnly
+  // 의사랑 [자료 불러오기] 단추 · 상자 · 창(spec uis-helper REQ-18112). 의사랑 병원이 아니면 모두 비어 지금 화면 그대로다
+  const pullUi = usePullUi({ view: period.range, savedAt })
+  const pickSpan = (span: DateRange) => setPicked(setMany(picked, { key: 'custom', from: span.from, to: span.to }))
+  // 올린 적 없는 기간(AC-18113.2): 저장본에도 이 PC 자료에도 없으면 0으로 보이지 않게 알린다
+  const uncovered =
+    uisShare &&
+    (loads > 0
+      ? uisMerged.fromStore && !boardCovers(uisNumbers?.range ?? null, period.range)
+      : snapOn && uisSpan.state === 'done' && snapReady === null && (want.kind !== 'key' || (snap.kind === 'done' && uisSpan.spans.length > 0)))
   // 불러오기 줄에 파일을 끌어다 놓으면 파일 불러오기(일 하나 규칙은 runJob이 맡는다)
   const dropping = loadRow
     ? {
@@ -951,10 +1028,28 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       choices={choices}
       loadedAt={!uis && loads > 0 ? loadedAt : null}
       notes={notes}
-      status={uis ? uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt }) : null}
-      {...(loadRow ? {} : { card: { label: '거르기', className: FILTER_CARD } })}
+      savedBy={uis ? '의사랑 PC' : '비트 PC'}
+      status={
+        !uis || (uisShare && savedAt !== null)
+          ? null
+          : uisShare && (loads === 0 || uisMerged.fromStore)
+            ? uisStoreItem({ state: uisCaps.state, missing: uisCaps.missing, covers: uisPaper })
+            : uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt })
+      }
+      {...(loadRow || pullUi.small !== null ? {} : { card: { label: '거르기', className: FILTER_CARD } })}
     />
   )
+  const mergeBox = (
+    <UisMergeBox
+      look={uisCaps.state === 'ok' ? 'folded' : 'open'}
+      periodName={period.name}
+      rows={uisCaps.rows}
+      merge={uisMerged}
+      onCopy={copyText}
+      onNotice={say}
+    />
+  )
+  const emptyFirst = pullUi.first(mergeBox)
   // 통계 바탕(first90 AC-4411.1): 맨 바깥 표시 하나만 둔다(회색은 globals.css의 #main:has(이 표시)가 칠한다)
   const screen = (
     <div data-st-canvas="">
@@ -963,7 +1058,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       <PageHeadline
         size="hero"
         eyebrow={visits === null ? undefined : `통계　·　${periodLabel}`}
-        aside={<PeriodHead period={linePeriod} canLoad={loadable} loading={job === 'bit'} onLoad={() => loadFromBit(closeToday, 'view')} />}
+        aside={<PeriodHead period={linePeriod} canLoad={loadable} loading={job === 'bit'} onLoad={() => loadFromBit(closeToday, 'view')} action={pullUi.button} />}
       >
         {visits === null ? (
           '통계'
@@ -999,24 +1094,29 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             {state === 'ready' && <LoadHints today={today} range={range} closeToday={closeToday} cover={spanOf(period)} />}
           </section>
         </section>
+      ) : pullUi.small !== null ? (
+        <section aria-label="거르기" className={`${FILTER_CARD} ${FILTER_GRID}`}>
+          {periodLine}
+          <section aria-label="불러오기" className={LOAD_COLUMN}>
+            <div>{pullUi.small}</div>
+            <p className="text-small text-ink-2">원하는 기간을 골라 의사랑 통계에서 받아 와요. 이미 불러온 날은 빼고 받아요.</p>
+          </section>
+        </section>
       ) : (
         periodLine
+      )}
+      {pullUi.panel}
+      {uncovered && <UisSpanNote spans={uisSpan.spans} today={today} canPull={pullUi.shown && pullUi.away === null} onPick={pickSpan} />}
+      {uisSpan.state === 'fail' && (
+        <div className="mt-4">
+          <ErrorCard code="E-UIS-SPAN" />
+        </div>
       )}
       {/* 다른 의원을 보는 중(admin-view AC-8008.1 · uis-merge AC-11101.8)이면 합치기 칸·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만).
           합치기 칸은 데스크 계정에도 없다(지금 의사랑 칸과 같음). 보는 범위를 합친 자료가 다 덮을 때만 접는다(AC-11102.6) */}
       <WriteOnly>
-        {uis && !desk && (
-          <div className="mt-4">
-            <UisMergeBox
-              look={uisCaps.state === 'ok' ? 'folded' : 'open'}
-              periodName={period.name}
-              rows={uisCaps.rows}
-              merge={uisMerged}
-              onCopy={copyText}
-              onNotice={say}
-            />
-          </div>
-        )}
+        {/* [자료 불러오기]가 있는 곳에서는 엑셀 직접 올리기를 접어 둔다(spec uis-helper AC-18112.1). 빈 화면이면 큰 안내 아래에 놓는다 */}
+        {uis && !desk && !(showEmpty && emptyFirst !== null) && (pullUi.shown ? pullUi.away === null && <ManualUpload>{mergeBox}</ManualUpload> : <div className="mt-4">{mergeBox}</div>)}
         <WorkingLine job={job} progress={job === 'bit' ? (revenueLine ?? partLine) : null} />
         {run !== null && run.plan.parts.length > 1 && <LoadRunBox run={run} busy={job !== null || state !== 'ready'} onResume={resumeLoad} />}
         {revenueFailure !== null && revenueRun !== null && <RevenueFailBox failure={revenueFailure} busy={job !== null || state !== 'ready'} onRetry={rereadRevenue} />}
@@ -1073,7 +1173,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         </p>
       )}
       {snapReady !== null && <SnapshotChecks who={who} checks={snapReady.checks} />}
-      {showEmpty && (
+      {showEmpty && emptyFirst}
+      {showEmpty && emptyFirst === null && !uncovered && (
         <div className="mt-6">
           <p className="text-title font-semibold text-ink">{uis ? UIS_EMPTY_TITLE : '아직 저장된 통계가 없어요'}</p>
           <p className="mt-1 max-w-160 text-body text-ink-2">
@@ -1112,7 +1213,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               helperVersion={helperVersion}
               groups={groups}
               clinicName={hospitalName}
-              customOk={loadable}
+              customOk={loadable || uisShare}
               readOnly={readOnly}
               onToast={say}
               onSources={takeReportSources}

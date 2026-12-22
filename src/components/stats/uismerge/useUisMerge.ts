@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { saveFile } from '@/components/patients/saveFile'
 import type { StatsRevenue } from '@/components/stats/useStatsRevenue'
 import { errorCodeOf } from '@/components/stats/useStatsWorker'
@@ -9,9 +9,10 @@ import { uisCapsOf, uisRevenueCodes } from '@/lib/analytics/uisCaps'
 import { saveUisPlan } from '@/lib/storage/uisarang'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
+import type { DayPayload } from '@/types/payload'
 import type { RevenueMonthCode } from '@/types/revenue'
 import type { BoardPeriod } from '@/types/statsBoard'
-import type { UisPlan } from '@/types/uisarang'
+import type { UisPeriodRow, UisPlan, UisRxPayload } from '@/types/uisarang'
 import type { UisCaps, UisCoverage, UisMergeFileResult, UisMergeNotice, UisMergeReply } from '@/types/uisMerge'
 import type { UisHapbonView } from './HapbonBox'
 import type { UisMergeResult } from './rows'
@@ -32,6 +33,10 @@ export type UisMergedNumbers = Pick<UisMergeReply, 'coverage' | 'codes' | 'range
 export type UisMergeHook = UisMergeView & {
   /** 마지막으로 합친 숫자(합친 적이 없으면 null). 합치기가 실패하면 앞 값 그대로 */
   numbers: UisMergedNumbers | null
+  /** 지금 숫자가 이 PC에 둔 자료(자료 불러오기)로만 채워졌다(spec uis-helper AC-18113.5) */
+  fromStore: boolean
+  /** 이 PC 자료를 통계 Worker에 넣은 답. 숫자만 들고 저장하지 않는다(불러오기가 이미 올렸다) */
+  takeStore: (reply: UisMergeReply) => void
   /** 마지막으로 합친 시각 'HH:MM' */
   mergedAt: string | null
 }
@@ -45,10 +50,11 @@ type Shown = {
   hapbon: UisHapbonView
   numbers: UisMergedNumbers | null
   mergedAt: string | null
+  fromStore: boolean
 }
 type Held = { names: string[]; files: UisMergeFileResult[]; notices: UisMergeNotice[]; coverage: UisCoverage; plan: UisPlan; failed: Set<number>; today: string }
 
-const START: Shown = { reading: null, saving: false, getting: false, result: null, error: null, hapbon: { saved: null, error: null }, numbers: null, mergedAt: null }
+const START: Shown = { reading: null, saving: false, getting: false, result: null, error: null, hapbon: { saved: null, error: null }, numbers: null, mergedAt: null, fromStore: false }
 const NO_CODES: readonly string[] = []
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
@@ -80,6 +86,8 @@ function resultOf(hold: Held): UisMergeResult {
     today: hold.today,
   }
 }
+
+const numbersOf = ({ coverage, codes, range, rxPeriods, codeDays }: UisMergeReply): UisMergedNumbers => ({ coverage, codes, range, rxPeriods, codeDays })
 
 export function useUisMerge({
   ask,
@@ -133,8 +141,7 @@ export function useUisMerge({
         return
       }
       const nowHm = clockOf(new Date())
-      const next: UisMergedNumbers = { coverage: reply.coverage, codes: reply.codes, range: reply.range, rxPeriods: reply.rxPeriods, codeDays: reply.codeDays }
-      show((current) => ({ ...current, reading: null, saving: true, numbers: next, mergedAt: nowHm }))
+      show((current) => ({ ...current, reading: null, saving: true, numbers: numbersOf(reply), mergedAt: nowHm, fromStore: false }))
       // 주사치료 현황 문(injCard: loads > 0 · loadedOn)은 저장을 기다리지 않고 바로 연다
       if (reply.view !== null && alive.current) latest.current.onMerged?.({ nowHm, on: todayInKorea() })
       const hold: Held = { names, files: reply.files, notices: reply.notices, coverage: reply.coverage, plan: reply.save, failed: new Set(), today }
@@ -145,6 +152,13 @@ export function useUisMerge({
       if (filesOf(hold.plan).some((file) => !hold.failed.has(file)) && alive.current) latest.current.onSaved?.()
     })()
   }
+
+  const takeStore = useCallback((reply: UisMergeReply) => {
+    if (!alive.current || reply.view === null) return
+    const nowHm = clockOf(new Date())
+    setShown((current) => ({ ...current, numbers: numbersOf(reply), mergedAt: nowHm, fromStore: current.numbers === null || current.fromStore }))
+    latest.current.onMerged?.({ nowHm, on: todayInKorea() })
+  }, [])
 
   const retrySave = () => {
     const hold = held.current
@@ -187,7 +201,9 @@ export function useUisMerge({
     hapbon: shown.hapbon,
     numbers,
     mergedAt: shown.mergedAt,
+    fromStore: shown.fromStore,
     take,
+    takeStore,
     retrySave,
     getHapbon,
   }
@@ -212,6 +228,23 @@ export function boardCovers(merged: DateRange | null, view: { from: string; to: 
 export function uisBoardOf(numbers: UisMergedNumbers | null, at: { loads: number; period: BoardPeriod; lastDay: string }): { caps: UisCaps } | null {
   if (numbers === null || at.loads === 0 || !boardCovers(numbers.range, at.period.range)) return null
   return { caps: uisCapsOf({ coverage: numbers.coverage, range: at.period.range, lastDay: at.lastDay, periodName: at.period.name }).caps }
+}
+
+/**
+ * 저장본으로 보는 곳(다른 PC · 관리자)의 처방 금액 입력(spec uis-helper AC-18113.1): 저장된 처방량(uis_periods)과 날 숫자의 처방 건수로
+ * 이 창에서 합친 것과 같은 모양을 만든다. 저장된 처방량이 없으면 null
+ */
+export function uisSavedNumbers(rx: readonly UisPeriodRow<UisRxPayload>[], days: readonly DayPayload[]): UisMergedNumbers | null {
+  const inside = days.map((row) => row.day).sort(compareYmd)
+  if (rx.length === 0 || inside.length === 0) return null
+  const range = { from: inside[0]!, to: inside[inside.length - 1]! }
+  return {
+    coverage: { ...NO_COVERAGE, worked: days.filter((row) => row.totals.patients > 0).map((row) => row.day), range },
+    codes: [],
+    range,
+    rxPeriods: rx.map(({ from, to, payload }) => ({ from, to, payload })),
+    codeDays: days.flatMap((row) => row.rx.map(({ code, patients }): [string, string, number] => [row.day, code, patients])),
+  }
 }
 
 type RevenueShown = Pick<StatsRevenue, 'state' | 'days' | 'codes' | 'monthCodes' | 'noDayCodes'>
