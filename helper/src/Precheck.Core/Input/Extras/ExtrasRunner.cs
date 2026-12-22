@@ -82,22 +82,27 @@ public sealed class ExtrasRunner
         if (viewMode) return new ExtrasOutcome(AllSkipped(item, ViewMode), null);
         var visit = bit.Read(item);
         // 보험 칸이 비어 있으면 보호환자인지 알 수 없다: 못 읽은 것으로 본다
-        if (visit == null || visit.Insurance.Trim().Length == 0) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
+        if (visit == null || NoInsurance(visit)) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
+        var medicaid = IsMedicaid(visit);
 
         var results = new List<ExtraResult>();
         string? stop = null;
         foreach (var note in item.Notes)
         {
-            results.Add(stop != null
-                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, StoppedBefore)
+            var barred = stop != null ? StoppedBefore : NoInsurance(visit) ? Unreadable : null;
+            results.Add(barred != null
+                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, barred)
                 : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, keep, ref visit, ref stop));
         }
-        var dxBarred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
+        // 특정내역을 넣으며 다시 읽은 보험도 본다. 한 번이라도 보호환자였거나 이제 보험을 모르면 상병을 넣지 않는다
+        var dxBarred = stop != null ? StoppedBefore : medicaid || IsMedicaid(visit) ? Medicaid : NoInsurance(visit) ? Unreadable : null;
         results.AddRange(dxBarred != null
             ? item.Dx.Select(code => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, dxBarred))
             : EnterDx(item, visit, recheck, stopRequested, ref stop));
         return new ExtrasOutcome(results, stop);
     }
+
+    private static bool NoInsurance(VisitExtras visit) => visit.Insurance.Trim().Length == 0;
 
     private static bool IsMedicaid(VisitExtras visit) => MedicaidCodes.Contains(visit.Insurance.Trim(), StringComparer.Ordinal);
 

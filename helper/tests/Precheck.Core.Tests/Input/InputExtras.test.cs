@@ -300,7 +300,7 @@ public class InputExtrasTests
     [Theory(DisplayName = "AC-18506.2 보험이 의료급여(51 · 52)면 특정내역은 넣고 상병은 넣지 않으며 [저장]을 누르지 않는다")]
     [InlineData("51")]
     [InlineData("52")]
-    public void MedicaidGetsMemoOnly(string insurance)
+    public void MedicaidGetsNotesNotDx(string insurance)
     {
         var rig = new Rigged();
         rig.Db.Insurance = insurance;
@@ -358,6 +358,43 @@ public class InputExtrasTests
         var result = Assert.Single(rig.Run(Item(notes: OneNote, dx: new[] { "M4806" })).Results);
         Assert.Equal($"note 도수 done / dx M4806 skip {Medicaid}", Lines(result));
         Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
+    }
+
+    [Theory(DisplayName = "AC-18506.1 AC-18506.2 특정내역을 넣은 뒤 보험 칸이 비었거나, 처음에 보호환자였으면 뒤에 무엇으로 읽히든 상병을 넣지 않는다")]
+    [InlineData("31", "", Unreadable)]
+    [InlineData("31", "  ", Unreadable)]
+    [InlineData("51", "", Medicaid)]
+    [InlineData("52", "31", Medicaid)]
+    public void InsuranceChangedWhileEntering(string before, string after, string reason)
+    {
+        var rig = new Rigged();
+        rig.Db.Insurance = before;
+        rig.Screen.BeforeAdd = () => rig.Db.Insurance = after;
+        var result = Assert.Single(rig.Run(Item(notes: OneNote, dx: new[] { "M4806" })).Results);
+        Assert.Equal($"note 도수 done / dx M4806 skip {reason}", Lines(result));
+        Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
+    }
+
+    [Fact(DisplayName = "AC-18506.2 특정내역 하나를 넣은 뒤 보험 칸이 비었으면 남은 특정내역도 넣지 않는다")]
+    public void BlankInsuranceStopsLaterNotes()
+    {
+        var rig = new Rigged();
+        rig.Screen.BeforeAdd = () => rig.Db.Insurance = "";
+        var result = Assert.Single(rig.Run(Item(notes: new[] { ("도수", Text), ("EB422", Text) })).Results);
+        Assert.Equal($"note 도수 done / note EB422 skip {Unreadable}", Lines(result));
+        Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
+    }
+
+    [Fact(DisplayName = "AC-18504.1 AC-18506.2 메모가 끝난 보호환자(extraOnly)도 특정내역을 넣고 그 환자의 완료 기록은 그대로다")]
+    public void MedicaidExtraOnlyNote()
+    {
+        var rig = new Rigged();
+        rig.Db.Insurance = "51";
+        var result = Assert.Single(rig.Run(Item(notes: OneNote, only: true)).Results);
+        Assert.Equal(InputResults.Done, result.Result);
+        Assert.Equal("note 도수 done", Lines(result));
+        Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
+        Assert.Empty(rig.Rig.Journal.Marks);
     }
 
     [Fact(DisplayName = "AC-18509.1 미리 빠지거나 멈춘 뒤 남은 사람의 줄에도 특정내역 · 상병을 넣지 않은 까닭이 있다")]

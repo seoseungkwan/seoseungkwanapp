@@ -273,6 +273,15 @@ describe('REQ-18505 함께 보내기', { timeout: 60_000 }, () => {
     ])
   })
 
+  it('AC-18504.1 AC-18505.2: 메모가 끝난 보호환자도 특정내역만 extraOnly로 보내고 그 수에 센다. 앞서 고른 상병은 세지도 보내지도 않는다', async () => {
+    const made = await ready({ month: monthText({ medicaid: [A], lineNotes: [] }), store: { done: await allDone(), drafts: { [` dx:${A}`]: 'M5456' } } })
+    expect((await viewOf(made)).targets.extras).toEqual({ notes: 0, dx: 0, only: [] })
+    await note(made, A, 'la247', '가상 글')
+    const view = await viewOf(made)
+    expect(view.targets.extras).toEqual({ notes: 1, dx: 0, only: [A] })
+    expect((await press(made)).items).toEqual([{ visitKey: A, chart: CHART[A], name: rowIn(view, A).name, date: DAY.from, extraOnly: true, notes: [{ code: 'la247', text: '가상 글' }] }])
+  })
+
   it('AC-18505.2: 같은 날 내원이 여럿인 사람은 보내지 않는다', async () => {
     const month = monthText(NEW_FIELDS, (raw) => {
       for (const row of raw.s83) if (row['내원번호'] === B) row['차트번호'] = CHART[A]

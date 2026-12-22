@@ -28,7 +28,7 @@ export type TargetContext = {
   codeInfo(code: string): { k: string; n: string } | null
   /** 자리를 지킬 사람: 이 불러오기에서 복사로 새로 완료했다. 완료가 아닌 것처럼 묶음을 정하고 done만 켠다(AC-3104.4) */
   keep?: ReadonlySet<string>
-  /** 넣을 특정내역 · 상병이 남은 사람(specs/dx-input AC-18505.2). 없으면 null. 칸이 없으면 그 기능을 쓰지 않는다. 의료급여 · 쓰다 멈춘 사람은 부르는 쪽이 null로 답한다 */
+  /** 넣을 특정내역 · 상병이 남은 사람(specs/dx-input AC-18505.2). 없으면 null. 칸이 없으면 그 기능을 쓰지 않는다. 쓰다 멈춘 사람은 부르는 쪽이 null로 답하고, 의료급여는 특정내역만 싣는다 */
   extras?(key: string): { notes: boolean; dx: boolean } | null
 }
 
