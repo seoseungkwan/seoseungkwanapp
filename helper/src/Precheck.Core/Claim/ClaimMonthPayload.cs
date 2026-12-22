@@ -49,6 +49,7 @@ public sealed class StatsLogin
 /// 진료의는 통계가 쓰는 StatsSql.VisitLinesSql·DoctorNamesSql을 그대로(같은 매개변수·시간 제한, StatsExtra.Read와 같은 부르는 모양) 불러
 /// 지금 칸 뒤 맨 끝에 visitDoctors [[차트번호, 진료일 YYYY-MM-DD, 진료의 코드|null]](같은 줄은 한 번)·doctors [[코드, 이름|null]](그 기간 진료의만)로 싣는다.
 /// 접수 시각·보험 이름 칸은 싣지 않는다.
+/// 맨 끝에 medicaid [의료급여 내원번호]·lineNotes [[내원번호, 처방코드, 글]](도우미 0.31.0, dx-input AC-18504.3): 못 읽으면 두 칸만 빠진다.
 /// </summary>
 public static class ClaimMonthPayload
 {
@@ -104,6 +105,7 @@ public static class ClaimMonthPayload
         var codes = Step(ClaimSteps.Catalog, () => CatalogRead.Prescriptions(db, today));
         var la = Step(ClaimSteps.La, () => CatalogRead.La(db, today));
         var doctors = Step(ClaimSteps.Doctors, () => ReadDoctors(db, registration.Scope, from, to));
+        var notes = ReadLineNotes(db, registration.Scope, from, to);
 
         return Write(writer =>
         {
@@ -124,6 +126,7 @@ public static class ClaimMonthPayload
             Trend(writer, trend);
             Catalog(writer, codes, la);
             Doctors(writer, doctors);
+            if (notes != null) LineNotes(writer, notes);
         });
     }
 
@@ -189,6 +192,60 @@ public static class ClaimMonthPayload
             if (seen.Add((chart, day, doctor))) visits.Add((chart, day, doctor));
         }
         return new VisitDoctors(visits, StatsExtra.DoctorNames(db, codes));
+    }
+
+    /// <summary>의료급여 내원번호와 처방 단위 특정내역(dx-input AC-18504.3).</summary>
+    private sealed class VisitNotes
+    {
+        public VisitNotes(IReadOnlyList<string> medicaid, IReadOnlyList<(string Visit, string Code, string Text)> lines)
+        {
+            Medicaid = medicaid;
+            Lines = lines;
+        }
+
+        public IReadOnlyList<string> Medicaid { get; }
+
+        public IReadOnlyList<(string Visit, string Code, string Text)> Lines { get; }
+    }
+
+    /// <summary>청구 자료의 맨 마지막에 읽는다. 없어도 메모 · 점검은 되는 자료라 못 읽으면 null이다: 웹은 특정내역 · 상병 칸만 숨긴다(AC-18504.2).</summary>
+    private static VisitNotes? ReadLineNotes(IBitDb db, string hospitalScope, DateTime from, DateTime to)
+    {
+        var args = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["@from"] = ClaimText.Stamp(from),
+            ["@to"] = ClaimText.Stamp(to.AddDays(1)),
+            ["@hospital"] = hospitalScope,
+        };
+        try
+        {
+            var medicaid = ReadOnlyGuard.Query(db, Sql.MonthMedicaidSql, args, Sql.MemoTimeout).Select(row => ClaimText.Cell(row, 0)).ToList();
+            var lines = ReadOnlyGuard.Query(db, Sql.MonthLineNotesSql, args, Sql.MemoTimeout)
+                .Select(row => (Visit: ClaimText.Cell(row, 0), Code: ClaimText.Cell(row, 1), Text: ClaimText.Raw(row, 2) as string ?? ""))
+                .ToList();
+            return new VisitNotes(medicaid, lines);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    private static void LineNotes(Utf8JsonWriter writer, VisitNotes notes)
+    {
+        writer.WriteStartArray("medicaid");
+        foreach (var visit in notes.Medicaid) writer.WriteStringValue(ClaimText.Safe(visit));
+        writer.WriteEndArray();
+        writer.WriteStartArray("lineNotes");
+        foreach (var line in notes.Lines)
+        {
+            writer.WriteStartArray();
+            writer.WriteStringValue(ClaimText.Safe(line.Visit));
+            writer.WriteStringValue(ClaimText.Safe(line.Code));
+            writer.WriteStringValue(ClaimText.Safe(line.Text));
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
     }
 
     private static string? OrNull(object? value)

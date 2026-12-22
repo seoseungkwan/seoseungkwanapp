@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Precheck.Core.Claim;
+
+namespace Precheck.Core.Input;
+
+/// <summary>사람 하나의 특정내역 · 상병 결과. Stop이 있으면 묶음을 멈춘다: 비트 화면에 무엇이 남았을 수 있다.</summary>
+public sealed class ExtrasOutcome
+{
+    public ExtrasOutcome(IReadOnlyList<ExtraResult> results, string? stop)
+    {
+        Results = results;
+        Stop = stop;
+    }
+
+    public IReadOnlyList<ExtraResult> Results { get; }
+    public string? Stop { get; }
+}
+
+/// <summary>
+/// 청구메모가 끝난 사람(또는 extraOnly)에게 특정내역 → 상병 차례로 넣는다(dx-input REQ-18506~18508).
+/// 넣기 전에 비트 DB를 읽어 넣을 것만 고르고, 하나 넣을 때마다 환자를 다시 확인하고, 넣은 뒤 DB에서 같은 글 · 코드를 봐야 '넣음'이다. 짐작하지 않는다.
+/// 글 · 상병코드 · 처방코드를 기록에 남기지 않는다(AC-18509.4).
+/// </summary>
+public sealed class ExtrasRunner
+{
+    public const string Medicaid = "보호환자라 청구메모만 넣습니다";
+    public const string Unreadable = "비트에서 저장된 내용을 읽지 못해 넣지 않았습니다";
+    public const string ViewMode = "다른 PC에서 보는 중이라 넣지 않았습니다";
+    public const string MemoFirst = "청구메모가 끝나지 않아 넣지 않았습니다";
+    public const string StopPressed = "멈추기를 눌러 넣지 않았습니다";
+    public const string StoppedBefore = "앞에서 멈춰 넣지 않았습니다";
+    public const string NoOrder = "이 진료에 그 처방이 없습니다";
+    public const string TwoOrders = "같은 처방이 두 줄이라 직접 넣어 주세요";
+    public const string OtherNote = "비트에 다른 특정내역이 있어 그대로 두었습니다";
+    public const string RuledOut = "배제상병으로 들어 있어 넣지 않았습니다";
+    public const string UnknownDx = "비트에 없는 상병코드입니다";
+    public const string TodayDx = "오늘 진료는 비트에서 직접 넣어 주세요";
+    public const string NoteUnknown = "특정내역을 넣었는지 확인하지 못했습니다. 비트 화면을 확인해 주세요.";
+    public const string DxUnknown = "상병을 저장했는지 확인하지 못했습니다. 비트 화면을 확인해 주세요.";
+    public const string DxChanged = "상병을 넣은 뒤 화면이 바뀌어 저장을 누르지 않았습니다. 비트 화면을 확인해 주세요.";
+    public const string StrayWindow = "비트에 특정내역 창이 떠 있습니다. 그 창을 닫은 뒤 다시 눌러 주세요.";
+
+    private const int NoteWaitMs = 5000;
+    private const int DxWaitMs = 10000;
+    private const int LookMs = 250;
+
+    /// <summary>의료급여(비트 OcmInsCod): 51 보호1종 · 52 보호2종(AC-18506.2).</summary>
+    private static readonly string[] MedicaidCodes = { "51", "52" };
+
+    private readonly IChartExtras chart;
+    private readonly IExtrasBit bit;
+    private readonly IWaitClock clock;
+    private readonly Func<DateTime> today;
+
+    public ExtrasRunner(IChartExtras chart, IExtrasBit bit, IWaitClock clock, Func<DateTime> today)
+    {
+        this.chart = chart ?? throw new ArgumentNullException(nameof(chart));
+        this.bit = bit ?? throw new ArgumentNullException(nameof(bit));
+        this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        this.today = today ?? throw new ArgumentNullException(nameof(today));
+    }
+
+    /// <summary>묶음을 시작할 때 특정내역 창이 떠 있으면 멈출 글(AC-18507.4). 없으면 null.</summary>
+    public string? BlockedAtStart() => chart.NoteWindowOpen() ? StrayWindow : null;
+
+    /// <summary>모두 같은 까닭으로 넣지 않은 줄.</summary>
+    public static IReadOnlyList<ExtraResult> AllSkipped(InputItem item, string reason) =>
+        item.Notes.Select(note => new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, reason))
+            .Concat(item.Dx.Select(code => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, reason)))
+            .ToList();
+
+    /// <param name="recheck">지금 화면이 그 환자 · 그 진료일인지. 맞으면 null, 아니면 까닭.</param>
+    public ExtrasOutcome Run(InputItem item, bool viewMode, Func<string?> recheck, Func<bool> stopRequested)
+    {
+        if (viewMode) return new ExtrasOutcome(AllSkipped(item, ViewMode), null);
+        var visit = bit.Read(item);
+        if (visit == null) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
+        if (MedicaidCodes.Contains(visit.Insurance.Trim(), StringComparer.Ordinal)) return new ExtrasOutcome(AllSkipped(item, Medicaid), null);
+
+        var results = new List<ExtraResult>();
+        string? stop = null;
+        foreach (var note in item.Notes)
+        {
+            var result = stop != null
+                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, StoppedBefore)
+                : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, ref stop);
+            results.Add(result);
+        }
+        results.AddRange(stop != null
+            ? item.Dx.Select(code => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, StoppedBefore))
+            : EnterDx(item, visit, recheck, stopRequested, ref stop));
+        return new ExtrasOutcome(results, stop);
+    }
+
+    // ── 특정내역 ────────────────────────────────────────────
+
+    /// <summary>비트를 건드리지 않고 끝나는 줄(AC-18506.3). null이면 넣는다.</summary>
+    private static ExtraResult? NoteVerdict(NoteItem note, VisitExtras visit)
+    {
+        ExtraResult Skip(string reason) => new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, reason);
+        var orders = visit.Orders.Where(line => GridPick.SameCode(line.Code, note.Code)).ToList();
+        if (orders.Count == 0) return Skip(NoOrder);
+        if (orders.Count > 1) return Skip(TwoOrders);
+        var there = visit.Notes.Where(line => string.Equals(line.OrderSeq, orders[0].Seq, StringComparison.Ordinal)).ToList();
+        if (there.Any(line => MemoCompare.Matches(line.Text, note.Text))) return new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Already);
+        return there.Count > 0 ? Skip(OtherNote) : null;
+    }
+
+    private ExtraResult EnterNote(InputItem item, NoteItem note, Func<string?> recheck, Func<bool> stopRequested, ref string? stop)
+    {
+        ExtraResult Is(string state, string? reason = null) => new ExtraResult(ExtraKinds.Note, note.Code, state, reason);
+        if (stopRequested()) return Is(ExtraStates.Skip, StopPressed);
+        var changed = recheck();
+        if (changed != null) return Is(ExtraStates.Skip, changed);
+
+        var step = chart.EnterNote(note.Code, note.Text);
+        if (step.Kind == ExtraStepKind.Skip) return Is(ExtraStates.Skip, step.Reason);
+        if (step.Kind == ExtraStepKind.Stop)
+        {
+            stop = step.Reason ?? NoteUnknown;
+            return Is(ExtraStates.Check, stop);
+        }
+        if (Seen(item, NoteWaitMs, visit => NoteVerdict(note, visit)?.State == ExtraStates.Already)) return Is(ExtraStates.Done);
+        stop = NoteUnknown;
+        return Is(ExtraStates.Check, stop);
+    }
+
+    // ── 상병 ────────────────────────────────────────────────
+
+    /// <summary>비트를 건드리지 않고 끝나는 상병(AC-18506.4). null이면 넣는다.</summary>
+    private ExtraResult? DxVerdict(string code, VisitExtras visit, bool past)
+    {
+        ExtraResult Skip(string reason) => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, reason);
+        var there = visit.Dx.Where(dx => GridPick.SameCode(dx.Code, code)).ToList();
+        if (there.Any(dx => !IsRuledOut(dx))) return new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Already);
+        if (there.Count > 0) return Skip(RuledOut);
+        if (!visit.KnownDx.Any(known => GridPick.SameCode(known, code))) return Skip(UnknownDx);
+        return past ? null : Skip(TodayDx);
+    }
+
+    private static bool IsRuledOut(VisitDx dx) => string.Equals(dx.Role.Trim(), "3", StringComparison.Ordinal);
+
+    private IReadOnlyList<ExtraResult> EnterDx(InputItem item, VisitExtras visit, Func<string?> recheck, Func<bool> stopRequested, ref string? stop)
+    {
+        // 수납 전 환자의 [저장]은 접수 화면의 상태를 바꾼다: 지난 진료에만 넣는다
+        var past = DateTime.TryParseExact(item.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Date < today().Date;
+        var settled = item.Dx.ToDictionary(code => code, code => DxVerdict(code, visit, past), StringComparer.Ordinal);
+        var codes = item.Dx.Where(code => settled[code] == null).ToList();
+
+        IReadOnlyList<ExtraResult> With(string state, string? reason = null) =>
+            item.Dx.Select(code => settled[code] ?? new ExtraResult(ExtraKinds.Dx, code, state, reason)).ToList();
+
+        if (codes.Count == 0) return With(ExtraStates.Skip);
+        if (stopRequested()) return With(ExtraStates.Skip, StopPressed);
+        var changed = recheck();
+        if (changed != null) return With(ExtraStates.Skip, changed);
+
+        var step = chart.TypeDx(codes);
+        if (step.Kind == ExtraStepKind.Skip) return With(ExtraStates.Skip, step.Reason);
+        if (step.Kind == ExtraStepKind.Done)
+        {
+            step = recheck() == null ? chart.SaveChart() : ExtraStep.Stop(DxChanged);
+            if (step.Kind == ExtraStepKind.Done)
+            {
+                // 저장한 뒤에는 상병표(KnownDx)를 다시 묻지 않는다: 주 · 부상병으로 들어갔는지만 본다
+                bool Saved(VisitExtras now) => codes.All(code => now.Dx.Any(dx => GridPick.SameCode(dx.Code, code) && !IsRuledOut(dx)));
+                if (Seen(item, DxWaitMs, Saved)) return With(ExtraStates.Done);
+                step = ExtraStep.Stop(DxUnknown);
+            }
+        }
+        // 친 상병이 저장 안 된 채 표에 남았을 수 있다: 까닭이 Skip이어도 넘어가지 않는다
+        stop = step.Reason ?? DxUnknown;
+        return With(ExtraStates.Check, stop);
+    }
+
+    /// <summary>DB에서 볼 때까지 기다린다. 잠깐 못 읽은 것은 아직 아닌 것으로 본다.</summary>
+    private bool Seen(InputItem item, int waitMs, Func<VisitExtras, bool> there)
+    {
+        var started = clock.NowMs;
+        for (;;)
+        {
+            var now = bit.Read(item);
+            if (now != null && there(now)) return true;
+            if (clock.NowMs - started >= waitMs) return false;
+            clock.Sleep(LookMs);
+        }
+    }
+}

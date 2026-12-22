@@ -25,6 +25,8 @@ public static class InputPrompt
     /// <summary>직접 확인 창 두 글의 줄(AC-017.12): 칸 글이 우리 메모와 같으면 도우미가 저장을 누르지 않고 완료로 두어(AC-035.5) 다음 묶음은 그 사람의 기록을 모른다.</summary>
     private const string HandUnsavedNote = "칸에 저장하지 않은 글이 있을 수 있습니다. 비트에서 그 메모를 저장한 뒤 [확인]을 눌러 주세요.";
 
+    private const string DxSaveNote = "· 상병을 넣는 환자는 비트의 [저장]을 누르고, 수납대기 · 출력을 묻는 창에는 [아니요]를 누릅니다.";
+
     private const string RecordsNotice ="입력 기록의 일부를 확인할 수 없습니다. 먼저 비트에 열려 있는 환자의 메모 칸을 확인해 주세요. 저장하지 않은 글이 있으면 마무리한 뒤 [확인]을 눌러 주세요.";
 
     /// <param name="items">창 뒤에 열 사람. 비었으면 풀 사람만 있는 묶음이라 입력을 묻는 글과 주의 줄 대신 풀지 묻는다(AC-035.5).</param>
@@ -62,6 +64,11 @@ public static class InputPrompt
         // 뒤에 붙이기(AC-6611.5): 바꾸기와 같이 수만 세고, 직접 확인으로 온 사람은 appends가 함께 와도 붙이지 않으므로 세지 않는다
         var appending = items.Count(item => item.Appends != null && !item.CheckedByHand);
         if (appending > 0) text.Append("다른 메모 뒤에 붙이는 환자 ").Append(appending).Append("명").Append(NewLine);
+        // 특정내역 · 상병(dx-input AC-18505.4): 수만 센다. 처방코드 · 글 · 상병코드는 싣지 않는다
+        var notes = items.Count(item => item.Notes.Count > 0);
+        if (notes > 0) text.Append("특정내역을 넣는 환자 ").Append(notes).Append("명").Append(NewLine);
+        var dx = items.Count(item => item.Dx.Count > 0);
+        if (dx > 0) text.Append("상병을 넣는 환자 ").Append(dx).Append("명").Append(NewLine);
         var byHand = items.Count(item => item.CheckedByHand) + released;
         if (byHand > 0) text.Append("직접 확인한 환자 ").Append(byHand).Append("명").Append(NewLine);
         if (released > 0) text.Append("이 가운데 ").Append(released).Append("명은 메모를 넣지 않고 입력 멈춤만 풉니다").Append(NewLine);
@@ -76,6 +83,7 @@ public static class InputPrompt
         text.Append("· 저장하지 않은 처방 창이 뜨면 자동으로 [확인]을 누릅니다. 쓰던 처방이 있으면 먼저 저장해 주세요.").Append(NewLine);
         text.Append("· 환자마다 열린 내원의 진료일이 맞을 때만 입력합니다.").Append(NewLine);
         text.Append("· ").Append(noAskOn ? NoAskOnNote : OtherMemoNote).Append(NewLine);
+        if (dx > 0) text.Append(DxSaveNote).Append(NewLine);
         text.Append("· 입력하는 동안 마우스와 키보드를 쓰지 마세요.");
         return text.ToString();
     }

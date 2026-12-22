@@ -25,8 +25,9 @@ public static class InputResults
 
 public sealed class InputResult
 {
-    public InputResult(string visitKey, string result, string reason, string? previousMemo = null)
+    public InputResult(string visitKey, string result, string reason, string? previousMemo = null, IReadOnlyList<ExtraResult>? extras = null)
     {
+        Extras = extras;
         VisitKey = visitKey;
         Result = result;
         Reason = reason;
@@ -39,6 +40,11 @@ public sealed class InputResult
 
     /// <summary>바꾼 사람의 원래 메모(AC-037.1). 다른 줄은 null이고 답에 칸을 쓰지 않는다.</summary>
     public string? PreviousMemo { get; }
+
+    /// <summary>특정내역 · 상병 결과(dx-input AC-18509.1). 메모 결과와 따로다. 보내지 않은 사람은 null이고 답에 칸을 쓰지 않는다.</summary>
+    public IReadOnlyList<ExtraResult>? Extras { get; }
+
+    public InputResult WithExtras(IReadOnlyList<ExtraResult> extras) => new InputResult(VisitKey, Result, Reason, PreviousMemo, extras);
 }
 
 /// <summary>묶음의 끝. Code는 멈춘 이유 번호, Reason은 원본 문구, Fields는 E-BIT-UI-CHANGED의 칸 ID 목록, Unconfirmed는 쓰다 멈춰 먼저 풀어야 할 진료(AC-035.4).</summary>
@@ -80,7 +86,7 @@ public sealed class InputOutcome
     public InputOutcome WithCode(string code) => new InputOutcome(Status, code, Reason, Fields, Results, Unconfirmed, Excluded);
 
     /// <summary>
-    /// 조각으로 보낼 JSON: {status, code, reason, fields, results: [{visitKey, result, reason, previousMemo?}], unconfirmed?: [{visitKey, date}], noAsk}. previousMemo·unconfirmed는 있을 때만 칸을 쓴다.
+    /// 조각으로 보낼 JSON: {status, code, reason, fields, results: [{visitKey, result, reason, previousMemo?, extras?}], unconfirmed?: [{visitKey, date}], noAsk}. previousMemo·unconfirmed는 있을 때만 칸을 쓴다.
     /// noAsk는 도우미의 묻지 않기 상태다(AC-037.4): 취소·멈춤에도 싣는다.
     /// </summary>
     public string ToJson(bool noAsk = false)
@@ -101,6 +107,7 @@ public sealed class InputOutcome
                 writer.WriteString("result", result.Result);
                 writer.WriteString("reason", result.Reason);
                 if (result.PreviousMemo != null) writer.WriteString("previousMemo", result.PreviousMemo);
+                if (result.Extras != null) WriteExtras(writer, result.Extras);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -118,6 +125,21 @@ public sealed class InputOutcome
             }
             writer.WriteBoolean("noAsk", noAsk);
         }));
+    }
+
+    private static void WriteExtras(Utf8JsonWriter writer, IReadOnlyList<ExtraResult> extras)
+    {
+        writer.WriteStartArray("extras");
+        foreach (var extra in extras)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", extra.Kind);
+            writer.WriteString("code", extra.Code);
+            writer.WriteString("state", extra.State);
+            if (extra.Reason != null) writer.WriteString("reason", extra.Reason);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
     }
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)

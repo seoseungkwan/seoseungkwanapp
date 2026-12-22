@@ -47,6 +47,12 @@ public class ClaimMonthTests
         return rig;
     }
 
+    private static void AnswerNotes(ClaimRig rig)
+    {
+        rig.Db.Answer(Sql.MonthMedicaidSql, _ => Array.Empty<object?[]>());
+        rig.Db.Answer(Sql.MonthLineNotesSql, _ => Array.Empty<object?[]>());
+    }
+
     [Fact(DisplayName = "AC-9317.1 claim.month 답 맨 위 끝에 visitDoctors [[차트번호, 진료일, 진료의 코드|null]]·doctors [[코드, 이름|null]]를 더한다(지금 칸·차례 그대로)")]
     public void AddsVisitDoctors()
     {
@@ -79,10 +85,12 @@ public class ClaimMonthTests
     public void ReadsDoctorsWithStatsSql()
     {
         using var rig = NewRig();
+        AnswerNotes(rig);
         Dispatch.Join(Dispatch.Run(rig.Rig.Services, "claim.month", "2026-10-30", "2026-11-02"));
 
+        // dx-input AC-18504.3: 맨 끝에 의료급여 내원 · 처방 단위 특정내역
         var sqls = rig.Db.Sqls.ToList();
-        Assert.Equal(new[] { Sql.LaCatalogSql, StatsSql.VisitLinesSql, StatsSql.DoctorNamesSql }, sqls.Skip(sqls.Count - 3));
+        Assert.Equal(new[] { Sql.LaCatalogSql, StatsSql.VisitLinesSql, StatsSql.DoctorNamesSql, Sql.MonthMedicaidSql, Sql.MonthLineNotesSql }, sqls.Skip(sqls.Count - 5));
         Assert.All(sqls, sql => Assert.True(Sql.IsAllowed(sql)));
         Assert.Contains(StatsSql.VisitLinesSql, StatsSql.Sections);
         Assert.Contains(StatsSql.DoctorNamesSql, StatsSql.Sections);
@@ -216,6 +224,7 @@ public class ClaimMonthTests
     public void ReadsInOrderWithOriginalParameters()
     {
         using var rig = NewRig();
+        AnswerNotes(rig);
         var gridsBeforeHistory = -1;
         rig.Db.Answer(Sql.HistoryVisitSql, _ =>
         {
@@ -232,6 +241,7 @@ public class ClaimMonthTests
             Sql.TrendCountSql, Sql.TrendTotalsSql, Sql.TrendPairsSql, Sql.TrendVisitRxSql, Sql.TrendVisitDxSql,
             Sql.PrescriptionCatalogSql, Sql.LaCatalogSql,
             StatsSql.VisitLinesSql, StatsSql.DoctorNamesSql,         // claim-learn AC-9317.1: 처방 목록 뒤 진료의(통계 SQL 그대로)
+            Sql.MonthMedicaidSql, Sql.MonthLineNotesSql,             // dx-input AC-18504.3: 의료급여 내원 · 처방 단위 특정내역
         }, rig.Db.Sqls);
         Assert.Equal(3, gridsBeforeHistory);
 

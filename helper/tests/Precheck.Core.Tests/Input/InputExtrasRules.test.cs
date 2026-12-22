@@ -1,0 +1,162 @@
+using System;
+using System.Linq;
+using System.Text.Json;
+using Precheck.Core.Bit;
+using Precheck.Core.Input;
+using Precheck.Core.Tests.Bit;
+using Precheck.Core.Tests.Claim;
+using Xunit;
+
+namespace Precheck.Core.Tests.Input;
+
+/// <summary>화면을 보고 정하는 규칙(dx-input REQ-18507 · 18508). 순수 판단이라 창 없이 시험한다.</summary>
+public class InputExtrasRuleTests
+{
+    [Fact(DisplayName = "AC-18507.1 처방 표에서 그 코드 줄이 하나일 때만 고르고, 상병은 마지막 글 다음 빈 줄이다")]
+    public void GridRules()
+    {
+        Assert.Equal(6, GridPick.Column(new[] { "", "", "", "", "", "구분", "처방코드", "처방명칭" }, "처방코드"));
+        Assert.Null(GridPick.Column(new[] { "처방코드", "처방코드" }, "처방코드"));
+        Assert.Null(GridPick.Column(new[] { "처방명칭" }, "처방코드"));
+        Assert.Equal(1, GridPick.RowOf(new[] { "AA254", " eb422 ", "", "" }, "EB422"));
+        Assert.Null(GridPick.RowOf(new[] { "EB422", "eb422" }, "EB422"));
+        Assert.Null(GridPick.RowOf(new[] { "AA254", "" }, "EB422"));
+        Assert.Equal(2, GridPick.NextEmpty(new[] { "M5456", "S335", "", "" }));
+        Assert.Equal(3, GridPick.NextEmpty(new[] { "M5456", "", "S335", "" }));
+        Assert.Equal(0, GridPick.NextEmpty(new[] { "", "" }));
+        Assert.Null(GridPick.NextEmpty(new[] { "M5456", "S335" }));
+    }
+
+    [Fact(DisplayName = "AC-18507.1 메뉴에서 '특정내역'으로 시작하는 항목이 하나일 때만 고른다('특정처방이력 조회'는 아니다)")]
+    public void MenuRules()
+    {
+        Assert.Equal(1, MenuPick.NoteItem(new[] { "부분선택모드", "특정내역(분만/기타)", "특정처방이력 조회" }));
+        Assert.Null(MenuPick.NoteItem(new[] { "부분선택모드", "특정처방이력 조회" }));
+        Assert.Null(MenuPick.NoteItem(new[] { "특정내역(분만/기타)", "특정내역 보기" }));
+    }
+
+    [Theory(DisplayName = "AC-18507.2 특정내역 창의 탭 글 괄호 안 코드가 그 처방코드일 때만 쓴다")]
+    [InlineData("줄번호단위(eb422)", "EB422", true)]
+    [InlineData("줄번호단위( 도수 )", "도수", true)]
+    [InlineData("줄번호단위(EB4221)", "EB422", false)]
+    [InlineData("명세서단위", "EB422", false)]
+    [InlineData("줄번호단위()", "", false)]
+    public void NoteWindowCode(string tab, string code, bool same) => Assert.Equal(same, NoteWindowRules.IsFor(tab, code));
+
+    [Theory(DisplayName = "AC-18507.2 구분 칸 글은 JX999로 시작해야 한다")]
+    [InlineData("JX999 기타내역", true)]
+    [InlineData("[JX999] 기타내역", true)]
+    [InlineData("jx999", true)]
+    [InlineData("JX9991", false)]
+    [InlineData("JT001 분만", false)]
+    [InlineData("", false)]
+    public void NoteWindowKind(string kind, bool ok) => Assert.Equal(ok, NoteWindowRules.IsPlainNote(kind));
+
+    [Fact(DisplayName = "AC-18508.2 [아니요]는 정해 둔 두 글의 창에서만 고른다")]
+    public void DialogRules()
+    {
+        const string pay = "수납완료된 환자입니다.\r\n변경된 금액으로 수납대기에 표시하시겠습니까?";
+        var yesNo = new[] { "예(&Y)", "아니요(&N)" };
+        Assert.Equal(1, SaveDialogRules.NoButton("비트U차트", new[] { pay }, yesNo));
+        Assert.Equal(1, SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, yesNo));
+        Assert.Equal(0, SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "아니오(&N)", "예(&Y)" }));
+        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "저장하지 않은 자료를 지우시겠습니까?" }, yesNo));
+        Assert.Null(SaveDialogRules.NoButton("다른 창", new[] { "출력하시겠습니까?" }, yesNo));
+        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "확인" }));
+        Assert.Null(SaveDialogRules.NoButton("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "예(&Y)", "아니요(&N)", "취소" }));
+    }
+}
+
+/// <summary>넣기 전 · 넣은 뒤 비트 DB 읽기(dx-input AC-18506.5)와 달 자료에 더한 두 칸(AC-18504.3). DB는 가짜다.</summary>
+public class InputExtrasReadTests
+{
+    private static Rig DbRig(string insurance = "10", string chart = "900001", string day = "20261027")
+    {
+        var rig = new Rig().Registered();
+        rig.Session.Answer(Sql.ExtraVisitSql, _ => new[] { new object?[] { chart, day, insurance } });
+        rig.Session.Answer(Sql.ExtraOrdersSql, _ => new[] { new object?[] { 3, "도수  " }, new object?[] { 4, "EB422" } });
+        rig.Session.Answer(Sql.ExtraNotesSql, _ => new[] { new object?[] { 3, "가짜 글" } });
+        rig.Session.Answer(Sql.ExtraDxSql, _ => new[] { new object?[] { "M5456 ", "1" }, new object?[] { "S335", "3" } });
+        rig.Session.Answer(Sql.ExtraKnownDxSql, args => (string?)args["@code"] == "M4806" ? new[] { new object?[] { "M4806" } } : Array.Empty<object?[]>());
+        return rig;
+    }
+
+    private static InputItem Stored(string key = "270001") =>
+        new InputItem(key, "900001", "가상환자01", Sample.Date, "", notes: new[] { new NoteItem("도수", "글") }, dx: new[] { "M4806", "Z999" }, extraOnly: true);
+
+    [Fact(DisplayName = "AC-18506.5 내원 하나의 보험 · 처방 줄 · 특정내역 · 상병 · 쓰는 상병코드를 읽는다. 차트번호 · 내원일이 다르거나 못 읽으면 모르는 것이다")]
+    public void ReadsOneVisit()
+    {
+        using var rig = DbRig("51");
+        var visit = new BitExtrasReads(rig.Services).Read(Stored())!;
+        Assert.Equal("51", visit.Insurance);
+        Assert.Equal(new[] { "3|도수", "4|EB422" }, visit.Orders.Select(line => line.Seq + "|" + line.Code));
+        Assert.Equal(new[] { "3|가짜 글" }, visit.Notes.Select(note => note.OrderSeq + "|" + note.Text));
+        Assert.Equal(new[] { "M5456|1", "S335|3" }, visit.Dx.Select(dx => dx.Code + "|" + dx.Role));
+        Assert.Equal(new[] { "M4806" }, visit.KnownDx);
+
+        using var other = DbRig(chart: "900002");
+        Assert.Null(new BitExtrasReads(other.Services).Read(Stored()));
+        using var day = DbRig(day: "20261028");
+        Assert.Null(new BitExtrasReads(day.Services).Read(Stored()));
+        using var broken = DbRig();
+        broken.Session.Fail(Sql.ExtraNotesSql, BitErrors.ReadFailed);
+        Assert.Null(new BitExtrasReads(broken.Services).Read(Stored()));
+        using var shape = DbRig();
+        Assert.Null(new BitExtrasReads(shape.Services).Read(Stored("v1")));
+    }
+
+    [Fact(DisplayName = "AC-18506.5 읽는 문장은 모두 허용 목록의 SELECT이고 내원번호 하나와 등록한 병원 범위로만 찾는다")]
+    public void SqlIsScoped()
+    {
+        foreach (var sql in new[] { Sql.ExtraVisitSql, Sql.ExtraOrdersSql, Sql.ExtraNotesSql, Sql.ExtraDxSql })
+        {
+            Assert.True(Sql.IsAllowed(sql));
+            Assert.Contains(sql, ReadOnlyGuardTests.Derived);
+            Assert.Equal(new[] { "@visit:Char:10", "@hospital:VarChar:32" }, Sql.ParametersOf(sql).Select(p => p.Name + ":" + p.Kind + ":" + p.Size));
+            Assert.Contains("OcmNum=@visit", ReadOnlyGuardTests.Squash(sql), StringComparison.Ordinal);
+            Assert.Contains("d.DepHspNum=@hospital", ReadOnlyGuardTests.Squash(sql), StringComparison.Ordinal);
+        }
+        using var rig = DbRig();
+        new BitExtrasReads(rig.Services).Read(Stored());
+        Assert.All(rig.Session.Calls.Where(call => call.Args.ContainsKey("@visit")), call => Assert.Equal("    270001", call.Args["@visit"]));
+    }
+
+    private static ClaimRig MonthRig()
+    {
+        var rig = new ClaimRig();
+        rig.Db.Answer(Precheck.Core.Stats.StatsSql.VisitLinesSql, _ => new[] { new object?[] { "900001", "20261001", "0930", "가상보험", "D01" } });
+        rig.Db.Answer(Precheck.Core.Stats.StatsSql.DoctorNamesSql, _ => new[] { new object?[] { "D01", "가상원장(가짜)", "99991231" } });
+        return rig;
+    }
+
+    private static JsonElement Month(ClaimRig rig) =>
+        Dispatch.Join(Dispatch.Run(rig.Rig.Services, "claim.month", "2026-10-01", "2026-10-31"));
+
+    [Fact(DisplayName = "AC-18504.3 의료급여 내원번호와 JX999 특정내역 [내원번호, 처방코드, 글]을 더한다")]
+    public void AddsMedicaidAndNotes()
+    {
+        using var rig = MonthRig();
+        rig.Db.Answer(Sql.MonthMedicaidSql, _ => new[] { new object?[] { "     27001" }, new object?[] { "27002" } });
+        rig.Db.Answer(Sql.MonthLineNotesSql, _ => new[] { new object?[] { "     27003", "도수  ", "가짜\r\n글" } });
+        var month = Month(rig);
+        Assert.Equal(new[] { "27001", "27002" }, month.GetProperty("medicaid").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal(new[] { "27003", "도수", "가짜\r\n글" }, Assert.Single(month.GetProperty("lineNotes").EnumerateArray()).EnumerateArray().Select(cell => cell.GetString()));
+        Assert.True(month.TryGetProperty("doctors", out _));
+    }
+
+    [Theory(DisplayName = "AC-18504.3 하나라도 못 읽으면 두 칸만 빠지고 나머지는 그대로다")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingWhenUnreadable(bool medicaidFails)
+    {
+        using var rig = MonthRig();
+        rig.Db.Answer(Sql.MonthMedicaidSql, _ => Array.Empty<object?[]>());
+        rig.Db.Answer(Sql.MonthLineNotesSql, _ => Array.Empty<object?[]>());
+        rig.Db.Fail(medicaidFails ? Sql.MonthMedicaidSql : Sql.MonthLineNotesSql, BitErrors.ReadFailed);
+        var month = Month(rig);
+        Assert.False(month.TryGetProperty("medicaid", out _));
+        Assert.False(month.TryGetProperty("lineNotes", out _));
+        Assert.True(month.TryGetProperty("doctors", out _));
+    }
+}
