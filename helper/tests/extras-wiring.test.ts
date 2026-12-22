@@ -44,6 +44,12 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     expect(extras()).not.toMatch(/accDoDefaultAction/)
   })
 
+  it('AC-18507.1 메뉴를 닫는 Esc는 비트가 답하고 메뉴가 보일 때 한 번만 누른다(답이 없으면 누르지 않고 기다리기만)', () => {
+    const close = body(extras(), 'private bool CloseMenu(', 'private IntPtr WaitNoteWindow(')
+    expect(close).toMatch(/if \(!ScreenInput\.Settle\(menu\) \|\| !IsWindowVisible\(menu\)\) return Wait\(MenuGoneWaitMs, Gone\);/)
+    expect(close.match(/PressEscape\(/g)).toHaveLength(1)
+  })
+
   it('AC-18507.2 그 처방의 JX999 빈 창일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가] · [종료]를 누른다', () => {
     const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
     inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', 'AddButton', 'CloseNote(')

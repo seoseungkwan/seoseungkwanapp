@@ -394,8 +394,8 @@ internal sealed class ChartExtras : IChartExtras
         bool Gone() => Windows().All(window => window == main || before.Contains(window) || !OnScreen(window));
         if (Gone()) return true;
         if (Windows().Any(window => !before.Contains(window) && IsDialog(window)) || !IsWindowEnabled(main)) return false;
-        ScreenInput.Settle(menu);
-        if (!IsWindowVisible(menu)) return Wait(MenuGoneWaitMs, Gone);
+        // 비트가 답이 없으면 누르지 않는다: 밀린 클릭이 메뉴를 먼저 닫고 Esc가 본창에 들어갈 수 있다
+        if (!ScreenInput.Settle(menu) || !IsWindowVisible(menu)) return Wait(MenuGoneWaitMs, Gone);
         return ScreenInput.PressEscape(main, GetAncestor(menu, GaRoot)) && Wait(MenuGoneWaitMs, Gone);
     }
 
