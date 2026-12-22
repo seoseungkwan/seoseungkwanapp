@@ -22,11 +22,12 @@ function textOf(node: ReactNode): string {
 export function PageHeadline({ eyebrow, children, size = 'hero', aside, className = '' }: PageHeadlineProps) {
   const label = typeof eyebrow === 'string' && eyebrow === children ? null : eyebrow
   const headingSize = { hero: 'text-headline', page: 'text-headline-page', compact: 'text-heading-m' }[size]
+  const row = size === 'compact' ? 'flex flex-wrap items-center justify-between gap-x-6 gap-y-3' : 'flex flex-wrap items-end justify-between gap-x-6 gap-y-3'
   const margin = size === 'compact' || /(?:^|\s)(?:mb|my|m)-/.test(className) ? '' : 'mb-5.75'
   const chars = { '--chars': Math.max(4, [...textOf(label)].length + 2) } as CSSProperties
 
   return (
-    <div data-rise="0" className={`flex flex-wrap ${size === 'compact' ? 'items-center' : 'items-end'} justify-between gap-x-6 gap-y-3 ${margin} ${className}`}>
+    <div data-rise="0" className={`${row} ${margin} ${className}`}>
       <div className="min-w-0">
         {label ? (
           <p

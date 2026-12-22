@@ -522,8 +522,8 @@ export function MemoDetail(props: {
     if (inner) column.current.scrollTop += box.getBoundingClientRect().top - column.current.getBoundingClientRect().top
     // 화면을 내리지 않고 눌렀으면 칸이 화면 아래에 걸려 있다
     ;(inner ? column.current : box).scrollIntoView?.({ block: 'nearest' })
-    // 바로 코드를 치게 적는 칸에 초점을 둔다. 칸 밖이면 친 C가 [복사(완료)]를 누른다
-    const code = box.querySelector<HTMLInputElement>('input[type="text"]:not(:disabled)')
+    // 바로 치게 상병 코드 칸(보호환자는 특정내역 글 칸)에 초점을 둔다. 칸 밖이면 친 C가 [복사(완료)]를 누른다
+    const code = box.querySelector<HTMLElement>('input[type="text"]:not(:disabled)') ?? box.querySelector<HTMLElement>('textarea:not(:disabled)')
     ;(code ?? box).focus({ preventScroll: true })
   }
   /** 열린 고치는 칸의 닫힘을 이미 알렸다(칸 밖 누름·Esc·고치는 중 복사 중 한 번만) */
@@ -633,7 +633,7 @@ export function MemoDetail(props: {
                 왜 이렇게?
               </button>
             )}
-            {extras && !row.extra?.medicaid && (
+            {extras && (!row.extra?.medicaid || row.extra.notes.length > 0) && (
               <button type="button" className={ds.button.secondarySmall} onClick={goExtras}>
                 상병 · 특정내역
               </button>

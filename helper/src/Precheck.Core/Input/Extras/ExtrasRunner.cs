@@ -27,7 +27,7 @@ public sealed class ExtrasOutcome
 /// </summary>
 public sealed class ExtrasRunner
 {
-    public const string Medicaid = "보호환자라 청구메모만 넣습니다";
+    public const string Medicaid = "보호환자라 상병은 비트에서 직접 넣어 주세요";
     public const string Unreadable = "비트에서 저장된 내용을 읽지 못해 넣지 않았습니다";
     public const string ViewMode = "다른 PC에서 보는 중이라 넣지 않았습니다";
     public const string MemoFirst = "청구메모가 끝나지 않아 넣지 않았습니다";
@@ -50,7 +50,7 @@ public sealed class ExtrasRunner
     private const int DxWaitMs = 10000;
     private const int LookMs = 250;
 
-    /// <summary>의료급여(비트 OcmInsCod): 51 보호1종 · 52 보호2종(AC-18506.2).</summary>
+    /// <summary>의료급여(비트 OcmInsCod): 51 보호1종 · 52 보호2종. [저장]을 눌러야 하는 상병만 넣지 않는다(AC-18506.2).</summary>
     private static readonly string[] MedicaidCodes = { "51", "52" };
 
     private readonly IChartExtras chart;
@@ -83,15 +83,13 @@ public sealed class ExtrasRunner
         var visit = bit.Read(item);
         // 보험 칸이 비어 있으면 보호환자인지 알 수 없다: 못 읽은 것으로 본다
         if (visit == null || visit.Insurance.Trim().Length == 0) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
-        if (IsMedicaid(visit)) return new ExtrasOutcome(AllSkipped(item, Medicaid), null);
 
         var results = new List<ExtraResult>();
         string? stop = null;
         foreach (var note in item.Notes)
         {
-            var barred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
-            results.Add(barred != null
-                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, barred)
+            results.Add(stop != null
+                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, StoppedBefore)
                 : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, keep, ref visit, ref stop));
         }
         var dxBarred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;

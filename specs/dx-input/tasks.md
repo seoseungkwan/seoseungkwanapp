@@ -51,6 +51,14 @@
 - Tests: src/workers/precheck/jobs.test.ts, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/ClaimNav.test.tsx
 - TDD: required
 
+## TASK-8: 보호환자도 특정내역 · 도우미 0.31.4
+- Step: Phase 5
+- REQ: REQ-18504, REQ-18506
+- AC: AC-18504.1, AC-18506.2
+- Files: helper/**, src/lib/precheck/extras*.ts, src/lib/bridge/**, src/workers/precheck/extras*.ts, src/types/precheck.ts, src/components/claim/**, public/helper-update/latest.json, docs/ADR.md, CLAUDE.md
+- Tests: helper/tests/Precheck.Core.Tests/Input/InputExtras.test.cs, src/lib/precheck/extras.test.ts, src/workers/precheck/extras.test.ts, src/components/claim/rows/ExtraBoxes.test.tsx, src/components/claim/memo/MemoPanel.extras.test.tsx
+- TDD: required
+
 ## TASK-6: 문서
 - Step: Phase 3
 - REQ: REQ-18501

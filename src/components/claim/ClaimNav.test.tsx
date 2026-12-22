@@ -52,13 +52,15 @@ it('AC-17207.1: 오른쪽 칸(aside)을 주면 나눔 단추와 같은 줄 오�
   expect(within(screen.getByRole('navigation', { name: '청구 안 메뉴' }).parentElement!).queryAllByRole('button')).toEqual([])
 })
 
-it('AC-18510.3: 단계 줄(steps)을 주면 나눔 단추와 오른쪽 칸 사이에 남은 폭을 다 쓰고, 좁으면 단계 줄부터 다음 줄로 넘어간다', () => {
+// jsdom은 컨테이너 쿼리를 계산하지 않으므로 class로 본다. 실제 배치는 브라우저로 본다
+it('AC-18510.3: 단계 줄(steps)은 나눔 단추와 오른쪽 칸 사이에 남은 폭을 다 쓰고, 좁으면 단계 줄만 다음 줄로 내려가 날짜 단추는 나눔 단추 옆에 남는다', () => {
   render(<ClaimNav current="/claim" steps={<ol aria-label="가상 단계" />} aside={<button type="button">가상 날짜</button>} />)
   const nav = screen.getByRole('navigation', { name: '청구 안 메뉴' })
   const steps = screen.getByRole('list', { name: '가상 단계' })
   const row = nav.parentElement!
   expect([...row.children]).toEqual([nav, steps.parentElement, screen.getByRole('button', { name: '가상 날짜' })])
-  hasAll(steps.parentElement!, 'min-w-0 flex-1 basis-170')
+  hasAll(row.parentElement!, '@container')
+  hasAll(steps.parentElement!, 'min-w-0 order-last basis-full @min-[72rem]:order-none @min-[72rem]:flex-1 @min-[72rem]:basis-0')
 })
 
 it('AC-18510.3: SAM점검 · 실사 대비도 같은 작은 제목(24px 한 줄, 윗글 없음)과 줄 사이다', () => {

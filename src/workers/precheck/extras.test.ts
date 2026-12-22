@@ -194,15 +194,18 @@ describe('REQ-18501~18504 메모 보기 줄의 특정내역 · 상병', { timeou
     expect(savedMonth(made)?.drafts).toEqual({})
   })
 
-  it('AC-18504.1: 의료급여 진료는 보호환자 표시만 있고 앞서 적어 둔 것도 보내지 않는다', async () => {
+  it('AC-18504.1: 의료급여 진료는 특정내역만 적고 보내며, 앞서 고른 상병은 보내지 않고 새로 고를 수도 없다', async () => {
     const made = await ready({ month: monthText({ medicaid: [A], lineNotes: [] }), store: { drafts: { [` note:${A}|LA247`]: '가상 글', [` dx:${A}`]: 'M5456' } } })
-    expect(await extraOf(made, A)).toEqual({ medicaid: true, notes: [], picks: [] })
-    const { items } = await press(made)
-    expect(Object.keys(inItems(items, A)!).sort()).toEqual(['chart', 'date', 'memo', 'name', 'visitKey'])
+    const extra = await extraOf(made, A)
+    expect(extra).toMatchObject({ medicaid: true, picks: [] })
+    expect(extra!.notes.find((row) => row.code.toUpperCase() === 'LA247')?.text).toBe('가상 글')
     made.sent.length = 0
-    await note(made, A, 'la247', '새 글')
     await choose(made, A, 'S8350')
     expect(made.sent).toEqual([])
+    await note(made, A, 'la247', '새 글')
+    const { items } = await press(made)
+    expect(Object.keys(inItems(items, A)!).sort()).toEqual(['chart', 'date', 'memo', 'name', 'notes', 'visitKey'])
+    expect(JSON.stringify(inItems(items, A))).toContain('새 글')
   })
 
   const OLD: [string, Options][] = [

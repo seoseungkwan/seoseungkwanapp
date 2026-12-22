@@ -122,7 +122,7 @@ export function ClaimEntry() {
   if (deciding)
     return (
       <div className={frameClass}>
-        <PageHeadline size="hero">청구</PageHeadline>
+        <PageHeadline size="compact">청구</PageHeadline>
         <ClaimNav current="/claim" />
         {checkingLine}
       </div>

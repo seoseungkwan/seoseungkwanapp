@@ -124,9 +124,8 @@ export type ExtraSource = {
   dxName(code: string): string
 }
 
-/** 환자 상세의 두 칸(AC-18502.1 · AC-18503.1). 의료급여면 비어 있다(AC-18504.1) */
+/** 환자 상세의 두 칸(AC-18502.1 · AC-18503.1). 의료급여면 상병 칸이 비어 있다: 상병은 [저장]을 눌러야 들어간다(AC-18504.1) */
 export function visitExtra({ visit, medicaid, codes, picks, drafts, done, inBit, dxName }: ExtraSource): VisitExtra {
-  if (medicaid) return { medicaid: true, notes: [], picks: [] }
   const rxNames = new Map<string, string>()
   for (const line of visit.rx) if (!rxNames.get(codeId(line.code))) rxNames.set(codeId(line.code), line.name)
   const notes = codes.flatMap((row): ExtraNote[] => {
@@ -137,6 +136,7 @@ export function visitExtra({ visit, medicaid, codes, picks, drafts, done, inBit,
     const there = inBit?.get(codeId(row.code))
     return [{ code: row.code, name: row.name || name, text, ...(there === undefined ? {} : { inBit: there }), ...(text !== '' && done.get(key) === text ? { sent: true as const } : {}) }]
   })
+  if (medicaid) return { medicaid: true, notes, picks: [] }
   // 주 · 부상병으로 있는 코드는 보이지 않는다(AC-18503.4). 배제상병으로만 있으면 보이고, 넣을지는 도우미가 정한다
   const there = new Set(visit.dx.filter((line) => line.m !== 'x').map((line) => cleanDx(line.c)))
   const chosen = readDxList(drafts.get(dxKey(visit.key)))
@@ -160,7 +160,6 @@ export type PendingExtra = { notes: { code: string; text: string }[]; dx: string
 
 /** 지금 보낼 것(AC-18505.1): 비트에 이미 있는 같은 글 · 넣은 글 · 길이를 넘은 글 · 넣은 상병은 뺀다. 비트에 다른 글이 있으면 보낸다(도우미가 바꾼다). 남은 것이 없으면 null */
 export function pendingExtra(extra: VisitExtra): PendingExtra | null {
-  if (extra.medicaid) return null
   const notes = extra.notes.filter((row) => cleanNote(row.text) !== '' && !row.sent && noteState(row.text, row.inBit) !== 'same' && !noteSize(row.text).over).slice(0, MAX_EXTRA_NOTES).map(({ code, text }) => ({ code, text }))
   const dx = extra.picks.filter((row) => row.on && !row.sent && !row.more).slice(0, MAX_EXTRA_DX).map((row) => row.code)
   return notes.length || dx.length ? { notes, dx } : null

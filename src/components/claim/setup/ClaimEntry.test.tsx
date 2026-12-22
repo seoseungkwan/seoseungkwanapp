@@ -220,13 +220,13 @@ describe('AC-10813.2 확장 없는 PC의 청구 Worker 통로', () => {
   const workers = () => mocks.useBridge.mock.calls.map(([options]) => (options as { worker?: unknown }).worker)
 
   it.each<LoopbackState>(['granted', 'unsupported'])(
-    'AC-10813.2: 허용이 %s(unsupported = 옛 크롬 unknown)면 답이 온 뒤 Worker 통로를 만들어 그 Worker로만 통로를 연다 — 답 전에는 통로를 열지 않고 "확인하는 중"이다',
+    'AC-10813.2 AC-18510.3: 허용이 %s(unsupported = 옛 크롬 unknown)면 답이 온 뒤 Worker 통로를 만들어 그 Worker로만 통로를 연다 — 답 전에는 통로를 열지 않고 "확인하는 중"이며 제목은 답 뒤와 같은 24px다',
     async (state) => {
       const fake = noExtension(state)
       mocks.useBridge.mockReturnValue(bridge(HELLO))
       render(<ClaimEntry />)
       expect(mocks.useBridge).not.toHaveBeenCalled()
-      expect(screen.getByRole('heading', { level: 1, name: '청구' })).toBeTruthy()
+      expect(screen.getByRole('heading', { level: 1, name: '청구' }).classList.contains('text-heading-m')).toBe(true)
       expect(screen.getByText('이 PC 연결을 확인하는 중…')).toBeTruthy()
       await waitFor(() => expect(mocks.useBridge).toHaveBeenCalled())
       expect(mocks.openClaimChannel).toHaveBeenLastCalledWith({ reachable: true })

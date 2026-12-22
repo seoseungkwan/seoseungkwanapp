@@ -17,7 +17,7 @@ namespace Precheck.Core.Tests.Input;
 public class InputExtrasTests
 {
     private const string Text = "가짜 특정내역\n둘째 줄";
-    private const string Medicaid = "보호환자라 청구메모만 넣습니다";
+    private const string Medicaid = "보호환자라 상병은 비트에서 직접 넣어 주세요";
     private const string Unreadable = "비트에서 저장된 내용을 읽지 못해 넣지 않았습니다";
     private const string NoteUnknown = "특정내역을 넣었는지 확인하지 못했습니다. 비트 화면을 확인해 주세요.";
     private const string DxUnknown = "상병을 저장했는지 확인하지 못했습니다. 비트 화면을 확인해 주세요.";
@@ -297,7 +297,7 @@ public class InputExtrasTests
         Assert.Empty(rig.Screen.Calls);
     }
 
-    [Theory(DisplayName = "AC-18506.2 보험이 의료급여(51 · 52)면 무엇이 와도 넣지 않는다")]
+    [Theory(DisplayName = "AC-18506.2 보험이 의료급여(51 · 52)면 특정내역은 넣고 상병은 넣지 않으며 [저장]을 누르지 않는다")]
     [InlineData("51")]
     [InlineData("52")]
     public void MedicaidGetsMemoOnly(string insurance)
@@ -306,8 +306,8 @@ public class InputExtrasTests
         rig.Db.Insurance = insurance;
         var result = Assert.Single(rig.Run(Item(notes: OneNote, dx: new[] { "M4806" })).Results);
         Assert.Equal(InputResults.Done, result.Result);
-        Assert.Equal($"note 도수 skip {Medicaid} / dx M4806 skip {Medicaid}", Lines(result));
-        Assert.Empty(rig.Screen.Calls);
+        Assert.Equal($"note 도수 done / dx M4806 skip {Medicaid}", Lines(result));
+        Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
     }
 
     [Theory(DisplayName = "AC-18506.1 AC-18506.2 보험 칸이 비어 있으면 보호환자인지 알 수 없으니 넣지 않는다")]
@@ -350,7 +350,7 @@ public class InputExtrasTests
         Assert.Equal(new[] { "M5456" }, rig.Screen.Stored);
     }
 
-    [Fact(DisplayName = "AC-18506.1 특정내역을 넣은 뒤 새로 읽은 것으로 다음을 정한다: 그사이 보호환자로 바뀌었으면 더 넣지 않는다")]
+    [Fact(DisplayName = "AC-18506.1 특정내역을 넣은 뒤 새로 읽은 것으로 다음을 정한다: 그사이 보호환자로 바뀌었으면 상병을 넣지 않는다")]
     public void LaterReadsCount()
     {
         var rig = new Rigged();
@@ -580,7 +580,7 @@ public class InputExtrasTests
     {
         var rig = new Rigged();
         rig.Db.Insurance = "51";
-        var outcome = rig.Run(Enumerable.Range(1, 4).Select(n => Item(n, notes: OneNote, only: true)).ToArray());
+        var outcome = rig.Run(Enumerable.Range(1, 4).Select(n => Item(n, dx: new[] { "M4806" }, only: true)).ToArray());
         Assert.Equal(InputStatus.Finished, outcome.Status);
         Assert.All(outcome.Results, result => Assert.Equal((InputResults.Skipped, Medicaid), (result.Result, result.Reason)));
         Assert.Empty(rig.Rig.Journal.Marks);

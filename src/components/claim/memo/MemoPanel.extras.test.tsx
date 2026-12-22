@@ -152,9 +152,16 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
     expect(document.activeElement).toBe(within(box).getByRole('textbox', { name: '상병 코드' }))
   })
 
-  it('AC-18504.1: 보호환자는 두 칸 대신 한 줄이다', async () => {
+  it('AC-18504.1: 보호환자도 정한 처방이 있으면 특정내역 메모 칸과 [상병 · 특정내역]이 있고, 누르면 글 칸에 초점이 간다', async () => {
+    await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: true, notes: EXTRA.notes, picks: [] } })] }))
+    expect(detail().queryByRole('group', { name: '넣을 상병' })).toBeNull()
+    await userEvent.click(detail().getByRole('button', { name: '상병 · 특정내역' }))
+    expect(document.activeElement).toBe(within(detail().getByRole('group', { name: '특정내역 메모' })).getByRole('textbox'))
+  })
+
+  it('AC-18504.1: 보호환자에게 정한 처방이 없으면 한 줄만 있고 단추가 없다', async () => {
     await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: true, notes: [], picks: [] } })] }))
-    expect(detail().getByText('보호환자라 청구메모만 넣어요.')).toBeTruthy()
+    expect(detail().getByText('보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.')).toBeTruthy()
     expect(detail().queryByRole('group', { name: '넣을 상병' })).toBeNull()
     expect(detail().queryByRole('button', { name: '상병 · 특정내역' })).toBeNull()
   })

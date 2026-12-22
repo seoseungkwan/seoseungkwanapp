@@ -102,7 +102,7 @@ export function createExtras(deps: ExtraDeps) {
   }
   const visitOf = (visitKey: string) => {
     const month = deps.month()
-    return month && on() && !month.medicaid!.has(visitKey) ? monthInfo(month).visits.get(visitKey) : undefined
+    return month && on() ? monthInfo(month).visits.get(visitKey) : undefined
   }
 
   return {
@@ -153,7 +153,8 @@ export function createExtras(deps: ExtraDeps) {
     pickDx(visitKey: string, text: string, add: boolean): string | null {
       const visit = visitOf(visitKey)
       const code = cleanDxCode(text)
-      if (!visit || !code) return null
+      // 의료급여에는 상병을 넣지 않는다(AC-18504.1)
+      if (!visit || !code || deps.month()!.medicaid!.has(visitKey)) return null
       const key = dxKey(visitKey)
       const now = readDxList(deps.store(visit.month).drafts.get(key))
       if (now.includes(code) === add) return null

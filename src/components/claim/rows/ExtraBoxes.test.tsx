@@ -177,9 +177,16 @@ describe('REQ-18503 넣을 상병', () => {
 })
 
 describe('REQ-18504 보호환자와 같은 날 여러 진료', () => {
-  it("AC-18504.1: 보호환자는 두 칸 대신 '보호환자라 청구메모만 넣어요.' 한 줄만 보인다", () => {
+  it('AC-18504.1: 보호환자는 특정내역 메모 칸이 그대로 있고, 넣을 상병 칸 대신 한 줄이다. 정한 처방이 없으면 그 한 줄만 있다', () => {
+    const line = '보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.'
+    show({ medicaid: true, notes: EXTRA.notes, picks: [] })
+    expect(screen.getByRole('group', { name: '특정내역 메모' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: '넣을 상병' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '상병 코드' })).toBeNull()
+    expect(screen.getByText(line)).toBeTruthy()
+    cleanup()
     show({ medicaid: true, notes: [], picks: [] })
-    expect(screen.getByText('보호환자라 청구메모만 넣어요.')).toBeTruthy()
+    expect(screen.getByText(line)).toBeTruthy()
     expect(screen.queryAllByRole('group')).toEqual([])
   })
 

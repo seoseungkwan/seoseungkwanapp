@@ -160,7 +160,6 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick 
   /** 고르거나 뺀다. 답을 받은 뒤 끝나는 약속이면 [코드 넣기]가 그때 결과를 본다 */
   onPick(code: string, on: boolean): void | Promise<void>
 }) {
-  if (extra.medicaid) return <p className={`${boxClass} text-small text-ink-2`}>보호환자라 청구메모만 넣어요.</p>
   return (
     <section aria-label={`${name} 특정내역 · 상병`} className="flex shrink-0 flex-col gap-2">
       {manual && <p className="rounded-control bg-warning-soft px-3 py-2 text-small text-warning">같은 날 진료가 여럿이라 특정내역 · 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
@@ -172,7 +171,11 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick 
           ))}
         </div>
       )}
-      <DxBox picks={extra.picks} locked={locked} today={today} onPick={onPick} />
+      {extra.medicaid ? (
+        <p className={`${boxClass} text-small text-ink-2`}>보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>
+      ) : (
+        <DxBox picks={extra.picks} locked={locked} today={today} onPick={onPick} />
+      )}
     </section>
   )
 }

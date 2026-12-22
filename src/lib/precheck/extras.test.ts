@@ -169,10 +169,11 @@ describe('AC-18505.1 넣을 것만 싣는다', () => {
     expect(pendingExtra(made)?.dx).toEqual(['S8350'])
   })
 
-  it('AC-18504.1: 의료급여면 칸도 없고 앞서 적어 둔 것도 보내지 않는다', () => {
+  it('AC-18504.1: 의료급여면 특정내역 칸은 똑같이 있고 보내며, 상병 칸은 비고 앞서 고른 상병도 보내지 않는다', () => {
     const made = visitExtra(source({ medicaid: true, picks: [pick('M5456')], drafts: new Map([...drafts, [dxKey('v1'), 'M5456']]) }))
-    expect(made).toEqual({ medicaid: true, notes: [], picks: [] })
-    expect(pendingExtra(made)).toBeNull()
+    expect(made).toEqual({ medicaid: true, notes: visitExtra(source({ drafts })).notes, picks: [] })
+    expect(made.notes.length).toBeGreaterThan(0)
+    expect(pendingExtra(made)).toEqual({ notes: [{ code: '도수', text: '가상 글' }], dx: [] })
   })
 })
 

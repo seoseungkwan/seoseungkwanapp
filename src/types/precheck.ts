@@ -225,7 +225,7 @@ export type NoteCode = { code: string; name: string }
 export type ExtraNote = { code: string; name: string; text: string; inBit?: string; sent?: true }
 /** '넣을 상병' 한 줄. n은 우리 의원이 쓴 수(적어 더한 코드는 0), more는 세부 코드로 넣어야 해 고를 수 없음, on은 골랐음, sent는 이미 넣었음 */
 export type ExtraPick = { code: string; name: string; n: number; more?: true; on: boolean; sent?: true }
-/** 진료 하나의 두 칸. medicaid면 청구메모만 넣는 보호환자라 두 칸이 비어 있다(AC-18504.1) */
+/** 진료 하나의 두 칸. medicaid면 상병을 넣지 않는 보호환자라 picks가 비어 있다(AC-18504.1) */
 export type VisitExtra = { medicaid: boolean; notes: ExtraNote[]; picks: ExtraPick[] }
 /** 목록에 없는 비트 특정내역 처방(AC-18501.4): 코드 · 이름(모르면 빈 글) · 건수 */
 export type NoteSuggest = { code: string; name: string; count: number }
