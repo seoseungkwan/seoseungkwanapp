@@ -53,7 +53,7 @@ const day = (ymd: string): DayPayload =>
     groups: [],
     revisit: ymd === TODAY ? { cohort: 1, within7: null, within14: null, within30: null, after30: null } : { cohort: 0, within7: 0, within14: 0, within30: 0, after30: 0 },
   }) as DayPayload
-const SETTINGS = { rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: true, today_fresh: false }
+const SETTINGS = { rx_groups: [], sunap: null, inj_group: null, picks: [], lines: [], stay: [], has_appts: true, today_fresh: false, today_new: false }
 const result = (data: unknown): HelperReplies => [{ type: 'result', data }]
 const check = (args: Record<string, unknown>, key: string) => result({ steps: ['find', 'db', 'registration'].map((name) => ({ name, ok: true })), registered: true, institutionCode: '19990001', ...(args.uploadKey ? { uploadKey: key } : {}) })
 const SHA = 'a'.repeat(64)
@@ -153,7 +153,7 @@ describe('QuietUpload', () => {
   })
 
   it('AC-18205.7: 다른 PC가 오늘 줄을 60분 안에 저장했으면 올리기만 하고 오늘 줄을 위한 비트 읽기는 하지 않는다', async () => {
-    server.settings = { ...SETTINGS, today_fresh: true }
+    server.settings = { ...SETTINGS, today_fresh: true, today_new: false }
     helperWith(KEY)
     render(<QuietUpload />)
     await closed()

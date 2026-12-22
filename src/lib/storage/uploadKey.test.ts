@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { hashUploadKey, issueUploadKey, newUploadKey, uploadKeyAlive } from './uploadKey'
+import { claimUploadKey, hashUploadKey, issueUploadKey, newUploadKey, uploadKeyAlive } from './uploadKey'
 
 // 올리기 열쇠 만들기 · 해시 · 발급 (specs/quiet-upload REQ-18204). 실제 Supabase에 붙지 않는다. 권한은 supabase/quietUpload.rls.test.ts가 증명한다
 const HASH = 'c'.repeat(64)
@@ -30,5 +30,14 @@ describe('올리기 열쇠', () => {
       await expect(issueUploadKey('bit', HASH, null, { client: clientOf(reply) })).rejects.toThrow(/^(?!.*secret)/)
       await expect(uploadKeyAlive('bit', HASH, { client: clientOf(reply) })).rejects.toThrow(/^(?!.*secret)/)
     }
+  })
+
+  it('AC-18207.1: 첫 열쇠는 비트 표시 · 해시 · 날 줄만 로그인 세션 없이 보내고, 참거짓 말고는 던진다', async () => {
+    const days = [{ day: '2026-12-21', visits: 50, new_patients: 4, total: 1000 }]
+    const client = clientOf({ data: true, error: null })
+    expect(await claimUploadKey(MARK, HASH, days, { client })).toBe(true)
+    expect((client as { rpc: ReturnType<typeof vi.fn> }).rpc.mock.calls).toEqual([['claim_upload_key', { p_bit_mark: MARK, p_key_hash: HASH, p_days: days }]])
+    for (const reply of [{ data: null, error: { code: '22023' } }, { data: null, error: null }, new Error('secret detail')])
+      await expect(claimUploadKey(MARK, HASH, days, { client: clientOf(reply) })).rejects.toThrow(/^(?!.*secret)/)
   })
 })
