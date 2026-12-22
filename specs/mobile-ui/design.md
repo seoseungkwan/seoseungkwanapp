@@ -49,3 +49,10 @@
 - 다른 창(dash-money)이 숫자 카드 아래에 매출 · 처방 묶음 줄(`live/MoneySection.tsx`)을 더했고 `METRIC_ROW`를 함께 쓴다. 합치면서 METRIC_ROW의 폰 2열은 그 줄에도 걸린다.
 - '처방 묶음 없음' 빈 칸의 `col-span-5`(매출 있음) · `col-span-6`(없음)은 폰 2열에서 숨은 칸을 만들어 문서를 넓힌다 → 각각 `max-md:col-span-1` · `max-md:col-span-2`.
 - 그 줄의 MetricCard(매출 · 묶음 숫자)에 `compact`를 넘겨 위 줄과 같은 폰 모양으로 한다.
+
+## 8. 재 보니 넓던 탭 (TASK-7)
+- 2026-12-23 운영 체험판(06d8c908)을 412 × 915 isMobile로 재니 21개 탭은 412, 재고 1,004 · 수입지출 819 · 청구 422였다.
+- 재고 · 수입지출: 탭 뱃지와 같은 원인. 옆으로 밀리는 칸 안의 `sr-only`(absolute) 글이 칸 밖 조상을 기준으로 놓여 문서를 넓힌다 → 그 칸에 `relative`(이미 `relative ${ds.table.wrap}`로 쓰는 곳 — 수입지출 장부 · 재고 입고 — 과 같은 꼴).
+  - 재고 `ItemsTool.tsx` 물품 표 감싸개, 수입지출 `HomeView.tsx` SCROLL · `StartView.tsx` · `parts/Kpis.tsx`.
+  - 공용 `ds.table.wrap`(86곳)은 이번에 바꾸지 않는다. 다음 차례(청구 · 업무일지 · 예약)에서 재 보고 정한다.
+- 청구: `DateStep.tsx` CLOSE_BAR가 줄을 안 바꿔 '오늘도 들어 있어요' 글 + 단추(줄 안 바꿈)가 10px 넘친다 → `max-md:flex-wrap`.

@@ -43,6 +43,14 @@
 - Tests: src/components/dashboard/live/MoneySection.test.tsx
 - TDD: required
 
+## TASK-7: 재 보니 넓던 탭(재고 · 수입지출 · 청구) 맞춤
+- Step: Phase 2
+- REQ: REQ-18705
+- AC: AC-18705.4
+- Files: src/components/inventory/ItemsTool.tsx, src/components/cashbook/home/HomeView.tsx, src/components/cashbook/home/StartView.tsx, src/components/cashbook/parts/Kpis.tsx, src/components/claim/DateStep.tsx, src/components/shell/mobileWidth.test.tsx
+- Tests: src/components/shell/mobileWidth.test.tsx
+- TDD: required
+
 ## TASK-4: 올린 뒤 폰 폭 재기
 - Step: Phase 3
 - REQ: REQ-18705
