@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- ERP 자동 마감 트레이(보통 권한, WinForms, spec erp-auto design.md 1절). Ui/(TASK-6) · Run/(TASK-7).
+  <!-- 의사랑 도우미(1.0.x 이름 = ERP 자동 마감) 트레이(보통 권한, WinForms, spec erp-auto design.md 1절). Ui/(TASK-6) · Run/(TASK-7).
        ERP 창(ErpWindow · CdpClient)을 쓰려고 Precheck.Core · Precheck.Windows를 참조한다 -->
   <Import Project="../../ErpAuto.props" />
   <PropertyGroup>
@@ -7,6 +7,8 @@
     <TargetFramework>net48</TargetFramework>
     <RootNamespace>ErpAuto.Tray</RootNamespace>
     <AssemblyName>ErpAuto</AssemblyName>
+    <!-- 윈도 알림 · 작업 관리자에 보이는 이름(spec uis-helper AC-18117.1). exe 이름은 예약 작업 · 1.0.x 자리라 그대로 -->
+    <AssemblyTitle>의사랑 도우미</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

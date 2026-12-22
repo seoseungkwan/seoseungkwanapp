@@ -87,19 +87,19 @@ public sealed class CodeSection
 /// </summary>
 public static class Texts
 {
-    public const string Title = "ERP 자동 마감 (의사랑)";
+    public const string Title = "의사랑 도우미";
     public static readonly IReadOnlyList<string> Tabs = new[] { "자동 채우기", "코드 설정", "ERP 연결", "기록" };
     public const string Export = "설정 내보내기";
     public const string Import = "설정 가져오기";
     public const string Save = "저장";
     public const string ExportFileName = "ERP자동마감_설정.json";
     public const int ImportMaxBytes = 64 * 1024;
-    public const string ImportBad = "이 파일은 ERP 자동 마감 설정 파일이 아니에요.";
+    public const string ImportBad = "이 파일은 의사랑 도우미 설정 파일이 아니에요.";
     public const string CloseAsk = "저장하지 않은 것이 있어요. 저장할까요?";
     public const string DontSave = "저장 안 함";
     public const string Cancel = "취소";
 
-    public static string VersionLine(string version) => $"판 {version} · 새 판은 새 zip으로 깔아요";
+    public static string VersionLine(string version) => $"판 {version} · 새 판은 저절로 받아요";
 
     // 자동 채우기 탭(AC-17014.2)
     public const string AutoGroup = "저절로 채우기";
@@ -344,6 +344,15 @@ public static class Texts
     public const string StatLabel = "통계";
     public const string UisHelp1 = "의사랑 비밀번호는 저장하지 않아요. 퇴근 전에 의사랑에 로그인해 둔 채로 두면 돼요.";
     public const string UisHelp2 = "의사랑에서는 통계 화면의 보통 단추(검색 · 엑셀)만 눌러요. 의사랑 안의 자료는 바꾸지 않아요.";
+
+    // 웹앱 병원과 맺은 짝(spec uis-helper REQ-18102)
+    public const string ClinicGroup = "웹앱";
+    public const string ClinicLabel = "병원 연결";
+    public const string ForgetClinic = "병원 연결 지우기";
+    public const string ClinicHelp = "웹앱에서 의사랑 자료를 불러오면 그 병원과 연결돼요. 불러온 자료는 이 PC에 잠가 두고, 다른 병원에는 보이지 않아요.";
+    public const string ForgetAsk = "이 PC에 둔 병원 연결과 불러온 자료를 지울까요?\n다음에 웹앱에서 자료를 다시 불러와야 해요. ERP 코드 설정과 시간표는 그대로 있어요.";
+    public static Badge ClinicPill(bool paired) => paired ? new Badge(Tone.Ok, "● 연결됨") : new Badge(Tone.Warn, "● 연결 전");
+
     public static string CheckedAt(DateTimeOffset at) => $"{Ymd.MonthDay(Ymd.Today(at))} {Ymd.Clock(at)}에 확인";
 
     public static Badge ErpPill(ErpLink erp) => erp switch
@@ -386,9 +395,9 @@ public static class Texts
     public const string RetryNow = "지금 다시";
     public const string RetryDay = "다시 하기";
 
-    public static string WaitHead(string day) => $"ERP 자동 마감 · {Ymd.MonthDay(day)} 채우기 기다리는 중";
+    public static string WaitHead(string day) => $"의사랑 도우미 · {Ymd.MonthDay(day)} 채우기 기다리는 중";
     public const string WaitBody = "PC를 쓰는 중이라 기다리고 있어요. 2분 동안 아무도 안 쓰면 시작해요.";
-    public static string RunHead(string day) => $"ERP 자동 마감 · {Ymd.MonthDay(day)} 채우는 중";
+    public static string RunHead(string day) => $"의사랑 도우미 · {Ymd.MonthDay(day)} 채우는 중";
 
     public static readonly IReadOnlyList<string> ReportNames = new[]
     {
@@ -426,7 +435,7 @@ public static class Texts
 
     // 기간 채우는 중 · 기간 끝 알림(AC-17023.4 · 17023.5, 시안 rangerun · rangedone)
     private static string Span(RangeView r) => $"({Mmdd(r.Start)} ~ {Mmdd(r.End)})";
-    public static string RangeRunHead(RangeView r) => $"ERP 자동 마감 · 기간 채우는 중 {Span(r)}";
+    public static string RangeRunHead(RangeView r) => $"의사랑 도우미 · 기간 채우는 중 {Span(r)}";
     public static string RangeDayLine(RangeView r, string day) => $"날 {r.K}/{r.N} · {DayText(day)}";
     public static string RangeCounts(RangeView r) => $"채움 {r.Filled} · 못 함 {r.Failed.Count}";
 
@@ -515,15 +524,27 @@ public static class Texts
     private static bool RetryLeft(LogLine l) =>
         IsFail(l.Status) && (l.How == RunHow.Auto || l.How == RunHow.Retry) && AutoErrors.Retryable(l.Status) && l.Try < 3;
 
+    /// <summary>회차마다 마지막 줄(기간 채우기는 날마다), 옛날 것부터</summary>
+    public static IReadOnlyList<LogLine> LastLines(IReadOnlyList<LogLine> lines) => lines
+        .Where(l => l.Day != null && l.Status != "-") // 끝나지 않은 회차의 수 줄(AC-17017.5)은 결과가 아니다
+        .GroupBy(RowKey, StringComparer.Ordinal)
+        .Select(g => g.OrderBy(l => l.At).Last())
+        .OrderBy(l => l.At)
+        .ToList();
+
+    // 웹 ERP 마감 탭의 까닭 글(spec uis-helper AC-18114.4). 못 채운 까닭은 AutoErrors 글 그대로
+    public const string RunSkipped = "ERP에서 확정된 날이에요";
+    public const string RunZero = "진료가 없는 날이에요";
+    public const string RunStopped = "멈췄어요";
+    /// <summary>웹앱이 자료를 불러오는 동안의 '다음' 글(spec uis-helper AC-18105.4)</summary>
+    public const string Pulling = "웹앱에서 의사랑 자료를 불러오는 중이에요. 저절로 채우기는 끝난 뒤에 해요.";
+    /// <summary>새 판을 넘기는 동안의 '다음' 글(spec uis-helper REQ-18116)</summary>
+    public const string Updating = "새 판으로 바꾸는 중이에요. 잠깐 뒤 저절로 다시 켜져요.";
+
     /// <summary>회차마다 한 줄(그 회차의 마지막 줄, 기간 채우기는 날마다), 최근 것이 위</summary>
     public static IReadOnlyList<LogRow> LogRows(IReadOnlyList<LogLine> lines)
     {
-        var runs = lines
-            .Where(l => l.Day != null && l.Status != "-") // 끝나지 않은 회차의 수 줄(AC-17017.5)은 결과가 아니다
-            .GroupBy(RowKey, StringComparer.Ordinal)
-            .Select(g => g.OrderBy(l => l.At).Last())
-            .OrderBy(l => l.At)
-            .ToList();
+        var runs = LastLines(lines);
         var rows = new List<LogRow>();
         for (var i = 0; i < runs.Count; i++)
         {

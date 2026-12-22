@@ -63,23 +63,28 @@ public sealed class AgentPipe : IDisposable
 /// [멈추기](AC-17016.2)는 부른 스레드(화면 줄)를 막지 않는다: cancel은 다른 스레드가 쓰고, 2분 안에 일꾼 답이 없으면 관을 끊는다.
 /// 일꾼에 붙는 중(예약 작업으로 띄우는 30초)이거나 요청을 쓰는 중에 눌러도 남겨 두었다가 붙은 바로 뒤 보낸다
 /// </summary>
-public sealed class AgentClient : IAgentLink
+public sealed class AgentClient : IAgentLink, IPullLink
 {
     public static readonly TimeSpan ExportTimeout = TimeSpan.FromHours(2);
     public static readonly TimeSpan ShortTimeout = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan StartWait = TimeSpan.FromSeconds(30);
+    /// <summary>새 판 zip을 보내고 일꾼이 확인해 풀 때까지</summary>
+    public static readonly TimeSpan UpdateTimeout = TimeSpan.FromMinutes(2);
     /// <summary>[멈추기] 뒤 일꾼 답을 기다리는 때(AC-17016.2). 지나면 관을 끊는다</summary>
     public static readonly TimeSpan CancelGrace = TimeSpan.FromMinutes(2);
     /// <summary>cancel 한 줄 쓰기가 이 안에 안 끝나면(관이 막힘) 더 기다리지 않고 끊는다</summary>
     public static readonly TimeSpan CancelWriteWait = TimeSpan.FromSeconds(5);
     /// <summary>답 읽기 버퍼: 비동기 관에서 한 바이트씩 읽으면(바이트마다 BeginRead/EndRead) 1MB 답에 수십 초가 걸린다(AC-17003.7)</summary>
     public const int ReadBuffer = 64 * 1024;
+    /// <summary>앞 일꾼이 끝나는 중이면 켜 달라는 말이 버려지므로(작업은 하나만 돎) 이만큼 뒤 다시 부른다</summary>
+    private static readonly TimeSpan StartAgain = TimeSpan.FromSeconds(5);
 
     private readonly Func<AgentPipe?> connect;
     private readonly Action startTask;
     private readonly string installDir;
     private readonly TimeSpan exportTimeout;
     private readonly TimeSpan cancelGrace;
+    private readonly TimeSpan startWait;
     /// <summary>calling · stopPending · current를 함께 바꾼다</summary>
     private readonly object gate = new();
     private int lastId;
@@ -90,13 +95,77 @@ public sealed class AgentClient : IAgentLink
     /// <summary>관이 붙기 전에 누른 [멈추기]: 붙은 바로 뒤 cancel을 보낸다</summary>
     private bool stopPending;
 
-    public AgentClient(Func<AgentPipe?> connect, Action startTask, string installDir, TimeSpan? exportTimeout = null, TimeSpan? cancelGrace = null)
+    public AgentClient(Func<AgentPipe?> connect, Action startTask, string installDir, TimeSpan? exportTimeout = null, TimeSpan? cancelGrace = null, TimeSpan? startWait = null)
     {
         this.connect = connect;
         this.startTask = startTask;
         this.installDir = installDir;
         this.exportTimeout = exportTimeout ?? ExportTimeout;
         this.cancelGrace = cancelGrace ?? CancelGrace;
+        this.startWait = startWait ?? StartWait;
+    }
+
+    /// <summary>자료 불러오기(spec uis-helper REQ-18105)가 부탁 여럿에 쓸 관을 연다. 못 열면 null과 까닭 번호</summary>
+    public IPullPipe? OpenPull(out string? code) => Open(out code) is AgentPipe pipe ? new AgentPull(pipe, cancelGrace) : null;
+
+    /// <summary>
+    /// 새 판 넘기기(spec uis-helper REQ-18116). 일꾼이 해시 · 서명 · 판을 스스로 다시 보고 받았으면 null, 아니면 까닭 번호.
+    /// 받은 일꾼은 이 트레이가 끝나기를 기다리므로 부른 쪽은 바로 끝나야 한다
+    /// </summary>
+    public string? HandUpdate(string version, string sha256, string sig, byte[] zip)
+    {
+        using var pipe = Open(out var code);
+        if (pipe == null) return code;
+        var id = NextId();
+        code = AutoErrors.Agent;
+        var talk = Spawn("ErpAuto.Update", () =>
+        {
+            try
+            {
+                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.UpdateRequest(id, version, sha256, sig, zip));
+                var input = new BufferedStream(pipe.Stream, ReadBuffer);
+                while (PipeLine.Read(input, PipeLine.ReplyMax) is string line)
+                {
+                    var reply = AgentMessages.ParseReply(line);
+                    if (reply?.Id != id) continue;
+                    code = reply.Ok ? null : reply.Code ?? AutoErrors.Agent;
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // 끊긴 관 · 한도 넘은 줄: 못 넘긴 것(E-AUTO-AGENT). 어떤 예외든 트레이를 죽이지 않는다
+            }
+        });
+        return talk.Join(UpdateTimeout) ? code : AutoErrors.Agent;
+    }
+
+    /// <summary>관을 열고 상대를 본다. 못 열면 null과 까닭 번호</summary>
+    private AgentPipe? Open(out string? code)
+    {
+        code = null;
+        var watch = Stopwatch.StartNew();
+        var start = TimeSpan.Zero;
+        var pipe = connect();
+        while (pipe == null && watch.Elapsed < startWait)
+        {
+            if (watch.Elapsed >= start)
+            {
+                startTask();
+                start = watch.Elapsed + StartAgain;
+            }
+            pipe = connect();
+            if (pipe == null) Thread.Sleep(100);
+        }
+        if (pipe == null)
+        {
+            code = AutoErrors.Agent;
+            return null;
+        }
+        code = PeerRule.Check(pipe.ServerExe, installDir, pipe.OwnerSid);
+        if (code == null) return pipe;
+        pipe.Dispose();
+        return null;
     }
 
     private static AgentReply Fail(string code) => new() { Ok = false, Code = code };
@@ -177,7 +246,7 @@ public sealed class AgentClient : IAgentLink
         var pipe = connect();
         if (pipe != null) return pipe;
         startTask();
-        var until = DateTime.UtcNow + StartWait;
+        var until = DateTime.UtcNow + startWait;
         for (;;)
         {
             pipe = connect();

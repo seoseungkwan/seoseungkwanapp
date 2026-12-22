@@ -330,6 +330,20 @@ public static class AgentMessages
 
     // ---- 요청 쓰기(트레이) ----
 
+    /// <summary>새 판 넘기기(erp-auto AC-17018.3). 일꾼이 해시 · 서명 · 판을 스스로 다시 본다</summary>
+    public static string UpdateRequest(int id, string version, string sha256, string sig, byte[] zip) => Json.Write(w =>
+    {
+        w.WriteStartObject();
+        w.WriteNumber("v", 1);
+        w.WriteNumber("id", id);
+        w.WriteString("cmd", "update");
+        w.WriteString("version", version);
+        w.WriteString("sha256", sha256);
+        w.WriteString("sig", sig);
+        w.WriteBase64String("zip", zip);
+        w.WriteEndObject();
+    });
+
     /// <summary>arg = export의 날짜 · codes-year의 날수. rules = export의 규칙, treats = 치료별 신환을 셀 줄(없으면 칸도 없음)</summary>
     public static string Request(int id, AgentCommand command, string? arg = null, IReadOnlyList<ExportRule>? rules = null, IReadOnlyList<ExportGroup>? treats = null) => Json.Write(w =>
     {

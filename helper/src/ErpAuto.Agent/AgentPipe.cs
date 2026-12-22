@@ -53,18 +53,24 @@ public static class AgentPipe
         }
     }
 
-    /// <summary>붙은 손님의 exe 전체 경로 · 세션(모르면 null · -1)</summary>
-    public static (string? Exe, int Session) Client(NamedPipeServerStream pipe)
+    /// <summary>붙은 손님의 exe 전체 경로 · 세션 · 프로세스 번호(모르면 null · -1 · 0)</summary>
+    public static (string? Exe, int Session, int Pid) Client(NamedPipeServerStream pipe)
     {
-        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid)) return (null, -1);
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid)) return (null, -1, 0);
         var session = ProcessIdToSessionId(pid, out var s) ? (int)s : -1;
+        return (ImageOf(pid), session, (int)pid);
+    }
+
+    /// <summary>프로세스의 exe 전체 경로. 모르면 null</summary>
+    internal static string? ImageOf(uint pid)
+    {
         var process = OpenProcess(0x1000, false, pid);
-        if (process == IntPtr.Zero) return (null, session);
+        if (process == IntPtr.Zero) return null;
         try
         {
             var text = new StringBuilder(1024);
             var size = text.Capacity;
-            return QueryFullProcessImageNameW(process, 0, text, ref size) ? (text.ToString(), session) : (null, session);
+            return QueryFullProcessImageNameW(process, 0, text, ref size) ? text.ToString() : null;
         }
         finally
         {

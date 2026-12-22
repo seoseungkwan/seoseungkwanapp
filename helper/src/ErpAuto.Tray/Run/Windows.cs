@@ -13,14 +13,17 @@ using System.Text.Json;
 using System.Threading;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
+using ErpAuto.Tray.Run.Door;
+using ErpAuto.Tray.Run.Update;
 using Microsoft.Win32;
 using Precheck.Core.Erp;
+using Precheck.Windows;
 using Precheck.Windows.Erp;
 using Precheck.Windows.Serve;
 
 namespace ErpAuto.Tray.Run;
 
-// 진짜 윈도 자리(시험은 가짜를 씀). 네트워크(HTTP) 코드는 없다 — ERP 사이트는 브라우저가 연다
+// 진짜 윈도 자리(시험은 가짜를 씀). 네트워크 코드는 여기에 없다 — ERP 사이트는 브라우저가 열고, 웹앱 창구는 Run/Door, 새 판 받기는 Run/Update에만 있다
 
 internal static class Native
 {
@@ -96,6 +99,9 @@ internal static class Native
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetForegroundWindow();
 
     internal const uint AnyProcess = 0xFFFFFFFF;
 
@@ -341,6 +347,9 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         this.dataDir = dataDir;
     }
 
+    /// <summary>이 프로그램이 켠 브라우저의 프로세스 번호. 없으면 null</summary>
+    public int? BrowserId => (browser as BrowserProcess)?.Id;
+
     private bool Ensure()
     {
         if (window != null && cdp != null && !cdp.IsClosed) return true;
@@ -458,6 +467,10 @@ public sealed class TrayRun : ITrayRun
     private SingleInstance? scheduleLock;
     private EventWaitHandle? show;
     private ErpBrowserPort? erp;
+    private DoorServer? door;
+    private TrayUpdate? update;
+    /// <summary>화면 줄(새 판으로 바꾸려고 끝낼 때)</summary>
+    private SynchronizationContext? ui;
     private int disposed;
 
     public event Action<TrayState>? Changed;
@@ -466,6 +479,7 @@ public sealed class TrayRun : ITrayRun
     public void Start()
     {
         if (!TrayGate.First(n => SingleInstance.TryAcquire(n), BringFirst, () => Environment.Exit(0), out trayLock)) return;
+        ui = SynchronizationContext.Current;
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var dir = TrayPaths.DataDir(local);
         // 90일 지난 기록 파일을 켤 때 한 번 지운다(AC-17017.4, TASK-6 Ui/LogPrune)
@@ -475,20 +489,45 @@ public sealed class TrayRun : ITrayRun
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         erp = new ErpBrowserPort(dir);
+        var idle = new Win32Idle();
+        var agent = new AgentClient(AgentPipes.Connect, AgentPipes.StartTask, AppDomain.CurrentDomain.BaseDirectory);
         var engine = new RunEngine(new RunParts
         {
             Clock = new SystemClock(),
-            Idle = new Win32Idle(),
+            Idle = idle,
             Awake = new Win32Awake(),
-            Agent = new AgentClient(AgentPipes.Connect, AgentPipes.StartTask, AppDomain.CurrentDomain.BaseDirectory),
+            Agent = agent,
             Erp = erp,
             Store = new FileStore(dir),
             OwnSchedule = OwnSchedule,
             Random8 = JobId.Random8,
         });
-        engine.Changed += s => Changed?.Invoke(s);
+        engine.Changed += s =>
+        {
+            s.Paired = door?.Paired ?? false;
+            Changed?.Invoke(s);
+        };
         var run = new RunQueue(engine);
         queue = run;
+        door = new DoorServer(new DoorParts
+        {
+            Engine = engine,
+            Queue = run,
+            Link = agent,
+            Idle = idle,
+            Store = new PullStore(Path.Combine(dir, "store"), new DpapiProtector(Encoding.UTF8.GetBytes(PullStore.Entropy))),
+            PairChanged = engine.PublishSafe,
+            Update = () => (TrayState.ProductVersion, update?.Applying ?? false),
+            OnHello = () => update?.OnHello(),
+        });
+        update = new TrayUpdate(new TrayUpdateParts
+        {
+            DataDir = dir,
+            Queue = run,
+            Free = () => door.Free(TrayUpdate.QuietWeb) && !WindowInUse(idle),
+            Hand = agent.HandUpdate,
+            Exit = Leave,
+        });
         show = new EventWaitHandle(false, EventResetMode.AutoReset, TrayGate.ShowEvent);
         var listener = new Thread(() =>
         {
@@ -503,7 +542,43 @@ public sealed class TrayRun : ITrayRun
         SystemEvents.PowerModeChanged += OnPower;
         SystemEvents.TimeChanged += OnTime;
         run.Post(e => e.Publish());
+        door.Start();
+        TrayUpdate.SayReady(dir, TrayState.ProductVersion);
+        update.Start();
         timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
+    }
+
+    /// <summary>
+    /// 사람이 우리 창을 쓰는 중(새 판으로 바꾸면 닫히므로 미룬다): 저장 안 한 설정이 있거나, 설정 창 · ERP 창이 맨 앞이고 5분 안에 손댐
+    /// </summary>
+    private bool WindowInUse(IIdleProbe idle)
+    {
+        try
+        {
+            if (System.Windows.Forms.Application.OpenForms.OfType<Ui.SettingsForm>().Any(f => f.Visible && f.Dirty)) return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // 보는 사이에 창이 열리거나 닫힘
+            return true;
+        }
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid);
+        using var self = Process.GetCurrentProcess();
+        if (pid != self.Id && pid != erp?.BrowserId) return false;
+        return DateTimeOffset.Now - idle.LastInput < TrayUpdate.QuietWeb;
+    }
+
+    /// <summary>새 판을 받은 일꾼이 이 트레이가 끝나기를 기다린다: 화면 줄에서 보통처럼 끝내고, 10초 안에 안 끝나면 바로 끝낸다</summary>
+    private void Leave()
+    {
+        new Thread(() =>
+        {
+            Thread.Sleep(10_000);
+            Environment.Exit(0);
+        })
+        { IsBackground = true, Name = "ErpAuto.Leave" }.Start();
+        if (ui != null) ui.Post(_ => System.Windows.Forms.Application.Exit(), null);
+        else System.Windows.Forms.Application.Exit();
     }
 
     private static void BringFirst()
@@ -553,6 +628,11 @@ public sealed class TrayRun : ITrayRun
             return;
         }
         if (Volatile.Read(ref disposed) != 0) return;
+        if (command.Kind == UiCommandKind.ForgetClinic)
+        {
+            door?.Forget();
+            return;
+        }
         queue?.Handle(command);
     }
 
@@ -562,6 +642,8 @@ public sealed class TrayRun : ITrayRun
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.TimeChanged -= OnTime;
         timer?.Dispose();
+        update?.Dispose();
+        door?.Dispose();
         queue?.Dispose();
         show?.Dispose();
         erp?.Dispose();

@@ -26,16 +26,18 @@ public static class Hello
     /// <summary>
     /// 모드에 맞는 hello를 붙인다. onHello는 hello 답을 보낸 뒤 매번 한 번 부른다(창구 모드의 새 판 확인 등이 붙는 자리,
     /// AC-10808.1). 오래 걸리는 일은 부르는 쪽이 뒤로 넘기고, 던지지 않아야 한다(던지면 명령이 죽은 것으로 본다).
+    /// version은 답할 판이다(없으면 비트 도우미 판). 의사랑 도우미만 제 판을 준다(uis-helper AC-18101.3).
     /// </summary>
-    public static void Register(Dispatcher dispatcher, CommandTable table, HelloMode mode, Action? onHello = null)
+    public static void Register(Dispatcher dispatcher, CommandTable table, HelloMode mode, Action? onHello = null, string? version = null)
     {
         if (dispatcher == null) throw new ArgumentNullException(nameof(dispatcher));
         if (table == null) throw new ArgumentNullException(nameof(table));
 
         var protocol = table.Protocol;
+        var helperVersion = version ?? HelperVersion.Value;
         object data = mode == HelloMode.Direct
-            ? new { helperVersion = HelperVersion.Value, protocol, link = DirectLink }
-            : new { helperVersion = HelperVersion.Value, protocol };
+            ? new { helperVersion, protocol, link = DirectLink }
+            : new { helperVersion, protocol };
         dispatcher.Register(Name, (request, sink) =>
         {
             sink.Send(Envelope.Result(request.Id, data));

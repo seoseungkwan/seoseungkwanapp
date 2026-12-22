@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- [ERP 창 열기] 시험(ClinicFixes/, TASK-13)이 도우미 시험의 가짜 브라우저를 같이 쓴다 -->
     <Compile Include="../Precheck.Core.Tests/Erp/FakeBrowser.test.cs" Link="Shared/FakeBrowser.test.cs" />
+    <!-- 창구 시험(Door/, spec uis-helper TASK-3)이 도우미 창구 시험의 작은 웹소켓 손님을 같이 쓴다 -->
+    <Compile Include="../Precheck.Windows.Tests/Serve/ServeSupport.test.cs" Link="Shared/ServeSupport.test.cs" />
   </ItemGroup>
 
   <ItemGroup>

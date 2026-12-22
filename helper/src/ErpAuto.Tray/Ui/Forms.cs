@@ -163,6 +163,8 @@ public sealed class SettingsForm : Form
     private readonly Label erpPill = Look.Text("", null, Look.Bold);
     private readonly Label erpAt = Look.Text("", Look.Muted);
     private readonly Label uisPill = Look.Text("", null, Look.Bold);
+    private readonly Label clinicPill = Look.Text("", null, Look.Bold);
+    private readonly Button forget = Look.Button(Texts.ForgetClinic);
 
     private readonly ListView log = new() { View = View.Details, FullRowSelect = true, Width = 856, Height = 400, HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.None };
     private readonly Button retryDay = Look.Button(Texts.RetryDay);
@@ -248,6 +250,8 @@ public sealed class SettingsForm : Form
         same.CheckedChanged += (_, _) => Changed(() => edit.Auto.Which = same.Checked ? FillWhich.SameDay : FillWhich.PrevDay);
         missed.CheckedChanged += (_, _) => Changed(() => edit.Auto.Missed = missed.Checked);
         on.Click += (_, _) => ToggleOn();
+        forget.Click += (_, _) => ClickForget();
+        Ask = text => MessageBox.Show(this, text, Texts.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         fillNow.Click += (_, _) => ClickFillNow();
         manyDays.CheckedChanged += (_, _) => ShowMode();
         rangeFrom.SelectedIndexChanged += (_, _) => UpdateRange();
@@ -372,8 +376,20 @@ public sealed class SettingsForm : Form
                 Look.Text(Texts.ErpHelp1 + "\n" + Texts.ErpHelp2, Look.Muted, Look.Small)),
             Look.Group(Texts.UisGroup,
                 Look.Row(Look.Lab(Texts.StatLabel), uisPill),
-                Look.Text(Texts.UisHelp1 + "\n" + Texts.UisHelp2, Look.Muted, Look.Small)));
+                Look.Text(Texts.UisHelp1 + "\n" + Texts.UisHelp2, Look.Muted, Look.Small)),
+            Look.Group(Texts.ClinicGroup,
+                Look.Row(Look.Lab(Texts.ClinicLabel), clinicPill, forget),
+                Look.Text(Texts.ClinicHelp, Look.Muted, Look.Small)));
     }
+
+    /// <summary>[병원 연결 지우기]: 묻고 나서만(spec uis-helper AC-18102.4)</summary>
+    public void ClickForget()
+    {
+        if (Ask(Texts.ForgetAsk)) Emit(UiCommand.Of(UiCommandKind.ForgetClinic));
+    }
+
+    /// <summary>예 · 아니요를 묻는 창. 시험만 바꿔 넣는다</summary>
+    public Func<string, bool> Ask { get; set; }
 
     private Control LogTab()
     {
@@ -453,6 +469,10 @@ public sealed class SettingsForm : Form
             var up = Texts.UisPill(s.Uis);
             uisPill.Text = up.Text;
             uisPill.ForeColor = Look.Of(up.Tone);
+            var cp = Texts.ClinicPill(s.Paired);
+            clinicPill.Text = cp.Text;
+            clinicPill.ForeColor = Look.Of(cp.Tone);
+            forget.Enabled = s.Paired;
 
             log.BeginUpdate();
             log.Items.Clear();
