@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -15,7 +16,8 @@ internal sealed class DiagnosticLog
 {
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
-    private readonly object gate = new object();
+    /// <summary>프로세스에 하나: 입력 부품이 기록을 따로 열어도(InputParts · ServeInputCommands) 같은 파일에 차례로 쓴다.</summary>
+    private static readonly object Gate = new object();
     private readonly string? folder;
 
     public DiagnosticLog()
@@ -36,6 +38,9 @@ internal sealed class DiagnosticLog
     /// <summary>claim.month가 멈춘 단계까지 한 줄(claim-code-chars AC-10202.1). 단계는 LogLine이 정해 둔 낱말로만 쓴다.</summary>
     public void WriteStep(string? cmd, string? code, string? step) => Append(now => LogLine.Format(now, cmd, code, step));
 
+    /// <summary>묶음에서 잰 숫자 한 줄(memo-input-speed AC-18305.1). 정해 둔 이름의 숫자만 쓴다.</summary>
+    public void WriteCounts(string cmd, IReadOnlyDictionary<string, long> counts) => Append(now => LogLine.FormatCounts(now, cmd, counts));
+
     private void Append(Func<DateTimeOffset, string> format)
     {
         if (folder == null) return;
@@ -44,7 +49,7 @@ internal sealed class DiagnosticLog
             var now = DateTimeOffset.Now;
             var line = format(now) + "\r\n";
             var file = Path.Combine(folder, "helper-" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
-            lock (gate)
+            lock (Gate)
             {
                 Directory.CreateDirectory(folder);
                 File.AppendAllText(file, line, Utf8);

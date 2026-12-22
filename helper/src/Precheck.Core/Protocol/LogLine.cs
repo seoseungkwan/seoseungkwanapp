@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Precheck.Core.Protocol;
@@ -27,6 +28,49 @@ public static class LogLine
         var line = Format(at, cmd, code);
         return step == null ? line : line + " " + (ClaimSteps.IsStep(step) ? step : "invalid");
     }
+
+    /// <summary>묶음 하나에서 잰 숫자(memo-input-speed AC-18305.1). InputCounts의 이름만 정해 둔 차례로 쓴다: 다른 이름은 버리고, 없거나 0보다 작으면 0이다.</summary>
+    public static string FormatCounts(DateTimeOffset at, string? cmd, IReadOnlyDictionary<string, long> counts)
+    {
+        if (counts == null) throw new ArgumentNullException(nameof(counts));
+        var line = Format(at, cmd, null);
+        foreach (var name in InputCounts.Names)
+        {
+            var value = counts.TryGetValue(name, out var count) && count > 0 ? count : 0;
+            line += " " + name + "=" + value.ToString(CultureInfo.InvariantCulture);
+        }
+        return line;
+    }
+}
+
+/// <summary>청구메모 넣기에서 잰 숫자의 이름(memo-input-speed AC-18305.1). 기록에는 이 여덟 이름과 숫자만 쓰여 환자 글자가 들어갈 길이 없다.</summary>
+public static class InputCounts
+{
+    /// <summary>연 사람(진료) 수.</summary>
+    public const string People = "people";
+
+    /// <summary>[확인] 뒤 첫 진행부터 끝까지 걸린 밀리초.</summary>
+    public const string Ms = "ms";
+
+    /// <summary>검색 단추를 누른 수.</summary>
+    public const string Searches = "searches";
+
+    /// <summary>줄 수가 맞아 일찍 끝낸 검색 수.</summary>
+    public const string Early = "early";
+
+    /// <summary>앞 검색을 다시 쓴 수.</summary>
+    public const string Reused = "reused";
+
+    /// <summary>지금 방식으로 되돌아간 수.</summary>
+    public const string Redone = "redone";
+
+    /// <summary>연 줄 수.</summary>
+    public const string Rows = "rows";
+
+    /// <summary>저장된 것을 DB로 보고 일찍 넘어간 수.</summary>
+    public const string Saved = "saved";
+
+    public static readonly IReadOnlyList<string> Names = new[] { People, Ms, Searches, Early, Reused, Redone, Rows, Saved };
 }
 
 /// <summary>

@@ -122,7 +122,7 @@ describe('AC-515.5: 로그인하면 늘 대시보드가 첫 화면이다 (REQ-30
     }
   })
 
-  it('AC-301.3·AC-2704.7: 대시보드 페이지와 components/dashboard/**(시험 밖) 소스에 다른 주소로 보내는 코드가 없다 — 같은 주소 다시 읽기(location.reload())는 AI 요약의 로그인 끊김 한 곳뿐', () => {
+  it('AC-301.3·AC-2704.7: 대시보드 페이지와 components/dashboard/**(시험 밖) 소스에 다른 주소로 보내는 코드가 없다 — 같은 주소 다시 읽기(location.reload())는 AI 요약의 로그인 끊김과 보기가 끝남 두 곳뿐', () => {
     const dir = join(ROOT, 'src/components/dashboard')
     const files = [
       pageFile('/dashboard'),
@@ -138,8 +138,10 @@ describe('AC-515.5: 로그인하면 늘 대시보드가 첫 화면이다 (REQ-30
       expect(read(file), file).not.toMatch(/\bredirect\b|permanentRedirect|useRouter|router\.push|router\.replace|\blocation\.(?!reload\(\))/)
     }
     // 로그인이 끊긴 AI 답은 AI 리포트 화면과 같이 그 페이지를 다시 읽는다(dashboard-ux AC-2704.7). 주소는 바꾸지 않는다
+    // 다른 의원 보기가 끝났으면 내 의원 숫자를 그 의원 이름으로 보이지 않게 다시 읽는다(quiet-upload AC-18208.5)
     expect(files.filter((file) => /\blocation\.reload\(\)/.test(read(file))).map((file) => file.slice(file.indexOf('src/')))).toEqual([
       'src/components/dashboard/ai/useAiBrief.ts',
+      'src/components/dashboard/live/useViewRefresh.ts',
     ])
   })
 })

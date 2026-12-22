@@ -248,7 +248,7 @@ public sealed class UpdateApplierTests : IDisposable
 
     // ── AC-10810.1 바꾸지 않을 때 ────────────────────────────────
 
-    [Fact(DisplayName = "AC-10810.1 웹 연결이 있으면 아무것도 건드리지 않고 Busy(10분 뒤 다시)")]
+    [Fact(DisplayName = "AC-10810.1 웹 연결이 있으면 아무것도 건드리지 않고 Busy(1분 뒤 다시)")]
     public void BusyWhenSession()
     {
         var before = TempRoot.Snapshot(temp.Root);
@@ -258,7 +258,7 @@ public sealed class UpdateApplierTests : IDisposable
 
         Assert.Equal(new[] { "session?" }, rig.Calls);
         Assert.Equal(before, TempRoot.Snapshot(temp.Root));
-        Assert.Equal(TimeSpan.FromMinutes(10), UpdateAgent.Tick);
+        Assert.Equal(TimeSpan.FromMinutes(1), UpdateAgent.Tick);
     }
 
     [Fact(DisplayName = "AC-10810.1 도우미가 일하는 중(일 잠금 Local\\SeoseungkwanPrecheckHelper.Work를 바로 못 잡음)이면 창구도 파일도 그대로 Busy")]

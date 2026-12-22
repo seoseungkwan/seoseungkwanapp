@@ -24,6 +24,8 @@ public static class ChartRules
     // nmPatientSkip: /검색 결과가 \d+줄이라|줄을 (?:모두 )?열어봤지만|내원일 없음/
     private static readonly Regex PatientSkipRx = new Regex("검색 결과가 \\d+줄이라|줄을 (?:모두 )?열어봤지만|내원일 없음", RegexOptions.Compiled);
 
+    private static readonly Regex NotInRowsRx = new Regex("^검색된 \\d+줄을 모두 열어봤지만", RegexOptions.Compiled);
+
     public static string Digits(string? s) => new string((s ?? "").Where(char.IsDigit).ToArray());
 
     /// <summary>원본 ToWin: 메모는 윈도우 줄바꿈으로 쓴다.</summary>
@@ -195,6 +197,9 @@ public static class ChartRules
 
     /// <summary>환자 열기 실패가 원본 fatal인가(멈춤). 아니면 그 사람만 건너뛴다.</summary>
     public static bool IsFatalOpenMessage(string? message) => FatalRx.IsMatch(message ?? "");
+
+    /// <summary>검색된 줄을 모두 열었는데 그 내원이 없었는가(VisitOpener의 끝 문구). 빠른 길이었으면 지금 방식으로 한 번 더 찾는다(AC-18301.3).</summary>
+    public static bool IsNotInRows(string? message) => NotInRowsRx.IsMatch(message ?? "");
 
     /// <summary>그 환자만의 사정인가: 3번 잇따른 실패에 세지 않는다.</summary>
     public static bool IsPatientSkip(string? message) => PatientSkipRx.IsMatch(message ?? "");

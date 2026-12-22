@@ -165,9 +165,13 @@ function isReportSet(x: unknown, period: string): boolean {
   )
 }
 
-// 일일 to·to−1, 월말 to가 든 달·그 앞 달 (AC-504.1)
-function checkReport(report: unknown, to: string): void {
+// 일일 to·to−1, 월말 to가 든 달·그 앞 달 (AC-504.1). 보고를 빼 달라고 했으면(asked 거짓, quiet-upload AC-18208.2) 빈 목록 둘이어야 한다
+function checkReport(report: unknown, to: string, asked: boolean): void {
   if (!isRecord(report) || !hasExactly(report, ['daily', 'monthly'])) bad()
+  if (!asked) {
+    if (![report.daily, report.monthly].every((sets) => Array.isArray(sets) && sets.length === 0)) bad()
+    return
+  }
   const thisMonth = monthOf(to)
   const periods = { daily: [to, addDays(to, -1)], monthly: [thisMonth, addMonths(thisMonth, -1)] }
   for (const kind of ['daily', 'monthly'] as const) {
@@ -438,7 +442,7 @@ function keysOk(value: Fields & { v: StatsRowsData['v'] }): boolean {
 const PATIENT_DAY_CELLS = { 2: 4, 3: 4, 4: 5, 5: 6, 6: 6, 7: 6, 8: 6 } as const
 const isVersion = (v: unknown): v is StatsRowsData['v'] => v === 2 || v === 3 || v === 4 || v === 5 || v === 6 || v === 7 || v === 8
 
-export function parseStatsRows(text: string, req: { from: string; to: string }): StatsRowsData {
+export function parseStatsRows(text: string, req: { from: string; to: string; report?: false }): StatsRowsData {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -464,7 +468,7 @@ export function parseStatsRows(text: string, req: { from: string; to: string }):
   const rules = { from, to, isDay }
   const rowFirsts = checkRows(value.rows, rules)
   const receipts = checkPatientDays(value.patientDays, rules, PATIENT_DAY_CELLS[value.v])
-  checkReport(value.report, req.to)
+  checkReport(value.report, req.to, req.report !== false)
   const extra = value.v === 2 ? null : checkExtra(value, rules, receipts)
 
   // 모양을 다 본 뒤에 대조한다: 모양이 틀린 답이 '접수가 바뀌었어요'로 보이지 않게

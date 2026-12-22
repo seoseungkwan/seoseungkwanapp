@@ -86,6 +86,9 @@ public sealed class StatsReportSet
 /// <summary>보고 숫자 네 벌: 일일 to·to−1, 월말 to가 든 달·그 앞 달.</summary>
 public sealed class StatsReportResult
 {
+    /// <summary>읽지 않은 보고(spec quiet-upload AC-18208.2): 빈 목록 둘.</summary>
+    public static readonly StatsReportResult None = new StatsReportResult(Array.Empty<StatsReportSet>(), Array.Empty<StatsReportSet>());
+
     public StatsReportResult(IReadOnlyList<StatsReportSet> daily, IReadOnlyList<StatsReportSet> monthly)
     {
         Daily = daily ?? throw new ArgumentNullException(nameof(daily));

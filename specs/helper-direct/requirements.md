@@ -70,7 +70,7 @@
 - AC-10807.8: Given 확장 길, Then 단계·글은 지금 그대로다(확장 설치 단계 포함)
 
 ### REQ-10808: 새 판 알아보기
-- AC-10808.1: Given 창구 모드, When 켜진 지 2분, 그 뒤 6시간마다, 그리고 새 웹 연결의 hello 때 마지막 확인이 1시간 넘었으면, Then `https://n-medi.vercel.app/helper-update/latest.json`을 읽는다
+- AC-10808.1: Given 창구 모드, When 켜진 지 2분, 그 뒤 5분마다, 그리고 새 웹 연결의 hello 때 마지막 확인이 1분 넘었으면(2026-12-22 사용자 "올리자마자 바로 바뀌게해", 앞에는 6시간 · 1시간), Then `https://n-medi.vercel.app/helper-update/latest.json`을 읽는다
 - AC-10808.2: Given 알림 파일, When 모양이 정확히 `{version, url, sha256, signature}`(판 `X.Y.Z`, url은 `https://github.com/seoseungkwan/seoseungkwanapp/releases/download/helper-vX.Y.Z/precheck-helper-X.Y.Z.zip`, sha256 소문자 64자, signature base64)가 아니면, Then 아무것도 하지 않는다
 - AC-10808.3: Given 알림 파일 판, When 지금 판보다 높지 않으면, Then 아무것도 하지 않는다(옛 판으로 내려가지 않음)
 - AC-10808.4: Given 읽기·받기, When 주소가 `https`가 아니거나 host가 `n-medi.vercel.app`·`github.com`·`objects.githubusercontent.com`·`release-assets.githubusercontent.com` 말고 다른 곳이면(넘겨주기 포함), Then 멈춘다. 넘겨주기는 5번까지, 알림 파일은 64KB·zip은 20MB까지다
@@ -79,10 +79,10 @@
 - AC-10809.1: Given 받은 zip, When SHA-256이 알림 파일 값과 다르면, Then 버린다
 - AC-10809.2: Given 받은 zip, When 도우미 안의 공개 열쇠로 RSA-SHA256(PKCS#1 v1.5) 서명이 맞지 않으면, Then 버린다
 - AC-10809.3: Given 받은 zip, When `app/` 아래 `.exe`·`.exe.config`·`.dll` 말고 다른 파일이 바뀔 파일로 들어 있거나, 경로에 `..`·절대 경로가 있거나, `app/PrecheckHelper.exe`가 없으면, Then 버린다
-- AC-10809.4: Given 한 판이 검사에서 세 번 떨어지면, Then 그 판은 24시간 건너뛴다. 실패는 기록(logs)에 오류 번호만 남긴다
+- AC-10809.4: Given 한 판이 검사에서 세 번 떨어지면, Then 그 판은 1시간 건너뛴다(5분마다 보므로 잠깐 끊긴 인터넷에 하루를 놓치지 않게). 실패는 기록(logs)에 오류 번호만 남기고, 알림 파일을 잇달아 같은 까닭으로 못 읽으면 처음 한 번만 남긴다
 
 ### REQ-10810: 새 판으로 바꾸기
-- AC-10810.1: Given 검사를 지난 새 판, When 웹 연결이 있거나 도우미가 일하는 중(일 잠금 `Local\SeoseungkwanPrecheckHelper.Work`를 못 잡음)이면, Then 바꾸지 않고 10분 뒤 다시 본다
+- AC-10810.1: Given 검사를 지난 새 판, When 웹 연결이 있거나 도우미가 일하는 중(일 잠금 `Local\SeoseungkwanPrecheckHelper.Work`를 못 잡음)이면, Then 바꾸지 않고 1분 뒤 다시 본다
 - AC-10810.2: Given 바꿀 때, Then 창구를 닫고 → 설치 폴더의 바뀔 파일을 `*.old`로 이름 바꾸고 → 새 파일을 넣고 → 새 도우미를 `--serve --after-update <옛 판>`으로 켜고 → 새 도우미가 30초 안에 '준비됨' 신호를 주면 옛 도우미가 끝난다. 새 도우미는 `*.old`를 지운다
 - AC-10810.3: Given 바꾸는 중 하나라도 실패하거나 30초 안에 신호가 없으면, Then 새 도우미를 끄고 `*.old`를 되돌리고 창구를 다시 열고 그 판은 24시간 건너뛴다
 - AC-10810.4: Given 바꾸기, Then `data\`·`logs\`·설치 폴더 밖은 건드리지 않는다

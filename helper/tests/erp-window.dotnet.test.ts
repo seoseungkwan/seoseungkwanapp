@@ -245,7 +245,7 @@ describe('REQ-11416 배선 · 울타리 (글자 · 빌드)', () => {
 
   it('AC-11416.7 UpdateLoop는 ERP 창이 열려 있으면 웹 연결이 있는 것처럼 바꾸기를 미룬다', () => {
     const loop = code('Precheck.Helper', 'Serve', 'UpdateLoop.cs')
-    expect(loop).toContain('HasActiveSession = () => server.HasActiveSession || ErpWindowHost.IsOpen(),')
+    expect(loop).toContain('HasActiveSession = () => server.HasActiveSession || ErpWindowHost.IsOpen()')
   })
 
   it('AC-11416.1 AC-11416.3 프로그램 켜기는 CleanProcess(CreateProcess) 한 곳뿐이다: Process.Start · HiddenStart를 쓰지 않고 물려줄 손잡이를 정한다', () => {

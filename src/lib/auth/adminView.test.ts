@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AdminViewError,
   listViewHospitals,
+  readViewedHospital,
   readViewLog,
   setHospitalRegion,
   startAdminView,
@@ -49,6 +50,7 @@ const CALLS = [
   ['stopAdminView', () => stopAdminView()],
   ['listViewHospitals', () => listViewHospitals()],
   ['readViewLog', () => readViewLog()],
+  ['readViewedHospital', () => readViewedHospital()],
   ['setHospitalRegion', () => setHospitalRegion(H2, '서울')],
 ] as const
 
@@ -93,6 +95,22 @@ describe('stopAdminView(): 보기 끝(rpc stop_admin_view)', () => {
     await expect(stopAdminView()).resolves.toBeUndefined()
     expect(rpc).toHaveBeenCalledExactlyOnceWith('stop_admin_view')
     expect(from).not.toHaveBeenCalled()
+  })
+})
+
+describe('readViewedHospital(): 지금 보는 의원(rpc my_admin_view)', () => {
+  it('AC-18208.5: my_admin_view를 인자 없이 한 번만 부르고 그 의원 번호를 준다. 끝난 보기(빈 목록)는 null이다', async () => {
+    rpc.mockResolvedValueOnce({ data: [{ hospital_id: H2, name: '예시 정형외과의원' }], error: null, status: 200 })
+    await expect(readViewedHospital()).resolves.toBe(H2)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('my_admin_view')
+    expect(from).not.toHaveBeenCalled()
+    rpc.mockResolvedValueOnce({ data: [], error: null, status: 200 })
+    await expect(readViewedHospital()).resolves.toBeNull()
+  })
+
+  it.each([[null], [[{ name: '이름만' }]], [[{ hospital_id: 3, name: '가짜' }]]])('AC-18208.5: 답 모양이 틀리면(%j) AdminViewError', async (data) => {
+    rpc.mockResolvedValue({ data, error: null, status: 200 })
+    await caught(() => readViewedHospital())
   })
 })
 

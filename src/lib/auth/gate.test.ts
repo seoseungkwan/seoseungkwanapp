@@ -58,9 +58,21 @@ describe('고시·공지 모으기 경로 (notices AC-7416.3)', () => {
     }
   })
 
-  it('AC-7416.3: 공개 경로는 /, /login, /auth/callback과 모으기 경로 넷뿐이다', () => {
-    const candidates = ['/', '/login', '/auth/callback', COLLECT, '/signup', '/pending', '/dashboard', '/admin', '/notices', '/api/ai/notices/ask']
-    expect(candidates.filter(isPublicPath)).toEqual(['/', '/login', '/auth/callback', COLLECT])
+  it('AC-7416.3·AC-18205.1: 공개 경로는 /, /login, /auth/callback과 모으기 경로, 조용한 쪽 다섯뿐이다', () => {
+    const candidates = ['/', '/login', '/auth/callback', COLLECT, '/quiet', '/signup', '/pending', '/dashboard', '/admin', '/notices', '/api/ai/notices/ask']
+    expect(candidates.filter(isPublicPath)).toEqual(['/', '/login', '/auth/callback', COLLECT, '/quiet'])
+  })
+})
+
+// specs/quiet-upload REQ-18205: 도우미가 켠 조용한 브라우저가 로그인 없이 여는 쪽 하나(지키는 것은 도우미가 주는 올리기 열쇠, ADR-100)
+describe('조용한 쪽 경로 (quiet-upload AC-18205.1)', () => {
+  it('AC-18205.1: 로그인하지 않아도, 로그인돼 있어도(병원 상태를 모르는 middleware) /quiet을 그대로 연다', () => {
+    for (const hospital of ALL_STATES) expect(decideRoute({ path: '/quiet', signedIn: false, hospital, isAdmin: false })).toBeNull()
+    expect(decideRoute(signedIn('/quiet', 'unknown'))).toBeNull()
+  })
+
+  it.each(['/quiet/', '/quiet/x', '/quietx', '/QUIET', '/quiet?x=1', '/x/quiet'])('AC-18205.1: %s는 지금처럼 /login으로 보낸다', (path) => {
+    for (const hospital of ALL_STATES) expect(decideRoute({ path, signedIn: false, hospital, isAdmin: false })).toBe('/login')
   })
 })
 

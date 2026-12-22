@@ -10,8 +10,8 @@ using Xunit;
 namespace Precheck.Windows.Tests.Update;
 
 /// <summary>
-/// 새 판 알아보기 차례(helper-direct design.md 7.2·7.3, AC-10808.1 · AC-10810.1 · AC-10810.3): 켜진 지 2분, 그 뒤 6시간마다, hello 때 마지막 확인이
-/// 1시간 넘었으면(뒤에서, hello를 막지 않음). 새 판은 받아 검사한 뒤 바꾸기에 넘기고, 바쁘면 10분 뒤 다시(다시 받지 않음), 되돌렸으면 24시간 건너뛴다.
+/// 새 판 알아보기 차례(helper-direct design.md 7.2·7.3, AC-10808.1 · AC-10810.1 · AC-10810.3): 켜진 지 2분, 그 뒤 5분마다, hello 때 마지막 확인이
+/// 1분 넘었으면(뒤에서, hello를 막지 않음). 새 판은 받아 검사한 뒤 바꾸기에 넘기고, 바쁘면 1분 뒤 다시(다시 받지 않음), 되돌렸으면 24시간 건너뛴다.
 /// 시계 · 상태 파일 · 받기 · 바꾸기는 모두 가짜다(진짜 네트워크 · 진짜 설치 폴더 없음). 서명은 시험 안에서 만든 열쇠다.
 /// </summary>
 public class UpdateAgentTests
@@ -86,40 +86,40 @@ public class UpdateAgentTests
         Assert.Equal(TimeSpan.FromMinutes(2), UpdateAgent.FirstDelay);
     }
 
-    [Fact(DisplayName = "AC-10808.1 그 뒤에는 6시간마다 알아본다(10분마다 깨지만 6시간이 안 됐으면 읽지 않는다)")]
-    public void EverySixHours()
+    [Fact(DisplayName = "AC-10808.1 그 뒤에는 5분마다 알아본다(1분마다 깨지만 5분이 안 됐으면 읽지 않는다)")]
+    public void EveryFiveMinutes()
     {
         var rig = new Rig { Manifest = () => new TestRelease("0.18.2").Manifest };
         using var agent = rig.Agent();
 
         rig.Now = Start.AddMinutes(2);
         Assert.Equal(UpdateStep.NoUpdate, agent.RunOnce(UpdateCheckReason.Timer));
-        for (var minutes = 12; minutes < 6 * 60 + 2; minutes += 10)
+        for (var minutes = 3; minutes < 7; minutes++)
         {
             rig.Now = Start.AddMinutes(minutes);
             Assert.Equal(UpdateStep.NotDue, agent.RunOnce(UpdateCheckReason.Timer));
         }
         Assert.Equal(1, rig.ManifestReads);
 
-        rig.Now = Start.AddMinutes(6 * 60 + 2);
+        rig.Now = Start.AddMinutes(7);
         Assert.Equal(UpdateStep.NoUpdate, agent.RunOnce(UpdateCheckReason.Timer));
         Assert.Equal(2, rig.ManifestReads);
-        Assert.Equal(TimeSpan.FromMinutes(10), UpdateAgent.Tick);
+        Assert.Equal(TimeSpan.FromMinutes(1), UpdateAgent.Tick);
     }
 
-    [Fact(DisplayName = "AC-10808.1 hello 때는 마지막 확인이 1시간 넘었을 때만 알아본다")]
-    public void HelloAfterOneHour()
+    [Fact(DisplayName = "AC-10808.1 hello 때는 마지막 확인이 1분 넘었을 때만 알아본다")]
+    public void HelloAfterOneMinute()
     {
         var rig = new Rig { Manifest = () => new TestRelease("0.18.2").Manifest };
         using var agent = rig.Agent();
 
         rig.Now = Start.AddMinutes(2);
         agent.RunOnce(UpdateCheckReason.Timer);
-        rig.Now = Start.AddMinutes(62);
+        rig.Now = Start.AddMinutes(3);
         Assert.Equal(UpdateStep.NotDue, agent.RunOnce(UpdateCheckReason.Hello));
         Assert.Equal(1, rig.ManifestReads);
 
-        rig.Now = Start.AddMinutes(63);
+        rig.Now = Start.AddMinutes(3).AddSeconds(1);
         Assert.Equal(UpdateStep.NoUpdate, agent.RunOnce(UpdateCheckReason.Hello));
         Assert.Equal(2, rig.ManifestReads);
     }
@@ -137,7 +137,7 @@ public class UpdateAgentTests
         Assert.True(Until.True(() => Volatile.Read(ref rig.ManifestReads) == 1));
 
         rig.ManifestGate.Set();
-        // 앞 일이 끝나면 다시 받아 주지만, 방금 확인했으니(1시간 안) 다시 읽지 않는다
+        // 앞 일이 끝나면 다시 받아 주지만, 방금 확인했으니(1분 안) 다시 읽지 않는다
         Assert.True(Until.True(() => agent.OnHello()));
         Thread.Sleep(200);
         Assert.Equal(1, Volatile.Read(ref rig.ManifestReads));
@@ -188,6 +188,29 @@ public class UpdateAgentTests
         Assert.Equal(0, rig.ZipReads);
     }
 
+    [Fact(DisplayName = "AC-10809.4 인터넷이 끊겨 알림 파일을 잇달아 못 읽어도 기록은 처음 한 번만, 읽힌 뒤 다시 끊기면 또 한 번")]
+    public void RepeatedCheckFailureLoggedOnce()
+    {
+        var online = false;
+        var rig = new Rig { Manifest = () => online ? new TestRelease("0.18.2").Manifest : throw new UpdateFetchException(UpdateRunErrors.Net) };
+        using var agent = rig.Agent();
+        void At(int minutes, bool on)
+        {
+            online = on;
+            rig.Now = Start.AddMinutes(minutes);
+            agent.RunOnce(UpdateCheckReason.Timer);
+        }
+
+        At(2, false);
+        At(7, false);
+        At(12, false);
+        Assert.Single(rig.Log);
+        At(17, true);
+        At(22, false);
+        Assert.Equal(5, rig.ManifestReads);
+        Assert.Equal(2, rig.Log.Count);
+    }
+
     [Fact(DisplayName = "AC-10808.3 알림 파일 판이 지금 판보다 높지 않으면 zip을 받지 않는다")]
     public void NotNewerDoesNothing()
     {
@@ -201,7 +224,7 @@ public class UpdateAgentTests
         }
     }
 
-    [Fact(DisplayName = "AC-10809.4 받은 zip이 검사에서 세 번 떨어지면 그 판은 24시간 받지 않는다(기록에는 오류 번호만)")]
+    [Fact(DisplayName = "AC-10809.4 받은 zip이 검사에서 세 번 떨어지면 그 판은 1시간 받지 않는다(기록에는 오류 번호만)")]
     public void ThreeFailuresSkip()
     {
         var rig = new Rig();
@@ -210,15 +233,18 @@ public class UpdateAgentTests
 
         for (var i = 0; i < 3; i++)
         {
-            rig.Now = Start.AddMinutes(2).AddHours(7 * i);
+            rig.Now = Start.AddMinutes(2 + 5 * i);
             Assert.Equal(UpdateStep.Failed, agent.RunOnce(UpdateCheckReason.Timer));
         }
         Assert.Equal(3, rig.ZipReads);
         Assert.Equal(3, rig.Log.Count(l => l.Code == UpdateErrors.Hash));
 
-        rig.Now = Start.AddMinutes(2).AddHours(21);
+        rig.Now = Start.AddMinutes(71);
         Assert.Equal(UpdateStep.Skipped, agent.RunOnce(UpdateCheckReason.Timer));
         Assert.Equal(3, rig.ZipReads);
+        rig.Now = Start.AddMinutes(76);
+        Assert.Equal(UpdateStep.Failed, agent.RunOnce(UpdateCheckReason.Timer));
+        Assert.Equal(4, rig.ZipReads);
         Assert.Empty(rig.Applied);
 
         var downloadFails = new Rig { Zip = () => throw new UpdateFetchException(UpdateRunErrors.Size), Now = Start.AddMinutes(2) };
@@ -228,9 +254,9 @@ public class UpdateAgentTests
         Assert.Contains((null, UpdateRunErrors.Size), downloadFails.Log);
     }
 
-    // ── AC-10810.1 바쁘면 10분 뒤 ────────────────────────────────
+    // ── AC-10810.1 바쁘면 1분 뒤 ────────────────────────────────
 
-    [Fact(DisplayName = "AC-10810.1 검사를 지난 새 판은 바꾸기에 넘기고, 바쁘면(Busy) 쥐고 있다가 10분 뒤 다시 넘긴다(다시 받지 않음). 준비되면 이 도우미는 끝난다")]
+    [Fact(DisplayName = "AC-10810.1 검사를 지난 새 판은 바꾸기에 넘기고, 바쁘면(Busy) 쥐고 있다가 1분 뒤 다시 넘긴다(다시 받지 않음). 준비되면 이 도우미는 끝난다")]
     public void BusyRetriesWithoutDownload()
     {
         var rig = new Rig { Outcomes = new Queue<ApplyOutcome>(new[] { ApplyOutcome.Busy, ApplyOutcome.Busy, ApplyOutcome.Ready }) };
@@ -239,9 +265,9 @@ public class UpdateAgentTests
         rig.Now = Start.AddMinutes(2);
         Assert.Equal(UpdateStep.Busy, agent.RunOnce(UpdateCheckReason.Timer));
         Assert.True(agent.HasPending);
-        rig.Now = Start.AddMinutes(12);
+        rig.Now = Start.AddMinutes(3);
         Assert.Equal(UpdateStep.Busy, agent.RunOnce(UpdateCheckReason.Timer));
-        rig.Now = Start.AddMinutes(22);
+        rig.Now = Start.AddMinutes(4);
         Assert.Equal(UpdateStep.Updated, agent.RunOnce(UpdateCheckReason.Timer));
 
         Assert.Equal(1, rig.ManifestReads);
@@ -255,14 +281,14 @@ public class UpdateAgentTests
         Assert.Equal(1, rig.ManifestReads);
     }
 
-    [Fact(DisplayName = "AC-10810.1 hello로 받은 새 판도 웹 연결 중이면 바꾸지 않고(Busy) 다음 10분 시계 때 다시 넘긴다")]
+    [Fact(DisplayName = "AC-10810.1 hello로 받은 새 판도 웹 연결 중이면 바꾸지 않고(Busy) 다음 1분 시계 때 다시 넘긴다")]
     public void HelloFindsThenTimerApplies()
     {
         var rig = new Rig { Now = Start.AddMinutes(1), Outcomes = new Queue<ApplyOutcome>(new[] { ApplyOutcome.Busy, ApplyOutcome.Ready }) };
         using var agent = rig.Agent();
 
         Assert.Equal(UpdateStep.Busy, agent.RunOnce(UpdateCheckReason.Hello));
-        rig.Now = Start.AddMinutes(11);
+        rig.Now = Start.AddMinutes(2);
         Assert.Equal(UpdateStep.Updated, agent.RunOnce(UpdateCheckReason.Timer));
         Assert.Equal(1, rig.ZipReads);
     }
@@ -283,7 +309,7 @@ public class UpdateAgentTests
 
         rig.Now = Start.AddMinutes(2).AddHours(6);
         Assert.Equal(UpdateStep.Skipped, agent.RunOnce(UpdateCheckReason.Timer));
-        rig.Now = Start.AddMinutes(12).AddHours(6);
+        rig.Now = Start.AddMinutes(4).AddHours(6);
         Assert.Equal(UpdateStep.NotDue, agent.RunOnce(UpdateCheckReason.Timer));
         Assert.Equal(1, rig.ZipReads);
 

@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Precheck.Core.Update;
 
-/// <summary>새 판을 알아보려는 까닭: 시계(켜진 뒤 2분·6시간마다) 또는 새 웹 연결의 hello.</summary>
+/// <summary>새 판을 알아보려는 까닭: 시계(켜진 뒤 2분·5분마다) 또는 새 웹 연결의 hello.</summary>
 public enum UpdateCheckReason
 {
     Timer,
@@ -24,12 +24,15 @@ public sealed class UpdateState
     public static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(2);
 
     /// <summary>그 뒤 알아보는 간격(AC-10808.1).</summary>
-    public static readonly TimeSpan Every = TimeSpan.FromHours(6);
+    public static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
 
     /// <summary>hello 때는 마지막 확인이 이보다 오래됐을 때만(AC-10808.1).</summary>
-    public static readonly TimeSpan HelloAfter = TimeSpan.FromHours(1);
+    public static readonly TimeSpan HelloAfter = TimeSpan.FromMinutes(1);
 
-    /// <summary>건너뛰는 시간이자 최대 건너뛰기(AC-10809.4·AC-10810.3).</summary>
+    /// <summary>검사에서 거듭 떨어진 판을 건너뛰는 시간(AC-10809.4). 5분마다 보므로 잠깐 끊긴 인터넷에도 세 번이 찬다.</summary>
+    public static readonly TimeSpan FailureSkip = TimeSpan.FromHours(1);
+
+    /// <summary>바꾸다 되돌린 판을 건너뛰는 시간이자 최대 건너뛰기(AC-10810.3).</summary>
     public static readonly TimeSpan SkipSpan = TimeSpan.FromHours(24);
 
     /// <summary>이만큼 검사에서 떨어지면 그 판을 건너뛴다(AC-10809.4).</summary>
@@ -142,8 +145,8 @@ public sealed class UpdateState
 
     /// <summary>
     /// 지금(now) 알림 파일을 읽을까(AC-10808.1). startedAt = 창구 모드가 켜진 시각.
-    /// 시계: 켜진 지 2분이 지났고, 이번에 켜진 뒤 아직 안 봤거나 마지막 확인에서 6시간이 지났으면.
-    /// hello: 마지막 확인이 없거나 1시간 넘었으면. 마지막 확인이 지금보다 뒤(시계가 뒤로 감)면 확인이 없는 것으로 본다.
+    /// 시계: 켜진 지 2분이 지났고, 이번에 켜진 뒤 아직 안 봤거나 마지막 확인에서 5분이 지났으면.
+    /// hello: 마지막 확인이 없거나 1분 넘었으면. 마지막 확인이 지금보다 뒤(시계가 뒤로 감)면 확인이 없는 것으로 본다.
     /// </summary>
     public bool ShouldCheck(DateTimeOffset now, UpdateCheckReason reason, DateTimeOffset startedAt)
     {
@@ -161,7 +164,7 @@ public sealed class UpdateState
     public void MarkChecked(DateTimeOffset now) => LastCheck = now.ToUniversalTime();
 
     /// <summary>
-    /// 판 하나가 검사(받기·해시·서명·zip)에서 떨어졌다(AC-10809.4). 세 번째면 그 판을 24시간 건너뛰고 수를 0으로 돌린다(그 뒤 다시 세 번까지).
+    /// 판 하나가 검사(받기·해시·서명·zip)에서 떨어졌다(AC-10809.4). 세 번째면 그 판을 1시간 건너뛰고 수를 0으로 돌린다(그 뒤 다시 세 번까지).
     /// 건너뛰기 시작이면 true.
     /// </summary>
     public bool RecordFailure(string version, DateTimeOffset now)
@@ -172,7 +175,7 @@ public sealed class UpdateState
         if (count >= FailuresToSkip)
         {
             failures.Remove(version);
-            SkipFor(version, now, SkipSpan);
+            SkipFor(version, now, FailureSkip);
             return true;
         }
         failures[version] = count;

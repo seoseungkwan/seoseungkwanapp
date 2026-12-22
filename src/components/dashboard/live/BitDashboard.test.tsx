@@ -42,7 +42,7 @@ vi.mock('./readBitDays', async (importOriginal) => {
   return { ...real, readBitDays: vi.fn() }
 })
 // 읽은 날 줄 저장(dash-save REQ-13702)은 부르는 때와 넘기는 값만 본다. 무엇이 나가는지는 saveBitDays.test.ts가 본다
-vi.mock('./saveBitDays', () => ({ saveBitDays: vi.fn(async () => undefined) }))
+vi.mock('./saveBitDays', () => ({ saveBitDays: vi.fn(async () => true) }))
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
   return { ...real, createStatsWorker: vi.fn() }
@@ -316,7 +316,7 @@ beforeEach(() => {
       }),
   )
   vi.mocked(saveBitDays).mockReset()
-  vi.mocked(saveBitDays).mockResolvedValue(undefined)
+  vi.mocked(saveBitDays).mockResolvedValue(true)
   vi.mocked(loadInventory).mockReset()
   vi.mocked(loadInventory).mockResolvedValue(NO_INVENTORY)
   vi.useFakeTimers({ toFake: ['Date'] })

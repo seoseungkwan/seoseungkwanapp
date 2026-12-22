@@ -26,7 +26,7 @@ function expectAc(ac: string) {
 }
 
 describe('REQ-10808 새 판 알아보기 — Core (C# Precheck.Core.Tests.Update)', () => {
-  it('AC-10808.1 (Core 시각 규칙) 켜진 지 2분에 처음, 그 뒤 6시간마다, hello 때는 마지막 확인이 1시간 넘었을 때만', () => {
+  it('AC-10808.1 (Core 시각 규칙) 켜진 지 2분에 처음, 그 뒤 5분마다, hello 때는 마지막 확인이 1분 넘었을 때만', () => {
     expectAc('AC-10808.1')
   })
 
@@ -56,7 +56,7 @@ describe('REQ-10809 새 판 받기·검사 — Core (C# Precheck.Core.Tests.Upda
     expectAc('AC-10809.3')
   })
 
-  it('AC-10809.4 한 판이 세 번 떨어지면 24시간 건너뛰고, 상태 파일이 깨졌으면 처음부터', () => {
+  it('AC-10809.4 한 판이 세 번 떨어지면 1시간 건너뛰고, 상태 파일이 깨졌으면 처음부터', () => {
     expectAc('AC-10809.4')
   })
 })

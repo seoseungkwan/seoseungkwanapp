@@ -27,12 +27,13 @@ public sealed class BitCheckStep
     public string? Code { get; }
 }
 
-/// <summary>bit.check 답 {steps, registered, institutionCode?} (design.md 4-3). 병원 이름은 주지 않는다(AC-005.9).</summary>
+/// <summary>bit.check 답 {steps, registered, institutionCode?, uploadKey?} (design.md 4-3). 병원 이름은 주지 않는다(AC-005.9).</summary>
 public sealed class BitCheckResult
 {
-    public BitCheckResult(IReadOnlyList<BitCheckStep> steps, HospitalRegistration? registration)
+    public BitCheckResult(IReadOnlyList<BitCheckStep> steps, HospitalRegistration? registration, string? uploadKey = null)
     {
         Steps = steps;
+        UploadKey = uploadKey;
         Registered = registration != null;
         InstitutionCode = string.IsNullOrEmpty(registration?.InstitutionCode) ? null : registration!.InstitutionCode; // 못 찾은 등록은 칸을 주지 않는다(AC-005.15)
     }
@@ -48,6 +49,11 @@ public sealed class BitCheckResult
     [JsonPropertyName("institutionCode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InstitutionCode { get; }
+
+    /// <summary>uploadKey로 물었을 때만(spec quiet-upload REQ-18203): 열쇠의 SHA-256, 조용한 올리기의 read면 열쇠, 없으면 빈 글자.</summary>
+    [JsonPropertyName("uploadKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UploadKey { get; }
 }
 
 /// <summary>
@@ -63,7 +69,8 @@ public static class BitCheck
 
     private static readonly IReadOnlyDictionary<string, object?> NoArgs = new Dictionary<string, object?>();
 
-    public static BitCheckResult Run(BitServices services)
+    /// <param name="uploadKey">올리기 열쇠 물음(state · read · done · 맡길 열쇠). 없으면 답에 칸이 없다.</param>
+    public static BitCheckResult Run(BitServices services, string? uploadKey = null)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
 
@@ -99,7 +106,7 @@ public static class BitCheck
         {
             session?.Dispose();
         }
-        return new BitCheckResult(steps, registration);
+        return new BitCheckResult(steps, registration, uploadKey == null ? null : services.UploadKeys?.Answer(uploadKey, registration?.ProfileId) ?? "");
     }
 
     /// <summary>앞 단계가 실패했으면 그 번호로 실패, 아니면 해 보고 HelperException 번호로 실패. 다음 단계에 넘길 실패 번호를 준다.</summary>

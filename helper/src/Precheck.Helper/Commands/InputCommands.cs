@@ -28,7 +28,8 @@ internal static class ServeInputCommands
             HelperStore.OpenJournal,
             new MemoMatcher(),
             browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWait)),
-            log);
+            log,
+            logCounts: new DiagnosticLog().WriteCounts);
         InputCommands.Register(dispatcher, services);
     }
 }

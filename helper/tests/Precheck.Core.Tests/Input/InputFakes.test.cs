@@ -206,13 +206,40 @@ internal sealed class FakeChartUi : IChartUi
         if (ValueWorks) Editor = text;
     }
 
-    public bool ClickSave()
+    /// <summary>저장을 누른 뒤 저장됐는지 물어보는 횟수(memo-input-speed AC-18304.1). 0이면 묻지 않고 0.7초를 쉰 것과 같다.</summary>
+    public int AsksSaved { get; set; }
+
+    /// <summary>저장됐는지 물어 받은 답들.</summary>
+    public List<bool> SavedAnswers { get; } = new List<bool>();
+
+    /// <summary>묶음의 빠른 길 재료(memo-input-speed).</summary>
+    public InputPace? Pace { get; private set; }
+
+    public void UsePace(InputPace pace) => Pace = pace;
+
+    public bool ClickSave(Func<bool> saved)
     {
         Note("save");
         if (!SaveWorks) return false;
         if (OpenChart != null) Bit[OpenChart] = Editor;
+        for (var i = 0; i < AsksSaved; i++)
+        {
+            SavedAnswers.Add(saved());
+            if (SavedAnswers[SavedAnswers.Count - 1]) break;
+        }
         AfterSave?.Invoke();
         return true;
+    }
+
+    public void RestAfterSave() => Note("rest");
+
+    /// <summary>연 뒤 늦게 뜨는 메모 칸 글(memo-input-speed AC-18306.5). 없으면 기다려도 그대로다.</summary>
+    public string? MemoShows { get; set; }
+
+    public void WaitMemo(Func<string?, bool> expected)
+    {
+        Note("wait-memo");
+        if (MemoShows != null) Editor = MemoShows;
     }
 
     public void Dispose() => Disposed++;
@@ -356,7 +383,10 @@ internal sealed class RunnerRig
     public IMemoMatcher Matcher { get; set; } = new FakeMatcher();
     public bool Stop { get; set; }
 
-    public InputRunner Runner() => new InputRunner(Ui, Confirm, Progress, Journal, Matcher, () => Stop);
+    /// <summary>비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 없으면 지금 방식이다.</summary>
+    public IInputBit? Reads { get; set; }
+
+    public InputRunner Runner() => new InputRunner(Ui, Confirm, Progress, Journal, Matcher, () => Stop, Reads);
 
     public InputOutcome Run(IReadOnlyList<InputItem> items, string? code = null) => Runner().Run(items, Sample.Registration, code);
 

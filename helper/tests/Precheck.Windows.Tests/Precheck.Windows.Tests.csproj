@@ -23,6 +23,8 @@
   <ItemGroup>
     <!-- ERP 창 시험이 같이 쓰는 가짜 크롬(메모리 관, spec erp-tab TASK-11). 원본은 Core 시험에 하나만 둔다 -->
     <Compile Include="../Precheck.Core.Tests/Erp/FakeBrowser.test.cs" Link="Erp/FakeBrowser.test.cs" />
+    <!-- 시험 프로그램을 넉넉한 일꾼 실로 시작(느린 GitHub PC의 시간 초과 막기). 원본은 Core 시험에 하나만 둔다 -->
+    <Compile Include="../Precheck.Core.Tests/TestThreads.test.cs" Link="TestThreads.test.cs" />
   </ItemGroup>
 
   <ItemGroup>

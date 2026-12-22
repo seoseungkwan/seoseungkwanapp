@@ -1,7 +1,7 @@
 import { supabaseBrowser } from '@/lib/supabase/browser'
 
 // 다른 의원 보기·관리자 화면의 브라우저 → DB 함수 부르기(spec admin-view REQ-8005, design.md '브라우저 함수'). 서버 코드가 아니다(ADR-004·ADR-046).
-// 다섯 모두 정의자 함수 하나를 한 번만 부르고 표는 쓰지 않는다 — 함수가 부른 사람이 관리자인지·승인된 의원인지·허용한 지역인지 본다
+// 여섯 모두 정의자 함수 하나를 한 번만 부르고 표는 쓰지 않는다 — 함수가 부른 사람이 관리자인지·승인된 의원인지·허용한 지역인지 본다
 // (supabase/adminView.rls.test.ts가 증명). 답은 믿지 않는다: 줄 하나라도 모양이 틀리면 반쪽 목록 대신 막는다.
 // 실패는 AdminViewError 하나로 던진다 → 화면은 정해 둔 오류 번호 글만 보인다(원래 오류는 cause에만 둔다). 저절로 다시 부르지 않는다
 export class AdminViewError extends Error {}
@@ -67,6 +67,13 @@ export async function startAdminView(hospitalId: string): Promise<string> {
 /** 보기 끝: rpc('stop_admin_view') 한 번(이 브라우저 열쇠의 줄에 끝 시각). 쿠키 지우기는 부른 쪽이 한다 */
 export async function stopAdminView(): Promise<void> {
   await call('보기를 끝내지 못했어요', (client) => client.rpc('stop_admin_view'))
+}
+
+/** 지금 이 창의 열쇠로 보는 의원. 보기가 끝났으면(12시간 지남 · 다른 탭에서 끝냄) null. rpc('my_admin_view') 한 번 */
+export async function readViewedHospital(): Promise<string | null> {
+  const message = '보는 의원을 확인하지 못했어요'
+  const data = await call(message, (client) => client.rpc('my_admin_view'))
+  return rowsOf(message, data, ({ hospital_id }) => (isFilled(hospital_id) ? hospital_id : null))[0] ?? null
 }
 
 /** 보는 의원 판·의원 비교의 승인된 의원 모두(내 의원 포함). rpc('admin_view_hospitals') 한 번, 받은 차례 그대로 */

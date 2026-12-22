@@ -50,8 +50,19 @@ public interface IChartUi : IDisposable
     /// <summary>값 패턴으로 쓴다(원본 ValuePattern.SetValue). EM_REPLACESEL이 안 먹었을 때만.</summary>
     void SetMemoValue(string text);
 
-    /// <summary>임시저장 단추를 누른다. 못 누르면 false.</summary>
-    bool ClickSave();
+    /// <summary>
+    /// 임시저장 단추를 누르고 0.7초 쉰다. 못 누르면 false. 그동안 saved가 참이면(비트 DB와 화면 칸이 넣은 글과 같음) 일찍 끝낸다(SaveWait, memo-input-speed AC-18304.1).
+    /// </summary>
+    bool ClickSave(Func<bool> saved);
+
+    /// <summary>저장을 누른 때부터 0.7초가 되도록 남은 만큼만 쉰다(AC-18304.4). 이미 지났으면 바로 돌아온다.</summary>
+    void RestAfterSave();
+
+    /// <summary>메모 칸 글이 바라는 글이 되기를 3초까지 기다린다(memo-input-speed AC-18306.5). 기다리는 동안 화면이 바뀔 수 있어 글은 주지 않는다: 부르는 쪽이 환자를 다시 확인하고 읽는다.</summary>
+    void WaitMemo(Func<string?, bool> expected);
+
+    /// <summary>이 묶음의 빠른 길 재료(memo-input-speed). 사람을 열기 전에 한 번 준다. 주지 않으면 지금 방식이다.</summary>
+    void UsePace(InputPace pace);
 }
 
 public enum ChartOpenKind

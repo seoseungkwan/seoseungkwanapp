@@ -11,7 +11,7 @@ namespace Precheck.Windows.Update;
 /// <summary>바꾸기 한 번의 끝.</summary>
 public enum ApplyOutcome
 {
-    /// <summary>웹 연결이 있거나 도우미가 일하는 중이라 바꾸지 않았다(10분 뒤 다시, AC-10810.1). 파일은 그대로다.</summary>
+    /// <summary>웹 연결이 있거나 도우미가 일하는 중이라 바꾸지 않았다(1분 뒤 다시, AC-10810.1). 파일은 그대로다.</summary>
     Busy,
 
     /// <summary>새 도우미가 준비됨 신호를 줬다. 이 도우미는 끝난다(AC-10810.2).</summary>

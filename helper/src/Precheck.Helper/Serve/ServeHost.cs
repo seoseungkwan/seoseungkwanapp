@@ -17,6 +17,7 @@ namespace Precheck.Helper.Serve;
 /// 연결마다 새 처리기 묶음: 네이티브와 같은 표(Program.NewDispatcher, hello는 창구 모양) + 창구용 bit.input(끊겨도 30분까지 이어 가기, 크롬 창 내리기).
 /// 새 판(AC-10808.1·AC-10810, UpdateLoop): 창구를 연 뒤 알아보기 시계를 켜고, 창구 hello 뒤 뒤에서 알아본다. 하나만 잠금은 바꾸기가 놓았다
 /// 다시 잡을 수 있게 칸(ServeLockSlot)에 담아 넘긴다.
+/// 조용한 올리기(spec quiet-upload, QuietLoop): 창구를 연 뒤 시계를 켠다. 웹앱을 안 열어도 하루 몇 번 스스로 숫자를 올린다.
 /// </summary>
 internal static class ServeHost
 {
@@ -44,6 +45,7 @@ internal static class ServeHost
                 {
                     var server = new DirectServer(table, signal => NewSession(table, signal, log, updates.OnHello), log.Write, crashed, sameUser: LoopbackPeer.SameUser);
                     server.Start();
+                    QuietLoop.Start(server, table, log);
                     return server;
                 },
                 // 새 판 알아보기 · 바꾸기(창구 · 하나만 잠금 칸 · --after-update/--ready)
@@ -66,7 +68,7 @@ internal static class ServeHost
     /// </summary>
     private static Dispatcher NewSession(CommandTable table, HostSignal signal, DiagnosticLog log, Action onHello)
     {
-        var dispatcher = Program.NewDispatcher(table, log, HelloMode.Direct, onHello);
+        var dispatcher = Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal);
         ServeInputCommands.Register(dispatcher, signal, BrowserWindow.ForDesktop(), log.Write);
         return dispatcher;
     }
