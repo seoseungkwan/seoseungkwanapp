@@ -178,7 +178,7 @@ public sealed class ExtrasRunner
                 // 저장한 뒤에는 상병표(KnownDx)를 다시 묻지 않는다: 주 · 부상병으로 들어갔는지만 본다
                 bool Saved(VisitExtras now) => codes.All(code => now.Dx.Any(dx => GridPick.SameCode(dx.Code, code) && !IsRuledOut(dx)));
                 if (Seen(item, DxWaitMs, Saved) != null) return With(ExtraStates.Done, step.Reason);
-                step = ExtraStep.Stop(DxUnknown);
+                step = ExtraStep.Stop(step.Reason == null ? DxUnknown : DxUnknown + " " + step.Reason);
             }
         }
         // 친 상병이 저장 안 된 채 표에 남았을 수 있다: 까닭이 Skip이어도 넘어가지 않는다

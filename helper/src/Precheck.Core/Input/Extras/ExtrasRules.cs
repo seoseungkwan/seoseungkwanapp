@@ -99,16 +99,25 @@ public static class NoteWindowRules
 
 /// <summary>
 /// [저장] 뒤 비트가 띄우는 창(AC-18508.2). 사용자 2026-12-22 '저장만 예 나머진 아니요, 닫기' · '멈추지마':
-/// 저장을 묻는 창은 [예], 처음 보는 물음도 나머지는 [아니요]다. 단추가 예 · 아니요 · 취소 · 확인이 아니거나 비트의 안내 창이 아니면 고르지 않는다.
+/// 저장을 묻는 창은 [예], 처음 보는 물음도 나머지는 [아니요]다. 단추가 예 · 아니요 · 취소 · 확인이 아니면 고르지 않는다. 제목은 보지 않는다(비트 프로세스가 [저장] 뒤 새로 띄운 창만 온다).
 /// </summary>
 public static class SaveDialogRules
 {
-    public const string Title = "비트U차트";
-
     private const string SaveAsk = "저장하시겠습니까?";
 
     /// <summary>이 말이 들어 있으면 끝이 저장이어도 [아니요]다: 차트 저장이 아니라 수납 · 출력 · 취소를 묻는 것이다.</summary>
     private static readonly string[] NotSave = { "수납대기", "출력", "취소", "삭제", "산정특례" };
+
+    /// <summary>늘 뜨는 창의 글: 경고가 아니다.</summary>
+    private static readonly string[] Usual =
+    {
+        SaveAsk,
+        "수납완료된환자입니다.변경된금액으로수납대기에표시하시겠습니까?",
+        "출력하시겠습니까?",
+        "저장되었습니다.",
+        "저장하였습니다.",
+        "저장했습니다.",
+    };
 
     private static readonly string[] Yes = { "예(&Y)", "예" };
     private static readonly string[] No = { "아니요(&N)", "아니오(&N)", "아니요", "아니오" };
@@ -116,9 +125,8 @@ public static class SaveDialogRules
     private static readonly string[] Cancel = { "취소" };
 
     /// <summary>누를 단추의 번호. 단추를 모르는 창이면 null.</summary>
-    public static int? Button(string? title, IReadOnlyList<string> texts, IReadOnlyList<string> buttons)
+    public static int? Button(IReadOnlyList<string> texts, IReadOnlyList<string> buttons)
     {
-        if (!string.Equals((title ?? "").Trim(), Title, StringComparison.Ordinal)) return null;
         var said = Said(texts);
         if (said.Length == 0) return null;
         int? At(string[] names)
@@ -136,18 +144,21 @@ public static class SaveDialogRules
         return null;
     }
 
-    /// <summary>그 글의 단추가 가져야 할 윈도우 단추 번호(확인 1 · 취소 2 · 예 6 · 아니요 7). 짝이 안 맞으면 우리가 아는 창이 아니다.</summary>
-    public static int? IdOf(string? label)
+    /// <summary>
+    /// 단추 글과 윈도우 단추 번호가 짝이 맞는가(확인 1 · 취소 2 · 예 6 · 아니요 7). 안 맞으면 우리가 아는 창이 아니다.
+    /// [확인]만 있는 창에서는 윈도우가 그 단추를 2로 매긴다.
+    /// </summary>
+    public static bool IsPair(string? label, int id, int buttons)
     {
         var text = (label ?? "").Trim();
-        if (Yes.Contains(text, StringComparer.Ordinal)) return 6;
-        if (No.Contains(text, StringComparer.Ordinal)) return 7;
-        if (Ok.Contains(text, StringComparer.Ordinal)) return 1;
-        return Cancel.Contains(text, StringComparer.Ordinal) ? 2 : (int?)null;
+        if (Yes.Contains(text, StringComparer.Ordinal)) return id == 6;
+        if (No.Contains(text, StringComparer.Ordinal)) return id == 7;
+        if (Ok.Contains(text, StringComparer.Ordinal)) return id == 1 || (id == 2 && buttons == 1);
+        return Cancel.Contains(text, StringComparer.Ordinal) && id == 2;
     }
 
-    /// <summary>저장 물음에 약 경고 같은 다른 말이 더 있는가. [예]를 누르되 사람이 나중에 보게 알린다.</summary>
-    public static bool IsWarnedSave(IReadOnlyList<string> texts) => Said(texts) is var said && IsSave(said) && !string.Equals(said, SaveAsk, StringComparison.Ordinal);
+    /// <summary>늘 뜨는 창이 아닌가(약 경고 등). 정해 둔 답을 하되 사람이 나중에 보게 알린다.</summary>
+    public static bool IsWarning(IReadOnlyList<string> texts) => Said(texts) is var said && !Usual.Contains(said, StringComparer.Ordinal) && !said.Contains("산정특례");
 
     private static string Said(IReadOnlyList<string> texts) => string.Concat(texts.Select(Squash));
 

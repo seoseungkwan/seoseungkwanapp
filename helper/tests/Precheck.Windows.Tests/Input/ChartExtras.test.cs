@@ -219,6 +219,17 @@ public class ChartExtrasTests
         Assert.Equal(new[] { "save", "answer Yes", "answer No", "answer No", "slip close", "answer No", "cleared" }, rig.Log().Skip(1));
     }
 
+    [Fact(DisplayName = "AC-18508.2 [확인]만 있는 약 경고 창은 [확인]을 누르고 저장 물음 [예]까지 하며, 결과에 확인해 달라는 말을 남긴다")]
+    public void OkOnlyBoxGoesOn()
+    {
+        using var rig = new Rig("extras+ok-box");
+        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        var step = rig.Extras.SaveChart(() => !rig.Log().Contains("answer Yes"));
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Contains("경고", step.Reason);
+        Assert.Equal(new[] { "dx 2 M4806", "save", "told OK", "answer Yes" }, rig.Log());
+    }
+
     [Fact(DisplayName = "AC-18508.2 DUR 점검 에러 창은 [저장]을 누르고 이어서 출력 [아니요]까지 하며, 결과에 확인해 달라는 말을 남긴다")]
     public void DurErrorSaves()
     {

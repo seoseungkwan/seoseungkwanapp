@@ -247,6 +247,17 @@ public class InputExtrasTests
         Assert.Equal("처방을 확인해 주세요.", extra.Reason);
     }
 
+    [Fact(DisplayName = "AC-18508.2 AC-18508.3 비트 경고가 떴는데 저장을 확인하지 못하면 두 말을 함께 알린다")]
+    public void WarnedButNotSeenTellsBoth()
+    {
+        var rig = new Rigged();
+        rig.Screen.OnSave = ExtraStep.DoneWith("처방을 확인해 주세요.");
+        var extra = rig.Run(Item(dx: new[] { "M4806" })).Results.Single().Extras!.Single();
+        Assert.Equal(ExtraStates.Check, extra.State);
+        Assert.Contains("상병을 저장했는지 확인하지 못했습니다", extra.Reason, StringComparison.Ordinal);
+        Assert.Contains("처방을 확인해 주세요.", extra.Reason, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "AC-18506.1 AC-18508.4 메모가 끝난 뒤 특정내역을 먼저 모두 넣고 상병을 넣어 한 번 저장한다")]
     public void MemoThenNotesThenDx()
     {

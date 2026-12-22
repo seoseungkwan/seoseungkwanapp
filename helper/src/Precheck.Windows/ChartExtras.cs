@@ -20,7 +20,7 @@ namespace Precheck.Windows;
 /// </summary>
 internal sealed class ChartExtras : IChartExtras
 {
-    private const string SaveWarned = "저장할 때 비트 경고가 떠서 그대로 저장했어요. 처방을 한 번 확인해 주세요.";
+    private const string SaveWarned = "저장할 때 비트 경고가 떴어요. 처방을 한 번 확인해 주세요.";
     private const string OrderGrid = "cfgOrder";
     private const string OrderCaption = "처방코드";
     private const string DxGrid = "cfgMain";
@@ -508,15 +508,19 @@ internal sealed class ChartExtras : IChartExtras
         {
             var window = WaitNextWindow(main, before, samePatient);
             if (window == IntPtr.Zero) return Saved(main, warned);
-            if (!Answer(window, before, ref warned)) return ExtraStep.Stop(Unknown);
-            if (!Wait(DialogGoneWaitMs, () => !IsWindow(window) || !IsWindowVisible(window))) return ExtraStep.Stop(SaveBroken);
+            if (!Answer(window, before, ref warned)) return Broken(Unknown, warned);
+            bool Gone() => !IsWindow(window) || !IsWindowVisible(window);
+            if (!Wait(DialogGoneWaitMs, Gone) && (ScreenInput.Responsive(window) || !Wait(BusyDialogWaitMs, Gone))) return Broken(SaveBroken, warned);
         }
-        return WaitNextWindow(main, before, samePatient) == IntPtr.Zero ? Saved(main, warned) : ExtraStep.Stop(Unknown);
+        return WaitNextWindow(main, before, samePatient) == IntPtr.Zero ? Saved(main, warned) : Broken(Unknown, warned);
     }
 
     /// <summary>새 창이 더 없을 때의 결과. 비트가 아직 답이 없으면 저장이 끝난 것이 아니다.</summary>
     private static ExtraStep Saved(IntPtr main, bool warned) =>
-        !ScreenInput.Responsive(main) ? ExtraStep.Stop(SaveBroken) : warned ? ExtraStep.DoneWith(SaveWarned) : ExtraStep.Done;
+        !Wait(SaveReadyWaitMs, () => ScreenInput.Responsive(main)) ? Broken(SaveBroken, warned) : warned ? ExtraStep.DoneWith(SaveWarned) : ExtraStep.Done;
+
+    /// <summary>멈춘 까닭. 비트 경고를 지나왔으면 그 말도 함께.</summary>
+    private static ExtraStep Broken(string reason, bool warned) => ExtraStep.Stop(warned ? reason + " " + SaveWarned : reason);
 
     /// <summary>
     /// [저장] 뒤 뜬 창에 정해 둔 답을 한다: 처방전 창은 [닫기], DUR 점검 에러 창은 [저장], 묻는 창은 Core SaveDialogRules가 고른 단추.
@@ -535,12 +539,13 @@ internal sealed class ChartExtras : IChartExtras
     {
         var form = FormButtonOf(window, out asked);
         if (form != IntPtr.Zero) return PostMessage(form, BmClick, IntPtr.Zero, IntPtr.Zero);
-        var button = DialogButtonOf(window, out asked);
+        var button = DialogButtonOf(window, out var count, out asked);
         if (button == IntPtr.Zero) return false;
         // 다른 새 창(경고일 수 있다)이 함께 떠 있으면 사람이 나중에 보게 알린다
         asked |= Windows().Any(other => other != window && !before.Contains(other) && OnScreen(other) && !IsAutoComplete(other));
         // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다. 단추 글과 번호가 짝이 맞을 때만
-        return SaveDialogRules.IdOf(ScreenInput.TextOf(button)) is { } id && GetDlgCtrlID(button) == id && PostMessage(window, WmCommand, new IntPtr(id), button);
+        var id = GetDlgCtrlID(button);
+        return SaveDialogRules.IsPair(ScreenInput.TextOf(button), id, count) && PostMessage(window, WmCommand, new IntPtr(id), button);
     }
 
     /// <summary>원외처방전 창의 [닫기]나 DUR 점검 에러 창의 [저장]. 그 창이 아니면 Zero. DUR는 약 점검을 못 한 것이라 사람이 보게 알린다.</summary>
@@ -558,9 +563,10 @@ internal sealed class ChartExtras : IChartExtras
     }
 
     /// <summary>묻는 창이면 누를 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
-    private static IntPtr DialogButtonOf(IntPtr dialog, out bool warned)
+    private static IntPtr DialogButtonOf(IntPtr dialog, out int count, out bool warned)
     {
         warned = false;
+        count = 0;
         if (!IsDialog(dialog)) return IntPtr.Zero;
         var texts = new List<string>();
         var buttons = new List<IntPtr>();
@@ -568,13 +574,19 @@ internal sealed class ChartExtras : IChartExtras
         foreach (var child in ScreenInput.ChildrenOf(dialog))
         {
             var kind = ScreenInput.ClassOf(child);
-            if (string.Equals(kind, "Static", StringComparison.OrdinalIgnoreCase)) texts.Add(ScreenInput.TextOf(child) ?? "?");
+            if (string.Equals(kind, "Static", StringComparison.OrdinalIgnoreCase))
+            {
+                // 글을 못 읽었으면 무엇을 묻는지 모른다: 누르지 않고 다시 읽는다
+                if (ScreenInput.TextOf(child) is not { } text) return IntPtr.Zero;
+                texts.Add(text);
+            }
             else if (!IsWindowVisible(child)) continue;
             else if (string.Equals(kind, "Button", StringComparison.OrdinalIgnoreCase)) buttons.Add(child);
             else others = true;
         }
-        var picked = SaveDialogRules.Button(ScreenInput.TextOf(dialog), texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
-        warned = picked != null && (others || SaveDialogRules.IsWarnedSave(texts));
+        count = buttons.Count;
+        var picked = SaveDialogRules.Button(texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
+        warned = picked != null && (others || SaveDialogRules.IsWarning(texts));
         return picked == null ? IntPtr.Zero : buttons[picked.Value];
     }
 

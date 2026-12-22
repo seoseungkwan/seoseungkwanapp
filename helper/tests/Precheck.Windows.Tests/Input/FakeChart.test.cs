@@ -69,6 +69,17 @@ static class FakeChartParts
             {
                 later.Stop();
                 if (Has(mode, ""dur"")) { Ask(main, words[9], words); return; }
+                if (Has(mode, ""ok-box""))
+                {
+                    var relabel = new Timer { Interval = 40 };
+                    relabel.Tick += delegate { OkLabel(words[23]); };
+                    relabel.Start();
+                    var told = MessageBox.Show(main, words[22], ""DUR"", MessageBoxButtons.OK);
+                    relabel.Stop();
+                    FakeChartLog.Write(""told "" + told);
+                    Ask(main, words[16], words);
+                    return;
+                }
                 if (Has(mode, ""dur-error""))
                 {
                     var error = new Form { Name = ""fErrorMessage"", Text = words[20], Width = 420, Height = 200, StartPosition = FormStartPosition.Manual, Left = 160, Top = 100 };
@@ -211,6 +222,23 @@ static class FakeChartParts
     [DllImport(""user32.dll"")] static extern bool EnumThreadWindows(uint thread, EnumProc callback, IntPtr lParam);
     [DllImport(""user32.dll"")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport(""user32.dll"", CharSet = CharSet.Unicode, EntryPoint = ""SetWindowTextW"")] static extern bool SetWindowText(IntPtr hwnd, string text);
+
+    [DllImport(""user32.dll"", CharSet = CharSet.Unicode, EntryPoint = ""GetClassNameW"")] static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int max);
+
+    // [확인]만 있는 윈도우 안내 창: 단추 번호는 윈도우가 정한 그대로 두고 글만 바꾼다
+    static void OkLabel(string ok)
+    {
+        EnumThreadWindows(GetCurrentThreadId(), delegate(IntPtr hwnd, IntPtr unused)
+        {
+            var kind = new System.Text.StringBuilder(32);
+            GetClassName(hwnd, kind, kind.Capacity);
+            if (kind.ToString() != ""#32770"" || GetDlgItem(hwnd, 6) != IntPtr.Zero) return true;
+            var only = GetDlgItem(hwnd, 2);
+            if (only == IntPtr.Zero) only = GetDlgItem(hwnd, 1);
+            if (only != IntPtr.Zero) SetWindowText(only, ok);
+            return true;
+        }, IntPtr.Zero);
+    }
 
     // 윈도우 언어와 상관없이 한국어 단추 글로(6 = 예, 7 = 아니요)
     static void Labels(string yes, string no)
@@ -377,6 +405,6 @@ class FakeCellAcc : AccessibleObject
         "상병코드", "상병명칭", "처방코드", "처방명칭", "코드조회", "특정내역(분만/기타)", "특정처방이력 조회",
         "수납완료된 환자입니다.\n변경된 금액으로 수납대기에 표시 하시겠습니까?", "출력하시겠습니까?", "함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?",
         "예(&Y)", "아니요(&N)", "비트U차트", "특정내역 입력", "줄번호단위", "[JX999]기타내역",
-        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기", "DUR 점검 에러", "저장",
+        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기", "DUR 점검 에러", "저장", "함께 쓰면 안 되는 약이 있습니다.", "확인",
     };
 }
