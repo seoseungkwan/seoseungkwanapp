@@ -13,14 +13,16 @@ using System.Text.Json;
 using System.Threading;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
+using ErpAuto.Tray.Run.Door;
 using Microsoft.Win32;
 using Precheck.Core.Erp;
+using Precheck.Windows;
 using Precheck.Windows.Erp;
 using Precheck.Windows.Serve;
 
 namespace ErpAuto.Tray.Run;
 
-// 진짜 윈도 자리(시험은 가짜를 씀). 네트워크(HTTP) 코드는 없다 — ERP 사이트는 브라우저가 연다
+// 진짜 윈도 자리(시험은 가짜를 씀). 네트워크 코드는 여기에 없다 — ERP 사이트는 브라우저가 열고, 웹앱 창구는 Run/Door에만 있다
 
 internal static class Native
 {
@@ -458,6 +460,7 @@ public sealed class TrayRun : ITrayRun
     private SingleInstance? scheduleLock;
     private EventWaitHandle? show;
     private ErpBrowserPort? erp;
+    private DoorServer? door;
     private int disposed;
 
     public event Action<TrayState>? Changed;
@@ -475,20 +478,35 @@ public sealed class TrayRun : ITrayRun
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         erp = new ErpBrowserPort(dir);
+        var idle = new Win32Idle();
+        var agent = new AgentClient(AgentPipes.Connect, AgentPipes.StartTask, AppDomain.CurrentDomain.BaseDirectory);
         var engine = new RunEngine(new RunParts
         {
             Clock = new SystemClock(),
-            Idle = new Win32Idle(),
+            Idle = idle,
             Awake = new Win32Awake(),
-            Agent = new AgentClient(AgentPipes.Connect, AgentPipes.StartTask, AppDomain.CurrentDomain.BaseDirectory),
+            Agent = agent,
             Erp = erp,
             Store = new FileStore(dir),
             OwnSchedule = OwnSchedule,
             Random8 = JobId.Random8,
         });
-        engine.Changed += s => Changed?.Invoke(s);
+        engine.Changed += s =>
+        {
+            s.Paired = door?.Paired ?? false;
+            Changed?.Invoke(s);
+        };
         var run = new RunQueue(engine);
         queue = run;
+        door = new DoorServer(new DoorParts
+        {
+            Engine = engine,
+            Queue = run,
+            Link = agent,
+            Idle = idle,
+            Store = new PullStore(Path.Combine(dir, "store"), new DpapiProtector(Encoding.UTF8.GetBytes(PullStore.Entropy))),
+            PairChanged = engine.PublishSafe,
+        });
         show = new EventWaitHandle(false, EventResetMode.AutoReset, TrayGate.ShowEvent);
         var listener = new Thread(() =>
         {
@@ -503,6 +521,7 @@ public sealed class TrayRun : ITrayRun
         SystemEvents.PowerModeChanged += OnPower;
         SystemEvents.TimeChanged += OnTime;
         run.Post(e => e.Publish());
+        door.Start();
         timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
     }
 
@@ -553,6 +572,11 @@ public sealed class TrayRun : ITrayRun
             return;
         }
         if (Volatile.Read(ref disposed) != 0) return;
+        if (command.Kind == UiCommandKind.ForgetClinic)
+        {
+            door?.Forget();
+            return;
+        }
         queue?.Handle(command);
     }
 
@@ -562,6 +586,7 @@ public sealed class TrayRun : ITrayRun
         SystemEvents.PowerModeChanged -= OnPower;
         SystemEvents.TimeChanged -= OnTime;
         timer?.Dispose();
+        door?.Dispose();
         queue?.Dispose();
         show?.Dispose();
         erp?.Dispose();

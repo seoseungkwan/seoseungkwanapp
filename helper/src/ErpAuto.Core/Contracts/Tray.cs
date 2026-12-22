@@ -135,6 +135,8 @@ public sealed class TrayState
     public CodesRunView? CodesRun { get; set; }
     /// <summary>마지막 전부 가져오기 · 엑셀 불러오기의 끝(파일에 두지 않음, AC-17015.13)</summary>
     public CodesNote? CodesNote { get; set; }
+    /// <summary>웹앱 병원과 짝이 맺어져 있나(spec uis-helper REQ-18102)</summary>
+    public bool Paired { get; set; }
 }
 
 /// <summary>전부 가져오기 진행: Total 1 = 고른 기간을 한 번에, 4 = 1년을 3개월씩</summary>
@@ -202,6 +204,8 @@ public enum UiCommandKind
     AllCodes,
     /// <summary>[엑셀에서 불러오기]: File(AC-17015.11)</summary>
     LoadCodes,
+    /// <summary>[병원 연결 지우기]: 웹앱과 맺은 짝과 이 PC에 둔 불러온 자료(spec uis-helper AC-18102.4)</summary>
+    ForgetClinic,
 }
 
 /// <summary>화면이 내는 것(TASK-6 → TASK-7)</summary>

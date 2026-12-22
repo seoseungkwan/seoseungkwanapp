@@ -100,6 +100,8 @@ public static class AutoErrors
     public const string PullUnsure = "E-AUTO-PULL-UNSURE";
     /// <summary>누를 조건이 안 맞아 줄을 누르지 않음</summary>
     public const string PullRow = "E-AUTO-PULL-ROW";
+    /// <summary>[지금 채우기]를 한 번도 안 끝낸 도우미를 웹에서 켜려 함(spec uis-helper AC-18114.3 · erp-auto AC-17002.6)</summary>
+    public const string First = "E-AUTO-FIRST";
 
     private sealed class Texts
     {
@@ -179,6 +181,7 @@ public static class AutoErrors
         [PullTwin] = Same("이름과 양이 같은 처방이 둘이라 어느 것인지 정하지 못했어요", "같은 처방 둘", false),
         [PullUnsure] = Same("누른 처방이 맞는지 확인하지 못해 쓰지 않았어요", "처방 확인 못 함", true),
         [PullRow] = Same("의사랑 표의 줄을 누르지 못했어요", "줄 못 누름", true),
+        [First] = Same("먼저 하루를 채워 ERP 숫자를 확인한 뒤에 켤 수 있어요", "첫 채우기 전", false),
     };
 
     /// <summary>번호 전부(정한 차례)</summary>

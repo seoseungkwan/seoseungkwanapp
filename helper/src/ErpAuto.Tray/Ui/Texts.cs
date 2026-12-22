@@ -344,6 +344,15 @@ public static class Texts
     public const string StatLabel = "통계";
     public const string UisHelp1 = "의사랑 비밀번호는 저장하지 않아요. 퇴근 전에 의사랑에 로그인해 둔 채로 두면 돼요.";
     public const string UisHelp2 = "의사랑에서는 통계 화면의 보통 단추(검색 · 엑셀)만 눌러요. 의사랑 안의 자료는 바꾸지 않아요.";
+
+    // 웹앱 병원과 맺은 짝(spec uis-helper REQ-18102)
+    public const string ClinicGroup = "웹앱";
+    public const string ClinicLabel = "병원 연결";
+    public const string ForgetClinic = "병원 연결 지우기";
+    public const string ClinicHelp = "웹앱에서 의사랑 자료를 불러오면 그 병원과 연결돼요. 불러온 자료는 이 PC에 잠가 두고, 다른 병원에는 보이지 않아요.";
+    public const string ForgetAsk = "이 PC에 둔 병원 연결과 불러온 자료를 지울까요?\n다음에 웹앱에서 자료를 다시 불러와야 해요. ERP 코드 설정과 시간표는 그대로 있어요.";
+    public static Badge ClinicPill(bool paired) => paired ? new Badge(Tone.Ok, "● 연결됨") : new Badge(Tone.Warn, "● 연결 전");
+
     public static string CheckedAt(DateTimeOffset at) => $"{Ymd.MonthDay(Ymd.Today(at))} {Ymd.Clock(at)}에 확인";
 
     public static Badge ErpPill(ErpLink erp) => erp switch
@@ -515,15 +524,25 @@ public static class Texts
     private static bool RetryLeft(LogLine l) =>
         IsFail(l.Status) && (l.How == RunHow.Auto || l.How == RunHow.Retry) && AutoErrors.Retryable(l.Status) && l.Try < 3;
 
+    /// <summary>회차마다 마지막 줄(기간 채우기는 날마다), 옛날 것부터</summary>
+    public static IReadOnlyList<LogLine> LastLines(IReadOnlyList<LogLine> lines) => lines
+        .Where(l => l.Day != null && l.Status != "-") // 끝나지 않은 회차의 수 줄(AC-17017.5)은 결과가 아니다
+        .GroupBy(RowKey, StringComparer.Ordinal)
+        .Select(g => g.OrderBy(l => l.At).Last())
+        .OrderBy(l => l.At)
+        .ToList();
+
+    // 웹 ERP 마감 탭의 까닭 글(spec uis-helper AC-18114.4). 못 채운 까닭은 AutoErrors 글 그대로
+    public const string RunSkipped = "ERP에서 확정된 날이에요";
+    public const string RunZero = "진료가 없는 날이에요";
+    public const string RunStopped = "멈췄어요";
+    /// <summary>웹앱이 자료를 불러오는 동안의 '다음' 글(spec uis-helper AC-18105.4)</summary>
+    public const string Pulling = "웹앱에서 의사랑 자료를 불러오는 중이에요. 저절로 채우기는 끝난 뒤에 해요.";
+
     /// <summary>회차마다 한 줄(그 회차의 마지막 줄, 기간 채우기는 날마다), 최근 것이 위</summary>
     public static IReadOnlyList<LogRow> LogRows(IReadOnlyList<LogLine> lines)
     {
-        var runs = lines
-            .Where(l => l.Day != null && l.Status != "-") // 끝나지 않은 회차의 수 줄(AC-17017.5)은 결과가 아니다
-            .GroupBy(RowKey, StringComparer.Ordinal)
-            .Select(g => g.OrderBy(l => l.At).Last())
-            .OrderBy(l => l.At)
-            .ToList();
+        var runs = LastLines(lines);
         var rows = new List<LogRow>();
         for (var i = 0; i < runs.Count; i++)
         {

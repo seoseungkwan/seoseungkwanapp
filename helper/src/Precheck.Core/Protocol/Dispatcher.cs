@@ -96,12 +96,12 @@ public sealed class Dispatcher
     }
 
     /// <summary>
-    /// 환자 자료 명령의 답은 늘 chunk … end다(작아도, AC-001.5). 예외는 store.save 하나: 보내는 쪽만 환자 자료이고
-    /// 답은 result {saved: true}다(AC-004.9).
+    /// 환자 자료 명령의 답은 늘 chunk … end다(작아도, AC-001.5). 예외는 이 PC에 두는 store.save뿐(의사랑 도우미는 uis.store.save):
+    /// 보내는 쪽만 환자 자료이고 답은 result {saved: true}다(AC-004.9 · uis-helper AC-18106.1).
     /// </summary>
-    private bool MustChunk(string cmd) => table.IsPatient(cmd) && !string.Equals(cmd, ResultAllowedPatientCommand, StringComparison.Ordinal);
+    private bool MustChunk(string cmd) => table.IsPatient(cmd) && Array.IndexOf(ResultAllowedPatientCommands, cmd) < 0;
 
-    private const string ResultAllowedPatientCommand = "store.save";
+    private static readonly string[] ResultAllowedPatientCommands = { "store.save", "uis.store.save" };
 
     /// <summary>
     /// result 답을 내보내지 않고 HelperException(E-BRIDGE-BAD-REPLY)을 던지는 sink. 처리기는 거기서 멈추고

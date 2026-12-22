@@ -74,6 +74,25 @@ public sealed class RunQueue : IDisposable
         Post(e => e.Handle(command));
     }
 
+    /// <summary>
+    /// 창구(spec uis-helper REQ-18105 · 18114)가 회차를 시작한다: 일꾼 스레드가 wait 안에 이 일을 집었을 때만 참.
+    /// 다른 회차가 먼저면 버리고 거짓이라, 나중에 저절로 돌지 않는다
+    /// </summary>
+    public bool TryStart(Action<RunEngine> action, TimeSpan wait)
+    {
+        if (engine.Busy) return false;
+        const int waiting = 0, taken = 1, dropped = 2;
+        var state = waiting;
+        var picked = new ManualResetEventSlim(false);
+        Post(e =>
+        {
+            if (Interlocked.CompareExchange(ref state, taken, waiting) != waiting) return;
+            picked.Set();
+            action(e);
+        });
+        return picked.Wait(wait) || Interlocked.CompareExchange(ref state, dropped, waiting) != waiting;
+    }
+
     /// <summary>지금 줄에 든 것이 다 돌 때까지 기다린다(시험 · 끝낼 때)</summary>
     public bool Flush(TimeSpan timeout)
     {

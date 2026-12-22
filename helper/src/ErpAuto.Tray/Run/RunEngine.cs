@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
+using ErpAuto.Tray.Run.Door;
 using ErpAuto.Uis;
 using Precheck.Core.Erp;
 
@@ -171,6 +172,110 @@ public sealed class RunEngine
 
     /// <summary>회차가 도는 중</summary>
     public bool Busy => busy;
+
+    /// <summary>웹앱의 자료 불러오기가 이 스레드를 쥠(spec uis-helper REQ-18105)</summary>
+    private volatile bool pulling;
+    /// <summary>[의사랑에서 다시 받기]가 도는 중</summary>
+    private volatile bool refreshing;
+    /// <summary>ERP 단계 안의 자리: 3 창 열기 · 4 칸 채우기 · 5 저장 확인(웹의 다섯 단계, AC-18114.2)</summary>
+    private volatile int fillStep = 3;
+
+    /// <summary>창구 uis.state가 보는 것(아무 스레드에서)</summary>
+    public DoorFacts Facts()
+    {
+        var today = Today;
+        var run = runView;
+        var settings = store.ReadSettings();
+        return new DoorFacts
+        {
+            Today = today,
+            Settings = settings,
+            CanTurnOn = store.ReadState(today).FirstNowDone,
+            Uis = uis,
+            Busy = pulling ? "pull" : refreshing || codesRun != null ? "codes" : busy ? "erp" : null,
+            Run = run,
+            Range = busy ? RangeNow() : null,
+            FillStep = run?.Step == RunStep.Fill ? fillStep : 0,
+            Codes = CodeSettings(settings),
+            Log = store.Log,
+        };
+    }
+
+    /// <summary>회차 스레드가 못 한 날을 적는 바로 그때 읽으면 한 번 더 본다</summary>
+    private RangeView? RangeNow()
+    {
+        for (var n = 0; ; n++)
+        {
+            try { return range?.View(); }
+            catch (Exception e) when (n < 3 && (e is InvalidOperationException || e is ArgumentException)) { System.Threading.Thread.Sleep(1); }
+        }
+    }
+
+    /// <summary>
+    /// 웹앱의 자료 불러오기 한 번(AC-18105.1 · 18105.4): 끝날 때까지 이 스레드를 쥔다. 그동안 시간표 · 다른 회차는 시작하지 않고,
+    /// 저절로 채울 때가 지났으면 끝난 뒤 다음 Tick이 놓친 회차 규칙대로 돈다
+    /// </summary>
+    public void RunPull(Action body)
+    {
+        busy = true;
+        pulling = true;
+        AwakeOn();
+        try
+        {
+            SafePublish();
+            body();
+        }
+        finally
+        {
+            AwakeOff();
+            pulling = false;
+            busy = false;
+            SafePublish();
+        }
+    }
+
+    /// <summary>불러오기를 열 때 일꾼이 본 의사랑 통계 상태(AC-18105.2). 모르면 그대로</summary>
+    public void SeeFstat(FstatState? seen)
+    {
+        if (seen == null) return;
+        uis = seen switch { FstatState.Running => UisLink.Ok, FstatState.Login => UisLink.NotLoggedIn, _ => UisLink.NotRunning };
+        SafePublish();
+    }
+
+    /// <summary>웹 ERP 마감 탭의 저절로 채우기(AC-18114.3): 시각 · 요일을 두고 켜거나 끈다. 켤 수 없으면 번호, 아무것도 안 바꾼다</summary>
+    public string? SetAuto(AutoSettings next)
+    {
+        lock (gate)
+        {
+            var today = Today;
+            var s = store.ReadSettings();
+            var st = store.ReadState(today);
+            var was = s.Auto.On;
+            if (next.On && !was && !AutoSwitch.TurnOn(s, st, today).Ok) return AutoErrors.First;
+            if (!next.On && was)
+            {
+                AutoSwitch.TurnOff(s, st);
+                pending.Clear();
+            }
+            s.Auto = next;
+            store.WriteSettings(s);
+            if (next.On != was) store.WriteState(st, today);
+        }
+        SafePublish();
+        return null;
+    }
+
+    /// <summary>웹 [코드 설정]의 저장(AC-18114.5): 받은 글 그대로('같이 있으면 세지 않을 처방' 포함). 시간표는 그대로 둔다</summary>
+    public void SetCodes(string codesJson)
+    {
+        lock (gate)
+        {
+            var s = store.ReadSettings();
+            s.CodesJson = codesJson;
+            store.WriteSettings(s);
+        }
+        SafePublish();
+    }
 
     /// <summary>회차를 시작하는 명령(도는 중에는 받지 않음 — 화면도 단추를 끈다)</summary>
     public static bool StartsRun(UiCommandKind kind) => kind switch
@@ -659,6 +764,7 @@ public sealed class RunEngine
             if (!paused && outcome == null && reads != null)
             {
                 runView.Step = RunStep.Plan;
+                Publish();
                 todo = LeftOf(reads, codes);
                 var jobJson = UisJob.Of(reads, codes, JobId.Make(job.Day, p.Random8), p.Clock.Now.ToUnixTimeMilliseconds(), treats: true);
                 if (jobJson == null)
@@ -672,6 +778,7 @@ public sealed class RunEngine
                 }
                 else
                 {
+                    fillStep = 3;
                     runView.Step = RunStep.Fill;
                     Publish();
                     var opened = p.Erp.Open(jobJson.ToJsonString(), new FillOptions { Auto = true, SkipConfirmed = job.How != RunHow.Now });
@@ -682,7 +789,11 @@ public sealed class RunEngine
                     else
                     {
                         p.Erp.Minimize();
+                        fillStep = 4;
+                        Publish();
                         var report = p.Erp.WaitReport(FillWait);
+                        fillStep = 5;
+                        Publish();
                         if (report == null) p.Erp.Drop();
                         else
                         {
@@ -1165,7 +1276,10 @@ public sealed class RunEngine
                 {
                     codesNote = null;
                     // 1판: 일꾼 codes = 처방이 있는 가장 가까운 지난 날 하루 보고서 2(사람이 누른 일이라 입력으로 멈추지 않음)
-                    var reply = p.Agent.Call(AgentCommand.Codes, null, null);
+                    AgentReply reply;
+                    refreshing = true;
+                    try { reply = p.Agent.Call(AgentCommand.Codes, null, null); }
+                    finally { refreshing = false; }
                     SeeUis(reply);
                     if (reply.Ok && reply.Rows != null)
                     {
@@ -1199,6 +1313,7 @@ public sealed class RunEngine
 
     private string NextLine(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
     {
+        if (pulling) return Ui.Texts.Pulling;
         if (phase == TrayPhase.Running && runView != null) return ScheduleText.Running(runView.Day);
         if (phase == TrayPhase.Waiting && waitView != null) return ScheduleText.Waiting(waitView.Day, waitView.Since);
         DateTimeOffset? retry;
@@ -1207,6 +1322,9 @@ public sealed class RunEngine
         var next = ScheduleRules.NextAt(s, st, now);
         return next == null ? ScheduleText.Off : ScheduleText.Next(next.Value, now);
     }
+
+    /// <summary>창구가 바꾼 것(짝 등)을 화면에 알림. 못 알려도 다음 알림이 간다</summary>
+    public void PublishSafe() => SafePublish();
 
     /// <summary>끝자리(finally)에서 알림: 여기서 난 오류가 앞의 오류를 덮거나 회차 스레드를 죽이지 않게</summary>
     private void SafePublish()
