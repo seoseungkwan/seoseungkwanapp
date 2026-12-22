@@ -267,12 +267,13 @@ export function BitDashboard({
   const oldSpan = following && oldDays !== null ? { from: status.days.reduce((min, row) => (compareYmd(row.day, min) < 0 ? row.day : min), show.span.from), to: show.span.to } : null
   const canPick = (day: string) => (oldSpan === null ? inDateRange(day, today) : compareYmd(day, oldSpan.from) >= 0 && compareYmd(day, oldSpan.to) <= 0)
   const selected = picked !== null && canPick(picked) ? picked : (shownDay ?? firstDay)
+  // picked null = 처음 날을 따라간다. 보는 중에는 5분마다 다시 읽어 처음 날이 어제 → 오늘로 바뀔 수 있어, 직접 고른 지난날은 처음 날과 같아도 기억한다(quiet-upload AC-18208.5)
   const changeDay = (day: string) => {
     if (following && day === today) {
       // [오늘로]: 고른 기간을 그만 따라가고 지금 숫자로 돌아온다
       setPicked(today)
       show.onToday()
-    } else setPicked(day === (shownDay ?? firstDay) ? null : day)
+    } else setPicked(day === (shownDay ?? firstDay) && !(readOnly && day !== today) ? null : day)
   }
 
   useEffect(() => {

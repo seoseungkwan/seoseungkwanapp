@@ -21,8 +21,13 @@ public class QuietAgentTests
     private sealed class FakeBrowser : IQuietBrowser
     {
         private readonly Rig rig;
+        private readonly int dropped;
 
-        public FakeBrowser(Rig rig) => this.rig = rig;
+        public FakeBrowser(Rig rig)
+        {
+            this.rig = rig;
+            dropped = rig.Dropped;
+        }
 
         public bool Killed { get; private set; }
 
@@ -30,7 +35,7 @@ public class QuietAgentTests
 
         public bool WaitForExit(TimeSpan timeout)
         {
-            if (rig.Dropped > 0 && rig.LeavesWhenDropped) return true;
+            if (rig.Dropped > dropped && rig.LeavesWhenDropped) return true;
             rig.Elapsed += timeout;
             rig.Now += timeout;
             var since = rig.Elapsed - rig.OpenedAt;
@@ -71,6 +76,7 @@ public class QuietAgentTests
         /// <summary>쪽이 끝까지 했다고 알리는 때. null = 알리지 않는다.</summary>
         public TimeSpan? DoneAfter = TimeSpan.FromMinutes(4);
         public int Dropped;
+        public Action? OnDrop;
         public int Saves;
         public Action<TimeSpan>? OnTick;
         public QuietAgent Agent;
@@ -103,7 +109,7 @@ public class QuietAgentTests
                     return browser;
                 },
                 Watch = browser => Peers.Add(browser),
-                Drop = () => Dropped++,
+                Drop = () => { Dropped++; OnDrop?.Invoke(); },
                 Gate = Gate,
                 Log = (_, code) => Log.Add(code),
             };
@@ -423,6 +429,66 @@ public class QuietAgentTests
         rig.Elapsed += TimeSpan.FromMinutes(10);
         Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
         Assert.True(rig.State.Done);
+    }
+
+    [Fact(DisplayName = "AC-18208.1 사람에게 비킨 것은 못 끝낸 수를 세지도 지우지도 않는다")]
+    public void YieldKeepsTheWait()
+    {
+        var rig = new Rig { Key = true, ExitAfter = TimeSpan.FromMinutes(1), DoneAfter = TimeSpan.FromMinutes(1) };
+        rig.Agent.RunOnce();
+        rig.DoneAfter = null;
+        foreach (var wait in new[] { 10, 20 }) Assert.Equal(QuietStep.Failed, RunAfter(rig, wait));
+        rig.OnTick = _ => { rig.Gate.TryRead(); rig.Agent.OnVisitor(); };
+        Assert.Equal(QuietStep.Yielded, RunAfter(rig, 40));
+        rig.OnTick = _ => rig.Gate.TryRead();
+        Assert.Equal(QuietStep.NotDue, RunAfter(rig, 39));
+        Assert.Equal(QuietStep.Failed, RunAfter(rig, 1));
+    }
+
+    [Fact(DisplayName = "AC-18208.1 네 때의 올리기를 끝까지 해도 늘어난 간격이 10분으로 돌아간다")]
+    public void SlotClearsTheWait()
+    {
+        var rig = new Rig { Key = true, ExitAfter = TimeSpan.FromMinutes(1), DoneAfter = TimeSpan.FromMinutes(1) };
+        rig.Agent.RunOnce();
+        rig.DoneAfter = null;
+        foreach (var wait in new[] { 10, 20, 40 }) Assert.Equal(QuietStep.Failed, RunAfter(rig, wait));
+        rig.DoneAfter = TimeSpan.FromMinutes(1);
+        rig.Now = Noon.Date.AddHours(18);
+        Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
+        Assert.Equal(new[] { false, true, true, true, false }, rig.Today);
+        rig.Elapsed += TimeSpan.FromMinutes(10);
+        Assert.Equal(QuietStep.Finished, rig.Agent.RunOnce());
+        Assert.True(rig.Today.Last());
+    }
+
+    /// <summary>저녁 때가 끼지 않게 시각은 붙들어 두고 지난 시간만 흘린 뒤 한 번.</summary>
+    private static QuietStep RunAfter(Rig rig, int minutes)
+    {
+        rig.Now = Noon;
+        rig.Elapsed += TimeSpan.FromMinutes(minutes);
+        return rig.Agent.RunOnce();
+    }
+
+    [Fact(DisplayName = "AC-18206.8 한도를 넘기거나 · 열쇠를 안 받거나 · 브라우저가 먼저 꺼져 끝나도 남은 비트 읽기를 끊은 뒤 새 연결을 받는다. 끝까지 한 것은 끊지 않는다")]
+    public void FailureStopsTheRead()
+    {
+        foreach (var rig in new[]
+        {
+            new Rig { ExitAfter = null, DoneAfter = null },
+            new Rig { OnTick = null, ExitAfter = null, DoneAfter = null },
+            new Rig { DoneAfter = null },
+        })
+        {
+            var peersWhenDropped = -1;
+            rig.OnDrop = () => peersWhenDropped = rig.Peers.Count(peer => peer == null);
+            Assert.Equal(QuietStep.Failed, rig.Agent.RunOnce());
+            Assert.Equal(1, rig.Dropped);
+            Assert.Equal(0, peersWhenDropped);
+            rig.AssertClosed();
+        }
+        var done = new Rig();
+        Assert.Equal(QuietStep.Finished, done.Agent.RunOnce());
+        Assert.Equal(0, done.Dropped);
     }
 
     [Fact(DisplayName = "AC-18206.7 도는 동안만 읽기 문이 열려 있고(새 판 바꾸기가 이것을 보고 미룸), 겹쳐 부르면 바로 돌아오며, 부품이 던져도 창구로 새지 않는다")]

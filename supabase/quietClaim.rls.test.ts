@@ -148,6 +148,30 @@ describe('claim_upload_key', () => {
     expect(await keys()).toEqual([])
   })
 
+  it('AC-18207.1 AC-18207.2: 어느 쪽이든 내원이 5명 이상인 날만 견준다: 적은 날만 맞으면 거짓이고, 적은 날이 어긋나도 막지 않는다', async () => {
+    await bind('owner', MARK)
+    const few = days(20).map((row) => ({ ...row, visits: 4 }))
+    await save('owner', few)
+    expect(await claim(MARK, sha(KEY), few)).toBe(false)
+    await read('delete from public.sales_days')
+    const mixed = days(20).map((row, i) => (i < 12 ? { ...row, visits: 4 } : { ...row, visits: 5 }))
+    await save('owner', mixed)
+    expect(await claim(MARK, sha(KEY), mixed.map((row, i) => (i < 12 ? { ...row, visits: 3 } : row)))).toBe(true)
+  })
+
+  it('AC-18207.2: 사람이 비트 열쇠를 끊은 적이 있으면 숫자가 다 맞아도 거짓이다. 한도로 끊긴 것과 의사랑 열쇠를 끊은 것은 막지 않는다', async () => {
+    await bind('owner', MARK)
+    await save('owner', days(20))
+    const cut = (kind: string, byHand: boolean) => read('insert into public.upload_keys (hospital_id, kind, key_hash, revoked_at, cut_by_hand) values ($1, $2, $3, now(), $4)', [hospital('owner'), kind, sha(`${kind}${byHand}`), byHand])
+    await cut('bit', false)
+    await cut('uis', true)
+    expect(await claim(MARK, sha(KEY), days(20))).toBe(true)
+    await cut('bit', true)
+    expect(await claim(MARK, sha(KEY2), days(20))).toBe(false)
+    expect(await claim(MARK, sha(KEY), days(20))).toBe(false)
+    expect(await read('select 1 from public.upload_keys where key_hash = $1', [sha(KEY2)])).toEqual([])
+  })
+
   it('AC-18207.3: 같은 표시로 하루 20번까지만 듣고 다음 날 다시 센다. 모르는 표시는 적지 않는다', async () => {
     await bind('owner', MARK)
     await save('owner', days(20))

@@ -70,3 +70,11 @@
 - Files: helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Core/Bit/**, helper/src/Precheck.Core/Stats/**, src/lib/bridge/commands.json, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Helper/**, helper/tests/**, helper/README.md
 - Tests: helper/tests/quiet-core.dotnet.test.ts, helper/tests/quiet-helper.dotnet.test.ts
 - TDD: required
+
+# Phase 5 (마지막 검토에서 맞은 것)
+
+## TASK-11: 검토 고침
+- REQ: REQ-18207 (AC-18207.1 · .2), REQ-18201 (AC-18201.1), REQ-18206 (AC-18206.8), REQ-18208 (AC-18208.1 · .5)
+- Files: supabase/migrations/20261222130000_quiet_upload.sql, supabase/quietUpload.rls.test.ts, supabase/quietClaim.rls.test.ts, helper/src/Precheck.Windows/Quiet/**, helper/tests/**, src/components/dashboard/live/**, src/components/dashboard/summary/**, src/lib/auth/adminView.ts, src/lib/auth/adminView.test.ts
+- Tests: supabase/quietClaim.rls.test.ts, supabase/quietUpload.rls.test.ts, helper/tests/quiet-helper.dotnet.test.ts, src/components/dashboard/live/viewRefresh.test.tsx, src/lib/auth/adminView.test.ts
+- TDD: required
