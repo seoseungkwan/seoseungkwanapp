@@ -37,7 +37,11 @@ internal sealed class ChartExtras : IChartExtras
     private const string NoteText = "txtLinCmt";
     private const string AddButton = "btnAdd";
     private const string CloseButton = "btnClose";
+    private const string ModifyButton = "btnModify";
+    private const string NoteList = "ctgPrtInf";
+    private const string NoteListCaption = "특정내역";
     private static readonly string[] NoteParts = { NoteTab, NoteKind, NoteText, AddButton, CloseButton };
+    private static readonly string[] ReplaceParts = { NoteTab, NoteKind, NoteText, ModifyButton, NoteList, CloseButton };
 
     private const string DialogClass = "#32770";
     private const string AutoCompleteMark = "AutoComplete";
@@ -58,6 +62,7 @@ internal sealed class ChartExtras : IChartExtras
     private const string OtherNoteWindow = "그 처방의 특정내역 창이 아니라 넣지 않았습니다";
     private const string OtherNoteKind = "특정내역 창에서 JX999(기타내역)를 고르지 못해 넣지 않았습니다";
     private const string NoteBoxFull = "특정내역 창에 이미 글이 있어 넣지 않았습니다";
+    private const string OldNoteLost = "특정내역 창에서 비트에 있던 글을 하나로 찾지 못해 바꾸지 않았습니다. 비트에서 고쳐 주세요.";
     private const string PatientChanged = "넣는 사이 비트의 환자가 바뀌어 넣지 않았습니다";
     private const string DxOther = "비트 상병 표가 저장된 상병과 달라 넣지 않았습니다. 고치던 상병이 있으면 먼저 저장해 주세요.";
     private const string NoteRefused = "특정내역 칸이 글을 받지 않아 넣지 않았습니다";
@@ -134,12 +139,12 @@ internal sealed class ChartExtras : IChartExtras
 
     // ── 특정내역 ───────────────────────────────────────────
 
-    public ExtraStep EnterNote(string code, string text, Func<bool> samePatient)
+    public ExtraStep EnterNote(string code, string text, string? existing, Func<bool> samePatient)
     {
         var cursor = ScreenInput.Cursor();
         try
         {
-            return Note(code, text, samePatient);
+            return Note(code, text, existing, samePatient);
         }
         finally
         {
@@ -147,7 +152,7 @@ internal sealed class ChartExtras : IChartExtras
         }
     }
 
-    private ExtraStep Note(string code, string text, Func<bool> samePatient)
+    private ExtraStep Note(string code, string text, string? existing, Func<bool> samePatient)
     {
         var main = outpatient();
         if (!Ready(main)) return ExtraStep.Stop(Unknown);
@@ -176,13 +181,16 @@ internal sealed class ChartExtras : IChartExtras
         // 3. 마우스로 누른다: 접근성 동작으로 부르면 특정내역 창이 닫힐 때까지 돌아오지 않는다
         if (!ScreenInput.LeftClick(menu, items[picked.Value].X, items[picked.Value].Y)) return CloseMenu(main, menu, before) ? ExtraStep.Skip(Covered) : ExtraStep.Stop(Unknown);
         var window = WaitNoteWindow(before);
-        return window == IntPtr.Zero ? ExtraStep.Stop(Unknown) : FillNote(window, main, code, text, samePatient);
+        return window == IntPtr.Zero ? ExtraStep.Stop(Unknown) : FillNote(window, main, code, text, existing, samePatient);
     }
 
-    /// <summary>특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 글을 넣기 전이면 창을 닫고 Skip, 넣은 뒤면 Stop이다.</summary>
-    private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text, Func<bool> samePatient)
+    /// <summary>
+    /// 특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 비트에 다른 글(existing)이 있으면 목록에서 그 줄을 올려 [수정]으로 바꾼다.
+    /// 단추를 누르기 전이면 창을 닫고 Skip, 누른 뒤면 Stop이다.
+    /// </summary>
+    private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text, string? existing, Func<bool> samePatient)
     {
-        var parts = WaitNoteParts(window);
+        var parts = WaitNoteParts(window, existing == null ? NoteParts : ReplaceParts);
         if (parts == null) return ExtraStep.Stop(Unknown);
         var box = parts[NoteText];
 
@@ -196,25 +204,51 @@ internal sealed class ChartExtras : IChartExtras
         bool ForThis() => NoteWindowRules.IsFor(ScreenInput.TextOf(parts[NoteTab]), code);
         bool Plain() => NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[NoteKind]));
         bool Empty() => ScreenInput.TextOf(box) == "";
+        // 글을 쓰기 전 칸의 모습: 새로 넣으면 빈칸, 바꾸면 DB에서 읽은 그 글
+        bool Before() => existing == null ? Empty() : SameNote(ScreenInput.TextOf(box), existing);
         if (!Wait(NoteReadyWaitMs, ForThis)) return Leave(OtherNoteWindow);
+        if (existing != null && !PickOldNote(parts[NoteList], code, existing)) return Leave(OldNoteLost);
         if (!Wait(KindWaitMs, Plain) && !(PickPlainKind(parts[NoteKind]) && Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
-        if (!Wait(KindWaitMs, Empty)) return Leave(NoteBoxFull);
+        if (!Wait(KindWaitMs, Before)) return Leave(existing == null ? NoteBoxFull : OldNoteLost);
 
         ReplaceText(box, ChartRules.ToWin(text));
         if (!MemoCompare.Matches(ScreenInput.TextOf(box), text))
         {
-            ReplaceText(box, "");
-            return Empty() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
+            ReplaceText(box, existing == null ? "" : ChartRules.ToWin(existing));
+            return Before() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
         }
         if (!samePatient() || !ForThis() || !Plain()) return ExtraStep.Stop(NoteBroken);
 
         var before = Windows();
-        if (!ClickPart(window, parts[AddButton])) return ExtraStep.Stop(NoteBroken);
+        if (!ClickPart(window, parts[existing == null ? AddButton : ModifyButton])) return ExtraStep.Stop(NoteBroken);
         // 들어가면 칸이 비워질 수 있다. 안 비워져도 넣은 뒤 DB로 확인하므로 [종료]까지 간다. 그사이 묻는 창이 뜨면 누르지 않고 멈춘다
         Wait(AddedWaitMs, () => ScreenInput.TextOf(box) == "" || Stranger(before) != IntPtr.Zero);
         ScreenInput.Settle(window);
         if (Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
         return CloseNote(window, main, parts) ? ExtraStep.Done : ExtraStep.Stop(NoteBroken);
+    }
+
+    /// <summary>비트에 있던 글과 화면 글이 같은가. 표 · 칸 · DB는 글 끝의 빈칸과 줄바꿈을 다르게 둘 수 있다.</summary>
+    private static bool SameNote(string? shown, string existing) => shown != null && MemoCompare.Matches(shown.Trim(), existing.Trim());
+
+    /// <summary>
+    /// 창 아래 목록에서 그 처방코드이고 글이 existing과 같은 줄 하나를 눌러 글 칸에 올린다(2026-12-22 실제 비트: 열면 글 칸은 비어 있고, 줄을 눌러야 올라온다).
+    /// 같은 줄이 없거나 둘이면 false: 다른 처방의 글을 고칠 수 있다.
+    /// </summary>
+    private static bool PickOldNote(IntPtr list, string code, string existing)
+    {
+        GridColumn? notes = null;
+        var rows = new List<int>();
+        Wait(NoteReadyWaitMs, () =>
+        {
+            notes = GridColumn.Read(list, NoteListCaption, OrderCaption);
+            if (notes == null) return false;
+            rows = Enumerable.Range(0, notes.Texts.Count).Where(row => GridPick.SameCode(notes.Others[row], code) && SameNote(notes.Texts[row], existing)).ToList();
+            return rows.Count > 0;
+        });
+        if (notes == null || rows.Count != 1) return false;
+        var place = notes.Place(rows[0]);
+        return !place.IsEmpty && ScreenInput.ClientOnScreen(list).HasCenterOf(place) && ScreenInput.LeftClick(list, place.CenterX, place.CenterY);
     }
 
     /// <summary>구분 칸에서 JX999 하나를 고르고 비트에 '골랐음'을 알린다. 없거나 여럿이면 false.</summary>
@@ -245,13 +279,13 @@ internal sealed class ChartExtras : IChartExtras
     }
 
     /// <summary>특정내역 창의 칸. 창마다 새로 생기므로 이름 기억을 쓰지 않고 바로 묻는다. 하나라도 못 찾으면 null.</summary>
-    private Dictionary<string, IntPtr>? WaitNoteParts(IntPtr window)
+    private Dictionary<string, IntPtr>? WaitNoteParts(IntPtr window, string[] ids)
     {
         Dictionary<string, IntPtr>? parts = null;
         Wait(NoteReadyWaitMs, () =>
         {
             var named = ScreenInput.ChildrenOf(window).Where(IsWindowVisible).Select(child => (Child: child, Name: nameOf(child) ?? "")).ToList();
-            var found = NoteParts.ToDictionary(id => id, id => named.Where(part => part.Name == id).Select(part => part.Child).ToList(), StringComparer.Ordinal);
+            var found = ids.ToDictionary(id => id, id => named.Where(part => part.Name == id).Select(part => part.Child).ToList(), StringComparer.Ordinal);
             if (found.Values.Any(list => list.Count != 1)) return false;
             parts = found.ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
             return true;

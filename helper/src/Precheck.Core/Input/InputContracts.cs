@@ -104,6 +104,9 @@ public interface IInputJournal
     /// </summary>
     void SaveOriginal(InputItem item, string text);
 
+    /// <summary>바꾸기 전 비트에 있던 그 처방의 특정내역을 같은 파일에 덧붙여 남긴다(dx-input AC-18506.7). 약속은 SaveOriginal과 같고, 원래 메모 목록과 섞이지 않는다.</summary>
+    void SaveNoteOriginal(InputItem item, string code, string text);
+
     /// <summary>그 진료의 원래 메모 목록의 마지막 글. 없으면 null. 못 읽으면 번호 있는 예외(E-STORE-FAILED)를 던진다.</summary>
     string? LastOriginal(InputItem item);
 

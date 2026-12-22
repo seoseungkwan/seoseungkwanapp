@@ -385,7 +385,7 @@ public sealed class InputRunner
                 LocateOrStop();
                 // 이미 조회 모드로 열려 있던 진료는 안내창이 없다: 이번에 메모를 쓰지 않았으면 칸이 입력을 받는지로 본다(AC-18506.6)
                 var viewMode = person.ViewMode || (!person.WriteStarted && !ui.IsMemoEditable());
-                outcome = extras.Run(item, viewMode, () => CheckTarget(item), stopRequested);
+                outcome = extras.Run(item, viewMode, () => CheckTarget(item), stopRequested, (code, text) => journal.SaveNoteOriginal(item, code, text));
             }
         }
         catch (BatchStopException e)

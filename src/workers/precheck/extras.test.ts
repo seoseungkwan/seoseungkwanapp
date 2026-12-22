@@ -241,13 +241,19 @@ describe('REQ-18505 함께 보내기', { timeout: 60_000 }, () => {
     expect(Object.keys(inItems(items, C)!)).toEqual(['visitKey', 'chart', 'name', 'date', 'memo'])
   })
 
-  it('AC-18505.1: 비트에 이미 있는 글 · 넣은 글 · 길이를 넘은 글은 싣지 않는다', async () => {
+  it('AC-18505.1: 비트에 이미 있는 같은 글 · 넣은 글 · 길이를 넘은 글은 싣지 않는다', async () => {
     const made = await ready({ month: monthText({ medicaid: [], lineNotes: [[A, 'LA247', '비트 글']] }), store: { done: { [` note:${B}|LA247`]: '넣은 글' }, drafts: { [` note:${B}|LA247`]: '넣은 글' } } })
-    await note(made, A, 'la247', '다른 글')
+    await note(made, A, 'la247', '비트 글')
     await note(made, C, 'la247', '가'.repeat(351))
     const { items } = await press(made)
     expect(items!.some((item) => item.notes)).toBe(false)
     expect((await extraOf(made, C))?.notes[0].text).toHaveLength(351)
+  })
+
+  it('AC-18505.1: 비트에 다른 글이 있어도 우리가 쓴 글을 싣는다(2026-12-22 사용자 "비트에 다른글 있어도 넣게해")', async () => {
+    const made = await ready({ month: monthText({ medicaid: [], lineNotes: [[A, 'LA247', '비트 글']] }) })
+    await note(made, A, 'la247', '다른 글')
+    expect(inItems((await press(made)).items, A)?.notes).toEqual([{ code: 'la247', text: '다른 글' }])
   })
 
   it('AC-18505.2: 완료 · 메모 없음인 사람은 메모 글 없이 extraOnly로 보낸다. 메모 넣을 사람이 없어도 보낸다', async () => {

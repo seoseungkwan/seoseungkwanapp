@@ -72,13 +72,14 @@ public class InputExtrasTests
         public Action? BeforeSave { get; set; }
         public IReadOnlyList<string> Stored { get; private set; } = new List<string>();
 
-        public ExtraStep EnterNote(string code, string text, Func<bool> samePatient)
+        public ExtraStep EnterNote(string code, string text, string? existing, Func<bool> samePatient)
         {
-            Calls.Add("note:" + code);
+            Calls.Add("note:" + code + (existing == null ? "" : " 있던 글 " + existing.Length + "자"));
             BeforeAdd?.Invoke();
             if (!samePatient()) return ExtraStep.Skip("넣는 사이 환자가 바뀜");
             if (OnNote != null) return OnNote(code);
             var order = bit.Orders.Single(line => string.Equals(line.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (NoteSaves) bit.Notes.RemoveAll(line => line.OrderSeq == order.Seq);
             if (NoteSaves) bit.Notes.Add(new LineNote(order.Seq, text.Replace("\n", "\r\n")));
             return ExtraStep.Done;
         }
@@ -226,6 +227,7 @@ public class InputExtrasTests
         var text = InputPrompt.Build(new[] { Item(1, notes: OneNote), Item(2, notes: OneNote, dx: new[] { "M4806" }), Item(3) }, Sample.Registration);
         Assert.Contains("특정내역을 넣는 환자 2명", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자 1명", text, StringComparison.Ordinal);
+        Assert.Contains("비트에 다른 특정내역이 있으면 우리 글로 바꿉니다. 원래 글은 기록에 남깁니다.", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자는 비트의 [저장]을 누릅니다. 뒤에 뜨는 창은 저장을 묻는 창과 DUR 점검 에러만 저장하고, 나머지는 [아니요]나 [닫기]를 누릅니다.", text, StringComparison.Ordinal);
         Assert.Contains("외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.", text, StringComparison.Ordinal);
         foreach (var hidden in new[] { "도수", "가짜 특정내역", "M4806" }) Assert.DoesNotContain(hidden, text, StringComparison.Ordinal);
@@ -380,7 +382,30 @@ public class InputExtrasTests
         Assert.Equal("note 도수 skip 이 진료에 그 처방이 없습니다", With(db => db.Orders.RemoveAt(0)));
         Assert.Equal("note 도수 skip 같은 처방이 두 줄이라 직접 넣어 주세요", With(db => db.Orders.Add(new OrderLine("3", "도수"))));
         Assert.Equal("note 도수 already", With(db => db.Notes.Add(new LineNote("1", "가짜 특정내역\r\n둘째 줄"))));
-        Assert.Equal("note 도수 skip 비트에 다른 특정내역이 있어 그대로 두었습니다", With(db => db.Notes.Add(new LineNote("1", "다른 글"))));
+        Assert.Equal("note 도수 skip 비트에 그 처방의 특정내역이 두 줄이라 직접 고쳐 주세요", With(db => { db.Notes.Add(new LineNote("1", "다른 글")); db.Notes.Add(new LineNote("1", "또 다른 글")); }));
+    }
+
+    [Fact(DisplayName = "AC-18506.7 비트에 다른 특정내역이 있으면 원래 글을 먼저 기록에 남기고 우리 글로 바꾼다(2026-12-22 사용자 '비트에 다른글 있어도 넣게해')")]
+    public void OtherNoteIsReplaced()
+    {
+        var rig = new Rigged();
+        rig.Db.Notes.Add(new LineNote("1", "다른 글"));
+        var item = Item(notes: OneNote);
+        var line = Lines(Assert.Single(rig.Run(item).Results));
+        Assert.Equal("note 도수 done 비트에 있던 글을 바꿨습니다. 원래 글은 이 PC 기록에 남겼습니다", line);
+        Assert.Equal(new[] { "note:도수 있던 글 4자" }, rig.Screen.Calls);
+        Assert.Equal(new[] { "다른 글" }, rig.Rig.Journal.Originals[item.VisitKey + "|도수"]);
+        Assert.Equal("1", Assert.Single(rig.Db.Notes).OrderSeq);
+    }
+
+    [Fact(DisplayName = "AC-18506.7 원래 글을 기록에 남기지 못하면 비트를 건드리지 않는다")]
+    public void OtherNoteKeptFirst()
+    {
+        var rig = new Rigged();
+        rig.Db.Notes.Add(new LineNote("1", "다른 글"));
+        rig.Rig.Journal.OriginalFailWhen = key => key.EndsWith("|도수", StringComparison.Ordinal);
+        Assert.Equal("note 도수 skip 비트에 있던 글을 기록에 남기지 못해 넣지 않았습니다", Lines(Assert.Single(rig.Run(Item(notes: OneNote)).Results)));
+        Assert.Empty(rig.Screen.Calls);
     }
 
     [Fact(DisplayName = "AC-18506.4 상병: 이미 있음 · 배제 · 없는 코드 · 오늘 진료는 넣지 않고, 넣을 것이 없으면 [저장]도 누르지 않는다")]

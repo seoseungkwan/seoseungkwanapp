@@ -158,10 +158,10 @@ export function visitExtra({ visit, medicaid, codes, picks, drafts, done, inBit,
 
 export type PendingExtra = { notes: { code: string; text: string }[]; dx: string[] }
 
-/** 지금 보낼 것(AC-18505.1): 비트에 이미 있는 글(같든 다르든) · 넣은 글 · 길이를 넘은 글 · 넣은 상병은 뺀다. 남은 것이 없으면 null */
+/** 지금 보낼 것(AC-18505.1): 비트에 이미 있는 같은 글 · 넣은 글 · 길이를 넘은 글 · 넣은 상병은 뺀다. 비트에 다른 글이 있으면 보낸다(도우미가 바꾼다). 남은 것이 없으면 null */
 export function pendingExtra(extra: VisitExtra): PendingExtra | null {
   if (extra.medicaid) return null
-  const notes = extra.notes.filter((row) => cleanNote(row.text) !== '' && !row.sent && noteState(row.text, row.inBit) === 'none' && !noteSize(row.text).over).slice(0, MAX_EXTRA_NOTES).map(({ code, text }) => ({ code, text }))
+  const notes = extra.notes.filter((row) => cleanNote(row.text) !== '' && !row.sent && noteState(row.text, row.inBit) !== 'same' && !noteSize(row.text).over).slice(0, MAX_EXTRA_NOTES).map(({ code, text }) => ({ code, text }))
   const dx = extra.picks.filter((row) => row.on && !row.sent && !row.more).slice(0, MAX_EXTRA_DX).map((row) => row.code)
   return notes.length || dx.length ? { notes, dx } : null
 }

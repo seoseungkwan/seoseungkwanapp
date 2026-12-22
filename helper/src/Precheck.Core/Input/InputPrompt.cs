@@ -25,6 +25,7 @@ public static class InputPrompt
     /// <summary>직접 확인 창 두 글의 줄(AC-017.12): 칸 글이 우리 메모와 같으면 도우미가 저장을 누르지 않고 완료로 두어(AC-035.5) 다음 묶음은 그 사람의 기록을 모른다.</summary>
     private const string HandUnsavedNote = "칸에 저장하지 않은 글이 있을 수 있습니다. 비트에서 그 메모를 저장한 뒤 [확인]을 눌러 주세요.";
 
+    private const string NoteReplaceNote = "  비트에 다른 특정내역이 있으면 우리 글로 바꿉니다. 원래 글은 기록에 남깁니다.";
     private const string DxSaveNote = "· 상병을 넣는 환자는 비트의 [저장]을 누릅니다. 뒤에 뜨는 창은 저장을 묻는 창과 DUR 점검 에러만 저장하고, 나머지는 [아니요]나 [닫기]를 누릅니다.";
     private const string DxUnsavedNote = "  외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.";
 
@@ -67,7 +68,7 @@ public static class InputPrompt
         if (appending > 0) text.Append("다른 메모 뒤에 붙이는 환자 ").Append(appending).Append("명").Append(NewLine);
         // 특정내역 · 상병(dx-input AC-18505.4): 수만 센다. 처방코드 · 글 · 상병코드는 싣지 않는다
         var notes = items.Count(item => item.Notes.Count > 0);
-        if (notes > 0) text.Append("특정내역을 넣는 환자 ").Append(notes).Append("명").Append(NewLine);
+        if (notes > 0) text.Append("특정내역을 넣는 환자 ").Append(notes).Append("명").Append(NewLine).Append(NoteReplaceNote).Append(NewLine);
         var dx = items.Count(item => item.Dx.Count > 0);
         if (dx > 0) text.Append("상병을 넣는 환자 ").Append(dx).Append("명").Append(NewLine);
         var byHand = items.Count(item => item.CheckedByHand) + released;

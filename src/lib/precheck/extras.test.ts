@@ -155,7 +155,11 @@ describe('AC-18505.1 넣을 것만 싣는다', () => {
   it('AC-18505.1: 이미 넣은 글 · 비트에 있는 글(같든 다르든) · 길이를 넘은 글은 뺀다', () => {
     expect(pendingExtra(visitExtra(source({ drafts, done: new Map([[noteKey('v1', '도수'), '가상 글']]) })))).toBeNull()
     expect(pendingExtra(visitExtra(source({ drafts, done: new Map([[noteKey('v1', '도수'), '앞 글']]) })))?.notes).toHaveLength(1)
-    for (const text of ['가상 글', '비트의 다른 글']) expect(pendingExtra(visitExtra(source({ drafts, inBit: new Map([['도수', text]]) })))).toBeNull()
+    expect(pendingExtra(visitExtra(source({ drafts, inBit: new Map([['도수', '가상 글']]) })))).toBeNull()
+    // 비트에 다른 글이 있어도 넣는다(2026-12-22 사용자 "비트에 다른글 있어도 넣게해"). 앞서 넣은 글을 비트에서 고쳤으면 되돌리지 않는다
+    const changed = new Map([['도수', '비트의 다른 글']])
+    expect(pendingExtra(visitExtra(source({ drafts, inBit: changed })))?.notes).toEqual([{ code: '도수', text: '가상 글' }])
+    expect(pendingExtra(visitExtra(source({ drafts, done: new Map([[noteKey('v1', '도수'), '가상 글']]), inBit: changed })))).toBeNull()
     expect(pendingExtra(visitExtra(source({ drafts: new Map([[noteKey('v1', '도수'), '가'.repeat(351)]]) })))).toBeNull()
   })
 
