@@ -9,7 +9,16 @@ import { addDays, addMonths, compareYmd, diffDays, eachDay, monthOf, monthRange,
 
 export type BitUseRow = { day: string; code: string; qty: number }
 /** days = 총투여량이 올라온 날(sales_days.day_qty), rows = 이어진 물품 코드의 날마다 총투여량 */
-export type BitUse = { days: string[]; rows: BitUseRow[] }
+export type BitUse = {
+  days: string[]
+  rows: BitUseRow[]
+  /**
+   * 이 PC의 의사랑 자료로 만든 것만(spec uis-helper AC-18115.5, uisUse.ts). 비트에는 없다.
+   * 날마다 저절로 올라오는 비트와 달리 빠진 날이 흔해, 모르는 날이 끼면 0이나 모자란 합이 아니라 모름(null)이다.
+   * blanks = 코드 → days 가운데 그 코드만 모르는 날
+   */
+  local?: { today: string; blanks: ReadonlyMap<string, ReadonlySet<string>> }
+}
 export type BitSpan = { from: string; to: string }
 
 /** inventory_bit_use · inventory_bit_days가 한 번에 받는 날 수 한도 */
@@ -62,6 +71,19 @@ function sumAfter(days: ReadonlyMap<string, number> | undefined, after: string |
 /** 그 코드의 [from, to] 날 합 */
 const sumWithin = (days: ReadonlyMap<string, number> | undefined, span: BitSpan) => sumAfter(days, addDays(span.from, -1), span.to)
 
+/** [from, to]에 그 코드의 양을 모르는 날이 있나 */
+function hasBlank(use: BitUse, up: ReadonlySet<string>, code: string, span: BitSpan): boolean {
+  const own = use.local?.blanks.get(code)
+  return eachDay(span).some((day) => !up.has(day) || own?.has(day) === true)
+}
+
+/** 의사랑: 센 다음 날부터 하루도 빠짐없이 알 때만 합. 그 뒤 자료가 아직 없으면 어제 · 오늘 센 것만 0 */
+function localOut(use: BitUse, today: string, code: string, counted: string, until: string | null): number | null {
+  if (until === null || compareYmd(until, counted) <= 0) return compareYmd(counted, addDays(today, -1)) >= 0 ? 0 : null
+  if (hasBlank(use, new Set(use.days), code, { from: addDays(counted, 1), to: until })) return null
+  return sumAfter(byCode(use.rows).get(code), counted, until)
+}
+
 /**
  * 물품 하나의 비트 처방: 마지막 세기 날 다음 날 ~ until(마지막 올라온 날)의 그 코드 총투여량 합.
  * 이어지지 않았거나 세기 날이 없으면 null, until이 없거나 세기 날보다 앞이면 0
@@ -70,6 +92,7 @@ export function bitOut(item: Omit<OutItem, 'id'>, use: BitUse, until: string | n
   if (!isLinked(item)) return null
   const counted = countDayOf(item.lastCountedAt)
   if (counted === null) return null
+  if (use.local !== undefined) return localOut(use, use.local.today, codeKey(item.bitCode ?? ''), counted, until)
   if (until === null || compareYmd(until, counted) <= 0) return 0
   return sumAfter(byCode(use.rows).get(codeKey(item.bitCode ?? '')), counted, until)
 }
@@ -123,11 +146,12 @@ export function monthRx(item: LinkItem & { id: string }, intervals: readonly Int
   const mine = intervals.filter((iv) => iv.itemId === item.id && iv.month === month)
   if (mine.length === 0) return null
   const up = new Set(use.days)
-  const days = byCode(use.rows).get(codeKey(item.bitCode ?? ''))
+  const code = codeKey(item.bitCode ?? '')
+  const days = byCode(use.rows).get(code)
   let sum = 0
   for (const iv of mine) {
     const span = { from: addDays(iv.from, 1), to: iv.to }
-    if (eachDay(span).some((day) => !up.has(day))) return null
+    if (hasBlank(use, up, code, span)) return null
     sum += sumWithin(days, span)
   }
   return tidy(sum)
@@ -180,8 +204,8 @@ export function readSpan(cols: readonly BitSpan[]): BitSpan {
   return { from: prevSpan(cols).from, to: cols[cols.length - 1]!.to }
 }
 
-/** values = 칸마다 합(모르는 칸 null), total = 아는 칸 합, max = 아는 칸 가운데 가장 큰 값(0 이상), prev = 앞 기간 합 */
-export type PeriodRow<T> = { item: T; values: (number | null)[]; total: number; max: number; prev: number }
+/** values = 칸마다 합(모르는 칸 null), total = 아는 칸 합, max = 아는 칸 가운데 가장 큰 값(0 이상), prev = 앞 기간 합(의사랑은 모르는 날이 있으면 null) */
+export type PeriodRow<T> = { item: T; values: (number | null)[]; total: number; max: number; prev: number | null }
 export type PeriodTable<T> = { missing: boolean[]; prevMissing: boolean; rows: PeriodRow<T>[] }
 
 /** 물품(이어진 물품, 받은 차례)마다 칸 값. 칸 날 가운데 올라오지 않은 날이 있으면 그 칸은 모두 null */
@@ -192,10 +216,12 @@ export function periodTable<T extends LinkItem>(items: readonly T[], use: BitUse
   const prev = prevSpan(cols)
   const codes = byCode(use.rows)
   const rows = items.map((item) => {
-    const days = codes.get(codeKey(item.bitCode ?? ''))
-    const values = cols.map((span, i) => (missing[i] ? null : sumWithin(days, span)))
+    const code = codeKey(item.bitCode ?? '')
+    const days = codes.get(code)
+    const values = cols.map((span) => (hasBlank(use, up, code, span) ? null : sumWithin(days, span)))
+    const before = use.local !== undefined && hasBlank(use, up, code, prev) ? null : sumWithin(days, prev)
     const known = values.filter((v): v is number => v !== null)
-    return { item, values, total: tidy(known.reduce((a, b) => a + b, 0)), max: Math.max(0, ...known), prev: sumWithin(days, prev) }
+    return { item, values, total: tidy(known.reduce((a, b) => a + b, 0)), max: Math.max(0, ...known), prev: before }
   })
   return { missing, prevMissing: unknown(prev), rows }
 }
@@ -212,11 +238,12 @@ export function periodCards<T>(table: Pick<PeriodTable<T>, 'prevMissing' | 'rows
   for (const row of table.rows) if (row.total > (top?.total ?? 0)) top = { item: row.item, total: row.total }
   if (table.prevMissing) return { top, rise: 'missing' }
   let rise: { item: T; diff: number; prev: number; score: number } | null = null
-  for (const row of table.rows) {
-    const diff = tidy(row.total - row.prev)
+  for (const { item, total, prev } of table.rows) {
+    if (prev === null) continue
+    const diff = tidy(total - prev)
     if (diff <= 0) continue
-    const score = diff / Math.max(row.prev, 3)
-    if (rise === null || score > rise.score) rise = { item: row.item, diff, prev: row.prev, score }
+    const score = diff / Math.max(prev, 3)
+    if (rise === null || score > rise.score) rise = { item, diff, prev, score }
   }
   return { top, rise: rise === null ? null : { item: rise.item, diff: rise.diff, prev: rise.prev } }
 }

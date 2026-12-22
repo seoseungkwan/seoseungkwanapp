@@ -1,4 +1,4 @@
-import { addDays, compareYmd, isYmd, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, compareYmd, eachDay, isYmd, weekdayOf } from '@/lib/analytics/dates'
 import { BridgeError, isRecord } from '@/lib/bridge/protocol'
 import type { MissedMark, MissedRow, MissedSummary, PatientsRange, ReservationData, ReservationEntry, ReservationPick, ReservationRow } from '@/types/patients'
 
@@ -113,22 +113,31 @@ export function readReservations(json: unknown, expect?: PatientsRange): Reserva
 
 // ── 고른 날 예약(AC-2803.0·2803.1) ───────────────────────
 
-/** 문자 보낼 예약: 지금 상태가 예약 대기(WR·NR)이고 예약 표시가 OC가 아니다 */
-const waiting = (entry: ReservationEntry) => WAITING.has(entry.status) && entry.rsv !== CANCELED
-const byAt = (a: ReservationEntry, b: ReservationEntry) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
+/** 문자 보낼 예약: 지금 상태가 예약 대기(WR·NR)이고 예약 표시가 OC가 아니다. 상태를 모르면(의사랑) 아직 안 오신 예약 */
+const waiting = (entry: ReservationEntry) => (entry.status === null ? !entry.came : WAITING.has(entry.status) && entry.rsv !== CANCELED)
+// 시각을 모르는 예약(의사랑)은 날짜로만 견준다
+const orderOf = (entry: ReservationEntry) => entry.at ?? entry.day.replace(/-/g, '')
+const byAt = (a: ReservationEntry, b: ReservationEntry) => (orderOf(a) < orderOf(b) ? -1 : orderOf(a) > orderOf(b) ? 1 : 0)
 const byAtThenName = (a: ReservationEntry, b: ReservationEntry) => byAt(a, b) || a.name.localeCompare(b.name, 'ko')
+const timeOf = (entry: ReservationEntry) => (entry.at === null ? null : timeLabel(entry.at))
+
+/** 시각 칸 글. 모르는 시각을 지어내지 않는다(spec uis-helper AC-18115.2) */
+export const timeText = (time: string | null): string => time ?? '시간 모름'
+
+/** 그 날 예약을 받았나. known이 없으면(비트) 읽은 기간을 다 안다 */
+export const knowsDay = (data: ReservationData, day: string): boolean => data.known?.has(day) ?? true
 
 /** 고른 날 문자 보낼 예약을 예약 시각 → 이름 차례로. sent는 보냄 표시(같은 열쇠)가 있음 */
 export function upcoming(data: ReservationData, day: string, marks: Marks = {}): ReservationRow[] {
   return data.rows
     .filter((entry) => entry.day === day && waiting(entry))
     .sort(byAtThenName)
-    .map((entry) => ({ key: entry.key, time: timeLabel(entry.at), name: entry.name, phone: entry.phone, sent: Object.hasOwn(marks, entry.key) }))
+    .map((entry) => ({ key: entry.key, time: timeOf(entry), name: entry.name, phone: entry.phone, sent: Object.hasOwn(marks, entry.key) }))
 }
 
-/** 날짜 단추의 인원수(그 날 문자 보낼 예약 수) */
-export function countOn(data: ReservationData, day: string): number {
-  return data.rows.filter((entry) => entry.day === day && waiting(entry)).length
+/** 날짜 단추의 인원수(그 날 문자 보낼 예약 수). 받지 않은 날은 null */
+export function countOn(data: ReservationData, day: string): number | null {
+  return knowsDay(data, day) ? data.rows.filter((entry) => entry.day === day && waiting(entry)).length : null
 }
 
 /** [직접] 날짜는 오늘 ~ 오늘+14일만 받는다 */
@@ -144,7 +153,8 @@ export function firstPick(data: ReservationData, today: string): ReservationPick
   for (let ahead = 2; ahead <= RESERVATION_AHEAD_DAYS; ahead++) {
     const day = addDays(today, ahead)
     if (days.has(day)) {
-      return { preset: ahead === 2 ? 'after' : 'custom', day, note: `내일은 예약이 없어 예약이 있는 가장 가까운 날(${dayTitle(day)})을 먼저 골랐어요.` }
+      const why = knowsDay(data, tomorrow) ? '내일은 예약이 없어' : '내일 예약은 아직 안 불러와서'
+      return { preset: ahead === 2 ? 'after' : 'custom', day, note: `${why} 예약이 있는 가장 가까운 날(${dayTitle(day)})을 먼저 골랐어요.` }
     }
   }
   return { preset: 'tomorrow', day: tomorrow, note: null }
@@ -162,9 +172,12 @@ export function noPhone(rows: readonly ReservationRow[]): ReservationRow[] {
   return rows.filter((row) => !row.phone)
 }
 
-/** F/U 명단 복사와 같은 네 칸 탭 글 이름·전화·이름·예약 시각(번호 없는 분은 뺀다). 날짜 제목 줄은 YYYY-MM-DD (요일) — N명(복사한 수). 줄이 없으면 빈 글 */
+/**
+ * F/U 명단 복사와 같은 네 칸 탭 글 이름·전화·이름·예약 시각(번호 없는 분은 뺀다). 시각을 모르면 그 칸은 예약 날(M월 D일)뿐이다: 문구의 [*2*] 자리라
+ * 비우거나 '시간 모름'을 넣으면 환자가 받는 문자가 이상해진다. 날짜 제목 줄은 YYYY-MM-DD (요일) — N명(복사한 수). 줄이 없으면 빈 글
+ */
 export function reservationPaste(rows: readonly ReservationRow[], withDate: boolean, day: string): string {
-  const lines = rows.filter((row) => row.phone).map((row) => [row.name, row.phone, row.name, row.time])
+  const lines = rows.filter((row) => row.phone).map((row) => [row.name, row.phone, row.name, row.time ?? shortDay(day)])
   if (!lines.length) return ''
   if (withDate) lines.unshift([`${day} (${YOIL[weekdayOf(day) - 1]}) — ${lines.length}명`, '', '', ''])
   return tabbed(lines)
@@ -177,8 +190,8 @@ export function missedRange(today: string, days: 7 | 30): PatientsRange {
   return { from: addDays(today, -days), to: addDays(today, -1) }
 }
 
-// 비트는 미리 취소와 안 오심을 같은 CR로 바꾼다. 예약 대기(WR·NR)가 그대로이고 OC가 아닐 때만 '예약 그대로'
-const markOf = (entry: ReservationEntry): MissedMark => (waiting(entry) ? '예약 그대로' : '예약 취소')
+// 비트는 미리 취소와 안 오심을 같은 CR로 바꾼다. 예약 대기(WR·NR)가 그대로이고 OC가 아닐 때만 '예약 그대로'. 의사랑 표에는 취소가 없어 모름(null)
+const markOf = (entry: ReservationEntry): MissedMark | null => (entry.status === null ? null : waiting(entry) ? '예약 그대로' : '예약 취소')
 
 /**
  * 기간 안 예약 중 그날 옴이 0인 줄을 예약한 때가 늦은 차례(같으면 이름 차례)로. 아직 안 오신 분만이면 그 뒤 처음 온 날이 있는 줄을 뺀다.
@@ -189,12 +202,13 @@ export function missed(data: ReservationData, range: PatientsRange, notYetOnly: 
   const away = inRange
     .filter((entry) => !entry.came)
     .sort((a, b) => byAt(b, a) || a.name.localeCompare(b.name, 'ko'))
-    .map((entry): MissedRow => ({ key: entry.key, day: entry.day, time: timeLabel(entry.at), name: entry.name, phone: entry.phone, mark: markOf(entry), after: entry.cameAfter }))
+    .map((entry): MissedRow => ({ key: entry.key, day: entry.day, time: timeOf(entry), name: entry.name, phone: entry.phone, mark: markOf(entry), after: entry.cameAfter }))
   const notYet = away.filter((row) => row.after === null)
   const total = inRange.length
+  const blank = eachDay(range).filter((day) => !knowsDay(data, day)).length
   return {
     rows: notYetOnly ? notYet : away,
-    summary: { total, missed: away.length, percent: total ? Math.round((away.length * 100) / total) : 0, notYet: notYet.length },
+    summary: { total, missed: away.length, percent: total ? Math.round((away.length * 100) / total) : 0, notYet: notYet.length, ...(blank > 0 && { blank }) },
   }
 }
 

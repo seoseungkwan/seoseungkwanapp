@@ -4,19 +4,20 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useBridge, type UseBridge } from '@/components/claim/useBridge'
+import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
 import { helperGate } from '@/components/erp/gate'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
 import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
-import { todayInKorea } from '@/lib/analytics/dates'
+import { useUisPull } from '@/components/uispull/PullContext'
 import type { BridgeState } from '@/types/bridge'
 import { CountsOnly } from './CountsOnly'
-import { MessagesTool } from './MessagesTool'
+import { PatientsFrame, TOOL_ITEMS } from './PatientsFrame'
 import { ConnectingView, PatientsScreen, ToolSlot } from './PatientsScreen'
-import { ToolRow } from './ToolRow'
-import { PATIENTS_TOOLS, toolHref, type KakaoAt, type PatientsTool } from './tools'
+import { toolHref, type KakaoAt, type PatientsTool } from './tools'
+import { UisPatients } from './UisPatients'
 import { usePatientsWorkerObject } from './usePatientsWorker'
 import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 
@@ -48,7 +49,6 @@ const REASON_OF: Partial<Record<BridgeState, Reason>> = {
   disconnected: 'disconnected',
 }
 
-const TOOL_ITEMS = PATIENTS_TOOLS.map(({ id, label, icon }) => ({ id, label, icon, href: toolHref(id) }))
 const KAKAO_FIRST: KakaoAt = { tab: 'wait', logToday: false }
 
 function ConnectFirst({ reason }: { reason: Reason }) {
@@ -186,7 +186,20 @@ function Opening({ tool }: { tool: PatientsTool }) {
   )
 }
 
-export function PatientsEntry({ tool: asked, kakao = KAKAO_FIRST }: { tool: PatientsTool; kakao?: KakaoAt }) {
+/** 의사랑 병원은 이 PC의 의사랑 자료로(spec uis-helper REQ-18115), 그 밖은 비트 통로로 그린다 */
+export function PatientsEntry(props: { tool: PatientsTool; kakao?: KakaoAt }) {
+  const pull = useUisPull()
+  const clinic = useClinicProfile()
+  const uis = pull.on || (clinic.state === 'ready' && clinic.profile.emr === 'uisarang')
+  return (
+    <div>
+      <PageHeadline size="hero" eyebrow="환자">환자</PageHeadline>
+      {uis ? <UisPatients tool={props.tool} pull={pull} /> : <BitPatients {...props} />}
+    </div>
+  )
+}
+
+function BitPatients({ tool: asked, kakao = KAKAO_FIRST }: { tool: PatientsTool; kakao?: KakaoAt }) {
   const worker = usePatientsWorkerObject()
   const revisitSettings = useRevisitSettings()
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
@@ -194,22 +207,9 @@ export function PatientsEntry({ tool: asked, kakao = KAKAO_FIRST }: { tool: Pati
   const items = TOOL_ITEMS.filter(({ id }) => (id !== 'gcal' || gcalOn) && (id !== 'kakao' || !kakaoHidden))
   // 도구 줄에 없는 도구(켜져 있지 않은 ?tool=gcal · 숨겨진 ?tool=kakao)는 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
   const tool: PatientsTool = items.some(({ id }) => id === asked) ? asked : 'followup'
-  const [messagesOpened, setMessagesOpened] = useState(tool === 'messages')
-  if (tool === 'messages' && !messagesOpened) setMessagesOpened(true)
   return (
-    <div>
-      <PageHeadline size="hero" eyebrow="환자">환자</PageHeadline>
-      <div className="mt-3">
-        <ToolRow label="환자 도구" items={items} current={tool} />
-      </div>
-      <div className="mt-6 max-md:mt-4">
-        {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} kakao={kakao} /> : <Opening tool={tool} />}
-        {messagesOpened && (
-          <ToolSlot tool="messages" hidden={tool !== 'messages'}>
-            <MessagesTool today={todayInKorea()} active={tool === 'messages'} />
-          </ToolSlot>
-        )}
-      </div>
-    </div>
+    <PatientsFrame items={items} tool={tool}>
+      {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} kakao={kakao} /> : <Opening tool={tool} />}
+    </PatientsFrame>
   )
 }

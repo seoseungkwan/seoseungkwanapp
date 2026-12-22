@@ -7,7 +7,7 @@ import { pickOrders } from '@/lib/patients/nextOrder'
 import { lapsedPaste, lapsedView } from '@/lib/patients/lapsed'
 import { askedOf, ingestRecall, prepareRx, recallCompute, recallCopyLines, recallCoverage, recallPhones, recallSelect, recallStatus, validateHistory } from '@/lib/patients/recall'
 import type { RecallItem, RecallRule } from '@/lib/patients/recall'
-import { copyRows, countOn, firstPick, missed, missedPaste, missedRange, reservationPaste, upcoming } from '@/lib/patients/reservations'
+import { copyRows, countOn, firstPick, knowsDay, missed, missedPaste, missedRange, reservationPaste, upcoming } from '@/lib/patients/reservations'
 import type * as ExcelLib from '@/lib/patients/excel'
 import { REVISIT_COLUMNS, revisitMarkKey } from '@/lib/patients/revisit'
 import { PatientsSourceError } from '@/lib/patients/sourceError'
@@ -29,6 +29,7 @@ import type {
   RecallHistory,
   RecallRow,
   RecallView,
+  ReservationCounts,
   ReservationData,
   ReservationFilters,
   ReservationListView,
@@ -564,7 +565,7 @@ export function filterRecall(view: RecallView, f: RecallFilters, today: string):
 // marks가 null이면 저장을 못 불러온 것이다: 표시는 모두 꺼져 있고 marksLoaded false
 
 /** 읽은 뒤 한 번: 처음 고를 날과 [내일]·[모레] 단추의 인원수(그 날 문자 보낼 예약 수) */
-export function reservationsHead(data: ReservationData, today: string): { pick: ReservationPick; dayCounts: { tomorrow: number; after: number } } {
+export function reservationsHead(data: ReservationData, today: string): { pick: ReservationPick; dayCounts: ReservationCounts } {
   return { pick: firstPick(data, today), dayCounts: { tomorrow: countOn(data, addDays(today, 1)), after: countOn(data, addDays(today, 2)) } }
 }
 
@@ -576,6 +577,7 @@ export function reservationsListView(data: ReservationData, today: string, f: Re
   const away = missed(data, range, f.notYetOnly)
   return {
     day,
+    ...(!knowsDay(data, day) && { unknown: true as const }),
     rows,
     copy: { list: reservationPaste(copied, f.withDate, day), keys: copied.map((row) => row.key) },
     missed: { range, rows: away.rows, summary: away.summary, copy: { list: missedPaste(away.rows), count: away.rows.filter((row) => row.phone).length } },

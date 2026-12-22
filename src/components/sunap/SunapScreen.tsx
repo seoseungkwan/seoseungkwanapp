@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBridge } from '@/components/claim/useBridge'
+import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useShortNotice } from '@/components/library/ShortNotice'
@@ -196,7 +197,10 @@ function LedgerView({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ActionProblem | null>(null)
   const { notice, say } = useShortNotice()
-  const share = useSunapShare({ day, api, hold: busy, onServerDay: server.setClosed, say })
+  // 의사랑 병원은 고친 칸 · 고정값(차트번호가 든 줄)을 서버와 주고받지 않는다. 어느 병원인지 읽는 동안에도 보내지 않는다(spec uis-helper AC-18115.7)
+  const clinic = useClinicProfile()
+  const alone = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
+  const share = useSunapShare({ day, api, hold: busy, onServerDay: server.setClosed, say, ...((alone || clinic.state === 'loading') && { off: true }) })
 
   // 설정·처방 묶음은 이 화면을 열 때 한 번(실패하면 [다시 불러오기])
   useEffect(() => {
@@ -236,7 +240,7 @@ function LedgerView({
   }
 
   async function closeDay() {
-    if (busy || view === null) return
+    if (busy || view === null || clinic.state === 'loading') return
     setBusy(true)
     setProblem(null)
     try {
@@ -245,7 +249,7 @@ function LedgerView({
       const result = await api.close()
       if ('code' in result) return setProblem({ kind: 'code', code: codeOf(result.code, 'E-STORE-FAILED') })
       try {
-        await saveSunapFixed(supabaseBrowser(), result.day, { late: result.late, fixed: result.fixed })
+        if (!alone) await saveSunapFixed(supabaseBrowser(), result.day, { late: result.late, fixed: result.fixed })
         await closeSunapDay(supabaseBrowser(), result.day, result.totals, result.late)
         server.setClosed({ day: result.day, closedAt: new Date().toISOString(), late: result.late, totals: result.totals })
       } catch {
@@ -301,8 +305,8 @@ function LedgerView({
         <button type="button" disabled={!settings} className={ds.button.secondary} onClick={() => setSettingsOpen(true)}>
           설정
         </button>
-        {!closed && <ShareStatusText status={share.status} savedAt={share.savedAt} />}
-        {!closed && (
+        {!closed && !alone && <ShareStatusText status={share.status} savedAt={share.savedAt} />}
+        {!closed && !alone && (
           <button
             type="button"
             disabled={view === null || api.loading || busy}
@@ -332,8 +336,14 @@ function LedgerView({
         )}
       </DayBar>
       <LockLine>
-        환자 이름은 이 PC에서 비트로만 읽고 서버에 올리지 않아요. 고친 칸은 고칠 때마다 <b className="font-semibold text-ink">차트번호와 함께 서버에 저장돼</b> 병원의 다른 비트 PC에서도
-        보여요.
+        {alone ? (
+          '환자 이름과 고친 칸은 이 PC에만 두고 서버에 올리지 않아요. 마감하면 합계 숫자만 올라가요.'
+        ) : (
+          <>
+            환자 이름은 이 PC에서 비트로만 읽고 서버에 올리지 않아요. 고친 칸은 고칠 때마다 <b className="font-semibold text-ink">차트번호와 함께 서버에 저장돼</b> 병원의 다른 비트 PC에서도
+            보여요.
+          </>
+        )}
       </LockLine>
       {!closed && share.status === 'failed' && <ShareFailed />}
       {share.others > 0 && <ShareOthers count={share.others} />}

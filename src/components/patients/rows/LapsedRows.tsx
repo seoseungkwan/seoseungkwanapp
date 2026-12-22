@@ -30,6 +30,8 @@ const MARK_WORD = 'whitespace-nowrap text-small text-ink-2'
 const Phone = ({ phone }: { phone: string }) => (phone ? <>{phone}</> : <span className="text-muted">번호 없음</span>)
 const Name = ({ name }: { name: string }) => (name ? <>{name}</> : <span className="text-muted">이름 없음</span>)
 const Reserved = ({ row }: { row: LapsedRow }) => (row.reserved ? <span className={ds.chip.accent}>예약 있음</span> : null)
+/** 의사랑: 자료보다 앞에도 오신 분은 정확한 수를 모른다 → 'N번 이상' */
+const visitsText = ({ visits, atLeast }: LapsedRow) => `${visits}번${atLeast ? ' 이상' : ''}`
 const DaysAgo = ({ row }: { row: LapsedRow }) => <span className="text-muted">{formatCount(row.daysAgo)}일 전</span>
 
 // 마지막 진료(AC-2804.6): 처방 추세 묶음 이름(Worker가 묶음 차례로 준다)을 잇고, 묶음이 없으면 처방 이름을 흐리게
@@ -139,7 +141,7 @@ export function LapsedRows({
                     <td className={ds.table.td}>
                       <LastRx row={row} />
                     </td>
-                    <td className={ds.table.tdNum}>{row.visits}번</td>
+                    <td className={ds.table.tdNum}>{visitsText(row)}</td>
                     <td className={ds.table.td}>
                       <Reserved row={row} />
                     </td>
@@ -181,7 +183,7 @@ export function LapsedRows({
                 마지막 진료 <LastRx row={row} />
               </p>
               <p className={PHONE_NOTE}>
-                <Phone phone={row.phone} /> · {row.visits}번 오심
+                <Phone phone={row.phone} /> · {visitsText(row)} 오심
               </p>
               {code && (
                 <div className="mt-2">

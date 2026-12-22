@@ -21,6 +21,7 @@ import {
   type InvItemChanges,
   type InvItemFields,
 } from '@/types/inventory'
+import { useRxSource } from './rxSource'
 
 // 물품 더하기·고치기 판 (spec inventory REQ-7506 AC-7506.2, REQ-7514 AC-7514.5, design.md 6절, 시안 ?s=edit).
 // 오른쪽 판(예약 탭 AddPanel의 Drawer 모양, 460px)이고 [취소]·[저장]이다. 칸 검사에 걸리면 칸 아래 오류 글이고 보내지 않는다.
@@ -259,6 +260,7 @@ export function ItemForm({ mode, item, categories, items, today, onDone }: ItemF
   const changed = useRef(false)
   const aliasRun = useRef(0)
   const hideId = useId()
+  const { codeWord } = useRxSource()
 
   const itemId = item?.id ?? null
   const readAliases = useCallback(async () => {
@@ -405,14 +407,14 @@ export function ItemForm({ mode, item, categories, items, today, onDone }: ItemF
 
       {mode === 'edit' && item.bitCode !== null && !unlinked && (
         <div className={ds.field} data-field>
-          <span className={ds.label}>비트 코드</span>
+          <span className={ds.label}>{codeWord}</span>
           <div className={ds.readonly}>
             <span className="min-w-0 flex-1 truncate font-semibold text-ink">{item.bitCode}</span>
             <button type="button" className={ds.button.ghostSmall} aria-busy={unlinking || undefined} onClick={() => void unlink()}>
               연결 끊기
             </button>
           </div>
-          <p className={ds.help}>[비트 코드에서 고르기]로 이어진 코드예요. 끊으면 그 목록에서 다시 고를 수 있어요.</p>
+          <p className={ds.help}>{`[${codeWord}에서 고르기]로 이어진 코드예요. 끊으면 그 목록에서 다시 고를 수 있어요.`}</p>
           {bitError && <ErrorCard code={bitError} />}
         </div>
       )}

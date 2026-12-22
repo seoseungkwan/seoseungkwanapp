@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { ds } from '@/components/ui/classes'
-import { shortDay } from '@/lib/patients/reservations'
+import { shortDay, timeText } from '@/lib/patients/reservations'
 import type { MissedRow, ReservationRow } from '@/types/patients'
 import { dayLabel } from '../periods'
 import { CheckMark, ErrorLine } from './FollowupRows'
@@ -10,7 +10,8 @@ import { CheckMark, ErrorLine } from './FollowupRows'
 // PC 표와 휴대폰 줄은 칸 차례가 달라 따로 그리고 폭으로 하나만 보인다. 보냄 체크는 F/U 연락함과 같은 모양이고 Worker 값 그대로다(답이 오기 전에는 바뀌지 않는다)
 
 const HEADS = ['보냄', '예약 시각', '이름', '전화']
-const MISSED_HEADS = ['예약한 때', '이름', '전화', '비트 표시', '그 뒤']
+const BIT_MARK_HEAD = '비트 표시'
+const MISSED_HEADS = ['예약한 때', '이름', '전화', BIT_MARK_HEAD, '그 뒤']
 const MARK_FAILED = '보냄 표시를 저장하지 못했어요. 다시 눌러 주세요.'
 // 지난 예약 칸은 처음에 10건까지 보인다(AC-2803.5)
 const SHOWN = 10
@@ -122,7 +123,7 @@ export function ReservationRows({
                     <td className={CHECK_CELL}>
                       <TableMark {...markProps(row)} />
                     </td>
-                    <td className={ds.table.td}>{row.time}</td>
+                    <td className={ds.table.td}>{timeText(row.time)}</td>
                     <td className={ds.table.td}>
                       <Name name={row.name} />
                     </td>
@@ -158,7 +159,7 @@ export function ReservationRows({
                 <PhoneMark {...markProps(row)} />
               </div>
               <p className={PHONE_LINE}>
-                {row.time} · <Phone phone={row.phone} />
+                {timeText(row.time)} · <Phone phone={row.phone} />
               </p>
               {code && (
                 <div className="mt-2">
@@ -184,30 +185,34 @@ export function NoPhoneBox({ rows }: { rows: readonly ReservationRow[] }) {
       </p>
       {missing.map((row) => (
         <p key={row.key} className="mt-0.5">
-          {row.name || '이름 없음'} · {row.time}
+          {row.name || '이름 없음'} · {timeText(row.time)}
         </p>
       ))}
     </div>
   )
 }
 
-// 비트 표시: 예약 취소(회색) · 예약 그대로(주황). 글자가 늘 있어 색만으로 나타내지 않는다
-const MarkChip = ({ row }: { row: MissedRow }) => <span className={row.mark === '예약 취소' ? ds.chip.neutral : ds.chip.warning}>{row.mark}</span>
+// 비트 표시: 예약 취소(회색) · 예약 그대로(주황). 글자가 늘 있어 색만으로 나타내지 않는다. 의사랑 표에는 없다(null)
+const MarkChip = ({ row }: { row: MissedRow }) => row.mark !== null && <span className={row.mark === '예약 취소' ? ds.chip.neutral : ds.chip.warning}>{row.mark}</span>
+
+/** 예약한 때. 시각을 모르면(의사랑) 날짜만 */
+const missedAt = ({ day, time }: MissedRow) => (time === null ? dayLabel(day) : `${dayLabel(day)} ${time}`)
 
 // 그 뒤: 처음 오신 날(초록) · 아직 안 오심(흐림)
 const After = ({ row }: { row: MissedRow }) =>
   row.after ? <span className="font-medium text-positive">{shortDay(row.after)}에 오심</span> : <span className="text-muted">아직 안 오심</span>
 
-/** 지난 예약 중 안 오신 분 표(AC-2803.5). 받은 차례 그대로(예약한 때가 늦은 차례)이고 expanded가 아니면 10건까지 */
-export function MissedRows({ rows, expanded, emptyText }: { rows: readonly MissedRow[]; expanded: boolean; emptyText: string }) {
+/** 지난 예약 중 안 오신 분 표(AC-2803.5). 받은 차례 그대로(예약한 때가 늦은 차례)이고 expanded가 아니면 10건까지. marked가 거짓이면 비트 표시 칸이 없다(의사랑) */
+export function MissedRows({ rows, expanded, emptyText, marked = true }: { rows: readonly MissedRow[]; expanded: boolean; emptyText: string; marked?: boolean }) {
   const shown = expanded ? rows : rows.slice(0, SHOWN)
+  const heads = marked ? MISSED_HEADS : MISSED_HEADS.filter((head) => head !== BIT_MARK_HEAD)
   return (
     <>
       <div className={MISSED_WRAP}>
         <table className={ds.table.table}>
           <thead>
             <tr>
-              {MISSED_HEADS.map((head) => (
+              {heads.map((head) => (
                 <th key={head} scope="col" className={ds.table.th}>
                   {head}
                 </th>
@@ -217,25 +222,25 @@ export function MissedRows({ rows, expanded, emptyText }: { rows: readonly Misse
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={MISSED_HEADS.length} className={ds.table.emptyRow}>
+                <td colSpan={heads.length} className={ds.table.emptyRow}>
                   {emptyText}
                 </td>
               </tr>
             )}
             {shown.map((row) => (
               <tr key={row.key} className={ds.table.row}>
-                <td className={ds.table.td}>
-                  {dayLabel(row.day)} {row.time}
-                </td>
+                <td className={ds.table.td}>{missedAt(row)}</td>
                 <td className={ds.table.td}>
                   <Name name={row.name} />
                 </td>
                 <td className={ds.table.tdSub}>
                   <Phone phone={row.phone} />
                 </td>
-                <td className={ds.table.td}>
-                  <MarkChip row={row} />
-                </td>
+                {marked && (
+                  <td className={ds.table.td}>
+                    <MarkChip row={row} />
+                  </td>
+                )}
                 <td className={ds.table.td}>
                   <After row={row} />
                 </td>
@@ -256,7 +261,7 @@ export function MissedRows({ rows, expanded, emptyText }: { rows: readonly Misse
               <MarkChip row={row} />
             </div>
             <p className={PHONE_LINE}>
-              {dayLabel(row.day)} {row.time} · <Phone phone={row.phone} />
+              {missedAt(row)} · <Phone phone={row.phone} />
             </p>
             <p className={PHONE_NOTE}>
               <After row={row} />

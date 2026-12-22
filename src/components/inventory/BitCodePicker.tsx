@@ -7,8 +7,9 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { bitCodeList, searchBitCodes, type BitCode } from '@/lib/inventory/bitCodes'
 import { normalizeName } from '@/lib/inventory/names'
-import { addBitItems, listBitCodeMonths, loadInventory } from '@/lib/storage/inventory'
+import { addBitItems, loadInventory } from '@/lib/storage/inventory'
 import type { InvBitMonth, InvCategory } from '@/types/inventory'
+import { useRxSource, type RxSource } from './rxSource'
 
 // 비트 코드에서 고르기 판 (spec inventory REQ-7514 AC-7514.4, design.md 6절 TASK-14, 시안 docs/mockups/inventory ?s=bit·bit-empty).
 // 가운데 창(시안 .dlg 640px, 사진 보기 창과 같은 틀). 열리면 스스로 물품(loadInventory)과 통계에 저장된 처방 코드(listBitCodeMonths)를 읽어
@@ -23,7 +24,10 @@ type Ready = { kind: 'ready'; categories: InvCategory[]; codes: BitCode[]; span:
 type View = { kind: 'loading' } | { kind: 'failed' } | Ready
 type SaveError = 'E-INV-SAVE-FAILED' | 'E-INV-DUPLICATE'
 
-const EMPTY_TEXT = '불러온 처방 코드가 없어요. 통계에서 비트 자료를 불러오면 고를 수 있어요.'
+const EMPTY_TEXT: Record<RxSource['emr'], string> = {
+  bit: '불러온 처방 코드가 없어요. 통계에서 비트 자료를 불러오면 고를 수 있어요.',
+  uis: '불러온 처방 코드가 없어요. 의사랑 PC의 대시보드에서 [자료 불러오기]를 하면 고를 수 있어요.',
+}
 
 // 시안 .inp.sm(36px, 표 위 작은 칸). 찾기 칸은 왼쪽에 돋보기 자리(32px)를 둔다
 const SMALL_FIELD =
@@ -49,8 +53,8 @@ function spanOf(months: readonly InvBitMonth[]): string | null {
   return from.slice(0, 4) === to.slice(0, 4) ? `${monthText(from)} ~ ${Number(to.slice(5, 7))}월` : `${monthText(from)} ~ ${monthText(to)}`
 }
 
-async function readPicker(): Promise<Ready | 'failed'> {
-  const [inventory, months] = await Promise.all([loadInventory(), listBitCodeMonths()])
+async function readPicker(source: RxSource): Promise<Ready | 'failed'> {
+  const [inventory, months] = await Promise.all([loadInventory(), source.codeMonths()])
   if (inventory === 'failed' || months === 'failed') return 'failed'
   return { kind: 'ready', categories: inventory.categories, codes: bitCodeList(months, inventory.items), span: spanOf(months) }
 }
@@ -83,6 +87,8 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const savingRef = useRef(false)
+  const source = useRxSource()
+  const bit = source.emr === 'bit'
 
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [readCount, setReadCount] = useState(0)
@@ -94,7 +100,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
 
   useEffect(() => {
     let live = true
-    void readPicker().then((result) => {
+    void readPicker(source).then((result) => {
       if (!live) return
       if (result === 'failed') {
         setView({ kind: 'failed' })
@@ -106,7 +112,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
     return () => {
       live = false
     }
-  }, [readCount])
+  }, [readCount, source])
 
   // 열리면 창에, 목록이 보이면 찾기 칸에 초점
   const hasList = view.kind === 'ready' && view.codes.length > 0
@@ -164,7 +170,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
   const head = (
     <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-3 pl-5">
       <h2 id={titleId} className="text-subtitle font-semibold text-ink">
-        비트 코드에서 고르기
+        {`${source.codeWord}에서 고르기`}
       </h2>
       <button type="button" aria-label="닫기" className={`${ds.button.ghostSmall} text-muted`} onClick={onClose}>
         <Icon name="x" />
@@ -204,7 +210,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
     body = (
       <>
         <div className="grid flex-1 place-items-center px-8 py-12 text-center text-body text-ink-2">
-          <p>{EMPTY_TEXT}</p>
+          <p>{EMPTY_TEXT[source.emr]}</p>
         </div>
         {closeFoot}
       </>
@@ -229,7 +235,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
               className={`${SMALL_FIELD} w-full pr-2 pl-8`}
             />
           </div>
-          {view.span !== null && <p className={`${ds.help} mt-1.5`}>{`통계에서 불러온 비트 자료(${view.span})의 처방 코드예요. 많이 쓴 차례.`}</p>}
+          {view.span !== null && <p className={`${ds.help} mt-1.5`}>{bit ? `통계에서 불러온 비트 자료(${view.span})의 처방 코드예요. 많이 쓴 차례.` : `이 PC에 불러온 의사랑 자료(${view.span})의 처방 코드예요. 많이 나간 차례.`}</p>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <table className={ds.table.table}>
@@ -244,9 +250,11 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
                 <th scope="col" className={`${ds.table.th} ${HEAD_STICKY}`}>
                   코드
                 </th>
-                <th scope="col" className={NUM_HEAD}>
-                  쓴 건수
-                </th>
+                {bit && (
+                  <th scope="col" className={NUM_HEAD}>
+                    쓴 건수
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -279,7 +287,7 @@ export function BitCodePicker({ onAdded, onClose }: Props) {
                       {twin && <span className={`${ds.chip.neutral} ml-1.5`}>같은 이름 고름</span>}
                     </td>
                     <td className={CODE_CELL}>{c.code}</td>
-                    <td className={off ? `${ds.table.tdSub} text-right tabular-nums` : ds.table.tdNum}>{`${formatCount(c.count)}건`}</td>
+                    {bit && <td className={off ? `${ds.table.tdSub} text-right tabular-nums` : ds.table.tdNum}>{`${formatCount(c.count)}건`}</td>}
                   </tr>
                 )
               })}
