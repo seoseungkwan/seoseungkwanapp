@@ -133,10 +133,11 @@ export function requestLoad(
     keep?: boolean
     sunap?: StatsSunapGroups | null
     monthOnce?: MonthOnceAsk
+    report?: false
   },
   opts: { timeoutMs?: number } = {},
 ): Promise<StatsLoaded> {
-  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce } = req
+  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce, report } = req
   const request: StatsLoadRequest = {
     type: 'load',
     streamId,
@@ -148,6 +149,7 @@ export function requestLoad(
     ...(keep === false ? { keep: false } : {}),
     ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
     ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
+    ...(report === false ? { report } : {}),
   }
   return ask(worker, request, (message) => (message.type === 'loaded' ? message.view : undefined), opts.timeoutMs)
 }

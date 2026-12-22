@@ -49,6 +49,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('통로 상태 듣기(onState)', () => {
+  it('AC-18205.5: onState를 주면 연 통로의 상태가 바뀔 때마다 알린다(묻는 것이 없는 동안의 끊김도). 통로에는 넘기지 않는다', async () => {
+    loopback('granted')
+    const onState = vi.fn()
+    const lane = openHelper({ allowPrompt: true, route: 'direct', onState })
+    await lane.hello()
+    expect(made[0]!.onState.mock.calls).toEqual([[onState]])
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: undefined, direct: 'granted', allowPrompt: true })
+  })
+})
+
 describe('connectHelper (AC-10804.1·AC-10804.5·AC-10804.6)', () => {
   it('AC-10804.1: 크롬에 우리 확장이 있으면(chrome.runtime) 허용은 묻지 않고 지금 길(확장)로 연다', async () => {
     vi.stubGlobal('chrome', { runtime: RUNTIME })

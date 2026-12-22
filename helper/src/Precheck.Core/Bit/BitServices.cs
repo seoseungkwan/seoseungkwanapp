@@ -1,4 +1,5 @@
 using System;
+using Precheck.Core.Quiet;
 using Precheck.Core.Registration;
 
 namespace Precheck.Core.Bit;
@@ -18,7 +19,8 @@ public sealed class BitServices
         Func<DateTime>? today = null,
         Func<string>? newProfileId = null,
         IStatsScreens? screens = null,
-        IHospitalPick? pick = null)
+        IHospitalPick? pick = null,
+        UploadKeyStore? uploadKeys = null)
     {
         Locator = locator ?? throw new ArgumentNullException(nameof(locator));
         Connector = connector ?? throw new ArgumentNullException(nameof(connector));
@@ -29,7 +31,11 @@ public sealed class BitServices
         NewProfileId = newProfileId ?? RandomProfileId;
         Screens = screens;
         Pick = pick;
+        UploadKeys = uploadKeys;
     }
+
+    /// <summary>올리기 열쇠 자리(spec quiet-upload REQ-18203). 없으면 bit.check의 uploadKey에 늘 빈 글자로 답한다.</summary>
+    public UploadKeyStore? UploadKeys { get; }
 
     /// <summary>병원 고르기 창(AC-005.19). 없으면 범위가 여럿일 때 TASK-46 그대로 계정 → 최근 내원으로 고르고 못 정하면 E-BIT-REG-MANY.</summary>
     public IHospitalPick? Pick { get; }

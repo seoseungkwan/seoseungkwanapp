@@ -121,7 +121,10 @@ vi.mock('./snapMode', async (importOriginal) => {
 // 기본은 고른 처방 없음([])
 const { readRxPicks } = vi.hoisted(() => ({ readRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks, addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
+const { giveUploadKey } = vi.hoisted(() => ({ giveUploadKey: vi.fn() }))
+vi.mock('./keyIssue', () => ({ giveUploadKey }))
 beforeEach(() => {
+  giveUploadKey.mockReset().mockResolvedValue(undefined)
   readRxPicks.mockReset()
   readRxPicks.mockResolvedValue([])
 })
@@ -1082,7 +1085,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(connectScreenBridge).toHaveBeenCalledTimes(6)
   })
 
-  // 처방이 든 묶음 하나(지어낸 코드) — 치료 현황 일 후보. through_day를 '2026-12-03'으로 두면 12월 3일·4일 둘 다 그날 두 번째 열기 모양이다
+  // 처방이 든 묶음 하나(지어낸 코드) — 치료 현황 일 후보. through_day를 '2026-12-03'으로 두면 12월 3일·4일 둘 다 어제까지 이미 올라온 날(조용한 쪽이 먼저 돈 날) 모양이다
   const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
   // 첫 통계 읽기 안에서 시계를 ms만큼 밀어 5분 한도를 넘긴다(시계만 바꾸고 시계 일은 그대로)
   const slowFirstLoad = (ms: number) =>
@@ -1091,7 +1094,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
       return view(worker, req)
     })
 
-  it('AC-2501.8 5분 한도로 남은 일을 두고 끝나면 같은 날 다음 날짜 확인에서 이어 하고, 그 run만 again이라 그날 두 번째 열기 모양이어도 치료 현황을 묻는다', async () => {
+  it('AC-2501.8 5분 한도로 남은 일을 두고 끝나면 같은 날 다음 날짜 확인에서 이어 하고, AC-18204.4 어제까지 이미 올라온 날이어도 치료 현황을 묻는다', async () => {
     vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -1113,7 +1116,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(connectScreenBridge).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-2501.8·AC-10038.2 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이고, AC-10038.1 그 새 날짜 run이 화면에 비켜 같은 날 다시 시작하면 참이다(치료 현황을 묻는다)', async () => {
+  it('AC-2501.8·AC-10038.2 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작해도(AC-18204.4) 그 run이 화면에 비켜 같은 날 다시 시작해도 AC-10038.1 치료 현황을 묻는다', async () => {
     vi.setSystemTime(new Date('2026-12-03T14:40:00Z')) // 한국 23:40 — 첫 run 안에서 시계가 7분 30초 앞선다
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -1147,7 +1150,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(requestInjWeek).toHaveBeenCalled()
   })
 
-  it('AC-10038.1: 화면에 비켜(lane-busy) 끝난 run이 같은 날 통로가 풀려 다시 돌면 again 참이라, 그날 두 번째 열기 모양이어도 치료 현황을 묻는다', async () => {
+  it('AC-10038.1: 화면에 비켜(lane-busy) 끝난 run이 같은 날 통로가 풀려 다시 돌면 어제까지 이미 올라온 날이어도 치료 현황을 묻는다', async () => {
     vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -1163,7 +1166,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(todays()).toEqual(new Set(['2026-12-03']))
   })
 
-  it('AC-10038.2: 화면에 비켜 기다리던 중 한국 날짜가 바뀐 뒤 다시 돌면 again 거짓이다(치료 현황을 묻지 않음)', async () => {
+  it('AC-10038.2: 화면에 비켜 기다리던 중 한국 날짜가 바뀐 뒤 다시 돌아도 AC-18204.4 그날 첫 실행이라 치료 현황을 묻는다(앞서는 묻지 않았다 — 조용한 쪽이 먼저 돈 날에 빠지지 않게 바꿈)', async () => {
     vi.setSystemTime(new Date('2026-12-03T14:57:00Z')) // 한국 23:57 — 날짜 확인은 00:02부터라 그 사이 새 날짜 시작이 없다
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -1179,7 +1182,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     await untilDone(1)
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
     expect(todays()).toEqual(new Set(['2026-12-04']))
-    expect(requestInjWeek).not.toHaveBeenCalled()
+    expect(requestInjWeek).toHaveBeenCalled()
   })
 })
 
@@ -1278,5 +1281,54 @@ describe('AC-12702.1 AutoUpload — 끝나면 저장본 다시 읽기 신호', (
     await settled()
     await settled()
     expect(heard).not.toHaveBeenCalled()
+  })
+})
+
+// 올리기 열쇠 맡기(spec quiet-upload REQ-18204)는 언제 · 무엇을 주고 부르는지만 본다(일은 keyIssue.test.ts가 본다)
+describe('AC-18204.1 AutoUpload — 올리기가 끝나면 올리기 열쇠를 맡긴다', () => {
+  it('AC-18204.1 로그인한 사용자로 올리기를 마친 뒤 한 번 부르고 화면에는 아무것도 없다', async () => {
+    world.userId = 'user-key-a'
+    const { container } = await opened()
+    await untilReport()
+    await vi.waitFor(() => expect(giveUploadKey).toHaveBeenCalledTimes(1), { timeout: 30_000, interval: 10 })
+    const [deps] = giveUploadKey.mock.calls[0] as [{ userId: string; today: string; open: () => unknown }]
+    expect([deps.userId, deps.today]).toEqual(['user-key-a', todayInKorea()])
+    const before = world.bridges
+    deps.open()
+    await settled()
+    expect(world.bridges).toBe(before + 1)
+    expect(connectScreenBridge.mock.lastCall).toMatchObject([{ allowPrompt: false, retryBusy: false }])
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('AC-18204.2 세션이 없거나 · 병원 계획이 없거나 · 보는 중이면 부르지 않는다', async () => {
+    await opened()
+    await untilReport()
+    await settled()
+    cleanup()
+    world.userId = 'user-key-b'
+    as('none')
+    await opened()
+    await settled()
+    cleanup()
+    as('owner')
+    cookie = `ssk_view=${KEY}`
+    await opened()
+    await settled()
+    expect(giveUploadKey).not.toHaveBeenCalled()
+  })
+
+  it('AC-18204.3 비트 화면이 통로를 쓰는 중이라 못 올렸으면 그때는 부르지 않는다', async () => {
+    world.userId = 'user-key-c'
+    const onFree = () => {}
+    enterScreen(onFree)
+    try {
+      await opened()
+      await settled()
+      expect(giveUploadKey).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+      leaveScreen()
+    }
   })
 })

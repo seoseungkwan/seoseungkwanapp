@@ -243,6 +243,7 @@ export function BitDashboard({
   const yesterday = addDays(today, -1)
   const viewedLatest = readOnly && status.kind === 'data' ? lastBusyDay(status.days, today) : null
   const firstDay = savedLatest ?? (readOnly ? (viewedLatest ?? yesterday) : today)
+  // picked null = 처음 날을 따라간다. 보는 중에는 5분마다 다시 읽어 처음 날이 어제 → 오늘로 바뀔 수 있어, 직접 고른 지난날은 처음 날과 같아도 기억한다(quiet-upload AC-18208.5)
   const selected = picked !== null && inDateRange(picked, today) ? picked : firstDay
 
   useEffect(() => {
@@ -341,7 +342,7 @@ export function BitDashboard({
         emptyChip={emptyChip}
         emptyText={emptyText}
         emptyNote={emptyNote}
-        dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay ? null : day)} />}
+        dateLine={<DateControl today={today} selected={selected} onChange={(day) => setPicked(day === firstDay && !(readOnly && day !== today) ? null : day)} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
         statsLink={!hiddenTabs.includes('/stats')}
@@ -424,3 +425,4 @@ export { InventoryAlertCard }
 // 새 경쟁 의원 알림(location AC-7915.2)도 같은 까닭으로 이 파일을 거친다: 읽기 훅과 줄 그림은 LiveDashboard가 쓰고, 여기서는 내보내기만 한다(부르지 않음)
 export { LocationAlert } from '@/components/dashboard/location/LocationAlert'
 export { useLocationWatch } from '@/components/dashboard/location/useLocationWatch'
+export { useViewRefresh } from './useViewRefresh'

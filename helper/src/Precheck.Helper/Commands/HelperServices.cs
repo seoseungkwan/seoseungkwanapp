@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Threading;
 using Precheck.Core.Bit;
+using Precheck.Core.Input;
 using Precheck.Core.Protocol;
+using Precheck.Core.Quiet;
 using Precheck.Core.Registration;
 using Precheck.Windows;
 
@@ -17,22 +20,46 @@ internal static class HelperServices
     public static string DataDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seoseungkwan", "PrecheckHelper", "data");
 
-    public static BitServices Create()
+    /// <summary>올리기 열쇠를 읽을 수 있는 때(spec quiet-upload AC-18203.3). 창구 모드의 조용한 올리기만 연다. 이 프로그램에 하나다.</summary>
+    public static QuietGate QuietGate { get; } = new QuietGate();
+
+    /// <summary>올리기 열쇠 자리(<c>data\upload-key.dat</c>, DPAPI CurrentUser + 따로 둔 구분자).</summary>
+    private static UploadKeyStore UploadKeys(bool quietLink) =>
+        new UploadKeyStore(DataDirectory(), new DpapiProtector(UploadKeyStore.EntropyBytes), QuietGate, quietLink);
+
+    /// <summary>조용한 올리기를 언제 몇 번 열었나(<c>data\quiet-upload.dat</c>).</summary>
+    public static QuietStateStore QuietStates() => new QuietStateStore(DataDirectory(), new DpapiProtector());
+
+    /// <summary>등록된 병원이 있나(spec quiet-upload AC-18207.7). 등록을 읽지 못하면 없는 것으로 본다.</summary>
+    public static bool IsRegistered() => Registered(NewStore()) != null;
+
+    /// <summary>등록된 병원이 있고 그 등록의 올리기 열쇠가 있나(AC-18203.6 · AC-18208.1).</summary>
+    public static bool CanUploadQuietly() => Registered(NewStore()) is HospitalRegistration registration && UploadKeys(quietLink: false).Has(registration.ProfileId);
+
+    private static RegistrationStore NewStore() => new RegistrationStore(DataDirectory(), new DpapiProtector());
+
+    /// <param name="signal">창구 연결의 신호. 조용한 브라우저의 연결이면(QuietStop) 올리기 열쇠를 읽을 수 있고, 비트 읽기를 도중에 멈출 수 있다. 네이티브 모드는 null.</param>
+    public static BitServices Create(HostSignal? signal = null)
     {
-        var store = new RegistrationStore(DataDirectory(), new DpapiProtector());
+        var store = NewStore();
         var locator = new InstallationLocator(AppDomain.CurrentDomain.BaseDirectory, () => RegisteredInstall(store));
         // 비트 통계 화면(claim.month의 83·83D·47 표)도 만들기만 한다. 화면 DLL은 claim.month를 처리할 때 처음 불러온다
         // 비트에 병원 범위가 여럿이면 등록 때 병원 고르기 창을 띄운다(AC-005.19)
-        return new BitServices(locator, new SqlBitConnector(), new VendorLogin(), new ConfirmWindow(), store, screens: new VendorGridExport(),
-            pick: new HospitalPickWindow());
+        IBitConnector bit = new SqlBitConnector();
+        if (signal?.QuietStop is CancellationToken stop) bit = new StoppableConnector(bit, stop);
+        return new BitServices(locator, bit, new VendorLogin(), new ConfirmWindow(), store, screens: new VendorGridExport(),
+            pick: new HospitalPickWindow(), uploadKeys: UploadKeys(signal?.QuietStop != null));
     }
 
-    /// <summary>등록해 둔 설치 위치(원본 '이전에 선택한 설치'). 등록을 읽지 못하면 없는 것으로 본다.</summary>
-    private static string? RegisteredInstall(RegistrationStore store)
+    /// <summary>등록해 둔 설치 위치(원본 '이전에 선택한 설치').</summary>
+    private static string? RegisteredInstall(RegistrationStore store) => Registered(store)?.InstallPath;
+
+    /// <summary>지금 등록. 읽지 못하면 없는 것으로 본다.</summary>
+    private static HospitalRegistration? Registered(RegistrationStore store)
     {
         try
         {
-            return store.Load()?.InstallPath;
+            return store.Load();
         }
         catch (HelperException)
         {

@@ -131,7 +131,7 @@ describe('새 판 배선 (글자 · 빌드)', () => {
     expect(host).toContain('new UpdateLoop(exe, options, serveLock, log)')
     expect(host).toContain('Started = updates.Start')
     expect(host).toMatch(/new DirectServer\(table, signal => NewSession\(table, signal, log, updates\.OnHello\)/)
-    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello)')
+    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal)')
     expect(host).not.toContain('Process.Start(')
   })
 

@@ -15,6 +15,12 @@ public sealed class HostSignal
     /// <summary>창구 모드에서 끊긴 뒤 입력을 이어 가는 가장 긴 시간(확장 relay.ts INPUT_KEEP_MS와 같음).</summary>
     public static readonly TimeSpan InputKeep = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// 도우미가 스스로 켠 조용한 브라우저의 연결이면 그 연결의 멈춤 신호(spec quiet-upload AC-18206.8): 사람에게 비킬 때 선다. 사람 연결 · 네이티브 모드는 null이다.
+    /// 창구가 연결을 가린 뒤, 처리기를 만들기 전에 넣는다.
+    /// </summary>
+    public CancellationToken? QuietStop { get; set; }
+
     private readonly TimeSpan keep;
     private readonly Func<DateTime> utcNow;
     private int closed;

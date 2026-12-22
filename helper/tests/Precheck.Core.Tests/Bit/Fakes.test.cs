@@ -158,6 +158,11 @@ internal sealed class FakeSession : FakeDb, IBitSession
 
     public int Disposed { get; private set; }
 
+    /// <summary>도는 문장을 끊어 달라고 한 수(조용한 쪽이 비킬 때).</summary>
+    public int Cancelled { get; private set; }
+
+    public void CancelQuery() => Cancelled++;
+
     public void Dispose() => Disposed++;
 }
 

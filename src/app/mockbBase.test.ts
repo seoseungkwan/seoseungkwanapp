@@ -464,14 +464,15 @@ describe('AC-17201.9: docs/ADR.md의 ADR-094', () => {
   const adr094 = () => {
     const text = doc()
     const start = text.indexOf('\n### ADR-094')
-    return start < 0 ? '' : text.slice(start + 1)
+    if (start < 0) return ''
+    const end = text.indexOf('\n### ADR-', start + 1)
+    return text.slice(start + 1, end < 0 ? undefined : end)
   }
 
-  it('AC-17201.9: ADR-094는 하나이고 ADR-093 다음, 문서 맨 끝에 결정 · 이유 · 트레이드오프로 적혀 있다', () => {
+  it('AC-17201.9: ADR-094는 하나이고 ADR-093 다음에 결정 · 이유 · 트레이드오프로 적혀 있다', () => {
     const text = doc()
     expect(text.split('\n').filter((line) => line.startsWith('### ADR-094'))).toHaveLength(1)
     expect(text.indexOf('### ADR-094')).toBeGreaterThan(text.indexOf('### ADR-093'))
-    expect(adr094().slice(1)).not.toMatch(/\n### ADR-/)
     for (const word of ['**결정**', '**이유**', '**트레이드오프**']) expect(adr094(), word).toContain(word)
   })
 

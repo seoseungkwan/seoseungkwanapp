@@ -1253,7 +1253,7 @@ describe('AC-10906.3·AC-10906.4 통째 저장 — 고른 처방 코드로 센 �
     },
   )
 
-  it('AC-10906.4 판을 모르는 초안은 옛 판 서명으로 세지만 hello 뒤 그 판으로 다시 세어 할 일을 정한다 — 새 도우미로 이미 저장한 달 열쇠는 다시 하지 않는다', async () => {
+  it('AC-10906.4 판을 모르는 초안은 저장 표시에 있는 서명으로 세고(AC-18204.5) hello 뒤 그 판으로 다시 세어 할 일을 정한다 — 새 도우미로 이미 저장한 달 열쇠는 다시 하지 않는다', async () => {
     expect(NEW_SIG).not.toBe(SIG)
     const { log, run } = setup({ stayCodes: [], hello: helloOf('0.20.0'), snapMarks: withSig(ONLY_DAY, NEW_SIG) })
     await run()

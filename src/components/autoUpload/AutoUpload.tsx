@@ -23,6 +23,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
 import { createStatsWorker } from '@/workers/statsClient'
 import { cohortFillOf } from './cohortFill'
+import { giveUploadKey } from './keyIssue'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
 import { snapModeOf } from './snapMode'
 
@@ -34,17 +35,22 @@ import { snapModeOf } from './snapMode'
 // (AC-8021.8, 마지막 검토 뒤 고침). 한 번에 하나만 돌고, 같은 날에는 다 끝난 뒤('ended') 다시 돌지 않는다.
 // 켜 둔 탭(spec upload-new-day REQ-2501): 5분마다 한국 날짜를 보고, 마지막으로 시작한 날과 다르면 다시 15초 · 보이는 중을 기다려 돈다.
 // 도는 중에 탭이 숨어 끊겼거나(끝날 때 보이는 중이 아님) 5분 한도로 남은 일이 있으면('more') 같은 날 다음 날짜 확인에서 다시 해 본다
-// (하루 CUT_RETRIES번까지, AC-2501.8). 이 같은 날 이어 하기 run과 화면에 비켜 끝난 뒤 같은 날 다시 하는 run만 again 참
-// (치료 현황·통째 저장 일도 넣음, AC-2502.2 · AC-10038.1).
+// (하루 CUT_RETRIES번까지, AC-2501.8).
+// 치료 현황 · 통째 저장(무거운 일, AC-2502.2 · AC-10038.1)은 이 탭이 그날 끝까지 돌기 전이면 어제까지 이미 다 올라와 있어도 넣는다(again 참, spec quiet-upload
+// AC-18204.4) — 도우미의 조용한 쪽이 먼저 돌아도 예약 쓰는 병원의 통째 저장과 비켜 남긴 치료 현황이 빠지지 않는다. 할지 말지는 저장 표시가 정한다.
+// 끝까지 돌았으면 그날 새로 고쳐도 되풀이하지 않는다(표시가 새것이 되지 않는 병원이 새로 고칠 때마다 비트를 길게 읽지 않게, AC-18204.5)
 // 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다.
 // 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3): 로그인 사용자 id(이 브라우저 세션)의 브라우저 저장소 표시를 injFill로 넘긴다
 // 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)도 같은 사용자 id로 만들어 snapMode로 넘긴다(큰 의원은 그 달 나눠 읽기)
+// 올리기가 끝나면 이 PC 도우미에 올리기 열쇠를 맡긴다(spec quiet-upload REQ-18204) — 그 뒤로는 웹앱을 안 열어도 도우미가 스스로 올린다
 
 export const START_DELAY_MS = 15_000
 // 날짜 확인 사이(AC-2501.1)와 숨어서 끊긴 뒤 같은 날 다시 해 보는 수(AC-2501.8)
 export const DAY_CHECK_MS = 5 * 60_000
 export const CUT_RETRIES = 3
+/** 탭 저장소 칸: 이 탭이 무거운 일까지 끝까지 돌린 한국 날짜(AC-18204.5) */
+export const HEAVY_DAY = 'ssk-upload-heavy-day'
 
 // 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6),
 // 통계 통째 저장 표시·저장도 표, 만든 줄 · 고른 처방 코드는 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6, new-stay AC-10906.3)
@@ -141,7 +147,23 @@ function noting(access: UploadAccess, saved: () => void): UploadAccess {
   }
 }
 
-async function startUpload(signal: AbortSignal, today: string, again: boolean, saved: () => void): Promise<RunEnd> {
+// 탭 저장소가 막힌 브라우저면 늘 '아직'이다
+function heavyDone(today: string): boolean {
+  try {
+    return sessionStorage.getItem(HEAVY_DAY) === today
+  } catch {
+    return false
+  }
+}
+function markHeavy(today: string): void {
+  try {
+    sessionStorage.setItem(HEAVY_DAY, today)
+  } catch {
+    // 적지 못하면 다음 새로 고침 때 표시를 보고 한 번 더 한다
+  }
+}
+
+async function startUpload(signal: AbortSignal, today: string, saved: () => void): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   // 확장이 있거나 크롬 허용이 이미 된(granted) PC만 돈다. 뒤에서는 크롬 묻는 창을 띄우지 않는다(spec helper-direct AC-10804.5)
   if (!(await canReachHelper())) return 'ended'
@@ -152,8 +174,17 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean, s
   const injFill = cohortFillOf(userId)
   const snapMode = snapModeOf(userId)
   if (signal.aborted) return 'ended'
-  return runUpload({
-    access: noting(picked.access, saved),
+  const access = noting(picked.access, saved)
+  let finished = false
+  const end = await runUpload({
+    access: {
+      ...access,
+      report: (tab, report) => {
+        // 도우미가 꺼졌거나 옛 판이라 못 한 것은 끝까지 돈 것이 아니다
+        finished = report.done && !/^E-(BRIDGE|HELPER)-/.test(report.error ?? '')
+        return access.report(tab, report)
+      },
+    },
     plan: picked.plan,
     readGroups: readGroupsWithPicks,
     open: () => {
@@ -169,10 +200,15 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean, s
     tab: crypto.randomUUID(),
     page: document,
     signal,
-    again,
+    again: !heavyDone(today),
     injFill,
     snapMode,
   })
+  if (end === 'ended' && finished && !signal.aborted && document.visibilityState === 'visible') markHeavy(today)
+  if (end !== 'lane-busy' && userId !== null) {
+    await giveUploadKey({ userId, today, signal, lane: { enterBackground }, open: () => openHelper({ allowPrompt: false, retryBusy: false }) })
+  }
+  return end
 }
 
 export function AutoUpload(): null {
@@ -188,8 +224,6 @@ export function AutoUpload(): null {
     let ranDay: string | null = null
     let cut = false
     let retries = 0
-    // 마지막으로 건 다시 하기 길이 같은 날 이어 하기인가(AC-2501.8)
-    let again = false
     // 통로 바람(AC-10039.9): 화면에 밀린 뒤부터 다음 run이 lane-busy가 아닌 끝으로 끝날 때까지 쥔다(쉬는 화면 · 예약 60초가 본다)
     let dropWant: (() => void) | null = null
     const releaseWant = () => {
@@ -204,18 +238,13 @@ export function AutoUpload(): null {
       stopWaiting()
       stopWaiting = () => {}
       const today = todayInKorea()
-      // 같은 날 이어 하기로 건 run도 날짜가 바뀐 뒤 시작하면 거짓
-      const sameDayAgain = again && today === ranDay
-      // 새 날짜면 다시 3번 · 이어 하기 표시도 지운다(날짜가 바뀐 뒤 시작한 run은 거짓 — AC-10038.2)
-      if (today !== ranDay) {
-        retries = 0
-        again = false
-      }
+      // 새 날짜면 다시 3번
+      if (today !== ranDay) retries = 0
       ranDay = today
       cut = false
       running = true
       let wrote = false
-      startUpload(controller.signal, today, sameDayAgain, () => {
+      startUpload(controller.signal, today, () => {
         wrote = true
       })
         .catch((): RunEnd => 'ended')
@@ -229,10 +258,8 @@ export function AutoUpload(): null {
             cut = end === 'more' || document.visibilityState !== 'visible'
             return
           }
+          // 화면에 비켜 끝난 run은 풀리면 다시 한다. 같은 날 다시 하기 수(retries)에는 들지 않는다
           if (dropWant === null) dropWant = wantBackground()
-          // 화면에 비켜 끝난 run을 같은 날 다시 하면 이어 하기다(AC-10038.1 — 그날 매출 · 통계를 이미 저장했어도 원장님별 · 달 묶음을 넣는다).
-          // 날짜가 바뀐 뒤 시작하면 start가 지운다. 같은 날 다시 하기 수(retries)에는 들지 않는다
-          again = true
           stopWaiting = waitBackground(later)
         })
     }
@@ -254,12 +281,10 @@ export function AutoUpload(): null {
     const checkDay = () => {
       if (!running && ranDay !== null) {
         if (todayInKorea() !== ranDay) {
-          again = false
           later()
         } else if (cut && retries < CUT_RETRIES) {
           cut = false
           retries += 1
-          again = true
           later()
         }
       }

@@ -1,6 +1,6 @@
 import { BridgeError } from '@/lib/bridge/protocol'
 import { connectScreenBridge, type ParkingBridge, type ScreenBridge, type WokeResult, type WorkerLike } from '@/lib/bridge/workerSink'
-import type { ChromeRuntimeLike, DirectPermission } from '@/types/bridge'
+import type { BridgeState, ChromeRuntimeLike, DirectPermission } from '@/types/bridge'
 import { canAskLoopback, queryLoopback } from './loopback'
 
 // 화면·뒤에서 도는 부품이 도우미 통로를 여는 한 입구 (spec helper-direct design.md 5.1, AC-10804.1·AC-10804.5·AC-10804.6). 환자 자료 구역 밖이다.
@@ -29,6 +29,8 @@ export type HelperOptions = {
   route?: HelperRoute
   /** 붙자마자 받은 '다른 창'을 다시 붙어 보나(안 주면 참). 뒤에서 도는 일은 거짓 — 다음 차례에 다시 한다(specs/bridge-busy AC-16102.2) */
   retryBusy?: boolean
+  /** 통로 상태가 바뀔 때마다(묻는 것이 없는 동안의 끊김도, specs/quiet-upload AC-18205.5). 이쪽에서 닫은 것도 disconnected로 온다 */
+  onState?: (state: BridgeState) => void
 }
 export type OpenedHelper = { bridge: ParkingBridge; link: HelperLinkKind }
 /** 뒤에서 도는 부품이 쓰는 통로: 곧바로 받고, 부르면 연 통로로 보낸다 */
@@ -45,7 +47,7 @@ export function helperLinkKind(runtime: ChromeRuntimeLike | undefined = chromeRu
 }
 
 function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direct: DirectPermission | null): OpenedHelper {
-  const { allowPrompt, worker, wake, onWoke, retryBusy } = opts
+  const { allowPrompt, worker, wake, onWoke, retryBusy, onState } = opts
   const bridge = connectScreenBridge({
     runtime,
     ...(worker ? { worker } : {}),
@@ -55,6 +57,7 @@ function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direc
     allowPrompt,
     ...(retryBusy === undefined ? {} : { retryBusy }),
   })
+  if (onState) bridge.onState(onState)
   return { bridge, link: direct ? 'direct' : 'extension' }
 }
 

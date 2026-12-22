@@ -202,6 +202,7 @@ export type StatsLoadRequest = {
   // 수납일지 Block·물리치료 묶음 정의(열쇠·코드만). 있으면 날 저장 줄마다 그날 Block 전환 아홉 칸(sunap)을 싣는다(admin-view REQ-8018). 없으면 열쇠가 없다
   sunap?: StatsSunapGroups
   monthOnce?: MonthOnceAsk // 있으면 날 줄에 monthOnce·monthOnceTo(·pickOnce)를 싣는다(rx-month-once REQ-4301). 없으면 열쇠가 없다
+  report?: false // 보고를 빼고 읽은 답이다(stats.rows에 같은 칸을 보낸 때만, quiet-upload AC-18208.2)
 }
 // split의 streamId는 통로 요청이 아니라 requestSplit이 정한 일 번호다. 답을 가려 받는 쓰임은 같다
 export type StatsSplitRequest = { type: 'split'; streamId: string; from: string; to: string }
