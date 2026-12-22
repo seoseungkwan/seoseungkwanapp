@@ -25,7 +25,7 @@ public static class InputPrompt
     /// <summary>직접 확인 창 두 글의 줄(AC-017.12): 칸 글이 우리 메모와 같으면 도우미가 저장을 누르지 않고 완료로 두어(AC-035.5) 다음 묶음은 그 사람의 기록을 모른다.</summary>
     private const string HandUnsavedNote = "칸에 저장하지 않은 글이 있을 수 있습니다. 비트에서 그 메모를 저장한 뒤 [확인]을 눌러 주세요.";
 
-    private const string DxSaveNote = "· 상병을 넣는 환자는 비트의 [저장]을 누르고, 수납대기 · 출력을 묻는 창에는 [아니요]를 누릅니다.";
+    private const string DxSaveNote = "· 상병을 넣는 환자는 비트의 [저장]을 누릅니다. 뒤에 뜨는 창은 저장을 묻는 창과 DUR 점검 에러만 저장하고, 나머지는 [아니요]나 [닫기]를 누릅니다.";
     private const string DxUnsavedNote = "  외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.";
 
     private const string RecordsNotice ="입력 기록의 일부를 확인할 수 없습니다. 먼저 비트에 열려 있는 환자의 메모 칸을 확인해 주세요. 저장하지 않은 글이 있으면 마무리한 뒤 [확인]을 눌러 주세요.";

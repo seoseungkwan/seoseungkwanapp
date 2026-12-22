@@ -139,6 +139,9 @@ public sealed class ExtraStep
 
     public static readonly ExtraStep Done = new ExtraStep(ExtraStepKind.Done, null);
 
+    /// <summary>넣었지만 사람이 한 번 볼 것이 있다.</summary>
+    public static ExtraStep DoneWith(string reason) => new ExtraStep(ExtraStepKind.Done, reason);
+
     public static ExtraStep Skip(string reason) => new ExtraStep(ExtraStepKind.Skip, reason);
 
     public static ExtraStep Stop(string reason) => new ExtraStep(ExtraStepKind.Stop, reason);

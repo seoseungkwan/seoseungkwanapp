@@ -129,20 +129,60 @@ public class InputExtrasRuleTests
         Assert.Equal(1, SaveDialogRules.Button("비트U차트", new[] { pay }, yesNo));
         Assert.Equal(1, SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, yesNo));
         Assert.Equal(0, SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "아니오(&N)", "예(&Y)" }));
-        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "저장하지 않은 자료를 지우시겠습니까?" }, yesNo));
+        Assert.Equal(1, SaveDialogRules.Button("비트U차트", new[] { "저장하지 않은 자료를 지우시겠습니까?" }, yesNo));
         Assert.Null(SaveDialogRules.Button("다른 창", new[] { "출력하시겠습니까?" }, yesNo));
-        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "확인" }));
-        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "예(&Y)", "아니요(&N)", "취소" }));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "인쇄", "닫기" }));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new[] { "예(&Y)", "예(&Y)" }));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new string[0], yesNo));
+        Assert.Null(SaveDialogRules.Button("비트U차트", new[] { "출력하시겠습니까?" }, new string[0]));
     }
 
-    [Theory(DisplayName = "AC-18508.2 저장을 묻는 창만 [예], 산정특례는 [아니요], 약 경고가 섞인 저장 물음은 누르지 않는다(사용자 2026-12-22)")]
+    [Theory(DisplayName = "AC-18508.2 저장을 묻는 창만(약 경고가 섞여도) [예], 처음 보는 물음도 나머지는 [아니요]다(사용자 2026-12-22 '멈추지마')")]
     [InlineData("저장하시겠습니까?", 0)]
     [InlineData("저장 하시겠습니까 ?", 0)]
     [InlineData("산정특례 대상 상병이 있습니다.\r\n상병을 수정하시겠습니까?", 1)]
-    [InlineData("함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?", null)]
-    [InlineData("취소 하시겠습니까?", null)]
-    [InlineData("산정특례 등록 기간이 지났습니다.", null)]
+    [InlineData("함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?", 0)]
+    [InlineData("취소 하시겠습니까?", 1)]
+    [InlineData("산정특례 등록 기간이 지났습니다.", 1)]
+    [InlineData("저장하지 않고 닫으시겠습니까?", 1)]
+    [InlineData("변경된 금액으로 수납대기에 저장하시겠습니까?", 1)]
     public void SaveQuestions(string text, int? button) => Assert.Equal(button, SaveDialogRules.Button("비트U차트", new[] { "", text }, new[] { "예(&Y)", "아니요(&N)" }));
+
+    [Theory(DisplayName = "AC-18508.2 [취소]가 함께 있으면 [취소]는 누르지 않고, [확인] · [취소]뿐이면 저장만 [확인], [확인]뿐이면 [확인]이다")]
+    [InlineData("저장하시겠습니까?", "예(&Y)|아니요(&N)|취소", 0)]
+    [InlineData("출력하시겠습니까?", "예(&Y)|아니오(&N)|취소", 1)]
+    [InlineData("저장하시겠습니까?", "확인|취소", 0)]
+    [InlineData("상병을 다시 고르십시오.", "확인|취소", 1)]
+    [InlineData("저장되었습니다.", "확인", 0)]
+    [InlineData("저장되었습니다.", "취소", null)]
+    public void OtherButtons(string text, string buttons, int? picked) => Assert.Equal(picked, SaveDialogRules.Button("비트U차트", new[] { text }, buttons.Split('|')));
+
+    [Theory(DisplayName = "AC-18508.2 단추 글과 윈도우 단추 번호가 짝이 맞아야 누른다: 확인 1 · 취소 2 · 예 6 · 아니요 7")]
+    [InlineData("확인", 1)]
+    [InlineData("취소", 2)]
+    [InlineData("예(&Y)", 6)]
+    [InlineData("아니요(&N)", 7)]
+    [InlineData("아니오", 7)]
+    [InlineData("인쇄", null)]
+    public void ButtonIds(string label, int? id) => Assert.Equal(id, SaveDialogRules.IdOf(label));
+
+    [Theory(DisplayName = "AC-18508.2 저장 물음에 다른 말이 더 있으면 [예]를 누르되 사람이 볼 수 있게 알린다")]
+    [InlineData("저장하시겠습니까?", false)]
+    [InlineData("함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?", true)]
+    [InlineData("출력하시겠습니까?", false)]
+    public void WarnedSave(string text, bool warned) => Assert.Equal(warned, SaveDialogRules.IsWarnedSave(new[] { "", text }));
+
+    [Theory(DisplayName = "AC-18508.2 DUR 점검 에러 창은 이름 · 제목이 맞을 때 [저장]만 고른다([취소] · [도움말]은 아님, 사용자 2026-12-22)")]
+    [InlineData("fErrorMessage", "DUR 점검 에러", "btnOK", "저장", true)]
+    [InlineData("fErrorMessage", "DUR 점검 에러", "btnCancel", "취소", false)]
+    [InlineData("fErrorMessage", "DUR 점검 에러", "btnHelp", "도움말", false)]
+    [InlineData("fErrorMessage", "DUR 점검 에러", "btnOK", "확인", false)]
+    [InlineData("fErrorMessage", "다른 에러", "btnOK", "저장", false)]
+    [InlineData("fOther", "DUR 점검 에러", "btnOK", "저장", false)]
+    public void DurSave(string window, string title, string button, string label, bool ok)
+    {
+        Assert.Equal(ok, SaveDialogRules.IsDurError(window, title) && SaveDialogRules.IsDurSave(button, label));
+    }
 
     [Theory(DisplayName = "AC-18508.2 원외처방전 창은 이름 · 제목이 맞을 때 [닫기]만 고른다([인쇄] · [취소]는 아님)")]
     [InlineData("fOOutSlip", "원외처방전", "btnClose", "닫  기", true)]

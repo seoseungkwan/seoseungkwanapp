@@ -177,7 +177,7 @@ public sealed class ExtrasRunner
             {
                 // 저장한 뒤에는 상병표(KnownDx)를 다시 묻지 않는다: 주 · 부상병으로 들어갔는지만 본다
                 bool Saved(VisitExtras now) => codes.All(code => now.Dx.Any(dx => GridPick.SameCode(dx.Code, code) && !IsRuledOut(dx)));
-                if (Seen(item, DxWaitMs, Saved) != null) return With(ExtraStates.Done);
+                if (Seen(item, DxWaitMs, Saved) != null) return With(ExtraStates.Done, step.Reason);
                 step = ExtraStep.Stop(DxUnknown);
             }
         }

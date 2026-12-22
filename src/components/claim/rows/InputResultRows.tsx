@@ -6,10 +6,10 @@ import { dayLabel } from '../dateList'
 
 const when = (line: InputResultLine) => (line.date ? dayLabel(line.date) : `${Number(line.month.slice(5))}월`)
 
-/** 특정내역 · 상병 한 줄(specs/dx-input AC-18509.3): 넣음 · 이미 있음, 아니면 도우미가 준 까닭 */
+/** 특정내역 · 상병 한 줄(specs/dx-input AC-18509.3): 넣음(비트 경고가 떴으면 그 말) · 이미 있음, 아니면 도우미가 준 까닭 */
 function extraText({ kind, code, state, reason }: ExtraResult): string {
   const what = `${kind === 'note' ? '특정내역' : '상병'} ${code}`
-  if (state === 'done') return `${what} 넣음`
+  if (state === 'done') return `${what} 넣음${reason ? `: ${reason}` : ''}`
   if (state === 'already') return `${what} 이미 있음`
   return `${what} ${state === 'skip' ? '넣지 않음' : '확인 필요'}${reason ? `: ${reason}` : ''}`
 }

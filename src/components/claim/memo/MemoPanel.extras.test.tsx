@@ -139,7 +139,7 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
     expect(detail().queryByRole('group', { name: '넣을 상병' })).toBeNull()
   })
 
-  it('AC-18504.2: 도우미가 0.31.1보다 낮으면 Worker를 켜지 않고 두 칸이 없으며 메모 입력은 그대로다', async () => {
+  it('AC-18504.2: 도우미가 0.31.2보다 낮으면 Worker를 켜지 않고 두 칸이 없으며 메모 입력은 그대로다', async () => {
     const worker = await toMemo(() => memoView({ noteSuggest: undefined }, { batch: [row('a', { extra: undefined })], extras: undefined }), '0.30.0')
     expect(worker.of('noteCodes')).toEqual([])
     expect(detail().queryByRole('group', { name: '특정내역 메모' })).toBeNull()

@@ -97,42 +97,69 @@ public static class NoteWindowRules
         Plain.IsMatch(kindText ?? "") || string.Equals(string.Concat((kindText ?? "").Where(c => !char.IsWhiteSpace(c))), PlainName, StringComparison.Ordinal);
 }
 
-/// <summary>[저장] 뒤 비트가 묻는 창(AC-18508.2). 정해 둔 두 글이고 단추가 예 · 아니요 둘일 때만 [아니요]의 자리를 돌려준다.</summary>
+/// <summary>
+/// [저장] 뒤 비트가 띄우는 창(AC-18508.2). 사용자 2026-12-22 '저장만 예 나머진 아니요, 닫기' · '멈추지마':
+/// 저장을 묻는 창은 [예], 처음 보는 물음도 나머지는 [아니요]다. 단추가 예 · 아니요 · 취소 · 확인이 아니거나 비트의 안내 창이 아니면 고르지 않는다.
+/// </summary>
 public static class SaveDialogRules
 {
     public const string Title = "비트U차트";
 
-    private static readonly string[] Known =
-    {
-        "수납완료된환자입니다.변경된금액으로수납대기에표시하시겠습니까?",
-        "출력하시겠습니까?",
-    };
+    private const string SaveAsk = "저장하시겠습니까?";
+
+    /// <summary>이 말이 들어 있으면 끝이 저장이어도 [아니요]다: 차트 저장이 아니라 수납 · 출력 · 취소를 묻는 것이다.</summary>
+    private static readonly string[] NotSave = { "수납대기", "출력", "취소", "삭제", "산정특례" };
 
     private static readonly string[] Yes = { "예(&Y)", "예" };
     private static readonly string[] No = { "아니요(&N)", "아니오(&N)", "아니요", "아니오" };
+    private static readonly string[] Ok = { "확인" };
+    private static readonly string[] Cancel = { "취소" };
 
-    /// <summary>저장할지만 묻는 글. 약 경고 같은 말이 더 있으면 이 글이 아니므로 누르지 않는다.</summary>
-    private const string SaveAsk = "저장하시겠습니까?";
-
-    private const string SpecialCase = "산정특례";
-    private const string AskEnd = "하시겠습니까?";
-
-    /// <summary>
-    /// 누를 단추의 번호: 저장을 묻는 창만 [예], 나머지 아는 창은 [아니요](사용자 2026-12-22 '저장만 예 나머진 아니요'). 모르는 창이면 null.
-    /// </summary>
+    /// <summary>누를 단추의 번호. 단추를 모르는 창이면 null.</summary>
     public static int? Button(string? title, IReadOnlyList<string> texts, IReadOnlyList<string> buttons)
     {
         if (!string.Equals((title ?? "").Trim(), Title, StringComparison.Ordinal)) return null;
-        var said = texts.Select(Squash).Where(text => text.Length > 0).ToList();
-        if (said.Count != 1) return null;
-        var save = string.Equals(said[0], SaveAsk, StringComparison.Ordinal);
-        var special = said[0].Contains(SpecialCase) && said[0].EndsWith(AskEnd, StringComparison.Ordinal);
-        if (!save && !special && !Known.Contains(said[0], StringComparer.Ordinal)) return null;
-        if (buttons.Count != 2) return null;
-        var no = Enumerable.Range(0, 2).Where(index => No.Contains((buttons[index] ?? "").Trim(), StringComparer.Ordinal)).ToList();
-        if (no.Count != 1 || !Yes.Contains((buttons[1 - no[0]] ?? "").Trim(), StringComparer.Ordinal)) return null;
-        return save ? 1 - no[0] : no[0];
+        var said = Said(texts);
+        if (said.Length == 0) return null;
+        int? At(string[] names)
+        {
+            var found = Enumerable.Range(0, buttons.Count).Where(index => names.Contains((buttons[index] ?? "").Trim(), StringComparer.Ordinal)).ToList();
+            return found.Count == 1 ? found[0] : (int?)null;
+        }
+        var yes = At(Yes);
+        var no = At(No);
+        var ok = At(Ok);
+        var cancel = At(Cancel);
+        if (new[] { yes, no, ok, cancel }.Count(index => index != null) != buttons.Count) return null;
+        if (yes != null && no != null && ok == null) return IsSave(said) ? yes : no;
+        if (ok != null && yes == null && no == null) return cancel == null || IsSave(said) ? ok : cancel;
+        return null;
     }
+
+    /// <summary>그 글의 단추가 가져야 할 윈도우 단추 번호(확인 1 · 취소 2 · 예 6 · 아니요 7). 짝이 안 맞으면 우리가 아는 창이 아니다.</summary>
+    public static int? IdOf(string? label)
+    {
+        var text = (label ?? "").Trim();
+        if (Yes.Contains(text, StringComparer.Ordinal)) return 6;
+        if (No.Contains(text, StringComparer.Ordinal)) return 7;
+        if (Ok.Contains(text, StringComparer.Ordinal)) return 1;
+        return Cancel.Contains(text, StringComparer.Ordinal) ? 2 : (int?)null;
+    }
+
+    /// <summary>저장 물음에 약 경고 같은 다른 말이 더 있는가. [예]를 누르되 사람이 나중에 보게 알린다.</summary>
+    public static bool IsWarnedSave(IReadOnlyList<string> texts) => Said(texts) is var said && IsSave(said) && !string.Equals(said, SaveAsk, StringComparison.Ordinal);
+
+    private static string Said(IReadOnlyList<string> texts) => string.Concat(texts.Select(Squash));
+
+    private static bool IsSave(string said) => said.EndsWith(SaveAsk, StringComparison.Ordinal) && !NotSave.Any(said.Contains);
+
+    /// <summary>[저장] 뒤 뜨는 'DUR 점검 에러' 창인가(2026-12-22 실제 비트에서 이름을 읽음).</summary>
+    public static bool IsDurError(string? name, string? title) =>
+        string.Equals(name, "fErrorMessage", StringComparison.Ordinal) && string.Equals(Squash(title), "DUR점검에러", StringComparison.Ordinal);
+
+    /// <summary>그 창의 [저장]인가(사용자 2026-12-22 "지금뜨는화면 나오면 저장 눌러"). [취소] · [도움말]은 누르지 않는다.</summary>
+    public static bool IsDurSave(string? name, string? label) =>
+        string.Equals(name, "btnOK", StringComparison.Ordinal) && string.Equals(Squash(label), "저장", StringComparison.Ordinal);
 
     /// <summary>[저장] 뒤 뜨는 원외처방전 미리보기 창인가(2026-12-22 실제 비트에서 이름을 읽음).</summary>
     public static bool IsSlip(string? name, string? title) =>

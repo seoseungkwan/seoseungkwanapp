@@ -20,6 +20,7 @@ namespace Precheck.Windows;
 /// </summary>
 internal sealed class ChartExtras : IChartExtras
 {
+    private const string SaveWarned = "저장할 때 비트 경고가 떠서 그대로 저장했어요. 처방을 한 번 확인해 주세요.";
     private const string OrderGrid = "cfgOrder";
     private const string OrderCaption = "처방코드";
     private const string DxGrid = "cfgMain";
@@ -75,10 +76,7 @@ internal sealed class ChartExtras : IChartExtras
     private const int SaveOnWaitMs = 2000;
     private const int SaveReadyWaitMs = 5000;
 
-    /// <summary>[저장] 뒤 첫 창을 기다리는 시간. 3초로는 늦게 뜬 출력 창을 놓쳤다(의원 도구 2026-12-18 실제 시험).</summary>
-    private const int FirstDialogWaitMs = 10000;
-
-    /// <summary>저장하느라 비트가 답이 없으면 첫 창을 이만큼까지 더 기다린다.</summary>
+    /// <summary>저장하느라 비트가 답이 없으면 다음 창을 이만큼까지 더 기다린다.</summary>
     private const int BusyDialogWaitMs = 30000;
     private const int NextDialogWaitMs = 20000;
     private const int NextPollMs = 200;
@@ -89,8 +87,6 @@ internal sealed class ChartExtras : IChartExtras
 
     /// <summary>창이 막 떴을 때는 글과 단추가 아직 없을 수 있다.</summary>
     private const int DialogReadyWaitMs = 3000;
-    private const int YesButtonId = 6;
-    private const int NoButtonId = 7;
     private const int MaxDialogs = 8;
     private const int PollMs = 50;
 
@@ -507,54 +503,83 @@ internal sealed class ChartExtras : IChartExtras
         if (!samePatient()) return ExtraStep.Stop(SaveBroken);
         if (!PostMessage(save, BmClick, IntPtr.Zero, IntPtr.Zero)) return ExtraStep.Stop(SaveBroken);
 
+        var warned = false;
         for (var i = 0; i < MaxDialogs; i++)
         {
-            var window = i == 0 ? WaitFirstDialog(main, before) : WaitNextWindow(main, before, samePatient);
-            if (window == IntPtr.Zero) return ExtraStep.Done;
-            if (!Answer(window)) return ExtraStep.Stop(Unknown);
+            var window = WaitNextWindow(main, before, samePatient);
+            if (window == IntPtr.Zero) return Saved(main, warned);
+            if (!Answer(window, before, ref warned)) return ExtraStep.Stop(Unknown);
             if (!Wait(DialogGoneWaitMs, () => !IsWindow(window) || !IsWindowVisible(window))) return ExtraStep.Stop(SaveBroken);
         }
-        return WaitNextWindow(main, before, samePatient) == IntPtr.Zero ? ExtraStep.Done : ExtraStep.Stop(Unknown);
+        return WaitNextWindow(main, before, samePatient) == IntPtr.Zero ? Saved(main, warned) : ExtraStep.Stop(Unknown);
     }
 
-    /// <summary>[저장] 뒤 뜬 창에 정해 둔 답을 한다: 처방전 창은 [닫기], 묻는 창은 Core SaveDialogRules가 고른 단추. 모르는 창이면 누르지 않고 false.</summary>
-    private bool Answer(IntPtr window) => Wait(DialogReadyWaitMs, () =>
+    /// <summary>새 창이 더 없을 때의 결과. 비트가 아직 답이 없으면 저장이 끝난 것이 아니다.</summary>
+    private static ExtraStep Saved(IntPtr main, bool warned) =>
+        !ScreenInput.Responsive(main) ? ExtraStep.Stop(SaveBroken) : warned ? ExtraStep.DoneWith(SaveWarned) : ExtraStep.Done;
+
+    /// <summary>
+    /// [저장] 뒤 뜬 창에 정해 둔 답을 한다: 처방전 창은 [닫기], DUR 점검 에러 창은 [저장], 묻는 창은 Core SaveDialogRules가 고른 단추.
+    /// 단추를 모르는 창이면 누르지 않고 false. 창이 아직 만들어지는 중이라 답이 없으면 더 기다린다.
+    /// </summary>
+    private bool Answer(IntPtr window, HashSet<IntPtr> before, ref bool warned)
     {
-        var close = SlipCloseOf(window);
-        if (close != IntPtr.Zero) return PostMessage(close, BmClick, IntPtr.Zero, IntPtr.Zero);
-        var button = DialogButtonOf(window);
+        var asked = false;
+        var pressed = Wait(DialogReadyWaitMs, () => Press(window, before, out asked)) ||
+            (!ScreenInput.Responsive(window) && Wait(BusyDialogWaitMs, () => Press(window, before, out asked)));
+        warned |= pressed && asked;
+        return pressed;
+    }
+
+    private bool Press(IntPtr window, HashSet<IntPtr> before, out bool asked)
+    {
+        var form = FormButtonOf(window, out asked);
+        if (form != IntPtr.Zero) return PostMessage(form, BmClick, IntPtr.Zero, IntPtr.Zero);
+        var button = DialogButtonOf(window, out asked);
         if (button == IntPtr.Zero) return false;
-        // 묻는 창의 [예]는 늘 6번(IDYES), [아니요]는 7번(IDNO)이다. 다르면 우리가 아는 창이 아니다
-        var id = GetDlgCtrlID(button);
-        // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다
-        return (id == YesButtonId || id == NoButtonId) && PostMessage(window, WmCommand, new IntPtr(id), button);
-    });
-
-    /// <summary>원외처방전 창이면 그 [닫기] 단추, 아니면 Zero.</summary>
-    private IntPtr SlipCloseOf(IntPtr window)
-    {
-        if (!ScreenInput.IsForms(window) || !SaveDialogRules.IsSlip(nameOf(window), ScreenInput.TextOf(window))) return IntPtr.Zero;
-        return OnlyVisible(ScreenInput.ChildrenOf(window).Where(child => IsWindowEnabled(child) && SaveDialogRules.IsSlipClose(nameOf(child), ScreenInput.TextOf(child))));
+        // 다른 새 창(경고일 수 있다)이 함께 떠 있으면 사람이 나중에 보게 알린다
+        asked |= Windows().Any(other => other != window && !before.Contains(other) && OnScreen(other) && !IsAutoComplete(other));
+        // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다. 단추 글과 번호가 짝이 맞을 때만
+        return SaveDialogRules.IdOf(ScreenInput.TextOf(button)) is { } id && GetDlgCtrlID(button) == id && PostMessage(window, WmCommand, new IntPtr(id), button);
     }
 
-    /// <summary>정해 둔 묻는 창이면 누를 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
-    private static IntPtr DialogButtonOf(IntPtr dialog)
+    /// <summary>원외처방전 창의 [닫기]나 DUR 점검 에러 창의 [저장]. 그 창이 아니면 Zero. DUR는 약 점검을 못 한 것이라 사람이 보게 알린다.</summary>
+    private IntPtr FormButtonOf(IntPtr window, out bool warned)
     {
+        warned = false;
+        if (!ScreenInput.IsForms(window)) return IntPtr.Zero;
+        var name = nameOf(window);
+        var title = ScreenInput.TextOf(window);
+        var dur = SaveDialogRules.IsDurError(name, title);
+        if (!dur && !SaveDialogRules.IsSlip(name, title)) return IntPtr.Zero;
+        warned = dur;
+        return OnlyVisible(ScreenInput.ChildrenOf(window).Where(child => IsWindowEnabled(child) &&
+            (dur ? SaveDialogRules.IsDurSave(nameOf(child), ScreenInput.TextOf(child)) : SaveDialogRules.IsSlipClose(nameOf(child), ScreenInput.TextOf(child)))));
+    }
+
+    /// <summary>묻는 창이면 누를 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
+    private static IntPtr DialogButtonOf(IntPtr dialog, out bool warned)
+    {
+        warned = false;
         if (!IsDialog(dialog)) return IntPtr.Zero;
         var texts = new List<string>();
         var buttons = new List<IntPtr>();
+        var others = false;
         foreach (var child in ScreenInput.ChildrenOf(dialog))
         {
             var kind = ScreenInput.ClassOf(child);
             if (string.Equals(kind, "Static", StringComparison.OrdinalIgnoreCase)) texts.Add(ScreenInput.TextOf(child) ?? "?");
-            else if (string.Equals(kind, "Button", StringComparison.OrdinalIgnoreCase) && IsWindowVisible(child)) buttons.Add(child);
+            else if (!IsWindowVisible(child)) continue;
+            else if (string.Equals(kind, "Button", StringComparison.OrdinalIgnoreCase)) buttons.Add(child);
+            else others = true;
         }
         var picked = SaveDialogRules.Button(ScreenInput.TextOf(dialog), texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
+        warned = picked != null && (others || SaveDialogRules.IsWarnedSave(texts));
         return picked == null ? IntPtr.Zero : buttons[picked.Value];
     }
 
     /// <summary>
-    /// 창 하나에 답한 뒤 다음 창. 수납대기 창 뒤 10초쯤 비트가 바쁘다가 처방전 창이 뜬다(2026-12-22 실제 비트): 바쁘면 더 기다리고,
+    /// [저장]이나 창 하나에 답한 뒤 다음 창. 수납대기 창 뒤 10초쯤 비트가 바쁘다가 처방전 창이 뜬다(2026-12-22 실제 비트): 바쁘면 더 기다리고,
     /// 비트가 차트를 비웠으면(다 끝남) 조금만 더 보고 끝낸다. 없으면 Zero.
     /// </summary>
     private IntPtr WaitNextWindow(IntPtr main, HashSet<IntPtr> before, Func<bool> samePatient)
@@ -572,18 +597,6 @@ internal sealed class ChartExtras : IChartExtras
             else if (emptySince == null) emptySince = waited;
             else if (waited - emptySince.Value >= ChartEmptyMs) return IntPtr.Zero;
             Thread.Sleep(NextPollMs);
-        }
-    }
-
-    private IntPtr WaitFirstDialog(IntPtr main, HashSet<IntPtr> before)
-    {
-        var clock = Stopwatch.StartNew();
-        for (;;)
-        {
-            var window = Stranger(before);
-            if (window != IntPtr.Zero) return window;
-            if (clock.ElapsedMilliseconds >= FirstDialogWaitMs && (clock.ElapsedMilliseconds >= BusyDialogWaitMs || ScreenInput.Responsive(main))) return IntPtr.Zero;
-            Thread.Sleep(PollMs);
         }
     }
 

@@ -69,6 +69,29 @@ static class FakeChartParts
             {
                 later.Stop();
                 if (Has(mode, ""dur"")) { Ask(main, words[9], words); return; }
+                if (Has(mode, ""dur-error""))
+                {
+                    var error = new Form { Name = ""fErrorMessage"", Text = words[20], Width = 420, Height = 200, StartPosition = FormStartPosition.Manual, Left = 160, Top = 100 };
+                    var help = new Button { Name = ""btnHelp"", Text = ""help"", Left = 10, Top = 10, Width = 75 };
+                    var quit = new Button { Name = ""btnCancel"", Text = ""cancel"", Left = 95, Top = 10, Width = 75 };
+                    var keep = new Button { Name = ""btnOK"", Text = words[21], Left = 180, Top = 10, Width = 75 };
+                    help.Click += delegate { FakeChartLog.Write(""dur help""); };
+                    quit.Click += delegate { FakeChartLog.Write(""dur cancel""); error.Close(); };
+                    keep.Click += delegate { FakeChartLog.Write(""dur save""); error.Close(); };
+                    error.Controls.AddRange(new Control[] { help, quit, keep });
+                    error.ShowDialog(main);
+                    Ask(main, words[8], words);
+                    return;
+                }
+                if (Has(mode, ""odd-window""))
+                {
+                    var odd = new Form { Name = ""fOdd"", Text = ""odd"", Width = 300, Height = 160 };
+                    var go = new Button { Name = ""btnGo"", Text = ""go"", Left = 10, Top = 10 };
+                    go.Click += delegate { FakeChartLog.Write(""odd go""); };
+                    odd.Controls.Add(go);
+                    odd.ShowDialog(main);
+                    return;
+                }
                 if (Has(mode, ""slip""))
                 {
                     Ask(main, words[16], words);
@@ -354,6 +377,6 @@ class FakeCellAcc : AccessibleObject
         "상병코드", "상병명칭", "처방코드", "처방명칭", "코드조회", "특정내역(분만/기타)", "특정처방이력 조회",
         "수납완료된 환자입니다.\n변경된 금액으로 수납대기에 표시 하시겠습니까?", "출력하시겠습니까?", "함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?",
         "예(&Y)", "아니요(&N)", "비트U차트", "특정내역 입력", "줄번호단위", "[JX999]기타내역",
-        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기",
+        "저장하시겠습니까?", "산정특례 대상 상병이 있습니다.\n상병을 수정하시겠습니까?", "원외처방전", "닫  기", "DUR 점검 에러", "저장",
     };
 }

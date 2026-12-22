@@ -226,7 +226,7 @@ public class InputExtrasTests
         var text = InputPrompt.Build(new[] { Item(1, notes: OneNote), Item(2, notes: OneNote, dx: new[] { "M4806" }), Item(3) }, Sample.Registration);
         Assert.Contains("특정내역을 넣는 환자 2명", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자 1명", text, StringComparison.Ordinal);
-        Assert.Contains("상병을 넣는 환자는 비트의 [저장]을 누르고, 수납대기 · 출력을 묻는 창에는 [아니요]를 누릅니다.", text, StringComparison.Ordinal);
+        Assert.Contains("상병을 넣는 환자는 비트의 [저장]을 누릅니다. 뒤에 뜨는 창은 저장을 묻는 창과 DUR 점검 에러만 저장하고, 나머지는 [아니요]나 [닫기]를 누릅니다.", text, StringComparison.Ordinal);
         Assert.Contains("외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.", text, StringComparison.Ordinal);
         foreach (var hidden in new[] { "도수", "가짜 특정내역", "M4806" }) Assert.DoesNotContain(hidden, text, StringComparison.Ordinal);
 
@@ -235,6 +235,17 @@ public class InputExtrasTests
     }
 
     // ── 넣기 ────────────────────────────────────────────────
+
+    [Fact(DisplayName = "AC-18508.2 비트 경고가 떠도 저장했으면 넣음이고, 사람이 볼 말을 함께 알린다")]
+    public void WarnedSaveIsDoneWithReason()
+    {
+        var rig = new Rigged();
+        rig.Screen.AfterDx = () => rig.Db.Dx.Add(new VisitDx("M4806", "2"));
+        rig.Screen.OnSave = ExtraStep.DoneWith("처방을 확인해 주세요.");
+        var extra = rig.Run(Item(dx: new[] { "M4806" })).Results.Single().Extras!.Single();
+        Assert.Equal(ExtraStates.Done, extra.State);
+        Assert.Equal("처방을 확인해 주세요.", extra.Reason);
+    }
 
     [Fact(DisplayName = "AC-18506.1 AC-18508.4 메모가 끝난 뒤 특정내역을 먼저 모두 넣고 상병을 넣어 한 번 저장한다")]
     public void MemoThenNotesThenDx()

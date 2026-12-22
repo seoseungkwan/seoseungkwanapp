@@ -68,11 +68,11 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
 
   it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 단추와 처방전 창의 [닫기]만 누르고, 늦게 뜨는 창을 기다린다', () => {
     const save = body(extras(), 'public ExtraStep SaveChart(', 'private bool Answer(')
-    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'WaitFirstDialog(', 'WaitNextWindow(', 'Answer(')
-    const answer = body(extras(), 'private bool Answer(', 'private IntPtr WaitFirstDialog(')
-    inOrder(answer, 'SlipCloseOf(', 'BmClick', 'DialogButtonOf(', 'YesButtonId', 'NoButtonId', 'WmCommand')
-    expect(extras()).toMatch(/YesButtonId = 6;/)
-    expect(extras()).toMatch(/NoButtonId = 7;/)
+    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'WaitNextWindow(', 'Answer(', 'Responsive(main)')
+    const answer = body(extras(), 'private bool Answer(', 'private IntPtr WaitNextWindow(')
+    inOrder(answer, 'FormButtonOf(', 'BmClick', 'DialogButtonOf(', 'IdOf(', 'GetDlgCtrlID(button) == id', 'WmCommand')
+    expect(extras()).toMatch(/SaveDialogRules\.IdOf\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.IsDurSave\(/)
     expect(extras()).toMatch(/SaveDialogRules\.Button\(/)
     expect(extras()).toMatch(/SaveDialogRules\.IsSlipClose\(/)
     expect(extras()).not.toContain('예(&Y)')
@@ -84,10 +84,10 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     for (const source of [extras(), keys(), grid()]) expect(source).not.toMatch(/CopyFromScreen|Bitmap|\bLog\b|LogCounts|Console\.|Debug\.|Trace\.|File\.|Clipboard/)
   })
 
-  it('AC-18505.3 도우미 판은 0.31.1이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
-    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.1')
+  it('AC-18505.3 도우미 판은 0.31.2이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.2')
     const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
-    expect(versions).toContain("LATEST_HELPER = '0.31.1'")
-    expect(versions).toContain("EXTRA_HELPER = '0.31.1'")
+    expect(versions).toContain("LATEST_HELPER = '0.31.2'")
+    expect(versions).toContain("EXTRA_HELPER = '0.31.2'")
   })
 })

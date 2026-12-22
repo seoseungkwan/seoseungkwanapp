@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dx-input",
-  "approved_at": "2026-12-22T09:17:34Z",
+  "approved_at": "2026-12-22T09:27:08Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "9fb6dd29c7f06a1eef75018e5cc4acd6a81f94bf83122530133ccfa0d01df7f1",
+  "spec_sha256": "acb245490bde55e69647e270719e79eb9fdc51509ba3bdda3ca70d40fbe86783",
   "scope": [
     "CLAUDE.md",
     "docs/**",
