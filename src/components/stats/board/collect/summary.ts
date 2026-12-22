@@ -312,6 +312,13 @@ function monthlyOf(src: BoardSources, groups: ReturnType<typeof namedGroups>): S
   for (const group of groups) for (const code of group.codes) codes.add(code.toUpperCase())
   for (const row of daysIn(days, src.period.range)) for (const line of row.rx) codes.add(line.code.toUpperCase())
   const byRx: Record<string, (number | null)[]> = {}
+  // 의사랑 날 숫자에는 처방이 없다: 그 달 저장본 board의 내원 건으로, 없는 달은 0이 아니라 모름(specs/uis-helper REQ-18119)
+  if (!uisOnly(src) && (src.uis ?? null) !== null && days.every((row) => row.groups.length === 0 && row.rx.length === 0)) {
+    const linesOf = months.map((month) => src.months[month]?.rx?.all.lines)
+    const keys = [...groups.map(({ key }) => key), ...[...codes].sort().map((code) => `code:${code}`)]
+    for (const key of keys) byRx[key] = linesOf.map((lines) => (lines === undefined ? null : (lines[key]?.visits ?? 0)))
+    return { months, all: series((rows) => sumOf(rows, (row) => row.totals.patients)), byRx }
+  }
   for (const { key } of groups) byRx[key] = series((rows) => groupSum(rows, key))
   for (const code of [...codes].sort()) {
     byRx[`code:${code}`] = series((rows) => sumOf(rows, (row) => sumOf(row.rx, (line) => (line.code.toUpperCase() === code ? line.patients : 0))))

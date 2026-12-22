@@ -159,6 +159,22 @@ describe('AC-10014.1 43 처방 골라 보기 특수 부품', () => {
   })
 })
 
+describe('AC-18119.5 43 의사랑: 날마다 처방을 모르면', () => {
+  it('AC-18119.5: 날 줄 문맥이 있어도 0건짜리 그래프 · [표 복사] · 같은 처방 재방문을 그리지 않고, 묶음에 없는 처방 줄은 – 다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([
+      { code: 'DS060', name: '도수치료 60분' },
+      { code: 'QQ777', name: '묶음에 없는 처방' },
+    ])
+    draw('c43', { data: { ...(customOf('c43').data as C43Data), groupedOnly: true }, days: daysOf() })
+    const table = await screen.findByRole('table')
+    const cells = within(within(table).getAllByRole('row')[2]!).getAllByRole('cell').map((td) => td.textContent)
+    expect(cells).toEqual(['QQ777', '묶음에 없는 처방', '–', '–', '–', '–', '–', '–'])
+    expect(screen.queryByRole('button', { name: /그래프$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '표 복사' })).toBeNull()
+    expect(screen.getAllByRole('table')).toHaveLength(1)
+  })
+})
+
 describe('AC-10014.5 48 부위 줄 · 기타 [펼치기]', () => {
   it('AC-10014.5: 부위 줄마다 이름 · 환자 · 매출 글을 그린다(환자 많은 차례, 기타는 끝)', () => {
     draw('c48')

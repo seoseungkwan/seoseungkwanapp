@@ -1308,20 +1308,23 @@ function snapSpanOf(value: unknown, key: SnapshotKey, asOf: string): SnapshotSpa
   return { from, to, prevFrom, prevTo }
 }
 
-// 의사랑 저장본의 할 수 있는 것 표(spec uis-helper AC-18110.2): 의사랑에 없는 여섯은 늘 false, 글 칸은 짧고 연락처 모양이 아니어야 한다
-const UIS_NEVER = ['time', 'dx', 'dose', 'stay', 'receivable', 'nextRsv'] as const
-const UIS_CAPS_KEYS = [...UIS_NEVER, 'pay', 'rxAmount', 'payNote', 'rxMonths']
+// 의사랑 저장본의 할 수 있는 것 표(spec uis-helper AC-18110.2): 의사랑에 없는 넷은 늘 false, 글 칸은 짧고 연락처 모양이 아니어야 한다.
+// 모자란 날 수 · 다음 예약 첫 날(REQ-18119)은 자료 불러오기로 받은 것이 있을 때만 있다 — 앞서 저장한 줄에는 없다
+const UIS_NEVER = ['time', 'dx', 'stay', 'receivable'] as const
+const UIS_FLAGS = ['dose', 'nextRsv', 'pay', 'rxAmount'] as const
+const UIS_CAPS_KEYS = [...UIS_NEVER, ...UIS_FLAGS, 'payNote', 'rxMonths']
+const UIS_GAPS = ['doseGap', 'rsvGap', 'f90Gap'] as const
 const UIS_MONTH = /^([1-9]|1[0-2])월$/
 const UIS_MISSES_MAX = 20
 function uisCapsOfSaved(value: unknown): UisCaps | null {
-  const o = exactly(value, UIS_CAPS_KEYS)
-  if (o === null || UIS_NEVER.some((key) => o[key] !== false) || typeof o.pay !== 'boolean' || typeof o.rxAmount !== 'boolean') return null
+  const o = exactly(value, UIS_CAPS_KEYS, [...UIS_GAPS, 'nextFrom'])
+  if (o === null || UIS_NEVER.some((key) => o[key] !== false) || UIS_FLAGS.some((key) => typeof o[key] !== 'boolean')) return null
+  if (UIS_GAPS.some((key) => Object.hasOwn(o, key) && !isCount(o[key])) || (Object.hasOwn(o, 'nextFrom') && !isDay(o.nextFrom))) return null
   if (!isShortText(o.payNote, false) || hasContact(o.payNote)) return null
   if (!Array.isArray(o.rxMonths) || o.rxMonths.length > 12 || !o.rxMonths.every((one) => typeof one === 'string' && UIS_MONTH.test(one))) return null
-  return {
-    time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false,
-    pay: o.pay, rxAmount: o.rxAmount, payNote: o.payNote, rxMonths: [...(o.rxMonths as string[])],
-  }
+  const { dose, nextRsv, pay, rxAmount } = o as Pick<UisCaps, (typeof UIS_FLAGS)[number]>
+  const extra = Object.fromEntries([...UIS_GAPS, 'nextFrom'].flatMap((key) => (Object.hasOwn(o, key) ? [[key, o[key]]] : []))) as Partial<UisCaps>
+  return { time: false, dx: false, dose, stay: false, receivable: false, nextRsv, pay, rxAmount, payNote: o.payNote, rxMonths: [...(o.rxMonths as string[])], ...extra }
 }
 function uisSavedOf(value: unknown): UisSavedCaps | null {
   const o = exactly(value, ['caps', 'asOf', 'misses'])

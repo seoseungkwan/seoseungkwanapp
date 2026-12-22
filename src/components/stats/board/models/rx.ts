@@ -276,8 +276,11 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
  * yoy = 작년 같은 달보다 칸의 작년 건수). 밑수 null = 견줄 수 없음
  */
 export type C43Row = { code: string; name: string; count: number; newCount: number; returningCount: number; base: number | null; yoy: number | null; cells: (string | null)[] }
-/** rows = 그 기간 처방 모두(건수 많은 차례). gone = 그 기간엔 없고 비교 기간에만 있던 처방(0건 줄 칸, 밑수만 실음 — 옛 받는 HTML엔 없다) */
-export type C43Data = { head: string[]; rows: C43Row[]; gone?: C43Row[] }
+/**
+ * rows = 그 기간 처방 모두(건수 많은 차례). gone = 그 기간엔 없고 비교 기간에만 있던 처방(0건 줄 칸, 밑수만 실음 — 옛 받는 HTML엔 없다).
+ * groupedOnly = 의사랑(specs/uis-helper REQ-18119): 치료 묶음에 든 처방만 셌고 날마다 숫자는 없다. rows · gone에 없는 처방은 0건이 아니라 모른다
+ */
+export type C43Data = { head: string[]; rows: C43Row[]; gone?: C43Row[]; groupedOnly?: true }
 const C43_FALLBACK = 10
 /** 비교 칸이 시작하는 자리: 코드 · 이름 · 건수 · 신환 · 재진 · 신환율 · 재진율 다음(stats-restore AC-17702.1) */
 const C43_COMPARE_AT = 7
@@ -306,6 +309,7 @@ export function c43Pick(data: C43Data, pick: { code: string; name: string }): C4
   if (now !== undefined) return now
   const gone = data.gone?.find((row) => codeKey(row.code) === key)
   const blank = c43Blank(data.head, pick)
+  if (gone === undefined && data.groupedOnly) return { ...blank, cells: [pick.code, pick.name, ...data.head.slice(2).map(() => null)] }
   return gone === undefined ? blank : { ...blank, base: gone.base, yoy: gone.yoy }
 }
 
@@ -359,7 +363,7 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
     if (slice.saved === null) return NO_SAVED
     const lineOf = (code: RxSavedCode): Line => ({ code: code.key.slice(5), name: code.name, line: code })
     lines = slice.saved.codes.map(lineOf)
-    goneLines = slice.saved.gone.map(lineOf).filter(compared)
+    goneLines = slice.saved.gone.map(lineOf).filter((one) => slice.saved?.fromTotals === true || compared(one))
   }
   // 신환율 · 재진율은 건수가 밑수다(stats-restore AC-17702.1). 건수 0이면 빈 칸(–)
   const rows: C43Row[] = lines.map(({ code, name, line }) => ({
@@ -391,8 +395,9 @@ function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   )
   // 비교 기간에만 있던 처방: 칸은 0건 줄 그대로(AC-17702.1), 합계 줄이 셀 밑수만(AC-17702.2)
   const gone = goneLines.map(({ code, name, line }) => ({ ...c43Blank(head, { code, name }), base: baseOf(line, ctx), yoy: yearAgo ? line.yoy : null }))
-  const shown: C43Data = { head, rows, ...(gone.length === 0 ? {} : { gone }) }
-  return ok({ viz: { kind: 'custom', key: 'c43', data: shown, fallback }, table: fallback })
+  const grouped = slice.saved?.fromTotals === true
+  const shown: C43Data = { head, rows, ...(gone.length === 0 ? {} : { gone }), ...(grouped ? { groupedOnly: true } : {}) }
+  return ok({ viz: { kind: 'custom', key: 'c43', data: shown, fallback }, table: fallback, ...(grouped ? { compare: '의사랑은 치료 묶음에 든 처방만 셀 수 있어요.' } : {}) })
 }
 
 // ── 44 함께 받은 치료 ─────────────────────────────────────

@@ -24,6 +24,8 @@ export type RxSaved = {
   groups: Record<string, RxSavedLine | null> // null = 기간 안 어느 날이 그 묶음 열쇠로 세지 않음(다시 불러오면 보여요)
   codes: RxSavedCode[] // 그 기간 처방 모두, 건수 많은 차례(stats-restore AC-17702.6 — 찾기로 고른 처방도 실제 건수. 받는 HTML은 export/html trimCodes가 줄인다)
   gone: RxSavedCode[] // 그 기간엔 없고 비교 기간 · 작년 같은 날들에만 있던 처방(count 0). 43 합계 줄이 비교 밑수로 센다(AC-17702.2)
+  /** 날 줄이 아니라 board 합계로 셈(의사랑 — 저장된 날 숫자에 처방이 없다). codes는 묶음에 든 처방만 */
+  fromTotals?: true
   charts: Record<string, GroupChart> // 묶음 열쇠 → 42 묶음 그래프. groups가 null인 묶음은 없다
 }
 export type PlainTotals = { visits: number; plain: number }
@@ -128,6 +130,36 @@ function chartsOf(period: BoardPeriod, now: readonly DayPayload[], before: reado
   return charts
 }
 
+/** 달마다 처방 금액 줄의 처방 이름(대문자 코드 → 이름) */
+const amountNames = (src: BoardSources) => new Map((src.revenue?.monthCodes ?? []).flatMap(({ code, name }) => (name === null || name === '' ? [] : [[codeKey(code), name]])))
+
+/**
+ * 의사랑 날 숫자에는 처방 · 묶음 줄이 없다(저장 모양이 내원 · 신환뿐). 합친 자료로 센 board 합계가 있으면 그 줄로 채운다
+ * (specs/uis-helper REQ-18119 — 42 · 45 · 43이 저장본에서도 숫자). 작년 줄은 없어 견주지 않는다
+ */
+function fromTotals(src: BoardSources, saved: RxSaved, now: readonly DayPayload[]): RxSaved {
+  const lines = src.totals?.rx?.all.lines
+  if ((src.uis ?? null) === null || lines === undefined || now.some((row) => row.groups.length > 0 || row.rx.length > 0)) return saved
+  const lineOf = (key: string): RxSavedLine => {
+    const line = lines[key]
+    const prev = saved.prevVisits === null ? null : (line?.prevVisits ?? null)
+    return { count: line?.visits ?? 0, newCount: line?.newPatients ?? 0, returningCount: line?.returning ?? 0, prev, yoy: null }
+  }
+  const names = amountNames(src)
+  const codes = Object.keys(lines)
+    .filter((key) => key.startsWith('code:'))
+    .map((key): RxSavedCode => ({ key, name: names.get(key.slice(5)) ?? key.slice(5), ...lineOf(key) }))
+    .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : 1))
+  return {
+    ...saved,
+    fromTotals: true,
+    // 합계를 센 뒤에 만든 묶음은 줄이 없다 — 0건이 아니라 모름
+    groups: Object.fromEntries(Object.keys(saved.groups).map((key) => [key, lines[key] === undefined ? null : lineOf(key)])),
+    codes: codes.filter(({ count }) => count > 0),
+    gone: codes.filter(({ count }) => count === 0),
+  }
+}
+
 function savedOf(src: BoardSources): RxSaved | null {
   const days = src.days ?? []
   const { range, prev, yoy } = src.period
@@ -162,7 +194,7 @@ function savedOf(src: BoardSources): RxSaved | null {
   const codes = [...nowCodes].map(([code, tally]) => lineOf(code, tally)).sort(byCount)
   const goneKeys = new Set([...(prevCodes?.keys() ?? []), ...(yoyCodes?.keys() ?? [])].filter((code) => !nowCodes.has(code)))
   const gone = [...goneKeys].sort().map((code) => lineOf(code, ZERO))
-  return {
+  const saved: RxSaved = {
     visits: visitsOf(now),
     prevVisits: before.length === 0 ? null : visitsOf(before),
     yoyVisits: yearAgo.length === 0 ? null : visitsOf(yearAgo),
@@ -171,6 +203,7 @@ function savedOf(src: BoardSources): RxSaved | null {
     gone,
     charts: chartsOf(src.period, now, before, Object.keys(groups).filter((key) => groups[key] !== null)),
   }
+  return fromTotals(src, saved, now)
 }
 
 // 대문자 코드 → 가장 최근 날 이름(빈 이름이면 코드)
@@ -203,6 +236,7 @@ function amountsOf(src: BoardSources): Record<string, number> | null {
 
 export function collectRx(src: BoardSources): RxSlice {
   const names: Record<string, string> = {}
+  if ((src.uis ?? null) !== null) for (const [code, name] of amountNames(src)) names[`code:${code}`] = name
   for (const [code, name] of latestNames(rowsIn(src.days ?? [], { from: '0000-01-01', to: src.period.range.to }))) names[`code:${code}`] = name
   return { totals: src.totals?.rx ?? null, saved: savedOf(src), months: monthsOf(src), amounts: amountsOf(src), names }
 }

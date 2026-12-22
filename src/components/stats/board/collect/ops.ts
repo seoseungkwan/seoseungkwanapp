@@ -33,8 +33,11 @@ export type OpsSeason = { years: number[]; values: (number | null)[][] }
 /** 77 거르기: 저장본 달 열쇠 board 합계의 그 달 접수 건 */
 export type OpsSeasonMonth = { all: number; byDoc: Record<string, number>; byRx: Record<string, number>; byDocRx: Record<string, Record<string, number>> }
 export type OpsKindRow = { label: string; total: number; cancel: number; moved: number; noshow: number }
-/** 93 · 94: months = 이번 달을 넣은 12달(monthTrend), kinds = 보는 기간 종류별(rateSummary.byKind), current = 이번 달 'YYYY-MM' */
-export type OpsCalendar = { months: MonthRate[]; kinds: OpsKindRow[]; current: string }
+/**
+ * 93 · 94: months = 이번 달을 넣은 12달(monthTrend), kinds = 보는 기간 종류별(rateSummary.byKind), current = 이번 달 'YYYY-MM'.
+ * uis = 의사랑 예약으로 셌을 때만: 예약을 다 아는 달. 나머지 달은 0이 아니라 모르는 달이고, 취소 · 날짜 바꿈은 의사랑에 없다
+ */
+export type OpsCalendar = { months: MonthRate[]; kinds: OpsKindRow[]; current: string; uis?: string[] }
 /** 102: 이 기간 · 견줄 기간 머문 시간 합계. known = board 합계에 stays 열쇠가 있고 null이 아님(아니면 옛 저장 줄 · 옛 도우미) */
 export type OpsStay = { now: StayTotals | null; prev: StayTotals | null; known: boolean }
 
@@ -55,6 +58,8 @@ export type OpsSlice = {
   appts: OpsAppts | null
   prevAppts: OpsAppts | null
   lostMonths: { labels: string[]; values: (number | null)[] } | null
+  /** 23: 의사랑 예약으로 센 다음 예약 잡고 간 신환(셀 수 없으면 null) */
+  nextRsv?: { fresh: number; booked: number } | null
   stay: OpsStay | null // board 합계의 운영 칸이 없으면 null
   catalog: RxLine[] // 102 코드 찾기 목록(코드 · 이름)
 }
@@ -195,7 +200,16 @@ function seasonByOf(src: BoardSources): Record<string, OpsSeasonMonth> {
   return out
 }
 
+/** 의사랑 예약의 12달(다 아는 달만 uis에) */
+function uisCalendar(src: BoardSources, known: Record<string, [total: number, missed: number]>): OpsCalendar {
+  const current = monthOf(src.period.today)
+  const months = twelveMonths(current).map((month): MonthRate => ({ month, total: known[month]?.[0] ?? 0, cancel: 0, moved: 0, noshow: known[month]?.[1] ?? 0 }))
+  return { current, months, kinds: [], uis: Object.keys(known) }
+}
+
 function calendarOf(src: BoardSources): OpsSlice['calendar'] {
+  const books = src.totals?.ops?.uisRsv
+  if (books !== undefined) return uisCalendar(src, books.months)
   const shown = src.calendar
   if (shown === null) return null
   if (shown.rows === 'reading' || shown.rows === 'failed') return shown.rows
@@ -241,6 +255,7 @@ export function collectOps(src: BoardSources): OpsSlice {
     appts: ops?.appts ?? null,
     prevAppts: ops?.prevAppts ?? null,
     lostMonths: lostMonthsOf(src),
+    ...(ops?.uisRsv === undefined ? {} : { nextRsv: ops.uisRsv.next }),
     stay: ops === null ? null : stayOf(ops.stays, ops.prevStays),
     catalog: rxCatalog(src.days ?? [], [], (line) => validateRxPick(line) !== null),
   }

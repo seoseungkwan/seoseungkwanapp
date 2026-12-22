@@ -83,6 +83,26 @@ const slotLabel = (key: string) => (key.length === 10 ? shortDay(key) : key)
 const rowsIn = (byDay: ReadonlyMap<string, SavedDay>, span: DateRange) => eachDay(span).flatMap((day) => byDay.get(day) ?? [])
 const savedAll = (byDay: ReadonlyMap<string, SavedDay>, span: DateRange) => eachDay(span).every((day) => byDay.has(day))
 
+const CLOSED_RUN = 10
+/**
+ * 의사랑 매출은 쉰 날 줄이 없다(비트는 0원 줄이 있다). 합친 자료로 셀 때 내원 줄도 매출 줄도 없는 날은 쉰 날로 본다 — 이어서 열흘을 넘으면
+ * 안 불러온 것으로 보고 그 기간을 견주지 않는다(specs/uis-helper REQ-18119, 7 매출이 왜 늘고 줄었나)
+ */
+function savedOrClosed(byDay: ReadonlyMap<string, SavedDay>, span: DateRange, visited: ReadonlySet<string>): boolean {
+  let run = 0
+  for (const day of eachDay(span)) {
+    if (byDay.has(day)) {
+      run = 0
+      continue
+    }
+    run += 1
+    if (visited.has(day) || run > CLOSED_RUN) return false
+  }
+  return true
+}
+/** 의사랑 합친 자료일 때만: 환자가 온 날들 */
+const visitedDays = (src: BoardSources) => ((src.uis ?? null) === null ? null : new Set((src.days ?? []).filter((row) => row.totals.patients > 0).map((row) => row.day)))
+
 function daySums(byDay: ReadonlyMap<string, SavedDay>, span: DateRange): RevenueDaySums | null {
   const rows = rowsIn(byDay, span)
   const sum = sumPeriod(rows, span)
@@ -142,8 +162,9 @@ function mainPair(range: StatsRange, lastDay: string, view: DateRange): { now: D
 }
 
 // revenueView comparedOf와 같은 규칙: 두 기간을 모두 저장했고 둘 다 진료한 날이 있어야 견준다
-function pairSums(byDay: ReadonlyMap<string, SavedDay>, now: DateRange, before: DateRange): RevenuePairSums | null {
-  if (!savedAll(byDay, now) || !savedAll(byDay, before)) return null
+function pairSums(byDay: ReadonlyMap<string, SavedDay>, now: DateRange, before: DateRange, visited: ReadonlySet<string> | null): RevenuePairSums | null {
+  const saved = (span: DateRange) => (visited === null ? savedAll(byDay, span) : savedOrClosed(byDay, span, visited))
+  if (!saved(now) || !saved(before)) return null
   const a = daySums(byDay, now)
   const b = daySums(byDay, before)
   if (a === null || b === null || a.workDays === 0 || b.workDays === 0) return null
@@ -152,7 +173,7 @@ function pairSums(byDay: ReadonlyMap<string, SavedDay>, now: DateRange, before: 
 
 const unitOf = (range: StatsRange): Unit => (range.period === null ? range.bucket : range.period === '12m' ? 'month' : 'day')
 
-function collectDays(input: RevenueInput): RevenueDays | null {
+function collectDays(input: RevenueInput, visited: ReadonlySet<string> | null): RevenueDays | null {
   const { range, lastDay } = input
   const view = { from: range.current.from, to: earlier(range.current.to, lastDay) }
   const byDay = new Map(input.days.filter((row) => dayRevenue(row) !== null).map((row) => [row.date, row]))
@@ -160,14 +181,14 @@ function collectDays(input: RevenueInput): RevenueDays | null {
   const tabs = revenueTabs(input)
   if (now === null || tabs.kind !== 'ready') return null
   const pair = mainPair(range, lastDay, view)
-  const main = pair === null ? null : pairSums(byDay, pair.now, pair.before)
+  const main = pair === null ? null : pairSums(byDay, pair.now, pair.before, visited)
   const shown = tabs.trend.buckets.filter((bucket) => bucket.blank !== 'future')
   const value = (bucket: (typeof shown)[number]) => (bucket.blank === 'no-data' ? null : (bucket.values[0] ?? null))
   return {
     name: range.name,
     now,
     main: main === null || pair === null ? null : { ...main, name: pair.name },
-    yoy: range.lastYear === null ? null : pairSums(byDay, view, range.lastYear),
+    yoy: range.lastYear === null ? null : pairSums(byDay, view, range.lastYear, visited),
     trend: { unit: unitOf(range), labels: shown.map((bucket) => slotLabel(bucket.key)), values: shown.map(value), partialLast: shown.at(-1)?.state === 'partial' },
     perVisitTrend: tabs.perVisit.buckets.filter((bucket) => bucket.blank !== 'future').map(value),
   }
@@ -316,10 +337,24 @@ function dayMinutes(hours: ClinicHours[number]): number {
   return open - lunch
 }
 
+/**
+ * 의사랑 저장본으로 볼 때 처방 건수(specs/uis-helper AC-18113.4): 저장된 처방량에는 건수가 없어 금액만 온다. 저장된 board 합계의 그 처방 내원 건으로
+ * 채운다(이 PC에서 센 처방 기록 건수와 같은 (환자, 날, 처방) 수). 합계에 없는 처방은 그대로 0
+ */
+function withUisCounts(src: BoardSources, input: RevenueInput): RevenueInput {
+  if ((src.uis ?? null) === null || [...input.codes, ...input.monthCodes].some((row) => row.count > 0)) return input
+  const visitsOf = (totals: BoardSources['totals'] | undefined, code: string) => totals?.rx?.all.lines[codeKey(code)]?.visits ?? 0
+  return {
+    ...input,
+    codes: input.codes.map((row) => ({ ...row, count: visitsOf(src.totals, row.code) })),
+    monthCodes: input.monthCodes.map((row) => ({ ...row, count: visitsOf(src.months[row.month], row.code) })),
+  }
+}
+
 export function collectRevenue(src: BoardSources): RevenueSlice {
   const bit = src.totals?.revenue ?? null
   const hours = src.clinic.hours === null ? null : Array.from({ length: WEEKDAYS }, (_, i) => dayMinutes(src.clinic.hours?.[i] ?? null))
-  const input = src.revenue
+  const input = src.revenue === null ? null : withUisCounts(src, src.revenue)
   if (input === null) return { days: null, treatments: null, codes: [], prices: null, labor: null, material: null, hours, bit }
   const codes = groupCodes(src, input)
   const treatments = collectTreatments(src, input)
@@ -332,7 +367,7 @@ export function collectRevenue(src: BoardSources): RevenueSlice {
           before: laborSide(range.previous, src.staff, input.days, lastDay),
         }
   return {
-    days: collectDays(input),
+    days: collectDays(input, visitedDays(src)),
     treatments,
     codes: collectCodes(input, codes),
     prices: collectPrices(input, codes),

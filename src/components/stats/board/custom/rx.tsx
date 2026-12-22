@@ -477,10 +477,11 @@ function RxPickCard({ data, readOnly, days }: { data: C43Data; readOnly: boolean
 }
 
 function C43Part({ data, fallback, mode, readOnly }: CustomProps) {
+  // 의사랑은 날 줄에 처방이 없어(groupedOnly) 날마다 그래프 · 표 복사 · 재방문이 모두 0으로 그려진다 — 문맥을 주지 않는다.
   // 날 줄 문맥은 통계 탭 카드(stats 모드)에서만 쓴다 — 보고 미리 보기는 문맥 안에 그려져도 표 · 합계 줄 · 아래 글만(AC-17702.8)
   const days = useDaysContext()
   if (mode === 'report' || !isC43(data)) return <FallbackTable table={fallback} />
-  return <RxPickCard data={data} readOnly={readOnly} days={mode === 'stats' ? days : null} />
+  return <RxPickCard data={data} readOnly={readOnly} days={mode === 'stats' && !data.groupedOnly ? days : null} />
 }
 
 // ── 48 상병·부위 ──────────────────────────────────────────

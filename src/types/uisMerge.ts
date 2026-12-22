@@ -143,7 +143,9 @@ export type UisMergedSnapshot = {
 /**
  * 덮은 날(design.md §3-5). kinds = 종류마다 덮은 날 덩어리(dayppl은 덩어리 span의 합), rxPeriods = 처방량 기간들,
  * codes = 처방 목록 코드 수, worked = 환자 1명 이상인 날(patientDays가 있는 날 ∪ 날 합계 인원수 > 0인 날),
- * range = 합친 범위(날 종류 · 환자 목록 · 처방량 기간의 처음 ~ 끝 — merge/store.ts mergedRange, Worker 통계 메모리 범위와 같음. 없으면 null)
+ * range = 합친 범위(날 종류 · 환자 목록 · 처방량 기간의 처음 ~ 끝 — merge/store.ts mergedRange, Worker 통계 메모리 범위와 같음. 없으면 null).
+ * 아래 셋은 자료 불러오기로 받은 것이 있을 때만 있다(specs/uis-helper REQ-18119): dose = 처방 줄마다 총투여량이 있는 날 ·
+ * rsv = 의사랑 예약을 줄까지 아는 날(의사랑 예약이 한 건도 없으면 칸이 없다) · next = 다음 예약을 셀 수 있는 신환의 첫 날
  */
 export type UisCoverage = {
   kinds: Record<UisCoverKind, DateRange[]>
@@ -151,24 +153,34 @@ export type UisCoverage = {
   codes: number
   worked: Ymd[]
   range: DateRange | null
+  dose?: DateRange[]
+  rsv?: DateRange[]
+  next?: Ymd
 }
 
 /**
- * 할 수 있는 것 표(design.md §5-1). 의사랑 엑셀에 없는 여섯은 늘 false.
+ * 할 수 있는 것 표(design.md §5-1). 의사랑에 없는 넷(시각 · 상병 · 머문 시간 · 미수금)은 늘 false.
  * pay = 환자별 수납이 보는 범위의 셀 날을 다 덮음 · rxAmount = tileRx가 보는 범위를 다 덮음 ·
- * payNote = `{기간 이름} 일일수입통계 아래쪽 표가 없어요.` · rxMonths = 처방량이 비는 달 `{M}월`(차례대로)
+ * payNote = `{기간 이름} 일일수입통계 아래쪽 표가 없어요.` · rxMonths = 처방량이 비는 달 `{M}월`(차례대로).
+ * dose = 보는 범위의 셀 날마다 총투여량이 있음 · nextRsv = 다음 예약을 셀 수 있는 신환 날이 보는 범위에 있음.
+ * 나머지는 자료 불러오기로 받은 것이 있을 때만 있다: doseGap = 총투여량이 없는 셀 날 수 · rsvGap = 의사랑 예약을 모르는 셀 날 수(0 = 다 앎) ·
+ * nextFrom = 다음 예약을 셀 수 있는 신환의 첫 날 · f90Gap = 90일초진을 세려면 더 있어야 할 날 수(보는 범위 앞 90일부터)
  */
 export type UisCaps = {
   time: false
   dx: false
-  dose: false
+  dose: boolean
   stay: false
   receivable: false
-  nextRsv: false
+  nextRsv: boolean
   pay: boolean
   rxAmount: boolean
   payNote: string
   rxMonths: string[]
+  doseGap?: number
+  rsvGap?: number
+  nextFrom?: Ymd
+  f90Gap?: number
 }
 
 /**
