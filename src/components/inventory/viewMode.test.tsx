@@ -114,7 +114,7 @@ describe('AC-8010.3: 보는 중 재고 — 목록', () => {
     expect(screen.getAllByText('히알루론산 주사').length).toBeGreaterThan(0)
     expect(loadArgs().length).toBeGreaterThan(0)
     expect(loadArgs().every((args) => JSON.stringify(args) === JSON.stringify([{ seed: false }]))).toBe(true)
-    for (const name of ['물품 더하기', '분류 고치기', '순서 바꾸기', '엑셀 올리기', '비트 코드에서 고르기', '히알루론산 주사 고치기', '히알루론산 주사 주문함', '일회용 장갑 M 주문함 표시 취소']) {
+    for (const name of ['물품 더하기', '물품 지우기', '분류 고치기', '순서 바꾸기', '엑셀 올리기', '비트 코드에서 고르기', '히알루론산 주사 고치기', '히알루론산 주사 주문함', '일회용 장갑 M 주문함 표시 취소']) {
       expect(button(name), name).toBeNull()
     }
     // 숨긴 물품 보기는 읽기라 그대로, 숨긴 물품의 [다시 쓰기]는 없다
@@ -142,7 +142,7 @@ describe('AC-8010.3: 보는 중 재고 — 목록', () => {
     await screen.findByText('주문하세요 1')
     // 목록 도구는 지금처럼 인자 없이(처음 분류 넣기 포함), 챙길 것만 seed: false
     expect(loadArgs()).toContainEqual([])
-    for (const name of ['물품 더하기', '분류 고치기', '순서 바꾸기', '엑셀 올리기', '비트 코드에서 고르기', '양식 받기', '히알루론산 주사 고치기', '히알루론산 주사 주문함']) {
+    for (const name of ['물품 더하기', '물품 지우기', '분류 고치기', '순서 바꾸기', '엑셀 올리기', '비트 코드에서 고르기', '양식 받기', '히알루론산 주사 고치기', '히알루론산 주사 주문함']) {
       expect(button(name), name).toBeTruthy()
     }
     fireEvent.click(screen.getByRole('button', { name: '양식 받기' }))

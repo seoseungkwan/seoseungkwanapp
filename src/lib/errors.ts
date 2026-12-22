@@ -566,6 +566,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '엑셀 파일을 읽지 못했어요',
     fix: '.xlsx 파일인지, 칸 이름 줄이 있는지 확인하고 다시 올려 주세요.',
   },
+  // 물품 지우기(specs/inv-item-delete AC-18403.3): 확인 창을 열기 전에 기록을 읽지 못함
+  'E-INV-DELETE-FAILED': {
+    what: '물품을 지우지 못했어요',
+    fix: '인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
   // 주소록(specs/contacts design.md '오류 번호', 글은 requirements.md '화면 글자' 그대로). 읽기·저장·넣기 실패 셋은 오류 카드,
   // 올린 파일 다섯은 확인 창(제목 = what, 파일 이름, 본문 = fix. 'form' 창은 한 줄을 더 그린다 — 그 줄은 부품 글)
   'E-CONTACTS-READ-FAILED': {

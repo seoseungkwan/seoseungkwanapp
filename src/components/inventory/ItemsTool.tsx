@@ -12,11 +12,12 @@ import { FIELDS, FIELD_LABELS } from '@/lib/inventory/ai'
 import { inventoryAlerts } from '@/lib/inventory/alerts'
 import { withLeft, type BitOuts } from '@/lib/inventory/bitUse'
 import { moveBy, moveItem, sortItems } from '@/lib/inventory/order'
-import { lastCountDay, loadInventory, saveOrder, updateItem } from '@/lib/storage/inventory'
+import { deleteItems, itemRecords, lastCountDay, loadInventory, saveOrder, updateItem } from '@/lib/storage/inventory'
 import type { ErrorCode } from '@/types/errors'
-import type { InvCategory, InvInventory, InvItem } from '@/types/inventory'
+import type { InvCategory, InvDeleteMode, InvInventory, InvItem, InvRecordsRead } from '@/types/inventory'
 import { isUnknown, LeftValue, OutValue, leftFormula, offNote, outOf, readBitOuts } from './bitCells'
 import { CategoryForm } from './CategoryForm'
+import { DeleteItems } from './DeleteItems'
 import { ItemForm } from './ItemForm'
 import { useRxSource } from './rxSource'
 
@@ -25,7 +26,8 @@ import { useRxSource } from './rxSource'
 // 챙길 것·엑셀 양식·엑셀 올리기·비트 코드 고르기는 다른 부품이라 props(alerts·onTemplate·onUpload·onBitPick)로만 받는다(이어 주기는 InventoryScreen).
 // [순서 바꾸기] 모드: 줄 앞 끌기 손잡이(포인터 이벤트, 라이브러리 없음)와 ▲▼로 같은 분류 안에서만 옮기고 바로 보인다.
 // [다 됐어요] = saveOrder(set_inventory_order, 숨긴 물품은 제자리), 실패면 옛 차례 + 오류 카드. 바꾼 것이 없으면 보내지 않는다.
-// 저장(판·다시 쓰기·차례)이 끝나면 스스로 다시 읽고(차례는 저장한 차례를 그대로 쓴다) onChanged로 화면에 알린다.
+// [물품 지우기] 모드(specs/inv-item-delete): 줄 · 분류 앞 네모로 고르고(안 쓰는 물품도 보임) [n개 지우기] → 기록을 읽어 확인 창(DeleteItems) → deleteItems.
+// 저장(판·다시 쓰기·차례·지우기)이 끝나면 스스로 다시 읽고(차례는 저장한 차례를 그대로 쓴다) onChanged로 화면에 알린다.
 // 다른 의원을 보는 중(읽기만, admin-view AC-8010.3)이면 처음 분류 넣기 없이(seed: false) 읽고 [양식 받기]·[보기]만 남긴다.
 // 비트 모양(inv-bit-out AC-17704.1~.3, 이어진 물품이 하나라도 있을 때): 물품을 읽은 뒤 비트 처방도 읽어(readBitOuts) 함께 그린다 —
 // '지금 수량' 자리에 '세기 + 들어옴' · '비트 처방' · '남았을 수량', 설명 끝 마디는 남았을 수량 식, 상태 칩은 남았을 수량으로 정한다. 아니면 지금 그대로
@@ -64,6 +66,24 @@ const NUM_SOFT = ds.table.tdNum.replace('text-ink', 'text-ink-2')
 const GROUP_HEAD = 'border-b border-line px-3 pl-5 text-left align-bottom font-semibold text-ink'
 // 물품 줄: 마지막 줄도 아래 선을 둔다(ds.table.row는 마지막 줄 선을 지운다)
 const ITEM_ROW = 'hover:bg-canvas'
+
+/** 지울 물품 고르기 네모 칸. 줄 누르기와 겹쳐 두 번 바뀌지 않게 누름은 여기서 멈춘다 */
+function PickBox({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <span className={`${ds.checkboxWrap} align-middle`}>
+      <input
+        type="checkbox"
+        className={ds.checkbox}
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <Icon name="check" className={ds.checkboxMark} />
+    </span>
+  )
+}
 
 /** 물품 하나의 챙길 것 상태: 주문하세요(주문함이면 그 날짜), 기한 가까움(남은 날, 음수 = 지남) */
 type Status = { low?: { ordered: boolean }; expiryDays?: number }
@@ -126,6 +146,13 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   // 순서 바꾸기 모드: 숨기지 않은 물품 id 차례(null = 목록 모양)
   const [orderIds, setOrderIds] = useState<string[] | null>(null)
   const [savingOrder, setSavingOrder] = useState(false)
+  // 물품 지우기 모드: 고른 물품 id(null = 목록 모양). asking = 확인 창(null = 닫힘): 기록을 읽은 물품 목록을
+  // 기록과 함께 묶어, 창에 보인 물품과 지우는 물품이 늘 같게 한다
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
+  const [asking, setAsking] = useState<{ items: InvItem[]; records: InvRecordsRead } | null>(null)
+  const [reading, setReading] = useState(false)
+  const askRun = useRef(0)
+  const picking = picked !== null
   const [dragging, setDragging] = useState<string | null>(null)
   const stopDrag = useRef<(() => void) | null>(null)
   const run = useRef(0)
@@ -214,7 +241,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   const hiddenCount = sorted.length - visible.length
   const byId = new Map(data.items.map((item) => [item.id, item]))
   const ordering = orderIds !== null
-  const shown = ordering ? orderIds.flatMap((id) => byId.get(id) ?? []) : showHidden ? sorted : visible
+  const shown = ordering ? orderIds.flatMap((id) => byId.get(id) ?? []) : showHidden || picking ? sorted : visible
 
   const statuses = new Map<string, Status>()
   for (const row of inventoryAlerts(bit === null ? data.items : withLeft(data.items, bit.outs), today).rows) {
@@ -233,9 +260,17 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
       <CategoryForm categories={data.categories} items={data.items} onDone={closePanel} />
     ) : null
 
+  const noticeLine = notice && (
+    <p role="status" className="flex items-center gap-2 text-small text-ink-2">
+      <Icon name="info" className="text-muted" />
+      {notice}
+    </p>
+  )
+
   if (data.items.length === 0) {
     return (
       <>
+        {noticeLine && <div className="mb-4">{noticeLine}</div>}
         <EmptyState
           categories={categories}
           onTemplate={() => onTemplate?.()}
@@ -308,6 +343,61 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
     onChanged?.()
   }
 
+  // ── 물품 지우기 ───────────────────────────────────────────
+  const pickedItems = sorted.filter((item) => picked?.has(item.id))
+  /** 고르는 모양으로(빈 고르기) 또는 목록 모양으로(null). 읽던 기록은 버린다 */
+  function startPick(next: ReadonlySet<string> | null) {
+    askRun.current++
+    setReading(false)
+    setError(null)
+    setNotice(null)
+    setPicked(next)
+  }
+  function pick(ids: readonly string[], on: boolean) {
+    if (reading) return
+    setPicked((now) => {
+      const next = new Set(now ?? [])
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+  async function askDelete() {
+    if (reading || pickedItems.length === 0) return
+    const items = pickedItems
+    const mine = ++askRun.current
+    setReading(true)
+    setError(null)
+    const records = await itemRecords(items.map((item) => item.id))
+    if (mine !== askRun.current) return
+    setReading(false)
+    if (records === 'failed') setError('E-INV-DELETE-FAILED')
+    else setAsking({ items, records })
+  }
+  async function removePicked({ items, records }: { items: InvItem[]; records: InvRecordsRead }, mode: InvDeleteMode): Promise<'ok' | 'changed' | 'failed'> {
+    const ids = items.map((item) => item.id)
+    const result = await deleteItems(ids, mode, records.total)
+    if (result === 'changed') {
+      // 창을 연 사이에 다른 PC가 기록을 바꿨다: 지운 것은 없다. 새 기록을 보여 주고 다시 묻는다
+      const fresh = await itemRecords(ids)
+      if (fresh === 'failed') return 'failed'
+      setAsking({ items, records: fresh })
+      return 'changed'
+    }
+    if (result === 'failed') return 'failed'
+    setAsking(null)
+    startPick(null)
+    const done = [
+      result.deleted > 0 ? `물품 ${formatCount(result.deleted)}개를 지웠어요.` : null,
+      result.hidden > 0 ? `기록이 있는 ${formatCount(result.hidden)}개는 '안 씀'으로 옮겼어요.` : null,
+    ].filter(Boolean)
+    setNotice(done.length > 0 ? done.join(' ') : '이미 지워진 물품이에요.')
+    changed()
+    return 'ok'
+  }
+
   async function unhide(item: InvItem) {
     if (busyItem !== null) return
     setBusyItem(item.id)
@@ -334,7 +424,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
 
   return (
     <div className="flex min-w-0 flex-col gap-8">
-      {!ordering && alerts}
+      {!ordering && !picking && alerts}
       <section data-track="" data-rise="" className={`${ds.panel} flex flex-col gap-3 p-4`}>
         {ordering ? (
           <div data-head className="flex flex-wrap items-start justify-between gap-3">
@@ -348,6 +438,27 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
               <Icon name="check" />
               다 됐어요
             </button>
+          </div>
+        ) : picking ? (
+          <div data-head className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-subtitle font-semibold text-ink">물품 지우기</h2>
+              <p className="text-small text-ink-2">지울 물품을 모두 고르세요. 안 쓰는 물품도 함께 보여요. 지우기 전에 한 번 더 물어요.</p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" className={ds.button.secondary} onClick={() => startPick(null)}>
+                취소
+              </button>
+              <button
+                type="button"
+                className={ds.button.danger}
+                disabled={pickedItems.length === 0}
+                aria-busy={reading || undefined}
+                onClick={() => void askDelete()}
+              >
+                {pickedItems.length === 0 ? '지우기' : `${formatCount(pickedItems.length)}개 지우기`}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -375,6 +486,9 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                   <button type="button" className={ds.button.secondary} onClick={() => onBitPick?.()}>
                     {`${source.codeWord}에서 고르기`}
                   </button>
+                  <button type="button" className={ds.button.secondary} onClick={() => startPick(new Set())}>
+                    물품 지우기
+                  </button>
                   <button type="button" className={ds.button.primary} onClick={() => openPanel({ kind: 'add' })}>
                     물품 더하기
                   </button>
@@ -387,12 +501,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
           </div>
         )}
 
-        {!ordering && notice && (
-          <p role="status" className="flex items-center gap-2 text-small text-ink-2">
-            <Icon name="info" className="text-muted" />
-            {notice}
-          </p>
-        )}
+        {!ordering && noticeLine}
         {error && <ErrorCard code={error} />}
 
         <div className={ds.table.wrap}>
@@ -402,6 +511,11 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                 {ordering && (
                   <th scope="col" className={`${ds.table.th} w-10`}>
                     <span className="sr-only">끌기</span>
+                  </th>
+                )}
+                {picking && (
+                  <th scope="col" className={`${ds.table.th} w-10`}>
+                    <span className="sr-only">고르기</span>
                   </th>
                 )}
                 <th scope="col" className={ds.table.th}>
@@ -439,15 +553,27 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                 <th scope="col" className={ds.table.th}>
                   상태
                 </th>
-                <th scope="col" className={ds.table.th}>
-                  <span className="sr-only">{ordering ? '옮기기' : '고치기'}</span>
-                </th>
+                {!picking && (
+                  <th scope="col" className={ds.table.th}>
+                    <span className="sr-only">{ordering ? '옮기기' : '고치기'}</span>
+                  </th>
+                )}
               </tr>
             </thead>
             {groups.map(({ category, items }, groupIndex) => (
               <tbody key={category.id}>
                 <tr>
                   <th scope="rowgroup" colSpan={columns} className={`${GROUP_HEAD} ${groupIndex === 0 ? 'h-8' : 'h-11 pt-3'}`}>
+                    {picking && (
+                      <span className="mr-3 ml-1">
+                        <PickBox
+                          label={`${category.name} 모두`}
+                          checked={items.every((item) => picked.has(item.id))}
+                          disabled={reading}
+                          onChange={(on) => pick(items.map((item) => item.id), on)}
+                        />
+                      </span>
+                    )}
                     {category.name}
                     <span className="ml-2 font-normal text-muted">{`${items.length}개`}</span>
                   </th>
@@ -456,7 +582,8 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                   <tr
                     key={item.id}
                     data-item={item.id}
-                    className={`${ITEM_ROW} ${item.hidden ? 'opacity-60' : ''} ${dragging === item.id ? 'bg-accent-soft' : ''}`}
+                    onClick={picking ? () => pick([item.id], !picked.has(item.id)) : undefined}
+                    className={`${picked?.has(item.id) ? 'bg-accent-soft' : ITEM_ROW} ${picking ? 'cursor-pointer' : ''} ${item.hidden ? 'opacity-60' : ''} ${dragging === item.id ? 'bg-accent-soft' : ''}`}
                   >
                     {ordering && (
                       <td aria-hidden="true" className={`${ds.table.td} w-10`}>
@@ -467,6 +594,11 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                         >
                           <GripIcon />
                         </span>
+                      </td>
+                    )}
+                    {picking && (
+                      <td className={`${ds.table.td} w-10`}>
+                        <PickBox label={`${item.name} 고르기`} checked={picked.has(item.id)} disabled={reading} onChange={(on) => pick([item.id], on)} />
                       </td>
                     )}
                     <td className={`${ds.table.td} ${item.hidden ? '' : 'font-medium'}`}>{item.name}</td>
@@ -491,6 +623,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                     <td className={ds.table.td}>
                       <StatusChips item={item} status={statuses.get(item.id)} />
                     </td>
+                    {!picking && (
                     <td className={`${ds.table.td} text-right`}>
                       {ordering ? (
                         <span className="inline-flex gap-1">
@@ -534,6 +667,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                         </button>
                       )}
                     </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -541,7 +675,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
           </table>
         </div>
 
-        {!ordering && hiddenCount > 0 && (
+        {!ordering && !picking && hiddenCount > 0 && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-5 text-small text-muted">
             {showHidden ? `안 쓰는 물품 ${hiddenCount}개도 흐리게 보여요.` : `안 쓰는 물품 ${hiddenCount}개는 숨겨 뒀어요.`}{' '}
             <button type="button" className={ds.textButton} onClick={() => setShowHidden((on) => !on)}>
@@ -550,6 +684,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
           </p>
         )}
       </section>
+      {asking && <DeleteItems {...asking} onClose={() => setAsking(null)} onDelete={(mode) => removePicked(asking, mode)} />}
       {fileBox}
       {panelView}
     </div>
