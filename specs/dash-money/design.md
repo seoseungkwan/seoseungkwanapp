@@ -21,8 +21,8 @@
 - `components/dashboard/live/useDaySales.ts`: `useDaySales(from, to, again)` → undefined(읽는 중) · null(못 읽음) · 표. `again`(저장 숫자 `initial`)이 바뀌면 다시 읽고, 실패하면 앞 값을 둔다. 10초 한도.
 - `BitDashboard`가 부르고, 비트에서 읽은 오늘 매출이 있으면 그 날만 덮는다.
 
-## 5. 화면 (`src/components/dashboard/live/MoneySection.tsx`)
-- `DataBoard`가 `DailySection` 바로 아래에 놓는다. 카드는 공용 `MetricCard`, 값이 없는 카드는 `DailySection`의 `EmptyMetric`, 격자는 `METRIC_ROW`(+ 같은 높이 `auto-rows-fr`)를 함께 쓴다. 등장은 `RISE.daily` · `RISE.metric(칸 차례 % 6)`.
+## 5. 화면 (`src/components/dashboard/live/MoneySection.tsx`: `SalesCard` · `RxGroupSection`)
+- `DataBoard`가 `SalesCard`를 `DailySection`의 `sales` 자리(숫자 줄 끝 칸)로 넘기고, `RxGroupSection`을 바로 아래에 놓는다. `sales`가 있으면 `DailySection`의 줄이 일곱 칸(`METRIC_ROW_SALES`)이다. 카드는 공용 `MetricCard`, 값이 없는 카드는 `DailySection`의 `EmptyMetric`, 격자는 `METRIC_ROW`(+ 같은 높이 `auto-rows-fr`)를 함께 쓴다. 등장은 `RISE.daily` · `RISE.metric(칸 차례 % 6)`.
 - 금액 글은 통계와 같은 `fmtMan`. `summary` 폴더는 통계 코드를 부르지 않는 울타리(AC-311.8)가 있어 `live`에 둔다.
 
 ## 6. 체험판
