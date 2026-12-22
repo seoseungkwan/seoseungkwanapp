@@ -35,6 +35,14 @@
 - Tests: src/components/dashboard/mobileUi.test.tsx, src/components/stats/board/mobileUi.test.tsx, src/components/patients/mobileUi.test.tsx
 - TDD: required
 
+## TASK-6: 운영 판(대시보드 매출 · 처방 묶음 줄)을 합친 뒤 맞춤
+- Step: Phase 2
+- REQ: REQ-18701
+- AC: AC-18701.5
+- Files: src/components/dashboard/live/MoneySection.tsx, src/components/dashboard/live/MoneySection.test.tsx, src/components/dashboard/summary/DailySection.tsx
+- Tests: src/components/dashboard/live/MoneySection.test.tsx
+- TDD: required
+
 ## TASK-4: 올린 뒤 폰 폭 재기
 - Step: Phase 3
 - REQ: REQ-18705

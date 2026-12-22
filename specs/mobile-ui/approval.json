@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mobile-ui",
-  "approved_at": "2026-12-22T16:25:38Z",
+  "approved_at": "2026-12-22T17:43:21Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "d459fc7e5cfed9db394b5a47d8f257470284ff791cf3a81fdbb8f55e9609c66f",
+  "spec_sha256": "0778c7e58491fa531b7655c376e6cce5ca39da1959471150c3855974e47518ef",
   "scope": [
     "(브라우저로",
     "412",
@@ -18,6 +18,8 @@
     "src/components/dashboard/live/DashboardSkeleton.test.tsx",
     "src/components/dashboard/live/DashboardSkeleton.tsx",
     "src/components/dashboard/live/DataBoard.tsx",
+    "src/components/dashboard/live/MoneySection.test.tsx",
+    "src/components/dashboard/live/MoneySection.tsx",
     "src/components/dashboard/live/ReadStatus.tsx",
     "src/components/dashboard/mobileUi.test.tsx",
     "src/components/dashboard/mockbLayout.test.tsx",

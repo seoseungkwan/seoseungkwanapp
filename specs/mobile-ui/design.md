@@ -44,3 +44,8 @@
 - 환자 고르기 묶음(AC-18704.1): 묶음을 담은 격자의 저절로 정해지는 칸은 안 줄어드는 단추 폭만큼 늘어난다 → `PlanCountTool.tsx` 고르기 격자와 `FollowupTool.tsx` FILTER_BAR · FIELD(폰에서 grid)에 `max-md:grid-cols-[minmax(0,1fr)]`.
 - 카톡 패널(AC-18704.4): `KakaoPanel.tsx` · `KakaoSendPanel.tsx`의 `grid-cols-[minmax(0,1fr)_300px]`에 `max-md:grid-cols-1`, 문구 목록 `w-100`에 `max-md:w-[min(25rem,calc(100vw-3rem))]`.
 - `SummaryRow.tsx`의 하는 일 없는 `max-md:grid-cols-2`(2칸 줄)는 뺀다.
+
+## 7. 운영 판을 합친 뒤 (TASK-6)
+- 다른 창(dash-money)이 숫자 카드 아래에 매출 · 처방 묶음 줄(`live/MoneySection.tsx`)을 더했고 `METRIC_ROW`를 함께 쓴다. 합치면서 METRIC_ROW의 폰 2열은 그 줄에도 걸린다.
+- '처방 묶음 없음' 빈 칸의 `col-span-5`(매출 있음) · `col-span-6`(없음)은 폰 2열에서 숨은 칸을 만들어 문서를 넓힌다 → 각각 `max-md:col-span-1` · `max-md:col-span-2`.
+- 그 줄의 MetricCard(매출 · 묶음 숫자)에 `compact`를 넘겨 위 줄과 같은 폰 모양으로 한다.
