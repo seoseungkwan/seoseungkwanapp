@@ -122,6 +122,36 @@ public static class UisErpRead
         return ErpUisFile.OfRead(ReadRx(new Sheet(grid, hit.Value.At, hit.Value.Header, Columns["rx"]), want?.To ?? today, skipBad: true)!);
     }
 
+    // ── 자료 불러오기(spec uis-helper): 넘기기 전에 머리 줄 위만 본다. 환자 줄은 꺼내지 않는다 ─────
+
+    private static List<object?[]> Above(byte[] bytes)
+    {
+        var format = Grid.FormatOf(bytes);
+        if (format == null) return new List<object?[]>();
+        var (grid, _) = Grid.Read(bytes, format, row => KindsOf(row).Count > 0 || row.Any(c => c is string s && PatientHeads.Contains(Cells.Squash(s))), HeaderScanRows);
+        return grid ?? new List<object?[]>();
+    }
+
+    /**
+     * 받은 표의 [조회일]이 부탁한 기간인가(AC-18103.1). 위쪽 표는 똑같아야 하고, 아래쪽 표는 위 표에서 골라진 줄의 날만 적힐 수 있어 그 안이면 된다.
+     * 적혀 있지 않으면 true(날짜 칸은 운전기가 본다)
+     */
+    public static bool AskedSpan(byte[] bytes, string from, string to, bool lower)
+    {
+        var top = Above(bytes);
+        var shown = SpanOf(ReadLabels(top, top.Count));
+        if (shown == null) return true;
+        return lower ? Cells.CompareYmd(shown.From, from) >= 0 && Cells.CompareYmd(shown.To, to) <= 0 : shown.From == from && shown.To == to;
+    }
+
+    /** 기간별처방통계 아래 표에 적힌 `[처방]` 이름(빈칸 뺌). 없으면 null */
+    public static string? SlipName(byte[] bytes)
+    {
+        var top = Above(bytes);
+        var name = DrugOf(top, top.Count);
+        return name == "" ? null : name;
+    }
+
     // ── 머리 줄 ─────────────────────────────────────────────
     private static readonly HashSet<string> PatientHeads = new HashSet<string> { "차트번호", "수진자명", "주민등록번호", "환자명" };
 

@@ -29,7 +29,7 @@ public sealed class RxPatients
 
     private readonly IFstatDriver _driver;
     private readonly RunFolder _run;
-    private readonly string _date;
+    private readonly string _from, _to;
     private readonly IReadOnlyList<RxRow> _lines;
     private readonly CancellationToken _cancel;
     private readonly Action<TimeSpan> _pause;
@@ -62,11 +62,12 @@ public sealed class RxPatients
     /// <summary>그 가운데 이름은 같고 수만 다른 줄</summary>
     private readonly HashSet<int> _moved = new();
 
-    private RxPatients(IFstatDriver driver, RunFolder run, string date, IReadOnlyList<RxRow> lines, CancellationToken cancel, Action<TimeSpan> pause)
+    private RxPatients(IFstatDriver driver, RunFolder run, string from, string to, IReadOnlyList<RxRow> lines, CancellationToken cancel, Action<TimeSpan> pause)
     {
         _driver = driver;
         _run = run;
-        _date = date;
+        _from = from;
+        _to = to;
         _lines = lines;
         _cancel = cancel;
         _pause = pause;
@@ -84,7 +85,7 @@ public sealed class RxPatients
         IReadOnlyList<int> others, CancellationToken cancel, Action<TimeSpan>? pause = null, Action<RxStep>? step = null)
     {
         var slips = new Dictionary<int, IReadOnlyDictionary<long, double>?>();
-        var walk = new RxPatients(driver, run, date, lines, cancel, pause ?? Thread.Sleep);
+        var walk = new RxPatients(driver, run, date, date, lines, cancel, pause ?? Thread.Sleep);
         if (ruled.Count > 0) walk._extraLimit = ExtraLimit;
         var need = ruled.Concat(others).Distinct().OrderBy(i => i).ToList();
         void Tell(int at) => step?.Invoke(new RxStep(at, need.Count, slips.Count(p => p.Value == null), slips.Count(p => p.Value == null && walk._moved.Contains(p.Key))));
@@ -98,6 +99,79 @@ public sealed class RxPatients
         return slips;
     }
 
+    // ---- 자료 불러오기(spec uis-helper REQ-18104): 기간으로 받은 표에서 줄마다 환자 줄 표를 읽지 않고 넘긴다 ----
+
+    /// <summary>기간 한도: 줄마다 30초, 많아야 90분</summary>
+    private static readonly TimeSpan RowLimit = TimeSpan.FromSeconds(30), PullMax = TimeSpan.FromMinutes(90);
+    /// <summary>내리 이만큼 못 누르거나 못 받으면 남은 줄은 더 보지 않는다(줄마다 30초씩 기다리지 않게)</summary>
+    private const int PullFails = 3;
+    private static readonly IReadOnlyDictionary<long, double> Given = new Dictionary<long, double>();
+
+    private bool _pull;
+    private TimeSpan _limit = Limit;
+    /// <summary>확인된 줄의 환자 줄 표</summary>
+    private byte[]? _bytes;
+    /// <summary>이번 줄을 누르지 못했나(누를 조건 · 밀림 막대)</summary>
+    private bool _unpressed;
+    /// <summary>눌렀는데 표를 못 본 자리를 두고 지나갔다: 자리 번호를 다 믿을 수 없어 겹치는 줄은 더 정하지 않는다(하나뿐인 줄은 표로 확인된다)</summary>
+    private bool _loose;
+
+    /// <summary>
+    /// 볼 줄마다 위에서 아래로 한 번씩: 확인됐으면 give(줄, 환자 줄 표, null), 아니면 give(줄, null, 까닭 번호). 짐작한 줄은 넘기지 않는다(AC-18104.2).
+    /// 회차를 멈출 번호만 던진다
+    /// </summary>
+    public static void Pull(IFstatDriver driver, RunFolder run, string from, string to, IReadOnlyList<RxRow> lines, IReadOnlyList<int> need, CancellationToken cancel, Action<TimeSpan>? pause,
+        Action<int, byte[]?, string?> give)
+    {
+        var limit = TimeSpan.FromTicks(Math.Min(RowLimit.Ticks * need.Count, PullMax.Ticks));
+        var walk = new RxPatients(driver, run, from, to, lines, cancel, pause ?? Thread.Sleep) { _pull = true, _limit = limit };
+        var fails = 0;
+        int? stuck = null;
+        foreach (var i in need)
+        {
+            if (cancel.IsCancellationRequested) throw new AgentException(AutoErrors.Cancelled);
+            walk._bytes = null;
+            walk._unpressed = false;
+            var known = walk.Read(i) != null;
+            var why = known ? null : walk.Why(i);
+            // 수가 달라졌거나 겹쳐서 못 정한 줄은 화면 탓이 아니다
+            if (known || walk._odd.Contains(i)) fails = 0;
+            else if ((walk._unpressed || walk.Only(i)) && ++fails == PullFails) walk._dead = true;
+            // 앞 줄의 자리를 다시 눌러도 아래 표를 못 봄: 다른 자리로 찾아 나머지 줄을 받는다
+            if (!known && walk._unseen != null && walk._unseen == stuck)
+            {
+                walk._unseen = null;
+                walk._loose = true;
+            }
+            stuck = known ? null : walk._unseen;
+            give(i, known ? walk._bytes : null, why);
+        }
+    }
+
+    private string Why(int i) =>
+        _dead || _unpressed ? AutoErrors.PullRow : _lines[i].Qty != null && !Only(i) ? AutoErrors.PullTwin : AutoErrors.PullUnsure;
+
+    /// <summary>
+    /// 왼쪽 표로 확인된 줄의 환자 줄 표. 줄은 읽지 않고 표에 적힌 처방 이름만 본다 — 다르면 아직 안 바뀐 것이라 1초 뒤 한 번 더.
+    /// 이름이 같은 줄이 또 있으면 이름으로는 못 가르므로 그때만 합까지 견준다
+    /// </summary>
+    private bool Hand(int i)
+    {
+        for (var n = 0; n < 2; n++)
+        {
+            if (n > 0) _pause(Late);
+            var bytes = Bytes(true);
+            if (!(Sole(i) ? UisErpRead.SlipName(bytes) == _lines[i].NameKey : Fits(RxSlip.Read(bytes, true), i))) continue;
+            _bytes = bytes;
+            _selected = i;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>처방이 한 줄뿐인 표: 다른 줄을 눌러 자리를 확인할 수 없지만 헷갈릴 줄도 없다</summary>
+    private bool OneLine => _lines[0].NameKey != "" && _lines.Count(l => l.NameKey != "") == 1;
+
     // ---- 줄 하나 ----
 
     private IReadOnlyDictionary<long, double>? Read(int i)
@@ -106,12 +180,17 @@ public sealed class RxPatients
         try
         {
             if (_visible == 0) _visible = _driver.RxVisible(_cancel);
-            if (_visible <= 0) return Give();
+            if (_visible <= 0)
+            {
+                Unpressed();
+                return Give();
+            }
             // 자리가 어긋났으면 자리 확인부터 한 번 더
             for (var n = 0; n < 2 && !Stopped; n++)
             {
                 // 이웃 줄이 바뀌어 자리를 못 정한 것이면 이 줄만 두고 다음 줄로(AC-17024.14)
                 var odd = _odd.Count;
+                if (_pull && OneLine) _top = 0;
                 if (!Show(i)) return _odd.Contains(i) || _odd.Count > odd ? null : Give();
                 _asked = false;
                 if ((Only(i) ? Alone(i) : Twin(i)) is IReadOnlyDictionary<long, double> charts) return charts;
@@ -131,6 +210,7 @@ public sealed class RxPatients
     /// <summary>이름 + 총투여량이 같은 줄이 또 있음(AC-17024.13): 앞뒤로 하나뿐인 줄을 눌러 바뀜과 자리를 확인한다</summary>
     private IReadOnlyDictionary<long, double>? Twin(int i)
     {
+        if (_loose) return null;
         var top = _top!.Value;
         // 바로 앞 확인이 하나뿐인 줄이면 그대로 쓴다
         if (!(_selected >= 0 && Sole(_selected)) && !Again(i, top)) return null;
@@ -160,6 +240,7 @@ public sealed class RxPatients
     private IReadOnlyDictionary<long, double>? Charts(int i)
     {
         _asked = true;
+        if (_pull) return Hand(i) ? Given : null;
         var slip = Twice(true, i);
         if (slip == null) return null;
         _selected = i;
@@ -179,13 +260,16 @@ public sealed class RxPatients
             if (Fits(slip, i) && (!patients || slip!.Charts!.Count > 0)) return slip;
         }
         // 바뀌긴 했는데 위 표의 어느 줄도 아님(환자 줄 표는 왼쪽 표가 맞은 뒤라 그 줄이 방금 바뀐 것)
-        if (slip != null && slip.Clean(_date) && (!Known(slip) || (slip.Name == _lines[i].NameKey && !Same(slip.Sum, _lines[i].Qty))) && (patients || !Seen(slip.Name, slip.Sum)))
+        if (slip != null && Tells(slip) && (!Known(slip) || (slip.Name == _lines[i].NameKey && !Same(slip.Sum, _lines[i].Qty))) && (patients || !Seen(slip.Name, slip.Sum)))
         {
             Saw(slip);
             Odd(new[] { i }, slip);
         }
         return null;
     }
+
+    /// <summary>아래 표가 바뀐 것을 알려 주나. 자료 불러오기는 못 읽는 칸 · 기간 밖 날이 든 표도 바뀐 것으로 본다(그 줄만 두고 다음 줄로. 넘기는 것은 Fits만 정한다)</summary>
+    private bool Tells(RxSlip slip) => _pull || slip.Clean(_from, _to);
 
     /// <summary>위 표에 그런 줄이 있나</summary>
     private bool Known(RxSlip slip) => Enumerable.Range(0, _lines.Count).Any(k => Fits(slip, k));
@@ -208,18 +292,23 @@ public sealed class RxPatients
         _unseen = slot;
         if (_driver.RxClick(slot, _cancel)) return true;
         _unseen = before; // 누르지 않았다
+        Unpressed();
         Stop(); // 누를 조건이 한도 안에 안 맞음: 코드마다 또 기다리지 않는다
         return false;
     }
 
-    /// <summary>남은 코드는 더 보지 않는다. 신환만 보는 줄에서 막혔으면 그런 줄만</summary>
+    /// <summary>남은 코드는 더 보지 않는다. 신환만 보는 줄에서 막혔으면 그런 줄만. 자료 불러오기는 그 줄만 두고 다음 줄로 간다(멈출지는 Pull이 정함)</summary>
     private void Stop()
     {
+        if (_pull) return;
         if (_extra) _extraDead = true;
         else _dead = true;
     }
 
-    private bool Stopped => _dead || (_extra && _extraDead);
+    /// <summary>자료 불러오기: 이번 줄은 누르지 못했다</summary>
+    private void Unpressed() => _unpressed = _pull;
+
+    private bool Stopped => _dead || _unpressed || (_extra && _extraDead);
 
     private IReadOnlyDictionary<long, double>? Give()
     {
@@ -250,11 +339,19 @@ public sealed class RxPatients
         if (_top == null && !Locate(i)) return false;
         for (var n = 0; ; n++)
         {
-            if (DateTime.UtcNow - _start >= (_extra ? _extraLimit : Limit)) return false;
+            if (DateTime.UtcNow - _start >= (_extra ? _extraLimit : _limit))
+            {
+                if (_pull) _dead = true;
+                return false;
+            }
             var top = _top!.Value;
             if (i >= top && i < top + _visible) return true;
             var down = i > top;
-            if (n == Scrolls || !_driver.RxScroll(down ? RxMove.PageDown : RxMove.LineUp, _cancel)) return false;
+            if (n == Scrolls || !_driver.RxScroll(down ? RxMove.PageDown : RxMove.LineUp, _cancel))
+            {
+                Unpressed();
+                return false;
+            }
             Forget();
             // 한 쪽은 보이는 줄 수보다 0 ~ 2줄 더, 화살표는 1 ~ 3줄 밀린다(의원 PC 점검 4)
             _tops = Enumerable.Range(0, 3).Select(k => down ? Math.Min(top + _visible + k, MaxTop) : Math.Max(0, top - 1 - k)).Distinct().ToArray();
@@ -300,7 +397,7 @@ public sealed class RxPatients
             if (n > 0) _pause(Late);
             var slip = Take(false);
             // 앞에 본 것 그대로거나 못 읽은 표면 아직 안 바뀐 것이다
-            if (slip == null || !slip.Clean(_date) || Seen(slip.Name, slip.Sum)) continue;
+            if (slip == null || !Tells(slip) || Seen(slip.Name, slip.Sum)) continue;
             if (!Known(slip) && n == 0) continue; // 바뀌는 가운데일 수 있어 한 번 더
             Saw(slip);
             var hits = Enumerable.Range(0, _lines.Count).Where(k => Fits(slip, k)).ToList();
@@ -347,7 +444,10 @@ public sealed class RxPatients
     /// <summary>이름 + 총투여량이 그날 표에서 하나뿐인 줄</summary>
     private bool Only(int i) => _lines[i].Qty != null && Enumerable.Range(0, _lines.Count).Count(k => Alike(k, i)) == 1;
 
-    private bool Fits(RxSlip? slip, int i) => slip != null && slip.Clean(_date) && Same(slip.Sum, _lines[i].Qty) && slip.Name == _lines[i].NameKey;
+    private bool Fits(RxSlip? slip, int i) => slip != null && slip.Clean(_from, _to) && Same(slip.Sum, _lines[i].Qty) && slip.Name == _lines[i].NameKey;
 
-    private RxSlip? Take(bool patients) => RxSlip.Read(ExportRun.Bytes(_run, _driver.RxExport(patients, _run.Path, _cancel)), patients);
+    private RxSlip? Take(bool patients) => RxSlip.Read(Bytes(patients), patients);
+
+    private byte[] Bytes(bool patients) =>
+        ExportRun.Bytes(_run, _pull ? _driver.SheetSlip(patients, _run.Path, _cancel) : _driver.RxExport(patients, _run.Path, _cancel));
 }

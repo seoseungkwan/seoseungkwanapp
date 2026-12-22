@@ -50,6 +50,24 @@ public static class FstatReports
 
     public static FstatReport Of(int no) =>
         no >= 1 && no <= All.Count ? All[no - 1] : throw new ArgumentOutOfRangeException(nameof(no));
+
+    /// <summary>
+    /// 자료 불러오기의 표(spec uis-helper AC-18103.2): income · rx · visits · rsv의 위쪽 표와, rx 말고는 아래쪽 표. 일일수입통계 아래쪽은 여기에만 있고
+    /// ERP 마감 회차(<see cref="All"/>)는 받지 않는다
+    /// </summary>
+    public static FstatReport Pull(string report, bool lower)
+    {
+        var top = report switch
+        {
+            "income" => Of(1),
+            "rx" when !lower => Of(2),
+            "visits" => Of(3),
+            "rsv" => Of(5),
+            _ => throw new ArgumentOutOfRangeException(nameof(report)),
+        };
+        var grid = lower ? FstatGrid.Lower : FstatGrid.Upper;
+        return All.FirstOrDefault(r => r.Tree == top.Tree && r.Excel == grid) ?? new FstatReport(top.No, top.Menu, top.Tree, top.Form, grid);
+    }
 }
 
 /// <summary>부르는 이름 목록(이 밖은 부르지 않음, AC-17011.5)</summary>
@@ -63,8 +81,9 @@ public static class FstatNames
     public const string PrivacyMemo = "tBPrivacyMemo";
     public const string PrivacyOk = "btnOK";
     public const string PrivacyCancel = "btnCancel";
-    /// <summary>사유 칸에 넣는 글은 이것 하나뿐이다</summary>
+    /// <summary>사유 칸에 넣는 글은 이 둘뿐이다: ERP 마감 회차 · 자료 불러오기(spec uis-helper AC-18103.6)</summary>
     public const string PrivacyReason = "ERP 마감일지 집계(자동, 읽은 뒤 바로 지움)";
+    public const string PullReason = "병원 통계 집계(자동, 엑셀은 읽은 뒤 바로 지움)";
     /// <summary>의사랑 백업 알림 창(의원 PC 13:2x): 제목 · 글 일부(읽기만, 누르지 않음) · 의사랑 폴더</summary>
     public const string BackupTitle = "정보";
     public const string BackupText = "백업이 진행 중";

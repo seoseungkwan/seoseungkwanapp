@@ -41,6 +41,23 @@ public interface IFstatDriver
     /// <summary>아래쪽 표 하나를 받는다: 오른쪽(환자 줄) 또는 왼쪽(날짜별 합, 환자 정보 없음)</summary>
     string RxExport(bool patients, string folder, CancellationToken cancel);
 
+    // 자료 불러오기(spec uis-helper REQ-18103 · 18104). 표 이름은 FstatReports.Pull, 사유 창 글은 FstatNames.PullReason
+
+    /// <summary>
+    /// 보고서 표 하나를 그 기간으로 검색해 받는다. 검색한 뒤 두 날짜 칸이 부탁한 기간이 아니면(화면이 바꿈) 받지 않고 E-AUTO-UIS-DATE-SET.
+    /// 앞 부탁이 검색 도중에 끝났으면 그 검색이 끝나기를 5분까지 먼저 기다린다
+    /// </summary>
+    string Sheet(string report, bool lower, string from, string to, string folder, TimeSpan limit, CancellationToken cancel);
+
+    /// <summary>
+    /// 검색하지 않고 위쪽 표 줄 <paramref name="row"/>(0 ~ 4)를 한 번 눌러 아래쪽 표를 다시 받는다. 지금 화면이 그 보고서 · 그 기간으로 <see cref="Sheet"/>가
+    /// 마지막에 검색한 것이 아니거나 클릭 조건이 한도 안에 안 맞으면 누르지 않고 null
+    /// </summary>
+    string? SheetRow(string report, int row, string from, string to, string folder, CancellationToken cancel);
+
+    /// <summary><see cref="RxExport"/>와 같은 표를 불러오기로 받는다(기간이라 저장을 더 오래 기다림)</summary>
+    string SheetSlip(bool patients, string folder, CancellationToken cancel);
+
     /// <summary>운전기가 마지막으로 넣은 입력(클릭) 시각(유닉스 ms, 없으면 0)</summary>
     long LastInputAt { get; }
 
