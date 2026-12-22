@@ -207,8 +207,10 @@ internal sealed class ChartExtras : IChartExtras
         // 글을 쓰기 전 칸의 모습: 새로 넣으면 빈칸, 바꾸면 DB에서 읽은 그 글
         bool Before() => existing == null ? Empty() : SameNote(ScreenInput.TextOf(box), existing);
         if (!Wait(NoteReadyWaitMs, ForThis)) return Leave(OtherNoteWindow);
-        if (existing != null && !PickOldNote(parts[NoteList], code, existing)) return Leave(OldNoteLost);
-        if (!Wait(KindWaitMs, Plain) && !(PickPlainKind(parts[NoteKind]) && Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
+        // 바꾸는 때는 고칠 줄이 [수정]을 누를 때까지 골라져 있어야 한다: 비트는 골라진 줄을 고친다
+        var picked = existing == null ? () => true : PickOldNote(parts[NoteList], code, existing);
+        if (picked == null) return Leave(OldNoteLost);
+        if (!Wait(KindWaitMs, Plain) && (existing != null || !PickPlainKind(parts[NoteKind]) || !Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
         if (!Wait(KindWaitMs, Before)) return Leave(existing == null ? NoteBoxFull : OldNoteLost);
 
         ReplaceText(box, ChartRules.ToWin(text));
@@ -217,7 +219,7 @@ internal sealed class ChartExtras : IChartExtras
             ReplaceText(box, existing == null ? "" : ChartRules.ToWin(existing));
             return Before() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
         }
-        if (!samePatient() || !ForThis() || !Plain()) return ExtraStep.Stop(NoteBroken);
+        if (!samePatient() || !ForThis() || !Plain() || !picked()) return ExtraStep.Stop(NoteBroken);
 
         var before = Windows();
         if (!ClickPart(window, parts[existing == null ? AddButton : ModifyButton])) return ExtraStep.Stop(NoteBroken);
@@ -232,10 +234,10 @@ internal sealed class ChartExtras : IChartExtras
     private static bool SameNote(string? shown, string existing) => shown != null && MemoCompare.Matches(shown.Trim(), existing.Trim());
 
     /// <summary>
-    /// 창 아래 목록에서 그 처방코드이고 글이 existing과 같은 줄 하나를 눌러 글 칸에 올린다(2026-12-22 실제 비트: 열면 글 칸은 비어 있고, 줄을 눌러야 올라온다).
-    /// 같은 줄이 없거나 둘이면 false: 다른 처방의 글을 고칠 수 있다.
+    /// 창 아래 목록에서 그 처방코드이고 글이 existing과 같은 줄 하나를 눌러 고른다(2026-12-22 실제 비트: 목록에는 그날 특정내역이 처방 구분 없이 다 있고,
+    /// 이 처방의 글은 열 때 글 칸에 올라와 있다). 돌려주는 것은 '그 줄이 아직 골라져 있나'. 같은 줄이 없거나 둘이거나 골라지지 않으면 null: 다른 처방의 글을 고칠 수 있다.
     /// </summary>
-    private static bool PickOldNote(IntPtr list, string code, string existing)
+    private static Func<bool>? PickOldNote(IntPtr list, string code, string existing)
     {
         GridColumn? notes = null;
         var rows = new List<int>();
@@ -246,9 +248,11 @@ internal sealed class ChartExtras : IChartExtras
             rows = Enumerable.Range(0, notes.Texts.Count).Where(row => GridPick.SameCode(notes.Others[row], code) && SameNote(notes.Texts[row], existing)).ToList();
             return rows.Count > 0;
         });
-        if (notes == null || rows.Count != 1) return false;
+        if (notes == null || rows.Count != 1) return null;
         var place = notes.Place(rows[0]);
-        return !place.IsEmpty && ScreenInput.ClientOnScreen(list).HasCenterOf(place) && ScreenInput.LeftClick(list, place.CenterX, place.CenterY);
+        if (place.IsEmpty || !ScreenInput.ClientOnScreen(list).HasCenterOf(place) || !ScreenInput.LeftClick(list, place.CenterX, place.CenterY)) return null;
+        bool Picked() => notes.IsSelected(rows[0]);
+        return Wait(KindWaitMs, Picked) ? Picked : null;
     }
 
     /// <summary>구분 칸에서 JX999 하나를 고르고 비트에 '골랐음'을 알린다. 없거나 여럿이면 false.</summary>

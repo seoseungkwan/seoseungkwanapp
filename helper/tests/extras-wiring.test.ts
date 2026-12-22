@@ -52,14 +52,14 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
 
   it('AC-18507.2 그 처방의 JX999 빈 창(바꾸는 때는 있던 글이 뜬 창)일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가]나 [수정] · [종료]를 누른다', () => {
     const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
-    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', 'existing == null ? AddButton : ModifyButton', 'CloseNote(')
+    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', '!picked()', 'existing == null ? AddButton : ModifyButton', 'CloseNote(')
     expect(extras()).toMatch(/AddButton = "btnAdd"/)
     expect(extras()).toMatch(/CloseButton = "btnClose"/)
     expect(extras()).toMatch(/ModifyButton = "btnModify"/)
     expect(extras()).not.toMatch(/btnDelete|btnClear|btnComment/)
     // 목록에서 고칠 줄은 처방코드와 글이 모두 같은 줄 하나뿐일 때만 누른다: 그날 다른 처방의 특정내역도 같은 목록에 있다
-    const pick = body(extras(), 'private static bool PickOldNote(', 'private static bool PickPlainKind(')
-    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'ScreenInput.LeftClick(')
+    const pick = body(extras(), 'private static Func<bool>? PickOldNote(', 'private static bool PickPlainKind(')
+    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'ScreenInput.LeftClick(', 'IsSelected(')
   })
 
   it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {

@@ -7,7 +7,7 @@
 - Step: Phase 1
 - REQ: REQ-18504, REQ-18505, REQ-18506, REQ-18507, REQ-18508, REQ-18509
 - AC: AC-18504.3, AC-18505.4, AC-18506.1, AC-18506.2, AC-18506.3, AC-18506.4, AC-18506.5, AC-18506.6, AC-18506.7, AC-18507.1, AC-18507.2, AC-18507.3, AC-18507.4, AC-18508.1, AC-18508.2, AC-18508.3, AC-18508.4, AC-18509.1, AC-18509.2, AC-18509.4
-- Files: helper/src/Precheck.Core/Input/**, helper/src/Precheck.Core/Bit/Sql.cs, helper/src/Precheck.Core/Claim/*.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/tests/Precheck.Core.Tests/Claim/*.cs, helper/tests/Precheck.Core.Tests/Bit/*.cs, helper/tests/Precheck.Core.Tests/Protocol/*.cs, src/lib/bridge/commands.json, src/lib/bridge/*.test.ts, src/types/bridge.ts, helper/tests/extras-core.dotnet.test.ts
+- Files: helper/src/Precheck.Core/Input/**, helper/src/Precheck.Core/Store/WorkStoreJournal.cs, helper/src/Precheck.Core/Bit/Sql.cs, helper/src/Precheck.Core/Claim/*.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/tests/Precheck.Core.Tests/Claim/*.cs, helper/tests/Precheck.Core.Tests/Bit/*.cs, helper/tests/Precheck.Core.Tests/Protocol/*.cs, src/lib/bridge/commands.json, src/lib/bridge/*.test.ts, src/types/bridge.ts, helper/tests/extras-core.dotnet.test.ts
 - Tests: helper/tests/extras-core.dotnet.test.ts
 - TDD: required
 

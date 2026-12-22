@@ -152,7 +152,7 @@ describe('AC-18505.1 넣을 것만 싣는다', () => {
     expect(pendingExtra(visitExtra(source({ drafts, visit: { key: 'v1', rx: [rx('LA247')], dx: [] } })))).toBeNull()
   })
 
-  it('AC-18505.1: 이미 넣은 글 · 비트에 있는 글(같든 다르든) · 길이를 넘은 글은 뺀다', () => {
+  it('AC-18505.1: 이미 넣은 글 · 비트에 있는 같은 글 · 길이를 넘은 글은 뺀다. 비트에 다른 글이 있으면 보낸다', () => {
     expect(pendingExtra(visitExtra(source({ drafts, done: new Map([[noteKey('v1', '도수'), '가상 글']]) })))).toBeNull()
     expect(pendingExtra(visitExtra(source({ drafts, done: new Map([[noteKey('v1', '도수'), '앞 글']]) })))?.notes).toHaveLength(1)
     expect(pendingExtra(visitExtra(source({ drafts, inBit: new Map([['도수', '가상 글']]) })))).toBeNull()

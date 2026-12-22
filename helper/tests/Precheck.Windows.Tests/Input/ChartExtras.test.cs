@@ -89,14 +89,15 @@ public class ChartExtrasTests
         using var rig = new Rig("extras+listed");
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역\n둘째 줄", "old", Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
-        Assert.Equal(new[] { "menu 5", "list 1", "modify 1 가짜 특정내역|둘째 줄", "close" }, rig.Log());
+        // 메뉴 기록은 특정내역 창이 닫힌 뒤에 적힌다
+        Assert.Equal(new[] { "list 1", "modify 1 가짜 특정내역|둘째 줄", "close" }, rig.Log().Where(line => line != "menu 5"));
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
-    [Theory(DisplayName = "AC-18507.2 바꿀 줄이 목록에 하나로 보이지 않거나 글이 DB와 다르거나 [수정]할 글이 칸에 안 올라오면 고치지 않고 닫는다")]
+    [Theory(DisplayName = "AC-18507.2 바꿀 줄이 목록에 하나로 보이지 않거나, 글이 DB와 다르거나, 눌러도 그 줄이 골라지지 않으면(같은 글인 다른 처방 줄이 골라져 있음) 고치지 않고 닫는다")]
     [InlineData("extras+listed", "다른 글")]
     [InlineData("extras+listed+twice", "old")]
-    [InlineData("extras+listed+no-load", "old")]
+    [InlineData("extras+listed+no-pick", "old")]
     [InlineData("extras", "old")]
     public void NoteNotReplaced(string mode, string existing)
     {

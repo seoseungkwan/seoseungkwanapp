@@ -206,10 +206,11 @@ static class FakeChartParts
         var remove = new Button { Name = ""btnDelete"", Text = ""delete"", Left = 95, Top = 280, Width = 75 };
         var close = new Button { Name = ""btnClose"", Text = ""close"", Left = 400, Top = 280, Width = 75 };
         var modify = new Button { Name = ""btnModify"", Text = ""modify"", Left = 180, Top = 280, Width = 75 };
-        // 아래 목록(2026-12-22 실제 비트): 이미 넣은 줄이 여기 있고 눌러야 글 칸에 올라온다
+        // 아래 목록(2026-12-22 실제 비트): 그날 특정내역이 처방 구분 없이 다 있고, 이 처방에 글이 있으면 열 때 글 칸에 올라와 있다. 줄을 누르면 그 글이 올라온다
         var list = new FakeGrid(""ctgPrtInf"", new[] { """", words[24], words[2] }, mode) { Left = 10, Top = 320, Width = 560, Height = 110 };
         if (Has(mode, ""listed""))
         {
+            box.Text = ""old"";
             list.Cells[0, 1] = ""old""; list.Cells[0, 2] = ""MM010"";
             list.Cells[1, 1] = ""old""; list.Cells[1, 2] = code;
             if (Has(mode, ""twice"")) { list.Cells[2, 1] = ""old""; list.Cells[2, 2] = code; }
@@ -217,9 +218,10 @@ static class FakeChartParts
         list.MouseUp += delegate(object sender, MouseEventArgs e)
         {
             var at = (e.Y - FakeGrid.Head) / FakeGrid.High;
-            list.Pick(at, 1);
             FakeChartLog.Write(""list "" + at);
-            if (!Has(mode, ""no-load"")) box.Text = list.Cells[at, 1] ?? """";
+            if (Has(mode, ""no-pick"")) return;
+            list.Pick(at, 1);
+            box.Text = list.Cells[at, 1] ?? """";
         };
         modify.Click += delegate { FakeChartLog.Write(""modify "" + list.Row + "" "" + box.Text.Replace(""\r\n"", ""|"")); };
         add.Click += delegate { if (Has(mode, ""add-asks"")) { FakeChartLog.Write(""asked""); MessageBox.Show(form, ""?"", ""?""); return; } FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };

@@ -58,6 +58,8 @@ public class InputExtrasTests
 
         public List<string> Calls { get; } = new List<string>();
         public bool Stray { get; set; }
+        /// <summary>[수정]인데도 있던 줄이 남는다.</summary>
+        public bool KeepsOld { get; set; }
         public bool NoteSaves { get; set; } = true;
         public bool DxSaves { get; set; } = true;
         public Func<string, ExtraStep>? OnNote { get; set; }
@@ -79,7 +81,7 @@ public class InputExtrasTests
             if (!samePatient()) return ExtraStep.Skip("넣는 사이 환자가 바뀜");
             if (OnNote != null) return OnNote(code);
             var order = bit.Orders.Single(line => string.Equals(line.Code, code, StringComparison.OrdinalIgnoreCase));
-            if (NoteSaves) bit.Notes.RemoveAll(line => line.OrderSeq == order.Seq);
+            if (NoteSaves && !KeepsOld) bit.Notes.RemoveAll(line => line.OrderSeq == order.Seq);
             if (NoteSaves) bit.Notes.Add(new LineNote(order.Seq, text.Replace("\n", "\r\n")));
             return ExtraStep.Done;
         }
@@ -396,6 +398,21 @@ public class InputExtrasTests
         Assert.Equal(new[] { "note:도수 있던 글 4자" }, rig.Screen.Calls);
         Assert.Equal(new[] { "다른 글" }, rig.Rig.Journal.Originals[item.VisitKey + "|도수"]);
         Assert.Equal("1", Assert.Single(rig.Db.Notes).OrderSeq);
+    }
+
+    [Fact(DisplayName = "AC-18506.7 바꾼 뒤 끝 답에 비트에 있던 글이 없고, 있던 줄이 남아 두 줄이 되면 '넣음'이 아니라 멈춘다")]
+    public void OtherNoteNotTold()
+    {
+        var rig = new Rigged();
+        rig.Db.Notes.Add(new LineNote("1", "비밀로 둘 있던 글"));
+        Assert.DoesNotContain("비밀로 둘", rig.Run(Item(notes: OneNote)).ToJson(), StringComparison.Ordinal);
+
+        var twice = new Rigged();
+        twice.Db.Notes.Add(new LineNote("1", "다른 글"));
+        twice.Screen.KeepsOld = true;
+        var outcome = twice.Run(Item(notes: OneNote));
+        Assert.Equal("note 도수 check 특정내역을 넣었는지 확인하지 못했습니다. 비트 화면을 확인해 주세요.", Lines(Assert.Single(outcome.Results)));
+        Assert.Equal(InputStatus.Stopped, outcome.Status);
     }
 
     [Fact(DisplayName = "AC-18506.7 원래 글을 기록에 남기지 못하면 비트를 건드리지 않는다")]

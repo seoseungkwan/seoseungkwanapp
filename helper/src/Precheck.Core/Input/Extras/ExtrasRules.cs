@@ -198,20 +198,19 @@ public enum TypingStep
 
 /// <summary>
 /// 치는 사이 초점 판단(의원 도구 묶음 처방의 규칙을 옮김, 2026-12-19 실제 비트에서 확인).
-/// 비트는 코드 칸에 첫 글자가 들어가면 자동 완성 창을 띄우고 0.3초쯤 초점을 가져갔다 돌려준다. 그 창일 때만 기다리고, 다른 곳이면 곧바로 멈춘다.
+/// 비트는 코드 칸에 첫 글자가 들어가면 자동 완성 창을 띄우고 0.3초쯤 초점을 가져갔다 돌려준다. 그 창이나 창이 바뀌는 틈이면 기다리고, 다른 칸 · 다른 창이면 곧바로 멈춘다.
 /// </summary>
 public static class TypingFocus
 {
     public const int AutoCompleteWaitMs = 1500;
 
     /// <param name="switching">창을 바꾸는 틈: 맨 앞이 본창(또는 없음)이고 초점이 비었거나 본창 자체에 있다.</param>
-    /// <param name="sawAutoComplete">이번 기다림에서 자동 완성 창을 이미 봤다.</param>
-    public static TypingStep Next(bool inGrid, bool frontIsMain, bool autoComplete, bool switching, bool sawAutoComplete, long waitedMs)
+    public static TypingStep Next(bool inGrid, bool frontIsMain, bool autoComplete, bool switching, long waitedMs)
     {
         if (inGrid && frontIsMain) return TypingStep.Go;
         if (waitedMs >= AutoCompleteWaitMs) return TypingStep.Stop;
-        if (autoComplete) return TypingStep.Wait;
-        return switching && sawAutoComplete ? TypingStep.Wait : TypingStep.Stop;
+        // 틈에는 다른 칸이 초점을 쥔 것이 아니다. 자동 완성 창이 뜨는 중이거나 막 물러나는 중일 수 있어 기다린다: 치는 것은 늘 Go일 때뿐이다
+        return autoComplete || switching ? TypingStep.Wait : TypingStep.Stop;
     }
 }
 

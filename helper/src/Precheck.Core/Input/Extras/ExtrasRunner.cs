@@ -152,7 +152,7 @@ public sealed class ExtrasRunner
             stop = step.Reason ?? NoteUnknown;
             return Is(ExtraStates.Check, stop);
         }
-        var saved = Seen(item, NoteWaitMs, now => NoteVerdict(note, now)?.State == ExtraStates.Already);
+        var saved = Seen(item, NoteWaitMs, now => NoteVerdict(note, now)?.State == ExtraStates.Already && NotesOf(note, now).Count == 1);
         if (saved != null)
         {
             // 다음 것은 방금 읽은 것으로 정한다
