@@ -5,7 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { ourClinicPhrases, slotWords, type LearnRule } from '@/lib/precheck/memo'
-import type { AutoRule, LearnDraftLine, StyleChange } from '@/lib/precheck/memo/learn'
+import { learnLines, lineSlots, type AutoRule, type LearnDraftLine, type StyleChange } from '@/lib/precheck/memo/learn'
 import type { LearnLineView, PrecheckToScreen } from '@/types/precheck'
 import type { LearnDraft } from '../rows/LearnDialog'
 import { useLearned } from './useLearned'
@@ -364,6 +364,46 @@ describe('AC-9303.2 모양 고침', () => {
     await waitFor(() => expect(store.saveLearned).toHaveBeenCalledTimes(1))
     expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { update: [{ id: 'l0000a002', kind: 'replace', from: '{좌우} {부위}', to: '좌측 {부위}', after: '', when: WHEN, on: true, left: 3 }] })
     expect('name' in (store.saveLearned.mock.lastCall![1] as { update: object[] }).update[0]).toBe(false)
+  })
+})
+
+describe('AC-18602.4 띠의 [이 학습만]은 진짜 learnLines가 만든 재료로 저장된다', () => {
+  const made = (engine: string, edited: string) => {
+    const phrases = ourClinicPhrases()
+    const words = slotWords(phrases)
+    const origins = engine.split('\n').map((text) => ({ line: text, engine: text, rule: null }))
+    return learnLines({ shown: engine, origins, edited, when: WHEN, slotsOf: (text) => lineSlots(text, words), words, phrases, rules: [], forbidden: DRAFT.forbidden })
+  }
+  const press = async (diffs: LearnDraftLine[]) => {
+    const it = start()
+    const change = diffs[0].style!
+    await it.worker.emit(auto({ seen: [], style: [change] }))
+    act(() => it.now().styleLine(0))
+    await it.worker.emit({ ...DRAFT, diffs })
+    return { ...it, change }
+  }
+
+  it('AC-18602.4: 줄 틀 · 문장이 찬 학습 하나를 저장하고 물음이 닫힌다(state line)', async () => {
+    const { now, change } = await press(made('◈Lt knee 가상주사', '◈좌측 knee 가상주사'))
+    await waitFor(() => expect(store.saveLearned).toHaveBeenCalledTimes(1))
+    expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { add: [{ name: 'LA358 · 허리', kind: 'replace', from: 'Lt {부위} 가상주사', to: '좌측 {부위} 가상주사', after: '', when: WHEN, on: true, left: 3 }] })
+    await waitFor(() => expect(now().band).toMatchObject({ styles: [{ change, state: 'line' }] }))
+  })
+
+  it('AC-18602.4: 같은 모양 고침을 한 줄이 여럿이면 배울 수 있는 줄을 모두 한 번에 저장한다', async () => {
+    await press(made('◈가상환자가 Lt knee\n◈Lt knee 가상주사\n◈Lt shoulder 가상치료', '◈가상환자가 좌측 knee\n◈좌측 knee 가상주사\n◈좌측 shoulder 가상치료'))
+    await waitFor(() => expect(store.saveLearned).toHaveBeenCalledTimes(1))
+    const { add } = store.saveLearned.mock.lastCall![1] as { add: AutoRule[] }
+    expect(add.map(({ from, to }) => [from, to])).toEqual([
+      ['Lt {부위} 가상주사', '좌측 {부위} 가상주사'],
+      ['Lt {부위} 가상치료', '좌측 {부위} 가상치료'],
+    ])
+  })
+
+  it('AC-18602.4: 배울 수 있는 줄이 없으면 서버를 부르지 않고 실패 안내다', async () => {
+    const { now, change } = await press(made('◈가상환자가 Lt knee', '◈가상환자가 좌측 knee'))
+    expect(now().band).toMatchObject({ styles: [{ change, state: 'failed' }] })
+    expect(store.saveLearned).not.toHaveBeenCalled()
   })
 })
 

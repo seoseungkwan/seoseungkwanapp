@@ -13,7 +13,7 @@
 - `components/settings/phrases/LearnEditor.tsx` `LearnSentence`: 새 칸 `pinned?: readonly SlotKey[]`(없으면 지금 그대로). '글자 그대로' 안내에서 그 칸을 뺀다
 
 ## 3. `components/claim/memo/useLearned.ts` learnStyleLine
-- 줄을 못 찾았거나 줄 틀 · 문장이 비었으면 서버를 부르지 않고 `failed`. 나머지는 그대로다(조건 = 그 진료 처방 코드 + 부위)
+- 그 모양 고침(`sameStyle`)인 줄 가운데 줄 틀 · 문장이 찬 줄을 모두 `saveLearned` 한 번으로 저장한다. 하나도 없으면 서버를 부르지 않고 `failed`. 나머지는 그대로다(조건 = 그 진료 처방 코드 + 부위)
 
 ## 4. 받아들이는 것
 - 좌우 · 레벨 · 부위 글자가 바뀐 모양 고침은 같은 값인 진료에만 쓰인다. 다른 값도 바꾸려면 [모든 메모에]를 누르거나 그 진료에서 한 번 더 고친다(틀린 좌우를 쓰는 것보다 낫다)

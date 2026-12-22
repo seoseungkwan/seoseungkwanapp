@@ -24,7 +24,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ValueKind } from '@/types/memoAuto'
 import type { DrugHoleAsk, FirstLearnKind, LearnLineView, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import type { ClaimWorker } from '../claimLoad'
-import type { DialogSave, LearnDraft } from '../rows/LearnDialog'
+import { styleLearnable, type DialogSave, type LearnDraft } from '../rows/LearnDialog'
 import type { DrugPick } from '../rows/MemoDetail'
 
 // 메모 단계의 학습 저장(claim-learn design.md 5-1·6·7절, claim-memo-tune design.md 7-1). Worker가 보낸 learnAuto·learnDraft·firstLearn·learnUsed·drugHole을 듣고 저장 함수(lib/storage/claimSettings)를 부른다.
@@ -324,17 +324,26 @@ export function useLearned({
     onLearningRef.current?.(result.phrases)
   }, [])
 
-  /** 모양 고침 [이 학습만](AC-9303.2): 학습 창 재료의 그 모양 고침 줄을 다른 줄처럼 학습한다(조건은 그 진료 처방 코드 + 부위) */
+  /**
+   * 모양 고침 [이 학습만](AC-9303.2, memo-style-line AC-18602.4): 학습 창 재료에서 그 모양 고침을 한 줄(물음은 하나로 모이므로 여럿일 수 있다)을
+   * 다른 줄처럼 한 번에 학습한다(조건은 그 진료 처방 코드 + 부위). 학습할 수 있는 줄이 없으면 저장하지 않고 실패다
+   */
   const learnStyleLine = useCallback(async (draft: LearnDraft, change: StyleChange) => {
-    const line = draft.diffs.find((item) => item.skip === 'style' && item.style && sameStyle(item.style, change))
-    if (!line) {
+    const lines = draft.diffs.filter((item) => item.skip === 'style' && item.style && sameStyle(item.style, change) && styleLearnable(item))
+    if (lines.length === 0) {
       setStyle(draft.visitKey, change, 'failed')
       return
     }
     const when = { codes: [...draft.codes], regions: [...draft.regions], chartWords: [], withCodes: [], doctors: [] }
-    const rule = { kind: line.kind, from: line.kind === 'add' ? '' : line.from, to: line.kind === 'remove' ? '' : line.to, after: line.kind === 'add' ? line.after : '', when, on: true, left: 3 }
-    // 기존 학습을 고칠 때는 이름 칸을 보내지 않아 그 학습의 지금 이름이 남는다. 새 학습만 조건 이름
-    const result = await saveLearned(supabaseBrowser(), line.update ? { update: [{ ...rule, id: line.update }] } : { add: [{ ...rule, name: learnName(when) }] })
+    const add: Omit<LearnRule, 'id' | 'made'>[] = []
+    const update: LearnedPatch[] = []
+    for (const line of lines) {
+      const rule = { kind: line.kind, from: line.kind === 'add' ? '' : line.from, to: line.kind === 'remove' ? '' : line.to, after: line.kind === 'add' ? line.after : '', when, on: true, left: 3 }
+      // 기존 학습을 고칠 때는 이름 칸을 보내지 않아 그 학습의 지금 이름이 남는다. 새 학습만 조건 이름
+      if (line.update) update.push({ ...rule, id: line.update })
+      else add.push({ ...rule, name: learnName(when) })
+    }
+    const result = await saveLearned(supabaseBrowser(), { ...(add.length > 0 ? { add } : {}), ...(update.length > 0 ? { update } : {}) })
     if (!mounted.current) return
     setStyle(draft.visitKey, change, result.ok ? 'line' : 'failed')
     if (result.ok) onLearningRef.current?.(result.phrases)
