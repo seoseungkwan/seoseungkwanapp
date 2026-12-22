@@ -77,6 +77,22 @@ function moneyOf(cell: Cell | undefined): number | null | undefined {
 
 const addMoney = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b)
 
+/** 같은 (차트, 날) 줄을 금액 칸마다 더해 한 줄로(보험구분은 첫 줄) */
+export function mergePaidRows(rows: readonly PaidRow[]): PaidRow[] {
+  const merged = new Map<string, PaidRow>()
+  for (const row of rows) {
+    const key = JSON.stringify([row.chart, row.day])
+    const before = merged.get(key)
+    if (before === undefined) {
+      merged.set(key, { ...row })
+      continue
+    }
+    before.total += row.total
+    for (const k of MONEY) before[k] = addMoney(before[k], row[k])
+  }
+  return [...merged.values()]
+}
+
 /**
  * 환자별 수납 표 → (차트, 날)마다 한 줄(AC-11104.1~4). at = 머리 줄 차례(0부터), span = 위 꼬리 기간 글(없으면 null), today = 한국 날짜.
  * 날 칸이 없으면 span이 하루일 때만 그 날(아니면 E-UIS-DATE). 덮는 날은 span이 있으면 span, 없으면 줄 날짜 처음~끝(줄도 없으면 E-UIS-DATE).
