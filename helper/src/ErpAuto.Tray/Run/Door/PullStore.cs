@@ -58,6 +58,9 @@ public sealed class PullStore
     /// <summary>[병원 연결 지우기]마다 하나씩 는다. 그 앞에 맺은 연결은 짝부터 다시 맺는다</summary>
     public int Stamp { get; private set; }
 
+    /// <summary>올리기 열쇠 · 저절로 연 기록도 여기 둔다: <see cref="Clear"/>가 함께 지운다(AC-18118.7)</summary>
+    public string Folder => dir;
+
     private string PathOf(string name) => Path.Combine(dir, name + Ext);
 
     private static HelperException Fail(string code) => new(code);
@@ -164,7 +167,7 @@ public sealed class PullStore
         lock (gate) Write(PairName, Encoding.ASCII.GetBytes(clinic));
     }
 
-    /// <summary>자료 불러오기를 마지막으로 끝낸 날(yyyy-MM-dd). 한 번도 없으면 null(AC-18118.5)</summary>
+    /// <summary>버튼으로 자료 불러오기를 마지막으로 끝낸 날(yyyy-MM-dd). 한 번도 없으면 null(AC-18118.5)</summary>
     public string? QuietDone
     {
         get

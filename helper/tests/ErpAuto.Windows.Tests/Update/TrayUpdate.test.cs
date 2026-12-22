@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using ErpAuto.Agent;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Tray.Run.Update;
 using ErpAuto.Windows.Tests.Door;
@@ -26,6 +27,10 @@ public class TrayUpdateTests
         public string? Answer;
         public int Exits;
         public string Data => Path.Combine(Rig.Temp, "data");
+        /// <summary>설치 폴더의 app(일꾼이 새 판을 풀어 두는 자리가 그 안에 있음)</summary>
+        public string App = @"C:\없는 폴더\app";
+        /// <summary>넘기는 중에 PC가 꺼진 흉내</summary>
+        public bool Dies;
         private TrayUpdate? update;
 
         public Pc()
@@ -38,6 +43,7 @@ public class TrayUpdateTests
         {
             Current = UpdateKit.Installed,
             DataDir = Data,
+            AppDir = App,
             Transport = Site,
             Key = UpdateKit.PublicKey,
             Now = () => Rig.Rig.Clock.Now,
@@ -47,6 +53,7 @@ public class TrayUpdateTests
             {
                 Assert.True(update!.Applying);
                 Handed.Add(version + " " + sha + " " + zip.Length);
+                if (Dies) throw new IOException();
                 return Answer;
             },
             Exit = () => Exits++,
@@ -186,6 +193,50 @@ public class TrayUpdateTests
 
         pc.Site.Release(UpdateKit.Release("1.2.1"), "1.2.1");
         Assert.Equal(UpdateStep.Updated, pc.Later(tray, 6));
+    }
+
+    /// <summary>새 판을 넘긴 PC가 꺼졌다 켜져 앞 판 트레이가 다시 켜진 것. after = 켜지기 앞에 설치 폴더에서 벌어진 일</summary>
+    private static UpdateStep NextBoot(Action<FakeInstall> after, bool dies = false)
+    {
+        using var install = new FakeInstall();
+        using var pc = new Pc { App = install.App, Dies = dies };
+        pc.Site.Release(UpdateKit.Release());
+        Assert.Equal(dies ? UpdateStep.Busy : UpdateStep.Updated, pc.Check(pc.Tray()));
+        after(install);
+        using var next = new Pc { App = install.App };
+        Directory.CreateDirectory(next.Data);
+        foreach (var file in Directory.GetFiles(pc.Data, "update-tried*")) File.Copy(file, Path.Combine(next.Data, Path.GetFileName(file)));
+        next.Site.Release(UpdateKit.Release());
+        var step = next.Later(next.Tray(), 25);
+        Assert.Equal(step == UpdateStep.Updated ? 1 : 0, next.Handed.Count);
+        return step;
+    }
+
+    [Fact(DisplayName = "AC-18116.4 넘긴 뒤 바꾸기 앞이나 도중에 PC가 꺼졌으면 되돌아온 판이 아니므로 다시 받고, 정말 되돌린 판은 다시 받지 않는다")]
+    public void PowerCutIsNotRollback()
+    {
+        // 풀어만 두고 꺼짐
+        Assert.Equal(UpdateStep.Updated, NextBoot(i => Assert.Null(i.Swap().Stage(UpdateKit.Request(UpdateKit.Release())))));
+        // 파일 하나를 갈다가 꺼짐
+        Assert.Equal(UpdateStep.Updated, NextBoot(i =>
+        {
+            Assert.Null(i.Swap().Stage(UpdateKit.Request(UpdateKit.Release())));
+            File.Move(Path.Combine(i.App, "ErpAutoAgent.exe"), Path.Combine(i.App, "ErpAutoAgent.exe.old"));
+            File.Move(Path.Combine(i.App, TrayUpdate.StagingFolder, "ErpAutoAgent.exe"), Path.Combine(i.App, "ErpAutoAgent.exe"));
+        }));
+        // 일꾼의 답을 듣기 앞에 꺼짐
+        Assert.Equal(UpdateStep.Updated, NextBoot(_ => { }, dies: true));
+
+        // 바꿨는데 새 트레이가 준비되지 않아 되돌림
+        Assert.Equal(UpdateStep.Skipped, NextBoot(i =>
+        {
+            var swap = i.Swap();
+            Assert.Null(swap.Stage(UpdateKit.Request(UpdateKit.Release())));
+            Assert.False(swap.Apply());
+        }));
+        // 되돌렸는데 새 파일이 쓰는 중이라 푼 자리에 남음
+        Assert.Equal(UpdateStep.Skipped, NextBoot(i => FakeInstall.Put(Path.Combine(i.App, TrayUpdate.StagingFolder), "ErpAuto.exe.bad", "new tray")));
+        Assert.Equal(UpdateSwap.StagingFolder, TrayUpdate.StagingFolder);
     }
 
     [Theory(DisplayName = "AC-18116.4 일꾼이 받지 않으면 트레이는 끝나지 않고 그대로 돌고, 다음에 다시 넘길 수 있다")]

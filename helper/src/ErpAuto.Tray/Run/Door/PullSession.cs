@@ -118,10 +118,16 @@ public sealed class PullSession
         }
     }
 
-    /// <summary>일꾼 관이 열릴 때까지. 열렸으면 null, 아니면 까닭 번호</summary>
+    /// <summary>일꾼 관이 열릴 때까지. 열렸으면 null, 아니면 까닭 번호. 그 사이 닫히면(조용한 쪽이 비킴 · 병원 연결 지우기) 더 기다리지 않는다</summary>
     public string? WaitOpen()
     {
-        opened.Wait();
+        while (!opened.Wait(Beat))
+        {
+            lock (gate)
+            {
+                if (closing) return AutoErrors.Cancelled;
+            }
+        }
         return openCode;
     }
 
@@ -235,6 +241,8 @@ public sealed class PullSession
             opened.Set();
             while (Take() is PullAsk ask)
             {
+                // 앞 표와 이 표 사이에 사람이 썼나: 한 번 누르고 나면 마지막 입력이 그 누름으로 덮여 모른다
+                Watch(agentInput);
                 var code = person ? AutoErrors.NotIdle : null;
                 if (code == null)
                 {

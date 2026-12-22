@@ -263,7 +263,12 @@ public class PullDoorTests
             using var web = rig.Paired();
             var pull = web.Start(quiet);
             Assert.Equal("done", Type(web.Events(pull, web.Sheet(pull)).Last()));
-            rig.Rig.Idle.LastInput = rig.Rig.Clock.Now.AddSeconds(5);
+            // 표를 받는 도중에 사람이 씀
+            rig.Driver.SheetBook = (_, _, from, to) =>
+            {
+                rig.Rig.Idle.LastInput = rig.Rig.Clock.Now.AddSeconds(5);
+                return AgentKit.SheetFile(from, to);
+            };
             // 하던 표는 받은 데까지 남기고(done 또는 fail), 다음 부탁부터는 누르지 않는다
             web.Events(pull, web.Sheet(pull, "visits"));
             var before = rig.Driver.Sheets.Count;
@@ -272,5 +277,18 @@ public class PullDoorTests
             Assert.Equal(before + (quiet ? 0 : 1), rig.Driver.Sheets.Count);
             if (quiet) Assert.Equal("E-AUTO-NOT-IDLE", next.Single().GetProperty("code").GetString());
         }
+    }
+
+    [Fact(DisplayName = "AC-18118.3 표와 표 사이에 사람이 썼으면 다음 표를 한 번도 누르지 않는다(누르고 나면 그 누름에 덮여 모른다)")]
+    public void QuietYieldsBetweenSheets()
+    {
+        using var rig = new DoorRig();
+        using var web = rig.Paired();
+        var pull = web.Start(quiet: true);
+        Assert.Equal("done", Type(web.Events(pull, web.Sheet(pull)).Last()));
+        rig.Rig.Idle.LastInput = rig.Rig.Clock.Now.AddSeconds(5);
+        var next = web.Events(pull, web.Sheet(pull, "visits"));
+        Assert.Equal("E-AUTO-NOT-IDLE", next.Single().GetProperty("code").GetString());
+        Assert.Single(rig.Driver.Sheets);
     }
 }

@@ -17,8 +17,10 @@ using ErpAuto.Tray.Run.Door;
 using ErpAuto.Tray.Run.Update;
 using Microsoft.Win32;
 using Precheck.Core.Erp;
+using Precheck.Core.Quiet;
 using Precheck.Windows;
 using Precheck.Windows.Erp;
+using Precheck.Windows.Quiet;
 using Precheck.Windows.Serve;
 
 namespace ErpAuto.Tray.Run;
@@ -519,6 +521,8 @@ public sealed class TrayRun : ITrayRun
             PairChanged = engine.PublishSafe,
             Update = () => (TrayState.ProductVersion, update?.Applying ?? false),
             OnHello = () => update?.OnHello(),
+            QuietLock = new DpapiProtector(UploadKeyStore.EntropyBytes),
+            OpenQuiet = () => QuietBrowser.Start(BrowserFinder.ForThisPc().Find(), dir, DoorServer.Table, page: QuietBrowser.UisPagePath),
         });
         update = new TrayUpdate(new TrayUpdateParts
         {
@@ -545,6 +549,7 @@ public sealed class TrayRun : ITrayRun
         door.Start();
         TrayUpdate.SayReady(dir, TrayState.ProductVersion);
         update.Start();
+        door.Quiet.Start();
         timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
     }
 

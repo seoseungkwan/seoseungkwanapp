@@ -90,6 +90,13 @@ public sealed class QuietAgentParts
 
     /// <summary>기록: (명령 이름, 오류 번호)만.</summary>
     public Action<string?, string?>? Log { get; set; }
+
+    /// <summary>지금 열 때(지금 시각 · 켜진 뒤 지난 시간 · 지금까지 연 기록 → 때, 없으면 null). 의사랑 도우미는 제 때 셈을 넣는다.</summary>
+    public Func<DateTime, TimeSpan, QuietState, DateTime?> Due { get; set; } = QuietPlan.Due;
+
+    public TimeSpan ReadLimit { get; set; } = QuietAgent.ReadLimit;
+
+    public TimeSpan RunLimit { get; set; } = QuietAgent.RunLimit;
 }
 
 /// <summary>
@@ -164,7 +171,7 @@ public sealed class QuietAgent : IDisposable
         state ??= parts.LoadState();
         var now = parts.Now();
         var up = parts.Elapsed();
-        if (QuietPlan.Due(now, up, state) is DateTime slot) return IsBusy() || !parts.IsReady() ? QuietStep.Busy : RunSlot(slot, now);
+        if (parts.Due(now, up, state) is DateTime slot) return IsBusy() || !parts.IsReady() ? QuietStep.Busy : RunSlot(slot, now);
         if (!QuietPlan.IsTodayDue(now, up, up - lastEnd, todayFails) || !parts.HasKey()) return QuietStep.NotDue;
         return IsBusy() ? QuietStep.Busy : RunToday();
     }
@@ -246,8 +253,8 @@ public sealed class QuietAgent : IDisposable
             }
             if (left) return Fail(parts.Gate.WasRead ? QuietErrors.End : QuietErrors.Start);
             var spent = parts.Elapsed() - openedAt;
-            if (!parts.Gate.WasRead && spent >= ReadLimit) return Fail(QuietErrors.Start);
-            if (spent >= RunLimit) return Fail(QuietErrors.Time);
+            if (!parts.Gate.WasRead && spent >= parts.ReadLimit) return Fail(QuietErrors.Start);
+            if (spent >= parts.RunLimit) return Fail(QuietErrors.Time);
         }
     }
 

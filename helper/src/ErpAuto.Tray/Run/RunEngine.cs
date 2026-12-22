@@ -241,6 +241,24 @@ public sealed class RunEngine
         }
     }
 
+    /// <summary>
+    /// 지금 저절로 불러올 때(REQ-18118). 때가 아니거나, ERP 저절로 회차가 남았거나(다시 하기 · 놓친 날 포함), 다른 쪽이 시간표를 맡았으면 null.
+    /// 회차 스레드에서만 부른다
+    /// </summary>
+    public (DateTime At, int Tries)? QuietSlot()
+    {
+        var now = p.Clock.Now;
+        var s = store.ReadSettings();
+        var st = store.ReadState(Ymd.Today(now));
+        var slot = QuietTimes.Slot(s, st, now);
+        if (slot == null || s.ScheduleOwner != ScheduleOwner.Standalone || !p.OwnSchedule() || (quietUntil != null && now < quietUntil)) return null;
+        lock (gate)
+        {
+            if (s.Auto.On && pending.Count > 0) return null;
+        }
+        return DueJobs(s, st, now).Count == 0 ? slot : null;
+    }
+
     /// <summary>불러오기를 열 때 일꾼이 본 의사랑 통계 상태(AC-18105.2). 모르면 그대로</summary>
     public void SeeFstat(FstatState? seen)
     {

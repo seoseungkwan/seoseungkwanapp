@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -15,6 +16,8 @@ public sealed class TrayUpdateParts
     public string Current { get; set; } = TrayState.ProductVersion;
     /// <summary>`%LOCALAPPDATA%\Seoseungkwan\ErpAuto`: 새 판 상태 · 준비 신호 · 해 본 판</summary>
     public string DataDir { get; set; } = "";
+    /// <summary>설치 폴더의 app. 읽기만 한다(일꾼이 새 판을 풀어 둔 자리가 남았나)</summary>
+    public string AppDir { get; set; } = AppDomain.CurrentDomain.BaseDirectory;
     /// <summary>없으면 진짜 HTTPS(허용 host 넷만)</summary>
     public IUpdateTransport? Transport { get; set; }
     public RSAParameters Key { get; set; } = UpdateKey.PublicKey();
@@ -39,7 +42,11 @@ public sealed class TrayUpdate : IDisposable
 {
     /// <summary>웹앱이 붙어만 있고 이만큼 상태 읽기 말고 명령이 없으면 바꿔도 된다(AC-18116.6)</summary>
     public static readonly TimeSpan QuietWeb = TimeSpan.FromMinutes(5);
+    /// <summary>일꾼이 새 판을 풀어 두는 자리(ErpAuto.Agent UpdateSwap.StagingFolder와 같음)</summary>
+    public const string StagingFolder = "update";
     private const string TriedFile = "update-tried.txt";
+    /// <summary>해 본 판 파일의 꼬리: 아직 일꾼의 답을 듣기 앞이다</summary>
+    private const string Handing = "?";
 
     private readonly TrayUpdateParts parts;
     private readonly UpdateAgent agent;
@@ -119,10 +126,10 @@ public sealed class TrayUpdate : IDisposable
     {
         try
         {
-            // 넘기기 앞에 적는다: 이 판이 다시 켜졌는데 이 글이 남아 있으면 되돌아온 것이다
+            // 넘기기 앞에 적어 본다. 일꾼이 받은 뒤에는 꼬리를 뗀다: 이 판이 다시 켜졌는데 그 글이 남아 있으면 되돌아온 것이다
             File.Delete(ReadyFile.PathIn(parts.DataDir, manifest.Version));
             Directory.CreateDirectory(parts.DataDir);
-            File.WriteAllText(TriedPath, manifest.Version, new UTF8Encoding(false));
+            WriteTried(manifest.Version + Handing);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
@@ -130,14 +137,33 @@ public sealed class TrayUpdate : IDisposable
             return AutoErrors.Agent;
         }
         var code = parts.Hand(manifest.Version, manifest.Sha256, manifest.Signature, bytes);
-        if (code != null) Forget(TriedPath);
-        return code;
+        if (code != null)
+        {
+            Forget(TriedPath);
+            return code;
+        }
+        try { WriteTried(manifest.Version); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        return null;
     }
 
     // ---- 자료 폴더의 두 파일 ----
 
     private string TriedPath => Path.Combine(parts.DataDir, TriedFile);
 
+    private void WriteTried(string text) => File.WriteAllText(TriedPath, text, new UTF8Encoding(false));
+
+    /// <summary>
+    /// 바꾸기를 끝내지 못한 채 PC가 꺼졌다: 풀어 둔 새 파일이 그대로 남아 있다(일꾼은 되돌린 뒤 그 자리를 치우고, 못 지운 것은 .bad다).
+    /// 새 판이 켜져 보지도 못했으므로 되돌아온 것이 아니다
+    /// </summary>
+    private bool NeverSwapped()
+    {
+        var staging = Path.Combine(parts.AppDir, StagingFolder);
+        return Directory.Exists(staging) && Directory.GetFiles(staging).Any(f => !f.EndsWith(".bad", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>넘겨서 바꿔 봤는데 앞 판이 다시 켜진 판. 없으면 null</summary>
     private string? ReadTried()
     {
         try
@@ -145,13 +171,13 @@ public sealed class TrayUpdate : IDisposable
             var info = new FileInfo(TriedPath);
             if (!info.Exists) return null;
             var text = info.Length <= 32 ? File.ReadAllText(TriedPath) : "";
-            if (SemVer.TryParse(text, out var version) && SemVer.TryParse(parts.Current, out var now) && version > now) return text;
+            if (SemVer.TryParse(text, out var version) && SemVer.TryParse(parts.Current, out var now) && version > now && !NeverSwapped()) return text;
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
             return null;
         }
-        // 그 판(이나 더 새 판)으로 켜졌다
+        // 그 판(이나 더 새 판)으로 켜졌거나, 바꿔 보지 못했다(답을 듣기 앞이면 판으로 읽히지 않는다) → 다시 받아도 된다
         Forget(TriedPath);
         return null;
     }

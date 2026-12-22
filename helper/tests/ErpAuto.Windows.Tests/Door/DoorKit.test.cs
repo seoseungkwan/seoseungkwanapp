@@ -67,6 +67,8 @@ internal sealed class DoorRig : IDisposable
     public int Starts;
     /// <summary>참이면 일꾼이 켜지지 않는다</summary>
     public bool NoAgent;
+    /// <summary>일꾼 관에 붙기 바로 앞(일꾼이 늦게 켜지는 흉내)</summary>
+    public Action? BeforePipe;
     public Task? Served;
     private readonly List<IDisposable> keep = new();
 
@@ -83,6 +85,7 @@ internal sealed class DoorRig : IDisposable
             Link = new AgentClient(Connect, () => Starts++, Install, startWait: TimeSpan.FromMilliseconds(300)),
             Idle = Rig.Idle,
             Store = Store,
+            QuietLock = Lock,
             Now = () => Rig.Clock.Now,
         };
         tune?.Invoke(parts);
@@ -96,6 +99,7 @@ internal sealed class DoorRig : IDisposable
 
     private TrayPipe? Connect()
     {
+        BeforePipe?.Invoke();
         if (NoAgent) return null;
         Pipes++;
         var name = "erpauto-door-" + Guid.NewGuid().ToString("N");

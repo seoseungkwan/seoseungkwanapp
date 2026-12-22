@@ -25,7 +25,7 @@ public class DoorTests
         using var rig = new DoorRig();
         Assert.Equal(IPAddress.Loopback, rig.Door.Endpoint!.Address);
         Assert.Equal(47614, DoorRig.Table.DirectPort);
-        Assert.Equal(47614, new DoorServer(new DoorParts { Engine = rig.Rig.Engine, Queue = rig.Queue, Store = rig.Store, Idle = rig.Rig.Idle }).Port);
+        Assert.Equal(47614, new DoorServer(new DoorParts { Engine = rig.Rig.Engine, Queue = rig.Queue, Store = rig.Store, Idle = rig.Rig.Idle, QuietLock = rig.Lock }).Port);
     }
 
     [Fact(DisplayName = "AC-18101.1 웹앱이 아닌 Origin · 다른 Host · 다른 윈도 사용자는 받지 않는다")]
@@ -37,7 +37,7 @@ public class DoorTests
         var (host, hostHead) = WsClient.Open(rig.Port, DoorRig.Table, host: "127.0.0.1:47613");
         using (host) Assert.DoesNotContain(" 101 ", hostHead);
 
-        using var stranger = new DoorServer(new DoorParts { Engine = rig.Rig.Engine, Queue = rig.Queue, Store = rig.Store, Idle = rig.Rig.Idle }, port: 0, sameUser: _ => false);
+        using var stranger = new DoorServer(new DoorParts { Engine = rig.Rig.Engine, Queue = rig.Queue, Store = rig.Store, Idle = rig.Rig.Idle, QuietLock = rig.Lock }, port: 0, sameUser: _ => false);
         stranger.Start();
         var (other, otherHead) = WsClient.Open(stranger.Endpoint!.Port, DoorRig.Table);
         using (other) Assert.Equal("", otherHead);

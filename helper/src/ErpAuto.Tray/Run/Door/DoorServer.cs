@@ -1,10 +1,13 @@
 using System;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using ErpAuto.Core.Contracts;
 using Precheck.Core.Input;
 using Precheck.Core.Protocol;
+using Precheck.Core.Store;
+using Precheck.Windows.Quiet;
 using Precheck.Windows.Serve;
 
 namespace ErpAuto.Tray.Run.Door;
@@ -20,8 +23,12 @@ public sealed class DoorParts
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
     /// <summary>uis.state의 update 칸: 지금 판 · 새 판으로 바꾸는 중인가</summary>
     public Func<(string Version, bool Applying)> Update { get; set; } = () => (TrayState.ProductVersion, false);
-    /// <summary>uis.state의 quiet.due: 지금 저절로 불러올 때인가(REQ-18118, TASK-13이 넣는다)</summary>
-    public Func<bool> QuietDue { get; set; } = () => false;
+    /// <summary>올리기 열쇠 · 저절로 연 기록의 잠그기(AC-18118.7)</summary>
+    public IProtector QuietLock { get; set; } = null!;
+    /// <summary>창 없는 전용 브라우저로 조용한 쪽을 연다(AC-18118.1). 못 켜면 null</summary>
+    public Func<IQuietBrowser?> OpenQuiet { get; set; } = () => null;
+    /// <summary>지난 시간(시계를 고쳐도 흔들리지 않는 것). 조용한 일의 한도를 잰다</summary>
+    public Func<TimeSpan> Elapsed { get; set; } = Since();
     /// <summary>웹앱이 붙어 hello를 함(새 판 알아보기). 바로 돌아와야 한다</summary>
     public Action OnHello { get; set; } = () => { };
     /// <summary>짝을 맺거나 지움(도우미 창을 새로 그림)</summary>
@@ -32,6 +39,12 @@ public sealed class DoorParts
     public TimeSpan NextWait { get; set; } = TimeSpan.FromSeconds(3);
     /// <summary>회차 스레드가 부탁을 집기를 기다리는 때. 넘으면 E-AUTO-BUSY</summary>
     public TimeSpan StartWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    private static Func<TimeSpan> Since()
+    {
+        var clock = Stopwatch.StartNew();
+        return () => clock.Elapsed;
+    }
 }
 
 /// <summary>
@@ -42,7 +55,9 @@ public sealed class DoorServer : IDisposable
 {
     private readonly DoorParts parts;
     private readonly DirectServer server;
-    private readonly CommandTable table = CommandTable.Parse(DoorTable.EmbeddedBytes());
+    /// <summary>의사랑 명령 표(조용한 쪽을 여는 origin도 여기 것)</summary>
+    public static CommandTable Table { get; } = CommandTable.Parse(DoorTable.EmbeddedBytes());
+
     /// <summary>지금(또는 마지막) 불러오기. 하나뿐이다(회차 스레드가 하나)</summary>
     private volatile PullSession? pull;
     /// <summary>웹앱이 붙었거나 상태 읽기 말고 다른 명령을 쓴 마지막 때(UTC 틱)</summary>
@@ -54,14 +69,18 @@ public sealed class DoorServer : IDisposable
     {
         this.parts = parts ?? throw new ArgumentNullException(nameof(parts));
         // 기록 없음: 명령 이름 · 번호도 남기지 않는다(기록 파일은 채운 날의 결과만, AC-17017.3)
-        server = new DirectServer(table, Connect, port: port, sameUser: sameUser);
+        server = new DirectServer(Table, Connect, port: port, sameUser: sameUser);
+        Quiet = new DoorQuiet(parts, server);
     }
 
     public int Port => server.Port;
 
     public IPEndPoint? Endpoint => server.Endpoint;
 
-    /// <summary>웹앱이 붙어 있나(TASK-13은 이때 새 창을 열지 않는다, AC-18118.4)</summary>
+    /// <summary>웹앱을 안 열어도 올라가기(REQ-18118)</summary>
+    public DoorQuiet Quiet { get; }
+
+    /// <summary>웹앱이 붙어 있나</summary>
     public bool Attached => server.HasActiveSession;
 
     /// <summary>짝을 맺은 병원이 있나</summary>
@@ -69,9 +88,9 @@ public sealed class DoorServer : IDisposable
 
     /// <summary>
     /// 새 판으로 바꿔도 되나(AC-18116.6): 붙은 웹앱이 없거나, 붙어만 있고 quiet 동안 hello · uis.pair · uis.state 말고 명령이 없었다.
-    /// 회차 · 불러오기 중인지는 여기서 보지 않는다(RunQueue가 막음)
+    /// 회차 · 불러오기 중인지는 여기서 보지 않는다(RunQueue가 막음). 저절로 불러오는 동안은 미룬다
     /// </summary>
-    public bool Free(TimeSpan quiet) => !Attached || parts.Now().UtcTicks - Interlocked.Read(ref used) >= quiet.Ticks;
+    public bool Free(TimeSpan quiet) => !Quiet.Running && (!Attached || parts.Now().UtcTicks - Interlocked.Read(ref used) >= quiet.Ticks);
 
     private void Use() => Interlocked.Exchange(ref used, parts.Now().UtcTicks);
 
@@ -79,17 +98,20 @@ public sealed class DoorServer : IDisposable
 
     private Dispatcher Connect(HostSignal signal)
     {
-        var dispatcher = new Dispatcher(table);
+        var dispatcher = new Dispatcher(Table);
         Use();
         // 새 연결은 앞 연결이 보내다 만 조각에 이어 붙지 않는다
         parts.Store.DropParts();
-        new DoorCommands(parts, dispatcher, () => signal.ConnectionLost, () => pull, p => pull = p, Use).Register(table);
+        // 사람에게 비킬 때 하던 불러오기를 바로 닫아 자리를 빨리 비운다(AC-18118.4)
+        signal.QuietStop?.Register(() => pull?.Close());
+        new DoorCommands(parts, dispatcher, Quiet.Link(signal.QuietStop != null), () => signal.ConnectionLost, () => pull, p => pull = p, Use).Register(Table);
         return dispatcher;
     }
 
-    /// <summary>[병원 연결 지우기](AC-18102.4): 도는 불러오기를 닫고 짝 · 이 PC 자료를 지운다. 못 지운 파일이 있으면 거짓</summary>
+    /// <summary>[병원 연결 지우기](AC-18102.4 · 18118.7): 도는 불러오기를 닫고 짝 · 이 PC 자료 · 올리기 열쇠를 지운다. 못 지운 파일이 있으면 거짓</summary>
     public bool Forget()
     {
+        server.DropQuiet();
         pull?.Close();
         var ok = parts.Store.Clear();
         parts.PairChanged();
@@ -98,6 +120,7 @@ public sealed class DoorServer : IDisposable
 
     public void Dispose()
     {
+        Quiet.Dispose();
         server.Dispose();
         pull?.Close();
     }
