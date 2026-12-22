@@ -50,7 +50,7 @@
 - 프로그램: `C:\Program Files (x86)\Seoseungkwan\ErpAuto\app` (`ErpAuto.exe` 트레이 · `ErpAutoAgent.exe` 일꾼)
 - 예약 작업 둘: 작업 스케줄러의 `\Seoseungkwan\` 폴더에 `ErpAuto Tray`(로그인 때 켬) · `ErpAuto Agent`(트레이가 부를 때만, 관리자 권한)
 - 받는 폴더: `C:\ProgramData\Seoseungkwan\ErpAuto\out` — 관리자만 열 수 있어요. 받은 엑셀은 읽은 바로 뒤 지워요. 규칙을 넣었거나 치료별 신환을 세면 그 처방의 환자 줄 표도 받는데, 차트번호 · 내원일 · 총투여량만 읽고 바로 지워요.
-- 일꾼이 멈춰도 메모리 덤프가 남지 않게 Windows 오류 보고에서 `ErpAutoAgent.exe`를 빼요(레지스트리 두 줄).
+- 프로그램이 멈춰도 메모리 덤프가 남지 않게 Windows 오류 보고에서 `ErpAutoAgent.exe` · `ErpAuto.exe`를 빼요(레지스트리 네 줄).
 - 바탕화면 바로 가기 `의사랑 도우미`
 - 설정 · 기록 · 불러온 의사랑 자료(이 PC의 이 사용자만 열 수 있게 잠금): `%LOCALAPPDATA%\Seoseungkwan\ErpAuto`
 - 의사랑 · ERP 비밀번호는 두지 않아요. 의사랑 안에는 아무것도 쓰지 않아요.
