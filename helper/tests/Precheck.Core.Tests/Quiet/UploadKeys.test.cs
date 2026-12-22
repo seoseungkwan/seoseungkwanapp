@@ -135,6 +135,25 @@ public class UploadKeysTests
         Assert.Equal(Key, pc.Answer("read", quiet: true));
     }
 
+    [Fact(DisplayName = "AC-18203.3 AC-18207.6 이 등록의 열쇠가 없으면 도우미가 켠 브라우저의 read에만 none이다(병원 알아보기를 시작하라는 뜻). 보통 연결 · 닫힌 문 · 등록 없음은 빈 글자다")]
+    public void TellsTheQuietLinkThereIsNoKey()
+    {
+        using var pc = new Pc();
+        Assert.Equal("", pc.Answer("read", quiet: true));
+        pc.Gate.Open();
+        Assert.Equal("", pc.Answer("read"));
+        Assert.Equal("none", pc.Answer("read", quiet: true));
+        Assert.True(pc.Gate.WasRead);
+        // 알아본 뒤 같은 연결이 맡기면 그다음부터 그 열쇠다
+        Assert.Equal(Sha(Key), pc.Answer(Key, quiet: true));
+        Assert.Equal(Key, pc.Answer("read", quiet: true));
+
+        using var rig = new Rig();
+        var gate = new QuietGate();
+        gate.Open();
+        Assert.Equal("", new UploadKeyStore(rig.Folder, rig.Protector, gate, quietLink: true).Answer("read", null));
+    }
+
     [Fact(DisplayName = "AC-18203.7 done은 문이 열린 동안 조용한 연결이 보낼 때만 끝까지 했다고 적고, 답은 늘 빈 글자다. 다시 열면 지워진다")]
     public void DoneOnlyFromTheQuietLink()
     {
@@ -155,7 +174,7 @@ public class UploadKeysTests
         Assert.Equal(Sha(Key), pc.Answer("state"));
     }
 
-    [Fact(DisplayName = "AC-18203.6 등록이 바뀌거나 없어지면 옛 열쇠는 없는 것이다(state · read 빈 글자, 준비 안 됨). 새로 맡기면 새 등록의 것이 된다")]
+    [Fact(DisplayName = "AC-18203.6 등록이 바뀌거나 없어지면 옛 열쇠는 없는 것이다(state는 빈 글자 · read는 none, 준비 안 됨). 새로 맡기면 새 등록의 것이 된다")]
     public void BoundToRegistration()
     {
         using var pc = new Pc();
@@ -164,7 +183,7 @@ public class UploadKeysTests
         pc.Rig.Store.Save(Synthetic.Registration(profileId: other));
         pc.Gate.Open();
         Assert.Equal("", pc.Answer("state"));
-        Assert.Equal("", pc.Answer("read", quiet: true));
+        Assert.Equal("none", pc.Answer("read", quiet: true));
         Assert.False(pc.Keys.Has(other));
         Assert.False(pc.Keys.Has(null));
 

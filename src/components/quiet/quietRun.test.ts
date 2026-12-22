@@ -5,7 +5,8 @@ import type { BridgeState } from '@/types/bridge'
 import { runQuiet } from './quietRun'
 
 // 조용한 쪽 차례 (specs/quiet-upload REQ-18205). 올리기 · 비트 읽기 · 저장은 가짜로 바꿔 무엇을 언제 부르는지만 본다. 처음부터 끝까지는 QuietUpload.test.tsx
-const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper } = vi.hoisted(() => ({
+const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper, claimKey } = vi.hoisted(() => ({
+  claimKey: vi.fn(),
   keyAccess: vi.fn(),
   keyClient: vi.fn(),
   runUpload: vi.fn(),
@@ -14,6 +15,7 @@ const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper } 
   openHelper: vi.fn(),
 }))
 vi.mock('./keyAccess', () => ({ keyAccess }))
+vi.mock('./claimKey', () => ({ claimKey }))
 vi.mock('@/lib/storage/keyClient', () => ({ keyClient }))
 vi.mock('@/components/autoUpload/runUpload', () => ({ runUpload }))
 vi.mock('@/components/dashboard/live/readBitDays', () => ({ readBitDays }))
@@ -52,7 +54,7 @@ beforeEach(() => {
   openHelper.mockImplementation(() => bridge)
   keyClient.mockReturnValue(client)
   keyAccess.mockResolvedValue({ access, readGroups })
-  client.flags.mockResolvedValue({ hasAppts: false, todayFresh: false })
+  client.flags.mockResolvedValue({ hasAppts: false, todayFresh: false, todayNew: false })
   access.readPlan.mockResolvedValue({ months: 1, throughDay: null })
   access.claim.mockResolvedValue(true)
   readGroups.mockResolvedValue({ rx: RX, sunap: null, inj: null })
@@ -228,10 +230,88 @@ describe('runQuiet', () => {
     ['5분 한도로 남았다가 이어서 다 함', () => ends('more', 'ended')],
     ['다시 읽어도 같은 확인 필요한 자료(올리기)', () => runUpload.mockImplementation(uploads('ended', 'E-BIT-DATA-UNSURE'))],
     ['다시 읽어도 같은 확인 필요한 자료(날 줄)', () => readBitDays.mockResolvedValue({ kind: 'failed', code: 'E-BIT-DATA-UNSURE' })],
-    ['다른 PC가 방금 날 줄을 저장함', () => client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true })],
+    ['다른 PC가 방금 날 줄을 저장함', () => client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true, todayNew: false })],
   ])('AC-18205.8: %s이면 끝까지 한 것이다', async (_, set) => {
     set()
     await runQuiet()
     expect(asks()).toEqual(['read', 'done'])
+  })
+
+  describe('REQ-18207 열쇠가 없는 도우미', () => {
+    const NEW_KEY = '9'.repeat(64)
+    beforeEach(() => {
+      bridge.call.mockResolvedValue({ steps: [], registered: true, institutionCode: '1', uploadKey: 'none' })
+    })
+
+    it('AC-18207.6: 병원을 알아보고 받은 열쇠로 그대로 올리기까지 하고 끝을 알린다', async () => {
+      claimKey.mockResolvedValue(NEW_KEY)
+      await runQuiet()
+      expect(claimKey).toHaveBeenCalledTimes(1)
+      const [{ today, signal }] = claimKey.mock.calls[0]!
+      expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      expect(signal).toBe(ran()[0]!.signal)
+      expect(keyClient.mock.calls).toEqual([[NEW_KEY]])
+      expect(runUpload).toHaveBeenCalled()
+      expect(asks()).toEqual(['read', 'done'])
+      expect(bridge.close).toHaveBeenCalledTimes(openHelper.mock.calls.length)
+    })
+
+    it('AC-18207.6: 끝내 모르는 병원이면 올리지 않고 끝만 알려 그 때는 다시 열지 않게 한다', async () => {
+      claimKey.mockResolvedValue(null)
+      await runQuiet()
+      expect(keyClient).not.toHaveBeenCalled()
+      expect(asks()).toEqual(['read', 'done'])
+    })
+
+    it('AC-18207.6: 비트 · 서버에 못 닿으면 끝을 알리지 않는다(도우미가 10분 뒤 다시 연다)', async () => {
+      claimKey.mockRejectedValue(new Error('끊김'))
+      await expect(runQuiet()).resolves.toBeUndefined()
+      expect(keyClient).not.toHaveBeenCalled()
+      expect(asks()).toEqual(['read'])
+      expect(bridge.close).toHaveBeenCalledTimes(openHelper.mock.calls.length)
+    })
+
+    it('AC-18207.6: 사람이 직접 연 쪽(빈 글자)과 오늘만 올리는 쪽은 병원을 알아보지 않는다', async () => {
+      await runQuiet({ onlyToday: true })
+      bridge.call.mockResolvedValue({ steps: [], registered: true, uploadKey: '' })
+      await runQuiet()
+      expect(claimKey).not.toHaveBeenCalled()
+      expect(asks()).toEqual(['read', 'read'])
+    })
+  })
+
+  describe('REQ-18208 오늘만 올리기', () => {
+    it('AC-18208.2: 비트에서 오늘 하루만 읽어 오늘 줄만 저장하고 끝을 알린다. 통계 · 매출은 올리지 않는다', async () => {
+      await runQuiet({ onlyToday: true })
+      expect(runUpload).not.toHaveBeenCalled()
+      expect(access.readPlan).not.toHaveBeenCalled()
+      expect(readBitDays).toHaveBeenCalledTimes(1)
+      expect(readBitDays.mock.calls[0]![0]).toMatchObject({ lookback: 0, groups: RX })
+      expect(saveBitDays).toHaveBeenCalledTimes(1)
+      expect(asks()).toEqual(['read', 'done'])
+    })
+
+    it('AC-18208.3: 다른 PC가 8분 안에 저장했으면 비트를 읽지 않고 끝을 알린다. 60분 표시는 보지 않는다', async () => {
+      client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true, todayNew: true })
+      await runQuiet({ onlyToday: true })
+      expect(readBitDays).not.toHaveBeenCalled()
+      expect(asks()).toEqual(['read', 'done'])
+      client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true, todayNew: false })
+      await runQuiet({ onlyToday: true })
+      expect(readBitDays).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-18208.2: 읽지 못했거나 저장하지 못했으면 끝을 알리지 않는다', async () => {
+      saveBitDays.mockResolvedValueOnce(false)
+      await runQuiet({ onlyToday: true })
+      readBitDays.mockResolvedValueOnce({ kind: 'failed', code: 'E-BIT-READ-FAILED' })
+      await runQuiet({ onlyToday: true })
+      expect(asks()).toEqual(['read', 'read'])
+    })
+
+    it('AC-18208.2: 하루 네 때의 쪽은 지금처럼 100일을 읽는다', async () => {
+      await runQuiet()
+      expect(readBitDays.mock.calls[0]![0].lookback).toBeUndefined()
+    })
   })
 })

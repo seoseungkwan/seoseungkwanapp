@@ -23,6 +23,9 @@ public sealed class UploadKeyStore
     public const string Read = "read";
     public const string Done = "done";
 
+    /// <summary>read의 답: 이 등록의 열쇠가 없다. 조용한 쪽은 이 답에 병원을 알아보고 새 열쇠를 맡긴다(AC-18207.6).</summary>
+    public const string None = "none";
+
     /// <summary>DPAPI 구분자(비밀이 아니다: 다른 저장 파일의 값과 섞이지 않게).</summary>
     public static readonly byte[] EntropyBytes = Encoding.UTF8.GetBytes("Seoseungkwan PrecheckHelper Upload.key.v1");
 
@@ -45,14 +48,14 @@ public sealed class UploadKeyStore
     public bool Has(string? owner) => Load(owner) != null;
 
     /// <summary>
-    /// bit.check의 uploadKey 답. state = 저장된 열쇠의 SHA-256, read = 조용한 연결이고 문이 열려 있을 때만 열쇠, done = 그때 끝까지 했다고 적음(빈 글자),
+    /// bit.check의 uploadKey 답. state = 저장된 열쇠의 SHA-256, read = 조용한 연결이고 문이 열려 있을 때만 열쇠(이 등록의 것이 없으면 none), done = 그때 끝까지 했다고 적음(빈 글자),
     /// 그 밖(64자리 16진수) = 지금 등록에 묶어 저장하고 그 SHA-256. 열쇠나 등록이 없으면 빈 글자. 저장 자리를 읽거나 쓰지 못하면 E-STORE-FAILED.
     /// </summary>
     /// <param name="owner">지금 등록의 번호. 등록이 없으면 null.</param>
     public string Answer(string ask, string? owner)
     {
         if (ask == State) return Load(owner) is string saved ? Hash(saved) : "";
-        if (ask == Read) return quietLink && gate.TryRead() ? Load(owner) ?? "" : "";
+        if (ask == Read) return quietLink && gate.TryRead() && owner != null ? Load(owner) ?? None : "";
         if (ask == Done)
         {
             if (quietLink) gate.MarkDone();

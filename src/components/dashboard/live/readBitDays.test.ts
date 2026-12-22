@@ -195,6 +195,15 @@ describe('readBitDays', () => {
       expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: FROM, to: TODAY, today: TODAY, closeToday: false, groups: [] }])
       t.expectClosed()
     })
+
+    it('AC-18208.2: lookback 0이면 비트에서 오늘 하루만 읽는다', async () => {
+      const t = setup()
+      await readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, lookback: 0 })
+      const stream = t.port.sent[2]
+      expect(stream.args).toEqual({ from: TODAY, to: TODAY })
+      expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: TODAY, to: TODAY, today: TODAY, closeToday: false, groups: [] }])
+      t.expectClosed()
+    })
   })
 
   describe('AC-606.7 통계 탭 묶음 정의를 싣는다', () => {

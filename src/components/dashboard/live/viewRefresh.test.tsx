@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LiveDashboard, VIEW_REFRESH_MS } from '@/components/dashboard/summary/LiveDashboard'
+import { VIEW_REFRESH_MS } from '@/components/dashboard/live/useViewRefresh'
+import { LiveDashboard } from '@/components/dashboard/summary/LiveDashboard'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { readDays } from '@/lib/storage/stats'
 import type { DayPayload } from '@/types/payload'

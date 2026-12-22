@@ -45,7 +45,7 @@ public class QuietBrowserTests
         return (job, children);
     }
 
-    [Fact(DisplayName = "AC-18206.4 여는 주소는 명령 표 origin + /quiet 하나이고, 창 없는 방식 · 전용 프로필이다. 그 밖에 받는 주소가 없다")]
+    [Fact(DisplayName = "AC-18206.4 AC-18208.4 여는 주소는 명령 표 origin + /quiet 또는 /quiet?only=today 둘뿐이고, 창 없는 방식 · 전용 프로필이다. 그 밖에 받는 주소가 없다")]
     public void Arguments()
     {
         var table = CommandTable.LoadEmbedded();
@@ -58,6 +58,8 @@ public class QuietBrowserTests
         var arguments = QuietBrowser.Arguments(table, profile);
         Assert.StartsWith("\"--user-data-dir=" + profile + "\" --headless=new ", arguments);
         Assert.EndsWith(" " + table.Origin + "/quiet", arguments);
+        // AC-18208.4 오늘만 올리는 주소는 이것 하나 더다
+        Assert.Equal(arguments + "?only=today", QuietBrowser.Arguments(table, profile, onlyToday: true));
         Assert.Equal(1, arguments.Split(' ').Count(part => part.StartsWith("http", StringComparison.Ordinal)));
         Assert.Contains(" --disable-features=LocalNetworkAccessChecks ", arguments);
         foreach (var never in new[] { "--no-sandbox", "--disable-web-security", "--remote-debugging", "--allow-running-insecure-content", "--ignore-certificate" })

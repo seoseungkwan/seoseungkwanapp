@@ -21,9 +21,9 @@ describe('bit.check의 uploadKey', () => {
     for (const bad of ['', 'State', KEY.toUpperCase(), KEY.slice(1), `${KEY}0`, `${KEY} `, 'read ', 'Done']) expect([bad, shape.test(bad)]).toEqual([bad, false])
   })
 
-  it('AC-18203.2: 답의 uploadKey는 없거나 빈 글자거나 64자리 16진수다. 그 밖은 틀린 답이다', () => {
+  it('AC-18203.2: 답의 uploadKey는 없거나 빈 글자거나 none(이 등록의 열쇠 없음, AC-18203.3)이거나 64자리 16진수다. 그 밖은 틀린 답이다', () => {
     expect(checkResult('bit.check', CHECK)).toBe(true)
-    for (const uploadKey of ['', KEY]) expect(checkResult('bit.check', { ...CHECK, uploadKey })).toBe(true)
+    for (const uploadKey of ['', 'none', KEY]) expect(checkResult('bit.check', { ...CHECK, uploadKey })).toBe(true)
     for (const uploadKey of [null, 1, 'state', KEY.toUpperCase(), KEY.slice(1)]) expect([uploadKey, checkResult('bit.check', { ...CHECK, uploadKey })]).toEqual([uploadKey, false])
     expectTypeOf<ResultOf<'bit.check'>['uploadKey']>().toEqualTypeOf<string | undefined>()
     expectTypeOf<{ uploadKey: string }>().toMatchTypeOf<ArgsOf<'bit.check'>>()

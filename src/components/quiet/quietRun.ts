@@ -8,14 +8,16 @@ import { openHelper, type HelperLane } from '@/lib/helperLink/connect'
 import { keyClient } from '@/lib/storage/keyClient'
 import type { BridgeState } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
+import { claimKey } from './claimKey'
 import { keyAccess } from './keyAccess'
 
 // 조용한 쪽이 하는 일 (specs/quiet-upload REQ-18205, design.md 4절). 도우미가 창 없는 전용 브라우저로 /quiet을 열면 한 번 돈다:
-// 도우미에서 올리기 열쇠 받기 → 지금 저절로 올리기(runUpload)를 열쇠 길로 → 오늘까지의 날 줄 저장 → 끝(done) 알리기 → (부르는 쪽이 창을 닫음).
+// 도우미에서 올리기 열쇠 받기(없으면 이 비트가 어느 병원인지 알아보고 새로 받기, REQ-18207) → 지금 저절로 올리기(runUpload)를 열쇠 길로 → 오늘까지의 날 줄 저장 → 끝(done) 알리기 → (부르는 쪽이 창을 닫음).
 // - 사람이 보는 창이 아니라 숨김을 보지 않는다: runUpload에 늘 보이는 page를 준다. 5분 한도로 남으면 한 번만 더 한다
 // - 끝은 정말 다 했을 때만 알린다. 알리지 않고 닫으면 도우미가 10분 뒤 다시 연다(AC-18205.8)
 // - 통로가 끊기거나 자리를 못 받으면(도우미가 사람에게 비킴) 그 자리에서 멈춤(signal)을 알리고 새로 붙지 않는다. 묻는 것이 없는 동안
 //   (Worker 계산 · 서버 저장 중)에도 통로 상태로 안다. runUpload는 오류 번호 없이 잡음만 놓는다(AC-18205.5)
+// - 진료 시간에는 오늘 줄만 올리는 쪽(onlyToday, REQ-18208)을 자주 연다: 비트에서 오늘 하루만 읽고 통계 · 매출 · 통째 저장은 하지 않는다
 // 열쇠는 이 함수의 메모리에만 있다. 화면 · 주소 · 저장소 · console에 쓰지 않는다
 
 const KEY_SHAPE = /^[0-9a-f]{64}$/
@@ -86,18 +88,61 @@ function watched(access: UploadAccess) {
   }
 }
 
+/** 이 PC에 맡긴 열쇠가 없다는 도우미의 답. 사람이 직접 연 쪽에는 빈 글자가 온다 */
+const NO_KEY = 'none'
+
+/** 병원을 알아보고 새 열쇠를 받는다. null = 끝내 모르는 병원 */
+async function newKey(lost: AbortController, today: string): Promise<string | null> {
+  const lane = quietLane(lost)
+  try {
+    if ((await lane.hello()).state !== 'ready') throw new Error('도우미에 붙지 못함')
+    return await claimKey({ lane, today, signal: lost.signal })
+  } finally {
+    lane.close()
+  }
+}
+
 /** 한 번 돈다. 무엇이 실패해도 던지지 않는다(끝을 알리지 않아 도우미가 다시 연다) */
-export async function runQuiet(): Promise<void> {
+export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = {}): Promise<void> {
   try {
     const lost = new AbortController()
     const { signal } = lost
     // 도우미가 켠 때가 아니면 빈 글자가 온다(사람이 직접 연 쪽)
-    const key = await askKey(lost, 'read')
+    let key = await askKey(lost, 'read')
+    const today = todayInKorea()
+    if (key === NO_KEY && !onlyToday) {
+      key = await newKey(lost, today)
+      // 모르는 병원은 다시 물어도 같다. 다음 때까지 쉬게 끝을 알린다(처음 한 번 로그인해 열면 풀린다)
+      if (key === null && !signal.aborted) await askKey(lost, 'done')
+    }
     if (key === null || !KEY_SHAPE.test(key)) return
     const client = keyClient(key)
     const { access, readGroups } = await keyAccess(client)
-    const { todayFresh } = await client.flags()
-    const today = todayInKorea()
+    const { todayFresh, todayNew } = await client.flags()
+
+    /** 오늘까지의 날 줄 저장. 묶음을 읽지 못하면 저장하지 않는다(묶음 없는 날 줄로 덮지 않게 — 대시보드와 같은 규칙) */
+    const saveDays = async (lookback?: number): Promise<boolean> => {
+      const { rx } = await readGroups()
+      let saving: Promise<boolean> | undefined
+      const read = await readBitDays({
+        runtime: undefined,
+        open: (worker) => quietLane(lost, worker),
+        createWorker: createStatsWorker,
+        today,
+        lookback,
+        signal,
+        groups: rx,
+        onDays: (days, institutionCode) => {
+          saving = saveBitDays({ today, days, institutionCode, client })
+        },
+      })
+      return (await saving) === true || (read.kind === 'failed' && read.code === DATA_UNSURE)
+    }
+
+    if (onlyToday) {
+      if ((todayNew || (await saveDays(0))) && !signal.aborted) await askKey(lost, 'done')
+      return
+    }
 
     const upload = async (): Promise<{ end: RunEnd; ok: boolean } | null> => {
       const plan = await access.readPlan()
@@ -136,24 +181,7 @@ export async function runQuiet(): Promise<void> {
     if (result?.end === 'more' && !signal.aborted) result = await upload()
     if (result === null || signal.aborted) return
 
-    let daysOk = todayFresh
-    if (!todayFresh) {
-      // 묶음을 읽지 못하면 저장하지 않는다(묶음 없는 날 줄로 덮지 않게 — 대시보드와 같은 규칙)
-      const { rx } = await readGroups()
-      let saving: Promise<boolean> | undefined
-      const read = await readBitDays({
-        runtime: undefined,
-        open: (worker) => quietLane(lost, worker),
-        createWorker: createStatsWorker,
-        today,
-        signal,
-        groups: rx,
-        onDays: (days, institutionCode) => {
-          saving = saveBitDays({ today, days, institutionCode, client })
-        },
-      })
-      daysOk = (await saving) === true || (read.kind === 'failed' && read.code === DATA_UNSURE)
-    }
+    const daysOk = todayFresh || (await saveDays())
     if (result.ok && daysOk && !signal.aborted) await askKey(lost, 'done')
   } catch {
     // 조용히 둔다

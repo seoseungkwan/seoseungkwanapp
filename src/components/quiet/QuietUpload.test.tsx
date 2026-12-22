@@ -202,6 +202,22 @@ describe('QuietUpload', () => {
     expect(doneAt).toEqual([server.sent.length])
   })
 
+  it('AC-18208.2: 주소에 only=today가 있으면 오늘 줄만 올리고 닫는다', async () => {
+    window.history.replaceState(null, '', '/quiet?only=today')
+    try {
+      const helper = helperWith(KEY)
+      render(<QuietUpload />)
+      await closed()
+      expect(names()).toEqual(['key_upload_settings', 'key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days'].filter((name) => names().includes(name)))
+      expect(names()).toContain('key_save_dash_days')
+      expect(requestLoad.mock.calls.map(([, req]) => [(req as DateRange).from, (req as DateRange).to])).toEqual([[TODAY, TODAY]])
+      expect(doneAt).toEqual([server.sent.length])
+      expect(helper.sockets.every((socket) => socket.phase === 'closed')).toBe(true)
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('AC-18205.2: 다시 그려도 한 번만 돈다', async () => {
     helperWith('')
     const { rerender } = render(<QuietUpload />)

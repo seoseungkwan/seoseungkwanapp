@@ -20,6 +20,13 @@ public static class QuietPlan
 
     public const int MaxLateMinutes = 14;
 
+    /// <summary>오늘만 올리기(AC-18208.1)를 여는 시간대. 끝 시각은 들지 않는다.</summary>
+    private static readonly TimeSpan TodayFrom = TimeSpan.FromHours(8);
+
+    private static readonly TimeSpan TodayTo = TimeSpan.FromHours(21);
+
+    private static readonly TimeSpan TodayMaxWait = TimeSpan.FromHours(1);
+
     private static readonly TimeSpan[] Times = { new TimeSpan(6, 0, 0), new TimeSpan(13, 20, 0), new TimeSpan(17, 40, 0), new TimeSpan(19, 40, 0) };
 
     /// <summary>지금 열 때. 없으면 null.</summary>
@@ -35,6 +42,17 @@ public static class QuietPlan
         var slot = Latest(now.AddMinutes(-state.LateMinutes));
         return state.Slot == slot && (state.Done || state.Tries >= MaxTries) ? (DateTime?)null : slot;
     }
+
+    /// <summary>오늘만 올리기를 열 때인가. 네 때(Due)가 아닐 때만 묻는다.</summary>
+    /// <param name="now">그 PC의 지금 시각.</param>
+    /// <param name="upFor">도우미가 켜진 뒤 지난 시간.</param>
+    /// <param name="sinceLast">마지막 조용한 일이 끝난 뒤 지난 시간. 도우미가 켜진 뒤 한 번도 안 했으면 null.</param>
+    /// <param name="fails">오늘만 올리기를 잇달아 못 끝낸 수.</param>
+    public static bool IsTodayDue(DateTime now, TimeSpan upFor, TimeSpan? sinceLast, int fails) =>
+        upFor >= FirstDelay && now.TimeOfDay >= TodayFrom && now.TimeOfDay < TodayTo && !(sinceLast is TimeSpan past && past < TodayWait(fails));
+
+    /// <summary>앞 일이 끝난 뒤 쉬는 시간: 10분, 잇달아 못 끝내면 20분 · 40분 · 한 시간까지(안 되는 PC에서 브라우저를 자꾸 켜지 않게).</summary>
+    public static TimeSpan TodayWait(int fails) => fails >= 3 ? TodayMaxWait : TimeSpan.FromMinutes(10 << Math.Max(fails, 0));
 
     private static DateTime Latest(DateTime now)
     {
