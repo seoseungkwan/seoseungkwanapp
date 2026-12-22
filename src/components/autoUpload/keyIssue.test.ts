@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createBitLane, type BitLane } from '@/components/claim/bitLane'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { giveUploadKey, KEY_CHECK } from './keyIssue'
 
@@ -29,12 +30,12 @@ function pc(over: { version?: string | null; state?: string; held?: string; regi
   }
   const store = new Map<string, string>()
   const open = vi.fn(() => bridge)
-  const run = (day = TODAY, user = USER) =>
+  const run = (day = TODAY, user = USER, lane?: Pick<BitLane, 'enterBackground'>) =>
     giveUploadKey({
       userId: user,
       today: day,
       open: open as never,
-      lane: { enterBackground: (interrupt: () => void) => ((onScreen = interrupt), over.busyLane ? null : free) } as never,
+      lane: lane ?? { enterBackground: (interrupt) => ((onScreen = interrupt), over.busyLane ? null : free) },
       store: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => void store.set(key, value) },
     })
   return { run, bridge, asked, open, free, store, held: () => held, screen: () => onScreen() }
@@ -129,5 +130,49 @@ describe('giveUploadKey', () => {
     expect(cut.bridge.close).toHaveBeenCalled()
     expect(cut.free).toHaveBeenCalledTimes(1)
     expect(issueUploadKey).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, () => (value: boolean) => void]>([
+    [
+      '살아 있나 묻는 중',
+      () => {
+        let answer = (_value: boolean) => {}
+        uploadKeyAlive.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)))
+        return (value) => answer(value)
+      },
+    ],
+    [
+      '발급 중',
+      () => {
+        let answer = (_value: boolean) => {}
+        issueUploadKey.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)))
+        return (value) => answer(value)
+      },
+    ],
+  ])('AC-18204.3: 서버 답을 기다리는 중(%s)에 비트 화면이 오면 통로를 닫고 차례를 바로 한 번만 넘기며, 뒤늦은 답으로 맡기지 않는다', async (_name, holdServer) => {
+    const answerServer = holdServer()
+    const lane = createBitLane()
+    const it_ = pc({ held: 'a'.repeat(64) })
+    const freed = vi.fn()
+    const giving = it_.run(TODAY, USER, {
+      enterBackground: (stop) => {
+        const free = lane.enterBackground(stop)
+        return free === null ? null : () => (freed(), free())
+      },
+    })
+    await vi.waitFor(() => expect(uploadKeyAlive.mock.calls.length + issueUploadKey.mock.calls.length).toBe(_name === '발급 중' ? 2 : 1))
+
+    const onFree = vi.fn()
+    expect(lane.enterScreen(onFree)).toBe(false)
+    expect(it_.bridge.close).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(onFree).toHaveBeenCalledTimes(1)
+
+    answerServer(true)
+    await giving
+    expect(freed).toHaveBeenCalledTimes(1)
+    expect(it_.asked).toEqual(['state'])
+    expect(it_.store.size).toBe(0)
   })
 })

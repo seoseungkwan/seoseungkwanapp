@@ -36,12 +36,20 @@ function pageStorage(): CheckStorage | undefined {
 export async function giveUploadKey({ userId, today, open, lane, signal, store = pageStorage() }: GiveKeyDeps): Promise<void> {
   const slot = `${KEY_CHECK}:${userId}`
   let bridge: HelperLane | null = null
+  let free: (() => void) | null = null
+  const leave = () => {
+    const was = free
+    free = null
+    was?.()
+  }
   let stopped = false
+  // 비트 화면이 오면 서버 답을 기다리는 중이라도 바로 비킨다. 차례는 enterScreen이 돌아간 뒤에 놓는다(기다리던 화면의 onFree가 그다음에 불린다)
   const stop = () => {
+    if (stopped) return
     stopped = true
     bridge?.close()
+    void Promise.resolve().then(leave)
   }
-  let free: (() => void) | null = null
   try {
     if (signal?.aborted || store?.getItem(slot) === today) return
     free = lane.enterBackground(stop)
@@ -53,6 +61,7 @@ export async function giveUploadKey({ userId, today, open, lane, signal, store =
     const held = await bridge.call('bit.check', { uploadKey: 'state' })
     if (!held.registered || !held.steps.every((step) => step.ok)) return
     if (!held.uploadKey || !(await uploadKeyAlive('bit', held.uploadKey))) {
+      if (stopped) return
       const mark = await bitMarkFor(crypto.subtle, held.institutionCode)
       const key = newUploadKey()
       const hash = await hashUploadKey(key)
@@ -60,12 +69,12 @@ export async function giveUploadKey({ userId, today, open, lane, signal, store =
       const saved = await bridge.call('bit.check', { uploadKey: key })
       if (saved.uploadKey !== hash) return
     }
-    store?.setItem(slot, today)
+    if (!stopped) store?.setItem(slot, today)
   } catch {
     // 조용히 둔다
   } finally {
     signal?.removeEventListener('abort', stop)
     bridge?.close()
-    free?.()
+    leave()
   }
 }
