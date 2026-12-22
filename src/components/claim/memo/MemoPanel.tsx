@@ -6,7 +6,7 @@ import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { useDemo } from '@/components/demo/useDemo'
 import { ds } from '@/components/ui/classes'
-import { diffDays } from '@/lib/analytics/dates'
+import { diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { APPEND_HELPER, EXTRA_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
@@ -976,6 +976,7 @@ function Panel(props: MemoPanelProps) {
               name={row.name}
               extra={row.extra}
               manual={row.sameDay > 1 || row.foundByPc}
+              today={row.date >= todayInKorea()}
               locked={locked || storeStuck}
               onNote={(code, text) => {
                 tellCodesRef.current() // 도우미에 다시 붙은 바로 뒤면 Worker가 이 기능을 꺼 두었다: 쓴 글을 버리지 않게 먼저 켠다

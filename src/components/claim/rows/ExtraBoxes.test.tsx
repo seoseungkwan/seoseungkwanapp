@@ -21,9 +21,9 @@ const EXTRA: VisitExtra = {
     { code: 'M75', name: '어깨병변', n: 3, more: true, on: false },
   ],
 }
-function show(extra: Partial<VisitExtra> = {}, over: { sameDay?: number; foundByPc?: boolean; locked?: boolean } = {}) {
+function show(extra: Partial<VisitExtra> = {}, over: { sameDay?: number; foundByPc?: boolean; locked?: boolean; today?: boolean } = {}) {
   const on = { onNote: vi.fn(), onPick: vi.fn() }
-  const ui = (next: Partial<VisitExtra>) => <ExtraBoxes name="가상환자A" extra={{ ...EXTRA, ...next }} manual={(over.sameDay ?? 1) > 1 || over.foundByPc === true} locked={over.locked ?? false} {...on} />
+  const ui = (next: Partial<VisitExtra>) => <ExtraBoxes name="가상환자A" extra={{ ...EXTRA, ...next }} manual={(over.sameDay ?? 1) > 1 || over.foundByPc === true} locked={over.locked ?? false} today={over.today ?? false} {...on} />
   const { rerender } = render(ui(extra))
   return { ...on, again: (next: Partial<VisitExtra>) => rerender(ui(next)) }
 }
@@ -71,7 +71,7 @@ describe('REQ-18502 특정내역 메모 칸', () => {
   })
 
   it('AC-18502.2: 저장 답이 오기 전에 이어 쓴 글은 지우지 않는다', () => {
-    const draw = (text: string) => <ExtraBoxes name="가상" extra={{ medicaid: false, notes: [{ code: 'EB422', name: '', text }], picks: [] }} manual={false} locked={false} onNote={() => {}} onPick={() => {}} />
+    const draw = (text: string) => <ExtraBoxes name="가상" extra={{ medicaid: false, notes: [{ code: 'EB422', name: '', text }], picks: [] }} manual={false} today={false} locked={false} onNote={() => {}} onPick={() => {}} />
     const { rerender } = render(draw(''))
     const box = screen.getByRole('textbox', { name: 'EB422 특정내역 메모' }) as HTMLTextAreaElement
     fireEvent.change(box, { target: { value: '첫 글' } })
@@ -108,7 +108,7 @@ describe('REQ-18502 특정내역 메모 칸', () => {
 })
 
 describe('REQ-18503 넣을 상병', () => {
-  it('AC-18503.1: 추천 상병이 코드 · 이름 · 우리 의원이 쓴 수로 나오고 모두 꺼져 있다. 체크하면 알린다. 추천이 없으면 칸이 없다', async () => {
+  it('AC-18503.1: 추천 상병이 코드 · 이름 · 우리 의원이 쓴 수로 나오고 모두 꺼져 있다. 체크하면 알린다. 추천이 없어도 칸이 있어 코드를 적어 넣는다', async () => {
     const on = show()
     expect(picks().getAllByRole('checkbox').map((item) => (item as HTMLInputElement).checked)).toEqual([false, false])
     expect(picks().getAllByRole('listitem')[0].textContent).toMatch(/M5456.*요통, 요추부.*우리 의원 12번/)
@@ -119,8 +119,11 @@ describe('REQ-18503 넣을 상병', () => {
     await userEvent.click(check('M5456'))
     expect(on.onPick.mock.calls.at(-1)).toEqual(['M5456', false])
     cleanup()
-    show({ picks: [] })
-    expect(screen.queryByRole('group', { name: '넣을 상병' })).toBeNull()
+    const none = show({ picks: [] })
+    expect(picks().getByText('점검에서 빠진 상병은 없어요. 넣을 상병이 있으면 코드를 적어 주세요.')).toBeTruthy()
+    fireEvent.change(picks().getByRole('textbox', { name: '상병 코드' }), { target: { value: 'M17.0' } })
+    fireEvent.click(picks().getByRole('button', { name: '코드 넣기' }))
+    expect(none.onPick.mock.calls).toEqual([['M170', true]])
   })
 
   it('AC-18503.2: 세부 코드가 있는 추천은 체크할 수 없고, [코드 넣기]는 모양이 맞는 코드만 점을 빼고 더한다', async () => {
@@ -177,11 +180,19 @@ describe('REQ-18504 보호환자와 같은 날 여러 진료', () => {
     expect(screen.queryAllByRole('group')).toEqual([])
   })
 
-  it('AC-18504.2: 보일 것이 없으면 자리도 없다', () => {
+  it('AC-18504.2: 옛 도우미라 Worker가 주지 않으면 자리도 없다', () => {
     expect(hasExtra(undefined)).toBe(false)
-    expect(hasExtra({ medicaid: false, notes: [], picks: [] })).toBe(false)
+    expect(hasExtra({ medicaid: false, notes: [], picks: [] })).toBe(true)
     expect(hasExtra({ medicaid: true, notes: [], picks: [] })).toBe(true)
     expect(hasExtra(EXTRA)).toBe(true)
+  })
+
+  it('AC-18503.5: 오늘 진료면 상병은 비트에서 직접 넣으라고 알린다', () => {
+    show({}, { today: true })
+    expect(picks().getByText('오늘 진료라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.')).toBeTruthy()
+    cleanup()
+    show()
+    expect(screen.queryByText(/오늘 진료라/)).toBeNull()
   })
 
   it('AC-18505.2: 같은 날 진료가 여럿이면 비트에서 직접 넣으라고 알린다', () => {

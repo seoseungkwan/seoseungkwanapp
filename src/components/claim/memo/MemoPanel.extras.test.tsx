@@ -133,10 +133,19 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
     await waitFor(() => expect(worker.of('memoView').length).toBeGreaterThan(asks))
   })
 
+  it('AC-18503.5: 위쪽 [상병 · 특정내역]을 누르면 가려진 칸으로 간다. 추천이 없는 환자에게도 칸과 단추가 있다', async () => {
+    await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: false, notes: [], picks: [] } })] }))
+    const box = detail().getByRole('group', { name: '넣을 상병' })
+    await userEvent.click(detail().getByRole('button', { name: '상병 · 특정내역' }))
+    expect(document.activeElement?.contains(box)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
   it('AC-18504.1: 보호환자는 두 칸 대신 한 줄이다', async () => {
     await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: true, notes: [], picks: [] } })] }))
     expect(detail().getByText('보호환자라 청구메모만 넣어요.')).toBeTruthy()
     expect(detail().queryByRole('group', { name: '넣을 상병' })).toBeNull()
+    expect(detail().queryByRole('button', { name: '상병 · 특정내역' })).toBeNull()
   })
 
   it('AC-18504.2: 도우미가 0.31.2보다 낮으면 Worker를 켜지 않고 두 칸이 없으며 메모 입력은 그대로다', async () => {

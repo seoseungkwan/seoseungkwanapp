@@ -473,6 +473,16 @@ export function MemoDetail(props: {
   const caret = useRef<number | null>(null)
   const editor = useRef<HTMLTextAreaElement | null>(null)
   const memoBox = useRef<HTMLDivElement | null>(null)
+  /** ① 칸과 그 안의 특정내역 · 상병 자리: 낮은 화면에서는 아래로 가려져 위쪽 단추로 간다(dx-input AC-18503.5) */
+  const column = useRef<HTMLDivElement | null>(null)
+  const extrasBox = useRef<HTMLDivElement | null>(null)
+  const goExtras = () => {
+    const box = extrasBox.current
+    if (!box || !column.current) return
+    if (column.current.scrollHeight > column.current.clientHeight) column.current.scrollTop += box.getBoundingClientRect().top - column.current.getBoundingClientRect().top
+    else box.scrollIntoView?.({ block: 'nearest' })
+    box.focus({ preventScroll: true })
+  }
   /** 열린 고치는 칸의 닫힘을 이미 알렸다(칸 밖 누름·Esc·고치는 중 복사 중 한 번만) */
   const closed = useRef(false)
   /** Esc로 닫았다: 닫힌 뒤 초점을 우리 메모 칸으로 돌린다(AC-9417.4) */
@@ -580,6 +590,11 @@ export function MemoDetail(props: {
                 왜 이렇게?
               </button>
             )}
+            {extras && !row.extra?.medicaid && (
+              <button type="button" className={ds.button.secondarySmall} onClick={goExtras}>
+                상병 · 특정내역
+              </button>
+            )}
             <button type="button" className={ds.button.secondarySmall} disabled={!canPrev} onClick={onPrev}>
               ↑ 앞 사람
             </button>
@@ -595,7 +610,7 @@ export function MemoDetail(props: {
 
       <div className="flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[clamp(13.75rem,30%,18.75rem)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* ① 칸: 단추 상자 + 메모. lg 이상은 이 칸만 따로 스크롤된다 */}
-        <div className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:gap-2">
+        <div ref={column} className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:gap-2">
           <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 lg:gap-1.5">
             {/* 고치는 중에는 누를 때 고치는 칸 초점을 지킨다(칸 밖 누름으로 먼저 닫히지 않게, AC-9417.5) */}
             <button
@@ -685,7 +700,11 @@ export function MemoDetail(props: {
               </div>
             )}
           </div>
-          {extras}
+          {extras && (
+            <div ref={extrasBox} tabIndex={-1} className="shrink-0 outline-none">
+              {extras}
+            </div>
+          )}
           {/* 띠는 흐름 안에서 차례로 쌓이고 줄지 않는다(shrink-0). 넘치면 ① 칸이 스크롤된다 */}
           {bands && (
             <div className="flex shrink-0 flex-col gap-2">

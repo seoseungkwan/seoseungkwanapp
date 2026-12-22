@@ -10,8 +10,8 @@ import type { ExtraNote, ExtraPick, VisitExtra } from '@/types/precheck'
 const boxClass = 'flex shrink-0 flex-col gap-2 rounded-control border border-line bg-canvas px-3 py-2'
 const title = 'text-small font-semibold text-ink'
 
-/** 보일 것이 있나. 없으면 자리를 만들지 않는다(AC-18502.1 · AC-18503.1 · AC-18504.2) */
-export const hasExtra = (extra: VisitExtra | undefined): extra is VisitExtra => extra !== undefined && (extra.medicaid || extra.notes.length > 0 || extra.picks.length > 0)
+/** Worker가 이 기능을 켰나. 옛 도우미면 자리를 만들지 않는다(AC-18504.2). 추천이 없어도 코드를 적어 넣게 칸은 늘 있다(AC-18503.1) */
+export const hasExtra = (extra: VisitExtra | undefined): extra is VisitExtra => extra !== undefined
 
 /** 처방코드 하나의 특정내역 글. 칸 밖을 누르면 알린다(AC-18502.2) */
 function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; onNote(code: string, text: string): void }) {
@@ -96,7 +96,7 @@ function PickRow({ pick, locked, full, onPick }: { pick: ExtraPick; locked: bool
   )
 }
 
-function DxBox({ picks, locked, onPick }: { picks: readonly ExtraPick[]; locked: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
+function DxBox({ picks, locked, today, onPick }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   /** 방금 적어 넣은 코드: 답을 받고도 목록에 없으면 그 까닭을 보인다(AC-18503.4) */
@@ -120,11 +120,16 @@ function DxBox({ picks, locked, onPick }: { picks: readonly ExtraPick[]; locked:
     <div role="group" aria-label="넣을 상병" className={boxClass}>
       <b className={title}>넣을 상병</b>
       <p className="text-small font-medium text-ink">환자에게 실제로 있는 상병일 때만 고르세요.</p>
-      <ul className="flex list-none flex-col gap-1.5">
-        {picks.map((pick) => (
-          <PickRow key={pick.code} pick={pick} locked={locked} full={full} onPick={(code, on) => void onPick(code, on)} />
-        ))}
-      </ul>
+      {today && <p className="rounded-control bg-warning-soft px-2 py-1.5 text-small text-warning">오늘 진료라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
+      {picks.length === 0 ? (
+        <p className="text-small text-ink-2">점검에서 빠진 상병은 없어요. 넣을 상병이 있으면 코드를 적어 주세요.</p>
+      ) : (
+        <ul className="flex list-none flex-col gap-1.5">
+          {picks.map((pick) => (
+            <PickRow key={pick.code} pick={pick} locked={locked} full={full} onPick={(code, on) => void onPick(code, on)} />
+          ))}
+        </ul>
+      )}
       <form onSubmit={(event) => void add(event)} className="flex items-center gap-2">
         <input type="text" aria-label="상병 코드" placeholder="예: M5456" autoComplete="off" className={ds.input} value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />
         <button type="submit" className={`${ds.button.secondarySmall} shrink-0`} disabled={locked || full}>
@@ -142,11 +147,13 @@ function DxBox({ picks, locked, onPick }: { picks: readonly ExtraPick[]; locked:
   )
 }
 
-export function ExtraBoxes({ name, extra, manual, locked, onNote, onPick }: {
+export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick }: {
   name: string
   extra: VisitExtra
   /** 같은 날 진료가 여럿이라(또는 도우미가 그렇다고 해서) 비트에서 직접 넣어야 하는 사람(AC-18505.2) */
   manual: boolean
+  /** 오늘(또는 뒤) 진료: 도우미가 상병을 넣지 않는다(AC-18506.4) */
+  today: boolean
   /** 비트에 입력하는 중 */
   locked: boolean
   onNote(code: string, text: string): void
@@ -165,7 +172,7 @@ export function ExtraBoxes({ name, extra, manual, locked, onNote, onPick }: {
           ))}
         </div>
       )}
-      {extra.picks.length > 0 && <DxBox picks={extra.picks} locked={locked} onPick={onPick} />}
+      <DxBox picks={extra.picks} locked={locked} today={today} onPick={onPick} />
     </section>
   )
 }
