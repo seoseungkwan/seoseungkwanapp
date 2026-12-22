@@ -38,10 +38,10 @@
 - `LogLine.FormatCounts(at, cmd, counts)`: 정해 둔 여덟 이름만, 값은 0 이상 정수. `DiagnosticLog.WriteCounts`. 창구 모드의 `ServeHost.cs`와 `Program.cs`는 고치지 않는다(다른 갈래가 고치는 중): 부품을 만드는 `InputParts` · `ServeInputCommands`가 기록을 스스로 연다. 여러 기록 개체가 같은 파일에 쓰므로 잠금은 프로세스에 하나다. 확인 창에서 기다린 시간은 빼려고 첫 진행 알림부터 잰다
 
 ## 8-1. 칸 이름 기억 `ControlNames` · 메모 칸 기다림 `MemoSettle` (Core)
-- `ControlNames(read, isForms)`: 창마다 손잡이 → 이름. `Find(root, children, ids)`는 `children`(EnumChildWindows, 1ms 안)에 없는 손잡이를 잊고, 모르는 손잡이만 묻고, 찾은 칸은 이름을 한 번 더 확인한다. 하나라도 어긋나거나 찾은 칸이 모두 숨어 있으면 기억을 버리고 한 번 모두 묻는다. 앞서 그 이름이던 칸을 끝내 못 읽으면 그 이름은 빈 목록이다
+- `ControlNames(read, isForms)`: 창마다 손잡이 → 이름. `Find(root, children, ids)`는 `children`(EnumChildWindows, 1ms 안)에 없는 손잡이를 잊고, 모르는 손잡이만 묻고, 찾은 칸은 이름을 한 번 더 확인한다. 하나라도 어긋나거나 찾은 칸이 모두 숨어 있으면 기억을 버리고 한 번 모두 묻는다. 앞서 그 이름이던 칸을 끝내 못 읽으면 그 이름은 빈 목록이다(그 손잡이를 따로 적어 두어 다음 찾기에도 이어진다)
 - `UChartAutomation.FindAllByIds`가 이것만 부른다: 부르는 곳(칸 찾기 · 진료일 · 내원내역 · 지문)과 고르는 규칙(`Pick`)은 그대로다. 개체가 묶음마다 하나라 기억도 묶음까지다
 - `MemoSettle.Wait(read, clock)`: 0.1초마다 읽어 1초 그대로면 끝, 3초까지. `OpenPatient`가 연 뒤 부른다(안내창 보기 안에서). 볼 때마다 칸을 다시 찾고 손잡이도 함께 견준다
-- `IInputBit.Stored(item)`: 그 내원에 저장된 메모(없으면 빈 글, 모르면 null). `Saved`와 같은 문장을 쓴다. 느려도 끄지 않고(지키는 일이라) 읽기가 실패했을 때만 그 묶음에서 끈다
+- `IInputBit.Stored(item)`: 그 내원에 저장된 메모(없으면 빈 글)와 그 환자의 그날 접수 수. 모르면 null. `Saved`와 같은 문장(`SavedMemoSql`)을 쓰고, 접수 수는 그 문장 안에서 차트번호 열쇠로 센다. 느려도 끄지 않고(지키는 일이라) 읽기가 실패했을 때만 그 묶음에서 끈다
 - `InputRunner.ReadShownMemo`: 칸 글과 `Stored`가 다르면 `IChartUi.WaitMemo`(`MemoSettle.Until`, 3초)로 기다린다(AC-18306.5)
 - 화면이 그대로인 줄의 기다림(`PatientRows`의 세 값): 빨라지며 줄어든 여유를 숫자로 되돌린다(AC-18301.4). 묶음 재료가 없는 꼴은 원본 값 그대로다
 
