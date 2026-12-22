@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DayPayload } from '@/types/payload'
+import { REVENUE_MONEY_KEYS } from '@/types/revenue'
 import type { StatsLoaded, StatsLoadRequest, StatsWorkerMessage } from '@/types/stats'
 import { enterBackground } from '@/components/claim/bitLane'
 import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fakeHelper.test.data'
+import type { DaySales } from '@/lib/revenue/daySales'
 import { requestLoad } from '@/workers/statsClient'
 import { LOOKBACK_DAYS, READ_TIMEOUT_MS, readBitDays, type StatsWorkerLike } from './readBitDays'
 
@@ -56,9 +58,29 @@ const VIEW: StatsLoaded = {
 }
 const INCOMPLETE: StatsLoaded = { ...VIEW, quality: 'incomplete', checks: { noChart: 1, duplicate: 0, noFirst: 0 }, months: null, days: null }
 
+/** 오늘 하루의 revenue.days 답(지어낸 금액) */
+const REVENUE_DAY = {
+  date: TODAY,
+  visits: 3,
+  newPatients: 1,
+  returnVisits: 2,
+  total: 300_000,
+  insurer: 150_000,
+  noncovered: 100_000,
+  copay: 50_000,
+  otherTotal: 0,
+  cash: 0,
+  card: 150_000,
+  transfer: 0,
+  receivableIn: 0,
+  unconfirmed: false,
+  splitUnconfirmed: false,
+}
+const REVENUE = { days: [REVENUE_DAY], codes: [] }
+
 // 확장 쪽 답. 함수면 받은 요청 id로 답을 만들고, 'silent'면 답하지 않는다
 type Answer = 'silent' | ((id: string) => unknown[])
-type Command = 'hello' | 'bit.check' | 'stats.rows'
+type Command = 'hello' | 'bit.check' | 'stats.rows' | 'revenue.days'
 
 const result = (data: unknown): Answer => (id) => [{ v: 1, id, type: 'result', data }]
 const error = (code: string): Answer => (id) => [{ v: 1, id, type: 'error', code }]
@@ -136,7 +158,7 @@ function setup(
   script: Partial<Record<Command, Answer>> = {},
   answer: (req: StatsLoadRequest) => StatsWorkerMessage | null = loaded(VIEW),
 ) {
-  const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script }
+  const full: Record<Command, Answer> = { hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, 'revenue.days': result(REVENUE), ...script }
   const port = new FakePort(full)
   // 크롬처럼 연결마다 새 Port다. 첫 Port가 port이고, '다른 창' 뒤 다시 붙으면(specs/bridge-busy) 같은 대본의 새 Port를 준다
   const ports = [port]
@@ -482,6 +504,91 @@ describe('readBitDays', () => {
       leaving.abort()
       await expect(reading).resolves.toEqual({ kind: 'not-ready' })
       expect(onDays).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('REQ-18702 날 숫자 뒤에 오늘 매출 합계(onSales)', () => {
+    type SalesCall = [sales: DaySales | null, code: string | null]
+    /** 읽기의 답(answer)과 뒤에 오는 매출(sales)을 따로 기다린다 */
+    function readSales(t: ReturnType<typeof setup>, signal?: AbortSignal) {
+      const order: string[] = []
+      let got: (call: SalesCall) => void
+      const sales = new Promise<SalesCall>((resolve) => (got = resolve))
+      const onSales = vi.fn((...call: SalesCall) => {
+        order.push('매출')
+        got(call)
+      })
+      const answer = readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, signal, onDays: () => void order.push('날'), onSales }).then((result) => {
+        order.push('답')
+        return result
+      })
+      return { answer, sales, onSales, order }
+    }
+
+    it('AC-18702.1: 날 숫자를 읽은 뒤 같은 통로로 오늘 하루의 revenue.days를 한 번 부르고, 합계 세 숫자만 준 뒤 통로를 닫는다', async () => {
+      const t = setup()
+      const { answer, sales, onSales, order } = readSales(t)
+      await expect(answer).resolves.toStrictEqual({ kind: 'days', days: [DAY] })
+      await expect(sales).resolves.toStrictEqual([{ total: 300_000, pay: 200_000, non: 100_000 }, '12345678'])
+      expect(t.commands()).toEqual(['hello', 'bit.check', 'stats.rows', 'revenue.days'])
+      expect(t.port.sent[3]!.args).toMatchObject({ from: TODAY, to: TODAY })
+      expect(t.ports).toHaveLength(1)
+      expect(onSales).toHaveBeenCalledTimes(1)
+      expect(order[0]).toBe('날')
+      await vi.waitFor(() => t.expectClosed())
+    })
+
+    it('AC-18702.1: onSales를 주지 않으면 매출을 묻지 않는다', async () => {
+      const t = setup()
+      await t.read()
+      expect(t.commands()).not.toContain('revenue.days')
+    })
+
+    it('AC-18702.2: 날 숫자의 답은 매출을 기다리지 않고, 그동안 통로는 쥐고 있다가 15초가 지나면 매출 없음으로 닫는다', async () => {
+      const t = setup({ 'revenue.days': 'silent' })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { answer, sales, onSales } = readSales(t)
+      await expect(answer).resolves.toEqual({ kind: 'days', days: [DAY] })
+      expect(t.port.disconnected).toBe(false)
+      await vi.advanceTimersByTimeAsync(14_000)
+      expect(onSales).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_500)
+      await expect(sales).resolves.toEqual([null, '12345678'])
+      t.expectClosed()
+    })
+
+    it.each<[string, Answer]>([
+      ['비트 읽기 실패', error('E-BIT-READ-FAILED')],
+      ['그 명령을 모르는 옛 도우미', error('E-BRIDGE-BAD-REQUEST')],
+      ['모양이 틀린 답', result({ days: 'x' })],
+      ['오늘 줄이 없는 답', result({ days: [], codes: [] })],
+      ['금액을 모르는 날', result({ days: [{ ...REVENUE_DAY, ...Object.fromEntries(REVENUE_MONEY_KEYS.map((key) => [key, null])), unconfirmed: true }], codes: [] })],
+    ])('AC-18702.2: %s이면 날 숫자는 그대로이고 매출만 없다', async (_, reply) => {
+      const t = setup({ 'revenue.days': reply })
+      const { answer, sales } = readSales(t)
+      await expect(answer).resolves.toEqual({ kind: 'days', days: [DAY] })
+      await expect(sales).resolves.toEqual([null, '12345678'])
+      await vi.waitFor(() => t.expectClosed())
+    })
+
+    it('AC-18702.2: 매출을 읽는 동안 떠나면 통로를 그 자리에서 놓는다', async () => {
+      const t = setup({ 'revenue.days': 'silent' })
+      const leaving = new AbortController()
+      const { answer, sales } = readSales(t, leaving.signal)
+      await answer
+      expect(t.port.disconnected).toBe(false)
+      leaving.abort()
+      t.expectClosed()
+      await expect(sales).resolves.toEqual([null, '12345678'])
+    })
+
+    it('AC-18702.2: 날 숫자를 읽지 못했으면 매출도 묻지 않고 onSales를 부르지 않는다', async () => {
+      const t = setup({ 'stats.rows': error('E-STATS-TOO-BIG') })
+      const { answer, onSales } = readSales(t)
+      await expect(answer).resolves.toEqual({ kind: 'failed', code: 'E-STATS-TOO-BIG' })
+      t.expectClosed()
+      expect(onSales).not.toHaveBeenCalled()
+      expect(t.commands()).not.toContain('revenue.days')
     })
   })
 

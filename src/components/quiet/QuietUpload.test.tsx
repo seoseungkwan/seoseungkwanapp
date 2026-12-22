@@ -128,6 +128,10 @@ describe('QuietUpload', () => {
     expect(names().lastIndexOf('key_report_upload')).toBeLessThan(names().indexOf('key_save_dash_days'))
     const saved = server.sent.find((call) => call.name === 'key_save_dash_days')!.args.p_rows as { day: string; partial: boolean }[]
     expect(saved.map((row) => [row.day, row.partial])).toEqual([[TODAY, true]])
+    // 오늘 매출은 날 줄 뒤에 와서 오늘 줄에 합계 세 숫자만 실어 한 번 더 저장한다(dash-money AC-18702.3)
+    const sales = server.sent.filter((call) => call.name === 'key_save_dash_days').map(({ args }) => (args.p_rows as { day: string; sales?: object }[]).map((row) => [row.day, row.sales && Object.keys(row.sales)]))
+    expect(sales).toEqual([[[TODAY, undefined]], [[TODAY, ['total', 'pay', 'non']]]])
+    expect(helper.sockets.flatMap(({ sent }) => sent).filter(({ cmd }) => cmd === 'revenue.days').at(-1)!.args).toMatchObject({ from: TODAY, to: TODAY })
     expect(doneAt).toEqual([server.sent.length]) // 서버 일을 다 한 뒤 한 번
     expect(helper.sockets.every((socket) => socket.phase === 'closed')).toBe(true)
     expect(container.textContent).toBe('')
@@ -208,8 +212,9 @@ describe('QuietUpload', () => {
       const helper = helperWith(KEY)
       render(<QuietUpload />)
       await closed()
-      expect(names()).toEqual(['key_upload_settings', 'key_helper_seen', 'key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days'].filter((name) => names().includes(name)))
-      expect(names()).toContain('key_save_dash_days')
+      // 날 줄을 저장한 뒤 오늘 매출을 실어 오늘 줄을 한 번 더 저장한다(dash-money AC-18702.3). 다른 올리기 함수는 부르지 않는다
+      const save = ['key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days']
+      expect(names()).toEqual(['key_upload_settings', 'key_helper_seen', ...save, ...save])
       // specs/helper-status AC-18402.1: 창구의 인사로 안 판을 열쇠와 함께만 적는다
       expect(server.sent.filter(({ name }) => name === 'key_helper_seen').map(({ args }) => args)).toEqual([{ p_key: KEY, p_version: expect.stringMatching(/^\d+\.\d+\.\d+$/) }])
       expect(requestLoad.mock.calls.map(([, req]) => [(req as DateRange).from, (req as DateRange).to])).toEqual([[TODAY, TODAY]])

@@ -105,6 +105,15 @@ describe('saveBitDays', () => {
     expect(savedRows().at(-1)!.payload).toEqual(day(TODAY))
   })
 
+  it('AC-18702.3: 오늘 매출을 주면 오늘 줄에만 합계를 싣고, 나가는 곳은 그대로다(통계 매출 표에 쓰지 않는다)', async () => {
+    const sales = { total: 7_290_000, pay: 4_060_000, non: 3_230_000 }
+    await expect(run({ sales })).resolves.toBe(true)
+    const withSales = savedRows().filter((row) => 'sales' in row)
+    expect(withSales).toEqual([{ day: TODAY, partial: true, payload: day(TODAY), sales }])
+    expect(savedRows().length).toBeGreaterThan(1)
+    expect(new Set(server.sent.map(({ to }) => to))).toEqual(new Set(['read stats_days', 'read stats_months', 'rpc save_dash_days']))
+  })
+
   it('AC-13702.1: 해가 바뀌어도 지난달 1일부터다', async () => {
     await run({ today: '2027-01-02', days: [day('2026-11-30'), day('2026-12-01'), day('2027-01-02')] })
     expect(savedRows().map((row) => row.day)).toEqual(['2026-12-01', '2027-01-02'])

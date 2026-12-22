@@ -6,6 +6,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { QUIET_HELPER } from '@/lib/bridge/versions'
 import type { WorkerLike } from '@/lib/bridge/workerSink'
 import { openHelper, type HelperLane } from '@/lib/helperLink/connect'
+import type { DaySales } from '@/lib/revenue/daySales'
 import { noteQuietHelper } from '@/lib/storage/helperSeen'
 import { keyClient } from '@/lib/storage/keyClient'
 import type { BridgeState } from '@/types/bridge'
@@ -19,7 +20,7 @@ import { keyAccess } from './keyAccess'
 // - 끝은 정말 다 했을 때만 알린다. 알리지 않고 닫으면 도우미가 10분 뒤 다시 연다(AC-18205.8)
 // - 통로가 끊기거나 자리를 못 받으면(도우미가 사람에게 비킴) 그 자리에서 멈춤(signal)을 알리고 새로 붙지 않는다. 묻는 것이 없는 동안
 //   (Worker 계산 · 서버 저장 중)에도 통로 상태로 안다. runUpload는 오류 번호 없이 잡음만 놓는다(AC-18205.5)
-// - 진료 시간에는 오늘 줄만 올리는 쪽(onlyToday, REQ-18208)을 자주 연다: 비트에서 오늘 하루만 읽고 통계 · 매출 · 통째 저장은 하지 않는다
+// - 진료 시간에는 오늘 줄만 올리는 쪽(onlyToday, REQ-18208)을 자주 연다: 비트에서 오늘 하루만 읽고 통계 · 통계 매출 · 통째 저장은 하지 않는다
 // - 열쇠가 정해지면 인사로 안 도우미 판을 그 병원 줄에 적는다(관리자의 '도우미' 칸, specs/helper-status AC-18402.1)
 // 열쇠는 이 함수의 메모리에만 있다. 화면 · 주소 · 저장소 · console에 쓰지 않는다
 
@@ -130,6 +131,11 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
     const saveDays = async (): Promise<boolean> => {
       const { rx } = await readGroups()
       let saving: Promise<boolean> | undefined
+      let bitCode: string | null = null
+      let onSales: (sales: DaySales | null) => void = () => {}
+      const selling = new Promise<DaySales | null>((resolve) => {
+        onSales = resolve
+      })
       const read = await readBitDays({
         runtime: undefined,
         open: (worker) => quietLane(lost, worker),
@@ -139,10 +145,19 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
         signal,
         groups: rx,
         onDays: (days, institutionCode) => {
+          bitCode = institutionCode
           saving = saveBitDays({ today, days, institutionCode, client })
         },
+        onSales,
       })
-      return (await saving) === true || (read.kind === 'failed' && read.code === DATA_UNSURE)
+      const saved = (await saving) === true
+      if (read.kind === 'days') {
+        // 오늘 매출은 날 줄 뒤에 온다(spec dash-money REQ-18702). 곁일이라 못 읽거나 못 저장해도 날 줄의 결과는 그대로다
+        const sales = await selling
+        const row = read.days.filter(({ day }) => day === today)
+        if (saved && sales !== null && row.length > 0) await saveBitDays({ today, days: row, institutionCode: bitCode, client, sales })
+      }
+      return saved || (read.kind === 'failed' && read.code === DATA_UNSURE)
     }
 
     if (onlyToday) {
