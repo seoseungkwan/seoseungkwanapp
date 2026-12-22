@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "quiet-upload",
-  "approved_at": "2026-12-22T00:49:17Z",
+  "approved_at": "2026-12-22T01:18:51Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "16ff63a397c21c2eb6ba99480da5852e708215defe3c57687de720e100af5157",
+  "spec_sha256": "08f5d9eb338edd1f1ab6946a8aee1d831b60fcb0d3b03a56a2a63938d81068f8",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -36,13 +36,17 @@
     "src/components/autoUpload/keyIssue.ts",
     "src/components/autoUpload/runUpload*.test.ts",
     "src/components/autoUpload/runUpload.ts",
+    "src/components/dashboard/live/**",
     "src/components/dashboard/live/readBitDays.test.ts",
     "src/components/dashboard/live/readBitDays.ts",
     "src/components/dashboard/live/saveBitDays.test.ts",
     "src/components/dashboard/live/saveBitDays.ts",
+    "src/components/dashboard/live/viewRefresh.test.tsx",
+    "src/components/dashboard/summary/**",
     "src/components/dashboard/summary/*.test.tsx",
     "src/components/quiet/**",
     "src/components/quiet/QuietUpload.test.tsx",
+    "src/components/quiet/claimKey.test.ts",
     "src/components/quiet/keyAccess.test.ts",
     "src/components/quiet/keyAccess.ts",
     "src/components/quiet/quietRun.test.ts",
@@ -66,6 +70,7 @@
     "src/middleware.test.ts",
     "src/types/bridge.ts",
     "supabase/migrations/20261222130000_quiet_upload.sql",
+    "supabase/quietClaim.rls.test.ts",
     "supabase/quietUpload.rls.test.ts"
   ]
 }

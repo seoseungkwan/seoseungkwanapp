@@ -22,6 +22,12 @@
 | `key_upload_settings(p_key) → jsonb` | anon · authenticated | 설정 묶음(AC-18202.5) |
 - 의사랑이 쓸 때: `issue_upload_key('uis', 해시, null)` → 제 저장 함수 첫 줄에서 `upload_key_hospital(p_key, 'uis')`가 null이면 42501.
 
+### 로그인 없이 첫 열쇠(REQ-18207)
+- `claim_upload_key(p_bit_mark, p_key_hash, p_days) → boolean`(anon · authenticated). 병원을 받는 인자가 없다. `p_days` = `[{day, visits, new_patients, total}]` 1~31줄.
+- 증명: 요양기관번호는 심평원이 공개하는 번호라 비밀이 아니다. 그 비트 안에만 있는 지난 날 숫자(하루에 내원 수와 매출 합계)가 저장된 `sales_days`와 8일 이상 · 70% 이상 맞을 때만 준다. 맞음의 기준에 신환 수도 두는 것은 뒤늦은 수납 · 셈 고침으로 매출 합계가 조금 바뀐 날이 있어서다. 열쇠로 할 수 있는 일은 올리기뿐이고 읽을 수 있는 숫자가 없으므로, 뚫렸을 때의 손해는 그 병원 숫자를 망치는 것까지다.
+- 하루 20번: 표 `upload_key_claims(bit_mark 기본 키, day, tries)`(정책 · 권한 없음). 표시마다 한 줄이고 날이 바뀌면 1부터 다시 센다(지울 줄이 없다). 거짓도 센 것이 남도록 던지지 않고 거짓을 준다.
+- 발급과 같은 한도(20개)와 줄 세우기를 쓴다. `created_by`는 비운다.
+
 ## 3. 명령 표
 `bit.check`에 선택 칸 `uploadKey`(글자, `^(state|read|done|[0-9a-f]{64})$`), 답에 선택 칸 `uploadKey`(빈 글자 또는 64자). 새 명령 이름을 만들면 옛 확장이 거절하므로 있는 명령에 칸을 더한다(카톡 `ask` 전례). 웹은 도우미 0.29.0(`QUIET_HELPER`)부터만 보낸다.
 도우미: Core `Quiet/UploadKeyStore.cs`(저장 파일 `data\upload-key.dat`, DPAPI, 따로 둔 구분자) · 문 `QuietGate`(창구 모드의 조용한 올리기가 켜고 끈다. 열쇠를 읽어 갔나 · 끝까지 했나도 여기 적힌다).
@@ -39,6 +45,9 @@
 - `readBitDays`에 여는 함수(`open`)를 선택 인자로 더하고(주면 허용을 묻지 않고 그것으로만 연다), `saveBitDays`는 저장소를 바꿔 끼울 수 있고 다 됐나를 돌려준다.
 - 로그인한 PC(AC-18204.4 · .5): `AutoUpload`는 그 탭이 그날 끝까지 돌기 전이면 늘 `again: true`다(탭 저장소 `ssk-upload-heavy-day`에 끝까지 돈 날). `runUpload`의 판 모르는 초안은 저장 표시에 새 도우미 서명이 있으면 그 서명으로 센다 — 이미 새것이면 도우미에 붙지 않는다.
 - `lib/auth/gate.ts` 공개 경로에 `/quiet` 하나.
+
+- 오늘만 올리기(REQ-18208): `runQuiet({ onlyToday })`. `readBitDays`에 읽을 날 수(`lookback`)를 더해 0이면 오늘 하루만 읽는다 — 오늘 줄의 신환 · 재진은 비트 줄마다의 표시로 정해져 지난 날이 없어도 같다(재방문 묶음은 오늘 줄에서 늘 비어 있다).
+- 보는 중 대시보드 다시 읽기(AC-18208.5): 5분 시계로 [저장된 숫자 새로고침]과 같은 읽기를 부른다.
 
 ## 5. 도우미
 - Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.dat`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막으로 열거나 못 끝내고 멈춘 때만. 다른 저장 파일과 같은 틀).
