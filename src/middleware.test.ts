@@ -35,6 +35,37 @@ beforeEach(() => {
 })
 
 describe('middleware', () => {
+  // android-app(specs/android-app): 크롬이 로그인 없이 앱 확인 파일(public/.well-known/assetlinks.json)을 읽어야 앱이 주소 줄 없이 뜬다
+  it.each(['/.well-known/assetlinks.json', '/.well-known/assetlinks.json?t=1'])(
+    'AC-18902.1 로그인 안 함 + %s는 세션을 읽지 않고 그대로 준다',
+    async (path) => {
+      session(null)
+      const response = await middleware(request(path))
+      expect(updateSession).not.toHaveBeenCalled()
+      expect(response.headers.get('location')).toBeNull()
+      expect(response.headers.get('x-middleware-next')).toBe('1')
+    },
+  )
+
+  // 그대로 주는 것은 그 파일 하나뿐이다 — 대소문자만 다른 것 · 같은 폴더의 다른 파일 · 비슷한 이름 · 다른 곳의 같은 이름은 보통 경로처럼 /login
+  it.each([
+    '/.well-known',
+    '/.well-known/other.json',
+    '/.well-knownx/assetlinks.json',
+    '/x/.well-known/assetlinks.json',
+    '/.Well-Known/assetlinks.json',
+    '/.WELL-KNOWN/ASSETLINKS.JSON',
+    '/.well-known/ASSETLINKS.JSON',
+    '/.well-known/assetlinks.jsonx',
+    '/.well-known/assetlinks.json/x',
+  ])('AC-18902.2 로그인 안 함 + %s → 세션을 읽고 /login으로 redirect', async (path) => {
+    session(null)
+    const response = await middleware(request(path))
+    expect(updateSession).toHaveBeenCalledTimes(1)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/login`)
+  })
+
   it('AC-002.1 요청을 updateSession에 넘겨 세션을 새로 고친다', async () => {
     session('user-1')
     const req = request('/dashboard')
@@ -203,27 +234,13 @@ describe('config.matcher', () => {
     },
   )
 
-  // android-app(specs/android-app): 크롬이 로그인 없이 앱 확인 파일(public/.well-known/assetlinks.json)을 읽어야 앱이 주소 줄 없이 뜬다
-  it.each(['/.well-known/assetlinks.json', '/.well-known/assetlinks.json?t=1'])(
-    'AC-18902.1 %s는 middleware를 거치지 않는다(로그인 안 해도 /login으로 돌리지 않고 파일을 준다)',
+  // android-app(specs/android-app): 앱 확인 파일은 matcher에서 빼지 않는다 — Vercel은 matcher를 대소문자 없이 맞춰 /.Well-Known/…까지 건너뛰었다(2026-12-23 검토)
+  it.each(['/.well-known/assetlinks.json', '/.Well-Known/assetlinks.json', '/.well-known/other.json'])(
+    'AC-18902.2 matcher: %s도 middleware를 거친다(그대로 줄지는 middleware 안에서 정한다)',
     (path) => {
-      expect(matches(path)).toBe(false)
+      expect(matches(path)).toBe(true)
     },
   )
-
-  // 빼는 것은 그 파일 하나뿐이다 — 같은 폴더의 다른 파일 · 비슷한 이름 · 다른 곳의 같은 이름은 그대로 거친다
-  it.each([
-    '/.well-known',
-    '/.well-known/',
-    '/.well-known/other.json',
-    '/.well-knownx/assetlinks.json',
-    '/x/.well-known/assetlinks.json',
-    '/.Well-Known/assetlinks.json',
-    '/.well-known/assetlinks.jsonx',
-    '/.well-known/assetlinks.json/x',
-  ])('AC-18902.2 %s는 그대로 middleware를 거친다', (path) => {
-    expect(matches(path)).toBe(true)
-  })
 
   // 빼는 것은 helper-update/로 시작하는 경로뿐이다 — 비슷한 이름·다른 곳의 같은 이름·다른 화면은 그대로 거친다
   it.each([

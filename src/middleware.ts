@@ -14,9 +14,14 @@ function carry(from: NextResponse, to: NextResponse): NextResponse {
   return to
 }
 
+// 안드로이드 앱 확인 파일(specs/android-app): 크롬이 로그인 없이 읽어야 앱이 주소 줄 없이 뜬다. 글자 비교라 대소문자를 가린다
+// (matcher로 빼면 Vercel이 대소문자 없이 맞춰 /.Well-Known/…도 건너뛰었다 — 그래서 여기서 정확한 경로 하나만 그대로 준다)
+const ASSET_LINKS = '/.well-known/assetlinks.json'
+
 // 세션 새로 고침 + 로그인 여부만 본다. 병원 상태는 DB를 읽지 않고 'unknown'으로 두고 페이지 guard가 정한다.
 // 열쇠가 없으면 supabaseEnv가 던진다 — 그대로 둔다(열쇠 없이 앱을 열 수 없다)
 export async function middleware(request: NextRequest): Promise<NextResponse> {
+  if (request.nextUrl.pathname === ASSET_LINKS) return NextResponse.next()
   const { response, userId } = await updateSession(request)
   const path = request.nextUrl.pathname
   const signedIn = userId !== null
@@ -52,8 +57,8 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 export const config = {
   // _next/·favicon.ico·옛 landing/ 경로(그 그림은 landing-v2에서 뺐고 matcher는 그대로 둔다)·가짜 견본(public/fake-sample/)·그림·영상 파일은 거치지 않는다
   // helper-update/(public/helper-update/latest.json): 도우미가 로그인 없이 새 판 알림 파일을 읽는다(specs/helper-direct design.md 5.3). uis-helper-update/는 의사랑 도우미의 것(specs/uis-helper design.md 8절)
-  // .well-known/assetlinks.json: 크롬이 로그인 없이 안드로이드 앱 확인 파일을 읽는다(specs/android-app design.md 2절). 그 파일 하나만 뺀다
+  // .well-known/assetlinks.json은 여기서 빼지 않고 middleware 맨 앞에서 그대로 준다(specs/android-app design.md 2절)
   matcher: [
-    '/((?!_next/|favicon\\.ico|landing/|fake-sample/|helper-update/|uis-helper-update/|\\.well-known/assetlinks\\.json$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm)$).*)',
+    '/((?!_next/|favicon\\.ico|landing/|fake-sample/|helper-update/|uis-helper-update/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm)$).*)',
   ],
 }

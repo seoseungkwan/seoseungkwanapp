@@ -5,8 +5,9 @@
 - 열쇠를 바꾸거나 다른 앱을 더하면 이 파일만 고친다.
 
 ## 2. 미들웨어
-- `src/middleware.ts` matcher의 빼는 목록에 `\.well-known/assetlinks\.json$`를 더한다. 폴더째(`.well-known/`) 빼지 않는다: 다른 파일은 지금처럼 로그인 쪽을 거친다.
-- Next가 쓰는 판정(`unstable_doesMiddlewareMatch`)으로 시험한다(`src/middleware.test.ts`의 config.matcher 묶음).
+- `src/middleware.ts` 맨 앞(`updateSession` 전)에서 `request.nextUrl.pathname === '/.well-known/assetlinks.json'`이면 `NextResponse.next()`로 그대로 준다. 자바스크립트 글자 비교라 대소문자를 가린다. 폴더째 빼지 않는다: 다른 파일은 지금처럼 로그인 쪽을 거친다.
+- matcher에는 이 파일을 넣지 않는다(빼지 않는다). 첫 판(ab945565)은 matcher에서 뺐는데, Vercel이 matcher를 대소문자 없이 맞춰 `/.Well-Known/assetlinks.json`도 미들웨어를 건너뛰었다(페이지 guard가 /login으로 보내 새는 것은 없었음, 2026-12-23 검토 · 운영 확인).
+- 시험은 `middleware()`를 바로 불러 본다(정확한 경로는 `updateSession`을 부르지 않고 그대로 통과, 대소문자 · 비슷한 이름은 로그인 안 했으면 /login). matcher 판정 시험은 '이 파일도 matcher를 거친다'로 둔다.
 - 헤더(CSP 등)는 그대로 붙는다. 크롬 확인에는 상관없다.
 
 ## 3. 앱(저장소 밖)

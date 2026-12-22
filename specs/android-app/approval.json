@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "android-app",
-  "approved_at": "2026-12-22T12:44:18Z",
+  "approved_at": "2026-12-22T16:19:00Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "538acdbe14c05d0cf2a103d3dc9b0204bf3e30da19c863c67c4866eea3eca02b",
+  "spec_sha256": "a38545b7f17064ec2c55f149a8b2965660bfd357242c20d9cf488810f75938e3",
   "scope": [
     "public/.well-known/assetlinks.json",
     "src/androidApp.test.ts",

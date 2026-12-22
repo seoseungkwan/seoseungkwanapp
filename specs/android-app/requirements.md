@@ -21,8 +21,8 @@
 - AC-18901.1: Given `public/.well-known/assetlinks.json`, When JSON으로 읽으면, Then 문장 하나뿐인 배열이고, 그 문장은 권한 `delegate_permission/common.handle_all_urls` 하나, 대상 `android_app` · 패키지 `app.vercel.seoseungkwanapp.twa` · SHA-256 지문 하나(`BA:42:E8:C8:4D:DC:02:4C:60:59:18:A8:8A:64:16:F6:BF:14:76:7B:28:54:87:67:C6:41:0B:17:29:61:43:31`)다. 다른 앱 · 다른 권한은 없다
 
 ### REQ-18902: 로그인 없이 열림
-- AC-18902.1: Given 미들웨어 matcher, When `/.well-known/assetlinks.json`을 열면, Then 미들웨어를 거치지 않는다(로그인 안 해도 /login으로 돌리지 않고 파일을 준다)
-- AC-18902.2: Given 같은 matcher, When `/.well-known` · `/.well-known/other.json` · `/.well-knownx/assetlinks.json` · `/x/.well-known/assetlinks.json` · `/.Well-Known/assetlinks.json` · `/.well-known/assetlinks.jsonx`를 열면, Then 그대로 미들웨어를 거친다(빼는 것은 이 파일 하나뿐)
+- AC-18902.1: Given 미들웨어, When 정확히 `/.well-known/assetlinks.json`(대소문자 그대로, 쿼리는 상관없음)을 열면, Then 세션을 읽지 않고 그대로 파일을 준다(로그인 안 해도 /login으로 돌리지 않음)
+- AC-18902.2: Given 같은 미들웨어, When `/.well-known` · `/.well-known/other.json` · `/.well-knownx/assetlinks.json` · `/x/.well-known/assetlinks.json` · `/.Well-Known/assetlinks.json` · `/.WELL-KNOWN/ASSETLINKS.JSON` · `/.well-known/assetlinks.jsonx`를 열면, Then 보통 경로처럼 세션을 읽고 로그인 안 했으면 /login으로 보낸다(그대로 주는 것은 이 파일 하나뿐). matcher는 이 파일을 빼지 않는다 — Vercel은 matcher를 대소문자 없이 맞춰 `/.Well-Known/…`도 미들웨어를 건너뛰었다(2026-12-23 검토, 운영 확인)
 
 ## 기본값 (정한 것)
 - 앱 이름은 사이트 제목과 같은 '병원 업무 도구'(앱 쪽 설정, 이 저장소 밖).
