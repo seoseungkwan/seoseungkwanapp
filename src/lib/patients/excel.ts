@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import { isYmd } from '@/lib/analytics/dates'
 import type { ExcelTool, FollowupRow, LapsedRow, RecallRow, ReservationRow } from '@/types/patients'
+import { timeText } from './reservations'
 
 // 환자 탭 엑셀 파일(spec patients-excel REQ-9602) [환자 자료 구역]. Worker 안에서 만들어 바이트만 화면에 넘기고,
 // 화면이 그 PC에 내려받는다. 서버로 보내지 않는다(청구 lib/precheck/excel.ts와 같은 길).
@@ -46,7 +47,7 @@ export function recallSheet(rows: readonly RecallRow[]): Cell[][] {
 
 /** 차트번호는 화면 줄에 없어 Worker가 읽은 명단에서 줄 열쇠로 찾아 넘긴다(chartOf, AC-2802.7) */
 export function reservationSheet(rows: readonly ReservationRow[], chartOf: (key: string) => string): Cell[][] {
-  return [['보냄', '예약 시각', '이름', '차트번호', '전화'], ...rows.map((row) => [mark(row.sent), row.time, row.name, chartOf(row.key), row.phone])]
+  return [['보냄', '예약 시각', '이름', '차트번호', '전화'], ...rows.map((row) => [mark(row.sent), timeText(row.time), row.name, chartOf(row.key), row.phone])]
 }
 
 /** 마지막 진료는 묶음 이름(없으면 처방 이름 두 개까지)을 ' · '로 이은 글(표 LapsedRows와 같다) */
@@ -61,7 +62,7 @@ export function lapsedSheet(rows: readonly LapsedRow[], chartOf: (key: string) =
       row.last,
       row.daysAgo,
       (row.groups.length ? row.groups : row.rxNames).join(' · '),
-      row.visits,
+      row.atLeast ? `${row.visits} 이상` : row.visits,
       row.reserved ? '예약 있음' : '',
     ]),
   ]

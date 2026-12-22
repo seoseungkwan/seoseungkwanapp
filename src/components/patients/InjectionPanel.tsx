@@ -13,6 +13,7 @@ import type { HelperGate } from '@/types/erp'
 import type { InjectionCode, InjectionItem } from '@/types/patients'
 import { InjectionCodeFinder, type UsedCode } from './InjectionCodeFinder'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
+import type { ListSource } from './useBitList'
 import { INJECTION_READ_FAILED, INJECTION_SAVE_FAILED, type InjectionSettingsHook } from './useInjectionSettings'
 
 // 정기 주사 정하기(specs/plan-count REQ-14908, 승인 시안 docs/mockups/plan-count ?s=inj). 병원이 쓰는 약과 코드, 차트에 적는 이름, 맞는 때를 정한다.
@@ -27,12 +28,15 @@ const CHIP_LINE = 'flex min-h-7.5 flex-wrap items-center gap-x-2 gap-y-1.5'
 const NUMBER_LINE = 'inline-flex flex-wrap items-center gap-1.5'
 
 export function InjectionPanel({
+  source = 'bit',
   settings,
   call,
   gate,
   onClose,
   ref,
 }: {
+  /** 의사랑은 차트 글을 읽지 않아 '차트에 적는 이름'이 없고, 코드는 찾지 않고 적은 그대로 넣는다(spec uis-helper AC-18115.3) */
+  source?: ListSource
   settings: InjectionSettingsHook
   call: BitCatalogCall
   gate: HelperGate
@@ -51,7 +55,7 @@ export function InjectionPanel({
       </h3>
       <p className="mt-0.5 text-small text-muted">약과 코드는 병원마다 달라요. 우리 병원에서 쓰는 것으로 바꾸면 그 코드로 환자를 찾아요.</p>
       {plan?.ok ? (
-        <Editor ref={editor} saved={plan.items} save={save} call={call} gate={gate} onClose={onClose} />
+        <Editor ref={editor} source={source} saved={plan.items} save={save} call={call} gate={gate} onClose={onClose} />
       ) : (
         <div className="mt-4 grid justify-items-start gap-4">
           {plan === null ? <p className="text-small text-muted">불러오는 중이에요</p> : <ErrorLine text={INJECTION_READ_FAILED} code={plan.code} onReload={reload} />}
@@ -67,6 +71,7 @@ export function InjectionPanel({
 type Wrong = { at: string; text: string }
 
 function Editor({
+  source,
   saved,
   save,
   call,
@@ -74,6 +79,7 @@ function Editor({
   onClose,
   ref,
 }: {
+  source: ListSource
   saved: InjectionItem[]
   save: InjectionSettingsHook['save']
   call: BitCatalogCall
@@ -163,7 +169,7 @@ function Editor({
               onFinding={(open) => setFinding(open ? item.id : null)}
               onChange={(part) => patch(item.id, part)}
               onRemove={() => remove(item.id)}
-              catalog={{ find, waiting: gate === 'wait', used }}
+              catalog={{ source, find, waiting: gate === 'wait', used }}
             />
           ))}
         </ul>
@@ -207,7 +213,7 @@ function Editor({
 
 // ── 주사 하나 ────────────────────────────────────────────
 
-type Catalog = { find: BitCatalog['find']; waiting: boolean; used: readonly UsedCode[] | null }
+type Catalog = { source: ListSource; find: BitCatalog['find']; waiting: boolean; used: readonly UsedCode[] | null }
 
 function Item({
   item,
@@ -241,6 +247,7 @@ function Item({
   const { label, enabled, codes, words, times, gapDays, months } = item
   const called = label.trim() || '주사'
   const several = times > 1
+  const bit = catalog.source === 'bit'
 
   function setCodes(list: InjectionCode[]) {
     next.current = 'code'
@@ -287,7 +294,7 @@ function Item({
         </button>
       </div>
       <div className="mt-3.5 grid grid-cols-[116px_minmax(0,1fr)] items-start gap-x-4 gap-y-3 pl-7 text-small text-ink">
-        <Line name="비트 처방코드">
+        <Line name={bit ? '비트 처방코드' : '의사랑 처방코드'}>
           <div className={CHIP_LINE}>
             {codes.map(({ code, name }) => (
               <Chip key={code} code={code} name={name} onRemove={() => setCodes(codes.filter((one) => one.code !== code))} />
@@ -306,14 +313,16 @@ function Item({
             />
           )}
         </Line>
-        <Line name="차트에 적는 이름">
-          <div className={CHIP_LINE}>
-            {words.map((word) => (
-              <Chip key={word} name={word} onRemove={() => setWords(words.filter((one) => one !== word))} />
-            ))}
-            {naming ? <WordField onDone={addWord} /> : <AddButton spot="word" text="이름 넣기" onClick={() => setNaming(true)} />}
-          </div>
-        </Line>
+        {bit && (
+          <Line name="차트에 적는 이름">
+            <div className={CHIP_LINE}>
+              {words.map((word) => (
+                <Chip key={word} name={word} onRemove={() => setWords(words.filter((one) => one !== word))} />
+              ))}
+              {naming ? <WordField onDone={addWord} /> : <AddButton spot="word" text="이름 넣기" onClick={() => setNaming(true)} />}
+            </div>
+          </Line>
+        )}
         <Line name="맞는 횟수">
           <div className={NUMBER_LINE}>
             <NumberField label="횟수" value={times} onChange={(value) => onChange({ times: value })} />번
@@ -333,7 +342,7 @@ function Item({
           </div>
         </Line>
       </div>
-      {enabled && <Meaning item={item} />}
+      {enabled && <Meaning item={bit ? item : { ...item, words: [] }} />}
       {wrong !== null && (
         <p role="alert" className="mt-2 ml-7 text-small font-medium text-negative">
           {wrong}

@@ -12,7 +12,8 @@ import { countWarning } from '@/lib/inventory/alerts'
 import type { BitOuts } from '@/lib/inventory/bitUse'
 import { lastCountDay, listCountLines, listReceiptLines, loadInventory, saveCount } from '@/lib/storage/inventory'
 import { QTY_MAX, type InvCountInput, type InvInventory, type InvItem } from '@/types/inventory'
-import { LeftValue, OutValue, outOf, readBitOuts } from './bitCells'
+import { isUnknown, LeftValue, offNote, OutValue, outOf, readBitOuts } from './bitCells'
+import { useRxSource, type RxSource } from './rxSource'
 import { CountSheet, countGroups } from './CountSheet'
 
 // 세기 도구 (spec inventory REQ-7507 AC-7507.1~AC-7507.4, design.md 6절, 시안 docs/mockups/inventory ?s=count·print).
@@ -62,10 +63,10 @@ async function lastCount(today: string): Promise<Pick<Loaded, 'lastDay' | 'later
   return { lastDay, later: lastDay === null ? null : await receiptsAfter(lastDay, today) }
 }
 
-async function read(today: string, readOnly: boolean): Promise<Loaded | 'failed'> {
+async function read(today: string, readOnly: boolean, source: RxSource): Promise<Loaded | 'failed'> {
   const [inventory, last] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), lastCount(today)])
   if (inventory === 'failed' || last === 'failed') return 'failed'
-  return { inventory, ...last, bit: await readBitOuts(inventory.items, today) }
+  return { inventory, ...last, bit: await readBitOuts(inventory.items, today, source) }
 }
 
 /** 센 수량 칸 글 → 수(빈칸은 null) */
@@ -96,6 +97,7 @@ const SMALL_INPUT =
 function CountRow({
   item,
   bit,
+  source,
   draft,
   readOnly,
   onQty,
@@ -104,6 +106,7 @@ function CountRow({
 }: {
   item: InvItem
   bit: BitOuts | null
+  source: RxSource
   draft: Draft | undefined
   readOnly: boolean
   onQty: (value: string) => void
@@ -127,10 +130,10 @@ function CountRow({
         {bit !== null && (
           <>
             <td className={`${CELL} ${line} text-right tabular-nums text-ink-2`}>
-              <OutValue out={outOf(bit, item)} unit={item.unit} />
+              <OutValue out={outOf(bit, item)} unit={item.unit} unknown={isUnknown(bit, item, source)} />
             </td>
             <td className={`${CELL} ${line} text-right tabular-nums text-ink`}>
-              <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} />
+              <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} unknown={isUnknown(bit, item, source)} />
             </td>
           </>
         )}
@@ -203,10 +206,11 @@ export function CountTool({
   const busy = useRef(false)
   const [printing, setPrinting] = useState(false)
   const readOnly = useReadOnly()
+  const source = useRxSource()
 
   useEffect(() => {
     let current = true
-    read(today, readOnly).then(
+    read(today, readOnly, source).then(
       (value) => {
         if (current) setHeld({ key, value })
       },
@@ -217,7 +221,7 @@ export function CountTool({
     return () => {
       current = false
     }
-  }, [key, today, readOnly])
+  }, [key, today, readOnly, source])
 
   const reading = held === null || held.key !== key
   // 다시 읽는 동안에도 앞서 읽은 표는 그대로 보인다(실패 카드만 읽는 중으로 바뀐다)
@@ -237,6 +241,7 @@ export function CountTool({
   const columns = bit === null ? 6 : 8
   if (printing) return <SheetView inventory={inventory} today={today} onBack={() => setPrinting(false)} />
 
+  const note = offNote(source, inventory.items)
   const groups = countGroups(inventory.items, inventory.categories)
   const shown = groups.flatMap((group) => group.items)
   const filled = shown.filter((it) => enteredOf(drafts[it.id]) !== null).length
@@ -313,6 +318,7 @@ export function CountTool({
           {lastDay === null
             ? '아직 센 적이 없어요'
             : `지난 세기 ${monthDay(lastDay)}${later !== null && later > 0 ? ` · 그 뒤 들어온 기록 ${formatCount(later)}건` : ''}`}
+          {note !== null && ` · ${note}`}
         </p>
       </div>
 
@@ -326,7 +332,7 @@ export function CountTool({
               <th className={`${TH} text-right`}>그 뒤 들어옴</th>
               {bit !== null && (
                 <>
-                  <th className={`${TH} text-right`}>비트 처방</th>
+                  <th className={`${TH} text-right`}>{source.head}</th>
                   <th className={`${TH} text-right`}>남았을 수량</th>
                 </>
               )}
@@ -347,6 +353,7 @@ export function CountTool({
                   key={it.id}
                   item={it}
                   bit={bit}
+                  source={source}
                   draft={drafts[it.id]}
                   readOnly={readOnly}
                   onQty={(value) => onQty(it.id, value)}

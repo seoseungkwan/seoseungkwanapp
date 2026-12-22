@@ -158,6 +158,8 @@ export type RecallCoverage = {
   from: string | null
   short: { label: string; months: number }[]
   trimmed: number // handler가 채움: 30MB에 맞추려 이번에 뺀 오래된 기록 수(AC-604.6)
+  /** 이 PC의 의사랑 자료로 만든 명단이 모르는 것(spec uis-helper AC-18115.3). 수와 날짜뿐이다. 비트 명단에는 없다 */
+  notes?: string[]
 }
 export type RecallView = { rows: RecallRow[]; coverage: RecallCoverage }
 export type ContactCount = { followup_left: number; injection_left: number }
@@ -172,24 +174,28 @@ export type ReservationEntry = {
   chart: string | null
   name: string // 없으면 ''
   phone: string // 없으면 ''
-  at: string // 예약 시각 yyyyMMddHHmm(도우미 글 그대로)
+  at: string | null // 예약 시각 yyyyMMddHHmm(도우미 글 그대로). 의사랑 표에는 시각이 없어 null(spec uis-helper AC-18115.2)
   day: string // 예약 날 YYYY-MM-DD
-  status: string // 비트 접수 상태(OcmComStt): WR·NR(예약 대기)·CR(예약 취소)·WN 등
+  status: string | null // 비트 접수 상태(OcmComStt): WR·NR(예약 대기)·CR(예약 취소)·WN 등. 의사랑 표에는 없어 null
   rsv: string | null // 비트 예약 표시(RsvSts): OC·OS 등
   came: boolean // 그날 같은 차트로 센 접수가 있음
   cameAfter: string | null // 예약 날 다음 날부터 오늘까지 처음 온 날 YYYY-MM-DD
 }
-export type ReservationData = { from: string; to: string; today: string; rows: ReservationEntry[] }
+// known: 예약을 받은 날(의사랑만). 없으면 기간 안 모든 날을 안다. 여기 없는 날의 수는 0이 아니라 모름이다
+export type ReservationData = { from: string; to: string; today: string; rows: ReservationEntry[]; known?: ReadonlySet<string> }
 
-// 고른 날 예약 줄(AC-2803.1). time은 '오전 9:00' 글, sent는 보냄 표시가 있음
-export type ReservationRow = { key: string; time: string; name: string; phone: string; sent: boolean }
+// 고른 날 예약 줄(AC-2803.1). time은 '오전 9:00' 글(모르면 null), sent는 보냄 표시가 있음
+export type ReservationRow = { key: string; time: string | null; name: string; phone: string; sent: boolean }
 // 처음 고를 날(AC-2803.0). note는 내일이 아닌 날을 골랐을 때의 안내 글
 export type ReservationPick = { preset: 'tomorrow' | 'after' | 'custom'; day: string; note: string | null }
+// [내일]·[모레] 단추의 인원수. null은 모름(그 날 예약을 안 받음)
+export type ReservationCounts = { tomorrow: number | null; after: number | null }
 export type MissedMark = '예약 취소' | '예약 그대로'
-// 지난 예약 중 안 오신 분 줄(AC-2803.5). day는 예약 날, after는 그 뒤 처음 온 날(YYYY-MM-DD)
-export type MissedRow = { key: string; day: string; time: string; name: string; phone: string; mark: MissedMark; after: string | null }
+// 지난 예약 중 안 오신 분 줄(AC-2803.5). day는 예약 날, after는 그 뒤 처음 온 날(YYYY-MM-DD). mark null은 취소인지 모름
+export type MissedRow = { key: string; day: string; time: string | null; name: string; phone: string; mark: MissedMark | null; after: string | null }
 // 예약 N건(total) 중 안 오신 분 M건(missed) · P%(percent) · 아직 안 오신 분 K명(notYet). 아직 안 오신 분만 거르기와 상관없다(AC-2803.6)
-export type MissedSummary = { total: number; missed: number; percent: number; notYet: number }
+// blank: 기간 가운데 예약을 안 받아 세지 못한 날 수(의사랑만)
+export type MissedSummary = { total: number; missed: number; percent: number; notYet: number; blank?: number }
 
 // 장기 미방문 환자 하나(AC-2801.3). key는 l|차트번호|마지막 내원일(YYYYMMDD, 도우미 글 그대로). 다시 왔다가 또 끊기면 새 열쇠다
 export type LapsedRx = { code: string; name: string | null }
@@ -202,8 +208,10 @@ export type LapsedEntry = {
   visits: number // 진료 받은 날 수
   reserved: boolean // 오늘 이후 예약 대기가 있음
   rx: LapsedRx[] // 마지막 진료 처방(처음 나온 차례, 20개까지)
+  atLeast?: true // visits보다 많을 수 있음(이 PC 자료가 시작한 날 앞은 모름, 의사랑만)
 }
-export type LapsedData = { from: string; to: string; today: string; rows: LapsedEntry[] }
+// since: 이 날부터의 자료로 만들었다(의사랑만). 그 앞에 마지막으로 온 분은 모른다
+export type LapsedData = { from: string; to: string; today: string; rows: LapsedEntry[]; since?: string }
 
 // 마지막 내원 묶음: 1~3달 · 3~6달 · 6~12달 · 1~2년(AC-2804.1)
 export type LapsedBucket = '1-3' | '3-6' | '6-12' | '12-24'
@@ -220,13 +228,16 @@ export type LapsedRow = {
   last: string // YYYY-MM-DD
   daysAgo: number
   visits: number
+  atLeast?: true // 'N번 이상'
   reserved: boolean
   contacted: boolean
   groups: string[]
   rxNames: string[]
 }
+// 묶음마다 사람 수. null은 모름(자료가 그만큼 길지 않음, 의사랑만)
+export type LapsedCounts = Record<LapsedBucket, number | null>
 // counts는 고른 마지막 진료 기준 묶음마다 사람 수, range는 고른 묶음의 기간, groupNames는 고른 기간 줄에 나온 묶음 이름(묶음 차례)
-export type LapsedView = { rows: LapsedRow[]; counts: Record<LapsedBucket, number>; range: { from: string; to: string }; groupNames: string[] }
+export type LapsedView = { rows: LapsedRow[]; counts: LapsedCounts; range: { from: string; to: string }; groupNames: string[] }
 
 // ── 리비짓 캘린더용 줄(lib/patients/revisit.ts, spec revisit-day design.md 2-1, 바탕 patients-excel) ─────────────
 // 화면 메모리에만 있다(서버·브라우저 저장소·도우미에 가지 않는다, AC-9605.2)
@@ -309,6 +320,7 @@ type ListCopy<T> = T & { listWithDate?: undefined; phones?: undefined; missingPh
 // count는 복사한 수(번호 없는 분은 빠진다). marksLoaded: 도우미 저장(contact.marks)을 불러왔는가. 아니면 보냄·연락함은 모두 꺼져 있고 표시는 막는다
 export type ReservationListView = {
   day: string // 고른 날(받은 날이 없거나 틀리면 처음 고를 날)
+  unknown?: true // 고른 날의 예약을 안 받아 모름(의사랑만). 빈 명단이 '예약 없음'이 아니다
   rows: ReservationRow[]
   copy: ListCopy<{ list: string; keys: string[] }>
   missed: { range: PatientsRange; rows: MissedRow[]; summary: MissedSummary; copy: { list: string; count: number } }
@@ -424,7 +436,7 @@ export type FilteredLapsed = { type: 'filtered'; tool: 'lapsed' } & LapsedListVi
 
 // 비트 명단 읽기의 답(그 도구만). readAt은 다 읽은 때(ms), total은 읽은 줄 수. 예약은 처음 고를 날과 [내일]·[모레] 인원수를 함께 보낸다
 export type ListViewMessage =
-  | { type: 'list-view'; tool: 'reservations'; ok: true; readAt: number; total: number; pick: ReservationPick; dayCounts: { tomorrow: number; after: number } }
+  | { type: 'list-view'; tool: 'reservations'; ok: true; readAt: number; total: number; pick: ReservationPick; dayCounts: ReservationCounts }
   | { type: 'list-view'; tool: 'lapsed'; ok: true; readAt: number; total: number }
   | { type: 'list-view'; tool: BitListTool; ok: false; code: string }
 

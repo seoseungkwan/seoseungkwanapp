@@ -53,6 +53,8 @@ export type SunapShareInput = {
   onServerDay(closed: SunapDay | null): void
   /** 짧은 알림 */
   say(text: string): void
+  /** 함께 보지 않는 병원(의사랑) · 어느 병원인지 아직 모름: 서버에서 읽지도 보내지도 않는다(spec uis-helper AC-18115.7) */
+  off?: boolean
 }
 
 type Box = { cells: SunapShareCell[]; fixed: SunapFixedDay | null; held: number }
@@ -262,7 +264,9 @@ function makeShare(setState: Dispatch<SetStateAction<DayState>>, latest: { curre
   }
 }
 
-export function useSunapShare({ day, api, hold, onServerDay, say }: SunapShareInput): SunapShareApi {
+const OFF_SHARE: SunapShareApi = { status: 'idle', savedAt: null, others: 0, save: async () => {}, sync: async () => true }
+
+export function useSunapShare({ day, api, hold, onServerDay, say, off = false }: SunapShareInput): SunapShareApi {
   const viewDay = api.view?.day ?? null
   const [state, setState] = useState<DayState>(() => fresh(day))
   const latest = useRef<Latest>({ day, api, onServerDay, say, viewDay })
@@ -279,13 +283,16 @@ export function useSunapShare({ day, api, hold, onServerDay, say }: SunapShareIn
 
   const { outbox, loadedAt } = api
   useEffect(() => {
-    if (outbox !== null) share.take(outbox)
-  }, [share, outbox])
+    if (!off && outbox !== null) share.take(outbox)
+  }, [share, outbox, off])
 
-  useEffect(() => share.opened(day, loadedAt, viewDay), [share, day, loadedAt, viewDay])
+  useEffect(() => {
+    if (!off) share.opened(day, loadedAt, viewDay)
+  }, [share, day, loadedAt, viewDay, off])
 
   // 30초마다(가려진 창이면 건너뜀), 다시 보이면 바로
   useEffect(() => {
+    if (off) return
     const id = setInterval(() => {
       if (document.visibilityState !== 'hidden') share.poll()
     }, SHARE_POLL_MS)
@@ -297,10 +304,11 @@ export function useSunapShare({ day, api, hold, onServerDay, say }: SunapShareIn
       clearInterval(id)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [share])
+  }, [share, off])
 
   useEffect(() => () => share.stop(), [share])
 
+  if (off) return OFF_SHARE
   const shown = state.day === day ? state : fresh(day)
   const status: ShareStatus = shown.saving
     ? 'saving'
