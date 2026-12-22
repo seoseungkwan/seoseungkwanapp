@@ -22,6 +22,8 @@ const TOP_SDDL = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
 const INNER_SDDL = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 const WER_EXCLUDED = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\ExcludedApplications'
 const WER_DUMPS = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\ErpAutoAgent.exe'
+/** 트레이도 자료 불러오기 동안 엑셀 바이트를 메모리에 든다(spec uis-helper AC-18105.5) */
+const WER_TRAY_DUMPS = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\ErpAuto.exe'
 
 function raw(rel: string): Buffer {
   const file = path.join(ROOT, rel)
@@ -209,15 +211,16 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     expect(code).toMatch(/\.SetAccessControl\(\$security\)/)
   })
 
-  it('AC-17019.1 오류 보고 빼기(AC-17012.5): ExcludedApplications에 ErpAutoAgent.exe = 1, LocalDumps\\ErpAutoAgent.exe의 DumpCount = 0 — 레지스트리 줄은 이 둘뿐', () => {
+  it('AC-17019.1 오류 보고 빼기(AC-17012.5): 일꾼 · 트레이 두 exe마다 ExcludedApplications = 1, LocalDumps의 DumpCount = 0 — 레지스트리 자리는 이 셋뿐', () => {
     const code = psCode(read(INSTALL))
     expect(code).toContain(`$werExcluded = '${WER_EXCLUDED}'`)
-    expect(code).toContain(`$werDumps = '${WER_DUMPS}'`)
-    expect(code).toMatch(/New-ItemProperty -LiteralPath \$werExcluded -Name 'ErpAutoAgent\.exe' -Value 1 -PropertyType DWord -Force/)
-    expect(code).toMatch(/New-ItemProperty -LiteralPath \$werDumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force/)
+    expect(code).toContain(`$werDumps = @('${WER_DUMPS}', '${WER_TRAY_DUMPS}')`)
+    expect(code).toContain(`$werNames = @('ErpAutoAgent.exe', 'ErpAuto.exe')`)
+    expect(code).toMatch(/foreach \(\$name in \$werNames\) \{\s*New-ItemProperty -LiteralPath \$werExcluded -Name \$name -Value 1 -PropertyType DWord -Force/)
+    expect(code).toMatch(/foreach \(\$dumps in \$werDumps\) \{[\s\S]*?New-ItemProperty -LiteralPath \$dumps -Name 'DumpCount' -Value 0 -PropertyType DWord -Force/)
     // 다른 레지스트리 자리(시작 프로그램 Run 등)는 없다
     const hives = [...code.matchAll(/'(HK(?:LM|CU|CR|U)[^']*|Registry::[^']*)'/g)].map((m) => m[1])
-    expect(hives.sort()).toEqual([WER_DUMPS, WER_EXCLUDED].sort())
+    expect(hives.sort()).toEqual([WER_DUMPS, WER_TRAY_DUMPS, WER_EXCLUDED].sort())
     expect(code).not.toMatch(/\breg(\.exe)?\s+add\b/i)
   })
 })
@@ -280,9 +283,10 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
     expect(code).toMatch(/Join-Path \$\{env:ProgramFiles\(x86\)\} 'Seoseungkwan\\ErpAuto'/)
     expect(code).toMatch(/Join-Path \$env:ProgramData 'Seoseungkwan\\ErpAuto'/)
     expect(code).toContain(`$werExcluded = '${WER_EXCLUDED}'`)
-    expect(code).toContain(`$werDumps = '${WER_DUMPS}'`)
-    expect(code).toMatch(/Remove-ItemProperty -LiteralPath \$werExcluded -Name 'ErpAutoAgent\.exe'/)
-    expect(code).toMatch(/Remove-Item -LiteralPath \$werDumps -Recurse -Force/)
+    expect(code).toContain(`$werDumps = @('${WER_DUMPS}', '${WER_TRAY_DUMPS}')`)
+    expect(code).toContain(`$werNames = @('ErpAutoAgent.exe', 'ErpAuto.exe')`)
+    expect(code).toMatch(/foreach \(\$name in \$werNames\) \{[\s\S]*?Remove-ItemProperty -LiteralPath \$werExcluded -Name \$name -Force/)
+    expect(code).toMatch(/foreach \(\$dumps in \$werDumps\) \{[\s\S]*?Remove-Item -LiteralPath \$dumps -Recurse -Force/)
     // 지울 때 다시 지점을 따라가지 않는다(rd는 이음점을 따라가지 않음)
     expect(code).toMatch(/\[System\.IO\.FileAttributes\]::ReparsePoint/)
     expect(code).toMatch(/cmd\.exe'\) \/c rd \/s \/q/)
@@ -295,10 +299,10 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
     expect(removeUser).toBeGreaterThan(ask)
   })
 
-  it('AC-17019.4 지우기의 레지스트리 줄도 오류 보고 빼기 둘뿐이다', () => {
+  it('AC-17019.4 지우기의 레지스트리 줄도 오류 보고 빼기 셋뿐이다', () => {
     const code = psCode(read(UNINSTALL))
     const hives = [...code.matchAll(/'(HK(?:LM|CU|CR|U)[^']*|Registry::[^']*)'/g)].map((m) => m[1])
-    expect(hives.sort()).toEqual([WER_DUMPS, WER_EXCLUDED].sort())
+    expect(hives.sort()).toEqual([WER_DUMPS, WER_TRAY_DUMPS, WER_EXCLUDED].sort())
   })
 })
 

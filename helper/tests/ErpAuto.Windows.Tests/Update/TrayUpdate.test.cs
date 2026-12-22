@@ -7,7 +7,10 @@ using System.Threading;
 using ErpAuto.Agent;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Tray.Run.Update;
+using ErpAuto.Tray.Ui;
 using ErpAuto.Windows.Tests.Door;
+using ErpAuto.Windows.Tests.TrayRun;
+using ErpAuto.Windows.Tests.TrayUi;
 using Precheck.Windows.Update;
 using Xunit;
 
@@ -31,17 +34,20 @@ public class TrayUpdateTests
         public string App = @"C:\없는 폴더\app";
         /// <summary>넘기는 중에 PC가 꺼진 흉내</summary>
         public bool Dies;
+        /// <summary>로그인해 둔 ERP 창이 열려 있음</summary>
+        public bool ErpOpen;
         private TrayUpdate? update;
 
-        public Pc()
+        public Pc(DateTimeOffset? now = null)
         {
-            Rig = new DoorRig(p => p.Update = () => (UpdateKit.Installed, update?.Applying ?? false));
+            Rig = new DoorRig(p => p.Update = () => (UpdateKit.Installed, update?.Applying ?? false), now: now);
         }
 
         /// <summary>트레이를 (다시) 켠 것</summary>
-        public TrayUpdate Tray() => update = new TrayUpdate(new TrayUpdateParts
+        public TrayUpdate Tray(string current = UpdateKit.Installed) => update = new TrayUpdate(new TrayUpdateParts
         {
-            Current = UpdateKit.Installed,
+            Current = current,
+            ErpOpen = () => ErpOpen,
             DataDir = Data,
             AppDir = App,
             Transport = Site,
@@ -193,6 +199,184 @@ public class TrayUpdateTests
 
         pc.Site.Release(UpdateKit.Release("1.2.1"), "1.2.1");
         Assert.Equal(UpdateStep.Updated, pc.Later(tray, 6));
+    }
+
+    [Fact(DisplayName = "AC-18116.4 새 판 트레이가 준비 신호를 쓰기 앞에 죽어도 되돌아온 판으로 안다. 신호를 쓴 뒤에는 기록을 지운다")]
+    public void DiesBeforeReady()
+    {
+        using var pc = new Pc();
+        pc.Site.Release(UpdateKit.Release());
+        Assert.Equal(UpdateStep.Updated, pc.Check(pc.Tray()));
+        pc.Tray(UpdateKit.Next).Dispose();
+
+        using var back = new Pc();
+        Directory.CreateDirectory(back.Data);
+        foreach (var file in Directory.GetFiles(pc.Data)) File.Copy(file, Path.Combine(back.Data, Path.GetFileName(file)));
+        back.Site.Release(UpdateKit.Release());
+        Assert.Equal(UpdateStep.Skipped, back.Later(back.Tray(), 25));
+        Assert.Empty(back.Handed);
+
+        pc.Tray(UpdateKit.Next).Dispose();
+        TrayUpdate.SayReady(pc.Data, UpdateKit.Next);
+        Assert.Empty(Directory.GetFiles(pc.Data, "update-tried*"));
+    }
+
+    [Fact(DisplayName = "AC-18116.4 일꾼이 안 켜지는 PC에서 10분마다 끝없이 넘기지 않는다: 세 번이면 하루 쉰다")]
+    public void AgentNeverStarts()
+    {
+        using var pc = new Pc { Answer = AutoErrors.Agent };
+        pc.Site.Release(UpdateKit.Release());
+        var tray = pc.Tray();
+        Assert.Equal(UpdateStep.Busy, pc.Check(tray));
+        Assert.Equal(UpdateStep.Busy, pc.Check(tray));
+        Assert.Equal(UpdateStep.RolledBack, pc.Check(tray));
+        for (var i = 0; i < 6; i++) Assert.NotEqual(UpdateStep.Busy, pc.Check(tray));
+        Assert.Equal(3, pc.Handed.Count);
+        Assert.Equal(UpdateStep.Busy, pc.Later(tray, 25));
+        Assert.Equal(4, pc.Handed.Count);
+        // 일하는 중(BUSY)은 세지 않는다
+        pc.Answer = AutoErrors.Busy;
+        for (var i = 0; i < 5; i++) Assert.Equal(UpdateStep.Busy, pc.Check(tray));
+    }
+
+    // ---- 로그인해 둔 ERP 창 ----
+
+    [Fact(DisplayName = "AC-18116.3 로그인해 둔 ERP 창이 열려 있으면 그날 ERP 저절로 회차가 끝난 뒤에 바꾼다. 창이 없으면 기다리지 않는다")]
+    public void ErpWindowWaitsForTheRun()
+    {
+        foreach (var open in new[] { true, false })
+        {
+            using var pc = new Pc(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.FromHours(9))) { ErpOpen = open };
+            pc.Site.Release(UpdateKit.Release());
+            var tray = pc.Tray();
+            Assert.Equal(open ? UpdateStep.Busy : UpdateStep.Updated, pc.Check(tray));
+            if (!open) continue;
+            Assert.Equal(UpdateStep.Busy, pc.Later(tray, 9));
+            Assert.Equal(UpdateStep.Busy, pc.Later(tray, 0.5)); // 19:40: 채울 때가 됐는데 아직 안 돎
+            pc.Rig.Rig.Store.State.Days["2026-12-19"] = new DayState { S = DayStatus.Done, How = RunHow.Auto };
+            Assert.Empty(pc.Handed);
+            Assert.Equal(UpdateStep.Updated, pc.Check(tray));
+        }
+    }
+
+    [Theory(DisplayName = "AC-18116.3 저절로 채우기가 꺼졌거나 회차가 없는 날이면 PC를 2분 넘게 안 쓸 때 바꾼다(끝없이 밀리지 않음)")]
+    [InlineData(false, 19)] // 꺼짐
+    [InlineData(true, 20)] // 일요일
+    public void ErpWindowWithoutRun(bool on, int day)
+    {
+        using var pc = new Pc(new DateTimeOffset(2026, 12, day, 10, 0, 0, TimeSpan.FromHours(9))) { ErpOpen = true };
+        pc.Rig.Rig.Store.Settings.Auto.On = on;
+        pc.Site.Release(UpdateKit.Release());
+        var tray = pc.Tray();
+        pc.Rig.Rig.Idle.LastInput = pc.Rig.Rig.Clock.Now.AddMinutes(9);
+        Assert.Equal(UpdateStep.Busy, pc.Check(tray));
+        Assert.Equal(UpdateStep.Updated, pc.Check(tray));
+    }
+
+    [Fact(DisplayName = "AC-18116.3 ERP 창이 열려 있던 채로 넘겼으면 다시 켜진 트레이가 한 번만 그것을 안다. 못 넘겼거나 창이 없었거나 오래된 표시면 아니다")]
+    public void ErpMark()
+    {
+        bool Marked(Pc pc, double later = 1) => TrayUpdate.TakeErpMark(pc.Data, pc.Rig.Rig.Clock.Now.AddMinutes(later));
+        Pc Handed(bool open, string? answer = null)
+        {
+            var pc = new Pc { ErpOpen = open, Answer = answer };
+            pc.Rig.Rig.Store.Settings.Auto.On = false;
+            pc.Site.Release(UpdateKit.Release());
+            pc.Check(pc.Tray());
+            Assert.Single(pc.Handed);
+            return pc;
+        }
+
+        using (var pc = Handed(open: true))
+        {
+            Assert.True(Marked(pc));
+            Assert.False(Marked(pc));
+        }
+        using (var pc = Handed(open: false)) Assert.False(Marked(pc));
+        using (var pc = Handed(open: true, answer: AutoErrors.Busy)) Assert.False(Marked(pc));
+        using (var pc = Handed(open: true)) Assert.False(Marked(pc, later: 11));
+    }
+
+    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(600), Hold = TimeSpan.FromMilliseconds(100), Beat = TimeSpan.FromMilliseconds(10);
+
+    [Fact(DisplayName = "AC-18116.3 새 판으로 바뀐 뒤 ERP 창을 다시 열어 보고, 로그인이 풀렸으면 '로그인 필요' 알림을 바로 띄운다([ERP 열기] 하나)")]
+    public void ErpLoginLost()
+    {
+        var rig = new Rig();
+        rig.Erp.Tab = false;
+        var looks = 0;
+        // 처음에는 탭이 아직 없고, 마감일지 주소로 잠깐 보였다가 로그인 화면으로 넘어간다
+        rig.Erp.Look = () => ++looks switch { 1 => null, < 5 => true, _ => false };
+        rig.Engine.ReopenErp(Limit, Hold, Beat);
+        Assert.Equal(new[] { "on", "minimize" }, rig.Erp.Order);
+        Assert.Equal(ErpLink.LoginNeeded, rig.Last!.Erp);
+        Assert.Equal(TrayPhase.Failed, rig.Last.Phase);
+        TrayUiTests.Sta(() =>
+        {
+            using var toast = new ToastForm();
+            Assert.True(toast.Render(rig.Last!));
+            Assert.Equal(Texts.Title, toast.Head);
+            Assert.Equal("ERP 로그인이 풀렸어요. ERP 창에서 한 번 로그인해 주세요.", toast.Body);
+            Assert.Equal(new[] { Texts.OpenErpShort }, toast.Buttons);
+        });
+        // 날이 없는 알림이라 [다시]는 오늘 채울 날이다
+        rig.Engine.Handle(UiCommand.Of(UiCommandKind.RetryNow));
+        Assert.Equal("2026-12-19", rig.Agent.Calls.Single().date);
+    }
+
+    [Fact(DisplayName = "AC-18116.3 로그인이 살아 있거나 ERP를 못 보면 알림을 띄우지 않는다")]
+    public void ErpLoginKept()
+    {
+        var kept = new Rig();
+        kept.Erp.Tab = false;
+        kept.Erp.Look = () => true;
+        kept.Engine.ReopenErp(Limit, Hold, Beat);
+        Assert.Equal((ErpLink.LoggedIn, TrayPhase.Idle), (kept.Last!.Erp, kept.Last.Phase));
+        Assert.NotNull(kept.Last.ErpCheckedAt);
+
+        // 창을 못 엶 · 열었는데 탭을 못 봄
+        foreach (var tab in new bool?[] { null, false })
+        {
+            var blind = new Rig();
+            blind.Erp.Tab = tab;
+            blind.Engine.ReopenErp(TimeSpan.FromMilliseconds(100), Hold, Beat);
+            Assert.Equal(TrayPhase.Idle, blind.Last?.Phase ?? TrayPhase.Idle);
+            Assert.Equal(ErpLink.Unknown, blind.Last?.Erp ?? ErpLink.Unknown);
+        }
+    }
+
+    // ---- 반쯤 바뀐 채 켜진 트레이 ----
+
+    [Fact(DisplayName = "AC-18116.4 반쯤 바뀐 채 켜진 트레이는 일꾼을 켜 앞 판으로 되돌린 뒤에 시작하고, 그 판을 되돌아온 판으로 세지 않는다")]
+    public void MendsHalfSwap()
+    {
+        using var pc = new FakeInstall();
+        var before = pc.Photo(pc.App);
+        var tried = Path.Combine(pc.Data, "update-tried.txt");
+        var starts = 0;
+        void Agent()
+        {
+            starts++;
+            UpdateSwap.CleanUp(pc.App);
+        }
+
+        // 멀쩡하면 일꾼을 켜지 않고, 정말 되돌아온 판의 기록은 둔다
+        File.WriteAllText(tried, UpdateKit.Next);
+        Assert.True(HalfSwap.Mend(pc.App, pc.Data, Agent, TimeSpan.FromSeconds(5)));
+        FakeInstall.Put(Path.Combine(pc.App, TrayUpdate.StagingFolder), "ErpAuto.exe.bad", "new tray");
+        Assert.True(HalfSwap.Mend(pc.App, pc.Data, Agent, TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, starts);
+        Assert.True(File.Exists(tried));
+
+        Assert.Null(pc.Swap().Stage(UpdateKit.Request(UpdateKit.Release())));
+        Assert.True(HalfSwap.Mend(pc.App, pc.Data, Agent, TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, starts);
+        Assert.False(File.Exists(tried));
+        Assert.Equal(before, pc.Photo(pc.App));
+
+        // 일꾼이 끝내 안 켜져도 트레이는 켜진다
+        Assert.Null(pc.Swap().Stage(UpdateKit.Request(UpdateKit.Release())));
+        Assert.False(HalfSwap.Mend(pc.App, pc.Data, () => { }, TimeSpan.FromMilliseconds(300)));
     }
 
     /// <summary>새 판을 넘긴 PC가 꺼졌다 켜져 앞 판 트레이가 다시 켜진 것. after = 켜지기 앞에 설치 폴더에서 벌어진 일</summary>

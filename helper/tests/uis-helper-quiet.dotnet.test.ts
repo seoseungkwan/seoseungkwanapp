@@ -66,6 +66,22 @@ describe('REQ-18118 잇기 — 소스 글자', () => {
     for (const file of ['DoorQuiet', 'DoorCommands', 'DoorServer']) expect(code(`ErpAuto.Tray/Run/Door/${file}.cs`)).not.toMatch(/\bLog\s*=|\.Append\(|File\.Write|Console\.|Trace\./)
   })
 
+  it('AC-18118.3 운전기는 누르기 · 넣기 바로 앞마다 사람이 쓰는지 보고, 이미 누른 저장은 끝까지 기다린다(화면 시험은 진짜 의사랑 PC에서)', () => {
+    const driver = code('ErpAuto.Fstat/FstatDriver.cs')
+    const body = (from: string, to: string) => driver.slice(driver.indexOf(from), driver.indexOf(to, driver.indexOf(from)))
+    // 메뉴 · 날짜 · 검색 · 엑셀 · 저장 · 줄 누르기는 모두 Clear를 지난다
+    expect(body('public void Clear()', 'public void Press(')).toMatch(/_unknown\.Count == 0\)\s*\{\s*CheckPerson\(\);\s*return;/)
+    expect(body('public AutomationElement Attach()', '_pid = f.Process.Id;')).toMatch(/CheckPerson\(\);[\s\S]*RestoreMinimized\(f\)/)
+    expect(body('public AutomationElement WaitSaveDialog(', 'privacyDone = true;')).toMatch(/CheckPerson\(\);\s*AnswerPrivacy\(/)
+    expect(body('void Ready()', 'Ready();\n')).toContain('s.CheckPerson();')
+    expect(body('private string WaitSaved(', 'throw new FstatException(FstatCodes.Save);')).not.toContain('CheckPerson')
+    // ERP 회차 · 버튼 불러오기는 보지 않는다: 저절로 부탁에만 넣고 끝나면 뺀다
+    const pull = code('ErpAuto.Agent/PullRun.cs')
+    expect(pull).toMatch(/if \(_ask\.Since is long since\) _driver\.Interrupted = /)
+    expect(pull).toMatch(/finally\s*\{[^}]*_driver\.Interrupted = null;/)
+    expect(code('ErpAuto.Agent/ExportRun.cs')).not.toContain('Interrupted')
+  })
+
   it('AC-18118.1 비트 도우미의 때 · 한도는 그대로다: 의사랑 것은 부품으로만 넣는다', () => {
     const agent = code('Precheck.Windows/Quiet/QuietAgent.cs')
     expect(agent).toMatch(/Due \{ get; set; \} = QuietPlan\.Due;/)

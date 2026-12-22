@@ -42,7 +42,7 @@ public class PullTests
         /// <summary>읽기만 모아 읽는다. PipeLine.Read는 한 바이트씩 읽어 관을 바로 주면 조각 하나에 1초쯤 걸린다</summary>
         private readonly BufferedStream _reading;
 
-        public Wire(IFstatDriver driver)
+        public Wire(IFstatDriver driver, Func<long>? lastInput = null)
         {
             Folders = AgentKit.Folders(Temp);
             var name = "erpauto-test-" + Guid.NewGuid().ToString("N");
@@ -54,6 +54,7 @@ public class PullTests
             _reading = new BufferedStream(Client, 64 * 1024);
             // 이 PC에서 도는 진짜 일꾼 · 다른 시험의 잠금과 섞이지 않게 잠금은 바꿔 넣는다
             var options = new AgentOptions(driver, Folders) { Reader = AgentKit.FakeReader, Today = () => AgentKit.Today, TakeLock = () => new MemoryStream(), Pause = _ => { } };
+            if (lastInput != null) options.LastInput = lastInput;
             Served = Task.Run(new AgentSession(_server, options).Run);
         }
 
@@ -374,6 +375,82 @@ public class PullTests
     {
         Assert.Equal("병원 통계 집계(자동, 엑셀은 읽은 뒤 바로 지움)", FstatNames.PullReason);
         Assert.Equal("ERP 마감일지 집계(자동, 읽은 뒤 바로 지움)", FstatNames.PrivacyReason);
+    }
+
+    // ---- 저절로 불러올 때 돌아온 사람(AC-18118.3) ----
+
+    [Theory(DisplayName = "AC-18118.3 since가 있는 부탁만 누르기 바로 앞마다 사람 입력을 본다. 일꾼이 스스로 넣은 입력은 사람이 아니다")]
+    [InlineData(1000L, 1000L, null)] // since 뒤 입력 없음
+    [InlineData(1000L, 1001L, AutoErrors.NotIdle)] // 검색 도는 사이 사람이 씀
+    [InlineData(null, 9000L, null)] // 버튼으로 부른 것은 보지 않는다
+    public void AC_18118_3_person_comes_back(long? since, long input, string? code)
+    {
+        var last = 0L;
+        var driver = new FakeDriver();
+        driver.Searching = () => last = input;
+        using var wire = new Wire(driver, () => last);
+        var got = wire.Ask(PullMessages.SheetRequest(7, "visits", "upper", From, To, since: since));
+        Assert.Equal(code, got.Code);
+        Assert.Equal(code == null ? 1 : 0, driver.Pressed);
+        Assert.Equal(code == null ? 1 : 0, got.Files.Count);
+        Assert.Empty(wire.Left);
+        // 다음 부탁(ERP 회차 포함)에 남지 않는다
+        Assert.Null(driver.Interrupted);
+    }
+
+    [Theory(DisplayName = "AC-18118.3 일꾼이 누른 뒤 1초 안의 입력은 제 것으로 보고, 그 뒤 입력이면 멈춘다")]
+    [InlineData(900, null)]
+    [InlineData(1100, AutoErrors.NotIdle)]
+    public void AC_18118_3_own_input(int later, string? code)
+    {
+        var last = 0L;
+        var driver = new FakeDriver();
+        driver.Searching = () =>
+        {
+            driver.Sent(1_700_000_000_000);
+            last = driver.LastInputAt + later;
+        };
+        using var wire = new Wire(driver, () => last);
+        Assert.Equal(code, wire.Ask(PullMessages.SheetRequest(7, "visits", "upper", From, To, since: 1000)).Code);
+    }
+
+    [Fact(DisplayName = "AC-18118.3 처방 환자 줄도 보고, 도중에 [멈추기]로 멈춘 것은 그대로 멈춤이다")]
+    public void AC_18118_3_rx_and_cancel()
+    {
+        var last = 0L;
+        var table = Table();
+        table.Clicking = () => last = 5000;
+        using (var wire = new Wire(table, () => last))
+            Assert.Equal(AutoErrors.NotIdle, wire.Ask(PullMessages.RxRequest(7, From, To, since: 1000)).Code);
+        Assert.Null(table.Interrupted);
+
+        var others = new FakeDriver { SheetBlocks = true };
+        using var stopped = new Wire(others, () => 0);
+        stopped.Send(PullMessages.SheetRequest(7, "visits", "upper", From, To, since: 1000));
+        Assert.True(others.Blocking.Wait(10000));
+        stopped.Send(AgentMessages.Request(11, AgentCommand.Cancel));
+        Assert.Equal(AutoErrors.Cancelled, stopped.Read(7).Code);
+    }
+
+    [Theory(DisplayName = "AC-18118.3 since 모양이 틀리면 거절한다(다른 부탁에는 없는 칸)")]
+    [InlineData("sheet", "0")]
+    [InlineData("sheet", "-5")]
+    [InlineData("sheet", "\"1000\"")]
+    [InlineData("rx", "1.5")]
+    [InlineData("export", "1000")]
+    public void AC_18118_3_bad_since(string cmd, string since)
+    {
+        var ask = cmd switch
+        {
+            "sheet" => PullMessages.SheetRequest(7, "visits", "upper", From, To),
+            "rx" => PullMessages.RxRequest(7, From, To),
+            _ => AgentMessages.Request(7, AgentCommand.Export, To),
+        };
+        var parsed = AgentMessages.ParseRequest(ask.Substring(0, ask.Length - 1) + $",\"since\":{since}}}");
+        Assert.Null(parsed.Request);
+        Assert.Equal(AutoErrors.PipeBad, parsed.Code);
+        var good = AgentMessages.ParseRequest(cmd == "rx" ? PullMessages.RxRequest(7, From, To, since: 1234567890123) : PullMessages.SheetRequest(7, "visits", "upper", From, To, since: 1234567890123));
+        Assert.Equal(1234567890123, good.Request!.Since);
     }
 
     // ---- 처방 환자 줄(REQ-18104) ----

@@ -68,6 +68,8 @@ public sealed class AgentRequest
     public int? Pick { get; set; }
     /// <summary>rx: 이 코드의 줄만 누른다(비었으면 모두, AC-18104.3)</summary>
     public IReadOnlyList<string> Codes { get; set; } = Array.Empty<string>();
+    /// <summary>sheet · rx를 저절로 불러올 때만: 이 뒤(유닉스 ms)의 사람 입력을 보면 다음 누르기 앞에 멈춘다(AC-18118.3). 없으면 보지 않는다</summary>
+    public long? Since { get; set; }
 }
 
 /// <summary>요청 읽은 것: Request 아니면 Code(`E-AUTO-PIPE-BAD`)</summary>
@@ -215,8 +217,8 @@ public static class AgentMessages
             if (shape.cmd == AgentCommand.Update ? !allowUpdate : bytes > PipeLine.RequestMax) return Bad(id);
             var allowed = new HashSet<string>(shape.fields) { "v", "id", "cmd" };
             if (shape.cmd == AgentCommand.Export) allowed.UnionWith(new[] { "rules", "treats" });
-            if (shape.cmd == AgentCommand.Sheet) allowed.Add("pick");
-            if (shape.cmd == AgentCommand.Rx) allowed.Add("codes");
+            if (shape.cmd == AgentCommand.Sheet) allowed.UnionWith(new[] { "pick", "since" });
+            if (shape.cmd == AgentCommand.Rx) allowed.UnionWith(new[] { "codes", "since" });
             foreach (var p in root.EnumerateObject())
             {
                 if (!allowed.Contains(p.Name)) return Bad(id);

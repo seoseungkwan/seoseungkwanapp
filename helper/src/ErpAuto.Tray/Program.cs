@@ -1,5 +1,8 @@
 using System;
+using System.Runtime.CompilerServices;
 using ErpAuto.Core.Contracts;
+using ErpAuto.Tray.Run;
+using ErpAuto.Tray.Run.Update;
 
 namespace ErpAuto.Tray;
 
@@ -11,6 +14,14 @@ internal static class Program
 {
     [STAThread]
     private static int Main(string[] args)
+    {
+        // 두 판의 파일이 섞인 채일 수 있다: 되돌린 뒤에야 나머지를 읽는다(아래 Open이 따로인 까닭)
+        HalfSwap.Mend(AppDomain.CurrentDomain.BaseDirectory, TrayPaths.DataDir(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), AgentPipes.StartTask, TimeSpan.FromSeconds(30));
+        return Open(args);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Open(string[] args)
     {
         var assembly = typeof(Program).Assembly;
         using var view = TrayWiring.Create<ITrayView>(assembly);

@@ -99,6 +99,50 @@ public class StoreDoorTests
         Assert.NotNull(web.Post("uis.store.save", Part("pair", 0, 1, "AAAA")).Code);
     }
 
+    [Fact(DisplayName = "AC-18106.2 정한 이름 다섯은 창구의 명령 표도 모두 지난다(rsv는 세 글자)")]
+    public void KnownNamesPassTheDoor()
+    {
+        using var rig = new DoorRig();
+        using var web = rig.Paired();
+        foreach (var name in new[] { "m-2026-12", "people", "rsv", "marks", "index" })
+        {
+            Assert.Null(web.Post("uis.store.save", Part(name, 0, 1, B64(name))).Code);
+            Assert.Equal(name, Load(web, name));
+        }
+    }
+
+    [Fact(DisplayName = "AC-18102.4 짝을 확인한 바로 뒤에 [병원 연결 지우기]를 눌러도 하던 저장 · 열쇠 · 표시가 뒤늦게 남지 않는다")]
+    public void ForgetBeatsWrite()
+    {
+        foreach (var late in new Func<DoorClient, DoorAnswer>[]
+        {
+            web => web.Post("uis.store.save", Part("people", 0, 1, B64(Secret))),
+            web => web.Call("uis.key", new JsonObject { ["key"] = new string('a', 64) }),
+            web => web.Call("uis.quiet.done", new JsonObject { ["ok"] = true }),
+        })
+        {
+            using var rig = new DoorRig();
+            using var web = rig.Paired();
+            web.State();
+            rig.OnNow = () => Assert.True(rig.Door.Forget());
+            Assert.Equal("E-UIS-NOT-PAIRED", late(web).Code);
+            Assert.Null(rig.OnNow);
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(rig.Temp, "store")));
+        }
+    }
+
+    [Fact(DisplayName = "AC-18101.2 바쁘다고 거절되는 둘째 연결은 첫 연결이 저장하던 조각을 버리지 않는다")]
+    public void RefusedVisitorKeepsParts()
+    {
+        using var rig = new DoorRig();
+        using var web = rig.Paired();
+        var data = B64(Secret);
+        Assert.Null(web.Post("uis.store.save", Part("people", 0, 2, data.Substring(0, 8))).Code);
+        using (var second = rig.Open()) Assert.Contains("E-BRIDGE-BUSY", second.RawText());
+        Assert.Null(web.Post("uis.store.save", Part("people", 1, 2, data.Substring(8))).Code);
+        Assert.Equal(Secret, Load(web, "people"));
+    }
+
     [Fact(DisplayName = "AC-18106.3 파일이 없으면 null, 못 풀면 E-UIS-STORE")]
     public void MissingAndBroken()
     {

@@ -71,7 +71,7 @@ public static class PullMessages
 
     // ---- 요청 ----
 
-    public static string SheetRequest(int id, string report, string grid, string from, string to, int? pick = null) => Json.Write(w =>
+    public static string SheetRequest(int id, string report, string grid, string from, string to, int? pick = null, long? since = null) => Json.Write(w =>
     {
         Head(w, id, "sheet");
         w.WriteString("report", report);
@@ -79,10 +79,11 @@ public static class PullMessages
         w.WriteString("from", from);
         w.WriteString("to", to);
         if (pick != null) w.WriteNumber("pick", pick.Value);
+        if (since != null) w.WriteNumber("since", since.Value);
         w.WriteEndObject();
     });
 
-    public static string RxRequest(int id, string from, string to, IReadOnlyList<string>? codes = null) => Json.Write(w =>
+    public static string RxRequest(int id, string from, string to, IReadOnlyList<string>? codes = null, long? since = null) => Json.Write(w =>
     {
         Head(w, id, "rx");
         w.WriteString("from", from);
@@ -93,6 +94,7 @@ public static class PullMessages
             foreach (var c in codes) w.WriteStringValue(c);
             w.WriteEndArray();
         }
+        if (since != null) w.WriteNumber("since", since.Value);
         w.WriteEndObject();
     });
 
@@ -104,10 +106,15 @@ public static class PullMessages
         w.WriteString("cmd", cmd);
     }
 
-    /// <summary>정한 보고서 · 표 · 줄 · 코드인가(AC-18103.2). 맞으면 request의 Pick · Codes를 채운다</summary>
+    /// <summary>정한 보고서 · 표 · 줄 · 코드인가(AC-18103.2). 맞으면 request의 Pick · Codes · Since를 채운다</summary>
     internal static bool Fits(AgentRequest request, JsonElement root)
     {
         if (!Ymd.IsValid(request.From) || !Ymd.IsValid(request.To)) return false;
+        if (root.TryGetProperty("since", out var at))
+        {
+            if (at.ValueKind != JsonValueKind.Number || !at.TryGetInt64(out var since) || since <= 0) return false;
+            request.Since = since;
+        }
         if (request.Command == AgentCommand.Rx) return ReadCodes(request, root);
         var lower = request.Grid == "lower";
         if (!lower && request.Grid != "upper") return false;

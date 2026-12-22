@@ -135,8 +135,16 @@ internal sealed class FakeInstall : IDisposable
         File.WriteAllText(Path.Combine(dir, name), text);
     }
 
+    /// <summary>파일을 갈 때마다 그 이름과 함께 바로 앞에 부른다(던지면 그때 PC가 꺼진 것)</summary>
+    public Action<string> Putting = _ => { };
+
     public UpdateSwap Swap() => new(new UpdateParts
     {
+        Put = (from, to) =>
+        {
+            Putting(Path.GetFileName(to));
+            UpdateSwap.Put(from, to);
+        },
         AppDir = App,
         Installed = UpdateKit.Installed,
         Key = UpdateKit.PublicKey,

@@ -55,12 +55,12 @@
     },
     "uis.store.load": {
       "patient": true,
-      "args": { "name": { "type": "string", "min": 4, "max": 9, "pattern": "^(?:m-\\d{4}-(?:0[1-9]|1[0-2])|people|rsv|marks|index)$" } }
+      "args": { "name": { "type": "string", "min": 3, "max": 9, "pattern": "^(?:m-\\d{4}-(?:0[1-9]|1[0-2])|people|rsv|marks|index)$" } }
     },
     "uis.store.save": {
       "patient": true,
       "send": true,
-      "args": { "payload": { "type": "payload", "fields": { "name": { "type": "string", "min": 4, "max": 9, "pattern": "^(?:m-\\d{4}-(?:0[1-9]|1[0-2])|people|rsv|marks|index)$" }, "part": { "type": "int", "min": 0, "max": 255 }, "parts": { "type": "int", "min": 1, "max": 256 }, "data": { "type": "string", "min": 0, "max": 700000, "pattern": "^[A-Za-z0-9+/]*={0,2}$" } } } }
+      "args": { "payload": { "type": "payload", "fields": { "name": { "type": "string", "min": 3, "max": 9, "pattern": "^(?:m-\\d{4}-(?:0[1-9]|1[0-2])|people|rsv|marks|index)$" }, "part": { "type": "int", "min": 0, "max": 255 }, "parts": { "type": "int", "min": 1, "max": 256 }, "data": { "type": "string", "min": 0, "max": 700000, "pattern": "^[A-Za-z0-9+/]*={0,2}$" } } } }
     },
     "uis.quiet.done": {
       "patient": false,

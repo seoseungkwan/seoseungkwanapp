@@ -11,15 +11,22 @@ public static class ErpTabs
 
     public static bool LookOrOpen(CdpClient cdp, TimeSpan timeout)
     {
+        if (Look(cdp, timeout) is bool on) return on;
+        cdp.Call("Target.createTarget", w => w.WriteString("url", FillScript.ClosingUrl), null, timeout);
+        return false;
+    }
+
+    /// <summary>보기만: ERP 쪽 탭이 로그인된 화면이면 참, 로그인 화면이면 거짓, 없으면 null</summary>
+    public static bool? Look(CdpClient cdp, TimeSpan timeout)
+    {
         var result = cdp.Call("Target.getTargets", null, null, timeout);
-        if (!result.TryGetProperty("targetInfos", out var infos) || infos.ValueKind != JsonValueKind.Array) return false;
+        if (!result.TryGetProperty("targetInfos", out var infos) || infos.ValueKind != JsonValueKind.Array) return null;
         foreach (var t in infos.EnumerateArray())
         {
             var url = t.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
             if (url == null || !url.StartsWith(FillScript.Origin, StringComparison.Ordinal)) continue;
             return !url.StartsWith(LoginUrl, StringComparison.Ordinal);
         }
-        cdp.Call("Target.createTarget", w => w.WriteString("url", FillScript.ClosingUrl), null, timeout);
-        return false;
+        return null;
     }
 }

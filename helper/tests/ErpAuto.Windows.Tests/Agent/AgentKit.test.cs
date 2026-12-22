@@ -245,9 +245,21 @@ internal sealed class FakeDriver : IFstatDriver
     public string? SheetStep { get; set; }
     /// <summary>표 하나 받기에서 멈추기를 기다린다</summary>
     public bool SheetBlocks { get; set; }
+    /// <summary>검색이 도는 사이(시험이 사람 입력을 넣는 자리)</summary>
+    public Action? Searching { get; set; }
+    /// <summary>저장까지 누른 표 수</summary>
+    public int Pressed { get; private set; }
+    public Func<bool>? Interrupted { get; set; }
+
+    /// <summary>진짜 운전기처럼 누르기 바로 앞에 사람이 쓰는지 본다</summary>
+    private void Look()
+    {
+        if (Interrupted?.Invoke() == true) throw new FstatException(FstatCodes.Cancelled);
+    }
 
     public string Sheet(string report, bool lower, string from, string to, string folder, TimeSpan limit, CancellationToken cancel)
     {
+        Look();
         lock (Sheets) Sheets.Add($"{report} {(lower ? "lower" : "upper")} {from}~{to}");
         SheetLimits.Add(limit);
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
@@ -265,6 +277,9 @@ internal sealed class FakeDriver : IFstatDriver
             typeof(FstatException).GetProperty(nameof(FstatException.Step))!.SetValue(stopped, SheetStep);
             throw stopped;
         }
+        Searching?.Invoke();
+        Look();
+        Pressed++;
         return Save(path, SheetBook(report, lower, from, to));
     }
 
@@ -293,6 +308,13 @@ internal sealed class FakeDriver : IFstatDriver
     }
 
     public long LastInputAt => Interlocked.Read(ref _lastInput);
+
+    /// <summary>우리가 넣은 입력</summary>
+    public void Sent(long at)
+    {
+        _lastInput = at;
+        InputSent?.Invoke(at);
+    }
 
     public event Action<long>? InputSent;
 }

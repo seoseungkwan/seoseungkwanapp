@@ -4,9 +4,12 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Windows.Forms;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Tray.Run.Door;
+using ErpAuto.Tray.Ui;
 using ErpAuto.Windows.Tests.TrayRun;
+using ErpAuto.Windows.Tests.TrayUi;
 using Precheck.Windows.Tests.Serve;
 using Xunit;
 
@@ -18,6 +21,8 @@ public class ErpDoorTests
 {
     private const string Codes = "{\"v\":1,\"counts\":{\"manual\":[\"MM1\",\"MM2\"]},\"sales\":{\"manual\":[\"MM1\"]},\"etcNames\":{\"etc1\":\"\"},"
         + "\"excludes\":{\"manual\":[{\"code\":\"MM1\",\"with\":[\"LA274\"],\"all\":false}]}}";
+
+    private static IEnumerable<Control> All(Control root) => root.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(All(c)));
 
     private static JsonObject Span(string from, string to) => new() { ["from"] = from, ["to"] = to };
 
@@ -220,8 +225,67 @@ public class ErpDoorTests
         using var rig = new DoorRig();
         rig.Rig.Store.Settings.CodesJson = Codes;
         using var web = rig.Paired();
-        Assert.Equal("E-HELPER-BAD-MESSAGE", web.Post("uis.erp.codes.save", new JsonObject { ["codes"] = new JsonObject { ["v"] = 2 } }).Code);
+        foreach (var bad in new[]
+        {
+            "{\"v\":2,\"counts\":{},\"sales\":{}}", "{\"v\":1}", "{\"v\":1,\"counts\":{}}", "{\"v\":1,\"sales\":{}}",
+            "{\"v\":1,\"counts\":[],\"sales\":{}}", "{\"v\":1,\"counts\":{},\"sales\":null}",
+        }) Assert.Equal("E-HELPER-BAD-MESSAGE", web.Post("uis.erp.codes.save", new JsonObject { ["codes"] = JsonNode.Parse(bad) }).Code);
+        // 모양이 안 맞는 글로 있던 코드가 모두 비지 않는다
         Assert.Equal(Codes, rig.Rig.Store.Settings.CodesJson);
+        // 다 비운 것은 사람이 비운 것이다
+        Assert.Null(web.Post("uis.erp.codes.save", new JsonObject { ["codes"] = JsonNode.Parse("{\"v\":1,\"counts\":{},\"sales\":{}}") }).Code);
+    }
+
+    // ---- 트레이 설정 창과 웹이 같은 설정을 함께 고침 ----
+
+    [Fact(DisplayName = "AC-18114.5 트레이 설정 창이 열려 있는 동안 웹에서 바꾼 코드 · 시간표는 그 창의 [저장]에 덮이지 않는다. 그 창에서 바꾼 칸만 바뀐다")]
+    public void WindowSavesOnlyItsChanges() => TrayUiTests.Sta(() =>
+    {
+        using var rig = new DoorRig();
+        var settings = rig.Rig.Store.Settings;
+        (settings.Auto.Hour, settings.Auto.Minute, settings.CodesJson) = (19, 30, "{\"v\":1,\"counts\":{\"manual\":[\"OLD\"]},\"sales\":{}}");
+        using var form = new SettingsForm();
+        form.Command += rig.Queue.Handle;
+        form.Render(new TrayState { Settings = SettingsFile.Parse(SettingsFile.ToJson(settings))!, CanTurnOn = true });
+        All(form).OfType<CheckBox>().Single(c => c.Text == Texts.MissedText).Checked = true;
+        Assert.True(form.Dirty);
+
+        using var web = rig.Paired();
+        Assert.Null(web.Post("uis.erp.codes.save", new JsonObject { ["codes"] = JsonNode.Parse(Codes) }).Code);
+        Assert.Null(web.Code("uis.erp.auto", Auto(on: true, hour: 21, minute: 40, which: "yesterday", missed: false, days: new[] { 1, 3 })));
+        // 웹이 바꾼 것이 창에 그려져도 고치던 것은 그대로다
+        form.Render(rig.Rig.Last!);
+        Assert.True(form.ClickSave());
+
+        var now = rig.Rig.Store.Settings;
+        Assert.True(now.Auto.Missed);
+        Assert.Equal((21, 40, FillWhich.PrevDay), (now.Auto.Hour, now.Auto.Minute, now.Auto.Which));
+        Assert.Equal(new[] { 1, 3 }, now.Auto.Days);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Codes), JsonNode.Parse(now.CodesJson!)));
+
+        // 이 창에서 코드를 바꾸면 이 창의 것이 남는다
+        form.Render(rig.Rig.Last!);
+        Assert.True(form.ApplyImport(System.Text.Encoding.UTF8.GetBytes("{\"v\":1,\"auto\":{\"on\":false,\"hour\":8,\"minute\":5,\"days\":[2],\"which\":\"sameDay\",\"missed\":true},\"codes\":{\"v\":1,\"counts\":{\"manual\":[\"NEW\"]},\"sales\":{}}}")));
+        Assert.True(form.ClickSave());
+        now = rig.Rig.Store.Settings;
+        Assert.Contains("NEW", now.CodesJson);
+        Assert.DoesNotContain("LA274", now.CodesJson);
+        Assert.Equal((8, 5, FillWhich.SameDay, true), (now.Auto.Hour, now.Auto.Minute, now.Auto.Which, now.Auto.On));
+    });
+
+    [Fact(DisplayName = "AC-18114.2 화면에 알리다 난 오류로 ERP 채우기가 끊기지 않는다")]
+    public void ScreenErrorDoesNotStopFill()
+    {
+        using var rig = new DoorRig();
+        rig.Rig.Erp.Reports.Enqueue(Reads.Report("done", cells: 46));
+        rig.Rig.Engine.Changed += _ =>
+        {
+            if (rig.Rig.Engine.Facts().FillStep >= 4) throw new InvalidOperationException("화면");
+        };
+        using var web = rig.Paired();
+        web.Data("uis.erp.fill", Span("2026-12-18", "2026-12-18"));
+        Assert.True(Wait.For(() => rig.Rig.Day("2026-12-18") != null && !rig.Rig.Engine.Busy));
+        Assert.Equal((DayStatus.Done, 46), (rig.Rig.Day("2026-12-18")!.S, rig.Rig.Day("2026-12-18")!.Cells));
     }
 
     [Fact(DisplayName = "AC-18114.6 uis.erp.window는 도우미의 ERP 창을 앞으로 연다. 도는 중이면 E-AUTO-BUSY")]

@@ -214,6 +214,8 @@ public sealed class UiCommand
     public UiCommandKind Kind { get; set; }
     /// <summary>SaveSettings</summary>
     public ErpAutoSettings? Settings { get; set; }
+    /// <summary>SaveSettings: 창이 보고 있던 설정. 이것과 같은 칸은 이 창에서 안 바꾼 것이라 저장된 값을 그대로 둔다(그 사이 웹에서 바꿨을 수 있음, AC-18114.3 · 18114.5)</summary>
+    public ErpAutoSettings? Base { get; set; }
     /// <summary>RetryDay · FillNow · FillRange(시작): yyyy-MM-dd</summary>
     public string? Day { get; set; }
     /// <summary>FillRange: 끝 날 yyyy-MM-dd</summary>

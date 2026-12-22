@@ -64,6 +64,8 @@ public sealed class AgentOptions
     public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
     /// <summary>아래 표가 늦게 바뀔 때의 기다림(자료 불러오기)</summary>
     public Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
+    /// <summary>이 PC의 마지막 입력(유닉스 ms). 저절로 불러올 때 누르기 바로 앞마다 본다(AC-18118.3)</summary>
+    public Func<long> LastInput { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)new FstatOptions().IdleTime().TotalMilliseconds;
     /// <summary>새 판 받기(spec uis-helper REQ-18116). 없으면 `update`를 거절한다</summary>
     public UpdateSwap? Update { get; set; }
 }
@@ -272,7 +274,7 @@ public sealed class AgentSession
                 }
                 else if (Pulls(request))
                 {
-                    new PullRun(_o.Driver, run, request, _o.Today(), cancel, progress, Send, _o.Pause).Run();
+                    new PullRun(_o.Driver, run, request, _o.Today(), cancel, progress, Send, _o.Pause, _o.LastInput).Run();
                     reply = AgentMessages.Ok(request.Id);
                 }
                 else if (request.Command == AgentCommand.CodesYear)

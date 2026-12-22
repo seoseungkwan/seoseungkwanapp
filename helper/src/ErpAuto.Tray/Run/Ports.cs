@@ -54,6 +54,9 @@ public interface IErpPort
 
     /// <summary>Target.getTargets의 탭 주소가 ERP로 시작하나. 창이 없으면 null</summary>
     bool? OnErp();
+
+    /// <summary>창을 열거나 앞으로 부르지 않고 보기만: ERP 탭이 로그인된 화면이면 참, 로그인 화면이면 거짓, 탭이 없거나 못 보면 null</summary>
+    bool? Signed();
 }
 
 /// <summary>%LOCALAPPDATA%\Seoseungkwan\ErpAuto 파일들</summary>

@@ -32,6 +32,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         _o = options ?? new FstatOptions();
     }
 
+    public Func<bool>? Interrupted { get; set; }
     public long LastInputAt => Interlocked.Read(ref _lastInputAt);
     public event Action<long>? InputSent;
 
@@ -711,6 +712,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var edit = name.Properties.NativeWindowHandle.ValueOrDefault;
         void Ready()
         {
+            s.CheckPerson();
             var last = _o.LastInputTick();
             var typed = last != 0 && unchecked((int)(last - baseline)) > 0;
             if (!typed && string.Equals(Native.TextOf(edit), path, StringComparison.Ordinal)) return;
@@ -987,6 +989,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         public AutomationElement Attach()
         {
             CheckCancel();
+            CheckPerson(); // 되살리기도 사람이 보는 화면을 바꾼다
             var f = _d.Locate();
             if (RestoreMinimized(f)) f = _d.Locate(); // 작게 내려간 창에서는 단추 줄(toolBar1)이 안 보인다 → 되살린 뒤 다시 찾는다(AC-17011.15)
             if (f.Why != null || f.Process == null || f.Main == null || f.Bar == null)
@@ -1029,6 +1032,12 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         private void CheckCancel()
         {
             if (_cancel.IsCancellationRequested) throw new FstatException(FstatCodes.Cancelled);
+        }
+
+        /// <summary>저절로 불러올 때만(<see cref="IFstatDriver.Interrupted"/>): 사람이 쓰기 시작했으면 누르지 않고 멈춘다</summary>
+        public void CheckPerson()
+        {
+            if (_d.Interrupted?.Invoke() == true) throw new FstatException(FstatCodes.Cancelled);
         }
 
         public void CheckStop() => CheckStop(false);
@@ -1085,13 +1094,17 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             return _unknown.Values.Any(first => at - first > UnknownGrace);
         }
 
-        /// <summary>단추를 누르거나 칸에 넣기 바로 전: 모르는 창이 떠 있으면 누르지 않고 사라지기를 기다린다(300ms 넘으면 CheckStop이 WINDOW)</summary>
+        /// <summary>단추를 누르거나 칸에 넣기 바로 전: 모르는 창이 떠 있으면 누르지 않고 사라지기를 기다린다(300ms 넘으면 CheckStop이 WINDOW). 저절로 불러오는 중이면 사람이 쓰는지도 본다</summary>
         public void Clear()
         {
             for (;;)
             {
                 CheckStop();
-                if (_unknown.Count == 0) return;
+                if (_unknown.Count == 0)
+                {
+                    CheckPerson();
+                    return;
+                }
                 Thread.Sleep(50);
             }
         }
@@ -1301,6 +1314,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
                         CancelPrivacy(privacyHwnd, privacy);
                         throw new FstatException(FstatCodes.Window);
                     }
+                    CheckPerson();
                     AnswerPrivacy(privacyHwnd, privacy);
                     privacyDone = true;
                     var gone = DateTime.UtcNow + TimeSpan.FromSeconds(3);

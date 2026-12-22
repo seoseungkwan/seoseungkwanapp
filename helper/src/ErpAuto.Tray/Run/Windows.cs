@@ -352,6 +352,9 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
     /// <summary>이 프로그램이 켠 브라우저의 프로세스 번호. 없으면 null</summary>
     public int? BrowserId => (browser as BrowserProcess)?.Id;
 
+    /// <summary>ERP 창이 지금 떠 있나(사람이 닫았으면 아님)</summary>
+    public bool IsOpen => cdp is { IsClosed: false };
+
     private bool Ensure()
     {
         if (window != null && cdp != null && !cdp.IsClosed) return true;
@@ -434,6 +437,19 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
             var on = ErpTabs.LookOrOpen(cdp, TimeSpan.FromSeconds(5));
             Raise();
             return on;
+        }
+        catch (CdpException)
+        {
+            return null;
+        }
+    }
+
+    public bool? Signed()
+    {
+        if (cdp == null || cdp.IsClosed) return null;
+        try
+        {
+            return ErpTabs.Look(cdp, TimeSpan.FromSeconds(5));
         }
         catch (CdpException)
         {
@@ -529,6 +545,7 @@ public sealed class TrayRun : ITrayRun
             DataDir = dir,
             Queue = run,
             Free = () => door.Free(TrayUpdate.QuietWeb) && !WindowInUse(idle),
+            ErpOpen = () => erp.IsOpen,
             Hand = agent.HandUpdate,
             Exit = Leave,
         });
@@ -548,6 +565,8 @@ public sealed class TrayRun : ITrayRun
         run.Post(e => e.Publish());
         door.Start();
         TrayUpdate.SayReady(dir, TrayState.ProductVersion);
+        // 준비 신호가 먼저다: ERP 창이 늦게 떠도 새 판이 되돌려지지 않는다
+        if (TrayUpdate.TakeErpMark(dir, DateTimeOffset.Now)) run.Post(e => e.ReopenErp(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1)));
         update.Start();
         door.Quiet.Start();
         timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);

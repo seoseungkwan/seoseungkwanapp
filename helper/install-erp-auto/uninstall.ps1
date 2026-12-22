@@ -11,7 +11,8 @@ Set-StrictMode -Version 3.0
 
 $taskFolder = '\Seoseungkwan'
 $werExcluded = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\ExcludedApplications'
-$werDumps = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAutoAgent.exe'
+$werDumps = @('HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAutoAgent.exe', 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ErpAuto.exe')
+$werNames = @('ErpAutoAgent.exe', 'ErpAuto.exe')
 
 $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -83,10 +84,14 @@ try {
     }
 
     # 4. 오류 보고 빼기 줄
-    if (Get-ItemProperty -LiteralPath $werExcluded -Name 'ErpAutoAgent.exe' -ErrorAction SilentlyContinue) {
-        Remove-ItemProperty -LiteralPath $werExcluded -Name 'ErpAutoAgent.exe' -Force
+    foreach ($name in $werNames) {
+        if (Get-ItemProperty -LiteralPath $werExcluded -Name $name -ErrorAction SilentlyContinue) {
+            Remove-ItemProperty -LiteralPath $werExcluded -Name $name -Force
+        }
     }
-    if (Test-Path -LiteralPath $werDumps) { Remove-Item -LiteralPath $werDumps -Recurse -Force }
+    foreach ($dumps in $werDumps) {
+        if (Test-Path -LiteralPath $dumps) { Remove-Item -LiteralPath $dumps -Recurse -Force }
+    }
 
     Write-Host ''
     Write-Host '의사랑 도우미 프로그램과 예약 작업 · 받는 폴더 · 오류 보고 빼기를 지웠습니다.' -ForegroundColor Green

@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Fstat;
+using ErpAuto.Tray.Run;
 using ErpAuto.Windows.Tests.Agent;
 using ErpAuto.Windows.Tests.TrayRun;
 using Precheck.Windows.Tests.Serve;
@@ -192,21 +193,46 @@ public class PullDoorTests
         Assert.Equal(JsonValueKind.Null, next.State().GetProperty("busy").ValueKind);
     }
 
-    [Fact(DisplayName = "AC-18105.3 정한 시간 동안 아무 명령이 없으면 붙어 있어도 멈추고 닫는다. 상태 읽기만 와도 이어진다")]
+    [Fact(DisplayName = "AC-18105.3 정한 시간 동안 아무 명령이 없으면 붙어 있어도 멈추고 닫는다. next가 오면 이어지고, 상태 읽기만 와서는 이어지지 않는다")]
     public void Silence()
     {
-        using var rig = new DoorRig(p => p.Silence = TimeSpan.FromMilliseconds(700), new FakeDriver { SheetBlocks = true });
+        using var rig = new DoorRig(p => (p.Silence, p.NextWait) = (TimeSpan.FromMilliseconds(700), TimeSpan.FromMilliseconds(20)), new FakeDriver { SheetBlocks = true });
         using var web = rig.Paired();
         var pull = web.Start();
         web.Sheet(pull);
         for (var i = 0; i < 8; i++)
         {
             Thread.Sleep(200);
-            Assert.Equal("pull", web.State().GetProperty("busy").GetString());
+            Assert.Equal("busy", web.Next(pull).GetProperty("state").GetString());
         }
-        Assert.True(Wait.For(() => !rig.Rig.Engine.Busy));
+        // 웹의 일꾼이 죽어도 화면은 5초마다 상태를 묻는다: 그것 때문에 회차 스레드를 끝없이 쥐지 않는다
+        Assert.True(Wait.For(() => web.State().GetProperty("busy").ValueKind == JsonValueKind.Null, 10_000));
         Assert.True(rig.Driver.SawCancel);
         Assert.Equal("closed", web.Next(pull).GetProperty("state").GetString());
+    }
+
+    [Fact(DisplayName = "AC-18105.3 next가 계속 와도 파일 · 진행 · 끝 · 새 부탁이 45분 동안 하나도 없으면 닫는다. 하나라도 오면 새로 잰다")]
+    public void Stalls()
+    {
+        var minutes = 0;
+        using var rig = new DoorRig(p => (p.Elapsed, p.NextWait) = (() => TimeSpan.FromMinutes(Volatile.Read(ref minutes)), TimeSpan.FromMilliseconds(100)));
+        using var web = rig.Paired();
+        var pull = web.Start();
+        for (var i = 1; i <= 3; i++)
+        {
+            Volatile.Write(ref minutes, i * 40);
+            Assert.Equal("done", Type(web.Events(pull, web.Sheet(pull)).Last()));
+        }
+        rig.Driver.SheetBlocks = true;
+        web.Sheet(pull, "visits");
+        Assert.True(rig.Driver.Blocking.Wait(10_000));
+        Volatile.Write(ref minutes, 120 + 44);
+        Thread.Sleep(300);
+        Assert.Equal("busy", web.Next(pull).GetProperty("state").GetString());
+        Volatile.Write(ref minutes, 120 + 46);
+        Assert.True(Wait.For(() => web.Next(pull).GetProperty("state").GetString() == "closed"));
+        Assert.True(Wait.For(() => !rig.Rig.Engine.Busy));
+        Assert.True(rig.Driver.SawCancel);
     }
 
     [Fact(DisplayName = "AC-18105.4 불러오기 중에 저절로 시각이 되면 끝난 뒤에 그날을 채운다")]
@@ -223,6 +249,162 @@ public class PullDoorTests
         web.Data("uis.pull.close", new JsonObject { ["pull"] = pull });
         Assert.True(Wait.For(() => rig.Rig.Day("2026-12-19")?.S == DayStatus.Done));
         Assert.Equal(1, rig.Rig.Agent.Exports);
+    }
+
+    /// <summary>표를 받는 중인 불러오기: ERP 저절로 때는 (hour:minute), 불러오기 시작은 from</summary>
+    private static (DoorRig Rig, DoorClient Web, string Pull, int Ask) Long(DateTimeOffset from, int hour = 19, int minute = 30, TimeSpan? silence = null)
+    {
+        var rig = new DoorRig(p =>
+        {
+            p.YieldBeat = p.NextWait = TimeSpan.FromMilliseconds(50);
+            if (silence is { } time) p.Silence = time;
+        }, new FakeDriver { SheetBlocks = true }, from);
+        (rig.Rig.Store.Settings.Auto.Hour, rig.Rig.Store.Settings.Auto.Minute) = (hour, minute);
+        rig.Rig.Erp.Reports.Enqueue(Reads.Report("done"));
+        var web = rig.Paired();
+        var pull = web.Start();
+        var ask = web.Sheet(pull);
+        Assert.True(rig.Driver.Blocking.Wait(10_000));
+        return (rig, web, pull, ask);
+    }
+
+    private static DateTimeOffset At(int hour, int minute) => new(2026, 12, 19, hour, minute, 0, TimeSpan.FromHours(9));
+
+    private static bool Yields(DoorClient web, string pull)
+    {
+        Thread.Sleep(400);
+        return web.Next(pull).GetProperty("event").ValueKind != JsonValueKind.Null;
+    }
+
+    [Theory(DisplayName = "AC-18105.4 불러오기가 길어져도 ERP 저절로 회차는 그날 안에 돈다: 그 시각(또는 불러오기 시작)에서 30분이 지났거나 자정까지 한 시간이 안 남으면 비킨다(E-AUTO-BUSY)")]
+    [InlineData(19, 0, 19, 30, 59, 61)] // 채울 때가 도중에 옴: 19:59까지는 기다리고 20:01에 비킴
+    [InlineData(20, 0, 19, 30, 29, 31)] // 채울 때가 지난 뒤 시작함(PC를 쓰는 중이라 못 채우던 날): 시작에서 30분
+    [InlineData(22, 50, 23, 20, 29, 31)] // 자정이 가까움: 그 시각이 되면 바로
+    public void YieldsToErp(int startHour, int startMinute, int hour, int minute, int stays, int yields)
+    {
+        var (rig, web, pull, ask) = Long(At(startHour, startMinute), hour, minute);
+        using (rig)
+        using (web)
+        {
+            rig.Rig.Later(TimeSpan.FromMinutes(stays));
+            rig.Queue.Tick();
+            Assert.False(Yields(web, pull));
+            rig.Rig.Later(TimeSpan.FromMinutes(yields - stays));
+            var end = web.Events(pull, ask).Single();
+            Assert.Equal(("fail", "E-AUTO-BUSY"), (Type(end), end.GetProperty("code").GetString()));
+            Assert.True(rig.Driver.SawCancel);
+            // 비킨 뒤의 부탁도 누르지 않고 같은 번호다
+            Assert.Equal("E-AUTO-BUSY", web.Events(pull, web.Sheet(pull, "visits")).Single().GetProperty("code").GetString());
+            Assert.Single(rig.Driver.Sheets);
+            web.Data("uis.pull.close", new JsonObject { ["pull"] = pull });
+            Assert.True(Wait.For(() => rig.Rig.Day("2026-12-19")?.S == DayStatus.Done));
+        }
+    }
+
+    [Fact(DisplayName = "AC-18105.4 비켰는데 웹이 닫지 않고 next만 계속 물어도 스스로 닫혀 그날을 채운다")]
+    public void YieldsByItself()
+    {
+        var (rig, web, pull, ask) = Long(At(19, 0), silence: TimeSpan.FromMilliseconds(700));
+        using (rig)
+        using (web)
+        {
+            rig.Rig.Later(TimeSpan.FromMinutes(61));
+            rig.Queue.Tick();
+            Assert.Equal("E-AUTO-BUSY", web.Events(pull, ask).Single().GetProperty("code").GetString());
+            Assert.True(Wait.For(() => web.Next(pull).GetProperty("state").GetString() == "closed"));
+            Assert.True(Wait.For(() => rig.Rig.Day("2026-12-19")?.S == DayStatus.Done));
+        }
+    }
+
+    [Fact(DisplayName = "AC-18105.4 저절로가 꺼졌거나 · 그날을 이미 채웠거나 · 채울 요일이 아니면 비키지 않는다")]
+    public void NothingToYieldTo()
+    {
+        foreach (var free in new Action<Rig>[]
+        {
+            r => r.Store.Settings.Auto.On = false,
+            r => r.Store.State.Days["2026-12-19"] = new DayState { S = DayStatus.Done, How = RunHow.Now },
+            r => r.Store.Settings.Auto.Days = new[] { 1, 2 },
+            r => r.OwnSchedule = false,
+        })
+        {
+            var (rig, web, pull, _) = Long(At(19, 0));
+            using (rig)
+            using (web)
+            {
+                free(rig.Rig);
+                rig.Rig.Later(TimeSpan.FromMinutes(100));
+                Assert.False(Yields(web, pull));
+                Assert.Equal("busy", web.Next(pull).GetProperty("state").GetString());
+            }
+        }
+    }
+
+    [Fact(DisplayName = "AC-18105.4 불러오기가 막 끝나 앞 일꾼이 끝나는 중이면 켜 달라는 말이 버려진다 → ERP 회차도 5초 뒤 다시 켜 달라고 한다")]
+    public void ErpRunAsksTheAgentAgain()
+    {
+        var starts = 0;
+        // 둘째 말에야 켜진다. 붙었는지만 보면 되므로 상대가 다른 관을 준다
+        var client = new AgentClient(
+            () => Volatile.Read(ref starts) < 2 ? null : new AgentPipe(new MemoryStream(), "C:\\x\\ErpAutoAgent.exe", "S-1-5-32-544"),
+            () => Interlocked.Increment(ref starts), @"C:\Program Files\Seoseungkwan\ErpAuto", startWait: TimeSpan.FromSeconds(15));
+        Assert.Equal(AutoErrors.PipePeer, client.Call(AgentCommand.Export, "2026-12-18", null).Code);
+        Assert.Equal(2, starts);
+    }
+
+    // ---- 엑셀이 남았을 수 있음(ERP 회차의 AC-17011.16과 같은 까닭) ----
+
+    [Fact(DisplayName = "AC-18118.3 엑셀이 남았을 수 있으면(저장했는데 없음 · 못 지움) 그 불러오기의 다음 부탁도 누르지 않고, 저절로 불러오기는 그날 끝까지 · 10분 쉰다. ERP 회차와 버튼 불러오기는 그대로다")]
+    public void MayRemain()
+    {
+        foreach (var remains in new[] { "E-AUTO-UIS-SAVE-FILE", "E-AUTO-UIS-LEFT" })
+        {
+            var file = remains == "E-AUTO-UIS-SAVE-FILE";
+            using var rig = new DoorRig(driver: new FakeDriver { SheetFail = file ? FstatCodes.Save : null, SheetStep = "save-press" });
+            var engine = rig.Rig.Engine;
+            rig.Rig.Store.Settings.Auto.On = false;
+            Assert.NotNull(engine.QuietSlot());
+            using var web = rig.Paired();
+            var pull = web.Start();
+            FileStream? held = null;
+            if (!file)
+            {
+                // 지난 회차의 엑셀을 다른 프로그램이 잡고 있음
+                var left = Directory.CreateDirectory(Path.Combine(AgentKit.Folders(rig.Temp).Out, Guid.NewGuid().ToString("N")));
+                held = new FileStream(Path.Combine(left.FullName, "a.xls"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                held.WriteByte(1);
+                held.Flush();
+            }
+            using (held)
+            {
+                Assert.Equal(remains, web.Events(pull, web.Sheet(pull)).Single().GetProperty("code").GetString());
+                var pressed = rig.Driver.Sheets.Count;
+                Assert.Equal(remains, web.Events(pull, web.Sheet(pull, "visits")).Single().GetProperty("code").GetString());
+                Assert.Equal(pressed, rig.Driver.Sheets.Count);
+            }
+            web.Data("uis.pull.close", new JsonObject { ["pull"] = pull });
+            Assert.True(Wait.For(() => !engine.Busy));
+
+            Assert.Null(engine.QuietSlot());
+            rig.Rig.Later(TimeSpan.FromMinutes(9));
+            Assert.Null(engine.QuietSlot());
+            rig.Rig.Later(TimeSpan.FromMinutes(2));
+            Assert.Equal(file, engine.QuietSlot() == null);
+            // 버튼 불러오기
+            rig.Driver.SheetFail = null;
+            var again = web.Start();
+            Assert.Equal("done", Type(web.Events(again, web.Sheet(again)).Last()));
+            web.Data("uis.pull.close", new JsonObject { ["pull"] = again });
+            Assert.True(Wait.For(() => !engine.Busy));
+            // ERP 저절로 회차
+            rig.Rig.Store.Settings.Auto.On = true;
+            rig.Rig.Erp.Reports.Enqueue(Reads.Report("done"));
+            rig.Queue.Tick();
+            Assert.True(Wait.For(() => rig.Rig.Day("2026-12-19")?.S == DayStatus.Done));
+            // 다음 날 저녁에는 다시 저절로 한다
+            rig.Rig.Later(TimeSpan.FromDays(1));
+            rig.Rig.Store.Settings.Auto.On = false;
+            Assert.NotNull(engine.QuietSlot());
+        }
     }
 
     [Fact(DisplayName = "AC-18105.5 엑셀 바이트는 파일 · 기록 · 트레이 상태 어디에도 남지 않는다")]
@@ -290,5 +472,25 @@ public class PullDoorTests
         var next = web.Events(pull, web.Sheet(pull, "visits"));
         Assert.Equal("E-AUTO-NOT-IDLE", next.Single().GetProperty("code").GetString());
         Assert.Single(rig.Driver.Sheets);
+    }
+
+    [Fact(DisplayName = "AC-18118.3 저절로 불러오기는 검색이 도는 사이에 돌아온 사람 앞에서도 다음 단추를 누르지 않는다. 버튼 불러오기는 끝까지 누른다")]
+    public void QuietYieldsBeforePress()
+    {
+        foreach (var quiet in new[] { true, false })
+        {
+            using var rig = new DoorRig();
+            rig.Driver.Searching = () => rig.Rig.Idle.LastInput = rig.Rig.Clock.Now.AddSeconds(5);
+            using var web = rig.Paired();
+            var pull = web.Start(quiet);
+            var end = web.Events(pull, web.Sheet(pull)).Last();
+            Assert.Equal(quiet ? "fail" : "done", Type(end));
+            Assert.Equal(quiet ? 0 : 1, rig.Driver.Pressed);
+            if (!quiet) continue;
+            Assert.Equal("E-AUTO-NOT-IDLE", end.GetProperty("code").GetString());
+            Assert.Empty(rig.Leftovers());
+            Assert.Equal("E-AUTO-NOT-IDLE", web.Events(pull, web.Sheet(pull, "visits")).Single().GetProperty("code").GetString());
+            Assert.Single(rig.Driver.Sheets);
+        }
     }
 }

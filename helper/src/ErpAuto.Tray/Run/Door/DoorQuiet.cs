@@ -84,10 +84,12 @@ public sealed class DoorQuiet : IDisposable
 
     internal string? Clinic => parts.Store.Clinic;
 
-    internal void Started()
+    internal void Started(PullSession pull)
     {
         gate.TryRead();
-        if (turn is { } now) now.Started = true;
+        if (turn is not { } now) return;
+        now.Pull = pull;
+        now.Started = true;
     }
 
     internal void Ended(bool ok)
@@ -155,6 +157,9 @@ public sealed class DoorQuiet : IDisposable
         /// <summary>불러오기를 시작했다</summary>
         public volatile bool Started;
 
+        /// <summary>이 한 번이 연 불러오기</summary>
+        public volatile PullSession? Pull;
+
         /// <summary>uis.quiet.done이 왔다</summary>
         public readonly ManualResetEventSlim Over = new(false);
 
@@ -174,6 +179,8 @@ public sealed class DoorQuiet : IDisposable
         public void Dispose()
         {
             quiet.turn = null;
+            // 붙은 웹앱에 맡긴 것은 닫을 브라우저가 없다: 한도가 지났거나 끝난 뒤에는 회차 스레드를 놓게 불러오기를 닫는다
+            Pull?.Close();
             browser?.Dispose();
         }
     }
@@ -199,7 +206,7 @@ internal sealed class QuietLink
 
     public bool Idle => quiet.IsIdle;
 
-    public void Started() => quiet.Started();
+    public void Started(PullSession pull) => quiet.Started(pull);
 
     public void Ended(bool ok) => quiet.Ended(ok);
 

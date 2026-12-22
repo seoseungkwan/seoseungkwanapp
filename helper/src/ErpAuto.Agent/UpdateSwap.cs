@@ -28,6 +28,8 @@ public sealed class UpdateParts
     public Action KillTray { get; set; } = () => { };
     /// <summary>그 판의 준비 신호가 그때(UTC) 뒤에 쓰였나</summary>
     public Func<string, DateTime, bool> Ready { get; set; } = (_, _) => false;
+    /// <summary>푼 파일 하나를 제자리에(앞 파일은 .old로). 시험만 바꾼다</summary>
+    public Action<string, string> Put { get; set; } = UpdateSwap.Put;
     public TimeSpan TrayWait { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan ReadyWait { get; set; } = TimeSpan.FromSeconds(30);
     /// <summary>트레이 작업은 하나만 돌아, 앞 트레이가 막 끝나는 중이면 켜 달라는 말이 버려진다 → 이만큼 뒤 다시 부른다</summary>
@@ -79,7 +81,8 @@ public sealed class UpdateSwap
             RemoveStaging();
             return code;
         }
-        names = files.Select(f => f.Name).ToList();
+        // 두 exe는 끝에: 도중에 꺼져도 앞 판의 두 exe가 켜져 되돌린다. 트레이가 바뀌었으면 다 바뀐 것이다
+        names = files.Select(f => f.Name).OrderBy(n => string.Equals(n, PeerRule.TrayExe, StringComparison.OrdinalIgnoreCase) ? 2 : UpdateProduct.Uis.MainExes.Contains(n, StringComparer.OrdinalIgnoreCase) ? 1 : 0).ToList();
         version = request.Version;
         return null;
     }
@@ -110,7 +113,12 @@ public sealed class UpdateSwap
     {
         RemoveStaging();
         Directory.CreateDirectory(Staging);
-        foreach (var file in files) File.WriteAllBytes(Path.Combine(Staging, file.Name), file.Bytes);
+        foreach (var file in files)
+        {
+            using var into = new FileStream(Path.Combine(Staging, file.Name), FileMode.Create, FileAccess.Write, FileShare.None);
+            into.Write(file.Bytes, 0, file.Bytes.Length);
+            into.Flush(true); // 이름을 바꾼 뒤 PC가 꺼져도 속이 빈 파일이 남지 않게
+        }
         foreach (var exe in UpdateProduct.Uis.MainExes)
         {
             AssemblyName inside;
@@ -146,11 +154,8 @@ public sealed class UpdateSwap
             {
                 var target = Path.Combine(parts.AppDir, name);
                 File.Delete(target + Old);
-                // 돌고 있는 일꾼 자신의 exe · dll도 이름은 바꿀 수 있다
-                var had = File.Exists(target);
-                if (had) File.Move(target, target + Old);
-                swapped.Add((target, had));
-                File.Move(Path.Combine(Staging, name), target);
+                swapped.Add((target, File.Exists(target)));
+                parts.Put(Path.Combine(Staging, name), target);
             }
             started = true;
             ok = StartNew(to);
@@ -163,9 +168,16 @@ public sealed class UpdateSwap
             for (var i = swapped.Count - 1; i >= 0; i--) PutBack(parts.AppDir, swapped[i].Target, swapped[i].Had);
         }
         RemoveStaging();
-        if (ok) RemoveOld(swapped.Select(s => s.Target + Old));
-        else parts.StartTray();
+        // 옛 파일은 두었다가 다음에 일꾼이 켜질 때 지운다(CleanUp)
+        if (!ok) parts.StartTray();
         return ok;
+    }
+
+    /// <summary>파일 하나 바꾸기: 앞 파일이 있으면 한 번에 바꿔(File.Replace) 제자리가 비는 때가 없다. 돌고 있는 exe도 된다</summary>
+    public static void Put(string from, string to)
+    {
+        if (File.Exists(to)) File.Replace(from, to, to + Old, ignoreMetadataErrors: true);
+        else File.Move(from, to);
     }
 
     private bool StartNew(string to)
@@ -186,11 +198,12 @@ public sealed class UpdateSwap
         return parts.Ready(to, since);
     }
 
-    /// <summary>옛 파일을 제자리에. 새 파일은 쓰는 중이면 지울 수 없어 푼 자리로 옮겨 둔다(그 자리는 뒤에 통째로 지움)</summary>
+    /// <summary>옛 파일을 제자리에(아직 안 바뀐 것은 그대로). 새 파일은 쓰는 중이면 지울 수 없어 푼 자리로 옮겨 둔다(그 자리는 뒤에 통째로 지움)</summary>
     private static void PutBack(string appDir, string target, bool had)
     {
         try
         {
+            if (had && !File.Exists(target + Old)) return;
             if (File.Exists(target))
             {
                 var aside = Path.Combine(appDir, StagingFolder, Path.GetFileName(target) + ".bad");
@@ -215,14 +228,11 @@ public sealed class UpdateSwap
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
     }
 
-    /// <summary>쓰는 중인 것(돌고 있는 옛 일꾼)은 남는다 → 다음에 일꾼이 켜질 때 <see cref="CleanUp"/>이 지운다</summary>
-    private static void RemoveOld(IEnumerable<string> files)
+    /// <summary>쓰는 중이면 남는다 → 그다음에 일꾼이 켜질 때</summary>
+    private static void RemoveOld(string file)
     {
-        foreach (var file in files)
-        {
-            try { File.Delete(file); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
-        }
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -239,7 +249,7 @@ public sealed class UpdateSwap
             {
                 var target = old.Substring(0, old.Length - Old.Length);
                 if (halfway || !File.Exists(target)) PutBack(appDir, target, had: true);
-                else RemoveOld(new[] { old });
+                else RemoveOld(old);
             }
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }

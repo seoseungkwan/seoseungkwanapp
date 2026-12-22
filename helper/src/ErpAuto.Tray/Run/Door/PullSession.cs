@@ -41,7 +41,8 @@ public sealed class PullAsk
     /// <summary>바로 앞 표의 줄을 누르는 부탁: 같은 관에서만 된다(REQ-18103.4)</summary>
     public bool Picks => pick != null;
 
-    public string Line(int id) => rx ? PullMessages.RxRequest(id, from, to, codes) : PullMessages.SheetRequest(id, report, grid, from, to, pick);
+    /// <param name="since">저절로 부탁이면 일꾼이 누르기 바로 앞마다 이 뒤의 사람 입력을 본다(AC-18118.3)</param>
+    public string Line(int id, long? since) => rx ? PullMessages.RxRequest(id, from, to, codes, since) : PullMessages.SheetRequest(id, report, grid, from, to, pick, since);
 
     /// <summary>일꾼의 한도: 기간 표 3분, 처방은 코드마다 30초 더(많아야 90분), 앞 검색이 덜 끝났으면 5분 더</summary>
     public TimeSpan Need => TimeSpan.FromMinutes(3 + 5) + (rx ? TimeSpan.FromSeconds(Math.Min(180, codes is { Count: > 0 } ? codes.Count : 180) * 30) : TimeSpan.Zero);
@@ -86,8 +87,15 @@ public sealed class PullSession
     private int lastAsk, done, total;
     private PullAsk? running;
     private bool stopping, closing, closed;
-    private bool person;
+    /// <summary>이 불러오기에서 더 누르지 않는 까닭(사람이 씀 · ERP 차례 · 엑셀이 남았을 수 있음). 남은 · 새 부탁이 모두 이 번호로 끝난다</summary>
+    private string? over;
     private long sinceMs, agentInput;
+    private readonly DateTimeOffset began;
+    /// <summary>마지막으로 일이 나아간 때(<see cref="DoorParts.Elapsed"/>)</summary>
+    private TimeSpan moved;
+    /// <summary>ERP 회차에 비킨 때 · 비킬지 마지막으로 본 때</summary>
+    private TimeSpan? yielded;
+    private TimeSpan looked;
 
     public PullSession(DoorParts parts, bool quiet, Func<bool> lost)
     {
@@ -95,11 +103,16 @@ public sealed class PullSession
         this.quiet = quiet;
         this.lost = lost;
         Id = Guid.NewGuid().ToString("N");
-        sinceMs = parts.Now().ToUnixTimeMilliseconds();
+        began = parts.Now();
+        sinceMs = began.ToUnixTimeMilliseconds();
+        moved = parts.Elapsed();
     }
 
     /// <summary>32자 16진</summary>
     public string Id { get; }
+
+    /// <summary>저절로 하는 것(버튼이 아님)</summary>
+    public bool Quiet => quiet;
 
     // ---- 창구 스레드 ----
 
@@ -138,6 +151,7 @@ public sealed class PullSession
             if (closed || closing) throw new HelperException(DoorErrors.Pull);
             ask.Id = ++lastAsk;
             asks.Enqueue(ask);
+            moved = parts.Elapsed();
             Monitor.PulseAll(gate);
             return ask.Id;
         }
@@ -223,7 +237,7 @@ public sealed class PullSession
 
     // ---- 회차 스레드 ----
 
-    /// <summary>닫힐 때까지. 연결이 끊기거나 정한 시간 동안 아무 명령이 없으면 스스로 닫는다</summary>
+    /// <summary>닫힐 때까지. 연결이 끊기거나, 정한 시간 동안 아무 명령이 없거나, 일이 나아가지 않거나, ERP 회차에 비켰으면 스스로 닫는다</summary>
     public void Run()
     {
         IPullPipe? pipe = null;
@@ -237,13 +251,17 @@ public sealed class PullSession
             }
             var opening = clock.Elapsed;
             parts.Engine.SeeFstat(pipe.Check());
-            lock (gate) heard = clock.Elapsed;
+            lock (gate)
+            {
+                heard = clock.Elapsed;
+                moved = parts.Elapsed();
+            }
             opened.Set();
             while (Take() is PullAsk ask)
             {
                 // 앞 표와 이 표 사이에 사람이 썼나: 한 번 누르고 나면 마지막 입력이 그 누름으로 덮여 모른다
                 Watch(agentInput);
-                var code = person ? AutoErrors.NotIdle : null;
+                var code = over;
                 if (code == null)
                 {
                     // pick은 앞 표와 같은 관이어야 하므로 그대로 넘긴다
@@ -282,32 +300,69 @@ public sealed class PullSession
         }
     }
 
-    /// <summary>연결이 끊겼거나 조용한 지 오래됨(명령을 처리하는 동안은 조용한 것이 아님)</summary>
-    private bool Gone() => lost() || (inside == 0 && clock.Elapsed - heard > parts.Silence);
+    /// <summary>
+    /// 연결이 끊겼거나, 조용한 지 오래됐거나(명령을 처리하는 동안은 조용한 것이 아님), 일이 나아간 지 오래됐거나, 비킨 지 오래됨
+    /// </summary>
+    private bool Gone() => lost() || (inside == 0 && clock.Elapsed - heard > parts.Silence)
+        || parts.Elapsed() - moved > parts.Stall || (yielded is { } at && clock.Elapsed - at > parts.Silence);
+
+    /// <summary>
+    /// ERP 저절로 회차는 그날 안에 돌아야 한다(AC-18105.4): 비킬 때가 됐으면 도는 부탁을 멈추고 남은 · 새 부탁도 누르지 않는다.
+    /// 웹은 받은 데까지 두고 닫으며, 안 닫아도 <see cref="DoorParts.Silence"/> 뒤에는 스스로 닫는다. gate를 쥐지 않고 부른다
+    /// </summary>
+    private void Yield()
+    {
+        if (yielded != null || clock.Elapsed - looked < parts.YieldBeat) return;
+        looked = clock.Elapsed;
+        if (!parts.Engine.PullYields(began)) return;
+        lock (gate)
+        {
+            over ??= AutoErrors.Busy;
+            yielded = clock.Elapsed;
+        }
+    }
 
     private PullAsk? Take()
     {
-        lock (gate)
+        for (;;)
         {
-            while (asks.Count == 0 && !closing && !Gone()) Monitor.Wait(gate, Beat);
-            if (closing || Gone()) return null;
-            running = asks.Dequeue();
-            stopping = false;
-            done = total = 0;
-            return running;
+            Yield();
+            lock (gate)
+            {
+                if (closing || Gone()) return null;
+                if (asks.Count == 0)
+                {
+                    Monitor.Wait(gate, Beat);
+                    continue;
+                }
+                running = asks.Dequeue();
+                stopping = false;
+                done = total = 0;
+                moved = parts.Elapsed();
+                return running;
+            }
         }
     }
 
     private bool Halt()
     {
-        lock (gate) return stopping || closing || person || Gone();
+        Yield();
+        lock (gate)
+        {
+            // 멈춘 부탁의 끝이 '일이 나아감'으로 세어져 다시 이어지지 않게, 한 번 닫기로 했으면 닫는다
+            if (Gone()) closing = true;
+            return stopping || closing || over != null;
+        }
     }
 
     private string? One(IPullPipe pipe, PullAsk ask)
     {
         var join = new PullFileJoin();
-        return pipe.Ask(ask.Line, ask.Need + Slack, (reply, inputAt) =>
+        // 일꾼이 제 누름을 사람 입력으로 보지 않게, 앞 부탁에서 마지막으로 누른 때의 1초 뒤부터 본다
+        long? since = !quiet ? null : agentInput == 0 ? sinceMs : Math.Max(sinceMs, agentInput + ScheduleRules.AgentInputGraceMs);
+        return pipe.Ask(id => ask.Line(id, since), ask.Need + Slack, (reply, inputAt) =>
         {
+            lock (gate) moved = parts.Elapsed();
             if (reply.Kind == PullReplyKind.Miss)
             {
                 Offer(new Happened { Type = "miss", Ask = ask.Id, Code = reply.Code, Name = reply.Name, Why = reply.Why });
@@ -328,17 +383,22 @@ public sealed class PullSession
     private void Watch(long inputAt)
     {
         if (inputAt > agentInput) agentInput = inputAt;
-        if (quiet && !person) person = ScheduleRules.PauseForInput(false, RunStep.Export, parts.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, agentInput);
+        if (quiet && over == null && ScheduleRules.PauseForInput(false, RunStep.Export, parts.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, agentInput)) over = AutoErrors.NotIdle;
     }
 
     private void Finish(PullAsk ask, string? code)
     {
         if (code == AutoErrors.UisLogin) parts.Engine.SeeFstat(FstatState.Login);
+        // 엑셀이 남았을 수 있으면 새 엑셀을 더 만들지 않는다(ERP 회차의 AC-17011.16과 같은 까닭)
+        if (AutoErrors.MayRemain(code)) parts.Engine.PullRemains(code!);
         lock (gate)
         {
-            if (code == AutoErrors.Cancelled && person && !stopping) code = AutoErrors.NotIdle;
+            if (code == AutoErrors.Cancelled && over != null && !stopping) code = over;
+            // 일꾼이 누르기 바로 앞에 사람을 봄
+            if (AutoErrors.MayRemain(code) || code == AutoErrors.NotIdle) over = code;
             running = null;
             stopping = false;
+            moved = parts.Elapsed();
             Put(new Happened { Type = code == null ? "done" : "fail", Ask = ask.Id, Why = code });
             Monitor.PulseAll(gate);
         }
@@ -346,11 +406,20 @@ public sealed class PullSession
 
     private void Offer(Happened one)
     {
-        lock (gate)
+        for (;;)
         {
-            while (events.Count > 0 && (events.Count >= MaxHeld || heldBytes + (one.Bytes?.Length ?? 0) > MaxHeldBytes) && !stopping && !closing && !Gone()) Monitor.Wait(gate, Beat);
-            Put(one);
-            Monitor.PulseAll(gate);
+            Yield();
+            lock (gate)
+            {
+                if (events.Count > 0 && (events.Count >= MaxHeld || heldBytes + (one.Bytes?.Length ?? 0) > MaxHeldBytes) && !stopping && !closing && !Gone())
+                {
+                    Monitor.Wait(gate, Beat);
+                    continue;
+                }
+                Put(one);
+                Monitor.PulseAll(gate);
+                return;
+            }
         }
     }
 

@@ -18,7 +18,9 @@ on:
       - 'helper/src/Precheck.Windows/**'
       - 'helper/install-erp-auto/**'
       - 'helper/tests/ErpAuto.Core.Tests/**'
+      - 'helper/tests/ErpAuto.Uis.Tests/**'
       - 'helper/tests/ErpAuto.Windows.Tests/**'
+      - 'helper/tests/erp-auto/**'
       - 'src/lib/bridge/uisCommands.json'
       - '.github/workflows/uis-helper.yml'
     tags:
@@ -50,6 +52,9 @@ jobs:
       - name: 시험 (계약 · 시간표)
         run: dotnet test helper/tests/ErpAuto.Core.Tests -c Release
 
+      - name: 시험 (ERP 숫자 셈)
+        run: dotnet test helper/tests/ErpAuto.Uis.Tests -c Release
+
       # 일꾼 · 운전기가 x86이라 시험 호스트도 x86으로 띄운다. 끝에서 끝(EndToEnd)은 가짜 의사랑이라 뺀다
       - name: 시험 (트레이 · 일꾼 · 창구 · 새 판)
         run: dotnet test helper/tests/ErpAuto.Windows.Tests -c Release --filter "FullyQualifiedName!~EndToEnd" -- RunConfiguration.TargetPlatform=x86
@@ -71,7 +76,7 @@ jobs:
           ./helper/install-erp-auto/make-zip.ps1 -NoBuild
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "UIS_VERSION=$version"
 
-      # 누구나 받을 수 있는 zip이라 서명 앞에 병원 이름·비밀값·주소록 값이 없는지 본다(AC-18116.6). 걸리면 여기서 멈춘다
+      # 누구나 받을 수 있는 zip이라 서명 앞에 병원 이름·비밀값·주소록 값이 없는지 본다(AC-18116.7). 걸리면 여기서 멈춘다
       - name: zip 속 글 검사
         run: ./helper/install-erp-auto/check-zip.ps1 -Zip "dist/uis-helper-$env:UIS_VERSION.zip"
 
