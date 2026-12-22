@@ -64,6 +64,17 @@ public class QuietPlanTests
         Assert.Equal(1, state.Opened(At("2026-12-22T17:40"), At("2026-12-22T17:40")).Tries);
     }
 
+    [Fact(DisplayName = "AC-18206.2 10분은 연 때가 아니라 비켰거나 실패해 멈춘 때부터 잰다")]
+    public void WaitsFromTheEnd()
+    {
+        var slot = At("2026-12-22T13:20");
+        var state = new QuietState(0).Opened(slot, At("2026-12-22T13:20")).Stopped(At("2026-12-22T13:36"));
+        Assert.Equal((slot, 1, false), (state.Slot!.Value, state.Tries, state.Done));
+        Assert.Null(Due("2026-12-22T13:37", state));
+        Assert.Null(Due("2026-12-22T13:45:59", state));
+        Assert.Equal(slot, Due("2026-12-22T13:46", state));
+    }
+
     [Fact(DisplayName = "AC-18206.2 PC 시계가 뒤로 가도 멈추지 않는다(앞날에 연 것으로 적혀 있으면 기다리지 않음)")]
     public void ClockMovedBack()
     {
@@ -84,7 +95,10 @@ public class QuietPlanTests
         Assert.Equal(slot, loaded.Slot);
         Assert.Equal(2, loaded.Tries);
         Assert.False(loaded.Done);
-        Assert.Equal(At("2026-12-22T13:42:07"), loaded.OpenedAt);
+        Assert.Equal(At("2026-12-22T13:42:07"), loaded.LastAt);
+
+        store.Save(loaded.Stopped(At("2026-12-22T13:50:09")));
+        Assert.Equal((2, At("2026-12-22T13:50:09")), (store.Load().Tries, store.Load().LastAt));
 
         store.Save(loaded.Finished());
         Assert.True(store.Load().Done);

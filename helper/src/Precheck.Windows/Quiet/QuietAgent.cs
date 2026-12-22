@@ -10,6 +10,9 @@ public static class QuietErrors
     /// <summary>브라우저를 켜지 못했거나, 켠 쪽이 2분 안에 열쇠를 받아 가지 않았다(인터넷 · 회사 정책 · 옛 크롬).</summary>
     public const string Start = "E-QUIET-START";
 
+    /// <summary>열쇠는 받아 갔는데 끝까지 했다고 알리지 않고 닫혔다(인터넷 · 서버 · 비트 읽기 실패, 다른 PC가 올리는 중).</summary>
+    public const string End = "E-QUIET-END";
+
     /// <summary>25분이 넘어 껐다.</summary>
     public const string Time = "E-QUIET-TIME";
 
@@ -32,13 +35,13 @@ public enum QuietStep
     /// <summary>때는 됐지만 PC가 쓰이는 중이거나 아직 열쇠가 없다. 다음 시계에 다시 본다.</summary>
     Busy,
 
-    /// <summary>끝까지 돌고 스스로 닫혔다.</summary>
+    /// <summary>쪽이 끝까지 했다고 알렸다.</summary>
     Finished,
 
     /// <summary>사람 · 다른 도우미에게 비켰다. 10분 뒤 다시.</summary>
     Yielded,
 
-    /// <summary>켜지 못했거나 한도를 넘겨 껐다. 10분 뒤 다시(한 때에 3번까지).</summary>
+    /// <summary>켜지 못했거나 끝을 알리지 않고 닫혔거나 한도를 넘겨 껐다. 10분 뒤 다시(한 때에 3번까지).</summary>
     Failed,
 }
 
@@ -73,13 +76,13 @@ public sealed class QuietAgentParts
     /// <summary>브라우저를 켠다. 못 켜면 null.</summary>
     public Func<IQuietBrowser?> Open { get; set; } = () => null;
 
-    /// <summary>창구에 이 브라우저를 알린다(가려 보게). null = 없음.</summary>
+    /// <summary>창구에 이 브라우저를 알린다(가려 보게). null = 없음. 새로 알리면 앞에 끊으며 건 거절(Drop)이 풀린다.</summary>
     public Action<IQuietBrowser?> Watch { get; set; } = _ => { };
 
-    /// <summary>창구의 조용한 연결을 끊는다.</summary>
+    /// <summary>창구의 조용한 연결과 그 연결이 하던 비트 읽기를 끊고, 그 브라우저의 새 연결을 거절하게 한다.</summary>
     public Action Drop { get; set; } = () => { };
 
-    /// <summary>열쇠를 읽을 수 있는 때. 도는 동안만 연다.</summary>
+    /// <summary>열쇠를 읽을 수 있는 때. 도는 동안만 열고 사람이 오면 바로 닫는다. 쪽의 끝 알림도 여기 적힌다.</summary>
     public QuietGate Gate { get; set; } = new QuietGate();
 
     /// <summary>기록: (명령 이름, 오류 번호)만.</summary>
@@ -101,7 +104,7 @@ public sealed class QuietAgent : IDisposable
     /// <summary>한 번에 이만큼까지(쪽의 일은 5분 + 이어서 5분 + 날 줄 3분이다).</summary>
     public static readonly TimeSpan RunLimit = TimeSpan.FromMinutes(25);
 
-    /// <summary>비킬 때 쪽이 잡음을 놓고 스스로 닫히기를 기다리는 한도.</summary>
+    /// <summary>비킬 때(잡음 놓기) · 끝난 뒤에 쪽이 스스로 닫히기를 기다리는 한도.</summary>
     private static readonly TimeSpan LeaveWait = TimeSpan.FromSeconds(8);
 
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
@@ -123,6 +126,7 @@ public sealed class QuietAgent : IDisposable
     public void OnVisitor()
     {
         if (!parts.Gate.IsOpen) return;
+        parts.Gate.Close();
         visitor = true;
         parts.Drop();
     }
@@ -158,23 +162,22 @@ public sealed class QuietAgent : IDisposable
 
         visitor = false;
         parts.Gate.Open();
+        var end = QuietStep.Failed;
         try
         {
             using var browser = parts.Open();
             if (browser == null) return Fail(QuietErrors.Start);
             parts.Watch(browser);
-            var end = Attend(browser);
-            if (end == QuietStep.Finished)
-            {
-                state = state.Finished();
-                if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
-            }
+            end = Attend(browser);
             return end;
         }
         finally
         {
             parts.Gate.Close();
             parts.Watch(null);
+            // 다시 여는 10분은 멈춘 지금부터 잰다
+            state = end == QuietStep.Finished ? state.Finished() : state.Stopped(parts.Now());
+            if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
         }
     }
 
@@ -184,6 +187,12 @@ public sealed class QuietAgent : IDisposable
         while (true)
         {
             var left = browser.WaitForExit(Poll);
+            if (parts.Gate.IsDone)
+            {
+                // 다 했다. 스스로 닫힐 틈을 주고, 안 닫히면 부르는 쪽이 끈다
+                if (!left) browser.WaitForExit(LeaveWait);
+                return QuietStep.Finished;
+            }
             if (visitor || parts.IsErpOpen() || parts.HasOtherHelper())
             {
                 parts.Gate.Close();
@@ -191,7 +200,7 @@ public sealed class QuietAgent : IDisposable
                 if (!left) browser.WaitForExit(LeaveWait);
                 return QuietStep.Yielded;
             }
-            if (left) return parts.Gate.WasRead ? QuietStep.Finished : Fail(QuietErrors.Start);
+            if (left) return Fail(parts.Gate.WasRead ? QuietErrors.End : QuietErrors.Start);
             var spent = parts.Elapsed() - openedAt;
             if (!parts.Gate.WasRead && spent >= ReadLimit) return Fail(QuietErrors.Start);
             if (spent >= RunLimit) return Fail(QuietErrors.Time);

@@ -34,6 +34,9 @@ public sealed class BitTarget
 public interface IBitSession : IBitDb, IDisposable
 {
     BitTarget Target { get; }
+
+    /// <summary>지금 도는 문장을 끊는다(그 문장은 E-BIT-READ-FAILED로 끝난다). 다른 스레드에서 부르고, 도는 것이 없으면 아무 일도 하지 않는다. 던지지 않는다.</summary>
+    void CancelQuery();
 }
 
 /// <summary>비트 설치 찾기(Precheck.Windows.InstallationLocator). 못 찾으면 BitException(E-BIT-NOT-FOUND).</summary>

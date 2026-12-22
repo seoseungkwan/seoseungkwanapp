@@ -16,13 +16,13 @@ public sealed class QuietState
     {
     }
 
-    internal QuietState(int lateMinutes, DateTime? slot, int tries, bool done, DateTime? openedAt)
+    internal QuietState(int lateMinutes, DateTime? slot, int tries, bool done, DateTime? lastAt)
     {
         LateMinutes = lateMinutes;
         Slot = slot;
         Tries = tries;
         Done = done;
-        OpenedAt = openedAt;
+        LastAt = lastAt;
     }
 
     /// <summary>이 PC의 늦춤 분(0~14). 병원마다 같은 때에 몰리지 않게 처음에 한 번 무작위로 정한다.</summary>
@@ -34,15 +34,19 @@ public sealed class QuietState
     /// <summary>그 때에 연 수.</summary>
     public int Tries { get; }
 
-    /// <summary>그 때를 끝까지 돌았나.</summary>
+    /// <summary>그 때를 끝까지 돌았나(쪽이 알려 줌).</summary>
     public bool Done { get; }
 
-    public DateTime? OpenedAt { get; }
+    /// <summary>마지막으로 열었거나, 못 끝내고 멈춘 때. 도는 중에 도우미가 꺼지면 연 때가 남는다.</summary>
+    public DateTime? LastAt { get; }
 
     /// <summary>slot을 now에 열었다. 같은 때면 수를 더하고, 다른 때면 1부터 센다.</summary>
     public QuietState Opened(DateTime slot, DateTime now) => new QuietState(LateMinutes, slot, Slot == slot ? Tries + 1 : 1, false, now);
 
-    public QuietState Finished() => new QuietState(LateMinutes, Slot, Tries, true, OpenedAt);
+    public QuietState Finished() => new QuietState(LateMinutes, Slot, Tries, true, LastAt);
+
+    /// <summary>끝까지 못 하고 now에 멈췄다(비킴 · 실패).</summary>
+    public QuietState Stopped(DateTime now) => new QuietState(LateMinutes, Slot, Tries, false, now);
 }
 
 /// <summary><c>data\quiet-upload.dat</c>. 다른 저장 파일과 같은 틀(RevisitFile)이고, 없거나 깨졌으면 새로 시작한다. 쓰지 못하면 E-STORE-FAILED.</summary>
@@ -62,7 +66,7 @@ public sealed class QuietStateStore
     public void Save(QuietState state)
     {
         if (state == null) throw new ArgumentNullException(nameof(state));
-        var clear = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, late = state.LateMinutes, slot = Text(state.Slot), tries = state.Tries, done = state.Done, openedAt = Text(state.OpenedAt) });
+        var clear = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, late = state.LateMinutes, slot = Text(state.Slot), tries = state.Tries, done = state.Done, lastAt = Text(state.LastAt) });
         if (!file.TrySave(clear)) throw new BitException(BitErrors.StoreFailed);
     }
 
@@ -72,7 +76,7 @@ public sealed class QuietStateStore
     {
         if (root.ValueKind != JsonValueKind.Object || !Number(root, "late", QuietPlan.MaxLateMinutes, out var late) || !Number(root, "tries", int.MaxValue, out var tries)) return null;
         if (!root.TryGetProperty("done", out var done) || (done.ValueKind != JsonValueKind.True && done.ValueKind != JsonValueKind.False)) return null;
-        return new QuietState(late, When(root, "slot"), tries, done.GetBoolean(), When(root, "openedAt"));
+        return new QuietState(late, When(root, "slot"), tries, done.GetBoolean(), When(root, "lastAt"));
     }
 
     private static bool Number(JsonElement root, string name, int max, out int value)

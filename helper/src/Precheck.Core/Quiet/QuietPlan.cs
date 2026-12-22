@@ -12,7 +12,7 @@ public static class QuietPlan
     /// <summary>도우미가 켜진 뒤 이만큼은 열지 않는다(PC를 막 켠 아침이 가장 바쁘다).</summary>
     public static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(10);
 
-    /// <summary>못 끝낸 때를 다시 여는 간격.</summary>
+    /// <summary>못 끝낸 때를 다시 여는 간격. 비켰거나 실패해 멈춘 때부터 잰다.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>한 때에 여는 수 한도.</summary>
@@ -30,8 +30,8 @@ public static class QuietPlan
     {
         if (state == null) throw new ArgumentNullException(nameof(state));
         if (upFor < FirstDelay) return null;
-        // 앞날에 연 것으로 적혀 있으면(시계가 뒤로 감) 기다리지 않는다
-        if (state.OpenedAt is DateTime opened && opened <= now && now - opened < RetryAfter) return null;
+        // 앞날의 것으로 적혀 있으면(시계가 뒤로 감) 기다리지 않는다
+        if (state.LastAt is DateTime last && last <= now && now - last < RetryAfter) return null;
         var slot = Latest(now.AddMinutes(-state.LateMinutes));
         return state.Slot == slot && (state.Done || state.Tries >= MaxTries) ? (DateTime?)null : slot;
     }

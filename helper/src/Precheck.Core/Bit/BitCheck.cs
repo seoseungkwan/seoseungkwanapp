@@ -69,7 +69,7 @@ public static class BitCheck
 
     private static readonly IReadOnlyDictionary<string, object?> NoArgs = new Dictionary<string, object?>();
 
-    /// <param name="uploadKey">올리기 열쇠 물음(state · read · 맡길 열쇠). 없으면 답에 칸이 없다.</param>
+    /// <param name="uploadKey">올리기 열쇠 물음(state · read · done · 맡길 열쇠). 없으면 답에 칸이 없다.</param>
     public static BitCheckResult Run(BitServices services, string? uploadKey = null)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
@@ -106,7 +106,7 @@ public static class BitCheck
         {
             session?.Dispose();
         }
-        return new BitCheckResult(steps, registration, uploadKey == null ? null : services.UploadKeys?.Answer(uploadKey) ?? "");
+        return new BitCheckResult(steps, registration, uploadKey == null ? null : services.UploadKeys?.Answer(uploadKey, registration?.ProfileId) ?? "");
     }
 
     /// <summary>앞 단계가 실패했으면 그 번호로 실패, 아니면 해 보고 HelperException 번호로 실패. 다음 단계에 넘길 실패 번호를 준다.</summary>
