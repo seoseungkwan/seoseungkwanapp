@@ -1,0 +1,18 @@
+{
+  "status": "approved",
+  "feature": "memo-style-line",
+  "approved_at": "2026-12-22T10:16:21Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6b7c99eed05d4200f0dbfccc2d3ddc55dcb89f226f74005030e37bbb86b62756",
+  "scope": [
+    "src/components/claim/memo/useLearned.test.ts",
+    "src/components/claim/memo/useLearned.ts",
+    "src/components/claim/rows/LearnDialog.test.tsx",
+    "src/components/claim/rows/LearnDialog.tsx",
+    "src/components/settings/phrases/LearnEditor.tsx",
+    "src/lib/precheck/memo/index.ts",
+    "src/lib/precheck/memo/learn.test.ts",
+    "src/lib/precheck/memo/learn.ts"
+  ]
+}
