@@ -224,6 +224,12 @@ export type StatsUisMergeRequest = {
  */
 export type StatsUisSettleRequest = { type: 'uis-settle'; streamId: string; took: boolean }
 
+/**
+ * 화면 → 통계 Worker: 이 PC에 둔 달 자료(자료 불러오기, spec uis-helper AC-18109.4)를 창 메모리에 넣기. 자료는 의사랑 도우미 통로의 포트로만 온다.
+ * span = 볼 기간(걸친 달을 통째로 읽음, null이면 가진 달 모두). 나머지는 uis-merge와 같은 뜻이고 답도 같다(`uis-merged`, 받았는지는 uis-settle)
+ */
+export type StatsUisStoreRequest = Omit<StatsUisMergeRequest, 'type' | 'files'> & { type: 'uis-store'; span: DateRange | null }
+
 /** 화면 → 통계 Worker: 창 메모리 전체로 합본 만들기. 합본 정보 '만든 때' = `{today} {nowHm}`(HH:MM) */
 export type StatsUisHapbonRequest = { type: 'uis-hapbon'; streamId: string; today: string; nowHm: string }
 

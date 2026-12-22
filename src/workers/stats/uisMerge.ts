@@ -20,8 +20,10 @@ export type UisLoad = typeof loadJob
 
 export type UisMergeAsk = Omit<StatsUisMergeRequest, 'type' | 'streamId'>
 
-/** 합친 결과. loaded = 합친 자료로 만든 통계 메모리(덮은 날이 하나도 없으면 null — 앞 메모리를 그대로 둔다) */
-export type UisMerged = { ok: true; store: UisStore; reply: UisMergeReply; loaded: { memory: StatsMemory; bit: BitMemory } | null }
+type UisDrop = Parameters<UisStore['add']>[0]
+
+/** 합친 결과. drop = 이번에 넣은 것(입구가 손으로 넣은 것만 따로 모은다). loaded = 합친 자료로 만든 통계 메모리(덮은 날이 하나도 없으면 null — 앞 메모리를 그대로 둔다) */
+export type UisMerged = { ok: true; store: UisStore; drop: UisDrop; reply: UisMergeReply; loaded: { memory: StatsMemory; bit: BitMemory } | null }
 /** 실패는 번호뿐(예외 글에는 파일 내용이 섞일 수 있다) */
 export type UisMergeOutcome = UisMerged | { ok: false; code: 'E-UIS-MERGE-BIG' | 'E-ANALYZE-FAILED' }
 
@@ -59,11 +61,15 @@ function codeDaysOf(snapshot: UisMergedSnapshot): UisMergeReply['codeDays'] {
 }
 
 /** 한 번에 넣은 파일들을 앞 창 메모리에 더해 다시 만든다. 넘긴 store는 고치지 않는다 */
-export function uisMergeJob(store: UisStore, ask: UisMergeAsk, load: UisLoad): UisMergeOutcome {
+export const uisMergeJob = (store: UisStore, ask: UisMergeAsk, load: UisLoad): UisMergeOutcome =>
+  uisReadsJob(store, () => ask.files.map((slot) => readOne(slot, ask.today)), ask, load)
+
+/** 읽은 파일들(손으로 넣은 엑셀 · 이 PC에 둔 달 자료)을 앞 창 메모리에 더한다. 저장 계획은 이번에 바뀐 것만이다 */
+export function uisReadsJob(store: UisStore, reads: () => UisMergeFileIn[], ask: Omit<UisMergeAsk, 'files'>, load: UisLoad): UisMergeOutcome {
   try {
     const { today, closeToday, groups = [], sunap, monthOnce } = ask
     if (!isYmd(today)) return { ok: false, code: 'E-ANALYZE-FAILED' }
-    const settled = settleMergeBatch(ask.files.map((slot) => readOne(slot, today)))
+    const settled = settleMergeBatch(reads())
     const next = store.add(settled.drop)
     const snapshot = next.snapshot()
     const rows = toStatsRows(snapshot)
@@ -92,7 +98,7 @@ export function uisMergeJob(store: UisStore, ask: UisMergeAsk, load: UisLoad): U
       codeDays: codeDaysOf(snapshot),
       view: loaded?.view ?? null,
     }
-    return { ok: true, store: next, reply, loaded: loaded === null ? null : { memory: loaded.memory, bit: loaded.bit } }
+    return { ok: true, store: next, drop: settled.drop, reply, loaded: loaded === null ? null : { memory: loaded.memory, bit: loaded.bit } }
   } catch {
     return { ok: false, code: 'E-ANALYZE-FAILED' }
   }
