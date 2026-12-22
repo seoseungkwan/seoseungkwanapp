@@ -151,7 +151,7 @@ public class RangeUiTests
     {
         var run = new RunView { Day = "2026-12-06", Step = RunStep.Export, ReportsDone = 3, ByPerson = true, How = RunHow.Range };
         var r = Range();
-        Assert.Equal("ERP 자동 마감 · 기간 채우는 중 (12/01 ~ 12/18)", Texts.RangeRunHead(r));
+        Assert.Equal("의사랑 도우미 · 기간 채우는 중 (12/01 ~ 12/18)", Texts.RangeRunHead(r));
         Assert.Equal("날 6/18 · 12/06 (일)", Texts.RangeDayLine(r, run.Day));
         Assert.Equal("채움 4 · 못 함 1", Texts.RangeCounts(r));
         Assert.Equal("직접 시작해서 마우스와 키보드를 써도 멈추지 않아요. 다만 쉬지 않고 쓰면 못 채우는 칸이 생겨요. 의사랑 통계 화면은 만지지 마세요. 약 50분 남음.", Texts.RangeRunHelp(run, r));
@@ -173,7 +173,7 @@ public class RangeUiTests
             var got = new List<UiCommand>();
             t.Command += got.Add;
             t.Render(st);
-            Assert.Equal("ERP 자동 마감 · 기간 채우는 중 (12/01 ~ 12/18)", t.Head);
+            Assert.Equal("의사랑 도우미 · 기간 채우는 중 (12/01 ~ 12/18)", t.Head);
             var texts = t.AllTexts();
             foreach (var s in new[] { "날 6/18 · 12/06 (일)", "채움 4 · 못 함 1", "의사랑 엑셀 받기 4/6", "내원일별환자현황 아래쪽 표", "마감 숫자 계산", "ERP에 채우기" })
                 Assert.Contains(s, texts);
@@ -185,7 +185,7 @@ public class RangeUiTests
             // 기간이 아닌 회차는 그대로(앞 기간 것이 남아 있어도)
             st.Run = new RunView { Day = "2026-12-19", ReportsDone = 3, MinutesLeft = 3 };
             t.Render(st);
-            Assert.Equal("ERP 자동 마감 · 12/19 채우는 중", t.Head);
+            Assert.Equal("의사랑 도우미 · 12/19 채우는 중", t.Head);
             Assert.DoesNotContain("채움 4 · 못 함 1", t.AllTexts());
         });
     }

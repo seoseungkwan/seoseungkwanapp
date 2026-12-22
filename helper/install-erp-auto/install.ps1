@@ -1,4 +1,4 @@
-﻿# ERP 자동 마감 설치 (spec erp-auto AC-17019.1 · .2, AC-17012.1 · .5, design.md 15절)
+﻿# 의사랑 도우미 설치 (1.0.x 이름 = ERP 자동 마감. spec uis-helper REQ-18117 · spec erp-auto AC-17019.1 · .2, AC-17012.1 · .5, design.md 15절)
 # - 설치.cmd가 부른다. 보통 권한으로 켜지면 그 사용자 SID를 들고 UAC를 꼭 한 번 물어 높은 권한으로 다시 켠다
 # - 높은 권한 쪽 차례: 돌던 것 끄기 → 앱 폴더 복사 → 받는 폴더 줄 → 오류 보고 빼기 → 예약 작업 둘 → 트레이 켜기(첫 설정 창)
 # - 레지스트리는 오류 보고 빼기 두 자리만 쓴다(AC-17021.2)
@@ -145,7 +145,7 @@ function Stop-ErpAuto {
     }
 }
 
-# 바탕화면 바로 가기(AC-17019.9). 못 만들어도 설치는 끝낸다. 제품 폴더에 만들어 복사한다(복사본이 바탕화면 권한을 물려받게)
+# 바탕화면 바로 가기(AC-17019.9 · uis-helper AC-18117.2). 1.0.x가 만든 옛 이름은 새 것을 만든 뒤 지운다. 못 만들어도 설치는 끝낸다. 제품 폴더에 만들어 복사한다(복사본이 바탕화면 권한을 물려받게)
 function Set-DesktopShortcut {
     try {
         $made = Join-Path $productDir 'ErpAuto.lnk'
@@ -154,7 +154,10 @@ function Set-DesktopShortcut {
         $link.Arguments = '/open'
         $link.WorkingDirectory = $appDir
         $link.Save()
-        Copy-Item -LiteralPath $made -Destination (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ERP 자동 마감.lnk') -Force
+        $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+        Copy-Item -LiteralPath $made -Destination (Join-Path $desktop '의사랑 도우미.lnk') -Force
+        $old = Join-Path $desktop 'ERP 자동 마감.lnk'
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
         return $true
     }
     catch { return $false }
@@ -232,11 +235,12 @@ try {
     Open-SettingsWindow
 
     Write-Host ''
-    Write-Host 'ERP 자동 마감을 설치했습니다.' -ForegroundColor Green
+    Write-Host '의사랑 도우미를 설치했습니다.' -ForegroundColor Green
     Write-Host "설치한 곳: $appDir"
-    if ($shortcut) { Write-Host '설정 창은 바탕화면의 [ERP 자동 마감]을 두 번 누르면 열립니다.' }
-    else { Write-Host '바탕화면 아이콘은 못 만들었습니다. 오른쪽 아래 시계 옆 ^ 안의 ERP 자동 마감 아이콘을 두 번 누르면 열립니다.' -ForegroundColor Yellow }
+    if ($shortcut) { Write-Host '설정 창은 바탕화면의 [의사랑 도우미]를 두 번 누르면 열립니다.' }
+    else { Write-Host '바탕화면 아이콘은 못 만들었습니다. 오른쪽 아래 시계 옆 ^ 안의 의사랑 도우미 아이콘을 두 번 누르면 열립니다.' -ForegroundColor Yellow }
     Write-Host '프로그램은 컴퓨터를 켤 때마다 저절로 켜집니다.'
+    Write-Host '다음 새 판부터는 저절로 받습니다.'
     Write-Host '처음 깔았으면 자동 채우기는 꺼져 있습니다. 설정 창에서 [지금 채우기]로 하루를 먼저 해 본 뒤 켜 주세요.'
     Write-Host '앞 판에서 올렸으면 쓰던 설정 그대로입니다.'
 }

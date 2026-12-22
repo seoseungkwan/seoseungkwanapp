@@ -125,17 +125,17 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
     const code = psCode(read(INSTALL))
     expect(code).toMatch(/GetFolderPath\('CommonDesktopDirectory'\)/)
     expect(code).toMatch(/\$link\.Arguments = '\/open'/)
-    expect(code).toContain("'ERP 자동 마감.lnk'")
+    expect(code).toContain("'의사랑 도우미.lnk'")
     inOrder(code, [
       /\.GetTask\('ErpAuto Tray'\)\.Run\(\$null\)/,
       /^\s+\$shortcut = Set-DesktopShortcut\s*$/m,
       /^\s+Open-SettingsWindow\s*$/m,
-      /Write-Host 'ERP 자동 마감을 설치했습니다\.'/,
+      /Write-Host '의사랑 도우미를 설치했습니다\.'/,
     ])
     expect(code).toContain("'Local\\Seoseungkwan.ErpAuto.Tray.Show'")
     // 로그인 때 저절로 켜는 작업에는 창 열기를 넣지 않는다
     expect(read(TRAY_XML)).not.toContain('/open')
-    expect(psCode(read(UNINSTALL))).toContain("'ERP 자동 마감.lnk'")
+    expect(psCode(read(UNINSTALL))).toContain("'의사랑 도우미.lnk'")
     // 바로 가기를 못 지워도 뒤의 받는 폴더 · 설정 묻기까지 간다
     expect(psCode(read(UNINSTALL))).toMatch(/try \{ Remove-Item -LiteralPath \$shortcut -Force \}\s*catch/)
   })
@@ -185,7 +185,7 @@ describe('REQ-17019 설치 — 설치.cmd · install.ps1', () => {
       /Register-ErpTask -Name 'ErpAuto Agent'/,
       /Register-ErpTask -Name 'ErpAuto Tray'/,
       /\.GetTask\('ErpAuto Tray'\)\.Run\(\$null\)/,
-      /Write-Host 'ERP 자동 마감을 설치했습니다\.'/,
+      /Write-Host '의사랑 도우미를 설치했습니다\.'/,
     ])
     // 앱은 zip의 app\ 안 exe 둘이 있어야 깐다
     expect(code).toContain("'ErpAuto.exe'")
@@ -287,7 +287,7 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
     expect(code).toMatch(/\[System\.IO\.FileAttributes\]::ReparsePoint/)
     expect(code).toMatch(/cmd\.exe'\) \/c rd \/s \/q/)
     // 설정 · 기록 · 브라우저 프로필(%LOCALAPPDATA%\Seoseungkwan\ErpAuto)은 묻고 지운다
-    const ask = code.search(/Read-Host '설정 · 기록 · ERP 창 로그인도 지울까요\? \(y\/n\)'/)
+    const ask = code.search(/Read-Host '설정 · 기록 · 불러온 의사랑 자료 · ERP 창 로그인도 지울까요\? \(y\/n\)'/)
     const userData = code.search(/Join-Path \$UserLocalAppData 'Seoseungkwan\\ErpAuto'/)
     expect(ask).toBeGreaterThan(0)
     expect(userData).toBeGreaterThan(0)
@@ -303,14 +303,15 @@ describe('REQ-17019 지우기 — uninstall.ps1', () => {
 })
 
 describe('REQ-17019 zip — make-zip.ps1', () => {
-  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 erp-auto-1.0.6.zip을 만든다', () => {
+  it('AC-17019.1 make-zip.ps1은 트레이 · 일꾼 빌드 결과로 서명 없는 uis-helper-<판>.zip을 만든다(서명은 uis-helper.yml)', () => {
     const code = psCode(read(MAKE_ZIP))
-    expect(code).toMatch(/\[string\]\$Version = '1\.0\.6'/)
     expect(code).toContain("'helper/src/ErpAuto.Tray/bin/Release/net48'")
     expect(code).toContain("'helper/src/ErpAuto.Agent/bin/Release/net48'")
-    expect(code).toMatch(/dotnet build helper\/ErpAuto\.sln -c Release/)
-    expect(code).toMatch(/"erp-auto-\$Version\.zip"/)
-    expect(code).toMatch(/Compress-Archive -Path "\$stage\\\*" -DestinationPath \$zip/)
+    expect(code).toMatch(/foreach \(\$project in @\('helper\/src\/ErpAuto\.Tray', 'helper\/src\/ErpAuto\.Agent'\)\)/)
+    expect(code).toMatch(/"uis-helper-\$Version\.zip"/)
+    // 이름은 app/ErpAuto.exe 모양(역슬래시면 도우미가 새 판으로 받지 않음)
+    expect(code).toContain(".Replace('\\', '/')")
+    expect(code).not.toContain('Compress-Archive')
     // zip 맨 위: 설치.cmd · install.ps1 · uninstall.ps1 · README.md · tasks\ · app\
     for (const name of ['설치.cmd', 'install.ps1', 'uninstall.ps1', 'README.md']) expect(code).toContain(`'${name}'`)
     expect(code).toMatch(/'tasks'/)
@@ -318,7 +319,6 @@ describe('REQ-17019 zip — make-zip.ps1', () => {
     // exe 둘이 없으면 만들지 않는다
     expect(code).toContain("'ErpAuto.exe'")
     expect(code).toContain("'ErpAutoAgent.exe'")
-    // 1판은 서명하지 않는다
     expect(code).not.toMatch(/openssl|\.sig\b|SignData|HELPER_SIGN_KEY/i)
   })
 
@@ -335,7 +335,8 @@ describe('REQ-17011 누르기 바로 앞 확인 — 소스 차례', () => {
   const driver = () => read('helper/src/ErpAuto.Fstat/FstatDriver.cs').replace(/\r\n/g, '\n')
 
   it('AC-17011.7 [검색]은 기다림이 다 끝난 뒤 두 칸이 그날인지 보고 바로 누른다', () => {
-    expect(driver()).toMatch(/\n {8}OnDay\(pickers, from, to\);[^\n]*\n {8}PressPosted\(button\);/)
+    // 사이에는 '검색 중' 깃발 한 줄만 있을 수 있다(기다리지 않음)
+    expect(driver()).toMatch(/\n {8}OnDay\(pickers, from, to\);[^\n]*\n(?: {8}_searching = true;\n)? {8}PressPosted\(button\);/)
   })
 
   it("AC-17011.6 '아니요'는 제목이 저장 확인인 창에서만, 저장을 누른 뒤 멈추면 딴 데 저장됐는지 본다(AC-17011.16)", () => {

@@ -20,6 +20,7 @@ internal sealed class DoorCommands
     private readonly Func<bool> lost;
     private readonly Func<PullSession?> pull;
     private readonly Action<PullSession> setPull;
+    private readonly Action use;
     /// <summary>이 연결이 못 쓰는 까닭. null = 짝을 맺음</summary>
     private string? refusal = DoorErrors.NotPaired;
     /// <summary>짝을 맺은 때의 자료 도장. 그 뒤 [병원 연결 지우기]를 누르면 달라진다</summary>
@@ -27,27 +28,30 @@ internal sealed class DoorCommands
     /// <summary>이 연결이 연 불러오기</summary>
     private PullSession? mine;
 
-    public DoorCommands(DoorParts parts, Dispatcher dispatcher, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull)
+    public DoorCommands(DoorParts parts, Dispatcher dispatcher, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull, Action use)
     {
         this.parts = parts;
         this.dispatcher = dispatcher;
         this.lost = lost;
         this.pull = pull;
         this.setPull = setPull;
+        this.use = use;
     }
 
     private static readonly JsonObject Nothing = new();
+    /// <summary>웹이 붙어 있는 동안 내내 부르는 상태 읽기. '쓰는 중'으로 치지 않는다(AC-18116.6)</summary>
+    private const string StateName = "uis.state";
 
     public void Register(CommandTable table)
     {
-        Hello.Register(dispatcher, table, HelloMode.Direct, version: TrayState.ProductVersion);
+        Hello.Register(dispatcher, table, HelloMode.Direct, () => parts.OnHello(), TrayState.ProductVersion);
         dispatcher.Register("uis.pair", (r, sink) =>
         {
             Pair(Text(r, "clinic"));
             sink.Send(Envelope.Result(r.Id, new JsonObject { ["paired"] = true }));
         });
 
-        On("uis.state", _ => DoorState.Of(parts.Engine.Facts(), parts.Update(), (parts.Store.QuietDone != null, parts.QuietDue())));
+        On(StateName, _ => DoorState.Of(parts.Engine.Facts(), parts.Update(), (parts.Store.QuietDone != null, parts.QuietDue())));
 
         On("uis.pull.start", Start);
         On("uis.pull.sheet", r => Ask(r, PullAsk.Sheet(Text(r, "report"), Text(r, "grid"), Text(r, "from"), Text(r, "to"), r.Args.TryGetProperty("pick", out var pick) ? pick.GetInt32() : null)));
@@ -107,6 +111,7 @@ internal sealed class DoorCommands
     {
         if (refusal == null && stamp != parts.Store.Stamp) refusal = DoorErrors.NotPaired;
         if (refusal != null) throw new HelperException(refusal);
+        if (cmd != StateName) use();
         var session = mine;
         session?.Enter();
         try { run(r, sink); }

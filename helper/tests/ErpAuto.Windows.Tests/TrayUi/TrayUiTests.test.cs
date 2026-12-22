@@ -64,13 +64,13 @@ public class TrayUiTests
         {
             using var f = new SettingsForm();
             f.Render(Sample());
-            Assert.Equal("ERP 자동 마감 (의사랑)", f.Text);
+            Assert.Equal("의사랑 도우미", f.Text);
             Assert.Equal(new[] { "자동 채우기", "코드 설정", "ERP 연결", "기록" }, f.TabNames);
             var texts = f.AllTexts();
-            foreach (var t in new[] { "의사랑", "통계 로그인됨", "ERP", "로그인됨", "다음 채우기: 오늘 12/19(금) 19:30", "설정 내보내기", "설정 가져오기", "저장", "판 1.0.0 · 새 판은 새 zip으로 깔아요" })
+            foreach (var t in new[] { "의사랑", "통계 로그인됨", "ERP", "로그인됨", "다음 채우기: 오늘 12/19(금) 19:30", "설정 내보내기", "설정 가져오기", "저장", "판 1.0.0 · 새 판은 저절로 받아요" })
                 Assert.Contains(t, texts);
         });
-        Assert.Equal("판 1.0.0 · 새 판은 새 zip으로 깔아요", Texts.VersionLine("1.0.0"));
+        Assert.Equal("판 1.0.0 · 새 판은 저절로 받아요", Texts.VersionLine("1.0.0"));
     }
 
     [Fact]
@@ -231,13 +231,13 @@ public class TrayUiTests
             st.Phase = TrayPhase.Waiting;
             st.Wait = new WaitView { Day = "2026-12-19" };
             t.Render(st);
-            Assert.Equal("ERP 자동 마감 · 12/19 채우기 기다리는 중", t.Head);
+            Assert.Equal("의사랑 도우미 · 12/19 채우기 기다리는 중", t.Head);
             Assert.Equal("PC를 쓰는 중이라 기다리고 있어요. 2분 동안 아무도 안 쓰면 시작해요.", t.Body);
             Assert.Equal(new[] { "오늘은 건너뛰기", "지금 시작" }, t.Buttons);
             st.Phase = TrayPhase.Running;
             st.Run = new RunView { Day = "2026-12-19", ReportsDone = 3, MinutesLeft = 3 };
             t.Render(st);
-            Assert.Equal("ERP 자동 마감 · 12/19 채우는 중", t.Head);
+            Assert.Equal("의사랑 도우미 · 12/19 채우는 중", t.Head);
             Assert.Equal(new[] { "멈추기" }, t.Buttons);
             st.Phase = TrayPhase.Done;
             st.Done = new DoneView { Day = "2026-12-19", Cells = 46, ManualCells = 3 };
@@ -432,7 +432,7 @@ public class TrayUiTests
         Assert.Null(Texts.ImportSettings(Encoding.UTF8.GetBytes("{\"x\":1}"), current));
         var big = new byte[64 * 1024 + 1];
         Assert.Null(Texts.ImportSettings(big, current));
-        Assert.Equal("이 파일은 ERP 자동 마감 설정 파일이 아니에요.", Texts.ImportBad);
+        Assert.Equal("이 파일은 의사랑 도우미 설정 파일이 아니에요.", Texts.ImportBad);
         Assert.Equal("ERP자동마감_설정.json", Texts.ExportFileName);
         Sta(() =>
         {

@@ -1,4 +1,4 @@
-﻿# ERP 자동 마감 지우기 (spec erp-auto AC-17019.4)
+﻿# 의사랑 도우미 지우기 (1.0.x 이름 = ERP 자동 마감. spec uis-helper REQ-18117 · spec erp-auto AC-17019.4)
 # - 예약 작업 둘 · 앱 폴더 · 받는 폴더 · 오류 보고 빼기 줄을 지운다. 설정 · 기록 · ERP 창 프로필(%LOCALAPPDATA%\Seoseungkwan\ErpAuto)은 물은 뒤에만 지운다
 # - 지울 때 다시 지점(이음점)을 따라가지 않는다: 칸마다 보고, 폴더 지우기는 이음점을 따라가지 않는 rd로 한다
 # - 보통 권한으로 켜지면 그 사용자 LOCALAPPDATA를 들고 관리자 허락을 한 번 묻는다
@@ -65,11 +65,13 @@ try {
     $productDir = Join-Path ${env:ProgramFiles(x86)} 'Seoseungkwan\ErpAuto'
     Remove-ErpFolder $productDir @((Join-Path ${env:ProgramFiles(x86)} 'Seoseungkwan'))
 
-    # 바탕화면 바로 가기(AC-17019.9)
-    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ERP 자동 마감.lnk'
-    if (Test-Path -LiteralPath $shortcut) {
-        try { Remove-Item -LiteralPath $shortcut -Force }
-        catch { Write-Host '바탕화면의 ERP 자동 마감 아이콘은 못 지웠습니다. 직접 지워 주세요.' -ForegroundColor Yellow }
+    # 바탕화면 바로 가기(AC-17019.9). 1.0.x가 만든 옛 이름도 지운다
+    foreach ($name in @('의사랑 도우미.lnk', 'ERP 자동 마감.lnk')) {
+        $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $name
+        if (Test-Path -LiteralPath $shortcut) {
+            try { Remove-Item -LiteralPath $shortcut -Force }
+            catch { Write-Host '바탕화면의 의사랑 도우미 아이콘은 못 지웠습니다. 직접 지워 주세요.' -ForegroundColor Yellow }
+        }
     }
 
     # 3. 받는 폴더(ErpAuto\out). 맨 위 Seoseungkwan은 비었을 때만 지운다
@@ -87,12 +89,12 @@ try {
     if (Test-Path -LiteralPath $werDumps) { Remove-Item -LiteralPath $werDumps -Recurse -Force }
 
     Write-Host ''
-    Write-Host 'ERP 자동 마감 프로그램과 예약 작업 · 받는 폴더 · 오류 보고 빼기를 지웠습니다.' -ForegroundColor Green
+    Write-Host '의사랑 도우미 프로그램과 예약 작업 · 받는 폴더 · 오류 보고 빼기를 지웠습니다.' -ForegroundColor Green
 
     # 5. 설정 · 기록 · ERP 창 프로필은 묻고 지운다
     $userData = Join-Path $UserLocalAppData 'Seoseungkwan\ErpAuto'
     if (Test-Path -LiteralPath $userData) {
-        $answer = Read-Host '설정 · 기록 · ERP 창 로그인도 지울까요? (y/n)'
+        $answer = Read-Host '설정 · 기록 · 불러온 의사랑 자료 · ERP 창 로그인도 지울까요? (y/n)'
         if ($answer -match '^\s*[yY]') {
             if (Test-Reparse $userData) {
                 Write-Host '설정 폴더가 이음점이라 지우지 않았습니다.' -ForegroundColor Yellow

@@ -64,10 +64,12 @@ public sealed class AgentOptions
     public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
     /// <summary>아래 표가 늦게 바뀔 때의 기다림(자료 불러오기)</summary>
     public Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
+    /// <summary>새 판 받기(spec uis-helper REQ-18116). 없으면 `update`를 거절한다</summary>
+    public UpdateSwap? Update { get; set; }
 }
 
 /// <summary>
-/// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `codes-year` · `cancel`, `update`(2판)와 표 밖은 `E-AUTO-PIPE-BAD`.
+/// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `codes-year` · `cancel`, `update`는 새 판을 확인하고 말하기를 끝낸다(바꾸기는 Program). 표 밖은 `E-AUTO-PIPE-BAD`.
 /// 답은 숫자 · 번호뿐(AC-17003.3). 자료 불러오기 `sheet` · `rx`(spec uis-helper)만 엑셀 바이트를 조각으로 넘긴다. 관이 끊기면 `cancel`과 같이 멈추고 회차 폴더를 지운다(AC-17003.8)
 /// </summary>
 public sealed class AgentSession
@@ -114,6 +116,9 @@ public sealed class AgentSession
     {
         CancellationTokenSource? work = null;
         Task? running = null;
+        // 새 판 zip 한 줄이 수십 MB라 읽기만 버퍼를 거친다(쓰기는 관에 바로)
+        var input = _o.Update == null ? _pipe : new BufferedStream(_pipe, 64 * 1024);
+        var max = _o.Update == null ? PipeLine.RequestMax : PipeLine.UpdateMax;
         try
         {
             for (;;)
@@ -121,15 +126,17 @@ public sealed class AgentSession
                 string? line;
                 try
                 {
-                    line = PipeLine.Read(_pipe, PipeLine.RequestMax);
+                    line = PipeLine.Read(input, max);
                 }
                 catch (Exception e) when (e is IOException || e is ObjectDisposedException || e is InvalidOperationException)
                 {
                     break;
                 }
                 if (line == null) break;
-                var parsed = AgentMessages.ParseRequest(line);
+                var parsed = AgentMessages.ParseRequest(line, _o.Update != null);
                 var request = parsed.Request;
+                // 긴 줄은 새 판뿐이다. 그 밖은 지금처럼 끊는다(AC-17003.7)
+                if (request?.Command != AgentCommand.Update && Encoding.UTF8.GetByteCount(line) > PipeLine.RequestMax) break;
                 if (request == null)
                 {
                     if (parsed.Id == 0) break;
@@ -182,6 +189,11 @@ public sealed class AgentSession
                                 throw;
                             }
                         });
+                        break;
+                    case AgentCommand.Update when _o.Update != null:
+                        var refused = _working ? AutoErrors.Busy : _o.Update.Stage(request);
+                        Send(refused == null ? AgentMessages.Ok(request.Id) : AgentMessages.Fail(request.Id, refused));
+                        if (refused == null) return;
                         break;
                     default:
                         Send(AgentMessages.Fail(request.Id, AutoErrors.PipeBad));

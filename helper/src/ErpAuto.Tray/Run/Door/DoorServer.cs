@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using ErpAuto.Core.Contracts;
 using Precheck.Core.Input;
 using Precheck.Core.Protocol;
@@ -21,6 +22,8 @@ public sealed class DoorParts
     public Func<(string Version, bool Applying)> Update { get; set; } = () => (TrayState.ProductVersion, false);
     /// <summary>uis.state의 quiet.due: 지금 저절로 불러올 때인가(REQ-18118, TASK-13이 넣는다)</summary>
     public Func<bool> QuietDue { get; set; } = () => false;
+    /// <summary>웹앱이 붙어 hello를 함(새 판 알아보기). 바로 돌아와야 한다</summary>
+    public Action OnHello { get; set; } = () => { };
     /// <summary>짝을 맺거나 지움(도우미 창을 새로 그림)</summary>
     public Action PairChanged { get; set; } = () => { };
     /// <summary>불러오기 중 이만큼 아무 명령이 없으면 닫는다(AC-18105.3)</summary>
@@ -42,6 +45,8 @@ public sealed class DoorServer : IDisposable
     private readonly CommandTable table = CommandTable.Parse(DoorTable.EmbeddedBytes());
     /// <summary>지금(또는 마지막) 불러오기. 하나뿐이다(회차 스레드가 하나)</summary>
     private volatile PullSession? pull;
+    /// <summary>웹앱이 붙었거나 상태 읽기 말고 다른 명령을 쓴 마지막 때(UTC 틱)</summary>
+    private long used;
 
     /// <param name="port">시험만 다른 번호를 준다. 없으면 표의 47614</param>
     /// <param name="sameUser">같은 윈도 사용자 검사. 시험만 바꾼다</param>
@@ -62,14 +67,23 @@ public sealed class DoorServer : IDisposable
     /// <summary>짝을 맺은 병원이 있나</summary>
     public bool Paired => parts.Store.HasPair;
 
+    /// <summary>
+    /// 새 판으로 바꿔도 되나(AC-18116.6): 붙은 웹앱이 없거나, 붙어만 있고 quiet 동안 hello · uis.pair · uis.state 말고 명령이 없었다.
+    /// 회차 · 불러오기 중인지는 여기서 보지 않는다(RunQueue가 막음)
+    /// </summary>
+    public bool Free(TimeSpan quiet) => !Attached || parts.Now().UtcTicks - Interlocked.Read(ref used) >= quiet.Ticks;
+
+    private void Use() => Interlocked.Exchange(ref used, parts.Now().UtcTicks);
+
     public void Start() => server.Start();
 
     private Dispatcher Connect(HostSignal signal)
     {
         var dispatcher = new Dispatcher(table);
+        Use();
         // 새 연결은 앞 연결이 보내다 만 조각에 이어 붙지 않는다
         parts.Store.DropParts();
-        new DoorCommands(parts, dispatcher, () => signal.ConnectionLost, () => pull, p => pull = p).Register(table);
+        new DoorCommands(parts, dispatcher, () => signal.ConnectionLost, () => pull, p => pull = p, Use).Register(table);
         return dispatcher;
     }
 

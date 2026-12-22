@@ -98,7 +98,7 @@ function expectAc(ac: string) {
 describe('erp-auto TASK-6 트레이 화면 (파일 글자)', () => {
   it('AC-17014.1 화면 글은 Ui/Texts.cs 한 곳, 판 글은 1판 글', () => {
     const texts = readFileSync(path.join(HELPER, 'src', 'ErpAuto.Tray', 'Ui', 'Texts.cs'), 'utf8')
-    expect(texts).toContain('새 판은 새 zip으로 깔아요')
+    expect(texts).toContain('새 판은 저절로 받아요')
     expect(texts).not.toContain('새 판은 저절로 바뀌어요')
   })
 

@@ -18,6 +18,8 @@ public sealed class RunQueue : IDisposable
     /// <summary>줄에 Tick이 하나 들어 있음</summary>
     private int tickQueued;
     private int disposed;
+    /// <summary>새 판을 넘겨 곧 끝난다: 줄에 남은 것도 돌리지 않는다</summary>
+    private volatile bool closed;
 
     public RunQueue(RunEngine engine)
     {
@@ -93,6 +95,13 @@ public sealed class RunQueue : IDisposable
         return picked.Wait(wait) || Interlocked.CompareExchange(ref state, dropped, waiting) != waiting;
     }
 
+    /// <summary>새 판을 일꾼에게 넘긴 바로 뒤(spec uis-helper REQ-18116): 끝날 때까지 새 회차를 시작하지 않는다</summary>
+    public void Close()
+    {
+        closed = true;
+        work.CompleteAdding();
+    }
+
     /// <summary>지금 줄에 든 것이 다 돌 때까지 기다린다(시험 · 끝낼 때)</summary>
     public bool Flush(TimeSpan timeout)
     {
@@ -105,6 +114,7 @@ public sealed class RunQueue : IDisposable
     {
         foreach (var action in work.GetConsumingEnumerable())
         {
+            if (closed) continue;
             try
             {
                 action(engine);

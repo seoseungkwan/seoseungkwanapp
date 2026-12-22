@@ -29,12 +29,20 @@ public class GuardTests
                 Assert.NotEqual("System.Net.Http", r.Name);
             }
         }
-        var src = AgentKit.AgentSource();
-        foreach (var bad in new[] { "HttpClient", "WebClient", "Socket", "WebRequest", "System.Net.Http", "Precheck" })
-            Assert.DoesNotContain(bad, src);
+        var network = new[] { "HttpClient", "WebClient", "Socket", "WebRequest", "System.Net.Http" };
+        // 새 판 확인 파일은 소스로만 잇는다(AC-17012.4 · 17018.3): 그 이름 하나 말고는 Precheck 글자가 없다
+        var src = AgentKit.AgentSource().Replace("using Precheck.Core.Update;", "");
+        foreach (var bad in network.Concat(new[] { "Precheck" })) Assert.DoesNotContain(bad, src);
         var proj = File.ReadAllText(Path.Combine(AgentKit.Root(), "helper", "src", "ErpAuto.Agent", "ErpAuto.Agent.csproj"));
         Assert.DoesNotContain("Precheck.Core.csproj", proj);
         Assert.DoesNotContain("Precheck.Windows.csproj", proj);
+        var linked = System.Text.RegularExpressions.Regex.Matches(proj, "<Compile Include=\"([^\"]+)\"").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(new[] { "PackageCheck", "SemVer", "UpdateHosts", "UpdateKey", "UpdateManifest", "UpdateProduct" }.Select(n => "../Precheck.Core/Update/" + n + ".cs"), linked);
+        foreach (var file in linked)
+        {
+            var text = File.ReadAllText(Path.Combine(AgentKit.Root(), "helper", "src", "ErpAuto.Agent", file));
+            foreach (var bad in network) Assert.DoesNotContain(bad, text);
+        }
     }
 
     [Fact]

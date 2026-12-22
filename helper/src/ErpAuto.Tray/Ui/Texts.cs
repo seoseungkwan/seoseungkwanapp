@@ -87,19 +87,19 @@ public sealed class CodeSection
 /// </summary>
 public static class Texts
 {
-    public const string Title = "ERP 자동 마감 (의사랑)";
+    public const string Title = "의사랑 도우미";
     public static readonly IReadOnlyList<string> Tabs = new[] { "자동 채우기", "코드 설정", "ERP 연결", "기록" };
     public const string Export = "설정 내보내기";
     public const string Import = "설정 가져오기";
     public const string Save = "저장";
     public const string ExportFileName = "ERP자동마감_설정.json";
     public const int ImportMaxBytes = 64 * 1024;
-    public const string ImportBad = "이 파일은 ERP 자동 마감 설정 파일이 아니에요.";
+    public const string ImportBad = "이 파일은 의사랑 도우미 설정 파일이 아니에요.";
     public const string CloseAsk = "저장하지 않은 것이 있어요. 저장할까요?";
     public const string DontSave = "저장 안 함";
     public const string Cancel = "취소";
 
-    public static string VersionLine(string version) => $"판 {version} · 새 판은 새 zip으로 깔아요";
+    public static string VersionLine(string version) => $"판 {version} · 새 판은 저절로 받아요";
 
     // 자동 채우기 탭(AC-17014.2)
     public const string AutoGroup = "저절로 채우기";
@@ -395,9 +395,9 @@ public static class Texts
     public const string RetryNow = "지금 다시";
     public const string RetryDay = "다시 하기";
 
-    public static string WaitHead(string day) => $"ERP 자동 마감 · {Ymd.MonthDay(day)} 채우기 기다리는 중";
+    public static string WaitHead(string day) => $"의사랑 도우미 · {Ymd.MonthDay(day)} 채우기 기다리는 중";
     public const string WaitBody = "PC를 쓰는 중이라 기다리고 있어요. 2분 동안 아무도 안 쓰면 시작해요.";
-    public static string RunHead(string day) => $"ERP 자동 마감 · {Ymd.MonthDay(day)} 채우는 중";
+    public static string RunHead(string day) => $"의사랑 도우미 · {Ymd.MonthDay(day)} 채우는 중";
 
     public static readonly IReadOnlyList<string> ReportNames = new[]
     {
@@ -435,7 +435,7 @@ public static class Texts
 
     // 기간 채우는 중 · 기간 끝 알림(AC-17023.4 · 17023.5, 시안 rangerun · rangedone)
     private static string Span(RangeView r) => $"({Mmdd(r.Start)} ~ {Mmdd(r.End)})";
-    public static string RangeRunHead(RangeView r) => $"ERP 자동 마감 · 기간 채우는 중 {Span(r)}";
+    public static string RangeRunHead(RangeView r) => $"의사랑 도우미 · 기간 채우는 중 {Span(r)}";
     public static string RangeDayLine(RangeView r, string day) => $"날 {r.K}/{r.N} · {DayText(day)}";
     public static string RangeCounts(RangeView r) => $"채움 {r.Filled} · 못 함 {r.Failed.Count}";
 
@@ -538,6 +538,8 @@ public static class Texts
     public const string RunStopped = "멈췄어요";
     /// <summary>웹앱이 자료를 불러오는 동안의 '다음' 글(spec uis-helper AC-18105.4)</summary>
     public const string Pulling = "웹앱에서 의사랑 자료를 불러오는 중이에요. 저절로 채우기는 끝난 뒤에 해요.";
+    /// <summary>새 판을 넘기는 동안의 '다음' 글(spec uis-helper REQ-18116)</summary>
+    public const string Updating = "새 판으로 바꾸는 중이에요. 잠깐 뒤 저절로 다시 켜져요.";
 
     /// <summary>회차마다 한 줄(그 회차의 마지막 줄, 기간 채우기는 날마다), 최근 것이 위</summary>
     public static IReadOnlyList<LogRow> LogRows(IReadOnlyList<LogLine> lines)

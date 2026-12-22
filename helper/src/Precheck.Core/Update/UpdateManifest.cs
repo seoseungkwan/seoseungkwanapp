@@ -65,20 +65,20 @@ public sealed class UpdateManifest
     public byte[] SignatureBytes() => (byte[])signature.Clone();
 
     /// <summary>판 X.Y.Z의 릴리스 zip 주소.</summary>
-    public static string ZipUrl(string version) => ReleasePrefix + version + "/precheck-helper-" + version + ".zip";
+    public static string ZipUrl(string version) => UpdateProduct.Bit.ZipUrl(version);
 
     /// <summary>이 알림 파일 판이 지금 판보다 높은가(AC-10808.3). 지금 판을 못 읽으면 false.</summary>
     public bool IsNewerThan(string? currentVersion) => SemVer.TryParse(currentVersion, out var current) && Number > current;
 
-    /// <summary>알림 파일 바이트(UTF-8, 앞 BOM 허용) → 알림 파일. 비었거나 64KB를 넘거나 모양이 틀리면 null.</summary>
-    public static UpdateManifest? Parse(byte[]? bytes)
+    /// <summary>알림 파일 바이트(UTF-8, 앞 BOM 허용) → 알림 파일. 비었거나 64KB를 넘거나 모양이 틀리면 null. product가 없으면 비트 도우미.</summary>
+    public static UpdateManifest? Parse(byte[]? bytes, UpdateProduct? product = null)
     {
         if (bytes == null || bytes.Length == 0 || bytes.Length > UpdateHosts.ManifestMaxBytes) return null;
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
         try
         {
             using var doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(bytes, start, bytes.Length - start));
-            return FromRoot(doc.RootElement);
+            return FromRoot(doc.RootElement, product ?? UpdateProduct.Bit);
         }
         catch (JsonException)
         {
@@ -86,7 +86,18 @@ public sealed class UpdateManifest
         }
     }
 
-    private static UpdateManifest? FromRoot(JsonElement root)
+    /// <summary>
+    /// 판 · 해시 · 서명 글자만으로(의사랑 도우미 일꾼이 관으로 받은 것, spec uis-helper REQ-18116). 주소는 그 판의 정해진 주소다. 모양이 틀리면 null.
+    /// </summary>
+    public static UpdateManifest? Of(string? version, string? sha256, string? signature, UpdateProduct product)
+    {
+        if (version == null || sha256 == null || signature == null) return null;
+        if (!SemVer.TryParse(version, out var number) || !IsLowerHex64(sha256)) return null;
+        var bytes = StrictBase64(signature);
+        return bytes == null ? null : new UpdateManifest(version, number, product.ZipUrl(version), sha256, signature, bytes);
+    }
+
+    private static UpdateManifest? FromRoot(JsonElement root, UpdateProduct product)
     {
         if (root.ValueKind != JsonValueKind.Object) return null;
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -99,16 +110,8 @@ public sealed class UpdateManifest
         }
         if (values.Count != Keys.Length) return null;
 
-        var version = values["version"];
-        if (!SemVer.TryParse(version, out var number)) return null;
-        var url = values["url"];
-        if (!string.Equals(url, ZipUrl(version), StringComparison.Ordinal)) return null;
-        var sha256 = values["sha256"];
-        if (!IsLowerHex64(sha256)) return null;
-        var signatureText = values["signature"];
-        var signature = StrictBase64(signatureText);
-        if (signature == null) return null;
-        return new UpdateManifest(version, number, url, sha256, signatureText, signature);
+        var manifest = Of(values["version"], values["sha256"], values["signature"], product);
+        return manifest != null && string.Equals(values["url"], manifest.Url, StringComparison.Ordinal) ? manifest : null;
     }
 
     private static bool IsLowerHex64(string text)

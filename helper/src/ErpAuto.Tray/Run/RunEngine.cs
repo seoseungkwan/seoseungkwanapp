@@ -175,6 +175,8 @@ public sealed class RunEngine
 
     /// <summary>웹앱의 자료 불러오기가 이 스레드를 쥠(spec uis-helper REQ-18105)</summary>
     private volatile bool pulling;
+    /// <summary>새 판을 일꾼에게 넘기는 중(spec uis-helper REQ-18116)</summary>
+    private volatile bool updating;
     /// <summary>[의사랑에서 다시 받기]가 도는 중</summary>
     private volatile bool refreshing;
     /// <summary>ERP 단계 안의 자리: 3 창 열기 · 4 칸 채우기 · 5 저장 확인(웹의 다섯 단계, AC-18114.2)</summary>
@@ -192,7 +194,7 @@ public sealed class RunEngine
             Settings = settings,
             CanTurnOn = store.ReadState(today).FirstNowDone,
             Uis = uis,
-            Busy = pulling ? "pull" : refreshing || codesRun != null ? "codes" : busy ? "erp" : null,
+            Busy = updating ? null : pulling ? "pull" : refreshing || codesRun != null ? "codes" : busy ? "erp" : null,
             Run = run,
             Range = busy ? RangeNow() : null,
             FillStep = run?.Step == RunStep.Fill ? fillStep : 0,
@@ -215,10 +217,15 @@ public sealed class RunEngine
     /// 웹앱의 자료 불러오기 한 번(AC-18105.1 · 18105.4): 끝날 때까지 이 스레드를 쥔다. 그동안 시간표 · 다른 회차는 시작하지 않고,
     /// 저절로 채울 때가 지났으면 끝난 뒤 다음 Tick이 놓친 회차 규칙대로 돈다
     /// </summary>
-    public void RunPull(Action body)
+    public void RunPull(Action body) => Hold(body, on => pulling = on);
+
+    /// <summary>새 판 넘기기: 불러오기처럼 이 스레드를 쥐어 그동안 다른 회차가 시작하지 않는다(AC-18116.3)</summary>
+    public void RunUpdate(Action body) => Hold(body, on => updating = on);
+
+    private void Hold(Action body, Action<bool> mark)
     {
         busy = true;
-        pulling = true;
+        mark(true);
         AwakeOn();
         try
         {
@@ -228,7 +235,7 @@ public sealed class RunEngine
         finally
         {
             AwakeOff();
-            pulling = false;
+            mark(false);
             busy = false;
             SafePublish();
         }
@@ -1313,6 +1320,7 @@ public sealed class RunEngine
 
     private string NextLine(ErpAutoSettings s, ErpAutoState st, DateTimeOffset now)
     {
+        if (updating) return Ui.Texts.Updating;
         if (pulling) return Ui.Texts.Pulling;
         if (phase == TrayPhase.Running && runView != null) return ScheduleText.Running(runView.Day);
         if (phase == TrayPhase.Waiting && waitView != null) return ScheduleText.Waiting(waitView.Day, waitView.Since);

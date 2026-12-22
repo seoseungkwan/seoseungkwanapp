@@ -188,6 +188,21 @@ describe('config.matcher', () => {
     },
   )
 
+  // 의사랑 도우미의 새 판 알림 파일도 같다(uis-helper design.md 8절). 첫 릴리스 전에는 404가 그대로 가야 도우미가 '새 판 없음'으로 안다
+  it.each(['/uis-helper-update/latest.json', '/uis-helper-update/latest.json?t=1'])(
+    'AC-18116.1 %s는 middleware를 거치지 않는다(로그인 안 해도 /login으로 돌리지 않는다)',
+    (path) => {
+      expect(matches(path)).toBe(false)
+    },
+  )
+
+  it.each(['/uis-helper-update', '/uis-helper-updatex/latest.json', '/x/uis-helper-update/latest.json', '/Uis-Helper-Update/latest.json', '/uis-helper'])(
+    'AC-18116.1 %s는 그대로 middleware를 거친다',
+    (path) => {
+      expect(matches(path)).toBe(true)
+    },
+  )
+
   // 빼는 것은 helper-update/로 시작하는 경로뿐이다 — 비슷한 이름·다른 곳의 같은 이름·다른 화면은 그대로 거친다
   it.each([
     '/helper-update',

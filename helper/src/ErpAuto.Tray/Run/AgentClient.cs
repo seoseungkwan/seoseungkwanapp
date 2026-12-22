@@ -68,6 +68,8 @@ public sealed class AgentClient : IAgentLink, IPullLink
     public static readonly TimeSpan ExportTimeout = TimeSpan.FromHours(2);
     public static readonly TimeSpan ShortTimeout = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan StartWait = TimeSpan.FromSeconds(30);
+    /// <summary>새 판 zip을 보내고 일꾼이 확인해 풀 때까지</summary>
+    public static readonly TimeSpan UpdateTimeout = TimeSpan.FromMinutes(2);
     /// <summary>[멈추기] 뒤 일꾼 답을 기다리는 때(AC-17016.2). 지나면 관을 끊는다</summary>
     public static readonly TimeSpan CancelGrace = TimeSpan.FromMinutes(2);
     /// <summary>cancel 한 줄 쓰기가 이 안에 안 끝나면(관이 막힘) 더 기다리지 않고 끊는다</summary>
@@ -104,7 +106,42 @@ public sealed class AgentClient : IAgentLink, IPullLink
     }
 
     /// <summary>자료 불러오기(spec uis-helper REQ-18105)가 부탁 여럿에 쓸 관을 연다. 못 열면 null과 까닭 번호</summary>
-    public IPullPipe? OpenPull(out string? code)
+    public IPullPipe? OpenPull(out string? code) => Open(out code) is AgentPipe pipe ? new AgentPull(pipe, cancelGrace) : null;
+
+    /// <summary>
+    /// 새 판 넘기기(spec uis-helper REQ-18116). 일꾼이 해시 · 서명 · 판을 스스로 다시 보고 받았으면 null, 아니면 까닭 번호.
+    /// 받은 일꾼은 이 트레이가 끝나기를 기다리므로 부른 쪽은 바로 끝나야 한다
+    /// </summary>
+    public string? HandUpdate(string version, string sha256, string sig, byte[] zip)
+    {
+        using var pipe = Open(out var code);
+        if (pipe == null) return code;
+        var id = NextId();
+        code = AutoErrors.Agent;
+        var talk = Spawn("ErpAuto.Update", () =>
+        {
+            try
+            {
+                lock (pipe.WriteLock) PipeLine.Write(pipe.Stream, AgentMessages.UpdateRequest(id, version, sha256, sig, zip));
+                var input = new BufferedStream(pipe.Stream, ReadBuffer);
+                while (PipeLine.Read(input, PipeLine.ReplyMax) is string line)
+                {
+                    var reply = AgentMessages.ParseReply(line);
+                    if (reply?.Id != id) continue;
+                    code = reply.Ok ? null : reply.Code ?? AutoErrors.Agent;
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // 끊긴 관 · 한도 넘은 줄: 못 넘긴 것(E-AUTO-AGENT). 어떤 예외든 트레이를 죽이지 않는다
+            }
+        });
+        return talk.Join(UpdateTimeout) ? code : AutoErrors.Agent;
+    }
+
+    /// <summary>관을 열고 상대를 본다. 못 열면 null과 까닭 번호</summary>
+    private AgentPipe? Open(out string? code)
     {
         code = null;
         var watch = Stopwatch.StartNew();
@@ -126,7 +163,7 @@ public sealed class AgentClient : IAgentLink, IPullLink
             return null;
         }
         code = PeerRule.Check(pipe.ServerExe, installDir, pipe.OwnerSid);
-        if (code == null) return new AgentPull(pipe, cancelGrace);
+        if (code == null) return pipe;
         pipe.Dispose();
         return null;
     }
