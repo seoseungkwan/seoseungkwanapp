@@ -34,27 +34,33 @@ internal sealed class GridColumn
     private readonly IAccessible grid;
     private readonly List<IAccessible> cells;
 
-    private GridColumn(IntPtr window, IAccessible grid, List<IAccessible> cells, List<string> texts)
+    private GridColumn(IntPtr window, IAccessible grid, List<IAccessible> cells, List<string> texts, List<string> others)
     {
         this.window = window;
         this.grid = grid;
         this.cells = cells;
         Texts = texts;
+        Others = others;
     }
 
     /// <summary>고를 수 있는 줄의 칸 글, 위에서부터.</summary>
     public IReadOnlyList<string> Texts { get; }
 
+    /// <summary>같은 줄의 둘째 열 글(also를 줬을 때만, Texts와 같은 차례).</summary>
+    public IReadOnlyList<string> Others { get; }
+
     /// <summary>제목이 caption인 열을 읽는다. 표나 열을 하나로 찾지 못하거나 읽다 실패하면 null이다.</summary>
-    public static GridColumn? Read(IntPtr window, string caption)
+    public static GridColumn? Read(IntPtr window, string caption, string? also = null)
     {
         try
         {
             var grid = AccessibleOf(window);
             if (grid == null) return null;
             int? column = null;
+            int? second = null;
             var cells = new List<IAccessible>();
             var texts = new List<string>();
+            var others = new List<string>();
             var emptyRun = 0;
             foreach (var child in ChildrenInChunks(grid))
             {
@@ -62,21 +68,30 @@ internal sealed class GridColumn
                 if (column == null)
                 {
                     // 첫 줄은 머리글이다: 칸 값이 열 제목이다
-                    column = GridPick.Column(Children(row, 0, int.MaxValue).Select(cell => cell is IAccessible header ? ValueOf(header) : "").ToList(), caption);
-                    if (column == null) return null;
+                    var captions = Children(row, 0, int.MaxValue).Select(cell => cell is IAccessible header ? ValueOf(header) : "").ToList();
+                    column = GridPick.Column(captions, caption);
+                    if (also != null) second = GridPick.Column(captions, also);
+                    if (column == null || (also != null && second == null)) return null;
                     continue;
                 }
+                // 한 줄이라도 못 읽으면 어느 줄이 비었는지 모른다: 모두 못 읽은 것으로 한다
                 var one = Children(row, column.Value, 1);
-                if (one.Count != 1 || one[0] is not IAccessible found) continue;
+                if (one.Count != 1 || one[0] is not IAccessible found) return null;
                 var state = StateOf(found);
                 if ((state & StateSelectable) == 0 || (state & StateInvisible) != 0) continue;
                 var text = ValueOf(found);
                 cells.Add(found);
                 texts.Add(text);
+                if (second != null)
+                {
+                    var next = Children(row, second.Value, 1);
+                    if (next.Count != 1 || next[0] is not IAccessible other) return null;
+                    others.Add(ValueOf(other));
+                }
                 emptyRun = text.Trim().Length > 0 ? 0 : emptyRun + 1;
                 if (emptyRun >= EmptyRunToStop) break;
             }
-            return column == null ? null : new GridColumn(window, grid, cells, texts);
+            return column == null ? null : new GridColumn(window, grid, cells, texts, others);
         }
         catch (Exception e) when (IsAccessError(e))
         {

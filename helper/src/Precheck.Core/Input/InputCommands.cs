@@ -105,7 +105,7 @@ public static class InputCommands
 
         var journal = services.OpenJournal(registration);
         var batch = InputBatch.Prepare(items, visits, journal, code);
-        var outcome = batch.Stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services);
+        var outcome = (batch.Stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services)).TellExtras(items);
 
         if (outcome.Results.Count > 0)
         {

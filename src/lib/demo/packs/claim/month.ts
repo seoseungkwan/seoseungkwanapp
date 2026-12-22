@@ -8,6 +8,13 @@ import { trendOf } from './trend'
 
 const HISTORY_DAYS = 365
 const TREND_DAYS = 364
+/** 특정내역은 이 날수보다 오래된 진료에만 비트에 들어 있다: 요즘 며칠은 체험하는 사람이 적어 볼 자리다 */
+const NOTED_AFTER = 2
+/** 비트에 든 처방 단위 특정내역(지어낸 글). 관절수압팽창술은 정한 처방(clinic.ts note_codes)에 없어 '비트에 특정내역이 있는 처방'으로 보인다 */
+const LINE_NOTES: Record<string, string> = {
+  도수: '통증과 관절 운동 범위 제한으로 도수치료 시행함.',
+  MM410: '관절 운동 범위 제한이 있어 관절수압팽창술 시행함.',
+}
 
 /** 차트 글 앞에 붙는 머리말(진료 기록에 적는 차례 S · O · A · P) */
 const HEAD: Record<DemoVisit['notes'][number]['kind'], string> = { subj: 'S) ', exam: 'O) ', img: 'O) ', dx: 'A) ', plan: 'P) ' }
@@ -90,6 +97,13 @@ export function claimMonth(args: Row, w: DemoWorld): BitAnswer {
     .filter((row) => row.c.length > 0)
   const doctorRows = new Map(visits.map((visit) => [`${visit.chart}|${visit.date}|${visit.doctor}`, [visit.chart, visit.date, visit.doctor]]))
 
+  // 의료급여 진료와 처방 단위 특정내역(helper 0.31.0, specs/dx-input)
+  const medicaid = visits.filter((visit) => w.patient(visit.chart)?.insurance.startsWith('의료급여')).map((visit) => visit.key)
+  const notedUntil = addDays(w.today, -NOTED_AFTER)
+  const lineNotes = visits
+    .filter((visit) => compareYmd(visit.date, notedUntil) < 0)
+    .flatMap((visit) => [...new Set(visit.orders.map((order) => order.code))].filter((code) => code in LINE_NOTES).map((code) => [visit.key, code, LINE_NOTES[code]]))
+
   return text({
     version: 1,
     period,
@@ -105,6 +119,8 @@ export function claimMonth(args: Row, w: DemoWorld): BitAnswer {
     catalog: CATALOG,
     visitDoctors: [...doctorRows.values()],
     doctors: w.doctors.filter((doctor) => visits.some((visit) => visit.doctor === doctor.id)).map((doctor) => [doctor.id, doctor.name]),
+    medicaid,
+    lineNotes,
   })
 }
 

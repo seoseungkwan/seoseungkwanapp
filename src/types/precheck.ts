@@ -120,6 +120,10 @@ export type ClaimMonthJson = {
   historyStats: { invalidRows: number; invalidCodes: number; truncated: number }
   dxTrend: { visits: number; invalidRows: number; truncated: number; codes: TrendCodeRaw[]; suggestions: TrendSuggestionRaw[] }
   catalog: HospitalCatalog
+  /** 의료급여(비트 보험 51 보호1종 · 52 보호2종) 진료의 내원번호(specs/dx-input, 도우미 0.31.0). 옛 도우미이거나 못 읽었으면 두 칸 모두 없다 */
+  medicaid?: string[]
+  /** 처방 단위 특정내역(JX999): [내원번호, 처방코드, 글] */
+  lineNotes?: [string, string, string][]
 }
 
 // ── 점검용 모양(design.md 6-3). 원본 전역 값 VISITS·RXDATA·NEW_MEDICORE_DIAGNOSES·HIST.byChart를 하나로 묶는다 ──────
@@ -207,7 +211,26 @@ export type ClaimMonth = {
   hasDx: boolean
   /** 진료의 이름표: 코드 → 이름(모르면 null, claim-learn AC-9317.2 doctors). 진료의 칸이 없는 옛 도우미 답이면 칸이 없다(빈 표로 읽는다) */
   doctorNames?: Map<string, string | null>
+  /** 의료급여 진료의 내원번호(specs/dx-input AC-18504.1). lineNotes와 함께만 있다. 없으면 특정내역 · 상병 넣기를 쓰지 않는다(AC-18504.2) */
+  medicaid?: ReadonlySet<string>
+  /** 비트에 이미 있는 처방 단위 특정내역: 내원번호 → 처방코드(대문자) → 글 */
+  lineNotes?: ReadonlyMap<string, ReadonlyMap<string, string>>
 }
+
+// ── 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input, lib/precheck/extras.ts) ──────────
+
+/** 특정내역을 넣을 처방코드 한 줄. 의원 설정(sam_check_settings.note_codes)이고 환자 정보가 아니다 */
+export type NoteCode = { code: string; name: string }
+/** 환자 상세의 '특정내역 메모' 칸 하나. inBit은 비트에 있는 글(이 화면에서 넣은 글 포함), sent는 지금 글을 이미 넣었다는 뜻이다 */
+export type ExtraNote = { code: string; name: string; text: string; inBit?: string; sent?: true }
+/** '넣을 상병' 한 줄. n은 우리 의원이 쓴 수(적어 더한 코드는 0), more는 세부 코드로 넣어야 해 고를 수 없음, on은 골랐음, sent는 이미 넣었음 */
+export type ExtraPick = { code: string; name: string; n: number; more?: true; on: boolean; sent?: true }
+/** 진료 하나의 두 칸. medicaid면 청구메모만 넣는 보호환자라 두 칸이 비어 있다(AC-18504.1) */
+export type VisitExtra = { medicaid: boolean; notes: ExtraNote[]; picks: ExtraPick[] }
+/** 목록에 없는 비트 특정내역 처방(AC-18501.4): 코드 · 이름(모르면 빈 글) · 건수 */
+export type NoteSuggest = { code: string; name: string; count: number }
+/** 끝 답의 특정내역 · 상병 한 줄(design.md 1절). code는 처방코드 또는 상병코드 */
+export type ExtraResult = { kind: 'note' | 'dx'; code: string; state: 'done' | 'already' | 'skip' | 'check'; reason?: string }
 
 /** 점검 결과 한 줄(design.md 6-3, 규칙 엔진 TASK-10이 채운다) */
 export type Finding = {
@@ -249,6 +272,7 @@ export type ClaimMemosJson = { version: 1; period: DateRange; truncated: boolean
  * store.load의 달 하나(helper Store/WorkStore.Load). 도우미는 안쪽을 보지 않고 웹이 정한다.
  * drafts: 내원번호 → 사람이 고친 글. done: 내원번호 → 완료 때의 글(글이 아니면 표시일 뿐 메모로 쓰지 않는다). 같은 진료에 둘 다 있으면 drafts가 앞선다.
  * done에는 붙임 기록도 있다(clinic-profile AC-6611.3): 키 ' appendedFrom:' + 내원번호(공백으로 시작해 내원번호와 겹치지 않는다) → [뒤에 붙이기]로 넣을 때 본 앞 글(끝 공백 뺌, 글자)
+ * 특정내역 · 상병(specs/dx-input)도 빈칸으로 시작하는 열쇠다: ' note:' + 내원번호|처방코드(대문자) → 글, ' dx:' + 내원번호 → 상병코드(쉼표). drafts는 적은 것 · 고른 것, done은 넣은 것이고 메모 완료가 아니다
  * journal: 내원번호 → 입력 기록의 마지막 상태(writing·done·skipped·skippedByHand·check·writeUnconfirmed, 도우미만 쓴다)
  */
 export type StoreMonthJson = { drafts: Record<string, string>; done: Record<string, string | boolean>; journal: Record<string, string> }
@@ -354,7 +378,7 @@ export type ChartLine = { kind: ChartLineKind | null; text: string }
 /** 메모 목록에서 보이는 처방 한 줄(AC-2601.2): 코드 사전 종류(시술·약제·기타)·짧은 이름·총투여량(못 읽으면 null)·급여 */
 export type RxRow = { kind: 'proc' | 'drug' | 'other'; code: string; name: string; short: string; qty: number | null; benefit: boolean }
 /** 대상 고르기에 넣는 진료 한 줄: 비교 상태 + 차트번호·이름·처방 코드·처방 이름·규칙 경고 있음 + 열린 줄에 보일 증상·처방내역(화면에만, 보내지 않는다) */
-export type TargetVisit = VisitMemo & { chart: string; name: string; rx: readonly string[]; rxNames: readonly string[]; warned: boolean; chartLines: readonly ChartLine[]; rxRows: readonly RxRow[] }
+export type TargetVisit = VisitMemo & { chart: string; name: string; rx: readonly string[]; rxNames: readonly string[]; warned: boolean; chartLines: readonly ChartLine[]; rxRows: readonly RxRow[]; /** 특정내역 메모 · 넣을 상병(specs/dx-input). 그 기능을 쓸 수 없으면 칸이 없다 */ extra?: VisitExtra }
 /**
  * 목록 한 줄. sameDay는 같은 사람 같은 날 진료 수, foundByPc는 도우미가 찾아낸 직접 입력(AC-018.13). chip은 입력할 사람에게만 있다.
  * done은 완료(완료 표시·입력 기록 done, 또는 비트 메모가 우리 메모와 같음, AC-3104.4). 복사로 완료해 자리를 지키는 줄은 입력할 사람에 있어도 done이 켜져 있고 입력 묶음에는 들지 않는다
@@ -362,7 +386,9 @@ export type TargetVisit = VisitMemo & { chart: string; name: string; rx: readonl
 export type TargetRow = TargetVisit & { replaces?: string; sameDay: number; foundByPc: boolean; chip: '새 메모' | '메모 바꿈' | null; done: boolean }
 export type CodeChip = { code: string; name: string; count: number }
 /** 고른 조건의 결과(AC-018.26). problem은 고르는 즉시 보이는 안내(AC-018.9~AC-018.11·AC-018.20·AC-018.23), code는 묶음과 함께 보낼 코드(날짜별은 null), replacing은 입력할 사람 가운데 다른 메모가 바뀌는 수 */
-export type InputTargets = { problem: string | null; range: DateRange | null; code: string | null; batch: TargetRow[]; left: { reason: LeftReason; rows: TargetRow[] }[]; chips: CodeChip[]; typedOverChip: boolean; replacing: number }
+export type InputTargets = { problem: string | null; range: DateRange | null; code: string | null; batch: TargetRow[]; left: { reason: LeftReason; rows: TargetRow[] }[]; chips: CodeChip[]; typedOverChip: boolean; replacing: number; extras?: TargetExtras }
+/** 특정내역 · 상병을 넣을 사람(specs/dx-input AC-18505.3): 넣을 특정내역이 있는 사람 수 · 상병이 있는 사람 수 · 메모 없이 그것만 넣을 사람(내원번호, 날짜 차례). 그 기능을 쓸 수 없으면 칸이 없다 */
+export type TargetExtras = { notes: number; dx: number; only: string[] }
 /** 메모 표 한 줄(AC-018.1). done은 완료, unsaved는 아직 PC에 저장되지 않은 고친 글, afterEntry는 비트 메모를 받은 뒤 입력을 마친 사람(AC-018.25) */
 export type MemoTableRow = VisitMemo & { chart: string; name: string; rxNames: readonly string[]; edited: boolean; missing: string[]; done: boolean; unsaved: boolean; afterEntry: boolean }
 /** 쓰다 멈춘 사람 한 줄(AC-018.16). known: 자료에 있음 · noData: 자료에 없음(이름도 차트번호도 모른다) · outside: 불러온 기간 밖. date를 모르면 month만 보인다. reason은 입력에서 빠질 까닭 */
@@ -382,6 +408,8 @@ export type MemoScreenView = {
   defaultPhrases?: true
   /** 손 간 정도(claim-learn AC-9318.1). Worker는 늘 싣는다(화면 시험 자료가 지금 모양 그대로 되게 칸은 없어도 된다) */
   handStats?: HandStats
+  /** 비트에 특정내역이 있는데 목록에 없는 처방(specs/dx-input AC-18501.4). 그 기능을 쓸 수 없으면 칸이 없다 */
+  noteSuggest?: NoteSuggest[]
 }
 /** 손 간 정도(claim-learn design.md 5-2절): 고른 기간의 메모가 필요한 진료 수 · 학습이 쓰인 메모 수 · 사람이 고친 글이 있는 진료 수 */
 export type HandStats = { need: number; learned: number; edited: number }
@@ -439,7 +467,7 @@ export type FirstLearnKind = { key: string; name: string; count: number; done: b
 /** 입력을 시작하는 단추: [비트에 입력]·[빼고 N명 입력] · '지난번 건너뜀'의 [다시 하기] · 결과의 [다시 하기] · [이어서 하기] · [이어서 입력] · [직접 확인했어요] */
 export type InputWhat = 'selection' | 'held' | 'retry' | 'resume' | 'continueStuck' | 'byHand'
 /** 결과 한 줄. 자료에 없는 진료는 name·chart가 null이다(자리 채움 값을 보이지 않는다, AC-018.15·AC-018.16). retry는 [다시 하기]에 드는 사람 */
-export type InputResultLine = { key: string; date: string | null; month: string; name: string | null; chart: string | null; result: string; reason: string; previousMemo?: string; memo?: string; retry: boolean }
+export type InputResultLine = { key: string; date: string | null; month: string; name: string | null; chart: string | null; result: string; reason: string; previousMemo?: string; memo?: string; retry: boolean; /** 특정내역 · 상병 결과(specs/dx-input AC-18509.3). 보내지 않았으면 칸이 없다 */ extras?: ExtraResult[] }
 /** 입력 결과 보기 모양(AC-018.4·AC-018.21·AC-018.22). entered는 넣은 수, left는 남은 수, firstNoAsk는 이번 답에서 묻지 않기가 켜졌을 때 아직 바꾸지 않은 수(켜지지 않았으면 null) */
 export type InputResultView = { status: 'finished' | 'cancelled' | 'stopped'; code: string | null; reason: string | null; fields: string[]; done: InputResultLine[]; check: InputResultLine[]; skipped: InputResultLine[]; uncounted: number; retry: number; entered: number; left: number; firstNoAsk: number | null }
 
@@ -537,6 +565,15 @@ export type PrecheckFromScreen =
   | { type: 'memoCopied'; visitKey: string; text: string }
   /** [완료 풀기]: 완료 표시로 된 완료를 푼다(AC-3104.2) */
   | { type: 'memoUndone'; visitKey: string }
+  /**
+   * 특정내역을 넣을 처방코드와 쓸 수 있는지(specs/dx-input AC-18501.5 · AC-18504.2). on은 연결된 도우미가 EXTRA_HELPER 이상이라는 뜻, hide는 점검 결과에서 안 보는 규칙 번호(그 추천은 뺀다).
+   * 받지 않으면 두 칸이 없고 아무것도 더 보내지 않는다. 답은 없고 다음 memoView부터 쓴다
+   */
+  | { type: 'noteCodes'; on: boolean; codes: readonly NoteCode[]; hide?: readonly string[] }
+  /** 특정내역 메모 칸에 쓴 글(AC-18502.2). 그 PC의 작업 파일로만 간다. 답은 memoSave다 */
+  | { type: 'noteEdit'; visitKey: string; code: string; text: string }
+  /** 넣을 상병을 고르거나 뺀다(AC-18503.1 · AC-18503.2). 답은 memoSave다 */
+  | { type: 'dxPick'; visitKey: string; code: string; on: boolean }
   | { type: 'storeBlock' }
   | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection }
   | { type: 'inputExcel'; ask: number }

@@ -459,10 +459,12 @@ export function MemoDetail(props: {
   why?: ReactNode
   /** 저절로 학습 띠(AC-9301.1). 화면이 그 진료일 때만 그려 넘긴다 */
   learnBand?: ReactNode
+  /** 특정내역 메모 · 넣을 상병 칸(ExtraBoxes, specs/dx-input). 보일 것이 있을 때만 화면이 그려 넘긴다 */
+  extras?: ReactNode
 }) {
   const { row, group, groupName, position, tableRow, canPrev, canNext, onPrev, onNext, status, copying, failed, copyDisabled, undoDisabled } = props
   const { editing, locked, reading, startBlocked, showUnsaved, heldCount, card, canAppend = false, onCopy, onUndone, onEdit, onEditDone, onApprove, onHeldRetry } = props
-  const { onFill, onDrug, onWhy, why, learnBand, copiedName = '', mark = '◈' } = props
+  const { onFill, onDrug, onWhy, why, learnBand, extras, copiedName = '', mark = '◈' } = props
   // 우리 메모가 있는 사람이면 고칠 수 있다. 글을 다 지워 '메모 없음'으로 간 사람도 다시 쓸 수 있다(AC-3105.2). 복사는 화면이 빈 글이면 막는다(canCopy)
   const editable = row.hasMemo
   // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 우리 메모가 있고 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7)
@@ -543,6 +545,8 @@ export function MemoDetail(props: {
   const leftMost = Math.max(0, ...checking.map((tag) => tag.left))
   const twice = row.sameDay > 1
   const bands = Boolean(learnBand) || checking.length > 0 || twice
+  /** 메모 두 칸 아래에 띠나 특정내역 · 상병 칸이 있다: 두 칸이 높이를 반씩 쓰지 않고 내용대로 쌓인다 */
+  const stacked = bands || Boolean(extras)
 
   // lg(1024px) 이상은 머리 한 줄 + 아래 세 칸(① 단추 상자·메모 ② 증상 ③ 처방, claim-memo-fit AC-4803.1~AC-4803.6).
   // DOM 차례는 그대로 두고 lg: class(contents·order·grid)로만 모양을 바꾼다. lg 미만은 지금 모양 그대로다
@@ -639,7 +643,7 @@ export function MemoDetail(props: {
           {/* 같은 크기 두 칸: 한 줄에 우리 메모 | 비트 메모 카드, 그 아래 줄에 우리 메모 칸의 알림 글(AC-3105.3).
               lg 이상은 세로로 우리 메모 → 알림 글 → 비트 메모 카드(order)이고 두 칸이 남은 높이를 반씩 쓴다(AC-4803.3).
               아래에 띠가 있으면 반씩 나누지 않고 내용 높이대로 한 줄씩 쌓는다(lg:grid-cols-1): 띠가 두 칸을 덮지 않고 글도 칸 안에서 잘리지 않으며, 넘치면 ① 칸이 세로로 스크롤된다(claim-learn AC-9301.1) */}
-          <div className={bands ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
+          <div className={stacked ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
             {/* 고치는 칸을 여는 단추는 없다: 이 칸을 누르면(Enter도) 그 자리에서 연다(claim-memo-tune AC-9417.1·AC-9417.3). 열 수 있을 때만 글 커서·옅은 올림 테두리·Tab 초점이 있다 */}
             <div
               ref={memoBox}
@@ -681,6 +685,7 @@ export function MemoDetail(props: {
               </div>
             )}
           </div>
+          {extras}
           {/* 띠는 흐름 안에서 차례로 쌓이고 줄지 않는다(shrink-0). 넘치면 ① 칸이 스크롤된다 */}
           {bands && (
             <div className="flex shrink-0 flex-col gap-2">

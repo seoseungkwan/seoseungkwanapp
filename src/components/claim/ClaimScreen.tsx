@@ -28,6 +28,7 @@ import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
 import type { MemoHeadline } from './memo/headline'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
+import { useNoteCodes } from './memo/useNoteCodes'
 import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
 import { ResultStep } from './ResultStep'
@@ -283,6 +284,7 @@ export function ClaimScreen({
   // 메모 설정 저절로 맞추기(specs/memo-auto design.md 0 · 11-1): 새 불러오기의 점검 앞 · 뒤 차례와 메모 칸 띠. 띠 단추가 설정을 바꾸면 지금 결과를 다시 점검한다
   const recheckNow = useRef<() => void>(() => {})
   const ruleHide = useRuleHide()
+  const noteCodes = useNoteCodes() // 특정내역을 넣을 처방코드(specs/dx-input REQ-18501). 메모 칸이 Worker에 넘긴다
 
   // 처방별 필요 상병(claim-own-dx AC-15203.2): 읽은 병원 짝. 아직 못 읽었으면 null
   const [ownPairs, setOwnPairs] = useState<SamPair[] | null>(null)
@@ -927,6 +929,8 @@ export function ClaimScreen({
           onFirstOpened={() => setFirstNext(false)}
           autoBand={autoBands && <AutoBand state={autoBands} onRevert={revertAuto} onAnswer={answerAuto} onClose={closeAuto} />}
           hideDefaultBand={hidesDefaultBand(autoBands)}
+          noteCodes={noteCodes}
+          hiddenRules={ruleHide.hidden}
         />
       )}
     </div>

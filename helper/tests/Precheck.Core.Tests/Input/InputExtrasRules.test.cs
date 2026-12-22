@@ -73,7 +73,34 @@ public class InputExtrasRuleTests
     [InlineData("줄번호단위()", "", false)]
     public void NoteWindowCode(string tab, string code, bool same) => Assert.Equal(same, NoteWindowRules.IsFor(tab, code));
 
-    [Theory(DisplayName = "AC-18507.2 구분 칸 글은 JX999로 시작해야 한다")]
+    [Fact(DisplayName = "AC-18508.1 화면의 상병 목록이 비트에 저장된 것과 같을 때만 친다(점 · 대소문자 · 차례는 안 가림)")]
+    public void DxListSameAsStored()
+    {
+        Assert.True(GridPick.SameDx(new[] { "M54.56", "S335", "", "" }, new[] { "s335", "M5456" }));
+        Assert.True(GridPick.SameDx(new[] { "", "" }, new string[0]));
+        Assert.False(GridPick.SameDx(new[] { "M5456", "S335" }, new[] { "M5456" }));
+        Assert.False(GridPick.SameDx(new[] { "", "" }, new[] { "M5456" }));
+        Assert.False(GridPick.SameDx(new[] { "M5456", "M5456" }, new[] { "M5456", "S335" }));
+    }
+
+    [Fact(DisplayName = "AC-18508.1 넣은 코드가 한 줄로 보이고 상병명칭이 있고 앞의 상병이 그대로일 때만 들어간 것이다")]
+    public void DxRowTaken()
+    {
+        string[] Cells(params string[] cells) => cells;
+        var before = Cells("M5456", "S33.5", "", "");
+        Assert.True(GridPick.DxTaken(before, Cells("M5456", "S33.5", "M48.06", ""), Cells("가", "나", "다", ""), "M4806"));
+        Assert.False(GridPick.DxTaken(before, Cells("M5456", "S33.5", "M4806", ""), Cells("가", "나", "", ""), "M4806"));
+        Assert.False(GridPick.DxTaken(before, Cells("M4806", "S33.5", "", ""), Cells("가", "나", "", ""), "M4806"));
+        Assert.False(GridPick.DxTaken(before, Cells("M5456", "M4806", "", ""), Cells("가", "나", "", ""), "M4806"));
+        Assert.False(GridPick.DxTaken(before, before, Cells("가", "나", "", ""), "M4806"));
+        Assert.False(GridPick.DxTaken(before, Cells("M5456", "S33.5", "M4806", "M4806"), Cells("가", "나", "다", "라"), "M4806"));
+    }
+
+    [Theory(DisplayName = "AC-18507.2 구분 칸 글은 JX999이거나 '기타내역'이어야 한다")]
+    [InlineData("기타내역(JX999)", true)]
+    [InlineData("기타 내역", true)]
+    [InlineData("MX999 기타내역", false)]
+    [InlineData("AJX999", false)]
     [InlineData("JX999 기타내역", true)]
     [InlineData("[JX999] 기타내역", true)]
     [InlineData("jx999", true)]

@@ -80,6 +80,18 @@ public sealed class InputOutcome
     public InputOutcome WithExcluded(IReadOnlyList<InputItem> items, IReadOnlyList<InputResult> results) =>
         new InputOutcome(Status, Code, Reason, Fields, results.Concat(Results).ToList(), Unconfirmed, items);
 
+    /// <summary>특정내역 · 상병을 보냈는데 그 줄이 없는 사람(미리 빠짐 · 멈춘 뒤 미처리)에게 넣지 않은 까닭을 단다(dx-input AC-18509.1).</summary>
+    public InputOutcome TellExtras(IReadOnlyList<InputItem> items)
+    {
+        if (!items.Any(item => item.HasExtras)) return this;
+        InputResult Tell(InputResult result)
+        {
+            var item = result.Extras != null ? null : items.FirstOrDefault(one => one.HasExtras && string.Equals(one.VisitKey, result.VisitKey, StringComparison.Ordinal));
+            return item == null ? result : result.WithExtras(ExtrasRunner.AllSkipped(item, result.Reason));
+        }
+        return new InputOutcome(Status, Code, Reason, Fields, Results.Select(Tell).ToList(), Unconfirmed, Excluded);
+    }
+
     public static InputOutcome Cancelled() => new InputOutcome(InputStatus.Cancelled, null, null, null, null);
 
     /// <summary>번호를 바꾼 복사본(결과를 저장하지 못했을 때).</summary>

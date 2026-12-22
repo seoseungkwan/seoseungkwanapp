@@ -93,7 +93,7 @@ describe('AC-14005.1 청구 화면', () => {
       .find((button) => /12\/14.*새 메모/.test(button.textContent!))!
     await userEvent.click(person)
     await userEvent.click(memoBox().querySelector('p')!)
-    const box = within(detail()).getByRole('textbox') as HTMLTextAreaElement
+    const box = within(detail()).getByRole('textbox', { name: /우리 메모 고치기$/ }) as HTMLTextAreaElement
     const text = `${box.value} 경과 설명함.`
     await userEvent.type(box, ' 경과 설명함.')
     await userEvent.click(within(detail()).getByRole('heading', { level: 3 }))

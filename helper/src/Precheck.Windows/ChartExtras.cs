@@ -25,6 +25,7 @@ internal sealed class ChartExtras : IChartExtras
     private const string DxGrid = "cfgMain";
     private const string DxPanel = "BitByungList";
     private const string DxCaption = "상병코드";
+    private const string DxNameCaption = "상병명칭";
     private const string SaveButton = "btnSave";
     private const string ButtonPanel = "pnlButton";
 
@@ -53,7 +54,11 @@ internal sealed class ChartExtras : IChartExtras
     private const string KeyHeld = "키보드가 눌려 있어 넣지 않았습니다";
     private const string NoOrderRow = "비트 처방 표에서 그 처방 줄을 하나로 찾지 못해 넣지 않았습니다";
     private const string NoMenuItem = "처방 우클릭 메뉴에서 특정내역을 찾지 못해 넣지 않았습니다";
-    private const string OtherNoteWindow = "그 처방의 빈 특정내역 창이 아니라 넣지 않았습니다";
+    private const string OtherNoteWindow = "그 처방의 특정내역 창이 아니라 넣지 않았습니다";
+    private const string OtherNoteKind = "특정내역 창에서 JX999(기타내역)를 고르지 못해 넣지 않았습니다";
+    private const string NoteBoxFull = "특정내역 창에 이미 글이 있어 넣지 않았습니다";
+    private const string PatientChanged = "넣는 사이 비트의 환자가 바뀌어 넣지 않았습니다";
+    private const string DxOther = "비트 상병 표가 저장된 상병과 달라 넣지 않았습니다. 고치던 상병이 있으면 먼저 저장해 주세요.";
     private const string NoteRefused = "특정내역 칸이 글을 받지 않아 넣지 않았습니다";
     private const string NoDxGrid = "비트 상병 표를 찾지 못해 넣지 않았습니다";
     private const string NoDxRow = "비트 상병 표에 빈 줄이 없어 넣지 않았습니다";
@@ -62,9 +67,11 @@ internal sealed class ChartExtras : IChartExtras
     private const int MenuWaitMs = 3000;
     private const int NoteOpenWaitMs = 8000;
     private const int NoteReadyWaitMs = 3000;
+    private const int KindWaitMs = 1000;
     private const int AddedWaitMs = 1500;
     private const int CloseWaitMs = 5000;
     private const int DxRowWaitMs = 3000;
+    private const int DxGridWaitMs = 3000;
     private const int SaveOnWaitMs = 2000;
     private const int SaveReadyWaitMs = 5000;
 
@@ -75,6 +82,10 @@ internal sealed class ChartExtras : IChartExtras
     private const int BusyDialogWaitMs = 30000;
     private const int NextDialogWaitMs = 5000;
     private const int DialogGoneWaitMs = 3000;
+
+    /// <summary>창이 막 떴을 때는 글과 단추가 아직 없을 수 있다.</summary>
+    private const int DialogReadyWaitMs = 1500;
+    private const int NoButtonId = 7;
     private const int MaxDialogs = 3;
     private const int PollMs = 50;
 
@@ -83,10 +94,17 @@ internal sealed class ChartExtras : IChartExtras
     private const int RoleMenuPopup = 0x0B;
     private const int RoleMenuItem = 0x0C;
 
+    private const uint GaRoot = 2;
     private const uint WmCommand = 0x0111;
     private const uint BmClick = 0x00F5;
     private const uint EmSetSel = 0x00B1;
     private const uint EmReplaceSel = 0x00C2;
+    private const uint CbGetCount = 0x0146;
+    private const uint CbGetLbText = 0x0148;
+    private const uint CbGetLbTextLen = 0x0149;
+    private const uint CbSetCurSel = 0x014E;
+    private const int CbnSelChange = 1;
+    private const int MaxKinds = 200;
     private const uint SmtoAbortIfHung = 0x0002;
 
     private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
@@ -112,12 +130,12 @@ internal sealed class ChartExtras : IChartExtras
 
     // ── 특정내역 ───────────────────────────────────────────
 
-    public ExtraStep EnterNote(string code, string text)
+    public ExtraStep EnterNote(string code, string text, Func<bool> samePatient)
     {
         var cursor = ScreenInput.Cursor();
         try
         {
-            return Note(code, text);
+            return Note(code, text, samePatient);
         }
         finally
         {
@@ -125,7 +143,7 @@ internal sealed class ChartExtras : IChartExtras
         }
     }
 
-    private ExtraStep Note(string code, string text)
+    private ExtraStep Note(string code, string text, Func<bool> samePatient)
     {
         var main = outpatient();
         if (!Ready(main)) return ExtraStep.Stop(Unknown);
@@ -149,33 +167,42 @@ internal sealed class ChartExtras : IChartExtras
         if (menu == IntPtr.Zero) return ExtraStep.Stop(Unknown);
         var items = ReadMenu(menu);
         var picked = MenuPick.NoteItem(items.Select(item => item.Name).ToList());
-        if (picked == null) return CloseMenu(main, before) ? ExtraStep.Skip(NoMenuItem) : ExtraStep.Stop(Unknown);
+        if (picked == null) return CloseMenu(main, menu, before) ? ExtraStep.Skip(NoMenuItem) : ExtraStep.Stop(Unknown);
 
         // 3. 마우스로 누른다: 접근성 동작으로 부르면 특정내역 창이 닫힐 때까지 돌아오지 않는다
-        if (!ScreenInput.LeftClick(menu, items[picked.Value].X, items[picked.Value].Y)) return CloseMenu(main, before) ? ExtraStep.Skip(Covered) : ExtraStep.Stop(Unknown);
+        if (!ScreenInput.LeftClick(menu, items[picked.Value].X, items[picked.Value].Y)) return CloseMenu(main, menu, before) ? ExtraStep.Skip(Covered) : ExtraStep.Stop(Unknown);
         var window = WaitNoteWindow(before);
-        return window == IntPtr.Zero ? ExtraStep.Stop(Unknown) : FillNote(window, main, code, text);
+        return window == IntPtr.Zero ? ExtraStep.Stop(Unknown) : FillNote(window, main, code, text, samePatient);
     }
 
     /// <summary>특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 글을 넣기 전이면 창을 닫고 Skip, 넣은 뒤면 Stop이다.</summary>
-    private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text)
+    private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text, Func<bool> samePatient)
     {
         var parts = WaitNoteParts(window);
         if (parts == null) return ExtraStep.Stop(Unknown);
         var box = parts[NoteText];
 
+        ExtraStep Leave(string reason) => CloseNote(window, main, parts) ? ExtraStep.Skip(reason) : ExtraStep.Stop(NoteBroken);
+
+        // 이 창이 떠 있는 동안 비트는 환자를 바꿀 수 없다(본창이 잠김): 여기서 본 환자가 [추가]할 때의 환자다
+        if (IsWindowEnabled(main)) return ExtraStep.Stop(Unknown);
+        if (!samePatient()) return Leave(PatientChanged);
+
         // 이 처방의 줄번호단위 JX999 창이고 칸이 비었나. 창이 채워지는 중일 수 있어 잠깐 기다린다
-        bool Fits() => NoteWindowRules.IsFor(ScreenInput.TextOf(parts[NoteTab]), code)
-            && NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[NoteKind]))
-            && ScreenInput.TextOf(box) == "";
-        if (!Wait(NoteReadyWaitMs, Fits)) return CloseNote(window, main, parts) ? ExtraStep.Skip(OtherNoteWindow) : ExtraStep.Stop(NoteBroken);
+        bool ForThis() => NoteWindowRules.IsFor(ScreenInput.TextOf(parts[NoteTab]), code);
+        bool Plain() => NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[NoteKind]));
+        bool Empty() => ScreenInput.TextOf(box) == "";
+        if (!Wait(NoteReadyWaitMs, ForThis)) return Leave(OtherNoteWindow);
+        if (!Wait(KindWaitMs, Plain) && !(PickPlainKind(parts[NoteKind]) && Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
+        if (!Wait(KindWaitMs, Empty)) return Leave(NoteBoxFull);
 
         ReplaceText(box, ChartRules.ToWin(text));
         if (!MemoCompare.Matches(ScreenInput.TextOf(box), text))
         {
             ReplaceText(box, "");
-            return ScreenInput.TextOf(box) == "" && CloseNote(window, main, parts) ? ExtraStep.Skip(NoteRefused) : ExtraStep.Stop(NoteBroken);
+            return Empty() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
         }
+        if (!samePatient() || !ForThis() || !Plain()) return ExtraStep.Stop(NoteBroken);
 
         var before = Windows();
         if (!ClickPart(window, parts[AddButton])) return ExtraStep.Stop(NoteBroken);
@@ -184,6 +211,26 @@ internal sealed class ChartExtras : IChartExtras
         ScreenInput.Settle(window);
         if (Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
         return CloseNote(window, main, parts) ? ExtraStep.Done : ExtraStep.Stop(NoteBroken);
+    }
+
+    /// <summary>구분 칸에서 JX999 하나를 고르고 비트에 '골랐음'을 알린다. 없거나 여럿이면 false.</summary>
+    private static bool PickPlainKind(IntPtr combo)
+    {
+        if (SendMessageTimeout(combo, CbGetCount, IntPtr.Zero, IntPtr.Zero, SmtoAbortIfHung, 1000, out var count) == IntPtr.Zero) return false;
+        int? plain = null;
+        for (var index = 0; index < Math.Min(count.ToInt64(), MaxKinds); index++)
+        {
+            if (SendMessageTimeout(combo, CbGetLbTextLen, new IntPtr(index), IntPtr.Zero, SmtoAbortIfHung, 500, out var length) == IntPtr.Zero || length.ToInt64() < 0 || length.ToInt64() > 1000) return false;
+            var name = new StringBuilder((int)length.ToInt64() + 1);
+            if (SendMessageTimeout(combo, CbGetLbText, new IntPtr(index), name, SmtoAbortIfHung, 500, out _) == IntPtr.Zero) return false;
+            if (!NoteWindowRules.IsPlainNote(name.ToString())) continue;
+            if (plain != null) return false;
+            plain = index;
+        }
+        if (plain == null) return false;
+        SendMessageTimeout(combo, CbSetCurSel, new IntPtr(plain.Value), IntPtr.Zero, SmtoAbortIfHung, 1000, out _);
+        SendMessageTimeout(GetParent(combo), WmCommand, new IntPtr((CbnSelChange << 16) | (GetDlgCtrlID(combo) & 0xFFFF)), combo, SmtoAbortIfHung, 2000, out _);
+        return ScreenInput.Settle(combo);
     }
 
     /// <summary>[종료]를 누르고 창이 닫혀 외래진료실로 돌아왔나.</summary>
@@ -296,13 +343,19 @@ internal sealed class ChartExtras : IChartExtras
             if (screen.IsEmpty || place.IsEmpty) return items;
             var x = screen.CenterX;
             var first = 0;
+            var gap = true;
             for (var y = screen.Top + MenuStepPx; y < screen.Top + screen.Height; y += MenuStepPx)
             {
                 // 물을 때는 비트 쪽 좌표로, 누를 때는 화면 좌표로
                 var asked = ScreenRect.ToScreen(new ScreenRect(x, y, 1, 1), screen, place);
                 var name = ItemAt(popup, asked.Left, asked.Top);
-                if (name == null) continue;
-                var last = items.Count == 0 ? null : items[items.Count - 1];
+                if (name == null)
+                {
+                    gap = true;
+                    continue;
+                }
+                var last = gap ? null : items[items.Count - 1];
+                gap = false;
                 if (last != null && string.Equals(last.Name, name, StringComparison.Ordinal))
                 {
                     last.Y = (first + y) / 2;
@@ -326,14 +379,15 @@ internal sealed class ChartExtras : IChartExtras
         return hit is int id && id != 0 && GridColumn.RoleOf(popup, id) == RoleMenuItem ? popup.get_accName(id) : null;
     }
 
-    /// <summary>메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true.</summary>
-    private bool CloseMenu(IntPtr main, HashSet<IntPtr> before)
+    /// <summary>메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true. 대화 상자가 떠 있거나 맨 앞이 본창 · 메뉴가 아니면 누르지 않는다.</summary>
+    private bool CloseMenu(IntPtr main, IntPtr menu, HashSet<IntPtr> before)
     {
-        bool Gone() => Windows().All(window => window == main || before.Contains(window));
+        bool Gone() => Windows().All(window => window == main || before.Contains(window) || !OnScreen(window));
         for (var i = 0; i < 2; i++)
         {
             if (Gone()) return true;
-            ScreenInput.PressEscape();
+            if (Windows().Any(window => !before.Contains(window) && IsDialog(window)) || !IsWindowEnabled(main)) return false;
+            if (!ScreenInput.PressEscape(main, GetAncestor(menu, GaRoot))) return false;
             if (Wait(500, Gone)) return true;
         }
         return Gone();
@@ -364,16 +418,21 @@ internal sealed class ChartExtras : IChartExtras
 
     // ── 상병 ──────────────────────────────────────────────
 
-    public ExtraStep TypeDx(IReadOnlyList<string> codes)
+    public ExtraStep TypeDx(IReadOnlyList<string> codes, IReadOnlyList<string> stored, Func<bool> samePatient)
     {
         var main = outpatient();
         if (!Ready(main) || NoteWindowOpen()) return ExtraStep.Stop(Unknown);
         var grid = OnlyVisible(find(main, new[] { DxGrid })[DxGrid].Where(candidate => Under(candidate, main, DxPanel)));
         if (grid == IntPtr.Zero || !IsWindowEnabled(grid)) return ExtraStep.Skip(NoDxGrid);
         if (!ScreenInput.BringToFront(main)) return ExtraStep.Skip(Covered);
+
+        // [저장]은 차트 전체를 굳힌다: 쓰던 처방 칸이 열려 있거나 표의 상병이 저장된 것과 다르면(덜 뜸 · 고치던 중) 치지 않는다
+        var order = OnlyVisible(find(main, new[] { OrderGrid })[OrderGrid]);
+        if (order != IntPtr.Zero && !ScreenInput.EditorClean(order)) return ExtraStep.Skip(Typing);
+        if (!Wait(DxGridWaitMs, () => GridColumn.Read(grid, DxCaption) is { } shown && GridPick.SameDx(shown.Texts, stored))) return ExtraStep.Skip(DxOther);
         for (var i = 0; i < codes.Count; i++)
         {
-            var step = TypeOne(main, grid, codes[i]);
+            var step = samePatient() ? TypeOne(main, grid, codes[i]) : ExtraStep.Skip(PatientChanged);
             if (step.Kind == ExtraStepKind.Done) continue;
             // 앞의 상병이 저장 안 된 채 표에 있으면 넘어갈 수 없다
             return i == 0 ? step : ExtraStep.Stop(DxBroken);
@@ -399,15 +458,17 @@ internal sealed class ChartExtras : IChartExtras
         if (typed == TypeResult.Broken || !StillOn(grid, column, row.Value)) return ExtraStep.Stop(DxBroken);
         if (!ScreenInput.PressEnter(grid, main, IsAutoComplete)) return ExtraStep.Stop(DxBroken);
 
-        // 그 코드가 표에 한 줄로 보이면 들어간 것이다. 상병을 고르라는 창 같은 것이 뜨면 멈춘다
+        // 그 코드가 한 줄로 보이고 상병명칭이 채워지고 앞의 상병이 그대로면 들어간 것이다. 상병을 고르라는 창 같은 것이 뜨면(곧 사라져도) 멈춘다
+        var stranger = false;
         var shown = Wait(DxRowWaitMs, () =>
         {
-            if (Stranger(before) != IntPtr.Zero) return true;
+            stranger |= Stranger(before) != IntPtr.Zero;
+            if (stranger) return true;
             if (!ScreenInput.EditorClean(grid)) return false;
-            var now = GridColumn.Read(grid, DxCaption);
-            return now != null && GridPick.RowOf(now.Texts.Select(GridPick.DxCode).ToList(), code) != null;
+            var now = GridColumn.Read(grid, DxCaption, DxNameCaption);
+            return now != null && GridPick.DxTaken(column.Texts, now.Texts, now.Others, code);
         });
-        if (Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
+        if (stranger || Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
         return shown ? ExtraStep.Done : ExtraStep.Stop(DxBroken);
     }
 
@@ -420,7 +481,7 @@ internal sealed class ChartExtras : IChartExtras
 
     // ── [저장] ─────────────────────────────────────────────
 
-    public ExtraStep SaveChart()
+    public ExtraStep SaveChart(Func<bool> samePatient)
     {
         var main = outpatient();
         if (!Ready(main)) return ExtraStep.Stop(SaveBroken);
@@ -432,17 +493,19 @@ internal sealed class ChartExtras : IChartExtras
         if (!Wait(TypingFocus.AutoCompleteWaitMs, () => !Windows().Any(IsAutoComplete))) return ExtraStep.Stop(SaveBroken);
         if (!Ready(main) || Windows().Any(IsDialog)) return ExtraStep.Stop(Unknown);
         var before = Windows();
+        if (!samePatient()) return ExtraStep.Stop(SaveBroken);
         if (!PostMessage(save, BmClick, IntPtr.Zero, IntPtr.Zero)) return ExtraStep.Stop(SaveBroken);
 
         for (var i = 0; i < MaxDialogs; i++)
         {
             var dialog = i == 0 ? WaitFirstDialog(main, before) : WaitStranger(before, NextDialogWaitMs);
             if (dialog == IntPtr.Zero) return ExtraStep.Done;
-            var no = NoButtonOf(dialog);
-            var id = no == IntPtr.Zero ? 0 : GetDlgCtrlID(no);
-            if (id == 0) return ExtraStep.Stop(Unknown);
+            var no = IntPtr.Zero;
+            Wait(DialogReadyWaitMs, () => (no = NoButtonOf(dialog)) != IntPtr.Zero);
+            // 묻는 창의 [아니요]는 늘 7번(IDNO)이다. 다르면 우리가 아는 창이 아니다
+            if (no == IntPtr.Zero || GetDlgCtrlID(no) != NoButtonId) return ExtraStep.Stop(Unknown);
             // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다
-            if (!PostMessage(dialog, WmCommand, new IntPtr(id), no)) return ExtraStep.Stop(SaveBroken);
+            if (!PostMessage(dialog, WmCommand, new IntPtr(NoButtonId), no)) return ExtraStep.Stop(SaveBroken);
             if (!Wait(DialogGoneWaitMs, () => !IsWindow(dialog) || !IsWindowVisible(dialog))) return ExtraStep.Stop(SaveBroken);
         }
         return WaitStranger(before, NextDialogWaitMs) == IntPtr.Zero ? ExtraStep.Done : ExtraStep.Stop(Unknown);
@@ -574,6 +637,9 @@ internal sealed class ChartExtras : IChartExtras
     private static extern IntPtr GetParent(IntPtr window);
 
     [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [DllImport("user32.dll")]
     private static extern int GetDlgCtrlID(IntPtr window);
 
     [DllImport("user32.dll")]
@@ -584,6 +650,9 @@ internal sealed class ChartExtras : IChartExtras
 
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
     private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
     private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
