@@ -2482,11 +2482,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       return sentence
     }
     const styled = [styleSides(body), ...checks].filter(Boolean).join('\n')
-    const memo = pl.length ? `${styled}\n\n${pl.join('\n')}` : styled
+    // 사유만 있으면 앞에 빈 줄을 두지 않는다(memo-blank-line AC-18702.1)
+    const memo = [styled, pl.join('\n')].filter(Boolean).join('\n\n')
     const out = gapify(TPL.lineJoin === 'oneLine' ? oneLineMemo(memo) : memo)
     // 확인 표시·사유·빈 줄은 출처가 없다. 한 줄 모드는 줄 정보가 없다(AC-9405.3)
-    const head = styled ? [...(body ? sources : []), ...checks.map(() => NO_SOURCE)] : [NO_SOURCE]
-    noteFacts(v, out, TPL.lineJoin === 'oneLine' ? null : pl.length ? [...head, NO_SOURCE, ...pl.map(() => NO_SOURCE)] : head)
+    const head = styled ? [...(body ? sources : []), ...checks.map(() => NO_SOURCE)] : pl.length ? [] : [NO_SOURCE]
+    noteFacts(v, out, TPL.lineJoin === 'oneLine' ? null : pl.length ? [...head, ...(styled ? [NO_SOURCE] : []), ...pl.map(() => NO_SOURCE)] : head)
     return out
   }
   /** fullText의 부위 묶음 글. 그 묶음 줄의 부위 키는 묶음 부위다(목+어깨 묶음은 둘, design.md 3-3). 학습 부위가 아닌 묶음(부위 모름)은 줄 글의 부위로 둔다 */

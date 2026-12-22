@@ -35,16 +35,15 @@ const CTX: LearnContext = { codes: new Set(['LA358']), regions: new Set(['lumbar
 describe('AC-9301.1 applyLearned origins: 보이는 줄마다 바탕 엔진 줄과 쓴 학습', () => {
   const TEXT = '◈Rt MBB L4,5\n◈SNB\n\n◈PDNB'
 
-  it('AC-9301.1: 다섯째 값 origins를 주면 줄마다 {line, engine, rule}을 함께 준다(바꾼 줄 = 엔진 줄과 학습, 더한 줄 = 엔진 줄 없음, 뺀 줄은 없음)', () => {
+  it('AC-9301.1: 다섯째 값 origins를 주면 줄마다 {line, engine, rule}을 함께 준다(바꾼 줄 = 엔진 줄과 학습, 더한 줄 = 엔진 줄 없음, 뺀 줄은 없음), AC-18701.3: 뺀 끝 줄 앞의 빈 줄도 없다', () => {
     const rules = [rule({ when: { ...WHEN, regions: [] }, to: '{좌우} MBB {레벨} 시행' }), rule({ id: 'l0000a002', kind: 'add', from: '', to: '◈C-arm', after: 'SNB' }), rule({ id: 'l0000a003', kind: 'remove', from: 'PDNB', to: '' })]
     const result = applyLearned(TEXT, rules, CTX, undefined, 'origins')
-    expect(result.text).toBe('◈Rt MBB L4,5 시행\n◈SNB\n◈C-arm\n')
+    expect(result.text).toBe('◈Rt MBB L4,5 시행\n◈SNB\n◈C-arm')
     expect(result.used).toEqual(['l0000a001', 'l0000a003', 'l0000a002'])
     expect(result.origins).toEqual([
       { line: '◈Rt MBB L4,5 시행', engine: '◈Rt MBB L4,5', rule: 'l0000a001' },
       { line: '◈SNB', engine: '◈SNB', rule: null },
       { line: '◈C-arm', engine: null, rule: 'l0000a002' },
-      { line: '', engine: '', rule: null },
     ])
     expect(result.origins.map((origin) => origin.line).join('\n')).toBe(result.text)
   })

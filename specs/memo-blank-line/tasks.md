@@ -8,8 +8,8 @@
 - Step: Phase 1
 - REQ: REQ-18701
 - AC: AC-18701.1, AC-18701.2, AC-18701.3, AC-18701.4, AC-18701.5
-- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts
-- Tests: src/lib/precheck/memo/learn.test.ts
+- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts, src/workers/precheck/learnJobs.test.ts
+- Tests: src/lib/precheck/memo/learn.test.ts, src/workers/precheck/learnJobs.test.ts
 - TDD: required
 
 ## TASK-2: 사유만 있는 메모

@@ -37,6 +37,18 @@ describe('AC-014.5 fullText: 비트에 들어가는 글', () => {
     expect(out).toBe('◈SSNB\n◈관절조영 시행\n\n◈IA injection of - shoulder\n\n환자 스케쥴상 주1회 내원 밖에 안되어 당일 주사치료 2부위 시행함. 환자 증상 호소 심해 치료 요하는 상태임')
   })
 
+  it('AC-18702.1: 시술 줄 없이 사유 문장만 있으면 빈 줄 없이 사유로 시작한다', () => {
+    const p = phrases()
+    const only = { ...prepareVisit(visit('t1', ['pain'], [rx('MM010')]), p, NO_TABLES), shortItv: { nm: 'IA', code: 'KK090', d: 3, prev: '2026-10-09', lim: 7 } }
+    expect(fullText(only, p, NO_TABLES)).toBe(String(p.TPL.itv))
+  })
+
+  it('AC-18702.2: 시술 줄이 있으면 사유 앞에 빈 줄 하나다', () => {
+    const p = phrases()
+    const both = { ...prepareVisit(visit('t1', ['Rt SSNB'], [rx('LA247')]), p, NO_TABLES), shortItv: { nm: 'SSNB', code: 'LA247', d: 2, prev: '2026-10-10', lim: 3 } }
+    expect(fullText(both, p, NO_TABLES)).toBe(`◈SSNB\n\n${String(p.TPL.itv)}`)
+  })
+
   it('AC-014.5: 처방에는 있고 차트에 없는 시술은 처방 줄로 채운다(rxLines)', () => {
     expect(text(['Rt elbow'], [rx('KK061')])).toBe('◈신경간내주사')
   })

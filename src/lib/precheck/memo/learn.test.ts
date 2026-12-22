@@ -218,6 +218,53 @@ describe('AC-9302.1 AC-9302.2 덧씌우기(applyLearned)', () => {
     })
   })
 
+  describe('REQ-18701 줄을 뺀 자리의 빈 줄(memo-blank-line)', () => {
+    const drop = (line: string, n = 1) => rule({ id: `l0000000${n}`, kind: 'remove', from: line })
+    const memo = (lines: string[], rules: LearnRule[]) => applyLearned(lines.join('\n'), rules, ctx(), undefined).text.split('\n')
+
+    it('AC-18701.1: 맨 위 줄을 빼면 빈 줄 없이 남은 첫 줄로 시작한다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('가')])).toEqual(['◈나', '', '사유'])
+      expect(memo(['◈가', '◈나', '', '◈다'], [drop('가'), drop('나', 2)])).toEqual(['◈다'])
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('가'), drop('나', 2)])).toEqual(['사유'])
+    })
+
+    it('AC-18701.2: 앞뒤에 빈 줄이 있는 가운데 줄을 빼면 빈 줄은 하나만 남는다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('나')])).toEqual(['◈가', '', '사유'])
+      expect(memo(['◈가', '', '◈나', '◈다', '', '사유'], [drop('나'), drop('다', 2)])).toEqual(['◈가', '', '사유'])
+    })
+
+    it('AC-18701.2: 한쪽에만 빈 줄이 있으면 그 빈 줄은 그대로다', () => {
+      expect(memo(['◈가', '◈나', '', '사유'], [drop('나')])).toEqual(['◈가', '', '사유'])
+      expect(memo(['◈가', '', '◈나', '◈다'], [drop('나')])).toEqual(['◈가', '', '◈다'])
+    })
+
+    it('AC-18701.3: 맨 아래 줄을 빼면 남은 마지막 줄로 끝나고, 다 빼면 빈 글이다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('사유')])).toEqual(['◈가', '', '◈나'])
+      expect(memo(['◈가', '', '사유'], [drop('가'), drop('사유', 2)])).toEqual([''])
+    })
+
+    it('AC-18701.3: 끝에 더하는 학습이 있으면 앞 빈 줄 하나를 두고 온다', () => {
+      const add = rule({ id: 'l00000009', kind: 'add', after: '', to: '새 줄' })
+      expect(memo(['◈가', '', '사유'], [drop('사유'), add])).toEqual(['◈가', '', '새 줄'])
+      expect(memo(['◈가', '', '사유'], [drop('가'), drop('사유', 2), add])).toEqual(['새 줄'])
+    })
+
+    it('AC-18701.4: 뺀 줄이 없거나 그 자리에 더한 줄이 들어가면 빈 줄은 그대로다', () => {
+      const odd = ['', '◈가', '', '', '◈나', '']
+      expect(memo(odd, [rule({ from: '가', to: '다' })])).toEqual(['', '◈다', '', '', '◈나', ''])
+      const add = rule({ id: 'l00000009', kind: 'add', after: '나', to: '새 줄' })
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('나'), add])).toEqual(['◈가', '', '새 줄', '', '사유'])
+      // 뺀 줄과 닿지 않은 빈 줄은 다듬지 않는다
+      expect(memo(['◈가', '◈나', '◈다', '', '', '사유'], [drop('가')])).toEqual(['◈나', '◈다', '', '', '사유'])
+    })
+
+    it('AC-18701.5: 줄 출처를 이은 글이 메모 글과 같다', () => {
+      const result = applyLearned(['◈가', '', '◈나', '', '사유'].join('\n'), [drop('나')], ctx(), undefined, 'origins')
+      expect(result.origins.map((origin) => origin.line).join('\n')).toBe(result.text)
+      expect(result.origins.map((origin) => origin.engine)).toEqual(['◈가', '', '사유'])
+    })
+  })
+
   it('AC-9302.1: 학습이 없거나 맞는 줄이 없으면 글은 한 글자도 같다', () => {
     expect(applyLearned(text, [], ctx(), undefined)).toEqual({ text, used: [] })
     expect(applyLearned(text, [rule({ from: 'SSNB {좌우}', to: 'x' })], ctx(), undefined)).toEqual({ text, used: [] })

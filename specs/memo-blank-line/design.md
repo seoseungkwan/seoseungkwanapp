@@ -3,6 +3,7 @@
 ## 1. `lib/precheck/memo/learn.ts` overlay (순수, 환자 자료 구역)
 - 줄마다 `[...out[i], ...tails[i]]`를 잇던 자리를 `closeGaps(rows, end.length > 0)`로 바꾼다. 빈 묶음(뺀 줄)을 지나면 `cut`을 켜고, 글이 있는 줄을 넣으면 끈다. `cut`인 동안 빈 줄은 앞에 남은 줄이 없거나 앞 줄이 이미 빈 줄이면 넣지 않는다. 다 돈 뒤 `cut`이고 끝에 더할 줄이 없으면 끝의 빈 줄을 뗀다
 - 뺀 줄과 닿지 않은 빈 줄은 건드리지 않는다(글 전체를 다듬지 않는다). 한 줄 모드는 줄을 빼지 않으므로 그대로다
+- `learnJobs.test.ts` AC-9301.1의 기대값은 뺀 줄 앞 빈 줄이 끝에 남은 모양이라 AC-18701.3대로 고친다
 - 출처(`origins`)를 정리한 뒤 글을 만드므로 둘은 늘 맞는다. 줄 차이 · 저절로 학습 · 메모 설정 맞추기는 빈 줄을 보지 않아(`diffLines` · `normMemo`) 바뀌지 않는다
 
 ## 2. `lib/precheck/memo/engine.ts` fullTextBody

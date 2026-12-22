@@ -219,6 +219,27 @@ export function applyLearned(text: string, rules: readonly LearnRule[], ctx: Lea
   return withOrigins === 'origins' ? result : { text: result.text, used: result.used }
 }
 
+/**
+ * 줄마다의 묶음을 잇되 뺀 줄(빈 묶음) 옆에 겹친 빈 줄을 정리한다(memo-blank-line REQ-18701): 앞에 남은 줄이 없거나 앞이 이미 빈 줄이면 넣지 않고,
+ * 끝이 빠졌으면 끝의 빈 줄을 뗀다(more = 끝에 더할 줄이 있으면 둔다). 뺀 줄과 닿지 않은 빈 줄은 그대로다
+ */
+function closeGaps(rows: readonly LineOrigin[][], more: boolean): LineOrigin[] {
+  const kept: LineOrigin[] = []
+  const blankEnd = () => kept.length > 0 && !kept[kept.length - 1].line.trim()
+  let cut = false
+  for (const row of rows) {
+    if (!row.length) cut = true
+    for (const origin of row) {
+      const blank = !origin.line.trim()
+      if (blank && cut && (!kept.length || blankEnd())) continue
+      if (!blank) cut = false
+      kept.push(origin)
+    }
+  }
+  if (cut && !more) while (blankEnd()) kept.pop()
+  return kept
+}
+
 function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, lineJoin: string | undefined): { text: string; used: string[]; origins: LineOrigin[] } {
   const codes = new Set([...ctx.codes].map((code) => code.toUpperCase()))
   const chart = squash(ctx.chartText)
@@ -281,7 +302,7 @@ function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, l
     ;(at < 0 ? end : tails[at]).push({ line, engine: null, rule: rule.id })
     noteUsed(rule.id)
   }
-  const origins = [...lines.flatMap((_line, i) => [...out[i], ...tails[i]]), ...end]
+  const origins = [...closeGaps(lines.map((_line, i) => [...out[i], ...tails[i]]), end.length > 0), ...end]
   return { text: origins.map((origin) => origin.line).join('\n'), used, origins }
 }
 
