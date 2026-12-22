@@ -78,9 +78,9 @@ public class SettingsTests
         var s = ErpAutoSettings.Defaults();
         s.Auto.On = true;
         SettingsFile.Write(dir.Path, s);
-        // 백신 등이 잠깐 쥠
+        // 백신 등이 잠깐 쥠. 놓는 일은 전용 스레드로: 바쁜 PC에서 Task.Run은 줄을 서다 늦게 놓는다
         var held = new FileStream(Path.Combine(dir.Path, SettingsFile.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
-        System.Threading.Tasks.Task.Run(() => { System.Threading.Thread.Sleep(300); held.Dispose(); });
+        new System.Threading.Thread(() => { System.Threading.Thread.Sleep(300); held.Dispose(); }) { IsBackground = true }.Start();
         Assert.True(SettingsFile.Read(dir.Path).Auto.On);
         // 끝내 못 읽으면 처음 값이 아니라 못 읽음으로 알린다(그 값을 저장하면 코드 · 규칙이 지워진다)
         using var stuck = new FileStream(Path.Combine(dir.Path, SettingsFile.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
