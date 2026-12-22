@@ -34,8 +34,8 @@ public interface IChartUi : IDisposable
     /// <summary>내원내역의 조회 기간·처방코드 칸(원본 ReadListFilter).</summary>
     ListFilter ReadListFilter();
 
-    /// <summary>내원내역의 시작 · 끝 날짜 칸을 이 기간으로 맞춘다(input-period AC-19101.6). 맞췄으면 null, 못 맞췄으면 까닭. 다른 칸은 고치지 않는다.</summary>
-    string? SetListPeriod(string from, string to);
+    /// <summary>내원내역의 시작 · 끝 날짜 칸을 이 기간으로 맞춘다(input-period AC-19101.6). 맞췄으면 null, 못 맞췄으면 까닭. stop이 참이면 다음 키를 보내지 않고 끝낸다. 다른 칸은 고치지 않는다.</summary>
+    string? SetListPeriod(string from, string to, Func<bool> stop);
 
     /// <summary>메모 칸 글. 읽지 못했으면 null이다. 빈칸과 다르다.</summary>
     string? ReadMemo();

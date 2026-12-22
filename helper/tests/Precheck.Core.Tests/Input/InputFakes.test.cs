@@ -177,7 +177,7 @@ internal sealed class FakeChartUi : IChartUi
     /// <summary>맞추라고 받은 기간들.</summary>
     public List<(string From, string To)> Periods { get; } = new List<(string From, string To)>();
 
-    public string? SetListPeriod(string from, string to)
+    public string? SetListPeriod(string from, string to, Func<bool> stop)
     {
         Note("set-period");
         Periods.Add((from, to));

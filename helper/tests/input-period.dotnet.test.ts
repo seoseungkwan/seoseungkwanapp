@@ -35,6 +35,8 @@ describe('REQ-19101 첫 사람 앞에서 날짜 칸을 맞춘다 (C# InputPeriod
   it('AC-19101.4 고른 자리를 알아내 다른 자리만 넣는다', () => expectAc('AC-19101.4'))
   it('AC-19101.5 넣는 동안 시작이 끝보다 늦어지지 않는다', () => expectAc('AC-19101.5'))
 
+  it('AC-19101.7 날짜를 맞추는 동안 [멈추기]를 누르면 멈춘다', () => expectAc('AC-19101.7'))
+
   it('AC-19101.6 그 칸에만 가는 키로 넣는다: 마우스 · 전체 키보드 · 남의 메모리 · 처방코드 칸을 쓰지 않는다', () => {
     const file = read('src/Precheck.Windows/UChartAutomation.cs')
     const start = file.indexOf('public string? SetListPeriod(')

@@ -340,7 +340,8 @@ public sealed class InputRunner
             string? unset = null;
             if (ChartRules.PeriodToSet(filter, items) is (string first, string last))
             {
-                unset = ui.SetListPeriod(first, last);
+                unset = ui.SetListPeriod(first, last, stopRequested);
+                if (unset != null && stopRequested()) return new BatchStop(InputErrors.Stopped, null);
                 filter = ui.ReadListFilter();
             }
             var problem = ChartRules.ListProblem(filter, items, code);

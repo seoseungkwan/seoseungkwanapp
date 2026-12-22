@@ -6,7 +6,7 @@
 ## TASK-1: 도우미가 날짜 칸을 맞춘다
 - Step: Phase 1
 - REQ: REQ-19101, REQ-19102
-- AC: AC-19101.1, AC-19101.2, AC-19101.3, AC-19101.4, AC-19101.5, AC-19101.6, AC-19102.1
+- AC: AC-19101.1, AC-19101.2, AC-19101.3, AC-19101.4, AC-19101.5, AC-19101.6, AC-19101.7, AC-19102.1
 - Files: helper/src/Precheck.Core/Input/**, helper/src/Precheck.Windows/UChartAutomation.cs, helper/tests/**
 - Tests: helper/tests/Precheck.Core.Tests/Input/InputPeriod.test.cs, helper/tests/Precheck.Windows.Tests/Input/InputPeriod.test.cs, helper/tests/input-period.dotnet.test.ts
 - TDD: required

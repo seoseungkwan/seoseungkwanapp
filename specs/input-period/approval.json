@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "input-period",
-  "approved_at": "2026-12-22T23:02:03Z",
+  "approved_at": "2026-12-22T23:21:39Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6ee027c2b9b314a9807853f2fe854f5f7253994b3fcdb84db8d6974aba412c5c",
+  "spec_sha256": "359d50b2b23e3ef7fcf95c8f494cc10c76b7075720935c8956d6b55639db2a2e",
   "scope": [
     ".github/workflows/tmp-*.yml",
     "docs/ADR.md",
