@@ -25,7 +25,7 @@ public sealed class FakeBitCollection
 public sealed class FakeBit : IDisposable
 {
     // C# 5(.NET Framework csc)로 컴파일한다. 한글은 인자로 받는다.
-    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo
+    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo · extras(처방 표 · 상병 표 등, FakeChart.test.cs)
     // 대화 상자 단추 글은 윈도우 언어를 따라 'OK'가 되므로 뜬 뒤 단추 글을 바꾼다(MessageBox의 모달 고리 안에서 타이머가 돈다)
     // unsaved 모드의 창은 진짜처럼 [확인]·[취소] 둘이고, 어느 단추로 닫혔는지 .dialog-closed에 남긴다(OK·Cancel, AC-017.12)
     private const string Code = @"
@@ -100,6 +100,12 @@ static class FakeBitProgram
         if (mode == ""hidden-memo"") outpatient.Controls.Add(new TextBox { Name = ""txtBilCmt"", Left = 220, Top = 10, Width = 100, Visible = false });
         if (mode == ""read-only-memo"") memoBox.ReadOnly = true;
         if (mode == ""disabled-memo"") memoBox.Enabled = false;
+        if (mode.StartsWith(""extras""))
+        {
+            var words = new string[a.Length - 17];
+            Array.Copy(a, 17, words, 0, words.Length);
+            FakeChartParts.Add(outpatient, mode, record, words, memoBox);
+        }
 
         var visits = new Form { Text = visitsTitle, Width = 640, Height = 420, StartPosition = FormStartPosition.Manual, Left = 680, Top = 20, ShowInTaskbar = false };
         var combo = new ComboBox { Name = ""cbSch"", DropDownStyle = ComboBoxStyle.DropDownList, Left = 10, Top = 10, Width = 120 };
@@ -184,7 +190,7 @@ static class FakeBitProgram
             Chart, Name, memo, workDate, from, to, mode, record, "저장되지 않은 처방이 있습니다. 계속 진행하시겠습니까?", "차트번호",
             "[IP:0.0.0.0]FAKE '" + Name + "' 환자는 '접수' 사용자가 'BITDoctorOrder' 에서 현재 사용중입니다. 조회모드로 전환합니다",
             "확인", "아니요", CodeFilter, "취소",
-        };
+        }.Concat(FakeChart.Words).ToArray();
         var process = Process.Start(new ProcessStartInfo(exe, string.Join(" ", arguments.Select(Quote))) { UseShellExecute = false })
             ?? throw new InvalidOperationException("가짜 비트를 띄우지 못했다");
         return new FakeBit(root, process, record);
@@ -202,7 +208,7 @@ static class FakeBitProgram
             IncludeDebugInformation = false,
             CompilerOptions = "/target:winexe /platform:x86",
         };
-        var result = provider.CompileAssemblyFromSource(parameters, Code);
+        var result = provider.CompileAssemblyFromSource(parameters, Code, FakeChart.Code);
         if (result.Errors.HasErrors) throw new InvalidOperationException("가짜 비트 컴파일 실패: " + result.Errors[0]);
     }
 

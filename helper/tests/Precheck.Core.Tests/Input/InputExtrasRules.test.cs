@@ -35,6 +35,36 @@ public class InputExtrasRuleTests
         Assert.Null(MenuPick.NoteItem(new[] { "특정내역(분만/기타)", "특정내역 보기" }));
     }
 
+    [Fact(DisplayName = "AC-18508.1 상병 칸의 점은 없는 것으로 보고 견준다")]
+    public void DxCellWithDot()
+    {
+        Assert.Equal("M4806", GridPick.DxCode(" M48.06 "));
+        Assert.Equal("", GridPick.DxCode(null));
+    }
+
+    [Theory(DisplayName = "AC-18508.1 글자는 초점이 그 표 안이고 외래진료실이 맨 앞일 때만 친다. 비트 자동 완성 창만 1.5초까지 기다린다")]
+    [InlineData(true, true, false, false, false, 0, TypingStep.Go)]
+    [InlineData(true, false, false, false, false, 0, TypingStep.Stop)]
+    [InlineData(false, true, false, false, false, 0, TypingStep.Stop)]
+    [InlineData(false, false, true, false, false, 0, TypingStep.Wait)]
+    [InlineData(false, true, false, true, true, 200, TypingStep.Wait)]
+    [InlineData(false, true, false, true, false, 200, TypingStep.Stop)]
+    [InlineData(false, false, true, false, true, 1500, TypingStep.Stop)]
+    public void TypingFocusRule(bool inGrid, bool front, bool autoComplete, bool switching, bool saw, long waited, TypingStep expected) =>
+        Assert.Equal(expected, TypingFocus.Next(inGrid, front, autoComplete, switching, saw, waited));
+
+    [Fact(DisplayName = "AC-18507.1 칸 자리는 표의 접근성 자리와 실제 화면 자리의 비율로 바꾼다(화면 배율 150%)")]
+    public void CellOnScreen()
+    {
+        var cell = ScreenRect.ToScreen(new ScreenRect(140, 120, 80, 20), new ScreenRect(100, 100, 400, 200), new ScreenRect(150, 150, 600, 300));
+        Assert.Equal((210, 180, 120, 30), (cell.Left, cell.Top, cell.Width, cell.Height));
+        Assert.Equal((270, 195), (cell.CenterX, cell.CenterY));
+        Assert.True(ScreenRect.ToScreen(new ScreenRect(1, 1, 1, 1), new ScreenRect(0, 0, 0, 0), new ScreenRect(0, 0, 9, 9)).IsEmpty);
+        Assert.True(cell.HasCenterOf(new ScreenRect(215, 182, 100, 26)));
+        Assert.False(cell.HasCenterOf(new ScreenRect(340, 182, 100, 26)));
+        Assert.False(cell.HasCenterOf(new ScreenRect(0, 0, 0, 0)));
+    }
+
     [Theory(DisplayName = "AC-18507.2 특정내역 창의 탭 글 괄호 안 코드가 그 처방코드일 때만 쓴다")]
     [InlineData("줄번호단위(eb422)", "EB422", true)]
     [InlineData("줄번호단위( 도수 )", "도수", true)]

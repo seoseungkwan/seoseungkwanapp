@@ -138,12 +138,13 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
   // 0.27.0 = 0.26.0 + contact.targets followup 답 끝에 내원마다 원장님 visitDoctors · doctors(fu-doctor TASK-1). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로
   // 0.28.0 = 0.27.0 + revenue.days 선택 칸 qty · dayCodes 다섯째 칸 총투여량(inv-bit-out TASK-2). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 QTY_HELPER
   // 0.30.0 = 0.28.0 + 청구메모 빨리 넣기(memo-input-speed) + bit.check 선택 칸 uploadKey와 때맞춰 켜는 조용한 올리기(quiet-upload). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 QUIET_HELPER = 이 판
-  it('AC-11325.6·AC-11315.3·AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.30.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
+  // 0.31.0 = 0.30.0 + 청구메모와 함께 특정내역 · 상병 넣기(dx-input, bit.input 선택 칸 notes · dx · extraOnly). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 EXTRA_HELPER = 이 판
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.31.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
     const props = readFileSync(path.join(ROOT, 'helper', 'Directory.Build.props'), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.30.0')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.0')
     const versions = readFileSync(path.join(ROOT, 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
     expect(versions).toContain("MIN_HELPER = '0.3.0'")
-    expect(versions).toContain("LATEST_HELPER = '0.30.0'")
+    expect(versions).toContain("LATEST_HELPER = '0.31.0'")
     expect(versions).toContain("BOARD_HELPER = '0.18.0'")
     // 0.18.0을 내보낼 때 BOARD = LATEST였다. 0.18.1부터는 BOARD가 LATEST 이하인지만 본다(stats-board AC-10042.2)
     expect(compareVersions(BOARD_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)

@@ -1,0 +1,303 @@
+namespace Precheck.Windows.Tests.Input;
+
+/// <summary>
+/// 가짜 비트의 처방 표 · 상병 표 · 우클릭 메뉴 · 특정내역 창 · [저장] 뒤 묻는 창(dx-input 시험용). FakeBit의 mode가 'extras'로 시작할 때만 붙는다.
+/// 표는 진짜(C1 FlexGrid)처럼 접근성으로 줄 · 칸을 내주고, 상병 첫 글자 뒤 자동 완성 창이 0.3초 초점을 가져갔다 돌려준다.
+/// 한 일은 record.extras 파일에 한 줄씩 적는다. mode 뒤 낱말: no-item(메뉴에 특정내역 없음) · other-code(다른 처방의 창) · old-note(글이 이미 있음) ·
+/// covered(처방 표를 다른 창이 가림) · dur(저장 뒤 모르는 창) · steal(치는 사이 초점을 메모 칸이 가져감).
+/// </summary>
+internal static class FakeChart
+{
+    // C# 5(.NET Framework csc). FakeBit의 Code와 함께 컴파일한다
+    public const string Code = @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+static class FakeChartLog
+{
+    public static string Path;
+    public static void Write(string line) { File.AppendAllText(Path, line + ""\r\n"", new UTF8Encoding(false)); }
+}
+
+static class FakeChartParts
+{
+    public static bool Has(string mode, string word) { return Array.IndexOf(mode.Split('+'), word) >= 0; }
+
+    public static void Add(Form main, string mode, string record, string[] words, Control memo)
+    {
+        FakeChartLog.Path = record + "".extras"";
+        FakeChartLog.Write(""ready"");
+        main.Height = 660;
+        var dockable = new Panel { Name = ""BitByungList"", Left = 10, Top = 240, Width = 380, Height = 130 };
+        var inner = new Panel { Name = ""Panel1"", Dock = DockStyle.Fill };
+        var dx = new FakeGrid(""cfgMain"", new[] { ""M"", words[0], words[1] }, mode) { Dock = DockStyle.Fill, Memo = memo };
+        dx.Cells[0, 1] = ""S335"";
+        dx.Cells[1, 1] = ""M54.5"";
+        inner.Controls.Add(dx);
+        dockable.Controls.Add(inner);
+
+        // 이름이 같은 다른 표(비트의 달력 · 바이탈 표)
+        var other = new Panel { Name = ""BitOcmCalender1"", Left = 400, Top = 240, Width = 200, Height = 130 };
+        other.Controls.Add(new FakeGrid(""cfgMain"", new[] { ""M"", ""x"", ""y"" }, mode) { Dock = DockStyle.Fill });
+
+        var orders = new Panel { Name = ""pnlOrder"", Left = 10, Top = 380, Width = 380, Height = 170 };
+        var order = new FakeGrid(""cfgOrder"", new[] { """", words[2], words[3] }, mode) { Dock = DockStyle.Fill };
+        order.Cells[0, 1] = ""AA154"";
+        order.Cells[1, 1] = ""EB422"";
+        order.Cells[2, 1] = ""MM010"";
+        order.Menu2 = Menu(main, mode, words, order);
+        orders.Controls.Add(order);
+
+        var buttons = new Panel { Name = ""pnlButton"", Left = 10, Top = 560, Width = 380, Height = 40 };
+        var save = new Button { Name = ""btnSave"", Text = ""save"", Left = 0, Top = 0, Width = 90, Height = 30, Enabled = false };
+        dx.Changed = delegate { save.Enabled = true; };
+        save.Click += delegate
+        {
+            FakeChartLog.Write(""save"");
+            var later = new Timer { Interval = 700 };
+            later.Tick += delegate
+            {
+                later.Stop();
+                if (Has(mode, ""dur"")) { Ask(main, words[9], words); return; }
+                Ask(main, words[7], words);
+                Ask(main, words[8], words);
+            };
+            later.Start();
+        };
+        buttons.Controls.Add(save);
+        main.Controls.AddRange(new Control[] { dockable, other, orders, buttons });
+
+        if (Has(mode, ""covered""))
+        {
+            main.Shown += delegate
+            {
+                new Form { Text = ""cover"", TopMost = true, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Left = main.Left, Top = main.Top + 380, Width = 480, Height = 230 }.Show();
+            };
+        }
+    }
+
+    static void Ask(Form main, string text, string[] words)
+    {
+        var relabel = new Timer { Interval = 40 };
+        relabel.Tick += delegate { Labels(words[10], words[11]); };
+        relabel.Start();
+        var answer = MessageBox.Show(main, text, words[12], MessageBoxButtons.YesNo);
+        relabel.Stop();
+        FakeChartLog.Write(""answer "" + answer);
+    }
+
+    static ContextMenuStrip Menu(Form main, string mode, string[] words, FakeGrid order)
+    {
+        var menu = new ContextMenuStrip { ShowImageMargin = true };
+        menu.Items.Add(words[4]);
+        menu.Items.Add(new ToolStripMenuItem(""DrugInfo"", null, new ToolStripItem[] { new ToolStripMenuItem(""more"") }));
+        if (!Has(mode, ""no-item"")) menu.Items.Add(words[5], null, delegate { ShowNote(main, mode, words, order); });
+        menu.Items.Add(words[6]);
+        foreach (ToolStripItem item in menu.Items) { var text = item.Text; item.Click += delegate { FakeChartLog.Write(""menu "" + Array.IndexOf(words, text)); }; }
+        return menu;
+    }
+
+    static void ShowNote(Form main, string mode, string[] words, FakeGrid order)
+    {
+        var code = Has(mode, ""other-code"") ? ""MM010"" : order.Cells[order.Row, 1];
+        var form = new Form { Name = ""fLPrtInf"", Text = words[13], Width = 620, Height = 420, StartPosition = FormStartPosition.Manual, Left = 120, Top = 80 };
+        var kind = new ComboBox { Name = ""cbxRefCod"", DropDownStyle = ComboBoxStyle.DropDownList, Left = 10, Top = 10, Width = 280 };
+        kind.Items.Add(words[15]);
+        kind.SelectedIndex = 0;
+        var tabs = new TabControl { Name = ""TabControl"", Left = 300, Top = 10, Width = 290, Height = 250 };
+        var visit = new TabPage { Name = ""tabpPrt"", Text = ""visit"" };
+        visit.Controls.Add(new TextBox { Name = ""txtPrtCmt"", Multiline = true, Dock = DockStyle.Fill });
+        var line = new TabPage { Name = ""tabpLin"", Text = words[14] + ""("" + code + "")"" };
+        var box = new TextBox { Name = ""txtLinCmt"", Multiline = true, Dock = DockStyle.Fill, Text = Has(mode, ""old-note"") ? ""old"" : """" };
+        line.Controls.Add(box);
+        tabs.TabPages.Add(visit);
+        tabs.TabPages.Add(line);
+        tabs.SelectedTab = line;
+        var add = new Button { Name = ""btnAdd"", Text = ""add"", Left = 10, Top = 280, Width = 75 };
+        var remove = new Button { Name = ""btnDelete"", Text = ""delete"", Left = 95, Top = 280, Width = 75 };
+        var close = new Button { Name = ""btnClose"", Text = ""close"", Left = 400, Top = 280, Width = 75 };
+        add.Click += delegate { FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };
+        remove.Click += delegate { FakeChartLog.Write(""delete""); };
+        close.Click += delegate { FakeChartLog.Write(""close""); form.Close(); };
+        form.Controls.AddRange(new Control[] { kind, tabs, add, remove, close });
+        form.Shown += delegate { box.Focus(); };
+        form.ShowDialog(main);
+    }
+
+    delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport(""kernel32.dll"")] static extern uint GetCurrentThreadId();
+    [DllImport(""user32.dll"")] static extern bool EnumThreadWindows(uint thread, EnumProc callback, IntPtr lParam);
+    [DllImport(""user32.dll"")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport(""user32.dll"", CharSet = CharSet.Unicode, EntryPoint = ""SetWindowTextW"")] static extern bool SetWindowText(IntPtr hwnd, string text);
+
+    // 윈도우 언어와 상관없이 한국어 단추 글로(6 = 예, 7 = 아니요)
+    static void Labels(string yes, string no)
+    {
+        EnumThreadWindows(GetCurrentThreadId(), delegate(IntPtr hwnd, IntPtr unused)
+        {
+            var y = GetDlgItem(hwnd, 6);
+            var n = GetDlgItem(hwnd, 7);
+            if (y != IntPtr.Zero && n != IntPtr.Zero) { SetWindowText(y, yes); SetWindowText(n, no); }
+            return true;
+        }, IntPtr.Zero);
+    }
+}
+
+class FakeAutoComplete : Form
+{
+    public FakeAutoComplete()
+    {
+        Name = ""fAutoComplete""; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual; Size = new Size(160, 60);
+    }
+}
+
+class FakeGrid : Control
+{
+    public const int Head = 20, High = 20, Count = 40;
+    public readonly string[] Caps;
+    public readonly int[] Wide = { 20, 90, 200 };
+    public readonly string[,] Cells = new string[Count, 3];
+    public readonly TextBox Editor = new TextBox { Visible = false, BorderStyle = BorderStyle.FixedSingle };
+    public ContextMenuStrip Menu2;
+    public Control Memo;
+    public MethodInvoker Changed;
+    public int Row, Col = 1;
+    readonly string mode;
+    readonly FakeAutoComplete popup = new FakeAutoComplete();
+
+    public FakeGrid(string name, string[] caps, string mode)
+    {
+        Name = name; Caps = caps; this.mode = mode; TabStop = true;
+        SetStyle(ControlStyles.Selectable | ControlStyles.UserPaint, true);
+        Editor.KeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            popup.Hide();
+            FakeChartLog.Write(""dx "" + Row + "" "" + Editor.Text);
+            Cells[Row, Col] = Editor.Text;
+            Editor.Visible = false;
+            Editor.Text = """";
+            Row++;
+            Focus();
+            Invalidate();
+            if (Changed != null) Changed();
+        };
+        Controls.Add(Editor);
+    }
+
+    public int LeftOf(int c) { var x = 0; for (var i = 0; i < c; i++) x += Wide[i]; return x; }
+    public Rectangle Cell(int r, int c) { return new Rectangle(LeftOf(c), Head + r * High, Wide[c], High); }
+    public void Pick(int r, int c) { Row = r; Col = c; Invalidate(); }
+    protected override bool IsInputKey(Keys k) { return true; }
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        if (e.KeyChar < ' ') return;
+        var rect = Cell(Row, Col);
+        Editor.Bounds = new Rectangle(rect.Left + 1, rect.Top + 1, rect.Width - 1, rect.Height - 1);
+        Editor.Text = e.KeyChar.ToString();
+        Editor.Visible = true;
+        Editor.Focus();
+        Editor.SelectionStart = 1;
+        e.Handled = true;
+        var main = FindForm();
+        popup.Location = PointToScreen(new Point(rect.Left, rect.Bottom));
+        if (!popup.Visible) popup.Show(main);
+        popup.Activate();
+        var back = new Timer { Interval = 300 };
+        back.Tick += delegate
+        {
+            back.Stop();
+            main.Activate();
+            if (Array.IndexOf(mode.Split('+'), ""steal"") >= 0 && Memo != null) Memo.Focus();
+            else Editor.Focus();
+        };
+        back.Start();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        Focus();
+        if (e.Button == MouseButtons.Right && Menu2 != null) Menu2.Show(this, e.Location);
+        base.OnMouseUp(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Color.White);
+        for (var c = 0; c < 3; c++) e.Graphics.DrawString(Caps[c], Font, Brushes.Black, LeftOf(c), 2);
+        for (var r = 0; r < Count; r++)
+            for (var c = 0; c < 3; c++)
+                if (Cells[r, c] != null) e.Graphics.DrawString(Cells[r, c], Font, r == Row ? Brushes.Red : Brushes.Black, Cell(r, c).Location);
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance() { return new FakeGridAcc(this); }
+}
+
+class FakeGridAcc : Control.ControlAccessibleObject
+{
+    readonly FakeGrid grid;
+    public FakeGridAcc(FakeGrid g) : base(g) { grid = g; }
+    public override AccessibleRole Role { get { return AccessibleRole.Table; } }
+    public override int GetChildCount() { return 3 + 1 + FakeGrid.Count; }
+    public override AccessibleObject GetChild(int i) { return i < 3 ? (AccessibleObject)new FakeColumnAcc(this) : new FakeRowAcc(grid, i - 3, this); }
+}
+
+class FakeColumnAcc : AccessibleObject
+{
+    readonly AccessibleObject parent;
+    public FakeColumnAcc(AccessibleObject p) { parent = p; }
+    public override AccessibleRole Role { get { return AccessibleRole.Column; } }
+    public override AccessibleObject Parent { get { return parent; } }
+}
+
+class FakeRowAcc : AccessibleObject
+{
+    readonly FakeGrid grid; readonly int row; readonly AccessibleObject parent;
+    public FakeRowAcc(FakeGrid g, int r, AccessibleObject p) { grid = g; row = r; parent = p; }
+    public override AccessibleRole Role { get { return AccessibleRole.Row; } }
+    public override AccessibleObject Parent { get { return parent; } }
+    public override int GetChildCount() { return 3; }
+    public override AccessibleObject GetChild(int i) { return new FakeCellAcc(grid, row, i, this); }
+}
+
+class FakeCellAcc : AccessibleObject
+{
+    readonly FakeGrid grid; readonly int row, col; readonly AccessibleObject parent;
+    public FakeCellAcc(FakeGrid g, int r, int c, AccessibleObject p) { grid = g; row = r; col = c; parent = p; }
+    public override AccessibleRole Role { get { return AccessibleRole.Cell; } }
+    public override AccessibleObject Parent { get { return parent; } }
+    public override string Value { get { return row == 0 ? grid.Caps[col] : grid.Cells[row - 1, col] ?? """"; } set { } }
+    public override AccessibleStates State
+    {
+        get
+        {
+            if (row == 0) return AccessibleStates.Default;
+            return AccessibleStates.Focusable | AccessibleStates.Selectable | (row - 1 == grid.Row && col == grid.Col ? AccessibleStates.Selected : 0);
+        }
+    }
+    public override Rectangle Bounds { get { return grid.RectangleToScreen(row == 0 ? new Rectangle(grid.LeftOf(col), 0, grid.Wide[col], FakeGrid.Head) : grid.Cell(row - 1, col)); } }
+    public override void Select(AccessibleSelection flags)
+    {
+        if (row == 0) return;
+        if ((flags & AccessibleSelection.TakeFocus) != 0) grid.Focus();
+        grid.Pick(row - 1, col);
+    }
+}
+";
+
+    /// <summary>한글은 인자로 준다(C# 5 컴파일러의 글자판과 상관없게). 자리는 Code의 words 번호와 같다.</summary>
+    public static readonly string[] Words =
+    {
+        "상병코드", "상병명칭", "처방코드", "처방명칭", "코드조회", "특정내역(분만/기타)", "특정처방이력 조회",
+        "수납완료된 환자입니다.\n변경된 금액으로 수납대기에 표시 하시겠습니까?", "출력하시겠습니까?", "함께 쓰면 안 되는 약이 있습니다. 저장하시겠습니까?",
+        "예(&Y)", "아니요(&N)", "비트U차트", "특정내역 입력", "줄번호단위", "[JX999]기타내역",
+    };
+}

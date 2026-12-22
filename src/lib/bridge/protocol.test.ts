@@ -62,8 +62,24 @@ describe('AC-035.5 bit.input 묶음의 직접 확인 표시', () => {
   it('AC-035.5 items의 칸은 visitKey·chart·name·date·memo와 고르는 checkedByHand(참·거짓)다', () => {
     const payload = commands.commands['bit.input'].args.payload
     const fields = payload.fields.items.items.fields as Record<string, { type: string; optional?: boolean }>
-    expect(Object.keys(fields).sort()).toEqual(['appends', 'chart', 'checkedByHand', 'date', 'memo', 'name', 'replaces', 'visitKey'])
+    expect(Object.keys(fields).sort()).toEqual(['appends', 'chart', 'checkedByHand', 'date', 'dx', 'extraOnly', 'memo', 'name', 'notes', 'replaces', 'visitKey'])
     expect(fields.checkedByHand).toEqual({ type: 'bool', optional: true })
+  })
+
+  it('AC-18505.1 AC-18505.2 특정내역(notes) · 상병(dx) · extraOnly는 고르는 칸이다. memo도 고르는 칸이 되고, 메모 없이 온 사람은 도우미가 거절한다', () => {
+    const fields = commands.commands['bit.input'].args.payload.fields.items.items.fields
+    expect(fields.memo).toEqual({ type: 'string', min: 1, max: 32000, optional: true })
+    expect(fields.extraOnly).toEqual({ type: 'bool', optional: true })
+    expect(fields.notes).toMatchObject({ type: 'array', min: 1, max: 10, optional: true })
+    expect(Object.keys(fields.notes.items.fields).sort()).toEqual(['code', 'text'])
+    expect(fields.notes.items.fields.text).toEqual({ type: 'string', min: 1, max: 700 })
+    const code = new RegExp(fields.notes.items.fields.code.pattern)
+    for (const ok of ['eb422', '도수', 'C8140010']) expect(code.test(ok), ok).toBe(true)
+    for (const bad of ['도 수', '', '가나다라마바사아자차카']) expect(code.test(bad), bad).toBe(false)
+    expect(fields.dx).toMatchObject({ type: 'array', min: 1, max: 8, optional: true })
+    const dx = new RegExp(fields.dx.items.pattern)
+    for (const ok of ['M4806', 'S335']) expect(dx.test(ok), ok).toBe(true)
+    for (const bad of ['m4806', 'M48.06', 'M4']) expect(dx.test(bad), bad).toBe(false)
   })
 })
 
@@ -274,11 +290,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6 판 글자 — 도우미 0.30.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6 판 글자 — 도우미 0.31.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 LATEST_HELPER는 0.30.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.30.0')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 LATEST_HELPER는 0.31.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.31.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -292,7 +308,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.30.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.31.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')

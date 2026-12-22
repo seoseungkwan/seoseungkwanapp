@@ -1,0 +1,80 @@
+// 특정내역 · 상병 넣기(specs/dx-input TASK-2): 비트 화면 부품이 Core의 판단을 그대로 쓰고, 정해 둔 단추만 누르는지 글자로 본다.
+// 진짜 창은 Actions 윈도우의 가짜 외래진료실 시험(Precheck.Windows.Tests ChartExtras)과 의원 PC에서만 돈다.
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const HELPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const raw = (...parts: string[]) => readFileSync(path.join(HELPER, ...parts), 'utf8')
+const code = (...parts: string[]) => raw('src', ...parts).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+
+const extras = () => code('Precheck.Windows', 'ChartExtras.cs')
+const keys = () => code('Precheck.Windows', 'ScreenInput.cs')
+const grid = () => code('Precheck.Windows', 'GridColumn.cs')
+
+function body(source: string, from: string, to: string): string {
+  const start = source.indexOf(from)
+  expect(start, from).toBeGreaterThan(-1)
+  const end = source.indexOf(to, start + from.length)
+  expect(end, to).toBeGreaterThan(start)
+  return source.slice(start, end)
+}
+
+function inOrder(source: string, ...parts: string[]) {
+  let at = -1
+  for (const part of parts) {
+    const next = source.indexOf(part, at + 1)
+    expect(next, part).toBeGreaterThan(at)
+    at = next
+  }
+}
+
+describe('특정내역 · 상병 화면 부품 (글자)', () => {
+  it('AC-18506.1 UChartAutomation이 화면 부품을 내주고 도우미는 그것으로 ExtrasRunner를 만든다', () => {
+    const automation = code('Precheck.Windows', 'UChartAutomation.cs')
+    expect(automation).toMatch(/class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtras/)
+    expect(automation).toMatch(/public IChartExtras Extras/)
+    expect(code('Precheck.Core', 'Input', 'InputCommands.cs')).toMatch(/ui is IHasChartExtras screen \? new ExtrasRunner\(screen\.Extras, new BitExtrasReads\(services\.Bit\)/)
+  })
+
+  it('AC-18507.1 처방 줄과 메뉴 항목은 Core 규칙이 고르고, 메뉴는 접근성 동작으로 부르지 않는다', () => {
+    const note = body(extras(), 'private ExtraStep Note(', 'private ExtraStep FillNote(')
+    inOrder(note, 'NoteWindowOpen()', 'GridPick.RowOf(', 'ScreenInput.RightClick(', 'MenuPick.NoteItem(', 'ScreenInput.LeftClick(', 'FillNote(')
+    expect(extras()).not.toMatch(/accDoDefaultAction/)
+  })
+
+  it('AC-18507.2 그 처방의 JX999 빈 창일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가] · [종료]를 누른다', () => {
+    const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
+    inOrder(fill, 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'AddButton', 'CloseNote(')
+    expect(extras()).toMatch(/AddButton = "btnAdd"/)
+    expect(extras()).toMatch(/CloseButton = "btnClose"/)
+    expect(extras()).not.toMatch(/btnModify|btnDelete|btnClear|btnComment/)
+  })
+
+  it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {
+    const type = body(extras(), 'private ExtraStep TypeOne(', 'public ExtraStep SaveChart(')
+    inOrder(type, 'GridPick.NextEmpty(', 'ScreenInput.HoldFocus(', 'ScreenInput.TypeChars(', 'StillOn(', 'ScreenInput.PressEnter(')
+    expect(extras()).toMatch(/"BitByungList"/)
+    expect(keys()).toMatch(/TypingFocus\.Next\(/)
+  })
+
+  it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 [아니요]만 누르고, [예]는 어디에도 없다', () => {
+    const save = body(extras(), 'public ExtraStep SaveChart(', 'private static IntPtr NoButtonOf(')
+    inOrder(save, 'IsWindowEnabled(save)', 'BmClick', 'NoButtonOf(', 'WmCommand')
+    expect(extras()).toMatch(/SaveDialogRules\.NoButton\(/)
+    expect(extras()).not.toContain('예(&Y)')
+    expect(extras()).toMatch(/"pnlButton"/)
+  })
+
+  it('AC-18509.4 새 화면 부품은 그림을 뜨지 않고, 파일 · 기록에 아무것도 남기지 않는다', () => {
+    for (const source of [extras(), keys(), grid()]) expect(source).not.toMatch(/CopyFromScreen|Bitmap|\bLog\b|LogCounts|Console\.|Debug\.|Trace\.|File\.|Clipboard/)
+  })
+
+  it('AC-18505.3 도우미 판은 0.31.0이고 웹의 LATEST_HELPER · EXTRA_HELPER와 같다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.0')
+    const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
+    expect(versions).toContain("LATEST_HELPER = '0.31.0'")
+    expect(versions).toContain("EXTRA_HELPER = '0.31.0'")
+  })
+})

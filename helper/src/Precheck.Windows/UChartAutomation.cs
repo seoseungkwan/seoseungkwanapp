@@ -29,7 +29,7 @@ namespace Precheck.Windows;
 /// · 제외 체크: 메시지가 실패하면 꺼짐이 아니라 못 읽음(null)이다(AC-036.2).
 /// 진단 기록·예외에 환자 글자를 남기지 않는다(AC-001.6).
 /// </summary>
-public sealed class UChartAutomation : IChartUi, IVisitRowScreen
+public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtras
 {
     private sealed class Ctl
     {
@@ -120,6 +120,9 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
     /// <summary>임시저장을 누른 때(AC-18304.4).</summary>
     private long savedAt;
 
+    /// <summary>특정내역 · 상병 넣기(dx-input). 외래진료실 본창은 이 개체가 마지막에 찾은 것(Locate)을 쓴다.</summary>
+    public IChartExtras Extras { get; }
+
     /// <param name="installation">등록한 비트 설치 위치(NativeTarget 규칙의 뿌리).</param>
     public UChartAutomation(string installation)
     {
@@ -129,6 +132,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         _uia.ConnectionTimeout = TimeSpan.FromSeconds(2.0);
         _uia.TransactionTimeout = TimeSpan.FromSeconds(2.0);
         names = new ControlNames(h => NameOf((nint)h), h => GetCls((nint)h).StartsWith("WindowsForms", StringComparison.Ordinal), h => IsWindowVisible((nint)h));
+        Extras = new ChartExtras(target, () => ctl?.Root ?? IntPtr.Zero, (root, ids) => FindAllByIds(root, ids), h => NameOf(h));
     }
 
     public void Dispose()

@@ -27,6 +27,9 @@ public static class GridPick
 
     public static bool SameCode(string? text, string code) => string.Equals((text ?? "").Trim(), code.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>상병 칸 글을 우리 코드 모양으로: 앞뒤 빈칸과 점을 뺀다.</summary>
+    public static string DxCode(string? cell) => (cell ?? "").Replace(".", "").Trim();
+
     private static int? Only(IReadOnlyList<string> cells, Func<string, bool> matches)
     {
         int? found = null;
@@ -95,4 +98,72 @@ public static class SaveDialogRules
     }
 
     private static string Squash(string? text) => string.Concat((text ?? "").Where(c => !char.IsWhiteSpace(c)));
+}
+
+/// <summary>글자를 치는 사이 한 번 볼 때의 다음 걸음.</summary>
+public enum TypingStep
+{
+    /// <summary>외래진료실이 맨 앞이고 초점이 그 표 안: 친다.</summary>
+    Go,
+
+    /// <summary>비트 자동 완성 창이 잠깐 맨 앞 · 초점을 쥐고 있다: 돌아올 때까지 기다린다.</summary>
+    Wait,
+
+    /// <summary>초점이 다른 칸 · 다른 창이거나 너무 오래 안 돌아온다: 치지 않고 멈춘다.</summary>
+    Stop,
+}
+
+/// <summary>
+/// 치는 사이 초점 판단(의원 도구 묶음 처방의 규칙을 옮김, 2026-12-19 실제 비트에서 확인).
+/// 비트는 코드 칸에 첫 글자가 들어가면 자동 완성 창을 띄우고 0.3초쯤 초점을 가져갔다 돌려준다. 그 창일 때만 기다리고, 다른 곳이면 곧바로 멈춘다.
+/// </summary>
+public static class TypingFocus
+{
+    public const int AutoCompleteWaitMs = 1500;
+
+    /// <param name="switching">창을 바꾸는 틈: 맨 앞이 본창(또는 없음)이고 초점이 비었거나 본창 자체에 있다.</param>
+    /// <param name="sawAutoComplete">이번 기다림에서 자동 완성 창을 이미 봤다.</param>
+    public static TypingStep Next(bool inGrid, bool frontIsMain, bool autoComplete, bool switching, bool sawAutoComplete, long waitedMs)
+    {
+        if (inGrid && frontIsMain) return TypingStep.Go;
+        if (waitedMs >= AutoCompleteWaitMs) return TypingStep.Stop;
+        if (autoComplete) return TypingStep.Wait;
+        return switching && sawAutoComplete ? TypingStep.Wait : TypingStep.Stop;
+    }
+}
+
+/// <summary>화면 자리.</summary>
+public readonly struct ScreenRect
+{
+    public ScreenRect(int left, int top, int width, int height)
+    {
+        Left = left;
+        Top = top;
+        Width = width;
+        Height = height;
+    }
+
+    public int Left { get; }
+    public int Top { get; }
+    public int Width { get; }
+    public int Height { get; }
+
+    public int CenterX => Left + Width / 2;
+    public int CenterY => Top + Height / 2;
+    public bool IsEmpty => Width <= 0 || Height <= 0;
+
+    /// <summary>
+    /// 비트 쪽 좌표(접근성)의 자리를 실제 화면 자리로: 부모의 두 자리 비율로 바꾼다. 비트가 화면 배율을 모르는 프로그램이면 두 좌표가 다르다. 부모 크기를 모르면 빈 자리.
+    /// </summary>
+    public static ScreenRect ToScreen(ScreenRect part, ScreenRect whole, ScreenRect wholeOnScreen)
+    {
+        if (whole.IsEmpty || wholeOnScreen.IsEmpty) return default;
+        int X(long v) => (int)Math.Round((double)v * wholeOnScreen.Width / whole.Width, MidpointRounding.AwayFromZero);
+        int Y(long v) => (int)Math.Round((double)v * wholeOnScreen.Height / whole.Height, MidpointRounding.AwayFromZero);
+        return new ScreenRect(wholeOnScreen.Left + X(part.Left - whole.Left), wholeOnScreen.Top + Y(part.Top - whole.Top), X(part.Width), Y(part.Height));
+    }
+
+    /// <summary>그 자리의 가운데가 이 자리 안인가. 어느 쪽이든 크기가 없으면 아니다.</summary>
+    public bool HasCenterOf(ScreenRect other) =>
+        !IsEmpty && !other.IsEmpty && other.CenterX >= Left && other.CenterX < Left + Width && other.CenterY >= Top && other.CenterY < Top + Height;
 }

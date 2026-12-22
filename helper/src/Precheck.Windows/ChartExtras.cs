@@ -1,0 +1,590 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using Accessibility;
+using Precheck.Core.Claim;
+using Precheck.Core.Input;
+
+namespace Precheck.Windows;
+
+/// <summary>
+/// 외래진료실에 특정내역 · 상병을 넣는 화면 부분(dx-input REQ-18507 · REQ-18508). 사람이 하는 차례 그대로다(사용자 2026-12-22):
+/// 특정내역 = 처방 줄 우클릭 → 특정내역(분만/기타) → 글 → [추가] → [종료]. 상병 = 상병 표 마지막 줄 다음 빈 상병코드 칸에 코드 → [저장] → 묻는 창에 [아니요].
+/// 무엇을 넣을지는 Core ExtrasRunner가 정하고, 넣은 뒤 비트 DB로 다시 확인한다. 여기의 Done은 '차례대로 눌렀다'는 뜻일 뿐이다.
+/// 비트 화면이 그대로면 Skip, 무엇이 남았을 수 있거나 모르는 창이 뜨면 Stop이다. 모르는 창의 단추는 누르지 않는다.
+/// 화면 글은 견주기만 하고 기록 · 파일 · 까닭 글에 남기지 않는다. 화면 그림을 뜨지 않는다(AC-18509.4). 비트 프로그램 파일을 들여다보지 않는다.
+/// </summary>
+internal sealed class ChartExtras : IChartExtras
+{
+    private const string OrderGrid = "cfgOrder";
+    private const string OrderCaption = "처방코드";
+    private const string DxGrid = "cfgMain";
+    private const string DxPanel = "BitByungList";
+    private const string DxCaption = "상병코드";
+    private const string SaveButton = "btnSave";
+    private const string ButtonPanel = "pnlButton";
+
+    private const string NoteWindow = "fLPrtInf";
+    private const string NoteTitle = "특정내역입력";
+    private const string NoteTab = "tabpLin";
+    private const string NoteKind = "cbxRefCod";
+    private const string NoteText = "txtLinCmt";
+    private const string AddButton = "btnAdd";
+    private const string CloseButton = "btnClose";
+    private static readonly string[] NoteParts = { NoteTab, NoteKind, NoteText, AddButton, CloseButton };
+
+    private const string DialogClass = "#32770";
+    private const string AutoCompleteMark = "AutoComplete";
+
+    /// <summary>새 창으로 보지 않는 것: 풍선 도움말 · 입력기 · 그림자.</summary>
+    private static readonly string[] NotWindows = { "tooltips_class32", "IME", "MSCTFIME UI", "SysShadow" };
+
+    private const string Unknown = "모르는 비트 창이 떠서 멈췄습니다. 비트 화면을 확인해 주세요.";
+    private const string NoteBroken = "특정내역을 넣다가 멈췄습니다. 비트 화면을 확인해 주세요.";
+    private const string DxBroken = "상병을 넣다가 멈췄습니다. 저장하지 않았습니다. 비트 화면을 확인해 주세요.";
+    private const string SaveBroken = "상병을 넣은 뒤 비트의 [저장]을 끝내지 못했습니다. 비트 화면을 확인해 주세요.";
+
+    private const string Covered = "외래진료실이 다른 창에 가려 있어 넣지 않았습니다. 처방 표가 보이게 띄워 주세요.";
+    private const string Typing = "비트 칸에 쓰던 글이 있어 넣지 않았습니다";
+    private const string KeyHeld = "키보드가 눌려 있어 넣지 않았습니다";
+    private const string NoOrderRow = "비트 처방 표에서 그 처방 줄을 하나로 찾지 못해 넣지 않았습니다";
+    private const string NoMenuItem = "처방 우클릭 메뉴에서 특정내역을 찾지 못해 넣지 않았습니다";
+    private const string OtherNoteWindow = "그 처방의 빈 특정내역 창이 아니라 넣지 않았습니다";
+    private const string NoteRefused = "특정내역 칸이 글을 받지 않아 넣지 않았습니다";
+    private const string NoDxGrid = "비트 상병 표를 찾지 못해 넣지 않았습니다";
+    private const string NoDxRow = "비트 상병 표에 빈 줄이 없어 넣지 않았습니다";
+    private const string DxOnScreen = "비트 화면에 이미 그 상병이 있어 넣지 않았습니다";
+
+    private const int MenuWaitMs = 3000;
+    private const int NoteOpenWaitMs = 8000;
+    private const int NoteReadyWaitMs = 3000;
+    private const int AddedWaitMs = 1500;
+    private const int CloseWaitMs = 5000;
+    private const int DxRowWaitMs = 3000;
+    private const int SaveOnWaitMs = 2000;
+    private const int SaveReadyWaitMs = 5000;
+
+    /// <summary>[저장] 뒤 첫 창을 기다리는 시간. 3초로는 늦게 뜬 출력 창을 놓쳤다(의원 도구 2026-12-18 실제 시험).</summary>
+    private const int FirstDialogWaitMs = 10000;
+
+    /// <summary>저장하느라 비트가 답이 없으면 첫 창을 이만큼까지 더 기다린다.</summary>
+    private const int BusyDialogWaitMs = 30000;
+    private const int NextDialogWaitMs = 5000;
+    private const int DialogGoneWaitMs = 3000;
+    private const int MaxDialogs = 3;
+    private const int PollMs = 50;
+
+    /// <summary>메뉴를 위에서 아래로 훑는 간격(항목 하나가 24쯤이다).</summary>
+    private const int MenuStepPx = 6;
+    private const int RoleMenuPopup = 0x0B;
+    private const int RoleMenuItem = 0x0C;
+
+    private const uint WmCommand = 0x0111;
+    private const uint BmClick = 0x00F5;
+    private const uint EmSetSel = 0x00B1;
+    private const uint EmReplaceSel = 0x00C2;
+    private const uint SmtoAbortIfHung = 0x0002;
+
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+
+    private readonly NativeTarget target;
+    private readonly Func<IntPtr> outpatient;
+    private readonly Func<IntPtr, string[], Dictionary<string, List<nint>>> find;
+    private readonly Func<IntPtr, string?> nameOf;
+    private IntPtr knownAutoComplete;
+
+    /// <param name="outpatient">지금 찾아 둔 외래진료실 본창. 없으면 Zero.</param>
+    /// <param name="find">창 아래에서 이름으로 칸 찾기(묶음 동안 이름을 기억한다).</param>
+    /// <param name="nameOf">칸이나 창의 이름을 바로 묻는다.</param>
+    public ChartExtras(NativeTarget target, Func<IntPtr> outpatient, Func<IntPtr, string[], Dictionary<string, List<nint>>> find, Func<IntPtr, string?> nameOf)
+    {
+        this.target = target;
+        this.outpatient = outpatient;
+        this.find = find;
+        this.nameOf = nameOf;
+    }
+
+    public bool NoteWindowOpen() => Windows().Any(IsNoteWindow);
+
+    // ── 특정내역 ───────────────────────────────────────────
+
+    public ExtraStep EnterNote(string code, string text)
+    {
+        var cursor = ScreenInput.Cursor();
+        try
+        {
+            return Note(code, text);
+        }
+        finally
+        {
+            ScreenInput.MoveCursor(cursor);
+        }
+    }
+
+    private ExtraStep Note(string code, string text)
+    {
+        var main = outpatient();
+        if (!Ready(main)) return ExtraStep.Stop(Unknown);
+        if (NoteWindowOpen()) return ExtraStep.Stop(ExtrasRunner.StrayWindow);
+
+        // 1. 그 처방 줄 하나. 고르면 가려진 줄이면 표가 그 줄로 옮겨 간다
+        var order = OnlyVisible(find(main, new[] { OrderGrid })[OrderGrid]);
+        if (order == IntPtr.Zero || !IsWindowEnabled(order)) return ExtraStep.Skip(NoOrderRow);
+        if (!ScreenInput.BringToFront(main)) return ExtraStep.Skip(Covered);
+        if (!ScreenInput.EditorClean(order)) return ExtraStep.Skip(Typing);
+        var column = GridColumn.Read(order, OrderCaption);
+        var row = column == null ? null : GridPick.RowOf(column.Texts, code);
+        if (column == null || row == null || !column.Select(row.Value)) return ExtraStep.Skip(NoOrderRow);
+        var place = column.Place(row.Value);
+        if (place.IsEmpty || !ScreenInput.ClientOnScreen(order).HasCenterOf(place)) return ExtraStep.Skip(NoOrderRow);
+
+        // 2. 우클릭 → 메뉴에서 이름으로 고른다
+        var before = Windows();
+        if (!ScreenInput.RightClick(order, place.CenterX, place.CenterY)) return ExtraStep.Skip(Covered);
+        var menu = WaitMenu(main, before);
+        if (menu == IntPtr.Zero) return ExtraStep.Stop(Unknown);
+        var items = ReadMenu(menu);
+        var picked = MenuPick.NoteItem(items.Select(item => item.Name).ToList());
+        if (picked == null) return CloseMenu(main, before) ? ExtraStep.Skip(NoMenuItem) : ExtraStep.Stop(Unknown);
+
+        // 3. 마우스로 누른다: 접근성 동작으로 부르면 특정내역 창이 닫힐 때까지 돌아오지 않는다
+        if (!ScreenInput.LeftClick(menu, items[picked.Value].X, items[picked.Value].Y)) return CloseMenu(main, before) ? ExtraStep.Skip(Covered) : ExtraStep.Stop(Unknown);
+        var window = WaitNoteWindow(before);
+        return window == IntPtr.Zero ? ExtraStep.Stop(Unknown) : FillNote(window, main, code, text);
+    }
+
+    /// <summary>특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 글을 넣기 전이면 창을 닫고 Skip, 넣은 뒤면 Stop이다.</summary>
+    private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text)
+    {
+        var parts = WaitNoteParts(window);
+        if (parts == null) return ExtraStep.Stop(Unknown);
+        var box = parts[NoteText];
+
+        // 이 처방의 줄번호단위 JX999 창이고 칸이 비었나. 창이 채워지는 중일 수 있어 잠깐 기다린다
+        bool Fits() => NoteWindowRules.IsFor(ScreenInput.TextOf(parts[NoteTab]), code)
+            && NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[NoteKind]))
+            && ScreenInput.TextOf(box) == "";
+        if (!Wait(NoteReadyWaitMs, Fits)) return CloseNote(window, main, parts) ? ExtraStep.Skip(OtherNoteWindow) : ExtraStep.Stop(NoteBroken);
+
+        ReplaceText(box, ChartRules.ToWin(text));
+        if (!MemoCompare.Matches(ScreenInput.TextOf(box), text))
+        {
+            ReplaceText(box, "");
+            return ScreenInput.TextOf(box) == "" && CloseNote(window, main, parts) ? ExtraStep.Skip(NoteRefused) : ExtraStep.Stop(NoteBroken);
+        }
+
+        var before = Windows();
+        if (!ClickPart(window, parts[AddButton])) return ExtraStep.Stop(NoteBroken);
+        // 들어가면 칸이 비워질 수 있다. 안 비워져도 넣은 뒤 DB로 확인하므로 [종료]까지 간다. 그사이 묻는 창이 뜨면 누르지 않고 멈춘다
+        Wait(AddedWaitMs, () => ScreenInput.TextOf(box) == "" || Stranger(before) != IntPtr.Zero);
+        ScreenInput.Settle(window);
+        if (Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
+        return CloseNote(window, main, parts) ? ExtraStep.Done : ExtraStep.Stop(NoteBroken);
+    }
+
+    /// <summary>[종료]를 누르고 창이 닫혀 외래진료실로 돌아왔나.</summary>
+    private bool CloseNote(IntPtr window, IntPtr main, Dictionary<string, IntPtr> parts)
+    {
+        if (!ClickPart(window, parts[CloseButton])) return false;
+        return Wait(CloseWaitMs, () => (!IsWindow(window) || !IsWindowVisible(window)) && IsWindowEnabled(main));
+    }
+
+    /// <summary>특정내역 창의 칸. 창마다 새로 생기므로 이름 기억을 쓰지 않고 바로 묻는다. 하나라도 못 찾으면 null.</summary>
+    private Dictionary<string, IntPtr>? WaitNoteParts(IntPtr window)
+    {
+        Dictionary<string, IntPtr>? parts = null;
+        Wait(NoteReadyWaitMs, () =>
+        {
+            var named = ScreenInput.ChildrenOf(window).Where(IsWindowVisible).Select(child => (Child: child, Name: nameOf(child) ?? "")).ToList();
+            var found = NoteParts.ToDictionary(id => id, id => named.Where(part => part.Name == id).Select(part => part.Child).ToList(), StringComparer.Ordinal);
+            if (found.Values.Any(list => list.Count != 1)) return false;
+            parts = found.ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
+            return true;
+        });
+        return parts;
+    }
+
+    private static bool ClickPart(IntPtr window, IntPtr part)
+    {
+        if (!IsWindow(part) || !IsWindowVisible(part) || !IsWindowEnabled(part) || !IsWindowEnabled(window)) return false;
+        var place = ScreenInput.WindowOnScreen(part);
+        return !place.IsEmpty && ScreenInput.LeftClick(part, place.CenterX, place.CenterY);
+    }
+
+    /// <summary>메모 칸처럼 전부 고르고 바꿔 넣는다(EM_REPLACESEL): 비트가 '글이 바뀜'을 안다.</summary>
+    private static void ReplaceText(IntPtr box, string text)
+    {
+        SendMessageTimeout(box, EmSetSel, IntPtr.Zero, new IntPtr(-1), SmtoAbortIfHung, 1000, out _);
+        SendMessageTimeout(box, EmReplaceSel, new IntPtr(1), text, SmtoAbortIfHung, 2000, out _);
+        ScreenInput.Settle(box);
+    }
+
+    // ── 우클릭 메뉴 ────────────────────────────────────────
+
+    private sealed class MenuItem
+    {
+        public MenuItem(string name, int x, int y)
+        {
+            Name = name;
+            X = x;
+            Y = y;
+        }
+
+        public string Name { get; }
+        public int X { get; }
+        public int Y { get; set; }
+    }
+
+    /// <summary>새로 뜬 비트 창 안의 메뉴(접근성 역할이 팝업 메뉴인 칸). 대화 상자가 뜨거나 3초 안에 없으면 Zero.</summary>
+    private IntPtr WaitMenu(IntPtr main, HashSet<IntPtr> before)
+    {
+        var menu = IntPtr.Zero;
+        Wait(MenuWaitMs, () =>
+        {
+            foreach (var window in Windows())
+            {
+                if (before.Contains(window) || window == main) continue;
+                if (IsDialog(window)) return true;
+                foreach (var part in new[] { window }.Concat(ScreenInput.ChildrenOf(window)))
+                {
+                    if (!IsWindowVisible(part) || !ScreenInput.IsForms(part) || RoleOf(part) != RoleMenuPopup) continue;
+                    menu = part;
+                    return true;
+                }
+            }
+            return false;
+        });
+        // 펼쳐지는 중에 훑지 않게 크기가 그대로인지 본다
+        if (menu == IntPtr.Zero) return menu;
+        var size = default(ScreenRect);
+        Wait(1000, () =>
+        {
+            var last = size;
+            size = ScreenInput.WindowOnScreen(menu);
+            return !size.IsEmpty && last.Width == size.Width && last.Height == size.Height;
+        });
+        return menu;
+    }
+
+    private static int RoleOf(IntPtr window)
+    {
+        try
+        {
+            var found = GridColumn.AccessibleOf(window);
+            return found == null ? 0 : GridColumn.RoleOf(found);
+        }
+        catch (Exception e) when (GridColumn.IsAccessError(e))
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>메뉴를 위에서 아래로 훑어 항목 이름과 누를 점을 모은다. 이 메뉴는 자식 목록을 내주지 않고 점으로 물을 때만 답한다(2026-12-22 실제 비트).</summary>
+    private static List<MenuItem> ReadMenu(IntPtr menu)
+    {
+        var items = new List<MenuItem>();
+        try
+        {
+            var popup = GridColumn.AccessibleOf(menu);
+            if (popup == null) return items;
+            var screen = ScreenInput.WindowOnScreen(menu);
+            var place = GridColumn.LocationOf(popup);
+            if (screen.IsEmpty || place.IsEmpty) return items;
+            var x = screen.CenterX;
+            var first = 0;
+            for (var y = screen.Top + MenuStepPx; y < screen.Top + screen.Height; y += MenuStepPx)
+            {
+                // 물을 때는 비트 쪽 좌표로, 누를 때는 화면 좌표로
+                var asked = ScreenRect.ToScreen(new ScreenRect(x, y, 1, 1), screen, place);
+                var name = ItemAt(popup, asked.Left, asked.Top);
+                if (name == null) continue;
+                var last = items.Count == 0 ? null : items[items.Count - 1];
+                if (last != null && string.Equals(last.Name, name, StringComparison.Ordinal))
+                {
+                    last.Y = (first + y) / 2;
+                    continue;
+                }
+                first = y;
+                items.Add(new MenuItem(name, x, y));
+            }
+        }
+        catch (Exception e) when (GridColumn.IsAccessError(e))
+        {
+            items.Clear();
+        }
+        return items;
+    }
+
+    private static string? ItemAt(IAccessible popup, int x, int y)
+    {
+        var hit = popup.accHitTest(x, y);
+        if (hit is IAccessible item) return GridColumn.RoleOf(item) == RoleMenuItem ? item.get_accName(0) : null;
+        return hit is int id && id != 0 && GridColumn.RoleOf(popup, id) == RoleMenuItem ? popup.get_accName(id) : null;
+    }
+
+    /// <summary>메뉴를 Esc로 닫는다. 새로 뜬 창이 모두 없어졌으면 true.</summary>
+    private bool CloseMenu(IntPtr main, HashSet<IntPtr> before)
+    {
+        bool Gone() => Windows().All(window => window == main || before.Contains(window));
+        for (var i = 0; i < 2; i++)
+        {
+            if (Gone()) return true;
+            ScreenInput.PressEscape();
+            if (Wait(500, Gone)) return true;
+        }
+        return Gone();
+    }
+
+    /// <summary>특정내역 창. 대화 상자가 뜨거나 8초 안에 없으면 Zero.</summary>
+    private IntPtr WaitNoteWindow(HashSet<IntPtr> before)
+    {
+        var note = IntPtr.Zero;
+        Wait(NoteOpenWaitMs, () =>
+        {
+            foreach (var window in Windows())
+            {
+                if (before.Contains(window)) continue;
+                if (IsDialog(window)) return true;
+                if (!IsNoteWindow(window)) continue;
+                note = window;
+                return true;
+            }
+            return false;
+        });
+        return note;
+    }
+
+    private bool IsNoteWindow(IntPtr window) =>
+        ScreenInput.IsForms(window)
+        && (string.Equals(Squash(ScreenInput.TextOf(window)), NoteTitle, StringComparison.Ordinal) || string.Equals(nameOf(window), NoteWindow, StringComparison.Ordinal));
+
+    // ── 상병 ──────────────────────────────────────────────
+
+    public ExtraStep TypeDx(IReadOnlyList<string> codes)
+    {
+        var main = outpatient();
+        if (!Ready(main) || NoteWindowOpen()) return ExtraStep.Stop(Unknown);
+        var grid = OnlyVisible(find(main, new[] { DxGrid })[DxGrid].Where(candidate => Under(candidate, main, DxPanel)));
+        if (grid == IntPtr.Zero || !IsWindowEnabled(grid)) return ExtraStep.Skip(NoDxGrid);
+        if (!ScreenInput.BringToFront(main)) return ExtraStep.Skip(Covered);
+        for (var i = 0; i < codes.Count; i++)
+        {
+            var step = TypeOne(main, grid, codes[i]);
+            if (step.Kind == ExtraStepKind.Done) continue;
+            // 앞의 상병이 저장 안 된 채 표에 있으면 넘어갈 수 없다
+            return i == 0 ? step : ExtraStep.Stop(DxBroken);
+        }
+        return ExtraStep.Done;
+    }
+
+    private ExtraStep TypeOne(IntPtr main, IntPtr grid, string code)
+    {
+        if (!ScreenInput.WaitModifiersUp()) return ExtraStep.Skip(KeyHeld);
+        if (!ScreenInput.EditorClean(grid)) return ExtraStep.Skip(Typing);
+        var column = GridColumn.Read(grid, DxCaption);
+        if (column == null) return ExtraStep.Skip(NoDxGrid);
+        var texts = column.Texts.Select(GridPick.DxCode).ToList();
+        if (texts.Any(text => GridPick.SameCode(text, code))) return ExtraStep.Skip(DxOnScreen);
+        var row = GridPick.NextEmpty(texts);
+        if (row == null || !column.Select(row.Value)) return ExtraStep.Skip(NoDxRow);
+
+        var before = Windows();
+        if (!ScreenInput.HoldFocus(grid) || !column.IsSelected(row.Value)) return ExtraStep.Skip(NoDxRow);
+        var typed = ScreenInput.TypeChars(code, grid, main, IsAutoComplete);
+        if (typed == TypeResult.Nothing) return ExtraStep.Skip(Covered);
+        if (typed == TypeResult.Broken || !StillOn(grid, column, row.Value)) return ExtraStep.Stop(DxBroken);
+        if (!ScreenInput.PressEnter(grid, main, IsAutoComplete)) return ExtraStep.Stop(DxBroken);
+
+        // 그 코드가 표에 한 줄로 보이면 들어간 것이다. 상병을 고르라는 창 같은 것이 뜨면 멈춘다
+        var shown = Wait(DxRowWaitMs, () =>
+        {
+            if (Stranger(before) != IntPtr.Zero) return true;
+            if (!ScreenInput.EditorClean(grid)) return false;
+            var now = GridColumn.Read(grid, DxCaption);
+            return now != null && GridPick.RowOf(now.Texts.Select(GridPick.DxCode).ToList(), code) != null;
+        });
+        if (Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
+        return shown ? ExtraStep.Done : ExtraStep.Stop(DxBroken);
+    }
+
+    /// <summary>친 글이 고른 상병코드 칸 위에 있나. 편집 칸이 안 보이면 그 칸이 아직 골라져 있어야 한다.</summary>
+    private static bool StillOn(IntPtr grid, GridColumn column, int row)
+    {
+        var editor = ScreenInput.EditorOf(grid);
+        return editor == IntPtr.Zero ? column.IsSelected(row) : column.Place(row).HasCenterOf(ScreenInput.WindowOnScreen(editor));
+    }
+
+    // ── [저장] ─────────────────────────────────────────────
+
+    public ExtraStep SaveChart()
+    {
+        var main = outpatient();
+        if (!Ready(main)) return ExtraStep.Stop(SaveBroken);
+        var save = OnlyVisible(find(main, new[] { SaveButton })[SaveButton].Where(candidate => Under(candidate, main, ButtonPanel)));
+        if (save == IntPtr.Zero || !Wait(SaveOnWaitMs, () => IsWindowEnabled(save))) return ExtraStep.Stop(SaveBroken);
+
+        // 비트가 바쁘면 안내 창을 띄우려는 중일 수 있다: 답할 때까지 기다린 뒤 새 창이 없을 때만 누른다
+        if (!Wait(SaveReadyWaitMs, () => ScreenInput.Responsive(main)) || !ScreenInput.Settle(main)) return ExtraStep.Stop(SaveBroken);
+        if (!Wait(TypingFocus.AutoCompleteWaitMs, () => !Windows().Any(IsAutoComplete))) return ExtraStep.Stop(SaveBroken);
+        if (!Ready(main) || Windows().Any(IsDialog)) return ExtraStep.Stop(Unknown);
+        var before = Windows();
+        if (!PostMessage(save, BmClick, IntPtr.Zero, IntPtr.Zero)) return ExtraStep.Stop(SaveBroken);
+
+        for (var i = 0; i < MaxDialogs; i++)
+        {
+            var dialog = i == 0 ? WaitFirstDialog(main, before) : WaitStranger(before, NextDialogWaitMs);
+            if (dialog == IntPtr.Zero) return ExtraStep.Done;
+            var no = NoButtonOf(dialog);
+            var id = no == IntPtr.Zero ? 0 : GetDlgCtrlID(no);
+            if (id == 0) return ExtraStep.Stop(Unknown);
+            // 창에 '그 단추가 눌렸다'를 보낸다: 단추에 직접 보내면 창이 아직 앞에 안 왔을 때 안 눌릴 수 있다
+            if (!PostMessage(dialog, WmCommand, new IntPtr(id), no)) return ExtraStep.Stop(SaveBroken);
+            if (!Wait(DialogGoneWaitMs, () => !IsWindow(dialog) || !IsWindowVisible(dialog))) return ExtraStep.Stop(SaveBroken);
+        }
+        return WaitStranger(before, NextDialogWaitMs) == IntPtr.Zero ? ExtraStep.Done : ExtraStep.Stop(Unknown);
+    }
+
+    /// <summary>정해 둔 두 창이면 그 [아니요] 단추, 아니면 Zero(판단은 Core SaveDialogRules).</summary>
+    private static IntPtr NoButtonOf(IntPtr dialog)
+    {
+        if (!IsDialog(dialog)) return IntPtr.Zero;
+        var texts = new List<string>();
+        var buttons = new List<IntPtr>();
+        foreach (var child in ScreenInput.ChildrenOf(dialog))
+        {
+            var kind = ScreenInput.ClassOf(child);
+            if (string.Equals(kind, "Static", StringComparison.OrdinalIgnoreCase)) texts.Add(ScreenInput.TextOf(child) ?? "?");
+            else if (string.Equals(kind, "Button", StringComparison.OrdinalIgnoreCase) && IsWindowVisible(child)) buttons.Add(child);
+        }
+        var picked = SaveDialogRules.NoButton(ScreenInput.TextOf(dialog), texts, buttons.Select(button => ScreenInput.TextOf(button) ?? "").ToList());
+        return picked == null ? IntPtr.Zero : buttons[picked.Value];
+    }
+
+    private IntPtr WaitFirstDialog(IntPtr main, HashSet<IntPtr> before)
+    {
+        var clock = Stopwatch.StartNew();
+        for (;;)
+        {
+            var window = Stranger(before);
+            if (window != IntPtr.Zero) return window;
+            if (clock.ElapsedMilliseconds >= FirstDialogWaitMs && (clock.ElapsedMilliseconds >= BusyDialogWaitMs || ScreenInput.Responsive(main))) return IntPtr.Zero;
+            Thread.Sleep(PollMs);
+        }
+    }
+
+    // ── 비트 창들 ──────────────────────────────────────────
+
+    /// <summary>외래진료실이 보이고, 다른 창이 막고 있지 않고, 등록한 비트의 창인가.</summary>
+    private bool Ready(IntPtr main) => main != IntPtr.Zero && IsWindowVisible(main) && !IsIconic(main) && IsWindowEnabled(main) && target.OwnsControls(main);
+
+    /// <summary>등록한 비트 프로세스의 보이는 최상위 창. 풍선 도움말 · 입력기는 뺀다.</summary>
+    private HashSet<IntPtr> Windows()
+    {
+        var pids = target.ProcessIds();
+        var found = new HashSet<IntPtr>();
+        if (pids.Count == 0) return found;
+        EnumWindows((window, _) =>
+        {
+            if (GetWindowThreadProcessId(window, out var pid) != 0 && pids.Contains(pid) && IsWindowVisible(window) && Array.IndexOf(NotWindows, ScreenInput.ClassOf(window)) < 0) found.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>그 뒤 새로 뜬, 화면 안에 보이는 창(자동 완성 목록 빼고). 없으면 Zero.</summary>
+    private IntPtr Stranger(HashSet<IntPtr> before) =>
+        Windows().FirstOrDefault(window => !before.Contains(window) && OnScreen(window) && !IsAutoComplete(window));
+
+    private IntPtr WaitStranger(HashSet<IntPtr> before, int waitMs)
+    {
+        var found = IntPtr.Zero;
+        Wait(waitMs, () => (found = Stranger(before)) != IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>비트가 화면 밖에 숨겨 두는 도움 창은 사람이 볼 수 없다.</summary>
+    private static bool OnScreen(IntPtr window) => MonitorFromWindow(window, 0) != IntPtr.Zero;
+
+    private static bool IsDialog(IntPtr window) => string.Equals(ScreenInput.ClassOf(window), DialogClass, StringComparison.Ordinal);
+
+    private bool IsAutoComplete(IntPtr window)
+    {
+        if (window == IntPtr.Zero || !IsWindow(window)) return false;
+        if (window == knownAutoComplete) return true;
+        if (GetWindowThreadProcessId(window, out var pid) == 0 || !target.ProcessIds().Contains(pid) || !ScreenInput.IsForms(window)) return false;
+        if ((nameOf(window) ?? "").IndexOf(AutoCompleteMark, StringComparison.OrdinalIgnoreCase) < 0) return false;
+        knownAutoComplete = window;
+        return true;
+    }
+
+    /// <summary>보이는 칸이 정확히 하나일 때만 그 칸.</summary>
+    private static IntPtr OnlyVisible(IEnumerable<nint> candidates)
+    {
+        var visible = candidates.Where(candidate => IsWindowVisible(candidate)).ToList();
+        return visible.Count == 1 ? visible[0] : IntPtr.Zero;
+    }
+
+    private bool Under(IntPtr window, IntPtr main, string ancestor)
+    {
+        for (var parent = GetParent(window); parent != IntPtr.Zero && parent != main; parent = GetParent(parent))
+        {
+            if (string.Equals(nameOf(parent), ancestor, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    private static string Squash(string? text) => string.Concat((text ?? "").Where(c => !char.IsWhiteSpace(c)));
+
+    private static bool Wait(int waitMs, Func<bool> done)
+    {
+        var clock = Stopwatch.StartNew();
+        for (;;)
+        {
+            if (done()) return true;
+            if (clock.ElapsedMilliseconds >= waitMs) return false;
+            Thread.Sleep(PollMs);
+        }
+    }
+
+    // ── Win32 ──────────────────────────────────────────────
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern int GetDlgCtrlID(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
+}
