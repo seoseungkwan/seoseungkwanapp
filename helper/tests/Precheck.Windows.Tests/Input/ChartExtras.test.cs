@@ -88,6 +88,7 @@ public class ChartExtrasTests
     {
         using var rig = new Rig("extras+off-left");
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        Assert.Contains(rig.Log(), line => line.StartsWith("left -", StringComparison.Ordinal));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("note EB422 가짜 특정내역", rig.Log());
     }

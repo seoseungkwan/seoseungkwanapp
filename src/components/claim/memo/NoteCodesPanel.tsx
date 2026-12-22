@@ -110,7 +110,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
           <p className={`${ds.help} px-5`}>
             여기에 정한 처방을 한 환자를 고르면 우리 메모 아래에 &apos;특정내역 메모&apos; 칸이 나와요. 거기 쓴 글이 [비트에 입력] 때 그 처방의 특정내역으로 들어가요.
           </p>
-          {oldHelper && <p className="px-5 text-small text-warning">도우미가 {EXTRA_HELPER}으로 바뀌면 환자 칸에 특정내역 메모가 나와요. 새 판은 저절로 받아요.</p>}
+          {oldHelper && <p className="px-5 text-small text-warning">도우미가 새 판({EXTRA_HELPER})으로 바뀌면 환자 칸에 특정내역 메모가 나와요. 새 판은 저절로 받아요.</p>}
           {failed && (
             <div className="flex flex-wrap items-center gap-2 px-5">
               <p role="alert" className="text-small text-negative">

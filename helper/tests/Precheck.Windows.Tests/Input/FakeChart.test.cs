@@ -103,7 +103,18 @@ static class FakeChartParts
         menu.Items.Add(new ToolStripMenuItem(""DrugInfo"", null, new ToolStripItem[] { new ToolStripMenuItem(""more"") }));
         if (!Has(mode, ""no-item"")) menu.Items.Add(words[5], null, delegate { ShowNote(main, mode, words, order); });
         menu.Items.Add(words[6]);
-        if (Has(mode, ""off-left"")) menu.Opened += delegate { menu.Left = -menu.Width * 3 / 4; };
+        // WinForms는 메뉴를 화면 안에 붙잡아 둔다: 뜬 뒤 윈도우 함수로 옮기고 정말 나갔는지 적는다
+        if (Has(mode, ""off-left"")) menu.Opened += delegate
+        {
+            menu.BeginInvoke((MethodInvoker)delegate
+            {
+                RECT at;
+                GetWindowRect(menu.Handle, out at);
+                SetWindowPos(menu.Handle, IntPtr.Zero, -(at.Right - at.Left) * 3 / 4, at.Top, 0, 0, 0x0001 | 0x0004 | 0x0010);
+                GetWindowRect(menu.Handle, out at);
+                FakeChartLog.Write(""left "" + at.Left);
+            });
+        };
         if (Has(mode, ""slow-menu"")) menu.Closing += delegate { System.Threading.Thread.Sleep(900); };
         foreach (ToolStripItem item in menu.Items) { var text = item.Text; item.Click += delegate { FakeChartLog.Write(""menu "" + Array.IndexOf(words, text)); }; }
         return menu;
@@ -137,6 +148,10 @@ static class FakeChartParts
         form.Shown += delegate { box.Focus(); };
         form.ShowDialog(main);
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport(""user32.dll"")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport(""user32.dll"")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
     [DllImport(""kernel32.dll"")] static extern uint GetCurrentThreadId();

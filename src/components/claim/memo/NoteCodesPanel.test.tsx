@@ -123,7 +123,7 @@ describe('REQ-18501 처방별 특정내역', () => {
   it('AC-18504.2: 도우미가 옛 판이면 목록은 정할 수 있고, 새 판이 되면 칸이 나온다고 알린다', async () => {
     show({ oldHelper: true })
     await open()
-    expect(screen.getByRole('region', { name: '처방별 특정내역' }).textContent).toContain('도우미가 0.31.0으로 바뀌면')
+    expect(screen.getByRole('region', { name: '처방별 특정내역' }).textContent).toContain('도우미가 새 판(0.31.1)으로 바뀌면')
     expect(screen.getByRole('button', { name: '처방 더하기' })).toBeTruthy()
   })
 })
