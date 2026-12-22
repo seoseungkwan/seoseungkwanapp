@@ -170,6 +170,48 @@ public sealed class InputSpeedNames
         Assert.Equal(new long[] { 51 }, found["txtBilCmt"]);
     }
 
+    [Theory(DisplayName = "AC-18306.2 못 읽은 칸은 다음에 찾을 때도 이어서 본다: 그때도 숨은 칸을 주지 않고, 이름을 다시 대면 준다")]
+    [InlineData(null)]
+    [InlineData("329482")]
+    public void LostStaysLost(string? busy)
+    {
+        var screen = new Screen();
+        screen.Hidden.Add(50);
+        screen.Names[60] = "dtpWorkDate";
+        screen.Find("dtpWorkDate");
+        screen.Names[60] = busy;
+        for (var i = 0; i < 3; i++) Assert.Empty(screen.Find("dtpWorkDate")["dtpWorkDate"]);
+        screen.Names[60] = "dtpWorkDate";
+        Assert.Equal(new long[] { 50, 60 }, screen.Find("dtpWorkDate")["dtpWorkDate"]);
+    }
+
+    [Fact(DisplayName = "AC-18306.2 못 읽던 칸이 사라지거나 다른 이름을 대면 더 막지 않는다")]
+    public void LostIsForgotten()
+    {
+        foreach (var gone in new[] { true, false })
+        {
+            var screen = new Screen();
+            screen.Names[60] = "dtpWorkDate";
+            screen.Find("dtpWorkDate");
+            screen.Names[60] = null;
+            Assert.Empty(screen.Find("dtpWorkDate")["dtpWorkDate"]);
+            if (gone) screen.Names.Remove(60);
+            else screen.Names[60] = "txtOther";
+            Assert.Equal(new long[] { 50 }, screen.Find("dtpWorkDate")["dtpWorkDate"]);
+        }
+    }
+
+    [Fact(DisplayName = "AC-18306.2 못 읽은 칸이 숨어 있고 이름을 댄 칸이 보이면 보이는 칸을 준다")]
+    public void HiddenLostDoesNotBlock()
+    {
+        var screen = new Screen();
+        screen.Hidden.Add(50);
+        screen.Names[60] = "dtpWorkDate";
+        screen.Find("dtpWorkDate");
+        screen.Names[50] = null;
+        for (var i = 0; i < 2; i++) Assert.Equal(new long[] { 60 }, screen.Find("dtpWorkDate")["dtpWorkDate"]);
+    }
+
     [Fact(DisplayName = "AC-18306.2 기억으로 찾은 칸이 모두 숨었으면 모두 다시 물어 보이는 칸을 찾는다")]
     public void RescansWhenOnlyHidden()
     {
@@ -267,12 +309,13 @@ public sealed class InputSpeedNames
     private sealed class StoredReads : IInputBit
     {
         public string? Text { get; set; }
+        public long Visits { get; set; } = 1;
 
         public IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to) => null;
 
         public bool Saved(InputItem item, string text) => false;
 
-        public string? Stored(InputItem item) => Text;
+        public StoredMemo? Stored(InputItem item) => Text == null ? null : new StoredMemo(Text, Visits);
     }
 
     private static readonly InputItem One = Sample.Item(1);
@@ -323,5 +366,31 @@ public sealed class InputSpeedNames
         var (result, rig) = RunOne(stored, _ => { });
         Assert.Equal(InputResults.Done, result.Result);
         Assert.DoesNotContain("wait-memo", rig.Ui.Calls);
+    }
+
+    [Fact(DisplayName = "AC-18306.5 기다리는 동안 다른 진료로 바뀌면 그 칸의 글로 '이미 입력됨'이라 하지 않고 넣지도 않는다")]
+    public void VisitChangedWhileWaiting()
+    {
+        var (result, rig) = RunOne("원래 있던 메모", r => r.Ui.OnCall = (call, _) =>
+        {
+            if (call != "wait-memo") return;
+            r.Ui.OpenDate = "2026-10-02";
+            r.Ui.Editor = One.Memo;
+        });
+        Assert.Equal(InputResults.Skipped, result.Result);
+        Assert.Empty(rig.Ui.Written);
+        Assert.Equal(1, rig.Ui.Calls.Count(call => call == "wait-memo"));
+    }
+
+    [Theory(DisplayName = "AC-18302.4 넣는 동안 같은 날 접수가 늘었으면(연 뒤 다시 센 수) 쓰지 않고 건너뛴다. 메모가 같아 보여도 그렇다")]
+    [InlineData("")]
+    [InlineData("원래 있던 메모")]
+    public void VisitAddedDuringBatch(string inBox)
+    {
+        var rig = new RunnerRig { Reads = new StoredReads { Text = inBox, Visits = 2 } };
+        rig.Ui.Bit[One.Chart] = inBox;
+        var result = RunnerRig.ResultOf(rig.Run(new[] { One }), One.VisitKey);
+        Assert.Equal((InputResults.Skipped, "같은 날 내원이 여러 건이라 직접 입력해 주세요"), (result.Result, result.Reason));
+        Assert.Empty(rig.Ui.Written);
     }
 }

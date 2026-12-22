@@ -17,8 +17,23 @@ public interface IInputBit
     /// <summary>그 내원의 청구메모가 비트 DB에서 넣은 글과 같아졌는가(차트번호 · 내원일도 같을 때만). 모르면 false.</summary>
     bool Saved(InputItem item, string text);
 
-    /// <summary>그 내원에 지금 저장된 청구메모(비었으면 빈 글, 차트번호 · 내원일도 같을 때만). 모르면 null. 견주기에만 쓴다(AC-18306.5).</summary>
-    string? Stored(InputItem item);
+    /// <summary>그 내원에 지금 저장된 청구메모와 그 환자의 그날 접수 수(차트번호 · 내원일도 같을 때만). 모르면 null. 견주기에만 쓴다(AC-18306.5 · AC-18302.4).</summary>
+    StoredMemo? Stored(InputItem item);
+}
+
+/// <summary>비트 DB의 내원 하나. 메모가 비었으면 Text는 빈 글이다.</summary>
+public sealed class StoredMemo
+{
+    public StoredMemo(string text, long sameDayVisits)
+    {
+        Text = text ?? throw new ArgumentNullException(nameof(text));
+        SameDayVisits = sameDayVisits;
+    }
+
+    public string Text { get; }
+
+    /// <summary>그 환자의 그날 접수 수(취소된 접수도). 둘 이상이면 어느 내원이 열렸는지 모른다.</summary>
+    public long SameDayVisits { get; }
 }
 
 /// <summary>
@@ -84,19 +99,20 @@ public sealed class BitInputReads : IInputBit
         if (savedOff) return false;
         var started = clock.NowMs;
         // 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게, 다듬지 않은 값을 글자 그대로 견준다
-        var saved = Read(item, out var raw) && MemoCompare.Matches(raw, text);
+        var saved = Read(item, out var raw, out _) && MemoCompare.Matches(raw, text);
         slowRun = clock.NowMs - started > MaxSavedReadMs ? slowRun + 1 : 0;
         if (slowRun >= MaxSlowRun) savedOff = true;
         return saved;
     }
 
-    public string? Stored(InputItem item) => Read(item, out var raw) ? raw ?? "" : null;
+    public StoredMemo? Stored(InputItem item) => Read(item, out var raw, out var visits) ? new StoredMemo(raw ?? "", visits) : null;
 
     /// <summary>그 내원에 저장된 메모(다듬지 않은 값, 없으면 null). 차트번호 · 내원일이 같은 내원 하나가 아니거나 못 읽으면 false다.</summary>
-    private bool Read(InputItem item, out string? raw)
+    private bool Read(InputItem item, out string? raw, out long visits)
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         raw = null;
+        visits = 0;
         if (readFailed || !IsVisitNumber(item.VisitKey)) return false;
         try
         {
@@ -114,6 +130,7 @@ public sealed class BitInputReads : IInputBit
                 return false;
             }
             raw = ClaimText.Raw(rows[0], 2) as string;
+            visits = ClaimText.Long(rows[0], 3);
             return true;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

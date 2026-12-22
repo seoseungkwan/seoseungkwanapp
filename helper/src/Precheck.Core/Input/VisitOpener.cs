@@ -171,7 +171,7 @@ public static class OpenWaiter
             }
             else
             {
-                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > afterDialogMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, true);
+                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > afterDialogMs && Elapsed() > otherPatientMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, true);
                 if (!dialogSeen && Elapsed() > otherPatientMs) return new OpenWaitOutcome(OpenWaitResult.Wrong, null, false);
             }
         }

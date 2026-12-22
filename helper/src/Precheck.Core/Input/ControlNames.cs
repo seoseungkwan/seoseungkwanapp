@@ -16,6 +16,9 @@ public sealed class ControlNames
     private readonly Func<long, bool> isVisible;
     private readonly Dictionary<long, Dictionary<long, string>> windows = new Dictionary<long, Dictionary<long, string>>();
 
+    /// <summary>창마다, 앞서 이름을 댔는데 지금은 못 읽는 칸 → 그 이름. 다시 이름을 대거나 사라질 때까지 둔다.</summary>
+    private readonly Dictionary<long, Dictionary<long, string>> lostIn = new Dictionary<long, Dictionary<long, string>>();
+
     /// <param name="read">칸에게 이름을 묻는다. 못 읽으면 null.</param>
     /// <param name="isForms">비트가 만든 칸(윈폼)인가. 이런 칸이 숫자를 주면 제 이름이 아니다.</param>
     /// <param name="isVisible">지금 보이는 칸인가.</param>
@@ -34,8 +37,10 @@ public sealed class ControlNames
         if (ids == null) throw new ArgumentNullException(nameof(ids));
 
         if (!windows.TryGetValue(root, out var known)) windows[root] = known = new Dictionary<long, string>();
+        if (!lostIn.TryGetValue(root, out var lost)) lostIn[root] = lost = new Dictionary<long, string>();
         var here = new HashSet<long>(children);
         foreach (var gone in known.Keys.Where(handle => !here.Contains(handle)).ToList()) known.Remove(gone);
+        foreach (var gone in lost.Keys.Where(handle => !here.Contains(handle)).ToList()) lost.Remove(gone);
 
         var wanted = new HashSet<string>(ids, StringComparer.Ordinal);
         var before = known.Where(pair => wanted.Contains(pair.Value)).ToList();
@@ -45,8 +50,13 @@ public sealed class ControlNames
             known.Clear();
             found = Look(known, children, ids, out _, out _);
         }
+        foreach (var pair in before) lost[pair.Key] = pair.Value;
+        foreach (var named in lost.Keys.Where(known.ContainsKey).ToList()) lost.Remove(named);
         // 앞서 이 이름이던 칸을 이제 못 읽는다: 같은 이름의 숨은 칸만 남아 그것을 고르면 옛 진료일을 읽거나 옛 메모 칸에 쓴다
-        foreach (var lost in before.Where(pair => !known.ContainsKey(pair.Key))) found[lost.Value].Clear();
+        foreach (var pair in lost)
+        {
+            if (found.TryGetValue(pair.Value, out var list) && (isVisible(pair.Key) || !list.Any(isVisible))) list.Clear();
+        }
         return found;
     }
 

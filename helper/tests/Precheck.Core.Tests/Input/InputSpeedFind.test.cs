@@ -311,10 +311,10 @@ public class InputSpeedFindTests
         Assert.Equal(Day(12), list.ShownDay);
     }
 
-    [Fact(DisplayName = "AC-18301.4 다른 환자가 떠 있을 때도 6초, 확인 창이 닫힌 뒤에는 4초까지 줄이 열리기를 기다린다")]
+    [Fact(DisplayName = "AC-18301.4 다른 환자가 떠 있을 때도 6초(확인 창이 금방 닫혀도), 확인 창이 닫힌 뒤에는 4초까지 줄이 열리기를 기다린다")]
     public void WaitsForLateRowOverOtherPatient()
     {
-        foreach (var (takes, dialog) in new[] { (5800, 0), (6800, 3000) })
+        foreach (var (takes, dialog) in new[] { (5800, 0), (5800, 300), (6800, 3000) })
         {
             var clock = new Clock();
             var list = new RowList(clock, Day(5)) { Takes = _ => takes, DialogFor = dialog };

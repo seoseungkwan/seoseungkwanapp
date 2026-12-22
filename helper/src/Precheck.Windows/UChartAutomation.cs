@@ -669,7 +669,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return c == null ? null : TryGetText(c.Memo);
     }
 
-    public string? WaitMemo(Func<string?, bool> expected) => MemoSettle.Until(() => Locate().Ok ? ReadMemo() : null, expected, clock);
+    public void WaitMemo(Func<string?, bool> expected) => MemoSettle.Until(() => Locate().Ok ? ReadMemo() : null, expected, clock);
 
     /// <summary>메모 칸 손잡이와 글. 칸을 다시 찾아 읽는다: 비트가 칸을 새로 만들었으면 글이 같아도 다른 값이다. 못 읽으면 null.</summary>
     private string? ShownMemo()

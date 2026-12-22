@@ -199,9 +199,10 @@ GROUP BY RTRIM(c.OcmChtNum),LEFT(c.OcmAcpDtm,8)";
 
     /// <summary>
     /// bit.input(새 SELECT, 원본에 없음, memo-input-speed AC-18304.3): 임시저장을 누른 뒤 그 내원 하나의 청구메모가 들어갔는지 본다. 내원번호(기본 열쇠) 하나를 등록한 병원 범위 안에서만 찾는다(MemoRowsSql과 같은 조건).
-    /// 차트번호 · 내원일 · 글은 도우미 안에서 넣은 것과 견주기만 하고 답 · 기록에 싣지 않는다.
+    /// 차트번호 · 내원일 · 글은 도우미 안에서 넣은 것과 견주기만 하고 답 · 기록에 싣지 않는다. Visits는 그 환자의 그날 접수 수로 InputVisitCountSql과 같은 셈이다(AC-18302.4).
     /// </summary>
-    public const string SavedMemoSql = @"SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo
+    public const string SavedMemoSql = @"SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo,
+(SELECT COUNT_BIG(*) FROM dbo.OcmInf o WHERE o.OcmChtNum=c.OcmChtNum AND LEFT(o.OcmAcpDtm,8)=LEFT(c.OcmAcpDtm,8)) Visits
 FROM dbo.OcmInf c
 WHERE c.OcmNum=@visit
   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital

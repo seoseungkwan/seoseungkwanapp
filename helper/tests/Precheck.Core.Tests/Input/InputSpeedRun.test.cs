@@ -42,7 +42,7 @@ public class InputSpeedRunTests
 
         public bool Saved(InputItem item, string text) => IsSaved(item, text);
 
-        public string? Stored(InputItem item) => null;
+        public StoredMemo? Stored(InputItem item) => null;
     }
 
     private static InputItem At(int n, int day, string key) => Sample.Item(n, date: "2026-10-" + day.ToString("00"), visitKey: key);
@@ -115,6 +115,17 @@ public class InputSpeedRunTests
         var outcome = rig.Run(new[] { At(1, 1, "a1"), At(2, 1, "b1"), At(3, 1, "c1"), At(4, 1, "d1") });
         Assert.Equal(InputStatus.Finished, outcome.Status);
         Assert.Equal(InputResults.Done, RunnerRig.ResultOf(outcome, "d1").Result);
+    }
+
+    [Fact(DisplayName = "AC-18302.4 '이미 다른 메모' 셋 뒤에 그날 내원이 둘인 사람이 와도 그 사람 때문에 '연속 3명 실패'로 멈추지 않는다")]
+    public void TwoVisitsAfterThreeReviewsGoesOn()
+    {
+        var rig = new RunnerRig { Reads = Visits((4, new[] { "20261001", "20261001" })) };
+        for (var n = 1; n <= 3; n++) rig.Ui.Bit[Sample.Item(n).Chart] = "다른 메모";
+        var outcome = rig.Run(new[] { At(1, 1, "a1"), At(2, 1, "b1"), At(3, 1, "c1"), At(4, 1, "d1"), At(5, 1, "e1") });
+        Assert.Equal(InputStatus.Finished, outcome.Status);
+        Assert.Equal(TwoVisits, RunnerRig.ResultOf(outcome, "d1").Reason);
+        Assert.Equal(InputResults.Done, RunnerRig.ResultOf(outcome, "e1").Result);
     }
 
     [Fact(DisplayName = "AC-18302.4 쓰다 멈춘 사람이면 열지 않고 묶음을 멈춘다")]
@@ -259,7 +270,7 @@ public class InputSpeedRunTests
         return rig;
     }
 
-    private static object?[] Row(string chart = "900001", string day = "20261027", string? memo = Memo) => new object?[] { chart, day, memo };
+    private static object?[] Row(string chart = "900001", string day = "20261027", string? memo = Memo, long visits = 1) => new object?[] { chart, day, memo, visits };
 
     [Fact(DisplayName = "AC-18304.1 차트번호 · 내원일 · 글이 모두 같은 내원 하나일 때만 저장된 것으로 본다(줄바꿈 모양은 상관없음)")]
     public void SavedMatchesAll()
@@ -295,7 +306,8 @@ public class InputSpeedRunTests
     public void SavedReadIsNarrow()
     {
         Assert.Equal(
-            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo FROM dbo.OcmInf c WHERE c.OcmNum=@visit"
+            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo, "
+            + "(SELECT COUNT_BIG(*) FROM dbo.OcmInf o WHERE o.OcmChtNum=c.OcmChtNum AND LEFT(o.OcmAcpDtm,8)=LEFT(c.OcmAcpDtm,8)) Visits FROM dbo.OcmInf c WHERE c.OcmNum=@visit"
             + " AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)",
             ReadOnlyGuardTests.Squash(Sql.SavedMemoSql));
         Assert.True(Sql.IsAllowed(Sql.SavedMemoSql));
@@ -355,7 +367,7 @@ public class InputSpeedRunTests
         string? Stored(params object?[][] rows)
         {
             using var rig = SavedRig(() => rows);
-            return new BitInputReads(rig.Services).Stored(Sample.Item(1, visitKey: "270001"));
+            return new BitInputReads(rig.Services).Stored(Sample.Item(1, visitKey: "270001"))?.Text;
         }
 
         Assert.Equal("가짜 메모", Stored(Row(memo: "가짜 메모")));
@@ -365,6 +377,9 @@ public class InputSpeedRunTests
         Assert.Null(Stored(Row(chart: "900002")));
         Assert.Null(Stored(Row(day: "20261028")));
         Assert.Null(Stored(Row(), Row()));
+
+        using var twice = SavedRig(() => new[] { Row(visits: 2) });
+        Assert.Equal(2, new BitInputReads(twice.Services).Stored(Sample.Item(1, visitKey: "270001"))!.SameDayVisits);
     }
 
     [Fact(DisplayName = "AC-18304.2 내원번호 모양이 아니면(열 글자 넘음 · 숫자 아님) DB를 보지 않는다")]

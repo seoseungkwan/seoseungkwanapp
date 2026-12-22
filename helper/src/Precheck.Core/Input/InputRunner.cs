@@ -205,11 +205,11 @@ public sealed class InputRunner
                     var chart = ChartRules.Digits(item.Chart);
                     if (!string.Equals(chart, failedChart, StringComparison.Ordinal)) failureRun++;
                     failedChart = chart;
-                }
-                if (failureRun >= MaxFailureRun && !person.Review)
-                {
-                    stop = new BatchStop(InputErrors.Stopped, "연속 3명 실패 — 설정 문제일 수 있어 멈췄습니다. 마지막 사유: " + result.Reason);
-                    break;
+                    if (failureRun >= MaxFailureRun && !person.Review)
+                    {
+                        stop = new BatchStop(InputErrors.Stopped, "연속 3명 실패 — 설정 문제일 수 있어 멈췄습니다. 마지막 사유: " + result.Reason);
+                        break;
+                    }
                 }
             }
         }
@@ -426,12 +426,24 @@ public sealed class InputRunner
         if (failure != null) return SkipUnlessEarlierWrite(item, failure, person);
 
         // 바로 앞에서 비트 메모 다시 읽기: 같으면 완료, 비었으면 입력, 다르면 design.md 19-6 표대로(AC-017.3·AC-037.1·AC-037.6)
-        var existing = ReadShownMemo(item, out var notShown);
-        // 비트에는 메모가 있는데 칸은 비었다: 넣으면 있던 메모를 덮는다(memo-input-speed AC-18306.5)
-        if (notShown)
+        var existing = ui.ReadMemo();
+        var stored = bit?.Stored(item);
+        // 넣는 동안 같은 날 접수가 늘었으면 새 접수가 열렸을 수 있다: 차트번호 · 이름 · 날짜가 같아 화면으로는 가리지 못한다(memo-input-speed AC-18302.4)
+        if (stored != null && stored.SameDayVisits > 1) return SkipUnlessEarlierWrite(item, InputBatch.TwoVisits, person);
+        if (stored != null && existing != null && !MemoCompare.Matches(existing, stored.Text))
         {
-            person.Review = true;
-            return SkipUnlessEarlierWrite(item, ChangedBefore, person);
+            // 아직 앞 진료의 메모이거나 덜 뜬 빈칸일 수 있다. 기다리는 동안 화면이 바뀌었을 수 있어 환자를 다시 확인한 뒤 읽는다(AC-18306.5)
+            ui.WaitMemo(text => MemoCompare.Matches(text, stored.Text));
+            LocateOrStop();
+            failure = CheckTarget(item);
+            if (failure != null) return SkipUnlessEarlierWrite(item, failure, person);
+            existing = ui.ReadMemo();
+            // 비트에는 메모가 있는데 칸은 비었다: 넣으면 있던 메모를 덮는다
+            if (matcher.Compare(item.Memo, existing) == MemoMatch.Absent && matcher.Compare(item.Memo, stored.Text) != MemoMatch.Absent)
+            {
+                person.Review = true;
+                return SkipUnlessEarlierWrite(item, ChangedBefore, person);
+            }
         }
         var match = matcher.Compare(item.Memo, existing);
         if (person.EarlierWrite)
@@ -477,22 +489,6 @@ public sealed class InputRunner
         }
 
         return WriteMemo(item, existing, text, person);
-    }
-
-    /// <summary>
-    /// 막 연 진료의 메모 칸 글. 비트 DB에 저장된 글과 다르면 아직 앞 진료의 메모이거나 덜 뜬 빈칸일 수 있어 3초까지 더 기다린다(memo-input-speed AC-18306.5).
-    /// 읽은 DB 글은 견주기만 한다. DB를 모르면 칸 글 그대로다.
-    /// </summary>
-    /// <param name="notShown">기다려도 칸은 비었는데 저장된 메모가 있다.</param>
-    private string? ReadShownMemo(InputItem item, out bool notShown)
-    {
-        notShown = false;
-        var shown = ui.ReadMemo();
-        var stored = shown == null ? null : bit?.Stored(item);
-        if (stored == null || MemoCompare.Matches(shown, stored)) return shown;
-        shown = ui.WaitMemo(text => MemoCompare.Matches(text, stored));
-        notShown = matcher.Compare(item.Memo, shown) == MemoMatch.Absent && matcher.Compare(item.Memo, stored) != MemoMatch.Absent;
-        return shown;
     }
 
     /// <summary>
