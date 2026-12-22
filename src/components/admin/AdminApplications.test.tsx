@@ -13,6 +13,7 @@ import { SIDO_LIST } from '@/lib/admin/region'
 import { AdminError } from '@/lib/auth/admin'
 import { AdminViewError } from '@/lib/auth/adminView'
 import { AdminSyncError } from '@/lib/auth/adminSync'
+import { LATEST_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { nestedBoxes } from '@/testing/boxes'
 import { AdminApplications } from './AdminApplications'
@@ -20,17 +21,18 @@ import { AdminApplications } from './AdminApplications'
 // 관리자 · 가입 승인 (REQ-007, ui-90 REQ-417, design.md '관리자', UI_GUIDE '관리자' 화면 안 탭·표·칩·확인 창·폰).
 // 순서는 목업 docs/mockups/auth/Admin.dc.html, 이름·문구(~요)는 ui-90 시안 docs/mockups/ui-90/app/gen.py admin_body. 실제 Supabase에 붙지 않는다 — 진짜 listApplications·setHospitalStatus를 거쳐
 // hospitals 읽기와 set_hospital_status 호출이 어떤 값으로 몇 번 나가는지만 본다. jsdom은 CSS를 계산하지 않는다 → 모양은 클래스로 본다
-const { from, select, order, rpc, marksRpc, viewRpc, uploadRpc, memoRpc, hiddenRpc, setViewKey } = vi.hoisted(() => {
+const { from, select, order, rpc, marksRpc, viewRpc, uploadRpc, helperRpc, memoRpc, hiddenRpc, setViewKey } = vi.hoisted(() => {
   const order = vi.fn()
   const select = vi.fn(() => ({ order }))
-  return { order, select, from: vi.fn(() => ({ select })), rpc: vi.fn(), marksRpc: vi.fn(), viewRpc: vi.fn(), uploadRpc: vi.fn(), memoRpc: vi.fn(), hiddenRpc: vi.fn(), setViewKey: vi.fn() }
+  return { order, select, from: vi.fn(() => ({ select })), rpc: vi.fn(), marksRpc: vi.fn(), viewRpc: vi.fn(), uploadRpc: vi.fn(), helperRpc: vi.fn(), memoRpc: vi.fn(), hiddenRpc: vi.fn(), setViewKey: vi.fn() }
 })
 // rpc 흉내는 이름으로 나눠 답한다(multi-admin design.md '시험 계획'): 관리자 표시 읽기 admin_hospitals → marksRpc,
 // 보기 목록 읽기 admin_view_hospitals → viewRpc(admin-view AC-8012.5), 저절로 올림 상태 읽기 admin_auto_upload_list → uploadRpc(AC-8022.5),
+// 병원별 도우미 현황 읽기 admin_helper_seen_list → helperRpc(helper-status AC-18404.2),
 // 메모 설정 저절로 맞추기 목록 읽기 admin_memo_auto_list → memoRpc(memo-auto AC-10714.6),
 // 숨긴 의원 읽기 admin_hidden_hospitals → hiddenRpc(clinic-remove, 이 파일에서는 늘 빈 목록 — 숨기기 · 삭제는 clinicRemove.test.tsx 몫),
 // 바꾸기(set_hospital_status·set_admin·set_hospital_region·set_auto_upload_months)와 보기 시작(start_admin_view) → rpc. 그래서 rpc를 세는 시험은 바꾸기·시작 부르기만 센다
-const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_memo_auto_list: memoRpc, admin_hidden_hospitals: hiddenRpc }
+const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_helper_seen_list: helperRpc, admin_memo_auto_list: memoRpc, admin_hidden_hospitals: hiddenRpc }
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     from,
@@ -57,7 +59,8 @@ const COLUMNS = ['신청일', '의원 이름', 'EMR', '신청자 · 이메일', 
 // '승인' 탭은 의원 이름 다음에 '지역'(admin-view AC-8012.2), 그 다음 '채울 기간'·'저절로 올림'(2차 AC-8022.2 — 시안 칸 차례
 // 신청일 · 의원 이름 · 지역 · 채울 기간 · 저절로 올림 · EMR · 신청자 · 이메일 · 연락처 · 동작, 신청자·이메일은 한 칸).
 // memo-auto AC-10714.1: 동작 앞에 메모 칸 셋(메모 설정 상태 · 이번 달 고친 메모 · 저절로 바뀐 것)
-const APPROVED_COLUMNS = ['신청일', '의원 이름', '지역', '채울 기간', '저절로 올림', 'EMR', '신청자 · 이메일', '연락처', '메모 설정 상태', '이번 달 고친 메모', '저절로 바뀐 것', '동작']
+// helper-status AC-18404.1: '저절로 올림' 바로 오른쪽에 '도우미'
+const APPROVED_COLUMNS = ['신청일', '의원 이름', '지역', '채울 기간', '저절로 올림', '도우미', 'EMR', '신청자 · 이메일', '연락처', '메모 설정 상태', '이번 달 고친 메모', '저절로 바뀐 것', '동작']
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함)
 const MULTI_ADMIN_INTRO = '승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요.'
 // admin-view AC-8012.1: 그 끝에 한 문장 더(시안 T.adminIntro 그대로)
@@ -132,6 +135,8 @@ beforeEach(() => {
   viewRpc.mockResolvedValue({ data: DB_VIEWS, error: null, status: 200 })
   uploadRpc.mockReset()
   uploadRpc.mockResolvedValue({ data: [], error: null, status: 200 })
+  helperRpc.mockReset()
+  helperRpc.mockResolvedValue({ data: [], error: null, status: 200 })
   memoRpc.mockReset()
   memoRpc.mockResolvedValue({ data: [], error: null, status: 200 })
   hiddenRpc.mockReset()
@@ -248,8 +253,8 @@ describe('AdminApplications: 처음 그리기', () => {
     expect(tabNamed('대기').getAttribute('aria-selected')).toBe('false')
     expect(table().getAttribute('aria-label')).toBe('승인 신청')
     // '승인' 탭은 의원 이름 다음에 지역 칸(주소에서 읽은 시·도, admin-view AC-8012.2), 그 다음 채울 기간·저절로 올림(상태 줄 없음 → 2달·아직 없음, 2차 AC-8022.2)
-    expect(bodyRows().map((tr) => cellTexts(tr).slice(0, 8))).toEqual([
-      ['2026-10-20', '마바 정형외과의원', '서울', '2달', '아직 없음', '비트', '이영희younghee@example.com', '02-1234-5678'],
+    expect(bodyRows().map((tr) => cellTexts(tr).slice(0, 9))).toEqual([
+      ['2026-10-20', '마바 정형외과의원', '서울', '2달', '아직 없음', '기록 없음', '비트', '이영희younghee@example.com', '02-1234-5678'],
     ])
     await user.click(tabNamed('거절'))
     expect(bodyRows().map((tr) => cellTexts(tr)[1])).toEqual(['사아 의원'])
@@ -1296,14 +1301,15 @@ describe('AC-7703.3·AC-7703.4 승인 탭 줄의 관리자 표시·단추 (multi
   it('AC-7703.4·AC-8012.2·AC-8022.1·AC-8022.2·AC-10714.1·AC-10714.5: 승인 탭 칸 폭 — 동작 352px(w-88만, max-lg:·max-md: 폭 없음 → [보기] + [관리자로 정하기] + [숨기기] + [삭제]가 들어간다, clinic-remove), 지역 108px, 신청자·이메일 한 칸은 남은 폭, 메모 칸 셋 192 · 160 · 112', async () => {
     await renderApproved(MARKS_OWNER)
     const heads = within(table()).getAllByRole('columnheader')
-    expect(classesOf(heads[11]).filter((t) => /(?:^|:)w-/.test(t))).toEqual(['w-88'])
-    hasAll(heads[11], 'md:text-right')
+    expect(classesOf(heads[12]).filter((t) => /(?:^|:)w-/.test(t))).toEqual(['w-88'])
+    hasAll(heads[12], 'md:text-right')
     expect(heads.map((th) => classesOf(th).filter((t) => /(?:^|:)w-/.test(t)))).toEqual([
       ['w-28'],
       ['w-46'],
       ['w-27'],
       ['w-22'],
       ['w-62'],
+      ['w-42'],
       ['w-15'],
       [],
       ['w-33'],
@@ -1814,9 +1820,9 @@ describe('AC-8012.2 승인 탭 지역 칸', () => {
     expect(chosen(regionBox('버서 정형외과의원'))).toBe('대구')
   })
 
-  it('AC-8012.2·AC-8022.2·AC-10714.1: 칸이 늘어난 승인 표는 PC에서 1904px보다 좁으면 옆으로 밀린다(md:min-w-476 = 1776 + clinic-remove 단추 둘 128) — 대기·거절 표는 960px', async () => {
+  it('AC-8012.2·AC-8022.2·AC-10714.1: 칸이 늘어난 승인 표는 PC에서 2072px보다 좁으면 옆으로 밀린다(md:min-w-518 = 1776 + clinic-remove 단추 둘 128 + helper-status 도우미 168) — 대기·거절 표는 960px', async () => {
     const user = await renderAdminView()
-    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-476'])
+    expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-518'])
     hasAll(table().parentElement as Element, ds.table.wrap)
     await user.click(tabNamed('대기'))
     expect(classesOf(table()).filter((t) => /min-w-/.test(t))).toEqual(['md:min-w-240'])
@@ -2003,9 +2009,9 @@ const AV_UPLOADS = [
   { hospital_id: 'h-reomeo', months: 2, through_day: null, filled_from: null, last_ok_at: null, error_code: null, error_at: null }, // 아직 없음
   { hospital_id: 'h-gana', months: 120, through_day: '2026-11-23', filled_from: '2024-03-01', last_ok_at: '2026-11-23T23:05:00+00:00', error_code: null, error_at: null }, // 10년 채우는 중
 ]
-// 시안 '화면 글자' 2차 표 위 안내 줄(T.autoNoteB · T.autoNote)
+// 표 위 안내 줄: 앱을 안 열어도 올리는 방식에 맞게 바꾼 글(helper-status AC-18404.5)
 const AUTO_NOTE =
-  '저절로 올림 · 의원 비트 PC에서 그날 처음 앱을 열면, 어제까지 아직 안 올라온 날의 매출·통계 숫자를 사이트에 올려요. 채울 기간이 길면 최근 달부터 한 번에 5분쯤씩 나눠 채우고, 다음에 열 때 이어서 채워요. 의원 화면에는 아무것도 보이지 않아요.'
+  '저절로 올림 · 의원 비트 PC가 켜져 있으면, 어제까지 아직 안 올라온 날의 매출·통계 숫자를 하루 네 번 사이트에 올려요. 앱을 열거나 로그인하지 않아도 돼요(도우미 0.30.0부터, 옛 판은 앱을 열 때 올려요). 채울 기간이 길면 최근 달부터 나눠 채워요. 의원 화면에는 아무것도 보이지 않아요.'
 const ALL_APPROVED = [...NOT_MINE, '가나 정형외과의원']
 
 const fillBox = (clinic: string) => within(cellUnder(rowOf(clinic), '채울 기간')).getByRole<HTMLSelectElement>('combobox')
@@ -2035,13 +2041,14 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
       const user = await renderUploads()
       const heads = () => within(table()).getAllByRole('columnheader').map((th) => th.textContent)
       expect(heads()).toEqual(APPROVED_COLUMNS)
-      for (const clinic of ALL_APPROVED) expect(within(rowOf(clinic)).getAllByRole('cell'), clinic).toHaveLength(12)
+      for (const clinic of ALL_APPROVED) expect(within(rowOf(clinic)).getAllByRole('cell'), clinic).toHaveLength(13)
       expect(cellTexts(rowOf('다라 정형외과의원'))).toEqual([
         '2026-11-20',
         '다라 정형외과의원',
         '서울',
         '2달',
         '11월 23일까지',
+        '기록 없음',
         '비트',
         '이다라dara@fake.test',
         '02-5550-2345',
@@ -2057,12 +2064,12 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
       }
     })
 
-    it('AC-8022.2·AC-10714.1: 칸 폭 — 신청일 112 · 이름 184 · 지역 108 · 채울 기간 88 · 저절로 올림 248 · EMR 60 · 신청자·이메일(남은 폭) · 연락처 132 · 메모 칸 192 · 160 · 112 · 동작 352, 표 최소 폭 1904px(더 좁으면 표만 옆으로 밀림)', async () => {
+    it('AC-8022.2·AC-10714.1: 칸 폭 — 신청일 112 · 이름 184 · 지역 108 · 채울 기간 88 · 저절로 올림 248 · 도우미 168 · EMR 60 · 신청자·이메일(남은 폭) · 연락처 132 · 메모 칸 192 · 160 · 112 · 동작 352, 표 최소 폭 2072px(더 좁으면 표만 옆으로 밀림)', async () => {
       const user = await renderUploads()
       const widths = () => within(table()).getAllByRole('columnheader').map((th) => classesOf(th).filter((t) => /(?:^|:)w-/.test(t)))
-      // 4px 단위: 28×4 = 112 · 46×4 = 184 · 27×4 = 108 · 22×4 = 88 · 62×4 = 248 · 15×4 = 60 · 33×4 = 132 · 48×4 = 192 · 40×4 = 160 · 28×4 = 112 · 88×4 = 352, 476×4 = 1904
-      expect(widths()).toEqual([['w-28'], ['w-46'], ['w-27'], ['w-22'], ['w-62'], ['w-15'], [], ['w-33'], ['w-48'], ['w-40'], ['w-28'], ['w-88']])
-      hasAll(table(), 'md:table-fixed md:min-w-476')
+      // 4px 단위: 28×4 = 112 · 46×4 = 184 · 27×4 = 108 · 22×4 = 88 · 62×4 = 248 · 42×4 = 168 · 15×4 = 60 · 33×4 = 132 · 48×4 = 192 · 40×4 = 160 · 28×4 = 112 · 88×4 = 352, 518×4 = 2072
+      expect(widths()).toEqual([['w-28'], ['w-46'], ['w-27'], ['w-22'], ['w-62'], ['w-42'], ['w-15'], [], ['w-33'], ['w-48'], ['w-40'], ['w-28'], ['w-88']])
+      hasAll(table(), 'md:table-fixed md:min-w-518')
       // 승인 표는 폭마다 다른 칸 폭이 없다(더 좁으면 표 전체가 옆으로 밀린다) — 대기·거절 표의 768~1023px 폭(max-lg:)은 그대로
       for (const th of within(table()).getAllByRole('columnheader')) expect(classesOf(th).filter((t) => /^max-(?:lg|md):w-/.test(t))).toEqual([])
       hasAll(table().parentElement as Element, ds.table.wrap)
@@ -2269,6 +2276,58 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
     })
   })
 
+  describe('도우미 칸 (specs/helper-status REQ-18404)', () => {
+    const SEEN = [
+      { hospital_id: 'h-dara', version: LATEST_HELPER, seen_at: '2026-11-24T02:58:00+00:00' },
+      { hospital_id: 'h-kata', version: '0.28.0', seen_at: '2026-11-23T09:12:00+00:00' },
+      { hospital_id: 'h-saa', version: '0.18.2', seen_at: '2026-11-19T00:00:00+00:00' },
+    ]
+    const helperNote = () => screen.queryByText('도우미', { selector: 'b' })?.closest('p') ?? null
+    const helperCell = (clinic: string) => cellUnder(rowOf(clinic), '도우미')
+
+    it('AC-18404.1 · AC-18404.2: 승인 표 칸에 의원마다 판 · 칩 · 마지막 연결이 보이고, 칸 모양은 저절로 올림 칸과 같다. 대기 · 거절 탭에는 칸도 안내 줄도 없다', async () => {
+      helperRpc.mockResolvedValue({ data: SEEN, error: null, status: 200 })
+      const user = await renderUploads()
+      expect(helperRpc).toHaveBeenCalledExactlyOnceWith('admin_helper_seen_list')
+      expect([helperCell('다라 정형외과의원').textContent, helperCell('러머 정형외과의원').textContent]).toEqual([`${LATEST_HELPER}새 판오늘 오전 11:58 연결`, '기록 없음'])
+      for (const clinic of ALL_APPROVED) expect(classesOf(helperCell(clinic))).toEqual(classesOf(cellUnder(rowOf(clinic), '저절로 올림')))
+      for (const label of ['대기', '거절'] as const) {
+        await user.click(tabNamed(label))
+        expect(within(table()).queryByRole('columnheader', { name: '도우미' })).toBeNull()
+        expect(helperNote()).toBeNull()
+      }
+    })
+
+    it('AC-18404.3: 안내 줄은 저절로 올림 줄 바로 다음 · 메모 줄 바로 앞이고, 곳 수가 표의 칸과 맞는다', async () => {
+      helperRpc.mockResolvedValue({ data: SEEN, error: null, status: 200 })
+      await renderUploads()
+      const note = helperNote()!
+      expect(note.previousElementSibling).toBe(autoNote())
+      expect(note.nextElementSibling?.textContent).toMatch(/^이번 달 고친 메모/)
+      hasAll(note, 'flex max-w-230 items-start gap-2 text-small text-ink-2')
+      const texts = ALL_APPROVED.map((clinic) => helperCell(clinic).textContent ?? '')
+      const count = (word: string) => texts.filter((text) => text.includes(word)).length
+      expect(note.textContent).toContain(
+        `비트를 쓰는 의원 ${texts.filter((text) => text !== '–').length}곳 가운데 새 판(${LATEST_HELPER}) ${count('새 판')}곳 · 옛 판 ${count('옛 판') + count('손으로 설치')}곳 · 기록 없음 ${count('기록 없음')}곳.`,
+      )
+      expect(count('새 판')).toBe(1)
+    })
+
+    it.each([
+      ['답 오류', { data: null, error: { code: '42501', message: UPLOAD_RAW }, status: 403 }],
+      ['함수가 아직 없음', { data: null, error: { code: 'PGRST202', message: UPLOAD_RAW }, status: 404 }],
+      ['줄 모양 틀림', { data: [{ hospital_id: 'h-dara', version: 'x' }], error: null, status: 200 }],
+    ])('AC-18404.4: 도우미 목록만 못 읽어도(%s) 나머지는 그대로 보이고, 칸은 "—", 도우미 안내 줄은 없다', async (_label, answer) => {
+      helperRpc.mockResolvedValue(answer)
+      await renderUploads()
+      expect(autoTexts('다라 정형외과의원')).toEqual(['11월 23일까지'])
+      expect(helperCell('다라 정형외과의원').textContent).toBe('—')
+      expect(helperNote()).toBeNull()
+      expect(autoNote()).toBeTruthy()
+      expect(document.body.textContent).not.toContain('secret-detail')
+    })
+  })
+
   describe('AC-8022.5 네 목록을 한 번에', () => {
     it('AC-8022.5: listApplications·listAdminHospitals·listViewHospitals·listUploadStatus(admin_auto_upload_list, 인자 없음)를 한 번씩 — 넷이 다 온 뒤에 탭·표를 그린다', async () => {
       let resolve: (v: unknown) => void = () => {}
@@ -2450,10 +2509,11 @@ describe('AC-10714 승인 탭 메모 설정 칸 (memo-auto)', () => {
     const bolds = Array.from(note.querySelectorAll('b'))
     expect(bolds.map((b) => b.textContent)).toEqual(['이번 달 고친 메모', '저절로 바뀐 것'])
     for (const b of bolds) hasAll(b, 'font-semibold text-ink')
-    // 자리: 저절로 올림 안내 줄 바로 다음, 완료 줄 · 표 앞
+    // 자리: 저절로 올림 · 도우미(helper-status AC-18404.3) 안내 줄 바로 다음, 완료 줄 · 표 앞
     const upload = tablist().nextElementSibling as Element
     expect(upload.textContent?.startsWith('저절로 올림 · ')).toBe(true)
-    expect(upload.nextElementSibling).toBe(note)
+    expect(upload.nextElementSibling?.textContent?.startsWith('도우미 · ')).toBe(true)
+    expect(upload.nextElementSibling?.nextElementSibling).toBe(note)
     expect(note.compareDocumentPosition(table()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     for (const el of [note, icon, ...bolds]) expect(classesOf(el).filter((t) => t.startsWith('max-md:'))).toEqual([])
     await user.click(tabNamed('대기'))

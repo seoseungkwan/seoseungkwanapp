@@ -31,7 +31,7 @@
 - Step: Phase 3
 - REQ: REQ-18404
 - AC: AC-18404.1, AC-18404.2, AC-18404.3, AC-18404.4, AC-18404.5
-- Files: src/components/admin/HelperCells.tsx, src/components/admin/HelperCells.test.tsx, src/components/admin/AdminApplications.tsx, src/components/admin/AdminApplications.test.tsx, src/components/ui/classes.test.ts, src/test/shots/admin.shots.test.tsx
+- Files: src/components/admin/HelperCells.tsx, src/components/admin/HelperCells.test.tsx, src/components/admin/AdminApplications.tsx, src/components/admin/AdminApplications.test.tsx, src/components/admin/clinicRemove.test.tsx, src/components/ui/classes.test.ts, src/test/shots/admin.shots.test.tsx
 - Tests: src/components/admin/HelperCells.test.tsx, src/components/admin/AdminApplications.test.tsx
 - TDD: required
 

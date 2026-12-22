@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-status",
-  "approved_at": "2026-12-22T05:18:40Z",
+  "approved_at": "2026-12-22T05:29:13Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "dd5e6f16bf24b93242bd32948031bcae841f3098dd291da9ec2d45a69cc487d2",
+  "spec_sha256": "8b8f4b42df29f183283ff922c10805a4db01fc34a0219697b86a7f63e4a59622",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -12,6 +12,7 @@
     "src/components/admin/AdminApplications.tsx",
     "src/components/admin/HelperCells.test.tsx",
     "src/components/admin/HelperCells.tsx",
+    "src/components/admin/clinicRemove.test.tsx",
     "src/components/autoUpload/AutoUpload.snapshot.test.tsx",
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/autoUpload/afterQuiet.test.tsx",
