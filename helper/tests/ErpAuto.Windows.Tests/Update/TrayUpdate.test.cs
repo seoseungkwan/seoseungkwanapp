@@ -82,16 +82,16 @@ public class TrayUpdateTests
         }
     }
 
-    [Fact(DisplayName = "AC-18116.1 아직 릴리스가 없으면(알림 파일 404) 아무 일도 없고, 6시간 뒤 다시 본다")]
+    [Fact(DisplayName = "AC-18116.1 아직 릴리스가 없으면(알림 파일 404) 아무 일도 없고, 비트 도우미처럼 5분 뒤 다시 본다")]
     public void NoReleaseYet()
     {
         using var pc = new Pc();
         var tray = pc.Tray();
         Assert.Equal(UpdateStep.Failed, pc.Check(tray));
         Assert.Equal(new[] { UpdateKit.ManifestUrl }, pc.Site.Asked);
-        Assert.Equal(UpdateStep.NotDue, pc.Check(tray));
+        Assert.Equal(UpdateStep.NotDue, pc.Later(tray, 4 / 60.0));
         Assert.Single(pc.Site.Asked);
-        Assert.Equal(UpdateStep.Failed, pc.Later(tray, 6));
+        Assert.Equal(UpdateStep.Failed, pc.Later(tray, 1 / 60.0));
         Assert.Equal(2, pc.Site.Asked.Count);
         Assert.Empty(pc.Handed);
         Assert.Equal(0, pc.Exits);
@@ -142,7 +142,7 @@ public class TrayUpdateTests
         Assert.False(tray.Applying);
         end.Set();
         Assert.True(pc.Rig.Queue.Flush(TimeSpan.FromSeconds(5)));
-        Assert.Equal(UpdateStep.Updated, pc.Check(tray));
+        Assert.Equal(UpdateStep.Updated, pc.Later(tray, 1 / 60.0));
         Assert.Single(pc.Handed);
         Assert.Equal(2, pc.Site.Asked.Count);
     }
@@ -221,14 +221,18 @@ public class TrayUpdateTests
         Assert.Empty(Directory.GetFiles(pc.Data, "update-tried*"));
     }
 
-    [Fact(DisplayName = "AC-18116.4 일꾼이 안 켜지는 PC에서 10분마다 끝없이 넘기지 않는다: 세 번이면 하루 쉰다")]
+    [Fact(DisplayName = "AC-18116.4 일꾼이 안 켜지는 PC에서 1분마다 끝없이 넘기지 않는다: 10분을 두고 세 번이면 하루 쉰다")]
     public void AgentNeverStarts()
     {
         using var pc = new Pc { Answer = AutoErrors.Agent };
         pc.Site.Release(UpdateKit.Release());
         var tray = pc.Tray();
         Assert.Equal(UpdateStep.Busy, pc.Check(tray));
-        Assert.Equal(UpdateStep.Busy, pc.Check(tray));
+        // 시계는 1분마다 깨지만 PC를 막 켠 때라면 일꾼도 늦을 수 있어 10분을 둔다
+        for (var i = 0; i < 9; i++) Assert.Equal(UpdateStep.Busy, pc.Later(tray, 1 / 60.0));
+        Assert.Single(pc.Handed);
+        Assert.Equal(UpdateStep.Busy, pc.Later(tray, 1 / 60.0));
+        Assert.Equal(2, pc.Handed.Count);
         Assert.Equal(UpdateStep.RolledBack, pc.Check(tray));
         for (var i = 0; i < 6; i++) Assert.NotEqual(UpdateStep.Busy, pc.Check(tray));
         Assert.Equal(3, pc.Handed.Count);

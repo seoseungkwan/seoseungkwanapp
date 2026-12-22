@@ -36,7 +36,7 @@ public sealed class TrayUpdateParts
 }
 
 /// <summary>
-/// 저절로 새 판(spec uis-helper REQ-18116): 알아보기 차례(켜진 지 2분 · 6시간마다 · 창구 hello, 서명 · 해시 확인, 세 번 떨어지면 하루 건너뛰기)는
+/// 저절로 새 판(spec uis-helper REQ-18116): 알아보기 차례(켜진 지 2분 · 5분마다 · 창구 hello, 서명 · 해시 확인, 세 번 떨어지면 1시간 건너뛰기)는
 /// 비트 도우미의 <see cref="UpdateAgent"/> 그대로고 이름표만 <see cref="UpdateProduct.Uis"/>다. 바꾸기는 관리자 폴더라 트레이가 못 하고
 /// 높은 권한 일꾼에게 넘긴 뒤 끝난다. 사이트에 알림 파일이 없으면(404, 첫 릴리스 전) 조용히 다음 때를 기다린다
 /// </summary>
@@ -51,8 +51,9 @@ public sealed class TrayUpdate : IDisposable
     private const string ErpFile = "update-erp.txt";
     /// <summary>이보다 오래된 것은 그 넘기기의 것이 아니다</summary>
     private static readonly TimeSpan ErpMarkLife = TimeSpan.FromMinutes(10);
-    /// <summary>일꾼이 이만큼 안 켜지면 하루 쉰다(10분마다 끝없이 되풀이하지 않게)</summary>
+    /// <summary>일꾼이 이만큼 안 켜지면 하루 쉰다(끝없이 되풀이하지 않게). 시계는 1분마다 깨므로 해 보는 사이를 띄운다</summary>
     private const int AgentTries = 3;
+    private static readonly TimeSpan AgentWait = TimeSpan.FromMinutes(10);
     /// <summary>해 본 판 파일의 꼬리: 아직 일꾼의 답을 듣기 앞이다</summary>
     private const string Handing = "?";
 
@@ -63,8 +64,9 @@ public sealed class TrayUpdate : IDisposable
     /// <summary>확인을 지난 zip(일꾼이 스스로 다시 보게 통째로 넘김)</summary>
     private byte[]? zip;
     private volatile bool applying;
-    /// <summary>넘기려 했는데 일꾼이 안 켜진 수</summary>
+    /// <summary>넘기려 했는데 일꾼이 안 켜진 수와 마지막 때</summary>
     private int silent;
+    private DateTimeOffset silentAt;
 
     public TrayUpdate(TrayUpdateParts parts)
     {
@@ -93,7 +95,7 @@ public sealed class TrayUpdate : IDisposable
 
     public void Start() => agent.Start();
 
-    /// <summary>웹앱이 붙음: 마지막 확인이 1시간 넘었으면 뒤에서 본다</summary>
+    /// <summary>웹앱이 붙음: 마지막 확인이 1분 넘었으면 뒤에서 본다</summary>
     public void OnHello() => agent.OnHello();
 
     public UpdateStep RunOnce() => agent.RunOnce(UpdateCheckReason.Timer);
@@ -106,7 +108,7 @@ public sealed class TrayUpdate : IDisposable
     {
         var bytes = zip;
         if (bytes == null) return ApplyOutcome.RolledBack;
-        if (!parts.Free()) return ApplyOutcome.Busy;
+        if (!parts.Free() || (silent > 0 && (parts.Now() - silentAt).Duration() < AgentWait)) return ApplyOutcome.Busy;
         string? code = AutoErrors.Agent;
         applying = true;
         var done = new ManualResetEventSlim(false);
@@ -132,8 +134,10 @@ public sealed class TrayUpdate : IDisposable
         if (began) done.Wait();
         if (began && code == null) return ApplyOutcome.Ready;
         applying = false;
-        // 일하는 중이거나 일꾼이 안 켜졌으면 10분 뒤 다시. 받아 보고 거절했거나 일꾼이 내리 안 켜지면 하루 건너뛴다
-        if (!began || code == AutoErrors.Busy || (code == AutoErrors.Agent && ++silent < AgentTries)) return ApplyOutcome.Busy;
+        // 일하는 중이면 1분, 일꾼이 안 켜졌으면 10분 뒤 다시. 받아 보고 거절했거나 일꾼이 내리 안 켜지면 하루 건너뛴다
+        if (!began || code == AutoErrors.Busy) return ApplyOutcome.Busy;
+        silentAt = parts.Now();
+        if (code == AutoErrors.Agent && ++silent < AgentTries) return ApplyOutcome.Busy;
         silent = 0;
         zip = null;
         return ApplyOutcome.RolledBack;
