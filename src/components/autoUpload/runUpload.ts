@@ -125,6 +125,11 @@ export type RunDeps = {
   signal?: AbortSignal
   /** 같은 날 이어 하기 run이면 참 — uploadPlan에 그대로 넘긴다(spec upload-new-day AC-2502.3) */
   again?: boolean
+  /**
+   * 붙을 도우미가 적어도 이 판임을 미리 아는 쪽(조용한 쪽, spec quiet-upload AC-18205.9)만 준다. 총투여량이 빈 날이 있으면 초안도 이 판으로 세어
+   * 어제까지 이미 올라온 날에도 붙어 채운다. 없으면 판을 모르는 초안(옛 도우미에 헛되이 붙지 않게)
+   */
+  minHelper?: string
   /** 신환 따라가기 한 번 채우기(treat-cohort AC-2573.2). due = 아직 안 함, done = inj-week 할 일을 다 마친 뒤 한 번 부름. 없으면 due 거짓 */
   injFill?: { due: boolean; done(): void }
   /**
@@ -278,7 +283,8 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
       pickKey: pickKeyOf(groups),
       again: deps.again,
     })
-  const draft = planWith(null)
+  // 총투여량이 빈 날이 있을 때만 — 늘 이 판으로 세면 자료가 늘 확인 필요인 의원이 때마다 같은 달을 다시 읽는다(quiet-upload AC-18205.9)
+  const draft = planWith(sales.some((row) => row.dayQty === false) ? (deps.minHelper ?? null) : null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
   return { fill, sales, coverage, marks, groups, snapWith, planWith, draft }

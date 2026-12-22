@@ -3,6 +3,7 @@ import { snapModeOf } from '@/components/autoUpload/snapMode'
 import { readBitDays } from '@/components/dashboard/live/readBitDays'
 import { saveBitDays } from '@/components/dashboard/live/saveBitDays'
 import { todayInKorea } from '@/lib/analytics/dates'
+import { QUIET_HELPER } from '@/lib/bridge/versions'
 import type { WorkerLike } from '@/lib/bridge/workerSink'
 import { openHelper, type HelperLane } from '@/lib/helperLink/connect'
 import { keyClient } from '@/lib/storage/keyClient'
@@ -171,6 +172,7 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
         page: ALWAYS_VISIBLE,
         signal,
         again: true,
+        minHelper: QUIET_HELPER,
         snapMode: snapModeOf('quiet'),
       })
       // 잡지 못했거나(다른 PC) 열고도 잡기까지 못 갔으면(비트에 못 붙음) 다 한 것이 아니다. 할 일이 없으면 열지도 잡지도 않는다
