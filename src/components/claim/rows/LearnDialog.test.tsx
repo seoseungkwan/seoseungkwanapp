@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ourClinicPhrases, slotWords } from '@/lib/precheck/memo'
-import type { LearnDraftLine, StyleChange } from '@/lib/precheck/memo/learn'
+import { learnLines, lineSlots, type LearnDraftLine, type StyleChange } from '@/lib/precheck/memo/learn'
 import { LearnDialog, type LearnDraft } from './LearnDialog'
 
 // 학습 창(claim-learn AC-9301.2~AC-9301.6·AC-9303, 시안 ?s=learn, notes '학습 창' 글 그대로). 줄 차이·조건 칩은 props로만 받는다. 글·코드·이름은 지어낸 것이다
@@ -188,6 +188,73 @@ describe('AC-9303 모양 고침 물음', () => {
     open({ draft: { ...DRAFT, diffs: DRAFT.diffs.slice(0, 2) } })
     expect(within(dialog()).queryByText(/이 고침은 모든 메모의/)).toBeNull()
     expect(within(dialog()).queryByRole('button', { name: '모든 메모에' })).toBeNull()
+  })
+})
+
+describe('REQ-18602 [이 학습만]이 저장된다(진짜 learnLines가 만든 줄)', () => {
+  const phrases = ourClinicPhrases()
+  const words = slotWords(phrases)
+  /** 엔진 글과 고친 글로 진짜 학습 줄을 만든다(손으로 채운 줄로는 빈 줄 틀을 잡지 못했다) */
+  const made = (engine: string, edited: string) =>
+    learnLines({
+      shown: engine,
+      origins: engine.split('\n').map((text) => ({ line: text, engine: text, rule: null })),
+      edited,
+      when: { codes: ['LA358'], regions: ['knee'], chartWords: [], withCodes: [], doctors: [] },
+      slotsOf: (text) => lineSlots(text, words),
+      words,
+      phrases,
+      rules: [],
+      forbidden: DRAFT.forbidden,
+    })
+  const STYLED = made('◈Lt knee 가상주사\n◈가상 관찰함', '◈좌측 knee 가상주사\n◈가상 30분 살핌')
+  const only = async (user: ReturnType<typeof userEvent.setup>) => user.click(within(lines()).getByRole('button', { name: '이 학습만' }))
+  const sentence = () => within(dialog()).getByRole('textbox', { name: '학습할 문장 1' }) as HTMLInputElement
+
+  it('AC-18602.1: [이 학습만] 뒤 [저장]은 채워진 줄 틀 · 문장으로 다른 줄과 함께 올린다', async () => {
+    const { on, user } = open({ draft: { ...DRAFT, diffs: STYLED } })
+    await only(user)
+    expect(sentence().value).toBe('좌측 {부위} 가상주사')
+    await user.click(save())
+    const { rules, styles } = on.onSave.mock.calls[0][0]
+    expect(styles).toEqual([])
+    expect(rules.map(({ kind, from, to }: { kind: string; from: string; to: string }) => ({ kind, from, to }))).toEqual([
+      { kind: 'replace', from: 'Lt {부위} 가상주사', to: '좌측 {부위} 가상주사' },
+      { kind: 'replace', from: '가상 관찰함', to: '가상 30분 살핌' },
+    ])
+  })
+
+  it('AC-18602.1: 문장 칸에 {좌우}를 넣으면 줄 틀의 그 칸도 {좌우}로 올린다', async () => {
+    const { on, user } = open({ draft: { ...DRAFT, diffs: STYLED } })
+    await only(user)
+    await user.clear(sentence())
+    await user.click(within(dialog()).getAllByRole('button', { name: '{좌우}' })[0])
+    await user.type(sentence(), ' 가상주사')
+    await user.click(save())
+    expect(on.onSave.mock.calls[0][0].rules[0]).toMatchObject({ from: '{좌우} {부위} 가상주사', to: '{좌우} 가상주사' })
+  })
+
+  it("AC-18602.2: 줄 틀에 글자 그대로 둔 칸은 '글자 그대로' 노란 안내가 없고, 줄 틀이 칸인 것을 글자로 적으면 안내가 있다", async () => {
+    const { user } = open({ draft: { ...DRAFT, diffs: STYLED } })
+    await only(user)
+    expect(within(dialog()).queryByText(/글자 그대로 있어요/)).toBeNull()
+    await user.clear(sentence())
+    await user.type(sentence(), '좌측 knee 가상주사')
+    expect(within(dialog()).getAllByText(/글자 그대로 있어요/).map((note) => note.textContent)).toEqual(['‘knee’가 글자 그대로 있어요. 다른 환자에게도 ‘knee’로 나와요.'])
+  })
+
+  it('AC-18602.3·AC-18601.4: 줄 틀이 빈 모양 고침 줄은 물음과 [모든 메모에]만 있다', () => {
+    const diffs = made('◈가상환자가 Lt knee 가상주사', '◈가상환자가 좌측 knee 가상주사')
+    expect(diffs).toEqual([expect.objectContaining({ skip: 'style', from: '', to: '' })])
+    open({ draft: { ...DRAFT, diffs } })
+    expect(within(lines()).getByRole('button', { name: '모든 메모에' })).toBeTruthy()
+    expect(within(lines()).queryByRole('button', { name: '이 학습만' })).toBeNull()
+  })
+
+  it.each(['연락 010 0000 0000', '900101 1000000'])('AC-18602.3: 띄어 쓴 전화 · 주민번호 모양(%s)이 든 줄도 [모든 메모에]만 있다', (secret) => {
+    open({ draft: { ...DRAFT, diffs: made(`◈Lt knee 가상주사 ${secret}`, `◈좌측 knee 가상주사 ${secret}`) } })
+    expect(within(lines()).getByRole('button', { name: '모든 메모에' })).toBeTruthy()
+    expect(within(lines()).queryByRole('button', { name: '이 학습만' })).toBeNull()
   })
 })
 
