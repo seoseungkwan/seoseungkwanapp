@@ -139,3 +139,25 @@ describe('특정내역 넣을 처방코드 칸', () => {
     expect(await insert(Array.from({ length: 900 }, () => ({ code: '가나다라마바사아자차', name: '가'.repeat(10) })))).toBe('error 23514')
   })
 })
+
+describe('특정내역 문구(REQ-18511)', () => {
+  const NEXT = fileOf('./migrations/20261222220000_note_templates.sql')
+  const wide = (n: number) => Array.from({ length: n }, (_, i) => ({ code: `C${i}`, name: '가'.repeat(30), tpl: '가'.repeat(350) }))
+  beforeAll(async () => {
+    await operator()
+    const sql = existsSync(NEXT) ? readFileSync(NEXT, 'utf-8') : ''
+    await db.exec(sql)
+    await db.exec(sql)
+  }, 60_000)
+
+  it('AC-18511.2: 문구 350자가 든 처방 100개를 받고, 그보다 훨씬 크거나 배열이 아니면 받지 않는다. 다른 권한은 그대로다', async () => {
+    await become('owner')
+    expect(await insert(wide(100))).toBe('ok 1')
+    expect(await tryRun(`update ${TABLE} set note_codes = $1`, [JSON.stringify(wide(150))])).toBe('error 23514')
+    expect(await tryRun(`update ${TABLE} set note_codes = '{}'`)).toBe('error 23514')
+    await become('desk')
+    expect(await tryRun(`update ${TABLE} set note_codes = '[]'`)).toBe('ok 0')
+    await become('anon')
+    expect(await tryRun(`update ${TABLE} set note_codes = '[]'`)).toBe('error 42501')
+  })
+})

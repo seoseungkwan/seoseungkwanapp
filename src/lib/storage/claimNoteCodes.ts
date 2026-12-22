@@ -4,7 +4,8 @@ import { readNoteCodes } from '@/lib/precheck/extras'
 import type { NoteCode } from '@/types/precheck'
 
 // 특정내역을 넣을 처방코드 읽기 · 저장(브라우저 → Supabase RLS, specs/dx-input REQ-18501). 표 sam_check_settings의 칸 note_codes(의원마다 한 줄).
-// 보내는 것은 코드와 이름뿐이다(특정내역 글 · 환자 정보는 없다). 이름에 전화 · 주민번호 모양이 있으면 이름을 비우고 보낸다.
+// 보내는 것은 코드 · 이름 · 문구 틀뿐이다(환자마다의 특정내역 글 · 환자 정보는 없다). 이름에 전화 · 주민번호 모양이 있으면 이름을 비우고,
+// 문구에 있으면 readNoteCodes가 문구를 버린다(AC-18511.2).
 // 병원 번호는 거르지도 보내지도 않는다(DB 기본값 · 정책)
 
 const TABLE = 'sam_check_settings'
@@ -14,7 +15,7 @@ const TRIES = 3
 type Row = { note_codes: unknown; updated_at: string }
 type Reply = { data: Row | null; error: { code?: string } | null }
 
-const clean = (value: unknown): NoteCode[] => readNoteCodes(value).map((row) => (isPrivateText(row.name) ? { code: row.code, name: '' } : row))
+const clean = (value: unknown): NoteCode[] => readNoteCodes(value).map((row) => (isPrivateText(row.name) ? { ...row, name: '' } : row))
 
 async function readRow(sb: SupabaseClient): Promise<Row | null> {
   const { data, error } = (await sb.from(TABLE).select(COLUMNS).maybeSingle()) as Reply

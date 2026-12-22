@@ -1,18 +1,21 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { dropNoteCode, MAX_NOTE_CODES, MAX_NOTE_NAME, noteCodeProblem, putNoteCode, type NoteCodeProblem } from '@/lib/precheck/extras'
+import { dropNoteCode, MAX_NOTE_BYTES, MAX_NOTE_CHARS, MAX_NOTE_CODES, MAX_NOTE_NAME, noteCodeProblem, putNoteCode, type NoteCodeProblem } from '@/lib/precheck/extras'
 import { readClaimNoteCodes, saveClaimNoteCodes } from '@/lib/storage/claimNoteCodes'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { NoteCode } from '@/types/precheck'
 
-// 특정내역을 넣을 처방코드(specs/dx-input REQ-18501): 화면이 열릴 때 읽고, 더하기 · 고치기 · 지우기를 서버에 저장한다. 코드와 이름뿐이다(환자 정보 없음)
+// 특정내역을 넣을 처방코드(specs/dx-input REQ-18501): 화면이 열릴 때 읽고, 더하기 · 고치기 · 지우기를 서버에 저장한다. 코드 · 이름 · 문구 틀뿐이다(환자 정보 없음)
 
 export const NOTE_CODE_PROBLEM: Record<NoteCodeProblem, string> = {
   shape: '코드는 1~10자로 적어 주세요. 한글 · 영문 · 숫자와 _ . - 만 되고 빈칸은 안 돼요.',
   name: `이름은 ${MAX_NOTE_NAME}자까지예요.`,
   same: '이미 있는 코드예요. 대문자와 소문자는 같은 코드로 봐요.',
   many: `${MAX_NOTE_CODES}개까지 정할 수 있어요. 쓰지 않는 처방을 지운 뒤 다시 해 주세요.`,
+  tplLong: `문구는 ${MAX_NOTE_CHARS}자(한글 2바이트로 ${MAX_NOTE_BYTES}바이트)까지예요.`,
+  tplToken: '자동 채움에 없는 {…}가 있어요. 아래 단추로 넣어 주세요.',
+  private: '문구에 전화번호 · 주민번호 · 메일처럼 보이는 글이 있어요. 빼고 저장해 주세요.',
 }
 const SAVE_FAILED = '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'
 
