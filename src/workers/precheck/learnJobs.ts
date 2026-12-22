@@ -85,6 +85,7 @@ export function learnContext(visit: MemoVisit, setup: LearnSetup, extra: Overlay
     words: setup.words,
     ...(extra.facts ? { facts: extra.facts } : {}),
     ...(extra.today ? { today: extra.today } : {}),
+    ...(setup.phrases.TPL.lineGap ? { lineGap: setup.phrases.TPL.lineGap } : {}),
   }
 }
 

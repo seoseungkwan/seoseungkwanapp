@@ -481,4 +481,31 @@ describe('AC-016.6·AC-016.7 visitMemos: 진료마다 비교 상태', () => {
       ['v3', '◈가상 옛 줄\n우리 메모'],
     ])
   })
+
+  it('AC-18803.1: 고치지 않은 메모와 비트 메모가 빈 줄만 다르면 같음이고 비트 글을 보인다', () => {
+    const memos = memosOf([
+      { v: 'v1', p: '1', m: '◈가\n◈나\n사유.' },
+      { v: 'v2', p: '2', m: '◈가\r\n\r\n \r\n◈나\r\n사유.\r\n' },
+    ])
+    const ours = '◈가\n\n◈나\n\n사유.'
+    const rows = visitMemos([visit('v1', '1'), visit('v2', '2')], [view('v1', ours), view('v2', ours)], { atLoad: memos, latest: memos, journal: none })
+    expect(rows.map((r) => r.compare)).toEqual(['같음', '같음'])
+    expect(rows.map((r) => r.text)).toEqual(['◈가\n◈나\n사유.', '◈가\n\n \n◈나\n사유.\n'])
+    const plan = inputPlan(rows)
+    expect(plan.batch).toEqual([])
+    expect(plan.done).toEqual([
+      { key: 'v1', reason: '이미 입력됨' },
+      { key: 'v2', reason: '이미 입력됨' },
+    ])
+  })
+
+  it('AC-18803.2: 글자 · 빈칸 · 줄 차례가 다르거나 사람이 고친 메모면 지금처럼 다름이고 우리 글 그대로다', () => {
+    const ours = '◈가\n\n◈나'
+    const inBit = { v1: '◈가\n◈다', v2: '◈가 \n◈나', v3: '◈나\n◈가', v4: '◈가\n◈나', v5: '◈가◈나' }
+    const memos = memosOf(Object.entries(inBit).map(([v, m]) => ({ v, p: v.slice(1), m })))
+    const keys = Object.keys(inBit)
+    const rows = visitMemos(keys.map((key) => visit(key, key.slice(1))), keys.map((key) => ({ ...view(key, ours), edited: key === 'v4' })), { atLoad: memos, latest: memos, journal: none })
+    expect(rows.map((r) => r.compare)).toEqual(['다름', '다름', '다름', '다름', '다름'])
+    expect(rows.every((r) => r.text === ours)).toBe(true)
+  })
 })

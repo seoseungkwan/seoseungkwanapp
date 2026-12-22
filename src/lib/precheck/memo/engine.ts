@@ -5,6 +5,7 @@ import {
 } from './chart'
 import { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 import { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
+import { gapOrder } from './lineGap'
 import { DEFAULT_ARA } from './phrases'
 import type { DrugChoice, DrugPlace, LineFact, MemoCode, MemoDictionary, MemoItem, MemoParts, MemoSegment, MemoTables, MemoVisit, Phrases, PrevCartilage, QuantityMap, Region, RxAddition } from './types'
 
@@ -2486,10 +2487,20 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     // 사유만 있으면 앞에 빈 줄을 두지 않는다(memo-blank-line AC-18702.1)
     const reasons = pl.join('\n')
     const memo = [styled, reasons].filter(Boolean).join('\n\n')
-    const out = gapify(TPL.lineJoin === 'oneLine' ? oneLineMemo(memo) : memo)
     // 확인 표시·사유·빈 줄은 출처가 없다. 한 줄 모드는 줄 정보가 없다(AC-9405.3)
+    if (TPL.lineJoin === 'oneLine') {
+      const joined = gapify(oneLineMemo(memo))
+      noteFacts(v, joined, null)
+      return joined
+    }
     const head = styled ? [...(body ? sources : []), ...checks.map(() => NO_SOURCE)] : pl.length ? [] : [NO_SOURCE]
-    noteFacts(v, out, TPL.lineJoin === 'oneLine' ? null : pl.length ? [...head, ...(styled ? [NO_SOURCE] : []), ...reasons.split('\n').map(() => NO_SOURCE)] : head)
+    const reasonLines = pl.length ? reasons.split('\n') : []
+    const froms = [...head, ...(styled && pl.length ? [NO_SOURCE] : []), ...reasonLines.map(() => NO_SOURCE)]
+    // 빈 줄 모양(TPL.lineGap, memo-blank-choice)은 줄과 출처를 같은 차례로 옮긴다
+    const all = memo.split('\n')
+    const shown = gapOrder(all, TPL.lineGap, reasonLines.length ? all.length - reasonLines.length : -1)
+    const out = gapify(shown.map((at) => (at < 0 ? '' : all[at])).join('\n'))
+    noteFacts(v, out, froms.length === all.length ? shown.map((at) => (at < 0 ? NO_SOURCE : froms[at])) : null)
     return out
   }
   /** fullText의 부위 묶음 글. 그 묶음 줄의 부위 키는 묶음 부위다(목+어깨 묶음은 둘, design.md 3-3). 학습 부위가 아닌 묶음(부위 모름)은 줄 글의 부위로 둔다 */

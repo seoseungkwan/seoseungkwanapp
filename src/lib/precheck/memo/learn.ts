@@ -1,6 +1,7 @@
 import { diffDays, isYmd } from '@/lib/analytics/dates'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
+import { gapOrder } from './lineGap'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
 import type { LearnKind, LearnRule, LearnWait, LearnWhen, LineFact, Phrases, PhraseTemplates } from './types'
 
@@ -20,7 +21,7 @@ export type LiteralSlot = { word: string; slot: SlotKey }
  * facts = 엔진 글의 빈 줄 아닌 줄마다 줄 정보(엔진 lineFacts, when.line 학습이 본다. 없거나 줄 수가 다르면 진료 전체로 본다, claim-memo-tune REQ-9405),
  * today = 오늘(한국 날짜, 있으면 90일 쉬는 학습을 쓰지 않는다, REQ-9406)
  */
-export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords; facts?: readonly LineFact[]; today?: string }
+export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords; facts?: readonly LineFact[]; today?: string; lineGap?: string }
 /** 엔진 글과 고친 글의 줄 차이 하나. before = 엔진 글에서 그 자리 바로 앞 줄(없으면 '') */
 export type LineDiff = { kind: LearnKind; old: string; new: string; before: string }
 export type StyleField = 'sideStyle' | 'siteNames' | 'fixedPhrases' | 'levelSep' | 'levelTight'
@@ -306,7 +307,9 @@ function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, l
     ;(at < 0 ? end : tails[at]).push({ line, engine: null, rule: rule.id })
     noteUsed(rule.id)
   }
-  const origins = [...closeGaps(lines.map((_line, i) => [...out[i], ...tails[i]]), end.length > 0), ...end]
+  const joined = [...closeGaps(lines.map((_line, i) => [...out[i], ...tails[i]]), end.length > 0), ...end]
+  // 줄마다 띄우는 병원은 더한 줄에도 빈 줄을 둔다(memo-blank-choice AC-18802.1). 다른 모양은 엔진 글의 빈 줄로 충분하다
+  const origins = lineJoin !== 'oneLine' && ctx.lineGap === 'all' ? gapOrder(joined.map((origin) => origin.line), 'all', -1).map((at) => (at < 0 ? { line: '', engine: '', rule: null } : joined[at])) : joined
   return { text: origins.map((origin) => origin.line).join('\n'), used, origins }
 }
 

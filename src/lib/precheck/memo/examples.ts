@@ -165,7 +165,7 @@ function drawer(phrases: Phrases, need: 'all' | 'text' = 'all'): (example: Examp
     const text = engine.fullText(visit)
     if (plain || !words) return { text, origins: [], facts: [], visit }
     const facts = engine.lineFacts(visit)
-    const ctx = { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words, facts }
+    const ctx = { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words, facts, lineGap: phrases.TPL.lineGap }
     const out = applyLearned(text, rules, ctx, phrases.TPL.lineJoin, 'origins')
     return { text: out.text, origins: out.origins, facts, visit }
   }

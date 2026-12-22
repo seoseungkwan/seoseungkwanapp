@@ -1,5 +1,6 @@
 import defaults from './defaults.json'
 import ourClinic from './ourClinic.json'
+import { LINE_GAP_LABELS, LINE_GAPS } from './lineGap'
 import type { MemoCode, PhraseCheck, PhraseDiff, PhraseDiffRow, PhraseError, Phrases, ProcedureDrugs } from './types'
 
 // 병원 문구 값(원본 tools/claim_hospital_settings.js의 defaults·validate·diff·migrateSideConfig, AC-014.3).
@@ -450,7 +451,8 @@ const flagCheck = (key: string) => (value: unknown): PhraseError[] => (typeof va
 /**
  * 원본에 없는 TPL 칸: 건초내주사로 알아볼 차트 말(tsWords, 500자까지의 글. claim-learn design.md 2절)·
  * 레벨 글자 붙여 쓰기(levelTight, 참거짓. claim-memo-tune design.md 2절)·
- * 부위로 알아볼 차트 말(siteWords, 줄 목록)·건초내주사 부위마다 한 줄(tsEach, 참거짓. claim-memo-tune design.md 14-3)
+ * 부위로 알아볼 차트 말(siteWords, 줄 목록)·건초내주사 부위마다 한 줄(tsEach, 참거짓. claim-memo-tune design.md 14-3)·
+ * 빈 줄 모양(lineGap, 네 값. memo-blank-choice design.md 3절)
  */
 const OWN_TPL: { key: string; check: (value: unknown) => PhraseError[] }[] = [
   {
@@ -461,6 +463,7 @@ const OWN_TPL: { key: string; check: (value: unknown) => PhraseError[] }[] = [
   { key: 'levelTight', check: flagCheck('levelTight') },
   { key: 'siteWords', check: validateSiteWords },
   { key: 'tsEach', check: flagCheck('tsEach') },
+  { key: 'lineGap', check: (value) => ((LINE_GAPS as readonly unknown[]).includes(value) ? [] : [{ path: 'TPL.lineGap', message: '빈 줄은 네 가지 가운데에서 고르세요.' }]) },
 ]
 
 /** 원본 검사가 모르는 TPL 칸(OWN_TPL)을 원본 검사에 넘기는 TPL에서만 뺀다(돌려주는 값에는 남는다). 칸이 없으면 지난다 */
@@ -622,7 +625,7 @@ const labels: Record<string, string> = {
   splitCpb: '경추 CPB 따로 쓰기', splitSnb: '요추 SNB 따로 쓰기', cpb: '경부 CPB', snb: 'SNB 문구', ara: '연골주사', klg: 'K-L grade', iaAra: '연골주사 포함 IA', iaEtc: '일반 IA', ts: '건초내주사', tsWords: '건초내주사로 알아볼 차트 말',
   itv: '주사 간격 사유', ia2: '2부위 시술 사유', icnb: 'ICNB', sideAuto: '좌우 자동 처리', sideKeep: '좌우 유지', sideQuantity: '수량 1.5 기준 시술', sideOmit: '항상 좌우 미표기', sideByCode: '코드별 좌우 표시',
   sideRuleVersion: '좌우 적용 규칙', rename: '표기 바꾸기', mark: '줄머리 기호', splitEach: '시술 줄 나누기', joinSameFrame: '같은 틀 시술 한 문장으로', procToken: '{시술}에 넣을 것', hiddenTokens: '숨긴 자동 채움 단추', sideMode: '좌우 기본 표기', sideSpread: '앞에 적힌 좌우 적용', cartilageSideLang: '연골주사 좌우 표기',
-  drugUnlistedOther: '목록에 없는 약·처치', lineJoin: '줄 나눔', sentence: '한 줄 문장 틀', guides: '가이드(투시) 문구(이전)', fixedPhrases: '고정 멘트', siteNames: '부위 영어 표기', levelSep: '레벨 구분 기호',
+  drugUnlistedOther: '목록에 없는 약·처치', lineJoin: '줄 나눔', lineGap: '빈 줄', sentence: '한 줄 문장 틀', guides: '가이드(투시) 문구(이전)', fixedPhrases: '고정 멘트', siteNames: '부위 영어 표기', levelSep: '레벨 구분 기호',
   levelTight: '레벨 글자 붙여 쓰기', siteWords: '부위로 알아볼 차트 말', tsEach: '건초내주사 부위마다 한 줄',
   'drugNames.localAnesthetic': '국소마취제 약 이름', 'drugNames.steroid': '스테로이드 약 이름', 'drugNames.cartilage': '연골주사 약 이름', 'drugNames.injectionDrug': '주사약 약 이름',
 }
@@ -700,6 +703,7 @@ export function diffPhrases(before: Phrases, after: Phrases): PhraseDiff {
       if (path === 'TPL.cartilageSideLang') return lookup({ ko: '한글 (우측·좌측·양측)', en: '영어 (Rt·Lt·both)' }, value, '한글 (우측·좌측·양측)')
       if (path === 'TPL.levelSep') return lookup({ comma: '쉼표 (L4,5,S1)', dash: '붙임표 (L4-5-S1)' }, value, '쉼표 (L4,5,S1)')
       if (path === 'TPL.lineJoin') return lookup({ lines: '줄마다 나누어 쓰기', oneLine: '한 줄로 이어쓰기' }, value, '줄마다 나누어 쓰기')
+      if (path === 'TPL.lineGap') return lookup(LINE_GAP_LABELS, value, LINE_GAP_LABELS.region)
       if (path === 'TPL.drugUnlistedOther') return value === false ? '분류 확인 필요로 표시' : '메모와 관계없는 항목으로 보기'
       return value === undefined ? '(없음)' : typeof value === 'string' ? value : JSON.stringify(value)
     }
