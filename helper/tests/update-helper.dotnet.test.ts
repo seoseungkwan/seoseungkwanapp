@@ -98,7 +98,7 @@ function code(...parts: string[]): string {
 }
 
 describe.runIf(ON_WINDOWS)('REQ-10808 새 판 알아보기 — 윈도 부분 (C# Precheck.Windows.Tests.Update, 이 PC)', () => {
-  it('AC-10808.1 켜진 지 2분, 그 뒤 6시간마다, hello 때 마지막 확인이 1시간 넘었으면 알림 파일을 읽고(hello는 막지 않음) 그 시각을 data\\update-state.json에 적는다', () => {
+  it('AC-10808.1 켜진 지 2분, 그 뒤 5분마다, hello 때 마지막 확인이 1분 넘었으면 알림 파일을 읽고(hello는 막지 않음) 그 시각을 data\\update-state.json에 적는다', () => {
     expectAc(windows, 'AC-10808.1')
   })
 
@@ -108,7 +108,7 @@ describe.runIf(ON_WINDOWS)('REQ-10808 새 판 알아보기 — 윈도 부분 (C#
 })
 
 describe.runIf(ON_WINDOWS)('REQ-10810 새 판으로 바꾸기 (C# Precheck.Windows.Tests.Update, 이 PC)', () => {
-  it('AC-10810.1 웹 연결이 있거나 일 잠금(Local\\SeoseungkwanPrecheckHelper.Work)을 바로 못 잡으면 바꾸지 않고 10분 뒤 다시(다시 받지 않음)', () => {
+  it('AC-10810.1 웹 연결이 있거나 일 잠금(Local\\SeoseungkwanPrecheckHelper.Work)을 바로 못 잡으면 바꾸지 않고 1분 뒤 다시(다시 받지 않음)', () => {
     expectAc(windows, 'AC-10810.1')
   })
 

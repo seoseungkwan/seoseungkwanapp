@@ -17,15 +17,15 @@ public class UpdateStateTests
 
     // ── AC-10808.1 언제 알아보나 ───────────────────────────
 
-    [Fact(DisplayName = "AC-10808.1 정한 값: 켜진 뒤 2분·6시간마다·hello는 1시간 넘었을 때")]
+    [Fact(DisplayName = "AC-10808.1 정한 값: 켜진 뒤 2분·5분마다·hello는 1분 넘었을 때")]
     public void Constants()
     {
         Assert.Equal(TimeSpan.FromMinutes(2), UpdateState.FirstDelay);
-        Assert.Equal(TimeSpan.FromHours(6), UpdateState.Every);
-        Assert.Equal(TimeSpan.FromHours(1), UpdateState.HelloAfter);
+        Assert.Equal(TimeSpan.FromMinutes(5), UpdateState.Every);
+        Assert.Equal(TimeSpan.FromMinutes(1), UpdateState.HelloAfter);
     }
 
-    [Fact(DisplayName = "AC-10808.1 시계로 보기: 켜진 지 2분에 처음, 그 뒤 마지막 확인에서 6시간마다")]
+    [Fact(DisplayName = "AC-10808.1 시계로 보기: 켜진 지 2분에 처음, 그 뒤 마지막 확인에서 5분마다")]
     public void TimerSchedule()
     {
         var s = UpdateState.Load(null);
@@ -36,8 +36,8 @@ public class UpdateStateTests
         s.MarkChecked(Start.AddMinutes(2));
         Assert.Equal(Start.AddMinutes(2), s.LastCheck);
         Assert.False(s.ShouldCheck(Start.AddMinutes(3), UpdateCheckReason.Timer, Start));
-        Assert.False(s.ShouldCheck(Start.AddMinutes(2).AddHours(6).AddSeconds(-1), UpdateCheckReason.Timer, Start));
-        Assert.True(s.ShouldCheck(Start.AddMinutes(2).AddHours(6), UpdateCheckReason.Timer, Start));
+        Assert.False(s.ShouldCheck(Start.AddMinutes(7).AddSeconds(-1), UpdateCheckReason.Timer, Start));
+        Assert.True(s.ShouldCheck(Start.AddMinutes(7), UpdateCheckReason.Timer, Start));
     }
 
     [Fact(DisplayName = "AC-10808.1 지난번 켜졌을 때 확인했어도 이번에 켜진 지 2분이면 한 번 본다(2분 전에는 안 봄)")]
@@ -49,26 +49,26 @@ public class UpdateStateTests
         Assert.True(s.ShouldCheck(Start.AddMinutes(2), UpdateCheckReason.Timer, Start));
     }
 
-    [Fact(DisplayName = "AC-10808.1 hello 때는 마지막 확인이 없거나 1시간 넘었을 때만(꼭 1시간은 아님)")]
+    [Fact(DisplayName = "AC-10808.1 hello 때는 마지막 확인이 없거나 1분 넘었을 때만(꼭 1분은 아님)")]
     public void HelloRule()
     {
         var s = UpdateState.Load(null);
         Assert.True(s.ShouldCheck(Start, UpdateCheckReason.Hello, Start));
 
         s.MarkChecked(Start);
-        Assert.False(s.ShouldCheck(Start.AddMinutes(59), UpdateCheckReason.Hello, Start));
-        Assert.False(s.ShouldCheck(Start.AddHours(1), UpdateCheckReason.Hello, Start));
-        Assert.True(s.ShouldCheck(Start.AddHours(1).AddSeconds(1), UpdateCheckReason.Hello, Start));
+        Assert.False(s.ShouldCheck(Start.AddSeconds(59), UpdateCheckReason.Hello, Start));
+        Assert.False(s.ShouldCheck(Start.AddMinutes(1), UpdateCheckReason.Hello, Start));
+        Assert.True(s.ShouldCheck(Start.AddMinutes(1).AddSeconds(1), UpdateCheckReason.Hello, Start));
     }
 
-    [Fact(DisplayName = "AC-10808.1 hello로 본 뒤에는 시계도 그 시각부터 6시간(두 번 보지 않음)")]
+    [Fact(DisplayName = "AC-10808.1 hello로 본 뒤에는 시계도 그 시각부터 5분(두 번 보지 않음)")]
     public void HelloThenTimer()
     {
         var s = UpdateState.Load(null);
         Assert.True(s.ShouldCheck(Start.AddSeconds(30), UpdateCheckReason.Hello, Start));
         s.MarkChecked(Start.AddSeconds(30));
         Assert.False(s.ShouldCheck(Start.AddMinutes(2), UpdateCheckReason.Timer, Start));
-        Assert.True(s.ShouldCheck(Start.AddSeconds(30).AddHours(6), UpdateCheckReason.Timer, Start));
+        Assert.True(s.ShouldCheck(Start.AddSeconds(30).AddMinutes(5), UpdateCheckReason.Timer, Start));
     }
 
     [Fact(DisplayName = "AC-10808.1 마지막 확인이 지금보다 뒤(시계가 뒤로 감)면 지난 확인이 없는 것으로 본다")]
@@ -80,9 +80,9 @@ public class UpdateStateTests
         Assert.True(s.ShouldCheck(Start.AddMinutes(5), UpdateCheckReason.Hello, Start));
     }
 
-    // ── AC-10809.4 세 번 떨어지면 24시간 ───────────────────────────
+    // ── AC-10809.4 세 번 떨어지면 1시간 ───────────────────────────
 
-    [Fact(DisplayName = "AC-10809.4 한 판이 검사에서 세 번 떨어지면 그 판만 24시간 건너뛰고, 지나면 다시 세 번까지 해 본다")]
+    [Fact(DisplayName = "AC-10809.4 한 판이 검사에서 세 번 떨어지면 그 판만 1시간 건너뛰고, 지나면 다시 세 번까지 해 본다")]
     public void ThreeFailures()
     {
         var s = UpdateState.Load(null);
@@ -95,8 +95,8 @@ public class UpdateStateTests
         var third = Start.AddHours(12);
         Assert.True(s.RecordFailure("0.19.1", third));
         Assert.True(s.IsSkipped("0.19.1", third));
-        Assert.True(s.IsSkipped("0.19.1", third.AddHours(24).AddSeconds(-1)));
-        Assert.False(s.IsSkipped("0.19.1", third.AddHours(24)));
+        Assert.True(s.IsSkipped("0.19.1", third.AddHours(1).AddSeconds(-1)));
+        Assert.False(s.IsSkipped("0.19.1", third.AddHours(1)));
         Assert.False(s.IsSkipped("0.19.2", third));
         Assert.Equal(0, s.FailureCount("0.19.1"));
 
@@ -140,8 +140,8 @@ public class UpdateStateTests
 
         var back = UpdateState.Load(bytes);
         Assert.Equal(Start, back.LastCheck);
-        Assert.True(back.IsSkipped("0.19.1", Start.AddHours(23)));
-        Assert.False(back.IsSkipped("0.19.1", Start.AddHours(24)));
+        Assert.True(back.IsSkipped("0.19.1", Start.AddMinutes(59)));
+        Assert.False(back.IsSkipped("0.19.1", Start.AddHours(1)));
         Assert.Equal(1, back.FailureCount("0.19.2"));
         Assert.Equal(bytes, back.ToJson());
     }
