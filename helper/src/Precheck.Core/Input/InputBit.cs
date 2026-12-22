@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Precheck.Core.Bit;
+using Precheck.Core.Claim;
+using Precheck.Core.Registration;
+
+namespace Precheck.Core.Input;
+
+/// <summary>입력하는 동안 비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 읽지 못해도 묶음을 멈추지 않는다: 모르는 것으로 두고 지금 방식으로 한다.</summary>
+public interface IInputBit
+{
+    /// <summary>기간(yyyy-MM-dd, 끝날 포함)의 차트번호(숫자만) → 진료일(yyyyMMdd, 옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null.</summary>
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to);
+
+    /// <summary>그 내원의 청구메모가 비트 DB에서 넣은 글과 같아졌는가(차트번호 · 내원일도 같을 때만). 모르면 false.</summary>
+    bool Saved(InputItem item, string text);
+}
+
+/// <summary>
+/// 진짜 구현. 볼 때마다 등록 병원을 확인해 열고 바로 닫는다: 입력하는 동안 DB를 붙잡지 않고, 스냅숏 격리면 연 때의 모습만 보이기 때문이다(AC-18304.3).
+/// 저장 확인은 실패하거나 한 번에 0.3초를 넘으면 그 묶음에서 끈다(AC-18304.2). 읽은 글은 견주기만 하고 어디에도 남기지 않는다.
+/// </summary>
+public sealed class BitInputReads : IInputBit
+{
+    public const int MaxPeriodDays = 92;
+    public const int MaxSavedReadMs = 300;
+
+    private const int VisitNumberLength = 10;
+    private static readonly TimeSpan SavedTimeout = TimeSpan.FromSeconds(1);
+
+    private readonly BitServices services;
+    private readonly IWaitClock clock;
+    private bool savedOff;
+
+    public BitInputReads(BitServices services, IWaitClock? clock = null)
+    {
+        this.services = services ?? throw new ArgumentNullException(nameof(services));
+        this.clock = clock ?? new SystemWaitClock();
+    }
+
+    public IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to)
+    {
+        if (!TryDay(from, out var first) || !TryDay(to, out var last) || last < first || (last - first).TotalDays >= MaxPeriodDays) return null;
+        try
+        {
+            IReadOnlyDictionary<string, long> visits;
+            using (var hospital = HospitalGate.Open(services)) visits = InputBatch.ReadVisits(hospital.Db, first, last);
+            var days = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            foreach (var patient in visits.Select(visit => (Key: visit.Key.Split('|'), Count: visit.Value)).GroupBy(visit => visit.Key[0], StringComparer.Ordinal))
+            {
+                days[patient.Key] = patient
+                    .OrderBy(visit => visit.Key[1], StringComparer.Ordinal)
+                    .SelectMany(visit => Enumerable.Repeat(visit.Key[1], (int)Math.Max(0, Math.Min(visit.Count, 1000))))
+                    .ToList();
+            }
+            return days;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    public bool Saved(InputItem item, string text)
+    {
+        if (item == null) throw new ArgumentNullException(nameof(item));
+        if (savedOff || !IsVisitNumber(item.VisitKey)) return false;
+        var started = clock.NowMs;
+        try
+        {
+            using var hospital = HospitalGate.Open(services);
+            var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["@visit"] = item.VisitKey.PadLeft(VisitNumberLength) };
+            var rows = ReadOnlyGuard.Query(hospital.Db, Sql.SavedMemoSql, args, SavedTimeout);
+            return rows.Count == 1
+                && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 0)), ChartRules.Digits(item.Chart), StringComparison.Ordinal)
+                && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 1)), ChartRules.Digits(item.Date), StringComparison.Ordinal)
+                && ChartRules.Same(ClaimText.Cell(rows[0], 2), text);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            savedOff = true;
+            return false;
+        }
+        finally
+        {
+            if (clock.NowMs - started > MaxSavedReadMs) savedOff = true;
+        }
+    }
+
+    /// <summary>비트 내원번호의 모양. OcmNum(char 10)은 앞을 빈칸으로 채운 숫자이고, 화면에서 온 열쇠는 빈칸을 뗀 숫자다. 다른 모양이면 DB에서 찾을 수 없다.</summary>
+    private static bool IsVisitNumber(string key) => key.Length > 0 && key.Length <= VisitNumberLength && key.All(c => c >= '0' && c <= '9');
+
+    private static bool TryDay(string text, out DateTime day) =>
+        DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+}

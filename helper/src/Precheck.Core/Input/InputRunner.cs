@@ -70,8 +70,10 @@ public sealed class InputRunner
     private readonly IInputJournal journal;
     private readonly IMemoMatcher matcher;
     private readonly Func<bool> stopRequested;
+    private readonly IInputBit? bit;
 
-    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested)
+    /// <param name="bit">비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 없으면 줄 수도 저장도 모르는 것이라 지금 방식이다.</param>
+    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested, IInputBit? bit = null)
     {
         this.ui = ui ?? throw new ArgumentNullException(nameof(ui));
         this.confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
@@ -79,7 +81,11 @@ public sealed class InputRunner
         this.journal = journal ?? throw new ArgumentNullException(nameof(journal));
         this.matcher = matcher ?? throw new ArgumentNullException(nameof(matcher));
         this.stopRequested = stopRequested ?? throw new ArgumentNullException(nameof(stopRequested));
+        this.bit = bit;
     }
+
+    /// <summary>이 묶음의 빠른 길 재료와 잰 숫자(memo-input-speed).</summary>
+    public InputPace Pace { get; private set; } = new InputPace(null);
 
     /// <summary>묶음을 돈다. 묶음이나 고른 처방코드 검사가 틀리면 HelperException(E-HELPER-BAD-MESSAGE).</summary>
     public InputOutcome Run(IReadOnlyList<InputItem> items, HospitalRegistration registration, string? code = null)
@@ -143,7 +149,11 @@ public sealed class InputRunner
         if (items.Count == 0 && stop == null) return batch.WithExcludedConfirmed(new InputOutcome(InputStatus.Finished, null, null, null, released));
 
         // 쓰다 멈춘 사람이 먼저다: 칸에 저장 안 된 글이 있는 채 다른 사람 줄을 열면 그 글이 다른 환자에게 들어갈 수 있다(StopAfterWrite)
-        var ordered = items.OrderBy(item => earlier.Writes.Contains(item.VisitKey) || earlier.HandStuck.Contains(item.VisitKey) ? 0 : 1).ToList();
+        // 나머지는 처음 나온 차례대로 같은 환자끼리 잇는다: 한 번 찾은 목록으로 여러 날을 넣는다(memo-input-speed AC-18303.1)
+        bool StuckBefore(InputItem item) => earlier.Writes.Contains(item.VisitKey) || earlier.HandStuck.Contains(item.VisitKey);
+        var ordered = items.Where(StuckBefore)
+            .Concat(items.Where(item => !StuckBefore(item)).GroupBy(item => ChartRules.Digits(item.Chart), StringComparer.Ordinal).SelectMany(days => days))
+            .ToList();
         Person PersonOf(InputItem item) => new Person
         {
             EarlierWrite = earlier.Writes.Contains(item.VisitKey),
@@ -156,6 +166,7 @@ public sealed class InputRunner
         var results = new List<InputResult>(items.Count);
         stop = stop ?? CheckListPeriod(items, batch.Code);
         var failureRun = 0;
+        string? failedChart = null;
 
         // 풀어 준 사람의 칸에도 저장 안 된 글이 남았을 수 있다. 쓰다 멈춘 사람의 차례가 오면 그 뒤로 이 묶음에서는 누르지 않는다(AC-017.12)
         var afterStuck = batch.Released.Any(person => earlier.HandStuck.Contains(person.Item.VisitKey));
@@ -183,10 +194,17 @@ public sealed class InputRunner
                 if (result.Result == InputResults.Done)
                 {
                     failureRun = 0;
+                    failedChart = null;
                     continue;
                 }
                 // 승인한 뒤 누가 메모를 고친 것·붙인 글이 길이를 넘는 것은 설정 문제가 아니다: 3번 잇따른 실패에 세지 않는다(AC-037.2·AC-6611.4)
-                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal)) failureRun++;
+                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal))
+                {
+                    // 같은 환자의 여러 날을 이어 넣으므로 그 환자는 한 번만 센다(memo-input-speed AC-18303.3)
+                    var chart = ChartRules.Digits(item.Chart);
+                    if (!string.Equals(chart, failedChart, StringComparison.Ordinal)) failureRun++;
+                    failedChart = chart;
+                }
                 if (failureRun >= MaxFailureRun && !person.Review)
                 {
                     stop = new BatchStop(InputErrors.Stopped, "연속 3명 실패 — 설정 문제일 수 있어 멈췄습니다. 마지막 사유: " + result.Reason);
@@ -305,8 +323,14 @@ public sealed class InputRunner
     {
         try
         {
-            var problem = ChartRules.ListProblem(ui.ReadListFilter(), items, code);
-            return problem == null ? null : new BatchStop(InputErrors.Stopped, problem);
+            var filter = ui.ReadListFilter();
+            var problem = ChartRules.ListProblem(filter, items, code);
+            if (problem != null) return new BatchStop(InputErrors.Stopped, problem);
+
+            // 내원내역 기간의 줄 수를 미리 안다(memo-input-speed AC-18301.1). 못 읽으면 모르는 것으로 두고 지금 방식으로 한다
+            Pace = new InputPace(items.Count == 0 ? null : bit?.Days(filter.From ?? "", filter.To ?? ""));
+            ui.UsePace(Pace);
+            return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -377,6 +401,7 @@ public sealed class InputRunner
             // 또 떠 있으면 이 자리에서 다시 누른다. 넷째로 보이면 PressUnsavedRx가 멈춘다
         }
 
+        Pace.CountPerson();
         var opened = ui.OpenPatient(item.Chart, item.Name, item.Date, !person.NoRxPress);
         switch (opened.Kind)
         {
@@ -549,9 +574,21 @@ public sealed class InputRunner
     private InputResult SaveAndConfirm(InputItem item, string text)
     {
         if (CheckTarget(item) != null) throw StopAfterWrite(item, ChangedAfter);
-        if (!ui.ClickSave()) throw StopAfterWrite(item, SaveNotPressed);
-        if (!ChartRules.Same(ui.ReadMemo(), text)) throw StopAfterWrite(item, SaveDiffers);
+
+        // 비트 DB와 화면 칸이 모두 넣은 글과 같으면 0.7초를 다 쉬지 않는다(memo-input-speed AC-18304.1). 칸을 못 읽으면(비트가 아직 바쁨) 저장된 것으로 보지 않는다
+        var seen = false;
+        bool Saved() => seen = bit != null && bit.Saved(item, text) && ChartRules.Same(ui.ReadMemo(), text);
+        if (!ui.ClickSave(Saved)) throw StopAfterWrite(item, SaveNotPressed);
+        if (seen) Pace.CountSaved();
+        if (!ChartRules.Same(ui.ReadMemo(), text) && !(seen && SameAfterRest(text))) throw StopAfterWrite(item, SaveDiffers);
         return new InputResult(item.VisitKey, InputResults.Done, Written);
+    }
+
+    /// <summary>일찍 넘어갔는데 칸 글이 다르거나 못 읽었다: 비트가 화면을 다시 그리는 중일 수 있어 0.7초를 채우고 한 번 더 읽는다(AC-18304.4).</summary>
+    private bool SameAfterRest(string text)
+    {
+        ui.RestAfterSave();
+        return ChartRules.Same(ui.ReadMemo(), text);
     }
 
     /// <summary>

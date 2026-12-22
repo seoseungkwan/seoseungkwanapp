@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Precheck.Core.Bit;
@@ -21,7 +22,8 @@ public sealed class InputServices
         IMemoMatcher matcher,
         Func<IDisposable?>? tryLock = null,
         Action<string?, string?>? log = null,
-        NoAskSwitch? noAsk = null)
+        NoAskSwitch? noAsk = null,
+        Action<string, IReadOnlyDictionary<string, long>>? logCounts = null)
     {
         Bit = bit ?? throw new ArgumentNullException(nameof(bit));
         Signal = signal ?? throw new ArgumentNullException(nameof(signal));
@@ -33,6 +35,7 @@ public sealed class InputServices
         TryLock = tryLock ?? (() => WorkLock.TryAcquire(WorkLock.InputWait));
         Log = log;
         NoAsk = noAsk ?? new NoAskSwitch();
+        LogCounts = logCounts;
     }
 
     public BitServices Bit { get; }
@@ -53,6 +56,9 @@ public sealed class InputServices
     public Func<IDisposable?> TryLock { get; }
 
     public Action<string?, string?>? Log { get; }
+
+    /// <summary>묶음에서 잰 숫자를 남긴다(memo-input-speed AC-18305.1). 숫자만 받는다.</summary>
+    public Action<string, IReadOnlyDictionary<string, long>>? LogCounts { get; }
 
     /// <summary>이 도우미 프로세스의 묻지 않기(AC-037.4). Program.cs가 처리기를 한 번 붙이므로 프로세스마다 하나다.</summary>
     public NoAskSwitch NoAsk { get; }
@@ -134,8 +140,11 @@ public static class InputCommands
         using var reply = new ProgressReply(sink, requestId, services.OpenProgress);
         using var ui = services.OpenUi(registration.InstallPath);
         var runner = new InputRunner(ui, services.Confirm, reply, journal, services.Matcher,
-            () => services.Signal.StdinClosed || reply.StopPressed || reply.OutputClosed);
-        return runner.Run(batch, registration, services.NoAsk);
+            () => services.Signal.StdinClosed || reply.StopPressed || reply.OutputClosed,
+            new BitInputReads(services.Bit));
+        var outcome = runner.Run(batch, registration, services.NoAsk);
+        if (runner.Pace.People > 0) services.LogCounts?.Invoke(Name, runner.Pace.Counts(reply.ElapsedMs));
+        return outcome;
     }
 
     private static List<InputItem> ReadItems(Request request)
@@ -181,6 +190,7 @@ public static class InputCommands
         private readonly IReplySink sink;
         private readonly string requestId;
         private readonly Func<int, IProgressWindow> openWindow;
+        private readonly Stopwatch watch = new Stopwatch();
         private IProgressWindow? window;
 
         public ProgressReply(IReplySink sink, string requestId, Func<int, IProgressWindow> openWindow)
@@ -192,6 +202,9 @@ public static class InputCommands
 
         public bool StopPressed => window != null && window.StopPressed;
 
+        /// <summary>첫 알림(= [확인] 뒤)부터 지난 시간: 확인 창에서 기다린 시간은 넣지 않는다.</summary>
+        public long ElapsedMs => watch.ElapsedMilliseconds;
+
         public bool OutputClosed { get; private set; }
 
         /// <summary>창구 연결이 끊겼다(AC-10803.1): 답만 그만 보내고 입력은 HostSignal(30분)이 정할 때까지 이어 간다</summary>
@@ -199,6 +212,7 @@ public static class InputCommands
 
         public void Report(int done, int total)
         {
+            watch.Start();
             window ??= openWindow(total);
             window.Update(done, total);
             if (OutputClosed || replyGone) return;

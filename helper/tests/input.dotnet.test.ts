@@ -130,7 +130,7 @@ describe('REQ-017 윈도우 부분 (이 서버에서는 빌드와 글자만, 실
   it('AC-017.12 누르는 일은 인자로 넘긴 때만이다: OpenPatient → OpenRows → OpenWaiter.Wait', () => {
     const code = windowsCode('UChartAutomation.cs')
     expect(code).toMatch(/public ChartOpenResult OpenPatient\(string expChart, string expName, string expDate, bool pressUnsavedRx\)/)
-    expect(code).toMatch(/OpenRange\(expChart, expName, expDate, pressUnsavedRx\)/)
+    expect(code).toMatch(/OpenRange\(expChart, expName, expDate, pressUnsavedRx, fast\)/)
     expect(code).toMatch(/VisitOpener\.OpenRows\([^;]*expDate, pressUnsavedRx, listWait\)/)
     const opener = stripComments(readFileSync(path.join(ROOT, 'helper', 'src', 'Precheck.Core', 'Input', 'VisitOpener.cs'), 'utf8'))
     expect(opener).toMatch(/OpenWaiter\.Wait\(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx\)/)

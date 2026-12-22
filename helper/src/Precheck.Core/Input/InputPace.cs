@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Precheck.Core.Protocol;
 
 namespace Precheck.Core.Input;
 
@@ -48,6 +49,12 @@ public sealed class InputPace
     /// <summary>연 줄 수.</summary>
     public int Rows { get; private set; }
 
+    /// <summary>연 사람(진료) 수.</summary>
+    public int People { get; private set; }
+
+    /// <summary>저장된 것을 DB로 보고 일찍 넘어간 수.</summary>
+    public int SavedSeen { get; private set; }
+
     /// <summary>그 환자의 진료일들. 모르거나 빠른 길을 껐으면 null.</summary>
     public IReadOnlyList<string>? DaysOf(string chart) =>
         Fast && days != null && days.TryGetValue(ChartRules.Digits(chart), out var list) ? list : null;
@@ -94,4 +101,21 @@ public sealed class InputPace
     public void CountRedo() => Redone++;
 
     public void CountRow() => Rows++;
+
+    public void CountPerson() => People++;
+
+    public void CountSaved() => SavedSeen++;
+
+    /// <summary>진단 기록에 남길 숫자(AC-18305.1).</summary>
+    public IReadOnlyDictionary<string, long> Counts(long ms) => new Dictionary<string, long>
+    {
+        [InputCounts.People] = People,
+        [InputCounts.Ms] = ms,
+        [InputCounts.Searches] = Searches,
+        [InputCounts.Early] = Early,
+        [InputCounts.Reused] = Reused,
+        [InputCounts.Redone] = Redone,
+        [InputCounts.Rows] = Rows,
+        [InputCounts.Saved] = SavedSeen,
+    };
 }
