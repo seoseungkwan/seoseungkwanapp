@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Precheck.Core.Protocol;
 
 namespace Precheck.Core.Input;
@@ -22,13 +23,23 @@ public enum VisitOrder
 public sealed class InputPace
 {
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>>? days;
+    private readonly string from;
+    private readonly string to;
     private bool used;
 
     /// <param name="days">차트번호(숫자만) → 내원내역 기간 안 진료일(옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null.</param>
-    public InputPace(IReadOnlyDictionary<string, IReadOnlyList<string>>? days)
+    /// <param name="from">그 기간의 첫날(내원내역 칸 글 그대로).</param>
+    /// <param name="to">그 기간의 끝날.</param>
+    public InputPace(IReadOnlyDictionary<string, IReadOnlyList<string>>? days, string? from = null, string? to = null)
     {
         this.days = days;
+        this.from = from ?? "";
+        this.to = to ?? "";
     }
+
+    /// <summary>지금 내원내역 기간이 묶음을 시작한 때와 같은가. 다르면 센 줄 수가 맞지 않는다(AC-18301.5).</summary>
+    public bool Covers(string? nowFrom, string? nowTo) =>
+        string.Equals(from, nowFrom ?? "", StringComparison.Ordinal) && string.Equals(to, nowTo ?? "", StringComparison.Ordinal);
 
     public bool Fast { get; private set; } = true;
 
@@ -58,6 +69,14 @@ public sealed class InputPace
     /// <summary>그 환자의 진료일들. 모르거나 빠른 길을 껐으면 null.</summary>
     public IReadOnlyList<string>? DaysOf(string chart) =>
         Fast && days != null && days.TryGetValue(ChartRules.Digits(chart), out var list) ? list : null;
+
+    /// <summary>그 환자의 그날 내원 수. 빠른 길을 껐어도 답하고, 모르면 0이다(AC-18302.4).</summary>
+    public int VisitsOn(string chart, string date)
+    {
+        if (days == null || !days.TryGetValue(ChartRules.Digits(chart), out var list)) return 0;
+        var wanted = ChartRules.Digits(date);
+        return list.Count(day => string.Equals(ChartRules.Digits(day), wanted, StringComparison.Ordinal));
+    }
 
     /// <summary>차례를 배운다. 한번 배웠거나 껐으면 바꾸지 않는다.</summary>
     public void Learn(VisitOrder order)

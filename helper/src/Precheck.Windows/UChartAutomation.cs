@@ -470,7 +470,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         ChartOpenResult opened;
         try
         {
-            opened = PatientFinder.Open(pace, fast => OpenRange(expChart, expName, expDate, pressUnsavedRx, fast));
+            opened = PatientFinder.Open(pace, this, clock, (fast, started) => OpenRange(expChart, expName, expDate, pressUnsavedRx, fast, started));
         }
         finally
         {
@@ -482,10 +482,10 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
     /// <summary>
     /// 원본 OpenPatientRange: 내원내역에서 차트번호로 찾아 그 진료일의 내원을 연다. 줄 고리는 Core VisitOpener, 어느 줄부터 열지는 PatientRows다.
     /// fast면 바로 앞에서 같은 환자를 찾은 목록이 그대로일 때 다시 찾지 않는다(AC-18303.2). 어긋나면 PatientFinder가 fast 없이 한 번 더 부른다(AC-18301.3).
+    /// started는 이 사람을 시작한 때다: 두 번 불려도 150초를 이어 센다.
     /// </summary>
-    private ChartOpenResult OpenRange(string expChart, string expName, string expDate, bool pressUnsavedRx, bool fast)
+    private ChartOpenResult OpenRange(string expChart, string expName, string expDate, bool pressUnsavedRx, bool fast, long started)
     {
-        var started = clock.NowMs;
         var located = Locate();
         if (!located.Ok)
         {
@@ -504,6 +504,8 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
 
         var filter = ReadListFilter();
         if (filter.Error != null) return ChartOpenResult.Failed(filter.Error);
+        // 묶음을 시작한 뒤 기간을 바꿨으면 센 줄 수가 맞지 않는다: 나머지는 지금 방식으로 한다(AC-18301.5)
+        if (pace != null && !pace.Covers(filter.From, filter.To)) pace.TurnOff();
         var wanted = ChartRules.DateOf(expDate);
         if (wanted == null || string.CompareOrdinal(wanted, filter.From) < 0 || string.CompareOrdinal(wanted, filter.To) > 0)
         {

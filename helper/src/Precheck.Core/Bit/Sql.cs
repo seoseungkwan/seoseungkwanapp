@@ -198,12 +198,14 @@ WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to
 GROUP BY RTRIM(c.OcmChtNum),LEFT(c.OcmAcpDtm,8)";
 
     /// <summary>
-    /// bit.input(새 SELECT, 원본에 없음, memo-input-speed AC-18304.3): 임시저장을 누른 뒤 그 내원 하나의 청구메모가 들어갔는지 본다. 내원번호(기본 열쇠)로만 찾는다.
+    /// bit.input(새 SELECT, 원본에 없음, memo-input-speed AC-18304.3): 임시저장을 누른 뒤 그 내원 하나의 청구메모가 들어갔는지 본다. 내원번호(기본 열쇠) 하나를 등록한 병원 범위 안에서만 찾는다(MemoRowsSql과 같은 조건).
     /// 차트번호 · 내원일 · 글은 도우미 안에서 넣은 것과 견주기만 하고 답 · 기록에 싣지 않는다.
     /// </summary>
     public const string SavedMemoSql = @"SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo
 FROM dbo.OcmInf c
-WHERE c.OcmNum=@visit";
+WHERE c.OcmNum=@visit
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
 
     /// <summary>
     /// bit.register(새 SELECT, 원본에 없음, AC-005.18): DB 안 병원 범위가 여럿이고 로그인 계정으로 못 정할 때, 기간의 외래·접수 취소 아님 내원을
@@ -255,7 +257,7 @@ GROUP BY RTRIM(d.DepHspNum)";
         [LaCatalogSql] = new[] { new SqlParam("@today", SqlParamKind.Char, 8), new SqlParam("@prefix", SqlParamKind.VarChar, 8) },
         [ClaimDatesSql] = Range,
         [InputVisitCountSql] = PeriodOnly,
-        [SavedMemoSql] = new[] { new SqlParam("@visit", SqlParamKind.Char, 10) },
+        [SavedMemoSql] = new[] { new SqlParam("@visit", SqlParamKind.Char, 10), new SqlParam("@hospital", SqlParamKind.VarChar, 32) },
         [ActiveScopesSql] = PeriodOnly,
     };
 

@@ -25,6 +25,11 @@ function expectAc(ac: string) {
 describe('REQ-18301 다 찾았으면 바로 넘어가기의 재료 (C# InputSpeedRun)', () => {
   it('AC-18301.1 내원내역 기간의 환자마다 진료일을 읽어 첫 사람 앞에서 화면에 준다', () => expectAc('AC-18301.1'))
   it('AC-18301.2 못 읽거나 기간이 길면 줄 수를 모르는 것으로 둔다', () => expectAc('AC-18301.2'))
+  it('AC-18301.5 줄 수를 못 읽어도 묶음은 지금 방식으로 간다', () => expectAc('AC-18301.5'))
+})
+
+describe('REQ-18302 확인 창이 떠 있는 동안 늘어난 접수 (C# InputSpeedRun)', () => {
+  it('AC-18302.4 그날 내원이 둘이 됐으면 열지 않고 건너뛴다', () => expectAc('AC-18302.4'))
 })
 
 describe('REQ-18303 같은 환자는 이어서 (C# InputSpeedRun)', () => {

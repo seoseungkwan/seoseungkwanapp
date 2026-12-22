@@ -31,9 +31,22 @@ describe('REQ-18301 · 18302 · 18303 환자 찾기 (글자)', () => {
 
   it('AC-18301.3 OpenPatient는 PatientFinder를 거치고, 안내창 보기는 되돌아가기까지 모두 감싼다', () => {
     const open = body(automation(), 'public ChartOpenResult OpenPatient(', 'private ChartOpenResult OpenRange(')
-    expect(open).toMatch(/PatientFinder\.Open\(pace, fast => OpenRange\(expChart, expName, expDate, pressUnsavedRx, fast\)\)/)
+    expect(open).toMatch(/PatientFinder\.Open\(pace, this, clock, \(fast, started\) => OpenRange\(expChart, expName, expDate, pressUnsavedRx, fast, started\)\)/)
     expect(open.indexOf('ViewModeNotices.Watch(target)')).toBeLessThan(open.indexOf('PatientFinder.Open('))
     expect(open.indexOf('PatientFinder.Open(')).toBeLessThan(open.indexOf('notices.Dispose()'))
+  })
+
+  it('AC-18301.3 한 사람의 시간은 되돌아가도 처음부터 이어 센다', () => {
+    const range = body(automation(), 'private ChartOpenResult OpenRange(', 'private static string? EnsureChartMode(')
+    expect(range).not.toContain('started = clock.NowMs')
+  })
+
+  it('AC-18301.5 기간을 읽은 바로 뒤, 앞 검색과 줄 수를 쓰기 전에 기간이 달라졌으면 빠른 길을 끈다', () => {
+    const range = body(automation(), 'private ChartOpenResult OpenRange(', 'private static string? EnsureChartMode(')
+    const off = range.search(/if \(pace != null && !pace\.Covers\(filter\.From, filter\.To\)\) pace\.TurnOff\(\);/)
+    expect(off).toBeGreaterThan(range.indexOf('ReadListFilter()'))
+    expect(off).toBeLessThan(range.indexOf('lastSearch.Matches('))
+    expect(off).toBeLessThan(range.indexOf('DaysOf('))
   })
 
   it('AC-18302.1 줄 고르기는 PatientRows가 하고 VisitOpener가 열린 환자와 진료일을 본다', () => {
@@ -46,6 +59,8 @@ describe('REQ-18301 · 18302 · 18303 환자 찾기 (글자)', () => {
     const range = body(automation(), 'private ChartOpenResult OpenRange(', 'private static string? EnsureChartMode(')
     expect(range).toMatch(/if \(fast && lastSearch != null && lastSearch\.Matches\(digits, list, GetText\(list\), GetText\(searchBox\)\.Trim\(\), period\)\)/)
     for (const part of ['filter.From', 'filter.To', 'filter.Code', 'filter.CodeExcept']) expect(range).toMatch(new RegExp(`var period = [^;]*${part.replace('.', '\\.')}`))
+    // 다시 쓴 것을 알려야 못 찾았을 때 되돌아간다(AC-18301.3)
+    expect(range).toMatch(/rows = lastSearch\.Rows;\s*pace\?\.CountReuse\(\);/)
     // 검색칸에 쓰기 전에 앞 검색을 지운다: 중간에 실패하면 다음 사람이 옛 목록을 쓰지 않는다
     expect(range.indexOf('lastSearch = null;')).toBeGreaterThan(-1)
     expect(range.indexOf('lastSearch = null;')).toBeLessThan(range.indexOf('WM_SETTEXT,'))

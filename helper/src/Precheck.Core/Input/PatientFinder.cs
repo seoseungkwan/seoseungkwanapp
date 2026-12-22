@@ -39,18 +39,70 @@ public sealed class LastSearch
 /// </summary>
 public static class PatientFinder
 {
-    /// <param name="attempt">인자가 false면 앞 검색 · 줄 수 · 짐작을 하나도 쓰지 않는 지금 방식이다.</param>
-    public static ChartOpenResult Open(InputPace? pace, Func<bool, ChartOpenResult> attempt)
+    /// <param name="attempt">첫 인자가 false면 앞 검색 · 줄 수 · 짐작을 하나도 쓰지 않는 지금 방식이다. 둘째는 이 사람을 시작한 때다: 두 번이 150초를 나눠 쓴다.</param>
+    public static ChartOpenResult Open(InputPace? pace, IVisitRowScreen screen, IWaitClock clock, Func<bool, long, ChartOpenResult> attempt)
     {
+        if (screen == null) throw new ArgumentNullException(nameof(screen));
+        if (clock == null) throw new ArgumentNullException(nameof(clock));
         if (attempt == null) throw new ArgumentNullException(nameof(attempt));
-        if (pace == null || !pace.Fast) return attempt(false);
+
+        var started = clock.NowMs;
+        if (pace == null || !pace.Fast) return attempt(false, started);
 
         pace.TakeUsed();
-        var opened = attempt(true);
+        var opened = attempt(true, started);
         if (!pace.TakeUsed() || opened.Kind != ChartOpenKind.Failed || !ChartRules.IsNotInRows(opened.Message)) return opened;
 
         pace.TurnOff();
+        if (clock.NowMs - started > VisitOpener.MaxPersonMs || !ScreenSettle.Wait(screen, clock)) return opened;
         pace.CountRedo();
-        return attempt(false);
+        return attempt(false, started);
+    }
+}
+
+/// <summary>
+/// 되돌아가기 전에 화면이 멎었는지 본다(AC-18301.4). 앞에서 누른 줄이 늦게 열리는 중에 다른 줄을 누르면 연 것으로 본 뒤에 화면이 바뀌고,
+/// 막 뜬 화면을 '이미 열려 있음'으로 받으면 열린 뒤 0.7초 확인이 빠진다.
+/// </summary>
+public static class ScreenSettle
+{
+    public const int StillMs = 2000;
+    public const int MaxMs = 10000;
+
+    private const int EveryMs = 150;
+
+    /// <summary>환자와 진료일이 2초 동안 그대로면 true. 확인 창이 떠 있거나 못 읽거나 계속 바뀌어 10초가 지나면 false.</summary>
+    public static bool Wait(IVisitRowScreen screen, IWaitClock clock)
+    {
+        if (screen == null) throw new ArgumentNullException(nameof(screen));
+        if (clock == null) throw new ArgumentNullException(nameof(clock));
+
+        var started = clock.NowMs;
+        string? last = null;
+        var since = started;
+        while (clock.NowMs - started < MaxMs)
+        {
+            var now = Key(screen);
+            if (now == null || !string.Equals(now, last, StringComparison.Ordinal))
+            {
+                last = now;
+                since = clock.NowMs;
+            }
+            else if (clock.NowMs - since >= StillMs)
+            {
+                return true;
+            }
+            clock.Sleep(EveryMs);
+        }
+        return false;
+    }
+
+    private static string? Key(IVisitRowScreen screen)
+    {
+        if (screen.ReadDialog() != DialogState.None) return null;
+        var identity = screen.ReadIdentity();
+        if (identity.Error == null && identity.Chart.Length > 0) return identity.Chart + "|" + identity.Name + "|" + screen.ReadWorkDate();
+        screen.Relocate();
+        return null;
     }
 }

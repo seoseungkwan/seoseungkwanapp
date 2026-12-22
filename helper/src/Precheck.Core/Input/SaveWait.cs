@@ -21,13 +21,14 @@ public static class SaveWait
 
         var started = clock.NowMs;
         clock.Sleep(MinMs);
-        while (true)
+        // 0.7초가 되면 더 읽지 않는다: DB를 여는 동안에도 시간이 간다
+        for (var left = started + MaxMs - clock.NowMs; left > 0; left = started + MaxMs - clock.NowMs)
         {
             if (saved()) return true;
-            var left = started + MaxMs - clock.NowMs;
-            if (left <= 0) return false;
-            clock.Sleep((int)Math.Min(EveryMs, left));
+            left = started + MaxMs - clock.NowMs;
+            if (left > 0) clock.Sleep((int)Math.Min(EveryMs, left));
         }
+        return false;
     }
 
     /// <summary>저장을 누른 때(startedMs)부터 0.7초가 되도록 남은 만큼만 쉰다.</summary>

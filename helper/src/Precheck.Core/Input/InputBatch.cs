@@ -99,11 +99,11 @@ internal sealed class InputBatch
     public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, IReadOnlyList<InputItem> items)
     {
         var days = items.Select(item => DateTime.ParseExact(item.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToList();
-        return ReadVisits(db, days.Min(), days.Max());
+        return ReadVisits(db, days.Min(), days.Max(), Sql.MemoTimeout);
     }
 
     /// <summary>첫날부터 끝날까지의 차트번호·내원일별 내원 수. 내원내역 기간의 줄 수를 아는 데도 쓴다(memo-input-speed AC-18301.1).</summary>
-    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last)
+    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last, TimeSpan timeout)
     {
         var args = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -111,7 +111,7 @@ internal sealed class InputBatch
             ["@to"] = ClaimText.Stamp(last.AddDays(1)),
         };
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var row in ReadOnlyGuard.Query(db, Sql.InputVisitCountSql, args, Sql.MemoTimeout))
+        foreach (var row in ReadOnlyGuard.Query(db, Sql.InputVisitCountSql, args, timeout))
         {
             var key = ChartRules.Digits(ClaimText.Cell(row, 0)) + "|" + ChartRules.Digits(ClaimText.Cell(row, 1));
             var count = ClaimText.Long(row, 2);

@@ -28,6 +28,9 @@ public sealed class BitInputReads : IInputBit
     public const int MaxSavedReadMs = 300;
 
     private const int VisitNumberLength = 10;
+    /// <summary>진행 창이 뜨기 전에 읽는다. 없어도 되는 재료라 오래 붙잡지 않는다(AC-18301.5).</summary>
+    private static readonly TimeSpan DaysTimeout = TimeSpan.FromSeconds(5);
+
     private static readonly TimeSpan SavedTimeout = TimeSpan.FromSeconds(1);
 
     private readonly BitServices services;
@@ -46,7 +49,7 @@ public sealed class BitInputReads : IInputBit
         try
         {
             IReadOnlyDictionary<string, long> visits;
-            using (var hospital = HospitalGate.Open(services)) visits = InputBatch.ReadVisits(hospital.Db, first, last);
+            using (var hospital = HospitalGate.Open(services)) visits = InputBatch.ReadVisits(hospital.Db, first, last, DaysTimeout);
             var days = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             foreach (var patient in visits.Select(visit => (Key: visit.Key.Split('|'), Count: visit.Value)).GroupBy(visit => visit.Key[0], StringComparer.Ordinal))
             {
@@ -71,12 +74,17 @@ public sealed class BitInputReads : IInputBit
         try
         {
             using var hospital = HospitalGate.Open(services);
-            var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["@visit"] = item.VisitKey.PadLeft(VisitNumberLength) };
+            var args = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["@visit"] = item.VisitKey.PadLeft(VisitNumberLength),
+                ["@hospital"] = hospital.Registration.Scope,
+            };
             var rows = ReadOnlyGuard.Query(hospital.Db, Sql.SavedMemoSql, args, SavedTimeout);
             return rows.Count == 1
                 && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 0)), ChartRules.Digits(item.Chart), StringComparison.Ordinal)
                 && string.Equals(ChartRules.Digits(ClaimText.Cell(rows[0], 1)), ChartRules.Digits(item.Date), StringComparison.Ordinal)
-                && ChartRules.Same(ClaimText.Cell(rows[0], 2), text);
+                // 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게, 다듬지 않은 값을 글자 그대로 견준다
+                && MemoCompare.Matches(ClaimText.Raw(rows[0], 2) as string, text);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

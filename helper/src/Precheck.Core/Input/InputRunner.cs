@@ -198,7 +198,8 @@ public sealed class InputRunner
                     continue;
                 }
                 // 승인한 뒤 누가 메모를 고친 것·붙인 글이 길이를 넘는 것은 설정 문제가 아니다: 3번 잇따른 실패에 세지 않는다(AC-037.2·AC-6611.4)
-                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal))
+                // [확인]한 뒤 같은 날 접수가 늘어난 것도 그렇다(memo-input-speed AC-18302.4)
+                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, InputBatch.TwoVisits, StringComparison.Ordinal) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal))
                 {
                     // 같은 환자의 여러 날을 이어 넣으므로 그 환자는 한 번만 센다(memo-input-speed AC-18303.3)
                     var chart = ChartRules.Digits(item.Chart);
@@ -328,7 +329,7 @@ public sealed class InputRunner
             if (problem != null) return new BatchStop(InputErrors.Stopped, problem);
 
             // 내원내역 기간의 줄 수를 미리 안다(memo-input-speed AC-18301.1). 못 읽으면 모르는 것으로 두고 지금 방식으로 한다
-            Pace = new InputPace(items.Count == 0 ? null : bit?.Days(filter.From ?? "", filter.To ?? ""));
+            Pace = new InputPace(items.Count == 0 ? null : bit?.Days(filter.From ?? "", filter.To ?? ""), filter.From, filter.To);
             ui.UsePace(Pace);
             return null;
         }
@@ -401,7 +402,9 @@ public sealed class InputRunner
             // 또 떠 있으면 이 자리에서 다시 누른다. 넷째로 보이면 PressUnsavedRx가 멈춘다
         }
 
-        Pace.CountPerson();
+        // 확인 창이 떠 있는 동안 같은 날 접수가 늘었으면 어느 내원이 열릴지 모른다: 미리 뺄 때(InputBatch)와 같은 글로 건너뛴다(memo-input-speed AC-18302.4)
+        if (Pace.VisitsOn(item.Chart, item.Date) > 1) return SkipUnlessEarlierWrite(item, InputBatch.TwoVisits, person);
+
         var opened = ui.OpenPatient(item.Chart, item.Name, item.Date, !person.NoRxPress);
         switch (opened.Kind)
         {
@@ -413,6 +416,7 @@ public sealed class InputRunner
                 if (ChartRules.IsFatalOpenMessage(opened.Message)) throw Stop(InputErrors.Stopped, opened.Message);
                 return SkipUnlessEarlierWrite(item, opened.Message, person);
         }
+        Pace.CountPerson();
         person.ViewMode = opened.ViewMode;
 
         LocateOrStop();

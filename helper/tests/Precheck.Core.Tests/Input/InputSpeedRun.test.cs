@@ -19,6 +19,7 @@ namespace Precheck.Core.Tests.Input;
 public class InputSpeedRunTests
 {
     private const string Memo = "가짜 메모 1";
+    private const string TwoVisits = "같은 날 내원이 여러 건이라 직접 입력해 주세요";
 
     private sealed class Clock : IWaitClock
     {
@@ -86,6 +87,56 @@ public class InputSpeedRunTests
         Assert.Equal(4, rig.Ui.Opens);
     }
 
+    // ── 확인 창이 떠 있는 동안 늘어난 접수 ──────────────────
+
+    private static FakeReads Visits(params (int Person, string[] Days)[] people) => new FakeReads
+    {
+        Visits = people.ToDictionary(person => Sample.Item(person.Person).Chart, person => (IReadOnlyList<string>)person.Days),
+    };
+
+    [Fact(DisplayName = "AC-18302.4 [확인] 뒤 읽은 줄 수에서 그날 내원이 둘이면 열지 않고 건너뛰고, 다음 사람은 넣는다")]
+    public void SkipsDayThatBecameTwo()
+    {
+        var rig = new RunnerRig { Reads = Visits((1, new[] { "20261001", "20261008", "20261008" }), (2, new[] { "20261008" })) };
+        var outcome = rig.Run(new[] { At(1, 8, "a8"), At(1, 1, "a1"), At(2, 8, "b8") });
+        Assert.Equal((InputResults.Skipped, TwoVisits), (RunnerRig.ResultOf(outcome, "a8").Result, RunnerRig.ResultOf(outcome, "a8").Reason));
+        Assert.Equal(InputResults.Done, RunnerRig.ResultOf(outcome, "a1").Result);
+        Assert.Equal(InputResults.Done, RunnerRig.ResultOf(outcome, "b8").Result);
+        Assert.Equal(2, rig.Ui.Opens);
+    }
+
+    [Fact(DisplayName = "AC-18302.4 그렇게 건너뛴 사람은 '연속 3명 실패'에 세지 않는다")]
+    public void TwoVisitsAreNotSetupFailures()
+    {
+        var twice = new[] { "20261001", "20261001" };
+        var rig = new RunnerRig { Reads = Visits((1, twice), (2, twice), (3, twice), (4, new[] { "20261001" })) };
+        var outcome = rig.Run(new[] { At(1, 1, "a1"), At(2, 1, "b1"), At(3, 1, "c1"), At(4, 1, "d1") });
+        Assert.Equal(InputStatus.Finished, outcome.Status);
+        Assert.Equal(InputResults.Done, RunnerRig.ResultOf(outcome, "d1").Result);
+    }
+
+    [Fact(DisplayName = "AC-18302.4 쓰다 멈춘 사람이면 열지 않고 묶음을 멈춘다")]
+    public void StuckPersonWithTwoVisitsStops()
+    {
+        var rig = new RunnerRig { Reads = Visits((1, new[] { "20261001", "20261001" })) };
+        rig.Journal.Marks.Add(("a1", JournalState.Writing));
+        var outcome = rig.Run(new[] { At(1, 1, "a1"), At(2, 1, "b1") });
+        Assert.Equal((InputStatus.Stopped, TwoVisits), (outcome.Status, outcome.Reason));
+        Assert.Equal(0, rig.Ui.Opens);
+    }
+
+    [Fact(DisplayName = "AC-18302.4 빠른 길을 끈 뒤에도 그날이 몇 번인지는 답한다. 모르면 0이다")]
+    public void VisitsOnSurvivesTurnOff()
+    {
+        var pace = new InputPace(new Dictionary<string, IReadOnlyList<string>> { ["900001"] = new[] { "20261001", "20261001", "20261008" } });
+        pace.TurnOff();
+        Assert.Null(pace.DaysOf("900001"));
+        Assert.Equal(2, pace.VisitsOn("900001", "2026-10-01"));
+        Assert.Equal(1, pace.VisitsOn("900001", "2026-10-08"));
+        Assert.Equal(0, pace.VisitsOn("900002", "2026-10-01"));
+        Assert.Equal(0, new InputPace(null).VisitsOn("900001", "2026-10-01"));
+    }
+
     // ── 저장 기다림 ─────────────────────────────────────────
 
     [Theory(DisplayName = "AC-18304.1 저장된 것이 보이면 바로, 적어도 0.15초 뒤에 넘어가고 끝내 안 보이면 0.7초다")]
@@ -97,6 +148,26 @@ public class InputSpeedRunTests
         var clock = new Clock();
         Assert.Equal(seen, SaveWait.Wait(clock, () => clock.NowMs >= savedAt));
         Assert.Equal(endsAt, clock.NowMs);
+    }
+
+    [Fact(DisplayName = "AC-18304.1 0.7초가 되면 DB를 더 읽지 않는다: 읽는 시간이 더해져도 새로 시작하지 않는다")]
+    public void NoReadAfterDeadline()
+    {
+        var clock = new Clock();
+        var starts = new List<long>();
+        Assert.False(SaveWait.Wait(clock, () =>
+        {
+            starts.Add(clock.NowMs);
+            clock.NowMs += 80;
+            return false;
+        }));
+        Assert.All(starts, at => Assert.InRange(at, 150, 699));
+        Assert.InRange(clock.NowMs, 700, 780);
+
+        var plain = new Clock();
+        var last = 0L;
+        SaveWait.Wait(plain, () => { last = plain.NowMs; return false; });
+        Assert.Equal((650L, 700L), (last, plain.NowMs));
     }
 
     [Fact(DisplayName = "AC-18304.4 남은 시간 채우기는 저장을 누른 때부터 0.7초까지만 쉰다")]
@@ -190,14 +261,25 @@ public class InputSpeedRunTests
         Assert.False(Saved(Memo, Row(), Row()));
     }
 
-    [Fact(DisplayName = "AC-18304.3 저장 확인은 내원번호 하나로 찾는 SELECT 하나이고 허용 목록에 있으며, 볼 때마다 등록 병원을 확인하고 닫는다")]
+    [Theory(DisplayName = "AC-18304.1 띄어쓰기나 끝 줄바꿈만 다른 옛 글은 저장된 것으로 보지 않는다")]
+    [InlineData(Memo + " ")]
+    [InlineData(" " + Memo)]
+    [InlineData(Memo + "\r\n")]
+    public void OldMemoWithSpacesIsNotSaved(string inBit)
+    {
+        using var rig = SavedRig(() => new[] { Row(memo: inBit) });
+        Assert.False(new BitInputReads(rig.Services).Saved(Sample.Item(1, visitKey: "270001"), Memo));
+    }
+
+    [Fact(DisplayName = "AC-18304.3 저장 확인은 내원번호 하나로 등록한 병원 범위 안에서만 찾는 SELECT 하나이고 허용 목록에 있으며, 볼 때마다 등록 병원을 확인하고 닫는다")]
     public void SavedReadIsNarrow()
     {
         Assert.Equal(
-            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo FROM dbo.OcmInf c WHERE c.OcmNum=@visit",
+            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmBilCmt Memo FROM dbo.OcmInf c WHERE c.OcmNum=@visit"
+            + " AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)",
             ReadOnlyGuardTests.Squash(Sql.SavedMemoSql));
         Assert.True(Sql.IsAllowed(Sql.SavedMemoSql));
-        Assert.Equal(new[] { "@visit:Char:10" }, Sql.ParametersOf(Sql.SavedMemoSql).Select(p => p.Name + ":" + p.Kind + ":" + p.Size));
+        Assert.Equal(new[] { "@visit:Char:10", "@hospital:VarChar:32" }, Sql.ParametersOf(Sql.SavedMemoSql).Select(p => p.Name + ":" + p.Kind + ":" + p.Size));
 
         using var rig = SavedRig(() => new[] { Row() });
         var reads = new BitInputReads(rig.Services);
@@ -208,6 +290,7 @@ public class InputSpeedRunTests
         var calls = rig.Session.Calls.Where(call => call.Sql == Sql.SavedMemoSql).ToList();
         // 비트 내원번호는 열 글자 칸에 앞을 빈칸으로 채운 숫자다(웹은 빈칸을 뗀 숫자를 보낸다). 칸을 다듬는 셈(LTRIM)을 쓰면 기본 열쇠로 찾지 못한다
         Assert.All(calls, call => Assert.Equal("    270001", call.Args["@visit"]));
+        Assert.All(calls, call => Assert.Equal(rig.Services.Store.Load()!.Scope, call.Args["@hospital"]));
         Assert.All(calls, call => Assert.Equal(TimeSpan.FromSeconds(1), call.Timeout));
         Assert.Contains(Sql.InstitutionSql, rig.Session.Sqls);
     }
@@ -266,6 +349,8 @@ public class InputSpeedRunTests
         var call = Assert.Single(rig.Session.Calls, entry => entry.Sql == Sql.InputVisitCountSql);
         Assert.Equal("202610010000", call.Args["@from"]);
         Assert.Equal("202611010000", call.Args["@to"]);
+        // AC-18301.5: 진행 창이 뜨기 전이라 5초만 기다린다
+        Assert.Equal(TimeSpan.FromSeconds(5), call.Timeout);
         Assert.Equal(1, rig.Session.Disposed);
     }
 
@@ -295,6 +380,7 @@ public class InputSpeedRunTests
         rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(new[] { ("2026-10-01", "2026-10-31") }, reads.Periods);
         Assert.Equal(new[] { "20261027" }, atOpen!.DaysOf("900001"));
+        Assert.True(atOpen.Covers("2026-10-01", "2026-10-31"));
 
         // 기간이 틀려 멈추는 묶음은 읽지 않는다
         var wrong = new FakeReads();
@@ -302,6 +388,14 @@ public class InputSpeedRunTests
         stopped.Ui.Filter = new ListFilter("2026-11-01", "2026-11-30", "", false, null);
         Assert.Equal(InputStatus.Stopped, stopped.Run(new[] { Sample.Item(1) }).Status);
         Assert.Empty(wrong.Periods);
+    }
+
+    [Fact(DisplayName = "AC-18301.5 줄 수를 못 읽어도 묶음은 지금 방식으로 간다")]
+    public void RunsWithoutDays()
+    {
+        var rig = new RunnerRig { Reads = new FakeReads() };
+        Assert.Equal(InputStatus.Finished, rig.Run(Sample.Items(2)).Status);
+        Assert.Equal(2, rig.Ui.Opens);
     }
 
     // ── 잰 숫자 ─────────────────────────────────────────────
@@ -359,5 +453,7 @@ public class InputSpeedRunTests
         Assert.InRange(counts["ms"], 0, 60000);
         Assert.Equal(new[] { "early", "ms", "people", "redone", "reused", "rows", "saved", "searches" }, counts.Keys.OrderBy(name => name, StringComparer.Ordinal));
         Assert.Empty(CountsOf(new FakeChartUi(), answer: false));
+        // 한 사람도 열지 못한 묶음은 남기지 않는다
+        Assert.Empty(CountsOf(new FakeChartUi { OpenOverride = (_, _, _) => ChartOpenResult.Failed("가짜 실패") }, answer: true));
     }
 }

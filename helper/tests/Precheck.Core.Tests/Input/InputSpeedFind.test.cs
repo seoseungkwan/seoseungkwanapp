@@ -37,6 +37,14 @@ public class InputSpeedFindTests
             this.days = days;
         }
 
+        /// <summary>줄을 누른 뒤 화면이 바뀌기까지(ms). 없으면 0.3초.</summary>
+        public Func<int, long> Takes { get; set; } = _ => 300;
+
+        /// <summary>처음부터 떠 있는 내원.</summary>
+        public void Show(string day) => shown = (Chart, Name, day);
+
+        public string? ShownDay => ReadWorkDate();
+
         public List<(int Row, int Up)> Opened { get; } = new List<(int Row, int Up)>();
         public DialogState Dialog { get; set; } = DialogState.None;
         public string? KeyError { get; set; }
@@ -70,7 +78,7 @@ public class InputSpeedFindTests
             if (KeyError != null) return KeyError;
             var day = days[row];
             pending = day == null ? ("900098", "가상환자98", "2026-10-02") : (Chart, Name, day);
-            changeAt = clock.NowMs + 300;
+            changeAt = clock.NowMs + Takes(row);
             return null;
         }
 
@@ -143,24 +151,30 @@ public class InputSpeedFindTests
 
     private const string NotInRows = "검색된 2줄을 모두 열어봤지만 이 환자의 2026-10-28 내원이 없었습니다. 직접 확인해 주세요.";
 
+    private static ChartOpenResult Find(InputPace? pace, Func<bool, long, ChartOpenResult> attempt)
+    {
+        var clock = new Clock();
+        return PatientFinder.Open(pace, new RowList(clock), clock, attempt);
+    }
+
     [Fact(DisplayName = "AC-18301.3 빠른 길로 모두 열어도 없으면 한 번만 지금 방식으로 다시 하고 나머지 사람도 지금 방식으로 한다")]
     public void FallsBackOnce()
     {
         var pace = Pace(27, 28);
         var asked = new List<bool>();
-        ChartOpenResult Attempt(bool fast)
+        ChartOpenResult Attempt(bool fast, long started)
         {
             asked.Add(fast);
             if (fast) pace.UsedFast();
             return ChartOpenResult.Failed(NotInRows);
         }
 
-        Assert.Equal(NotInRows, PatientFinder.Open(pace, Attempt).Message);
+        Assert.Equal(NotInRows, Find(pace, Attempt).Message);
         Assert.Equal(new[] { true, false }, asked);
         Assert.False(pace.Fast);
         Assert.Equal(1, pace.Redone);
 
-        PatientFinder.Open(pace, Attempt);
+        Find(pace, Attempt);
         Assert.Equal(new[] { true, false, false }, asked);
     }
 
@@ -169,7 +183,7 @@ public class InputSpeedFindTests
     {
         var pace = Pace(27, 28);
         var asked = 0;
-        PatientFinder.Open(pace, _ => { asked++; return ChartOpenResult.Failed(NotInRows); });
+        Find(pace, (_, _) => { asked++; return ChartOpenResult.Failed(NotInRows); });
         Assert.Equal(1, asked);
         Assert.True(pace.Fast);
     }
@@ -183,7 +197,7 @@ public class InputSpeedFindTests
     {
         var pace = Pace(27, 28);
         var asked = 0;
-        var result = PatientFinder.Open(pace, _ => { asked++; pace.UsedFast(); return ChartOpenResult.Failed(message); });
+        var result = Find(pace, (_, _) => { asked++; pace.UsedFast(); return ChartOpenResult.Failed(message); });
         Assert.Equal(1, asked);
         Assert.Equal(message, result.Message);
         Assert.True(pace.Fast);
@@ -196,7 +210,7 @@ public class InputSpeedFindTests
         {
             var pace = Pace(27, 28);
             var asked = 0;
-            var result = PatientFinder.Open(pace, _ => { asked++; pace.UsedFast(); return made; });
+            var result = Find(pace, (_, _) => { asked++; pace.UsedFast(); return made; });
             Assert.Equal(1, asked);
             Assert.Same(made, result);
         }
@@ -206,9 +220,129 @@ public class InputSpeedFindTests
     public void WithoutPaceIsSlow()
     {
         var asked = new List<bool>();
-        PatientFinder.Open(null, fast => { asked.Add(fast); return ChartOpenResult.Failed(NotInRows); });
+        Find(null, (fast, _) => { asked.Add(fast); return ChartOpenResult.Failed(NotInRows); });
         Assert.Equal(new[] { false }, asked);
     }
+
+    [Fact(DisplayName = "AC-18301.3 일찍 끝낸 검색 · 앞 검색 다시 쓰기도 저마다 되돌아가게 한다")]
+    public void EachFastPathFallsBack()
+    {
+        foreach (var use in new Action<InputPace>[] { pace => pace.CountSearch(true), pace => pace.CountReuse() })
+        {
+            var pace = Pace(27, 28);
+            var asked = new List<bool>();
+            Find(pace, (fast, _) =>
+            {
+                asked.Add(fast);
+                if (fast) use(pace);
+                return ChartOpenResult.Failed(NotInRows);
+            });
+            Assert.Equal(new[] { true, false }, asked);
+        }
+
+        // 다 기다린 검색은 빠른 길이 아니다
+        var slow = Pace(27, 28);
+        var once = 0;
+        Find(slow, (_, _) => { once++; slow.CountSearch(false); return ChartOpenResult.Failed(NotInRows); });
+        Assert.Equal(1, once);
+    }
+
+    [Theory(DisplayName = "AC-18301.3 한 사람에게 쓰는 150초는 두 번을 합쳐 세고, 이미 넘었으면 다시 하지 않는다")]
+    [InlineData(100000, 2)]
+    [InlineData(150001, 1)]
+    public void SharesPersonLimit(int firstTook, int attempts)
+    {
+        var clock = new Clock();
+        clock.Sleep(5000);
+        var pace = Pace(27, 28);
+        var starts = new List<long>();
+        PatientFinder.Open(pace, new RowList(clock), clock, (_, started) =>
+        {
+            starts.Add(started);
+            pace.UsedFast();
+            clock.Sleep(firstTook);
+            return ChartOpenResult.Failed(NotInRows);
+        });
+        Assert.Equal(Enumerable.Repeat(5000L, attempts), starts);
+        Assert.False(pace.Fast);
+    }
+
+    // ── 늦게 열리는 줄 ──────────────────────────────────────
+
+    [Theory(DisplayName = "AC-18301.4 같은 환자의 다른 날이 떠 있어도 줄이 열리기를 4초까지 기다린다")]
+    [InlineData(2600)]
+    [InlineData(3800)]
+    public void WaitsForLateRow(int takes)
+    {
+        var clock = new Clock();
+        var pace = Pace(5, 12);
+        pace.Learn(VisitOrder.OldestFirst);
+        var list = new RowList(clock, Day(5), Day(12)) { Takes = _ => takes };
+        list.Show(Day(5));
+        var began = clock.NowMs;
+        Assert.Equal(ChartOpenKind.Opened, Open(list, clock, new PatientRows(2, pace, Chart), 12).Kind);
+        Assert.Equal(new[] { 1 }, Rows(list));
+        Assert.Equal(Day(12), list.ShownDay);
+        // 진료일이 뜬 뒤 0.7초 그대로인 것을 보고 연 것으로 본다
+        Assert.InRange(clock.NowMs - began, takes + 700, takes + 1100);
+    }
+
+    [Fact(DisplayName = "AC-18301.4 묶음 재료가 없는 꼴은 지금처럼 2.5초다")]
+    public void OldFormKeepsWait()
+    {
+        var clock = new Clock();
+        var list = new RowList(clock, Day(5));
+        list.Show(Day(5));
+        var began = clock.NowMs;
+        Open(list, clock, new PatientRows(1, null, Chart), 5);
+        Assert.InRange(clock.NowMs - began, 2500, 2700);
+    }
+
+    [Fact(DisplayName = "AC-18301.4 되돌아가기 전에 화면이 2초 그대로인지 본다: 늦게 바뀌는 중이면 바뀐 뒤 다시 센다")]
+    public void SettlesBeforeRedo()
+    {
+        var clock = new Clock();
+        var pace = Pace(5, 12);
+        var list = new RowList(clock, Day(5), Day(12)) { Takes = _ => 1500 };
+        list.Show(Day(5));
+        long redoAt = -1;
+        PatientFinder.Open(pace, list, clock, (fast, _) =>
+        {
+            if (!fast)
+            {
+                redoAt = clock.NowMs;
+                return ChartOpenResult.Opened("ok");
+            }
+            pace.UsedFast();
+            list.OpenListRow(1, 0);
+            return ChartOpenResult.Failed(NotInRows);
+        });
+        Assert.InRange(redoAt, 3500, 3900);
+        Assert.Equal(Day(12), list.ShownDay);
+    }
+
+    [Fact(DisplayName = "AC-18301.4 확인 창이 떠 있거나 화면이 10초 안에 멎지 않으면 다시 하지 않고 못 찾은 것으로 끝낸다")]
+    public void NoRedoWhileScreenMoves()
+    {
+        var clock = new Clock();
+        var pace = Pace(5, 12);
+        var list = new RowList(clock, Day(5)) { Dialog = DialogState.Dialog };
+        var asked = 0;
+        var result = PatientFinder.Open(pace, list, clock, (_, _) => { asked++; pace.UsedFast(); return ChartOpenResult.Failed(NotInRows); });
+        Assert.Equal(1, asked);
+        Assert.Equal(NotInRows, result.Message);
+        Assert.False(pace.Fast);
+        Assert.Equal(0, pace.Redone);
+        Assert.InRange(clock.NowMs, 10000, 10300);
+    }
+
+    [Theory(DisplayName = "AC-18301.5 여는 때의 내원내역 기간이 묶음을 시작한 때와 같아야 빠른 길 재료가 맞다")]
+    [InlineData("2026-10-01", "2026-10-31", true)]
+    [InlineData("2026-10-01", "2026-10-30", false)]
+    [InlineData("2026-09-30", "2026-10-31", false)]
+    [InlineData(null, null, false)]
+    public void KnowsItsPeriod(string? from, string? to, bool covers) =>
+        Assert.Equal(covers, new InputPace(null, "2026-10-01", "2026-10-31").Covers(from, to));
 
     // ── 맞는 날짜 줄부터 ────────────────────────────────────
 
@@ -326,6 +460,19 @@ public class InputSpeedFindTests
         Assert.Equal(new[] { 0, 1, 2 }, Rows(list));
         Open(list, clock, rows, 19);
         Assert.Equal(new[] { 0, 1, 2, 1 }, Rows(list));
+    }
+
+    [Fact(DisplayName = "AC-18303.2 앞 목록을 다시 쓸 때도 한 화면 넘는 줄에 있었으면 ↑로 첫 줄까지 올린 뒤 내려간다")]
+    public void ScrollsBackOnReuse()
+    {
+        var clock = new Clock();
+        var pace = Pace(5, 12, 19, 26);
+        pace.Learn(VisitOrder.NewestFirst);
+        var rows = new PatientRows(4, pace, Chart);
+        var list = new RowList(clock, Day(26), Day(19), Day(12), Day(5));
+        Open(list, clock, rows, 5, fullyVisible: 2);
+        Open(list, clock, rows, 26, fullyVisible: 2);
+        Assert.Equal(new[] { (3, 0), (0, 3) }, list.Opened);
     }
 
     [Fact(DisplayName = "AC-18303.2 다른 날인 줄 알고 있는 줄은 다시 열지 않고 안 연 줄만 연다")]
