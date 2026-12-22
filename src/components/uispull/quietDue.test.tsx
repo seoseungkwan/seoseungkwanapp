@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { hashUploadKey, issueUploadKey, uploadKeyAlive } from '@/lib/storage/uploadKey'
 import { listUisBooks } from '@/lib/storage/uisBooks'
@@ -26,6 +26,7 @@ vi.mock('@/lib/storage/sunap', () => ({ loadSunapSettings: vi.fn(async () => ({ 
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(async () => []) }))
 vi.mock('@/lib/storage/doctorLines', () => ({ readDoctorLines: vi.fn(async () => []) }))
 vi.mock('@/lib/storage/stayCodes', () => ({ readStayCodes: vi.fn(async () => []) }))
+vi.mock('@/lib/storage/injectionSettings', () => ({ loadInjectionSettings: vi.fn(async () => []) }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn(async () => ({ categories: [], items: [] })) }))
 vi.mock('@/lib/storage/uisBooks', () => ({ listUisBooks: vi.fn(), saveUisBook: vi.fn() }))
 vi.mock('@/lib/storage/uploadKey', async (original) => ({ ...(await original<object>()), uploadKeyAlive: vi.fn(), issueUploadKey: vi.fn() }))
@@ -63,6 +64,10 @@ const say = (message: UisPullMessage) => act(async () => client().onMessage(mess
 const callsOf = (cmd: string) => call.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args)
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)))
 
+// 누를 때 나눠 읽는 파일을 미리 읽어 둔다. 바쁜 PC에서는 첫 읽기가 waitFor의 1초를 넘는다
+beforeAll(async () => {
+  await import('./pullInputs')
+}, 60_000)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(`${TODAY}T11:00:00Z`))

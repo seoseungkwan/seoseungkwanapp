@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UisIndexBlob } from '@/types/uisPull'
-import { countPullDays, planPull, pullEstimate, rangesOf, rsvPieces, wantDays } from './plan'
+import { countPullDays, isRxUnit, planPull, pullEstimate, rangesOf, rsvPieces, wantDays } from './plan'
 
 // 무엇을 받을지 정하기(specs/uis-helper REQ-18108). 순수 함수 — 날짜만 있다
 
@@ -61,18 +61,29 @@ describe('AC-18108.1 화면에 보일 어림 수', () => {
 
   it('AC-18108.4 어림 엑셀 수: 환자 수는 달마다 1 + 진료일, 매출은 진료일 × 2', () => {
     // 12-01(화) ~ 12-10(목), 일요일 하나 → 9일
-    const est = pullEstimate({ chunks: plan(), codes: 5, rsv: 3 })
+    const est = pullEstimate({ chunks: plan(), codes: 5, rsv: 3, today: TODAY })
     expect(est.visits).toBe(1 + 9)
     expect(est.income).toBe(18)
-    // 온 달 · 온 주가 아닌 조각은 처방 위쪽 표를 진료일마다 하나씩 더 받는다: 위 표 1 + 코드 5 + 하루 9
+    // 이번 달은 처방 위쪽 표를 진료일마다 하나씩 더 받는다: 위 표 1 + 코드 5 + 하루 9
     expect(est.rx).toBe(1 + 5 + 9)
     expect(est.rsv).toBe(6)
   })
 
-  it('AC-18108.6 한 달을 통째로 받으면 처방은 위쪽 표 하나 + 코드 수뿐이다', () => {
-    const chunks = plan({ span: { from: '2026-11-01', to: '2026-11-30' } })
-    expect(pullEstimate({ chunks, codes: 5, rsv: 0 }).rx).toBe(6)
-    expect(pullEstimate({ chunks: [], codes: 5, rsv: 0 })).toEqual({ visits: 0, income: 0, rx: 0, rsv: 0 })
+  it('AC-18108.6 · .9 지난달보다 앞 달을 통째로 받으면 처방은 위쪽 표 하나 + 코드 수뿐이고, 지난달은 진료일마다 하나씩 더 받는다', () => {
+    const rx = (span: { from: string; to: string }) => pullEstimate({ chunks: plan({ span }), codes: 5, rsv: 0, today: TODAY }).rx
+    expect(rx({ from: '2026-10-01', to: '2026-10-31' })).toBe(6)
+    expect(rx({ from: '2026-11-01', to: '2026-11-30' })).toBe(6 + 25) // 11월 일요일 다섯
+    expect(pullEstimate({ chunks: [], codes: 5, rsv: 0, today: TODAY })).toEqual({ visits: 0, income: 0, rx: 0, rsv: 0 })
+  })
+})
+
+describe('AC-18108.9 이번 달과 지난달 처방량은 하루씩', () => {
+  it('AC-18108.9 최근 두 달은 하루만, 그보다 앞은 온 달 · 온 주 · 하루를 위쪽 표 하나로 쓴다(해가 바뀌어도)', () => {
+    const unit = (from: string, to: string, today = TODAY) => isRxUnit({ from, to }, today)
+    expect([unit('2026-12-07', '2026-12-13'), unit('2026-11-01', '2026-11-30'), unit('2026-11-02', '2026-11-08')]).toEqual([false, false, false])
+    expect([unit('2026-12-07', '2026-12-07'), unit('2026-11-02', '2026-11-02')]).toEqual([true, true])
+    expect([unit('2026-10-01', '2026-10-31'), unit('2026-10-05', '2026-10-11'), unit('2026-10-01', '2026-10-20')]).toEqual([true, true, false])
+    expect([unit('2026-12-01', '2026-12-31', '2027-01-04'), unit('2026-11-01', '2026-11-30', '2027-01-04')]).toEqual([false, true])
   })
 })
 

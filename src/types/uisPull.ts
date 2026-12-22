@@ -31,8 +31,8 @@ export type UisPeopleBlob = { v: 1; rows: Array<[chart: string, name: string, ph
 /** 앞으로의 예약(rsv). 의사랑 표에 시각이 없다 */
 export type UisRsvBlob = { v: 1; at: string; span: DateRange; rows: Array<[day: Ymd, chart: string, visited: boolean]> }
 
-/** 가진 날 목록(index). 날짜만 */
-export type UisIndexBlob = { v: 1; at: string; months: Record<string, { done: Ymd[]; worked: Ymd[] }> }
+/** 가진 날 목록(index). 날짜만. since = 이 PC에서 처음 불러온 날(모두 다시 받아도 그대로, AC-18119.3). 옛 목록에는 없다 */
+export type UisIndexBlob = { v: 1; at: string; since?: Ymd; months: Record<string, { done: Ymd[]; worked: Ymd[] }> }
 
 // ── 불러오기 Worker ↔ 화면(날짜 · 숫자 · 번호 · 처방 이름만) ──────────────────
 

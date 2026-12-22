@@ -70,12 +70,12 @@ describe('AC-18108.2 · .4 · .6 한 조각 받기', SLOW, () => {
   })
 
   it('AC-18108.6 코드를 하나도 안 주면 모두 읽고, 온 달이면 처방 위쪽 표를 따로 더 받지 않는다', async () => {
-    const span = { from: '2026-11-01', to: '2026-11-30' }
-    const door = fakeDoor({ clinic: clinicOf('2026-11-02', '2026-11-04') })
+    const span = { from: '2026-10-01', to: '2026-10-31' }
+    const door = fakeDoor({ clinic: clinicOf('2026-10-05', '2026-10-07') })
     await pull(door, askOf(span))
     expect(door.rxs()).toEqual([expect.objectContaining({ ...span, codes: [] })])
     expect(door.sheets().filter((a) => a.report === 'rx')).toEqual([])
-    const { parts } = await monthOf(door, '2026-11')
+    const { parts } = await monthOf(door, '2026-10')
     expect(parts.rxqty.map(({ from, to }) => ({ from, to }))).toEqual([span])
     expect([...new Set(parts.rxlog.map((r) => r.code))].sort()).toEqual(['IN03', 'MT30', 'PT01'])
   })
@@ -99,6 +99,100 @@ describe('AC-18108.2 · .4 · .6 한 조각 받기', SLOW, () => {
     expect(saved.parts.daysum.map((d) => [d.day, d.patients, d.newPatients])).toEqual([['2026-12-05', 3, 1], ['2026-12-07', 3, 1], ['2026-12-08', 2, 0]])
     const index = await blob<UisIndexBlob>(door, 'index')
     expect(index.months['2026-12']).toEqual({ done: eachDay(span), worked: ['2026-12-05', '2026-12-07', '2026-12-08'] })
+  })
+})
+
+describe('AC-18108.9 이번 달과 지난달 처방량은 진료한 날마다 하루씩', SLOW, () => {
+  const TWO = { from: '2026-10-01', to: '2026-11-30' }
+  const clinic = () => ({ ...clinicOf('2026-10-05', '2026-10-06'), days: { ...clinicOf('2026-10-05', '2026-10-06').days, ...clinicOf('2026-11-02', '2026-11-04').days } })
+  const spans = async (door: Door, month: string) => (await monthOf(door, month)).parts.rxqty.map(({ from, to }) => `${from}~${to}`)
+  const uppers = (door: Door) => door.sheets().filter((a) => a.report === 'rx').map(sheetText)
+
+  it('AC-18108.9 지난달은 온 달을 받아도 하루씩이고, 그보다 앞 달은 달에 한 번이다', async () => {
+    const door = fakeDoor({ clinic: clinic() })
+    const { end } = await pull(door, askOf(TWO))
+    expect(end).toMatchObject({ end: 'done', left: null, gaps: { rx: [], sheets: [] } })
+    expect(uppers(door)).toEqual(['rx.upper 2026-11-02', 'rx.upper 2026-11-03', 'rx.upper 2026-11-04'])
+    expect(await spans(door, '2026-10')).toEqual(['2026-10-01~2026-10-31'])
+    expect(await spans(door, '2026-11')).toEqual(['2026-11-02~2026-11-02', '2026-11-03~2026-11-03', '2026-11-04~2026-11-04'])
+    const { parts, done } = await monthOf(door, '2026-11')
+    expect(done).toEqual(eachDay({ from: '2026-11-01', to: '2026-11-30' }))
+    expect(parts.rxqty[0].payload.rows.find((row) => row.code === 'IN03')).toMatchObject({ qty: 2, amount: 24_000 })
+  })
+
+  it('AC-18108.9 · AC-18108.1 이미 하루씩 받은 날은 다시 받지 않는다', async () => {
+    const door = fakeDoor({ clinic: clinic() })
+    await pull(door, askOf({ from: '2026-11-01', to: '2026-11-03' }))
+    door.clear()
+    await pull(door, askOf(TWO))
+    expect(uppers(door)).toEqual(['rx.upper 2026-11-04'])
+    door.clear()
+    const third = await pull(door, askOf(TWO))
+    expect([uppers(door), door.rxs(), third.end.days]).toEqual([[], [], []])
+  })
+
+  it('AC-18108.9 · AC-18108.8 하루씩 받는 중에 멈추면 받은 날까지만 다 받은 날이고, 이어서는 남은 날만 받는다', async () => {
+    let host: Host | null = null
+    const door = fakeDoor({
+      clinic: clinic(),
+      sheet: (a) => {
+        if (a.report === 'rx' && a.from === '2026-11-03') void host?.request({ type: 'stop' })
+        return undefined
+      },
+    })
+    const first = await pull(door, askOf({ from: '2026-11-01', to: '2026-11-30' }), (h) => {
+      host = h
+    })
+    expect(first.end).toMatchObject({ end: 'stopped', days: ['2026-11-02'] })
+    host = null
+    door.clear()
+    const second = await pull(door, askOf({ from: '2026-11-01', to: '2026-11-30' }))
+    expect(second.end).toMatchObject({ end: 'done', days: ['2026-11-03', '2026-11-04'], left: null })
+    expect(uppers(door)).toEqual(['rx.upper 2026-11-03', 'rx.upper 2026-11-04'])
+    expect(door.rxs()).toEqual([])
+  })
+
+  it('AC-18108.9 · AC-18109.5 하루씩 더 받을 표까지 처음부터 세어, 처방을 받는 동안 받을 수가 늘지 않는다', async () => {
+    const { messages, end } = await pull(fakeDoor({ clinic: clinic() }), askOf({ from: '2026-11-01', to: '2026-11-30' }, { codes: ['PT01', 'MT30', 'IN03'] }))
+    const totals = messages.flatMap((m) => (m.type === 'progress' && m.progress.step === 'rx' ? [m.progress.total] : []))
+    expect(end.end).toBe('done')
+    expect(totals.at(-1)).toBe(1 + 3 + 3)
+    expect(totals.every((total, i) => i === 0 || total <= totals[i - 1])).toBe(true)
+  })
+})
+
+describe('AC-18119.3 처음 불러온 날', SLOW, () => {
+  const sinceOf = async (door: Door) => (await blob<UisIndexBlob>(door, 'index')).since
+
+  it('AC-18119.3 처음 불러온 날을 이 PC 자료에 적고, 다른 날 모두 다시 받아도 늦춰지지 않는다', async () => {
+    const door = three()
+    await pull(door, askOf(THREE))
+    expect(await sinceOf(door)).toBe(TODAY)
+    await pull(door, askOf(THREE, { again: true, today: '2026-12-21' }))
+    expect((await monthOf(door, '2026-12')).made).toBe('2026-12-21 09:30')
+    expect(await sinceOf(door)).toBe(TODAY)
+  })
+
+  it('AC-18119.3 적어 둔 날이 없는 옛 자료는 다시 받기 앞에 가진 달을 만든 날 가운데 가장 이른 날로 적는다(고르지 않은 달도)', async () => {
+    const clinic = clinicOf('2026-11-26', THREE.to)
+    const door = fakeDoor({ clinic })
+    await pull(door, askOf({ from: '2026-11-26', to: '2026-11-27' }, { today: '2026-12-02' }))
+    await pull(door, askOf(THREE))
+    const old = await blob<UisIndexBlob>(door, 'index')
+    delete old.since
+    door.store.set('index', await packBlob(old))
+    await pull(door, askOf(THREE, { again: true, today: '2026-12-21' }))
+    expect(await sinceOf(door)).toBe('2026-12-02')
+    // 목록이 깨져 달 파일에서 다시 셀 때도 같다
+    door.store.set('index', 'AAAA')
+    await pull(door, askOf(THREE, { again: true, today: '2026-12-22' }))
+    expect(await sinceOf(door)).toBe('2026-12-02')
+  })
+
+  it('AC-18119.3 모양이 틀린 날이 적힌 목록은 쓰지 않는다', async () => {
+    const door = three({ store: new Map([['index', await packBlob({ v: 1, at: '', since: '어제', months: {} })]]) })
+    await pull(door, askOf(THREE))
+    expect(await sinceOf(door)).toBe(TODAY)
   })
 })
 
@@ -441,17 +535,17 @@ describe('AC-18108.1 · .8 이미 받아 둔 것을 잃지 않기', SLOW, () => 
   })
 
   it('AC-18108.6 온 달을 받아 둔 뒤 하루만 다시 받으면 처방량은 온 달로 다시 받는다(겹친 기간을 두지 않음)', async () => {
-    const month = { from: '2026-11-01', to: '2026-11-30' }
-    const door = fakeDoor({ clinic: clinicOf('2026-11-02', '2026-11-04') })
+    const month = { from: '2026-10-01', to: '2026-10-31' }
+    const door = fakeDoor({ clinic: clinicOf('2026-10-05', '2026-10-07') })
     await pull(door, askOf(month))
     door.clear()
-    const { end } = await pull(door, askOf({ from: '2026-11-03', to: '2026-11-03' }, { again: true }))
-    expect(end.days).toEqual(['2026-11-03'])
-    expect(door.sheets().filter((a) => a.report === 'rx').map(sheetText)).toEqual(['rx.upper 2026-11-01~2026-11-30'])
-    const saved = await monthOf(door, '2026-11')
+    const { end } = await pull(door, askOf({ from: '2026-10-06', to: '2026-10-06' }, { again: true }))
+    expect(end.days).toEqual(['2026-10-06'])
+    expect(door.sheets().filter((a) => a.report === 'rx').map(sheetText)).toEqual(['rx.upper 2026-10-01~2026-10-31'])
+    const saved = await monthOf(door, '2026-10')
     expect(saved.parts.rxqty.map(({ from, to }) => ({ from, to }))).toEqual([month])
     expect(saved.done).toEqual(eachDay(month))
-    expect(saved.parts.rxlog.some((r) => r.day === '2026-11-02')).toBe(true)
+    expect(saved.parts.rxlog.some((r) => r.day === '2026-10-05')).toBe(true)
   })
 
   it('AC-18108.8 통로가 아무 답도 없으면 끊긴 것으로 본다', async () => {

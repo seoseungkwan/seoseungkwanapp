@@ -116,6 +116,7 @@ export const isIndexBlob = (value: unknown): value is UisIndexBlob =>
   isObject(value) &&
   value.v === 1 &&
   typeof value.at === 'string' &&
+  (value.since === undefined || (typeof value.since === 'string' && isYmd(value.since))) &&
   isObject(value.months) &&
   Object.entries(value.months).every(([month, m]) => isMonth(month) && isObject(m) && [m.done, m.worked].every((list) => Array.isArray(list) && list.every((day) => typeof day === 'string' && isYmd(day))))
 

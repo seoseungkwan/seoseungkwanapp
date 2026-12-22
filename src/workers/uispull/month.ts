@@ -88,7 +88,7 @@ export async function pullMonth(work: MonthWork): Promise<void> {
   const rxDays = worked.filter((day) => need(day, 'rxlog'))
   const qtyDays = worked.filter((day) => need(day, 'rxqty'))
   if (rxDays.length + qtyDays.length > 0) meter.enter('rx')
-  if (rxDays.length > 0) await pullRx(work, rxDays, rxDays.length === worked.length ? chunk.span : (boundsOf(rxDays) as DateRange))
+  if (rxDays.length > 0) await pullRx(work, rxDays, rxDays.length === worked.length ? chunk.span : (boundsOf(rxDays) as DateRange), qtyDays.length)
   await pullRxQty(work, qtyDays)
   meter.left('rx', 0)
 }
@@ -201,9 +201,10 @@ const rxText = (text: string | undefined) => (isUisRxText(text) ? text : NO_NAME
 
 type RxSeen = UisRxName & { rows: RxPatientRow[] | null }
 
-/** 기간별처방통계 한 번: 위쪽 표 + 코드마다 환자 줄(AC-18108.6, AC-18109.2 · .3) */
-async function pullRx(work: MonthWork, days: readonly Ymd[], span: DateRange): Promise<void> {
+/** 기간별처방통계 한 번: 위쪽 표 + 코드마다 환자 줄(AC-18108.6, AC-18109.2 · .3). qtyDays = 처방량이 없는 날 수(위쪽 표가 처방량이 못 되는 기간이면 뒤이어 하루씩 받을 수) */
+async function pullRx(work: MonthWork, days: readonly Ymd[], span: DateRange, qtyDays: number): Promise<void> {
   const { session, meter, ask, draft, got } = work
+  const after = isRxUnit(span, ask.today) ? 0 : qtyDays
   const table: { upper: UisRxPayload | null } = { upper: null }
   const seen = new Map<string, RxSeen>()
   const picked = new Set(ask.codes.map(rxCodeOf))
@@ -216,7 +217,7 @@ async function pullRx(work: MonthWork, days: readonly Ymd[], span: DateRange): P
     file(file) {
       if (file.code === undefined) {
         table.upper = readPullRx(file.bytes, span)
-        meter.left('rx', wanted().length + 1)
+        meter.left('rx', wanted().length + 1 + after)
       } else {
         const rows = readRxPatients(file.bytes, span, { name: file.name ?? '', qty: file.qty ?? rowOf(file.code)?.qty ?? null })
         seen.set(rxCodeOf(file.code), { ...nameOf(file.code, file.name), rows })
@@ -272,11 +273,11 @@ function addRxGaps(draft: MonthDraft, missing: readonly UisRxName[], whole: bool
   draft.gaps.rx = [...gaps.values()]
 }
 
-/** 처방 부탁의 위쪽 표가 온 달 · 온 주 · 하루면 그대로 그 기간의 처방량이다. 더 넓은 기간이 이미 있으면 그쪽을 다시 받는다(겹치지 않게) */
+/** 처방 부탁의 위쪽 표가 처방량으로 쓰는 기간이면(isRxUnit) 그대로 그 기간의 처방량이다. 더 넓은 기간이 이미 있으면 그쪽을 다시 받는다(겹치지 않게) */
 function putUnitQty({ draft, ask, got }: MonthWork, span: DateRange, upper: UisRxPayload) {
   const wide = rxqtySpanOf(draft, span.from)
   const inWide = compareYmd(wide.to, span.to) >= 0 && (wide.from !== span.from || wide.to !== span.to)
-  if (!isRxUnit(span) || inWide) return
+  if (!isRxUnit(span, ask.today) || inWide) return
   putRxqty(draft, span, upper, ask.today)
   for (const day of eachDay(span)) got.add(gotKey(day, 'rxqty'))
 }

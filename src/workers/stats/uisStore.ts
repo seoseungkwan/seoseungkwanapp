@@ -1,35 +1,13 @@
-import { compareYmd, isYmd, monthOf } from '@/lib/analytics/dates'
+import { compareYmd, monthOf } from '@/lib/analytics/dates'
 import type { UisRsv, UisRsvDay } from '@/lib/analytics/uisRsv'
 import type { UisMergeFileIn } from '@/lib/parsers/uisarang/merge/batch'
 import { hapbonOf, type MonthSaved } from '@/lib/uispull/blob'
 import type { StatsUisStoreRequest, Ymd } from '@/types/uisMerge'
-import type { UisRsvBlob } from '@/types/uisPull'
 import { DoorError, type Door } from '../uispull/door'
-import { loadBlob, loadIndex, loadMonth } from '../uispull/store'
+import { dayOf, earlier, loadAhead, loadIndex, loadMonth } from '../uispull/store'
 
 // 이 PC에 둔 달 자료 읽기(specs/uis-helper AC-18109.4) [환자 자료 구역]. 달 덩이 하나 = 합치기 엔진의 합본 하나라 지금 규칙이 그대로 맞는다:
 // 달끼리는 날이 겹치지 않고, 손으로 넣은 원본 엑셀이 합본을 이긴다. 예약(지난 날 · 앞날)은 합본이 아니라 따로 준다(REQ-18119)
-
-const dayOf = (made: string): Ymd => made.slice(0, 10)
-const earlier = (a: Ymd | null, b: Ymd) => (a !== null && compareYmd(a, b) <= 0 ? a : b)
-
-const isRow = (row: unknown) => Array.isArray(row) && typeof row[0] === 'string' && isYmd(row[0]) && typeof row[1] === 'string'
-function isRsvBlob(value: unknown): value is UisRsvBlob {
-  if (typeof value !== 'object' || value === null) return false
-  const { v, at, span, rows } = value as Partial<UisRsvBlob>
-  return v === 1 && typeof at === 'string' && isYmd(dayOf(at)) && typeof span?.to === 'string' && isYmd(span.to) && Array.isArray(rows) && rows.every(isRow)
-}
-
-/** 앞날 예약 덩이. 깨졌으면 없는 것으로 본다(지난 날 자료는 그대로 보인다). 통로가 끊긴 것은 던진다 */
-async function loadAhead(door: Door): Promise<UisRsvBlob | null> {
-  try {
-    const value = await loadBlob(door, 'rsv')
-    return isRsvBlob(value) ? value : null
-  } catch (error) {
-    if (error instanceof DoorError && error.code === 'E-UIS-STORE') return null
-    throw error
-  }
-}
 
 /** 달 덩이의 예약. 그 날이 지난 뒤에 받았는지는 새로 받은 날 표시(fresh)로, 표시가 없거나 합계만 있는 날은 만든 날로 안다 */
 function putMonth(days: Map<Ymd, UisRsvDay>, { made, rsv, fresh }: MonthSaved) {
@@ -63,8 +41,9 @@ export async function readUisStore(door: Door | null, span: StatsUisStoreRequest
     since = earlier(since, dayOf(saved.made))
   }
   const blob = await loadAhead(door)
-  if (blob === null) return { files, rsv: { days, ahead: null, since } }
+  if (blob === null) return { files, rsv: { days, ahead: null, since: index?.since ?? since } }
   const on = dayOf(blob.at)
   const ahead = { on, to: blob.span.to, rows: blob.rows.map(([day, chart]): [Ymd, string] => [day, chart]) }
-  return { files, rsv: { days, ahead, since: earlier(since, on) } }
+  // 처음 불러온 날(AC-18119.3): 목록에 적힌 날, 안 적힌 옛 자료면 가진 덩이를 만든 날로 짐작한다
+  return { files, rsv: { days, ahead, since: index?.since ?? earlier(since, on) } }
 }

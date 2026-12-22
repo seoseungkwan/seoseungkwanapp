@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { validateUisSpanRow, type UisSpanPart, type UisSpanRow } from '@/lib/payload/validate'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { UisSpanStoredRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
@@ -13,6 +14,8 @@ export type { UisSpanPart, UisSpanRow }
 export type UisSavedSpan = { span: DateRange; savedAt: string }
 
 type Client = Pick<SupabaseClient, 'from' | 'rpc'>
+/** 시험에서 바꾸는 자리. 안 주면 로그인한 브라우저 클라이언트를 스스로 쓴다(화면은 클라이언트를 모른다, AC-11112.6) */
+type Deps = { client?: Client }
 type UisStorageCode = Extract<ErrorCode, 'E-UIS-PUBLISH' | 'E-UIS-SPAN' | 'E-UIS-BOOK'>
 
 export class UisStorageError extends Error {
@@ -37,11 +40,11 @@ export async function uisAttempt<T>(code: UisStorageCode, work: () => Promise<T>
 const toSent = ({ span, part, asOf, sig, body }: UisSpanRow) => ({ span_from: span.from, span_to: span.to, part, as_of: asOf, sig, body })
 
 /** 한 기간의 칸 1~4줄. 하나라도 검사에 걸리면 아무것도 보내지 않는다 */
-export function saveUisSpans(client: Client, rows: readonly UisSpanRow[]): Promise<void> {
+export function saveUisSpans(rows: readonly UisSpanRow[], deps?: Deps): Promise<void> {
   return uisAttempt('E-UIS-PUBLISH', async () => {
     const checked = rows.map((row) => validateUisSpanRow(row))
     if (checked.some((row) => row === null)) throw new Error('검사에 걸림')
-    const { error } = await client.rpc('save_uis_spans', { p_rows: (checked as UisSpanRow[]).map(toSent) })
+    const { error } = await (deps?.client ?? supabaseBrowser()).rpc('save_uis_spans', { p_rows: (checked as UisSpanRow[]).map(toSent) })
     if (error) throw error
   })
 }
@@ -55,8 +58,9 @@ function listed<T extends { data: unknown; error: unknown }>(answer: T): T {
 }
 
 /** 그 기간의 저장본(검사를 지난 줄만). hospitalId = 관리자가 보는 의원, 없으면 RLS가 내 병원으로 좁힌다 */
-export function loadUisSpans(client: Client, span: DateRange, hospitalId?: string): Promise<UisSpanRow[]> {
+export function loadUisSpans(span: DateRange, hospitalId?: string, deps?: Deps): Promise<UisSpanRow[]> {
   return uisAttempt('E-UIS-SPAN', async () => {
+    const client = deps?.client ?? supabaseBrowser()
     const stored = await readAllPages<unknown>(async (first, last) => {
       const picked = client.from('uis_spans').select('span_from, span_to, part, as_of, sig, body').eq('span_from', span.from).eq('span_to', span.to)
       const mine = hospitalId === undefined ? picked : picked.eq('hospital_id', hospitalId)
@@ -71,8 +75,9 @@ export function loadUisSpans(client: Client, span: DateRange, hospitalId?: strin
 }
 
 /** 볼 수 있는 기간 목록(몸 없이, 마지막에 저장한 것부터) */
-export function listUisSpans(client: Client, hospitalId?: string): Promise<UisSavedSpan[]> {
+export function listUisSpans(hospitalId?: string, deps?: Deps): Promise<UisSavedSpan[]> {
   return uisAttempt('E-UIS-SPAN', async () => {
+    const client = deps?.client ?? supabaseBrowser()
     const stored = await readAllPages<unknown>(async (first, last) => {
       const all = client.from('uis_spans').select('span_from, span_to, updated_at')
       const mine = hospitalId === undefined ? all : all.eq('hospital_id', hospitalId)

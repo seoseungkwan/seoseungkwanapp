@@ -1,4 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import type { Span } from '@/components/admin/compare/stats/period'
+import { comparePlan, stepsOf } from '@/components/admin/compare/stats/plan'
+import { buildRows, headsOf } from '@/components/admin/compare/stats/rows'
+import { compareReady } from '@/components/admin/compare/stats/source'
+import { partsOf, serve, testClinic, type FakeClinic } from '@/components/admin/compare/stats/testParts'
+import type { Cell } from '@/components/admin/compare/stats/types'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { uisRevenueShown, uisSavedNumbers, type UisMergedNumbers } from '@/components/stats/uismerge/useUisMerge'
 import { rangeOf } from '@/components/stats/view'
@@ -7,14 +13,14 @@ import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
 import { PEER_METRICS } from '@/lib/analytics/board/summary'
 import { addDays, addMonths, compareYmd, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { uisCapsOf } from '@/lib/analytics/uisCaps'
-import { validateUisSpanRow, type UisSpanPart, type UisSpanRow } from '@/lib/payload/validate'
+import { validateSnapshotRow, validateUisSpanRow, type UisSpanPart, type UisSpanRow } from '@/lib/payload/validate'
 import { packBlob, type MonthSaved } from '@/lib/uispull/blob'
 import type { DateRange } from '@/types/dates'
 import type { InvItem } from '@/types/inventory'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import type { SnapshotBodies } from '@/types/snapshot'
+import type { SnapshotBodies, SnapshotRow } from '@/types/snapshot'
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
-import type { BoardCtx, CardModel, ItemId } from '@/types/statsBoard'
+import type { BoardCtx, BoardTabId, CardModel, ItemId } from '@/types/statsBoard'
 import type { UisCaps, UisMergeReply, Ymd } from '@/types/uisMerge'
 import type { UisRsvBlob } from '@/types/uisPull'
 import { requestBoard, requestSections, requestSplit, requestUisStore } from '@/workers/statsClient'
@@ -24,7 +30,7 @@ import { blankSources, collectAll, type BoardData, type BoardSources } from './c
 import { cardModel } from './models'
 import { c43Pick, type C43Data } from './models/rx'
 import { boardPeriod, statsChoiceOf, type PeriodPick } from './periods'
-import { BOARD_ITEMS, itemById } from './registry'
+import { BOARD_ITEMS, BOARD_TABS, itemById } from './registry'
 import { withYtd, ytdOf } from './sources'
 
 // 기준표대로 카드(specs/uis-helper TASK-14, REQ-18119). 자료 불러오기가 이 PC에 두는 달 덩이(열다섯 달)를 지어내 통계 Worker에 넣고,
@@ -196,8 +202,9 @@ const MONTHS = Array.from({ length: 15 }, (_, i) => addMonths(monthOf(FIRST), i)
 const AHEAD: DateRange = { from: TODAY, to: addDays(TODAY, 60) }
 const aheadBlob = (): UisRsvBlob => ({ v: 1, at: `${TODAY} 09:30`, span: AHEAD, rows: booksIn(AHEAD).map(({ day, chart }) => [day, chart, false]) })
 
-type StoreOver = { months?: readonly string[]; edit?: (blob: MonthSaved) => MonthSaved; ahead?: UisRsvBlob | null }
-async function storeOf({ months = MONTHS, edit = (blob) => blob, ahead = aheadBlob() }: StoreOver = {}): Promise<Map<string, string>> {
+/** since = 불러오기가 이 PC에 적어 둔 '처음 불러온 날'. 없으면 그 칸이 없던 옛 자료다 */
+type StoreOver = { months?: readonly string[]; edit?: (blob: MonthSaved) => MonthSaved; ahead?: UisRsvBlob | null; since?: Ymd }
+async function storeOf({ months = MONTHS, edit = (blob) => blob, ahead = aheadBlob(), since }: StoreOver = {}): Promise<Map<string, string>> {
   const store = new Map<string, string>()
   const index: Record<string, { done: Ymd[]; worked: Ymd[] }> = {}
   for (const month of months) {
@@ -205,7 +212,7 @@ async function storeOf({ months = MONTHS, edit = (blob) => blob, ahead = aheadBl
     index[month] = { done: blob.done, worked: blob.parts.daysum.map((row) => row.day) }
     store.set(`m-${month}`, await packBlob(blob))
   }
-  store.set('index', await packBlob({ v: 1, at: `${TODAY} 09:30`, months: index }))
+  store.set('index', await packBlob({ v: 1, at: `${TODAY} 09:30`, since, months: index }))
   if (ahead !== null) store.set('rsv', await packBlob(ahead))
   return store
 }
@@ -324,19 +331,23 @@ async function drawn(loaded: Loaded, pick: PeriodPick, web: { appts?: BoardAppt[
   })
 }
 
+/** 올리기가 부르는 것(저장은 부르는 쪽이 받는다) */
+const publishDeps = (store: Map<string, string>, over: Partial<PublishDeps>): PublishDeps => ({
+  makeWorker: () => statsWorker(store),
+  attach: () => true,
+  readInputs: async () => ({ rx: DEFS, sunap: SUNAP, picks: null, lines: LINES, stay: { view: [], skip: [] } }),
+  savePlan: async () => ({ failed: [] }),
+  saveSnapshots: async () => undefined,
+  saveSpans: async () => undefined,
+  saveBook: async () => undefined,
+  ...over,
+})
+
 /** 고른 기간을 올린 저장본 네 줄(검사를 지난 것) → 다른 PC · 관리자가 그리는 자료 */
 async function fromSaved(store: Map<string, string>, loaded: Loaded, pick: PeriodPick): Promise<{ data: BoardData; caps: UisCaps; text: string }> {
   const span = boardPeriod(pick, { today: TODAY, savedAt: null }).range
   const rows: UisSpanRow[] = []
-  const deps: PublishDeps = {
-    makeWorker: () => statsWorker(store),
-    attach: () => true,
-    readInputs: async () => ({ rx: DEFS, sunap: SUNAP, picks: null, lines: LINES, stay: { view: [], skip: [] } }),
-    savePlan: async () => ({ failed: [] }),
-    saveSnapshots: async () => undefined,
-    saveSpans: async (list) => rows.push(...list),
-    saveBook: async () => undefined,
-  }
+  const deps = publishDeps(store, { saveSpans: async (list) => rows.push(...list) })
   expect((await publishUis({ span, today: TODAY, nowHm: '09:40', months: [], misses: [], parts: ['span'] }, deps)).failed).toEqual([])
   const text = JSON.stringify(rows)
   const read = (JSON.parse(text) as unknown[]).map(validateUisSpanRow)
@@ -455,6 +466,85 @@ describe('AC-18113.4 저장본(다른 PC · 관리자)도 같은 카드다', () 
   })
 })
 
+describe('AC-18119.6 의원 비교에서도 숫자가 나오는 칸 · 안 나오는 칸이 기준표와 같다', () => {
+  const at = { today: TODAY }
+  const LAST30: Span = { kind: 'q30d' }
+  const YEAR: Span = { kind: 'q12m' }
+  let clinic: FakeClinic
+
+  /** 올리기(publishUis)가 서버에 저장한 빠른 기간 저장본 · 날 숫자 · 매출 · 처방량을 그대로 가진 의원. 그 밖의 표는 지어낸 의사랑 의원 것 */
+  beforeAll(async () => {
+    const saved: SnapshotRow[] = []
+    const deps = publishDeps(await storeOf(), { saveSnapshots: async (rows) => saved.push(...rows) })
+    const end = await publishUis({ span: { from: LAST, to: LAST }, today: TODAY, nowHm: '09:40', months: MONTHS, misses: [], parts: ['quick'] }, deps)
+    expect(end.failed).toEqual([])
+    const base = testClinic('uis')
+    const thisMonth = monthOf(TODAY)
+    clinic = {
+      ...base,
+      days: daysOf(whole),
+      sales: salesOf(whole).map((row) => ({ ...row, roughTotal: null })),
+      groups: GROUPS.map((group) => ({ out: [], cond: [], ...group })),
+      goals: [addMonths(thisMonth, -1), thisMonth].map((month) => ({ month, visits: 400, newPatients: 70, revenue: 20_000_000 })),
+      groupGoals: [0, 1].map((n) => ({ grp: groupKey(GROUPS[n].codes, GROUPS[n]), weekly: 40 })),
+      doctorGoals: ROOMS.map((doctor) => ({ month: thisMonth, doctor, visits: 200, newPatients: 30, revenue: 9_000_000 })),
+      items: [stock('주사액', 'KK090', 1_200), stock('패드', 'MM010', 90)],
+      sunapGroups: { block: 'g3', pt: 'g1' },
+      picks: [{ code: 'KK090', name: '관절강내주사' }],
+      hours: [HOURS, HOURS, HOURS, HOURS, HOURS, SATURDAY, null],
+      adCosts: Array.from({ length: 6 }, (_, i) => ({ month: addMonths(thisMonth, i - 5), amount: 1_000_000 })),
+      periods: whole.reply.save.periods.flatMap((one) => ('rows' in one.payload ? [{ from: one.from, to: one.to, payload: one.payload }] : [])),
+      snapshots: (JSON.parse(JSON.stringify(saved)) as unknown[]).map((row) => {
+        const checked = validateSnapshotRow(row)
+        if (checked === null) throw new Error('저장본 줄이 검사를 못 지남')
+        return { ...checked, updatedAt: `${TODAY}T00:40:00.000Z` }
+      }),
+    }
+  }, SLOW.timeout)
+
+  const stateOf = (tab: BoardTabId, span: Span) =>
+    compareReady({ hospital: clinic.hospital, parts: partsOf(stepsOf(comparePlan(tab, span, TODAY), 'uisarang'), (step) => serve(clinic, step)), span, ...at })
+  const rowsIn = (tab: BoardTabId, span: Span) => buildRows({ tab, list: [{ hospital: clinic.hospital, state: stateOf(tab, span) }], span, ...at })
+  const cellsOf = (span: Span) => new Map<ItemId, Cell>(BOARD_TABS.flatMap(({ id }) => rowsIn(id, span).flatMap((row) => row.cells.map(({ cell }) => [row.item.id, cell] as const))))
+  /** 다른 정형외과와 견주기는 의원 비교에서 셈하지 않는 줄이다 */
+  const IN_TABLE = WORKS.filter((id) => id !== 'c92')
+
+  it('AC-18119.6 되는 것은 숫자 · 글 · 펼쳐 보기이고, 더 필요하거나 안 되는 것 12는 통계 탭과 같은 까닭 글을 단 의사랑 칸이다', SLOW, () => {
+    const [month, year] = [cellsOf(LAST30), cellsOf(YEAR)]
+    // 30일이 다 지난 신환 · 치료로 세는 것은 최근 30일에 셀 사람이 없다(비트 의원의 칸도 같다)
+    const byYear: readonly ItemId[] = [...LONG, 'c31', 'c53a', 'c53b']
+    // 이 자료에는 앞 기간보다 늘어난 치료 · 닷새가 넘는 연휴 다음 날이 없다(비트 의원의 칸도 같다)
+    const nothing: readonly ItemId[] = ['c42', 'c71']
+    const blank = IN_TABLE.flatMap((id) => {
+      const cell = (byYear.includes(id) ? year : month).get(id)
+      return cell?.kind === 'num' || cell?.kind === 'text' || cell?.kind === 'open' ? [] : [[id, cell?.kind === 'none' ? cell.why : cell]]
+    })
+    expect(blank.sort()).toEqual(nothing.map((id) => [id, '셀 것 없음']))
+    for (const id of [...NEEDS_MORE, ...NEVER]) {
+      const got = model(q30, id)
+      if (got.kind !== 'empty') throw new Error(id)
+      expect([id, month.get(id)]).toEqual([id, { kind: 'none', why: '의사랑', long: `${got.note.title}. ${got.note.text}` }])
+    }
+    expect(month.size).toBe(88)
+  })
+
+  it('AC-18119.6 카드 숫자 · 글 · 표는 그 PC 통계 탭과 같다. 다른 것은 읽은 달 수로 갈리는 다섯뿐이다', SLOW, () => {
+    const facts = (card: CardModel) => (card.kind === 'ok' ? [card.num, card.phrase, card.table] : card)
+    const states = new Map(BOARD_TABS.map(({ id }) => [id, stateOf(id, LAST30).data]))
+    const differ = IN_TABLE.filter((id) => JSON.stringify(facts(model(states.get(itemById(id)!.tab)!, id))) !== JSON.stringify(facts(model(q30, id))))
+    // 2년 저장본을 올리지 않음(c31 · c6의 달마다 줄), 달마다 저장본은 열두 달(c32 · c36의 첫 달 — 이 PC 화면 자료는 13달), 올리기는 가진 달 모두를 봄(c58)
+    expect(differ.sort()).toEqual(['c31', 'c32', 'c36', 'c58', 'c6'])
+    for (const id of ['c32', 'c36', 'c6'] as const) expect([id, okOf(states.get(itemById(id)!.tab)!, id).num]).toEqual([id, okOf(q30, id).num])
+  })
+
+  it('AC-18119.6 의원 칩은 의사랑이고, 예약 카드 설명은 의사랑 예약환자통계를 기준으로 한 글이다', SLOW, () => {
+    const rows = rowsIn('ops', LAST30)
+    expect(headsOf({ rows, list: [{ hospital: clinic.hospital, state: stateOf('ops', LAST30) }], span: LAST30, ...at })).toEqual([{ hospitalId: clinic.hospital.id, chip: '의사랑', until: null, title: '12월 17일까지 저장된 숫자' }])
+    const hows = [...rows, ...rowsIn('patients', LAST30), ...rowsIn('retention', LAST30)]
+    for (const id of ['c23', 'c39', 'c93', 'c97'] as const) expect(hows.find((row) => row.item.id === id)!.how, id).toContain('의사랑 예약환자통계')
+  })
+})
+
 describe('AC-18119.2 예약 카드는 의사랑 예약환자통계로', () => {
   const span = { from: '2026-11-18', to: LAST }
   const books = booksIn(span)
@@ -552,6 +642,14 @@ describe('AC-18119.3 다음 예약 잡고 간 신환(c23)', () => {
 
   it('AC-18119.3 · AC-18119.5 불러온 날보다 앞선 기간은 0이 아니라 언제부터 셀 수 있는지 알린다', SLOW, async () => {
     expect(noteOf(await drawn(whole, { key: 'last' }), 'c23')).toContain('12월 1일')
+  })
+
+  it('AC-18119.3 모두 다시 받아 달 자료를 오늘 만들었어도, 적어 둔 처음 불러온 날부터 센 같은 숫자다', SLOW, async () => {
+    const renewed = (blob: MonthSaved): MonthSaved => ({ ...blob, made: `${TODAY} 09:30` })
+    const kept = await drawn(await load({ edit: renewed, since: FIRST_PULL }), Q30)
+    expect(okOf(kept, 'c23')).toEqual(okOf(q30, 'c23'))
+    // 적어 둔 날이 없는 옛 자료는 달 자료를 만든 날로 짐작한다
+    expect(model(await drawn(await load({ edit: renewed }), Q30), 'c23').kind).toBe('empty')
   })
 
   it('AC-18119.3 앞날 예약을 아직 안 불러왔으면 까닭 글이고, 지난 예약 카드는 그대로다', SLOW, async () => {

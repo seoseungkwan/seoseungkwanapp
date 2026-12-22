@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_TABS, itemsOf } from '@/components/stats/board/registry'
+import { BOARD_TABS, itemById, itemsOf } from '@/components/stats/board/registry'
 import type { BoardCtx, BoardTabId, ItemId } from '@/types/statsBoard'
 import { CARD_SPECS } from './cells'
 import { sortHospitals } from './math'
 import type { AnySpan, Span } from './period'
 import { WHY_LONG } from './reasons'
 import { buildRows, dayEnd, headsOf, lateEnd, modelOf, noneOf, openModels, whysOf } from './rows'
-import { CARD_CTX, cardOf, compareTab, testClinic, TEST_TODAY, type FakeClinic } from './testParts'
+import { CARD_CTX, cardOf, compareTab, sharedUis, testClinic, TEST_TODAY, type FakeClinic } from './testParts'
 import type { Cell, CompareHospital, HospitalState, TableRow, Why } from './types'
 
 // 표 줄 만들기(spec compare-all TASK-13). 지어낸 네 의원(비트 여러 분 · 한 분 · 의사랑 · 12월 8일까지만 저장)으로 표 줄 전체와 머리 칸을 본다.
@@ -149,6 +149,53 @@ describe('AC-12510.3 의사랑 의원', () => {
     const cells = cellsOf(uis, span)
     expect(idsWith(cells, isShown).sort()).toEqual([...UIS].sort())
     expect(idsWith(cells, (cell) => whyIn(cell) === '의사랑')).toEqual(USED.filter((spec) => !UIS.includes(spec.id)).map((spec) => spec.id))
+  }, SLOW)
+})
+
+describe('AC-18119.6 저장본을 올린 의사랑 의원', () => {
+  /** 의사랑에 칸이 없어 늘 까닭 글인 것(기준표의 더 필요한 것 9 · 안 되는 것 가운데 c11) */
+  const NEVER: readonly ItemId[] = ['c11', 'c25', 'c70', 'c74', 'c75', 'c76', 'c57', 'c48', 'c49', 'c102']
+
+  it('AC-18119.6: 셀 수 있는 카드는 숫자 · 글이고, 못 세는 카드는 그 카드의 까닭 글을 단 의사랑 칸이다. 칩은 의사랑 그대로다', () => {
+    const shared = sharedUis()
+    const cells = cellsOf(shared, LAST)
+    for (const id of ['c13', 'c79', 'c56', 'c20', 'c39'] as const) expect([id, isShown(cells.get(id))]).toEqual([id, true])
+    for (const id of NEVER) expect([id, cells.get(id)]).toEqual([id, { kind: 'none', why: '의사랑', long: expect.stringMatching(/^의사랑 엑셀로는 셀 수 없어요\. .+/) }])
+    expect(cells.get('c48')).toMatchObject({ long: '의사랑 엑셀로는 셀 수 없어요. 상병(아픈 곳)이 의사랑 엑셀에 없어요.' })
+    expect(headsFor('ops', LAST, [placeOf(shared, 'ops', LAST)])).toEqual([{ hospitalId: 'h-shared', chip: '의사랑', until: null, title: '11월 30일까지 저장된 숫자' }])
+  }, SLOW)
+
+  it('AC-18119.6: 자료가 모자란 카드는 0이 아니라 얼마나 더 있어야 하는지 알리고, MediAi(noneOf)도 같은 글이다', () => {
+    const lacking = sharedUis({ rsvGap: 3, f90Gap: 40, pay: false, payNote: '12월 1일 치가 없어요.' })
+    const cells = cellsOf(lacking, LAST)
+    const long = (id: ItemId) => {
+      const cell = cells.get(id)
+      return cell?.kind === 'none' && cell.why === '의사랑' ? cell.long : null
+    }
+    expect(long('c97')).toContain('3일')
+    expect(long('c20')).toContain('40일')
+    expect(long('c13')).toBe('환자별 수납 엑셀을 넣으면 보여요. 12월 1일 치가 없어요.')
+    for (const id of ['c97', 'c20', 'c13', 'c48'] as const) expect(noneOf(id, stateOf(lacking, itemById(id)!.tab, LAST), { span: LAST, today: TEST_TODAY }), id).toBe(long(id))
+    expect(noneOf('c79', stateOf(lacking, 'patients', LAST), { span: LAST, today: TEST_TODAY })).toBeNull()
+  }, SLOW)
+
+  it('AC-18119.6: 카드 설명은 의사랑 예약으로 센 의원만 의사랑 예약환자통계 글이고, 비트 의원과 섞이면 비트 글 뒤에 붙는다', () => {
+    const booked = sharedUis({ rsvGap: 0 })
+    const howIn = (id: ItemId, clinics: readonly FakeClinic[]) => {
+      const { tab } = itemById(id)!
+      return rowNamed(rowsFor(tab, LAST, clinics.map((clinic) => placeOf(clinic, tab, LAST))), id).how
+    }
+    for (const id of ['c39', 'c93', 'c97'] as const) {
+      const bit = itemById(id)!.how
+      expect([id, howIn(id, [many]), howIn(id, [uis]), howIn(id, [sharedUis()])]).toEqual([id, undefined, undefined, undefined])
+      const own = howIn(id, [booked])!
+      expect(own).toContain('의사랑 예약환자통계')
+      expect(own).not.toContain('예약 탭')
+      const both = howIn(id, [many, booked])!
+      expect(both.startsWith(`${bit} 의사랑 의원은 `)).toBe(true)
+      expect(both).toContain('의사랑 예약환자통계')
+    }
+    expect(howIn('c1', [many, booked])).toBeUndefined()
   }, SLOW)
 })
 

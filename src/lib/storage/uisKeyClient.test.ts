@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/browser', () => ({
 
 const KEY = 'e'.repeat(64)
 const PAIR = 'c'.repeat(64)
-const SETTINGS = { pair: PAIR, rx_groups: [{ id: 'g1' }], sunap: null, picks: [{ code: 'A', name: '가상' }], lines: [], stay: [], stock_codes: ['D4', 'E5'] }
+const SETTINGS = { pair: PAIR, rx_groups: [{ id: 'g1' }], sunap: null, picks: [{ code: 'A', name: '가상' }], lines: [], stay: [], stock_codes: ['D4', 'E5'], injection_codes: ['A49'] }
 const reply = (data: unknown, error: unknown = null) => rpc.mockImplementation(() => Promise.resolve({ data, error }))
 
 beforeEach(() => {
@@ -26,10 +26,10 @@ beforeEach(() => {
 })
 
 describe('uisKeyClient', () => {
-  it('AC-18118.2: 세션 없는 클라이언트로 말하고, 설정은 한 번만 읽어 짝 값 · 재고 코드 · 설정 표에 답한다', async () => {
+  it('AC-18118.2: 세션 없는 클라이언트로 말하고, 설정은 한 번만 읽어 짝 값 · 재고 코드 · 정기 주사 코드 · 설정 표에 답한다', async () => {
     const client = uisKeyClient(KEY)
     expect(createClient.mock.calls).toEqual([['https://fake.example', 'anon-fake', { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }]])
-    expect(await client.settings()).toEqual({ pair: PAIR, stockCodes: ['D4', 'E5'] })
+    expect(await client.settings()).toEqual({ pair: PAIR, stockCodes: ['D4', 'E5'], injectionCodes: ['A49'] })
     expect((await client.from('stats_rx_groups').select('id').order('sort_order')).data).toEqual(SETTINGS.rx_groups)
     expect((await client.from('sunap_settings').select('x').maybeSingle()).data).toBeNull()
     expect((await client.from('stats_rx_picks').select('x').order('o').range(0, 999)).data).toEqual(SETTINGS.picks)
@@ -61,8 +61,13 @@ describe('uisKeyClient', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('AC-18108.6: 정기 주사 설정을 저장한 적이 없으면(null) 빈 목록이 아니라 null로 알린다', async () => {
+    reply({ ...SETTINGS, injection_codes: null })
+    expect(await uisKeyClient(KEY).settings()).toMatchObject({ injectionCodes: null })
+  })
+
   it('AC-18118.2: 거절되거나 모양이 틀리면 던지고, 설정 읽기도 실패다', async () => {
-    for (const [data, error] of [[null, { code: '42501' }], [[], null], [{ ...SETTINGS, pair: 'x' }, null], [{ ...SETTINGS, stock_codes: [1] }, null]] as const) {
+    for (const [data, error] of [[null, { code: '42501' }], [[], null], [{ ...SETTINGS, pair: 'x' }, null], [{ ...SETTINGS, stock_codes: [1] }, null], [{ ...SETTINGS, injection_codes: [1] }, null], [{ ...SETTINGS, injection_codes: undefined }, null]] as const) {
       reply(data, error)
       const client = uisKeyClient(KEY)
       await expect(client.settings()).rejects.toThrow()

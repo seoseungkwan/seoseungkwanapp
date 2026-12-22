@@ -327,11 +327,11 @@ describe('AC-18113.1 다른 PC에서 보기', () => {
     vi.mocked(listUisSpans).mockResolvedValue([{ span: { from: '2026-10-01', to: '2026-10-20' }, savedAt: SAVED_AT }])
     draw(withPull({ ...far(), picked: { from: '2026-09-02', to: '2026-09-20' }, pickedAt: 1 }))
     await ready()
-    await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith(expect.anything(), { from: '2026-09-02', to: '2026-09-20' }))
+    await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith({ from: '2026-09-02', to: '2026-09-20' }, undefined))
     const note = await screen.findByText('이 기간은 아직 안 불러왔어요')
     const card = note.closest('section')!
     fireEvent.click(within(card).getByRole('button', { name: '10월 1일 ~ 10월 20일' }))
-    await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith(expect.anything(), { from: '2026-10-01', to: '2026-10-20' }))
+    await waitFor(() => expect(loadUisSpans).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-20' }, undefined))
   })
 
   it('AC-18113.3 관리자가 보는 중이면 불러오기 단추와 도우미 받기가 없다', async () => {

@@ -75,7 +75,7 @@ export type CardSpec = {
 
 export type CompareHospital = { id: string; name: string; own: boolean; region: string }
 
-/** 고른 기간 저장본 */
+/** 고른 기간 저장본. uisarang = 의사랑 의원인데 할 수 있는 것 표가 든 저장본이 없음(있으면 ready) */
 export type SavedState = 'ready' | 'none' | 'old' | 'uisarang'
 
 /**
@@ -93,7 +93,8 @@ export type CompareSource = {
 export type HospitalState = { kind: 'wait' } | { kind: 'failed' } | ({ kind: 'ready'; data: BoardData } & CompareSource)
 
 export type TableCell = { hospitalId: string; cell: Cell; end: 'high' | 'low' | null; tone: 'good' | 'bad' | 'flat' }
-export type TableRow = { spec: CardSpec; item: BoardItem; note: string; mid: string | null; cells: TableCell[] }
+/** how = 의사랑 의원이 있어 [?] 글이 비트 글과 다를 때만(없으면 item.how) */
+export type TableRow = { spec: CardSpec; item: BoardItem; note: string; how?: string; mid: string | null; cells: TableCell[] }
 
 /** 의원 머리 칸. until = 날짜 칩 글('12/8까지') */
 export type HospitalHead = {

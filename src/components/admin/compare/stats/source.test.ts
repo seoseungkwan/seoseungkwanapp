@@ -9,7 +9,7 @@ import type { BoardTabId, CardModel, ItemId } from '@/types/statsBoard'
 import type { AnySpan, Span } from './period'
 import { comparePlan, stepsOf, type ReadStep } from './plan'
 import { compareReady, compareSources } from './source'
-import { cardOf, compareTab, exceptionsOf, faceOf, partsOf, serve, tabBoard, TAB_EXCEPTIONS, testClinic, TEST_TODAY, type ClinicName, type FakeClinic } from './testParts'
+import { cardOf, compareTab, exceptionsOf, faceOf, partsOf, serve, sharedUis, tabBoard, TAB_EXCEPTIONS, TEST_CAPS, testClinic, TEST_TODAY, type ClinicName, type FakeClinic } from './testParts'
 
 // 의원 하나의 줄 → 통계 탭 자료(spec compare-all TASK-8). 같은 줄로 통계 탭 길과 비교 길을 나란히 만들어 카드마다 견준다.
 // 이 기능의 숫자가 통계 탭과 같다는 약속은 이 시험이 지킨다 — 예외는 testParts.ts TAB_EXCEPTIONS 여덟뿐
@@ -380,11 +380,25 @@ describe('AC-12510.3 의사랑 의원', () => {
     expect(shown.filter((id) => !WANT.includes(id))).toEqual(['c11', 'c42', 'c45', 'c43'])
   }, SLOW)
 
-  it('의사랑 의원은 저장본과 처방 줄을 부르지 않는다', () => {
+  it('의사랑 의원은 처방 줄을 부르지 않는다', () => {
     for (const tab of TABS) {
-      expect(stepsOf(comparePlan(tab, LAST, TEST_TODAY), 'uisarang').some((step) => step.fn === 'snapshot' || step.kind === 'rx_codes' || step.kind === 'day_groups')).toBe(false)
+      expect(stepsOf(comparePlan(tab, LAST, TEST_TODAY), 'uisarang').some((step) => step.fn !== 'snapshot' && (step.kind === 'rx_codes' || step.kind === 'day_groups'))).toBe(false)
     }
   })
+
+  it('AC-18119.6: 올린 저장본에 할 수 있는 것 표가 있으면 그 저장본으로 그리고, 없으면(옛 저장본 · 표를 안 주는 서버) 저장본이 없는 의사랑 의원과 똑같다', () => {
+    const shared = sharedUis()
+    const plain = { ...shared, snapshots: shared.snapshots.map((row) => (row.part === 'board' ? { ...row, body: { v: 1 as const, totals: row.body.totals } } : row)) }
+    for (const tab of TABS) {
+      const got = compareTab(shared, tab, LAST)
+      expect(got).toMatchObject({ saved: 'ready', savedEnd: '2026-11-30' })
+      expect(got.data.notes).toEqual({ helperOld: false, uisarang: false, uisCaps: TEST_CAPS })
+      expect(compareTab(plain, tab, LAST), tab).toMatchObject({ saved: 'uisarang', savedEnd: null, monthsEnd: null, data: { notes: { uisarang: true } } })
+      expect(JSON.stringify(compareTab(plain, tab, LAST).data), tab).toBe(JSON.stringify(compareTab({ ...shared, snapshots: [] }, tab, LAST).data))
+      // 12달이 넘은 달은 저장본 열쇠가 없다
+      expect(compareTab(shared, tab, OLD).saved, tab).toBe('uisarang')
+    }
+  }, SLOW)
 })
 
 describe('AC-12510.8 저장본의 끝 날', () => {

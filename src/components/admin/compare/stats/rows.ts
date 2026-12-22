@@ -1,6 +1,7 @@
 import type { BoardSources } from '@/components/stats/board/collect'
 import { cardModel, NOT_READY } from '@/components/stats/board/models'
-import { itemById } from '@/components/stats/board/registry'
+import { uisCover } from '@/components/stats/board/models/uisCaps'
+import { itemById, uisHow } from '@/components/stats/board/registry'
 import { spanOf } from '@/components/stats/board/sources'
 import { codeKey } from '@/components/stats/view'
 import { addDays, addMonths, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
@@ -17,7 +18,8 @@ import type { CardSpec, Cell, CellInput, CompareHospital, HospitalHead, Hospital
 
 // 탭 하나의 표 줄 · 의원 머리 칸(spec compare-all design.md §8 · §9 · §10). 순수 함수이고 새 셈을 만들지 않는다:
 // 카드 모델(통계 탭) → 칸 값(cells) → 까닭(reasons) → 가운데값 · 높음/낮음(math)을 차례로 부르기만 한다.
-// MediAi 통계 묻기(spec mediai-stats)도 noneOf · lateEnd · dayEnd · modelOf로 같은 판정과 같은 모델을 쓴다
+// MediAi 통계 묻기(spec mediai-stats)도 noneOf · lateEnd · dayEnd · modelOf로 같은 판정과 같은 모델을 쓴다.
+// 저장본을 올린 의사랑 의원은 통계 탭과 같은 덮개 표(uisCover)로 못 세는 카드를 가린다(specs/uis-helper AC-18119.6)
 
 type Place = { hospital: CompareHospital; state: HospitalState }
 type Ready = Extract<HospitalState, { kind: 'ready' }>
@@ -102,10 +104,19 @@ function hasDays(id: ItemId, { src, data }: Ready): boolean {
   }
 }
 
+/** 저장본을 올린 의사랑 의원이 못 세는 카드의 까닭. 긴 글은 통계 탭 카드의 글이다. 셀 수 있거나 비트 의원이면 null */
+function coverOf(id: ItemId, { data }: Ready): { why: Why; long: string } | null {
+  const caps = data.notes.uisCaps ?? null
+  const note = caps === null ? null : uisCover(id, caps)
+  return note === null ? null : { why: '의사랑', long: [note.title, note.text].filter((one) => one !== '').join('. ') }
+}
+
 /** 카드 값보다 먼저 이기는 까닭(저장 안 됨 · 의사랑 · 옛 달)의 긴 글. 카드를 봐도 되면 null. 표 칸과 같은 판정이다(whyOf의 앞 셋) */
 export function noneOf(id: ItemId, state: Ready, when: When): string | null {
   const found = ITEMS.find(({ spec }) => spec.id === id)
   if (found === undefined) return null
+  const cover = coverOf(id, state)
+  if (cover !== null) return cover.long
   // 값이 나온 것으로 치면(out) whyOf는 앞 셋만 본다
   return whyOf({ spec: found.spec, saved: state.saved, hasDays: hasDays(id, state), out: { kind: 'text', big: '' }, model: NOT_READY, oldMonth: isOldMonth(when.span, when.today) })?.long ?? null
 }
@@ -134,7 +145,7 @@ function cellOf(spec: CardSpec, item: BoardItem, state: HospitalState, when: Whe
   if (state.kind !== 'ready') return { kind: state.kind }
   const input = inputOf(item, state)
   const out = spec.cell(input)
-  const why = whyOf({ spec, saved: state.saved, hasDays: hasDays(spec.id, state), out, model: input.model, oldMonth: isOldMonth(when.span, when.today) })
+  const why = coverOf(spec.id, state) ?? whyOf({ spec, saved: state.saved, hasDays: hasDays(spec.id, state), out, model: input.model, oldMonth: isOldMonth(when.span, when.today) })
   if (why !== null) return { kind: 'none', ...why }
   if (spec.shape === 'open' || out === null || out.kind === 'why') return { kind: 'open' } // whyOf가 null이면 값이 있거나 펼쳐 보기 줄이다
   const end = lateEnd(spec, state, when)
@@ -143,6 +154,14 @@ function cellOf(spec: CardSpec, item: BoardItem, state: HospitalState, when: Whe
 }
 
 // ── 줄 ───────────────────────────────────────────────────────
+
+/** 줄의 [?] 글이 비트 글과 다를 때만: 읽은 의원이 모두 의사랑 글이면 그 글, 섞였으면 비트 글 뒤에 의사랑 셈 방법을 붙인다 */
+function howOfRow(item: BoardItem, list: readonly Place[]): string | undefined {
+  const hows = list.flatMap(({ state }) => (state.kind === 'ready' ? [uisHow(item, state.data.notes.uisCaps)] : []))
+  const uis = hows.find((one) => one !== null)
+  if (uis === undefined || uis === null) return undefined
+  return hows.includes(null) ? `${item.how} 의사랑 의원은 이렇게 세요: ${uis.part}` : uis.whole
+}
 
 /** 그 탭의 줄(통계 탭 차례, 끝 묶음은 맨 뒤). 칸은 list 차례다. 건너뛰는 줄(c92)은 의원 칸 없이 안내 글 한 줄이라 칸을 만들지 않는다 */
 export function buildRows(a: { tab: BoardTabId; list: readonly Place[]; span: Span; today: string }): TableRow[] {
@@ -153,10 +172,12 @@ export function buildRows(a: { tab: BoardTabId; list: readonly Place[]; span: Sp
     const compared = spec.shape === 'num' && spec.tail !== true // 글 · 펼쳐 보기 · 끝 묶음은 견주지 않는다
     const mid = compared ? median(countedValues(cells)) : null
     const ends = compared ? endsOf(cells) : []
+    const how = howOfRow(item, a.list)
     return {
       spec,
       item,
       note: spec.note(words),
+      ...(how === undefined ? {} : { how }),
       mid: mid === null ? null : textOf(spec, mid),
       cells: cells.map((cell, i): TableCell => {
         const end = ends[i] ?? null
@@ -198,7 +219,7 @@ function chipOf({ hospital, state }: Place, cells: readonly Cell[]): HospitalHea
   if (state.kind === 'wait') return null
   if (state.kind === 'failed') return '못 읽음'
   if (state.saved === 'none') return '저장 안 됨'
-  if (state.saved === 'uisarang') return '의사랑'
+  if (state.src.clinic.emr === 'uisarang') return '의사랑' // 저장본을 올렸어도
   return cells.some((cell) => cell.kind === 'none' && cell.why === '도우미 옛 판') ? '도우미 옛 판' : null
 }
 

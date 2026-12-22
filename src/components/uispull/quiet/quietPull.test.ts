@@ -47,6 +47,7 @@ const SETTINGS = {
   lines: [],
   stay: [],
   stock_codes: ['D4'],
+  injection_codes: null,
 }
 const END: UisPullEnd = { end: 'done', code: null, days: ['2026-12-20', '2026-12-21'], files: 9, left: null, gaps: { rx: [{ code: 'Z9', name: '가짜 z' }], sheets: [] }, rsv: true }
 const ok = (data: unknown): HelperReplies => [{ type: 'result', data }]
