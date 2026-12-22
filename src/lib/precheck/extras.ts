@@ -191,11 +191,13 @@ export function visitExtra({ visit, medicaid, codes, picks, drafts, done, inBit,
   return { medicaid: false, notes, picks: [...recommended, ...typed] }
 }
 
-export type PendingExtra = { notes: { code: string; text: string }[]; dx: string[] }
+/** ifEmpty = 문구로 만든 글이다: 불러온 뒤 비트에 다른 글이 생겼으면 도우미가 바꾸지 않는다(AC-18506.7). 사람이 쓰거나 [문구로 바꾸기]를 누른 글에는 없다 */
+export type ExtraNoteItem = { code: string; text: string; ifEmpty?: true }
+export type PendingExtra = { notes: ExtraNoteItem[]; dx: string[] }
 
 /** 지금 보낼 것(AC-18505.1): 비트에 이미 있는 같은 글 · 넣은 글 · 길이를 넘은 글 · 못 채운 칸이 남은 글(AC-18511.5) · 넣은 상병은 뺀다. 비트에 다른 글이 있으면 보낸다(도우미가 바꾼다). 남은 것이 없으면 null */
 export function pendingExtra(extra: VisitExtra): PendingExtra | null {
-  const notes = extra.notes.filter((row) => cleanNote(row.text) !== '' && !row.sent && noteState(row.text, row.inBit) !== 'same' && !noteSize(row.text).over && noteHoles(row.text).length === 0).slice(0, MAX_EXTRA_NOTES).map(({ code, text }) => ({ code, text }))
+  const notes = extra.notes.filter((row) => cleanNote(row.text) !== '' && !row.sent && noteState(row.text, row.inBit) !== 'same' && !noteSize(row.text).over && noteHoles(row.text).length === 0).slice(0, MAX_EXTRA_NOTES).map(({ code, text, auto }) => ({ code, text, ...(auto ? { ifEmpty: true as const } : {}) }))
   const dx = extra.picks.filter((row) => row.on && !row.sent && !row.more).slice(0, MAX_EXTRA_DX).map((row) => row.code)
   return notes.length || dx.length ? { notes, dx } : null
 }

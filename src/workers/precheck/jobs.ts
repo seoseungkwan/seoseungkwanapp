@@ -12,7 +12,7 @@ import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMe
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { needFindings, type NeedResult } from '@/lib/precheck/needFindings'
 import { ownRules, readPairs } from '@/lib/precheck/ownDx'
-import { isExtraKey, readNoteCodes } from '@/lib/precheck/extras'
+import { isExtraKey, readNoteCodes, type ExtraNoteItem as ItemNote } from '@/lib/precheck/extras'
 import { runRules } from '@/lib/precheck/rules/engine'
 import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
@@ -407,7 +407,6 @@ const PRE_LEFT_REASON: Partial<Record<LeftReason, string>> = {
 
 /** 묶음 한 사람(명령 표 bit.input의 items). 화면을 지나지 않는다. replaces와 appends는 함께 싣지 않는다(도우미가 묶음을 거절한다, AC-6611.2) */
 type MemoItem = { visitKey: string; chart: string; name: string; date: string; memo: string; replaces?: string; appends?: string; checkedByHand?: true; notes?: ItemNote[]; dx?: string[]; extraOnly?: undefined }
-type ItemNote = { code: string; text: string }
 /** 메모는 넣지 않고 특정내역 · 상병만 넣는 사람(specs/dx-input AC-18505.2). 메모 글 · replaces · appends를 싣지 않는다(도우미가 묶음을 거절한다) */
 type ExtraItem = { visitKey: string; chart: string; name: string; date: string; extraOnly: true; notes?: ItemNote[]; dx?: string[]; memo?: undefined; checkedByHand?: undefined }
 type InputItem = MemoItem | ExtraItem

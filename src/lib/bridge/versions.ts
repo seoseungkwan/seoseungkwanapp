@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.31.4'
+export const LATEST_HELPER = '0.31.5'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -115,6 +115,11 @@ export const QUIET_HELPER = '0.30.0'
  * (옛 도우미는 모르는 칸으로 묶음 전체를 거절). 명령 이름은 그대로라 크롬 확장은 새 판이 없다. 청구메모 입력은 막지 않는다(MIN_HELPER는 그대로)
  */
 export const EXTRA_HELPER = '0.31.2'
+/**
+ * 문구로 만든 특정내역의 표시(bit.input notes의 ifEmpty, spec dx-input AC-18506.7)를 아는 도우미. 이보다 낮으면 문구로 글을 만들지 않는다(칸과 직접 쓰기는 그대로)
+ * (옛 도우미는 모르는 칸으로 묶음 전체를 거절)
+ */
+export const MADE_NOTE_HELPER = '0.31.5'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

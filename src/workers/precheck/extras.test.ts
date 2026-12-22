@@ -476,7 +476,8 @@ describe('REQ-18511 특정내역 문구', { timeout: 60_000 }, () => {
   it('AC-18511.5: 만든 글도 메모와 함께 보내고, 못 채운 칸이 있으면 보내지 않는다. 넣은 뒤에는 다시 보내지 않는다', async () => {
     const made = await withTpl()
     const { ticket, items } = await press(made)
-    for (const key of [A, B, C]) expect(inItems(items, key)?.notes, key).toEqual([{ code: 'la247', text: MADE }])
+    // 만든 글은 '비트가 비어 있을 때만'이라고 함께 알린다(AC-18506.7)
+    for (const key of [A, B, C]) expect(inItems(items, key)?.notes, key).toEqual([{ code: 'la247', text: MADE, ifEmpty: true }])
     await finish(made, ticket, items!.map((item) => ({ visitKey: item.visitKey, result: '완료', reason: '입력', ...(item.notes ? { extras: [NOTE('la247')] } : {}) })))
     expect(await first(made, A)).toMatchObject({ text: MADE, inBit: MADE, sent: true })
     expect((await viewOf(made)).targets.extras).toEqual({ notes: 0, dx: 0, only: [] })
@@ -488,7 +489,7 @@ describe('REQ-18511 특정내역 문구', { timeout: 60_000 }, () => {
 
   it('AC-18511.5: 보호환자도 만든 글을 보낸다', async () => {
     const made = await withTpl({ month: monthText({ medicaid: [A], lineNotes: [] }) })
-    expect(inItems((await press(made)).items, A)?.notes).toEqual([{ code: 'la247', text: MADE }])
+    expect(inItems((await press(made)).items, A)?.notes).toEqual([{ code: 'la247', text: MADE, ifEmpty: true }])
   })
 
   it('AC-18511.4: 고친 글만 작업 파일에 두고, [문구로 다시 만들기]나 만든 글과 같은 글은 고친 글을 지운다', async () => {

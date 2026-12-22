@@ -8,7 +8,7 @@ import { useDemo } from '@/components/demo/useDemo'
 import { ds } from '@/components/ui/classes'
 import { diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
-import { APPEND_HELPER, EXTRA_HELPER } from '@/lib/bridge/versions'
+import { APPEND_HELPER, EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { valueOnlyText } from '@/lib/precheck/memo/autoText'
 import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
@@ -484,6 +484,8 @@ function Panel(props: MemoPanelProps) {
   const canAppend = helperVersion !== undefined && compareVersions(helperVersion, APPEND_HELPER) >= 0
   /** 특정내역 · 상병은 도우미가 알 때만(EXTRA_HELPER 이상, specs/dx-input AC-18504.2) */
   const canExtra = helperVersion !== undefined && compareVersions(helperVersion, EXTRA_HELPER) >= 0
+  /** 문구로 글을 만드는 것은 '비트가 비어 있을 때만'을 아는 도우미부터(AC-18511.5) */
+  const canMake = canExtra && compareVersions(helperVersion, MADE_NOTE_HELPER) >= 0
   const codes = noteCodes?.codes ?? null
   // 청구 메모 학습(claim-learn·claim-memo-tune): 저장은 useLearned가 한다. 문구가 바뀌는 저장 뒤에는 ClaimScreen이 다시 점검하고(onLearned),
   // 학습 쪽 저장 뒤에는 다시 점검 없이 Worker에 새 학습을 넘긴다(onLearning, AC-9409.3). [약 확인] 답이 오면 메모를 다시 묻는다
@@ -574,8 +576,8 @@ function Panel(props: MemoPanelProps) {
    * 통로가 바뀌면 Worker가 이 기능을 끄므로(portChanged) 바뀐 때만 보내면 다시 켜지지 않는다. 옛 도우미면 보내지 않는다
    */
   const tellCodes = useCallback(() => {
-    if (canExtra) channel.tell({ type: 'noteCodes', on: true, codes: codes ?? [], hide: hiddenRules })
-  }, [channel, canExtra, codes, hiddenRules])
+    if (canExtra) channel.tell({ type: 'noteCodes', on: true, codes: (codes ?? []).map(({ tpl, ...row }) => (tpl && canMake ? { ...row, tpl } : row)), hide: hiddenRules })
+  }, [channel, canExtra, canMake, codes, hiddenRules])
   const tellCodesRef = useRef(tellCodes)
   tellCodesRef.current = tellCodes
   /** 고치는 중인 특정내역 문구를 고른 환자로 채워 본다(specs/dx-input AC-18511.6). 글은 화면에 그리기만 한다 */
@@ -1213,6 +1215,8 @@ function Panel(props: MemoPanelProps) {
               failed={noteCodes.failed}
               suggest={view.noteSuggest ?? []}
               oldHelper={!canExtra}
+              oldForMade={canExtra && !canMake}
+              previewFor={shownKey}
               onPut={noteCodes.put}
               onDrop={noteCodes.drop}
               onRetry={noteCodes.retry}

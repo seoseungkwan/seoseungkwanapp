@@ -63,7 +63,7 @@
 - Step: Phase 6
 - REQ: REQ-18511
 - AC: AC-18511.1, AC-18511.2, AC-18511.3, AC-18511.4, AC-18511.5, AC-18511.6
-- Files: supabase/migrations/20261222220000_note_templates.sql, supabase/claimNoteCodes.rls.test.ts, src/lib/precheck/**, src/lib/storage/claimNoteCodes*.ts, src/workers/precheck/**, src/types/precheck.ts, src/components/claim/**, src/lib/demo/**, src/components/demo/**, docs/ADR.md, docs/mockups/dx-input/**, CLAUDE.md
+- Files: supabase/migrations/20261222220000_note_templates.sql, supabase/claimNoteCodes.rls.test.ts, src/lib/precheck/**, src/lib/storage/claimNoteCodes*.ts, src/workers/precheck/**, src/types/precheck.ts, src/components/claim/**, src/lib/demo/**, src/components/demo/**, src/lib/forms/private*.ts, src/lib/bridge/**, helper/**, public/helper-update/latest.json, docs/ADR.md, docs/mockups/dx-input/**, CLAUDE.md
 - Tests: src/lib/precheck/extras.test.ts, src/lib/precheck/memo/noteText.test.ts, src/lib/storage/claimNoteCodes.test.ts, src/workers/precheck/extras.test.ts, src/components/claim/memo/NoteCodesPanel.test.tsx, src/components/claim/rows/ExtraBoxes.test.tsx, src/components/claim/memo/MemoPanel.extras.test.tsx
 - TDD: required
 

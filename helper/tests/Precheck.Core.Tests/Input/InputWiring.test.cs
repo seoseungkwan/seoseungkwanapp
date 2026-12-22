@@ -129,7 +129,7 @@ internal sealed class WiringRig : IDisposable
             };
             if (item.CheckedByHand) row["checkedByHand"] = true;
             if (item.Replaces != null) row["replaces"] = item.Replaces;
-            if (item.Notes.Count > 0) row["notes"] = item.Notes.Select(note => new { code = note.Code, text = note.Text }).ToList();
+            if (item.Notes.Count > 0) row["notes"] = item.Notes.Select(note => note.IfEmpty ? (object)new { code = note.Code, text = note.Text, ifEmpty = true } : new { code = note.Code, text = note.Text }).ToList();
             if (item.Dx.Count > 0) row["dx"] = item.Dx;
             if (item.ExtraOnly)
             {

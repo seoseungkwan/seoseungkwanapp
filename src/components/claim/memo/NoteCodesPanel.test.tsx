@@ -125,6 +125,10 @@ describe('REQ-18501 처방별 특정내역', () => {
     await open()
     expect(screen.getByRole('region', { name: '처방별 특정내역' }).textContent).toContain('도우미가 새 판(0.31.2)으로 바뀌면')
     expect(screen.getByRole('button', { name: '처방 더하기' })).toBeTruthy()
+    cleanup()
+    show({ oldForMade: true })
+    await open()
+    expect(screen.getByRole('region', { name: '처방별 특정내역' }).textContent).toContain('도우미가 새 판(0.31.5)으로 바뀌면 문구로 글이 만들어져요.')
   })
 })
 
@@ -230,5 +234,24 @@ describe('REQ-18511 문구', () => {
     fireEvent.change(field(), { target: { value: '{환자명}' } })
     await waitFor(() => expect(screen.queryByText('불러온 기간에 이 처방을 한 환자가 없어요.')).toBeNull())
     expect(onPreview).toHaveBeenCalledTimes(3)
+  })
+
+  it('AC-18511.6: 문구를 고치는 중에 다른 환자를 고르면 앞 환자의 글을 바로 치우고 새 환자로 다시 채운다', async () => {
+    const on = { onPut: vi.fn(async () => null), onDrop: vi.fn(async () => null), onRetry: vi.fn() }
+    const late: ((answer: { who: 'this'; text: string }) => void)[] = []
+    const onPreview = vi.fn(() => new Promise<{ who: 'this'; text: string }>((resolve) => late.push(resolve)))
+    const ui = (visit: string) => <NoteCodesPanel codes={CODES} failed={false} suggest={[]} oldHelper={false} previewFor={visit} onPreview={onPreview} {...on} />
+    const { rerender } = render(ui('a'))
+    await open()
+    await press('도수 고치기')
+    fireEvent.change(field(), { target: { value: TPL } })
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1))
+    await act(async () => late[0]({ who: 'this', text: '첫 환자 글' }))
+    expect(screen.getByText('첫 환자 글')).toBeTruthy()
+    rerender(ui('b'))
+    expect(screen.queryByText('첫 환자 글')).toBeNull()
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2))
+    await act(async () => late[1]({ who: 'this', text: '둘째 환자 글' }))
+    expect(screen.getByText('둘째 환자 글')).toBeTruthy()
   })
 })

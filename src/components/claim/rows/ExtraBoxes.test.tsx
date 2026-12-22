@@ -290,6 +290,13 @@ describe('REQ-18511 문구로 만든 글', () => {
     expect(notes().queryByRole('button')).toBeNull()
     expect(notes().queryByText('문구로 만든 글이에요. 고칠 수 있어요.')).toBeNull()
     cleanup()
+    // 만든 글을 넣은 뒤 고쳤으면 되돌릴 수 있다
+    one({ text: '고친 글', inBit: MADE })
+    expect(notes().getByRole('button', { name: '도수 문구로 다시 만들기' })).toBeTruthy()
+    cleanup()
+    one({ text: '', inBit: MADE })
+    expect(notes().queryByRole('button')).toBeNull()
+    cleanup()
     show({ notes: [{ code: '도수', name: '도수치료', text: '고친 글', made: MADE }] }, { locked: true })
     expect((notes().getByRole('button', { name: '도수 문구로 다시 만들기' }) as HTMLButtonElement).disabled).toBe(true)
   })

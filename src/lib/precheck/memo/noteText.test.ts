@@ -78,6 +78,105 @@ describe('AC-18511.3 레벨 · 회차 · 투여량 · 이름', () => {
   })
 })
 
+describe('AC-18511.3 틀린 글을 지어내지 않는다(검토에서 나온 차트 모양)', () => {
+  const T = '{한글방향} {한글부위}'
+
+  it.each([
+    [['neck pain', '도수치료 2회차, Rt SSNB'], '경추부'],
+    [['ESWT Lt elbow, 도수치료'], '[좌우 확인] [부위 확인]'],
+    [['ESWT Lt elbow, Rt shoulder, 도수치료'], '[좌우 확인] [부위 확인]'],
+    [['도수치료 Lt knee ESWT'], '[좌우 확인] [부위 확인]'],
+    [['목 통증', 'Rt SSNB', '도수치료 2회차'], '경추부'],
+  ])('AC-18511.3: 다른 시술의 부위 · 좌우를 가져오지 않는다 %j', (lines, text) => {
+    expect(made(T, lines)).toBe(text)
+  })
+
+  it.each([
+    [['도수치료 Lt knee Rt shoulder'], '좌측 슬관절, 우측 견관절'],
+    [['도수치료 Rt shoulder, neck'], '우측 견관절, 경추부'],
+    [['Rt knee, 도수치료 2회차'], '우측 슬관절'],
+    [['Rt/Lt knee 도수치료'], '양측 슬관절'],
+    [['도수치료 Rt shoulder, 도수치료 knee'], '우측 견관절, [좌우 확인] 슬관절'],
+    [['knee OA', 'Rt ANB'], '[좌우 확인] 슬관절'],
+    [['Rt knee OA', 'Lt knee sprain'], '[좌우 확인] 슬관절'],
+    [['Rt knee pain', 'knee OA'], '우측 슬관절'],
+  ])('AC-18511.3: 좌우는 그 부위에 붙은 것만 쓰고, 어긋나면 확인 칸이다 %j', (lines, text) => {
+    expect(made(T, lines)).toBe(text)
+  })
+
+  it.each([
+    [['손목이 아파서 도수치료 2회차'], '수근관절'],
+    [['발목은 호전', '도수치료'], '족관절'],
+    [['등 통증으로 타 정형외과 치료받음', '도수치료 2회차'], '[부위 확인]'],
+    [['뒷목이 뻐근', '도수치료'], '경추부'],
+    [['neck 도수치료'], '경추부'],
+    [['Rt femoral neck fx', '도수치료'], '[부위 확인]'],
+  ])('AC-18511.3: 한글 낱말을 다른 부위로 읽지 않는다 %j', (lines, text) => {
+    expect(made('{한글부위}', lines)).toBe(text)
+  })
+
+  it.each([
+    [['neck pain', '다음주 Rt shoulder 도수치료 예정'], '경추부 [회차 확인]'],
+    [['neck pain', '1주 뒤 도수치료 Rt shoulder 3회차'], '경추부 [회차 확인]'],
+    [['neck pain', 'Rt shoulder 도수치료 취소'], '경추부 [회차 확인]'],
+    [['도수치료 경추 2회차 시행, 1주 뒤 재내원'], '경추부 2회차'],
+    [['도수치료 경추 2회차 시행함', '다음 주 도수치료 Rt shoulder 3회차 예정'], '경추부 2회차'],
+  ])('AC-18511.3: 다음에 할 것 · 취소한 것 · 지난 것은 오늘 한 것이 아니다 %j', (lines, text) => {
+    expect(made('{한글부위} {회차}', lines)).toBe(text)
+  })
+
+  it.each([
+    ['도수치료 (5/10회차)', '[회차 확인]'],
+    ['도수치료 1-2회차', '[회차 확인]'],
+    ['도수치료 1.5회차', '[회차 확인]'],
+    ['도수치료 후 ESWT 3회차', '[회차 확인]'],
+    ['도수치료 경추 (ESWT 4회차)', '[회차 확인]'],
+    ['도수치료 후 3차 병원 의뢰', '[회차 확인]'],
+    ['도수치료 1회차 후 호전됨', '[회차 확인]'],
+    ['지난주 도수치료 1회차', '[회차 확인]'],
+    ['2회차 도수치료 경추', '2회차'],
+    ['도수치료 경추, 2회차', '2회차'],
+    ['도수치료(총 10회 중 3회차)', '3회차'],
+  ])('AC-18511.3: 회차가 또렷하지 않으면 확인 칸이다 %s', (line, text) => {
+    expect(made('{회차}', [line])).toBe(text)
+  })
+
+  it('AC-18511.3: 여러 레벨은 끝까지 쓴다. 자르거나 다른 시술의 레벨을 쓰지 않는다', () => {
+    const mbb = (line: string) => made('{좌우} {부위} {레벨}', [line], [rx('LA358', '척수신경후지내측지차단술')], [], ourClinicPhrases(), { code: 'LA358', name: 'MBB' })
+    expect(mbb('Rt L-MBB 3,4,5')).toBe('Rt lumbar 3,4,5')
+    expect(mbb('Lt C-MBB 4,5,6')).toBe('Lt neck 4,5,6')
+    expect(mbb('Rt SSNB, Lt C-MBB 4,5,6')).toBe('Lt neck 4,5,6')
+    expect(made('{레벨}', ['도수치료 L4,5'])).toBe('4,5')
+    expect(made('{레벨}', ['도수치료 L4/5'])).toBe('4-5') // 메모와 같은 표기로 쓴다
+    expect(made('{레벨}', ['도수치료 L4-5, L5-S1'])).toBe('4-5,L5-S1')
+    expect(made('{레벨}', ['도수치료 L4-5, 3회차'])).toBe('4-5')
+    expect(made('{레벨}', ['도수치료 요추 (MBB L4-5)'])).toBe('[레벨 확인]')
+  })
+
+  it('AC-18511.3: 처방 이름이 곧 부위인 시술(SSNB)은 다른 시술과 나란히 적어도 그 부위다. 좌우는 바로 앞에 붙은 것만이다', () => {
+    const ssnb = (line: string) => made(T, [line], [rx('LA247', '견갑상신경차단술')], [], ourClinicPhrases(), { code: 'LA247', name: '' })
+    expect(ssnb('Rt SSNB ANB')).toBe('우측 견관절')
+    expect(ssnb('ESWT Lt SSNB')).toBe('좌측 견관절')
+    expect(ssnb('SSNB Rt ESWT')).toBe('[좌우 확인] 견관절')
+  })
+
+  it('AC-18511.3: 좌우가 부위마다 다른데 문구에 부위 칸이 없거나 말이 섞이면 좌우를 말없이 버리지 않는다', () => {
+    const lines = ['도수치료 Rt shoulder, 도수치료 Lt knee']
+    expect(made('{한글방향} {부위} 통증', lines)).toBe('Rt shoulder, Lt knee 통증')
+    expect(made('{좌우} {한글부위} 통증', lines)).toBe('우측 견관절, 좌측 슬관절 통증')
+    expect(made('{한글방향} 통증', lines)).toBe('[좌우 확인] 통증')
+    expect(made('{좌우} {한글부위}', ['도수치료 Lt knee, 도수치료 shoulder'])).toBe('좌측 슬관절, [좌우 확인] 견관절')
+  })
+
+  it('AC-18511.3: 부상병 · 배제상병 하나만 있으면 주상병으로 쓰지 않는다', () => {
+    for (const m of [false, 'x'] as DxLine['m'][]) expect(made('{한글부위} {주상병}', ['호전 중'], undefined, [dx('M170', '무릎관절증', m)])).toBe('[부위 확인] [주상병 확인]')
+  })
+
+  it('AC-18511.3: 같은 코드가 두 줄이면 수량을 더하고 꼬리 숫자를 남기지 않는다', () => {
+    expect(made('{투여량}', [''], [rx('도수', '도수치료', 0.7), rx('도수', '도수치료', 0.1)])).toBe('0.8')
+  })
+})
+
 describe('AC-18511.3 글 다듬기', () => {
   it('AC-18511.3: 문구의 줄바꿈은 남기고 빈 자리로 겹친 빈칸은 하나로 줄인다. 자동 채움이 없는 문구는 그대로다', () => {
     expect(made('통증 부위: {좌우} {부위}\n{처방명}  시행함 .', ['도수치료 경추'])).toBe('통증 부위: neck\n도수치료 시행함.')

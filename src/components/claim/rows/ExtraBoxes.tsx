@@ -26,7 +26,7 @@ function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: 
   const holes = noteHoles(value)
   const kept = cleanNote(value) === note.text
   /** 비트에 다른 글이 있는데 우리 글이 비었으면 바꾸기, 고친 글이면 다시 만들기 */
-  const remake = note.made !== undefined && kept && note.text !== note.made && cleanNote(note.inBit ?? '') !== note.made ? (note.text === '' && state !== 'none' ? '문구로 바꾸기' : '문구로 다시 만들기') : null
+  const remake = note.made !== undefined && kept && note.text !== note.made && !(note.text === '' && cleanNote(note.inBit ?? '') === note.made) ? (note.text === '' && state !== 'none' ? '문구로 바꾸기' : '문구로 다시 만들기') : null
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-small text-ink-2">

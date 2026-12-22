@@ -286,7 +286,7 @@ describe('AC-18511 특정내역 문구', () => {
   })
 
   it('AC-18511.5: 만든 글도 쓴 글처럼 보내고, 보호환자도 같다. 넣은 뒤에는 다시 보내지 않는다', () => {
-    for (const medicaid of [false, true]) expect(pendingExtra(visitExtra(withTpl({ medicaid })))).toEqual({ notes: [{ code: '도수', text: MADE }], dx: [] })
+    for (const medicaid of [false, true]) expect(pendingExtra(visitExtra(withTpl({ medicaid })))).toEqual({ notes: [{ code: '도수', text: MADE, ifEmpty: true }], dx: [] })
     expect(pendingExtra(visitExtra(withTpl({ done: new Map([[KEY, MADE]]) })))).toBeNull()
     expect(pendingExtra(visitExtra(withTpl({ inBit: new Map([['도수', MADE]]) })))).toBeNull()
     expect(pendingExtra(visitExtra(withTpl({ inBit: new Map([['도수', '목 통증']]) })))).toBeNull()

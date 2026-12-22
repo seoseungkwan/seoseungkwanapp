@@ -33,7 +33,7 @@
 - `lib/precheck/extras.ts`(순수): 코드 모양 · 글 길이 · 상병 코드 다듬기 · 칸 열쇠(` note:내원번호|코드`, ` dx:내원번호`) · 넣을 것 고르기
 - `lib/precheck/shape.ts`: `medicaid` · `lineNotes` → `ClaimMonth.medicaid?: Set` · `lineNotes?: Map<내원번호, Map<코드, 글>>`
 - `workers/precheck/extras.ts` + `jobs.ts`: 화면 → Worker 메시지 `noteCodes` · `noteEdit` · `dxPick`. 적은 글과 고른 상병은 달 칸 `drafts`에, 넣은 것은 `done`에 빈칸으로 시작하는 열쇠로 둔다(붙임 기록과 같은 길. 내원번호와 겹치지 않고 옛 판 웹도 그대로 지나간다). 메모 보기 줄에 `extra: { medicaid, notes: [{code, name, text, inBit}], picks: [{code, name, n, more, on}] }`
-- 문구(REQ-18511): `NoteCode.tpl?`. 채우기는 메모 엔진 `noteText(visit, { code, name, tpl })`이 한다(부위 고르기 `pickSites` · 레벨 `levelGroups` · 골절 `fxOf`를 같이 쓰고, 마지막 메모 보기가 분석해 둔 진료 `learnCache`를 다시 쓴다). 만든 글은 저장하지 않고 볼 때마다 다시 만든다. 작업 파일에는 사람이 고친 글만 두고, 만든 글을 일부러 비운 것은 빈칸 한 자(` `)로 둔다. 고친 글이 만든 글과 같아지면 지운다. 화면 → Worker `noteRemake`(고친 글 버리기 · 비트 글을 문구로 바꾸기) · `notePreview`(보기 한 줄)
+- 문구(REQ-18511): `NoteCode.tpl?`. 채우기는 메모 엔진 `noteText(visit, { code, name, tpl })`이 한다(차트에서 부위 · 좌우 · 회차를 읽는 것은 `memo/noteRead.ts`: 메모의 `pickSites`는 줄 전체 · 이웃 줄에서 물려받아 청구 글에는 너그러워 쓰지 않는다. 레벨 표기 `levelGroups` · 골절 `fxOf`는 같이 쓰고, 마지막 메모 보기가 분석해 둔 진료 `learnCache`를 다시 쓴다). 만든 글은 저장하지 않고 볼 때마다 다시 만든다. 작업 파일에는 사람이 고친 글만 두고, 만든 글을 일부러 비운 것은 빈칸 한 자(` `)로 둔다. 고친 글이 만든 글과 같아지면 지운다. 화면 → Worker `noteRemake`(고친 글 버리기 · 비트 글을 문구로 바꾸기) · `notePreview`(보기 한 줄)
 - 화면: `components/claim/memo/NoteCodesPanel.tsx`(접힌 칸), `components/claim/rows/ExtraBoxes.tsx`(환자 상세 우리 메모 아래), `InputResults` 줄 아래 특정내역 · 상병 결과
 - 체험판은 지어낸 값으로 같은 칸을 보인다
 

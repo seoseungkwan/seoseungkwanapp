@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { insertToken, pieces } from '@/components/settings/phrases/tokenPieces'
 import { ds } from '@/components/ui/classes'
-import { EXTRA_HELPER } from '@/lib/bridge/versions'
+import { EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/versions'
 import { cleanNote, MAX_NOTE_NAME, NOTE_TOKENS, noteCodeProblem } from '@/lib/precheck/extras'
 import type { NoteCode, NoteSuggest } from '@/types/precheck'
 import { NOTE_CODE_PROBLEM } from './useNoteCodes'
@@ -29,12 +29,16 @@ export type NoteCodesPanelProps = {
   suggest: readonly NoteSuggest[]
   /** 도우미가 특정내역을 모르는 옛 판이다(AC-18504.2) */
   oldHelper: boolean
+  /** 칸은 되지만 문구로 글을 만들지는 못하는 판 */
+  oldForMade?: boolean
   /** 저장되면 null, 아니면 보일 글 */
   onPut(next: NoteCode, was?: string): Promise<string | null>
   onDrop(code: string): Promise<string | null>
   onRetry(): void
   /** 고치는 중인 문구를 채워 본다. 없으면(옛 도우미) 보기 줄이 없다. 답을 못 받으면 null */
   onPreview?(row: NoteCode & { tpl: string }): Promise<NotePreview | null>
+  /** 지금 고른 진료. 바뀌면 보기를 다시 채운다 */
+  previewFor?: string | null
 }
 
 /** 문구 칸(REQ-18511): 글 칸 + 자동 채움 단추 + 보기 한 줄 */
@@ -98,7 +102,7 @@ function TemplateBox({ value, onChange, preview }: { value: string; onChange(nex
   )
 }
 
-function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCode | null; codes: readonly NoteCode[]; onSave(next: NoteCode): Promise<string | null>; onCancel(): void; onPreview: NoteCodesPanelProps['onPreview'] }) {
+function CodeForm({ start, codes, onSave, onCancel, onPreview, previewFor }: { start: NoteCode | null; codes: readonly NoteCode[]; onSave(next: NoteCode): Promise<string | null>; onCancel(): void } & Pick<NoteCodesPanelProps, 'onPreview' | 'previewFor'>) {
   const [code, setCode] = useState(start?.code ?? '')
   const [name, setName] = useState(start?.name ?? '')
   const [tpl, setTpl] = useState(start?.tpl ?? '')
@@ -108,7 +112,7 @@ function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCo
   const words = cleanNote(tpl)
   const next: NoteCode = { code: code.trim(), name: name.trim(), ...(words ? { tpl: words } : {}) }
 
-  const [preview, setPreview] = useState<NotePreview | null>(null)
+  const [preview, setPreview] = useState<(NotePreview & { visit: string | null | undefined }) | null>(null)
   const ask = useRef(onPreview)
   ask.current = onPreview
   // 그대로 저장할 수 있는 문구만 묻는다. 늦게 온 앞 답은 버린다
@@ -119,13 +123,13 @@ function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCo
     const timer = setTimeout(async () => {
       const [askCode, askName, askTpl] = JSON.parse(asked) as [string, string, string]
       const answer = (await ask.current?.({ code: askCode, name: askName, tpl: askTpl })) ?? null
-      if (live) setPreview(answer)
+      if (live) setPreview(answer && { ...answer, visit: previewFor })
     }, PREVIEW_WAIT)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [asked])
+  }, [asked, previewFor])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -152,7 +156,8 @@ function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCo
           <input type="text" aria-label="이름" className={ds.input} autoComplete="off" maxLength={MAX_NOTE_NAME} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
       </div>
-      <TemplateBox value={tpl} onChange={setTpl} preview={preview} />
+      {/* 앞 환자의 글이 '지금 고른 환자'로 남지 않게, 그 진료로 채운 답만 보인다 */}
+      <TemplateBox value={tpl} onChange={setTpl} preview={preview?.visit === previewFor ? preview : null} />
       {error && (
         <p role="alert" className={ds.fieldError}>
           {error}
@@ -170,7 +175,7 @@ function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCo
   )
 }
 
-export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDrop, onRetry, onPreview }: NoteCodesPanelProps) {
+export function NoteCodesPanel({ codes, failed, suggest, oldHelper, oldForMade, onPut, onDrop, onRetry, onPreview, previewFor }: NoteCodesPanelProps) {
   const [open, setOpen] = useState(false)
   /** 적는 칸: 새 처방(start 없음)이나 고치는 처방. 누를 때마다 n이 바뀌어 칸을 새로 채운다 */
   const [form, setForm] = useState<{ start: NoteCode | null; n: number } | null>(null)
@@ -209,6 +214,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
             문구를 정해 두면 이 처방을 한 환자마다 특정내역 글이 저절로 만들어져요. 청구메모처럼 확인하고 [비트에 입력]을 누르면 함께 들어가요.
           </p>
           {oldHelper && <p className="px-5 text-small text-warning">도우미가 새 판({EXTRA_HELPER})으로 바뀌면 환자 칸에 특정내역 메모가 나와요. 새 판은 저절로 받아요.</p>}
+          {oldForMade && <p className="px-5 text-small text-warning">도우미가 새 판({MADE_NOTE_HELPER})으로 바뀌면 문구로 글이 만들어져요. 새 판은 저절로 받아요.</p>}
           {failed && (
             <div className="flex flex-wrap items-center gap-2 px-5">
               <p role="alert" className="text-small text-negative">
@@ -228,6 +234,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
                   codes={codes}
                   onCancel={() => setForm(null)}
                   onPreview={onPreview}
+                  previewFor={previewFor}
                   onSave={async (next) => {
                     const why = await onPut(next, form.start?.code)
                     if (why === null) setForm(null)

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dx-input",
-  "approved_at": "2026-12-22T11:57:31Z",
+  "approved_at": "2026-12-22T12:27:34Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6e50b1dfc652240d3d41956b58d9ffcd40659172386992cd0c885bacd810e8d3",
+  "spec_sha256": "36a3974fc424bfb5bf50e7312f78896846e399a21bba1b7024126a5546634622",
   "scope": [
     "CLAUDE.md",
     "docs/**",
@@ -53,6 +53,7 @@
     "src/lib/bridge/versions.ts",
     "src/lib/demo/**",
     "src/lib/errors.ts",
+    "src/lib/forms/private*.ts",
     "src/lib/precheck/**",
     "src/lib/precheck/extras*.ts",
     "src/lib/precheck/extras.test.ts",
