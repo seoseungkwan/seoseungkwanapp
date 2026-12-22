@@ -1,0 +1,15 @@
+{
+  "status": "approved",
+  "feature": "memo-learn-value",
+  "approved_at": "2026-12-22T20:17:51Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "c75c1580528a061af47d2be751e7c002ac9273d056624bc4135d03e4b6fd7f30",
+  "scope": [
+    "src/lib/precheck/memo/learn.test.ts",
+    "src/lib/precheck/memo/learn.ts",
+    "src/workers/precheck/jobs.ts",
+    "src/workers/precheck/learnJobs.test.ts",
+    "src/workers/precheck/learnJobs.ts"
+  ]
+}
