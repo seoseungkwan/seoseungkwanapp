@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ourClinicPhrases, type Phrases } from '@/lib/precheck/memo'
-import { applyLearned, autoLearn, autoTemplate, slotWords, waitKey, type LearnContext, type Slots } from '@/lib/precheck/memo/learn'
+import { applyLearned, autoLearn, autoTemplate, slotWords, waitKey, type LearnContext, type LineOrigin, type Slots } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWait, LearnWhen, MemoVisit } from '@/lib/precheck/memo/types'
 import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson, Visit, VisitMemo } from '@/types/precheck'
 import { createPrecheckJobs } from './jobs'
-import { firstLearnKinds, learnSetup, visitCodes } from './learnJobs'
+import { firstLearnKinds, learnSetup, shownOrigins, visitCodes } from './learnJobs'
 import { loadTables } from './tables'
 
 // 청구 메모 학습의 Worker 쪽(specs/claim-learn design.md 4·5·5-1·5-2·6·7·10절, TASK-5). 학습 함수(learn.ts)의 origins·autoTemplate·autoLearn과
@@ -35,16 +35,15 @@ const CTX: LearnContext = { codes: new Set(['LA358']), regions: new Set(['lumbar
 describe('AC-9301.1 applyLearned origins: 보이는 줄마다 바탕 엔진 줄과 쓴 학습', () => {
   const TEXT = '◈Rt MBB L4,5\n◈SNB\n\n◈PDNB'
 
-  it('AC-9301.1: 다섯째 값 origins를 주면 줄마다 {line, engine, rule}을 함께 준다(바꾼 줄 = 엔진 줄과 학습, 더한 줄 = 엔진 줄 없음, 뺀 줄은 없음)', () => {
+  it('AC-9301.1: 다섯째 값 origins를 주면 줄마다 {line, engine, rule}을 함께 준다(바꾼 줄 = 엔진 줄과 학습, 더한 줄 = 엔진 줄 없음, 뺀 줄은 없음), AC-18701.3: 뺀 끝 줄 앞의 빈 줄도 없다', () => {
     const rules = [rule({ when: { ...WHEN, regions: [] }, to: '{좌우} MBB {레벨} 시행' }), rule({ id: 'l0000a002', kind: 'add', from: '', to: '◈C-arm', after: 'SNB' }), rule({ id: 'l0000a003', kind: 'remove', from: 'PDNB', to: '' })]
     const result = applyLearned(TEXT, rules, CTX, undefined, 'origins')
-    expect(result.text).toBe('◈Rt MBB L4,5 시행\n◈SNB\n◈C-arm\n')
+    expect(result.text).toBe('◈Rt MBB L4,5 시행\n◈SNB\n◈C-arm')
     expect(result.used).toEqual(['l0000a001', 'l0000a003', 'l0000a002'])
     expect(result.origins).toEqual([
       { line: '◈Rt MBB L4,5 시행', engine: '◈Rt MBB L4,5', rule: 'l0000a001' },
       { line: '◈SNB', engine: '◈SNB', rule: null },
       { line: '◈C-arm', engine: null, rule: 'l0000a002' },
-      { line: '', engine: '', rule: null },
     ])
     expect(result.origins.map((origin) => origin.line).join('\n')).toBe(result.text)
   })
@@ -1412,5 +1411,28 @@ describe('AC-10707.3 · AC-10707.4 memoAutoOn: 고친 자리 [앞으로도 이�
       ['m22', 1, ['부위'], undefined],
       ['m24', 1, ['약'], undefined],
     ])
+  })
+})
+
+// ── learnJobs.ts: shownOrigins과 빈 줄(memo-blank-line) ──────────
+
+describe('AC-18703.1 shownOrigins: 빈 줄은 다른 줄 찾기에 영향을 주지 않는다', () => {
+  const learnOf = (origins: LineOrigin[], engine: string) => ({ engine, text: origins.map((origin) => origin.line).join('\n'), origins, used: ['l0000a001'], eligible: true }) as unknown as Parameters<typeof shownOrigins>[1]
+  const learn = learnOf([{ line: '◈IA 시행', engine: '◈IA', rule: 'l0000a001' }, { line: '', engine: '', rule: null }, { line: '사유.', engine: '사유.', rule: null }], '◈SSNB\n\n◈IA\n\n사유.')
+
+  it('AC-18703.1: 빈 줄로 시작하던 글도 다음 줄이 제 엔진 줄과 학습을 갖는다', () => {
+    expect(shownOrigins('\n◈IA 시행\n\n고친 사유.', learn)).toEqual([
+      { line: '', engine: '', rule: null },
+      { line: '◈IA 시행', engine: '◈IA', rule: 'l0000a001' },
+      { line: '', engine: '', rule: null },
+      { line: '고친 사유.', engine: null, rule: null },
+    ])
+  })
+
+  it('AC-18703.1: 빈 줄을 더 넣거나 빼도 줄마다 출처가 같다', () => {
+    const engines = (text: string) => shownOrigins(text, learn).filter((origin) => origin.line.trim()).map((origin) => [origin.engine, origin.rule])
+    const want = [['◈IA', 'l0000a001'], ['사유.', null]]
+    expect(engines('◈IA 시행\n사유.')).toEqual(want)
+    expect(engines('\n\n◈IA 시행\n\n\n사유.\n')).toEqual(want)
   })
 })

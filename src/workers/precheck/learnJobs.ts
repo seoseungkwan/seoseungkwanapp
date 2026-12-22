@@ -1,5 +1,6 @@
 import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
 import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LearnSkip, type LineOrigin, type SlotKey, type SlotWords } from '@/lib/precheck/memo/learn'
+import { activeGap } from '@/lib/precheck/memo/lineGap'
 import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
 import type { ValueKind } from '@/types/memoAuto'
 import type { ClaimMonth, FirstLearnBit, FirstLearnKind, LearnedTag, Tables, Visit, VisitMemo } from '@/types/precheck'
@@ -85,6 +86,7 @@ export function learnContext(visit: MemoVisit, setup: LearnSetup, extra: Overlay
     words: setup.words,
     ...(extra.facts ? { facts: extra.facts } : {}),
     ...(extra.today ? { today: extra.today } : {}),
+    lineGap: activeGap(setup.phrases.TPL),
   }
 }
 
@@ -121,6 +123,8 @@ export function shownOrigins(shown: string, learn: VisitLearn): LineOrigin[] {
   const cursors = pools.map(() => 0)
   return shown.split('\n').map((line) => {
     const key = line.trim()
+    // 빈 줄은 찾지 않는다: 고친 글과 지금 메모의 빈 줄 수가 달라도 그 뒤 줄이 제 출처를 찾게(memo-blank-line AC-18703.1)
+    if (!key) return { line, engine: '', rule: null }
     for (const [p, pool] of pools.entries()) {
       for (let i = cursors[p]; i < pool.length; i++) {
         if (pool[i].line.trim() !== key) continue

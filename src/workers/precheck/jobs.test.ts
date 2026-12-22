@@ -2587,6 +2587,30 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
     })
   })
 
+  describe('AC-18803.3 빈 줄만 달라 비트 글을 보이는 진료의 고침', () => {
+    const start = async () => {
+      const ours = rowOf(await viewOf(await ready()), A.key).text
+      const made = await ready({ bit: [memoRow(A, `${ours}\n`)] })
+      expect(rowOf(await viewOf(made), A.key)).toMatchObject({ text: `${ours}\n`, compare: '같음', done: true, edited: false })
+      return { made, ours }
+    }
+
+    it('AC-18803.3: 보이는 글을 그대로 두면 고친 글로 저장하지 않는다', async () => {
+      const { made, ours } = await start()
+      await made.jobs.fromScreen({ type: 'editMemo', visitKey: A.key, text: `${ours}\n` } satisfies PrecheckFromScreen)
+      expect(sends(made, 'store.save')).toEqual([])
+      expect(rowOf(await viewOf(made), A.key)).toMatchObject({ compare: '같음', edited: false })
+    })
+
+    it('AC-18803.3: 빈 줄만 고쳐 만든 글과 같아져도 저장되고 바꿔 넣을 사람에 든다', async () => {
+      const { made, ours } = await start()
+      await made.jobs.fromScreen({ type: 'editMemo', visitKey: A.key, text: ours } satisfies PrecheckFromScreen)
+      expect(sends(made, 'store.save')).toHaveLength(1)
+      expect(rowOf(await viewOf(made), A.key)).toMatchObject({ text: ours, compare: '다름', edited: true, done: false })
+      expect(itemIn(await press(made), A.key)).toMatchObject({ memo: ours, replaces: `${ours}\n` })
+    })
+  })
+
   describe('AC-018.17 달 칸의 저장 막힘', () => {
     it('AC-018.17: storeBlock이면 고쳐도 store.save를 부르지 않고 값은 메모리에 있다', async () => {
       const made = await ready()
@@ -3591,6 +3615,20 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       await stream(made.jobs, 'r1', memosJson([memoRow(A, '새 메모')]))
       await made.jobs.fromScreen({ type: 'loadPart', part: 'memos', id: 'r1', load: 1, run: 1 } satisfies PrecheckFromScreen)
       expect(itemIn(await press(made, 'retry'), A.key)?.replaces).toBe('새 메모')
+    })
+
+    it('AC-18803.4: [다시 하기] · [이어서 하기]는 빈 줄만 달라 비트 글을 보이는 사람도 본 글을 replaces로 싣는다', async () => {
+      const ours = rowOf(await viewOf(await threeOnly()), A.key).text
+      for (const what of ['retry', 'resume'] as const) {
+        const made = await threeOnly([memoRow(A, '처음 메모')])
+        const first = await press(made)
+        await finish(made, first.ticket, what === 'retry' ? { status: 'finished', results: [line(A, '건너뜀', '내원일 없음')] } : { status: 'stopped', code: 'E-INPUT-STOPPED', results: [line(A, '확인 필요', '미처리')] })
+        await made.jobs.fromScreen({ type: 'memoReloadStart', run: 1 } satisfies PrecheckFromScreen)
+        await stream(made.jobs, 'r1', memosJson([memoRow(A, `${ours}\n`)]))
+        await made.jobs.fromScreen({ type: 'loadPart', part: 'memos', id: 'r1', load: 1, run: 1 } satisfies PrecheckFromScreen)
+        expect(rowOf(await viewOf(made), A.key), what).toMatchObject({ compare: '같음', text: `${ours}\n` })
+        expect(itemIn(await press(made, what), A.key), what).toMatchObject({ memo: `${ours}\n`, replaces: `${ours}\n` })
+      }
     })
 
     it('AC-018.21: 보내기가 거절되면 번호만 답하고 다음에 또 누를 수 있다', async () => {

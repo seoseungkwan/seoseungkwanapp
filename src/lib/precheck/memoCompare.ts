@@ -20,6 +20,9 @@ export const isBlankMemo = (text: string): boolean => BLANK.test(text)
 /** 원본 MemoApproval.Matches: 윈도우 줄바꿈 CRLF만 LF로 맞춘다. 홀로 있는 CR·앞뒤 공백·유니코드 조합은 그대로다 */
 const lf = (text: string) => text.replaceAll('\r\n', '\n')
 
+/** 공백뿐인 줄을 뺀 글 */
+const filledLines = (text: string) => lf(text).split('\n').filter((line) => !isBlankMemo(line)).join('\n')
+
 /** 끝의 공백·줄바꿈을 뗀 글. C# string.TrimEnd()(char.IsWhiteSpace)와 같은 글자만 뗀다(isBlankMemo와 같은 글자) */
 export function trimMemoEnd(text: string): string {
   let end = text.length
@@ -108,7 +111,8 @@ function inBitOf(visit: Visit, source: MemoSource): string | undefined {
 
 /**
  * 진료마다 비교 상태. 메모를 만들지 않은 진료는 줄이 없다(AC-014.8). 승인은 지금 비트 메모와 같을 때만 친다: 글이 바뀌었으면 도우미가 어차피 건너뛴다(AC-037.2).
- * [바꾸지 않기]는 비교가 다름일 때만 친다: 같음·비트에 없음이면 바꿀 메모가 없어 표시와 상관없이 그 비교대로다(AC-018.14)
+ * [바꾸지 않기]는 비교가 다름일 때만 친다: 같음·비트에 없음이면 바꿀 메모가 없어 표시와 상관없이 그 비교대로다(AC-018.14).
+ * 고친 글이 아니고 빈 줄만 다르면 비트 글을 우리 글로 보고 같음이다(memo-blank-choice AC-18803.1): 빈 줄 모양을 바꿔도 이미 넣은 메모를 다시 넣자고 하지 않는다
  */
 export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoView[], source: MemoSource): VisitMemo[] {
   const viewOf = new Map(views.map((view) => [view.visitKey, view]))
@@ -117,9 +121,12 @@ export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoVi
     const view = viewOf.get(visit.key)
     if (!view) continue
     const inBit = inBitOf(visit, source)
-    const compare = compareMemo(view.text, inBit, source.appendedFrom?.get(visit.key))
-    const row: VisitMemo = { key: visit.key, date: visit.date, text: view.text, hasMemo: view.hasMemo, unfinished: view.unfinished, compare }
+    const exact = compareMemo(view.text, inBit, source.appendedFrom?.get(visit.key))
+    const kept = exact === '다름' && !view.edited && inBit !== undefined && filledLines(view.text) === filledLines(inBit) ? lf(inBit) : null
+    const compare = kept === null ? exact : '같음'
+    const row: VisitMemo = { key: visit.key, date: visit.date, text: kept ?? view.text, hasMemo: view.hasMemo, unfinished: view.unfinished, compare }
     if (inBit !== undefined && (compare === '같음' || compare === '다름')) row.inBit = inBit
+    if (kept !== null) row.gapOnly = true
     const approved = source.approved?.get(visit.key)
     if (compare === '다름' && approved !== undefined && compareMemo(approved, inBit) === '같음') row.approved = approved
     if (compare === '다름' && source.declined?.has(visit.key)) row.declined = true

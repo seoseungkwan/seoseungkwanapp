@@ -84,7 +84,7 @@ export const TABS: readonly { key: Tab; label: string }[] = [
   { key: 'auto', label: '저절로 바뀐 것' },
 ]
 
-const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'drugWrap', 'drugUnit', 'drugQty']
+const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'lineGap', 'drugWrap', 'drugUnit', 'drugQty']
 const PROC_KEYS = ['main', 'mainCentral', 'mainCentralCodes', 'mainPeripheral', 'mainPeripheralCodes', 'joinSameFrame', 'cpb', 'snb', 'icnb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'byProc', 'byRegion', 'fixedPhrases']
 // siteWords·tsEach: 부위로 알아볼 차트 말·건초내주사 부위마다 한 줄(claim-memo-tune AC-9420.13)
 const RULE_KEYS = ['sideMode', 'sideSpread', 'splitCpb', 'splitSnb', 'splitEach', 'kneeSetSkipIa', 'rename', 'sideByCode', 'siteNames', 'levelTight', 'siteWords', 'tsEach']

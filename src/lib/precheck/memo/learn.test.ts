@@ -218,6 +218,59 @@ describe('AC-9302.1 AC-9302.2 덧씌우기(applyLearned)', () => {
     })
   })
 
+  describe('REQ-18701 줄을 뺀 자리의 빈 줄(memo-blank-line)', () => {
+    const drop = (line: string, n = 1) => rule({ id: `l0000000${n}`, kind: 'remove', from: line })
+    const memo = (lines: string[], rules: LearnRule[]) => applyLearned(lines.join('\n'), rules, ctx(), undefined).text.split('\n')
+
+    it('AC-18701.1: 맨 위 줄을 빼면 빈 줄 없이 남은 첫 줄로 시작한다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('가')])).toEqual(['◈나', '', '사유'])
+      expect(memo(['◈가', '◈나', '', '◈다'], [drop('가'), drop('나', 2)])).toEqual(['◈다'])
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('가'), drop('나', 2)])).toEqual(['사유'])
+    })
+
+    it('AC-18701.2: 앞뒤에 빈 줄이 있는 가운데 줄을 빼면 빈 줄은 하나만 남는다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('나')])).toEqual(['◈가', '', '사유'])
+      expect(memo(['◈가', '', '◈나', '◈다', '', '사유'], [drop('나'), drop('다', 2)])).toEqual(['◈가', '', '사유'])
+    })
+
+    it('AC-18701.1·AC-18701.2: 뺀 줄 앞에 이미 쌓인 빈 줄도 맨 앞이면 없애고 가운데면 하나만 남긴다', () => {
+      expect(memo(['', '◈가', '', '◈나'], [drop('가')])).toEqual(['◈나'])
+      expect(memo(['◈가', '', '', '◈나', '', '사유'], [drop('나')])).toEqual(['◈가', '', '사유'])
+    })
+
+    it('AC-18701.2: 한쪽에만 빈 줄이 있으면 그 빈 줄은 그대로다', () => {
+      expect(memo(['◈가', '◈나', '', '사유'], [drop('나')])).toEqual(['◈가', '', '사유'])
+      expect(memo(['◈가', '', '◈나', '◈다'], [drop('나')])).toEqual(['◈가', '', '◈다'])
+    })
+
+    it('AC-18701.3: 맨 아래 줄을 빼면 남은 마지막 줄로 끝나고, 다 빼면 빈 글이다', () => {
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('사유')])).toEqual(['◈가', '', '◈나'])
+      expect(memo(['◈가', '', '사유'], [drop('가'), drop('사유', 2)])).toEqual([''])
+    })
+
+    it('AC-18701.3: 끝에 더하는 학습이 있으면 앞 빈 줄 하나를 두고 온다', () => {
+      const add = rule({ id: 'l00000009', kind: 'add', after: '', to: '새 줄' })
+      expect(memo(['◈가', '', '사유'], [drop('사유'), add])).toEqual(['◈가', '', '새 줄'])
+      expect(memo(['◈가', '', '사유'], [drop('가'), drop('사유', 2), add])).toEqual(['새 줄'])
+      expect(memo(['◈가', '◈나'], [drop('나'), add])).toEqual(['◈가', '새 줄'])
+    })
+
+    it('AC-18701.4: 뺀 줄이 없거나 그 자리에 더한 줄이 들어가면 빈 줄은 그대로다', () => {
+      const odd = ['', '◈가', '', '', '◈나', '']
+      expect(memo(odd, [rule({ from: '가', to: '다' })])).toEqual(['', '◈다', '', '', '◈나', ''])
+      const add = rule({ id: 'l00000009', kind: 'add', after: '나', to: '새 줄' })
+      expect(memo(['◈가', '', '◈나', '', '사유'], [drop('나'), add])).toEqual(['◈가', '', '새 줄', '', '사유'])
+      // 뺀 줄과 닿지 않은 빈 줄은 다듬지 않는다
+      expect(memo(['◈가', '◈나', '◈다', '', '', '사유'], [drop('가')])).toEqual(['◈나', '◈다', '', '', '사유'])
+    })
+
+    it('AC-18701.5: 줄 출처를 이은 글이 메모 글과 같다', () => {
+      const result = applyLearned(['◈가', '', '◈나', '', '사유'].join('\n'), [drop('나')], ctx(), undefined, 'origins')
+      expect(result.origins.map((origin) => origin.line).join('\n')).toBe(result.text)
+      expect(result.origins.map((origin) => origin.engine)).toEqual(['◈가', '', '사유'])
+    })
+  })
+
   it('AC-9302.1: 학습이 없거나 맞는 줄이 없으면 글은 한 글자도 같다', () => {
     expect(applyLearned(text, [], ctx(), undefined)).toEqual({ text, used: [] })
     expect(applyLearned(text, [rule({ from: 'SSNB {좌우}', to: 'x' })], ctx(), undefined)).toEqual({ text, used: [] })
@@ -1081,13 +1134,8 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(styled(`◈Lt knee ${long}`, `◈좌측 knee ${long}`)).toMatchObject({ from: '', to: '' })
   })
 
-  it.each([
-    ['부위 표기에 좌우를 넣음', '◈IA injection of - knee', '◈IA injection of - Lt knee'],
-    ['부위 표기에 다른 부위를 덧붙임', RT_IA, '◈IA injection of - Rt knee shoulder'],
-    ['고정 문구에 좌우를 넣음', MBB, '◈Lt L3,4 MBB 시행 (Rt C-arm)'],
-    ['고정 문구에 레벨을 넣음', MBB, '◈Lt L3,4 MBB 시행 (C-arm L5)'],
-  ])('AC-18601.4: %s — 엔진 줄에 없던 칸 글자는 그 환자 값일 수 있어 줄 틀 · 문장이 비었다', (_name, engine, edited) => {
-    expect(styled(engine, edited)).toMatchObject({ from: '', to: '' })
+  it('AC-18601.4: 부위 표기에 같은 부위의 다른 이름을 덧붙인 줄은 엔진 줄에 없던 칸 글자가 있어 줄 틀 · 문장이 비었다(style은 그대로)', () => {
+    expect(styled(RT_IA, '◈IA injection of - Rt knee(슬관절)')).toMatchObject({ from: '', to: '', style: { field: 'siteNames', to: 'knee(슬관절)' } })
   })
 
   it('AC-18601.5: autoLearn은 지금처럼 물음(style)만 싣고 후보에 넣지 않는다', () => {
@@ -1110,5 +1158,101 @@ describe('REQ-18601 모양 고침 [이 학습만]의 줄 틀과 문장', () => {
     expect(pinnedSlots('IA - Lt {부위}', W())).toEqual(['좌우'])
     expect(pinnedSlots('Lt L3,4 knee, ankle', W())).toEqual(['좌우', '레벨', '부위'])
     expect(pinnedSlots(IA_FROM, W())).toEqual([])
+  })
+})
+
+describe('REQ-18901 그 환자 값이 새로 든 고침은 모양 고침이 아니다(styleChange)', () => {
+  const KNEE = '◈IA injection of - knee'
+
+  it.each(['Lt knee', 'LT knee', 'lt. knee', '좌측 knee', '왼쪽 knee', 'knee (Rt)', 'right knee', 'Both knee', 'bilateral knee', 'R knee', 'knee L', '좌 knee', '양 knee', '양쪽 knee', 'r knee', 'l knee', 'R-knee', 'L-knee', 'knee-R', '좌무릎', '우무릎', '양무릎', '좌슬관절', '우슬관절', '양슬관절', '무릎(좌)', 'B/L knee', 'bilat knee'])(
+    'AC-18901.1: 부위 표기에 좌우를 넣은 고침(%s)은 null이다',
+    (word) => {
+      expect(styleChange(KNEE, `◈IA injection of - ${word}`, P())).toBeNull()
+    },
+  )
+
+  it('AC-18901.1: L-spine · L spine · L/S의 L과 허리 표기의 한 글자 L은 좌우가 아니다', () => {
+    for (const word of ['L-spine', 'L spine', 'L/S spine', 'LS-spine', 'L']) expect(styleChange('◈가상주사 lumbar 시행', `◈가상주사 ${word} 시행`, P({ siteNames: { ...SITE_FALLBACK, lumbar: 'lumbar' } }))).toMatchObject({ field: 'siteNames', from: 'lumbar', to: word })
+  })
+
+  it.each([
+    ['cervical', 'cervical C5,6'],
+    ['cervical', 'cervical c5-6'],
+    ['lumbar', 'lumbar 4,5'],
+    ['lumbar', 'lumbar S1'],
+    ['knee', 'knee, ankle'],
+    ['knee', 'knee & 발목'],
+    ['ankle', 'ankle foot'],
+    ['lumbar', 'L4.5'],
+    ['lumbar', 'lumbar L4L5'],
+    ['cervical', 'neck 5번'],
+    ['chest', '5th rib'],
+    ['hand', '3rd finger'],
+    ['hand', '엄지'],
+    ['hand', '2지'],
+    ['knee', 'knee 수부'],
+  ])('AC-18901.2: 부위 표기(%s)에 레벨 · 다른 부위를 넣은 고침(%s)은 null이다', (key, word) => {
+    const names = { ...SITE_FALLBACK, [key]: key }
+    expect(styleChange(`◈가상주사 ${key} 시행`, `◈가상주사 ${word} 시행`, P({ siteNames: names }))).toBeNull()
+  })
+
+  it('AC-18901.2: 바로 뒤에 회 · 주가 붙은 숫자, 좌골 · r/o는 그 환자 값이 아니다', () => {
+    for (const word of ['knee 2-3회', 'knee 4 주']) expect(styleChange('◈가상주사 knee', `◈가상주사 ${word}`, P())).toMatchObject({ field: 'siteNames', to: word })
+    for (const word of ['좌골', 'r/o hip']) expect(styleChange('◈가상주사 hip', `◈가상주사 ${word}`, P())).toMatchObject({ field: 'siteNames', to: word })
+  })
+
+  it.each(['(Rt C-arm)', '(C-arm, 좌측)', '(C-arm L5)', '(C-arm L4,5)', '(C-arm knee)', '(C-arm 어깨)', '(C-arm/L5)', '(C-arm L4L5)', '(C-arm B/L)', '(C-arm 수부에)', '(C-arm 상지에)', '(C-arm 엄지)', '(C arm knee)'])('AC-18901.3: 고정 문구에 좌우 · 레벨 · 부위를 넣은 고침(%s)은 null이다', (word) => {
+    expect(styleChange(MBB, MBB.replace('(C-arm guide 하에)', word), P())).toBeNull()
+  })
+
+  it('AC-18901.4: 그 환자 값이 새로 들지 않은 모양 고침은 지금 그대로다', () => {
+    expect(styleChange(IA, '◈IA injection of - Rt knee joint', P())).toMatchObject({ field: 'siteNames', from: 'knee', to: 'knee joint' })
+    expect(styleChange(IA, '◈IA injection of - Rt 슬관절', P())).toMatchObject({ field: 'siteNames', to: '슬관절' })
+    expect(styleChange(IA, '◈IA injection of - Rt 무릎', P())).toMatchObject({ field: 'siteNames', to: '무릎' })
+    expect(styleChange(MBB, MBB.replace('(C-arm guide 하에)', '(under C-arm)'), P())).toMatchObject({ field: 'fixedPhrases', from: 'C-arm guide 하에', to: 'under C-arm' })
+    for (const word of ['C arm guide 하에', 'C.arm guide 하에', 'C- arm 유도하에', 'Carm guide 하에', '정형외과 C-arm 하에', '아래 항목이 맞음']) expect(styleChange(MBB, MBB.replace('C-arm guide 하에', word), P())).toMatchObject({ field: 'fixedPhrases', from: 'C-arm guide 하에', to: word })
+    // 고정 문구의 한 글자 L · 양은 좌우가 아니다
+    expect(styleChange(MBB, MBB.replace('(C-arm guide 하에)', '(N/S 1 L 양 조절)'), P())).toMatchObject({ field: 'fixedPhrases' })
+    expect(styleChange(IA, '◈IA injection of - 우측 knee', P())).toMatchObject({ field: 'sideStyle' })
+    expect(styleChange('◈MBB L4,5,S1 both', '◈MBB L4-5-S1 both', P())).toMatchObject({ field: 'levelSep' })
+  })
+
+  it('AC-18901.4: 옛 글에 이미 있던 좌우 · 부위는 새 값이 아니다(잘못 든 좌우를 다듬거나 빼는 것도 된다)', () => {
+    const wrong = P({ siteNames: { ...SITE_FALLBACK, knee: 'Lt knee' } })
+    expect(styleChange('◈IA injection of - Lt knee', '◈IA injection of - Lt knee joint', wrong)).toMatchObject({ field: 'siteNames', to: 'Lt knee joint' })
+    expect(styleChange('◈IA injection of - Lt knee', '◈IA injection of - 좌측 knee joint', wrong)).toMatchObject({ field: 'siteNames', to: '좌측 knee joint' })
+  })
+})
+
+describe('REQ-18902 그런 줄은 이 환자 값만 고침으로 센다(learnLines · autoLearn)', () => {
+  it.each([
+    ['부위 표기에 좌우', '◈IA injection of - knee', '◈IA injection of - Lt knee'],
+    ['부위 표기에 다른 부위', IA, '◈IA injection of - Rt knee, ankle'],
+    ['고정 문구에 좌우', MBB, '◈Lt L3,4 MBB 시행 (Rt C-arm)'],
+    ['부위 표기에 다른 부위 이름', IA, '◈IA injection of - Rt knee shoulder'],
+    ['고정 문구에 빗금 뒤 레벨', MBB, '◈Lt L3,4 MBB 시행 (C-arm/L5)'],
+    ['부위 표기에 붙여 쓴 좌우', '◈IA injection of - knee', '◈IA injection of - 좌무릎'],
+  ])('AC-18902.1: %s를 넣은 줄은 물음 · 후보가 없고 값만 고침이다', (_name, engine, edited) => {
+    expect(learnLines(inputOf(engine, edited))).toEqual([expect.objectContaining({ skip: 'value', style: null, from: '', to: '' })])
+    expect(auto(engine, edited)).toMatchObject({ seen: [], style: [], lines: [], valueOnly: 1 })
+  })
+
+  it('AC-18902.2: 바뀐 글이 개인정보면 좌우 · 숫자가 함께 있어도 개인정보로 센다', () => {
+    for (const edited of ['◈IA injection of - Rt knee 010-1234-5678', '◈IA injection of - Rt knee Lt 가상환자01']) {
+      expect(skips(IA, edited)).toEqual(['personal'])
+      expect(auto(IA, edited)).toMatchObject({ seen: [], style: [], personal: 1, valueOnly: 0 })
+    }
+  })
+
+  it('AC-18902.2: 학습이 쓴 줄을 엔진 줄로 되돌린 것은 되돌림이고, 약 이름을 함께 넣은 것은 약 넣음이다', () => {
+    const engine = '◈IA injection of - Lt knee'
+    const drop = rule({ id: 'l00000009', from: 'IA injection of - {좌우} {부위}', to: 'IA injection of - {부위}', when: { codes: ['KK090'], regions: [], chartWords: [], withCodes: [], doctors: [] } })
+    const back = inputOf(engine, engine, { rules: [drop], when: { codes: ['KK090'], regions: [], chartWords: [], withCodes: [], doctors: [] } })
+    expect(back.shown).toBe('◈IA injection of - knee')
+    expect(learnLines(back)).toEqual([expect.objectContaining({ skip: 'revert', miss: 'l00000009' })])
+    expect(skips('◈IA injection of - knee', '◈IA injection of - Lt knee 가상덱사', { drugs: ['가상덱사'] })).toEqual(['drug'])
+    // 학습이 쓴 줄에 좌우와 약 이름을 함께 넣어도 그 학습 탓으로 세지 않는다
+    const when = { codes: ['KK090'], regions: [], chartWords: [], withCodes: [], doctors: [] }
+    expect(learnLines(inputOf(engine, '◈IA injection of - Rt knee 가상덱사', { rules: [drop], when, drugs: ['가상덱사'] }))).toEqual([expect.objectContaining({ skip: 'drug', miss: null })])
   })
 })

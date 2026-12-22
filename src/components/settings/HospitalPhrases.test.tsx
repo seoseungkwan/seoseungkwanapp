@@ -57,7 +57,8 @@ vi.mock('@/lib/supabase/browser', () => ({
 
 // 검사가 저절로 학습 칸(memoRules.autoLearn)을 틀렸다고 답하는 때(claim-memo-tune AC-9415.2). 화면은 그 칸에 참거짓만 넣으므로 이 시험에서만 검사 답을 바꾼다.
 // badAutoLearn이 꺼져 있으면 검사 그대로다. badTsEach(claim-memo-tune AC-9420.13)도 같다: 켜면 TPL.tsEach가 참인 값을 그 칸 오류로 답한다
-const memoCheck = vi.hoisted(() => ({ badAutoLearn: false, badTsEach: false }))
+// badLineGap(memo-blank-choice AC-18804.4)도 같다: 켜면 TPL.lineGap 'none'을 그 칸 오류로 답한다
+const memoCheck = vi.hoisted(() => ({ badAutoLearn: false, badTsEach: false, badLineGap: false }))
 vi.mock('@/lib/precheck/memo', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/precheck/memo')>()
   return {
@@ -65,6 +66,7 @@ vi.mock('@/lib/precheck/memo', async (importOriginal) => {
     validatePhrases: (value: unknown) => {
       const result = real.validatePhrases(value)
       if (memoCheck.badAutoLearn && result.ok && result.value.memoRules?.autoLearn === false) return { ok: false as const, errors: [{ path: 'memoRules.autoLearn', message: '켜기·끄기 값을 확인해 주세요.' }] }
+      if (memoCheck.badLineGap && result.ok && result.value.TPL.lineGap === 'none') return { ok: false as const, errors: [{ path: 'TPL.lineGap', message: '빈 줄은 네 가지 가운데에서 고르세요.' }] }
       if (memoCheck.badTsEach && result.ok && result.value.TPL.tsEach === true) return { ok: false as const, errors: [{ path: 'TPL.tsEach', message: '켜기·끄기 값을 확인해 주세요.' }] }
       return result
     },
@@ -124,6 +126,7 @@ beforeEach(() => {
   db.raceRow = null
   memoCheck.badAutoLearn = false
   memoCheck.badTsEach = false
+  memoCheck.badLineGap = false
   stats.fail = false
   stats.rows = []
   stats.calls = 0
@@ -1742,5 +1745,46 @@ describe('memo-auto [저절로 바뀐 것] 묶음', () => {
     expect(sent.TPL.mark).toBe('★')
     expect(note.before.TPL.mark).toBe(ourClinicPhrases().TPL.mark)
     expect(note.before).toEqual({ ...sent, TPL: { ...sent.TPL, mark: ourClinicPhrases().TPL.mark } })
+  })
+})
+
+describe('REQ-18804 빈 줄 고르기 저장', () => {
+  it("AC-18804.2: 고르고 [저장]하면 바뀐 부분에 '빈 줄' 줄이 보이고 TPL.lineGap이 저장된다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await user.selectOptions(await screen.findByLabelText('빈 줄'), '모두 붙여 쓰기')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(within(diff).getByRole('row', { name: '빈 줄 부위가 바뀔 때만 띄우기 (기본) 모두 붙여 쓰기' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().TPL.lineGap).toBe('none')
+  })
+
+  it('AC-18804.2: 첫째로 되돌려 저장하면 lineGap 칸이 없어진다', async () => {
+    const user = userEvent.setup()
+    const phrases = ourClinicPhrases()
+    phrases.TPL.lineGap = 'all'
+    db.row = { phrases, dx_links: [] }
+    render(<HospitalPhrases />)
+    const pick = (await screen.findByLabelText('빈 줄')) as HTMLSelectElement
+    expect(pick.value).toBe('all')
+    await user.selectOptions(pick, '부위가 바뀔 때만 띄우기 (기본)')
+    await saveAndConfirm(user)
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(Object.hasOwn(savedPhrases().TPL, 'lineGap')).toBe(false)
+  })
+
+  it('AC-18804.4: TPL.lineGap 오류면 저장하지 않고 기본 탭을 열어 그 칸 아래에 보인다', async () => {
+    const user = userEvent.setup()
+    memoCheck.badLineGap = true
+    render(<HospitalPhrases />)
+    await user.selectOptions(await screen.findByLabelText('빈 줄'), '모두 붙여 쓰기')
+    await openTab(user, '표기 규칙')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByRole('tab', { name: '기본' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByLabelText('빈 줄').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('빈 줄은 네 가지 가운데에서 고르세요.')).toBeTruthy()
+    expect(db.upserts).toEqual([])
   })
 })
