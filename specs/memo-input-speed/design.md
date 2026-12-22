@@ -37,9 +37,14 @@
 ## 8. 기록
 - `LogLine.FormatCounts(at, cmd, counts)`: 정해 둔 여덟 이름만, 값은 0 이상 정수. `DiagnosticLog.WriteCounts`. 창구 모드의 `ServeHost.cs`와 `Program.cs`는 고치지 않는다(다른 갈래가 고치는 중): 부품을 만드는 `InputParts` · `ServeInputCommands`가 기록을 스스로 연다. 여러 기록 개체가 같은 파일에 쓰므로 잠금은 프로세스에 하나다. 확인 창에서 기다린 시간은 빼려고 첫 진행 알림부터 잰다
 
+## 8-1. 칸 이름 기억 `ControlNames` · 메모 칸 기다림 `MemoSettle` (Core)
+- `ControlNames(read, isForms)`: 창마다 손잡이 → 이름. `Find(root, children, ids)`는 `children`(EnumChildWindows, 1ms 안)에 없는 손잡이를 잊고, 모르는 손잡이만 묻고, 찾은 칸은 이름을 한 번 더 확인한다. 하나라도 어긋나면 기억을 버리고 한 번 모두 묻는다
+- `UChartAutomation.FindAllByIds`가 이것만 부른다: 부르는 곳(칸 찾기 · 진료일 · 내원내역 · 지문)과 고르는 규칙(`Pick`)은 그대로다. 개체가 묶음마다 하나라 기억도 묶음까지다
+- `MemoSettle.Wait(read, clock)`: 0.1초마다 읽어 1초 그대로면 끝, 3초까지. `OpenPatient`가 연 뒤 칸을 다시 찾고 부른다(안내창 보기 안에서)
+
 ## 9. 바뀌지 않는 것
 - 열린 뒤 0.7초 그대로인지 보기(OpenWaiter. 화면이 그대로인 줄의 기다림만 2.5초 → 4초로 늘림, AC-18301.4), 환자 · 이름 · 진료일 두 번 확인, 저장 안 한 처방 창, 확인 창, 결과 문구, 내원내역 기간을 고치지 않음
 
 ## 10. 남는 위험
 - 비트가 검색을 뒤에서 하느라 0.5초 뒤에도 옛 목록이면 옛 줄이 열릴 수 있다. 열린 환자 확인에서 걸러지고 그 묶음은 지금 방식으로 돌아간다
-- 실제로 얼마나 빨라지는지는 진짜 비트에서만 안다. 8절 숫자로 본다
+- 찾아 여는 시간은 한 PC에서 진료 4건씩 쟀다(REQ-18306). 메모를 넣고 저장하는 시간과 다른 의원 PC는 8절 숫자로 본다
