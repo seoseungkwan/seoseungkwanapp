@@ -100,6 +100,8 @@ static class FakeBitProgram
             var hidden = Picker(""dtpFrom"", from, 360, mode);
             hidden.Visible = false;
             visits.Controls.Add(hidden);
+            // 안 보이는 칸은 핸들을 물어야 창이 생긴다
+            hidden.Handle.ToInt64();
         }
         var busy = new Timer { Interval = 100 };
         busy.Tick += delegate { visits.Text += "" .""; };
