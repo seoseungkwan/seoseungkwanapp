@@ -125,7 +125,8 @@
       "maxDays": 800,
       "args": {
         "from": { "type": "date" },
-        "to": { "type": "date" }
+        "to": { "type": "date" },
+        "report": { "type": "bool", "optional": true }
       }
     },
     "revenue.days": {

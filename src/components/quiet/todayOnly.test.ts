@@ -26,6 +26,11 @@ const okSet = (period: string) => ({
   notes: [],
 })
 
+type Report = { daily: ReturnType<typeof okSet>[]; monthly: ReturnType<typeof okSet>[] }
+const REPORT: Report = { daily: [okSet(TODAY), okSet(addDays(TODAY, -1))], monthly: [okSet(monthOf(TODAY)), okSet(addMonths(monthOf(TODAY), -1))] }
+/** 보고를 빼고 읽은 도우미의 답 */
+const NO_REPORT: Report = { daily: [], monthly: [] }
+
 /** [환자, 날, 코드, 첫 내원일] */
 type Line = readonly [number, string, string, string]
 const OLD = addDays(TODAY, -60)
@@ -39,7 +44,7 @@ const LINES: Line[] = [
   [3, TODAY, 'CC3', '2024-01-05'], // 이 기간 앞에 처음 온 재진
   [4, addDays(TODAY, -3), 'BB2', addDays(TODAY, -3)],
 ]
-function answer(from: string) {
+function answer(from: string, report = REPORT) {
   const lines = LINES.filter(([, day]) => day >= from)
   const visits = [...new Map(lines.map(([who, day, , first]) => [`${who}|${day}`, [chart(who), compact(day), 1, compact(first)] as const])).values()]
   const days = [...new Set(lines.map(([, day]) => day))].sort()
@@ -62,18 +67,25 @@ function answer(from: string) {
     patientDays: visits,
     codes: ['AA1', 'BB2', 'CC3'].filter((code) => lines.some((line) => line[2] === code)).map((code) => [code, `지어낸 ${code}`]),
     rows: lines.map(([who, day, code, first]) => [chart(who), compact(day), code, compact(first)]),
-    report: { daily: [okSet(TODAY), okSet(addDays(TODAY, -1))], monthly: [okSet(monthOf(TODAY)), okSet(addMonths(monthOf(TODAY), -1))] },
+    report,
   })
 }
-const todayLine = (from: string) => loadJob(answer(from), { from, to: TODAY, today: TODAY, closeToday: false, groups: GROUPS }).view.days!.find((day) => day.day === TODAY)!
+const ASK = { to: TODAY, today: TODAY, closeToday: false, groups: GROUPS }
+const todayOf = ({ view }: ReturnType<typeof loadJob>) => view.days!.find((day) => day.day === TODAY)!
 
 describe('오늘만 읽기', () => {
-  it('AC-18208.2: 오늘 줄의 환자 수 · 신환 · 재진 · 처방 · 묶음 숫자가 100일을 읽었을 때와 같다', () => {
+  it('AC-18208.2: 오늘 하루만, 보고 없이 읽은 오늘 줄의 환자 수 · 신환 · 재진 · 처방 · 묶음 숫자가 100일을 읽었을 때와 같다', () => {
     // 같은 처방 재방문(again)은 통계 탭만 쓰는 칸이고 오늘 줄에서는 아직 셀 수 없다
-    const long = { ...todayLine(FROM), again: undefined }
-    const short = { ...todayLine(TODAY), again: undefined }
+    const long = { ...todayOf(loadJob(answer(FROM), { ...ASK, from: FROM })), again: undefined }
+    const short = { ...todayOf(loadJob(answer(TODAY, NO_REPORT), { ...ASK, from: TODAY, report: false })), again: undefined }
     expect(long.totals).toMatchObject({ patients: 3, newPatients: 1, returning: 2 })
     expect(long.groups).toHaveLength(2)
     expect(short).toEqual(long)
+  })
+
+  it('AC-18208.2: 빈 보고는 빼 달라고 한 쪽만 받고, 빼 달라고 했는데 보고가 오면 틀린 답이다', () => {
+    const bad = expect.objectContaining({ code: 'E-BRIDGE-BAD-REPLY' })
+    expect(() => loadJob(answer(TODAY, NO_REPORT), { ...ASK, from: TODAY })).toThrow(bad)
+    expect(() => loadJob(answer(TODAY), { ...ASK, from: TODAY, report: false })).toThrow(bad)
   })
 })

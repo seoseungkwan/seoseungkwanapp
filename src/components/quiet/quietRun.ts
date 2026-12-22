@@ -121,7 +121,7 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
     const { todayFresh, todayNew } = await client.flags()
 
     /** 오늘까지의 날 줄 저장. 묶음을 읽지 못하면 저장하지 않는다(묶음 없는 날 줄로 덮지 않게 — 대시보드와 같은 규칙) */
-    const saveDays = async (lookback?: number): Promise<boolean> => {
+    const saveDays = async (): Promise<boolean> => {
       const { rx } = await readGroups()
       let saving: Promise<boolean> | undefined
       const read = await readBitDays({
@@ -129,7 +129,7 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
         open: (worker) => quietLane(lost, worker),
         createWorker: createStatsWorker,
         today,
-        lookback,
+        onlyToday,
         signal,
         groups: rx,
         onDays: (days, institutionCode) => {
@@ -140,7 +140,7 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
     }
 
     if (onlyToday) {
-      if ((todayNew || (await saveDays(0))) && !signal.aborted) await askKey(lost, 'done')
+      if ((todayNew || (await saveDays())) && !signal.aborted) await askKey(lost, 'done')
       return
     }
 

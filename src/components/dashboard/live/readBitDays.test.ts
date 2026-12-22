@@ -196,12 +196,12 @@ describe('readBitDays', () => {
       t.expectClosed()
     })
 
-    it('AC-18208.2: lookback 0이면 비트에서 오늘 하루만 읽는다', async () => {
+    it('AC-18208.2: onlyToday면 비트에서 오늘 하루만, 보고 숫자를 빼고 읽는다', async () => {
       const t = setup()
-      await readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, lookback: 0 })
+      await readBitDays({ runtime: t.runtime, createWorker: t.createWorker, today: TODAY, onlyToday: true })
       const stream = t.port.sent[2]
-      expect(stream.args).toEqual({ from: TODAY, to: TODAY })
-      expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: TODAY, to: TODAY, today: TODAY, closeToday: false, groups: [] }])
+      expect(stream.args).toEqual({ from: TODAY, to: TODAY, report: false })
+      expect(t.loads).toEqual([{ type: 'load', streamId: stream.id, from: TODAY, to: TODAY, today: TODAY, closeToday: false, groups: [], report: false }])
       t.expectClosed()
     })
   })

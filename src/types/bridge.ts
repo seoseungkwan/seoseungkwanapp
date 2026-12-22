@@ -63,7 +63,8 @@ export type ArgsMap = {
         q?: string
       })
     | (Period & { kind: 'kakao'; ask: KakaoAsk })
-  'stats.rows': Period
+  // report: false = 보고 네 벌을 빼고 읽는다(spec quiet-upload AC-18208.2, 도우미 0.30.0부터). 그 도우미가 스스로 연 쪽만 쓴다
+  'stats.rows': Period & { report?: false }
   // qty: 도우미 0.28.0부터 날 단위 처방 줄에 총투여량 칸(spec inv-bit-out). 통로가 판을 보고 더한다
   'revenue.days': Period & { qty?: boolean }
   'sheet.status': Empty

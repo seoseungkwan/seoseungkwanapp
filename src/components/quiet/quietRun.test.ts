@@ -286,7 +286,7 @@ describe('runQuiet', () => {
       expect(runUpload).not.toHaveBeenCalled()
       expect(access.readPlan).not.toHaveBeenCalled()
       expect(readBitDays).toHaveBeenCalledTimes(1)
-      expect(readBitDays.mock.calls[0]![0]).toMatchObject({ lookback: 0, groups: RX })
+      expect(readBitDays.mock.calls[0]![0]).toMatchObject({ onlyToday: true, groups: RX })
       expect(saveBitDays).toHaveBeenCalledTimes(1)
       expect(asks()).toEqual(['read', 'done'])
     })
@@ -311,7 +311,7 @@ describe('runQuiet', () => {
 
     it('AC-18208.2: 하루 네 때의 쪽은 지금처럼 100일을 읽는다', async () => {
       await runQuiet()
-      expect(readBitDays.mock.calls[0]![0].lookback).toBeUndefined()
+      expect(readBitDays.mock.calls[0]![0].onlyToday).toBe(false)
     })
   })
 })
