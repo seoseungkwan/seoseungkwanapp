@@ -208,8 +208,10 @@ describe('QuietUpload', () => {
       const helper = helperWith(KEY)
       render(<QuietUpload />)
       await closed()
-      expect(names()).toEqual(['key_upload_settings', 'key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days'].filter((name) => names().includes(name)))
+      expect(names()).toEqual(['key_upload_settings', 'key_helper_seen', 'key_stats_day_marks', 'key_stats_month_marks', 'key_save_dash_days'].filter((name) => names().includes(name)))
       expect(names()).toContain('key_save_dash_days')
+      // specs/helper-status AC-18402.1: 창구의 인사로 안 판을 열쇠와 함께만 적는다
+      expect(server.sent.filter(({ name }) => name === 'key_helper_seen').map(({ args }) => args)).toEqual([{ p_key: KEY, p_version: expect.stringMatching(/^\d+\.\d+\.\d+$/) }])
       expect(requestLoad.mock.calls.map(([, req]) => [(req as DateRange).from, (req as DateRange).to])).toEqual([[TODAY, TODAY]])
       expect(doneAt).toEqual([server.sent.length])
       expect(helper.sockets.every((socket) => socket.phase === 'closed')).toBe(true)

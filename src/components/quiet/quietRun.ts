@@ -6,6 +6,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { QUIET_HELPER } from '@/lib/bridge/versions'
 import type { WorkerLike } from '@/lib/bridge/workerSink'
 import { openHelper, type HelperLane } from '@/lib/helperLink/connect'
+import { noteQuietHelper } from '@/lib/storage/helperSeen'
 import { keyClient } from '@/lib/storage/keyClient'
 import type { BridgeState } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
@@ -19,6 +20,7 @@ import { keyAccess } from './keyAccess'
 // - 통로가 끊기거나 자리를 못 받으면(도우미가 사람에게 비킴) 그 자리에서 멈춤(signal)을 알리고 새로 붙지 않는다. 묻는 것이 없는 동안
 //   (Worker 계산 · 서버 저장 중)에도 통로 상태로 안다. runUpload는 오류 번호 없이 잡음만 놓는다(AC-18205.5)
 // - 진료 시간에는 오늘 줄만 올리는 쪽(onlyToday, REQ-18208)을 자주 연다: 비트에서 오늘 하루만 읽고 통계 · 매출 · 통째 저장은 하지 않는다
+// - 열쇠가 정해지면 인사로 안 도우미 판을 그 병원 줄에 적는다(관리자의 '도우미' 칸, specs/helper-status AC-18402.1)
 // 열쇠는 이 함수의 메모리에만 있다. 화면 · 주소 · 저장소 · console에 쓰지 않는다
 
 const KEY_SHAPE = /^[0-9a-f]{64}$/
@@ -52,12 +54,13 @@ function quietLane(lost: AbortController, worker?: WorkerLike): HelperLane {
   }
 }
 
-/** 열쇠 자리에 한 번 묻는다. 붙지 못하면 null */
-async function askKey(lost: AbortController, uploadKey: 'read' | 'done'): Promise<string | null> {
+/** 열쇠 자리에 한 번 묻는다. 붙지 못하면 key null. version = 인사로 안 도우미 판 */
+async function askKey(lost: AbortController, uploadKey: 'read' | 'done'): Promise<{ key: string | null; version?: string }> {
   const lane = quietLane(lost)
   try {
-    if ((await lane.hello()).state !== 'ready') return null
-    return (await lane.call('bit.check', { uploadKey })).uploadKey ?? null
+    const { state, helperVersion } = await lane.hello()
+    if (state !== 'ready') return { key: null }
+    return { key: (await lane.call('bit.check', { uploadKey })).uploadKey ?? null, version: helperVersion }
   } finally {
     lane.close()
   }
@@ -109,7 +112,8 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
     const lost = new AbortController()
     const { signal } = lost
     // 도우미가 켠 때가 아니면 빈 글자가 온다(사람이 직접 연 쪽)
-    let key = await askKey(lost, 'read')
+    const held = await askKey(lost, 'read')
+    let { key } = held
     const today = todayInKorea()
     if (key === NO_KEY && !onlyToday) {
       key = await newKey(lost, today)
@@ -118,7 +122,8 @@ export async function runQuiet({ onlyToday = false }: { onlyToday?: boolean } = 
     }
     if (key === null || !KEY_SHAPE.test(key)) return
     const client = keyClient(key)
-    const { access, readGroups } = await keyAccess(client)
+    // 끝을 알리면 도우미가 창을 닫으므로 적기도 여기서 기다린다(던지지 않는다)
+    const [{ access, readGroups }] = await Promise.all([keyAccess(client), held.version ? noteQuietHelper(client, held.version) : undefined])
     const { todayFresh, todayNew } = await client.flags()
 
     /** 오늘까지의 날 줄 저장. 묶음을 읽지 못하면 저장하지 않는다(묶음 없는 날 줄로 덮지 않게 — 대시보드와 같은 규칙) */

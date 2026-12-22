@@ -55,6 +55,15 @@ describe('keyClient', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('AC-18402.4: 도우미 판 적기(key_helper_seen)는 이름 그대로 열쇠를 실어 보낸다. 로그인한 쪽 함수는 보내지 않는다', async () => {
+    const client = keyClient(KEY)
+    expect(client.rpc('key_helper_seen', { p_version: '0.30.0' })).toBe('답:key_helper_seen')
+    expect(rpc.mock.calls).toEqual([['key_helper_seen', { p_version: '0.30.0', p_key: KEY }]])
+    expect((await client.rpc('note_helper_seen', { p_version: '0.30.0', p_bit_mark: null })).error).toBeTruthy()
+    expect((await client.rpc('key_upload_plan')).error).toBeTruthy()
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-18205.4: 설정 표 다섯과 고른 묶음은 설정 묶음 한 번 읽기에서 답하고, 다른 표는 보내지 않고 거절한다', async () => {
     const client = keyClient(KEY)
     expect((await client.from('stats_rx_groups').select('id').order('sort_order')).data).toEqual(SETTINGS.rx_groups)

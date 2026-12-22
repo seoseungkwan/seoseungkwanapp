@@ -3,7 +3,7 @@ import { supabaseEnv } from '@/lib/supabase/env'
 
 // 올리기 열쇠로만 말하는 저장소 클라이언트 (specs/quiet-upload design.md 4절, ADR-100). 조용한 쪽(/quiet)만 쓴다.
 // 지금 있는 데스크 저장 코드(desk_* 함수와 설정 표 읽기)를 그대로 돌리려고, 부르는 이름만 열쇠 길로 바꾼다:
-//   rpc('desk_x') → key_x · rpc('save_dash_days') → key_save_dash_days (열쇠 p_key는 본문에만)
+//   rpc('desk_x') → key_x · rpc('save_dash_days') → key_save_dash_days · rpc('key_helper_seen')은 그대로 (열쇠 p_key는 본문에만)
 //   설정 표 다섯과 auto_upload_inj_group → key_upload_settings 한 번 읽기에서 답함
 // 그 밖의 함수 · 표는 서버로 보내지 않고 거절한다. 이 브라우저의 로그인 세션은 읽지도 쓰지도 않는다(관리자가 로그인돼 있어도 섞이지 않는다)
 
@@ -20,7 +20,7 @@ export type KeyFlags = {
 export type KeyClient = SupabaseClient & { flags(): Promise<KeyFlags> }
 
 const REFUSED: Reply = { data: null, error: { code: '42501' } }
-const RENAMED: Record<string, string> = { save_dash_days: 'key_save_dash_days' }
+const RENAMED: Record<string, string> = { save_dash_days: 'key_save_dash_days', key_helper_seen: 'key_helper_seen' }
 // 표 이름 → 설정 묶음의 칸
 const TABLES: Record<string, string> = {
   stats_rx_groups: 'rx_groups',

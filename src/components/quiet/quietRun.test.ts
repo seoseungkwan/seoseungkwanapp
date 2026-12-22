@@ -6,7 +6,8 @@ import type { BridgeState } from '@/types/bridge'
 import { runQuiet } from './quietRun'
 
 // 조용한 쪽 차례 (specs/quiet-upload REQ-18205). 올리기 · 비트 읽기 · 저장은 가짜로 바꿔 무엇을 언제 부르는지만 본다. 처음부터 끝까지는 QuietUpload.test.tsx
-const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper, claimKey } = vi.hoisted(() => ({
+const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper, claimKey, noteQuietHelper } = vi.hoisted(() => ({
+  noteQuietHelper: vi.fn(),
   claimKey: vi.fn(),
   keyAccess: vi.fn(),
   keyClient: vi.fn(),
@@ -18,6 +19,7 @@ const { keyAccess, keyClient, runUpload, readBitDays, saveBitDays, openHelper, c
 vi.mock('./keyAccess', () => ({ keyAccess }))
 vi.mock('./claimKey', () => ({ claimKey }))
 vi.mock('@/lib/storage/keyClient', () => ({ keyClient }))
+vi.mock('@/lib/storage/helperSeen', () => ({ noteQuietHelper }))
 vi.mock('@/components/autoUpload/runUpload', () => ({ runUpload }))
 vi.mock('@/components/dashboard/live/readBitDays', () => ({ readBitDays }))
 vi.mock('@/components/dashboard/live/saveBitDays', () => ({ saveBitDays }))
@@ -284,6 +286,45 @@ describe('runQuiet', () => {
       await runQuiet()
       expect(claimKey).not.toHaveBeenCalled()
       expect(asks()).toEqual(['read', 'read'])
+    })
+  })
+
+  describe('도우미 판 적기 (specs/helper-status REQ-18402)', () => {
+    it('AC-18402.1: 열쇠가 있으면 인사로 안 판을 올리기 전에 한 번 적는다. 오늘만 올리는 쪽 · 방금 받은 열쇠도 같다', async () => {
+      await runQuiet()
+      expect(noteQuietHelper.mock.calls).toEqual([[client, '0.30.0']])
+      expect(noteQuietHelper.mock.invocationCallOrder[0]!).toBeLessThan(runUpload.mock.invocationCallOrder[0]!)
+      noteQuietHelper.mockClear()
+      client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true, todayNew: true })
+      await runQuiet({ onlyToday: true })
+      expect(noteQuietHelper.mock.calls).toEqual([[client, '0.30.0']])
+      noteQuietHelper.mockClear()
+      bridge.call.mockResolvedValue({ steps: [], registered: true, institutionCode: '1', uploadKey: 'none' })
+      claimKey.mockResolvedValue('9'.repeat(64))
+      await runQuiet()
+      expect(noteQuietHelper.mock.calls).toEqual([[client, '0.30.0']])
+    })
+
+    it('AC-18402.1: 끝 알림은 적기가 끝난 뒤다(도우미가 끝 알림 뒤 창을 닫는다)', async () => {
+      let noted = () => {}
+      noteQuietHelper.mockImplementationOnce(() => new Promise<void>((resolve) => (noted = resolve)))
+      client.flags.mockResolvedValue({ hasAppts: false, todayFresh: true, todayNew: true })
+      const running = runQuiet({ onlyToday: true })
+      await vi.waitFor(() => expect(noteQuietHelper).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(asks()).toEqual(['read'])
+      noted()
+      await running
+      expect(asks()).toEqual(['read', 'done'])
+    })
+
+    it('AC-18402.1: 열쇠가 없거나 판을 모르면 적지 않고, 판을 몰라도 올리기는 한다', async () => {
+      bridge.call.mockResolvedValueOnce({ steps: [], registered: true, uploadKey: '' })
+      await runQuiet()
+      bridge.hello.mockResolvedValue({ state: 'ready' })
+      await runQuiet()
+      expect(noteQuietHelper).not.toHaveBeenCalled()
+      expect(runUpload).toHaveBeenCalledTimes(1)
     })
   })
 
