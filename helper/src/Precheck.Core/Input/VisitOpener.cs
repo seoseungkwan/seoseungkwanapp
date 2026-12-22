@@ -250,7 +250,8 @@ public sealed class FirstListWait
 
 /// <summary>
 /// 원본 vendor/range_bridge RangeAutomation.OpenPatientRange의 줄 고리. 내원내역 날짜는 바꾸지 않는다: 비트 목록 칸은 읽을 수 없어,
-/// 차트번호로 검색된 줄을 위에서부터 차례로 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
+/// 차트번호로 검색된 줄을 차례로 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
+/// 어느 줄부터 열지는 PatientRows가 고른다(memo-input-speed): 재료가 없으면 원본처럼 위에서부터다. 맞는지는 늘 열린 화면으로 본다.
 /// </summary>
 public static class VisitOpener
 {
@@ -260,37 +261,48 @@ public static class VisitOpener
 
     /// <param name="pressUnsavedRx">저장 안 한 처방 창을 눌러도 되는가(AC-017.12). 쓰다 멈춘 사람과 같은 묶음의 그 뒷사람이면 false다.</param>
     /// <param name="firstWait">묶음의 첫 사람 앞 기다리기(AC-036.6). 없으면 기다리지 않는다.</param>
-    public static ChartOpenResult OpenRows(IVisitRowScreen screen, IWaitClock clock, long startedMs, int rows, int fullyVisible, string expChart, string expName, string expDate, bool pressUnsavedRx, FirstListWait? firstWait = null)
+    public static ChartOpenResult OpenRows(IVisitRowScreen screen, IWaitClock clock, long startedMs, int rows, int fullyVisible, string expChart, string expName, string expDate, bool pressUnsavedRx, FirstListWait? firstWait = null) =>
+        OpenRows(screen, clock, startedMs, new PatientRows(rows, null, expChart), fullyVisible, expChart, expName, expDate, pressUnsavedRx, firstWait);
+
+    /// <param name="rows">검색 한 번의 줄들. 앞서 연 줄의 진료일을 기억하므로 같은 환자의 다른 날에 이어 쓴다(AC-18303.2).</param>
+    public static ChartOpenResult OpenRows(IVisitRowScreen screen, IWaitClock clock, long startedMs, PatientRows rows, int fullyVisible, string expChart, string expName, string expDate, bool pressUnsavedRx, FirstListWait? firstWait = null)
     {
         if (screen == null) throw new ArgumentNullException(nameof(screen));
         if (clock == null) throw new ArgumentNullException(nameof(clock));
+        if (rows == null) throw new ArgumentNullException(nameof(rows));
 
         var tried = new List<string>();
-        var previous = 0;
+        var opened = new HashSet<int>();
         var stuckRun = 0;
-        for (var row = 0; row < rows; row++)
+        while (rows.Next(expDate, opened) is int row)
         {
             // 프로그램은 환자 한 명 열기를 180초까지 기다리므로, 150초가 지나면 이 환자만 건너뛴다.
             // 안내는 따랐을 때 다음 실행이 지나가야 한다(ChartRules.ListProblem): 처방코드 칸이 고른 코드와 다르거나, 시작일·종료일이 입력할 날을 다 담지 못하면 시작 전에 멈춘다.
             // '기간'·'날짜'는 쓰지 않는다: 원본 fatal 낱말이라 이 사람만이 아니라 묶음이 멈춘다(ChartRules.IsFatalOpenMessage).
-            if (row > 0 && clock.NowMs - startedMs > MaxPersonMs)
+            if (opened.Count > 0 && clock.NowMs - startedMs > MaxPersonMs)
             {
-                return ChartOpenResult.Failed($"검색된 {rows}줄 중 {row}줄을 열어봤지만 시간이 오래 걸려 멈췄습니다({expDate} 내원 못 찾음). 입력할 날이 모두 들어가게 내원내역 시작일·종료일을 좁히거나, 이 환자만 직접 입력해 주세요.");
+                return ChartOpenResult.Failed($"검색된 {rows.Count}줄 중 {opened.Count}줄을 열어봤지만 시간이 오래 걸려 멈췄습니다({expDate} 내원 못 찾음). 입력할 날이 모두 들어가게 내원내역 시작일·종료일을 좁히거나, 이 환자만 직접 입력해 주세요.");
             }
-            if (!ListVisible(screen, clock, row == 0 && firstWait != null ? firstWait.Take() : 0))
+            if (!ListVisible(screen, clock, opened.Count == 0 && firstWait != null ? firstWait.Take() : 0))
             {
                 return ChartOpenResult.Failed("U차트 내원내역 목록이 다른 창에 가려져 있습니다. 목록이 보이게 해 주세요.");
             }
             var beforeChart = ChartRules.Digits(screen.ReadIdentity().Chart);
             var beforeWork = screen.ReadWorkDate() ?? "";
-            var keyError = screen.OpenListRow(row, previous >= fullyVisible ? previous : 0);
+            opened.Add(row);
+            var keyError = screen.OpenListRow(row, rows.Previous >= fullyVisible ? rows.Previous : 0);
             if (keyError != null) return ChartOpenResult.Failed(keyError);
-            previous = row;
+            rows.Opening(row);
 
             var wait = OpenWaiter.Wait(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx);
             switch (wait.Result)
             {
                 case OpenWaitResult.Opened:
+                    // 화면이 그대로면 앞 내원이 아직 떠 있는 것일 수 있어 그 줄의 날짜로 기억하지 않는다
+                    if (!string.Equals(wait.WorkDate, beforeWork, StringComparison.Ordinal) || !string.Equals(ChartRules.Digits(expChart), beforeChart, StringComparison.Ordinal))
+                    {
+                        rows.Note(row, wait.WorkDate);
+                    }
                     if (string.Equals(ChartRules.Digits(wait.WorkDate), ChartRules.Digits(expDate), StringComparison.Ordinal))
                     {
                         return ChartOpenResult.Opened($"U차트에서 {expDate} 내원을 열었습니다.");
@@ -307,8 +319,8 @@ public static class VisitOpener
             if (stuckRun >= 2) return ChartOpenResult.Failed(Blocked);
         }
         return ChartOpenResult.Failed(tried.Count == 0
-            ? $"검색된 {rows}줄을 모두 열어봤지만 이 환자의 {expDate} 내원이 없었습니다. 직접 확인해 주세요."
-            : $"검색된 {rows}줄을 모두 열어봤지만 {expDate} 내원이 아니었습니다 (열린 진료일: {string.Join(", ", tried)}). 직접 확인해 주세요.");
+            ? $"검색된 {rows.Count}줄을 모두 열어봤지만 이 환자의 {expDate} 내원이 없었습니다. 직접 확인해 주세요."
+            : $"검색된 {rows.Count}줄을 모두 열어봤지만 {expDate} 내원이 아니었습니다 (열린 진료일: {string.Join(", ", tried)}). 직접 확인해 주세요.");
     }
 
     /// <summary>목록이 보이는가. waitMs가 있으면 그만큼 0.25초마다 다시 본다. 키는 누르지 않는다.</summary>

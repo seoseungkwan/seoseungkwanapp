@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+
+namespace Precheck.Core.Input;
+
+/// <summary>
+/// 차트번호 검색 한 번의 줄들. 연 줄의 진료일을 기억하고 다음에 열 줄을 고른다(AC-18302 · AC-18303.2).
+/// 고르기만 한다: 열린 환자와 진료일이 맞는지는 VisitOpener가 지금처럼 본다.
+/// </summary>
+public sealed class PatientRows
+{
+    private readonly InputPace? pace;
+    private readonly IReadOnlyList<string>? days;
+    private readonly string?[] known;
+
+    public PatientRows(int count, InputPace? pace, string chart)
+    {
+        Count = count;
+        this.pace = pace;
+        known = new string?[Math.Max(count, 0)];
+        var all = pace?.DaysOf(chart);
+        // 줄 수가 DB의 내원 수와 다르면(처방코드로 거른 목록 등) 짐작하지 않는다(AC-18302.3)
+        days = all != null && all.Count == count ? all : null;
+    }
+
+    public int Count { get; }
+
+    /// <summary>마지막으로 연 줄. 다음 줄로 갈 때 ↑로 되돌릴 수를 센다.</summary>
+    public int Previous { get; private set; }
+
+    /// <summary>다음에 열 줄. 이번에 연 줄(tried)은 다시 고르지 않는다. 더 없으면 null.</summary>
+    public int? Next(string date, ICollection<int> tried)
+    {
+        if (tried == null) throw new ArgumentNullException(nameof(tried));
+        var wanted = ChartRules.Digits(date);
+        for (var row = 0; row < Count; row++)
+        {
+            if (!tried.Contains(row) && known[row] == wanted) return row;
+        }
+        for (var row = 0; row < Count; row++)
+        {
+            if (tried.Contains(row) || known[row] != null || Guess(row) != wanted) continue;
+            pace?.UsedFast();
+            return row;
+        }
+        for (var row = 0; row < Count; row++)
+        {
+            if (!tried.Contains(row) && known[row] == null) return row;
+        }
+        return null;
+    }
+
+    /// <summary>그 줄을 열었다. 전에 기억한 날짜는 지운다: 무엇이 열렸는지는 화면을 보고 다시 적는다.</summary>
+    public void Opening(int row)
+    {
+        Previous = row;
+        known[row] = null;
+        pace?.CountRow();
+    }
+
+    /// <summary>그 줄에서 그날이 열렸다. 차례를 배우거나, 배운 차례와 다르면 짐작을 끈다.</summary>
+    public void Note(int row, string? day)
+    {
+        var digits = ChartRules.Digits(day);
+        if (digits.Length == 0) return;
+        known[row] = digits;
+        if (days == null || pace == null || pace.Order == VisitOrder.Off) return;
+
+        var oldest = ChartRules.Digits(days[row]) == digits;
+        var newest = ChartRules.Digits(days[Count - 1 - row]) == digits;
+        var fits = pace.Order == VisitOrder.OldestFirst ? oldest : pace.Order == VisitOrder.NewestFirst ? newest : oldest || newest;
+        if (!fits) pace.StopGuessing();
+        else if (oldest != newest) pace.Learn(oldest ? VisitOrder.OldestFirst : VisitOrder.NewestFirst);
+    }
+
+    private string? Guess(int row)
+    {
+        if (days == null || pace == null) return null;
+        switch (pace.Order)
+        {
+            case VisitOrder.OldestFirst:
+                return ChartRules.Digits(days[row]);
+            case VisitOrder.NewestFirst:
+                return ChartRules.Digits(days[Count - 1 - row]);
+            default:
+                return null;
+        }
+    }
+}
