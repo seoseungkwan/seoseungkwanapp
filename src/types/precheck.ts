@@ -375,10 +375,12 @@ export type LeftReason = 'done' | 'nomemo' | 'mark' | 'manual' | 'diff' | 'unrea
 export type ChartLineKind = 'subj' | 'exam' | 'dx' | 'img' | 'proc' | 'rx' | 'plan'
 /** 메모 목록에서 보이는 증상 한 줄(AC-2601.1): 원문(Visit.lines)과 종류. 종류를 모르면 null */
 export type ChartLine = { kind: ChartLineKind | null; text: string }
+/** 메모 목록에서 보이는 상병 한 줄(specs/dx-input AC-18510.1): 코드 · 이름 · 주/부/배제 */
+export type VisitDxLine = Pick<DxLine, 'c' | 'n' | 'm'>
 /** 메모 목록에서 보이는 처방 한 줄(AC-2601.2): 코드 사전 종류(시술·약제·기타)·짧은 이름·총투여량(못 읽으면 null)·급여 */
 export type RxRow = { kind: 'proc' | 'drug' | 'other'; code: string; name: string; short: string; qty: number | null; benefit: boolean }
 /** 대상 고르기에 넣는 진료 한 줄: 비교 상태 + 차트번호·이름·처방 코드·처방 이름·규칙 경고 있음 + 열린 줄에 보일 증상·처방내역(화면에만, 보내지 않는다) */
-export type TargetVisit = VisitMemo & { chart: string; name: string; rx: readonly string[]; rxNames: readonly string[]; warned: boolean; chartLines: readonly ChartLine[]; rxRows: readonly RxRow[]; /** 특정내역 메모 · 넣을 상병(specs/dx-input). 그 기능을 쓸 수 없으면 칸이 없다 */ extra?: VisitExtra }
+export type TargetVisit = VisitMemo & { chart: string; name: string; rx: readonly string[]; rxNames: readonly string[]; warned: boolean; chartLines: readonly ChartLine[]; rxRows: readonly RxRow[]; /** 그 진료(같은 내원번호 · 차트번호)의 상병(specs/dx-input AC-18510.1). 기간에 상병 자료가 없으면 칸이 없다 */ dxLines?: readonly VisitDxLine[]; /** 특정내역 메모 · 넣을 상병(specs/dx-input). 그 기능을 쓸 수 없으면 칸이 없다 */ extra?: VisitExtra }
 /**
  * 목록 한 줄. sameDay는 같은 사람 같은 날 진료 수, foundByPc는 도우미가 찾아낸 직접 입력(AC-018.13). chip은 입력할 사람에게만 있다.
  * done은 완료(완료 표시·입력 기록 done, 또는 비트 메모가 우리 메모와 같음, AC-3104.4). 복사로 완료해 자리를 지키는 줄은 입력할 사람에 있어도 done이 켜져 있고 입력 묶음에는 들지 않는다

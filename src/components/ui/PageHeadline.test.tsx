@@ -119,3 +119,11 @@ it('AC-17201.8: 크기를 주지 않으면 큰 머리말(hero = text-headline)�
   expectClasses(title, 'text-headline font-semibold text-ink')
   expect(title.classList.contains('text-headline-page')).toBe(false)
 })
+
+it('AC-18510.3: compact는 24px(text-heading-m) 한 줄이고 가운데로 맞추며 아래 여백이 없다', () => {
+  const { container } = render(<PageHeadline size="compact" aside={<button>파일 올리기</button>}>점검 결과</PageHeadline>)
+  const root = container.firstElementChild!
+  expectClasses(screen.getByRole('heading', { level: 1 }), 'text-heading-m font-semibold text-ink')
+  expectClasses(root, 'items-center')
+  expect([...root.classList].some((name) => name === 'items-end' || name.startsWith('mb-'))).toBe(false)
+})

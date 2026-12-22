@@ -383,7 +383,7 @@ describe('ui-mockb AC-17207.3 점검 결과 숫자 상자', () => {
     expect(list.queryByText('정상환자')).toBeNull()
   })
 
-  it('AC-17207.3: 위 요약 · 숫자 상자 → 규칙 거르기 · 찾기 한 줄 → 환자 표(제목 줄 오른쪽에 도구) + 자세히 → 카드 아래 오른쪽 다음 단추 차례다', () => {
+  it('AC-17207.3: 위 요약 · 숫자 상자 → 규칙 거르기 · 찾기 한 줄 → 환자 표(제목 줄 오른쪽에 도구) + 자세히 차례다. AC-18510.4: 다음 단추는 맨 위 카드의 요약 줄 오른쪽 끝에 하나만 있다', () => {
     render(
       <ResultStep
         visits={visits}
@@ -411,17 +411,18 @@ describe('ui-mockb AC-17207.3 점검 결과 숫자 상자', () => {
     // 도구는 표 카드 제목 줄 오른쪽(제목 '환자'와 같은 줄)
     const head = within(card).getByRole('heading', { name: '환자' }).parentElement!
     expect(head.contains(tools)).toBe(true)
-    // 다음 단추는 카드(와 자세히) 아래 오른쪽
-    expect(card.contains(next)).toBe(false)
-    expect(following(card, next)).toBe(true)
-    expect(classes(next.parentElement!)).toEqual(expect.arrayContaining(['flex', 'justify-end']))
+    // 다음 단추는 요약과 같은 줄 오른쪽 끝(숫자 상자 위)
+    expect(next.parentElement).toBe(summary.parentElement)
+    expect(following(summary, next)).toBe(true)
+    expect(following(next, box)).toBe(true)
+    expect(classes(next.parentElement!)).toEqual(expect.arrayContaining(['flex', 'justify-between']))
     expect(screen.getByText('경고A')).toBeTruthy() // 자세히 그대로
   })
 
   it('AC-17207.3: 진료가 없어도 요약 · 도구 · 다음 단추는 그대로 있다', () => {
     render(<ResultStep visits={[]} groups={[]} hasDx summary={<p>가상 요약 줄</p>} tools={<button type="button">가상 엑셀</button>} next={<button type="button">가상 다음</button>} />)
     expect(screen.getByText('이 기간에 진료가 없어요.')).toBeTruthy()
-    for (const name of ['가상 엑셀', '가상 다음']) expect(screen.getByRole('button', { name })).toBeTruthy()
+    for (const name of ['가상 엑셀', '가상 다음']) expect(screen.getByRole('button', { name }).closest('div.justify-between')?.contains(screen.getByText('가상 요약 줄'))).toBe(true)
     expect(screen.getByText('가상 요약 줄')).toBeTruthy()
   })
 })

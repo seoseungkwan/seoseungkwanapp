@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import type { ChartLine, ChartLineKind, DrugHoleUse, HoleChoice, HoleDrug, MemoTableRow, RxRow, TargetRow } from '@/types/precheck'
+import type { ChartLine, ChartLineKind, DrugHoleUse, HoleChoice, HoleDrug, MemoTableRow, RxRow, TargetRow, VisitDxLine } from '@/types/precheck'
 import { dayLabel } from '../dateList'
+import { dxRole } from './dxRole'
 import { LEFT_GROUPS } from './leftGroups'
 import { RowTags, type ListGroup } from './MemoList'
 
@@ -329,6 +330,44 @@ function ChartLines({ lines }: { lines: readonly ChartLine[] }) {
                 <tr key={index}>
                   <td className={kindCell(line.kind === 'proc')}>{line.kind ? LINE_LABEL[line.kind] : ''}</td>
                   <td className={`${td} whitespace-pre-wrap break-words text-ink`}>{line.text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** 그 진료의 상병 표: 구분 | 코드 | 상병명(specs/dx-input AC-18510.2). 차트 원문이 길어도 늘 보이게 줄지 않고, 칸의 60%를 넘으면 안에서 스크롤된다 */
+function DxLines({ lines }: { lines: readonly VisitDxLine[] | undefined }) {
+  return (
+    <section aria-label="상병" className="flex min-w-0 flex-col gap-1.5 lg:max-h-3/5 lg:shrink-0">
+      <h4 className={secTitle}>상병{lines && <span className={secCount}> {lines.length}개</span>}</h4>
+      {!lines?.length ? (
+        <p className={note}>{lines ? '이 진료에 상병이 없어요.' : '불러온 자료에 상병이 없어요.'}</p>
+      ) : (
+        <div className={tableBox}>
+          <table className={table}>
+            <colgroup>
+              <col className="w-16" />
+              <col className="w-18" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className={th}>구분</th>
+                <th className={th}>코드</th>
+                <th className={th}>상병명</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => (
+                <tr key={line.c}>
+                  <td className={kindCell(line.m === true)}>{dxRole(line)}</td>
+                  <td className={`${td} break-all font-semibold text-ink`}>{line.c}</td>
+                  <td className={`${td} break-words text-ink`}>{line.n}</td>
                 </tr>
               ))}
             </tbody>
@@ -723,7 +762,10 @@ export function MemoDetail(props: {
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 lg:contents">
           {why ?? (
             <>
-              <ChartLines lines={row.chartLines} />
+              <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+                <ChartLines lines={row.chartLines} />
+                <DxLines lines={row.dxLines} />
+              </div>
               <RxRows rows={row.rxRows} />
             </>
           )}

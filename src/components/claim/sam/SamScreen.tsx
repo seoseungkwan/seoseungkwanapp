@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
-import { ClaimNav } from '../ClaimNav'
+import { claimHead, ClaimNav } from '../ClaimNav'
 import { SamFiles } from './SamFiles'
 import { SamNotice } from './SamNotice'
 import { SamPairs } from './SamPairs'
@@ -25,8 +25,10 @@ export function SamScreen() {
   const [view, setView] = useState<View>('files')
   return (
     <div className="flex flex-col gap-4">
-      <PageHeadline>청구</PageHeadline>
-      <ClaimNav current="/claim/sam" />
+      <div className={claimHead}>
+        <PageHeadline size="compact">청구</PageHeadline>
+        <ClaimNav current="/claim/sam" />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-body text-ink-2">심평원에 보내기 전에 청구 파일(SAM)에서 깎일 만한 곳을 찾아요. 파일은 이 컴퓨터 안에서만 읽어요.</p>
         <div role="group" aria-label="SAM점검 안 메뉴" className={ds.segment.group}>

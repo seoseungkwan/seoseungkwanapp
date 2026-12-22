@@ -1154,7 +1154,7 @@ function Panel(props: MemoPanelProps) {
             aria-label="입력 도구"
             data-featured=""
             data-done={listCounts.all > 0 && listCounts.todo === 0 ? '' : undefined}
-            className={`${ds.panel} flex flex-col gap-3 overflow-clip px-5.75 py-5`}
+            className={`${ds.panel} flex flex-col gap-2 overflow-clip px-5.75 py-3`}
           >
             <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
               <ProgressRing done={listCounts.done} all={listCounts.all} />

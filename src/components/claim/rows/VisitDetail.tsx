@@ -4,12 +4,11 @@ import { cleanDx, OWN_DX } from '@/lib/precheck/ownDx'
 import type { DxPick } from '@/lib/precheck/sam/dxNames'
 import type { ClaimVisitView, DxLine, DxRow, VisitDxView } from '@/types/precheck'
 import { dayLabel } from '../dateList'
+import { dxRole } from './dxRole'
 import { FindingRows, type OwnDxEdit } from './FindingRows'
 
 // 환자 자세히(AC-013.3, 목업 화면 3 오른쪽 칸): 이름 → 처방·상병 → 추천 상병·상병 확인(claim-dx-suggest AC-16102.3, 덜 내리게) → 점검 경고. 줄은 props로만 받는다.
 // 아래에 메모 초안과 [메모 확인에서 고치기]가 있다(TASK-18). 메모를 만들지 않는 병원은 없다(AC-018.18)
-
-const DX_ROLE = (line: DxLine) => (line.m === true ? '주상병' : line.m === false ? '부상병' : line.m === 'x' ? '배제상병' : '상병')
 
 /** 추천 상병 칸에 줄마다 보일 수(claim-dx-suggest AC-16101.5). 더 있으면 마지막 줄이 '외 N개'다 */
 const SHOWN = 8
@@ -56,7 +55,7 @@ function dxTableRows(dx: VisitDxView, now: readonly DxLine[]): DxTableRow[] {
       item.list,
     )
     const ruled = hit ? undefined : matching(now, item.list)
-    rows.push({ code: item.code, name: item.name, recommend: item.list, now: hit ? DX_ROLE(hit) : ruled ? DX_ROLE(ruled) : '—', result: hit ? 'ok' : ruled ? 'ruledHint' : null, record: false })
+    rows.push({ code: item.code, name: item.name, recommend: item.list, now: hit ? dxRole(hit) : ruled ? dxRole(ruled) : '—', result: hit ? 'ok' : ruled ? 'ruledHint' : null, record: false })
   }
   return rows
 }
@@ -169,7 +168,7 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
-const dxNowText = (now: readonly DxLine[]) => (now.length ? now.map((line) => `${DX_ROLE(line)} ${line.c} ${line.n}`).join(' · ') : '없음')
+const dxNowText = (now: readonly DxLine[]) => (now.length ? now.map((line) => `${dxRole(line)} ${line.c} ${line.n}`).join(' · ') : '없음')
 
 /** 처방별 필요 상병 고치기(specs/claim-own-dx): 병원 규칙과 저장. 이 진료의 지금 상병(배제 말고)은 여기서 더한다 */
 export type VisitOwnDx = Omit<OwnDxEdit, 'picks'>

@@ -956,6 +956,7 @@ export function createPrecheckJobs(deps: {
   function targetVisits(rows: readonly VisitMemo[], visitOf: ReadonlyMap<string, Visit>): TargetVisit[] {
     const warned = new Set(lastCheck?.view.visits.filter((visit) => visit.findings.length > 0).map((visit) => visit.key))
     const kinds = lineKinds()
+    const hasDx = current?.hasDx === true
     return rows.map((row) => {
       const visit = visitOf.get(row.key)!
       const extra = extras.of(visit)
@@ -969,6 +970,7 @@ export function createPrecheckJobs(deps: {
         warned: warned.has(row.key),
         chartLines: chartLinesOf(visit, kinds.get(row.key)),
         rxRows: rxRowsOf(visit),
+        ...(hasDx ? { dxLines: visit.dx.map(({ c, n, m }) => ({ c, n, m })) } : {}),
       }
     })
   }

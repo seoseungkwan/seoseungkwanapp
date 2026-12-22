@@ -588,13 +588,52 @@ describe('AC-3105.5 증상·처방 표', () => {
     expect(within(rx).queryByRole('table')).toBeNull()
   })
 
+  it('AC-18510.2: 상병 표는 증상 · 차트 원문 바로 아래 같은 칸에 있고 구분 · 코드 · 상병명이 받은 차례 그대로다', () => {
+    show({ row: row({ chartLines: LINES, rxRows: RX, dxLines: [{ c: 'M901', n: '가상통증/ 가 부위', m: true }, { c: 'K902', n: '가상염', m: false }, { c: 'S903', n: '', m: 'x' }, { c: 'Z904', n: '가상 상태', m: null }] }) })
+    const dx = screen.getByRole('region', { name: '상병' })
+    expect(within(dx).getByRole('heading').textContent).toBe('상병 4개')
+    expect(within(dx).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['구분', '코드', '상병명'])
+    const rows = within(dx).getAllByRole('row').slice(1)
+    expect(rows.map(cells)).toEqual([
+      ['주상병', 'M901', '가상통증/ 가 부위'],
+      ['부상병', 'K902', '가상염'],
+      ['배제상병', 'S903', ''],
+      ['상병', 'Z904', '가상 상태'],
+    ])
+    expect(rows[0].querySelector('td')!.className).toContain('font-semibold')
+    expect(rows[1].querySelector('td')!.className).toContain('text-muted')
+    const chart = screen.getByRole('region', { name: '증상 · 차트 원문' })
+    expect(chart.nextElementSibling).toBe(dx)
+    expect(dx.parentElement!.children).toHaveLength(2)
+    // 차트 원문이 줄고 상병 표는 칸의 60%까지 늘 보인다
+    expect(dx.className.split(/\s+/)).toEqual(expect.arrayContaining(['lg:max-h-3/5', 'lg:shrink-0']))
+    expect(within(dx).getByRole('table').parentElement!.className).toContain('lg:overflow-y-auto')
+  })
+
+  it("AC-18510.2: 상병이 없으면 '이 진료에 상병이 없어요.', 상병 자료가 없으면 '불러온 자료에 상병이 없어요.'이고, [왜 이렇게?]를 열면 가려진다", () => {
+    show({ row: row({ dxLines: [] }) })
+    const dx = screen.getByRole('region', { name: '상병' })
+    expect(within(dx).getByRole('heading').textContent).toBe('상병 0개')
+    expect(within(dx).getByText('이 진료에 상병이 없어요.')).toBeTruthy()
+    expect(within(dx).queryByRole('table')).toBeNull()
+    cleanup()
+    show()
+    expect(within(screen.getByRole('region', { name: '상병' })).getByRole('heading').textContent).toBe('상병')
+    expect(screen.getByText('불러온 자료에 상병이 없어요.')).toBeTruthy()
+    cleanup()
+    show({ onWhy: vi.fn(), why: <section aria-label="가짜 출처 표">가짜 출처</section> })
+    expect(screen.queryByRole('region', { name: '상병' })).toBeNull()
+  })
+
   it('AC-3105.5: 두 표는 두 칸 아래에 2 : 3 너비로 나란히 있다', () => {
     full()
     const chart = screen.getByRole('region', { name: '증상 · 차트 원문' })
     const rx = screen.getByRole('region', { name: '처방내역' })
-    expect(chart.parentElement).toBe(rx.parentElement)
-    expect(chart.parentElement!.className).toContain('grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')
-    expect(chart.nextElementSibling).toBe(rx)
+    // 증상 칸 안에는 상병 표가 함께 있다(AC-18510.2)
+    const left = chart.parentElement!
+    expect(left.parentElement).toBe(rx.parentElement)
+    expect(rx.parentElement!.className).toContain('grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')
+    expect(left.nextElementSibling).toBe(rx)
     const memos = screen.getByRole('group', { name: '우리 메모' })
     expect(memos.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -666,7 +705,8 @@ describe('REQ-4803 lg 이상: 머리 한 줄 · 아래 세 칸', () => {
     const chart = screen.getByRole('region', { name: '증상 · 차트 원문' })
     const rx = screen.getByRole('region', { name: '처방내역' })
     has(tables, 'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 lg:contents')
-    expect([...tables.children]).toEqual([chart, rx])
+    expect([...tables.children]).toEqual([chart.parentElement, rx])
+    has(chart.parentElement!, 'flex min-w-0 flex-col gap-3 lg:min-h-0')
   })
 
   it('AC-4803.3: ① 칸의 우리 메모와 비트 메모 카드는 lg에서 남은 높이를 똑같이 나누고, 알림 글은 우리 메모 바로 아래에 온다', () => {
@@ -843,7 +883,7 @@ describe('AC-3107.3 환자 줄 울타리', () => {
   it('AC-3107.3: 상세 파일은 정한 것만 불러오고 네트워크·저장소·console·supabase·클립보드가 없다(줄은 props로만 받는다)', () => {
     const text = readFileSync(join(process.cwd(), 'src/components/claim/rows/MemoDetail.tsx'), 'utf-8')
     const imports = [...text.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)].map((match) => match[1])
-    expect(imports).toEqual(['react', '@/components/common/Icon', '@/components/ui/classes', '@/types/precheck', '../dateList', './leftGroups', './MemoList'])
+    expect(imports).toEqual(['react', '@/components/common/Icon', '@/components/ui/classes', '@/types/precheck', '../dateList', './dxRole', './leftGroups', './MemoList'])
     expect(text).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|console|supabase|navigator|clipboard|execCommand)\b/)
     expect(text).not.toMatch(/\bimport\(/)
     expect(text).toMatch(/row\.chartLines/)

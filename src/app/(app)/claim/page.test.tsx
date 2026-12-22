@@ -321,7 +321,7 @@ describe('AC-019.5 /claim의 건수 자리', () => {
     expect(screen.getAllByRole('heading', { level: 1 }).map(textOf)).toEqual(['청구'])
     expect(screen.getAllByText('청구')).toHaveLength(1)
     // 건수만 보며 읽는 동안은 작은 머리말 그대로(ui-mockb TASK-7 ClaimEntry)
-    expectClasses(screen.getByRole('heading', { level: 1 }), 'text-headline-page font-semibold text-ink')
+    expectClasses(screen.getByRole('heading', { level: 1 }), 'text-heading-m font-semibold text-ink')
     expect(screen.getByText('건수만 볼 수 있어요')).toBeTruthy()
     const again = screen.getByRole('button', { name: '다시 확인' })
     expectClasses(again, ds.button.secondary)

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
 import type { AuditTab } from '@/types/audit'
-import { ClaimNav } from '../ClaimNav'
+import { claimHead, ClaimNav } from '../ClaimNav'
 import { CasesTab } from './CasesTab'
 import { DocsTab } from './DocsTab'
 import { DrugTab } from './DrugTab'
@@ -48,8 +48,10 @@ export function AuditScreen() {
   }
   return (
     <div className="flex flex-col gap-4">
-      <PageHeadline>청구</PageHeadline>
-      <ClaimNav current="/claim/audit" />
+      <div className={claimHead}>
+        <PageHeadline size="compact">청구</PageHeadline>
+        <ClaimNav current="/claim/audit" />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-body text-ink-2">실사가 나오기 전에 위험한 곳을 우리가 먼저 찾아요. 환자 자료는 이 컴퓨터 안에서만 읽어요.</p>
         <div role="group" aria-label="실사 대비 안 메뉴" className={ds.segment.group}>

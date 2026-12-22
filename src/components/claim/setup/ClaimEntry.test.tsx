@@ -2,6 +2,7 @@
 // /claim 입구가 청구 화면에 도우미 판을 넘기는지(spec clinic-profile REQ-6611 AC-6611.1, design.md 13절).
 // [뒤에 붙이기]는 도우미 판이 APPEND_HELPER(0.12.0) 이상일 때만 보이고 판을 모르면 숨기므로, 입구가 hello의 helperVersion을 넘겨야 한다.
 // 통로(useBridge)·Worker 통로·청구 화면은 모두 가짜다. 실제 확장·도우미·Supabase에 붙지 않는다
+import type { ReactNode } from 'react'
 import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
@@ -31,7 +32,8 @@ vi.mock('../memoFile/MemoFileBar', () => ({
 vi.mock('../ClaimScreen', () => ({
   ClaimScreen: (props: Record<string, unknown>) => {
     mocks.screenProps.push(props)
-    return <p>청구 화면</p>
+    // 나눔 단추 줄은 진짜 화면처럼 받은 nav로 그린다(dx-input AC-18510.3)
+    return <>{(props.nav as (steps: null) => ReactNode)(null)}<p>청구 화면</p></>
   },
 }))
 

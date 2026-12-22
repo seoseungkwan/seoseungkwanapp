@@ -2275,6 +2275,47 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       ])
     })
 
+    /** 같은 환자의 다른 날(다른 내원번호) 상병과, 같은 내원번호지만 차트번호가 다른 줄을 섞은 달 */
+    const DX_MONTH = (() => {
+      const raw = JSON.parse(CHART_MONTH) as { s83d: Record<string, string>[]; counts: Record<string, number> }
+      const dx = (visit: string, chart: string, code: string, name: string, kind: string) => ({ 내원번호: visit, 차트번호: chart, 상병청구코드: code, 상병명칭: name, 주상병여부: kind })
+      raw.s83d = [
+        dx(A.key, A.chart, 'K902', '가상염', '부상병'),
+        dx(A.key, A.chart, 'M9012', '가상통증', '주상병'),
+        dx(A.key, A.chart, 'S9034', '가상탈구', '배재상병'),
+        dx(A.key, '99999', 'Z9999', '다른 사람 상병', '주상병'),
+        dx('다른내원', A.chart, 'Z9998', '다른 날 상병', '주상병'),
+      ]
+      raw.counts.s83d = raw.s83d.length
+      return JSON.stringify(raw)
+    })()
+
+    it('AC-18510.1: 사람 줄에 그 진료(같은 내원번호 · 차트번호)의 상병만 주 · 부 · 배제 차례로 실린다. 상병 자료가 하나도 없는 기간이면 칸이 없다', async () => {
+      const view = await viewOf(await ready({ month: DX_MONTH }))
+      expect(targetOf(view, A.key)?.dxLines).toEqual([
+        { c: 'M9012', n: '가상통증', m: true },
+        { c: 'K902', n: '가상염', m: false },
+        { c: 'S9034', n: '가상탈구', m: 'x' },
+      ])
+      const others = [...view.targets.batch, ...view.targets.left.flatMap((group) => group.rows)].filter((row) => row.key !== A.key)
+      expect(others.length).toBeGreaterThan(0)
+      for (const row of others) expect(row.dxLines).toEqual([])
+      const raw = JSON.parse(CHART_MONTH) as { s83d: unknown[]; counts: Record<string, number> }
+      raw.s83d = []
+      raw.counts.s83d = 0
+      const none = targetOf(await viewOf(await ready({ month: JSON.stringify(raw) })), A.key)
+      expect(none && 'dxLines' in none).toBe(false)
+    })
+
+    it('AC-18510.1: 상병은 비트 입력 묶음 · 저장에 실리지 않는다', async () => {
+      const made = await ready({ month: DX_MONTH })
+      expect(targetOf(await viewOf(made), A.key)?.dxLines).toHaveLength(3)
+      const { payload } = await press(made)
+      expect(payload?.items.length).toBeGreaterThan(0)
+      const everything = made.sent.map((m) => JSON.stringify(m)).join('\n')
+      for (const text of ['dxLines', 'M9012', '가상통증']) expect(everything).not.toContain(text)
+    })
+
     it('AC-2603.1: 비트 입력 묶음과 저장에는 증상·처방 글이 없고 칸은 지금 그대로다', async () => {
       const made = await ready({ month: CHART_MONTH })
       expect(targetOf(await viewOf(made), A.key)?.chartLines.length).toBe(2)

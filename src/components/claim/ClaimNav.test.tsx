@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
@@ -41,11 +43,28 @@ it('AC-17207.1: 오른쪽 칸(aside)을 주면 나눔 단추와 같은 줄 오�
   const nav = screen.getByRole('navigation', { name: '청구 안 메뉴' })
   const aside = screen.getByRole('button', { name: '가상 날짜' })
   const row = nav.parentElement!
-  hasAll(row, 'flex items-center justify-between')
+  hasAll(row, 'flex flex-wrap items-center justify-between')
   expect(row.contains(aside)).toBe(true)
   expect(nav.contains(aside)).toBe(false)
   expect(nav.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   cleanup()
   render(<ClaimNav current="/claim" />)
   expect(within(screen.getByRole('navigation', { name: '청구 안 메뉴' }).parentElement!).queryAllByRole('button')).toEqual([])
+})
+
+it('AC-18510.3: 단계 줄(steps)을 주면 나눔 단추와 오른쪽 칸 사이에 남은 폭을 다 쓰고, 좁으면 단계 줄부터 다음 줄로 넘어간다', () => {
+  render(<ClaimNav current="/claim" steps={<ol aria-label="가상 단계" />} aside={<button type="button">가상 날짜</button>} />)
+  const nav = screen.getByRole('navigation', { name: '청구 안 메뉴' })
+  const steps = screen.getByRole('list', { name: '가상 단계' })
+  const row = nav.parentElement!
+  expect([...row.children]).toEqual([nav, steps.parentElement, screen.getByRole('button', { name: '가상 날짜' })])
+  hasAll(steps.parentElement!, 'min-w-0 flex-1 basis-170')
+})
+
+it('AC-18510.3: SAM점검 · 실사 대비도 같은 작은 제목(24px 한 줄, 윗글 없음)과 줄 사이다', () => {
+  for (const file of ['sam/SamScreen.tsx', 'audit/AuditScreen.tsx']) {
+    const text = readFileSync(join(process.cwd(), 'src/components/claim', file), 'utf-8')
+    expect(text).toContain('<PageHeadline size="compact">청구</PageHeadline>')
+    expect(text).toContain('className={claimHead}')
+  }
 })

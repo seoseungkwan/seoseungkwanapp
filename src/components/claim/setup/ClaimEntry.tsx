@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -12,7 +12,7 @@ import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
-import { ClaimNav } from '../ClaimNav'
+import { claimHead, ClaimNav } from '../ClaimNav'
 import { ClaimScreen, type DatePick } from '../ClaimScreen'
 import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
@@ -57,7 +57,7 @@ function titleOf(headline: ClaimHeadline | null) {
   }
 }
 
-const frameClass = 'flex flex-col gap-4 max-md:gap-3'
+const frameClass = claimHead
 /** 연결을 확인하는 동안의 한 줄(AC-9313.2) */
 const checkingLine = <p className="text-small text-muted">이 PC 연결을 확인하는 중…</p>
 // 건수 위 글 줄: small muted, 사이 8 · 줄 사이 6(시안 .cl-other gap 6px 8px)
@@ -207,12 +207,16 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     </button>
   )
 
+  const navOf = (steps: ReactNode) => <ClaimNav current="/claim" steps={steps} aside={pickButton || undefined} />
+  // 청구 화면이 서 있으면 그 화면이 단계 줄과 함께 나눔 단추를 그린다(AC-18510.3)
+  const screenOn = (state === 'ready' || keep) && channel !== null
+
   return (
     <div className={frameClass}>
-      <PageHeadline size={state === 'busy' && countsOnly ? 'page' : 'hero'} eyebrow="청구" aside={fileBar} className="flex-wrap">
+      <PageHeadline size="compact" aside={fileBar}>
         {titleOf(state === 'ready' || keep ? headline : null)}
       </PageHeadline>
-      <ClaimNav current="/claim" aside={pickButton || undefined} />
+      {!screenOn && navOf(null)}
       {/* 연결을 확인하는 동안(AC-9313.2). 붙잡아 둔 청구 화면이 있으면 그 화면이 알린다 */}
       {state === 'connecting' && helloError === null && !keep && checkingLine}
       {/* helperVersion: [뒤에 붙이기]는 도우미 판이 APPEND_HELPER 이상일 때만 보인다(clinic-profile AC-6611.1). 판을 모르면 숨긴다 */}
@@ -227,6 +231,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             onWorking={setWorking}
             onHeadline={setHeadline}
             onDatePick={setDatePick}
+            nav={navOf}
             reconnect={reconnect}
             settingsTick={settingsTick}
           />

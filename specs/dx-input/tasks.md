@@ -43,6 +43,14 @@
 - Tests: src/components/claim/memo/NoteCodesPanel.test.tsx, src/components/claim/rows/ExtraBoxes.test.tsx, src/components/claim/memo/MemoPanel.extras.test.tsx
 - TDD: required
 
+## TASK-7: 그날 상병 표 · 위쪽 간격
+- Step: Phase 4
+- REQ: REQ-18510
+- AC: AC-18510.1, AC-18510.2, AC-18510.3, AC-18510.4
+- Files: src/types/precheck.ts, src/workers/precheck/**, src/components/claim/**, src/components/ui/PageHeadline.tsx, src/components/ui/*.test.tsx, src/app/*.test.ts, src/app/(app)/claim/**, docs/mockups/**
+- Tests: src/workers/precheck/jobs.test.ts, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/ClaimNav.test.tsx
+- TDD: required
+
 ## TASK-6: 문서
 - Step: Phase 3
 - REQ: REQ-18501

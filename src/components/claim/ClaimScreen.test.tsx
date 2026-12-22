@@ -351,9 +351,10 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     expect(screen.getByRole('button', { name: step }).getAttribute('aria-current')).toBe('step')
     const heading = screen.getByRole('heading', { level: 1 })
     expect(heading.textContent).toBe(title)
-    expect([...heading.classList]).toEqual(expect.arrayContaining(['text-headline', 'font-semibold', 'text-ink']))
+    expect([...heading.classList]).toEqual(expect.arrayContaining(['text-heading-m', 'font-semibold', 'text-ink']))
     const root = heading.closest('[data-rise="0"]')
-    expect(root?.querySelector('p.text-accent')?.textContent).toBe('청구')
+    expect(root).not.toBeNull()
+    expect(root!.querySelector('p.text-accent')).toBeNull() // 작은 윗글 없이 한 줄(AC-18510.3)
     return heading
   }
 
@@ -464,11 +465,13 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
 
   it('AC-17207.1: 결과가 있으면 청구 안 나눔 오른쪽에 불러온 기간 단추가 있고, 누르면 날짜 고르기로 간다(날짜 고르기에서는 없다)', async () => {
     const { user } = open()
+    /** 나눔 단추 줄의 단추 가운데 단계 줄(ol) 밖의 것(AC-18510.3) */
+    const dateButtons = () => within(navRow()).queryAllByRole('button').filter((button) => !button.closest('ol'))
     await screen.findByRole('button', { name: '자료 불러오기' })
-    expect(within(navRow()).queryAllByRole('button')).toEqual([])
+    expect(dateButtons()).toEqual([])
     await user.click(screen.getByRole('button', { name: '자료 불러오기' }))
     await screen.findByRole('button', { name: '다음: 메모 확인' })
-    const [pick, ...rest] = within(navRow()).getAllByRole('button')
+    const [pick, ...rest] = dateButtons()
     expect(rest).toEqual([])
     expect(pick!.textContent).toBe(`${dayLabel(VIEW.period.from)} ~ ${dayLabel(VIEW.period.to)}`)
     expect(classesOf(pick!)).toEqual(expect.arrayContaining(ds.button.compact.split(' ')))
@@ -476,7 +479,25 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     await user.click(pick!)
     await screen.findByRole('button', { name: '자료 불러오기' })
     expect(screen.getByRole('button', { name: '날짜 고르기' }).getAttribute('aria-current')).toBe('step')
-    expect(within(navRow()).queryAllByRole('button')).toEqual([])
+    expect(dateButtons()).toEqual([])
+  })
+
+  it('AC-18510.3: 단계 줄은 청구 안 나눔 단추 · 날짜 단추와 한 줄이고(나눔 → 단계 → 날짜), 날짜 고르기에서도 나눔 단추는 하나다', async () => {
+    const { user } = open()
+    const nav = await screen.findByRole('navigation', { name: '청구 안 메뉴' })
+    await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('button', { name: '다음: 메모 확인' })
+    const now = screen.getByRole('navigation', { name: '청구 안 메뉴' })
+    const line = now.parentElement!
+    const steps = screen.getByRole('button', { name: '날짜 고르기' }).closest('ol')!
+    expect(line.children[0]).toBe(now)
+    expect(line.children[1]!.contains(steps)).toBe(true)
+    expect(line.children).toHaveLength(3)
+    expect(line.children[2]!.tagName).toBe('BUTTON')
+    expect(classesOf(line)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-center']))
+    expect(nav).toBeTruthy()
+    // 제목 위 작은 윗글이 없다
+    expect(screen.getByRole('heading', { level: 1 }).previousElementSibling).toBeNull()
   })
 
   it('AC-17207.2: 단계 줄은 26px 동그라미를 선으로 잇고, 지금 단계는 채움 + 옅은 고리, 끝난 단계는 초록 ✓, 남은 단계는 번호다', async () => {
@@ -509,20 +530,19 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     for (const line of lines) expect(classesOf(line)).toEqual(expect.arrayContaining(['h-px', 'flex-1', 'bg-line']))
   })
 
-  it('AC-17207.3: 점검 결과의 [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 카드 아래 오른쪽 주 단추(data-sheen)다', async () => {
+  it('AC-17207.3: 점검 결과의 [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, AC-18510.4: [다음: 메모 확인]은 맨 위 카드 요약 줄 오른쪽 주 단추(data-sheen) 하나다', async () => {
     const { user } = open()
     await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
     const next = await screen.findByRole('button', { name: '다음: 메모 확인' })
     const card = screen.getByRole('table', { name: '환자' }).closest('section')!
     const head = within(card).getByRole('heading', { name: '환자' }).parentElement!
     expect(head.contains(screen.getByRole('button', { name: '엑셀 내려받기' }))).toBe(true)
-    expect(card.contains(next)).toBe(false)
-    expect(card.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(card.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(classesOf(next)).toEqual(expect.arrayContaining(ds.button.primary.split(' ')))
     expect(next.hasAttribute('data-sheen')).toBe(true)
-    expect(classesOf(next.parentElement!)).toEqual(expect.arrayContaining(['flex', 'justify-end']))
     // 숫자 상자는 요약 줄 아래
     const summary = screen.getByText(/켜진 규칙/)
+    expect(next.parentElement).toBe(summary.parentElement)
     expect(summary.compareDocumentPosition(screen.getByRole('group', { name: '환자 거르기' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
