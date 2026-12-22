@@ -53,6 +53,48 @@ internal sealed class FakeTable : IFstatDriver
     /// <summary>아래 표의 [처방] 이름이 위 표와 다른 줄</summary>
     public Func<int, bool> Renamed = _ => false;
 
+    // ---- 자료 불러오기(spec uis-helper REQ-18104): 기간으로 검색한 표 ----
+    /// <summary>검색한 기간. 하루가 아니면 아래 표가 첫날 · 끝날 두 줄로 나뉜다</summary>
+    public string From = AgentKit.Day, To = AgentKit.Day;
+    /// <summary>환자 줄 표만 이만큼 더 늦게 바뀐다(왼쪽 표는 이미 바뀜)</summary>
+    public int RightLag;
+    /// <summary>왼쪽 표에 기간 밖 날이 든 줄</summary>
+    public Func<int, bool> Outside = _ => false;
+    /// <summary>아래 표를 도무지 못 받는 줄(엑셀 단추가 안 켜짐 등)</summary>
+    public Func<int, bool> Broken = _ => false;
+    /// <summary>불러오기로 받은 수(사유 글이 불러오기 것인 길)와 검색한 표</summary>
+    public int Slips;
+    public readonly List<string> Sheets = new();
+    private int _rightStale;
+
+    public string Sheet(string report, bool lower, string from, string to, string folder, TimeSpan limit, CancellationToken cancel)
+    {
+        Sheets.Add($"{report} {(lower ? "lower" : "upper")} {from}~{to}");
+        if (report != "rx") return Others.Sheet(report, lower, from, to, folder, limit, cancel);
+        (From, To) = (from, to);
+        return Put(TopFile(), folder);
+    }
+
+    public string? SheetRow(string report, int row, string from, string to, string folder, CancellationToken cancel) =>
+        Others.SheetRow(report, row, from, to, folder, cancel);
+
+    public string SheetSlip(bool patients, string folder, CancellationToken cancel)
+    {
+        Slips++;
+        return RxExport(patients, folder, cancel);
+    }
+
+    /// <summary>기간 표의 아래 두 표: 첫 환자는 첫날, 나머지는 끝날</summary>
+    private byte[] SpanBook(bool patients, Row row, int line)
+    {
+        if (patients)
+            return Book(new[] { "[처방] " + row.Name }, "차트번호|수진자명|내원일|투여량|투여일수|총투여량",
+                row.Patients.Select((p, i) => $"{p.Chart}|{AgentKit.FakeTexts[0]}|{(i == 0 ? From : To)}|1|1|{p.Qty}"));
+        var first = row.Patients.Take(1).Sum(p => p.Qty);
+        return Book(new[] { "[외/입 구분] 전체", "[처방] " + row.Name }, "내원일|투여량|투여일수|총투여량|처방횟수",
+            new[] { $"합계|1|1|{row.Qty}|1", $"{(Outside(line) ? "2026-01-01" : From)}|1|1|{first}|1", $"{To}|1|1|{row.Qty - first}|1" });
+    }
+
     public FakeTable(IEnumerable<Row> rows) => Rows = rows.ToList();
 
     private int MaxTop => Math.Max(0, Rows.Count + 1 - Visible); // 맨 아래 합계 줄 하나
@@ -71,8 +113,10 @@ internal sealed class FakeTable : IFstatDriver
             _shown = Selected;
             Selected = line;
             _stale = Lag;
+            _rightStale = RightLag;
         }
         Top = Math.Min(MaxTop, Top + Drift(Clicks.Count));
+        InputSent?.Invoke(1_700_000_000_000 + Clicks.Count);
         return true;
     }
 
@@ -89,10 +133,11 @@ internal sealed class FakeTable : IFstatDriver
         if (cancel.IsCancellationRequested) throw new FstatException(FstatCodes.Cancelled);
         var line = Behind || _stale > 0 ? _shown : Selected;
         if (_stale > 0) _stale--;
+        else if (patients && _rightStale-- > 0) line = _shown;
         var n = Exports.Count;
         Exports.Add((patients, line));
         var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
-        if (FailExport(n) is string code)
+        if ((Broken(line) ? FstatCodes.Screen : FailExport(n)) is string code)
         {
             File.WriteAllText(path, "<html>" + AgentKit.FakeTexts[0]);
             throw new FstatException(code);
@@ -100,7 +145,7 @@ internal sealed class FakeTable : IFstatDriver
         var row = Rows[line];
         if (Since(line) is var more && more > 0) row = new Row { Code = row.Code, Name = row.Name, Patients = row.Patients.Concat(new[] { (99999L, (double)more) }).ToArray() };
         if (Renamed(line)) row = new Row { Code = row.Code, Name = row.Name + " 고침", Patients = row.Patients };
-        File.WriteAllBytes(path, patients
+        File.WriteAllBytes(path, From != To ? SpanBook(patients, row, line) : patients
             ? Book(new[] { "[처방] " + row.Name }, "차트번호|수진자명|내원일|투여량|투여일수|총투여량", row.Patients.Select(p => $"{p.Chart}|{AgentKit.FakeTexts[0]}|{AgentKit.Day}|1|1|{p.Qty}"))
             : Book(new[] { "[외/입 구분] 전체", "[처방] " + row.Name }, "내원일|투여량|투여일수|총투여량|처방횟수", new[] { $"합계|1|1|{row.Qty}|1", $"{AgentKit.Day}|1|1|{row.Qty}|1" }));
         if (patients && Spoil != null && SpoilTimes-- > 0) File.WriteAllText(path, Spoil(File.ReadAllText(path)));
@@ -113,7 +158,7 @@ internal sealed class FakeTable : IFstatDriver
             + string.Concat(labels.Concat(new[] { header }).Concat(rows).Select(r => "<tr><td>" + string.Join("</td><td>", r.Split('|')) + "</td></tr>")) + "</table></html>");
 
     /// <summary>위쪽 표 엑셀(진짜 읽기로 읽음)</summary>
-    public byte[] TopFile() => Book(new[] { $"[조회일] {AgentKit.Day} ~ {AgentKit.Day}" }, "코드|청구코드|처방명칭|총투여량|총액",
+    public byte[] TopFile() => Book(new[] { $"[조회일] {From} ~ {To}" }, "코드|청구코드|처방명칭|총투여량|총액",
         Rows.Select((r, i) => $"{r.Code}|X|{r.Name}|{(Unread.Contains(i) ? "-" : r.Qty.ToString())}|{r.Qty * 1000}").Concat(new[] { $"합계|||{Rows.Sum(r => r.Qty)}|{Rows.Sum(r => r.Qty) * 1000}" }));
 
     public IReadOnlyList<RxRow> Lines() => ((RxRead)UisErpRead.ReadFor(TopFile(), AgentKit.Today, AgentKit.Day).Read!).Lines;
@@ -140,7 +185,7 @@ internal sealed class FakeTable : IFstatDriver
     public string? PickRow(int report, int row, string folder, CancellationToken cancel) =>
         report == 4 && VisitPatientsPicked != null ? Put(VisitPatientsPicked, folder) : Others.PickRow(report, row, folder, cancel);
     public long LastInputAt => 0;
-    public event Action<long>? InputSent { add { } remove { } }
+    public event Action<long>? InputSent;
 }
 
 // spec erp-auto TASK-19 REQ-17024: 규칙에 넣은 코드의 줄만 눌러 환자 줄 표를 받고 뺄 수만 돌려준다

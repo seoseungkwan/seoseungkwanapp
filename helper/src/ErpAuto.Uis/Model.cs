@@ -129,10 +129,12 @@ public sealed class RxRow
 {
     public RxRow(string code, string? name, double? qty)
     {
-        Code = code; NameKey = Read.Cells.Squash(name); Qty = qty;
+        Code = code; Name = name; NameKey = Read.Cells.Squash(name); Qty = qty;
     }
 
     public string Code { get; }
+    /** 처방명칭(엑셀 그대로) */
+    public string? Name { get; }
     /** 처방명칭(빈칸 뺌) */
     public string NameKey { get; }
     /** 총투여량. 못 읽었거나, 0인데 총액이 0원이 아니면 null */

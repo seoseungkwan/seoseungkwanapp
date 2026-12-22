@@ -62,11 +62,13 @@ public sealed class AgentOptions
     /// <summary>의사랑 통계 잠금(한 번에 한 회차). 못 쥐면 null</summary>
     public Func<IDisposable?> TakeLock { get; set; } = FstatLock.TryTake;
     public Func<string> Today { get; set; } = () => Ymd.Today(DateTimeOffset.UtcNow);
+    /// <summary>아래 표가 늦게 바뀔 때의 기다림(자료 불러오기)</summary>
+    public Action<TimeSpan> Pause { get; set; } = Thread.Sleep;
 }
 
 /// <summary>
 /// 관 손님 하나와 말하기(design.md 4절): `check` · `export` · `codes` · `codes-year` · `cancel`, `update`(2판)와 표 밖은 `E-AUTO-PIPE-BAD`.
-/// 답은 숫자 · 번호뿐(AC-17003.3). 관이 끊기면 `cancel`과 같이 멈추고 회차 폴더를 지운다(AC-17003.8)
+/// 답은 숫자 · 번호뿐(AC-17003.3). 자료 불러오기 `sheet` · `rx`(spec uis-helper)만 엑셀 바이트를 조각으로 넘긴다. 관이 끊기면 `cancel`과 같이 멈추고 회차 폴더를 지운다(AC-17003.8)
 /// </summary>
 public sealed class AgentSession
 {
@@ -146,6 +148,8 @@ public sealed class AgentSession
                     case AgentCommand.Export:
                     case AgentCommand.Codes:
                     case AgentCommand.CodesYear:
+                    case AgentCommand.Sheet:
+                    case AgentCommand.Rx:
                         if (_working)
                         {
                             Send(AgentMessages.Fail(request.Id, AutoErrors.Busy));
@@ -159,6 +163,11 @@ public sealed class AgentSession
                                 Send(AgentMessages.Fail(request.Id, bad));
                                 break;
                             }
+                        }
+                        if (Pulls(request) && PullMessages.CheckSpan(request.Report ?? "rx", request.From!, request.To!, _o.Today()) is string span)
+                        {
+                            Send(AgentMessages.Fail(request.Id, span));
+                            break;
                         }
                         work?.Dispose();
                         work = new CancellationTokenSource();
@@ -249,6 +258,11 @@ public sealed class AgentSession
                         request.Rules.Select(r => new RxRule(r.Key, r.Code, r.With, r.All)).ToList(), Groups(request),
                         rx => Send(AgentMessages.Progress(request.Id, 1, ExportRun.Total, 2, _o.Driver.LastInputAt, rx))));
                 }
+                else if (Pulls(request))
+                {
+                    new PullRun(_o.Driver, run, request, _o.Today(), cancel, progress, Send, _o.Pause).Run();
+                    reply = AgentMessages.Ok(request.Id);
+                }
                 else if (request.Command == AgentCommand.CodesYear)
                 {
                     var year = ExportRun.Year(_o.Driver, run, Spans, _o.Today(), request.Days, cancel, progress);
@@ -277,6 +291,8 @@ public sealed class AgentSession
         }
         Finish(reply);
     }
+
+    private static bool Pulls(AgentRequest request) => request.Command == AgentCommand.Sheet || request.Command == AgentCommand.Rx;
 
     private static List<RxGroup> Groups(AgentRequest request) => request.Treats.Select(t => new RxGroup(t.Key, t.Codes)).ToList();
 }

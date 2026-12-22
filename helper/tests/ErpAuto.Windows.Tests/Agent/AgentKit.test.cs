@@ -46,6 +46,10 @@ internal static class AgentKit
         return read.Date == day ? ErpUisFile.OfRead(read) : ErpUisFile.Refused("E-AUTO-UIS-WRONG-DAY", read.Kind, null);
     }
 
+    /// <summary>자료 불러오기로 받은 엑셀 흉내(진짜 읽기로 읽힘): [조회일]과 가짜 환자 줄 하나</summary>
+    public static byte[] SheetFile(string from, string to, string header = "차트번호|수진자명|주민등록번호|신규환자") =>
+        FakeTable.Book(new[] { $"[조회일] {from} ~ {to}" }, header, new[] { string.Join("|", "1", FakeTexts[0], FakeTexts[3], "신규") });
+
     public static string NewTemp()
     {
         var path = Path.Combine(Path.GetTempPath(), "erpauto-agent-" + Guid.NewGuid().ToString("N"));
@@ -228,6 +232,65 @@ internal sealed class FakeDriver : IFstatDriver
     public bool RxClick(int slot, CancellationToken cancel) => throw new NotSupportedException();
     public bool RxScroll(RxMove move, CancellationToken cancel) => throw new NotSupportedException();
     public string RxExport(bool patients, string folder, CancellationToken cancel) => throw new NotSupportedException();
+
+    // ---- 자료 불러오기(spec uis-helper TASK-2) ----
+
+    /// <summary>받은 부탁 그대로: "보고서 표 시작~끝"</summary>
+    public List<string> Sheets { get; } = new();
+    public List<TimeSpan> SheetLimits { get; } = new();
+    /// <summary>표마다 엑셀 바이트</summary>
+    public Func<string, bool, string, string, byte[]> SheetBook { get; set; } = (_, _, from, to) => AgentKit.SheetFile(from, to);
+    /// <summary>표 하나 받기에서 낼 번호 · 단계. 던지기 전에 환자 글이 든 파일을 남긴다</summary>
+    public string? SheetFail { get; set; }
+    public string? SheetStep { get; set; }
+    /// <summary>표 하나 받기에서 멈추기를 기다린다</summary>
+    public bool SheetBlocks { get; set; }
+
+    public string Sheet(string report, bool lower, string from, string to, string folder, TimeSpan limit, CancellationToken cancel)
+    {
+        lock (Sheets) Sheets.Add($"{report} {(lower ? "lower" : "upper")} {from}~{to}");
+        SheetLimits.Add(limit);
+        var path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls");
+        if (Throw != null || SheetFail != null || SheetBlocks) File.WriteAllText(path, string.Join(" ", AgentKit.FakeTexts));
+        if (Throw != null) throw Throw;
+        if (SheetBlocks)
+        {
+            Blocking.Set();
+            cancel.WaitHandle.WaitOne(20000);
+        }
+        if (cancel.IsCancellationRequested) { SawCancel = true; throw new FstatException(FstatCodes.Cancelled); }
+        if (SheetFail != null)
+        {
+            var stopped = new FstatException(SheetFail);
+            typeof(FstatException).GetProperty(nameof(FstatException.Step))!.SetValue(stopped, SheetStep);
+            throw stopped;
+        }
+        return Save(path, SheetBook(report, lower, from, to));
+    }
+
+    /// <summary>위 표 줄을 누른 부탁: "보고서 줄 시작~끝"</summary>
+    public List<string> SheetRows { get; } = new();
+    /// <summary>누른 줄의 아래 표. null = 누를 조건이 안 맞음</summary>
+    public Func<int, byte[]?> RowBook { get; set; } = _ => null;
+
+    public string? SheetRow(string report, int row, string from, string to, string folder, CancellationToken cancel)
+    {
+        lock (SheetRows) SheetRows.Add($"{report} {row} {from}~{to}");
+        if (RowBook(row) is not byte[] book) return null;
+        _lastInput = 1_700_000_000_000 + row;
+        InputSent?.Invoke(_lastInput);
+        return Save(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".xls"), book);
+    }
+
+    public string SheetSlip(bool patients, string folder, CancellationToken cancel) => throw new NotSupportedException();
+
+    private string Save(string path, byte[] bytes)
+    {
+        File.WriteAllBytes(path, bytes);
+        if (Hold != null) Held.Add(new FileStream(path, FileMode.Open, Hold == FileShare.Read ? FileAccess.Read : FileAccess.ReadWrite, Hold.Value));
+        Written.Add(path);
+        return path;
+    }
 
     public long LastInputAt => Interlocked.Read(ref _lastInput);
 

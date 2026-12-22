@@ -67,10 +67,79 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return Guard(s, () => Receive(s, FstatReports.Of(2), start, end, folder));
     }
 
+    // ---- 자료 불러오기(spec uis-helper REQ-18103 · 18104) ----
+
+    /// <summary>앞 부탁이 검색 도중에 끝났을 때 그 검색을 기다리는 한도(codes-year의 나눠 받기와 같음)</summary>
+    private static readonly TimeSpan SheetSettle = TimeSpan.FromMinutes(5);
+    /// <summary>Sheet가 마지막으로 검색한 화면. 다른 검색이 시작되면 null</summary>
+    private SearchedSheet? _sheet;
+
+    private sealed class SearchedSheet
+    {
+        public SearchedSheet(string tree, string from, string to, IntPtr form)
+        {
+            Tree = tree;
+            From = from;
+            To = to;
+            Form = form;
+        }
+
+        public string Tree { get; }
+        public string From { get; }
+        public string To { get; }
+        public IntPtr Form { get; }
+    }
+
+    public string Sheet(string report, bool lower, string from, string to, string folder, TimeSpan limit, CancellationToken cancel)
+    {
+        var r = FstatReports.Pull(report, lower);
+        var start = ParseDay(from);
+        var end = ParseDay(to);
+        if (string.CompareOrdinal(start, end) > 0) throw new ArgumentException("기간", nameof(from));
+        if (_searching && Native.IsWindow(_searchButton)) WaitSearchEnd(SheetSettle, cancel);
+        _searching = false;
+        var s = new Session(this, cancel, limit, start == end ? _o.SaveWait : _o.SpanSaveWait, FstatNames.PullReason);
+        return Guard(s, () => Receive(s, r, start, end, folder, pull: true));
+    }
+
+    public string? SheetRow(string report, int row, string from, string to, string folder, CancellationToken cancel)
+    {
+        var r = FstatReports.Pull(report, lower: true);
+        if (row < 0 || row >= RowClicker.Rows) throw new ArgumentOutOfRangeException(nameof(row));
+        // 보고서 셋이 같은 창 종류(frmTwoGrid)라 창만 보고는 어느 검색의 표인지 모른다
+        if (_sheet is not SearchedSheet last || last.Tree != r.Tree || last.From != from || last.To != to) return null;
+        var s = new Session(this, cancel, saveWait: from == to ? _o.SaveWait : _o.SpanSaveWait, reason: FstatNames.PullReason);
+        return Guard(s, () =>
+        {
+            var main = s.Attach();
+            var form = ById(main, r.Form, TimeSpan.Zero);
+            if (form == null || form.Properties.NativeWindowHandle.ValueOrDefault != last.Form) return null;
+            var pickers = DatePickers(main, form);
+            if (!IsOn(pickers, from, to)) return null; // 사람이 날짜를 바꿈
+            var grid = ById(form, "FGridOne", TimeSpan.Zero) ?? throw new FstatException(FstatCodes.Screen);
+            var gridHwnd = grid.Properties.NativeWindowHandle.ValueOrDefault;
+            if (gridHwnd == IntPtr.Zero) throw new FstatException(FstatCodes.Screen);
+            s.Step("click");
+            if (!RowClicker.PressRow(s.MainHwnd, gridHwnd, row, _o, s.Clear, ref _lastClickTick, out var at)) return null;
+            Interlocked.Exchange(ref _lastInputAt, at);
+            InputSent?.Invoke(at);
+            Thread.Sleep(Settle);
+            OnDay(pickers, from, to);
+            s.Step("excel");
+            s.PressExcel(ExcelButton(s, form, r));
+            return SaveAs(s, folder, r.Lower);
+        });
+    }
+
+    public string SheetSlip(bool patients, string folder, CancellationToken cancel) =>
+        Slip(new Session(this, cancel, saveWait: _o.SpanSaveWait, reason: FstatNames.PullReason), patients, folder);
+
     /// <summary>마지막으로 [검색]을 누른 FStat: 프로세스 · 주 창 · 검색 단추(한도를 넘긴 검색이 아직 도는지 보려고)</summary>
     private int _searchPid;
     private IntPtr _searchMain;
     private IntPtr _searchButton;
+    /// <summary>[검색]을 눌렀고 끝난 것을 아직 못 봤나</summary>
+    private bool _searching;
 
     /// <summary>
     /// 앞 검색이 끝나고(검색 단추가 켜지고 창이 답함) 다른 창(검색 중 그림 · 모르는 창)이 모두 닫히기를 기다린다. 아무것도 누르지 않는다 —
@@ -90,9 +159,10 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         }
     }
 
-    /// <summary>보고서 하나의 차례(design.md 6절). 하루면 두 날짜 칸이 같은 날, 기간이면 시작 ~ 끝</summary>
-    private string Receive(Session s, FstatReport r, string from, string to, string folder)
+    /// <summary>보고서 하나의 차례(design.md 6절). 하루면 두 날짜 칸이 같은 날, 기간이면 시작 ~ 끝. pull = 자료 불러오기(검색 뒤에도 날짜 칸을 봄)</summary>
+    private string Receive(Session s, FstatReport r, string from, string to, string folder, bool pull = false)
     {
+        _sheet = null;
         var main = s.Attach();
         s.Step("menu");
         s.Press(Menu(main, r.Menu));
@@ -104,6 +174,12 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         var pickers = Conditions(s, main, form, from, to);
         s.Step("search");
         Search(s, main, pickers, from, to);
+        if (pull)
+        {
+            // 하루씩만 되는 보고서 등에서 화면이 날짜를 되돌렸으면 그 표를 받지 않는다
+            OnDay(pickers, from, to);
+            _sheet = new SearchedSheet(r.Tree, from, to, form.Properties.NativeWindowHandle.ValueOrDefault);
+        }
         s.Step("excel");
         s.PressExcel(ExcelButton(s, form, r));
         return SaveAs(s, folder, r.Lower);
@@ -176,18 +252,16 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         return new System.Drawing.Point(r.Left + wide / 2, move == RxMove.PageDown ? r.Bottom - wide - 5 : r.Top + wide / 2);
     });
 
-    public string RxExport(bool patients, string folder, CancellationToken cancel)
+    public string RxExport(bool patients, string folder, CancellationToken cancel) => Slip(new Session(this, cancel), patients, folder);
+
+    private string Slip(Session s, bool patients, string folder) => Guard(s, () =>
     {
-        var s = new Session(this, cancel);
-        return Guard(s, () =>
-        {
-            var form = RxForm(s, out _);
-            s.Step("excel");
-            // 단추 셋: 맨 위 하나 = 위쪽 표, 나머지 둘은 왼쪽부터 날짜별 합 · 환자 줄
-            s.PressExcel(ExcelButton(s, form, 3, all => all.Skip(1).OrderBy(b => b.BoundingRectangle.Left).ElementAt(patients ? 1 : 0)));
-            return SaveAs(s, folder, lower: patients);
-        });
-    }
+        var form = RxForm(s, out _);
+        s.Step("excel");
+        // 단추 셋: 맨 위 하나 = 위쪽 표, 나머지 둘은 왼쪽부터 날짜별 합 · 환자 줄
+        s.PressExcel(ExcelButton(s, form, 3, all => all.Skip(1).OrderBy(b => b.BoundingRectangle.Left).ElementAt(patients ? 1 : 0)));
+        return SaveAs(s, folder, lower: patients);
+    });
 
     /// <summary>위쪽 표 안의 창(표 자신 또는 막대) 한 자리를 한 번 누르고 0.7초 기다린다. 그 창이 없으면 바로 false</summary>
     private bool RxPress(CancellationToken cancel, Func<IntPtr, IntPtr> pick, Func<IntPtr, System.Drawing.Point?> at)
@@ -399,8 +473,11 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
     /// <summary>날짜 칸이 넣은 날(첫 칸 = 시작, 끝 칸 = 끝)이 아니면 DATE-SET</summary>
     private static void OnDay(AutomationElement[] pickers, string from, string to)
     {
-        if (PickerText(pickers[0]) != from || PickerText(pickers[pickers.Length - 1]) != to) throw new FstatException(FstatCodes.DateSet);
+        if (!IsOn(pickers, from, to)) throw new FstatException(FstatCodes.DateSet);
     }
+
+    private static bool IsOn(AutomationElement[] pickers, string from, string to) =>
+        PickerText(pickers[0]) == from && PickerText(pickers[pickers.Length - 1]) == to;
 
     /// <summary>날짜 단추로 옮기는 가장 많은 날(AC-17011.7)</summary>
     private const int MaxDateSteps = 31;
@@ -586,6 +663,7 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
         _searchMain = s.MainHwnd;
         _searchButton = hwnd;
         OnDay(pickers, from, to); // 10초까지 기다린 사이 날짜가 바뀌었을 수 있다(AC-17011.7)
+        _searching = true;
         PressPosted(button);
         var clock = Stopwatch.StartNew();
         var seen = false;
@@ -598,7 +676,11 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             // 창 꺼짐 · 창 크기는 FStat 화면 줄에 묻지 않고 읽는다(검색 중 화면 줄이 바빠도 봄). 쉬지 않고 볼 때 frmSearch는 창 크기로만(UIA 없음)
             var busy = !Native.IsWindowEnabled(hwnd) || s.SearchWindowOpen(quick: !full);
             if (busy) seen = true;
-            else if (seen && (full || !s.SearchWindowOpen())) return;
+            else if (seen && (full || !s.SearchWindowOpen()))
+            {
+                _searching = false;
+                return;
+            }
             else if (!seen && now >= SearchSeen) throw new FstatException(FstatCodes.Screen);
             if (full)
             {
@@ -887,9 +969,12 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
 
         public int Pid => _pid;
         public TimeSpan SaveWait { get; }
+        /// <summary>아래쪽 표의 개인정보 다운로드 사유 칸에 넣을 글</summary>
+        private readonly string _reason;
 
-        public Session(FstatDriver d, CancellationToken cancel, TimeSpan? limit = null, TimeSpan? saveWait = null)
+        public Session(FstatDriver d, CancellationToken cancel, TimeSpan? limit = null, TimeSpan? saveWait = null, string reason = FstatNames.PrivacyReason)
         {
+            _reason = reason;
             _d = d;
             _cancel = cancel;
             _deadline = DateTime.UtcNow + (limit ?? d._o.ReportLimit);
@@ -1107,9 +1192,9 @@ public sealed class FstatDriver : IFstatDriver, IDisposable
             {
                 var box = memo == null ? IntPtr.Zero : memo.Properties.NativeWindowHandle.ValueOrDefault;
                 if (box == IntPtr.Zero || ok == null) throw new FstatException(FstatCodes.Window);
-                Native.SetText(box, FstatNames.PrivacyReason);
+                Native.SetText(box, _reason);
                 Thread.Sleep(100);
-                if (!string.Equals(Native.TextOf(box), FstatNames.PrivacyReason, StringComparison.Ordinal))
+                if (!string.Equals(Native.TextOf(box), _reason, StringComparison.Ordinal))
                     throw new FstatException(FstatCodes.Window);
             }
             catch (Exception)

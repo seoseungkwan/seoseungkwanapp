@@ -125,5 +125,8 @@ public sealed class RxSlip
     public IReadOnlyDictionary<long, double>? Charts { get; }
 
     /** 못 읽은 줄이 없고 내원일이 모두 그날 */
-    public bool Clean(string date) => ok && days.All(d => d == date);
+    public bool Clean(string date) => Clean(date, date);
+
+    /** 못 읽은 줄이 없고 내원일이 모두 그 기간 안(spec uis-helper REQ-18104) */
+    public bool Clean(string from, string to) => ok && days.All(d => string.CompareOrdinal(d, from) >= 0 && string.CompareOrdinal(d, to) <= 0);
 }
