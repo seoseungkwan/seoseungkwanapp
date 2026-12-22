@@ -20,12 +20,13 @@ public interface IInputBit
 
 /// <summary>
 /// 진짜 구현. 볼 때마다 등록 병원을 확인해 열고 바로 닫는다: 입력하는 동안 DB를 붙잡지 않고, 스냅숏 격리면 연 때의 모습만 보이기 때문이다(AC-18304.3).
-/// 저장 확인은 실패하거나 한 번에 0.3초를 넘으면 그 묶음에서 끈다(AC-18304.2). 읽은 글은 견주기만 하고 어디에도 남기지 않는다.
+/// 저장 확인은 실패하면 바로, 0.3초를 두 번 잇달아 넘으면 그 묶음에서 끈다(AC-18304.2): 보통 0.1초인데 가끔 한 번씩 늦는다. 읽은 글은 견주기만 하고 어디에도 남기지 않는다.
 /// </summary>
 public sealed class BitInputReads : IInputBit
 {
     public const int MaxPeriodDays = 92;
     public const int MaxSavedReadMs = 300;
+    public const int MaxSlowRun = 2;
 
     private const int VisitNumberLength = 10;
     /// <summary>진행 창이 뜨기 전에 읽는다. 없어도 되는 재료라 오래 붙잡지 않는다(AC-18301.5).</summary>
@@ -36,6 +37,7 @@ public sealed class BitInputReads : IInputBit
     private readonly BitServices services;
     private readonly IWaitClock clock;
     private bool savedOff;
+    private int slowRun;
 
     public BitInputReads(BitServices services, IWaitClock? clock = null)
     {
@@ -93,7 +95,8 @@ public sealed class BitInputReads : IInputBit
         }
         finally
         {
-            if (clock.NowMs - started > MaxSavedReadMs) savedOff = true;
+            slowRun = clock.NowMs - started > MaxSavedReadMs ? slowRun + 1 : 0;
+            if (slowRun >= MaxSlowRun) savedOff = true;
         }
     }
 

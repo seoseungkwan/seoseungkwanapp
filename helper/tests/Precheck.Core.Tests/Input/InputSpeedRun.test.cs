@@ -307,21 +307,26 @@ public class InputSpeedRunTests
         Assert.Single(rig.Connector.Opened);
     }
 
-    [Theory(DisplayName = "AC-18304.2 한 번에 0.3초를 넘으면 그 답까지만 쓰고 다음부터는 보지 않는다")]
-    [InlineData(300, true)]
-    [InlineData(301, false)]
-    public void SlowReadTurnsOff(long tookMs, bool stillOn)
+    [Theory(DisplayName = "AC-18304.2 0.3초를 두 번 잇달아 넘으면 다음부터는 보지 않는다. 가끔 한 번 넘는 것은 넘어간다")]
+    [InlineData(new long[] { 300, 300, 300, 300 }, 4)]
+    [InlineData(new long[] { 301, 301, 80, 80 }, 2)]
+    [InlineData(new long[] { 1200, 80, 1200, 80 }, 4)]
+    [InlineData(new long[] { 80, 301, 301, 80 }, 3)]
+    public void SlowReadsTurnOff(long[] took, int reads)
     {
         var clock = new Clock();
+        var turn = 0;
         using var rig = SavedRig(() =>
         {
-            clock.NowMs += tookMs;
+            clock.NowMs += took[turn++];
             return new[] { Row() };
         });
-        var reads = new BitInputReads(rig.Services, clock);
-        Assert.True(reads.Saved(Sample.Item(1, visitKey: "270001"), Memo));
-        Assert.Equal(stillOn, reads.Saved(Sample.Item(1, visitKey: "270001"), Memo));
-        Assert.Equal(stillOn ? 2 : 1, rig.Connector.Opened.Count);
+        var bit = new BitInputReads(rig.Services, clock);
+        var item = Sample.Item(1, visitKey: "270001");
+        var answers = took.Select(_ => bit.Saved(item, Memo)).ToList();
+        // 늦은 답도 답이다: 끈 뒤에만 모르는 것으로 둔다
+        Assert.Equal(Enumerable.Range(0, took.Length).Select(i => i < reads), answers);
+        Assert.Equal(reads, rig.Connector.Opened.Count);
     }
 
     [Fact(DisplayName = "AC-18304.2 내원번호 모양이 아니면(열 글자 넘음 · 숫자 아님) DB를 보지 않는다")]
