@@ -1,13 +1,14 @@
 {
   "status": "approved",
   "feature": "android-app",
-  "approved_at": "2026-12-22T16:19:00Z",
+  "approved_at": "2026-12-22T17:15:21Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "a38545b7f17064ec2c55f149a8b2965660bfd357242c20d9cf488810f75938e3",
+  "spec_sha256": "2477624e0b2bfec4feae3a9966477c01607548bfb4686f522373630b97724cc0",
   "scope": [
     "public/.well-known/assetlinks.json",
     "src/androidApp.test.ts",
+    "src/lib/demo/route.test.ts",
     "src/middleware.test.ts",
     "src/middleware.ts"
   ]

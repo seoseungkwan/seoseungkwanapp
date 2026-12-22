@@ -16,7 +16,7 @@ function carry(from: NextResponse, to: NextResponse): NextResponse {
 
 // 안드로이드 앱 확인 파일(specs/android-app): 크롬이 로그인 없이 읽어야 앱이 주소 줄 없이 뜬다. 글자 비교라 대소문자를 가린다
 // (matcher로 빼면 Vercel이 대소문자 없이 맞춰 /.Well-Known/…도 건너뛰었다 — 그래서 여기서 정확한 경로 하나만 그대로 준다)
-const ASSET_LINKS = '/.well-known/assetlinks.json'
+export const ASSET_LINKS = '/.well-known/assetlinks.json'
 
 // 세션 새로 고침 + 로그인 여부만 본다. 병원 상태는 DB를 읽지 않고 'unknown'으로 두고 페이지 guard가 정한다.
 // 열쇠가 없으면 supabaseEnv가 던진다 — 그대로 둔다(열쇠 없이 앱을 열 수 없다)

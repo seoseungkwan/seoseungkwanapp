@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 import { describe, expect, it } from 'vitest'
 import { VIEWER_URL } from '@/components/stats/board/export/download'
-import { config } from '@/middleware'
+import { ASSET_LINKS, config } from '@/middleware'
 import { clearDemoCookie, DEMO_COOKIE } from './mode'
 import { decideDemo, DEMO_COOKIE_GONE, DEMO_STATIC_FILES, samePath } from './route'
 
@@ -156,7 +156,8 @@ describe('AC-14001.3 정해 둔 정적 파일', () => {
     .map((entry) => join(entry.parentPath, entry.name).replaceAll('\\', '/').split('/public/')[1]!)
     .map((path) => `/${path}`)
   // 그림 · 영상 · fake-sample/ · helper-update/는 처음부터 middleware를 거치지 않는다(matcher)
-  const guarded = files.filter((path) => unstable_doesMiddlewareMatch({ config, url: `http://localhost:3000${path}` }))
+  // 안드로이드 앱 확인 파일(ASSET_LINKS)은 matcher를 거치지만 middleware가 체험 판정 전에 그대로 준다(specs/android-app design.md 2절)
+  const guarded = files.filter((path) => path !== ASSET_LINKS && unstable_doesMiddlewareMatch({ config, url: `http://localhost:3000${path}` }))
 
   it('AC-14001.3: 목록은 public/에서 middleware를 거치는 실제 파일과 같다(관리자 화면 /location 아래 파일만 뺌)', () => {
     // 통계 보고서 [HTML로 받기]가 읽는 파일은 빌드할 때 생긴다(git에 없음) → 빌드하지 않은 폴더에서도 같은 답이 나오게 늘 있는 것으로 본다

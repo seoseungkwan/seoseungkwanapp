@@ -7,6 +7,6 @@
 - Step: Phase 1
 - REQ: REQ-18901, REQ-18902
 - AC: AC-18901.1, AC-18902.1, AC-18902.2
-- Files: public/.well-known/assetlinks.json, src/middleware.ts, src/middleware.test.ts, src/androidApp.test.ts
+- Files: public/.well-known/assetlinks.json, src/middleware.ts, src/middleware.test.ts, src/androidApp.test.ts, src/lib/demo/route.test.ts
 - Tests: src/androidApp.test.ts, src/middleware.test.ts
 - TDD: required
