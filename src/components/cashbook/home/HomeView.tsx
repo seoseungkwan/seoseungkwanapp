@@ -15,8 +15,9 @@ import { TopCare } from './TopCare'
 
 type HomeViewProps = { data: CashData; month: string; today: string; codes: CareCodes; onMonth(month: string): void; onView(view: CashView): void }
 
-// 옆으로 밀리는 칸은 초점 고리가 가장자리에서 잘린다 → 4px 안쪽에 그린다
-const SCROLL = '-m-1 min-w-0 overflow-x-auto p-1'
+// 옆으로 밀리는 칸은 초점 고리가 가장자리에서 잘린다 → 4px 안쪽에 그린다.
+// relative: 칸 안 화면 읽기용 글(sr-only)이 이 칸을 기준으로 놓여 폰에서 문서를 넓히지 않는다(mobile-ui AC-18705.4)
+const SCROLL = 'relative -m-1 min-w-0 overflow-x-auto p-1'
 
 export function HomeView({ data, month, today, codes, onMonth, onView }: HomeViewProps) {
   const prev = addMonths(month, -1)

@@ -34,7 +34,8 @@ const dayName = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.sli
 export type CloseState = { saving: boolean; reopening: ReadonlySet<string>; justSaved: readonly string[]; failed: boolean; blocked: boolean }
 
 // 고르기 줄: 44px 이상, 저장 전은 옅은 파랑·저장 뒤 알림은 옅은 초록(시안 claim-day-done-pc 나)
-const CLOSE_BAR = 'mx-5 mb-2 flex min-h-11 items-center justify-between gap-2 rounded-control px-3 py-1 text-small font-medium max-md:mx-4'
+// 768px 미만은 줄을 바꾼다: '오늘도 들어 있어요' 글 + 단추가 한 줄을 넘기 때문(mobile-ui AC-18705.4)
+const CLOSE_BAR = 'mx-5 mb-2 flex min-h-11 items-center justify-between gap-2 rounded-control px-3 py-1 text-small font-medium max-md:mx-4 max-md:flex-wrap'
 
 function CloseBar({ rows, period, readFailed, close, onCloseDates, onReopen }: { rows: readonly DateRow[]; period: DateRange; readFailed: boolean; close: CloseState; onCloseDates(dates: string[]): void; onReopen(dates: string[]): void }) {
   const dates = closablePeriodDates(rows, period)

@@ -13,7 +13,7 @@ type KpisProps = {
 
 export function Kpis({ label, items }: KpisProps) {
   return (
-    <section aria-label={label} className="min-w-0 overflow-x-auto">
+    <section aria-label={label} className="relative min-w-0 overflow-x-auto">
       <div className={`grid min-w-220 gap-3.25 ${items.length === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
         {items.map((item, i) => (
           <div

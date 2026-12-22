@@ -15,7 +15,7 @@ export function StartView({ data, today, onView }: { data: CashData; today: stri
   const month = addMonths(monthOf(today), -1)
   const { sales, staffKnown } = monthSum(data, month, today)
   return (
-    <div className="-m-1 min-w-0 overflow-x-auto p-1">
+    <div className="relative -m-1 min-w-0 overflow-x-auto p-1">
       <div className="grid min-w-220 grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-x-12">
         <Section title="세 가지만 하면 다 보여요">
           <p className="-mt-2 mb-2 text-small text-muted">매출과 급여는 이미 웹앱에 있어서 다시 적지 않아도 돼요.</p>

@@ -504,7 +504,8 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
         {!ordering && noticeLine}
         {error && <ErrorCard code={error} />}
 
-        <div className={ds.table.wrap}>
+        {/* relative: 칸 안 화면 읽기용 글(sr-only)이 이 칸을 기준으로 놓여 폰에서 문서를 넓히지 않는다(mobile-ui AC-18705.4) */}
+        <div className={`relative ${ds.table.wrap}`}>
           <table className={`${ds.table.table} min-w-200`}>
             <thead>
               <tr>
