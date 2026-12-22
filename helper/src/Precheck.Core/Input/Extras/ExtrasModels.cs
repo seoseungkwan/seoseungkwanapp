@@ -6,14 +6,18 @@ namespace Precheck.Core.Input;
 /// <summary>사람이 쓴 처방 단위 특정내역 하나(dx-input REQ-18505). 글은 비트 화면에 넣고 견주기만 하며 답 · 기록에 싣지 않는다.</summary>
 public sealed class NoteItem
 {
-    public NoteItem(string code, string text)
+    public NoteItem(string code, string text, bool ifEmpty = false)
     {
         Code = code ?? "";
         Text = text ?? "";
+        IfEmpty = ifEmpty;
     }
 
     public string Code { get; }
     public string Text { get; }
+
+    /// <summary>문구로 만든 글이다(AC-18506.7): 비트에 다른 글이 있으면 바꾸지 않는다. 사람이 그 글을 보지 못했다.</summary>
+    public bool IfEmpty { get; }
 }
 
 public static class ExtraKinds

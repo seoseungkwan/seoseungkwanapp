@@ -12,7 +12,7 @@ import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMe
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { needFindings, type NeedResult } from '@/lib/precheck/needFindings'
 import { ownRules, readPairs } from '@/lib/precheck/ownDx'
-import { isExtraKey } from '@/lib/precheck/extras'
+import { isExtraKey, readNoteCodes, type ExtraNoteItem as ItemNote } from '@/lib/precheck/extras'
 import { runRules } from '@/lib/precheck/rules/engine'
 import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
@@ -407,7 +407,6 @@ const PRE_LEFT_REASON: Partial<Record<LeftReason, string>> = {
 
 /** 묶음 한 사람(명령 표 bit.input의 items). 화면을 지나지 않는다. replaces와 appends는 함께 싣지 않는다(도우미가 묶음을 거절한다, AC-6611.2) */
 type MemoItem = { visitKey: string; chart: string; name: string; date: string; memo: string; replaces?: string; appends?: string; checkedByHand?: true; notes?: ItemNote[]; dx?: string[]; extraOnly?: undefined }
-type ItemNote = { code: string; text: string }
 /** 메모는 넣지 않고 특정내역 · 상병만 넣는 사람(specs/dx-input AC-18505.2). 메모 글 · replaces · appends를 싣지 않는다(도우미가 묶음을 거절한다) */
 type ExtraItem = { visitKey: string; chart: string; name: string; date: string; extraOnly: true; notes?: ItemNote[]; dx?: string[]; memo?: undefined; checkedByHand?: undefined }
 type InputItem = MemoItem | ExtraItem
@@ -563,8 +562,14 @@ export function createPrecheckJobs(deps: {
   /** 마지막 결과: [이어서 하기]·[다시 하기]·[엑셀로 저장]의 재료 */
   let lastInput: { items: InputItem[]; code: string | null; resume: string[]; retry: string[]; placeholders: Map<string, { date: string | null; month: string }>; rows: import('@/lib/precheck/excel').InputExcelRow[] } | null = null
 
+  /** 특정내역 문구를 채우는 재료(specs/dx-input REQ-18511): 메모 보기가 분석해 둔 진료를 다시 쓴다 */
+  function memoOf(visitKey: string) {
+    currentViews()
+    const visit = learnCache.get(visitKey)?.visit
+    return engineNow && visit ? { engine: engineNow, visit } : null
+  }
   /** 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input). 메모 완료 · 고친 글 · 입력 기록과 섞이지 않는다 */
-  const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: (month) => extraStoreOf(work.extras, month), file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key) })
+  const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: (month) => extraStoreOf(work.extras, month), file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key), memo: memoOf })
   /** 특정내역 · 상병이 바뀐 달을 저장한다 */
   const saveExtras = (month: string | null) => {
     if (month === null) return
@@ -1922,6 +1927,12 @@ export function createPrecheckJobs(deps: {
         extras.set({ on: m.on, codes: m.codes, hide: m.hide }) // 답은 없다. 다음 memoView · 묶음부터 쓴다(specs/dx-input AC-18501.5)
       } else if (m.type === 'noteEdit' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.text === 'string') {
         saveExtras(extras.editNote(m.visitKey, m.code, m.text))
+      } else if (m.type === 'noteRemake' && typeof m.visitKey === 'string' && typeof m.code === 'string') {
+        saveExtras(extras.remake(m.visitKey, m.code))
+      } else if (m.type === 'notePreview' && isLoad(m.ask)) {
+        const [row] = readNoteCodes([{ code: m.code, name: m.name, tpl: m.tpl }])
+        const shown = row?.tpl ? extras.preview(typeof m.visitKey === 'string' ? m.visitKey : null, { ...row, tpl: row.tpl }) : ({ who: 'none', text: '' } as const)
+        deps.post({ type: 'notePreview', ask: m.ask, ...shown })
       } else if (m.type === 'dxPick' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.on === 'boolean') {
         saveExtras(extras.pickDx(m.visitKey, m.code, m.on))
       } else if (m.type === 'memoSaveRetry') {

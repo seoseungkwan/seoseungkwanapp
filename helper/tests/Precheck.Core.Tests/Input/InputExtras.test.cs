@@ -199,6 +199,8 @@ public class InputExtrasTests
         const string who = "\"visitKey\":\"1\",\"chart\":\"900001\",\"name\":\"가상환자01\",\"date\":\"2026-10-27\"";
         Assert.True(Ok("{" + who + ",\"memo\":\"글\"}"));
         Assert.True(Ok("{" + who + ",\"extraOnly\":true,\"notes\":[{\"code\":\"도수\",\"text\":\"글\"}],\"dx\":[\"M4806\"]}"));
+        Assert.True(Ok("{" + who + ",\"memo\":\"글\",\"notes\":[{\"code\":\"도수\",\"text\":\"글\",\"ifEmpty\":true}]}"));
+        Assert.False(Ok("{" + who + ",\"memo\":\"글\",\"notes\":[{\"code\":\"도수\",\"text\":\"글\",\"ifEmpty\":\"true\"}]}"));
         Assert.False(Ok("{" + who + ",\"memo\":\"글\",\"notes\":[]}"));
         Assert.False(Ok("{" + who + ",\"memo\":\"글\",\"notes\":[{\"code\":\"도 수\",\"text\":\"글\"}]}"));
         Assert.False(Ok("{" + who + ",\"memo\":\"글\",\"dx\":[\"m4806\"]}"));
@@ -230,6 +232,11 @@ public class InputExtrasTests
         Assert.Contains("특정내역을 넣는 환자 2명", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자 1명", text, StringComparison.Ordinal);
         Assert.Contains("비트에 다른 특정내역이 있으면 우리 글로 바꿉니다. 원래 글은 기록에 남깁니다.", text, StringComparison.Ordinal);
+        // 문구로 만든 글만 있으면 바꾸는 일이 없다(AC-18506.7)
+        var one = Item(1);
+        var made = InputPrompt.Build(new[] { new InputItem(one.VisitKey, one.Chart, one.Name, one.Date, one.Memo, notes: new[] { new NoteItem("도수", Text, ifEmpty: true) }) }, Sample.Registration);
+        Assert.Contains("특정내역을 넣는 환자 1명", made, StringComparison.Ordinal);
+        Assert.DoesNotContain("우리 글로 바꿉니다", made, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자는 비트의 [저장]을 누릅니다. 뒤에 뜨는 창은 저장을 묻는 창과 DUR 점검 에러만 저장하고, 나머지는 [아니요]나 [닫기]를 누릅니다.", text, StringComparison.Ordinal);
         Assert.Contains("외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.", text, StringComparison.Ordinal);
         foreach (var hidden in new[] { "도수", "가짜 특정내역", "M4806" }) Assert.DoesNotContain(hidden, text, StringComparison.Ordinal);
@@ -435,6 +442,29 @@ public class InputExtrasTests
         Assert.Equal(new[] { "note:도수 있던 글 4자" }, rig.Screen.Calls);
         Assert.Equal(new[] { "다른 글" }, rig.Rig.Journal.Originals[item.VisitKey + "|도수"]);
         Assert.Equal("1", Assert.Single(rig.Db.Notes).OrderSeq);
+    }
+
+    [Fact(DisplayName = "AC-18506.7 문구로 만든 글(ifEmpty)은 비트가 비어 있을 때만 넣고, 불러온 뒤 생긴 다른 글은 바꾸지 않는다")]
+    public void MadeNoteNeverReplaces()
+    {
+        InputItem Made()
+        {
+            var item = Item(notes: OneNote);
+            return new InputItem(item.VisitKey, item.Chart, item.Name, item.Date, item.Memo, notes: new[] { new NoteItem("도수", Text, ifEmpty: true) });
+        }
+
+        var there = new Rigged();
+        there.Db.Notes.Add(new LineNote("1", "그사이 직원이 쓴 글"));
+        var result = there.Run(Made());
+        Assert.Equal("note 도수 skip 비트에 이미 다른 특정내역이 있어 문구로 만든 글을 넣지 않았습니다", Lines(Assert.Single(result.Results)));
+        Assert.Empty(there.Screen.Calls);
+        Assert.Equal("그사이 직원이 쓴 글", Assert.Single(there.Db.Notes).Text);
+        Assert.DoesNotContain("그사이 직원이", result.ToJson(), StringComparison.Ordinal);
+
+        Assert.Equal("note 도수 done", Lines(Assert.Single(new Rigged().Run(Made()).Results)));
+        var same = new Rigged();
+        same.Db.Notes.Add(new LineNote("1", Text));
+        Assert.Equal("note 도수 already", Lines(Assert.Single(same.Run(Made()).Results)));
     }
 
     [Fact(DisplayName = "AC-18506.7 바꾼 뒤 끝 답에 비트에 있던 글이 없고, 있던 줄이 남아 두 줄이 되면 '넣음'이 아니라 멈춘다")]

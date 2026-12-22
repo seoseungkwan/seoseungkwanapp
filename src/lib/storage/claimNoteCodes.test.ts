@@ -58,6 +58,12 @@ describe('특정내역 넣을 처방코드 저장', () => {
     expect(calls[1].body).toEqual({ note_codes: [code('도수'), code('A1')] })
   })
 
+  it('AC-18511.2: 문구 틀도 함께 보내고, 전화 모양이나 모르는 자동 채움이 든 문구는 보내지 않는다', async () => {
+    const { sb, calls } = fake([row([{ ...code('도수', '도수치료'), tpl: '{한글부위} 통증' }]), row([])])
+    await saveClaimNoteCodes(sb, (now) => [...now, { ...code('A1'), tpl: '문의 010-1234-5678' }, { ...code('A2'), tpl: '{환자명}' }])
+    expect(calls[1].body).toEqual({ note_codes: [{ ...code('도수', '도수치료'), tpl: '{한글부위} 통증' }, code('A1'), code('A2')] })
+  })
+
   it('AC-18501.3: 읽지 못하거나 쓰지 못하거나 세 번 어긋나면 던진다', async () => {
     const error = { data: null, error: { code: '42501' } }
     await expect(readClaimNoteCodes(fake([error]).sb)).rejects.toThrow()
