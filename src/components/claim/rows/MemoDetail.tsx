@@ -481,7 +481,9 @@ export function MemoDetail(props: {
     if (!box || !column.current) return
     if (column.current.scrollHeight > column.current.clientHeight) column.current.scrollTop += box.getBoundingClientRect().top - column.current.getBoundingClientRect().top
     else box.scrollIntoView?.({ block: 'nearest' })
-    box.focus({ preventScroll: true })
+    // 바로 코드를 치게 적는 칸에 초점을 둔다. 칸 밖이면 친 C가 [복사(완료)]를 누른다
+    const code = box.querySelector<HTMLInputElement>('input[type="text"]:not(:disabled)')
+    ;(code ?? box).focus({ preventScroll: true })
   }
   /** 열린 고치는 칸의 닫힘을 이미 알렸다(칸 밖 누름·Esc·고치는 중 복사 중 한 번만) */
   const closed = useRef(false)

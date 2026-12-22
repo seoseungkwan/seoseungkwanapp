@@ -120,7 +120,7 @@ describe('REQ-18503 넣을 상병', () => {
     expect(on.onPick.mock.calls.at(-1)).toEqual(['M5456', false])
     cleanup()
     const none = show({ picks: [] })
-    expect(picks().getByText('점검에서 빠진 상병은 없어요. 넣을 상병이 있으면 코드를 적어 주세요.')).toBeTruthy()
+    expect(picks().getByText('추천할 상병이 없어요. 넣을 상병이 있으면 코드를 적어 주세요.')).toBeTruthy()
     fireEvent.change(picks().getByRole('textbox', { name: '상병 코드' }), { target: { value: 'M17.0' } })
     fireEvent.click(picks().getByRole('button', { name: '코드 넣기' }))
     expect(none.onPick.mock.calls).toEqual([['M170', true]])

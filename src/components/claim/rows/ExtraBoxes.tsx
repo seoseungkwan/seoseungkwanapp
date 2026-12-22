@@ -122,7 +122,7 @@ function DxBox({ picks, locked, today, onPick }: { picks: readonly ExtraPick[]; 
       <p className="text-small font-medium text-ink">환자에게 실제로 있는 상병일 때만 고르세요.</p>
       {today && <p className="rounded-control bg-warning-soft px-2 py-1.5 text-small text-warning">오늘 진료라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
       {picks.length === 0 ? (
-        <p className="text-small text-ink-2">점검에서 빠진 상병은 없어요. 넣을 상병이 있으면 코드를 적어 주세요.</p>
+        <p className="text-small text-ink-2">추천할 상병이 없어요. 넣을 상병이 있으면 코드를 적어 주세요.</p>
       ) : (
         <ul className="flex list-none flex-col gap-1.5">
           {picks.map((pick) => (

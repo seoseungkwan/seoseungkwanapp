@@ -137,8 +137,8 @@ describe('REQ-18502 ~ REQ-18504 환자 칸', () => {
     await toMemo(() => memoView({}, { batch: [row('a', { extra: { medicaid: false, notes: [], picks: [] } })] }))
     const box = detail().getByRole('group', { name: '넣을 상병' })
     await userEvent.click(detail().getByRole('button', { name: '상병 · 특정내역' }))
-    expect(document.activeElement?.contains(box)).toBe(true)
-    expect(document.activeElement).not.toBe(document.body)
+    // 바로 코드를 칠 수 있다: 초점이 칸 밖이면 C가 [복사(완료)]를 누른다
+    expect(document.activeElement).toBe(within(box).getByRole('textbox', { name: '상병 코드' }))
   })
 
   it('AC-18504.1: 보호환자는 두 칸 대신 한 줄이다', async () => {
