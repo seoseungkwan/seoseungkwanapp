@@ -137,7 +137,7 @@ public class UpdateAgentTests
         Assert.True(Until.True(() => Volatile.Read(ref rig.ManifestReads) == 1));
 
         rig.ManifestGate.Set();
-        // 앞 일이 끝나면 다시 받아 주지만, 방금 확인했으니(1시간 안) 다시 읽지 않는다
+        // 앞 일이 끝나면 다시 받아 주지만, 방금 확인했으니(1분 안) 다시 읽지 않는다
         Assert.True(Until.True(() => agent.OnHello()));
         Thread.Sleep(200);
         Assert.Equal(1, Volatile.Read(ref rig.ManifestReads));
