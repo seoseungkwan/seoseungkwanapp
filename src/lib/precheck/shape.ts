@@ -18,6 +18,7 @@ import type {
   TrendSuggestion,
   Visit,
 } from '@/types/precheck'
+import { cleanNote } from './extras'
 
 // 도우미 claim.month JSON(다 모아 한 번 푼 것) → 점검용 모양 ClaimMonth(REQ-009 AC-009.3~AC-009.5, design.md 6-3) [환자 자료 구역].
 // 원본(양지바른 사전점검 seoseungkwan/shared@2a1069b assets/mx999_v22.html)의 줄 바꾸기를 그대로 옮겼다:
@@ -372,6 +373,28 @@ function readDoctors(raw: Rec): { byVisit: Map<string, string[]>; names: Map<str
   return { byVisit, names }
 }
 
+// ── 의료급여 · 특정내역(specs/dx-input AC-18504.2) ─────────────────────────
+
+/**
+ * 도우미 0.31.0 claim.month 맨 위 두 칸: medicaid [내원번호], lineNotes [[내원번호, 처방코드, 글]]. 하나라도 배열이 아니면 둘 다 없는 것으로 본다
+ * (보험을 모르면 보호환자에게 넣을 수 있다). 곁 자료라 틀린 줄은 버리고 멈추지 않는다. 한 진료의 같은 처방에 다른 글이 여럿이면 줄을 바꿔 잇는다
+ */
+function readExtras(raw: Rec): Pick<ClaimMonth, 'medicaid' | 'lineNotes'> {
+  const { medicaid, lineNotes } = raw
+  if (!Array.isArray(medicaid) || !Array.isArray(lineNotes)) return {}
+  const notes = new Map<string, Map<string, string>>()
+  for (const row of lineNotes as unknown[]) {
+    if (!Array.isArray(row) || !row.slice(0, 3).every((cell) => typeof cell === 'string') || row.length < 3) continue
+    const [key, code, note] = [text(row[0]), up(row[1]), cleanNote(row[2])]
+    if (!key || !code || !note) continue
+    const mine = notes.get(key) ?? new Map<string, string>()
+    const known = mine.get(code)
+    if (known !== note) mine.set(code, known === undefined ? note : `${known}\n${note}`)
+    notes.set(key, mine)
+  }
+  return { medicaid: new Set(medicaid.flatMap((key: unknown) => (typeof key === 'string' && key.trim() ? [key.trim()] : []))), lineNotes: notes }
+}
+
 // ── 한 달 자료 ───────────────────────────────────────────
 
 /** 풀린 claim.month JSON → ClaimMonth. 틀리거나 빠진 자료면 PrecheckError('E-CLAIM-PARTIAL') */
@@ -410,5 +433,5 @@ export function shapeClaimMonth(raw: unknown): ClaimMonth {
       ...(doctors ? { doctors: [...(doctors.byVisit.get(`${owner}|${draft.date}`) ?? [])] } : {}),
     }
   })
-  return { period, visits, history, historyRange, rxByDay: rx.byDay, rxDayOrder: rx.order, dxTrend, catalog, hasDx: s83d.length > 0, ...(doctors ? { doctorNames: doctors.names } : {}) }
+  return { period, visits, history, historyRange, rxByDay: rx.byDay, rxDayOrder: rx.order, dxTrend, catalog, hasDx: s83d.length > 0, ...(doctors ? { doctorNames: doctors.names } : {}), ...readExtras(raw) }
 }

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { addDays, diffDays, monthOf } from '@/lib/analytics/dates'
 import { validatePhrases, type Phrases } from '@/lib/precheck/memo'
+import { visitExtra } from '@/lib/precheck/extras'
 import { valueAt } from '@/lib/precheck/memo/autoFields'
 import { firstDone } from '@/lib/precheck/memo/autoState'
 import { bitMemoOf, compareMemo, readBitMemos } from '@/lib/precheck/memoCompare'
@@ -10,6 +11,7 @@ import { parseSam } from '@/lib/precheck/sam/parse'
 import { shapeClaimMonth } from '@/lib/precheck/shape'
 import { readDayCounts } from '@/lib/storage/claimCounts'
 import { closeDays, readClosedDays, reopenDays } from '@/lib/storage/claimDayCloses'
+import { readClaimNoteCodes, saveClaimNoteCodes } from '@/lib/storage/claimNoteCodes'
 import { readHospitalSettings, readInputMode, readRuleSettings, saveInputMode, writeHospitalSettings, writeRuleSettings } from '@/lib/storage/claimSettings'
 import { readMemoAuto, revertMemoAuto } from '@/lib/storage/memoAuto'
 import { readMemoBook } from '@/lib/storage/memoBook'
@@ -102,6 +104,45 @@ describe('AC-14005.1 비트 원본 답', () => {
 
   it('AC-14005.1: 기간이 틀리면 도우미처럼 거절한다', async () => {
     await expect(demo.ask('claim.memos', { from: TODAY, to: addDays(TODAY, -1) })).rejects.toThrow()
+  })
+})
+
+describe('AC-18509.3 AC-18502.1 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input)', () => {
+  const wide = { from: addDays(TODAY, -24), to: TODAY }
+
+  it('AC-18504.1 AC-18509.3: claim.month에 의료급여 내원번호가 있고, 그 환자만 보호환자다', async () => {
+    const { visits, medicaid } = shapeClaimMonth(await demo.ask('claim.month', wide))
+    const poor = visitsIn(w, wide.from, wide.to).filter((visit) => /^의료급여/.test(w.patient(visit.chart)!.insurance)).map((visit) => visit.key)
+    expect(poor.length).toBeGreaterThan(0)
+    expect(poor.length).toBeLessThan(visits.length / 5)
+    expect([...medicaid!].sort()).toEqual([...poor].sort())
+  })
+
+  it('AC-18502.1 AC-18502.3 AC-18509.3: 정한 처방 칸이 비트에 이미 있는 진료와 아직 적을 진료로 섞여 있다', async () => {
+    const { visits, lineNotes, medicaid } = shapeClaimMonth(await demo.ask('claim.month', wide))
+    const codes = await readClaimNoteCodes(demo.client)
+    const notes = visits.flatMap((visit) => visitExtra({ visit, medicaid: medicaid!.has(visit.key), codes, picks: [], drafts: new Map(), done: new Map(), inBit: lineNotes!.get(visit.key), dxName: () => '' }).notes)
+    expect(notes.filter((note) => note.inBit !== undefined).length).toBeGreaterThan(5)
+    expect(notes.filter((note) => note.inBit === undefined).length).toBeGreaterThan(0)
+    for (const visit of visits) if (visit.date === TODAY) expect(lineNotes!.has(visit.key)).toBe(false) // 오늘은 아직 넣기 앞이다
+  })
+
+  it('AC-18501.4 AC-18509.3: 비트에 특정내역이 있는데 목록에 없는 처방이 하나 있다', async () => {
+    const { lineNotes } = shapeClaimMonth(await demo.ask('claim.month', wide))
+    const codes = (await readClaimNoteCodes(demo.client)).map(({ code }) => code)
+    const known = new Set([...lineNotes!.values()].flatMap((mine) => [...mine.keys()]))
+    expect([...known].filter((code) => !codes.includes(code))).toHaveLength(1)
+  })
+
+  it('AC-18501.1 AC-18509.3: 처방코드를 더하고 지우면 남고, SAM점검 짝은 그대로다', async () => {
+    const there = open()
+    const before = await readClaimNoteCodes(there.client)
+    expect(before.map(({ code }) => code)).toEqual(['도수'])
+    await saveClaimNoteCodes(there.client, (now) => [...now, { code: 'eb422', name: '가짜 처방' }])
+    expect(await readClaimNoteCodes(there.client)).toEqual([...before, { code: 'eb422', name: '가짜 처방' }])
+    expect((await readSamSettings(there.client)).pairs.length).toBeGreaterThan(0)
+    await saveClaimNoteCodes(there.client, () => [])
+    expect(await readClaimNoteCodes(there.client)).toEqual([])
   })
 })
 

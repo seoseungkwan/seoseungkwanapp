@@ -28,6 +28,8 @@ export type TargetContext = {
   codeInfo(code: string): { k: string; n: string } | null
   /** 자리를 지킬 사람: 이 불러오기에서 복사로 새로 완료했다. 완료가 아닌 것처럼 묶음을 정하고 done만 켠다(AC-3104.4) */
   keep?: ReadonlySet<string>
+  /** 넣을 특정내역 · 상병이 남은 사람(specs/dx-input AC-18505.2). 없으면 null. 칸이 없으면 그 기능을 쓰지 않는다. 의료급여 · 쓰다 멈춘 사람은 부르는 쪽이 null로 답한다 */
+  extras?(key: string): { notes: boolean; dx: boolean } | null
 }
 
 const GROUP_ORDER: readonly LeftReason[] = ['done', 'nomemo', 'mark', 'manual', 'diff', 'unread', 'held']
@@ -128,7 +130,20 @@ export function inputTargets(visits: readonly TargetVisit[], selection: InputSel
   // 넣을 사람은 입력할 사람 가운데 완료가 아닌 줄이다: 자리를 지키는 완료 줄은 세지 않는다(AC-3104.5)
   const sendable = batch.filter((row) => !row.done)
   const result: InputTargets = { problem: null, range, code, batch, left, chips: chipsOf(visits, context), typedOverChip: typed !== '' && selection.chip !== '', replacing: sendable.filter((row) => row.compare === '다름').length }
-  if (sendable.length > MAX_BATCH) return { ...result, problem: `한 번에 ${MAX_BATCH}명까지만 넣을 수 있어요. 기간을 줄여 주세요.`, batch: [], replacing: 0 }
+  const { extras } = context
+  if (sendable.length > MAX_BATCH) return { ...result, problem: `한 번에 ${MAX_BATCH}명까지만 넣을 수 있어요. 기간을 줄여 주세요.`, batch: [], replacing: 0, ...(extras ? { extras: { notes: 0, dx: 0, only: [] } } : {}) }
+  if (extras) {
+    // 메모는 넣을 것이 없지만 특정내역 · 상병이 남은 사람(specs/dx-input AC-18505.2). 같은 날 내원이 여럿이면 어느 진료인지 도우미가 가리지 못한다.
+    // 메모 넣을 사람과 합쳐 묶음 크기까지만 든다: 나머지는 다음에 누를 때 든다
+    const sending = new Set(sendable.map((row) => row.key))
+    const only = pool
+      .filter((visit) => !sending.has(visit.key) && (sameDay.get(`${visit.chart}|${visit.date}`) ?? 1) === 1 && !context.foundByPc.has(visit.key) && extras(visit.key) !== null)
+      .map((visit) => visit.key)
+      .slice(0, MAX_BATCH - sendable.length)
+    const asks = [...sending, ...only].map((key) => extras(key))
+    result.extras = { notes: asks.filter((ask) => ask?.notes).length, dx: asks.filter((ask) => ask?.dx).length, only }
+    if (only.length > 0) return result
+  }
   if (sendable.length > 0) return result
 
   // 0명일 때 안내(AC-018.23). 자리를 지키는 완료 줄도 완료로 친다(AC-3104.5)

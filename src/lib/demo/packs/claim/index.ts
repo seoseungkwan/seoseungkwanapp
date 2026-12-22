@@ -30,7 +30,11 @@ export const pack: DemoPack = {
     claim_day_closes: { key: ['visit_date'], defaults: () => ({ closed_at: new Date().toISOString() }) },
     claim_memo_auto: { ...ONE_ROW, defaults: () => ({ auto_on: true, origin: {}, changes: [], blocked: [], pending: [], asks: [], last_eval: null, months: {} }) },
     claim_memo_books: ONE_ROW,
-    sam_check_settings: { ...ONE_ROW, defaults: () => ({ pairs: [], cuts: [], hidden_rules: [] }) },
+    sam_check_settings: {
+      ...ONE_ROW,
+      defaults: () => ({ pairs: [], cuts: [], hidden_rules: [], note_codes: [] }),
+      before: check(({ note_codes }) => Array.isArray(note_codes) && JSON.stringify(note_codes).length <= 40_000),
+    },
     audit_prep: { ...ONE_ROW, defaults: () => ({ docs: {}, notice: {} }) },
     audit_own: { ...ONE_ROW, defaults: () => ({ items: [], cases: [] }) },
   },

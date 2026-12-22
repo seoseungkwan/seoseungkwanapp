@@ -12,15 +12,17 @@ import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMe
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { needFindings, type NeedResult } from '@/lib/precheck/needFindings'
 import { ownRules, readPairs } from '@/lib/precheck/ownDx'
+import { isExtraKey } from '@/lib/precheck/extras'
 import { runRules } from '@/lib/precheck/rules/engine'
 import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
-import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Finding, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
+import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, ExtraResult, Finding, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { createAssembler } from './assemble'
 import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
+import { createExtras, noExtras, readExtraResults, takeExtra, type ExtraStore } from './extras'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
@@ -90,9 +92,10 @@ const APPENDED_REASON = '붙임(기존 메모 뒤에)'
  * 받아 둔 작업 저장: 고친·완료한 메모(내원번호 → 글) · 입력 기록(내원번호 → 마지막 상태) · 완료 표시(글 없는 표시 포함, AC-018.3) · 달 파일별 칸 · 입력 기록의 달 · 붙임 기록(내원번호 → 앞 글, AC-6611.3).
  * saved는 메모를 얼리는 글이다: 글 없는 완료 표시는 얼리지 않는다(AC-014.11). journal은 도우미가 쓰고 Worker에는 사본이다(design.md 19-6).
  * released는 done 값이 false인 사람, 곧 완료한 뒤 고쳐 완료를 푼 사람이다(AC-2202.1·AC-2202.5). 웹은 journal을 지울 수 없으므로 이것이 journal의 done보다 앞선다
+ * extras는 특정내역 · 상병의 적은 것 · 넣은 것(specs/dx-input): 고친 메모 · 완료 표시가 아니라 따로 둔다
  */
-type StoredWork = { saved: Map<string, string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
-const noWork = (): StoredWork => ({ saved: new Map(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
+type StoredWork = { extras: ExtraStore; saved: Map<string, string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
+const noWork = (): StoredWork => ({ extras: noExtras(), saved: new Map(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
 
 const isStrings = (x: unknown) => Array.isArray(x) && x.every((value) => typeof value === 'string')
 
@@ -140,12 +143,14 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
         if (typeof value === 'string') work.appendedFrom.set(key.slice(APPEND_RECORD.length), value)
         continue
       }
+      // 특정내역 · 상병을 넣은 표시도 메모 완료가 아니다(specs/dx-input AC-18509.2). 달 칸에는 그대로 둔다
+      if (takeExtra(work.extras.done, key, value)) continue
       // false는 완료 표시가 아니다: 완료한 뒤 고쳐 푼 사람이다(AC-2202.5). 달 칸에는 그대로 두어 다시 보낼 때 남는다
       if (value === false) work.released.add(key)
       else work.done.add(key)
       if (typeof value === 'string') work.saved.set(key, value)
     }
-    for (const [key, value] of Object.entries(drafts)) work.saved.set(key, value as string)
+    for (const [key, value] of Object.entries(drafts)) if (!takeExtra(work.extras.drafts, key, value)) work.saved.set(key, value as string)
     for (const [key, value] of Object.entries(journal)) {
       work.journal.set(key, value as string)
       work.journalMonths.set(key, month)
@@ -400,11 +405,15 @@ const PRE_LEFT_REASON: Partial<Record<LeftReason, string>> = {
 }
 
 /** 묶음 한 사람(명령 표 bit.input의 items). 화면을 지나지 않는다. replaces와 appends는 함께 싣지 않는다(도우미가 묶음을 거절한다, AC-6611.2) */
-type InputItem = { visitKey: string; chart: string; name: string; date: string; memo: string; replaces?: string; appends?: string; checkedByHand?: true }
+type MemoItem = { visitKey: string; chart: string; name: string; date: string; memo: string; replaces?: string; appends?: string; checkedByHand?: true; notes?: ItemNote[]; dx?: string[]; extraOnly?: undefined }
+type ItemNote = { code: string; text: string }
+/** 메모는 넣지 않고 특정내역 · 상병만 넣는 사람(specs/dx-input AC-18505.2). 메모 글 · replaces · appends를 싣지 않는다(도우미가 묶음을 거절한다) */
+type ExtraItem = { visitKey: string; chart: string; name: string; date: string; extraOnly: true; notes?: ItemNote[]; dx?: string[]; memo?: undefined; checkedByHand?: undefined }
+type InputItem = MemoItem | ExtraItem
 
 /** 원본 MemoApproval.Matches처럼 윈도우 줄바꿈만 맞춰 같은 글인가 */
 const sameText = (a: string, b: string) => a.replaceAll('\r\n', '\n') === b.replaceAll('\r\n', '\n')
-type EndLine = { visitKey: string; result: string; reason: string; previousMemo?: string }
+type EndLine = { visitKey: string; result: string; reason: string; previousMemo?: string; extras?: ExtraResult[] }
 type InputEnd = { status: 'finished' | 'cancelled' | 'stopped'; code: string | null; reason: string | null; fields: string[]; results: EndLine[]; unconfirmed?: { visitKey: string; date: string }[]; noAsk: boolean }
 
 /** 도우미 끝 JSON(helper InputOutcome.ToJson)을 읽는다. 모양이 틀리면 null: 결과를 지어내지 않는다(AC-018.21) */
@@ -422,7 +431,9 @@ export function readInputEnd(text: string): InputEnd | null {
   for (const row of raw.results as unknown[]) {
     if (!isRecord(row) || typeof row.visitKey !== 'string' || typeof row.result !== 'string' || typeof row.reason !== 'string') return null
     if (row.previousMemo !== undefined && typeof row.previousMemo !== 'string') return null
-    results.push({ visitKey: row.visitKey, result: row.result, reason: row.reason, ...(row.previousMemo === undefined ? {} : { previousMemo: row.previousMemo }) })
+    const extras = readExtraResults(row.extras)
+    if (extras === null) return null
+    results.push({ visitKey: row.visitKey, result: row.result, reason: row.reason, ...(row.previousMemo === undefined ? {} : { previousMemo: row.previousMemo }), ...(extras ? { extras } : {}) })
   }
   let unconfirmed: InputEnd['unconfirmed']
   if (raw.unconfirmed !== undefined) {
@@ -551,6 +562,15 @@ export function createPrecheckJobs(deps: {
   /** 마지막 결과: [이어서 하기]·[다시 하기]·[엑셀로 저장]의 재료 */
   let lastInput: { items: InputItem[]; code: string | null; resume: string[]; retry: string[]; placeholders: Map<string, { date: string | null; month: string }>; rows: import('@/lib/precheck/excel').InputExcelRow[] } | null = null
 
+  /** 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input). 메모 완료 · 고친 글 · 입력 기록과 섞이지 않는다 */
+  const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: () => work.extras, file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key) })
+  /** 특정내역 · 상병이 바뀐 달을 저장한다 */
+  const saveExtras = (month: string | null) => {
+    if (month === null) return
+    markMonth(month)
+    saveMonth(month)
+  }
+
   /** 조각이 다 오지 않았다(AC-009.2): 그 id의 조각은 assemble이 버렸다. 화면에 알리기만 한다 */
   const postPartial = (id: string) => deps.post({ type: 'partial', id, code: 'E-CLAIM-PARTIAL' })
 
@@ -653,6 +673,7 @@ export function createPrecheckJobs(deps: {
       if (release) releaseDone(key, month)
       dirtyMonths.add(month)
     }
+    for (const month of extras.apply()) dirtyMonths.add(month)
     viewsCache = null
   }
 
@@ -692,7 +713,7 @@ export function createPrecheckJobs(deps: {
   /** 사람이 고친 글이 있는 진료(달 칸 drafts·저장 답을 못 받은 고친 글, claim-learn AC-9318.1) */
   function draftedKeys(): ReadonlySet<string> {
     const keys = new Set(unsaved.keys())
-    for (const file of work.months.values()) for (const key of file.drafts.keys()) keys.add(key)
+    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key)) keys.add(key)
     return keys
   }
 
@@ -936,8 +957,10 @@ export function createPrecheckJobs(deps: {
     const kinds = lineKinds()
     return rows.map((row) => {
       const visit = visitOf.get(row.key)!
+      const extra = extras.of(visit)
       return {
         ...row,
+        ...(extra ? { extra } : {}),
         chart: visit.chart,
         name: visit.name,
         rx: visit.rx.map((line) => line.code),
@@ -961,7 +984,15 @@ export function createPrecheckJobs(deps: {
 
   /** keep은 메모 보기에만 넘긴다(복사로 완료한 사람의 자리, AC-3104.4). 입력 묶음은 keep 없이 불러 완료한 사람이 '이미 입력됨'으로 빠진다(AC-3104.5) */
   function targetsFor(selection: InputSelection, rows: readonly VisitMemo[], visitOf: ReadonlyMap<string, Visit>, visible: DateRange, keep?: ReadonlySet<string>): InputTargets {
-    const targets = inputTargets(targetVisits(rows, visitOf), selection, { visible, done: finishedKeys(), held, foundByPc, codeInfo, keep })
+    const asks = new Map<string, { notes: boolean; dx: boolean } | null>()
+    const askOf = (key: string) => {
+      if (!asks.has(key)) {
+        const ask = extras.pending(key)
+        asks.set(key, ask && { notes: ask.notes.length > 0, dx: ask.dx.length > 0 })
+      }
+      return asks.get(key) ?? null
+    }
+    const targets = inputTargets(targetVisits(rows, visitOf), selection, { visible, done: finishedKeys(), held, foundByPc, codeInfo, keep, ...(extras.on() ? { extras: askOf } : {}) })
     if (!targets.batch.some((row) => row.appended !== undefined)) return targets
     // 붙이는 사람(AC-6611.1)은 다른 메모를 바꾸지 않는다: inputTargets는 비교가 다름이면 바꾸는 사람으로 보므로 replaces를 떼고 바꾸는 수에서 뺀다
     const batch = targets.batch.map((row) => {
@@ -1040,10 +1071,11 @@ export function createPrecheckJobs(deps: {
       table: rows.map((row) => {
         const visit = visitOf.get(row.key)!
         const memo = viewOf.get(row.key)
-        return { ...row, chart: visit.chart, name: visit.name, rxNames: rxNamesOf(visit), edited: memo?.edited ?? false, missing: memo?.missing ?? [], done: finished.has(row.key) || row.compare === '같음', unsaved: unsaved.has(row.key), afterEntry: afterEntry.has(row.key) }
+        return { ...row, chart: visit.chart, name: visit.name, rxNames: rxNamesOf(visit), edited: memo?.edited ?? false, missing: memo?.missing ?? [], done: finished.has(row.key) || row.compare === '같음', unsaved: unsaved.has(row.key) || extras.isUnsaved(row.key), afterEntry: afterEntry.has(row.key) }
       }),
       stuck: blocked ? null : stuckView(rows, visitOf, visible),
       bit,
+      ...(extras.on() ? { noteSuggest: extras.suggest() } : {}),
     }
   }
 
@@ -1066,20 +1098,34 @@ export function createPrecheckJobs(deps: {
   // ── 입력 묶음(AC-018.3·AC-018.16·AC-018.20·AC-018.21) ──
 
   /** replaces 없는 줄: 쓰다 멈춘 사람의 [이어서 입력](AC-018.16). 도우미는 그 사람의 칸이 다르면 replaces와 상관없이 쓰지 않고 멈춘다(AC-017.7) */
-  const bareItem = (row: VisitMemo, visit: Visit): InputItem => ({ visitKey: row.key, chart: visit.chart, name: visit.name, date: visit.date, memo: row.text })
+  const bareItem = (row: VisitMemo, visit: Visit): MemoItem => ({ visitKey: row.key, chart: visit.chart, name: visit.name, date: visit.date, memo: row.text })
 
   /**
    * 도우미가 칸 글과 견줄 글: [뒤에 붙이기]를 고른 사람이면 그때 본 비트 글을 appends로(AC-6611.2), 아니면 비교가 다름일 때 지금 쥔 비트 글을 replaces로(AC-016.3·AC-037.1).
    * 둘을 함께 싣지 않는다. 확인 표시가 남은 메모에는 어느 것도 없다(replacesOf와 같다)
    */
-  function seenOf(row: VisitMemo): Pick<InputItem, 'replaces' | 'appends'> {
+  function seenOf(row: VisitMemo): Pick<MemoItem, 'replaces' | 'appends'> {
     if (row.appended !== undefined && !row.unfinished) return { appends: row.appended }
     const replaces = replacesOf(row)
     return replaces === undefined ? {} : { replaces }
   }
 
   /** 메모가 있는 보통 줄 */
-  const itemOf = (row: VisitMemo, visit: Visit): InputItem => ({ ...bareItem(row, visit), ...seenOf(row) })
+  const itemOf = (row: VisitMemo, visit: Visit): MemoItem => ({ ...bareItem(row, visit), ...seenOf(row) })
+
+  /** 지금 남은 특정내역 · 상병(specs/dx-input AC-18505.1). 남은 것이 없으면 칸을 싣지 않는다 */
+  function extraFields(key: string): { notes?: ItemNote[]; dx?: string[] } | null {
+    const ask = extras.pending(key)
+    return ask && { ...(ask.notes.length ? { notes: ask.notes } : {}), ...(ask.dx.length ? { dx: ask.dx } : {}) }
+  }
+  /** 메모 줄에 함께 싣는다. 쓰다 멈춘 사람에게는 없다 */
+  const withExtras = (item: MemoItem): MemoItem => ({ ...item, ...extraFields(item.visitKey) })
+  /** 메모 없이 그것만 넣는 줄. 남은 것이 없으면 빈 목록이다 */
+  function extraItems(key: string): ExtraItem[] {
+    const visit = current?.visits.find((row) => row.key === key)
+    const fields = visit ? extraFields(key) : null
+    return visit && fields ? [{ visitKey: key, chart: visit.chart, name: visit.name, date: visit.date, extraOnly: true, ...fields }] : []
+  }
 
   function buildBatch(what: InputWhat, selection: InputSelection): { items: InputItem[]; code: string | null; placeholders: Map<string, { date: string | null; month: string }>; preLeft: { reason: LeftReason; row: { key: string; date: string; month: string; name: string; chart: string; text: string; inBit?: string } }[]; uncounted: number } | null {
     if (!memoContext || !current || storeBlocked) return null
@@ -1093,15 +1139,17 @@ export function createPrecheckJobs(deps: {
     const plain = (keys: readonly string[]) => keys.flatMap((key) => {
       const row = rowOf.get(key)
       const visit = visitOf.get(key)
-      return row && visit && !row.declined ? [itemOf(row, visit)] : []
+      return row && visit && !row.declined ? [withExtras(itemOf(row, visit))] : []
     })
     if (what === 'selection') {
       // 완료 줄은 보내지 않는다. keep 없이 불러 batch에 완료 줄이 없지만 겹으로 지킨다(AC-3104.5)
       const sendable = targets.batch.filter((row) => !row.done)
-      if (stuckView(rows, visitOf, visible) || sendable.length === 0) return null
+      const only = targets.extras?.only ?? []
+      if (stuckView(rows, visitOf, visible) || sendable.length + only.length === 0) return null
       const preLeft = targets.left.flatMap((group) => (group.reason === 'done' || group.reason === 'nomemo' ? [] : group.rows.map((row) => ({ reason: group.reason, row: { key: row.key, date: row.date, month: visitOf.get(row.key)!.month, name: row.name, chart: row.chart, text: row.text, ...(row.inBit === undefined ? {} : { inBit: row.inBit }) } }))))
-      const uncounted = targets.left.reduce((sum, group) => sum + (group.reason === 'done' || group.reason === 'nomemo' ? group.rows.length : 0), 0)
-      return { items: plain(sendable.map((row) => row.key)), code: targets.code, placeholders: none, preLeft, uncounted }
+      // 특정내역 · 상병만 넣으러 보내는 사람은 '세지 않은 사람'이 아니다. 메모를 넣지 않는 까닭 줄(preLeft)은 그대로 남는다
+      const uncounted = targets.left.reduce((sum, group) => sum + (group.reason === 'done' || group.reason === 'nomemo' ? group.rows.filter((row) => !only.includes(row.key)).length : 0), 0)
+      return { items: [...plain(sendable.map((row) => row.key)), ...only.flatMap(extraItems)], code: targets.code, placeholders: none, preLeft, uncounted }
     }
     if (what === 'held') {
       const keys = targets.left.find((group) => group.reason === 'held')?.rows.map((row) => row.key) ?? []
@@ -1120,9 +1168,11 @@ export function createPrecheckJobs(deps: {
       // 글과 replaces는 지금 값이다: 그새 [다시 점검]·다시 불러오기를 했으면 표에 보이는 글이 들어가야 하고(AC-014.11·AC-016.7), [바꾸지 않기]를 누른 사람은 뺀다(AC-018.21). 빈 메모·자리 채움 값은 보낸 그대로다
       // 쓰다 멈춘 사람은 [바꾸지 않기]여도 replaces 없이 남긴다: 빼면 도우미가 아무도 열지 않고 멈추고(AC-035.4), 칸이 다르면 replaces와 상관없이 쓰지 않고 멈춘다(AC-017.7)
       const resume = new Set(lastInput.resume)
+      // 특정내역 · 상병만 넣던 사람은 지금 남은 것으로 다시 그렇게 보낸다(specs/dx-input). 메모 글을 싣지 않는다
+      const extraOnly = lastInput.items.flatMap((item) => (item.extraOnly && resume.has(item.visitKey) ? extraItems(item.visitKey) : []))
       const items = lastInput.items
-        .filter((item) => {
-          if (!resume.has(item.visitKey)) return false
+        .filter((item): item is MemoItem => {
+          if (item.extraOnly || !resume.has(item.visitKey)) return false
           const row = rowOf.get(item.visitKey)
           // 줄이 없으면(고른 기간이 바뀜) 비교를 모른다. 옛 replaces·appends를 실은 사람이 [바꾸지 않기]였으면 빼는 쪽으로 틀린다
           const out = row ? row.declined === true : (item.replaces !== undefined || item.appends !== undefined) && declined.has(item.visitKey)
@@ -1131,7 +1181,7 @@ export function createPrecheckJobs(deps: {
         .map((item) => {
           const row = rowOf.get(item.visitKey)
           const stuckNow = isStuckNow(item.visitKey)
-          const next: InputItem = { visitKey: item.visitKey, chart: item.chart, name: item.name, date: item.date, memo: item.memo }
+          const next: MemoItem = { visitKey: item.visitKey, chart: item.chart, name: item.name, date: item.date, memo: item.memo }
           // 쓰다 멈춘 사람에게는 appends도 싣지 않는다: 도우미가 칸 글을 '마지막 원본 + 줄바꿈 + 우리 메모'로 확인한다(AC-6611.2)
           if (row && !isBlankMemo(item.memo)) {
             next.memo = isBlankMemo(row.text) ? ' ' : row.text
@@ -1140,10 +1190,10 @@ export function createPrecheckJobs(deps: {
             if (item.replaces !== undefined) next.replaces = item.replaces
             else if (item.appends !== undefined) next.appends = item.appends
           }
-          return next
+          return withExtras(next)
         })
       // 자리 채움 값도 보낸 그대로이므로 그 표시를 잇는다: 잃으면 결과 줄과 엑셀에 그 값이 보인다(AC-018.15)
-      return { items, code: lastInput.code, placeholders: lastInput.placeholders, preLeft: [], uncounted: 0 }
+      return { items: [...items, ...extraOnly], code: lastInput.code, placeholders: lastInput.placeholders, preLeft: [], uncounted: 0 }
     }
     const stuck = stuckView(rows, visitOf, visible)
     if (!stuck) return null
@@ -1163,7 +1213,7 @@ export function createPrecheckJobs(deps: {
     const taken = new Set<string>()
     let order = 0
     const fill = () => String(++order).padStart(20, '0')
-    const items: InputItem[] = stuck.people.map((person) => {
+    const items: MemoItem[] = stuck.people.map((person) => {
       // 도우미는 replaces를 새 승인으로 본다: 남기면 손으로 다루던 메모가 바뀐다(AC-018.14·AC-037.6). 사본을 적지 못한 답 뒤에도 보내지 않게 [바꾸지 않기]로 적는다(AC-016.3). 붙이기도 푼다
       approved.delete(person.key)
       appended.delete(person.key)
@@ -1192,17 +1242,31 @@ export function createPrecheckJobs(deps: {
   function applyInputResults(end: InputEnd, run: NonNullable<typeof inputRun>): InputResultView {
     const wasNoAsk = noAsk
     noAsk = end.noAsk
-    const itemOfKey = new Map(run.items.map((item) => [item.visitKey, item]))
+    // 메모를 넣으러 보낸 줄만이다. 특정내역 · 상병만 넣으러 보낸 사람(extraKeys)의 줄은 메모 완료 · 입력 기록 · 건수 · 쓰다 멈춤에 쓰지 않는다(specs/dx-input AC-18509.2)
+    const itemOfKey = new Map(run.items.flatMap((item) => (item.extraOnly ? [] : [[item.visitKey, item] as const])))
+    const sentOf = new Map(run.items.map((item) => [item.visitKey, item]))
+    const extraKeys = new Set(run.items.flatMap((item) => (item.extraOnly ? [item.visitKey] : [])))
     const visits = new Map((current?.visits ?? []).map((visit) => [visit.key, visit]))
     const rowOf = new Map(memoRows().rows.map((row) => [row.key, row]))
     const quiet = end.code === 'E-STORE-FAILED' || (end.unconfirmed?.length ?? 0) > 0
     const noWindow = end.results.length > 0 && end.results.every((line) => isPlainExclusion(line.reason))
     const resolved = new Set<string>()
     const lines: InputResultLine[] = []
+    const extraLines: InputResultLine[] = []
     for (const line of end.results) {
       const key = line.visitKey
       const item = itemOfKey.get(key)
       const visit = visits.get(key)
+      const sent = sentOf.get(key)
+      if (line.extras && visit && sent) {
+        const month = extras.record(visit, sent, line.extras) // 넣음 · 이미 있음만 끝난 것으로 적는다(AC-18509.3)
+        if (month !== null) markMonth(month)
+      }
+      if (extraKeys.has(key)) {
+        if (line.result === '건너뜀' && reasonKind(line.reason) === 'manual') foundByPc.add(key)
+        extraLines.push({ key, date: visit?.date ?? sent?.date ?? null, month: visit?.month ?? (sent ? monthOf(sent.date) : ''), name: visit?.name ?? null, chart: visit?.chart ?? null, result: line.result, reason: line.reason, retry: false, ...(line.extras ? { extras: line.extras } : {}) })
+        continue
+      }
       const byHand = item?.checkedByHand === true
       const notDone = line.result === '확인 필요' && line.reason.startsWith(NOT_DONE)
       if (line.result === '완료') {
@@ -1263,6 +1327,7 @@ export function createPrecheckJobs(deps: {
         ...(line.previousMemo === undefined ? {} : { previousMemo: line.previousMemo }),
         ...(item && !place && !isBlankMemo(item.memo) ? { memo: item.memo } : {}), // 한 칸 공백은 보내려고 채운 값이다(AC-018.15)
         retry,
+        ...(line.extras ? { extras: line.extras } : {}),
       })
     }
     for (const line of run.lines) lines.push(line) // 화면에서 미리 뺀 사람(AC-018.4)
@@ -1272,11 +1337,18 @@ export function createPrecheckJobs(deps: {
         else inputOutcomes.set(line.key, line.result)
       }
     }
+    // 특정내역 · 상병만 넣은 사람의 줄은 건수(inputOutcomes)를 적은 뒤에 더한다. 메모를 뺀 줄과 함께 건너뛰었으면 그 줄에 까닭만 붙인다(한 사람이 같은 칸에 두 번 보이지 않게)
+    for (const line of extraLines) {
+      const at = line.result === '건너뜀' ? lines.findIndex((other) => other.key === line.key && other.result === '건너뜀') : -1
+      if (at < 0) lines.push(line)
+      else lines[at] = { ...lines[at], ...(line.extras ? { extras: line.extras } : { reason: `${lines[at].reason} · ${line.reason}` }) }
+    }
 
     if (end.unconfirmed) lastUnconfirmed = end.unconfirmed
     else if (!quiet) lastUnconfirmed = lastUnconfirmed.filter((person) => !resolved.has(person.visitKey))
     // 이번 입력에서 처음 쓰다 멈춘 사람은 답의 unconfirmed에도 사본에도 없고 결과 줄로만 안다(AC-018.16). 사본은 적지 않는다(도우미 기록과 같은지 모른다, design.md 19-6)
-    const writeStuck = end.results.filter((line) => isWriteStuck(line.result, line.reason) && !run.placeholders.has(line.visitKey))
+    const stuckLine = (line: EndLine) => !extraKeys.has(line.visitKey) && isWriteStuck(line.result, line.reason)
+    const writeStuck = end.results.filter((line) => stuckLine(line) && !run.placeholders.has(line.visitKey))
     for (const { visitKey } of writeStuck) {
       const date = visits.get(visitKey)?.date ?? itemOfKey.get(visitKey)?.date
       if (date && !lastUnconfirmed.some((person) => person.visitKey === visitKey)) lastUnconfirmed = [...lastUnconfirmed, { visitKey, date }]
@@ -1295,11 +1367,11 @@ export function createPrecheckJobs(deps: {
     // 쓰다 멈춘 사람도 함께 보낸다: 빼면 도우미가 다른 사람을 열지 않고 멈춘다(AC-035.4). 도우미가 그 사람을 맨 앞에서 먼저 한다(AC-017.7)
     // 결과 줄이 없는 사람도 남은 사람이다: 지문이 틀리면 미리 뺀 사람의 줄만 오고, 줄이 하나도 없을 수도 있다(AC-018.21)
     // 비교가 다름인 [바꾸지 않기]는 세지 않는다(AC-018.4·AC-018.21). 이번 답에 쓰다 멈춘 줄이 있으면 [이어서 하기] 묶음에는 남고, left는 지금처럼 그 줄을 세지 않는다
-    const isDeclined = (key: string) => rowOf.get(key)?.declined === true
+    const isDeclined = (key: string) => !extraKeys.has(key) && rowOf.get(key)?.declined === true
     const answered = new Set(end.results.map((line) => line.visitKey))
     const unanswered = run.items.filter((item) => !answered.has(item.visitKey) && !isDeclined(item.visitKey)).map((item) => item.visitKey)
     const notDone = (line: EndLine) => line.result === '확인 필요' && line.reason.startsWith(NOT_DONE) && !isDeclined(line.visitKey)
-    const resume = [...unanswered, ...end.results.filter((line) => notDone(line) || isWriteStuck(line.result, line.reason)).map((line) => line.visitKey)]
+    const resume = [...unanswered, ...end.results.filter((line) => notDone(line) || stuckLine(line)).map((line) => line.visitKey)]
     const retry = lines.filter((line) => line.retry).map((line) => line.key)
     lastInput = {
       items: run.items,
@@ -1353,8 +1425,9 @@ export function createPrecheckJobs(deps: {
     inputRun = null
     // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
     // 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
-    const sentText = new Map(run.items.map((item) => [item.visitKey, item.memo]))
-    const finished = end.results.filter((line) => line.result === '완료')
+    const sentText = new Map(run.items.flatMap((item) => (item.extraOnly ? [] : [[item.visitKey, item.memo] as const])))
+    const extraOnly = new Set(run.items.flatMap((item) => (item.extraOnly ? [item.visitKey] : [])))
+    const finished = end.results.filter((line) => line.result === '완료' && !extraOnly.has(line.visitKey))
     const used = finished.flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey)))
     const drops = finished.flatMap((line) => counterNow(line.visitKey, sentText.get(line.visitKey)))
     const result = applyInputResults(end, run)
@@ -1618,6 +1691,7 @@ export function createPrecheckJobs(deps: {
             if (saving.version === (monthVersions.get(saving.month) ?? 0)) {
               dirtyMonths.delete(saving.month)
               for (const [key, edit] of unsaved) if (edit.month === saving.month) unsaved.delete(key)
+              extras.saved(saving.month)
             }
             deps.post({ type: 'memoSave', ok: true })
           } else {
@@ -1675,6 +1749,7 @@ export function createPrecheckJobs(deps: {
         copiedNow.clear() // 새 불러오기에서는 복사로 한 완료도 지금 규칙대로 '이미 입력됨'에 든다(AC-3104.4)
         lastInput = null
         savingMonths.clear()
+        extras.reset(m.keepEdits === true)
         // 저장하지 못한 고친 메모는 메모리에만 있다. [자료 불러오기]·[멈추기]로 지우면 옛 글이 비트에 들어가고(AC-018.2) "고친 메모는 이 화면에 그대로 있어요"가 거짓이 된다(AC-018.17)
         if (m.keepEdits === true) {
           applyUnsaved()
@@ -1840,6 +1915,12 @@ export function createPrecheckJobs(deps: {
           // 직접 확인 기록이 남은 사람만 승인이 있어야 든다: 보인 비트 메모를 담는다(AC-018.14)
           if (row?.compare === '다름' && row.lastJournal === 'skippedByHand' && row.inBit !== undefined) approved.set(row.key, row.inBit)
         }
+      } else if (m.type === 'noteCodes' && typeof m.on === 'boolean') {
+        extras.set({ on: m.on, codes: m.codes, hide: m.hide }) // 답은 없다. 다음 memoView · 묶음부터 쓴다(specs/dx-input AC-18501.5)
+      } else if (m.type === 'noteEdit' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.text === 'string') {
+        saveExtras(extras.editNote(m.visitKey, m.code, m.text))
+      } else if (m.type === 'dxPick' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.on === 'boolean') {
+        saveExtras(extras.pickDx(m.visitKey, m.code, m.on))
       } else if (m.type === 'memoSaveRetry') {
         saveDirtyMonths()
       } else if (m.type === 'storeBlock') {
@@ -1868,6 +1949,7 @@ export function createPrecheckJobs(deps: {
      */
     portChanged(): void {
       noAsk = false
+      extras.off()
       viewsCache = null
       inputRun = null
       savingCopies.clear()
