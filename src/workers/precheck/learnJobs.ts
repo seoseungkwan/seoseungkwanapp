@@ -1,5 +1,5 @@
 import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
-import { applyLearned, learnLines, lineSlots, literalSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LearnSkip, type LineOrigin, type SlotKey, type SlotWords } from '@/lib/precheck/memo/learn'
+import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LearnSkip, type LineOrigin, type SlotKey, type SlotWords } from '@/lib/precheck/memo/learn'
 import { activeGap } from '@/lib/precheck/memo/lineGap'
 import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
 import type { ValueKind } from '@/types/memoAuto'
@@ -194,7 +194,7 @@ const squashed = (text: string) => text.replace(/\s+/g, '').toLowerCase()
 /**
  * 값만 고친 줄의 다른 칸 종류(specs/memo-auto AC-10707.4): 값만 · 두 값 · 약 넣음으로 학습하지 않은 줄마다 옛 줄 · 새 줄의 바뀌는 칸(좌우 · 부위 · 레벨)이
  * 다르면 그 칸, 그 진료 약 이름(2자 이상)이 한쪽에만 있으면 '약'. 나온 차례로 겹침 없이. 글 · 값은 싣지 않는다(종류만).
- * 더한 줄은 견줄 옛 줄이 없어, 그 환자 값이라 배우지 않은 것(skip 'value')이면 문장에 글자로 남은 칸이다(memo-learn-value AC-19002.1)
+ * 그 환자 값이 글자로 남아 배우지 않은 줄(own, autoLines)은 견주지 않고 그 칸 종류다(memo-learn-value AC-19002.1)
  */
 export function valueKindsOf(lines: readonly LearnDraftLine[], words: SlotWords, drugs: readonly string[]): ValueKind[] {
   const names = [...new Set(drugs.map(squashed).filter((name) => name.length >= 2))]
@@ -204,12 +204,11 @@ export function valueKindsOf(lines: readonly LearnDraftLine[], words: SlotWords,
   }
   for (const line of lines) {
     if (!line.skip || !VALUE_SKIPS.has(line.skip)) continue
-    if (line.old.trim() && line.new.trim()) {
+    if (line.own) line.own.forEach(add)
+    else if (line.old.trim() && line.new.trim()) {
       const before = lineSlots(line.old, words)
       const after = lineSlots(line.new, words)
       for (const key of new Set([...Object.keys(before), ...Object.keys(after)] as SlotKey[])) if (before[key] !== after[key]) add(key)
-    } else if (line.kind === 'add' && line.skip === 'value') {
-      for (const hit of literalSlots(line.to, words)) add(hit.slot)
     }
     const old = squashed(line.old)
     const next = squashed(line.new)

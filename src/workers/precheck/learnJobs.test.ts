@@ -1432,6 +1432,18 @@ describe('REQ-19002 learnAuto: 그 환자 값이 글자로 남은 고침', { tim
     ])
   })
 
+  it('AC-19002.1: 더한 줄의 칸 종류는 배우지 않은 까닭 그대로다(C arm은 부위가 아니고, 척추 글자 없는 4,5는 레벨이다)', async () => {
+    const made = await ready()
+    await made.jobs.fromScreen({ type: 'memoAutoOn', on: true } satisfies PrecheckFromScreen)
+    await viewOf(made)
+    await edit(made, M73, '◈Rt MBB L4,5\n◈Lt C arm guide하 4,5 차단')
+    await edit(made, M41, '◈Rt MBB L4,5\n◈4,5 차단')
+    expect(autos(made).map((m) => [m.visitKey, m.valueOnly, m.valueKinds])).toEqual([
+      [M73, 1, ['좌우', '레벨']],
+      [M41, 1, ['레벨']],
+    ])
+  })
+
   it('AC-19002.1 · AC-19002.2: 켜지 않은 병원은 seen이 비고 valueOnly만 는다. 다른 진료가 똑같이 고쳐도 후보가 없어 학습이 되지 않는다', async () => {
     const made = await ready()
     await viewOf(made)

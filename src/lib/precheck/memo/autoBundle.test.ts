@@ -377,6 +377,14 @@ describe('AC-10717.2 글자로 남은 좌우 · 레벨 · 부위 값', () => {
   })
 })
 
+describe('AC-19001.6 묶음 학습은 저절로 학습의 값 검사(memo-learn-value)를 쓰지 않는다', () => {
+  it("AC-19001.6 비트 글에 '허리'가 더 있는 MBB 묶음도 전처럼 묶음 학습이 생긴다", () => {
+    const back: Make = (i) => ({ ...mbb(i), bit: 'C-arm guide하 허리 Both MBB L4-5-S1, PDNB, 신경간내주사 시행함' })
+    const [draft] = draftsOf([...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, back), ...rows('k', 12, 5, cartilage('X-ray 12/05'))], clinic())
+    expect(rulesOf(draft).some((rule) => covers(rule, MBB_CODES) && rule.to.includes('허리'))).toBe(true)
+  })
+})
+
 // 2026-12-10 독립 검토: 칸이 아닌 숫자(K-L 등급)가 학습 줄에 글자로 굳어 다른 등급 진료에 쓰이던 것
 /** 연골주사 묶음: 차트 KLG 2/2 진료 10번 · 3/3 진료 2번, 비트는 'K-L grade {등급}'(숫자 하나) */
 const gradeCart: Make = (i) => {

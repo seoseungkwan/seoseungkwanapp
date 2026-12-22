@@ -40,9 +40,10 @@ export type LearnSkip = 'hole' | 'space' | 'style' | 'revert' | 'value' | 'many'
  * 학습 창·저절로 학습의 줄 하나(design.md 5·5-1절). kind는 만들 학습의 할 일(학습이 더한 줄을 고치면 add), from·to·after는 학습 칸 값
  * (학습하지 않는 줄은 비었을 수 있다. 모양 고침 줄은 [이 학습만]으로 학습할 값이고, 비었으면 [모든 메모에]만 된다, memo-style-line AC-18601.1·.4),
  * skip은 학습하지 않는 까닭, style은 모양 고침, miss는 이 줄 고침으로 잇달아 고침이 느는 학습 번호(claim-memo-tune design.md 4-1, 없으면 null).
+ * own은 저절로 학습(autoLines)이 배우지 않은 줄에 글자로 남은 그 환자 값의 칸 종류다(memo-learn-value, 있을 때만).
  * update는 claim-memo-tune부터 늘 null이다(같은 줄 틀 학습 바꾸기는 저장 쪽 승격이 한다). 칸은 학습 창이 아직 읽어 남겨 둔다
  */
-export type LearnDraftLine = LineDiff & { from: string; to: string; after: string; update: string | null; skip: LearnSkip | null; style: StyleChange | null; miss?: string | null }
+export type LearnDraftLine = LineDiff & { from: string; to: string; after: string; update: string | null; skip: LearnSkip | null; style: StyleChange | null; miss?: string | null; own?: SlotKey[] }
 
 // ── 바뀌는 칸 글자 ─────────────
 
@@ -410,8 +411,8 @@ function sideChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
 
 /** 사람이 적는 좌우 글자(대소문자 어느 것)와 그 뜻 */
 const SIDE_ANY: readonly [RegExp, Side][] = [
-  [/(?<![A-Za-z])(?:rt|right)(?![A-Za-z])|우측|오른/i, 'rt'],
-  [/(?<![A-Za-z])(?:lt|left)(?![A-Za-z])|좌측|왼/i, 'lt'],
+  [/(?<![A-Za-z])(?:rt|right)(?![A-Za-z])|우측|(?<![가-힣])오른(?:쪽|편)?|오른(?:쪽|편)/i, 'rt'],
+  [/(?<![A-Za-z])(?:lt|left)(?![A-Za-z])|좌측|왼(?:쪽|편)?/i, 'lt'],
   [/(?<![A-Za-z])(?:both|bil|bilat|bilateral|b\s*\/\s*l)(?![A-Za-z])|양측|양쪽/i, 'both'],
 ]
 /** 한 글자 좌우(부위에 붙여 쓴 R-knee · 좌무릎도). r/o의 r, L-spine · L spine · L/S의 L, 좌골은 좌우가 아니다 */
@@ -709,6 +710,11 @@ export type AutoLearnInput = {
    * 사람이 고친 글을 배우는 길은 비워 둔다(지금처럼 'hole')
    */
   holes?: true
+  /**
+   * 묶음 학습(autoBundle) · 예시로 만들기(examples)만 참: 그 환자 값이 글자로 남은 줄도 낸다(부르는 쪽이 제 frozen 검사로 거른다, memo-learn-value AC-19001.6).
+   * 사람이 고친 글을 배우는 길은 비워 둔다
+   */
+  keepValues?: true
 }
 
 /** 글 안 숫자 묶음 */
@@ -865,58 +871,108 @@ export function learnLines(input: AutoLearnInput): LearnDraftLine[] {
 
 // ── 그 환자 값이 글자로 남은 문장(memo-learn-value) ─────────────
 
-/** 부위 번호: 서수(3rd finger · 5th rib) · 엄지 · 검지. 중지 · 약지는 '투약 중지' · '복약지도'와 헷갈려 보지 않는다 */
-const OWN_NUMBER = /(?<![A-Za-z0-9])\d+(?:st|nd|rd|th)(?![A-Za-z])|(?<![A-Za-z])thumb(?![A-Za-z])|엄지|검지/gi
-/** 척추 글자 없는 숫자 묶음 바로 뒤에 오면 레벨이 아닌 세는 말(2-3회 · 10-15분). 회전 · 차단 · 주사 · 일측 · 분절 · 초음파의 첫 글자는 아니다 */
-const COUNTED = /^[ \t]*(?:회(?!전)|차(?!단)|주(?!사)|일(?!측)|개월|년|시간|분(?!절)|초(?!음파)|cc|ml|mg|cm|mm|%)/i
+/** 글 안 그 환자 값 하나: 자리(at~end) · 칸 종류 · 견줄 뜻 · 부위면 그 부위 키 */
+type OwnHit = { at: number; end: number; slot: SlotKey; value: string; region?: string }
+/** 좌우 글자의 뜻: 왼 · 좌 · L로 시작하면 lt, 오른 · 우 · R이면 rt, 나머지(양 · both · B/L)는 both */
+const sideOf = (word: string): Side => (/^[왼좌l]/i.test(word) ? 'lt' : /^[오우r]/i.test(word) ? 'rt' : 'both')
+
+/** 칸 셋에 없는 쉬운 부위 이름(REGION_SHORT의 두 글자 이상에 더한다) */
+const PLAIN_SITES: readonly [string, string][] = [['hand', '손가락'], ['foot', '발가락'], ['chest', '늑골']]
+/** 좌우를 붙여 쓸 때만 부위로 보는 말(좌하지 · 양손). 우발적 · 발생의 발은 아니다 */
+const SIDED_ONLY = '하지|상지|다리|팔|손|발(?!적|생)'
+/** 괄호 속 한 글자 좌우: knee(R) · (우) */
+const PAREN_SIDE = /\([ \t]*([좌우양rlb])[ \t.]*\)/gi
+/** 홀로 선 대문자 R · L. R/O · L-spine · L 4,5(레벨) · 1 L(부피)은 아니다 */
+const LONE_SIDE = /(?<![A-Za-z0-9/-])(?:R|(?<!\d[ \t]*)L(?![ \t]*(?:\d|\{레벨|S(?![A-Za-z])|spine)))(?![A-Za-z0-9/-])/g
+/** 시술 준말에 붙여 쓴 레벨: MBBL4,5 */
+const GLUED_LEVEL = /(?<=mbb|nrb|esi|anb|dnb|snb)[ctls]\d+(?:[ \t]*[.,/~-]?[ \t]*(?:[ctls][ \t]*)?\d+)*/gi
+/** 척추 글자 없는 숫자 묶음(4,5,6 · 2/2) */
+const BARE_LEVEL = /(?<![A-Za-z0-9.])\d+(?:[ \t]*[,/~-][ \t]*\d+)+(?![A-Za-z0-9]|\.\d|[ \t]*[,/~-][ \t]*\d)/g
+/** 숫자 묶음 바로 뒤에 오면 레벨이 아닌 세는 말(2-3회 · 1~2주 뒤 · 1/2 amp). 회전 · 차단 · 주사 · 일측 · 분절 · 초음파는 세는 말이 아니다 */
+const COUNTED = /^[ \t]*(?:(?:회|차례|차|주|일|개월|년|시간|분|초|개|곳|군데|타)(?:간|씩|차|째|정도|이상|이내|마다|뒤|후|에|로|를|을|은|는|도|동안|만)?(?![가-힣])|(?:cc|ml|mg|g|cm|mm|amps?|vials?|shots?|points?|weeks?|wks?|days?|times?|hrs?|min)(?![A-Za-z])|%|앰플)/i
+/** 부위 번호: 3rd finger · 5th rib · index finger · 엄지 · 2지. 중지 · 약지는 '투약 중지' · '복약지도'와 헷갈려 보지 않는다 */
+const OWN_NUMBER = /(?<![A-Za-z0-9])\d+(?:st|nd|rd|th)(?:[ \t]*(?:finger|toe|rib|digit))?(?![A-Za-z])|(?<![A-Za-z])(?:thumb|(?:index|middle|ring|little)[ \t]+finger)(?![A-Za-z])|엄지|검지|(?<![0-9A-Za-z가-힣])제?[1-5]수?지(?![가-힣])/gi
 
 /**
- * 글에서 칸 {좌우}·{레벨}·{부위}가 되지 못하고 글자로 남은 그 환자 값(memo-learn-value design.md 1절). 뜻으로 적어 줄 틀의 것과 견준다.
- * 차트 말 사전(REGION)은 시술 이름(SSNB · CPB)까지 부위로 읽어 쓰지 않는다. 한 글자 좌우는 부위에 붙여 쓴 것(R-knee · 좌무릎)만 본다(좌상 · 양호 · 우선)
+ * 글에 글자로 남은 그 환자 값(memo-learn-value design.md 1절). 칸 {좌우}·{레벨}·{부위}는 값이 아니고, 부위로 잘못 읽히는 말(NOT_VALUE)은 같은 길이의 빈칸으로 지우고 본다.
+ * 차트 말 사전(REGION)은 시술 이름(SSNB · CPB)까지 부위로 읽어 쓰지 않는다
  */
-function ownValues(text: string, words: SlotWords, tpl: PhraseTemplates): Set<string> {
-  const raw = text.replace(/\{(?:좌우|레벨|부위)\}/g, ' ')
-  const body = raw.replace(NOT_VALUE, ' ')
-  const found = new Set<string>()
-  for (const [re, side] of SIDE_ANY) if (re.test(raw)) found.add(`side:${side}`)
-  for (const hit of body.matchAll(scanOf(words))) {
-    const slot = slotOf(hit[1], hit[2])
-    if (slot === '좌우') found.add(`side:${hit[0]}`)
-    if (slot === '레벨' && (/^[CTLS]/.test(hit[0]) || !COUNTED.test(body.slice(hit.index + hit[0].length)))) found.add(`level:${squash(hit[0])}`)
+function ownHits(text: string, words: SlotWords, tpl: PhraseTemplates): OwnHit[] {
+  const body = text.replace(NOT_VALUE, (hit) => ' '.repeat(hit.length))
+  const hits: OwnHit[] = []
+  const add = (source: string, re: RegExp, slot: SlotKey, valueOf: (hit: RegExpExecArray) => { value: string; region?: string } | null) => {
+    for (const hit of source.matchAll(re)) {
+      const found = valueOf(hit)
+      if (found) hits.push({ at: hit.index, end: hit.index + hit[0].length, slot, ...found })
+    }
   }
-  for (const [level] of body.matchAll(LEVEL_HEAD)) found.add(`level:${squash(level)}`)
-  for (const [number] of body.matchAll(OWN_NUMBER)) found.add(`number:${squash(number)}`)
-  for (const [key, word] of [...sitePairs(tpl), ...Object.entries(REGION_SHORT).filter(([, name]) => name.length >= 2)]) {
-    // 한글 부위는 뒤에 조사가 붙어도 본다(무릎에)
-    const site = `${reEsc(word)}${/[가-힣]$/.test(word) ? '' : '(?![A-Za-z0-9가-힣\\-])'}`
-    if (new RegExp(`(?<![${WORD}])${site}`, 'i').test(body)) found.add(`site:${key}`)
-    if (new RegExp(`(?<![${WORD}])(?:[좌우양][ \\t]*|[RLB][ \\t.-]*)${site}`, 'i').test(body)) found.add(`side:${squash(word)}`)
-  }
-  return found
+  const side = (word: string) => ({ value: `side:${sideOf(word)}` })
+  const level = (word: string) => ({ value: `level:${squash(word)}` })
+
+  // 좌우: 낱말(어느 표기든) · 병원 표기 · 부위에 붙여 쓴 한 글자 · 괄호 속 · 홀로 선 R · L. 부위가 이미 {부위}가 된 글에서도 본다(R {부위})
+  for (const [re, meaning] of SIDE_ANY) add(text, new RegExp(re.source, 'gi'), '좌우', () => ({ value: `side:${meaning}` }))
+  add(body, new RegExp(wordsOf(words.side), 'g'), '좌우', (hit) => side(hit[0]))
+  const sites = [...sitePairs(tpl), ...Object.entries(REGION_SHORT).filter(([, name]) => name.length >= 2), ...PLAIN_SITES]
+  const regionOf = new Map([...sites].reverse().map(([key, word]) => [word.toLowerCase(), key]))
+  const names = [...regionOf.keys()].sort((a, b) => b.length - a.length)
+  const korean = names.filter((word) => /[가-힣]$/.test(word)).map(reEsc).join('|')
+  const english = names.filter((word) => !/[가-힣]$/.test(word)).map(reEsc).join('|')
+  // 뒤에 조사가 붙어도 본다(무릎에 · knee에)
+  const anySite = `(?:${korean || '(?!)'})|(?:${english || '(?!)'})(?![A-Za-z0-9-])`
+  add(body, new RegExp(`(?<![A-Za-z0-9가-힣])([좌우양]|rt|lt|both|bil|[rlb])[ \\t.)-]*(?=${anySite}|${SIDED_ONLY}|\\{부위\\})`, 'gi'), '좌우', (hit) => side(hit[1]))
+  add(body, PAREN_SIDE, '좌우', (hit) => side(hit[1]))
+  add(body, LONE_SIDE, '좌우', (hit) => side(hit[0]))
+
+  // 레벨: 척추 글자가 붙은 것 · 시술 준말에 붙은 것 · 글자 없는 묶음(1~12만: 2,000타 · 10-15분은 아니다)
+  add(body, LEVEL_HEAD, '레벨', (hit) => level(hit[0]))
+  add(body, GLUED_LEVEL, '레벨', (hit) => level(hit[0]))
+  add(body, BARE_LEVEL, '레벨', (hit) => {
+    const spine = hit[0].match(/\d+/g)!.every((n) => Number(n) >= 1 && Number(n) <= 12)
+    return spine && !COUNTED.test(body.slice(hit.index + hit[0].length)) ? level(hit[0]) : null
+  })
+
+  // 부위: 이름(앞에 붙여 쓴 좌우는 위에서 보았다) · 번호
+  add(body, new RegExp(`(?<![A-Za-z0-9가-힣-])(?:(?:[좌우양]|rt|lt|both|bil|[rlb])[ \\t.)-]*)?(${anySite})`, 'gi'), '부위', (hit) => {
+    const region = regionOf.get(hit[1].toLowerCase())
+    return region ? { value: `site:${region}`, region } : null
+  })
+  add(body, OWN_NUMBER, '부위', (hit) => ({ value: `number:${squash(hit[0])}` }))
+  return hits.sort((a, b) => a.at - b.at)
 }
 
 /**
- * 배울 문장에 그 환자 값이 글자로 남나(memo-learn-value AC-19001.1~.4): 줄 틀(from · after)에 이미 있는 값(그 글자가 있는 줄에만 쓰인다)과
- * 조건에 있는 부위(그 부위 환자에게만 쓰인다)는 뺀다
+ * 배울 문장에 글자로 남은 그 환자 값의 칸 종류(memo-learn-value AC-19001.1~.4, 나온 차례 · 겹침 없음). 비면 배워도 된다.
+ * 바꿀 줄 틀(from)에 이미 있는 값은 그 글자가 있는 줄에만 쓰이고, 조건에 있는 부위는 그 부위 환자에게만 쓰이므로 뺀다.
+ * 더한 줄의 앞 줄 틀(after)은 보지 않는다: 앞 줄을 못 찾은 진료에도 끝에 더한다
  */
-function keepsOwnValue(line: LearnDraftLine, when: LearnWhen, input: AutoLearnInput): boolean {
-  const valuesIn = (text: string) => ownValues(text, input.words, input.phrases.TPL)
-  const had = new Set([...valuesIn(line.from), ...valuesIn(line.after)])
-  return [...valuesIn(line.to)].some((value) => !had.has(value) && !when.regions.some((key) => value === `site:${key}`))
+function ownSlots(line: LearnDraftLine, when: LearnWhen, input: AutoLearnInput): SlotKey[] {
+  const hitsIn = (text: string) => ownHits(text, input.words, input.phrases.TPL)
+  const had = new Set(hitsIn(line.from).map((hit) => hit.value))
+  const left = hitsIn(line.to).filter((hit) => !had.has(hit.value) && !(hit.region && when.regions.includes(hit.region)))
+  return [...new Set(left.map((hit) => hit.slot))]
+}
+
+/** 그 환자 값을 뺀 글자 · 숫자만(값만 더한 고침인지 견준다) */
+function withoutOwn(text: string, input: AutoLearnInput): string {
+  const chars = text.split('')
+  for (const hit of ownHits(text, input.words, input.phrases.TPL)) chars.fill(' ', hit.at, hit.end)
+  return chars.join('').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
 }
 
 /**
- * 저절로 학습이 보는 줄: drafts에서 배울 문장에 그 환자 값이 글자로 남는 바꿈 · 더함은 값만 고침(skip 'value')이다. 문장째 배우면 같은 처방의 다른 환자 메모에 그 값이 나온다.
- * 학습이 쓴 줄에 칸 글자만 더한 것은 그 학습 탓이 아니라 잇달아 고침(miss)으로 세지 않는다(AC-19002.3).
- * 학습 창 · 저절로 맞추기(learnLines)는 그대로다: 사람이 노란 '글자 그대로' 안내를 보고 일부러 가르칠 수 있다(AC-19001.5)
+ * 저절로 학습이 보는 줄: drafts에서 배울 문장에 그 환자 값이 글자로 남는 바꿈 · 더함은 값만 고침(skip 'value', own = 남은 칸 종류)이다. 문장째 배우면 같은 처방의 다른 환자 메모에 그 값이 나온다.
+ * 학습이 쓴 줄에 그 환자 값만 더하거나 바꾼 것은 그 학습 탓이 아니라 잇달아 고침(miss)으로 세지 않는다(AC-19002.3).
+ * 학습 창 · 저절로 맞추기 증거(learnLines)는 그대로다(AC-19001.5). 묶음 학습 · 예시로 만들기(keepValues)도 그대로다(AC-19001.6)
  */
 function autoDrafts(input: AutoLearnInput): Draft[] {
-  const bare = (text: string) => squash(text.replace(scanOf(input.words), ' '))
+  if (input.keepValues) return drafts(input)
   return drafts(input).map((draft) => {
     const { line, base, diff } = draft
-    if (line.skip || line.kind === 'remove' || !keepsOwnValue(line, lineWhen(base, input), input)) return draft
-    const onlyValue = diff.kind === 'replace' && bare(diff.old) === bare(diff.new)
-    return { ...draft, line: { ...line, skip: 'value', miss: onlyValue ? null : line.miss } }
+    if (line.skip || line.kind === 'remove') return draft
+    const own = ownSlots(line, lineWhen(base, input), input)
+    if (!own.length) return draft
+    const onlyValue = diff.kind === 'replace' && withoutOwn(diff.old, input) === withoutOwn(diff.new, input)
+    return { ...draft, line: { ...line, skip: 'value', own, miss: onlyValue ? null : line.miss } }
   })
 }
 

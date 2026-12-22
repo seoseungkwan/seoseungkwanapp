@@ -7,9 +7,9 @@
 ## TASK-1: 저절로 학습 셈에서 그 환자 값이 남은 줄 빼기
 - Step: Phase 1
 - REQ: REQ-19001, REQ-19002
-- AC: AC-19001.1, AC-19001.2, AC-19001.3, AC-19001.4, AC-19001.5, AC-19002.3
-- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts
-- Tests: src/lib/precheck/memo/learn.test.ts
+- AC: AC-19001.1, AC-19001.2, AC-19001.3, AC-19001.4, AC-19001.5, AC-19001.6, AC-19002.3
+- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/examples.ts, src/lib/precheck/memo/examples.test.ts
+- Tests: src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/examples.test.ts
 - TDD: required
 
 ## TASK-2: Worker가 보내는 값 종류

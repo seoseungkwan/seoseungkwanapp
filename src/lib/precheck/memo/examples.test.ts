@@ -37,6 +37,13 @@ describe('예시 읽기(REQ-16501)', () => {
 })
 
 describe('예시로 설정 만들기(REQ-16502)', () => {
+  it('AC-19001.6: 양쪽 · 오른쪽 · 무릎처럼 쓴 예시의 결과는 memo-learn-value 전과 같다(저절로 학습의 값 검사를 쓰지 않는다)', () => {
+    const lumbar = learnFromExamples(start(), [{ ...LUMBAR, memo: '◈MBB L4,5 양쪽 시행\n◈SNB' }], { today: TODAY })
+    expect(lumbar.results[0]).toMatchObject({ same: true, got: '◈MBB L4,5 양쪽 시행\n◈SNB' })
+    const knee = learnFromExamples(start(), [{ chart: 'Rt knee pain\nRt knee IA', rx: 'KK090 1', memo: '◈오른쪽 무릎 관절강내 주사 시행함' }], { today: TODAY })
+    expect(knee.results[0]).toMatchObject({ same: true, got: '◈오른쪽 무릎 관절강내 주사 시행함' })
+  })
+
   it('AC-16502.1: SNRB 예시 하나로 기호 · Central 시술 문구 · 메모 이름을 찾아 글자까지 같은 메모', () => {
     const out = learnFromExamples(start(), [SNRB], { today: TODAY })
     expect(out.results[0].same).toBe(true)

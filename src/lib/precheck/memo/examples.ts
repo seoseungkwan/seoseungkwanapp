@@ -752,6 +752,7 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
       facts: drawn.facts,
       drugs: [],
       used: [],
+      keepValues: true,
     })
     const kept = seen.filter((rule) => !frozen(rule.to, words) && !frozen(rule.after, words))
     if (kept.length) {
