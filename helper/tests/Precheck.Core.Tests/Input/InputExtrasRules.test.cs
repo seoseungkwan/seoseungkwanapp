@@ -65,6 +65,33 @@ public class InputExtrasRuleTests
         Assert.False(cell.HasCenterOf(new ScreenRect(0, 0, 0, 0)));
     }
 
+    [Fact(DisplayName = "AC-18507.1 메뉴가 화면 밖으로 나가 있으면 화면에 보이는 부분만 누를 자리로 본다")]
+    public void MenuVisiblePart()
+    {
+        var seen = new ScreenRect(-180, 620, 241, 412).Overlap(new ScreenRect(0, 0, 1920, 1080));
+        Assert.Equal((0, 620, 61, 412), (seen.Left, seen.Top, seen.Width, seen.Height));
+        Assert.Equal(30, seen.CenterX);
+        var inside = new ScreenRect(100, 200, 241, 412);
+        Assert.Equal(inside.CenterX, inside.Overlap(new ScreenRect(0, 0, 1920, 1080)).CenterX);
+        Assert.True(new ScreenRect(-300, 0, 200, 100).Overlap(new ScreenRect(0, 0, 1920, 1080)).IsEmpty);
+        Assert.True(default(ScreenRect).Overlap(new ScreenRect(0, 0, 1920, 1080)).IsEmpty);
+    }
+
+    [Fact(DisplayName = "AC-18507.1 비트를 맨 앞으로 못 가져오면 화면에 보이는 제목 줄 자리를 찾는다(창 아이콘 · 닫기 단추 쪽은 빼고, 다 가려졌으면 없음)")]
+    public void TitleSpot()
+    {
+        var window = new ScreenRect(-8, -8, 1936, 1048);
+        var screen = new ScreenRect(0, 0, 1920, 1080);
+        var free = FrontRules.TitleSpot(window, screen, (x, y) => true);
+        Assert.NotNull(free);
+        Assert.InRange(free!.Value.X, 100, 1720);
+        Assert.InRange(free.Value.Y, 1, 30);
+        // 왼쪽 절반을 다른 창이 가렸다
+        Assert.InRange(FrontRules.TitleSpot(window, screen, (x, y) => x >= 960)!.Value.X, 960, 1720);
+        Assert.Null(FrontRules.TitleSpot(window, screen, (x, y) => false));
+        Assert.Null(FrontRules.TitleSpot(default, screen, (x, y) => true));
+    }
+
     [Theory(DisplayName = "AC-18507.2 특정내역 창의 탭 글 괄호 안 코드가 그 처방코드일 때만 쓴다")]
     [InlineData("줄번호단위(eb422)", "EB422", true)]
     [InlineData("줄번호단위( 도수 )", "도수", true)]

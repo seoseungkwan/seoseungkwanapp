@@ -4,7 +4,7 @@ namespace Precheck.Windows.Tests.Input;
 /// 가짜 비트의 처방 표 · 상병 표 · 우클릭 메뉴 · 특정내역 창 · [저장] 뒤 묻는 창(dx-input 시험용). FakeBit의 mode가 'extras'로 시작할 때만 붙는다.
 /// 표는 진짜(C1 FlexGrid)처럼 접근성으로 줄 · 칸을 내주고, 상병 첫 글자 뒤 자동 완성 창이 0.3초 초점을 가져갔다 돌려준다.
 /// 한 일은 record.extras 파일에 한 줄씩 적는다. mode 뒤 낱말: no-item(메뉴에 특정내역 없음) · other-code(다른 처방의 창) · old-note(글이 이미 있음) ·
-/// covered(처방 표를 다른 창이 가림) · dur(저장 뒤 모르는 창) · other-kind(구분이 다른 것으로 열림) · add-asks([추가] 뒤 모르는 창) · no-name(상병명칭이 안 채워짐) · steal(치는 사이 초점을 메모 칸이 가져감).
+/// covered(처방 표를 다른 창이 가림) · off-left(메뉴가 화면 왼쪽 밖으로 나감) · slow-menu(메뉴가 늦게 닫힘) · dur(저장 뒤 모르는 창) · other-kind(구분이 다른 것으로 열림) · add-asks([추가] 뒤 모르는 창) · no-name(상병명칭이 안 채워짐) · steal(치는 사이 초점을 메모 칸이 가져감).
 /// </summary>
 internal static class FakeChart
 {
@@ -33,6 +33,9 @@ static class FakeChartParts
         FakeChartLog.Path = record + "".extras"";
         FakeChartLog.Write(""ready"");
         main.Height = 660;
+        // 진짜 비트는 본창에 Esc가 들어오면 '취소 하시겠습니까?'를 띄운다(2026-12-22)
+        main.KeyPreview = true;
+        main.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) FakeChartLog.Write(""esc""); };
         var dockable = new Panel { Name = ""BitByungList"", Left = 10, Top = 240, Width = 380, Height = 130 };
         var inner = new Panel { Name = ""Panel1"", Dock = DockStyle.Fill };
         var dx = new FakeGrid(""cfgMain"", new[] { ""M"", words[0], words[1] }, mode) { Dock = DockStyle.Fill, Memo = memo };
@@ -100,6 +103,8 @@ static class FakeChartParts
         menu.Items.Add(new ToolStripMenuItem(""DrugInfo"", null, new ToolStripItem[] { new ToolStripMenuItem(""more"") }));
         if (!Has(mode, ""no-item"")) menu.Items.Add(words[5], null, delegate { ShowNote(main, mode, words, order); });
         menu.Items.Add(words[6]);
+        if (Has(mode, ""off-left"")) menu.Opened += delegate { menu.Left = -menu.Width * 3 / 4; };
+        if (Has(mode, ""slow-menu"")) menu.Closing += delegate { System.Threading.Thread.Sleep(900); };
         foreach (ToolStripItem item in menu.Items) { var text = item.Text; item.Click += delegate { FakeChartLog.Write(""menu "" + Array.IndexOf(words, text)); }; }
         return menu;
     }

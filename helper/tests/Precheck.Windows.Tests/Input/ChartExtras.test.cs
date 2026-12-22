@@ -83,6 +83,25 @@ public class ChartExtrasTests
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
+    [Fact(DisplayName = "AC-18507.1 메뉴가 화면 왼쪽 밖으로 나가 떠도 보이는 부분을 눌러 넣는다(2026-12-22 실제 비트)")]
+    public void MenuPartlyOffScreen()
+    {
+        using var rig = new Rig("extras+off-left");
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Contains("note EB422 가짜 특정내역", rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18507.1 메뉴가 늦게 닫혀도 Esc를 본창에 넣지 않는다(비트는 본창 Esc에 '취소 하시겠습니까?'를 띄운다)")]
+    public void EscapeNeverReachesMain()
+    {
+        using var rig = new Rig("extras+no-item+slow-menu");
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Thread.Sleep(1200);
+        Assert.DoesNotContain("esc", rig.Log());
+    }
+
     [Fact(DisplayName = "AC-18508.1 AC-18508.2 상병 둘을 마지막 줄 아래에 넣고 [저장], 수납대기 · 출력 창에는 [아니요]")]
     public void DxEntered()
     {
