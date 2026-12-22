@@ -74,7 +74,7 @@ const PC = {
   main: 'flex min-w-0 flex-[1.67] flex-col gap-4.25',
   side: 'flex min-w-0 flex-1 flex-col gap-4.25 empty:hidden',
   moreCharts: 'mt-4.25 grid grid-cols-2 gap-4.25',
-  skeletonNumbers: 'mt-4.25 grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25',
+  skeletonNumbers: 'mt-4.25 grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-lg:[--fs-metric:clamp(26px,3.47vw,34px)] md:max-lg:[--fs-title:clamp(15px,2.04vw,20px)]', // 매출까지 일곱 칸(dash-money AC-18704.1)
   skeletonBoard: 'mt-5.25 flex items-start gap-4.25',
   skeletonCharts: 'mt-4.25 grid grid-cols-2 gap-4.25',
   spark: 'absolute right-[11%] bottom-5.25 h-7.5 w-[36%] overflow-visible text-accent',
@@ -191,7 +191,7 @@ describe('REQ-18701: 대시보드 숫자 카드 — 폰 2열', () => {
     const numbers = container.querySelector('[data-part="numbers"]')!
     hasAll(numbers, `${PC.skeletonNumbers} ${PHONE.metricRow}`)
     expect(classesOf(numbers).filter((c) => !c.startsWith('max-md:')).sort()).toEqual(split(PC.skeletonNumbers).sort())
-    expect(numbers.children).toHaveLength(6)
+    expect(numbers.children).toHaveLength(7)
   })
 })
 

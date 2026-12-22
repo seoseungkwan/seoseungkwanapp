@@ -232,6 +232,14 @@ describe('AC-8811.1: 의사랑 · 저장 숫자 없음 — 시작 칸', () => {
 })
 
 describe('AC-8811.2: 의사랑 · 저장된 숫자 있음 — 머리 줄', () => {
+  it('AC-18704.5: 의사랑 의원도 하루 분석 줄 끝에 매출 카드가 있고(일곱 칸), 처방 묶음 줄은 없다', () => {
+    draw(SAVED_UIS, { savedAt: SAVED_AT, savedRefresh: refresh() })
+    const cells = kpiCells()
+    expect(cells).toHaveLength(7)
+    expect(cells[6]!.firstElementChild?.textContent).toMatch(/^(오늘 )?매출$/)
+    expect(screen.queryByRole('region', { name: /처방 묶음$/ })).toBeNull()
+  })
+
   it('AC-8811.2: 비트 PC(chrome.runtime 있음)여도 비트를 읽지 않는다', async () => {
     onBitPc()
     draw(SAVED_UIS, { savedAt: SAVED_AT, savedRefresh: refresh() })

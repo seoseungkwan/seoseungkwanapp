@@ -47,6 +47,8 @@ const UIS_CELL: Pick<CountCell, 'value' | 'emptyText'> = { value: null, emptyTex
 // 숫자 카드 줄(시안 .metrics): 숫자가 있든 없든 여섯 칸(first90 AC-4404.1, desk-feedback AC-6302.3·AC-6302.4).
 // 768px 미만은 2열 3줄(mobile-ui AC-18701.1, DOM 차례 그대로) · 사이 10px. 768px 이상은 그대로 한 줄 여섯 칸이다
 export const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
+// 끝에 매출 카드가 있는 일곱 칸(dash-money AC-18704.1): 금액 글이 긴 마지막 칸이 가장 넓다. 980px보다 좁은 태블릿은 세 자리 숫자가 칸을 넘지 않게 글자만 폭을 따라 줄고, 768px 미만은 같은 2열이다
+export const METRIC_ROW_SALES = 'grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-lg:[--fs-metric:clamp(26px,3.47vw,34px)] md:max-lg:[--fs-title:clamp(15px,2.04vw,20px)] max-md:grid-cols-2 max-md:gap-2.5'
 // 오늘 하루 덩어리(시안 .daily, 카드가 아니다): 머리 줄과 알림 아래
 export const DAILY = 'mt-6 max-md:mt-5'
 // 제목 줄(시안 .between.panel-title): 왼쪽 제목 · 오른쪽 기준일 묶음, 아래 17px
@@ -70,6 +72,8 @@ export type DailySectionProps = {
   emptyNote?: string | null
   /** 날짜 고르기(숫자가 있을 때만). 주면 "일별 현황 기준일" 묶음 안에 그린다 */
   dateLine?: ReactNode
+  /** 숫자 줄 끝(일곱째 칸)의 매출 카드(dash-money AC-18704.1). 이 폴더는 통계 코드를 부르지 않아 부르는 쪽이 만들어 준다. 없으면 여섯 칸 */
+  sales?: ReactNode
   /** 숫자 칸 아래 보고 문장(ReportBlock) */
   sentence?: ReactNode
   /** 물리치료 묶음 열쇠(desk-feedback AC-6302.3). undefined = 모름(설정·묶음을 못 읽음 → '자료 없음'), null = 수납일지 설정에서 안 고름(안내 글) */
@@ -88,6 +92,7 @@ export function DailySection({
   emptyText = '연결하면 보여요',
   emptyNote = sentenceNote('연결하면'),
   dateLine,
+  sales,
   sentence,
   ptKey,
   uis = false,
@@ -114,7 +119,7 @@ export function DailySection({
               일별 현황 기준일
             </span>
             {dateLine}
-            <span className="text-small text-muted">숫자 6개와 보고 문장에 적용</span>
+            <span className="text-small text-muted">{`숫자 ${sales ? 7 : 6}개와 보고 문장에 적용`}</span>
           </div>
         )}
       </div>
@@ -125,6 +130,7 @@ export function DailySection({
         pt={days === null ? null : ptCell(day, days, ptKey)}
         uis={uis && days !== null}
         sparks={days === null ? null : sparksOf(day, days, ptKey, uis)}
+        sales={sales}
       />
       {days === null && emptyNote !== null && <p className={`mt-3 ${NOTE}`}>{emptyNote}</p>}
       {sentence}
@@ -177,7 +183,7 @@ function baseCells(first: string, view: TodayView | null, emptyText: string, pt:
   return [...head, { label: F90_LABEL, value: counts.first90 }, { label: '재진', value: counts.returning }, ptLast]
 }
 
-// 숫자 줄: 숫자 칸 + 지난주 같은 요일보다. view null = 숫자 없음(칸마다 emptyText). pt = 물리치료 칸 값(숫자가 없으면 null).
+// 숫자 줄: 숫자 칸 + 지난주 같은 요일보다 [+ 매출 카드]. view null = 숫자 없음(칸마다 emptyText). pt = 물리치료 칸 값(숫자가 없으면 null).
 // past = 지난 날짜(AC-605.3·AC-605.4): 첫 칸 이름이 "환자 수"이고, 그 날은 끝나기를 기다릴 날이 아니라 비교할 수 없으면 "자료 없음"이다
 function TodayNumbers({
   view,
@@ -186,6 +192,7 @@ function TodayNumbers({
   pt,
   uis,
   sparks,
+  sales,
 }: {
   view: TodayView | null
   emptyText: string
@@ -193,12 +200,13 @@ function TodayNumbers({
   pt: PtCell | null
   uis: boolean
   sparks: Sparks | null
+  sales: ReactNode
 }) {
   const cells = countCells(past ? '환자 수' : '오늘 환자 수', view, emptyText, pt, uis)
   const last = cells.length
 
   return (
-    <div className={METRIC_ROW}>
+    <div className={sales ? METRIC_ROW_SALES : METRIC_ROW}>
       {cells.map(({ label, value, emptyText: empty, note }, i) =>
         value === null ? (
           <EmptyMetric key={label} label={label} text={empty ?? NO_DATA} index={i} />
@@ -217,7 +225,7 @@ function TodayNumbers({
         ),
       )}
       {view?.compare.kind === 'delta' ? (
-        <DeltaMetric delta={view.compare.delta} weekday={view.compare.weekday} index={last} />
+        <DeltaMetric delta={view.compare.delta} weekday={view.compare.weekday} index={last} tight={Boolean(sales)} />
       ) : (
         <EmptyMetric
           label={LAST_WEEK_LABEL}
@@ -225,12 +233,13 @@ function TodayNumbers({
           index={last}
         />
       )}
+      {sales}
     </div>
   )
 }
 
 // 값이 없는 숫자 카드: MetricCard와 같은 카드 모양(첫 칸 대표 · 마우스 빛 · 등장, 폰 좁은 카드 METRIC_COMPACT도 같음)에 이름 → "–"(muted) → 그 칸 글. 숫자를 지어내지 않는다
-// featured · className은 아래 줄(live/MoneySection, dash-money)이 둘째 줄 첫 칸 · 넓은 칸에 쓴다
+// featured · className은 매출 카드 · 처방 묶음 줄(live/MoneySection, dash-money)이 쓴다
 export function EmptyMetric({ label, text, index, featured = index === 0, className = '' }: { label: string; text: string; index: number; featured?: boolean; className?: string }) {
   return (
     <div
@@ -249,6 +258,7 @@ export function EmptyMetric({ label, text, index, featured = index === 0, classN
 // 지난주 칸(마지막 칸)의 값이 증감일 때. MetricCard의 값은 숫자 하나라 증감을 값으로 쓸 수 없어 같은 카드 모양으로 따로 둔다:
 // 이름 → 값 줄(DeltaText — 화살표 꾸밈 12px + 화면 읽기 글자 + 증감 글자, KpiStat 증감 줄과 같은 부품·색 규칙, dashboard-ux AC-2706.4) → "지난주 {요일}요일".
 // 테두리(시안 .metric.positive · .negative): 늘었으면 좋음, 줄었으면 나쁨, 같거나 견줄 수 없으면 보통
+// 매출 카드까지 일곱 칸이면(tight) 칸이 좁아 늘고 준 글을 768px 이상에서 한 단계 작게 하고, 화살표가 혼자 한 줄을 차지하지 않게 한다. 폰은 그대로다(dash-money 기본값)
 const DELTA_VALUE = 'mt-2 mb-1.5 flex flex-wrap items-center gap-x-1 text-heading font-semibold tabular-nums'
 
 function deltaEdge(delta: Delta): string {
@@ -256,11 +266,12 @@ function deltaEdge(delta: Delta): string {
   return delta.diff > 0 ? ds.edge.positive : ds.edge.negative
 }
 
-function DeltaMetric({ delta, weekday, index }: { delta: Delta; weekday: string; index: number }) {
+function DeltaMetric({ delta, weekday, index, tight }: { delta: Delta; weekday: string; index: number; tight: boolean }) {
+  const small = tight && delta.kind === 'change' && delta.diff !== 0
   return (
     <div data-track="" {...riseAt(RISE.metric(index))} className={`${ds.metric.card} ${METRIC_COMPACT.card} ${deltaEdge(delta)}`}>
       <p className={`${ds.metric.label} ${METRIC_COMPACT.label}`}>{LAST_WEEK_LABEL}</p>
-      <DeltaText delta={delta} unit="명" className={DELTA_VALUE} arrow={12} />
+      <DeltaText delta={delta} unit="명" className={small ? `${DELTA_VALUE} md:flex-nowrap md:text-title` : DELTA_VALUE} arrow={12} />
       <p className={ds.metric.sub}>{`지난주 ${weekday}요일`}</p>
     </div>
   )
