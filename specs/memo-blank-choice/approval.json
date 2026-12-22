@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "feature": "memo-blank-choice",
+  "approved_at": "2026-12-22T12:49:47Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "85b9646794794a2d60b26e29a791499f35f51f928b14e0d9cea8a2f587d2bdb9",
+  "scope": [
+    "src/components/settings/HospitalPhrases*.test.tsx",
+    "src/components/settings/HospitalPhrases.tsx",
+    "src/components/settings/phrases/BasicTab.test.tsx",
+    "src/components/settings/phrases/BasicTab.tsx",
+    "src/lib/precheck/memo/autoBuild.test.ts",
+    "src/lib/precheck/memo/engine.ts",
+    "src/lib/precheck/memo/examples.ts",
+    "src/lib/precheck/memo/index.ts",
+    "src/lib/precheck/memo/learn.ts",
+    "src/lib/precheck/memo/lineGap.test.ts",
+    "src/lib/precheck/memo/lineGap.ts",
+    "src/lib/precheck/memo/phrases.ts",
+    "src/lib/precheck/memo/types.ts",
+    "src/lib/precheck/memoCompare.test.ts",
+    "src/lib/precheck/memoCompare.ts",
+    "src/workers/precheck/learnJobs.ts"
+  ]
+}
