@@ -28,12 +28,13 @@
 
 ## 6. 저장 기다림 `SaveWait` (Core)
 - `IChartUi.ClickSave(Func<bool> saved)`. 단추를 누른 뒤 0.15초 쉬고 0.1초마다 `saved()`, 참이면 끝, 모두 0.7초까지. 그 뒤 InputRunner의 화면 다시 읽기는 그대로다
+- `saved()`는 DB가 맞고 화면 칸 글도 맞을 때만 참이다(비트 화면이 아직 바쁘면 칸을 못 읽어 거짓이다). 일찍 넘어간 뒤 다시 읽기가 어긋나면 `RestAfterSave()`로 0.7초를 채우고 한 번 더 읽는다(AC-18304.4)
 
 ## 7. 차례와 실패 세기 `InputRunner`
 - 쓰다 멈춘 사람 묶음은 받은 차례 그대로, 나머지만 차트번호로 잇는다. '연속 3명'은 앞서 센 차트번호와 다를 때만 하나 더한다
 
 ## 8. 기록
-- `LogLine.FormatCounts(at, cmd, counts)`: 정해 둔 여덟 이름만, 값은 0 이상 정수. `DiagnosticLog.WriteCounts`. 확인 창에서 기다린 시간은 빼려고 첫 진행 알림부터 잰다
+- `LogLine.FormatCounts(at, cmd, counts)`: 정해 둔 여덟 이름만, 값은 0 이상 정수. `DiagnosticLog.WriteCounts`. 창구 모드의 `ServeHost.cs`와 `Program.cs`는 고치지 않는다(다른 갈래가 고치는 중): 부품을 만드는 `InputParts` · `ServeInputCommands`가 기록을 스스로 연다. 여러 기록 개체가 같은 파일에 쓰므로 잠금은 프로세스에 하나다. 확인 창에서 기다린 시간은 빼려고 첫 진행 알림부터 잰다
 
 ## 9. 바뀌지 않는 것
 - 열린 뒤 0.7초 그대로인지 보기(OpenWaiter), 환자 · 이름 · 진료일 두 번 확인, 저장 안 한 처방 창, 확인 창, 결과 문구, 내원내역 기간을 고치지 않음

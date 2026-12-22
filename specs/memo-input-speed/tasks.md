@@ -15,7 +15,7 @@
 ## TASK-2: 넣기 — 차례 · 저장 기다림 · 비트 읽기 · 기록 (Core)
 - Step: Phase 2
 - REQ: REQ-18303, REQ-18304, REQ-18305
-- AC: AC-18303.1, AC-18303.3, AC-18304.1, AC-18304.2, AC-18304.3, AC-18305.1
+- AC: AC-18303.1, AC-18303.3, AC-18304.1, AC-18304.2, AC-18304.3, AC-18304.4, AC-18305.1
 - Files: helper/src/Precheck.Core/Input/*.cs, helper/src/Precheck.Core/Bit/Sql.cs, helper/src/Precheck.Core/Protocol/LogLine.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/tests/Precheck.Core.Tests/Bit/*.cs, helper/tests/Precheck.Core.Tests/Protocol/*.cs, helper/tests/input-speed-run.dotnet.test.ts
 - Tests: helper/tests/input-speed-run.dotnet.test.ts
 - TDD: required
