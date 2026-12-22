@@ -25,8 +25,8 @@ export type UisPullClient = {
 
 const makeWorker = (): UisPullWorkerLike => new Worker(new URL('./uispull/uispull.worker.ts', import.meta.url), { type: 'module' }) as unknown as UisPullWorkerLike
 
-/** onLost = Worker가 죽었다(받던 달은 저장 못 했을 수 있다). 다음 worker()가 새로 만든다 */
-export function createUisPullClient({ onMessage, onLost, make = makeWorker }: { onMessage: (message: UisPullMessage) => void; onLost: () => void; make?: () => UisPullWorkerLike }): UisPullClient {
+/** onLost = Worker가 죽었다(받던 달은 저장 못 했을 수 있다). 죽은 Worker의 통로를 떼라고 넘긴다. 다음 worker()가 새로 만든다 */
+export function createUisPullClient({ onMessage, onLost, make = makeWorker }: { onMessage: (message: UisPullMessage) => void; onLost: (dead: UisPullWorkerLike) => void; make?: () => UisPullWorkerLike }): UisPullClient {
   let current: UisPullWorkerLike | null = null
   let closed = false
 
@@ -39,8 +39,9 @@ export function createUisPullClient({ onMessage, onLost, make = makeWorker }: { 
   }
   function lost() {
     if (current === null) return
+    const dead = current
     drop()
-    onLost()
+    onLost(dead)
   }
   function worker(): UisPullWorkerLike {
     if (closed) throw new Error('닫힌 불러오기 입구')

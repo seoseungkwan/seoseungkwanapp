@@ -92,6 +92,8 @@ export function connectUis(deps: {
   const waits = new Map<string, Wait>()
   const stateFns = new Set<(state: UisDoorState) => void>()
   const ports = new Set<MessagePort>()
+  /** Worker마다 열어 둔 불러오기. 떼면 도우미에 닫아 ERP 자동 마감이 기다리지 않게 한다(AC-18105.3) */
+  const pulls = new Map<MessagePort, string>()
   let current = startState(deps.direct, deps.allowPrompt)
   let version: string | null = null
   let socket: Socket | null = null
@@ -301,6 +303,11 @@ export function connectUis(deps: {
     })
   }
 
+  /** 주인 없는 불러오기 닫기. 답은 보지 않는다(끊겼으면 도우미가 스스로 닫는다) */
+  function closePull(pull: string) {
+    if (current === 'ready') post('uis.pull.close', { pull }, { result: () => true, fail: () => {} })
+  }
+
   /** Worker가 포트로 보낸 부탁 하나: {type:'ask', ticket, cmd, args | payload} */
   function fromWorker(port: MessagePort, ask: unknown) {
     if (!isRecord(ask) || ask.type !== 'ask' || !isTicket(ask.ticket)) return
@@ -321,9 +328,15 @@ export function connectUis(deps: {
         fail,
       })
     }
+    if (cmd === 'uis.pull.close') pulls.delete(port)
     post(cmd as string, kind === 'send' ? { payload } : (args as Record<string, unknown>), {
       result(data) {
         if (!(kind === 'send' ? isUisSaved(data) : checkUisReply(cmd as UisCallCommand, data))) return false
+        if (cmd === 'uis.pull.start') {
+          const { pull } = data as { pull: string }
+          if (ports.has(port)) pulls.set(port, pull)
+          else closePull(pull) // 답이 오기 전에 뗐다
+        }
         tell({ type: 'result', data })
         return true
       },
@@ -354,6 +367,9 @@ export function connectUis(deps: {
       return () => {
         ports.delete(port)
         port.close()
+        const pull = pulls.get(port)
+        pulls.delete(port)
+        if (pull !== undefined) closePull(pull)
       }
     },
     close() {
@@ -363,6 +379,7 @@ export function connectUis(deps: {
       drop('disconnected', DISCONNECTED)
       for (const port of ports) port.close()
       ports.clear()
+      pulls.clear()
     },
   }
 }

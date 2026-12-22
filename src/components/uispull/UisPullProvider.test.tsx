@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { onSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import type { UisIndexBlob, UisPullEnd, UisPullMessage } from '@/types/uisPull'
@@ -31,10 +31,10 @@ vi.mock('@/lib/storage/stayCodes', () => ({ readStayCodes: vi.fn(async () => [])
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn(async () => ({ categories: [], items: [{ id: 'i1', bitCode: 'D4' }, { id: 'i2', bitCode: null }] })) }))
 
 const workers = vi.hoisted(() => ({
-  made: [] as Array<{ onMessage: (message: unknown) => void; onLost: () => void; current: object; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; index: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
+  made: [] as Array<{ onMessage: (message: unknown) => void; onLost: (dead: object) => void; current: object; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; index: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
 }))
 vi.mock('@/workers/uisPullClient', () => ({
-  createUisPullClient: ({ onMessage, onLost }: { onMessage: (message: unknown) => void; onLost: () => void }) => {
+  createUisPullClient: ({ onMessage, onLost }: { onMessage: (message: unknown) => void; onLost: (dead: object) => void }) => {
     const client = { onMessage, onLost, current: { postMessage: vi.fn() } as object, worker: () => client.current, start: vi.fn(), stop: vi.fn(), index: vi.fn(), close: vi.fn() }
     workers.made.push(client)
     return client
@@ -63,6 +63,10 @@ const started = async (span = { from: '2026-12-14', to: '2026-12-17' }, again = 
   await waitFor(() => expect(client().start).toHaveBeenCalled())
 }
 
+// 누를 때 나눠 읽는 파일을 미리 읽어 둔다. 바쁜 PC에서는 첫 읽기가 waitFor의 1초를 넘는다
+beforeAll(async () => {
+  await import('./pullInputs')
+}, 60_000)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(`${TODAY}T03:00:00Z`))
@@ -220,13 +224,19 @@ describe('불러오기 한 번', () => {
     expect(client().start).toHaveBeenCalledOnce()
   })
 
-  it('AC-18109.5 Worker가 죽으면 멈춤이고, 다음에는 새 Worker에 통로를 다시 준다', async () => {
+  it('AC-18109.5 · AC-18105.3 Worker가 죽으면 멈춤이고 죽은 Worker의 통로를 떼며(도우미가 불러오기를 놓게), 다음에는 새 Worker에 통로를 다시 준다', async () => {
+    const detach = vi.fn()
+    attach.mockReturnValueOnce(detach)
     draw()
     await started()
+    const dead = client().current
+    expect(attach).toHaveBeenLastCalledWith(dead)
+    expect(detach).not.toHaveBeenCalled()
     act(() => {
       client().current = { postMessage: vi.fn() }
-      client().onLost()
+      client().onLost(dead)
     })
+    expect(detach).toHaveBeenCalledOnce()
     expect(hook.view).toMatchObject({ kind: 'stopped', code: 'E-UIS-PULL' })
     act(() => hook.resume())
     await waitFor(() => expect(client().start).toHaveBeenCalledTimes(2))

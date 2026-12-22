@@ -206,10 +206,15 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
     [ended],
   )
 
-  const lost = useCallback(() => {
-    const now = run.current
-    if (now !== null && now.sent) halt(now, null, PULL_FAILED)
-  }, [halt])
+  const lost = useCallback(
+    (dead: object) => {
+      // 떼면 통로가 그 Worker의 불러오기를 도우미에 닫는다. 안 닫으면 ERP 자동 마감이 기다린다(AC-18105.3)
+      given.current.get(dead)?.detach()
+      const now = run.current
+      if (now !== null && now.sent) halt(now, null, PULL_FAILED)
+    },
+    [halt],
+  )
 
   useEffect(() => {
     if (!on) return

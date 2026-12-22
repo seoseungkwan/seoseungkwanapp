@@ -341,6 +341,44 @@ describe('REQ-18107 Worker 포트', () => {
     await vi.waitFor(() => expect(b.got.at(-1)).toEqual({ type: 'result', ticket: 2, data: { items: [] } }))
   })
 
+  it('AC-18105.3: 불러오던 Worker를 떼면(죽음) 그 불러오기를 도우미에 닫는다 — 이미 닫았거나 다른 Worker 것이면 보내지 않는다', async () => {
+    const PULL = 'c'.repeat(32)
+    const { helper, door } = open(table({ 'uis.pull.start': ok({ pull: PULL }), 'uis.pull.close': ok({}) }))
+    await settle()
+    const closes = () => helper.last().sent.filter((e) => e.cmd === 'uis.pull.close').map((e) => e.args)
+    const [dead, other, done] = [worker(), worker(), worker()]
+    const [detachDead, detachOther, detachDone] = [door.attach(dead), door.attach(other), door.attach(done)]
+    dead.port().postMessage({ type: 'ask', ticket: 1, cmd: 'uis.pull.start', args: {} })
+    await vi.waitFor(() => expect(dead.got).toHaveLength(1))
+    detachOther()
+    await settle()
+    expect(closes()).toEqual([])
+    detachDead()
+    await vi.waitFor(() => expect(closes()).toEqual([{ pull: PULL }]))
+    done.port().postMessage({ type: 'ask', ticket: 1, cmd: 'uis.pull.start', args: {} })
+    await vi.waitFor(() => expect(done.got).toHaveLength(1))
+    done.port().postMessage({ type: 'ask', ticket: 2, cmd: 'uis.pull.close', args: { pull: PULL } })
+    await vi.waitFor(() => expect(done.got).toHaveLength(2))
+    detachDone()
+    await settle()
+    expect(closes()).toHaveLength(2)
+  })
+
+  it('AC-18105.3: 불러오기를 여는 답이 오기 전에 떼도, 답이 오면 바로 닫는다', async () => {
+    const PULL = 'd'.repeat(32)
+    const { helper, door } = open(table({ 'uis.pull.start': 'hold', 'uis.pull.close': ok({}) }))
+    await settle()
+    const w = worker()
+    const detach = door.attach(w)
+    w.port().postMessage({ type: 'ask', ticket: 1, cmd: 'uis.pull.start', args: {} })
+    await vi.waitFor(() => expect(helper.cmds()).toContain('uis.pull.start'))
+    detach()
+    const asked = helper.last().sent.find((e) => e.cmd === 'uis.pull.start')!
+    helper.last().reply({ v: 1, id: asked.id, type: 'result', data: { pull: PULL } })
+    await vi.waitFor(() => expect(helper.last().sent.at(-1)).toMatchObject({ cmd: 'uis.pull.close', args: { pull: PULL } }))
+    expect(w.got).toEqual([])
+  })
+
   it('AC-18107.3: 뗀 Worker에는 더 보내지 않는다', async () => {
     const { helper, door } = open(table({ 'uis.store.list': 'hold' }))
     await settle()
