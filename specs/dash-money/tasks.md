@@ -15,7 +15,7 @@
 - Step: Phase 1
 - REQ: REQ-18702, REQ-18703
 - AC: AC-18702.1, AC-18702.3, AC-18703.1
-- Files: src/lib/revenue/daySales.ts, src/lib/revenue/daySales.test.ts, src/lib/storage/daySales.ts, src/lib/storage/daySales.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/lib/demo/packs/stats/tables.ts, src/lib/demo/packs/stats/stats.test.ts
+- Files: src/lib/revenue/summary.ts, src/lib/revenue/daySales.ts, src/lib/revenue/daySales.test.ts, src/lib/storage/daySales.ts, src/lib/storage/daySales.test.ts, src/lib/storage/dashDays.ts, src/lib/storage/dashDays.test.ts, src/lib/demo/packs/stats/tables.ts, src/lib/demo/packs/stats/stats.test.ts
 - Tests: src/lib/revenue/daySales.test.ts, src/lib/storage/daySales.test.ts, src/lib/storage/dashDays.test.ts
 - TDD: required
 

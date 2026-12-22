@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dash-money",
-  "approved_at": "2026-12-22T12:43:50Z",
+  "approved_at": "2026-12-22T12:51:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "517123afeb45606ded90ec2ddb62495743202ca336e0125e79a4c62e990ad194",
+  "spec_sha256": "00b383d09e6386384fafae4266356cb0568ddb681c9937ec206e2dcdf556d000",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -38,6 +38,7 @@
     "src/lib/demo/walk.test.data.ts",
     "src/lib/revenue/daySales.test.ts",
     "src/lib/revenue/daySales.ts",
+    "src/lib/revenue/summary.ts",
     "src/lib/storage/dashDays.test.ts",
     "src/lib/storage/dashDays.ts",
     "src/lib/storage/daySales.test.ts",

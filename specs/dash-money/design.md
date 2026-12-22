@@ -12,9 +12,9 @@
 - `readDaySales(value)`: 서버에서 온 값의 모양 검사
 
 ## 3. 읽어 올리기
-- `components/dashboard/live/readBitDays.ts`: `withSales`를 주면 날 숫자가 온 뒤 같은 통로로 `revenue.days { from: 오늘, to: 오늘 }`. 15초 한도, 실패는 없음으로. 답에 `sales`를 더하고 `onDays`의 셋째 인자로 넘긴다. 주지 않으면 지금 그대로다.
-- `saveBitDays` · `lib/storage/dashDays.ts saveDashDays`: 오늘 줄에만 `sales`를 싣는다.
-- 부르는 두 곳(`BitDashboard` · `quietRun`)이 `withSales: true`를 준다. 조용한 쪽의 비킴 · 멈춤 · 끝 알림은 그대로다. 매출을 못 읽어도 끝을 알린다.
+- `components/dashboard/live/readBitDays.ts`: `onSales`를 주면 날 숫자의 답을 먼저 돌려준 뒤 통로를 잠깐 더 쥐고 `revenue.days { from: 오늘, to: 오늘 }`를 부른다. 15초 한도. 끝나면 `onSales(합계 또는 null, 요양기관번호)`를 한 번 부르고 통로를 닫는다. 떠나면(abort) 바로 닫고 null이다. 주지 않으면 지금 그대로다.
+- `saveBitDays` · `lib/storage/dashDays.ts saveDashDays`: 날 줄은 지금처럼 바로 저장하고, 매출이 오면 오늘 줄만 `sales`를 실어 한 번 더 저장한다(매출을 기다리다 날 줄 저장이 늦거나 빠지지 않게).
+- 부르는 두 곳(`BitDashboard` · `quietRun`)이 `onSales`를 준다. 조용한 쪽의 비킴 · 멈춤은 그대로이고, 매출 저장까지 기다린 뒤 끝을 알린다. 매출을 못 읽어도 끝을 알린다.
 
 ## 4. 저장된 매출 읽기 (`src/lib/storage/daySales.ts`)
 - `listDaySales(range): Promise<ReadonlyMap<string, DaySales>>`: `sales_days`(금액 칸 · `fetched_at`)와 `dash_days`(`sales` · `sales_at`, `sales`가 있는 줄)를 나란히 읽어 날마다 나중 것.
