@@ -57,7 +57,7 @@ export type InvRecordCounts = { counts: number; receipts: number; amount: number
 export type InvRecordsRead = { items: ({ itemId: string } & InvRecordCounts)[]; total: InvRecordCounts }
 /** keep = 기록이 있는 물품은 '안 씀'으로 남긴다, all = 기록까지 모두 지운다 */
 export type InvDeleteMode = 'keep' | 'all'
-/** deleted = 지운 물품 수, hidden = 기록이 있어 '안 씀'으로 남긴 물품 수 */
+/** deleted = 지운 물품 수, hidden = 기록이 있어 '안 씀'으로 남긴 물품 수. 확인 창에서 말한 기록과 달라졌으면 지우지 않고 'changed' */
 export type InvDeleted = { deleted: number; hidden: number }
 
 // 엑셀 넣기 계획. excel.ts(TASK-4)의 previewRows가 같은 모양을 제 파일 안 타입으로 만든다

@@ -7,7 +7,7 @@ import { deleteItems, itemRecords, lastCountDay, loadInventory } from '@/lib/sto
 import type { InvCategory, InvInventory, InvItem, InvRecordCounts, InvRecordsRead } from '@/types/inventory'
 import { ItemsTool } from './ItemsTool'
 
-// 재고 물품 지우기 (spec inv-item-delete REQ-18403 AC-18403.1~.7, 승인 시안 docs/mockups/inv-item-delete).
+// 재고 물품 지우기 (spec inv-item-delete REQ-18403 AC-18403.1~.8, 승인 시안 docs/mockups/inv-item-delete).
 // 목록(ItemsTool)에서 고르기 → 확인 창(DeleteItems)까지 진짜로 누른다. 저장 모듈은 가짜다(Supabase에 닿지 않는다). 물품 · 숫자는 지어낸 예시
 vi.mock('@/lib/storage/inventory', () => ({
   loadInventory: vi.fn(),
@@ -42,6 +42,7 @@ const read = (items: Record<string, Partial<InvRecordCounts>>, total: Partial<In
   total: { ...ZERO, ...total },
 })
 const COTTON_RECORDS = { counts: 8, receipts: 1, amount: 15000 }
+const total = (over: Partial<InvRecordCounts> = {}): InvRecordCounts => ({ ...ZERO, ...over })
 
 beforeEach(() => {
   load.mockResolvedValue(DATA)
@@ -197,13 +198,32 @@ describe('AC-18403.3 확인 창', () => {
   })
 })
 
+describe('AC-18403.3 · AC-18403.2 창에 보인 물품만 지운다', () => {
+  it('AC-18403.2 · AC-18403.3: 기록을 읽는 동안에는 줄 · 네모 · 분류를 눌러도 고른 것이 바뀌지 않고, 읽은 물품만 창에 보이고 보낸다', async () => {
+    let answer: (value: InvRecordsRead) => void = () => {}
+    records.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { user } = await pick('주사기 5cc')
+    await user.click(button('1개 지우기'))
+    await user.click(screen.getByText('알코올 솜'))
+    await user.click(box('테스트 고르기'))
+    await user.click(box('약품 모두'))
+    expect(checked()).toEqual(['주사기 5cc 고르기'])
+    await act(async () => answer(read({ 'i-old': COTTON_RECORDS })))
+    const dialog = screen.getByRole('alertdialog')
+    expect(lines(dialog).map(([name]) => name)).toEqual(['주사기 5cc'])
+    await user.click(inside(dialog, '지우기'))
+    expect(records).toHaveBeenCalledExactlyOnceWith(['i-old'])
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-old'], 'all', total(COTTON_RECORDS))
+  })
+})
+
 describe('AC-18403.4 기록이 없는 물품', () => {
   it("AC-18403.4: 고르기 없이 '지우면 되돌릴 수 없어요.'만 있고, 그사이 생긴 기록을 지우지 않게 'keep'으로 보낸다", async () => {
     const { user, dialog } = await ask('주사기 3cc(중복)', '테스트')
     expect(within(dialog).getByText('지우면 되돌릴 수 없어요.')).toBeTruthy()
     expect(within(dialog).queryAllByRole('radio')).toEqual([])
     await user.click(inside(dialog, '지우기'))
-    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-copy', 'i-test'], 'keep')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-copy', 'i-test'], 'keep', total())
   })
 })
 
@@ -220,7 +240,7 @@ describe('AC-18403.5 기록이 있는 물품', () => {
     ])
     expect(radios(dialog).map((one) => one.checked)).toEqual([true, false])
     await user.click(inside(dialog, '지우기'))
-    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-cot', 'i-copy', 'i-test'], 'keep')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-cot', 'i-copy', 'i-test'], 'keep', total(COTTON_RECORDS))
   })
 
   it("AC-18403.5: '기록까지 모두 지우기'를 고르면 'all'로 보낸다", async () => {
@@ -230,7 +250,7 @@ describe('AC-18403.5 기록이 있는 물품', () => {
     await user.click(radios(dialog)[1]!)
     expect(radios(dialog).map((one) => one.checked)).toEqual([false, true])
     await user.click(inside(dialog, '지우기'))
-    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-cot'], 'all')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-cot'], 'all', total(COTTON_RECORDS))
   })
 
   it.each<[string, Partial<InvRecordCounts>, string]>([
@@ -253,7 +273,7 @@ describe('AC-18403.5 기록이 있는 물품', () => {
     expect(within(dialog).queryAllByRole('radio')).toEqual([])
     expect(within(dialog).getByText('센 기록 8번, 들어온 기록 1건(15,000원)도 지워져요. [달별] 구입비와 [수입지출] 재료비가 그만큼 줄고, 되돌릴 수 없어요.')).toBeTruthy()
     await user.click(inside(dialog, '지우기'))
-    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-test', 'i-old'], 'all')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['i-test', 'i-old'], 'all', total(COTTON_RECORDS))
   })
 })
 
@@ -276,11 +296,13 @@ describe('AC-18403.6 지운 뒤', () => {
     expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-18403.6: 물품을 모두 지우면 빈 상태 화면이다', async () => {
+  it('AC-18403.6: 물품을 모두 지우면 빈 상태 화면이고 그 위에 알림이 있다', async () => {
     const { user, dialog } = await ask('테스트')
     load.mockResolvedValue({ categories: CATS, items: [] })
     await user.click(inside(dialog, '지우기'))
-    expect(await screen.findByRole('heading', { name: '아직 물품이 없어요' })).toBeTruthy()
+    const heading = await screen.findByRole('heading', { name: '아직 물품이 없어요' })
+    expect(screen.getByRole('status').textContent).toBe('물품 1개를 지웠어요.')
+    expect(screen.getByRole('status').compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
@@ -310,5 +332,51 @@ describe('AC-18403.7 지우기 실패 · 보내는 동안', () => {
     expect(remove).toHaveBeenCalledTimes(1)
     await act(async () => answer({ deleted: 1, hidden: 0 }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})
+
+describe('AC-18403.8 그사이 기록이 바뀜', () => {
+  const NEW_RECORDS = { counts: 9, receipts: 2, amount: 20000 }
+  const CHANGED = '그사이 기록이 바뀌었어요. 바뀐 기록을 보고 다시 눌러 주세요'
+
+  it('AC-18403.8: 지우지 않고 다시 읽은 기록과 안내를 보이며, 다시 누르면 새 기록으로 보낸다', async () => {
+    records.mockResolvedValueOnce(read({ 'i-cot': COTTON_RECORDS })).mockResolvedValueOnce(read({ 'i-cot': NEW_RECORDS }))
+    remove.mockResolvedValueOnce('changed')
+    const { user, dialog, onChanged } = await ask('알코올 솜')
+    await user.click(within(dialog).getAllByRole('radio')[1]!)
+    await user.click(inside(dialog, '지우기'))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(CHANGED)
+    expect(lines(dialog)).toEqual([['알코올 솜', '센 기록 9번 · 들어온 기록 2건 20,000원']])
+    expect(within(dialog).getByText(/센 기록 9번, 들어온 기록 2건\(20,000원\)도 지워져요/)).toBeTruthy()
+    expect((within(dialog).getAllByRole('radio')[1] as HTMLInputElement).checked).toBe(true)
+    expect(onChanged).not.toHaveBeenCalled()
+    await user.click(inside(dialog, '지우기'))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(records.mock.calls).toEqual([[['i-cot']], [['i-cot']]])
+    expect(remove.mock.calls).toEqual([[['i-cot'], 'all', total(COTTON_RECORDS)], [['i-cot'], 'all', total(NEW_RECORDS)]])
+  })
+
+  it("AC-18403.8: 고르기 없이 모두 지우기였는데 쓰는 물품에 기록이 생겼으면 고르기가 나오고 처음은 '지난 기록은 남기기'다", async () => {
+    records
+      .mockResolvedValueOnce(read({ 'i-old': COTTON_RECORDS }))
+      .mockResolvedValueOnce(read({ 'i-old': COTTON_RECORDS, 'i-test': { counts: 1 } }, NEW_RECORDS))
+    remove.mockResolvedValueOnce('changed')
+    const { user, dialog } = await ask('테스트', '주사기 5cc')
+    await user.click(inside(dialog, '지우기'))
+    await within(dialog).findByText(CHANGED)
+    expect((within(dialog).getAllByRole('radio') as HTMLInputElement[]).map((one) => one.checked)).toEqual([true, false])
+    await user.click(inside(dialog, '지우기'))
+    expect(remove).toHaveBeenLastCalledWith(['i-test', 'i-old'], 'keep', total(NEW_RECORDS))
+  })
+
+  it('AC-18403.8: 다시 읽기가 실패하면 창은 열린 채 실패 글이고, 다시 누르면 옛 합계로 보내 DB가 또 막는다', async () => {
+    records.mockResolvedValueOnce(read({ 'i-old': COTTON_RECORDS })).mockResolvedValueOnce('failed')
+    remove.mockResolvedValueOnce('changed')
+    const { user, dialog } = await ask('주사기 5cc')
+    await user.click(inside(dialog, '지우기'))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('지우지 못했어요. 다시 눌러 주세요')
+    expect(lines(dialog)).toEqual([['주사기 5cc', '센 기록 8번 · 들어온 기록 1건 15,000원']])
+    await user.click(inside(dialog, '지우기'))
+    expect(remove).toHaveBeenLastCalledWith(['i-old'], 'all', total(COTTON_RECORDS))
   })
 })

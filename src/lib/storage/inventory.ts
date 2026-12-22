@@ -425,20 +425,26 @@ function toRecordCounts(row: Row): InvRecordCounts {
 export async function itemRecords(ids: string[]): Promise<InvRecordsRead | 'failed'> {
   return attempt(async (client) => {
     const data = check(await client.rpc('inventory_item_records', { p_ids: pickedIds(ids) }))
-    const rows = (Array.isArray(data) ? data : fail()).map((row: unknown) => (isRecord(row) ? row : fail()))
-    const total = rows.find((row) => row.item_id === null) ?? fail()
+    if (!isRecord(data) || !Array.isArray(data.items)) return fail()
+    const row = (value: unknown) => (isRecord(value) ? value : fail())
     return {
-      items: rows.filter((row) => row !== total).map((row) => ({ itemId: id(row.item_id), ...toRecordCounts(row) })),
-      total: toRecordCounts(total),
+      items: data.items.map(row).map((one) => ({ itemId: id(one.item_id), ...toRecordCounts(one) })),
+      total: toRecordCounts(row(data.total)),
     }
   })
 }
 
-/** 물품 지우기(delete_inventory_items) → 돌려받은 사진 자리 파일도 지운다(파일 지우기 실패해도 성공). 없는 번호는 DB가 무시한다 */
-export async function deleteItems(ids: string[], mode: InvDeleteMode): Promise<InvDeleted | 'failed'> {
+/**
+ * 물품 지우기(delete_inventory_items) → 돌려받은 사진 자리 파일도 지운다(파일 지우기 실패해도 성공). 없는 번호는 DB가 무시한다.
+ * seen = 확인 창에서 말한 기록 합계. 모두 지우기인데 그사이 기록이 달라졌으면 DB가 아무것도 지우지 않고 'changed'
+ */
+export async function deleteItems(ids: string[], mode: InvDeleteMode, seen: InvRecordCounts): Promise<InvDeleted | 'changed' | 'failed'> {
   return attempt(async (client) => {
-    const args = { p_ids: pickedIds(ids), p_mode: mode === 'keep' || mode === 'all' ? mode : fail() }
+    const p_mode = mode === 'keep' || mode === 'all' ? mode : fail()
+    const { counts, receipts, amount } = toRecordCounts({ ...seen })
+    const args = { p_ids: pickedIds(ids), p_mode, p_seen: p_mode === 'all' ? { counts, receipts, amount } : null }
     const data = check(await client.rpc('delete_inventory_items', args))
+    if (isRecord(data) && data.changed === true) return 'changed'
     if (!isRecord(data) || !isInt(data.deleted) || !isInt(data.hidden)) return fail()
     const photos = Array.isArray(data.photos) ? data.photos.filter(isId) : []
     if (photos.length > 0) await quietly(() => client.storage.from(INVENTORY_PHOTO_BUCKET).remove(photos))

@@ -47,7 +47,6 @@ type Who = keyof typeof USERS
 const OWNERS: Who[] = ['a', 'b', 'admin', 'waiting']
 const hospital = (who: Who) => `10000000-0000-4000-8000-${USERS[who].slice(-12)}`
 const HA = hospital('a')
-const HB = hospital('b')
 const VIEW = '30000000-0000-4000-8000-000000000001' // admin이 HA를 보는 보기 열쇠
 const emailOf = (who: Who) => `${who}@fake.test`
 
@@ -158,10 +157,10 @@ async function seed(who: 'a' | 'b' | 'admin'): Promise<Seeded> {
   await receipt(PHOTO(1), [[ids.gauze, 5, 15000]])
   await receipt(PHOTO(2), [[ids.gauze, 6, 18000], [ids.syringe, 5, 500]])
   for (const [alias, id] of [['거즈(멸균)', ids.gauze], ['주사기 중복', ids.typo]]) await db.query(`insert into public.inventory_aliases (hospital_id, alias, item_id) values ($1, $2, $3)`, [h, alias, id])
-  const use = (itemId: string) => ({ src: 'inv', itemId, qty: 1 })
+  const usage = (itemId: string) => ({ src: 'inv', itemId, qty: 1 })
   for (const [group, uses] of [
-    [GROUP_1, [use(ids.syringe), use(ids.glove), { src: 'own', name: '직접 적은 재료', price: 100, qty: 1 }]],
-    [GROUP_2, [use(ids.syringe)]],
+    [GROUP_1, [usage(ids.syringe), usage(ids.glove), { src: 'own', name: '직접 적은 재료', price: 100, qty: 1 }]],
+    [GROUP_2, [usage(ids.syringe)]],
   ] as const) await db.query(`insert into public.cashbook_recipes (hospital_id, group_id, uses) values ($1, $2, $3::jsonb)`, [h, group, JSON.stringify(uses)])
   return { h, ...ids }
 }
@@ -183,9 +182,14 @@ async function stockOf(h: string) {
 }
 const namesOf = (stock: Awaited<ReturnType<typeof stockOf>>) => stock.items.map((item) => item.name)
 
-const remove = async (ids: unknown, mode: string | null) => (await rows(`select public.delete_inventory_items($1::uuid[], $2) as answer`, [ids, mode]))[0].answer
-const records = (ids: string[]) =>
-  rows(`select item_id, counts, receipts, amount::text as amount, cares from public.inventory_item_records($1::uuid[]) order by item_id nulls last`, [ids])
+type Counts = { counts: number; receipts: number; amount: number; cares: number }
+type Records = { items: ({ item_id: string } & Counts)[]; total: Counts }
+const records = async (ids: string[]) => (await rows(`select public.inventory_item_records($1::uuid[]) as answer`, [ids]))[0].answer as Records
+const NONE: Records = { items: [], total: { counts: 0, receipts: 0, amount: 0, cares: 0 } }
+const send = async (ids: unknown, mode: string | null, seen: unknown) =>
+  (await rows(`select public.delete_inventory_items($1::uuid[], $2, $3::jsonb) as answer`, [ids, mode, seen === null ? null : JSON.stringify(seen)]))[0].answer
+/** 화면처럼: 'all'이면 지금 기록을 먼저 읽어 그 합계를 함께 보낸다 */
+const remove = async (ids: string[], mode: string) => send(ids, mode, mode === 'all' ? (await records(ids)).total : null)
 
 describe('AC-18401.6 파일 · 두 번 붙이기 · 권한', SLOW, () => {
   it('AC-18401.6: 파일이 있고 LF이며 머리 주석에 명세 번호 · 실행 · 두 번 · 차례가 있다', () => {
@@ -206,7 +210,7 @@ describe('AC-18401.6 파일 · 두 번 붙이기 · 권한', SLOW, () => {
 
   it('AC-18401.6: 읽기는 부른 사람 권한, 지우기는 정의자 + search_path 빈 값, 실행은 authenticated만이다', () => {
     expect(first.functions.map((f) => [f.proname, f.args, f.definer, f.volatility, f.config])).toEqual([
-      ['delete_inventory_items', 'p_ids uuid[], p_mode text', true, 'v', ['search_path=""']],
+      ['delete_inventory_items', 'p_ids uuid[], p_mode text, p_seen jsonb', true, 'v', ['search_path=""']],
       ['inventory_item_records', 'p_ids uuid[]', false, 's', ['search_path=""']],
     ])
     for (const f of first.functions) {
@@ -231,27 +235,41 @@ describe('AC-18401.1 물품마다 기록', SLOW, () => {
     const s = await seed('a')
     await become('a')
     const got = await records([s.gauze, s.syringe, s.typo, s.glove])
-    const byId = new Map(got.map((row) => [row.item_id, row]))
-    expect(got).toHaveLength(4)
-    expect(byId.get(s.gauze)).toMatchObject({ counts: 2, receipts: 2, amount: '33000', cares: 0 })
-    expect(byId.get(s.syringe)).toMatchObject({ counts: 1, receipts: 1, amount: '500', cares: 2 })
-    expect(byId.get(s.glove)).toMatchObject({ counts: 0, receipts: 0, amount: '0', cares: 1 })
-    expect(byId.has(s.typo)).toBe(false)
-    expect(byId.get(null)).toMatchObject({ counts: 2, receipts: 2, amount: '33500', cares: 2 })
+    expect(new Map(got.items.map((row) => [row.item_id, row]))).toEqual(
+      new Map([
+        [s.gauze, { item_id: s.gauze, counts: 2, receipts: 2, amount: 33000, cares: 0 }],
+        [s.syringe, { item_id: s.syringe, counts: 1, receipts: 1, amount: 500, cares: 2 }],
+        [s.glove, { item_id: s.glove, counts: 0, receipts: 0, amount: 0, cares: 1 }],
+      ]),
+    )
+    expect(got.total).toEqual({ counts: 2, receipts: 2, amount: 33500, cares: 2 })
   })
 
-  it('AC-18401.1: 기록이 하나도 없으면 0뿐인 합계 한 줄이다', async () => {
+  it('AC-18401.1: 기록이 하나도 없으면 빈 목록과 0뿐인 합계다', async () => {
     const s = await seed('a')
     await become('a')
-    expect(await records([s.typo])).toEqual([{ item_id: null, counts: 0, receipts: 0, amount: '0', cares: 0 }])
+    expect(await records([s.typo])).toEqual(NONE)
+  })
+
+  it('AC-18401.1: 기록 있는 물품이 1,000개를 넘어도 답은 한 줄(값 하나)이라 잘리지 않는다', async () => {
+    const { h } = await seed('a')
+    await operator()
+    await db.exec(`insert into public.inventory_items (hospital_id, category_id, name, unit) select '${h}', c.id, '물품 ' || n, '개' from public.inventory_categories c, generate_series(1, 1200) n where c.hospital_id = '${h}';
+      insert into public.inventory_count_lines (hospital_id, count_id, item_id, qty) select '${h}', c.id, i.id, 1 from public.inventory_counts c, public.inventory_items i
+        where c.hospital_id = '${h}' and c.counted_on = '2026-12-01' and i.hospital_id = '${h}' and i.name like '물품 %';`)
+    const ids = (await rows(`select id from public.inventory_items where hospital_id = $1 and name like '물품 %'`, [h])).map((r) => r.id as string)
+    await become('a')
+    expect(await rows(`select public.inventory_item_records($1::uuid[])`, [ids])).toHaveLength(1)
+    const got = await records(ids)
+    expect(got.items).toHaveLength(1200)
+    expect(got.total).toMatchObject({ counts: 1, receipts: 0 })
   })
 
   it('AC-18401.1·AC-18401.5: 남의 병원 물품 번호로는 아무것도 보이지 않고, 데스크 · 대기 · 병원 없음도 0이며, anon은 못 부른다', async () => {
     const s = await seed('a')
-    const none = [{ item_id: null, counts: 0, receipts: 0, amount: '0', cares: 0 }]
     for (const who of ['b', 'desk', 'waiting', 'nobody'] as const) {
       await become(who)
-      expect(await records([s.gauze, s.syringe]), who).toEqual(none)
+      expect(await records([s.gauze, s.syringe]), who).toEqual(NONE)
     }
     await become('anon')
     expect(await codeOf(() => records([s.gauze]))).toBe('42501')
@@ -311,7 +329,7 @@ describe('AC-18401.3 기록까지 모두 지우기(all)', SLOW, () => {
     const [category] = await rows('select id from public.inventory_categories')
     await rows(`insert into public.inventory_items (category_id, name, unit) values ($1, '거즈', '봉')`, [category.id])
     expect(await codeOf(() => rows('delete from public.inventory_categories'))).toBe('23503')
-    expect(await remove((await rows('select id from public.inventory_items')).map((r) => r.id), 'keep')).toEqual({ deleted: 1, hidden: 0, photos: [] })
+    expect(await remove((await rows('select id from public.inventory_items')).map((r) => r.id as string), 'keep')).toEqual({ deleted: 1, hidden: 0, photos: [] })
     expect(await codeOf(() => rows('delete from public.inventory_categories'))).toBeNull()
   })
 })
@@ -332,20 +350,78 @@ describe('AC-18401.4 없는 번호 · 남의 번호 · 틀린 값', SLOW, () => 
     const was = await stockOf(s.h)
     await become('a')
     const many = [s.typo, ...Array.from({ length: 5000 }, (_, i) => `20000000-0000-4000-8000-${String(i).padStart(12, '0')}`)]
-    const wrong: [unknown, string | null][] = [[null, 'keep'], [[], 'keep'], [[s.typo, null], 'keep'], [many, 'all'], [[s.typo], 'hide'], [[s.typo], null], [[s.typo], 'ALL']]
-    for (const [ids, mode] of wrong) expect(await codeOf(() => remove(ids, mode)), `${String(mode)} ${Array.isArray(ids) ? ids.length : 'null'}`).toBe('22023')
+    const seen = { counts: 0, receipts: 0, amount: 0 }
+    const wrong: [unknown, string | null, unknown][] = [
+      [null, 'keep', null], [[], 'keep', null], [[s.typo, null], 'keep', null], [many, 'all', seen], [[s.typo], 'hide', seen], [[s.typo], null, seen], [[s.typo], 'ALL', seen],
+      [[s.typo], 'all', null], [[s.typo], 'all', {}], [[s.typo], 'all', []], [[s.typo], 'all', { counts: 0, receipts: 0 }], [[s.typo], 'all', { ...seen, amount: '0' }], [[s.typo], 'all', { ...seen, counts: null }],
+    ]
+    for (const [ids, mode, told] of wrong) expect(await codeOf(() => send(ids, mode, told)), `${String(mode)} ${Array.isArray(ids) ? ids.length : 'null'} ${JSON.stringify(told)}`).toBe('22023')
+    expect(await stockOf(s.h)).toEqual(was)
+    await become('a')
     expect(await remove(many.slice(0, 5000), 'keep')).toEqual({ deleted: 1, hidden: 0, photos: [] })
     expect(was.items).toHaveLength(5)
     expect(namesOf(await stockOf(s.h))).toHaveLength(4)
   })
 })
 
+describe('AC-18401.7 확인 창에서 말한 기록과 다르면 지우지 않는다', SLOW, () => {
+  const changes: [string, (s: Seeded) => Promise<unknown>][] = [
+    ['다른 PC가 새로 셈', (s) => rows(`select public.save_inventory_count((now() at time zone 'Asia/Seoul')::date, $1::jsonb)`, [JSON.stringify([{ item_id: s.gauze, qty: 3 }])])],
+    ['다른 PC가 입고를 넣음', (s) => rows(`select public.save_inventory_receipt('2026-12-11', null, null, $1::jsonb)`, [JSON.stringify([{ item_id: s.gauze, qty: 1, amount: 100 }])])],
+    ['다른 PC가 입고 금액을 고침', (s) =>
+      rows(`select public.update_inventory_receipt((select r.id from public.inventory_receipts r where r.photo_path = $1), '2026-12-10', null, $2::jsonb)`, [PHOTO(1), JSON.stringify([{ item_id: s.gauze, qty: 5, amount: 15001 }])])],
+    ['다른 PC가 입고를 지움', () => rows(`select public.delete_inventory_receipt((select r.id from public.inventory_receipts r where r.photo_path = $1))`, [PHOTO(1)])],
+  ]
+  it.each(changes)('AC-18401.7: %s → {changed: true}이고 아무것도 안 지워지며, 다시 읽은 합계로 보내면 지워진다', async (_label, change) => {
+    const s = await seed('a')
+    await become('a')
+    const told = (await records([s.gauze, s.typo])).total
+    await change(s)
+    const was = await stockOf(s.h)
+    await become('a')
+    expect(await send([s.gauze, s.typo], 'all', told)).toEqual({ changed: true })
+    expect(await stockOf(s.h)).toEqual(was)
+    await become('a')
+    expect(await remove([s.gauze, s.typo], 'all')).toMatchObject({ deleted: 2, hidden: 0 })
+  })
+
+  it('AC-18401.7: 기록 없던 물품에 기록이 생겨도(합계 0) 지우지 않고, 이미 다 지워진 뒤 다시 보내면 오류 없이 0이다', async () => {
+    const s = await seed('a')
+    await become('a')
+    const told = (await records([s.typo])).total
+    await rows(`select public.save_inventory_count((now() at time zone 'Asia/Seoul')::date, $1::jsonb)`, [JSON.stringify([{ item_id: s.typo, qty: 3 }])])
+    expect(await send([s.typo], 'all', told)).toEqual({ changed: true })
+    const fresh = (await records([s.typo])).total
+    expect(await send([s.typo], 'all', fresh)).toEqual({ deleted: 1, hidden: 0, photos: [] })
+    expect(await send([s.typo], 'all', fresh)).toEqual({ deleted: 0, hidden: 0, photos: [] })
+  })
+})
+
+describe('AC-18401.8 다른 PC가 같은 순간 저장할 때', SLOW, () => {
+  // PGlite는 접속이 하나라 겹친 저장을 그대로 돌려 볼 수 없다. 잠그는 차례와, 잠금 · 지우기가 다른 문장인지를 글자로 본다
+  it('AC-18401.8: 입고 → 세기 날 → 물품 차례로 먼저 잠그고, 그 뒤 문장에서 견주고 지운다', () => {
+    const body = /function public\.delete_inventory_items[\s\S]*?as \$\$([\s\S]*?)\$\$/.exec(SQL)?.[1] ?? ''
+    const statements = body.split(';').map((one) => one.replace(/\s+/g, ' ').trim())
+    const locks = statements.flatMap((one, at) => (/\bfor update\b/.test(one) ? [{ at, table: /from public\.(inventory_\w+) \w (?:where|join)/.exec(one)?.[1] }] : []))
+    expect(locks.map((lock) => lock.table)).toEqual(['inventory_receipts', 'inventory_counts', 'inventory_items'])
+    const last = locks.at(-1)!.at
+    const writes = statements.flatMap((one, at) => (/\b(delete from|update public)\b/.test(one) ? [at] : []))
+    expect(writes.length).toBeGreaterThan(0)
+    expect(Math.min(...writes)).toBeGreaterThan(last)
+    const refuses = statements.findIndex((one) => one.includes("'changed', true"))
+    const firstLineGone = statements.findIndex((one) => /delete from public\.inventory_(count|receipt)_lines/.test(one))
+    expect(refuses).toBeGreaterThan(last)
+    expect(firstLineGone).toBeGreaterThan(refuses)
+  })
+})
+
+const SEEN = { counts: 0, receipts: 0, amount: 0 }
 describe('AC-18401.5 원장만', SLOW, () => {
   it.each(['desk', 'waiting', 'nobody', 'anon'] as const)('AC-18401.5: %s는 지우지 못한다(42501)', async (who) => {
     const s = await seed('a')
     const was = await stockOf(s.h)
     await become(who)
-    for (const mode of ['keep', 'all']) expect(await codeOf(() => remove([s.gauze, s.typo], mode)), mode).toBe('42501')
+    for (const mode of ['keep', 'all']) expect(await codeOf(() => send([s.gauze, s.typo], mode, SEEN)), mode).toBe('42501')
     expect(await stockOf(s.h)).toEqual(was)
   })
 
@@ -353,8 +429,8 @@ describe('AC-18401.5 원장만', SLOW, () => {
     const [seen, own] = [await seed('a'), await seed('admin')]
     const was = [await stockOf(seen.h), await stockOf(own.h)]
     await become('admin', true)
-    expect(await codeOf(() => remove([seen.typo], 'all'))).toBe('42501')
-    expect(await codeOf(() => remove([own.typo], 'all'))).toBe('42501')
+    expect(await codeOf(() => send([seen.typo], 'all', SEEN))).toBe('42501')
+    expect(await codeOf(() => send([own.typo], 'all', SEEN))).toBe('42501')
     expect([await stockOf(seen.h), await stockOf(own.h)]).toEqual(was)
     await become('admin')
     expect(await remove([seen.typo, own.typo], 'all')).toEqual({ deleted: 1, hidden: 0, photos: [] })

@@ -7,8 +7,9 @@ import { formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
 import type { InvDeleteMode, InvItem, InvRecordCounts, InvRecordsRead } from '@/types/inventory'
 
-// 재고 물품 지우기 확인 창 (spec inv-item-delete AC-18403.3~.7, 승인 시안 docs/mockups/inv-item-delete).
-// 물품마다 딸린 기록을 보이고, 기록이 있으면 '지난 기록은 남기기'(안 씀으로)와 '기록까지 모두 지우기'에서 고른다. 보내기는 부르는 쪽(ItemsTool)이 한다
+// 재고 물품 지우기 확인 창 (spec inv-item-delete AC-18403.3~.8, 승인 시안 docs/mockups/inv-item-delete).
+// 물품마다 딸린 기록을 보이고, 기록이 있으면 '지난 기록은 남기기'(안 씀으로)와 '기록까지 모두 지우기'에서 고른다. 보내기는 부르는 쪽(ItemsTool)이 하고,
+// 그사이 다른 PC가 기록을 바꿨으면('changed') 부르는 쪽이 새 기록을 넣어 준다: 바뀐 기록을 보고 다시 누르게 한다
 
 const joined = (parts: (string | false)[], by: string) => parts.filter(Boolean).join(by)
 
@@ -45,8 +46,8 @@ type Props = {
   items: readonly InvItem[]
   records: InvRecordsRead
   onClose(): void
-  /** 지우기를 보낸다. 성공하면 부르는 쪽이 이 창을 닫는다 */
-  onDelete(mode: InvDeleteMode): Promise<'ok' | 'failed'>
+  /** 지우기를 보낸다. 성공하면 부르는 쪽이 이 창을 닫고, 'changed'면 records를 새것으로 바꾼다 */
+  onDelete(mode: InvDeleteMode): Promise<'ok' | 'changed' | 'failed'>
 }
 
 export function DeleteItems({ items, records, onClose, onDelete }: Props) {
@@ -55,7 +56,7 @@ export function DeleteItems({ items, records, onClose, onDelete }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [alert, setAlert] = useState<string | null>(null)
   useReturnFocus()
   useEscape(onClose, busy)
   useEffect(() => cancelRef.current?.focus(), [])
@@ -65,22 +66,25 @@ export function DeleteItems({ items, records, onClose, onDelete }: Props) {
   // 기록이 있는 물품이 모두 이미 '안 씀'이면 남기기는 아무 일도 하지 않으므로 고르기 없이 모두 지우기만 묻는다
   const canChoose = recorded.some((item) => !item.hidden)
   // 기록이 없으면 'keep'으로 보낸다: 창을 연 사이에 다른 PC가 기록을 넣었으면 지우지 않고 '안 씀'으로 남긴다
-  const [mode, setMode] = useState<InvDeleteMode>(recorded.length > 0 && !canChoose ? 'all' : 'keep')
+  // 고르기가 없었다가 기록이 바뀌어 생기면 '남기기'부터다(사람이 고른 것만 기억한다)
+  const [chosen, setChosen] = useState<InvDeleteMode>('keep')
+  const mode = canChoose ? chosen : recorded.length > 0 ? 'all' : 'keep'
 
   async function send() {
     if (sending.current) return
     sending.current = true
     setBusy(true)
-    setFailed(false)
+    setAlert(null)
     const result = await onDelete(mode)
     sending.current = false
     setBusy(false)
-    if (result !== 'ok') setFailed(true)
+    if (result === 'changed') setAlert('그사이 기록이 바뀌었어요. 바뀐 기록을 보고 다시 눌러 주세요')
+    if (result === 'failed') setAlert('지우지 못했어요. 다시 눌러 주세요')
   }
 
   const choice = (value: InvDeleteMode, title: string, text: string) => (
     <label className={`flex cursor-pointer items-start gap-3 rounded-control border px-4 py-3 ${mode === value ? 'border-accent bg-accent-soft' : 'border-line'}`}>
-      <input type="radio" name={radioName} className="mt-1 accent-accent" checked={mode === value} disabled={busy} onChange={() => setMode(value)} />
+      <input type="radio" name={radioName} className="mt-1 accent-accent" checked={mode === value} disabled={busy} onChange={() => setChosen(value)} />
       <span className="flex flex-col gap-0.5">
         <span className="text-small font-semibold text-ink">{title}</span>
         <span className="text-small break-keep text-ink-2">{text}</span>
@@ -125,9 +129,9 @@ export function DeleteItems({ items, records, onClose, onDelete }: Props) {
               {choice('all', '기록까지 모두 지우기', allText(records.total))}
             </div>
           )}
-          {failed && (
+          {alert && (
             <p role="alert" className="text-small font-medium text-negative">
-              지우지 못했어요. 다시 눌러 주세요
+              {alert}
             </p>
           )}
         </div>

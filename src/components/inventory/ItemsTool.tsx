@@ -67,7 +67,7 @@ const GROUP_HEAD = 'border-b border-line px-3 pl-5 text-left align-bottom font-s
 const ITEM_ROW = 'hover:bg-canvas'
 
 /** 지울 물품 고르기 네모 칸. 줄 누르기와 겹쳐 두 번 바뀌지 않게 누름은 여기서 멈춘다 */
-function PickBox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+function PickBox({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   return (
     <span className={`${ds.checkboxWrap} align-middle`}>
       <input
@@ -75,6 +75,7 @@ function PickBox({ label, checked, onChange }: { label: string; checked: boolean
         className={ds.checkbox}
         aria-label={label}
         checked={checked}
+        disabled={disabled}
         onClick={(event) => event.stopPropagation()}
         onChange={(event) => onChange(event.target.checked)}
       />
@@ -144,9 +145,10 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   // 순서 바꾸기 모드: 숨기지 않은 물품 id 차례(null = 목록 모양)
   const [orderIds, setOrderIds] = useState<string[] | null>(null)
   const [savingOrder, setSavingOrder] = useState(false)
-  // 물품 지우기 모드: 고른 물품 id(null = 목록 모양). asking = 확인 창에 보일 기록(null = 창 닫힘)
+  // 물품 지우기 모드: 고른 물품 id(null = 목록 모양). asking = 확인 창(null = 닫힘): 기록을 읽은 물품 목록을
+  // 기록과 함께 묶어, 창에 보인 물품과 지우는 물품이 늘 같게 한다
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
-  const [asking, setAsking] = useState<InvRecordsRead | null>(null)
+  const [asking, setAsking] = useState<{ items: InvItem[]; records: InvRecordsRead } | null>(null)
   const [reading, setReading] = useState(false)
   const askRun = useRef(0)
   const picking = picked !== null
@@ -256,9 +258,17 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
       <CategoryForm categories={data.categories} items={data.items} onDone={closePanel} />
     ) : null
 
+  const noticeLine = notice && (
+    <p role="status" className="flex items-center gap-2 text-small text-ink-2">
+      <Icon name="info" className="text-muted" />
+      {notice}
+    </p>
+  )
+
   if (data.items.length === 0) {
     return (
       <>
+        {noticeLine && <div className="mb-4">{noticeLine}</div>}
         <EmptyState
           categories={categories}
           onTemplate={() => onTemplate?.()}
@@ -342,6 +352,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
     setPicked(next)
   }
   function pick(ids: readonly string[], on: boolean) {
+    if (reading) return
     setPicked((now) => {
       const next = new Set(now ?? [])
       for (const id of ids) {
@@ -353,17 +364,26 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   }
   async function askDelete() {
     if (reading || pickedItems.length === 0) return
+    const items = pickedItems
     const mine = ++askRun.current
     setReading(true)
     setError(null)
-    const records = await itemRecords(pickedItems.map((item) => item.id))
+    const records = await itemRecords(items.map((item) => item.id))
     if (mine !== askRun.current) return
     setReading(false)
     if (records === 'failed') setError('E-INV-DELETE-FAILED')
-    else setAsking(records)
+    else setAsking({ items, records })
   }
-  async function removePicked(mode: InvDeleteMode): Promise<'ok' | 'failed'> {
-    const result = await deleteItems(pickedItems.map((item) => item.id), mode)
+  async function removePicked({ items, records }: { items: InvItem[]; records: InvRecordsRead }, mode: InvDeleteMode): Promise<'ok' | 'changed' | 'failed'> {
+    const ids = items.map((item) => item.id)
+    const result = await deleteItems(ids, mode, records.total)
+    if (result === 'changed') {
+      // 창을 연 사이에 다른 PC가 기록을 바꿨다: 지운 것은 없다. 새 기록을 보여 주고 다시 묻는다
+      const fresh = await itemRecords(ids)
+      if (fresh === 'failed') return 'failed'
+      setAsking({ items, records: fresh })
+      return 'changed'
+    }
     if (result === 'failed') return 'failed'
     setAsking(null)
     startPick(null)
@@ -478,12 +498,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
           </div>
         )}
 
-        {!ordering && notice && (
-          <p role="status" className="flex items-center gap-2 text-small text-ink-2">
-            <Icon name="info" className="text-muted" />
-            {notice}
-          </p>
-        )}
+        {!ordering && noticeLine}
         {error && <ErrorCard code={error} />}
 
         <div className={ds.table.wrap}>
@@ -551,6 +566,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                         <PickBox
                           label={`${category.name} 모두`}
                           checked={items.every((item) => picked.has(item.id))}
+                          disabled={reading}
                           onChange={(on) => pick(items.map((item) => item.id), on)}
                         />
                       </span>
@@ -579,7 +595,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                     )}
                     {picking && (
                       <td className={`${ds.table.td} w-10`}>
-                        <PickBox label={`${item.name} 고르기`} checked={picked.has(item.id)} onChange={(on) => pick([item.id], on)} />
+                        <PickBox label={`${item.name} 고르기`} checked={picked.has(item.id)} disabled={reading} onChange={(on) => pick([item.id], on)} />
                       </td>
                     )}
                     <td className={`${ds.table.td} ${item.hidden ? '' : 'font-medium'}`}>{item.name}</td>
@@ -665,7 +681,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
           </p>
         )}
       </section>
-      {asking && <DeleteItems items={pickedItems} records={asking} onClose={() => setAsking(null)} onDelete={removePicked} />}
+      {asking && <DeleteItems {...asking} onClose={() => setAsking(null)} onDelete={(mode) => removePicked(asking, mode)} />}
       {fileBox}
       {panelView}
     </div>

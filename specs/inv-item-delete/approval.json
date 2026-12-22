@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "inv-item-delete",
-  "approved_at": "2026-12-22T03:51:31Z",
+  "approved_at": "2026-12-22T04:14:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "069cd46378e8ed72ae487658785d4172e24b58ce8419de361b263883c1ca6edc",
+  "spec_sha256": "afabd68650d91f4508ec77ff6c279a90c427ab5f440eac94988aa495626988c3",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/mockups/inv-item-delete/**",

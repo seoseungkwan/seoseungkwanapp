@@ -102,9 +102,12 @@ function recordsOf(db: DemoDb, ids: ReadonlySet<unknown>): Row {
 const hasRecords = (records: Row) => Number(records.counts) + Number(records.receipts) + Number(records.cares) > 0
 
 function deleteItems(args: Row, db: DemoDb): Row {
-  const { p_ids: ids, p_mode: mode } = args
-  if (!Array.isArray(ids) || ids.length < 1 || ids.length > DELETE_MAX || (mode !== 'keep' && mode !== 'all')) return bad('delete')
+  const { p_ids: ids, p_mode: mode, p_seen: seen } = args
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > DELETE_MAX || (mode !== 'keep' && mode !== 'all') || (mode === 'all' && !isRow(seen))) return bad('delete')
   const mine = db.rows('inventory_items').map((item) => item.id).filter((id) => ids.includes(id))
+  // 확인 창에서 말한 기록과 지금 기록이 다르면 아무것도 지우지 않는다
+  const now = recordsOf(db, new Set(mine))
+  if (mode === 'all' && mine.length > 0 && ['counts', 'receipts', 'amount'].some((key) => (seen as Row)[key] !== now[key])) return { changed: true }
   const kept = new Set(mode === 'keep' ? mine.filter((id) => hasRecords(recordsOf(db, new Set([id])))) : [])
   const gone = new Set(mine.filter((id) => !kept.has(id)))
   const photos: unknown[] = []
@@ -192,8 +195,7 @@ export const inventoryRpc: NonNullable<DemoPack['rpc']> = {
 
   inventory_item_records(args, db) {
     const ids = [...new Set(Array.isArray(args.p_ids) ? (args.p_ids as unknown[]) : [])]
-    const rows = ids.map((id) => ({ item_id: id, ...recordsOf(db, new Set([id])) })).filter(hasRecords)
-    return [...rows, { item_id: null, ...recordsOf(db, new Set(ids)) }]
+    return { items: ids.map((id) => ({ item_id: id, ...recordsOf(db, new Set([id])) })).filter(hasRecords), total: recordsOf(db, new Set(ids)) }
   },
 
   delete_inventory_items: deleteItems,
