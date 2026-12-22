@@ -62,6 +62,8 @@ function tsWordPattern(words: unknown): RegExp {
   return new RegExp((list.length ? list : split(TS_WORDS_FALLBACK)).map(source).join('|'), 'i')
 }
 const REGION_KEYS = new Set(REGION.map(([key]) => key))
+/** 좌우를 적지 않아도 되는 부위(특정내역 문구, specs/dx-input AC-18511.3) */
+const MIDLINE = new Set(['cervical', 'lumbar', 'chest'])
 /** 차트 줄이 말하는 손가락(FINGER_RE 이름). 없으면 null */
 const fingerOf = (item: MemoItem) => FINGER_RE.find(([re]) => re.test(item.raw || item.t))?.[1] ?? null
 /** 글에 나온 부위 키 모두(글에 나온 차례). REGION 말이 없으면 regionOf 덧씌우기(MBB 레벨·neck pain)로 하나 */
@@ -2549,6 +2551,89 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return lastFills.map((fill) => ({ line: fill.line, date: fill.date, fields: [...fill.fields] }))
   }
 
+  /**
+   * 특정내역 문구를 이 진료 값으로 채운다(specs/dx-input AC-18511.3). 메모 글과 따로이고 메모에 아무것도 남기지 않는다.
+   * 특정내역 코드는 코드 표에 없는 비급여(도수 등)가 많아 코드 표가 아니라 처방 이름이 적힌 차트 줄에서 읽는다. 찾지 못한 칸은 `[부위 확인]`처럼 남긴다(지어내지 않는다)
+   */
+  function noteText(visit: Visit | MemoVisit, ask: { code: string; name: string; tpl: string }): string {
+    const v = 'memos' in visit && Array.isArray(visit.memos) ? (visit as MemoVisit) : prepareVisit(visit)
+    const items = v.items || []
+    const rows = v.rx.filter((line) => upper(line.code) === upper(ask.code))
+    const row = entry(ask.code)
+    const rxName = text(rows.find((line) => line.name)?.name).trim()
+    const words = [...new Set([ask.name, rxName, row?.n, row?.templateKey, ask.code].map((word) => text(word).trim()))].filter((word) => word.length > 1)
+    const word = words.length ? new RegExp(words.map(wordRe).join('|'), 'i') : null
+    const hits = word ? items.filter((i) => word.test(i.raw || i.t) || word.test(i.t)) : []
+    /** 그 처방을 적은 줄에서 그 이름이 든 조각(없으면 줄) */
+    const said = hits.flatMap((i) => {
+      const line = i.raw || i.t
+      const parts = lineParts(line).filter((part) => word!.test(part))
+      return parts.length ? parts : [line]
+    })
+    const only = <T,>(values: T[]): T | undefined => (new Set(values).size === 1 ? values[0] : undefined)
+
+    /** 그 처방을 적은 줄에 부위가 여럿이면 줄 좌우를 물려받지 않는다: 옆 시술의 좌우일 수 있다 */
+    const crowded = hits.some((i) => regionsIn(i.t).length > 1)
+    const ownSide = (rg: string) => {
+      const near = said.filter((part) => regionsIn(part).includes(rg)).flatMap(sideTokens)
+      const sides = new Set(near.length ? near : items.filter((i) => regionsIn(i.t).join() === rg).flatMap((i) => sideTokens(i.t)))
+      return sides.has('both') || sides.size > 1 ? 'both' : ([...sides][0] ?? '')
+    }
+    /** 부위마다 { 부위 키, 좌우 }. 못 고르면 null */
+    const sites = (): { rg: string; side: string }[] | null => {
+      const rule: SiteRule = { code: upper(ask.code), words: word, prefer: null, dx: null, only: null, finger: false, bare: false }
+      // 수량은 부위 수가 아니라 넉넉히 준다: 여러 부위를 받아들일지는 어느 줄에서 나왔는지로 정한다
+      const pick = (from: MemoItem[], by: RegExp | null) => pickSites({ items: from, dx: [] }, { ...rule, words: by }, REGION.length * 2).parts
+      const named = hits.length > 0 && pick(hits, word).length > 0
+      const parts = pick(items, named ? word : null)
+      if (named || parts.length === 1) return parts.map((part) => ({ rg: part.rg, side: crowded ? ownSide(part.rg) : sideKey(/^\S+/.exec(part.text)?.[0]) }))
+      if (parts.length) return null
+      const main = v.dx.find((line) => line.m === true) ?? (v.dx.length === 1 ? v.dx[0] : undefined)
+      const rgs = regionsIn(text(main?.n))
+      return rgs.length === 1 ? [{ rg: rgs[0], side: sideKey(sideOf(text(main?.n))) }] : null
+    }
+    const found = /\{(?:한글방향|한글부위|좌우|부위)\}/.test(ask.tpl) ? sites() : null
+    const sideKo: Record<string, string> = { Rt: '우측', Lt: '좌측', both: '양측' }
+    const sideOfSite = (site: { rg: string; side: string }, ko: boolean) => (site.side ? (ko ? sideKo[site.side] : site.side) : MIDLINE.has(site.rg) ? '' : '[좌우 확인]')
+    /** 좌우 칸이 있는데 부위마다 좌우가 다르면 좌우를 부위 앞에 붙인다 */
+    const mixed = (ko: boolean) => !!found && ask.tpl.includes(ko ? '{한글방향}' : '{좌우}') && new Set(found.map((site) => sideOfSite(site, ko))).size > 1
+    const sideText = (ko: boolean) => {
+      if (found) return mixed(ko) ? '' : sideOfSite(found[0], ko)
+      const side = only(said.flatMap((line) => sideTokens(line)))
+      return side ? (ko ? sideKo[side] : side) : '[좌우 확인]'
+    }
+    const siteText = (ko: boolean) =>
+      found
+        ? found
+            .map((site) => [mixed(ko) ? sideOfSite(site, ko) : '', ko ? REGION.find(([key]) => key === site.rg)![1] : Object.hasOwn(RG_EN, site.rg) ? RG_EN[site.rg] : site.rg].filter(Boolean).join(' '))
+            .join(', ')
+        : MISS_SITE
+    const levelProc = procedureType(ask.code) === 'level'
+    const round = only(said.flatMap((line) => [...line.matchAll(/(\d+)\s*(?:회차|차(?![가-힣]))/g)].map((hit) => Number(hit[1]))))
+    const qty = rows.map((line) => line.qty).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+    const main = v.dx.find((line) => line.m === true) ?? (v.dx.length === 1 ? v.dx[0] : undefined)
+    const values: Record<string, () => string> = {
+      한글방향: () => sideText(true),
+      한글부위: () => siteText(true),
+      좌우: () => sideText(false),
+      부위: () => siteText(false),
+      레벨: () => only(said.flatMap((line) => levelGroups(line).filter((group) => group.lettered || levelProc).map((group) => group.level))) ?? '[레벨 확인]',
+      시술: () => (row?.n ? applyRename(row.n) : ask.name || rxName || ask.code),
+      회차: () => (round === undefined ? '[회차 확인]' : `${round}회차`),
+      투여량: () => (qty.length ? String(qty.reduce((sum, value) => sum + value, 0)) : '[투여량 확인]'),
+      골절: () => fxOf(items) || '[골절 확인]',
+      처방명: () => ask.name || rxName || ask.code,
+      주상병: () => text(main?.n).trim() || text(main?.c).trim() || '[주상병 확인]',
+    }
+    return ask.tpl
+      .replace(/\{회차\}\s*회?차/g, '{회차}')
+      .replace(/\{([^{}\n]+)\}/g, (token, key: string) => (Object.hasOwn(values, key) ? values[key]() : token))
+      .split('\n')
+      .map((line) => line.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([.,)])/g, '$1').replace(/\([ \t]*\)/g, '').trim())
+      .join('\n')
+      .trim()
+  }
+
   /** 원본 savedMemoMissing: 고친 메모에 없는 사유 문장을 돌려준다. 고친 메모는 건드리지 않는다(AC-014.4) */
   function savedMemoMissing(saved: string | undefined, visit: Visit | MemoVisit): string[] {
     if (saved === undefined) return []
@@ -2587,6 +2672,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     siteChoices,
     lineFacts,
     prevFills,
+    noteText,
   }
 }
 

@@ -22,7 +22,7 @@ const EXTRA: VisitExtra = {
   ],
 }
 function show(extra: Partial<VisitExtra> = {}, over: { sameDay?: number; foundByPc?: boolean; locked?: boolean; today?: boolean } = {}) {
-  const on = { onNote: vi.fn(), onPick: vi.fn() }
+  const on = { onNote: vi.fn(), onPick: vi.fn(), onRemake: vi.fn() }
   const ui = (next: Partial<VisitExtra>) => <ExtraBoxes name="가상환자A" extra={{ ...EXTRA, ...next }} manual={(over.sameDay ?? 1) > 1 || over.foundByPc === true} locked={over.locked ?? false} today={over.today ?? false} {...on} />
   const { rerender } = render(ui(extra))
   return { ...on, again: (next: Partial<VisitExtra>) => rerender(ui(next)) }
@@ -74,7 +74,7 @@ describe('REQ-18502 특정내역 메모 칸', () => {
   })
 
   it('AC-18502.2: 저장 답이 오기 전에 이어 쓴 글은 지우지 않는다', () => {
-    const draw = (text: string) => <ExtraBoxes name="가상" extra={{ medicaid: false, notes: [{ code: 'EB422', name: '', text }], picks: [] }} manual={false} today={false} locked={false} onNote={() => {}} onPick={() => {}} />
+    const draw = (text: string) => <ExtraBoxes name="가상" extra={{ medicaid: false, notes: [{ code: 'EB422', name: '', text }], picks: [] }} manual={false} today={false} locked={false} onNote={() => {}} onRemake={() => {}} onPick={() => {}} />
     const { rerender } = render(draw(''))
     const box = screen.getByRole('textbox', { name: 'EB422 특정내역 메모' }) as HTMLTextAreaElement
     fireEvent.change(box, { target: { value: '첫 글' } })
@@ -244,5 +244,59 @@ describe('AC-18509.3 결과 줄', () => {
   it('AC-18509.1: 특정내역 · 상병을 보내지 않은 사람의 줄은 그대로다', () => {
     render(<InputResultRows lines={[line(undefined)]} />)
     expect(screen.queryByRole('list', { name: '특정내역 · 상병' })).toBeNull()
+  })
+})
+
+describe('REQ-18511 문구로 만든 글', () => {
+  const MADE = '경추부 통증으로 도수치료 시행함.'
+  const one = (over: Partial<VisitExtra['notes'][number]>) => show({ notes: [{ code: '도수', name: '도수치료', text: '', made: MADE, ...over }] })
+
+  it('AC-18511.4: ① 만든 글이면 그렇게 말하고 고칠 수 있다. 고치는 동안에는 [문구로 다시 만들기]가 있다', () => {
+    const on = one({ text: MADE, auto: true })
+    expect(box('도수').value).toBe(MADE)
+    expect(notes().getByText('문구로 만든 글이에요. 고칠 수 있어요.')).toBeTruthy()
+    expect(notes().queryByRole('button')).toBeNull()
+    fireEvent.change(box('도수'), { target: { value: `${MADE} 호전 중.` } })
+    expect(notes().queryByText('문구로 만든 글이에요. 고칠 수 있어요.')).toBeNull()
+    fireEvent.blur(box('도수'))
+    expect(on.onNote).toHaveBeenCalledWith('도수', `${MADE} 호전 중.`)
+  })
+
+  it('AC-18511.4: ② 고친 글이면 [문구로 다시 만들기]를 눌러 되돌린다. 일부러 비운 칸도 같다', async () => {
+    for (const text of ['고친 글', '']) {
+      const on = one({ text })
+      await userEvent.click(notes().getByRole('button', { name: '도수 문구로 다시 만들기' }))
+      expect(on.onRemake).toHaveBeenCalledWith('도수')
+      cleanup()
+    }
+  })
+
+  it('AC-18511.4: ③ 채우지 못한 칸이 있으면 무엇을 채울지와 비트에 넣지 않는다고 말한다', () => {
+    one({ text: '[부위 확인] 통증 [회차 확인]', made: '[부위 확인] 통증 [회차 확인]', auto: true })
+    expect(notes().getByText('[부위 확인] · [회차 확인]을 채워 주세요. 채우기 전에는 비트에 넣지 않아요.')).toBeTruthy()
+    expect(notes().queryByText('문구로 만든 글이에요. 고칠 수 있어요.')).toBeNull()
+    fireEvent.change(box('도수'), { target: { value: '경추부 통증' } })
+    expect(notes().queryByText(/채워 주세요/)).toBeNull()
+  })
+
+  it('AC-18511.4: ④ 비트에 이미 글이 있으면 [문구로 바꾸기]만 있고, 같은 글이거나 넣는 중이면 없다', async () => {
+    const on = one({ inBit: '목 통증' })
+    expect(box('도수').value).toBe('')
+    expect(notes().getByText('비트에 들어 있어요')).toBeTruthy()
+    await userEvent.click(notes().getByRole('button', { name: '도수 문구로 바꾸기' }))
+    expect(on.onRemake).toHaveBeenCalledWith('도수')
+    cleanup()
+    one({ text: MADE, inBit: MADE, auto: true })
+    expect(notes().queryByRole('button')).toBeNull()
+    expect(notes().queryByText('문구로 만든 글이에요. 고칠 수 있어요.')).toBeNull()
+    cleanup()
+    show({ notes: [{ code: '도수', name: '도수치료', text: '고친 글', made: MADE }] }, { locked: true })
+    expect((notes().getByRole('button', { name: '도수 문구로 다시 만들기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('AC-18511.4: 문구가 없는 처방은 지금 그대로다', () => {
+    show()
+    expect(notes().queryByRole('button')).toBeNull()
+    expect(notes().queryByText(/문구/)).toBeNull()
   })
 })

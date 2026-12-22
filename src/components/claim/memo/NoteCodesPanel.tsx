@@ -1,16 +1,25 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { insertToken, pieces } from '@/components/settings/phrases/tokenPieces'
 import { ds } from '@/components/ui/classes'
 import { EXTRA_HELPER } from '@/lib/bridge/versions'
-import { MAX_NOTE_NAME, noteCodeProblem } from '@/lib/precheck/extras'
+import { cleanNote, MAX_NOTE_NAME, NOTE_TOKENS, noteCodeProblem } from '@/lib/precheck/extras'
 import type { NoteCode, NoteSuggest } from '@/types/precheck'
 import { NOTE_CODE_PROBLEM } from './useNoteCodes'
 
 // 처방별 특정내역(specs/dx-input REQ-18501): 특정내역을 넣을 처방코드 목록 · 더하기 · 고치기 · 지우기. 메모 칸 도구 줄 아래에 접어 둔다.
-// 코드와 이름뿐이고 환자 정보는 없다. 읽기 · 저장은 useNoteCodes가 한다. 환자마다의 글은 환자 상세의 '특정내역 메모' 칸에서 쓴다
+// 코드 · 이름 · 문구 틀뿐이고 환자 정보는 없다. 읽기 · 저장은 useNoteCodes가 한다. 환자마다의 글은 환자 상세의 '특정내역 메모' 칸에서 보고 고친다.
+// 보기 한 줄(AC-18511.6)만 고른 환자 값으로 채운 글이다: Worker가 준 글을 그리기만 하고 어디에도 두지 않는다
 
 const cell = 'border-b border-line px-3 py-2 align-top first:pl-5 last:pr-5'
+const tokenButton = `inline-flex h-6 cursor-pointer items-center rounded-control border border-accent-soft bg-accent-soft px-2 text-caption font-medium text-accent-strong hover:border-accent ${ds.focusRing}`
+/** 글을 멈춘 뒤 보기를 물을 때까지(ms) */
+const PREVIEW_WAIT = 300
+
+/** 고치는 중인 문구를 채운 글(AC-18511.6). who = 고른 환자 · 그 처방을 한 다른 환자 · 아무도 없음 */
+export type NotePreview = { who: 'this' | 'other' | 'none'; text: string }
+const PREVIEW_OF: Record<NotePreview['who'], string> = { this: '지금 고른 환자로 보기', other: '이 처방을 한 다른 환자로 보기', none: '불러온 기간에 이 처방을 한 환자가 없어요.' }
 
 export type NoteCodesPanelProps = {
   /** 정한 처방. 아직 못 읽었으면 null */
@@ -24,17 +33,103 @@ export type NoteCodesPanelProps = {
   onPut(next: NoteCode, was?: string): Promise<string | null>
   onDrop(code: string): Promise<string | null>
   onRetry(): void
+  /** 고치는 중인 문구를 채워 본다. 없으면(옛 도우미) 보기 줄이 없다. 답을 못 받으면 null */
+  onPreview?(row: NoteCode & { tpl: string }): Promise<NotePreview | null>
 }
 
-function CodeForm({ start, codes, onSave, onCancel }: { start: NoteCode | null; codes: readonly NoteCode[]; onSave(next: NoteCode): Promise<string | null>; onCancel(): void }) {
+/** 문구 칸(REQ-18511): 글 칸 + 자동 채움 단추 + 보기 한 줄 */
+function TemplateBox({ value, onChange, preview }: { value: string; onChange(next: string): void; preview: NotePreview | null }) {
+  const id = useId()
+  const field = useRef<HTMLTextAreaElement>(null)
+  /** 넣은 뒤 글쓰기 표시를 둘 자리(다음 그리기 뒤) */
+  const caretAfter = useRef<number | null>(null)
+  /** 글쓰기 표시를 둔 적이 없으면 단추는 글 끝에 넣는다 */
+  const placed = useRef(false)
+  useLayoutEffect(() => {
+    if (caretAfter.current === null || !field.current) return
+    field.current.setSelectionRange(caretAfter.current, caretAfter.current)
+    caretAfter.current = null
+  })
+  const insert = (token: string) => {
+    const at = placed.current ? (field.current?.selectionEnd ?? value.length) : value.length
+    caretAfter.current = at + token.length + 2
+    placed.current = true
+    onChange(insertToken(value, at, at, token))
+    field.current?.focus()
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-small text-ink-2">
+        문구 (비우면 환자마다 직접 적어요)
+      </label>
+      <textarea
+        id={id}
+        ref={field}
+        aria-label="문구"
+        rows={2}
+        className={`${ds.input} h-auto resize-y py-2`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onFocus={() => (placed.current = true)}
+        onSelect={() => (placed.current = true)}
+      />
+      <div role="group" aria-label="자동 채움 넣기" className="flex flex-wrap items-center gap-1">
+        <span aria-hidden="true" className="mr-1 text-caption text-muted">
+          자동 채움 넣기
+        </span>
+        {NOTE_TOKENS.map((token) => (
+          <button key={token} type="button" className={tokenButton} onMouseDown={(event) => event.preventDefault()} onClick={() => insert(token)}>
+            {`{${token}}`}
+          </button>
+        ))}
+      </div>
+      {preview && (
+        <p className="text-caption text-ink-2">
+          {preview.who === 'none' ? (
+            PREVIEW_OF.none
+          ) : (
+            <>
+              {PREVIEW_OF[preview.who]}: <span className="font-medium whitespace-pre-wrap text-ink">{preview.text}</span>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CodeForm({ start, codes, onSave, onCancel, onPreview }: { start: NoteCode | null; codes: readonly NoteCode[]; onSave(next: NoteCode): Promise<string | null>; onCancel(): void; onPreview: NoteCodesPanelProps['onPreview'] }) {
   const [code, setCode] = useState(start?.code ?? '')
   const [name, setName] = useState(start?.name ?? '')
+  const [tpl, setTpl] = useState(start?.tpl ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  /** 보낼 값: 문구가 비었으면 칸을 싣지 않는다 */
+  const words = cleanNote(tpl)
+  const next: NoteCode = { code: code.trim(), name: name.trim(), ...(words ? { tpl: words } : {}) }
+
+  const [preview, setPreview] = useState<NotePreview | null>(null)
+  const ask = useRef(onPreview)
+  ask.current = onPreview
+  // 그대로 저장할 수 있는 문구만 묻는다. 늦게 온 앞 답은 버린다
+  const asked = next.tpl && noteCodeProblem(codes, next, start?.code) === null ? JSON.stringify([next.code, next.name, next.tpl]) : null
+  useEffect(() => {
+    if (asked === null) return setPreview(null)
+    let live = true
+    const timer = setTimeout(async () => {
+      const [askCode, askName, askTpl] = JSON.parse(asked) as [string, string, string]
+      const answer = (await ask.current?.({ code: askCode, name: askName, tpl: askTpl })) ?? null
+      if (live) setPreview(answer)
+    }, PREVIEW_WAIT)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [asked])
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (saving) return
-    const next = { code: code.trim(), name: name.trim() }
     const problem = noteCodeProblem(codes, next, start?.code)
     setError(problem && NOTE_CODE_PROBLEM[problem])
     if (problem) return
@@ -56,6 +151,14 @@ function CodeForm({ start, codes, onSave, onCancel }: { start: NoteCode | null; 
           </span>
           <input type="text" aria-label="이름" className={ds.input} autoComplete="off" maxLength={MAX_NOTE_NAME} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
+      </div>
+      <TemplateBox value={tpl} onChange={setTpl} preview={preview} />
+      {error && (
+        <p role="alert" className={ds.fieldError}>
+          {error}
+        </p>
+      )}
+      <div className="flex items-center gap-2 pt-1">
         <button type="submit" className={ds.button.primarySmall} disabled={saving} aria-busy={saving || undefined}>
           {saving ? '저장하는 중…' : '저장'}
         </button>
@@ -63,16 +166,11 @@ function CodeForm({ start, codes, onSave, onCancel }: { start: NoteCode | null; 
           취소
         </button>
       </div>
-      {error && (
-        <p role="alert" className={ds.fieldError}>
-          {error}
-        </p>
-      )}
     </form>
   )
 }
 
-export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDrop, onRetry }: NoteCodesPanelProps) {
+export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDrop, onRetry, onPreview }: NoteCodesPanelProps) {
   const [open, setOpen] = useState(false)
   /** 적는 칸: 새 처방(start 없음)이나 고치는 처방. 누를 때마다 n이 바뀌어 칸을 새로 채운다 */
   const [form, setForm] = useState<{ start: NoteCode | null; n: number } | null>(null)
@@ -108,7 +206,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
       {open && (
         <div className="flex flex-col gap-3 border-t border-line pt-4 pb-5">
           <p className={`${ds.help} px-5`}>
-            여기에 정한 처방을 한 환자를 고르면 우리 메모 아래에 &apos;특정내역 메모&apos; 칸이 나와요. 거기 쓴 글이 [비트에 입력] 때 그 처방의 특정내역으로 들어가요.
+            문구를 정해 두면 이 처방을 한 환자마다 특정내역 글이 저절로 만들어져요. 청구메모처럼 확인하고 [비트에 입력]을 누르면 함께 들어가요.
           </p>
           {oldHelper && <p className="px-5 text-small text-warning">도우미가 새 판({EXTRA_HELPER})으로 바뀌면 환자 칸에 특정내역 메모가 나와요. 새 판은 저절로 받아요.</p>}
           {failed && (
@@ -129,6 +227,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
                   start={form.start}
                   codes={codes}
                   onCancel={() => setForm(null)}
+                  onPreview={onPreview}
                   onSave={async (next) => {
                     const why = await onPut(next, form.start?.code)
                     if (why === null) setForm(null)
@@ -149,6 +248,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
                   <tr>
                     <th className={ds.table.th}>처방코드</th>
                     <th className={ds.table.th}>이름</th>
+                    <th className={ds.table.th}>문구</th>
                     <th className={ds.table.th}>
                       <span className="sr-only">고치기 · 지우기</span>
                     </th>
@@ -157,7 +257,7 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
                 <tbody>
                   {codes.length === 0 && (
                     <tr>
-                      <td colSpan={3} className={ds.table.emptyRow}>
+                      <td colSpan={4} className={ds.table.emptyRow}>
                         아직 정한 처방이 없어요. [처방 더하기]로 특정내역을 넣을 처방을 정해 주세요.
                       </td>
                     </tr>
@@ -165,7 +265,22 @@ export function NoteCodesPanel({ codes, failed, suggest, oldHelper, onPut, onDro
                   {codes.map((row) => (
                     <tr key={row.code} className={ds.table.row}>
                       <td className={`${cell} min-w-32 font-semibold text-ink`}>{row.code}</td>
-                      <td className={`${cell} w-full text-ink`}>{row.name}</td>
+                      <td className={`${cell} min-w-32 text-ink`}>{row.name}</td>
+                      <td className={`${cell} w-full min-w-64 whitespace-pre-wrap text-ink`}>
+                        {row.tpl ? (
+                          pieces(row.tpl).map((piece, index) =>
+                            piece.kind === 'token' ? (
+                              <span key={index} className="font-medium text-accent-strong">
+                                {piece.text}
+                              </span>
+                            ) : (
+                              piece.text
+                            ),
+                          )
+                        ) : (
+                          <span className="text-muted">문구 없음 · 환자마다 직접 적어요</span>
+                        )}
+                      </td>
                       <td className={`${cell} whitespace-nowrap`}>
                         {asking === row.code ? (
                           <div className="flex items-center gap-2">

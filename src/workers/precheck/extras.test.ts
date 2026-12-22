@@ -454,3 +454,103 @@ describe('REQ-18509 결과', { timeout: 60_000 }, () => {
     expect(Object.fromEntries(loaded.value.work.months.get('2026-10')!.done)).toEqual(work.done)
   })
 })
+
+describe('REQ-18511 특정내역 문구', { timeout: 60_000 }, () => {
+  const TPL = '통증 조절 위해 {처방명} 시행함.'
+  const MADE = '통증 조절 위해 LA247 시행함.'
+  const withTpl = async (options: Options = {}, tpl = TPL) => {
+    const made = await ready({ ...options, tell: false })
+    await tell(made, { type: 'noteCodes', on: true, codes: [{ code: 'la247', name: '', tpl }] })
+    made.sent.length = 0
+    return made
+  }
+  const first = async (made: Made, key: string) => (await extraOf(made, key))!.notes[0]
+  const remake = (made: Made, visitKey: string) => tell(made, { type: 'noteRemake', visitKey, code: 'LA247' })
+
+  it('AC-18511.3 AC-18511.4: 문구가 있는 처방을 한 사람마다 글이 만들어지고, 만든 글은 작업 파일에도 화면 밖에도 적지 않는다', async () => {
+    const made = await withTpl()
+    for (const key of [A, B, C]) expect(await first(made, key), key).toEqual({ code: 'la247', name: 'LA247', text: MADE, made: MADE, auto: true })
+    expect(savedMonth(made)).toBeNull()
+  })
+
+  it('AC-18511.5: 만든 글도 메모와 함께 보내고, 못 채운 칸이 있으면 보내지 않는다. 넣은 뒤에는 다시 보내지 않는다', async () => {
+    const made = await withTpl()
+    const { ticket, items } = await press(made)
+    for (const key of [A, B, C]) expect(inItems(items, key)?.notes, key).toEqual([{ code: 'la247', text: MADE }])
+    await finish(made, ticket, items!.map((item) => ({ visitKey: item.visitKey, result: '완료', reason: '입력', ...(item.notes ? { extras: [NOTE('la247')] } : {}) })))
+    expect(await first(made, A)).toMatchObject({ text: MADE, inBit: MADE, sent: true })
+    expect((await viewOf(made)).targets.extras).toEqual({ notes: 0, dx: 0, only: [] })
+
+    const held = await withTpl({}, '{처방명} {회차}회차')
+    expect((await first(held, A)).text).toBe('LA247 [회차 확인]')
+    expect((await press(held)).items!.some((item) => item.notes)).toBe(false)
+  })
+
+  it('AC-18511.5: 보호환자도 만든 글을 보낸다', async () => {
+    const made = await withTpl({ month: monthText({ medicaid: [A], lineNotes: [] }) })
+    expect(inItems((await press(made)).items, A)?.notes).toEqual([{ code: 'la247', text: MADE }])
+  })
+
+  it('AC-18511.4: 고친 글만 작업 파일에 두고, [문구로 다시 만들기]나 만든 글과 같은 글은 고친 글을 지운다', async () => {
+    const made = await withTpl()
+    await note(made, A, 'la247', '고친 글')
+    expect(savedMonth(made)?.drafts).toEqual({ [` note:${A}|LA247`]: '고친 글' })
+    expect(await first(made, A)).toEqual({ code: 'la247', name: 'LA247', text: '고친 글', made: MADE })
+    await remake(made, A)
+    expect(savedMonth(made)?.drafts).toEqual({})
+    expect(await first(made, A)).toMatchObject({ text: MADE, auto: true })
+    made.sent.length = 0
+    await note(made, A, 'la247', MADE) // 만든 글 그대로면 바뀐 것이 없다
+    expect(savedMonth(made)).toBeNull()
+    await note(made, A, 'la247', '고친 글')
+    await note(made, A, 'la247', MADE)
+    expect(savedMonth(made)?.drafts).toEqual({})
+  })
+
+  it('AC-18511.4: 만든 글을 모두 지우면 그 환자는 빈칸으로 남고(다시 불러와도) 보내지 않는다', async () => {
+    const made = await withTpl()
+    await note(made, A, 'la247', '  ')
+    const saved = savedMonth(made)!
+    expect(await first(made, A)).toEqual({ code: 'la247', name: 'LA247', text: '', made: MADE })
+    expect(inItems((await press(made)).items, A)).not.toHaveProperty('notes')
+    const again = await withTpl({ store: { drafts: saved.drafts } })
+    expect((await first(again, A)).text).toBe('')
+    await remake(again, A)
+    expect(await first(again, A)).toMatchObject({ text: MADE, auto: true })
+  })
+
+  it('AC-18511.4 AC-18511.5: 비트에 이미 다른 글이 있으면 만들지도 보내지도 않고, [문구로 바꾸기]를 누르면 만든 글을 보낸다', async () => {
+    const made = await withTpl({ month: monthText({ medicaid: [], lineNotes: [[A, 'LA247', '비트 글']] }) })
+    expect(await first(made, A)).toEqual({ code: 'la247', name: 'LA247', text: '', inBit: '비트 글', made: MADE })
+    const before = (await viewOf(made)).targets.extras!.notes
+    await remake(made, A)
+    expect(savedMonth(made)?.drafts).toEqual({ [` note:${A}|LA247`]: MADE })
+    expect((await viewOf(made)).targets.extras!.notes).toBe(before + 1)
+    expect(await first(made, A)).toEqual({ code: 'la247', name: 'LA247', text: MADE, inBit: '비트 글', made: MADE })
+    expect(inItems((await press(made)).items, A)?.notes).toEqual([{ code: 'la247', text: MADE }])
+  })
+
+  it('AC-18511.4: 문구가 없는 처방의 [문구로 다시 만들기]는 아무것도 바꾸지 않는다', async () => {
+    const made = await ready({ store: { drafts: { [` note:${A}|LA247`]: '쓴 글' } } })
+    await remake(made, A)
+    expect(made.sent).toEqual([])
+    expect((await first(made, A)).text).toBe('쓴 글')
+  })
+
+  it('AC-18511.6: 고치는 중인 문구를 고른 환자로 채워 답하고, 그 처방이 없으면 다른 환자, 아무도 없으면 없다고 한다. 이름은 싣지 않는다', async () => {
+    const month = monthText(NEW_FIELDS, (raw) => {
+      for (const row of raw.s47) if (row['차트번호'] === CHART[NO_MEMO] && row['처방코드'] === 'LA247') row['처방코드'] = 'ZZ000'
+    })
+    const made = await withTpl({ month })
+    let ask = 900
+    const preview = async (visitKey: string | null, code: string) => {
+      await tell(made, { type: 'notePreview', ask: ++ask, visitKey, code, name: '', tpl: '{처방명} 시행' })
+      return made.posts.filter((m) => m.type === 'notePreview').at(-1)
+    }
+    expect(await preview(A, 'LA247')).toEqual({ type: 'notePreview', ask, who: 'this', text: 'LA247 시행' })
+    expect(await preview(NO_MEMO, 'LA247')).toEqual({ type: 'notePreview', ask, who: 'other', text: 'LA247 시행' })
+    expect(await preview(null, 'LA247')).toMatchObject({ who: 'other' })
+    expect(await preview(A, 'ZZ999')).toEqual({ type: 'notePreview', ask, who: 'none', text: '' })
+    expect(made.sent).toEqual([])
+  })
+})

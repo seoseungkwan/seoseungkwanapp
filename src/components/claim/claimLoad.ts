@@ -18,23 +18,24 @@ export type ClaimWorker = {
 
 type CheckAnswer = Extract<PrecheckToScreen, { type: 'check' }>
 type ExcelAnswer = Extract<PrecheckToScreen, { type: 'excel' }>
-type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' }>
-type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' } | { type: 'loadPart' }>
+type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' }>
+type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' } | { type: 'loadPart' }>
 export type MemoSaveAnswer = Extract<PrecheckToScreen, { type: 'memoSave' }>
 export type MemoViewAnswer = Extract<PrecheckToScreen, { type: 'memoView' }>
+export type NotePreviewAnswer = Extract<PrecheckToScreen, { type: 'notePreview' }>
 
 /** 어느 물음의 답인지: 번호로 찾는다. 같은 load로 다시 불러오기(run)를 묻는 답은 run까지 본다 */
 function askedKey(m: Asked): string {
   if (m.type === 'loadPart') return 'run' in m ? `${m.part}:${m.load}:${m.run}` : `${m.part}:${m.load}`
   if (m.type === 'month') return `month:${m.load}`
-  if (m.type === 'memoView' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
   return `${m.type}:${m.check}`
 }
 function answerKey(m: PrecheckToScreen): string | null {
   if (m.type === 'month') return `month:${m.load}`
   if (m.type === 'loadPart') return m.run === undefined ? `${m.part}:${m.load}` : `${m.part}:${m.load}:${m.run}`
   if (m.type === 'check' || m.type === 'excel') return `${m.type}:${m.check}`
-  if (m.type === 'memoView' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
   if (m.type === 'inputStart' || m.type === 'inputDone') return `${m.type}:${m.run}`
   return null
 }
@@ -74,8 +75,8 @@ export type ClaimChannel = {
   ask<A extends Answer>(message: Asked): Promise<A>
   /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다 */
   startInput(run: number, what: InputWhat, selection: InputSelection): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
-  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·dxPick) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'dxPick' }>): void
+  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick) */
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' }>): void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */

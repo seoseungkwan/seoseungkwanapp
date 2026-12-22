@@ -15,7 +15,7 @@ import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, vali
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
-import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer } from '../claimLoad'
+import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer, type NotePreviewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
 import { ExtraBoxes, hasExtra } from '../rows/ExtraBoxes'
 import { FirstLearn, type FirstUseBand } from '../rows/FirstLearn'
@@ -578,6 +578,12 @@ function Panel(props: MemoPanelProps) {
   }, [channel, canExtra, codes, hiddenRules])
   const tellCodesRef = useRef(tellCodes)
   tellCodesRef.current = tellCodes
+  /** 고치는 중인 특정내역 문구를 고른 환자로 채워 본다(specs/dx-input AC-18511.6). 글은 화면에 그리기만 한다 */
+  const previewNote = async (row: { code: string; name: string; tpl: string }) => {
+    tellCodesRef.current()
+    const answer = await channel.ask<NotePreviewAnswer>({ type: 'notePreview', ask: channel.nextAsk(), visitKey: shownKey, ...row })
+    return 'who' in answer ? { who: answer.who, text: answer.text } : null
+  }
   const refresh = useCallback(async () => {
     tellCodesRef.current()
     const ask = channel.nextAsk()
@@ -983,6 +989,11 @@ function Panel(props: MemoPanelProps) {
                 channel.tell({ type: 'noteEdit', visitKey: key, code, text })
                 void refreshRef.current()
               }}
+              onRemake={(code) => {
+                tellCodesRef.current()
+                channel.tell({ type: 'noteRemake', visitKey: key, code })
+                void refreshRef.current()
+              }}
               onPick={(code, on) => {
                 tellCodesRef.current()
                 channel.tell({ type: 'dxPick', visitKey: key, code, on })
@@ -1197,7 +1208,16 @@ function Panel(props: MemoPanelProps) {
             <InputMode visible={visible} selection={selection} onSelection={changeSelection} problem={targets.problem} chips={targets.chips} typedOverChip={targets.typedOverChip} locked={locked} />
           </section>
           {noteCodes && (
-            <NoteCodesPanel codes={noteCodes.codes} failed={noteCodes.failed} suggest={view.noteSuggest ?? []} oldHelper={!canExtra} onPut={noteCodes.put} onDrop={noteCodes.drop} onRetry={noteCodes.retry} />
+            <NoteCodesPanel
+              codes={noteCodes.codes}
+              failed={noteCodes.failed}
+              suggest={view.noteSuggest ?? []}
+              oldHelper={!canExtra}
+              onPut={noteCodes.put}
+              onDrop={noteCodes.drop}
+              onRetry={noteCodes.retry}
+              {...(canExtra ? { onPreview: previewNote } : {})}
+            />
           )}
           {first && (
             <FirstLearn

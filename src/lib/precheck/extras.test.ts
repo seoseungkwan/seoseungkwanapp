@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DxLine, DxPickRow, RxLine } from '@/types/precheck'
-import { cleanDxCode, cleanNote, dropNoteCode, dxKey, isExtraKey, MAX_NOTE_CODES, noteCodeProblem, noteKey, noteSize, noteState, pendingExtra, putNoteCode, readNoteCodes, visitExtra, type ExtraSource } from './extras'
+import { cleanDxCode, cleanNote, dropNoteCode, dxKey, isExtraKey, KEPT_BLANK, MAX_NOTE_CODES, NOTE_TOKENS, noteCodeProblem, noteHoles, noteKey, noteSize, noteState, pendingExtra, putNoteCode, readNoteCodes, visitExtra, type ExtraSource } from './extras'
 import { inputTargets, type TargetContext } from './inputTargets'
 import { shapeClaimMonth } from './shape'
 import { readFileSync } from 'node:fs'
@@ -236,5 +236,67 @@ describe('AC-18505.2 · AC-18505.3 메모 없이 넣을 사람 고르기', () =>
     const made = inputTargets(rows, SELECT, context({ extras: (key) => (key.startsWith('x') ? { notes: true, dx: false } : null) }))
     expect(made.batch).toHaveLength(498)
     expect(made.extras).toEqual({ notes: 2, dx: 0, only: ['x0', 'x1'] })
+  })
+})
+
+describe('AC-18511 특정내역 문구', () => {
+  const TPL = '{한글부위} 통증으로 {처방명} 시행함.'
+  const MADE = '경추부 통증으로 도수치료 시행함.'
+  const withTpl = (over: Partial<ExtraSource> = {}) => source({ codes: [{ code: '도수', name: '도수치료', tpl: TPL }], made: () => MADE, ...over })
+  const note = (over: Partial<ExtraSource> = {}) => visitExtra(withTpl(over)).notes[0]
+  const KEY = noteKey('v1', '도수')
+
+  it('AC-18511.2: 350자 · 700바이트를 넘거나 모르는 자동 채움 · 개인정보 모양이 있으면 까닭을 준다', () => {
+    const problem = (tpl: string) => noteCodeProblem([], { code: '도수', name: '', tpl })
+    expect(problem(TPL)).toBeNull()
+    expect(problem(NOTE_TOKENS.map((token) => `{${token}}`).join(' '))).toBeNull()
+    expect(problem('가'.repeat(350))).toBeNull()
+    expect(problem('가'.repeat(351))).toBe('tplLong')
+    for (const tpl of ['{환자명} 통증', '{ 부위 }', '{부위', '부위}', '{}']) expect(problem(tpl), tpl).toBe('tplToken')
+    for (const tpl of ['문의 010-1234-5678', '900101-1234567 확인']) expect(problem(tpl), tpl).toBe('private')
+  })
+
+  it('AC-18511.2: 읽은 문구는 다듬고, 쓸 수 없는 문구만 버린 채 코드와 이름은 남긴다', () => {
+    expect(readNoteCodes([{ code: '도수', name: '도수치료', tpl: `  ${TPL}\r\n` }, { code: 'A1', name: '', tpl: '{환자명}' }, { code: 'A2', name: '', tpl: '   ' }, { code: 'A3', name: '', tpl: 3 }])).toEqual([
+      { code: '도수', name: '도수치료', tpl: TPL },
+      { code: 'A1', name: '' },
+      { code: 'A2', name: '' },
+      { code: 'A3', name: '' },
+    ])
+  })
+
+  it('AC-18511.4: 고치지 않았으면 만든 글이 칸에 있고, 고쳤으면 고친 글이 있다. 문구가 없는 처방은 지금 그대로다', () => {
+    expect(note()).toEqual({ code: '도수', name: '도수치료', text: MADE, made: MADE, auto: true })
+    expect(note({ drafts: new Map([[KEY, '고친 글']]) })).toEqual({ code: '도수', name: '도수치료', text: '고친 글', made: MADE })
+    expect(visitExtra(source({ made: () => MADE })).notes[0]).toEqual({ code: '도수', name: '도수치료', text: '' })
+  })
+
+  it('AC-18511.4: 비트에 다른 글이 있으면 저절로 채우지 않고, 만든 글과 같은 글이면 들어 있는 것이다', () => {
+    const inBit = (text: string) => new Map([['도수', text]])
+    expect(note({ inBit: inBit('목 통증') })).toEqual({ code: '도수', name: '도수치료', text: '', inBit: '목 통증', made: MADE })
+    expect(note({ inBit: inBit(MADE) })).toMatchObject({ text: MADE, auto: true })
+    expect(note({ inBit: inBit(' ') })).toMatchObject({ text: MADE, auto: true })
+    expect(note({ inBit: inBit('목 통증'), drafts: new Map([[KEY, MADE]]) })).toMatchObject({ text: MADE, inBit: '목 통증' })
+  })
+
+  it('AC-18511.4 AC-18511.5: 일부러 비운 칸은 빈칸으로 보이고 보내지 않는다', () => {
+    const extra = visitExtra(withTpl({ drafts: new Map([[KEY, KEPT_BLANK]]) }))
+    expect(extra.notes[0]).toEqual({ code: '도수', name: '도수치료', text: '', made: MADE })
+    expect(pendingExtra(extra)).toBeNull()
+  })
+
+  it('AC-18511.5: 만든 글도 쓴 글처럼 보내고, 보호환자도 같다. 넣은 뒤에는 다시 보내지 않는다', () => {
+    for (const medicaid of [false, true]) expect(pendingExtra(visitExtra(withTpl({ medicaid })))).toEqual({ notes: [{ code: '도수', text: MADE }], dx: [] })
+    expect(pendingExtra(visitExtra(withTpl({ done: new Map([[KEY, MADE]]) })))).toBeNull()
+    expect(pendingExtra(visitExtra(withTpl({ inBit: new Map([['도수', MADE]]) })))).toBeNull()
+    expect(pendingExtra(visitExtra(withTpl({ inBit: new Map([['도수', '목 통증']]) })))).toBeNull()
+    expect(pendingExtra(visitExtra(withTpl({ inBit: new Map([['도수', '목 통증']]), drafts: new Map([[KEY, MADE]]) })))).toEqual({ notes: [{ code: '도수', text: MADE }], dx: [] })
+  })
+
+  it('AC-18511.5: 채우지 못한 칸이 남은 글은 만든 글이든 쓴 글이든 보내지 않는다', () => {
+    expect(noteHoles('[부위 확인] 통증, [좌우 확인] {회차} 시행. [부위 확인]')).toEqual(['[부위 확인]', '[좌우 확인]', '{회차}'])
+    expect(noteHoles('골절 여부 확인 위해 [1] 시행함')).toEqual([])
+    expect(pendingExtra(visitExtra(withTpl({ made: () => '[부위 확인] 통증' })))).toBeNull()
+    expect(pendingExtra(visitExtra(withTpl({ drafts: new Map([[KEY, '[부위 확인] 통증 호전']]) })))).toBeNull()
   })
 })
