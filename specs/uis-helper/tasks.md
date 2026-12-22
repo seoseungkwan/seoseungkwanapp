@@ -92,6 +92,12 @@
 - Tests: supabase/uisKey.rls.test.ts, src/lib/storage/uisKeyClient.test.ts, src/components/uispull/quiet/quietPull.test.ts, src/components/uispull/quietDue.test.tsx
 - TDD: required
 
+## TASK-16: 합친 뒤 고치기 — 정기 주사 코드 · 하루씩 처방량 · 처음 불러온 날 · 비교 화면 표시
+- REQ: REQ-18108 (AC-18108.6 · .9), REQ-18119 (AC-18119.3 · .6), REQ-18118 (AC-18118.8)
+- Files: src/components/uispull/pullInputs*.ts, src/lib/storage/uisKeyClient*.ts, src/lib/storage/injectionSettings*.ts, src/lib/storage/uisSpans*.ts, src/components/stats/**, src/components/admin/compare/stats/**, src/workers/uispull/**, src/workers/stats/**, src/lib/uispull/**, src/lib/analytics/**, src/lib/mediai/**, src/types/**, supabase/migrations/20261222140000_uis_key.sql, supabase/uisKey*.test.ts
+- Tests: src/components/uispull/pullInputs.test.ts, src/workers/uispull/run.test.ts, supabase/uisKey.rls.test.ts, src/lib/analytics/uisCards.test.ts, src/components/stats/board/uisCards.test.tsx
+- TDD: required
+
 ## TASK-15: 웹앱을 안 열어도 올라가기 — 도우미
 - REQ: REQ-18118 (AC-18118.1 · .3 · .4 · .5 · .7)
 - Files: helper/src/ErpAuto.Tray/**, helper/src/ErpAuto.Core/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/**, helper/src/Precheck.Helper/**, helper/tests/**
