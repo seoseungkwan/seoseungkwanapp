@@ -243,7 +243,7 @@ describe('REQ-18602 [이 학습만]이 저장된다(진짜 learnLines가 만든 
     expect(within(dialog()).getAllByText(/글자 그대로 있어요/).map((note) => note.textContent)).toEqual(['‘knee’가 글자 그대로 있어요. 다른 환자에게도 ‘knee’로 나와요.'])
   })
 
-  it('AC-18602.3: 줄 틀이 빈 모양 고침 줄은 물음과 [모든 메모에]만 있다', () => {
+  it('AC-18602.3·AC-18601.4: 줄 틀이 빈 모양 고침 줄은 물음과 [모든 메모에]만 있다', () => {
     const diffs = made('◈가상환자가 Lt knee 가상주사', '◈가상환자가 좌측 knee 가상주사')
     expect(diffs).toEqual([expect.objectContaining({ skip: 'style', from: '', to: '' })])
     open({ draft: { ...DRAFT, diffs } })
