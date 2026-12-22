@@ -133,7 +133,7 @@ describe('REQ-017 윈도우 부분 (이 서버에서는 빌드와 글자만, 실
     expect(code).toMatch(/OpenRange\(expChart, expName, expDate, pressUnsavedRx, fast, started\)/)
     expect(code).toMatch(/VisitOpener\.OpenRows\([^;]*expDate, pressUnsavedRx, listWait\)/)
     const opener = stripComments(readFileSync(path.join(ROOT, 'helper', 'src', 'Precheck.Core', 'Input', 'VisitOpener.cs'), 'utf8'))
-    expect(opener).toMatch(/OpenWaiter\.Wait\(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx, sameVisitMs: rows\.SameVisitMs\)/)
+    expect(opener).toMatch(/OpenWaiter\.Wait\(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx, sameVisitMs: rows\.SameVisitMs, otherPatientMs: rows\.OtherPatientMs, afterDialogMs: rows\.AfterDialogMs\)/)
   })
 
   it('AC-017.12 낡은 "누르지 않는다" 글이 남지 않았다', () => {
