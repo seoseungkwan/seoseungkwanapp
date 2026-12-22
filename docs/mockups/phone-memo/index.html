@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 · 폰으로 청구메모 넣기</title>
+<style>
+  :root {
+    --canvas: #0A0B0E; --surface: #141417; --raised: #1C1C21; --line: #2C2C34; --line-strong: #3C3C46;
+    --muted: #ACACB9; --ink: #F8F8FB; --accent: #5B9BFF; --accent-strong: #93BDFF; --accent-soft: #1C2330; --accent-rim: #2F4467;
+    --positive: #90EDAC; --positive-soft: #143124; --positive-edge: #244439;
+    --negative: #FF9FB0; --negative-soft: #3B1E27; --negative-edge: #502D37;
+    --warning: #FFD477; --warning-soft: #382A17; --warning-edge: #524024;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050608; color: var(--ink); font-family: Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 28px; padding: 24px; justify-content: center; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .cap b { color: var(--ink); }
+  /* 폰 */
+  .phone { width: 412px; min-height: 860px; background: var(--canvas); border: 1px solid var(--line); border-radius: 28px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .bar { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), #2F6BD8); }
+  .tabs { display: flex; gap: 6px; overflow: hidden; font-size: 14px; color: var(--muted); }
+  .tabs span { padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+  .tabs .on { background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--accent-rim); }
+  .body { padding: 18px 16px 120px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+  h1 { font-size: 22px; line-height: 1.35; margin: 2px 0 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1 em { font-style: normal; color: var(--accent-strong); }
+  .lead { font-size: 14px; color: var(--muted); line-height: 1.55; margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  .steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.5; }
+  .num { flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-rim); color: var(--accent-strong); font-size: 13px; display: grid; place-items: center; font-weight: 600; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 14px; font-size: 16px; font-weight: 600; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); width: 100%; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #06101F; }
+  .btn.ghost { background: transparent; color: var(--muted); border-color: transparent; height: 44px; font-weight: 500; font-size: 14px; }
+  .btn.danger { background: var(--negative-soft); border-color: var(--negative-edge); color: var(--negative); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .kv { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .kv .row span:first-child { color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--positive); margin-right: 6px; vertical-align: 1px; }
+  .dot.off { background: var(--warning); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 15px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+  .chip small { color: var(--muted); font-size: 12px; }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; }
+  .code { font-size: 44px; font-weight: 600; letter-spacing: 0.08em; text-align: center; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .wait { text-align: center; font-size: 14px; color: var(--muted); }
+  .sum { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+  .pill.go { color: var(--accent-strong); border-color: var(--accent-rim); background: var(--accent-soft); }
+  .pill.warn { color: var(--warning); border-color: var(--warning-edge); background: var(--warning-soft); }
+  .pill.ok { color: var(--positive); border-color: var(--positive-edge); background: var(--positive-soft); }
+  .memo { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .memo.offc { opacity: 0.62; }
+  .memo .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .who { font-size: 16px; font-weight: 600; }
+  .who small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .rx { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .text { background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; }
+  .tog { flex: none; width: 52px; height: 30px; border-radius: 999px; background: var(--accent); position: relative; margin-top: 2px; }
+  .tog::after { content: ''; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 999px; background: #fff; }
+  .tog.off { background: var(--line-strong); }
+  .tog.off::after { right: auto; left: 3px; background: var(--muted); }
+  .warnline { font-size: 13px; color: var(--warning); display: flex; gap: 6px; line-height: 1.45; }
+  .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 22px; background: linear-gradient(to top, var(--canvas) 70%, transparent); display: flex; flex-direction: column; gap: 6px; }
+  .sheetveil { position: absolute; inset: 0; background: rgba(0,0,0,0.55); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--raised); border-top: 1px solid var(--line-strong); border-radius: 22px 22px 0 0; padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .grab { width: 40px; height: 4px; border-radius: 999px; background: var(--line-strong); margin: 0 auto 6px; }
+  .sheet h3 { font-size: 19px; margin: 0; font-weight: 600; }
+  .sheet ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .ring { width: 150px; height: 150px; border-radius: 999px; margin: 18px auto 6px; background: conic-gradient(var(--accent) 0 36%, var(--line) 36% 100%); display: grid; place-items: center; }
+  .ring div { width: 124px; height: 124px; border-radius: 999px; background: var(--canvas); display: grid; place-items: center; text-align: center; font-size: 30px; font-weight: 600; }
+  .ring small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .res { display: flex; flex-direction: column; gap: 8px; }
+  .resline { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .resline span:last-child { color: var(--warning); text-align: right; }
+  .alert { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.55; }
+  /* PC */
+  .pc { width: 1440px; background: var(--canvas); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+  .pcbar { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid var(--line); }
+  .pcbar .tabs { font-size: 14px; }
+  .pcbody { padding: 28px 40px 40px; display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 28px; min-height: 520px; }
+  .ghostlist { display: flex; flex-direction: column; gap: 10px; }
+  .ghostlist div { height: 54px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+  .pcside .card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .pcside .btn { height: 44px; font-size: 15px; }
+  .win { position: absolute; left: 470px; top: 150px; width: 470px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 18px 60px rgba(0,0,0,0.6); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; }
+  .win .t { height: 32px; background: #FFFFFF; border-bottom: 1px solid #DADADA; display: flex; align-items: center; padding: 0 12px; font-size: 12px; }
+  .win .c { padding: 18px 20px; font-size: 13px; line-height: 1.6; }
+  .win .big { font-size: 34px; font-weight: 700; letter-spacing: 0.08em; text-align: center; margin: 10px 0; }
+  .win .b { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 16px; }
+  .win .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .win .b span.def { border-color: #0078D7; background: #E5F1FB; }
+  .notice { position: absolute; right: 24px; bottom: 24px; width: 360px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 12px 40px rgba(0,0,0,0.5); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; font-size: 13px; }
+  .notice .c { padding: 12px 14px; line-height: 1.55; }
+  .notice .b { display: flex; justify-content: flex-end; padding: 0 14px 12px; }
+  .notice .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div class="gallery" id="g">
+
+<!-- ① 폰: 처음 -->
+<section data-s="p-start">
+  <p class="cap"><b>폰 ①</b> 처음 — 아직 PC와 짝이 없을 때 (앱 › 청구)</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>폰으로 청구메모 넣기</h1>
+      <p class="lead">비트 PC가 켜져 있으면, 폰에서 메모를 보고 [넣기]를 눌러 그 PC의 비트에 넣을 수 있어요. 처음 한 번만 PC 옆에서 짝을 지어 주세요.</p>
+      <div class="card">
+        <ol class="steps">
+          <li><span class="num">1</span><span>비트 PC에서 웹앱 <b>청구</b> 탭을 열고 <b>[폰 연결하기]</b>를 누르세요.</span></li>
+          <li><span class="num">2</span><span>아래 <b>[이 폰 연결]</b>을 누르세요.</span></li>
+          <li><span class="num">3</span><span>폰과 PC에 같은 숫자 6개가 나오면, PC에 뜬 창에서 <b>[연결]</b>을 누르세요.</span></li>
+        </ol>
+      </div>
+      <p class="note">환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">이 폰 연결</span></div>
+  </div>
+</section>
+
+<!-- ② 폰: 숫자 확인 -->
+<section data-s="p-pair">
+  <p class="cap"><b>폰 ②</b> 짝짓기 — 두 화면의 숫자 견주기</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>PC 화면의 숫자와 같은지 보세요</h1>
+      <div class="card">
+        <div class="code">482 913</div>
+        <p class="wait">PC에서 [연결]을 누르기를 기다리는 중…</p>
+      </div>
+      <p class="note">숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.</p>
+    </div>
+    <div class="dock"><span class="btn">취소</span></div>
+  </div>
+</section>
+
+<!-- ③ 폰: 연결됨 · 날짜 고르기 -->
+<section data-s="p-home">
+  <p class="cap"><b>폰 ③</b> 연결됨 — 날짜 고르고 불러오기</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>어느 날 메모를 넣을까요?</h1>
+      <div class="card kv">
+        <div class="row"><span>비트 PC</span><span><i class="dot"></i>켜짐 · 방금 답함</span></div>
+        <div class="row"><span>비트 내원내역</span><span>12월 1일 ~ 12월 23일</span></div>
+      </div>
+      <div class="chips">
+        <span class="chip">오늘 <small>12/23</small></span>
+        <span class="chip on">어제 <small>12/22</small></span>
+        <span class="chip">날짜 고르기</span>
+      </div>
+      <p class="note">PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">12월 22일 메모 불러오기</span><span class="btn ghost">이 폰 연결 끊기</span></div>
+  </div>
+</section>
+
+<!-- ④ 폰: 메모 목록 -->
+<section data-s="p-list">
+  <p class="cap"><b>폰 ④</b> 메모 목록 — 보고 뺄 사람만 끄기</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>12월 22일 · 넣을 메모 <em>14명</em></h1>
+      <div class="sum"><span class="pill go">넣기 14</span><span class="pill warn">확인 필요 2</span><span class="pill ok">이미 넣음 31</span></div>
+      <div class="memo">
+        <div class="top"><div><div class="who">김○수<small>12/22</small></div><div class="rx">MBB · 물리치료</div></div><span class="tog"></span></div>
+        <div class="text">Lt L4,5 MBB 시행함
+요통 및 하지방사통 지속</div>
+      </div>
+      <div class="memo">
+        <div class="top"><div><div class="who">박○진<small>12/22</small></div><div class="rx">IA 주사 · 초음파</div></div><span class="tog"></span></div>
+        <div class="text">Rt knee IA 시행 (초음파 유도)</div>
+      </div>
+      <div class="memo offc">
+        <div class="top"><div><div class="who">이○영<small>12/22</small></div><div class="rx">충격파 · 물리치료</div></div><span class="tog off"></span></div>
+        <div class="warnline">⚠ 규칙 경고가 있어 꺼 두었어요. PC에서 보고 넣는 것이 좋아요.</div>
+        <div class="text">Rt shoulder ESWT 시행
+석회성건염 F/U</div>
+      </div>
+      <div class="memo">
+        <div class="top"><div><div class="who">최○호<small>12/22</small></div><div class="rx">신경차단술</div></div><span class="tog"></span></div>
+        <div class="text">Lt C arm guide하 L5 SNRB 시행</div>
+      </div>
+      <p class="note">고칠 메모는 꺼 두고 PC에서 고쳐 넣어 주세요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">14명 비트에 넣기</span></div>
+  </div>
+</section>
+
+<!-- ⑤ 폰: 넣을까요 -->
+<section data-s="p-confirm">
+  <p class="cap"><b>폰 ⑤</b> 넣기 전 확인 — PC 확인 창 대신</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>12월 22일 · 넣을 메모 <em>14명</em></h1>
+      <div class="memo"><div class="top"><div><div class="who">김○수<small>12/22</small></div><div class="rx">MBB · 물리치료</div></div><span class="tog"></span></div><div class="text">Lt L4,5 MBB 시행함</div></div>
+    </div>
+    <div class="sheetveil"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <h3>비트에 청구메모를 넣을까요?</h3>
+      <div class="card kv">
+        <div class="row"><span>날짜</span><span>12월 22일(월)</span></div>
+        <div class="row"><span>사람</span><span>14명</span></div>
+        <div class="row"><span>기관기호</span><span>1234****</span></div>
+      </div>
+      <ul>
+        <li>비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.</li>
+        <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
+      </ul>
+      <span class="btn primary">넣기</span>
+      <span class="btn">취소</span>
+    </div>
+  </div>
+</section>
+
+<!-- ⑥ 폰: 넣는 중 -->
+<section data-s="p-run">
+  <p class="cap"><b>폰 ⑥</b> 넣는 중</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>PC가 비트에 넣고 있어요</h1>
+      <div class="ring"><div><span>5 / 14<small>명</small></span></div></div>
+      <p class="wait">박○진 넣는 중 · 한 명에 15초쯤</p>
+      <p class="note" style="text-align:center">폰 화면을 꺼도 PC는 계속 넣어요. 다시 열면 이어서 보여요.</p>
+    </div>
+    <div class="dock"><span class="btn danger">멈추기</span></div>
+  </div>
+</section>
+
+<!-- ⑦ 폰: 결과 -->
+<section data-s="p-done">
+  <p class="cap"><b>폰 ⑦</b> 끝 — 결과</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1><em>12명</em> 넣었어요</h1>
+      <div class="sum"><span class="pill ok">넣음 12</span><span class="pill warn">확인 필요 2</span></div>
+      <div class="res">
+        <div class="resline"><span>정○미 · 12/22</span><span>비트에 다른 메모가 있어 건너뜀</span></div>
+        <div class="resline"><span>한○우 · 12/22</span><span>차트를 열지 못함 · PC에서 확인</span></div>
+      </div>
+      <p class="note">확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">다른 날 넣기</span></div>
+  </div>
+</section>
+
+<!-- ⑧ 폰: PC가 답 없음 -->
+<section data-s="p-away">
+  <p class="cap"><b>폰 ⑧</b> PC가 답이 없을 때</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>비트 PC가 4분째 답이 없어요</h1>
+      <div class="card kv">
+        <div class="row"><span>비트 PC</span><span><i class="dot off"></i>마지막 답 오후 2:13</span></div>
+      </div>
+      <div class="alert">PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.</div>
+    </div>
+    <div class="dock"><span class="btn">다시 확인</span><span class="btn ghost">이 폰 연결 끊기</span></div>
+  </div>
+</section>
+
+<!-- ⑨ PC: 꺼짐 -->
+<section data-s="pc-off">
+  <p class="cap"><b>PC ①</b> 청구 탭 오른쪽 — 폰 연결 전</p>
+  <div class="pc">
+    <div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody">
+      <div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card">
+        <h2>폰으로 넣기</h2>
+        <p class="note">이 탭을 열어 두면 폰에서 메모를 보고 이 PC의 비트에 넣을 수 있어요. 처음 한 번 폰과 짝을 지어 주세요.</p>
+        <span class="btn primary">폰 연결하기</span>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ⑩ PC: 짝짓기 + 도우미 창 -->
+<section data-s="pc-pair">
+  <p class="cap"><b>PC ②</b> 짝짓기 — 도우미가 띄우는 창</p>
+  <div class="pc">
+    <div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody">
+      <div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card">
+        <h2>폰으로 넣기</h2>
+        <p class="note">폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.</p>
+        <span class="btn">취소</span>
+      </div></div>
+    </div>
+    <div class="win">
+      <div class="t">청구 도우미 · 폰 연결</div>
+      <div class="c">폰에 보이는 숫자가 아래와 같으면 [연결]을 누르세요.
+        <div class="big">482 913</div>
+        연결하면, 이 PC의 청구 탭이 열려 있을 때 폰에서 [넣기]를 누른 메모를 이 PC가 비트에 넣습니다. 그때는 이 PC에서 다시 묻지 않습니다. 끊으려면 청구 탭의 [연결 끊기]를 누르세요.</div>
+      <div class="b"><span class="def">연결</span><span>취소</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ⑪ PC: 켜짐 -->
+<section data-s="pc-on">
+  <p class="cap"><b>PC ③</b> 연결됨</p>
+  <div class="pc">
+    <div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody">
+      <div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card">
+        <h2>폰으로 넣기 <span class="pill ok" style="margin-left:6px">연결됨</span></h2>
+        <div class="kv"><div class="row"><span>폰</span><span>Android 폰 · 12월 23일 연결</span></div><div class="row"><span>마지막 연락</span><span>방금</span></div></div>
+        <p class="note">이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.</p>
+        <span class="btn">연결 끊기</span>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ⑫ PC: 폰에서 넣는 중 -->
+<section data-s="pc-run">
+  <p class="cap"><b>PC ④</b> 폰에서 넣는 중 — PC 오른쪽 아래 작은 창</p>
+  <div class="pc">
+    <div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody">
+      <div><h1 style="font-size:26px">폰에서 넣는 중 · <em>5 / 14명</em></h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card">
+        <h2>폰으로 넣기 <span class="pill go" style="margin-left:6px">넣는 중</span></h2>
+        <p class="note">폰에서 누른 12월 22일 메모 14명을 넣고 있어요.</p>
+        <span class="btn danger">멈추기</span>
+      </div></div>
+    </div>
+    <div class="notice">
+      <div class="c"><b>폰에서 청구메모를 넣는 중이에요 (5/14명)</b><br>끝날 때까지 이 PC의 마우스 · 키보드를 쓰지 말아 주세요.</div>
+      <div class="b"><span>멈추기</span></div>
+    </div>
+  </div>
+</section>
+
+</div>
+<script>
+  const s = new URLSearchParams(location.search).get('s')
+  if (s) document.querySelectorAll('[data-s]').forEach((el) => { if (el.dataset.s !== s) el.classList.add('hide') })
+</script>
+</body>
+</html>
