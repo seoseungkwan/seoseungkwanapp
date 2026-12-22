@@ -500,7 +500,8 @@ internal sealed class ChartExtras : IChartExtras
         if (!ScreenInput.HoldFocus(grid) || !column.IsSelected(row.Value)) return ExtraStep.Skip(NoDxRow);
         var typed = ScreenInput.TypeChars(code, grid, main, IsAutoComplete);
         if (typed == TypeResult.Nothing) return ExtraStep.Skip(Covered);
-        if (typed == TypeResult.Broken || !StillOn(grid, column, row.Value)) return ExtraStep.Stop(DxBroken);
+        if (typed == TypeResult.Broken) return ExtraStep.Stop(DxBroken);
+        if (!StillOn(grid, column, row.Value)) return Traced("친 칸이 다름", DxBroken);
         if (!ScreenInput.PressEnter(grid, main, IsAutoComplete)) return ExtraStep.Stop(DxBroken);
 
         // 그 코드가 한 줄로 보이고 상병명칭이 채워지고 앞의 상병이 그대로면 들어간 것이다. 상병을 고르라는 창 같은 것이 뜨면(곧 사라져도) 멈춘다
@@ -513,8 +514,14 @@ internal sealed class ChartExtras : IChartExtras
             var now = GridColumn.Read(grid, DxCaption, DxNameCaption);
             return now != null && GridPick.DxTaken(column.Texts, now.Texts, now.Others, code);
         });
-        if (stranger || Stranger(before) != IntPtr.Zero) return ExtraStep.Stop(Unknown);
-        return shown ? ExtraStep.Done : ExtraStep.Stop(DxBroken);
+        if (stranger || Stranger(before) != IntPtr.Zero) return Traced("새 창", Unknown);
+        return shown ? ExtraStep.Done : Traced("줄이 안 참", DxBroken);
+    }
+
+    private static ExtraStep Traced(string where, string reason)
+    {
+        ScreenInput.Trace = where;
+        return ExtraStep.Stop(reason);
     }
 
     /// <summary>친 글이 고른 상병코드 칸 위에 있나. 편집 칸이 안 보이면 그 칸이 아직 골라져 있어야 한다.</summary>

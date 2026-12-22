@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EXTRA_HELPER } from '@/lib/bridge/versions'
+import { MADE_NOTE_HELPER } from '@/lib/bridge/versions'
 import type { ClaimView, MemoScreenView, MemoTableRow, NoteCode, PrecheckFromScreen, PrecheckToScreen, TargetRow, VisitExtra } from '@/types/precheck'
 import { claimChannel } from '../claimLoad'
 import { ClaimScreen } from '../ClaimScreen'
@@ -55,6 +55,7 @@ function fakeWorker(view: () => MemoScreenView) {
     if (m.type === 'loadPart') return { type: 'loadPart', part: m.part, id: m.id, load: m.load, ok: true } as PrecheckToScreen
     if (m.type === 'check') return { type: 'check', check: m.check, load: m.load, ok: true, view: VIEW, usedCopy: null }
     if (m.type === 'memoView') return { type: 'memoView', ask: m.ask, ok: true, view: view() }
+    if (m.type === 'notePreview') return { type: 'notePreview', ask: m.ask, who: 'this', text: '경추부 통증으로 도수치료 시행함.' }
     if (m.type === 'buildInputBatch') return { type: 'inputStart', run: m.run, ok: true, count: 1, askPc: true }
     return null
   }
@@ -70,7 +71,7 @@ function fakeWorker(view: () => MemoScreenView) {
     addEventListener: (type: string, fn: Listener) => void (type === 'message' && listeners.add(fn)),
   }
 }
-async function toMemo(view: () => MemoScreenView = () => memoView(), helperVersion: string = EXTRA_HELPER) {
+async function toMemo(view: () => MemoScreenView = () => memoView(), helperVersion: string = MADE_NOTE_HELPER) {
   const worker = fakeWorker(view)
   let id = 0
   const stream = vi.fn((cmd: string) => Promise.resolve({ id: `${cmd}-${++id}`, count: 1 }))
@@ -215,5 +216,50 @@ describe('REQ-18505 [비트에 입력]', () => {
       worker.emit({ type: 'inputDone', run: worker.of('buildInputBatch')[0].run, ok: true, result: { status: 'finished', code: null, reason: null, fields: [], done: [done], check: [], skipped: [], uncounted: 0, retry: 0, entered: 1, left: 0, firstNoAsk: null } }),
     )
     expect(await screen.findByText('특정내역 도수 넣음')).toBeTruthy()
+  })
+})
+
+describe('REQ-18511 특정내역 문구', () => {
+  const MADE = '경추부 통증으로 도수치료 시행함.'
+  const TPL = '{한글부위} 통증으로 {처방명} 시행함.'
+  const withNote = (over: Partial<VisitExtra['notes'][number]>) => () => memoView({}, { batch: [row('a', { extra: { ...EXTRA, notes: [{ code: '도수', name: '도수치료', text: '', made: MADE, ...over }] } })] })
+
+  it('AC-18511.5: 도우미가 0.31.5보다 낮으면 문구를 Worker에 주지 않는다(글을 만들지 않음). 칸은 그대로 있다', async () => {
+    await toMemo()
+    const panel = within(screen.getByRole('region', { name: '처방별 특정내역' }))
+    await userEvent.click(panel.getByRole('button', { name: '보기 · 고치기' }))
+    expect(panel.queryByText(/문구로 글이 만들어져요/)).toBeNull()
+    cleanup()
+    const old = await toMemo(undefined, '0.31.4')
+    const region = within(screen.getByRole('region', { name: '처방별 특정내역' }))
+    await userEvent.click(region.getByRole('button', { name: '보기 · 고치기' }))
+    expect(region.getByText(/도우미가 새 판\(0\.31\.5\)으로 바뀌면 문구로 글이 만들어져요/)).toBeTruthy()
+    await userEvent.click(region.getByRole('button', { name: '도수 고치기' }))
+    fireEvent.change(region.getByRole('textbox', { name: '문구' }), { target: { value: TPL } })
+    await userEvent.click(region.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(region.queryByRole('textbox', { name: '문구' })).toBeNull())
+    expect(told(old)?.codes).toEqual([{ code: '도수', name: '도수치료' }])
+    expect(detail().getByRole('group', { name: '특정내역 메모' })).toBeTruthy()
+  })
+
+  it('AC-18511.4: [문구로 다시 만들기]는 Worker로만 가고 메모를 다시 묻는다', async () => {
+    const worker = await toMemo(withNote({ text: '고친 글' }))
+    const asks = worker.of('memoView').length
+    await userEvent.click(detail().getByRole('button', { name: '도수 문구로 다시 만들기' }))
+    expect(worker.of('noteRemake')).toEqual([{ type: 'noteRemake', visitKey: 'a', code: '도수' }])
+    expect(worker.posted.at(worker.posted.findIndex((m) => m.type === 'noteRemake') - 1)?.type).toBe('noteCodes')
+    await waitFor(() => expect(worker.of('memoView').length).toBeGreaterThan(asks))
+  })
+
+  it('AC-18511.1 AC-18511.6: 문구를 적으면 고른 환자로 채운 글을 Worker에 묻고, 저장하면 목록에 실려 간다', async () => {
+    const worker = await toMemo()
+    const panel = within(screen.getByRole('region', { name: '처방별 특정내역' }))
+    await userEvent.click(panel.getByRole('button', { name: '보기 · 고치기' }))
+    await userEvent.click(panel.getByRole('button', { name: '도수 고치기' }))
+    fireEvent.change(panel.getByRole('textbox', { name: '문구' }), { target: { value: TPL } })
+    expect(await panel.findByText(MADE)).toBeTruthy()
+    expect(worker.of('notePreview')).toEqual([{ type: 'notePreview', ask: expect.any(Number), visitKey: 'a', code: '도수', name: '도수치료', tpl: TPL }])
+    await userEvent.click(panel.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(told(worker)?.codes).toEqual([{ code: '도수', name: '도수치료', tpl: TPL }]))
   })
 })

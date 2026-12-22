@@ -212,6 +212,24 @@ public static class TypingFocus
         // 틈에는 다른 칸이 초점을 쥔 것이 아니다. 자동 완성 창이 뜨는 중이거나 막 물러나는 중일 수 있어 기다린다: 치는 것은 늘 Go일 때뿐이다
         return autoComplete || switching ? TypingStep.Wait : TypingStep.Stop;
     }
+
+    /// <summary>
+    /// index번째 글자를 친 뒤 칸 글: 그 글자까지 보이면 Shown, 바로 앞 글자까지만 보이면 Missing(자동 완성 창이 뜨는 순간에 친 글자는 그 창이 먹어 버린다).
+    /// 다른 모양이면 Other: 여기서 정하지 않고, Enter 앞에서 칸 글이 코드와 같은지로 정한다.
+    /// </summary>
+    public static TypedChar Seen(string code, int index, string? cell)
+    {
+        if (cell == null) return TypedChar.Other;
+        if (GridPick.SameCode(cell, code.Substring(0, index + 1))) return TypedChar.Shown;
+        return GridPick.SameCode(cell, code.Substring(0, index)) ? TypedChar.Missing : TypedChar.Other;
+    }
+}
+
+public enum TypedChar
+{
+    Shown,
+    Missing,
+    Other,
 }
 
 /// <summary>화면 자리.</summary>

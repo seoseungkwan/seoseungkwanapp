@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import { cleanDxCode, cleanNote, MAX_EXTRA_DX, MAX_NOTE_BYTES, MAX_NOTE_CHARS, noteSize, noteState } from '@/lib/precheck/extras'
+import { cleanDxCode, cleanNote, MAX_EXTRA_DX, MAX_NOTE_BYTES, MAX_NOTE_CHARS, noteHoles, noteSize, noteState } from '@/lib/precheck/extras'
 import type { ExtraNote, ExtraPick, VisitExtra } from '@/types/precheck'
 
 // 고른 환자 상세의 '특정내역 메모' · '넣을 상병' 칸(specs/dx-input REQ-18502 ~ REQ-18504). 우리 메모 | 비트 메모 아래에 선다.
@@ -13,8 +13,8 @@ const title = 'text-small font-semibold text-ink'
 /** Worker가 이 기능을 켰나. 옛 도우미면 자리를 만들지 않는다(AC-18504.2). 추천이 없어도 코드를 적어 넣게 칸은 늘 있다(AC-18503.1) */
 export const hasExtra = (extra: VisitExtra | undefined): extra is VisitExtra => extra !== undefined
 
-/** 처방코드 하나의 특정내역 글. 칸 밖을 누르면 알린다(AC-18502.2) */
-function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; onNote(code: string, text: string): void }) {
+/** 처방코드 하나의 특정내역 글. 칸 밖을 누르면 알린다(AC-18502.2). 문구가 있는 처방이면 만든 글이 미리 들어 있다(AC-18511.4) */
+function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: boolean; onNote(code: string, text: string): void; onRemake(code: string): void }) {
   /** 쓰는 중인 글. 그 글이 저장되어 오면 비우고 저장된 글을 보인다. 그사이 더 썼으면 쓰던 글을 남긴다 */
   const [draft, setDraft] = useState<string | null>(null)
   useEffect(() => setDraft((now) => (now !== null && cleanNote(now) === note.text ? null : now)), [note.text])
@@ -23,6 +23,10 @@ function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; o
   const size = noteSize(cleanNote(value))
   const state = noteState(value, note.inBit)
   const sent = note.sent === true && cleanNote(value) === note.text
+  const holes = noteHoles(value)
+  const kept = cleanNote(value) === note.text
+  /** 비트에 다른 글이 있는데 우리 글이 비었으면 바꾸기, 고친 글이면 다시 만들기 */
+  const remake = note.made !== undefined && kept && note.text !== note.made && !(note.text === '' && cleanNote(note.inBit ?? '') === note.made) ? (note.text === '' && state !== 'none' ? '문구로 바꾸기' : '문구로 다시 만들기') : null
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-small text-ink-2">
@@ -60,6 +64,22 @@ function NoteBox({ note, locked, onNote }: { note: ExtraNote; locked: boolean; o
           <Icon name="check" size={12} />
           <span>비트에 넣었어요</span>
         </p>
+      )}
+      {holes.length > 0 && <p className="text-small text-warning">{holes.join(' · ')}을 채워 주세요. 채우기 전에는 비트에 넣지 않아요.</p>}
+      {note.auto && kept && state === 'none' && !sent && holes.length === 0 && <p className="text-small text-positive">문구로 만든 글이에요. 고칠 수 있어요.</p>}
+      {remake && (
+        <button
+          type="button"
+          aria-label={`${note.code} ${remake}`}
+          className={`${ds.textButton} self-start`}
+          disabled={locked}
+          onClick={() => {
+            setDraft(null)
+            onRemake(note.code)
+          }}
+        >
+          {remake}
+        </button>
       )}
       {size.over ? (
         <p role="alert" className={ds.fieldError}>
@@ -147,7 +167,7 @@ function DxBox({ picks, locked, today, onPick }: { picks: readonly ExtraPick[]; 
   )
 }
 
-export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick }: {
+export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onRemake, onPick }: {
   name: string
   extra: VisitExtra
   /** 같은 날 진료가 여럿이라(또는 도우미가 그렇다고 해서) 비트에서 직접 넣어야 하는 사람(AC-18505.2) */
@@ -157,6 +177,8 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick 
   /** 비트에 입력하는 중 */
   locked: boolean
   onNote(code: string, text: string): void
+  /** [문구로 다시 만들기] · [문구로 바꾸기] */
+  onRemake(code: string): void
   /** 고르거나 뺀다. 답을 받은 뒤 끝나는 약속이면 [코드 넣기]가 그때 결과를 본다 */
   onPick(code: string, on: boolean): void | Promise<void>
 }) {
@@ -167,7 +189,7 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onPick 
         <div role="group" aria-label="특정내역 메모" className={boxClass}>
           <b className={title}>특정내역 메모</b>
           {extra.notes.map((note) => (
-            <NoteBox key={note.code} note={note} locked={locked} onNote={onNote} />
+            <NoteBox key={note.code} note={note} locked={locked} onNote={onNote} onRemake={onRemake} />
           ))}
         </div>
       )}

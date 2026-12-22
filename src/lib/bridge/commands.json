@@ -105,7 +105,8 @@
                       "type": "object",
                       "fields": {
                         "code": { "type": "string", "min": 1, "max": 10, "pattern": "^[0-9A-Za-z가-힣_.-]{1,10}$" },
-                        "text": { "type": "string", "min": 1, "max": 700 }
+                        "text": { "type": "string", "min": 1, "max": 700 },
+                        "ifEmpty": { "type": "bool", "optional": true }
                       }
                     }
                   },

@@ -68,7 +68,8 @@ public static class InputPrompt
         if (appending > 0) text.Append("다른 메모 뒤에 붙이는 환자 ").Append(appending).Append("명").Append(NewLine);
         // 특정내역 · 상병(dx-input AC-18505.4): 수만 센다. 처방코드 · 글 · 상병코드는 싣지 않는다
         var notes = items.Count(item => item.Notes.Count > 0);
-        if (notes > 0) text.Append("특정내역을 넣는 환자 ").Append(notes).Append("명").Append(NewLine).Append(NoteReplaceNote).Append(NewLine);
+        if (notes > 0) text.Append("특정내역을 넣는 환자 ").Append(notes).Append("명").Append(NewLine);
+        if (items.Any(item => item.Notes.Any(note => !note.IfEmpty))) text.Append(NoteReplaceNote).Append(NewLine);
         var dx = items.Count(item => item.Dx.Count > 0);
         if (dx > 0) text.Append("상병을 넣는 환자 ").Append(dx).Append("명").Append(NewLine);
         var byHand = items.Count(item => item.CheckedByHand) + released;

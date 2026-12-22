@@ -165,7 +165,7 @@ export function clinicTables(w: DemoWorld): Record<string, Row[]> {
           { code: 'MM052', reason: '인정 횟수 초과', dx3: 'M54', n: 3, amt: 28_380, day: addDays(w.today, -24) },
           { code: 'LA247', reason: '인정 기준 초과', dx3: 'M75', n: 1, amt: 35_650, day: addDays(w.today, -24) },
         ],
-        note_codes: [{ code: '도수', name: '도수치료' }],
+        note_codes: [{ code: '도수', name: '도수치료', tpl: '{한글방향} {한글부위} 통증과 관절 운동 범위 제한으로 {처방명} {회차} 시행함.' }],
         updated_at: at(addDays(w.today, -24), 14, 20),
       },
     ],

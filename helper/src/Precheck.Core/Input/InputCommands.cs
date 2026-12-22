@@ -177,7 +177,8 @@ public static class InputCommands
         if (!element.TryGetProperty("notes", out var array)) return null;
         if (array.ValueKind != JsonValueKind.Array) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
         var notes = new List<NoteItem>(array.GetArrayLength());
-        foreach (var note in array.EnumerateArray()) notes.Add(new NoteItem(Text(note, "code", request), Text(note, "text", request)));
+        foreach (var note in array.EnumerateArray()) notes.Add(new NoteItem(Text(note, "code", request), Text(note, "text", request),
+            note.TryGetProperty("ifEmpty", out var only) && only.ValueKind == JsonValueKind.True));
         return notes;
     }
 
