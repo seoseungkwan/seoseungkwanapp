@@ -464,7 +464,6 @@ public class CommandTableTests
         Item(memo: new string('메', 32001)),
         Item(visitKey: ""),
         Item(visitKey: new string('k', 65)),
-        "{\"visitKey\":\"v-1\",\"chart\":\"900001\",\"name\":\"가상환자01\",\"date\":\"2026-10-01\"}",
         "{\"visitKey\":\"v-1\",\"chart\":\"900001\",\"name\":\"가상환자01\",\"date\":\"2026-10-01\",\"memo\":\"m\",\"phone\":\"010-0000-0001\"}",
         "{\"visitKey\":\"v-1\",\"chart\":900001,\"name\":\"가상환자01\",\"date\":\"2026-10-01\",\"memo\":\"m\"}",
         "\"" + Fake.Chart + "\"",

@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import type { ChartLine, ChartLineKind, DrugHoleUse, HoleChoice, HoleDrug, MemoTableRow, RxRow, TargetRow } from '@/types/precheck'
+import type { ChartLine, ChartLineKind, DrugHoleUse, HoleChoice, HoleDrug, MemoTableRow, RxRow, TargetRow, VisitDxLine } from '@/types/precheck'
 import { dayLabel } from '../dateList'
+import { dxRole } from './dxRole'
 import { LEFT_GROUPS } from './leftGroups'
 import { RowTags, type ListGroup } from './MemoList'
 
@@ -339,6 +340,44 @@ function ChartLines({ lines }: { lines: readonly ChartLine[] }) {
   )
 }
 
+/** 그 진료의 상병 표: 구분 | 코드 | 상병명(specs/dx-input AC-18510.2). 차트 원문이 길어도 늘 보이게 줄지 않고, 칸의 60%를 넘으면 안에서 스크롤된다 */
+function DxLines({ lines }: { lines: readonly VisitDxLine[] | undefined }) {
+  return (
+    <section aria-label="상병" className="flex min-w-0 flex-col gap-1.5 lg:max-h-3/5 lg:shrink-0">
+      <h4 className={secTitle}>상병{lines && <span className={secCount}> {lines.length}개</span>}</h4>
+      {!lines?.length ? (
+        <p className={note}>{lines ? '이 진료에 상병이 없어요.' : '불러온 자료에 상병이 없어요.'}</p>
+      ) : (
+        <div className={tableBox}>
+          <table className={table}>
+            <colgroup>
+              <col className="w-16" />
+              <col className="w-18" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className={th}>구분</th>
+                <th className={th}>코드</th>
+                <th className={th}>상병명</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => (
+                <tr key={line.c}>
+                  <td className={kindCell(line.m === true)}>{dxRole(line)}</td>
+                  <td className={`${td} break-all font-semibold text-ink`}>{line.c}</td>
+                  <td className={`${td} break-words text-ink`}>{line.n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** 처방내역 표: 종류 · 코드 · 처방명(짧은 이름) · 총투여량 ×n(못 읽으면 ×?) · 급여/비급여. 차례는 Worker가 정했다(시술 → 약제 → 기타) */
 function RxRows({ rows }: { rows: readonly RxRow[] }) {
   const procs = rows.filter((row) => row.kind === 'proc').length
@@ -459,10 +498,12 @@ export function MemoDetail(props: {
   why?: ReactNode
   /** 저절로 학습 띠(AC-9301.1). 화면이 그 진료일 때만 그려 넘긴다 */
   learnBand?: ReactNode
+  /** 특정내역 메모 · 넣을 상병 칸(ExtraBoxes, specs/dx-input). 보일 것이 있을 때만 화면이 그려 넘긴다 */
+  extras?: ReactNode
 }) {
   const { row, group, groupName, position, tableRow, canPrev, canNext, onPrev, onNext, status, copying, failed, copyDisabled, undoDisabled } = props
   const { editing, locked, reading, startBlocked, showUnsaved, heldCount, card, canAppend = false, onCopy, onUndone, onEdit, onEditDone, onApprove, onHeldRetry } = props
-  const { onFill, onDrug, onWhy, why, learnBand, copiedName = '', mark = '◈' } = props
+  const { onFill, onDrug, onWhy, why, learnBand, extras, copiedName = '', mark = '◈' } = props
   // 우리 메모가 있는 사람이면 고칠 수 있다. 글을 다 지워 '메모 없음'으로 간 사람도 다시 쓸 수 있다(AC-3105.2). 복사는 화면이 빈 글이면 막는다(canCopy)
   const editable = row.hasMemo
   // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 우리 메모가 있고 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7)
@@ -471,6 +512,20 @@ export function MemoDetail(props: {
   const caret = useRef<number | null>(null)
   const editor = useRef<HTMLTextAreaElement | null>(null)
   const memoBox = useRef<HTMLDivElement | null>(null)
+  /** ① 칸과 그 안의 특정내역 · 상병 자리: 낮은 화면에서는 아래로 가려져 위쪽 단추로 간다(dx-input AC-18503.5) */
+  const column = useRef<HTMLDivElement | null>(null)
+  const extrasBox = useRef<HTMLDivElement | null>(null)
+  const goExtras = () => {
+    const box = extrasBox.current
+    if (!box || !column.current) return
+    const inner = column.current.scrollHeight > column.current.clientHeight
+    if (inner) column.current.scrollTop += box.getBoundingClientRect().top - column.current.getBoundingClientRect().top
+    // 화면을 내리지 않고 눌렀으면 칸이 화면 아래에 걸려 있다
+    ;(inner ? column.current : box).scrollIntoView?.({ block: 'nearest' })
+    // 바로 치게 상병 코드 칸(보호환자는 특정내역 글 칸)에 초점을 둔다. 칸 밖이면 친 C가 [복사(완료)]를 누른다
+    const code = box.querySelector<HTMLElement>('input[type="text"]:not(:disabled)') ?? box.querySelector<HTMLElement>('textarea:not(:disabled)')
+    ;(code ?? box).focus({ preventScroll: true })
+  }
   /** 열린 고치는 칸의 닫힘을 이미 알렸다(칸 밖 누름·Esc·고치는 중 복사 중 한 번만) */
   const closed = useRef(false)
   /** Esc로 닫았다: 닫힌 뒤 초점을 우리 메모 칸으로 돌린다(AC-9417.4) */
@@ -543,6 +598,8 @@ export function MemoDetail(props: {
   const leftMost = Math.max(0, ...checking.map((tag) => tag.left))
   const twice = row.sameDay > 1
   const bands = Boolean(learnBand) || checking.length > 0 || twice
+  /** 메모 두 칸 아래에 띠나 특정내역 · 상병 칸이 있다: 두 칸이 높이를 반씩 쓰지 않고 내용대로 쌓인다 */
+  const stacked = bands || Boolean(extras)
 
   // lg(1024px) 이상은 머리 한 줄 + 아래 세 칸(① 단추 상자·메모 ② 증상 ③ 처방, claim-memo-fit AC-4803.1~AC-4803.6).
   // DOM 차례는 그대로 두고 lg: class(contents·order·grid)로만 모양을 바꾼다. lg 미만은 지금 모양 그대로다
@@ -576,6 +633,11 @@ export function MemoDetail(props: {
                 왜 이렇게?
               </button>
             )}
+            {extras && (!row.extra?.medicaid || row.extra.notes.length > 0) && (
+              <button type="button" className={ds.button.secondarySmall} onClick={goExtras}>
+                상병 · 특정내역
+              </button>
+            )}
             <button type="button" className={ds.button.secondarySmall} disabled={!canPrev} onClick={onPrev}>
               ↑ 앞 사람
             </button>
@@ -591,7 +653,7 @@ export function MemoDetail(props: {
 
       <div className="flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[clamp(13.75rem,30%,18.75rem)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* ① 칸: 단추 상자 + 메모. lg 이상은 이 칸만 따로 스크롤된다 */}
-        <div className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:gap-2">
+        <div ref={column} className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:gap-2">
           <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 lg:gap-1.5">
             {/* 고치는 중에는 누를 때 고치는 칸 초점을 지킨다(칸 밖 누름으로 먼저 닫히지 않게, AC-9417.5) */}
             <button
@@ -639,7 +701,7 @@ export function MemoDetail(props: {
           {/* 같은 크기 두 칸: 한 줄에 우리 메모 | 비트 메모 카드, 그 아래 줄에 우리 메모 칸의 알림 글(AC-3105.3).
               lg 이상은 세로로 우리 메모 → 알림 글 → 비트 메모 카드(order)이고 두 칸이 남은 높이를 반씩 쓴다(AC-4803.3).
               아래에 띠가 있으면 반씩 나누지 않고 내용 높이대로 한 줄씩 쌓는다(lg:grid-cols-1): 띠가 두 칸을 덮지 않고 글도 칸 안에서 잘리지 않으며, 넘치면 ① 칸이 세로로 스크롤된다(claim-learn AC-9301.1) */}
-          <div className={bands ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
+          <div className={stacked ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
             {/* 고치는 칸을 여는 단추는 없다: 이 칸을 누르면(Enter도) 그 자리에서 연다(claim-memo-tune AC-9417.1·AC-9417.3). 열 수 있을 때만 글 커서·옅은 올림 테두리·Tab 초점이 있다 */}
             <div
               ref={memoBox}
@@ -681,6 +743,11 @@ export function MemoDetail(props: {
               </div>
             )}
           </div>
+          {extras && (
+            <div ref={extrasBox} tabIndex={-1} className="shrink-0 outline-none">
+              {extras}
+            </div>
+          )}
           {/* 띠는 흐름 안에서 차례로 쌓이고 줄지 않는다(shrink-0). 넘치면 ① 칸이 스크롤된다 */}
           {bands && (
             <div className="flex shrink-0 flex-col gap-2">
@@ -695,7 +762,10 @@ export function MemoDetail(props: {
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 lg:contents">
           {why ?? (
             <>
-              <ChartLines lines={row.chartLines} />
+              <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+                <ChartLines lines={row.chartLines} />
+                <DxLines lines={row.dxLines} />
+              </div>
               <RxRows rows={row.rxRows} />
             </>
           )}

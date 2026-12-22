@@ -142,16 +142,17 @@ export function LearnConditions({ when, chips, onChange }: { when: LearnWhen; ch
 /**
  * 학습할 문장 칸 하나(AC-9301.4): 글 칸 + 바뀌는 칸 단추(커서 자리에 넣음, 고른 글이 있으면 그 자리를 바꿈, 칸을 누른 적 없으면 끝에) + 작은 글
  * + 문장에 {} 없이 남은 좌우·레벨·부위 글자마다 '글자 그대로' 노란 안내와 [{…}로 바꾸기]. 안내가 있어도 저장은 막지 않는다.
- * 문장에 전화·주민번호·메일 모양이 있으면(AC-9301.5) 바꾸기 권유 대신 E-LEARN-PERSONAL 글이다 — 그 문장은 저장되지 않는다(저장 쪽이 막는다)
+ * 문장에 전화·주민번호·메일 모양이 있으면(AC-9301.5) 바꾸기 권유 대신 E-LEARN-PERSONAL 글이다 — 그 문장은 저장되지 않는다(저장 쪽이 막는다).
+ * pinned = 줄 틀에 글자 그대로 묶은 칸(모양 고침 [이 학습만]): 같은 값인 진료에만 쓰여 '다른 환자에게도 나와요'가 틀린 말이라 그 칸 안내는 없다(memo-style-line AC-18602.2)
  */
-export function LearnSentence({ value, words, label = '학습할 문장', caption, onChange }: { value: string; words: SlotWords; label?: string; caption?: ReactNode; onChange(value: string): void }) {
+export function LearnSentence({ value, words, pinned = [], label = '학습할 문장', caption, onChange }: { value: string; words: SlotWords; pinned?: readonly SlotKey[]; label?: string; caption?: ReactNode; onChange(value: string): void }) {
   const field = useRef<HTMLInputElement>(null)
   /** 글 칸에 글쓰기 표시를 둔 적이 있나. 없으면 단추는 글 끝에 넣는다 */
   const placed = useRef(false)
   /** 넣은 뒤 글쓰기 표시를 둘 자리(다음 그리기 뒤) */
   const caretAfter = useRef<number | null>(null)
   const personal = personalText(value)
-  const hits = personal ? [] : literalSlots(value, words)
+  const hits = personal ? [] : literalSlots(value, words).filter((hit) => !pinned.includes(hit.slot))
 
   useLayoutEffect(() => {
     const at = caretAfter.current

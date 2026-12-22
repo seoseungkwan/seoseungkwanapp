@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EXTENSION_ID } from '@/lib/bridge/extensionId'
 import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { COMMANDS } from '@/lib/bridge/protocol'
-import { LATEST_HELPER, REVISIT_EXTENSION } from '@/lib/bridge/versions'
+import { compareVersions } from '@/lib/bridge/handshake'
+import { EXTRA_HELPER, LATEST_HELPER, REVISIT_EXTENSION } from '@/lib/bridge/versions'
 import { readPushReply } from '@/lib/revisit/reply'
 import type { PortLike } from '@/types/bridge'
 import type { DemoPack } from '../types'
@@ -44,6 +45,7 @@ describe('AC-14005.1 연결된 도우미', () => {
     const { bridge, close } = await openBridge(open().runtime)
     expect(bridge.state()).toBe('ready')
     expect(await bridge.hello()).toEqual({ state: 'ready', helperVersion: LATEST_HELPER, extensionVersion: REVISIT_EXTENSION, helperUpdateAvailable: false })
+    expect(compareVersions(LATEST_HELPER, EXTRA_HELPER)).toBeGreaterThanOrEqual(0) // 특정내역 · 상병 칸을 쓰는 판(dx-input AC-18504.2 · AC-18509.3)
     close()
   })
 

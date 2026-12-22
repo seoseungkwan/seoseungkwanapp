@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
@@ -28,6 +28,7 @@ import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
 import type { MemoHeadline } from './memo/headline'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
+import { useNoteCodes } from './memo/useNoteCodes'
 import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
 import { ResultStep } from './ResultStep'
@@ -231,6 +232,7 @@ export function ClaimScreen({
   onWorking,
   onHeadline,
   onDatePick,
+  nav,
   reconnect,
   settingsTick = 0,
 }: {
@@ -245,6 +247,8 @@ export function ClaimScreen({
   onHeadline?(headline: ClaimHeadline | null): void
   /** 청구 안 나눔 오른쪽 날짜 고르기 단추(ui-mockb AC-17207.1): 불러온 기간 글과 [날짜 고르기]로 가는 길. 날짜 고르기 · 비트에 입력 중이면 null */
   onDatePick?(pick: DatePick | null): void
+  /** 단계 줄을 청구 안 나눔 · 날짜 단추와 한 줄에 놓는다(specs/dx-input AC-18510.3). 없으면 단계 줄만 */
+  nav?(steps: ReactNode): ReactNode
   /** 도우미가 멈춘 뒤 다시 붙는다(AC-9315.1). 붙으면 참. 없으면 붙어 있는 것으로 본다 */
   reconnect?(): Promise<boolean>
   /** 청구 탭 메모 설정 파일을 저장할 때마다 오른다(claim-memo-file AC-16203.5). 오르면 불러온 결과를 새 설정으로 다시 점검한다 */
@@ -283,6 +287,7 @@ export function ClaimScreen({
   // 메모 설정 저절로 맞추기(specs/memo-auto design.md 0 · 11-1): 새 불러오기의 점검 앞 · 뒤 차례와 메모 칸 띠. 띠 단추가 설정을 바꾸면 지금 결과를 다시 점검한다
   const recheckNow = useRef<() => void>(() => {})
   const ruleHide = useRuleHide()
+  const noteCodes = useNoteCodes() // 특정내역을 넣을 처방코드(specs/dx-input REQ-18501). 메모 칸이 Worker에 넘긴다
 
   // 처방별 필요 상병(claim-own-dx AC-15203.2): 읽은 병원 짝. 아직 못 읽었으면 null
   const [ownPairs, setOwnPairs] = useState<SamPair[] | null>(null)
@@ -759,13 +764,22 @@ export function ClaimScreen({
     return () => window.removeEventListener('focus', onFocus)
   }, [onDates, refreshDates])
 
-  if (verifying) return <p className="text-small text-muted">지난 점검 결과를 확인하는 중이에요…</p>
+  if (verifying)
+    return (
+      <>
+        {nav?.(null)}
+        <p className="text-small text-muted">지난 점검 결과를 확인하는 중이에요…</p>
+      </>
+    )
 
   const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
+  const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} />
+
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
-      <Flow current={current} hasResult={result !== null} onPage={setPage} />
+      {/* 나눔 단추 · 단계 줄 · 날짜 한 줄. 아래 카드와는 10px(AC-18510.3) */}
+      <div className="-mb-1.5">{nav ? nav(steps) : steps}</div>
 
       {result && settingsStale && <SettingsChangedBanner onRecheck={() => void recheck(result)} busy={rechecking} />}
       {storeStuck && <StoreBlockedCard />}
@@ -830,7 +844,7 @@ export function ClaimScreen({
             </p>
           )}
           {excelError && <ExcelError code={excelError} />}
-          {/* 시안 B(ui-mockb AC-17207.3): 요약 줄은 숫자 상자 카드 맨 위, [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 카드 아래 오른쪽 주 단추.
+          {/* 시안 B(ui-mockb AC-17207.3): 요약 줄은 숫자 상자 카드 맨 위, [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 그 요약 줄 오른쪽 끝 주 단추(specs/dx-input AC-18510.4).
               처방별 필요 상병은 펼치면 적는 칸이 나오는 접힌 카드라 표 카드 바로 위에 따로 둔다 */}
           <ResultStep
             summary={
@@ -927,6 +941,8 @@ export function ClaimScreen({
           onFirstOpened={() => setFirstNext(false)}
           autoBand={autoBands && <AutoBand state={autoBands} onRevert={revertAuto} onAnswer={answerAuto} onClose={closeAuto} />}
           hideDefaultBand={hidesDefaultBand(autoBands)}
+          noteCodes={noteCodes}
+          hiddenRules={ruleHide.hidden}
         />
       )}
     </div>

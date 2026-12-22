@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- 윈도우 기본 탑재 .NET Framework 어셈블리: SqlClient(System.Data)·DPAPI(System.Security)·확인 창(WinForms) -->
     <Reference Include="System.Data" />
+    <!-- 비트 표 · 메뉴를 접근성(MSAA)으로 읽는 형식(dx-input) -->
+    <Reference Include="Accessibility" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Security" />
     <Reference Include="System.Windows.Forms" />

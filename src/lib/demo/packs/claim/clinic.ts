@@ -152,7 +152,7 @@ export function clinicTables(w: DemoWorld): Record<string, Row[]> {
     get claim_memo_books() {
       return memoBookRows(w)
     },
-    // 우리 의원이 더한 처방-상병 짝과 지난 통보서에서 깎인 처방
+    // 우리 의원이 더한 처방-상병 짝과 지난 통보서에서 깎인 처방, 특정내역을 넣을 처방코드(specs/dx-input)
     sam_check_settings: [
       {
         pairs: [
@@ -165,6 +165,7 @@ export function clinicTables(w: DemoWorld): Record<string, Row[]> {
           { code: 'MM052', reason: '인정 횟수 초과', dx3: 'M54', n: 3, amt: 28_380, day: addDays(w.today, -24) },
           { code: 'LA247', reason: '인정 기준 초과', dx3: 'M75', n: 1, amt: 35_650, day: addDays(w.today, -24) },
         ],
+        note_codes: [{ code: '도수', name: '도수치료' }],
         updated_at: at(addDays(w.today, -24), 14, 20),
       },
     ],

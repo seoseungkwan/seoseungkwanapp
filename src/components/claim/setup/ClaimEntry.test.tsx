@@ -2,6 +2,7 @@
 // /claim 입구가 청구 화면에 도우미 판을 넘기는지(spec clinic-profile REQ-6611 AC-6611.1, design.md 13절).
 // [뒤에 붙이기]는 도우미 판이 APPEND_HELPER(0.12.0) 이상일 때만 보이고 판을 모르면 숨기므로, 입구가 hello의 helperVersion을 넘겨야 한다.
 // 통로(useBridge)·Worker 통로·청구 화면은 모두 가짜다. 실제 확장·도우미·Supabase에 붙지 않는다
+import type { ReactNode } from 'react'
 import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
@@ -31,7 +32,8 @@ vi.mock('../memoFile/MemoFileBar', () => ({
 vi.mock('../ClaimScreen', () => ({
   ClaimScreen: (props: Record<string, unknown>) => {
     mocks.screenProps.push(props)
-    return <p>청구 화면</p>
+    // 나눔 단추 줄은 진짜 화면처럼 받은 nav로 그린다(dx-input AC-18510.3)
+    return <>{(props.nav as (steps: null) => ReactNode)(null)}<p>청구 화면</p></>
   },
 }))
 
@@ -218,13 +220,13 @@ describe('AC-10813.2 확장 없는 PC의 청구 Worker 통로', () => {
   const workers = () => mocks.useBridge.mock.calls.map(([options]) => (options as { worker?: unknown }).worker)
 
   it.each<LoopbackState>(['granted', 'unsupported'])(
-    'AC-10813.2: 허용이 %s(unsupported = 옛 크롬 unknown)면 답이 온 뒤 Worker 통로를 만들어 그 Worker로만 통로를 연다 — 답 전에는 통로를 열지 않고 "확인하는 중"이다',
+    'AC-10813.2 AC-18510.3: 허용이 %s(unsupported = 옛 크롬 unknown)면 답이 온 뒤 Worker 통로를 만들어 그 Worker로만 통로를 연다 — 답 전에는 통로를 열지 않고 "확인하는 중"이며 제목은 답 뒤와 같은 24px다',
     async (state) => {
       const fake = noExtension(state)
       mocks.useBridge.mockReturnValue(bridge(HELLO))
       render(<ClaimEntry />)
       expect(mocks.useBridge).not.toHaveBeenCalled()
-      expect(screen.getByRole('heading', { level: 1, name: '청구' })).toBeTruthy()
+      expect(screen.getByRole('heading', { level: 1, name: '청구' }).classList.contains('text-heading-m')).toBe(true)
       expect(screen.getByText('이 PC 연결을 확인하는 중…')).toBeTruthy()
       await waitFor(() => expect(mocks.useBridge).toHaveBeenCalled())
       expect(mocks.openClaimChannel).toHaveBeenLastCalledWith({ reachable: true })

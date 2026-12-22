@@ -69,7 +69,7 @@ function DxPicks({ picks }: { picks: readonly DxPickRow[] }) {
           복사하지 못했어요. 코드를 직접 적어 주세요.
         </p>
       )}
-      <p className={ds.help}>환자에게 실제로 있는 상병만 비트에 넣으세요. 앱이 비트에 넣지는 않아요.</p>
+      <p className={ds.help}>환자에게 실제로 있는 상병만 넣으세요. 청구메모 화면의 [넣을 상병]에서 고르면 함께 들어가요.</p>
     </div>
   )
 }

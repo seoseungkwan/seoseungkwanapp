@@ -300,12 +300,12 @@ describe('claim-dx-suggest 넣을 상병 · 큰 글씨 · 배제상병', () => {
     expect(screen.queryByRole('group', { name: '넣을 상병' })).toBeNull()
   })
 
-  it('AC-16101.4: [복사]를 누르면 코드를 클립보드에 넣고 복사됨이 되고, 못 넣으면 알린다. 안내 글은 늘 보인다', async () => {
+  it('AC-16101.4 · AC-18503.3: [복사]를 누르면 코드를 클립보드에 넣고 복사됨이 되고, 못 넣으면 알린다. 안내 글은 늘 보인다', async () => {
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('막힘'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<FindingRows findings={[need]} titles={TITLE} />)
-    expect(screen.getByText('환자에게 실제로 있는 상병만 비트에 넣으세요. 앱이 비트에 넣지는 않아요.')).toBeTruthy()
+    expect(screen.getByText('환자에게 실제로 있는 상병만 넣으세요. 청구메모 화면의 [넣을 상병]에서 고르면 함께 들어가요.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'K219 복사' }))
     expect(writeText).toHaveBeenCalledWith('K219')
     expect(screen.getByRole('button', { name: 'K219 복사됨' }).textContent).toBe('복사됨')

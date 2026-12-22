@@ -1,0 +1,98 @@
+// 특정내역 · 상병 넣기(specs/dx-input TASK-2): 비트 화면 부품이 Core의 판단을 그대로 쓰고, 정해 둔 단추만 누르는지 글자로 본다.
+// 진짜 창은 Actions 윈도우의 가짜 외래진료실 시험(Precheck.Windows.Tests ChartExtras)과 의원 PC에서만 돈다.
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const HELPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const raw = (...parts: string[]) => readFileSync(path.join(HELPER, ...parts), 'utf8')
+const code = (...parts: string[]) => raw('src', ...parts).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+
+const extras = () => code('Precheck.Windows', 'ChartExtras.cs')
+const keys = () => code('Precheck.Windows', 'ScreenInput.cs')
+const grid = () => code('Precheck.Windows', 'GridColumn.cs')
+
+function body(source: string, from: string, to: string): string {
+  const start = source.indexOf(from)
+  expect(start, from).toBeGreaterThan(-1)
+  const end = source.indexOf(to, start + from.length)
+  expect(end, to).toBeGreaterThan(start)
+  return source.slice(start, end)
+}
+
+function inOrder(source: string, ...parts: string[]) {
+  let at = -1
+  for (const part of parts) {
+    const next = source.indexOf(part, at + 1)
+    expect(next, part).toBeGreaterThan(at)
+    at = next
+  }
+}
+
+describe('특정내역 · 상병 화면 부품 (글자)', () => {
+  it('AC-18506.1 UChartAutomation이 화면 부품을 내주고 도우미는 그것으로 ExtrasRunner를 만든다', () => {
+    const automation = code('Precheck.Windows', 'UChartAutomation.cs')
+    expect(automation).toMatch(/class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtras/)
+    expect(automation).toMatch(/public IChartExtras Extras/)
+    expect(code('Precheck.Core', 'Input', 'InputCommands.cs')).toMatch(/ui is IHasChartExtras screen \? new ExtrasRunner\(screen\.Extras, new BitExtrasReads\(services\.Bit\)/)
+  })
+
+  it('AC-18507.1 처방 줄과 메뉴 항목은 Core 규칙이 고르고, 메뉴는 접근성 동작으로 부르지 않는다', () => {
+    const note = body(extras(), 'private ExtraStep Note(', 'private ExtraStep FillNote(')
+    inOrder(note, 'NoteWindowOpen()', 'GridPick.RowOf(', 'ScreenInput.RightClick(', 'MenuPick.NoteItem(', 'ScreenInput.LeftClick(', 'FillNote(')
+    expect(extras()).not.toMatch(/accDoDefaultAction/)
+  })
+
+  it('AC-18507.1 메뉴를 닫는 Esc는 비트가 답하고 메뉴가 보일 때 한 번만 누른다(답이 없으면 누르지 않고 기다리기만)', () => {
+    const close = body(extras(), 'private bool CloseMenu(', 'private IntPtr WaitNoteWindow(')
+    expect(close).toMatch(/if \(!ScreenInput\.Settle\(menu\) \|\| !IsWindowVisible\(menu\)\) return Wait\(MenuGoneWaitMs, Gone\);/)
+    expect(close.match(/PressEscape\(/g)).toHaveLength(1)
+  })
+
+  it('AC-18507.2 그 처방의 JX999 빈 창(바꾸는 때는 있던 글이 뜬 창)일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가]나 [수정] · [종료]를 누른다', () => {
+    const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
+    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', '!picked()', 'existing == null ? AddButton : ModifyButton', 'CloseNote(')
+    expect(extras()).toMatch(/AddButton = "btnAdd"/)
+    expect(extras()).toMatch(/CloseButton = "btnClose"/)
+    expect(extras()).toMatch(/ModifyButton = "btnModify"/)
+    expect(extras()).not.toMatch(/btnDelete|btnClear|btnComment/)
+    // 목록에서 고칠 줄은 처방코드와 글이 모두 같은 줄 하나뿐일 때만 누른다: 그날 다른 처방의 특정내역도 같은 목록에 있다
+    const pick = body(extras(), 'private static Func<bool>? PickOldNote(', 'private static bool PickPlainKind(')
+    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'ScreenInput.LeftClick(', 'IsSelected(')
+  })
+
+  it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {
+    const type = body(extras(), 'private ExtraStep TypeOne(', 'public ExtraStep SaveChart(')
+    inOrder(type, 'GridPick.NextEmpty(', 'ScreenInput.HoldFocus(', 'ScreenInput.TypeChars(', 'StillOn(', 'ScreenInput.PressEnter(', 'GridPick.DxTaken(')
+    expect(extras()).toMatch(/GridPick\.SameDx\(/)
+    expect(extras()).toMatch(/"BitByungList"/)
+    expect(keys()).toMatch(/TypingFocus\.Next\(/)
+  })
+
+  it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 단추와 처방전 창의 [닫기]만 누르고, 늦게 뜨는 창을 기다린다', () => {
+    const save = body(extras(), 'public ExtraStep SaveChart(', 'private bool Answer(')
+    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'WaitNextWindow(', 'Answer(', 'Responsive(main)')
+    const answer = body(extras(), 'private bool Answer(', 'private IntPtr WaitNextWindow(')
+    inOrder(answer, 'FormButtonOf(', 'BmClick', 'DialogButtonOf(', 'GetDlgCtrlID(button)', 'IsPair(', 'WmCommand')
+    expect(extras()).toMatch(/SaveDialogRules\.IsWarning\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.IsDurSave\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.Button\(/)
+    expect(extras()).toMatch(/SaveDialogRules\.IsSlipClose\(/)
+    expect(extras()).not.toContain('예(&Y)')
+    expect(extras()).not.toContain('btnPrint')
+    expect(extras()).toMatch(/"pnlButton"/)
+  })
+
+  it('AC-18509.4 새 화면 부품은 그림을 뜨지 않고, 파일 · 기록에 아무것도 남기지 않는다', () => {
+    for (const source of [extras(), keys(), grid()]) expect(source).not.toMatch(/CopyFromScreen|Bitmap|\bLog\b|LogCounts|Console\.|Debug\.|Trace\.|File\.|Clipboard/)
+  })
+
+  // EXTRA_HELPER는 이 칸을 처음 제대로 쓰는 판에 둔다: 새 판이 깔리는 몇 분 동안 칸이 사라지지 않는다(0.31.2는 비트에 다른 글이 있으면 넘어갈 뿐이다)
+  it('AC-18505.3 도우미 판은 0.31.4이고 웹의 LATEST_HELPER와 같으며 EXTRA_HELPER는 0.31.2이다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.4')
+    const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
+    expect(versions).toContain("LATEST_HELPER = '0.31.4'")
+    expect(versions).toContain("EXTRA_HELPER = '0.31.2'")
+  })
+})

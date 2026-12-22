@@ -4,7 +4,8 @@ import { useId, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { LearnConditions, LearnSentence } from '@/components/settings/phrases/LearnEditor'
 import { ds } from '@/components/ui/classes'
-import { learnName, personalHit, whenCount, type AutoRule, type LearnDraftLine, type StyleChange } from '@/lib/precheck/memo/learn'
+import { isPrivateText } from '@/lib/forms/private'
+import { learnName, openSlots, personalHit, pinnedSlots, whenCount, type AutoRule, type LearnDraftLine, type StyleChange } from '@/lib/precheck/memo/learn'
 import type { LearnWhen } from '@/lib/precheck/memo'
 import type { LearnDraftMessage } from '@/types/precheck'
 
@@ -41,6 +42,11 @@ export function styleQuestion(change: StyleChange): string {
 
 /** 학습 창에 보일 줄: 빈칸을 채운 줄·개인정보 줄·빈 줄은 학습하지 않으므로 없다 */
 const shownLines = (diffs: readonly LearnDraftLine[]) => diffs.filter((line) => line.skip === null || line.skip === 'style')
+/**
+ * 모양 고침 줄을 [이 학습만]으로 학습할 수 있나(memo-style-line AC-18602.3·.4, 학습 창과 띠가 같이 쓴다): 줄 틀·문장이 차 있고(빈 채 올리면 저장이 늘 거절된다)
+ * 띄어 쓴 전화·주민번호 모양도 없는 줄만. 붙여 쓴 번호와 그 진료 이름·차트번호는 learn.ts가 이미 줄 틀을 비운다
+ */
+export const styleLearnable = (line: LearnDraftLine) => [line.from, line.to].every((text) => text.trim() !== '' && !isPrivateText(text))
 
 export function LearnDialog({
   draft,
@@ -68,6 +74,8 @@ export function LearnDialog({
   const pick = (index: number, patch: Partial<LinePick>) => setPicks((now) => now.map((item, at) => (at === index ? { ...item, ...patch } : item)))
   /** 문장 칸이 있는 줄: 뺀 줄이 아니고, 모양 고침이면 [이 학습만]을 고른 줄 */
   const learnable = (line: LearnDraftLine, index: number) => line.kind !== 'remove' && (line.skip !== 'style' || picks[index].style === 'line')
+  /** 올릴 줄 틀: 모양 고침 줄은 바뀐 칸이 글자 그대로 묶여 있어, 문장 칸에 {칸}을 넣었으면 줄 틀의 그 칸도 연다(memo-style-line AC-18602.1) */
+  const fromOf = (line: LearnDraftLine, index: number) => (line.skip === 'style' ? openSlots(line.from, picks[index].text, draft.words) : line.from)
   const noWhen = whenCount(when) === 0
 
   function save() {
@@ -83,7 +91,7 @@ export function LearnDialog({
       rules.push({
         name: learnName(when),
         kind: line.kind,
-        from: line.kind === 'add' ? '' : line.from,
+        from: line.kind === 'add' ? '' : fromOf(line, index),
         to: line.kind === 'remove' ? '' : item.text.trim(),
         after: line.kind === 'add' ? line.after : '',
         when,
@@ -132,9 +140,11 @@ export function LearnDialog({
                         <button type="button" aria-pressed={picks[index].style === 'all'} className={ds.button.primarySmall} onClick={() => pick(index, { style: 'all' })}>
                           모든 메모에
                         </button>
-                        <button type="button" aria-pressed={picks[index].style === 'line'} className={ds.button.secondarySmall} onClick={() => pick(index, { style: 'line' })}>
-                          이 학습만
-                        </button>
+                        {styleLearnable(line) && (
+                          <button type="button" aria-pressed={picks[index].style === 'line'} className={ds.button.secondarySmall} onClick={() => pick(index, { style: 'line' })}>
+                            이 학습만
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -153,7 +163,17 @@ export function LearnDialog({
             <section className="flex flex-col gap-3 border-b border-line px-5 py-3">
               <h3 className="text-body font-semibold text-ink">학습할 문장</h3>
               {lines.map((line, index) =>
-                learnable(line, index) ? <LearnSentence key={index} label={`학습할 문장 ${index + 1}`} caption={`${TAG[line.kind]} · ${codes}`} value={picks[index].text} words={draft.words} onChange={(text) => pick(index, { text })} /> : null,
+                learnable(line, index) ? (
+                  <LearnSentence
+                    key={index}
+                    label={`학습할 문장 ${index + 1}`}
+                    caption={`${TAG[line.kind]} · ${codes}`}
+                    value={picks[index].text}
+                    words={draft.words}
+                    pinned={line.skip === 'style' ? pinnedSlots(fromOf(line, index), draft.words) : undefined}
+                    onChange={(text) => pick(index, { text })}
+                  />
+                ) : null,
               )}
             </section>
           )}

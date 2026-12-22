@@ -64,6 +64,12 @@ public sealed class InputRunner
     // 이 도우미에서 더한 문구: 조회 모드로 열린 진료의 칸이 글을 받지 않았다(AC-036.5)
     private const string NotAccepted = "메모 칸이 입력을 받지 않아 입력하지 못했습니다";
 
+    /// <summary>extraOnly 사람의 완료 글(dx-input AC-18509.1).</summary>
+    public const string ExtrasWritten = "특정내역 · 상병 입력";
+
+    // 이 도우미에서 더한 문구: 특정내역 · 상병만 넣는 사람의 칸에 저장된 메모와 다른 글이 있다
+    private const string MemoUnsaved = "청구메모 칸이 저장된 메모와 달라 넣지 않았습니다. 비트 화면을 확인해 주세요.";
+
     private readonly IChartUi ui;
     private readonly IInputConfirm confirm;
     private readonly IInputProgress progress;
@@ -71,10 +77,13 @@ public sealed class InputRunner
     private readonly IMemoMatcher matcher;
     private readonly Func<bool> stopRequested;
     private readonly IInputBit? bit;
+    private readonly ExtrasRunner? extras;
 
     /// <param name="bit">비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 없으면 줄 수도 저장도 모르는 것이라 지금 방식이다.</param>
-    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested, IInputBit? bit = null)
+    /// <param name="extras">특정내역 · 상병 넣기(dx-input). 없으면 그 칸이 있는 사람도 메모만 넣는다.</param>
+    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested, IInputBit? bit = null, ExtrasRunner? extras = null)
     {
+        this.extras = extras;
         this.ui = ui ?? throw new ArgumentNullException(nameof(ui));
         this.confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
         this.progress = progress ?? throw new ArgumentNullException(nameof(progress));
@@ -91,7 +100,7 @@ public sealed class InputRunner
     public InputOutcome Run(IReadOnlyList<InputItem> items, HospitalRegistration registration, string? code = null)
     {
         if (items == null) throw new ArgumentNullException(nameof(items));
-        return Run(InputBatch.Plain(items, code), registration);
+        return Run(InputBatch.Plain(items, code), registration).TellExtras(items);
     }
 
     /// <summary>처리기가 다듬은 묶음을 돈다: 열 사람, 미리 뺀 사람, 풀 사람, 묻는 글. 미리 뺀 사람의 줄은 어떻게 끝났는지에 따라 여기서 더한다.</summary>
@@ -164,7 +173,7 @@ public sealed class InputRunner
         };
 
         var results = new List<InputResult>(items.Count);
-        stop = stop ?? CheckListPeriod(items, batch.Code);
+        stop = stop ?? CheckListPeriod(items, batch.Code) ?? CheckNoteWindow(items);
         var failureRun = 0;
         string? failedChart = null;
 
@@ -186,8 +195,10 @@ public sealed class InputRunner
                 person.AfterStuck = afterStuck;
                 afterStuck = person.NoRxPress;
                 var result = RunGuarded(item, person, ref stop);
-                results.Add(result);
+                // 메모의 끝을 먼저 남긴다: 뒤의 특정내역 · 상병에서 멈춰도 메모 완료는 남는다(dx-input 설계 2절)
                 MarkFinal(item, result, person, ref stop);
+                if (item.HasExtras) result = RunExtras(item, result, person, ref stop);
+                results.Add(result);
                 progress.Report(results.Count, items.Count);
                 if (stop != null) break;
 
@@ -199,7 +210,7 @@ public sealed class InputRunner
                 }
                 // 승인한 뒤 누가 메모를 고친 것·붙인 글이 길이를 넘는 것은 설정 문제가 아니다: 3번 잇따른 실패에 세지 않는다(AC-037.2·AC-6611.4)
                 // [확인]한 뒤 같은 날 접수가 늘어난 것도 그렇다(memo-input-speed AC-18302.4)
-                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, InputBatch.TwoVisits, StringComparison.Ordinal) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal))
+                if (!ChartRules.IsPatientSkip(result.Reason) && !string.Equals(result.Reason, InputBatch.TwoVisits, StringComparison.Ordinal) && !string.Equals(result.Reason, ChangedBefore, StringComparison.Ordinal) && !string.Equals(result.Reason, TooLong, StringComparison.Ordinal) && !(item.ExtraOnly && person.Review))
                 {
                     // 같은 환자의 여러 날을 이어 넣으므로 그 환자는 한 번만 센다(memo-input-speed AC-18303.3)
                     var chart = ChartRules.Digits(item.Chart);
@@ -339,6 +350,64 @@ public sealed class InputRunner
         }
     }
 
+    /// <summary>특정내역 창이 이미 떠 있으면 그 창이 앞 환자의 것일 수 있다: 아무도 열지 않고 멈춘다(dx-input AC-18507.4).</summary>
+    private BatchStop? CheckNoteWindow(IReadOnlyList<InputItem> items)
+    {
+        if (extras == null || !items.Any(item => item.HasExtras)) return null;
+        try
+        {
+            var blocked = extras.BlockedAtStart();
+            return blocked == null ? null : new BatchStop(InputErrors.Stopped, blocked);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return new BatchStop(InputErrors.Stopped, Unexpected);
+        }
+    }
+
+    /// <summary>
+    /// 메모가 완료로 끝난 사람(또는 extraOnly로 환자를 확인한 사람)에게 특정내역 · 상병을 넣고 그 줄을 결과에 더한다(dx-input REQ-18506).
+    /// 메모 결과는 바꾸지 않는다. extraOnly 사람의 결과만 여기서 정한다: 넣었거나 이미 있으면 완료, 멈췄으면 확인 필요, 모두 못 넣었으면 건너뜀(AC-18509.1).
+    /// </summary>
+    private InputResult RunExtras(InputItem item, InputResult result, Person person, ref BatchStop? stop)
+    {
+        if (result.Result != InputResults.Done || stop != null) return result.WithExtras(ExtrasRunner.AllSkipped(item, item.ExtraOnly ? result.Reason : ExtrasRunner.MemoFirst));
+
+        ExtrasOutcome outcome;
+        try
+        {
+            if (extras == null)
+            {
+                outcome = new ExtrasOutcome(ExtrasRunner.AllSkipped(item, ExtrasRunner.Unreadable), null);
+            }
+            else
+            {
+                LocateOrStop();
+                // 이미 조회 모드로 열려 있던 진료는 안내창이 없다: 이번에 메모를 쓰지 않았으면 칸이 입력을 받는지로 본다(AC-18506.6)
+                var viewMode = person.ViewMode || (!person.WriteStarted && !ui.IsMemoEditable());
+                outcome = extras.Run(item, viewMode, () => CheckTarget(item), stopRequested, (code, text) => journal.SaveNoteOriginal(item, code, text));
+            }
+        }
+        catch (BatchStopException e)
+        {
+            stop = e.Stop;
+            outcome = new ExtrasOutcome(ExtrasRunner.AllSkipped(item, ExtrasRunner.StoppedBefore), null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // 어디까지 넣었는지 모른다
+            outcome = new ExtrasOutcome(ExtrasRunner.AllSkipped(item, Unexpected).Select(line => new ExtraResult(line.Kind, line.Code, ExtraStates.Check, Unexpected)).ToList(), Unexpected);
+        }
+        if (outcome.Stop != null) stop = new BatchStop(InputErrors.Stopped, outcome.Stop);
+        if (!item.ExtraOnly) return result.WithExtras(outcome.Results);
+
+        var check = outcome.Results.FirstOrDefault(line => line.State == ExtraStates.Check);
+        if (check != null) return new InputResult(item.VisitKey, InputResults.Check, check.Reason ?? Unexpected, null, outcome.Results);
+        if (outcome.Results.Any(line => line.State != ExtraStates.Skip)) return new InputResult(item.VisitKey, InputResults.Done, ExtrasWritten, null, outcome.Results);
+        person.Review = true;
+        return new InputResult(item.VisitKey, InputResults.Skipped, outcome.Results[0].Reason ?? Unexpected, null, outcome.Results);
+    }
+
     private InputResult RunGuarded(InputItem item, Person person, ref BatchStop? stop)
     {
         try
@@ -365,6 +434,8 @@ public sealed class InputRunner
 
     private void MarkFinal(InputItem item, InputResult result, Person person, ref BatchStop? stop)
     {
+        // 특정내역 · 상병만 넣은 사람은 메모 입력 기록을 바꾸지 않는다(dx-input AC-18509.2)
+        if (item.ExtraOnly) return;
         try
         {
             journal.Mark(item, FinalState(result, person));
@@ -439,11 +510,19 @@ public sealed class InputRunner
             if (failure != null) return SkipUnlessEarlierWrite(item, failure, person);
             existing = ui.ReadMemo();
             // 비트에는 메모가 있는데 칸은 비었다: 넣으면 있던 메모를 덮는다
-            if (matcher.Compare(item.Memo, existing) == MemoMatch.Absent && matcher.Compare(item.Memo, stored.Text) != MemoMatch.Absent)
+            if (!item.ExtraOnly && matcher.Compare(item.Memo, existing) == MemoMatch.Absent && matcher.Compare(item.Memo, stored.Text) != MemoMatch.Absent)
             {
                 person.Review = true;
                 return SkipUnlessEarlierWrite(item, ChangedBefore, person);
             }
+        }
+        if (item.ExtraOnly)
+        {
+            if (existing == null) throw Stop(InputErrors.Stopped, MemoUnreadable);
+            // 칸이 저장된 메모와 다르면 덜 뜬 화면이거나 저장하지 않은 글이다: [저장]을 누르면 그 글까지 들어간다
+            if (stored != null && MemoCompare.Matches(existing, stored.Text)) return new InputResult(item.VisitKey, InputResults.Done, ExtrasWritten);
+            person.Review = true;
+            return Skip(item, stored == null ? ExtrasRunner.Unreadable : MemoUnsaved);
         }
         var match = matcher.Compare(item.Memo, existing);
         if (person.EarlierWrite)

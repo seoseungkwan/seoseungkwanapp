@@ -6,9 +6,9 @@ import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { useDemo } from '@/components/demo/useDemo'
 import { ds } from '@/components/ui/classes'
-import { diffDays } from '@/lib/analytics/dates'
+import { diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
-import { APPEND_HELPER } from '@/lib/bridge/versions'
+import { APPEND_HELPER, EXTRA_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { valueOnlyText } from '@/lib/precheck/memo/autoText'
 import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
@@ -17,6 +17,7 @@ import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineVi
 import { ClaimError, SetupLink } from '../ClaimError'
 import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
+import { ExtraBoxes, hasExtra } from '../rows/ExtraBoxes'
 import { FirstLearn, type FirstUseBand } from '../rows/FirstLearn'
 import { LearnDialog, styleQuestion } from '../rows/LearnDialog'
 import { MemoDetail } from '../rows/MemoDetail'
@@ -30,10 +31,12 @@ import { memoHeadline, type MemoHeadline } from './headline'
 import { defaultSelection, InputMode } from './InputMode'
 import { InputResults } from './InputResults'
 import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
+import { NoteCodesPanel } from './NoteCodesPanel'
 import { ProgressRing } from './ProgressRing'
 import { useFitHeight } from './useFitHeight'
 import { useJustDone } from './useJustDone'
 import { useMemoDrafts } from './useMemoDrafts'
+import type { NoteCodes } from './useNoteCodes'
 import { useLearned, type DrugBand, type LearnBand } from './useLearned'
 import { useSplitKeys } from './useSplitKeys'
 
@@ -142,7 +145,13 @@ export type MemoPanelProps = {
   autoBand?: ReactNode
   /** 지난 메모 적음 띠가 있으면 지금의 기본 문구 띠를 숨긴다(memo-auto AC-10711.5) */
   hideDefaultBand?: boolean
+  /** 특정내역을 넣을 처방코드(specs/dx-input REQ-18501). 읽기 · 저장은 ClaimScreen의 useNoteCodes가 한다. 없으면 [처방별 특정내역] 칸이 없다 */
+  noteCodes?: NoteCodes
+  /** 점검 결과에서 안 보는 규칙(claim-easy): 그 규칙의 추천 상병은 '넣을 상병'에 나오지 않는다 */
+  hiddenRules?: readonly string[]
 }
+
+const NO_RULES: readonly string[] = []
 
 /** 손 간 정도(claim-learn AC-9318.1, notes 글): p = k ÷ n 반올림 정수. n이 0이면 없다 */
 function handText(stats: HandStats | undefined): string | null {
@@ -424,7 +433,7 @@ export function MemoPanel(props: MemoPanelProps) {
 
 function Panel(props: MemoPanelProps) {
   const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
-  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false, onHeadline } = props
+  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false, onHeadline, noteCodes, hiddenRules = NO_RULES } = props
   /** 체험판(specs/demo AC-14005.2): [비트에 입력]은 보이지만 눌리지 않는다. 진짜 화면에서는 늘 거짓이다 */
   const demo = useDemo()
   const kept = useRef(channel.keptMemo())
@@ -473,6 +482,9 @@ function Panel(props: MemoPanelProps) {
   const modeTouched = useRef(false)
   /** [뒤에 붙이기]는 도우미가 appends를 알 때만(APPEND_HELPER 이상, AC-6611.1). 판을 모르거나 읽을 수 없으면 옛 판으로 본다 */
   const canAppend = helperVersion !== undefined && compareVersions(helperVersion, APPEND_HELPER) >= 0
+  /** 특정내역 · 상병은 도우미가 알 때만(EXTRA_HELPER 이상, specs/dx-input AC-18504.2) */
+  const canExtra = helperVersion !== undefined && compareVersions(helperVersion, EXTRA_HELPER) >= 0
+  const codes = noteCodes?.codes ?? null
   // 청구 메모 학습(claim-learn·claim-memo-tune): 저장은 useLearned가 한다. 문구가 바뀌는 저장 뒤에는 ClaimScreen이 다시 점검하고(onLearned),
   // 학습 쪽 저장 뒤에는 다시 점검 없이 Worker에 새 학습을 넘긴다(onLearning, AC-9409.3). [약 확인] 답이 오면 메모를 다시 묻는다
   const onLearnedRef = useRef(onLearned)
@@ -557,7 +569,17 @@ function Panel(props: MemoPanelProps) {
     return () => onStageRef.current?.('pick')
   }, [stage])
 
+  /**
+   * Worker에 처방코드 목록과 안 보는 규칙을 넘긴다(specs/dx-input AC-18501.5). 답이 없는 메시지라 메모를 묻기 · 입력을 시작하기 바로 앞에 늘 보낸다:
+   * 통로가 바뀌면 Worker가 이 기능을 끄므로(portChanged) 바뀐 때만 보내면 다시 켜지지 않는다. 옛 도우미면 보내지 않는다
+   */
+  const tellCodes = useCallback(() => {
+    if (canExtra) channel.tell({ type: 'noteCodes', on: true, codes: codes ?? [], hide: hiddenRules })
+  }, [channel, canExtra, codes, hiddenRules])
+  const tellCodesRef = useRef(tellCodes)
+  tellCodesRef.current = tellCodes
   const refresh = useCallback(async () => {
+    tellCodesRef.current()
     const ask = channel.nextAsk()
     latestAsk.current = ask
     const answer = await channel.ask<MemoViewAnswer>({ type: 'memoView', ask, selection: selectionRef.current })
@@ -585,9 +607,10 @@ function Panel(props: MemoPanelProps) {
   }, [])
 
   // 새 학습을 Worker에 넘긴 뒤(phrases가 바뀜)에도 메모를 다시 묻는다: learnRules는 답이 없다(claim-memo-tune AC-9409.1)
+  // 처방코드 목록 · 안 보는 규칙이 바뀌어도(tellCodes) 다시 묻는다: 다시 점검하지 않아도 환자 칸이 바뀐다(specs/dx-input AC-18501.5)
   useEffect(() => {
     void refresh()
-  }, [refresh, selection, check, phrases])
+  }, [refresh, selection, check, phrases, tellCodes])
 
   useEffect(
     () =>
@@ -679,6 +702,7 @@ function Panel(props: MemoPanelProps) {
       starting.current = false
       if (!fresh) return // 설정이 바뀌었다: 띠가 뜨고 [다시 점검] 전까지 보내지 않는다(design.md 6-5)
       if (!mounted.current) return
+      tellCodesRef.current()
       const run = channel.nextAsk()
       channel.setInputBusy(true) // 보내는 순간부터다: 그 사이 떠나도 맡긴 결과를 버려야 한다(AC-013.6)
       const { started, finished } = channel.startInput(run, what, selectionRef.current)
@@ -845,7 +869,11 @@ function Panel(props: MemoPanelProps) {
   const marks = targets?.left.find((group) => group.reason === 'mark')?.rows ?? []
   /** [비트에 입력 (N명)]: 입력할 사람 가운데 완료를 뺀 수(AC-3104.5) */
   const doneCount = batch.filter((item) => item.done).length
-  const batchCount = batch.length - doneCount
+  /** 메모 없이 특정내역 · 상병만 넣는 사람도 센다(specs/dx-input AC-18505.3) */
+  const extras = targets?.extras
+  const batchCount = batch.length - doneCount + (extras?.only.length ?? 0)
+  /** 확인 표시가 남아 메모는 빼지만 특정내역 · 상병은 넣는 사람 */
+  const markedExtras = marks.filter((item) => extras?.only.includes(item.key)).length
 
   function press() {
     if (startBlocked || view?.stuck || settingsStale || locked) return
@@ -942,6 +970,27 @@ function Panel(props: MemoPanelProps) {
         showUnsaved={storeStuck || saveError !== null}
         heldCount={targets.left.find((group) => group.reason === 'held')?.rows.length ?? 0}
         card={<BitMemoCard row={row} state={bit.state} afterEntry={tableRow?.afterEntry ?? false} locked={locked} />}
+        extras={
+          hasExtra(row.extra) ? (
+            <ExtraBoxes
+              name={row.name}
+              extra={row.extra}
+              manual={row.sameDay > 1 || row.foundByPc}
+              today={row.date >= todayInKorea()}
+              locked={locked || storeStuck}
+              onNote={(code, text) => {
+                tellCodesRef.current() // 도우미에 다시 붙은 바로 뒤면 Worker가 이 기능을 꺼 두었다: 쓴 글을 버리지 않게 먼저 켠다
+                channel.tell({ type: 'noteEdit', visitKey: key, code, text })
+                void refreshRef.current()
+              }}
+              onPick={(code, on) => {
+                tellCodesRef.current()
+                channel.tell({ type: 'dxPick', visitKey: key, code, on })
+                return refreshRef.current()
+              }}
+            />
+          ) : undefined
+        }
         canAppend={canAppend}
         onCopy={(edited) => void copy(edited)}
         onUndone={() => {
@@ -1105,7 +1154,7 @@ function Panel(props: MemoPanelProps) {
             aria-label="입력 도구"
             data-featured=""
             data-done={listCounts.all > 0 && listCounts.todo === 0 ? '' : undefined}
-            className={`${ds.panel} flex flex-col gap-3 overflow-clip px-5.75 py-5`}
+            className={`${ds.panel} flex flex-col gap-2 overflow-clip px-5.75 py-3`}
           >
             <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
               <ProgressRing done={listCounts.done} all={listCounts.all} />
@@ -1119,6 +1168,11 @@ function Panel(props: MemoPanelProps) {
               </p>
               {hand && <span className={`${ds.chip.accent} self-center`}>{hand}</span>}
               <span className="flex-1" />
+              {extras && extras.notes + extras.dx > 0 && (
+                <p className="self-center text-small font-medium text-ink">
+                  특정내역 {extras.notes}명 · 상병 {extras.dx}명
+                </p>
+              )}
               {/* 단추 아래 선은 예전 입력 방식 칸 안에서 나누던 것이라 도구 줄에서는 뺀다 */}
               <div className="min-w-0 *:border-b-0 *:pb-0">
                 <BitMemoButton state={bit.state} blocked={locked} onRead={bit.read} />
@@ -1142,6 +1196,9 @@ function Panel(props: MemoPanelProps) {
             )}
             <InputMode visible={visible} selection={selection} onSelection={changeSelection} problem={targets.problem} chips={targets.chips} typedOverChip={targets.typedOverChip} locked={locked} />
           </section>
+          {noteCodes && (
+            <NoteCodesPanel codes={noteCodes.codes} failed={noteCodes.failed} suggest={view.noteSuggest ?? []} oldHelper={!canExtra} onPut={noteCodes.put} onDrop={noteCodes.drop} onRetry={noteCodes.retry} />
+          )}
           {first && (
             <FirstLearn
               total={first.total}
@@ -1224,10 +1281,11 @@ function Panel(props: MemoPanelProps) {
               {marks.length > 8 ? ` 외 ${marks.length - 8}명` : ''}
             </p>
             <p className={ds.help}>메모에 확인 표시가 남아 있으면 비트에 넣지 않아요. 고치면 다시 들어가요.</p>
+            {markedExtras > 0 && <p className="text-small font-medium text-ink">이 가운데 {markedExtras}명에게는 특정내역 · 상병만 넣어요.</p>}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               {batchCount > 0 && (
                 <button type="button" autoFocus className={ds.button.primary} onClick={() => void start('selection')}>
-                  빼고 {batchCount}명 입력
+                  {markedExtras > 0 ? '메모는 ' : ''}빼고 {batchCount}명 입력
                 </button>
               )}
               <button

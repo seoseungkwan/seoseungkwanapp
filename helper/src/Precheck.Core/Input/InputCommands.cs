@@ -105,7 +105,7 @@ public static class InputCommands
 
         var journal = services.OpenJournal(registration);
         var batch = InputBatch.Prepare(items, visits, journal, code);
-        var outcome = batch.Stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services);
+        var outcome = (batch.Stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services)).TellExtras(items);
 
         if (outcome.Results.Count > 0)
         {
@@ -141,7 +141,8 @@ public static class InputCommands
         using var ui = services.OpenUi(registration.InstallPath);
         var runner = new InputRunner(ui, services.Confirm, reply, journal, services.Matcher,
             () => services.Signal.StdinClosed || reply.StopPressed || reply.OutputClosed,
-            new BitInputReads(services.Bit));
+            new BitInputReads(services.Bit),
+            ui is IHasChartExtras screen ? new ExtrasRunner(screen.Extras, new BitExtrasReads(services.Bit), new SystemWaitClock(), services.Bit.Today) : null);
         var outcome = runner.Run(batch, registration, services.NoAsk);
         if (runner.Pace.People > 0) services.LogCounts?.Invoke(Name, runner.Pace.Counts(reply.ElapsedMs));
         return outcome;
@@ -162,9 +163,35 @@ public static class InputCommands
             var replaces = element.TryGetProperty("replaces", out _) ? Text(element, "replaces", request) : null;
             // 뒤에 붙이기(AC-6611.2). replaces와 함께 오면 BatchCheck가 거절한다
             var appends = element.TryGetProperty("appends", out _) ? Text(element, "appends", request) : null;
-            items.Add(new InputItem(Text(element, "visitKey", request), Text(element, "chart", request), Text(element, "name", request), Text(element, "date", request), Text(element, "memo", request), checkedByHand, replaces, appends));
+            // 특정내역 · 상병(dx-input AC-18505.1). extraOnly면 메모 칸이 없어도 된다: 함께 왔거나 둘 다 없으면 BatchCheck가 거절한다
+            var extraOnly = element.TryGetProperty("extraOnly", out var only) && only.ValueKind == JsonValueKind.True;
+            var memo = extraOnly && !element.TryGetProperty("memo", out _) ? "" : Text(element, "memo", request);
+            items.Add(new InputItem(Text(element, "visitKey", request), Text(element, "chart", request), Text(element, "name", request), Text(element, "date", request), memo, checkedByHand, replaces, appends,
+                ReadNotes(element, request), ReadDx(element, request), extraOnly));
         }
         return items;
+    }
+
+    private static List<NoteItem>? ReadNotes(JsonElement element, Request request)
+    {
+        if (!element.TryGetProperty("notes", out var array)) return null;
+        if (array.ValueKind != JsonValueKind.Array) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
+        var notes = new List<NoteItem>(array.GetArrayLength());
+        foreach (var note in array.EnumerateArray()) notes.Add(new NoteItem(Text(note, "code", request), Text(note, "text", request)));
+        return notes;
+    }
+
+    private static List<string>? ReadDx(JsonElement element, Request request)
+    {
+        if (!element.TryGetProperty("dx", out var array)) return null;
+        if (array.ValueKind != JsonValueKind.Array) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
+        var dx = new List<string>(array.GetArrayLength());
+        foreach (var code in array.EnumerateArray())
+        {
+            if (!Envelope.TryGetString(code, out var text)) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
+            dx.Add(text);
+        }
+        return dx;
     }
 
     /// <summary>고른 처방코드. 칸이 없으면 null이다. 있는데 글자가 아니면 null로 보지 않고 틀린 메시지다(AC-036.1).</summary>

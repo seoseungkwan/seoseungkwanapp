@@ -15,7 +15,7 @@ import type { RuleHide } from './useRuleHide'
 // 2단계 점검 결과(AC-013.3, 목업 화면 3): 거르기 → 왼쪽 환자 목록 · 오른쪽 환자 자세히.
 // 등급·찾기는 이 화면 메모리에만 있고, 안 보는 규칙은 의원 설정에 남는다(useRuleHide, specs/claim-easy). [다음: 메모 확인]은 ClaimScreen, 메모 초안은 오른쪽 칸(rows/VisitDetail)이고 목업의 '나중에 확인'은 그리지 않는다
 // 시안 B(ui-mockb AC-17207.3, 시안 .twins): 위 카드에 요약 줄(summary) · 거르기 꼬리표 수를 둘씩 숫자 상자로, 그 아래 규칙 거르기 · 찾기 한 줄.
-// 환자 표 카드 제목 줄 오른쪽에 도구(tools: 엑셀 내려받기), 카드 아래 오른쪽에 다음 단추(next). 숫자 상자를 누르면 꼬리표를 누를 때와 같은 거르기다
+// 환자 표 카드 제목 줄 오른쪽에 도구(tools: 엑셀 내려받기), 맨 위 카드 요약 줄 오른쪽에 다음 단추(next). 숫자 상자를 누르면 꼬리표를 누를 때와 같은 거르기다
 
 const PAGE = 8
 // 숫자 상자(시안 .twin: 모서리 7px · 안 13px 15px · field 바탕 · 13px, 큰 수 23px → heading-m). 눌린 상자는 accent-rim 테두리 · 강조 글자
@@ -54,7 +54,7 @@ export function ResultStep({
   summary?: ReactNode
   /** 환자 표 카드 제목 줄 오른쪽 도구(엑셀 내려받기) */
   tools?: ReactNode
-  /** 카드 아래 오른쪽 다음 단추(다음: 메모 확인) */
+  /** 맨 위 카드 요약 줄 오른쪽 끝의 다음 단추(다음: 메모 확인, specs/dx-input AC-18510.4) */
   next?: ReactNode
   /** 위 카드와 환자 표 사이에 둘 접힌 카드(처방별 필요 상병) */
   beforeTable?: ReactNode
@@ -142,29 +142,34 @@ export function ResultStep({
     table.current?.querySelector('button[aria-pressed="true"]')?.closest('tr')?.scrollIntoView?.({ block: 'nearest' })
   }, [currentKey])
 
-  const after = next && <div className="flex justify-end">{next}</div>
-
   if (visits.length === 0)
     return (
       <>
-        {(summary || tools) && (
+        {(summary || tools || next) && (
           <div className={card}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               {summary}
-              {tools}
+              <div className="flex flex-wrap items-center gap-3">
+                {tools}
+                {next}
+              </div>
             </div>
           </div>
         )}
         {beforeTable}
         <p className="text-small text-muted">이 기간에 진료가 없어요.</p>
-        {after}
       </>
     )
 
   return (
     <>
       <div ref={filters} className={card}>
-        {summary}
+        {(summary || next) && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {summary}
+            {next}
+          </div>
+        )}
         <div role="group" aria-label="환자 거르기" className="grid grid-cols-2 gap-3">
           {FILTERS.map(({ key, label }) => (
             <button
@@ -257,7 +262,6 @@ export function ResultStep({
           </div>
         )}
       </div>
-      {after}
     </>
   )
 }

@@ -3,7 +3,7 @@ import { isValidElement, type CSSProperties, type ReactNode } from 'react'
 type PageHeadlineProps = {
   eyebrow?: ReactNode
   children: ReactNode
-  size?: 'hero' | 'page'
+  size?: 'hero' | 'page' | 'compact'
   aside?: ReactNode
   className?: string
 }
@@ -17,15 +17,17 @@ function textOf(node: ReactNode): string {
 }
 
 // 페이지 머리말 (ui-glow AC-17108 · ui-mockb AC-17201.8, 시안 .headline · .eyebrow): 작은 윗글(한 글자씩 쳐짐, data-type + --chars = 글자 수 + 2, 적어도 4) ·
-// 큰 제목(기본 hero = --text-headline — 다른 탭 모두, page = --text-headline-page — 예약 · 내 일정 · MediAi) · 오른쪽 칸(세로로 쌓아 오른쪽 끝). 아래 여백 23px(놓는 자리가 mb-*를 주면 그것)
+// 큰 제목(기본 hero = --text-headline — 다른 탭 모두, page = --text-headline-page — 예약 · 내 일정 · MediAi) · 오른쪽 칸(세로로 쌓아 오른쪽 끝). 아래 여백 23px(놓는 자리가 mb-*를 주면 그것).
+// compact(청구 세 화면, specs/dx-input AC-18510.3)는 24px 한 줄: 오른쪽 칸과 가운데로 맞추고 아래 여백이 없다
 export function PageHeadline({ eyebrow, children, size = 'hero', aside, className = '' }: PageHeadlineProps) {
   const label = typeof eyebrow === 'string' && eyebrow === children ? null : eyebrow
-  const headingSize = size === 'hero' ? 'text-headline' : 'text-headline-page'
-  const margin = /(?:^|\s)(?:mb|my|m)-/.test(className) ? '' : 'mb-5.75'
+  const headingSize = { hero: 'text-headline', page: 'text-headline-page', compact: 'text-heading-m' }[size]
+  const row = size === 'compact' ? 'flex flex-wrap items-center justify-between gap-x-6 gap-y-3' : 'flex flex-wrap items-end justify-between gap-x-6 gap-y-3'
+  const margin = size === 'compact' || /(?:^|\s)(?:mb|my|m)-/.test(className) ? '' : 'mb-5.75'
   const chars = { '--chars': Math.max(4, [...textOf(label)].length + 2) } as CSSProperties
 
   return (
-    <div data-rise="0" className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${margin} ${className}`}>
+    <div data-rise="0" className={`${row} ${margin} ${className}`}>
       <div className="min-w-0">
         {label ? (
           <p

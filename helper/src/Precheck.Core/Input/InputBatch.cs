@@ -79,14 +79,14 @@ internal sealed class InputBatch
     public static InputBatch Plain(IReadOnlyList<InputItem> items, string? code = null) => new InputBatch(items, NoItems, NoResults, NoOne, null, null, code);
 
     /// <summary>미리 뺀 사람의 줄을 더하고 skipped도 남기게 한다.</summary>
-    public InputOutcome WithExcluded(InputOutcome outcome) => outcome.WithExcluded(Excluded, ExcludedResults);
+    public InputOutcome WithExcluded(InputOutcome outcome) => outcome.WithExcluded(Excluded.Where(item => !item.ExtraOnly).ToList(), ExcludedResults);
 
     /// <summary>
     /// [확인]을 받고 입력 기록을 읽은 뒤의 답. 미리 뺀 사람의 줄은 그대로 더하되, checkedByHand인 사람은 skipped를 남기게 하지 않는다: 그 사람의 기록은 InputRunner가 SkippedByHand로 Mark했고,
     /// 못 남겼으면 줄만 있다(AC-035.5). skipped를 남기는 것은 [확인] 없이 끝난 묶음의 WithExcluded뿐이다.
     /// </summary>
     public InputOutcome WithExcludedConfirmed(InputOutcome outcome) =>
-        outcome.WithExcluded(Excluded.Where(item => !item.CheckedByHand).ToList(), ExcludedResults);
+        outcome.WithExcluded(Excluded.Where(item => !item.CheckedByHand && !item.ExtraOnly).ToList(), ExcludedResults);
 
     /// <summary>묻지 않기가 켜져 있어도 창을 띄우는 묶음(AC-037.4): 확인할 수 없는 기록을 묻거나 직접 확인으로 온 사람이 있다. 미리 빠질 사람도 친다: [확인]이 없으면 그 사람의 직접 확인 기록이 남지 않는다.</summary>
     public bool MustAsk =>
@@ -137,6 +137,8 @@ internal sealed class InputBatch
         }
 
         var outside = scan.Stuck.Where(visit => !items.Any(item => Same(item, visit))).ToList();
+        // 특정내역 · 상병만 넣으러 온 사람은 쓰다 멈춘 메모를 마무리하지 못한다: 여는 순간 저장 안 된 글이 넘어갈 수 있어 묶음 밖의 사람처럼 멈춘다(dx-input AC-18505.2)
+        outside.AddRange(scan.Stuck.Where(visit => items.Any(item => item.ExtraOnly && Same(item, visit))));
         if (outside.Count > 0) return Stopped(StoppedForStuck(items, scan.Stuck, outside, StuckFirst));
 
         var remaining = new List<InputItem>(items.Count);
@@ -184,7 +186,7 @@ internal sealed class InputBatch
     /// <summary>메모가 공백뿐이면 이 까닭이 앞선다: 넣을 글이 없고 내원 수·확인 표시와도 상관없다(AC-035.8).</summary>
     private static string? DropReason(InputItem item, IReadOnlyDictionary<string, long> visits)
     {
-        if (string.IsNullOrWhiteSpace(item.Memo)) return NoMemo;
+        if (!item.ExtraOnly && string.IsNullOrWhiteSpace(item.Memo)) return NoMemo;
         visits.TryGetValue(BatchCheck.VisitOnScreen(item), out var count);
         if (count >= 2) return TwoVisits;
         if (count <= 0) return NoVisit;

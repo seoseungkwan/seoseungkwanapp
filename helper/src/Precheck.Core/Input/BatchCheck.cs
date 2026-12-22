@@ -9,8 +9,15 @@ namespace Precheck.Core.Input;
 /// <summary>입력 묶음의 진료 하나(commands.json의 bit.input payload).</summary>
 public sealed class InputItem
 {
-    public InputItem(string visitKey, string chart, string name, string date, string memo, bool checkedByHand = false, string? replaces = null, string? appends = null)
+    private static readonly NoteItem[] NoNotes = new NoteItem[0];
+    private static readonly string[] NoDx = new string[0];
+
+    public InputItem(string visitKey, string chart, string name, string date, string memo, bool checkedByHand = false, string? replaces = null, string? appends = null,
+        IReadOnlyList<NoteItem>? notes = null, IReadOnlyList<string>? dx = null, bool extraOnly = false)
     {
+        Notes = notes ?? NoNotes;
+        Dx = dx ?? NoDx;
+        ExtraOnly = extraOnly;
         CheckedByHand = checkedByHand;
         Replaces = replaces;
         Appends = appends;
@@ -41,6 +48,17 @@ public sealed class InputItem
     /// Replaces와 함께 오지 않는다(BatchCheck). 묻지 않기로는 붙이지 않는다: 이 칸이 있는 사람만 붙인다. 없으면 null.
     /// </summary>
     public string? Appends { get; }
+
+    /// <summary>메모 다음에 넣을 처방 단위 특정내역(dx-input AC-18505.1). 사람이 쓴 글이다.</summary>
+    public IReadOnlyList<NoteItem> Notes { get; }
+
+    /// <summary>메모 다음에 넣을 상병코드. 우리 점검이 추천한 것 가운데 사람이 고른 것이다.</summary>
+    public IReadOnlyList<string> Dx { get; }
+
+    /// <summary>메모는 넣지 않고 특정내역 · 상병만 넣는다(AC-18505.2). 메모 칸도 메모 입력 기록도 건드리지 않는다.</summary>
+    public bool ExtraOnly { get; }
+
+    public bool HasExtras => Notes.Count > 0 || Dx.Count > 0;
 }
 
 /// <summary>
@@ -60,10 +78,21 @@ public static class BatchCheck
     /// <summary>뒤에 붙일 비트 메모의 한도(AC-6611.2): replaces와 같다.</summary>
     public const int MaxAppends = 4000;
 
+    public const int MaxNotes = 10;
+    public const int MaxDx = 8;
+
+    /// <summary>심평원 JX999 한도(dx-input AC-18502.4): 한글 350자이고 700바이트다. 비트에 들어가는 윈도우 줄바꿈으로 센다.</summary>
+    public const int MaxNoteLength = 350;
+    public const int MaxNoteBytes = 700;
+
     private static readonly Regex ChartShape = new Regex(@"^[0-9]{1,20}\z", RegexOptions.CultureInvariant);
 
     // RxHistoryRead.CodeShape와 같은 허용 목록. 끝은 ChartShape처럼 \z로 맞춘다: C# $는 끝 줄바꿈을 지나게 한다(AC-036.1)
     private static readonly Regex CodeShape = new Regex(@"^[0-9A-Z][0-9A-Z.-]{0,19}\z", RegexOptions.CultureInvariant);
+
+    // 처방코드는 '도수'처럼 한글도 있다. 비트 OdrCod가 char(10)이다
+    private static readonly Regex NoteCodeShape = new Regex(@"^[0-9A-Za-z가-힣_.-]{1,10}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex DxShape = new Regex(@"^[A-Z][0-9A-Z]{2,7}\z", RegexOptions.CultureInvariant);
 
     public static void Validate(IReadOnlyList<InputItem> items)
     {
@@ -91,7 +120,9 @@ public static class BatchCheck
         && ChartShape.IsMatch(item.Chart)
         && ValidName(item.Name)
         && FieldSpec.TryParseDate(item.Date, out _)
-        && ValidMemo(item.Memo)
+        && ValidMemoOf(item)
+        && ValidNotes(item.Notes)
+        && ValidDx(item.Dx)
         && ValidSeen(item.Replaces, MaxReplaces)
         && ValidSeen(item.Appends, MaxAppends)
         && (item.Replaces == null || item.Appends == null);
@@ -103,6 +134,26 @@ public static class BatchCheck
     // 원본: 0 < len(memo) <= 32000, 줄바꿈·탭 말고 제어 문자 없음
     private static bool ValidMemo(string memo) =>
         memo.Length >= 1 && memo.Length <= MaxMemo && memo.All(c => !IsControl(c) || c == '\r' || c == '\n' || c == '\t');
+
+    // extraOnly는 메모를 넣지 않는 사람이다: 메모를 바꾸거나 붙이거나 입력 멈춤을 푸는 칸과 함께 올 수 없다
+    private static bool ValidMemoOf(InputItem item) =>
+        item.ExtraOnly
+            ? item.HasExtras && item.Memo.Length == 0 && !item.CheckedByHand && item.Replaces == null && item.Appends == null
+            : ValidMemo(item.Memo);
+
+    private static bool ValidNotes(IReadOnlyList<NoteItem> notes) =>
+        notes.Count <= MaxNotes
+        && notes.All(note => NoteCodeShape.IsMatch(note.Code) && ValidNoteText(note.Text))
+        && notes.Select(note => note.Code.ToUpperInvariant()).Distinct(StringComparer.Ordinal).Count() == notes.Count;
+
+    private static bool ValidNoteText(string text)
+    {
+        var typed = ChartRules.ToWin(text);
+        return text.Trim().Length > 0 && ValidMemo(text) && typed.Length <= MaxNoteLength && BitBytes.Of(typed) <= MaxNoteBytes;
+    }
+
+    private static bool ValidDx(IReadOnlyList<string> dx) =>
+        dx.Count <= MaxDx && dx.All(DxShape.IsMatch) && dx.Distinct(StringComparer.Ordinal).Count() == dx.Count;
 
     // 화면에서 본 비트 글(replaces·appends)은 칸 글과 견주기만 한다: 창에 보이거나 그대로 칸에 쓰이지 않으므로 글자를 가리지 않는다.
     // 붙일 때 칸에 다시 쓰는 앞 글은 appends가 아니라 바로 앞에 칸에서 읽은 글이다(AC-6611.2). 바꾸기와 붙이기는 한 사람에 하나만이다

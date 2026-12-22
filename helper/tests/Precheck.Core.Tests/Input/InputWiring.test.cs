@@ -129,6 +129,13 @@ internal sealed class WiringRig : IDisposable
             };
             if (item.CheckedByHand) row["checkedByHand"] = true;
             if (item.Replaces != null) row["replaces"] = item.Replaces;
+            if (item.Notes.Count > 0) row["notes"] = item.Notes.Select(note => new { code = note.Code, text = note.Text }).ToList();
+            if (item.Dx.Count > 0) row["dx"] = item.Dx;
+            if (item.ExtraOnly)
+            {
+                row.Remove("memo");
+                row["extraOnly"] = true;
+            }
             return row;
         }).ToList();
         var fields = new Dictionary<string, object?>(StringComparer.Ordinal) { ["items"] = rows };
@@ -247,6 +254,8 @@ internal sealed class JournalSpy : IBatchJournal
         if (item.VisitKey == OriginalFailsFor) throw new BitException(BitErrors.StoreFailed);
         inner.SaveOriginal(item, text);
     }
+
+    public void SaveNoteOriginal(InputItem item, string code, string text) => inner.SaveNoteOriginal(item, code, text);
 
     public string? LastOriginal(InputItem item) => inner.LastOriginal(item);
 

@@ -209,6 +209,56 @@ WHERE c.OcmNum=@visit
               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
 
     /// <summary>
+    /// bit.input의 특정내역 · 상병(새 SELECT 다섯, 원본에 없음, dx-input AC-18506.5): 넣기 전과 넣은 뒤에 내원번호 하나를 등록한 병원 범위 안에서만 읽는다(SavedMemoSql과 같은 조건).
+    /// 차트번호 · 내원일 · 글은 도우미 안에서 견주기만 하고 답 · 기록에 싣지 않는다. 보험은 51 보호1종 · 52 보호2종이면 넣지 않는 데만 쓴다.
+    /// </summary>
+    public const string ExtraVisitSql = @"SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,RTRIM(c.OcmInsCod) Insurance
+FROM dbo.OcmInf c
+WHERE c.OcmNum=@visit
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>살아 있는 처방 줄(삭제 · 취소 · 무효 아님). HistoryCodeSql과 같은 처방 조건이다.</summary>
+    public const string ExtraOrdersSql = @"SELECT o.OdrSeq LineSeq,RTRIM(o.OdrCod) RxCode
+FROM dbo.OcmInf c JOIN dbo.OdrInf o ON o.OdrOcmNum=c.OcmNum AND o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99'
+WHERE c.OcmNum=@visit
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>줄번호단위(PrtRefTyp 2) JX999 특정내역.</summary>
+    public const string ExtraNotesSql = @"SELECT p.PrtOdrSeq LineSeq,p.PrtRefCmt Note
+FROM dbo.OcmInf c JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp='2' AND p.PrtRefCod='JX999'
+WHERE c.OcmNum=@visit
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>그 내원의 상병코드와 구분(1 주 · 2 부 · 3 배제).</summary>
+    public const string ExtraDxSql = @"SELECT RTRIM(i.OicIcdCod) DxCode,RTRIM(i.OicIcdPri) DxRole
+FROM dbo.OcmInf c JOIN dbo.OicInf i ON i.OicOcmNum=c.OcmNum
+WHERE c.OcmNum=@visit
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>그날 비트 상병표에 있는 코드인가. 환자 자료가 아니다.</summary>
+    public const string ExtraKnownDxSql = @"SELECT RTRIM(m.IcdCod) DxCode FROM dbo.IcdMst m WHERE m.IcdCod=@code AND @day BETWEEN m.IcdAdpDte AND m.IcdExpDte";
+
+    /// <summary>claim.month(새 SELECT, dx-input AC-18504.3): 기간의 의료급여(51 · 52) 내원번호.</summary>
+    public const string MonthMedicaidSql = @"SELECT c.OcmNum VisitId
+FROM dbo.OcmInf c
+WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to AND c.OcmInsCod IN('51','52')
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>claim.month(새 SELECT, dx-input AC-18504.3): 기간의 처방 단위 JX999 특정내역.</summary>
+    public const string MonthLineNotesSql = @"SELECT c.OcmNum VisitId,RTRIM(o.OdrCod) RxCode,p.PrtRefCmt Note
+FROM dbo.OcmInf c
+JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp='2' AND p.PrtRefCod='JX999'
+JOIN dbo.OdrInf o ON o.OdrOcmNum=p.PrtOcmNum AND o.OdrSeq=p.PrtOdrSeq AND o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99'
+WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to
+  AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+              AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
+
+    /// <summary>
     /// bit.register(새 SELECT, 원본에 없음, AC-005.18): DB 안 병원 범위가 여럿이고 로그인 계정으로 못 정할 때, 기간의 외래·접수 취소 아님 내원을
     /// 진료과 날짜 사이 조건으로 범위마다 센다(진료 상태 조건은 넣지 않음). 범위와 숫자만 읽는다(차트번호·이름·메모 없음).
     /// </summary>
@@ -227,6 +277,11 @@ GROUP BY RTRIM(d.DepHspNum)";
     private static readonly SqlParam[] Range =
     {
         new SqlParam("@from", SqlParamKind.Char, 12), new SqlParam("@to", SqlParamKind.Char, 12), new SqlParam("@hospital", SqlParamKind.VarChar, 32),
+    };
+
+    private static readonly SqlParam[] OneVisit =
+    {
+        new SqlParam("@visit", SqlParamKind.Char, 10), new SqlParam("@hospital", SqlParamKind.VarChar, 32),
     };
 
     private static readonly SqlParam[] PeriodOnly =
@@ -259,6 +314,13 @@ GROUP BY RTRIM(d.DepHspNum)";
         [ClaimDatesSql] = Range,
         [InputVisitCountSql] = PeriodOnly,
         [SavedMemoSql] = new[] { new SqlParam("@visit", SqlParamKind.Char, 10), new SqlParam("@hospital", SqlParamKind.VarChar, 32) },
+        [ExtraVisitSql] = OneVisit,
+        [ExtraOrdersSql] = OneVisit,
+        [ExtraNotesSql] = OneVisit,
+        [ExtraDxSql] = OneVisit,
+        [ExtraKnownDxSql] = new[] { new SqlParam("@code", SqlParamKind.VarChar, 10), new SqlParam("@day", SqlParamKind.Char, 8) },
+        [MonthMedicaidSql] = Range,
+        [MonthLineNotesSql] = Range,
         [ActiveScopesSql] = PeriodOnly,
     };
 

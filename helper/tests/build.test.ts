@@ -604,15 +604,15 @@ describe('REQ-002 도우미 설치 파일 (helper/install/)', () => {
 describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코드 싣기)', () => {
   const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
 
-  it('AC-11325.6 AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.30.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.30.0')
+  it('AC-11325.6 AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.31.4이다(수납 구글 코드는 0.14.0부터 실림)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.4')
   })
 
   // claim-learn 0.15.0은 확장을 올리지 않았다. revisit-sync 0.16.0은 명령 표에 리비짓 명령 넷을 더해 확장도 0.6.0으로 다시 묶는다. 0.16.1·0.17.0·0.18.0·0.18.1은 명령 표가 그대로라 확장도 0.6.0 그대로.
   // 0.28.0은 revenue.days 인자 qty만 더했다(확장 relay는 명령 이름만 본다) — 확장 0.6.0 그대로
-  // 0.30.0은 bit.check 인자 uploadKey만 더했다 — 확장 0.6.0 그대로
-  it('AC-11325.6 AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.30.0과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 카톡 talks · talk · patient는 있는 명령의 ask 안이라 다시 묶지 않음)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.30.0')
+  // 0.31.4은 bit.input 선택 칸 notes · dx · extraOnly(dx-input)만 더했다 — 확장 0.6.0 그대로
+  it('AC-11325.6 AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.31.4과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 카톡 talks · talk · patient는 있는 명령의 ask 안이라 다시 묶지 않음)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.4')
     expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.6.0')
   })
 
