@@ -10,14 +10,14 @@
 - 전용 프로필에는 로그인이 없다 → 늘 열쇠 길 하나다(로그인이 살아 있을 때의 길을 따로 두지 않는다. 관리자 계정이 로그인돼 있어도 섞이지 않는다).
 
 ## 2. SQL `supabase/migrations/20261222130000_quiet_upload.sql`
-- 표 `upload_keys(id, hospital_id → hospitals on delete cascade, kind, key_hash unique, created_by, created_at, last_used_at, revoked_at)`. RLS 켬, 정책 없음, 권한 모두 거둠.
+- 표 `upload_keys(id, hospital_id → hospitals on delete cascade, kind, key_hash unique, created_by, created_at, last_used_at, revoked_at, cut_by_hand)`. RLS 켬, 정책 없음, 권한 모두 거둠.
 - 열쇠 = 브라우저가 만든 무작위 32바이트의 16진수 64자. 서버는 발급 때도 SHA-256만 받는다(원문은 올릴 때 인자로만 오고 저장하지 않는다).
 | 함수 | 부르는 이 | 일 |
 |---|---|---|
 | `upload_key_hospital(p_key, p_kind) → uuid` | 아무도(다른 정의자 함수 안에서만) | 열쇠 → 병원. **의사랑도 이것을 쓴다** |
 | `issue_upload_key(p_kind, p_key_hash, p_bit_mark) → boolean` | authenticated | 발급(원장 · 데스크, 한도 20). `uis`면 `p_bit_mark`는 null |
 | `upload_key_alive(p_kind, p_key_hash) → boolean` | authenticated | 내 병원의 살아 있는 열쇠인가 |
-| `revoke_upload_keys(p_kind) → integer` | authenticated | 내 병원 그 종류 열쇠 모두 끊기(화면 없음) |
+| `revoke_upload_keys(p_kind) → integer` | authenticated | 내 병원 그 종류 열쇠 모두 끊기(화면 없음). `cut_by_hand`를 켠다: 그 병원은 그 뒤 `claim_upload_key`로 받지 못한다 |
 | `key_*` 열일곱 | anon · authenticated | `desk_*` 열여섯과 `save_dash_days`의 본문을 그대로 옮기고 병원만 `upload_key_hospital(p_key, 'bit')`로. `key_claim_upload`가 `last_used_at`을 적는다 |
 | `key_upload_settings(p_key) → jsonb` | anon · authenticated | 설정 묶음(AC-18202.5) |
 - 의사랑이 쓸 때: `issue_upload_key('uis', 해시, null)` → 제 저장 함수 첫 줄에서 `upload_key_hospital(p_key, 'uis')`가 null이면 42501.

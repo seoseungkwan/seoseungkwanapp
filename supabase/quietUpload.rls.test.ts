@@ -180,7 +180,7 @@ beforeEach(async () => {
 describe('표 upload_keys', () => {
   it('AC-18201.1: 해시 · 때 · 만든 사람만 있고, 아무도 바로 못 읽고 못 쓰며, 다시 돌려도 같고, 옛 함수 · 정책 · 권한은 그대로다', async () => {
     const cols = await read(`select column_name as c from information_schema.columns where table_name = 'upload_keys' order by ordinal_position`)
-    expect(cols.map((row) => row.c)).toEqual(['id', 'hospital_id', 'kind', 'key_hash', 'created_by', 'created_at', 'last_used_at', 'revoked_at'])
+    expect(cols.map((row) => row.c)).toEqual(['id', 'hospital_id', 'kind', 'key_hash', 'created_by', 'created_at', 'last_used_at', 'revoked_at', 'cut_by_hand'])
     await plant('owner', KEY)
     for (const who of ['anon', 'owner', 'desk', 'boss'] as const) {
       await become(who)
@@ -238,6 +238,7 @@ describe('발급 · 살아 있나 · 끊기', () => {
     expect(await issue(KEY)).toBe(true)
     const dead = await read('select key_hash from public.upload_keys where revoked_at is not null')
     expect(dead).toEqual([{ key_hash: sha(keyOf(105)) }]) // 100은 더 먼저 만들었어도 방금 썼다
+    expect(await read('select 1 from public.upload_keys where cut_by_hand')).toEqual([])
   })
 
   it('AC-18201.5: 열쇠 → 병원은 승인 · 안 숨김 · 안 끊김 · 종류가 맞을 때만이고 바로 부를 수 없다', async () => {
@@ -273,6 +274,7 @@ describe('발급 · 살아 있나 · 끊기', () => {
     expect(await call('public.revoke_upload_keys($1)', ['uis'])).toBe(0)
     expect(await call('public.revoke_upload_keys($1)', ['bit'])).toBe(1)
     expect(await alive(KEY)).toBe(false)
+    expect(await read('select key_hash from public.upload_keys where cut_by_hand')).toEqual([{ key_hash: sha(KEY) }])
     await become('anon')
     for (const name of NAMES) expect([name, await run(name, KEY)]).toEqual([name, '42501'])
     expect(await run('key_claim_upload', OTHER_KEY)).toBe(true)

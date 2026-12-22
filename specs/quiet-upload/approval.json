@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "quiet-upload",
-  "approved_at": "2026-12-22T01:47:19Z",
+  "approved_at": "2026-12-22T02:10:31Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "cf522c3dd122b7dd922040d7b86b48b5d04e1b350acafe728f26b8298608858e",
+  "spec_sha256": "7a5d5684fc442fc8e1f1dd934a6b85e245094f296518b97e5cf63046f0415d66",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -54,6 +54,8 @@
     "src/components/quiet/quietRun.test.ts",
     "src/components/quiet/todayOnly.test.ts",
     "src/guardrails.test.ts",
+    "src/lib/auth/adminView.test.ts",
+    "src/lib/auth/adminView.ts",
     "src/lib/auth/gate.test.ts",
     "src/lib/auth/gate.ts",
     "src/lib/bridge/**",

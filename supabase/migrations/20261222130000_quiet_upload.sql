@@ -22,7 +22,8 @@ create table if not exists public.upload_keys (
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  cut_by_hand boolean not null default false
 );
 create index if not exists upload_keys_hospital on public.upload_keys (hospital_id, kind) where revoked_at is null;
 alter table public.upload_keys enable row level security;
@@ -106,7 +107,7 @@ begin
 end;
 $$;
 
--- 내 병원 그 종류 열쇠를 모두 끊고 끊은 수를 준다(부르는 화면은 아직 없다)
+-- 내 병원 그 종류 열쇠를 모두 끊고 끊은 수를 준다(부르는 화면은 아직 없다). 사람이 끊은 병원은 claim_upload_key로 다시 받지 못한다
 create or replace function public.revoke_upload_keys(p_kind text)
 returns integer language plpgsql security definer set search_path = ''
 as $$
@@ -117,15 +118,15 @@ begin
   if v_hospital is null then
     raise exception 'upload key not allowed' using errcode = '42501';
   end if;
-  update public.upload_keys k set revoked_at = now()
+  update public.upload_keys k set revoked_at = now(), cut_by_hand = true
    where k.hospital_id = v_hospital and k.kind = p_kind and k.revoked_at is null;
   get diagnostics v_count = row_count;
   return v_count;
 end;
 $$;
 
--- 로그인 없이 첫 열쇠. 요양기관번호는 공개된 번호라 표시(그 SHA-256)만으로는 주지 않는다: 하루 내원 수(1명 이상)가 같고 매출 합계나 신환 수가
--- 같은 날이 8일 이상이고 견준 날의 70% 이상일 때만. 까닭 · 숫자 · 병원은 답하지 않는다. 같은 표시로 하루 20번까지(던지면 센 것이 되돌려지므로 거짓을 준다)
+-- 로그인 없이 첫 열쇠. 요양기관번호는 공개된 번호라 표시(그 SHA-256)만으로는 주지 않는다: 하루 내원 수(5명 이상인 날만)가 같고 매출 합계나 신환 수가
+-- 같은 날이 8일 이상이고 견준 날의 70% 이상일 때만. 사람이 비트 열쇠를 끊은 적이 있으면 주지 않는다(열쇠를 들었던 쪽은 숫자를 알거나 고쳤을 수 있다). 까닭 · 숫자 · 병원은 답하지 않는다. 같은 표시로 하루 20번까지(던지면 센 것이 되돌려지므로 거짓을 준다)
 create table if not exists public.upload_key_claims (
   bit_mark text primary key check (bit_mark ~ '^[0-9a-f]{64}$'),
   day date not null,
@@ -178,14 +179,15 @@ begin
     join public.hospitals h on h.id = s.hospital_id and h.status = 'approved'
    cross join lateral (
      select count(*) as seen,
-            count(*) filter (where r.visits = x.visits and r.visits >= 1 and (r.total = x.total or r.new_patients = x.new_patients)) as same
+            count(*) filter (where r.visits = x.visits and (r.total = x.total or r.new_patients = x.new_patients)) as same
        from jsonb_array_elements(p_days) as d(v)
       cross join lateral (select (d.v ->> 'day')::date as day, (d.v ->> 'visits')::bigint as visits, (d.v ->> 'new_patients')::bigint as new_patients, (d.v ->> 'total')::bigint as total) x
        join public.sales_days r on r.hospital_id = s.hospital_id and r.day = x.day
-      where greatest(r.visits, x.visits) >= 1
+      where greatest(r.visits, x.visits) >= 5
    ) m
    where s.bit_mark = p_bit_mark
      and not exists (select 1 from public.hidden_hospitals z where z.hospital_id = h.id)
+     and not exists (select 1 from public.upload_keys u where u.hospital_id = h.id and u.kind = 'bit' and u.cut_by_hand)
      and m.same >= 8 and m.same * 10 >= m.seen * 7
    order by s.last_ok_at desc nulls last, h.id
    limit 1;

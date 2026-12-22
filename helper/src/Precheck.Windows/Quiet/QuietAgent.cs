@@ -187,6 +187,7 @@ public sealed class QuietAgent : IDisposable
         {
             // 다시 여는 10분은 멈춘 지금부터 잰다
             state = end == QuietStep.Finished ? state.Finished() : state.Stopped(parts.Now());
+            if (end == QuietStep.Finished) todayFails = 0;
             if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
         }
     }
@@ -201,7 +202,9 @@ public sealed class QuietAgent : IDisposable
         }
         finally
         {
-            todayFails = end == QuietStep.Failed ? todayFails + 1 : 0;
+            // 비킨 것은 세지도 지우지도 않는다(AC-18208.1)
+            if (end == QuietStep.Finished) todayFails = 0;
+            else if (end == QuietStep.Failed) todayFails++;
         }
     }
 
@@ -210,16 +213,19 @@ public sealed class QuietAgent : IDisposable
     {
         visitor = false;
         parts.Gate.Open();
+        var end = QuietStep.Failed;
         try
         {
             using var browser = parts.Open(onlyToday);
             if (browser == null) return Fail(QuietErrors.Start);
             parts.Watch(browser);
-            return Attend(browser);
+            return end = Attend(browser);
         }
         finally
         {
             parts.Gate.Close();
+            // 브라우저를 꺼도 도는 문장은 남아 자리를 쥔다. 새 연결을 받기(Watch) 전에 끊는다. 비킨 것은 이미 끊었다(AC-18206.8)
+            if (end == QuietStep.Failed) parts.Drop();
             parts.Watch(null);
             lastEnd = parts.Elapsed();
         }
