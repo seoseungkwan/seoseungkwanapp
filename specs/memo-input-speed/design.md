@@ -6,12 +6,13 @@
 - `Days`: 차트번호(숫자) → 내원내역 기간 안 진료일(옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null
 - `Order`: Unknown · OldestFirst · NewestFirst · Off
 - `Fast`: 빠른 길을 쓰는가. 어긋나면 `TurnOff()`로 그 묶음 끝까지 끈다
+- 묶음을 시작한 때의 내원내역 기간을 함께 두고, 여는 때 기간이 다르면 `TurnOff()`(AC-18301.5). `VisitsOn(chart, date)`는 빠른 길을 껐어도 답한다(AC-18302.4)
 - 셈: Searches · Early · Reused · Redone · Rows · SavedSeen
 - `InputCommands`가 묶음마다 하나 만들고 `InputRunner`가 기간 확인 뒤 `Days`를 채워 `IChartUi.UsePace(pace)`로 화면에 준다. 안 주면 화면은 지금 방식이다
 
 ## 2. 비트 읽기 `IInputBit` / `BitInputReads` (Core)
-- `Days(from, to)`: 이미 있는 `InputVisitCountSql`을 내원내역 기간으로 한 번 더 읽는다(기간이 92일을 넘으면 읽지 않음). 실패하면 null
-- `Saved(item, text)`: 새 상수 `SavedMemoSql`(`WHERE c.OcmNum=@visit`, 기본 열쇠). 차트번호 · 내원일 · 글이 모두 맞을 때만 참. 실패하거나 300ms를 넘으면 그 묶음에서 끈다
+- `Days(from, to)`: 이미 있는 `InputVisitCountSql`을 내원내역 기간으로 한 번 더 읽는다(기간이 92일을 넘으면 읽지 않음, 시간 제한 5초: 진행 창이 뜨기 전이라 오래 붙잡지 않는다). 실패하면 null
+- `Saved(item, text)`: 새 상수 `SavedMemoSql`(`WHERE c.OcmNum=@visit`, 기본 열쇠 + `MemoRowsSql`과 같은 진료과 · 등록 병원 조건). 차트번호 · 내원일 · 글이 모두 맞을 때만 참. 글은 DB 값을 다듬지 않고 `MemoCompare.Matches`로 견준다: 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게. 실패하거나 300ms를 넘으면 그 묶음에서 끈다
 - 둘 다 `HospitalGate.Open`으로 열고 바로 닫는다(스냅숏 격리면 연 때의 모습만 보이므로 볼 때마다 새로 연다)
 
 ## 3. 검색 기다림 `SearchWait` (Core)
@@ -23,7 +24,7 @@
 - `VisitOpener.OpenRows`는 `PatientRows`를 받는 꼴을 더한다. 줄 수만 받는 지금 꼴은 그대로 두고 안에서 새 꼴을 부른다
 
 ## 5. 되돌아가기 `PatientFinder` (Core)
-- `Open(pace, attempt)`: `attempt(fast)`가 준 결과가 '줄을 모두 열어봤지만'이고 빠른 길을 썼으면 `pace.TurnOff()` 뒤 `attempt(false)` 한 번. `fast=false`면 앞 검색 · 줄 수 · 짐작을 모두 쓰지 않는다
+- `Open(pace, screen, clock, attempt)`: 사람을 시작한 때를 한 번만 재어 `attempt(fast, started)`에 넘긴다(150초를 두 번이 나눠 쓴다). `attempt(true, …)`가 준 결과가 '줄을 모두 열어봤지만'이고 빠른 길을 썼으면 `pace.TurnOff()` 뒤 `ScreenSettle`로 화면이 2초 그대로인지 보고 `attempt(false, …)` 한 번. 150초를 넘겼거나 10초 안에 멎지 않으면 다시 하지 않는다. 앞에서 누른 줄이 늦게 열리는 중에 다른 줄을 누르거나, 막 뜬 화면을 0.7초 확인 없이 받지 않게 하려는 것이다. `fast=false`면 앞 검색 · 줄 수 · 짐작을 모두 쓰지 않는다
 - `LastSearch`: 앞 검색의 차트번호 · 창 · 제목 · 기간 · 검색칸 글이 모두 같은지 본다
 
 ## 6. 저장 기다림 `SaveWait` (Core)
@@ -37,7 +38,7 @@
 - `LogLine.FormatCounts(at, cmd, counts)`: 정해 둔 여덟 이름만, 값은 0 이상 정수. `DiagnosticLog.WriteCounts`. 창구 모드의 `ServeHost.cs`와 `Program.cs`는 고치지 않는다(다른 갈래가 고치는 중): 부품을 만드는 `InputParts` · `ServeInputCommands`가 기록을 스스로 연다. 여러 기록 개체가 같은 파일에 쓰므로 잠금은 프로세스에 하나다. 확인 창에서 기다린 시간은 빼려고 첫 진행 알림부터 잰다
 
 ## 9. 바뀌지 않는 것
-- 열린 뒤 0.7초 그대로인지 보기(OpenWaiter), 환자 · 이름 · 진료일 두 번 확인, 저장 안 한 처방 창, 확인 창, 결과 문구, 내원내역 기간을 고치지 않음
+- 열린 뒤 0.7초 그대로인지 보기(OpenWaiter. 화면이 그대로인 줄의 기다림만 2.5초 → 4초로 늘림, AC-18301.4), 환자 · 이름 · 진료일 두 번 확인, 저장 안 한 처방 창, 확인 창, 결과 문구, 내원내역 기간을 고치지 않음
 
 ## 10. 남는 위험
 - 비트가 검색을 뒤에서 하느라 0.5초 뒤에도 옛 목록이면 옛 줄이 열릴 수 있다. 열린 환자 확인에서 걸러지고 그 묶음은 지금 방식으로 돌아간다
