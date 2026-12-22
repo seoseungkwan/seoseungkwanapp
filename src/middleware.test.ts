@@ -203,6 +203,28 @@ describe('config.matcher', () => {
     },
   )
 
+  // android-app(specs/android-app): 크롬이 로그인 없이 앱 확인 파일(public/.well-known/assetlinks.json)을 읽어야 앱이 주소 줄 없이 뜬다
+  it.each(['/.well-known/assetlinks.json', '/.well-known/assetlinks.json?t=1'])(
+    'AC-18902.1 %s는 middleware를 거치지 않는다(로그인 안 해도 /login으로 돌리지 않고 파일을 준다)',
+    (path) => {
+      expect(matches(path)).toBe(false)
+    },
+  )
+
+  // 빼는 것은 그 파일 하나뿐이다 — 같은 폴더의 다른 파일 · 비슷한 이름 · 다른 곳의 같은 이름은 그대로 거친다
+  it.each([
+    '/.well-known',
+    '/.well-known/',
+    '/.well-known/other.json',
+    '/.well-knownx/assetlinks.json',
+    '/x/.well-known/assetlinks.json',
+    '/.Well-Known/assetlinks.json',
+    '/.well-known/assetlinks.jsonx',
+    '/.well-known/assetlinks.json/x',
+  ])('AC-18902.2 %s는 그대로 middleware를 거친다', (path) => {
+    expect(matches(path)).toBe(true)
+  })
+
   // 빼는 것은 helper-update/로 시작하는 경로뿐이다 — 비슷한 이름·다른 곳의 같은 이름·다른 화면은 그대로 거친다
   it.each([
     '/helper-update',
