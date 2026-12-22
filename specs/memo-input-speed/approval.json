@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-input-speed",
-  "approved_at": "2026-12-22T02:33:46Z",
+  "approved_at": "2026-12-22T02:50:52Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2945cd89d7c426a3f4eb6c915403722ff99dca22958af132dde11a21a5d8ba4b",
+  "spec_sha256": "2fe5ebec4f36519cf21d3d97c1fcae5465628e276e73f81007f37cf0925549b8",
   "scope": [
     "helper/src/Precheck.Core/Bit/Sql.cs",
     "helper/src/Precheck.Core/Input/*.cs",

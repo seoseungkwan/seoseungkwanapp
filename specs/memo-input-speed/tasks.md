@@ -30,8 +30,8 @@
 
 ## TASK-4: 칸 이름 기억 · 메모 칸 기다림
 - Step: Phase 4
-- REQ: REQ-18306
-- AC: AC-18306.1, AC-18306.2, AC-18306.3, AC-18306.4
-- Files: helper/src/Precheck.Core/Input/ControlNames.cs, helper/src/Precheck.Core/Input/MemoSettle.cs, helper/src/Precheck.Windows/UChartAutomation.cs, helper/tests/Precheck.Core.Tests/Input/InputSpeedNames.test.cs, helper/tests/Precheck.Windows.Tests/Input/*.cs, helper/tests/input-speed-names.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
+- REQ: REQ-18301, REQ-18306
+- AC: AC-18301.4, AC-18306.1, AC-18306.2, AC-18306.3, AC-18306.4, AC-18306.5
+- Files: helper/src/Precheck.Core/Input/*.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/src/Precheck.Core/Input/ControlNames.cs, helper/src/Precheck.Core/Input/MemoSettle.cs, helper/src/Precheck.Windows/UChartAutomation.cs, helper/tests/Precheck.Core.Tests/Input/InputSpeedNames.test.cs, helper/tests/Precheck.Windows.Tests/Input/*.cs, helper/tests/input-speed-names.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
 - Tests: helper/tests/input-speed-names.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
 - TDD: required
