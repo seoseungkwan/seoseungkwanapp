@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "quiet-upload",
-  "approved_at": "2026-12-22T02:10:31Z",
+  "approved_at": "2026-12-22T03:30:47Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7a5d5684fc442fc8e1f1dd934a6b85e245094f296518b97e5cf63046f0415d66",
+  "spec_sha256": "4c32edcd57be6ed85659037d9a53169d0a88052ef196e69fa2e5c7d7df0fcf21",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -36,6 +36,7 @@
     "src/components/autoUpload/keyIssue.test.ts",
     "src/components/autoUpload/keyIssue.ts",
     "src/components/autoUpload/runUpload*.test.ts",
+    "src/components/autoUpload/runUpload.test.ts",
     "src/components/autoUpload/runUpload.ts",
     "src/components/dashboard/live/**",
     "src/components/dashboard/live/BitDashboard.test.tsx",
@@ -52,6 +53,7 @@
     "src/components/quiet/keyAccess.test.ts",
     "src/components/quiet/keyAccess.ts",
     "src/components/quiet/quietRun.test.ts",
+    "src/components/quiet/quietRun.ts",
     "src/components/quiet/todayOnly.test.ts",
     "src/guardrails.test.ts",
     "src/lib/auth/adminView.test.ts",

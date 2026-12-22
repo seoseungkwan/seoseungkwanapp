@@ -31,5 +31,6 @@ internal static class InputParts
             _ => new ProgressWindow(),
             openJournal,
             matcher,
-            log: log);
+            log: log,
+            logCounts: new DiagnosticLog().WriteCounts);
 }

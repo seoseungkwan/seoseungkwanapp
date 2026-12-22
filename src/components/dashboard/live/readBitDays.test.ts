@@ -805,7 +805,7 @@ describe('readBitDays: 확장 없이 바로 잇기 (helper-direct AC-10804.5)', 
       const helper = installFakeHelper()
       const fake = fakeWorker(loaded(VIEW))
       const lane = {
-        hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.29.0' })),
+        hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.30.0' })),
         call: vi.fn(async () => ({ ...CHECK_OK, registered: false })),
         stream: vi.fn(),
         close: vi.fn(),

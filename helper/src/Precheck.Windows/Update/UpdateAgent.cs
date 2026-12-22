@@ -24,7 +24,7 @@ public enum UpdateStep
     /// <summary>그 판은 건너뛰는 중이다(세 번 떨어짐 · 되돌림, 24시간).</summary>
     Skipped,
 
-    /// <summary>새 판을 쥐고 있지만 지금은 바꿀 수 없다(10분 뒤 다시).</summary>
+    /// <summary>새 판을 쥐고 있지만 지금은 바꿀 수 없다(1분 뒤 다시).</summary>
     Busy,
 
     /// <summary>새 도우미가 준비됐다. 이 도우미는 끝난다.</summary>
@@ -78,10 +78,10 @@ public sealed class UpdateAgentParts
 }
 
 /// <summary>
-/// 새 판 알아보기 차례(spec helper-direct AC-10808.1, design.md 7.2·7.3). 시계는 켜진 지 2분에 처음 깨고 그 뒤 10분마다 깬다:
-/// 깰 때마다 상태(UpdateState.ShouldCheck)가 '켜진 지 2분 · 그 뒤 6시간마다'로 알아볼지 정하고, 쥐고 있는 새 판이 있으면 바꾸기를 다시 해 본다
-/// (바쁘면 10분 뒤, AC-10810.1 — 다시 받지 않는다). hello 때는 <see cref="OnHello"/>가 뒤 스레드로 넘겨 hello를 막지 않고, 마지막 확인이
-/// 1시간 넘었을 때만 읽는다. 한 번에 하나만 돈다. 새 판: 알림 파일 → 판 비교 → 건너뛰기 → zip → 해시 · 서명 · 항목 검사(떨어지면 실패 수, 세 번이면 24시간)
+/// 새 판 알아보기 차례(spec helper-direct AC-10808.1, design.md 7.2·7.3). 시계는 켜진 지 2분에 처음 깨고 그 뒤 1분마다 깬다:
+/// 깰 때마다 상태(UpdateState.ShouldCheck)가 '켜진 지 2분 · 그 뒤 5분마다'로 알아볼지 정하고, 쥐고 있는 새 판이 있으면 바꾸기를 다시 해 본다
+/// (바쁘면 1분 뒤, AC-10810.1 — 다시 받지 않는다). hello 때는 <see cref="OnHello"/>가 뒤 스레드로 넘겨 hello를 막지 않고, 마지막 확인이
+/// 1분 넘었을 때만 읽는다. 한 번에 하나만 돈다. 새 판: 알림 파일 → 판 비교 → 건너뛰기 → zip → 해시 · 서명 · 항목 검사(떨어지면 실패 수, 세 번이면 1시간)
 /// → 바꾸기. 되돌렸으면 24시간 건너뛰고(AC-10810.3), 새 도우미가 준비됐거나 창구를 다시 못 맡았으면 이 도우미를 끝낸다.
 /// 기록에는 오류 번호만 남긴다. 어떤 예외도 밖으로 던지지 않는다(창구를 죽이지 않는다).
 /// </summary>
@@ -90,14 +90,15 @@ public sealed class UpdateAgent : IDisposable
     /// <summary>켜진 뒤 처음 깨기까지(2분).</summary>
     public static TimeSpan FirstDelay => UpdateState.FirstDelay;
 
-    /// <summary>그 뒤 깨는 간격 = 바쁠 때 다시 보는 간격(10분).</summary>
-    public static readonly TimeSpan Tick = TimeSpan.FromMinutes(10);
+    /// <summary>그 뒤 깨는 간격 = 바쁠 때 다시 보는 간격(1분).</summary>
+    public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
     private readonly UpdateAgentParts parts;
     private readonly DateTimeOffset startedAt;
     private readonly object gate = new object();
     private Timer? timer;
     private Pending? pending;
+    private string? lastCheckError;
     private int helloQueued;
     private volatile bool finished;
 
@@ -116,7 +117,7 @@ public sealed class UpdateAgent : IDisposable
         }
     }
 
-    /// <summary>시계를 켠다: 2분 뒤 처음, 그 뒤 10분마다.</summary>
+    /// <summary>시계를 켠다: 2분 뒤 처음, 그 뒤 1분마다.</summary>
     public void Start() => Start(FirstDelay, Tick);
 
     /// <summary>시계를 켠다(시험은 짧은 간격).</summary>
@@ -197,14 +198,13 @@ public sealed class UpdateAgent : IDisposable
         }
         catch (UpdateFetchException e)
         {
-            Log(e.Code);
-            return UpdateStep.Failed;
+            return CheckFailed(e.Code);
         }
         if (manifest == null)
         {
-            Log(UpdateErrors.Manifest);
-            return UpdateStep.Failed;
+            return CheckFailed(UpdateErrors.Manifest);
         }
+        lastCheckError = null;
 
         if (!manifest.IsNewerThan(parts.CurrentVersion))
         {
@@ -231,7 +231,15 @@ public sealed class UpdateAgent : IDisposable
         return UpdateStep.Busy;
     }
 
-    /// <summary>받기 · 검사에서 떨어짐(AC-10809.4): 실패 수를 세고(세 번이면 24시간 건너뛰기) 번호만 남긴다.</summary>
+    /// <summary>알림 파일을 못 읽음. 5분마다 되풀이되므로 같은 까닭이 잇달으면 처음 한 번만 남긴다(다른 기록이 밀려나지 않게, AC-10809.4).</summary>
+    private UpdateStep CheckFailed(string code)
+    {
+        if (code != lastCheckError) Log(code);
+        lastCheckError = code;
+        return UpdateStep.Failed;
+    }
+
+    /// <summary>받기 · 검사에서 떨어짐(AC-10809.4): 실패 수를 세고(세 번이면 1시간 건너뛰기) 번호만 남긴다.</summary>
     private UpdateStep Failed(UpdateState state, string version, DateTimeOffset now, string code)
     {
         state.RecordFailure(version, now);

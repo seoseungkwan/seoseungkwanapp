@@ -75,10 +75,10 @@
 - `UpdateState`(`data\update-state.json`, 암호화 안 함 — 판 번호·시각·실패 수만): 마지막 확인 시각, 판별 실패 수·건너뛰기 끝 시각.
 - `UpdateDownloader`(Windows): `HttpWebRequest`, TLS 1.2, 자동 넘겨주기 끔·손으로 5번까지, 매 hop host 허용 목록(AC-10808.4), 크기 한도, 60초. User-Agent `PrecheckHelper/<판>`.
 - `PackageCheck.Verify(zipBytes, manifest, rsaParams)`: SHA-256 → RSA 서명(`RSA.Create()`·`ImportParameters`·`VerifyData(…, SHA256, Pkcs1)`) → zip 항목 검사(AC-10809.3). 통과하면 바꿀 파일 목록을 돌려준다.
-- 언제: 창구 모드 시작 2분 뒤, 그 뒤 6시간마다, hello 때 마지막 확인이 1시간 넘었으면(hello 처리는 막지 않고 뒤에서).
+- 언제: 창구 모드 시작 2분 뒤, 그 뒤 5분마다, hello 때 마지막 확인이 1분 넘었으면(hello 처리는 막지 않고 뒤에서).
 
 ### 7.3 바꾸기 (Windows `Update/UpdateApplier.cs`)
-1. 조건: 붙은 세션 없음 + 일 잠금(`Local\SeoseungkwanPrecheckHelper.Work`)을 바로 잡을 수 있음. 아니면 10분 뒤.
+1. 조건: 붙은 세션 없음 + 일 잠금(`Local\SeoseungkwanPrecheckHelper.Work`)을 바로 잡을 수 있음. 아니면 1분 뒤.
 2. 새 파일을 `<설치 폴더>\update\<판>\`에 푼다(검사한 항목만).
 3. 창구를 닫는다(새 연결을 받지 않음).
 4. 바뀔 파일마다 `X` → `X.old`(돌아가는 exe·dll도 이름 바꾸기는 된다). 새 파일을 `X`로 복사.

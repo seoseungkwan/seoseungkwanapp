@@ -108,6 +108,18 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
     private nint grid;
     private Point firstRow;
 
+    /// <summary>칸 이름 기억. 이 개체처럼 묶음까지만 산다.</summary>
+    private readonly ControlNames names;
+
+    /// <summary>묶음의 빠른 길 재료(memo-input-speed). 없으면 지금 방식이다.</summary>
+    private InputPace? pace;
+
+    /// <summary>바로 앞 검색: 같은 환자의 다른 날이면 다시 찾지 않는다(AC-18303.2).</summary>
+    private LastSearch? lastSearch;
+
+    /// <summary>임시저장을 누른 때(AC-18304.4).</summary>
+    private long savedAt;
+
     /// <param name="installation">등록한 비트 설치 위치(NativeTarget 규칙의 뿌리).</param>
     public UChartAutomation(string installation)
     {
@@ -116,6 +128,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         _uia = new UIA3Automation();
         _uia.ConnectionTimeout = TimeSpan.FromSeconds(2.0);
         _uia.TransactionTimeout = TimeSpan.FromSeconds(2.0);
+        names = new ControlNames(h => NameOf((nint)h), h => GetCls((nint)h).StartsWith("WindowsForms", StringComparison.Ordinal), h => IsWindowVisible((nint)h));
     }
 
     public void Dispose()
@@ -191,30 +204,29 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return found;
     }
 
-    /// <summary>ID마다 그 창 아래에서 찾은 칸 전부(원본 Locate의 수집).</summary>
+    /// <summary>ID마다 그 창 아래에서 찾은 칸 전부(원본 Locate의 수집). 이름은 칸마다 한 번만 묻는다(ControlNames, memo-input-speed AC-18306.1).</summary>
     private Dictionary<string, List<nint>> FindAllByIds(nint root, params string[] ids)
     {
-        var found = ids.ToDictionary(id => id, _ => new List<nint>(), StringComparer.Ordinal);
-        var children = new List<nint>();
+        var children = new List<long>();
         EnumChildWindows(root, (h, _) =>
         {
             children.Add(h);
             return true;
         }, IntPtr.Zero);
-        foreach (var child in children)
+        return names.Find(root, children, ids).ToDictionary(found => found.Key, found => found.Value.Select(h => (nint)h).ToList(), StringComparer.Ordinal);
+    }
+
+    /// <summary>칸에게 이름을 묻는다. 못 읽으면 null.</summary>
+    private string? NameOf(nint h)
+    {
+        try
         {
-            string key;
-            try
-            {
-                key = _uia.FromHandle(child).Properties.AutomationId.ValueOrDefault ?? "";
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                continue;
-            }
-            if (found.TryGetValue(key, out var list)) list.Add(child);
+            return _uia.FromHandle(h).Properties.AutomationId.ValueOrDefault ?? "";
         }
-        return found;
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>원본 Locate의 Pick: 하나뿐이면 그것, 여럿이면 보이는 것이 정확히 하나일 때만 그것.</summary>
@@ -448,14 +460,21 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return ((IntPtr)result).ToInt64() != 0;
     }
 
-    /// <summary>환자를 여는 동안만 조회 모드 안내창을 본다(AC-036.4). 눌렀으면 결과에 표시한다(AC-036.5). pressUnsavedRx가 false면(쓰다 멈춘 사람과 같은 묶음의 그 뒷사람) 저장 안 한 처방 창을 누르지 않는다(AC-017.12).</summary>
+    public void UsePace(InputPace pace)
+    {
+        this.pace = pace;
+        lastSearch = null;
+    }
+
+    /// <summary>환자를 여는 동안만 조회 모드 안내창을 본다(AC-036.4). 눌렀으면 결과에 표시한다(AC-036.5). 연 뒤 메모 칸이 다 떴는지 기다린다(AC-18306.4). pressUnsavedRx가 false면(쓰다 멈춘 사람과 같은 묶음의 그 뒷사람) 저장 안 한 처방 창을 누르지 않는다(AC-017.12).</summary>
     public ChartOpenResult OpenPatient(string expChart, string expName, string expDate, bool pressUnsavedRx)
     {
         var notices = ViewModeNotices.Watch(target);
         ChartOpenResult opened;
         try
         {
-            opened = OpenRange(expChart, expName, expDate, pressUnsavedRx);
+            opened = PatientFinder.Open(pace, this, clock, (fast, started) => OpenRange(expChart, expName, expDate, pressUnsavedRx, fast, started));
+            if (opened.Kind == ChartOpenKind.Opened) MemoSettle.Wait(ShownMemo, clock);
         }
         finally
         {
@@ -464,10 +483,13 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return notices.Pressed > 0 ? opened.InViewMode() : opened;
     }
 
-    /// <summary>원본 OpenPatientRange: 내원내역에서 차트번호로 찾아 그 진료일의 내원을 연다. 줄 고리는 Core VisitOpener.</summary>
-    private ChartOpenResult OpenRange(string expChart, string expName, string expDate, bool pressUnsavedRx)
+    /// <summary>
+    /// 원본 OpenPatientRange: 내원내역에서 차트번호로 찾아 그 진료일의 내원을 연다. 줄 고리는 Core VisitOpener, 어느 줄부터 열지는 PatientRows다.
+    /// fast면 바로 앞에서 같은 환자를 찾은 목록이 그대로일 때 다시 찾지 않는다(AC-18303.2). 어긋나면 PatientFinder가 fast 없이 한 번 더 부른다(AC-18301.3).
+    /// started는 이 사람을 시작한 때다: 두 번 불려도 150초를 이어 센다.
+    /// </summary>
+    private ChartOpenResult OpenRange(string expChart, string expName, string expDate, bool pressUnsavedRx, bool fast, long started)
     {
-        var started = clock.NowMs;
         var located = Locate();
         if (!located.Ok)
         {
@@ -486,6 +508,8 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
 
         var filter = ReadListFilter();
         if (filter.Error != null) return ChartOpenResult.Failed(filter.Error);
+        // 묶음을 시작한 뒤 기간을 바꿨으면 센 줄 수가 맞지 않는다: 나머지는 지금 방식으로 한다(AC-18301.5)
+        if (pace != null && !pace.Covers(filter.From, filter.To)) pace.TurnOff();
         var wanted = ChartRules.DateOf(expDate);
         if (wanted == null || string.CompareOrdinal(wanted, filter.From) < 0 || string.CompareOrdinal(wanted, filter.To) > 0)
         {
@@ -511,17 +535,33 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         if (modeFailure != null) return ChartOpenResult.Failed(modeFailure);
 
         var digits = ChartRules.Digits(expChart);
-        SendMessageTimeoutStr(searchBox, WM_SETTEXT, IntPtr.Zero, digits, SMTO_ABORTIFHUNG, 1000u, out _);
-        Thread.Sleep(100);
-        if (GetText(searchBox).Trim() != digits) return ChartOpenResult.Failed("내원내역 검색칸에 차트번호를 넣지 못했습니다.");
+        var period = string.Join("|", filter.From, filter.To, filter.Code, filter.CodeExcept);
+        PatientRows rows;
+        if (fast && lastSearch != null && lastSearch.Matches(digits, list, GetText(list), GetText(searchBox).Trim(), period))
+        {
+            rows = lastSearch.Rows;
+            pace?.CountReuse();
+        }
+        else
+        {
+            // 중간에 실패하면 다음 사람이 옛 목록을 쓰지 않게 먼저 잊는다
+            lastSearch = null;
+            SendMessageTimeoutStr(searchBox, WM_SETTEXT, IntPtr.Zero, digits, SMTO_ABORTIFHUNG, 1000u, out _);
+            Thread.Sleep(100);
+            if (GetText(searchBox).Trim() != digits) return ChartOpenResult.Failed("내원내역 검색칸에 차트번호를 넣지 못했습니다.");
 
-        var countBefore = GetText(list);
-        if (!ClickButton(searchButton)) return ChartOpenResult.Failed("내원내역 검색 버튼을 누르지 못했습니다.");
-        var rows = ChartRules.SearchCount(WaitSearchCount(list, countBefore));
-        if (rows == null) return ChartOpenResult.Failed("검색 결과 수를 읽지 못했습니다.");
-        if (rows == 0) return ChartOpenResult.Failed("U차트 내원내역에서 이 환자의 내원을 찾지 못했습니다. 처방코드·상병 검색 조건을 확인해 주세요.");
+            var countBefore = GetText(list);
+            if (!ClickButton(searchButton)) return ChartOpenResult.Failed("내원내역 검색 버튼을 누르지 못했습니다.");
+            var waited = SearchWait.Wait(() => GetText(list), clock, countBefore, pace?.DaysOf(expChart)?.Count);
+            pace?.CountSearch(waited.Early);
+            var count = ChartRules.SearchCount(waited.Title);
+            if (count == null) return ChartOpenResult.Failed("검색 결과 수를 읽지 못했습니다.");
+            if (count == 0) return ChartOpenResult.Failed("U차트 내원내역에서 이 환자의 내원을 찾지 못했습니다. 처방코드·상병 검색 조건을 확인해 주세요.");
+            rows = new PatientRows(count.Value, pace, expChart);
+            lastSearch = new LastSearch(digits, list, waited.Title, period, rows);
+        }
 
-        // 비트 내원내역 목록(C1TrueDBGrid)은 칸 내용을 읽을 수 없어, 검색된 줄을 위에서부터 차례로 연다.
+        // 비트 내원내역 목록(C1TrueDBGrid)은 칸 내용을 읽을 수 없어, 검색된 줄을 차례로 열어 열린 화면을 본다.
         // 줄 위치를 픽셀로 계산하지 않고 첫 줄을 한 번 눌러 초점을 준 뒤 ↓ 키로 그 줄에 가서 Enter로 연다(원본 1.21.3)
         GetWindowRect(main, out var rect);
         var dpi = 96u;
@@ -541,7 +581,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         var position = Mouse.Position;
         try
         {
-            return VisitOpener.OpenRows(this, clock, started, rows.Value, ChartRules.FullyVisibleRows(rect.Top, rect.Bottom, dpi), expChart, expName, expDate, pressUnsavedRx, listWait);
+            return VisitOpener.OpenRows(this, clock, started, rows, ChartRules.FullyVisibleRows(rect.Top, rect.Bottom, dpi), expChart, expName, expDate, pressUnsavedRx, listWait);
         }
         finally
         {
@@ -579,28 +619,6 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         }
         SendMessageTimeout(cb, CB_SETCURSEL, selected, IntPtr.Zero, SMTO_ABORTIFHUNG, 1000u, out _);
         return $"내원내역 검색 종류를 '차트번호'로 맞추지 못했습니다. (읽은 값: '{text}', 항목 수: {count}) 이 문구를 알려 주세요.";
-    }
-
-    /// <summary>원본 WaitSearchCount: 결과 수가 바뀌고 0.3초 그대로면 바로, 아니면 1.5초 뒤 읽는다.</summary>
-    private static string WaitSearchCount(nint window, string before)
-    {
-        var watch = Stopwatch.StartNew();
-        var last = before;
-        var changedAt = -1L;
-        while (watch.ElapsedMilliseconds < 1500)
-        {
-            Thread.Sleep(100);
-            var now = GetText(window);
-            if (now != last)
-            {
-                last = now;
-                changedAt = watch.ElapsedMilliseconds;
-                continue;
-            }
-            var count = ChartRules.SearchCount(now);
-            if (changedAt >= 0 && now != before && count > 0 && watch.ElapsedMilliseconds >= 500 && watch.ElapsedMilliseconds - changedAt >= 300) return now;
-        }
-        return GetText(window);
     }
 
     public bool ListPointVisible()
@@ -651,6 +669,16 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return c == null ? null : TryGetText(c.Memo);
     }
 
+    public void WaitMemo(Func<string?, bool> expected) => MemoSettle.Until(() => Locate().Ok ? ReadMemo() : null, expected, clock);
+
+    /// <summary>메모 칸 손잡이와 글. 칸을 다시 찾아 읽는다: 비트가 칸을 새로 만들었으면 글이 같아도 다른 값이다. 못 읽으면 null.</summary>
+    private string? ShownMemo()
+    {
+        if (!Locate().Ok) return null;
+        var text = ReadMemo();
+        return text == null ? null : Located().Memo + "|" + text;
+    }
+
     public bool IsMemoEditable()
     {
         var memo = Located().Memo;
@@ -673,12 +701,15 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         Thread.Sleep(150);
     }
 
-    public bool ClickSave()
+    public bool ClickSave(Func<bool> saved)
     {
         if (!ClickButton(Located().Save)) return false;
-        Thread.Sleep(700);
+        savedAt = clock.NowMs;
+        SaveWait.Wait(clock, saved);
         return true;
     }
+
+    public void RestAfterSave() => SaveWait.Rest(clock, savedAt);
 
     /// <summary>원본 ClickSave: 칸이 켜져 있으면 UIA Invoke, 안 되면 BM_CLICK. 검색·임시저장 단추에만 쓴다. 대화 상자 단추에는 쓰지 않는다.</summary>
     private bool ClickButton(nint h)

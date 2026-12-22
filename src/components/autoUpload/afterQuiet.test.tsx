@@ -146,7 +146,7 @@ vi.mock('@/components/stats/snapshot/forSave', async (real) => {
   }
 })
 
-// ── 도우미(0.29.0): 통로를 열 때마다 센다. drop = 도우미가 끊음(비킴)
+// ── 도우미(0.30.0): 통로를 열 때마다 센다. drop = 도우미가 끊음(비킴)
 type Lane = { opts: { allowPrompt: boolean; onState?: (state: BridgeState) => void }; reads: DateRange[]; drop(): void }
 let lanes: Lane[] = []
 let onStream: (lane: Lane, range: DateRange) => 'answer' | 'hold' = () => 'answer'
@@ -169,7 +169,7 @@ function helper(opts: Lane['opts']) {
   lanes.push(lane)
   const answer = <T,>(value: T): Promise<T> => (gone ? Promise.reject(new BridgeError('E-BRIDGE-DISCONNECTED')) : Promise.resolve(value))
   return {
-    hello: () => answer({ state: 'ready', helperVersion: '0.29.0' }),
+    hello: () => answer({ state: 'ready', helperVersion: '0.30.0' }),
     call: (cmd: string, args: { uploadKey?: string; from: string; to: string }) =>
       answer(
         cmd === 'bit.check'

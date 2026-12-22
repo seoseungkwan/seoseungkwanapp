@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunDeps, RunEnd } from '@/components/autoUpload/runUpload'
+import { QUIET_HELPER } from '@/lib/bridge/versions'
 import type { UploadReport } from '@/lib/storage/autoUpload'
 import type { BridgeState } from '@/types/bridge'
 import { runQuiet } from './quietRun'
@@ -46,7 +47,7 @@ const asks = () => bridge.call.mock.calls.filter(([cmd]) => cmd === 'bit.check')
 beforeEach(() => {
   vi.resetAllMocks()
   bridge = {
-    hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.29.0' })),
+    hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.30.0' })),
     call: vi.fn(async () => ({ steps: [], registered: true, institutionCode: '1', uploadKey: KEY })),
     stream: vi.fn(),
     close: vi.fn(),
@@ -67,6 +68,12 @@ beforeEach(() => {
 })
 
 describe('runQuiet', () => {
+  it('AC-18205.9: 도우미 판이 적어도 조용한 올리기 판임을 올리기에 알린다(이어 하기도) — 총투여량이 빈 지난날을 놓치지 않게', async () => {
+    ends('more', 'ended')
+    await runQuiet()
+    expect(ran().map((deps) => deps.minHelper)).toEqual([QUIET_HELPER, QUIET_HELPER])
+  })
+
   it('AC-18205.2: 늘 보이는 쪽으로 무거운 일까지(again) 올리고, 5분 한도로 남으면 이어 하기로 한 번만 더 한다', async () => {
     ends('more', 'more', 'more')
     await runQuiet()
@@ -176,7 +183,7 @@ describe('runQuiet', () => {
     await runQuiet()
     expect(readBitDays).not.toHaveBeenCalled()
 
-    bridge.hello.mockResolvedValue({ state: 'ready', helperVersion: '0.29.0' })
+    bridge.hello.mockResolvedValue({ state: 'ready', helperVersion: '0.30.0' })
     runUpload.mockImplementationOnce(async (deps: RunDeps) => {
       const { bridge: lane } = deps.open()
       bridge.stream.mockRejectedValue(Object.assign(new Error('x'), { code: 'E-BIT-READ-FAILED' }))

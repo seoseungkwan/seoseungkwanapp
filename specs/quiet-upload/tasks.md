@@ -78,3 +78,9 @@
 - Files: supabase/migrations/20261222130000_quiet_upload.sql, supabase/quietUpload.rls.test.ts, supabase/quietClaim.rls.test.ts, helper/src/Precheck.Windows/Quiet/**, helper/tests/**, src/components/dashboard/live/**, src/components/dashboard/summary/**, src/lib/auth/adminView.ts, src/lib/auth/adminView.test.ts
 - Tests: supabase/quietClaim.rls.test.ts, supabase/quietUpload.rls.test.ts, helper/tests/quiet-helper.dotnet.test.ts, src/components/dashboard/live/viewRefresh.test.tsx, src/lib/auth/adminView.test.ts
 - TDD: required
+
+## TASK-12: 총투여량이 빈 지난날도 조용한 쪽이 채우기
+- REQ: REQ-18205 (AC-18205.9)
+- Files: src/components/autoUpload/runUpload.ts, src/components/autoUpload/runUpload.test.ts, src/components/quiet/quietRun.ts, src/components/quiet/quietRun.test.ts
+- Tests: src/components/autoUpload/runUpload.test.ts, src/components/quiet/quietRun.test.ts
+- TDD: required

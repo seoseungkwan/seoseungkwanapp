@@ -8,6 +8,7 @@ import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { compareYmd, eachDay, monthRange } from '@/lib/analytics/dates'
 import { uploadPlan } from '@/lib/autoUpload/plan'
 import { BridgeError } from '@/lib/bridge/protocol'
+import { QUIET_HELPER } from '@/lib/bridge/versions'
 import { AutoUploadError, type MyUploadPlan, type SavedSalesMark, type StatsMarks } from '@/lib/storage/autoUpload'
 import { RevenueStoreError } from '@/lib/storage/revenue'
 import { StorageError } from '@/lib/storage/stats'
@@ -424,6 +425,30 @@ describe('AC-8021.3 할 일이 없으면 도우미에 붙지 않는다', () => {
     const { log, run, deps } = setup({ plan: { months: 2, throughDay: '2026-11-20' }, sales: savedRows(FILL), coverage: [FILL], marks: doneMarks() })
     await run()
     expect(afterReads(log)).toEqual([LOCK, ['claim', TAB, null], ['report', TAB, report(Y, '2026-09-01', null, true)]])
+    expect(deps.open).not.toHaveBeenCalled()
+  })
+
+  it('AC-18205.9 조용한 쪽(minHelper)은 어제까지 올라왔어도 총투여량이 빈 날이 있으면 붙어서 그 날들만 다시 읽는다', async () => {
+    const empty = { from: '2026-09-01', to: '2026-10-05' }
+    const sales = savedRows(FILL).map((row) => ({ ...row, dayQty: compareYmd(row.date, empty.to) > 0 }))
+    const { log, run, deps } = setup({ plan: { months: 2, throughDay: Y }, sales, coverage: [FILL], marks: doneMarks(), hello: { ...HELLO_OK, helperVersion: QUIET_HELPER } })
+    deps.minHelper = QUIET_HELPER
+    expect(await run()).toBe('ended')
+    const read = log.filter(([name]) => name === 'revenue.days').map(([, range]) => range as DateRange)
+    expect(read.flatMap(eachDay).sort()).toEqual(eachDay(empty))
+    expect(log.filter(([name]) => name === 'saveRevenue')).toHaveLength(read.length)
+  })
+
+  it.each([
+    ['빈 날이 없으면(자료 확인 필요만 남음) 조용한 쪽도 붙지 않는다', true, true],
+    ['총투여량 표시를 모르면(옛 DB) 조용한 쪽도 붙지 않는다', true, undefined],
+    ['로그인한 쪽(minHelper 없음)은 빈 날이 있어도 지금처럼 붙지 않는다', false, false],
+  ])('AC-18205.9 %s', async (_name, quiet, dayQty) => {
+    const sales = savedRows(FILL).map((row, i) => ({ ...row, unconfirmed: i === 3, roughTotal: i === 3 ? 1000 : null, ...(dayQty === undefined ? {} : { dayQty }) }))
+    const { log, run, deps } = setup({ plan: { months: 2, throughDay: Y }, sales, coverage: [FILL], marks: doneMarks() })
+    if (quiet) deps.minHelper = QUIET_HELPER
+    await run()
+    expect(afterReads(log)).toEqual([])
     expect(deps.open).not.toHaveBeenCalled()
   })
 
