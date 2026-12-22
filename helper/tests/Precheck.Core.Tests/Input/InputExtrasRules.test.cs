@@ -53,6 +53,17 @@ public class InputExtrasRuleTests
     public void TypingFocusRule(bool inGrid, bool front, bool autoComplete, bool switching, long waited, TypingStep expected) =>
         Assert.Equal(expected, TypingFocus.Next(inGrid, front, autoComplete, switching, waited));
 
+    [Theory(DisplayName = "AC-18508.1 친 글자가 칸에 보이나: 앞 글자까지만 보이면 사라진 것, 다른 모양이면 여기서 정하지 않는다")]
+    [InlineData(0, "M", TypedChar.Shown)]
+    [InlineData(1, "m4", TypedChar.Shown)]
+    [InlineData(1, "M", TypedChar.Missing)]
+    [InlineData(0, "", TypedChar.Missing)]
+    [InlineData(4, "M4806", TypedChar.Shown)]
+    [InlineData(3, "M480 척추관", TypedChar.Other)]
+    [InlineData(2, "M8", TypedChar.Other)]
+    [InlineData(2, null, TypedChar.Other)]
+    public void TypedCharSeen(int index, string? cell, TypedChar expected) => Assert.Equal(expected, TypingFocus.Seen("M4806", index, cell));
+
     [Fact(DisplayName = "AC-18507.1 칸 자리는 표의 접근성 자리와 실제 화면 자리의 비율로 바꾼다(화면 배율 150%)")]
     public void CellOnScreen()
     {

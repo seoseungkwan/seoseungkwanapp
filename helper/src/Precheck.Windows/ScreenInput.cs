@@ -55,6 +55,7 @@ internal static class ScreenInput
     private const int StableMs = 150;
     private const int StablePollMs = 15;
     private const int EditorWaitMs = 500;
+    private const int LostWaitMs = 400;
     private const int PollMs = 50;
     private const int FocusPollMs = 20;
     private const int KeysUpWaitMs = 2000;
@@ -295,10 +296,15 @@ internal static class ScreenInput
         var thread = GetWindowThreadProcessId(grid, out _);
         for (var i = 0; i < code.Length; i++)
         {
-            if (!CanType(thread, grid, main, isAutoComplete)) return i == 0 ? TypeResult.Nothing : TypeResult.Broken;
-            var sent = SendCount(Key(0, code[i], Unicode), Key(0, code[i], Unicode | KeyUp));
-            if (sent != 2) return i == 0 && sent == 0 ? TypeResult.Nothing : TypeResult.Broken;
-            if (!Settle(grid) || !CanType(thread, grid, main, isAutoComplete)) return TypeResult.Broken;
+            // 자동 완성 창이 뜨는 순간에 친 글자는 칸에 안 남을 수 있다: 칸이 그대로면 한 번만 다시 친다
+            for (var again = false; ; again = true)
+            {
+                if (!CanType(thread, grid, main, isAutoComplete)) return i == 0 && !again ? TypeResult.Nothing : TypeResult.Broken;
+                var sent = SendCount(Key(0, code[i], Unicode), Key(0, code[i], Unicode | KeyUp));
+                if (sent != 2) return i == 0 && sent == 0 && !again ? TypeResult.Nothing : TypeResult.Broken;
+                if (!Settle(grid) || !CanType(thread, grid, main, isAutoComplete)) return TypeResult.Broken;
+                if (again || !Lost(grid, code, i)) break;
+            }
         }
         for (var waited = 0; ; waited += PollMs)
         {
@@ -306,6 +312,18 @@ internal static class ScreenInput
             if (editor == IntPtr.Zero || GridPick.SameCode(TextOf(editor), code)) return TypeResult.Ok;
             if (waited >= EditorWaitMs) return TypeResult.Broken;
             Thread.Sleep(PollMs);
+        }
+    }
+
+    /// <summary>친 글자가 0.4초를 기다려도 칸에 안 나타났나. 편집 칸이 안 보이거나 칸 글이 다른 모양이면 아니다.</summary>
+    private static bool Lost(IntPtr grid, string code, int index)
+    {
+        for (var waited = 0; ; waited += FocusPollMs)
+        {
+            var editor = EditorOf(grid);
+            if (editor == IntPtr.Zero || TypingFocus.Seen(code, index, TextOf(editor)) != TypedChar.Missing) return false;
+            if (waited >= LostWaitMs) return Settle(grid);
+            Thread.Sleep(FocusPollMs);
         }
     }
 

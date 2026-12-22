@@ -208,6 +208,22 @@ public class ChartExtrasTests
         Assert.Empty(rig.Log());
     }
 
+    [Fact(DisplayName = "AC-18508.1 친 글자가 칸에 안 남으면(자동 완성 창이 먹음) 한 번 다시 치고, 그래도 없으면 Enter를 누르지 않고 멈춘다")]
+    public void EatenCharTypedAgain()
+    {
+        using (var rig = new Rig("extras+eat-one"))
+        {
+            Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
+            Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
+        }
+        using (var rig = new Rig("extras+eat-all"))
+        {
+            var step = rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same);
+            Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
+            Assert.Empty(rig.Log());
+        }
+    }
+
     [Fact(DisplayName = "AC-18508.1 상병명칭이 채워지지 않으면 둘째 상병도 [저장]도 가지 않고 멈춘다")]
     public void DxNameMissing()
     {
