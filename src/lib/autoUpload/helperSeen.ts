@@ -1,0 +1,49 @@
+import { diffDays, todayInKorea } from '@/lib/analytics/dates'
+import { compareVersions } from '@/lib/bridge/handshake'
+import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
+import type { EmrKind } from '@/types/clinicProfile'
+
+// 가입 승인 '승인' 표의 '도우미' 칸 셈과 글 (specs/helper-status REQ-18403, 시안 docs/mockups/helper-status).
+// 순수 함수만(네트워크 · 저장소 없음). 날짜는 dates.ts, 시각은 Asia/Seoul로 읽어 PC 시간대와 상관없다
+
+/** 그 병원 비트 PC가 마지막으로 연결됐을 때의 도우미 판과 때(DB가 준 ISO 글자) */
+export type HelperSeen = { version: string; seenAt: string }
+
+/** new = 가장 새 판, old = 저절로 바뀌는 옛 판, manual = 손으로 한 번 설치해야 하는 판 */
+export type HelperKind = 'new' | 'old' | 'manual'
+
+/** 이만큼 지난 날부터 '연결 없음'으로 알린다(주말 이틀은 알리지 않음) */
+const STALE_DAYS = 3
+// h23: 자정을 '24:00'이 아니라 '00:00'으로. 오전 · 오후는 브라우저마다 AM · PM으로 나오기도 해서 직접 적는다
+const KOREA_CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+/** '오후 1:58'(한국 시각) */
+function clockText(at: Date): string {
+  const [hour, minute] = KOREA_CLOCK.format(at).split(':')
+  return `${Number(hour) < 12 ? '오전' : '오후'} ${Number(hour) % 12 || 12}:${minute}`
+}
+
+const kindOf = (version: string): HelperKind =>
+  compareVersions(version, LATEST_HELPER) >= 0 ? 'new' : compareVersions(version, AUTO_HELPER) >= 0 ? 'old' : 'manual'
+
+/** 칸의 판 종류와 둘째 줄. today = 한국 오늘 */
+export function helperStatus({ version, seenAt }: HelperSeen, today: string): { kind: HelperKind; when: string; stale: boolean } {
+  const kind = kindOf(version)
+  const at = new Date(seenAt)
+  const day = todayInKorea(at)
+  const days = diffDays(day, today)
+  if (days >= STALE_DAYS) return { kind, when: `${days}일째 연결 없음`, stale: true }
+  const name = days <= 0 ? '오늘' : days === 1 ? '어제' : `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`
+  return { kind, when: `${name} ${clockText(at)} 연결`, stale: false }
+}
+
+/** 안내 줄의 곳 수. 비트를 쓰는 의원만 세고, 옛 판에는 손으로 설치할 판도 든다 */
+export function helperCounts(rows: readonly { id: string; emr: EmrKind }[], list: ReadonlyMap<string, HelperSeen>) {
+  const kinds = rows.filter((row) => row.emr === 'bit').map((row) => {
+    const seen = list.get(row.id)
+    return seen === undefined ? null : kindOf(seen.version)
+  })
+  const none = kinds.filter((kind) => kind === null).length
+  const fresh = kinds.filter((kind) => kind === 'new').length
+  return { bit: kinds.length, fresh, old: kinds.length - fresh - none, none }
+}
