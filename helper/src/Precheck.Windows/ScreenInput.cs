@@ -229,6 +229,9 @@ internal static class ScreenInput
         return GetGUIThreadInfo(thread, ref info) ? info.Focus : IntPtr.Zero;
     }
 
+    /// <summary>마지막으로 치지 못한 까닭(창 종류 · 자리만, 글 없음). 가짜 비트 시험이 읽는다.</summary>
+    internal static string Trace { get; set; } = "";
+
     /// <summary>지금 그 표에 쳐도 되는가. 비트 자동 완성 창이 잠깐 쥐고 있으면 돌아올 때까지 1.5초까지 기다린다(판단은 Core TypingFocus).</summary>
     private static bool CanType(uint thread, IntPtr grid, IntPtr main, Func<IntPtr, bool> isAutoComplete)
     {
@@ -248,7 +251,11 @@ internal static class ScreenInput
                 switching = (front == main || front == IntPtr.Zero) && (focus == IntPtr.Zero || focus == main);
             }
             var step = TypingFocus.Next(inGrid, front == main, held, switching, clock.ElapsedMilliseconds);
-            if (step == TypingStep.Stop) return false;
+            if (step == TypingStep.Stop)
+            {
+                Trace = $"front {ClassOf(front)} main {front == main} focus {ClassOf(focus)} inGrid {inGrid} held {held} ms {clock.ElapsedMilliseconds}";
+                return false;
+            }
             if (step == TypingStep.Go)
             {
                 if (!waited || (Stays(thread, grid) && GetForegroundWindow() == main)) return true;

@@ -56,7 +56,9 @@ public class ChartExtrasTests
     private static readonly Func<bool> Same = () => true;
     private static readonly string[] Stored = { "S335", "M545" };
 
-    private static string Told(ExtraStep step) => step.Kind + " " + step.Reason;
+    private static void Done(ExtraStep step) => Assert.True(step.Kind == ExtraStepKind.Done, Told(step));
+
+    private static string Told(ExtraStep step) => step.Kind + " " + step.Reason + " (" + ScreenInput.Trace + ")";
 
     [Fact(DisplayName = "AC-18507.1 AC-18507.2 처방 줄 우클릭 → 특정내역 → 글 → [추가] → [종료], 그 처방에 그 글만")]
     public void NoteEntered()
@@ -221,14 +223,14 @@ public class ChartExtrasTests
         using var rig = new Rig();
         var step = rig.Extras.TypeDx(new[] { "M4806", "M545" }, Stored, Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
-        Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
+        Assert.True(rig.Log().SequenceEqual(new[] { "dx 2 M4806" }), Told(step) + " / " + string.Join(", ", rig.Log()));
     }
 
     [Fact(DisplayName = "AC-18508.2 [저장] 바로 앞에 환자가 바뀌어 있으면 누르지 않고 멈춘다")]
     public void PatientChangedBeforeSave()
     {
         using var rig = new Rig();
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         Assert.Equal(ExtraStepKind.Stop, rig.Extras.SaveChart(() => false).Kind);
         Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
     }
@@ -237,7 +239,7 @@ public class ChartExtrasTests
     public void SaveWithSlip()
     {
         using var rig = new Rig("extras+slip");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         // 비트는 다 끝나면 차트를 비운다
         var step = rig.Extras.SaveChart(() => !rig.Log().Contains("cleared"));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
@@ -248,7 +250,7 @@ public class ChartExtrasTests
     public void OkOnlyBoxGoesOn()
     {
         using var rig = new Rig("extras+ok-box");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         var step = rig.Extras.SaveChart(() => !rig.Log().Contains("answer Yes"));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("경고", step.Reason);
@@ -259,7 +261,7 @@ public class ChartExtrasTests
     public void DurErrorSaves()
     {
         using var rig = new Rig("extras+dur-error");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         var step = rig.Extras.SaveChart(() => !rig.Log().Contains("answer No"));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("경고", step.Reason);
@@ -270,7 +272,7 @@ public class ChartExtrasTests
     public void WarnedSaveGoesOn()
     {
         using var rig = new Rig("extras+dur");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         var step = rig.Extras.SaveChart(() => !rig.Log().Contains("answer Yes"));
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step));
         Assert.Contains("경고", step.Reason);
@@ -281,7 +283,7 @@ public class ChartExtrasTests
     public void UnknownWindowStops()
     {
         using var rig = new Rig("extras+odd-window");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Done(rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same));
         var step = rig.Extras.SaveChart(Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
         Assert.Equal(new[] { "dx 2 M4806", "save" }, rig.Log());
