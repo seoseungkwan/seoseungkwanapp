@@ -108,6 +108,9 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
     private nint grid;
     private Point firstRow;
 
+    /// <summary>칸 이름 기억. 이 개체처럼 묶음까지만 산다.</summary>
+    private readonly ControlNames names;
+
     /// <summary>묶음의 빠른 길 재료(memo-input-speed). 없으면 지금 방식이다.</summary>
     private InputPace? pace;
 
@@ -125,6 +128,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         _uia = new UIA3Automation();
         _uia.ConnectionTimeout = TimeSpan.FromSeconds(2.0);
         _uia.TransactionTimeout = TimeSpan.FromSeconds(2.0);
+        names = new ControlNames(h => NameOf((nint)h), h => GetCls((nint)h).StartsWith("WindowsForms", StringComparison.Ordinal));
     }
 
     public void Dispose()
@@ -200,30 +204,29 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         return found;
     }
 
-    /// <summary>ID마다 그 창 아래에서 찾은 칸 전부(원본 Locate의 수집).</summary>
+    /// <summary>ID마다 그 창 아래에서 찾은 칸 전부(원본 Locate의 수집). 이름은 칸마다 한 번만 묻는다(ControlNames, memo-input-speed AC-18306.1).</summary>
     private Dictionary<string, List<nint>> FindAllByIds(nint root, params string[] ids)
     {
-        var found = ids.ToDictionary(id => id, _ => new List<nint>(), StringComparer.Ordinal);
-        var children = new List<nint>();
+        var children = new List<long>();
         EnumChildWindows(root, (h, _) =>
         {
             children.Add(h);
             return true;
         }, IntPtr.Zero);
-        foreach (var child in children)
+        return names.Find(root, children, ids).ToDictionary(found => found.Key, found => found.Value.Select(h => (nint)h).ToList(), StringComparer.Ordinal);
+    }
+
+    /// <summary>칸에게 이름을 묻는다. 못 읽으면 null.</summary>
+    private string? NameOf(nint h)
+    {
+        try
         {
-            string key;
-            try
-            {
-                key = _uia.FromHandle(child).Properties.AutomationId.ValueOrDefault ?? "";
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                continue;
-            }
-            if (found.TryGetValue(key, out var list)) list.Add(child);
+            return _uia.FromHandle(h).Properties.AutomationId.ValueOrDefault ?? "";
         }
-        return found;
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>원본 Locate의 Pick: 하나뿐이면 그것, 여럿이면 보이는 것이 정확히 하나일 때만 그것.</summary>
@@ -463,7 +466,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         lastSearch = null;
     }
 
-    /// <summary>환자를 여는 동안만 조회 모드 안내창을 본다(AC-036.4). 눌렀으면 결과에 표시한다(AC-036.5). pressUnsavedRx가 false면(쓰다 멈춘 사람과 같은 묶음의 그 뒷사람) 저장 안 한 처방 창을 누르지 않는다(AC-017.12).</summary>
+    /// <summary>환자를 여는 동안만 조회 모드 안내창을 본다(AC-036.4). 눌렀으면 결과에 표시한다(AC-036.5). 연 뒤 메모 칸이 다 떴는지 기다린다(AC-18306.4). pressUnsavedRx가 false면(쓰다 멈춘 사람과 같은 묶음의 그 뒷사람) 저장 안 한 처방 창을 누르지 않는다(AC-017.12).</summary>
     public ChartOpenResult OpenPatient(string expChart, string expName, string expDate, bool pressUnsavedRx)
     {
         var notices = ViewModeNotices.Watch(target);
@@ -471,6 +474,11 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen
         try
         {
             opened = PatientFinder.Open(pace, this, clock, (fast, started) => OpenRange(expChart, expName, expDate, pressUnsavedRx, fast, started));
+            if (opened.Kind == ChartOpenKind.Opened)
+            {
+                Relocate();
+                MemoSettle.Wait(ReadMemo, clock);
+            }
         }
         finally
         {

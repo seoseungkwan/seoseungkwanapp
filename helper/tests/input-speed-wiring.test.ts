@@ -102,3 +102,26 @@ describe('REQ-18305 잰 숫자 (글자)', () => {
     }
   })
 })
+
+describe('REQ-18306 칸 이름 기억 (글자)', () => {
+  it('AC-18306.1 칸 찾기는 Core ControlNames 하나를 거치고, 이름을 묻는 자리는 한 곳뿐이다', () => {
+    const source = automation()
+    const find = body(source, 'private Dictionary<string, List<nint>> FindAllByIds(', 'private static nint Pick(')
+    expect(find).toMatch(/names\.Find\(root, children, ids\)/)
+    expect(source.match(/Properties\.AutomationId/g)).toHaveLength(1)
+    // 기억은 화면 개체(묶음 하나)에 산다: 다음 묶음으로 넘어가지 않는다
+    expect(source).toMatch(/private readonly ControlNames names;/)
+    expect(source).not.toMatch(/static[^;\n]*ControlNames/)
+  })
+
+  it('AC-18306.3 비트가 만든 칸인지는 창 종류로 가린다', () => {
+    expect(automation()).toMatch(/new ControlNames\([\s\S]*?GetCls\([\s\S]*?"WindowsForms"/)
+  })
+
+  it('AC-18306.4 연 것으로 본 뒤, 안내창 보기가 끝나기 전에 칸을 다시 찾고 메모 칸을 기다린다', () => {
+    const open = body(automation(), 'public ChartOpenResult OpenPatient(', 'private ChartOpenResult OpenRange(')
+    const settle = open.search(/if \(opened\.Kind == ChartOpenKind\.Opened\)\s*\{\s*Relocate\(\);\s*MemoSettle\.Wait\(ReadMemo, clock\);/)
+    expect(settle).toBeGreaterThan(open.indexOf('PatientFinder.Open('))
+    expect(settle).toBeLessThan(open.indexOf('notices.Dispose()'))
+  })
+})
