@@ -255,7 +255,7 @@ describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
   })
 
   it('AC-18702.2: 날 줄을 저장하는 동안 화면을 떠났으면 그 회차의 매출을 실어 다시 저장하지 않는다(새 줄을 옛 줄로 덮지 않게)', async () => {
-    let done = (saved: boolean) => void saved
+    let done: (saved: boolean) => void = () => {}
     vi.mocked(saveBitDays).mockImplementation(() => new Promise((resolve) => (done = resolve)))
     onBitPc()
     const view = render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} />)
