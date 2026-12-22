@@ -225,23 +225,20 @@ describe('REQ-18511 특정내역 문구', () => {
   const withNote = (over: Partial<VisitExtra['notes'][number]>) => () => memoView({}, { batch: [row('a', { extra: { ...EXTRA, notes: [{ code: '도수', name: '도수치료', text: '', made: MADE, ...over }] } })] })
 
   it('AC-18511.5: 도우미가 0.31.5보다 낮으면 문구를 Worker에 주지 않는다(글을 만들지 않음). 칸은 그대로 있다', async () => {
-    const worker = await toMemo()
+    await toMemo()
     const panel = within(screen.getByRole('region', { name: '처방별 특정내역' }))
     await userEvent.click(panel.getByRole('button', { name: '보기 · 고치기' }))
     expect(panel.queryByText(/문구로 글이 만들어져요/)).toBeNull()
     cleanup()
     const old = await toMemo(undefined, '0.31.4')
-    const put = async (w: typeof worker) => {
-      const region = within(screen.getByRole('region', { name: '처방별 특정내역' }))
-      await userEvent.click(region.getByRole('button', { name: '보기 · 고치기' }))
-      expect(region.getByText(/도우미가 새 판\(0\.31\.5\)으로 바뀌면 문구로 글이 만들어져요/)).toBeTruthy()
-      await userEvent.click(region.getByRole('button', { name: '도수 고치기' }))
-      fireEvent.change(region.getByRole('textbox', { name: '문구' }), { target: { value: TPL } })
-      await userEvent.click(region.getByRole('button', { name: '저장' }))
-      await waitFor(() => expect(region.queryByRole('textbox', { name: '문구' })).toBeNull())
-      return told(w)?.codes
-    }
-    expect(await put(old)).toEqual([{ code: '도수', name: '도수치료' }])
+    const region = within(screen.getByRole('region', { name: '처방별 특정내역' }))
+    await userEvent.click(region.getByRole('button', { name: '보기 · 고치기' }))
+    expect(region.getByText(/도우미가 새 판\(0\.31\.5\)으로 바뀌면 문구로 글이 만들어져요/)).toBeTruthy()
+    await userEvent.click(region.getByRole('button', { name: '도수 고치기' }))
+    fireEvent.change(region.getByRole('textbox', { name: '문구' }), { target: { value: TPL } })
+    await userEvent.click(region.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(region.queryByRole('textbox', { name: '문구' })).toBeNull())
+    expect(told(old)?.codes).toEqual([{ code: '도수', name: '도수치료' }])
     expect(detail().getByRole('group', { name: '특정내역 메모' })).toBeTruthy()
   })
 
